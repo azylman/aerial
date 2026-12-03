@@ -2,13 +2,13 @@ package mediastream
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/prospera/internal/config"
 	"github.com/azylman/aerial/services/prospera/internal/gemini"
@@ -16,6 +16,9 @@ import (
 	"github.com/azylman/aerial/services/prospera/internal/store"
 	"github.com/azylman/aerial/services/prospera/internal/twilio"
 )
+
+// errDomain is the oops domain for errors built in this package.
+const errDomain = "prospera.mediastream"
 
 // Session is the live audio bridge managed by CallSessionManager.
 // The concrete bridge implementation lives in this package
@@ -198,7 +201,7 @@ func (m *CallSessionManager) DeleteRecording(callID string) {
 func (m *CallSessionManager) SteerCall(ctx context.Context, callID, message, mode string) error {
 	sess, ok := m.GetSession(callID)
 	if !ok {
-		return fmt.Errorf("session: call %q is not currently active", callID)
+		return oops.In(errDomain).With("call_id", callID).Errorf("session: call %q is not currently active", callID)
 	}
 
 	if m.store != nil {
@@ -227,7 +230,7 @@ func (m *CallSessionManager) HandleAMDWebhook(ctx context.Context, providerCallS
 		}
 	}
 	if !ok || sess == nil {
-		return fmt.Errorf("session: no active session found for provider call sid %q", providerCallSID)
+		return oops.In(errDomain).With("provider_call_sid", providerCallSID).Errorf("session: no active session found for provider call sid %q", providerCallSID)
 	}
 	sess.HandleAMD(answeredBy)
 	return nil
@@ -237,7 +240,7 @@ func (m *CallSessionManager) HandleAMDWebhook(ctx context.Context, providerCallS
 func (m *CallSessionManager) EndCall(callID string) error {
 	sess, ok := m.GetSession(callID)
 	if !ok {
-		return fmt.Errorf("session: call %q not found", callID)
+		return oops.In(errDomain).With("call_id", callID).Errorf("session: call %q not found", callID)
 	}
 	sess.InitiateHangup("operator_requested")
 	return nil

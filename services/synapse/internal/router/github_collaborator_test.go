@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/prwire"
 )
 
@@ -64,9 +67,7 @@ func runCollaboratorCIFailureCase(ctx context.Context, t *testing.T, tc collabor
 
 	res := tc.res
 	err := srv.notifyCollaboratorCIFailure(ctx, &res, tc.checkURL)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("notifyCollaboratorCIFailure() err = %v, wantErr = %v", err, tc.wantErr)
-	}
+	require.Equal(t, tc.wantErr, err != nil, "notifyCollaboratorCIFailure() err = %v, wantErr = %v", err, tc.wantErr)
 	if tc.wantErr {
 		return
 	}
@@ -195,9 +196,7 @@ func runCollaboratorConflictCase(ctx context.Context, t *testing.T, tc collabora
 	srv, ingress, disp := newCollaboratorRouter(t, mockServer, tc.alertRules, tc.alertFails)
 
 	err := srv.notifyCollaboratorConflict(ctx, tc.resRepo, tc.pr)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("notifyCollaboratorConflict() err = %v, wantErr = %v", err, tc.wantErr)
-	}
+	require.Equal(t, tc.wantErr, err != nil, "notifyCollaboratorConflict() err = %v, wantErr = %v", err, tc.wantErr)
 	if tc.wantErr {
 		return
 	}
@@ -319,9 +318,7 @@ func TestNotifyCollaboratorConflict(t *testing.T) {
 
 	// Nil router server guard
 	var nilSrv *RouterServer
-	if err := nilSrv.notifyCollaboratorConflict(ctx, "azylman/aerial", GitHubPullRequest{}); err != nil {
-		t.Errorf("expected nil error on nil router server")
-	}
+	assert.NoError(t, nilSrv.notifyCollaboratorConflict(ctx, "azylman/aerial", GitHubPullRequest{}), "expected nil error on nil router server")
 }
 
 func TestSyncPRFallbackFields(t *testing.T) {
@@ -357,10 +354,10 @@ func TestSyncPRFallbackFields(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := syncPRFallbackFields(tc.res, tc.initial)
-			if got.Title != tc.wantName || got.Number != tc.wantNum || got.Head.Ref != tc.wantRef || got.Head.SHA != tc.wantSHA {
-				t.Errorf("syncPRFallbackFields(%+v, %+v) = %+v, want num=%d ref=%s sha=%s title=%s",
-					tc.res, tc.initial, got, tc.wantNum, tc.wantRef, tc.wantSHA, tc.wantName)
-			}
+			assert.Equal(t, tc.wantName, got.Title, "syncPRFallbackFields(%+v, %+v) = %+v, want num=%d ref=%s sha=%s title=%s", tc.res, tc.initial, got, tc.wantNum, tc.wantRef, tc.wantSHA, tc.wantName)
+			assert.Equal(t, tc.wantNum, got.Number, "syncPRFallbackFields(%+v, %+v) = %+v, want num=%d ref=%s sha=%s title=%s", tc.res, tc.initial, got, tc.wantNum, tc.wantRef, tc.wantSHA, tc.wantName)
+			assert.Equal(t, tc.wantRef, got.Head.Ref, "syncPRFallbackFields(%+v, %+v) = %+v, want num=%d ref=%s sha=%s title=%s", tc.res, tc.initial, got, tc.wantNum, tc.wantRef, tc.wantSHA, tc.wantName)
+			assert.Equal(t, tc.wantSHA, got.Head.SHA, "syncPRFallbackFields(%+v, %+v) = %+v, want num=%d ref=%s sha=%s title=%s", tc.res, tc.initial, got, tc.wantNum, tc.wantRef, tc.wantSHA, tc.wantName)
 		})
 	}
 }
@@ -471,12 +468,8 @@ func TestResolveCollaboratorAlertTarget_Guards(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, _, _, ok, err := tc.srv.resolveCollaboratorAlertTarget(ctx, "azylman/aerial", tc.prNum, tc.expectedSHA, tc.pr)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if ok != tc.wantOK {
-				t.Errorf("resolveCollaboratorAlertTarget() ok = %v, want %v", ok, tc.wantOK)
-			}
+			require.NoError(t, err, "unexpected error")
+			assert.Equal(t, tc.wantOK, ok)
 		})
 	}
 }
@@ -501,23 +494,16 @@ func newCollaboratorRouter(t *testing.T, gh *httptest.Server, rules []Collaborat
 func assertCollaboratorAlerts(t *testing.T, ingress *ownedIngress, disp *mockOutboundDispatcher, wantAlerts int, wantChannel, wantContains string) {
 	t.Helper()
 	paths, bodies := ingress.sends()
-	if len(paths) != wantAlerts {
-		t.Fatalf("collaborator alert sends = %v, want %d", paths, wantAlerts)
-	}
-	if got := len(disp.DirectMessageCalls()); got != 0 {
-		t.Errorf("synapse DirectMessageCalls() = %d, want 0", got)
-	}
+	require.Len(t, paths, wantAlerts)
+	assert.Empty(t, disp.DirectMessageCalls())
 	if wantAlerts == 0 {
 		return
 	}
-	if !strings.HasSuffix(paths[0], "/HandleCollaboratorAlert/send") {
-		t.Errorf("send path = %s, want HandleCollaboratorAlert", paths[0])
-	}
+	assert.True(t, strings.HasSuffix(paths[0], "/HandleCollaboratorAlert/send"), "send path = %s, want HandleCollaboratorAlert", paths[0])
 	var ev prwire.PREvent
-	if err := json.Unmarshal([]byte(bodies[0]), &ev); err != nil {
-		t.Fatalf("decode alert: %v", err)
-	}
-	if len(ev.EriEffects) != 1 || ev.EriEffects[0].ChannelID != wantChannel || !strings.Contains(ev.EriEffects[0].Content, wantContains) {
-		t.Errorf("eri_effects = %+v, want one DM to %s containing %q", ev.EriEffects, wantChannel, wantContains)
+	require.NoError(t, json.Unmarshal([]byte(bodies[0]), &ev), "decode alert")
+	if assert.Len(t, ev.EriEffects, 1, "eri_effects = %+v", ev.EriEffects) {
+		assert.Equal(t, wantChannel, ev.EriEffects[0].ChannelID)
+		assert.Contains(t, ev.EriEffects[0].Content, wantContains)
 	}
 }

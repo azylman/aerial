@@ -3,11 +3,12 @@ package router
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log"
 	"log/slog"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -268,7 +269,7 @@ func (s *RouterServer) StartJobConsumers(ctx context.Context) error {
 	for _, spec := range s.jobConsumerSpecs(s.discordRouting()) {
 		if _, err := s.bus.ConsumeQueue(ctx, spec.subject, spec.queue, spec.handler); err != nil {
 			slog.WarnContext(ctx, "[synapse] failed to subscribe", "queue", spec.queue, "error", err)
-			return fmt.Errorf("subscribe %s: %w", spec.queue, err)
+			return oops.In(errDomain).With("queue", spec.queue).Wrapf(err, "subscribe %s", spec.queue)
 		}
 		slog.InfoContext(ctx, "[synapse] subscribed queue consumer", "queue", spec.queue, "subject", spec.subject)
 	}
@@ -285,13 +286,13 @@ func initSynapseJetStream(ctx context.Context, server *RouterServer, natsURL str
 	}
 	bus, busErr := newBusFn(ctx, natsURL)
 	if busErr != nil {
-		return nil, fmt.Errorf("connect to nats at %s: %w", natsURL, busErr)
+		return nil, oops.In(errDomain).Wrapf(busErr, "connect to nats at %s", natsURL)
 	}
 	if streamErr := pubsub.EnsureCoreStreams(ctx, bus); streamErr != nil {
 		if closeErr := bus.Close(); closeErr != nil {
 			log.Printf("[synapse] Warning closing event bus: %v", closeErr)
 		}
-		return nil, fmt.Errorf("ensure core streams: %w", streamErr)
+		return nil, oops.In(errDomain).Wrapf(streamErr, "ensure core streams")
 	}
 	server.SetEventBus(bus)
 	if err := server.StartJobConsumers(ctx); err != nil {
@@ -299,7 +300,7 @@ func initSynapseJetStream(ctx context.Context, server *RouterServer, natsURL str
 			log.Printf("[synapse] Warning closing event bus: %v", closeErr)
 		}
 		server.SetEventBus(nil)
-		return nil, fmt.Errorf("start job consumers: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "start job consumers")
 	}
 	return func() {
 		if closeErr := bus.Close(); closeErr != nil {

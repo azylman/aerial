@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/prospera/internal/config"
 	"github.com/azylman/aerial/services/prospera/internal/delivery"
@@ -22,6 +23,8 @@ import (
 	"github.com/azylman/aerial/services/prospera/internal/store"
 	"github.com/azylman/aerial/services/prospera/internal/twilio"
 )
+
+const errDomain = "prospera.tools"
 
 const (
 	serviceName         = "prospera"
@@ -161,7 +164,7 @@ func (h *ToolHandler) InitiateCall(ctx context.Context, args InitiateCallArgs) (
 
 	normTo, sanitizedBrief, err := model.ValidateInitiateCallArgs(args.To, fromNumber, args.Message, args.Brief)
 	if err != nil {
-		return InitiateCallOutput{}, fmt.Errorf("initiate_call: validation error: %w", err)
+		return InitiateCallOutput{}, oops.In(errDomain).Wrapf(err, "initiate_call: validation error")
 	}
 
 	channelID := args.DiscordChannelID
@@ -193,7 +196,7 @@ func (h *ToolHandler) InitiateCall(ctx context.Context, args InitiateCallArgs) (
 	}
 
 	if err = h.store.CreateOutboundCall(ctx, call, maxConcurrent); err != nil {
-		return InitiateCallOutput{}, fmt.Errorf("initiate_call: store create call: %w", err)
+		return InitiateCallOutput{}, oops.In(errDomain).Wrapf(err, "initiate_call: store create call")
 	}
 
 	twimlURL := ""
@@ -220,7 +223,7 @@ func (h *ToolHandler) InitiateCall(ctx context.Context, args InitiateCallArgs) (
 		if updateErr := h.store.UpdateCallState(ctx, callID, callStateFailed, err.Error(), ""); updateErr != nil {
 			slog.ErrorContext(ctx, "prospera: update call state failed", "error", updateErr)
 		}
-		return InitiateCallOutput{}, fmt.Errorf("initiate_call: twilio create call: %w", err)
+		return InitiateCallOutput{}, oops.In(errDomain).Wrapf(err, "initiate_call: twilio create call")
 	}
 
 	if bindErr := h.store.BindProviderCallSID(ctx, callID, providerSID); bindErr != nil {
@@ -237,15 +240,15 @@ func (h *ToolHandler) InitiateCall(ctx context.Context, args InitiateCallArgs) (
 func (h *ToolHandler) SteerCall(ctx context.Context, args SteerCallArgs) (SteerCallOutput, error) {
 	callID := strings.TrimSpace(args.CallID)
 	if callID == "" {
-		return SteerCallOutput{}, fmt.Errorf("steer_call: call_id is required")
+		return SteerCallOutput{}, oops.In(errDomain).Errorf("steer_call: call_id is required")
 	}
 
 	msg := strings.TrimSpace(args.Message)
 	if msg == "" {
-		return SteerCallOutput{}, fmt.Errorf("steer_call: message is required")
+		return SteerCallOutput{}, oops.In(errDomain).Errorf("steer_call: message is required")
 	}
 	if len(msg) > 500 {
-		return SteerCallOutput{}, fmt.Errorf("steer_call: message exceeds 500 characters limit")
+		return SteerCallOutput{}, oops.In(errDomain).Errorf("steer_call: message exceeds 500 characters limit")
 	}
 
 	mode := strings.TrimSpace(args.Mode)
@@ -254,11 +257,11 @@ func (h *ToolHandler) SteerCall(ctx context.Context, args SteerCallArgs) (SteerC
 	}
 
 	if h.sessionMgr == nil {
-		return SteerCallOutput{}, fmt.Errorf("steer_call: session manager unavailable")
+		return SteerCallOutput{}, oops.In(errDomain).Errorf("steer_call: session manager unavailable")
 	}
 
 	if err := h.sessionMgr.SteerCall(ctx, callID, msg, mode); err != nil {
-		return SteerCallOutput{}, fmt.Errorf("steer_call: %w", err)
+		return SteerCallOutput{}, oops.In(errDomain).Wrapf(err, "steer_call")
 	}
 
 	return SteerCallOutput{
@@ -271,15 +274,15 @@ func (h *ToolHandler) SteerCall(ctx context.Context, args SteerCallArgs) (SteerC
 func (h *ToolHandler) EndCall(ctx context.Context, args EndCallArgs) (EndCallOutput, error) {
 	callID := strings.TrimSpace(args.CallID)
 	if callID == "" {
-		return EndCallOutput{}, fmt.Errorf("end_call: call_id is required")
+		return EndCallOutput{}, oops.In(errDomain).Errorf("end_call: call_id is required")
 	}
 
 	call, err := h.store.GetCall(ctx, callID)
 	if err != nil {
-		return EndCallOutput{}, fmt.Errorf("end_call: get call: %w", err)
+		return EndCallOutput{}, oops.In(errDomain).Wrapf(err, "end_call: get call")
 	}
 	if call == nil {
-		return EndCallOutput{}, fmt.Errorf("end_call: call %q not found", callID)
+		return EndCallOutput{}, oops.In(errDomain).With("call_id", callID).Errorf("end_call: call %q not found", callID)
 	}
 
 	if h.sessionMgr != nil {
@@ -316,15 +319,15 @@ func (h *ToolHandler) EndCall(ctx context.Context, args EndCallArgs) (EndCallOut
 func (h *ToolHandler) GetCallStatus(ctx context.Context, args GetCallStatusArgs) (GetCallStatusOutput, error) {
 	callID := strings.TrimSpace(args.CallID)
 	if callID == "" {
-		return GetCallStatusOutput{}, fmt.Errorf("get_call_status: call_id is required")
+		return GetCallStatusOutput{}, oops.In(errDomain).Errorf("get_call_status: call_id is required")
 	}
 
 	call, err := h.store.GetCall(ctx, callID)
 	if err != nil {
-		return GetCallStatusOutput{}, fmt.Errorf("get_call_status: %w", err)
+		return GetCallStatusOutput{}, oops.In(errDomain).Wrapf(err, "get_call_status")
 	}
 	if call == nil {
-		return GetCallStatusOutput{}, fmt.Errorf("get_call_status: call %q not found", callID)
+		return GetCallStatusOutput{}, oops.In(errDomain).With("call_id", callID).Errorf("get_call_status: call %q not found", callID)
 	}
 
 	return GetCallStatusOutput{Call: call}, nil
@@ -339,7 +342,7 @@ func (h *ToolHandler) ListCalls(ctx context.Context, args ListCallsArgs) (ListCa
 
 	calls, err := h.store.ListCalls(ctx, limit)
 	if err != nil {
-		return ListCallsOutput{}, fmt.Errorf("list_calls: %w", err)
+		return ListCallsOutput{}, oops.In(errDomain).Wrapf(err, "list_calls")
 	}
 	if calls == nil {
 		calls = []model.VoiceCall{}
@@ -353,7 +356,7 @@ func (h *ToolHandler) SendSMS(ctx context.Context, args SendSMSArgs) (SendSMSOut
 	cfg := h.cfgSrc.Current()
 	normTo, err := config.NormalizeE164(args.To)
 	if err != nil {
-		return SendSMSOutput{}, fmt.Errorf("send_sms: invalid to number: %w", err)
+		return SendSMSOutput{}, oops.In(errDomain).Wrapf(err, "send_sms: invalid to number")
 	}
 
 	from := strings.TrimSpace(args.From)
@@ -361,21 +364,21 @@ func (h *ToolHandler) SendSMS(ctx context.Context, args SendSMSArgs) (SendSMSOut
 		from = cfg.TwilioFromNumber
 	}
 	if from == "" {
-		return SendSMSOutput{}, fmt.Errorf("send_sms: from number is required")
+		return SendSMSOutput{}, oops.In(errDomain).Errorf("send_sms: from number is required")
 	}
 	normFrom, err := config.NormalizeE164(from)
 	if err != nil {
-		return SendSMSOutput{}, fmt.Errorf("send_sms: invalid from number: %w", err)
+		return SendSMSOutput{}, oops.In(errDomain).Wrapf(err, "send_sms: invalid from number")
 	}
 
 	body := strings.TrimSpace(args.Body)
 	if body == "" {
-		return SendSMSOutput{}, fmt.Errorf("send_sms: body cannot be empty")
+		return SendSMSOutput{}, oops.In(errDomain).Errorf("send_sms: body cannot be empty")
 	}
 
 	msgSID, err := h.twilio.SendSMS(ctx, normTo, normFrom, body)
 	if err != nil {
-		return SendSMSOutput{}, fmt.Errorf("send_sms: twilio send error: %w", err)
+		return SendSMSOutput{}, oops.In(errDomain).Wrapf(err, "send_sms: twilio send error")
 	}
 
 	msg := model.VoiceMessage{
@@ -407,7 +410,7 @@ func (h *ToolHandler) ListSMS(ctx context.Context, args ListSMSArgs) (ListSMSOut
 
 	msgs, err := h.store.ListVoiceMessages(ctx, limit)
 	if err != nil {
-		return ListSMSOutput{}, fmt.Errorf("list_sms: %w", err)
+		return ListSMSOutput{}, oops.In(errDomain).Wrapf(err, "list_sms")
 	}
 	if msgs == nil {
 		msgs = []model.VoiceMessage{}
@@ -419,7 +422,7 @@ func (h *ToolHandler) ListSMS(ctx context.Context, args ListSMSArgs) (ListSMSOut
 // EnsurePhoneNumber executes the ensure_phone_number tool.
 func (h *ToolHandler) EnsurePhoneNumber(ctx context.Context, args EnsurePhoneNumberArgs) (EnsurePhoneNumberOutput, error) {
 	if h.twilio == nil {
-		return EnsurePhoneNumberOutput{}, fmt.Errorf("ensure_phone_number: twilio client unavailable")
+		return EnsurePhoneNumberOutput{}, oops.In(errDomain).Errorf("ensure_phone_number: twilio client unavailable")
 	}
 
 	areaCode := strings.TrimSpace(args.AreaCode)
@@ -435,7 +438,7 @@ func (h *ToolHandler) EnsurePhoneNumber(ctx context.Context, args EnsurePhoneNum
 
 	number, err := h.twilio.EnsurePhoneNumber(ctx, areaCode, webhookBaseURL)
 	if err != nil {
-		return EnsurePhoneNumberOutput{}, fmt.Errorf("ensure_phone_number: %w", err)
+		return EnsurePhoneNumberOutput{}, oops.In(errDomain).Wrapf(err, "ensure_phone_number")
 	}
 
 	return EnsurePhoneNumberOutput{

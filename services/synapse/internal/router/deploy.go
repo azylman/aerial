@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/strutil"
@@ -56,7 +58,7 @@ func (s *RouterServer) ownedDeployView(ctx context.Context, repo string, prNumbe
 	}
 	view, err := c.GetDeployView(ctx, repo, prNumber)
 	if err != nil {
-		return prwire.DeployView{}, restateFailure(ctx, prwire.PRHandlerGetDeployView, fmt.Errorf("restate deploy view %s#%d: %w", strings.TrimSpace(repo), prNumber, err))
+		return prwire.DeployView{}, restateFailure(ctx, prwire.PRHandlerGetDeployView, oops.In(errDomain).With("repo", strings.TrimSpace(repo), "pr", prNumber).Wrapf(err, "restate deploy view %s#%d", strings.TrimSpace(repo), prNumber))
 	}
 	return view, nil
 }
@@ -71,7 +73,7 @@ func (s *RouterServer) ownedTrackedRollouts(ctx context.Context) ([]trackedRollo
 	}
 	refs, err := c.ListRollouts(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list restate rollouts: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "list restate rollouts")
 	}
 	var rollouts []trackedRollout
 	for _, ref := range refs {
@@ -190,7 +192,7 @@ func (s *RouterServer) ownedDeferPRToWatcher(ctx context.Context, repo string, p
 	}
 	refs, err := s.dispatcher.DiscoverRepoKustomizations(ctx, repo)
 	if err != nil {
-		return false, fmt.Errorf("discover kustomizations for %s: %w", repo, err)
+		return false, oops.In(errDomain).With("repo", repo).Wrapf(err, "discover kustomizations for %s", repo)
 	}
 	if len(refs) == 0 {
 		return false, nil
@@ -522,7 +524,7 @@ func (s *RouterServer) dispatchOwnedWorkflowRunImages(ctx context.Context, run w
 				return rErr
 			}
 		}
-		return fmt.Errorf("resolve workflow run images: %w", err)
+		return oops.In(errDomain).Wrapf(err, "resolve workflow run images")
 	}
 	return s.promoteOwnedImages(ctx, repo, prNum, headSHA, prBranch, images)
 }
@@ -541,7 +543,7 @@ func (s *RouterServer) promoteOwnedImages(ctx context.Context, repo string, prNu
 	refs, err := s.dispatcher.DiscoverImageKustomizations(ctx, imageNames)
 	if err != nil {
 		slog.ErrorContext(ctx, "[synapse] [dispatcher] error discovering kustomizations for images", "repo", repo, "images", imageNames, "error", err)
-		return fmt.Errorf("discover image kustomizations: %w", err)
+		return oops.In(errDomain).Wrapf(err, "discover image kustomizations")
 	}
 	ev := prwire.RepoEvent{
 		Repo: repo, HeadSHA: headSHA, PRNumber: prNum, Branch: prBranch, Images: images, Jobs: workloads,

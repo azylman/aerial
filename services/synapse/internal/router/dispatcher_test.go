@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDefaultOutboundDispatcher_ResolveEriURL(t *testing.T) {
@@ -46,9 +48,7 @@ func TestDefaultOutboundDispatcher_ResolveEriURL(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.disp.resolveEriURL(tc.agent); got != tc.want {
-				t.Errorf("resolveEriURL(%q) = %q, want %q", tc.agent, got, tc.want)
-			}
+			assert.Equal(t, tc.want, tc.disp.resolveEriURL(tc.agent), "resolveEriURL(%q)", tc.agent)
 		})
 	}
 }
@@ -77,12 +77,8 @@ func TestDefaultOutboundDispatcher_KubeConfig(t *testing.T) {
 			if tc.retryDelay != 0 {
 				d.kubeClient.SetRetryConfig(tc.retryDelay, 3)
 			}
-			if got := d.APIServer(); got != tc.wantAPIServer {
-				t.Errorf("APIServer() = %q, want %q", got, tc.wantAPIServer)
-			}
-			if got := d.RetryDelay(); got != tc.wantRetryDelay {
-				t.Errorf("RetryDelay() = %v, want %v", got, tc.wantRetryDelay)
-			}
+			assert.Equal(t, tc.wantAPIServer, d.APIServer())
+			assert.Equal(t, tc.wantRetryDelay, d.RetryDelay())
 		})
 	}
 }
@@ -141,56 +137,42 @@ func TestDefaultOutboundDispatcher_MultiBotRouting(t *testing.T) {
 	ctx := context.Background()
 
 	// Dispatch message for "aerial" should hit only aerialServer
-	if err := disp.DispatchDiscordMessage(ctx, DiscordMessageIngressRequest{
+	require.NoError(t, disp.DispatchDiscordMessage(ctx, DiscordMessageIngressRequest{
 		Agent:     "aerial",
 		BotUserID: "bot-1",
 		RoleNames: map[string]string{"admin": "admin"},
 		Message:   &discordgo.Message{ID: "m1", Content: "hi"},
-	}); err != nil {
-		t.Fatalf("DispatchDiscordMessage(aerial) err = %v", err)
-	}
-	if aerialIngressHits.Load() != 1 || fallbackIngressHits.Load() != 0 || alphaIngressHits.Load() != 0 {
-		t.Errorf("aerial dispatch hit counts: aerial=%d, fallback=%d, alpha=%d; want (1, 0, 0)",
-			aerialIngressHits.Load(), fallbackIngressHits.Load(), alphaIngressHits.Load())
-	}
+	}), "DispatchDiscordMessage(aerial)")
+	assert.Equal(t, int32(1), aerialIngressHits.Load(), "aerial dispatch hits")
+	assert.Equal(t, int32(0), fallbackIngressHits.Load(), "aerial dispatch hits")
+	assert.Equal(t, int32(0), alphaIngressHits.Load(), "aerial dispatch hits")
 
 	// Dispatch message for "unknown" should fall back to fallbackServer
-	if err := disp.DispatchDiscordMessage(ctx, DiscordMessageIngressRequest{
+	require.NoError(t, disp.DispatchDiscordMessage(ctx, DiscordMessageIngressRequest{
 		Agent:     "unknown",
 		BotUserID: "bot-1",
 		RoleNames: map[string]string{"admin": "admin"},
 		Message:   &discordgo.Message{ID: "m2", Content: "hi"},
-	}); err != nil {
-		t.Fatalf("DispatchDiscordMessage(unknown) err = %v", err)
-	}
-	if aerialIngressHits.Load() != 1 || fallbackIngressHits.Load() != 1 || alphaIngressHits.Load() != 0 {
-		t.Errorf("unknown dispatch hit counts: aerial=%d, fallback=%d, alpha=%d; want (1, 1, 0)",
-			aerialIngressHits.Load(), fallbackIngressHits.Load(), alphaIngressHits.Load())
-	}
+	}), "DispatchDiscordMessage(unknown)")
+	assert.Equal(t, int32(1), aerialIngressHits.Load(), "unknown dispatch hits")
+	assert.Equal(t, int32(1), fallbackIngressHits.Load(), "unknown dispatch hits")
+	assert.Equal(t, int32(0), alphaIngressHits.Load(), "unknown dispatch hits")
 
 	// Dispatch interaction for "aerial" should hit only aerialServer
-	if err := disp.DispatchDiscordInteractionForAgent(ctx, "aerial", &discordgo.Interaction{
+	require.NoError(t, disp.DispatchDiscordInteractionForAgent(ctx, "aerial", &discordgo.Interaction{
 		ID:   "i1",
 		Type: discordgo.InteractionApplicationCommand,
-	}); err != nil {
-		t.Fatalf("DispatchDiscordInteractionForAgent(aerial) err = %v", err)
-	}
-	if aerialInteractionHits.Load() != 1 || fallbackInteractionHits.Load() != 0 {
-		t.Errorf("aerial interaction hit counts: aerial=%d, fallback=%d; want (1, 0)",
-			aerialInteractionHits.Load(), fallbackInteractionHits.Load())
-	}
+	}), "DispatchDiscordInteractionForAgent(aerial)")
+	assert.Equal(t, int32(1), aerialInteractionHits.Load(), "aerial interaction hits")
+	assert.Equal(t, int32(0), fallbackInteractionHits.Load(), "aerial interaction hits")
 
 	// Dispatch interaction for "unknown" should fall back to fallbackServer
-	if err := disp.DispatchDiscordInteractionForAgent(ctx, "unknown", &discordgo.Interaction{
+	require.NoError(t, disp.DispatchDiscordInteractionForAgent(ctx, "unknown", &discordgo.Interaction{
 		ID:   "i2",
 		Type: discordgo.InteractionApplicationCommand,
-	}); err != nil {
-		t.Fatalf("DispatchDiscordInteractionForAgent(unknown) err = %v", err)
-	}
-	if aerialInteractionHits.Load() != 1 || fallbackInteractionHits.Load() != 1 {
-		t.Errorf("unknown interaction hit counts: aerial=%d, fallback=%d; want (1, 1)",
-			aerialInteractionHits.Load(), fallbackInteractionHits.Load())
-	}
+	}), "DispatchDiscordInteractionForAgent(unknown)")
+	assert.Equal(t, int32(1), aerialInteractionHits.Load(), "unknown interaction hits")
+	assert.Equal(t, int32(1), fallbackInteractionHits.Load(), "unknown interaction hits")
 }
 
 type mockOutboundDispatcher struct {

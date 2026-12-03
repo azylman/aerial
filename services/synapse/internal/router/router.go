@@ -17,6 +17,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/githubapi"
@@ -76,6 +77,9 @@ type (
 	FluxKustomizationRef         = model.FluxKustomizationRef
 	KustomizationObservation     = model.KustomizationObservation
 )
+
+// errDomain is the oops domain for errors raised by the synapse router.
+const errDomain = "synapse.router"
 
 const (
 	fluxSystemNamespace      = "flux-system"
@@ -268,7 +272,7 @@ func (s *RouterServer) PublishJob(ctx context.Context, args any) error {
 // ProcessDiscordIngress dispatches a Discord message ingress request to Eri.
 func (s *RouterServer) ProcessDiscordIngress(ctx context.Context, args DiscordIngressArgs) error {
 	if s.dispatcher == nil {
-		return errors.New("dispatcher not configured on server")
+		return oops.In(errDomain).New("dispatcher not configured on server")
 	}
 	req := DiscordMessageIngressRequest{
 		BotUserID: args.BotUserID,
@@ -282,7 +286,7 @@ func (s *RouterServer) ProcessDiscordIngress(ctx context.Context, args DiscordIn
 // ProcessDiscordInteraction dispatches an application command interaction to Eri.
 func (s *RouterServer) ProcessDiscordInteraction(ctx context.Context, args DiscordInteractionArgs) error {
 	if s.dispatcher == nil {
-		return errors.New("dispatcher not configured on server")
+		return oops.In(errDomain).New("dispatcher not configured on server")
 	}
 	if args.Agent != "" {
 		if ad, ok := s.dispatcher.(interface {
@@ -551,7 +555,7 @@ func (s *RouterServer) handleEventsWebhook(w http.ResponseWriter, r *http.Reques
 
 func (s *RouterServer) evaluateEventTriggers(ctx context.Context, source, eventType string, targets []string, contextHeader string) error {
 	if s == nil || s.bus == nil {
-		return errors.New("event bus not initialized")
+		return oops.In(errDomain).New("event bus not initialized")
 	}
 	return alerts.EvaluateEventTriggers(ctx, s.bus, source, eventType, targets, contextHeader)
 }
@@ -642,11 +646,11 @@ func resolveJobQueueAndKind(args any) (string, string) {
 
 func (s *RouterServer) publishJetStreamJob(ctx context.Context, args any) error {
 	if s == nil || s.bus == nil {
-		return errors.New("event bus not configured")
+		return oops.In(errDomain).New("event bus not configured")
 	}
 	subject, msgID := metrics.ResolveJetStreamJobCoords(args, s.discordRouting())
 	if subject == "" {
-		return fmt.Errorf("unsupported job args type %T", args)
+		return oops.In(errDomain).Errorf("unsupported job args type %T", args)
 	}
 	queue, kind := resolveJobQueueAndKind(args)
 	if err := s.bus.Publish(ctx, subject, msgID, args); err != nil {
@@ -666,7 +670,7 @@ func RunServer(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config], o
 
 	cfg := cfgSrc.Current()
 	if err := config.ValidateRequired(cfg); err != nil {
-		return fmt.Errorf("invalid synapse config: %w", err)
+		return oops.In(errDomain).Wrapf(err, "invalid synapse config")
 	}
 	if strings.TrimSpace(cfg.GitHubOwner) == "" {
 		slog.WarnContext(ctx, "[synapse] github_owner is unset: events naming a bare repo are rejected before reaching Restate")
@@ -693,7 +697,7 @@ func RunServer(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config], o
 	// Initialize and launch Discord Gateway consumer
 	stopDiscord, err := startDiscordGateway(ctx, server, cfg.DiscordToken)
 	if err != nil {
-		return fmt.Errorf("start discord gateway: %w", err)
+		return oops.In(errDomain).Wrapf(err, "start discord gateway")
 	}
 	var stopDiscordOnce sync.Once
 	safeStopDiscord := func() {
@@ -704,7 +708,7 @@ func RunServer(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config], o
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", ":"+cfg.Port)
 	if err != nil {
-		return fmt.Errorf("listening on port %s: %w", cfg.Port, err)
+		return oops.In(errDomain).Wrapf(err, "listening on port %s", cfg.Port)
 	}
 
 	mux := http.NewServeMux()

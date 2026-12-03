@@ -4,8 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/prospera/internal/model"
 )
@@ -14,7 +15,7 @@ import (
 func (s *PGStore) SaveVoiceMessage(ctx context.Context, msg model.VoiceMessage) (bool, error) {
 	mediaJSON, err := json.Marshal(msg.MediaURLs)
 	if err != nil {
-		return false, fmt.Errorf("store: marshal media urls: %w", err)
+		return false, oops.In(errDomain).Wrapf(err, "store: marshal media urls")
 	}
 	if msg.MediaURLs == nil {
 		mediaJSON = []byte("[]")
@@ -43,12 +44,12 @@ func (s *PGStore) SaveVoiceMessage(ctx context.Context, msg model.VoiceMessage) 
 		string(mediaJSON), relCallID, msg.DiscordDelivered, createdAt,
 	)
 	if err != nil {
-		return false, fmt.Errorf("store: insert message: %w", err)
+		return false, oops.In(errDomain).Wrapf(err, "store: insert message")
 	}
 
 	rows, err := res.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("store: check rows affected: %w", err)
+		return false, oops.In(errDomain).Wrapf(err, "store: check rows affected")
 	}
 	return rows > 0, nil
 }
@@ -60,11 +61,11 @@ func (s *PGStore) MarkVoiceMessageDelivered(ctx context.Context, messageSID stri
 		messageSID,
 	)
 	if err != nil {
-		return fmt.Errorf("store: mark message delivered: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: mark message delivered")
 	}
 	rows, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("store: rows affected: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: rows affected")
 	}
 	if rows == 0 {
 		return ErrMessageNotFound
@@ -82,7 +83,7 @@ func (s *PGStore) ListVoiceMessages(ctx context.Context, limit int) ([]model.Voi
 		FROM voice_messages ORDER BY created_at DESC LIMIT $1`
 	rows, err := s.db.QueryContext(ctx, query, limit)
 	if err != nil {
-		return nil, fmt.Errorf("store: query voice messages: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "store: query voice messages")
 	}
 	defer rows.Close()
 
@@ -95,14 +96,14 @@ func (s *PGStore) ListVoiceMessages(ctx context.Context, limit int) ([]model.Voi
 			&m.MessageSID, &m.Direction, &m.FromNumber, &m.ToNumber, &m.Body,
 			&mediaRaw, &relCallID, &m.DiscordDelivered, &m.CreatedAt,
 		); err != nil {
-			return nil, fmt.Errorf("store: scan voice message: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "store: scan voice message")
 		}
 		if relCallID.Valid {
 			m.RelatedCallID = relCallID.String
 		}
 		if mediaRaw != "" {
 			if err := json.Unmarshal([]byte(mediaRaw), &m.MediaURLs); err != nil {
-				return nil, fmt.Errorf("store: unmarshal media urls: %w", err)
+				return nil, oops.In(errDomain).Wrapf(err, "store: unmarshal media urls")
 			}
 		}
 		if m.MediaURLs == nil {
@@ -111,7 +112,7 @@ func (s *PGStore) ListVoiceMessages(ctx context.Context, limit int) ([]model.Voi
 		msgs = append(msgs, m)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate voice messages: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "store: iterate voice messages")
 	}
 	return msgs, nil
 }

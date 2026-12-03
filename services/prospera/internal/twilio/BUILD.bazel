@@ -9,7 +9,10 @@ go_library(
     ],
     importpath = "github.com/azylman/aerial/services/prospera/internal/twilio",
     visibility = ["//services/prospera:__subpackages__"],
-    deps = ["//pkg/tracing"],
+    deps = [
+        "//pkg/tracing",
+        "@com_github_samber_oops//:go_default_library",
+    ],
 )
 
 go_test(
@@ -21,6 +24,8 @@ go_test(
     embed = [":twilio"],
     deps = [
         "//services/prospera/internal/fakes",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
         "@io_opentelemetry_go_otel//:go_default_library",
         "@io_opentelemetry_go_otel_trace//:go_default_library",
     ],

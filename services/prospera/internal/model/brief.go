@@ -5,8 +5,12 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/services/prospera/internal/config"
 )
+
+const errDomain = "prospera.model"
 
 // CallMode represents the operating mode of a voice call session.
 type CallMode string
@@ -44,13 +48,13 @@ const DefaultApprovalFirewall = "ZERO SPEND AUTHORIZED. You are not authorized t
 func ValidateInitiateCallArgs(toRaw, fromNumber, message string, brief CallBrief) (string, CallBrief, error) {
 	normTo, err := config.NormalizeE164(toRaw)
 	if err != nil {
-		return "", brief, fmt.Errorf("invalid destination phone number: %w", err)
+		return "", brief, oops.In(errDomain).Wrapf(err, "invalid destination phone number")
 	}
 
 	if fromNumber != "" {
 		normFrom, err := config.NormalizeE164(fromNumber)
 		if err == nil && normTo == normFrom {
-			return "", brief, fmt.Errorf("destination number cannot match source from_number")
+			return "", brief, oops.In(errDomain).Errorf("destination number cannot match source from_number")
 		}
 	}
 
@@ -59,7 +63,7 @@ func ValidateInitiateCallArgs(toRaw, fromNumber, message string, brief CallBrief
 		case ModeConversation, ModeNotify:
 			brief.Mode = trimmedMode
 		default:
-			return "", brief, fmt.Errorf("invalid mode %q: must be conversation or notify", brief.Mode)
+			return "", brief, oops.In(errDomain).Errorf("invalid mode %q: must be conversation or notify", brief.Mode)
 		}
 	} else {
 		brief.Mode = string(ModeConversation)
@@ -71,7 +75,7 @@ func ValidateInitiateCallArgs(toRaw, fromNumber, message string, brief CallBrief
 	}
 
 	if strings.TrimSpace(brief.Task) == "" {
-		return "", brief, fmt.Errorf("opening message or task is required")
+		return "", brief, oops.In(errDomain).Errorf("opening message or task is required")
 	}
 
 	if err := validateBriefLimits(brief); err != nil {
@@ -103,7 +107,7 @@ func validateBriefLimits(b CallBrief) error {
 				unit = "items"
 				metric = "count"
 			}
-			return fmt.Errorf("%s exceeds %d %s (%s: %d)", l.name, l.max, unit, metric, l.val)
+			return oops.In(errDomain).Errorf("%s exceeds %d %s (%s: %d)", l.name, l.max, unit, metric, l.val)
 		}
 	}
 	return nil

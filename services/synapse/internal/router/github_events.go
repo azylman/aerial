@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/strutil"
@@ -86,7 +88,7 @@ func ownedFact(res *ResolvedGitHubEvent, event, status string) prwire.PRLifecycl
 func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery string, body []byte, res *ResolvedGitHubEvent) (*ResolvedGitHubEvent, error) {
 	var p GitHubPullRequestPayload
 	if err := json.Unmarshal(body, &p); err != nil {
-		return nil, fmt.Errorf("unmarshal pull_request payload: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "unmarshal pull_request payload")
 	}
 	populatePullRequestEvent(&p, res)
 	slog.InfoContext(ctx, "[synapse] [restate] pull_request", "repo", res.Repo, "pr", res.PRNumber, "action", res.Action, "head_sha", res.HeadSHA, "merge_sha", res.MergeSHA, "delivery", delivery)
@@ -165,7 +167,7 @@ func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery str
 func (s *RouterServer) processOwnedPullRequestReview(ctx context.Context, delivery string, body []byte, res *ResolvedGitHubEvent) (*ResolvedGitHubEvent, error) {
 	var p GitHubPullRequestReviewPayload
 	if err := json.Unmarshal(body, &p); err != nil {
-		return nil, fmt.Errorf("unmarshal pull_request_review payload: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "unmarshal pull_request_review payload")
 	}
 	res.Repo = p.Repository.FullName
 	res.Action = p.Action
@@ -247,7 +249,7 @@ func (s *RouterServer) resolveOwnedCommitPR(ctx context.Context, res *ResolvedGi
 func (s *RouterServer) processOwnedCheckRun(ctx context.Context, delivery string, body []byte, res *ResolvedGitHubEvent) (*ResolvedGitHubEvent, error) {
 	var p GitHubCheckRunPayload
 	if err := json.Unmarshal(body, &p); err != nil {
-		return nil, fmt.Errorf("unmarshal check_run payload: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "unmarshal check_run payload")
 	}
 	res.Repo = p.Repository.FullName
 	res.Action = p.Action
@@ -277,7 +279,7 @@ func (s *RouterServer) processOwnedCheckRun(ctx context.Context, delivery string
 func (s *RouterServer) processOwnedWorkflowRun(ctx context.Context, delivery string, body []byte, res *ResolvedGitHubEvent) (*ResolvedGitHubEvent, error) {
 	var p GitHubWorkflowRunPayload
 	if err := json.Unmarshal(body, &p); err != nil {
-		return nil, fmt.Errorf("unmarshal workflow_run payload: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "unmarshal workflow_run payload")
 	}
 	res.Repo = p.Repository.FullName
 	res.Action = p.Action
@@ -476,7 +478,7 @@ func (s *RouterServer) ownedCIFailedFact(ctx context.Context, res *ResolvedGitHu
 func (s *RouterServer) processOwnedPush(ctx context.Context, body []byte, res *ResolvedGitHubEvent) (*ResolvedGitHubEvent, error) {
 	var p GitHubPushPayload
 	if err := json.Unmarshal(body, &p); err != nil {
-		return nil, fmt.Errorf("unmarshal push payload: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "unmarshal push payload")
 	}
 	res.Repo = p.Repository.FullName
 	res.Branch = p.Ref
@@ -609,7 +611,7 @@ func (s *RouterServer) processOwnedBuildMetadataCheck(ctx context.Context, p Git
 	}
 	fact := ownedFact(res, "check_updated", "")
 	if _, err := s.ownedBuildConsumer(&fact).RefreshPRBuildMetadata(ctx, res.Repo, res.PRNumber, res.HeadSHA); err != nil {
-		return fmt.Errorf("refresh build metadata: %w", err)
+		return oops.In(errDomain).Wrapf(err, "refresh build metadata")
 	}
 	return nil
 }
@@ -778,7 +780,7 @@ func (s *RouterServer) dependabotCIHealRegistration(ctx context.Context, res *Re
 		if statusErr, ok := errors.AsType[*githubapi.StatusError](err); ok && isPermanentPRLookupStatus(statusErr) {
 			return prSelfRegistration{}, false, nil
 		}
-		return prSelfRegistration{}, false, fmt.Errorf("verify dependabot PR %s#%d: %w", qualifiedRepo, res.PRNumber, err)
+		return prSelfRegistration{}, false, oops.In(errDomain).With("repo", qualifiedRepo, "pr", res.PRNumber).Wrapf(err, "verify dependabot PR %s#%d", qualifiedRepo, res.PRNumber)
 	}
 	if !isSameRepoHead(qualifiedRepo, fetched.Head) ||
 		!isDependabotBranch(fetched.Head.Ref) ||

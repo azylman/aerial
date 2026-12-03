@@ -5,13 +5,16 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/services/prospera/internal/model"
 )
+
+const errDomain = "prospera.store"
 
 const (
 	callStateFailed     = "failed"
@@ -81,12 +84,12 @@ func nullStringVal(ns sql.NullString) string {
 func unmarshalCallJSON(c *model.VoiceCall, briefRaw, instrRaw, transRaw string) error {
 	if briefRaw != "" {
 		if err := json.Unmarshal([]byte(briefRaw), &c.Brief); err != nil {
-			return fmt.Errorf("store: unmarshal brief: %w", err)
+			return oops.In(errDomain).Wrapf(err, "store: unmarshal brief")
 		}
 	}
 	if instrRaw != "" {
 		if err := json.Unmarshal([]byte(instrRaw), &c.OwnerInstructions); err != nil {
-			return fmt.Errorf("store: unmarshal owner instructions: %w", err)
+			return oops.In(errDomain).Wrapf(err, "store: unmarshal owner instructions")
 		}
 	}
 	if c.OwnerInstructions == nil {
@@ -94,7 +97,7 @@ func unmarshalCallJSON(c *model.VoiceCall, briefRaw, instrRaw, transRaw string) 
 	}
 	if transRaw != "" {
 		if err := json.Unmarshal([]byte(transRaw), &c.Transcript); err != nil {
-			return fmt.Errorf("store: unmarshal transcript: %w", err)
+			return oops.In(errDomain).Wrapf(err, "store: unmarshal transcript")
 		}
 	}
 	if c.Transcript == nil {
@@ -120,7 +123,7 @@ func scanCall(scanner interface{ Scan(dest ...any) error }) (*model.VoiceCall, e
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrCallNotFound
 		}
-		return nil, fmt.Errorf("store: scan call: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "store: scan call")
 	}
 
 	c.ProviderCallSID = nullStringVal(providerSID)
