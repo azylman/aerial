@@ -3,6 +3,9 @@ package server
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSubjectCovenExtractCoalescedForAgent_TableDriven(t *testing.T) {
@@ -27,9 +30,7 @@ func TestSubjectCovenExtractCoalescedForAgent_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := SubjectCovenExtractCoalescedForAgent(tc.agent, tc.threadID)
-			if got != tc.want {
-				t.Errorf("SubjectCovenExtractCoalescedForAgent(%q, %q) = %q, want %q", tc.agent, tc.threadID, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "SubjectCovenExtractCoalescedForAgent(%q, %q)", tc.agent, tc.threadID)
 		})
 	}
 }
@@ -56,9 +57,7 @@ func TestCovenExtractJobArgs_EffectiveAgent(t *testing.T) {
 				Agent: tc.eventAgent,
 				Stack: tc.eventStack,
 			}
-			if got := job.EffectiveAgent(); got != tc.want {
-				t.Errorf("CovenExtractJobArgs.EffectiveAgent() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, job.EffectiveAgent(), "CovenExtractJobArgs.EffectiveAgent()")
 		})
 	}
 }
@@ -69,10 +68,6 @@ func TestCovenExtractJobArgs_JSONWireFormat(t *testing.T) {
 	payload := CovenExtractJobArgs{ThreadID: "t1", SessionID: "s1"}
 	wantJSON := `{"thread_id":"t1","session_id":"s1"}`
 	b, err := json.Marshal(payload)
-	if err != nil {
-		t.Fatalf("Marshal(CovenExtractJobArgs): %v", err)
-	}
-	if string(b) != wantJSON {
-		t.Errorf("CovenExtractJobArgs wire JSON mismatch:\ngot:  %s\nwant: %s", string(b), wantJSON)
-	}
+	require.NoError(t, err, "Marshal(CovenExtractJobArgs)")
+	assert.Equal(t, wantJSON, string(b), "CovenExtractJobArgs wire JSON")
 }

@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/k8sauthtest"
@@ -41,9 +44,8 @@ func newServerFixture(t *testing.T, sabotage string) *Server {
 
 	db := newTestDB(t)
 	s := store.NewSQLStore(db)
-	if _, err := s.InsertFact(context.Background(), "Server fact test", testEmbedding(1.0)); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	_, err := s.InsertFact(context.Background(), "Server fact test", testEmbedding(1.0))
+	require.NoError(t, err, "seed")
 	execSQL(t, db, sabotage)
 	handler := NewToolHandler(&config.Config{}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
 	server := NewServer(handler, func(_ context.Context, threadID, _ string) error {
@@ -67,11 +69,9 @@ func assertServerRequest(t *testing.T, handler http.Handler, tc serverRequestCas
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	if rec.Code != tc.wantStatus {
-		t.Fatalf("status = %d, want %d", rec.Code, tc.wantStatus)
-	}
-	if tc.wantSubstr != "" && !strings.Contains(rec.Body.String(), tc.wantSubstr) {
-		t.Errorf("response %q missing %q", rec.Body.String(), tc.wantSubstr)
+	require.Equal(t, tc.wantStatus, rec.Code, "status; body: %s", rec.Body.String())
+	if tc.wantSubstr != "" {
+		assert.Contains(t, rec.Body.String(), tc.wantSubstr, "response body")
 	}
 }
 
@@ -109,9 +109,7 @@ func TestServer_AdminExtractDefaultHandler(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/admin/extract?thread_id=th-empty", http.NoBody)
 	rec := httptest.NewRecorder()
 	srv.Routes().ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "status; body: %s", rec.Body.String())
 }
 
 func TestServer_Routes_ExtractorRole(t *testing.T) {
@@ -162,9 +160,7 @@ func TestServer_HandleMCP(t *testing.T) {
 
 func TestServer_PanicOnNilHandler(t *testing.T) {
 	defer func() {
-		if r := recover(); r == nil {
-			t.Errorf("expected NewServer(nil) to panic")
-		}
+		assert.NotNil(t, recover(), "expected NewServer(nil) to panic")
 	}()
 	NewServer(nil)
 }
@@ -231,17 +227,11 @@ func TestFormatSkillCommitAndPRHelpers(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			commitMsg := formatSkillCommitMessage(tc.changes)
-			if !strings.Contains(commitMsg, tc.wantCommitSub) {
-				t.Errorf("commitMsg = %q, want containing %q", commitMsg, tc.wantCommitSub)
-			}
+			assert.Contains(t, commitMsg, tc.wantCommitSub, "commitMsg")
 			title := formatSkillPRTitle(tc.changes)
-			if title != tc.wantTitle {
-				t.Errorf("title = %q, want %q", title, tc.wantTitle)
-			}
+			assert.Equal(t, tc.wantTitle, title, "title")
 			body := formatSkillPRBody(tc.changes, tc.targetID)
-			if !strings.Contains(body, tc.wantBodySub) {
-				t.Errorf("body = %q, want containing %q", body, tc.wantBodySub)
-			}
+			assert.Contains(t, body, tc.wantBodySub, "body")
 		})
 	}
 
@@ -261,12 +251,8 @@ func TestFormatSkillCommitAndPRHelpers(t *testing.T) {
 		}},
 	}}
 	alertMsg := formatManualReviewPRAlert(42, "example-owner", "example-config", alertChanges)
-	if len(alertMsg) > 1800 {
-		t.Errorf("formatManualReviewPRAlert len = %d, want <= 1800", len(alertMsg))
-	}
-	if !strings.Contains(alertMsg, "PR [#42](https://github.com/example-owner/example-config/pull/42)") {
-		t.Errorf("formatManualReviewPRAlert missing PR link: %q", alertMsg)
-	}
+	assert.LessOrEqual(t, len(alertMsg), 1800, "formatManualReviewPRAlert len")
+	assert.Contains(t, alertMsg, "PR [#42](https://github.com/example-owner/example-config/pull/42)", "formatManualReviewPRAlert missing PR link")
 
 	// Test parseDesignerResponse
 	parseTests := []struct {
@@ -285,15 +271,15 @@ func TestFormatSkillCommitAndPRHelpers(t *testing.T) {
 	for _, tc := range parseTests {
 		t.Run(tc.name, func(t *testing.T) {
 			resp, err := parseDesignerResponse(tc.raw)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("parseDesignerResponse(%q) err = %v, wantErr = %v", tc.raw, err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "parseDesignerResponse(%q)", tc.raw)
+			} else {
+				require.NoError(t, err, "parseDesignerResponse(%q)", tc.raw)
 			}
 			if tc.wantErr {
 				return
 			}
-			if resp.Action != tc.wantAction {
-				t.Errorf("Action = %q, want %q", resp.Action, tc.wantAction)
-			}
+			assert.Equal(t, tc.wantAction, resp.Action, "Action")
 		})
 	}
 }
@@ -301,9 +287,8 @@ func TestFormatSkillCommitAndPRHelpers(t *testing.T) {
 func TestServer_Metrics_Table(t *testing.T) {
 	s := newTestStore(t)
 	for _, text := range []string{"Metric fact 1", "Metric fact 2"} {
-		if _, err := s.InsertFact(context.Background(), text, testEmbedding(1.0)); err != nil {
-			t.Fatalf("seed: %v", err)
-		}
+		_, err := s.InsertFact(context.Background(), text, testEmbedding(1.0))
+		require.NoError(t, err, "seed")
 	}
 	handler := NewToolHandler(&config.Config{}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
 	server := NewServer(handler)
@@ -376,14 +361,10 @@ func TestServer_Metrics_Table(t *testing.T) {
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(tc.method, tc.url, http.NoBody)
 			tc.server.handleMetrics(rec, req)
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("handleMetrics() status = %d, want %d", rec.Code, tc.wantStatus)
-			}
+			require.Equal(t, tc.wantStatus, rec.Code, "handleMetrics() status; body: %s", rec.Body.String())
 			body := rec.Body.String()
 			for _, sub := range tc.wantSubstrings {
-				if !strings.Contains(body, sub) {
-					t.Errorf("expected body to contain %q, body:\n%s", sub, body)
-				}
+				assert.Contains(t, body, sub, "expected body to contain substring")
 			}
 		})
 	}
@@ -407,9 +388,8 @@ func newServerFixtureWithAuth(t *testing.T, authCfg k8sauth.Config) *Server {
 	t.Cleanup(func() { httpkit.WriteCountersDirFn, httpkit.WriteMetaDirFn = oldCounters, oldMeta })
 
 	s := newTestStore(t)
-	if _, err := s.InsertFact(context.Background(), "Server fact test", testEmbedding(1.0)); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	_, err := s.InsertFact(context.Background(), "Server fact test", testEmbedding(1.0))
+	require.NoError(t, err, "seed")
 	handler := NewToolHandler(&config.Config{Stack: config.DefaultStack, Auth: authCfg}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
 	server := NewServer(handler, func(_ context.Context, threadID, _ string) error {
 		if threadID == "th-err" {
@@ -447,11 +427,9 @@ func runAuthEndpointTests(t *testing.T, trDefault *k8sauthtest.RoundTripper, tes
 			rec := httptest.NewRecorder()
 			server.Routes().ServeHTTP(rec, req)
 
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d (body: %s)", rec.Code, tc.wantStatus, rec.Body.String())
-			}
-			if tc.wantSubstr != "" && !strings.Contains(rec.Body.String(), tc.wantSubstr) {
-				t.Errorf("response %q missing %q", rec.Body.String(), tc.wantSubstr)
+			require.Equal(t, tc.wantStatus, rec.Code, "status; body: %s", rec.Body.String())
+			if tc.wantSubstr != "" {
+				assert.Contains(t, rec.Body.String(), tc.wantSubstr, "response body")
 			}
 		})
 	}
@@ -589,11 +567,9 @@ func TestServer_Auth_MCPTools(t *testing.T) {
 			rec := httptest.NewRecorder()
 			server.Routes().ServeHTTP(rec, req)
 
-			if rec.Code != http.StatusOK {
-				t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
-			}
-			if tc.wantSubstr != "" && !strings.Contains(rec.Body.String(), tc.wantSubstr) {
-				t.Errorf("response %q missing %q", rec.Body.String(), tc.wantSubstr)
+			require.Equal(t, http.StatusOK, rec.Code, "status; body: %s", rec.Body.String())
+			if tc.wantSubstr != "" {
+				assert.Contains(t, rec.Body.String(), tc.wantSubstr, "response body")
 			}
 		})
 	}

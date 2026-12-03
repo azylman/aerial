@@ -7,11 +7,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/services/haro/internal/model"
@@ -99,9 +101,7 @@ func setVanadisTestURL(t *testing.T, u string) {
 func setVanadisTestToken(t *testing.T, token string) {
 	t.Helper()
 	tokenPath := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(tokenPath, []byte(token), 0o600); err != nil {
-		t.Fatalf("failed to write mock token file: %v", err)
-	}
+	require.NoError(t, os.WriteFile(tokenPath, []byte(token), 0o600), "failed to write mock token file")
 	oldTS := GetVanadisTokenSource()
 	SetVanadisTokenPath(tokenPath)
 	t.Cleanup(func() { SetVanadisTokenSource(oldTS) })
@@ -157,14 +157,16 @@ func TestValidateLiveEventTarget(t *testing.T) {
 				setVanadisTestURL(t, strings.ReplaceAll(tc.vanadisURL, closedVanadisURL, newClosedVanadisURL(t)))
 			}
 			err := ValidateLiveEventTarget(ctx, db, tc.source, tc.target)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ValidateLiveEventTarget(%q, %q) err = %v, wantErr = %v", tc.source, tc.target, err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "ValidateLiveEventTarget(%q, %q)", tc.source, tc.target)
+			} else {
+				require.NoError(t, err, "ValidateLiveEventTarget(%q, %q)", tc.source, tc.target)
 			}
-			if tc.wantErrContains != "" && !strings.Contains(err.Error(), tc.wantErrContains) {
-				t.Fatalf("ValidateLiveEventTarget(%q, %q) err = %v, want error containing %q", tc.source, tc.target, err, tc.wantErrContains)
+			if tc.wantErrContains != "" {
+				require.ErrorContains(t, err, tc.wantErrContains, "ValidateLiveEventTarget(%q, %q)", tc.source, tc.target)
 			}
-			if got := srv.LastAuth(); tc.wantAuth != "" && got != tc.wantAuth {
-				t.Fatalf("ValidateLiveEventTarget(%q, %q) auth header = %q, want %q", tc.source, tc.target, got, tc.wantAuth)
+			if tc.wantAuth != "" {
+				require.Equal(t, tc.wantAuth, srv.LastAuth(), "ValidateLiveEventTarget(%q, %q) auth header", tc.source, tc.target)
 			}
 		})
 	}
@@ -182,9 +184,7 @@ func seedEventTriggers(ctx context.Context, t *testing.T, db *sql.DB) {
 		{ID: "et-6", ChannelID: "111111111111111111", Source: "camera", Target: "garage", EventType: "person_arrived", Prompt: "One-shot camera watch", Effort: "low", CreatedAt: now.Add(time.Second)},
 	}
 	for i, trig := range triggers {
-		if err := InsertEventTrigger(ctx, db, trig); err != nil {
-			t.Fatalf("InsertEventTrigger %d failed: %v", i+1, err)
-		}
+		require.NoError(t, InsertEventTrigger(ctx, db, trig), "InsertEventTrigger %d failed", i+1)
 	}
 }
 
@@ -205,9 +205,8 @@ func TestListEventTriggersByChannel(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			res, err := ListEventTriggers(ctx, db, tc.channelID)
-			if err != nil || len(res) != tc.wantCount {
-				t.Fatalf("ListEventTriggers failed: err=%v, count=%d, want=%d", err, len(res), tc.wantCount)
-			}
+			require.NoError(t, err, "ListEventTriggers")
+			require.Len(t, res, tc.wantCount, "ListEventTriggers count")
 		})
 	}
 }
@@ -231,9 +230,12 @@ func TestDeleteEventTrigger(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			deleted, err := DeleteEventTrigger(ctx, db, tc.id)
-			if (err != nil) != tc.wantErr || deleted != tc.wantDelete {
-				t.Fatalf("DeleteEventTrigger(%q) err=%v, wantErr=%v, deleted=%v, want=%v", tc.id, err, tc.wantErr, deleted, tc.wantDelete)
+			if tc.wantErr {
+				require.Error(t, err, "DeleteEventTrigger(%q)", tc.id)
+			} else {
+				require.NoError(t, err, "DeleteEventTrigger(%q)", tc.id)
 			}
+			require.Equal(t, tc.wantDelete, deleted, "DeleteEventTrigger(%q) deleted", tc.id)
 		})
 	}
 }
@@ -253,9 +255,8 @@ func TestDeleteScheduleEventTrigger(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			deleted, err := DeleteSchedule(ctx, db, tc.id)
-			if err != nil || deleted != tc.wantDelete {
-				t.Fatalf("DeleteSchedule failed: err=%v, deleted=%v, want=%v", err, deleted, tc.wantDelete)
-			}
+			require.NoError(t, err, "DeleteSchedule")
+			require.Equal(t, tc.wantDelete, deleted, "DeleteSchedule deleted")
 		})
 	}
 }
@@ -277,9 +278,7 @@ func TestInsertEventTriggerErrors(t *testing.T) {
 				database = nil
 			}
 			err := InsertEventTrigger(context.Background(), database, tc.trigger)
-			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Errorf("InsertEventTrigger err = %v, want %q", err, tc.wantErr)
-			}
+			assert.ErrorContains(t, err, tc.wantErr, "InsertEventTrigger")
 		})
 	}
 }
@@ -300,18 +299,15 @@ func TestListEventTriggersErrors(t *testing.T) {
 			db := openStoreTestDB(t)
 			ctx := context.Background()
 			if tc.dropTable {
-				if _, err := db.ExecContext(ctx, `DROP TABLE event_triggers`); err != nil {
-					t.Fatalf("drop table err = %v", err)
-				}
+				_, err := db.ExecContext(ctx, `DROP TABLE event_triggers`)
+				require.NoError(t, err, "drop table")
 			}
 			database := db
 			if tc.nilDB {
 				database = nil
 			}
 			_, err := ListEventTriggers(ctx, database, tc.channelID)
-			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Errorf("ListEventTriggers err = %v, want %q", err, tc.wantErr)
-			}
+			assert.ErrorContains(t, err, tc.wantErr, "ListEventTriggers")
 		})
 	}
 }
@@ -320,56 +316,45 @@ func TestGetEventTrigger_Errors(t *testing.T) {
 	t.Parallel()
 	db := openStoreTestDB(t)
 	_ = db.Close()
-	if _, err := GetEventTrigger(context.Background(), db, "et-1"); err == nil {
-		t.Error("expected error on closed db")
-	}
-	if _, err := GetEventTrigger(context.Background(), nil, "et-1"); err == nil {
-		t.Error("expected error on nil db")
-	}
+	_, err := GetEventTrigger(context.Background(), db, "et-1")
+	assert.Error(t, err, "expected error on closed db")
+	_, err = GetEventTrigger(context.Background(), nil, "et-1")
+	assert.Error(t, err, "expected error on nil db")
 	db2 := openStoreTestDB(t)
-	if _, err := GetEventTrigger(context.Background(), db2, ""); err == nil {
-		t.Error("expected error on empty id")
-	}
+	_, err = GetEventTrigger(context.Background(), db2, "")
+	assert.Error(t, err, "expected error on empty id")
 }
 
 func TestQueryMatchingEventTriggers_Errors(t *testing.T) {
 	t.Parallel()
 	db := openStoreTestDB(t)
 	_ = db.Close()
-	if _, err := QueryMatchingEventTriggers(context.Background(), db, "source", []string{"target"}, "type"); err == nil {
-		t.Error("expected error on closed db")
-	}
-	if _, err := QueryMatchingEventTriggers(context.Background(), nil, "source", []string{"target"}, "type"); err == nil {
-		t.Error("expected error on nil db")
-	}
+	_, err := QueryMatchingEventTriggers(context.Background(), db, "source", []string{"target"}, "type")
+	assert.Error(t, err, "expected error on closed db")
+	_, err = QueryMatchingEventTriggers(context.Background(), nil, "source", []string{"target"}, "type")
+	assert.Error(t, err, "expected error on nil db")
 	db2 := openStoreTestDB(t)
 	res, err := QueryMatchingEventTriggers(context.Background(), db2, "", nil, "")
-	if err != nil || res != nil {
-		t.Errorf("expected nil result and nil err on empty filter, got %v, %v", res, err)
-	}
+	assert.NoError(t, err, "expected nil err on empty filter")
+	assert.Nil(t, res, "expected nil result on empty filter")
 }
 
 func TestConsumeEventTrigger_Errors(t *testing.T) {
 	t.Parallel()
 	db := openStoreTestDB(t)
 	_ = db.Close()
-	if _, err := ConsumeEventTrigger(context.Background(), db, "et-1"); err == nil {
-		t.Error("expected error on closed db")
-	}
-	if _, err := ConsumeEventTrigger(context.Background(), nil, "et-1"); err == nil {
-		t.Error("expected error on nil db")
-	}
+	_, err := ConsumeEventTrigger(context.Background(), db, "et-1")
+	assert.Error(t, err, "expected error on closed db")
+	_, err = ConsumeEventTrigger(context.Background(), nil, "et-1")
+	assert.Error(t, err, "expected error on nil db")
 	db2 := openStoreTestDB(t)
-	if _, err := ConsumeEventTrigger(context.Background(), db2, ""); err == nil {
-		t.Error("expected error on empty id")
-	}
+	_, err = ConsumeEventTrigger(context.Background(), db2, "")
+	assert.Error(t, err, "expected error on empty id")
 }
 
 func TestValidateLiveEventTarget_NilDB(t *testing.T) {
 	t.Parallel()
-	if err := ValidateLiveEventTarget(context.Background(), nil, "flux", "target"); err == nil {
-		t.Error("expected error on nil db")
-	}
+	assert.Error(t, ValidateLiveEventTarget(context.Background(), nil, "flux", "target"), "expected error on nil db")
 }
 
 func TestBuildEventTriggerFilterArgs(t *testing.T) {
@@ -392,11 +377,9 @@ func TestBuildEventTriggerFilterArgs(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			placeholders, args, ok := BuildEventTriggerFilterArgs(tc.source, tc.targets, tc.eventType)
-			if placeholders != tc.wantPlaceholders || !reflect.DeepEqual(args, tc.wantArgs) || ok != tc.wantOK {
-				t.Errorf("BuildEventTriggerFilterArgs(%q, %q, %q) = (%q, %v, %v), want (%q, %v, %v)",
-					tc.source, tc.targets, tc.eventType, placeholders, args, ok,
-					tc.wantPlaceholders, tc.wantArgs, tc.wantOK)
-			}
+			assert.Equal(t, tc.wantPlaceholders, placeholders, "BuildEventTriggerFilterArgs(%q, %q, %q) placeholders", tc.source, tc.targets, tc.eventType)
+			assert.Equal(t, tc.wantArgs, args, "BuildEventTriggerFilterArgs(%q, %q, %q) args", tc.source, tc.targets, tc.eventType)
+			assert.Equal(t, tc.wantOK, ok, "BuildEventTriggerFilterArgs(%q, %q, %q) ok", tc.source, tc.targets, tc.eventType)
 		})
 	}
 }
@@ -417,32 +400,25 @@ func TestVanadisURL_Precedence(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			SetVanadisURL(tc.setURL)
 			got := GetVanadisURL()
-			if got != tc.wantURL {
-				t.Errorf("GetVanadisURL() = %q, want %q", got, tc.wantURL)
-			}
+			assert.Equal(t, tc.wantURL, got, "GetVanadisURL()")
 		})
 	}
 }
 
 func seedGetEventTriggerTest(ctx context.Context, t *testing.T, db *sql.DB, id, agent string, updated bool, now time.Time) {
 	t.Helper()
-	if err := InsertEventTrigger(ctx, db, model.EventTrigger{ID: id, ChannelID: "ch", Source: "flux", Target: "t", EventType: "ev", Prompt: "p", CreatedAt: now, Agent: agent}); err != nil {
-		t.Fatalf("InsertEventTrigger err = %v", err)
-	}
+	require.NoError(t, InsertEventTrigger(ctx, db, model.EventTrigger{ID: id, ChannelID: "ch", Source: "flux", Target: "t", EventType: "ev", Prompt: "p", CreatedAt: now, Agent: agent}), "InsertEventTrigger")
 	if updated {
-		if _, err := db.ExecContext(ctx, "UPDATE event_triggers SET updated_at = CURRENT_TIMESTAMP WHERE id = $1", id); err != nil {
-			t.Fatalf("set updated_at err = %v", err)
-		}
+		_, err := db.ExecContext(ctx, "UPDATE event_triggers SET updated_at = CURRENT_TIMESTAMP WHERE id = $1", id)
+		require.NoError(t, err, "set updated_at")
 	}
 }
 
 func checkGetEventTriggerResult(t *testing.T, trig *model.EventTrigger, wantAgent string, wantUpdated bool) {
 	t.Helper()
-	if trig.Agent != wantAgent {
-		t.Errorf("trig.Agent = %q, want %q", trig.Agent, wantAgent)
-	}
-	if wantUpdated && (trig.UpdatedAt == nil || trig.UpdatedAt.IsZero()) {
-		t.Errorf("trig.UpdatedAt = %v, want valid timestamp", trig.UpdatedAt)
+	assert.Equal(t, wantAgent, trig.Agent, "trig.Agent")
+	if wantUpdated && assert.NotNil(t, trig.UpdatedAt, "trig.UpdatedAt") {
+		assert.False(t, trig.UpdatedAt.IsZero(), "trig.UpdatedAt = %v, want valid timestamp", trig.UpdatedAt)
 	}
 }
 
@@ -478,14 +454,10 @@ func TestGetEventTrigger(t *testing.T) {
 			}
 			trig, err := GetEventTrigger(ctx, database, tc.id)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("GetEventTrigger err = %v, want %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr, "GetEventTrigger")
 				return
 			}
-			if err != nil {
-				t.Fatalf("GetEventTrigger err = %v", err)
-			}
+			require.NoError(t, err, "GetEventTrigger")
 			checkGetEventTriggerResult(t, trig, tc.wantAgent, tc.wantUpdated)
 		})
 	}
@@ -496,12 +468,8 @@ func TestListEventTriggers_MultiAgent(t *testing.T) {
 	db := openStoreTestDB(t)
 	ctx := context.Background()
 
-	if err := InsertEventTrigger(ctx, db, model.EventTrigger{ID: "et-a", ChannelID: "ch", Source: "flux", Target: "t1", EventType: "ev", Prompt: "p1", CreatedAt: now, Agent: "agent-alpha"}); err != nil {
-		t.Fatalf("InsertEventTrigger et-a failed: %v", err)
-	}
-	if err := InsertEventTrigger(ctx, db, model.EventTrigger{ID: "et-b", ChannelID: "ch", Source: "flux", Target: "t2", EventType: "ev", Prompt: "p2", CreatedAt: now, Agent: "agent-beta"}); err != nil {
-		t.Fatalf("InsertEventTrigger et-b failed: %v", err)
-	}
+	require.NoError(t, InsertEventTrigger(ctx, db, model.EventTrigger{ID: "et-a", ChannelID: "ch", Source: "flux", Target: "t1", EventType: "ev", Prompt: "p1", CreatedAt: now, Agent: "agent-alpha"}), "InsertEventTrigger et-a")
+	require.NoError(t, InsertEventTrigger(ctx, db, model.EventTrigger{ID: "et-b", ChannelID: "ch", Source: "flux", Target: "t2", EventType: "ev", Prompt: "p2", CreatedAt: now, Agent: "agent-beta"}), "InsertEventTrigger et-b")
 
 	tests := []struct {
 		name        string
@@ -517,12 +485,8 @@ func TestListEventTriggers_MultiAgent(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := ListEventTriggers(ctx, db, "ch", tc.agentFilter)
-			if err != nil {
-				t.Fatalf("ListEventTriggers err = %v", err)
-			}
-			if len(got) != tc.wantCount {
-				t.Errorf("ListEventTriggers count = %d, want %d", len(got), tc.wantCount)
-			}
+			require.NoError(t, err, "ListEventTriggers")
+			assert.Len(t, got, tc.wantCount, "ListEventTriggers count")
 		})
 	}
 }
@@ -532,12 +496,8 @@ func TestQueryMatchingEventTriggers(t *testing.T) {
 	db := openStoreTestDB(t)
 	ctx := context.Background()
 
-	if err := InsertEventTrigger(ctx, db, model.EventTrigger{ID: "et-q1", ChannelID: "ch", Source: "flux", Target: "t1", EventType: "sync_success", Prompt: "p1", CreatedAt: now}); err != nil {
-		t.Fatalf("InsertEventTrigger et-q1 failed: %v", err)
-	}
-	if err := InsertEventTrigger(ctx, db, model.EventTrigger{ID: "et-q2", ChannelID: "ch", Source: "flux", Target: "t2", EventType: "sync_success", Prompt: "p2", CreatedAt: now, Persistent: true}); err != nil {
-		t.Fatalf("InsertEventTrigger et-q2 failed: %v", err)
-	}
+	require.NoError(t, InsertEventTrigger(ctx, db, model.EventTrigger{ID: "et-q1", ChannelID: "ch", Source: "flux", Target: "t1", EventType: "sync_success", Prompt: "p1", CreatedAt: now}), "InsertEventTrigger et-q1")
+	require.NoError(t, InsertEventTrigger(ctx, db, model.EventTrigger{ID: "et-q2", ChannelID: "ch", Source: "flux", Target: "t2", EventType: "sync_success", Prompt: "p2", CreatedAt: now, Persistent: true}), "InsertEventTrigger et-q2")
 
 	tests := []struct {
 		name      string
@@ -562,12 +522,12 @@ func TestQueryMatchingEventTriggers(t *testing.T) {
 				database = nil
 			}
 			got, err := QueryMatchingEventTriggers(ctx, database, tc.source, tc.targets, tc.eventType)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("QueryMatchingEventTriggers() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "QueryMatchingEventTriggers()")
+				return
 			}
-			if !tc.wantErr && len(got) != tc.wantCount {
-				t.Errorf("got %d triggers, want %d", len(got), tc.wantCount)
-			}
+			require.NoError(t, err, "QueryMatchingEventTriggers()")
+			assert.Len(t, got, tc.wantCount, "triggers")
 		})
 	}
 }
@@ -577,12 +537,8 @@ func TestConsumeEventTrigger(t *testing.T) {
 	db := openStoreTestDB(t)
 	ctx := context.Background()
 
-	if err := InsertEventTrigger(ctx, db, model.EventTrigger{ID: "et-c1", ChannelID: "ch", Source: "flux", Target: "t1", EventType: "sync_success", Prompt: "p1", CreatedAt: now}); err != nil {
-		t.Fatalf("InsertEventTrigger et-c1 failed: %v", err)
-	}
-	if err := InsertEventTrigger(ctx, db, model.EventTrigger{ID: "et-c2", ChannelID: "ch", Source: "flux", Target: "t2", EventType: "sync_success", Prompt: "p2", CreatedAt: now, Persistent: true}); err != nil {
-		t.Fatalf("InsertEventTrigger et-c2 failed: %v", err)
-	}
+	require.NoError(t, InsertEventTrigger(ctx, db, model.EventTrigger{ID: "et-c1", ChannelID: "ch", Source: "flux", Target: "t1", EventType: "sync_success", Prompt: "p1", CreatedAt: now}), "InsertEventTrigger et-c1")
+	require.NoError(t, InsertEventTrigger(ctx, db, model.EventTrigger{ID: "et-c2", ChannelID: "ch", Source: "flux", Target: "t2", EventType: "sync_success", Prompt: "p2", CreatedAt: now, Persistent: true}), "InsertEventTrigger et-c2")
 
 	tests := []struct {
 		name        string
@@ -606,12 +562,12 @@ func TestConsumeEventTrigger(t *testing.T) {
 				database = nil
 			}
 			ok, err := ConsumeEventTrigger(ctx, database, tc.id)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ConsumeEventTrigger() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "ConsumeEventTrigger()")
+				return
 			}
-			if !tc.wantErr && ok != tc.wantSuccess {
-				t.Errorf("ConsumeEventTrigger() = %v, want %v", ok, tc.wantSuccess)
-			}
+			require.NoError(t, err, "ConsumeEventTrigger()")
+			assert.Equal(t, tc.wantSuccess, ok, "ConsumeEventTrigger()")
 		})
 	}
 }

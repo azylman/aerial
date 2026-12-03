@@ -25,5 +25,9 @@ go_test(
     name = "coven_test",
     srcs = ["main_test.go"],
     embed = [":coven_lib"],
-    deps = ["//services/coven/internal/config"],
+    deps = [
+        "//services/coven/internal/config",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
 )

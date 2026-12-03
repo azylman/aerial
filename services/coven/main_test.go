@@ -4,8 +4,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/coven/internal/config"
 )
@@ -39,9 +41,7 @@ ollama:
   model: "bge-small-en-v1.5"
   num_ctx: 512
 `
-	if err := os.WriteFile(testCfg, []byte(testCfgContent), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(testCfg, []byte(testCfgContent), 0o644))
 	missingTracing := filepath.Join(tmpDir, "missing-tracing.yaml")
 	dbURL := "postgres://user:pass@localhost:5432/db"
 
@@ -73,12 +73,8 @@ ollama:
 			}
 
 			runMain(mapEnv(tc.env), missingTracing)
-			if runCalled != tc.wantRunCall {
-				t.Errorf("runCalled = %v, want %v", runCalled, tc.wantRunCall)
-			}
-			if exitCalled != tc.wantExitCall {
-				t.Errorf("exitCalled = %v, want %v", exitCalled, tc.wantExitCall)
-			}
+			assert.Equal(t, tc.wantRunCall, runCalled, "runCalled")
+			assert.Equal(t, tc.wantExitCall, exitCalled, "exitCalled")
 		})
 	}
 }
@@ -89,9 +85,7 @@ func TestMainFunc(t *testing.T) {
 	t.Cleanup(func() { runAppFn, exitFn, configPath = oldRun, oldExit, oldPath })
 
 	testCfg := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(testCfg, []byte("port: \"4008\"\neri_url: \"http://eri.aerial\"\neri_llm_url: \"http://eri.aerial/internal/llm\"\npr_register_url: \"http://synapse.aerial/internal/pr/register\"\ncustom_skills_dir: \"/config/custom-skills\"\nconfig_repo_owner: \"example\"\nconfig_repo_name: \"example-config\"\nollama:\n  base_url: \"http://senses.aerial:8080\"\n  model: \"bge-small-en-v1.5\"\n  num_ctx: 512\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(testCfg, []byte("port: \"4008\"\neri_url: \"http://eri.aerial\"\neri_llm_url: \"http://eri.aerial/internal/llm\"\npr_register_url: \"http://synapse.aerial/internal/pr/register\"\ncustom_skills_dir: \"/config/custom-skills\"\nconfig_repo_owner: \"example\"\nconfig_repo_name: \"example-config\"\nollama:\n  base_url: \"http://senses.aerial:8080\"\n  model: \"bge-small-en-v1.5\"\n  num_ctx: 512\n"), 0o644))
 	configPath = testCfg
 	t.Setenv("CONFIG_PATH", testCfg)
 	t.Setenv("DATABASE_URL", "postgres://env-user:pass@localhost:5432/db")
@@ -104,10 +98,6 @@ func TestMainFunc(t *testing.T) {
 		return nil
 	}
 	main()
-	if !strings.Contains(gotDB, "env-user") {
-		t.Errorf("runAppFn cfg.DatabaseURL = %q, want env value", gotDB)
-	}
-	if exitCalled {
-		t.Error("exitFn called on clean run")
-	}
+	assert.Contains(t, gotDB, "env-user", "runAppFn cfg.DatabaseURL")
+	assert.False(t, exitCalled, "exitFn called on clean run")
 }

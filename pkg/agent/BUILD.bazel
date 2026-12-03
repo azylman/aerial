@@ -12,4 +12,5 @@ go_test(
     name = "agent_test",
     srcs = ["agent_test.go"],
     embed = [":agent"],
+    deps = ["@com_github_stretchr_testify//assert:go_default_library"],
 )

@@ -5,10 +5,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
@@ -65,9 +66,7 @@ func TestNormalizeMCPToolPrefix_TableDriven(t *testing.T) {
 			t.Parallel()
 
 			got := NormalizeMCPToolPrefix([]byte(tc.body), tc.oldPrefix, tc.newPrefix)
-			if string(got) != tc.wantBody {
-				t.Errorf("NormalizeMCPToolPrefix() = %s, want %s", string(got), tc.wantBody)
-			}
+			assert.Equal(t, tc.wantBody, string(got), "NormalizeMCPToolPrefix()")
 		})
 	}
 }
@@ -92,9 +91,7 @@ func runServeMCPStreamCase(t *testing.T, tc serveMCPStreamTestCase) {
 	sr := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.AlwaysSample()), sdktrace.WithSpanProcessor(sr))
 	t.Cleanup(func() {
-		if err := tp.Shutdown(context.Background()); err != nil {
-			t.Errorf("tp.Shutdown error: %v", err)
-		}
+		assert.NoError(t, tp.Shutdown(context.Background()), "tp.Shutdown")
 	})
 
 	streamHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -133,33 +130,23 @@ func runServeMCPStreamCase(t *testing.T, tc serveMCPStreamTestCase) {
 func assertServeMCPStreamResult(t *testing.T, tc serveMCPStreamTestCase, rec *httptest.ResponseRecorder, sr *tracetest.SpanRecorder) {
 	t.Helper()
 	spans := sr.Ended()
-	if tc.startSpan == "" && len(spans) != 0 {
-		t.Errorf("ServeMCPStream without an active span recorded %d spans, want 0", len(spans))
+	if tc.startSpan == "" {
+		assert.Empty(t, spans, "ServeMCPStream without an active span recorded spans")
 	}
 	if tc.startSpan != "" {
-		if len(spans) != 1 {
-			t.Fatalf("recorded %d spans, want 1", len(spans))
-		}
-		if spans[0].Name() != tc.wantSpanName {
-			t.Errorf("span name = %q, want %q", spans[0].Name(), tc.wantSpanName)
-		}
+		require.Len(t, spans, 1, "recorded spans")
+		assert.Equal(t, tc.wantSpanName, spans[0].Name(), "span name")
 		got := map[string]string{}
 		for _, kv := range spans[0].Attributes() {
 			got[string(kv.Key)] = kv.Value.AsString()
 		}
-		if !reflect.DeepEqual(got, tc.wantSpanAttrs) {
-			t.Errorf("span attrs = %v, want %v", got, tc.wantSpanAttrs)
-		}
+		assert.Equal(t, tc.wantSpanAttrs, got, "span attrs")
 	}
 
-	if rec.Code != tc.wantStatus {
-		t.Errorf("ServeMCPStream status = %d, want %d", rec.Code, tc.wantStatus)
-	}
-	if !strings.Contains(rec.Body.String(), tc.wantBodySubstr) {
-		t.Errorf("ServeMCPStream body = %q, want substring %q", rec.Body.String(), tc.wantBodySubstr)
-	}
-	if tc.wantHeaderCT != "" && rec.Header().Get("Content-Type") != tc.wantHeaderCT {
-		t.Errorf("ServeMCPStream Content-Type = %q, want %q", rec.Header().Get("Content-Type"), tc.wantHeaderCT)
+	assert.Equal(t, tc.wantStatus, rec.Code, "ServeMCPStream status")
+	assert.Contains(t, rec.Body.String(), tc.wantBodySubstr, "ServeMCPStream body")
+	if tc.wantHeaderCT != "" {
+		assert.Equal(t, tc.wantHeaderCT, rec.Header().Get("Content-Type"), "ServeMCPStream Content-Type")
 	}
 }
 
