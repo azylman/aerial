@@ -27,7 +27,19 @@ const FIXTURE_CATEGORIES: readonly HandbookCategory[] = [
             lead: 'Synthetic lead paragraph for testing.',
             paragraphs: ['Synthetic body paragraph mentioning single-service ownership.'],
             steps: ['Run staged verification before submitting.'],
-            bullets: ['Hermetic verification bullet item'],
+            bullets: ['Hermetic verification: bullet item with `verify.sh`'],
+            tables: [
+              {
+                caption: 'Synthetic Spec Table',
+                headers: ['Setting', 'Default'],
+                rows: [['`verify_mode`', '**strict**']],
+              },
+            ],
+            diagram: {
+              id: 'two-repo-gitops',
+              caption: 'Two-repo GitOps sync diagram',
+            },
+            checkpoint: 'All `verify.sh` checks exit with status `0`.',
             codeSnippets: [
               {
                 language: 'bash',
@@ -191,9 +203,29 @@ describe('filterCategories helper', () => {
     expect(byStep).toHaveLength(1);
     expect(byStep[0]!.id).toBe('overview');
 
-    const byBullet = filterCategories(FIXTURE_CATEGORIES, 'Hermetic verification bullet');
+    const byBullet = filterCategories(FIXTURE_CATEGORIES, 'Hermetic verification');
     expect(byBullet).toHaveLength(1);
     expect(byBullet[0]!.id).toBe('overview');
+
+    const byCheckpoint = filterCategories(FIXTURE_CATEGORIES, 'exit with status');
+    expect(byCheckpoint).toHaveLength(1);
+    expect(byCheckpoint[0]!.id).toBe('overview');
+
+    const byDiagramCaption = filterCategories(FIXTURE_CATEGORIES, 'GitOps sync diagram');
+    expect(byDiagramCaption).toHaveLength(1);
+    expect(byDiagramCaption[0]!.id).toBe('overview');
+
+    const byTableCaption = filterCategories(FIXTURE_CATEGORIES, 'Synthetic Spec Table');
+    expect(byTableCaption).toHaveLength(1);
+    expect(byTableCaption[0]!.id).toBe('overview');
+
+    const byTableHeader = filterCategories(FIXTURE_CATEGORIES, 'Setting');
+    expect(byTableHeader).toHaveLength(1);
+    expect(byTableHeader[0]!.id).toBe('overview');
+
+    const byTableCell = filterCategories(FIXTURE_CATEGORIES, 'verify_mode');
+    expect(byTableCell).toHaveLength(1);
+    expect(byTableCell[0]!.id).toBe('overview');
   });
 
   it('matches subsection by code snippet code/caption and callout title/text', () => {
@@ -351,10 +383,58 @@ describe('HandbookView component', () => {
 
     expect(screen.getByText('Synthetic lead paragraph for testing.')).toBeTruthy();
     expect(screen.getByText('Run staged verification before submitting.')).toBeTruthy();
-    expect(screen.getByText('Hermetic verification bullet item')).toBeTruthy();
+    expect(screen.getByText('Hermetic verification:')).toBeTruthy();
+    expect(screen.getByTestId('table-closed-loop-thesis-0')).toBeTruthy();
+    expect(screen.getByTestId('diagram-two-repo-gitops')).toBeTruthy();
+    expect(screen.getByTestId('checkpoint-closed-loop-thesis')).toBeTruthy();
+    expect(screen.getByTestId('handbook-toc-rail')).toBeTruthy();
     expect(screen.getByTestId('code-block-closed-loop-thesis-0')).toBeTruthy();
     expect(screen.getByTestId('code-block-closed-loop-thesis-1').textContent).toContain('bash');
     expect(screen.getByTestId('callout-closed-loop-thesis')).toBeTruthy();
+  });
+
+  it('tracks active section in the right-rail TOC via IntersectionObserver and clicks', () => {
+    let observerCallback: ((entries: IntersectionObserverEntry[]) => void) | null = null;
+    const disconnect = vi.fn();
+    const observe = vi.fn();
+
+    class MockIntersectionObserver {
+      constructor(cb: (entries: IntersectionObserverEntry[]) => void) {
+        observerCallback = cb;
+      }
+      observe = observe;
+      disconnect = disconnect;
+      unobserve = vi.fn();
+    }
+
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+
+    try {
+      render(
+        <HandbookView
+          categoryId="overview"
+          pageId="closed-loop-thesis"
+          categories={FIXTURE_CATEGORIES}
+        />
+      );
+
+      expect(observe).toHaveBeenCalled();
+      const rail = screen.getByTestId('handbook-toc-rail');
+      const secondLink = within(rail).getByText('Second Subsection');
+      expect(secondLink.classList.contains('active')).toBe(false);
+
+      const secondSection = document.getElementById('section-second-subsection')!;
+      act(() => {
+        observerCallback?.([
+          { isIntersecting: true, target: secondSection } as unknown as IntersectionObserverEntry,
+        ]);
+      });
+
+      expect(secondLink.classList.contains('active')).toBe(true);
+      expect(secondLink.getAttribute('aria-current')).toBe('location');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('places warning and important callouts before steps/bullets/code and keeps tip/note after code', () => {

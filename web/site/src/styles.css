@@ -682,16 +682,291 @@ a:hover {
   margin-bottom: 1.25rem;
 }
 
-.section-bullets,
-.section-steps {
+.section-bullets {
   margin: 1rem 0 1.5rem 1.5rem;
   color: var(--ae-ink);
   line-height: 1.65;
 }
 
-.section-bullets li,
-.section-steps li {
+.section-bullets li {
   margin-bottom: 0.5rem;
+}
+
+/* Numbered Stepper List */
+.section-steps {
+  list-style: none;
+  counter-reset: handbook-step;
+  margin: 1.25rem 0 1.75rem;
+  padding: 0;
+  color: var(--ae-ink);
+  line-height: 1.65;
+}
+
+.section-steps li {
+  counter-increment: handbook-step;
+  position: relative;
+  padding-left: 2.5rem;
+  padding-bottom: 1.1rem;
+}
+
+.section-steps li:last-child {
+  padding-bottom: 0;
+}
+
+.section-steps li::before {
+  content: counter(handbook-step);
+  position: absolute;
+  left: 0;
+  top: 0.1rem;
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 50%;
+  background-color: rgb(var(--ae-accent-rgb) / 0.14);
+  border: 1px solid rgb(var(--ae-accent-rgb) / 0.45);
+  color: var(--ae-accent);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.section-steps li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 0.8rem;
+  top: 1.9rem;
+  bottom: 0.15rem;
+  width: 1.5px;
+  background-color: var(--ae-border);
+}
+
+/* Inline Rich Text */
+.handbook-inline-code {
+  padding: 0.12rem 0.4rem;
+  border-radius: 0.3rem;
+  background-color: var(--ae-surface-elevated);
+  border: 1px solid var(--ae-border);
+  color: var(--ae-accent);
+  font-size: 0.85em;
+}
+
+.handbook-inline-link {
+  color: var(--ae-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.handbook-lead-label {
+  color: var(--ae-ink);
+  font-weight: 700;
+}
+
+/* Syntax Highlighting Tokens (Dual Theme) */
+.tok-comment {
+  color: var(--ae-ink-muted);
+  font-style: italic;
+}
+
+.tok-key {
+  color: var(--ae-info);
+  font-weight: 600;
+}
+
+.tok-string {
+  color: var(--ae-ok);
+}
+
+.tok-keyword {
+  color: var(--ae-accent);
+  font-weight: 600;
+}
+
+.tok-number {
+  color: var(--ae-warn);
+}
+
+.tok-flag {
+  color: var(--ae-warn);
+}
+
+.tok-var {
+  color: var(--ae-danger, var(--ae-accent));
+}
+
+/* Handbook Spec Tables */
+.handbook-table-wrap {
+  margin: 1.5rem 0;
+  overflow-x: auto;
+  border: 1px solid var(--ae-border);
+  border-radius: 0.625rem;
+  background-color: var(--ae-canvas);
+}
+
+.handbook-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.handbook-table caption {
+  caption-side: top;
+  text-align: left;
+  padding: 0.65rem 1rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ae-ink-muted);
+  background-color: var(--ae-surface-elevated);
+  border-bottom: 1px solid var(--ae-border);
+}
+
+.handbook-table th,
+.handbook-table td {
+  padding: 0.65rem 0.9rem;
+  border-bottom: 1px solid var(--ae-border);
+  vertical-align: top;
+}
+
+.handbook-table thead th {
+  font-weight: 700;
+  color: var(--ae-ink);
+  background-color: var(--ae-surface-elevated);
+  white-space: nowrap;
+}
+
+.handbook-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.handbook-table tbody tr:hover {
+  background-color: rgb(var(--ae-surface-elevated-rgb) / 0.45);
+}
+
+/* Handbook SVG Diagrams */
+.handbook-diagram {
+  margin: 1.5rem 0;
+  padding: 1rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--ae-border);
+  background-color: var(--ae-canvas);
+}
+
+.handbook-diagram-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.handbook-diagram-caption {
+  margin-top: 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--ae-ink-muted);
+  text-align: center;
+}
+
+/* Expected Output Checkpoint Card */
+.handbook-checkpoint {
+  margin: 1.25rem 0 1.5rem;
+  padding: 0.9rem 1.15rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgb(var(--ae-ok-rgb) / 0.35);
+  border-left: 4px solid var(--ae-ok);
+  background-color: rgb(var(--ae-ok-rgb) / 0.08);
+}
+
+.handbook-checkpoint-header {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ae-ok);
+  margin-bottom: 0.35rem;
+}
+
+.handbook-checkpoint-icon {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+
+.handbook-checkpoint-body {
+  font-size: 0.875rem;
+  color: var(--ae-ink);
+  line-height: 1.55;
+}
+
+/* Right-Hand On This Page Rail */
+.handbook-toc-rail {
+  display: none;
+}
+
+@media (min-width: 1280px) {
+  .handbook-container.has-toc-rail {
+    grid-template-columns: 260px minmax(0, 1fr) 210px;
+    gap: 1.75rem;
+  }
+
+  .handbook-container.has-toc-rail .section-toc {
+    display: none;
+  }
+
+  .handbook-toc-rail {
+    display: block;
+    position: sticky;
+    top: 5rem;
+    max-height: calc(100vh - 6.5rem);
+    overflow-y: auto;
+    padding: 0.75rem 0.9rem;
+    border-left: 1px solid var(--ae-border);
+  }
+
+  .handbook-toc-rail-title {
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--ae-ink-muted);
+    margin-bottom: 0.65rem;
+  }
+
+  .handbook-toc-rail-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin: 0;
+    padding: 0;
+  }
+
+  .handbook-toc-rail-link {
+    display: block;
+    font-size: 0.8rem;
+    line-height: 1.35;
+    color: var(--ae-ink-muted);
+    padding: 0.2rem 0.5rem;
+    border-left: 2px solid transparent;
+    text-decoration: none;
+    transition: color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .handbook-toc-rail-link:hover {
+    color: var(--ae-ink);
+    text-decoration: none;
+  }
+
+  .handbook-toc-rail-link.active {
+    color: var(--ae-accent);
+    border-left-color: var(--ae-accent);
+    font-weight: 600;
+  }
 }
 
 /* Handbook Callouts */
@@ -724,10 +999,35 @@ a:hover {
 }
 
 .callout-title {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
   font-weight: 700;
   font-size: 0.875rem;
   margin-bottom: 0.35rem;
   color: var(--ae-ink);
+}
+
+.callout-icon {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+
+.callout-note .callout-icon {
+  color: var(--ae-info);
+}
+
+.callout-tip .callout-icon {
+  color: var(--ae-ok);
+}
+
+.callout-warning .callout-icon {
+  color: var(--ae-warn);
+}
+
+.callout-important .callout-icon {
+  color: var(--ae-accent);
 }
 
 .callout-text {

@@ -19,6 +19,25 @@ export interface RelatedHandbookLink {
   readonly relation?: DiataxisRelation;
 }
 
+export interface HandbookTable {
+  readonly caption?: string;
+  readonly headers: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+}
+
+export type HandbookDiagramId =
+  | 'two-repo-gitops'
+  | 'gateway-topology'
+  | 'restate-nats-flow'
+  | 'factory-pipeline'
+  | 'cognitive-memory'
+  | 'security-boundaries';
+
+export interface HandbookDiagram {
+  readonly id: HandbookDiagramId;
+  readonly caption?: string;
+}
+
 export interface HandbookSubsection {
   readonly id: string;
   readonly title: string;
@@ -26,6 +45,9 @@ export interface HandbookSubsection {
   readonly paragraphs: readonly string[];
   readonly steps?: readonly string[];
   readonly bullets?: readonly string[];
+  readonly tables?: readonly HandbookTable[];
+  readonly diagram?: HandbookDiagram;
+  readonly checkpoint?: string;
   readonly codeSnippets?: readonly CodeSnippet[];
   readonly callout?: ChapterCallout;
 }
