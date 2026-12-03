@@ -22,6 +22,15 @@ Designs that read well on paper still fail live chaos checks: rolling restarts, 
 - Set JetStream `AckWait` short (e.g. 5-10s) with `InProgress` heartbeats for slow handlers so a killed consumer's messages are redelivered fast.
 - Test: SIGKILL mid-delivery and mid-transition; assert every pending effect is delivered after restart within the SLA, and none is delivered twice with different idempotency keys.
 
+### Loop liveness (a running process that has stopped working)
+
+A process can stay up while its consumer, relay, dispatcher, or timer loop is gone. Nothing restarts it, and its work stays pending.
+
+- **No start-order assumptions.** Each process creates or verifies what it depends on (schema, stream, durable consumer), retrying with backoff. Never rely on the API or a sibling replica having done it first, and tolerate "already exists" and concurrent-creation errors by re-reading.
+- **Supervise every long-lived loop.** A transient error (query, claim, publish, fetch, consumer or stream missing) is logged and retried inside the loop; it never `return`s out. If a loop cannot continue, exit the process non-zero so it is restarted. Only shutdown ends a loop quietly.
+- **Contain per-item failures.** Recover panics around each item and settle or reschedule that item, so one bad row or message cannot kill the loop or crash every replica in turn.
+- Test: start the worker before the API against empty backing services; then restart the database and broker under it. Without restarting the worker, new work must still complete and the durable consumer must exist.
+
 ## 3. Error classification matrix for outbound delivery
 
 Write and test a table before coding the sender:
