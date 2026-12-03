@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
 )
@@ -23,9 +26,7 @@ func indexedTestEvent(t *testing.T, stack, threadID string) []byte {
 		Final:        true,
 	}
 	data, err := json.Marshal(ev)
-	if err != nil {
-		t.Fatalf("marshal event: %v", err)
-	}
+	require.NoError(t, err, "marshal event")
 	return data
 }
 
@@ -137,22 +138,18 @@ func TestHandleTranscriptsIndexedEvent(t *testing.T) {
 				return retErr
 			}
 			err := HandleTranscriptsIndexed(context.Background(), msg, tc.stack, "", extract)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("HandleTranscriptsIndexed() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "HandleTranscriptsIndexed()")
+			} else {
+				require.NoError(t, err, "HandleTranscriptsIndexed()")
 			}
-			if msg.Termed() != tc.wantTermed {
-				t.Errorf("termed = %v, want %v", msg.Termed(), tc.wantTermed)
-			}
+			assert.Equal(t, tc.wantTermed, msg.Termed(), "termed")
 			nakDelay, naked := msg.NakDelay()
-			if naked != tc.wantNaked {
-				t.Errorf("naked = %v, want %v", naked, tc.wantNaked)
+			assert.Equal(t, tc.wantNaked, naked, "naked")
+			if tc.wantNaked {
+				assert.Equal(t, tc.wantNakDelay, nakDelay, "nakDelay")
 			}
-			if tc.wantNaked && nakDelay != tc.wantNakDelay {
-				t.Errorf("nakDelay = %v, want %v", nakDelay, tc.wantNakDelay)
-			}
-			if calls != tc.wantCalls {
-				t.Errorf("extract calls = %d, want %d", calls, tc.wantCalls)
-			}
+			assert.Equal(t, tc.wantCalls, calls, "extract calls")
 		})
 	}
 }
@@ -232,32 +229,19 @@ func TestNewTranscriptsIndexedHandler(t *testing.T) {
 				FileMtime: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 			}
 			data, err := json.Marshal(ev)
-			if err != nil {
-				t.Fatalf("marshal error: %v", err)
-			}
+			require.NoError(t, err, "marshal error")
 			msg := &pubsubtest.Message{Payload: data}
 
 			err = handler(context.Background(), msg)
-			if err != nil {
-				t.Fatalf("handler returned unexpected error: %v", err)
-			}
-			if (bus.publishCalls > 0) != tc.wantPub {
-				t.Fatalf("publishCalls = %d, wantPub = %v", bus.publishCalls, tc.wantPub)
-			}
+			require.NoError(t, err, "handler returned unexpected error")
+			require.Equal(t, tc.wantPub, bus.publishCalls > 0, "publishCalls = %d", bus.publishCalls)
 			if tc.wantPub {
-				if bus.publishedSubject != tc.wantSubject {
-					t.Fatalf("published subject = %q, want %q", bus.publishedSubject, tc.wantSubject)
-				}
+				require.Equal(t, tc.wantSubject, bus.publishedSubject, "published subject")
 				args, ok := bus.publishedData.(CovenExtractJobArgs)
-				if !ok {
-					t.Fatalf("expected CovenExtractJobArgs, got %T", bus.publishedData)
-				}
-				if args.Agent != tc.stack || args.ThreadID != tc.threadID {
-					t.Fatalf("published args = %+v, want Agent=%q ThreadID=%q", args, tc.stack, tc.threadID)
-				}
-				if bus.publishedMsgID != tc.wantMsgID {
-					t.Fatalf("published msgID = %q, want %q", bus.publishedMsgID, tc.wantMsgID)
-				}
+				require.True(t, ok, "expected CovenExtractJobArgs, got %T", bus.publishedData)
+				require.Equal(t, tc.stack, args.Agent, "published args Agent")
+				require.Equal(t, tc.threadID, args.ThreadID, "published args ThreadID")
+				require.Equal(t, tc.wantMsgID, bus.publishedMsgID, "published msgID")
 			}
 		})
 	}
@@ -281,9 +265,7 @@ func TestExtractEventMsgID(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := extractEventMsgID(tc.agent, "th", tc.ev); got != tc.want {
-				t.Fatalf("extractEventMsgID() = %q, want %q", got, tc.want)
-			}
+			require.Equal(t, tc.want, extractEventMsgID(tc.agent, "th", tc.ev), "extractEventMsgID()")
 		})
 	}
 }
@@ -351,13 +333,10 @@ func TestParseCovenExtractSubject(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gotAgent, gotThread, ok := ParseCovenExtractSubject(tc.subject)
-			if ok != tc.wantOK {
-				t.Fatalf("ParseCovenExtractSubject(%q) ok = %v, want %v", tc.subject, ok, tc.wantOK)
-			}
+			require.Equal(t, tc.wantOK, ok, "ParseCovenExtractSubject(%q) ok", tc.subject)
 			if ok {
-				if gotAgent != tc.wantAgent || gotThread != tc.wantThreadID {
-					t.Errorf("ParseCovenExtractSubject(%q) = (%q, %q), want (%q, %q)", tc.subject, gotAgent, gotThread, tc.wantAgent, tc.wantThreadID)
-				}
+				assert.Equal(t, tc.wantAgent, gotAgent, "ParseCovenExtractSubject(%q) agent", tc.subject)
+				assert.Equal(t, tc.wantThreadID, gotThread, "ParseCovenExtractSubject(%q) thread", tc.subject)
 			}
 		})
 	}
@@ -411,20 +390,14 @@ func TestNewTranscriptsIndexedHandler_RoleAll(t *testing.T) {
 				ThreadID: tc.threadID,
 			}
 			data, err := json.Marshal(ev)
-			if err != nil {
-				t.Fatalf("marshal error: %v", err)
-			}
+			require.NoError(t, err, "marshal error")
 			msg := &pubsubtest.Message{Payload: data}
 
 			err = handler(context.Background(), msg)
-			if err != nil {
-				t.Fatalf("handler returned unexpected error: %v", err)
-			}
-			if (bus.publishCalls > 0) != tc.wantPub {
-				t.Fatalf("publishCalls = %d, wantPub = %v", bus.publishCalls, tc.wantPub)
-			}
-			if tc.wantPub && bus.publishedSubject != tc.wantSubject {
-				t.Fatalf("published subject = %q, want %q", bus.publishedSubject, tc.wantSubject)
+			require.NoError(t, err, "handler returned unexpected error")
+			require.Equal(t, tc.wantPub, bus.publishCalls > 0, "publishCalls = %d", bus.publishCalls)
+			if tc.wantPub {
+				require.Equal(t, tc.wantSubject, bus.publishedSubject, "published subject")
 			}
 		})
 	}
