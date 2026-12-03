@@ -4,11 +4,11 @@ import (
 	"archive/tar"
 	"bytes"
 	"os"
-	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 // withDefaults fills the zero fields of c with the values ParseConfig applies by default.
@@ -94,9 +94,7 @@ func TestParseConfig(t *testing.T) {
 			t.Parallel()
 			got, err := ParseConfig([]byte(tc.yaml))
 			assertErrContains(t, err, tc.wantErr)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("config = %+v, want %+v", got, tc.want)
-			}
+			require.Equal(t, tc.want, got)
 		})
 	}
 }
@@ -141,9 +139,7 @@ func TestParseFuncReport(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ParseFuncReport([]byte(tc.out)); !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("rows = %+v, want %+v", got, tc.want)
-			}
+			require.Equal(t, tc.want, ParseFuncReport([]byte(tc.out)))
 		})
 	}
 }
@@ -168,13 +164,10 @@ func buildTar(t *testing.T, entries ...tarEntry) []byte {
 		if typ == 0 {
 			typ = tar.TypeReg
 		}
-		if err := tw.WriteHeader(&tar.Header{Name: e.name, Typeflag: typ, Mode: 0o600, Size: size, Linkname: "x"}); err != nil {
-			t.Fatalf("write header: %v", err)
-		}
+		require.NoError(t, tw.WriteHeader(&tar.Header{Name: e.name, Typeflag: typ, Mode: 0o600, Size: size, Linkname: "x"}), "write header")
 		if e.size == 0 && e.body != "" {
-			if _, err := tw.Write([]byte(e.body)); err != nil {
-				t.Fatalf("write body: %v", err)
-			}
+			_, err := tw.Write([]byte(e.body))
+			require.NoError(t, err, "write body")
 		}
 	}
 	// Oversize fixtures leave the last entry short, so Close may fail; the header bytes
@@ -222,12 +215,8 @@ func TestExtractFlushArchive(t *testing.T) {
 			dir := t.TempDir()
 			got, err := ExtractFlushArchive(bytes.NewReader(tc.archive), dir)
 			assertErrContains(t, err, tc.wantErr)
-			if got != tc.want {
-				t.Fatalf("counters = %d, want %d", got, tc.want)
-			}
-			if files := listDir(t, dir); !slices.Equal(files, tc.wantFiles) {
-				t.Fatalf("files = %v, want %v", files, tc.wantFiles)
-			}
+			require.Equal(t, tc.want, got, "counters")
+			require.Equal(t, tc.wantFiles, listDir(t, dir), "files")
 		})
 	}
 }
@@ -254,9 +243,7 @@ func TestPruneKeepSet(t *testing.T) {
 			t.Parallel()
 			got, err := PruneKeepSet(tc.cfg)
 			assertErrContains(t, err, tc.wantErr)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("PruneKeepSet = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, got)
 		})
 	}
 }
@@ -264,22 +251,16 @@ func TestPruneKeepSet(t *testing.T) {
 func assertErrContains(t *testing.T, err error, want string) {
 	t.Helper()
 	if want == "" {
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		require.NoError(t, err)
 		return
 	}
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want it to contain %q", err, want)
-	}
+	require.ErrorContains(t, err, want)
 }
 
 func listDir(t *testing.T, dir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("read dir: %v", err)
-	}
+	require.NoError(t, err, "read dir")
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
 		names = append(names, e.Name())

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"maps"
 	"net/http"
-	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -13,6 +12,8 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -153,15 +154,11 @@ func TestJetStreamBus_Dispatch(t *testing.T) {
 				}
 				return tc.handlerErr
 			})
-			if got != tc.want {
-				t.Errorf("handler observed %+v, want %+v", got, tc.want)
-			}
-			if acks := msg.recorded(); !slices.Equal(acks, tc.wantAcks) {
-				t.Errorf("ack frames = %v, want %v", acks, tc.wantAcks)
-			}
+			assert.Equal(t, tc.want, got, "handler observed")
+			assert.Equal(t, tc.wantAcks, msg.recorded(), "ack frames")
 			spans := assertSpanShapes(t, testSpans.await(tc.subject, 1), []spanShape{tc.wantSpan})
-			if proc := spans["proc"]; proc != nil && proc.SpanContext().SpanID() != handlerSpan {
-				t.Errorf("handler span = %s, want process span %s", handlerSpan, proc.SpanContext().SpanID())
+			if proc := spans["proc"]; proc != nil {
+				assert.Equal(t, proc.SpanContext().SpanID(), handlerSpan, "handler span, want process span")
 			}
 		})
 	}
@@ -216,26 +213,22 @@ func TestJetStreamBus_PublishWithHeader(t *testing.T) {
 				ctx = propagation.TraceContext{}.Extract(ctx, propagation.MapCarrier{"traceparent": tc.traceparent})
 			}
 			err := bus.PublishWithHeader(ctx, tc.subject, tc.msgID, tc.data, nats.Header{"Custom-Key": []string{"Custom-Val"}})
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("PublishWithHeader error = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "PublishWithHeader")
+			} else {
+				require.NoError(t, err, "PublishWithHeader")
 			}
 			spans := assertSpanShapes(t, testSpans.await(tc.subject, 1), []spanShape{tc.wantSpan})
 			if tc.wantErr {
 				return
 			}
-			if mjs.publishedCount() != 1 {
-				t.Fatalf("published %d msgs, want 1", mjs.publishedCount())
-			}
+			require.Equal(t, 1, mjs.publishedCount(), "published msgs")
 			h := mjs.publishedMsgs[0].Header
-			if got := h.Get("Custom-Key"); got != tc.wantHeader {
-				t.Errorf("Custom-Key = %q, want %q", got, tc.wantHeader)
-			}
-			if got := string(mjs.publishedMsgs[0].Data); got != tc.wantData {
-				t.Errorf("data = %q, want %q", got, tc.wantData)
-			}
+			assert.Equal(t, tc.wantHeader, h.Get("Custom-Key"), "Custom-Key")
+			assert.Equal(t, tc.wantData, string(mjs.publishedMsgs[0].Data), "data")
 			injected := trace.SpanContextFromContext(propagation.TraceContext{}.Extract(context.Background(), propagation.HeaderCarrier(http.Header(h))))
-			if pub := spans["pub"]; pub != nil && injected.SpanID() != pub.SpanContext().SpanID() {
-				t.Errorf("injected traceparent span = %s, want producer span %s", injected.SpanID(), pub.SpanContext().SpanID())
+			if pub := spans["pub"]; pub != nil {
+				assert.Equal(t, pub.SpanContext().SpanID(), injected.SpanID(), "injected traceparent span, want producer span")
 			}
 		})
 	}
@@ -270,7 +263,7 @@ func snoozeContinuation(t *testing.T, mjs *mockJetStream) (msgID, seq string) {
 		h := mjs.publishedMsgs[0].Header
 		return memGeneratedMsgID.ReplaceAllString(h.Get(HeaderMsgID), "msg-N"), h.Get(HeaderSnoozeSeq)
 	}
-	t.Errorf("published %d continuations, want at most 1", len(mjs.publishedMsgs))
+	assert.Fail(t, "published too many continuations", "published %d continuations, want at most 1", len(mjs.publishedMsgs))
 	return "", ""
 }
 
@@ -347,24 +340,18 @@ func TestJSMessage_Snooze(t *testing.T) {
 			}
 			msg := &jsMessage{raw: raw, bus: bus, done: doneCh}
 			err := msg.Snooze(tc.delay)
-			if !errors.Is(err, tc.wantErr) {
-				t.Errorf("Snooze(%v) = %v, want %v", tc.delay, err, tc.wantErr)
-			}
+			assert.ErrorIs(t, err, tc.wantErr, "Snooze(%v)", tc.delay)
 			msg.mu.Lock()
 			settled := msg.settled
 			msg.mu.Unlock()
-			if settled != tc.wantSettled {
-				t.Errorf("settled = %v, want %v", settled, tc.wantSettled)
-			}
+			assert.Equal(t, tc.wantSettled, settled, "settled")
 			if tc.countInProgress {
 				gotIP := countInProgressTokens(raw.recorded())
-				if gotIP < tc.wantMinInProgress || gotIP > tc.wantMaxInProgress {
-					t.Errorf("inProgress tokens = %d, want between %d and %d", gotIP, tc.wantMinInProgress, tc.wantMaxInProgress)
-				}
+				assert.GreaterOrEqual(t, gotIP, tc.wantMinInProgress, "inProgress tokens")
+				assert.LessOrEqual(t, gotIP, tc.wantMaxInProgress, "inProgress tokens")
 			}
-			if gotMsgID, gotSeq := snoozeContinuation(t, mjs); gotMsgID != tc.wantMsgID || gotSeq != tc.wantSeq {
-				t.Errorf("continuation msg id, seq = %q, %q, want %q, %q", gotMsgID, gotSeq, tc.wantMsgID, tc.wantSeq)
-			}
+			gotMsgID, gotSeq := snoozeContinuation(t, mjs)
+			assert.Equal(t, []string{tc.wantMsgID, tc.wantSeq}, []string{gotMsgID, gotSeq}, "continuation msg id, seq")
 		})
 	}
 }
@@ -385,9 +372,7 @@ func TestJSMessage_NumDelivered(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.msg.NumDelivered(); got != tc.want {
-				t.Errorf("NumDelivered() = %d, want %d", got, tc.want)
-			}
+			assert.Equal(t, tc.want, tc.msg.NumDelivered(), "NumDelivered()")
 		})
 	}
 }
@@ -411,18 +396,14 @@ func TestJSMessage_Header(t *testing.T) {
 			if msg.Header().Get("X-Test") == "" {
 				msg.Header().Set("X-Test", "set")
 			}
-			if got := msg.Header().Get("X-Test"); got != tc.wantValue {
-				t.Errorf("Header().Get(X-Test) = %q, want %q", got, tc.wantValue)
-			}
+			assert.Equal(t, tc.wantValue, msg.Header().Get("X-Test"), "Header().Get(X-Test)")
 		})
 	}
 }
 
 func TestJetStreamBus_Close(t *testing.T) {
 	t.Parallel()
-	if err := (&JetStreamBus{}).Close(); err != nil {
-		t.Errorf("Close with nil nc = %v, want nil", err)
-	}
+	assert.NoError(t, (&JetStreamBus{}).Close(), "Close with nil nc")
 }
 
 func TestMergeStreamLimits(t *testing.T) {
@@ -453,15 +434,9 @@ func TestMergeStreamLimits(t *testing.T) {
 			desired := &nats.StreamConfig{Name: "DESIRED", MaxAge: tc.desiredAge, MaxBytes: tc.desiredMB}
 			existing := &nats.StreamConfig{Name: "EXISTING", MaxAge: tc.existingAge, MaxBytes: tc.existingMB}
 			got := mergeStreamLimits(desired, existing)
-			if got.MaxAge != tc.wantAge {
-				t.Errorf("MaxAge = %v, want %v", got.MaxAge, tc.wantAge)
-			}
-			if got.MaxBytes != tc.wantMB {
-				t.Errorf("MaxBytes = %d, want %d", got.MaxBytes, tc.wantMB)
-			}
-			if got.Name != "DESIRED" {
-				t.Errorf("Name = %q, want desired config identity", got.Name)
-			}
+			assert.Equal(t, tc.wantAge, got.MaxAge, "MaxAge")
+			assert.Equal(t, tc.wantMB, got.MaxBytes, "MaxBytes")
+			assert.Equal(t, "DESIRED", got.Name, "Name, want desired config identity")
 		})
 	}
 }
@@ -538,18 +513,13 @@ func TestJetStreamBus_EnsureStream(t *testing.T) {
 			desired := tc.desired
 			err := bus.EnsureStream(&desired)
 			if tc.wantErr != "" {
-				if err == nil || err.Error() != tc.wantErr {
-					t.Fatalf("EnsureStream error = %v, want %q", err, tc.wantErr)
-				}
+				require.EqualError(t, err, tc.wantErr, "EnsureStream error")
 				return
 			}
-			if err != nil {
-				t.Fatalf("EnsureStream unexpected error: %v", err)
-			}
+			require.NoError(t, err, "EnsureStream unexpected error")
 			got := mjs.existingStreams[tc.desired.Name].Config
-			if got.MaxAge != tc.wantMaxAge || got.MaxBytes != tc.wantMaxBytes {
-				t.Errorf("stream limits = (%v, %d), want (%v, %d)", got.MaxAge, got.MaxBytes, tc.wantMaxAge, tc.wantMaxBytes)
-			}
+			assert.Equal(t, tc.wantMaxAge, got.MaxAge, "stream MaxAge")
+			assert.Equal(t, tc.wantMaxBytes, got.MaxBytes, "stream MaxBytes")
 		})
 	}
 }
@@ -630,20 +600,16 @@ func TestJetStreamBus_EnsureCoreStreams(t *testing.T) {
 				mjs.existingStreams[name] = &nats.StreamInfo{Config: cfg}
 			}
 			err := newJetStreamBusWithContext(nil, mjs).EnsureCoreStreams(context.Background())
-			gotErr := ""
-			if err != nil {
-				gotErr = err.Error()
-			}
-			if gotErr != tc.wantErr {
-				t.Errorf("EnsureCoreStreams() err = %q, want %q", gotErr, tc.wantErr)
+			if tc.wantErr == "" {
+				assert.NoError(t, err, "EnsureCoreStreams()")
+			} else {
+				assert.EqualError(t, err, tc.wantErr, "EnsureCoreStreams()")
 			}
 			got := map[string]coreStream{}
 			for name, info := range mjs.existingStreams {
 				got[name] = coreStream{info.Config.Subjects, info.Config.MaxAge, info.Config.MaxBytes}
 			}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("streams = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "streams")
 		})
 	}
 }
@@ -666,12 +632,10 @@ func TestEnsureCoreStreamsBus(t *testing.T) {
 				t.Cleanup(func() { _ = tc.bus.Close() })
 			}
 			err := EnsureCoreStreams(context.Background(), tc.bus)
-			gotErr := ""
-			if err != nil {
-				gotErr = err.Error()
-			}
-			if gotErr != tc.wantErr {
-				t.Errorf("EnsureCoreStreams() err = %q, want %q", gotErr, tc.wantErr)
+			if tc.wantErr == "" {
+				assert.NoError(t, err, "EnsureCoreStreams()")
+			} else {
+				assert.EqualError(t, err, tc.wantErr, "EnsureCoreStreams()")
 			}
 		})
 	}
