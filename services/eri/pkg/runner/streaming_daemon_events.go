@@ -2,13 +2,13 @@ package runner
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
@@ -485,7 +485,7 @@ func (d *StreamingDaemon) handleResultError(activeTurn *TurnContext, respStr, st
 		if errMsg == "" {
 			errMsg = "daemon execution failed"
 		}
-		d.failTurn(activeTurn, errors.New(errMsg))
+		d.failTurn(activeTurn, oops.In(errDomain).New(errMsg))
 		return true
 	}
 	if errMsg != "" {
@@ -782,7 +782,7 @@ func (d *StreamingDaemon) syntheticOnlyReplyError(activeTurn *TurnContext) error
 	if errType == "" {
 		errType = "none"
 	}
-	return fmt.Errorf("claude synthetic reply (error=%s): %s", errType, reply.text)
+	return oops.In(errDomain).Errorf("claude synthetic reply (error=%s): %s", errType, reply.text)
 }
 
 func (d *StreamingDaemon) handleClaudeUserEvent(activeTurn *TurnContext, raw map[string]any) {

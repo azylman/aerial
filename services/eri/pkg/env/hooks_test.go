@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestDefaultCanonicalHooksJSON keeps the built-in fallback hooks in sync with the shipped
@@ -24,19 +26,11 @@ func TestDefaultCanonicalHooksJSON(t *testing.T) {
 		hooksPath = filepath.Join("..", "..", "..", "..", "scripts", "hooks", "hooks.json")
 	}
 	repoHooks, err := os.ReadFile(hooksPath)
-	if err != nil {
-		t.Fatalf("read scripts/hooks/hooks.json: %v", err)
-	}
+	require.NoError(t, err, "read scripts/hooks/hooks.json")
 	var fallback, shipped map[string]any
-	if err := json.Unmarshal([]byte(defaultCanonicalHooksJSON), &fallback); err != nil {
-		t.Fatalf("defaultCanonicalHooksJSON is not valid JSON: %v", err)
-	}
-	if err := json.Unmarshal(repoHooks, &shipped); err != nil {
-		t.Fatalf("scripts/hooks/hooks.json is not valid JSON: %v", err)
-	}
-	if !reflect.DeepEqual(fallback, shipped) {
-		t.Errorf("defaultCanonicalHooksJSON and scripts/hooks/hooks.json diverge")
-	}
+	require.NoError(t, json.Unmarshal([]byte(defaultCanonicalHooksJSON), &fallback), "defaultCanonicalHooksJSON is not valid JSON")
+	require.NoError(t, json.Unmarshal(repoHooks, &shipped), "scripts/hooks/hooks.json is not valid JSON")
+	assert.Equal(t, shipped, fallback, "defaultCanonicalHooksJSON and scripts/hooks/hooks.json diverge")
 }
 
 type museHooksCase struct {
@@ -81,21 +75,13 @@ func TestProvisionTargetMuseHooks(t *testing.T) {
 			}
 
 			data, err := os.ReadFile(filepath.Join(targetDir, "settings.json"))
-			if err != nil {
-				t.Fatalf("expected settings.json: %v", err)
-			}
+			require.NoError(t, err, "expected settings.json")
 			var parsed map[string]any
-			if err := json.Unmarshal(data, &parsed); err != nil {
-				t.Fatalf("settings.json is not valid json: %v", err)
-			}
-			if _, ok := parsed["hooks"]; !ok {
-				t.Errorf("expected hooks in settings.json: %v", parsed)
-			}
+			require.NoError(t, json.Unmarshal(data, &parsed), "settings.json is not valid json")
+			assert.Contains(t, parsed, "hooks", "expected hooks in settings.json")
 			if tc.wantMCPServer {
 				servers, ok := parsed["mcpServers"].(map[string]any)
-				if !ok || servers["my_server"] == nil {
-					t.Errorf("expected preserved mcpServers in settings.json: %v", parsed)
-				}
+				assert.True(t, ok && servers["my_server"] != nil, "expected preserved mcpServers in settings.json: %v", parsed)
 			}
 		})
 	}

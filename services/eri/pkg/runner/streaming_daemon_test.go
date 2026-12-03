@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type mockCompletedTool struct {
@@ -140,27 +142,21 @@ func waitAndAssertSinkResult(t *testing.T, label string, sink *mockTurnSink, wan
 	select {
 	case <-sink.done:
 	case <-time.After(2 * time.Second):
-		t.Fatalf("%s: timed out waiting for sink result", label)
+		require.FailNow(t, "timed out waiting for sink result", label)
 	}
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
 	if wantErrSubstr != "" {
-		if sink.err == nil || !strings.Contains(sink.err.Error(), wantErrSubstr) {
-			t.Errorf("%s: expected error containing %q, got %v", label, wantErrSubstr, sink.err)
-		}
-		if sink.result != nil {
-			t.Errorf("%s: expected nil result on error, got %+v", label, sink.result)
-		}
+		assert.ErrorContains(t, sink.err, wantErrSubstr, label)
+		assert.Nil(t, sink.result, "%s: expected nil result on error", label)
 		return
 	}
-	if sink.err != nil {
-		t.Errorf("%s: expected nil error, got %v", label, sink.err)
-	}
-	if sink.result == nil || sink.result.Response != wantResp {
-		t.Errorf("%s: expected response %q, got %+v", label, wantResp, sink.result)
-	}
-	if wantStderr != "" && (sink.result == nil || sink.result.Stderr != wantStderr) {
-		t.Errorf("%s: expected stderr %q, got %+v", label, wantStderr, sink.result)
+	assert.NoError(t, sink.err, label)
+	if assert.NotNil(t, sink.result, "%s: expected result", label) {
+		assert.Equal(t, wantResp, sink.result.Response, "%s: response", label)
+		if wantStderr != "" {
+			assert.Equal(t, wantStderr, sink.result.Stderr, "%s: stderr", label)
+		}
 	}
 }
 
@@ -196,9 +192,7 @@ func startTestStreamingDaemon(t *testing.T, cfg DaemonConfig, initLine string, d
 		}()
 	}
 	daemon, err := StartStreamingDaemon(context.Background(), context.Background(), cfg, mock)
-	if err != nil {
-		t.Fatalf("startTestStreamingDaemon failed: %v", err)
-	}
+	require.NoError(t, err, "startTestStreamingDaemon failed")
 	t.Cleanup(func() {
 		_ = daemon.Close()
 		closeAll(inR, inW, outW, errW)
@@ -237,20 +231,15 @@ func TestStreamingDaemon_HandshakeSuccessAndDefaults(t *testing.T) {
 	cfg := DaemonConfig{SessionID: "00000000-0000-0000-0000-000000000001", Timeout: 2 * time.Second}
 	h := startTestStreamingDaemon(t, cfg, "", false)
 	d := h.daemon
-	if d.State() != StateReady || d.SessionID() != cfg.SessionID || d.TurnCount() != 0 || time.Since(d.LastUsed()) > 5*time.Second {
-		t.Errorf("unexpected initial state: state=%s, session=%s, turns=%d", d.State(), d.SessionID(), d.TurnCount())
-	}
-	if DefaultHandshakeTimeout != 30*time.Second {
-		t.Fatalf("expected DefaultHandshakeTimeout 30s, got %v", DefaultHandshakeTimeout)
-	}
+	assert.Equal(t, StateReady, d.State(), "initial state")
+	assert.Equal(t, cfg.SessionID, d.SessionID(), "initial session")
+	assert.Zero(t, d.TurnCount(), "initial turns")
+	assert.LessOrEqual(t, time.Since(d.LastUsed()), 5*time.Second, "initial LastUsed")
+	require.Equal(t, 30*time.Second, DefaultHandshakeTimeout, "DefaultHandshakeTimeout")
 	hDefault := startTestStreamingDaemon(t, DaemonConfig{SessionID: "00000000-0000-0000-0000-000000000099", Timeout: 0}, "{\"event\":\"init\",\"conversation_id\":\"00000000-0000-0000-0000-000000000099\"}\n", false)
-	if hDefault.daemon.SessionID() != "00000000-0000-0000-0000-000000000099" {
-		t.Errorf("expected session ID 00000000-0000-0000-0000-000000000099, got: %s", hDefault.daemon.SessionID())
-	}
+	assert.Equal(t, "00000000-0000-0000-0000-000000000099", hDefault.daemon.SessionID(), "expected session ID 00000000-0000-0000-0000-000000000099, got: %s", hDefault.daemon.SessionID())
 	hInitTurn := startTestStreamingDaemon(t, DaemonConfig{SessionID: "00000000-0000-0000-0000-000000000002", InitialTurnCount: 4}, "", false)
-	if hInitTurn.daemon.TurnCount() != 4 {
-		t.Errorf("expected TurnCount 4, got %d", hInitTurn.daemon.TurnCount())
-	}
+	assert.Equal(t, 4, hInitTurn.daemon.TurnCount(), "expected TurnCount 4, got %d", hInitTurn.daemon.TurnCount())
 }
 
 func TestStreamingDaemon_HandshakeFailures(t *testing.T) {
@@ -259,32 +248,27 @@ func TestStreamingDaemon_HandshakeFailures(t *testing.T) {
 	mockHandle.mu.Lock()
 	killed := mockHandle.killed
 	mockHandle.mu.Unlock()
-	if err == nil || !strings.Contains(err.Error(), "timed out waiting for init event") || !killed {
-		t.Fatalf("expected handshake timeout error and killed process: %v", err)
-	}
+	require.ErrorContains(t, err, "timed out waiting for init event", "expected handshake timeout error")
+	require.True(t, killed, "expected killed process")
 
-	if _, err = tryStartWithPipes(context.Background(), t, cfgForSession("00000000-0000-0000-0000-000000000001"), true, ""); err == nil || !strings.Contains(err.Error(), "daemon stdout closed before init event") {
-		t.Fatalf("expected stdout closed error, got: %v", err)
-	}
+	_, err = tryStartWithPipes(context.Background(), t, cfgForSession("00000000-0000-0000-0000-000000000001"), true, "")
+	require.ErrorContains(t, err, "daemon stdout closed before init event", "expected stdout closed error")
 
 	mock := &MockDaemonSpawner{
 		SpawnFn: func(ctx context.Context, cfg DaemonConfig) (io.WriteCloser, io.ReadCloser, io.ReadCloser, ProcessHandle, error) {
 			return nil, nil, nil, nil, errors.New("spawn binary not found")
 		},
 	}
-	if _, err = StartStreamingDaemon(context.Background(), context.Background(), cfgForSession("00000000-0000-0000-0000-000000000001"), mock); err == nil || !strings.Contains(err.Error(), "failed spawning daemon") {
-		t.Fatalf("expected spawn error, got: %v", err)
-	}
+	_, err = StartStreamingDaemon(context.Background(), context.Background(), cfgForSession("00000000-0000-0000-0000-000000000001"), mock)
+	require.ErrorContains(t, err, "failed spawning daemon", "expected spawn error")
 
-	if _, err = StartStreamingDaemon(context.Background(), context.Background(), DaemonConfig{AgyBin: "nonexistent-executable-binary-12345", SessionID: "00000000-0000-0000-0000-000000000001"}, nil); err == nil || !strings.Contains(err.Error(), "failed spawning daemon") {
-		t.Fatalf("expected spawn error with nil spawner, got: %v", err)
-	}
+	_, err = StartStreamingDaemon(context.Background(), context.Background(), DaemonConfig{AgyBin: "nonexistent-executable-binary-12345", SessionID: "00000000-0000-0000-0000-000000000001"}, nil)
+	require.ErrorContains(t, err, "failed spawning daemon", "expected spawn error with nil spawner")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err = tryStartWithPipes(ctx, t, cfgForSession("00000000-0000-0000-0000-000000000001"), false, ""); err == nil || !strings.Contains(err.Error(), "cancelled") {
-		t.Fatalf("expected cancellation error, got: %v", err)
-	}
+	_, err = tryStartWithPipes(ctx, t, cfgForSession("00000000-0000-0000-0000-000000000001"), false, "")
+	require.ErrorContains(t, err, "cancelled", "expected cancellation error")
 	_ = handle
 }
 
@@ -297,9 +281,7 @@ func TestStreamingDaemon_HandshakeMalformedInit(t *testing.T) {
 	}
 	for _, tc := range tests {
 		_, err := tryStartWithPipes(context.Background(), t, cfgForSession("00000000-0000-0000-0000-000000000001"), false, tc.line)
-		if err == nil || !strings.Contains(err.Error(), "failed parsing init event") {
-			t.Errorf("%s: expected 'failed parsing init event' error, got %v", tc.name, err)
-		}
+		assert.ErrorContains(t, err, "failed parsing init event", tc.name)
 	}
 }
 
@@ -323,10 +305,11 @@ func TestStreamingDaemon_DispatchEvents(t *testing.T) {
 	thinking, deltas, toolCalls := sink.thinking, sink.deltas, sink.toolCalls
 	sink.mu.Unlock()
 
-	if thinking != 1 || len(deltas) != 2 || deltas[0] != "chunk1" || deltas[1] != "chunk2" || len(toolCalls) != 1 || toolCalls[0] != "bash:ls -la" ||
-		h.daemon.TurnCount() != 1 || h.daemon.State() != StateReady {
-		t.Errorf("unexpected events: thinking=%d, deltas=%v, tools=%v", thinking, deltas, toolCalls)
-	}
+	assert.Equal(t, 1, thinking, "thinking events")
+	assert.Equal(t, []string{"chunk1", "chunk2"}, deltas, "deltas")
+	assert.Equal(t, []string{"bash:ls -la"}, toolCalls, "tool calls")
+	assert.Equal(t, 1, h.daemon.TurnCount(), "turn count")
+	assert.Equal(t, StateReady, h.daemon.State(), "state")
 }
 
 func TestStreamingDaemon_UnexpectedStdoutEOFDuringInflight(t *testing.T) {
@@ -335,54 +318,42 @@ func TestStreamingDaemon_UnexpectedStdoutEOFDuringInflight(t *testing.T) {
 	enqueueInflightTurn(h.daemon, "turn-eof", sink)
 	closeQuietly(h.outW)
 	waitAndAssertSinkResult(t, "UnexpectedStdoutEOF", sink, "", "", "unexpected EOF")
-	if h.daemon.State() != StateClosed {
-		t.Errorf("expected StateClosed on stdout EOF, got %s", h.daemon.State())
-	}
+	assert.Equal(t, StateClosed, h.daemon.State(), "expected StateClosed on stdout EOF")
 }
 
 func TestStreamingDaemon_CloseWhileInflightAndKillError(t *testing.T) {
 	hClose := startTestStreamingDaemon(t, cfgForSession("00000000-0000-0000-0000-000000000002"), "", false)
 	sink := newMockTurnSink()
 	enqueueInflightTurn(hClose.daemon, "turn-close", sink)
-	if err := hClose.daemon.Close(); err != nil || hClose.daemon.Close() != nil {
-		t.Fatalf("unexpected or non-idempotent close error")
-	}
+	require.NoError(t, hClose.daemon.Close(), "unexpected close error")
+	require.NoError(t, hClose.daemon.Close(), "non-idempotent close error")
 	closeQuietly(hClose.outW)
 	waitAndAssertSinkResult(t, "CloseWhileInflight", sink, "", "", "daemon closed while turn was in-flight")
 	hClose.handle.mu.Lock()
 	killed := hClose.handle.killed
 	hClose.handle.mu.Unlock()
-	if hClose.daemon.State() != StateClosed || !killed {
-		t.Errorf("expected StateClosed and killed handle, got state=%s killed=%v", hClose.daemon.State(), killed)
-	}
+	assert.Equal(t, StateClosed, hClose.daemon.State(), "expected StateClosed")
+	assert.True(t, killed, "expected killed handle")
 
 	hKill := startTestStreamingDaemon(t, cfgForSession("00000000-0000-0000-0000-000000000003"), "", false)
 	hKill.handle.killErr = errors.New("kill failed")
 	closeQuietly(hKill.outW)
-	if err := hKill.daemon.Close(); err == nil || !strings.Contains(err.Error(), "kill failed") {
-		t.Errorf("expected kill failed error from Close(), got %v", err)
-	}
+	assert.ErrorContains(t, hKill.daemon.Close(), "kill failed", "expected kill failed error from Close()")
 }
 
 func TestStreamingDaemon_CloseRaceAndStderrDrain(t *testing.T) {
 	hRace := startTestStreamingDaemon(t, cfgForSession("00000000-0000-0000-0000-000000000004"), "", false)
 	enqueueInflightTurn(hRace.daemon, "turn-close-race", newMockTurnSink())
-	if err := hRace.daemon.Close(); err != nil {
-		t.Fatalf("failed to close daemon: %v", err)
-	}
+	require.NoError(t, hRace.daemon.Close(), "failed to close daemon")
 	hRace.daemon.dispatchNDJSONLine(`{"event":"result","result":{"response":"late result"}}`)
-	if hRace.daemon.State() != StateClosed {
-		t.Errorf("daemon state regressed from StateClosed to %s on late result event", hRace.daemon.State())
-	}
+	assert.Equal(t, StateClosed, hRace.daemon.State(), "daemon state regressed from StateClosed on late result event")
 
 	hStderr := startTestStreamingDaemon(t, cfgForSession("00000000-0000-0000-0000-000000000005"), "", false)
 	go func() {
 		_, _ = hStderr.errW.Write([]byte("some stderr log\n"))
 		closeQuietly(hStderr.errW)
 	}()
-	if err := hStderr.daemon.Close(); err != nil {
-		t.Fatalf("unexpected Close error: %v", err)
-	}
+	require.NoError(t, hStderr.daemon.Close(), "unexpected Close error")
 }
 
 func TestStreamingDaemon_NilSinkAndNilActiveTurnGuards(t *testing.T) {
@@ -401,9 +372,9 @@ func TestStreamingDaemon_NilSinkAndNilActiveTurnGuards(t *testing.T) {
 		headID = h.daemon.inflight[0].TurnID
 	}
 	h.daemon.inflightMu.Unlock()
-	if rem != 1 || headID != "turn-with-sink" || h.daemon.TurnCount() != 1 {
-		t.Fatalf("expected 1 turn remaining, got rem=%d (%s) turns=%d", rem, headID, h.daemon.TurnCount())
-	}
+	require.Equal(t, 1, rem, "expected 1 turn remaining")
+	require.Equal(t, "turn-with-sink", headID, "remaining turn")
+	require.Equal(t, 1, h.daemon.TurnCount(), "turn count")
 
 	h.daemon.dispatchNDJSONLine(`{"event":"step_update","delta":"turn2-delta"}`)
 	h.daemon.dispatchNDJSONLine(`{"event":"result","result":{"response":"turn2 answer"}}`)
@@ -412,9 +383,8 @@ func TestStreamingDaemon_NilSinkAndNilActiveTurnGuards(t *testing.T) {
 	sinkActive.mu.Lock()
 	deltas := sinkActive.deltas
 	sinkActive.mu.Unlock()
-	if len(deltas) != 1 || deltas[0] != "turn2-delta" || h.daemon.TurnCount() != 2 {
-		t.Errorf("unexpected turn2 deltas or turnCount: deltas=%v turns=%d", deltas, h.daemon.TurnCount())
-	}
+	assert.Equal(t, []string{"turn2-delta"}, deltas, "turn2 deltas")
+	assert.Equal(t, 2, h.daemon.TurnCount(), "turn count")
 
 	hNoPanic := startTestStreamingDaemon(t, DaemonConfig{SessionID: "00000000-0000-0000-0000-000000000302", Model: "test-model"}, "", false)
 	hNoPanic.daemon.dispatchNDJSONLine(`{"event":"result","result":{"status":"OK","response":"Unsolicited"}}`)
@@ -432,23 +402,17 @@ func TestStreamingDaemon_SetTranscriptRescuerAndStreamQuietly(t *testing.T) {
 		rescuerCalled = true
 		return "rescued"
 	})
-	if dRescuer.cfg.TranscriptRescuer == nil || dRescuer.cfg.TranscriptRescuer(context.Background(), "conv", time.Now()) != "rescued" || !rescuerCalled {
-		t.Fatalf("TranscriptRescuer was not properly configured or executed")
-	}
+	require.NotNil(t, dRescuer.cfg.TranscriptRescuer, "TranscriptRescuer was not configured")
+	require.Equal(t, "rescued", dRescuer.cfg.TranscriptRescuer(context.Background(), "conv", time.Now()), "TranscriptRescuer result")
+	require.True(t, rescuerCalled, "TranscriptRescuer was not executed")
 }
 
 func TestStreamingDaemon_SendFIFOPipelining(t *testing.T) {
 	hPipe := startTestStreamingDaemon(t, cfgForSession("00000000-0000-0000-0000-000000000002"), "", true)
 	sink1, sink2 := newMockTurnSink(), newMockTurnSink()
-	if err := hPipe.daemon.Send("first prompt", &TurnContext{TurnID: "turn-1", Prompt: "first prompt", Sink: sink1, CreatedAt: time.Now()}); err != nil {
-		t.Fatalf("failed sending turn1: %v", err)
-	}
-	if err := hPipe.daemon.Send("second prompt", &TurnContext{TurnID: "turn-2", Prompt: "second prompt", Sink: sink2, CreatedAt: time.Now()}); err != nil {
-		t.Fatalf("failed sending turn2: %v", err)
-	}
-	if hPipe.daemon.InflightCount() != 2 {
-		t.Fatalf("expected 2 inflight turns, got %d", hPipe.daemon.InflightCount())
-	}
+	require.NoError(t, hPipe.daemon.Send("first prompt", &TurnContext{TurnID: "turn-1", Prompt: "first prompt", Sink: sink1, CreatedAt: time.Now()}), "failed sending turn1")
+	require.NoError(t, hPipe.daemon.Send("second prompt", &TurnContext{TurnID: "turn-2", Prompt: "second prompt", Sink: sink2, CreatedAt: time.Now()}), "failed sending turn2")
+	require.Equal(t, 2, hPipe.daemon.InflightCount(), "expected 2 inflight turns, got %d", hPipe.daemon.InflightCount())
 	go func() {
 		payload := `{"event":"step_update","delta":"hello "}` + "\n" +
 			`{"event":"result","result":{"response":"hello world"}}` + "\n" +
@@ -458,29 +422,21 @@ func TestStreamingDaemon_SendFIFOPipelining(t *testing.T) {
 	}()
 	waitAndAssertSinkResult(t, "turn 1", sink1, "hello world", "", "")
 	waitAndAssertSinkResult(t, "turn 2", sink2, "second response", "", "")
-	if hPipe.daemon.InflightCount() != 0 {
-		t.Errorf("expected 0 inflight turns remaining, got %d", hPipe.daemon.InflightCount())
-	}
+	assert.Equal(t, 0, hPipe.daemon.InflightCount(), "expected 0 inflight turns remaining, got %d", hPipe.daemon.InflightCount())
 }
 
 func TestStreamingDaemon_SendClosedAndWriteErrors(t *testing.T) {
 	hClosed := startTestStreamingDaemon(t, cfgForSession("00000000-0000-0000-0000-000000000003"), "", false)
-	if hClosed.daemon.IsDirty() || hClosed.daemon.Close() != nil {
-		t.Fatal("unexpected dirty state or close error")
-	}
-	if err := hClosed.daemon.Send("test", &TurnContext{TurnID: "turn-closed", Prompt: "test"}); err == nil || !strings.Contains(err.Error(), "cannot send to closed streaming daemon") {
-		t.Fatalf("expected 'cannot send to closed streaming daemon', got: %v", err)
-	}
+	require.False(t, hClosed.daemon.IsDirty(), "unexpected dirty state")
+	require.NoError(t, hClosed.daemon.Close(), "unexpected close error")
+	require.ErrorContains(t, hClosed.daemon.Send("test", &TurnContext{TurnID: "turn-closed", Prompt: "test"}), "cannot send to closed streaming daemon")
 
 	hWriteErr := startTestStreamingDaemon(t, cfgForSession("00000000-0000-0000-0000-000000000004"), "", false)
 	_ = hWriteErr.inR.Close()
 	_ = hWriteErr.inW.Close()
-	if err := hWriteErr.daemon.Send("fail", &TurnContext{TurnID: "turn-write-err", Prompt: "fail", Sink: newMockTurnSink()}); err == nil || !strings.Contains(err.Error(), "failed writing prompt to daemon stdin") {
-		t.Fatalf("expected write error, got: %v", err)
-	}
-	if !hWriteErr.daemon.IsDirty() || hWriteErr.daemon.State() != StateClosed {
-		t.Errorf("expected dirty and closed state, got dirty=%v state=%s", hWriteErr.daemon.IsDirty(), hWriteErr.daemon.State())
-	}
+	require.ErrorContains(t, hWriteErr.daemon.Send("fail", &TurnContext{TurnID: "turn-write-err", Prompt: "fail", Sink: newMockTurnSink()}), "failed writing prompt to daemon stdin", "expected write error")
+	assert.True(t, hWriteErr.daemon.IsDirty(), "expected dirty state")
+	assert.Equal(t, StateClosed, hWriteErr.daemon.State(), "expected closed state")
 }
 
 func TestStreamingDaemon_SendConcurrency(t *testing.T) {
@@ -500,11 +456,9 @@ func TestStreamingDaemon_SendConcurrency(t *testing.T) {
 	wg.Wait()
 	close(errCh)
 	for sendErr := range errCh {
-		t.Errorf("concurrent send failed: %v", sendErr)
+		assert.NoError(t, sendErr, "concurrent send failed")
 	}
-	if hConc.daemon.InflightCount() != concurrency {
-		t.Errorf("expected %d inflight turns, got %d", concurrency, hConc.daemon.InflightCount())
-	}
+	assert.Equal(t, concurrency, hConc.daemon.InflightCount(), "inflight turns")
 }
 
 func TestStreamingDaemon_DispatchLines(t *testing.T) {
@@ -524,14 +478,13 @@ func TestStreamingDaemon_DispatchLines(t *testing.T) {
 	enqueueInflightTurn(daemon, "t-1", sink)
 	daemon.dispatchNDJSONLine(`{"event":"unknown_event_type"}`)
 	daemon.dispatchNDJSONLine(`{"event":"step_update","delta":""}`)
-	if len(sink.deltas) != 0 {
-		t.Errorf("expected 0 deltas for empty string, got %d", len(sink.deltas))
-	}
+	assert.Empty(t, sink.deltas, "expected 0 deltas for empty string, got %d", len(sink.deltas))
 
 	daemon.dispatchNDJSONLine(`{"event":"step_update","step_update":{"state":"RUNNING","type":"tool_call","tool_name":"no_idx_tool"}}`)
 	daemon.dispatchNDJSONLine(`{"event":"step_update","step_update":{"state":"DONE","type":"tool_call","tool_name":"no_idx_tool"}}`)
-	if len(sink.toolCalls) != 1 || sink.toolCalls[0] != "no_idx_tool:" || len(sink.completedToolDetails) != 1 || sink.completedToolDetails[0].ToolName != "no_idx_tool" {
-		t.Errorf("unexpected tool tracking: calls=%+v, details=%+v", sink.toolCalls, sink.completedToolDetails)
+	assert.Equal(t, []string{"no_idx_tool:"}, sink.toolCalls, "tool calls")
+	if assert.Len(t, sink.completedToolDetails, 1, "completed tool details") {
+		assert.Equal(t, "no_idx_tool", sink.completedToolDetails[0].ToolName, "completed tool name")
 	}
 
 	daemon.inflightMu.Lock()
@@ -550,9 +503,8 @@ func TestStreamingDaemon_DispatchLines(t *testing.T) {
 	for _, ne := range nestedEvents {
 		daemon.dispatchNDJSONLine(ne)
 	}
-	if len(sinkNested.deltas) != 3 || sinkNested.deltas[0] != "nested chunk 1" || sinkNested.deltas[1] != "nested chunk 2" || sinkNested.deltas[2] != "root text_delta" || sinkNested.thinking != 1 {
-		t.Errorf("unexpected deltas or thinking: %v, thinking=%d", sinkNested.deltas, sinkNested.thinking)
-	}
+	assert.Equal(t, []string{"nested chunk 1", "nested chunk 2", "root text_delta"}, sinkNested.deltas, "nested deltas")
+	assert.Equal(t, 1, sinkNested.thinking, "nested thinking")
 }
 
 func TestStreamingDaemon_ResultStatusAndErrorHandling(t *testing.T) {
@@ -590,9 +542,7 @@ func TestStreamingDaemon_TranscriptRescue_ResultEvents(t *testing.T) {
 		}
 		h := startTestStreamingDaemon(t, cfg, "", true)
 		sink := newMockTurnSink()
-		if err := h.daemon.Send("hello", &TurnContext{TurnID: "turn-" + tc.name, Prompt: "hello", Sink: sink, CreatedAt: time.Now()}); err != nil {
-			t.Fatalf("%s: send failed: %v", tc.name, err)
-		}
+		require.NoError(t, h.daemon.Send("hello", &TurnContext{TurnID: "turn-" + tc.name, Prompt: "hello", Sink: sink, CreatedAt: time.Now()}), "%s: send failed", tc.name)
 		_, _ = h.outW.Write([]byte(tc.resultLine))
 		waitAndAssertSinkResult(t, tc.name, sink, tc.wantResp, "", tc.wantErrSubstr)
 	}
@@ -610,9 +560,7 @@ func TestStreamingDaemon_TranscriptRescue_UnexpectedEOF(t *testing.T) {
 		}
 		h := startTestStreamingDaemon(t, cfg, "", true)
 		sink := newMockTurnSink()
-		if err := h.daemon.Send("hello", &TurnContext{TurnID: "turn-" + tc.name, Prompt: "hello", Sink: sink, CreatedAt: time.Now()}); err != nil {
-			t.Fatalf("%s: send failed: %v", tc.name, err)
-		}
+		require.NoError(t, h.daemon.Send("hello", &TurnContext{TurnID: "turn-" + tc.name, Prompt: "hello", Sink: sink, CreatedAt: time.Now()}), "%s: send failed", tc.name)
 		_ = h.outW.Close()
 		waitAndAssertSinkResult(t, tc.name, sink, tc.wantResp, "", tc.wantErrSubstr)
 	}
@@ -655,28 +603,23 @@ func TestStreamingDaemon_Send_ContextRetrievers(t *testing.T) {
 		go func() {
 			buf := make([]byte, 2048)
 			n, err := h.inR.Read(buf)
-			if err != nil && !errors.Is(err, io.EOF) {
-				t.Errorf("%s: inR.Read: %v", tc.name, err)
+			if !errors.Is(err, io.EOF) && !assert.NoError(t, err, "%s: inR.Read", tc.name) {
 				return
 			}
 			readDone <- buf[:n]
 		}()
-		if err := h.daemon.Send(tc.prompt, &TurnContext{TurnID: "turn-" + tc.name, Prompt: tc.prompt, Sink: newMockTurnSink(), CreatedAt: time.Now()}); err != nil {
-			t.Fatalf("%s: failed sending turn: %v", tc.name, err)
-		}
+		require.NoError(t, h.daemon.Send(tc.prompt, &TurnContext{TurnID: "turn-" + tc.name, Prompt: tc.prompt, Sink: newMockTurnSink(), CreatedAt: time.Now()}), "%s: failed sending turn", tc.name)
 		var received []byte
 		select {
 		case received = <-readDone:
 		case <-time.After(2 * time.Second):
-			t.Fatalf("%s: timed out reading stdin", tc.name)
+			require.FailNow(t, "timed out reading stdin", tc.name)
 		}
-		if memCalled.Load() != tc.wantMemCalled || ambCalled.Load() != tc.wantAmbCalled {
-			t.Errorf("%s: mem=%v (want %v), amb=%v (want %v)", tc.name, memCalled.Load(), tc.wantMemCalled, ambCalled.Load(), tc.wantAmbCalled)
-		}
+		assert.Equal(t, tc.wantMemCalled, memCalled.Load(), "%s: mem called", tc.name)
+		assert.Equal(t, tc.wantAmbCalled, ambCalled.Load(), "%s: amb called", tc.name)
 		var payload streamInputPayload
-		if err := json.Unmarshal(received, &payload); err != nil || !strings.Contains(payload.Message.Content, tc.wantContentSub) {
-			t.Errorf("%s: unmarshal err=%v, content=%q, wantSub=%q", tc.name, err, payload.Message.Content, tc.wantContentSub)
-		}
+		assert.NoError(t, json.Unmarshal(received, &payload), "%s: unmarshal", tc.name)
+		assert.Contains(t, payload.Message.Content, tc.wantContentSub, "%s: content", tc.name)
 	}
 }
 
@@ -737,19 +680,14 @@ func TestDeduplicateRetrievedMemory(t *testing.T) {
 			for _, id := range tc.initialIDs {
 				seen[id] = true
 			}
-			if got := deduplicateRetrievedMemory(tc.prompt, seen); got != tc.want {
-				t.Errorf("deduplicateRetrievedMemory() = %q, want %q", got, tc.want)
-			}
+			got := deduplicateRetrievedMemory(tc.prompt, seen)
+			assert.Equal(t, tc.want, got, "deduplicateRetrievedMemory() = %q, want %q", got, tc.want)
 			for _, id := range tc.wantSeen {
-				if !seen[id] {
-					t.Errorf("expected ID %q to be marked seen", id)
-				}
+				assert.True(t, seen[id], "expected ID %q to be marked seen", id)
 			}
 		})
 	}
-	if got := deduplicateRetrievedMemory("<retrieved_memory>\n- [id:1] x\n</retrieved_memory>", nil); !strings.Contains(got, "[id:1]") {
-		t.Errorf("expected nil seen map to return prompt unchanged, got %q", got)
-	}
+	assert.Contains(t, deduplicateRetrievedMemory("<retrieved_memory>\n- [id:1] x\n</retrieved_memory>", nil), "[id:1]", "expected nil seen map to return prompt unchanged")
 }
 
 func TestExtractResponseStringAndPopulateUsage(t *testing.T) {
@@ -771,15 +709,15 @@ func TestExtractResponseStringAndPopulateUsage(t *testing.T) {
 		{nil, ""},
 	}
 	for _, tc := range cases {
-		if got := extractResponseString(tc.raw); got != tc.want {
-			t.Errorf("extractResponseString(%v) = %q, want %q", tc.raw, got, tc.want)
-		}
+		got := extractResponseString(tc.raw)
+		assert.Equal(t, tc.want, got, "extractResponseString(%v) = %q, want %q", tc.raw, got, tc.want)
 	}
 	assertUsage := func(r *TurnResult, in, out, tot, cacheRead int) {
 		t.Helper()
-		if r.Usage.InputTokens != in || r.Usage.OutputTokens != out || r.Usage.TotalTokens != tot || r.Usage.CacheReadTokens != cacheRead {
-			t.Errorf("unexpected usage: %+v (want in=%d out=%d tot=%d cacheRead=%d)", r.Usage, in, out, tot, cacheRead)
-		}
+		assert.Equal(t, in, r.Usage.InputTokens, "usage InputTokens")
+		assert.Equal(t, out, r.Usage.OutputTokens, "usage OutputTokens")
+		assert.Equal(t, tot, r.Usage.TotalTokens, "usage TotalTokens")
+		assert.Equal(t, cacheRead, r.Usage.CacheReadTokens, "usage CacheReadTokens")
 	}
 	res := &TurnResult{}
 	populateUsage(nil, nil)
@@ -805,9 +743,7 @@ func TestExtractResponseStringAndPopulateUsage(t *testing.T) {
 		},
 	})
 	assertUsage(resClaude, 120, 50, 170, 10)
-	if resClaude.Usage.CacheCreationTokens != 20 {
-		t.Errorf("CacheCreationTokens = %d, want 20", resClaude.Usage.CacheCreationTokens)
-	}
+	assert.Equal(t, 20, resClaude.Usage.CacheCreationTokens, "CacheCreationTokens = %d, want 20", resClaude.Usage.CacheCreationTokens)
 }
 
 func TestDeliverResultToSink_PurgedBufferErrorPropagation(t *testing.T) {
@@ -903,12 +839,9 @@ func TestDeliverResultToSink_PurgedBufferErrorPropagation(t *testing.T) {
 				return
 			}
 
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if res == nil || res.Response != tc.wantResp {
-				t.Fatalf("res = %+v, want response %q", res, tc.wantResp)
-			}
+			require.NoError(t, err, "unexpected error")
+			require.NotNil(t, res, "expected result")
+			require.Equal(t, tc.wantResp, res.Response, "response")
 		})
 	}
 }

@@ -2,11 +2,12 @@ package runner
 
 import (
 	"context"
-	"errors"
 	"log"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/eri/pkg/session"
 )
@@ -239,7 +240,7 @@ func (s *BufferingTurnSink) OnResult(res *TurnResult) {
 			if errMsg == "" {
 				errMsg = "daemon execution failed"
 			}
-			err := errors.New(errMsg)
+			err := oops.In(errDomain).New(errMsg)
 			if res.Usage != (AgyUsage{}) {
 				err = &TurnError{Err: err, Usage: res.Usage}
 			}

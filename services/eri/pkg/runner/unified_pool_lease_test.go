@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/session"
 )
@@ -52,25 +54,23 @@ func TestUnifiedProcessPool_SessionPropagation_Suite(t *testing.T) {
 			} else {
 				daemon, err = pool.GetOrCreate(ctx, "target-prop", tc.inputSessID)
 			}
-			if err != nil {
-				t.Fatalf("GetOrCreate failed: %v", err)
-			}
+			require.NoError(t, err, "GetOrCreate failed")
 
-			if capturedCfg.SessionID != tc.expectCapturedSess || daemon.SessionID() != tc.expectSessID {
-				t.Errorf("session ID check failed: captured=%q daemon=%q", capturedCfg.SessionID, daemon.SessionID())
-			}
-			if tc.initialTurns > 0 && daemon.TurnCount() != tc.initialTurns {
-				t.Errorf("daemon TurnCount expected %d, got %d", tc.initialTurns, daemon.TurnCount())
+			assert.Equal(t, tc.expectCapturedSess, capturedCfg.SessionID, "captured session ID")
+			assert.Equal(t, tc.expectSessID, daemon.SessionID(), "daemon session ID")
+			if tc.initialTurns > 0 {
+				assert.Equal(t, tc.initialTurns, daemon.TurnCount(), "daemon TurnCount")
 			}
 			if tc.secondSessID != "" {
 				d2, err2 := pool.GetOrCreate(ctx, "target-prop", tc.secondSessID)
-				if err2 != nil || (tc.expectSecondDiff && d2 == daemon) || (!tc.expectSecondDiff && d2 != daemon) {
-					t.Fatalf("second call mismatch: d2=%p daemon=%p err=%v", d2, daemon, err2)
+				require.NoError(t, err2, "second call")
+				if tc.expectSecondDiff {
+					require.NotSame(t, daemon, d2, "second call mismatch: expected a different daemon")
+				} else {
+					require.Same(t, daemon, d2, "second call mismatch: expected the same daemon")
 				}
 			}
-			if int(spawnCount.Load()) != tc.expectSpawns {
-				t.Errorf("expected %d total spawns, got %d", tc.expectSpawns, spawnCount.Load())
-			}
+			assert.Equal(t, tc.expectSpawns, int(spawnCount.Load()), "expected %d total spawns, got %d", tc.expectSpawns, spawnCount.Load())
 		})
 	}
 }
@@ -88,9 +88,7 @@ func executeLeaseTurn(ctx context.Context, t *testing.T, lease SessionLease, tc 
 	turnCtx := &TurnContext{TurnID: "turn-1", Prompt: "prompt-1", Ctx: ctx}
 	res, execErr := lease.Execute(ctx, turnCtx)
 	if tc.twoAttemptsThrottle {
-		if execErr == nil {
-			t.Fatal("expected attempt 1 to fail on throttle")
-		}
+		require.Error(t, execErr, "expected attempt 1 to fail on throttle")
 		turnCtx2 := &TurnContext{TurnID: "turn-1-retry", Prompt: "attempt 2", Ctx: ctx}
 		return lease.Execute(ctx, turnCtx2)
 	}
@@ -100,20 +98,18 @@ func executeLeaseTurn(ctx context.Context, t *testing.T, lease SessionLease, tc 
 func assertLeaseExecutionState(t *testing.T, res *TurnResult, execErr error, lease SessionLease, tc acquireLeaseSuiteCase) {
 	t.Helper()
 	if tc.expectExecErr {
-		if execErr == nil {
-			t.Fatalf("expected Execute error, got nil")
-		}
-	} else if execErr != nil {
-		t.Fatalf("unexpected Execute error: %v", execErr)
+		require.Error(t, execErr, "expected Execute error, got nil")
+	} else {
+		require.NoError(t, execErr, "unexpected Execute error")
 	}
-	if tc.expectSubstantive != "" && (res == nil || !strings.Contains(res.Response, tc.expectSubstantive)) {
-		t.Errorf("expected response containing %q, got: %+v", tc.expectSubstantive, res)
+	if tc.expectSubstantive != "" && assert.NotNil(t, res, "expected response containing %q", tc.expectSubstantive) {
+		assert.Contains(t, res.Response, tc.expectSubstantive, "response")
 	}
-	if tc.expectCold && lease.IsCold() {
-		t.Errorf("expected IsCold to be false after execution")
+	if tc.expectCold {
+		assert.False(t, lease.IsCold(), "expected IsCold to be false after execution")
 	}
-	if tc.expectTurnCount > 0 && lease.TurnCount() != tc.expectTurnCount {
-		t.Errorf("expected TurnCount %d, got %d", tc.expectTurnCount, lease.TurnCount())
+	if tc.expectTurnCount > 0 {
+		assert.Equal(t, tc.expectTurnCount, lease.TurnCount(), "TurnCount")
 	}
 }
 
@@ -122,24 +118,19 @@ func assertLeaseReleaseAndRotation(t *testing.T, pool *UnifiedProcessPool, lease
 	relErr := lease.Release()
 	waitPoolBackground(pool)
 	if tc.onRotatedErr != nil {
-		if relErr != nil {
-			t.Fatalf("expected nil Release error, got: %v", relErr)
-		}
-		if poolHasDaemon(pool, targetKey) {
-			t.Errorf("expected daemon evicted")
-		}
+		require.NoError(t, relErr, "expected nil Release error")
+		assert.False(t, poolHasDaemon(pool, targetKey), "expected daemon evicted")
 		return
 	}
-	if relErr != nil {
-		t.Fatalf("unexpected Release error: %v", relErr)
-	}
+	require.NoError(t, relErr, "unexpected Release error")
 
 	if tc.expectRotated {
-		if !*rotationCalled || *rotatedOld != pinnedSessID || *rotatedNew == "" || *rotatedNew == *rotatedOld {
-			t.Errorf("expected valid rotation: called=%v old=%q new=%q", *rotationCalled, *rotatedOld, *rotatedNew)
-		}
-	} else if *rotationCalled {
-		t.Errorf("expected rotation NOT to be called")
+		assert.True(t, *rotationCalled, "expected rotation to be called")
+		assert.Equal(t, pinnedSessID, *rotatedOld, "rotated old session")
+		assert.NotEmpty(t, *rotatedNew, "rotated new session")
+		assert.NotEqual(t, *rotatedOld, *rotatedNew, "rotated new session must differ from old")
+	} else {
+		assert.False(t, *rotationCalled, "expected rotation NOT to be called")
 	}
 }
 
@@ -185,21 +176,15 @@ func runAcquireLeaseSuiteCase(t *testing.T, tc acquireLeaseSuiteCase) {
 
 	targetKey := "thread-lease-" + uuid.New().String()
 	lease, err := pool.AcquireLease(ctx, targetKey)
-	if err != nil {
-		t.Fatalf("unexpected AcquireLease error: %v", err)
+	require.NoError(t, err, "unexpected AcquireLease error")
+	if tc.expectCold {
+		assert.True(t, lease.IsCold(), "expected IsCold before execution to be true")
 	}
-	if tc.expectCold && !lease.IsCold() {
-		t.Errorf("expected IsCold before execution to be true")
+	if tc.expectPrevSess != "" {
+		assert.Equal(t, tc.expectPrevSess, lease.PreviousSessionID(), "prev session")
 	}
-	if tc.expectPrevSess != "" && lease.PreviousSessionID() != tc.expectPrevSess {
-		t.Errorf("expected prev session %q, got %q", tc.expectPrevSess, lease.PreviousSessionID())
-	}
-	if lease.SessionID() != pinnedSessID {
-		t.Errorf("expected session %q, got %q", pinnedSessID, lease.SessionID())
-	}
-	if rotationCalled {
-		t.Errorf("rotation must NOT be called before release")
-	}
+	assert.Equal(t, pinnedSessID, lease.SessionID(), "session")
+	assert.False(t, rotationCalled, "rotation must NOT be called before release")
 
 	res, execErr := executeLeaseTurn(ctx, t, lease, tc)
 	assertLeaseExecutionState(t, res, execErr, lease, tc)
@@ -211,17 +196,15 @@ func TestUnifiedProcessPool_AcquireLease_ValidationAndLocking(t *testing.T) {
 
 	t.Run("Validation_NilPool", func(t *testing.T) {
 		var nilPool *UnifiedProcessPool
-		if _, err := nilPool.AcquireLease(ctx, "target"); err == nil {
-			t.Error("expected error from nil pool AcquireLease")
-		}
+		_, err := nilPool.AcquireLease(ctx, "target")
+		assert.Error(t, err, "expected error from nil pool AcquireLease")
 	})
 
 	t.Run("Validation_EmptyTarget", func(t *testing.T) {
 		pool := NewUnifiedProcessPool(PoolConfig{}, &MockDaemonSpawner{})
 		defer pool.Close()
-		if _, err := pool.AcquireLease(ctx, "   "); err == nil {
-			t.Error("expected error from empty targetKey AcquireLease")
-		}
+		_, err := pool.AcquireLease(ctx, "   ")
+		assert.Error(t, err, "expected error from empty targetKey AcquireLease")
 	})
 
 	t.Run("ConcurrencySerialization", func(t *testing.T) {
@@ -246,32 +229,22 @@ func TestUnifiedProcessPool_AcquireLease_ValidationAndLocking(t *testing.T) {
 
 		targetKey := "thread-lease-" + uuid.New().String()
 		lease, err := pool.AcquireLease(ctx, targetKey)
-		if err != nil {
-			t.Fatalf("unexpected AcquireLease error: %v", err)
-		}
+		require.NoError(t, err, "unexpected AcquireLease error")
 
 		ctxTimeout, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 		defer cancel()
-		if _, cErr := pool.AcquireLease(ctxTimeout, targetKey); cErr == nil {
-			t.Fatalf("expected concurrent AcquireLease timeout")
-		}
+		_, cErr := pool.AcquireLease(ctxTimeout, targetKey)
+		require.Error(t, cErr, "expected concurrent AcquireLease timeout")
 
 		turnCtx := &TurnContext{TurnID: "turn-1", Prompt: "prompt-1", Ctx: ctx}
-		if _, execErr := lease.Execute(ctx, turnCtx); execErr != nil {
-			t.Fatalf("unexpected Execute error: %v", execErr)
-		}
+		_, execErr := lease.Execute(ctx, turnCtx)
+		require.NoError(t, execErr, "unexpected Execute error")
 
-		if err := lease.Release(); err != nil {
-			t.Fatalf("unexpected Release error: %v", err)
-		}
+		require.NoError(t, lease.Release(), "unexpected Release error")
 
 		lease3, err3 := pool.AcquireLease(ctx, targetKey)
-		if err3 != nil {
-			t.Fatalf("lease3 error: %v", err3)
-		}
-		if err := lease3.Release(); err != nil {
-			t.Fatalf("lease3 release error: %v", err)
-		}
+		require.NoError(t, err3, "lease3 error")
+		require.NoError(t, lease3.Release(), "lease3 release error")
 	})
 }
 
@@ -314,9 +287,8 @@ func TestUnifiedProcessPool_LeaseTurnSinkWrapper_AllMethods(t *testing.T) {
 	testErr := errors.New("test error")
 	wrapper.OnError(testErr)
 
-	if !inner.started || inner.thinking != 1 {
-		t.Errorf("expected inner.started and inner.thinking == 1")
-	}
+	assert.True(t, inner.started, "expected inner.started")
+	assert.Equal(t, 1, inner.thinking, "expected inner.thinking == 1")
 
 	nilWrapper := &leaseTurnSinkWrapper{inner: nil, buf: NewBufferingTurnSink(BufferingTurnSinkConfig{})}
 	nilWrapper.OnTurnStarted()
@@ -338,9 +310,8 @@ func TestUnifiedProcessPool_SetSessionCallbacks(t *testing.T) {
 	}
 	onRot := func(ctx context.Context, targetKey, oldSessionID, newSessionID string) error { return nil }
 	pool.SetSessionCallbacks(getRec, onRot)
-	if pool.cfg.GetSessionRecord == nil || pool.cfg.OnSessionRotated == nil {
-		t.Fatalf("expected callbacks to be registered on pool")
-	}
+	require.NotNil(t, pool.cfg.GetSessionRecord, "expected GetSessionRecord to be registered on pool")
+	require.NotNil(t, pool.cfg.OnSessionRotated, "expected OnSessionRotated to be registered on pool")
 	var nilPool *UnifiedProcessPool
 	nilPool.SetSessionCallbacks(getRec, onRot)
 }
@@ -371,34 +342,31 @@ func verifyHandshakeRetryPool(ctx context.Context, t *testing.T, pinnedSessID st
 	// room to hand-shake on a loaded -race CI runner (5ms flaked there).
 	retryPool := NewUnifiedProcessPool(PoolConfig{HandshakeTimeout: 250 * time.Millisecond}, retryMock)
 	defer retryPool.Close()
-	if dRetry, rErr := retryPool.GetOrCreate(ctx, "thread-handshake-retry", ""); rErr != nil || dRetry == nil || retryAttempts.Load() != 2 {
-		t.Fatalf("expected handshake timeout retry: d=%v err=%v attempts=%d", dRetry, rErr, retryAttempts.Load())
-	}
+	dRetry, rErr := retryPool.GetOrCreate(ctx, "thread-handshake-retry", "")
+	require.NoError(t, rErr, "expected handshake timeout retry")
+	require.NotNil(t, dRetry, "expected handshake timeout retry daemon")
+	require.Equal(t, int32(2), retryAttempts.Load(), "expected handshake timeout retry attempts")
 }
 
 func verifyVanadisWarmupLease(ctx context.Context, t *testing.T, pool *UnifiedProcessPool) {
 	t.Helper()
 	lease0, err := pool.AcquireLease(ctx, "thread-vanadis")
-	if err != nil || lease0.IsEphemeral() || lease0.PreviousSessionID() != "prev-sess-1" || !lease0.IsCold() || lease0.TurnCount() != 0 {
-		t.Fatalf("unexpected lease0: err=%v", err)
-	}
-	if _, err := lease0.Execute(ctx, nil); err == nil {
-		t.Fatalf("expected error for nil TurnContext")
-	}
-	if _, err := lease0.Execute(ctx, &TurnContext{TurnID: "t0", Prompt: "warmup", ChannelInstructions: "chan-rules", ThreadSummary: "summary-text", CoordinationContext: "coord-text"}); err != nil {
-		t.Fatalf("Execute 0 error: %v", err)
-	}
-	if err := lease0.Release(); err != nil {
-		t.Fatalf("lease0.Release: %v", err)
-	}
+	require.NoError(t, err, "unexpected lease0 error")
+	require.False(t, lease0.IsEphemeral(), "lease0 ephemeral")
+	require.Equal(t, "prev-sess-1", lease0.PreviousSessionID(), "lease0 previous session")
+	require.True(t, lease0.IsCold(), "lease0 cold")
+	require.Zero(t, lease0.TurnCount(), "lease0 turn count")
+	_, err = lease0.Execute(ctx, nil)
+	require.Error(t, err, "expected error for nil TurnContext")
+	_, err = lease0.Execute(ctx, &TurnContext{TurnID: "t0", Prompt: "warmup", ChannelInstructions: "chan-rules", ThreadSummary: "summary-text", CoordinationContext: "coord-text"})
+	require.NoError(t, err, "Execute 0 error")
+	require.NoError(t, lease0.Release(), "lease0.Release")
 }
 
 func TestUnifiedProcessPool_VanadisChunkIDEnvAndRefresh(t *testing.T) {
 	setTurnSATokenSrc(t, "token")
 	filteredEnv := filterVanadisChunkEnv([]string{"NO_EQUALS_ENTRY", "AERIAL_VANADIS_CHUNK_ID=stale", "VANADIS_CHUNK_ID=stale2", "KEEP_ME=1"})
-	if len(filteredEnv) != 2 || filteredEnv[0] != "NO_EQUALS_ENTRY" || filteredEnv[1] != "KEEP_ME=1" {
-		t.Fatalf("unexpected filteredEnv: %v", filteredEnv)
-	}
+	require.Equal(t, []string{"NO_EQUALS_ENTRY", "KEEP_ME=1"}, filteredEnv, "unexpected filteredEnv")
 
 	verifyThrowawayTurnSink(t)
 
@@ -430,27 +398,24 @@ func TestUnifiedProcessPool_VanadisChunkIDEnvAndRefresh(t *testing.T) {
 
 	for i, chunk := range []string{"chunk 1", "chunk 2"} {
 		l, err := pool.AcquireLease(ctx, "thread-vanadis")
-		if err != nil || (i == 0 && l.SessionID() != pinnedSessID) {
-			t.Fatalf("AcquireLease %d error: %v", i+1, err)
+		require.NoError(t, err, "AcquireLease %d error", i+1)
+		if i == 0 {
+			require.Equal(t, pinnedSessID, l.SessionID(), "AcquireLease %d session", i+1)
 		}
-		if _, err := l.Execute(ctx, &TurnContext{TurnID: fmt.Sprintf("t%d", i+1), Prompt: chunk, Ctx: ctx}); err != nil {
-			t.Fatalf("Execute %d error: %v", i+1, err)
-		}
-		if err := l.Release(); err != nil {
-			t.Fatalf("l.Release %d error: %v", i+1, err)
-		}
+		_, err = l.Execute(ctx, &TurnContext{TurnID: fmt.Sprintf("t%d", i+1), Prompt: chunk, Ctx: ctx})
+		require.NoError(t, err, "Execute %d error", i+1)
+		require.NoError(t, l.Release(), "l.Release %d error", i+1)
 	}
 
 	d3, err := pool.GetOrCreate(ctx, "thread-vanadis", "")
-	if err != nil || d3.SessionID() != pinnedSessID {
-		t.Fatalf("GetOrCreate 3 failed: err=%v", err)
-	}
+	require.NoError(t, err, "GetOrCreate 3 failed")
+	require.Equal(t, pinnedSessID, d3.SessionID(), "GetOrCreate 3 session")
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(spawnedEnvs) != 1 || strings.Contains(strings.Join(spawnedEnvs[0], "\n"), "AERIAL_VANADIS_CHUNK_ID=") || spawnedSessions[0] != pinnedSessID {
-		t.Fatalf("spawn env/session validation failed: envs=%v sess=%v", spawnedEnvs, spawnedSessions)
-	}
+	require.Len(t, spawnedEnvs, 1, "spawn env validation failed")
+	require.NotContains(t, strings.Join(spawnedEnvs[0], "\n"), "AERIAL_VANADIS_CHUNK_ID=", "spawn env validation failed")
+	require.Equal(t, pinnedSessID, spawnedSessions[0], "spawn session validation failed")
 
 	verifyHandshakeRetryPool(ctx, t, pinnedSessID)
 }
@@ -469,37 +434,34 @@ func TestUnifiedProcessPool_PrewarmAndLeaseResilience(t *testing.T) {
 
 	ctx := context.Background()
 	lease, err := pool.AcquireLease(ctx, "discord:worker-0")
-	if err != nil {
-		t.Fatalf("AcquireLease failed: %v", err)
-	}
+	require.NoError(t, err, "AcquireLease failed")
 	dBefore, ok := pool.Get("discord:worker-0")
-	if !ok || dBefore == nil || pool.prewarmTarget(ctx, "   ") != nil || pool.Initialize(ctx) != nil {
-		t.Fatalf("initial prewarm/lease state invalid")
-	}
+	require.True(t, ok, "initial lease daemon missing")
+	require.NotNil(t, dBefore, "initial lease daemon missing")
+	require.NoError(t, pool.prewarmTarget(ctx, "   "), "initial prewarm of blank target")
+	require.NoError(t, pool.Initialize(ctx), "initial Initialize")
 	waitPoolBackground(pool)
-	if dAfterInit, okInit := pool.Get("discord:worker-0"); !okInit || dAfterInit != dBefore || dBefore.State() == StateClosed || !poolHasDaemon(pool, "discord:worker-1") {
-		t.Fatalf("expected worker-0 untouched and worker-1 pre-warmed after Initialize")
-	}
+	dAfterInit, okInit := pool.Get("discord:worker-0")
+	require.True(t, okInit, "expected worker-0 untouched after Initialize")
+	require.Same(t, dBefore, dAfterInit, "expected worker-0 untouched after Initialize")
+	require.NotEqual(t, StateClosed, dBefore.State(), "expected worker-0 untouched after Initialize")
+	require.True(t, poolHasDaemon(pool, "discord:worker-1"), "expected worker-1 pre-warmed after Initialize")
 
 	pool.MarkDirty()
 	waitPoolBackground(pool)
-	if err = pool.prewarmTarget(ctx, "discord:worker-0"); err != nil || dBefore.State() == StateClosed {
-		t.Fatalf("MarkDirty or prewarmTarget while locked failed: %v", err)
-	}
+	require.NoError(t, pool.prewarmTarget(ctx, "discord:worker-0"), "prewarmTarget while locked failed")
+	require.NotEqual(t, StateClosed, dBefore.State(), "MarkDirty or prewarmTarget while locked closed the daemon")
 
 	_ = dBefore.Close()
 	res, err := lease.Execute(ctx, &TurnContext{TurnID: "retry-2", Prompt: "retry", Ctx: ctx})
-	if err != nil || res == nil || res.Response != "ok" {
-		t.Fatalf("expected lease.Execute refresh on retry: res=%+v err=%v", res, err)
-	}
-	if err := lease.Release(); err != nil {
-		t.Fatalf("lease.Release: %v", err)
-	}
+	require.NoError(t, err, "expected lease.Execute refresh on retry")
+	require.NotNil(t, res, "expected lease.Execute refresh on retry")
+	require.Equal(t, "ok", res.Response, "expected lease.Execute refresh on retry")
+	require.NoError(t, lease.Release(), "lease.Release")
 
 	dWorker1, okWorker1 := pool.Get("discord:worker-1")
-	if !okWorker1 || dWorker1 == nil {
-		t.Fatalf("expected discord:worker-1 to exist")
-	}
+	require.True(t, okWorker1, "expected discord:worker-1 to exist")
+	require.NotNil(t, dWorker1, "expected discord:worker-1 to exist")
 	verifyEvictedDaemonInflightClose(t, dWorker1)
 }
 
@@ -509,20 +471,14 @@ func verifyEvictedDaemonInflightClose(t *testing.T, dWorker1 *StreamingDaemon) {
 	dWorker1.inflight = append(dWorker1.inflight, &TurnContext{TurnID: "inflight-1"})
 	dWorker1.inflightMu.Unlock()
 	closeEvictedDaemon(dWorker1, "discord:worker-1")
-	if dWorker1.State() == StateClosed {
-		t.Fatalf("expected closeEvictedDaemon not to close daemon while inflight > 0")
-	}
+	require.NotEqual(t, StateClosed, dWorker1.State(), "expected closeEvictedDaemon not to close daemon while inflight > 0")
 	dWorker1.inflightMu.Lock()
 	dWorker1.inflight = nil
 	cb := dWorker1.onTurnFinished
 	dWorker1.inflightMu.Unlock()
-	if cb == nil {
-		t.Fatalf("expected onTurnFinished callback on in-flight evicted daemon")
-	}
+	require.NotNil(t, cb, "expected onTurnFinished callback on in-flight evicted daemon")
 	cb(dWorker1)
-	if dWorker1.State() != StateClosed {
-		t.Fatalf("expected evicted daemon to close once onTurnFinished fires")
-	}
+	require.Equal(t, StateClosed, dWorker1.State(), "expected evicted daemon to close once onTurnFinished fires")
 	closeEvictedDaemon(nil, "discord:worker-1")
 }
 
@@ -537,60 +493,39 @@ func TestUnifiedSessionLease_ExecuteFailure_MarksDirty(t *testing.T) {
 	defer pool.Close()
 
 	lease, err := pool.AcquireLease(ctx, "target-exec-fail")
-	if err != nil {
-		t.Fatalf("AcquireLease failed: %v", err)
-	}
+	require.NoError(t, err, "AcquireLease failed")
 	defer lease.Release()
 
-	if _, execErr := lease.Execute(ctx, &TurnContext{TurnID: "t1", Prompt: "p", Ctx: ctx}); execErr == nil {
-		t.Fatalf("expected Execute error, got nil")
-	}
-	if !requireType[*unifiedSessionLease](t, lease).daemon.IsDirty() {
-		t.Errorf("expected daemon to be marked dirty after execution failure")
-	}
+	_, execErr := lease.Execute(ctx, &TurnContext{TurnID: "t1", Prompt: "p", Ctx: ctx})
+	require.Error(t, execErr, "expected Execute error")
+	assert.True(t, requireType[*unifiedSessionLease](t, lease).daemon.IsDirty(), "expected daemon to be marked dirty after execution failure")
 }
 
 func TestUnifiedSessionLease_DirectMarkDirty(t *testing.T) {
 	pool := NewUnifiedProcessPool(PoolConfig{}, &MockDaemonSpawner{})
 	defer pool.Close()
 	lease, err := pool.AcquireLease(context.Background(), "target-mark-dirty")
-	if err != nil {
-		t.Fatalf("AcquireLease failed: %v", err)
-	}
+	require.NoError(t, err, "AcquireLease failed")
 	defer lease.Release()
 	uLease := requireType[*unifiedSessionLease](t, lease)
-	if uLease.daemon.IsDirty() {
-		t.Fatalf("expected daemon to not be dirty initially")
-	}
-	if uLease.ShouldRotate() {
-		t.Errorf("expected ShouldRotate() to be false on clean lease")
-	}
+	require.False(t, uLease.daemon.IsDirty(), "expected daemon to not be dirty initially")
+	assert.False(t, uLease.ShouldRotate(), "expected ShouldRotate() to be false on clean lease")
 	lease.MarkDirty()
-	if !uLease.daemon.IsDirty() {
-		t.Errorf("expected daemon to be dirty after lease.MarkDirty()")
-	}
-	if !uLease.ShouldRotate() {
-		t.Errorf("expected ShouldRotate() to be true after lease.MarkDirty()")
-	}
+	assert.True(t, uLease.daemon.IsDirty(), "expected daemon to be dirty after lease.MarkDirty()")
+	assert.True(t, uLease.ShouldRotate(), "expected ShouldRotate() to be true after lease.MarkDirty()")
 	var nilLease *unifiedSessionLease
 	nilLease.MarkDirty()
-	if nilLease.ShouldRotate() {
-		t.Errorf("expected ShouldRotate() to be false on nil lease")
-	}
+	assert.False(t, nilLease.ShouldRotate(), "expected ShouldRotate() to be false on nil lease")
 }
 
 func TestUnifiedSessionLease_Release_RotationFailurePaths(t *testing.T) {
 	ctx := context.Background()
 	pool1 := NewUnifiedProcessPool(PoolConfig{MaxSessionTurns: 1}, &MockDaemonSpawner{})
 	lease1, err := pool1.AcquireLease(ctx, "target-rot-fail")
-	if err != nil {
-		t.Fatalf("AcquireLease failed: %v", err)
-	}
+	require.NoError(t, err, "AcquireLease failed")
 	requireType[*unifiedSessionLease](t, lease1).turnCount = 2
 	pool1.Close()
-	if relErr := lease1.Release(); relErr == nil {
-		t.Errorf("expected Release error when RotateDaemon fails on closed pool")
-	}
+	assert.Error(t, lease1.Release(), "expected Release error when RotateDaemon fails on closed pool")
 
 	cbErr := errors.New("persistence failed")
 	pool2 := NewUnifiedProcessPool(PoolConfig{
@@ -599,50 +534,43 @@ func TestUnifiedSessionLease_Release_RotationFailurePaths(t *testing.T) {
 	}, &MockDaemonSpawner{})
 	defer pool2.Close()
 	lease2, err := pool2.AcquireLease(ctx, "target-cb-fail")
-	if err != nil {
-		t.Fatalf("AcquireLease failed: %v", err)
-	}
+	require.NoError(t, err, "AcquireLease failed")
 	requireType[*unifiedSessionLease](t, lease2).turnCount = 2
-	if relErr := lease2.Release(); relErr != nil {
-		t.Errorf("expected nil Release error, got %v", relErr)
-	}
+	assert.NoError(t, lease2.Release(), "expected nil Release error")
 	waitPoolBackground(pool2)
-	if poolHasDaemon(pool2, "target-cb-fail") {
-		t.Errorf("expected daemon evicted on callback failure")
-	}
+	assert.False(t, poolHasDaemon(pool2, "target-cb-fail"), "expected daemon evicted on callback failure")
 }
 
 func TestUnifiedProcessPool_EvictSessionAndTranscriptRescuer(t *testing.T) {
 	t.Parallel()
 	var nilUnified *UnifiedProcessPool
-	if err := nilUnified.EvictSession("target-1"); err != nil {
-		t.Errorf("expected nil error on nil UnifiedProcessPool.EvictSession")
-	}
+	assert.NoError(t, nilUnified.EvictSession("target-1"), "expected nil error on nil UnifiedProcessPool.EvictSession")
 	mock := createTestSpawner()
 	uPool := NewUnifiedProcessPool(PoolConfig{Model: "gemini-2.5-flash"}, mock)
 	defer uPool.Close()
-	if err := uPool.EvictSession("nonexistent"); err != nil {
-		t.Errorf("expected nil error on nonexistent target eviction: %v", err)
-	}
+	assert.NoError(t, uPool.EvictSession("nonexistent"), "expected nil error on nonexistent target eviction")
 	sess, err := uPool.GetOrCreate(context.Background(), "target-evict-live", "")
-	if err != nil || sess == nil || uPool.EvictSession("target-evict-live") != nil || poolHasDaemon(uPool, "target-evict-live") {
-		t.Fatalf("unexpected error in evict flow: sess=%v err=%v", sess, err)
-	}
+	require.NoError(t, err, "unexpected error in evict flow")
+	require.NotNil(t, sess, "unexpected nil session in evict flow")
+	require.NoError(t, uPool.EvictSession("target-evict-live"), "unexpected error in evict flow")
+	require.False(t, poolHasDaemon(uPool, "target-evict-live"), "expected daemon evicted in evict flow")
 	var nilPool *UnifiedProcessPool
 	nilPool.SetTranscriptRescuer(func(ctx context.Context, convID string, since time.Time) string { return "" })
 
 	uPoolRescuer := NewUnifiedProcessPool(PoolConfig{Model: "gemini-2.5-flash"}, mock)
 	defer uPoolRescuer.Close()
-	if _, err := uPoolRescuer.GetOrCreate(context.Background(), "target-rescuer", ""); err != nil {
-		t.Fatalf("GetOrCreate target-rescuer failed: %v", err)
-	}
+	_, err = uPoolRescuer.GetOrCreate(context.Background(), "target-rescuer", "")
+	require.NoError(t, err, "GetOrCreate target-rescuer failed")
 	rescuerCalled := false
 	uPoolRescuer.SetTranscriptRescuer(func(ctx context.Context, convID string, since time.Time) string {
 		rescuerCalled = true
 		return "rescued"
 	})
-	if uPoolRescuer.cfg.TranscriptRescuer == nil || !rescuerCalled && uPoolRescuer.cfg.TranscriptRescuer(context.Background(), "conv-1", time.Now()) != "rescued" || !rescuerCalled {
-		t.Errorf("expected rescuer callback to be set and invoked")
+	if assert.NotNil(t, uPoolRescuer.cfg.TranscriptRescuer, "expected rescuer callback to be set") {
+		if !rescuerCalled {
+			assert.Equal(t, "rescued", uPoolRescuer.cfg.TranscriptRescuer(context.Background(), "conv-1", time.Now()), "expected rescuer callback result")
+		}
+		assert.True(t, rescuerCalled, "expected rescuer callback to be invoked")
 	}
 }
 
@@ -664,9 +592,8 @@ func TestIsDaemonMatch_Comprehensive(t *testing.T) {
 		{dReady, "sess-xyz", false},
 	}
 	for _, tc := range tests {
-		if got := isDaemonMatch(tc.d, tc.sess); got != tc.want {
-			t.Errorf("isDaemonMatch(%v, %q) = %v, want %v", tc.d, tc.sess, got, tc.want)
-		}
+		got := isDaemonMatch(tc.d, tc.sess)
+		assert.Equal(t, tc.want, got, "isDaemonMatch(%v, %q) = %v, want %v", tc.d, tc.sess, got, tc.want)
 	}
 }
 
@@ -698,9 +625,7 @@ func runUnifiedSessionLeaseReaders(t *testing.T, wg *sync.WaitGroup, lease *unif
 	for range readers {
 		wg.Go(func() {
 			for range iterations {
-				if id := lease.SessionID(); id == "" {
-					t.Errorf("expected non-empty session ID")
-				}
+				assert.NotEmpty(t, lease.SessionID(), "expected non-empty session ID")
 				lease.MarkDirty()
 			}
 		})
@@ -748,9 +673,8 @@ func verifyDaemonSpawnForSession(t *testing.T, poolCfg PoolConfig, target, sessi
 
 	ctx := context.Background()
 	daemon, err := pool.GetOrCreate(ctx, target, sessionID)
-	if err != nil || daemon == nil {
-		t.Fatalf("unexpected GetOrCreate error: %v", err)
-	}
+	require.NoError(t, err, "unexpected GetOrCreate error")
+	require.NotNil(t, daemon, "unexpected nil GetOrCreate daemon")
 	mu.Lock()
 	defer mu.Unlock()
 	return spawnCfg
@@ -765,12 +689,8 @@ func seedEngineSessionFiles(t *testing.T, root, codexSessID, museSessID string) 
 		filepath.Join(root, "muse", "sessions", museSessID+".jsonl"):                                           `{"version":1,"payload_type":"runtime.session","payload":{"type":"event","event":{"kind":"assistant_message_committed"}}}`,
 	}
 	for path, body := range files {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatalf("create session dir: %v", err)
-		}
-		if err := os.WriteFile(path, []byte(body+"\n"), 0o644); err != nil {
-			t.Fatalf("write session file: %v", err)
-		}
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755), "create session dir")
+		require.NoError(t, os.WriteFile(path, []byte(body+"\n"), 0o644), "write session file")
 	}
 }
 
@@ -807,18 +727,15 @@ func TestUnifiedProcessPool_BuildDaemonConfig(t *testing.T) {
 				SessionManager: sm,
 			}, "target-"+tc.name, tc.sessionID)
 
-			if got.Engine != tc.engine || got.ClaudeBin != "/custom/bin/claude" || got.CodexBin != "/custom/bin/codex" || got.MuseBin != "/custom/bin/muse" {
-				t.Errorf("engine/bins = %q %q %q %q, want %q and the configured bins", got.Engine, got.ClaudeBin, got.CodexBin, got.MuseBin, tc.engine)
+			assert.Equal(t, tc.engine, got.Engine, "engine")
+			assert.Equal(t, "/custom/bin/claude", got.ClaudeBin, "claude bin")
+			assert.Equal(t, "/custom/bin/codex", got.CodexBin, "codex bin")
+			assert.Equal(t, "/custom/bin/muse", got.MuseBin, "muse bin")
+			assert.Equal(t, tc.wantResume, got.ResumeSession, "ResumeSession = %v, want %v", got.ResumeSession, tc.wantResume)
+			if tc.sessionID != "" {
+				assert.Equal(t, tc.sessionID, got.SessionID, "SessionID")
 			}
-			if got.ResumeSession != tc.wantResume {
-				t.Errorf("ResumeSession = %v, want %v", got.ResumeSession, tc.wantResume)
-			}
-			if tc.sessionID != "" && got.SessionID != tc.sessionID {
-				t.Errorf("SessionID = %q, want %q", got.SessionID, tc.sessionID)
-			}
-			if gotUUID := tc.sessionID == "" && IsValidUUID(got.SessionID); gotUUID != tc.wantNewUUID {
-				t.Errorf("SessionID = %q, want minted uuid %v", got.SessionID, tc.wantNewUUID)
-			}
+			assert.Equal(t, tc.wantNewUUID, tc.sessionID == "" && IsValidUUID(got.SessionID), "SessionID = %q, want minted uuid %v", got.SessionID, tc.wantNewUUID)
 		})
 	}
 }
@@ -848,9 +765,7 @@ func TestUnifiedProcessPool_UpdateEngine(t *testing.T) {
 			pool.mu.RLock()
 			got := [4]string{pool.cfg.Engine, pool.cfg.ClaudeBin, pool.cfg.CodexBin, pool.cfg.MuseBin}
 			pool.mu.RUnlock()
-			if got != tc.want {
-				t.Errorf("engine/claude/codex/muse = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "engine/claude/codex/muse = %q, want %q", got, tc.want)
 		})
 	}
 }
@@ -860,12 +775,10 @@ func runReleaseUpkeepContextCase(t *testing.T, closeDuring bool) {
 	entered, proceed := make(chan struct{}), make(chan struct{})
 	finalErrCh := make(chan error, 1)
 	cfg := PoolConfig{MaxSessionTurns: 1, OnSessionRotated: func(ctx context.Context, _, _, _ string) error {
-		if ctx.Err() != nil {
-			t.Error("upkeep inherited request cancellation")
-		}
+		assert.NoError(t, ctx.Err(), "upkeep inherited request cancellation")
 		deadline, ok := ctx.Deadline()
-		if !ok || time.Until(deadline) > 35*time.Second {
-			t.Error("missing bounded upkeep deadline")
+		if assert.True(t, ok, "missing bounded upkeep deadline") {
+			assert.LessOrEqual(t, time.Until(deadline), 35*time.Second, "missing bounded upkeep deadline")
 		}
 		close(entered)
 		if closeDuring {
@@ -881,17 +794,13 @@ func runReleaseUpkeepContextCase(t *testing.T, closeDuring bool) {
 	defer pool.Close()
 	request, cancel := context.WithCancel(context.Background())
 	lease, err := pool.AcquireLease(request, "target")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	requireType[*unifiedSessionLease](t, lease).turnCount = 2
 	cancel()
 	done := make(chan error, 1)
 	go func() { done <- lease.Release() }()
 	<-entered
-	if err := <-done; err != nil {
-		t.Fatalf("release error = %v", err)
-	}
+	require.NoError(t, <-done, "release error")
 	if closeDuring {
 		pool.Close()
 	} else {
@@ -900,11 +809,9 @@ func runReleaseUpkeepContextCase(t *testing.T, closeDuring bool) {
 	waitPoolBackground(pool)
 	finalErr := <-finalErrCh
 	if closeDuring {
-		if !errors.Is(finalErr, context.Canceled) {
-			t.Fatalf("expected context.Canceled, got %v", finalErr)
-		}
-	} else if finalErr != nil {
-		t.Fatalf("expected nil final error, got %v", finalErr)
+		require.ErrorIs(t, finalErr, context.Canceled, "expected context.Canceled, got %v", finalErr)
+	} else {
+		require.NoError(t, finalErr, "expected nil final error")
 	}
 }
 
@@ -946,11 +853,9 @@ func TestUnifiedProcessPool_StartupCancellation(t *testing.T) {
 			pool := NewUnifiedProcessPool(PoolConfig{}, spawner)
 			defer pool.Close()
 			_, err := pool.spawnStreamingDaemonWithRetry(ctx, "target", "", nil)
-			if !errors.Is(err, context.Canceled) {
-				t.Fatalf("startup error = %v, want canceled", err)
-			}
-			if !tc.preCancel && (<-processContexts).Err() != nil {
-				t.Fatal("process lifetime inherited startup cancellation")
+			require.ErrorIs(t, err, context.Canceled, "startup error = %v, want canceled", err)
+			if !tc.preCancel {
+				require.NoError(t, (<-processContexts).Err(), "process lifetime inherited startup cancellation")
 			}
 		})
 	}
@@ -961,10 +866,8 @@ func TestUnifiedProcessPool_StartupCancellation(t *testing.T) {
 func requireType[T any](t *testing.T, v any) T {
 	t.Helper()
 	got, ok := v.(T)
-	if !ok {
-		var want T
-		t.Fatalf("value is %T, want %T", v, want)
-	}
+	var want T
+	require.True(t, ok, "value is %T, want %T", v, want)
 	return got
 }
 
@@ -976,80 +879,46 @@ func TestIsStaleIsolatedSession(t *testing.T) {
 	// Scenario 1: Symlinked conversations directory
 	symlinkHome := filepath.Join(tmpDir, "symlink-home")
 	realStorage := filepath.Join(tmpDir, "shared-storage")
-	if err := os.MkdirAll(realStorage, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(symlinkHome, ".gemini", "antigravity-cli"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(realStorage, filepath.Join(symlinkHome, ".gemini", "antigravity-cli", "conversations")); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(realStorage, 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(symlinkHome, ".gemini", "antigravity-cli"), 0o755))
+	require.NoError(t, os.Symlink(realStorage, filepath.Join(symlinkHome, ".gemini", "antigravity-cli", "conversations")))
 
 	// Scenario 2: Real isolated directory without session files
 	isolatedEmptyHome := filepath.Join(tmpDir, "isolated-empty-home")
-	if err := os.MkdirAll(filepath.Join(isolatedEmptyHome, ".gemini", "antigravity-cli", "conversations"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(isolatedEmptyHome, ".gemini", "antigravity-cli", "brain"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Join(isolatedEmptyHome, ".gemini", "antigravity-cli", "conversations"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(isolatedEmptyHome, ".gemini", "antigravity-cli", "brain"), 0o755))
 
 	// Scenario 3: Real isolated directory with pb file
 	isolatedPbHome := filepath.Join(tmpDir, "isolated-pb-home")
 	convPbDir := filepath.Join(isolatedPbHome, ".gemini", "antigravity-cli", "conversations")
-	if err := os.MkdirAll(convPbDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(convPbDir, "sess-1.pb"), []byte("data"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(convPbDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(convPbDir, "sess-1.pb"), []byte("data"), 0o644))
 
 	// Scenario 4: Real isolated directory with db file
 	isolatedDbHome := filepath.Join(tmpDir, "isolated-db-home")
 	convDbDir := filepath.Join(isolatedDbHome, ".gemini", "antigravity-cli", "conversations")
-	if err := os.MkdirAll(convDbDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(convDbDir, "sess-2.db"), []byte("data"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(convDbDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(convDbDir, "sess-2.db"), []byte("data"), 0o644))
 
 	// Scenario 5: Real isolated directory with brain/<id> dir
 	isolatedBrainHome := filepath.Join(tmpDir, "isolated-brain-home")
 	brainSubDir := filepath.Join(isolatedBrainHome, ".gemini", "antigravity-cli", "brain", "sess-3")
-	if err := os.MkdirAll(brainSubDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(brainSubDir, 0o755))
 
 	// Scenario 6: Symlinked voice-sessions directory without session file (stale)
 	voiceSessionsEmptyTarget := filepath.Join(tmpDir, "voice-sessions", "sess-empty")
-	if err := os.MkdirAll(filepath.Join(voiceSessionsEmptyTarget, "conversations"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Join(voiceSessionsEmptyTarget, "conversations"), 0o755))
 	voiceSymlinkEmptyHome := filepath.Join(tmpDir, "voice-symlink-empty-home")
-	if err := os.MkdirAll(filepath.Join(voiceSymlinkEmptyHome, ".gemini", "antigravity-cli"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(voiceSessionsEmptyTarget, "conversations"), filepath.Join(voiceSymlinkEmptyHome, ".gemini", "antigravity-cli", "conversations")); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Join(voiceSymlinkEmptyHome, ".gemini", "antigravity-cli"), 0o755))
+	require.NoError(t, os.Symlink(filepath.Join(voiceSessionsEmptyTarget, "conversations"), filepath.Join(voiceSymlinkEmptyHome, ".gemini", "antigravity-cli", "conversations")))
 
 	// Scenario 7: Symlinked voice-sessions directory with session file present (not stale)
 	voiceSessionsPresentTarget := filepath.Join(tmpDir, "voice-sessions", "sess-present", "conversations")
-	if err := os.MkdirAll(voiceSessionsPresentTarget, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(voiceSessionsPresentTarget, "sess-voice.pb"), []byte("data"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(voiceSessionsPresentTarget, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(voiceSessionsPresentTarget, "sess-voice.pb"), []byte("data"), 0o644))
 	voiceSymlinkPresentHome := filepath.Join(tmpDir, "voice-symlink-present-home")
-	if err := os.MkdirAll(filepath.Join(voiceSymlinkPresentHome, ".gemini", "antigravity-cli"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(voiceSessionsPresentTarget, filepath.Join(voiceSymlinkPresentHome, ".gemini", "antigravity-cli", "conversations")); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Join(voiceSymlinkPresentHome, ".gemini", "antigravity-cli"), 0o755))
+	require.NoError(t, os.Symlink(voiceSessionsPresentTarget, filepath.Join(voiceSymlinkPresentHome, ".gemini", "antigravity-cli", "conversations")))
 
 	testCases := []struct {
 		name      string
@@ -1073,9 +942,7 @@ func TestIsStaleIsolatedSession(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := isStaleIsolatedSession(tc.homeDir, tc.sessionID)
-			if got != tc.wantStale {
-				t.Fatalf("isStaleIsolatedSession(%q, %q) = %v, want %v", tc.homeDir, tc.sessionID, got, tc.wantStale)
-			}
+			require.Equal(t, tc.wantStale, got, "isStaleIsolatedSession(%q, %q) = %v, want %v", tc.homeDir, tc.sessionID, got, tc.wantStale)
 		})
 	}
 }
@@ -1147,14 +1014,10 @@ func TestUnifiedProcessPool_ResolveTargetSessionRecord(t *testing.T) {
 			subTmp := t.TempDir()
 			isolatedHome := filepath.Join(subTmp, "voice-home")
 			convDir := filepath.Join(isolatedHome, ".gemini", "antigravity-cli", "conversations")
-			if err := os.MkdirAll(convDir, 0o755); err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, os.MkdirAll(convDir, 0o755))
 
 			if tc.hasFileOnDisk && tc.recordSession != "" {
-				if err := os.WriteFile(filepath.Join(convDir, tc.recordSession+".pb"), []byte("data"), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				require.NoError(t, os.WriteFile(filepath.Join(convDir, tc.recordSession+".pb"), []byte("data"), 0o644))
 			}
 
 			pool := NewUnifiedProcessPool(PoolConfig{
@@ -1170,9 +1033,8 @@ func TestUnifiedProcessPool_ResolveTargetSessionRecord(t *testing.T) {
 			defer pool.Close()
 
 			got := pool.resolveTargetSessionRecord(context.Background(), tc.targetKey)
-			if got.ActiveSessionID != tc.wantSession || got.TurnCount != tc.wantTurns {
-				t.Fatalf("expected session=%q turns=%d, got session=%q turns=%d", tc.wantSession, tc.wantTurns, got.ActiveSessionID, got.TurnCount)
-			}
+			require.Equal(t, tc.wantSession, got.ActiveSessionID, "session")
+			require.Equal(t, tc.wantTurns, got.TurnCount, "turns")
 		})
 	}
 }

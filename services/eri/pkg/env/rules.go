@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
@@ -85,14 +86,14 @@ func discoverRuleFiles(dir, subfolder, prefix string) ([]ruleSourceFile, error) 
 		if os.IsNotExist(statErr) {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("failed to read rules directory %s: %w", targetDir, statErr)
+		return nil, oops.In(errDomain).Wrapf(statErr, "failed to read rules directory %s", targetDir)
 	}
 	if !fi.IsDir() {
-		return nil, fmt.Errorf("failed to read rules directory %s: not a directory", targetDir)
+		return nil, oops.In(errDomain).Errorf("failed to read rules directory %s: not a directory", targetDir)
 	}
 	entries, err := os.ReadDir(targetDir)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read rules directory %s: %w", targetDir, err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to read rules directory %s", targetDir)
 	}
 
 	var files []ruleSourceFile
@@ -103,15 +104,15 @@ func discoverRuleFiles(dir, subfolder, prefix string) ([]ruleSourceFile, error) 
 		fullPath := filepath.Join(targetDir, e.Name())
 		data, readErr := os.ReadFile(fullPath)
 		if readErr != nil {
-			return nil, fmt.Errorf("failed to read rule file %s: %w", fullPath, readErr)
+			return nil, oops.In(errDomain).Wrapf(readErr, "failed to read rule file %s", fullPath)
 		}
 		trimmed := bytes.TrimSpace(data)
 		if len(trimmed) == 0 {
 			// Torn read during git sync
-			return nil, fmt.Errorf("source rule file %s is empty (possible git sync torn read)", fullPath)
+			return nil, oops.In(errDomain).Errorf("source rule file %s is empty (possible git sync torn read)", fullPath)
 		}
 		if len(data) > MaxSourceRuleFileSizeBytes {
-			return nil, fmt.Errorf("rule file %s exceeds %d bytes (%d bytes)", fullPath, MaxSourceRuleFileSizeBytes, len(data))
+			return nil, oops.In(errDomain).Errorf("rule file %s exceeds %d bytes (%d bytes)", fullPath, MaxSourceRuleFileSizeBytes, len(data))
 		}
 
 		content := string(data)
@@ -168,7 +169,7 @@ func (p *Provisioner) compileTargetRules(target RuleTarget, customPrompt string,
 
 	// Lobotomy Guardrail: if 0 common rule files discovered across both, abort!
 	if len(aerialCommon)+len(configCommon) == 0 {
-		return nil, fmt.Errorf("rules compilation aborted: common rules directory has 0 files (potential mount or git sync failure)")
+		return nil, oops.In(errDomain).Errorf("rules compilation aborted: common rules directory has 0 files (potential mount or git sync failure)")
 	}
 
 	// 3. Persona rules from aerial and aerial-config:
@@ -262,14 +263,14 @@ func (*Provisioner) atomicSwapRulesDir(rules []ruleSourceFile, targetDir string)
 		destName := r.prefix + r.filename
 		destPath := filepath.Join(stagingDir, destName)
 		if err := os.WriteFile(destPath, []byte(r.content), 0o644); err != nil {
-			return fmt.Errorf("failed to write rule file %s in staging: %w", destName, err)
+			return oops.In(errDomain).Wrapf(err, "failed to write rule file %s in staging", destName)
 		}
 	}
 
 	// Verify staging has files
 	entries, err := os.ReadDir(stagingDir)
 	if err != nil || len(entries) == 0 {
-		return fmt.Errorf("staging rules directory is empty, aborting swap")
+		return oops.In(errDomain).Errorf("staging rules directory is empty, aborting swap")
 	}
 
 	// Atomic directory swap
@@ -277,11 +278,11 @@ func (*Provisioner) atomicSwapRulesDir(rules []ruleSourceFile, targetDir string)
 	hasActive := false
 	if fi, statErr := os.Stat(targetDir); statErr == nil {
 		if !fi.IsDir() {
-			return fmt.Errorf("target rules path %s is not a directory", targetDir)
+			return oops.In(errDomain).Errorf("target rules path %s is not a directory", targetDir)
 		}
 		hasActive = true
 		if renErr := renameRulesDir(targetDir, backupDir); renErr != nil {
-			return fmt.Errorf("failed to backup existing rules dir: %w", renErr)
+			return oops.In(errDomain).Wrapf(renErr, "failed to backup existing rules dir")
 		}
 	}
 
@@ -291,7 +292,7 @@ func (*Provisioner) atomicSwapRulesDir(rules []ruleSourceFile, targetDir string)
 				log.Printf("[Env] ERROR: failed to restore backup rules dir %s -> %s: %v", backupDir, targetDir, rbErr)
 			}
 		}
-		return fmt.Errorf("failed to move staging rules to target dir: %w", renErr)
+		return oops.In(errDomain).Wrapf(renErr, "failed to move staging rules to target dir")
 	}
 
 	if hasActive {
@@ -310,7 +311,7 @@ func (p *Provisioner) syncRulesToDir(rules []ruleSourceFile, geminiDir string) e
 
 	// Atomically swap primary rules directory
 	if err := p.atomicSwapRulesDir(rules, primaryRulesDir); err != nil {
-		return fmt.Errorf("failed to swap primary rules: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to swap primary rules")
 	}
 
 	// Atomically swap config rules directory (for compatibility)
@@ -771,7 +772,7 @@ func (p *Provisioner) SyncRules(customPrompt string) error {
 	// 4. Sync to primary homeDir (.gemini) with agy Discord target as default
 	primaryGemini := filepath.Join(p.homeDir, ".gemini")
 	if err := p.syncRulesToDir(agyRules, primaryGemini); err != nil {
-		return fmt.Errorf("failed to sync rules to primary home: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to sync rules to primary home")
 	}
 	log.Printf("[Env] Configured modular rules in %s (target: discord, engine: agy)", primaryGemini)
 	p.syncPrimaryRulesAssets(discordEngineRules)

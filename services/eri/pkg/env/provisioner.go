@@ -15,9 +15,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
+
+// errDomain is the oops domain for errors raised by this package.
+const errDomain = "eri.env"
 
 // sharedAgentsSkillsDir is the built-in skills tree on the read-only engine checkout.
 const sharedAgentsSkillsDir = "/share/aerial/.agents/skills"
@@ -59,7 +63,7 @@ func (p *Provisioner) EnsureEngineHome(runtimeHome string) error {
 	// Persistent canonical .config directory under /data/brain/<rt>/.config
 	canonicalConfig := filepath.Join(p.dataDir, "brain", rt, ".config")
 	if err := os.MkdirAll(canonicalConfig, 0o755); err != nil {
-		return fmt.Errorf("failed to create persistent config dir %q: %w", canonicalConfig, err)
+		return oops.In(errDomain).Wrapf(err, "failed to create persistent config dir %q", canonicalConfig)
 	}
 
 	runtimeConfig := filepath.Join(cleanRuntimeHome, ".config")
@@ -73,11 +77,11 @@ func (p *Provisioner) EnsureEngineHome(runtimeHome string) error {
 	}
 
 	if err := os.MkdirAll(cleanRuntimeHome, 0o755); err != nil {
-		return fmt.Errorf("failed to create runtime home %q: %w", cleanRuntimeHome, err)
+		return oops.In(errDomain).Wrapf(err, "failed to create runtime home %q", cleanRuntimeHome)
 	}
 
 	if err := symlinkRuntimeAsset(canonicalConfig, runtimeConfig); err != nil {
-		return fmt.Errorf("failed to link persistent .config %s -> %s: %w", runtimeConfig, canonicalConfig, err)
+		return oops.In(errDomain).Wrapf(err, "failed to link persistent .config %s -> %s", runtimeConfig, canonicalConfig)
 	}
 	return nil
 }
@@ -124,7 +128,7 @@ func New(homeDir, dataDir string, sources config.CredentialSources) (*Provisione
 // NewFromConfig creates a Provisioner using the directories configured in cfg.
 func NewFromConfig(cfg *config.Config) (*Provisioner, error) {
 	if cfg == nil {
-		return nil, &CredentialError{Err: errors.New("credential configuration is required")}
+		return nil, &CredentialError{Err: oops.In(errDomain).New("credential configuration is required")}
 	}
 	cur := cfg.Current()
 	return New(cur.GeminiHomeDir, cur.DataDir, cur.CredentialSources)
@@ -148,12 +152,12 @@ func ValidateCredentialSources(sources config.CredentialSources) error {
 			continue
 		}
 		if _, err := os.ReadFile(strings.TrimSpace(entry.source.Path)); err != nil {
-			return &CredentialError{Err: fmt.Errorf("credential_sources.%s: %w", entry.name, err)}
+			return &CredentialError{Err: oops.In(errDomain).Wrapf(err, "credential_sources.%s", entry.name)}
 		}
 	}
 	if !sources.Muse.Disabled && strings.TrimSpace(sources.Muse.Path) != "" {
 		if _, err := os.ReadFile(strings.TrimSpace(sources.Muse.Path)); err != nil {
-			return &CredentialError{Err: fmt.Errorf("credential_sources.muse: %w", err)}
+			return &CredentialError{Err: oops.In(errDomain).Wrapf(err, "credential_sources.muse")}
 		}
 	}
 	return nil
@@ -209,11 +213,11 @@ func (p *Provisioner) provisionOAuthState(configDir string) error {
 	if srcPath != "" && fileMissingOrEmpty(tokenDest) {
 		srcData, err := os.ReadFile(srcPath)
 		if err != nil {
-			return &CredentialError{Err: fmt.Errorf("failed to read oauth source: %w", err)}
+			return &CredentialError{Err: oops.In(errDomain).Wrapf(err, "failed to read oauth source")}
 		}
 		if strings.TrimSpace(string(srcData)) != "" {
 			if err := os.WriteFile(tokenDest, srcData, 0o600); err != nil {
-				return fmt.Errorf("failed to seed antigravity-oauth-token: %w", err)
+				return oops.In(errDomain).Wrapf(err, "failed to seed antigravity-oauth-token")
 			}
 		}
 	}
@@ -225,14 +229,14 @@ func (p *Provisioner) provisionOAuthState(configDir string) error {
 	} else {
 		installID = uuid.New().String()
 		if err := os.WriteFile(installIDPath, []byte(installID+"\n"), 0o600); err != nil {
-			return fmt.Errorf("failed to write installation_id: %w", err)
+			return oops.In(errDomain).Wrapf(err, "failed to write installation_id")
 		}
 	}
 
 	jetskiPath := filepath.Join(configDir, "jetski_state.pbtxt")
 	if fileMissingOrEmpty(jetskiPath) {
 		if err := os.WriteFile(jetskiPath, []byte(formatJetskiState(installID)), 0o600); err != nil {
-			return fmt.Errorf("failed to write jetski_state.pbtxt: %w", err)
+			return oops.In(errDomain).Wrapf(err, "failed to write jetski_state.pbtxt")
 		}
 	}
 
@@ -245,7 +249,7 @@ func seedCodexAuth(srcPath, canonicalCodexDir, destAuthPath, seedSHAPath string)
 	}
 	srcData, err := os.ReadFile(srcPath)
 	if err != nil {
-		return &CredentialError{Err: fmt.Errorf("failed to read codex auth source: %w", err)}
+		return &CredentialError{Err: oops.In(errDomain).Wrapf(err, "failed to read codex auth source")}
 	}
 	if len(bytes.TrimSpace(srcData)) == 0 {
 		return nil
@@ -262,13 +266,13 @@ func seedCodexAuth(srcPath, canonicalCodexDir, destAuthPath, seedSHAPath string)
 		return nil
 	}
 	if err := os.MkdirAll(canonicalCodexDir, 0o755); err != nil {
-		return fmt.Errorf("failed to create codex dir %s: %w", canonicalCodexDir, err)
+		return oops.In(errDomain).Wrapf(err, "failed to create codex dir %s", canonicalCodexDir)
 	}
 	if err := os.WriteFile(destAuthPath, srcData, 0o600); err != nil {
-		return fmt.Errorf("failed to write %s: %w", destAuthPath, err)
+		return oops.In(errDomain).Wrapf(err, "failed to write %s", destAuthPath)
 	}
 	if err := os.WriteFile(seedSHAPath, []byte(srcSHA+"\n"), 0o600); err != nil {
-		return fmt.Errorf("failed to write %s: %w", seedSHAPath, err)
+		return oops.In(errDomain).Wrapf(err, "failed to write %s", seedSHAPath)
 	}
 	return nil
 }
@@ -339,11 +343,11 @@ func parseCodexAuthRefresh(data []byte) (time.Time, bool) {
 func writeCodexAuthAtomic(dstPath string, data []byte) error {
 	dir := filepath.Dir(dstPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create codex auth dir %s: %w", dir, err)
+		return oops.In(errDomain).Wrapf(err, "create codex auth dir %s", dir)
 	}
 	tmpFile, err := os.CreateTemp(dir, ".auth.json.tmp-*")
 	if err != nil {
-		return fmt.Errorf("create temp codex auth in %s: %w", dir, err)
+		return oops.In(errDomain).Wrapf(err, "create temp codex auth in %s", dir)
 	}
 	tmpPath := tmpFile.Name()
 	cleanupTmp := true
@@ -353,19 +357,19 @@ func writeCodexAuthAtomic(dstPath string, data []byte) error {
 		}
 	}()
 	if err := tmpFile.Chmod(0o600); err != nil {
-		return errors.Join(fmt.Errorf("chmod temp codex auth: %w", err), tmpFile.Close())
+		return errors.Join(oops.In(errDomain).Wrapf(err, "chmod temp codex auth"), tmpFile.Close())
 	}
 	if _, err := tmpFile.Write(data); err != nil {
-		return errors.Join(fmt.Errorf("write temp codex auth: %w", err), tmpFile.Close())
+		return errors.Join(oops.In(errDomain).Wrapf(err, "write temp codex auth"), tmpFile.Close())
 	}
 	if err := tmpFile.Close(); err != nil {
-		return fmt.Errorf("close temp codex auth: %w", err)
+		return oops.In(errDomain).Wrapf(err, "close temp codex auth")
 	}
 	if getEuid() == 0 {
 		ignore(chownPath(tmpPath, 1000, 1000))
 	}
 	if err := os.Rename(tmpPath, dstPath); err != nil {
-		return fmt.Errorf("rename promoted codex auth to %s: %w", dstPath, err)
+		return oops.In(errDomain).Wrapf(err, "rename promoted codex auth to %s", dstPath)
 	}
 	cleanupTmp = false
 	return nil
@@ -500,7 +504,7 @@ func (p *Provisioner) SyncSettings(apiKey, model string) error {
 	}
 	configDir := filepath.Join(p.homeDir, ".gemini", "antigravity-cli")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		return fmt.Errorf("failed to create config directory: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to create config directory")
 	}
 
 	settingsPath := filepath.Join(configDir, "settings.json")
@@ -529,7 +533,7 @@ func (p *Provisioner) SyncSettings(apiKey, model string) error {
 
 	updatedData, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
-		return fmt.Errorf("failed to marshal settings.json: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to marshal settings.json")
 	}
 
 	return p.writeAtomic(settingsPath, string(updatedData))
@@ -559,31 +563,31 @@ func (p *Provisioner) Sync(ctx context.Context, cfg *config.Config) error {
 		p.mu.Unlock()
 	}
 	if err := p.SyncSettings(cur.APIKey, cur.Model); err != nil {
-		return fmt.Errorf("failed to sync settings: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to sync settings")
 	}
 
 	if err := p.provisionCodexAuthState(); err != nil {
-		return fmt.Errorf("failed to provision codex auth state: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to provision codex auth state")
 	}
 
 	if err := p.provisionMuseAuthState(); err != nil {
-		return fmt.Errorf("failed to provision muse auth state: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to provision muse auth state")
 	}
 
 	if err := p.SyncRules(cur.SystemPrompt); err != nil {
-		return fmt.Errorf("failed to sync rules: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to sync rules")
 	}
 
 	if err := p.SyncMCP(ctx, cfg); err != nil {
-		return fmt.Errorf("failed to sync mcp config: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to sync mcp config")
 	}
 
 	if err := p.SyncSkills(); err != nil {
-		return fmt.Errorf("failed to sync skills: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to sync skills")
 	}
 
 	if err := p.SyncHooks(); err != nil {
-		return fmt.Errorf("failed to sync hooks: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to sync hooks")
 	}
 
 	p.pruneAgyLogDirs()

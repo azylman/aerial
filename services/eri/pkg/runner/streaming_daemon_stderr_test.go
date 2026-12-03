@@ -5,10 +5,11 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"strings"
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/tracing"
@@ -204,23 +205,17 @@ func TestStreamingDaemon_ReadStderrLoop(t *testing.T) {
 
 func assertCapturedStderrLogs(t *testing.T, records []stderrCapturedLog, tail *tailBuffer, tc readStderrTestCase) {
 	t.Helper()
-	if len(records) != tc.wantRecordCount {
-		t.Fatalf("got %d log records, want %d", len(records), tc.wantRecordCount)
-	}
+	require.Len(t, records, tc.wantRecordCount, "log records")
 	if tc.wantRecordCount > 0 {
-		if records[0].level != tc.wantLevel {
-			t.Errorf("record level = %v, want %v", records[0].level, tc.wantLevel)
-		}
-		if tc.wantMsgContains != "" && !strings.Contains(records[0].msg, tc.wantMsgContains) {
-			t.Errorf("record msg = %q, want contain %q", records[0].msg, tc.wantMsgContains)
+		assert.Equal(t, tc.wantLevel, records[0].level, "record level")
+		if tc.wantMsgContains != "" {
+			assert.Contains(t, records[0].msg, tc.wantMsgContains, "record msg")
 		}
 		for k, wantVal := range tc.wantAttrs {
-			if gotVal := records[0].attrs[k]; gotVal != wantVal {
-				t.Errorf("record attr %q = %q, want %q", k, gotVal, wantVal)
-			}
+			assert.Equal(t, wantVal, records[0].attrs[k], "record attr %q", k)
 		}
 	}
-	if tc.wantTailContain != "" && !strings.Contains(tail.String(), tc.wantTailContain) {
-		t.Errorf("tail = %q, want contain %q", tail.String(), tc.wantTailContain)
+	if tc.wantTailContain != "" {
+		assert.Contains(t, tail.String(), tc.wantTailContain, "tail")
 	}
 }

@@ -9,12 +9,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/internal/restateclient"
@@ -68,17 +68,24 @@ func newTestWorkerPool(store db.Store) *queue.WorkerPool {
 	})
 }
 
+// threadTarget pairs getOrCreateThreadID's two results so one assertion
+// compares both.
+type threadTarget struct {
+	ID       string
+	IsThread bool
+}
+
+func toThreadTarget(id string, isThread bool) threadTarget {
+	return threadTarget{ID: id, IsThread: isThread}
+}
+
 func setupTestConfig(t *testing.T, yamlContent string) {
 	t.Helper()
 	tmpDir := t.TempDir()
 	yamlPath := filepath.Join(tmpDir, "config.yaml")
-	if err := os.WriteFile(yamlPath, []byte(yamlContent), 0o644); err != nil {
-		t.Fatalf("Failed to write test config.yaml: %v", err)
-	}
+	require.NoError(t, os.WriteFile(yamlPath, []byte(yamlContent), 0o644), "Failed to write test config.yaml")
 	cfg, err := config.LoadConfigFromLookup(func(string) string { return "" }, yamlPath)
-	if err != nil {
-		t.Fatalf("Failed to load test config from %s: %v", yamlPath, err)
-	}
+	require.NoError(t, err, "Failed to load test config from %s", yamlPath)
 	SetFunnelConfig(cfg)
 	t.Cleanup(func() { SetFunnelConfig(nil) })
 }
@@ -105,9 +112,7 @@ func addMockStateChannel(t *testing.T, s *discordgo.Session, ch *discordgo.Chann
 func newMockDiscordSession(t *testing.T, rt roundTripperFunc, stateChannels ...*discordgo.Channel) *discordgo.Session {
 	t.Helper()
 	s, err := discordgo.New("Bot test-token")
-	if err != nil {
-		t.Fatalf("failed to create discordgo session: %v", err)
-	}
+	require.NoError(t, err, "failed to create discordgo session")
 	s.StateEnabled = true
 	s.State = discordgo.NewState()
 	s.State.User = &discordgo.User{ID: "bot-123", Username: "Aerial"}
@@ -134,28 +139,18 @@ func jsonHTTPResponse(status int, body string) *http.Response {
 
 func assertResolveGuildID(t *testing.T, s *discordgo.Session) {
 	t.Helper()
-	if id := resolveGuildID(nil, nil); id != "" {
-		t.Errorf("Expected empty string for nil, got %q", id)
-	}
-	if id := resolveGuildID(nil, &discordgo.Message{GuildID: "direct-guild"}); id != "direct-guild" {
-		t.Errorf("Expected direct-guild, got %q", id)
-	}
+	assert.Empty(t, resolveGuildID(nil, nil), "Expected empty string for nil")
+	assert.Equal(t, "direct-guild", resolveGuildID(nil, &discordgo.Message{GuildID: "direct-guild"}), "Expected direct-guild")
 
 	queue.InvalidateChannelCache("cached-chan-99")
 	defer queue.InvalidateChannelCache("cached-chan-99")
 	queue.CacheDiscordChannel(&discordgo.Channel{ID: "cached-chan-99", GuildID: "cached-guild-99"})
-	if id := resolveGuildID(nil, &discordgo.Message{ChannelID: "cached-chan-99"}); id != "cached-guild-99" {
-		t.Errorf("Expected cached-guild-99, got %q", id)
-	}
+	assert.Equal(t, "cached-guild-99", resolveGuildID(nil, &discordgo.Message{ChannelID: "cached-chan-99"}), "Expected cached-guild-99")
 
 	require.NoError(t, s.State.GuildAdd(&discordgo.Guild{ID: "session-guild-77"}))
 	require.NoError(t, s.State.ChannelAdd(&discordgo.Channel{ID: "session-chan-77", GuildID: "session-guild-77"}))
-	if id := resolveGuildID(s, &discordgo.Message{ChannelID: "session-chan-77"}); id != "session-guild-77" {
-		t.Errorf("Expected session-guild-77, got %q", id)
-	}
-	if id := resolveGuildID(s, &discordgo.Message{ChannelID: "unknown-chan"}); id != "" {
-		t.Errorf("Expected empty string for unknown channel, got %q", id)
-	}
+	assert.Equal(t, "session-guild-77", resolveGuildID(s, &discordgo.Message{ChannelID: "session-chan-77"}), "Expected session-guild-77")
+	assert.Empty(t, resolveGuildID(s, &discordgo.Message{ChannelID: "unknown-chan"}), "Expected empty string for unknown channel")
 }
 
 func TestFunnelHelpers(t *testing.T) {
@@ -170,9 +165,8 @@ channels:
 
 	s := newMockDiscordSession(t, nil)
 
-	if _, err := defaultFunnelMemberFetcher(nil, "g1", "u1"); err == nil {
-		t.Errorf("expected error for nil session")
-	}
+	_, err := defaultFunnelMemberFetcher(nil, "g1", "u1")
+	assert.Error(t, err, "expected error for nil session")
 
 	dmMsg := &discordgo.Message{
 		ID:        "msg-1",
@@ -183,47 +177,40 @@ channels:
 	}
 
 	targetThreadID, isThread := getOrCreateThreadID(t.Context(), s, dmMsg)
-	if targetThreadID != "chan-dm" || isThread {
-		t.Errorf("Expected DM targetThreadID chan-dm and false, got: %s, %t", targetThreadID, isThread)
-	}
+	assert.Equal(t, "chan-dm", targetThreadID, "Expected DM targetThreadID chan-dm")
+	assert.False(t, isThread, "Expected DM isThread false")
 
 	mCreate := &discordgo.MessageCreate{Message: dmMsg}
-	if !isFunnelBotTargeted(s, mCreate) {
-		t.Errorf("Expected DM message to be bot targeted")
-	}
+	assert.True(t, isFunnelBotTargeted(s, mCreate), "Expected DM message to be bot targeted")
 
 	// Default funcs verification
-	if err := discordSessionOpener(&discordgo.Session{}); err != nil {
-		t.Errorf("unexpected error opening unconfigured discord session: %v", err)
-	}
+	assert.NoError(t, discordSessionOpener(&discordgo.Session{}), "unexpected error opening unconfigured discord session")
 	memberSess := newMockDiscordSession(t, func(req *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(req.URL.Path, "/guilds/g1/members/u1") {
 			return jsonHTTPResponse(http.StatusOK, `{"user":{"id":"u1"},"roles":["r-1"]}`), nil
 		}
 		return jsonHTTPResponse(http.StatusNotFound, `{"message":"not found"}`), nil
 	})
-	if member, err := defaultFunnelMemberFetcher(memberSess, "g1", "u1"); err != nil || member == nil || member.User == nil || member.User.ID != "u1" || !slices.Equal(member.Roles, []string{"r-1"}) {
-		t.Errorf("default member fetcher = %+v, %v; want user u1 with role r-1", member, err)
+	member, err := defaultFunnelMemberFetcher(memberSess, "g1", "u1")
+	if assert.NoError(t, err, "default member fetcher") && assert.NotNil(t, member, "default member fetcher") && assert.NotNil(t, member.User, "default member fetcher user") {
+		assert.Equal(t, "u1", member.User.ID, "default member fetcher user")
+		assert.Equal(t, []string{"r-1"}, member.Roles, "default member fetcher roles")
 	}
 
 	assertResolveGuildID(t, s)
 
 	seedSessionStateForIngress(nil, "", nil)
 	seedSessionStateForIngress(s, "", nil)
-	if !isSelfOrNilMessage(nil, nil, "") {
-		t.Errorf("expected isSelfOrNilMessage to return true for nil message")
-	}
+	assert.True(t, isSelfOrNilMessage(nil, nil, ""), "expected isSelfOrNilMessage to return true for nil message")
 	seedSessionStateForIngress(s, "bot-exists", nil) // m == nil
-	if err := s.State.GuildAdd(&discordgo.Guild{ID: "guild-already-present"}); err != nil {
-		t.Fatalf("failed to add guild: %v", err)
-	}
+	require.NoError(t, s.State.GuildAdd(&discordgo.Guild{ID: "guild-already-present"}), "failed to add guild")
 	seedSessionStateForIngress(s, "bot-exists", &discordgo.Message{GuildID: "guild-already-present"})
 	seedSessionStateForIngress(s, "bot-exists", &discordgo.Message{GuildID: "guild-new-to-add"})
 
 	sEmptyUser := &discordgo.Session{StateEnabled: true, State: discordgo.NewState()}
 	seedSessionStateForIngress(sEmptyUser, "bot-new-id", nil)
-	if sEmptyUser.State.User == nil || sEmptyUser.State.User.ID != "bot-new-id" {
-		t.Errorf("expected sEmptyUser.State.User to be seeded")
+	if assert.NotNil(t, sEmptyUser.State.User, "expected sEmptyUser.State.User to be seeded") {
+		assert.Equal(t, "bot-new-id", sEmptyUser.State.User.ID, "expected sEmptyUser.State.User to be seeded")
 	}
 }
 
@@ -256,9 +243,7 @@ channels:
 
 	s := newMockDiscordSession(t, nil)
 	s.State.User = &discordgo.User{ID: "bot-self-id", Username: "AerialBot"}
-	if err := s.State.GuildAdd(&discordgo.Guild{ID: "guild-1"}); err != nil {
-		t.Fatalf("failed to add guild: %v", err)
-	}
+	require.NoError(t, s.State.GuildAdd(&discordgo.Guild{ID: "guild-1"}), "failed to add guild")
 
 	channels := []*discordgo.Channel{
 		{ID: "chan-general", GuildID: "guild-1", Name: "general", Type: discordgo.ChannelTypeGuildText},
@@ -274,9 +259,7 @@ channels:
 		{ID: "thread-sub-1", GuildID: "guild-1", ParentID: "chan-threads", Name: "sub-discussion", Type: discordgo.ChannelTypeGuildPublicThread},
 	}
 	for _, ch := range channels {
-		if err := s.State.ChannelAdd(ch); err != nil {
-			t.Fatalf("failed to add channel: %v", err)
-		}
+		require.NoError(t, s.State.ChannelAdd(ch), "failed to add channel")
 	}
 
 	user := func(id, username string, bot bool) *discordgo.User {
@@ -335,21 +318,15 @@ channels:
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := isFunnelBotTargeted(s, tt.msg); got != tt.expected {
-				t.Errorf("isFunnelBotTargeted() = %v; want %v", got, tt.expected)
-			}
+			assert.Equal(t, tt.expected, isFunnelBotTargeted(s, tt.msg), "isFunnelBotTargeted()")
 		})
 	}
 }
 
 func TestGetDiscordChannel(t *testing.T) {
-	if ch := getDiscordChannel(nil, ""); ch != nil {
-		t.Errorf("Expected nil for empty channel ID, got %v", ch)
-	}
+	assert.Nil(t, getDiscordChannel(nil, ""), "Expected nil for empty channel ID")
 	s := newMockDiscordSession(t, nil)
-	if ch := getDiscordChannel(s, "12345"); ch != nil {
-		t.Errorf("Expected nil for non-existent channel, got %v", ch)
-	}
+	assert.Nil(t, getDiscordChannel(s, "12345"), "Expected nil for non-existent channel")
 
 	chOriginal := &discordgo.Channel{
 		ID:       "chan-test-1",
@@ -362,8 +339,9 @@ func TestGetDiscordChannel(t *testing.T) {
 	defer queue.InvalidateChannelCache("chan-test-1")
 
 	chFromCache := getDiscordChannel(nil, "chan-test-1")
-	if chFromCache == nil || chFromCache.Name != "test-channel" || chFromCache.Type != discordgo.ChannelTypeGuildText {
-		t.Errorf("Failed to retrieve text channel from queue cache: %+v", chFromCache)
+	if assert.NotNil(t, chFromCache, "Failed to retrieve text channel from queue cache") {
+		assert.Equal(t, "test-channel", chFromCache.Name, "text channel name from queue cache")
+		assert.Equal(t, discordgo.ChannelTypeGuildText, chFromCache.Type, "text channel type from queue cache")
 	}
 
 	thOriginal := &discordgo.Channel{
@@ -377,14 +355,15 @@ func TestGetDiscordChannel(t *testing.T) {
 	defer queue.InvalidateChannelCache("thread-test-1")
 
 	thFromCache := getDiscordChannel(nil, "thread-test-1")
-	if thFromCache == nil || thFromCache.Name != "test-thread" || thFromCache.Type != discordgo.ChannelTypeGuildPublicThread {
-		t.Errorf("Failed to retrieve thread channel from queue cache: %+v", thFromCache)
+	if assert.NotNil(t, thFromCache, "Failed to retrieve thread channel from queue cache") {
+		assert.Equal(t, "test-thread", thFromCache.Name, "thread channel name from queue cache")
+		assert.Equal(t, discordgo.ChannelTypeGuildPublicThread, thFromCache.Type, "thread channel type from queue cache")
 	}
 
 	sWithChan := newMockDiscordSession(t, nil, chOriginal)
 	chFromSession := getDiscordChannel(sWithChan, "chan-test-1")
-	if chFromSession == nil || chFromSession.Name != "test-channel" {
-		t.Errorf("Failed to retrieve channel from session state: %+v", chFromSession)
+	if assert.NotNil(t, chFromSession, "Failed to retrieve channel from session state") {
+		assert.Equal(t, "test-channel", chFromSession.Name, "channel name from session state")
 	}
 
 	sWithREST := newMockDiscordSession(t, roundTripperFunc(func(req *http.Request) (*http.Response, error) {
@@ -399,31 +378,23 @@ func TestGetDiscordChannel(t *testing.T) {
 	}))
 	sWithREST.Token = "test-token"
 	chREST := getDiscordChannel(sWithREST, "123456789012345678")
-	if chREST == nil || chREST.Name != "rest-chan" {
-		t.Errorf("expected rest-chan, got %v", chREST)
+	if assert.NotNil(t, chREST, "expected rest-chan") {
+		assert.Equal(t, "rest-chan", chREST.Name, "expected rest-chan")
 	}
 }
 
 func assertThreadIDResolutionCases(t *testing.T, s *discordgo.Session) {
 	t.Helper()
-	if thID, isTh := getOrCreateThreadID(t.Context(), s, nil); thID != "" || isTh {
-		t.Errorf("Expected empty string and false for nil message, got %s, %t", thID, isTh)
-	}
+	assert.Equal(t, threadTarget{ID: "", IsThread: false}, toThreadTarget(getOrCreateThreadID(t.Context(), s, nil)), "Expected empty string and false for nil message")
 
 	dmMsg := &discordgo.Message{ID: "msg-dm", ChannelID: "chan-dm", Content: "Hello Aerial", Author: &discordgo.User{ID: "user-1"}}
-	if thID, isTh := getOrCreateThreadID(t.Context(), s, dmMsg); thID != "chan-dm" || isTh {
-		t.Errorf("Expected DM to return chan-dm and false, got %s, %t", thID, isTh)
-	}
+	assert.Equal(t, threadTarget{ID: "chan-dm", IsThread: false}, toThreadTarget(getOrCreateThreadID(t.Context(), s, dmMsg)), "Expected DM to return chan-dm and false")
 
 	msgGeneral := &discordgo.Message{ID: "msg-general-1", ChannelID: "111222333", GuildID: "guild-1", Content: "Hello in general", Author: &discordgo.User{ID: "user-1", Username: "alice"}}
-	if thID, isTh := getOrCreateThreadID(t.Context(), s, msgGeneral); thID != "111222333" || isTh {
-		t.Errorf("Expected channel mode to return 111222333 and false, got %s, %t", thID, isTh)
-	}
+	assert.Equal(t, threadTarget{ID: "111222333", IsThread: false}, toThreadTarget(getOrCreateThreadID(t.Context(), s, msgGeneral)), "Expected channel mode to return 111222333 and false")
 
 	msgInThread := &discordgo.Message{ID: "msg-thread-1", ChannelID: "thread-444", GuildID: "guild-1", Content: "Follow up in thread", Author: &discordgo.User{ID: "user-1", Username: "alice"}}
-	if thID, isTh := getOrCreateThreadID(t.Context(), s, msgInThread); thID != "thread-444" || !isTh {
-		t.Errorf("Expected existing thread to return thread-444 and true, got %s, %t", thID, isTh)
-	}
+	assert.Equal(t, threadTarget{ID: "thread-444", IsThread: true}, toThreadTarget(getOrCreateThreadID(t.Context(), s, msgInThread)), "Expected existing thread to return thread-444 and true")
 }
 
 func assertThreadSummarizeFailureAndSaturation(t *testing.T, sNoToken *discordgo.Session, msgDev *discordgo.Message) {
@@ -436,9 +407,7 @@ func assertThreadSummarizeFailureAndSaturation(t *testing.T, sNoToken *discordgo
 	SetFunnelPool(pool)
 	defer SetFunnelPool(nil)
 
-	if thIDFail, isTh := getOrCreateThreadID(t.Context(), sNoToken, msgDev, true); thIDFail != "chan-threads-555" || isTh {
-		t.Errorf("expected chan-threads-555 and false on summarizer failure, got %s, %t", thIDFail, isTh)
-	}
+	assert.Equal(t, threadTarget{ID: "chan-threads-555", IsThread: false}, toThreadTarget(getOrCreateThreadID(t.Context(), sNoToken, msgDev, true)), "expected chan-threads-555 and false on summarizer failure")
 
 	titleSummarizeSem <- struct{}{}
 	titleSummarizeSem <- struct{}{}
@@ -446,9 +415,7 @@ func assertThreadSummarizeFailureAndSaturation(t *testing.T, sNoToken *discordgo
 		<-titleSummarizeSem
 		<-titleSummarizeSem
 	}()
-	if thID2, isTh := getOrCreateThreadID(t.Context(), sNoToken, msgDev, true); thID2 != "chan-threads-555" || isTh {
-		t.Errorf("expected chan-threads-555 and false when semaphore saturated, got %s, %t", thID2, isTh)
-	}
+	assert.Equal(t, threadTarget{ID: "chan-threads-555", IsThread: false}, toThreadTarget(getOrCreateThreadID(t.Context(), sNoToken, msgDev, true)), "expected chan-threads-555 and false when semaphore saturated")
 }
 
 func TestGetOrCreateThreadID_ModesAndCaching(t *testing.T) {
@@ -476,26 +443,18 @@ channels:
 	queue.InvalidateChannelCache(threadID1)
 	defer queue.InvalidateChannelCache(threadID1)
 	queue.CacheDiscordChannel(&discordgo.Channel{ID: threadID1, GuildID: "guild-1", ParentID: "chan-threads-555", Type: discordgo.ChannelTypeGuildPublicThread})
-	if thID, isTh := getOrCreateThreadID(t.Context(), s, &discordgo.Message{ID: threadID1, ChannelID: "chan-threads-555", GuildID: "guild-1"}); thID != threadID1 || !isTh {
-		t.Errorf("Expected in-memory cache hit (%s, true), got (%s, %t)", threadID1, thID, isTh)
-	}
+	assert.Equal(t, threadTarget{ID: threadID1, IsThread: true}, toThreadTarget(getOrCreateThreadID(t.Context(), s, &discordgo.Message{ID: threadID1, ChannelID: "chan-threads-555", GuildID: "guild-1"})), "Expected in-memory cache hit")
 
 	threadID2 := "th-state-102"
 	require.NoError(t, s.State.ChannelAdd(&discordgo.Channel{ID: threadID2, GuildID: "guild-1", ParentID: "chan-threads-555", Type: discordgo.ChannelTypeGuildPublicThread}))
-	if thID, isTh := getOrCreateThreadID(t.Context(), s, &discordgo.Message{ID: threadID2, ChannelID: "chan-threads-555", GuildID: "guild-1"}); thID != threadID2 || !isTh {
-		t.Errorf("Expected session state hit (%s, true), got (%s, %t)", threadID2, thID, isTh)
-	}
+	assert.Equal(t, threadTarget{ID: threadID2, IsThread: true}, toThreadTarget(getOrCreateThreadID(t.Context(), s, &discordgo.Message{ID: threadID2, ChannelID: "chan-threads-555", GuildID: "guild-1"})), "Expected session state hit")
 
 	sNoToken := &discordgo.Session{State: discordgo.NewState()}
 	require.NoError(t, sNoToken.State.GuildAdd(&discordgo.Guild{ID: "guild-1"}))
 	require.NoError(t, sNoToken.State.ChannelAdd(&discordgo.Channel{ID: "chan-threads-555", GuildID: "guild-1", Name: "dev-chat", Type: discordgo.ChannelTypeGuildText}))
 	msgDev := &discordgo.Message{ID: "msg-dev-1", ChannelID: "chan-threads-555", GuildID: "guild-1", Content: "Start a new thread please", Author: &discordgo.User{ID: "user-1", Username: "alice"}}
-	if thID, isTh := getOrCreateThreadID(t.Context(), sNoToken, msgDev); thID != "chan-threads-555" || isTh {
-		t.Errorf("Expected threads mode without active REST to return chan-threads-555 and false, got %s, %t", thID, isTh)
-	}
-	if thID, isTh := getOrCreateThreadID(t.Context(), sNoToken, msgDev, false); thID != "chan-threads-555" || isTh {
-		t.Errorf("expected chan-threads-555 and false with allowSummarize=false, got %s, %t", thID, isTh)
-	}
+	assert.Equal(t, threadTarget{ID: "chan-threads-555", IsThread: false}, toThreadTarget(getOrCreateThreadID(t.Context(), sNoToken, msgDev)), "Expected threads mode without active REST to return chan-threads-555 and false")
+	assert.Equal(t, threadTarget{ID: "chan-threads-555", IsThread: false}, toThreadTarget(getOrCreateThreadID(t.Context(), sNoToken, msgDev, false)), "expected chan-threads-555 and false with allowSummarize=false")
 
 	assertThreadSummarizeFailureAndSaturation(t, sNoToken, msgDev)
 }
@@ -553,18 +512,14 @@ func runRESTRecoveryCase(t *testing.T, guildID, parentChanID string, tt restReco
 	}
 
 	targetID, isThread := getOrCreateThreadID(t.Context(), s, m)
-	if targetID != tt.wantThreadID || isThread != tt.wantIsThread {
-		t.Fatalf("getOrCreateThreadID() = (%q, %t); want (%q, %t)", targetID, isThread, tt.wantThreadID, tt.wantIsThread)
-	}
+	require.Equal(t, tt.wantThreadID, targetID, "getOrCreateThreadID() thread ID")
+	require.Equal(t, tt.wantIsThread, isThread, "getOrCreateThreadID() isThread")
 
 	if tt.checkCache {
 		snap, ok := queue.GetCachedChannel(tt.wantThreadID)
-		if !ok {
-			t.Fatalf("Expected thread %q to be in queue cache", tt.wantThreadID)
-		}
-		if !snap.IsThread || snap.ParentID != tt.wantParentID {
-			t.Errorf("Unexpected cached thread metadata: %+v", snap)
-		}
+		require.True(t, ok, "Expected thread %q to be in queue cache", tt.wantThreadID)
+		assert.True(t, snap.IsThread, "Unexpected cached thread metadata: %+v", snap)
+		assert.Equal(t, tt.wantParentID, snap.ParentID, "Unexpected cached thread metadata")
 	}
 }
 
@@ -623,15 +578,13 @@ func TestConnectDiscordFunnel_OpenerRetry(t *testing.T) {
 	defer cancel()
 
 	s := connectDiscordFunnel(ctx, nil, nil, "mock-token-retry")
-	if s == nil {
-		t.Fatal("Expected non-nil session")
-	}
+	require.NotNil(t, s, "Expected non-nil session")
 	defer func() { _ = s.Close() }()
 
 	select {
 	case <-done:
 	case <-time.After(500 * time.Millisecond):
-		t.Fatal("Timed out waiting for retry loop")
+		require.FailNow(t, "Timed out waiting for retry loop")
 	}
 }
 
@@ -644,22 +597,16 @@ func TestConnectDiscordFunnel_OpenerContextCanceled(t *testing.T) {
 	cancel()
 
 	s := connectDiscordFunnel(ctx, nil, nil, "mock-token-ctx-cancel")
-	if s == nil {
-		t.Fatal("Expected non-nil session")
-	}
+	require.NotNil(t, s, "Expected non-nil session")
 	_ = s.Close()
 }
 
 func TestConnectDiscordFunnel_DisabledAndLifecycle(t *testing.T) {
-	if dg := connectDiscordFunnel(t.Context(), nil, nil, ""); dg != nil {
-		t.Errorf("Expected nil session for empty token, got %v", dg)
-	}
+	assert.Nil(t, connectDiscordFunnel(t.Context(), nil, nil, ""), "Expected nil session for empty token")
 
 	cancelCtx, cancelFn := context.WithCancel(context.Background())
 	cancelFn()
-	if dg := connectDiscordFunnel(cancelCtx, nil, nil, ""); dg != nil {
-		t.Errorf("Expected nil session for empty token with canceled ctx, got %v", dg)
-	}
+	assert.Nil(t, connectDiscordFunnel(cancelCtx, nil, nil, ""), "Expected nil session for empty token with canceled ctx")
 
 	store := newTestStore(t)
 	pool := newTestWorkerPool(store)
@@ -670,17 +617,12 @@ func TestConnectDiscordFunnel_DisabledAndLifecycle(t *testing.T) {
 	t.Cleanup(func() { SetFunnelQuotaProvider(nil) })
 
 	s := connectDiscordFunnel(cancelCtx, store, pool, "mock-valid-token")
-	if s == nil {
-		t.Fatalf("Expected non-nil discordgo.Session")
-	}
+	require.NotNil(t, s, "Expected non-nil discordgo.Session")
 	defer func() { _ = s.Close() }()
-	if s.Client.Timeout != 20*time.Second || s.Client.Transport == nil {
-		t.Errorf("REST client timeout %v transport %T, want 20s with a traced transport", s.Client.Timeout, s.Client.Transport)
-	}
+	assert.Equal(t, 20*time.Second, s.Client.Timeout, "REST client timeout")
+	assert.NotNil(t, s.Client.Transport, "want a traced REST transport")
 
-	if activeInteractionRouter.Load() == nil {
-		t.Errorf("Expected activeInteractionRouter to be initialized")
-	}
+	assert.NotNil(t, activeInteractionRouter.Load(), "Expected activeInteractionRouter to be initialized")
 }
 
 type hydrateDiscordSessionCase struct {
@@ -726,16 +668,12 @@ func runHydrateSessionRoundTrip(req *http.Request, tc hydrateDiscordSessionCase)
 func assertHydrateDiscordSessionCase(t *testing.T, tc hydrateDiscordSessionCase) {
 	t.Helper()
 	if tc.nilSession {
-		if err := hydrateDiscordSessionREST(nil); err != nil {
-			t.Fatalf("unexpected error for nil session: %v", err)
-		}
+		require.NoError(t, hydrateDiscordSessionREST(nil), "unexpected error for nil session")
 		return
 	}
 
 	s, err := discordgo.New("Bot " + tc.token)
-	if err != nil {
-		t.Fatalf("failed to create session: %v", err)
-	}
+	require.NoError(t, err, "failed to create session")
 	s.StateEnabled = true
 	s.State = discordgo.NewState()
 	if tc.nilState {
@@ -749,36 +687,32 @@ func assertHydrateDiscordSessionCase(t *testing.T, tc hydrateDiscordSessionCase)
 	}
 
 	err = hydrateDiscordSessionREST(s)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("hydrateDiscordSessionREST() error = %v, wantErr = %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "hydrateDiscordSessionREST()")
+	} else {
+		require.NoError(t, err, "hydrateDiscordSessionREST()")
 	}
 
 	if tc.wantGuildID != "" {
 		g, gErr := s.State.Guild(tc.wantGuildID)
-		if gErr != nil || g == nil {
-			t.Fatalf("expected guild %s in state: %v", tc.wantGuildID, gErr)
-		}
+		require.NoError(t, gErr, "expected guild %s in state", tc.wantGuildID)
+		require.NotNil(t, g, "expected guild %s in state", tc.wantGuildID)
 	}
 	if tc.wantChanID != "" {
-		if _, ok := queue.GetCachedChannel(tc.wantChanID); !ok {
-			t.Errorf("expected channel %s in channel cache", tc.wantChanID)
-		}
-		if _, cErr := s.State.Channel(tc.wantChanID); cErr != nil {
-			t.Errorf("expected channel %s in session state: %v", tc.wantChanID, cErr)
-		}
+		_, ok := queue.GetCachedChannel(tc.wantChanID)
+		assert.True(t, ok, "expected channel %s in channel cache", tc.wantChanID)
+		_, cErr := s.State.Channel(tc.wantChanID)
+		assert.NoError(t, cErr, "expected channel %s in session state", tc.wantChanID)
 	}
 	if tc.wantThreadID != "" {
-		if _, ok := queue.GetCachedChannel(tc.wantThreadID); !ok {
-			t.Errorf("expected thread %s in channel cache", tc.wantThreadID)
-		}
-		if _, tErr := s.State.Channel(tc.wantThreadID); tErr != nil {
-			t.Errorf("expected thread %s in session state: %v", tc.wantThreadID, tErr)
-		}
+		_, ok := queue.GetCachedChannel(tc.wantThreadID)
+		assert.True(t, ok, "expected thread %s in channel cache", tc.wantThreadID)
+		_, tErr := s.State.Channel(tc.wantThreadID)
+		assert.NoError(t, tErr, "expected thread %s in session state", tc.wantThreadID)
 	}
 	if tc.wantRoleID != "" {
-		if _, rErr := s.State.Role(tc.wantGuildID, tc.wantRoleID); rErr != nil {
-			t.Errorf("expected role %s in session state: %v", tc.wantRoleID, rErr)
-		}
+		_, rErr := s.State.Role(tc.wantGuildID, tc.wantRoleID)
+		assert.NoError(t, rErr, "expected role %s in session state", tc.wantRoleID)
 	}
 }
 
@@ -876,46 +810,36 @@ func assertPopulateDiscordMessageCase(t *testing.T, tc populateDiscordMessageCas
 		populateDiscordMessageFields(tc.s, tc.m, &msg)
 	}
 	if tc.wantEmpty {
-		if msg.HasStructuredFields() {
-			t.Errorf("expected empty fields for nil message")
-		}
+		assert.False(t, msg.HasStructuredFields(), "expected empty fields for nil message")
 		return
 	}
-	if msg.ChannelID != tc.wantChannelID {
-		t.Errorf("channel ID mismatch: got %q, want %q", msg.ChannelID, tc.wantChannelID)
+	assert.Equal(t, tc.wantChannelID, msg.ChannelID, "channel ID mismatch")
+	if tc.wantAuthorGlobalName != "" {
+		assert.Equal(t, tc.wantAuthorGlobalName, msg.AuthorGlobalName, "author global name mismatch")
 	}
-	if tc.wantAuthorGlobalName != "" && msg.AuthorGlobalName != tc.wantAuthorGlobalName {
-		t.Errorf("author global name mismatch: got %q, want %q", msg.AuthorGlobalName, tc.wantAuthorGlobalName)
+	assert.Equal(t, tc.wantReplyingToAuthor, msg.ReplyingToAuthor, "replyingToAuthor mismatch")
+	assert.Equal(t, tc.wantReplyingToCont, msg.ReplyingToContent, "replyingToContent mismatch")
+	if tc.wantMentionUserIDs != nil {
+		assert.Equal(t, tc.wantMentionUserIDs, msg.MentionUserIDs, "mentionUserIDs mismatch")
 	}
-	if msg.ReplyingToAuthor != tc.wantReplyingToAuthor {
-		t.Errorf("replyingToAuthor mismatch: got %q, want %q", msg.ReplyingToAuthor, tc.wantReplyingToAuthor)
+	if tc.wantMentionRoleIDs != nil {
+		assert.Equal(t, tc.wantMentionRoleIDs, msg.MentionRoleIDs, "mentionRoleIDs mismatch")
 	}
-	if msg.ReplyingToContent != tc.wantReplyingToCont {
-		t.Errorf("replyingToContent mismatch: got %q, want %q", msg.ReplyingToContent, tc.wantReplyingToCont)
+	if tc.wantAttachments != nil {
+		assert.Equal(t, tc.wantAttachments, msg.Attachments, "attachments mismatch")
 	}
-	if tc.wantMentionUserIDs != nil && !slices.Equal(msg.MentionUserIDs, tc.wantMentionUserIDs) {
-		t.Errorf("mentionUserIDs mismatch: got %v, want %v", msg.MentionUserIDs, tc.wantMentionUserIDs)
-	}
-	if tc.wantMentionRoleIDs != nil && !slices.Equal(msg.MentionRoleIDs, tc.wantMentionRoleIDs) {
-		t.Errorf("mentionRoleIDs mismatch: got %v, want %v", msg.MentionRoleIDs, tc.wantMentionRoleIDs)
-	}
-	if tc.wantAttachments != nil && !slices.Equal(msg.Attachments, tc.wantAttachments) {
-		t.Errorf("attachments mismatch: got %v, want %v", msg.Attachments, tc.wantAttachments)
-	}
-	if tc.wantMentionsContain != "" && !slices.Contains(msg.Mentions, tc.wantMentionsContain) {
-		t.Errorf("expected %q in mentions, got: %v", tc.wantMentionsContain, msg.Mentions)
+	if tc.wantMentionsContain != "" {
+		assert.Contains(t, msg.Mentions, tc.wantMentionsContain, "expected %q in mentions", tc.wantMentionsContain)
 	}
 }
 
 func TestPopulateDiscordMessageFields(t *testing.T) {
 	t.Parallel()
 	s := newMockDiscordSession(t, nil)
-	if err := s.State.GuildAdd(&discordgo.Guild{
+	require.NoError(t, s.State.GuildAdd(&discordgo.Guild{
 		ID:    "guild-1",
 		Roles: []*discordgo.Role{{ID: "role-mod", Name: "Moderator"}},
-	}); err != nil {
-		t.Fatalf("failed to add guild: %v", err)
-	}
+	}), "failed to add guild")
 
 	tests := []populateDiscordMessageCase{
 		{
@@ -997,15 +921,11 @@ func TestPopulateDiscordMessageFields(t *testing.T) {
 func TestResolveMessageContent(t *testing.T) {
 	t.Parallel()
 	s := newMockDiscordSession(t, nil)
-	if err := s.State.GuildAdd(&discordgo.Guild{
+	require.NoError(t, s.State.GuildAdd(&discordgo.Guild{
 		ID:    "guild-1",
 		Roles: []*discordgo.Role{{ID: "role-1", Name: "Admins", Mentionable: false}},
-	}); err != nil {
-		t.Fatalf("failed to add guild: %v", err)
-	}
-	if err := s.State.ChannelAdd(&discordgo.Channel{ID: "chan-1", GuildID: "guild-1"}); err != nil {
-		t.Fatalf("failed to add channel: %v", err)
-	}
+	}), "failed to add guild")
+	require.NoError(t, s.State.ChannelAdd(&discordgo.Channel{ID: "chan-1", GuildID: "guild-1"}), "failed to add channel")
 
 	sStateErr := &discordgo.Session{StateEnabled: true, State: discordgo.NewState()}
 
@@ -1118,9 +1038,7 @@ func TestResolveMessageContent(t *testing.T) {
 			} else {
 				got = resolveMessageContent(tc.s, tc.m)
 			}
-			if got != tc.want {
-				t.Errorf("resolveMessageContent() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "resolveMessageContent()")
 		})
 	}
 }
@@ -1178,15 +1096,9 @@ channels:
 			}
 
 			res, err := processFunnelMessageIngress(context.Background(), s, m, tc.botUserID, nil, client)
-			if err != nil {
-				t.Fatalf("processFunnelMessageIngress error = %v", err)
-			}
-			if res != tc.wantResult {
-				t.Fatalf("processFunnelMessageIngress result = %q, want %q", res, tc.wantResult)
-			}
-			if gotEnqueued != tc.wantEnqueued {
-				t.Fatalf("enqueued message ID = %q, want %q", gotEnqueued, tc.wantEnqueued)
-			}
+			require.NoError(t, err, "processFunnelMessageIngress error")
+			require.Equal(t, tc.wantResult, res, "processFunnelMessageIngress result")
+			require.Equal(t, tc.wantEnqueued, gotEnqueued, "enqueued message ID")
 		})
 	}
 }
@@ -1246,16 +1158,10 @@ func TestProcessFunnelMessageIngress_Restate(t *testing.T) {
 
 			res, err := processFunnelMessageIngress(context.Background(), s, m, "bot-123", nil, client)
 			if tc.wantErr {
-				if err == nil {
-					t.Fatal("expected error, got nil")
-				}
+				require.Error(t, err, "expected error")
 			} else {
-				if err != nil {
-					t.Fatalf("unexpected error: %v", err)
-				}
-				if res != tc.wantResult {
-					t.Fatalf("result = %q, want %q", res, tc.wantResult)
-				}
+				require.NoError(t, err, "unexpected error")
+				require.Equal(t, tc.wantResult, res, "result")
 			}
 		})
 	}
@@ -1276,11 +1182,13 @@ func TestActiveTurnCanceller(t *testing.T) {
 			defer restateclient.StoreActiveRestateIngressClient(orig)
 
 			got := activeTurnCanceller()
-			if (got == nil) != tc.wantNil {
-				t.Fatalf("activeTurnCanceller() nil = %v, want %v", got == nil, tc.wantNil)
+			if tc.wantNil {
+				require.Nil(t, got, "activeTurnCanceller()")
+			} else {
+				require.NotNil(t, got, "activeTurnCanceller()")
 			}
-			if !tc.wantNil && got != interactions.TurnCanceller(tc.client) {
-				t.Errorf("activeTurnCanceller() = %v, want the active client", got)
+			if !tc.wantNil {
+				assert.Equal(t, interactions.TurnCanceller(tc.client), got, "activeTurnCanceller() should be the active client")
 			}
 		})
 	}

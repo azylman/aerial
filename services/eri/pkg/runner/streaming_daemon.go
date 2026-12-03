@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/services/eri/pkg/session"
@@ -219,18 +220,18 @@ func (d *StreamingDaemon) waitForAgyHandshake(ctx context.Context, reader *bufio
 	select {
 	case <-ctx.Done():
 		d.closeOnStartupError("cancelled")
-		return fmt.Errorf("daemon startup cancelled: %w", ctx.Err())
+		return oops.In(errDomain).Wrapf(ctx.Err(), "daemon startup cancelled")
 	case <-timer.C:
 		d.closeOnStartupError("timeout")
-		return errors.New(d.appendStderrTail("daemon startup timed out waiting for init event"))
+		return oops.In(errDomain).New(d.appendStderrTail("daemon startup timed out waiting for init event"))
 	case readErr := <-errChan:
 		d.closeOnStartupError("read error")
-		return errors.New(d.appendStderrTail(fmt.Sprintf("daemon stdout closed before init event: %v", readErr)))
+		return oops.In(errDomain).New(d.appendStderrTail(fmt.Sprintf("daemon stdout closed before init event: %v", readErr)))
 	case line := <-lineChan:
 		initSessID, ok := ParseInitEvent(line)
 		if !ok || !IsValidUUID(initSessID) {
 			d.closeOnStartupError("malformed init")
-			return errors.New(d.appendStderrTail(fmt.Sprintf("failed parsing init event (%q)", line)))
+			return oops.In(errDomain).New(d.appendStderrTail(fmt.Sprintf("failed parsing init event (%q)", line)))
 		}
 		d.mu.Lock()
 		d.sessionID, d.state = initSessID, StateReady
@@ -265,7 +266,7 @@ func StartStreamingDaemon(lifetime, startup context.Context, cfg DaemonConfig, s
 	}
 	stdin, stdout, stderr, handle, err := spawnDaemon(lifetime, startup, cfg, spawner)
 	if err != nil {
-		return nil, fmt.Errorf("failed spawning daemon: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed spawning daemon")
 	}
 
 	tail := newTailBuffer(4096)
@@ -288,7 +289,7 @@ func StartStreamingDaemon(lifetime, startup context.Context, cfg DaemonConfig, s
 
 	if err := startup.Err(); err != nil {
 		d.closeOnStartupError("cancelled")
-		return nil, fmt.Errorf("daemon startup cancelled: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "daemon startup cancelled")
 	}
 	reader := bufio.NewReader(stdout)
 
@@ -303,7 +304,7 @@ func StartStreamingDaemon(lifetime, startup context.Context, cfg DaemonConfig, s
 	// A successful handshake can race with startup budget expiration.
 	if err := startup.Err(); err != nil {
 		d.closeOnStartupError("cancelled")
-		return nil, fmt.Errorf("daemon startup cancelled: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "daemon startup cancelled")
 	}
 	d.readerWg.Add(1)
 	go d.readStdoutLoop(reader) //nolint:contextcheck // Recovery uses each queued TurnContext.Ctx, not the daemon lifetime.
@@ -415,7 +416,7 @@ func (d *StreamingDaemon) syncTurnEnvFile(turnCtx *TurnContext) error {
 		vanadisChunkID = turnCtx.VanadisChunkID
 	}
 	if err := os.MkdirAll(filepath.Dir(turnEnvFile), 0o755); err != nil {
-		return fmt.Errorf("failed creating turn env directory: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed creating turn env directory")
 	}
 	saTokenDest := filepath.Join(filepath.Dir(turnEnvFile), "sa-token")
 	syncedTokenPath, syncErr := session.SyncTurnSATokenFile(os.Getenv("AERIAL_K8S_SA_TOKEN_SRC"), saTokenDest, getEuid(), os.Chown)
@@ -424,7 +425,7 @@ func (d *StreamingDaemon) syncTurnEnvFile(turnCtx *TurnContext) error {
 	}
 	content := session.FormatTurnEnvFileContent(targetID, vanadisChunkID, syncedTokenPath)
 	if err := os.WriteFile(turnEnvFile, []byte(content), 0o644); err != nil {
-		return fmt.Errorf("failed writing turn env file: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed writing turn env file")
 	}
 	return os.Chmod(turnEnvFile, 0o644)
 }
@@ -440,7 +441,7 @@ func (d *StreamingDaemon) Send(prompt string, turnCtx *TurnContext) error {
 	d.mu.RLock()
 	if d.state == StateClosed || d.closed.Load() {
 		d.mu.RUnlock()
-		return errors.New("cannot send to closed streaming daemon")
+		return oops.In(errDomain).New("cannot send to closed streaming daemon")
 	}
 	d.mu.RUnlock()
 
@@ -462,7 +463,7 @@ func (d *StreamingDaemon) Send(prompt string, turnCtx *TurnContext) error {
 
 	encoded, err := d.marshalTurnPrompt(turnCtx, payloadPrompt)
 	if err != nil {
-		return fmt.Errorf("failed to marshal turn prompt: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to marshal turn prompt")
 	}
 	encoded = append(encoded, '\n')
 
@@ -496,7 +497,7 @@ func (d *StreamingDaemon) Send(prompt string, turnCtx *TurnContext) error {
 		d.mu.Lock()
 		d.dirty, d.state = true, StateClosed
 		d.mu.Unlock()
-		return fmt.Errorf("failed writing prompt to daemon stdin: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed writing prompt to daemon stdin")
 	}
 	return nil
 }
@@ -543,7 +544,7 @@ func (d *StreamingDaemon) closeInternal() error {
 
 		for _, turn := range remaining {
 			if turn != nil && turn.Sink != nil {
-				d.failTurn(turn, errors.New("daemon closed while turn was in-flight"))
+				d.failTurn(turn, oops.In(errDomain).New("daemon closed while turn was in-flight"))
 			}
 		}
 	})
@@ -577,13 +578,13 @@ func (d *StreamingDaemon) tryRescueTurnOnEOF(turn *TurnContext) bool {
 
 func (d *StreamingDaemon) formatEOFErr(err error) error {
 	if d.stderrTail == nil {
-		return fmt.Errorf("daemon stdout unexpected EOF: %w", err)
+		return oops.In(errDomain).Wrapf(err, "daemon stdout unexpected EOF")
 	}
 	tailText := strings.TrimSpace(d.stderrTail.String())
 	if tailText == "" {
-		return fmt.Errorf("daemon stdout unexpected EOF: %w", err)
+		return oops.In(errDomain).Wrapf(err, "daemon stdout unexpected EOF")
 	}
-	return fmt.Errorf("daemon stdout unexpected EOF: %w: %s", err, tailText)
+	return oops.In(errDomain).Errorf("daemon stdout unexpected EOF: %w: %s", err, tailText)
 }
 
 func (d *StreamingDaemon) handleStdoutEOF(err error) {

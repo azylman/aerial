@@ -8,11 +8,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/services/eri/pkg/bootstrap"
@@ -82,12 +84,8 @@ func TestRegisterGitSyncReload(t *testing.T) {
 
 			mux.ServeHTTP(w, req)
 
-			if w.Code != tc.wantCode {
-				t.Errorf("code = %d, want %d", w.Code, tc.wantCode)
-			}
-			if got := w.Body.String(); got != tc.wantBody {
-				t.Errorf("body = %q, want %q", got, tc.wantBody)
-			}
+			assert.Equal(t, tc.wantCode, w.Code, "code")
+			assert.Equal(t, tc.wantBody, w.Body.String(), "body")
 		})
 	}
 }
@@ -119,10 +117,10 @@ func runBrainAppUntilReady(t *testing.T, cfg *config.Config, opts ...BrainAppOpt
 	case <-ready:
 	case err := <-errCh:
 		cancel()
-		t.Fatalf("RunBrainApp exited prematurely before ready: %v", err)
+		require.FailNow(t, "RunBrainApp exited prematurely before ready", err)
 	case <-time.After(5 * time.Second):
 		cancel()
-		t.Fatalf("RunBrainApp timed out waiting for server ready")
+		require.FailNow(t, "RunBrainApp timed out waiting for server ready")
 	}
 
 	var waitCalled bool
@@ -132,7 +130,7 @@ func runBrainAppUntilReady(t *testing.T, cfg *config.Config, opts ...BrainAppOpt
 		case err := <-errCh:
 			return err
 		case <-time.After(15 * time.Second):
-			t.Errorf("RunBrainApp did not shut down within 15s")
+			assert.Fail(t, "RunBrainApp did not shut down within 15s")
 			return errors.New("shutdown timeout")
 		}
 	}
@@ -159,9 +157,7 @@ func TestRunBrainApp_ValidationAndErrors(t *testing.T) {
 		})
 	}
 	blockDir := filepath.Join(t.TempDir(), "block")
-	if err := os.WriteFile(blockDir, []byte("file"), 0o644); err != nil {
-		t.Fatalf("failed to write block file: %v", err)
-	}
+	require.NoError(t, os.WriteFile(blockDir, []byte("file"), 0o644), "failed to write block file")
 	storeOpt := []BrainAppOption{WithStore(newTestStore(t))}
 
 	tests := []struct {
@@ -193,52 +189,36 @@ func TestRunBrainApp_ValidationAndErrors(t *testing.T) {
 
 			err := RunBrainApp(ctx, tt.cfg, tt.opts...)
 			if tt.wantNil {
-				if err != nil {
-					t.Errorf("expected nil error, got: %v", err)
-				}
+				assert.NoError(t, err, "expected nil error")
 				return
 			}
-			if err == nil {
-				t.Fatalf("expected error containing %q, got nil", tt.wantErrStr)
-			}
-			if !strings.Contains(err.Error(), tt.wantErrStr) {
-				t.Errorf("expected error containing %q, got: %v", tt.wantErrStr, err)
-			}
+			require.Error(t, err, "expected error containing %q", tt.wantErrStr)
+			assert.ErrorContains(t, err, tt.wantErrStr, "expected error containing %q", tt.wantErrStr)
 		})
 	}
 
 	t.Run("port conflict", func(t *testing.T) {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatalf("failed to bind listener: %v", err)
-		}
+		require.NoError(t, err, "failed to bind listener")
 		defer ln.Close()
 
 		_, portStr, err := net.SplitHostPort(ln.Addr().String())
-		if err != nil {
-			t.Fatalf("failed to split host port: %v", err)
-		}
+		require.NoError(t, err, "failed to split host port")
 
 		conflictCfg := mkCfg(tmpDir, filepath.Join(tmpDir, "data"), portStr, unopenedDSN)
 		ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 		defer cancel()
 
 		err = RunBrainApp(ctx, conflictCfg, WithStore(newTestStore(t)))
-		if err == nil {
-			t.Fatalf("expected error from port conflict, got nil")
-		}
+		require.Error(t, err, "expected error from port conflict")
 	})
 }
 
 func newLifecycleCfg(t *testing.T, mutators ...func(*config.ConfigData)) (string, *config.Config) {
 	t.Helper()
 	tmpDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(tmpDir, "data", ".gemini", "config", "skills"), 0o755); err != nil {
-		t.Fatalf("failed to mkdir skills: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(tmpDir, ".gemini", "config", "skills"), 0o755); err != nil {
-		t.Fatalf("failed to mkdir skills: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, "data", ".gemini", "config", "skills"), 0o755), "failed to mkdir skills")
+	require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, ".gemini", "config", "skills"), 0o755), "failed to mkdir skills")
 	cfg := newTestConfig(func(d *config.ConfigData) {
 		d.Port = "0"
 		d.AgyBin = "/bin/true"
@@ -274,16 +254,14 @@ func TestRunBrainApp_FullLifecycleAndPools(t *testing.T) {
 		hupChan <- syscall.SIGHUP
 		select {
 		case src := <-reloadReceived:
-			if src != "SIGHUP" {
-				t.Errorf("expected reload source SIGHUP, got %q", src)
-			}
+			assert.Equal(t, "SIGHUP", src, "expected reload source SIGHUP")
 		case <-time.After(5 * time.Second):
-			t.Errorf("timeout waiting for SIGHUP reload callback")
+			assert.Fail(t, "timeout waiting for SIGHUP reload callback")
 		}
 
 		cancel()
-		if err := wait(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			t.Fatalf("unexpected error waiting for shutdown: %v", err)
+		if err := wait(); !errors.Is(err, http.ErrServerClosed) {
+			require.NoError(t, err, "unexpected error waiting for shutdown")
 		}
 	})
 
@@ -293,8 +271,8 @@ func TestRunBrainApp_FullLifecycleAndPools(t *testing.T) {
 		_, cfg := newLifecycleCfg(t, func(d *config.ConfigData) { d.DatabaseURL = pgtest.NewDSN(t) })
 		_, cancel, wait := runBrainAppUntilReady(t, cfg, WithStore(nil))
 		cancel()
-		if err := wait(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			t.Fatalf("unexpected error from RunBrainApp: %v", err)
+		if err := wait(); !errors.Is(err, http.ErrServerClosed) {
+			require.NoError(t, err, "unexpected error from RunBrainApp")
 		}
 	})
 }
@@ -317,17 +295,14 @@ func TestRunBrainApp_RestateIngressEnabled(t *testing.T) {
 	_, cancel, wait := runBrainAppUntilReady(t, cfg, WithStore(newTestStore(t)))
 
 	qp := currentFunnelQuotaProvider()
-	if qp == nil {
-		t.Fatal("expected funnel quota provider to be set by RunBrainApp with restate client")
-	}
+	require.NotNil(t, qp, "expected funnel quota provider to be set by RunBrainApp with restate client")
 	groups := qp().Groups
-	if len(groups) != 1 || groups[0].Name != "restate-test-quota" {
-		t.Fatalf("unexpected quota groups from wired provider: %+v", groups)
-	}
+	require.Len(t, groups, 1, "unexpected quota groups from wired provider")
+	require.Equal(t, "restate-test-quota", groups[0].Name, "unexpected quota groups from wired provider")
 
 	cancel()
-	if err := wait(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		t.Fatalf("unexpected error waiting for shutdown: %v", err)
+	if err := wait(); !errors.Is(err, http.ErrServerClosed) {
+		require.NoError(t, err, "unexpected error waiting for shutdown")
 	}
 }
 
@@ -335,25 +310,18 @@ func TestBrainAppOptions_FunctionalOptionMutators(t *testing.T) {
 	var opts brainAppOptions
 	store := newTestStore(t)
 	WithStore(store)(&opts)
-	if opts.store != store {
-		t.Errorf("expected store to be set")
-	}
+	assert.Same(t, store, opts.store, "expected store to be set")
 
 	hupChan := make(chan os.Signal, 1)
 	WithHupChannel(hupChan)(&opts)
-	if opts.hupChan != hupChan {
-		t.Errorf("expected hupChan to be set")
-	}
+	var wantHup <-chan os.Signal = hupChan
+	assert.Equal(t, wantHup, opts.hupChan, "expected hupChan to be set")
 
 	called := false
 	WithOnReload(func(src string) {
 		called = true
 	})(&opts)
-	if opts.onReload == nil {
-		t.Fatalf("expected onReload to be set")
-	}
+	require.NotNil(t, opts.onReload, "expected onReload to be set")
 	opts.onReload("test")
-	if !called {
-		t.Errorf("expected onReload to be invoked")
-	}
+	assert.True(t, called, "expected onReload to be invoked")
 }
