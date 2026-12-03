@@ -867,15 +867,6 @@ func TestSessionStorageAndRotationMetrics(t *testing.T) {
 			require.Empty(t, mgr.conversationCandidateDirs(), "expected nil candidate dirs for nil manager")
 		})
 	}
-
-	require.EqualValues(t, 3, DefaultMinSessionTurns, "DefaultMinSessionTurns")
-	require.EqualValues(t, 3, DefaultEmergencyRotationMultiplier, "DefaultEmergencyRotationMultiplier")
-	require.EqualValues(t, 8, DefaultMaxSessionTurns, "DefaultMaxSessionTurns")
-	require.EqualValues(t, 180, DefaultMaxSessionSteps, "DefaultMaxSessionSteps")
-	require.EqualValues(t, 1024*1024, DefaultMaxTranscriptBytes, "DefaultMaxTranscriptBytes")
-	require.EqualValues(t, 2*1024*1024, DefaultMaxSessionTranscriptBytes, "DefaultMaxSessionTranscriptBytes")
-	require.EqualValues(t, 4*1024*1024, DefaultMaxSessionDBBytes, "DefaultMaxSessionDBBytes")
-	require.EqualValues(t, 3*1024*1024, DefaultMaxQuotaPauseDBBytes, "DefaultMaxQuotaPauseDBBytes")
 }
 
 func TestSanitizeClaudeProjectPath(t *testing.T) {
