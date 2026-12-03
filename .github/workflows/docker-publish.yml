@@ -128,9 +128,34 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           set -o pipefail
-          if [ "${PR_AUTHOR:-}" = "aerial-synapse[bot]" ] && [[ "${HEAD_REF:-}" == renovate/* ]]; then
-            echo "Renovate PR detected; skipping RoboRev LLM review gate."
-            exit 0
+          if [ "${PR_AUTHOR:-}" = "aerial-synapse[bot]" ] && [ "${GITHUB_ACTOR:-}" = "aerial-synapse[bot]" ] && [[ "${HEAD_REF:-}" == renovate/* ]] && [ -n "${PR_NUMBER:-}" ]; then
+            if COMMITS_JSON=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/commits?per_page=100" 2>/dev/null) \
+              && COMMIT_ROWS=$(printf '%s\n' "${COMMITS_JSON}" | jq -s -e -r 'add | if length == 0 then error("empty") else .[] | [.sha, (.author.login // ""), (.parents | length), (.parents[1].sha // "")] | @tsv end' 2>/dev/null) \
+              && [ -n "${COMMIT_ROWS}" ]; then
+              RENOVATE_ONLY=true
+              CHECKED_ROWS=0
+              while IFS=$'\t' read -r _sha author parent_count parent2; do
+                CHECKED_ROWS=$((CHECKED_ROWS + 1))
+                if [ "${parent_count}" -eq 1 ]; then
+                  if [ "${author}" != "aerial-synapse[bot]" ]; then
+                    RENOVATE_ONLY=false
+                    break
+                  fi
+                elif [ "${parent_count}" -eq 2 ] && { [ "${author}" = "aerial-synapse[bot]" ] || [ "${author}" = "web-flow" ]; }; then
+                  if [ -z "${parent2}" ] || ! git merge-base --is-ancestor "${parent2}" origin/main 2>/dev/null; then
+                    RENOVATE_ONLY=false
+                    break
+                  fi
+                else
+                  RENOVATE_ONLY=false
+                  break
+                fi
+              done <<< "${COMMIT_ROWS}"
+              if [ "${RENOVATE_ONLY}" = "true" ] && [ "${CHECKED_ROWS}" -gt 0 ]; then
+                echo "Renovate PR with bot-only/clean-main-merge commits detected; skipping RoboRev LLM review gate."
+                exit 0
+              fi
+            fi
           fi
           if [ "${PR_AUTHOR:-}" = "aerial-base-image-bot[bot]" ] && [ "${HEAD_REF:-}" = "chore/bump-oci-base-digests" ]; then
             echo "Automated base-image digest bump PR detected; skipping RoboRev LLM review gate."

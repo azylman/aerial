@@ -260,6 +260,38 @@ func TestBuildRouterService_RoutePREvent(t *testing.T) {
 			wantBuildPrefix: "build-",
 		},
 		{
+			name:            "renovate pr ci_failed creates and routes to new standalone build",
+			ev:              prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 111, Event: "ci_failed", Branch: "renovate/go-mod", TargetID: "channel-dev"},
+			db:              &dbFixture{},
+			wantBuildPrefix: "build-",
+		},
+		{
+			name:            "renovate refs heads pr ci_failed creates and routes to new standalone build",
+			ev:              prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 112, Event: "ci_failed", Branch: "refs/heads/renovate/go-mod", TargetID: "channel-dev"},
+			db:              &dbFixture{},
+			wantBuildPrefix: "build-",
+		},
+		{
+			name: "renovate pr opened stays excluded",
+			ev:   prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 113, Event: "opened", Branch: "renovate/go-mod", TargetID: "thread-123"},
+			db:   thread,
+		},
+		{
+			name: "renovate pr ci_failed with quiet true stays excluded",
+			ev:   prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 114, Event: "ci_failed", Branch: "renovate/go-mod", TargetID: "channel-dev", Quiet: true},
+			db:   &dbFixture{},
+		},
+		{
+			name: "renovate pr ci_failed with empty target id stays excluded",
+			ev:   prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 115, Event: "ci_failed", Branch: "renovate/go-mod"},
+			db:   &dbFixture{},
+		},
+		{
+			name: "dependabot pr ci_failed stays excluded",
+			ev:   prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 116, Event: "ci_failed", Branch: "dependabot/go-mod", TargetID: "channel-dev"},
+			db:   &dbFixture{},
+		},
+		{
 			// An integer chunk id cannot compare against the branch chunk id,
 			// while the PR lookup (no matching rows) still succeeds.
 			name: "branch-based lookup error propagates", ev: prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 107, Event: "opened", Branch: branchChunk},
@@ -354,6 +386,7 @@ func TestBuildRouterService_RouteAttachPR(t *testing.T) {
 		{name: "new build runs on default runner", db: unmatched, req: store.AttachChunkPRRequest{Repo: "aerial", PRNumber: 7, Agent: "agent-alpha"}},
 		{name: "new build caller agent normalized", db: unmatched, req: store.AttachChunkPRRequest{Repo: "aerial", PRNumber: 7, Agent: " Agent-Alpha "}},
 		{name: "unknown chunk id falls through to standalone build", db: chunkIn("b-existing"), req: store.AttachChunkPRRequest{ChunkID: "c-missing", PRNumber: 7, Repo: "aerial"}},
+		{name: "standalone attach uses deterministic repo-pr key", db: unmatched, req: store.AttachChunkPRRequest{Repo: "azylman/aerial", PRNumber: 111}, wantBuildID: "build-pr-aerial-111"},
 		{name: "chunk lookup error propagates", db: &dbFixture{closed: true}, req: store.AttachChunkPRRequest{ChunkID: "c1", PRNumber: 7}, wantErr: true},
 		{name: "pr lookup error propagates", db: &dbFixture{closed: true}, req: store.AttachChunkPRRequest{Repo: "aerial", PRNumber: 7}, wantErr: true},
 	}

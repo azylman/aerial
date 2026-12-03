@@ -555,9 +555,14 @@ func (s *RouterServer) isTrustedRoboRevCommentAuthor(login string) bool {
 	return matchesAnyFold(trimmed, s.currentConfig().GitHubOwner, "github-actions[bot]", "aerial-synapse[bot]")
 }
 
+func isRenovateBranch(branch string) bool {
+	trimmed := strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/")
+	return strings.HasPrefix(trimmed, "renovate/")
+}
+
 func isDependabotBranch(branch string) bool {
 	trimmed := strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/")
-	return strings.HasPrefix(trimmed, "renovate/") || strings.HasPrefix(trimmed, "dependabot/")
+	return isRenovateBranch(trimmed) || strings.HasPrefix(trimmed, "dependabot/")
 }
 
 func isAutomatedDepAuthorForBranch(branch, login string) bool {
