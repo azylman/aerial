@@ -157,7 +157,9 @@ describe('FactoryStepper Component', () => {
     const toggleBtn = screen.getByTestId('toggle-remediation');
     fireEvent.click(toggleBtn);
 
-    expect(screen.getByTestId('remediation-banner')).toBeTruthy();
+    const banner = screen.getByTestId('remediation-banner');
+    expect(banner).toBeTruthy();
+    expect(within(banner).getByRole('heading', { level: 3, name: 'Autonomous Self-Healing Loop' })).toBeTruthy();
 
     fireEvent.click(toggleBtn);
     expect(screen.queryByTestId('remediation-banner')).toBeNull();

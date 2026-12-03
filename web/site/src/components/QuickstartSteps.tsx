@@ -9,6 +9,7 @@ export interface SetupGuideStep {
   checklist?: readonly ReactNode[];
   command?: string;
   notes: readonly ReactNode[];
+  verify?: ReactNode;
 }
 
 export const QUICKSTART_COMMAND =
@@ -38,10 +39,13 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
         <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">
           Fine-grained token
         </a>{' '}
-        with Repository access set to All repositories and Administration (read/write), Contents (read/write), and
-        Metadata (read-only).
+        with <strong>Repository access</strong> set to <strong>All repositories</strong> and{' '}
+        <strong>Administration (read/write)</strong>, <strong>Contents (read/write)</strong>, and{' '}
+        <strong>Metadata (read-only)</strong>.
       </>,
-      'Copy the generated token to provide as GITHUB_PAT when running the bootstrap script.',
+      <>
+        Copy the generated token to provide as <code>GITHUB_PAT</code> when running the bootstrap script.
+      </>,
     ],
     notes: [
       <>
@@ -51,7 +55,9 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
         </a>
         .
       </>,
-      'Credentials are synced into in-cluster Infisical and never written in plaintext to .git/config.',
+      <>
+        Credentials are synced into in-cluster Infisical and never written in plaintext to <code>.git/config</code>.
+      </>,
     ],
   },
   {
@@ -66,15 +72,32 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
         <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">
           Discord Developer Portal
         </a>
-        , create a New Application, and open the Bot tab.
+        , create a <strong>New Application</strong>, and open the <strong>Bot</strong> tab.
       </>,
-      'Click Reset Token and copy the bot token to provide as DISCORD_BOT_TOKEN.',
-      'Under Privileged Gateway Intents, enable Message Content Intent (and Server Members Intent if you use role policies).',
-      'Open OAuth2 → URL Generator, select the bot scope, and grant Send Messages, Read Message History, Create Public Threads, Send Messages in Threads, Manage Threads, Attach Files, and Add Reactions.',
-      'Open the generated invite URL to add the bot to your server, and copy your Discord User ID (with Developer Mode enabled) to add to admin_users in config.yaml once Step 3 creates your config repo.',
+      <>
+        Click <strong>Reset Token</strong> and copy the bot token to provide as <code>DISCORD_BOT_TOKEN</code>.
+      </>,
+      <>
+        Under <strong>Privileged Gateway Intents</strong>, enable <strong>Message Content Intent</strong> (and{' '}
+        <strong>Server Members Intent</strong> if you use role policies).
+      </>,
+      <>
+        Open <strong>OAuth2 → URL Generator</strong>, select the <code>bot</code> scope, and grant{' '}
+        <strong>Send Messages</strong>, <strong>Read Message History</strong>, <strong>Create Public Threads</strong>,{' '}
+        <strong>Send Messages in Threads</strong>, <strong>Manage Threads</strong>, <strong>Attach Files</strong>, and{' '}
+        <strong>Add Reactions</strong>.
+      </>,
+      'Open the generated invite URL to add the bot to your server.',
+      <>
+        Enable <strong>Developer Mode</strong> in Discord and copy your Discord User ID to add to{' '}
+        <code>admin_users</code> in <code>config.yaml</code> after Step 3 creates your config repo.
+      </>,
     ],
     notes: [
-      'Add your Discord User ID to admin_users in your private configuration repository to unlock privileged engineering and cluster commands.',
+      <>
+        Add your Discord User ID to <code>admin_users</code> in your private configuration repository to unlock
+        privileged engineering and cluster commands.
+      </>,
     ],
   },
   {
@@ -97,10 +120,14 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
         before running: installs single-node k3s (with Traefik disabled so NGINX Gateway Fabric handles ingress) and
         the Flux CLI if missing.
       </>,
-      'Generates your private configuration repository, seeds Secret/aerial-bootstrap-secrets, and bootstraps Flux CD.',
+      <>
+        Generates your private configuration repository, seeds <code>Secret/aerial-bootstrap-secrets</code>, and
+        bootstraps Flux CD.
+      </>,
       'In-cluster Infisical and External Secrets Operator initialize automatically, sync credentials, and delete the temporary bootstrap secret.',
       'Waits for the agent execution worker to become ready and launches interactive CLI authentication.',
     ],
+    verify: 'Mention your bot in Discord to confirm it replies.',
   },
 ];
 
@@ -182,6 +209,15 @@ export function QuickstartSteps() {
                   ))}
                 </ul>
               </div>
+
+              {step.verify && (
+                <div className="terminal-notes">
+                  <span className="notes-label">Verify:</span>
+                  <ul className="notes-list">
+                    <li>{step.verify}</li>
+                  </ul>
+                </div>
+              )}
             </div>
           );
         })}

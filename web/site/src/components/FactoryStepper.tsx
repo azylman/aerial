@@ -177,7 +177,7 @@ export function FactoryStepper() {
             {STAGE_ICONS[5]}
           </div>
           <div className="banner-content">
-            <h4 className="banner-title">Autonomous Self-Healing Loop</h4>
+            <h3 className="banner-title">Autonomous Self-Healing Loop</h3>
             <p className="banner-text">
               When CI or the code review panel flags an issue, a webhook wakes a worker with the failure logs to patch
               the branch, re-run checks, and deploy via Flux CD automatically.
