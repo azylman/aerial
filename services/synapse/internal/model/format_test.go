@@ -3,8 +3,10 @@ package model
 import (
 	"errors"
 	"fmt"
-	"reflect"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDedupeTrimmedStrings(t *testing.T) {
@@ -12,9 +14,7 @@ func TestDedupeTrimmedStrings(t *testing.T) {
 	in := []string{" a ", "b", "a", "", "  ", "c", "b "}
 	want := []string{"a", "b", "c"}
 	got := DedupeTrimmedStrings(in)
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("DedupeTrimmedStrings(%v) = %v, want %v", in, got, want)
-	}
+	require.Equal(t, want, got, "DedupeTrimmedStrings(%v)", in)
 }
 
 func TestCleanRepoName(t *testing.T) {
@@ -31,9 +31,7 @@ func TestCleanRepoName(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.in, func(t *testing.T) {
 			t.Parallel()
-			if got := CleanRepoName(tc.in); got != tc.clean {
-				t.Fatalf("CleanRepoName(%q) = %q, want %q", tc.in, got, tc.clean)
-			}
+			require.Equal(t, tc.clean, CleanRepoName(tc.in), "CleanRepoName(%q)", tc.in)
 		})
 	}
 }
@@ -61,18 +59,10 @@ func TestDiscordValidationHelpers(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.id, func(t *testing.T) {
 			t.Parallel()
-			if got := NormalizeDiscordTargetID(tc.id); got != tc.norm {
-				t.Errorf("NormalizeDiscordTargetID(%q) = %q, want %q", tc.id, got, tc.norm)
-			}
-			if got := IsHeadlessSessionKey(tc.id); got != tc.isHeadless {
-				t.Errorf("IsHeadlessSessionKey(%q) = %v, want %v", tc.id, got, tc.isHeadless)
-			}
-			if got := IsValidDiscordSnowflake(tc.id); got != tc.isSnowflake {
-				t.Errorf("IsValidDiscordSnowflake(%q) = %v, want %v", tc.id, got, tc.isSnowflake)
-			}
-			if got := IsValidDiscordChannel(tc.id); got != tc.isChannel {
-				t.Errorf("IsValidDiscordChannel(%q) = %v, want %v", tc.id, got, tc.isChannel)
-			}
+			assert.Equal(t, tc.norm, NormalizeDiscordTargetID(tc.id), "NormalizeDiscordTargetID(%q)", tc.id)
+			assert.Equal(t, tc.isHeadless, IsHeadlessSessionKey(tc.id), "IsHeadlessSessionKey(%q)", tc.id)
+			assert.Equal(t, tc.isSnowflake, IsValidDiscordSnowflake(tc.id), "IsValidDiscordSnowflake(%q)", tc.id)
+			assert.Equal(t, tc.isChannel, IsValidDiscordChannel(tc.id), "IsValidDiscordChannel(%q)", tc.id)
 		})
 	}
 }
@@ -92,9 +82,7 @@ func TestIs4xxClientError(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(fmt.Sprint(tc.err), func(t *testing.T) {
 			t.Parallel()
-			if got := Is4xxClientError(tc.err); got != tc.want {
-				t.Fatalf("Is4xxClientError(%v) = %v, want %v", tc.err, got, tc.want)
-			}
+			require.Equal(t, tc.want, Is4xxClientError(tc.err), "Is4xxClientError(%v)", tc.err)
 		})
 	}
 }
@@ -103,7 +91,7 @@ func TestRandomNonce(t *testing.T) {
 	t.Parallel()
 	n1 := RandomNonce()
 	n2 := RandomNonce()
-	if n1 == "" || n2 == "" || n1 == n2 {
-		t.Fatalf("RandomNonce() returned non-unique or empty nonces: n1=%q, n2=%q", n1, n2)
-	}
+	require.NotEmpty(t, n1, "RandomNonce()")
+	require.NotEmpty(t, n2, "RandomNonce()")
+	require.NotEqual(t, n1, n2, "RandomNonce() returned non-unique nonces")
 }

@@ -15,6 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/synapse/internal/kube"
@@ -54,9 +57,7 @@ func TestKustomizationRequestHandled(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := KustomizationRequestHandled(tc.requestedAt, tc.lastHandled); got != tc.want {
-				t.Errorf("KustomizationRequestHandled(%q, %q) = %v, want %v", tc.requestedAt, tc.lastHandled, got, tc.want)
-			}
+			assert.Equal(t, tc.want, KustomizationRequestHandled(tc.requestedAt, tc.lastHandled), "KustomizationRequestHandled(%q, %q)", tc.requestedAt, tc.lastHandled)
 		})
 	}
 }
@@ -82,9 +83,9 @@ func TestKustomizationReady(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ready, failed, reason := KustomizationReady(tc.conditions)
-			if ready != tc.wantReady || failed != tc.wantFailed || reason != tc.wantReason {
-				t.Errorf("KustomizationReady() = (%v, %v, %q), want (%v, %v, %q)", ready, failed, reason, tc.wantReady, tc.wantFailed, tc.wantReason)
-			}
+			assert.Equal(t, tc.wantReady, ready, "KustomizationReady() ready")
+			assert.Equal(t, tc.wantFailed, failed, "KustomizationReady() failed")
+			assert.Equal(t, tc.wantReason, reason, "KustomizationReady() reason")
 		})
 	}
 }
@@ -112,9 +113,7 @@ func TestKustomizationRequestAction(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := KustomizationRequestAction(recorded, tc.obs); got != tc.want {
-				t.Errorf("KustomizationRequestAction() = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, KustomizationRequestAction(recorded, tc.obs), "KustomizationRequestAction()")
 		})
 	}
 }
@@ -137,9 +136,7 @@ func TestIsDeploySuccessPending(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsDeploySuccessPending(tc.meta); got != tc.want {
-				t.Errorf("IsDeploySuccessPending() = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, IsDeploySuccessPending(tc.meta), "IsDeploySuccessPending()")
 		})
 	}
 }
@@ -152,13 +149,10 @@ func TestNewKustomizationRequests(t *testing.T) {
 		{Namespace: "flux-system", Name: "agent-gamma-core"},
 	}
 	reqs := NewKustomizationRequests(refs, now)
-	if len(reqs) != 2 {
-		t.Fatalf("NewKustomizationRequests() returned %d items, want 2", len(reqs))
-	}
+	require.Len(t, reqs, 2, "NewKustomizationRequests() returned %d items, want 2", len(reqs))
 	wantAt := now.Format(time.RFC3339Nano)
-	if reqs["aerial-core"].RequestedAt != wantAt || reqs["aerial-core"].Namespace != "flux-system" {
-		t.Errorf("aerial-core request = %+v, want requestedAt %s", reqs["aerial-core"], wantAt)
-	}
+	assert.Equal(t, wantAt, reqs["aerial-core"].RequestedAt, "aerial-core request")
+	assert.Equal(t, "flux-system", reqs["aerial-core"].Namespace, "aerial-core request")
 }
 
 func TestTrackedRollout(t *testing.T) {
@@ -184,12 +178,9 @@ func TestTrackedRollout(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			req, ok := tc.tr.PendingRequest(tc.ref)
-			if req.RequestedAt != tc.wantRequest || ok != (tc.wantRequest != "") {
-				t.Errorf("PendingRequest() = (%+v, %v), want requestedAt %q", req, ok, tc.wantRequest)
-			}
-			if got := tc.tr.HasPending(); got != tc.wantHasPending {
-				t.Errorf("HasPending() = %v, want %v", got, tc.wantHasPending)
-			}
+			assert.Equal(t, tc.wantRequest, req.RequestedAt, "PendingRequest() = (%+v, %v)", req, ok)
+			assert.Equal(t, tc.wantRequest != "", ok, "PendingRequest() = (%+v, %v)", req, ok)
+			assert.Equal(t, tc.wantHasPending, tc.tr.HasPending(), "HasPending()")
 		})
 	}
 }
@@ -198,22 +189,20 @@ func TestGitHistoryCache(t *testing.T) {
 	t.Parallel()
 	cache := &GitHistoryCache{}
 
-	if _, ok := cache.CommitTime("c1"); ok {
-		t.Errorf("expected miss on CommitTime")
-	}
+	_, ok := cache.CommitTime("c1")
+	assert.False(t, ok, "expected miss on CommitTime")
 	now := time.Now().UTC()
 	cache.StoreCommitTime("c1", now)
-	if at, ok := cache.CommitTime("c1"); !ok || !at.Equal(now) {
-		t.Errorf("expected hit on CommitTime = (%v, %v)", at, ok)
-	}
+	at, ok := cache.CommitTime("c1")
+	assert.True(t, ok, "expected hit on CommitTime")
+	assert.True(t, at.Equal(now), "expected hit on CommitTime = (%v, %v)", at, ok)
 
-	if _, ok := cache.IncludesVerdict("v1"); ok {
-		t.Errorf("expected miss on IncludesVerdict")
-	}
+	_, ok = cache.IncludesVerdict("v1")
+	assert.False(t, ok, "expected miss on IncludesVerdict")
 	cache.StoreIncludesVerdict("v1", true)
-	if v, ok := cache.IncludesVerdict("v1"); !ok || !v {
-		t.Errorf("expected hit on IncludesVerdict = (%v, %v)", v, ok)
-	}
+	v, ok := cache.IncludesVerdict("v1")
+	assert.True(t, ok, "expected hit on IncludesVerdict")
+	assert.True(t, v, "expected hit on IncludesVerdict = (%v, %v)", v, ok)
 }
 
 type kubeRoute struct {
@@ -499,12 +488,8 @@ func TestKubeWatcherRun(t *testing.T) {
 
 			NewKubeWatcher(client, sink, tc.source, time.Millisecond).Run(ctx)
 
-			if !slices.Equal(fixture.requests, tc.wantRequests) {
-				t.Errorf("requests = %v, want %v", fixture.requests, tc.wantRequests)
-			}
-			if !slices.Equal(sink.events, tc.wantEvents) {
-				t.Errorf("events = %q, want %q", sink.events, tc.wantEvents)
-			}
+			assert.True(t, slices.Equal(fixture.requests, tc.wantRequests), "requests")
+			assert.True(t, slices.Equal(sink.events, tc.wantEvents), "events")
 		})
 	}
 }
@@ -522,9 +507,7 @@ func TestKubeWatchSourceString(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.source.String(); got != tc.want {
-				t.Errorf("String() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, tc.source.String(), "String()")
 		})
 	}
 }
@@ -561,12 +544,8 @@ func TestRunRolloutRechecks(t *testing.T) {
 
 			RunRolloutRechecks(t.Context(), client, sink, ticks)
 
-			if got := fixture.requests; !slices.Equal(got, tc.wantRequests) {
-				t.Errorf("requests = %v, want %v", got, tc.wantRequests)
-			}
-			if !slices.Equal(sink.events, tc.wantEvents) {
-				t.Errorf("events = %q, want %q", sink.events, tc.wantEvents)
-			}
+			assert.True(t, slices.Equal(fixture.requests, tc.wantRequests), "requests")
+			assert.True(t, slices.Equal(sink.events, tc.wantEvents), "events")
 		})
 	}
 }
@@ -588,9 +567,7 @@ func TestRunRolloutRechecksRateLimit(t *testing.T) {
 
 	// Since tick 1 encountered a 1-hour rate limit, ticks 2 and 3 must be skipped.
 	// Only 1 pending check should have been attempted.
-	if len(sink.events) != 1 {
-		t.Fatalf("expected exactly 1 event (the initial check), got %d: %v", len(sink.events), sink.events)
-	}
+	require.Len(t, sink.events, 1, "expected exactly 1 event (the initial check), got %d: %v", len(sink.events), sink.events)
 }
 
 type rateLimitSource struct {
@@ -635,13 +612,9 @@ func TestKubeWatcherRunRateLimit(t *testing.T) {
 
 	src.mu.Lock()
 	defer src.mu.Unlock()
-	if len(src.times) < 2 {
-		t.Fatalf("expected at least 2 list calls, got %d", len(src.times))
-	}
+	require.GreaterOrEqual(t, len(src.times), 2, "expected at least 2 list calls")
 	gap := src.times[1].Sub(src.times[0])
-	if gap < 35*time.Millisecond {
-		t.Fatalf("gap between calls = %v, want at least %v", gap, 35*time.Millisecond)
-	}
+	require.GreaterOrEqual(t, gap, 35*time.Millisecond, "gap between calls")
 }
 
 func TestStartWatcher(t *testing.T) {
@@ -677,7 +650,7 @@ func TestStartWatcher(t *testing.T) {
 		select {
 		case <-listed:
 		case <-time.After(2 * time.Second):
-			t.Fatalf("timed out waiting for watcher list")
+			require.FailNow(t, "timed out waiting for watcher list")
 		}
 	}
 	stopRunning()

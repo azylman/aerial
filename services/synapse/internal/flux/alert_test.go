@@ -5,6 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/synapse/internal/model"
 )
@@ -285,30 +288,14 @@ func translateFluxAlertKustomizationCases(now time.Time) []translateFluxAlertCas
 
 func assertTranslatedDeployEvent(t *testing.T, tc translateFluxAlertCase, got model.DeployEvent) {
 	t.Helper()
-	if got.Event != tc.wantEvent {
-		t.Errorf("Event = %q, want %q", got.Event, tc.wantEvent)
-	}
-	if got.Status != tc.wantStatus {
-		t.Errorf("Status = %q, want %q", got.Status, tc.wantStatus)
-	}
-	if got.JobName != tc.wantJob {
-		t.Errorf("JobName = %q, want %q", got.JobName, tc.wantJob)
-	}
-	if got.Repo != tc.wantRepo {
-		t.Errorf("Repo = %q, want %q", got.Repo, tc.wantRepo)
-	}
-	if got.CommitSHA != tc.wantSHA {
-		t.Errorf("CommitSHA = %q, want %q", got.CommitSHA, tc.wantSHA)
-	}
-	if got.Details != tc.wantDetail {
-		t.Errorf("Details = %q, want %q", got.Details, tc.wantDetail)
-	}
-	if got.SourceKind != tc.wantKind {
-		t.Errorf("SourceKind = %q, want %q", got.SourceKind, tc.wantKind)
-	}
-	if got.Timestamp.IsZero() {
-		t.Errorf("Timestamp is zero, expected set timestamp")
-	}
+	assert.Equal(t, tc.wantEvent, got.Event, "Event")
+	assert.Equal(t, tc.wantStatus, got.Status, "Status")
+	assert.Equal(t, tc.wantJob, got.JobName, "JobName")
+	assert.Equal(t, tc.wantRepo, got.Repo, "Repo")
+	assert.Equal(t, tc.wantSHA, got.CommitSHA, "CommitSHA")
+	assert.Equal(t, tc.wantDetail, got.Details, "Details")
+	assert.Equal(t, tc.wantKind, got.SourceKind, "SourceKind")
+	assert.False(t, got.Timestamp.IsZero(), "Timestamp is zero, expected set timestamp")
 }
 
 func TestTranslateFluxAlertToDeployEvent(t *testing.T) {
@@ -320,9 +307,7 @@ func TestTranslateFluxAlertToDeployEvent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, ok := TranslateFluxAlertToDeployEvent(tc.alert)
-			if ok != tc.wantOK {
-				t.Fatalf("TranslateFluxAlertToDeployEvent() ok = %v, wantOK = %v", ok, tc.wantOK)
-			}
+			require.Equal(t, tc.wantOK, ok, "TranslateFluxAlertToDeployEvent() ok")
 			if tc.wantOK {
 				assertTranslatedDeployEvent(t, tc, got)
 			}
@@ -335,9 +320,8 @@ func TestTranslateFluxAlertToDeployEvent(t *testing.T) {
 		Reason:         "NewArtifact",
 	}
 	evt, ok := TranslateFluxAlertToDeployEvent(zeroAlert)
-	if !ok || evt.Timestamp.IsZero() {
-		t.Errorf("expected ok=true and non-zero timestamp for zero-time alert")
-	}
+	assert.True(t, ok, "expected ok=true and non-zero timestamp for zero-time alert")
+	assert.False(t, evt.Timestamp.IsZero(), "expected ok=true and non-zero timestamp for zero-time alert")
 }
 
 func TestAlertPayloadRepoAndResolveFluxRepo(t *testing.T) {
@@ -377,13 +361,9 @@ func TestAlertPayloadRepoAndResolveFluxRepo(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gotP := AlertPayloadRepo(tc.alert)
-			if gotP != tc.wantP {
-				t.Errorf("AlertPayloadRepo() = %q, want %q", gotP, tc.wantP)
-			}
+			assert.Equal(t, tc.wantP, gotP, "AlertPayloadRepo()")
 			gotRepo := ResolveFluxRepo(tc.alert)
-			if gotRepo != tc.wantRepo {
-				t.Errorf("ResolveFluxRepo() = %q, want %q", gotRepo, tc.wantRepo)
-			}
+			assert.Equal(t, tc.wantRepo, gotRepo, "ResolveFluxRepo()")
 		})
 	}
 }
@@ -392,12 +372,10 @@ func TestIsFluxFailureReason(t *testing.T) {
 	t.Parallel()
 	failures := []string{"ReconciliationFailed", "HealthCheckFailed", "BuildFailed", "ArtifactFailed", "ValidationFailed"}
 	for _, reason := range failures {
-		if !IsFluxFailureReason(reason) {
-			t.Errorf("expected IsFluxFailureReason(%q) = true", reason)
-		}
+		assert.True(t, IsFluxFailureReason(reason), "expected IsFluxFailureReason(%q) = true", reason)
 	}
-	if IsFluxFailureReason("Progressing") || IsFluxFailureReason("ReconciliationSucceeded") || IsFluxFailureReason("") {
-		t.Errorf("expected IsFluxFailureReason to return false for non-failures")
+	for _, reason := range []string{"Progressing", "ReconciliationSucceeded", ""} {
+		assert.False(t, IsFluxFailureReason(reason), "expected IsFluxFailureReason to return false for non-failures")
 	}
 }
 
@@ -419,9 +397,7 @@ func TestImageTag(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ImageTag(tc.image); got != tc.want {
-				t.Errorf("ImageTag(%q) = %q, want %q", tc.image, got, tc.want)
-			}
+			assert.Equal(t, tc.want, ImageTag(tc.image), "ImageTag(%q)", tc.image)
 		})
 	}
 }
@@ -456,9 +432,7 @@ func TestLinkManagedWorkloads(t *testing.T) {
 			for _, m := range tc.workloads[tc.cluster].ManagedWorkloads {
 				got = append(got, m.Name)
 			}
-			if !slices.Equal(got, tc.wantManaged) {
-				t.Errorf("managed = %v, want %v", got, tc.wantManaged)
-			}
+			assert.True(t, slices.Equal(got, tc.wantManaged), "managed")
 		})
 	}
 }
@@ -482,9 +456,7 @@ func TestReloadsOn(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ReloadsOn(tc.w, tc.cm); got != tc.want {
-				t.Errorf("ReloadsOn(%q) = %v, want %v", tc.cm, got, tc.want)
-			}
+			assert.Equal(t, tc.want, ReloadsOn(tc.w, tc.cm), "ReloadsOn(%q)", tc.cm)
 		})
 	}
 }
@@ -573,9 +545,9 @@ func TestWorkloadRolloutComplete(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			done, failed, reason := WorkloadRolloutComplete(tc.workload)
-			if done != tc.wantDone || failed != tc.wantFailed || reason != tc.wantReason {
-				t.Errorf("WorkloadRolloutComplete() = (%v, %v, %q), want (%v, %v, %q)", done, failed, reason, tc.wantDone, tc.wantFailed, tc.wantReason)
-			}
+			assert.Equal(t, tc.wantDone, done, "WorkloadRolloutComplete() done")
+			assert.Equal(t, tc.wantFailed, failed, "WorkloadRolloutComplete() failed")
+			assert.Equal(t, tc.wantReason, reason, "WorkloadRolloutComplete() reason")
 		})
 	}
 }
@@ -682,9 +654,9 @@ func TestPRRolloutStatus(t *testing.T) {
 				Since:           since,
 				Now:             tc.now,
 			})
-			if done != tc.wantDone || failed != tc.wantFailed || reason != tc.wantReason {
-				t.Errorf("PRRolloutStatus() = (%v, %v, %q), want (%v, %v, %q)", done, failed, reason, tc.wantDone, tc.wantFailed, tc.wantReason)
-			}
+			assert.Equal(t, tc.wantDone, done, "PRRolloutStatus() done")
+			assert.Equal(t, tc.wantFailed, failed, "PRRolloutStatus() failed")
+			assert.Equal(t, tc.wantReason, reason, "PRRolloutStatus() reason")
 		})
 	}
 }
@@ -708,9 +680,7 @@ func TestImageServiceCandidates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := ImageServiceCandidates(tc.image)
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("ImageServiceCandidates(%q) = %v, want %v", tc.image, got, tc.want)
-			}
+			assert.True(t, slices.Equal(got, tc.want), "ImageServiceCandidates(%q)", tc.image)
 		})
 	}
 }
@@ -804,9 +774,7 @@ func TestReadyForCommitServices(t *testing.T) {
 				Since:           since,
 				Now:             rolloutClock(10, 5, 0),
 			})
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("ReadyForCommitServices() = %v, want %v", got, tc.want)
-			}
+			assert.True(t, slices.Equal(got, tc.want), "ReadyForCommitServices()")
 		})
 	}
 }
@@ -862,9 +830,7 @@ func TestServiceJobs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := ServiceJobs(tc.jobs, tc.requests)
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("ServiceJobs() = %v, want %v", got, tc.want)
-			}
+			assert.True(t, slices.Equal(got, tc.want), "ServiceJobs()")
 		})
 	}
 }
@@ -964,9 +930,7 @@ func TestWorkloadMatchesJobs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := WorkloadMatchesJobs(tc.workload, tc.expectedJobs)
-			if got != tc.want {
-				t.Errorf("WorkloadMatchesJobs() = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "WorkloadMatchesJobs()")
 		})
 	}
 }
@@ -1084,9 +1048,7 @@ func TestCandidateDescendantTags(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := CandidateDescendantTags(tc.workloads, tc.commitSHA, tc.expectedJobs)
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("CandidateDescendantTags() = %v, want %v", got, tc.want)
-			}
+			assert.True(t, slices.Equal(got, tc.want), "CandidateDescendantTags()")
 		})
 	}
 }

@@ -3,17 +3,19 @@ package alerts
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/synapse/internal/model"
 )
+
+const errDomain = "synapse.alerts"
 
 // EventWebhookRequest represents an inbound generic event trigger webhook payload.
 type EventWebhookRequest struct {
@@ -57,7 +59,7 @@ func EvaluateEventTriggers(ctx context.Context, bus pubsub.Bus, source, eventTyp
 		return nil
 	}
 	if bus == nil {
-		return errors.New("event bus not initialized")
+		return oops.In(errDomain).New("event bus not initialized")
 	}
 
 	ev := pubsub.ExternalEvent{

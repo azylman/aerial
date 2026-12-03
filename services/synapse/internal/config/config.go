@@ -2,13 +2,13 @@ package config
 
 import (
 	"errors"
-	"fmt"
 	"log"
 	"net"
 	"os"
 	"slices"
 	"strings"
 
+	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/pkg/discordutil"
@@ -17,6 +17,8 @@ import (
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/synapse/internal/model"
 )
+
+const errDomain = "synapse.config"
 
 // BotConfig holds configuration for one Discord bot managed by synapse.
 type BotConfig struct {
@@ -155,7 +157,7 @@ func LoadConfigStrict(configPath string) (Config, error) {
 		return Config{}, err
 	}
 	if v, ok := NormalizeGitHubCredential(fileCfg.GitHubCredential); !ok {
-		return Config{}, fmt.Errorf("github_credential %q is not app or pat", v)
+		return Config{}, oops.In(errDomain).Errorf("github_credential %q is not app or pat", v)
 	}
 	cfg := buildConfig(fileCfg)
 	if err := ValidateRequired(&cfg); err != nil {
@@ -348,10 +350,10 @@ func readRouterYAML(configPath string) (RouterYAMLConfig, error) {
 	}
 	data, err := os.ReadFile(targetPath)
 	if err != nil {
-		return fileCfg, fmt.Errorf("failed to read yaml config at %s: %w", targetPath, err)
+		return fileCfg, oops.In(errDomain).Wrapf(err, "failed to read yaml config at %s", targetPath)
 	}
 	if err := yaml.Unmarshal(data, &fileCfg); err != nil {
-		return fileCfg, fmt.Errorf("failed to parse yaml config at %s: %w", targetPath, err)
+		return fileCfg, oops.In(errDomain).Wrapf(err, "failed to parse yaml config at %s", targetPath)
 	}
 	return fileCfg, nil
 }

@@ -8,11 +8,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/services/synapse/internal/model"
@@ -56,26 +58,18 @@ func newMockKubeServer(routes map[string]kubeRoute) *httptest.Server {
 func TestClientConfig(t *testing.T) {
 	t.Parallel()
 	c1 := NewClient(nil)
-	if c1.httpClient == nil {
-		t.Errorf("expected default httpClient")
-	}
+	assert.NotNil(t, c1.httpClient, "expected default httpClient")
 	c1.SetRetryConfig(100*time.Millisecond, 3)
-	if c1.RetryDelay() != 100*time.Millisecond {
-		t.Errorf("RetryDelay() = %v, want 100ms", c1.RetryDelay())
-	}
+	assert.Equal(t, 100*time.Millisecond, c1.RetryDelay(), "RetryDelay()")
 	c1.SetKubeConfig("http://localhost:8080/", "test-token")
-	if c1.APIServer() != "http://localhost:8080" {
-		t.Errorf("APIServer() = %q, want http://localhost:8080", c1.APIServer())
-	}
+	assert.Equal(t, "http://localhost:8080", c1.APIServer(), "APIServer()")
 }
 
 func TestClient_getKubeToken(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	tokenFile := filepath.Join(dir, "token")
-	if err := os.WriteFile(tokenFile, []byte("  mounted-token\n"), 0o600); err != nil {
-		t.Fatalf("write token: %v", err)
-	}
+	require.NoError(t, os.WriteFile(tokenFile, []byte("  mounted-token\n"), 0o600), "write token")
 
 	tests := []struct {
 		name          string
@@ -94,9 +88,7 @@ func TestClient_getKubeToken(t *testing.T) {
 			c := NewClient(nil)
 			c.tokenSource = k8sauth.NewTokenSource(tc.tokenPath, nil)
 			c.SetKubeConfig("http://kube.test", tc.explicitToken)
-			if got := c.getKubeToken(); got != tc.want {
-				t.Errorf("getKubeToken() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, c.getKubeToken(), "getKubeToken()")
 		})
 	}
 }
@@ -124,18 +116,11 @@ func TestClient_SetKubeConfigAPIClient(t *testing.T) {
 			base.Timeout = 9 * time.Second
 			c := NewClient(base)
 			c.SetKubeConfig(tc.apiServer, "tok")
-			if c.APIServer() != tc.wantAPIServer {
-				t.Errorf("APIServer() = %q, want %q", c.APIServer(), tc.wantAPIServer)
-			}
-			if (c.apiClient == c.httpClient) != tc.wantBaseClient {
-				t.Errorf("apiClient is base = %v, want %v", c.apiClient == c.httpClient, tc.wantBaseClient)
-			}
-			if c.apiClient.Timeout != 9*time.Second {
-				t.Errorf("apiClient.Timeout = %v, want 9s", c.apiClient.Timeout)
-			}
-			if _, ok := c.apiClient.Transport.(*http.Transport); ok != tc.wantDedicatedTr {
-				t.Errorf("dedicated transport = %v, want %v", ok, tc.wantDedicatedTr)
-			}
+			assert.Equal(t, tc.wantAPIServer, c.APIServer(), "APIServer()")
+			assert.Equal(t, tc.wantBaseClient, (c.apiClient == c.httpClient), "apiClient is base")
+			assert.Equal(t, 9*time.Second, c.apiClient.Timeout, "apiClient.Timeout")
+			_, ok := c.apiClient.Transport.(*http.Transport)
+			assert.Equal(t, tc.wantDedicatedTr, ok, "dedicated transport")
 		})
 	}
 }
@@ -168,11 +153,10 @@ func errText(err error) string {
 
 func checkKubeErr(t *testing.T, err error, wantErr string) {
 	t.Helper()
-	if wantErr == "" && err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if wantErr != "" && !strings.Contains(errText(err), wantErr) {
-		t.Fatalf("error = %v, want containing %q", err, wantErr)
+	if wantErr == "" {
+		require.NoError(t, err)
+	} else {
+		require.Contains(t, errText(err), wantErr, "error")
 	}
 }
 
@@ -212,9 +196,7 @@ func TestClient_KubeJSON(t *testing.T) {
 			t.Parallel()
 			got, err := newKubeRouteClient(t, tc.routes, tc.down).KubeJSON(context.Background(), http.MethodGet, "/test", "", nil)
 			checkKubeErr(t, err, tc.wantErr)
-			if string(got) != tc.want {
-				t.Errorf("KubeJSON() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, string(got), "KubeJSON()")
 		})
 	}
 }
@@ -231,9 +213,7 @@ func TestTruncateKubeBody(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := truncateKubeBody([]byte(tc.in)); got != tc.want {
-				t.Errorf("truncateKubeBody() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, truncateKubeBody([]byte(tc.in)), "truncateKubeBody()")
 		})
 	}
 }
@@ -253,9 +233,7 @@ func TestCompareKustomizationRefs(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := compareKustomizationRefs(tc.a, tc.b); got != tc.want {
-				t.Errorf("compareKustomizationRefs() = %d, want %d", got, tc.want)
-			}
+			assert.Equal(t, tc.want, compareKustomizationRefs(tc.a, tc.b), "compareKustomizationRefs()")
 		})
 	}
 }
@@ -273,9 +251,7 @@ func TestCleanRevisionSHA(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := CleanRevisionSHA(tc.rev); got != tc.want {
-				t.Errorf("CleanRevisionSHA(%q) = %q, want %q", tc.rev, got, tc.want)
-			}
+			assert.Equal(t, tc.want, CleanRevisionSHA(tc.rev), "CleanRevisionSHA(%q)", tc.rev)
 		})
 	}
 }
@@ -298,9 +274,7 @@ func TestKustomizationsForImages(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := KustomizationsForImages(tc.workloads, tc.images); !slices.Equal(got, tc.want) {
-				t.Errorf("KustomizationsForImages() = %v, want %v", got, tc.want)
-			}
+			assert.True(t, slices.Equal(KustomizationsForImages(tc.workloads, tc.images), tc.want), "KustomizationsForImages()")
 		})
 	}
 }
@@ -328,9 +302,7 @@ func TestDecodeWorkloadRollouts(t *testing.T) {
 			t.Parallel()
 			got, err := DecodeWorkloadRollouts(tc.kind, []byte(tc.body))
 			checkKubeErr(t, err, tc.wantErr)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("DecodeWorkloadRollouts() = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "DecodeWorkloadRollouts()")
 		})
 	}
 }
@@ -354,9 +326,7 @@ func TestDecodeWorkloadImageRefs(t *testing.T) {
 			t.Parallel()
 			got, err := DecodeWorkloadImageRefs([]byte(tc.body))
 			checkKubeErr(t, err, tc.wantErr)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("DecodeWorkloadImageRefs() = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "DecodeWorkloadImageRefs()")
 		})
 	}
 }
@@ -383,9 +353,7 @@ func TestClient_ListKustomizationConfigMaps(t *testing.T) {
 			t.Parallel()
 			got, err := newKubeRouteClient(t, tc.routes, false).ListKustomizationConfigMaps(context.Background(), ref)
 			checkKubeErr(t, err, tc.wantErr)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("ListKustomizationConfigMaps() = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "ListKustomizationConfigMaps()")
 		})
 	}
 }
@@ -419,9 +387,7 @@ func TestClient_ListKustomizationWorkloads(t *testing.T) {
 			for _, w := range got {
 				names = append(names, w.Kind+" "+w.Namespace+"/"+w.Name)
 			}
-			if !slices.Equal(names, tc.want) {
-				t.Errorf("ListKustomizationWorkloads() = %v, want %v", names, tc.want)
-			}
+			assert.True(t, slices.Equal(names, tc.want), "ListKustomizationWorkloads()")
 		})
 	}
 }
@@ -444,9 +410,7 @@ func TestClient_ListFluxWorkloadsVersion(t *testing.T) {
 			t.Parallel()
 			got, err := newKubeRouteClient(t, tc.routes, false).ListFluxWorkloadsVersion(context.Background(), "/apis/apps/v1/deployments")
 			checkKubeErr(t, err, tc.wantErr)
-			if got != tc.want {
-				t.Errorf("ListFluxWorkloadsVersion() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "ListFluxWorkloadsVersion()")
 		})
 	}
 }
@@ -469,9 +433,7 @@ func TestClient_ListWorkloadImages(t *testing.T) {
 			t.Parallel()
 			got, err := newKubeRouteClient(t, tc.routes, false).ListWorkloadImages(context.Background())
 			checkKubeErr(t, err, tc.wantErr)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("ListWorkloadImages() = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "ListWorkloadImages()")
 		})
 	}
 }
@@ -511,9 +473,7 @@ func TestClient_DiscoverImageKustomizations(t *testing.T) {
 			t.Parallel()
 			got, err := newKubeRouteClient(t, tc.routes, false).DiscoverImageKustomizations(context.Background(), tc.images)
 			checkKubeErr(t, err, tc.wantErr)
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("DiscoverImageKustomizations() = %v, want %v", got, tc.want)
-			}
+			assert.True(t, slices.Equal(got, tc.want), "DiscoverImageKustomizations()")
 		})
 	}
 }
@@ -537,9 +497,8 @@ func TestClient_ListKustomizations(t *testing.T) {
 			t.Parallel()
 			got, rv, err := newKubeRouteClient(t, tc.routes, false).ListKustomizations(context.Background(), "flux-system")
 			checkKubeErr(t, err, tc.wantErr)
-			if rv != tc.wantRV || len(got) != tc.wantLen {
-				t.Errorf("ListKustomizations() = (%+v, %q), want %d items at %q", got, rv, tc.wantLen, tc.wantRV)
-			}
+			assert.Equal(t, tc.wantRV, rv, "ListKustomizations() resourceVersion")
+			assert.Len(t, got, tc.wantLen, "ListKustomizations() items")
 		})
 	}
 }
@@ -569,12 +528,8 @@ func TestClient_WatchKustomizations(t *testing.T) {
 			}
 			defer stream.Close()
 			body, err := io.ReadAll(stream)
-			if err != nil {
-				t.Fatalf("read stream: %v", err)
-			}
-			if string(body) != tc.wantBody {
-				t.Errorf("stream = %q, want %q", body, tc.wantBody)
-			}
+			require.NoError(t, err, "read stream")
+			assert.Equal(t, tc.wantBody, string(body), "stream")
 		})
 	}
 }
@@ -600,12 +555,8 @@ func TestClient_WatchFluxWorkloads(t *testing.T) {
 			}
 			defer stream.Close()
 			body, err := io.ReadAll(stream)
-			if err != nil {
-				t.Fatalf("read stream: %v", err)
-			}
-			if string(body) != tc.wantBody {
-				t.Errorf("stream = %q, want %q", body, tc.wantBody)
-			}
+			require.NoError(t, err, "read stream")
+			assert.Equal(t, tc.wantBody, string(body), "stream")
 		})
 	}
 }
@@ -642,9 +593,7 @@ func TestClient_ResolveFluxSourceRepo(t *testing.T) {
 			t.Parallel()
 			got, err := newKubeRouteClient(t, tc.routes, false).ResolveFluxSourceRepo(context.Background(), tc.obj)
 			checkKubeErr(t, err, tc.wantErr)
-			if got != tc.want {
-				t.Errorf("ResolveFluxSourceRepo() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "ResolveFluxSourceRepo()")
 		})
 	}
 }
@@ -678,9 +627,7 @@ func TestClient_DiscoverRepoKustomizations(t *testing.T) {
 			t.Parallel()
 			got, err := newKubeRouteClient(t, tc.routes, false).DiscoverRepoKustomizations(context.Background(), tc.repo)
 			checkKubeErr(t, err, tc.wantErr)
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("DiscoverRepoKustomizations() = %v, want %v", got, tc.want)
-			}
+			assert.True(t, slices.Equal(got, tc.want), "DiscoverRepoKustomizations()")
 		})
 	}
 }
@@ -705,9 +652,7 @@ func TestGitRepoSlug(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := GitRepoSlug(tc.url); got != tc.want {
-				t.Errorf("GitRepoSlug(%q) = %q, want %q", tc.url, got, tc.want)
-			}
+			assert.Equal(t, tc.want, GitRepoSlug(tc.url), "GitRepoSlug(%q)", tc.url)
 		})
 	}
 }

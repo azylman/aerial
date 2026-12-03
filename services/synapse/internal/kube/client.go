@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -13,11 +12,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/k8sclient"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/synapse/internal/model"
 )
+
+const errDomain = "synapse.kube"
 
 const (
 	fieldMetadata                      = "metadata"
@@ -130,7 +133,7 @@ func (c *Client) getKubeToken() string {
 // KubeJSON performs a raw kube API request and returns the response body, failing on non-2xx statuses.
 func (c *Client) KubeJSON(ctx context.Context, method, path, contentType string, body []byte) ([]byte, error) {
 	if c.kubeAPIServer == "" {
-		return nil, errors.New("kube api server not configured")
+		return nil, oops.In(errDomain).New("kube api server not configured")
 	}
 	return k8sclient.DoJSON(ctx, c.apiClient, method, c.kubeAPIServer+path, contentType, c.getKubeToken(), body, 64<<20)
 }
@@ -170,11 +173,11 @@ func compareKustomizationRefs(a, b model.FluxKustomizationRef) int {
 func (c *Client) ListKustomizationConfigMaps(ctx context.Context, ref model.FluxKustomizationRef) ([]model.ConfigMapChange, error) {
 	body, err := c.KubeJSON(ctx, http.MethodGet, "/api/v1/configmaps?"+kustomizationSelector(ref).Encode(), "", nil)
 	if err != nil {
-		return nil, fmt.Errorf("list %s configmaps: %w", ref.Name, err)
+		return nil, oops.In(errDomain).Wrapf(err, "list %s configmaps", ref.Name)
 	}
 	changes, err := DecodeConfigMapChanges(body)
 	if err != nil {
-		return nil, fmt.Errorf("decode %s configmaps: %w", ref.Name, err)
+		return nil, oops.In(errDomain).Wrapf(err, "decode %s configmaps", ref.Name)
 	}
 	return changes, nil
 }
@@ -189,11 +192,11 @@ func (c *Client) ListKustomizationWorkloads(ctx context.Context, ref model.FluxK
 			if k8sclient.IsNotFound(err) {
 				continue
 			}
-			return nil, fmt.Errorf("list %s workloads: %w", ref.Name, err)
+			return nil, oops.In(errDomain).Wrapf(err, "list %s workloads", ref.Name)
 		}
 		decoded, err := DecodeWorkloadRollouts(k.Kind, body)
 		if err != nil {
-			return nil, fmt.Errorf("decode %s: %w", k.Path, err)
+			return nil, oops.In(errDomain).Wrapf(err, "decode %s", k.Path)
 		}
 		workloads = append(workloads, decoded...)
 	}
@@ -204,7 +207,7 @@ func (c *Client) ListKustomizationWorkloads(ctx context.Context, ref model.FluxK
 func (c *Client) ListFluxWorkloadsVersion(ctx context.Context, path string) (string, error) {
 	body, err := c.KubeJSON(ctx, http.MethodGet, path+"?"+url.Values{queryLabelSelector: {fluxManagedSelector}}.Encode(), "", nil)
 	if err != nil {
-		return "", fmt.Errorf("list flux workloads: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "list flux workloads")
 	}
 	var list struct {
 		Metadata struct {
@@ -212,7 +215,7 @@ func (c *Client) ListFluxWorkloadsVersion(ctx context.Context, path string) (str
 		} `json:"metadata"`
 	}
 	if err := json.Unmarshal(body, &list); err != nil {
-		return "", fmt.Errorf("decode %s: %w", path, err)
+		return "", oops.In(errDomain).Wrapf(err, "decode %s", path)
 	}
 	return list.Metadata.ResourceVersion, nil
 }
@@ -231,11 +234,11 @@ func (c *Client) ListWorkloadImages(ctx context.Context) ([]model.WorkloadImageR
 			if k8sclient.IsNotFound(err) {
 				continue
 			}
-			return nil, fmt.Errorf("list workloads: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "list workloads")
 		}
 		refs, err := DecodeWorkloadImageRefs(body)
 		if err != nil {
-			return nil, fmt.Errorf("decode %s: %w", path, err)
+			return nil, oops.In(errDomain).Wrapf(err, "decode %s", path)
 		}
 		workloads = append(workloads, refs...)
 	}
@@ -260,11 +263,11 @@ func (c *Client) DiscoverImageKustomizations(ctx context.Context, imageNames []s
 	}
 	body, err := c.KubeJSON(ctx, http.MethodGet, kustomizationPath(model.FluxKustomizationRef{Namespace: fluxSystemNamespace}), "", nil)
 	if err != nil {
-		return nil, fmt.Errorf("list kustomizations: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "list kustomizations")
 	}
 	refs, err := DecodeImageTagKustomizations(body)
 	if err != nil {
-		return nil, fmt.Errorf("decode kustomizations: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "decode kustomizations")
 	}
 	return refs, nil
 }
@@ -276,7 +279,7 @@ func (c *Client) ResolveFluxSourceRepo(ctx context.Context, obj model.FluxInvolv
 	if obj.Kind == kindKustomization {
 		body, err := c.KubeJSON(ctx, http.MethodGet, kustomizationPath(model.FluxKustomizationRef{Namespace: namespace, Name: source.Name}), "", nil)
 		if err != nil {
-			return "", fmt.Errorf("get kustomization %s/%s: %w", namespace, source.Name, err)
+			return "", oops.In(errDomain).Wrapf(err, "get kustomization %s/%s", namespace, source.Name)
 		}
 		var k struct {
 			Spec struct {
@@ -284,7 +287,7 @@ func (c *Client) ResolveFluxSourceRepo(ctx context.Context, obj model.FluxInvolv
 			} `json:"spec"`
 		}
 		if err := json.Unmarshal(body, &k); err != nil {
-			return "", fmt.Errorf("decode kustomization %s/%s: %w", namespace, source.Name, err)
+			return "", oops.In(errDomain).Wrapf(err, "decode kustomization %s/%s", namespace, source.Name)
 		}
 		source = k.Spec.SourceRef
 		source.Namespace = cmp.Or(source.Namespace, namespace)
@@ -298,7 +301,7 @@ func (c *Client) gitRepositorySlug(ctx context.Context, source model.FluxSourceR
 	}
 	body, err := c.KubeJSON(ctx, http.MethodGet, gitRepositoryPath(source.Namespace, source.Name), "", nil)
 	if err != nil {
-		return "", fmt.Errorf("get gitrepository %s/%s: %w", source.Namespace, source.Name, err)
+		return "", oops.In(errDomain).Wrapf(err, "get gitrepository %s/%s", source.Namespace, source.Name)
 	}
 	var repo struct {
 		Spec struct {
@@ -306,7 +309,7 @@ func (c *Client) gitRepositorySlug(ctx context.Context, source model.FluxSourceR
 		} `json:"spec"`
 	}
 	if err := json.Unmarshal(body, &repo); err != nil {
-		return "", fmt.Errorf("decode gitrepository %s/%s: %w", source.Namespace, source.Name, err)
+		return "", oops.In(errDomain).Wrapf(err, "decode gitrepository %s/%s", source.Namespace, source.Name)
 	}
 	return GitRepoSlug(repo.Spec.URL), nil
 }
@@ -348,7 +351,7 @@ func (c *Client) DiscoverRepoKustomizations(ctx context.Context, repo string) ([
 func (c *Client) ListKustomizations(ctx context.Context, namespace string) ([]model.KustomizationObservation, string, error) {
 	body, err := c.KubeJSON(ctx, http.MethodGet, kustomizationPath(model.FluxKustomizationRef{Namespace: namespace}), "", nil)
 	if err != nil {
-		return nil, "", fmt.Errorf("list kustomizations: %w", err)
+		return nil, "", oops.In(errDomain).Wrapf(err, "list kustomizations")
 	}
 	return DecodeKustomizationList(body, namespace)
 }
@@ -360,14 +363,14 @@ func (c *Client) WatchKustomizations(ctx context.Context, namespace, resourceVer
 
 func (c *Client) watchKube(ctx context.Context, path string, query url.Values, resourceVersion string) (io.ReadCloser, error) {
 	if c.kubeAPIServer == "" {
-		return nil, errors.New("kube api server not configured")
+		return nil, oops.In(errDomain).New("kube api server not configured")
 	}
 	query.Set("watch", "1")
 	query.Set("allowWatchBookmarks", "true")
 	query.Set("resourceVersion", resourceVersion)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.kubeAPIServer+path+"?"+query.Encode(), http.NoBody)
 	if err != nil {
-		return nil, fmt.Errorf("create kube watch %s request: %w", path, err)
+		return nil, oops.In(errDomain).Wrapf(err, "create kube watch %s request", path)
 	}
 	req.Header.Set("Accept", "application/json")
 	if token := c.getKubeToken(); token != "" {
@@ -377,7 +380,7 @@ func (c *Client) watchKube(ctx context.Context, path string, query url.Values, r
 	streamClient.Timeout = 0
 	resp, err := streamClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("kube watch %s request failed: %w", path, err)
+		return nil, oops.In(errDomain).Wrapf(err, "kube watch %s request failed", path)
 	}
 	if resp.StatusCode == http.StatusGone {
 		resp.Body.Close()
@@ -387,9 +390,9 @@ func (c *Client) watchKube(ctx context.Context, path string, query url.Values, r
 		defer resp.Body.Close()
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		if readErr != nil {
-			return nil, fmt.Errorf("kube watch %s returned status %d (read error: %w)", path, resp.StatusCode, readErr)
+			return nil, oops.In(errDomain).Errorf("kube watch %s returned status %d (read error: %w)", path, resp.StatusCode, readErr)
 		}
-		return nil, fmt.Errorf("kube watch %s returned status %d: %s", path, resp.StatusCode, truncateKubeBody(body))
+		return nil, oops.In(errDomain).Errorf("kube watch %s returned status %d: %s", path, resp.StatusCode, truncateKubeBody(body))
 	}
 	return resp.Body, nil
 }
@@ -639,7 +642,7 @@ func DecodeKustomizationList(body []byte, namespace string) ([]model.Kustomizati
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(body, &list); err != nil {
-		return nil, "", fmt.Errorf("decode kustomization list: %w", err)
+		return nil, "", oops.In(errDomain).Wrapf(err, "decode kustomization list")
 	}
 	observations := make([]model.KustomizationObservation, 0, len(list.Items))
 	for _, item := range list.Items {

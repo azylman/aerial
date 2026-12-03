@@ -3,10 +3,11 @@ package alerts
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/synapse/internal/model"
@@ -54,17 +55,11 @@ func TestTracker(t *testing.T) {
 	var tr Tracker
 	fp := "test-fingerprint"
 
-	if !tr.MarkFiring(fp) {
-		t.Fatalf("first MarkFiring should return true")
-	}
-	if tr.MarkFiring(fp) {
-		t.Fatalf("second MarkFiring should return false")
-	}
+	require.True(t, tr.MarkFiring(fp), "first MarkFiring should return true")
+	require.False(t, tr.MarkFiring(fp), "second MarkFiring should return false")
 
 	tr.ClearFiring(fp)
-	if !tr.MarkFiring(fp) {
-		t.Fatalf("MarkFiring after ClearFiring should return true")
-	}
+	require.True(t, tr.MarkFiring(fp), "MarkFiring after ClearFiring should return true")
 }
 
 func TestVMAlertFingerprint(t *testing.T) {
@@ -84,9 +79,7 @@ func TestVMAlertFingerprint(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := VMAlertFingerprint(tc.labels); got != tc.want {
-				t.Fatalf("VMAlertFingerprint() = %q, want %q", got, tc.want)
-			}
+			require.Equal(t, tc.want, VMAlertFingerprint(tc.labels), "VMAlertFingerprint()")
 		})
 	}
 }
@@ -111,9 +104,7 @@ func TestIsVMAlertResolved(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsVMAlertResolved(tc.alert, now); got != tc.want {
-				t.Fatalf("IsVMAlertResolved() = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, IsVMAlertResolved(tc.alert, now), "IsVMAlertResolved()")
 		})
 	}
 }
@@ -132,9 +123,7 @@ func TestFormatVMAlertMessage(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := FormatVMAlertMessage(tc.alert); got != tc.want {
-				t.Fatalf("FormatVMAlertMessage() = %q, want %q", got, tc.want)
-			}
+			require.Equal(t, tc.want, FormatVMAlertMessage(tc.alert), "FormatVMAlertMessage()")
 		})
 	}
 }
@@ -172,14 +161,11 @@ func TestFireEventTriggers(t *testing.T) {
 			recBus := &recordingBus{}
 			FireEventTriggers(context.Background(), recBus, "github", tc.targets, "ci_passed", tc.contextHeader)
 
-			if recBus.publishCount() != tc.wantFired {
-				t.Fatalf("FireEventTriggers() fired %d times, want %d", recBus.publishCount(), tc.wantFired)
-			}
+			require.Equal(t, tc.wantFired, recBus.publishCount(), "FireEventTriggers() fired")
 			if tc.wantHeaderSubstr != "" && recBus.publishCount() > 0 {
 				ev, ok := recBus.lastEvent()
-				if !ok || !strings.Contains(ev.ContextHeader, tc.wantHeaderSubstr) {
-					t.Fatalf("contextHeader = %q, want substr %q", ev.ContextHeader, tc.wantHeaderSubstr)
-				}
+				require.True(t, ok, "expected recorded bus event")
+				require.Contains(t, ev.ContextHeader, tc.wantHeaderSubstr, "contextHeader")
 			}
 		})
 	}
@@ -196,15 +182,9 @@ func TestEvaluateEventTriggers(t *testing.T) {
 	ctx := context.Background()
 
 	// Empty source or eventType is no-op
-	if err := EvaluateEventTriggers(ctx, recBus, "", "ci_passed", []string{"repo"}, "header"); err != nil {
-		t.Fatal(err)
-	}
-	if err := EvaluateEventTriggers(ctx, recBus, "src", "", []string{"repo"}, "header"); err != nil {
-		t.Fatal(err)
-	}
-	if err := EvaluateEventTriggers(ctx, nil, "src", "ci_passed", []string{"repo"}, "header"); err == nil {
-		t.Fatal("expected error on nil bus")
-	}
+	require.NoError(t, EvaluateEventTriggers(ctx, recBus, "", "ci_passed", []string{"repo"}, "header"))
+	require.NoError(t, EvaluateEventTriggers(ctx, recBus, "src", "", []string{"repo"}, "header"))
+	require.Error(t, EvaluateEventTriggers(ctx, nil, "src", "ci_passed", []string{"repo"}, "header"), "expected error on nil bus")
 }
 
 func TestEvaluateFluxEventTriggers(t *testing.T) {
@@ -263,24 +243,15 @@ func TestEvaluateFluxEventTriggers(t *testing.T) {
 			EvaluateFluxEventTriggers(context.Background(), recBus, tc.evt)
 
 			if !tc.wantFired {
-				if recBus.publishCount() != 0 {
-					t.Fatalf("expected 0 bus events, got %d", recBus.publishCount())
-				}
+				require.Equal(t, 0, recBus.publishCount(), "expected 0 bus events")
 				return
 			}
-			if recBus.publishCount() != 1 {
-				t.Fatalf("expected 1 bus event, got %d", recBus.publishCount())
-			}
+			require.Equal(t, 1, recBus.publishCount(), "expected 1 bus event")
 			ev, ok := recBus.lastEvent()
-			if !ok {
-				t.Fatalf("expected recorded bus event")
-			}
-			if ev.Source != "flux" || ev.EventType != tc.wantEventType {
-				t.Fatalf("ev = %+v, want source=flux eventType=%s", ev, tc.wantEventType)
-			}
-			if len(ev.Targets) != 1 || ev.Targets[0] != tc.wantTarget {
-				t.Fatalf("ev.Targets = %v, want [%s]", ev.Targets, tc.wantTarget)
-			}
+			require.True(t, ok, "expected recorded bus event")
+			require.Equal(t, "flux", ev.Source, "ev")
+			require.Equal(t, tc.wantEventType, ev.EventType, "ev")
+			require.Equal(t, []string{tc.wantTarget}, ev.Targets, "ev.Targets")
 		})
 	}
 }
@@ -319,9 +290,7 @@ func TestExtractCheckRunHeadBranch(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := ExtractCheckRunHeadBranch([]byte(tc.body))
-			if got != tc.wantBranch {
-				t.Fatalf("ExtractCheckRunHeadBranch() = %q, want %q", got, tc.wantBranch)
-			}
+			require.Equal(t, tc.wantBranch, got, "ExtractCheckRunHeadBranch()")
 		})
 	}
 }
@@ -431,9 +400,7 @@ func TestResolveGitHubTriggerEventType(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := ResolveGitHubTriggerEventType(tc.res)
-			if got != tc.wantEvent {
-				t.Fatalf("ResolveGitHubTriggerEventType() = %q, want %q", got, tc.wantEvent)
-			}
+			require.Equal(t, tc.wantEvent, got, "ResolveGitHubTriggerEventType()")
 		})
 	}
 }
@@ -535,28 +502,18 @@ func TestEvaluateGitHubEventTriggers(t *testing.T) {
 			EvaluateGitHubEventTriggers(context.Background(), recBus, tc.res, []byte(tc.body))
 
 			if !tc.wantFired {
-				if recBus.publishCount() != 0 {
-					t.Fatalf("expected 0 bus events, got %d", recBus.publishCount())
-				}
+				require.Equal(t, 0, recBus.publishCount(), "expected 0 bus events")
 				return
 			}
-			if recBus.publishCount() != 1 {
-				t.Fatalf("expected 1 bus event, got %d", recBus.publishCount())
-			}
+			require.Equal(t, 1, recBus.publishCount(), "expected 1 bus event")
 			ev, ok := recBus.lastEvent()
-			if !ok {
-				t.Fatalf("expected recorded bus event")
-			}
-			if ev.Source != tc.wantSource || ev.EventType != tc.wantEventType {
-				t.Fatalf("ev = %+v, want source=%s eventType=%s", ev, tc.wantSource, tc.wantEventType)
-			}
-			if len(ev.Targets) != len(tc.wantTargets) {
-				t.Fatalf("ev.Targets = %v, want %v", ev.Targets, tc.wantTargets)
-			}
+			require.True(t, ok, "expected recorded bus event")
+			require.Equal(t, tc.wantSource, ev.Source, "ev")
+			require.Equal(t, tc.wantEventType, ev.EventType, "ev")
+
+			require.Len(t, ev.Targets, len(tc.wantTargets), "ev.Targets")
 			for i, tgt := range tc.wantTargets {
-				if ev.Targets[i] != tgt {
-					t.Fatalf("ev.Targets[%d] = %q, want %q", i, ev.Targets[i], tgt)
-				}
+				require.Equal(t, tgt, ev.Targets[i], "ev.Targets[%d]", i)
 			}
 		})
 	}
