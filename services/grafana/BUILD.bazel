@@ -5,4 +5,5 @@ go_test(
     name = "dashboards_test",
     srcs = ["dashboards_test.go"],
     data = glob(["dashboards/*.json"]),  # keep
+    deps = ["@com_github_stretchr_testify//require"],
 )
