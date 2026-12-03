@@ -364,7 +364,7 @@ func (h *RepoHandlers) ExpireHeld(ctx context.Context, repo string, id uint64) (
 // in one journaled restate.Run so a replay returns the recorded result.
 type GitHubEffector interface {
 	ListOpenPRs(ctx context.Context, repo string) ([]GitHubPR, *GitHubError)
-	HeadChecksBlocked(ctx context.Context, repo, sha string) bool
+	HeadCheckStatus(ctx context.Context, repo, sha string) HeadCheckStatus
 	UpdateBranch(ctx context.Context, repo string, prNumber int) (UpdateBranchOutcome, *GitHubError)
 	FetchPR(ctx context.Context, repo string, prNumber int) (GitHubPR, *GitHubError)
 	FetchPRMergeability(ctx context.Context, repo string, prNumber int) (GitHubPR, *GitHubError)
@@ -534,7 +534,7 @@ func (h *RepoHandlers) runAutoUpdate(ctx context.Context, st *RepoState, ev Repo
 		errs = append(errs, h.updateFirstEligibleBranch(ctx, st, policy, prs, out)...)
 	}
 	if !out.Retry {
-		if strings.TrimSpace(ev.CheckName) != "" && ev.PRNumber > 0 && st.IsPRHeadBlocked(ev.PRNumber, ev.HeadSHA) && !h.github.HeadChecksBlocked(ctx, st.Repo, ev.HeadSHA) {
+		if strings.TrimSpace(ev.CheckName) != "" && ev.PRNumber > 0 && st.IsPRHeadBlocked(ev.PRNumber, ev.HeadSHA) && h.github.HeadCheckStatus(ctx, st.Repo, ev.HeadSHA) == HeadCheckClear {
 			st.ClearPRHeadBlocked(ev.PRNumber)
 		}
 		if berr := h.broadcastMergeQueue(ctx, st, policy, prs, out); berr != nil {
@@ -567,8 +567,27 @@ func (h *RepoHandlers) updateFirstEligibleBranch(ctx context.Context, st *RepoSt
 		if !autoUpdateEligible(st, policy, pr) {
 			continue
 		}
-		if h.github.HeadChecksBlocked(ctx, repo, pr.Head.SHA) {
+		switch h.github.HeadCheckStatus(ctx, repo, pr.Head.SHA) {
+		case HeadCheckClear:
+		case HeadCheckBlocked:
 			st.MarkPRHeadBlocked(pr.Number, pr.Head.SHA)
+			continue
+		case HeadCheckEmpty:
+			conflicting, gerr := h.isEmptyHeadConflicting(ctx, repo, pr)
+			if gerr != nil {
+				out.Err = gerr
+				if gerr.RateLimited {
+					out.Retry = true
+					return errs
+				}
+				st.MarkPRHeadBlocked(pr.Number, pr.Head.SHA)
+				continue
+			}
+			st.MarkPRHeadBlocked(pr.Number, pr.Head.SHA)
+			if conflicting {
+				st.ClearPRUpdatedForMain(pr.Number)
+				errs = append(errs, h.forward(ctx, prwire.PRHandlerBranchConflict, branchConflictEvent(policy, repo, pr), out))
+			}
 			continue
 		}
 		st.ClearPRHeadBlocked(pr.Number)
@@ -599,6 +618,28 @@ func (h *RepoHandlers) updateFirstEligibleBranch(ctx context.Context, st *RepoSt
 		break
 	}
 	return errs
+}
+
+// isEmptyHeadConflicting checks whether an open PR with no check runs yet is
+// actually dirty/conflicting (GitHub skips pull_request workflows on
+// conflicting PRs, so no check run will ever arrive). Clean or merely behind
+// PRs return false so auto-update still fails closed while CI registers.
+func (h *RepoHandlers) isEmptyHeadConflicting(ctx context.Context, repo string, pr GitHubPR) (bool, *GitHubError) {
+	fetched, gerr := h.github.FetchPRMergeability(ctx, repo, pr.Number)
+	if gerr != nil {
+		return false, gerr
+	}
+	if fetched.Merged || (strings.TrimSpace(fetched.State) != "" && !strings.EqualFold(strings.TrimSpace(fetched.State), "open")) {
+		return false, nil
+	}
+	if head := strings.TrimSpace(fetched.Head.SHA); head != "" && !strings.EqualFold(head, strings.TrimSpace(pr.Head.SHA)) {
+		return false, nil
+	}
+	if fetched.Mergeable != nil && !*fetched.Mergeable {
+		return true, nil
+	}
+	state := strings.TrimSpace(fetched.MergeableState)
+	return strings.EqualFold(state, "dirty") || strings.EqualFold(state, "conflicting"), nil
 }
 
 func (h *RepoHandlers) broadcastMergeQueue(ctx context.Context, st *RepoState, policy *AutoUpdatePolicy, prs []GitHubPR, out *RepoEffectOutcome) error {

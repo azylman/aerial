@@ -321,7 +321,9 @@ func (s *paritySim) ListOpenPRs(context.Context, string) ([]GitHubPR, *GitHubErr
 	return nil, nil
 }
 
-func (*paritySim) HeadChecksBlocked(context.Context, string, string) bool { return false }
+func (*paritySim) HeadCheckStatus(context.Context, string, string) HeadCheckStatus {
+	return HeadCheckClear
+}
 
 func (s *paritySim) UpdateBranch(context.Context, string, int) (UpdateBranchOutcome, *GitHubError) {
 	s.record("unexpected_update_branch", s.current.key)

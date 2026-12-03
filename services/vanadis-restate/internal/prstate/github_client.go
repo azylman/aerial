@@ -273,35 +273,55 @@ type gitHubCheckRun struct {
 	} `json:"app"`
 }
 
-// HeadChecksBlocked reports whether the commit has pending or failed check
-// runs, matching synapse HasPendingOrFailedChecksForSHA: a read failure other
-// than 404 counts as blocked so the auto-update never races unknown CI.
-func (c *GitHubClient) HeadChecksBlocked(ctx context.Context, repo, sha string) bool {
+// HeadCheckStatus classifies the check-run state for a PR head commit.
+type HeadCheckStatus string
+
+const (
+	HeadCheckClear   HeadCheckStatus = "clear"
+	HeadCheckBlocked HeadCheckStatus = "blocked"
+	HeadCheckEmpty   HeadCheckStatus = "empty"
+)
+
+// HeadCheckStatus reports whether the commit's check runs are clear, blocked
+// by pending/failed checks (or a non-404 read failure), or empty (no
+// non-ignored check runs registered yet).
+func (c *GitHubClient) HeadCheckStatus(ctx context.Context, repo, sha string) HeadCheckStatus {
 	repo = strings.TrimSpace(repo)
 	sha = strings.TrimSpace(sha)
 	if repo == "" || sha == "" || prwire.IsZeroSHA(sha) {
-		return false
+		return HeadCheckClear
 	}
 	var resp struct {
 		CheckRuns []gitHubCheckRun `json:"check_runs"`
 	}
 	path := fmt.Sprintf("/repos/%s/commits/%s/check-runs?per_page=100", repo, url.PathEscape(sha))
 	if gerr := c.getJSON(ctx, path, 2<<20, &resp); gerr != nil {
-		return !gerr.NotFound()
+		if gerr.NotFound() {
+			return HeadCheckClear
+		}
+		return HeadCheckBlocked
 	}
-	return checkRunsBlocked(resp.CheckRuns)
+	return checkRunsStatus(resp.CheckRuns)
 }
 
-// checkRunsBlocked dedupes runs to the newest per canonical name (skipping
-// build-metadata and dependabot runs) and reports whether any non-gate,
-// non-cancelled failure, pending gate aggregator, pending RoboRev review, or
-// remaining pending non-gate check blocks branch auto-updates. A completed
-// "success" gate aggregator overrides remaining pending non-RoboRev, non-gate
-// checks (such as stuck third-party summary runs), while cancelled runs alone
-// do not block branch updates so interrupted PRs can re-sync with main.
-func checkRunsBlocked(runs []gitHubCheckRun) bool {
+// checkRunsStatus dedupes runs to the newest per canonical name (skipping
+// build-metadata and dependabot runs) and reports HeadCheckEmpty when no
+// non-ignored check runs exist yet (for example right after a push before
+// GitHub registers workflow runs, or on a conflicting PR where pull_request
+// workflows do not run), HeadCheckBlocked when any non-gate non-cancelled
+// failure, pending gate aggregator, pending RoboRev review, or remaining
+// pending non-gate check blocks branch auto-updates, and HeadCheckClear
+// otherwise. A completed "success" gate aggregator overrides remaining pending
+// non-RoboRev, non-gate checks (such as stuck third-party summary runs), while
+// cancelled runs alone do not block branch updates so interrupted PRs can
+// re-sync with main.
+func checkRunsStatus(runs []gitHubCheckRun) HeadCheckStatus {
+	deduped := dedupeLatestCheckRuns(runs)
+	if len(deduped) == 0 {
+		return HeadCheckEmpty
+	}
 	var gatePassed, gatePending, pendingRoboRev, pendingNonGate bool
-	for _, cr := range dedupeLatestCheckRuns(runs) {
+	for _, cr := range deduped {
 		status := strings.TrimSpace(cr.Status)
 		conclusion := strings.TrimSpace(cr.Conclusion)
 		if strings.EqualFold(status, "completed") && strings.EqualFold(conclusion, "cancelled") {
@@ -317,7 +337,7 @@ func checkRunsBlocked(runs []gitHubCheckRun) bool {
 			continue
 		}
 		if state == prwire.CheckStateFailed {
-			return true
+			return HeadCheckBlocked
 		}
 		if state == prwire.CheckStatePending {
 			if prwire.IsRoboRevCheck(cr.Name) {
@@ -328,9 +348,12 @@ func checkRunsBlocked(runs []gitHubCheckRun) bool {
 		}
 	}
 	if pendingRoboRev || gatePending {
-		return true
+		return HeadCheckBlocked
 	}
-	return pendingNonGate && !gatePassed
+	if pendingNonGate && !gatePassed {
+		return HeadCheckBlocked
+	}
+	return HeadCheckClear
 }
 
 func dedupeLatestCheckRuns(runs []gitHubCheckRun) []gitHubCheckRun {

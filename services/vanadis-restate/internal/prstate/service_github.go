@@ -93,11 +93,14 @@ func (j journaledGitHub) ListOpenPRs(_ context.Context, repo string) ([]GitHubPR
 	})
 }
 
-func (j journaledGitHub) HeadChecksBlocked(_ context.Context, repo, sha string) bool {
-	blocked, gerr := journalGitHub(j.ctx, "github-head-checks", func(rc context.Context) (bool, *GitHubError) {
-		return j.gh.HeadChecksBlocked(rc, repo, sha), nil
+func (j journaledGitHub) HeadCheckStatus(_ context.Context, repo, sha string) HeadCheckStatus {
+	status, gerr := journalGitHub(j.ctx, "github-head-check-status", func(rc context.Context) (HeadCheckStatus, *GitHubError) {
+		return j.gh.HeadCheckStatus(rc, repo, sha), nil
 	})
-	return gerr != nil || blocked
+	if gerr != nil {
+		return HeadCheckBlocked
+	}
+	return status
 }
 
 func (j journaledGitHub) UpdateBranch(_ context.Context, repo string, prNumber int) (UpdateBranchOutcome, *GitHubError) {

@@ -31,6 +31,7 @@ type fakeGitHub struct {
 	prs          []GitHubPR
 	listErr      *GitHubError
 	blocked      map[string]bool
+	emptyChecks  map[string]bool
 	updates      map[int]updateResult
 	fetches      map[int]fetchResult
 	mergeability fetchResult
@@ -55,9 +56,15 @@ func (f *fakeGitHub) ListOpenPRs(_ context.Context, repo string) ([]GitHubPR, *G
 	return f.prs, f.listErr
 }
 
-func (f *fakeGitHub) HeadChecksBlocked(_ context.Context, _ string, sha string) bool {
+func (f *fakeGitHub) HeadCheckStatus(_ context.Context, _ string, sha string) HeadCheckStatus {
 	f.record("checks " + sha)
-	return f.blocked[sha]
+	if f.emptyChecks[sha] {
+		return HeadCheckEmpty
+	}
+	if f.blocked[sha] {
+		return HeadCheckBlocked
+	}
+	return HeadCheckClear
 }
 
 func (f *fakeGitHub) UpdateBranch(_ context.Context, _ string, prNumber int) (UpdateBranchOutcome, *GitHubError) {
@@ -291,6 +298,63 @@ func storedRepoEffects(t *testing.T, store *MemRepoStore) []string {
 		return nil
 	}
 	return st.RepoEffects
+}
+
+func TestRepoHandlersHandleAutoUpdateEmptyCheckRuns(t *testing.T) {
+	t.Parallel()
+	policy := &AutoUpdatePolicy{Authors: []string{"bot"}, DefaultOwner: true}
+	ev := RepoEvent{Repo: "azylman/aerial", HeadSHA: "m1", AutoUpdate: policy}
+	tests := []struct {
+		name         string
+		mergeability fetchResult
+		wantOutcome  RepoEffectOutcome
+		wantSent     []sentPR
+		wantBlocked  bool
+	}{
+		{
+			name:         "conflicting pr forwards conflict without updating branch",
+			mergeability: fetchResult{pr: GitHubPR{Number: 1, State: "open", MergeableState: "dirty", Head: GitHubPRRef{SHA: "h1"}}},
+			wantOutcome:  mainAutoUpdateOutcome(RepoEffectOutcome{Executed: true, Forwards: 1}),
+			wantSent:     []sentPR{{handler: prwire.PRHandlerBranchConflict, ev: PREvent{Event: "branch_conflict", Repo: "azylman/aerial", PRNumber: 1, HeadSHA: "h1", Branch: "b1", Title: "PR 1"}}},
+			wantBlocked:  true,
+		},
+		{
+			name:         "clean behind pr stays blocked without updating branch",
+			mergeability: fetchResult{pr: GitHubPR{Number: 1, State: "open", MergeableState: "behind", Head: GitHubPRRef{SHA: "h1"}}},
+			wantOutcome:  mainAutoUpdateOutcome(RepoEffectOutcome{Executed: true}),
+			wantBlocked:  true,
+		},
+		{
+			name:         "rate limited mergeability stops cascade and retries without committing",
+			mergeability: fetchResult{err: errGHRateLimited},
+			wantOutcome:  mainAutoUpdateOutcome(RepoEffectOutcome{Retry: true, Err: errGHRateLimited}),
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := NewMemRepoStore()
+			prs := &fakePRSender{}
+			gh := &fakeGitHub{
+				prs:          []GitHubPR{openGitHubPR(1, "bot", "h1")},
+				emptyChecks:  map[string]bool{"h1": true},
+				mergeability: tc.mergeability,
+			}
+			out, err := testRepoHandlers(t, store, prs, nil).WithGitHub(gh).HandleAutoUpdate(context.Background(), ev)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantOutcome, out)
+			require.Equal(t, []string{"list azylman/aerial", "checks h1", "mergeability 1"}, gh.Calls())
+			require.Equal(t, tc.wantSent, prs.calls)
+			st, loadErr := store.LoadRepo("azylman/aerial")
+			require.NoError(t, loadErr)
+			if tc.wantBlocked {
+				require.NotNil(t, st)
+				require.True(t, st.IsPRHeadBlocked(1, "h1"))
+			} else {
+				require.Empty(t, storedRepoEffects(t, store))
+			}
+		})
+	}
 }
 
 func TestRepoHandlersHandleAutoUpdateOnlyIfBlocked(t *testing.T) {
