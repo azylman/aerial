@@ -458,7 +458,7 @@ admin_users:
           ],
           tables: [
             {
-              caption: 'Lifecycle webhook fields (`hooks`)',
+              caption: 'Lifecycle webhook hooks (`hooks`)',
               headers: ['Key', 'Type', 'Default', 'Description'],
               rows: [
                 [
@@ -479,6 +479,12 @@ admin_users:
                   'None',
                   'Runs after turn completion for fire-and-forget telemetry or auditing.',
                 ],
+              ],
+            },
+            {
+              caption: 'WebhookEndpoint fields (`hooks.<hook>.*`)',
+              headers: ['Field', 'Type', 'Default', 'Description'],
+              rows: [
                 [
                   '`url`',
                   'string',
@@ -494,7 +500,7 @@ admin_users:
                 [
                   '`on_timeout`',
                   'string',
-                  'None',
+                  '`classify` (`hooks.on_wake`), `drop` (`hooks.pre_turn`); unused on `hooks.post_turn` (fire-and-forget)',
                   'Timeout fallback behavior (`proceed`, `drop`, `retry`, `classify`, or `wake`).',
                 ],
               ],
