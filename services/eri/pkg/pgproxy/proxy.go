@@ -32,9 +32,12 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
+
+const errDomain = "eri.pgproxy"
 
 const (
 	// DefaultSocketDir is the directory where libpq/psql looks for local Unix domain sockets by default.
@@ -94,7 +97,7 @@ func encodeBackendMsg(dst []byte, msg pgproto3.BackendMessage) []byte {
 // canceled or the returned stop function is called.
 func Start(ctx context.Context, opts Options) (func(), error) {
 	if opts.DSNFunc == nil {
-		return nil, errors.New("pgproxy: DSNFunc is required")
+		return nil, oops.In(errDomain).New("pgproxy: DSNFunc is required")
 	}
 	socketPath := strings.TrimSpace(opts.SocketPath)
 	if socketPath == "" {
@@ -118,16 +121,16 @@ func Start(ctx context.Context, opts Options) (func(), error) {
 	}
 
 	if err := os.MkdirAll(filepath.Dir(socketPath), 0o755); err != nil {
-		return nil, fmt.Errorf("create postgres socket dir: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "create postgres socket dir")
 	}
 	if err := os.Remove(socketPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("remove stale postgres socket: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "remove stale postgres socket")
 	}
 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "unix", socketPath)
 	if err != nil {
-		return nil, fmt.Errorf("listen on postgres socket %s: %w", socketPath, err)
+		return nil, oops.In(errDomain).Wrapf(err, "listen on postgres socket %s", socketPath)
 	}
 
 	mode := os.FileMode(0o600)
@@ -135,14 +138,14 @@ func Start(ctx context.Context, opts Options) (func(), error) {
 		if err := chownFn(socketPath, 0, defaultAgentUID); err != nil {
 			closeQuietly(ln)
 			removeQuietly(socketPath)
-			return nil, fmt.Errorf("chown postgres socket %s: %w", socketPath, err)
+			return nil, oops.In(errDomain).Wrapf(err, "chown postgres socket %s", socketPath)
 		}
 		mode = 0o660
 	}
 	if err := chmodFn(socketPath, mode); err != nil {
 		closeQuietly(ln)
 		removeQuietly(socketPath)
-		return nil, fmt.Errorf("chmod postgres socket %s: %w", socketPath, err)
+		return nil, oops.In(errDomain).Wrapf(err, "chmod postgres socket %s", socketPath)
 	}
 
 	srv := &server{
@@ -242,7 +245,7 @@ func readStartupMessage(r io.Reader) (pgproto3.FrontendMessage, []byte, error) {
 	}
 	length := int(binary.BigEndian.Uint32(lenBuf[:]))
 	if length < 4 || length > maxStartupPacketLen {
-		return nil, nil, fmt.Errorf("invalid startup packet length %d", length)
+		return nil, nil, oops.In(errDomain).Errorf("invalid startup packet length %d", length)
 	}
 	frame := make([]byte, length)
 	copy(frame[:4], lenBuf[:])
@@ -282,7 +285,7 @@ func (s *server) handleConn(ctx context.Context, clientConn net.Conn) {
 func (s *server) parseUpstreamConfig() (*pgconn.Config, error) {
 	dsn := strings.TrimSpace(s.dsnFn())
 	if dsn == "" {
-		return nil, errors.New("upstream database DSN is not configured")
+		return nil, oops.In(errDomain).New("upstream database DSN is not configured")
 	}
 	return pgconn.ParseConfig(dsn)
 }

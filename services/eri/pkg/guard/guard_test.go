@@ -10,12 +10,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // mapEnv returns a getenv backed by m so tests never read the real process environment.
@@ -35,9 +36,7 @@ func runGuard(t *testing.T, opts Options, mode string, input string) Decision {
 	t.Helper()
 	var out bytes.Buffer
 	err := ProcessWithOptions(strings.NewReader(input), &out, mode, opts)
-	if err != nil {
-		t.Fatalf("unexpected Process error: %v", err)
-	}
+	require.NoError(t, err, "unexpected Process error")
 
 	// Try unmarshaling as ClaudeHookResponse first if input is Claude format
 	var claudeResp ClaudeHookResponse
@@ -63,9 +62,7 @@ func runGuard(t *testing.T, opts Options, mode string, input string) Decision {
 	}
 
 	var d Decision
-	if err := json.Unmarshal(out.Bytes(), &d); err != nil {
-		t.Fatalf("failed to unmarshal output %q: %v", out.String(), err)
-	}
+	require.NoError(t, json.Unmarshal(out.Bytes(), &d), "failed to unmarshal output %q", out.String())
 	return d
 }
 
@@ -193,31 +190,25 @@ func TestGuardProcess_EndToEnd(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			d := runGuard(t, opts, tc.mode, tc.input)
-			if tc.wantDeny && d.Decision != DecisionDeny {
-				t.Fatalf("mode=%q input=%s: expected deny, got %v", tc.mode, tc.input, d)
+			wantDecision := DecisionAllow
+			if tc.wantDeny {
+				wantDecision = DecisionDeny
 			}
-			if !tc.wantDeny && d.Decision != DecisionAllow {
-				t.Fatalf("mode=%q input=%s: expected allow, got deny: %v", tc.mode, tc.input, d)
-			}
+			require.Equal(t, wantDecision, d.Decision, "mode=%q input=%s: decision %v", tc.mode, tc.input, d)
 			if tc.wantWaitMs > 0 {
 				gotWait, _ := d.Overwrite["WaitMsBeforeAsync"].(float64)
-				if int(gotWait) != tc.wantWaitMs {
-					t.Fatalf("mode=%q input=%s: Overwrite[WaitMsBeforeAsync]=%v, want %d", tc.mode, tc.input, d.Overwrite["WaitMsBeforeAsync"], tc.wantWaitMs)
-				}
-			} else if d.Overwrite != nil && d.Overwrite["WaitMsBeforeAsync"] != nil {
-				t.Fatalf("mode=%q input=%s: unexpected WaitMsBeforeAsync overwrite: %v", tc.mode, tc.input, d.Overwrite)
+				require.Equal(t, tc.wantWaitMs, int(gotWait), "mode=%q input=%s: Overwrite[WaitMsBeforeAsync]", tc.mode, tc.input)
+			} else if d.Overwrite != nil {
+				require.Nil(t, d.Overwrite["WaitMsBeforeAsync"], "mode=%q input=%s: unexpected WaitMsBeforeAsync overwrite", tc.mode, tc.input)
 			}
 			if tc.wantOverwriteCmd != "" {
 				gotCmd, _ := d.Overwrite["CommandLine"].(string)
-				if gotCmd != tc.wantOverwriteCmd {
-					t.Fatalf("mode=%q input=%s: Overwrite[CommandLine]=%q, want %q", tc.mode, tc.input, gotCmd, tc.wantOverwriteCmd)
-				}
-			} else if d.Overwrite != nil && d.Overwrite["CommandLine"] != nil {
-				t.Fatalf("mode=%q input=%s: unexpected CommandLine overwrite: %v", tc.mode, tc.input, d.Overwrite)
+				require.Equal(t, tc.wantOverwriteCmd, gotCmd, "mode=%q input=%s: Overwrite[CommandLine]", tc.mode, tc.input)
+			} else if d.Overwrite != nil {
+				require.Nil(t, d.Overwrite["CommandLine"], "mode=%q input=%s: unexpected CommandLine overwrite", tc.mode, tc.input)
 			}
-			if gotPath, _ := d.Overwrite["file_path"].(string); gotPath != tc.wantFilePath {
-				t.Fatalf("mode=%q input=%s: Overwrite[file_path]=%q, want %q", tc.mode, tc.input, gotPath, tc.wantFilePath)
-			}
+			gotPath, _ := d.Overwrite["file_path"].(string)
+			require.Equal(t, tc.wantFilePath, gotPath, "mode=%q input=%s: Overwrite[file_path]", tc.mode, tc.input)
 		})
 	}
 }
@@ -227,13 +218,9 @@ func TestIsProtectedPath(t *testing.T) {
 
 	tmp := t.TempDir()
 	tempAerial := filepath.Join(tmp, "share", "aerial")
-	if err := os.MkdirAll(tempAerial, 0o755); err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(tempAerial, 0o755), "failed to create temp dir")
 	existingFile := filepath.Join(tempAerial, "config.json")
-	if err := os.WriteFile(existingFile, []byte("{}"), 0o644); err != nil {
-		t.Fatalf("failed to write test file: %v", err)
-	}
+	require.NoError(t, os.WriteFile(existingFile, []byte("{}"), 0o644), "failed to write test file")
 	unrelated := filepath.Join(tmp, "other", "file.txt")
 
 	tests := []struct {
@@ -256,10 +243,7 @@ func TestIsProtectedPath(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := IsProtectedPath(tc.path)
-			if got != tc.want {
-				t.Fatalf("IsProtectedPath(%q) = %v, want %v", tc.path, got, tc.want)
-			}
+			require.Equal(t, tc.want, IsProtectedPath(tc.path), "IsProtectedPath(%q)", tc.path)
 		})
 	}
 }
@@ -351,18 +335,10 @@ func TestClaudeHookResponseFormatting(t *testing.T) {
 			t.Parallel()
 			resp := FormatClaudeResponse(tc.dec, tc.toolInput)
 			out := resp.HookSpecificOutput
-			if out.HookEventName != "PreToolUse" {
-				t.Fatalf("hookEventName = %q, want PreToolUse", out.HookEventName)
-			}
-			if out.PermissionDecision != tc.wantPerm {
-				t.Fatalf("permissionDecision = %q, want %q", out.PermissionDecision, tc.wantPerm)
-			}
-			if out.PermissionDecisionReason != tc.wantReason {
-				t.Fatalf("reason = %q, want %q", out.PermissionDecisionReason, tc.wantReason)
-			}
-			if !reflect.DeepEqual(out.UpdatedInput, tc.wantUpdatedInput) {
-				t.Fatalf("updatedInput = %#v, want %#v", out.UpdatedInput, tc.wantUpdatedInput)
-			}
+			require.Equal(t, "PreToolUse", out.HookEventName, "hookEventName")
+			require.Equal(t, tc.wantPerm, out.PermissionDecision, "permissionDecision")
+			require.Equal(t, tc.wantReason, out.PermissionDecisionReason, "reason")
+			require.Equal(t, tc.wantUpdatedInput, out.UpdatedInput, "updatedInput")
 		})
 	}
 }
@@ -402,19 +378,14 @@ func TestGuardProcess_IOAndModes(t *testing.T) {
 				w = &out
 			}
 			err := ProcessWithOptions(tc.r, w, tc.mode, testOptions(t))
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ProcessWithOptions() error = %v, wantErr %v", err, tc.wantErr)
-			}
 			if tc.wantErr {
+				require.Error(t, err, "ProcessWithOptions()")
 				return
 			}
+			require.NoError(t, err, "ProcessWithOptions()")
 			var d Decision
-			if err := json.Unmarshal(out.Bytes(), &d); err != nil {
-				t.Fatalf("failed to unmarshal output %q: %v", out.String(), err)
-			}
-			if d.Decision != tc.expect {
-				t.Fatalf("got decision=%q, want %q", d.Decision, tc.expect)
-			}
+			require.NoError(t, json.Unmarshal(out.Bytes(), &d), "failed to unmarshal output %q", out.String())
+			require.Equal(t, tc.expect, d.Decision, "decision")
 		})
 	}
 }
@@ -455,8 +426,15 @@ func TestParseArgs(t *testing.T) {
 				raw = []byte(tc.raw)
 			}
 			args := ParseArgs(raw)
-			if args.FilePath() != tc.wantFile || (tc.wantCmd != "" && args.CommandLine != tc.wantCmd) || (tc.wantStartLine > 0 && args.StartLine != tc.wantStartLine) || (tc.wantEndLine > 0 && args.EndLine != tc.wantEndLine) {
-				t.Fatalf("ParseArgs(%s) = %+v, want file=%q cmd=%q start=%d end=%d", tc.raw, args, tc.wantFile, tc.wantCmd, tc.wantStartLine, tc.wantEndLine)
+			require.Equal(t, tc.wantFile, args.FilePath(), "ParseArgs(%s) file", tc.raw)
+			if tc.wantCmd != "" {
+				require.Equal(t, tc.wantCmd, args.CommandLine, "ParseArgs(%s) cmd", tc.raw)
+			}
+			if tc.wantStartLine > 0 {
+				require.Equal(t, tc.wantStartLine, args.StartLine, "ParseArgs(%s) start", tc.raw)
+			}
+			if tc.wantEndLine > 0 {
+				require.Equal(t, tc.wantEndLine, args.EndLine, "ParseArgs(%s) end", tc.raw)
 			}
 		})
 	}
@@ -479,34 +457,22 @@ type payloadArgsCase struct {
 
 func assertToolArgs(t *testing.T, tc payloadArgsCase) {
 	t.Helper()
-	if tc.payload.IsClaude() != tc.wantClaude {
-		t.Fatalf("IsClaude() = %v, want %v", tc.payload.IsClaude(), tc.wantClaude)
-	}
+	require.Equal(t, tc.wantClaude, tc.payload.IsClaude(), "IsClaude()")
 	tc.payload.Normalize()
-	if tc.args.NormalizedAction() != tc.wantAction {
-		t.Fatalf("NormalizedAction() = %q, want %q", tc.args.NormalizedAction(), tc.wantAction)
-	}
-	if tc.args.IsDaemonBool() != tc.wantDaemon {
-		t.Fatalf("IsDaemonBool() = %v, want %v", tc.args.IsDaemonBool(), tc.wantDaemon)
-	}
-	if tc.args.WaitMs() != tc.wantWaitMs {
-		t.Fatalf("WaitMs() = %v, want %v", tc.args.WaitMs(), tc.wantWaitMs)
-	}
-	if tc.args.FilePath() != tc.wantFile {
-		t.Fatalf("FilePath() = %q, want %q", tc.args.FilePath(), tc.wantFile)
-	}
-	if tc.args.hasAnyField() != tc.wantHasAny {
-		t.Fatalf("hasAnyField() = %v, want %v", tc.args.hasAnyField(), tc.wantHasAny)
-	}
+	require.Equal(t, tc.wantAction, tc.args.NormalizedAction(), "NormalizedAction()")
+	require.Equal(t, tc.wantDaemon, tc.args.IsDaemonBool(), "IsDaemonBool()")
+	require.Equal(t, tc.wantWaitMs, tc.args.WaitMs(), "WaitMs()")
+	require.Equal(t, tc.wantFile, tc.args.FilePath(), "FilePath()")
+	require.Equal(t, tc.wantHasAny, tc.args.hasAnyField(), "hasAnyField()")
 	tc.args.Normalize()
-	if tc.wantCmd != "" && tc.args.CommandLine != tc.wantCmd {
-		t.Fatalf("CommandLine = %q, want %q", tc.args.CommandLine, tc.wantCmd)
+	if tc.wantCmd != "" {
+		require.Equal(t, tc.wantCmd, tc.args.CommandLine, "CommandLine")
 	}
-	if tc.wantCwd != "" && tc.args.Cwd != tc.wantCwd {
-		t.Fatalf("Cwd = %q, want %q", tc.args.Cwd, tc.wantCwd)
+	if tc.wantCwd != "" {
+		require.Equal(t, tc.wantCwd, tc.args.Cwd, "Cwd")
 	}
-	if tc.wantTargets != nil && !slices.Equal(tc.args.TargetPaths(), tc.wantTargets) {
-		t.Fatalf("TargetPaths() = %v, want %v", tc.args.TargetPaths(), tc.wantTargets)
+	if tc.wantTargets != nil {
+		require.Equal(t, tc.wantTargets, tc.args.TargetPaths(), "TargetPaths()")
 	}
 }
 
@@ -622,29 +588,30 @@ func TestOptionsFromEnv(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			opts := OptionsFromEnv(mapEnv(tc.env))
-			if opts.BatchDir != tc.wantBatchDir || (opts.SQL != nil) != tc.wantSQL || opts.Getenv("SCRATCH_DIR") != tc.wantScratch {
-				t.Fatalf("OptionsFromEnv = {BatchDir:%q SQL:%v SCRATCH_DIR:%q}, want {%q %v %q}", opts.BatchDir, opts.SQL != nil, opts.Getenv("SCRATCH_DIR"), tc.wantBatchDir, tc.wantSQL, tc.wantScratch)
-			}
+			require.Equal(t, tc.wantBatchDir, opts.BatchDir, "OptionsFromEnv BatchDir")
+			require.Equal(t, tc.wantSQL, opts.SQL != nil, "OptionsFromEnv SQL configured")
+			require.Equal(t, tc.wantScratch, opts.Getenv("SCRATCH_DIR"), "OptionsFromEnv SCRATCH_DIR")
 			scanner, ok := opts.EgressScanner.(*HTTPEgressScanner)
-			if !ok || scanner.URL != "http://127.0.0.1:4028/internal/guard/egress-scan" || scanner.Client == nil || scanner.Client.Timeout != 2*time.Second {
-				t.Fatalf("OptionsFromEnv EgressScanner = %#v, want HTTP scanner on loopback 4028 with 2s timeout", opts.EgressScanner)
-			}
+			require.True(t, ok, "OptionsFromEnv EgressScanner = %#v, want *HTTPEgressScanner", opts.EgressScanner)
+			require.Equal(t, "http://127.0.0.1:4028/internal/guard/egress-scan", scanner.URL, "OptionsFromEnv EgressScanner URL")
+			require.NotNil(t, scanner.Client, "OptionsFromEnv EgressScanner client")
+			require.Equal(t, 2*time.Second, scanner.Client.Timeout, "OptionsFromEnv EgressScanner timeout")
 			if tc.wantSteerer {
 				httpSteerer, ok := opts.Steerer.(*HTTPTurnSteerer)
-				if !ok || httpSteerer == nil || httpSteerer.Endpoint != SteerDrainURL || httpSteerer.DaemonID != tc.wantDaemonID {
-					t.Fatalf("OptionsFromEnv Steerer = %#v, want HTTPTurnSteerer with endpoint %q and daemonID %q", opts.Steerer, SteerDrainURL, tc.wantDaemonID)
-				}
-			} else if opts.Steerer != nil {
-				t.Fatalf("OptionsFromEnv Steerer = %#v, want nil", opts.Steerer)
+				require.True(t, ok, "OptionsFromEnv Steerer = %#v, want *HTTPTurnSteerer", opts.Steerer)
+				require.NotNil(t, httpSteerer, "OptionsFromEnv Steerer")
+				require.Equal(t, SteerDrainURL, httpSteerer.Endpoint, "OptionsFromEnv Steerer endpoint")
+				require.Equal(t, tc.wantDaemonID, httpSteerer.DaemonID, "OptionsFromEnv Steerer daemonID")
+			} else {
+				require.Nil(t, opts.Steerer, "OptionsFromEnv Steerer")
 			}
 		})
 	}
 	t.Run("nil getenv fallback", func(t *testing.T) {
 		t.Parallel()
 		opts := OptionsFromEnv(nil)
-		if opts.BatchDir != DefaultBatchDir || opts.Steerer != nil {
-			t.Fatalf("OptionsFromEnv(nil) = %+v, want default batch dir and nil steerer", opts)
-		}
+		require.Equal(t, DefaultBatchDir, opts.BatchDir, "OptionsFromEnv(nil) batch dir")
+		require.Nil(t, opts.Steerer, "OptionsFromEnv(nil) steerer")
 	})
 }
 
@@ -653,9 +620,7 @@ func TestHTTPTurnSteerer_DrainPending(t *testing.T) {
 	t.Run("invalid URL fails open", func(t *testing.T) {
 		t.Parallel()
 		invalidURL := &HTTPTurnSteerer{Endpoint: "http://[::1]:namedport", DaemonID: "d1"}
-		if invalidURL.DrainPending(context.Background(), Payload{ConversationID: "c1"}) != nil {
-			t.Errorf("expected nil for invalid request URL")
-		}
+		assert.Nil(t, invalidURL.DrainPending(context.Background(), Payload{ConversationID: "c1"}), "expected nil for invalid request URL")
 	})
 
 	t.Run("nil client default", func(t *testing.T) {
@@ -672,9 +637,7 @@ func TestHTTPTurnSteerer_DrainPending(t *testing.T) {
 			Client:   nil, // exercises client == nil fallback to http.DefaultClient
 		}
 		prompts := steerer.DrainPending(context.Background(), Payload{ConversationID: "c1"})
-		if !slices.Equal(prompts, []string{"default client ok"}) {
-			t.Errorf("DrainPending(ctx, ...) = %v, want [default client ok]", prompts)
-		}
+		assert.Equal(t, []string{"default client ok"}, prompts, "DrainPending(ctx, ...)")
 	})
 
 	tests := []struct {
@@ -738,9 +701,7 @@ func TestHTTPTurnSteerer_DrainPending(t *testing.T) {
 			}
 
 			prompts := steerer.DrainPending(context.Background(), Payload{ConversationID: "c1"})
-			if !slices.Equal(prompts, tc.wantPrompts) {
-				t.Fatalf("DrainPending() = %v, want %v", prompts, tc.wantPrompts)
-			}
+			require.Equal(t, tc.wantPrompts, prompts, "DrainPending()")
 		})
 	}
 }
@@ -770,23 +731,19 @@ func runInvocationSteerCase(t *testing.T, tc invocationSteerCase) {
 	}
 
 	var out bytes.Buffer
-	if err := ProcessWithOptions(strings.NewReader(tc.inputPayload), &out, "pre-invocation", opts); err != nil {
-		t.Fatalf("ProcessWithOptions error: %v", err)
-	}
+	require.NoError(t, ProcessWithOptions(strings.NewReader(tc.inputPayload), &out, "pre-invocation", opts), "ProcessWithOptions error")
 	var invResp InvocationResponse
-	if err := json.Unmarshal(out.Bytes(), &invResp); err != nil {
-		t.Fatalf("Unmarshal(InvocationResponse) error: %v", err)
-	}
+	require.NoError(t, json.Unmarshal(out.Bytes(), &invResp), "Unmarshal(InvocationResponse) error")
 	gotSteps := make([]string, 0, len(invResp.InjectSteps))
 	for _, step := range invResp.InjectSteps {
 		gotSteps = append(gotSteps, step.UserMessage)
 	}
-	if !slices.Equal(gotSteps, tc.wantSteps) {
-		t.Fatalf("InjectSteps = %v, want %v", gotSteps, tc.wantSteps)
+	if len(tc.wantSteps) == 0 {
+		require.Empty(t, gotSteps, "InjectSteps")
+	} else {
+		require.Equal(t, tc.wantSteps, gotSteps, "InjectSteps")
 	}
-	if gotCalls := int(calls.Load()); gotCalls != tc.wantCalls {
-		t.Fatalf("drain server calls = %d, want %d", gotCalls, tc.wantCalls)
-	}
+	require.Equal(t, tc.wantCalls, int(calls.Load()), "drain server calls")
 }
 
 type claudeSteerCase struct {
@@ -815,22 +772,12 @@ func runClaudeSteerCase(t *testing.T, tc claudeSteerCase) {
 	}
 
 	var out bytes.Buffer
-	if err := ProcessWithOptions(strings.NewReader(tc.inputPayload), &out, "all", opts); err != nil {
-		t.Fatalf("ProcessWithOptions error: %v", err)
-	}
+	require.NoError(t, ProcessWithOptions(strings.NewReader(tc.inputPayload), &out, "all", opts), "ProcessWithOptions error")
 	var claudeResp ClaudeHookResponse
-	if err := json.Unmarshal(out.Bytes(), &claudeResp); err != nil {
-		t.Fatalf("Unmarshal(ClaudeHookResponse) error: %v", err)
-	}
-	if claudeResp.HookSpecificOutput.PermissionDecision != tc.wantDecision {
-		t.Errorf("PermissionDecision = %q, want %q", claudeResp.HookSpecificOutput.PermissionDecision, tc.wantDecision)
-	}
-	if claudeResp.HookSpecificOutput.AdditionalContext != tc.wantContext {
-		t.Errorf("AdditionalContext = %q, want %q", claudeResp.HookSpecificOutput.AdditionalContext, tc.wantContext)
-	}
-	if gotCalls := int(calls.Load()); gotCalls != tc.wantCalls {
-		t.Fatalf("drain server calls = %d, want %d", gotCalls, tc.wantCalls)
-	}
+	require.NoError(t, json.Unmarshal(out.Bytes(), &claudeResp), "Unmarshal(ClaudeHookResponse) error")
+	assert.Equal(t, tc.wantDecision, claudeResp.HookSpecificOutput.PermissionDecision, "PermissionDecision")
+	assert.Equal(t, tc.wantContext, claudeResp.HookSpecificOutput.AdditionalContext, "AdditionalContext")
+	require.Equal(t, tc.wantCalls, int(calls.Load()), "drain server calls")
 }
 
 func TestProcessWithOptions_Invocation(t *testing.T) {
@@ -950,19 +897,11 @@ func TestProcessWithOptions(t *testing.T) {
 
 		var out bytes.Buffer
 		inputPayload := `{"toolCall": {"name": "run_command", "args": {"CommandLine": "echo hi", "Cwd": "/data"}}, "conversationId": "c1"}`
-		if err := ProcessWithOptions(strings.NewReader(inputPayload), &out, "all", opts); err != nil {
-			t.Fatalf("ProcessWithOptions error: %v", err)
-		}
+		require.NoError(t, ProcessWithOptions(strings.NewReader(inputPayload), &out, "all", opts), "ProcessWithOptions error")
 		var d Decision
-		if err := json.Unmarshal(out.Bytes(), &d); err != nil {
-			t.Fatalf("Unmarshal(Decision) error: %v", err)
-		}
-		if d.Decision != DecisionAllow {
-			t.Errorf("Decision = %q, want allow", d.Decision)
-		}
-		if gotCalls := int(calls.Load()); gotCalls != 0 {
-			t.Errorf("drain server calls = %d, want 0", gotCalls)
-		}
+		require.NoError(t, json.Unmarshal(out.Bytes(), &d), "Unmarshal(Decision) error")
+		assert.Equal(t, DecisionAllow, d.Decision, "Decision")
+		assert.Equal(t, 0, int(calls.Load()), "drain server calls")
 	})
 
 	t.Run("nil getenv fallback in options", func(t *testing.T) {
@@ -971,19 +910,12 @@ func TestProcessWithOptions(t *testing.T) {
 		opts := Options{BatchDir: t.TempDir()} // Getenv is nil
 		inputPayload := `{"toolCall": {"name": "view_file", "args": {"AbsolutePath": "/tmp/a.go", "StartLine": 10, "EndLine": 12}}, "conversationId": "c1"}`
 		err := ProcessWithOptions(strings.NewReader(inputPayload), &out, "batch", opts)
-		if err != nil {
-			t.Fatalf("unexpected error with nil Getenv: %v", err)
-		}
+		require.NoError(t, err, "unexpected error with nil Getenv")
 		var d Decision
-		if err := json.Unmarshal(out.Bytes(), &d); err != nil {
-			t.Fatalf("Unmarshal(Decision) error: %v", err)
-		}
-		if d.Decision != DecisionAllow {
-			t.Errorf("Decision = %q, want allow", d.Decision)
-		}
-		if d.Overwrite["StartLine"] == nil || d.Overwrite["EndLine"] == nil {
-			t.Errorf("expected expanded StartLine/EndLine overwrite from minAnchorReadLines(noEnv), got %v", d.Overwrite)
-		}
+		require.NoError(t, json.Unmarshal(out.Bytes(), &d), "Unmarshal(Decision) error")
+		assert.Equal(t, DecisionAllow, d.Decision, "Decision")
+		assert.NotNil(t, d.Overwrite["StartLine"], "expected expanded StartLine overwrite from minAnchorReadLines(noEnv), got %v", d.Overwrite)
+		assert.NotNil(t, d.Overwrite["EndLine"], "expected expanded EndLine overwrite from minAnchorReadLines(noEnv), got %v", d.Overwrite)
 	})
 }
 
@@ -1014,14 +946,13 @@ func TestCheckSchedule(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			d := CheckSchedule(tc.payload, tc.args)
-			if tc.wantDeny && d.Decision != DecisionDeny {
-				t.Fatalf("expected DecisionDeny, got %v", d.Decision)
+			wantDecision := DecisionAllow
+			if tc.wantDeny {
+				wantDecision = DecisionDeny
 			}
-			if !tc.wantDeny && d.Decision != DecisionAllow {
-				t.Fatalf("expected DecisionAllow, got %v", d.Decision)
-			}
-			if tc.wantDeny && d.Reason == "" {
-				t.Fatalf("expected non-empty denial reason")
+			require.Equal(t, wantDecision, d.Decision)
+			if tc.wantDeny {
+				require.NotEmpty(t, d.Reason, "expected non-empty denial reason")
 			}
 		})
 	}
