@@ -13,8 +13,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/services/coverage-ingest/internal/config"
 )
+
+const errDomain = "coverage-ingest.server"
 
 // groupTargets returns service names in first-seen order and each service's targets.
 func groupTargets(targets []config.Target) ([]string, map[string][]config.Target) {
@@ -35,7 +39,7 @@ func fetchTarget(ctx context.Context, client *http.Client, cfg config.Config, t 
 	ctx, cancel := context.WithTimeout(ctx, cfg.FlushTimeout)
 	defer cancel()
 	if err := os.Mkdir(dir, 0o700); err != nil {
-		return fmt.Errorf("create target dir: %w", err)
+		return oops.In(errDomain).Wrapf(err, "create target dir")
 	}
 	resp, err := postFlush(ctx, client, cfg, t)
 	if err != nil {
@@ -44,14 +48,14 @@ func fetchTarget(ctx context.Context, client *http.Client, cfg config.Config, t 
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		body, rErr := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return errors.Join(fmt.Errorf("flush: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body))), rErr)
+		return errors.Join(oops.In(errDomain).Errorf("flush: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body))), rErr)
 	}
 	n, err := config.ExtractFlushArchive(resp.Body, dir)
 	if err != nil {
 		return err
 	}
 	if n == 0 {
-		return errors.New("flush archive has no covcounters files")
+		return oops.In(errDomain).New("flush archive has no covcounters files")
 	}
 	return nil
 }
@@ -64,7 +68,7 @@ func postFlush(ctx context.Context, client *http.Client, cfg config.Config, t co
 	for attempt := 1; ; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.URL, http.NoBody)
 		if err != nil {
-			return nil, fmt.Errorf("build request: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "build request")
 		}
 		resp, err := client.Do(req)
 		if err == nil {
@@ -77,7 +81,7 @@ func postFlush(ctx context.Context, client *http.Client, cfg config.Config, t co
 			if attempt > 1 {
 				log.Printf("[coverage-ingest] target %s (%s): gave up after %d refused attempts", t.Service, t.URL, attempt)
 			}
-			return nil, fmt.Errorf("flush: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "flush")
 		}
 	}
 }
@@ -104,7 +108,7 @@ func waitRetry(ctx context.Context, cfg config.Config, elapsed time.Duration) bo
 func (s *Server) Ingest(ctx context.Context, cfg config.Config) error {
 	workDir, err := os.MkdirTemp("", "coverage-ingest-*")
 	if err != nil {
-		return fmt.Errorf("create work dir: %w", err)
+		return oops.In(errDomain).Wrapf(err, "create work dir")
 	}
 	defer func() {
 		if err := os.RemoveAll(workDir); err != nil {
@@ -120,7 +124,7 @@ func (s *Server) Ingest(ctx context.Context, cfg config.Config) error {
 			dir := filepath.Join(workDir, fmt.Sprintf("%d-%d", si, ti))
 			if err := fetchTarget(ctx, s.client, cfg, t, dir); err != nil {
 				log.Printf("[coverage-ingest] skipping target %s (%s): %v", t.Service, t.URL, err)
-				errs = append(errs, fmt.Errorf("target %s (%s): %w", t.Service, t.URL, err))
+				errs = append(errs, oops.In(errDomain).With("service", t.Service).Wrapf(err, "target %s (%s)", t.Service, t.URL))
 				continue
 			}
 			dirs = append(dirs, dir)
@@ -130,7 +134,7 @@ func (s *Server) Ingest(ctx context.Context, cfg config.Config) error {
 		}
 		if err := s.ingestService(ctx, service, dirs); err != nil {
 			log.Printf("[coverage-ingest] service %s failed: %v", service, err)
-			errs = append(errs, fmt.Errorf("service %s: %w", service, err))
+			errs = append(errs, oops.In(errDomain).With("service", service).Wrapf(err, "service %s", service))
 		}
 	}
 	return errors.Join(errs...)
@@ -143,7 +147,7 @@ func (s *Server) ingestService(ctx context.Context, service string, dirs []strin
 	select {
 	case s.sem <- struct{}{}:
 	case <-ctx.Done():
-		return fmt.Errorf("wait for ingest slot: %w", ctx.Err())
+		return oops.In(errDomain).Wrapf(ctx.Err(), "wait for ingest slot")
 	}
 	defer func() { <-s.sem }()
 	out, err := s.runner.Func(ctx, dirs)
@@ -152,7 +156,7 @@ func (s *Server) ingestService(ctx context.Context, service string, dirs []strin
 	}
 	rows := config.ParseFuncReport(out)
 	if len(rows) == 0 {
-		return errors.New("covdata report has no functions")
+		return oops.In(errDomain).New("covdata report has no functions")
 	}
 	if err := s.store.UpsertService(ctx, service, rows); err != nil {
 		return err

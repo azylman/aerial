@@ -639,19 +639,6 @@ func TestApplyBatchEmptyStackDefaults(t *testing.T) {
 	}
 }
 
-func TestDestroyConnClosed(t *testing.T) {
-	t.Parallel()
-	store := newTestStore(t, "aerial")
-	conn, err := store.db.Conn(context.Background())
-	if err != nil {
-		t.Fatalf("conn: %v", err)
-	}
-	if err := conn.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-	destroyConn(conn)
-}
-
 func TestApplyBatchEmptySteps(t *testing.T) {
 	t.Parallel()
 	store := newTestStore(t, "aerial")

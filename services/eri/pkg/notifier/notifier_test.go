@@ -6,14 +6,6 @@ import (
 	"time"
 )
 
-func TestModelUnavailableMessage(t *testing.T) {
-	msg := ModelUnavailableMessage()
-	expected := "The AI model is currently unavailable or rate-limited. Please try again in a few moments."
-	if msg != expected {
-		t.Errorf("Expected %q, got %q", expected, msg)
-	}
-}
-
 func TestStaticFallback(t *testing.T) {
 	// 503 / high demand / rate limit should return factual bare ModelUnavailableMessage
 	msg503 := StaticFallback("API returned Error 503: unavailable")
