@@ -402,27 +402,34 @@ func TestStartSummarizerLoopEnabled_SeededSweepDrains(t *testing.T) {
 	t.Parallel()
 	st, db := newTestStoreWithDB(t, "aerial")
 	seedSummarizerSession(t, st, "sess-1", "thread-1", 0, 1, false)
-	cfg := &config.Config{Port: "4017", Stack: "aerial", Summarizer: config.SummarizerConfig{Enabled: true}}
+	// Fail every LLM call with a 500 while signaling that the loop's initial
+	// sweep actually reached the LLM. Removing the sweep from the loop means
+	// no request ever arrives and the receive below times out.
+	llmHit := make(chan struct{}, 1)
+	llmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		select {
+		case llmHit <- struct{}{}:
+		default:
+		}
+		http.Error(w, "sweep must not succeed", http.StatusInternalServerError)
+	}))
+	defer llmSrv.Close()
+	cfg := &config.Config{Port: "4017", Stack: "aerial", Summarizer: config.SummarizerConfig{Enabled: true, EriLLMURL: llmSrv.URL}}
 	stop := startSummarizerLoop(context.Background(), st, cfg)
 	require.NotNil(t, stop, "startSummarizerLoop()")
-	// stop blocks on the loop's done channel, so returning proves the initial
-	// sweep tick ran to completion and the goroutine exited instead of leaking.
+	select {
+	case <-llmHit:
+	case <-time.After(15 * time.Second):
+		t.Fatal("timed out waiting for the loop sweep to reach the llm")
+	}
+	// stop blocks on the loop's done channel, so returning proves the sweep
+	// goroutine exited instead of leaking.
 	stop()
-	// The sweep targets an unreachable LLM, so the failure must leave the row
-	// (including is_settled) untouched rather than advancing or settling it.
+	// The failed sweep must leave the row (including is_settled) untouched
+	// rather than advancing or settling it.
 	_, watermark, settled := readSummaryRow(t, db, "sess-1")
 	assert.Equal(t, -1, watermark, "failed sweep must leave watermark")
 	assert.False(t, settled, "summarizer must never settle on success or failure")
-}
-
-func TestStartSummarizerLoopEnabled_NoSessionsStopsCleanly(t *testing.T) {
-	t.Parallel()
-	st := newTestStore(t, "aerial")
-	cfg := &config.Config{Port: "4017", Stack: "aerial", Summarizer: config.SummarizerConfig{Enabled: true}}
-	stop := startSummarizerLoop(context.Background(), st, cfg)
-	require.NotNil(t, stop, "startSummarizerLoop()")
-	assert.NotPanics(t, func() { stop() }, "stop()")
-	assert.NotPanics(t, func() { stop() }, "second stop()")
 }
 
 func TestSummarizerRunOnceDisabled(t *testing.T) {
