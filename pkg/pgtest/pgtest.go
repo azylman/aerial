@@ -22,7 +22,12 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/samber/oops"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+const errDomain = "pkg.pgtest"
 
 const (
 	// defaultBinDir is where the Debian/Ubuntu postgresql-19 package installs
@@ -109,7 +114,7 @@ func run(m runner, env setup, slot *atomic.Pointer[server]) (int, error) {
 // start checks the environment, then initializes, boots and loads a server.
 func start(env setup) (*server, error) {
 	if env.uid == 0 {
-		return nil, fmt.Errorf("postgres refuses to run as root (uid 0); run tests as a regular user (%s)", runnerHint)
+		return nil, oops.In(errDomain).Errorf("postgres refuses to run as root (uid 0); run tests as a regular user (%s)", runnerHint)
 	}
 	binDir, err := resolveBinDir(env.binDirs)
 	if err != nil {
@@ -123,7 +128,7 @@ func start(env setup) (*server, error) {
 	// even when Bazel sets $TMPDIR/$TEST_TMPDIR to a deeply nested execroot path.
 	dir, err := os.MkdirTemp("/tmp", "pg")
 	if err != nil {
-		return nil, fmt.Errorf("create server dir: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "create server dir")
 	}
 	srv := &server{binDir: binDir, dir: dir}
 	if err := srv.boot(schema); err != nil {
@@ -142,7 +147,7 @@ func resolveBinDir(candidates []string) (string, error) {
 			return dir, nil
 		}
 	}
-	return "", fmt.Errorf("PostgreSQL 19 server binaries (initdb, pg_ctl) not found in %v; %s", candidates, runnerHint)
+	return "", oops.In(errDomain).Errorf("PostgreSQL 19 server binaries (initdb, pg_ctl) not found in %v; %s", candidates, runnerHint)
 }
 
 func isExecutable(path string) bool {
@@ -160,7 +165,7 @@ func findSchema(start string) ([]byte, error) {
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return nil, fmt.Errorf("%s not found in %s or any parent directory", schemaRelPath, start)
+			return nil, oops.In(errDomain).Errorf("%s not found in %s or any parent directory", schemaRelPath, start)
 		}
 		dir = parent
 	}
@@ -180,7 +185,7 @@ func (s *server) boot(schema []byte) error {
 	logPath := filepath.Join(s.dir, "server.log")
 	if err := s.command("pg_ctl", "-D", s.dataDir(), "-l", logPath, "-w", "start"); err != nil {
 		serverLog, readErr := os.ReadFile(logPath)
-		return errors.Join(fmt.Errorf("%w\nserver log:\n%s", err, serverLog), readErr)
+		return errors.Join(oops.In(errDomain).Errorf("%w\nserver log:\n%s", err, serverLog), readErr)
 	}
 	steps := []struct{ db, sql string }{
 		{"postgres", "CREATE DATABASE " + templateDB},
@@ -189,7 +194,7 @@ func (s *server) boot(schema []byte) error {
 	}
 	for _, step := range steps {
 		if err := s.exec(context.Background(), step.db, step.sql); err != nil {
-			return fmt.Errorf("build template database from %s: %w", schemaRelPath, err)
+			return oops.In(errDomain).Wrapf(err, "build template database from %s", schemaRelPath)
 		}
 	}
 	return nil
@@ -207,7 +212,7 @@ func (s *server) stop() error {
 func (s *server) command(name string, args ...string) error {
 	out, err := exec.CommandContext(context.Background(), filepath.Join(s.binDir, name), args...).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		return oops.In(errDomain).Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
@@ -244,18 +249,18 @@ func NewDSN(t testing.TB) string {
 func (s *server) newDSN(t testing.TB) string {
 	t.Helper()
 	if s == nil {
-		t.Fatalf("pgtest: no server running; call os.Exit(pgtest.Main(m)) from TestMain")
+		require.FailNow(t, "pgtest: no server running; call os.Exit(pgtest.Main(m)) from TestMain")
 		return ""
 	}
 	name := fmt.Sprintf("pgtest_%d", s.seq.Add(1))
 	ctx := context.Background()
 	if err := s.exec(ctx, "postgres", fmt.Sprintf("CREATE DATABASE %s TEMPLATE %s STRATEGY FILE_COPY", name, templateDB)); err != nil {
-		t.Fatalf("pgtest: create database %s: %v", name, err)
+		require.FailNowf(t, "pgtest: create database failed", "pgtest: create database %s: %v", name, err)
 		return ""
 	}
 	t.Cleanup(func() {
 		if err := s.exec(context.Background(), "postgres", fmt.Sprintf("DROP DATABASE %s WITH (FORCE)", name)); err != nil {
-			t.Errorf("pgtest: drop database %s: %v", name, err)
+			assert.Failf(t, "pgtest: drop database failed", "pgtest: drop database %s: %v", name, err)
 		}
 	})
 	return s.dsn(name)

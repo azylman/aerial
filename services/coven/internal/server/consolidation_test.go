@@ -7,11 +7,12 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/restatetest"
@@ -23,21 +24,15 @@ import (
 func queryStrings(t testing.TB, db store.DBTX, query string, args ...any) []string {
 	t.Helper()
 	rows, err := db.QueryContext(context.Background(), query, args...)
-	if err != nil {
-		t.Fatalf("query %q: %v", query, err)
-	}
+	require.NoError(t, err, "query %q", query)
 	defer rows.Close()
 	var out []string
 	for rows.Next() {
 		var s string
-		if err := rows.Scan(&s); err != nil {
-			t.Fatalf("scan %q: %v", query, err)
-		}
+		require.NoError(t, rows.Scan(&s), "scan %q", query)
 		out = append(out, s)
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("rows %q: %v", query, err)
-	}
+	require.NoError(t, rows.Err(), "rows %q", query)
 	return out
 }
 
@@ -58,9 +53,8 @@ func watermarkRow(t testing.TB, db store.DBTX, thread string) string {
 func seedFacts(t testing.TB, s *store.SQLStore, texts []string, embs [][]float32) {
 	t.Helper()
 	for i, text := range texts {
-		if _, err := s.InsertFact(context.Background(), text, embs[i]); err != nil {
-			t.Fatalf("seed fact %q: %v", text, err)
-		}
+		_, err := s.InsertFact(context.Background(), text, embs[i])
+		require.NoError(t, err, "seed fact %q", text)
 	}
 }
 
@@ -74,18 +68,6 @@ func newIndexerServer(t testing.TB, status int, retrieved, toolCalls []string) *
 	}))
 	t.Cleanup(srv.Close)
 	return store.NewIndexerClient(srv.URL, config.DefaultStack, srv.Client())
-}
-
-func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // sequenceOllamaClient returns a different one-hot embedding (dims 0, 1, 2, ...) per call.
@@ -170,16 +152,10 @@ func runProcessThreadFactsGuardCase(t *testing.T, tc processThreadFactsGuardCase
 	}
 
 	err := processThreadFacts(context.Background(), s, client, llm, thread)
-	if err == nil {
-		t.Fatalf("processThreadFacts() err = nil, want error")
-	}
+	require.Error(t, err, "processThreadFacts()")
 	if !tc.nilStore {
-		if got := factRows(t, db); !equalStrings(got, tc.wantFacts) {
-			t.Errorf("facts = %q, want %q", got, tc.wantFacts)
-		}
-		if got := watermarkRow(t, db, thread); got != "0" {
-			t.Errorf("watermark = %s, want 0", got)
-		}
+		assert.Equal(t, tc.wantFacts, factRows(t, db), "facts")
+		assert.Equal(t, "0", watermarkRow(t, db, thread), "watermark")
 	}
 }
 
@@ -290,13 +266,11 @@ func assertProcessThreadFactsPrompt(t *testing.T, tc processThreadFactsContextCa
 	}
 	assertExtractLinks(t, tc, llmSpanID)
 	name, root, attrs := endedSpanSummary(llmSpanID)
-	if name != "coven.extract" || !root || attrs["aerial.coven.batch_size"] == "" {
-		t.Errorf("LLM call span = %q root=%v attrs=%v, want root coven.extract with aerial.coven.batch_size", name, root, attrs)
-	}
+	assert.Equal(t, "coven.extract", name, "LLM call span name")
+	assert.True(t, root, "LLM call span root")
+	assert.NotEmpty(t, attrs["aerial.coven.batch_size"], "LLM call span attrs=%v", attrs)
 	for _, want := range tc.wantPrompt {
-		if !strings.Contains(capturedPrompt, want) {
-			t.Errorf("captured prompt missing %q:\n%s", want, capturedPrompt)
-		}
+		assert.Contains(t, capturedPrompt, want, "captured prompt")
 	}
 }
 
@@ -308,13 +282,12 @@ func assertExtractLinks(t *testing.T, tc processThreadFactsContextCase, id trace
 	}
 	links := s.Links()
 	if tc.parentTrace.traceID == "" {
-		if len(links) != 0 {
-			t.Errorf("links = %v, want none", links)
-		}
+		assert.Empty(t, links, "links")
 		return
 	}
-	if len(links) != 1 || links[0].SpanContext.TraceID().String() != tc.parentTrace.traceID || links[0].SpanContext.SpanID().String() != tc.parentTrace.spanID {
-		t.Errorf("links = %v, want one to %s/%s", links, tc.parentTrace.traceID, tc.parentTrace.spanID)
+	if assert.Len(t, links, 1, "links") {
+		assert.Equal(t, tc.parentTrace.traceID, links[0].SpanContext.TraceID().String(), "link trace ID")
+		assert.Equal(t, tc.parentTrace.spanID, links[0].SpanContext.SpanID().String(), "link span ID")
 	}
 }
 
@@ -350,26 +323,16 @@ func runProcessThreadFactsContextCase(t *testing.T, tc processThreadFactsContext
 	ctx := context.Background()
 	if tc.parentTrace.traceID != "" {
 		tid, err := trace.TraceIDFromHex(tc.parentTrace.traceID)
-		if err != nil {
-			t.Fatalf("TraceIDFromHex(%q): %v", tc.parentTrace.traceID, err)
-		}
+		require.NoError(t, err, "TraceIDFromHex(%q)", tc.parentTrace.traceID)
 		sid, err := trace.SpanIDFromHex(tc.parentTrace.spanID)
-		if err != nil {
-			t.Fatalf("SpanIDFromHex(%q): %v", tc.parentTrace.spanID, err)
-		}
+		require.NoError(t, err, "SpanIDFromHex(%q)", tc.parentTrace.spanID)
 		ctx = trace.ContextWithSpanContext(ctx, trace.NewSpanContext(trace.SpanContextConfig{TraceID: tid, SpanID: sid, TraceFlags: trace.FlagsSampled}))
 	}
 	err := processThreadFacts(ctx, sqlStore, client, llm, thread)
-	if err != nil {
-		t.Fatalf("processThreadFacts() err = %v", err)
-	}
+	require.NoError(t, err, "processThreadFacts()")
 	assertProcessThreadFactsPrompt(t, tc, capturedPrompt, llmSpanID)
-	if got := factRows(t, db); !equalStrings(got, tc.wantFacts) {
-		t.Errorf("facts = %q, want %q", got, tc.wantFacts)
-	}
-	if got := watermarkRow(t, db, thread); got != tc.wantWatermark {
-		t.Errorf("watermark = %s, want %s", got, tc.wantWatermark)
-	}
+	assert.Equal(t, tc.wantFacts, factRows(t, db), "facts")
+	assert.Equal(t, tc.wantWatermark, watermarkRow(t, db, thread), "watermark")
 }
 
 func TestProcessThreadFacts_ContextAndTrajectory(t *testing.T) {
@@ -398,9 +361,7 @@ func TestWorker_Start(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := NewWorker(WorkerConfig{Role: tc.role, RestateIngressURL: "http://127.0.0.1:1"})
 			err := w.Start(canceledCtx)
-			if !errors.Is(err, context.Canceled) {
-				t.Fatalf("Start() err = %v, want context.Canceled", err)
-			}
+			require.ErrorIs(t, err, context.Canceled, "Start()")
 		})
 	}
 }
@@ -601,19 +562,13 @@ func findConsolidationCliquesCases(vecs, vecsB, looseVecs [][]float32, orthogona
 func runFindConsolidationCliquesCase(t *testing.T, tc findConsolidationCliquesCase) {
 	t.Helper()
 	cliques := FindConsolidationCliques(tc.facts, tc.minSim, tc.maxSim, tc.minSize, tc.maxSize)
-	if len(cliques) != tc.wantCount {
-		t.Fatalf("FindConsolidationCliques() len = %d, want %d", len(cliques), tc.wantCount)
-	}
+	require.Len(t, cliques, tc.wantCount, "FindConsolidationCliques() len")
 	for i, size := range tc.wantSizes {
-		if len(cliques[i]) != size {
-			t.Errorf("clique %d size = %d, want %d", i, len(cliques[i]), size)
-		}
+		assert.Len(t, cliques[i], size, "clique %d size", i)
 	}
 	if len(tc.wantIDs) > 0 && len(cliques) > 0 {
 		for i, wantID := range tc.wantIDs {
-			if cliques[0][i].Fact.ID != wantID {
-				t.Errorf("clique[0][%d].Fact.ID = %d, want %d", i, cliques[0][i].Fact.ID, wantID)
-			}
+			assert.Equal(t, wantID, cliques[0][i].Fact.ID, "clique[0][%d].Fact.ID", i)
 		}
 	}
 }
@@ -816,21 +771,17 @@ func runConsolidateFactClustersCase(t *testing.T, tc consolidateFactClustersCase
 	}
 
 	count, err := ConsolidateFactClusters(ctx, s, client, llm)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("ConsolidateFactClusters() err = %v, wantErr = %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "ConsolidateFactClusters()")
+	} else {
+		require.NoError(t, err, "ConsolidateFactClusters()")
 	}
-	if count != tc.wantCount {
-		t.Errorf("count = %d, want %d", count, tc.wantCount)
-	}
+	assert.Equal(t, tc.wantCount, count, "count")
 	if tc.sabotage != sabotageFacts {
-		if got := factRows(t, db); !equalStrings(got, tc.wantFacts) {
-			t.Errorf("facts = %q, want %q", got, tc.wantFacts)
-		}
+		assert.Equal(t, tc.wantFacts, factRows(t, db), "facts")
 	}
 	if tc.sabotage != sabotageWatermarks {
-		if got := watermarkRow(t, db, DreamingWatermarkThreadID); got != tc.wantWatermark {
-			t.Errorf("dreaming watermark = %s, want %s", got, tc.wantWatermark)
-		}
+		assert.Equal(t, tc.wantWatermark, watermarkRow(t, db, DreamingWatermarkThreadID), "dreaming watermark")
 	}
 }
 
@@ -876,15 +827,13 @@ func TestToolHandler_MemoryStore_AdmissionGate(t *testing.T) {
 			s := newTestStore(t)
 			h := NewToolHandler(&config.Config{}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
 			out, err := h.MemoryStore(context.Background(), tc.args)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("MemoryStore() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "MemoryStore()")
+			} else {
+				require.NoError(t, err, "MemoryStore()")
 			}
-			if out.Action != tc.wantAction {
-				t.Errorf("out.Action = %q, want %q", out.Action, tc.wantAction)
-			}
-			if got := factRows(t, s.DB()); !equalStrings(got, tc.wantFacts) {
-				t.Errorf("facts = %q, want %q", got, tc.wantFacts)
-			}
+			assert.Equal(t, tc.wantAction, out.Action, "out.Action")
+			assert.Equal(t, tc.wantFacts, factRows(t, s.DB()), "facts")
 		})
 	}
 }
@@ -944,13 +893,13 @@ func TestCovenDreamer_ConsolidatePass(t *testing.T) {
 				LLMClient: llm,
 			})
 
-			if err := dreamOnce(w); (err != nil) != tc.wantErr {
-				t.Fatalf("dreamOnce() err = %v, wantErr = %v", err, tc.wantErr)
+			if err := dreamOnce(w); tc.wantErr {
+				require.Error(t, err, "dreamOnce()")
+			} else {
+				require.NoError(t, err, "dreamOnce()")
 			}
 
-			if got := factRows(t, db); !equalStrings(got, tc.wantFacts) {
-				t.Errorf("facts = %q, want %q", got, tc.wantFacts)
-			}
+			assert.Equal(t, tc.wantFacts, factRows(t, db), "facts")
 		})
 	}
 }

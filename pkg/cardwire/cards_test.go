@@ -2,6 +2,8 @@ package cardwire
 
 import (
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestNormalizeCardStage(t *testing.T) {
@@ -26,17 +28,11 @@ func TestNormalizeCardStage(t *testing.T) {
 			t.Parallel()
 			got, err := NormalizeCardStage(tc.in)
 			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("NormalizeCardStage(%q) = %q, nil; want error", tc.in, got)
-				}
+				require.Error(t, err, "NormalizeCardStage(%q) = %q", tc.in, got)
 				return
 			}
-			if err != nil {
-				t.Fatalf("NormalizeCardStage(%q) unexpected error: %v", tc.in, err)
-			}
-			if got != tc.want {
-				t.Fatalf("NormalizeCardStage(%q) = %q, want %q", tc.in, got, tc.want)
-			}
+			require.NoError(t, err, "NormalizeCardStage(%q)", tc.in)
+			require.Equal(t, tc.want, got, "NormalizeCardStage(%q)", tc.in)
 		})
 	}
 }
@@ -46,51 +42,33 @@ func TestCardRequestValidation(t *testing.T) {
 
 	t.Run("UpsertCardRequest", func(t *testing.T) {
 		t.Parallel()
-		if err := (UpsertCardRequest{}).Validate(); err == nil {
-			t.Fatal("expected error when channel_id is empty")
-		}
-		if err := (UpsertCardRequest{
+		require.Error(t, (UpsertCardRequest{}).Validate(), "expected error when channel_id is empty")
+		require.Error(t, (UpsertCardRequest{
 			ChannelID: "1234567890",
 			Steps:     []UpsertCardStep{{Label: "missing key"}},
-		}).Validate(); err == nil {
-			t.Fatal("expected error when step_key is empty")
-		}
-		if err := (UpsertCardRequest{
+		}).Validate(), "expected error when step_key is empty")
+		require.Error(t, (UpsertCardRequest{
 			ChannelID: "1234567890",
 			Steps:     []UpsertCardStep{{StepKey: "prep:0", Stage: "bogus"}},
-		}).Validate(); err == nil {
-			t.Fatal("expected error when step stage is invalid")
-		}
-		if err := (UpsertCardRequest{
+		}).Validate(), "expected error when step stage is invalid")
+		require.NoError(t, (UpsertCardRequest{
 			ChannelID: "1234567890",
 			Steps:     []UpsertCardStep{{StepKey: "prep:0", Stage: "done", Label: "Checked"}},
-		}).Validate(); err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		}).Validate())
 	})
 
 	t.Run("UpsertCardStepRequest", func(t *testing.T) {
 		t.Parallel()
-		if err := (UpsertCardStepRequest{Stage: "bogus"}).Validate(); err == nil {
-			t.Fatal("expected error for invalid stage")
-		}
-		if err := (UpsertCardStepRequest{Stage: "in_progress", Label: "Build"}).Validate(); err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		require.Error(t, (UpsertCardStepRequest{Stage: "bogus"}).Validate(), "expected error for invalid stage")
+		require.NoError(t, (UpsertCardStepRequest{Stage: "in_progress", Label: "Build"}).Validate())
 	})
 
 	t.Run("PatchCardStepRequest", func(t *testing.T) {
 		t.Parallel()
-		if err := (PatchCardStepRequest{}).Validate(); err == nil {
-			t.Fatal("expected error for empty patch")
-		}
+		require.Error(t, (PatchCardStepRequest{}).Validate(), "expected error for empty patch")
 		bad := "bogus"
-		if err := (PatchCardStepRequest{Stage: &bad}).Validate(); err == nil {
-			t.Fatal("expected error for invalid patch stage")
-		}
+		require.Error(t, (PatchCardStepRequest{Stage: &bad}).Validate(), "expected error for invalid patch stage")
 		prose := "Inspecting schema"
-		if err := (PatchCardStepRequest{ProseLine: &prose}).Validate(); err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		require.NoError(t, (PatchCardStepRequest{ProseLine: &prose}).Validate())
 	})
 }

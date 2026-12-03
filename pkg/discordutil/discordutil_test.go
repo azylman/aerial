@@ -1,6 +1,10 @@
 package discordutil
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
 
 func TestIsSnowflake(t *testing.T) {
 	t.Parallel()
@@ -21,9 +25,7 @@ func TestIsSnowflake(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsSnowflake(tc.input); got != tc.want {
-				t.Errorf("IsSnowflake(%q) = %v, want %v", tc.input, got, tc.want)
-			}
+			assert.Equal(t, tc.want, IsSnowflake(tc.input), "IsSnowflake(%q)", tc.input)
 		})
 	}
 }
@@ -48,9 +50,7 @@ func TestNormalizeThreadID(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := NormalizeThreadID(tc.input); got != tc.want {
-				t.Errorf("NormalizeThreadID(%q) = %q, want %q", tc.input, got, tc.want)
-			}
+			assert.Equal(t, tc.want, NormalizeThreadID(tc.input), "NormalizeThreadID(%q)", tc.input)
 		})
 	}
 }
@@ -78,9 +78,7 @@ func TestIsHeadlessSessionKey(t *testing.T) {
 	for _, c := range tests {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsHeadlessSessionKey(c.sessionID); got != c.expected {
-				t.Errorf("IsHeadlessSessionKey(%q) = %v, want %v", c.sessionID, got, c.expected)
-			}
+			assert.Equal(t, c.expected, IsHeadlessSessionKey(c.sessionID), "IsHeadlessSessionKey(%q)", c.sessionID)
 		})
 	}
 }

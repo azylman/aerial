@@ -8,11 +8,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/eriwire"
@@ -54,32 +55,28 @@ func testHTTPBrainLLMClientCase(ctx context.Context, t *testing.T, tc brainLLMCl
 	const parentTraceID = "4bf92f3577b34da6a3ce929d0e0e4736"
 	if tc.parent {
 		traceID, err := trace.TraceIDFromHex(parentTraceID)
-		if err != nil {
-			t.Fatalf("TraceIDFromHex: %v", err)
-		}
+		require.NoError(t, err, "TraceIDFromHex")
 		spanID, err := trace.SpanIDFromHex("00f067aa0ba902b7")
-		if err != nil {
-			t.Fatalf("SpanIDFromHex: %v", err)
-		}
+		require.NoError(t, err, "SpanIDFromHex")
 		callCtx = trace.ContextWithSpanContext(ctx, trace.NewSpanContext(trace.SpanContextConfig{
 			TraceID: traceID, SpanID: spanID, TraceFlags: trace.FlagsSampled,
 		}))
 	}
 	fn := HTTPBrainLLMClient(targetURL, nil)
 	resp, err := fn(callCtx, tc.prompt)
-	if tc.parent && !strings.HasPrefix(gotTraceparent, "00-"+parentTraceID+"-") {
-		t.Errorf("traceparent = %q, want trace ID %s", gotTraceparent, parentTraceID)
+	if tc.parent {
+		assert.True(t, strings.HasPrefix(gotTraceparent, "00-"+parentTraceID+"-"), "traceparent = %q, want trace ID %s", gotTraceparent, parentTraceID)
 	}
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("HTTPBrainLLMClient() err = %v, wantErr = %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "HTTPBrainLLMClient()")
+	} else {
+		require.NoError(t, err, "HTTPBrainLLMClient()")
 	}
 	if tc.wantErr && tc.errSubstr != "" {
-		if err == nil || !strings.Contains(err.Error(), tc.errSubstr) {
-			t.Errorf("err = %v, want substring %q", err, tc.errSubstr)
-		}
+		assert.ErrorContains(t, err, tc.errSubstr)
 	}
-	if !tc.wantErr && resp != tc.wantResp {
-		t.Errorf("resp = %q, want %q", resp, tc.wantResp)
+	if !tc.wantErr {
+		assert.Equal(t, tc.wantResp, resp, "resp")
 	}
 }
 
@@ -159,9 +156,7 @@ func readExtractWatermark(t *testing.T, db store.DBTX, agent, thread string) int
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0
 	}
-	if err != nil {
-		t.Fatalf("read watermark: %v", err)
-	}
+	require.NoError(t, err, "read watermark")
 	return wm
 }
 
@@ -198,9 +193,7 @@ func runBatchingAndHalvingCase(t *testing.T, tc extractBatchingTestCase) {
 		callIdx++
 		// Count only the new turns; prior turns are context, not batch members.
 		_, newTurns, found := strings.Cut(prompt, "NEW UNEXTRACTED TURNS:\n")
-		if !found {
-			t.Errorf("prompt missing marker: %s", prompt)
-		}
+		assert.True(t, found, "prompt missing marker: %s", prompt)
 		capturedBatchSizes = append(capturedBatchSizes, strings.Count(newTurns, "User message turn"))
 
 		if tc.timeoutAlways || (tc.timeoutOnCall > 0 && callIdx == tc.timeoutOnCall) {
@@ -211,20 +204,16 @@ func runBatchingAndHalvingCase(t *testing.T, tc extractBatchingTestCase) {
 
 	client := &MockOllamaClient{embedding: testEmbedding(1.0)}
 	err := ExtractThreadFacts(ctx, store.NewSQLStore(db), client, llm, threadID)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("ExtractThreadFacts() err = %v, wantErr = %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "ExtractThreadFacts()")
+	} else {
+		require.NoError(t, err, "ExtractThreadFacts()")
 	}
 	if tc.wantErr && tc.errSubstr != "" {
-		if err == nil || !strings.Contains(err.Error(), tc.errSubstr) {
-			t.Errorf("err = %v, want substring %q", err, tc.errSubstr)
-		}
+		assert.ErrorContains(t, err, tc.errSubstr)
 	}
-	if !slices.Equal(capturedBatchSizes, tc.wantBatchSizes) {
-		t.Errorf("batch sizes = %v, want %v", capturedBatchSizes, tc.wantBatchSizes)
-	}
-	if wm := readExtractWatermark(t, db, config.DefaultStack, threadID); wm != tc.wantWatermark {
-		t.Errorf("final watermark = %d, want %d", wm, tc.wantWatermark)
-	}
+	assert.Equal(t, tc.wantBatchSizes, capturedBatchSizes, "batch sizes")
+	assert.Equal(t, tc.wantWatermark, readExtractWatermark(t, db, config.DefaultStack, threadID), "final watermark")
 }
 
 func TestExtractThreadFacts_BatchingAndHalving(t *testing.T) {
@@ -304,17 +293,11 @@ func TestResolveThreadTurnWatermark(t *testing.T) {
 
 			got, err := resolveThreadTurnWatermark(context.Background(), store.NewSQLStore(db), threadID, tc.turns)
 			if tc.errSubstr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.errSubstr) {
-					t.Fatalf("err = %v, want substring %q", err, tc.errSubstr)
-				}
+				require.ErrorContains(t, err, tc.errSubstr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("resolveThreadTurnWatermark() err = %v", err)
-			}
-			if got != tc.want {
-				t.Errorf("watermark = %d, want %d", got, tc.want)
-			}
+			require.NoError(t, err, "resolveThreadTurnWatermark()")
+			assert.Equal(t, tc.want, got, "watermark")
 		})
 	}
 }
@@ -347,17 +330,11 @@ func TestHandleEmptyUnextractedTurns(t *testing.T) {
 
 			err := handleEmptyUnextractedTurns(context.Background(), store.NewSQLStore(db), threadID, tc.lastWatermark)
 			if tc.errSubstr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.errSubstr) {
-					t.Fatalf("err = %v, want substring %q", err, tc.errSubstr)
-				}
+				require.ErrorContains(t, err, tc.errSubstr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("handleEmptyUnextractedTurns() err = %v", err)
-			}
-			if wm := readExtractWatermark(t, db, config.DefaultStack, threadID); wm != tc.wantWatermark {
-				t.Errorf("watermark = %d, want %d", wm, tc.wantWatermark)
-			}
+			require.NoError(t, err, "handleEmptyUnextractedTurns()")
+			assert.Equal(t, tc.wantWatermark, readExtractWatermark(t, db, config.DefaultStack, threadID), "watermark")
 		})
 	}
 }
@@ -388,20 +365,13 @@ func TestPrepareTurnBatchPrompt_EmptyTranscript(t *testing.T) {
 
 			prompt, skipped, err := prepareTurnBatchPrompt(context.Background(), store.NewSQLStore(db), threadID, turns, 15, config.DefaultStack)
 			if tc.errSubstr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.errSubstr) {
-					t.Fatalf("err = %v, want substring %q", err, tc.errSubstr)
-				}
+				require.ErrorContains(t, err, tc.errSubstr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("prepareTurnBatchPrompt() err = %v", err)
-			}
-			if !skipped || prompt != "" {
-				t.Errorf("prepareTurnBatchPrompt() = (%q, %v), want skipped with no prompt", prompt, skipped)
-			}
-			if wm := readExtractWatermark(t, db, config.DefaultStack, threadID); wm != tc.wantWatermark {
-				t.Errorf("watermark = %d, want %d", wm, tc.wantWatermark)
-			}
+			require.NoError(t, err, "prepareTurnBatchPrompt()")
+			assert.True(t, skipped, "prepareTurnBatchPrompt() skipped")
+			assert.Empty(t, prompt, "prepareTurnBatchPrompt() prompt")
+			assert.Equal(t, tc.wantWatermark, readExtractWatermark(t, db, config.DefaultStack, threadID), "watermark")
 		})
 	}
 }
@@ -417,21 +387,15 @@ type extractFactRow struct {
 func readExtractFacts(t *testing.T, db store.DBTX) []extractFactRow {
 	t.Helper()
 	rows, err := db.QueryContext(context.Background(), `SELECT id, fact_text, reinforce_count FROM facts ORDER BY id`)
-	if err != nil {
-		t.Fatalf("read facts: %v", err)
-	}
+	require.NoError(t, err, "read facts")
 	defer rows.Close()
 	var got []extractFactRow
 	for rows.Next() {
 		var r extractFactRow
-		if err := rows.Scan(&r.id, &r.text, &r.count); err != nil {
-			t.Fatalf("scan fact: %v", err)
-		}
+		require.NoError(t, rows.Scan(&r.id, &r.text, &r.count), "scan fact")
 		got = append(got, r)
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("read facts: %v", err)
-	}
+	require.NoError(t, rows.Err(), "read facts")
 	return got
 }
 
@@ -460,18 +424,15 @@ func TestReconcileCandidateFact_Postgres(t *testing.T) {
 			item := ExtractedFactItem{FactText: factText, Action: "ADD"}
 			err := reconcileCandidateFact(ctx, store.NewSQLStore(db), &MockOllamaClient{embedding: testEmbedding(1.0)}, nil, item, "")
 			if tc.wantErr {
-				if err == nil || (tc.errSubstr != "" && !strings.Contains(err.Error(), tc.errSubstr)) {
-					t.Fatalf("reconcileCandidateFact() err = %v, want substring %q", err, tc.errSubstr)
+				require.Error(t, err, "reconcileCandidateFact()")
+				if tc.errSubstr != "" {
+					require.ErrorContains(t, err, tc.errSubstr, "reconcileCandidateFact()")
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("reconcileCandidateFact() err = %v, want nil", err)
-			}
+			require.NoError(t, err, "reconcileCandidateFact()")
 			// Read through the pool: only committed rows are visible.
-			if got := readExtractFacts(t, db); !slices.Equal(got, tc.wantFacts) {
-				t.Errorf("facts = %+v, want %+v", got, tc.wantFacts)
-			}
+			assert.Equal(t, tc.wantFacts, readExtractFacts(t, db), "facts")
 		})
 	}
 }
@@ -512,17 +473,11 @@ func TestProcessThreadFacts_WatermarkErrorPaths(t *testing.T) {
 
 			err := ExtractThreadFacts(context.Background(), store.NewSQLStore(db), &MockOllamaClient{embedding: testEmbedding(1.0)}, extractLLM(tc.llmResp), threadID)
 			if tc.errSubstr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.errSubstr) {
-					t.Fatalf("err = %v, want substring %q", err, tc.errSubstr)
-				}
+				require.ErrorContains(t, err, tc.errSubstr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("ExtractThreadFacts() err = %v", err)
-			}
-			if wm := readExtractWatermark(t, db, config.DefaultStack, threadID); wm != tc.wantWatermark {
-				t.Errorf("watermark = %d, want %d", wm, tc.wantWatermark)
-			}
+			require.NoError(t, err, "ExtractThreadFacts()")
+			assert.Equal(t, tc.wantWatermark, readExtractWatermark(t, db, config.DefaultStack, threadID), "watermark")
 		})
 	}
 }
@@ -581,18 +536,13 @@ func TestProcessThreadFacts_FetchDeadlineHalving(t *testing.T) {
 			fetchStore := &deadlineFetchStore{SQLStore: store.NewSQLStore(db), maxLimit: tc.maxLimit}
 
 			err := ExtractThreadFacts(context.Background(), fetchStore, &MockOllamaClient{embedding: testEmbedding(1.0)}, extractLLM(`{"facts": []}`), threadID)
-			if tc.errSubstr == "" && err != nil {
-				t.Fatalf("ExtractThreadFacts() err = %v, want nil", err)
+			if tc.errSubstr == "" {
+				require.NoError(t, err, "ExtractThreadFacts()")
+			} else {
+				require.ErrorContains(t, err, tc.errSubstr, "ExtractThreadFacts()")
 			}
-			if tc.errSubstr != "" && (err == nil || !strings.Contains(err.Error(), tc.errSubstr)) {
-				t.Fatalf("ExtractThreadFacts() err = %v, want substring %q", err, tc.errSubstr)
-			}
-			if !slices.Equal(fetchStore.fetchSizes, tc.wantFetchSizes) {
-				t.Errorf("fetchSizes = %v, want %v", fetchStore.fetchSizes, tc.wantFetchSizes)
-			}
-			if wm := readExtractWatermark(t, db, config.DefaultStack, threadID); wm != tc.wantWatermark {
-				t.Errorf("final watermark = %d, want %d", wm, tc.wantWatermark)
-			}
+			assert.Equal(t, tc.wantFetchSizes, fetchStore.fetchSizes, "fetchSizes")
+			assert.Equal(t, tc.wantWatermark, readExtractWatermark(t, db, config.DefaultStack, threadID), "final watermark")
 		})
 	}
 }
@@ -621,12 +571,9 @@ func TestHTTPBrainLLMClientIdempotencyKeyHeader(t *testing.T) {
 			if tc.key != "" {
 				ctx = withLLMKey(ctx, tc.key)
 			}
-			if _, err := HTTPBrainLLMClient(srv.URL, nil)(ctx, "p"); err != nil {
-				t.Fatal(err)
-			}
-			if got != tc.want {
-				t.Errorf("Idempotency-Key = %q, want %q", got, tc.want)
-			}
+			_, err := HTTPBrainLLMClient(srv.URL, nil)(ctx, "p")
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got, "Idempotency-Key")
 		})
 	}
 }
@@ -634,9 +581,7 @@ func TestHTTPBrainLLMClientIdempotencyKeyHeader(t *testing.T) {
 func TestHash16(t *testing.T) {
 	t.Parallel()
 	// sha256("abc") = ba7816bf8f01cfea...
-	if got := hash16("abc"); got != "ba7816bf8f01cfea" {
-		t.Errorf("hash16(abc) = %q", got)
-	}
+	assert.Equal(t, "ba7816bf8f01cfea", hash16("abc"), "hash16(abc)")
 }
 
 // unpinnedFactStore wraps Store but hides factConnProvider so withFactWriteTx runs fn directly.
@@ -674,9 +619,7 @@ func TestWithFactWriteTx(t *testing.T) {
 			db := newTestDB(t)
 			sqlStore := store.NewSQLStore(db)
 			pinnedConn, err := db.Conn(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, err)
 			t.Cleanup(func() { _ = pinnedConn.Close() })
 			stores := map[string]store.Store{
 				"unpinned": unpinnedFactStore{Store: sqlStore},
@@ -699,20 +642,16 @@ func TestWithFactWriteTx(t *testing.T) {
 				}
 				return tc.fnErr
 			})
-			if called != tc.wantCalled {
-				t.Fatalf("called = %v, want %v (err = %v)", called, tc.wantCalled, err)
-			}
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("withFactWriteTx() err = %v, wantErr = %v", err, tc.wantErr)
+			require.Equal(t, tc.wantCalled, called, "called (err = %v)", err)
+			if tc.wantErr {
+				require.Error(t, err, "withFactWriteTx()")
+			} else {
+				require.NoError(t, err, "withFactWriteTx()")
 			}
 			// Read through the pool: only committed rows are visible.
-			if got := len(readExtractFacts(t, db)); got != tc.wantFacts {
-				t.Errorf("committed facts = %d, want %d", got, tc.wantFacts)
-			}
+			assert.Len(t, readExtractFacts(t, db), tc.wantFacts, "committed facts")
 			if tc.wantConnOpen {
-				if pingErr := pinnedConn.PingContext(context.Background()); pingErr != nil {
-					t.Fatalf("expected pre-pinned connection to remain open, got: %v", pingErr)
-				}
+				require.NoError(t, pinnedConn.PingContext(context.Background()), "expected pre-pinned connection to remain open")
 			}
 		})
 	}
@@ -762,18 +701,12 @@ func TestReconcileCandidateFact_ConcurrentWrites(t *testing.T) {
 			wg.Wait()
 			close(errCh)
 			for err := range errCh {
-				if err != nil {
-					t.Fatalf("reconcileCandidateFact error: %v", err)
-				}
+				require.NoError(t, err, "reconcileCandidateFact error")
 			}
 
 			got := readExtractFacts(t, db)
-			if len(got) != tc.wantFacts {
-				t.Fatalf("facts = %+v, want %d rows", got, tc.wantFacts)
-			}
-			if got[0].count != tc.wantReinforce {
-				t.Errorf("first fact reinforce_count = %d, want %d", got[0].count, tc.wantReinforce)
-			}
+			require.Len(t, got, tc.wantFacts, "facts")
+			assert.Equal(t, tc.wantReinforce, got[0].count, "first fact reinforce_count")
 		})
 	}
 }
@@ -833,12 +766,8 @@ func TestWriteCandidateReconcile_TargetVanished(t *testing.T) {
 
 			plan := reconcilePlan{Admit: true, Embedding: angleEmbedding(tc.candDeg), Decision: tc.decision}
 			item := ExtractedFactItem{Action: actionAdd, FactText: candText}
-			if err := writeCandidateReconcile(context.Background(), vanishingStore{SQLStore: s}, item, plan, "aerial"); err != nil {
-				t.Fatalf("writeCandidateReconcile() err = %v", err)
-			}
-			if got := readExtractFacts(t, db); !slices.Equal(got, tc.wantFacts) {
-				t.Errorf("facts = %+v, want %+v", got, tc.wantFacts)
-			}
+			require.NoError(t, writeCandidateReconcile(context.Background(), vanishingStore{SQLStore: s}, item, plan, "aerial"), "writeCandidateReconcile()")
+			assert.Equal(t, tc.wantFacts, readExtractFacts(t, db), "facts")
 		})
 	}
 }
@@ -857,9 +786,7 @@ func TestExtractLLMKey(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := extractLLMKey("aerial", "th-1", 42, tc.attempt); got != tc.want {
-				t.Errorf("extractLLMKey() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, extractLLMKey("aerial", "th-1", 42, tc.attempt), "extractLLMKey()")
 		})
 	}
 }

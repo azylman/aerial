@@ -4,6 +4,9 @@ import (
 	"context"
 	"net/http"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewRequest(t *testing.T) {
@@ -31,29 +34,15 @@ func TestNewRequest(t *testing.T) {
 			t.Parallel()
 			req, err := NewRequest(context.Background(), tc.apiURL, tc.token, tc.method, tc.path, http.NoBody)
 			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("NewRequest error = nil, want error")
-				}
+				require.Error(t, err, "NewRequest")
 				return
 			}
-			if err != nil {
-				t.Fatalf("NewRequest error = %v", err)
-			}
-			if got := req.URL.String(); got != tc.wantURL {
-				t.Errorf("URL = %q, want %q", got, tc.wantURL)
-			}
-			if req.Method != tc.method {
-				t.Errorf("Method = %q, want %q", req.Method, tc.method)
-			}
-			if got := req.Header.Get("Accept"); got != "application/vnd.github+json" {
-				t.Errorf("Accept = %q, want application/vnd.github+json", got)
-			}
-			if got := req.Header.Get("X-Github-Api-Version"); got != APIVersion {
-				t.Errorf("X-Github-Api-Version = %q, want %q", got, APIVersion)
-			}
-			if got := req.Header.Get("Authorization"); got != tc.wantAuth {
-				t.Errorf("Authorization = %q, want %q", got, tc.wantAuth)
-			}
+			require.NoError(t, err, "NewRequest")
+			assert.Equal(t, tc.wantURL, req.URL.String(), "URL")
+			assert.Equal(t, tc.method, req.Method, "Method")
+			assert.Equal(t, "application/vnd.github+json", req.Header.Get("Accept"), "Accept")
+			assert.Equal(t, APIVersion, req.Header.Get("X-Github-Api-Version"), "X-Github-Api-Version")
+			assert.Equal(t, tc.wantAuth, req.Header.Get("Authorization"), "Authorization")
 		})
 	}
 }
@@ -79,9 +68,7 @@ func TestIsRetryable(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsRetryable(tc.resp); got != tc.want {
-				t.Errorf("IsRetryable = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, IsRetryable(tc.resp), "IsRetryable")
 		})
 	}
 }

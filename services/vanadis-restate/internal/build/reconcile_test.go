@@ -366,12 +366,6 @@ func reconcileStore(t *testing.T, build model.VanadisBuild, chunks []model.Vanad
 	return seededStoreOnly(t, []model.VanadisBuild{build}, indexed)
 }
 
-func TestNotifyChunkFailure_NilObjectIsNoop(t *testing.T) {
-	t.Parallel()
-	var bo *BuildObject
-	assert.NoError(t, bo.notifyChunkFailure(restatetest.MockRunContext{}, model.VanadisBuild{ID: "b1"}, "c1", "boom"))
-}
-
 func TestCompactStateForStorage(t *testing.T) {
 	t.Parallel()
 

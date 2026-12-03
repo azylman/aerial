@@ -16,6 +16,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus"
 	restate "github.com/restatedev/sdk-go"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pgtest"
@@ -38,7 +39,7 @@ func mainWaitHandled(t *testing.T, handled chan error) error {
 	case err := <-handled:
 		return err
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for a handler to finish")
+		require.FailNow(t, "timed out waiting for a handler to finish")
 		return nil
 	}
 }
@@ -46,47 +47,33 @@ func mainWaitHandled(t *testing.T, handled chan error) error {
 func TestCoven_InitJetStreamFaults(t *testing.T) {
 	ctx := t.Context()
 
-	if bus := initCovenJetStream(ctx, nil, ""); bus != nil {
-		t.Error("expected nil bus for empty natsURL")
-	}
+	assert.Nil(t, initCovenJetStream(ctx, nil, ""), "expected nil bus for empty natsURL")
 
 	errFactory := func(_ context.Context, _ string) (pubsub.Bus, error) {
 		return nil, errors.New("connection failed")
 	}
-	if bus := initCovenJetStreamWithFactory(ctx, nil, "nats://mock", errFactory); bus != nil {
-		t.Error("expected nil bus when factory returns error")
-	}
+	assert.Nil(t, initCovenJetStreamWithFactory(ctx, nil, "nats://mock", errFactory), "expected nil bus when factory returns error")
 
 	memBus := pubsub.NewMemoryBus()
 	defer memBus.Close()
 
 	// Ensure stream failure logs warning but returns bus
 	brokenEnsure := &pubsubtest.FaultBus{Bus: memBus, EnsureErr: errors.New("ensure core streams failed")}
-	if bus := initCovenJetStreamWithFactory(ctx, nil, "nats://mock", mainBusFactory(brokenEnsure)); bus == nil {
-		t.Error("expected non-nil bus even if ensure stream fails")
-	}
+	assert.NotNil(t, initCovenJetStreamWithFactory(ctx, nil, "nats://mock", mainBusFactory(brokenEnsure)), "expected non-nil bus even if ensure stream fails")
 
 	// Subscribe failure logs warning, starts the background retry and returns bus
 	worker := NewWorker(WorkerConfig{})
 	brokenSub := &pubsubtest.FaultBus{Bus: memBus, SubscribeErr: errors.New("subscribe failed")}
 	subCtx, subCancel := context.WithCancel(ctx)
-	if bus := initCovenJetStreamWithFactory(subCtx, worker, "nats://mock", mainBusFactory(brokenSub)); bus == nil {
-		t.Error("expected non-nil bus even if subscribe fails")
-	}
+	assert.NotNil(t, initCovenJetStreamWithFactory(subCtx, worker, "nats://mock", mainBusFactory(brokenSub)), "expected non-nil bus even if subscribe fails")
 	subCancel()
 
 	// Unmarshal error on bad JSON payload
 	wrapped := &pubsubtest.FaultBus{Bus: memBus, Handled: make(chan error, 1)}
-	if bus := initCovenJetStreamWithFactory(ctx, worker, "nats://mock", mainBusFactory(wrapped)); bus == nil {
-		t.Fatal("expected non-nil bus")
-	}
+	require.NotNil(t, initCovenJetStreamWithFactory(ctx, worker, "nats://mock", mainBusFactory(wrapped)), "expected non-nil bus")
 
-	if err := memBus.Publish(ctx, pubsub.SubjectAerialTurnPrefix+"transcripts_indexed", "bad-sync-1", "not-a-valid-json"); err != nil {
-		t.Fatalf("Publish bad json: %v", err)
-	}
-	if err := mainWaitHandled(t, wrapped.Handled); err != nil {
-		t.Errorf("expected nil error on bad json unmarshal to avoid poison redelivery loop, got %v", err)
-	}
+	require.NoError(t, memBus.Publish(ctx, pubsub.SubjectAerialTurnPrefix+"transcripts_indexed", "bad-sync-1", "not-a-valid-json"), "Publish bad json")
+	assert.NoError(t, mainWaitHandled(t, wrapped.Handled), "expected nil error on bad json unmarshal to avoid poison redelivery loop")
 }
 
 func setSubscribeRetryIntervalForTest(d time.Duration) func() {
@@ -113,11 +100,10 @@ func TestCoven_RetrySubscribeCovenTurns(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for background retry to subscribe coven consumers")
+		require.FailNow(t, "timed out waiting for background retry to subscribe coven consumers")
 	}
-	if !consumers.subscribedTranscriptsIndexed || !consumers.subscribedExtract {
-		t.Errorf("consumers = %+v, want both subscribed", *consumers)
-	}
+	assert.True(t, consumers.subscribedTranscriptsIndexed, "consumers = %+v, want both subscribed", *consumers)
+	assert.True(t, consumers.subscribedExtract, "consumers = %+v, want both subscribed", *consumers)
 }
 
 type handleCovenExtractJobTestCase struct {
@@ -182,25 +168,21 @@ func runHandleCovenExtractJobCase(t *testing.T, tc handleCovenExtractJobTestCase
 	}
 
 	err := handleCovenExtractJob(ctx, msg, worker)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("handleCovenExtractJob() err = %v, wantErr = %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "handleCovenExtractJob()")
+	} else {
+		require.NoError(t, err, "handleCovenExtractJob()")
 	}
-	if msg.Termed() != tc.wantTerm {
-		t.Errorf("termed = %v, want %v", msg.Termed(), tc.wantTerm)
-	}
+	assert.Equal(t, tc.wantTerm, msg.Termed(), "termed")
 	nakDelay, naked := msg.NakDelay()
-	if wantNak := tc.wantMinNak > 0 || tc.wantExactNak > 0; naked != wantNak {
-		t.Errorf("naked = %v, want %v", naked, wantNak)
+	assert.Equal(t, tc.wantMinNak > 0 || tc.wantExactNak > 0, naked, "naked")
+	if tc.wantMinNak > 0 {
+		assert.GreaterOrEqual(t, nakDelay, tc.wantMinNak, "nakDelay")
 	}
-	if tc.wantMinNak > 0 && nakDelay < tc.wantMinNak {
-		t.Errorf("nakDelay = %v, want >= %v", nakDelay, tc.wantMinNak)
+	if tc.wantExactNak > 0 {
+		assert.Equal(t, tc.wantExactNak, nakDelay, "nakDelay")
 	}
-	if tc.wantExactNak > 0 && nakDelay != tc.wantExactNak {
-		t.Errorf("nakDelay = %v, want %v", nakDelay, tc.wantExactNak)
-	}
-	if got := rec.snapshot(); !slices.Equal(got, tc.wantSends) {
-		t.Errorf("ingress sends = %q, want %q", got, tc.wantSends)
-	}
+	assert.Equal(t, tc.wantSends, rec.snapshot(), "ingress sends")
 }
 
 func TestHandleCovenExtractJob_Scenarios(t *testing.T) {
@@ -239,15 +221,11 @@ func TestCoven_TranscriptsIndexedToCoalescedExtractIntegration(t *testing.T) {
 	memBus := pubsub.NewMemoryBus()
 	defer memBus.Close()
 
-	if err := pubsub.EnsureCoreStreams(ctx, memBus); err != nil {
-		t.Fatalf("EnsureCoreStreams: %v", err)
-	}
+	require.NoError(t, pubsub.EnsureCoreStreams(ctx, memBus), "EnsureCoreStreams")
 
 	// Handled reports the transcripts-indexed handler and the coalesced extract handler.
 	wrapped := &pubsubtest.FaultBus{Bus: memBus, Handled: make(chan error, 2)}
-	if bus := initCovenJetStreamWithFactory(ctx, worker, "nats://mock", mainBusFactory(wrapped)); bus == nil {
-		t.Fatal("expected non-nil bus")
-	}
+	require.NotNil(t, initCovenJetStreamWithFactory(ctx, worker, "nats://mock", mainBusFactory(wrapped)), "expected non-nil bus")
 
 	ev := pubsub.TranscriptsIndexedEvent{
 		Stack:        "aerial",
@@ -260,20 +238,14 @@ func TestCoven_TranscriptsIndexedToCoalescedExtractIntegration(t *testing.T) {
 		Final:        true,
 		IndexedAt:    time.Now().UTC(),
 	}
-	if err := memBus.Publish(ctx, pubsub.SubjectAerialTurnPrefix+"transcripts_indexed", "sync-1", ev); err != nil {
-		t.Fatalf("Publish TranscriptsIndexed: %v", err)
-	}
+	require.NoError(t, memBus.Publish(ctx, pubsub.SubjectAerialTurnPrefix+"transcripts_indexed", "sync-1", ev), "Publish TranscriptsIndexed")
 
 	for range 2 {
-		if err := mainWaitHandled(t, wrapped.Handled); err != nil {
-			t.Fatalf("handler err = %v", err)
-		}
+		require.NoError(t, mainWaitHandled(t, wrapped.Handled), "handler")
 	}
 
 	want := []string{"/CovenThread/aerial/th-e2e-1/Extract/send key=coven:extract:aerial/th-e2e-1:coven:extract:aerial:th-e2e-1:sess-e2e-1:1-2:1767225600000"}
-	if got := rec.snapshot(); !slices.Equal(got, want) {
-		t.Errorf("ingress sends = %q, want %q", got, want)
-	}
+	assert.Equal(t, want, rec.snapshot(), "ingress sends")
 }
 
 func TestCoven_SubscriptionFaults(t *testing.T) {
@@ -284,38 +256,20 @@ func TestCoven_SubscriptionFaults(t *testing.T) {
 	defer memBus.Close()
 
 	// Nil bus or nil worker returns nil safely
-	if err := subscribeCovenTranscriptsIndexed(ctx, nil, "aerial"); err != nil {
-		t.Errorf("expected nil error, got %v", err)
-	}
-	if err := subscribeCovenExtract(ctx, nil, worker); err != nil {
-		t.Errorf("expected nil error, got %v", err)
-	}
-	if err := subscribeCovenExtract(ctx, memBus, nil); err != nil {
-		t.Errorf("expected nil error, got %v", err)
-	}
-	if err := (&covenConsumers{}).subscribeAll(ctx, nil, worker); err != nil {
-		t.Errorf("expected nil error, got %v", err)
-	}
-	if err := (&covenConsumers{}).subscribeAll(ctx, memBus, nil); err != nil {
-		t.Errorf("expected nil error, got %v", err)
-	}
+	assert.NoError(t, subscribeCovenTranscriptsIndexed(ctx, nil, "aerial"), "expected nil error")
+	assert.NoError(t, subscribeCovenExtract(ctx, nil, worker), "expected nil error")
+	assert.NoError(t, subscribeCovenExtract(ctx, memBus, nil), "expected nil error")
+	assert.NoError(t, (&covenConsumers{}).subscribeAll(ctx, nil, worker), "expected nil error")
+	assert.NoError(t, (&covenConsumers{}).subscribeAll(ctx, memBus, nil), "expected nil error")
 
 	// Broken subscribe returns error
 	brokenSub := &pubsubtest.FaultBus{Bus: memBus, SubscribeErr: errors.New("subscribe failed")}
-	if err := subscribeCovenTranscriptsIndexed(ctx, brokenSub, "aerial"); err == nil {
-		t.Error("expected error when subscribe fails")
-	}
-	if err := subscribeCovenExtract(ctx, brokenSub, worker); err == nil {
-		t.Error("expected error when subscribe fails")
-	}
+	assert.Error(t, subscribeCovenTranscriptsIndexed(ctx, brokenSub, "aerial"), "expected error when subscribe fails")
+	assert.Error(t, subscribeCovenExtract(ctx, brokenSub, worker), "expected error when subscribe fails")
 	// Fails on coven-transcripts-indexed, the first consumer.
-	if err := (&covenConsumers{}).subscribeAll(ctx, brokenSub, worker); err == nil {
-		t.Error("expected error when subscribe coven-transcripts-indexed fails")
-	}
+	assert.Error(t, (&covenConsumers{}).subscribeAll(ctx, brokenSub, worker), "expected error when subscribe coven-transcripts-indexed fails")
 	// Indexed already subscribed, so the failure comes from coven-extract.
-	if err := (&covenConsumers{subscribedTranscriptsIndexed: true}).subscribeAll(ctx, brokenSub, worker); err == nil {
-		t.Error("expected error when subscribe coven-extract fails")
-	}
+	assert.Error(t, (&covenConsumers{subscribedTranscriptsIndexed: true}).subscribeAll(ctx, brokenSub, worker), "expected error when subscribe coven-extract fails")
 
 	// Canceled retry exits cleanly
 	canceledCtx, cancel := context.WithCancel(ctx)
@@ -366,15 +320,9 @@ func TestCovenDurableNamesAndFilters(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := covenTranscriptsIndexedDurable(tc.stack); got != tc.wantIndexedDurable {
-				t.Errorf("covenTranscriptsIndexedDurable(%q) = %q, want %q", tc.stack, got, tc.wantIndexedDurable)
-			}
-			if got := covenExtractDurable(tc.stack); got != tc.wantExtractDurable {
-				t.Errorf("covenExtractDurable(%q) = %q, want %q", tc.stack, got, tc.wantExtractDurable)
-			}
-			if got := covenExtractSubjectFilter(tc.stack); got != tc.wantExtractFilter {
-				t.Errorf("covenExtractSubjectFilter(%q) = %q, want %q", tc.stack, got, tc.wantExtractFilter)
-			}
+			assert.Equal(t, tc.wantIndexedDurable, covenTranscriptsIndexedDurable(tc.stack), "covenTranscriptsIndexedDurable(%q)", tc.stack)
+			assert.Equal(t, tc.wantExtractDurable, covenExtractDurable(tc.stack), "covenExtractDurable(%q)", tc.stack)
+			assert.Equal(t, tc.wantExtractFilter, covenExtractSubjectFilter(tc.stack), "covenExtractSubjectFilter(%q)", tc.stack)
 		})
 	}
 }
@@ -422,14 +370,14 @@ func TestRunApp_Lifecycle(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
 			err := RunApp(ctx, tc.cfg)
-			if tc.wantErr && err == nil {
-				t.Fatal("expected error, got nil")
+			if tc.wantErr {
+				require.Error(t, err, "RunApp()")
 			}
-			if tc.wantErrIs != nil && !errors.Is(err, tc.wantErrIs) {
-				t.Fatalf("RunApp() err = %v, want %v", err, tc.wantErrIs)
+			if tc.wantErrIs != nil {
+				require.ErrorIs(t, err, tc.wantErrIs, "RunApp()")
 			}
-			if !tc.wantErr && err != nil && !errors.Is(err, http.ErrServerClosed) {
-				t.Fatalf("RunApp() unexpected err = %v", err)
+			if !tc.wantErr && err != nil {
+				require.ErrorIs(t, err, http.ErrServerClosed, "RunApp() unexpected err")
 			}
 		})
 	}
@@ -783,7 +731,7 @@ func gatheredGauge(t *testing.T, name string) float64 {
 			return mf.GetMetric()[0].GetGauge().GetValue()
 		}
 	}
-	t.Fatalf("metric %s not registered", name)
+	require.FailNow(t, "metric not registered", "metric %s", name)
 	return 0
 }
 
