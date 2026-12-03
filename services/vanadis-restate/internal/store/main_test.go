@@ -67,7 +67,7 @@ BEGIN
 	RETURN v;
 END $$;
 ALTER TABLE vanadis_builds RENAME TO vanadis_builds_base;
-CREATE VIEW vanadis_builds AS SELECT pgtest_vanish(id) AS id, agent, thread_id, original_thread_id, tier, title, objective, shared_context, status, status_message_id, card_key, prep_steps, quiet, created_at, updated_at FROM vanadis_builds_base;`
+CREATE VIEW vanadis_builds AS SELECT pgtest_vanish(id) AS id, agent, thread_id, original_thread_id, tier, title, objective, shared_context, status, status_message_id, card_key, prep_steps, quiet, suppress_completion_wake, created_at, updated_at FROM vanadis_builds_base;`
 
 // breakChunkScanSQL retypes a chunk array column so rows still stream but
 // scanning them into []string fails.

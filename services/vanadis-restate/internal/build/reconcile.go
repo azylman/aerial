@@ -269,6 +269,17 @@ func (b *BuildObject) launchEligibleChunks(ctx context.Context, build model.Vana
 	return launchedChunks, errors.Join(launchErrors...)
 }
 
+func completionWakePrompt(build *model.VanadisBuild) (header, msg, key string) {
+	if build != nil && build.SuppressCompletionWake {
+		return "", "", ""
+	}
+	id := ""
+	if build != nil {
+		id = build.ID
+	}
+	return "VANADIS BUILD COMPLETED", "All chunks completed successfully.", "vanadis-build-completed:" + id
+}
+
 func (b *BuildObject) notifyBuildTerminal(ctx context.Context, build *model.VanadisBuild, chunks []model.VanadisChunk, status, reason, promptHeader, promptMsg, idempotencyKey string) (bool, error) {
 	if b.executor == nil {
 		return true, nil
@@ -501,7 +512,8 @@ func (b *BuildObject) evaluateBuildTerminalStatus(ctx context.Context, build *mo
 		return st, err
 	case allDone && len(chunks) > 0:
 		build.Status = statusCompleted
-		synced, err := b.notifyBuildTerminal(ctx, build, chunks, statusCompleted, "", "VANADIS BUILD COMPLETED", "All chunks completed successfully.", "vanadis-build-completed:"+build.ID)
+		header, msg, key := completionWakePrompt(build)
+		synced, err := b.notifyBuildTerminal(ctx, build, chunks, statusCompleted, "", header, msg, key)
 		if err != nil {
 			return "", err
 		}
@@ -656,7 +668,8 @@ func (b *BuildObject) replayTerminalMutationEffects(ctx context.Context, build *
 		return true, nil
 	}
 	if build.Status == statusCompleted && isActionCompletionMutation(mutation, chunks) {
-		if _, nErr := b.notifyBuildTerminal(ctx, build, chunks, statusCompleted, "", "VANADIS BUILD COMPLETED", "All chunks completed successfully.", "vanadis-build-completed:"+build.ID); nErr != nil {
+		header, msg, key := completionWakePrompt(build)
+		if _, nErr := b.notifyBuildTerminal(ctx, build, chunks, statusCompleted, "", header, msg, key); nErr != nil {
 			return false, nErr
 		}
 		return true, nil
