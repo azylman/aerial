@@ -1,17 +1,19 @@
 package config
 
 import (
-	"fmt"
 	"net/http"
 	"os"
 	"regexp"
 	"strings"
 
+	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/pgutil"
 )
+
+const errDomain = "prospera.config"
 
 // DefaultConfigPath is the canonical in-container configuration path.
 const DefaultConfigPath = "/config/prospera.yaml"
@@ -105,7 +107,7 @@ func NormalizeE164(raw string) (string, error) {
 	}, raw)
 
 	if cleaned == "" {
-		return "", fmt.Errorf("empty phone number")
+		return "", oops.In(errDomain).Errorf("empty phone number")
 	}
 
 	var candidate string
@@ -117,11 +119,11 @@ func NormalizeE164(raw string) (string, error) {
 	case len(cleaned) == 10 && cleaned[0] >= '2' && cleaned[0] <= '9':
 		candidate = "+1" + cleaned
 	default:
-		return "", fmt.Errorf("invalid E.164 phone number: %q", raw)
+		return "", oops.In(errDomain).Errorf("invalid E.164 phone number: %q", raw)
 	}
 
 	if !e164Regex.MatchString(candidate) {
-		return "", fmt.Errorf("invalid E.164 phone number: %q", raw)
+		return "", oops.In(errDomain).Errorf("invalid E.164 phone number: %q", raw)
 	}
 	return candidate, nil
 }
@@ -133,7 +135,7 @@ func parseFromNumber(raw string) (string, error) {
 	}
 	normFrom, err := NormalizeE164(trimmed)
 	if err != nil {
-		return "", fmt.Errorf("config: invalid TWILIO_FROM_NUMBER: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "config: invalid TWILIO_FROM_NUMBER")
 	}
 	return normFrom, nil
 }
@@ -152,7 +154,7 @@ func parseAllowFrom(raw string) ([]string, error) {
 		}
 		norm, err := NormalizeE164(item)
 		if err != nil {
-			return nil, fmt.Errorf("config: invalid ALLOW_FROM number %q: %w", item, err)
+			return nil, oops.In(errDomain).Wrapf(err, "config: invalid ALLOW_FROM number %q", item)
 		}
 		allowed = append(allowed, norm)
 	}
@@ -161,37 +163,37 @@ func parseAllowFrom(raw string) ([]string, error) {
 
 func validateProsperaYAML(ycfg ProsperaYAMLConfig, cleanPath string, eriURL string) error {
 	if strings.TrimSpace(ycfg.Port) == "" {
-		return fmt.Errorf("config: port is required in %s", cleanPath)
+		return oops.In(errDomain).Errorf("config: port is required in %s", cleanPath)
 	}
 	if eriURL == "" {
-		return fmt.Errorf("config: eri_url is required in %s", cleanPath)
+		return oops.In(errDomain).Errorf("config: eri_url is required in %s", cleanPath)
 	}
 	if strings.TrimSpace(ycfg.GoogleMCPURL) == "" {
-		return fmt.Errorf("config: google_mcp_url is required in %s", cleanPath)
+		return oops.In(errDomain).Errorf("config: google_mcp_url is required in %s", cleanPath)
 	}
 	if strings.TrimSpace(ycfg.CovenURL) == "" {
-		return fmt.Errorf("config: coven_url is required in %s", cleanPath)
+		return oops.In(errDomain).Errorf("config: coven_url is required in %s", cleanPath)
 	}
 	if strings.TrimSpace(ycfg.WhisperURL) == "" {
-		return fmt.Errorf("config: whisper_url is required in %s", cleanPath)
+		return oops.In(errDomain).Errorf("config: whisper_url is required in %s", cleanPath)
 	}
 	if strings.TrimSpace(ycfg.DefaultDiscordChannel) == "" {
-		return fmt.Errorf("config: default_discord_channel is required in %s", cleanPath)
+		return oops.In(errDomain).Errorf("config: default_discord_channel is required in %s", cleanPath)
 	}
 	if strings.TrimSpace(ycfg.GeminiLiveModel) == "" {
-		return fmt.Errorf("config: gemini_live_model is required in %s", cleanPath)
+		return oops.In(errDomain).Errorf("config: gemini_live_model is required in %s", cleanPath)
 	}
 	if strings.TrimSpace(ycfg.GeminiFallbackModel) == "" {
-		return fmt.Errorf("config: gemini_fallback_model is required in %s", cleanPath)
+		return oops.In(errDomain).Errorf("config: gemini_fallback_model is required in %s", cleanPath)
 	}
 	if strings.TrimSpace(ycfg.GeminiVoiceName) == "" {
-		return fmt.Errorf("config: gemini_voice_name is required in %s", cleanPath)
+		return oops.In(errDomain).Errorf("config: gemini_voice_name is required in %s", cleanPath)
 	}
 	if ycfg.CallbackWindowMinutes <= 0 {
-		return fmt.Errorf("config: callback_window_minutes must be positive in %s", cleanPath)
+		return oops.In(errDomain).Errorf("config: callback_window_minutes must be positive in %s", cleanPath)
 	}
 	if ycfg.MaxConcurrentCalls <= 0 {
-		return fmt.Errorf("config: max_concurrent_calls must be positive in %s", cleanPath)
+		return oops.In(errDomain).Errorf("config: max_concurrent_calls must be positive in %s", cleanPath)
 	}
 	return nil
 }
@@ -239,17 +241,17 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 
 	cleanPath := strings.TrimSpace(path)
 	if cleanPath == "" {
-		return nil, fmt.Errorf("config: path cannot be empty")
+		return nil, oops.In(errDomain).Errorf("config: path cannot be empty")
 	}
 
 	data, err := os.ReadFile(cleanPath)
 	if err != nil {
-		return nil, fmt.Errorf("config: failed to read %s: %w", cleanPath, err)
+		return nil, oops.In(errDomain).Wrapf(err, "config: failed to read %s", cleanPath)
 	}
 
 	var ycfg ProsperaYAMLConfig
 	if err = yaml.Unmarshal(data, &ycfg); err != nil {
-		return nil, fmt.Errorf("config: failed to parse YAML from %s: %w", cleanPath, err)
+		return nil, oops.In(errDomain).Wrapf(err, "config: failed to parse YAML from %s", cleanPath)
 	}
 
 	eriURL := strings.TrimSpace(ycfg.EriURL)
@@ -265,10 +267,10 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 
 	dbURL, err := pgutil.BuildPostgresDSN(getenv, "aerial")
 	if err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "config")
 	}
 	if dbURL == "" {
-		return nil, fmt.Errorf("config: DATABASE_URL is required")
+		return nil, oops.In(errDomain).Errorf("config: DATABASE_URL is required")
 	}
 
 	geminiKey := strings.TrimSpace(getenv("GEMINI_HARNESS_API_KEY"))
