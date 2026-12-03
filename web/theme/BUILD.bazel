@@ -3,6 +3,9 @@ load("//build:node_test.bzl", "node_test")
 
 exports_files(
     [
+        "aerial-mark.svg",
+        "aerial-mark-light.svg",
+        "aerial-tile.svg",
         "aerial-tokens.css",
         "aerial-theme.js",
     ],
@@ -12,7 +15,10 @@ exports_files(
 filegroup(
     name = "theme",
     srcs = [
+        "aerial-mark.svg",
+        "aerial-mark-light.svg",
         "aerial-theme.js",
+        "aerial-tile.svg",
         "aerial-tokens.css",
     ],
     visibility = ["//visibility:public"],
@@ -21,7 +27,10 @@ filegroup(
 js_library(
     name = "theme_js",
     srcs = [
+        "aerial-mark.svg",
+        "aerial-mark-light.svg",
         "aerial-theme.js",
+        "aerial-tile.svg",
         "aerial-tokens.css",
     ],
     visibility = ["//visibility:public"],

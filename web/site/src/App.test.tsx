@@ -218,9 +218,14 @@ describe('App component', () => {
     window.location.hash = '';
   });
 
-  it('renders landing view by default', () => {
+  it('renders landing view by default with Hybrid XVX SVG brand mark', () => {
     render(<App />);
     expect(screen.getByTestId('landing-view')).toBeTruthy();
+    const brandLink = screen.getByRole('link', { name: 'Aerial Home' });
+    const brandSvg = within(brandLink).getByTestId('brand-mark-svg');
+    expect(brandSvg.tagName.toLowerCase()).toBe('svg');
+    expect(brandSvg.getAttribute('viewBox')).toBe('0 0 128 128');
+    expect(brandSvg.querySelectorAll('polygon')).toHaveLength(5);
   });
 
   it('skip-to-content link focuses #main-content without changing the active docs route or hash', async () => {
