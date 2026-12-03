@@ -12,8 +12,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 )
+
+const errDomain = "kernel-mcp.config"
 
 var (
 	cardPattern = regexp.MustCompile(`\b(?:\d[ -]*?){13,16}\b`)
@@ -481,18 +484,18 @@ func applyYAMLFile(cfg *Config, configPath string) error {
 		if os.IsNotExist(err) {
 			return nil
 		}
-		return fmt.Errorf("failed to stat config file %s: %w", configPath, err)
+		return oops.In(errDomain).Wrapf(err, "failed to stat config file %s", configPath)
 	}
 	if fi.Size() == 0 {
 		return nil
 	}
 	data, readErr := os.ReadFile(configPath)
 	if readErr != nil {
-		return fmt.Errorf("failed to read config file %s: %w", configPath, readErr)
+		return oops.In(errDomain).Wrapf(readErr, "failed to read config file %s", configPath)
 	}
 	var ycfg ConfigYAML
 	if err := yaml.Unmarshal(data, &ycfg); err != nil {
-		return fmt.Errorf("failed to parse config YAML from %s: %w", configPath, err)
+		return oops.In(errDomain).Wrapf(err, "failed to parse config YAML from %s", configPath)
 	}
 	if v := strings.TrimSpace(ycfg.Port); v != "" {
 		cfg.Port = v

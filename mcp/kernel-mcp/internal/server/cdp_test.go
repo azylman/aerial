@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/mcp/kernel-mcp/internal/config"
 )
@@ -414,9 +415,7 @@ func startFakeCDPServer(t *testing.T, opts fakeCDPOptions) (*fakeCDPServer, *con
 	})
 
 	u, err := url.Parse(fakeSrv.URL)
-	if err != nil {
-		t.Fatalf("parse fake cdp url: %v", err)
-	}
+	require.NoError(t, err, "parse fake cdp url")
 	cfg := &config.Config{
 		Port:           "4018",
 		CDPHost:        u.Hostname(),
@@ -454,9 +453,7 @@ func TestCDPClient_EnsureConnectionTable(t *testing.T) {
 			if tc.wantErr != "" {
 				return
 			}
-			if got := server.getAttachedTarget(); got != tc.wantAttachedTarget {
-				t.Fatalf("attached target = %q, want %q", got, tc.wantAttachedTarget)
-			}
+			require.Equal(t, tc.wantAttachedTarget, server.getAttachedTarget(), "attached target")
 			checkCDPErr(t, "EnsureConnection fast path", client.EnsureConnection(ctx), "")
 		})
 	}
@@ -480,14 +477,10 @@ func startCDPClient(t *testing.T, opts fakeCDPOptions) (*fakeCDPServer, *CDPClie
 func checkCDPErr(t *testing.T, call string, err error, wantErr string) {
 	t.Helper()
 	if wantErr == "" {
-		if err != nil {
-			t.Fatalf("%s unexpected error: %v", call, err)
-		}
+		require.NoError(t, err, "%s", call)
 		return
 	}
-	if err == nil || !strings.Contains(err.Error(), wantErr) {
-		t.Fatalf("%s error = %v, want substring %q", call, err, wantErr)
-	}
+	require.ErrorContains(t, err, wantErr, "%s", call)
 }
 
 func TestCDPClient_DispatchTrustedClick(t *testing.T) {
@@ -551,9 +544,7 @@ func TestCDPClient_Navigate(t *testing.T) {
 			client.stateMu.Lock()
 			got := client.lastNavHost
 			client.stateMu.Unlock()
-			if got != "www.example.com" {
-				t.Fatalf("lastNavHost = %q, want %q", got, "www.example.com")
-			}
+			require.Equal(t, "www.example.com", got, "lastNavHost")
 		})
 	}
 }
@@ -575,9 +566,7 @@ func TestCDPClient_CaptureScreenshot(t *testing.T) {
 			_, client, ctx := startCDPClient(t, fakeCDPOptions{})
 			got, err := client.CaptureScreenshot(ctx, tc.format)
 			checkCDPErr(t, "CaptureScreenshot", err, tc.wantErr)
-			if got != tc.want {
-				t.Fatalf("CaptureScreenshot(%q) = %q, want %q", tc.format, got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "CaptureScreenshot(%q)", tc.format)
 		})
 	}
 }
@@ -633,39 +622,24 @@ func TestCDPClient_EvaluateJS(t *testing.T) {
 			server, client, ctx := startCDPClient(t, tc.opts)
 			got, err := client.EvaluateJS(ctx, "window.location.href", true, true)
 			checkCDPErr(t, "EvaluateJS", err, tc.wantErr)
-			if string(got) != tc.want {
-				t.Fatalf("EvaluateJS = %s, want %s", got, tc.want)
-			}
-			if gotCtx := server.getLastEvalContextID(); gotCtx != tc.wantContextID {
-				t.Fatalf("Runtime.evaluate contextId = %d, want %d", gotCtx, tc.wantContextID)
-			}
+			require.Equal(t, tc.want, string(got), "EvaluateJS")
+			require.Equal(t, tc.wantContextID, server.getLastEvalContextID(), "Runtime.evaluate contextId")
 		})
 	}
 }
 
 func TestCDPClient_NavigateInvalidatesIsolatedContext(t *testing.T) {
 	server, client, ctx := startCDPClient(t, fakeCDPOptions{})
-	if _, err := client.EvaluateJS(ctx, "1+1", true, true); err != nil {
-		t.Fatalf("first EvaluateJS failed: %v", err)
-	}
-	if got := server.getLastEvalContextID(); got != 42 {
-		t.Fatalf("first contextId = %d, want 42", got)
-	}
-	if _, err := client.EvaluateJS(ctx, "1+2", true, true); err != nil {
-		t.Fatalf("cached EvaluateJS failed: %v", err)
-	}
-	if got := server.getLastEvalContextID(); got != 42 {
-		t.Fatalf("cached contextId = %d, want 42", got)
-	}
-	if err := client.Navigate(ctx, "https://www.example.com/next"); err != nil {
-		t.Fatalf("Navigate failed: %v", err)
-	}
-	if _, err := client.EvaluateJS(ctx, "2+2", true, true); err != nil {
-		t.Fatalf("second EvaluateJS failed: %v", err)
-	}
-	if got := server.getLastEvalContextID(); got != 43 {
-		t.Fatalf("post-navigate contextId = %d, want 43", got)
-	}
+	_, err := client.EvaluateJS(ctx, "1+1", true, true)
+	require.NoError(t, err, "first EvaluateJS")
+	require.Equal(t, 42, server.getLastEvalContextID(), "first contextId")
+	_, err = client.EvaluateJS(ctx, "1+2", true, true)
+	require.NoError(t, err, "cached EvaluateJS")
+	require.Equal(t, 42, server.getLastEvalContextID(), "cached contextId")
+	require.NoError(t, client.Navigate(ctx, "https://www.example.com/next"), "Navigate")
+	_, err = client.EvaluateJS(ctx, "2+2", true, true)
+	require.NoError(t, err, "second EvaluateJS")
+	require.Equal(t, 43, server.getLastEvalContextID(), "post-navigate contextId")
 }
 
 func TestCDPClient_IdleTimeoutDetachesAndReconnects(t *testing.T) {
@@ -686,29 +660,25 @@ func TestCDPClient_IdleTimeoutDetachesAndReconnects(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			server, client, ctx := startCDPClient(t, tc.opts)
-			if _, err := client.SendCDP(ctx, "Page.enable", nil); err != nil {
-				t.Fatalf("initial SendCDP failed: %v", err)
-			}
+			_, err := client.SendCDP(ctx, "Page.enable", nil)
+			require.NoError(t, err, "initial SendCDP")
 
 			select {
 			case got := <-server.detachedCh:
-				if got != "test-session-1" {
-					t.Fatalf("detached session = %q, want %q", got, "test-session-1")
-				}
+				require.Equal(t, "test-session-1", got, "detached session")
 			case <-ctx.Done():
-				t.Fatal("timed out waiting for idle Target.detachFromTarget")
+				require.FailNow(t, "timed out waiting for idle Target.detachFromTarget")
 			}
 
 			select {
 			case <-server.closedCh:
 			case <-ctx.Done():
-				t.Fatal("timed out waiting for server-side WebSocket close after idle timeout")
+				require.FailNow(t, "timed out waiting for server-side WebSocket close after idle timeout")
 			}
 
 			// Next command transparently reconnects.
-			if _, err := client.SendCDP(ctx, "Page.enable", nil); err != nil {
-				t.Fatalf("reconnect SendCDP failed: %v", err)
-			}
+			_, err = client.SendCDP(ctx, "Page.enable", nil)
+			require.NoError(t, err, "reconnect SendCDP")
 		})
 	}
 }
@@ -728,7 +698,7 @@ func TestCDPClient_IdleTimeoutWaitsForInFlightCommand(t *testing.T) {
 	select {
 	case <-server.gatedCh:
 	case <-ctx.Done():
-		t.Fatal("timed out waiting for gated Page.enable request")
+		require.FailNow(t, "timed out waiting for gated Page.enable request")
 	}
 
 	// Calling detachIdle while a command is in flight must be a no-op.
@@ -738,24 +708,20 @@ func TestCDPClient_IdleTimeoutWaitsForInFlightCommand(t *testing.T) {
 	client.detachIdle(ctx, inFlightConn)
 
 	close(server.releaseCh)
-	if err := <-errCh; err != nil {
-		t.Fatalf("in-flight SendCDP failed: %v", err)
-	}
+	require.NoError(t, <-errCh, "in-flight SendCDP")
 
 	// Once the command finishes, idle detach fires and closes the socket.
 	select {
 	case got := <-server.detachedCh:
-		if got != "test-session-1" {
-			t.Fatalf("detached session = %q, want %q", got, "test-session-1")
-		}
+		require.Equal(t, "test-session-1", got, "detached session")
 	case <-ctx.Done():
-		t.Fatal("timed out waiting for post-command idle Target.detachFromTarget")
+		require.FailNow(t, "timed out waiting for post-command idle Target.detachFromTarget")
 	}
 
 	select {
 	case <-server.closedCh:
 	case <-ctx.Done():
-		t.Fatal("timed out waiting for post-command server-side WebSocket close")
+		require.FailNow(t, "timed out waiting for post-command server-side WebSocket close")
 	}
 }
 
@@ -806,9 +772,7 @@ func TestCDPClient_SendCDP(t *testing.T) {
 			}
 			got, err := client.SendCDP(ctx, "Page.enable", nil)
 			checkCDPErr(t, "SendCDP", err, tc.wantErr)
-			if string(got) != tc.want {
-				t.Fatalf("SendCDP = %s, want %s", got, tc.want)
-			}
+			require.Equal(t, tc.want, string(got), "SendCDP")
 		})
 	}
 }
@@ -918,9 +882,7 @@ func TestCDPClient_ListPageTargets(t *testing.T) {
 			for _, target := range got {
 				gotIDs = append(gotIDs, target.ID)
 			}
-			if !slices.Equal(gotIDs, tc.wantIDs) {
-				t.Fatalf("ListPageTargets IDs = %v, want %v", gotIDs, tc.wantIDs)
-			}
+			require.Equal(t, tc.wantIDs, gotIDs, "ListPageTargets IDs")
 		})
 	}
 }
@@ -972,17 +934,14 @@ func TestCDPClient_SwitchTarget(t *testing.T) {
 			if tc.wantErr != "" {
 				return
 			}
-			if got.URL != tc.wantURL {
-				t.Fatalf("SwitchTarget URL = %q, want %q", got.URL, tc.wantURL)
-			}
-			if client.ActiveTargetID() != tc.targetID || srv.getAttachedTarget() != tc.targetID {
-				t.Fatalf("active target = (%q, attached %q), want %q", client.ActiveTargetID(), srv.getAttachedTarget(), tc.targetID)
-			}
+			require.Equal(t, tc.wantURL, got.URL, "SwitchTarget URL")
+			require.Equal(t, tc.targetID, client.ActiveTargetID(), "active target")
+			require.Equal(t, tc.targetID, srv.getAttachedTarget(), "attached target")
 			client.stateMu.Lock()
 			afterConn := client.activeConn
 			client.stateMu.Unlock()
-			if tc.sameConn && afterConn != beforeConn {
-				t.Fatal("expected SwitchTarget no-op to reuse existing WebSocket connection")
+			if tc.sameConn {
+				require.Same(t, beforeConn, afterConn, "expected SwitchTarget no-op to reuse existing WebSocket connection")
 			}
 		})
 	}
@@ -995,19 +954,13 @@ func TestCDPClient_ActiveTargetPersistsAcrossIdleDetach(t *testing.T) {
 		extraTargets: []TargetInfo{{ID: "page-target-2", Type: "page", Title: "Second Tab", URL: "https://example.com/two"}},
 	}
 	srv, client, ctx := startCDPClient(t, opts)
-	if _, err := client.SwitchTarget(ctx, "page-target-2"); err != nil {
-		t.Fatalf("SwitchTarget: %v", err)
-	}
+	_, err := client.SwitchTarget(ctx, "page-target-2")
+	require.NoError(t, err, "SwitchTarget")
 	<-srv.detachedCh
-	if client.ActiveTargetID() != "page-target-2" {
-		t.Fatalf("ActiveTargetID after idle detach = %q, want page-target-2", client.ActiveTargetID())
-	}
-	if _, err := client.SendCDP(ctx, "Page.enable", nil); err != nil {
-		t.Fatalf("SendCDP after idle detach: %v", err)
-	}
-	if srv.getAttachedTarget() != "page-target-2" {
-		t.Fatalf("attached target after reconnect = %q, want page-target-2", srv.getAttachedTarget())
-	}
+	require.Equal(t, "page-target-2", client.ActiveTargetID(), "ActiveTargetID after idle detach")
+	_, err = client.SendCDP(ctx, "Page.enable", nil)
+	require.NoError(t, err, "SendCDP after idle detach")
+	require.Equal(t, "page-target-2", srv.getAttachedTarget(), "attached target after reconnect")
 }
 
 func TestCDPClient_GoBack(t *testing.T) {
@@ -1051,11 +1004,9 @@ func TestCDPClient_GoBack(t *testing.T) {
 			srv, client, ctx := startCDPClient(t, tc.opts)
 			got, err := client.GoBack(ctx)
 			checkCDPErr(t, "GoBack", err, tc.wantErr)
-			if got != tc.wantURL {
-				t.Fatalf("GoBack = %q, want %q", got, tc.wantURL)
-			}
-			if tc.wantEntryID != 0 && srv.getLastNavEntryID() != tc.wantEntryID {
-				t.Fatalf("navigateToHistoryEntry entryId = %d, want %d", srv.getLastNavEntryID(), tc.wantEntryID)
+			require.Equal(t, tc.wantURL, got, "GoBack")
+			if tc.wantEntryID != 0 {
+				require.Equal(t, tc.wantEntryID, srv.getLastNavEntryID(), "navigateToHistoryEntry entryId")
 			}
 		})
 	}
@@ -1088,18 +1039,12 @@ func TestCDPClient_NavigatePacing(t *testing.T) {
 			secondStart := time.Now()
 			err := client.Navigate(navCtx, "https://other.example/2")
 			if tc.cancelCtx {
-				if err == nil || err.Error() != context.Canceled.Error() {
-					t.Fatalf("second Navigate error = %v, want exact unwrapped %q", err, context.Canceled.Error())
-				}
-				if time.Since(secondStart) >= tc.interval/2 {
-					t.Fatalf("canceled Navigate took %v, expected immediate return", time.Since(secondStart))
-				}
+				require.EqualError(t, err, context.Canceled.Error(), "second Navigate error must be exact and unwrapped")
+				require.Less(t, time.Since(secondStart), tc.interval/2, "canceled Navigate should return immediately")
 				return
 			}
 			checkCDPErr(t, "second Navigate", err, tc.wantErr)
-			if time.Since(firstStart) < tc.interval {
-				t.Fatalf("total elapsed across two Navigations = %v, want >= %v", time.Since(firstStart), tc.interval)
-			}
+			require.GreaterOrEqual(t, time.Since(firstStart), tc.interval, "total elapsed across two Navigations")
 		})
 	}
 }

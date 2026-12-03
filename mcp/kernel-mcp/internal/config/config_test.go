@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -35,9 +34,7 @@ func TestUnmarshalOptional(t *testing.T) {
 			}
 			dest.Val = tc.initialVal
 			UnmarshalOptional(tc.input, &dest)
-			if dest.Val != tc.expectedVal {
-				t.Fatalf("expected val %q, got %q", tc.expectedVal, dest.Val)
-			}
+			require.Equal(t, tc.expectedVal, dest.Val)
 		})
 	}
 }
@@ -69,9 +66,7 @@ func TestSanitizePII(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := SanitizePII(tc.input)
-			if got != tc.expected {
-				t.Fatalf("SanitizePII(%q) = %q, want %q", tc.input, got, tc.expected)
-			}
+			require.Equal(t, tc.expected, got, "SanitizePII(%q)", tc.input)
 		})
 	}
 }
@@ -98,9 +93,7 @@ func TestValidateASIN(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := ValidateASIN(tc.asin)
-			if got != tc.expected {
-				t.Fatalf("ValidateASIN(%q) = %v, want %v", tc.asin, got, tc.expected)
-			}
+			require.Equal(t, tc.expected, got, "ValidateASIN(%q)", tc.asin)
 		})
 	}
 }
@@ -126,12 +119,8 @@ func TestTruncateContent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gotText, gotTrunc := TruncateContent(tc.input, tc.maxLen)
-			if gotTrunc != tc.wantTruncated {
-				t.Fatalf("TruncateContent truncated = %v, want %v", gotTrunc, tc.wantTruncated)
-			}
-			if gotText != tc.wantPrefix {
-				t.Fatalf("TruncateContent text = %q, want %q", gotText, tc.wantPrefix)
-			}
+			require.Equal(t, tc.wantTruncated, gotTrunc, "TruncateContent truncated")
+			require.Equal(t, tc.wantPrefix, gotText, "TruncateContent text")
 		})
 	}
 }
@@ -179,9 +168,7 @@ func TestRewriteWSUrl(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := RewriteWSUrl(tc.rawWS, tc.host, tc.port); got != tc.want {
-				t.Fatalf("RewriteWSUrl(%q, %q, %q) = %q, want %q", tc.rawWS, tc.host, tc.port, got, tc.want)
-			}
+			require.Equal(t, tc.want, RewriteWSUrl(tc.rawWS, tc.host, tc.port), "RewriteWSUrl(%q, %q, %q)", tc.rawWS, tc.host, tc.port)
 		})
 	}
 }
@@ -215,9 +202,7 @@ func TestResolveCDPHost(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			lookup := func(context.Context, string) ([]string, error) { return tc.lookupAddrs, tc.lookupErr }
-			if got := ResolveCDPHost(context.Background(), tc.host, lookup); got != tc.want {
-				t.Fatalf("ResolveCDPHost(%q) = %q, want %q", tc.host, got, tc.want)
-			}
+			require.Equal(t, tc.want, ResolveCDPHost(context.Background(), tc.host, lookup), "ResolveCDPHost(%q)", tc.host)
 		})
 	}
 }
@@ -253,9 +238,7 @@ func TestScriptBuilders(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if !strings.Contains(tc.script, tc.contains) {
-				t.Fatalf("Script in %s did not contain %q", tc.name, tc.contains)
-			}
+			require.Contains(t, tc.script, tc.contains, "script in %s", tc.name)
 		})
 	}
 }
@@ -302,9 +285,8 @@ func TestParseURLHostPort(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h, p := ParseURLHostPort(tc.raw)
-			if h != tc.wantHost || p != tc.wantPort {
-				t.Fatalf("ParseURLHostPort(%q) = (%q, %q), want (%q, %q)", tc.raw, h, p, tc.wantHost, tc.wantPort)
-			}
+			require.Equal(t, tc.wantHost, h, "ParseURLHostPort(%q) host", tc.raw)
+			require.Equal(t, tc.wantPort, p, "ParseURLHostPort(%q) port", tc.raw)
 		})
 	}
 }
@@ -323,9 +305,7 @@ func TestLoadConfig(t *testing.T) {
 		"bad.yaml":    "port: [invalid",
 	}
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(tmpDir, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(tmpDir, name), []byte(body), 0o600))
 	}
 	valid := filepath.Join(tmpDir, "config.yaml")
 	defaults := Config{"4018", "", "9222", 500 * ms, 15 * sec, 1 * sec}
@@ -378,17 +358,11 @@ func TestLoadConfig(t *testing.T) {
 			env := map[string]string{tc.envKey: tc.envVal}
 			cfg, err := LoadConfig(tc.path, func(k string) string { return env[k] })
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("LoadConfig(%q) error = %v, want substring %q", tc.path, err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr, "LoadConfig(%q)", tc.path)
 				return
 			}
-			if err != nil {
-				t.Fatalf("LoadConfig(%q) unexpected error: %v", tc.path, err)
-			}
-			if !reflect.DeepEqual(*cfg, tc.want) {
-				t.Fatalf("LoadConfig(%q) = %+v, want %+v", tc.path, *cfg, tc.want)
-			}
+			require.NoError(t, err, "LoadConfig(%q)", tc.path)
+			require.Equal(t, tc.want, *cfg, "LoadConfig(%q)", tc.path)
 		})
 	}
 }
