@@ -21,11 +21,6 @@ export const SECURITY_CATEGORY: HandbookCategory = {
             'The execution pod mounts the shared `share` volume at `/share`. Dedicated `git-sync` init containers mirror the core repository to `/share/aerial` and the configuration repository to `/share/aerial-config` from the remote default branch.',
             'To protect these synced trees from accidental mutation, `hook-guard share` intercepts file-write and shell commands targeting `/share/` and denies them before execution. Agents treat `/share/` as read-only reference trees and never edit files there.',
           ],
-          diagram: {
-            id: 'security-boundaries',
-            caption:
-              'Defense-in-depth boundary separating read-only `/share/` mounts, scratch workspaces, `hook-guard`, and loopback GitHub egress.',
-          },
           bullets: [
             'Mount the shared `share` volume at `/share` in the execution pod.',
             'Use `git-sync` containers to keep `/share/aerial` and `/share/aerial-config` synchronized with `main`.',
@@ -212,6 +207,11 @@ export const SECURITY_CATEGORY: HandbookCategory = {
             'Centralized secret storage lives in Infisical. External Secrets Operator syncs individual secrets into scoped per-service Kubernetes `Secret` objects inside the cluster.',
             'Non-secret operational settings live in declarative YAML files inside the configuration repository. Services reserve environment variables strictly for synced secrets and tokens.',
           ],
+          diagram: {
+            id: 'security-boundaries',
+            caption:
+              'Security boundaries linking admin authorization, Infisical + External Secrets Operator secret injection, log and token redaction, and hardened pods.',
+          },
           bullets: [
             'Store all API keys, database passwords, and bot tokens in Infisical.',
             'Sync secrets into dedicated per-service Kubernetes `Secret` objects.',

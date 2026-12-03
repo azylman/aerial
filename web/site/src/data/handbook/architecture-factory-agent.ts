@@ -94,12 +94,12 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
             caption: 'Engineering complexity tiers and required review gates',
             headers: ['Tier', 'Change Scope', 'Required Gates'],
             rows: [
-              ['Tier 0', 'Documentation or config edits up to 5 lines in one file.', 'Local `./scripts/verify.sh --staged` and CI checks.'],
-              ['Tier 1', 'Focused bug fixes and small features within one service.', 'Local verification, CI checks, and `roborev`.'],
+              ['Tier 0', 'Documentation or config edits up to 5 lines in one file.', 'Local `./scripts/verify.sh --staged`, CI checks, and `roborev` (no multi-agent plan review).'],
+              ['Tier 1', 'Focused bug fixes and small features within one service.', 'Local verification, CI checks, and `roborev` (no multi-agent plan review).'],
               ['Tier 2', 'Multi-file features, new endpoints, and cross-repository rollouts.', 'Multi-agent plan review, CI checks, and `roborev`.'],
               [
                 'Tier 3',
-                'Diffs over 200 lines, schema migrations, breaking APIs, or topology and runner changes.',
+                'Diffs over 200 lines, schema migrations, breaking APIs, service topology changes, and core queue or runner logic changes.',
                 'Multi-agent plan review, explicit human approval before coding, CI checks, and `roborev`.',
               ],
             ],
@@ -367,7 +367,7 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
         diagram: {
           id: 'cognitive-memory',
           caption:
-            'Hybrid Reciprocal Rank Fusion recall combining `pgvector` similarity, full-text search, reinforcement, and clique dreaming.',
+            'Cognitive memory pipeline from session turn through fact extraction, PostgreSQL 19 (`pgvector` + FTS hybrid), and context recall.',
         },
         bullets: [
           'Combine dense vector search with lexical full-text search via Reciprocal Rank Fusion.',
