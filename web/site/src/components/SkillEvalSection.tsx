@@ -32,7 +32,7 @@ export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
     id: 'chaos-grading',
     title: 'Black-Box Behavioral Grading',
     badge: 'Behavioral Verification',
-    summary: 'Outputs are executed and tested against real end-to-end checks — graded on whether the work holds up.',
+    summary: 'Aerial executes and tests outputs against real end-to-end checks, grading whether the work holds up.',
     bullets: [
       'Domain eval suites verify runtime behavior, edge cases, and failure resilience instead of string-matching code.',
       'Each skill brings its own reproducible scenarios, from API correctness to fault injection.',
@@ -56,7 +56,7 @@ export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
     badge: 'Claude · Codex · Antigravity · Muse',
     summary: 'A skill update only ships when it improves results across engines without regressing another model.',
     bullets: [
-      'Every candidate is benchmarked across Claude Code, Codex, Google Antigravity, and Muse Code.',
+      'Benchmarks every candidate across Claude Code, OpenAI Codex, Google Antigravity, and Muse Code.',
       'Changes must advance the multi-engine Pareto frontier — preventing overfitting to one model.',
       'Winning revisions open a normal pull request with full per-engine trial artifacts attached.',
     ],
@@ -134,9 +134,8 @@ export function SkillEvalSection() {
           >
             Google&apos;s RRSI process ↗
           </a>
-          , Aerial includes a built-in framework that evolves skills through clean-room A/B evals, turns failure
-          traces into bounded edits, and promotes only changes that generalize across engines — the same loop used to
-          harden built-in skills like system design.
+          , Aerial evolves skills through clean-room A/B evals and bounded failure-driven edits. Only changes that
+          generalize across engines ship — the same loop used to harden built-in skills like system design.
         </p>
       </div>
 

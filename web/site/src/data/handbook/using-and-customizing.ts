@@ -57,6 +57,8 @@ channels:
             'Send a follow-up message in any active thread to start the new engine.',
             'Verify the active engine name in the console or execution logs.',
           ],
+          checkpoint:
+            'The next reply in the Discord thread runs on the new `engine` and `model` while preserving prior thread context.',
           callout: {
             type: 'note',
             title: 'Last Known Good Configuration',
@@ -234,7 +236,7 @@ muse_bin: /usr/local/bin/muse`,
           title: 'Skill Directory Layout and Frontmatter',
           lead: 'Place each skill in its own folder with a required `SKILL.md` entry file.',
           paragraphs: [
-            'Built-in skills live under `.agents/skills/discord/<skill-name>/` in the core repository. Each folder contains a `SKILL.md` file with YAML frontmatter.',
+            'Built-in skills live under `.agents/skills/discord/<SKILL_NAME>/` in the core repository. Each folder contains a `SKILL.md` file with YAML frontmatter.',
             'The frontmatter defines two required fields: `name` and `description`. The runtime exposes only these two fields in the initial prompt so inactive skills consume minimal context.',
           ],
           steps: [
@@ -293,19 +295,21 @@ description: >-
           title: 'Private Config Repository Override Precedence',
           lead: 'Place private skills in category subfolders under `custom-skills/` in your config repository.',
           paragraphs: [
-            'The core repository must remain generic and free of personal data. Author private runbooks at `custom-skills/<category>/<skill-name>/SKILL.md` using the `common`, `discord`, `voice`, or `ephemeral` category.',
+            'The core repository must remain generic and free of personal data. Author private runbooks at `custom-skills/<CATEGORY>/<SKILL_NAME>/SKILL.md` using the `common`, `discord`, `voice`, or `ephemeral` category.',
             'The `discord` and `voice` runtimes load `common` plus their own category. The `ephemeral` runtime loads only `custom-skills/ephemeral/` and does not inherit `common`. Private skills shadow built-in skills with the same folder name.',
           ],
           steps: [
-            'Place private runbooks at `custom-skills/<category>/<skill-name>/SKILL.md` in your config repository.',
+            'Place private runbooks at `custom-skills/<CATEGORY>/<SKILL_NAME>/SKILL.md` in your config repository.',
             'Use `common` for skills shared by `discord` and `voice`, or repeat skills under `ephemeral` for dispatch workers.',
             'Keep personal addresses, private URLs, and household rules out of the core repository.',
             'Push changes to your config repository so GitOps syncs the updated skill automatically.',
           ],
+          checkpoint:
+            'After GitOps sync, the private skill overrides any built-in skill with the same folder name.',
           callout: {
             type: 'tip',
             title: 'Shadowing Built-In Skills',
-            text: 'Copy a built-in skill into `custom-skills/<category>/<skill-name>/` with the same name when you need environment-specific steps without forking the core repository.',
+            text: 'Copy a built-in skill into `custom-skills/<CATEGORY>/<SKILL_NAME>/` with the same name when you need environment-specific steps without forking the core repository.',
           },
         },
       ],
@@ -377,6 +381,8 @@ description: >-
 eval-evolve frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl`,
             },
           ],
+          checkpoint:
+            'The round completes without timeout and `eval-evolve frontier` prints the updated non-dominated candidates from the JSONL ledger.',
         },
         {
           id: 'pareto-frontier-and-promotion',
@@ -392,6 +398,8 @@ eval-evolve frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl`,
             'Verify that the winning mutation stays concise and preserves general applicability.',
             'Merge the promoted skill through a standard pull request so CI validates the change.',
           ],
+          checkpoint:
+            'The promoted skill diff passes CI checks and merges cleanly without regressing baseline pass rates.',
           callout: {
             type: 'note',
             title: 'Chained Action Builds',
