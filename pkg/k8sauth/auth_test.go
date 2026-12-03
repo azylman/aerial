@@ -10,10 +10,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type cacheEntryPair struct {
@@ -76,9 +78,8 @@ func TestLRUCache_Get(t *testing.T) {
 			}
 
 			gotVal, gotOk := cache.Get(tc.opKey)
-			if gotOk != tc.wantOk || gotVal != tc.wantVal {
-				t.Fatalf("Get(%q) = (%q, %v), want (%q, %v)", tc.opKey, gotVal, gotOk, tc.wantVal, tc.wantOk)
-			}
+			require.Equal(t, tc.wantOk, gotOk, "Get(%q) ok", tc.opKey)
+			require.Equal(t, tc.wantVal, gotVal, "Get(%q) value", tc.opKey)
 		})
 	}
 }
@@ -127,22 +128,20 @@ func TestLRUCache_Eviction(t *testing.T) {
 			}
 
 			if tc.touchKey != "" {
-				if _, ok := cache.Get(tc.touchKey); !ok {
-					t.Fatalf("expected touch key %q to exist", tc.touchKey)
-				}
+				_, ok := cache.Get(tc.touchKey)
+				require.True(t, ok, "expected touch key %q to exist", tc.touchKey)
 			}
 
 			cache.Set(tc.newKey, tc.newVal)
 
-			if _, ok := cache.Get(tc.wantEvicted); ok {
-				t.Fatalf("expected key %q to be evicted", tc.wantEvicted)
-			}
-			if val, ok := cache.Get(tc.wantRetained); !ok || val == "" {
-				t.Fatalf("expected key %q to be retained, got ok=%v", tc.wantRetained, ok)
-			}
-			if val, ok := cache.Get(tc.newKey); !ok || val != tc.newVal {
-				t.Fatalf("expected new key %q=%q, got ok=%v, val=%q", tc.newKey, tc.newVal, ok, val)
-			}
+			_, ok := cache.Get(tc.wantEvicted)
+			require.False(t, ok, "expected key %q to be evicted", tc.wantEvicted)
+			val, ok := cache.Get(tc.wantRetained)
+			require.True(t, ok, "expected key %q to be retained", tc.wantRetained)
+			require.NotEmpty(t, val, "expected key %q to be retained", tc.wantRetained)
+			val, ok = cache.Get(tc.newKey)
+			require.True(t, ok, "expected new key %q", tc.newKey)
+			require.Equal(t, tc.newVal, val, "new key %q", tc.newKey)
 		})
 	}
 }
@@ -154,9 +153,8 @@ func TestLRUCache_DefaultsWithNilClock(t *testing.T) {
 	cache.Set("k1", "v1")
 
 	val, ok := cache.Get("k1")
-	if !ok || val != "v1" {
-		t.Fatalf("cache.Get(%q) = (%q, %v), want (%q, true)", "k1", val, ok, "v1")
-	}
+	require.True(t, ok, "cache.Get(%q) ok", "k1")
+	require.Equal(t, "v1", val, "cache.Get(%q)", "k1")
 }
 
 type staticRoundTripper struct {
@@ -196,20 +194,12 @@ func TestAuthenticator_NilSafety(t *testing.T) {
 	t.Parallel()
 
 	var nilAuth *Authenticator
-	if nilAuth.Enabled() {
-		t.Errorf("nil Authenticator.Enabled() should be false")
-	}
-	if nilAuth.Config().Enabled {
-		t.Errorf("nil Authenticator.Config().Enabled should be false")
-	}
+	assert.False(t, nilAuth.Enabled(), "nil Authenticator.Enabled() should be false")
+	assert.False(t, nilAuth.Config().Enabled, "nil Authenticator.Config().Enabled should be false")
 
 	auth := NewAuthenticator(Config{Enabled: true})
-	if !auth.Enabled() {
-		t.Errorf("enabled Authenticator.Enabled() should be true")
-	}
-	if !auth.Config().Enabled {
-		t.Errorf("enabled Authenticator.Config().Enabled should be true")
-	}
+	assert.True(t, auth.Enabled(), "enabled Authenticator.Enabled() should be true")
+	assert.True(t, auth.Config().Enabled, "enabled Authenticator.Config().Enabled should be true")
 }
 
 func TestExtractBearerToken(t *testing.T) {
@@ -255,20 +245,18 @@ func TestExtractBearerToken(t *testing.T) {
 			t.Parallel()
 
 			req, err := http.NewRequest(http.MethodGet, "http://localhost/test", http.NoBody)
-			if err != nil {
-				t.Fatalf("http.NewRequest: %v", err)
-			}
+			require.NoError(t, err, "http.NewRequest")
 			if tc.authHeader != "" {
 				req.Header.Set("Authorization", tc.authHeader)
 			}
 
 			tok, err := ExtractBearerToken(req)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ExtractBearerToken() error = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "ExtractBearerToken()")
+				return
 			}
-			if !tc.wantErr && tok != tc.wantToken {
-				t.Fatalf("ExtractBearerToken() = %q, want %q", tok, tc.wantToken)
-			}
+			require.NoError(t, err, "ExtractBearerToken()")
+			require.Equal(t, tc.wantToken, tok, "ExtractBearerToken()")
 		})
 	}
 }
@@ -309,11 +297,9 @@ func TestContextHelpers(t *testing.T) {
 			}
 
 			id, ok := CallerFromContext(ctx)
-			if ok != tc.wantFound {
-				t.Fatalf("CallerFromContext() ok = %v, want %v", ok, tc.wantFound)
-			}
-			if tc.wantFound && id.CallerAgent != tc.identity.CallerAgent {
-				t.Fatalf("CallerFromContext() CallerAgent = %q, want %q", id.CallerAgent, tc.identity.CallerAgent)
+			require.Equal(t, tc.wantFound, ok, "CallerFromContext() ok")
+			if tc.wantFound {
+				require.Equal(t, tc.identity.CallerAgent, id.CallerAgent, "CallerFromContext() CallerAgent")
 			}
 		})
 	}
@@ -343,9 +329,7 @@ func TestIsValidAgentSlug(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsValidAgentSlug(tc.slug); got != tc.want {
-				t.Errorf("IsValidAgentSlug(%q) = %v, want %v", tc.slug, got, tc.want)
-			}
+			assert.Equal(t, tc.want, IsValidAgentSlug(tc.slug), "IsValidAgentSlug(%q)", tc.slug)
 		})
 	}
 }
@@ -428,9 +412,7 @@ func TestAuthorizeTarget(t *testing.T) {
 			t.Parallel()
 
 			tokenFile := filepath.Join(t.TempDir(), "token")
-			if err := os.WriteFile(tokenFile, []byte("host-sa-token"), 0o600); err != nil {
-				t.Fatalf("write host token: %v", err)
-			}
+			require.NoError(t, os.WriteFile(tokenFile, []byte("host-sa-token"), 0o600), "write host token")
 
 			sarBody := fmt.Sprintf(`{"apiVersion":"authorization.k8s.io/v1","kind":"SubjectAccessReview","status":{"allowed":%v}}`, tc.sarAllowed)
 			rt := &staticRoundTripper{status: tc.sarStatus, body: sarBody}
@@ -443,25 +425,23 @@ func TestAuthorizeTarget(t *testing.T) {
 			})
 
 			target, err := auth.AuthorizeTarget(context.Background(), tc.caller, tc.baseResource, tc.verb, tc.requestedTarget)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("AuthorizeTarget() error = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "AuthorizeTarget()")
+			} else {
+				require.NoError(t, err, "AuthorizeTarget()")
 			}
 			if tc.wantValidation {
-				if _, ok := errors.AsType[*ValidationError](err); !ok {
-					t.Fatalf("expected ValidationError, got %T: %v", err, err)
-				}
+				var validationErr *ValidationError
+				require.ErrorAs(t, err, &validationErr)
 			}
 			if tc.wantForbidden {
-				if _, ok := errors.AsType[*ForbiddenError](err); !ok {
-					t.Fatalf("expected ForbiddenError, got %T: %v", err, err)
-				}
+				var forbiddenErr *ForbiddenError
+				require.ErrorAs(t, err, &forbiddenErr)
 			}
 			if tc.wantErr {
 				return
 			}
-			if target != tc.wantTarget {
-				t.Fatalf("targetAgent = %q, want %q", target, tc.wantTarget)
-			}
+			require.Equal(t, tc.wantTarget, target, "targetAgent")
 		})
 	}
 }
@@ -610,15 +590,9 @@ func TestAuthenticate(t *testing.T) {
 			rt := tc.rt
 			auth := newTestAuth(t, &rt, !tc.noHostToken, tc.cfg)
 			got, err := auth.Authenticate(context.Background(), tc.token)
-			if gotErr := authErrText(auth, err); gotErr != tc.wantErr {
-				t.Fatalf("Authenticate() error = %q, want %q", gotErr, tc.wantErr)
-			}
-			if gotStatus := authErrStatus(err); gotStatus != tc.wantStatus {
-				t.Fatalf("Authenticate() error status = %d, want %d", gotStatus, tc.wantStatus)
-			}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("Authenticate() = %+v, want %+v", got, tc.want)
-			}
+			require.Equal(t, tc.wantErr, authErrText(auth, err), "Authenticate() error")
+			require.Equal(t, tc.wantStatus, authErrStatus(err), "Authenticate() error status")
+			require.Equal(t, tc.want, got, "Authenticate()")
 		})
 	}
 }
@@ -630,21 +604,13 @@ func TestAuthenticate_CacheHit(t *testing.T) {
 	auth := newTestAuth(t, rt, true, Config{})
 
 	id, err := auth.Authenticate(context.Background(), "cached-token")
-	if err != nil {
-		t.Fatalf("Authenticate() unexpected error = %v", err)
-	}
-	if id.CallerAgent != "agent-beta" {
-		t.Fatalf("CallerAgent = %q, want %q", id.CallerAgent, "agent-beta")
-	}
+	require.NoError(t, err, "Authenticate()")
+	require.Equal(t, "agent-beta", id.CallerAgent, "CallerAgent")
 
 	rt.err = errors.New("transport should not be called on cache hit")
 	cachedID, err := auth.Authenticate(context.Background(), "cached-token")
-	if err != nil {
-		t.Fatalf("Authenticate() repeat cache hit error = %v", err)
-	}
-	if cachedID.CallerAgent != "agent-beta" {
-		t.Fatalf("cached CallerAgent = %q, want %q", cachedID.CallerAgent, "agent-beta")
-	}
+	require.NoError(t, err, "Authenticate() repeat cache hit")
+	require.Equal(t, "agent-beta", cachedID.CallerAgent, "cached CallerAgent")
 }
 
 func TestAuthorize(t *testing.T) {
@@ -697,12 +663,8 @@ func TestAuthorize(t *testing.T) {
 			rt := tc.rt
 			auth := newTestAuth(t, &rt, !tc.noHostToken, Config{})
 			err := auth.Authorize(context.Background(), caller, "builds/all", "create", "aerial")
-			if gotErr := authErrText(auth, err); gotErr != tc.wantErr {
-				t.Fatalf("Authorize() error = %q, want %q", gotErr, tc.wantErr)
-			}
-			if gotStatus := authErrStatus(err); gotStatus != tc.wantStatus {
-				t.Fatalf("Authorize() error status = %d, want %d", gotStatus, tc.wantStatus)
-			}
+			require.Equal(t, tc.wantErr, authErrText(auth, err), "Authorize() error")
+			require.Equal(t, tc.wantStatus, authErrStatus(err), "Authorize() error status")
 		})
 	}
 }
@@ -719,22 +681,16 @@ func TestAuthorize_CacheHit(t *testing.T) {
 		Groups:      []string{"group-a"},
 		Extra:       map[string][]string{"role": {"admin"}},
 	}
-	if err := auth.Authorize(context.Background(), caller, "builds", "get", "aerial"); err != nil {
-		t.Fatalf("Authorize() unexpected error = %v", err)
-	}
+	require.NoError(t, auth.Authorize(context.Background(), caller, "builds", "get", "aerial"), "Authorize()")
 
 	// Repeat call must hit cache without transport invocation
 	rt.err = errors.New("transport should not be called on cache hit")
-	if err := auth.Authorize(context.Background(), caller, "builds", "get", "aerial"); err != nil {
-		t.Fatalf("Authorize() cache hit error = %v", err)
-	}
+	require.NoError(t, auth.Authorize(context.Background(), caller, "builds", "get", "aerial"), "Authorize() cache hit")
 
 	// Call with different groups must not hit cache
 	callerDiffGroup := caller
 	callerDiffGroup.Groups = []string{"group-b"}
-	if err := auth.Authorize(context.Background(), callerDiffGroup, "builds", "get", "aerial"); err == nil {
-		t.Fatalf("expected transport error on different groups cache miss, got nil")
-	}
+	require.Error(t, auth.Authorize(context.Background(), callerDiffGroup, "builds", "get", "aerial"), "expected transport error on different groups cache miss")
 }
 
 func TestResolveTargetAgent(t *testing.T) {
@@ -803,15 +759,10 @@ func TestResolveTargetAgent(t *testing.T) {
 			t.Parallel()
 
 			target, resource, err := auth.ResolveTargetAgent(tc.caller, tc.target, tc.resource, tc.verb)
-			if gotErr := authErrText(auth, err); gotErr != tc.wantErr {
-				t.Fatalf("ResolveTargetAgent() error = %q, want %q", gotErr, tc.wantErr)
-			}
-			if gotStatus := authErrStatus(err); gotStatus != tc.wantStatus {
-				t.Fatalf("ResolveTargetAgent() error status = %d, want %d", gotStatus, tc.wantStatus)
-			}
-			if target != tc.wantTarget || resource != tc.wantResource {
-				t.Fatalf("ResolveTargetAgent() = (%q, %q), want (%q, %q)", target, resource, tc.wantTarget, tc.wantResource)
-			}
+			require.Equal(t, tc.wantErr, authErrText(auth, err), "ResolveTargetAgent() error")
+			require.Equal(t, tc.wantStatus, authErrStatus(err), "ResolveTargetAgent() error status")
+			require.Equal(t, tc.wantTarget, target, "ResolveTargetAgent() target")
+			require.Equal(t, tc.wantResource, resource, "ResolveTargetAgent() resource")
 		})
 	}
 }
@@ -873,13 +824,9 @@ func TestNewAuthenticator(t *testing.T) {
 			t.Setenv("KUBERNETES_SERVICE_PORT", tc.envPort)
 
 			got := NewAuthenticator(tc.cfg).Config()
-			if got.Now == nil {
-				t.Fatalf("NewAuthenticator() Config().Now = nil, want time.Now default")
-			}
+			require.NotNil(t, got.Now, "NewAuthenticator() Config().Now = nil, want time.Now default")
 			got.Now = nil
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("NewAuthenticator() Config() = %+v, want %+v", got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "NewAuthenticator() Config()")
 		})
 	}
 }
@@ -902,13 +849,7 @@ func TestMiddleware_Non2xxTokenReviewRedactsBody(t *testing.T) {
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500", rec.Code)
-	}
-	if strings.Contains(rec.Body.String(), leakMarker) {
-		t.Fatalf("response body leaked upstream TokenReview detail: %s", rec.Body.String())
-	}
-	if got := strings.TrimSpace(rec.Body.String()); got != `{"error":"internal error"}` {
-		t.Fatalf("body = %q, want %q", got, `{"error":"internal error"}`)
-	}
+	require.Equal(t, http.StatusInternalServerError, rec.Code, "status")
+	require.NotContains(t, rec.Body.String(), leakMarker, "response body leaked upstream TokenReview detail")
+	require.Equal(t, `{"error":"internal error"}`, strings.TrimSpace(rec.Body.String()), "body")
 }

@@ -2,10 +2,11 @@ package server
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/ollama"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -46,10 +47,10 @@ func NewEmbedder(baseURL, model string, httpClient *http.Client) Embedder {
 // GenerateEmbedding embeds text for summary similarity search.
 func (e *httpEmbedder) GenerateEmbedding(ctx context.Context, text string) ([]float32, error) {
 	if e == nil || e.client == nil {
-		return nil, errors.New("transcripts embedder is not initialized")
+		return nil, oops.In(errDomain).New("transcripts embedder is not initialized")
 	}
 	if strings.TrimSpace(text) == "" {
-		return nil, errors.New("transcripts embed text cannot be empty")
+		return nil, oops.In(errDomain).New("transcripts embed text cannot be empty")
 	}
 	return e.client.GenerateEmbedding(ctx, text, false, 1)
 }

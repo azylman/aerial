@@ -6,7 +6,10 @@ go_library(
     srcs = ["apiclient.go"],
     importpath = "github.com/azylman/aerial/pkg/k8sclient",
     visibility = ["//visibility:public"],
-    deps = ["//pkg/k8sauth"],
+    deps = [
+        "//pkg/k8sauth",
+        "@com_github_samber_oops//:go_default_library",
+    ],
 )
 
 go_test(
@@ -16,5 +19,9 @@ go_test(
         "goleak_test.go",
     ],
     embed = [":k8sclient"],
-    deps = ["//pkg/hermetictest"],
+    deps = [
+        "//pkg/hermetictest",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
 )

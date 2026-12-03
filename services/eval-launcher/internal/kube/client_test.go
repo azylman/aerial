@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -34,20 +35,14 @@ func TestK8sClient_Lifecycle(t *testing.T) {
 	}
 
 	created, err := client.CreateRun(ctx, req)
-	if err != nil {
-		t.Fatalf("CreateRun() error: %v", err)
-	}
-	if created.JobName != "eval-lifecycle-01" || created.Phase != "Pending" {
-		t.Fatalf("unexpected created status: %+v", created)
-	}
-	if created.ArtifactsDir != "/artifacts/lifecycle-01/agy-control" {
-		t.Fatalf("ArtifactsDir = %q, want /artifacts/lifecycle-01/agy-control", created.ArtifactsDir)
-	}
+	require.NoError(t, err, "CreateRun()")
+	require.Equal(t, "eval-lifecycle-01", created.JobName, "unexpected created status: %+v", created)
+	require.Equal(t, "Pending", created.Phase, "unexpected created status: %+v", created)
+	require.Equal(t, "/artifacts/lifecycle-01/agy-control", created.ArtifactsDir, "ArtifactsDir")
 
 	// Duplicate CreateRun must return ErrAlreadyExists.
-	if _, dupErr := client.CreateRun(ctx, req); !errors.Is(dupErr, kube.ErrAlreadyExists) {
-		t.Fatalf("duplicate CreateRun() error = %v, want ErrAlreadyExists", dupErr)
-	}
+	_, dupErr := client.CreateRun(ctx, req)
+	require.ErrorIs(t, dupErr, kube.ErrAlreadyExists, "duplicate CreateRun()")
 
 	// Seed a pod for the Job and verify GetRun finds it.
 	pod := &corev1.Pod{}
@@ -55,32 +50,19 @@ func TestK8sClient_Lifecycle(t *testing.T) {
 	pod.Namespace = "aerial"
 	pod.Labels = map[string]string{"job-name": "eval-lifecycle-01"}
 	_, err = cs.CoreV1().Pods("aerial").Create(ctx, pod, metav1.CreateOptions{})
-	if err != nil {
-		t.Fatalf("seed pod: %v", err)
-	}
+	require.NoError(t, err, "seed pod")
 
 	got, err := client.GetRun(ctx, "lifecycle-01", 1000)
-	if err != nil {
-		t.Fatalf("GetRun() error: %v", err)
-	}
-	if got.PodName != "eval-lifecycle-01-abcde" {
-		t.Fatalf("PodName = %q, want eval-lifecycle-01-abcde", got.PodName)
-	}
-	if got.LogTail != "fake logs" {
-		t.Fatalf("LogTail = %q, want %q", got.LogTail, "fake logs")
-	}
+	require.NoError(t, err, "GetRun()")
+	require.Equal(t, "eval-lifecycle-01-abcde", got.PodName, "PodName")
+	require.Equal(t, "fake logs", got.LogTail, "LogTail")
 	assertPodLogAction(t, cs.Actions(), "runner", 500, false)
 
-	if err := client.DeleteRun(ctx, "lifecycle-01"); err != nil {
-		t.Fatalf("DeleteRun() error: %v", err)
-	}
+	require.NoError(t, client.DeleteRun(ctx, "lifecycle-01"), "DeleteRun()")
 
-	if _, err := client.GetRun(ctx, "lifecycle-01", 0); !errors.Is(err, kube.ErrNotFound) {
-		t.Fatalf("GetRun() after delete error = %v, want ErrNotFound", err)
-	}
-	if err := client.DeleteRun(ctx, "lifecycle-01"); !errors.Is(err, kube.ErrNotFound) {
-		t.Fatalf("DeleteRun() missing error = %v, want ErrNotFound", err)
-	}
+	_, err = client.GetRun(ctx, "lifecycle-01", 0)
+	require.ErrorIs(t, err, kube.ErrNotFound, "GetRun() after delete")
+	require.ErrorIs(t, client.DeleteRun(ctx, "lifecycle-01"), kube.ErrNotFound, "DeleteRun() missing")
 }
 
 func assertPodLogAction(t *testing.T, actions []k8stesting.Action, wantContainer string, wantTailLines int64, wantPrevious bool) {
@@ -90,25 +72,16 @@ func assertPodLogAction(t *testing.T, actions []k8stesting.Action, wantContainer
 			continue
 		}
 		genAction, ok := action.(k8stesting.GenericAction)
-		if !ok {
-			t.Fatalf("unexpected pods/log action type %T", action)
-		}
+		require.True(t, ok, "unexpected pods/log action type %T", action)
 		opts, ok := genAction.GetValue().(*corev1.PodLogOptions)
-		if !ok {
-			t.Fatalf("unexpected pods/log options type %T", genAction.GetValue())
-		}
-		if opts.Container != wantContainer {
-			t.Fatalf("PodLogOptions.Container = %q, want %s", opts.Container, wantContainer)
-		}
-		if opts.TailLines == nil || *opts.TailLines != wantTailLines {
-			t.Fatalf("PodLogOptions.TailLines = %v, want %d", opts.TailLines, wantTailLines)
-		}
-		if opts.Previous != wantPrevious {
-			t.Fatalf("PodLogOptions.Previous = %v, want %v", opts.Previous, wantPrevious)
-		}
+		require.True(t, ok, "unexpected pods/log options type %T", genAction.GetValue())
+		require.Equal(t, wantContainer, opts.Container, "PodLogOptions.Container")
+		require.NotNil(t, opts.TailLines, "PodLogOptions.TailLines")
+		require.Equal(t, wantTailLines, *opts.TailLines, "PodLogOptions.TailLines")
+		require.Equal(t, wantPrevious, opts.Previous, "PodLogOptions.Previous")
 		return
 	}
-	t.Fatalf("expected pods/log action to be recorded")
+	require.FailNow(t, "expected pods/log action to be recorded")
 }
 
 func TestK8sClient_PhasesAndValidation(t *testing.T) {
@@ -118,21 +91,15 @@ func TestK8sClient_PhasesAndValidation(t *testing.T) {
 	cs := fake.NewClientset()
 	client := kube.NewK8sClient(cs, testTemplateConfig(), nil)
 
-	if _, err := client.CreateRun(ctx, model.RunRequest{RunID: "INVALID"}); err == nil {
-		t.Fatalf("CreateRun invalid req = nil, want error")
-	}
-	if _, err := client.GetRun(ctx, "INVALID", 0); err == nil {
-		t.Fatalf("GetRun invalid id = nil, want error")
-	}
-	if err := client.DeleteRun(ctx, "INVALID"); err == nil {
-		t.Fatalf("DeleteRun invalid id = nil, want error")
-	}
-	if _, err := kube.NewInClusterClient(kube.JobTemplateConfig{}, nil); err == nil {
-		t.Fatalf("NewInClusterClient invalid config = nil, want error")
-	}
-	if _, err := kube.NewInClusterClient(testTemplateConfig(), nil); err == nil {
-		t.Fatalf("NewInClusterClient outside cluster = nil, want error")
-	}
+	_, err := client.CreateRun(ctx, model.RunRequest{RunID: "INVALID"})
+	require.Error(t, err, "CreateRun invalid req")
+	_, err = client.GetRun(ctx, "INVALID", 0)
+	require.Error(t, err, "GetRun invalid id")
+	require.Error(t, client.DeleteRun(ctx, "INVALID"), "DeleteRun invalid id")
+	_, err = kube.NewInClusterClient(kube.JobTemplateConfig{}, nil)
+	require.Error(t, err, "NewInClusterClient invalid config")
+	_, err = kube.NewInClusterClient(testTemplateConfig(), nil)
+	require.Error(t, err, "NewInClusterClient outside cluster")
 
 	startTime := metav1.NewTime(time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC))
 	compTime := metav1.NewTime(time.Date(2026, 5, 1, 10, 15, 0, 0, time.UTC))
@@ -190,22 +157,13 @@ func TestK8sClient_PhasesAndValidation(t *testing.T) {
 			"aerial.dev/eval-engine": "claude",
 			"aerial.dev/eval-mode":   "control",
 		}
-		if _, err := cs.BatchV1().Jobs("aerial").Create(ctx, job, metav1.CreateOptions{}); err != nil {
-			t.Fatalf("seed job %s: %v", tc.runID, err)
-		}
+		_, err := cs.BatchV1().Jobs("aerial").Create(ctx, job, metav1.CreateOptions{})
+		require.NoError(t, err, "seed job %s", tc.runID)
 		got, err := client.GetRun(ctx, tc.runID, 0)
-		if err != nil {
-			t.Fatalf("GetRun(%s) error: %v", tc.runID, err)
-		}
-		if got.Phase != tc.wantPhase {
-			t.Fatalf("GetRun(%s).Phase = %q, want %q", tc.runID, got.Phase, tc.wantPhase)
-		}
-		if (got.StartedAt == nil) != (tc.wantStartedAt == nil) || (got.StartedAt != nil && !got.StartedAt.Equal(*tc.wantStartedAt)) {
-			t.Fatalf("GetRun(%s).StartedAt = %v, want %v", tc.runID, got.StartedAt, tc.wantStartedAt)
-		}
-		if (got.CompletedAt == nil) != (tc.wantCompletedAt == nil) || (got.CompletedAt != nil && !got.CompletedAt.Equal(*tc.wantCompletedAt)) {
-			t.Fatalf("GetRun(%s).CompletedAt = %v, want %v", tc.runID, got.CompletedAt, tc.wantCompletedAt)
-		}
+		require.NoError(t, err, "GetRun(%s)", tc.runID)
+		require.Equal(t, tc.wantPhase, got.Phase, "GetRun(%s).Phase", tc.runID)
+		requireTimePtr(t, tc.wantStartedAt, got.StartedAt, "GetRun(%s).StartedAt", tc.runID)
+		requireTimePtr(t, tc.wantCompletedAt, got.CompletedAt, "GetRun(%s).CompletedAt", tc.runID)
 	}
 }
 
@@ -323,28 +281,21 @@ func TestK8sClient_PodPhasesAndInitLogs(t *testing.T) {
 			"aerial.dev/eval-engine": "claude",
 			"aerial.dev/eval-mode":   "control",
 		}
-		if _, err := cs.BatchV1().Jobs("aerial").Create(ctx, job, metav1.CreateOptions{}); err != nil {
-			t.Fatalf("seed job %s: %v", tc.runID, err)
-		}
+		_, err := cs.BatchV1().Jobs("aerial").Create(ctx, job, metav1.CreateOptions{})
+		require.NoError(t, err, "seed job %s", tc.runID)
 		pod := tc.pod.DeepCopy()
 		pod.Name = job.Name + "-pod"
 		pod.Namespace = "aerial"
 		pod.Labels = map[string]string{"job-name": job.Name}
-		if _, err := cs.CoreV1().Pods("aerial").Create(ctx, pod, metav1.CreateOptions{}); err != nil {
-			t.Fatalf("seed pod %s: %v", tc.runID, err)
-		}
+		_, err = cs.CoreV1().Pods("aerial").Create(ctx, pod, metav1.CreateOptions{})
+		require.NoError(t, err, "seed pod %s", tc.runID)
 		cs.ClearActions()
 		got, err := client.GetRun(ctx, tc.runID, tc.tailLines)
-		if err != nil {
-			t.Fatalf("GetRun(%s) error: %v", tc.runID, err)
-		}
-		if got.Phase != tc.wantPhase || got.Message != tc.wantMessage {
-			t.Fatalf("GetRun(%s) = (phase=%q, msg=%q), want (%q, %q)", tc.runID, got.Phase, got.Message, tc.wantPhase, tc.wantMessage)
-		}
+		require.NoError(t, err, "GetRun(%s)", tc.runID)
+		require.Equal(t, tc.wantPhase, got.Phase, "GetRun(%s).Phase", tc.runID)
+		require.Equal(t, tc.wantMessage, got.Message, "GetRun(%s).Message", tc.runID)
 		if tc.wantLogTarget != "" {
-			if got.LogTail != "fake logs" {
-				t.Fatalf("GetRun(%s).LogTail = %q, want %q", tc.runID, got.LogTail, "fake logs")
-			}
+			require.Equal(t, "fake logs", got.LogTail, "GetRun(%s).LogTail", tc.runID)
 			assertPodLogAction(t, cs.Actions(), tc.wantLogTarget, int64(tc.tailLines), tc.wantPrevious)
 		}
 	}
@@ -367,13 +318,21 @@ func TestK8sClient_APIErrors(t *testing.T) {
 		Spec:           "evals/specs/pulse/requirements.md",
 		TimeoutSeconds: 600,
 	}
-	if _, err := client.CreateRun(ctx, req); err == nil {
-		t.Fatalf("CreateRun() = nil, want error")
+	_, err := client.CreateRun(ctx, req)
+	require.Error(t, err, "CreateRun()")
+	_, err = client.GetRun(ctx, "err-01", 0)
+	require.Error(t, err, "GetRun()")
+	require.Error(t, client.DeleteRun(ctx, "err-01"), "DeleteRun()")
+}
+
+// requireTimePtr asserts got matches want, where both nil means equal and
+// non-nil values must denote the same instant.
+func requireTimePtr(t *testing.T, want, got *time.Time, msgAndArgs ...any) {
+	t.Helper()
+	if want == nil {
+		require.Nil(t, got, msgAndArgs...)
+		return
 	}
-	if _, err := client.GetRun(ctx, "err-01", 0); err == nil {
-		t.Fatalf("GetRun() = nil, want error")
-	}
-	if err := client.DeleteRun(ctx, "err-01"); err == nil {
-		t.Fatalf("DeleteRun() = nil, want error")
-	}
+	require.NotNil(t, got, msgAndArgs...)
+	require.WithinDuration(t, *want, *got, 0, msgAndArgs...)
 }

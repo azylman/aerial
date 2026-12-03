@@ -280,7 +280,7 @@ func RunApp(ctx context.Context, cfg Config) error {
 	}
 
 	eriHTTPClient := tracing.Client(&http.Client{Timeout: 30 * time.Second})
-	eriClient := ericlient.NewRestateEriClient(cfg.RestateIngressURL, cfg.EriURL, cfg.AgentName, eriHTTPClient, widgetDeliverer)
+	eriClient := ericlient.NewRestateEriClient(cfg.RestateIngressURL, cfg.EriURL, cfg.AgentName, eriHTTPClient, bus, widgetDeliverer)
 	if strings.TrimSpace(cfg.DiscordToken) != "" {
 		eriClient.SetDiscordAuth(true)
 	}

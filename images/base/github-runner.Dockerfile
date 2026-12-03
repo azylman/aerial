@@ -182,7 +182,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     node --version && \
     npm --version
 COPY --link --from=npm-tools /opt/npm-global /opt/npm-global
-COPY --link --chmod=0755 --from=arigaio/atlas:1.3.4 /atlas /usr/local/bin/atlas
+COPY --link --chmod=0755 --from=arigaio/atlas:1.4.1 /atlas /usr/local/bin/atlas
 COPY --link --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --link --from=docker:27-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
 COPY --link --from=cli-tools /out/usr/local/bin/ /usr/local/bin/
