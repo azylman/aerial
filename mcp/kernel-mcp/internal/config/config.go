@@ -16,9 +16,8 @@ import (
 )
 
 var (
-	cardPattern        = regexp.MustCompile(`\b(?:\d[ -]*?){13,16}\b`)
-	asinPattern        = regexp.MustCompile(`^[A-Za-z0-9]{10}$`)
-	evalBlockedPattern = regexp.MustCompile(`(?i)\b(?:fetch\s*\(|XMLHttpRequest\b)|(?:\.\s*|\?\.\s*)click\s*\(`)
+	cardPattern = regexp.MustCompile(`\b(?:\d[ -]*?){13,16}\b`)
+	asinPattern = regexp.MustCompile(`^[A-Za-z0-9]{10}$`)
 )
 
 // UnmarshalOptional decodes raw into dst when present, leaving dst untouched on empty or invalid input.
@@ -28,14 +27,6 @@ func UnmarshalOptional(raw []byte, dst any) {
 			return
 		}
 	}
-}
-
-// ValidateEvaluateExpression blocks in-page scraping bursts (fetch/XMLHttpRequest) and untrusted synthetic DOM clicks (.click()).
-func ValidateEvaluateExpression(expr string) error {
-	if evalBlockedPattern.MatchString(expr) {
-		return fmt.Errorf("blocked unsafe browser_evaluate pattern: use browser_navigate/amazon_search for page loads and browser_click for trusted clicks")
-	}
-	return nil
 }
 
 // JitterCoord applies a deterministic, bounded interior offset when element dimensions exceed 6px.
@@ -152,7 +143,73 @@ func BuildGetContentScript(selector string) string {
 })()`, selJSON)
 }
 
-// ClickResult is the evaluated structure returned by BuildClickScript.
+const defaultSnapshotSelector = `a, button, input, select, textarea, img, [role="button"], [role="link"], [data-stripe-merchant-account]`
+
+// BuildSnapshotScript builds a read-only JS expression returning page metadata and bounded element snapshots.
+func BuildSnapshotScript(selector string, maxResults int) string {
+	sel := strings.TrimSpace(selector)
+	if sel == "" {
+		sel = defaultSnapshotSelector
+	}
+	if maxResults <= 0 {
+		maxResults = 50
+	}
+	if maxResults > 200 {
+		maxResults = 200
+	}
+	selJSON := strconv.Quote(sel)
+	return fmt.Sprintf(`(() => {
+  const nodes = document.querySelectorAll(%s);
+  const limit = Math.min(nodes.length, %d);
+  const elements = [];
+  for (let i = 0; i < limit; i++) {
+    const el = nodes[i];
+    const rect = el.getBoundingClientRect();
+    const hasRect = !!(rect && rect.width > 0 && rect.height > 0);
+    const attrs = {};
+    const id = el.getAttribute("id");
+    if (id) attrs.id = id;
+    const type = el.getAttribute("type");
+    if (type) attrs.type = type;
+    const placeholder = el.getAttribute("placeholder");
+    if (placeholder) attrs.placeholder = placeholder;
+    if ((!type || type.toLowerCase() !== "password") && typeof el.value === "string" && el.value !== "") {
+      attrs.value = el.value;
+    }
+    if (el.attributes) {
+      for (let j = 0; j < el.attributes.length; j++) {
+        const a = el.attributes[j];
+        if (a && a.name && a.name.startsWith("data-")) {
+          attrs[a.name] = a.value;
+        }
+      }
+    }
+    elements.push({
+      index: i,
+      tag: el.tagName ? el.tagName.toLowerCase() : "",
+      text: (el.innerText || el.value || el.getAttribute("aria-label") || "").trim(),
+      role: el.getAttribute("role") || "",
+      ariaLabel: el.getAttribute("aria-label") || "",
+      name: el.getAttribute("name") || "",
+      href: el.getAttribute("href") || "",
+      src: el.getAttribute("src") || "",
+      attrs: attrs,
+      hasRect: hasRect,
+      x: hasRect ? Math.round(rect.left + rect.width / 2) : 0,
+      y: hasRect ? Math.round(rect.top + rect.height / 2) : 0,
+      width: hasRect ? Math.round(rect.width) : 0,
+      height: hasRect ? Math.round(rect.height) : 0
+    });
+  }
+  return {
+    title: document.title || "",
+    url: window.location.href || "",
+    elements: elements
+  };
+})()`, selJSON, maxResults)
+}
+
+// ClickResult is the evaluated structure returned by BuildClickScript and BuildClickTargetScript.
 type ClickResult struct {
 	Found   bool   `json:"found"`
 	Tag     string `json:"tag"`
@@ -164,11 +221,26 @@ type ClickResult struct {
 	Height  int    `json:"height"`
 }
 
-// BuildClickScript builds a JS expression to scroll the selector into view and return geometry.
+// BuildClickScript builds a JS expression to scroll the first matching selector into view and return geometry.
 func BuildClickScript(selector string) string {
+	return BuildClickTargetScript(selector, "", 0)
+}
+
+// BuildClickTargetScript builds a mutation-free JS expression selecting by CSS selector,
+// optional case-insensitive text substring, and zero-based index, then scrolling into view and returning geometry.
+func BuildClickTargetScript(selector, text string, index int) string {
+	if index < 0 {
+		index = 0
+	}
 	selJSON := strconv.Quote(selector)
+	textJSON := strconv.Quote(strings.ToLower(strings.TrimSpace(text)))
 	return fmt.Sprintf(`(() => {
-  const el = document.querySelector(%s);
+  const nodes = Array.from(document.querySelectorAll(%s));
+  const needle = %s;
+  const matches = needle
+    ? nodes.filter(el => (el.innerText || el.value || el.getAttribute("aria-label") || "").toLowerCase().includes(needle))
+    : nodes;
+  const el = matches[%d];
   if (!el) return { found: false, tag: "", text: "", hasRect: false, x: 0, y: 0, width: 0, height: 0 };
   el.scrollIntoView({ behavior: "instant", block: "center" });
   const rect = el.getBoundingClientRect();
@@ -190,7 +262,7 @@ func BuildClickScript(selector string) string {
     width: width,
     height: height
   };
-})()`, selJSON)
+})()`, selJSON, textJSON, index)
 }
 
 // FocusResult is the evaluated structure returned by BuildFocusAndClearScript.

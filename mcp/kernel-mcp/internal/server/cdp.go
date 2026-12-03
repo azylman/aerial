@@ -517,6 +517,20 @@ func (c *CDPClient) DispatchTrustedClick(ctx context.Context, x, y int) error {
 	return nil
 }
 
+// Scroll dispatches a native CDP mouseWheel event at (x, y) and waits for settle delay.
+func (c *CDPClient) Scroll(ctx context.Context, x, y, deltaX, deltaY int) error {
+	if _, err := c.SendCDP(ctx, "Input.dispatchMouseEvent", map[string]any{
+		cdpParamType: "mouseWheel",
+		"x":          x,
+		"y":          y,
+		"deltaX":     deltaX,
+		"deltaY":     deltaY,
+	}); err != nil {
+		return fmt.Errorf("mouseWheel: %w", err)
+	}
+	return c.WaitSettle(ctx)
+}
+
 // getIsolatedContextID returns a cached isolated execution context ID or creates one
 // on the main frame so page scripts cannot observe CDP evaluations in the main world.
 func (c *CDPClient) getIsolatedContextID(ctx context.Context) (int, error) {

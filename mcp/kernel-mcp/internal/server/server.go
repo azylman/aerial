@@ -28,10 +28,10 @@ const (
 // serverInstructions is sent on initialize so clients that defer tool schemas
 // still learn how the browser tools fit together.
 const serverInstructions = `All tools drive one shared browser session; amazon_* tools navigate it away.
-- Flow: browser_navigate, then browser_get_content (cheap text), then browser_click / browser_type. Use browser_screenshot (large image) only when layout matters.
+- Flow: browser_navigate, then browser_get_content (cheap text) or browser_snapshot (read-only DOM elements with coordinates), then browser_click / browser_type / browser_scroll. Use browser_screenshot (large image) only when layout matters.
+- browser_click supports CSS selector (with optional text substring and index) or direct viewport x/y coordinates without mutating the DOM.
 - Prefer in-page browser_click or browser_back over repeated cold browser_navigate calls; use browser_list_tabs and browser_switch_tab when links open new tabs.
-- browser_navigate only waits a short fixed settle delay, not for page load; confirm with browser_get_content before acting.
-- browser_evaluate rejects fetch(, XMLHttpRequest and .click(; use browser_click for clicks.
+- browser_navigate only waits a short fixed settle delay, not for page load; confirm with browser_get_content or browser_snapshot before acting.
 - amazon_add_to_cart changes a real Amazon cart; no tool checks out.`
 
 // Server holds server dependencies and the MCP tool handler.
@@ -65,11 +65,10 @@ type NavigateArgs struct {
 	URL string `json:"url" jsonschema:"Absolute URL to navigate to (e.g. https://www.amazon.com)."`
 }
 
-// EvaluateArgs are the browser_evaluate arguments.
-type EvaluateArgs struct {
-	Expression    string `json:"expression"              jsonschema:"JavaScript code to execute."`
-	AwaitPromise  *bool  `json:"awaitPromise,omitempty"  jsonschema:"Await a returned promise (default true)."`
-	ReturnByValue *bool  `json:"returnByValue,omitempty" jsonschema:"Return the result by value (default true)."`
+// SnapshotArgs are the browser_snapshot arguments.
+type SnapshotArgs struct {
+	Selector   string `json:"selector,omitempty"   jsonschema:"Optional CSS selector to inspect (defaults to interactive and media elements)."`
+	MaxResults int    `json:"maxResults,omitempty" jsonschema:"Maximum number of elements to return (default 50, max 200)."`
 }
 
 // GetContentArgs are the browser_get_content arguments.
@@ -81,7 +80,19 @@ type GetContentArgs struct {
 
 // ClickArgs are the browser_click arguments.
 type ClickArgs struct {
-	Selector string `json:"selector" jsonschema:"CSS selector of the element to click."`
+	Selector string `json:"selector,omitempty" jsonschema:"CSS selector of the element to click (optional when both x and y are provided)."`
+	Text     string `json:"text,omitempty"     jsonschema:"Optional case-insensitive substring to match against element text, value, or aria-label."`
+	Index    *int   `json:"index,omitempty"    jsonschema:"Zero-based index among matching elements (default 0)."`
+	X        *int   `json:"x,omitempty"        jsonschema:"Direct viewport X coordinate to click when selector is omitted."`
+	Y        *int   `json:"y,omitempty"        jsonschema:"Direct viewport Y coordinate to click when selector is omitted."`
+}
+
+// ScrollArgs are the browser_scroll arguments.
+type ScrollArgs struct {
+	DeltaX int  `json:"deltaX,omitempty" jsonschema:"Horizontal scroll delta in pixels (default 0)."`
+	DeltaY int  `json:"deltaY,omitempty" jsonschema:"Vertical scroll delta in pixels (default 400 when both deltaX and deltaY are 0)."`
+	X      *int `json:"x,omitempty"      jsonschema:"Viewport X coordinate for the wheel event (default 640)."`
+	Y      *int `json:"y,omitempty"      jsonschema:"Viewport Y coordinate for the wheel event (default 400)."`
 }
 
 // TypeArgs are the browser_type arguments.
@@ -128,10 +139,10 @@ func (s *Server) registerTools(srv *mcp.Server) {
 		InputSchema: mcpserver.InputSchema[NavigateArgs](),
 	}, s.toolBrowserNavigate)
 	mcpserver.AddTextTool(srv, &mcp.Tool{
-		Name:        "browser_evaluate",
-		Description: "Evaluate a JavaScript expression in an isolated world on the active page (shares the DOM, not page JS globals; window state may not persist between calls; falls back to the main world if isolated world creation fails) and return the result as JSON. Card-like 13-16 digit numbers in the output are redacted.",
-		InputSchema: mcpserver.InputSchema[EvaluateArgs](),
-	}, s.toolBrowserEvaluate)
+		Name:        "browser_snapshot",
+		Description: "Return a read-only JSON snapshot of the page title, URL, and interactive/media elements with attributes and viewport coordinates (card-like numbers redacted).",
+		InputSchema: mcpserver.InputSchema[SnapshotArgs](),
+	}, s.toolBrowserSnapshot)
 	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "browser_get_content",
 		Description: `Return the active page's visible text (innerText without scripts/styles) as JSON {title,url,text}, with card-like numbers redacted. Text over the limit is cut and ends with "...[truncated]".`,
@@ -139,9 +150,14 @@ func (s *Server) registerTools(srv *mcp.Server) {
 	}, s.toolBrowserGetContent)
 	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "browser_click",
-		Description: "Click the element matching a CSS selector, using a trusted mouse event when it has a visible box.",
+		Description: "Click an element by CSS selector (with optional text substring and index) or at direct viewport x/y coordinates using a trusted mouse event.",
 		InputSchema: mcpserver.InputSchema[ClickArgs](),
 	}, s.toolBrowserClick)
+	mcpserver.AddTextTool(srv, &mcp.Tool{
+		Name:        "browser_scroll",
+		Description: "Scroll the active browser viewport using a native mouseWheel event.",
+		InputSchema: mcpserver.InputSchema[ScrollArgs](),
+	}, s.toolBrowserScroll)
 	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "browser_type",
 		Description: "Type text into the input matching a CSS selector, then dispatch input/change events.",
@@ -200,25 +216,11 @@ func (s *Server) toolBrowserNavigate(ctx context.Context, args NavigateArgs) (st
 	return "Navigated to " + args.URL, false
 }
 
-func (s *Server) toolBrowserEvaluate(ctx context.Context, args EvaluateArgs) (string, bool) {
-	if strings.TrimSpace(args.Expression) == "" {
-		return "Argument 'expression' is required", true
-	}
-	if err := config.ValidateEvaluateExpression(args.Expression); err != nil {
-		return err.Error(), true
-	}
-	awaitPromise := true
-	if args.AwaitPromise != nil {
-		awaitPromise = *args.AwaitPromise
-	}
-	returnByValue := true
-	if args.ReturnByValue != nil {
-		returnByValue = *args.ReturnByValue
-	}
-
-	raw, err := s.client.EvaluateJS(ctx, args.Expression, awaitPromise, returnByValue)
+func (s *Server) toolBrowserSnapshot(ctx context.Context, args SnapshotArgs) (string, bool) {
+	script := config.BuildSnapshotScript(args.Selector, args.MaxResults)
+	raw, err := s.client.EvaluateJS(ctx, script, true, true)
 	if err != nil {
-		return config.SanitizePII(err.Error()), true
+		return fmt.Sprintf("Snapshot failed: %v", err), true
 	}
 	return config.SanitizePII(string(raw)), false
 }
@@ -312,11 +314,30 @@ func (s *Server) toolBrowserBack(ctx context.Context, _ BackArgs) (string, bool)
 }
 
 func (s *Server) toolBrowserClick(ctx context.Context, args ClickArgs) (string, bool) {
-	if strings.TrimSpace(args.Selector) == "" {
-		return "Argument 'selector' is required", true
+	selector := strings.TrimSpace(args.Selector)
+	hasCoords := args.X != nil && args.Y != nil
+	if selector == "" && !hasCoords {
+		return "Argument 'selector' or both 'x' and 'y' coordinates are required", true
 	}
 
-	script := config.BuildClickScript(args.Selector)
+	if selector == "" {
+		beforeIDs := s.snapshotTargetIDs(ctx)
+		if err := s.client.DispatchTrustedClick(ctx, *args.X, *args.Y); err != nil {
+			return fmt.Sprintf("Dispatch trusted click failed: %v", err), true
+		}
+		return s.finishClick(ctx, beforeIDs, map[string]any{
+			"clicked":        true,
+			resultKeyTrusted: true,
+			"x":              *args.X,
+			"y":              *args.Y,
+		})
+	}
+
+	idx := 0
+	if args.Index != nil {
+		idx = *args.Index
+	}
+	script := config.BuildClickTargetScript(selector, args.Text, idx)
 	raw, err := s.client.EvaluateJS(ctx, script, true, true)
 	if err != nil {
 		return fmt.Sprintf("Click script evaluation failed: %v", err), true
@@ -324,16 +345,10 @@ func (s *Server) toolBrowserClick(ctx context.Context, args ClickArgs) (string, 
 
 	var cr config.ClickResult
 	if err = json.Unmarshal(raw, &cr); err != nil || !cr.Found {
-		return "Element not found for selector: " + args.Selector, true
+		return "Element not found for selector: " + selector, true
 	}
 
-	var beforeIDs map[string]struct{}
-	if targets, listErr := s.client.ListPageTargets(ctx); listErr == nil {
-		beforeIDs = make(map[string]struct{}, len(targets))
-		for _, t := range targets {
-			beforeIDs[t.ID] = struct{}{}
-		}
-	}
+	beforeIDs := s.snapshotTargetIDs(ctx)
 
 	if cr.HasRect {
 		jx, jy := config.JitterCoord(cr.X, cr.Y, cr.Width, cr.Height)
@@ -342,23 +357,64 @@ func (s *Server) toolBrowserClick(ctx context.Context, args ClickArgs) (string, 
 		}
 	}
 
-	resp := map[string]any{
+	return s.finishClick(ctx, beforeIDs, map[string]any{
 		"clicked":        true,
 		resultKeyTrusted: cr.HasRect,
 		"tag":            cr.Tag,
 		"text":           cr.Text,
-	}
+	})
+}
 
+func (s *Server) finishClick(ctx context.Context, beforeIDs map[string]struct{}, resp map[string]any) (string, bool) {
 	if switched := s.followNewTabAfterClick(ctx, beforeIDs); switched != nil {
 		resp["switched_target_id"] = switched.ID
 		resp["switched_url"] = config.SanitizePII(switched.URL)
 	}
-
 	out, err := json.Marshal(resp)
 	if err != nil {
 		return fmt.Sprintf("Failed to encode click result: %v", err), true
 	}
 	return config.SanitizePII(string(out)), false
+}
+
+func (s *Server) snapshotTargetIDs(ctx context.Context) map[string]struct{} {
+	targets, err := s.client.ListPageTargets(ctx)
+	if err != nil {
+		return nil
+	}
+	ids := make(map[string]struct{}, len(targets))
+	for _, t := range targets {
+		ids[t.ID] = struct{}{}
+	}
+	return ids
+}
+
+func (s *Server) toolBrowserScroll(ctx context.Context, args ScrollArgs) (string, bool) {
+	deltaX, deltaY := args.DeltaX, args.DeltaY
+	if deltaX == 0 && deltaY == 0 {
+		deltaY = 400
+	}
+	x, y := 640, 400
+	if args.X != nil {
+		x = *args.X
+	}
+	if args.Y != nil {
+		y = *args.Y
+	}
+	if err := s.client.Scroll(ctx, x, y, deltaX, deltaY); err != nil {
+		return fmt.Sprintf("Scroll failed: %v", err), true
+	}
+	out, err := json.Marshal(map[string]any{
+		"scrolled": true,
+		"x":        x,
+		"y":        y,
+		"deltaX":   deltaX,
+		"deltaY":   deltaY,
+	})
+	if err != nil {
+		return fmt.Sprintf("Failed to encode scroll result: %v", err), true
+	}
+	return string(out), false
 }
 
 func (s *Server) followNewTabAfterClick(ctx context.Context, beforeIDs map[string]struct{}) *TargetInfo {
