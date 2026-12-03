@@ -295,9 +295,7 @@ describe('App component', () => {
       'Architecture & Closed-Loop Thesis'
     );
 
-    const select = screen.getByLabelText('Handbook quick-jump') as HTMLSelectElement;
-    expect(select.value).toBe('getting-started/closed-loop-thesis');
-    expect(select.querySelectorAll('optgroup')).toHaveLength(6);
+    expect(screen.queryByLabelText('Handbook quick-jump')).toBeNull();
 
     const nav = screen.getByRole('navigation', { name: 'Main Navigation' });
     const handbookLink = within(nav).getByTestId('nav-link-handbook');
@@ -308,14 +306,6 @@ describe('App component', () => {
     const footer = screen.getByRole('contentinfo');
     const footerHandbook = within(footer).getByRole('link', { name: 'Handbook' });
     expect(footerHandbook.getAttribute('href')).toBe('#/docs');
-  });
-
-  it('handles handbook jump dropdown selection', () => {
-    render(<App />);
-
-    const select = screen.getByLabelText('Handbook quick-jump');
-    fireEvent.change(select, { target: { value: 'architecture/event-backbone' } });
-    expect(window.location.hash).toBe('#/docs/architecture/event-backbone');
   });
 
   it('opens owning page and scrolls to section when navigating directly to a section hash', () => {
