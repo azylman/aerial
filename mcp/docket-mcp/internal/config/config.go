@@ -3,7 +3,6 @@ package config
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"net/url"
 	"os"
 	"slices"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/pkg/docketwire"
@@ -18,6 +18,8 @@ import (
 	"github.com/azylman/aerial/pkg/ollama"
 	"github.com/azylman/aerial/pkg/pgutil"
 )
+
+const errDomain = "docket-mcp.config"
 
 const (
 	TaskStatusAll       = "all"
@@ -133,14 +135,14 @@ func loadConfigFile(resolved string, cfg *Config) error {
 		return err
 	}
 	if fi.IsDir() {
-		return fmt.Errorf("config path is a directory: %s", resolved)
+		return oops.In(errDomain).Errorf("config path is a directory: %s", resolved)
 	}
 	data, err := os.ReadFile(resolved)
 	if err != nil || len(data) == 0 {
 		return err
 	}
 	if err := yaml.Unmarshal(data, cfg); err != nil {
-		return fmt.Errorf("failed to parse config %s: %w", resolved, err)
+		return oops.In(errDomain).Wrapf(err, "failed to parse config %s", resolved)
 	}
 	return nil
 }
@@ -258,7 +260,7 @@ func ParseTaskListQuery(values url.Values) (TaskListQuery, error) {
 func ParseTaskSearchQuery(values url.Values) (TaskSearchQuery, error) {
 	query := strings.TrimSpace(values.Get("q"))
 	if query == "" {
-		return TaskSearchQuery{}, fmt.Errorf("parameter 'q' is required")
+		return TaskSearchQuery{}, oops.In(errDomain).New("parameter 'q' is required")
 	}
 	status, err := parseTaskStatusFilter(values.Get("status"))
 	if err != nil {
@@ -268,7 +270,7 @@ func ParseTaskSearchQuery(values url.Values) (TaskSearchQuery, error) {
 	if raw := values.Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 {
-			return TaskSearchQuery{}, fmt.Errorf("invalid limit %q: must be a positive integer", raw)
+			return TaskSearchQuery{}, oops.In(errDomain).Errorf("invalid limit %q: must be a positive integer", raw)
 		}
 		limit = min(n, maxRESTSearchLimit)
 	}
@@ -279,7 +281,7 @@ func ParseTaskSearchQuery(values url.Values) (TaskSearchQuery, error) {
 func ParseTaskID(raw string) (int64, error) {
 	id, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || id <= 0 {
-		return 0, fmt.Errorf("invalid task id %q: must be a positive integer", raw)
+		return 0, oops.In(errDomain).Errorf("invalid task id %q: must be a positive integer", raw)
 	}
 	return id, nil
 }
@@ -291,7 +293,7 @@ func parseTaskStatusFilter(raw string) (string, error) {
 	case TaskStatusOpen, TaskStatusCompleted, TaskStatusWontDo, TaskStatusAll:
 		return raw, nil
 	default:
-		return "", fmt.Errorf("invalid status %q: must be one of open, completed, wont_do, all", raw)
+		return "", oops.In(errDomain).Errorf("invalid status %q: must be one of open, completed, wont_do, all", raw)
 	}
 }
 
@@ -436,7 +438,7 @@ func HydrateTask(task VikunjaTask, status string, comments []VikunjaComment, nei
 // fetching only the nodes along the walked path.
 func DetectGraphCycle(ctx context.Context, src NodeSource, sourceID, targetID int64, edgeType string) error {
 	if sourceID == targetID {
-		return fmt.Errorf("self-link cycle: task %d cannot link to itself", sourceID)
+		return oops.In(errDomain).With("source_id", sourceID).Errorf("self-link cycle: task %d cannot link to itself", sourceID)
 	}
 	switch edgeType {
 	case RelationParent:
@@ -445,7 +447,7 @@ func DetectGraphCycle(ctx context.Context, src NodeSource, sourceID, targetID in
 			return err
 		}
 		if isAncestor {
-			return fmt.Errorf("cycle detected: task %d is already an ancestor of task %d", sourceID, targetID)
+			return oops.In(errDomain).With("source_id", sourceID).With("target_id", targetID).Errorf("cycle detected: task %d is already an ancestor of task %d", sourceID, targetID)
 		}
 	case "blocks":
 		_, reached, err := firstReachableAlongBlocks(ctx, src, targetID, map[int64]bool{sourceID: true})
@@ -453,12 +455,12 @@ func DetectGraphCycle(ctx context.Context, src NodeSource, sourceID, targetID in
 			return err
 		}
 		if reached {
-			return fmt.Errorf("cycle detected: task %d already transitively blocks task %d", targetID, sourceID)
+			return oops.In(errDomain).With("target_id", targetID).With("source_id", sourceID).Errorf("cycle detected: task %d already transitively blocks task %d", targetID, sourceID)
 		}
 	case RelationRelated:
 		return nil
 	default:
-		return fmt.Errorf("unknown edge type: %q", edgeType)
+		return oops.In(errDomain).Errorf("unknown edge type: %q", edgeType)
 	}
 	return nil
 }
@@ -479,7 +481,7 @@ func DetectCreateCycle(ctx context.Context, src NodeSource, blocks, blockedBy []
 			return err
 		}
 		if reached {
-			return fmt.Errorf("cycle detected: task %d already transitively blocks task %d", b, a)
+			return oops.In(errDomain).Errorf("cycle detected: task %d already transitively blocks task %d", b, a)
 		}
 	}
 	return nil
@@ -599,7 +601,7 @@ func (nb *neighborhood) loadSubtree(ctx context.Context, rootID int64) ([]TaskNo
 		return nil, err
 	}
 	if !ok {
-		return nil, fmt.Errorf("task %d not found in graph", rootID)
+		return nil, oops.In(errDomain).With("task_id", rootID).Errorf("task %d not found in graph", rootID)
 	}
 	subtree := []TaskNode{root}
 	visited := map[int64]bool{rootID: true}
@@ -710,17 +712,17 @@ func ValidateCloseGuard(nodes map[int64]TaskNode, id int64, resolution string) e
 	switch resolution {
 	case TaskStatusWontDo:
 		if _, exists := nodes[id]; !exists {
-			return fmt.Errorf("task %d not found in graph", id)
+			return oops.In(errDomain).With("task_id", id).Errorf("task %d not found in graph", id)
 		}
 		return validateWontDoClose(nodes, id)
 	case TaskStatusCompleted:
 		node, exists := nodes[id]
 		if !exists {
-			return fmt.Errorf("task %d not found in graph", id)
+			return oops.In(errDomain).With("task_id", id).Errorf("task %d not found in graph", id)
 		}
 		return validateCompletedClose(nodes, node, id)
 	default:
-		return fmt.Errorf("invalid resolution: %q (must be 'completed' or 'wont_do')", resolution)
+		return oops.In(errDomain).Errorf("invalid resolution: %q (must be 'completed' or 'wont_do')", resolution)
 	}
 }
 
@@ -746,7 +748,7 @@ func validateWontDoClose(nodes map[int64]TaskNode, id int64) error {
 			openBlocked = append(openBlocked, bid)
 		}
 		slices.Sort(openBlocked)
-		return fmt.Errorf("cannot close task %d as wont_do: blocks open tasks: %v", id, openBlocked)
+		return oops.In(errDomain).With("task_id", id).Errorf("cannot close task %d as wont_do: blocks open tasks: %v", id, openBlocked)
 	}
 	return nil
 }
@@ -765,7 +767,7 @@ func validateCompletedClose(nodes map[int64]TaskNode, node TaskNode, id int64) e
 		}
 	}
 	if len(openBlockers) > 0 || len(openSubtasks) > 0 {
-		return fmt.Errorf("cannot complete task %d: open blockers: %v, open subtasks: %v", id, openBlockers, openSubtasks)
+		return oops.In(errDomain).With("task_id", id).Errorf("cannot complete task %d: open blockers: %v, open subtasks: %v", id, openBlockers, openSubtasks)
 	}
 	return nil
 }

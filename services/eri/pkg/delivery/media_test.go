@@ -212,27 +212,29 @@ func TestToDiscordFile(t *testing.T) {
 }
 
 func TestSanitizeIntermediateStatus(t *testing.T) {
-	// 1. Multiple repetitive intermediate status preambles before actual response
-	input := "Everything is running smoothly! I'll keep working on this and check in shortly.\nEverything is running smoothly! I'll keep working on this and check in shortly.\nEverything is running smoothly! I'll keep working on this and check in shortly.\nThe review panel ran a full 4-expert architectural audit."
-	got := SanitizeIntermediateStatus(input)
-	want := "The review panel ran a full 4-expert architectural audit."
-	if got != want {
-		t.Errorf("Expected %q, got %q", want, got)
-	}
-
-	// 2. Single intermediate status with no other content is preserved
 	single := "Everything is running smoothly! I'll keep working on this and check in shortly."
-	if gotSingle := SanitizeIntermediateStatus(single); gotSingle != single {
-		t.Errorf("Expected single status preserved %q, got %q", single, gotSingle)
-	}
-
-	// 3. Consecutive identical lines deduplicated
-	dupLines := "Header line\nSame detail line\nSame detail line\nFooter line"
-	gotDup := SanitizeIntermediateStatus(dupLines)
-	wantDup := "Header line\nSame detail line\nFooter line"
-	if gotDup != wantDup {
-		t.Errorf("Expected %q, got %q", wantDup, gotDup)
-	}
+	assertSanitizedIntermediateStatusCases(t, []sanitizedIntermediateStatusCase{
+		{
+			name:  "repetitive intermediate status preambles stripped",
+			input: "Everything is running smoothly! I'll keep working on this and check in shortly.\nEverything is running smoothly! I'll keep working on this and check in shortly.\nEverything is running smoothly! I'll keep working on this and check in shortly.\nThe review panel ran a full 4-expert architectural audit.",
+			want:  "The review panel ran a full 4-expert architectural audit.",
+		},
+		{
+			name:  "single intermediate status with no other content preserved",
+			input: single,
+			want:  single,
+		},
+		{
+			name:  "consecutive identical lines deduplicated",
+			input: "Header line\nSame detail line\nSame detail line\nFooter line",
+			want:  "Header line\nSame detail line\nFooter line",
+		},
+		{
+			name:  "whitespace-only input sanitizes to empty",
+			input: "   ",
+			want:  "",
+		},
+	})
 }
 
 type sanitizedIntermediateStatusCase struct {
@@ -496,12 +498,6 @@ func TestAutoAttachNewMedia_NilGuardsAndStatFilters(t *testing.T) {
 	res2 := AutoAttachNewMedia(tmpDir, time.Now().Add(-1*time.Minute), nil)
 	if len(res2) != 0 {
 		t.Errorf("expected 0 attachments for hidden, txt, and empty files, got %d", len(res2))
-	}
-}
-
-func TestMedia_SanitizeIntermediateStatus_Empty(t *testing.T) {
-	if res := SanitizeIntermediateStatus("   "); res != "" {
-		t.Errorf("expected empty string for whitespace input, got %q", res)
 	}
 }
 

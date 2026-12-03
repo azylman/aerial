@@ -8,6 +8,12 @@ export interface UseCaseStep {
   duration?: string;
 }
 
+export interface UseCaseTrigger {
+  name: string;
+  badge: string;
+  meta?: string;
+}
+
 export interface UseCaseScenario {
   id: string;
   pill: string;
@@ -16,6 +22,7 @@ export interface UseCaseScenario {
   cardTitle: string;
   duration: string;
   category: string;
+  trigger?: UseCaseTrigger;
   prompt: string;
   steps: readonly UseCaseStep[];
   stackBadges: readonly string[];
@@ -184,44 +191,47 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
       'Your bookmark tracker is live on the LAN gateway with full-text search, Postgres 19 storage, and a dark-mode UI. All 3 pull requests merged and Grafana metrics are streaming.',
   },
   {
-    id: 'triage-auto-fix',
-    pill: 'Fix a Latency Spike',
+    id: 'proactive-cluster-triage',
+    pill: 'Catch Cluster Contention',
     kind: 'platform',
-    channel: '#dev · Voice Latency Spike',
-    cardTitle: 'Voice Latency Spike',
-    duration: '3m 08s',
+    channel: '#heartbeats · Control-Plane Contention',
+    cardTitle: 'Control-Plane Contention',
+    duration: '1m 24s',
     category: 'Cross-Pillar · Platform + Factory',
+    trigger: {
+      name: 'Cluster Health Heartbeat',
+      badge: 'PROACTIVE',
+      meta: 'Every 30m',
+    },
     prompt:
-      'Why did voice response latency spike during the midnight database backup?',
+      'Scheduled cluster health check: inspect node pressure, control-plane logs, and controller status since the last watermark — stay silent unless a net-new issue needs attention.',
     steps: [
       {
-        text: 'Query metrics, logs, and traces over MCP around the midnight backup window.',
+        text: 'Query node metrics and pod usage over MCP — flag control-plane at 92% CPU and 63% RAM.',
+        duration: '11s',
+      },
+      {
+        text: 'Identify top consumers: parallel worker pods colliding with 10 concurrent CI runners.',
+        duration: '16s',
+      },
+      {
+        text: 'Correlate Kubernetes API timeouts with leader-election restarts on Flux and vm-operator.',
+        duration: '21s',
+      },
+      {
+        text: 'Filter out benign Postgres exporter log noise and confirm 0 firing VictoriaMetrics alerts.',
+        tag: 'filtered',
         duration: '14s',
       },
       {
-        text: 'Correlate backup table locks with connection pool saturation in active requests.',
+        text: 'Post the blast-radius summary to #heartbeats with ready-to-approve GitOps PR fixes.',
+        repo: 'aerial-config',
         duration: '22s',
       },
-      {
-        text: 'Write a regression test reproducing the connection pool timeout.',
-        repo: 'aerial',
-        duration: '36s',
-      },
-      {
-        text: 'Isolate backup connections in a pull request and pass automated code review.',
-        repo: 'aerial',
-        tag: 'verified',
-        prLabel: 'PR #425 ↗',
-        duration: '1m 12s',
-      },
-      {
-        text: 'Roll out the patched service via Flux CD and verify latency recovers.',
-        duration: '44s',
-      },
     ],
-    stackBadges: ['Victoria Stack + MCP', 'OpenTelemetry', 'roborev', 'Flux CD'],
+    stackBadges: ['Durable Heartbeat', 'Victoria Stack + MCP', 'Kubernetes MCP', 'GitOps PR'],
     reply:
-      'Midnight backup table locks were saturating the shared connection pool and stalling voice turns. Isolated backup queries onto a dedicated pool, verified the fix with a regression test, and voice p95 latency is back under 400ms.',
+      'Control-plane CPU contention (92%) from parallel workers colliding with 10 CI runners caused API timeouts and leader-election restarts across Flux and vm-operator (filtered benign Postgres exporter noise). Say the word and I can check live recovery, open a PR lowering CI runner concurrency and CPU limits, or cap worker CPU limits.',
   },
   {
     id: 'refine-skill-evals',
@@ -264,6 +274,24 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
       'Completed the 3-round RRSI eval sweep across all 4 engines. The updated system design skill advanced the Pareto frontier without regressing peer engines, and the pull request is ready for your review.',
   },
 ];
+
+function HeartbeatIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M22 12h-4l-3 7-6-14-3 7H2" />
+    </svg>
+  );
+}
 
 function CircleCheckIcon({ className }: { className?: string }) {
   return (
@@ -353,17 +381,39 @@ export function UseCaseGallery() {
         </div>
 
         <div className="usecase-thread-body">
-          {/* (b) User prompt row */}
+          {/* (b) User prompt or proactive trigger row */}
           <div className="usecase-msg-row">
-            <div className="usecase-avatar usecase-avatar-user" aria-hidden="true">
-              Y
+            <div
+              className={`usecase-avatar ${
+                activeScenario.trigger ? 'usecase-avatar-trigger' : 'usecase-avatar-user'
+              }`}
+              aria-hidden="true"
+            >
+              {activeScenario.trigger ? <HeartbeatIcon /> : 'Y'}
             </div>
             <div className="usecase-msg-content">
               <div className="usecase-msg-author">
-                <span className="usecase-author-name">You</span>
-                <span className="usecase-author-meta">Discord</span>
+                {activeScenario.trigger ? (
+                  <>
+                    <span className="usecase-author-name">{activeScenario.trigger.name}</span>
+                    <span className="usecase-trigger-badge">{activeScenario.trigger.badge}</span>
+                    {activeScenario.trigger.meta ? (
+                      <span className="usecase-author-meta">{activeScenario.trigger.meta}</span>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    <span className="usecase-author-name">You</span>
+                    <span className="usecase-author-meta">Discord</span>
+                  </>
+                )}
               </div>
-              <div className="usecase-prompt-bubble" data-testid="usecase-prompt">
+              <div
+                className={`usecase-prompt-bubble ${
+                  activeScenario.trigger ? 'usecase-trigger-bubble' : ''
+                }`.trim()}
+                data-testid="usecase-prompt"
+              >
                 {activeScenario.prompt}
               </div>
             </div>

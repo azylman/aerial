@@ -6,12 +6,11 @@ import (
 	"database/sql/driver"
 	"errors"
 	"io"
-	"maps"
-	"reflect"
-	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/mcp/docket-mcp/internal/config"
 )
@@ -159,14 +158,12 @@ func checkSQLCalls(t *testing.T, conn *testConn, wantQuery string, wantArgs int)
 	t.Helper()
 	calls := conn.recorded()
 	if wantQuery == "" {
-		if len(calls) != 0 {
-			t.Fatalf("calls = %+v, want none", calls)
-		}
+		require.Empty(t, calls)
 		return
 	}
-	if len(calls) != 1 || !strings.Contains(calls[0].query, wantQuery) || len(calls[0].args) != wantArgs {
-		t.Fatalf("calls = %+v, want one %q with %d args", calls, wantQuery, wantArgs)
-	}
+	require.Len(t, calls, 1, "calls = %+v", calls)
+	require.Contains(t, calls[0].query, wantQuery)
+	require.Len(t, calls[0].args, wantArgs)
 }
 
 const (
@@ -208,9 +205,7 @@ func TestSQLTaskStore_UpdateTaskEmbedding(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			store, conn := newExecStore(t, tc.execErr)
-			if got := errText(store.UpdateTaskEmbedding(context.Background(), tc.taskID, tc.embedding)); got != tc.wantErr {
-				t.Fatalf("err = %q, want %q", got, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, errText(store.UpdateTaskEmbedding(context.Background(), tc.taskID, tc.embedding)))
 			checkSQLCalls(t, conn, tc.wantQuery, tc.wantArgs)
 		})
 	}
@@ -239,9 +234,7 @@ func TestSQLTaskStore_UpdateTaskEmbeddingAndResolution(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			store, conn := newExecStore(t, tc.execErr)
-			if got := errText(store.UpdateTaskEmbeddingAndResolution(context.Background(), tc.taskID, tc.embedding, tc.res)); got != tc.wantErr {
-				t.Fatalf("err = %q, want %q", got, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, errText(store.UpdateTaskEmbeddingAndResolution(context.Background(), tc.taskID, tc.embedding, tc.res)))
 			checkSQLCalls(t, conn, tc.wantQuery, tc.wantArgs)
 		})
 	}
@@ -266,9 +259,7 @@ func TestSQLTaskStore_UpdateTaskResolutionBatch(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			store, conn := newExecStore(t, tc.execErr)
-			if got := errText(store.UpdateTaskResolutionBatch(context.Background(), tc.taskIDs, tc.res)); got != tc.wantErr {
-				t.Fatalf("err = %q, want %q", got, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, errText(store.UpdateTaskResolutionBatch(context.Background(), tc.taskIDs, tc.res)))
 			checkSQLCalls(t, conn, tc.wantQuery, 2)
 		})
 	}
@@ -297,9 +288,8 @@ func TestSQLTaskStore_FetchTaskResolutions(t *testing.T) {
 			t.Parallel()
 			store, conn := newQueryStore(t, tc.rows, tc.queryErr)
 			got, err := store.FetchTaskResolutions(context.Background(), tc.taskIDs)
-			if errText(err) != tc.wantErr || !maps.Equal(got, tc.want) {
-				t.Fatalf("FetchTaskResolutions = %v, %q; want %v, %q", got, errText(err), tc.want, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, errText(err), "FetchTaskResolutions")
+			require.Equal(t, tc.want, got, "FetchTaskResolutions")
 			checkSQLCalls(t, conn, tc.wantQuery, 1)
 		})
 	}
@@ -341,9 +331,8 @@ func TestSQLTaskStore_FetchTaskMeta(t *testing.T) {
 			t.Parallel()
 			store, conn := newQueryStore(t, tc.rows, tc.queryErr)
 			got, err := store.FetchTaskMeta(context.Background(), tc.taskIDs)
-			if errText(err) != tc.wantErr || !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("FetchTaskMeta = %+v, %q; want %+v, %q", got, errText(err), tc.want, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, errText(err), "FetchTaskMeta")
+			require.Equal(t, tc.want, got, "FetchTaskMeta")
 			checkSQLCalls(t, conn, tc.wantQuery, 1)
 		})
 	}
@@ -377,9 +366,8 @@ func TestSQLTaskStore_ClaimTask(t *testing.T) {
 				conn.rowsAffected = tc.rowsAffected
 			}
 			got, err := store.ClaimTask(context.Background(), tc.taskID, tc.agent, tc.turnID, tc.claimedAt)
-			if errText(err) != tc.wantErr || got != tc.want {
-				t.Fatalf("ClaimTask = %v, %q; want %v, %q", got, errText(err), tc.want, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, errText(err), "ClaimTask")
+			require.Equal(t, tc.want, got, "ClaimTask")
 			checkSQLCalls(t, conn, sqlClaim, 4)
 		})
 	}
@@ -402,9 +390,7 @@ func TestSQLTaskStore_UnclaimTask(t *testing.T) {
 			t.Parallel()
 			store, conn := newExecStore(t, tc.execErr)
 			err := store.UnclaimTask(context.Background(), tc.taskID)
-			if errText(err) != tc.wantErr {
-				t.Fatalf("UnclaimTask = %q; want %q", errText(err), tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, errText(err), "UnclaimTask")
 			checkSQLCalls(t, conn, sqlUnclaim, 1)
 		})
 	}
@@ -445,12 +431,9 @@ func TestSQLTaskStore_SearchTasksRRF(t *testing.T) {
 			t.Parallel()
 			store, conn := newQueryStore(t, tc.rows, tc.queryErr)
 			got, err := store.SearchTasksRRF(context.Background(), tc.embedding, tc.queryText, tc.status, tc.limit)
-			if errText(err) != tc.wantErr || !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("SearchTasksRRF = %+v, %q; want %+v, %q", got, errText(err), tc.want, tc.wantErr)
-			}
-			if gotArgs := conn.recordedArgs(); !reflect.DeepEqual(gotArgs, tc.wantArgs) {
-				t.Fatalf("query args = %#v, want %#v", gotArgs, tc.wantArgs)
-			}
+			require.Equal(t, tc.wantErr, errText(err), "SearchTasksRRF")
+			require.Equal(t, tc.want, got, "SearchTasksRRF")
+			require.Equal(t, tc.wantArgs, conn.recordedArgs(), "query args")
 		})
 	}
 }
