@@ -328,6 +328,9 @@ func loadBaselineSummary(cfg RoundConfig) (RunGroupSummary, error) {
 	if err != nil {
 		return RunGroupSummary{}, fmt.Errorf("load baseline artifacts: %w", err)
 	}
+	if len(baseline.Trials) == 0 {
+		return RunGroupSummary{}, fmt.Errorf("load baseline artifacts: no trials found in %q", cfg.BaselineDir)
+	}
 	return baseline, nil
 }
 
