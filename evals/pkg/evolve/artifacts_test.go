@@ -339,6 +339,13 @@ func TestBuildEngineScore_ReplayPassed(t *testing.T) {
 			want:   true,
 		},
 		{
+			name:   "f11_replay_passed",
+			id:     "F11",
+			passed: true,
+			detail: "go test -race and always-replay passed",
+			want:   true,
+		},
+		{
 			name:   "r10_replay_skipped",
 			id:     "R10",
 			passed: true,
@@ -482,4 +489,134 @@ func TestLoadRunGroupByPrefix(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestLoadRunGroup_SymlinksAndNestedRunDirs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("symlinked_direct_trial_dirs", func(t *testing.T) {
+		t.Parallel()
+		tmp := t.TempDir()
+		external := filepath.Join(tmp, "external")
+		baseline := filepath.Join(tmp, "baseline")
+		mustMkdirAll(t, baseline)
+
+		agyTarget := filepath.Join(external, "agy-treatment")
+		mustMkdirAll(t, agyTarget)
+		mustWriteFile(t, filepath.Join(agyTarget, "trial-result.json"), `{"engine":"agy","mode":"treatment","skill_loaded":true}`)
+		mustWriteFile(t, filepath.Join(agyTarget, "grade.json"), `{"passed_count":9,"failed_count":1}`)
+
+		fileTarget := filepath.Join(external, "notes.txt")
+		mustWriteFile(t, fileTarget, "not a dir")
+
+		if err := os.Symlink(agyTarget, filepath.Join(baseline, "agy-treatment")); err != nil {
+			t.Fatalf("symlink dir: %v", err)
+		}
+		if err := os.Symlink(fileTarget, filepath.Join(baseline, "claude-treatment")); err != nil {
+			t.Fatalf("symlink file: %v", err)
+		}
+		if err := os.Symlink(filepath.Join(external, "missing"), filepath.Join(baseline, "codex-treatment")); err != nil {
+			t.Fatalf("dangling symlink: %v", err)
+		}
+
+		summary, err := LoadRunGroup(baseline, 0)
+		if err != nil {
+			t.Fatalf("LoadRunGroup: %v", err)
+		}
+		if len(summary.Trials) != 1 {
+			t.Fatalf("expected 1 trial from symlinked dir, got %d", len(summary.Trials))
+		}
+		if summary.Trials[0].Engine != "agy" || summary.EngineScores["agy"].PassedCount != 9 {
+			t.Fatalf("unexpected trial summary: %+v", summary.Trials[0])
+		}
+	})
+
+	t.Run("symlinked_nested_run_dirs", func(t *testing.T) {
+		t.Parallel()
+		tmp := t.TempDir()
+		external := filepath.Join(tmp, "external")
+		baseline := filepath.Join(tmp, "baseline")
+		mustMkdirAll(t, baseline)
+
+		ctrlRun := filepath.Join(external, "anvil-ctrl-agy")
+		mustMkdirAll(t, filepath.Join(ctrlRun, "agy-control"))
+		mustWriteFile(t, filepath.Join(ctrlRun, "agy-control", "trial-result.json"), `{"engine":"agy","mode":"control"}`)
+		mustWriteFile(t, filepath.Join(ctrlRun, "agy-control", "grade.json"), `{"passed_count":5,"failed_count":5}`)
+
+		treatRun := filepath.Join(external, "anvil-treat-agy")
+		mustMkdirAll(t, filepath.Join(treatRun, "agy-treatment"))
+		mustWriteFile(t, filepath.Join(treatRun, "agy-treatment", "trial-result.json"), `{"engine":"agy","mode":"treatment","skill_loaded":true}`)
+		mustWriteFile(t, filepath.Join(treatRun, "agy-treatment", "grade.json"), `{"passed_count":8,"failed_count":2}`)
+
+		if err := os.Symlink(ctrlRun, filepath.Join(baseline, "anvil-ctrl-agy")); err != nil {
+			t.Fatalf("symlink ctrl run: %v", err)
+		}
+		if err := os.Symlink(treatRun, filepath.Join(baseline, "anvil-treat-agy")); err != nil {
+			t.Fatalf("symlink treat run: %v", err)
+		}
+
+		summary, err := LoadRunGroup(baseline, 0)
+		if err != nil {
+			t.Fatalf("LoadRunGroup: %v", err)
+		}
+		if len(summary.Trials) != 2 {
+			t.Fatalf("expected 2 trials from nested symlinked runs, got %d", len(summary.Trials))
+		}
+		if summary.Trials[0].Engine != "agy" || summary.Trials[0].Mode != "control" || summary.Trials[0].Score.PassedCount != 5 {
+			t.Fatalf("unexpected control trial: %+v", summary.Trials[0])
+		}
+		if summary.Trials[1].Engine != "agy" || summary.Trials[1].Mode != "treatment" || summary.EngineScores["agy"].PassedCount != 8 {
+			t.Fatalf("unexpected treatment trial: %+v", summary.Trials[1])
+		}
+	})
+}
+
+func TestLoadBaselineSummary_EmptyDirFailsFast(t *testing.T) {
+	t.Parallel()
+
+	emptyDir := t.TempDir()
+	mustMkdirAll(t, filepath.Join(emptyDir, "misc"))
+	mustMkdirAll(t, filepath.Join(emptyDir, "anvil-ctrl-agy"))
+
+	tests := []struct {
+		name string
+		cfg  RoundConfig
+	}{
+		{
+			name: "empty_baseline_dir",
+			cfg:  RoundConfig{BaselineDir: emptyDir},
+		},
+		{
+			name: "empty_baseline_prefix",
+			cfg:  RoundConfig{BaselineDir: emptyDir, BaselinePrefix: "anvil"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := loadBaselineSummary(tc.cfg)
+			if err == nil || !strings.Contains(err.Error(), "no trials found") {
+				t.Fatalf("expected no trials found error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestLoadRunGroup_DoesNotDescendIntoTrialSubdirs(t *testing.T) {
+	t.Parallel()
+
+	trialRoot := t.TempDir()
+	mustWriteFile(t, filepath.Join(trialRoot, "grade.json"), `{"passed_count":9,"failed_count":1}`)
+	mustMkdirAll(t, filepath.Join(trialRoot, "workspace", "foo-control"))
+	mustWriteFile(t, filepath.Join(trialRoot, "workspace", "foo-control", "grade.json"), `{"passed_count":1,"failed_count":9}`)
+	mustMkdirAll(t, filepath.Join(trialRoot, "share", "foo-treatment"))
+
+	summary, err := LoadRunGroup(trialRoot, 0)
+	if err != nil {
+		t.Fatalf("LoadRunGroup: %v", err)
+	}
+	if len(summary.Trials) != 0 {
+		t.Fatalf("expected 0 nested trials when root itself has trial artifacts, got %d", len(summary.Trials))
+	}
 }
