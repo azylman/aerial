@@ -1,4 +1,5 @@
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
+import aerialTileSvg from '@aerial-theme/aerial-tile.svg';
 import { useAerialTheme } from './theme';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
@@ -332,35 +333,14 @@ export function App() {
         <div className="navbar-container">
           <a href="#/" className="navbar-brand" aria-label="Aerial Home" onClick={() => handleLandingNavClick()}>
             <span className="brand-badge" aria-hidden="true">
-              <svg
+              <img
                 className="brand-mark-svg"
-                viewBox="0 0 128 128"
-                width="32"
-                height="32"
-                fill="none"
+                src={aerialTileSvg}
+                alt=""
+                width={32}
+                height={32}
                 aria-hidden="true"
-                data-testid="brand-mark-svg"
-              >
-                <defs>
-                  <linearGradient id="site-brand-tile-bg" x1="0" y1="0" x2="0" y2="128" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stopColor="#181825" />
-                    <stop offset="100%" stopColor="#1e1e2e" />
-                  </linearGradient>
-                  <linearGradient id="site-brand-tile-accent" x1="20" y1="14" x2="108" y2="96" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stopColor="#cba6f7" />
-                    <stop offset="100%" stopColor="#89b4fa" />
-                  </linearGradient>
-                </defs>
-                <rect x="2" y="2" width="124" height="124" rx="24" fill="url(#site-brand-tile-bg)" stroke="#313244" strokeWidth="1.5" />
-                <rect x="40" y="14" width="48" height="4" rx="2" fill="url(#site-brand-tile-accent)" />
-                <g transform="translate(12, 24) scale(0.8125)" fill="url(#site-brand-tile-accent)">
-                  <polygon points="10,24 23,24 43,72 30,72" />
-                  <polygon points="30,24 43,24 23,72 10,72" />
-                  <polygon points="45,16 57,16 64,52 71,16 83,16 64,80" />
-                  <polygon points="85,24 98,24 118,72 105,72" />
-                  <polygon points="105,24 118,24 98,72 85,72" />
-                </g>
-              </svg>
+              />
             </span>
             <span className="brand-name">AERIAL</span>
             <span className="brand-pill">v2.0</span>
