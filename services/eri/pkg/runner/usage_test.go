@@ -1,6 +1,11 @@
 package runner
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
 
 func TestStreamingDaemon_Claude_StreamUsageFallback(t *testing.T) {
 	t.Parallel()
@@ -45,8 +50,10 @@ func TestStreamingDaemon_Claude_StreamUsageFallback(t *testing.T) {
 			<-sink.done
 			sink.mu.Lock()
 			defer sink.mu.Unlock()
-			if (sink.err != nil) != tc.wantErr {
-				t.Fatalf("err = %v, wantErr %t", sink.err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, sink.err)
+			} else {
+				require.NoError(t, sink.err)
 			}
 			got := AgyUsage{}
 			if sink.result != nil {
@@ -55,13 +62,9 @@ func TestStreamingDaemon_Claude_StreamUsageFallback(t *testing.T) {
 			if sink.err != nil {
 				var ok bool
 				got, ok = UsageFromError(sink.err)
-				if ok != (tc.wantUsage != AgyUsage{}) {
-					t.Errorf("UsageFromError ok = %v, want %v", ok, tc.wantUsage != AgyUsage{})
-				}
+				assert.Equal(t, tc.wantUsage != AgyUsage{}, ok, "UsageFromError ok")
 			}
-			if got != tc.wantUsage {
-				t.Errorf("usage = %+v, want %+v", got, tc.wantUsage)
-			}
+			assert.Equal(t, tc.wantUsage, got, "usage")
 		})
 	}
 }

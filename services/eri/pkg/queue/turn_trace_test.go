@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -45,21 +47,21 @@ type startTurnSpanCase struct {
 func assertTurnSpanAttrs(t *testing.T, tc startTurnSpanCase, root sdktrace.ReadOnlySpan) {
 	t.Helper()
 	have := attrMap(root.Attributes())
-	if have[runner.AttrGenAIConversationID] != attribute.StringValue("thread-1") || have[runner.AttrGenAIOperationName] != attribute.StringValue("invoke_agent") {
-		t.Errorf("root attrs = %v", root.Attributes())
-	}
-	if _, ok := have[runner.AttrGenAIAgentName]; ok != tc.wantAgent {
-		t.Errorf("agent name present = %v, want %v", ok, tc.wantAgent)
-	}
-	if have[attrRestartCount] != attribute.IntValue(tc.wantRestarts) || have[attrRetryCount] != attribute.IntValue(tc.wantRetries) {
-		t.Errorf("restart/retry attrs = %v/%v, want %d/%d", have[attrRestartCount], have[attrRetryCount], tc.wantRestarts, tc.wantRetries)
-	}
-	if resumed, ok := have[attrResumed]; ok != tc.wantResumed || (ok && !resumed.AsBool()) {
-		t.Errorf("resumed attr = %v (present %v), want present %v", resumed, ok, tc.wantResumed)
+	assert.Equal(t, attribute.StringValue("thread-1"), have[runner.AttrGenAIConversationID], "root attrs = %v", root.Attributes())
+	assert.Equal(t, attribute.StringValue("invoke_agent"), have[runner.AttrGenAIOperationName], "root attrs = %v", root.Attributes())
+	_, ok := have[runner.AttrGenAIAgentName]
+	assert.Equal(t, tc.wantAgent, ok, "agent name present")
+	assert.Equal(t, attribute.IntValue(tc.wantRestarts), have[attrRestartCount], "restart attr")
+	assert.Equal(t, attribute.IntValue(tc.wantRetries), have[attrRetryCount], "retry attr")
+	resumed, ok := have[attrResumed]
+	assert.Equal(t, tc.wantResumed, ok, "resumed attr present")
+	if ok {
+		assert.True(t, resumed.AsBool(), "resumed attr = %v", resumed)
 	}
 	firstMs, ok := have[attrFirstEnqueuedMs]
-	if ok != (tc.wantFirstMs != 0) || (ok && firstMs.AsInt64() != tc.wantFirstMs) {
-		t.Errorf("first_enqueued attr = %v (present %v), want %d", firstMs, ok, tc.wantFirstMs)
+	assert.Equal(t, tc.wantFirstMs != 0, ok, "first_enqueued attr present")
+	if ok {
+		assert.Equal(t, tc.wantFirstMs, firstMs.AsInt64(), "first_enqueued attr")
 	}
 }
 
@@ -68,9 +70,7 @@ func runStartTurnSpanCase(t *testing.T, tc startTurnSpanCase, pickup time.Time) 
 	rec := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
 	ctx, span := startTurnSpan(context.Background(), tp.Tracer("test"), turnSpanSpec{items: tc.items, conversationID: "thread-1", agentName: tc.agentName, triggerType: "discord", pickup: pickup})
-	if trace.SpanFromContext(ctx) != span {
-		t.Fatalf("returned context does not carry the turn span")
-	}
+	require.Equal(t, span, trace.SpanFromContext(ctx), "returned context does not carry the turn span")
 	span.End()
 
 	var root, wait sdktrace.ReadOnlySpan
@@ -82,31 +82,26 @@ func runStartTurnSpanCase(t *testing.T, tc startTurnSpanCase, pickup time.Time) 
 			wait = s
 		}
 	}
-	if root == nil {
-		t.Fatalf("no invoke_agent span ended")
-	}
+	require.NotNil(t, root, "no invoke_agent span ended")
 	gotTrace := root.SpanContext().TraceID().String()
-	if tc.wantTrace != "" && (gotTrace != tc.wantTrace || root.Parent().SpanID().String() != spanA) {
-		t.Errorf("root trace/parent = %s/%s, want %s/%s", gotTrace, root.Parent().SpanID(), tc.wantTrace, spanA)
+	if tc.wantTrace != "" {
+		assert.Equal(t, tc.wantTrace, gotTrace, "root trace")
+		assert.Equal(t, spanA, root.Parent().SpanID().String(), "root parent")
 	}
-	if tc.wantTrace == "" && root.Parent().IsValid() {
-		t.Errorf("root has parent %v, want none", root.Parent())
+	if tc.wantTrace == "" {
+		assert.False(t, root.Parent().IsValid(), "root has parent %v, want none", root.Parent())
 	}
 	links := make([]string, 0, len(root.Links()))
 	for _, l := range root.Links() {
 		links = append(links, l.SpanContext.TraceID().String())
 	}
-	if fmt.Sprint(links) != fmt.Sprint(tc.wantLinks) {
-		t.Errorf("links = %v, want %v", links, tc.wantLinks)
-	}
-	if !root.StartTime().Equal(tc.wantStart) {
-		t.Errorf("root start = %v, want %v", root.StartTime(), tc.wantStart)
-	}
-	if (wait != nil) != tc.wantWait {
-		t.Fatalf("queue.wait present = %v, want %v", wait != nil, tc.wantWait)
-	}
-	if wait != nil && (!wait.StartTime().Equal(tc.wantStart) || !wait.EndTime().Equal(pickup) || wait.Parent().SpanID() != root.SpanContext().SpanID()) {
-		t.Errorf("queue.wait = %v..%v parent %v, want %v..%v under root", wait.StartTime(), wait.EndTime(), wait.Parent().SpanID(), tc.wantStart, pickup)
+	assert.Equal(t, fmt.Sprint(tc.wantLinks), fmt.Sprint(links), "links = %v, want %v", links, tc.wantLinks)
+	assert.True(t, root.StartTime().Equal(tc.wantStart), "root start = %v, want %v", root.StartTime(), tc.wantStart)
+	require.Equal(t, tc.wantWait, wait != nil, "queue.wait present")
+	if wait != nil {
+		assert.True(t, wait.StartTime().Equal(tc.wantStart), "queue.wait start = %v, want %v", wait.StartTime(), tc.wantStart)
+		assert.True(t, wait.EndTime().Equal(pickup), "queue.wait end = %v, want %v", wait.EndTime(), pickup)
+		assert.Equal(t, root.SpanContext().SpanID(), wait.Parent().SpanID(), "queue.wait parent")
 	}
 	assertTurnSpanAttrs(t, tc, root)
 }
@@ -158,19 +153,13 @@ func TestTurnSpanEndAttributes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			have := attrMap(turnSpanEndAttributes(tc.model, runner.AgyUsage{InputTokens: 9, OutputTokens: 4, CacheReadTokens: 2, CacheCreationTokens: 1}, tc.status))
-			if have[runner.AttrGenAIUsageInputTokens] != attribute.IntValue(9) || have[runner.AttrGenAIUsageOutputTokens] != attribute.IntValue(4) ||
-				have[runner.AttrGenAIUsageCacheRead] != attribute.IntValue(2) || have[runner.AttrGenAIUsageCacheCreation] != attribute.IntValue(1) {
-				t.Errorf("usage attrs = %v", have)
-			}
-			if got := have[runner.AttrGenAIProviderName].AsString(); got != tc.wantProvider {
-				t.Errorf("provider = %q, want %q", got, tc.wantProvider)
-			}
-			if got := have[runner.AttrGenAIRequestModel].AsString(); got != tc.model {
-				t.Errorf("model = %q, want %q", got, tc.model)
-			}
-			if got := have[attrTurnStatus].AsString(); got != tc.status {
-				t.Errorf("status = %q, want %q", got, tc.status)
-			}
+			assert.Equal(t, attribute.IntValue(9), have[runner.AttrGenAIUsageInputTokens], "input tokens")
+			assert.Equal(t, attribute.IntValue(4), have[runner.AttrGenAIUsageOutputTokens], "output tokens")
+			assert.Equal(t, attribute.IntValue(2), have[runner.AttrGenAIUsageCacheRead], "cache read tokens")
+			assert.Equal(t, attribute.IntValue(1), have[runner.AttrGenAIUsageCacheCreation], "cache creation tokens")
+			assert.Equal(t, tc.wantProvider, have[runner.AttrGenAIProviderName].AsString(), "provider")
+			assert.Equal(t, tc.model, have[runner.AttrGenAIRequestModel].AsString(), "model")
+			assert.Equal(t, tc.status, have[attrTurnStatus].AsString(), "status")
 		})
 	}
 }
@@ -202,25 +191,18 @@ func TestEndTurnSpanContent(t *testing.T) {
 			})
 			pool.voiceProcessPool = runner.NewUnifiedProcessPool(runner.PoolConfig{DefaultModel: "gemini-2.5-flash"}, spawner)
 			defer pool.Stop()
-			if _, _, err := pool.ExecuteVoiceTurn(context.Background(), "what's the weather?", "kiosk", nil); err != nil {
-				t.Fatalf("ExecuteVoiceTurn: %v", err)
-			}
+			_, _, err := pool.ExecuteVoiceTurn(context.Background(), "what's the weather?", "kiosk", nil)
+			require.NoError(t, err, "ExecuteVoiceTurn")
 			var roots []sdktrace.ReadOnlySpan
 			for _, s := range rec.Ended() {
 				if s.Name() == runner.OperationInvokeAgent {
 					roots = append(roots, s)
 				}
 			}
-			if len(roots) != 1 {
-				t.Fatalf("ended invoke_agent spans = %d, want 1", len(roots))
-			}
+			require.Len(t, roots, 1, "ended invoke_agent spans")
 			have := attrMap(roots[0].Attributes())
-			if got := have[tracing.AttrGenAIInputMessages].AsString(); got != tc.wantInput {
-				t.Errorf("input = %q, want %q", got, tc.wantInput)
-			}
-			if got := have[tracing.AttrGenAIOutputMessages].AsString(); got != tc.wantOutput {
-				t.Errorf("output = %q, want %q", got, tc.wantOutput)
-			}
+			assert.Equal(t, tc.wantInput, have[tracing.AttrGenAIInputMessages].AsString(), "input")
+			assert.Equal(t, tc.wantOutput, have[tracing.AttrGenAIOutputMessages].AsString(), "output")
 		})
 	}
 }
@@ -250,9 +232,7 @@ func TestLeaseSpanAttributes(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := attrMap(leaseSpanAttributes(tc.lease, tc.ephemeral)); fmt.Sprint(got) != fmt.Sprint(tc.want) {
-				t.Errorf("leaseSpanAttributes = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, fmt.Sprint(tc.want), fmt.Sprint(attrMap(leaseSpanAttributes(tc.lease, tc.ephemeral))), "leaseSpanAttributes")
 		})
 	}
 }
@@ -285,31 +265,25 @@ func assertPromptSpans(t *testing.T, ended []sdktrace.ReadOnlySpan, want []wantP
 	}
 	for _, w := range want {
 		s, ok := byName[w.name]
-		if !ok {
-			t.Errorf("missing span %q", w.name)
+		if !assert.True(t, ok, "missing span %q", w.name) {
 			continue
 		}
-		if counts[w.name] != 1 {
-			t.Errorf("span %q recorded %d times, want 1", w.name, counts[w.name])
-		}
+		assert.Equal(t, 1, counts[w.name], "span %q recorded", w.name)
 		if w.parent != "" {
-			if p, ok := byName[w.parent]; !ok || s.Parent().SpanID() != p.SpanContext().SpanID() {
-				t.Errorf("span %q not parented under %q", w.name, w.parent)
+			p, ok := byName[w.parent]
+			if assert.True(t, ok, "parent span %q missing for %q", w.parent, w.name) {
+				assert.Equal(t, p.SpanContext().SpanID(), s.Parent().SpanID(), "span %q not parented under %q", w.name, w.parent)
 			}
 		}
 		have := attrMap(s.Attributes())
 		for _, kv := range w.attrs {
-			if got, ok := have[kv.Key]; !ok || got != kv.Value {
-				t.Errorf("span %q attr %s = %v (present %t), want %v", w.name, kv.Key, got.String(), ok, kv.Value.String())
-			}
+			got, ok := have[kv.Key]
+			assert.True(t, ok, "span %q attr %s present", w.name, kv.Key)
+			assert.Equal(t, kv.Value, got, "span %q attr %s", w.name, kv.Key)
 		}
-		if gotErr := s.Status().Code == codes.Error; gotErr != w.errored {
-			t.Errorf("span %q errored = %t, want %t (status %v)", w.name, gotErr, w.errored, s.Status())
-		}
+		assert.Equal(t, w.errored, s.Status().Code == codes.Error, "span %q errored (status %v)", w.name, s.Status())
 	}
 	for _, name := range absent {
-		if counts[name] != 0 {
-			t.Errorf("unexpected span %q", name)
-		}
+		assert.Equal(t, 0, counts[name], "unexpected span %q", name)
 	}
 }

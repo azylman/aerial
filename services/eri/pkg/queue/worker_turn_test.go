@@ -5,13 +5,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -45,9 +46,7 @@ func TestTurnExecution_IsDispatch(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.te.isDispatch(); got != tc.want {
-				t.Errorf("isDispatch() = %t, want %t", got, tc.want)
-			}
+			assert.Equal(t, tc.want, tc.te.isDispatch(), "isDispatch()")
 		})
 	}
 }
@@ -78,9 +77,7 @@ func TestTurnExecution_LeaseKey(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.te.leaseKey(); got != tc.want {
-				t.Errorf("leaseKey() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, tc.te.leaseKey(), "leaseKey()")
 		})
 	}
 }
@@ -131,9 +128,8 @@ func TestTurnExecution_TurnEffortAndModel(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gotEffort, gotModel := tc.te.turnEffortAndModel()
-			if gotEffort != tc.wantEffort || gotModel != tc.wantModel {
-				t.Errorf("turnEffortAndModel() = (%q, %q), want (%q, %q)", gotEffort, gotModel, tc.wantEffort, tc.wantModel)
-			}
+			assert.Equal(t, tc.wantEffort, gotEffort, "turnEffortAndModel() effort")
+			assert.Equal(t, tc.wantModel, gotModel, "turnEffortAndModel() model")
 		})
 	}
 }
@@ -158,24 +154,18 @@ func runFinalizeInterruptedTurnCase(t *testing.T, tc finalizeInterruptedTurnCase
 	te.setInterruptReason(tc.reason)
 	if tc.isDispatch {
 		d := db.Dispatch{ID: "d-int", Status: db.StatusProcessing}
-		if _, err := store.InsertDispatch(ctx, d); err != nil {
-			t.Fatalf("InsertDispatch: %v", err)
-		}
-		if err := store.UpdateDispatchStatus(ctx, d.ID, tc.seedStatus, tc.seedErr); err != nil {
-			t.Fatalf("UpdateDispatchStatus: %v", err)
-		}
+		_, err := store.InsertDispatch(ctx, d)
+		require.NoError(t, err, "InsertDispatch")
+		require.NoError(t, store.UpdateDispatchStatus(ctx, d.ID, tc.seedStatus, tc.seedErr), "UpdateDispatchStatus")
 		te.dispatch = &d
 	} else {
 		m := db.Message{ID: "m-int", ThreadID: "t-int", Status: tc.seedStatus}
-		if err := store.InsertMessage(ctx, m); err != nil {
-			t.Fatalf("InsertMessage: %v", err)
-		}
+		require.NoError(t, store.InsertMessage(ctx, m), "InsertMessage")
 		te.burst = []db.Message{m}
 	}
 	te.finalizeInterruptedTurn("model-x")
-	if te.turnStatus != "cancelled" || te.turnError != tc.wantTurnErr {
-		t.Errorf("turn outcome = %q/%q, want cancelled/%q", te.turnStatus, te.turnError, tc.wantTurnErr)
-	}
+	assert.Equal(t, "cancelled", te.turnStatus, "turn status")
+	assert.Equal(t, tc.wantTurnErr, te.turnError, "turn error")
 	assertInterruptedTurnRow(ctx, t, store, tc.isDispatch, tc.wantRowStatus, tc.wantRowErr)
 }
 
@@ -184,20 +174,15 @@ func assertInterruptedTurnRow(ctx context.Context, t *testing.T, store db.Store,
 	var gotStatus, gotErr string
 	if isDispatch {
 		d, err := store.GetDispatch(ctx, "d-int")
-		if err != nil {
-			t.Fatalf("GetDispatch: %v", err)
-		}
+		require.NoError(t, err, "GetDispatch")
 		gotStatus, gotErr = d.Status, d.ErrorMessage
 	} else {
 		m, err := store.GetMessage(ctx, "m-int")
-		if err != nil {
-			t.Fatalf("GetMessage: %v", err)
-		}
+		require.NoError(t, err, "GetMessage")
 		gotStatus, gotErr = m.Status, m.ErrorMessage
 	}
-	if gotStatus != wantStatus || gotErr != wantErr {
-		t.Errorf("row = %q/%q, want %q/%q", gotStatus, gotErr, wantStatus, wantErr)
-	}
+	assert.Equal(t, wantStatus, gotStatus, "row status")
+	assert.Equal(t, wantErr, gotErr, "row error")
 }
 
 func TestTurnExecution_FinalizeInterruptedTurn(t *testing.T) {
@@ -247,9 +232,7 @@ func TestResolveBurstModel(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := resolveBurstModel(tc.burst); got != tc.want {
-				t.Errorf("resolveBurstModel() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, resolveBurstModel(tc.burst), "resolveBurstModel()")
 		})
 	}
 }
@@ -353,15 +336,9 @@ func TestTurnExecution_PrepareAttemptPrompt(t *testing.T) {
 			mgr := session.New(tmpHome, tempData)
 			if tc.hasOnDiskSess {
 				sessDir, err := ensureTestSessionDir(mgr, sessUUID)
-				if err != nil {
-					t.Fatalf("ensureTestSessionDir: %v", err)
-				}
-				if err := os.MkdirAll(filepath.Join(sessDir, ".system_generated", "logs"), 0o755); err != nil {
-					t.Fatalf("MkdirAll: %v", err)
-				}
-				if err := os.WriteFile(filepath.Join(sessDir, ".system_generated", "logs", "transcript.jsonl"), []byte("{\"step_index\":0}\n"), 0o644); err != nil {
-					t.Fatalf("WriteFile: %v", err)
-				}
+				require.NoError(t, err, "ensureTestSessionDir")
+				require.NoError(t, os.MkdirAll(filepath.Join(sessDir, ".system_generated", "logs"), 0o755), "MkdirAll")
+				require.NoError(t, os.WriteFile(filepath.Join(sessDir, ".system_generated", "logs", "transcript.jsonl"), []byte("{\"step_index\":0}\n"), 0o644), "WriteFile")
 			}
 
 			pool := &WorkerPool{sessionMgr: mgr}
@@ -382,9 +359,7 @@ func TestTurnExecution_PrepareAttemptPrompt(t *testing.T) {
 			}
 
 			got := te.prepareAttemptPrompt(tc.attempt, tc.promptToSend, tc.lastErrDetail, tc.lastStderr)
-			if got != tc.wantPrompt {
-				t.Errorf("prepareAttemptPrompt() = %q, want %q", got, tc.wantPrompt)
-			}
+			assert.Equal(t, tc.wantPrompt, got, "prepareAttemptPrompt()")
 		})
 	}
 }
@@ -405,37 +380,31 @@ type statefulEvictionTestCase struct {
 func assertStatefulEvictionResults(ctx context.Context, t *testing.T, tc statefulEvictionTestCase, store db.Store, dispID, sessUUID string, pool *WorkerPool, promptsSeen []string) {
 	t.Helper()
 	d, err := store.GetDispatch(ctx, dispID)
-	if err != nil || d == nil {
-		t.Fatalf("failed to fetch dispatch: %v", err)
-	}
-	if d.Status != tc.wantStatus {
-		t.Fatalf("dispatch status = %s, want %s", d.Status, tc.wantStatus)
-	}
+	require.NoError(t, err, "failed to fetch dispatch")
+	require.NotNil(t, d, "failed to fetch dispatch")
+	require.Equal(t, tc.wantStatus, d.Status, "dispatch status")
 
 	if tc.wantSessionInStore {
 		gotSess, err := store.GetSessionID(ctx, tc.sessionID)
-		if err != nil || gotSess != sessUUID {
-			t.Errorf("store session ID = %q (err=%v), want %q", gotSess, err, sessUUID)
-		}
+		assert.NoError(t, err, "store session ID")
+		assert.Equal(t, sessUUID, gotSess, "store session ID")
 	}
 
 	if tc.wantEvictedFromPool {
 		if testPool, ok := pool.AgentPool().(*testRunnerAgentPool); ok {
-			if testPool.HasSession(tc.sessionID) {
-				t.Errorf("expected session %q to be evicted from active pool", tc.sessionID)
-			}
+			assert.False(t, testPool.HasSession(tc.sessionID), "expected session %q to be evicted from active pool", tc.sessionID)
 		}
 	}
 
 	if tc.wantContinuationPrompt {
-		if len(promptsSeen) == 0 || !strings.Contains(promptsSeen[0], "Your previous execution timed out or was interrupted while working") {
-			t.Errorf("first attempt prompt does not contain continuation template, got:\n%s", promptsSeen[0])
+		if assert.NotEmpty(t, promptsSeen, "expected a first attempt prompt") {
+			assert.Contains(t, promptsSeen[0], "Your previous execution timed out or was interrupted while working", "first attempt prompt does not contain continuation template")
 		}
 	}
 
 	if tc.wantYieldTrapPrompt {
-		if len(promptsSeen) < 2 || promptsSeen[1] != YieldTrapResumePrompt {
-			t.Errorf("second attempt prompt = %q, want %q", promptsSeen[1], YieldTrapResumePrompt)
+		if assert.GreaterOrEqual(t, len(promptsSeen), 2, "expected a second attempt prompt") {
+			assert.Equal(t, YieldTrapResumePrompt, promptsSeen[1], "second attempt prompt")
 		}
 	}
 }
@@ -451,19 +420,11 @@ func runStatefulEvictionCase(t *testing.T, tc statefulEvictionTestCase) {
 	sessUUID := "33333333-3333-3333-3333-333333333333"
 	if tc.hasExistingTranscript {
 		sessDir, err := ensureTestSessionDir(sessMgr, sessUUID)
-		if err != nil {
-			t.Fatalf("ensureTestSessionDir: %v", err)
-		}
-		if err := os.MkdirAll(filepath.Join(sessDir, ".system_generated", "logs"), 0o755); err != nil {
-			t.Fatalf("MkdirAll: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(sessDir, ".system_generated", "logs", "transcript.jsonl"), []byte(`{"step_index":0}
-`), 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
-		if err := store.SaveSessionID(ctx, tc.sessionID, sessUUID); err != nil {
-			t.Fatalf("SaveSessionID: %v", err)
-		}
+		require.NoError(t, err, "ensureTestSessionDir")
+		require.NoError(t, os.MkdirAll(filepath.Join(sessDir, ".system_generated", "logs"), 0o755), "MkdirAll")
+		require.NoError(t, os.WriteFile(filepath.Join(sessDir, ".system_generated", "logs", "transcript.jsonl"), []byte(`{"step_index":0}
+`), 0o644), "WriteFile")
+		require.NoError(t, store.SaveSessionID(ctx, tc.sessionID, sessUUID), "SaveSessionID")
 	}
 
 	var mu sync.Mutex
@@ -499,12 +460,10 @@ func runStatefulEvictionCase(t *testing.T, tc statefulEvictionTestCase) {
 		CreatedAt:    time.Now().UTC(),
 		UpdatedAt:    time.Now().UTC(),
 	}
-	if _, err := store.InsertDispatch(ctx, disp); err != nil {
-		t.Fatalf("InsertDispatch: %v", err)
-	}
-	if lt := runLiveDispatch(ctx, pool, tc.sessionID, "turn-1", disp.ID); lt.err != nil {
-		t.Fatalf("turn err = %v", lt.err)
-	}
+	_, err := store.InsertDispatch(ctx, disp)
+	require.NoError(t, err, "InsertDispatch")
+	lt := runLiveDispatch(ctx, pool, tc.sessionID, "turn-1", disp.ID)
+	require.NoError(t, lt.err, "turn err")
 	pool.Stop()
 
 	mu.Lock()
@@ -564,9 +523,7 @@ func TestTurnExecution_CancelledPoolContext_LeavesAmbientBurstProcessing(t *test
 		Status:    db.StatusProcessing,
 		CreatedAt: time.Now(),
 	}
-	if err := store.InsertMessage(context.Background(), msg); err != nil {
-		t.Fatalf("InsertMessage: %v", err)
-	}
+	require.NoError(t, store.InsertMessage(context.Background(), msg), "InsertMessage")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -582,15 +539,10 @@ func TestTurnExecution_CancelledPoolContext_LeavesAmbientBurstProcessing(t *test
 		triggerType: "discord",
 		execStart:   time.Now(),
 	}
-	if !te.evaluateAmbientWake() {
-		t.Fatal("evaluateAmbientWake() = false on cancelled pool context, want true")
-	}
+	require.True(t, te.evaluateAmbientWake(), "evaluateAmbientWake() = false on cancelled pool context, want true")
 
 	row, err := store.GetMessage(context.Background(), msg.ID)
-	if err != nil {
-		t.Fatalf("GetMessage: %v", err)
-	}
-	if row == nil || row.Status != db.StatusProcessing {
-		t.Fatalf("message status = %+v, want %s (left for startup recovery)", row, db.StatusProcessing)
-	}
+	require.NoError(t, err, "GetMessage")
+	require.NotNil(t, row, "message row")
+	require.Equal(t, db.StatusProcessing, row.Status, "message status (left for startup recovery)")
 }

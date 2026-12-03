@@ -37,9 +37,7 @@ func TestBuildObject_LifecycleTransitionsAndFailures(t *testing.T) {
 	boTerm := NewBuildObject("", nil).WithAuthority(storeTerm, nil)
 	ctxTerm := makeObjectMockContext(t, "b-term")
 	_, err := boTerm.Cancel(ctxTerm, CancelBuildRequest{Reason: "test"})
-	if err == nil {
-		t.Fatal("expected error canceling terminal build")
-	}
+	require.Error(t, err, "expected error canceling terminal build")
 	assert.Equal(t, "completed", lifecycleBuildStatus(t, storeTerm, "b-term"))
 
 	// 2. Cancel with store update build status error: every build row exists
@@ -832,8 +830,7 @@ func TestBuildObject_HTTPRecoverySiblingProgress(t *testing.T) {
 			return
 		}
 		var req eriwire.BrainDispatchRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Error(err)
+		if err := json.NewDecoder(r.Body).Decode(&req); !assert.NoError(t, err) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -864,7 +861,7 @@ func TestBuildObject_HTTPRecoverySiblingProgress(t *testing.T) {
 	case id := <-accepted:
 		assert.Equal(t, "vanadis-sibling-turn-0", id)
 	default:
-		t.Error("independent sibling was not accepted")
+		assert.Fail(t, "independent sibling was not accepted")
 	}
 	assert.False(t, launched["dependent"])
 }
@@ -905,7 +902,7 @@ func lifecycleChunk(t *testing.T, st *store.Store, buildID, chunkID string) mode
 			return c
 		}
 	}
-	t.Fatalf("chunk %s not stored in build %s", chunkID, buildID)
+	require.FailNowf(t, "chunk not stored", "chunk %s not stored in build %s", chunkID, buildID)
 	return model.VanadisChunk{}
 }
 

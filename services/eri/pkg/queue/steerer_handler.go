@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/runner"
@@ -155,7 +157,7 @@ func (p *WorkerPool) callRestateDrain(ctx context.Context, te *turnExecution) (D
 
 	drainResp, err := p.drainHTTPClient().Do(drainReq)
 	if err != nil {
-		return DrainPendingResponse{}, fmt.Errorf("restate drain call failed: %w", err)
+		return DrainPendingResponse{}, oops.In(errDomain).Wrapf(err, "restate drain call failed")
 	}
 	defer drainResp.Body.Close()
 
@@ -164,12 +166,12 @@ func (p *WorkerPool) callRestateDrain(ctx context.Context, te *turnExecution) (D
 		if readErr != nil {
 			respBytes = []byte(fmt.Sprintf("<error reading response: %v>", readErr))
 		}
-		return DrainPendingResponse{}, fmt.Errorf("restate returned status %d: %s", drainResp.StatusCode, string(respBytes))
+		return DrainPendingResponse{}, oops.In(errDomain).Errorf("restate returned status %d: %s", drainResp.StatusCode, string(respBytes))
 	}
 
 	var coordResp DrainPendingResponse
 	if dErr := json.NewDecoder(drainResp.Body).Decode(&coordResp); dErr != nil {
-		return DrainPendingResponse{}, fmt.Errorf("decode restate response: %w", dErr)
+		return DrainPendingResponse{}, oops.In(errDomain).Wrapf(dErr, "decode restate response")
 	}
 	return coordResp, nil
 }

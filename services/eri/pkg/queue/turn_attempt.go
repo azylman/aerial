@@ -9,6 +9,7 @@ import (
 	"time"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -216,7 +217,7 @@ func timeoutReason(in attemptClassInput) string {
 // TurnRegistry.Stop or refused by its tombstone: the handler is already past the await, so a
 // retryable error would abort the invocation attempt instead of just being recorded.
 func attemptInterruptedError(turnID string) error {
-	return restate.ToTerminalError(fmt.Errorf("queue: turn %s attempt interrupted", turnID), restate.WithErrorCode(CodeQueueConflict))
+	return restate.ToTerminalError(oops.In(errDomain).With("turn_id", turnID).Errorf("queue: turn %s attempt interrupted", turnID), restate.WithErrorCode(CodeQueueConflict))
 }
 
 // attemptRequeueTime returns when a resumed row re-entered the queue (zero on a first attempt).
@@ -304,7 +305,7 @@ func (p *WorkerPool) runAttempt(ctx context.Context, in AttemptInput, subj attem
 	defer func() {
 		if r := recover(); r != nil {
 			te.logCtxf(ctx, "[TurnRunner] Panic in attempt %d of turn %s: %v", in.Ordinal, in.TurnID, r)
-			res, err = AttemptResult{}, restate.ToTerminalError(fmt.Errorf("panic: %v", r), restate.WithErrorCode(500))
+			res, err = AttemptResult{}, restate.ToTerminalError(oops.In(errDomain).Errorf("panic: %v", r), restate.WithErrorCode(500))
 		}
 	}()
 
@@ -547,7 +548,7 @@ func (te *turnExecution) runOneLease(cfg attemptConfig, in AttemptInput) attempt
 		return attemptRun{leaseErr: poolErr, poolMissing: true}
 	}
 	if leaseErr != nil {
-		return attemptRun{leaseErr: fmt.Errorf("queue: failed to acquire session lease for thread %s: %w", te.threadID, leaseErr)}
+		return attemptRun{leaseErr: oops.In(errDomain).With("thread_id", te.threadID).Wrapf(leaseErr, "queue: failed to acquire session lease for thread %s", te.threadID)}
 	}
 	te.registerActiveTurn()
 	prompt := te.turnPrompt

@@ -2,11 +2,12 @@ package runner
 
 import (
 	"context"
-	"errors"
 	"log"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/eri/pkg/session"
 )
@@ -167,15 +168,15 @@ func (p *DynamicVoicePool) UpdateEngine(engine, claudeBin string, extraBins ...s
 
 func (p *DynamicVoicePool) activePool() (AgentPool, error) {
 	if p == nil {
-		return nil, errors.New("dynamic voice pool is nil")
+		return nil, oops.In(errDomain).New("dynamic voice pool is nil")
 	}
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	if p.closed {
-		return nil, errors.New("dynamic voice pool is closed")
+		return nil, oops.In(errDomain).New("dynamic voice pool is closed")
 	}
 	if p.currentPool == nil {
-		return nil, errors.New("no active voice pool")
+		return nil, oops.In(errDomain).New("no active voice pool")
 	}
 	return p.currentPool, nil
 }

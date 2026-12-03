@@ -11,6 +11,7 @@ import (
 	"time"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -516,7 +517,7 @@ func unfinishedMessagesError(ctx context.Context, s db.Store, ids []string) erro
 		}
 	}
 	if len(open) > 0 {
-		return fmt.Errorf("queue: message rows not terminal: %s", strings.Join(open, ","))
+		return oops.In(errDomain).Errorf("queue: message rows not terminal: %s", strings.Join(open, ","))
 	}
 	return nil
 }
@@ -530,7 +531,7 @@ func unfinishedDispatchError(ctx context.Context, s db.Store, dispatchID string)
 		return err
 	}
 	if d != nil && isActiveStatus(d.Status) {
-		return fmt.Errorf("queue: dispatch row %s not terminal", d.ID)
+		return oops.In(errDomain).With("dispatch_id", d.ID).Errorf("queue: dispatch row %s not terminal", d.ID)
 	}
 	return nil
 }

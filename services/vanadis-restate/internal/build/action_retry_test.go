@@ -47,7 +47,7 @@ func loadRetryStored(t *testing.T, st *store.Store) retryStored {
 			return retryStored{Status: c.Status, Instructions: c.Instructions, BuildStatus: b.Status, Generation: c.StallNudges}
 		}
 	}
-	t.Fatal("c1 not stored")
+	require.FailNow(t, "c1 not stored")
 	return retryStored{}
 }
 
@@ -99,9 +99,8 @@ func TestBuildRetryAction(t *testing.T) {
 			req := store.RetryActionChunkRequest{BuildID: cmp.Or(tc.reqBuild, "b1"), ChunkID: "c1", ExpectedDispatchID: cmp.Or(tc.identity, "vanadis-c1-turn-0"), Reason: "retry", ExpectedInstructions: tc.expectedInstructions, ReplacementInstructions: tc.replacementInstructions}
 			got, err := bo.RetryActionChunk(nil, req)
 			if tc.lostCommit || tc.lostJournal || tc.reconcileErr != nil {
-				if err == nil || restate.IsTerminalError(err) {
-					t.Fatalf("first error must be retriable: %v", err)
-				}
+				require.Error(t, err, "first error must be retriable")
+				require.False(t, restate.IsTerminalError(err), "first error must be retriable: %v", err)
 				got, err = bo.RetryActionChunk(nil, req)
 			}
 			if tc.wantErr != "" {
@@ -212,31 +211,26 @@ func TestRetryActionDispatchRecovery(t *testing.T) {
 			req := store.RetryActionChunkRequest{BuildID: "b1", ChunkID: "c1", ExpectedDispatchID: "vanadis-c1-turn-0", Reason: "retry", ExpectedInstructions: tc.expected, ReplacementInstructions: tc.replacement}
 			got, err := bo.RetryActionChunk(nil, req)
 			if tc.loseJournal {
-				if err == nil {
-					t.Fatal("expected interrupted journal")
-				}
+				require.Error(t, err, "expected interrupted journal")
 				req.ExpectedInstructions, req.ReplacementInstructions = new("changed"), new("must not apply")
 				got, err = bo.RetryActionChunk(nil, req)
 			}
 			current := loadRetryStored(t, st)
-			if err != nil || !got.Accepted || current.Status != "running" || current.Generation != 1 || current.BuildStatus != "running" {
-				t.Fatalf("result=%+v err=%v stored=%+v", got, err, current)
-			}
+			require.NoError(t, err, "result=%+v stored=%+v", got, current)
+			require.True(t, got.Accepted, "result=%+v stored=%+v", got, current)
+			require.Equal(t, "running", current.Status, "stored=%+v", current)
+			require.Equal(t, 1, current.Generation, "stored=%+v", current)
+			require.Equal(t, "running", current.BuildStatus, "stored=%+v", current)
 			f.mu.Lock()
 			defer f.mu.Unlock()
-			if len(f.accepted) != 1 {
-				t.Fatalf("accepted executions=%+v", f.accepted)
-			}
+			require.Len(t, f.accepted, 1, "accepted executions")
 			dispatch, ok := f.accepted["vanadis-c1-turn-1"]
-			if !ok || dispatch.SessionID != "vanadis-c1" || dispatch.VanadisChunkID != "c1" {
-				t.Fatalf("dispatch=%+v", dispatch)
-			}
-			if current.Instructions != tc.wantInstructions || !strings.Contains(dispatch.Prompt, "Instructions:\n"+tc.wantInstructions+"\n") {
-				t.Fatalf("instructions=%q prompt=%s", current.Instructions, dispatch.Prompt)
-			}
-			if !rt.launched["dispatch:vanadis-c1-turn-1"] {
-				t.Fatal("accepted generation not persisted")
-			}
+			require.True(t, ok, "dispatch vanadis-c1-turn-1 not accepted")
+			require.Equal(t, "vanadis-c1", dispatch.SessionID, "dispatch=%+v", dispatch)
+			require.Equal(t, "c1", dispatch.VanadisChunkID, "dispatch=%+v", dispatch)
+			require.Equal(t, tc.wantInstructions, current.Instructions, "instructions")
+			require.Contains(t, dispatch.Prompt, "Instructions:\n"+tc.wantInstructions+"\n")
+			require.True(t, rt.launched["dispatch:vanadis-c1-turn-1"], "accepted generation not persisted")
 		})
 	}
 }

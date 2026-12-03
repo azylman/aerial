@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestStreamingDaemon_Muse_Handshake(t *testing.T) {
@@ -147,13 +149,11 @@ func assertHandshakeApprovalMode(t *testing.T, tc handshakeApprovalModeTestCase)
 	}
 
 	daemon, err := StartStreamingDaemon(context.Background(), context.Background(), tc.cfg, mock)
-	if err != nil {
-		t.Fatalf("StartStreamingDaemon failed: %v", err)
-	}
+	require.NoError(t, err, "StartStreamingDaemon failed")
 	defer daemon.Close()
 
-	if tc.wantSessionID != "" && daemon.SessionID() != tc.wantSessionID {
-		t.Errorf("expected sessionID %q, got %q", tc.wantSessionID, daemon.SessionID())
+	if tc.wantSessionID != "" {
+		assert.Equal(t, tc.wantSessionID, daemon.SessionID(), "sessionID")
 	}
 
 	var foundReq *codexRPCRequest
@@ -169,20 +169,12 @@ CaptureLoop:
 			break CaptureLoop
 		}
 	}
-	if foundReq == nil {
-		t.Fatalf("did not receive request with method %s", tc.wantMethod)
-	}
+	require.NotNil(t, foundReq, "did not receive request with method %s", tc.wantMethod)
 	params, ok := foundReq.Params.(map[string]any)
-	if !ok {
-		t.Fatalf("params for %s is not map: %T", tc.wantMethod, foundReq.Params)
-	}
-	if params[tc.wantParamKey] != tc.wantParamVal {
-		t.Errorf("expected %s[%s] = %q, got %v", tc.wantMethod, tc.wantParamKey, tc.wantParamVal, params[tc.wantParamKey])
-	}
+	require.True(t, ok, "params for %s is not map: %T", tc.wantMethod, foundReq.Params)
+	assert.Equal(t, tc.wantParamVal, params[tc.wantParamKey], "expected %s[%s] = %q, got %v", tc.wantMethod, tc.wantParamKey, tc.wantParamVal, params[tc.wantParamKey])
 	if tc.wantOmittedParam != "" {
-		if _, exists := params[tc.wantOmittedParam]; exists {
-			t.Errorf("expected %s to omit %q, got %v", tc.wantMethod, tc.wantOmittedParam, params[tc.wantOmittedParam])
-		}
+		assert.NotContains(t, params, tc.wantOmittedParam, "expected %s to omit %q", tc.wantMethod, tc.wantOmittedParam)
 	}
 }
 
@@ -279,9 +271,7 @@ func TestStreamingDaemon_Muse_FullLifecycle(t *testing.T) {
 		SessionID: "018e3f94-5555-7000-8000-000000000005",
 	}
 	daemon, err := StartStreamingDaemon(context.Background(), context.Background(), cfg, mock)
-	if err != nil {
-		t.Fatalf("StartStreamingDaemon failed: %v", err)
-	}
+	require.NoError(t, err, "StartStreamingDaemon failed")
 	defer daemon.Close()
 
 	sink := newMockTurnSink()
@@ -292,31 +282,21 @@ func TestStreamingDaemon_Muse_FullLifecycle(t *testing.T) {
 		CreatedAt: time.Now(),
 	}
 
-	if err := daemon.Send(turn.Prompt, turn); err != nil {
-		t.Fatalf("Send failed: %v", err)
-	}
+	require.NoError(t, daemon.Send(turn.Prompt, turn), "Send failed")
 
 	var rawSent []byte
 	select {
 	case rawSent = <-readTurnStart:
 	case <-time.After(2 * time.Second):
-		t.Fatalf("timed out reading turn/start from stdin")
+		require.FailNow(t, "timed out reading turn/start from stdin")
 	}
 
 	var sentReq codexRPCRequest
-	if err := json.Unmarshal(rawSent, &sentReq); err != nil {
-		t.Fatalf("failed unmarshaling sent turn/start: %v", err)
-	}
-	if sentReq.Method != methodTurnStart {
-		t.Errorf("expected method %s, got %q", methodTurnStart, sentReq.Method)
-	}
+	require.NoError(t, json.Unmarshal(rawSent, &sentReq), "failed unmarshaling sent turn/start")
+	assert.Equal(t, methodTurnStart, sentReq.Method, "sent method")
 	paramsMap, ok := sentReq.Params.(map[string]any)
-	if !ok {
-		t.Fatalf("expected map params, got %T", sentReq.Params)
-	}
-	if paramsMap["reasoningEffort"] != "high" {
-		t.Errorf("expected reasoningEffort high, got %v", paramsMap["reasoningEffort"])
-	}
+	require.True(t, ok, "expected map params, got %T", sentReq.Params)
+	assert.Equal(t, "high", paramsMap["reasoningEffort"], "expected reasoningEffort high, got %v", paramsMap["reasoningEffort"])
 
 	streamEvents := []string{
 		`{"jsonrpc":"2.0","method":"item/started","params":{"item":{"id":"item-mcp-1","type":"mcpToolCall","server":"docket","tool":"mcp_docket_create","arguments":{"title":"fix bug"}}}}`,
@@ -343,22 +323,15 @@ func TestStreamingDaemon_Muse_FullLifecycle(t *testing.T) {
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
 
-	if sink.thinking != 2 {
-		t.Errorf("expected 2 thinking notifications, got %d", sink.thinking)
-	}
-	if len(sink.deltas) != 1 || sink.deltas[0] != "Here is the result" {
-		t.Errorf("unexpected deltas: %v", sink.deltas)
-	}
-	if len(sink.toolCalls) != 3 {
-		t.Errorf("expected 3 tool calls, got %d: %v", len(sink.toolCalls), sink.toolCalls)
-	}
-	if len(sink.completedTools) != 3 {
-		t.Errorf("expected 3 completed tools, got %d: %v", len(sink.completedTools), sink.completedTools)
-	}
+	assert.Equal(t, 2, sink.thinking, "expected 2 thinking notifications, got %d", sink.thinking)
+	assert.Equal(t, []string{"Here is the result"}, sink.deltas, "unexpected deltas")
+	assert.Len(t, sink.toolCalls, 3, "expected 3 tool calls, got %d: %v", len(sink.toolCalls), sink.toolCalls)
+	assert.Len(t, sink.completedTools, 3, "expected 3 completed tools, got %d: %v", len(sink.completedTools), sink.completedTools)
 
-	if sink.result.Usage.InputTokens != 100 || sink.result.Usage.CacheReadTokens != 20 || sink.result.Usage.OutputTokens != 60 || sink.result.Usage.TotalTokens != 180 {
-		t.Errorf("unexpected usage in result: %+v", sink.result.Usage)
-	}
+	assert.Equal(t, 100, sink.result.Usage.InputTokens, "usage InputTokens")
+	assert.Equal(t, 20, sink.result.Usage.CacheReadTokens, "usage CacheReadTokens")
+	assert.Equal(t, 60, sink.result.Usage.OutputTokens, "usage OutputTokens")
+	assert.Equal(t, 180, sink.result.Usage.TotalTokens, "usage TotalTokens")
 }
 
 func TestStreamingDaemon_Muse_ErrorHandling(t *testing.T) {
@@ -392,14 +365,10 @@ func TestMuseProtocol_UUIDv7(t *testing.T) {
 	t.Parallel()
 
 	id := uuidV7()
-	if !isUUIDv7(id) {
-		t.Errorf("expected uuidV7() to produce valid UUIDv7, got %q", id)
-	}
+	assert.True(t, isUUIDv7(id), "expected uuidV7() to produce valid UUIDv7, got %q", id)
 
 	v4 := uuid.New().String()
-	if isUUIDv7(v4) {
-		t.Errorf("expected UUIDv4 to return false for isUUIDv7: %s", v4)
-	}
+	assert.False(t, isUUIDv7(v4), "expected UUIDv4 to return false for isUUIDv7: %s", v4)
 
 	tests := []struct {
 		input string
@@ -410,9 +379,8 @@ func TestMuseProtocol_UUIDv7(t *testing.T) {
 		{"00000000-0000-0000-0000-000000000000", false},
 	}
 	for _, tc := range tests {
-		if got := isUUIDv7(tc.input); got != tc.want {
-			t.Errorf("isUUIDv7(%q) = %v, want %v", tc.input, got, tc.want)
-		}
+		got := isUUIDv7(tc.input)
+		assert.Equal(t, tc.want, got, "isUUIDv7(%q) = %v, want %v", tc.input, got, tc.want)
 	}
 }
 
@@ -436,9 +404,7 @@ func TestMuseProtocol_ExtractSessionID(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := extractMuseSessionID(json.RawMessage(tc.raw), tc.fallback)
-			if got != tc.want {
-				t.Errorf("extractMuseSessionID(%q) = %q, want %q", tc.raw, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "extractMuseSessionID(%q) = %q, want %q", tc.raw, got, tc.want)
 		})
 	}
 }
@@ -447,20 +413,13 @@ func TestMuseProtocol_MarshalTurnStart(t *testing.T) {
 	t.Parallel()
 
 	bWithEffort, err := marshalMuseTurnStart("sess-123", "do work", "medium")
-	if err != nil {
-		t.Fatalf("marshalMuseTurnStart with effort failed: %v", err)
-	}
-	if !strings.Contains(string(bWithEffort), `"reasoningEffort":"medium"`) || !strings.Contains(string(bWithEffort), `"sessionId":"sess-123"`) {
-		t.Errorf("unexpected marshaled turn start: %s", string(bWithEffort))
-	}
+	require.NoError(t, err, "marshalMuseTurnStart with effort failed")
+	assert.Contains(t, string(bWithEffort), `"reasoningEffort":"medium"`, "marshaled turn start")
+	assert.Contains(t, string(bWithEffort), `"sessionId":"sess-123"`, "marshaled turn start")
 
 	bNoEffort, err := marshalMuseTurnStart("sess-123", "do work", "")
-	if err != nil {
-		t.Fatalf("marshalMuseTurnStart no effort failed: %v", err)
-	}
-	if strings.Contains(string(bNoEffort), `"reasoningEffort"`) {
-		t.Errorf("expected reasoningEffort omitted when empty: %s", string(bNoEffort))
-	}
+	require.NoError(t, err, "marshalMuseTurnStart no effort failed")
+	assert.NotContains(t, string(bNoEffort), `"reasoningEffort"`, "expected reasoningEffort omitted when empty: %s", string(bNoEffort))
 }
 
 func TestMuseProtocol_IsChildSession(t *testing.T) {
@@ -497,9 +456,7 @@ func TestMuseProtocol_IsChildSession(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := isMuseReminderChild(tc.params) || extractMuseChildSessionID(tc.params, tc.rootSessionID) != ""
-			if got != tc.want {
-				t.Errorf("child session check = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "child session check = %v, want %v", got, tc.want)
 		})
 	}
 }
@@ -519,35 +476,27 @@ func TestMuseProtocol_ToolTypeAndDetails(t *testing.T) {
 		{"other", false},
 	}
 	for _, tc := range tests {
-		if got := isMuseToolItemType(tc.itemType); got != tc.want {
-			t.Errorf("isMuseToolItemType(%q) = %v, want %v", tc.itemType, got, tc.want)
-		}
+		got := isMuseToolItemType(tc.itemType)
+		assert.Equal(t, tc.want, got, "isMuseToolItemType(%q) = %v, want %v", tc.itemType, got, tc.want)
 	}
 
 	// extractMuseItemType
-	if got := extractMuseItemType(map[string]any{fieldType: "t1"}, "def"); got != "t1" {
-		t.Errorf("extractMuseItemType params type = %q, want t1", got)
-	}
-	if got := extractMuseItemType(map[string]any{"item": map[string]any{fieldType: "t2"}}, "def"); got != "t2" {
-		t.Errorf("extractMuseItemType item type = %q, want t2", got)
-	}
-	if got := extractMuseItemType(map[string]any{"delta": map[string]any{fieldType: "t3"}}, "def"); got != "t3" {
-		t.Errorf("extractMuseItemType delta type = %q, want t3", got)
-	}
-	if got := extractMuseItemType(nil, "def"); got != "def" {
-		t.Errorf("extractMuseItemType nil = %q, want def", got)
-	}
+	got := extractMuseItemType(map[string]any{fieldType: "t1"}, "def")
+	assert.Equal(t, "t1", got, "extractMuseItemType params type = %q, want t1", got)
+	got = extractMuseItemType(map[string]any{"item": map[string]any{fieldType: "t2"}}, "def")
+	assert.Equal(t, "t2", got, "extractMuseItemType item type = %q, want t2", got)
+	got = extractMuseItemType(map[string]any{"delta": map[string]any{fieldType: "t3"}}, "def")
+	assert.Equal(t, "t3", got, "extractMuseItemType delta type = %q, want t3", got)
+	got = extractMuseItemType(nil, "def")
+	assert.Equal(t, "def", got, "extractMuseItemType nil = %q, want def", got)
 
 	// extractMuseDeltaText
-	if got := extractMuseDeltaText(map[string]any{"delta": "text-delta"}); got != "text-delta" {
-		t.Errorf("extractMuseDeltaText string = %q, want text-delta", got)
-	}
-	if got := extractMuseDeltaText(map[string]any{"delta": map[string]any{fieldText: "map-delta"}}); got != "map-delta" {
-		t.Errorf("extractMuseDeltaText map = %q, want map-delta", got)
-	}
-	if got := extractMuseDeltaText(map[string]any{fieldText: "top-text"}); got != "top-text" {
-		t.Errorf("extractMuseDeltaText top text = %q, want top-text", got)
-	}
+	got = extractMuseDeltaText(map[string]any{"delta": "text-delta"})
+	assert.Equal(t, "text-delta", got, "extractMuseDeltaText string = %q, want text-delta", got)
+	got = extractMuseDeltaText(map[string]any{"delta": map[string]any{fieldText: "map-delta"}})
+	assert.Equal(t, "map-delta", got, "extractMuseDeltaText map = %q, want map-delta", got)
+	got = extractMuseDeltaText(map[string]any{fieldText: "top-text"})
+	assert.Equal(t, "top-text", got, "extractMuseDeltaText top text = %q, want top-text", got)
 }
 
 func TestMuseProtocol_ExtractUsage(t *testing.T) {
@@ -586,9 +535,9 @@ func TestMuseProtocol_ExtractUsage(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			in, out, cached := extractMuseUsage(tc.params)
-			if in != tc.wantInput || out != tc.wantOutput || cached != tc.wantCached {
-				t.Errorf("extractMuseUsage() = (%d, %d, %d), want (%d, %d, %d)", in, out, cached, tc.wantInput, tc.wantOutput, tc.wantCached)
-			}
+			assert.Equal(t, tc.wantInput, in, "extractMuseUsage() input")
+			assert.Equal(t, tc.wantOutput, out, "extractMuseUsage() output")
+			assert.Equal(t, tc.wantCached, cached, "extractMuseUsage() cached")
 		})
 	}
 }
@@ -634,9 +583,8 @@ func TestMuseProtocol_ParseTurnOutcome(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			status, errMsg := parseMuseTurnOutcome(tc.params)
-			if status != tc.wantStatus || errMsg != tc.wantErrMsg {
-				t.Errorf("parseMuseTurnOutcome() = (%q, %q), want (%q, %q)", status, errMsg, tc.wantStatus, tc.wantErrMsg)
-			}
+			assert.Equal(t, tc.wantStatus, status, "parseMuseTurnOutcome() status")
+			assert.Equal(t, tc.wantErrMsg, errMsg, "parseMuseTurnOutcome() errMsg")
 		})
 	}
 }
@@ -668,15 +616,9 @@ func TestMuseProtocol_DispatchStreamEvents(t *testing.T) {
 	daemon.dispatchMuseJSONRPCLine(`{"jsonrpc":"2.0","method":"turn/completed","params":{"sessionId":"child-muse-2","status":"completed"}}`)
 
 	sink.mu.Lock()
-	if len(sink.deltas) != 0 {
-		t.Errorf("expected 0 deltas after child event, got %v", sink.deltas)
-	}
-	if sink.thinking != 0 {
-		t.Errorf("expected 0 thinking after child reasoning delta, got %d", sink.thinking)
-	}
-	if sink.result != nil {
-		t.Errorf("expected nil result after child turn/completed, got %v", sink.result)
-	}
+	assert.Empty(t, sink.deltas, "expected 0 deltas after child event, got %v", sink.deltas)
+	assert.Equal(t, 0, sink.thinking, "expected 0 thinking after child reasoning delta, got %d", sink.thinking)
+	assert.Nil(t, sink.result, "expected nil result after child turn/completed")
 	sink.mu.Unlock()
 
 	// Tool item started and completed
@@ -687,9 +629,8 @@ func TestMuseProtocol_DispatchStreamEvents(t *testing.T) {
 	toolCallCount := len(sink.toolCalls)
 	toolCompletedCount := len(sink.completedTools)
 	sink.mu.Unlock()
-	if toolCallCount != 1 || toolCompletedCount != 1 {
-		t.Errorf("expected 1 tool call and completion, got %d and %d", toolCallCount, toolCompletedCount)
-	}
+	assert.Equal(t, 1, toolCallCount, "expected 1 tool call")
+	assert.Equal(t, 1, toolCompletedCount, "expected 1 tool completion")
 
 	// Tool item completed with error
 	daemon.dispatchMuseJSONRPCLine(`{"jsonrpc":"2.0","method":"item/started","params":{"item":{"id":"cmd-1","type":"commandExecution","command":"false"}}}`)
@@ -704,9 +645,7 @@ func TestMuseProtocol_DispatchStreamEvents(t *testing.T) {
 		}
 	}
 	sink.mu.Unlock()
-	if !foundError {
-		t.Errorf("expected error tool completion in sink: %v", sink.completedTools)
-	}
+	assert.True(t, foundError, "expected error tool completion in sink: %v", sink.completedTools)
 
 	// Final answer and completion
 	daemon.dispatchMuseJSONRPCLine(`{"jsonrpc":"2.0","method":"item/completed","params":{"item":{"type":"agentMessage","text":"done answer"}}}`)
@@ -715,8 +654,8 @@ func TestMuseProtocol_DispatchStreamEvents(t *testing.T) {
 	sink.mu.Lock()
 	res := sink.result
 	sink.mu.Unlock()
-	if res == nil || res.Response != "done answer" {
-		t.Errorf("expected done answer in result, got %v", res)
+	if assert.NotNil(t, res, "expected result") {
+		assert.Equal(t, "done answer", res.Response, "expected done answer in result")
 	}
 	_ = turn
 }
@@ -743,15 +682,14 @@ func TestMuseProtocol_ItemStartedAndErrorExtraction(t *testing.T) {
 	sink.mu.Lock()
 	thinkingCount := sink.thinking
 	sink.mu.Unlock()
-	if thinkingCount != 1 {
-		t.Errorf("expected 1 thinking notification after deduplication, got %d", thinkingCount)
-	}
+	assert.Equal(t, 1, thinkingCount, "expected 1 thinking notification after deduplication, got %d", thinkingCount)
 
 	// Tool item with parameters fallback and top-level item params
 	daemon.dispatchMuseJSONRPCLine(`{"jsonrpc":"2.0","method":"item/started","params":{"id":"t-param","type":"toolCall","tool":"view_file","parameters":{"path":"b.txt"}}}`)
 	sink.mu.Lock()
-	if len(sink.calls) != 1 || sink.calls[0].Command != "b.txt" || sink.calls[0].Name != "view_file" {
-		t.Errorf("expected tool call with command 'b.txt', got %v", sink.calls)
+	if assert.Len(t, sink.calls, 1, "expected one tool call") {
+		assert.Equal(t, "b.txt", sink.calls[0].Command, "tool call command")
+		assert.Equal(t, "view_file", sink.calls[0].Name, "tool call name")
 	}
 	sink.mu.Unlock()
 
@@ -762,33 +700,29 @@ func TestMuseProtocol_ItemStartedAndErrorExtraction(t *testing.T) {
 	sink.mu.Lock()
 	deltaCount := len(sink.deltas)
 	sink.mu.Unlock()
-	if deltaCount != 0 {
-		t.Errorf("expected 0 text deltas from tool item deltas, got %d: %v", deltaCount, sink.deltas)
-	}
+	assert.Equal(t, 0, deltaCount, "expected 0 text deltas from tool item deltas, got %d: %v", deltaCount, sink.deltas)
 
 	// Agent message started + delta MUST be emitted
 	daemon.dispatchMuseJSONRPCLine(`{"jsonrpc":"2.0","method":"item/started","params":{"item":{"id":"msg-1","type":"agentMessage"}}}`)
 	daemon.dispatchMuseJSONRPCLine(`{"jsonrpc":"2.0","method":"item/delta","params":{"itemId":"msg-1","delta":"visible answer"}}`)
 
 	sink.mu.Lock()
-	if len(sink.deltas) != 1 || sink.deltas[0] != "visible answer" {
-		t.Errorf("expected 1 agent message delta 'visible answer', got %v", sink.deltas)
-	}
+	assert.Equal(t, []string{"visible answer"}, sink.deltas, "expected 1 agent message delta")
 	sink.mu.Unlock()
 
 	// Tool item completed (fixed closing brace)
 	daemon.dispatchMuseJSONRPCLine(`{"jsonrpc":"2.0","method":"item/completed","params":{"id":"t-param","type":"toolCall","status":"completed"}}`)
 	sink.mu.Lock()
-	if len(sink.completedTools) != 1 || !strings.Contains(sink.completedTools[0], ":ok") {
-		t.Errorf("expected 1 completed tool with :ok, got %v", sink.completedTools)
+	if assert.Len(t, sink.completedTools, 1, "expected 1 completed tool") {
+		assert.Contains(t, sink.completedTools[0], ":ok", "expected completed tool with :ok")
 	}
 	sink.mu.Unlock()
 
 	// Tool item with invalid JSON string arguments
 	daemon.dispatchMuseJSONRPCLine(`{"jsonrpc":"2.0","method":"item/started","params":{"item":{"id":"mcp-bad","type":"mcpToolCall","tool":"bad_tool","arguments":"invalid-json"}}}`)
 	sink.mu.Lock()
-	if len(sink.calls) != 2 || sink.calls[1].Name != "bad_tool" {
-		t.Errorf("expected toolCalls to record bad_tool, got %v", sink.calls)
+	if assert.Len(t, sink.calls, 2, "expected toolCalls to record bad_tool") {
+		assert.Equal(t, "bad_tool", sink.calls[1].Name, "expected toolCalls to record bad_tool")
 	}
 	sink.mu.Unlock()
 
@@ -806,18 +740,14 @@ func TestMuseProtocol_ItemStartedAndErrorExtraction(t *testing.T) {
 			errorCompletedCount++
 		}
 	}
-	if errorCompletedCount != 2 {
-		t.Errorf("expected 2 error completed tools, got %d in %v", errorCompletedCount, sink.completedTools)
-	}
+	assert.Equal(t, 2, errorCompletedCount, "expected 2 error completed tools, got %d in %v", errorCompletedCount, sink.completedTools)
 }
 
 func TestStreamingDaemon_SendJSONRPCRequest_NilStdin(t *testing.T) {
 	t.Parallel()
 
 	nilDaemon := &StreamingDaemon{}
-	if err := nilDaemon.sendJSONRPCRequest(codexRPCRequest{}, "nil stdin test"); err == nil {
-		t.Errorf("expected error on nil stdin")
-	}
+	assert.Error(t, nilDaemon.sendJSONRPCRequest(codexRPCRequest{}, "nil stdin test"), "expected error on nil stdin")
 }
 
 func TestMuseProtocol_ExtractRPCErrorMessage(t *testing.T) {
@@ -837,9 +767,8 @@ func TestMuseProtocol_ExtractRPCErrorMessage(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := extractRPCErrorMessage(tc.raw); got != tc.want {
-				t.Errorf("extractRPCErrorMessage() = %q, want %q", got, tc.want)
-			}
+			got := extractRPCErrorMessage(tc.raw)
+			assert.Equal(t, tc.want, got, "extractRPCErrorMessage() = %q, want %q", got, tc.want)
 		})
 	}
 }
@@ -872,25 +801,18 @@ func assertMuseSubagentSinkOutcome(t *testing.T, sink *mockTurnSink) {
 	t.Helper()
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
-	if len(sink.calls) != 3 {
-		t.Fatalf("expected 3 tool calls, got %d: %+v", len(sink.calls), sink.calls)
-	}
-	if !sink.calls[0].Subagent || sink.calls[0].ID != "sub-item-1" || sink.calls[0].Command != "code-researcher" {
-		t.Errorf("unexpected subagent call 0: %+v", sink.calls[0])
-	}
-	if sink.calls[1].ParentID != "sub-item-1" || sink.calls[1].Name != "bash" {
-		t.Errorf("unexpected child tool call 1: %+v", sink.calls[1])
-	}
-	if !sink.calls[2].Subagent || sink.calls[2].ID != "sub-item-2" {
-		t.Errorf("unexpected subagent call 2: %+v", sink.calls[2])
-	}
-	if sink.result == nil || sink.result.Response != "final parent answer" {
-		t.Fatalf("expected final parent answer, got %+v", sink.result)
-	}
+	require.Len(t, sink.calls, 3, "expected 3 tool calls, got %d: %+v", len(sink.calls), sink.calls)
+	assert.True(t, sink.calls[0].Subagent, "subagent call 0: %+v", sink.calls[0])
+	assert.Equal(t, "sub-item-1", sink.calls[0].ID, "subagent call 0 ID")
+	assert.Equal(t, "code-researcher", sink.calls[0].Command, "subagent call 0 command")
+	assert.Equal(t, "sub-item-1", sink.calls[1].ParentID, "child tool call 1 parent")
+	assert.Equal(t, "bash", sink.calls[1].Name, "child tool call 1 name")
+	assert.True(t, sink.calls[2].Subagent, "subagent call 2: %+v", sink.calls[2])
+	assert.Equal(t, "sub-item-2", sink.calls[2].ID, "subagent call 2 ID")
+	require.NotNil(t, sink.result, "expected final parent answer")
+	require.Equal(t, "final parent answer", sink.result.Response, "expected final parent answer")
 	wantUsage := AgyUsage{InputTokens: 65, CacheReadTokens: 15, OutputTokens: 40, TotalTokens: 120}
-	if sink.result.Usage != wantUsage {
-		t.Errorf("usage = %+v, want %+v", sink.result.Usage, wantUsage)
-	}
+	assert.Equal(t, wantUsage, sink.result.Usage, "usage = %+v, want %+v", sink.result.Usage, wantUsage)
 }
 
 func TestMuseProtocol_SubagentNestingAndViewSubscribe(t *testing.T) {
@@ -925,14 +847,14 @@ func TestMuseProtocol_SubagentNestingAndViewSubscribe(t *testing.T) {
 			gotSubs = append(gotSubs, sub.sessionID)
 			gotIDs = append(gotIDs, sub.rpcID)
 		case <-time.After(time.Second):
-			t.Fatalf("timed out waiting for view/subscribe")
+			require.FailNow(t, "timed out waiting for view/subscribe")
 		}
 	}
-	if len(gotSubs) != 2 || gotSubs[0] != "child-1" || gotSubs[1] != "child-2" {
-		t.Errorf("unexpected view/subscribe sessions: %v", gotSubs)
-	}
-	if len(gotIDs) != 2 || gotIDs[0] == gotIDs[1] || gotIDs[0] <= 0 || gotIDs[1] <= 0 {
-		t.Errorf("expected unique positive JSON-RPC IDs, got %v", gotIDs)
+	assert.Equal(t, []string{"child-1", "child-2"}, gotSubs, "unexpected view/subscribe sessions")
+	if assert.Len(t, gotIDs, 2, "expected two JSON-RPC IDs") {
+		assert.NotEqual(t, gotIDs[0], gotIDs[1], "expected unique JSON-RPC IDs, got %v", gotIDs)
+		assert.Positive(t, gotIDs[0], "expected positive JSON-RPC IDs, got %v", gotIDs)
+		assert.Positive(t, gotIDs[1], "expected positive JSON-RPC IDs, got %v", gotIDs)
 	}
 
 	// 2. Child non-tool items (agentMessage, reasoning, reminderChild) must be ignored
@@ -979,9 +901,7 @@ func TestMuseProtocol_ChildUnmatchedCompletionIgnored(t *testing.T) {
 	daemon.inflightMu.Lock()
 	inFlightCount := len(daemon.inFlightTools)
 	daemon.inflightMu.Unlock()
-	if inFlightCount != 1 {
-		t.Fatalf("expected 1 in-flight tool, got %d", inFlightCount)
-	}
+	require.Equal(t, 1, inFlightCount, "expected 1 in-flight tool, got %d", inFlightCount)
 
 	// Send child commandExecution completion that had no start
 	daemon.dispatchMuseJSONRPCLine(`{"jsonrpc":"2.0","method":"item/completed","params":{"sessionId":"child-sess","item":{"id":"ghost-cmd","type":"commandExecution","status":"completed"}}}`)
@@ -990,27 +910,19 @@ func TestMuseProtocol_ChildUnmatchedCompletionIgnored(t *testing.T) {
 	daemon.inflightMu.Lock()
 	inFlightCount = len(daemon.inFlightTools)
 	daemon.inflightMu.Unlock()
-	if inFlightCount != 1 {
-		t.Fatalf("expected sub-item-1 to stay in flight, got %d in flight", inFlightCount)
-	}
+	require.Equal(t, 1, inFlightCount, "expected sub-item-1 to stay in flight, got %d in flight", inFlightCount)
 	sink.mu.Lock()
 	completedCalls := len(sink.completions)
 	sink.mu.Unlock()
-	if completedCalls != 0 {
-		t.Errorf("expected 0 completed calls on sink, got %d", completedCalls)
-	}
+	assert.Equal(t, 0, completedCalls, "expected 0 completed calls on sink, got %d", completedCalls)
 
 	// sub-item-1 completes normally
 	daemon.dispatchMuseJSONRPCLine(`{"jsonrpc":"2.0","method":"item/completed","params":{"item":{"id":"sub-item-1","type":"subagent","status":"completed"}}}`)
 	sink.mu.Lock()
 	completedCalls = len(sink.completions)
 	sink.mu.Unlock()
-	if completedCalls != 1 {
-		t.Errorf("expected sub-item-1 to complete, got %d completions", completedCalls)
-	}
-	if turn == nil {
-		t.Fatal("expected non-nil turn")
-	}
+	assert.Equal(t, 1, completedCalls, "expected sub-item-1 to complete, got %d completions", completedCalls)
+	require.NotNil(t, turn, "expected non-nil turn")
 }
 
 func TestMuseProtocol_ChildSessionStackFallbackAndUsageDeduplication(t *testing.T) {
@@ -1038,16 +950,10 @@ func TestMuseProtocol_ChildSessionStackFallbackAndUsageDeduplication(t *testing.
 
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
-	if sink.result == nil {
-		t.Fatalf("expected turn result")
-	}
+	require.NotNil(t, sink.result, "expected turn result")
 	wantUsage := AgyUsage{InputTokens: 70, CacheReadTokens: 30, OutputTokens: 20, TotalTokens: 120}
-	if wantUsage != sink.result.Usage {
-		t.Errorf("usage = %+v, want %+v", sink.result.Usage, wantUsage)
-	}
-	if turn == nil {
-		t.Fatal("expected non-nil turn")
-	}
+	assert.Equal(t, wantUsage, sink.result.Usage, "usage = %+v, want %+v", sink.result.Usage, wantUsage)
+	require.NotNil(t, turn, "expected non-nil turn")
 }
 
 func TestMuseProtocol_MultipleSubagentsItemUpdatedLeavesChildUnbound(t *testing.T) {
@@ -1074,9 +980,7 @@ func TestMuseProtocol_MultipleSubagentsItemUpdatedLeavesChildUnbound(t *testing.
 	daemon.inflightMu.Lock()
 	stackLen := len(turn.museSubagentStack)
 	daemon.inflightMu.Unlock()
-	if stackLen != 2 {
-		t.Fatalf("expected 2 subagents on stack, got %d", stackLen)
-	}
+	require.Equal(t, 2, stackLen, "expected 2 subagents on stack, got %d", stackLen)
 
 	// Ambiguous item/updated with no item ID while 2 subagents are on the stack must NOT bind childSessionId
 	daemon.dispatchMuseJSONRPCLine(`{"jsonrpc":"2.0","method":"item/updated","params":{"childSessionId":"child-ambiguous"}}`)
@@ -1084,19 +988,15 @@ func TestMuseProtocol_MultipleSubagentsItemUpdatedLeavesChildUnbound(t *testing.
 	// View/subscribe is still sent for child-ambiguous
 	select {
 	case sub := <-subscribedSessions:
-		if sub.sessionID != "child-ambiguous" {
-			t.Errorf("expected view/subscribe for child-ambiguous, got %s", sub.sessionID)
-		}
+		assert.Equal(t, "child-ambiguous", sub.sessionID, "expected view/subscribe for child-ambiguous, got %s", sub.sessionID)
 	case <-time.After(time.Second):
-		t.Fatalf("timed out waiting for view/subscribe")
+		require.FailNow(t, "timed out waiting for view/subscribe")
 	}
 
 	daemon.inflightMu.Lock()
 	boundParent := turn.museChildParentID["child-ambiguous"]
 	daemon.inflightMu.Unlock()
-	if boundParent != "" {
-		t.Errorf("expected child-ambiguous to remain unbound when multiple subagents active, got bound to %q", boundParent)
-	}
+	assert.Empty(t, boundParent, "expected child-ambiguous to remain unbound when multiple subagents active, got bound to %q", boundParent)
 
 	// Later explicit item/updated with an ID binds child-ambiguous to sub-item-2
 	daemon.dispatchMuseJSONRPCLine(`{"jsonrpc":"2.0","method":"item/updated","params":{"item":{"id":"sub-item-2","childSessionId":"child-ambiguous"}}}`)
@@ -1104,7 +1004,5 @@ func TestMuseProtocol_MultipleSubagentsItemUpdatedLeavesChildUnbound(t *testing.
 	daemon.inflightMu.Lock()
 	boundParent = turn.museChildParentID["child-ambiguous"]
 	daemon.inflightMu.Unlock()
-	if boundParent != "sub-item-2" {
-		t.Errorf("expected child-ambiguous bound to sub-item-2, got %q", boundParent)
-	}
+	assert.Equal(t, "sub-item-2", boundParent, "expected child-ambiguous bound to sub-item-2, got %q", boundParent)
 }

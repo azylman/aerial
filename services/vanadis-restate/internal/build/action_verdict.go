@@ -2,13 +2,12 @@ package build
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
 	"unicode/utf8"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
 )
@@ -57,7 +56,7 @@ func (b *BuildObject) CompleteChunk(ctx restate.ObjectContext, req CompleteChunk
 		return resp, nil
 	case verdictStatusCompleted:
 	default:
-		return CompleteChunkResponse{}, errors.New("verdict journal missing outcome")
+		return CompleteChunkResponse{}, oops.In(errDomain).New("verdict journal missing outcome")
 	}
 	mutation := &BuildMutationRequest{Action: mutationActionCompleted, ChunkID: req.ChunkID, DispatchID: req.DispatchID}
 	if _, tErr := b.executeObjectTransition(rt, labelReconcileAfterCompleteChunk, mutation); tErr != nil {
@@ -82,11 +81,11 @@ func normalizeCompleteChunkRequest(req CompleteChunkRequest) CompleteChunkReques
 func validateCompleteChunkRequest(req CompleteChunkRequest, buildID string) error {
 	switch {
 	case buildID == "" || req.BuildID != buildID:
-		return fmt.Errorf("%w: build_id must match the build object key", store.ErrInvalidBuildInput)
+		return oops.In(errDomain).Errorf("%w: build_id must match the build object key", store.ErrInvalidBuildInput)
 	case req.ChunkID == "" || req.DispatchID == "" || req.Summary == "":
-		return fmt.Errorf("%w: chunk_id, dispatch_id and summary are required", store.ErrInvalidBuildInput)
+		return oops.In(errDomain).Errorf("%w: chunk_id, dispatch_id and summary are required", store.ErrInvalidBuildInput)
 	case utf8.RuneCountInString(req.Summary) > maxVerdictSummaryRunes:
-		return fmt.Errorf("%w: summary exceeds %d characters", store.ErrInvalidBuildInput, maxVerdictSummaryRunes)
+		return oops.In(errDomain).Errorf("%w: summary exceeds %d characters", store.ErrInvalidBuildInput, maxVerdictSummaryRunes)
 	}
 	return nil
 }
@@ -101,20 +100,20 @@ func (b *BuildObject) applyChunkVerdict(ctx context.Context, buildID string, req
 	}
 	idx := findChunkIndex(chunks, req.ChunkID)
 	if idx < 0 || chunks[idx].BuildID != buildID {
-		return "", fmt.Errorf("%w: chunk %s does not belong to build %s", store.ErrInvalidBuildInput, req.ChunkID, buildID)
+		return "", oops.In(errDomain).With("chunk_id", req.ChunkID).With("build_id", buildID).Errorf("%w: chunk %s does not belong to build %s", store.ErrInvalidBuildInput, req.ChunkID, buildID)
 	}
 	if chunks[idx].Mode != chunkModeAction {
-		return "", fmt.Errorf("%w: chunk %s is not an action chunk", store.ErrInvalidBuildInput, req.ChunkID)
+		return "", oops.In(errDomain).With("chunk_id", req.ChunkID).Errorf("%w: chunk %s is not an action chunk", store.ErrInvalidBuildInput, req.ChunkID)
 	}
 	if store.ActionRepairInFlight(chunks[idx]) {
-		return "", fmt.Errorf("%w: repair PR not deployed yet for chunk %s", store.ErrBuildConflict, req.ChunkID)
+		return "", oops.In(errDomain).With("chunk_id", req.ChunkID).Errorf("%w: repair PR not deployed yet for chunk %s", store.ErrBuildConflict, req.ChunkID)
 	}
 	res, err := b.store.CompleteActionChunk(ctx, req.ChunkID, req.DispatchID)
 	if err != nil {
 		return "", err
 	}
 	if res == nil || !res.CompletionAccepted {
-		return "", fmt.Errorf("%w: chunk %s is not running under dispatch %s", store.ErrBuildConflict, req.ChunkID, req.DispatchID)
+		return "", oops.In(errDomain).With("chunk_id", req.ChunkID).With("dispatch_id", req.DispatchID).Errorf("%w: chunk %s is not running under dispatch %s", store.ErrBuildConflict, req.ChunkID, req.DispatchID)
 	}
 	if res.Advanced {
 		return verdictStatusCompleted, nil

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -63,17 +64,11 @@ func TestFormatChunkPromptWithShareRoot(t *testing.T) {
 			t.Parallel()
 			got, err := FormatChunkPromptWithShareRoot(b, tc.chunks, tc.activeIdx, "/tmp")
 			if tc.wantErr {
-				if err == nil {
-					t.Fatal("expected error, got nil")
-				}
+				require.Error(t, err)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if !strings.Contains(got, tc.wantPart) {
-				t.Errorf("prompt missing %q:\n%s", tc.wantPart, got)
-			}
+			require.NoError(t, err)
+			assert.Contains(t, got, tc.wantPart)
 		})
 	}
 }
@@ -97,21 +92,15 @@ func TestIsBoundedIdent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := isBoundedIdent(tc.line, tc.start, tc.end)
-			if got != tc.want {
-				t.Errorf("isBoundedIdent(%q, %d, %d) = %v, want %v", tc.line, tc.start, tc.end, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "isBoundedIdent(%q, %d, %d)", tc.line, tc.start, tc.end)
 		})
 	}
 }
 
 func TestContainsIdent(t *testing.T) {
 	t.Parallel()
-	if containsIdent("any", "") {
-		t.Error("expected false for empty ident")
-	}
-	if !containsIdent("xfoo foo", "foo") {
-		t.Error("expected true when second occurrence matches")
-	}
+	assert.False(t, containsIdent("any", ""), "expected false for empty ident")
+	assert.True(t, containsIdent("xfoo foo", "foo"), "expected true when second occurrence matches")
 }
 
 func TestRepoCheckoutDir_Cases(t *testing.T) {
@@ -131,11 +120,9 @@ func TestRepoCheckoutDir_Cases(t *testing.T) {
 		t.Run(tc.repo, func(t *testing.T) {
 			t.Parallel()
 			path, ok := repoCheckoutDir("/share", tc.repo)
-			if ok != tc.wantOK {
-				t.Fatalf("repoCheckoutDir(%q) ok = %v, want %v", tc.repo, ok, tc.wantOK)
-			}
-			if ok && path != tc.wantPath {
-				t.Errorf("repoCheckoutDir(%q) path = %q, want %q", tc.repo, path, tc.wantPath)
+			require.Equal(t, tc.wantOK, ok, "repoCheckoutDir(%q) ok", tc.repo)
+			if ok {
+				assert.Equal(t, tc.wantPath, path, "repoCheckoutDir(%q) path", tc.repo)
 			}
 		})
 	}
@@ -154,9 +141,7 @@ func TestStripLineComment(t *testing.T) {
 		t.Run(tc.line, func(t *testing.T) {
 			t.Parallel()
 			got := stripLineComment(tc.line)
-			if got != tc.want {
-				t.Errorf("stripLineComment(%q) = %q, want %q", tc.line, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "stripLineComment(%q)", tc.line)
 		})
 	}
 }
@@ -182,9 +167,9 @@ func TestFindSymbolSpan_Cases(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			start, end, found := FindSymbolSpan(tc.content, tc.symbol)
-			if found != tc.wantFound || start != tc.wantStart || end != tc.wantEnd {
-				t.Errorf("FindSymbolSpan(%q, %q) = (%d, %d, %v), want (%d, %d, %v)", tc.content, tc.symbol, start, end, found, tc.wantStart, tc.wantEnd, tc.wantFound)
-			}
+			assert.Equal(t, tc.wantFound, found, "FindSymbolSpan(%q, %q) found", tc.content, tc.symbol)
+			assert.Equal(t, tc.wantStart, start, "FindSymbolSpan(%q, %q) start", tc.content, tc.symbol)
+			assert.Equal(t, tc.wantEnd, end, "FindSymbolSpan(%q, %q) end", tc.content, tc.symbol)
 		})
 	}
 }
@@ -193,16 +178,12 @@ func TestResolveSymbolSpans(t *testing.T) {
 	t.Parallel()
 	shareRoot := t.TempDir()
 	repoDir := filepath.Join(shareRoot, "aerial")
-	if err := os.MkdirAll(repoDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(repoDir, 0o755))
 	for name, content := range map[string]string{
 		"test.go":    "package main\n\nfunc MyTargetFunc() {\n}\n",
 		"awesome.go": "package test\n\nfunc DoAwesomeThing() {\n\tprintln(\"awesome\")\n}\n\ntype AwesomeStruct struct {\n\tField int\n}\n",
 	} {
-		if err := os.WriteFile(filepath.Join(repoDir, name), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(repoDir, name), []byte(content), 0o644))
 	}
 
 	tests := []struct {
@@ -241,12 +222,8 @@ func TestResolveSymbolSpans(t *testing.T) {
 
 func TestNormalizeSymbolName(t *testing.T) {
 	t.Parallel()
-	if sym := normalizeSymbolName("pkg.FooBar()"); sym != "FooBar" {
-		t.Errorf("expected FooBar, got %q", sym)
-	}
-	if sym := normalizeSymbolName("  MyFunc  "); sym != "MyFunc" {
-		t.Errorf("expected MyFunc, got %q", sym)
-	}
+	assert.Equal(t, "FooBar", normalizeSymbolName("pkg.FooBar()"))
+	assert.Equal(t, "MyFunc", normalizeSymbolName("  MyFunc  "))
 }
 
 func TestFormatCIFailurePrompt(t *testing.T) {

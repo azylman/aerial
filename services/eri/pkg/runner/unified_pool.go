@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	"golang.org/x/sync/singleflight"
@@ -297,11 +298,11 @@ func (p *UnifiedProcessPool) UpdateEngine(engine, claudeBin string, extraBins ..
 // Initialize pre-warms configured target daemons sequentially in the caller's context.
 func (p *UnifiedProcessPool) Initialize(ctx context.Context) error {
 	if p.isClosed() {
-		return fmt.Errorf("process pool is closed")
+		return oops.In(errDomain).Errorf("process pool is closed")
 	}
 	for _, target := range p.cfg.PrewarmedTargets {
 		if p.isClosed() {
-			return fmt.Errorf("process pool is closed")
+			return oops.In(errDomain).Errorf("process pool is closed")
 		}
 		if err := ctx.Err(); err != nil {
 			return err
@@ -499,11 +500,11 @@ func (p *UnifiedProcessPool) buildDaemonConfig(targetKey, trimmedSess string, in
 	if home := strings.TrimSpace(cfg.GeminiHomeDir); home != "" {
 		geminiDir := filepath.Join(home, ".gemini")
 		if err := os.MkdirAll(geminiDir, 0o755); err != nil {
-			return DaemonConfig{}, fmt.Errorf("failed to create runtime home directory %q: %w", geminiDir, err)
+			return DaemonConfig{}, oops.In(errDomain).Wrapf(err, "failed to create runtime home directory %q", geminiDir)
 		}
 		turnEnvDir := filepath.Join(geminiDir, "turn_env")
 		if err := os.MkdirAll(turnEnvDir, 0o755); err != nil {
-			return DaemonConfig{}, fmt.Errorf("failed to create turn env directory %q: %w", turnEnvDir, err)
+			return DaemonConfig{}, oops.In(errDomain).Wrapf(err, "failed to create turn env directory %q", turnEnvDir)
 		}
 		turnEnvFile = filepath.Join(turnEnvDir, SanitizeDaemonTargetKey(targetKey)+".sh")
 		saTokenDest := filepath.Join(turnEnvDir, "sa-token")
@@ -585,9 +586,9 @@ func (p *UnifiedProcessPool) spawnStreamingDaemonWithRetry(ctx context.Context, 
 	if spawnErr != nil {
 		span.SetStatus(codes.Error, "daemon spawn failed")
 		if p.isClosed() {
-			return nil, fmt.Errorf("process pool is closed")
+			return nil, oops.In(errDomain).Errorf("process pool is closed")
 		}
-		return nil, fmt.Errorf("failed to start daemon for target %q: %w", targetKey, spawnErr)
+		return nil, oops.In(errDomain).With("target", targetKey).Wrapf(spawnErr, "failed to start daemon for target %q", targetKey)
 	}
 	return daemon, nil
 }
@@ -599,7 +600,7 @@ func (p *UnifiedProcessPool) registerSpawnedDaemon(targetKey string, daemon *Str
 		if closeErr := daemon.Close(); closeErr != nil {
 			log.Printf("[UnifiedProcessPool] Warning: failed closing daemon after pool closed: %v", closeErr)
 		}
-		return fmt.Errorf("process pool is closed")
+		return oops.In(errDomain).Errorf("process pool is closed")
 	}
 	prev := p.daemons[targetKey]
 	p.daemons[targetKey] = daemon
@@ -616,7 +617,7 @@ func (p *UnifiedProcessPool) GetOrCreate(ctx context.Context, targetKey string, 
 	p.mu.RLock()
 	if p.closed {
 		p.mu.RUnlock()
-		return nil, fmt.Errorf("process pool is closed")
+		return nil, oops.In(errDomain).Errorf("process pool is closed")
 	}
 	if d := p.daemons[targetKey]; p.canReuseDaemon(d, trimmedSess) {
 		p.mu.RUnlock()
@@ -628,7 +629,7 @@ func (p *UnifiedProcessPool) GetOrCreate(ctx context.Context, targetKey string, 
 		p.mu.Lock()
 		if p.closed {
 			p.mu.Unlock()
-			return nil, fmt.Errorf("process pool is closed")
+			return nil, oops.In(errDomain).Errorf("process pool is closed")
 		}
 		reusable, evicted, updatedSess, reused := p.checkExistingDaemonForCreateLocked(targetKey, trimmedSess)
 		trimmedSess = updatedSess
@@ -656,7 +657,7 @@ func (p *UnifiedProcessPool) GetOrCreate(ctx context.Context, targetKey string, 
 	}
 	daemon, ok := res.(*StreamingDaemon)
 	if !ok || daemon == nil {
-		return nil, fmt.Errorf("unexpected nil daemon from singleflight")
+		return nil, oops.In(errDomain).Errorf("unexpected nil daemon from singleflight")
 	}
 	return daemon, nil
 }
@@ -713,7 +714,7 @@ func (p *UnifiedProcessPool) Close() error {
 					defer wg.Done()
 					if err := daemon.Close(); err != nil {
 						errMu.Lock()
-						errs = append(errs, fmt.Errorf("error closing daemon %q: %w", tKey, err))
+						errs = append(errs, oops.In(errDomain).With("target", tKey).Wrapf(err, "error closing daemon %q", tKey))
 						errMu.Unlock()
 					}
 				}(target, d)
@@ -721,7 +722,7 @@ func (p *UnifiedProcessPool) Close() error {
 		}
 		wg.Wait()
 		if len(errs) > 0 {
-			p.closeErr = fmt.Errorf("errors closing pool daemons: %v", errs)
+			p.closeErr = oops.In(errDomain).Errorf("errors closing pool daemons: %v", errs)
 		}
 	})
 	return p.closeErr
@@ -954,7 +955,7 @@ func (p *UnifiedProcessPool) RotateDaemon(ctx context.Context, targetKey string,
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
-		return nil, fmt.Errorf("process pool is closed")
+		return nil, oops.In(errDomain).Errorf("process pool is closed")
 	}
 	oldDaemon := p.daemons[targetKey]
 	delete(p.daemons, targetKey)
@@ -970,7 +971,7 @@ func (p *UnifiedProcessPool) RotateDaemon(ctx context.Context, targetKey string,
 	}
 	newDaemon, err := p.GetOrCreate(ctx, targetKey, "")
 	if err != nil {
-		return nil, fmt.Errorf("failed creating rotated daemon for %q: %w", targetKey, err)
+		return nil, oops.In(errDomain).With("target", targetKey).Wrapf(err, "failed creating rotated daemon for %q", targetKey)
 	}
 	return newDaemon, nil
 }
@@ -978,25 +979,25 @@ func (p *UnifiedProcessPool) RotateDaemon(ctx context.Context, targetKey string,
 // ExecuteEphemeral dispatches a prompt to targetKey's daemon and synchronously awaits the response.
 func (p *UnifiedProcessPool) ExecuteEphemeral(ctx context.Context, targetKey, prompt string) (string, error) {
 	if p == nil {
-		return "", fmt.Errorf("process pool is nil")
+		return "", oops.In(errDomain).Errorf("process pool is nil")
 	}
 	if strings.TrimSpace(targetKey) == "" {
-		return "", fmt.Errorf("target key cannot be empty")
+		return "", oops.In(errDomain).Errorf("target key cannot be empty")
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	if p.Draining() {
-		return "", fmt.Errorf("refusing ephemeral spawn for %q while draining: %w", strings.TrimSpace(targetKey), ErrPoolDraining)
+		return "", oops.In(errDomain).With("target", targetKey).Wrapf(ErrPoolDraining, "refusing ephemeral spawn for %q while draining", strings.TrimSpace(targetKey))
 	}
 	daemon, err := p.GetOrCreate(ctx, targetKey, "")
 	if err != nil {
-		return "", fmt.Errorf("failed to acquire ephemeral daemon for %q: %w", targetKey, err)
+		return "", oops.In(errDomain).With("target", targetKey).Wrapf(err, "failed to acquire ephemeral daemon for %q", targetKey)
 	}
 	sink := NewThrowawayTurnSink()
 	turnCtx := &TurnContext{Ctx: ctx, TurnID: uuid.New().String(), Prompt: prompt, Sink: sink, CreatedAt: time.Now()}
 	if err = daemon.Send(prompt, turnCtx); err != nil {
-		return "", fmt.Errorf("failed sending turn to ephemeral daemon %q: %w", targetKey, err)
+		return "", oops.In(errDomain).With("target", targetKey).Wrapf(err, "failed sending turn to ephemeral daemon %q", targetKey)
 	}
 	res, err := sink.ResultContext(ctx)
 	if err != nil {
@@ -1038,7 +1039,7 @@ func (p *UnifiedProcessPool) Engine() string {
 func (p *UnifiedProcessPool) EphemeralLLMFunc(targetKey string) LLMFunc {
 	return func(ctx context.Context, model, prompt string) (string, error) {
 		if p == nil {
-			return "", fmt.Errorf("process pool is nil")
+			return "", oops.In(errDomain).Errorf("process pool is nil")
 		}
 		return p.ExecuteEphemeral(ctx, targetKey, prompt)
 	}
@@ -1081,7 +1082,7 @@ func (p *UnifiedProcessPool) tryAcquireTargetLock(targetKey string) (*targetLock
 
 func acquirePoolTargetLock(ctx context.Context, mu *sync.Mutex, locks *map[string]*targetLock, targetKey string, timeout time.Duration) (*targetLock, error) {
 	if mu == nil || locks == nil {
-		return nil, errors.New("target lock state is uninitialized")
+		return nil, oops.In(errDomain).New("target lock state is uninitialized")
 	}
 	mu.Lock()
 	if *locks == nil {
@@ -1106,7 +1107,7 @@ func acquirePoolTargetLock(ctx context.Context, mu *sync.Mutex, locks *map[strin
 		return tl, nil
 	case <-lockCtx.Done():
 		releasePoolTargetLock(mu, *locks, targetKey, tl, false)
-		return nil, fmt.Errorf("timeout waiting for target lock for %s: %w", targetKey, lockCtx.Err())
+		return nil, oops.In(errDomain).With("target", targetKey).Wrapf(lockCtx.Err(), "timeout waiting for target lock for %s", targetKey)
 	}
 }
 
@@ -1163,11 +1164,11 @@ func isLeaseCold(recTurnCount int, recActiveSessionID, daemonSessionID string) b
 // AcquireLease blocks until the target lock is acquired and returns an exclusive SessionLease.
 func (p *UnifiedProcessPool) AcquireLease(ctx context.Context, targetKey string) (SessionLease, error) {
 	if p == nil {
-		return nil, errors.New("unified process pool is uninitialized")
+		return nil, oops.In(errDomain).New("unified process pool is uninitialized")
 	}
 	trimmedKey := strings.TrimSpace(targetKey)
 	if trimmedKey == "" {
-		return nil, errors.New("targetKey cannot be empty")
+		return nil, oops.In(errDomain).New("targetKey cannot be empty")
 	}
 
 	tl, err := p.acquireTargetLock(ctx, trimmedKey)
@@ -1179,7 +1180,7 @@ func (p *UnifiedProcessPool) AcquireLease(ctx context.Context, targetKey string)
 	d, dErr := p.GetOrCreate(ctx, trimmedKey, rec.ActiveSessionID, rec.TurnCount)
 	if dErr != nil {
 		p.releaseTargetLock(trimmedKey, tl)
-		return nil, fmt.Errorf("failed to get or create daemon for %s: %w", trimmedKey, dErr)
+		return nil, oops.In(errDomain).With("target", trimmedKey).Wrapf(dErr, "failed to get or create daemon for %s", trimmedKey)
 	}
 
 	sessID := d.SessionID()
@@ -1297,7 +1298,7 @@ func (l *unifiedSessionLease) evaluateEmptyResponseOutcome(ctx context.Context, 
 
 func (l *unifiedSessionLease) Execute(ctx context.Context, turn *TurnContext) (*TurnResult, error) {
 	if turn == nil {
-		return nil, errors.New("turn context cannot be nil")
+		return nil, oops.In(errDomain).New("turn context cannot be nil")
 	}
 	l.mu.Lock()
 	l.cancelRotation = false
@@ -1427,7 +1428,7 @@ func (l *unifiedSessionLease) Release() error {
 		if l.pool.closed {
 			l.pool.mu.RUnlock()
 			l.pool.releaseTargetLock(targetKey, l.lock)
-			releaseErr = fmt.Errorf("process pool is closed")
+			releaseErr = oops.In(errDomain).Errorf("process pool is closed")
 			return
 		}
 		l.pool.bgWg.Add(1)

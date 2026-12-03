@@ -694,7 +694,7 @@ func TestChecklistUpdater_OutcomesAndPoolSyncOptions(t *testing.T) {
 	select {
 	case <-stalled:
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for stalled patch to start")
+		require.FailNow(t, "timed out waiting for stalled patch to start")
 	}
 	uStall.FlushAndStop(ChecklistOutcomeCompleted)
 	assert.True(t, stallClient.cancelled.Load())

@@ -12,6 +12,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/sync/singleflight"
 
@@ -209,7 +210,7 @@ func fetchDiscordChannelMessagesWithRetry(ctx context.Context, dg *discordgo.Ses
 func fetchDiscordHistory(ctx context.Context, dg *discordgo.Session, metricSource, channelID, beforeID string, limit int) ([]HistoryMessage, error) {
 	start := time.Now()
 	if dg == nil || channelID == "" || !discordutil.IsSnowflake(channelID) {
-		return nil, fmt.Errorf("discord history fetch unavailable for %q", channelID)
+		return nil, oops.In(errDomain).With("channel_id", channelID).Errorf("discord history fetch unavailable for %q", channelID)
 	}
 	before := beforeID
 	if !discordutil.IsSnowflake(before) {
@@ -392,7 +393,7 @@ func stripThreadSummaryTags(s string) string {
 func normalizeThreadSummaryOutput(result string) (string, error) {
 	summary := SanitizeHistoryContent(stripThreadSummaryTags(result))
 	if summary == "" {
-		return "", fmt.Errorf("empty thread summary output")
+		return "", oops.In(errDomain).Errorf("empty thread summary output")
 	}
 	return summary, nil
 }
@@ -410,7 +411,7 @@ func ThreadSummaryCallerKey(threadID, watermark string) string {
 // SummarizeThreadHistoryWithGroup coordinates concurrent summarization requests for the same thread via singleflight.
 func SummarizeThreadHistoryWithGroup(ctx context.Context, sfg *singleflight.Group, llm LLMFunc, model, threadID string, msgs []HistoryMessage, opts ...ThreadSummaryOption) (string, error) {
 	if len(msgs) == 0 {
-		return "", fmt.Errorf("empty history")
+		return "", oops.In(errDomain).Errorf("empty history")
 	}
 	if sfg == nil {
 		sfg = &threadSummaryGroup
@@ -432,14 +433,14 @@ func SummarizeThreadHistoryWithGroup(ctx context.Context, sfg *singleflight.Grou
 			}
 		}
 		if len(validMsgs) == 0 {
-			return threadSummaryResult{}, fmt.Errorf("no valid history to summarize")
+			return threadSummaryResult{}, oops.In(errDomain).Errorf("no valid history to summarize")
 		}
 		sort.SliceStable(validMsgs, func(i, j int) bool { return validMsgs[i].CreatedAt.Before(validMsgs[j].CreatedAt) })
 
 		deltaMsgs, originMsgs := splitThreadHistoryDeltas(validMsgs, sumCfg)
 		deltaTranscript := FormatSummaryTranscript(deltaMsgs)
 		if deltaTranscript == "" {
-			return threadSummaryResult{}, fmt.Errorf("no valid history to summarize")
+			return threadSummaryResult{}, oops.In(errDomain).Errorf("no valid history to summarize")
 		}
 		res := threadSummaryResult{deltaMsgs: len(deltaMsgs)}
 
@@ -466,7 +467,7 @@ func SummarizeThreadHistoryWithGroup(ctx context.Context, sfg *singleflight.Grou
 		return "", err
 	}
 	if !ok {
-		return "", fmt.Errorf("unexpected thread summary type: %T", v)
+		return "", oops.In(errDomain).Errorf("unexpected thread summary type: %T", v)
 	}
 	return res.summary, nil
 }

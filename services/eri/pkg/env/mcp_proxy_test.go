@@ -4,9 +4,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
@@ -81,20 +82,16 @@ func TestLoadTargetMCPConfig_MCPProxy(t *testing.T) {
 			assertJSONEqual(t, "agy config", raw, tc.wantAgy)
 
 			claudeDir := t.TempDir()
-			if err := p.EnsureTargetClaudeMcpConfig(claudeDir, raw); err != nil {
-				t.Fatalf("EnsureTargetClaudeMcpConfig: %v", err)
-			}
+			require.NoError(t, p.EnsureTargetClaudeMcpConfig(claudeDir, raw), "EnsureTargetClaudeMcpConfig")
 			claude, err := os.ReadFile(filepath.Join(claudeDir, "mcp_config.json"))
-			if err != nil {
-				t.Fatalf("read claude config: %v", err)
-			}
+			require.NoError(t, err, "read claude config")
 			assertJSONEqual(t, "claude config", claude, tc.wantClaude)
 
 			for _, name := range []string{"docket", "kernel", "github", "discord", "legacy", "browser"} {
 				got, ok := routes.Upstream(string(TargetVoice), name)
-				if want, wantOK := tc.wantUpstreams[name]; got != want || ok != wantOK {
-					t.Errorf("Upstream(voice, %s) = %q, %v; want %q, %v", name, got, ok, want, wantOK)
-				}
+				want, wantOK := tc.wantUpstreams[name]
+				assert.Equal(t, want, got, "Upstream(voice, %s)", name)
+				assert.Equal(t, wantOK, ok, "Upstream(voice, %s) ok", name)
 			}
 
 			if tc.proxyPort != "" {
@@ -162,23 +159,17 @@ func TestLoadTargetMCPConfig_DiscordChecklist(t *testing.T) {
 			var parsed struct {
 				MCPServers map[string]json.RawMessage `json:"mcpServers"`
 			}
-			if err := json.Unmarshal(raw, &parsed); err != nil {
-				t.Fatalf("unmarshal config: %v", err)
-			}
+			require.NoError(t, json.Unmarshal(raw, &parsed), "unmarshal config")
 			gotChecklist, exists := parsed.MCPServers["checklist"]
 			if tc.wantChecklist == "" {
-				if exists {
-					t.Errorf("unexpected checklist server: %s", gotChecklist)
-				}
+				assert.False(t, exists, "unexpected checklist server: %s", gotChecklist)
 				return
 			}
-			if !exists {
-				t.Fatalf("missing checklist server in %s", raw)
-			}
+			require.True(t, exists, "missing checklist server in %s", raw)
 			assertJSONEqual(t, "checklist server", gotChecklist, tc.wantChecklist)
-			if gotUp, ok := routes.Upstream(string(tc.target), "checklist"); !ok || gotUp != tc.wantUpstream {
-				t.Errorf("Upstream(%q, checklist) = %q, %v; want %q, true", tc.target, gotUp, ok, tc.wantUpstream)
-			}
+			gotUp, ok := routes.Upstream(string(tc.target), "checklist")
+			assert.True(t, ok, "Upstream(%q, checklist) ok", tc.target)
+			assert.Equal(t, tc.wantUpstream, gotUp, "Upstream(%q, checklist)", tc.target)
 		})
 	}
 }
@@ -186,52 +177,26 @@ func TestLoadTargetMCPConfig_DiscordChecklist(t *testing.T) {
 func assertPolicyExpectations(t *testing.T, routes *MCPProxyRoutes) {
 	t.Helper()
 	var nilRoutes *MCPProxyRoutes
-	if _, ok := nilRoutes.Policy(string(TargetVoice), "github"); ok {
-		t.Errorf("nil routes Policy should return false")
-	}
-	if _, ok := routes.Policy("unknown_target", "github"); ok {
-		t.Errorf("unknown target Policy should return false")
-	}
+	_, ok := nilRoutes.Policy(string(TargetVoice), "github")
+	assert.False(t, ok, "nil routes Policy should return false")
+	_, ok = routes.Policy("unknown_target", "github")
+	assert.False(t, ok, "unknown target Policy should return false")
 
 	ghPolicy, ok := routes.Policy(string(TargetVoice), "github")
-	if !ok {
-		t.Fatalf("Policy(voice, github) not found")
-	}
-	if ghPolicy.Instructions != "Use github sparingly" {
-		t.Errorf("github instructions = %q, want %q", ghPolicy.Instructions, "Use github sparingly")
-	}
-	if !ghPolicy.EnabledTools["issue_read"] || !ghPolicy.EnabledTools["search_code"] {
-		t.Errorf("github enabled tools = %+v, want issue_read and search_code", ghPolicy.EnabledTools)
-	}
-	if !ghPolicy.DisabledTools["delete_repo"] {
-		t.Errorf("github disabled tools = %+v, want delete_repo", ghPolicy.DisabledTools)
-	}
-	if !ghPolicy.DisabledTools["bad_filter"] {
-		t.Errorf("github disabled tools = %+v, want bad_filter disabled due to invalid filter", ghPolicy.DisabledTools)
-	}
-	if ghPolicy.ResponseFilters["search_code"] == nil {
-		t.Errorf("github search_code filter missing")
-	}
-	if ghPolicy.ResponseFilters["bad_filter"] != nil {
-		t.Errorf("github bad_filter unexpectedly compiled")
-	}
+	require.True(t, ok, "Policy(voice, github) not found")
+	assert.Equal(t, "Use github sparingly", ghPolicy.Instructions, "github instructions")
+	assert.True(t, ghPolicy.EnabledTools["issue_read"] && ghPolicy.EnabledTools["search_code"], "github enabled tools = %+v, want issue_read and search_code", ghPolicy.EnabledTools)
+	assert.True(t, ghPolicy.DisabledTools["delete_repo"], "github disabled tools = %+v, want delete_repo", ghPolicy.DisabledTools)
+	assert.True(t, ghPolicy.DisabledTools["bad_filter"], "github disabled tools = %+v, want bad_filter disabled due to invalid filter", ghPolicy.DisabledTools)
+	assert.NotNil(t, ghPolicy.ResponseFilters["search_code"], "github search_code filter missing")
+	assert.Nil(t, ghPolicy.ResponseFilters["bad_filter"], "github bad_filter unexpectedly compiled")
 
 	dcPolicy, ok := routes.Policy(string(TargetVoice), "discord")
-	if !ok {
-		t.Fatalf("Policy(voice, discord) not found")
-	}
-	if dcPolicy.Instructions != "Use discord carefully" {
-		t.Errorf("discord instructions = %q, want %q", dcPolicy.Instructions, "Use discord carefully")
-	}
-	if !dcPolicy.EnabledTools["send_message"] {
-		t.Errorf("discord enabled tools = %+v, want send_message", dcPolicy.EnabledTools)
-	}
-	if !dcPolicy.DisabledTools["kick_member"] {
-		t.Errorf("discord disabled tools = %+v, want kick_member", dcPolicy.DisabledTools)
-	}
-	if dcPolicy.ResponseFilters["send_message"] == nil {
-		t.Errorf("discord send_message filter missing")
-	}
+	require.True(t, ok, "Policy(voice, discord) not found")
+	assert.Equal(t, "Use discord carefully", dcPolicy.Instructions, "discord instructions")
+	assert.True(t, dcPolicy.EnabledTools["send_message"], "discord enabled tools = %+v, want send_message", dcPolicy.EnabledTools)
+	assert.True(t, dcPolicy.DisabledTools["kick_member"], "discord disabled tools = %+v, want kick_member", dcPolicy.DisabledTools)
+	assert.NotNil(t, dcPolicy.ResponseFilters["send_message"], "discord send_message filter missing")
 
 	rawMap := map[string]any{
 		"slice_server": map[string]any{
@@ -246,9 +211,7 @@ func assertPolicyExpectations(t *testing.T, routes *MCPProxyRoutes) {
 	routes.rewrite(TargetVoice, rawMap)
 	StripProxyPolicyFields(rawMap)
 	slicePolicy, ok := routes.Policy(string(TargetVoice), "slice_server")
-	if !ok || !slicePolicy.EnabledTools["slice_tool"] || !slicePolicy.DisabledTools["bad_slice"] || slicePolicy.ResponseFilters["slice_tool"] == nil {
-		t.Errorf("slice_server policy not extracted properly: %+v", slicePolicy)
-	}
+	assert.True(t, ok && slicePolicy.EnabledTools["slice_tool"] && slicePolicy.DisabledTools["bad_slice"] && slicePolicy.ResponseFilters["slice_tool"] != nil, "slice_server policy not extracted properly: %+v", slicePolicy)
 }
 
 func TestEnsureTargetCodexConfigTOML_MCPProxy(t *testing.T) {
@@ -303,31 +266,21 @@ func TestEnsureTargetCodexConfigTOML_MCPProxy(t *testing.T) {
 			raw := p.LoadTargetMCPConfig(cfg, TargetVoice)
 
 			codexDir := t.TempDir()
-			if err := p.EnsureTargetCodexConfigTOML(codexDir, raw); err != nil {
-				t.Fatalf("EnsureTargetCodexConfigTOML: %v", err)
-			}
+			require.NoError(t, p.EnsureTargetCodexConfigTOML(codexDir, raw), "EnsureTargetCodexConfigTOML")
 			codexBytes, err := os.ReadFile(filepath.Join(codexDir, "config.toml"))
-			if err != nil {
-				t.Fatalf("read codex config: %v", err)
-			}
+			require.NoError(t, err, "read codex config")
 			codexStr := string(codexBytes)
 			for _, sub := range tc.wantCodexSubs {
-				if !strings.Contains(codexStr, sub) {
-					t.Errorf("codex config missing substring %q, got:\n%s", sub, codexStr)
-				}
+				assert.Contains(t, codexStr, sub, "codex config missing substring")
 			}
 
 			museDir := t.TempDir()
-			if mErr := p.EnsureTargetMuseSettingsJSON(museDir, raw); mErr != nil {
-				t.Fatalf("EnsureTargetMuseSettingsJSON: %v", mErr)
-			}
+			require.NoError(t, p.EnsureTargetMuseSettingsJSON(museDir, raw), "EnsureTargetMuseSettingsJSON")
 			museBytes, mErr := os.ReadFile(filepath.Join(museDir, "settings.json"))
-			if mErr != nil {
-				t.Fatalf("read muse config: %v", mErr)
-			}
+			require.NoError(t, mErr, "read muse config")
 			museStr := string(museBytes)
-			if tc.proxyPort != "" && !strings.Contains(museStr, `"${ERI_DAEMON_ID:-}"`) {
-				t.Errorf("muse config missing X-Eri-Daemon header: %s", museStr)
+			if tc.proxyPort != "" {
+				assert.Contains(t, museStr, `"${ERI_DAEMON_ID:-}"`, "muse config missing X-Eri-Daemon header")
 			}
 		})
 	}
@@ -451,14 +404,10 @@ func TestFormatCodexConfigTOML(t *testing.T) {
 			t.Parallel()
 			out := FormatCodexConfigTOML(tc.raw, tc.proxyBase)
 			for _, want := range tc.contains {
-				if !strings.Contains(out, want) {
-					t.Errorf("FormatCodexConfigTOML() missing %q, got:\n%s", want, out)
-				}
+				assert.Contains(t, out, want, "FormatCodexConfigTOML() missing")
 			}
 			for _, dontWant := range tc.excludes {
-				if strings.Contains(out, dontWant) {
-					t.Errorf("FormatCodexConfigTOML() unexpectedly contained %q, got:\n%s", dontWant, out)
-				}
+				assert.NotContains(t, out, dontWant, "FormatCodexConfigTOML() unexpectedly contained")
 			}
 		})
 	}
@@ -546,14 +495,10 @@ func TestFormatMuseSettingsJSON(t *testing.T) {
 			t.Parallel()
 			out := FormatMuseSettingsJSON(tc.raw, tc.proxyBase)
 			for _, want := range tc.contains {
-				if !strings.Contains(out, want) {
-					t.Errorf("FormatMuseSettingsJSON() missing %q, got:\n%s", want, out)
-				}
+				assert.Contains(t, out, want, "FormatMuseSettingsJSON() missing")
 			}
 			for _, dontWant := range tc.excludes {
-				if strings.Contains(out, dontWant) {
-					t.Errorf("FormatMuseSettingsJSON() unexpectedly contained %q, got:\n%s", dontWant, out)
-				}
+				assert.NotContains(t, out, dontWant, "FormatMuseSettingsJSON() unexpectedly contained")
 			}
 		})
 	}
@@ -562,13 +507,7 @@ func TestFormatMuseSettingsJSON(t *testing.T) {
 func assertJSONEqual(t *testing.T, what string, got []byte, want string) {
 	t.Helper()
 	var g, w any
-	if err := json.Unmarshal(got, &g); err != nil {
-		t.Fatalf("%s: invalid JSON %s: %v", what, got, err)
-	}
-	if err := json.Unmarshal([]byte(want), &w); err != nil {
-		t.Fatalf("%s: invalid expectation: %v", what, err)
-	}
-	if !reflect.DeepEqual(g, w) {
-		t.Errorf("%s = %s, want %s", what, got, want)
-	}
+	require.NoError(t, json.Unmarshal(got, &g), "%s: invalid JSON %s", what, got)
+	require.NoError(t, json.Unmarshal([]byte(want), &w), "%s: invalid expectation", what)
+	assert.Equal(t, w, g, "%s = %s, want %s", what, got, want)
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -23,7 +24,7 @@ func (b *BuildObject) SteerChunk(ctx restate.ObjectContext, req store.SteerChunk
 
 	if err := buildplan.ValidateSteerChunkInput(buildID, chunkRef, prompt); err != nil {
 		RecordReconcileError(labelSteerChunk, err)
-		return store.SteerChunkResult{}, restate.ToTerminalError(fmt.Errorf("%w: %w", store.ErrInvalidBuildInput, err), restate.WithErrorCode(400))
+		return store.SteerChunkResult{}, restate.ToTerminalError(oops.In(errDomain).Errorf("%w: %w", store.ErrInvalidBuildInput, err), restate.WithErrorCode(400))
 	}
 	if b.store == nil {
 		return store.SteerChunkResult{
