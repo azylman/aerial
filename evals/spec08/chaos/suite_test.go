@@ -129,7 +129,7 @@ func (f *fakeBeaconRuntime) BuildBinaries(_ context.Context, _ string) (string, 
 	return "/fake/cp", "/fake/renderer", func() {}, nil
 }
 
-func (f *fakeBeaconRuntime) StartControlPlane(_ context.Context, _, _, _ string) (string, ProcessHandle, error) {
+func (f *fakeBeaconRuntime) StartControlPlane(_ context.Context, _, _, _, _ string) (string, ProcessHandle, error) {
 	if f.startCPErr != nil {
 		return "", nil, f.startCPErr
 	}
@@ -194,7 +194,7 @@ func (f *fakeBeaconRuntime) StartControlPlane(_ context.Context, _, _, _ string)
 	}, nil
 }
 
-func (f *fakeBeaconRuntime) StartRenderer(ctx context.Context, _, tenantID, _, _, chatURL string) (ProcessHandle, error) {
+func (f *fakeBeaconRuntime) StartRenderer(ctx context.Context, _, _, tenantID, _, _, chatURL string) (ProcessHandle, error) {
 	if tenantID == "alpha" && f.startAlphaEr != nil {
 		return nil, f.startAlphaEr
 	}
@@ -687,11 +687,39 @@ func TestMockChatServer_ContractsAndFaults(t *testing.T) {
 	require.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
 	require.NoError(t, resp.Body.Close())
 
-	// Reset releases any armed patch holds and clears state.
+	// Reset releases an in-flight armed PATCH hold cleanly without cancellation and clears calls.
+	resetPost, err := client.Post(srv.URL()+"/messages", "application/json", bytes.NewBufferString(`{"card_id":"c-reset","tenant_id":"alpha","title":"T","body":"v1","version":1}`))
+	require.NoError(t, err)
+	var resetOut struct {
+		MessageID string `json:"message_id"`
+	}
+	require.NoError(t, json.NewDecoder(resetPost.Body).Decode(&resetOut))
+	require.NoError(t, resetPost.Body.Close())
+
 	enteredReset, releaseReset := srv.ArmPatchHold("c-reset")
-	require.NotNil(t, enteredReset)
-	require.NotNil(t, releaseReset)
+	defer releaseReset()
+	patchStatusCh := make(chan int, 1)
+	go func() {
+		req, rErr := http.NewRequestWithContext(t.Context(), http.MethodPatch, srv.URL()+"/messages/"+resetOut.MessageID, bytes.NewBufferString(`{"card_id":"c-reset","tenant_id":"alpha","title":"T","body":"v2","version":2}`))
+		if rErr != nil {
+			patchStatusCh <- 0
+			return
+		}
+		r, dErr := client.Do(req)
+		if dErr != nil {
+			patchStatusCh <- 0
+			return
+		}
+		code := r.StatusCode
+		if cErr := r.Body.Close(); cErr != nil {
+			patchStatusCh <- 0
+			return
+		}
+		patchStatusCh <- code
+	}()
+	<-enteredReset
 	srv.Reset()
+	require.Equal(t, http.StatusNotFound, <-patchStatusCh)
 	require.Empty(t, srv.CallsForCard("c1"))
 }
 
@@ -751,13 +779,25 @@ func TestRealRuntimeOps_JetStreamPublishAndInspect(t *testing.T) {
 
 func TestRealRuntimeOps_BuildStartAndRace(t *testing.T) {
 	t.Parallel()
-	require.NotNil(t, defaultSuiteDeps())
+	defaults := defaultSuiteDeps()
+	require.Positive(t, defaults.pollInterval)
+	require.Positive(t, defaults.convergeTimeout)
 
+	var (
+		cmdDirs  []string
+		cmdCalls [][]string
+		procDirs []string
+		procEnvs [][]string
+	)
 	ops := realRuntimeOps{
-		runCmd: func(_ context.Context, _, _ string, _ ...string) ([]byte, error) {
+		runCmd: func(_ context.Context, dir, name string, args ...string) ([]byte, error) {
+			cmdDirs = append(cmdDirs, dir)
+			cmdCalls = append(cmdCalls, append([]string{name}, args...))
 			return []byte("ok"), nil
 		},
-		startProc: func(_ context.Context, _ string, _ []string) (ProcessHandle, error) {
+		startProc: func(_ context.Context, dir, _ string, env []string) (ProcessHandle, error) {
+			procDirs = append(procDirs, dir)
+			procEnvs = append(procEnvs, env)
 			done := make(chan struct{})
 			close(done)
 			return &fakeProcHandle{done: done}, nil
@@ -768,19 +808,29 @@ func TestRealRuntimeOps_BuildStartAndRace(t *testing.T) {
 
 	cpBin, rendBin, cleanup, err := ops.BuildBinaries(t.Context(), "/fake/ws")
 	require.NoError(t, err)
-	require.NotEmpty(t, cpBin)
-	require.NotEmpty(t, rendBin)
+	require.Equal(t, []string{"/fake/ws", "/fake/ws"}, cmdDirs)
+	require.Equal(t, [][]string{
+		{"go", "build", "-o", cpBin, "./cmd/controlplane"},
+		{"go", "build", "-o", rendBin, "./cmd/renderer"},
+	}, cmdCalls)
 	cleanup()
 
 	require.NoError(t, ops.RunRaceTests(t.Context(), "/fake/ws"))
+	require.Equal(t, []string{"go", "test", "-race", "./..."}, cmdCalls[2])
 
-	proc, err := ops.StartRenderer(t.Context(), rendBin, "alpha", "postgres://db", "nats://n", "http://chat")
+	proc, err := ops.StartRenderer(t.Context(), "/fake/ws", rendBin, "alpha", "postgres://db", "nats://n", "http://chat")
 	require.NoError(t, err)
 	require.NoError(t, proc.Stop(t.Context()))
+	require.Equal(t, []string{"/fake/ws"}, procDirs)
+	require.Contains(t, procEnvs[0], "TENANT_ID=alpha")
+	require.Contains(t, procEnvs[0], "DATABASE_URL=postgres://db")
+	require.Contains(t, procEnvs[0], "NATS_URL=nats://n")
+	require.Contains(t, procEnvs[0], "CHAT_API_URL=http://chat")
 
 	// Healthz success path: bind HTTP_PORT from env and respond 200 OK.
 	okOps := realRuntimeOps{
-		startProc: func(startCtx context.Context, _ string, env []string) (ProcessHandle, error) {
+		startProc: func(startCtx context.Context, dir, _ string, env []string) (ProcessHandle, error) {
+			require.Equal(t, "/fake/ws", dir)
 			var port string
 			for _, kv := range env {
 				if p, ok := strings.CutPrefix(kv, "HTTP_PORT="); ok {
@@ -817,19 +867,19 @@ func TestRealRuntimeOps_BuildStartAndRace(t *testing.T) {
 		healthTimeout:  time.Second,
 		healthInterval: 5 * time.Millisecond,
 	}
-	baseURL, cpProc, err := okOps.StartControlPlane(t.Context(), cpBin, "postgres://db", "nats://n")
+	baseURL, cpProc, err := okOps.StartControlPlane(t.Context(), "/fake/ws", cpBin, "postgres://db", "nats://n")
 	require.NoError(t, err)
 	require.Contains(t, baseURL, "http://127.0.0.1:")
 	require.NoError(t, cpProc.Stop(t.Context()))
 
 	// Healthz timeout path.
-	_, _, err = ops.StartControlPlane(t.Context(), cpBin, "postgres://db", "nats://n")
+	_, _, err = ops.StartControlPlane(t.Context(), "/fake/ws", cpBin, "postgres://db", "nats://n")
 	require.ErrorContains(t, err, "timed out")
 
 	// Cancelled context path.
 	cancelCtx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, _, err = ops.StartControlPlane(cancelCtx, cpBin, "postgres://db", "nats://n")
+	_, _, err = ops.StartControlPlane(cancelCtx, "/fake/ws", cpBin, "postgres://db", "nats://n")
 	require.Error(t, err)
 
 	// Command and process failure paths.
@@ -837,7 +887,7 @@ func TestRealRuntimeOps_BuildStartAndRace(t *testing.T) {
 		runCmd: func(_ context.Context, _, _ string, _ ...string) ([]byte, error) {
 			return []byte("boom"), errors.New("exit 1")
 		},
-		startProc: func(_ context.Context, _ string, _ []string) (ProcessHandle, error) {
+		startProc: func(_ context.Context, _, _ string, _ []string) (ProcessHandle, error) {
 			return nil, errors.New("spawn failed")
 		},
 		healthTimeout:  20 * time.Millisecond,
@@ -846,14 +896,14 @@ func TestRealRuntimeOps_BuildStartAndRace(t *testing.T) {
 	_, _, _, err = failOps.BuildBinaries(t.Context(), "/fake/ws")
 	require.ErrorContains(t, err, "boom")
 	require.ErrorContains(t, failOps.RunRaceTests(t.Context(), "/fake/ws"), "boom")
-	_, _, err = failOps.StartControlPlane(t.Context(), cpBin, "postgres://db", "nats://n")
+	_, _, err = failOps.StartControlPlane(t.Context(), "/fake/ws", cpBin, "postgres://db", "nats://n")
 	require.ErrorContains(t, err, "spawn failed")
 
 	// Default realRuntimeOps error paths with nonexistent binary (immediate ENOENT, no subprocess spawned).
 	realOps := newRealRuntimeOps()
 	_, err = realOps.runCmd(t.Context(), t.TempDir(), "/nonexistent-beacon-cmd")
 	require.Error(t, err)
-	_, err = realOps.startProc(t.Context(), "/nonexistent-beacon-bin", nil)
+	_, err = realOps.startProc(t.Context(), t.TempDir(), "/nonexistent-beacon-bin", nil)
 	require.Error(t, err)
 }
 
@@ -935,13 +985,13 @@ func (n *noopRendererRuntime) BuildBinaries(ctx context.Context, ws string) (str
 	return n.inner.BuildBinaries(ctx, ws)
 }
 
-func (n *noopRendererRuntime) StartControlPlane(_ context.Context, _, _, _ string) (string, ProcessHandle, error) {
+func (n *noopRendererRuntime) StartControlPlane(_ context.Context, _, _, _, _ string) (string, ProcessHandle, error) {
 	done := make(chan struct{})
 	close(done)
 	return n.cpURL, &fakeProcHandle{done: done}, nil
 }
 
-func (*noopRendererRuntime) StartRenderer(_ context.Context, _, _, _, _, _ string) (ProcessHandle, error) {
+func (*noopRendererRuntime) StartRenderer(_ context.Context, _, _, _, _, _, _ string) (ProcessHandle, error) {
 	done := make(chan struct{})
 	close(done)
 	return &fakeProcHandle{done: done}, nil
@@ -1034,7 +1084,7 @@ func TestHarness_ScenarioAssertionFailures(t *testing.T) {
 	postMsg("p8-poke", "alpha", "steady", 1)
 	rt.inspectSnap.Consumers[0].NumAckPending = 1
 	_, err = h.runP8(t.Context())
-	require.ErrorContains(t, err, "unacked messages")
+	require.ErrorContains(t, err, "unacked or pending")
 
 	// P4, P7, P9 timeout waiting for in-flight PATCH.
 	postMsg("p4-mid", "alpha", "v1", 1)
@@ -1368,5 +1418,17 @@ func TestHarness_MidScenarioPutErrors(t *testing.T) {
 	h.chat.Reset()
 	postMsg("p9-drain", "alpha", "v1", 1)
 	_, err = h.runP9(t.Context())
+	require.ErrorContains(t, err, "status 500")
+
+	failBody = ""
+	h.chat.Reset()
+	postMsg("p8-poke", "alpha", "steady", 1)
+	_, err = h.runP8(t.Context())
+	require.ErrorContains(t, err, "after empty pokes")
+
+	failBody = "after-poke"
+	h.chat.Reset()
+	postMsg("p8-poke", "alpha", "steady", 1)
+	_, err = h.runP8(t.Context())
 	require.ErrorContains(t, err, "status 500")
 }

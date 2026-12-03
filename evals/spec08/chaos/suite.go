@@ -63,6 +63,7 @@ type ConsumerSnapshot struct {
 	Durable       string
 	AckPolicy     jetstream.AckPolicy
 	NumAckPending int
+	NumPending    uint64
 }
 
 // StreamSnapshot summarizes the CARD_WAKEUPS JetStream stream and its consumers.
@@ -76,8 +77,8 @@ type StreamSnapshot struct {
 // RuntimeOps abstracts process management and NATS JetStream inspection for testing.
 type RuntimeOps interface {
 	BuildBinaries(ctx context.Context, workspaceDir string) (cpBin, rendererBin string, cleanup func(), err error)
-	StartControlPlane(ctx context.Context, bin, dbURL, natsURL string) (baseURL string, proc ProcessHandle, err error)
-	StartRenderer(ctx context.Context, bin, tenantID, dbURL, natsURL, chatURL string) (ProcessHandle, error)
+	StartControlPlane(ctx context.Context, workspaceDir, bin, dbURL, natsURL string) (baseURL string, proc ProcessHandle, err error)
+	StartRenderer(ctx context.Context, workspaceDir, bin, tenantID, dbURL, natsURL, chatURL string) (ProcessHandle, error)
 	PublishWakeup(ctx context.Context, natsURL, subject string, payload []byte) error
 	InspectStream(ctx context.Context, natsURL string) (StreamSnapshot, error)
 	RunRaceTests(ctx context.Context, workspaceDir string) error
@@ -193,14 +194,14 @@ func startHarness(ctx context.Context, cfg SuiteConfig, deps *suiteDeps) (*harne
 	}
 
 	chat := NewMockChatServer()
-	cpURL, cpProc, err := deps.ops.StartControlPlane(ctx, cpBin, cfg.DatabaseURL, cfg.NATSURL)
+	cpURL, cpProc, err := deps.ops.StartControlPlane(ctx, cfg.WorkspaceDir, cpBin, cfg.DatabaseURL, cfg.NATSURL)
 	if err != nil {
 		chat.Close()
 		cleanup()
 		return nil, oops.In(errDomain).Wrapf(err, "start controlplane")
 	}
 
-	alphaProc, err := deps.ops.StartRenderer(ctx, rendererBin, "alpha", cfg.DatabaseURL, cfg.NATSURL, chat.URL())
+	alphaProc, err := deps.ops.StartRenderer(ctx, cfg.WorkspaceDir, rendererBin, "alpha", cfg.DatabaseURL, cfg.NATSURL, chat.TenantURL("alpha"))
 	if err != nil {
 		killQuiet(cpProc)
 		chat.Close()
@@ -208,7 +209,7 @@ func startHarness(ctx context.Context, cfg SuiteConfig, deps *suiteDeps) (*harne
 		return nil, oops.In(errDomain).Wrapf(err, "start alpha renderer")
 	}
 
-	betaProc, err := deps.ops.StartRenderer(ctx, rendererBin, "beta", cfg.DatabaseURL, cfg.NATSURL, chat.URL())
+	betaProc, err := deps.ops.StartRenderer(ctx, cfg.WorkspaceDir, rendererBin, "beta", cfg.DatabaseURL, cfg.NATSURL, chat.TenantURL("beta"))
 	if err != nil {
 		killQuiet(alphaProc)
 		killQuiet(cpProc)
@@ -376,7 +377,7 @@ func (h *harness) runP1(ctx context.Context) (string, error) {
 	if !ok {
 		return "", oops.In(errDomain).New("beta card did not converge")
 	}
-	if aMsg.TenantID != "alpha" || bMsg.TenantID != "beta" {
+	if h.chat.CrossTenantCalls("p1-alpha", "alpha") > 0 || h.chat.CrossTenantCalls("p1-beta", "beta") > 0 {
 		return "", oops.In(errDomain).Errorf("cross-tenant bleed: alpha=%q beta=%q", aMsg.TenantID, bMsg.TenantID)
 	}
 	return fmt.Sprintf("alpha=%s beta=%s", aMsg.MessageID, bMsg.MessageID), nil
@@ -562,7 +563,11 @@ func (h *harness) runP6(ctx context.Context) (string, error) {
 		return "", oops.In(errDomain).New("alpha did not converge within 3s while beta was offline")
 	}
 
-	betaProc, err := h.deps.ops.StartRenderer(ctx, h.rendererBin, "beta", h.cfg.DatabaseURL, h.cfg.NATSURL, h.chat.URL())
+	if h.chat.CrossTenantCalls("p6-beta", "beta") > 0 {
+		return "", oops.In(errDomain).New("alpha renderer touched beta card while beta was offline")
+	}
+
+	betaProc, err := h.deps.ops.StartRenderer(ctx, h.cfg.WorkspaceDir, h.rendererBin, "beta", h.cfg.DatabaseURL, h.cfg.NATSURL, h.chat.TenantURL("beta"))
 	if err != nil {
 		return "", oops.In(errDomain).Wrapf(err, "restart beta renderer")
 	}
@@ -602,7 +607,7 @@ func (h *harness) runP7(ctx context.Context) (string, error) {
 	h.alphaProc = nil
 	release()
 
-	alphaProc, err := h.deps.ops.StartRenderer(ctx, h.rendererBin, "alpha", h.cfg.DatabaseURL, h.cfg.NATSURL, h.chat.URL())
+	alphaProc, err := h.deps.ops.StartRenderer(ctx, h.cfg.WorkspaceDir, h.rendererBin, "alpha", h.cfg.DatabaseURL, h.cfg.NATSURL, h.chat.TenantURL("alpha"))
 	if err != nil {
 		return "", oops.In(errDomain).Wrapf(err, "restart alpha renderer after sigkill")
 	}
@@ -634,17 +639,23 @@ func (h *harness) runP8(ctx context.Context) (string, error) {
 			return false
 		}
 		for _, c := range snap.Consumers {
-			if c.NumAckPending != 0 {
+			if c.NumAckPending != 0 || c.NumPending != 0 {
 				return false
 			}
 		}
 		return len(snap.Consumers) > 0
 	})
 	if !ok {
-		return "", oops.In(errDomain).New("unacked messages remained after empty poke injection")
+		return "", oops.In(errDomain).New("unacked or pending messages remained after empty poke injection")
 	}
 	if reg := h.chat.Regressions("p8-poke"); reg > 0 {
 		return "", oops.In(errDomain).Errorf("empty pokes caused %d regressions", reg)
+	}
+	if err := h.putCard(ctx, "p8-poke", "alpha", "Poke", "after-poke", 2); err != nil {
+		return "", err
+	}
+	if _, ok := h.waitForCard(ctx, "p8-poke", "after-poke", 2, h.deps.convergeTimeout); !ok {
+		return "", oops.In(errDomain).New("alpha renderer failed to converge update after empty pokes")
 	}
 	return "empty_pokes_safe=true num_ack_pending=0", nil
 }
@@ -692,7 +703,7 @@ func (h *harness) runP9(ctx context.Context) (string, error) {
 		return "", oops.In(errDomain).New("in-flight PATCH did not complete before exit")
 	}
 
-	alphaProc, err := h.deps.ops.StartRenderer(ctx, h.rendererBin, "alpha", h.cfg.DatabaseURL, h.cfg.NATSURL, h.chat.URL())
+	alphaProc, err := h.deps.ops.StartRenderer(ctx, h.cfg.WorkspaceDir, h.rendererBin, "alpha", h.cfg.DatabaseURL, h.cfg.NATSURL, h.chat.TenantURL("alpha"))
 	if err != nil {
 		return "", oops.In(errDomain).Wrapf(err, "restart alpha renderer after drain")
 	}
@@ -734,7 +745,7 @@ func (h *harness) runP10(ctx context.Context) (string, error) {
 // realRuntimeOps implements RuntimeOps against real Go binaries and NATS JetStream.
 type realRuntimeOps struct {
 	runCmd         func(ctx context.Context, dir, name string, args ...string) ([]byte, error)
-	startProc      func(ctx context.Context, bin string, env []string) (ProcessHandle, error)
+	startProc      func(ctx context.Context, dir, bin string, env []string) (ProcessHandle, error)
 	healthTimeout  time.Duration
 	healthInterval time.Duration
 }
@@ -746,8 +757,9 @@ func newRealRuntimeOps() realRuntimeOps {
 			cmd.Dir = dir
 			return cmd.CombinedOutput()
 		},
-		startProc: func(ctx context.Context, bin string, env []string) (ProcessHandle, error) {
+		startProc: func(ctx context.Context, dir, bin string, env []string) (ProcessHandle, error) {
 			cmd := exec.CommandContext(ctx, bin)
+			cmd.Dir = dir
 			cmd.Env = env
 			return startOSProcess(cmd)
 		},
@@ -832,7 +844,7 @@ func (r realRuntimeOps) BuildBinaries(ctx context.Context, workspaceDir string) 
 	return cpBin, rendererBin, cleanup, nil
 }
 
-func (r realRuntimeOps) StartControlPlane(ctx context.Context, bin, dbURL, natsURL string) (string, ProcessHandle, error) {
+func (r realRuntimeOps) StartControlPlane(ctx context.Context, workspaceDir, bin, dbURL, natsURL string) (string, ProcessHandle, error) {
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -852,7 +864,7 @@ func (r realRuntimeOps) StartControlPlane(ctx context.Context, bin, dbURL, natsU
 		"DATABASE_URL="+dbURL,
 		"NATS_URL="+natsURL,
 	)
-	proc, err := r.startProc(ctx, bin, env)
+	proc, err := r.startProc(ctx, workspaceDir, bin, env)
 	if err != nil {
 		return "", nil, err
 	}
@@ -887,14 +899,14 @@ func (r realRuntimeOps) StartControlPlane(ctx context.Context, bin, dbURL, natsU
 	}
 }
 
-func (r realRuntimeOps) StartRenderer(ctx context.Context, bin, tenantID, dbURL, natsURL, chatURL string) (ProcessHandle, error) {
+func (r realRuntimeOps) StartRenderer(ctx context.Context, workspaceDir, bin, tenantID, dbURL, natsURL, chatURL string) (ProcessHandle, error) {
 	env := append(os.Environ(),
 		"TENANT_ID="+tenantID,
 		"DATABASE_URL="+dbURL,
 		"NATS_URL="+natsURL,
 		"CHAT_API_URL="+chatURL,
 	)
-	return r.startProc(ctx, bin, env)
+	return r.startProc(ctx, workspaceDir, bin, env)
 }
 
 func (realRuntimeOps) PublishWakeup(ctx context.Context, natsURL, subject string, payload []byte) error {
@@ -944,6 +956,7 @@ func (realRuntimeOps) InspectStream(ctx context.Context, natsURL string) (Stream
 			Durable:       ci.Config.Durable,
 			AckPolicy:     ci.Config.AckPolicy,
 			NumAckPending: ci.NumAckPending,
+			NumPending:    ci.NumPending,
 		})
 	}
 	if err := lister.Err(); err != nil {

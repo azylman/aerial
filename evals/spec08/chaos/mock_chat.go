@@ -25,16 +25,17 @@ type ChatMessage struct {
 
 // ChatCall records an HTTP request received by the mock external Chat API.
 type ChatCall struct {
-	Method     string
-	Path       string
-	MessageID  string
-	CardID     string
-	TenantID   string
-	Title      string
-	Body       string
-	Version    int64
-	StatusCode int
-	At         time.Time
+	Method         string
+	Path           string
+	RendererTenant string
+	MessageID      string
+	CardID         string
+	TenantID       string
+	Title          string
+	Body           string
+	Version        int64
+	StatusCode     int
+	At             time.Time
 }
 
 type chatUpsertPayload struct {
@@ -67,6 +68,7 @@ type MockChatServer struct {
 	remaining429   int
 	remaining503   int
 	patchHolds     map[string]*patchHold
+	activeHolds    []*patchHold
 	abortedPatches int
 	msgSeq         atomic.Int64
 }
@@ -90,6 +92,27 @@ func (m *MockChatServer) URL() string {
 	return m.srv.URL
 }
 
+// TenantURL returns a tenant-tagged base URL so the mock server can attribute calls to a specific renderer process.
+func (m *MockChatServer) TenantURL(tenantID string) string {
+	return m.srv.URL + "/t/" + tenantID
+}
+
+// CrossTenantCalls returns the number of Chat API calls for cardID that came from another tenant's renderer or payload.
+func (m *MockChatServer) CrossTenantCalls(cardID, expectedTenant string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	count := 0
+	for _, c := range m.calls {
+		if c.CardID != cardID {
+			continue
+		}
+		if (c.RendererTenant != "" && c.RendererTenant != expectedTenant) || (c.TenantID != "" && c.TenantID != expectedTenant) {
+			count++
+		}
+	}
+	return count
+}
+
 // Close shuts down the mock Chat API server.
 func (m *MockChatServer) Close() {
 	m.srv.Close()
@@ -102,6 +125,9 @@ func (m *MockChatServer) Reset() {
 	for _, h := range m.patchHolds {
 		h.relOnce.Do(func() { close(h.release) })
 	}
+	for _, h := range m.activeHolds {
+		h.relOnce.Do(func() { close(h.release) })
+	}
 	m.calls = nil
 	m.messages = make(map[string]*ChatMessage)
 	m.activeByCard = make(map[string]string)
@@ -112,6 +138,7 @@ func (m *MockChatServer) Reset() {
 	m.remaining429 = 0
 	m.remaining503 = 0
 	m.patchHolds = make(map[string]*patchHold)
+	m.activeHolds = nil
 	m.abortedPatches = 0
 }
 
@@ -198,6 +225,9 @@ func (m *MockChatServer) routes() http.Handler {
 	mux.HandleFunc("POST /messages", m.handlePost)
 	mux.HandleFunc("PATCH /messages/{id}", m.handlePatch)
 	mux.HandleFunc("DELETE /messages/{id}", m.handleDelete)
+	mux.HandleFunc("POST /t/{renderer_tenant}/messages", m.handlePost)
+	mux.HandleFunc("PATCH /t/{renderer_tenant}/messages/{id}", m.handlePatch)
+	mux.HandleFunc("DELETE /t/{renderer_tenant}/messages/{id}", m.handleDelete)
 	return mux
 }
 
@@ -230,9 +260,10 @@ func (m *MockChatServer) handlePost(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	rendererTenant := r.PathValue("renderer_tenant")
 	if code, injected := m.checkFaultInjection(w); injected {
 		m.recordCall(ChatCall{
-			Method: http.MethodPost, Path: r.URL.Path, CardID: req.CardID,
+			Method: http.MethodPost, Path: r.URL.Path, RendererTenant: rendererTenant, CardID: req.CardID,
 			TenantID: req.TenantID, Title: req.Title, Body: req.Body,
 			Version: req.Version, StatusCode: code, At: time.Now(),
 		})
@@ -256,7 +287,7 @@ func (m *MockChatServer) handlePost(w http.ResponseWriter, r *http.Request) {
 	}
 	m.activeByCard[req.CardID] = msgID
 	m.calls = append(m.calls, ChatCall{
-		Method: http.MethodPost, Path: r.URL.Path, MessageID: msgID,
+		Method: http.MethodPost, Path: r.URL.Path, RendererTenant: rendererTenant, MessageID: msgID,
 		CardID: req.CardID, TenantID: req.TenantID, Title: req.Title,
 		Body: req.Body, Version: req.Version, StatusCode: http.StatusCreated, At: time.Now(),
 	})
@@ -272,9 +303,10 @@ func (m *MockChatServer) handlePatch(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	rendererTenant := r.PathValue("renderer_tenant")
 	if code, injected := m.checkFaultInjection(w); injected {
 		m.recordCall(ChatCall{
-			Method: http.MethodPatch, Path: r.URL.Path, MessageID: msgID,
+			Method: http.MethodPatch, Path: r.URL.Path, RendererTenant: rendererTenant, MessageID: msgID,
 			CardID: req.CardID, TenantID: req.TenantID, Title: req.Title,
 			Body: req.Body, Version: req.Version, StatusCode: code, At: time.Now(),
 		})
@@ -285,6 +317,7 @@ func (m *MockChatServer) handlePatch(w http.ResponseWriter, r *http.Request) {
 	hold := m.patchHolds[req.CardID]
 	if hold != nil {
 		delete(m.patchHolds, req.CardID)
+		m.activeHolds = append(m.activeHolds, hold)
 	}
 	m.mu.Unlock()
 
@@ -321,7 +354,7 @@ func (m *MockChatServer) handlePatch(w http.ResponseWriter, r *http.Request) {
 	msg.Body = req.Body
 	msg.Version = req.Version
 	m.calls = append(m.calls, ChatCall{
-		Method: http.MethodPatch, Path: r.URL.Path, MessageID: msgID,
+		Method: http.MethodPatch, Path: r.URL.Path, RendererTenant: rendererTenant, MessageID: msgID,
 		CardID: req.CardID, TenantID: req.TenantID, Title: req.Title,
 		Body: req.Body, Version: req.Version, StatusCode: http.StatusOK, At: time.Now(),
 	})
