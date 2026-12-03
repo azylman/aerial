@@ -101,7 +101,7 @@ _go_lint_test = rule(
     test = True,
     attrs = {
         "concurrency": attr.int(default = 2),
-        "gotoolchain": attr.string(default = "go1.27.3"),
+        "gotoolchain": attr.string(default = "auto"),
         "pkg": attr.string(mandatory = True),
         "targets": attr.label_list(
             mandatory = True,
@@ -126,7 +126,7 @@ _go_lint_test = rule(
     },
 )
 
-def go_lint_test(name, targets, pkg, concurrency = 2, gotoolchain = "go1.27.3", tags = []):
+def go_lint_test(name, targets, pkg, concurrency = 2, gotoolchain = "auto", tags = []):
     """Defines a cached Bazel test running golangci-lint on a single Go package.
 
     Args:
