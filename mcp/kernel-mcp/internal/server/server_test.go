@@ -130,8 +130,9 @@ func TestServer_ToolsList(t *testing.T) {
 	slices.Sort(got)
 	want := []string{
 		"amazon_add_to_cart", "amazon_get_cart", "amazon_search",
-		"browser_back", "browser_click", "browser_evaluate", "browser_get_content",
-		"browser_list_tabs", "browser_navigate", "browser_screenshot", "browser_switch_tab", "browser_type",
+		"browser_back", "browser_click", "browser_get_content",
+		"browser_list_tabs", "browser_navigate", "browser_screenshot",
+		"browser_scroll", "browser_snapshot", "browser_switch_tab", "browser_type",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
@@ -200,24 +201,40 @@ func TestServer_ToolsExecutionTable(t *testing.T) {
 		{"navigate failure", "browser_navigate", `{"url":"https://example.com"}`, navFails, "Navigation failed: " + navErr, true},
 		{"navigate success", "browser_navigate", `{"url":"https://example.com"}`, none, "Navigated to https://example.com", false},
 		{"kernel_ alias", "kernel_browser_navigate", `{"url":"https://example.com"}`, none, "Navigated to https://example.com", false},
-		{"evaluate blank expression", "browser_evaluate", `{"expression":" "}`, none, "Argument 'expression' is required", true},
-		{"evaluate success", "browser_evaluate", `{"expression":"window.location.href"}`, none, `"eval-success"`, false},
-		{"evaluate no await", "browser_evaluate", `{"expression":"x","awaitPromise":false,"returnByValue":false}`, none, `"eval-success"`, false},
-		{"evaluate exception", "browser_evaluate", `{"expression":"throw new Error()"}`, none, "evaluation error: Uncaught Error: boom", true},
-		{"evaluate blocks fetch", "browser_evaluate", `{"expression":"fetch('/s?k=gpu')"}`, none, "blocked unsafe browser_evaluate pattern", true},
+		{"snapshot redacts card PII", "browser_snapshot", `{}`, none, `"text":"Pay [REDACTED_CARD]"`, false},
+		{"snapshot eval failure", "browser_snapshot", `{"selector":"button","maxResults":10}`, evalFails, "Snapshot failed: " + evalErr, true},
 		{"get_content redacts cards", "browser_get_content", `{"selector":"body","maxLength":99}`, none, "card [REDACTED_CARD] here", false},
 		{"get_content legacy max_chars alias", "browser_get_content", `{"max_chars":5}`, none, `"text":"Produ\n...[truncated]"`, false},
 		{"get_content eval error", "browser_get_content", `{}`, evalFails, "Content extraction failed: " + evalErr, true},
-		{"click blank selector", "browser_click", `{"selector":""}`, none, "Argument 'selector' is required", true},
+		{"click blank selector and no coords", "browser_click", `{"selector":""}`, none, "Argument 'selector' or both 'x' and 'y' coordinates are required", true},
+		{"click only x without y", "browser_click", `{"x":100}`, none, "Argument 'selector' or both 'x' and 'y' coordinates are required", true},
 		{"click element not found", "browser_click", `{"selector":"#missing"}`, none, "Element not found for selector: #missing", true},
 		{"click eval failure", "browser_click", `{"selector":".btn"}`, evalFails, "Click script evaluation failed: " + evalErr, true},
 		{"click success", "browser_click", `{"selector":".btn"}`, none, `{"clicked":true,"tag":"button","text":"Add to Cart","trusted":true}`, false},
+		{
+			"click forwards text filter", "browser_click", `{"selector":"button","text":"Checkout"}`,
+			fakeCDPOptions{evals: []fakeCDPEval{{match: `const needle = "checkout"`, value: map[string]any{"found": true, "tag": "button", "text": "Checkout Now", "hasRect": true, "x": 120, "y": 340}}}},
+			`{"clicked":true,"tag":"button","text":"Checkout Now","trusted":true}`, false,
+		},
+		{
+			"click forwards index", "browser_click", `{"selector":"button","index":2}`,
+			fakeCDPOptions{evals: []fakeCDPEval{{match: `const idx = 2;`, value: map[string]any{"found": true, "tag": "button", "text": "Third Button", "hasRect": true, "x": 120, "y": 340}}}},
+			`{"clicked":true,"tag":"button","text":"Third Button","trusted":true}`, false,
+		},
+		{"click direct coordinates", "browser_click", `{"x":250,"y":180}`, none, `{"clicked":true,"trusted":true,"x":250,"y":180}`, false},
+		{"click direct coordinates dispatch failure", "browser_click", `{"x":250,"y":180}`, clickFails, "Dispatch trusted click failed: " + clickErr, true},
+		{
+			"click direct coordinates auto-follows newly opened tab", "browser_click", `{"x":250,"y":180}`,
+			fakeCDPOptions{openTabOnClick: &TargetInfo{ID: "popup-xy", Type: "page", Title: "Popup", URL: "https://example.com/popup-xy"}},
+			`"switched_target_id":"popup-xy","switched_url":"https://example.com/popup-xy"`, false,
+		},
 		{
 			"click auto-follows newly opened tab", "browser_click", `{"selector":".btn"}`,
 			fakeCDPOptions{openTabOnClick: &TargetInfo{ID: "popup-1", Type: "page", Title: "Popup", URL: "https://example.com/popup"}},
 			`"switched_target_id":"popup-1","switched_url":"https://example.com/popup"`, false,
 		},
 		{"click trusted dispatch failure", "browser_click", `{"selector":".btn"}`, clickFails, "Dispatch trusted click failed: " + clickErr, true},
+		{"scroll failure", "browser_scroll", `{"deltaY":500}`, clickFails, "Scroll failed: mouseWheel: cdp error -32000: Input.dispatchMouseEvent failed", true},
 		{"list_tabs returns open tabs", "browser_list_tabs", `{}`, none, `"id":"page-target-1","title":"Example Home","url":"https://example.com"`, false},
 		{"list_tabs failure", "browser_list_tabs", `{}`, fakeCDPOptions{failList: true}, "Failed to list tabs: cdp target query returned status 500", true},
 		{"switch_tab blank target_id", "browser_switch_tab", `{"target_id":" "}`, none, "Argument 'target_id' is required", true},
@@ -300,6 +317,39 @@ func TestServer_ToolsExecutionTable(t *testing.T) {
 	}
 }
 
+func TestServer_ScrollDispatchesMouseWheelParams(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name                             string
+		args                             string
+		wantX, wantY, wantDX, wantDeltaY int
+	}{
+		{"defaults", `{}`, 640, 400, 0, 400},
+		{"custom", `{"deltaX":50,"deltaY":-250,"x":320,"y":180}`, 320, 180, 50, -250},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fakeSrv, cfg := startFakeCDPServer(t, fakeCDPOptions{})
+			client := NewCDPClient(cfg)
+			t.Cleanup(func() { _ = client.Close() })
+			mux := NewHTTPMux(NewServer(cfg, client))
+			body := postKernelMCP(t, mux, "tools/call", map[string]any{
+				"name":      "browser_scroll",
+				"arguments": json.RawMessage(tc.args),
+			})
+			if !strings.Contains(string(body), `\"scrolled\":true`) {
+				t.Fatalf("unexpected scroll response: %s", body)
+			}
+			got := fakeSrv.getLastMouseEvent()
+			if got.Type != "mouseWheel" || got.X != tc.wantX || got.Y != tc.wantY || got.DeltaX != tc.wantDX || got.DeltaY != tc.wantDeltaY {
+				t.Fatalf("mouseWheel params = %+v, want type=mouseWheel x=%d y=%d deltaX=%d deltaY=%d",
+					got, tc.wantX, tc.wantY, tc.wantDX, tc.wantDeltaY)
+			}
+		})
+	}
+}
+
 func TestServer_FollowNewTabNilSnapshot(t *testing.T) {
 	t.Parallel()
 	fakeSrv, cfg := startFakeCDPServer(t, fakeCDPOptions{})
@@ -311,6 +361,17 @@ func TestServer_FollowNewTabNilSnapshot(t *testing.T) {
 	}
 	if fakeSrv.getAttachedTarget() != "" || client.ActiveTargetID() != "" {
 		t.Fatalf("expected no tab switch on nil snapshot, got attached=%q active=%q", fakeSrv.getAttachedTarget(), client.ActiveTargetID())
+	}
+}
+
+func TestServer_SnapshotTargetIDsError(t *testing.T) {
+	t.Parallel()
+	_, cfg := startFakeCDPServer(t, fakeCDPOptions{failList: true})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	srv := NewServer(cfg, client)
+	if got := srv.snapshotTargetIDs(context.Background()); got != nil {
+		t.Fatalf("snapshotTargetIDs on list error = %+v, want nil", got)
 	}
 }
 

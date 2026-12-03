@@ -16,9 +16,8 @@ import (
 )
 
 var (
-	cardPattern        = regexp.MustCompile(`\b(?:\d[ -]*?){13,16}\b`)
-	asinPattern        = regexp.MustCompile(`^[A-Za-z0-9]{10}$`)
-	evalBlockedPattern = regexp.MustCompile(`(?i)\b(?:fetch\s*\(|XMLHttpRequest\b)|(?:\.\s*|\?\.\s*)click\s*\(`)
+	cardPattern = regexp.MustCompile(`\b(?:\d[ -]*?){13,16}\b`)
+	asinPattern = regexp.MustCompile(`^[A-Za-z0-9]{10}$`)
 )
 
 // UnmarshalOptional decodes raw into dst when present, leaving dst untouched on empty or invalid input.
@@ -28,14 +27,6 @@ func UnmarshalOptional(raw []byte, dst any) {
 			return
 		}
 	}
-}
-
-// ValidateEvaluateExpression blocks in-page scraping bursts (fetch/XMLHttpRequest) and untrusted synthetic DOM clicks (.click()).
-func ValidateEvaluateExpression(expr string) error {
-	if evalBlockedPattern.MatchString(expr) {
-		return fmt.Errorf("blocked unsafe browser_evaluate pattern: use browser_navigate/amazon_search for page loads and browser_click for trusted clicks")
-	}
-	return nil
 }
 
 // JitterCoord applies a deterministic, bounded interior offset when element dimensions exceed 6px.
@@ -152,7 +143,80 @@ func BuildGetContentScript(selector string) string {
 })()`, selJSON)
 }
 
-// ClickResult is the evaluated structure returned by BuildClickScript.
+const defaultSnapshotSelector = `a, button, input, select, textarea, img, [role="button"], [role="link"], [data-stripe-merchant-account]`
+
+// BuildSnapshotScript builds a read-only JS expression returning page metadata and bounded element snapshots.
+func BuildSnapshotScript(selector string, maxResults int) string {
+	sel := strings.TrimSpace(selector)
+	if sel == "" {
+		sel = defaultSnapshotSelector
+	}
+	if maxResults <= 0 {
+		maxResults = 50
+	}
+	if maxResults > 200 {
+		maxResults = 200
+	}
+	selJSON := strconv.Quote(sel)
+	return fmt.Sprintf(`(() => {
+  const clip = (s, n) => (s && s.length > n ? s.slice(0, n) + "...[truncated]" : (s || ""));
+  const nodes = document.querySelectorAll(%s);
+  const limit = Math.min(nodes.length, %d);
+  const elements = [];
+  for (let i = 0; i < limit; i++) {
+    const el = nodes[i];
+    const rect = el.getBoundingClientRect();
+    const hasRect = !!(rect && rect.width > 0 && rect.height > 0);
+    const attrs = {};
+    const id = el.getAttribute("id");
+    if (id) attrs.id = clip(id, 120);
+    const type = el.getAttribute("type");
+    if (type) attrs.type = clip(type, 60);
+    const isPassword = ((type || el.type || "") + "").toLowerCase() === "password";
+    const safeValue = isPassword ? "" : (typeof el.value === "string" ? el.value : "");
+    const placeholder = el.getAttribute("placeholder");
+    if (placeholder) attrs.placeholder = clip(placeholder, 200);
+    if (safeValue !== "") {
+      attrs.value = clip(safeValue, 200);
+    }
+    if (el.attributes) {
+      let dataCount = 0;
+      for (let j = 0; j < el.attributes.length && dataCount < 12; j++) {
+        const a = el.attributes[j];
+        if (a && a.name && a.name.startsWith("data-")) {
+          attrs[a.name] = clip(a.value, 200);
+          dataCount++;
+        }
+      }
+    }
+    elements.push({
+      index: i,
+      tag: el.tagName ? el.tagName.toLowerCase() : "",
+      text: clip((el.innerText || safeValue || el.getAttribute("aria-label") || "").trim(), 200),
+      role: clip(el.getAttribute("role") || "", 60),
+      ariaLabel: clip(el.getAttribute("aria-label") || "", 200),
+      name: clip(el.getAttribute("name") || "", 120),
+      href: clip(el.getAttribute("href") || "", 300),
+      src: clip(el.getAttribute("src") || "", 300),
+      attrs: attrs,
+      hasRect: hasRect,
+      x: hasRect ? Math.round(rect.left + rect.width / 2) : 0,
+      y: hasRect ? Math.round(rect.top + rect.height / 2) : 0,
+      width: hasRect ? Math.round(rect.width) : 0,
+      height: hasRect ? Math.round(rect.height) : 0
+    });
+  }
+  return {
+    title: clip(document.title || "", 200),
+    url: clip(window.location.href || "", 500),
+    total: nodes.length,
+    truncated: nodes.length > limit,
+    elements: elements
+  };
+})()`, selJSON, maxResults)
+}
+
+// ClickResult is the evaluated structure returned by BuildClickTargetScript.
 type ClickResult struct {
 	Found   bool   `json:"found"`
 	Tag     string `json:"tag"`
@@ -164,11 +228,30 @@ type ClickResult struct {
 	Height  int    `json:"height"`
 }
 
-// BuildClickScript builds a JS expression to scroll the selector into view and return geometry.
-func BuildClickScript(selector string) string {
+// BuildClickTargetScript builds a JS expression selecting by CSS selector,
+// optional case-insensitive text substring, and optional zero-based index
+// (index < 0 prefers the first visible match; index >= 0 selects matches[index]
+// in the same positional index space as BuildSnapshotScript).
+func BuildClickTargetScript(selector, text string, index int) string {
 	selJSON := strconv.Quote(selector)
+	textJSON := strconv.Quote(strings.ToLower(strings.TrimSpace(text)))
 	return fmt.Sprintf(`(() => {
-  const el = document.querySelector(%s);
+  const safeText = el => {
+    const isPassword = ((el.getAttribute("type") || el.type || "") + "").toLowerCase() === "password";
+    const safeValue = isPassword ? "" : (typeof el.value === "string" ? el.value : "");
+    return (el.innerText || safeValue || el.getAttribute("aria-label") || "").trim();
+  };
+  const hasBox = e => {
+    const r = e.getBoundingClientRect();
+    return !!(r && r.width > 0 && r.height > 0);
+  };
+  const nodes = Array.from(document.querySelectorAll(%s));
+  const needle = %s;
+  const matches = needle
+    ? nodes.filter(el => safeText(el).toLowerCase().includes(needle))
+    : nodes;
+  const idx = %d;
+  const el = idx < 0 ? (matches.find(hasBox) || matches[0]) : matches[idx];
   if (!el) return { found: false, tag: "", text: "", hasRect: false, x: 0, y: 0, width: 0, height: 0 };
   el.scrollIntoView({ behavior: "instant", block: "center" });
   const rect = el.getBoundingClientRect();
@@ -183,14 +266,14 @@ func BuildClickScript(selector string) string {
   return {
     found: true,
     tag: el.tagName ? el.tagName.toLowerCase() : "",
-    text: (el.innerText || el.value || el.getAttribute("aria-label") || "").trim(),
+    text: safeText(el),
     hasRect: hasRect,
     x: x,
     y: y,
     width: width,
     height: height
   };
-})()`, selJSON)
+})()`, selJSON, textJSON, index)
 }
 
 // FocusResult is the evaluated structure returned by BuildFocusAndClearScript.

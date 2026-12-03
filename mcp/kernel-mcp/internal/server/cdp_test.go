@@ -93,6 +93,17 @@ var fakeCDPPageEvals = []fakeCDPEval{
 	}},
 	{match: "#nav-cart-count", value: "1"},
 	{match: `"#missing"`, value: map[string]any{"found": false}},
+	{match: `a.name.startsWith("data-")`, value: map[string]any{
+		"title": "Checkout", "url": "https://example.com/checkout",
+		"elements": []map[string]any{
+			{
+				"index": 0, "tag": "button", "text": "Pay 4111-2222-3333-4444", "role": "button",
+				"ariaLabel": "Pay now", "name": "", "href": "", "src": "",
+				"attrs":   map[string]any{"id": "pay-btn", "data-testid": "pay"},
+				"hasRect": true, "x": 300, "y": 400, "width": 120, "height": 40,
+			},
+		},
+	}},
 	{match: "getBoundingClientRect", value: map[string]any{
 		"found": true, "tag": "button", "text": "Add to Cart", "hasRect": true, "x": 120, "y": 340,
 	}},
@@ -112,7 +123,14 @@ type fakeCDPServer struct {
 	nextContextID     int
 	lastEvalContextID int
 	lastNavEntryID    int
+	lastMouseEvent    fakeCDPParams
 	dynamicTargets    []TargetInfo
+}
+
+func (s *fakeCDPServer) getLastMouseEvent() fakeCDPParams {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	return s.lastMouseEvent
 }
 
 func (s *fakeCDPServer) getLastNavEntryID() int {
@@ -188,6 +206,10 @@ type fakeCDPParams struct {
 	Format     string `json:"format"`
 	ContextID  int    `json:"contextId"`
 	EntryID    int    `json:"entryId"`
+	X          int    `json:"x"`
+	Y          int    `json:"y"`
+	DeltaX     int    `json:"deltaX"`
+	DeltaY     int    `json:"deltaY"`
 }
 
 func (s *fakeCDPServer) write(ws *websocket.Conn, msg any) {
@@ -293,11 +315,12 @@ func (s *fakeCDPServer) navHistoryReply(id int64) any {
 }
 
 func (s *fakeCDPServer) handleFakeMouseEvent(p fakeCDPParams) {
+	s.wsMu.Lock()
+	s.lastMouseEvent = p
 	if p.Type == "mouseReleased" && s.opts.openTabOnClick != nil {
-		s.wsMu.Lock()
 		s.dynamicTargets = append(s.dynamicTargets, *s.opts.openTabOnClick)
-		s.wsMu.Unlock()
 	}
+	s.wsMu.Unlock()
 }
 
 func (s *fakeCDPServer) evalReply(id int64, expr string) any {

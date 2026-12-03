@@ -230,7 +230,13 @@ func TestScriptBuilders(t *testing.T) {
 	}{
 		{"build get content script selector", BuildGetContentScript("#main"), "document.querySelector"},
 		{"build get content script empty selector", BuildGetContentScript(""), "document.body"},
-		{"build click script", BuildClickScript(".btn-buy"), "getBoundingClientRect"},
+		{"build snapshot script default selector", BuildSnapshotScript("", 0), `data-stripe-merchant-account`},
+		{"build snapshot script default limit", BuildSnapshotScript("", 0), "Math.min(nodes.length, 50)"},
+		{"build snapshot script capped limit", BuildSnapshotScript(".item", 999), "Math.min(nodes.length, 200)"},
+		{"build snapshot script custom selector", BuildSnapshotScript("button.buy", 10), `document.querySelectorAll("button.buy")`},
+		{"build click target script geometry", BuildClickTargetScript(".btn-buy", "", -1), "getBoundingClientRect"},
+		{"build click target script with text and index", BuildClickTargetScript("button", "Checkout", 2), `const needle = "checkout"`},
+		{"build click target script index", BuildClickTargetScript("button", "Checkout", 2), `const idx = 2;`},
 		{"build focus and clear true", BuildFocusAndClearScript("input#search", true), `el.value = ""`},
 		{"build focus and clear false", BuildFocusAndClearScript("input#search", false), `false`},
 		{"build dispatch input events", BuildDispatchInputEventsScript("input#name"), `Event("input"`},
@@ -247,28 +253,6 @@ func TestScriptBuilders(t *testing.T) {
 			t.Parallel()
 			if !strings.Contains(tc.script, tc.contains) {
 				t.Fatalf("Script in %s did not contain %q", tc.name, tc.contains)
-			}
-		})
-	}
-}
-
-func TestValidateEvaluateExpression(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name    string
-		expr    string
-		wantErr bool
-	}{
-		{"safe dom read", "document.querySelector('#price')?.innerText", false},
-		{"blocked fetch", "fetch('https://www.amazon.com/s?k=ram')", true},
-		{"blocked xhr", "new XMLHttpRequest()", true},
-		{"blocked click", "btn?.click()", true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if gotErr := ValidateEvaluateExpression(tc.expr) != nil; gotErr != tc.wantErr {
-				t.Fatalf("ValidateEvaluateExpression(%q) gotErr = %v, want %v", tc.expr, gotErr, tc.wantErr)
 			}
 		})
 	}
