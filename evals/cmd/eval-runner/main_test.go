@@ -137,6 +137,67 @@ func TestRunCLI(t *testing.T) {
 	}
 }
 
+func TestRunCLI_PruneBinaries(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name       string
+		pruneErr   error
+		wantCode   int
+		wantStdout string
+		wantStderr string
+	}{
+		{
+			name:       "success",
+			wantCode:   0,
+			wantStdout: "pruned 3 ELF binaries from /artifacts/run-1/workspace",
+		},
+		{
+			name:       "error",
+			pruneErr:   errors.New("permission denied"),
+			wantCode:   1,
+			wantStderr: "eval-runner prune-binaries failed: permission denied",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var stdout, stderr bytes.Buffer
+			var gotDir string
+
+			code := run(
+				context.Background(),
+				[]string{"--prune-binaries", "/artifacts/run-1/workspace"},
+				&stdout,
+				&stderr,
+				nil,
+				runnerFuncs{
+					pruneBinaries: func(dir string) (int, error) {
+						gotDir = dir
+						if tc.pruneErr != nil {
+							return 0, tc.pruneErr
+						}
+						return 3, nil
+					},
+				},
+			)
+			if code != tc.wantCode {
+				t.Fatalf("run() code = %d, want %d (stderr=%q)", code, tc.wantCode, stderr.String())
+			}
+			if gotDir != "/artifacts/run-1/workspace" {
+				t.Fatalf("got prune dir %q, want /artifacts/run-1/workspace", gotDir)
+			}
+			if tc.wantStdout != "" && !strings.Contains(stdout.String(), tc.wantStdout) {
+				t.Fatalf("stdout = %q, want substring %q", stdout.String(), tc.wantStdout)
+			}
+			if tc.wantStderr != "" && !strings.Contains(stderr.String(), tc.wantStderr) {
+				t.Fatalf("stderr = %q, want substring %q", stderr.String(), tc.wantStderr)
+			}
+		})
+	}
+}
+
 type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) {
@@ -158,6 +219,7 @@ func TestRunCLIDefaultsAndSignals(t *testing.T) {
 	}{
 		{name: "outer stdout fail", args: []string{"--engine", "agy", "--mode", "control", "--spec", "/tmp/req.md", "--out-dir", "/tmp/out"}},
 		{name: "inner stdout fail", args: []string{"--inner", "--engine", "agy", "--mode", "control"}},
+		{name: "prune stdout fail", args: []string{"--prune-binaries", "/tmp/ws"}},
 	}
 	for _, tc := range writeFailCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -175,6 +237,9 @@ func TestRunCLIDefaultsAndSignals(t *testing.T) {
 					runInner: func(_ context.Context, cfg sandbox.InnerConfig, _ sandbox.RunnerDeps) (sandbox.TrialResult, error) {
 						return sandbox.TrialResult{Engine: cfg.Engine, Mode: cfg.Mode, ExitCode: 0}, nil
 					},
+					pruneBinaries: func(string) (int, error) {
+						return 1, nil
+					},
 				},
 			)
 			if code != 1 {
@@ -182,4 +247,23 @@ func TestRunCLIDefaultsAndSignals(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("prune stderr fail", func(t *testing.T) {
+		t.Parallel()
+		code := run(
+			context.Background(),
+			[]string{"--prune-binaries", "/tmp/ws"},
+			io.Discard,
+			failingWriter{},
+			nil,
+			runnerFuncs{
+				pruneBinaries: func(string) (int, error) {
+					return 0, errors.New("prune boom")
+				},
+			},
+		)
+		if code != 1 {
+			t.Fatalf("run() with failing stderr code = %d, want 1", code)
+		}
+	})
 }
