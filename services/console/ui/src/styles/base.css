@@ -43,8 +43,6 @@
     --accent-sapphire: var(--ae-info);
 
     /* Semantic Surface & Component Tokens */
-    --brand-bg: #cba6f7;
-    --brand-fg: #11111b;
     --tab-track-bg: #141420;
     --tab-active-bg: #313244;
     --tab-active-fg: #cdd6f4;
@@ -96,8 +94,6 @@
     --accent-sapphire: #2563eb;
 
     /* Semantic Surface & Component Tokens */
-    --brand-bg: #0f172a;
-    --brand-fg: #ffffff;
     --tab-track-bg: #f1f5f9;
     --tab-active-bg: #ffffff;
     --tab-active-fg: #0f172a;
@@ -210,26 +206,19 @@ body::after {
 }
 
 .brand-badge {
-    width: 22px;
-    height: 22px;
-    border-radius: 5px;
-    background: var(--brand-bg);
-    color: var(--brand-fg);
-    display: flex;
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 11px;
-    font-weight: 700;
     line-height: 1;
     flex-shrink: 0;
 }
 
 .brand-badge svg {
-    display: none;
-}
-
-.brand-monogram {
-    line-height: 1;
+    width: 100%;
+    height: 100%;
+    display: block;
 }
 
 .brand-text h1 {
