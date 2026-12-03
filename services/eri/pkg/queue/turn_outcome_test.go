@@ -17,6 +17,8 @@ import (
 	"github.com/bwmarrin/discordgo"
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -75,41 +77,30 @@ func runCapacityBlipCase(t *testing.T, tt capacityBlipCase) {
 	threadID, msgID := "thread-"+strings.ToLower(tt.name), "msg-"+strings.ToLower(tt.name)
 	CacheDiscordChannel(&discordgo.Channel{ID: threadID, Type: discordgo.ChannelTypeGuildPublicThread, Name: threadID})
 	msg := db.Message{ID: msgID, ThreadID: threadID, Content: "hello " + tt.name, Status: db.StatusPending}
-	if err := insertMessage(store, msg); err != nil {
-		t.Fatalf("insertMessage failed: %v", err)
-	}
-	if lt := runLiveBurst(context.Background(), pool, threadID, "turn-1", msgID); lt.err != nil {
-		t.Fatalf("turn = (%s, %v), want no step error", lt.outcome, lt.err)
-	}
+	require.NoError(t, insertMessage(store, msg), "insertMessage failed")
+	lt := runLiveBurst(context.Background(), pool, threadID, "turn-1", msgID)
+	require.NoError(t, lt.err, "turn = %s, want no step error", lt.outcome)
 	pool.Stop()
 
 	mu.Lock()
 	attempts, delivered := attemptCount, deliveredText
 	mu.Unlock()
-	if attempts != tt.wantAttempts {
-		t.Fatalf("attempts = %d, want %d", attempts, tt.wantAttempts)
-	}
+	require.Equal(t, tt.wantAttempts, attempts, "attempts")
 	dbMsg, err := store.GetMessage(context.Background(), msgID)
-	if err != nil {
-		t.Fatalf("GetMessage failed: %v", err)
+	require.NoError(t, err, "GetMessage failed")
+	assert.Equal(t, tt.wantFinalStatus, dbMsg.Status, "status")
+	if tt.wantErrContains != "" {
+		assert.Contains(t, dbMsg.ErrorMessage, tt.wantErrContains, "expected error")
 	}
-	if dbMsg.Status != tt.wantFinalStatus {
-		t.Errorf("status = %s, want %s", dbMsg.Status, tt.wantFinalStatus)
+	if tt.wantDeliveryContains != "" {
+		assert.Contains(t, delivered, tt.wantDeliveryContains, "expected delivery")
 	}
-	if tt.wantErrContains != "" && !strings.Contains(dbMsg.ErrorMessage, tt.wantErrContains) {
-		t.Errorf("expected error %q in %q", tt.wantErrContains, dbMsg.ErrorMessage)
-	}
-	if tt.wantDeliveryContains != "" && !strings.Contains(delivered, tt.wantDeliveryContains) {
-		t.Errorf("expected delivery %q in %q", tt.wantDeliveryContains, delivered)
-	}
-	if tt.checkGlobalLockZero && pool.quotaLockedUntil.Load() > 0 {
-		t.Errorf("expected quotaLockedUntil == 0")
+	if tt.checkGlobalLockZero {
+		assert.LessOrEqual(t, pool.quotaLockedUntil.Load(), int64(0), "expected quotaLockedUntil == 0")
 	}
 	if tt.checkNoSchedules {
 		s := getOneShots(threadID)
-		if len(s) > 0 {
-			t.Errorf("expected 0 schedules, got %d", len(s))
-		}
+		assert.Empty(t, s, "expected 0 schedules")
 	}
 }
 
@@ -148,9 +139,8 @@ func TestWorkerPool_ProgressiveCapacityBackoff(t *testing.T) {
 			t.Parallel()
 			for range 20 {
 				d := calculateCapacityBackoff(tt.attempt, tt.resetDur)
-				if d < tt.minFloor || d > tt.maxCeiling {
-					t.Fatalf("backoff expected between %v and %v, got %v", tt.minFloor, tt.maxCeiling, d)
-				}
+				require.GreaterOrEqual(t, d, tt.minFloor, "backoff floor")
+				require.LessOrEqual(t, d, tt.maxCeiling, "backoff ceiling")
 			}
 		})
 	}
@@ -164,16 +154,14 @@ func TestDiscordTurnSink_Callbacks(t *testing.T) {
 	sink.OnTextDelta("some text")
 	sink.OnError(errors.New("test error"))
 	res, err := sink.Wait(context.Background())
-	if err != nil || res.Response != "some text" {
-		t.Fatalf("unexpected error/response: %v, %q", err, res.Response)
-	}
+	require.NoError(t, err, "unexpected error")
+	require.Equal(t, "some text", res.Response, "unexpected response")
 
 	sinkNoDeltas := newDiscordTurnSink(nil, nil)
 	expectedErr := errors.New("hard failure")
 	sinkNoDeltas.OnError(expectedErr)
-	if _, err := sinkNoDeltas.Wait(context.Background()); err == nil || !errors.Is(err, expectedErr) {
-		t.Errorf("unexpected error: %v", err)
-	}
+	_, err = sinkNoDeltas.Wait(context.Background())
+	assert.ErrorIs(t, err, expectedErr)
 }
 
 func TestDiscordTurnSink_StatusUpdaterLifecycle(t *testing.T) {
@@ -189,14 +177,12 @@ func TestDiscordTurnSink_StatusUpdaterLifecycle(t *testing.T) {
 		t.Helper()
 		updater.mu.Lock()
 		defer updater.mu.Unlock()
-		if updater.phase != wantPhase {
-			t.Errorf("[%s] phase = %q, want %q", step, updater.phase, wantPhase)
+		assert.Equal(t, wantPhase, updater.phase, "[%s] phase", step)
+		if wantTool != "" {
+			assert.Equal(t, wantTool, updater.activeTool, "[%s] activeTool", step)
 		}
-		if wantTool != "" && updater.activeTool != wantTool {
-			t.Errorf("[%s] activeTool = %q, want %q", step, updater.activeTool, wantTool)
-		}
-		if wantCmd != "" && updater.activeCommand != wantCmd {
-			t.Errorf("[%s] activeCommand = %q, want %q", step, updater.activeCommand, wantCmd)
+		if wantCmd != "" {
+			assert.Equal(t, wantCmd, updater.activeCommand, "[%s] activeCommand", step)
 		}
 	}
 
@@ -219,18 +205,14 @@ func TestDiscordTurnSink_StatusUpdaterLifecycle(t *testing.T) {
 	sink.OnThinking()
 	assertUpdater("thinking", "thinking", "", "")
 	updater.mu.Lock()
-	if got := updater.statusLine; got != "" {
-		t.Errorf("[step_text before tool call] statusLine = %q, want empty", got)
-	}
+	assert.Empty(t, updater.statusLine, "[step_text before tool call] statusLine")
 	updater.mu.Unlock()
 	sink.OnTextDelta("   \n\t  ")
 	assertUpdater("whitespace_delta", "thinking", "", "")
 	sink.OnToolCall(runner.ToolCall{Name: "get_me", Command: ""})
 	assertUpdater("tool_call", "tool", "get_me", "")
 	updater.mu.Lock()
-	if got := updater.statusLine; got != "Streaming response token" {
-		t.Errorf("[step_text committed on tool call] statusLine = %q, want %q", got, "Streaming response token")
-	}
+	assert.Equal(t, "Streaming response token", updater.statusLine, "[step_text committed on tool call] statusLine")
 	updater.mu.Unlock()
 	sink.OnToolCompleted(runner.ToolCall{Name: "get_me"}, "github", 50*time.Millisecond, "error")
 	assertUpdater("tool_error", "thinking", "", "")
@@ -256,10 +238,9 @@ func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 		cu.mu.Lock()
 		gotStatus, gotFallback, gotLatched := cu.statusLine, cu.fallbackStatusLine, !cu.toolLatchUntil.IsZero()
 		cu.mu.Unlock()
-		if gotStatus != wantStatus || gotFallback != wantFallback || gotLatched != wantLatched {
-			t.Errorf("%s: statusLine=%q fallback=%q latched=%v, want %q / %q / %v",
-				label, gotStatus, gotFallback, gotLatched, wantStatus, wantFallback, wantLatched)
-		}
+		assert.Equal(t, wantStatus, gotStatus, "%s: statusLine", label)
+		assert.Equal(t, wantFallback, gotFallback, "%s: fallback", label)
+		assert.Equal(t, wantLatched, gotLatched, "%s: latched", label)
 	}
 
 	// Pre-activation prose is buffered; pre-activation tool calls remain ignored.
@@ -267,13 +248,12 @@ func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 	sink.OnToolCall(runner.ToolCall{ID: "pre-1", Name: "edit_file", Command: "app.go"})
 	assertState("pre-activation", "Opening step prose", "", false)
 
-	if _, err := cu.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
-		t.Fatalf("Apply error: %v", err)
-	}
+	_, err := cu.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1})
+	require.NoError(t, err, "Apply error")
 	initialUpsert, ok := client.lastUpsert()
-	if !ok || len(initialUpsert.Steps) == 0 || initialUpsert.Steps[0].ProseLine != "Opening step prose" {
-		t.Fatalf("expected initial Apply() upsert to include buffered prose, got %+v", initialUpsert.Steps)
-	}
+	require.True(t, ok, "expected initial Apply() upsert")
+	require.NotEmpty(t, initialUpsert.Steps, "expected initial Apply() upsert steps")
+	require.Equal(t, "Opening step prose", initialUpsert.Steps[0].ProseLine, "expected initial Apply() upsert to include buffered prose")
 
 	// Step text is buffered until the next parent tool call commits it.
 	sink.OnTextDelta("Checking logs")
@@ -332,9 +312,8 @@ func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) 
 		},
 	}
 	cu := NewChecklistUpdater("thread-1", nil, WithChecklistCardClient(client), WithChecklistCardKey("turn:t-fin"))
-	if _, err := cu.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
-		t.Fatalf("Apply error: %v", err)
-	}
+	_, err := cu.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1})
+	require.NoError(t, err, "Apply error")
 
 	pool := NewWorkerPool(WorkerPoolConfig{
 		DeliveryFunc: func(_ *discordgo.Session, _, msg string) error {
@@ -352,25 +331,18 @@ func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) 
 	}
 
 	ok, failReason := te.deliverSuccessAndFinalize(&runner.AgyResponse{Response: "All done!"}, runner.TokenUsage{}, "test-model", 1, 1)
-	if !ok || failReason != "" {
-		t.Fatalf("deliverSuccessAndFinalize = (%v, %q), want (true, empty)", ok, failReason)
-	}
+	require.True(t, ok, "deliverSuccessAndFinalize ok")
+	require.Empty(t, failReason, "deliverSuccessAndFinalize failReason")
 	// Subsequent stopIndicators must not overwrite Finished with Interrupted.
 	te.stopIndicators()
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(events) < 2 {
-		t.Fatalf("expected checklist flush and reply events, got %v", events)
-	}
+	require.GreaterOrEqual(t, len(events), 2, "expected checklist flush and reply events, got %v", events)
 	last := events[len(events)-1]
 	prev := events[len(events)-2]
-	if prev != "checklist_upsert:Run checks" {
-		t.Errorf("expected checklist finalized as Run checks before reply, got %v", events)
-	}
-	if last != "reply:All done!" {
-		t.Errorf("expected final reply last, got %v", events)
-	}
+	assert.Equal(t, "checklist_upsert:Run checks", prev, "expected checklist finalized as Run checks before reply, got %v", events)
+	assert.Equal(t, "reply:All done!", last, "expected final reply last, got %v", events)
 }
 
 func TestDeliverSuccessAndFinalize_EmptyResponseFinalizesChecklistAsError(t *testing.T) {
@@ -378,9 +350,8 @@ func TestDeliverSuccessAndFinalize_EmptyResponseFinalizesChecklistAsError(t *tes
 
 	client := newFakeCardClient()
 	cu := NewChecklistUpdater("thread-1", nil, WithChecklistCardClient(client), WithChecklistCardKey("turn:t-empty"))
-	if _, err := cu.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
-		t.Fatalf("Apply error: %v", err)
-	}
+	_, err := cu.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1})
+	require.NoError(t, err, "Apply error")
 
 	te := &turnExecution{
 		pool:             NewWorkerPool(WorkerPoolConfig{}),
@@ -390,13 +361,11 @@ func TestDeliverSuccessAndFinalize_EmptyResponseFinalizesChecklistAsError(t *tes
 	}
 
 	ok, failReason := te.deliverSuccessAndFinalize(&runner.AgyResponse{Response: "   "}, runner.TokenUsage{}, "test-model", 1, 1)
-	if ok || failReason == "" {
-		t.Fatalf("deliverSuccessAndFinalize = (%v, %q), want (false, non-empty)", ok, failReason)
-	}
+	require.False(t, ok, "deliverSuccessAndFinalize ok")
+	require.NotEmpty(t, failReason, "deliverSuccessAndFinalize failReason")
 	last, ok := client.lastUpsert()
-	if !ok || last.Header != "### Run checks" {
-		t.Fatalf("expected empty-response checklist header ### Run checks, got %+v", last)
-	}
+	require.True(t, ok, "expected an empty-response checklist upsert")
+	require.Equal(t, "### Run checks", last.Header, "empty-response checklist header")
 }
 
 func TestWorker_DualPool_YieldTrapFallback(t *testing.T) {
@@ -405,12 +374,8 @@ func TestWorker_DualPool_YieldTrapFallback(t *testing.T) {
 	tmpHome, tempData := t.TempDir(), t.TempDir()
 	sessID := "f1111111-2222-3333-4444-555555555555"
 	sessDir := filepath.Join(tempData, "brain", sessID, ".system_generated", "logs")
-	if err := os.MkdirAll(sessDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll failed: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(sessDir, "transcript.jsonl"), []byte(`{"step_index":0}`+"\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile failed: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(sessDir, 0o755), "MkdirAll failed")
+	require.NoError(t, os.WriteFile(filepath.Join(sessDir, "transcript.jsonl"), []byte(`{"step_index":0}`+"\n"), 0o644), "WriteFile failed")
 
 	var turnCount atomic.Int32
 	primarySpawner := newScriptedDaemonSpawner(sessID,
@@ -430,17 +395,11 @@ func TestWorker_DualPool_YieldTrapFallback(t *testing.T) {
 
 	cfg := newTestConfig(func(d *config.ConfigData) { d.DataDir = tempData })
 	threadID := "thread-yield-fallback"
-	if err := store.SaveSessionID(context.Background(), threadID, sessID); err != nil {
-		t.Fatalf("SaveSessionID failed: %v", err)
-	}
+	require.NoError(t, store.SaveSessionID(context.Background(), threadID, sessID), "SaveSessionID failed")
 
 	taskDir := filepath.Join(tempData, "brain", "d1111111-2222-3333-4444-555555555555", ".system_generated", "tasks")
-	if err := os.MkdirAll(taskDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll failed: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(taskDir, "bg-task-in-low-pool.log"), []byte("done"), 0o644); err != nil {
-		t.Fatalf("WriteFile failed: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(taskDir, 0o755), "MkdirAll failed")
+	require.NoError(t, os.WriteFile(filepath.Join(taskDir, "bg-task-in-low-pool.log"), []byte("done"), 0o644), "WriteFile failed")
 
 	pool := New(cfg, WorkerPoolConfig{
 		ProcessPool: primaryPool, LowEffortProcessPool: lowPool,
@@ -454,20 +413,15 @@ func TestWorker_DualPool_YieldTrapFallback(t *testing.T) {
 	defer pool.Stop()
 
 	ctx := context.Background()
-	if _, err := lowPool.GetOrCreate(ctx, threadID, ""); err != nil {
-		t.Fatalf("failed to create low daemon: %v", err)
-	}
+	_, err := lowPool.GetOrCreate(ctx, threadID, "")
+	require.NoError(t, err, "failed to create low daemon")
 
 	msg := db.Message{ID: "msg-yield-fb-1", ThreadID: threadID, Content: "run command and wait", Status: db.StatusPending, CreatedAt: time.Now()}
-	if err := store.InsertMessage(ctx, msg); err != nil {
-		t.Fatalf("InsertMessage failed: %v", err)
-	}
-	if lt := runLiveBurst(ctx, pool, threadID, "turn-1", msg.ID); lt.err != nil || lt.outcome != OutcomeCompleted {
-		t.Fatalf("turn = (%s, %v), want completed", lt.outcome, lt.err)
-	}
-	if tc := int(turnCount.Load()); tc < 1 {
-		t.Errorf("expected auto-resumption from yield-trap detection, turnCount=%d", tc)
-	}
+	require.NoError(t, store.InsertMessage(ctx, msg), "InsertMessage failed")
+	lt := runLiveBurst(ctx, pool, threadID, "turn-1", msg.ID)
+	require.NoError(t, lt.err, "turn")
+	require.Equal(t, OutcomeCompleted, lt.outcome, "turn outcome")
+	assert.GreaterOrEqual(t, int(turnCount.Load()), 1, "expected auto-resumption from yield-trap detection")
 }
 
 type yieldTrapCase struct {
@@ -488,19 +442,11 @@ func runYieldTrapCase(t *testing.T, tc yieldTrapCase) {
 
 	sessMgr := session.New(tmpHome, "")
 	sessDir, err := ensureTestSessionDir(sessMgr, tc.sessionID)
-	if err != nil {
-		t.Fatalf("ensureTestSessionDir failed: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(sessDir, ".system_generated", "logs"), 0o755); err != nil {
-		t.Fatalf("MkdirAll failed: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(sessDir, ".system_generated", "logs", "transcript.jsonl"), []byte(`{"step_index":0}`+"\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile failed: %v", err)
-	}
+	require.NoError(t, err, "ensureTestSessionDir failed")
+	require.NoError(t, os.MkdirAll(filepath.Join(sessDir, ".system_generated", "logs"), 0o755), "MkdirAll failed")
+	require.NoError(t, os.WriteFile(filepath.Join(sessDir, ".system_generated", "logs", "transcript.jsonl"), []byte(`{"step_index":0}`+"\n"), 0o644), "WriteFile failed")
 	now := time.Now()
-	if err := os.Chtimes(sessDir, now, now); err != nil {
-		t.Fatalf("Chtimes failed: %v", err)
-	}
+	require.NoError(t, os.Chtimes(sessDir, now, now), "Chtimes failed")
 
 	pool := NewWorkerPool(WorkerPoolConfig{
 		SessionManager: sessMgr, Store: store, BackoffBase: 10 * time.Millisecond, MaxAttempts: 3,
@@ -533,18 +479,14 @@ func runYieldTrapCase(t *testing.T, tc yieldTrapCase) {
 	defer pool.Stop()
 
 	msg := db.Message{ID: tc.msgID, ThreadID: tc.threadID, GuildID: "guild-1", AuthorID: "user-1", AuthorName: "test-user", Content: "Run task", Status: db.StatusPending, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
-	if err := insertMessage(store, msg); err != nil {
-		t.Fatalf("insertMessage failed: %v", err)
-	}
+	require.NoError(t, insertMessage(store, msg), "insertMessage failed")
 	model := pool.GetRuntimeConfig()
 	initialMetric := testutil.ToFloat64(metrics.YieldTrapEventsTotal.WithLabelValues(tc.metricOutcome, tc.metricSignature, model))
-	if lt := runLiveBurst(context.Background(), pool, tc.threadID, "turn-1", tc.msgID); lt.err != nil || lt.outcome != OutcomeCompleted {
-		t.Fatalf("turn = (%s, %v), want completed", lt.outcome, lt.err)
-	}
+	lt := runLiveBurst(context.Background(), pool, tc.threadID, "turn-1", tc.msgID)
+	require.NoError(t, lt.err, "turn")
+	require.Equal(t, OutcomeCompleted, lt.outcome, "turn outcome")
 
-	if runnerInvocations.Load() != tc.expectInvocations {
-		t.Fatalf("invocations = %d, want %d", runnerInvocations.Load(), tc.expectInvocations)
-	}
+	require.Equal(t, tc.expectInvocations, runnerInvocations.Load(), "invocations")
 	if tc.verifyPromptsSeen {
 		promptsSeenMu.Lock()
 		seenCount := len(promptsSeen)
@@ -553,20 +495,15 @@ func runYieldTrapCase(t *testing.T, tc yieldTrapCase) {
 			secondPrompt = promptsSeen[1]
 		}
 		promptsSeenMu.Unlock()
-		if seenCount != int(tc.expectInvocations) || secondPrompt != tc.expectedSecondPrompt {
-			t.Errorf("prompts mismatch: count=%d second=%q", seenCount, secondPrompt)
-		}
+		assert.Equal(t, int(tc.expectInvocations), seenCount, "prompts count")
+		assert.Equal(t, tc.expectedSecondPrompt, secondPrompt, "second prompt")
 	}
 	deliveredMu.Lock()
 	finalText := deliveredText
 	deliveredMu.Unlock()
-	if finalText != tc.expectDeliveredText {
-		t.Errorf("delivered = %q, want %q", finalText, tc.expectDeliveredText)
-	}
+	assert.Equal(t, tc.expectDeliveredText, finalText, "delivered")
 	newMetric := testutil.ToFloat64(metrics.YieldTrapEventsTotal.WithLabelValues(tc.metricOutcome, tc.metricSignature, model))
-	if newMetric != initialMetric+1 {
-		t.Errorf("metric delta = %.0f, want 1", newMetric-initialMetric)
-	}
+	assert.Equal(t, initialMetric+1, newMetric, "metric delta = %.0f, want 1", newMetric-initialMetric)
 }
 
 func TestYieldTrap_Scenarios(t *testing.T) {
@@ -626,11 +563,11 @@ func TestWorker_DeliverFailureNotice_And_QuotaPause_Silent_TableDriven(t *testin
 			}
 
 			te.deliverFailureNotice("agy", "key", "fatal error", "stderr", "prefix", "test")
-			if tc.wantDelivery && deliveryCount == 0 {
-				t.Errorf("expected delivery for non-silent turn, got none")
+			if tc.wantDelivery {
+				assert.NotZero(t, deliveryCount, "expected delivery for non-silent turn")
 			}
-			if !tc.wantDelivery && deliveryCount > 0 {
-				t.Errorf("expected zero delivery for silent turn, got %d", deliveryCount)
+			if !tc.wantDelivery {
+				assert.Zero(t, deliveryCount, "expected zero delivery for silent turn")
 			}
 		})
 	}
@@ -691,9 +628,7 @@ func TestWorker_GlobalQuotaLockout_SilentAndDeliveryTarget_TableDriven(t *testin
 				Status:    db.StatusProcessing,
 				ChannelID: tc.channelID,
 			}
-			if err := store.InsertMessage(context.Background(), msg); err != nil {
-				t.Fatalf("InsertMessage failed: %v", err)
-			}
+			require.NoError(t, store.InsertMessage(context.Background(), msg), "InsertMessage failed")
 
 			var d *db.Dispatch
 			if tc.silent {
@@ -711,20 +646,16 @@ func TestWorker_GlobalQuotaLockout_SilentAndDeliveryTarget_TableDriven(t *testin
 				stopTyping:  func() {},
 			}
 
-			if !te.checkGlobalQuotaLockout("", pool.GetRuntimeConfig()) {
-				t.Fatal("checkGlobalQuotaLockout = false, want true while the global lockout is active")
-			}
+			require.True(t, te.checkGlobalQuotaLockout("", pool.GetRuntimeConfig()), "checkGlobalQuotaLockout = false, want true while the global lockout is active")
 
 			deliveredMu.Lock()
 			wasDelivered := deliveredTo != ""
-			gotTarget := deliveredTo
+			gotTarget, gotText := deliveredTo, deliveredText
 			deliveredMu.Unlock()
 
-			if wasDelivered != tc.wantDelivered {
-				t.Fatalf("wasDelivered = %v, want %v (text=%q)", wasDelivered, tc.wantDelivered, deliveredText)
-			}
-			if tc.wantDelivered && gotTarget != tc.wantTargetChan {
-				t.Fatalf("deliveredTo = %q, want %q", gotTarget, tc.wantTargetChan)
+			require.Equal(t, tc.wantDelivered, wasDelivered, "wasDelivered (text=%q)", gotText)
+			if tc.wantDelivered {
+				require.Equal(t, tc.wantTargetChan, gotTarget, "deliveredTo")
 			}
 		})
 	}
@@ -743,21 +674,25 @@ func assertCustomSessionDeliveryTelemetry(t *testing.T, tc customSessionTargetCa
 	t.Helper()
 	if tc.silent {
 		disp, err := store.GetDispatch(context.Background(), "d-silent")
-		if err != nil || disp == nil {
-			t.Fatalf("failed to get dispatch: %v", err)
-		}
-		if disp.DurationMs < 0 || disp.InputTokens != 60 || disp.OutputTokens != 30 || disp.ThinkingTokens != 6 || disp.CacheReadTokens != 3 || disp.TotalTokens != 99 {
-			t.Errorf("unexpected telemetry on dispatch: %+v", disp)
-		}
+		require.NoError(t, err, "failed to get dispatch")
+		require.NotNil(t, disp, "failed to get dispatch")
+		assert.GreaterOrEqual(t, disp.DurationMs, int64(0), "duration_ms on dispatch")
+		assert.Equal(t, 60, disp.InputTokens, "input_tokens on dispatch")
+		assert.Equal(t, 30, disp.OutputTokens, "output_tokens on dispatch")
+		assert.Equal(t, 6, disp.ThinkingTokens, "thinking_tokens on dispatch")
+		assert.Equal(t, 3, disp.CacheReadTokens, "cache_read_tokens on dispatch")
+		assert.Equal(t, 99, disp.TotalTokens, "total_tokens on dispatch")
 		return
 	}
 	m, err := store.GetMessage(context.Background(), "msg-succ")
-	if err != nil || m == nil {
-		t.Fatalf("failed to get message: %v", err)
-	}
-	if m.DurationMs < 0 || m.InputTokens != 60 || m.OutputTokens != 30 || m.ThinkingTokens != 6 || m.CacheReadTokens != 3 || m.TotalTokens != 99 {
-		t.Errorf("unexpected telemetry on message: %+v", m)
-	}
+	require.NoError(t, err, "failed to get message")
+	require.NotNil(t, m, "failed to get message")
+	assert.GreaterOrEqual(t, m.DurationMs, int64(0), "duration_ms on message")
+	assert.Equal(t, 60, m.InputTokens, "input_tokens on message")
+	assert.Equal(t, 30, m.OutputTokens, "output_tokens on message")
+	assert.Equal(t, 6, m.ThinkingTokens, "thinking_tokens on message")
+	assert.Equal(t, 3, m.CacheReadTokens, "cache_read_tokens on message")
+	assert.Equal(t, 99, m.TotalTokens, "total_tokens on message")
 }
 
 func runCustomSessionTargetCase(t *testing.T, tc customSessionTargetCase) {
@@ -778,16 +713,13 @@ func runCustomSessionTargetCase(t *testing.T, tc customSessionTargetCase) {
 		Status:    db.StatusProcessing,
 		ChannelID: tc.channelID,
 	}
-	if err := store.InsertMessage(context.Background(), msg); err != nil {
-		t.Fatalf("InsertMessage failed: %v", err)
-	}
+	require.NoError(t, store.InsertMessage(context.Background(), msg), "InsertMessage failed")
 
 	var d *db.Dispatch
 	if tc.silent {
 		d = &db.Dispatch{ID: "d-silent", Source: "webhook", Status: db.StatusProcessing}
-		if _, err := store.InsertDispatch(context.Background(), *d); err != nil {
-			t.Fatalf("InsertDispatch failed: %v", err)
-		}
+		_, err := store.InsertDispatch(context.Background(), *d)
+		require.NoError(t, err, "InsertDispatch failed")
 	}
 
 	te := &turnExecution{
@@ -818,14 +750,13 @@ func runCustomSessionTargetCase(t *testing.T, tc customSessionTargetCase) {
 		TotalTokens:     17,
 	}
 	ok, failReason := te.deliverSuccessAndFinalize(resp, accumulated, "test-model", 1, 1)
-	if !ok || failReason != "" {
-		t.Fatalf("deliverSuccessAndFinalize = (%v, %q), want (true, empty)", ok, failReason)
+	require.True(t, ok, "deliverSuccessAndFinalize ok")
+	require.Empty(t, failReason, "deliverSuccessAndFinalize failReason")
+	if tc.wantDelivered {
+		require.Equal(t, tc.wantTargetChan, deliveredTo, "deliveredTo")
 	}
-	if tc.wantDelivered && deliveredTo != tc.wantTargetChan {
-		t.Fatalf("deliveredTo = %q, want %q", deliveredTo, tc.wantTargetChan)
-	}
-	if !tc.wantDelivered && deliveredTo != "" {
-		t.Fatalf("deliveredTo = %q, want empty", deliveredTo)
+	if !tc.wantDelivered {
+		require.Empty(t, deliveredTo, "deliveredTo")
 	}
 
 	assertCustomSessionDeliveryTelemetry(t, tc, store)
@@ -941,9 +872,7 @@ func TestTurnExecution_InlineReplyOnNewerMessages(t *testing.T) {
 			store := testStore(t)
 			for i, m := range tc.stored {
 				m.CreatedAt = time.Now().UTC().Add(time.Duration(i) * time.Second)
-				if err := store.InsertMessage(context.Background(), m); err != nil {
-					t.Fatalf("InsertMessage failed: %v", err)
-				}
+				require.NoError(t, store.InsertMessage(context.Background(), m), "InsertMessage failed")
 			}
 			var gotReplyTo string
 			pool := New(config.NewFromData(&config.ConfigData{}), WorkerPoolConfig{
@@ -964,9 +893,7 @@ func TestTurnExecution_InlineReplyOnNewerMessages(t *testing.T) {
 				stopTyping:  func() {},
 			}
 			te.deliverDiscordSuccess("completed output", nil)
-			if gotReplyTo != tc.wantReply {
-				t.Errorf("gotReplyTo = %q, want %q", gotReplyTo, tc.wantReply)
-			}
+			assert.Equal(t, tc.wantReply, gotReplyTo, "gotReplyTo")
 		})
 	}
 }
@@ -1017,9 +944,7 @@ func TestTurnExecution_IsQuotaRetry(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.te.isQuotaRetry(); got != tc.want {
-				t.Errorf("isQuotaRetry() = %t, want %t", got, tc.want)
-			}
+			assert.Equal(t, tc.want, tc.te.isQuotaRetry(), "isQuotaRetry()")
 		})
 	}
 }
@@ -1049,9 +974,7 @@ func TestIsRateLimitError_ExtendedClaudeKeywords(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := isRateLimitError(tc.errDetail, tc.extraStrs...); got != tc.want {
-				t.Errorf("isRateLimitError(%q, %v) = %t, want %t", tc.errDetail, tc.extraStrs, got, tc.want)
-			}
+			assert.Equal(t, tc.want, isRateLimitError(tc.errDetail, tc.extraStrs...), "isRateLimitError(%q, %v)", tc.errDetail, tc.extraStrs)
 		})
 	}
 }
@@ -1139,9 +1062,7 @@ func TestShouldReplaceWithTranscriptError(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := shouldReplaceWithTranscriptError(tc.currentErr, tc.currentStderr, tc.transcriptErr); got != tc.want {
-				t.Errorf("shouldReplaceWithTranscriptError(%q, %q, %q) = %t, want %t", tc.currentErr, tc.currentStderr, tc.transcriptErr, got, tc.want)
-			}
+			assert.Equal(t, tc.want, shouldReplaceWithTranscriptError(tc.currentErr, tc.currentStderr, tc.transcriptErr), "shouldReplaceWithTranscriptError(%q, %q, %q)", tc.currentErr, tc.currentStderr, tc.transcriptErr)
 		})
 	}
 }
@@ -1188,13 +1109,9 @@ func TestTurnExecution_ResolveTurnOutcome_TranscriptGuard(t *testing.T) {
 			tempHome, tempData := t.TempDir(), t.TempDir()
 			sessMgr := session.New(tempHome, tempData)
 			sessDir := filepath.Join(tempData, "brain", sessID, ".system_generated", "logs")
-			if err := os.MkdirAll(sessDir, 0o755); err != nil {
-				t.Fatalf("MkdirAll failed: %v", err)
-			}
+			require.NoError(t, os.MkdirAll(sessDir, 0o755), "MkdirAll failed")
 			if tc.transcriptErr != "" {
-				if err := os.WriteFile(filepath.Join(sessDir, "transcript.jsonl"), []byte(fmt.Sprintf(`{"step_index":1,"source":"MODEL","type":"ERROR_MESSAGE","status":"ERROR","content":%q,"created_at":%q}`+"\n", tc.transcriptErr, time.Now().UTC().Format(time.RFC3339))), 0o644); err != nil {
-					t.Fatalf("WriteFile failed: %v", err)
-				}
+				require.NoError(t, os.WriteFile(filepath.Join(sessDir, "transcript.jsonl"), []byte(fmt.Sprintf(`{"step_index":1,"source":"MODEL","type":"ERROR_MESSAGE","status":"ERROR","content":%q,"created_at":%q}`+"\n", tc.transcriptErr, time.Now().UTC().Format(time.RFC3339))), 0o644), "WriteFile failed")
 			}
 			pool := New(config.NewFromData(&config.ConfigData{}), WorkerPoolConfig{
 				SessionManager: sessMgr,
@@ -1208,12 +1125,8 @@ func TestTurnExecution_ResolveTurnOutcome_TranscriptGuard(t *testing.T) {
 			}
 			turnRes := &runner.TurnResult{Stderr: tc.turnStderr}
 			outcome, stderr := te.resolveTurnOutcome(context.Background(), turnRes, tc.execErr)
-			if outcome.ErrorDetail != tc.wantOutcomeErrDetail {
-				t.Errorf("outcome.ErrorDetail = %q, want %q", outcome.ErrorDetail, tc.wantOutcomeErrDetail)
-			}
-			if stderr != tc.wantStderr {
-				t.Errorf("stderr = %q, want %q", stderr, tc.wantStderr)
-			}
+			assert.Equal(t, tc.wantOutcomeErrDetail, outcome.ErrorDetail, "outcome.ErrorDetail")
+			assert.Equal(t, tc.wantStderr, stderr, "stderr")
 		})
 	}
 }
@@ -1260,13 +1173,9 @@ func TestTurnExecution_EnrichFailureFromTranscript_TranscriptGuard(t *testing.T)
 			tempHome, tempData := t.TempDir(), t.TempDir()
 			sessMgr := session.New(tempHome, tempData)
 			sessDir := filepath.Join(tempData, "brain", sessID, ".system_generated", "logs")
-			if err := os.MkdirAll(sessDir, 0o755); err != nil {
-				t.Fatalf("MkdirAll failed: %v", err)
-			}
+			require.NoError(t, os.MkdirAll(sessDir, 0o755), "MkdirAll failed")
 			if tc.transcriptErr != "" {
-				if err := os.WriteFile(filepath.Join(sessDir, "transcript.jsonl"), []byte(fmt.Sprintf(`{"step_index":1,"source":"MODEL","type":"ERROR_MESSAGE","status":"ERROR","content":%q,"created_at":%q}`+"\n", tc.transcriptErr, time.Now().UTC().Format(time.RFC3339))), 0o644); err != nil {
-					t.Fatalf("WriteFile failed: %v", err)
-				}
+				require.NoError(t, os.WriteFile(filepath.Join(sessDir, "transcript.jsonl"), []byte(fmt.Sprintf(`{"step_index":1,"source":"MODEL","type":"ERROR_MESSAGE","status":"ERROR","content":%q,"created_at":%q}`+"\n", tc.transcriptErr, time.Now().UTC().Format(time.RFC3339))), 0o644), "WriteFile failed")
 			}
 			pool := New(config.NewFromData(&config.ConfigData{}), WorkerPoolConfig{
 				SessionManager: sessMgr,
@@ -1283,12 +1192,8 @@ func TestTurnExecution_EnrichFailureFromTranscript_TranscriptGuard(t *testing.T)
 				ErrorDetail: tc.initialErr,
 			}
 			gotErrDetail, gotStderr := te.enrichFailureFromTranscript(outcome, "", tc.initialStderr, false)
-			if gotErrDetail != tc.wantErrDetail {
-				t.Errorf("gotErrDetail = %q, want %q", gotErrDetail, tc.wantErrDetail)
-			}
-			if gotStderr != tc.wantStderr {
-				t.Errorf("gotStderr = %q, want %q", gotStderr, tc.wantStderr)
-			}
+			assert.Equal(t, tc.wantErrDetail, gotErrDetail, "gotErrDetail")
+			assert.Equal(t, tc.wantStderr, gotStderr, "gotStderr")
 		})
 	}
 }
@@ -1390,9 +1295,7 @@ func TestTurnExecution_DeliverDiscordSuccess_Retries(t *testing.T) {
 
 			te.deliverDiscordSuccess("final message", nil)
 
-			if got := int(attempts.Load()); got != tc.wantAttempts {
-				t.Fatalf("delivery attempts = %d, want %d", got, tc.wantAttempts)
-			}
+			require.Equal(t, tc.wantAttempts, int(attempts.Load()), "delivery attempts")
 		})
 	}
 }
@@ -1401,32 +1304,20 @@ func TestAttemptSummary_TelemetryWithTurnID(t *testing.T) {
 	t.Parallel()
 	s := AttemptSummary{TurnID: "turn-abc"}
 	telem := s.telemetry()
-	if len(telem) != 1 {
-		t.Fatalf("expected 1 telemetry entry, got %d", len(telem))
-	}
-	if telem[0].TurnID != "turn-abc" {
-		t.Errorf("telemetry turn_id = %q, want turn-abc", telem[0].TurnID)
-	}
+	require.Len(t, telem, 1, "expected 1 telemetry entry")
+	assert.Equal(t, "turn-abc", telem[0].TurnID, "telemetry turn_id")
 
 	sZero := AttemptSummary{}
-	if got := sZero.telemetry(); got != nil {
-		t.Errorf("expected nil telemetry for empty summary, got %v", got)
-	}
+	assert.Nil(t, sZero.telemetry(), "expected nil telemetry for empty summary")
 }
 
 func TestTurnExecution_TurnTelemetryWithTurnID(t *testing.T) {
 	t.Parallel()
 	te := &turnExecution{turnID: "turn-xyz"}
 	telem := te.turnTelemetry()
-	if len(telem) != 1 {
-		t.Fatalf("expected 1 telemetry entry, got %d", len(telem))
-	}
-	if telem[0].TurnID != "turn-xyz" {
-		t.Errorf("telemetry turn_id = %q, want turn-xyz", telem[0].TurnID)
-	}
+	require.Len(t, telem, 1, "expected 1 telemetry entry")
+	assert.Equal(t, "turn-xyz", telem[0].TurnID, "telemetry turn_id")
 
 	teEmpty := &turnExecution{}
-	if got := teEmpty.turnTelemetry(); got != nil {
-		t.Errorf("expected nil telemetry for empty turnExecution, got %v", got)
-	}
+	assert.Nil(t, teEmpty.turnTelemetry(), "expected nil telemetry for empty turnExecution")
 }
