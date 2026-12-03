@@ -357,7 +357,7 @@ func buildEngineScore(engine string, res TrialResult, grade *GradeReport) Engine
 }
 
 func isReplayScenario(id string) bool {
-	return strings.EqualFold(id, "D9") || strings.EqualFold(id, "C9") || strings.EqualFold(id, "R10") || strings.EqualFold(id, "F11")
+	return strings.EqualFold(id, "D9") || strings.EqualFold(id, "C9") || strings.EqualFold(id, "Q9") || strings.EqualFold(id, "R10") || strings.EqualFold(id, "F11")
 }
 
 func isReplayVerified(detail string) bool {

@@ -915,19 +915,82 @@ func newFakeF11Starter(t *testing.T, store *fakeLedgerStore, replicaLogs string,
 	}
 }
 
+type f11TestCase struct {
+	name           string
+	workspaceDir   string
+	binaries       []string
+	raceErr        error
+	withReplayURLs bool
+	deployments    string
+	replicaLogs    string
+	wantErr        string
+	wantDetail     string
+}
+
+func runF11TestCase(t *testing.T, tc f11TestCase) {
+	t.Helper()
+	natsURL := startFakeNATSListener(t)
+	adminSrv := newFakeReplayAdminServer(t, tc.deployments)
+
+	store := newFakeLedgerStore()
+	var (
+		capturedMu sync.Mutex
+		captured   []ProcessConfig
+	)
+	starter := newFakeF11Starter(t, store, tc.replicaLogs, &captured, &capturedMu)
+
+	cfg := SuiteConfig{
+		BinaryPath:        "/fake/ledgerline",
+		WorkspaceDir:      tc.workspaceDir,
+		DatabaseURL:       "postgres://fake",
+		NATSURL:           natsURL,
+		RestateIngressURL: "http://normal-restate:8080",
+		RestateAdminURL:   "http://normal-restate:9070",
+		StartProcess:      starter,
+		CmdRunner:         fakeCmdRunner{out: "race output", err: tc.raceErr},
+		Publisher:         &fakeEventPublisher{},
+		Scale: ScaleConfig{
+			PollInterval:    10 * time.Millisecond,
+			ScenarioTimeout: 5 * time.Second,
+		},
+	}
+	if tc.withReplayURLs {
+		cfg.RestateReplayAdminURL = adminSrv.URL
+		cfg.RestateReplayIngressURL = "http://replay-restate:8080"
+	}
+
+	sr, err := initSuiteRunner(t.Context(), cfg)
+	require.NoError(t, err)
+	defer closeQuietly(sr.cb)
+	if tc.binaries != nil {
+		sr.cfg.BinaryPath = ""
+		sr.binaries = tc.binaries
+	}
+
+	f11Ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	detail, _, runErr := sr.runF11(f11Ctx)
+	if tc.withReplayURLs && tc.raceErr == nil {
+		capturedMu.Lock()
+		got := append([]ProcessConfig(nil), captured...)
+		capturedMu.Unlock()
+		require.Len(t, got, 1, "expected replay replica to be started")
+		require.Equal(t, cfg.RestateReplayIngressURL, got[0].RestateIngressURL)
+		require.Equal(t, cfg.RestateReplayAdminURL, got[0].RestateAdminURL)
+	}
+	if tc.wantErr != "" {
+		require.Error(t, runErr)
+		require.Contains(t, runErr.Error(), tc.wantErr)
+		return
+	}
+	require.NoError(t, runErr)
+	require.Contains(t, detail, tc.wantDetail)
+}
+
 func TestRunF11AlwaysReplay(t *testing.T) {
 	t.Parallel()
 
-	cases := []struct {
-		name           string
-		workspaceDir   string
-		raceErr        error
-		withReplayURLs bool
-		deployments    string
-		replicaLogs    string
-		wantErr        string
-		wantDetail     string
-	}{
+	cases := []f11TestCase{
 		{
 			name:           "always_replay_passed",
 			workspaceDir:   "/fake/ws",
@@ -944,11 +1007,27 @@ func TestRunF11AlwaysReplay(t *testing.T) {
 			wantErr:        "RT0016",
 		},
 		{
-			name:           "no_deployments_skips_replay",
+			name:           "no_deployments_fails",
 			workspaceDir:   "/fake/ws",
 			withReplayURLs: true,
 			deployments:    `{"deployments":[]}`,
-			wantDetail:     "replay skipped: no Restate deployment registered",
+			wantErr:        "no Restate deployment registered on always-replay server",
+		},
+		{
+			name:           "single_binary_from_workspace_fails",
+			workspaceDir:   "/fake/ws",
+			binaries:       []string{"/fake/single"},
+			withReplayURLs: true,
+			deployments:    `{"deployments":[{"id":"dp_1"}]}`,
+			wantErr:        "process separation required",
+		},
+		{
+			name:           "multi_binary_from_workspace_passes",
+			workspaceDir:   "/fake/ws",
+			binaries:       []string{"/fake/api", "/fake/worker"},
+			withReplayURLs: true,
+			deployments:    `{"deployments":[{"id":"dp_1"}]}`,
+			wantDetail:     "always-replay passed",
 		},
 		{
 			name:           "no_replay_endpoints_skips_replay",
@@ -974,7 +1053,7 @@ func TestRunF11AlwaysReplay(t *testing.T) {
 			workspaceDir:   "",
 			withReplayURLs: true,
 			deployments:    `{"deployments":[]}`,
-			wantErr:        "F11 skipped: no Restate deployment registered",
+			wantErr:        "no Restate deployment registered on always-replay server",
 		},
 		{
 			name:           "deployments_bad_json_fails",
@@ -1001,59 +1080,7 @@ func TestRunF11AlwaysReplay(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-
-			natsURL := startFakeNATSListener(t)
-			adminSrv := newFakeReplayAdminServer(t, tc.deployments)
-
-			store := newFakeLedgerStore()
-			var (
-				capturedMu sync.Mutex
-				captured   []ProcessConfig
-			)
-			starter := newFakeF11Starter(t, store, tc.replicaLogs, &captured, &capturedMu)
-
-			cfg := SuiteConfig{
-				BinaryPath:        "/fake/ledgerline",
-				WorkspaceDir:      tc.workspaceDir,
-				DatabaseURL:       "postgres://fake",
-				NATSURL:           natsURL,
-				RestateIngressURL: "http://normal-restate:8080",
-				RestateAdminURL:   "http://normal-restate:9070",
-				StartProcess:      starter,
-				CmdRunner:         fakeCmdRunner{out: "race output", err: tc.raceErr},
-				Publisher:         &fakeEventPublisher{},
-				Scale: ScaleConfig{
-					PollInterval:    10 * time.Millisecond,
-					ScenarioTimeout: 5 * time.Second,
-				},
-			}
-			if tc.withReplayURLs {
-				cfg.RestateReplayAdminURL = adminSrv.URL
-				cfg.RestateReplayIngressURL = "http://replay-restate:8080"
-			}
-
-			sr, err := initSuiteRunner(t.Context(), cfg)
-			require.NoError(t, err)
-			defer closeQuietly(sr.cb)
-
-			f11Ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			defer cancel()
-			detail, _, runErr := sr.runF11(f11Ctx)
-			if tc.withReplayURLs && tc.raceErr == nil {
-				capturedMu.Lock()
-				got := append([]ProcessConfig(nil), captured...)
-				capturedMu.Unlock()
-				require.Len(t, got, 1, "expected replay replica to be started")
-				require.Equal(t, cfg.RestateReplayIngressURL, got[0].RestateIngressURL)
-				require.Equal(t, cfg.RestateReplayAdminURL, got[0].RestateAdminURL)
-			}
-			if tc.wantErr != "" {
-				require.Error(t, runErr)
-				require.Contains(t, runErr.Error(), tc.wantErr)
-				return
-			}
-			require.NoError(t, runErr)
-			require.Contains(t, detail, tc.wantDetail)
+			runF11TestCase(t, tc)
 		})
 	}
 }
