@@ -386,6 +386,7 @@ func TestBuildRouterService_RouteAttachPR(t *testing.T) {
 		{name: "new build runs on default runner", db: unmatched, req: store.AttachChunkPRRequest{Repo: "aerial", PRNumber: 7, Agent: "agent-alpha"}},
 		{name: "new build caller agent normalized", db: unmatched, req: store.AttachChunkPRRequest{Repo: "aerial", PRNumber: 7, Agent: " Agent-Alpha "}},
 		{name: "unknown chunk id falls through to standalone build", db: chunkIn("b-existing"), req: store.AttachChunkPRRequest{ChunkID: "c-missing", PRNumber: 7, Repo: "aerial"}},
+		{name: "standalone attach uses deterministic repo-pr key", db: unmatched, req: store.AttachChunkPRRequest{Repo: "azylman/aerial", PRNumber: 111}, wantBuildID: "build-pr-aerial-111"},
 		{name: "chunk lookup error propagates", db: &dbFixture{closed: true}, req: store.AttachChunkPRRequest{ChunkID: "c1", PRNumber: 7}, wantErr: true},
 		{name: "pr lookup error propagates", db: &dbFixture{closed: true}, req: store.AttachChunkPRRequest{Repo: "aerial", PRNumber: 7}, wantErr: true},
 	}

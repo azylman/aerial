@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	restate "github.com/restatedev/sdk-go"
@@ -234,6 +235,15 @@ func (s *BuildRouterService) RouteDispatchOutcome(ctx restate.Context, ev pubsub
 	return inv.RouteDispatchOutcome(ctx, route.BuildID, ev)
 }
 
+func standalonePRBuildRoute(req store.AttachChunkPRRequest) store.BuildRoute {
+	if req.ChunkID == "" {
+		if clean := strings.ToLower(strings.TrimSpace(model.CleanRepoName(req.Repo))); clean != "" && req.PRNumber > 0 {
+			return store.BuildRoute{BuildID: fmt.Sprintf("build-pr-%s-%d", clean, req.PRNumber)}
+		}
+	}
+	return store.BuildRoute{BuildID: buildplan.GenerateBuildID()}
+}
+
 // RouteAttachPR resolves the build and delegates PR attachment to the target Build.
 func (s *BuildRouterService) RouteAttachPR(ctx restate.Context, req store.AttachChunkPRRequest) (model.AttachChunkPRResponse, error) {
 	req.ChunkID = strings.TrimSpace(req.ChunkID)
@@ -245,13 +255,12 @@ func (s *BuildRouterService) RouteAttachPR(ctx restate.Context, req store.Attach
 	}
 
 	// A new standalone build runs on the canonical default Build runner
-	// while retaining req.Agent as the build owner.
-	newBuild := func() store.BuildRoute {
-		return store.BuildRoute{BuildID: buildplan.GenerateBuildID()}
-	}
+	// while retaining req.Agent as the build owner. Keying standalone attaches
+	// deterministically by repo#PR serializes concurrent check failures on the
+	// same Build Virtual Object so they converge on one standalone build.
 	route, err := build.RunJournaled(ctx, build.LabelRouteAttachPR, "resolve-attach-build-id", func(rc restate.RunContext) (store.BuildRoute, error) {
 		if s.store == nil {
-			return newBuild(), nil
+			return standalonePRBuildRoute(req), nil
 		}
 		if req.ChunkID != "" {
 			route, err := s.store.LookupChunkBuildID(rc, req.ChunkID)
@@ -271,7 +280,7 @@ func (s *BuildRouterService) RouteAttachPR(ctx restate.Context, req store.Attach
 				return store.BuildRoute{}, err
 			}
 		}
-		return newBuild(), nil
+		return standalonePRBuildRoute(req), nil
 	})
 	if err != nil {
 		return model.AttachChunkPRResponse{}, err
