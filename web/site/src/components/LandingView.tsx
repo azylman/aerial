@@ -117,7 +117,7 @@ export function LandingView() {
   return (
     <section className="landing-view" data-testid="landing-view">
       {/* Hero Section */}
-      <div className="hero-section" data-testid="landing-hero">
+      <div className="hero-section" id="intro" data-testid="landing-hero">
         <div className="hero-tag">
           <span>XVX-016 Gundam Aerial</span>
           <span>•</span>
@@ -149,7 +149,7 @@ export function LandingView() {
             GitHub Repository ↗
           </a>
           <a href="#/docs" className="btn-secondary" data-testid="hero-cta-handbook">
-            Read the Handbook →
+            Read the Docs →
           </a>
         </div>
       </div>
@@ -238,7 +238,7 @@ export function LandingView() {
       <div className="bottom-cta" data-testid="bottom-cta">
         <h2 className="bottom-cta-title">Ready to run it on your own cluster?</h2>
         <p className="bottom-cta-subtitle">
-          Bootstrap a self-hosted Kubernetes instance with one script, or explore the architecture handbook first.
+          Bootstrap a self-hosted Kubernetes instance with one script, or explore the architecture docs first.
         </p>
 
         <InstallPill
@@ -258,7 +258,7 @@ export function LandingView() {
             View on GitHub ↗
           </a>
           <a href="#/docs" className="btn-secondary" data-testid="bottom-cta-handbook">
-            Read the Handbook →
+            Read the Docs →
           </a>
         </div>
       </div>

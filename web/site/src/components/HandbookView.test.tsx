@@ -271,6 +271,10 @@ describe('HandbookView component', () => {
     expect(sidebar.querySelectorAll('.handbook-category-group')).toHaveLength(6);
     expect(sidebar.querySelectorAll('.handbook-nav-link')).toHaveLength(30);
 
+    const searchInput = screen.getByTestId('handbook-search-input');
+    expect(searchInput.getAttribute('placeholder')).toBe('Search docs topics...');
+    expect(searchInput.getAttribute('aria-label')).toBe('Search docs');
+
     expect(screen.queryByTestId('prev-page-btn')).toBeNull();
     const nextBtn = screen.getByTestId('next-page-btn');
     expect(nextBtn.getAttribute('href')).toBe('#/docs/getting-started/cluster-bootstrap');
@@ -500,6 +504,7 @@ describe('HandbookView component', () => {
     );
 
     const relatedNav = screen.getByTestId('handbook-related');
+    expect(relatedNav.getAttribute('aria-label')).toBe('Related docs pages');
     const withBadge = within(relatedNav).getByTestId(
       'related-link-getting-started-secrets-and-auth'
     );

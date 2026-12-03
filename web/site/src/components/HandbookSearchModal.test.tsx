@@ -109,13 +109,19 @@ describe('HandbookSearchModal', () => {
       <HandbookSearchModal isOpen={true} onClose={onClose} searchIndex={MOCK_INDEX} />,
     );
 
-    expect(screen.getByTestId('handbook-search-initial')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Search docs' })).toBeTruthy();
+    const initial = screen.getByTestId('handbook-search-initial');
+    expect(initial.textContent).toContain('30 Docs pages');
     const status = screen.getByTestId('handbook-search-status');
     expect(status.getAttribute('aria-live')).toBe('polite');
+    expect(status.textContent).toBe('Type to search across all Docs pages.');
 
     const input = screen.getByTestId('handbook-search-palette-input') as HTMLInputElement;
+    expect(input.getAttribute('placeholder')).toBe('Search Docs pages, commands, or concepts...');
+    expect(input.getAttribute('aria-label')).toBe('Search docs query');
     fireEvent.change(input, { target: { value: 'nonexistentxyz' } });
-    expect(screen.getByTestId('handbook-search-empty')).toBeTruthy();
+    const empty = screen.getByTestId('handbook-search-empty');
+    expect(empty.textContent).toContain('No matching Docs sections found.');
     expect(status.textContent).toContain('No results for "nonexistentxyz"');
 
     // Pressing Enter with zero results must not close or change hash
@@ -131,6 +137,7 @@ describe('HandbookSearchModal', () => {
     fireEvent.change(input, { target: { value: 'k3s' } });
     expect(status.textContent).toBe('2 results for "k3s"');
     const results = screen.getByTestId('handbook-search-results');
+    expect(results.getAttribute('aria-label')).toBe('Docs search results');
     expect(results.querySelectorAll('mark').length).toBeGreaterThan(0);
 
     fireEvent.change(input, { target: { value: 'Verify k3s Health' } });

@@ -2,7 +2,7 @@
 
 Aerial is a **self-hosted application platform**, **autonomous software factory**, and **AI agent** written in Go for Kubernetes (`k3s`). It runs out of the box on a single node and scales across multi-node clusters with specialized hardware roles (GPU inference, NVMe storage, and touch kiosks).
 
-> **Explore the Documentation**: Read the [Aerial Documentation and Handbook](https://azylman.github.io/aerial/#/docs) for the 30-page, 6-section Diátaxis handbook, interactive architecture diagrams, and operational specifications.
+> **Explore the Documentation**: Read the [Aerial Docs](https://azylman.github.io/aerial/#/docs) for the 30-page, 6-section Diátaxis documentation, interactive architecture diagrams, and operational specifications.
 
 Standard GitOps homelabs stop at cluster infrastructure, standalone coding orchestrators lack a deployment target, and chat assistants lack durable infrastructure. Aerial unifies all three into a closed loop so **your agent builds, ships, and operates stateful applications on your homelab autonomously**:
 

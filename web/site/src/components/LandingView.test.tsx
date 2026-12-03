@@ -24,9 +24,11 @@ describe('LandingView Component', () => {
   it('renders landing hero, spec-sheet pillar cards with capability rows, and all showcase sections', () => {
     render(<LandingView />);
 
+    expect(screen.getByTestId('landing-hero').id).toBe('intro');
     expect(screen.queryByTestId('hero-cta-quickstart')).toBeNull();
     const handbookCta = screen.getByTestId('hero-cta-handbook');
     expect(handbookCta.getAttribute('href')).toBe('#/docs');
+    expect(handbookCta.textContent).toBe('Read the Docs →');
     expect(screen.getByTestId('hero-cta-github')).toBeTruthy();
 
     const worksWithStrip = screen.getByTestId('works-with-strip');
@@ -39,12 +41,14 @@ describe('LandingView Component', () => {
     }
 
     const bottomCta = screen.getByTestId('bottom-cta');
+    expect(bottomCta.textContent).toContain('explore the architecture docs first.');
     const bottomGithub = within(bottomCta).getByTestId('bottom-cta-github');
     expect(bottomGithub.getAttribute('href')).toBe('https://github.com/azylman/aerial');
     expect(bottomGithub.getAttribute('target')).toBe('_blank');
     expect(bottomGithub.getAttribute('rel')).toBe('noopener noreferrer');
     const bottomHandbook = within(bottomCta).getByTestId('bottom-cta-handbook');
     expect(bottomHandbook.getAttribute('href')).toBe('#/docs');
+    expect(bottomHandbook.textContent).toBe('Read the Docs →');
     const pillarGrid = screen.getByTestId('pillar-cards');
     expect(PILLAR_CARDS).toHaveLength(3);
     for (const pillar of PILLAR_CARDS) {

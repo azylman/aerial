@@ -248,8 +248,8 @@ export function HandbookView({
             <input
               type="search"
               className="handbook-search-input"
-              placeholder="Search handbook topics..."
-              aria-label="Search handbook"
+              placeholder="Search docs topics..."
+              aria-label="Search docs"
               value={searchQuery}
               onChange={handleSearchChange}
               data-testid="handbook-search-input"
@@ -521,7 +521,7 @@ export function HandbookView({
           {displayPage.relatedPages && displayPage.relatedPages.length > 0 && (
             <nav
               className="handbook-related"
-              aria-label="Related handbook pages"
+              aria-label="Related docs pages"
               data-testid="handbook-related"
             >
               <div className="handbook-related-title">Related Pages</div>

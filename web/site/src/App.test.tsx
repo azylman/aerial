@@ -27,6 +27,7 @@ describe('parseRouteHash', () => {
 
   it('parses landing section hashes correctly', () => {
     const landingSections = [
+      'intro',
       'use-cases',
       'software-factory',
       'skill-refinement',
@@ -294,6 +295,14 @@ describe('App component', () => {
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     expect(scrollSpy).toHaveBeenCalledWith(0, 0);
+
+    scrollSpy.mockClear();
+    act(() => {
+      window.location.hash = '#/intro';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(scrollSpy).toHaveBeenCalledWith(0, 0);
+    expect(screen.getByTestId('nav-link-intro').classList.contains('active')).toBe(true);
   });
 
   it('navigates to handbook view and switches pages via hashchange', () => {
@@ -363,7 +372,7 @@ describe('App component', () => {
     expect(handbookLink.getAttribute('aria-current')).toBe('page');
 
     const footer = screen.getByRole('contentinfo');
-    const footerHandbook = within(footer).getByRole('link', { name: 'Handbook' });
+    const footerHandbook = within(footer).getByRole('link', { name: 'Docs' });
     expect(footerHandbook.getAttribute('href')).toBe('#/docs');
   });
 
@@ -413,7 +422,11 @@ describe('App component', () => {
 
       const subNav = screen.getByRole('navigation', { name: 'Overview sections' });
 
-      // Check all 7 section links exist in sub-bar in exact order and target real landing sections
+      // Check all 8 section links exist in sub-bar in exact order and target real landing sections
+      const introLink = within(subNav).getByTestId('nav-link-intro');
+      expect(introLink.getAttribute('href')).toBe('#/');
+      expect(introLink.classList.contains('active')).toBe(true);
+
       const useCasesLink = within(subNav).getByTestId('nav-link-use-cases');
       expect(useCasesLink.getAttribute('href')).toBe('#use-cases');
 
@@ -436,8 +449,9 @@ describe('App component', () => {
       expect(faqLink.getAttribute('href')).toBe('#faq');
 
       const sectionLinks = subNav.querySelectorAll<HTMLAnchorElement>('.subbar-tab');
-      expect(sectionLinks).toHaveLength(7);
+      expect(sectionLinks).toHaveLength(8);
       expect(Array.from(sectionLinks).map((link) => link.getAttribute('href'))).toEqual([
+        '#/',
         '#use-cases',
         '#comparison',
         '#software-factory',
@@ -447,7 +461,8 @@ describe('App component', () => {
         '#faq',
       ]);
       for (const link of sectionLinks) {
-        const targetId = link.getAttribute('href')?.replace(/^#/, '');
+        const href = link.getAttribute('href');
+        const targetId = href === '#/' ? 'intro' : href?.replace(/^#/, '');
         expect(targetId).toBeTruthy();
         expect(document.getElementById(targetId!)).toBeTruthy();
       }
@@ -569,11 +584,15 @@ describe('App component', () => {
       const nav = screen.getByRole('navigation', { name: 'Main Navigation' });
       const overviewLink = within(nav).getByRole('link', { name: 'Overview' });
       const subNav = screen.getByRole('navigation', { name: 'Overview sections' });
+      const introLink = within(subNav).getByTestId('nav-link-intro');
       const useCasesLink = within(subNav).getByTestId('nav-link-use-cases');
       const comparisonLink = within(subNav).getByTestId('nav-link-comparison');
       const rrsiLink = within(subNav).getByTestId('nav-link-rrsi');
       const securityLink = within(subNav).getByTestId('nav-link-security');
       const faqLink = within(subNav).getByTestId('nav-link-faq');
+
+      // Intro tab is active on initial load at y = 0
+      expect(introLink.classList.contains('active')).toBe(true);
 
       // Jump to FAQ via hash
       act(() => {
@@ -581,6 +600,7 @@ describe('App component', () => {
         window.dispatchEvent(new HashChangeEvent('hashchange'));
       });
       expect(faqLink.classList.contains('active')).toBe(true);
+      expect(introLink.classList.contains('active')).toBe(false);
       expect(overviewLink.classList.contains('active')).toBe(true);
 
       // Scroll up to Security
@@ -628,7 +648,7 @@ describe('App component', () => {
       expect(rrsiLink.classList.contains('active')).toBe(false);
       expect(window.location.hash).toBe('#comparison');
 
-      // Scroll up to top (above Use Cases) -> Overview becomes active again and clears hash
+      // Scroll up to top (above Use Cases) -> Intro & Overview become active again and clear hash
       sectionTops['use-cases'] = 500;
       sectionTops.comparison = 1000;
       sectionTops['software-factory'] = 1500;
@@ -639,6 +659,7 @@ describe('App component', () => {
       act(() => {
         window.dispatchEvent(new Event('scroll'));
       });
+      expect(introLink.classList.contains('active')).toBe(true);
       expect(overviewLink.classList.contains('active')).toBe(true);
       expect(comparisonLink.classList.contains('active')).toBe(false);
       expect(window.location.hash).toBe('');
@@ -647,12 +668,26 @@ describe('App component', () => {
       scrollIntoViewSpy.mockClear();
       fireEvent.click(faqLink);
       expect(faqLink.classList.contains('active')).toBe(true);
+      expect(introLink.classList.contains('active')).toBe(false);
       expect(scrollIntoViewSpy).toHaveBeenCalledWith(screen.getByTestId('section-faq'), { behavior: 'smooth' });
+
+      // Clicking Intro scrolls back to top and activates Intro
+      scrollToSpy.mockClear();
+      fireEvent.click(introLink);
+      expect(introLink.classList.contains('active')).toBe(true);
+      expect(faqLink.classList.contains('active')).toBe(false);
+      expect(scrollToSpy).toHaveBeenCalledWith(0, 0);
 
       // Clicking Overview scrolls back to top and activates Overview
       scrollToSpy.mockClear();
       fireEvent.click(overviewLink);
       expect(overviewLink.classList.contains('active')).toBe(true);
+      expect(introLink.classList.contains('active')).toBe(true);
+      expect(scrollToSpy).toHaveBeenCalledWith(0, 0);
+
+      // Clicking brand link and footer Overview link also scroll to top
+      scrollToSpy.mockClear();
+      fireEvent.click(screen.getByRole('link', { name: 'Aerial Home' }));
       expect(scrollToSpy).toHaveBeenCalledWith(0, 0);
 
       // Clicking Use Cases, Comparison, RRSI, and Security from landing activates them, and clicking while in docs view is a no-op until hashchange
@@ -675,6 +710,11 @@ describe('App component', () => {
       });
       expect(screen.getByTestId('handbook-view')).toBeTruthy();
       expect(screen.queryByRole('navigation', { name: 'Overview sections' })).toBeNull();
+
+      // Clicking brand link while on docs view hits the non-landing guard cleanly
+      scrollToSpy.mockClear();
+      fireEvent.click(screen.getByRole('link', { name: 'Aerial Home' }));
+      expect(scrollToSpy).not.toHaveBeenCalled();
     } finally {
       rectSpy.mockRestore();
       window.scrollTo = originalScrollTo;
@@ -689,11 +729,11 @@ describe('App component', () => {
   it('renders consistent 2-tab top bar and contextual 6-category handbook sub-bar on docs routes', () => {
     render(<App />);
 
-    // Landing route: 2 top tabs + 7 Overview sub-bar links
+    // Landing route: 2 top tabs + 8 Overview sub-bar links
     const mainNav = screen.getByRole('navigation', { name: 'Main Navigation' });
     expect(within(mainNav).getAllByRole('link').map((l) => l.textContent)).toEqual([
       'Overview',
-      'Handbook',
+      'Docs',
     ]);
     expect(within(mainNav).getByRole('link', { name: 'Overview' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('navigation', { name: 'Overview sections' })).toBeTruthy();
@@ -707,11 +747,11 @@ describe('App component', () => {
     // Top bar still has strictly 2 tabs
     expect(within(mainNav).getAllByRole('link').map((l) => l.textContent)).toEqual([
       'Overview',
-      'Handbook',
+      'Docs',
     ]);
 
     // Sub-bar switches to all 6 HANDBOOK_CATEGORIES tabs
-    const handbookSubNav = screen.getByRole('navigation', { name: 'Handbook sections' });
+    const handbookSubNav = screen.getByRole('navigation', { name: 'Docs sections' });
     const catLinks = handbookSubNav.querySelectorAll<HTMLAnchorElement>('.subbar-tab');
     expect(catLinks).toHaveLength(HANDBOOK_CATEGORIES.length);
 
@@ -732,40 +772,40 @@ describe('App component', () => {
     render(<App />);
 
     const searchBtn = screen.getByTestId('navbar-search-btn');
-    expect(searchBtn.getAttribute('aria-label')).toBe('Search handbook');
-    expect(screen.queryByRole('dialog', { name: 'Search handbook' })).toBeNull();
+    expect(searchBtn.getAttribute('aria-label')).toBe('Search docs');
+    expect(screen.queryByRole('dialog', { name: 'Search docs' })).toBeNull();
 
     // Open via navbar button
     fireEvent.click(searchBtn);
-    expect(screen.getByRole('dialog', { name: 'Search handbook' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Search docs' })).toBeTruthy();
 
     // Close via Cmd+K toggle
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
-    expect(screen.queryByRole('dialog', { name: 'Search handbook' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Search docs' })).toBeNull();
 
     // Open via Ctrl+K toggle
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
-    expect(screen.getByRole('dialog', { name: 'Search handbook' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Search docs' })).toBeTruthy();
 
     // Close via Escape
     fireEvent.keyDown(screen.getByTestId('handbook-search-dialog'), { key: 'Escape' });
-    expect(screen.queryByRole('dialog', { name: 'Search handbook' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Search docs' })).toBeNull();
 
     // "/" shortcut does NOT open when focused inside an input
     const tempInput = document.createElement('input');
     document.body.appendChild(tempInput);
     tempInput.focus();
     fireEvent.keyDown(tempInput, { key: '/' });
-    expect(screen.queryByRole('dialog', { name: 'Search handbook' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Search docs' })).toBeNull();
     tempInput.remove();
 
     // "/" shortcut opens when not in an editable element
     fireEvent.keyDown(window, { key: '/' });
-    expect(screen.getByRole('dialog', { name: 'Search handbook' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Search docs' })).toBeTruthy();
 
     // Closing via the close button closes the modal
     fireEvent.click(screen.getByTestId('handbook-search-close'));
-    expect(screen.queryByRole('dialog', { name: 'Search handbook' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Search docs' })).toBeNull();
   });
 
   it('shows Mac shortcut badge when running on macOS platform', () => {
