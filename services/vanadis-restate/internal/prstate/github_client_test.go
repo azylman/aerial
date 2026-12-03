@@ -226,8 +226,11 @@ func TestGitHubClientListOpenPRs(t *testing.T) {
 	}{
 		{
 			name: "lists open prs", repo: "azylman/aerial",
-			routes: map[string][]apiResponse{openPRsRoute: {{Status: 200, Body: `[{"number":7,"draft":true,"user":{"login":"dependabot[bot]"},"head":{"ref":"b7","sha":"h7"}}]`}}},
-			want:   []GitHubPR{{Number: 7, Draft: true, User: GitHubUser{Login: "dependabot[bot]"}, Head: GitHubPRRef{Ref: "b7", SHA: "h7"}}},
+			routes: map[string][]apiResponse{openPRsRoute: {{Status: 200, Body: `[{"number":7,"draft":true,"auto_merge":null,"user":{"login":"dependabot[bot]"},"head":{"ref":"b7","sha":"h7"}},{"number":8,"auto_merge":{"merge_method":"squash"},"user":{"login":"bot"},"head":{"ref":"b8","sha":"h8"}}]`}}},
+			want: []GitHubPR{
+				{Number: 7, Draft: true, AutoMerge: nil, User: GitHubUser{Login: "dependabot[bot]"}, Head: GitHubPRRef{Ref: "b7", SHA: "h7"}},
+				{Number: 8, AutoMerge: &GitHubAutoMerge{MergeMethod: "squash"}, User: GitHubUser{Login: "bot"}, Head: GitHubPRRef{Ref: "b8", SHA: "h8"}},
+			},
 		},
 		{name: "server error", repo: "azylman/aerial", routes: map[string][]apiResponse{openPRsRoute: {{Status: 503}}}, wantErrStatus: 503},
 		{name: "malformed body", repo: "azylman/aerial", routes: map[string][]apiResponse{openPRsRoute: {{Status: 200, Body: `{`}}}, wantErrStatus: 200},

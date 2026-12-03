@@ -89,9 +89,23 @@ func (f *fakeGitHub) RerunFailedJobs(_ context.Context, _ string, runID int64) *
 	return f.rerunErr
 }
 
-// openGitHubPR is one open PR by author on head sha.
+// openGitHubPR is one open auto-merge PR by author on head sha.
 func openGitHubPR(n int, author, sha string) GitHubPR {
-	return GitHubPR{Number: n, State: "open", Title: fmt.Sprintf("PR %d", n), User: GitHubUser{Login: author}, Head: GitHubPRRef{Ref: fmt.Sprintf("b%d", n), SHA: sha}}
+	return GitHubPR{
+		Number:    n,
+		State:     "open",
+		Title:     fmt.Sprintf("PR %d", n),
+		AutoMerge: &GitHubAutoMerge{MergeMethod: "squash"},
+		User:      GitHubUser{Login: author},
+		Head:      GitHubPRRef{Ref: fmt.Sprintf("b%d", n), SHA: sha},
+	}
+}
+
+// openGitHubManualPR is one open manual PR (without auto-merge) by author on head sha.
+func openGitHubManualPR(n int, author, sha string) GitHubPR {
+	pr := openGitHubPR(n, author, sha)
+	pr.AutoMerge = nil
+	return pr
 }
 
 func queueCheckStatusSent(repo string, pr int, branch, sha, pos string, seq uint64) sentPR {
@@ -564,25 +578,65 @@ func seedFencingRepoState(seed fencingSeed) *RepoState {
 	return st
 }
 
+type fencingCase struct {
+	name          string
+	seed          fencingSeed
+	routeFailure  string
+	autoUpdateEV  RepoEvent
+	mainPushAfter bool
+	gh            *fakeGitHub
+	wantUpdates   []BranchUpdate
+	wantFencedPR1 bool
+	wantFencedPR2 bool
+	wantSent      []sentPR
+}
+
+func runFencingTests(t *testing.T, tests []fencingCase) {
+	t.Helper()
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := NewMemRepoStore()
+			store.SaveRepo(seedFencingRepoState(tc.seed))
+
+			prs := &fakePRSender{}
+			h := testRepoHandlers(t, store, prs, nil).WithGitHub(tc.gh)
+
+			if tc.routeFailure != "" {
+				routeEv := SHAEvent{Repo: "azylman/aerial", SHA: tc.routeFailure, Handler: prwire.PRHandlerCheckFailed, Event: PREvent{Event: "check_failed"}}
+				_, rerr := h.RouteBySHA(context.Background(), SHAKindCheckRun, routeEv)
+				require.NoError(t, rerr)
+			}
+
+			out, err := h.HandleAutoUpdate(context.Background(), tc.autoUpdateEV)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantUpdates, out.Updates)
+
+			if tc.mainPushAfter {
+				perr := h.HandleMainPush(context.Background(), RepoEvent{Repo: "azylman/aerial", MainSHA: tc.autoUpdateEV.MainSHA})
+				require.NoError(t, perr)
+			}
+
+			require.Equal(t, tc.wantSent, prs.calls)
+
+			finalST, lerr := store.LoadRepo("azylman/aerial")
+			require.NoError(t, lerr)
+			require.Equal(t, tc.wantFencedPR1, finalST.WasPRUpdatedForMain(1), "PR 1 fence")
+			require.Equal(t, tc.wantFencedPR2, finalST.WasPRUpdatedForMain(2), "PR 2 fence")
+		})
+	}
+}
+
 func TestRepoHandlersHandleAutoUpdate_Fencing(t *testing.T) {
 	t.Parallel()
 	defaultPolicy := &AutoUpdatePolicy{Authors: []string{"bot"}, DefaultOwner: true}
 	pr1 := openGitHubPR(1, "bot", "h1")
+	pr1Manual := openGitHubManualPR(1, "bot", "h1")
 	pr2 := openGitHubPR(2, "bot", "h2")
+	pr3 := openGitHubPR(3, "bot", "h3")
 	prsTwo := []GitHubPR{pr1, pr2}
 
-	tests := []struct {
-		name          string
-		seed          fencingSeed
-		routeFailure  string
-		autoUpdateEV  RepoEvent
-		mainPushAfter bool
-		gh            *fakeGitHub
-		wantUpdates   []BranchUpdate
-		wantFencedPR1 bool
-		wantFencedPR2 bool
-		wantSent      []sentPR
-	}{
+	tests := []fencingCase{
 		{
 			name:          "fenced pr1 prevents pr2 auto update while checks pending",
 			seed:          fencingSeed{mainSHA: "m1", updatedPRs: []int{1}},
@@ -673,38 +727,37 @@ func TestRepoHandlersHandleAutoUpdate_Fencing(t *testing.T) {
 				queueCheckStatusSent("azylman/aerial", 1, "b1", "h1", "2/2", 2),
 			},
 		},
+		{
+			name:          "fenced manual pr1 clears fence and allows pr2 to update and take fence",
+			seed:          fencingSeed{mainSHA: "m1", updatedPRs: []int{1}},
+			autoUpdateEV:  RepoEvent{Repo: "azylman/aerial", PRNumber: 2, HeadSHA: "h2", CheckName: "ci-gate", AutoUpdate: defaultPolicy},
+			gh:            &fakeGitHub{prs: []GitHubPR{pr1Manual, pr2}, blocked: map[string]bool{"h1": true}, updates: map[int]updateResult{2: {outcome: UpdateBranchUpdated}}},
+			wantUpdates:   []BranchUpdate{{PRNumber: 2, HeadSHA: "h2", Outcome: UpdateBranchUpdated}},
+			wantFencedPR2: true,
+		},
+		{
+			name:          "unfenced manual pr1 updates without acquiring fence or merge queue slot",
+			seed:          fencingSeed{mainSHA: "m1"},
+			autoUpdateEV:  RepoEvent{Repo: "azylman/aerial", MainSHA: "m2", AutoUpdate: defaultPolicy},
+			gh:            &fakeGitHub{prs: []GitHubPR{pr1Manual, pr2, pr3}, updates: map[int]updateResult{1: {outcome: UpdateBranchUpdated}, 2: {outcome: UpdateBranchUpdated}}},
+			wantUpdates:   []BranchUpdate{{PRNumber: 1, HeadSHA: "h1", Outcome: UpdateBranchUpdated}, {PRNumber: 2, HeadSHA: "h2", Outcome: UpdateBranchUpdated}},
+			wantFencedPR2: true,
+			wantSent: []sentPR{
+				queueCheckStatusSent("azylman/aerial", 2, "b2", "h2", "1/2", 1),
+				queueCheckStatusSent("azylman/aerial", 3, "b3", "h3", "2/2", 2),
+			},
+		},
+		{
+			name:          "conflicting manual pr1 forwards branch conflict without blocking pr2",
+			seed:          fencingSeed{mainSHA: "m1"},
+			autoUpdateEV:  RepoEvent{Repo: "azylman/aerial", MainSHA: "m2", AutoUpdate: defaultPolicy},
+			gh:            &fakeGitHub{prs: []GitHubPR{pr1Manual, pr2}, updates: map[int]updateResult{1: {outcome: UpdateBranchConflict}, 2: {outcome: UpdateBranchUpdated}}},
+			wantUpdates:   []BranchUpdate{{PRNumber: 1, HeadSHA: "h1", Outcome: UpdateBranchConflict}, {PRNumber: 2, HeadSHA: "h2", Outcome: UpdateBranchUpdated}},
+			wantFencedPR2: true,
+			wantSent: []sentPR{
+				{handler: prwire.PRHandlerBranchConflict, ev: PREvent{Event: "branch_conflict", Repo: "azylman/aerial", PRNumber: 1, HeadSHA: "h1", Branch: "b1", Title: "PR 1"}},
+			},
+		},
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			store := NewMemRepoStore()
-			st := seedFencingRepoState(tc.seed)
-			store.SaveRepo(st)
-
-			prs := &fakePRSender{}
-			h := testRepoHandlers(t, store, prs, nil).WithGitHub(tc.gh)
-
-			if tc.routeFailure != "" {
-				routeEv := SHAEvent{Repo: "azylman/aerial", SHA: tc.routeFailure, Handler: prwire.PRHandlerCheckFailed, Event: PREvent{Event: "check_failed"}}
-				_, rerr := h.RouteBySHA(context.Background(), SHAKindCheckRun, routeEv)
-				require.NoError(t, rerr)
-			}
-
-			out, err := h.HandleAutoUpdate(context.Background(), tc.autoUpdateEV)
-			require.NoError(t, err)
-			require.Equal(t, tc.wantUpdates, out.Updates)
-
-			if tc.mainPushAfter {
-				perr := h.HandleMainPush(context.Background(), RepoEvent{Repo: "azylman/aerial", MainSHA: tc.autoUpdateEV.MainSHA})
-				require.NoError(t, perr)
-			}
-
-			require.Equal(t, tc.wantSent, prs.calls)
-
-			finalST, lerr := store.LoadRepo("azylman/aerial")
-			require.NoError(t, lerr)
-			require.Equal(t, tc.wantFencedPR1, finalST.WasPRUpdatedForMain(1), "PR 1 fence")
-			require.Equal(t, tc.wantFencedPR2, finalST.WasPRUpdatedForMain(2), "PR 2 fence")
-		})
-	}
+	runFencingTests(t, tests)
 }
