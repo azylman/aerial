@@ -277,11 +277,11 @@ func TestConsumer_DualLineRenderAndSinkRepost(t *testing.T) {
 		t.Fatalf("UpsertCard failed: %v", err)
 	}
 
-	raw, err := json.Marshal(CardSyncPoke{CardKey: "build:b1"})
+	raw, err := json.Marshal(cardwire.CardSyncPoke{CardKey: "build:b1"})
 	if err != nil {
 		t.Fatalf("marshal poke: %v", err)
 	}
-	msg := &fakeMsg{data: raw, subject: CardSyncSubject("aerial", "build:b1")}
+	msg := &fakeMsg{data: raw, subject: cardwire.CardSyncSubject("aerial", "build:b1")}
 	if handleErr := consumer.handleMessage(ctx, msg); handleErr != nil {
 		t.Fatalf("handleMessage create failed: %v", handleErr)
 	}
@@ -302,7 +302,7 @@ func TestConsumer_DualLineRenderAndSinkRepost(t *testing.T) {
 	if _, sinkErr := store.RequestSink(ctx, "build:b1"); sinkErr != nil {
 		t.Fatalf("RequestSink failed: %v", sinkErr)
 	}
-	msg2 := &fakeMsg{data: raw, subject: CardSyncSubject("aerial", "build:b1")}
+	msg2 := &fakeMsg{data: raw, subject: cardwire.CardSyncSubject("aerial", "build:b1")}
 	if handleErr := consumer.handleMessage(ctx, msg2); handleErr != nil {
 		t.Fatalf("handleMessage sink repost failed: %v", handleErr)
 	}
@@ -352,7 +352,7 @@ func TestConsumer_429RateLimitAnd404Recovery(t *testing.T) {
 		t.Fatalf("UpsertCard failed: %v", err)
 	}
 
-	raw, err := json.Marshal(CardSyncPoke{CardKey: "turn:errtest"})
+	raw, err := json.Marshal(cardwire.CardSyncPoke{CardKey: "turn:errtest"})
 	if err != nil {
 		t.Fatalf("marshal poke: %v", err)
 	}
@@ -364,7 +364,7 @@ func TestConsumer_429RateLimitAnd404Recovery(t *testing.T) {
 			Message:  &discordgo.APIErrorMessage{Code: discordUnknownMsgID, Message: "Unknown Message"},
 		},
 	}
-	msg404 := &fakeMsg{data: raw, subject: CardSyncSubject("aerial", "turn:errtest")}
+	msg404 := &fakeMsg{data: raw, subject: cardwire.CardSyncSubject("aerial", "turn:errtest")}
 	if handleErr := consumer.handleMessage(ctx, msg404); handleErr != nil {
 		t.Fatalf("handleMessage 404 recovery failed: %v", handleErr)
 	}
@@ -392,7 +392,7 @@ func TestConsumer_429RateLimitAnd404Recovery(t *testing.T) {
 			Response: &http.Response{StatusCode: http.StatusBadRequest},
 		},
 	}
-	msg400 := &fakeMsg{data: raw, subject: CardSyncSubject("aerial", "turn:errtest")}
+	msg400 := &fakeMsg{data: raw, subject: cardwire.CardSyncSubject("aerial", "turn:errtest")}
 	if err := consumer.handleMessage(ctx, msg400); err != nil {
 		t.Fatalf("handleMessage 400 failed: %v", err)
 	}
@@ -402,7 +402,7 @@ func TestConsumer_429RateLimitAnd404Recovery(t *testing.T) {
 
 	// 4. Generic network error -> retryable NakWithDelay.
 	disc.editErrs = []error{errors.New("connection reset by peer")}
-	msgNet := &fakeMsg{data: raw, subject: CardSyncSubject("aerial", "turn:errtest")}
+	msgNet := &fakeMsg{data: raw, subject: cardwire.CardSyncSubject("aerial", "turn:errtest")}
 	if err := consumer.handleMessage(ctx, msgNet); err != nil {
 		t.Fatalf("handleMessage network err failed: %v", err)
 	}
@@ -610,7 +610,7 @@ func TestConsumer_LifecycleAndTerminalCases(t *testing.T) {
 	recBus.mu.Lock()
 	subCount, gotSubj, gotDur := recBus.subCount, recBus.lastSubject, recBus.lastDurable
 	recBus.mu.Unlock()
-	wantWildcard := CardSyncWildcard("aerial")
+	wantWildcard := cardwire.CardSyncWildcard("aerial")
 	wantDurable := ConsumerNameForAgent("aerial")
 	if subCount != 1 || gotSubj != wantWildcard || gotDur != wantDurable {
 		t.Fatalf("subscribe = (count=%d, subj=%q, durable=%q), want (1, %q, %q)", subCount, gotSubj, gotDur, wantWildcard, wantDurable)
@@ -623,7 +623,7 @@ func TestConsumer_LifecycleAndTerminalCases(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("UpsertCard failed: %v", err)
 	}
-	if err := recBus.Publish(ctx, CardSyncSubject("aerial", "turn:live"), "", CardSyncPoke{CardKey: "turn:live"}); err != nil {
+	if err := recBus.Publish(ctx, cardwire.CardSyncSubject("aerial", "turn:live"), "", cardwire.CardSyncPoke{CardKey: "turn:live"}); err != nil {
 		t.Fatalf("Publish failed: %v", err)
 	}
 	select {
@@ -704,7 +704,7 @@ func TestConsumer_EditHappyPath5xxAndClosedDB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UpsertCard failed: %v", err)
 	}
-	raw, err := json.Marshal(CardSyncPoke{CardKey: "turn:edit"})
+	raw, err := json.Marshal(cardwire.CardSyncPoke{CardKey: "turn:edit"})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
@@ -895,11 +895,11 @@ func TestConsumer_RealDiscordSession429ReturnsPromptlyWithNakDelay(t *testing.T)
 	}); upsertErr != nil {
 		t.Fatalf("UpsertCard failed: %v", upsertErr)
 	}
-	raw, err := json.Marshal(CardSyncPoke{CardKey: "turn:rl"})
+	raw, err := json.Marshal(cardwire.CardSyncPoke{CardKey: "turn:rl"})
 	if err != nil {
 		t.Fatalf("marshal poke: %v", err)
 	}
-	msg := &fakeMsg{data: raw, subject: CardSyncSubject("aerial", "turn:rl")}
+	msg := &fakeMsg{data: raw, subject: cardwire.CardSyncSubject("aerial", "turn:rl")}
 	start := time.Now()
 	if handleErr := consumer.handleMessage(ctx, msg); handleErr != nil {
 		t.Fatalf("handleMessage failed: %v", handleErr)
@@ -949,7 +949,7 @@ func TestConsumer_RepostDelete404AndSendError(t *testing.T) {
 		t.Fatalf("RequestSink failed: %v", err)
 	}
 
-	raw, err := json.Marshal(CardSyncPoke{CardKey: "turn:repost404"})
+	raw, err := json.Marshal(cardwire.CardSyncPoke{CardKey: "turn:repost404"})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
@@ -1251,10 +1251,10 @@ func TestConsumer_MultiAgentIsolation(t *testing.T) {
 		t.Fatalf("UpsertCard normalized agent stored %q, want miorine", recMiorine.Agent)
 	}
 
-	if err = memBus.Publish(ctx, CardSyncSubject(recAerial.Agent, recAerial.CardKey), "", CardSyncPoke{CardKey: recAerial.CardKey, Agent: recAerial.Agent}); err != nil {
+	if err = memBus.Publish(ctx, cardwire.CardSyncSubject(recAerial.Agent, recAerial.CardKey), "", cardwire.CardSyncPoke{CardKey: recAerial.CardKey, Agent: recAerial.Agent}); err != nil {
 		t.Fatalf("Publish(aerial): %v", err)
 	}
-	if err = memBus.Publish(ctx, CardSyncSubject(recMiorine.Agent, recMiorine.CardKey), "", CardSyncPoke{CardKey: recMiorine.CardKey, Agent: recMiorine.Agent}); err != nil {
+	if err = memBus.Publish(ctx, cardwire.CardSyncSubject(recMiorine.Agent, recMiorine.CardKey), "", cardwire.CardSyncPoke{CardKey: recMiorine.CardKey, Agent: recMiorine.Agent}); err != nil {
 		t.Fatalf("Publish(miorine): %v", err)
 	}
 
@@ -1308,11 +1308,11 @@ func TestConsumer_AgentMismatchAck(t *testing.T) {
 		t.Fatalf("UpsertCard: %v", err)
 	}
 
-	raw, err := json.Marshal(CardSyncPoke{CardKey: "turn:mismatch-miorine", Agent: "miorine"})
+	raw, err := json.Marshal(cardwire.CardSyncPoke{CardKey: "turn:mismatch-miorine", Agent: "miorine"})
 	if err != nil {
 		t.Fatalf("marshal mismatch: %v", err)
 	}
-	msg := &fakeMsg{data: raw, subject: CardSyncSubject("aerial", "turn:mismatch-miorine")}
+	msg := &fakeMsg{data: raw, subject: cardwire.CardSyncSubject("aerial", "turn:mismatch-miorine")}
 	if err = consAerial.handleMessage(ctx, msg); err != nil {
 		t.Fatalf("handleMessage mismatch: %v", err)
 	}
@@ -1436,11 +1436,11 @@ func TestConsumer_ApplicationEmojiInjectionAnd429Fallback(t *testing.T) {
 				t.Fatalf("UpsertCard failed: %v", upsertErr)
 			}
 
-			raw, err := json.Marshal(CardSyncPoke{CardKey: cardKey, Agent: "aerial"})
+			raw, err := json.Marshal(cardwire.CardSyncPoke{CardKey: cardKey, Agent: "aerial"})
 			if err != nil {
 				t.Fatalf("marshal poke: %v", err)
 			}
-			msg := &fakeMsg{data: raw, subject: CardSyncSubject("aerial", cardKey)}
+			msg := &fakeMsg{data: raw, subject: cardwire.CardSyncSubject("aerial", cardKey)}
 			start := time.Now()
 			if handleErr := consumer.handleMessage(ctx, msg); handleErr != nil {
 				t.Fatalf("handleMessage failed: %v", handleErr)

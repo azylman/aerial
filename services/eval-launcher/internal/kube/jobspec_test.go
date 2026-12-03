@@ -2,9 +2,9 @@ package kube_test
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/azylman/aerial/services/eval-launcher/internal/kube"
@@ -40,74 +40,48 @@ func TestBuildEvalJob_MetadataAndPodSecurity(t *testing.T) {
 	t.Parallel()
 
 	job, err := kube.BuildEvalJob(testTemplateConfig(), claudeGraderRequest())
-	if err != nil {
-		t.Fatalf("BuildEvalJob() error: %v", err)
-	}
-	if job.Name != "eval-pulse-claude-01" || job.Namespace != "aerial" {
-		t.Fatalf("job metadata = %s/%s, want aerial/eval-pulse-claude-01", job.Namespace, job.Name)
-	}
-	if job.Spec.BackoffLimit == nil || *job.Spec.BackoffLimit != 0 {
-		t.Fatalf("BackoffLimit = %v, want 0", job.Spec.BackoffLimit)
-	}
-	if job.Spec.TTLSecondsAfterFinished == nil || *job.Spec.TTLSecondsAfterFinished != 3600 {
-		t.Fatalf("TTLSecondsAfterFinished = %v, want 3600", job.Spec.TTLSecondsAfterFinished)
-	}
+	require.NoError(t, err, "BuildEvalJob()")
+	require.Equal(t, "eval-pulse-claude-01", job.Name, "job name")
+	require.Equal(t, "aerial", job.Namespace, "job namespace")
+	require.NotNil(t, job.Spec.BackoffLimit, "BackoffLimit")
+	require.Equal(t, int32(0), *job.Spec.BackoffLimit, "BackoffLimit")
+	require.NotNil(t, job.Spec.TTLSecondsAfterFinished, "TTLSecondsAfterFinished")
+	require.Equal(t, int32(3600), *job.Spec.TTLSecondsAfterFinished, "TTLSecondsAfterFinished")
 
 	podSpec := job.Spec.Template.Spec
-	if podSpec.ServiceAccountName != "eval-runner" {
-		t.Fatalf("ServiceAccountName = %q, want eval-runner", podSpec.ServiceAccountName)
-	}
-	if podSpec.AutomountServiceAccountToken == nil || *podSpec.AutomountServiceAccountToken {
-		t.Fatalf("AutomountServiceAccountToken = %v, want false", podSpec.AutomountServiceAccountToken)
-	}
-	if podSpec.SecurityContext == nil {
-		t.Fatalf("PodSecurityContext = nil, want non-nil")
-	}
-	if podSpec.SecurityContext.RunAsUser == nil || *podSpec.SecurityContext.RunAsUser != 1000 {
-		t.Fatalf("RunAsUser = %v, want 1000", podSpec.SecurityContext.RunAsUser)
-	}
-	if podSpec.SecurityContext.RunAsGroup == nil || *podSpec.SecurityContext.RunAsGroup != 1000 {
-		t.Fatalf("RunAsGroup = %v, want 1000", podSpec.SecurityContext.RunAsGroup)
-	}
-	if podSpec.SecurityContext.FSGroup == nil || *podSpec.SecurityContext.FSGroup != 1000 {
-		t.Fatalf("FSGroup = %v, want 1000", podSpec.SecurityContext.FSGroup)
-	}
-	if podSpec.NodeSelector["kubernetes.io/hostname"] != "control-plane-gpu" {
-		t.Fatalf("NodeSelector = %v, want control-plane-gpu", podSpec.NodeSelector)
-	}
+	require.Equal(t, "eval-runner", podSpec.ServiceAccountName, "ServiceAccountName")
+	require.NotNil(t, podSpec.AutomountServiceAccountToken, "AutomountServiceAccountToken")
+	require.False(t, *podSpec.AutomountServiceAccountToken, "AutomountServiceAccountToken")
+	require.NotNil(t, podSpec.SecurityContext, "PodSecurityContext")
+	require.NotNil(t, podSpec.SecurityContext.RunAsUser, "RunAsUser")
+	require.Equal(t, int64(1000), *podSpec.SecurityContext.RunAsUser, "RunAsUser")
+	require.NotNil(t, podSpec.SecurityContext.RunAsGroup, "RunAsGroup")
+	require.Equal(t, int64(1000), *podSpec.SecurityContext.RunAsGroup, "RunAsGroup")
+	require.NotNil(t, podSpec.SecurityContext.FSGroup, "FSGroup")
+	require.Equal(t, int64(1000), *podSpec.SecurityContext.FSGroup, "FSGroup")
+	require.Equal(t, "control-plane-gpu", podSpec.NodeSelector["kubernetes.io/hostname"], "NodeSelector = %v", podSpec.NodeSelector)
 }
 
 func TestBuildEvalJob_SidecarsAndInitContainers(t *testing.T) {
 	t.Parallel()
 
 	job, err := kube.BuildEvalJob(testTemplateConfig(), claudeGraderRequest())
-	if err != nil {
-		t.Fatalf("BuildEvalJob() error: %v", err)
-	}
+	require.NoError(t, err, "BuildEvalJob()")
 
 	inits := job.Spec.Template.Spec.InitContainers
-	if len(inits) != 6 {
-		t.Fatalf("len(InitContainers) = %d, want 6", len(inits))
-	}
-	if inits[0].Name != "init-artifacts-dir" || inits[0].RestartPolicy != nil {
-		t.Fatalf("init[0] = %s (restart=%v), want one-shot init-artifacts-dir", inits[0].Name, inits[0].RestartPolicy)
-	}
-	if inits[0].SecurityContext == nil || inits[0].SecurityContext.RunAsUser == nil || *inits[0].SecurityContext.RunAsUser != 0 {
-		t.Fatalf("init-artifacts-dir must run as uid 0 to chown hostPath, got %+v", inits[0].SecurityContext)
-	}
-	if inits[1].Name != "git-sync-aerial" || inits[1].RestartPolicy != nil {
-		t.Fatalf("init[1] = %s (restart=%v), want one-shot git-sync-aerial", inits[1].Name, inits[1].RestartPolicy)
-	}
-	if !slices.Contains(inits[1].Args, "--ref=main") {
-		t.Fatalf("git-sync-aerial Args = %v, want --ref=main for empty GitRef", inits[1].Args)
-	}
+	require.Len(t, inits, 6, "InitContainers")
+	require.Equal(t, "init-artifacts-dir", inits[0].Name, "init[0] name")
+	require.Nil(t, inits[0].RestartPolicy, "init[0] must be one-shot")
+	require.NotNil(t, inits[0].SecurityContext, "init-artifacts-dir must run as uid 0 to chown hostPath")
+	require.NotNil(t, inits[0].SecurityContext.RunAsUser, "init-artifacts-dir must run as uid 0 to chown hostPath")
+	require.Equal(t, int64(0), *inits[0].SecurityContext.RunAsUser, "init-artifacts-dir must run as uid 0 to chown hostPath")
+	require.Equal(t, "git-sync-aerial", inits[1].Name, "init[1] name")
+	require.Nil(t, inits[1].RestartPolicy, "init[1] must be one-shot")
+	require.Contains(t, inits[1].Args, "--ref=main", "git-sync-aerial Args for empty GitRef")
 	for _, c := range inits[2:] {
-		if c.RestartPolicy == nil || *c.RestartPolicy != corev1.ContainerRestartPolicyAlways {
-			t.Fatalf("sidecar %s RestartPolicy = %v, want Always", c.Name, c.RestartPolicy)
-		}
-		if c.StartupProbe == nil {
-			t.Fatalf("sidecar %s missing StartupProbe", c.Name)
-		}
+		require.NotNil(t, c.RestartPolicy, "sidecar %s RestartPolicy", c.Name)
+		require.Equal(t, corev1.ContainerRestartPolicyAlways, *c.RestartPolicy, "sidecar %s RestartPolicy", c.Name)
+		require.NotNil(t, c.StartupProbe, "sidecar %s missing StartupProbe", c.Name)
 	}
 
 	assertGitSyncRef(t, "eval/round-1", "--ref=eval/round-1")
@@ -119,60 +93,43 @@ func assertGitSyncRef(t *testing.T, gitRef, wantArg string) {
 	req := claudeGraderRequest()
 	req.GitRef = gitRef
 	gotJob, err := kube.BuildEvalJob(testTemplateConfig(), req)
-	if err != nil {
-		t.Fatalf("BuildEvalJob(%q) error: %v", gitRef, err)
-	}
+	require.NoError(t, err, "BuildEvalJob(%q)", gitRef)
 	gitSync := gotJob.Spec.Template.Spec.InitContainers[1]
-	if !slices.Contains(gitSync.Args, wantArg) {
-		t.Fatalf("git-sync-aerial Args = %v, want %q", gitSync.Args, wantArg)
-	}
+	require.Contains(t, gitSync.Args, wantArg, "git-sync-aerial Args")
 }
 
 func TestBuildEvalJob_ClaudeAuthAndGrader(t *testing.T) {
 	t.Parallel()
 
 	job, err := kube.BuildEvalJob(testTemplateConfig(), claudeGraderRequest())
-	if err != nil {
-		t.Fatalf("BuildEvalJob() error: %v", err)
-	}
+	require.NoError(t, err, "BuildEvalJob()")
 
 	podSpec := job.Spec.Template.Spec
 	runner := podSpec.Containers[0]
-	if runner.SecurityContext == nil || runner.SecurityContext.Privileged == nil || !*runner.SecurityContext.Privileged {
-		t.Fatalf("runner must be privileged for bubblewrap")
-	}
+	require.NotNil(t, runner.SecurityContext, "runner must be privileged for bubblewrap")
+	require.NotNil(t, runner.SecurityContext.Privileged, "runner must be privileged for bubblewrap")
+	require.True(t, *runner.SecurityContext.Privileged, "runner must be privileged for bubblewrap")
 
 	envNames := make([]string, 0, len(runner.Env))
 	for _, e := range runner.Env {
 		envNames = append(envNames, e.Name)
 	}
-	if !slices.Contains(envNames, "CLAUDE_CODE_OAUTH_TOKEN") {
-		t.Fatalf("expected CLAUDE_CODE_OAUTH_TOKEN in runner env, got %v", envNames)
-	}
-	if slices.Contains(envNames, "GEMINI_API_KEY") || slices.Contains(envNames, "MUSE_API_KEY") {
-		t.Fatalf("unexpected non-claude secret keys in runner env: %v", envNames)
-	}
-	if len(runner.Command) != 5 || runner.Command[0] != "/bin/sh" || runner.Command[1] != "-eu" || runner.Command[2] != "-c" || runner.Command[4] != "--" {
-		t.Fatalf("runner.Command = %v, want [/bin/sh -eu -c <script> --]", runner.Command)
-	}
+	require.Contains(t, envNames, "CLAUDE_CODE_OAUTH_TOKEN", "runner env")
+	require.NotContains(t, envNames, "GEMINI_API_KEY", "unexpected non-claude secret keys in runner env")
+	require.NotContains(t, envNames, "MUSE_API_KEY", "unexpected non-claude secret keys in runner env")
+	require.Len(t, runner.Command, 5, "runner.Command = %v, want [/bin/sh -eu -c <script> --]", runner.Command)
+	require.Equal(t, "/bin/sh", runner.Command[0], "runner.Command[0]")
+	require.Equal(t, "-eu", runner.Command[1], "runner.Command[1]")
+	require.Equal(t, "-c", runner.Command[2], "runner.Command[2]")
+	require.Equal(t, "--", runner.Command[4], "runner.Command[4]")
 	script := runner.Command[3]
 	for _, forbidden := range []string{"pulse-claude-01", "pulse-chaos", "claude-sonnet-4-6", "system-design-resilience"} {
-		if strings.Contains(script, forbidden) {
-			t.Fatalf("runner script must not interpolate request value %q: %s", forbidden, script)
-		}
+		require.NotContains(t, script, forbidden, "runner script must not interpolate request value %q", forbidden)
 	}
-	if len(runner.Args) < 3 {
-		t.Fatalf("runner.Args too short: %v", runner.Args)
-	}
-	if runner.Args[0] != "/artifacts/pulse-claude-01/claude-treatment" {
-		t.Fatalf("runner.Args[0] = %q, want /artifacts/pulse-claude-01/claude-treatment", runner.Args[0])
-	}
-	if runner.Args[1] != "pulse-chaos" {
-		t.Fatalf("runner.Args[1] = %q, want pulse-chaos", runner.Args[1])
-	}
-	if runner.Args[2] != "--engine" {
-		t.Fatalf("runner.Args[2] = %q, want --engine", runner.Args[2])
-	}
+	require.GreaterOrEqual(t, len(runner.Args), 3, "runner.Args too short: %v", runner.Args)
+	require.Equal(t, "/artifacts/pulse-claude-01/claude-treatment", runner.Args[0], "runner.Args[0]")
+	require.Equal(t, "pulse-chaos", runner.Args[1], "runner.Args[1]")
+	require.Equal(t, "--engine", runner.Args[2], "runner.Args[2]")
 }
 
 func TestBuildEvalJob_CodexMountsAuthDirOnly(t *testing.T) {
@@ -187,22 +144,15 @@ func TestBuildEvalJob_CodexMountsAuthDirOnly(t *testing.T) {
 	}
 
 	job, err := kube.BuildEvalJob(testTemplateConfig(), req)
-	if err != nil {
-		t.Fatalf("BuildEvalJob() error: %v", err)
-	}
+	require.NoError(t, err, "BuildEvalJob()")
 
 	podSpec := job.Spec.Template.Spec
 	runner := podSpec.Containers[0]
-	if len(runner.Command) != 1 || runner.Command[0] != "/usr/local/bin/eval-runner" {
-		t.Fatalf("runner.Command = %v, want [/usr/local/bin/eval-runner]", runner.Command)
-	}
-	if !slices.Contains(runner.Args, "--auth-rw-dir") || !slices.Contains(runner.Args, "/data/codex") {
-		t.Fatalf("expected --auth-rw-dir /data/codex in args, got %v", runner.Args)
-	}
+	require.Equal(t, []string{"/usr/local/bin/eval-runner"}, runner.Command, "runner.Command")
+	require.Contains(t, runner.Args, "--auth-rw-dir", "runner args")
+	require.Contains(t, runner.Args, "/data/codex", "runner args")
 	for _, e := range runner.Env {
-		if e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil {
-			t.Fatalf("codex engine must not mount secret key %s", e.Name)
-		}
+		require.False(t, e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil, "codex engine must not mount secret key %s", e.Name)
 	}
 
 	var foundCodexVol bool
@@ -211,9 +161,7 @@ func TestBuildEvalJob_CodexMountsAuthDirOnly(t *testing.T) {
 			foundCodexVol = true
 		}
 	}
-	if !foundCodexVol {
-		t.Fatalf("expected codex-auth hostPath volume for codex engine")
-	}
+	require.True(t, foundCodexVol, "expected codex-auth hostPath volume for codex engine")
 }
 
 func TestBuildEvalJob_AgyMountsOAuthTokenFile(t *testing.T) {
@@ -229,20 +177,15 @@ func TestBuildEvalJob_AgyMountsOAuthTokenFile(t *testing.T) {
 	}
 
 	job, err := kube.BuildEvalJob(testTemplateConfig(), req)
-	if err != nil {
-		t.Fatalf("BuildEvalJob() error: %v", err)
-	}
+	require.NoError(t, err, "BuildEvalJob()")
 
 	podSpec := job.Spec.Template.Spec
 	runner := podSpec.Containers[0]
 	for _, e := range runner.Env {
-		if e.Name == "GEMINI_API_KEY" {
-			t.Fatalf("agy engine must not require GEMINI_API_KEY secret env var")
-		}
+		require.NotEqual(t, "GEMINI_API_KEY", e.Name, "agy engine must not require GEMINI_API_KEY secret env var")
 	}
-	if !slices.Contains(runner.Args, "--auth-file") || !slices.Contains(runner.Args, "/secrets/antigravity-oauth-token") {
-		t.Fatalf("expected --auth-file /secrets/antigravity-oauth-token in args, got %v", runner.Args)
-	}
+	require.Contains(t, runner.Args, "--auth-file", "runner args")
+	require.Contains(t, runner.Args, "/secrets/antigravity-oauth-token", "runner args")
 	assertReadOnlyMount(t, runner.VolumeMounts, "agy-auth", "/secrets")
 	assertSecretVolumeItem(t, podSpec.Volumes, "agy-auth", "eval-runner-auth", "ANTIGRAVITY_OAUTH_TOKEN", "antigravity-oauth-token")
 }
@@ -260,20 +203,15 @@ func TestBuildEvalJob_MuseMountsAuthJSONFile(t *testing.T) {
 	}
 
 	job, err := kube.BuildEvalJob(testTemplateConfig(), req)
-	if err != nil {
-		t.Fatalf("BuildEvalJob() error: %v", err)
-	}
+	require.NoError(t, err, "BuildEvalJob()")
 
 	podSpec := job.Spec.Template.Spec
 	runner := podSpec.Containers[0]
 	for _, e := range runner.Env {
-		if e.Name == "MUSE_API_KEY" || e.Name == "CLAUDE_CODE_OAUTH_TOKEN" {
-			t.Fatalf("muse engine must not inject secret env var %s", e.Name)
-		}
+		require.NotContains(t, []string{"MUSE_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"}, e.Name, "muse engine must not inject secret env var %s", e.Name)
 	}
-	if !slices.Contains(runner.Args, "--auth-file") || !slices.Contains(runner.Args, "/secrets/muse-auth.json") {
-		t.Fatalf("expected --auth-file /secrets/muse-auth.json in args, got %v", runner.Args)
-	}
+	require.Contains(t, runner.Args, "--auth-file", "runner args")
+	require.Contains(t, runner.Args, "/secrets/muse-auth.json", "runner args")
 	assertReadOnlyMount(t, runner.VolumeMounts, "muse-auth", "/secrets")
 	assertSecretVolumeItem(t, podSpec.Volumes, "muse-auth", "eval-runner-auth", "MUSE_AUTH_JSON", "muse-auth.json")
 }
@@ -285,7 +223,7 @@ func assertReadOnlyMount(t *testing.T, mounts []corev1.VolumeMount, name, mountP
 			return
 		}
 	}
-	t.Fatalf("expected read-only %s volumeMount at %s, got %+v", name, mountPath, mounts)
+	require.FailNow(t, "expected read-only volumeMount", "%s at %s, got %+v", name, mountPath, mounts)
 }
 
 func assertSecretVolumeItem(t *testing.T, volumes []corev1.Volume, volName, secretName, key, path string) {
@@ -299,7 +237,7 @@ func assertSecretVolumeItem(t *testing.T, volumes []corev1.Volume, volName, secr
 			return
 		}
 	}
-	t.Fatalf("expected %s secret volume projecting %s/%s -> %s", volName, secretName, key, path)
+	require.FailNow(t, "expected secret volume projection", "%s projecting %s/%s -> %s", volName, secretName, key, path)
 }
 
 func TestJobTemplateConfigValidate_Errors(t *testing.T) {
@@ -319,12 +257,9 @@ func TestJobTemplateConfigValidate_Errors(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if err := tc.cfg.Validate(); err == nil {
-				t.Fatalf("Validate() = nil, want error")
-			}
-			if _, err := kube.BuildEvalJob(tc.cfg, claudeGraderRequest()); err == nil {
-				t.Fatalf("BuildEvalJob() = nil, want error")
-			}
+			require.Error(t, tc.cfg.Validate(), "Validate()")
+			_, err := kube.BuildEvalJob(tc.cfg, claudeGraderRequest())
+			require.Error(t, err, "BuildEvalJob()")
 		})
 	}
 }
@@ -332,17 +267,15 @@ func TestJobTemplateConfigValidate_Errors(t *testing.T) {
 func TestBuildEvalJob_ValidationErrors(t *testing.T) {
 	t.Parallel()
 
-	if _, err := kube.BuildEvalJob(testTemplateConfig(), model.RunRequest{RunID: "INVALID"}); err == nil {
-		t.Fatalf("expected error for invalid RunRequest")
-	}
+	_, err := kube.BuildEvalJob(testTemplateConfig(), model.RunRequest{RunID: "INVALID"})
+	require.Error(t, err, "expected error for invalid RunRequest")
 
 	cfg := testTemplateConfig()
 	cfg.CodexHostPath = ""
 	req := claudeGraderRequest()
 	req.Engine = "codex"
-	if _, err := kube.BuildEvalJob(cfg, req); err == nil {
-		t.Fatalf("expected error for codex with empty CodexHostPath")
-	}
+	_, err = kube.BuildEvalJob(cfg, req)
+	require.Error(t, err, "expected error for codex with empty CodexHostPath")
 }
 
 func TestBuildEvalJob_SeedDirAndPromptFile(t *testing.T) {
@@ -351,16 +284,10 @@ func TestBuildEvalJob_SeedDirAndPromptFile(t *testing.T) {
 	t.Run("omitted when empty", func(t *testing.T) {
 		t.Parallel()
 		job, err := kube.BuildEvalJob(testTemplateConfig(), claudeGraderRequest())
-		if err != nil {
-			t.Fatalf("BuildEvalJob() error: %v", err)
-		}
+		require.NoError(t, err, "BuildEvalJob()")
 		args := job.Spec.Template.Spec.Containers[0].Args
-		if slices.Contains(args, "--seed-dir") {
-			t.Fatalf("did not expect --seed-dir when SeedDir is empty: %v", args)
-		}
-		if slices.Contains(args, "--prompt-file") {
-			t.Fatalf("did not expect --prompt-file when PromptFile is empty: %v", args)
-		}
+		require.NotContains(t, args, "--seed-dir", "did not expect --seed-dir when SeedDir is empty")
+		require.NotContains(t, args, "--prompt-file", "did not expect --prompt-file when PromptFile is empty")
 	})
 
 	t.Run("emitted with /share/aerial prefix when set", func(t *testing.T) {
@@ -376,9 +303,7 @@ func TestBuildEvalJob_SeedDirAndPromptFile(t *testing.T) {
 			TimeoutSeconds: 1800,
 		}
 		job, err := kube.BuildEvalJob(testTemplateConfig(), req)
-		if err != nil {
-			t.Fatalf("BuildEvalJob() error: %v", err)
-		}
+		require.NoError(t, err, "BuildEvalJob()")
 		args := job.Spec.Template.Spec.Containers[0].Args
 		assertFlagValue(t, args, "--seed-dir", "/share/aerial/evals/specs/spec-05-brownfield/seed")
 		assertFlagValue(t, args, "--prompt-file", "/share/aerial/evals/specs/spec-05-brownfield/prompt.md")
@@ -388,10 +313,7 @@ func TestBuildEvalJob_SeedDirAndPromptFile(t *testing.T) {
 func assertFlagValue(t *testing.T, args []string, flag, want string) {
 	t.Helper()
 	idx := slices.Index(args, flag)
-	if idx < 0 || idx+1 >= len(args) {
-		t.Fatalf("expected %s %s in args, got %v", flag, want, args)
-	}
-	if args[idx+1] != want {
-		t.Fatalf("%s = %q, want %q", flag, args[idx+1], want)
-	}
+	require.GreaterOrEqual(t, idx, 0, "expected %s %s in args, got %v", flag, want, args)
+	require.Less(t, idx+1, len(args), "expected %s %s in args, got %v", flag, want, args)
+	require.Equal(t, want, args[idx+1], "%s", flag)
 }

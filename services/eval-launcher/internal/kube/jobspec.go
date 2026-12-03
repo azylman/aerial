@@ -1,9 +1,9 @@
 package kube
 
 import (
-	"errors"
 	"fmt"
 
+	"github.com/samber/oops"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -11,6 +11,8 @@ import (
 
 	"github.com/azylman/aerial/services/eval-launcher/internal/model"
 )
+
+const errDomain = "eval-launcher.kube"
 
 const (
 	labelAppName    = "app.kubernetes.io/name"
@@ -94,19 +96,19 @@ type JobTemplateConfig struct {
 // Validate checks that required operator configuration fields are populated.
 func (c JobTemplateConfig) Validate() error {
 	if c.Namespace == "" {
-		return errors.New("namespace is required")
+		return oops.In(errDomain).New("namespace is required")
 	}
 	if c.RunnerImage == "" {
-		return errors.New("runner_image is required")
+		return oops.In(errDomain).New("runner_image is required")
 	}
 	if c.AerialRepoURL == "" {
-		return errors.New("aerial_repo_url is required")
+		return oops.In(errDomain).New("aerial_repo_url is required")
 	}
 	if c.ArtifactsHostPath == "" {
-		return errors.New("artifacts_host_path is required")
+		return oops.In(errDomain).New("artifacts_host_path is required")
 	}
 	if c.AuthSecretName == "" {
-		return errors.New("auth_secret_name is required")
+		return oops.In(errDomain).New("auth_secret_name is required")
 	}
 	return nil
 }
@@ -124,13 +126,13 @@ func ArtifactsDir(runID, engine, mode string) string {
 // BuildEvalJob constructs the hardcoded co-located batch/v1 Job for a validated RunRequest.
 func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, error) {
 	if err := cfg.Validate(); err != nil {
-		return nil, fmt.Errorf("invalid job template config: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "invalid job template config")
 	}
 	if err := req.Validate(); err != nil {
-		return nil, fmt.Errorf("invalid run request: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "invalid run request")
 	}
 	if req.Engine == engineCodex && cfg.CodexHostPath == "" {
-		return nil, errors.New("codex_host_path is required when engine is codex")
+		return nil, oops.In(errDomain).New("codex_host_path is required when engine is codex")
 	}
 
 	outDir := ArtifactsDir(req.RunID, req.Engine, req.Mode)
