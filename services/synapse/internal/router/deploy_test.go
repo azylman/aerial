@@ -1,14 +1,21 @@
 package router
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/synapse/internal/model"
 )
 
@@ -827,5 +834,87 @@ func TestDeployEventIdempotencyKey(t *testing.T) {
 		if deployEventIdempotencyKey(tc.evt, tc.pfx) == baseKey {
 			t.Errorf("case %q collided with base idempotency key %q", tc.name, baseKey)
 		}
+	}
+}
+
+func TestOwnedDeployViewFailureClassification(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		noURL        bool
+		callCode     int
+		callBody     string
+		wantFailed   bool
+		wantTerminal bool
+		wantErrSub   string
+	}{
+		{name: "server error is retryable", callCode: http.StatusServiceUnavailable, callBody: "unavailable", wantFailed: true, wantErrSub: "restate deploy view azylman/aerial#42:"},
+		{name: "no restate url is retryable", noURL: true, wantFailed: true},
+		{name: "client error is terminal", callCode: http.StatusNotFound, callBody: `{"message":"not found"}`, wantFailed: true, wantTerminal: true, wantErrSub: "restate deploy view azylman/aerial#42:"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ingress := &ownedIngress{sendCode: http.StatusAccepted, callCode: tc.callCode, callBody: tc.callBody}
+			cfg := Config{}
+			if !tc.noURL {
+				cfg.RestateURL = ingress.serve(t)
+			}
+			srv := NewRouterServer(fixedConfig(cfg), nil)
+			_, err := srv.ownedDeployView(ownedCtx(), "azylman/aerial", 42)
+			require.Error(t, err)
+			failed, terminal := restateSendFailure(err)
+			assert.Equal(t, tc.wantFailed, failed)
+			assert.Equal(t, tc.wantTerminal, terminal)
+			if tc.wantErrSub != "" {
+				assert.ErrorContains(t, err, tc.wantErrSub)
+			}
+		})
+	}
+}
+
+func TestHandleDeployJobRestateReadClassification(t *testing.T) {
+	t.Parallel()
+	payload, err := json.Marshal(DeployWebhookArgs{
+		Event: DeployEvent{
+			Event:      eventDeploySuccess,
+			SourceKind: "Deployment",
+			JobName:    "eri",
+			Repo:       "azylman/aerial",
+			PRNumber:   42,
+			CommitSHA:  ownedMerge,
+		},
+	})
+	require.NoError(t, err)
+
+	tests := []struct {
+		name         string
+		delivered    uint64
+		callCode     int
+		callBody     string
+		wantErr      bool
+		wantTerm     bool
+		wantNak      bool
+		wantNakDelay time.Duration
+	}{
+		{name: "transient 503 uses restate retry budget past 5 deliveries", delivered: maxDeliverDeployWebhook, callCode: http.StatusServiceUnavailable, callBody: "unavailable", wantErr: true, wantNak: true, wantNakDelay: 16 * time.Second},
+		{name: "terminal 404 drops job immediately", delivered: 1, callCode: http.StatusNotFound, callBody: `{"message":"not found"}`, wantTerm: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newOwnedHarness(t, Config{}, &ownedIngress{sendCode: http.StatusAccepted, callCode: tc.callCode, callBody: tc.callBody}, "{}")
+			msg := &pubsubtest.Message{Payload: payload, Subj: "aerial.jobs.synapse.deploy", Delivered: tc.delivered}
+			err := h.srv.HandleDeployJob(context.Background(), msg)
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tc.wantTerm, msg.Termed())
+			nakDelay, naked := msg.NakDelay()
+			assert.Equal(t, tc.wantNak, naked)
+			assert.Equal(t, tc.wantNakDelay, nakDelay)
+		})
 	}
 }
