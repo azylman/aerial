@@ -255,10 +255,9 @@ ENV BAZELISK_HOME=/opt/bazel-cache \
 ENV AGY_CLI_DISABLE_AUTO_UPDATE=true
 ENV LINK_AUTH_FILE="/data/runtimes/discord/.config/link-cli-nodejs/config.json"
 
+# /etc/bazel.bazelrc comes from the aerial-config `bazel-agent-rc` ConfigMap, not this image.
 RUN BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION=9.3.3 /usr/local/bin/bazelisk version && \
     chmod -R a+rX /opt/bazel-cache && \
-    echo 'common --config=cluster' > /etc/bazel.bazelrc && \
-    chmod 0644 /etc/bazel.bazelrc && \
     echo 'rewrite https://ghcr.io/token(.*) http://127.0.0.1:4028/internal/github-ghcr-token$1' > /etc/bazel-downloader.cfg && \
     chmod 0644 /etc/bazel-downloader.cfg
 

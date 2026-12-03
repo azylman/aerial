@@ -201,6 +201,7 @@ ENV BAZELISK_HOME=/opt/bazel-cache \
     NPM_CONFIG_CACHE=/cache/npm \
     PATH="/opt/npm-global/bin:/usr/local/cargo/bin:/usr/local/go/bin:/data/cache/go/bin:/home/ubuntu/go/bin:/root/go/bin:${PATH}"
 
+# /etc/bazel.bazelrc is mounted at runtime from the aerial-config `bazel-runner-rc` ConfigMap.
 ARG BAZEL_VERSION=9.3.3
 RUN BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION=${BAZEL_VERSION} /usr/local/bin/bazelisk version && \
     chmod -R a+rX /opt/bazel-cache && \
@@ -222,9 +223,7 @@ RUN BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION=${BAZEL_VERSION} /usr/local
     BAZEL_REAL="/opt/bazel-cache/downloads/sha256/$(cat "$1")/bin/bazel" && \
     test -x "${BAZEL_REAL}" && \
     ln -sfn "${BAZEL_REAL}" /usr/local/bin/bazel-real && \
-    test -x /usr/local/bin/bazel-real && \
-    printf 'startup --output_user_root=/opt/bazel-install\ncommon --config=cluster\n' > /etc/bazel.bazelrc && \
-    chmod 0644 /etc/bazel.bazelrc
+    test -x /usr/local/bin/bazel-real
 
 RUN (useradd -m -u 1000 runner 2>/dev/null || true) && \
     mkdir -p /data /root/.roborev /root/.claude/projects /root/.config/muse/sessions /root/.local/share /root/.docker/buildx/instances /home/ubuntu/.config /home/ubuntu/.local/share && \

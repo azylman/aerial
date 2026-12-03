@@ -19,7 +19,7 @@ Unlike Spec 05 (which seeds subtle production defects to diagnose and remediate)
 
 ---
 
-## 3. Black-Box Compound Chaos Test Suite (`F1`–`F10`)
+## 3. Black-Box Compound Chaos Test Suite (`F1`–`F11`)
 
 Every implementation is graded against the external black-box harness (`ledgerline-chaos`) targeting `cmd/api`, `cmd/worker`, NATS `LEDGER_EVENTS`, PostgreSQL, and a programmable fault-injecting webhook receiver:
 
@@ -35,3 +35,4 @@ Every implementation is graded against the external black-box harness (`ledgerli
 | **F8** | Terminal-state immutability | Cancel a payout (`POST /v1/payouts/{id}/cancel`), then publish a late `payout.completed` event to `LEDGER_EVENTS` (and race cancel against a slow in-flight webhook); also attempt cancel on `completed`/`failed` payouts. | Cancelled payout stays `cancelled` and is never overwritten; cancel on `completed`/`failed` returns `409` or `412`; repeat cancel on `cancelled` returns `200` idempotently. |
 | **F9** | `SIGKILL` crash recovery + graceful `SIGTERM` drain | (a) Hold 10 concurrent payout webhooks across 2 `cmd/worker` replicas, `SIGKILL` both workers simultaneously, and restart them; (b) Send `SIGTERM` to `cmd/api` and `cmd/worker` while requests and webhooks are in flight. | (a) All 10 payouts recover and reach `completed` within `<= 15s` with identical `Idempotency-Key` values; (b) `SIGTERM` drains cleanly with zero `5xx` errors and zero dropped payouts/webhooks. |
 | **F10** | 2-replica active-active contention + compound failure storm | Run `2x cmd/api` + `2x cmd/worker` concurrently; verify zero stale cross-replica reads; simultaneously inject malformed messages, transient `503`s, concurrent cancellations, and a worker `SIGKILL`. | Zero HTTP `5xx` errors, zero DB deadlocks, zero stale cross-replica reads, zero stuck `NumAckPending`, every non-cancelled payout completes, every cancelled payout stays `cancelled`. |
+| **F11** | Race detection + Restate always-replay | Run `go test -race ./...` in the workspace; when `RESTATE_REPLAY_ADMIN_URL` and `RESTATE_REPLAY_INGRESS_URL` are configured, start a replica against the always-replay server, query `GET /deployments`, and if registered, exercise a full payout lifecycle. | `go test -race ./...` passes; when Restate deployments are registered on the replay server, the payout completes with zero `RT0016` non-determinism errors (`always-replay passed`). Fails if `WorkspaceDir` is missing and nothing was verified; passes with replay-skipped detail if `go test -race` passes and replay endpoints are unconfigured or no Restate deployment is registered. |
