@@ -81,8 +81,8 @@ func TestGitHubStepError(t *testing.T) {
 	}
 }
 
+// TestRepoObjectService_HandleAutoUpdate runs sequentially because subtests assert on the global effectsTotal counter.
 func TestRepoObjectService_HandleAutoUpdate(t *testing.T) {
-	t.Parallel()
 	policy := &AutoUpdatePolicy{Authors: []string{"bot"}, DefaultOwner: true}
 	retrySend := func(handler string, ev RepoEvent) []sentCall {
 		return []sentCall{{service: "RepoObject", key: "azylman/aerial", method: handler, input: ev, delayed: true}}
@@ -147,13 +147,17 @@ func TestRepoObjectService_HandleAutoUpdate(t *testing.T) {
 			ev: RepoEvent{Repo: "azylman/aerial", MainSHA: "m1"}, wantSet: true, wantRun: true, wantResultLabel: "unconfigured",
 		},
 		{
+			name: "empty authors policy reports skipped", gh: &fakeGitHub{},
+			ev: RepoEvent{Repo: "azylman/aerial", MainSHA: "m1", AutoUpdate: &AutoUpdatePolicy{DefaultOwner: true}}, wantSet: true, wantRun: true, wantResultLabel: "skipped",
+		},
+		{
 			name: "non-blocked only_if_blocked cascade reports skipped", gh: &fakeGitHub{},
 			ev: RepoEvent{Repo: "azylman/aerial", PRNumber: 9, HeadSHA: "h9", CheckName: "Analyze (go)", AutoUpdate: policy, OnlyIfBlocked: true}, wantRun: true, wantResultLabel: "skipped",
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+			// Run sequentially within TestRepoObjectService_HandleAutoUpdate because subtests assert on the global effectsTotal counter.
 			var beforeCount float64
 			if tc.wantResultLabel != "" {
 				beforeCount = testutil.ToFloat64(effectsTotal.WithLabelValues(prwire.EffectGitHubAutoUpdate, tc.wantResultLabel))
