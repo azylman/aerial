@@ -335,7 +335,7 @@ func TestExecutor_SyncBuildWidget(t *testing.T) {
 			if tc.wantCardKey != "" {
 				assert.Equal(t, tc.wantCardKey, eri.LastCardKey)
 				require.NotNil(t, eri.LastUpsertCard)
-				assert.Equal(t, "Notice!", eri.LastUpsertCard.Banner)
+				assert.Empty(t, eri.LastUpsertCard.Banner)
 				assert.False(t, eri.LastUpsertCard.ReplaceSteps)
 				assert.Equal(t, tc.build.StatusMessageID, eri.LastUpsertCard.LegacyMessageID)
 				require.Len(t, eri.LastUpsertCard.Steps, 1)

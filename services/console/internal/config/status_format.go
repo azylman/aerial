@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/docketwire"
 )
 
@@ -76,10 +78,10 @@ var mimeFallbacks = map[string]string{
 func parseUpstreamURL(baseURL, emptyErr, pathSuffix string) (*url.URL, error) {
 	cleanBase := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if cleanBase == "" {
-		return nil, fmt.Errorf("%s", emptyErr)
+		return nil, oops.In(errDomain).Errorf("%s", emptyErr)
 	}
 	if strings.ContainsAny(cleanBase, "\x7f\x00\x01\x02\x03\x04\x05\x06\x07\x08\t\r\n") {
-		return nil, fmt.Errorf("invalid control character in base URL")
+		return nil, oops.In(errDomain).Errorf("invalid control character in base URL")
 	}
 	return url.Parse(cleanBase + pathSuffix)
 }
@@ -307,18 +309,18 @@ func BuildVanadisBuildDetailUpstreamURL(vanadisBaseURL string, requestPath strin
 	} else if after, ok := strings.CutPrefix(requestPath, "/api/builds/"); ok {
 		rawID = after
 	} else {
-		return "", "", fmt.Errorf("invalid request path %q: missing expected prefix", requestPath)
+		return "", "", oops.In(errDomain).Errorf("invalid request path %q: missing expected prefix", requestPath)
 	}
 
 	buildID = strings.TrimSpace(rawID)
 	if buildID == "" {
-		return "", "", fmt.Errorf("missing or empty build ID")
+		return "", "", oops.In(errDomain).Errorf("missing or empty build ID")
 	}
 	if strings.Contains(buildID, "/") || strings.Contains(buildID, "..") {
-		return "", "", fmt.Errorf("invalid build ID %q: path traversal not allowed", buildID)
+		return "", "", oops.In(errDomain).With("build_id", buildID).Errorf("invalid build ID %q: path traversal not allowed", buildID)
 	}
 	if strings.ContainsAny(buildID, "\x7f\x00\x01\x02\x03\x04\x05\x06\x07\x08\t\r\n") {
-		return "", "", fmt.Errorf("invalid build ID %q: control characters not allowed", buildID)
+		return "", "", oops.In(errDomain).With("build_id", buildID).Errorf("invalid build ID %q: control characters not allowed", buildID)
 	}
 
 	target, err := url.Parse(baseParsed.String() + "/builds/" + url.PathEscape(buildID))
@@ -369,10 +371,10 @@ func BuildDocketSearchUpstreamURL(docketBaseURL string, inQuery url.Values) (str
 	}
 	q := strings.TrimSpace(inQuery.Get("q"))
 	if q == "" {
-		return "", fmt.Errorf("%w: search query q is required", errInvalidDocketRequest)
+		return "", oops.In(errDomain).Errorf("%w: search query q is required", errInvalidDocketRequest)
 	}
 	if utf8.RuneCountInString(q) > maxDocketSearchQueryLen {
-		return "", fmt.Errorf("%w: search query q exceeds %d characters", errInvalidDocketRequest, maxDocketSearchQueryLen)
+		return "", oops.In(errDomain).Errorf("%w: search query q exceeds %d characters", errInvalidDocketRequest, maxDocketSearchQueryLen)
 	}
 	outQuery := url.Values{}
 	outQuery.Set("q", q)
@@ -392,14 +394,14 @@ func BuildDocketTaskDetailUpstreamURL(docketBaseURL, requestPath string) (target
 
 	rawID, ok := strings.CutPrefix(strings.TrimPrefix(requestPath, "/console"), "/api/docket/tasks/")
 	if !ok {
-		return "", "", fmt.Errorf("%w: unexpected request path %q", errInvalidDocketRequest, requestPath)
+		return "", "", oops.In(errDomain).Errorf("%w: unexpected request path %q", errInvalidDocketRequest, requestPath)
 	}
 	if rawID == "" || strings.Trim(rawID, "0123456789") != "" {
-		return "", "", fmt.Errorf("%w: task ID %q must be a positive integer", errInvalidDocketRequest, rawID)
+		return "", "", oops.In(errDomain).Errorf("%w: task ID %q must be a positive integer", errInvalidDocketRequest, rawID)
 	}
 	n, convErr := strconv.ParseInt(rawID, 10, 64)
 	if convErr != nil || n <= 0 {
-		return "", "", fmt.Errorf("%w: task ID %q must be a positive integer", errInvalidDocketRequest, rawID)
+		return "", "", oops.In(errDomain).Errorf("%w: task ID %q must be a positive integer", errInvalidDocketRequest, rawID)
 	}
 
 	id = strconv.FormatInt(n, 10)
@@ -983,7 +985,7 @@ type MergedPullRequest struct {
 func ParseMergedPullHeadRef(body []byte) (string, error) {
 	var pulls []MergedPullRequest
 	if err := json.Unmarshal(body, &pulls); err != nil {
-		return "", fmt.Errorf("decode commit pulls: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "decode commit pulls")
 	}
 	for _, pr := range pulls {
 		if pr.MergedAt != nil && pr.Head.Ref != "" {

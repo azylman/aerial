@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/mcp/kernel-mcp/internal/config"
 	"github.com/azylman/aerial/pkg/httpkittest"
@@ -26,9 +28,7 @@ func newRoutesMux() http.Handler {
 func postKernelMCP(t *testing.T, mux http.Handler, method string, params any) []byte {
 	t.Helper()
 	reqBytes, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
-	if err != nil {
-		t.Fatalf("marshal %s request: %v", method, err)
-	}
+	require.NoError(t, err, "marshal %s request", method)
 	req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader(reqBytes))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -59,12 +59,8 @@ func TestServer_HTTPRoutesTable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, http.NoBody))
-			if w.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d", w.Code, tc.wantStatus)
-			}
-			if !strings.Contains(w.Body.String(), tc.wantSubstr) {
-				t.Fatalf("body = %q, want substring %q", w.Body.String(), tc.wantSubstr)
-			}
+			require.Equal(t, tc.wantStatus, w.Code, "status")
+			require.Contains(t, w.Body.String(), tc.wantSubstr, "body")
 		})
 	}
 }
@@ -92,21 +88,14 @@ func TestServerInstructions(t *testing.T) {
 				HTTPClient:           ts.Client(),
 				DisableStandaloneSSE: true,
 			}, nil)
-			if err != nil {
-				t.Fatalf("Connect: %v", err)
-			}
+			require.NoError(t, err, "Connect")
 			defer func() { _ = session.Close() }()
 
-			if got := session.InitializeResult().ServerInfo.Name; got != tc.wantServerName {
-				t.Errorf("server name = %q, want %q", got, tc.wantServerName)
-			}
+			assert.Equal(t, tc.wantServerName, session.InitializeResult().ServerInfo.Name, "server name")
 			got := session.InitializeResult().Instructions
-			if got == "" || len(got) > 1024 {
-				t.Fatalf("instructions length = %d, want 1..1024", len(got))
-			}
-			if !strings.Contains(got, tc.wantTool) {
-				t.Errorf("instructions missing %q: %q", tc.wantTool, got)
-			}
+			require.NotEmpty(t, got, "instructions")
+			require.LessOrEqual(t, len(got), 1024, "instructions length")
+			assert.Contains(t, got, tc.wantTool, "instructions")
 		})
 	}
 }
@@ -120,9 +109,7 @@ func TestServer_ToolsList(t *testing.T) {
 		} `json:"result"`
 	}
 	body := postKernelMCP(t, newRoutesMux(), "tools/list", map[string]any{})
-	if err := json.Unmarshal(body, &resp); err != nil {
-		t.Fatalf("decode tools/list %q: %v", body, err)
-	}
+	require.NoError(t, json.Unmarshal(body, &resp), "decode %q", body)
 	got := make([]string, 0, len(resp.Result.Tools))
 	for _, tool := range resp.Result.Tools {
 		got = append(got, tool.Name)
@@ -134,9 +121,7 @@ func TestServer_ToolsList(t *testing.T) {
 		"browser_list_tabs", "browser_navigate", "browser_screenshot",
 		"browser_scroll", "browser_snapshot", "browser_switch_tab", "browser_type",
 	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("tools = %v, want %v", got, want)
-	}
+	require.Equal(t, want, got, "tools")
 }
 
 // callKernelTool calls tool on a fresh server backed by a fake CDP endpoint and
@@ -162,9 +147,7 @@ func callKernelTool(t *testing.T, fake fakeCDPOptions, tool, args string) (strin
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	if err := json.Unmarshal(body, &resp); err != nil {
-		t.Fatalf("decode tools/call %q: %v", body, err)
-	}
+	require.NoError(t, json.Unmarshal(body, &resp), "decode %q", body)
 	if resp.Error != nil {
 		return "rpc error: " + resp.Error.Message, true
 	}
@@ -307,12 +290,8 @@ func TestServer_ToolsExecutionTable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, gotError := callKernelTool(t, tc.fake, tc.tool, tc.args)
-			if !strings.Contains(got, tc.wantText) {
-				t.Fatalf("text = %q, want substring %q", got, tc.wantText)
-			}
-			if gotError != tc.wantError {
-				t.Fatalf("isError = %v, want %v (text %q)", gotError, tc.wantError, got)
-			}
+			require.Contains(t, got, tc.wantText, "text")
+			require.Equal(t, tc.wantError, gotError, "isError (text %q)", got)
 		})
 	}
 }
@@ -338,14 +317,13 @@ func TestServer_ScrollDispatchesMouseWheelParams(t *testing.T) {
 				"name":      "browser_scroll",
 				"arguments": json.RawMessage(tc.args),
 			})
-			if !strings.Contains(string(body), `\"scrolled\":true`) {
-				t.Fatalf("unexpected scroll response: %s", body)
-			}
+			require.Contains(t, string(body), `\"scrolled\":true`, "unexpected scroll response")
 			got := fakeSrv.getLastMouseEvent()
-			if got.Type != "mouseWheel" || got.X != tc.wantX || got.Y != tc.wantY || got.DeltaX != tc.wantDX || got.DeltaY != tc.wantDeltaY {
-				t.Fatalf("mouseWheel params = %+v, want type=mouseWheel x=%d y=%d deltaX=%d deltaY=%d",
-					got, tc.wantX, tc.wantY, tc.wantDX, tc.wantDeltaY)
-			}
+			require.Equal(t, "mouseWheel", got.Type, "mouseWheel params %+v", got)
+			require.Equal(t, tc.wantX, got.X, "mouseWheel params %+v", got)
+			require.Equal(t, tc.wantY, got.Y, "mouseWheel params %+v", got)
+			require.Equal(t, tc.wantDX, got.DeltaX, "mouseWheel params %+v", got)
+			require.Equal(t, tc.wantDeltaY, got.DeltaY, "mouseWheel params %+v", got)
 		})
 	}
 }
@@ -356,12 +334,9 @@ func TestServer_FollowNewTabNilSnapshot(t *testing.T) {
 	client := NewCDPClient(cfg)
 	t.Cleanup(func() { _ = client.Close() })
 	srv := NewServer(cfg, client)
-	if got := srv.followNewTabAfterClick(context.Background(), nil); got != nil {
-		t.Fatalf("followNewTabAfterClick(nil) = %+v, want nil", got)
-	}
-	if fakeSrv.getAttachedTarget() != "" || client.ActiveTargetID() != "" {
-		t.Fatalf("expected no tab switch on nil snapshot, got attached=%q active=%q", fakeSrv.getAttachedTarget(), client.ActiveTargetID())
-	}
+	require.Nil(t, srv.followNewTabAfterClick(context.Background(), nil), "followNewTabAfterClick(nil)")
+	require.Empty(t, fakeSrv.getAttachedTarget(), "expected no tab switch on nil snapshot")
+	require.Empty(t, client.ActiveTargetID(), "expected no tab switch on nil snapshot")
 }
 
 func TestServer_SnapshotTargetIDsError(t *testing.T) {
@@ -370,9 +345,7 @@ func TestServer_SnapshotTargetIDsError(t *testing.T) {
 	client := NewCDPClient(cfg)
 	t.Cleanup(func() { _ = client.Close() })
 	srv := NewServer(cfg, client)
-	if got := srv.snapshotTargetIDs(context.Background()); got != nil {
-		t.Fatalf("snapshotTargetIDs on list error = %+v, want nil", got)
-	}
+	require.Nil(t, srv.snapshotTargetIDs(context.Background()), "snapshotTargetIDs on list error")
 }
 
 func TestRunServer_Execution(t *testing.T) {

@@ -317,6 +317,7 @@ pkg_tar(
         "//evals/spec04/cmd/crucible-chaos:crucible-chaos": "usr/local/bin/crucible-chaos",
         "//evals/spec05/cmd/dockyard-chaos:dockyard-chaos": "usr/local/bin/dockyard-chaos",
         "//evals/spec06/cmd/ledgerline-chaos:ledgerline-chaos": "usr/local/bin/ledgerline-chaos",
+        "//evals/spec07/cmd/anvil-grader:anvil-grader": "usr/local/bin/anvil-grader",
     },
     mode = "0755",
 )
@@ -483,6 +484,10 @@ go_test(
         ":infisical_mcp_entrypoint_layer",
         ":infisical_mcp_standby_layer",
     ],  # keep
+    deps = [
+        "@com_github_samber_oops//:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
 )
 
 multirun(

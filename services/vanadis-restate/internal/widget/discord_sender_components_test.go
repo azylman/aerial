@@ -28,11 +28,11 @@ var widgetTestNow = time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
 var widgetTestStarted = widgetTestNow.Add(-10 * time.Minute)
 
 var buildStatusWidgetCases = []struct {
-	name          string
-	req           ericlient.StatusWidgetRequest
-	expectBanner  bool
-	expectSummary string
-	expectTextSub string
+	name           string
+	req            ericlient.StatusWidgetRequest
+	expectSummary  string
+	expectTextSub  string
+	forbidTextSubs []string
 	// wantComponents and wantRunes pin exact totals when non-zero; otherwise
 	// the card must only stay within Discord's 40-component and 4000-rune limits.
 	wantComponents int
@@ -40,7 +40,7 @@ var buildStatusWidgetCases = []struct {
 	wantFolds      []string
 }{
 	{
-		name: "single pr widget with banner",
+		name: "single pr widget suppresses card banner",
 		req: ericlient.StatusWidgetRequest{
 			ID:        "pr-aerial-100",
 			Title:     "Add widget",
@@ -51,8 +51,24 @@ var buildStatusWidgetCases = []struct {
 				{ID: "c1", Title: "Step 1", Status: "running", PRNumber: 100, Repo: "aerial"},
 			},
 		},
-		expectBanner:  true,
-		expectTextSub: "Important note",
+		expectTextSub: "Add widget",
+	},
+	{
+		name: "terminal failed chunk renders error subline on its own row",
+		req: ericlient.StatusWidgetRequest{
+			ID:        "build-failed-row",
+			Title:     "Failed Build",
+			Banner:    "Card-level error suppressed",
+			Status:    "failed",
+			StartedAt: widgetTestStarted,
+			Chunks: []ericlient.StatusWidgetChunk{
+				{ID: "c1", Title: "Completed step", Status: "completed", ActiveStep: "should be suppressed"},
+				{ID: "c2", Title: "Broken step", Status: "failed", Repo: "aerial", ActiveStep: "CI check failed: go test timeout"},
+				{ID: "c3", Title: "Cancelled step", Status: "cancelled", ActiveStep: "cancelled subline suppressed"},
+			},
+		},
+		expectTextSub:  "-# CI check failed: go test timeout",
+		forbidTextSubs: []string{"should be suppressed", "cancelled subline suppressed"},
 	},
 	{
 		name: "multi-chunk completed build without banner",
@@ -66,7 +82,6 @@ var buildStatusWidgetCases = []struct {
 				{ID: "c2", Title: "Chunk 2", Status: "completed"},
 			},
 		},
-		expectBanner:  false,
 		expectTextSub: "Multi-chunk build",
 	},
 	{
@@ -94,7 +109,6 @@ var buildStatusWidgetCases = []struct {
 				},
 			},
 		},
-		expectBanner:  false,
 		expectTextSub: "✓ Action chunk · *15m*",
 	},
 	{
@@ -106,19 +120,18 @@ var buildStatusWidgetCases = []struct {
 			StartedAt: widgetTestStarted,
 			Chunks:    collapseFixture(15, 9, "merged"),
 		},
-		expectBanner:  false,
 		expectSummary: "***7/15** earlier chunks completed and merged*",
 	},
 	{
 		name:           "today's 18 chunk card renders unfolded",
 		req:            ericlient.StatusWidgetRequest{ID: "build-18", Title: "Eighteen", Status: "running", Chunks: collapseFixture(18, 2, "merged")},
-		wantComponents: 24,
+		wantComponents: 26,
 	},
 	{
 		name:           "today's 22 chunk card renders unfolded",
 		req:            ericlient.StatusWidgetRequest{ID: "build-22", Title: "Twenty Two", Status: "running", Chunks: collapseFixture(22, 19, "completed")},
 		expectSummary:  "***17/22** earlier chunks completed and merged*",
-		wantComponents: 16,
+		wantComponents: 18,
 	},
 	{
 		name: "44 chunk build folds pending rows to fit 40 components",
@@ -130,19 +143,19 @@ var buildStatusWidgetCases = []struct {
 		)},
 		expectSummary:  "***4/44** earlier chunks completed and merged*",
 		wantComponents: 40,
-		wantFolds:      []string{"○ *+18 more pending chunks*"},
+		wantFolds:      []string{"○ *+20 more pending chunks*"},
 	},
 	{
 		name:           "60 pending chunks with none done",
 		req:            ericlient.StatusWidgetRequest{ID: "build-60", Title: "Pending", Status: "running", Chunks: stageFixture("pend", 60, "pending", 0, "Pending")},
 		wantComponents: 40,
-		wantFolds:      []string{"○ *+27 more pending chunks*"},
+		wantFolds:      []string{"○ *+29 more pending chunks*"},
 	},
 	{
 		name:           "45 running chunks fold active overflow",
 		req:            ericlient.StatusWidgetRequest{ID: "build-45", Title: "Running", Status: "running", Chunks: stageFixture("run", 45, "running", 0, "Run")},
 		wantComponents: 40,
-		wantFolds:      []string{"▸ *+12 more active chunks*"},
+		wantFolds:      []string{"▸ *+14 more active chunks*"},
 	},
 	{
 		name: "active overflow folds done and pending stages too",
@@ -153,13 +166,13 @@ var buildStatusWidgetCases = []struct {
 		)},
 		expectSummary:  "***1/53** earlier chunks completed and merged*",
 		wantComponents: 40,
-		wantFolds:      []string{"▸ *+15 more active chunks*", "✓ *+2 more completed chunks*", "○ *+5 more pending chunks*"},
+		wantFolds:      []string{"▸ *+17 more active chunks*", "✓ *+2 more completed chunks*", "○ *+5 more pending chunks*"},
 	},
 	{
 		name:           "long pending titles fold to fit 4000 runes",
 		req:            ericlient.StatusWidgetRequest{ID: "build-long", Title: "Long Titles", Status: "running", Chunks: stageFixture("pend", 30, "pending", 0, strings.Repeat("x", 200))},
-		wantComponents: 24,
-		wantFolds:      []string{"○ *+13 more pending chunks*"},
+		wantComponents: 27,
+		wantFolds:      []string{"○ *+12 more pending chunks*"},
 	},
 	{
 		name: "long done title folds before active rows",
@@ -167,20 +180,20 @@ var buildStatusWidgetCases = []struct {
 			stageFixture("done", 1, "completed", 0, strings.Repeat("d", 3000)),
 			stageFixture("run", 1, "running", 0, strings.Repeat("r", 3000)),
 		)},
-		wantComponents: 9,
+		wantComponents: 11,
 		wantFolds:      []string{"✓ *+1 more completed chunks*"},
 	},
 	{
 		name:           "long active titles fold the last active row",
 		req:            ericlient.StatusWidgetRequest{ID: "build-long-run", Title: "Long", Status: "running", Chunks: stageFixture("run", 2, "running", 0, strings.Repeat("r", 3000))},
-		wantComponents: 9,
+		wantComponents: 11,
 		wantFolds:      []string{"▸ *+1 more active chunks*"},
 	},
 	{
 		name:           "oversized header folds every row and stops",
 		req:            ericlient.StatusWidgetRequest{ID: "build-huge", Title: strings.Repeat("h", 5000), Status: "running", Chunks: stageFixture("pend", 1, "pending", 0, "Pending")},
-		wantComponents: 7,
-		wantRunes:      5087,
+		wantComponents: 9,
+		wantRunes:      5085,
 		wantFolds:      []string{"○ *+1 more pending chunks*"},
 	},
 }
@@ -202,9 +215,7 @@ func TestBuildStatusWidgetComponentsTable(t *testing.T) {
 			assert.NotEmpty(t, container.Components)
 
 			fullText := extractTestComponentsText(comps)
-			if tc.expectBanner {
-				assert.Contains(t, fullText, tc.req.Banner)
-			} else if tc.req.Banner != "" {
+			if tc.req.Banner != "" {
 				assert.NotContains(t, fullText, tc.req.Banner)
 			}
 			if tc.expectSummary != "" {
@@ -212,6 +223,9 @@ func TestBuildStatusWidgetComponentsTable(t *testing.T) {
 			}
 			if tc.expectTextSub != "" {
 				assert.Contains(t, fullText, tc.expectTextSub)
+			}
+			for _, forbidden := range tc.forbidTextSubs {
+				assert.NotContains(t, fullText, forbidden)
 			}
 
 			gotComponents, gotRunes := countTestComponents(comps)
@@ -262,7 +276,7 @@ func TestBuildStatusWidgetComponents_DeployingSapphireAndCustomEmojis(t *testing
 	assert.Equal(t, progresscard.ColorDeploying, *container.AccentColor)
 
 	fullText := extractTestComponentsText(comps)
-	assert.Contains(t, fullText, "### <:ae_deploy_v2:102> Deploy Card")
+	assert.Contains(t, fullText, "### Deploy Card")
 	assert.Contains(t, fullText, "<:ae_done:101>")
 	assert.Contains(t, fullText, "<:ae_deploy_v2:102>")
 	assert.Contains(t, fullText, "<:ae_pr:103>")
@@ -376,7 +390,7 @@ func TestDelivererDeliverStatusWidget_CustomEmojis(t *testing.T) {
 					{"id": "33", "name": "ae_pr_v2"},
 					{"id": "44", "name": "ae_deploy_v3"},
 					{"id": "55", "name": "ae_failed_v2"},
-					{"id": "66", "name": "ae_queued_v2"},
+					{"id": "66", "name": "ae_queued_v3"},
 				},
 			}))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/channels/chan-emoji/messages"):

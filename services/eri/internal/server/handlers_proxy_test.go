@@ -108,7 +108,7 @@ func executeProxyTest(t *testing.T, tc proxyTestCase) {
 	}
 
 	store := newTestStore(t)
-	mux := SetupBrainMux(store, pool)
+	mux := SetupBrainMux(store, pool, "aerial")
 
 	reqURL := tc.reqPath
 	if tc.reqQuery != "" {

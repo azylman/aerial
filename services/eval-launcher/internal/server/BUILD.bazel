@@ -19,5 +19,6 @@ go_test(
         ":server",
         "//services/eval-launcher/internal/kube",
         "//services/eval-launcher/internal/model",
+        "@com_github_stretchr_testify//require:go_default_library",
     ],
 )

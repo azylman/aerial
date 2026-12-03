@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/services/transcripts/internal/config"
 	"github.com/azylman/aerial/services/transcripts/internal/store"
 )
@@ -90,13 +92,13 @@ func buildSummaryPrompt(sessionID, priorSummary string, steps []store.StepResult
 // failure leaves the row (including is_settled) untouched and is reported.
 func (s *Summarizer) RunOnce(ctx context.Context) (int, error) {
 	if s == nil || s.store == nil {
-		return 0, fmt.Errorf("transcripts summarizer store is nil")
+		return 0, oops.In(errDomain).Errorf("transcripts summarizer store is nil")
 	}
 	if s.llm == nil {
-		return 0, fmt.Errorf("transcripts summarizer llm client is nil")
+		return 0, oops.In(errDomain).Errorf("transcripts summarizer llm client is nil")
 	}
 	if s.embedder == nil {
-		return 0, fmt.Errorf("transcripts summarizer embedder is nil")
+		return 0, oops.In(errDomain).Errorf("transcripts summarizer embedder is nil")
 	}
 	if !s.cfg.Enabled {
 		return 0, nil
@@ -113,7 +115,7 @@ func (s *Summarizer) RunOnce(ctx context.Context) (int, error) {
 			if errors.Is(err, ErrSummaryLockBusy) {
 				continue
 			}
-			failures = append(failures, fmt.Errorf("summarize session %s: %w", cand.SessionID, err))
+			failures = append(failures, oops.In(errDomain).With("session_id", cand.SessionID).Wrapf(err, "summarize session %s", cand.SessionID))
 			continue
 		}
 		summarized += done
@@ -154,7 +156,7 @@ func (s *Summarizer) summarizeSession(ctx context.Context, cand store.SummaryCan
 	}
 	steps, err := s.store.GetSteps(ctx, cand.Agent, cand.SessionID, fromStep, endStep)
 	if err != nil {
-		return 0, fmt.Errorf("load summary steps: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "load summary steps")
 	}
 	if len(steps) == 0 {
 		return 0, nil
@@ -162,13 +164,13 @@ func (s *Summarizer) summarizeSession(ctx context.Context, cand store.SummaryCan
 	llmCtx := withLLMKey(ctx, summaryCallerKey(cand.Agent, cand.SessionID, fromStep, cand.Attempts+1))
 	summary, err := s.llm.Complete(llmCtx, buildSummaryPrompt(cand.SessionID, cand.Summary, steps))
 	if err != nil {
-		return 0, fmt.Errorf("summarize session with llm: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "summarize session with llm")
 	}
 	if strings.TrimSpace(summary) == "" {
 		return 0, s.rejectSummary(ctx, cand, "empty summary")
 	}
 	if _, err := s.embedder.GenerateEmbedding(ctx, summary); err != nil {
-		return 0, fmt.Errorf("embed session summary: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "embed session summary")
 	}
 	if err := s.storeSummary(ctx, cand, summary); err != nil {
 		return 0, err
@@ -193,15 +195,15 @@ func summaryCallerKey(agent, sessionID string, fromStep, attempt int) string {
 func (s *Summarizer) rejectSummary(ctx context.Context, cand store.SummaryCandidate, reason string) error {
 	attempts, err := s.store.RecordSummaryRejection(ctx, cand.Agent, cand.SessionID, cand.LastIndexed)
 	if err != nil {
-		return fmt.Errorf("summarize session with llm: %s: %w", reason, err)
+		return oops.In(errDomain).Wrapf(err, "summarize session with llm: %s", reason)
 	}
 	if attempts >= store.MaxSummaryAttempts {
 		summaryRejectionsTotal.WithLabelValues(rejectionExhausted).Inc()
 		log.Printf("[Transcripts] summary for %s/%s failed terminally after %d rejected answers: %s", cand.Agent, cand.SessionID, attempts, reason)
-		return fmt.Errorf("summarize session with llm: %s: %w", reason, ErrSummaryAttemptsExhausted)
+		return oops.In(errDomain).Wrapf(ErrSummaryAttemptsExhausted, "summarize session with llm: %s", reason)
 	}
 	summaryRejectionsTotal.WithLabelValues(rejectionRetry).Inc()
-	return fmt.Errorf("summarize session with llm: %s (attempt %d of %d)", reason, attempts, store.MaxSummaryAttempts)
+	return oops.In(errDomain).Errorf("summarize session with llm: %s (attempt %d of %d)", reason, attempts, store.MaxSummaryAttempts)
 }
 
 // storeSummary persists the refreshed summary and advances only the summary

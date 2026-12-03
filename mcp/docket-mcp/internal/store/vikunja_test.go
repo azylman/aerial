@@ -7,12 +7,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/mcp/docket-mcp/internal/config"
 )
@@ -110,9 +110,7 @@ func (f *vikunjaFake) recordedBodies() []string {
 
 func assertVikunjaCalls(t *testing.T, fake *vikunjaFake, want []string) {
 	t.Helper()
-	if got := fake.recorded(); !slices.Equal(got, want) {
-		t.Fatalf("calls = %q; want %q", got, want)
-	}
+	require.Equal(t, want, fake.recorded(), "calls")
 }
 
 const (
@@ -132,14 +130,10 @@ func vikunjaOK(body string) []vikunjaResp { return []vikunjaResp{{body: body}} }
 func assertErrString(t *testing.T, err error, wantErr string) {
 	t.Helper()
 	if wantErr == "" {
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		require.NoError(t, err)
 		return
 	}
-	if err == nil || !strings.Contains(err.Error(), wantErr) {
-		t.Fatalf("error = %v, want substring %q", err, wantErr)
-	}
+	require.ErrorContains(t, err, wantErr)
 }
 
 func TestVikunjaClient_Authenticate(t *testing.T) {
@@ -177,9 +171,7 @@ func TestVikunjaClient_Authenticate(t *testing.T) {
 			t.Parallel()
 			client, fake := newVikunjaFakeClient(t, tc.routes, "", "", 0)
 			assertErrString(t, client.authenticateLocked(context.Background()), tc.wantErr)
-			if got := client.getToken(); got != tc.wantToken {
-				t.Fatalf("token = %q, want %q", got, tc.wantToken)
-			}
+			require.Equal(t, tc.wantToken, client.getToken(), "token")
 			assertVikunjaCalls(t, fake, tc.wantCalls)
 		})
 	}
@@ -221,9 +213,7 @@ func TestVikunjaClient_GetDefaultProject(t *testing.T) {
 			client, fake := newVikunjaFakeClient(t, tc.routes, "dummy-token", "", tc.projectID)
 			got, err := client.GetDefaultProject(context.Background())
 			assertErrString(t, err, tc.wantErr)
-			if got != tc.want {
-				t.Fatalf("GetDefaultProject = %d, want %d", got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "GetDefaultProject")
 			assertVikunjaCalls(t, fake, tc.wantCalls)
 		})
 	}
@@ -267,9 +257,7 @@ func TestVikunjaClient_GetDefaultProject_Concurrent(t *testing.T) {
 		}()
 	}
 	for range 5 {
-		if err := <-errCh; err != nil {
-			t.Fatalf("concurrent GetDefaultProject error: %v", err)
-		}
+		require.NoError(t, <-errCh, "concurrent GetDefaultProject")
 	}
 }
 
@@ -344,13 +332,9 @@ func TestVikunjaClient_ListProjectTasks(t *testing.T) {
 
 			tasks, err := client.ListProjectTasks(context.Background(), 1)
 			assertErrString(t, err, tc.wantErr)
-			if len(tasks) != tc.wantCount {
-				t.Fatalf("task count = %d, want %d", len(tasks), tc.wantCount)
-			}
+			require.Len(t, tasks, tc.wantCount, "task count")
 			for i, task := range tasks {
-				if task.ID != int64(i+1) {
-					t.Fatalf("tasks[%d].ID = %d, want %d", i, task.ID, i+1)
-				}
+				require.Equal(t, int64(i+1), task.ID, "tasks[%d].ID", i)
 			}
 		})
 	}
@@ -376,9 +360,7 @@ func TestVikunjaClient_CreateTask(t *testing.T) {
 			client, fake := newVikunjaFakeClient(t, map[string][]vikunjaResp{route: tc.resp}, "dummy", "", 0)
 			got, err := client.CreateTask(context.Background(), 1, "Created", "Desc")
 			assertErrString(t, err, tc.wantErr)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("CreateTask = %+v, want %+v", got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "CreateTask")
 			assertVikunjaCalls(t, fake, []string{route})
 		})
 	}
@@ -403,9 +385,7 @@ func TestVikunjaClient_GetTask(t *testing.T) {
 			client, fake := newVikunjaFakeClient(t, map[string][]vikunjaResp{vikunjaGetTask: tc.resp}, "dummy", "", 0)
 			got, err := client.GetTask(context.Background(), 10)
 			assertErrString(t, err, tc.wantErr)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("GetTask = %+v, want %+v", got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "GetTask")
 			assertVikunjaCalls(t, fake, []string{vikunjaGetTask})
 		})
 	}
@@ -431,9 +411,7 @@ func TestVikunjaClient_UpdateTask(t *testing.T) {
 			client, fake := newVikunjaFakeClient(t, map[string][]vikunjaResp{route: tc.resp}, "dummy", "", 0)
 			got, err := client.UpdateTask(context.Background(), &config.VikunjaTask{ID: 10, Title: "Updated"})
 			assertErrString(t, err, tc.wantErr)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("UpdateTask = %+v, want %+v", got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "UpdateTask")
 			assertVikunjaCalls(t, fake, []string{route})
 		})
 	}
@@ -461,9 +439,7 @@ func TestVikunjaClient_CreateRelation(t *testing.T) {
 			client, fake := newVikunjaFakeClient(t, map[string][]vikunjaResp{route: tc.resp}, "dummy", "", 0)
 			assertErrString(t, client.CreateRelation(context.Background(), 10, 2, tc.kind), tc.wantErr)
 			assertVikunjaCalls(t, fake, []string{route})
-			if got := fake.recordedBodies(); !slices.Equal(got, []string{tc.wantBody}) {
-				t.Fatalf("bodies = %q; want [%q]", got, tc.wantBody)
-			}
+			require.Equal(t, []string{tc.wantBody}, fake.recordedBodies(), "bodies")
 		})
 	}
 }
@@ -513,9 +489,7 @@ func TestVikunjaClient_ListComments(t *testing.T) {
 			client, fake := newVikunjaFakeClient(t, map[string][]vikunjaResp{route: tc.resp}, "dummy", "", 0)
 			got, err := client.ListComments(context.Background(), 10)
 			assertErrString(t, err, tc.wantErr)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("ListComments = %+v, want %+v", got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "ListComments")
 			assertVikunjaCalls(t, fake, []string{route})
 		})
 	}
@@ -602,9 +576,7 @@ func TestVikunjaClient_AuthAndRetry(t *testing.T) {
 			client, fake := newVikunjaFakeClient(t, tc.routes, tc.token, tc.url, 0)
 			got, err := client.GetTask(context.Background(), 10)
 			assertErrString(t, err, tc.wantErr)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("GetTask = %+v, want %+v", got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "GetTask")
 			assertVikunjaCalls(t, fake, tc.wantCalls)
 		})
 	}

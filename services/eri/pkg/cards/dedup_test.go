@@ -148,7 +148,7 @@ func TestConsumer_404RecoverySkipsRepostOnStaleMessageID(t *testing.T) {
 		t.Fatalf("sends = %d, want 0 when ClearMessageID CAS loses", len(disc.sends))
 	}
 	// handleDeliveryError naks with short delay so a retry applies latest state to newer-msg.
-	raw, marshalErr := json.Marshal(CardSyncPoke{CardKey: "turn:stale404"})
+	raw, marshalErr := json.Marshal(cardwire.CardSyncPoke{CardKey: "turn:stale404"})
 	if marshalErr != nil {
 		t.Fatalf("marshal poke: %v", marshalErr)
 	}
@@ -237,7 +237,7 @@ func TestConsumer_DeduplicatedNonceSendAppliesLatestComponents(t *testing.T) {
 		t.Fatalf("UpsertCard finalized: %v", err)
 	}
 
-	raw, marshalErr := json.Marshal(CardSyncPoke{CardKey: "turn:dedupe-edit"})
+	raw, marshalErr := json.Marshal(cardwire.CardSyncPoke{CardKey: "turn:dedupe-edit"})
 	if marshalErr != nil {
 		t.Fatalf("marshal poke: %v", marshalErr)
 	}
@@ -251,7 +251,7 @@ func TestConsumer_DeduplicatedNonceSendAppliesLatestComponents(t *testing.T) {
 	if len(disc.edits) != 1 || disc.edits[0].ID != firstMsg.ID {
 		t.Fatalf("edits = %+v, want 1 edit targeting %q", disc.edits, firstMsg.ID)
 	}
-	if got := extractContainerText(*disc.edits[0].Components); !strings.Contains(got, "### ✓ Completed") {
+	if got := extractContainerText(*disc.edits[0].Components); !strings.Contains(got, "### Completed") {
 		t.Fatalf("edited content = %q, want finalized header", got)
 	}
 }

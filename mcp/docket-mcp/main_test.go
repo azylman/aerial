@@ -8,15 +8,15 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/mcp/docket-mcp/internal/config"
 )
 
 func TestMain_Execution_TableDriven(t *testing.T) {
 	tmpDir := t.TempDir()
 	badConfigPath := filepath.Join(tmpDir, "bad_config.yaml")
-	if err := os.WriteFile(badConfigPath, []byte("port: [unclosed"), 0o600); err != nil {
-		t.Fatalf("write bad config: %v", err)
-	}
+	require.NoError(t, os.WriteFile(badConfigPath, []byte("port: [unclosed"), 0o600), "write bad config")
 
 	tests := []struct {
 		name             string
@@ -56,9 +56,7 @@ func TestMain_Execution_TableDriven(t *testing.T) {
 
 			main()
 
-			if exitCalled != tc.wantExit {
-				t.Fatalf("exitCalled = %v, want %v", exitCalled, tc.wantExit)
-			}
+			require.Equal(t, tc.wantExit, exitCalled, "exitCalled")
 		})
 	}
 }

@@ -243,7 +243,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     node --version && \
     npm --version
 COPY --link --from=npm-tools /opt/npm-global /opt/npm-global
-COPY --link --from=arigaio/atlas:1.3.4 /atlas /usr/local/bin/atlas
+COPY --link --from=arigaio/atlas:1.4.1 /atlas /usr/local/bin/atlas
 COPY --link --from=1password/op:2 /usr/local/bin/op /usr/local/bin/op
 COPY --link --from=builder /out/bin/* /usr/local/bin/
 COPY --link --from=cli-tools /out/usr/local/bin/ /usr/local/bin/
