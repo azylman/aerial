@@ -180,6 +180,16 @@ package store
 			wantPassed:  false,
 			wantSubstrs: []string{"forbidden sibling internal import", "forbidden pgx import", "invalid import"},
 		},
+		{
+			name: "G7_fail_no_internal_packages",
+			files: map[string]string{
+				"go.mod":  "module example.com/anvil\n",
+				"main.go": "package main\nfunc main() {}\n",
+			},
+			check:       "G7",
+			wantPassed:  false,
+			wantSubstrs: []string{"no internal/* domain source files"},
+		},
 	})
 }
 
