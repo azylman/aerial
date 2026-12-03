@@ -12,7 +12,7 @@ description: >-
 
 # Resilient System Design (Restate, NATS JetStream & Crash Recovery)
 
-**Load first, then code:** read `references/runtime-behavior-checklist.md` before writing any service code, and re-check its pre-finish verification checklist against your finished work.
+**Load first, then code:** read `references/runtime-behavior-checklist.md` before writing any service code, and re-check the pre-finish verification checklist (section 6 below) against your finished work.
 
 Design distributed services so crashes, network partitions, duplicate deliveries, and rolling upgrades are routine rather than data-corrupting. Prefer durable platform primitives over hand-rolled coordination, keep a single source of truth for in-flight state, and enumerate failure modes before writing happy-path code.
 
@@ -122,26 +122,7 @@ Every ingress HTTP call, NATS publish, and external side effect needs a determin
 
 ---
 
-## 6. Rationalizations & Red Flags
-
-| Rationalization | Reality |
-| :--- | :--- |
-| "Restate is overkill here; Postgres `FOR UPDATE SKIP LOCKED` + a short polling loop covers durability." | Hand-rolled DB pollers couple lease/lock duration to worker pools, block sibling work on slow callbacks, drop work on `advance-before-send` crashes, and invite hardcoded retry caps. When Restate is available in the environment, use Virtual Objects + delayed sends + stateless `Service` offload instead of a DB poller. |
-| "Running the Restate worker inside the same process/deployment as the HTTP API server is simpler." | On deploys, `RestateDeployment` keeps old worker revisions alive to gracefully drain pinned in-flight invocations. Co-locating HTTP ingress with the Restate worker stalls stateless rollouts, serves mixed HTTP versions during drains, or kills draining work. Split them into separate processes/deployments communicating over Restate ingress. |
-| "I'll add a quick `status='processing'` update in Postgres to track active work." | Crashes strand rows or drift from Restate's journal. Keep Postgres `PENDING`; let the Virtual Object own exclusivity. |
-| "I'll cap retries at 5 on this `restate.Run` step so it doesn't loop forever." | Caps turn transient outages into permanent `TerminalError`s. Let Restate's default retry-then-pause policy handle it. |
-| "Push consumers are simpler for event listeners on JetStream." | Push prefetches up to 1,000 msgs whose `AckWait` expires while serial handlers run, causing redelivery storms. Use pull with `PullMaxMessages(1)`. |
-| "All SQLSTATE class `42` errors are permanent bugs." | `42703` and `42P01` happen during rolling upgrades ahead of migrations. Keep them retryable so `Idempotency-Key` doesn't seal a permanent 500. |
-| "I'll use `restate.Sleep` inside this Virtual Object handler to back off." | Sleeping holds the exclusive lock and blocks `Cancel`, status queries, and amendments. Return and use `ObjectSend` + `WithDelay`. |
-| "I'll call this external webhook inside the Virtual Object handler—`restate.Run` will retry it." | Slow or retrying outbound HTTP I/O holds the exclusive key lock and blocks `Cancel`, `Update`, and `Get` just like `restate.Sleep`. Offload outbound I/O to a stateless `Service` via `ServiceSend` with a monotonic generation/version fencing token and deterministic `Idempotency-Key`. |
-| "Returning `restate.TerminalError` from an async `ServiceSend` handler is enough to fail the workflow." | `ServiceSend` is fire-and-forget from the caller's perspective, so a `TerminalError` inside the stateless `Service` is invisible to the Virtual Object and strands the entity in `running` forever. On terminal outbound failures (`400`/`404`/`412`), explicitly report the failure back to the owning Virtual Object via `ObjectSend` with the fencing token / `dispatch_id` and a deterministic `Idempotency-Key`. |
-| "Unit tests with mocks are enough; always-replay tests are overkill." | Non-determinism (`map` iteration, `time.Now()`, unjournaled steps) only surfaces on replay. Always-replay catches `RT0016` before production. |
-| "This NATS notification is best-effort, so I'll fire-and-forget in a goroutine." | NATS exists to shield callers from external APIs. 100% of JetStream publishes must synchronously await `PubAck` and return a retriable error on failure. |
-| "I'll put the delta payload or a boolean flag in a `MaxMsgsPerSubject: 1` stream." | `DiscardOld` overwrites pending messages and clobbers earlier deltas/flags. Use signal-only pokes backed by durable state and monotonic sequence watermarks (`requested_seq > applied_seq`). |
-
----
-
-## 7. Pre-Finish Verification Checklist
+## 6. Pre-Finish Verification Checklist
 
 Before declaring any resilient service design or implementation complete, verify every applicable item:
 
@@ -152,8 +133,8 @@ Before declaring any resilient service design or implementation complete, verify
 - [ ] Errors explicitly classified: `42703`/`42P01` retryable, conflicts use `412` (never `409`), zero per-step Restate retry caps.
 - [ ] Exclusive Virtual Object handlers never hold locks across sleeps, backoffs, or slow/retrying outbound HTTP I/O (offload outbound I/O to a stateless `Service` via `ServiceSend` with a fencing token and outbound `Idempotency-Key`; report terminal outbound failures `400`/`404`/`412` back to the owning Virtual Object via `ObjectSend` with the fencing token and deterministic `Idempotency-Key`; schedule 429 `Retry-After` via `ServiceSend` + `WithDelay` using a monotonic ordinal Restate key and unchanged outbound HTTP `Idempotency-Key`) and form zero synchronous call cycles.
 - [ ] 100% of JetStream publishes synchronously await `PubAck` (zero fire-and-forget); coalesced streams (`MaxMsgsPerSubject: 1`, `DiscardOld`) carry signal-only pokes backed by durable state + monotonic sequence watermarks.
-- [ ] Every JetStream consumer is a named durable pull consumer with `PullMaxMessages(1)`, `AckExplicit`, `InProgress` heartbeats, and `WorkQueue` `DeliverAll` recovery.
+- [ ] Every JetStream consumer is a named durable pull consumer with `AckExplicit`, `PullMaxMessages(1)` when handlers run serially, `InProgress` heartbeats for slow handlers, and recovery matched to retention (`WorkQueue`: `DeliverAll`; `Limits`: `DeliverByStartSequence`).
 - [ ] Runtime behavior checklist exercised against live processes (strictly against **confirmed disposable/ephemeral** Postgres, NATS, and stubbed receivers—never shared or production endpoints; `.env` presence alone does not confirm isolation; if isolation cannot be confirmed, skip the live tests and report why): SIGTERM drain within a few seconds, SIGKILL recovery within the stated SLA, terminal 4xx never retried, retriable errors retried across restarts, poison JetStream messages `Term`ed (`NumAckPending == 0`), no global lock or worker causing head-of-line blocking, coalesced projections converge to the final state, in-flight calls complete (not abort) on SIGTERM, mutations respond during a broker outage, and hung tenants do not delay a healthy one.
 - [ ] Every stated requirement is mapped to a mechanism and a test; time budgets sum within the SLA; terminal states are sticky against late events; conflicting concurrent requests have a deterministic winner; full smoke test re-run after the final edit (checklist section 8).
 - [ ] Fault-injection tests cover duplicate delivery, mid-step crash/replay, and race detection (`go test -race`); Restate handler changes pass an **always-replay** test (`RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT=0m`).
-- [ ] Cross-boundary integration check passes (when isolation is confirmed): run an end-to-end integration test across real component and protocol boundaries (HTTP front door -> Restate ingress -> Restate worker / JetStream bridge, exercising create/submit -> async event/delivery -> cancel/query) rather than stopping at unit tests that mock each component's outbound client in isolation. Run this strictly against **confirmed disposable/ephemeral backing services** (such as a disposable `restate-server` child process via `services/eri/pkg/restatetest` under the `restateintegration` build tag with a `restate-server` binary, in-process embedded NATS, ephemeral Postgres, or a workspace-provided disposable test stack—`.env` presence alone does not confirm isolation), **never** against shared or production cluster endpoints. Stub or disable every real outbound integration before running, and stop temporary processes and deregister test deployments afterward; if isolation cannot be confirmed or no disposable stack is available, skip the live check and report why.
+- [ ] Cross-boundary integration check passes (when isolation is confirmed): run an end-to-end integration test across real component and protocol boundaries (HTTP front door -> Restate ingress -> Restate worker / JetStream bridge, exercising create/submit -> async event/delivery -> cancel/query) rather than stopping at unit tests that mock each component's outbound client in isolation. Run it under the same isolation rule as the runtime-exercise item above; disposable options include a `restate-server` child process via `services/eri/pkg/restatetest` (`restateintegration` build tag), in-process embedded NATS, ephemeral Postgres, or a workspace-provided test stack. Stop temporary processes and deregister test deployments afterward.

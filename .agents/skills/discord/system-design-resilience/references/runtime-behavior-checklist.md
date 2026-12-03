@@ -9,9 +9,9 @@ Designs that read well on paper still fail live chaos checks: rolling restarts, 
 - Trap `SIGTERM`/`SIGINT` with `signal.NotifyContext`; on signal, in this order: flip readiness to not-ready, stop pulling new messages / stop claiming work, stop accepting new HTTP connections (`http.Server.Shutdown` with a bounded context), let in-flight handlers and outbound calls **finish** (cancel only those still running at the drain deadline), then close pools and the NATS connection.
 - Use two contexts. The **intake context** is cancelled by the signal and stops pulls, claims, and timers. The **work context** for requests already being processed is derived with `context.WithoutCancel` and cancelled only when the drain deadline expires. Passing the signal context into an outbound request aborts it the instant SIGTERM arrives, which is a cancellation, not a drain. The drain deadline must exceed the normal in-flight call duration, and results must still be recorded before pools close.
 - Test: hold a receiver response for a few seconds, send SIGTERM mid-request, and assert the receiver sees the request complete and the success is persisted.
-- Total drain budget must be short (a few seconds). Every long-lived loop (consumer, outbox worker, sweeper, timers) must select on the shutdown context; no loop may block on an un-cancellable call (`time.Sleep`, DB query without context, `Fetch` without `MaxWait`, HTTP request without context and timeout).
+- Total drain budget must be short (a few seconds). Every long-lived loop (consumer, outbox worker, sweeper, timers) must select on the shutdown context; no loop may block on an un-cancellable call (`time.Sleep`, DB query without context, `Fetch` without `MaxWait`, HTTP request without context and timeout). Lock acquisition needs a timeout too: a hung dependency must degrade one request or row, never the whole process or shutdown.
 - Use `Fetch(..., MaxWait(short))` or a cancellable `Messages()` iterator and call `Stop()`/`Drain()` on shutdown; never wait for a pull that can only return when a message arrives.
-- Un-acked in-flight messages must be released (Nak or let AckWait expire quickly) so the sibling replica takes over immediately.
+- Messages still unfinished at the drain deadline must be released, not dropped (Nak or let AckWait expire quickly), so the sibling replica takes over immediately.
 - Test: start 2 replicas, send SIGTERM to one while traffic flows, assert it exits within the budget and the other keeps serving with no lost or stuck work.
 
 ## 2. Crash recovery within a tight SLA (SIGKILL)
@@ -85,8 +85,6 @@ Every message must reach exactly one settlement, on every path including panics 
 ## 9. Closing the last gaps (common residual failures)
 
 - **Spec-literal numbers and names**: copy endpoints, header names, status codes, field names, env/flag names, and limits verbatim from the task. Grep your code for each one before finishing; a near-miss (wrong path, 200 vs 201/202, wrong JSON key) fails silently.
-- **Every blocking call gets a timeout**: HTTP clients, DB queries, broker fetches, and lock acquisition. A hung dependency must degrade one request or row, never the whole process or shutdown.
-- **Shutdown order**: stop accepting new work (fail readiness, close listeners) -> let in-flight handlers and deliveries finish under a bounded deadline -> flush/settle in-flight messages -> close broker and DB. Messages still in flight at the deadline are released for redelivery (Nak) rather than dropped.
 - **Duplicate-safe writes**: turn unique-violation and serialization-failure errors into the defined idempotent outcome (replay stored result or deterministic conflict code) and retry serialization failures a bounded number of times.
 - **Idempotent consumers**: apply events with a guard on stored sequence/version so redelivery and out-of-order arrival are no-ops, and test by replaying the same stream twice.
 - **Smoke-test the failure you fear most first**: if one requirement feels hardest (crash SLA, exactly-once, convergence), script that test before the happy path and keep it in the final run.
