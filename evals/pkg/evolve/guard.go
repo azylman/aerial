@@ -32,6 +32,7 @@ var (
 		"ReleaseTrain",
 		"ORDER_EVENTS",
 		"LEDGER_EVENTS",
+		"check_runs",
 	}
 	scenarioIDPattern = regexp.MustCompile(`\b[BCDFGQR]\d{1,2}\b`)
 	hunkHeaderPattern = regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@`)
