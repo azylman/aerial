@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/githubapi"
@@ -23,6 +25,9 @@ import (
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/widget"
 )
+
+// errDomain is the oops domain for errors raised by the executor package.
+const errDomain = "vanadis-restate.executor"
 
 const (
 	DefaultShareRoot         = "/share"
@@ -149,16 +154,16 @@ func (e *Executor) FormatChunkPrompt(build model.VanadisBuild, chunks []model.Va
 // It explicitly DOES NOT publish to aerial.jobs.vanadis.chunk.
 func (e *Executor) ExecuteLaunchChunk(ctx context.Context, st store.VanadisStore, build model.VanadisBuild, chunks []model.VanadisChunk, activeIdx int, notice string) error {
 	if e == nil || e.EriClient == nil {
-		return errors.New("executor or eri client is nil")
+		return oops.In(errDomain).New("executor or eri client is nil")
 	}
 	if activeIdx < 0 || activeIdx >= len(chunks) {
-		return fmt.Errorf("chunk index %d out of bounds", activeIdx)
+		return oops.In(errDomain).Errorf("chunk index %d out of bounds", activeIdx)
 	}
 	chunk := chunks[activeIdx]
 
 	chunkPrompt, err := e.FormatChunkPrompt(build, chunks, activeIdx)
 	if err != nil {
-		return fmt.Errorf("format chunk prompt: %w", err)
+		return oops.In(errDomain).Wrapf(err, "format chunk prompt")
 	}
 
 	agent := strings.TrimSpace(build.Agent)
@@ -189,7 +194,7 @@ func (e *Executor) ExecuteLaunchChunk(ctx context.Context, st store.VanadisStore
 		reserveErr = st.ReserveChunkForLaunch(ctx, chunk.ID)
 	}
 	if reserveErr != nil && chunk.StallNudges > 0 {
-		return fmt.Errorf("reserve chunk generation: %w", reserveErr)
+		return oops.In(errDomain).Wrapf(reserveErr, "reserve chunk generation")
 	}
 	if reserveErr != nil && !errors.Is(reserveErr, store.ErrChunkNotFound) {
 		slog.WarnContext(ctx, "[vanadis-restate] failed reserving chunk for launch", "chunk_id", chunk.ID, "error", reserveErr)
@@ -310,7 +315,7 @@ func shortSHA256Hex(s string) string {
 // DispatchChunkSteer dispatches an operator steering directive for an active chunk directly to Eri.
 func (e *Executor) DispatchChunkSteer(ctx context.Context, build model.VanadisBuild, chunk model.VanadisChunk, steerPrompt, idempotencySeed string) (string, error) {
 	if e == nil || e.EriClient == nil {
-		return "", errors.New("executor or eri client is nil")
+		return "", oops.In(errDomain).New("executor or eri client is nil")
 	}
 	cleanChunkID := strings.TrimSpace(chunk.ID)
 	cleanBuildID := strings.TrimSpace(build.ID)
@@ -340,7 +345,7 @@ func (e *Executor) DispatchChunkSteer(ctx context.Context, build model.VanadisBu
 // DispatchChunkRemediation delegates to Eri's POST /dispatch endpoint for PR failure remediation.
 func (e *Executor) DispatchChunkRemediation(ctx context.Context, req eriwire.BrainDispatchRequest) error {
 	if e == nil || e.EriClient == nil {
-		return errors.New("executor or eri client is nil")
+		return oops.In(errDomain).New("executor or eri client is nil")
 	}
 	if strings.TrimSpace(req.CardKey) == "" && strings.TrimSpace(req.VanadisBuildID) != "" {
 		req.CardKey = "build:" + strings.TrimSpace(req.VanadisBuildID)
@@ -445,7 +450,7 @@ func (e *Executor) SyncBuildWidget(ctx context.Context, _ store.VanadisStore, bu
 	defer cancel()
 	msgID, err := e.EriClient.UpsertCard(widgetCtx, cardKey, req)
 	if err != nil {
-		return "", fmt.Errorf("sync card to eri: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "sync card to eri")
 	}
 	return msgID, nil
 }
@@ -464,7 +469,7 @@ func (e *Executor) ForceSinkBuildWidget(ctx context.Context, _ store.VanadisStor
 	defer cancel()
 	msgID, err := e.EriClient.SinkCard(widgetCtx, cardKey, cardwire.SinkCardRequest{Source: sourceVanadisRestate})
 	if err != nil {
-		return "", fmt.Errorf("sink card to eri: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "sink card to eri")
 	}
 	return msgID, nil
 }

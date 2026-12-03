@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
-	"slices"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
 )
@@ -114,9 +114,7 @@ func seedRepoStore(seed repoSeed, loadErr bool) *MemRepoStore {
 func loadRepoForTest(t *testing.T, store *MemRepoStore) *RepoState {
 	t.Helper()
 	st, err := store.LoadRepo("azylman/aerial")
-	if err != nil {
-		t.Fatalf("LoadRepo err = %v", err)
-	}
+	require.NoError(t, err, "LoadRepo err")
 	return st
 }
 
@@ -134,11 +132,15 @@ func heldCheck(sha string) SHAEvent {
 
 func checkErr(t *testing.T, err error, wantErr bool, wantInvalid bool) {
 	t.Helper()
-	if (err != nil) != wantErr {
-		t.Fatalf("err = %v, wantErr %v", err, wantErr)
+	if wantErr {
+		require.Error(t, err)
+	} else {
+		require.NoError(t, err)
 	}
-	if errors.Is(err, ErrInvalidRepoEvent) != wantInvalid {
-		t.Fatalf("errors.Is(err, ErrInvalidRepoEvent) = %v, want %v (err %v)", errors.Is(err, ErrInvalidRepoEvent), wantInvalid, err)
+	if wantInvalid {
+		require.ErrorIs(t, err, ErrInvalidRepoEvent)
+	} else {
+		require.NotErrorIs(t, err, ErrInvalidRepoEvent)
 	}
 }
 
@@ -147,9 +149,7 @@ func assertSent(t *testing.T, got []sentPR, want []sentPR) {
 	if len(got) == 0 && len(want) == 0 {
 		return
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("sent = %+v, want %+v", got, want)
-	}
+	require.Equal(t, want, got, "sent")
 }
 
 func assertSelf(t *testing.T, got []selfCall, want []selfCall) {
@@ -157,9 +157,7 @@ func assertSelf(t *testing.T, got []selfCall, want []selfCall) {
 	if len(got) == 0 && len(want) == 0 {
 		return
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("self sends = %+v, want %+v", got, want)
-	}
+	require.Equal(t, want, got, "self sends")
 }
 
 func seedMainIndex50() []string {
@@ -210,12 +208,10 @@ func TestRepoHandlers_HandleMainPush(t *testing.T) {
 				return
 			}
 			st := loadRepoForTest(t, store)
-			if st.LatestMainSHA != tc.wantLatest || len(st.MainPushIndex) != tc.wantIndexLen || st.MainPushIndex[0] != tc.wantIndexFirst {
-				t.Fatalf("index = (%q,%d,%q), want (%q,%d,%q)", st.LatestMainSHA, len(st.MainPushIndex), st.MainPushIndex[0], tc.wantLatest, tc.wantIndexLen, tc.wantIndexFirst)
-			}
-			if !slices.Equal(st.TouchedPRKeys, tc.wantTouched) {
-				t.Fatalf("touched = %v, want %v", st.TouchedPRKeys, tc.wantTouched)
-			}
+			require.Equal(t, tc.wantLatest, st.LatestMainSHA, "latest main SHA")
+			require.Len(t, st.MainPushIndex, tc.wantIndexLen, "main push index")
+			require.Equal(t, tc.wantIndexFirst, st.MainPushIndex[0], "main push index first")
+			require.Equal(t, tc.wantTouched, st.TouchedPRKeys, "touched")
 		})
 	}
 }
@@ -293,11 +289,9 @@ func TestRepoHandlers_HandleKustomizationStatus(t *testing.T) {
 				return
 			}
 			st := loadRepoForTest(t, store)
-			if (st != nil) != tc.wantStored {
-				t.Fatalf("stored = %v, want %v", st != nil, tc.wantStored)
-			}
-			if st != nil && !reflect.DeepEqual(st.Tombstones, tc.wantTombstones) {
-				t.Fatalf("tombstones = %v, want %v", st.Tombstones, tc.wantTombstones)
+			require.Equal(t, tc.wantStored, st != nil, "stored")
+			if st != nil {
+				require.Equal(t, tc.wantTombstones, st.Tombstones, "tombstones")
 			}
 		})
 	}
@@ -337,16 +331,12 @@ func TestRepoHandlers_HandlePRIndex(t *testing.T) {
 				return
 			}
 			st, err := store.LoadRepo("azylman/aerial")
-			if err != nil {
-				t.Fatalf("LoadRepo: %v", err)
-			}
+			require.NoError(t, err, "LoadRepo")
 			var pr int
 			if entry, ok := st.ResolveSHA(tc.probeSHA); ok {
 				pr = entry.PRNumber
 			}
-			if pr != tc.wantPR {
-				t.Fatalf("ResolveSHA(%q) = %d, want %d", tc.probeSHA, pr, tc.wantPR)
-			}
+			require.Equal(t, tc.wantPR, pr, "ResolveSHA(%q)", tc.probeSHA)
 		})
 	}
 }
@@ -405,18 +395,18 @@ func TestRepoHandlers_RouteBySHA(t *testing.T) {
 			for _, e := range out.Evicted {
 				evictedIDs = append(evictedIDs, e.ID)
 			}
-			if out.Forwarded != tc.wantForwarded || out.PRNumber != tc.wantPR || out.Held != (tc.wantHeldID != 0) || out.HeldID != tc.wantHeldID || !slices.Equal(evictedIDs, tc.wantEvictedIDs) {
-				t.Fatalf("outcome = %+v (evicted %v), want forwarded=%v pr=%d heldID=%d evicted=%v", out, evictedIDs, tc.wantForwarded, tc.wantPR, tc.wantHeldID, tc.wantEvictedIDs)
-			}
+			require.Equal(t, tc.wantForwarded, out.Forwarded, "outcome forwarded")
+			require.Equal(t, tc.wantPR, out.PRNumber, "outcome pr")
+			require.Equal(t, tc.wantHeldID != 0, out.Held, "outcome held")
+			require.Equal(t, tc.wantHeldID, out.HeldID, "outcome held ID")
+			require.Equal(t, tc.wantEvictedIDs, evictedIDs, "outcome evicted")
 			assertSent(t, sender.calls, tc.wantSent)
 			assertSelf(t, self.calls, tc.wantSelf)
 			if tc.loadErr {
 				return
 			}
 			if st := loadRepoForTest(t, store); st != nil || len(tc.wantHeld) > 0 {
-				if got := heldSHAs(st); !slices.Equal(got, tc.wantHeld) {
-					t.Fatalf("held = %v, want %v", got, tc.wantHeld)
-				}
+				require.Equal(t, tc.wantHeld, heldSHAs(st), "held")
 			}
 		})
 	}
@@ -456,9 +446,7 @@ func TestRepoHandlers_ReplayHeld(t *testing.T) {
 			if tc.loadErr || tc.wantInvalid {
 				return
 			}
-			if got := heldSHAs(loadRepoForTest(t, store)); !slices.Equal(got, tc.wantHeld) {
-				t.Fatalf("held = %v, want %v", got, tc.wantHeld)
-			}
+			require.Equal(t, tc.wantHeld, heldSHAs(loadRepoForTest(t, store)), "held")
 		})
 	}
 }
@@ -488,15 +476,11 @@ func TestRepoHandlers_ExpireHeld(t *testing.T) {
 			store := seedRepoStore(tc.seed, tc.loadErr)
 			got, err := testRepoHandlers(t, store, nil, nil).ExpireHeld(context.Background(), tc.repo, tc.id)
 			checkErr(t, err, tc.wantErr, tc.wantInvalid)
-			if got != tc.want {
-				t.Fatalf("ExpireHeld = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "ExpireHeld")
 			if tc.wantErr {
 				return
 			}
-			if left := heldSHAs(loadRepoForTest(t, store)); !slices.Equal(left, tc.wantHeld) {
-				t.Fatalf("held = %v, want %v", left, tc.wantHeld)
-			}
+			require.Equal(t, tc.wantHeld, heldSHAs(loadRepoForTest(t, store)), "held")
 		})
 	}
 }
@@ -520,8 +504,12 @@ func TestNewRepoHandlers(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h, err := NewRepoHandlers(tc.store, tc.prs, tc.self)
-			if errors.Is(err, errNilDependency) != tc.wantErr || (h == nil) != tc.wantErr {
-				t.Fatalf("NewRepoHandlers() = (%v, %v), wantErr %v", h, err, tc.wantErr)
+			if tc.wantErr {
+				require.ErrorIs(t, err, errNilDependency)
+				require.Nil(t, h)
+			} else {
+				require.NotErrorIs(t, err, errNilDependency)
+				require.NotNil(t, h)
 			}
 		})
 	}
