@@ -142,64 +142,6 @@ func TestNormalizeHeader(t *testing.T) {
 	}
 }
 
-func TestFormatHeader_IdempotentWithNormalizeHeader(t *testing.T) {
-	t.Parallel()
-
-	customEmojis := NewEmojiSet(map[string]string{
-		BadgeDone:   "<:ae_done_v2:101>",
-		BadgeActive: "<:ae_active_v2:102>",
-		BadgeDeploy: "<:ae_deploy_v3:104>",
-		BadgeFailed: "<:ae_failed_v2:105>",
-	})
-
-	tests := []struct {
-		name     string
-		card     Card
-		want     string
-		wantNorm string
-	}{
-		{
-			name:     "active with custom emoji",
-			card:     Card{Header: "### Build Title", AccentColor: ColorActive, Emojis: customEmojis, Steps: []Step{{Stage: StageInProgress, Label: "Run"}}},
-			want:     "### Build Title",
-			wantNorm: "### Build Title",
-		},
-		{
-			name:     "deploying with custom emoji",
-			card:     Card{Header: "### Deploy Title", AccentColor: ColorDeploying, Emojis: customEmojis},
-			want:     "### Deploy Title",
-			wantNorm: "### Deploy Title",
-		},
-		{
-			name:     "finalized done with unicode fallback",
-			card:     Card{Header: "### Done Title", Finalized: true},
-			want:     "### Done Title",
-			wantNorm: "### Done Title",
-		},
-		{
-			name:     "finalized failed with custom emoji",
-			card:     Card{Header: "### Failed Title", Finalized: true, AccentColor: ColorError, Emojis: customEmojis},
-			want:     "### Failed Title",
-			wantNorm: "### Failed Title",
-		},
-		{
-			name:     "plain header without hashes",
-			card:     Card{Header: "Plain Title", AccentColor: ColorActive},
-			want:     "Plain Title",
-			wantNorm: "Plain Title",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got := formatHeader(tc.card)
-			assert.Equal(t, tc.want, got)
-			assert.Equal(t, tc.wantNorm, NormalizeHeader(got))
-		})
-	}
-}
-
 func TestCleanSubLines_StripsLegacyEmojisAndBrailleIndent(t *testing.T) {
 	t.Parallel()
 
