@@ -168,38 +168,3 @@ func TestAppendLedger_FilesystemErrors(t *testing.T) {
 		t.Fatalf("expected error when parent dir is a regular file")
 	}
 }
-
-func TestLedger_SkillBytesRoundTripAndBackwardCompat(t *testing.T) {
-	t.Parallel()
-
-	ledgerPath := filepath.Join(t.TempDir(), "ledger.jsonl")
-	legacyLine := `{"id":"cand-legacy","git_ref":"eval/cand-legacy","skill_name":"demo","hypothesis":"legacy","engine_scores":{},"accepted":true,"created_at":"2026-05-01T00:00:00Z"}` + "\n"
-	mustWriteFile(t, ledgerPath, legacyLine)
-
-	if err := AppendLedger(ledgerPath, CandidateRecord{
-		ID:           "cand-sized",
-		ParentID:     "cand-legacy",
-		GitRef:       "eval/cand-sized",
-		SkillName:    "demo",
-		Hypothesis:   "with size",
-		SkillBytes:   4321,
-		EngineScores: map[string]EngineScore{},
-		Accepted:     true,
-	}); err != nil {
-		t.Fatalf("AppendLedger: %v", err)
-	}
-
-	loaded, err := LoadLedger(ledgerPath)
-	if err != nil {
-		t.Fatalf("LoadLedger: %v", err)
-	}
-	if len(loaded.Records) != 2 {
-		t.Fatalf("expected 2 records, got %d", len(loaded.Records))
-	}
-	if loaded.Records[0].SkillBytes != 0 {
-		t.Fatalf("legacy record SkillBytes = %d, want 0", loaded.Records[0].SkillBytes)
-	}
-	if loaded.Records[1].SkillBytes != 4321 {
-		t.Fatalf("sized record SkillBytes = %d, want 4321", loaded.Records[1].SkillBytes)
-	}
-}

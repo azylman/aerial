@@ -42,30 +42,44 @@ func DetectStall(records []CandidateRecord, activeParentID string, window int) S
 		bestTotalPassed        int
 		roundsSinceImprovement int
 		recentHypotheses       []string
+		stalledHypotheses      []string
 	)
 	trimmedParent := strings.TrimSpace(activeParentID)
-	seenHypotheses := make(map[string]struct{})
+	seenParent := make(map[string]struct{})
 
 	for _, rec := range records {
-		if trimmedParent != "" && strings.TrimSpace(rec.ParentID) == trimmedParent {
-			if hyp := strings.TrimSpace(rec.Hypothesis); hyp != "" {
-				if _, seen := seenHypotheses[hyp]; !seen {
-					seenHypotheses[hyp] = struct{}{}
-					recentHypotheses = append(recentHypotheses, hyp)
-				}
+		hyp := strings.TrimSpace(rec.Hypothesis)
+		if trimmedParent != "" && strings.TrimSpace(rec.ParentID) == trimmedParent && hyp != "" {
+			if _, seen := seenParent[hyp]; !seen {
+				seenParent[hyp] = struct{}{}
+				recentHypotheses = append(recentHypotheses, hyp)
 			}
 		}
 
 		if !rec.Accepted {
+			if hasAccepted && hyp != "" {
+				stalledHypotheses = append(stalledHypotheses, hyp)
+			}
 			continue
 		}
 		totalPassed, _, _ := summarizeCandidateScores(rec.EngineScores)
 		if !hasAccepted || totalPassed > bestTotalPassed {
 			bestTotalPassed = totalPassed
 			roundsSinceImprovement = 0
+			stalledHypotheses = nil
 			hasAccepted = true
 		} else {
 			roundsSinceImprovement++
+			if hyp != "" {
+				stalledHypotheses = append(stalledHypotheses, hyp)
+			}
+		}
+	}
+
+	for _, hyp := range stalledHypotheses {
+		if _, seen := seenParent[hyp]; !seen {
+			seenParent[hyp] = struct{}{}
+			recentHypotheses = append(recentHypotheses, hyp)
 		}
 	}
 
@@ -468,12 +482,20 @@ func isBetterFrontierParent(a, b CandidateRecord) bool {
 	if aSkill != bSkill {
 		return aSkill > bSkill
 	}
-	if a.SkillBytes > 0 && b.SkillBytes > 0 && a.SkillBytes != b.SkillBytes {
+	aHasSize, bHasSize := a.SkillBytes > 0, b.SkillBytes > 0
+	if aHasSize != bHasSize {
+		return aHasSize
+	}
+	if aHasSize && a.SkillBytes != b.SkillBytes {
 		return a.SkillBytes < b.SkillBytes
 	}
 	aTokens := sumCandidateTokens(a.EngineScores)
 	bTokens := sumCandidateTokens(b.EngineScores)
-	if aTokens > 0 && bTokens > 0 && aTokens != bTokens {
+	aHasTokens, bHasTokens := aTokens > 0, bTokens > 0
+	if aHasTokens != bHasTokens {
+		return aHasTokens
+	}
+	if aHasTokens && aTokens != bTokens {
 		return aTokens < bTokens
 	}
 	if !a.CreatedAt.Equal(b.CreatedAt) {
@@ -574,10 +596,9 @@ func writePromptStallRedirection(b *strings.Builder, stall StallState) {
 	fmt.Fprintf(b, "## Stalled-Run Redirection\n")
 	fmt.Fprintf(b, "Progress has stalled for %d consecutive accepted rounds without improving on the best total passed count (%d).\n",
 		stall.RoundsSinceImprovement, stall.BestTotalPassed)
-	fmt.Fprintf(b, "- Do NOT repeat or rephrase any of the recently attempted child hypotheses below.\n")
-	fmt.Fprintf(b, "- Instead, either target a completely untouched failure class OR run a Prune & Simplify pass deleting redundant, noisy, or conflicting rules to reduce skill size while preserving passing behavior.\n")
+	fmt.Fprintf(b, "- Target a completely untouched failure class OR run a Prune & Simplify pass deleting redundant, noisy, or conflicting rules to reduce skill size while preserving passing behavior.\n")
 	if len(stall.RecentChildHypotheses) > 0 {
-		fmt.Fprintf(b, "- Recently attempted child hypotheses (forbidden to repeat/rephrase):\n")
+		fmt.Fprintf(b, "- Do NOT repeat or rephrase any of the recently attempted child hypotheses below:\n")
 		for _, hyp := range stall.RecentChildHypotheses {
 			fmt.Fprintf(b, "  - %s\n", hyp)
 		}

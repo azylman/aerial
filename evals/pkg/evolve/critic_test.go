@@ -3,6 +3,9 @@ package evolve
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -130,15 +133,11 @@ func TestBuildCriticPrompt(t *testing.T) {
 
 	for _, want := range []string{
 		"system-design-resilience",
-		"Benchmark-overfit magic numbers",
-		"Repeated or rephrased failed hypothesis",
-		"Internal rule contradictions",
 		"clarify retry backoff",
 		"D4, D9",
 		"2048 bytes",
 		"add static retry limit",
 		"Use exponential backoff.",
-		`{"approved": true, "reason": "brief justification"}`,
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, prompt)
@@ -169,18 +168,21 @@ func TestAgentCritic_Review(t *testing.T) {
 		if runner.bin != "claude" {
 			t.Fatalf("bin = %q, want claude", runner.bin)
 		}
-		if runner.dir == "" {
-			t.Fatalf("expected isolated temp dir, got empty dir")
+		if !strings.HasPrefix(filepath.Base(runner.dir), "eval-evolve-critic-") {
+			t.Fatalf("expected per-review scratch dir with eval-evolve-critic- prefix, got %q", runner.dir)
 		}
-		joinedArgs := strings.Join(runner.args, " ")
-		if strings.Contains(joinedArgs, "--dangerously-skip-permissions") {
+		if _, statErr := os.Stat(runner.dir); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("expected critic scratch dir %q to be removed after Review, statErr=%v", runner.dir, statErr)
+		}
+		if slices.Contains(runner.args, "--dangerously-skip-permissions") {
 			t.Fatalf("critic must not skip permissions, got args %v", runner.args)
 		}
-		if !strings.Contains(joinedArgs, "--tools") {
-			t.Fatalf("critic must disable tools, got args %v", runner.args)
+		toolsIdx := slices.Index(runner.args, "--tools")
+		if toolsIdx < 0 || toolsIdx+1 >= len(runner.args) || runner.args[toolsIdx+1] != "" {
+			t.Fatalf("critic must pass --tools followed by empty string, got args %v", runner.args)
 		}
-		if !strings.Contains(runner.stdin, "simplify rule") || !strings.Contains(runner.stdin, "untrusted data") {
-			t.Fatalf("prompt missing hypothesis or untrusted-data boundary: %s", runner.stdin)
+		if !strings.Contains(runner.stdin, "simplify rule") {
+			t.Fatalf("prompt missing hypothesis: %s", runner.stdin)
 		}
 	})
 

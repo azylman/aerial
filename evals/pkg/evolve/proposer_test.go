@@ -730,7 +730,7 @@ func TestDetectStall(t *testing.T) {
 				mkRec("c2", "c1", "  retry rule  ", false, 0),
 				mkRec("c3", "c1", "retry rule", true, 8),
 				mkRec("c4", "c1", "timeout tweak", true, 7),
-				mkRec("c5", "other", "ignored parent", true, 6),
+				mkRec("c5", "c4", "chained flat attempt", true, 6),
 			},
 			activeParentID: "c1",
 			window:         0, // defaults to DefaultStallWindow (2)
@@ -738,7 +738,7 @@ func TestDetectStall(t *testing.T) {
 				Stalled:                true,
 				RoundsSinceImprovement: 3,
 				BestTotalPassed:        8,
-				RecentChildHypotheses:  []string{"retry rule", "timeout tweak"},
+				RecentChildHypotheses:  []string{"retry rule", "timeout tweak", "chained flat attempt"},
 			},
 		},
 	}
