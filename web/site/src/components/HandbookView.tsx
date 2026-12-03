@@ -241,8 +241,8 @@ export function HandbookView({
     <section className="handbook-view" data-testid="handbook-view">
       <div className={`handbook-container ${showToc ? 'has-toc-rail' : ''}`}>
         {/* Sticky 2-Level Sidebar Navigation */}
-        <aside className="handbook-sidebar" aria-label="Handbook navigation">
-          <div className="handbook-sidebar-title">Deep-Dive Handbook</div>
+        <aside className="handbook-sidebar" aria-label="Docs navigation">
+          <div className="handbook-sidebar-title">Deep-Dive Docs</div>
 
           <div className="handbook-search-box">
             <input

@@ -685,7 +685,7 @@ describe('App component', () => {
       expect(introLink.classList.contains('active')).toBe(true);
       expect(scrollToSpy).toHaveBeenCalledWith(0, 0);
 
-      // Clicking brand link and footer Overview link also scroll to top
+      // Clicking brand link also scrolls to top
       scrollToSpy.mockClear();
       fireEvent.click(screen.getByRole('link', { name: 'Aerial Home' }));
       expect(scrollToSpy).toHaveBeenCalledWith(0, 0);
