@@ -881,8 +881,15 @@ func renderCompletedBuildCardText(t *testing.T, bld model.VanadisBuild, past tim
 			continue
 		}
 		for _, child := range cont.Components {
-			if td, ok := child.(*discordgo.TextDisplay); ok {
-				rendered = append(rendered, td.Content)
+			switch v := child.(type) {
+			case *discordgo.TextDisplay:
+				rendered = append(rendered, v.Content)
+			case *discordgo.Section:
+				for _, sc := range v.Components {
+					if td, ok := sc.(*discordgo.TextDisplay); ok {
+						rendered = append(rendered, td.Content)
+					}
+				}
 			}
 		}
 	}
