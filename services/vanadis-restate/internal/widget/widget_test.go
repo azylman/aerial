@@ -548,7 +548,7 @@ func TestFormatChunkActiveStep_TerminalFailure(t *testing.T) {
 	}
 }
 
-func TestBuildWidgetChunkStep_MultiServiceDeploySublines(t *testing.T) {
+func TestBuildUpsertCardRequest_MultiServiceDeployProse(t *testing.T) {
 	t.Parallel()
 	const flux = "https://flux.example.com"
 	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
@@ -566,15 +566,10 @@ func TestBuildWidgetChunkStep_MultiServiceDeploySublines(t *testing.T) {
 			JobStates:    map[string]string{"vanadis-restate": "verifying_health"},
 		},
 	}
-	wChunk := BuildStatusWidgetChunk(chunk, flux)
-	comps := progresscard.Render(progresscard.Card{
-		AccentColor: progresscard.ColorDeploying,
-		Header:      "### Multi-Service Deploy",
-		Steps:       []progresscard.Step{buildWidgetChunkStep("example-owner", wChunk)},
-		Now:         now,
-	})
-	fullText := extractTestComponentsText(comps)
+	build := model.VanadisBuild{ID: "build-multi-svc", ThreadID: "th-1", Title: "Multi-Service Deploy", Status: statusDeploying}
+	req := BuildUpsertCardRequest("example-owner", build, []model.VanadisChunk{chunk}, "", now, flux)
+	require.Len(t, req.Steps, 1)
 	for _, svc := range jobs {
-		assert.Contains(t, fullText, fmt.Sprintf("-# [`%s`](%s/c/main/deployments/default/%s)", svc, flux, svc))
+		assert.Contains(t, req.Steps[0].ProseLine, fmt.Sprintf("[`%s`](%s/c/main/deployments/default/%s)", svc, flux, svc))
 	}
 }

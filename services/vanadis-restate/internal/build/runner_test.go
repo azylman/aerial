@@ -172,37 +172,29 @@ func TestRecordCrossBuildReconcile(t *testing.T) {
 	}
 }
 
-// TestBuildObject_ReconcileReasonIsIgnored proves Reconcile only runs the
-// normal transition: a retired widget_sync reason, still possible in an old
-// journal, reconciles like any other request and never errors.
-func TestBuildObject_ReconcileReasonIsIgnored(t *testing.T) {
+// TestBuildObject_ReconcileIgnoresRetiredWidgetSync proves a retired
+// widget_sync reason, still possible in an old journal, no longer refreshes a
+// failed build's card: Reconcile writes no card, while the same fixture does
+// write one through the refresh path the removed branch used.
+func TestBuildObject_ReconcileIgnoresRetiredWidgetSync(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name        string
-		reason      string
-		buildStatus string
-		wantStatus  string
-	}{
-		{name: "retired widget sync reason leaves failed build", reason: "widget_sync", buildStatus: statusFailed, wantStatus: statusFailed},
-		{name: "plain reconcile leaves failed build", reason: "active dispatch recovery", buildStatus: statusFailed, wantStatus: statusFailed},
-		{name: "retired widget sync reason on running build reconciles normally", reason: "widget_sync", buildStatus: statusRunning, wantStatus: statusRunning},
+	spy := &fakeStore{
+		builds: []model.VanadisBuild{{ID: "b1", Agent: "aerial", ThreadID: "th-1", Title: "Failed", Status: statusFailed}},
+		chunks: []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: "pr", Repo: "aerial", Status: "failed", PRNumber: 3}},
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			spy := &fakeStore{
-				builds: []model.VanadisBuild{{ID: "b1", Status: tc.buildStatus}},
-				chunks: []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: "pr", Repo: "aerial", Status: "pr_opened", PRNumber: 3}},
-			}
-			rt := newFakeObjectRuntime("b1")
-			exec := executor.NewExecutor("", &mockEriClient{}, &recordingChunkBus{}, "token", "example-owner", nil)
-			bo := NewBuildObject("", nil, func(restate.ObjectContext) objectRuntime { return rt }).WithAuthority(spy, exec)
-			res, err := bo.Reconcile(makeObjectMockContext(t, "b1"), ReconcileBuildRequest{Reason: tc.reason})
-			require.NoError(t, err)
-			assert.Equal(t, tc.wantStatus, res.Status)
-			assert.Empty(t, spy.foreignReads("b1"))
-		})
-	}
+	eri := &mockEriClient{}
+	rt := newFakeObjectRuntime("b1")
+	exec := executor.NewExecutor("", eri, &recordingChunkBus{}, "token", "example-owner", nil)
+	bo := NewBuildObject("", nil, func(restate.ObjectContext) objectRuntime { return rt }).WithAuthority(spy, exec)
+
+	res, err := bo.Reconcile(makeObjectMockContext(t, "b1"), ReconcileBuildRequest{Reason: "widget_sync"})
+	require.NoError(t, err)
+	assert.Equal(t, statusFailed, res.Status)
+	assert.Empty(t, eri.LastCardKey, "widget_sync must not write a card")
+	assert.Empty(t, spy.foreignReads("b1"))
+
+	bo.refreshFailedPRWidget(context.Background(), "b1")
+	assert.NotEmpty(t, eri.LastCardKey, "fixture must be able to write a failed card")
 }
 
 // TestRouterFacingHelpers pins the build-package helpers the BuildRouter uses
