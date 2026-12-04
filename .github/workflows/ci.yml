@@ -90,6 +90,8 @@ jobs:
             BUILT_ALL_IMAGES=1
           else
             PKG_PATTERNS=()
+            ROOT_SRCS_LOADED=0
+            ROOT_SRCS=""
             while IFS= read -r f; do
               [ -n "$f" ] || continue
               dir=$(dirname "$f")
@@ -103,9 +105,17 @@ jobs:
                 dir=$(dirname "$dir")
               done
               if [ "$matched" -eq 0 ] && { [ -f "BUILD.bazel" ] || [ -f "BUILD" ]; }; then
-                if [ -f "$f" ] && bazel query "//:${f}" >/dev/null 2>&1; then
-                  PKG_PATTERNS+=("//:${f}")
-                elif [ ! -f "$f" ] && ! printf '%s\n' "$f" | grep -Eq '^(docs/|rules/|\.agents/|\.github/|k8s/|[^/]+\.md$)'; then
+                if [ "$f" = "BUILD.bazel" ] || [ "$f" = "BUILD" ]; then
+                  PKG_PATTERNS+=("//:*")
+                elif [ -f "$f" ]; then
+                  if [ "$ROOT_SRCS_LOADED" -eq 0 ]; then
+                    ROOT_SRCS=$(bazel query 'kind("source file", //:*)')
+                    ROOT_SRCS_LOADED=1
+                  fi
+                  if printf '%s\n' "$ROOT_SRCS" | grep -Fqx "//:${f}"; then
+                    PKG_PATTERNS+=("//:${f}")
+                  fi
+                elif ! printf '%s\n' "$f" | grep -Eq '^(docs/|rules/|\.agents/|\.github/|k8s/|[^/]+\.md$)'; then
                   PKG_PATTERNS+=("//:*")
                 fi
               fi
