@@ -41,7 +41,7 @@ RUN mkdir -p /tmp/superpowers /opt/skills /opt/superpowers && \
     ln -s /opt/skills /opt/superpowers/skills
 
 # --- Rust toolchain builder stage -----------------------------------------
-FROM ubuntu:24.04 AS rust-builder
+FROM ubuntu:26.04 AS rust-builder
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
@@ -77,7 +77,7 @@ RUN --mount=type=cache,target=/root/.npm \
     npm install -g @openai/codex
 
 # --- CLI tools builder stage ----------------------------------------------
-FROM ubuntu:24.04 AS cli-tools
+FROM ubuntu:26.04 AS cli-tools
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
@@ -151,7 +151,7 @@ RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/
     rm -f /tmp/crane.tar.gz
 
 # --- Shared common runtime stage (no Rust, no agent CLIs) ----------------
-FROM ubuntu:24.04 AS common
+FROM ubuntu:26.04 AS common
 
 # Install base utilities, build tools, certificates, Python, and CLI prerequisites
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
@@ -225,7 +225,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.d/00-no-main-cluster.conf && \
     curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /etc/apt/keyrings/pgdg.asc && \
     chmod go+r /etc/apt/keyrings/pgdg.asc && \
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" > /etc/apt/sources.list.d/pgdg.list && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt resolute-pgdg main" > /etc/apt/sources.list.d/pgdg.list && \
     apt-get update && apt-get install -y --no-install-recommends postgresql-19 postgresql-19-pgvector && \
     apt-mark unhold postgresql-client && \
     rm -rf /var/lib/postgresql/19 /etc/postgresql/19 && \

@@ -20,7 +20,7 @@ FROM golang:1.27.3-bookworm AS go-builder
 
 RUN rm -rf /usr/local/go/test /usr/local/go/doc /usr/local/go/api
 
-FROM ubuntu:24.04 AS rust-builder
+FROM ubuntu:26.04 AS rust-builder
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
@@ -47,7 +47,7 @@ ENV NPM_CONFIG_PREFIX=/opt/npm-global
 RUN --mount=type=cache,target=/root/.npm \
     npm install -g @anthropic-ai/claude-code
 
-FROM ubuntu:24.04 AS cli-tools
+FROM ubuntu:26.04 AS cli-tools
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
@@ -97,7 +97,7 @@ RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/
     chmod 0755 /out/usr/local/bin/crane && \
     rm -f /tmp/crane.tar.gz
 
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
     GIT_TERMINAL_PROMPT=0
@@ -116,7 +116,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     tar \
     gzip \
     tzdata \
-    libicu74 \
+    libicu78 \
     libkrb5-3 \
     zlib1g \
     libssl3t64 \
@@ -151,7 +151,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.d/00-no-main-cluster.conf && \
     curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /etc/apt/keyrings/pgdg.asc && \
     chmod go+r /etc/apt/keyrings/pgdg.asc && \
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" > /etc/apt/sources.list.d/pgdg.list && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt resolute-pgdg main" > /etc/apt/sources.list.d/pgdg.list && \
     apt-get update && apt-get install -y --no-install-recommends postgresql-19 postgresql-19-pgvector && \
     apt-mark unhold postgresql-client && \
     rm -rf /var/lib/postgresql/19 /etc/postgresql/19 && \
