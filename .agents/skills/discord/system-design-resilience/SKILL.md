@@ -17,6 +17,15 @@ description: >-
 
 Design distributed services so crashes, network partitions, duplicate deliveries, and rolling upgrades are routine rather than data-corrupting. Prefer durable platform primitives over hand-rolled coordination, keep a single source of truth for in-flight state, and enumerate failure modes before writing happy-path code.
 
+## Settle Before Writing Code
+
+Record each answer in the design document:
+
+1. **What is the coordination model?** Match the primitive to the workload rather than defaulting to whatever runtime is present. If work needs durable per-entity state transitions, multi-step dependencies, cross-replica exclusivity, or durable timers and a Restate runtime is provisioned (check process env, env files, and stack manifests), build on Restate (section 1) — silence in the requirements about Restate is not an exclusion when the workload needs stateful coordination. If each work item is independent and any worker replica can process any item without shared per-key state, use a durable JetStream pull consumer even when Restate is running in the environment.
+2. **Who consumes each event stream?** If the service must react to events on a stream, a named durable pull consumer has to exist on it, with Restate or without. Publishing to the stream while driving reactions only from database rows or direct calls leaves other producers' events and poison messages unhandled.
+3. **Can one slow destination delay others?** Bound in-flight calls per tenant and destination, and size total capacity from those bounds (runtime checklist section 5).
+4. **What resumes work after a killed process?** Name the mechanism and its worst-case delay, then prove it with SIGKILL.
+
 ## On-Demand Reference Runbooks
 
 Load only the reference matching the subsystem you are designing or modifying:
@@ -29,11 +38,12 @@ Load only the reference matching the subsystem you are designing or modifying:
 
 ## 1. Primitive Selection Matrix
 
-**Choose Restate whenever a Restate runtime is provisioned in the environment or stack.**
+**Match the primitive to the coordination model, even when multiple runtimes are provisioned in the environment.**
 
-- **When Restate is provisioned** (e.g., `RESTATE_INGRESS_URL` / `RESTATE_ADMIN_URL` are available, or the platform like Aerial runs Restate): **reach for Restate** (Virtual Objects, Workflows, stateless `Service` offload, delayed sends, and a dedicated `*-restate` worker separated from HTTP ingress) whenever the workload needs per-entity state machines, DAGs, cross-replica locking, or durable async retries — even when `requirements.md` leaves backing-service choice open or when extending a brownfield service with durable workflows. Never substitute Postgres claim queues, advisory locks, or polling tickers when Restate is available. If no disposable Restate environment is available to exercise locally, report that gap rather than switching architectures.
-- **When no Restate runtime is provisioned:** fall back to Postgres transactions + transactional outbox + durable JetStream pull consumer, with leased claims and durable deadlines. The Restate rows and Restate-only rules below do not apply; verify the design with the runtime behavior checklist.
-- **High-frequency UI projections & rate-limited syncs:** even when Restate is available, use PostgreSQL + a signal-only `DiscardOld` (`MaxMsgsPerSubject: 1`) JetStream poke rather than routing high-frequency UI ticks through Restate journals.
+- **Stateful coordination with Restate provisioned:** When the workload needs per-entity state machines, multi-step dependencies, cross-replica exclusivity, or durable timers and Restate is provisioned (`RESTATE_INGRESS_URL` / `RESTATE_ADMIN_URL` or platform stack), reach for Restate (Virtual Objects, Workflows, stateless `Service` offload, delayed sends, and a dedicated `*-restate` worker separated from HTTP ingress) instead of Postgres claim queues, advisory locks, or polling tickers — even when `requirements.md` leaves backing-service choice open or when extending an existing service.
+- **Independent work items & event fan-out:** When each item is independent and any worker replica can handle any item without shared per-key state, use a durable NATS JetStream pull consumer rather than routing stateless queue items through Restate, even if Restate is provisioned.
+- **Latest-state syncs:** When intermediate updates should collapse to the newest committed truth, use PostgreSQL + a signal-only `DiscardOld` (`MaxMsgsPerSubject: 1`) JetStream poke rather than routing high-frequency updates through Restate journals.
+- **When no Restate runtime is provisioned:** Fall back to Postgres transactions + transactional outbox + durable JetStream pull consumer, with leased claims and durable deadlines.
 
 Choose the right primitive from the start. Every primitive owns a distinct boundary; mixing responsibilities creates dual-write drift.
 
@@ -136,6 +146,7 @@ Every ingress HTTP call, NATS publish, and external side effect needs a determin
 | "I'll add a quick `status='processing'` update in Postgres to track active work." | Crashes strand rows or drift from Restate's journal. Keep Postgres `PENDING`; let the Virtual Object own exclusivity. |
 | "I'll cap retries at 5 on this `restate.Run` step so it doesn't loop forever." | Caps turn transient outages into permanent `TerminalError`s. Let Restate's default retry-then-pause policy handle it. |
 | "Push consumers are simpler for event listeners on JetStream." | Push prefetches up to 1,000 msgs whose `AckWait` expires while serial handlers run, causing redelivery storms. Use pull with `PullMaxMessages(1)`. |
+| "The requirements don't mention Restate (or list only database and broker variables), so Postgres queues are what was asked for." | Silence is not an exclusion when the workload needs stateful coordination (per-entity state, multi-step dependencies, or cross-replica exclusivity). Conversely, provisioned Restate env vars are not a mandate to force independent, stateless work items through Restate. |
 | "All SQLSTATE class `42` errors are permanent bugs." | `42703` and `42P01` happen during rolling upgrades ahead of migrations. Keep them retryable so `Idempotency-Key` doesn't seal a permanent 500. |
 | "I'll use `restate.Sleep` inside this Virtual Object handler to back off." | Sleeping holds the exclusive lock and blocks `Cancel`, status queries, and amendments. Return and use `ObjectSend` + `WithDelay`. |
 | "I'll call this external webhook inside the Virtual Object handler—`restate.Run` will retry it." | Slow or retrying outbound HTTP I/O holds the exclusive key lock and blocks `Cancel`, `Update`, and `Get` just like `restate.Sleep`. Offload outbound I/O to a stateless `Service` via `ServiceSend` with a monotonic generation/version fencing token and deterministic `Idempotency-Key`. |
