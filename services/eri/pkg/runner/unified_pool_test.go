@@ -266,6 +266,8 @@ func runModelResolutionCase(t *testing.T, tc modelResolutionCase) {
 	t.Helper()
 	if tc.nilPool {
 		var p *UnifiedProcessPool
+		assert.Empty(t, p.Model(), "nil pool Model()")
+		assert.Empty(t, p.Engine(), "nil pool Engine()")
 		p.UpdateModel(tc.updateModel)
 		p.UpdateEngine(tc.updateEngine, tc.updateClaudeBin)
 		return
@@ -273,9 +275,9 @@ func runModelResolutionCase(t *testing.T, tc modelResolutionCase) {
 	mock := NewMockSpawner()
 	pool := NewUnifiedProcessPool(PoolConfig{Model: tc.model, DefaultModel: tc.defaultModel, Engine: tc.engine}, mock)
 	defer pool.Close()
-	require.Equal(t, tc.wantModel, pool.cfg.Model, "pool model")
+	require.Equal(t, tc.wantModel, pool.Model(), "pool model")
 	if tc.wantEngine != "" {
-		require.Equal(t, tc.wantEngine, pool.cfg.Engine, "pool engine")
+		require.Equal(t, tc.wantEngine, pool.Engine(), "pool engine")
 	}
 	if tc.checkDaemon {
 		assertDaemonSpawnCfg(t, pool, mock, tc.wantModel, tc.wantEngine, "", "initial")
@@ -288,9 +290,9 @@ func runModelResolutionCase(t *testing.T, tc modelResolutionCase) {
 	}
 	pool.MarkDirty()
 	waitPoolBackground(pool)
-	require.Equal(t, tc.wantUpdatedModel, pool.cfg.Model, "updated pool model")
+	require.Equal(t, tc.wantUpdatedModel, pool.Model(), "updated pool model")
 	if tc.wantUpdatedEngine != "" {
-		require.Equal(t, tc.wantUpdatedEngine, pool.cfg.Engine, "updated pool engine")
+		require.Equal(t, tc.wantUpdatedEngine, pool.Engine(), "updated pool engine")
 	}
 	if tc.wantUpdatedClaudeBin != "" {
 		require.Equal(t, tc.wantUpdatedClaudeBin, pool.cfg.ClaudeBin, "updated claude bin")
