@@ -95,7 +95,11 @@ func ScanChunks(rows pgx.Rows) ([]model.VanadisChunk, error) {
 		}
 		c.TargetFiles, c.TargetSymbols, c.AcceptanceCriteria = buildplan.NonNilSlice(c.TargetFiles), buildplan.NonNilSlice(c.TargetSymbols), buildplan.NonNilSlice(c.AcceptanceCriteria)
 		c.DependsOn = buildplan.NonNilSlice(c.DependsOn)
-		c.Effort = model.CapChunkEffort(c.Effort)
+		if eff, err := buildplan.NormalizeChunkEffort(c.Effort); err == nil {
+			c.Effort = eff
+		} else {
+			c.Effort = "medium"
+		}
 		buildplan.ApplyRawChunkCIChecks(&c, rawCIChecks)
 		applyChunkRolloutState(&c, rawRolloutState)
 		chunks = append(chunks, c)

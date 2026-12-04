@@ -105,17 +105,9 @@ type Step struct {
 	LinkURL     string    `json:"link_url,omitempty"`
 }
 
-// UnmarshalJSON decodes Step from either a structured object or a legacy string.
+// UnmarshalJSON decodes Step from a structured object only.
 func (s *Step) UnmarshalJSON(data []byte) error {
 	if strings.TrimSpace(string(data)) == "null" {
-		return nil
-	}
-	var legacy string
-	if err := json.Unmarshal(data, &legacy); err == nil {
-		*s = Step{
-			Stage: StageDone,
-			Label: legacy,
-		}
 		return nil
 	}
 	type stepAlias Step

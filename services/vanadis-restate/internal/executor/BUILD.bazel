@@ -10,6 +10,7 @@ go_library(
     importpath = "github.com/azylman/aerial/services/vanadis-restate/internal/executor",
     visibility = ["//services/vanadis-restate:__subpackages__"],
     deps = [
+        "//pkg/buildplan",
         "//pkg/cardwire",
         "//pkg/eriwire",
         "//pkg/githubapi",

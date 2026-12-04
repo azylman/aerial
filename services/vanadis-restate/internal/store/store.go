@@ -30,7 +30,6 @@ const errDomain = "vanadis-restate.store"
 const (
 	chunkModeAction = "action"
 	defaultAgent    = "aerial"
-	effortLow       = "low"
 	effortMedium    = "medium"
 	jsonNull        = "null"
 )
@@ -156,15 +155,6 @@ type VanadisStore interface {
 	UpdateChunkBannerAndStatus(ctx context.Context, chunkID, status, banner string) error
 }
 
-// CapChunkEffort clamps an effort value to a valid effort.
-func CapChunkEffort(effort string) string {
-	eff, err := buildplan.NormalizeChunkEffort(effort)
-	if err != nil {
-		return effortMedium
-	}
-	return eff
-}
-
 // RepoMatchCandidates returns the repo spellings a chunk lookup should
 // match: a bare repo also matches its owner-qualified form, and a repo
 // under owner also matches its bare name. Other owners match only as given.
@@ -263,7 +253,11 @@ func scanChunkRow(row rowScanner, extra ...any) (model.VanadisChunk, error) {
 	}
 	c.TargetFiles, c.TargetSymbols, c.AcceptanceCriteria = buildplan.NonNilSlice(c.TargetFiles), buildplan.NonNilSlice(c.TargetSymbols), buildplan.NonNilSlice(c.AcceptanceCriteria)
 	c.DependsOn = buildplan.NonNilSlice(c.DependsOn)
-	c.Effort = CapChunkEffort(c.Effort)
+	if eff, err := buildplan.NormalizeChunkEffort(c.Effort); err == nil {
+		c.Effort = eff
+	} else {
+		c.Effort = effortMedium
+	}
 	ApplyRawChunkCIChecks(&c, rawCIChecks)
 	if len(rawRolloutState) > 0 && string(rawRolloutState) != jsonNull && string(rawRolloutState) != "{}" {
 		var rs prwire.PRRolloutState

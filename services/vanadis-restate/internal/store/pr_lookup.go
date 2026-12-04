@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/prwire"
 )
 
@@ -49,11 +50,15 @@ func (s *Store) GetChunkByPR(ctx context.Context, repo string, prNumber int) (*V
 	if err != nil || !found {
 		return &VanadisChunkPRLookup{Matched: false}, err
 	}
+	effort, err := buildplan.NormalizeChunkEffort(match.effort)
+	if err != nil {
+		effort = effortMedium
+	}
 	return &VanadisChunkPRLookup{
 		Matched: true,
 		ChunkID: match.chunkID,
 		BuildID: match.buildID,
-		Effort:  CapChunkEffort(match.effort),
+		Effort:  effort,
 	}, nil
 }
 

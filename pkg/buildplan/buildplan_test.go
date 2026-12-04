@@ -207,10 +207,15 @@ func TestNormalizeChunkEffort(t *testing.T) {
 		name, raw, want, wantErr string
 	}{
 		{name: "empty defaults to medium", raw: "", want: "medium"},
-		{name: "medium", raw: "medium", want: "medium"},
-		{name: "high caps to medium", raw: "high", want: "medium"},
+		{name: "whitespace defaults to medium", raw: "   ", want: "medium"},
+		{name: "low", raw: "low", want: "low"},
 		{name: "low mixed case", raw: " LOW ", want: "low"},
+		{name: "medium", raw: "medium", want: "medium"},
+		{name: "medium mixed case", raw: "Medium", want: "medium"},
+		{name: "high caps to medium", raw: "high", want: "medium"},
+		{name: "high uppercase caps to medium", raw: " HIGH ", want: "medium"},
 		{name: "invalid", raw: "bogus", wantErr: `invalid chunk effort "bogus": must be 'low', 'medium', or 'high'`},
+		{name: "invalid urgent", raw: "urgent", wantErr: `invalid chunk effort "urgent": must be 'low', 'medium', or 'high'`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -537,13 +542,22 @@ func TestUnmarshalAndMarshalPrepSteps(t *testing.T) {
 		{name: "empty array", raw: "[]", wantSteps: nil, wantMarshal: "[]"},
 		{name: "invalid json", raw: "{bad", wantSteps: nil, wantMarshal: "[]"},
 		{
-			name: "legacy string array converts to StageDone steps",
-			raw:  `["Step A","Step B"]`,
-			wantSteps: []progresscard.Step{
-				{Stage: progresscard.StageDone, Label: "Step A"},
-				{Stage: progresscard.StageDone, Label: "Step B"},
-			},
-			wantMarshal: `[{"stage":"done","label":"Step A"},{"stage":"done","label":"Step B"}]`,
+			name:        "legacy string array decodes to nil",
+			raw:         `["Step A","Step B"]`,
+			wantSteps:   nil,
+			wantMarshal: "[]",
+		},
+		{
+			name:        "mixed legacy and structured array decodes to nil",
+			raw:         `["Step A",{"stage":"done","label":"Step B"}]`,
+			wantSteps:   nil,
+			wantMarshal: "[]",
+		},
+		{
+			name:        "blank labels decode to nil",
+			raw:         `[{"stage":"done","label":"   "}]`,
+			wantSteps:   nil,
+			wantMarshal: "[]",
 		},
 		{
 			name: "structured step array round-trips",
@@ -565,16 +579,22 @@ func TestUnmarshalAndMarshalPrepSteps(t *testing.T) {
 	}
 }
 
-func TestVanadisBuild_LegacyStringPrepStepsJSON(t *testing.T) {
+func TestVanadisBuild_PrepStepsJSON(t *testing.T) {
 	t.Parallel()
-	raw := `{"build":{"id":"b-1","thread_id":"th-1","tier":2,"title":"T","objective":"O","status":"running","prep_steps":["Inspect","Build"]}}`
+	raw := `{"build":{"id":"b-1","thread_id":"th-1","tier":2,"title":"T","objective":"O","status":"running","prep_steps":[{"stage":"done","label":"Inspect"},{"stage":"in_progress","label":"Build"}]}}`
 	var state struct {
 		Build VanadisBuild `json:"build"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(raw), &state), "Unmarshal legacy state")
+	require.NoError(t, json.Unmarshal([]byte(raw), &state), "Unmarshal structured state")
 	want := []progresscard.Step{
 		{Stage: progresscard.StageDone, Label: "Inspect"},
-		{Stage: progresscard.StageDone, Label: "Build"},
+		{Stage: progresscard.StageInProgress, Label: "Build"},
 	}
 	require.Equal(t, want, state.Build.PrepSteps, "PrepSteps")
+
+	legacy := `{"build":{"id":"b-1","thread_id":"th-1","tier":2,"title":"T","objective":"O","status":"running","prep_steps":["Inspect","Build"]}}`
+	var legacyState struct {
+		Build VanadisBuild `json:"build"`
+	}
+	assert.Error(t, json.Unmarshal([]byte(legacy), &legacyState), "Unmarshal legacy string prep_steps")
 }
