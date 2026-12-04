@@ -319,10 +319,3 @@ COPY --link --from=npm-codex /opt/npm-global /opt/npm-global
 
 FROM common-rust AS muse-rust
 COPY --link --from=cli-tools /out-muse/usr/local/bin/ /usr/local/bin/
-
-# --- Legacy all-in-one target (removed after per-harness cutover) --------
-FROM common-rust AS all
-COPY --link --from=cli-tools /out-agy/usr/local/bin/ /usr/local/bin/
-COPY --link --from=cli-tools /out-muse/usr/local/bin/ /usr/local/bin/
-COPY --link --from=npm-claude /opt/npm-global /opt/npm-global
-COPY --link --from=npm-codex /opt/npm-global /opt/npm-global

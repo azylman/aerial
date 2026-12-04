@@ -313,12 +313,8 @@ jobs:
           OWNER_LC="${OWNER,,}"
           for svc in $SERVICES; do
             if [ "$svc" = "eri-restate" ]; then
-              for target in agy claude codex muse agy-rust claude-rust codex-rust muse-rust all; do
-                if [ "$target" = "all" ]; then
-                  IMAGE="ghcr.io/${OWNER_LC}/aerial-eri-restate-base"
-                else
-                  IMAGE="ghcr.io/${OWNER_LC}/aerial-eri-restate-${target}-base"
-                fi
+              for target in agy claude codex muse agy-rust claude-rust codex-rust muse-rust; do
+                IMAGE="ghcr.io/${OWNER_LC}/aerial-eri-restate-${target}-base"
                 docker buildx build \
                   --platform linux/amd64 \
                   --file "images/base/eri-restate.Dockerfile" \
@@ -545,7 +541,7 @@ jobs:
           eri_restate_svcs=()
           has_eri=0
           for svc in "${CHANGED_SVCS[@]}"; do
-            if [ "$svc" = "eri-restate" ] || [[ "$svc" == eri-restate-* ]]; then
+            if [[ "$svc" == eri-restate-* ]]; then
               eri_restate_svcs+=("$svc")
             elif [ "$svc" = "eri" ]; then
               has_eri=1

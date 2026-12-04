@@ -1,6 +1,6 @@
 # Skill Evaluation Harness (`evals/`)
 
-Reproducible, zero-leakage multi-engine skill evaluation harness using a stripped `aerial-eval-runner` OCI image inside `bubblewrap` with co-located ephemeral sidecars (`postgres`, `nats`, `restate`, `restate-replay`), launched via the zero-SSH `eval-launcher` HTTP service in `Namespace/aerial`.
+Reproducible, zero-leakage multi-engine skill evaluation harness using a stripped `aerial-eval-runner-<engine>` OCI image inside `bubblewrap` with co-located ephemeral sidecars (`postgres`, `nats`, `restate`, `restate-replay`), launched via the zero-SSH `eval-launcher` HTTP service in `Namespace/aerial`.
 
 ## Available Specs
 
@@ -16,7 +16,7 @@ Reproducible, zero-leakage multi-engine skill evaluation harness using a strippe
 
 ## 1. Zero-SSH Eval Launcher Workflow (Recommended)
 
-`eval-launcher` runs in `Namespace/aerial` (`http://eval-launcher.aerial.svc.cluster.local:8080`) and is reachable from `eri-restate` and `vanadis-restate` in `Namespace/default`. It accepts strictly validated parameters and instantiates a hardcoded co-located `batch/v1` Job using the prebuilt `aerial-eval-runner` image (containing `/usr/local/bin/eval-runner`, `/usr/local/bin/pulse-chaos`, `/usr/local/bin/forge-chaos`, `/usr/local/bin/relay-chaos`, `/usr/local/bin/crucible-chaos`, `/usr/local/bin/dockyard-chaos`, `/usr/local/bin/ledgerline-chaos`, `/usr/local/bin/anvil-grader`, `/usr/local/bin/beacon-chaos`, and `/usr/local/bin/sieve-chaos`) with native K8s sidecars over `127.0.0.1` that auto-terminate when the runner finishes.
+`eval-launcher` runs in `Namespace/aerial` (`http://eval-launcher.aerial.svc.cluster.local:8080`) and is reachable from `eri-restate` and `vanadis-restate` in `Namespace/default`. It accepts strictly validated parameters and instantiates a hardcoded co-located `batch/v1` Job using the prebuilt `aerial-eval-runner-<engine>` image (containing `/usr/local/bin/eval-runner`, `/usr/local/bin/pulse-chaos`, `/usr/local/bin/forge-chaos`, `/usr/local/bin/relay-chaos`, `/usr/local/bin/crucible-chaos`, `/usr/local/bin/dockyard-chaos`, `/usr/local/bin/ledgerline-chaos`, `/usr/local/bin/anvil-grader`, `/usr/local/bin/beacon-chaos`, and `/usr/local/bin/sieve-chaos`) with native K8s sidecars over `127.0.0.1` that auto-terminate when the runner finishes.
 
 ### Launch a Run (`POST /runs`)
 
