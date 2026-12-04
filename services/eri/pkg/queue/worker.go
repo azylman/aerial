@@ -877,6 +877,7 @@ func syncChecklistToRestate(ingressURL, agentName, threadID, turnID string, snap
 		TurnID:    turnID,
 		CardKey:   snap.CardKey,
 		ChannelID: snap.ChannelID,
+		Title:     snap.Title,
 		MessageID: snap.MessageID,
 		Items:     snap.Items,
 		Steps:     snap.Steps,
@@ -886,6 +887,54 @@ func syncChecklistToRestate(ingressURL, agentName, threadID, turnID string, snap
 	if err != nil {
 		log.Printf("[Checklist] Warning syncing RecordChecklist for thread %s: %v", threadID, err)
 	}
+}
+
+func burstHasRestart(burst []db.Message) bool {
+	for _, m := range burst {
+		if m.RestartCount > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *WorkerPool) rehydrateChecklistIfNeeded(ctx context.Context, te *turnExecution) {
+	if te.checklistSnapshot != nil || te.isDispatch() || !burstHasRestart(te.burst) {
+		return
+	}
+	te.checklistSnapshot = p.fetchChecklistHandoff(ctx, te.threadID, te.turnID)
+}
+
+func (p *WorkerPool) fetchChecklistHandoff(ctx context.Context, threadID, turnID string) *ChecklistSnapshot {
+	if p == nil {
+		return nil
+	}
+	ingressURL := p.resolveRestateIngressURL()
+	threadID = strings.TrimSpace(threadID)
+	turnID = strings.TrimSpace(turnID)
+	if ingressURL == "" || threadID == "" {
+		return nil
+	}
+	client := ingress.NewClient(
+		strings.TrimRight(strings.TrimSpace(ingressURL), "/"),
+		ingress.WithHttpClient(tracing.Client(restateChecklistSyncHTTPClient)),
+	)
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	resp, err := ingress.Object[cardwire.GetChecklistHandoffRequest, cardwire.GetChecklistHandoffResponse](
+		client,
+		url.PathEscape(eriwire.ThreadSessionServiceName(p.cfg.AgentName)),
+		url.PathEscape(threadID),
+		cardwire.HandlerGetChecklistHandoff,
+	).Request(reqCtx, cardwire.GetChecklistHandoffRequest{TurnID: turnID})
+	if err != nil {
+		log.Printf("[Checklist] Warning fetching GetChecklistHandoff for thread %s: %v", threadID, err)
+		return nil
+	}
+	if !resp.Found {
+		return nil
+	}
+	return handoffToChecklistSnapshot(resp.CardKey, resp.ChannelID, resp.Title, resp.MessageID, resp.StartedAt, resp.Steps, resp.Items)
 }
 
 // executeLeaseAttemptCtx runs one lease execution under runCtx.
@@ -912,7 +961,10 @@ func (te *turnExecution) executeLeaseAttemptCtx(runCtx context.Context, currentM
 	var checklistUpdater *ChecklistUpdater
 	if !te.policy.NoProgressCards && !isHTTPClientBurst(te.burst) && !te.isDispatch() {
 		cardKey := ""
-		if strings.TrimSpace(te.turnID) != "" {
+		if te.checklistSnapshot != nil {
+			cardKey = strings.TrimSpace(te.checklistSnapshot.CardKey)
+		}
+		if cardKey == "" && strings.TrimSpace(te.turnID) != "" {
 			cardKey = "turn:" + strings.TrimSpace(te.turnID)
 		}
 		checklistUpdater = NewChecklistUpdater(te.threadID, func() {
