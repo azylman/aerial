@@ -28,7 +28,6 @@ jobs:
           persist-credentials: false
 
       - name: Upload zizmor SARIF
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           config: .github/zizmor.yml
@@ -40,4 +39,4 @@ jobs:
         with:
           config: .github/zizmor.yml
           advanced-security: false
-          annotations: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+          annotations: false
