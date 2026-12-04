@@ -374,6 +374,20 @@ func (te *turnExecution) handleCapacityBlip(errDetail string, resetDur time.Dura
 	return false
 }
 
+// quotaRetryPrompt builds the one-shot retry prompt carrying the original user
+// text outside the <USER_REQUEST> envelope so CleanTaskSummary still surfaces
+// it: tag stripping deletes the whole envelope span, leaving only the retry
+// marker otherwise.
+func quotaRetryPrompt(burst []db.Message, turnPrompt string) string {
+	if len(burst) == 0 {
+		return "[QUOTA_RETRY] " + turnPrompt
+	}
+	if body := strings.TrimSpace(burst[0].BodyText()); body != "" {
+		return "[QUOTA_RETRY] " + body + "\n" + turnPrompt
+	}
+	return "[QUOTA_RETRY] " + turnPrompt
+}
+
 func (te *turnExecution) handleQuotaPause(errDetail, stderr, currentModel, burstEffort string, attempt, maxAttempts int) bool {
 	resetDur, _ := runner.ExtractQuotaResetDuration(errDetail, stderr)
 	if runner.IsCapacityBlip(errDetail, stderr) || resetDur <= 5*time.Second {
@@ -399,7 +413,7 @@ func (te *turnExecution) handleQuotaPause(errDetail, stderr, currentModel, burst
 		oneShot := oneShotScheduleRequest{
 			ID:       oneShotID,
 			ThreadID: te.threadID,
-			Prompt:   "[QUOTA_RETRY] " + te.turnPrompt,
+			Prompt:   quotaRetryPrompt(te.burst, te.turnPrompt),
 			Effort:   burstEffort,
 			RunAt:    runAt,
 		}
