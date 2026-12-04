@@ -21,8 +21,27 @@ var drainTestFullAlpha = []string{
 	"ThreadSession-agent-alpha",
 	"DispatchSession-agent-alpha",
 	"VoiceSession-agent-alpha",
+	"TurnRunner-agent-alpha",
+	"LLM-agent-alpha",
+}
+
+// drainTestLegacyAlpha is a pre-retirement revision that still registers
+// SessionManager alongside the five core services.
+var drainTestLegacyAlpha = []string{
+	"ThreadSession-agent-alpha",
+	"DispatchSession-agent-alpha",
+	"VoiceSession-agent-alpha",
 	"SessionManager-agent-alpha",
 	"TurnRunner-agent-alpha",
+	"LLM-agent-alpha",
+}
+
+// drainTestLegacyNoTurnRunnerAlpha keeps SessionManager but lacks the core TurnRunner.
+var drainTestLegacyNoTurnRunnerAlpha = []string{
+	"ThreadSession-agent-alpha",
+	"DispatchSession-agent-alpha",
+	"VoiceSession-agent-alpha",
+	"SessionManager-agent-alpha",
 	"LLM-agent-alpha",
 }
 
@@ -35,6 +54,14 @@ func drainTestServices(names []string) string {
 }
 
 var drainTestFullAerial = []string{
+	"ThreadSession",
+	"DispatchSession",
+	"VoiceSession",
+	"TurnRunner",
+	"LLM",
+}
+
+var drainTestLegacyAerial = []string{
 	"ThreadSession",
 	"DispatchSession",
 	"VoiceSession",
@@ -141,13 +168,17 @@ func TestDecideDrain_Suite(t *testing.T) {
 		{name: "deployment without uri host is never self", selfName: drainTestSelf, want: full, deps: []drainDepSpec{{id: "dep-self", created: older, services: full}, next}, prior: 1, wantConfirmations: 0, wantDrain: false},
 		{name: "empty self name resets", selfName: "", want: full, deps: []drainDepSpec{self, next}, prior: 1, wantConfirmations: 0, wantDrain: false},
 		{name: "empty wanted set resets", selfName: drainTestSelf, deps: []drainDepSpec{self, next}, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "partial newer set resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-next", host: drainTestNext, created: newer, services: full[:5]}}, prior: 1, wantConfirmations: 0, wantDrain: false},
+		{name: "partial newer set resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-next", host: drainTestNext, created: newer, services: full[:4]}}, prior: 1, wantConfirmations: 0, wantDrain: false},
 		{name: "empty listing resets", selfName: drainTestSelf, want: full, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "self with partial set is inconclusive", selfName: drainTestSelf, want: full, deps: []drainDepSpec{{id: "dep-self", host: drainTestSelf, created: older, services: full[:5]}, next}, prior: 1, wantConfirmations: 0, wantDrain: false},
+		{name: "self with partial set is inconclusive", selfName: drainTestSelf, want: full, deps: []drainDepSpec{{id: "dep-self", host: drainTestSelf, created: older, services: full[:4]}, next}, prior: 1, wantConfirmations: 0, wantDrain: false},
 		{name: "zero self timestamp resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{{id: "dep-self", host: drainTestSelf, services: full}, next}, prior: 1, wantConfirmations: 0, wantDrain: false},
 		{name: "zero other timestamp resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-next", host: drainTestNext, services: full}}, prior: 1, wantConfirmations: 0, wantDrain: false},
 		{name: "unrelated deployments skipped", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-other", host: "other-svc", created: newer, services: []string{"OtherStack-svc"}}}, wantConfirmations: 0, wantDrain: false},
 		{name: "aerial default agent uses unscoped names", selfName: "eri-restate-1a2b3c4d5e", want: drainTestFullAerial, deps: []drainDepSpec{{id: "dep-a", host: "eri-restate-1a2b3c4d5e", created: older, services: drainTestFullAerial}, {id: "dep-b", host: "eri-restate-6f7a8b9c0d", created: newer, services: drainTestFullAerial}}, prior: 1, wantConfirmations: 2, wantDrain: true},
+		{name: "core-only newer drains self still carrying SessionManager", selfName: drainTestSelf, want: full, deps: []drainDepSpec{{id: "dep-self", host: drainTestSelf, created: older, services: drainTestLegacyAlpha}, next}, prior: 1, wantConfirmations: 2, wantDrain: true},
+		{name: "newer carrying SessionManager drains core-only self", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-next", host: drainTestNext, created: newer, services: drainTestLegacyAlpha}}, prior: 1, wantConfirmations: 2, wantDrain: true},
+		{name: "newer with SessionManager but missing TurnRunner is partial and resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-next", host: drainTestNext, created: newer, services: drainTestLegacyNoTurnRunnerAlpha}}, prior: 1, wantConfirmations: 0, wantDrain: false},
+		{name: "aerial core-only newer drains legacy self", selfName: "eri-restate-1a2b3c4d5e", want: drainTestFullAerial, deps: []drainDepSpec{{id: "dep-a", host: "eri-restate-1a2b3c4d5e", created: older, services: drainTestLegacyAerial}, {id: "dep-b", host: "eri-restate-6f7a8b9c0d", created: newer, services: drainTestFullAerial}}, prior: 1, wantConfirmations: 2, wantDrain: true},
 		{name: "aerial default agent ignores newer agent-alpha stack", selfName: "eri-restate-1a2b3c4d5e", want: drainTestFullAerial, deps: []drainDepSpec{{id: "dep-a", host: "eri-restate-1a2b3c4d5e", created: older, services: drainTestFullAerial}, next}, prior: 1, wantConfirmations: 0, wantDrain: false},
 	}
 
@@ -189,9 +220,9 @@ func TestDrainServiceNames_Suite(t *testing.T) {
 		agentName string
 		want      string
 	}{
-		{name: "agent-alpha scoped", agentName: "agent-alpha", want: "ThreadSession-agent-alpha,DispatchSession-agent-alpha,VoiceSession-agent-alpha,SessionManager-agent-alpha,TurnRunner-agent-alpha,LLM-agent-alpha"},
-		{name: "aerial default unscoped", agentName: "aerial", want: "ThreadSession,DispatchSession,VoiceSession,SessionManager,TurnRunner,LLM"},
-		{name: "empty agent unscoped", agentName: "", want: "ThreadSession,DispatchSession,VoiceSession,SessionManager,TurnRunner,LLM"},
+		{name: "agent-alpha scoped", agentName: "agent-alpha", want: "ThreadSession-agent-alpha,DispatchSession-agent-alpha,VoiceSession-agent-alpha,TurnRunner-agent-alpha,LLM-agent-alpha"},
+		{name: "aerial default unscoped", agentName: "aerial", want: "ThreadSession,DispatchSession,VoiceSession,TurnRunner,LLM"},
+		{name: "empty agent unscoped", agentName: "", want: "ThreadSession,DispatchSession,VoiceSession,TurnRunner,LLM"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -267,7 +298,7 @@ func TestDrainPollState_Step_Suite(t *testing.T) {
 	)
 	partial := drainTestPayload(
 		drainTestDeployment(drainTestSelf, older, drainTestFullAlpha),
-		drainTestDeployment(drainTestNext, newer, drainTestFullAlpha[:5]),
+		drainTestDeployment(drainTestNext, newer, drainTestFullAlpha[:4]),
 	)
 	tests := []drainStepCase{
 		{name: "healthy primary never latches", payloads: []string{selfOnly, selfOnly}, steps: 2, wantLatched: false, wantDrains: 0},
