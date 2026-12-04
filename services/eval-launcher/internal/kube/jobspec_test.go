@@ -253,7 +253,8 @@ func TestJobTemplateConfigValidate_Errors(t *testing.T) {
 		cfg  kube.JobTemplateConfig
 	}{
 		{name: "missing namespace", cfg: kube.JobTemplateConfig{RunnerImage: "img", AerialRepoURL: "url", ArtifactsHostPath: "/a", AuthSecretName: "s"}},
-		{name: "missing runner_image", cfg: kube.JobTemplateConfig{Namespace: "aerial", AerialRepoURL: "url", ArtifactsHostPath: "/a", AuthSecretName: "s"}},
+		{name: "missing runner_image and runner_images", cfg: kube.JobTemplateConfig{Namespace: "aerial", AerialRepoURL: "url", ArtifactsHostPath: "/a", AuthSecretName: "s"}},
+		{name: "partial runner_images without fallback", cfg: kube.JobTemplateConfig{Namespace: "aerial", RunnerImages: map[string]string{"agy": "img-agy", "claude": "img-claude", "codex": "img-codex"}, AerialRepoURL: "url", ArtifactsHostPath: "/a", AuthSecretName: "s"}},
 		{name: "missing aerial_repo_url", cfg: kube.JobTemplateConfig{Namespace: "aerial", RunnerImage: "img", ArtifactsHostPath: "/a", AuthSecretName: "s"}},
 		{name: "missing artifacts_host_path", cfg: kube.JobTemplateConfig{Namespace: "aerial", RunnerImage: "img", AerialRepoURL: "url", AuthSecretName: "s"}},
 		{name: "missing auth_secret_name", cfg: kube.JobTemplateConfig{Namespace: "aerial", RunnerImage: "img", AerialRepoURL: "url", ArtifactsHostPath: "/a"}},
@@ -313,6 +314,96 @@ func TestBuildEvalJob_SeedDirAndPromptFile(t *testing.T) {
 		assertFlagValue(t, args, "--seed-dir", "/share/aerial/evals/specs/spec-05-brownfield/seed")
 		assertFlagValue(t, args, "--prompt-file", "/share/aerial/evals/specs/spec-05-brownfield/prompt.md")
 	})
+}
+
+func TestJobTemplateConfig_RunnerImageForEngine(t *testing.T) {
+	t.Parallel()
+
+	perEngineImages := map[string]string{
+		"agy":    "ghcr.io/azylman/aerial-eval-runner-agy:latest",
+		"claude": "ghcr.io/azylman/aerial-eval-runner-claude:latest",
+		"codex":  "ghcr.io/azylman/aerial-eval-runner-codex:latest",
+		"muse":   "ghcr.io/azylman/aerial-eval-runner-muse:latest",
+	}
+
+	tests := []struct {
+		name    string
+		cfg     kube.JobTemplateConfig
+		engine  string
+		wantImg string
+		wantErr bool
+	}{
+		{
+			name: "per-engine image selected over fallback",
+			cfg: kube.JobTemplateConfig{
+				RunnerImage:  "ghcr.io/azylman/aerial-eval-runner:latest",
+				RunnerImages: perEngineImages,
+			},
+			engine:  "claude",
+			wantImg: "ghcr.io/azylman/aerial-eval-runner-claude:latest",
+		},
+		{
+			name: "fallback to RunnerImage when engine missing from map",
+			cfg: kube.JobTemplateConfig{
+				RunnerImage:  "ghcr.io/azylman/aerial-eval-runner:latest",
+				RunnerImages: map[string]string{"agy": "ghcr.io/azylman/aerial-eval-runner-agy:latest"},
+			},
+			engine:  "codex",
+			wantImg: "ghcr.io/azylman/aerial-eval-runner:latest",
+		},
+		{
+			name:    "error when neither per-engine nor fallback configured",
+			cfg:     kube.JobTemplateConfig{},
+			engine:  "muse",
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := tc.cfg.RunnerImageForEngine(tc.engine)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.wantImg, got)
+		})
+	}
+}
+
+func TestBuildEvalJob_PerEngineRunnerImage(t *testing.T) {
+	t.Parallel()
+
+	cfg := testTemplateConfig()
+	cfg.RunnerImage = ""
+	cfg.RunnerImages = map[string]string{
+		"agy":    "ghcr.io/azylman/aerial-eval-runner-agy:v1",
+		"claude": "ghcr.io/azylman/aerial-eval-runner-claude:v1",
+		"codex":  "ghcr.io/azylman/aerial-eval-runner-codex:v1",
+		"muse":   "ghcr.io/azylman/aerial-eval-runner-muse:v1",
+	}
+
+	for _, tc := range []struct {
+		engine  string
+		wantImg string
+	}{
+		{engine: "agy", wantImg: "ghcr.io/azylman/aerial-eval-runner-agy:v1"},
+		{engine: "claude", wantImg: "ghcr.io/azylman/aerial-eval-runner-claude:v1"},
+		{engine: "codex", wantImg: "ghcr.io/azylman/aerial-eval-runner-codex:v1"},
+		{engine: "muse", wantImg: "ghcr.io/azylman/aerial-eval-runner-muse:v1"},
+	} {
+		t.Run(tc.engine, func(t *testing.T) {
+			t.Parallel()
+			req := claudeGraderRequest()
+			req.Engine = tc.engine
+			job, err := kube.BuildEvalJob(cfg, req)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantImg, job.Spec.Template.Spec.InitContainers[0].Image, "init-artifacts-dir image")
+			require.Equal(t, tc.wantImg, job.Spec.Template.Spec.Containers[0].Image, "runner image")
+		})
+	}
 }
 
 func assertFlagValue(t *testing.T, args []string, flag, want string) {

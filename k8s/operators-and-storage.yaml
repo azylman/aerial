@@ -50,6 +50,8 @@ spec:
     customQueriesConfigMap:
       - key: queries
         name: cnpg-default-monitoring
+      - key: queries
+        name: cnpg-roborev-monitoring
     disableDefaultQueries: false
     enablePodMonitor: false
   postgresGID: 26
@@ -160,6 +162,214 @@ spec:
   method: barmanObjectStore
   schedule: 0 0 3 * * *
   suspend: true
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: postgres-19-app
+  namespace: default
+spec:
+  cluster:
+    name: postgres-19
+  databaseReclaimPolicy: retain
+  ensure: present
+  name: app
+  owner: aerial
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cnpg-roborev-monitoring
+  namespace: default
+  labels:
+    cnpg.io/reload: ""
+data:
+  queries: |
+    roborev_jobs:
+      target_databases:
+        - aerial
+      predicate_query: "SELECT to_regclass('roborev.review_jobs') IS NOT NULL AND to_regclass('roborev.reviews') IS NOT NULL AND has_schema_privilege(current_user, 'roborev', 'USAGE') AND has_table_privilege(current_user, 'roborev.review_jobs', 'SELECT') AND has_table_privilege(current_user, 'roborev.reviews', 'SELECT') AS predicate"
+      query: |
+        SELECT
+          w."window",
+          COALESCE(panel_name, '') AS panel_name,
+          COALESCE(panel_role, '') AS panel_role,
+          COALESCE(reasoning, '') AS reasoning,
+          COALESCE(model, '') AS model,
+          COALESCE(status, '') AS status,
+          COUNT(*)::bigint AS count,
+          COALESCE(AVG(EXTRACT(EPOCH FROM (finished_at - started_at))) FILTER (WHERE started_at IS NOT NULL AND finished_at IS NOT NULL), 0)::double precision AS avg_duration_seconds,
+          COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (finished_at - started_at))) FILTER (WHERE started_at IS NOT NULL AND finished_at IS NOT NULL), 0)::double precision AS p50_duration_seconds,
+          COALESCE(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (finished_at - started_at))) FILTER (WHERE started_at IS NOT NULL AND finished_at IS NOT NULL), 0)::double precision AS p95_duration_seconds,
+          COALESCE(SUM(NULLIF(token_usage::jsonb->>'input_tokens', '')::double precision) FILTER (WHERE token_usage IS NOT NULL AND left(btrim(token_usage), 1) = '{'), 0) AS input_tokens,
+          COALESCE(SUM(NULLIF(token_usage::jsonb->>'cached_input_tokens', '')::double precision) FILTER (WHERE token_usage IS NOT NULL AND left(btrim(token_usage), 1) = '{'), 0) AS cached_input_tokens,
+          COALESCE(SUM(NULLIF(token_usage::jsonb->>'cache_creation_tokens', '')::double precision) FILTER (WHERE token_usage IS NOT NULL AND left(btrim(token_usage), 1) = '{'), 0) AS cache_creation_tokens,
+          COALESCE(SUM(NULLIF(token_usage::jsonb->>'total_output_tokens', '')::double precision) FILTER (WHERE token_usage IS NOT NULL AND left(btrim(token_usage), 1) = '{'), 0) AS output_tokens,
+          COALESCE(SUM(NULLIF(token_usage::jsonb->>'cost_usd', '')::double precision) FILTER (WHERE token_usage IS NOT NULL AND left(btrim(token_usage), 1) = '{'), 0) AS cost_usd
+        FROM roborev.review_jobs
+        CROSS JOIN (VALUES ('24h', INTERVAL '24 hours'), ('7d', INTERVAL '7 days')) AS w("window", dur)
+        WHERE enqueued_at >= NOW() - w.dur
+        GROUP BY
+          w."window",
+          COALESCE(panel_name, ''),
+          COALESCE(panel_role, ''),
+          COALESCE(reasoning, ''),
+          COALESCE(model, ''),
+          COALESCE(status, '')
+      metrics:
+        - window:
+            usage: "LABEL"
+            description: "Rolling lookback window (24h or 7d)"
+        - panel_name:
+            usage: "LABEL"
+            description: "RoboRev panel name"
+        - panel_role:
+            usage: "LABEL"
+            description: "RoboRev panel role"
+        - reasoning:
+            usage: "LABEL"
+            description: "Model reasoning level"
+        - model:
+            usage: "LABEL"
+            description: "Model identifier"
+        - status:
+            usage: "LABEL"
+            description: "Review job status"
+        - count:
+            usage: "GAUGE"
+            description: "Number of review jobs in the rolling window"
+        - avg_duration_seconds:
+            usage: "GAUGE"
+            description: "Mean review job execution duration in seconds"
+        - p50_duration_seconds:
+            usage: "GAUGE"
+            description: "Median (p50) review job execution duration in seconds"
+        - p95_duration_seconds:
+            usage: "GAUGE"
+            description: "95th percentile (p95) review job execution duration in seconds"
+        - input_tokens:
+            usage: "GAUGE"
+            description: "Sum of input tokens in the rolling window"
+        - cached_input_tokens:
+            usage: "GAUGE"
+            description: "Sum of cached input tokens in the rolling window"
+        - cache_creation_tokens:
+            usage: "GAUGE"
+            description: "Sum of cache creation tokens in the rolling window"
+        - output_tokens:
+            usage: "GAUGE"
+            description: "Sum of output tokens in the rolling window"
+        - cost_usd:
+            usage: "GAUGE"
+            description: "Sum of LLM cost in USD in the rolling window"
+
+    roborev_verdicts:
+      target_databases:
+        - aerial
+      predicate_query: "SELECT to_regclass('roborev.review_jobs') IS NOT NULL AND to_regclass('roborev.reviews') IS NOT NULL AND has_schema_privilege(current_user, 'roborev', 'USAGE') AND has_table_privilege(current_user, 'roborev.review_jobs', 'SELECT') AND has_table_privilege(current_user, 'roborev.reviews', 'SELECT') AS predicate"
+      query: |
+        SELECT
+          w."window",
+          COALESCE(j.panel_name, '') AS panel_name,
+          COALESCE(j.panel_role, '') AS panel_role,
+          CASE
+            WHEN r.verdict_bool IS TRUE THEN 'pass'
+            WHEN r.verdict_bool IS FALSE THEN 'fail'
+            ELSE 'unknown'
+          END AS verdict,
+          COUNT(*)::bigint AS count
+        FROM roborev.reviews r
+        JOIN roborev.review_jobs j
+          ON r.job_uuid = j.uuid
+        CROSS JOIN (VALUES ('24h', INTERVAL '24 hours'), ('7d', INTERVAL '7 days')) AS w("window", dur)
+        WHERE j.enqueued_at >= NOW() - w.dur
+        GROUP BY
+          w."window",
+          COALESCE(j.panel_name, ''),
+          COALESCE(j.panel_role, ''),
+          CASE
+            WHEN r.verdict_bool IS TRUE THEN 'pass'
+            WHEN r.verdict_bool IS FALSE THEN 'fail'
+            ELSE 'unknown'
+          END
+      metrics:
+        - window:
+            usage: "LABEL"
+            description: "Rolling lookback window (24h or 7d)"
+        - panel_name:
+            usage: "LABEL"
+            description: "RoboRev panel name"
+        - panel_role:
+            usage: "LABEL"
+            description: "RoboRev panel role"
+        - verdict:
+            usage: "LABEL"
+            description: "Review verdict (pass, fail, or unknown)"
+        - count:
+            usage: "GAUGE"
+            description: "Number of verdicts in the rolling window"
+
+    roborev_branch_rounds:
+      target_databases:
+        - aerial
+      predicate_query: "SELECT to_regclass('roborev.review_jobs') IS NOT NULL AND to_regclass('roborev.reviews') IS NOT NULL AND has_schema_privilege(current_user, 'roborev', 'USAGE') AND has_table_privilege(current_user, 'roborev.review_jobs', 'SELECT') AND has_table_privilege(current_user, 'roborev.reviews', 'SELECT') AS predicate"
+      query: |
+        WITH windows AS (
+          SELECT * FROM (VALUES ('24h', INTERVAL '24 hours'), ('7d', INTERVAL '7 days')) AS w("window", dur)
+        ),
+        rounds AS (
+          SELECT
+            w."window",
+            COALESCE(j.panel_name, '') AS panel_name,
+            j.repo_id,
+            j.branch,
+            r.verdict_bool,
+            ROW_NUMBER() OVER (
+              PARTITION BY w."window", COALESCE(j.panel_name, ''), j.repo_id, j.branch
+              ORDER BY j.enqueued_at ASC, j.uuid ASC
+            ) AS round_idx
+          FROM windows w
+          JOIN roborev.review_jobs j
+            ON j.enqueued_at >= NOW() - w.dur
+          JOIN roborev.reviews r
+            ON r.job_uuid = j.uuid
+          WHERE COALESCE(j.panel_role, '') IN ('synthesis', '')
+            AND COALESCE(j.branch, '') != ''
+        ),
+        branch_stats AS (
+          SELECT
+            "window",
+            panel_name,
+            repo_id,
+            branch,
+            MIN(round_idx) FILTER (WHERE verdict_bool IS TRUE) AS first_pass_round
+          FROM rounds
+          GROUP BY "window", panel_name, repo_id, branch
+        )
+        SELECT
+          "window",
+          panel_name,
+          COUNT(*)::bigint AS branches_total,
+          COUNT(*) FILTER (WHERE first_pass_round = 1)::bigint AS first_pass_branches,
+          COALESCE(AVG(first_pass_round) FILTER (WHERE first_pass_round IS NOT NULL), 0)::double precision AS avg_rounds_to_pass
+        FROM branch_stats
+        GROUP BY "window", panel_name
+      metrics:
+        - window:
+            usage: "LABEL"
+            description: "Rolling lookback window (24h or 7d)"
+        - panel_name:
+            usage: "LABEL"
+            description: "RoboRev panel name"
+        - branches_total:
+            usage: "GAUGE"
+            description: "Distinct branches reviewed in the rolling window"
+        - first_pass_branches:
+            usage: "GAUGE"
+            description: "Distinct branches passing on their first review in the rolling window"
+        - avg_rounds_to_pass:
+            usage: "GAUGE"
+            description: "Average round index of the first passing review for passing branches"
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Database
