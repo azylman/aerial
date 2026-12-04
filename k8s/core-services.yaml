@@ -2810,7 +2810,7 @@ spec:
         app.kubernetes.io/name: valkey
     spec:
       containers:
-        - image: ghcr.io/valkey-io/valkey:9-alpine
+        - image: ghcr.io/valkey-io/valkey:9.2.1-alpine
           name: valkey
           ports:
             - containerPort: 6379
