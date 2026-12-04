@@ -1,0 +1,36 @@
+load("@rules_go//go:def.bzl", "go_binary")
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "rrsi-evaluator_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/services/rrsi-evaluator/cmd/rrsi-evaluator",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//services/rrsi-evaluator/internal/kube",
+        "//services/rrsi-evaluator/internal/server",
+        "@com_github_samber_oops//:go_default_library",
+    ],
+)
+
+go_binary(
+    name = "rrsi-evaluator",
+    embed = [":rrsi-evaluator_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "rrsi-evaluator_test",
+    srcs = [
+        "goleak_test.go",
+        "main_test.go",
+    ],
+    embed = [":rrsi-evaluator_lib"],
+    deps = [
+        "//services/rrsi-evaluator/internal/kube",
+        "@com_github_stretchr_testify//require:go_default_library",
+        "@io_k8s_client_go//kubernetes/fake:go_default_library",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)

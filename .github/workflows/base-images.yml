@@ -5,6 +5,7 @@ on:
     branches: [ main ]
     paths:
       - 'images/base/**'
+      - '.bazelversion'
       - '.github/workflows/base-images.yml'
   schedule:
     - cron: '0 4 * * 0'
@@ -138,8 +139,12 @@ jobs:
           IMAGE="ghcr.io/${OWNER_LC}/aerial-${SERVICE}-base"
           case "$SERVICE" in
             eri-restate-*)
-              DOCKERFILE="images/base/eri-restate.Dockerfile"
+              DOCKERFILE="images/base/toolchain.Dockerfile"
               TARGET="${SERVICE#eri-restate-}"
+              ;;
+            github-runner)
+              DOCKERFILE="images/base/toolchain.Dockerfile"
+              TARGET="github-runner"
               ;;
             *)
               DOCKERFILE="images/base/${SERVICE}.Dockerfile"
@@ -150,6 +155,7 @@ jobs:
             buildx build
             --platform linux/amd64
             --file "${DOCKERFILE}"
+            --build-context "repo=."
             --tag "${IMAGE}:latest"
             --tag "${IMAGE}:${SHA}"
             # Default buildx provenance embeds the commit SHA, changing every MODULE.bazel pinned digest on each rebuild.

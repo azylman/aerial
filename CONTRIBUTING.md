@@ -24,7 +24,7 @@ All contributions to `azylman/aerial` must remain **100% generic and reusable** 
 - **PostgreSQL 19 with `pgvector`** (`initdb` and `pg_ctl` for `pkg/pgtest` database-backed tests; must run as a non-root user)
 - **Git**
 
-See `images/base/github-runner.Dockerfile` for the reference CI environment setup.
+See `images/base/toolchain.Dockerfile` (`base-toolchain` and `github-runner` stages) for the reference CI environment setup.
 
 Run the repository verification script on staged changes before committing:
 

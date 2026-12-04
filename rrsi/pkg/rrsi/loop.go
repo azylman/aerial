@@ -118,6 +118,7 @@ type RoundConfig struct {
 	LedgerPath         string
 	Domain             string
 	DomainsRef         string
+	RunnerImage        string
 	DomainsDir         string
 	ForbiddenFile      string
 	SkillName          string
@@ -453,6 +454,7 @@ func buildRoundMatrixConfig(cfg RoundConfig, runPrefix, gitRef string, engines [
 		Model:          cfg.Model,
 		Domain:         cfg.Domain,
 		DomainsRef:     cfg.DomainsRef,
+		RunnerImage:    cfg.RunnerImage,
 		GitRef:         gitRef,
 		TimeoutSeconds: cfg.TimeoutSeconds,
 		MaxConcurrency: cfg.MaxConcurrency,
