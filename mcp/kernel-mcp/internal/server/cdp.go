@@ -24,6 +24,7 @@ const (
 	cdpParamType   = "type"
 	cdpParamButton = "button"
 	targetTypePage = "page"
+	keyBackspace   = "Backspace"
 )
 
 // TargetInfo represents a CDP target returned from /json/list.
@@ -808,34 +809,146 @@ func (c *CDPClient) InsertText(ctx context.Context, text string) error {
 	return err
 }
 
+type keySpec struct {
+	key       string
+	code      string
+	vk        int
+	text      string
+	modifiers int
+}
+
+var namedKeySpecs = map[string]keySpec{
+	"arrowdown":  {key: "ArrowDown", code: "ArrowDown", vk: 40},
+	"arrowup":    {key: "ArrowUp", code: "ArrowUp", vk: 38},
+	"arrowleft":  {key: "ArrowLeft", code: "ArrowLeft", vk: 37},
+	"arrowright": {key: "ArrowRight", code: "ArrowRight", vk: 39},
+	"enter":      {key: "Enter", code: "Enter", vk: 13, text: "\r"},
+	"tab":        {key: "Tab", code: "Tab", vk: 9},
+	"escape":     {key: "Escape", code: "Escape", vk: 27},
+	"backspace":  {key: keyBackspace, code: keyBackspace, vk: 8},
+	"delete":     {key: "Delete", code: "Delete", vk: 46},
+	"home":       {key: "Home", code: "Home", vk: 36},
+	"end":        {key: "End", code: "End", vk: 35},
+	"pageup":     {key: "PageUp", code: "PageUp", vk: 33},
+	"pagedown":   {key: "PageDown", code: "PageDown", vk: 34},
+	"space":      {key: " ", code: "Space", vk: 32, text: " "},
+}
+
+func resolveKeySpec(key string, modifiers []string) (keySpec, error) {
+	trimmed := strings.TrimSpace(key)
+	if trimmed == "" {
+		return keySpec{}, oops.In(errDomain).New("key is required")
+	}
+
+	var modMask int
+	for _, m := range modifiers {
+		switch strings.ToLower(strings.TrimSpace(m)) {
+		case "alt":
+			modMask |= 1
+		case "control", "ctrl":
+			modMask |= 2
+		case "meta", "command", "cmd":
+			modMask |= 4
+		case "shift":
+			modMask |= 8
+		default:
+			return keySpec{}, oops.In(errDomain).Errorf("unknown modifier %q", m)
+		}
+	}
+
+	var spec keySpec
+	if named, ok := namedKeySpecs[strings.ToLower(trimmed)]; ok {
+		spec = named
+	} else if len(trimmed) == 1 && trimmed[0] >= 0x21 && trimmed[0] <= 0x7E {
+		ch := trimmed[0]
+		spec = keySpec{
+			key:  trimmed,
+			text: trimmed,
+		}
+		switch {
+		case ch >= 'a' && ch <= 'z':
+			upper := ch - 'a' + 'A'
+			spec.code = "Key" + string(upper)
+			spec.vk = int(upper)
+		case ch >= 'A' && ch <= 'Z':
+			spec.code = "Key" + string(ch)
+			spec.vk = int(ch)
+		case ch >= '0' && ch <= '9':
+			spec.code = "Digit" + string(ch)
+			spec.vk = int(ch)
+		}
+	} else {
+		return keySpec{}, oops.In(errDomain).Errorf("unsupported key %q", key)
+	}
+
+	spec.modifiers = modMask
+	if modMask&(1|2|4) != 0 {
+		spec.text = ""
+	}
+	return spec, nil
+}
+
+func (c *CDPClient) dispatchKeyPress(ctx context.Context, spec keySpec, label string) error {
+	for _, typ := range []string{"keyDown", "keyUp"} {
+		params := map[string]any{
+			cdpParamType: typ,
+			"key":        spec.key,
+		}
+		if spec.code != "" {
+			params["code"] = spec.code
+		}
+		if spec.vk != 0 {
+			params["windowsVirtualKeyCode"] = spec.vk
+		}
+		if spec.modifiers != 0 {
+			params["modifiers"] = spec.modifiers
+		}
+		if typ == "keyDown" && spec.text != "" {
+			params["text"] = spec.text
+		}
+		if _, err := c.SendCDP(ctx, "Input.dispatchKeyEvent", params); err != nil {
+			if label != "" {
+				return oops.In(errDomain).Wrapf(err, "%s %s", label, typ)
+			}
+			return oops.In(errDomain).Wrapf(err, "Input.dispatchKeyEvent %s", typ)
+		}
+	}
+	return nil
+}
+
+// PressKey dispatches native CDP keyDown/keyUp events to the currently focused element.
+func (c *CDPClient) PressKey(ctx context.Context, key string, modifiers []string, repeat int) error {
+	if repeat > 50 {
+		return oops.In(errDomain).Errorf("repeat must be <= 50, got %d", repeat)
+	}
+	if repeat <= 0 {
+		repeat = 1
+	}
+	spec, err := resolveKeySpec(key, modifiers)
+	if err != nil {
+		return err
+	}
+	for range repeat {
+		if err := c.dispatchKeyPress(ctx, spec, ""); err != nil {
+			return err
+		}
+	}
+	c.waitSettleBestEffort(ctx)
+	return nil
+}
+
 // ClearFocusedInput selects all text in the currently focused element and deletes it via CDP key events.
 func (c *CDPClient) ClearFocusedInput(ctx context.Context) error {
 	keys := []struct {
-		label     string
-		key       string
-		code      string
-		vk        int
-		modifiers int
+		label string
+		spec  keySpec
 	}{
-		{label: "selectAll", key: "a", code: "KeyA", vk: 65, modifiers: 2},
-		{label: "backspace", key: "Backspace", code: "Backspace", vk: 8},
+		{label: "selectAll", spec: keySpec{key: "a", code: "KeyA", vk: 65, modifiers: 2}},
+		{label: "backspace", spec: namedKeySpecs["backspace"]},
 	}
-	eventTypes := []string{"keyDown", "keyUp"}
-
 	for _, k := range keys {
-		for _, typ := range eventTypes {
-			params := map[string]any{
-				cdpParamType:            typ,
-				"key":                   k.key,
-				"code":                  k.code,
-				"windowsVirtualKeyCode": k.vk,
-			}
-			if k.modifiers != 0 {
-				params["modifiers"] = k.modifiers
-			}
-			if _, err := c.SendCDP(ctx, "Input.dispatchKeyEvent", params); err != nil {
-				return oops.In(errDomain).Wrapf(err, "%s %s", k.label, typ)
-			}
+		if err := c.dispatchKeyPress(ctx, k.spec, k.label); err != nil {
+			return err
 		}
 	}
 	return nil

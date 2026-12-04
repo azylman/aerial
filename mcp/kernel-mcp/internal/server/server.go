@@ -28,7 +28,7 @@ const (
 // serverInstructions is sent on initialize so clients that defer tool schemas
 // still learn how the browser tools fit together.
 const serverInstructions = `All tools drive one shared browser session; amazon_* tools navigate it away.
-- Flow: browser_navigate, then browser_get_content (cheap text) or browser_snapshot (read-only DOM elements with coordinates), then browser_click / browser_type / browser_scroll. Use browser_screenshot (large image) only when layout matters.
+- Flow: browser_navigate, then browser_get_content (cheap text) or browser_snapshot (read-only DOM elements with coordinates), then browser_click / browser_type / browser_press_key / browser_scroll. Use browser_screenshot (large image) only when layout matters.
 - browser_click supports CSS selector (with optional text substring and index, preferring visible elements) or direct viewport x/y coordinates without stamping DOM attributes; elements without a visible box fall back to an untrusted click.
 - Prefer in-page browser_click or browser_back over repeated cold browser_navigate calls; use browser_list_tabs and browser_switch_tab when links open new tabs.
 - browser_navigate only waits a short fixed settle delay, not for page load; confirm with browser_get_content or browser_snapshot before acting.
@@ -104,6 +104,15 @@ type TypeArgs struct {
 	Y        *int   `json:"y,omitempty"        jsonschema:"Direct viewport Y coordinate to click before typing when selector is omitted."`
 }
 
+// PressKeyArgs are the browser_press_key arguments.
+type PressKeyArgs struct {
+	Key       string   `json:"key"                 jsonschema:"Key to press (e.g. ArrowDown, Enter, Tab, Escape, Space, or a single printable ASCII character)."`
+	Modifiers []string `json:"modifiers,omitempty" jsonschema:"Optional modifier keys: Alt, Control/Ctrl, Meta/Command/Cmd, Shift."`
+	Repeat    int      `json:"repeat,omitempty"    jsonschema:"Number of times to press the key (default 1, max 50)."`
+	X         *int     `json:"x,omitempty"         jsonschema:"Direct viewport X coordinate to click before pressing the key."`
+	Y         *int     `json:"y,omitempty"         jsonschema:"Direct viewport Y coordinate to click before pressing the key."`
+}
+
 // ScreenshotArgs are the browser_screenshot arguments.
 type ScreenshotArgs struct {
 	Format string `json:"format,omitempty" jsonschema:"Image format: png (default), jpeg or webp."`
@@ -165,6 +174,11 @@ func (s *Server) registerTools(srv *mcp.Server) {
 		Description: "Type text into the input matching a CSS selector (with input/change events), or omit selector to click optional x/y viewport coordinates and type into the currently focused element (works inside cross-origin iframes).",
 		InputSchema: mcpserver.InputSchema[TypeArgs](),
 	}, s.toolBrowserType)
+	mcpserver.AddTextTool(srv, &mcp.Tool{
+		Name:        "browser_press_key",
+		Description: "Press a keyboard key (e.g. ArrowDown, Enter, Tab, Escape, or a printable character) with optional modifiers and repeat count into the currently focused element or after clicking optional x/y viewport coordinates (works inside cross-origin iframes).",
+		InputSchema: mcpserver.InputSchema[PressKeyArgs](),
+	}, s.toolBrowserPressKey)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "browser_screenshot",
 		Description: "Capture the current viewport (not the full page) as an image.",
@@ -515,6 +529,43 @@ func (s *Server) typeFocusedOrCoords(ctx context.Context, args TypeArgs, shouldC
 	out, err := json.Marshal(resp)
 	if err != nil {
 		return fmt.Sprintf("Failed to encode type result: %v", err), true
+	}
+	return string(out), false
+}
+
+func (s *Server) toolBrowserPressKey(ctx context.Context, args PressKeyArgs) (string, bool) {
+	if strings.TrimSpace(args.Key) == "" {
+		return "Argument 'key' is required", true
+	}
+	if (args.X != nil) != (args.Y != nil) {
+		return "Both 'x' and 'y' coordinates are required when using coordinate key press", true
+	}
+	repeat := args.Repeat
+	if repeat < 0 || repeat > 50 {
+		return "Argument 'repeat' must be between 1 and 50", true
+	}
+	if repeat == 0 {
+		repeat = 1
+	}
+
+	resp := map[string]any{
+		"pressed": true,
+		"key":     args.Key,
+		"repeat":  repeat,
+	}
+	if args.X != nil && args.Y != nil {
+		if err := s.client.DispatchTrustedClick(ctx, *args.X, *args.Y); err != nil {
+			return fmt.Sprintf("Dispatch trusted click failed: %v", err), true
+		}
+		resp["x"] = *args.X
+		resp["y"] = *args.Y
+	}
+	if err := s.client.PressKey(ctx, args.Key, args.Modifiers, repeat); err != nil {
+		return fmt.Sprintf("Key press failed: %v", err), true
+	}
+	out, err := json.Marshal(resp)
+	if err != nil {
+		return fmt.Sprintf("Failed to encode press key result: %v", err), true
 	}
 	return string(out), false
 }

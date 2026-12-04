@@ -118,8 +118,9 @@ func TestServer_ToolsList(t *testing.T) {
 	want := []string{
 		"amazon_add_to_cart", "amazon_get_cart", "amazon_search",
 		"browser_back", "browser_click", "browser_get_content",
-		"browser_list_tabs", "browser_navigate", "browser_screenshot",
-		"browser_scroll", "browser_snapshot", "browser_switch_tab", "browser_type",
+		"browser_list_tabs", "browser_navigate", "browser_press_key",
+		"browser_screenshot", "browser_scroll", "browser_snapshot",
+		"browser_switch_tab", "browser_type",
 	}
 	require.Equal(t, want, got, "tools")
 }
@@ -255,6 +256,15 @@ func TestServer_ToolsExecutionTable(t *testing.T) {
 			fakeCDPOptions{evals: []fakeCDPEval{{match: "new Event(", err: "boom"}}},
 			`{"trusted":true,"typed":true}`, false,
 		},
+		{"press_key blank key", "browser_press_key", `{"key":"  "}`, none, "Argument 'key' is required", true},
+		{"press_key partial coordinates only x", "browser_press_key", `{"key":"ArrowDown","x":100}`, none, "Both 'x' and 'y' coordinates are required when using coordinate key press", true},
+		{"press_key partial coordinates only y", "browser_press_key", `{"key":"ArrowDown","y":200}`, none, "Both 'x' and 'y' coordinates are required when using coordinate key press", true},
+		{"press_key negative repeat", "browser_press_key", `{"key":"ArrowDown","repeat":-1}`, none, "Argument 'repeat' must be between 1 and 50", true},
+		{"press_key repeat over limit", "browser_press_key", `{"key":"ArrowDown","repeat":51}`, none, "Argument 'repeat' must be between 1 and 50", true},
+		{"press_key focused element", "browser_press_key", `{"key":"ArrowDown"}`, none, `{"key":"ArrowDown","pressed":true,"repeat":1}`, false},
+		{"press_key coordinate click and repeat", "browser_press_key", `{"key":"Enter","modifiers":["Shift"],"repeat":2,"x":250,"y":180}`, none, `{"key":"Enter","pressed":true,"repeat":2,"x":250,"y":180}`, false},
+		{"press_key coordinate click failure", "browser_press_key", `{"key":"Enter","x":250,"y":180}`, clickFails, "Dispatch trusted click failed: " + clickErr, true},
+		{"press_key dispatch failure", "browser_press_key", `{"key":"ArrowDown"}`, fakeCDPFailOn("Input.dispatchKeyEvent"), "Key press failed: Input.dispatchKeyEvent keyDown: cdp error -32000: Input.dispatchKeyEvent failed", true},
 		{
 			"screenshot failure", "browser_screenshot", `{}`, fakeCDPFailOn("Page.captureScreenshot"),
 			"Screenshot capture failed: cdp error -32000: Page.captureScreenshot failed", true,
