@@ -666,9 +666,9 @@ spec:
         - record: aerial_anomaly_score:postgres_deadlocks
           expr: |
             (
-              sum(increase(pg_stat_database_deadlocks{datname!~"template.*"}[1h]))
-              - median_over_time((sum(increase(pg_stat_database_deadlocks{datname!~"template.*"}[1h])))[6h])
-            ) / (1.4826 * mad_over_time((sum(increase(pg_stat_database_deadlocks{datname!~"template.*"}[1h])))[6h]) + 0.1)
+              sum(increase(cnpg_pg_stat_database_deadlocks{datname!~"template.*"}[1h]))
+              - median_over_time((sum(increase(cnpg_pg_stat_database_deadlocks{datname!~"template.*"}[1h])))[6h])
+            ) / (1.4826 * mad_over_time((sum(increase(cnpg_pg_stat_database_deadlocks{datname!~"template.*"}[1h])))[6h]) + 0.1)
         - record: aerial_anomaly_score:eri_runner_errors
           expr: |
             (
