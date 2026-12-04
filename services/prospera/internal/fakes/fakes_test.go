@@ -109,6 +109,44 @@ func fakesScript(s *FakeStore, tw *FakeTwilio, failTo []string) []string {
 	return log
 }
 
+func TestFakeStore_UpdateVoiceMessageStatus(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	s := NewFakeStore()
+	_, err := s.SaveVoiceMessage(ctx, model.VoiceMessage{
+		MessageSID: "SM1",
+		Direction:  "outbound",
+		FromNumber: "+15105550100",
+		ToNumber:   "+15105550199",
+		Body:       "hello",
+	})
+	require.NoError(t, err)
+
+	prev, msg, err := s.UpdateVoiceMessageStatus(ctx, "SM1", "undelivered", "30034", "Unregistered")
+	require.NoError(t, err)
+	assert.Empty(t, prev)
+	require.NotNil(t, msg)
+	assert.Equal(t, "undelivered", msg.DeliveryStatus)
+	assert.Equal(t, "30034", msg.ErrorCode)
+	assert.Equal(t, "Unregistered", msg.ErrorMessage)
+
+	prev2, msg2, err := s.UpdateVoiceMessageStatus(ctx, "SM1", "failed", "30008", "Unknown")
+	require.NoError(t, err)
+	assert.Equal(t, "undelivered", prev2)
+	require.NotNil(t, msg2)
+	assert.Equal(t, "failed", msg2.DeliveryStatus)
+
+	prevMissing, missing, err := s.UpdateVoiceMessageStatus(ctx, "SM-missing", "failed", "30034", "err")
+	require.NoError(t, err)
+	assert.Empty(t, prevMissing)
+	assert.Nil(t, missing)
+
+	s.OpErr = errors.New("boom")
+	_, _, err = s.UpdateVoiceMessageStatus(ctx, "SM1", "delivered", "", "")
+	require.EqualError(t, err, "boom")
+}
+
 func TestFakes(t *testing.T) {
 	t.Parallel()
 	errOp, errBind, errState, errTrans := errors.New("op"), errors.New("bind"), errors.New("state"), errors.New("trans")

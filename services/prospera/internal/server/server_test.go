@@ -332,6 +332,185 @@ func TestTwilioWebhook_SMS(t *testing.T) {
 	require.Equal(t, "call-prior-sms", msgs[0].RelatedCallID, "expected related call ID 'call-prior-sms'")
 }
 
+type smsStatusTestCase struct {
+	name           string
+	path           string
+	seedMsg        *model.VoiceMessage
+	form           url.Values
+	badSig         bool
+	wantCode       int
+	wantStatus     string
+	wantErrCode    string
+	wantAlertCount int
+	wantAlertSub   string
+}
+
+func runSMSStatusCase(t *testing.T, tc smsStatusTestCase) {
+	t.Helper()
+
+	var recorded []fakes.RecordedRequest
+	discordSrv := fakes.NewStubUpstreamServer(t, fakes.StubUpstreamConfig{
+		DiscordStatusCode: http.StatusOK,
+		RecordedRequests:  &recorded,
+	})
+
+	st := fakes.NewFakeStore()
+	if tc.seedMsg != nil {
+		_, err := st.SaveVoiceMessage(context.Background(), *tc.seedMsg)
+		require.NoError(t, err)
+	}
+
+	cfg := &config.Config{
+		Port:                  "8080",
+		BrainURL:              discordSrv.URL,
+		DefaultDiscordChannel: "prospera",
+		TwilioAuthToken:       "test-auth-token",
+		TwilioFromNumber:      "+15105550100",
+		PublicWebhookBaseURL:  "https://hooks.example.com",
+	}
+	cfgSrc := fakes.StaticConfig{Cfg: cfg}
+	tw := &fakes.FakeTwilio{}
+	rep := delivery.NewReporter(cfgSrc, st, tw)
+	srv := NewServer(newTestConfigSource(cfg), st, tw, nil, nil, rep)
+	mux := srv.Routes()
+
+	fullURL := cfg.PublicWebhookBaseURL + tc.path
+	sig := fakes.TwilioSignature(cfg.TwilioAuthToken, fullURL, tc.form)
+	if tc.badSig {
+		sig = "invalid-sig"
+	}
+
+	req := httptest.NewRequest(http.MethodPost, fullURL, strings.NewReader(tc.form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-Twilio-Signature", sig)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	srv.Wait()
+
+	require.Equal(t, tc.wantCode, rec.Code)
+	if tc.seedMsg != nil && tc.wantCode == http.StatusOK {
+		msgs, err := st.ListVoiceMessages(context.Background(), 10)
+		require.NoError(t, err)
+		require.Len(t, msgs, 1)
+		assert.Equal(t, tc.wantStatus, msgs[0].DeliveryStatus)
+		assert.Equal(t, tc.wantErrCode, msgs[0].ErrorCode)
+	}
+
+	require.Len(t, recorded, tc.wantAlertCount)
+	if tc.wantAlertSub != "" && len(recorded) > 0 {
+		assert.Contains(t, string(recorded[0].Body), tc.wantAlertSub)
+	}
+}
+
+func TestTwilioWebhook_SMSStatus(t *testing.T) {
+	t.Parallel()
+
+	tests := []smsStatusTestCase{
+		{
+			name:   "invalid signature returns 403",
+			path:   "/api/webhooks/twilio/sms/status",
+			badSig: true,
+			form: url.Values{
+				"MessageSid":    []string{"SM-sig-fail"},
+				"MessageStatus": []string{"delivered"},
+			},
+			wantCode:       http.StatusForbidden,
+			wantAlertCount: 0,
+		},
+		{
+			name: "delivered updates store without alert",
+			path: "/api/webhooks/twilio/sms/status",
+			seedMsg: &model.VoiceMessage{
+				MessageSID: "SM-deliv-1",
+				Direction:  "outbound",
+				FromNumber: "+15105550100",
+				ToNumber:   "+15105550199",
+				Body:       "Hello",
+			},
+			form: url.Values{
+				"MessageSid":    []string{"SM-deliv-1"},
+				"MessageStatus": []string{"delivered"},
+				"From":          []string{"+15105550100"},
+				"To":            []string{"+15105550199"},
+			},
+			wantCode:       http.StatusOK,
+			wantStatus:     "delivered",
+			wantAlertCount: 0,
+		},
+		{
+			name: "undelivered 30034 updates store and alerts discord",
+			path: "/api/webhooks/twilio/sms/status",
+			seedMsg: &model.VoiceMessage{
+				MessageSID: "SM-fail-30034",
+				Direction:  "outbound",
+				FromNumber: "+15105550100",
+				ToNumber:   "+15105550199",
+				Body:       "Appointment reminder",
+			},
+			form: url.Values{
+				"MessageSid":    []string{"SM-fail-30034"},
+				"MessageStatus": []string{"undelivered"},
+				"ErrorCode":     []string{"30034"},
+				"ErrorMessage":  []string{"Message from an Unregistered Number"},
+				"From":          []string{"+15105550100"},
+				"To":            []string{"+15105550199"},
+			},
+			wantCode:       http.StatusOK,
+			wantStatus:     "undelivered",
+			wantErrCode:    "30034",
+			wantAlertCount: 1,
+			wantAlertSub:   "30034",
+		},
+		{
+			name: "duplicate undelivered retry is idempotent",
+			path: "/twilio/sms/status",
+			seedMsg: &model.VoiceMessage{
+				MessageSID:     "SM-dup-fail",
+				Direction:      "outbound",
+				FromNumber:     "+15105550100",
+				ToNumber:       "+15105550199",
+				Body:           "Already failed",
+				DeliveryStatus: "undelivered",
+				ErrorCode:      "30034",
+			},
+			form: url.Values{
+				"MessageSid":    []string{"SM-dup-fail"},
+				"MessageStatus": []string{"undelivered"},
+				"ErrorCode":     []string{"30034"},
+				"From":          []string{"+15105550100"},
+				"To":            []string{"+15105550199"},
+			},
+			wantCode:       http.StatusOK,
+			wantStatus:     "undelivered",
+			wantErrCode:    "30034",
+			wantAlertCount: 0,
+		},
+		{
+			name: "unknown message_sid failure still alerts discord",
+			path: "/api/webhooks/twilio/sms/status",
+			form: url.Values{
+				"SmsSid":       []string{"SM-untracked"},
+				"SmsStatus":    []string{"failed"},
+				"ErrorCode":    []string{"30008"},
+				"ErrorMessage": []string{"Unknown error"},
+				"From":         []string{"+15105550100"},
+				"To":           []string{"+15105550188"},
+			},
+			wantCode:       http.StatusOK,
+			wantAlertCount: 1,
+			wantAlertSub:   "30008",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runSMSStatusCase(t, tc)
+		})
+	}
+}
+
 func TestToWSS(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

@@ -48,6 +48,7 @@ type Store interface {
 	ReconcileOrphanedCalls(ctx context.Context, checkActive func(ctx context.Context, providerSID string) (bool, error)) (int, error)
 	SaveVoiceMessage(ctx context.Context, msg model.VoiceMessage) (bool, error)
 	MarkVoiceMessageDelivered(ctx context.Context, messageSID string) error
+	UpdateVoiceMessageStatus(ctx context.Context, messageSID, status, errorCode, errorMessage string) (string, *model.VoiceMessage, error)
 	ListVoiceMessages(ctx context.Context, limit int) ([]model.VoiceMessage, error)
 	Close() error
 }

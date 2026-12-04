@@ -548,6 +548,39 @@ func TestPGStore_VoiceMessages(t *testing.T) {
 		}
 	}
 	assert.True(t, foundSM, "expected SM123456 to be marked delivered: %+v", msgsAfter)
+
+	prev, updated, err := st.UpdateVoiceMessageStatus(ctx, "SM777", "sent", "", "")
+	require.NoError(t, err, "UpdateVoiceMessageStatus(sent)")
+	assert.Empty(t, prev, "initial prevStatus")
+	require.NotNil(t, updated, "updated message")
+	assert.Equal(t, "sent", updated.DeliveryStatus, "DeliveryStatus")
+	assert.Empty(t, updated.ErrorCode, "ErrorCode")
+
+	prev, updated, err = st.UpdateVoiceMessageStatus(ctx, "SM777", "undelivered", "30034", "Message from an Unregistered Number")
+	require.NoError(t, err, "UpdateVoiceMessageStatus(undelivered)")
+	assert.Equal(t, "sent", prev, "prevStatus")
+	require.NotNil(t, updated, "updated message")
+	assert.Equal(t, "undelivered", updated.DeliveryStatus, "DeliveryStatus")
+	assert.Equal(t, "30034", updated.ErrorCode, "ErrorCode")
+	assert.Equal(t, "Message from an Unregistered Number", updated.ErrorMessage, "ErrorMessage")
+
+	prevMissing, missingMsg, err := st.UpdateVoiceMessageStatus(ctx, "SM-unknown", "failed", "30008", "Unknown error")
+	require.NoError(t, err, "UpdateVoiceMessageStatus(unknown)")
+	assert.Empty(t, prevMissing, "unknown prevStatus")
+	assert.Nil(t, missingMsg, "unknown msg")
+
+	msgsFinal, err := st.ListVoiceMessages(ctx, 10)
+	require.NoError(t, err, "ListVoiceMessages(final)")
+	var foundUpdated bool
+	for _, m := range msgsFinal {
+		if m.MessageSID == "SM777" {
+			foundUpdated = true
+			assert.Equal(t, "undelivered", m.DeliveryStatus)
+			assert.Equal(t, "30034", m.ErrorCode)
+			assert.Equal(t, "Message from an Unregistered Number", m.ErrorMessage)
+		}
+	}
+	assert.True(t, foundUpdated, "expected SM777 in ListVoiceMessages")
 }
 
 func TestPGStore_DatabaseErrors(t *testing.T) {
@@ -566,6 +599,7 @@ func TestPGStore_DatabaseErrors(t *testing.T) {
 	_, unfinishedErr := st.ListUnfinishedReportCalls(ctx, 10)
 	_, reconcileErr := st.ReconcileOrphanedCalls(ctx, nil)
 	_, saveErr := st.SaveVoiceMessage(ctx, model.VoiceMessage{MessageSID: "SM1"})
+	_, _, updateMsgErr := st.UpdateVoiceMessageStatus(ctx, "SM1", "failed", "30034", "err")
 	_, listMsgErr := st.ListVoiceMessages(ctx, 10)
 
 	results := []struct {
@@ -590,6 +624,7 @@ func TestPGStore_DatabaseErrors(t *testing.T) {
 		{op: "SaveVoiceMessage", err: saveErr},
 		{op: "MarkVoiceMessageDelivered", err: st.MarkVoiceMessageDelivered(ctx, "SM1")},
 		{op: "ListVoiceMessages", err: listMsgErr},
+		{op: "UpdateVoiceMessageStatus", err: updateMsgErr},
 	}
 	for _, r := range results {
 		assert.ErrorContains(t, r.err, "sql: database is closed", "%s on closed handle", r.op)
@@ -875,7 +910,7 @@ CREATE VIEW voice_calls AS SELECT
 ALTER TABLE voice_messages RENAME TO voice_messages_base;
 CREATE VIEW voice_messages AS SELECT
 	fail_on(message_sid, 'FAULT_NEXT_2') AS message_sid, direction, from_number, to_number, body,
-	media_urls, related_call_id, discord_delivered, created_at
+	media_urls, related_call_id, discord_delivered, delivery_status, error_code, error_message, created_at
 	FROM voice_messages_base;`
 
 func TestPGStore_IterationErrors(t *testing.T) {

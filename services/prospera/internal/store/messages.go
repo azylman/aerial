@@ -33,15 +33,18 @@ func (s *PGStore) SaveVoiceMessage(ctx context.Context, msg model.VoiceMessage) 
 
 	query := `INSERT INTO voice_messages (
 		message_sid, direction, from_number, to_number, body,
-		media_urls, related_call_id, discord_delivered, created_at
+		media_urls, related_call_id, discord_delivered,
+		delivery_status, error_code, error_message, created_at
 	) VALUES (
 		$1, $2, $3, $4, $5,
-		$6, $7, $8, $9
+		$6, $7, $8,
+		$9, $10, $11, $12
 	) ON CONFLICT (message_sid) DO NOTHING`
 
 	res, err := s.db.ExecContext(ctx, query,
 		msg.MessageSID, msg.Direction, msg.FromNumber, msg.ToNumber, msg.Body,
-		string(mediaJSON), relCallID, msg.DiscordDelivered, createdAt,
+		string(mediaJSON), relCallID, msg.DiscordDelivered,
+		msg.DeliveryStatus, msg.ErrorCode, msg.ErrorMessage, createdAt,
 	)
 	if err != nil {
 		return false, oops.In(errDomain).Wrapf(err, "store: insert message")
@@ -73,13 +76,71 @@ func (s *PGStore) MarkVoiceMessageDelivered(ctx context.Context, messageSID stri
 	return nil
 }
 
+// UpdateVoiceMessageStatus updates delivery_status, error_code, and error_message for a message,
+// returning the previous delivery_status and the updated message. If no row exists for messageSID,
+// it returns ("", nil, nil).
+func (s *PGStore) UpdateVoiceMessageStatus(ctx context.Context, messageSID, status, errorCode, errorMessage string) (string, *model.VoiceMessage, error) {
+	query := `UPDATE voice_messages vm
+		SET delivery_status = $2,
+			error_code = $3,
+			error_message = $4
+		FROM (
+			SELECT message_sid, delivery_status AS prev_status
+			FROM voice_messages
+			WHERE message_sid = $1
+			FOR UPDATE
+		) prev
+		WHERE vm.message_sid = prev.message_sid
+		RETURNING prev.prev_status,
+			vm.message_sid, vm.direction, vm.from_number, vm.to_number, vm.body,
+			vm.media_urls, vm.related_call_id, vm.discord_delivered,
+			vm.delivery_status, vm.error_code, vm.error_message, vm.created_at`
+
+	var prevStatus string
+	var m model.VoiceMessage
+	var mediaRaw string
+	var relCallID sql.NullString
+	err := s.db.QueryRowContext(ctx, query, messageSID, status, errorCode, errorMessage).Scan(
+		&prevStatus,
+		&m.MessageSID, &m.Direction, &m.FromNumber, &m.ToNumber, &m.Body,
+		&mediaRaw, &relCallID, &m.DiscordDelivered,
+		&m.DeliveryStatus, &m.ErrorCode, &m.ErrorMessage, &m.CreatedAt,
+	)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return "", nil, nil
+		}
+		return "", nil, oops.In(errDomain).Wrapf(err, "store: update voice message status")
+	}
+	if err := populateVoiceMessageFields(&m, mediaRaw, relCallID); err != nil {
+		return "", nil, err
+	}
+	return prevStatus, &m, nil
+}
+
+func populateVoiceMessageFields(m *model.VoiceMessage, mediaRaw string, relCallID sql.NullString) error {
+	if relCallID.Valid {
+		m.RelatedCallID = relCallID.String
+	}
+	if mediaRaw != "" {
+		if err := json.Unmarshal([]byte(mediaRaw), &m.MediaURLs); err != nil {
+			return oops.In(errDomain).Wrapf(err, "store: unmarshal media urls")
+		}
+	}
+	if m.MediaURLs == nil {
+		m.MediaURLs = []string{}
+	}
+	return nil
+}
+
 // ListVoiceMessages lists recent voice messages ordered by created_at DESC.
 func (s *PGStore) ListVoiceMessages(ctx context.Context, limit int) ([]model.VoiceMessage, error) {
 	if limit <= 0 {
 		limit = 50
 	}
 	query := `SELECT message_sid, direction, from_number, to_number, body,
-		media_urls, related_call_id, discord_delivered, created_at
+		media_urls, related_call_id, discord_delivered,
+		delivery_status, error_code, error_message, created_at
 		FROM voice_messages ORDER BY created_at DESC LIMIT $1`
 	rows, err := s.db.QueryContext(ctx, query, limit)
 	if err != nil {
@@ -94,20 +155,13 @@ func (s *PGStore) ListVoiceMessages(ctx context.Context, limit int) ([]model.Voi
 		var relCallID sql.NullString
 		if err := rows.Scan(
 			&m.MessageSID, &m.Direction, &m.FromNumber, &m.ToNumber, &m.Body,
-			&mediaRaw, &relCallID, &m.DiscordDelivered, &m.CreatedAt,
+			&mediaRaw, &relCallID, &m.DiscordDelivered,
+			&m.DeliveryStatus, &m.ErrorCode, &m.ErrorMessage, &m.CreatedAt,
 		); err != nil {
 			return nil, oops.In(errDomain).Wrapf(err, "store: scan voice message")
 		}
-		if relCallID.Valid {
-			m.RelatedCallID = relCallID.String
-		}
-		if mediaRaw != "" {
-			if err := json.Unmarshal([]byte(mediaRaw), &m.MediaURLs); err != nil {
-				return nil, oops.In(errDomain).Wrapf(err, "store: unmarshal media urls")
-			}
-		}
-		if m.MediaURLs == nil {
-			m.MediaURLs = []string{}
+		if err := populateVoiceMessageFields(&m, mediaRaw, relCallID); err != nil {
+			return nil, err
 		}
 		msgs = append(msgs, m)
 	}

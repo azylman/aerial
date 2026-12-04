@@ -476,6 +476,24 @@ func (m *FakeStore) MarkVoiceMessageDelivered(ctx context.Context, messageSID st
 	return nil
 }
 
+func (m *FakeStore) UpdateVoiceMessageStatus(ctx context.Context, messageSID, status, errorCode, errorMessage string) (string, *model.VoiceMessage, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.OpErr != nil {
+		return "", nil, m.OpErr
+	}
+	msg, ok := m.messages[messageSID]
+	if !ok {
+		return "", nil, nil
+	}
+	prev := msg.DeliveryStatus
+	msg.DeliveryStatus = status
+	msg.ErrorCode = errorCode
+	msg.ErrorMessage = errorMessage
+	cp := *msg
+	return prev, &cp, nil
+}
+
 func (m *FakeStore) ListVoiceMessages(ctx context.Context, limit int) ([]model.VoiceMessage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
