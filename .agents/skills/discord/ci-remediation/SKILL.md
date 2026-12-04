@@ -89,7 +89,7 @@ Distinguish deterministic CI checks (authoritative) from `roborev` AI reviews (a
      curl -fsS -H "Content-Type: application/json" -X POST "$GITHUB_API/graphql" -d "$payload" \
        | jq -e '(.errors // []) == [] and (.data.enablePullRequestAutoMerge.pullRequest.autoMergeRequest != null)'
      ```
-   - Marking a PR ready does not trigger default `pull_request` workflows (which omit `ready_for_review`), and cancelled runs leave `CI Gate` failed. Rerun each saved cancelled run whose `head_sha` is still the PR's current head SHA (cancellation-induced failures on these PRs are expected and need no code remediation):
+   - In repositories whose `pull_request` workflow omits `ready_for_review`, marking a PR ready does not trigger a new CI run, and cancelled runs leave `CI Gate` failed. Rerun each saved cancelled run whose `head_sha` is still the PR's current head SHA (cancellation-induced failures on these PRs are expected and need no code remediation):
      ```bash
      curl -sS -X POST -H "Accept: application/vnd.github.v3+json" \
        "$GITHUB_API/repos/<owner>/<repo>/actions/runs/$RUN_ID/rerun-failed-jobs"
