@@ -25,6 +25,8 @@ var (
 	ErrAlreadyExists = errors.New("rrsi run already exists")
 	// ErrRunnerImageNotAllowed indicates a caller-supplied runner_image is not in the operator allowlist.
 	ErrRunnerImageNotAllowed = errors.New("runner_image is not allowed by operator configuration")
+	// ErrDomainImageNotAllowed indicates a caller-supplied domain_image is not in the operator allowlist.
+	ErrDomainImageNotAllowed = errors.New("domain_image is not allowed by operator configuration")
 )
 
 // JobClient manages RRSI trial Kubernetes Jobs.
@@ -134,12 +136,16 @@ func (c *K8sClient) maybeFetchPodLogs(ctx context.Context, jobName string, pod *
 }
 
 func selectLogTarget(pod *corev1.Pod) (string, bool) {
-	if !runnerHasStarted(pod) {
-		if failingInit, ok := findFailingContainer(pod.Status.InitContainerStatuses, true); ok {
-			return failingInit.Name, failingInit.RestartCount > 0
-		}
+	if verifyHasStarted(pod) {
+		return verifyContainerName, false
 	}
-	return runnerContainerName, false
+	if failingInit, ok := findFailingInitContainer(pod.Status.InitContainerStatuses, true, !trialHasStarted(pod)); ok {
+		return failingInit.Name, failingInit.RestartCount > 0
+	}
+	if trialIsRunning(pod) {
+		return trialContainerName, false
+	}
+	return verifyContainerName, false
 }
 
 func (c *K8sClient) readPodLog(ctx context.Context, podName, container string, tailLines int64, previous bool) ([]byte, error) {
@@ -219,7 +225,7 @@ func deriveJobPhase(job *batchv1.Job, pod *corev1.Pod) (string, string) {
 		return phaseSucceeded, ""
 	case job.Status.Failed > 0, failMsg != "":
 		return phaseFailed, failMsg
-	case pod != nil && pod.Status.Phase == corev1.PodPending:
+	case pod != nil && pod.Status.Phase == corev1.PodPending && !trialHasStarted(pod):
 		return phasePending, ""
 	case job.Status.Active > 0:
 		return phaseRunning, ""
@@ -247,7 +253,7 @@ func failingPodMessage(pod *corev1.Pod) string {
 	if pod == nil {
 		return ""
 	}
-	if failing, ok := findFailingContainer(pod.Status.InitContainerStatuses, !runnerHasStarted(pod)); ok {
+	if failing, ok := findFailingInitContainer(pod.Status.InitContainerStatuses, !verifyHasStarted(pod), !trialHasStarted(pod)); ok {
 		return formatContainerFailure(failing)
 	}
 	if failing, ok := findFailingContainer(pod.Status.ContainerStatuses, false); ok {
@@ -256,9 +262,9 @@ func failingPodMessage(pod *corev1.Pod) string {
 	return ""
 }
 
-func runnerHasStarted(pod *corev1.Pod) bool {
+func verifyHasStarted(pod *corev1.Pod) bool {
 	for _, st := range pod.Status.ContainerStatuses {
-		if st.Name != runnerContainerName {
+		if st.Name != verifyContainerName {
 			continue
 		}
 		return st.State.Running != nil || st.State.Terminated != nil || st.RestartCount > 0
@@ -266,16 +272,57 @@ func runnerHasStarted(pod *corev1.Pod) bool {
 	return false
 }
 
-func findFailingContainer(statuses []corev1.ContainerStatus, includeTerminated bool) (corev1.ContainerStatus, bool) {
+func trialHasStarted(pod *corev1.Pod) bool {
+	for _, st := range pod.Status.InitContainerStatuses {
+		if st.Name != trialContainerName {
+			continue
+		}
+		return st.State.Running != nil || st.State.Terminated != nil || st.RestartCount > 0
+	}
+	return false
+}
+
+func trialIsRunning(pod *corev1.Pod) bool {
+	for _, st := range pod.Status.InitContainerStatuses {
+		if st.Name != trialContainerName {
+			continue
+		}
+		return st.State.Running != nil
+	}
+	return false
+}
+
+func findFailingInitContainer(statuses []corev1.ContainerStatus, includeTrialTerminated, includeOtherTerminated bool) (corev1.ContainerStatus, bool) {
 	for _, st := range statuses {
-		if st.State.Waiting != nil && isFatalWaitingReason(st.State.Waiting.Reason) {
+		if st.Name == trialContainerName && isFailingContainer(st, includeTrialTerminated) {
 			return st, true
 		}
-		if includeTerminated && st.State.Terminated != nil && st.State.Terminated.ExitCode != 0 {
+	}
+	for _, st := range statuses {
+		if st.Name == trialContainerName {
+			continue
+		}
+		if isFailingContainer(st, includeOtherTerminated) {
 			return st, true
 		}
 	}
 	return corev1.ContainerStatus{}, false
+}
+
+func findFailingContainer(statuses []corev1.ContainerStatus, includeTerminated bool) (corev1.ContainerStatus, bool) {
+	for _, st := range statuses {
+		if isFailingContainer(st, includeTerminated) {
+			return st, true
+		}
+	}
+	return corev1.ContainerStatus{}, false
+}
+
+func isFailingContainer(st corev1.ContainerStatus, includeTerminated bool) bool {
+	if st.State.Waiting != nil && isFatalWaitingReason(st.State.Waiting.Reason) {
+		return true
+	}
+	return includeTerminated && st.State.Terminated != nil && st.State.Terminated.ExitCode != 0
 }
 
 func isFatalWaitingReason(reason string) bool {
