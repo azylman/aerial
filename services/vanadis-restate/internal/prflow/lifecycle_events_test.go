@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/githubapitest"
 	"github.com/azylman/aerial/pkg/prwire"
@@ -97,24 +99,26 @@ func TestFlow_HandlePREventType_CheckAndHeadReset(t *testing.T) {
 }
 
 type prCIFailRemediationCase struct {
-	name           string
-	ev             prwire.PRLifecycleEvent
-	extraEvents    []prwire.PRLifecycleEvent
-	chunk          *model.VanadisChunk
-	failCount      int
-	apiRoutes      map[string][]githubapitest.Response
-	dispatchErr    error
-	wantChecks     []string
-	wantBanners    []string
-	wantWidget     string
-	wantDispatchID string
-	wantSkipActive *bool
-	wantSHA        string
-	wantPrompt     string
+	name                 string
+	ev                   prwire.PRLifecycleEvent
+	extraEvents          []prwire.PRLifecycleEvent
+	chunk                *model.VanadisChunk
+	failCount            int
+	apiRoutes            map[string][]githubapitest.Response
+	dispatchErr          error
+	activeDispatchID     string
+	wantChecks           []string
+	wantBanners          []string
+	wantWidget           string
+	wantDispatchID       string
+	wantSkipActive       *bool
+	wantSHA              string
+	wantPrompt           string
+	noFailCountIncrement bool
 }
 
 func prCIFailRemediationCases() []prCIFailRemediationCase {
-	yes, no := true, false
+	no := false
 	sameHead := []prwire.PRLifecycleEvent{
 		ciFailEv("check-2", "abcdef1234"), ciFailEv("check-3", "abcdef1234"),
 		ciFailEv("check-4", "abcdef1234"), ciFailEv("check-5", "abcdef1234"), ciFailEv("check-6", "abcdef1234"),
@@ -138,27 +142,62 @@ func prCIFailRemediationCases() []prCIFailRemediationCase {
 			wantChecks: []string{"c1:abcdef1234:unit-tests:failed"}, wantBanners: []string{lifecycleCIBanner}, wantDispatchID: "vanadis-c1-cifail-abcdef1234-2", wantSkipActive: &no, wantWidget: `CI check "unit-tests" failed — remediation in progress`,
 		},
 		{
-			name: "six failing checks on same head coalesce into one accepted remediation attempt", ev: ciFailEv("check-1", "abcdef1234"), extraEvents: sameHead,
-			wantBanners: sameHeadBanners, wantDispatchID: "vanadis-c1-cifail-abcdef1234-1", wantSkipActive: &no,
+			name: "six failing checks on same head start once and steer subsequent distinct failures without extra fail count", ev: ciFailEv("check-1", "abcdef1234"), extraEvents: sameHead,
+			wantBanners: sameHeadBanners, wantDispatchID: executor.CIRemediationSteerDispatchID("c1", "abcdef1234", "check-6"), wantSkipActive: &no, wantPrompt: "[VANADIS CI REMEDIATION — ADDITIONAL FAILURE]",
 		},
 		{
-			name: "ci_failed skipped_active dispatch returns nil without consuming remediation attempt budget", ev: ciFailEv("unit-tests", "abcdef1234"),
-			chunk: &model.VanadisChunk{RemediatedSHA: "abcdef1234"}, dispatchErr: eriwire.ErrDispatchActive,
-			wantBanners: []string{lifecycleCIBanner}, wantDispatchID: "vanadis-c1-cifail-abcdef1234-1", wantSkipActive: &yes,
+			name: "ci_failed skipped_active dispatch on first attempt returns nil without consuming remediation attempt budget", ev: ciFailEv("unit-tests", "abcdef1234"),
+			dispatchErr: eriwire.ErrDispatchActive,
+			wantBanners: []string{lifecycleCIBanner}, wantDispatchID: "vanadis-c1-cifail-abcdef1234-1", wantSkipActive: &no,
 		},
 		{
 			name: "ci_failed on new head_sha dispatches with SkipIfActive false and records RemediatedSHA", ev: ciFailEv("unit-tests", "new-head-sha"), chunk: &model.VanadisChunk{RemediatedSHA: "old-head-sha"},
 			wantBanners: []string{lifecycleCIBanner}, wantDispatchID: "vanadis-c1-cifail-new-head-sha-1", wantSkipActive: &no, wantSHA: "new-head-sha",
 		},
 		{
-			name: "sibling pending job holds remediation",
+			name: "sibling pending job starts remediation immediately",
 			ev:   prwire.PRLifecycleEvent{Event: "ci_failed", CheckName: "lint", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42, CheckURL: "https://github.com/example-owner/aerial/actions/runs/123/job/10", Details: "lint failed"},
 			apiRoutes: map[string][]githubapitest.Response{
 				"GET /repos/example-owner/aerial/actions/runs/123/jobs?filter=latest&per_page=100": {
 					{Status: http.StatusOK, Body: `{"jobs":[{"id":10,"name":"lint","status":"completed","conclusion":"failure"},{"id":11,"name":"test","status":"in_progress","conclusion":null}]}`},
 				},
 			},
-			wantChecks: []string{"c1:abcdef1234:lint:failed"}, wantBanners: []string{`c1:ci_failed:CI check "lint" failed`, `c1:ci_failed:CI check "lint" failed — waiting for remaining CI jobs to finish`}, wantWidget: `CI check "lint" failed — waiting for remaining CI jobs to finish`,
+			wantChecks: []string{"c1:abcdef1234:lint:failed"}, wantBanners: []string{`c1:ci_failed:CI check "lint" failed`}, wantDispatchID: "vanadis-c1-cifail-abcdef1234-1", wantSkipActive: &no, wantWidget: `CI check "lint" failed — remediation in progress`,
+		},
+		{
+			name: "duplicate check_run and trailing workflow_run on already-remediated SHA are ignored without extra dispatch",
+			ev:   ciFailEv("lint", "abcdef1234"),
+			extraEvents: []prwire.PRLifecycleEvent{
+				ciFailEv("lint", "abcdef1234"),
+				{Event: "ci_failed", CheckName: "CI", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42, CheckURL: "https://github.com/example-owner/aerial/actions/runs/123", Details: "workflow concluded with failure"},
+			},
+			apiRoutes: map[string][]githubapitest.Response{
+				"GET /repos/example-owner/aerial/actions/runs/123/jobs?filter=latest&per_page=100": {
+					{Status: http.StatusOK, Body: `{"jobs":[{"id":10,"name":"lint","status":"completed","conclusion":"failure"}]}`},
+				},
+				"GET /repos/example-owner/aerial/actions/jobs/10/logs": {{Status: http.StatusOK, Body: "lint syntax error"}},
+			},
+			wantBanners:    []string{`c1:ci_failed:CI check "lint" failed`, `c1:ci_failed:CI check "lint" failed`, `c1:ci_failed:CI check "CI" failed`},
+			wantDispatchID: "vanadis-c1-cifail-abcdef1234-1",
+			wantSkipActive: &no,
+			wantWidget:     `CI check "CI" failed — remediation in progress`,
+		},
+		{
+			name: "second distinct check failing on same SHA at remediation cap steers without incrementing or failing chunk",
+			ev:   ciFailEv("roborev", "abcdef1234"),
+			chunk: &model.VanadisChunk{
+				HeadSHA:       "abcdef1234",
+				RemediatedSHA: "abcdef1234",
+				CIChecks:      map[string]string{"lint": "failed"},
+			},
+			failCount:            executor.MaxCIRemediationAttempts,
+			activeDispatchID:     "vanadis-c1-cifail-abcdef1234-5",
+			wantChecks:           []string{"c1:abcdef1234:roborev:failed"},
+			wantBanners:          []string{`c1:ci_failed:CI check "roborev" failed`},
+			wantDispatchID:       executor.CIRemediationSteerDispatchID("c1", "abcdef1234", "roborev"),
+			wantSkipActive:       &no,
+			wantPrompt:           "[VANADIS CI REMEDIATION — ADDITIONAL FAILURE]",
+			noFailCountIncrement: true,
 		},
 		{
 			name:      "completed run with multiple failed jobs coalesces into single wake",
@@ -185,10 +224,16 @@ func assertRemediationStoreResult(t *testing.T, spy *checkStatusSpyStore, tc prC
 	t.Helper()
 	assert.Equal(t, tc.wantBanners, spy.banners)
 	if tc.wantChecks != nil {
-		assert.ElementsMatch(t, tc.wantChecks, spy.calls)
+		var checkCalls []string
+		for _, call := range spy.calls {
+			if !strings.Contains(call, ":_steered:") {
+				checkCalls = append(checkCalls, call)
+			}
+		}
+		assert.ElementsMatch(t, tc.wantChecks, checkCalls)
 	}
 	wantFailCalls := 0
-	if tc.wantDispatchID != "" && tc.dispatchErr == nil {
+	if tc.wantDispatchID != "" && tc.dispatchErr == nil && !tc.noFailCountIncrement {
 		wantFailCalls = 1
 	}
 	assert.Len(t, spy.failCountCalls, wantFailCalls)
@@ -226,7 +271,7 @@ func TestFlow_HandlePREventType_CIFailedRemediation(t *testing.T) {
 			t.Parallel()
 			spy := &checkStatusSpyStore{failCount: tc.failCount}
 			spy.chunks = newSpyChunk(tc.chunk, tc.failCount)
-			eri := &eritest.Client{DispatchErr: tc.dispatchErr, SimulateActive: true}
+			eri := &eritest.Client{DispatchErr: tc.dispatchErr, SimulateActive: true, ActiveDispatchID: tc.activeDispatchID}
 			exec := newLifecycleExecutor(t, eri, nil, 0, "", tc.apiRoutes)
 			f := NewFlow(spy, exec)
 			ctx := context.Background()
@@ -243,6 +288,143 @@ func TestFlow_HandlePREventType_CIFailedRemediation(t *testing.T) {
 			assertRemediationEriResult(t, eri, tc)
 		})
 	}
+}
+
+func TestFlow_HandleCIFailureEvent_SteerRetryAfterTransientDispatchError(t *testing.T) {
+	t.Parallel()
+	spy := &checkStatusSpyStore{}
+	spy.chunks = newSpyChunk(nil, 0)
+	eri := &eritest.Client{SimulateActive: true}
+	exec := newLifecycleExecutor(t, eri, nil, 0, "")
+	f := NewFlow(spy, exec)
+	ctx := context.Background()
+
+	// First check fails and starts initial remediation.
+	require.NoError(t, f.HandlePREventType(ctx, "b1", "c1", "ci_failed", ciFailEv("lint", "abcdef1234")))
+	require.NotNil(t, eri.LastDispatch)
+	assert.Equal(t, "vanadis-c1-cifail-abcdef1234-1", eri.LastDispatch.ID)
+
+	// Second distinct check fails on the same SHA while the initial turn is active:
+	// SkipIfActive tracked dispatch returns ErrDispatchActive, then the non-skip steer fails transiently.
+	eri.LastDispatch = nil
+	eri.NonSkipDispatchErr = errors.New("transient eri error")
+	err := f.HandlePREventType(ctx, "b1", "c1", "ci_failed", ciFailEv("test", "abcdef1234"))
+	require.Error(t, err)
+	require.NotNil(t, eri.LastDispatch)
+	assert.Equal(t, executor.CIRemediationSteerDispatchID("c1", "abcdef1234", "test"), eri.LastDispatch.ID)
+	assert.False(t, eri.LastDispatch.SkipIfActive)
+
+	// Redelivery of the second check must still dispatch the steer.
+	eri.LastDispatch = nil
+	eri.NonSkipDispatchErr = nil
+	require.NoError(t, f.HandlePREventType(ctx, "b1", "c1", "ci_failed", ciFailEv("test", "abcdef1234")))
+	require.NotNil(t, eri.LastDispatch)
+	assert.Equal(t, executor.CIRemediationSteerDispatchID("c1", "abcdef1234", "test"), eri.LastDispatch.ID)
+	assert.False(t, eri.LastDispatch.SkipIfActive)
+	assert.Len(t, spy.failCountCalls, 1)
+}
+
+func TestFlow_HandleCIFailureEvent_AtCapIdleSessionTriggersCapReached(t *testing.T) {
+	t.Parallel()
+	spy := &checkStatusSpyStore{failCount: executor.MaxCIRemediationAttempts}
+	spy.chunks = newSpyChunk(&model.VanadisChunk{
+		HeadSHA:       "abcdef1234",
+		RemediatedSHA: "abcdef1234",
+		SteeredChecks: []string{"roborev"},
+		CIChecks:      map[string]string{"roborev": "failed"},
+	}, executor.MaxCIRemediationAttempts)
+	eri := &eritest.Client{SimulateActive: false}
+	exec := newLifecycleExecutor(t, eri, nil, 0, "")
+	f := NewFlow(spy, exec)
+
+	require.NoError(t, f.HandlePREventType(context.Background(), "b1", "c1", "ci_failed", ciFailEv("lint", "abcdef1234")))
+	assert.Nil(t, eri.LastDispatch, "idle session at cap must not start an untracked steer turn")
+	assert.Equal(t, []string{lifecycleCapFail}, spy.failed)
+	assert.Len(t, spy.failCountCalls, 1)
+	assert.Contains(t, eri.LastPrompt, "lint")
+	assert.Equal(t, "c1", eri.LastCancel)
+}
+
+func TestFlow_HandleCIFailureEvent_StandaloneRetryAfterFailedIncrement(t *testing.T) {
+	t.Parallel()
+	spy := &checkStatusSpyStore{failCount: 1, failCountErr: errLifecycleDB}
+	spy.chunks = newSpyChunk(&model.VanadisChunk{
+		HeadSHA:       "abcdef1234",
+		RemediatedSHA: "abcdef1234",
+		SteeredChecks: []string{"roborev"},
+		CIChecks:      map[string]string{"roborev": "failed"},
+	}, 1)
+	eri := &eritest.Client{SimulateActive: true}
+	exec := newLifecycleExecutor(t, eri, nil, 0, "")
+	f := NewFlow(spy, exec)
+	ctx := context.Background()
+
+	// First delivery starts the tracked standalone turn, then fails incrementing count.
+	err := f.HandlePREventType(ctx, "b1", "c1", "ci_failed", ciFailEv("lint", "abcdef1234"))
+	require.ErrorIs(t, err, errLifecycleDB)
+	require.NotNil(t, eri.LastDispatch)
+	assert.Equal(t, "vanadis-c1-cifail-abcdef1234-2", eri.LastDispatch.ID)
+	assert.Equal(t, 1, spy.chunk("c1").CIFailCount)
+	assert.Equal(t, []string{"roborev"}, spy.chunk("c1").SteeredChecks, "check key must not be recorded before increment succeeds")
+
+	// Redelivery sees trackedID already active in eri, completes the increment, and does not steer.
+	spy.failCountErr = nil
+	require.NoError(t, f.HandlePREventType(ctx, "b1", "c1", "ci_failed", ciFailEv("lint", "abcdef1234")))
+	assert.Equal(t, 2, spy.chunk("c1").CIFailCount)
+	assert.Equal(t, "vanadis-c1-cifail-abcdef1234-2", eri.LastDispatch.ID)
+	assert.Contains(t, spy.chunk("c1").SteeredChecks, "lint")
+}
+
+func TestFlow_HandleCIFailureEvent_LateFailureWhenNoTurnActiveStartsTrackedTurn(t *testing.T) {
+	t.Parallel()
+	spy := &checkStatusSpyStore{failCount: 1}
+	spy.chunks = newSpyChunk(&model.VanadisChunk{
+		HeadSHA:       "abcdef1234",
+		RemediatedSHA: "abcdef1234",
+		SteeredChecks: []string{"roborev"},
+		CIChecks:      map[string]string{"roborev": "failed"},
+	}, 1)
+	// SimulateActive=false models no active turn (initial turn already ended).
+	eri := &eritest.Client{SimulateActive: false}
+	exec := newLifecycleExecutor(t, eri, nil, 0, "")
+	f := NewFlow(spy, exec)
+
+	require.NoError(t, f.HandlePREventType(context.Background(), "b1", "c1", "ci_failed", ciFailEv("lint", "abcdef1234")))
+	require.NotNil(t, eri.LastDispatch)
+	assert.Equal(t, "vanadis-c1-cifail-abcdef1234-2", eri.LastDispatch.ID)
+	assert.True(t, eri.LastDispatch.SkipIfActive)
+	assert.Len(t, spy.failCountCalls, 1)
+}
+
+func TestDispatchedCheckKeysForHeadAndRecord(t *testing.T) {
+	t.Parallel()
+	// Mismatched head SHA returns nil.
+	assert.Nil(t, dispatchedCheckKeysForHead(model.VanadisChunk{
+		HeadSHA:       "old-sha",
+		SteeredChecks: []string{"lint"},
+		CIChecks:      map[string]string{"lint": "failed"},
+	}, "new-sha"))
+
+	// _steered keys round-tripped through ApplyRawChunkCIChecks survive store reads
+	// and take precedence over raw failed keys without leaking into CIChecks.
+	var roundTripped model.VanadisChunk
+	buildplan.ApplyRawChunkCIChecks(&roundTripped, []byte(`{"_head_sha":"abc","_steered:lint":"sent","test":"failed"}`))
+	assert.Equal(t, []string{"lint"}, roundTripped.SteeredChecks)
+	assert.Equal(t, map[string]string{"test": "failed"}, roundTripped.CIChecks)
+	assert.Equal(t, map[string]struct{}{"lint": {}}, dispatchedCheckKeysForHead(roundTripped, "abc"))
+
+	// Legacy chunk without _steered keys falls back to non-internal failed keys.
+	legacy := dispatchedCheckKeysForHead(model.VanadisChunk{
+		HeadSHA:  "abc",
+		CIChecks: map[string]string{"_meta": "failed", "pass": "passed", "RoboRev Code Review": "failed"},
+	}, "abc")
+	assert.Equal(t, map[string]struct{}{"roborev": {}}, legacy)
+
+	// recordDispatchedCheckKeys handles nil store, deduplication, blank names, and store errors.
+	NewFlow(nil, nil).recordDispatchedCheckKeys(context.Background(), "c1", "abc", []string{"lint"})
+	spy := &checkStatusSpyStore{err: errLifecycleDB}
+	NewFlow(spy, nil).recordDispatchedCheckKeys(context.Background(), "c1", "abc", []string{"", "lint", "lint"})
+	assert.Equal(t, []string{"c1:abc:_steered:lint:sent"}, spy.calls)
 }
 
 type prCIFailRemediationErrorCase struct {

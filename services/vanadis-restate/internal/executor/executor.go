@@ -18,6 +18,7 @@ import (
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/githubapi"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/cilog"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
@@ -45,6 +46,7 @@ const (
 type (
 	EriClient                = ericlient.EriClient
 	RestateEriClient         = ericlient.RestateEriClient
+	DispatchSessionStatus    = ericlient.DispatchSessionStatus
 	StatusWidgetDeliverer    = ericlient.StatusWidgetDeliverer
 	StatusWidgetChunk        = ericlient.StatusWidgetChunk
 	StatusWidgetRequest      = ericlient.StatusWidgetRequest
@@ -59,6 +61,7 @@ var (
 	FindSymbolSpan                        = prompt.FindSymbolSpan
 	ResolveSymbolSpans                    = prompt.ResolveSymbolSpans
 	FormatCIFailurePrompt                 = prompt.FormatCIFailurePrompt
+	FormatAdditionalCIFailurePrompt       = prompt.FormatAdditionalCIFailurePrompt
 	FormatCIRemediationResumePrompt       = prompt.FormatCIRemediationResumePrompt
 	FormatInlineCapRemediationPrompt      = prompt.FormatInlineCapRemediationPrompt
 	FormatNoPRResumePrompt                = prompt.FormatNoPRResumePrompt
@@ -221,6 +224,16 @@ func CIRemediationDispatchID(chunkID, headSHA string, failCount int) string {
 	return fmt.Sprintf("vanadis-%s-cifail-%d", cleanChunk, failCount)
 }
 
+// CIRemediationSteerDispatchID returns a deterministic steering dispatch ID for
+// an additional failing check on a head SHA already under CI remediation.
+func CIRemediationSteerDispatchID(chunkID, headSHA, checkName string) string {
+	cleanChunk := strings.TrimSpace(chunkID)
+	cleanSHA := strings.ToLower(strings.TrimSpace(headSHA))
+	cleanCheck := prwire.CanonicalFailedCheckKey(checkName)
+	hash := shortSHA256Hex(cleanChunk + "\x00" + cleanSHA + "\x00" + cleanCheck)[:12]
+	return fmt.Sprintf("vanadis-%s-steer-cifail-%s", cleanChunk, hash)
+}
+
 // CIRemediationResumeDispatchID returns the dispatch ID for the single
 // automatic resume of a verdictless CI remediation turn.
 func CIRemediationResumeDispatchID(chunkID, headSHA string, failCount int) string {
@@ -359,6 +372,14 @@ func (e *Executor) DispatchChunkRemediation(ctx context.Context, req eriwire.Bra
 		req.CardKey = "build:" + strings.TrimSpace(req.VanadisBuildID)
 	}
 	return e.EriClient.Dispatch(ctx, req)
+}
+
+// ChunkDispatchStatus queries Eri's DispatchSession Status for a chunk.
+func (e *Executor) ChunkDispatchStatus(ctx context.Context, chunkID string) (DispatchSessionStatus, error) {
+	if e == nil || e.EriClient == nil {
+		return DispatchSessionStatus{}, nil
+	}
+	return e.EriClient.DispatchStatus(ctx, chunkID)
 }
 
 // CancelChunkDispatch calls Eri's POST /dispatch/cancel for a chunk.

@@ -331,7 +331,7 @@ func (c *Client) HasActiveOrRecoveredChecksChecked(ctx context.Context, repo, he
 		}
 		nonGateCount++
 		if strings.TrimSpace(cr.Status) != "" && !strings.EqualFold(strings.TrimSpace(cr.Status), "completed") {
-			return true, nil
+			continue
 		}
 		if isFailedJobConclusion(cr.Conclusion) {
 			hasFailed = true
@@ -428,7 +428,6 @@ func NeedsCIJobLogFetch(details string) bool {
 
 // CIFailureResolution describes the coalesced failure outcome of one or more jobs in a workflow run.
 type CIFailureResolution struct {
-	Pending      bool
 	CheckName    string
 	Details      string
 	FailedChecks []string
@@ -453,15 +452,6 @@ func (c *Client) fallbackCIFailureResolution(ctx context.Context, repo string, p
 		res.FailedChecks = []string{res.CheckName}
 	}
 	return res, err
-}
-
-func hasPendingJobs(jobs []gitHubRunJob, triggerJobID int64) bool {
-	for _, job := range jobs {
-		if job.ID != triggerJobID && strings.TrimSpace(job.Status) != "" && !strings.EqualFold(strings.TrimSpace(job.Status), "completed") {
-			return true
-		}
-	}
-	return false
 }
 
 func filterFailedRunJobs(jobs []gitHubRunJob, triggerJobID int64) []gitHubRunJob {
@@ -562,9 +552,6 @@ func (c *Client) ResolveCIFailureChecked(ctx context.Context, repo string, prNum
 	}
 
 	triggerJobID := ExtractActionsJobID(checkURL)
-	if !IsWorkflowRunFailure(checkURL, details) && hasPendingJobs(jobs, triggerJobID) {
-		return CIFailureResolution{Pending: true, CheckName: res.CheckName, Details: details}, nil
-	}
 
 	failedJobs := filterFailedRunJobs(jobs, triggerJobID)
 	if len(failedJobs) == 0 {
