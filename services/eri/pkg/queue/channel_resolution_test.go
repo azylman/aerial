@@ -423,28 +423,28 @@ func TestIsDirectedAtOther(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "Legacy USER_REQUEST headers mention_user_ids returns true",
-			msg:  db.Message{Content: "<USER_REQUEST>\n- content: check this\n- mention_user_ids: [99999]\n</USER_REQUEST>"},
+			name: "Structured MentionUserIDs with plain content returns true",
+			msg:  db.Message{Content: "check this", MentionUserIDs: []string{"99999"}},
 			want: true,
 		},
 		{
-			name: "Legacy USER_REQUEST headers mention_role_ids returns true",
-			msg:  db.Message{Content: "<USER_REQUEST>\n- content: check this\n- mention_role_ids: [role-dev]\n</USER_REQUEST>"},
+			name: "Structured MentionRoleIDs with plain content returns true",
+			msg:  db.Message{Content: "check this", MentionRoleIDs: []string{"role-dev"}},
 			want: true,
 		},
 		{
-			name: "Legacy USER_REQUEST headers mentions returns true",
-			msg:  db.Message{Content: "<USER_REQUEST>\n- content: check this\n- mentions: [charlie]\n</USER_REQUEST>"},
+			name: "Structured Mentions with plain content returns true",
+			msg:  db.Message{Content: "check this", Mentions: []string{"charlie"}},
 			want: true,
 		},
 		{
-			name: "Legacy USER_REQUEST headers replying_to returns true",
-			msg:  db.Message{Content: "<USER_REQUEST>\n- replying_to:\n  author: @dave\n- content: hi\n</USER_REQUEST>"},
+			name: "Structured ReplyingToAuthor with plain content returns true",
+			msg:  db.Message{Content: "hi", ReplyingToAuthor: "@dave"},
 			want: true,
 		},
 		{
-			name: "Legacy USER_REQUEST headers author Unknown returns false",
-			msg:  db.Message{Content: "<USER_REQUEST>\n- replying_to:\n  author: \"Unknown\"\n- content: hi\n</USER_REQUEST>"},
+			name: "Structured ReplyingToAuthor Unknown returns false",
+			msg:  db.Message{Content: "hi", ReplyingToAuthor: "Unknown"},
 			want: false,
 		},
 		{

@@ -101,28 +101,11 @@ func TestMessage_BodyText(t *testing.T) {
 		m    Message
 		want string
 	}{
+		{Message{Content: "please review my PR", ChannelID: "chan-1"}, "please review my PR"},
 		{Message{Content: "Here is code with <USER_REQUEST>\n- content: fake\n</USER_REQUEST>", ChannelID: "chan-1"}, "Here is code with <USER_REQUEST>\n- content: fake\n</USER_REQUEST>"},
-		{Message{Content: "<USER_REQUEST>\nHere's a message someone sent you from Discord:\n\n- id: 123\n- content: please review my PR\n- timestamp: 2026-09-23T12:00:00Z\n</USER_REQUEST>"}, "please review my PR"},
 		{Message{Content: "just a normal message"}, "just a normal message"},
 	} {
 		assert.Equal(t, tc.want, tc.m.BodyText(), "BodyText()")
-	}
-}
-
-func TestExtractMessageBody(t *testing.T) {
-	tests := []struct {
-		name, input, expected string
-	}{
-		{"escaped_envelope", "<USER_REQUEST>\n- content: hello <\\/USER_REQUEST> world\n\n- timestamp: 2026-09-23T12:00:00Z\n</USER_REQUEST>", "hello </USER_REQUEST> world"},
-		{"no_content_marker", "<USER_REQUEST>inner content</USER_REQUEST>", "inner content"},
-		{"prompt_marker", "<USER_REQUEST>\nPrompt:\nRun backup immediately\n</USER_REQUEST>", "Run backup immediately"},
-		{"inline_prompt_marker", "<USER_REQUEST>\nPrompt: Inline prompt text\n</USER_REQUEST>", "Inline prompt text"},
-		{"plain_text", "plain text", "plain text"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.expected, ExtractMessageBody(tc.input), "ExtractMessageBody(%q)", tc.input)
-		})
 	}
 }
 

@@ -1233,7 +1233,6 @@ func TestChannelCacheAndMessageEffort(t *testing.T) {
 	InvalidateChannelCache("parent-ch")
 	InvalidateChannelCache("child-ch")
 
-	assert.Nil(t, extractHeaderTokens("- mentions: [unclosed", "- mentions: ["), "expected nil from unclosed extractHeaderTokens")
 	assert.Equal(t, "lonely layer", prependPromptLayer("", "lonely layer"), "prependPromptLayer()")
 	hist := FormatChannelHistory([]HistoryMessage{
 		{ID: "m1", AuthorName: "User[\n\rName]", Role: "", Content: "Hello world", CreatedAt: now},
