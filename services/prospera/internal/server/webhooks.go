@@ -504,7 +504,7 @@ func (s *Server) handleTwilioSMSStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	isFailure := status == "undelivered" || status == "failed"
+	isFailure := isSMSFailureStatus(status)
 	if isFailure {
 		slog.WarnContext(r.Context(), "server: twilio sms delivery failed",
 			"message_sid", msgSid,
@@ -521,7 +521,7 @@ func (s *Server) handleTwilioSMSStatus(w http.ResponseWriter, r *http.Request) {
 		)
 	}
 
-	if isFailure && prevStatus != status && s.reporter != nil {
+	if isFailure && !isSMSFailureStatus(prevStatus) && s.reporter != nil {
 		var alertMsg model.VoiceMessage
 		if updatedMsg != nil {
 			alertMsg = *updatedMsg
@@ -546,6 +546,10 @@ func (s *Server) handleTwilioSMSStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeXML(w, "<Response/>")
+}
+
+func isSMSFailureStatus(status string) bool {
+	return status == "undelivered" || status == "failed"
 }
 
 func toWSS(rawURL string) string {

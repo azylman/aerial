@@ -558,7 +558,7 @@ func TestDeliverSMSFailureAlert(t *testing.T) {
 				Body:           longBody,
 			},
 			discordCode: http.StatusOK,
-			wantChannel: "prospera",
+			wantChannel: "chan-default",
 			wantSubstrings: []string{
 				"+15105550199",
 				"+15105550100",
@@ -623,7 +623,7 @@ func TestDeliverSMSFailureAlert(t *testing.T) {
 			})
 			cfg := &config.Config{
 				BrainURL:              srv.URL,
-				DefaultDiscordChannel: "prospera",
+				DefaultDiscordChannel: "chan-default",
 			}
 
 			reporter := NewReporter(fakes.StaticConfig{Cfg: cfg}, fakeStore, &fakes.FakeTwilio{}, WithReporterHTTPClient(srv.Client()))

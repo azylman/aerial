@@ -487,6 +487,30 @@ func TestTwilioWebhook_SMSStatus(t *testing.T) {
 			wantAlertCount: 0,
 		},
 		{
+			name: "failed after undelivered does not send second alert",
+			path: "/twilio/sms/status",
+			seedMsg: &model.VoiceMessage{
+				MessageSID:     "SM-fail-after-undeliv",
+				Direction:      "outbound",
+				FromNumber:     "+15105550100",
+				ToNumber:       "+15105550199",
+				Body:           "Already failed",
+				DeliveryStatus: "undelivered",
+				ErrorCode:      "30034",
+			},
+			form: url.Values{
+				"MessageSid":    []string{"SM-fail-after-undeliv"},
+				"MessageStatus": []string{"failed"},
+				"ErrorCode":     []string{"30034"},
+				"From":          []string{"+15105550100"},
+				"To":            []string{"+15105550199"},
+			},
+			wantCode:       http.StatusOK,
+			wantStatus:     "failed",
+			wantErrCode:    "30034",
+			wantAlertCount: 0,
+		},
+		{
 			name: "unknown message_sid failure still alerts discord",
 			path: "/api/webhooks/twilio/sms/status",
 			form: url.Values{

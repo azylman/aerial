@@ -77,13 +77,30 @@ func (s *PGStore) MarkVoiceMessageDelivered(ctx context.Context, messageSID stri
 }
 
 // UpdateVoiceMessageStatus updates delivery_status, error_code, and error_message for a message,
-// returning the previous delivery_status and the updated message. If no row exists for messageSID,
+// returning the previous delivery_status and the updated message. Transitions are monotonic:
+// once a message is in a terminal state (delivered, undelivered, failed), non-terminal or empty
+// statuses do not overwrite the stored status or error details. If no row exists for messageSID,
 // it returns ("", nil, nil).
 func (s *PGStore) UpdateVoiceMessageStatus(ctx context.Context, messageSID, status, errorCode, errorMessage string) (string, *model.VoiceMessage, error) {
 	query := `UPDATE voice_messages vm
-		SET delivery_status = $2,
-			error_code = $3,
-			error_message = $4
+		SET delivery_status = CASE
+				WHEN prev.prev_status IN ('delivered', 'undelivered', 'failed')
+					AND $2 NOT IN ('delivered', 'undelivered', 'failed')
+				THEN vm.delivery_status
+				ELSE $2
+			END,
+			error_code = CASE
+				WHEN prev.prev_status IN ('delivered', 'undelivered', 'failed')
+					AND $2 NOT IN ('delivered', 'undelivered', 'failed')
+				THEN vm.error_code
+				ELSE $3
+			END,
+			error_message = CASE
+				WHEN prev.prev_status IN ('delivered', 'undelivered', 'failed')
+					AND $2 NOT IN ('delivered', 'undelivered', 'failed')
+				THEN vm.error_message
+				ELSE $4
+			END
 		FROM (
 			SELECT message_sid, delivery_status AS prev_status
 			FROM voice_messages

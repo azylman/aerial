@@ -564,6 +564,15 @@ func TestPGStore_VoiceMessages(t *testing.T) {
 	assert.Equal(t, "30034", updated.ErrorCode, "ErrorCode")
 	assert.Equal(t, "Message from an Unregistered Number", updated.ErrorMessage, "ErrorMessage")
 
+	// Delayed non-terminal callback must not overwrite terminal status or clear error fields.
+	prevLate, updatedLate, err := st.UpdateVoiceMessageStatus(ctx, "SM777", "sent", "", "")
+	require.NoError(t, err, "UpdateVoiceMessageStatus(delayed sent)")
+	assert.Equal(t, "undelivered", prevLate, "delayed prevStatus")
+	require.NotNil(t, updatedLate, "delayed updated message")
+	assert.Equal(t, "undelivered", updatedLate.DeliveryStatus, "terminal status preserved")
+	assert.Equal(t, "30034", updatedLate.ErrorCode, "error code preserved")
+	assert.Equal(t, "Message from an Unregistered Number", updatedLate.ErrorMessage, "error message preserved")
+
 	prevMissing, missingMsg, err := st.UpdateVoiceMessageStatus(ctx, "SM-unknown", "failed", "30008", "Unknown error")
 	require.NoError(t, err, "UpdateVoiceMessageStatus(unknown)")
 	assert.Empty(t, prevMissing, "unknown prevStatus")

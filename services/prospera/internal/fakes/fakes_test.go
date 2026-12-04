@@ -131,11 +131,18 @@ func TestFakeStore_UpdateVoiceMessageStatus(t *testing.T) {
 	assert.Equal(t, "30034", msg.ErrorCode)
 	assert.Equal(t, "Unregistered", msg.ErrorMessage)
 
-	prev2, msg2, err := s.UpdateVoiceMessageStatus(ctx, "SM1", "failed", "30008", "Unknown")
+	prev2, msg2, err := s.UpdateVoiceMessageStatus(ctx, "SM1", "sent", "", "")
 	require.NoError(t, err)
 	assert.Equal(t, "undelivered", prev2)
 	require.NotNil(t, msg2)
-	assert.Equal(t, "failed", msg2.DeliveryStatus)
+	assert.Equal(t, "undelivered", msg2.DeliveryStatus)
+	assert.Equal(t, "30034", msg2.ErrorCode)
+
+	prev3, msg3, err := s.UpdateVoiceMessageStatus(ctx, "SM1", "failed", "30008", "Unknown")
+	require.NoError(t, err)
+	assert.Equal(t, "undelivered", prev3)
+	require.NotNil(t, msg3)
+	assert.Equal(t, "failed", msg3.DeliveryStatus)
 
 	prevMissing, missing, err := s.UpdateVoiceMessageStatus(ctx, "SM-missing", "failed", "30034", "err")
 	require.NoError(t, err)

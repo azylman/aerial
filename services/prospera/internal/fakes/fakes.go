@@ -476,6 +476,10 @@ func (m *FakeStore) MarkVoiceMessageDelivered(ctx context.Context, messageSID st
 	return nil
 }
 
+func isTerminalSMSStatus(s string) bool {
+	return s == "delivered" || s == "undelivered" || s == "failed"
+}
+
 func (m *FakeStore) UpdateVoiceMessageStatus(ctx context.Context, messageSID, status, errorCode, errorMessage string) (string, *model.VoiceMessage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -487,9 +491,11 @@ func (m *FakeStore) UpdateVoiceMessageStatus(ctx context.Context, messageSID, st
 		return "", nil, nil
 	}
 	prev := msg.DeliveryStatus
-	msg.DeliveryStatus = status
-	msg.ErrorCode = errorCode
-	msg.ErrorMessage = errorMessage
+	if !isTerminalSMSStatus(prev) || isTerminalSMSStatus(status) {
+		msg.DeliveryStatus = status
+		msg.ErrorCode = errorCode
+		msg.ErrorMessage = errorMessage
+	}
 	cp := *msg
 	return prev, &cp, nil
 }
