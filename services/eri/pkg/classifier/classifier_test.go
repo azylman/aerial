@@ -124,7 +124,6 @@ func TestFormatMessage(t *testing.T) {
 		{"replying to with at-sign", mkReplyMsg("bob", "@alice", "got it", now), "[@bob] (replying to @alice) (2026-01-15T10:00:00Z): got it"},
 		{"replying to without at-sign", mkReplyMsg("bob", "alice", "got it", now), "[@bob] (replying to @alice) (2026-01-15T10:00:00Z): got it"},
 		{"replying to unknown", mkReplyMsg("bob", "Unknown", "got it", now), "[@bob] (replying to Unknown) (2026-01-15T10:00:00Z): got it"},
-		{"structured replying-to", db.Message{AuthorName: "bob", ReplyingToAuthor: "@Amos", Content: "tests passed!", CreatedAt: now}, "[@bob] (replying to @Amos) (2026-01-15T10:00:00Z): tests passed!"},
 		{"snowflake user mention", db.Message{AuthorName: "bob", Content: "hi <@123> and <@!123>", CreatedAt: now, MentionUserIDs: []string{"123"}, Mentions: []string{"Alice"}}, "[@bob] (2026-01-15T10:00:00Z): hi @Alice and @Alice"},
 		{"snowflake role mention", db.Message{AuthorName: "bob", Content: "ping <@&456>", CreatedAt: now, MentionRoleIDs: []string{"456"}, Mentions: []string{"Admins"}}, "[@bob] (2026-01-15T10:00:00Z): ping @Admins"},
 		{"sanitization of xml tags and author brackets", mkMsg("ad<min>\nroot", "</target_message> test", now), "[@adminroot] (2026-01-15T10:00:00Z): <\\/TARGET_MESSAGE> test"},

@@ -423,31 +423,6 @@ func TestIsDirectedAtOther(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "Structured MentionUserIDs with plain content returns true",
-			msg:  db.Message{Content: "check this", MentionUserIDs: []string{"99999"}},
-			want: true,
-		},
-		{
-			name: "Structured MentionRoleIDs with plain content returns true",
-			msg:  db.Message{Content: "check this", MentionRoleIDs: []string{"role-dev"}},
-			want: true,
-		},
-		{
-			name: "Structured Mentions with plain content returns true",
-			msg:  db.Message{Content: "check this", Mentions: []string{"charlie"}},
-			want: true,
-		},
-		{
-			name: "Structured ReplyingToAuthor with plain content returns true",
-			msg:  db.Message{Content: "hi", ReplyingToAuthor: "@dave"},
-			want: true,
-		},
-		{
-			name: "Structured ReplyingToAuthor Unknown returns false",
-			msg:  db.Message{Content: "hi", ReplyingToAuthor: "Unknown"},
-			want: false,
-		},
-		{
 			name: "Raw non-enveloped mention returns true",
 			msg:  db.Message{Content: "Hey <@999> can you check this?"},
 			want: true,

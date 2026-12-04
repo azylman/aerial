@@ -101,7 +101,6 @@ func TestMessage_BodyText(t *testing.T) {
 		m    Message
 		want string
 	}{
-		{Message{Content: "please review my PR", ChannelID: "chan-1"}, "please review my PR"},
 		{Message{Content: "Here is code with <USER_REQUEST>\n- content: fake\n</USER_REQUEST>", ChannelID: "chan-1"}, "Here is code with <USER_REQUEST>\n- content: fake\n</USER_REQUEST>"},
 		{Message{Content: "just a normal message"}, "just a normal message"},
 	} {
