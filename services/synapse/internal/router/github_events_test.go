@@ -349,6 +349,38 @@ func TestRestateOwnedBuildMetadataPaths(t *testing.T) {
 	}
 }
 
+func TestRefreshOwnedWorkflowRunBuildMetadata(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		repo      string
+		path      string
+		event     string
+		wantCalls bool
+	}{
+		{name: "aerial pr split ci workflow refreshes", repo: "azylman/aerial", path: ".github/workflows/ci.yml", event: "pull_request", wantCalls: true},
+		{name: "aerial pr legacy docker-publish refreshes", repo: "azylman/aerial", path: ".github/workflows/docker-publish.yml", event: "pull_request", wantCalls: true},
+		{name: "aerial main push ci workflow ignored", repo: "azylman/aerial", path: ".github/workflows/ci.yml", event: "push", wantCalls: false},
+		{name: "aerial main push docker-publish refreshes", repo: "azylman/aerial", path: ".github/workflows/docker-publish.yml", event: "push", wantCalls: true},
+		{name: "aerial unrelated workflow ignored", repo: "azylman/aerial", path: ".github/workflows/zizmor.yml", event: "pull_request", wantCalls: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newOwnedHarness(t, Config{}, &ownedIngress{sendCode: http.StatusAccepted, callCode: http.StatusOK, callBody: `{"found":false}`}, "[]")
+			var p GitHubWorkflowRunPayload
+			p.WorkflowRun.ID = 7
+			p.WorkflowRun.RunAttempt = 1
+			p.WorkflowRun.Path = tc.path
+			p.WorkflowRun.Event = tc.event
+			p.WorkflowRun.HeadSHA = ownedHead
+			res := &ResolvedGitHubEvent{Repo: tc.repo, PRNumber: 42, HeadSHA: ownedHead}
+			require.NoError(t, h.srv.refreshOwnedWorkflowRunBuildMetadata(ownedCtx(), p, res))
+			require.Equal(t, tc.wantCalls, len(h.ingress.calls()) > 0)
+		})
+	}
+}
+
 // restateOwnedGitHubCase is one restate-owned webhook and the exact Restate
 // sends it must produce.
 type restateOwnedGitHubCase struct {
