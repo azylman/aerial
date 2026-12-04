@@ -1129,3 +1129,19 @@ func TestCloseEvictedDaemon_DirtyInflight_ClosesImmediately(t *testing.T) {
 	closeEvictedDaemon(d, "target-dirty-inflight")
 	require.Equal(t, StateClosed, d.State(), "expected already-dirty in-flight daemon to close immediately on eviction")
 }
+
+func TestUnifiedProcessPool_EngineModelAndLLMCallerKey(t *testing.T) {
+	t.Parallel()
+	var nilPool *UnifiedProcessPool
+	assert.Equal(t, "", nilPool.Engine())
+	assert.Equal(t, "", nilPool.Model())
+
+	pool := NewUnifiedProcessPool(PoolConfig{Engine: "claude", Model: "sonnet"}, &MockDaemonSpawner{})
+	defer pool.Close()
+	assert.Equal(t, "claude", pool.Engine())
+	assert.Equal(t, "sonnet", pool.Model())
+
+	ctx := context.Background()
+	assert.Equal(t, "", LLMCallerKey(ctx))
+	assert.Equal(t, "classify:chan:msg", LLMCallerKey(WithLLMCallerKey(ctx, "classify:chan:msg")))
+}
