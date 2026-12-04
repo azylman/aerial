@@ -383,25 +383,33 @@ pkg_tar(
     mode = "0755",
 )
 
-oci_image(
-    name = "rrsi-trial",
-    base = ":eri-restate-agy",
-    tars = [":rrsi_trial_bins_layer"],
-    user = "1000:1000",
-    workdir = "/workspace",
-)
-
-oci_load(
-    name = "load_rrsi-trial",
-    image = ":rrsi-trial",
-    repo_tags = ["ghcr.io/azylman/aerial-rrsi-trial:local"],
-)
-
-oci_push(
-    name = "push_rrsi-trial",
-    image = ":rrsi-trial",
-    repository = "ghcr.io/azylman/aerial-rrsi-trial",
-)
+[
+    [
+        oci_image(
+            name = "rrsi-trial-" + engine,
+            base = ":eri-restate-" + engine,
+            tars = [":rrsi_trial_bins_layer"],
+            user = "1000:1000",
+            workdir = "/workspace",
+        ),
+        oci_load(
+            name = "load_rrsi-trial-" + engine,
+            image = ":rrsi-trial-" + engine,
+            repo_tags = ["ghcr.io/azylman/aerial-rrsi-trial-" + engine + ":local"],
+        ),
+        oci_push(
+            name = "push_rrsi-trial-" + engine,
+            image = ":rrsi-trial-" + engine,
+            repository = "ghcr.io/azylman/aerial-rrsi-trial-" + engine,
+        ),
+    ]
+    for engine in [
+        "agy",
+        "claude",
+        "codex",
+        "muse",
+    ]
+]
 
 # github-runner
 pkg_tar(
@@ -583,7 +591,10 @@ multirun(
         ":push_migrator",
         ":push_prospera",
         ":push_redact-pattern",
-        ":push_rrsi-trial",
+        ":push_rrsi-trial-agy",
+        ":push_rrsi-trial-claude",
+        ":push_rrsi-trial-codex",
+        ":push_rrsi-trial-muse",
         ":push_synapse",
         ":push_transcripts",
         ":push_vanadis",
@@ -624,7 +635,10 @@ multirun(
         ":load_migrator",
         ":load_prospera",
         ":load_redact-pattern",
-        ":load_rrsi-trial",
+        ":load_rrsi-trial-agy",
+        ":load_rrsi-trial-claude",
+        ":load_rrsi-trial-codex",
+        ":load_rrsi-trial-muse",
         ":load_synapse",
         ":load_transcripts",
         ":load_vanadis",
