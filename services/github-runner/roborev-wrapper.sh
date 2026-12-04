@@ -5,21 +5,31 @@ find_medium_trigger() {
   local path lc stripped
   while IFS= read -r path || [[ -n "${path}" ]]; do
     [[ -z "${path}" ]] && continue
-    lc="${path,,}"
-    stripped="${lc//author/}"
+    lc="${path,,}"; stripped="${lc//author/}"
     case "${lc}" in
-      schema.sql|*/schema.sql) printf 'schema.sql (%s)\n' "${path}"; return 0 ;;
-      mcp/infisical-mcp/*) printf 'mcp/infisical-mcp/* (%s)\n' "${path}"; return 0 ;;
-      .github/*) printf '.github/* (%s)\n' "${path}"; return 0 ;;
-      k8s/*) printf 'k8s/* (%s)\n' "${path}"; return 0 ;;
-      *webhook*) printf '*webhook* (%s)\n' "${path}"; return 0 ;;
+      schema.sql|*/schema.sql|mcp/infisical-mcp/*|.github/*|k8s/*|*webhook*|services/egress-proxy/*|pkg/sanitizer/*|services/github-runner/*|nixos/*|scripts/aerial-pr.sh|ssh/*)
+        printf 'sensitive path (%s)\n' "${path}"; return 0 ;;
     esac
     [[ "${stripped}" == *auth* ]] && { printf '*auth* (%s)\n' "${path}"; return 0; }
   done
   return 1
 }
+has_test_files() {
+  local path
+  while IFS= read -r path || [[ -n "${path}" ]]; do
+    case "${path,,}" in
+      *_test.go|*_test.sh|*.test.js|*.test.cjs|*.test.mjs|*.test.ts|*.test.tsx|*.spec.js|*.spec.ts|*.spec.tsx|test_*.py|*/test_*.py|*_test.py|tests/*|*/tests/*|*_test.rs|*test.kt|*test.java|*/src/test/*|*/src/androidtest/*) return 0 ;;
+    esac
+  done
+  return 1
+}
 select_panel() {
-  if find_medium_trigger >/dev/null; then printf 'ci-medium\n'; else printf 'ci\n'; fi
+  local input base="ci"
+  input=$(cat)
+  [[ -z "${input//[[:space:]]/}" ]] && { printf 'ci\n'; return 0; }
+  find_medium_trigger <<<"${input}" >/dev/null && base="ci-medium"
+  has_test_files <<<"${input}" || base="${base}-no-tests"
+  printf '%s\n' "${base}"
 }
 main() {
   unset OPENAI_API_KEY || true
@@ -50,16 +60,15 @@ main() {
     else
       changed_files=""
       [[ -n "${base_sha}" && -n "${head_sha}" ]] && changed_files=$(git diff --name-only --no-renames "${base_sha}...${head_sha}" 2>/dev/null || true)
-      if [[ -z "${changed_files}" ]]; then
-        panel="ci"
-        echo "roborev-wrapper: selected panel '${panel}' (no changed files or missing base/head SHA)" >&2
-      elif trigger_reason=$(find_medium_trigger <<<"${changed_files}"); then
-        panel="ci-medium"
-        echo "roborev-wrapper: selected panel '${panel}' (matched ${trigger_reason})" >&2
-      else
-        panel="ci"
-        echo "roborev-wrapper: selected panel '${panel}' (no sensitive paths matched)" >&2
+      panel=$(select_panel <<<"${changed_files}")
+      reason="no changed files or missing base/head SHA"
+      if [[ -n "${changed_files}" ]]; then
+        trigger_reason=$(find_medium_trigger <<<"${changed_files}" || true)
+        reason="${trigger_reason:+matched ${trigger_reason}}"
+        reason="${reason:-no sensitive paths matched}"
+        [[ "${panel}" == *-no-tests ]] && reason="${reason}; no test files changed"
       fi
+      echo "roborev-wrapper: selected panel '${panel}' (${reason})" >&2
     fi
     ROBOREV_SYNC_BRANCH="${branch:-__none__}" run_real daemon start >/dev/null 2>&1 || true
     if [ -s "/home/ubuntu/.roborev/postgres-password" ]; then
