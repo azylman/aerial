@@ -43,7 +43,7 @@ jobs:
           # shellcheck disable=SC2086
           [ -n "$sh_tests" ] && bazel test $sh_tests
           rm -rf bazel-testlogs && cov_rc=0
-          bazel coverage --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals)[/:]" --test_tag_filters=-go-lint //... || cov_rc=1
+          bazel coverage --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals|rrsi)[/:]" --test_tag_filters=-go-lint //... || cov_rc=1
           cov_files=$(find bazel-testlogs/ -name "coverage.dat")
           [ -n "$cov_files" ] || { echo "::error::No coverage files produced." >&2; exit 1; }
           # shellcheck disable=SC2086

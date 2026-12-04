@@ -1,0 +1,136 @@
+---
+name: rrsi
+description: >-
+  Use when running RRSI (Recursive Self-Improvement) skill evolution sweeps, benchmarking or iterating on agent skills across engines, launching multi-round rrsi-evaluator matrices, resuming a failed evolution round, or promoting a Pareto frontier skill candidate.
+---
+
+# RRSI Skill Evolution Loop (`rrsi` + Vanadis Action Builds)
+
+This skill defines the standard operating procedure for running multi-round agent skill evolution sweeps using `/usr/local/bin/rrsi` and `rrsi-evaluator`, orchestrated as chained `vanadis` action builds.
+
+---
+
+## 1. Vanadis Action-Build Pattern (Default for Multi-Round Sweeps)
+
+Multi-round `eval-evolve` sweeps **MUST** be dispatched as a chained `vanadis` MCP `create_build` using `mode: "action"`, `effort: "low"`, and sequential `depends_on` edges (`round-1` -> `round-2` -> ... -> `round-N`).
+
+Why:
+- Each round executes in an isolated `DispatchSession` with a fresh 1-hour `print_timeout`, preventing inline turn timeouts and output truncation.
+- The primary Discord thread stays unblocked while rounds progress sequentially and report status on the Vanadis build card.
+- Failed rounds can be repaired and retried in place without re-running completed rounds.
+
+Inline execution in a Discord turn is only acceptable for quick read-only inspection (`eval-evolve frontier`, `eval-evolve summarize`) or at most a single round when explicitly requested.
+
+### Chained `create_build` Chunk Template
+
+```json
+{
+  "title": "Evolve <skill-name> skill (rounds 1-3)",
+  "repo": "<owner>/<repo>",
+  "tier": 1,
+  "objective": "Run 3 sequential eval-evolve rounds for <skill-name> against fixed baseline artifacts and update the Pareto frontier ledger.",
+  "chunks": [
+    {
+      "id": "round-1",
+      "title": "Run eval-evolve round 1",
+      "mode": "action",
+      "effort": "low",
+      "depends_on": [],
+      "acceptance_criteria": [
+        "eval-evolve run-round exits 0 and writes /data/eval-artifacts/<suite>-r1-result.json",
+        "eval-evolve frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl succeeds and reflects round 1"
+      ],
+      "instructions": "Run round 1 with /usr/local/bin/eval-evolve run-round (-launcher-url http://eval-launcher.aerial.svc.cluster.local:8080 -artifacts-dir /data/eval-artifacts -baseline-dir /data/eval-artifacts/<suite>-baseline -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl -spec <relative-spec-path> -skill <skill-name> -run-prefix <suite>-r1 -proposer-cmd \"...\" -cleanup=true -timeout 1800; redirect stdout to /data/eval-artifacts/<suite>-r1-result.json and stderr to /data/eval-artifacts/<suite>-r1.stderr.log), then verify the ledger with /usr/local/bin/eval-evolve frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl and call complete_chunk with a concise summary."
+    },
+    {
+      "id": "round-2",
+      "title": "Run eval-evolve round 2",
+      "mode": "action",
+      "effort": "low",
+      "depends_on": ["round-1"],
+      "acceptance_criteria": [
+        "eval-evolve run-round exits 0 and writes /data/eval-artifacts/<suite>-r2-result.json",
+        "eval-evolve frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl succeeds and reflects round 2"
+      ],
+      "instructions": "Run round 2 with /usr/local/bin/eval-evolve run-round using the same -launcher-url, -artifacts-dir, -baseline-dir, -ledger, -spec, -skill, -proposer-cmd, -cleanup=true, and -timeout 1800 flags with -run-prefix <suite>-r2 (redirect stdout to /data/eval-artifacts/<suite>-r2-result.json and stderr to /data/eval-artifacts/<suite>-r2.stderr.log), then verify the ledger with /usr/local/bin/eval-evolve frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl and call complete_chunk with a concise summary."
+    }
+  ]
+}
+```
+
+---
+
+## 2. Exact `eval-evolve run-round` Contract
+
+- **Binary**: `/usr/local/bin/eval-evolve`
+- **Launcher URL (`-launcher-url`, required)**: `http://eval-launcher.aerial.svc.cluster.local:8080`
+- **Artifacts root (`-artifacts-dir`)**: `/data/eval-artifacts`
+- **Ledger path (`-ledger`, required)**: `/data/eval-artifacts/<suite>-evolve-ledger.jsonl`
+- **Eval spec (`-spec`, required)**: Relative spec path under `evals/specs/` (e.g., `spec04/eval.yaml`)
+- **Target skill (`-skill`, required)**: Target skill name under `.agents/skills/discord/<skill>/`
+- **Optional matrix selectors**: `-grader <grader-name>` (e.g., `pulse-chaos` or `forge-chaos`), `-engines <csv>` (comma-separated engine list), and brownfield flags `-seed-dir <path>` and `-prompt-file <path>` (both must include the `evals/specs/` prefix, e.g., `-seed-dir evals/specs/spec-06-feature-extension/seed -prompt-file evals/specs/spec-06-feature-extension/prompt.md`)
+
+### Dedicated Baseline Symlink Directory
+
+Prefer a dedicated baseline directory (`-baseline-dir /data/eval-artifacts/<suite>-baseline`) containing symlinks to **only** the fixed baseline control and treatment run directories, rather than passing `-baseline-prefix` against `/data/eval-artifacts`. Using `-baseline-prefix` on the shared root directory risks matching subsequent round directories (`<suite>-r1-*`, `<suite>-r2-*`, etc.) as baseline runs.
+
+```bash
+mkdir -p /data/eval-artifacts/<suite>-baseline
+ln -sfn /data/eval-artifacts/<suite>-base-control-* /data/eval-artifacts/<suite>-baseline/
+ln -sfn /data/eval-artifacts/<suite>-base-treatment-* /data/eval-artifacts/<suite>-baseline/
+```
+
+### Cluster Egress Git Proxy for `-proposer-cmd`
+
+Always pass `-repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git` to `eval-evolve propose`:
+
+```bash
+-proposer-cmd "/usr/local/bin/eval-evolve propose -engine claude -repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git"
+```
+
+**Why this is required**: Child CLI processes (`uid=1000`) have `GITHUB_PAT` scrubbed from their environment. Pushing candidate branches directly to `https://github.com/<owner>/<repo>.git` fails with `git push` exit status 128. Targeting the shared cluster egress Git proxy on `egress-proxy.default.svc.cluster.local:4029` injects ephemeral credentials server-side without exposing tokens to the child process.
+
+### Standard Round Invocation & Verification
+
+```bash
+/usr/local/bin/eval-evolve run-round \
+  -launcher-url http://eval-launcher.aerial.svc.cluster.local:8080 \
+  -artifacts-dir /data/eval-artifacts \
+  -baseline-dir /data/eval-artifacts/<suite>-baseline \
+  -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl \
+  -spec <relative-spec-path> \
+  -skill <skill-name> \
+  -run-prefix <suite>-r1 \
+  -proposer-cmd "/usr/local/bin/eval-evolve propose -engine claude -repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git" \
+  -cleanup=true \
+  -timeout 1800 \
+  > /data/eval-artifacts/<suite>-r1-result.json \
+  2> /data/eval-artifacts/<suite>-r1.stderr.log
+
+/usr/local/bin/eval-evolve frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl
+```
+
+Always redirect stdout to `/data/eval-artifacts/<run-prefix>-result.json`, stderr to `/data/eval-artifacts/<run-prefix>.stderr.log`, pass `-cleanup=true` and `-timeout 1800`, and verify the updated Pareto frontier immediately afterward with `eval-evolve frontier -ledger <path>`.
+
+---
+
+## 3. In-Place Recovery for Failed Rounds
+
+When a round fails, do not cancel and restart the entire build. Repair and resume in place while preserving completed rounds:
+
+1. **Inspect the failure**:
+   - Call `vanadis` `get_build` and `get_chunk` for the failed chunk to read its `dispatch_id`, current `instructions`, and failure reason.
+   - Read `/data/eval-artifacts/<run-prefix>.stderr.log` to identify the root cause (e.g., bad flag, missing baseline symlink, launcher error, or git push auth failure).
+2. **Retry the failed chunk in place**:
+   - Call `vanadis` `retry_action_chunk` with `expected_dispatch_id` and `expected_instructions` matching the failed chunk.
+   - If the command or flags need correction, pass `replacement_instructions` with the fixed command.
+3. **Update downstream pending rounds**:
+   - If the fix also applies to remaining pending rounds (`round-(N+1)`..`round-K`), call `vanadis` `update_chunk` on each pending chunk before or alongside retrying the failed round so the same bug does not recur downstream.
+
+---
+
+## 4. Clean-Room Eval & Promotion Hygiene
+
+- **Protect unseen holdouts**: Keep unseen holdout specs strictly untouched during all evolution rounds. Never feed holdout tasks or holdout failure logs into the proposer.
+- **Do not overfit to harness artifacts**: Never teach a skill to work around chaos-harness timeouts or artificial fault counts when engines are already implementing sane production policies—fix the chaos harness instead.
+- **1-pass evolution, multi-pass promotion**: Run 1 pass per candidate during evolution against the fixed baseline to maximize exploration throughput. Once evolution finishes, validate the winning Pareto frontier branch with repeat runs plus the unseen holdout suite before opening a promotion PR to `main`.
