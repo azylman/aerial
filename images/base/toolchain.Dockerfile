@@ -109,7 +109,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     gzip && \
     mkdir -p /out-shared/usr/local/bin /out-eri/usr/local/bin /out-agy/usr/local/bin /out-muse/usr/local/bin
 
-COPY --link --from=jdxcode/mise:2026.9.9 /usr/local/bin/mise /usr/local/bin/mise
+COPY --link --from=jdxcode/mise:2026.11.14 /usr/local/bin/mise /usr/local/bin/mise
 COPY mise.toml /tmp/mise/mise.toml
 
 RUN MISE_DATA_DIR=/opt/mise \
