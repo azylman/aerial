@@ -45,11 +45,11 @@ Distinguish deterministic CI checks (authoritative) from `roborev` AI reviews (a
    ```bash
    GITHUB_API="${GITHUB_API_URL:-${AERIAL_EGRESS_PROXY_URL:-http://egress-proxy.default.svc.cluster.local:4029}/internal/github-api}"
    ```
-2. **List open non-draft PRs** (`per_page=100` to avoid truncation) and save the non-target PR numbers and `node_id`s:
+2. **List open non-draft PRs** (`per_page=100` to avoid truncation) and save the non-target PR numbers, `node_id`s, `head.sha`s, and prior `auto_merge` state (`auto_merge.merge_method` when non-null):
    ```bash
    curl -sS -H "Accept: application/vnd.github.v3+json" \
      "$GITHUB_API/repos/<owner>/<repo>/pulls?state=open&per_page=100" \
-     | jq '[.[] | select(.draft == false) | {number, node_id, title}]'
+     | jq '[.[] | select(.draft == false) | {number, node_id, head_sha: .head.sha, auto_merge_method: (.auto_merge.merge_method // null), title}]'
    ```
 3. **Convert each saved non-target PR to draft** via GraphQL `convertPullRequestToDraft` (REST `PATCH /pulls/<n>` cannot convert an open PR to draft) and verify `.errors == null`:
    ```bash
@@ -58,12 +58,14 @@ Distinguish deterministic CI checks (authoritative) from `roborev` AI reviews (a
    curl -sS -H "Content-Type: application/json" -X POST "$GITHUB_API/graphql" -d "$payload" \
      | jq -e '(.errors // []) | length == 0'
    ```
-4. **Cancel competing CI runs on non-target PRs** so they release self-hosted runners immediately:
+4. **Cancel competing CI runs on non-target PRs** so they release self-hosted runners immediately. Query `event=pull_request` runs by active status (`queued` and `in_progress`, `per_page=100`, paginating if `total_count > 100`), match runs to saved non-target PRs by `head_sha` (never cancel an unmatched run, and do not rely solely on `.pull_requests` which can be empty on fork PRs), and record the cancelled run IDs alongside each PR's `head_sha` for restoration:
    ```bash
-   curl -sS -H "Accept: application/vnd.github.v3+json" \
-     "$GITHUB_API/repos/<owner>/<repo>/actions/runs?per_page=50" \
-     | jq -r '.workflow_runs[] | select(.status != "completed" and .event == "pull_request") | "\(.id) \(.pull_requests | map(.number) | join(","))"'
-   # For each non-target run ID:
+   for st in queued in_progress; do
+     curl -sS -H "Accept: application/vnd.github.v3+json" \
+       "$GITHUB_API/repos/<owner>/<repo>/actions/runs?event=pull_request&status=${st}&per_page=100" \
+       | jq -r '.workflow_runs[] | "\(.id) \(.head_sha)"'
+   done
+   # For each run ID whose head_sha matches a saved non-target PR (save $RUN_ID + $HEAD_SHA):
    curl -sS -X POST -H "Accept: application/vnd.github.v3+json" \
      "$GITHUB_API/repos/<owner>/<repo>/actions/runs/$RUN_ID/cancel"
    ```
@@ -72,11 +74,24 @@ Distinguish deterministic CI checks (authoritative) from `roborev` AI reviews (a
    curl -sS -X PUT -H "Accept: application/vnd.github.v3+json" \
      "$GITHUB_API/repos/<owner>/<repo>/pulls/$TARGET_PR/update-branch"
    ```
-6. **Restore only the saved PRs you drafted** once the prioritized PR(s) land (`synapse` automatically re-enables squash auto-merge on the `ready_for_review` webhook for allowlisted PRs):
-   ```bash
-   payload=$(jq -n --arg id "$NODE_ID" \
-     '{"query":"mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { number isDraft } } }","variables":{"id":$id}}')
-   curl -sS -H "Content-Type: application/json" -X POST "$GITHUB_API/graphql" -d "$payload" \
-     | jq -e '(.errors // []) | length == 0'
-   ```
-7. **Multi-chunk build heartbeat (optional)**: When fast-tracking a multi-chunk Vanadis build to full deployment, register a short persistent `haro` `schedule_heartbeat` (e.g. `*/2 * * * *`) scoped to the `build_id` that queries `vanadis` `get_build(build_id)`, keeps every open PR in that build ready, drafts/cancels any newly opened outside PRs (recording them), remediates failures on the build's PRs, and restores the drafted PRs + calls `cancel_schedule` once the build reaches `completed`.
+6. **Restore only the saved PRs you drafted** once the prioritized PR(s) land:
+   - Mark each saved PR ready for review via `markPullRequestReadyForReview` and check `.errors`.
+   - Converting a PR to draft disables GitHub auto-merge, and `ready_for_review` does not re-enable it automatically. For every restored PR that had a non-null `auto_merge_method` before drafting, re-enable auto-merge via GraphQL `enablePullRequestAutoMerge` with that saved merge method (uppercased, e.g. `SQUASH`) and check `.errors`:
+     ```bash
+     payload=$(jq -n --arg id "$NODE_ID" \
+       '{"query":"mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { number isDraft } } }","variables":{"id":$id}}')
+     curl -sS -H "Content-Type: application/json" -X POST "$GITHUB_API/graphql" -d "$payload" \
+       | jq -e '(.errors // []) | length == 0'
+
+     # Only if the PR had auto_merge enabled before drafting:
+     payload=$(jq -n --arg id "$NODE_ID" --arg method "$AUTO_MERGE_METHOD" \
+       '{"query":"mutation($id: ID!, $method: PullRequestMergeMethod!) { enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: $method}) { pullRequest { number autoMergeRequest { mergeMethod } } } }","variables":{"id":$id,"method":$method}}')
+     curl -sS -H "Content-Type: application/json" -X POST "$GITHUB_API/graphql" -d "$payload" \
+       | jq -e '(.errors // []) | length == 0'
+     ```
+   - Marking a PR ready does not trigger default `pull_request` workflows (which omit `ready_for_review`), and cancelled runs leave `CI Gate` failed. Rerun each saved cancelled run whose `head_sha` is still the PR's current head SHA (cancellation-induced failures on these PRs are expected and need no code remediation):
+     ```bash
+     curl -sS -X POST -H "Accept: application/vnd.github.v3+json" \
+       "$GITHUB_API/repos/<owner>/<repo>/actions/runs/$RUN_ID/rerun-failed-jobs"
+     ```
+7. **Multi-chunk build heartbeat (optional)**: When fast-tracking a multi-chunk Vanadis build to full deployment, register a short persistent `haro` `schedule_heartbeat` (e.g. `*/2 * * * *`) scoped to the `build_id` that queries `vanadis` `get_build(build_id)`, keeps every open PR in that build ready, drafts/cancels any newly opened outside PRs (recording them with `auto_merge` state and cancelled run IDs), and remediates failures on the build's PRs. Restore the drafted PRs (including auto-merge and cancelled CI reruns) and call `cancel_schedule` when the build reaches `completed` or `cancelled` (or when a single target PR is merged or closed without merging). If a build sits in `failed` or stalls past a bounded time limit, escalate to the user, restore the drafted PRs, and cancel the heartbeat so unrelated PRs are never stranded in draft.
