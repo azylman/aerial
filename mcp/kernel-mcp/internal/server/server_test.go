@@ -262,7 +262,6 @@ func TestServer_ToolsExecutionTable(t *testing.T) {
 		{"press_key negative repeat", "browser_press_key", `{"key":"ArrowDown","repeat":-1}`, none, "Argument 'repeat' must be between 1 and 50", true},
 		{"press_key repeat over limit", "browser_press_key", `{"key":"ArrowDown","repeat":51}`, none, "Argument 'repeat' must be between 1 and 50", true},
 		{"press_key focused element", "browser_press_key", `{"key":"ArrowDown"}`, none, `{"key":"ArrowDown","pressed":true,"repeat":1}`, false},
-		{"press_key coordinate click and repeat", "browser_press_key", `{"key":"Enter","modifiers":["Shift"],"repeat":2,"x":250,"y":180}`, none, `{"key":"Enter","pressed":true,"repeat":2,"x":250,"y":180}`, false},
 		{"press_key coordinate click failure", "browser_press_key", `{"key":"Enter","x":250,"y":180}`, clickFails, "Dispatch trusted click failed: " + clickErr, true},
 		{"press_key dispatch failure", "browser_press_key", `{"key":"ArrowDown"}`, fakeCDPFailOn("Input.dispatchKeyEvent"), "Key press failed: Input.dispatchKeyEvent keyDown: cdp error -32000: Input.dispatchKeyEvent failed", true},
 		{
@@ -342,6 +341,61 @@ func TestServer_ScrollDispatchesMouseWheelParams(t *testing.T) {
 			require.Equal(t, tc.wantY, got.Y, "mouseWheel params %+v", got)
 			require.Equal(t, tc.wantDX, got.DeltaX, "mouseWheel params %+v", got)
 			require.Equal(t, tc.wantDeltaY, got.DeltaY, "mouseWheel params %+v", got)
+		})
+	}
+}
+
+func TestServer_PressKeyDispatchesEvents(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		args          string
+		wantSubstr    string
+		wantKeyEvents int
+		wantMods      int
+		wantMouseType string
+		wantMouseX    int
+		wantMouseY    int
+	}{
+		{
+			name:          "coordinate click and repeat forwards modifiers and coordinates",
+			args:          `{"key":"Enter","modifiers":["Shift"],"repeat":2,"x":250,"y":180}`,
+			wantSubstr:    `\"key\":\"Enter\",\"pressed\":true,\"repeat\":2,\"x\":250,\"y\":180`,
+			wantKeyEvents: 4,
+			wantMods:      8,
+			wantMouseType: "mouseReleased",
+			wantMouseX:    250,
+			wantMouseY:    180,
+		},
+		{
+			name:          "invalid key rejects before dispatching coordinate click",
+			args:          `{"key":"F5","x":250,"y":180}`,
+			wantSubstr:    `Key press failed: unsupported key`,
+			wantKeyEvents: 0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fakeSrv, cfg := startFakeCDPServer(t, fakeCDPOptions{})
+			client := NewCDPClient(cfg)
+			t.Cleanup(func() { _ = client.Close() })
+			mux := NewHTTPMux(NewServer(cfg, client))
+			body := postKernelMCP(t, mux, "tools/call", map[string]any{
+				"name":      "browser_press_key",
+				"arguments": json.RawMessage(tc.args),
+			})
+			require.Contains(t, string(body), tc.wantSubstr, "unexpected press_key response")
+			events := fakeSrv.getKeyEvents()
+			require.Len(t, events, tc.wantKeyEvents, "key events count")
+			for _, ev := range events {
+				require.Equal(t, tc.wantMods, ev.Modifiers, "key event modifiers")
+			}
+			mouse := fakeSrv.getLastMouseEvent()
+			require.Equal(t, tc.wantMouseType, mouse.Type, "last mouse event type")
+			require.Equal(t, tc.wantMouseX, mouse.X, "last mouse event X")
+			require.Equal(t, tc.wantMouseY, mouse.Y, "last mouse event Y")
 		})
 	}
 }

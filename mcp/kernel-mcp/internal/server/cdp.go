@@ -840,17 +840,24 @@ func resolveKeySpec(key string, modifiers []string) (keySpec, error) {
 		return keySpec{}, oops.In(errDomain).New("key is required")
 	}
 
+	const (
+		modAlt     = 1
+		modControl = 2
+		modMeta    = 4
+		modShift   = 8
+	)
+
 	var modMask int
 	for _, m := range modifiers {
 		switch strings.ToLower(strings.TrimSpace(m)) {
 		case "alt":
-			modMask |= 1
+			modMask |= modAlt
 		case "control", "ctrl":
-			modMask |= 2
+			modMask |= modControl
 		case "meta", "command", "cmd":
-			modMask |= 4
+			modMask |= modMeta
 		case "shift":
-			modMask |= 8
+			modMask |= modShift
 		default:
 			return keySpec{}, oops.In(errDomain).Errorf("unknown modifier %q", m)
 		}
@@ -870,6 +877,10 @@ func resolveKeySpec(key string, modifiers []string) (keySpec, error) {
 			upper := ch - 'a' + 'A'
 			spec.code = "Key" + string(upper)
 			spec.vk = int(upper)
+			if modMask&modShift != 0 {
+				spec.key = string(upper)
+				spec.text = string(upper)
+			}
 		case ch >= 'A' && ch <= 'Z':
 			spec.code = "Key" + string(ch)
 			spec.vk = int(ch)
@@ -882,7 +893,7 @@ func resolveKeySpec(key string, modifiers []string) (keySpec, error) {
 	}
 
 	spec.modifiers = modMask
-	if modMask&(1|2|4) != 0 {
+	if modMask&(modAlt|modControl|modMeta) != 0 {
 		spec.text = ""
 	}
 	return spec, nil

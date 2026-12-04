@@ -106,7 +106,7 @@ type TypeArgs struct {
 
 // PressKeyArgs are the browser_press_key arguments.
 type PressKeyArgs struct {
-	Key       string   `json:"key"                 jsonschema:"Key to press (e.g. ArrowDown, Enter, Tab, Escape, Space, or a single printable ASCII character)."`
+	Key       string   `json:"key"                 jsonschema:"Key to press (e.g. ArrowDown, Enter, Tab, Escape, Space, or a single printable ASCII character; pass shifted symbols like '!' directly)."`
 	Modifiers []string `json:"modifiers,omitempty" jsonschema:"Optional modifier keys: Alt, Control/Ctrl, Meta/Command/Cmd, Shift."`
 	Repeat    int      `json:"repeat,omitempty"    jsonschema:"Number of times to press the key (default 1, max 50)."`
 	X         *int     `json:"x,omitempty"         jsonschema:"Direct viewport X coordinate to click before pressing the key."`
@@ -546,6 +546,9 @@ func (s *Server) toolBrowserPressKey(ctx context.Context, args PressKeyArgs) (st
 	}
 	if repeat == 0 {
 		repeat = 1
+	}
+	if _, err := resolveKeySpec(args.Key, args.Modifiers); err != nil {
+		return fmt.Sprintf("Key press failed: %v", err), true
 	}
 
 	resp := map[string]any{

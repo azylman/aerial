@@ -630,10 +630,10 @@ func TestResolveKeySpec(t *testing.T) {
 			want: keySpec{key: "/", text: "/"},
 		},
 		{
-			name:      "shift preserves text",
+			name:      "shift uppercases ascii letter in key and text",
 			key:       "a",
 			modifiers: []string{"Shift"},
-			want:      keySpec{key: "a", code: "KeyA", vk: 65, text: "a", modifiers: 8},
+			want:      keySpec{key: "A", code: "KeyA", vk: 65, text: "A", modifiers: 8},
 		},
 		{
 			name:      "ctrl suppresses text",
@@ -730,17 +730,10 @@ func TestCDPClient_PressKey(t *testing.T) {
 			wantErr: "unsupported key",
 		},
 		{
-			name:    "repeat over max fails",
+			name:    "repeat over max fails before dialing",
 			key:     "Tab",
 			repeat:  51,
 			wantErr: "repeat must be <= 50",
-		},
-		{
-			name:    "keyDown CDP error",
-			key:     "Enter",
-			repeat:  1,
-			opts:    fakeCDPFailOn("Input.dispatchKeyEvent/keyDown"),
-			wantErr: "Input.dispatchKeyEvent keyDown: cdp error -32000",
 		},
 		{
 			name:    "keyUp CDP error",
@@ -757,6 +750,10 @@ func TestCDPClient_PressKey(t *testing.T) {
 			server, client, ctx := startCDPClient(t, tc.opts)
 			checkCDPErr(t, "PressKey", client.PressKey(ctx, tc.key, tc.modifiers, tc.repeat), tc.wantErr)
 			if tc.wantErr != "" {
+				if len(tc.opts.faults) == 0 {
+					require.Empty(t, server.getAttachedTarget(), "attached target")
+					require.Empty(t, server.getKeyEvents(), "key events")
+				}
 				return
 			}
 			events := server.getKeyEvents()
