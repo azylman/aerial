@@ -161,6 +161,7 @@ export AERIAL_WAIT_TIMEOUT="15m"`,
           paragraphs: [
             'Execute the quickstart script on your Linux host. The script checks whether each prerequisite exists before installing or creating resources.',
             'The script disables Traefik during k3s installation so NGINX Gateway Fabric owns LAN and edge ingress routing.',
+            'By default, `k8s/core-services.yaml` deploys the slim Google Antigravity image (`ghcr.io/azylman/aerial-eri-restate-agy`, without a Rust toolchain) and `scripts/quickstart.sh` launches `agy` auth. To switch to `claude`, `codex`, or `muse`, patch both the `eri-restate` container and `ssh-bootstrap` initContainer on `RestateDeployment/eri-restate` in `aerial-config/k8s/cluster-overrides.yaml` to `ghcr.io/azylman/aerial-eri-restate-<engine>:${TAG_AERIAL_ERI_RESTATE_<ENGINE>:=latest}` (or the `-rust` variant for local `cargo` builds) and set matching `engine`, `model`, and `credential_sources` values in `aerial-config/config.yaml`.',
           ],
           steps: [
             'Run the quickstart script command shown below.',
@@ -265,6 +266,7 @@ kubectl get externalsecrets -A`,
           lead: 'Provision credentials for the four supported agent CLI harnesses through Infisical and declare `credential_sources` in `config.yaml`.',
           paragraphs: [
             'Aerial supports four pluggable CLI execution harnesses: Google Antigravity (`agy`), Claude Code (`claude`), OpenAI Codex (`codex`), and Muse Code (`muse`).',
+            'Each `eri-restate` image bakes in only one CLI harness (`ghcr.io/azylman/aerial-eri-restate-{agy,claude,codex,muse}`, plus `-rust` variants for clusters running local `cargo` builds) to keep fresh image pulls lightweight. When changing `engine` in `aerial-config/config.yaml`, ensure `RestateDeployment/eri-restate` in `aerial-config/k8s/cluster-overrides.yaml` (container `eri-restate` and initContainer `ssh-bootstrap`) points to the matching per-harness image.',
             'External Secrets Operator syncs harness credentials from Infisical into mounted files under `/local`. You must also declare `credential_sources` in `config.yaml` so the execution worker loads each mounted file or marks unused harnesses disabled.',
           ],
           steps: [
