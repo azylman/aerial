@@ -156,6 +156,10 @@ func (f *fixedConfigSource) Current() *Config { return &f.cfg }
 
 func fixedConfig(cfg Config) ConfigSource { return &fixedConfigSource{cfg: cfg} }
 
+// defaultOwnerBots is a one-bot map whose bot owns default work; tests share
+// it read-only.
+var defaultOwnerBots = map[string]BotConfig{"aerial": {DefaultOwner: true}}
+
 func TestK8sAuthEnabled(t *testing.T) {
 	t.Parallel()
 	authCfg := k8sauthtest.Config(t, &k8sauthtest.RoundTripper{})
@@ -388,42 +392,49 @@ func TestRunServerLifecycle(t *testing.T) {
 	tests := []runServerLifecycleCase{
 		{
 			name:             "runServer start, loopback reload, and graceful cancel shutdown",
-			config:           Config{Port: "0", RestateURL: testRestateURL},
+			config:           Config{Port: "0", RestateURL: testRestateURL, Bots: defaultOwnerBots},
 			wantGraceful:     true,
 			wantReloadStatus: httpkit.ReloadUnchanged,
 		},
 		{
 			name:             "runServer live reload applies non-restart field",
-			config:           Config{Port: "0", RestateURL: testRestateURL},
-			reloadConfig:     &Config{Port: "0", RestateURL: testRestateURL, SystemChannelID: "123456789012345678"},
+			config:           Config{Port: "0", RestateURL: testRestateURL, Bots: defaultOwnerBots},
+			reloadConfig:     &Config{Port: "0", RestateURL: testRestateURL, SystemChannelID: "123456789012345678", Bots: defaultOwnerBots},
 			wantGraceful:     true,
 			wantReloadStatus: httpkit.ReloadApplied,
 		},
 		{
 			name:    "runServer invalid port -1 returns error",
-			config:  Config{Port: "-1", RestateURL: testRestateURL},
+			config:  Config{Port: "-1", RestateURL: testRestateURL, Bots: defaultOwnerBots},
 			wantErr: true,
 		},
 		{
 			name:      "runApp pre-canceled context returns clean or server closed",
-			config:    Config{Port: "0", RestateURL: testRestateURL},
+			config:    Config{Port: "0", RestateURL: testRestateURL, Bots: defaultOwnerBots},
 			preCancel: true,
 			isRunApp:  true,
 		},
 		{
 			name:         "runApp exits cleanly when reload requires restart",
-			config:       Config{Port: "0", RestateURL: testRestateURL},
-			reloadConfig: &Config{Port: "4021", RestateURL: testRestateURL},
+			config:       Config{Port: "0", RestateURL: testRestateURL, Bots: defaultOwnerBots},
+			reloadConfig: &Config{Port: "4021", RestateURL: testRestateURL, Bots: defaultOwnerBots},
 			isRunApp:     true,
 		},
 		{
-			name:    "runServer without restate url returns error",
-			config:  Config{Port: "0"},
-			wantErr: true,
+			name:      "runServer without restate url returns error",
+			config:    Config{Port: "0", Bots: defaultOwnerBots},
+			wantErr:   true,
+			wantErrIs: config.ErrRestateURLRequired,
+		},
+		{
+			name:      "runServer without bots fails startup",
+			config:    Config{Port: "0", RestateURL: testRestateURL},
+			wantErr:   true,
+			wantErrIs: config.ErrBotsRequired,
 		},
 		{
 			name:     "runApp invalid port returns error",
-			config:   Config{Port: "-1", RestateURL: testRestateURL},
+			config:   Config{Port: "-1", RestateURL: testRestateURL, Bots: defaultOwnerBots},
 			isRunApp: true,
 			wantErr:  true,
 		},
@@ -446,6 +457,9 @@ func TestRunServerLifecycle(t *testing.T) {
 			}
 			err := runServer(context.Background(), cfgSrc, nil)
 			assert.Equal(t, tc.wantErr, err != nil, "runServer() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErrIs != nil {
+				assert.ErrorIs(t, err, tc.wantErrIs, "runServer() err")
+			}
 		})
 	}
 }
@@ -457,6 +471,7 @@ type runServerLifecycleCase struct {
 	preCancel        bool
 	isRunApp         bool
 	wantErr          bool
+	wantErrIs        error
 	wantGraceful     bool
 	wantReloadStatus httpkit.ReloadStatus
 }

@@ -94,7 +94,7 @@ func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery str
 	populatePullRequestEvent(&p, res)
 	slog.InfoContext(ctx, "[synapse] [restate] pull_request", "repo", res.Repo, "pr", res.PRNumber, "action", res.Action, "head_sha", res.HeadSHA, "merge_sha", res.MergeSHA, "delivery", delivery)
 	meta := ResolveAerialPRMetadata(res.Repo, res.Branch, p.PullRequest.Body)
-	if meta.TargetID == "" && ExtractChunkIDFromBranch(res.Repo, res.Branch) != "" && s.currentConfig().DefaultOwner {
+	if meta.TargetID == "" && ExtractChunkIDFromBranch(res.Repo, res.Branch) != "" && s.ownsDefault() {
 		meta.TargetID = s.systemChannelTarget()
 	}
 	if s.isForeignBotEvent(meta) || res.PRNumber <= 0 {
@@ -527,7 +527,7 @@ func (s *RouterServer) processOwnedPush(ctx context.Context, body []byte, res *R
 	// Flux receiver whether or not a PR resolved, so a direct commit to main
 	// still deploys. Only the default owner dispatches it; synapse reads no
 	// PR targets.
-	if s.cfgSrc.Current().DefaultOwner {
+	if s.ownsDefault() {
 		if err := s.sendOwnedRepo(ctx, prwire.RepoHandlerGitPush, prwire.RepoEvent{
 			Repo: res.Repo, MainSHA: res.HeadSHA, PRNumber: res.PRNumber, Ref: p.Ref,
 		}); err != nil {
@@ -690,7 +690,7 @@ func (s *RouterServer) systemChannelTarget() string {
 // reopened or synchronize registers under the system channel with its title
 // and no owner.
 func (s *RouterServer) dependabotSelfRegistration(res *ResolvedGitHubEvent, p GitHubPullRequestPayload) (prSelfRegistration, bool) {
-	if !s.currentConfig().DefaultOwner || !isDependabotPR(p) || res.PRNumber <= 0 {
+	if !s.ownsDefault() || !isDependabotPR(p) || res.PRNumber <= 0 {
 		return prSelfRegistration{}, false
 	}
 	switch res.Action {
@@ -711,10 +711,10 @@ func (s *RouterServer) metadataSelfRegistration(res *ResolvedGitHubEvent, pr Git
 		return prSelfRegistration{}, false
 	}
 	meta := ResolveAerialPRMetadata(res.Repo, res.Branch, pr.Body)
-	if meta.TargetID == "" && ExtractChunkIDFromBranch(res.Repo, res.Branch) != "" && s.currentConfig().DefaultOwner {
+	if meta.TargetID == "" && ExtractChunkIDFromBranch(res.Repo, res.Branch) != "" && s.ownsDefault() {
 		meta.TargetID = s.systemChannelTarget()
 	}
-	if res.PRNumber <= 0 || s.isForeignBotEvent(meta) || (meta.BotID == "" && !s.currentConfig().DefaultOwner) ||
+	if res.PRNumber <= 0 || s.isForeignBotEvent(meta) || (meta.BotID == "" && !s.ownsDefault()) ||
 		(res.Action == ghActionClosed && !pr.Merged) {
 		return prSelfRegistration{}, false
 	}
@@ -766,7 +766,7 @@ func hasPayloadRepoMismatch(prNumber int, prs []GitHubCheckRunPR) bool {
 // branch registers under the system channel with
 // no title and no owner, after verifying the PR is a same-repo dependabot[bot] PR.
 func (s *RouterServer) dependabotCIHealRegistration(ctx context.Context, res *ResolvedGitHubEvent, prs []GitHubCheckRunPR) (prSelfRegistration, bool, error) {
-	if s == nil || !s.currentConfig().DefaultOwner || !isDependabotBranch(res.Branch) || res.PRNumber <= 0 {
+	if s == nil || !s.ownsDefault() || !isDependabotBranch(res.Branch) || res.PRNumber <= 0 {
 		return prSelfRegistration{}, false, nil
 	}
 	if hasPayloadRepoMismatch(res.PRNumber, prs) {
