@@ -72,7 +72,7 @@ jobs:
           if [ -z "$CHANGED" ] || printf '%s\n' "$CHANGED" | grep -Eqv '^(docs/|rules/|\.agents/|[^/]+\.md$)'; then
             BUILD_GO=true
             TARGETS+=("//services/..." "//mcp/..." "//pkg/..." "//scripts/..." "//rrsi/...")
-            if [ -z "$CHANGED" ] || printf '%s\n' "$CHANGED" | grep -Eq '^(images/|build/oci\.bzl$|MODULE\.bazel(\.lock)?$|go\.(mod|sum)$|\.bazelrc$)'; then
+            if [ -z "$CHANGED" ] || printf '%s\n' "$CHANGED" | grep -Eq '(^|/)BUILD(\.bazel)?$|^(images/|build/.*\.bzl$|MODULE\.bazel(\.lock)?$|go\.(mod|sum)$|\.bazelrc$|\.bazelversion$|services/github-runner/.*\.(sh|toml|json)$|web/theme/|services/docs-service/|services/console/(static|ui)/|mcp/infisical-mcp/.*\.js$)'; then
               BUILD_OCI=true
               TARGETS+=("//images:all")
             fi
@@ -92,6 +92,10 @@ jobs:
             echo "Building targets: ${TARGETS[*]}"
           fi
           bazel build "${TARGETS[@]}"
+          if [ "$BUILD_GO" = true ] && [ "$BUILD_OCI" = false ]; then
+            echo "Running analysis-only check on //images:all (bazel build --nobuild)..."
+            bazel build --nobuild //images:all
+          fi
 
   changes:
     name: Detect Changed Scope
