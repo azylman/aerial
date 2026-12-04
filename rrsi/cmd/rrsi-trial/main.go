@@ -69,6 +69,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 	domainsRoot := fs.String("domains-root", defaultDomainsRoot, "Root directory of domains repository")
 	allowRetired := fs.Bool("allow-retired", false, "Allow running a retired domain")
 	verifierDir := fs.String("verifier-dir", defaultVerifierDir, "Directory containing compiled verifier binaries")
+	skipVerify := fs.Bool("skip-verify", false, "Skip running the verifier binary after the trial completes")
 	skillName := fs.String("skill", "", "Target skill directory name (default: system-design-resilience)")
 	specPath := fs.String("spec", "", "Path to requirements.md spec file")
 	promptFile := fs.String("prompt-file", "", "Path to custom prompt file (overrides canonical eval prompt)")
@@ -140,7 +141,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 			RestateAdvertiseURL: *restateAdvertiseURL,
 		},
 	}
-	return runOuterMode(ctx, stdout, stderr, fns, cfg, *domainDir, *domainsRoot, *allowRetired, *verifierDir)
+	return runOuterMode(ctx, stdout, stderr, fns, cfg, *domainDir, *domainsRoot, *allowRetired, *verifierDir, *skipVerify)
 }
 
 func runInnerMode(ctx context.Context, stdout, stderr io.Writer, fns runnerFuncs, cfg sandbox.InnerConfig) int {
@@ -160,6 +161,7 @@ func runOuterMode(
 	domainDir, domainsRoot string,
 	allowRetired bool,
 	verifierDir string,
+	skipVerify bool,
 ) int {
 	var verifierName string
 	if strings.TrimSpace(domainDir) != "" {
@@ -182,7 +184,7 @@ func runOuterMode(
 		return 1
 	}
 
-	if verifierName != "" {
+	if !skipVerify && verifierName != "" {
 		verifierBin := filepath.Join(verifierDir, verifierName)
 		verifierArgs := []string{
 			"-workspace", filepath.Join(cfg.OutputDir, "workspace"),

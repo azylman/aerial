@@ -65,6 +65,69 @@ func TestRun_DomainManifestAndVerifier(t *testing.T) {
 	assert.Contains(t, stdout.String(), "trial completed: engine=claude mode=treatment")
 }
 
+func TestRun_SkipVerify(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		extraArgs    []string
+		wantVerifier bool
+	}{
+		{
+			name:         "default runs verifier",
+			wantVerifier: true,
+		},
+		{
+			name:         "skip-verify omits verifier",
+			extraArgs:    []string{"--skip-verify"},
+			wantVerifier: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			root := t.TempDir()
+			domainDir := filepath.Join(root, "domains", "system-design-resilience", "pulse")
+			require.NoError(t, os.MkdirAll(domainDir, 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(domainDir, "requirements.md"), []byte("# pulse\n"), 0o644))
+			require.NoError(t, os.WriteFile(filepath.Join(domainDir, "rrsi.json"), []byte(`{
+				"schema_version": 1,
+				"skill": "system-design-resilience",
+				"spec": "requirements.md",
+				"verifier": "pulse-chaos"
+			}`), 0o644))
+
+			outDir := t.TempDir()
+			args := append([]string{
+				"--engine", "claude",
+				"--mode", "treatment",
+				"--domain-dir", domainDir,
+				"--domains-root", root,
+				"--verifier-dir", "/custom/verifiers",
+				"--out-dir", outDir,
+			}, tc.extraArgs...)
+
+			verifierCalled := false
+			var stdout, stderr bytes.Buffer
+			code := run(t.Context(), args, &stdout, &stderr, func(string) string { return "" }, runnerFuncs{
+				runTrial: func(_ context.Context, cfg sandbox.TrialConfig, _ sandbox.RunnerDeps) (sandbox.TrialResult, error) {
+					return sandbox.TrialResult{Engine: cfg.Engine, Mode: cfg.Mode, ExitCode: 0}, nil
+				},
+				runVerifier: func(_ context.Context, _ string, _ []string) error {
+					verifierCalled = true
+					return nil
+				},
+			})
+
+			assert.Equal(t, 0, code)
+			assert.Equal(t, tc.wantVerifier, verifierCalled)
+			assert.Contains(t, stdout.String(), "trial completed: engine=claude mode=treatment")
+		})
+	}
+}
+
 func TestRun_DomainManifestError(t *testing.T) {
 	t.Parallel()
 
