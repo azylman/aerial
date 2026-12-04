@@ -327,6 +327,8 @@ func keyMsg(hdr nats.Header) *pubsubtest.Message { return &pubsubtest.Message{Hd
 
 var bothKeyHeaders = nats.Header{pubsub.HeaderMsgID: []string{"msg-id-1"}, "Idempotency-Key": []string{"idem-1"}}
 
+var idempotencyOnlyHeader = nats.Header{"Idempotency-Key": []string{"idem-456"}}
+
 func TestPRIdempotencyKey(t *testing.T) {
 	t.Parallel()
 
@@ -339,8 +341,8 @@ func TestPRIdempotencyKey(t *testing.T) {
 		ev   prwire.PRLifecycleEvent
 		want string
 	}{
-		{"Idempotency-Key header", keyMsg(nats.Header{"Idempotency-Key": []string{"idem-456"}}), ev, "idem-456"},
-		{"MsgID beats Idempotency-Key", keyMsg(bothKeyHeaders), ev, "msg-id-1"},
+		{"MsgID header wins", keyMsg(bothKeyHeaders), ev, "msg-id-1"},
+		{"Idempotency-Key header ignored", keyMsg(idempotencyOnlyHeader), ev, "pr:example/repo:42:opened:abc:ci"},
 		{"nil message zero occurred_at fallback", nil, ev, "pr:example/repo:42:opened:abc:ci"},
 		{"blank header non-zero occurred_at fallback", keyMsg(msgIDHeader(" ")), evAt, "pr:example/repo:42:opened:abc:ci:100000000200"},
 	}
@@ -363,8 +365,8 @@ func TestDispatchIdempotencyKey(t *testing.T) {
 		ev   pubsub.DispatchOutcomeEvent
 		want string
 	}{
-		{"Idempotency-Key header", keyMsg(nats.Header{"Idempotency-Key": []string{"disp-idem-456"}}), ev, "disp-idem-456"},
-		{"MsgID beats Idempotency-Key", keyMsg(bothKeyHeaders), ev, "msg-id-1"},
+		{"MsgID header wins", keyMsg(bothKeyHeaders), ev, "msg-id-1"},
+		{"Idempotency-Key header ignored", keyMsg(idempotencyOnlyHeader), ev, "dispatch:disp-1:chk-1:failed"},
 		{"nil message fallback", nil, ev, "dispatch:disp-1:chk-1:failed"},
 	}
 

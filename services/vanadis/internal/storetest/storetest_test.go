@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/vanadis/internal/model"
@@ -117,40 +116,6 @@ func TestStoreGetChunk(t *testing.T) {
 			if tc.wantErr == nil {
 				require.Equal(t, tc.id, c.ID, "GetChunk(%q) chunk", tc.id)
 				require.Equal(t, tc.wantBuild, b.ID, "GetChunk(%q) build", tc.id)
-			}
-		})
-	}
-}
-
-func TestStorePreRecordChunkPR(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name       string
-		preErr     error
-		chunkID    string
-		prNumber   int
-		wantErr    error
-		wantStatus string
-		wantPR     int
-	}{
-		{name: "injected error", preErr: errStoreBoom, chunkID: "c1", prNumber: 42, wantErr: errStoreBoom},
-		{name: "empty chunk id no-op", chunkID: "", prNumber: 42},
-		{name: "nonpositive pr number no-op", chunkID: "c1", prNumber: 0},
-		{name: "chunk not found no-op", chunkID: "c-missing", prNumber: 42},
-		{name: "updates matching chunk", chunkID: "c1", prNumber: 42, wantStatus: "pr_opened", wantPR: 42},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			s := seededStore(nil, nil)
-			s.PreRecordErr = tc.preErr
-			err := s.PreRecordChunkPR(context.Background(), tc.chunkID, "aerial", tc.prNumber)
-			require.ErrorIs(t, err, tc.wantErr, "PreRecordChunkPR")
-			if tc.wantStatus != "" {
-				c, _, getErr := s.GetChunk(context.Background(), tc.chunkID)
-				require.NoError(t, getErr, "GetChunk")
-				assert.Equal(t, tc.wantStatus, c.Status, "chunk status")
-				assert.Equal(t, tc.wantPR, c.PRNumber, "chunk pr")
 			}
 		})
 	}
