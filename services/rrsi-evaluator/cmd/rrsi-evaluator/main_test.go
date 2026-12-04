@@ -75,10 +75,12 @@ func TestRun_ErrorPaths(t *testing.T) {
 		"--listen=127.0.0.1:0",
 		"--trial-harness-image=ghcr.io/azylman/aerial-rrsi-trial:v1",
 		"--runner-image=ghcr.io/azylman/aerial-rrsi-domains-trial:v1",
+		"--allowed-runner-images=localhost:5000/custom/trial:v2, ghcr.io/org/extra:v1",
 		"--image-pull-secret=",
 	}, captureFactory, logger))
 	require.Equal(t, "ghcr.io/azylman/aerial-rrsi-trial:v1", gotCfg.TrialHarnessImage)
 	require.Equal(t, "ghcr.io/azylman/aerial-rrsi-domains-trial:v1", gotCfg.RunnerImage)
+	require.Equal(t, []string{"localhost:5000/custom/trial:v2", "ghcr.io/org/extra:v1"}, gotCfg.AllowedRunnerImages)
 	require.Empty(t, gotCfg.ImagePullSecret)
 
 	var lc net.ListenConfig

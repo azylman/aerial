@@ -62,6 +62,22 @@ func newTestJob(runID string, status batchv1.JobStatus) *batchv1.Job {
 	return j
 }
 
+func findPodLogOptions(actions []k8stesting.Action) *corev1.PodLogOptions {
+	for _, act := range actions {
+		if act.GetSubresource() != "log" {
+			continue
+		}
+		ga, ok := act.(k8stesting.GenericAction)
+		if !ok {
+			continue
+		}
+		if opts, ok := ga.GetValue().(*corev1.PodLogOptions); ok {
+			return opts
+		}
+	}
+	return nil
+}
+
 func newTestPod(name, jobName string, status corev1.PodStatus) *corev1.Pod {
 	p := &corev1.Pod{Status: status}
 	p.Name = name
@@ -75,12 +91,15 @@ func TestK8sClient_GetRunPhasesAndLogs(t *testing.T) {
 
 	now := metav1.NewTime(time.Now().UTC())
 	tests := []struct {
-		name      string
-		job       *batchv1.Job
-		pod       *corev1.Pod
-		tail      int
-		wantPhase string
-		wantMsg   string
+		name             string
+		job              *batchv1.Job
+		pod              *corev1.Pod
+		tail             int
+		wantPhase        string
+		wantMsg          string
+		wantLogContainer string
+		wantLogPrevious  bool
+		wantLogTailLines int64
 	}{
 		{
 			name: "complete condition",
@@ -109,9 +128,12 @@ func TestK8sClient_GetRunPhasesAndLogs(t *testing.T) {
 					},
 				},
 			}),
-			tail:      999,
-			wantPhase: "Failed",
-			wantMsg:   "git-sync-domains: ImagePullBackOff:",
+			tail:             999,
+			wantPhase:        "Failed",
+			wantMsg:          "git-sync-domains: ImagePullBackOff:",
+			wantLogContainer: "git-sync-domains",
+			wantLogPrevious:  true,
+			wantLogTailLines: model.MaxLogTailLines,
 		},
 		{
 			name:      "succeeded counter",
@@ -159,8 +181,11 @@ func TestK8sClient_GetRunPhasesAndLogs(t *testing.T) {
 					{Name: "runner", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
 				},
 			}),
-			tail:      10,
-			wantPhase: "Running",
+			tail:             10,
+			wantPhase:        "Running",
+			wantLogContainer: "runner",
+			wantLogPrevious:  false,
+			wantLogTailLines: 10,
 		},
 	}
 
@@ -180,6 +205,15 @@ func TestK8sClient_GetRunPhasesAndLogs(t *testing.T) {
 			if tc.wantMsg != "" {
 				require.Contains(t, st.Message, tc.wantMsg)
 			}
+			if tc.wantLogContainer != "" {
+				require.Equal(t, "fake logs", st.LogTail)
+				logOpts := findPodLogOptions(cs.Actions())
+				require.NotNil(t, logOpts, "expected pods/log action with PodLogOptions")
+				require.Equal(t, tc.wantLogContainer, logOpts.Container)
+				require.Equal(t, tc.wantLogPrevious, logOpts.Previous)
+				require.NotNil(t, logOpts.TailLines)
+				require.Equal(t, tc.wantLogTailLines, *logOpts.TailLines)
+			}
 		})
 	}
 }
@@ -190,12 +224,9 @@ func TestK8sClient_ErrorPaths(t *testing.T) {
 	ctx := context.Background()
 	logger := slog.New(slog.DiscardHandler)
 
-	// NewInClusterClient fails on invalid config; with valid config it succeeds in-cluster or fails outside.
+	// NewInClusterClient fails on invalid config.
 	_, err := kube.NewInClusterClient(kube.JobTemplateConfig{}, logger)
 	require.Error(t, err)
-	if ic, icErr := kube.NewInClusterClient(testConfig(), logger); icErr == nil {
-		require.NotNil(t, ic)
-	}
 
 	// Invalid run IDs and invalid request.
 	cs := fake.NewClientset()

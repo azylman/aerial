@@ -86,6 +86,12 @@ func TestServer_CreateRun(t *testing.T) {
 			wantStatus: http.StatusBadRequest,
 		},
 		{
+			name:       "unauthorized runner_image returns 400",
+			body:       `{"run_id":"run-01","engine":"claude","mode":"treatment","domain":"system-design-resilience/pulse","runner_image":"evil.example.com/attacker/root:latest","timeout_seconds":600}`,
+			createErr:  kube.ErrRunnerImageNotAllowed,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
 			name:       "duplicate run returns 409",
 			body:       `{"run_id":"run-01","engine":"claude","mode":"treatment","domain":"system-design-resilience/pulse","timeout_seconds":600}`,
 			createErr:  kube.ErrAlreadyExists,

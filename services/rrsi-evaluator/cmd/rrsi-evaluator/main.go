@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -53,6 +54,7 @@ func parseFlags(args []string) (string, kube.JobTemplateConfig, error) {
 	namespace := fs.String("namespace", "aerial", "Kubernetes namespace for RRSI trial Jobs")
 	trialHarnessImage := fs.String("trial-harness-image", "ghcr.io/azylman/aerial-rrsi-trial:latest", "Core aerial-rrsi-trial OCI image used for init-artifacts-dir and init-rrsi-bin")
 	runnerImage := fs.String("runner-image", "", "Default arbitrary OCI image for the trial runner container (falls back to --trial-harness-image)")
+	allowedRunnerImages := fs.String("allowed-runner-images", "", "Optional comma-separated list of additional operator-authorized OCI image references for POST /runs runner_image overrides")
 	aerialRepoURL := fs.String("aerial-repo-url", "https://github.com/azylman/aerial.git", "Aerial git repository URL")
 	domainsRepoURL := fs.String("domains-repo-url", "https://github.com/azylman/aerial-rrsi-domains.git", "Domains git repository URL")
 	artifactsHostPath := fs.String("artifacts-host-path", "/var/lib/aerial/brain-data/eval-artifacts", "Host path for RRSI trial artifacts")
@@ -66,16 +68,17 @@ func parseFlags(args []string) (string, kube.JobTemplateConfig, error) {
 	}
 
 	cfg := kube.JobTemplateConfig{
-		Namespace:         *namespace,
-		TrialHarnessImage: *trialHarnessImage,
-		RunnerImage:       *runnerImage,
-		AerialRepoURL:     *aerialRepoURL,
-		DomainsRepoURL:    *domainsRepoURL,
-		ArtifactsHostPath: *artifactsHostPath,
-		CodexHostPath:     *codexHostPath,
-		AuthSecretName:    *authSecretName,
-		ImagePullSecret:   *imagePullSecret,
-		NodeHostname:      *nodeHostname,
+		Namespace:           *namespace,
+		TrialHarnessImage:   *trialHarnessImage,
+		RunnerImage:         *runnerImage,
+		AllowedRunnerImages: parseCSV(*allowedRunnerImages),
+		AerialRepoURL:       *aerialRepoURL,
+		DomainsRepoURL:      *domainsRepoURL,
+		ArtifactsHostPath:   *artifactsHostPath,
+		CodexHostPath:       *codexHostPath,
+		AuthSecretName:      *authSecretName,
+		ImagePullSecret:     *imagePullSecret,
+		NodeHostname:        *nodeHostname,
 	}
 	if err := cfg.Validate(); err != nil {
 		return "", kube.JobTemplateConfig{}, oops.In(errDomain).Wrapf(err, "invalid config")
@@ -126,6 +129,19 @@ func serveHTTP(ctx context.Context, ln net.Listener, handler http.Handler, logge
 	case <-ctx.Done():
 		return shutdownServer(ctx, srv, done)
 	}
+}
+
+func parseCSV(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var out []string
+	for part := range strings.SplitSeq(raw, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 func shutdownServer(ctx context.Context, srv *http.Server, done <-chan error) error {

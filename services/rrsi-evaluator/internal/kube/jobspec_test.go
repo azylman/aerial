@@ -85,6 +85,7 @@ func TestBuildEvalJob_StandardAndArbitraryImage(t *testing.T) {
 	t.Parallel()
 
 	cfg := testConfig()
+	cfg.AllowedRunnerImages = []string{"localhost:5000/custom/trial:v2"}
 	req := testReq()
 	req.RunnerImage = "localhost:5000/custom/trial:v2"
 
@@ -170,6 +171,12 @@ func TestBuildEvalJob_EnginesAndErrors(t *testing.T) {
 	job, err = kube.BuildEvalJob(cfg, agyReq)
 	require.NoError(t, err)
 	require.Contains(t, job.Spec.Template.Spec.Containers[0].Args, "--auth-file")
+
+	// Unauthorized runner_image fails with ErrRunnerImageNotAllowed.
+	unauthReq := testReq()
+	unauthReq.RunnerImage = "evil.example.com/attacker/root:latest"
+	_, err = kube.BuildEvalJob(cfg, unauthReq)
+	require.ErrorIs(t, err, kube.ErrRunnerImageNotAllowed)
 
 	// Invalid config fails.
 	_, err = kube.BuildEvalJob(kube.JobTemplateConfig{}, testReq())

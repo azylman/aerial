@@ -23,6 +23,8 @@ var (
 	ErrNotFound = errors.New("rrsi run not found")
 	// ErrAlreadyExists indicates an RRSI trial Job with the same run ID already exists.
 	ErrAlreadyExists = errors.New("rrsi run already exists")
+	// ErrRunnerImageNotAllowed indicates a caller-supplied runner_image is not in the operator allowlist.
+	ErrRunnerImageNotAllowed = errors.New("runner_image is not allowed by operator configuration")
 )
 
 // JobClient manages RRSI trial Kubernetes Jobs.

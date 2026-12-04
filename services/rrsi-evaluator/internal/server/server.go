@@ -53,6 +53,10 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 	}
 	status, err := s.client.CreateRun(r.Context(), req)
 	if err != nil {
+		if errors.Is(err, kube.ErrRunnerImageNotAllowed) {
+			s.writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		if errors.Is(err, kube.ErrAlreadyExists) {
 			s.writeError(w, http.StatusConflict, err.Error())
 			return

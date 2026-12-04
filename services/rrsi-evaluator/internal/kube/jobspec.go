@@ -2,6 +2,7 @@ package kube
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/samber/oops"
 	batchv1 "k8s.io/api/batch/v1"
@@ -86,16 +87,30 @@ var engineAuthFiles = map[string]secretAuthFile{
 
 // JobTemplateConfig holds static, operator-configured defaults for RRSI trial Jobs.
 type JobTemplateConfig struct {
-	Namespace         string
-	TrialHarnessImage string
-	RunnerImage       string
-	AerialRepoURL     string
-	DomainsRepoURL    string
-	ArtifactsHostPath string
-	CodexHostPath     string
-	AuthSecretName    string
-	ImagePullSecret   string
-	NodeHostname      string
+	Namespace           string
+	TrialHarnessImage   string
+	RunnerImage         string
+	AllowedRunnerImages []string
+	AerialRepoURL       string
+	DomainsRepoURL      string
+	ArtifactsHostPath   string
+	CodexHostPath       string
+	AuthSecretName      string
+	ImagePullSecret     string
+	NodeHostname        string
+}
+
+// IsAllowedRunnerImage reports whether reqRunnerImage is authorized by the operator configuration.
+// Empty requests always use the operator default. Otherwise the image must match TrialHarnessImage,
+// RunnerImage, or an explicit entry in AllowedRunnerImages.
+func (c JobTemplateConfig) IsAllowedRunnerImage(reqRunnerImage string) bool {
+	if reqRunnerImage == "" {
+		return true
+	}
+	if reqRunnerImage == c.TrialHarnessImage || (c.RunnerImage != "" && reqRunnerImage == c.RunnerImage) {
+		return true
+	}
+	return slices.Contains(c.AllowedRunnerImages, reqRunnerImage)
 }
 
 // EffectiveRunnerImage resolves the OCI image for the runner container:
@@ -153,6 +168,9 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 	}
 	if req.Engine == engineCodex && cfg.CodexHostPath == "" {
 		return nil, oops.In(errDomain).New("codex_host_path is required when engine is codex")
+	}
+	if !cfg.IsAllowedRunnerImage(req.RunnerImage) {
+		return nil, oops.In(errDomain).With("runner_image", req.RunnerImage).Errorf("%w: %s", ErrRunnerImageNotAllowed, req.RunnerImage)
 	}
 
 	runnerImage := cfg.EffectiveRunnerImage(req.RunnerImage)
