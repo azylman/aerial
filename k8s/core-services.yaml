@@ -3395,7 +3395,7 @@ spec:
                   console.log('Secret/infisical-universal-auth not found (404). Bootstrapping fresh Infisical instance...');
 
                   let ready = false;
-                  for (let i = 0; i < 60; i++) {
+                  for (let i = 0; i < 300; i++) {
                     try {
                       const statusRes = await infisicalRequest('GET', '/api/status');
                       if (statusRes.statusCode === 200) {
