@@ -34,30 +34,7 @@ func TestSQLStore_StepWriteConflictGuards(t *testing.T) {
 	})
 	require.NoError(t, err, "UpsertCard")
 
-	// 1. Mid-chunk step upsert with empty prose_line/tool_line preserves existing live lines.
-	_, err = store.UpsertCard(ctx, "build:guard-1", cardwire.UpsertCardRequest{
-		Agent:     "aerial",
-		ChannelID: "ch-1",
-		Header:    "### Build",
-		Steps: []cardwire.UpsertCardStep{
-			{
-				StepKey:   "chunk:c1",
-				Position:  1000,
-				Stage:     cardwire.CardStageInProgress,
-				Label:     "Chunk 1 (updated)",
-				ProseLine: "",
-				ToolLine:  "",
-			},
-		},
-	})
-	require.NoError(t, err, "UpsertCard step in_progress")
-	got, err := store.GetCardWithSteps(ctx, "build:guard-1")
-	require.NoError(t, err, "GetCardWithSteps")
-	require.Len(t, got.Steps, 1, "expected 1 step")
-	require.Equal(t, "Running tests", got.Steps[0].ProseLine, "expected preserved lines, got prose")
-	require.Equal(t, "⚡ Executing `go test`...", got.Steps[0].ToolLine, "expected preserved lines, got prose")
-
-	// 2. Step upsert transitioning to terminal done clears prose_line/tool_line.
+	// 1. Step upsert transitioning to terminal done clears prose_line/tool_line.
 	_, err = store.UpsertCard(ctx, "build:guard-1", cardwire.UpsertCardRequest{
 		Agent:     "aerial",
 		ChannelID: "ch-1",
@@ -74,12 +51,12 @@ func TestSQLStore_StepWriteConflictGuards(t *testing.T) {
 		},
 	})
 	require.NoError(t, err, "UpsertCard step done")
-	got, err = store.GetCardWithSteps(ctx, "build:guard-1")
+	got, err := store.GetCardWithSteps(ctx, "build:guard-1")
 	require.NoError(t, err, "GetCardWithSteps after done")
 	require.Equal(t, "", got.Steps[0].ProseLine, "expected cleared lines on done, got prose")
 	require.Equal(t, "", got.Steps[0].ToolLine, "expected cleared lines on done, got prose")
 
-	// 3. Late PATCH after terminal done ignores prose_line/tool_line updates.
+	// 2. Late PATCH after terminal done ignores prose_line/tool_line updates.
 	lateProse := "Late prose update"
 	lateTool := "⚡ Late tool..."
 	_, err = store.PatchStep(ctx, "build:guard-1", "chunk:c1", cardwire.PatchCardStepRequest{

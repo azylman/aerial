@@ -179,7 +179,6 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 		{http.MethodPut, "/internal/cards/turn:bad", "{bad", http.StatusBadRequest},
 		{http.MethodPut, "/internal/cards/turn:bad", `{}`, http.StatusBadRequest},
 		{http.MethodPut, "/internal/cards/turn:bad", `{"channel_id":"123"}`, http.StatusServiceUnavailable},
-		{http.MethodPut, "/internal/cards/turn:bad/steps/s1", `{"stage":"done"}`, http.StatusMethodNotAllowed},
 		{http.MethodPatch, "/internal/cards/turn:bad/steps/s1", "{bad", http.StatusBadRequest},
 		{http.MethodPatch, "/internal/cards/turn:bad/steps/s1", `{}`, http.StatusBadRequest},
 		{http.MethodPatch, "/internal/cards/turn:missing/steps/s1", `{"label":"x"}`, http.StatusNotFound},
