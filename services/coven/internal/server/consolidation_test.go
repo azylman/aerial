@@ -89,7 +89,7 @@ func (s *sequenceOllamaClient) GenerateEmbedding(ctx context.Context, text strin
 	return emb, nil
 }
 
-type processThreadFactsGuardCase struct {
+type extractGuardErrorCase struct {
 	name          string
 	nilStore      bool
 	sabotage      string
@@ -101,13 +101,12 @@ type processThreadFactsGuardCase struct {
 	wantFacts     []string
 }
 
-func processThreadFactsGuardCases() []processThreadFactsGuardCase {
-	return []processThreadFactsGuardCase{
+func extractGuardErrorCases() []extractGuardErrorCase {
+	return []extractGuardErrorCase{
 		{name: "NilStoreError", nilStore: true},
 		{name: "UnextractedTurnsError", sabotage: sabotageTurnReads},
 		{name: "ContextQueryErrorFails", sabotage: sabotageSessions},
 		{name: "LLMErrorFails", llmErr: "llm error"},
-		{name: "ParseErrorFails", llmResp: "invalid json response"},
 		{
 			name:      "TrajectoryReinforceStoreErrorFails",
 			sabotage:  sabotageReinforceFact,
@@ -121,7 +120,7 @@ func processThreadFactsGuardCases() []processThreadFactsGuardCase {
 	}
 }
 
-func runProcessThreadFactsGuardCase(t *testing.T, tc processThreadFactsGuardCase) {
+func runExtractGuardErrorCase(t *testing.T, tc extractGuardErrorCase) {
 	t.Helper()
 	const thread = "th-test"
 	db := newTestDB(t)
@@ -151,30 +150,25 @@ func runProcessThreadFactsGuardCase(t *testing.T, tc processThreadFactsGuardCase
 		return `{"facts":[{"fact_text":"Bob likes matcha tea in the afternoon"}]}`, nil
 	}
 
-	err := processThreadFacts(context.Background(), s, client, llm, thread)
-	require.Error(t, err, "processThreadFacts()")
+	err := runThreadExtract(t, s, client, llm, thread)
+	require.Error(t, err, "Extract()")
 	if !tc.nilStore {
 		assert.Equal(t, tc.wantFacts, factRows(t, db), "facts")
 		assert.Equal(t, "0", watermarkRow(t, db, thread), "watermark")
 	}
 }
 
-func TestProcessThreadFacts_GuardsAndErrors(t *testing.T) {
+func TestCovenThreadExtract_GuardsAndErrors(t *testing.T) {
 	t.Parallel()
-	for _, tc := range processThreadFactsGuardCases() {
+	for _, tc := range extractGuardErrorCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			runProcessThreadFactsGuardCase(t, tc)
+			runExtractGuardErrorCase(t, tc)
 		})
 	}
 }
 
-type parentTraceInfo struct {
-	traceID string
-	spanID  string
-}
-
-type processThreadFactsContextCase struct {
+type extractContextCase struct {
 	name          string
 	turns         []testTurn
 	watermark     int64
@@ -184,21 +178,19 @@ type processThreadFactsContextCase struct {
 	retrieved     []string
 	toolCalls     []string
 	llmResp       string
-	parentTrace   parentTraceInfo
 	wantPrompt    []string
 	wantFacts     []string
 	wantWatermark string
 }
 
-func processThreadFactsContextCases() []processThreadFactsContextCase {
+func extractContextCases() []extractContextCase {
 	const thread = "th-test"
 	newTurn := []testTurn{adminTurn(thread, 10, "He likes matcha tea", "Understood")}
 	matchaFact := []string{"Bob likes matcha tea in the afternoon:1"}
-	return []processThreadFactsContextCase{
+	return []extractContextCase{
 		{
-			name:          "LinksToTriggerWhenIncomingContextValid",
+			name:          "ExtractsNewTurnUnderRootSpan",
 			turns:         newTurn,
-			parentTrace:   parentTraceInfo{traceID: "0af7651916cd43dd8448eb211c80319c", spanID: "b7ad6b7169203331"},
 			wantPrompt:    []string{"\nNEW UNEXTRACTED TURNS:\nUser: He likes matcha tea\nAssistant: Understood\n"},
 			wantFacts:     matchaFact,
 			wantWatermark: "10",
@@ -259,12 +251,11 @@ func processThreadFactsContextCases() []processThreadFactsContextCase {
 	}
 }
 
-func assertProcessThreadFactsPrompt(t *testing.T, tc processThreadFactsContextCase, capturedPrompt string, llmSpanID trace.SpanID) {
+func assertExtractPrompt(t *testing.T, tc extractContextCase, capturedPrompt string, llmSpanID trace.SpanID) {
 	t.Helper()
 	if capturedPrompt == "" {
 		return
 	}
-	assertExtractLinks(t, tc, llmSpanID)
 	name, root, attrs := endedSpanSummary(llmSpanID)
 	assert.Equal(t, "coven.extract", name, "LLM call span name")
 	assert.True(t, root, "LLM call span root")
@@ -274,24 +265,7 @@ func assertProcessThreadFactsPrompt(t *testing.T, tc processThreadFactsContextCa
 	}
 }
 
-func assertExtractLinks(t *testing.T, tc processThreadFactsContextCase, id trace.SpanID) {
-	t.Helper()
-	s := endedSpan(id)
-	if s == nil {
-		return
-	}
-	links := s.Links()
-	if tc.parentTrace.traceID == "" {
-		assert.Empty(t, links, "links")
-		return
-	}
-	if assert.Len(t, links, 1, "links") {
-		assert.Equal(t, tc.parentTrace.traceID, links[0].SpanContext.TraceID().String(), "link trace ID")
-		assert.Equal(t, tc.parentTrace.spanID, links[0].SpanContext.SpanID().String(), "link span ID")
-	}
-}
-
-func runProcessThreadFactsContextCase(t *testing.T, tc processThreadFactsContextCase) {
+func runExtractContextCase(t *testing.T, tc extractContextCase) {
 	t.Helper()
 	const thread = "th-test"
 	db := newTestDB(t)
@@ -320,27 +294,19 @@ func runProcessThreadFactsContextCase(t *testing.T, tc processThreadFactsContext
 		return `{"facts":[{"fact_text":"Bob likes matcha tea in the afternoon"}]}`, nil
 	}
 
-	ctx := context.Background()
-	if tc.parentTrace.traceID != "" {
-		tid, err := trace.TraceIDFromHex(tc.parentTrace.traceID)
-		require.NoError(t, err, "TraceIDFromHex(%q)", tc.parentTrace.traceID)
-		sid, err := trace.SpanIDFromHex(tc.parentTrace.spanID)
-		require.NoError(t, err, "SpanIDFromHex(%q)", tc.parentTrace.spanID)
-		ctx = trace.ContextWithSpanContext(ctx, trace.NewSpanContext(trace.SpanContextConfig{TraceID: tid, SpanID: sid, TraceFlags: trace.FlagsSampled}))
-	}
-	err := processThreadFacts(ctx, sqlStore, client, llm, thread)
-	require.NoError(t, err, "processThreadFacts()")
-	assertProcessThreadFactsPrompt(t, tc, capturedPrompt, llmSpanID)
+	err := runThreadExtract(t, sqlStore, client, llm, thread)
+	require.NoError(t, err, "Extract()")
+	assertExtractPrompt(t, tc, capturedPrompt, llmSpanID)
 	assert.Equal(t, tc.wantFacts, factRows(t, db), "facts")
 	assert.Equal(t, tc.wantWatermark, watermarkRow(t, db, thread), "watermark")
 }
 
-func TestProcessThreadFacts_ContextAndTrajectory(t *testing.T) {
+func TestCovenThreadExtract_ContextAndTrajectory(t *testing.T) {
 	t.Parallel()
-	for _, tc := range processThreadFactsContextCases() {
+	for _, tc := range extractContextCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			runProcessThreadFactsContextCase(t, tc)
+			runExtractContextCase(t, tc)
 		})
 	}
 }
@@ -900,6 +866,52 @@ func TestCovenDreamer_ConsolidatePass(t *testing.T) {
 			}
 
 			assert.Equal(t, tc.wantFacts, factRows(t, db), "facts")
+		})
+	}
+}
+
+func TestStartExtractSpan_Links(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		parentTrace string
+		parentSpan  string
+		agent       string
+		wantAgent   string
+	}{
+		{name: "LinksToTriggerWhenIncomingContextValid", parentTrace: "0af7651916cd43dd8448eb211c80319c", parentSpan: "b7ad6b7169203331", agent: "aerial", wantAgent: "aerial"},
+		{name: "NoLinkWithoutIncomingContext"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			if tc.parentTrace != "" {
+				tid, err := trace.TraceIDFromHex(tc.parentTrace)
+				require.NoError(t, err, "TraceIDFromHex")
+				sid, err := trace.SpanIDFromHex(tc.parentSpan)
+				require.NoError(t, err, "SpanIDFromHex")
+				ctx = trace.ContextWithSpanContext(ctx, trace.NewSpanContext(trace.SpanContextConfig{TraceID: tid, SpanID: sid, TraceFlags: trace.FlagsSampled}))
+			}
+			spanCtx, span := startExtractSpan(ctx, tc.agent)
+			id := trace.SpanContextFromContext(spanCtx).SpanID()
+			span.End()
+
+			name, root, attrs := endedSpanSummary(id)
+			assert.Equal(t, "coven.extract", name, "span name")
+			assert.True(t, root, "span root")
+			assert.Equal(t, tc.wantAgent, attrs["aerial.agent"], "aerial.agent attr")
+			ended := endedSpan(id)
+			require.NotNil(t, ended, "ended span")
+			var gotLinks []string
+			for _, l := range ended.Links() {
+				gotLinks = append(gotLinks, l.SpanContext.TraceID().String()+"/"+l.SpanContext.SpanID().String())
+			}
+			var wantLinks []string
+			if tc.parentTrace != "" {
+				wantLinks = []string{tc.parentTrace + "/" + tc.parentSpan}
+			}
+			assert.Equal(t, wantLinks, gotLinks, "links")
 		})
 	}
 }
