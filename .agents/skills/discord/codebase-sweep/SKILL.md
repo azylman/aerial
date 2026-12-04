@@ -92,7 +92,7 @@ Chunk contract: point at inventory sections instead of copying item lists, act o
 ## 5. Evaluate the results
 When the last build completes, write `inventory/RESULTS.md` and report:
 - Net LOC removed per repo, prod vs test, against the inventory estimate. Use the same `--numstat` method as step 1, and diff from the commit before the first sweep PR to the commit after the last.
-- Coverage floors: every package still ≥95%, plus each package's headroom before and after.
+- Coverage floors: every package still ≥93.0% (Bazel combined LCOV line floor), plus each package's headroom before and after.
 - Code-health ratchets: reduction in `.code-health-baseline.json` grandfathered file and function entries across repos.
 - Prod-0% function count per service, before and after (from `production_code_coverage`).
 - Skipped items and why (still live, false positive, coverage). A high skip rate in one area means its inventory method needs fixing.

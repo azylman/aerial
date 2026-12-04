@@ -66,3 +66,11 @@ sh_test(
         "services/github-runner/roborev-wrapper.sh",
     ],
 )
+
+sh_test(
+    name = "coverage_gate_test",
+    srcs = ["scripts/lib/coverage-gate_test.sh"],
+    data = [
+        "scripts/lib/coverage-gate.awk",
+    ],
+)

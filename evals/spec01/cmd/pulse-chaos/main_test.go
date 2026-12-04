@@ -121,3 +121,13 @@ func TestRunCLIOutFile(t *testing.T) {
 	code = runMain([]string{"-workspace", "/tmp/ws"}, env, stub, &stdout, &stderr)
 	require.Equal(t, 0, code)
 }
+
+type errWriter struct{ err error }
+
+func (w errWriter) Write(_ []byte) (int, error) { return 0, w.err }
+
+func TestWriteLineWriteError(t *testing.T) {
+	t.Parallel()
+	// A failing writer must be swallowed silently (no panic, no extra output).
+	writeLine(errWriter{err: errors.New("disk full")}, "boom")
+}
