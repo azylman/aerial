@@ -890,6 +890,7 @@ spec:
             - --root=/share/.sync/aerial-config
             - --link=/share/aerial-config
             - --period=10s
+            - --max-failures=-1
             - --webhook-url=http://127.0.0.1:4031/-/reload
           env:
             - name: GIT_CONFIG_COUNT
