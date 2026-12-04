@@ -560,3 +560,12 @@ func TestRecordGitHubIngress(t *testing.T) {
 		})
 	}
 }
+
+func TestRoboRevOverridesTotal(t *testing.T) {
+	t.Parallel()
+
+	counter := RoboRevOverridesTotal.WithLabelValues("azylman/metrics-test-repo")
+	before := testutil.ToFloat64(counter)
+	counter.Inc()
+	assert.Equal(t, before+1, testutil.ToFloat64(counter), "aerial_roborev_overrides_total")
+}
