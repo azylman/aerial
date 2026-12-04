@@ -684,8 +684,14 @@ spec:
       rules:
         - alert: VictoriaLogsIngestionStalled
           expr: |
-            sum(increase(vl_rows_ingested_total{job="victorialogs"}[15m])) == 0
-            or absent(vl_rows_ingested_total{job="victorialogs"})
+            (
+              sum(increase(vl_rows_ingested_total{job="victorialogs"}[15m])) == 0
+              and on() (count(last_over_time(vm_app_uptime_seconds{job="victorialogs"}[15m] offset 15m)) > 0)
+            )
+            or (
+              absent(vl_rows_ingested_total{job="victorialogs"})
+              and on() (count(last_over_time(vl_rows_ingested_total{job="victorialogs"}[30d])) > 0)
+            )
           for: 5m
           labels:
             severity: critical
@@ -693,8 +699,14 @@ spec:
             summary: VictoriaLogs has ingested no log rows for 15 minutes
         - alert: VictoriaTracesIngestionStalled
           expr: |
-            sum(increase(vt_rows_ingested_total{job="victoriatraces"}[15m])) == 0
-            or absent(vt_rows_ingested_total{job="victoriatraces"})
+            (
+              sum(increase(vt_rows_ingested_total{job="victoriatraces"}[15m])) == 0
+              and on() (count(last_over_time(vm_app_uptime_seconds{job="victoriatraces"}[15m] offset 15m)) > 0)
+            )
+            or (
+              absent(vt_rows_ingested_total{job="victoriatraces"})
+              and on() (count(last_over_time(vt_rows_ingested_total{job="victoriatraces"}[30d])) > 0)
+            )
           for: 5m
           labels:
             severity: warning
@@ -739,7 +751,9 @@ spec:
       interval: 1m
       rules:
         - alert: NatsMetricsMissing
-          expr: absent(gnatsd_varz_mem{job="default/nats"})
+          expr: |
+            absent(gnatsd_varz_mem{job="default/nats"})
+            and on() (count(last_over_time(gnatsd_varz_mem{job="default/nats"}[30d])) > 0)
           for: 10m
           labels:
             severity: warning
