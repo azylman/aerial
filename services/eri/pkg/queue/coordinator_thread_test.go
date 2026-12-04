@@ -696,6 +696,7 @@ func TestThreadCoordinator_RecordChecklist(t *testing.T) {
 		req                 cardwire.ChecklistHandoffRecordRequest
 		wantCode            int
 		wantTurnID          string
+		wantTitle           string
 		wantMsgID           string
 		wantChan            string
 		wantItems           []string
@@ -716,8 +717,9 @@ func TestThreadCoordinator_RecordChecklist(t *testing.T) {
 		},
 		{
 			name:          "RecordsActiveChecklistWithDefaultChannel",
-			req:           cardwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-1", Items: []string{" One ", "", "Two"}, StartedAt: startedAt},
+			req:           cardwire.ChecklistHandoffRecordRequest{TurnID: "t1", Title: "  Deploy Plan  ", MessageID: "msg-1", Items: []string{" One ", "", "Two"}, StartedAt: startedAt},
 			wantTurnID:    "t1",
+			wantTitle:     "Deploy Plan",
 			wantMsgID:     "msg-1",
 			wantChan:      tcKey,
 			wantItems:     []string{"One", "Two"},
@@ -786,6 +788,7 @@ func TestThreadCoordinator_RecordChecklist(t *testing.T) {
 			var got threadChecklistHandoff
 			require.NoError(t, json.Unmarshal(h.state[StateKeyChecklistHandoff], &got))
 			assert.Equal(t, tc.wantTurnID, got.TurnID)
+			assert.Equal(t, tc.wantTitle, got.Title)
 			assert.Equal(t, tc.wantMsgID, got.MessageID)
 			assert.Equal(t, tc.wantChan, got.ChannelID)
 			assert.Equal(t, tc.wantItems, got.Items)
@@ -1098,4 +1101,219 @@ func TestThreadCoordinator_CancelRaceWithRescheduleBeforeClearPending(t *testing
 	require.NoError(t, err)
 	require.NotNil(t, status.Active)
 	assert.Equal(t, []string{"m2"}, status.Active.ItemIDs)
+}
+
+func TestThreadCoordinator_GetChecklistHandoff(t *testing.T) {
+	t.Parallel()
+	startedAt := time.Unix(1700000100, 0).UTC()
+	stepStart := time.Unix(1700000110, 0).UTC()
+	stepDone := time.Unix(1700000120, 0).UTC()
+	activeSteps := []progresscard.Step{
+		{Stage: progresscard.StageDone, Label: "Inspect", StartedAt: stepStart, CompletedAt: stepDone},
+		{Stage: progresscard.StageInProgress, Label: "Patch", StartedAt: stepDone},
+		{Stage: progresscard.StagePending, Label: "Verify"},
+	}
+	tests := []struct {
+		name     string
+		existing *threadChecklistHandoff
+		req      cardwire.GetChecklistHandoffRequest
+		wantResp cardwire.GetChecklistHandoffResponse
+	}{
+		{
+			name:     "MissingReturnsNotFound",
+			req:      cardwire.GetChecklistHandoffRequest{TurnID: "t1"},
+			wantResp: cardwire.GetChecklistHandoffResponse{Found: false},
+		},
+		{
+			name: "ActiveMatchingTurnReturnsFound",
+			existing: &threadChecklistHandoff{
+				TurnID:    "t1",
+				CardKey:   "turn:t1",
+				ChannelID: tcKey,
+				Title:     "Fix Crash",
+				MessageID: "msg-1",
+				Items:     []string{"Inspect", "Patch", "Verify"},
+				Steps:     activeSteps,
+				StartedAt: startedAt,
+			},
+			req: cardwire.GetChecklistHandoffRequest{TurnID: "t1"},
+			wantResp: cardwire.GetChecklistHandoffResponse{
+				Found:     true,
+				TurnID:    "t1",
+				CardKey:   "turn:t1",
+				ChannelID: tcKey,
+				Title:     "Fix Crash",
+				MessageID: "msg-1",
+				Items:     []string{"Inspect", "Patch", "Verify"},
+				Steps:     activeSteps,
+				StartedAt: startedAt,
+			},
+		},
+		{
+			name: "EmptyTurnIDReturnsActiveHandoff",
+			existing: &threadChecklistHandoff{
+				TurnID:    "t1",
+				CardKey:   "turn:t1",
+				ChannelID: tcKey,
+				Title:     "Fix Crash",
+				MessageID: "msg-1",
+				Items:     []string{"Inspect"},
+				StartedAt: startedAt,
+			},
+			req: cardwire.GetChecklistHandoffRequest{},
+			wantResp: cardwire.GetChecklistHandoffResponse{
+				Found:     true,
+				TurnID:    "t1",
+				CardKey:   "turn:t1",
+				ChannelID: tcKey,
+				Title:     "Fix Crash",
+				MessageID: "msg-1",
+				Items:     []string{"Inspect"},
+				Steps:     []progresscard.Step{{Stage: progresscard.StageDone, Label: "Inspect"}},
+				StartedAt: startedAt,
+			},
+		},
+		{
+			name: "TurnMismatchReturnsNotFound",
+			existing: &threadChecklistHandoff{
+				TurnID:    "t1",
+				CardKey:   "turn:t1",
+				ChannelID: tcKey,
+				MessageID: "msg-1",
+				Items:     []string{"Inspect"},
+			},
+			req:      cardwire.GetChecklistHandoffRequest{TurnID: "t2"},
+			wantResp: cardwire.GetChecklistHandoffResponse{Found: false},
+		},
+		{
+			name: "ClaimedByBuildReturnsNotFound",
+			existing: &threadChecklistHandoff{
+				TurnID:           "t1",
+				CardKey:          "turn:t1",
+				ChannelID:        tcKey,
+				MessageID:        "msg-1",
+				Items:            []string{"Inspect"},
+				ClaimedByBuildID: "build-1",
+			},
+			req:      cardwire.GetChecklistHandoffRequest{TurnID: "t1"},
+			wantResp: cardwire.GetChecklistHandoffResponse{Found: false},
+		},
+		{
+			name: "FinishedReturnsNotFound",
+			existing: &threadChecklistHandoff{
+				TurnID:     "t1",
+				CardKey:    "turn:t1",
+				ChannelID:  tcKey,
+				MessageID:  "msg-1",
+				Items:      []string{"Inspect"},
+				FinishedAt: startedAt.Add(time.Minute),
+			},
+			req:      cardwire.GetChecklistHandoffRequest{TurnID: "t1"},
+			wantResp: cardwire.GetChecklistHandoffResponse{Found: false},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newCoordHarness(t, tcKey, tcInv, coordinatorState{})
+			if tc.existing != nil {
+				h.state[StateKeyChecklistHandoff] = mustJSON(t, tc.existing)
+			}
+			resp, err := NewThreadCoordinator(nil, nil, "aerial").GetChecklistHandoff(h.sharedCtx(), tc.req)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantResp, resp)
+			if tc.existing != nil {
+				assert.Contains(t, h.state, StateKeyChecklistHandoff)
+			}
+		})
+	}
+}
+
+func TestThreadCoordinator_StartNextFinalizesStaleHandoff(t *testing.T) {
+	t.Parallel()
+	startedAt := time.Unix(1700000100, 0).UTC()
+	stepStart := time.Unix(1700000110, 0).UTC()
+	stepDone := time.Unix(1700000120, 0).UTC()
+	tests := []struct {
+		name          string
+		existing      *threadChecklistHandoff
+		wantFinalized bool
+		wantTurnID    string
+		wantSnap      *ChecklistSnapshot
+	}{
+		{
+			name: "UnfinishedUnclaimedHandoffIsFinalized",
+			existing: &threadChecklistHandoff{
+				TurnID:    "t-orphan",
+				CardKey:   "turn:t-orphan",
+				ChannelID: tcKey,
+				Title:     "Orphaned Plan",
+				MessageID: "msg-orphan",
+				Items:     []string{"Inspect", "Patch", "Verify"},
+				Steps: []progresscard.Step{
+					{Stage: progresscard.StageDone, Label: "Inspect", StartedAt: stepStart, CompletedAt: stepDone},
+					{Stage: progresscard.StageInProgress, Label: "Patch", StartedAt: stepDone},
+					{Stage: progresscard.StagePending, Label: "Verify"},
+				},
+				StartedAt: startedAt,
+			},
+			wantFinalized: true,
+			wantTurnID:    "t-orphan",
+			wantSnap: &ChecklistSnapshot{
+				CardKey:   "turn:t-orphan",
+				ChannelID: tcKey,
+				Title:     "Orphaned Plan",
+				MessageID: "msg-orphan",
+				StartedAt: startedAt,
+				Items: []ChecklistItem{
+					{Subject: "Inspect", Status: ChecklistStatusCompleted, StartedAt: stepStart, CompletedAt: stepDone},
+					{Subject: "Patch", Status: ChecklistStatusInProgress, StartedAt: stepDone},
+					{Subject: "Verify", Status: ChecklistStatusPending},
+				},
+			},
+		},
+		{
+			name: "FinishedHandoffIsNotFinalized",
+			existing: &threadChecklistHandoff{
+				TurnID:     "t-done",
+				CardKey:    "turn:t-done",
+				ChannelID:  tcKey,
+				MessageID:  "msg-done",
+				Items:      []string{"Inspect"},
+				FinishedAt: startedAt.Add(time.Minute),
+			},
+			wantFinalized: false,
+		},
+		{
+			name: "BuildClaimedHandoffIsNotFinalized",
+			existing: &threadChecklistHandoff{
+				TurnID:           "t-claimed",
+				CardKey:          "turn:t-claimed",
+				ChannelID:        tcKey,
+				MessageID:        "msg-claimed",
+				Items:            []string{"Inspect"},
+				ClaimedByBuildID: "build-99",
+			},
+			wantFinalized: false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			resolver := &fakeChecklistFinalizerResolver{}
+			h := newCoordHarness(t, tcKey, tcInv, coordinatorState{})
+			h.state[StateKeyChecklistHandoff] = mustJSON(t, tc.existing)
+
+			require.NoError(t, NewThreadCoordinator(nil, resolver, "aerial").Append(h.objectCtx(), AppendRequest{IDs: []string{"m-new"}}))
+			assert.NotContains(t, h.state, StateKeyChecklistHandoff)
+			if !tc.wantFinalized {
+				assert.Empty(t, resolver.finalized)
+				return
+			}
+			require.Len(t, resolver.finalized, 1)
+			assert.Equal(t, tcKey, resolver.finalized[0].threadID)
+			assert.Equal(t, tc.wantTurnID, resolver.finalized[0].turnID)
+			assert.Equal(t, tc.wantSnap, resolver.finalized[0].snap)
+		})
+	}
 }

@@ -207,6 +207,23 @@ func (c *coordinatorCore) finalizeDroppedContinuation(ctx restate.ObjectContext,
 	}
 }
 
+func (c *coordinatorCore) clearOrFinalizeStaleChecklist(ctx restate.ObjectContext, key string) {
+	existing, hErr := restate.Get[*threadChecklistHandoff](ctx, StateKeyChecklistHandoff)
+	if hErr != nil {
+		log.Printf("[%s] Failed reading checklist handoff on %s before clear: %v", c.selfService, key, hErr)
+		restate.Clear(ctx, StateKeyChecklistHandoff)
+		return
+	}
+	if existing != nil && existing.FinishedAt.IsZero() && existing.ClaimedByBuildID == "" {
+		if snap := handoffToChecklistSnapshot(existing.CardKey, existing.ChannelID, existing.Title, existing.MessageID, existing.StartedAt, existing.Steps, existing.Items); snap != nil {
+			if fErr := c.finalizeChecklistStep(ctx, key, existing.TurnID, snap); fErr != nil {
+				log.Printf("[%s] Failed finalizing stale checklist on %s: %v", c.selfService, key, fErr)
+			}
+		}
+	}
+	restate.Clear(ctx, StateKeyChecklistHandoff)
+}
+
 // startNext starts the next turn when the key is idle and saves the state.
 func (c *coordinatorCore) startNext(ctx restate.ObjectContext, st coordinatorState, continuation ...*TurnContinuation) {
 	var cont *TurnContinuation
@@ -235,7 +252,7 @@ func (c *coordinatorCore) startNext(ctx restate.ObjectContext, st coordinatorSta
 	st.active = &ActiveTurn{TurnID: turnID, ItemIDs: slices.Clone(batch), RunnerInvocationID: inv.GetInvocationId()}
 	st.pending = slices.Clone(rest)
 	if c.clearChecklistOnStart && (cont == nil || cont.Checklist == nil) {
-		restate.Clear(ctx, StateKeyChecklistHandoff)
+		c.clearOrFinalizeStaleChecklist(ctx, key)
 	}
 	st.save(ctx)
 }
