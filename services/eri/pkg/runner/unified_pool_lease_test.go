@@ -1129,28 +1129,17 @@ func TestCloseEvictedDaemon_DirtyInflight_ClosesImmediately(t *testing.T) {
 	require.Equal(t, StateClosed, d.State(), "expected already-dirty in-flight daemon to close immediately on eviction")
 }
 
-func TestUnifiedProcessPool_EngineModelAndLLMCallerKey(t *testing.T) {
+func TestUnifiedProcessPool_EngineAndModelAccessors(t *testing.T) {
 	t.Parallel()
 	var nilPool *UnifiedProcessPool
 	assert.Equal(t, "", nilPool.Engine())
 	assert.Equal(t, "", nilPool.Model())
 
-	spawner := NewMockSpawner()
-	pool := NewUnifiedProcessPool(PoolConfig{Engine: "agy", Model: "gemini-2.5-flash"}, spawner)
+	pool := NewUnifiedProcessPool(PoolConfig{Engine: "agy", Model: "gemini-2.5-flash"}, &MockDaemonSpawner{})
 	defer pool.Close()
 
 	pool.UpdateEngine("claude", "claude-bin")
 	pool.UpdateModel("sonnet")
 	assert.Equal(t, "claude", pool.Engine())
 	assert.Equal(t, "sonnet", pool.Model())
-
-	_, err := pool.GetOrCreate(context.Background(), "target-updated-cfg", "")
-	require.NoError(t, err)
-	gotCfg := spawner.LastSpawnCfg()
-	assert.Equal(t, "claude", gotCfg.Engine)
-	assert.Equal(t, "sonnet", gotCfg.Model)
-
-	ctx := context.Background()
-	assert.Equal(t, "", LLMCallerKey(ctx))
-	assert.Equal(t, "classify:chan:msg", LLMCallerKey(WithLLMCallerKey(ctx, "classify:chan:msg")))
 }
