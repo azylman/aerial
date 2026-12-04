@@ -1028,7 +1028,7 @@ metadata:
   namespace: default
 spec:
   image:
-    repository: victoriametrics/victoria-metrics
+    repository: quay.io/victoriametrics/victoria-metrics
     tag: v1.155.0
   port: "8428"
   retentionPeriod: "5y"
@@ -1091,7 +1091,7 @@ metadata:
   namespace: default
 spec:
   image:
-    repository: victoriametrics/vmalert
+    repository: quay.io/victoriametrics/vmalert
     tag: v1.155.0
   port: "8880"
   evaluationInterval: "30s"
