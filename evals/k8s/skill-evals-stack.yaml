@@ -259,7 +259,7 @@ spec:
 #   restartPolicy: Never
 #   containers:
 #     - name: runner
-#       image: ghcr.io/azylman/aerial-eri-restate:latest
+#       image: ghcr.io/azylman/aerial-eri-restate-agy:latest
 #       command: ["sleep", "infinity"]
 #       securityContext:
 #         privileged: true # required for bubblewrap (--unshare-pid / --proc /proc / --tmpfs / --ro-bind / --clearenv)
