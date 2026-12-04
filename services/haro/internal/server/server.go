@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,6 +30,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/samber/oops"
 
+	agentpkg "github.com/azylman/aerial/pkg/agent"
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	mcpserver "github.com/azylman/aerial/pkg/mcpkit/server"
@@ -42,11 +45,21 @@ import (
 	"github.com/azylman/aerial/services/haro/internal/tools"
 )
 
-const errDomain = "haro.server"
+const (
+	errDomain               = "haro.server"
+	restateServicesCacheTTL = 30 * time.Second
+	dispatchSessionPrefix   = "DispatchSession-"
+)
 
 type cacheEntry struct {
 	expiresAt time.Time
 	resp      *model.SchedulesResponse
+}
+
+type restateServicesResponse struct {
+	Services []struct {
+		Name string `json:"name"`
+	} `json:"services"`
 }
 
 // Server serves the haro MCP endpoint and schedule inspection HTTP routes.
@@ -59,9 +72,16 @@ type Server struct {
 	opts           *mcp.StreamableHTTPOptions
 	streamHandler  http.Handler
 	auth           *k8sauth.Authenticator
+	adminClient    *http.Client
 	schedulesCache struct {
 		mu      sync.Mutex
 		entries map[string]cacheEntry
+	}
+	restateServicesCache struct {
+		mu        sync.Mutex
+		services  map[string]struct{}
+		available []string
+		expiresAt time.Time
 	}
 }
 
@@ -113,11 +133,12 @@ func NewServer(handler *tools.ToolHandler, dispatcher ...dispatch.PromptDispatch
 	}
 
 	s := &Server{
-		handler:    handler,
-		dispatcher: disp,
-		mcpServer:  mcpServer,
-		opts:       opts,
-		auth:       auth,
+		handler:     handler,
+		dispatcher:  disp,
+		mcpServer:   mcpServer,
+		opts:        opts,
+		auth:        auth,
+		adminClient: &http.Client{Timeout: 5 * time.Second},
 	}
 	s.schedulesCache.entries = make(map[string]cacheEntry)
 	s.registerTools()
@@ -149,6 +170,119 @@ func (s *Server) authorizeScheduleVerb(ctx context.Context, verb, agent string) 
 	return s.auth.Authorize(ctx, caller, "schedules", verb, agent)
 }
 
+// validateTargetAgent normalizes agentName (falling back to Cfg.AgentName then
+// agent.Default), rejects names containing characters outside [a-z0-9_-], and
+// verifies that the corresponding DispatchSession service is registered in
+// Restate Admin. It fails closed when Restate Admin returns 200 OK without the
+// expected service, and fails open when RestateAdminURL is empty or on
+// transient network/non-200 errors.
+func (s *Server) validateTargetAgent(ctx context.Context, agentName string) (string, error) {
+	clean := agentpkg.Clean(agentName)
+	if clean == "" && s.handler != nil && s.handler.Cfg != nil {
+		clean = agentpkg.Clean(s.handler.Cfg.AgentName)
+	}
+	if clean == "" {
+		clean = agentpkg.Default
+	}
+	if agentpkg.Normalize(clean) != clean {
+		return "", oops.In(errDomain).Errorf("invalid target agent %q: must contain only [a-z0-9_-]", clean)
+	}
+
+	if s.handler == nil || s.handler.Cfg == nil {
+		return clean, nil
+	}
+	adminURL := strings.TrimRight(strings.TrimSpace(s.handler.Cfg.RestateAdminURL), "/")
+	if adminURL == "" {
+		return clean, nil
+	}
+
+	expectedSvc := eriwire.DispatchSessionServiceName(clean)
+
+	services, available, ok := s.getRestateServices(ctx, adminURL)
+	if !ok {
+		return clean, nil
+	}
+	if _, found := services[expectedSvc]; found {
+		return clean, nil
+	}
+
+	availStr := "none"
+	if len(available) > 0 {
+		availStr = strings.Join(available, ", ")
+	}
+	return "", oops.In(errDomain).Errorf("invalid target agent %q: Restate service %q is not registered (available agents: %s)", clean, expectedSvc, availStr)
+}
+
+func (s *Server) getRestateServices(ctx context.Context, adminURL string) (map[string]struct{}, []string, bool) {
+	now := time.Now()
+	s.restateServicesCache.mu.Lock()
+	if s.restateServicesCache.services != nil && now.Before(s.restateServicesCache.expiresAt) {
+		services := s.restateServicesCache.services
+		available := s.restateServicesCache.available
+		s.restateServicesCache.mu.Unlock()
+		return services, available, true
+	}
+	s.restateServicesCache.mu.Unlock()
+
+	client := s.adminClient
+	if client == nil {
+		client = &http.Client{Timeout: 5 * time.Second}
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, adminURL+"/services", http.NoBody)
+	if err != nil {
+		log.Printf("[Haro] warning: failed to build restate services request: %v", err)
+		return nil, nil, false
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		log.Printf("[Haro] warning: failed to query restate admin services: %v", err)
+		return nil, nil, false
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		log.Printf("[Haro] warning: restate admin /services returned HTTP %d; skipping agent validation", resp.StatusCode)
+		return nil, nil, false
+	}
+
+	var parsed restateServicesResponse
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		log.Printf("[Haro] warning: failed to decode restate admin /services response: %v", err)
+		return nil, nil, false
+	}
+
+	services := make(map[string]struct{}, len(parsed.Services))
+	availSet := make(map[string]struct{})
+	for _, svc := range parsed.Services {
+		name := strings.TrimSpace(svc.Name)
+		if name == "" {
+			continue
+		}
+		services[name] = struct{}{}
+		if name == "DispatchSession" {
+			availSet[agentpkg.Default] = struct{}{}
+		} else if suffix, ok := strings.CutPrefix(name, dispatchSessionPrefix); ok && suffix != "" {
+			availSet[suffix] = struct{}{}
+		}
+	}
+
+	available := make([]string, 0, len(availSet))
+	for name := range availSet {
+		available = append(available, name)
+	}
+	sort.Strings(available)
+
+	s.restateServicesCache.mu.Lock()
+	s.restateServicesCache.services = services
+	s.restateServicesCache.available = available
+	s.restateServicesCache.expiresAt = time.Now().Add(restateServicesCacheTTL)
+	s.restateServicesCache.mu.Unlock()
+
+	return services, available, true
+}
+
 func (s *Server) registerTools() {
 	s.registerScheduleCreationTools()
 	s.registerScheduleUpdateTools()
@@ -166,7 +300,11 @@ func (s *Server) registerScheduleCreationTools() {
 		if err != nil {
 			return nil, tools.ScheduleRecurringOutput{}, err
 		}
-		args.Agent = resolved
+		validated, valErr := s.validateTargetAgent(ctx, resolved)
+		if valErr != nil {
+			return nil, tools.ScheduleRecurringOutput{}, valErr
+		}
+		args.Agent = validated
 		out, err := s.handler.ScheduleRecurring(ctx, args)
 		if err == nil {
 			s.InvalidateSchedulesCache()
@@ -182,7 +320,11 @@ func (s *Server) registerScheduleCreationTools() {
 		if authErr != nil {
 			return nil, tools.ScheduleOnceOutput{}, authErr
 		}
-		args.Agent = targetAgent
+		validated, valErr := s.validateTargetAgent(ctx, targetAgent)
+		if valErr != nil {
+			return nil, tools.ScheduleOnceOutput{}, valErr
+		}
+		args.Agent = validated
 		res, opErr := s.handler.ScheduleOnce(ctx, args)
 		if opErr != nil {
 			return nil, tools.ScheduleOnceOutput{}, opErr
@@ -199,7 +341,11 @@ func (s *Server) registerScheduleCreationTools() {
 		if err != nil {
 			return nil, nil, err
 		}
-		args.Agent = resolved
+		validated, valErr := s.validateTargetAgent(ctx, resolved)
+		if valErr != nil {
+			return nil, nil, valErr
+		}
+		args.Agent = validated
 		res, err := tools.HandleScheduleHeartbeat(ctx, s.handler.DB, s.handler.Timezone, args.ToMap(), s.handler.RestateIngressURL())
 		if err == nil {
 			s.InvalidateSchedulesCache()
@@ -317,7 +463,11 @@ func (s *Server) registerEventTools() {
 		if err != nil {
 			return nil, nil, err
 		}
-		args.Agent = resolved
+		validated, valErr := s.validateTargetAgent(ctx, resolved)
+		if valErr != nil {
+			return nil, nil, valErr
+		}
+		args.Agent = validated
 		var extraSources []string
 		if s.handler != nil && s.handler.Cfg != nil {
 			extraSources = s.handler.Cfg.ExtraEventSources

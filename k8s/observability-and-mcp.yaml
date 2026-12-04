@@ -125,7 +125,6 @@ data:
     port: "8080"
     vikunja_url: "http://docket-store.default.svc.cluster.local:3456"
     default_project_id: 1
-    database_url: "postgres://aerial:postgres@postgres:5432/docket?sslmode=disable"
     ollama:
       base_url: "http://senses.default.svc.cluster.local:8880"
       model: "bge-small-en-v1.5"
@@ -3103,6 +3102,11 @@ spec:
               value: /config/config.yaml
             - name: POSTGRES_URL
               value: postgres://docket_mcp@postgres-19-rw:5432/docket?sslmode=verify-full&sslcert=/var/run/secrets/pg-tls/tls.crt&sslkey=/var/run/secrets/pg-tls/tls.key&sslrootcert=/var/run/secrets/pg-tls/ca.crt
+            - name: VIKUNJA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: VIKUNJA_PASSWORD
+                  name: docket-mcp-secret
           image: ghcr.io/azylman/aerial-docket-mcp:${TAG_AERIAL_DOCKET_MCP:=latest}
           name: docket-mcp
           ports:
