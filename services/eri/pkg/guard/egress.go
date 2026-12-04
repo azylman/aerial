@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -120,9 +121,9 @@ func collectJSONStrings(v any, out []string, depth int) []string {
 	return out
 }
 
-// EgressScanURL is eri-restate's loopback-only egress scan endpoint, reachable from agent turns
-// running in the same pod.
-const EgressScanURL = "http://127.0.0.1:4028/internal/guard/egress-scan"
+// EgressScanURL is the default cluster egress-proxy scan endpoint, reachable from pods labeled
+// aerial.io/egress-proxy-client: "true".
+const EgressScanURL = "http://egress-proxy.default.svc.cluster.local:4029/internal/guard/egress-scan"
 
 // egressScanTimeout bounds one scan so a stalled endpoint fails the MCP call closed quickly.
 const egressScanTimeout = 2 * time.Second
@@ -142,9 +143,14 @@ type HTTPEgressScanner struct {
 	Client *http.Client
 }
 
-// NewHTTPEgressScanner returns the production scanner targeting EgressScanURL with a 2s timeout.
+// NewHTTPEgressScanner returns the production scanner targeting EgressScanURL (or
+// AERIAL_EGRESS_PROXY_URL + "/internal/guard/egress-scan" when set) with a 2s timeout.
 func NewHTTPEgressScanner() *HTTPEgressScanner {
-	return &HTTPEgressScanner{URL: EgressScanURL, Client: &http.Client{Timeout: egressScanTimeout}}
+	u := EgressScanURL
+	if base := strings.TrimRight(strings.TrimSpace(os.Getenv("AERIAL_EGRESS_PROXY_URL")), "/"); base != "" {
+		u = base + "/internal/guard/egress-scan"
+	}
+	return &HTTPEgressScanner{URL: u, Client: &http.Client{Timeout: egressScanTimeout}}
 }
 
 // Scan posts req to the endpoint and decodes the result.

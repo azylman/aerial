@@ -1,10 +1,14 @@
 package delivery
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -341,10 +345,55 @@ func sendChunkedDiscordMessages(s *discordgo.Session, channelID string, chunks [
 	return nil
 }
 
+const (
+	remoteRedactTimeout     = 2 * time.Second
+	maxRedactResponseBytes  = 32 << 20
+	redactUnavailableNotice = "[REDACTED: redaction service unavailable]"
+)
+
+var remoteRedactClient = &http.Client{Timeout: remoteRedactTimeout}
+
+type redactPayload struct {
+	Text string `json:"text"`
+}
+
+func redactRemote(endpoint, text string) string {
+	body, err := json.Marshal(redactPayload{Text: text})
+	if err != nil {
+		log.Printf("[Delivery] Warning: failed to encode remote redaction request: %v", err)
+		return redactUnavailableNotice
+	}
+	resp, err := remoteRedactClient.Post(endpoint, "application/json", bytes.NewReader(body)) //nolint:noctx // RedactOutbound is a synchronous string transformer bounded by remoteRedactTimeout
+	if err != nil {
+		log.Printf("[Delivery] Warning: remote redaction request failed: %v", err)
+		return redactUnavailableNotice
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		log.Printf("[Delivery] Warning: remote redaction returned HTTP %d", resp.StatusCode)
+		return redactUnavailableNotice
+	}
+	var out redactPayload
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxRedactResponseBytes)).Decode(&out); err != nil {
+		log.Printf("[Delivery] Warning: failed to decode remote redaction response: %v", err)
+		return redactUnavailableNotice
+	}
+	return out.Text
+}
+
 // RedactOutbound is eri's single outbound Discord redaction checkpoint. Every write of
 // user-visible text to Discord (message sends and edits, interaction responses, thread
 // titles) passes through it; internal surfaces do not redact.
+// When AERIAL_EGRESS_PROXY_URL is set, redaction delegates to the shared egress-proxy
+// and fails closed if the service is unreachable or returns an error. When unset,
+// it falls back to local sanitizer.SanitizeString (used by stateless Deployment/eri).
 func RedactOutbound(text string) string {
+	if text == "" {
+		return ""
+	}
+	if base := strings.TrimRight(strings.TrimSpace(os.Getenv("AERIAL_EGRESS_PROXY_URL")), "/"); base != "" {
+		return redactRemote(base+"/internal/guard/redact", text)
+	}
 	return sanitizer.SanitizeString(text)
 }
 
