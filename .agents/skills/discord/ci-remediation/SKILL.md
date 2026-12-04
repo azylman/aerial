@@ -51,12 +51,12 @@ Distinguish deterministic CI checks (authoritative) from `roborev` AI reviews (a
      "$GITHUB_API/repos/<owner>/<repo>/pulls?state=open&per_page=100" \
      | jq '[.[] | select(.draft == false) | {number, node_id, head_sha: .head.sha, auto_merge_method: (.auto_merge.merge_method // null), title}]'
    ```
-3. **Convert each saved non-target PR to draft** via GraphQL `convertPullRequestToDraft` (REST `PATCH /pulls/<n>` cannot convert an open PR to draft) and verify `.errors == null`:
+3. **Convert each saved non-target PR to draft** via GraphQL `convertPullRequestToDraft` (REST `PATCH /pulls/<n>` cannot convert an open PR to draft) and verify both no `.errors` and `isDraft == true`:
    ```bash
    payload=$(jq -n --arg id "$NODE_ID" \
      '{"query":"mutation($id: ID!) { convertPullRequestToDraft(input: {pullRequestId: $id}) { pullRequest { number isDraft } } }","variables":{"id":$id}}')
-   curl -sS -H "Content-Type: application/json" -X POST "$GITHUB_API/graphql" -d "$payload" \
-     | jq -e '(.errors // []) | length == 0'
+   curl -fsS -H "Content-Type: application/json" -X POST "$GITHUB_API/graphql" -d "$payload" \
+     | jq -e '(.errors // []) == [] and .data.convertPullRequestToDraft.pullRequest.isDraft == true'
    ```
 4. **Cancel competing CI runs on non-target PRs** so they release self-hosted runners immediately. Query `event=pull_request` runs by active status (`queued` and `in_progress`, `per_page=100`, paginating if `total_count > 100`), match runs to saved non-target PRs by `head_sha` (never cancel an unmatched run, and do not rely solely on `.pull_requests` which can be empty on fork PRs), and record the cancelled run IDs alongside each PR's `head_sha` for restoration:
    ```bash
@@ -80,14 +80,14 @@ Distinguish deterministic CI checks (authoritative) from `roborev` AI reviews (a
      ```bash
      payload=$(jq -n --arg id "$NODE_ID" \
        '{"query":"mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { number isDraft } } }","variables":{"id":$id}}')
-     curl -sS -H "Content-Type: application/json" -X POST "$GITHUB_API/graphql" -d "$payload" \
-       | jq -e '(.errors // []) | length == 0'
+     curl -fsS -H "Content-Type: application/json" -X POST "$GITHUB_API/graphql" -d "$payload" \
+       | jq -e '(.errors // []) == [] and .data.markPullRequestReadyForReview.pullRequest.isDraft == false'
 
      # Only if the PR had auto_merge enabled before drafting:
      payload=$(jq -n --arg id "$NODE_ID" --arg method "$AUTO_MERGE_METHOD" \
        '{"query":"mutation($id: ID!, $method: PullRequestMergeMethod!) { enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: $method}) { pullRequest { number autoMergeRequest { mergeMethod } } } }","variables":{"id":$id,"method":$method}}')
-     curl -sS -H "Content-Type: application/json" -X POST "$GITHUB_API/graphql" -d "$payload" \
-       | jq -e '(.errors // []) | length == 0'
+     curl -fsS -H "Content-Type: application/json" -X POST "$GITHUB_API/graphql" -d "$payload" \
+       | jq -e '(.errors // []) == [] and (.data.enablePullRequestAutoMerge.pullRequest.autoMergeRequest != null)'
      ```
    - Marking a PR ready does not trigger default `pull_request` workflows (which omit `ready_for_review`), and cancelled runs leave `CI Gate` failed. Rerun each saved cancelled run whose `head_sha` is still the PR's current head SHA (cancellation-induced failures on these PRs are expected and need no code remediation):
      ```bash
