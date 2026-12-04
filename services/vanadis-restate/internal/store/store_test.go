@@ -43,23 +43,6 @@ func TestRepoMatchCandidates(t *testing.T) {
 	}
 }
 
-func TestCapChunkEffort(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name, effort, want string
-	}{
-		{name: "invalid clamps to medium", effort: "invalid", want: "medium"},
-		{name: "empty clamps to medium", effort: "", want: "medium"},
-		{name: "valid kept", effort: "low", want: "low"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, CapChunkEffort(tc.effort), "CapChunkEffort(%q)", tc.effort)
-		})
-	}
-}
-
 // cgBuildSelect reads builds with the production column list.
 const cgBuildSelect = `SELECT ` + BuildColumns + ` FROM vanadis_builds WHERE id = $1`
 
@@ -153,6 +136,7 @@ func TestScanChunks(t *testing.T) {
 		HeadSHA: "h", CIChecks: map[string]string{"lint": "passed"}, RolloutState: &prwire.PRRolloutState{ExpectedJobs: []string{"eri"}},
 	}
 	bare := model.VanadisChunk{ID: "c2", BuildID: "b1", ChunkIndex: 1, Mode: "pr", Repo: "aerial", Title: "T2", Instructions: "I2", Status: "pending"}
+	invalidEffort := model.VanadisChunk{ID: "c3", BuildID: "b1", ChunkIndex: 2, Mode: "pr", Repo: "aerial", Title: "T3", Instructions: "I3", Effort: "bogus", Status: "pending"}
 	boom := model.VanadisChunk{ID: "c1", BuildID: "b1", Banner: "boom"}
 	empty := []string{}
 	// Effort is capped to medium, empty arrays decode as empty non-nil, the
@@ -167,6 +151,11 @@ func TestScanChunks(t *testing.T) {
 		ID: "c2", BuildID: "b1", ChunkIndex: 1, Mode: "pr", Repo: "aerial", Title: "T2", Instructions: "I2", Effort: "medium", Status: "pending",
 		TargetFiles: empty, TargetSymbols: empty, AcceptanceCriteria: empty, DependsOn: empty, CreatedAt: now, UpdatedAt: now,
 	}
+	// Invalid stored effort falls back to medium via NormalizeChunkEffort.
+	decodedInvalidEffort := model.VanadisChunk{
+		ID: "c3", BuildID: "b1", ChunkIndex: 2, Mode: "pr", Repo: "aerial", Title: "T3", Instructions: "I3", Effort: "medium", Status: "pending",
+		TargetFiles: empty, TargetSymbols: empty, AcceptanceCriteria: empty, DependsOn: empty, CreatedAt: now, UpdatedAt: now,
+	}
 	tests := []struct {
 		name     string
 		chunks   []model.VanadisChunk
@@ -176,9 +165,9 @@ func TestScanChunks(t *testing.T) {
 	}{
 		{
 			name:     "mixed rows decode",
-			chunks:   []model.VanadisChunk{withTimes, bare},
+			chunks:   []model.VanadisChunk{withTimes, bare, invalidEffort},
 			sabotage: cgStampChunksSQL + `; UPDATE vanadis_chunks SET ci_checks = 'null' WHERE id = 'c2'`,
-			want:     []model.VanadisChunk{decodedTimes, decodedBare},
+			want:     []model.VanadisChunk{decodedTimes, decodedBare, decodedInvalidEffort},
 		},
 		{name: "scan error", chunks: []model.VanadisChunk{withTimes}, sabotage: breakChunkScanSQL, wantErr: "failed to scan vanadis chunk: "},
 		{name: "rows error", chunks: []model.VanadisChunk{boom}, sabotage: failChunkRowsSQL, wantErr: "error iterating vanadis chunks: "},

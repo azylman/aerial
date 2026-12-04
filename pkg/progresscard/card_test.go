@@ -287,9 +287,9 @@ func TestStepUnmarshalJSON(t *testing.T) {
 		wantErr  bool
 	}{
 		{
-			name:     "legacy string decodes as StageDone",
-			raw:      `"Inspect schema"`,
-			wantStep: Step{Stage: StageDone, Label: "Inspect schema"},
+			name:    "legacy string rejected",
+			raw:     `"Inspect schema"`,
+			wantErr: true,
 		},
 		{
 			name:     "structured object decodes all fields",

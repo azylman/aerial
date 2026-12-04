@@ -96,8 +96,8 @@ func SanitizePrepSteps(steps []progresscard.Step) []progresscard.Step {
 	return out
 }
 
-// UnmarshalPrepSteps decodes a JSONB prep_steps array of either []progresscard.Step
-// or legacy []string, returning nil for empty, null, or invalid payloads.
+// UnmarshalPrepSteps decodes a JSONB prep_steps array of structured
+// progresscard.Step objects, returning nil for empty, null, or invalid payloads.
 func UnmarshalPrepSteps(raw []byte) []progresscard.Step {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" || trimmed == "null" || trimmed == "[]" {

@@ -118,7 +118,11 @@ func (f *Flow) LookupBuildChunk(ctx context.Context, buildID, chunkID string) (*
 	for _, c := range chunks {
 		if c.ID == chunkID {
 			chunk = c
-			chunk.Effort = store.CapChunkEffort(c.Effort)
+			if eff, effErr := buildplan.NormalizeChunkEffort(c.Effort); effErr == nil {
+				chunk.Effort = eff
+			} else {
+				chunk.Effort = effortMedium
+			}
 			break
 		}
 	}
@@ -144,6 +148,10 @@ func (f *Flow) DispatchChunkRemediationForChunk(ctx context.Context, bld *model.
 		buildID = strings.TrimSpace(bld.ID)
 		cardKey = executor.ResolveBuildCardKey(*bld)
 	}
+	effort, err := buildplan.NormalizeChunkEffort(chunk.Effort)
+	if err != nil {
+		effort = effortMedium
+	}
 	return f.Exec.DispatchChunkRemediation(ctx, eriwire.BrainDispatchRequest{
 		ID:             dispatchID,
 		Agent:          agent,
@@ -154,7 +162,7 @@ func (f *Flow) DispatchChunkRemediationForChunk(ctx context.Context, bld *model.
 		VanadisBuildID: buildID,
 		CardKey:        cardKey,
 		Prompt:         prompt,
-		Effort:         store.CapChunkEffort(chunk.Effort),
+		Effort:         effort,
 		SkipIfActive:   skip,
 	})
 }
@@ -1197,7 +1205,6 @@ func (f *Flow) ResumeActionChunk(ctx context.Context, bld *model.VanadisBuild, c
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "format chunk prompt")
 	}
-	chunk.Effort = store.CapChunkEffort(chunk.Effort)
 	// eri dedupes by dispatch ID, so never skip: a dropped resume would stall the chunk.
 	if err := f.DispatchChunkRemediationForChunk(ctx, bld, chunk, store.ActionResumeDispatchID(chunk, k), executor.FormatActionResumePrompt(chunk, chunkPrompt, k, store.MaxActionResumes), false); err != nil {
 		return err
@@ -1217,7 +1224,6 @@ func (f *Flow) ResumeNoPRChunk(ctx context.Context, bld *model.VanadisBuild, chu
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "format chunk prompt")
 	}
-	chunk.Effort = store.CapChunkEffort(chunk.Effort)
 	// eri dedupes by dispatch ID, so never skip: a dropped resume would stall the chunk.
 	if err := f.DispatchChunkRemediationForChunk(ctx, bld, chunk, NoPRResumeDispatchID(chunk), executor.FormatNoPRResumePrompt(chunk, chunkPrompt), false); err != nil {
 		return err
