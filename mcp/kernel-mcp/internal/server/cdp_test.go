@@ -125,7 +125,14 @@ type fakeCDPServer struct {
 	lastEvalContextID int
 	lastNavEntryID    int
 	lastMouseEvent    fakeCDPParams
+	keyEvents         []fakeCDPParams
 	dynamicTargets    []TargetInfo
+}
+
+func (s *fakeCDPServer) getKeyEvents() []fakeCDPParams {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	return slices.Clone(s.keyEvents)
 }
 
 func (s *fakeCDPServer) getLastMouseEvent() fakeCDPParams {
@@ -200,17 +207,21 @@ type fakeCDPReq struct {
 
 // fakeCDPParams is the union of the request params the fake keys on.
 type fakeCDPParams struct {
-	TargetID   string `json:"targetId"`
-	SessionID  string `json:"sessionId"`
-	Type       string `json:"type"`
-	Expression string `json:"expression"`
-	Format     string `json:"format"`
-	ContextID  int    `json:"contextId"`
-	EntryID    int    `json:"entryId"`
-	X          int    `json:"x"`
-	Y          int    `json:"y"`
-	DeltaX     int    `json:"deltaX"`
-	DeltaY     int    `json:"deltaY"`
+	TargetID              string `json:"targetId"`
+	SessionID             string `json:"sessionId"`
+	Type                  string `json:"type"`
+	Expression            string `json:"expression"`
+	Format                string `json:"format"`
+	ContextID             int    `json:"contextId"`
+	EntryID               int    `json:"entryId"`
+	X                     int    `json:"x"`
+	Y                     int    `json:"y"`
+	DeltaX                int    `json:"deltaX"`
+	DeltaY                int    `json:"deltaY"`
+	Key                   string `json:"key"`
+	Code                  string `json:"code"`
+	Modifiers             int    `json:"modifiers"`
+	WindowsVirtualKeyCode int    `json:"windowsVirtualKeyCode"`
 }
 
 func (s *fakeCDPServer) write(ws *websocket.Conn, msg any) {
@@ -221,6 +232,14 @@ func (s *fakeCDPServer) write(ws *websocket.Conn, msg any) {
 		// connection closure is expected during teardown and safely ignored.
 		return
 	}
+}
+
+func (s *fakeCDPServer) lookupFault(method, typ string) (fakeCDPFault, bool) {
+	if fault, ok := s.opts.faults[method+"/"+typ]; ok {
+		return fault, true
+	}
+	fault, ok := s.opts.faults[method]
+	return fault, ok
 }
 
 // reply returns the reply for req, or nil when the request gets no reply.
@@ -241,11 +260,7 @@ func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 		default:
 		}
 	}
-	fault, ok := s.opts.faults[req.Method+"/"+p.Type]
-	if !ok {
-		fault, ok = s.opts.faults[req.Method]
-	}
-	if ok {
+	if fault, ok := s.lookupFault(req.Method, p.Type); ok {
 		return map[string]any{"id": req.ID, "error": map[string]any{"code": fault.code, "message": fault.msg}}
 	}
 	switch req.Method {
@@ -286,6 +301,10 @@ func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 		s.wsMu.Unlock()
 	case "Input.dispatchMouseEvent":
 		s.handleFakeMouseEvent(p)
+	case "Input.dispatchKeyEvent":
+		s.wsMu.Lock()
+		s.keyEvents = append(s.keyEvents, p)
+		s.wsMu.Unlock()
 	}
 	return map[string]any{"id": req.ID, "result": map[string]any{}}
 }
@@ -522,6 +541,35 @@ func TestCDPClient_InsertText(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, client, ctx := startCDPClient(t, tc.opts)
 			checkCDPErr(t, "InsertText", client.InsertText(ctx, "hello there"), tc.wantErr)
+		})
+	}
+}
+
+func TestCDPClient_ClearFocusedInput(t *testing.T) {
+	tests := []struct {
+		name    string
+		opts    fakeCDPOptions
+		wantErr string
+	}{
+		{"select all and backspace succeeds", fakeCDPOptions{}, ""},
+		{"keyDown error", fakeCDPFailOn("Input.dispatchKeyEvent/keyDown"), "selectAll keyDown: cdp error -32000"},
+		{"keyUp error", fakeCDPFailOn("Input.dispatchKeyEvent/keyUp"), "selectAll keyUp: cdp error -32000"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server, client, ctx := startCDPClient(t, tc.opts)
+			checkCDPErr(t, "ClearFocusedInput", client.ClearFocusedInput(ctx), tc.wantErr)
+			if tc.wantErr != "" {
+				return
+			}
+			events := server.getKeyEvents()
+			require.Len(t, events, 4, "key events count")
+			require.Equal(t, "keyDown", events[0].Type)
+			require.Equal(t, "a", events[0].Key)
+			require.Equal(t, 2, events[0].Modifiers)
+			require.Equal(t, "Backspace", events[2].Key)
+			require.Equal(t, "keyUp", events[3].Type)
 		})
 	}
 }
