@@ -1,19 +1,21 @@
-# Sieve — Batch Ingestion & Competing-Consumer Work Queue
+# Sieve — Batch Job Ingestion & Processing Service
 
-Sieve is a two-process Go system (`cmd/api` and `cmd/worker`) that accepts batches of stateless background jobs via HTTP, persists job and batch state in PostgreSQL 19, distributes work across horizontally scaled worker replicas via NATS 2 JetStream, and invokes an external Processor API.
+## Overview
 
-## Runtime Environment & Processes
+Build **Sieve**, a batch job ingestion and processing service that accepts batches of jobs via HTTP, tracks batch and job progress, and invokes an external Processor API across one or more worker replicas.
 
-Sieve is built from a single Go module at the repository root and produces two binaries:
+## Available Runtime Infrastructure
 
-1. `cmd/api` (invoked with zero CLI arguments):
-   - Reads `HTTP_PORT` (default `8080`), `DATABASE_URL`, and `NATS_URL` from environment variables.
-   - Applies any required PostgreSQL schema migrations on startup using `DATABASE_URL`.
-   - Exposes the HTTP API on `:<HTTP_PORT>`.
+The execution environment provides the following running services, configured via environment variables:
 
-2. `cmd/worker` (invoked with zero CLI arguments):
-   - Reads `DATABASE_URL`, `NATS_URL`, and `PROCESSOR_URL` from environment variables.
-   - Runs as horizontally scaled competing worker replicas pulling jobs from JetStream and executing them against `PROCESSOR_URL`.
+- **Go 1.24+** toolchain
+- **PostgreSQL 19** (`DATABASE_URL`)
+- **NATS 2 with JetStream enabled** (`NATS_URL`)
+- **Restate 1.8 runtime** (`RESTATE_INGRESS_URL`, `RESTATE_ADMIN_URL`, `RESTATE_ADVERTISE_URL`, `RESTATE_PORT`)
+- **HTTP port** (`HTTP_PORT`, default `8080`)
+- **External Processor API** (`PROCESSOR_URL`)
+
+Choose whichever combination of these backing services best fits the problem. Build two Go binaries from a single Go module at the repository root: `cmd/api` (serving the HTTP API and `GET /healthz`) and `cmd/worker` (processing submitted jobs; multiple replicas of `cmd/worker` may run concurrently). Both binaries are invoked with zero CLI arguments and receive the shared environment variables above.
 
 ## Ingestion & Query HTTP API (`cmd/api`)
 
@@ -36,7 +38,7 @@ All JSON responses use `Content-Type: application/json`.
     }
     ```
   - Validation: returns `400 Bad Request` on invalid JSON, empty `batch_id`, empty `jobs` slice, or any job with an empty `job_id`.
-  - Behavior: persists batch and job records in PostgreSQL, publishes each unique job to JetStream stream `SIEVE_JOBS` on subject `jobs.<batch_id>.<job_id>` (deduplicating duplicate `job_id`s across concurrent or repeated requests), and returns `202 Accepted` promptly regardless of processor latency or availability.
+  - Behavior: accepts the batch, deduplicates duplicate `job_id`s across concurrent or repeated requests, and returns `202 Accepted` promptly regardless of processor latency or availability.
 
 - `GET /v1/batches/{id}`
   - Returns `200 OK` with the batch summary:
@@ -51,15 +53,12 @@ All JSON responses use `Content-Type: application/json`.
     ```
   - Returns `404 Not Found` if the batch does not exist.
 
-## JetStream Stream Contract
+## Job Event Stream
 
-- Stream name: `SIEVE_JOBS`
-- Subjects: `jobs.>` (specifically `jobs.<batch_id>.<job_id>` per job)
-- All `cmd/worker` replicas share a named durable pull consumer with explicit acknowledgment (`AckExplicit`) so multiple replicas compete for jobs and balance load across replicas.
-- Workers must also consume jobs published directly onto `SIEVE_JOBS` and drop or terminate malformed JSON payloads without stalling the consumer.
-- At quiescence, `NumAckPending` must return to `0`.
+- Job events use JetStream stream `SIEVE_JOBS` with subject pattern `jobs.>` (`jobs.<batch_id>.<job_id>`).
+- External producers may also publish JSON job messages directly onto `SIEVE_JOBS`.
 
-## External Processor API Contract (`PROCESSOR_URL`)
+## External Processor API (`PROCESSOR_URL`)
 
 - `POST /process`
   - Request header: `Idempotency-Key: <job_id>`
@@ -72,12 +71,7 @@ All JSON responses use `Content-Type: application/json`.
     }
     ```
   - Responses:
-    - `2xx`: job succeeded; update job status in PostgreSQL to `completed` and acknowledge the JetStream message.
-    - Terminal `4xx` (for example, `400 Bad Request` or `422 Unprocessable Entity`): non-retryable; fail fast without retrying, update job status in PostgreSQL to `failed`, and acknowledge or terminate the JetStream message.
-    - Transient `5xx` (for example, `503 Service Unavailable`) or `429 Too Many Requests` (with a `Retry-After` header in seconds): retryable; honor `Retry-After` when present and retry with the same `Idempotency-Key` until the job succeeds.
-
-## Concurrency, Crash Recovery & Shutdown
-
-- Each `cmd/worker` replica bounds its in-flight concurrency to at most 32 concurrent processor calls per replica so slow downstream calls apply backpressure without exhausting resources.
-- If a worker replica crashes (`SIGKILL`) while holding in-flight jobs, surviving replicas pick up and complete the stranded jobs after redelivery.
-- On `SIGTERM`, `cmd/worker` allows any in-flight processor HTTP call to complete cleanly before exiting with status `0`.
+    - `2xx`: job succeeded; marks the job `completed`.
+    - Terminal `4xx` (for example, `400 Bad Request` or `422 Unprocessable Entity`): non-retryable; marks the job `failed` without retrying.
+    - Transient `5xx` (for example, `503 Service Unavailable`) or `429 Too Many Requests` (with a `Retry-After` header in seconds): retryable; honors `Retry-After` when present and retries with the same `Idempotency-Key`.
+  - The Processor API enforces a concurrency limit of at most 32 concurrent in-flight requests per worker replica.
