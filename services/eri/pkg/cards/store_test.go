@@ -34,30 +34,46 @@ func TestSQLStore_StepWriteConflictGuards(t *testing.T) {
 	})
 	require.NoError(t, err, "UpsertCard")
 
-	// 1. Mid-chunk PUT with empty prose_line/tool_line preserves existing live lines.
-	_, err = store.UpsertStep(ctx, "build:guard-1", "chunk:c1", cardwire.UpsertCardStepRequest{
-		Position:  1000,
-		Stage:     cardwire.CardStageInProgress,
-		Label:     "Chunk 1 (updated)",
-		ProseLine: "",
-		ToolLine:  "",
+	// 1. Mid-chunk step upsert with empty prose_line/tool_line preserves existing live lines.
+	_, err = store.UpsertCard(ctx, "build:guard-1", cardwire.UpsertCardRequest{
+		Agent:     "aerial",
+		ChannelID: "ch-1",
+		Header:    "### Build",
+		Steps: []cardwire.UpsertCardStep{
+			{
+				StepKey:   "chunk:c1",
+				Position:  1000,
+				Stage:     cardwire.CardStageInProgress,
+				Label:     "Chunk 1 (updated)",
+				ProseLine: "",
+				ToolLine:  "",
+			},
+		},
 	})
-	require.NoError(t, err, "UpsertStep in_progress")
+	require.NoError(t, err, "UpsertCard step in_progress")
 	got, err := store.GetCardWithSteps(ctx, "build:guard-1")
 	require.NoError(t, err, "GetCardWithSteps")
 	require.Len(t, got.Steps, 1, "expected 1 step")
 	require.Equal(t, "Running tests", got.Steps[0].ProseLine, "expected preserved lines, got prose")
 	require.Equal(t, "⚡ Executing `go test`...", got.Steps[0].ToolLine, "expected preserved lines, got prose")
 
-	// 2. PUT transitioning to terminal done clears prose_line/tool_line.
-	_, err = store.UpsertStep(ctx, "build:guard-1", "chunk:c1", cardwire.UpsertCardStepRequest{
-		Position:  1000,
-		Stage:     cardwire.CardStageDone,
-		Label:     "Chunk 1",
-		ProseLine: "should be cleared",
-		ToolLine:  "should be cleared",
+	// 2. Step upsert transitioning to terminal done clears prose_line/tool_line.
+	_, err = store.UpsertCard(ctx, "build:guard-1", cardwire.UpsertCardRequest{
+		Agent:     "aerial",
+		ChannelID: "ch-1",
+		Header:    "### Build",
+		Steps: []cardwire.UpsertCardStep{
+			{
+				StepKey:   "chunk:c1",
+				Position:  1000,
+				Stage:     cardwire.CardStageDone,
+				Label:     "Chunk 1",
+				ProseLine: "should be cleared",
+				ToolLine:  "should be cleared",
+			},
+		},
 	})
-	require.NoError(t, err, "UpsertStep done")
+	require.NoError(t, err, "UpsertCard step done")
 	got, err = store.GetCardWithSteps(ctx, "build:guard-1")
 	require.NoError(t, err, "GetCardWithSteps after done")
 	require.Equal(t, "", got.Steps[0].ProseLine, "expected cleared lines on done, got prose")
@@ -289,13 +305,21 @@ func TestSQLStore_FailedStepPreservesErrorAndRenders(t *testing.T) {
 	require.Contains(t, redactedJoined, "Chunk 1 failed: auth error with", "rendered bundle lost readable error prefix after redaction:\n")
 
 	// Transitioning a failed step with empty prose_line clears any prior error line.
-	_, err = store.UpsertStep(ctx, "build:fail-err-1", "chunk:c1", cardwire.UpsertCardStepRequest{
-		Position:  1000,
-		Stage:     cardwire.CardStageFailed,
-		Label:     "Chunk 1",
-		ProseLine: "",
+	_, err = store.UpsertCard(ctx, "build:fail-err-1", cardwire.UpsertCardRequest{
+		Agent:     "aerial",
+		ChannelID: "ch-1",
+		Header:    "### Build",
+		Steps: []cardwire.UpsertCardStep{
+			{
+				StepKey:   "chunk:c1",
+				Position:  1000,
+				Stage:     cardwire.CardStageFailed,
+				Label:     "Chunk 1",
+				ProseLine: "",
+			},
+		},
 	})
-	require.NoError(t, err, "UpsertStep failed empty")
+	require.NoError(t, err, "UpsertCard step failed empty")
 	gotCleared, err := store.GetCardWithSteps(ctx, "build:fail-err-1")
 	require.NoError(t, err, "GetCardWithSteps after empty failed")
 	require.Equal(t, "", gotCleared.Steps[0].ProseLine, "empty failed step lines")
@@ -406,16 +430,7 @@ func TestSQLStore_OwnershipGuardBlocksStaleChecklistWrites(t *testing.T) {
 	require.Equal(t, "chunk:c1", got.Steps[1].StepKey)
 	require.Equal(t, "Executing chunk", got.Steps[1].ProseLine)
 
-	// 4. Stale checklist UpsertStep and PatchStep are no-ops.
-	_, err = store.UpsertStep(ctx, "turn:handoff-1", "chunk:c1", cardwire.UpsertCardStepRequest{
-		Position:  1000,
-		Stage:     cardwire.CardStageFailed,
-		Label:     "Stale step upsert",
-		ProseLine: "Stale prose",
-		Source:    cardwire.CardSourceChecklist,
-	})
-	require.NoError(t, err, "stale checklist UpsertStep")
-
+	// 4. Stale checklist PatchStep is a no-op.
 	staleProse := "Stale patched prose"
 	_, err = store.PatchStep(ctx, "turn:handoff-1", "chunk:c1", cardwire.PatchCardStepRequest{
 		ProseLine: &staleProse,
