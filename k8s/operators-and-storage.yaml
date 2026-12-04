@@ -722,6 +722,40 @@ spec:
   target:
     creationPolicy: Owner
 ---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: docket-vikunja-password-generator
+  namespace: default
+spec:
+  allowRepeat: true
+  digits: 16
+  length: 32
+  noUpper: true
+  secretKeys:
+    - VIKUNJA_PASSWORD
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: docket-mcp-secret
+  namespace: default
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: docket-vikunja-password-generator
+  refreshInterval: "0"
+  refreshPolicy: CreatedOnce
+  target:
+    creationPolicy: CreateOrMerge
+    deletionPolicy: Retain
+    immutable: true
+    name: docket-mcp-secret
+---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
