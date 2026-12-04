@@ -17,6 +17,7 @@ import (
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/synapse/internal/buildmeta"
 	"github.com/azylman/aerial/services/synapse/internal/github"
+	"github.com/azylman/aerial/services/synapse/internal/metrics"
 	"github.com/azylman/aerial/services/synapse/internal/model"
 )
 
@@ -315,6 +316,7 @@ func (s *RouterServer) processOwnedWorkflowRun(ctx context.Context, delivery str
 			}); err != nil {
 				return nil, err
 			}
+			metrics.RoboRevOverridesTotal.WithLabelValues(res.Repo).Inc()
 			return res, nil
 		}
 	}
