@@ -71,6 +71,8 @@ ensure_kubeconfig_readable() { if [ "$(id -u)" -ne 0 ] && [ -e "$KUBECONFIG" ] &
 
 if ! command -v k3s >/dev/null 2>&1; then
   echo "k3s not found. Installing single-node k3s..."; mkdir -p "$(dirname "$KUBECONFIG")"
+  kubelet_conf_dir="/var/lib/rancher/k3s/agent/etc/kubelet.conf.d"; kubelet_conf=$'apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\nserializeImagePulls: false\nmaxParallelImagePulls: 5\n'
+  if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then sudo install -d -m 0755 "$kubelet_conf_dir"; printf '%s' "$kubelet_conf" | sudo tee "$kubelet_conf_dir/10-parallel-pulls.conf" >/dev/null; else install -d -m 0755 "$kubelet_conf_dir"; printf '%s' "$kubelet_conf" > "$kubelet_conf_dir/10-parallel-pulls.conf"; fi
   curl -sfL "https://get.k3s.io" | sh -s - --disable traefik --write-kubeconfig "$KUBECONFIG" --write-kubeconfig-mode 600
   ensure_kubeconfig_readable
   echo "Waiting for k3s API server readiness..."; k3s_ready=0
