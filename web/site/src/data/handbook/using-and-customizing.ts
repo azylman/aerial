@@ -336,50 +336,57 @@ description: >-
     },
     {
       id: 'rrsi-skill-evolution',
-      title: 'Evolving Skills with RRSI',
+      title: 'Regularized Recursive Self-Improvement (RRSI)',
       summary:
-        'Benchmark, mutate, and promote higher-performing agent skills using Recursive Self-Improvement.',
+        'Benchmark, mutate, and promote higher-performing agent skills using Regularized Recursive Self-Improvement.',
       sections: [
         {
           id: 'rrsi-overview',
-          title: 'Recursive Self-Improvement (RRSI) Loop',
+          title: 'Regularized Recursive Self-Improvement (RRSI) Loop',
           lead: 'Aerial includes a built-in RRSI framework based on Google Research’s RRSI process.',
           paragraphs: [
-            'Manual prompt tuning rarely proves whether a skill edit helps across engines. Aerial’s RRSI loop evaluates candidate skill mutations against fixed benchmark suites before you merge them.',
-            'The `rrsi` CLI orchestrates each round: it proposes a targeted skill mutation, submits trials to `rrsi-evaluator` (which spawns isolated `rrsi-trial` Jobs), grades outputs, and records results in a JSONL ledger.',
+            'Manual prompt tuning rarely proves whether a skill edit helps across engines. Aerial’s RRSI loop evaluates candidate skill mutations against pluggable benchmark domains before you merge them.',
+            'The architecture splits the generic harness in `aerial` (`rrsi/` and `services/rrsi-evaluator/`) from pluggable, skill-grouped domains in `https://github.com/azylman/aerial-rrsi-domains` (`domains/<skill>/<domain>/` with an `rrsi.json` manifest).',
+            'Each round coordinates five explicit roles: the Proposer drafts a scoped skill edit, the Critic validates it against domain denylists and diff guards, the Evaluator (`http://rrsi-evaluator.aerial.svc.cluster.local:8080`) spawns isolated trial Jobs injecting `/opt/rrsi/rrsi-trial` into any OCI runner image, the History ledger records outcomes, and the Selector computes the multi-engine Pareto frontier.',
           ],
           steps: [
             'Fix a baseline directory containing control and treatment runs before round 1.',
+            'Shallow-clone `aerial-rrsi-domains` locally so `rrsi` can read `critic_denylist` from `rrsi.json`.',
             'Run each evolution round in an isolated action chunk so long matrices never time out.',
             'Inspect the updated Pareto frontier ledger after every completed round.',
           ],
         },
         {
           id: 'benchmark-matrices-and-rounds',
-          title: 'Running Multi-Round Benchmark Matrices',
-          lead: 'Execute `rrsi run-round` against a domain manifest and a dedicated baseline directory.',
+          title: 'Running Multi-Round Benchmark Matrices & Custom Images',
+          lead: 'Execute `rrsi run-round` against a domain manifest, a dedicated baseline directory, and operator-authorized OCI runner images.',
           paragraphs: [
-            'A domain manifest (`rrsi.json`) under `aerial-rrsi-domains` defines the task prompt, seed workspace, critic denylist, and deterministic verifier. You can test a candidate skill across multiple CLI engines in one round.',
-            'Point `-baseline-dir` at a dedicated symlink directory containing only fixed baseline runs. This prevents subsequent round outputs from polluting baseline comparisons.',
+            'A domain manifest (`rrsi.json`) under `domains/<skill>/<domain>/` in `aerial-rrsi-domains` defines the task spec, prompt, seed workspace, critic denylist, and deterministic verifier. You can test a candidate skill across multiple CLI engines in one round.',
+            'Bring-Your-Own-Image support lets `rrsi-evaluator` run trials on any operator-authorized OCI image by injecting `/usr/local/bin/rrsi-trial` into the runner container at `/opt/rrsi/rrsi-trial` via an init container. Effective image precedence is: per-run override (`-runner-image` / `runner_image`) > `--runner-image-<engine>` > `--runner-image` > `--trial-harness-image`. Because the shipped `rrsi-evaluator` manifest sets `--runner-image-<engine>` for `agy`, `claude`, `codex`, and `muse`, changing the default requires updating or removing those per-engine flags.',
+            'Per-run overrides are checked against an operator allowlist and rejected unless the image matches `--trial-harness-image`, `--runner-image`, a `--runner-image-<engine>` flag, or an entry in `--allowed-runner-images`. Point `-baseline-dir` at a dedicated symlink directory containing only fixed baseline runs so subsequent round outputs never pollute baseline comparisons.',
           ],
           codeSnippets: [
             {
               language: 'bash',
-              caption: 'Run one RRSI evolution round and inspect the frontier',
-              code: `rrsi run-round \\
+              caption: 'Clone domains for local critic checks, run one RRSI round, and inspect the frontier',
+              code: `rm -rf /tmp/rrsi-domains && git clone --depth 1 https://github.com/azylman/aerial-rrsi-domains.git /tmp/rrsi-domains
+
+rrsi run-round \\
   -evaluator-url http://rrsi-evaluator.aerial.svc.cluster.local:8080 \\
   -artifacts-dir /data/eval-artifacts \\
   -baseline-dir /data/eval-artifacts/suite-baseline \\
   -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl \\
   -domain system-design-resilience/pulse \\
-  -domains-dir /share/domains \\
+  -domains-dir /tmp/rrsi-domains \\
   -skill system-design-resilience \\
+  -engines claude,agy,codex,muse \\
   -run-prefix suite-r1 \\
-  -proposer-cmd "rrsi propose -engine claude -domains-dir /share/domains -domain system-design-resilience/pulse" \\
+  -proposer-cmd "rrsi propose -engine claude -domains-dir /tmp/rrsi-domains -domain system-design-resilience/pulse" \\
   -cleanup=true \\
   -timeout 1800
 
-rrsi frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl`,
+rrsi frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl -engines claude,agy,codex,muse
+rrsi summarize -dir /data/eval-artifacts/suite-baseline -format markdown`,
             },
           ],
           checkpoint:
@@ -388,14 +395,14 @@ rrsi frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl`,
         {
           id: 'pareto-frontier-and-promotion',
           title: 'Pareto Frontier Selection and Promotion',
-          lead: 'Promote only candidates that improve pass rate, latency, or token efficiency without regressions.',
+          lead: 'The Selector promotes only candidates that improve pass rate, latency, or token efficiency without regressions.',
           paragraphs: [
-            'The ledger tracks every candidate’s score, failure modes, and cost metrics. The `rrsi frontier` command computes the non-dominated Pareto frontier across all completed rounds.',
+            'The History ledger tracks every candidate’s score, failure modes, and cost metrics. The `rrsi frontier` command computes the non-dominated Pareto frontier across all completed rounds, while `rrsi summarize` formats per-engine pass rates and failure reasons.',
             'Review the diff of the winning candidate branch before opening a pull request. If a round fails mid-sweep, repair the failed round in place without discarding earlier rounds.',
           ],
           steps: [
-            'Run `rrsi frontier` to list all non-dominated skill candidates.',
-            'Run `rrsi summarize` to inspect per-engine pass rates and failure reasons.',
+            'Run `rrsi frontier -ledger <path>` to list all non-dominated skill candidates.',
+            'Run `rrsi summarize -dir <run-dir> -format markdown` to inspect per-engine pass rates and failure reasons.',
             'Verify that the winning mutation stays concise and preserves general applicability.',
             'Merge the promoted skill through a standard pull request so CI validates the change.',
           ],
