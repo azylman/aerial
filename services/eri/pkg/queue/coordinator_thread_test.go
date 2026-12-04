@@ -1364,3 +1364,56 @@ func TestThreadCoordinator_CancelWaitingWithRecordedHandoffFinalizesOnce(t *test
 	assert.Equal(t, snap, resolver.finalized[0].snap)
 	assert.NotContains(t, h.state, StateKeyChecklistHandoff)
 }
+
+func TestThreadCoordinator_CancelWaitingPreservesClaimedHandoff(t *testing.T) {
+	t.Parallel()
+	snap := &ChecklistSnapshot{
+		CardKey:   "turn:turn-1",
+		ChannelID: tcKey,
+		Title:     "Claimed Plan",
+		MessageID: "msg-claimed-card",
+		Items:     []ChecklistItem{{Subject: "Step 1", Status: ChecklistStatusInProgress}},
+	}
+	sqlStore := seedStore(t, []db.Message{
+		msgRow("m1", tcKey, db.StatusProcessing),
+	}, nil, "")
+	resolver := &fakeChecklistFinalizerResolver{}
+	h := newCoordHarness(t, tcKey, tcInv, coordinatorState{
+		active: &ActiveTurn{
+			TurnID:  "turn-1",
+			ItemIDs: []string{"m1"},
+			Waiting: true,
+			Continuation: &TurnContinuation{
+				ItemIDs:      []string{"m1"},
+				Ordinal:      1,
+				Checklist:    snap,
+				LeaseDrained: true,
+			},
+		},
+	})
+	h.state[StateKeyChecklistHandoff] = mustJSON(t, &threadChecklistHandoff{
+		TurnID:           "turn-1",
+		CardKey:          "turn:turn-1",
+		ChannelID:        tcKey,
+		Title:            "Claimed Plan",
+		MessageID:        "msg-claimed-card",
+		Items:            []string{"Step 1"},
+		ClaimedByBuildID: "build-owner",
+	})
+
+	tc := NewThreadCoordinator(sqlStore, resolver, "aerial")
+	require.NoError(t, tc.ClearPending(h.objectCtx(), ClearPendingRequest{
+		TurnID:        "turn-1",
+		ActiveItemIDs: []string{"m1"},
+		CancelActive:  true,
+		Reason:        "user stop",
+	}))
+	var got threadChecklistHandoff
+	require.Contains(t, h.state, StateKeyChecklistHandoff)
+	require.NoError(t, json.Unmarshal(h.state[StateKeyChecklistHandoff], &got))
+	assert.Equal(t, "build-owner", got.ClaimedByBuildID)
+
+	resp, err := tc.ClaimChecklistHandoff(h.objectCtx(), cardwire.ClaimChecklistHandoffRequest{BuildID: "build-other"})
+	require.NoError(t, err)
+	assert.False(t, resp.Claimed)
+}

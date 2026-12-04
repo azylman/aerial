@@ -216,7 +216,7 @@ func (c *coordinatorCore) clearMatchingChecklistHandoff(ctx restate.ObjectContex
 }
 
 func checklistHandoffMatches(existing *threadChecklistHandoff, turnID string, snap *ChecklistSnapshot) bool {
-	if existing == nil || snap == nil {
+	if existing == nil || snap == nil || existing.ClaimedByBuildID != "" {
 		return false
 	}
 	if snapKey := strings.TrimSpace(snap.CardKey); snapKey != "" && existing.CardKey != "" {
