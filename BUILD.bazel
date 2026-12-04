@@ -45,6 +45,12 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+sh_test(
+    name = "coverage_gate_test",
+    srcs = ["scripts/lib/coverage-gate_test.sh"],
+    data = ["scripts/lib/coverage-gate.awk"],
+)
+
 exports_files(
     [
         ".golangci.yml",

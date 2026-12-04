@@ -567,6 +567,12 @@ go_test(
     ],
 )
 
+# Canonical name for the OCI coverage verification suite.
+test_suite(
+    name = "oci_cover_test",
+    tests = [":images_test"],
+)
+
 multirun(
     name = "push_all",
     commands = [

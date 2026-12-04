@@ -14,6 +14,20 @@ import (
 	"github.com/azylman/aerial/evals/spec01/chaos"
 )
 
+type errWriter struct{}
+
+func (errWriter) Write([]byte) (int, error) { return 0, errors.New("write boom") }
+
+func TestRunFailingWritersStillExitsZero(t *testing.T) {
+	t.Parallel()
+	stub := func(_ context.Context, _ chaos.SuiteConfig) chaos.SuiteReport {
+		return chaos.SuiteReport{Passed: true, PassedCount: 1}
+	}
+	env := func(string) string { return "" }
+	code := run(t.Context(), []string{"-workspace", "/tmp/ws"}, env, stub, defaultEncodeReport, errWriter{}, errWriter{})
+	require.Equal(t, 0, code)
+}
+
 func TestRunCLI(t *testing.T) {
 	t.Parallel()
 
