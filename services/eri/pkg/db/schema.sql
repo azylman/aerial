@@ -425,6 +425,7 @@ CREATE TABLE IF NOT EXISTS discord_cards (
     accent_color INTEGER NOT NULL DEFAULT 0,
     sink_requested_seq BIGINT NOT NULL DEFAULT 0,
     sink_applied_seq BIGINT NOT NULL DEFAULT 0,
+    owner_source TEXT NOT NULL DEFAULT '',
     started_at TIMESTAMPTZ,
     completed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
