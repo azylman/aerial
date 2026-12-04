@@ -258,6 +258,36 @@ func loadConfigValidBaseCases(paths map[string]string) []loadConfigFileValidCase
 				EriURL:   "http://env-eri.aerial:8088",
 			},
 		},
+		{
+			name: "missing gemini live model allowed when api key unset",
+			path: paths["missing_live"],
+			env: map[string]string{
+				"DATABASE_URL": "postgres://user:pass@localhost:5432/testdb",
+			},
+			want: Config{
+				Port: "4019",
+			},
+		},
+		{
+			name: "missing gemini fallback model allowed when api key unset",
+			path: paths["missing_fallback"],
+			env: map[string]string{
+				"DATABASE_URL": "postgres://user:pass@localhost:5432/testdb",
+			},
+			want: Config{
+				Port: "4019",
+			},
+		},
+		{
+			name: "missing gemini voice name allowed when api key unset",
+			path: paths["missing_voice"],
+			env: map[string]string{
+				"DATABASE_URL": "postgres://user:pass@localhost:5432/testdb",
+			},
+			want: Config{
+				Port: "4019",
+			},
+		},
 	}
 }
 
@@ -400,16 +430,19 @@ func TestLoadConfigFile_Errors(t *testing.T) {
 		{
 			name:    "missing live model error",
 			path:    paths["missing_live"],
+			env:     map[string]string{"GEMINI_HARNESS_API_KEY": "key-123"},
 			wantErr: true,
 		},
 		{
 			name:    "missing fallback model error",
 			path:    paths["missing_fallback"],
+			env:     map[string]string{"GEMINI_HARNESS_API_KEY": "key-123"},
 			wantErr: true,
 		},
 		{
 			name:    "missing voice name error",
 			path:    paths["missing_voice"],
+			env:     map[string]string{"GEMINI_HARNESS_API_KEY": "key-123"},
 			wantErr: true,
 		},
 		{
