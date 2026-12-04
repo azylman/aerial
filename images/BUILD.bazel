@@ -107,13 +107,6 @@ aerial_go_image(
 )
 
 aerial_go_image(
-    name = "eval-launcher",
-    bin_path = "/app/eval-launcher",
-    binary = "//services/eval-launcher/cmd/eval-launcher:eval-launcher",
-    exposed_ports = ["8080/tcp"],
-)
-
-aerial_go_image(
     name = "rrsi-evaluator",
     bin_path = "/app/rrsi-evaluator",
     binary = "//services/rrsi-evaluator/cmd/rrsi-evaluator:rrsi-evaluator",
@@ -335,52 +328,6 @@ pkg_tar(
     ]
 ]
 
-# eval-runner
-pkg_tar(
-    name = "eval_runner_bins_layer",
-    files = {
-        "//rrsi/cmd/rrsi-trial:rrsi-trial": "usr/local/bin/eval-runner",
-        "//evals/spec01/cmd/pulse-chaos:pulse-chaos": "usr/local/bin/pulse-chaos",
-        "//evals/spec02/cmd/forge-chaos:forge-chaos": "usr/local/bin/forge-chaos",
-        "//evals/spec03/cmd/relay-chaos:relay-chaos": "usr/local/bin/relay-chaos",
-        "//evals/spec04/cmd/crucible-chaos:crucible-chaos": "usr/local/bin/crucible-chaos",
-        "//evals/spec05/cmd/dockyard-chaos:dockyard-chaos": "usr/local/bin/dockyard-chaos",
-        "//evals/spec06/cmd/ledgerline-chaos:ledgerline-chaos": "usr/local/bin/ledgerline-chaos",
-        "//evals/spec07/cmd/anvil-grader:anvil-grader": "usr/local/bin/anvil-grader",
-        "//evals/spec08/cmd/beacon-chaos:beacon-chaos": "usr/local/bin/beacon-chaos",
-        "//evals/spec09/cmd/sieve-chaos:sieve-chaos": "usr/local/bin/sieve-chaos",
-    },
-    mode = "0755",
-)
-
-[
-    [
-        oci_image(
-            name = "eval-runner-" + engine,
-            base = ":eri-restate-" + engine,
-            tars = [":eval_runner_bins_layer"],
-            user = "1000:1000",
-            workdir = "/workspace",
-        ),
-        oci_load(
-            name = "load_eval-runner-" + engine,
-            image = ":eval-runner-" + engine,
-            repo_tags = ["ghcr.io/azylman/aerial-eval-runner-" + engine + ":local"],
-        ),
-        oci_push(
-            name = "push_eval-runner-" + engine,
-            image = ":eval-runner-" + engine,
-            repository = "ghcr.io/azylman/aerial-eval-runner-" + engine,
-        ),
-    ]
-    for engine in [
-        "agy",
-        "claude",
-        "codex",
-        "muse",
-    ]
-]
-
 # rrsi-trial (base trial runner image without scenario verifiers)
 pkg_tar(
     name = "rrsi_trial_bins_layer",
@@ -592,11 +539,6 @@ multirun(
         ":push_eri-restate-codex-rust",
         ":push_eri-restate-muse",
         ":push_eri-restate-muse-rust",
-        ":push_eval-launcher",
-        ":push_eval-runner-agy",
-        ":push_eval-runner-claude",
-        ":push_eval-runner-codex",
-        ":push_eval-runner-muse",
         ":push_github-runner",
         ":push_haro",
         ":push_infisical-mcp",
@@ -637,11 +579,6 @@ multirun(
         ":load_eri-restate-codex-rust",
         ":load_eri-restate-muse",
         ":load_eri-restate-muse-rust",
-        ":load_eval-launcher",
-        ":load_eval-runner-agy",
-        ":load_eval-runner-claude",
-        ":load_eval-runner-codex",
-        ":load_eval-runner-muse",
         ":load_github-runner",
         ":load_haro",
         ":load_infisical-mcp",
