@@ -112,7 +112,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 COPY --link --from=jdxcode/mise:2026.9.9 /usr/local/bin/mise /usr/local/bin/mise
 COPY mise.toml /tmp/mise/mise.toml
 
-RUN MISE_DATA_DIR=/opt/mise \
+RUN --mount=type=secret,id=github_token,required=false \
+    if [ -s /run/secrets/github_token ]; then export GITHUB_TOKEN="$(cat /run/secrets/github_token)"; fi && \
+    MISE_DATA_DIR=/opt/mise \
     MISE_CACHE_DIR=/tmp/mise-cache \
     MISE_CONFIG_FILE=/tmp/mise/mise.toml \
     MISE_TRUSTED_CONFIG_PATHS=/tmp/mise \

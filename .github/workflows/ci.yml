@@ -166,6 +166,7 @@ jobs:
           SERVICE: ${{ matrix.service }}
           OWNER: ${{ github.repository_owner }}
           SHA: ${{ github.sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           OWNER_LC="${OWNER,,}"
@@ -189,6 +190,7 @@ jobs:
             --platform linux/amd64
             --file "${DOCKERFILE}"
             --build-context "repo=."
+            --secret "id=github_token,env=GITHUB_TOKEN"
             --tag "${IMAGE}:${SHA}"
             --cache-from "type=gha,scope=base-${SERVICE}"
           )

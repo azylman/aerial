@@ -133,6 +133,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
           SHA: ${{ github.sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           OWNER_LC="${OWNER,,}"
@@ -156,6 +157,7 @@ jobs:
             --platform linux/amd64
             --file "${DOCKERFILE}"
             --build-context "repo=."
+            --secret "id=github_token,env=GITHUB_TOKEN"
             --tag "${IMAGE}:latest"
             --tag "${IMAGE}:${SHA}"
             # Default buildx provenance embeds the commit SHA, changing every MODULE.bazel pinned digest on each rebuild.
