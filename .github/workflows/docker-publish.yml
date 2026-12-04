@@ -30,6 +30,9 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - uses: $/.github/actions/setup-toolchain
 
@@ -52,6 +55,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OWNER: ${{ steps.repo_owner.outputs.owner }}
           SHA: ${{ github.sha }}
+          BEFORE: ${{ github.event.before }}
           FORCE_ALL: ${{ inputs.force_all }}
         run: |
           set -euo pipefail
@@ -81,8 +85,59 @@ jobs:
 
           if [ "$REUSED_MANIFEST" -eq 0 ]; then
             command -v crane >/dev/null 2>&1 || { echo "::error::crane binary is required" >&2; exit 1; }
-            bazel build --remote_download_toplevel //images:all
-            mapfile -t OCI_SVCS < <(bazel query "kind(oci_image, //images:all)" | sed 's#^//images:##' | sort -u)
+
+            GLOBAL_WIRING_RE='^(images/BUILD\.bazel|build/.*\.bzl|MODULE\.bazel(\.lock)?|go\.(mod|sum)|\.bazel(rc|version))$'
+            CHANGED=""
+            BUILD_ALL=0
+            if [ "${FORCE_ALL:-false}" = "true" ] || [ -z "${BEFORE:-}" ] || [ "${BEFORE}" = "0000000000000000000000000000000000000000" ]; then
+              BUILD_ALL=1
+            else
+              CHANGED=$(git diff --name-only "${BEFORE}..${SHA}" 2>/dev/null || true)
+              if [ -z "$CHANGED" ] || printf '%s\n' "$CHANGED" | grep -Eq "$GLOBAL_WIRING_RE"; then
+                BUILD_ALL=1
+              fi
+            fi
+
+            OCI_SVCS=()
+            if [ "$BUILD_ALL" -eq 1 ]; then
+              echo "Building all OCI images (force_all, missing/empty diff, or global wiring changed)."
+              bazel build --remote_download_toplevel //images:all
+              mapfile -t OCI_SVCS < <(bazel query "kind(oci_image, //images:all)" | sed 's#^//images:##' | sort -u)
+            else
+              PKG_PATTERNS=()
+              while IFS= read -r f; do
+                [ -n "$f" ] || continue
+                dir=$(dirname "$f")
+                while [ "$dir" != "." ] && [ "$dir" != "/" ]; do
+                  if [ -f "${dir}/BUILD.bazel" ] || [ -f "${dir}/BUILD" ]; then
+                    PKG_PATTERNS+=("//${dir}:*")
+                    break
+                  fi
+                  dir=$(dirname "$dir")
+                done
+              done <<< "$CHANGED"
+
+              if [ "${#PKG_PATTERNS[@]}" -gt 0 ]; then
+                mapfile -t UNIQ_PATTERNS < <(printf '%s\n' "${PKG_PATTERNS[@]}" | sort -u)
+                QUERY_EXPR="${UNIQ_PATTERNS[0]}"
+                for pat in "${UNIQ_PATTERNS[@]:1}"; do
+                  QUERY_EXPR="${QUERY_EXPR} + ${pat}"
+                done
+                mapfile -t OCI_SVCS < <(bazel query "kind(oci_image, rdeps(//images:all, ${QUERY_EXPR}))" | sed 's#^//images:##' | sort -u)
+              fi
+
+              if [ "${#OCI_SVCS[@]}" -gt 0 ]; then
+                BUILD_TARGETS=()
+                for svc in "${OCI_SVCS[@]}"; do
+                  BUILD_TARGETS+=("//images:${svc}" "//images:push_${svc}")
+                done
+                echo "Building rdeps-scoped OCI targets: ${BUILD_TARGETS[*]}"
+                bazel build --remote_download_toplevel "${BUILD_TARGETS[@]}"
+              else
+                echo "No OCI images affected by changed files."
+              fi
+            fi
+
             for svc in "${OCI_SVCS[@]}"; do
               ldig=$(jq -r '.manifests[0].digest // empty' "bazel-bin/images/${svc}/index.json" 2>/dev/null || true)
               [ -n "$ldig" ] || { echo "::error::Missing local digest for ${svc}" >&2; exit 1; }
@@ -138,7 +193,11 @@ jobs:
           command -v crane >/dev/null 2>&1 || { echo "::error::crane binary is required" >&2; exit 1; }
           mapfile -t CHANGED_SVCS < <(printf '%s' "$MATRIX_JSON" | jq -r '.[].service')
           if [ "${REUSED_MANIFEST:-0}" -eq 1 ]; then
-            bazel build --remote_download_toplevel //images:all
+            REBUILD_TARGETS=()
+            for svc in "${CHANGED_SVCS[@]}"; do
+              REBUILD_TARGETS+=("//images:${svc}" "//images:push_${svc}")
+            done
+            bazel build --remote_download_toplevel "${REBUILD_TARGETS[@]}"
           fi
 
           RESULTS_JSON='[]'
