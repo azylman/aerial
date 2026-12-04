@@ -21,7 +21,7 @@ export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
     id: 'sterile-sandbox',
     title: 'Clean-Room A/B Trials',
     badge: 'Evaluator · Control vs. Treatment',
-    summary: 'The Evaluator runs every baseline and candidate skill trial in an isolated sandbox on any arbitrary OCI image.',
+    summary: 'The Evaluator runs every baseline and candidate skill trial in an isolated sandbox on operator-configured OCI images.',
     bullets: [
       'Fresh isolated workspaces, disposable dependencies, and injected rrsi-trial runners spin up for every run.',
       'Zero state, history, or credentials leak between trials or from the host cluster.',

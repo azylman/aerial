@@ -69,7 +69,7 @@ Inline execution in a Discord turn is only acceptable for quick read-only inspec
 - **Eval domain (`-domain`, required)**: Domain identifier `<skill>/<domain>` (e.g., `system-design-resilience/pulse`) resolved from `aerial-rrsi-domains` (`rrsi.json` defines `spec`, `prompt_file`, `seed_dir`, `verifier`, and `critic_denylist`)
 - **Denylist source (`-domains-dir` or `-forbidden-file`, required)**: Local checkout of `aerial-rrsi-domains` (e.g., `-domains-dir /tmp/rrsi-domains`) or an explicit `-forbidden-file <path>`; `rrsi propose` and `rrsi check-diff` fail closed with exit 2 if neither is supplied. Note that `/share/domains` only exists inside spawned trial Jobs (via `git-sync-domains`), not inside `eri-restate` where `/usr/local/bin/rrsi` executes, so shallow-clone `aerial-rrsi-domains` to `/tmp/rrsi-domains` first (this checkout is only for local `critic_denylist` reads from `rrsi.json`).
 - **Target skill (`-skill`, required)**: Target skill name under `.agents/skills/discord/<skill>/`
-- **Optional matrix selectors**: `-engines <csv>` (comma-separated engine list), `-domains-ref <ref>` (optional git ref for `aerial-rrsi-domains`), and `-runner-image <image>` (arbitrary OCI image override for the trial runner container)
+- **Optional matrix selectors**: `-engines <csv>` (comma-separated engine list), `-domains-ref <ref>` (optional git ref for `aerial-rrsi-domains`), and `-runner-image <image>` (operator-authorized OCI image override for the trial runner container; must match `--trial-harness-image`, `--runner-image`, `--runner-image-<engine>`, or `--allowed-runner-images` on `rrsi-evaluator`)
 
 ### Dedicated Baseline Symlink Directory
 

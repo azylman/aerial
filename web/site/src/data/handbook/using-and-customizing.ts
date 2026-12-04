@@ -359,11 +359,11 @@ description: >-
         {
           id: 'benchmark-matrices-and-rounds',
           title: 'Running Multi-Round Benchmark Matrices & Custom Images',
-          lead: 'Execute `rrsi run-round` against a domain manifest, a dedicated baseline directory, and any arbitrary OCI runner image.',
+          lead: 'Execute `rrsi run-round` against a domain manifest, a dedicated baseline directory, and operator-authorized OCI runner images.',
           paragraphs: [
             'A domain manifest (`rrsi.json`) under `domains/<skill>/<domain>/` in `aerial-rrsi-domains` defines the task spec, prompt, seed workspace, critic denylist, and deterministic verifier. You can test a candidate skill across multiple CLI engines in one round.',
-            'Bring-Your-Own-Image support lets you run trials on any arbitrary OCI image: `rrsi-evaluator` injects `/usr/local/bin/rrsi-trial` into the runner container at `/opt/rrsi/rrsi-trial` via an init container. Set a cluster default with `--runner-image` on `rrsi-evaluator`, or override per run with `-runner-image` on `rrsi run-round` (or `runner_image` on `POST /runs`).',
-            'Point `-baseline-dir` at a dedicated symlink directory containing only fixed baseline runs so subsequent round outputs never pollute baseline comparisons.',
+            'Bring-Your-Own-Image support lets `rrsi-evaluator` run trials on any operator-authorized OCI image by injecting `/usr/local/bin/rrsi-trial` into the runner container at `/opt/rrsi/rrsi-trial` via an init container. Effective image precedence is: per-run override (`-runner-image` / `runner_image`) > `--runner-image-<engine>` > `--runner-image` > `--trial-harness-image`. Because the shipped `rrsi-evaluator` manifest sets `--runner-image-<engine>` for `agy`, `claude`, `codex`, and `muse`, changing the default requires updating or removing those per-engine flags.',
+            'Per-run overrides are checked against an operator allowlist and rejected unless the image matches `--trial-harness-image`, `--runner-image`, a `--runner-image-<engine>` flag, or an entry in `--allowed-runner-images`. Point `-baseline-dir` at a dedicated symlink directory containing only fixed baseline runs so subsequent round outputs never pollute baseline comparisons.',
           ],
           codeSnippets: [
             {
@@ -380,7 +380,6 @@ rrsi run-round \\
   -domains-dir /tmp/rrsi-domains \\
   -skill system-design-resilience \\
   -engines claude,agy,codex,muse \\
-  -runner-image ghcr.io/azylman/aerial-rrsi-domains-trial:latest \\
   -run-prefix suite-r1 \\
   -proposer-cmd "rrsi propose -engine claude -domains-dir /tmp/rrsi-domains -domain system-design-resilience/pulse" \\
   -cleanup=true \\
