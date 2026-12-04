@@ -413,18 +413,6 @@ func planInputsToChunks(buildID string, inputs []store.CreateChunkInput, now tim
 	return chunks
 }
 
-func (b *BuildObject) persistBuildCreation(rc restate.RunContext, build model.VanadisBuild, chunks []model.VanadisChunk) (bool, error) {
-	if err := b.store.CreateBuild(rc, build, chunks); err != nil {
-		return false, err
-	}
-	if b.executor != nil && !build.Quiet {
-		if _, sErr := b.executor.SyncBuildWidget(rc, b.store, build, chunks, ""); sErr != nil {
-			slog.WarnContext(rc, "[vanadis-restate] sync widget warning", "error", sErr)
-		}
-	}
-	return true, nil
-}
-
 func matchesExistingBuildThread(origThreadID string, existing model.VanadisBuild) bool {
 	if origThreadID == strings.TrimSpace(existing.ThreadID) {
 		return true
@@ -520,12 +508,12 @@ func (b *BuildObject) resolveCreateThreadID(ctx restate.ObjectContext, agent, th
 	return threadID, nil
 }
 
-func (b *BuildObject) claimCreateChecklistHandoff(ctx restate.ObjectContext, agentName, resolvedThreadID, origThreadID, buildID string, req *CreateBuildRequest) {
+func (b *BuildObject) claimCreateChecklistHandoff(ctx restate.ObjectContext, agentName, resolvedThreadID, origThreadID, buildID string, req *CreateBuildRequest) bool {
 	if req == nil || req.Quiet || resolvedThreadID != origThreadID || strings.TrimSpace(req.StatusMessageID) != "" {
-		return
+		return false
 	}
 	handoff := b.claimChecklistHandoff(ctx, labelCreate, agentName, resolvedThreadID, buildID)
-	applyClaimedChecklistHandoff(handoff, resolvedThreadID, &req.StatusMessageID, &req.CardKey, &req.PrepSteps, &req.StartedAt)
+	return applyClaimedChecklistHandoff(handoff, resolvedThreadID, &req.StatusMessageID, &req.CardKey, &req.PrepSteps, &req.StartedAt)
 }
 
 func (b *BuildObject) claimChecklistHandoff(ctx restate.ObjectContext, handlerLabel, agentName, threadID, buildID string) cardwire.ClaimChecklistHandoffResponse {
@@ -579,14 +567,14 @@ func claimedPrepSteps(resp cardwire.ClaimChecklistHandoffResponse) []progresscar
 	return converted
 }
 
-func applyClaimedChecklistHandoff(resp cardwire.ClaimChecklistHandoffResponse, targetThread string, statusMessageID *string, cardKey *string, prepSteps *[]progresscard.Step, startedAt *time.Time) {
+func applyClaimedChecklistHandoff(resp cardwire.ClaimChecklistHandoffResponse, targetThread string, statusMessageID *string, cardKey *string, prepSteps *[]progresscard.Step, startedAt *time.Time) bool {
 	trimmedMsgID := strings.TrimSpace(resp.MessageID)
 	trimmedChannelID := strings.TrimSpace(resp.ChannelID)
 	if !resp.Claimed || !discordutil.IsSnowflake(trimmedMsgID) {
-		return
+		return false
 	}
 	if trimmedChannelID != "" && trimmedChannelID != targetThread {
-		return
+		return false
 	}
 	*statusMessageID = trimmedMsgID
 	if cardKey != nil && strings.TrimSpace(*cardKey) == "" {
@@ -602,6 +590,7 @@ func applyClaimedChecklistHandoff(resp cardwire.ClaimChecklistHandoffResponse, t
 	if !resp.StartedAt.IsZero() && startedAt.IsZero() {
 		*startedAt = resp.StartedAt
 	}
+	return true
 }
 
 // Create handles initial build and DAG initialization.
@@ -666,17 +655,19 @@ func (b *BuildObject) Create(ctx restate.ObjectContext, req CreateBuildRequest) 
 	if rErr != nil {
 		return model.VanadisBuild{}, ToTerminalErr(rErr)
 	}
-	b.claimCreateChecklistHandoff(ctx, agent, resolvedThreadID, origThreadID, buildID, &req)
 	build := buildNewVanadisBuild(buildID, agent, resolvedThreadID, origThreadID, title, objective, req, now)
+	if err := b.createBuildInPostgres(ctx, build, validatedChunks); err != nil {
+		return model.VanadisBuild{}, ToTerminalErr(err)
+	}
 
-	if b.store != nil {
-		_, err := RunJournaled(ctx, labelCreate, "create-build-postgres", func(rc restate.RunContext) (bool, error) {
-			return b.persistBuildCreation(rc, build, validatedChunks)
-		})
-		if err != nil {
+	if b.claimCreateChecklistHandoff(ctx, agent, resolvedThreadID, origThreadID, buildID, &req) {
+		build = buildNewVanadisBuild(buildID, agent, resolvedThreadID, origThreadID, title, objective, req, now)
+		if err := b.persistCreateChecklistHandoff(ctx, build); err != nil {
 			return model.VanadisBuild{}, ToTerminalErr(err)
 		}
 	}
+
+	b.syncCreateBuildWidget(ctx, build, validatedChunks)
 
 	rt.SetState(model.BuildObjectState{Build: build, Chunks: validatedChunks})
 	rt.SetLaunched(make(map[string]bool))
@@ -684,6 +675,47 @@ func (b *BuildObject) Create(ctx restate.ObjectContext, req CreateBuildRequest) 
 		return model.VanadisBuild{}, ToTerminalErr(tErr)
 	}
 	return build, nil
+}
+
+func (b *BuildObject) createBuildInPostgres(ctx restate.ObjectContext, build model.VanadisBuild, chunks []model.VanadisChunk) error {
+	if b.store == nil {
+		return nil
+	}
+	_, err := RunJournaled(ctx, labelCreate, "create-build-postgres", func(rc restate.RunContext) (bool, error) {
+		if cErr := b.store.CreateBuild(rc, build, chunks); cErr != nil {
+			return false, cErr
+		}
+		return true, nil
+	})
+	return err
+}
+
+func (b *BuildObject) persistCreateChecklistHandoff(ctx restate.ObjectContext, build model.VanadisBuild) error {
+	if b.store == nil {
+		return nil
+	}
+	_, err := RunJournaled(ctx, labelCreate, "persist-checklist-handoff", func(rc restate.RunContext) (bool, error) {
+		if hErr := b.store.ApplyChecklistHandoff(rc, build.ID, build.StatusMessageID, build.CardKey, build.PrepSteps, build.CreatedAt); hErr != nil {
+			return false, hErr
+		}
+		return true, nil
+	})
+	return err
+}
+
+func (b *BuildObject) syncCreateBuildWidget(ctx restate.ObjectContext, build model.VanadisBuild, chunks []model.VanadisChunk) {
+	if b.executor == nil || build.Quiet {
+		return
+	}
+	_, err := RunJournaled(ctx, labelCreate, "sync-build-widget", func(rc restate.RunContext) (bool, error) {
+		if _, sErr := b.executor.SyncBuildWidget(rc, b.store, build, chunks, ""); sErr != nil {
+			slog.WarnContext(rc, "[vanadis-restate] sync widget warning", "error", sErr)
+		}
+		return true, nil
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "[vanadis-restate] sync widget journal warning", "build_id", build.ID, "error", err)
+	}
 }
 
 func buildNewVanadisBuild(buildID, agent, threadID, origThreadID, title, objective string, req CreateBuildRequest, now time.Time) model.VanadisBuild {

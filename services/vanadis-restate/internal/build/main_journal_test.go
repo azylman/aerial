@@ -170,7 +170,10 @@ func TestCreateBuildJournalCallback(t *testing.T) {
 			mc := mocks.NewMockContext(t)
 			observeCreateCallback(t, mc, tc.terminal, tc.sqlState, tc.wantErr)
 			accepted, err := RunJournaled(restate.WithMockContext(mc), labelCreate, "create-build-postgres", func(rc restate.RunContext) (bool, error) {
-				return bo.persistBuildCreation(rc, model.VanadisBuild{ID: "b1", ThreadID: "th1", Objective: "Obj"}, []model.VanadisChunk{{ID: "c1", Title: "Chunk", Instructions: "Do work", Repo: "aerial", DependsOn: []string{}}})
+				if cErr := bo.store.CreateBuild(rc, model.VanadisBuild{ID: "b1", ThreadID: "th1", Objective: "Obj"}, []model.VanadisChunk{{ID: "c1", Title: "Chunk", Instructions: "Do work", Repo: "aerial", DependsOn: []string{}}}); cErr != nil {
+					return false, cErr
+				}
+				return true, nil
 			})
 			require.Error(t, err)
 			assert.False(t, accepted)
@@ -205,7 +208,8 @@ func TestCreateBuildCommitAcknowledgementReplay(t *testing.T) {
 			var accepted bool
 			var err error
 			for range tc.calls {
-				accepted, err = bo.persistBuildCreation(restatetest.MockRunContext{Context: context.Background()}, build, chunks)
+				err = bo.store.CreateBuild(restatetest.MockRunContext{Context: context.Background()}, build, chunks)
+				accepted = err == nil
 			}
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)

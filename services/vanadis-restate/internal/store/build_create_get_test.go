@@ -340,3 +340,98 @@ func TestPostgresVanadisStore_CreateBuildHandoffFields(t *testing.T) {
 		})
 	}
 }
+
+func TestPostgresVanadisStore_ApplyChecklistHandoff(t *testing.T) {
+	t.Parallel()
+	past := time.Date(2026, 11, 20, 9, 15, 0, 0, time.UTC)
+	initialStart := time.Date(2026, 11, 20, 9, 30, 0, 0, time.UTC)
+	steps := []progresscard.Step{
+		{Stage: progresscard.StageDone, Label: "  Inspect schema "},
+		{Label: ""},
+		{Stage: progresscard.StageDone, Label: "Draft plan"},
+	}
+	wantSteps := []progresscard.Step{
+		{Stage: progresscard.StageDone, Label: "Inspect schema"},
+		{Stage: progresscard.StageDone, Label: "Draft plan"},
+	}
+
+	tests := []struct {
+		name            string
+		nilReceiver     bool
+		nilDB           bool
+		seedBuild       bool
+		buildID         string
+		statusMessageID string
+		cardKey         string
+		prepSteps       []progresscard.Step
+		createdAt       time.Time
+		replay          bool
+		wantErr         bool
+		wantErrIs       error
+		wantMsgID       string
+		wantCardKey     string
+		wantPrepSteps   []progresscard.Step
+		wantCreatedAt   time.Time
+	}{
+		{name: "nil receiver", nilReceiver: true, buildID: "b1", wantErr: true},
+		{name: "nil db", nilDB: true, buildID: "b1", wantErr: true},
+		{name: "empty build id", buildID: "  ", wantErrIs: ErrInvalidBuildInput},
+		{name: "missing build returns ErrBuildNotFound", buildID: "b-missing", statusMessageID: "1576669280727077027", wantErrIs: ErrBuildNotFound},
+		{
+			name:            "happy path updates handoff fields and is idempotent on replay",
+			seedBuild:       true,
+			buildID:         "b-handoff",
+			statusMessageID: "  1576669280727077027  ",
+			cardKey:         "  turn:123  ",
+			prepSteps:       steps,
+			createdAt:       past,
+			replay:          true,
+			wantMsgID:       "1576669280727077027",
+			wantCardKey:     "turn:123",
+			wantPrepSteps:   wantSteps,
+			wantCreatedAt:   past,
+		},
+		{
+			name:            "zero createdAt preserves existing created_at and drops non-snowflake status_message_id",
+			seedBuild:       true,
+			buildID:         "b-handoff-zero-time",
+			statusMessageID: "../bad-id",
+			cardKey:         "build:b-handoff-zero-time",
+			prepSteps:       steps,
+			wantMsgID:       "",
+			wantCardKey:     "build:b-handoff-zero-time",
+			wantPrepSteps:   wantSteps,
+			wantCreatedAt:   initialStart,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st, pool := cgStore(t, tc.nilReceiver, tc.nilDB)
+			require.NotNil(t, pool)
+			if tc.seedBuild {
+				chunks := []model.VanadisChunk{{ID: "c1", BuildID: tc.buildID, Repo: "aerial", Title: "Chunk 1", Instructions: "Inst 1", DependsOn: []string{}}}
+				require.NoError(t, st.CreateBuild(context.Background(), model.VanadisBuild{
+					ID: tc.buildID, ThreadID: "th1", Title: "Build", Objective: "Obj", CreatedAt: initialStart,
+				}, chunks))
+			}
+
+			err := st.ApplyChecklistHandoff(context.Background(), tc.buildID, tc.statusMessageID, tc.cardKey, tc.prepSteps, tc.createdAt)
+			if assertStoreErr(t, err, tc.wantErrIs, tc.wantErr) {
+				return
+			}
+			if tc.replay {
+				require.NoError(t, st.ApplyChecklistHandoff(context.Background(), tc.buildID, tc.statusMessageID, tc.cardKey, tc.prepSteps, tc.createdAt))
+			}
+
+			got, gotChunks, err := st.GetBuild(context.Background(), tc.buildID)
+			require.NoError(t, err)
+			require.Len(t, gotChunks, 1)
+			assert.Equal(t, tc.wantMsgID, got.StatusMessageID)
+			assert.Equal(t, tc.wantCardKey, got.CardKey)
+			assert.Equal(t, tc.wantPrepSteps, got.PrepSteps)
+			assert.True(t, got.CreatedAt.UTC().Equal(tc.wantCreatedAt), "CreatedAt = %v, want %v", got.CreatedAt.UTC(), tc.wantCreatedAt)
+		})
+	}
+}

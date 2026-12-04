@@ -22,6 +22,8 @@ import (
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
+	"github.com/azylman/aerial/pkg/discordutil"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
@@ -120,6 +122,47 @@ func (s *Store) CreateBuild(ctx context.Context, build model.VanadisBuild, chunk
 		}
 	}
 	return tx.Commit(ctx)
+}
+
+// ApplyChecklistHandoff idempotently persists claimed Discord checklist handoff
+// metadata onto an existing build row. createdAt is only updated when non-zero.
+func (s *Store) ApplyChecklistHandoff(ctx context.Context, buildID, statusMessageID, cardKey string, prepSteps []progresscard.Step, createdAt time.Time) error {
+	if s == nil || s.db == nil {
+		return oops.In(errDomain).New("database connection is nil")
+	}
+	buildID = strings.TrimSpace(buildID)
+	if buildID == "" {
+		return oops.In(errDomain).Errorf("%w: build id cannot be empty", ErrInvalidBuildInput)
+	}
+	cleanMsgID := strings.TrimSpace(statusMessageID)
+	if cleanMsgID != "" && !discordutil.IsSnowflake(cleanMsgID) {
+		cleanMsgID = ""
+	}
+	cleanCardKey := strings.TrimSpace(cardKey)
+	prepStepsJSON := buildplan.MarshalPrepSteps(buildplan.SanitizePrepSteps(prepSteps))
+
+	var (
+		tag pgconn.CommandTag
+		err error
+	)
+	if !createdAt.IsZero() {
+		tag, err = s.db.Exec(ctx,
+			`UPDATE vanadis_builds SET status_message_id = $2, card_key = $3, prep_steps = $4, created_at = $5, updated_at = CURRENT_TIMESTAMP WHERE id = $1;`,
+			buildID, cleanMsgID, cleanCardKey, prepStepsJSON, createdAt.UTC(),
+		)
+	} else {
+		tag, err = s.db.Exec(ctx,
+			`UPDATE vanadis_builds SET status_message_id = $2, card_key = $3, prep_steps = $4, updated_at = CURRENT_TIMESTAMP WHERE id = $1;`,
+			buildID, cleanMsgID, cleanCardKey, prepStepsJSON,
+		)
+	}
+	if err != nil {
+		return oops.In(errDomain).With("build_id", buildID).Wrapf(err, "apply checklist handoff")
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrBuildNotFound
+	}
+	return nil
 }
 
 // GetBuild loads a build and its chunks in index order.

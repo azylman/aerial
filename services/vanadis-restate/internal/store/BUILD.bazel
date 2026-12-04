@@ -21,6 +21,7 @@ go_library(
         "//pkg/buildplan",
         "//pkg/discordutil",
         "//pkg/githubapi",
+        "//pkg/progresscard",
         "//pkg/prwire",
         "//pkg/strutil",
         "//services/vanadis-restate/internal/model",
