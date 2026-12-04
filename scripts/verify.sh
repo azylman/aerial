@@ -29,10 +29,10 @@ bazel test --keep_going --test_tag_filters=go-lint //...
 rm -rf bazel-testlogs && cov_rc=0
 cov_tag_filters="-go-lint"
 [ -x /usr/bin/google-chrome ] || cov_tag_filters="${cov_tag_filters},-requires-chrome"
-bazel coverage --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals|rrsi)[/:]" --test_tag_filters="$cov_tag_filters" //... || cov_rc=1
-cov_files=$(find bazel-testlogs/ -name "coverage.dat"); [ -n "$cov_files" ] || { echo "🚨 [Aerial Verify] No coverage files produced." >&2; exit 1; }
-# shellcheck disable=SC2086
-awk -v mode=full -f "$REPO_ROOT/scripts/lib/coverage-gate.awk" $cov_files
+bazel coverage --combined_report=lcov --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals|rrsi)[/:]" --test_tag_filters="$cov_tag_filters" //... || cov_rc=1
+lcov_report="$(bazel info output_path)/_coverage/_coverage_report.dat"
+[ -f "$lcov_report" ] || { echo "🚨 [Aerial Verify] No combined LCOV report produced." >&2; exit 1; }
+awk -f "$REPO_ROOT/scripts/lib/coverage-gate.awk" "$lcov_report"
 [ "$cov_rc" -eq 0 ] || { echo "🚨 [Aerial Verify] One or more test targets failed." >&2; exit 1; }
 if [ "$MODE" = "full" ] || printf '%s\n' "${CHANGED:-}" | grep -Eq '^(web/site/|web/theme/)'; then
     bazel build //web/site:dist

@@ -51,11 +51,10 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf bazel-testlogs && cov_rc=0
-          bazel coverage --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals|rrsi)[/:]" --test_tag_filters=-go-lint //... || cov_rc=1
-          cov_files=$(find bazel-testlogs/ -name "coverage.dat")
-          [ -n "$cov_files" ] || { echo "::error::No coverage files produced." >&2; exit 1; }
-          # shellcheck disable=SC2086
-          awk -v mode=full -f scripts/lib/coverage-gate.awk $cov_files
+          bazel coverage --combined_report=lcov --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals|rrsi)[/:]" --test_tag_filters=-go-lint //... || cov_rc=1
+          lcov_report="$(bazel info output_path)/_coverage/_coverage_report.dat"
+          [ -f "$lcov_report" ] || { echo "::error::No combined LCOV coverage report produced." >&2; exit 1; }
+          awk -f scripts/lib/coverage-gate.awk "$lcov_report"
           [ "$cov_rc" -eq 0 ] || { echo "::error::One or more test targets failed." >&2; exit 1; }
 
       - name: Run Real-Restate Integration Tests

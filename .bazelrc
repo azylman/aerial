@@ -16,7 +16,8 @@ test --test_summary=short_uncached
 test --incompatible_exclusive_test_sandboxed
 test --build_tests_only
 coverage --test_env=PATH
-coverage --@rules_go//go/config:cover_format=go_cover
+coverage --@rules_go//go/config:cover_format=lcov
+coverage --combined_report=lcov
 coverage --remote_download_regex=.*coverage\.dat$
 build --remote_download_regex=.*images/.*
 
