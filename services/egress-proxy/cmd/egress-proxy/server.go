@@ -47,9 +47,6 @@ type ServerConfig struct {
 
 // LoadServerConfig resolves egress-proxy listening ports from getenv with defaults.
 func LoadServerConfig(getenv func(string) string) ServerConfig {
-	if getenv == nil {
-		getenv = os.Getenv
-	}
 	proxyPort := strings.TrimSpace(getenv("PROXY_PORT"))
 	if proxyPort == "" {
 		proxyPort = DefaultProxyPort

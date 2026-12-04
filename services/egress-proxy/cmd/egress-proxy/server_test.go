@@ -43,23 +43,11 @@ func TestLoadServerConfig(t *testing.T) {
 			},
 			wantCfg: ServerConfig{ProxyPort: "14029", AdminPort: "14031"},
 		},
-		{
-			name:    "nil getenv falls back safely",
-			env:     nil,
-			wantCfg: ServerConfig{ProxyPort: "4029", AdminPort: "4031"},
-		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			var getenv func(string) string
-			if tc.env != nil {
-				getenv = func(k string) string { return tc.env[k] }
-			} else {
-				t.Setenv("PROXY_PORT", "")
-				t.Setenv("ADMIN_PORT", "")
-			}
-			got := LoadServerConfig(getenv)
+			got := LoadServerConfig(func(k string) string { return tc.env[k] })
 			assert.Equal(t, tc.wantCfg, got)
 		})
 	}

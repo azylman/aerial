@@ -634,7 +634,6 @@ spec:
               umask 077
               chown 1000:1000 /data /data/cache /data/codex-auth 2>/dev/null || true
               find /data -path /data/ssh -prune -o \( ! -user 1000 -o ! -group 1000 \) -exec chown -h 1000:1000 {} + 2>/dev/null || true
-              find /data/cache /data/codex-auth \( ! -user 1000 -o ! -group 1000 \) -exec chown -h 1000:1000 {} + 2>/dev/null || true
               install -d -o 1000 -g 1000 -m 0755 /data/runtimes /data/runtimes/discord /data/runtimes/ephemeral /data/runtimes/voice
               install -d -o 1000 -g 1000 -m 0700 /data/ssh
               key=/data/ssh/id_ed25519
