@@ -275,19 +275,7 @@ func NormalizeHeader(header string) string {
 }
 
 func formatHeader(card Card) string {
-	h := NormalizeHeader(card.Header)
-	if h == "" {
-		return ""
-	}
-	brand := card.Emojis.Glyph(BadgeBrand)
-	if brand == "" {
-		return h
-	}
-	headingPrefix, rest := splitHeadingPrefix(h)
-	if rest == "" {
-		return h
-	}
-	return headingPrefix + brand + " " + rest
+	return NormalizeHeader(card.Header)
 }
 
 // FormatDuration formats a duration into a concise human-readable string
@@ -663,6 +651,16 @@ func buildPrefix(card Card) []discordgo.MessageComponent {
 				Accessory: &discordgo.Thumbnail{
 					Media:       discordgo.UnfurledMediaItem{URL: thumbURL},
 					Description: &desc,
+				},
+			})
+		} else if brandEmoji := card.Emojis.ComponentEmoji(BadgeBrand); brandEmoji != nil {
+			prefix = append(prefix, &discordgo.Section{
+				Components: headerComps,
+				Accessory: &discordgo.Button{
+					Style:    discordgo.SecondaryButton,
+					CustomID: "aerial_brand",
+					Disabled: true,
+					Emoji:    brandEmoji,
 				},
 			})
 		} else {

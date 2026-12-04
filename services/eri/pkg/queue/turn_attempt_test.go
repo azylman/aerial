@@ -2,16 +2,23 @@ package queue
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	restate "github.com/restatedev/sdk-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/cardwire"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/runner"
@@ -418,6 +425,116 @@ func runBurstAttemptCase(t *testing.T, tc burstAttemptCase) {
 	assert.Equal(t, tc.wantCalls, sr.callCount())
 	assertRows(t, store, tc.wantRows)
 	assertNotices(t, notices.all(), tc.wantNotices, "")
+}
+
+func TestRunBurstAttempt_CrashReentryRehydratesChecklist(t *testing.T) {
+	t.Parallel()
+	startedAt := time.Unix(1700000100, 0).UTC()
+	tests := []struct {
+		name            string
+		rows            []db.Message
+		inChecklist     *ChecklistSnapshot
+		ingressStatus   int
+		ingressResp     *cardwire.GetChecklistHandoffResponse
+		wantIngressCall bool
+		wantCardKey     string
+		wantHeader      string
+	}{
+		{
+			name:          "CrashReentryFetchesAndPreservesOriginalCardKey",
+			rows:          []db.Message{stepMsg("a", db.StatusProcessing, 1, 1)},
+			ingressStatus: http.StatusOK,
+			ingressResp: &cardwire.GetChecklistHandoffResponse{
+				Found:     true,
+				TurnID:    "turn-reentry",
+				CardKey:   "turn:turn-original",
+				ChannelID: "thread-steps",
+				Title:     "Rehydrated Plan",
+				MessageID: "msg-orig-card",
+				Items:     []string{"Inspect", "Deploy"},
+				Steps: []progresscard.Step{
+					{Stage: progresscard.StageDone, Label: "Inspect"},
+					{Stage: progresscard.StageInProgress, Label: "Deploy"},
+				},
+				StartedAt: startedAt,
+			},
+			wantIngressCall: true,
+			wantCardKey:     "turn:turn-original",
+			wantHeader:      "## Rehydrated Plan",
+		},
+		{
+			name:            "CrashReentryIngressErrorFallsBackGracefully",
+			rows:            []db.Message{stepMsg("a", db.StatusProcessing, 1, 1)},
+			ingressStatus:   http.StatusInternalServerError,
+			wantIngressCall: true,
+		},
+		{
+			name: "ExplicitSnapshotPrefersSnapshotCardKey",
+			rows: []db.Message{stepMsg("a", db.StatusProcessing, 1, 1)},
+			inChecklist: &ChecklistSnapshot{
+				CardKey:   "turn:turn-carried",
+				ChannelID: "thread-steps",
+				Title:     "Carried Plan",
+				MessageID: "msg-carried",
+				Items:     []ChecklistItem{{Subject: "Step 1", Status: ChecklistStatusCompleted}},
+				StartedAt: startedAt,
+			},
+			wantIngressCall: false,
+			wantCardKey:     "turn:turn-carried",
+			wantHeader:      "## Carried Plan",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var gotCalls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/"+cardwire.HandlerGetChecklistHandoff) {
+					gotCalls.Add(1)
+					w.WriteHeader(tc.ingressStatus)
+					if tc.ingressResp != nil {
+						_ = json.NewEncoder(w).Encode(tc.ingressResp)
+					}
+					return
+				}
+				w.WriteHeader(http.StatusAccepted)
+				_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
+			}))
+			defer srv.Close()
+
+			store := openStepDB(t, stepFixture{msgs: tc.rows}).store
+			notices := &noticeRecorder{}
+			sr := &scriptedAttemptRunner{scripts: []attemptScript{replyScript("done")}}
+			cardClient := newFakeCardClient()
+			pool := newAttemptPool(t, store, sr, notices, false)
+			pool.cfg.RestateIngressURL = srv.URL
+			pool.cfg.CardClient = cardClient
+
+			res, err := pool.RunBurstAttempt(context.Background(), AttemptInput{
+				ThreadID:  "thread-steps",
+				TurnID:    "turn-reentry",
+				IDs:       []string{"a"},
+				Prep:      TurnPrep{Decision: TurnDecisionRun, Prompt: "continue"},
+				Ordinal:   1,
+				Checklist: tc.inChecklist,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, AttemptKindSuccess, res.Kind)
+			if tc.wantIngressCall {
+				assert.Equal(t, int32(1), gotCalls.Load())
+			} else {
+				assert.Equal(t, int32(0), gotCalls.Load())
+			}
+			if tc.wantCardKey == "" {
+				assert.Empty(t, cardClient.upserts)
+				return
+			}
+			require.NotEmpty(t, cardClient.upserts)
+			last := cardClient.upserts[len(cardClient.upserts)-1]
+			assert.Equal(t, tc.wantCardKey, last.cardKey)
+			assert.Equal(t, tc.wantHeader, last.req.Header)
+		})
+	}
 }
 
 // skipRowTriggerSQL makes the first count firings of event on table silently skip their row (a

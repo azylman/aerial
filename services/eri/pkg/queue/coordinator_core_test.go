@@ -312,7 +312,7 @@ func TestCoordinatorHandlerKinds(t *testing.T) {
 			name:    "ThreadCoordinator",
 			service: NewThreadCoordinator(nil, nil, "aerial"),
 			want: map[string]string{
-				HandlerEnqueue: "SHARED", HandlerCancelTurn: "SHARED", HandlerStatus: "SHARED",
+				HandlerEnqueue: "SHARED", HandlerCancelTurn: "SHARED", HandlerStatus: "SHARED", HandlerGetChecklistHandoff: "SHARED",
 				HandlerAppend: "EXCLUSIVE", HandlerOnTurnDone: "EXCLUSIVE", HandlerKick: "EXCLUSIVE", HandlerClearPending: "EXCLUSIVE",
 				HandlerDrainPending: "EXCLUSIVE", HandlerRecordChecklist: "EXCLUSIVE", HandlerClaimChecklistHandoff: "EXCLUSIVE",
 			},

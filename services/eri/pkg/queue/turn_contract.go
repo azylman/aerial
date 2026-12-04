@@ -53,6 +53,7 @@ const (
 	HandlerRunDispatch           = "RunDispatch"
 	HandlerRecordChecklist       = cardwire.HandlerRecordChecklist
 	HandlerClaimChecklistHandoff = cardwire.HandlerClaimChecklistHandoff
+	HandlerGetChecklistHandoff   = cardwire.HandlerGetChecklistHandoff
 )
 
 // Step names.

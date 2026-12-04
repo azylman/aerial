@@ -348,6 +348,7 @@ type threadChecklistHandoff struct {
 	TurnID           string              `json:"turn_id"`
 	CardKey          string              `json:"card_key,omitempty"`
 	ChannelID        string              `json:"channel_id,omitempty"`
+	Title            string              `json:"title,omitempty"`
 	MessageID        string              `json:"message_id,omitempty"`
 	Items            []string            `json:"items,omitempty"`
 	Steps            []progresscard.Step `json:"steps,omitempty"`
@@ -407,6 +408,7 @@ func (*ThreadCoordinator) RecordChecklist(ctx restate.ObjectContext, req cardwir
 		TurnID:     turnID,
 		CardKey:    cardKey,
 		ChannelID:  channelID,
+		Title:      strings.TrimSpace(req.Title),
 		MessageID:  msgID,
 		Items:      items,
 		Steps:      steps,
@@ -516,5 +518,68 @@ func handoffClaimResponse(handoff *threadChecklistHandoff) cardwire.ClaimCheckli
 		Items:     items,
 		Steps:     steps,
 		StartedAt: handoff.StartedAt,
+	}
+}
+
+// GetChecklistHandoff returns the thread's active, unclaimed Discord checklist handoff
+// for crash-recovery rehydration without mutating coordinator state.
+func (*ThreadCoordinator) GetChecklistHandoff(ctx restate.ObjectSharedContext, req cardwire.GetChecklistHandoffRequest) (cardwire.GetChecklistHandoffResponse, error) {
+	handoff, err := restate.Get[*threadChecklistHandoff](ctx, StateKeyChecklistHandoff)
+	if err != nil {
+		return cardwire.GetChecklistHandoffResponse{}, coordinatorError(err)
+	}
+	if handoff == nil || handoff.ClaimedByBuildID != "" || !handoff.FinishedAt.IsZero() {
+		return cardwire.GetChecklistHandoffResponse{Found: false}, nil
+	}
+	if turnID := strings.TrimSpace(req.TurnID); turnID != "" && handoff.TurnID != turnID {
+		return cardwire.GetChecklistHandoffResponse{Found: false}, nil
+	}
+	items := slices.Clone(handoff.Items)
+	steps := normalizeHandoffSteps(handoff.Steps, items)
+	return cardwire.GetChecklistHandoffResponse{
+		Found:     true,
+		TurnID:    handoff.TurnID,
+		CardKey:   handoff.CardKey,
+		ChannelID: handoff.ChannelID,
+		Title:     handoff.Title,
+		MessageID: handoff.MessageID,
+		Items:     items,
+		Steps:     steps,
+		StartedAt: handoff.StartedAt,
+	}, nil
+}
+
+func handoffToChecklistSnapshot(cardKey, channelID, title, messageID string, startedAt time.Time, steps []progresscard.Step, fallbackItems []string) *ChecklistSnapshot {
+	normalized := normalizeHandoffSteps(steps, fallbackItems)
+	if len(normalized) == 0 {
+		return nil
+	}
+	items := make([]ChecklistItem, 0, len(normalized))
+	for _, s := range normalized {
+		var status ChecklistStatus
+		switch s.Stage {
+		case progresscard.StageDone:
+			status = ChecklistStatusCompleted
+		case progresscard.StageInProgress:
+			status = ChecklistStatusInProgress
+		case progresscard.StagePending, progresscard.StageFailed:
+			status = ChecklistStatusPending
+		default:
+			status = ChecklistStatusPending
+		}
+		items = append(items, ChecklistItem{
+			Subject:     s.Label,
+			Status:      status,
+			StartedAt:   s.StartedAt,
+			CompletedAt: s.CompletedAt,
+		})
+	}
+	return &ChecklistSnapshot{
+		CardKey:   strings.TrimSpace(cardKey),
+		ChannelID: strings.TrimSpace(channelID),
+		Title:     strings.TrimSpace(title),
+		Items:     items,
+		MessageID: strings.TrimSpace(messageID),
+		StartedAt: startedAt,
 	}
 }
