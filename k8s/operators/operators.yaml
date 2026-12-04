@@ -68,9 +68,13 @@ spec:
       version: 0.29.1
   install:
     crds: CreateReplace
+    remediation:
+      retries: 3
   interval: 30m
   upgrade:
     crds: CreateReplace
+    remediation:
+      retries: 3
   values:
     # The control-plane node runs CI next to the API server; under load,
     # lease renewals miss the 10s default deadline and the operator restarts,
@@ -115,9 +119,13 @@ spec:
       version: 2.14.0
   install:
     crds: CreateReplace
+    remediation:
+      retries: 3
   interval: 30m
   upgrade:
     crds: CreateReplace
+    remediation:
+      retries: 3
 ---
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: HelmRepository
@@ -156,9 +164,13 @@ spec:
       version: 2.9.0
   install:
     crds: CreateReplace
+    remediation:
+      retries: 3
   interval: 30m
   upgrade:
     crds: CreateReplace
+    remediation:
+      retries: 3
   values:
     nginxGateway:
       snippets:
@@ -191,7 +203,13 @@ spec:
         name: victoriametrics
         namespace: flux-system
       version: 0.68.2
+  install:
+    remediation:
+      retries: 3
   interval: 30m
+  upgrade:
+    remediation:
+      retries: 3
   values:
     admissionWebhooks:
       enabled: false
@@ -230,7 +248,13 @@ spec:
         name: stakater
         namespace: flux-system
       version: 2.2.19
+  install:
+    remediation:
+      retries: 3
   interval: 30m
+  upgrade:
+    remediation:
+      retries: 3
   values:
     reloader:
       watchGlobally: true
@@ -266,8 +290,12 @@ spec:
       version: 2.8.2
   install:
     crds: CreateReplace
+    remediation:
+      retries: 3
   interval: 30m
   upgrade:
     crds: CreateReplace
+    remediation:
+      retries: 3
   values:
     installCrds: true
