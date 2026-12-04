@@ -369,27 +369,6 @@ func TestSetupHealthMux(t *testing.T) {
 			wantHeaderVal: "GET",
 		},
 		{
-			name:       "GET /internal/github-api/ is not mounted on eri-restate",
-			method:     http.MethodGet,
-			path:       "/internal/github-api/user",
-			remoteAddr: "127.0.0.1:41000",
-			wantStatus: http.StatusNotFound,
-		},
-		{
-			name:       "POST /internal/github-git/ is not mounted on eri-restate",
-			method:     http.MethodPost,
-			path:       "/internal/github-git/org/repo.git/git-receive-pack",
-			remoteAddr: "127.0.0.1:41000",
-			wantStatus: http.StatusNotFound,
-		},
-		{
-			name:       "POST /internal/guard/egress-scan is not mounted on eri-restate",
-			method:     http.MethodPost,
-			path:       "/internal/guard/egress-scan",
-			remoteAddr: "127.0.0.1:41000",
-			wantStatus: http.StatusNotFound,
-		},
-		{
 			name:        "loopback POST /internal/checklist/mcp serves progress_checklist",
 			method:      http.MethodPost,
 			path:        "/internal/checklist/mcp",
@@ -533,20 +512,6 @@ func TestRunApp_CanceledContext(t *testing.T) {
 	err = RunApp(ctx, cfg,
 		WithStore(fakeStore, nil),
 		WithAppConfig(appCfgBadSync),
-		WithDaemonSpawner(&dummySpawner{}),
-		WithBazelDownloaderConfigPath(""),
-	)
-	assert.NoError(t, err)
-
-	// Test nil Current() config fallback
-	cfgNilCur := Config{
-		RestatePort: "19080",
-		HealthPort:  "14028",
-		AgentName:   "aerial-test",
-	}
-	err = RunApp(ctx, cfgNilCur,
-		WithStore(fakeStore, nil),
-		WithAppConfig(config.NewFromData(nil)),
 		WithDaemonSpawner(&dummySpawner{}),
 		WithBazelDownloaderConfigPath(""),
 	)

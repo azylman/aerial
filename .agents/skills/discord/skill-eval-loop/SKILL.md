@@ -80,15 +80,15 @@ ln -sfn /data/eval-artifacts/<suite>-base-control-* /data/eval-artifacts/<suite>
 ln -sfn /data/eval-artifacts/<suite>-base-treatment-* /data/eval-artifacts/<suite>-baseline/
 ```
 
-### Loopback Git Proxy for `-proposer-cmd`
+### Cluster Egress Git Proxy for `-proposer-cmd`
 
-Always pass `-repo-url http://127.0.0.1:4028/internal/github-git/<owner>/<repo>.git` to `eval-evolve propose`:
+Always pass `-repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git` to `eval-evolve propose`:
 
 ```bash
--proposer-cmd "/usr/local/bin/eval-evolve propose -engine claude -repo-url http://127.0.0.1:4028/internal/github-git/<owner>/<repo>.git"
+-proposer-cmd "/usr/local/bin/eval-evolve propose -engine claude -repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git"
 ```
 
-**Why this is required**: Child CLI processes (`uid=1000`) have `GITHUB_PAT` scrubbed from their environment. Pushing candidate branches directly to `https://github.com/<owner>/<repo>.git` fails with `git push` exit status 128. Targeting `eri-restate`'s local loopback Git proxy on `127.0.0.1:4028` injects ephemeral credentials server-side without exposing tokens to the child process.
+**Why this is required**: Child CLI processes (`uid=1000`) have `GITHUB_PAT` scrubbed from their environment. Pushing candidate branches directly to `https://github.com/<owner>/<repo>.git` fails with `git push` exit status 128. Targeting the shared cluster egress Git proxy on `egress-proxy.default.svc.cluster.local:4029` injects ephemeral credentials server-side without exposing tokens to the child process.
 
 ### Standard Round Invocation & Verification
 
@@ -101,7 +101,7 @@ Always pass `-repo-url http://127.0.0.1:4028/internal/github-git/<owner>/<repo>.
   -spec <relative-spec-path> \
   -skill <skill-name> \
   -run-prefix <suite>-r1 \
-  -proposer-cmd "/usr/local/bin/eval-evolve propose -engine claude -repo-url http://127.0.0.1:4028/internal/github-git/<owner>/<repo>.git" \
+  -proposer-cmd "/usr/local/bin/eval-evolve propose -engine claude -repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git" \
   -cleanup=true \
   -timeout 1800 \
   > /data/eval-artifacts/<suite>-r1-result.json \
