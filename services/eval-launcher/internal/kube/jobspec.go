@@ -25,6 +25,7 @@ const (
 	ghcrPullSecretName   = "ghcr-creds"
 	runnerContainerName  = "runner"
 	engineAgy            = "agy"
+	engineClaude         = "claude"
 	engineCodex          = "codex"
 	engineMuse           = "muse"
 	secretAuthMountDir   = "/secrets"
@@ -81,16 +82,31 @@ var engineAuthFiles = map[string]secretAuthFile{
 	},
 }
 
+var validEngines = []string{engineAgy, engineClaude, engineCodex, engineMuse}
+
 // JobTemplateConfig holds static, operator-configured defaults for eval Jobs.
 // Callers of the HTTP API cannot override any of these fields.
 type JobTemplateConfig struct {
 	Namespace         string
 	RunnerImage       string
+	RunnerImages      map[string]string
 	AerialRepoURL     string
 	ArtifactsHostPath string
 	CodexHostPath     string
 	AuthSecretName    string
 	NodeHostname      string
+}
+
+// RunnerImageForEngine returns the configured OCI image for the given engine,
+// falling back to RunnerImage when no engine-specific override is set.
+func (c JobTemplateConfig) RunnerImageForEngine(engine string) (string, error) {
+	if img := c.RunnerImages[engine]; img != "" {
+		return img, nil
+	}
+	if c.RunnerImage != "" {
+		return c.RunnerImage, nil
+	}
+	return "", oops.In(errDomain).Errorf("no runner image configured for engine %q", engine)
 }
 
 // Validate checks that required operator configuration fields are populated.
@@ -99,7 +115,11 @@ func (c JobTemplateConfig) Validate() error {
 		return oops.In(errDomain).New("namespace is required")
 	}
 	if c.RunnerImage == "" {
-		return oops.In(errDomain).New("runner_image is required")
+		for _, eng := range validEngines {
+			if c.RunnerImages[eng] == "" {
+				return oops.In(errDomain).Errorf("runner_image or runner_images[%s] is required", eng)
+			}
+		}
 	}
 	if c.AerialRepoURL == "" {
 		return oops.In(errDomain).New("aerial_repo_url is required")
@@ -133,6 +153,10 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 	}
 	if req.Engine == engineCodex && cfg.CodexHostPath == "" {
 		return nil, oops.In(errDomain).New("codex_host_path is required when engine is codex")
+	}
+	runnerImage, err := cfg.RunnerImageForEngine(req.Engine)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "resolve runner image")
 	}
 
 	outDir := ArtifactsDir(req.RunID, req.Engine, req.Mode)
@@ -213,7 +237,7 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 					},
 					NodeSelector: nodeSelector,
 					InitContainers: []corev1.Container{
-						buildArtifactsInitContainer(cfg),
+						buildArtifactsInitContainer(runnerImage),
 						buildGitSyncInitContainer(cfg, req.GitRef),
 						buildPostgresSidecar(),
 						buildNATSSidecar(),
@@ -223,7 +247,7 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 					Containers: []corev1.Container{
 						{
 							Name:    runnerContainerName,
-							Image:   cfg.RunnerImage,
+							Image:   runnerImage,
 							Command: runnerCmd,
 							Args:    runnerArgs,
 							Env:     runnerEnv,
@@ -331,11 +355,11 @@ func secretEnvVar(envName, secretName, key string) corev1.EnvVar {
 	}
 }
 
-func buildArtifactsInitContainer(cfg JobTemplateConfig) corev1.Container {
+func buildArtifactsInitContainer(runnerImage string) corev1.Container {
 	rootUID := int64(0)
 	return corev1.Container{
 		Name:    "init-artifacts-dir",
-		Image:   cfg.RunnerImage,
+		Image:   runnerImage,
 		Command: []string{"/bin/sh", "-eu", "-c", "mkdir -p /artifacts && chown 1000:1000 /artifacts"},
 		SecurityContext: &corev1.SecurityContext{
 			RunAsUser:  &rootUID,

@@ -64,7 +64,14 @@ func TestRun_ErrorPaths(t *testing.T) {
 	require.Error(t, err, "defaultClientFactory invalid config")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	require.Equal(t, 0, runMain(ctx, []string{"--listen=127.0.0.1:0"}, okFactory, logger), "runMain canceled code")
+	require.Equal(t, 0, runMain(ctx, []string{
+		"--listen=127.0.0.1:0",
+		"--runner-image=",
+		"--runner-image-agy=ghcr.io/azylman/aerial-eval-runner-agy:latest",
+		"--runner-image-claude=ghcr.io/azylman/aerial-eval-runner-claude:latest",
+		"--runner-image-codex=ghcr.io/azylman/aerial-eval-runner-codex:latest",
+		"--runner-image-muse=ghcr.io/azylman/aerial-eval-runner-muse:latest",
+	}, okFactory, logger), "runMain with per-engine flags")
 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
