@@ -220,6 +220,7 @@ type fakeCDPParams struct {
 	DeltaY                int    `json:"deltaY"`
 	Key                   string `json:"key"`
 	Code                  string `json:"code"`
+	Text                  string `json:"text"`
 	Modifiers             int    `json:"modifiers"`
 	WindowsVirtualKeyCode int    `json:"windowsVirtualKeyCode"`
 }
@@ -570,6 +571,199 @@ func TestCDPClient_ClearFocusedInput(t *testing.T) {
 			require.Equal(t, 2, events[0].Modifiers)
 			require.Equal(t, "Backspace", events[2].Key)
 			require.Equal(t, "keyUp", events[3].Type)
+		})
+	}
+}
+
+func TestResolveKeySpec(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		key       string
+		modifiers []string
+		want      keySpec
+		wantErr   string
+	}{
+		{
+			name: "named key case-insensitive arrowdown",
+			key:  "arrowdown",
+			want: keySpec{key: "ArrowDown", code: "ArrowDown", vk: 40},
+		},
+		{
+			name: "named key enter sets carriage return text",
+			key:  "Enter",
+			want: keySpec{key: "Enter", code: "Enter", vk: 13, text: "\r"},
+		},
+		{
+			name: "named key space sets space text",
+			key:  "space",
+			want: keySpec{key: " ", code: "Space", vk: 32, text: " "},
+		},
+		{
+			name: "named key tab and escape",
+			key:  "Tab",
+			want: keySpec{key: "Tab", code: "Tab", vk: 9},
+		},
+		{
+			name: "named key escape",
+			key:  "Escape",
+			want: keySpec{key: "Escape", code: "Escape", vk: 27},
+		},
+		{
+			name: "lowercase ascii letter",
+			key:  "a",
+			want: keySpec{key: "a", code: "KeyA", vk: 65, text: "a"},
+		},
+		{
+			name: "uppercase ascii letter",
+			key:  "Z",
+			want: keySpec{key: "Z", code: "KeyZ", vk: 90, text: "Z"},
+		},
+		{
+			name: "ascii digit",
+			key:  "7",
+			want: keySpec{key: "7", code: "Digit7", vk: 55, text: "7"},
+		},
+		{
+			name: "ascii punctuation",
+			key:  "/",
+			want: keySpec{key: "/", text: "/"},
+		},
+		{
+			name:      "shift uppercases ascii letter in key and text",
+			key:       "a",
+			modifiers: []string{"Shift"},
+			want:      keySpec{key: "A", code: "KeyA", vk: 65, text: "A", modifiers: 8},
+		},
+		{
+			name:      "ctrl suppresses text",
+			key:       "Enter",
+			modifiers: []string{"Ctrl"},
+			want:      keySpec{key: "Enter", code: "Enter", vk: 13, modifiers: 2},
+		},
+		{
+			name:      "alt and cmd combine bitmask",
+			key:       "c",
+			modifiers: []string{"Alt", "Cmd"},
+			want:      keySpec{key: "c", code: "KeyC", vk: 67, modifiers: 5},
+		},
+		{
+			name:    "empty key rejected",
+			key:     "   ",
+			wantErr: "key is required",
+		},
+		{
+			name:    "unsupported multi-char key rejected",
+			key:     "F13",
+			wantErr: "unsupported key",
+		},
+		{
+			name:      "unknown modifier rejected",
+			key:       "a",
+			modifiers: []string{"Hyper"},
+			wantErr:   "unknown modifier",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := resolveKeySpec(tc.key, tc.modifiers)
+			checkCDPErr(t, "resolveKeySpec", err, tc.wantErr)
+			if tc.wantErr != "" {
+				return
+			}
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestCDPClient_PressKey(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		key        string
+		modifiers  []string
+		repeat     int
+		opts       fakeCDPOptions
+		wantErr    string
+		wantEvents int
+		wantKey    string
+		wantText   string
+		wantMods   int
+	}{
+		{
+			name:       "named key defaults repeat to 1",
+			key:        "ArrowDown",
+			repeat:     0,
+			wantEvents: 2,
+			wantKey:    "ArrowDown",
+		},
+		{
+			name:       "printable char sets text only on keyDown",
+			key:        "a",
+			repeat:     1,
+			wantEvents: 2,
+			wantKey:    "a",
+			wantText:   "a",
+		},
+		{
+			name:       "repeat dispatches multiple pairs",
+			key:        "ArrowDown",
+			repeat:     3,
+			wantEvents: 6,
+			wantKey:    "ArrowDown",
+		},
+		{
+			name:       "ctrl modifier suppresses text",
+			key:        "a",
+			modifiers:  []string{"Control"},
+			repeat:     1,
+			wantEvents: 2,
+			wantKey:    "a",
+			wantMods:   2,
+		},
+		{
+			name:    "unsupported key fails before dialing",
+			key:     "unknown",
+			repeat:  1,
+			wantErr: "unsupported key",
+		},
+		{
+			name:    "repeat over max fails before dialing",
+			key:     "Tab",
+			repeat:  51,
+			wantErr: "repeat must be <= 50",
+		},
+		{
+			name:    "keyUp CDP error",
+			key:     "Enter",
+			repeat:  1,
+			opts:    fakeCDPFailOn("Input.dispatchKeyEvent/keyUp"),
+			wantErr: "Input.dispatchKeyEvent keyUp: cdp error -32000",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			server, client, ctx := startCDPClient(t, tc.opts)
+			checkCDPErr(t, "PressKey", client.PressKey(ctx, tc.key, tc.modifiers, tc.repeat), tc.wantErr)
+			if tc.wantErr != "" {
+				if len(tc.opts.faults) == 0 {
+					require.Empty(t, server.getAttachedTarget(), "attached target")
+					require.Empty(t, server.getKeyEvents(), "key events")
+				}
+				return
+			}
+			events := server.getKeyEvents()
+			require.Len(t, events, tc.wantEvents, "key events count")
+			require.Equal(t, "keyDown", events[0].Type)
+			require.Equal(t, tc.wantKey, events[0].Key)
+			require.Equal(t, tc.wantText, events[0].Text)
+			require.Equal(t, tc.wantMods, events[0].Modifiers)
+			require.Equal(t, "keyUp", events[1].Type)
+			require.Empty(t, events[1].Text)
 		})
 	}
 }
