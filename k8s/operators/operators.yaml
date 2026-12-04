@@ -217,7 +217,12 @@ spec:
       cleanup:
         enabled: false
       plain: true
+    env:
+      - name: VM_CONFIG_RELOADER_IMAGE
+        value: quay.io/victoriametrics/operator:config-reloader-v0.75.2
     fullnameOverride: vm-operator
+    image:
+      registry: quay.io
     operator:
       disable_prometheus_converter: true
 ---
