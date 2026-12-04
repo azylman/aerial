@@ -490,7 +490,7 @@ spec:
                   key: CLOUDFLARE_MCP_TOKEN
                   name: eri-secret
                   optional: true
-          image: ghcr.io/azylman/aerial-eri-restate-agy:${TAG_AERIAL_ERI_RESTATE_AGY:=latest}
+          image: ghcr.io/azylman/aerial-eri-restate:${TAG_AERIAL_ERI_RESTATE:=latest}
           imagePullPolicy: Always
           name: eri-restate
           ports:
@@ -668,7 +668,7 @@ spec:
               else
                 echo "ssh-bootstrap: no ssh config in aerial-config; skipped"
               fi
-          image: ghcr.io/azylman/aerial-eri-restate-agy:${TAG_AERIAL_ERI_RESTATE_AGY:=latest}
+          image: ghcr.io/azylman/aerial-eri-restate:${TAG_AERIAL_ERI_RESTATE:=latest}
           name: ssh-bootstrap
           resources:
             limits:

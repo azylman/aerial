@@ -343,14 +343,6 @@ func TestJobTemplateConfig_RunnerImageForEngine(t *testing.T) {
 			wantImg: "ghcr.io/azylman/aerial-eval-runner-claude:latest",
 		},
 		{
-			name: "per-engine image without fallback",
-			cfg: kube.JobTemplateConfig{
-				RunnerImages: perEngineImages,
-			},
-			engine:  "agy",
-			wantImg: "ghcr.io/azylman/aerial-eval-runner-agy:latest",
-		},
-		{
 			name: "fallback to RunnerImage when engine missing from map",
 			cfg: kube.JobTemplateConfig{
 				RunnerImage:  "ghcr.io/azylman/aerial-eval-runner:latest",
