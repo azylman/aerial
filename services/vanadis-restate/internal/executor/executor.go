@@ -14,6 +14,7 @@ import (
 
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/githubapi"
@@ -170,6 +171,10 @@ func (e *Executor) ExecuteLaunchChunk(ctx context.Context, st store.VanadisStore
 	if agent == "" {
 		agent = "aerial"
 	}
+	effort, err := buildplan.NormalizeChunkEffort(chunk.Effort)
+	if err != nil {
+		effort = effortMedium
+	}
 	req := eriwire.BrainDispatchRequest{
 		ID:             model.ActionDispatchID(chunk),
 		Agent:          agent,
@@ -180,7 +185,7 @@ func (e *Executor) ExecuteLaunchChunk(ctx context.Context, st store.VanadisStore
 		VanadisBuildID: strings.TrimSpace(build.ID),
 		CardKey:        ResolveBuildCardKey(build),
 		Prompt:         notice + chunkPrompt,
-		Effort:         store.CapChunkEffort(chunk.Effort),
+		Effort:         effort,
 		SkipIfActive:   false,
 	}
 
@@ -322,7 +327,10 @@ func (e *Executor) DispatchChunkSteer(ctx context.Context, build model.VanadisBu
 	cleanSteerPrompt := strings.TrimSpace(steerPrompt)
 	dispatchID := fmt.Sprintf("vanadis-%s-steer-%s", cleanChunkID, shortSHA256Hex(cleanBuildID + ":" + cleanChunkID + ":" + idempotencySeed + ":" + cleanSteerPrompt)[:12])
 	formattedPrompt := fmt.Sprintf("[VANADIS OPERATOR STEERING — MANDATORY]\nOperator guidance for active chunk %s (build %s):\n\n%s\n\nIncorporate this steering directive into your current execution immediately.", cleanChunkID, cleanBuildID, cleanSteerPrompt)
-
+	effort, err := buildplan.NormalizeChunkEffort(chunk.Effort)
+	if err != nil {
+		effort = effortMedium
+	}
 	req := eriwire.BrainDispatchRequest{
 		Agent:          build.Agent,
 		ID:             dispatchID,
@@ -333,7 +341,7 @@ func (e *Executor) DispatchChunkSteer(ctx context.Context, build model.VanadisBu
 		VanadisBuildID: cleanBuildID,
 		CardKey:        ResolveBuildCardKey(build),
 		Prompt:         formattedPrompt,
-		Effort:         store.CapChunkEffort(chunk.Effort),
+		Effort:         effort,
 		SkipIfActive:   false,
 	}
 	if err := e.EriClient.Dispatch(ctx, req); err != nil {

@@ -114,6 +114,13 @@ aerial_go_image(
 )
 
 aerial_go_image(
+    name = "rrsi-evaluator",
+    bin_path = "/app/rrsi-evaluator",
+    binary = "//services/rrsi-evaluator/cmd/rrsi-evaluator:rrsi-evaluator",
+    exposed_ports = ["8080/tcp"],
+)
+
+aerial_go_image(
     name = "egress-proxy",
     bin_path = "/app/egress-proxy",
     binary = "//services/egress-proxy/cmd/egress-proxy:egress-proxy",
@@ -591,6 +598,7 @@ multirun(
         ":push_migrator",
         ":push_prospera",
         ":push_redact-pattern",
+        ":push_rrsi-evaluator",
         ":push_rrsi-trial-agy",
         ":push_rrsi-trial-claude",
         ":push_rrsi-trial-codex",
@@ -635,6 +643,7 @@ multirun(
         ":load_migrator",
         ":load_prospera",
         ":load_redact-pattern",
+        ":load_rrsi-evaluator",
         ":load_rrsi-trial-agy",
         ":load_rrsi-trial-claude",
         ":load_rrsi-trial-codex",
