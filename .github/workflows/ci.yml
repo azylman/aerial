@@ -139,7 +139,7 @@ jobs:
           fi
 
   verify-base-images:
-    name: Verify Base Images (${{ matrix.service }})
+    name: Verify Base Images
     needs: [changes]
     if: needs.changes.outputs.has_base_images == 'true'
     runs-on: ubuntu-latest
