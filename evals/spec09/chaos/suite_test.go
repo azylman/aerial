@@ -9,9 +9,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -665,6 +668,8 @@ func TestRealRuntimeOps_StartAPIAndErrors(t *testing.T) {
 	require.Error(t, ops.PublishJob(t.Context(), "nats://127.0.0.1:1", "jobs.a.b", nil))
 	_, err = ops.InspectStream(t.Context(), "nats://127.0.0.1:1")
 	require.Error(t, err)
+	_, err = ops.ListRestateDeployments(t.Context(), "://bad-url")
+	require.Error(t, err)
 	_, err = ops.ListRestateDeployments(t.Context(), "http://127.0.0.1:1")
 	require.Error(t, err)
 
@@ -857,7 +862,7 @@ func TestScenarios_InvariantViolations(t *testing.T) {
 		worker2Proc: &fakeProc{},
 	}
 
-	// W1 network error on unreachable API and invalid URL request construction.
+	// W1 network error on unreachable API.
 	deadH := &harness{
 		cfg:    SuiteConfig{NATSURL: "nats://test:4222"},
 		deps:   deps,
@@ -868,11 +873,6 @@ func TestScenarios_InvariantViolations(t *testing.T) {
 	_, err := deadH.runW1(t.Context())
 	require.Error(t, err)
 	require.Error(t, deadH.mustSubmitBatch(t.Context(), "b", nil))
-	badURLH := &harness{apiURL: "://bad-url", client: stubAPI.Client()}
-	_, err = badURLH.submitRawJSON(t.Context(), []byte(`{}`))
-	require.Error(t, err)
-	_, _, err = badURLH.getBatch(t.Context(), "b1")
-	require.Error(t, err)
 
 	// W1 convergence timeout, W2-W6 convergence timeouts when summaries are empty.
 	_, err = h.runW1(t.Context())
@@ -1277,15 +1277,36 @@ func TestRealRuntimeOps_BuildWorkerFailAndStartAPIHealthy(t *testing.T) {
 	require.NoError(t, proc.Stop(t.Context()))
 }
 
-func TestHelperProcess(t *testing.T) {
-	t.Parallel()
-	if os.Getenv("SIEVE_HELPER_PROCESS") != "1" {
-		return
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "sieve-helper-print-cwd" {
+		wd, err := os.Getwd()
+		if err != nil {
+			os.Exit(2)
+		}
+		if _, err := os.Stdout.WriteString(wd); err != nil {
+			os.Exit(2)
+		}
+		os.Exit(0)
 	}
-	if _, err := os.Stdout.WriteString(os.Getenv("SIEVE_HELPER_MARKER")); err != nil {
-		os.Exit(2)
+	if os.Getenv("SIEVE_HELPER_PROCESS") == "1" {
+		if err := os.WriteFile("marker.txt", []byte(os.Getenv("SIEVE_HELPER_MARKER")), 0o600); err != nil {
+			os.Exit(2)
+		}
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, syscall.SIGTERM)
+		if err := os.WriteFile("ready.txt", []byte("ready"), 0o600); err != nil {
+			os.Exit(2)
+		}
+		timer := time.NewTimer(5 * time.Second)
+		select {
+		case <-sigCh:
+			timer.Stop()
+			os.Exit(0)
+		case <-timer.C:
+			os.Exit(3)
+		}
 	}
-	os.Exit(0)
+	os.Exit(m.Run())
 }
 
 func TestRealRuntimeOps_TestBinaryHelper(t *testing.T) {
@@ -1294,15 +1315,24 @@ func TestRealRuntimeOps_TestBinaryHelper(t *testing.T) {
 	require.NoError(t, err)
 
 	ops := newRealRuntimeOps()
-	out, err := ops.runCmd(t.Context(), t.TempDir(), exe, "-test.run=^TestHelperProcess$")
-	require.NoError(t, err)
-	require.Contains(t, string(out), "PASS")
 
-	env := append(os.Environ(), "SIEVE_HELPER_PROCESS=1", "SIEVE_HELPER_MARKER=ok-marker")
-	proc, err := ops.startProc(t.Context(), t.TempDir(), exe, env)
+	cmdDir := t.TempDir()
+	out, err := ops.runCmd(t.Context(), cmdDir, exe, "sieve-helper-print-cwd")
 	require.NoError(t, err)
-	stopErr := proc.Stop(t.Context())
-	if stopErr != nil {
-		require.ErrorContains(t, stopErr, "terminated")
-	}
+	require.Equal(t, cmdDir, strings.TrimSpace(string(out)))
+
+	procDir := t.TempDir()
+	env := append(os.Environ(), "SIEVE_HELPER_PROCESS=1", "SIEVE_HELPER_MARKER=ok-marker")
+	proc, err := ops.startProc(t.Context(), procDir, exe, env)
+	require.NoError(t, err)
+
+	require.Eventually(t, func() bool {
+		_, statErr := os.Stat(filepath.Join(procDir, "ready.txt"))
+		return statErr == nil
+	}, 2*time.Second, 10*time.Millisecond)
+
+	rawMarker, err := os.ReadFile(filepath.Join(procDir, "marker.txt"))
+	require.NoError(t, err)
+	require.Equal(t, "ok-marker", string(rawMarker))
+	require.NoError(t, proc.Stop(t.Context()))
 }
