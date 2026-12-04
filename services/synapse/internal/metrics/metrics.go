@@ -166,6 +166,16 @@ var (
 		},
 		[]string{"credential"},
 	)
+
+	// RoboRevOverridesTotal counts trusted RoboRev override comments that
+	// triggered a workflow rerun on a failed attempt-1 PR workflow run.
+	RoboRevOverridesTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "aerial_roborev_overrides_total",
+			Help: "Total number of trusted RoboRev overrides detected on failed attempt-1 PR workflow runs, by repository.",
+		},
+		[]string{"repo"},
+	)
 )
 
 // GitHubAuthMetrics backs githubauth.Metrics with the synapse collectors.
@@ -224,6 +234,7 @@ func init() {
 	registerCollector(GitHubRateLimitRemaining)
 	registerCollector(GitHubTokenMints)
 	registerCollector(GitHubCredentialConfigured)
+	registerCollector(RoboRevOverridesTotal)
 	registerCollector(JobsEnqueuedTotal)
 	registerCollector(JobsProcessedTotal)
 	registerCollector(JobDurationSeconds)
