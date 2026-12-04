@@ -95,7 +95,7 @@ jobs:
           fi
 
   build:
-    name: Build Base Image (${{ matrix.service }})
+    name: Build Base Image
     needs: changes
     if: needs.changes.outputs.has_builds == 'true'
     permissions:
