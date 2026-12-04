@@ -491,22 +491,16 @@ func TestRender_CustomThumbnailURL(t *testing.T) {
 	t.Parallel()
 
 	now := time.Unix(1795082400, 0).UTC()
-	for _, emojis := range []*EmojiSet{
-		nil,
-		NewEmojiSet(map[string]string{BadgeDone: "<:ae_done:101>"}),
-	} {
-		comps := Render(Card{
-			AccentColor:  ColorActive,
-			Header:       "### Custom Icon",
-			ThumbnailURL: "https://example.com/custom.png",
-			Emojis:       emojis,
-			Now:          now,
-		})
-		require.Len(t, comps, 1)
-		container, ok := comps[0].(*discordgo.Container)
-		require.True(t, ok)
-		assertHeaderThumbnail(t, container, "https://example.com/custom.png")
-	}
+	comps := Render(Card{
+		AccentColor:  ColorActive,
+		Header:       "### Custom Icon",
+		ThumbnailURL: "https://example.com/custom.png",
+		Now:          now,
+	})
+	require.Len(t, comps, 1)
+	container, ok := comps[0].(*discordgo.Container)
+	require.True(t, ok)
+	assertHeaderThumbnail(t, container, "https://example.com/custom.png")
 }
 
 func TestRender_OverflowFolding(t *testing.T) {

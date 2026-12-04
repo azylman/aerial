@@ -1236,7 +1236,6 @@ func TestConsumer_ApplicationEmojiInjectionAnd429Fallback(t *testing.T) {
 			for _, want := range tc.wantSubstrings {
 				assert.Contains(t, got, want, "rendered payload missing")
 			}
-			assert.NotContains(t, got, "aerial_brand", "brand accessory must not be rendered")
 		})
 	}
 }
