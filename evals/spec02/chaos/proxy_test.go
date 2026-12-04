@@ -127,15 +127,18 @@ func TestReverseProxyDynamicTargetsRollingDeploy(t *testing.T) {
 	require.NoError(t, proxy.AddTarget(s3.URL))
 	require.Len(t, proxy.Counts(), 3)
 
+	// Removing an unknown or malformed target while multiple backends exist exercises the no-match path.
+	require.False(t, proxy.RemoveTarget("http://127.0.0.1:1"))
+	require.False(t, proxy.RemoveTarget("://bad"))
+	require.Len(t, proxy.Counts(), 3)
+
 	// Remove dead replicas 2 and 1; close them to prove no traffic is sent to them.
 	require.True(t, proxy.RemoveTarget(s2.URL))
 	s2.Close()
 	require.True(t, proxy.RemoveTarget(s1.URL))
 	s1.Close()
 
-	// Removing unknown target or the last remaining backend returns false.
-	require.False(t, proxy.RemoveTarget("http://127.0.0.1:1"))
-	require.False(t, proxy.RemoveTarget("://bad"))
+	// Removing the last remaining backend returns false.
 	require.False(t, proxy.RemoveTarget(s3.URL))
 	require.Len(t, proxy.Counts(), 1)
 
@@ -173,7 +176,7 @@ func TestReverseProxyAddTargetValidation(t *testing.T) {
 	}{
 		{name: "empty", raw: ""},
 		{name: "invalid_url", raw: "://bad"},
-		{name: "missing_scheme", raw: "/relative"},
+		{name: "missing_scheme", raw: "//127.0.0.1:8080"},
 		{name: "missing_host", raw: "http://"},
 	}
 
@@ -238,11 +241,16 @@ func sendProxyHealthRequests(ctx context.Context, t *testing.T, client *http.Cli
 	for range count {
 		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, http.NoBody)
 		if reqErr != nil {
-			continue
+			t.Errorf("NewRequestWithContext: %v", reqErr)
+			return
 		}
 		resp, doErr := client.Do(req)
 		if doErr != nil {
-			continue
+			t.Errorf("client.Do: %v", doErr)
+			return
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("unexpected status code: got %d, want %d", resp.StatusCode, http.StatusOK)
 		}
 		if _, copyErr := io.Copy(io.Discard, resp.Body); copyErr != nil {
 			t.Errorf("io.Copy: %v", copyErr)
