@@ -452,9 +452,6 @@ func NewCovenDreamer(worker *Worker) *CovenDreamer {
 const (
 	// dreamDueStateKey holds the due token (unix millis) of the one live scheduled Dream.
 	dreamDueStateKey = "next_dream_due"
-	// legacyArmedStateKey and legacyFailuresStateKey were written by the pre-token dreamer.
-	legacyArmedStateKey    = "armed"
-	legacyFailuresStateKey = "failures"
 )
 
 // DreamRequest is the Dream payload. Due is the token the scheduling handler stored; a legacy
@@ -504,9 +501,6 @@ func (d *CovenDreamer) Arm(ctx restate.ObjectContext, _ struct{}) error {
 	if stack == "" {
 		stack = config.DefaultStack
 	}
-	restate.Clear(ctx, legacyArmedStateKey)
-	restate.Clear(ctx, legacyFailuresStateKey)
-
 	sched, err := restate.Run(ctx, func(rc restate.RunContext) (dreamSchedule, error) {
 		now := time.Now()
 		if d.worker == nil || d.worker.store == nil {

@@ -1,17 +1,15 @@
 package buildplan
 
-// BuildServiceName derives the Restate Build Virtual Object name for an agent.
-// With vanadis-restate consolidated into a single agent-aware instance,
-// the agent parameter is intentionally ignored for roadmap compatibility
-// and this unconditionally returns the canonical "Build" Virtual Object name.
-func BuildServiceName(_ string) string {
+// BuildServiceName is the canonical Restate Build Virtual Object name.
+// Vanadis-restate runs as a single agent-aware instance, so there is exactly
+// one Build object namespace.
+func BuildServiceName() string {
 	return "Build"
 }
 
-// BuildRouterServiceName derives the Restate BuildRouter service name for an agent.
-// With vanadis-restate consolidated into a single agent-aware instance,
-// the agent parameter is intentionally ignored for roadmap compatibility
-// and this unconditionally returns the canonical "BuildRouter" service name.
-func BuildRouterServiceName(_ string) string {
+// BuildRouterServiceName is the canonical Restate BuildRouter service name.
+// Vanadis-restate runs as a single agent-aware instance, so there is exactly
+// one BuildRouter service.
+func BuildRouterServiceName() string {
 	return "BuildRouter"
 }

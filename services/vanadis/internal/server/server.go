@@ -18,7 +18,6 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
-	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/httpkit"
@@ -316,7 +315,7 @@ func (s *VanadisServer) handleCreateBuild(w http.ResponseWriter, r *http.Request
 	}
 	req.Agent = targetAgent
 
-	created, err := restate.CallObject[CreateBuildRequest, VanadisBuild](r.Context(), s.restateClient(), buildplan.BuildServiceName(agent.Default), buildID, "Create", req)
+	created, err := restate.CallObject[CreateBuildRequest, VanadisBuild](r.Context(), s.restateClient(), buildplan.BuildServiceName(), buildID, "Create", req)
 	if err != nil {
 		writeStoreErr(r.Context(), w, err)
 		return
@@ -339,7 +338,7 @@ func (s *VanadisServer) handleBuildCancel(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	if _, err := restate.CallObject[CancelBuildRequest, VanadisBuild](r.Context(), s.restateClient(), buildplan.BuildServiceName(""), build.ID, "Cancel", CancelBuildRequest{}); err != nil {
+	if _, err := restate.CallObject[CancelBuildRequest, VanadisBuild](r.Context(), s.restateClient(), buildplan.BuildServiceName(), build.ID, "Cancel", CancelBuildRequest{}); err != nil {
 		writeStoreErr(r.Context(), w, err)
 		return
 	}

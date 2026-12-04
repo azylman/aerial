@@ -555,7 +555,7 @@ func (h *Handler) authorizeBuildMutation(ctx context.Context, buildID string) (s
 			return "", err
 		}
 	}
-	return buildplan.BuildServiceName(""), nil
+	return buildplan.BuildServiceName(), nil
 }
 
 func (h *Handler) handleMCPUpdateBuild(ctx context.Context, args MCPUpdateBuildArgs) (MCPUpdateBuildOutput, error) {
@@ -791,7 +791,7 @@ func (h *Handler) handleMCPCompleteChunk(ctx context.Context, args MCPCompleteCh
 		}
 	}
 	req := completeChunkPayload{BuildID: targetBuild.ID, ChunkID: chunkID, DispatchID: dispatchID, Summary: summary}
-	resp, err := restate.CallObjectKeyed[completeChunkPayload, completeChunkResponse](ctx, h.Restate, buildplan.BuildServiceName(""), targetBuild.ID, "CompleteChunk", "complete:"+dispatchID, req)
+	resp, err := restate.CallObjectKeyed[completeChunkPayload, completeChunkResponse](ctx, h.Restate, buildplan.BuildServiceName(), targetBuild.ID, "CompleteChunk", "complete:"+dispatchID, req)
 	if err != nil {
 		return MCPCompleteChunkOutput{}, err
 	}
@@ -847,7 +847,7 @@ func (h *Handler) handleMCPSteerChunk(ctx context.Context, args MCPSteerChunkArg
 		ChunkRef: chunkRef,
 		Prompt:   strings.TrimSpace(args.Prompt),
 	}
-	res, err := restate.CallObject[model.SteerChunkRequest, model.SteerChunkResult](ctx, h.Restate, buildplan.BuildServiceName(targetBuild.Agent), targetBuild.ID, "SteerChunk", req)
+	res, err := restate.CallObject[model.SteerChunkRequest, model.SteerChunkResult](ctx, h.Restate, buildplan.BuildServiceName(), targetBuild.ID, "SteerChunk", req)
 	if err != nil {
 		return MCPSteerChunkOutput{}, err
 	}
@@ -966,7 +966,7 @@ func (h *Handler) handleMCPCreateBuild(ctx context.Context, args MCPCreateBuildA
 		Chunks:        inputs,
 	}
 
-	created, err := restate.CallObject[model.CreateBuildRequest, model.VanadisBuild](ctx, h.Restate, buildplan.BuildServiceName(""), buildID, "Create", req)
+	created, err := restate.CallObject[model.CreateBuildRequest, model.VanadisBuild](ctx, h.Restate, buildplan.BuildServiceName(), buildID, "Create", req)
 	if err != nil {
 		return MCPCreateBuildOutput{}, err
 	}

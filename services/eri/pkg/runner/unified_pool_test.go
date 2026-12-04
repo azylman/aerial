@@ -685,23 +685,6 @@ func TestUnifiedProcessPool_GetAndMarkDirty(t *testing.T) {
 	assert.False(t, ok, "expected false for closed daemon")
 }
 
-func TestUnifiedProcessPool_TargetModelsIgnored(t *testing.T) {
-	var capturedModel string
-	mock := newPipeMockSpawner(pipeMockSpawnerOpts{
-		pid:     200,
-		onSpawn: func(cfg DaemonConfig) { capturedModel = cfg.Model },
-	})
-	pool := NewUnifiedProcessPool(PoolConfig{
-		DefaultModel: "primary-model",
-		TargetModels: map[string]string{"legacy-target": "overridden-model"},
-	}, mock)
-	defer pool.Close()
-	daemon, err := pool.GetOrCreate(context.Background(), "legacy-target", "")
-	require.NoError(t, err, "unexpected TargetModelsIgnored")
-	require.NotNil(t, daemon, "unexpected TargetModelsIgnored")
-	require.Equal(t, "primary-model", capturedModel, "unexpected TargetModelsIgnored")
-}
-
 type executeEphemeralCase struct {
 	name, targetKey, prompt, spawnerOpt, echoRes, wantRes, wantErrSub string
 	poolCfg                                                           PoolConfig

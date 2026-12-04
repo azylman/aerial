@@ -111,7 +111,7 @@ func TestParseTranscriptsStepsSubject_TableDriven(t *testing.T) {
 	}{
 		{name: "5-token subject with agent", subject: "aerial.transcripts.steps.alpha.sess-1", wantAgent: "alpha", wantSessionID: "sess-1", wantOK: true},
 		{name: "5-token subject aerial", subject: "aerial.transcripts.steps.aerial.sess-abc", wantAgent: "aerial", wantSessionID: "sess-abc", wantOK: true},
-		{name: "legacy 4-token subject without agent", subject: "aerial.transcripts.steps.session-123", wantSessionID: "session-123", wantOK: true},
+		{name: "legacy 4-token subject rejected", subject: "aerial.transcripts.steps.session-123"},
 		{name: "wrong prefix 5 tokens", subject: "other.transcripts.steps.aerial.session-123"},
 		{name: "wrong prefix 4 tokens", subject: "aerial.other.steps.session-123"},
 		{name: "empty agent token in 5-token subject", subject: "aerial.transcripts.steps..session-123"},

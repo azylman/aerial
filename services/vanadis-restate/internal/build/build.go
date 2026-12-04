@@ -228,7 +228,7 @@ type restateObjectRuntime struct {
 
 func (r restateObjectRuntime) serviceName() string {
 	if strings.TrimSpace(r.buildService) == "" {
-		return buildplan.BuildServiceName("")
+		return buildplan.BuildServiceName()
 	}
 	return r.buildService
 }
@@ -317,12 +317,9 @@ func (b *BuildObject) WithAuthority(st store.VanadisStore, exec *executor.Execut
 	return b
 }
 
-// ServiceName returns the Restate service name for this Virtual Object.
-func (b *BuildObject) ServiceName() string {
-	if b == nil {
-		return buildplan.BuildServiceName("")
-	}
-	return buildplan.BuildServiceName(b.agentName)
+// ServiceName returns the canonical Restate service name for this Virtual Object.
+func (*BuildObject) ServiceName() string {
+	return buildplan.BuildServiceName()
 }
 
 func (b *BuildObject) notifyTransitionError(ctx context.Context, buildID, stepName string, priorState *model.BuildObjectState, transErr error) error {
@@ -355,11 +352,7 @@ func (b *BuildObject) getRuntime(ctx restate.ObjectContext) objectRuntime {
 	if b != nil && b.runtimeFactory != nil {
 		return b.runtimeFactory(ctx)
 	}
-	agent := ""
-	if b != nil {
-		agent = b.agentName
-	}
-	return restateObjectRuntime{ctx: ctx, buildService: buildplan.BuildServiceName(agent)}
+	return restateObjectRuntime{ctx: ctx, buildService: buildplan.BuildServiceName()}
 }
 
 func ToTerminalErr(err error) error {
