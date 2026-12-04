@@ -644,17 +644,13 @@ spec:
             - -ec
             - |
               umask 077
-              chown 1000:1000 /data /data/cache /data/codex-auth 2>/dev/null || true
-              find /data -path /data/ssh -prune -o \( ! -user 1000 -o ! -group 1000 \) -exec chown -h 1000:1000 {} + 2>/dev/null || true
-              install -d -o 1000 -g 1000 -m 0755 /data/runtimes /data/runtimes/discord /data/runtimes/ephemeral /data/runtimes/voice
-              install -d -o 1000 -g 1000 -m 0700 /data/ssh
+              mkdir -p -m 0755 /data/runtimes/discord /data/runtimes/ephemeral /data/runtimes/voice
               key=/data/ssh/id_ed25519
               if [ -s /ssh-secret/id_ed25519 ]; then
                 tmp=$(mktemp /data/ssh/.id_ed25519.XXXXXX)
                 pubtmp=$(mktemp /data/ssh/.id_ed25519.pub.XXXXXX)
                 printf '%s\n' "$(cat /ssh-secret/id_ed25519)" > "$tmp"
                 if ssh-keygen -y -f "$tmp" > "$pubtmp" 2>/dev/null; then
-                  chown 1000:1000 "$tmp" "$pubtmp"
                   chmod 0600 "$tmp"
                   chmod 0644 "$pubtmp"
                   mv -f "$pubtmp" "$key.pub"
@@ -668,7 +664,7 @@ spec:
                 echo "ssh-bootstrap: WARNING ssh key secret empty or missing; keeping existing key"
               fi
               if [ -f /share/aerial-config/ssh/config ]; then
-                install -o 1000 -g 1000 -m 0600 /share/aerial-config/ssh/config /data/ssh/config
+                install -m 0600 /share/aerial-config/ssh/config /data/ssh/config
               else
                 echo "ssh-bootstrap: no ssh config in aerial-config; skipped"
               fi
@@ -682,15 +678,10 @@ spec:
               cpu: 10m
               memory: 16Mi
           securityContext:
-            runAsGroup: 0
-            runAsUser: 0
+            runAsGroup: 1000
+            runAsNonRoot: true
+            runAsUser: 1000
           volumeMounts:
-            - mountPath: /data
-              name: brain-data
-            - mountPath: /data/cache
-              name: ci-cache
-            - mountPath: /data/codex-auth
-              name: codex-auth-dir
             - mountPath: /data/runtimes
               name: runtime-homes
             - mountPath: /data/ssh
@@ -767,7 +758,7 @@ spec:
             secretName: eri-secret
         - name: ssh-key
           secret:
-            defaultMode: 256
+            defaultMode: 288
             items:
               - key: SSH_PRIVATE_KEY
                 path: id_ed25519
@@ -1279,6 +1270,10 @@ spec:
             requests:
               cpu: 25m
               memory: 64Mi
+          securityContext:
+            runAsGroup: 65532
+            runAsNonRoot: true
+            runAsUser: 65532
       imagePullSecrets:
         - name: ghcr-creds
       restartPolicy: OnFailure
@@ -1871,7 +1866,7 @@ spec:
         - command:
             - /bin/sh
             - -c
-            - "chown 1000:1000 /data && psql -h postgres -U aerial -d aerial -c \"DO \\$\\$ BEGIN IF to_regclass('agentsview.sessions') IS NOT NULL THEN UPDATE agentsview.sessions SET owner_marker = '', machine = '${AGENTSVIEW_PG_MACHINE:=local}' WHERE owner_marker != ''; END IF; END \\$\\$;\""
+            - "psql -h postgres -U aerial -d aerial -c \"DO \\$\\$ BEGIN IF to_regclass('agentsview.sessions') IS NOT NULL THEN UPDATE agentsview.sessions SET owner_marker = '', machine = '${AGENTSVIEW_PG_MACHINE:=local}' WHERE owner_marker != ''; END IF; END \\$\\$;\""
           env:
             - name: PGPASSWORD
               valueFrom:
@@ -1887,14 +1882,9 @@ spec:
             requests:
               cpu: 10m
               memory: 32Mi
-          securityContext:
-            runAsGroup: 0
-            runAsUser: 0
-          volumeMounts:
-            - mountPath: /data
-              name: brain-data
       securityContext:
         runAsGroup: 1000
+        runAsNonRoot: true
         runAsUser: 1000
       volumes:
         - hostPath:

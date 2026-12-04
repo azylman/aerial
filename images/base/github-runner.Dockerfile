@@ -226,22 +226,15 @@ RUN BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION=${BAZEL_VERSION} /usr/local
     test -x /usr/local/bin/bazel-real
 
 RUN (useradd -m -u 1000 runner 2>/dev/null || true) && \
-    mkdir -p /data /root/.roborev /root/.claude/projects /root/.config/muse/sessions /root/.local/share /root/.docker/buildx/instances /home/ubuntu/.config /home/ubuntu/.local/share && \
-    chmod 0755 /root && \
-    chmod 0700 /root/.roborev /root/.claude /root/.config/muse && \
-    printf '{"hasCompletedOnboarding":true}\n' > /root/.claude.json && \
-    chmod 0600 /root/.claude.json && \
-    printf '{"schema_version":1}\n' > /root/.config/muse/settings.json && \
-    chmod 0600 /root/.config/muse/settings.json && \
+    mkdir -p /data /home/ubuntu/.roborev /home/ubuntu/.claude/projects /home/ubuntu/.config/muse/sessions /home/ubuntu/.local/share /home/ubuntu/.docker/buildx/instances && \
+    chmod 0700 /home/ubuntu/.roborev /home/ubuntu/.claude /home/ubuntu/.config/muse && \
+    printf '{"hasCompletedOnboarding":true}\n' > /home/ubuntu/.claude.json && \
+    chmod 0600 /home/ubuntu/.claude.json && \
+    printf '{"schema_version":1}\n' > /home/ubuntu/.config/muse/settings.json && \
+    chmod 0600 /home/ubuntu/.config/muse/settings.json && \
     ln -sfn /cache /data/cache && \
-    ln -sfn /root/.roborev /home/ubuntu/.roborev && \
-    ln -sfn /root/.claude /home/ubuntu/.claude && \
-    ln -sfn /root/.claude.json /home/ubuntu/.claude.json && \
-    ln -sfn /root/.docker /home/ubuntu/.docker && \
-    ln -sfn /root/.config/muse /home/ubuntu/.config/muse && \
-    ln -sfn /root/.config/muse /root/.local/share/muse && \
-    ln -sfn /root/.config/muse /home/ubuntu/.local/share/muse && \
-    chown -R 1000:1000 /root/.roborev /root/.claude /root/.claude.json /root/.config/muse /root/.docker /home/ubuntu /data && \
+    ln -sfn /home/ubuntu/.config/muse /home/ubuntu/.local/share/muse && \
+    chown -R 1000:1000 /home/ubuntu /data && \
     printf '%s\n' "${PATH}" > /actions-runner/.path && \
     printf '%s\n' \
         "GOCACHE=${GOCACHE}" \

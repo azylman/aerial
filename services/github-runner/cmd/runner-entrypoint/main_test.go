@@ -44,8 +44,6 @@ func TestBuildRunnerEnv(t *testing.T) {
 		"PATH=/usr/bin",
 		"OPENAI_API_KEY=sk-secret",
 		"GITHUB_PAT=ghp-secret",
-		"RUNNER_ALLOW_RUNASROOT=1",
-		"HOME=/root",
 	}
 
 	envMap := func(env []string) map[string]string {
@@ -60,32 +58,23 @@ func TestBuildRunnerEnv(t *testing.T) {
 
 	t.Run("roborev keeps GITHUB_PAT and strips OPENAI_API_KEY", func(t *testing.T) {
 		t.Parallel()
-		got := envMap(buildRunnerEnv(base, "self-hosted,roborev", 1000))
+		got := envMap(buildRunnerEnv(base, "self-hosted,roborev"))
 		require.NotContains(t, got, "OPENAI_API_KEY", "expected OPENAI_API_KEY to be stripped")
 		require.Equal(t, "ghp-secret", got["GITHUB_PAT"], "expected GITHUB_PAT to be kept for roborev")
 	})
 
 	t.Run("ci strips both OPENAI_API_KEY and GITHUB_PAT", func(t *testing.T) {
 		t.Parallel()
-		got := envMap(buildRunnerEnv(base, "self-hosted,ci", 1000))
+		got := envMap(buildRunnerEnv(base, "self-hosted,ci"))
 		require.NotContains(t, got, "OPENAI_API_KEY", "expected OPENAI_API_KEY to be stripped")
 		require.NotContains(t, got, "GITHUB_PAT", "expected GITHUB_PAT to be stripped for ci")
 	})
 
 	t.Run("deploy strips both OPENAI_API_KEY and GITHUB_PAT", func(t *testing.T) {
 		t.Parallel()
-		got := envMap(buildRunnerEnv(base, "self-hosted,deploy", 1000))
+		got := envMap(buildRunnerEnv(base, "self-hosted,deploy"))
 		require.NotContains(t, got, "OPENAI_API_KEY", "expected OPENAI_API_KEY to be stripped")
 		require.NotContains(t, got, "GITHUB_PAT", "expected GITHUB_PAT to be stripped for deploy")
-	})
-
-	t.Run("root mode strips RUNNER_ALLOW_RUNASROOT and sets ubuntu home", func(t *testing.T) {
-		t.Parallel()
-		got := envMap(buildRunnerEnv(base, "self-hosted,ci", 0))
-		require.NotContains(t, got, "RUNNER_ALLOW_RUNASROOT", "expected RUNNER_ALLOW_RUNASROOT to be stripped when euid=0")
-		require.Equal(t, "/home/ubuntu", got["HOME"], "HOME")
-		require.Equal(t, "ubuntu", got["USER"], "USER")
-		require.Equal(t, "ubuntu", got["LOGNAME"], "LOGNAME")
 	})
 }
 
@@ -103,32 +92,10 @@ func TestAcquireBazelSlot(t *testing.T) {
 			slotsRoot:    filepath.Join(tmp, "bazel-slots"),
 			slotCount:    2,
 			ubuntuHome:   filepath.Join(tmp, "home"),
-			euid:         1000,
 			stdout:       &out,
 			stderr:       &out,
 		}
 		require.Nil(t, acquireBazelSlot(cfg), "expected nil slot for roborev")
-	})
-
-	t.Run("euid 0 attempts chown without failing", func(t *testing.T) {
-		t.Parallel()
-		tmp := t.TempDir()
-		var out bytes.Buffer
-		cfg := config{
-			runnerLabels: "self-hosted,deploy",
-			targetRepo:   "azylman/aerial",
-			hostname:     "runner-root",
-			cacheRoot:    tmp,
-			slotsRoot:    filepath.Join(tmp, "bazel-slots"),
-			slotCount:    1,
-			ubuntuHome:   filepath.Join(tmp, "home"),
-			euid:         0,
-			stdout:       &out,
-			stderr:       &out,
-		}
-		slot := acquireBazelSlot(cfg)
-		require.NotNil(t, slot, "expected slot acquisition for euid=0")
-		defer slot.lockFile.Close()
 	})
 
 	t.Run("contention and all-slots-busy fallback", func(t *testing.T) {
@@ -147,7 +114,6 @@ func TestAcquireBazelSlot(t *testing.T) {
 			slotsRoot:    slotsRoot,
 			slotCount:    2,
 			ubuntuHome:   home1,
-			euid:         1000,
 			stdout:       &out1,
 			stderr:       &out1,
 		}
@@ -203,7 +169,6 @@ func TestSlotLockCloexecNoLeakToChild(t *testing.T) {
 		slotsRoot:    slotsRoot,
 		slotCount:    1,
 		ubuntuHome:   filepath.Join(tmp, "home"),
-		euid:         1000,
 		stdout:       &out,
 		stderr:       &out,
 	}
@@ -261,7 +226,6 @@ func TestReleaseBazelSlot(t *testing.T) {
 			slotCount:    1,
 			ubuntuHome:   filepath.Join(tmp, "home"),
 			bazelBin:     fakeBazel,
-			euid:         1000,
 			baseEnv:      os.Environ(),
 			stdout:       &out,
 			stderr:       &out,
@@ -310,7 +274,6 @@ func TestReleaseBazelSlot(t *testing.T) {
 			slotCount:    1,
 			ubuntuHome:   filepath.Join(tmp, "home"),
 			bazelBin:     fakeBazel,
-			euid:         1000,
 			baseEnv:      os.Environ(),
 			stdout:       &out,
 			stderr:       &out,
@@ -330,10 +293,9 @@ func TestBuildCommandAndExecutable(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	rootCmd := buildCommand(ctx, 0, []string{"A=1"}, "/bin/echo", "hi")
-	require.True(t, filepath.Base(rootCmd.Path) == "setpriv" || rootCmd.Args[0] == "setpriv", "expected setpriv for euid=0, got %v", rootCmd.Args)
-	nonRootCmd := buildCommand(ctx, 1000, []string{"A=1"}, "/bin/echo", "hi")
-	require.Equal(t, "/bin/echo", nonRootCmd.Args[0], "expected direct exec for euid=1000, got %v", nonRootCmd.Args)
+	cmd := buildCommand(ctx, []string{"A=1"}, "/bin/echo", "hi")
+	require.Equal(t, "/bin/echo", cmd.Args[0], "expected direct exec, got %v", cmd.Args)
+	require.Equal(t, []string{"A=1"}, cmd.Env, "expected env to be set")
 
 	tmp := t.TempDir()
 	require.False(t, isExecutable(tmp), "directory should not be executable")
@@ -373,7 +335,6 @@ func TestStopRoborevDaemon(t *testing.T) {
 	cfg := config{
 		runnerLabels: "self-hosted,roborev",
 		roborevBin:   fakeRoborev,
-		euid:         1000,
 		baseEnv: []string{
 			"PATH=" + os.Getenv("PATH"),
 			"GITHUB_PAT=secret1",
@@ -405,7 +366,6 @@ func TestRunLifecycle(t *testing.T) {
 			runnerCmd:    runner,
 			workDir:      tmp,
 			roborevBin:   filepath.Join(tmp, "no-roborev"),
-			euid:         1000,
 			baseEnv:      os.Environ(),
 			stdout:       &out,
 			stderr:       &out,
@@ -426,7 +386,6 @@ func TestRunLifecycle(t *testing.T) {
 			runnerCmd:    runner,
 			workDir:      tmp,
 			roborevBin:   filepath.Join(tmp, "no-roborev"),
-			euid:         1000,
 			baseEnv:      os.Environ(),
 			stdout:       &out,
 			stderr:       &out,
@@ -444,7 +403,6 @@ func TestRunLifecycle(t *testing.T) {
 			runnerCmd:    filepath.Join(tmp, "does-not-exist"),
 			workDir:      tmp,
 			roborevBin:   filepath.Join(tmp, "no-roborev"),
-			euid:         1000,
 			baseEnv:      os.Environ(),
 			stdout:       &out,
 			stderr:       &out,
@@ -494,7 +452,6 @@ func TestRunWithSignalsForwardsSIGTERM(t *testing.T) {
 		runnerCmd:    runner,
 		workDir:      tmp,
 		roborevBin:   filepath.Join(tmp, "no-roborev"),
-		euid:         1000,
 		baseEnv:      os.Environ(),
 		stdout:       &out,
 		stderr:       &out,
