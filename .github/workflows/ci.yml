@@ -3,6 +3,7 @@ name: PR CI
 on:
   pull_request:
     branches: [ main ]
+    types: [ opened, synchronize, reopened, ready_for_review ]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -50,7 +51,7 @@ jobs:
       - name: Run Bazel Tests & Coverage Gate
         run: |
           set -euo pipefail
-          rm -rf bazel-testlogs && cov_rc=0
+          rm -rf "$(bazel info bazel-testlogs)" bazel-testlogs && cov_rc=0
           bazel coverage --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals|rrsi)[/:]" --test_tag_filters=-go-lint //... || cov_rc=1
           cov_files=$(find bazel-testlogs/ -name "coverage.dat")
           [ -n "$cov_files" ] || { echo "::error::No coverage files produced." >&2; exit 1; }
@@ -102,7 +103,6 @@ jobs:
           fi
 
           ERI_RESTATE_SERVICES=(
-            "eri-restate"
             "eri-restate-agy"
             "eri-restate-claude"
             "eri-restate-codex"
@@ -171,10 +171,6 @@ jobs:
           OWNER_LC="${OWNER,,}"
           IMAGE="ghcr.io/${OWNER_LC}/aerial-${SERVICE}-base"
           case "$SERVICE" in
-            eri-restate)
-              DOCKERFILE="images/base/eri-restate.Dockerfile"
-              TARGET="all"
-              ;;
             eri-restate-*)
               DOCKERFILE="images/base/eri-restate.Dockerfile"
               TARGET="${SERVICE#eri-restate-}"
