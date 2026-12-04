@@ -16,7 +16,7 @@ Reproducible, zero-leakage multi-engine skill evaluation harness using per-engin
 
 ## 1. Zero-SSH Eval Launcher Workflow (Recommended)
 
-`rrsi-evaluator` runs in `Namespace/aerial` (`http://rrsi-evaluator.aerial.svc.cluster.local:8080`) and is reachable from `eri-restate` and `vanadis-restate` in `Namespace/default`. (Note: during the phased RRSI cutover, `rrsi-evaluator` is deployed in a subsequent chunk; live sweeps cannot run against `rrsi-evaluator` until that service lands.) It accepts strictly validated parameters and instantiates a co-located `batch/v1` Job using the engine-matched `aerial-rrsi-trial-<engine>` image (containing `/usr/local/bin/rrsi-trial`, with compiled verifier binaries supplied in `--verifier-dir`, default `/app/verifiers`) with native K8s sidecars over `127.0.0.1` that auto-terminate when the runner finishes.
+`rrsi-evaluator` runs in `Namespace/aerial` (`http://rrsi-evaluator.aerial.svc.cluster.local:8080`) and is reachable from `eri-restate` and `vanadis-restate` in `Namespace/default`. It accepts strictly validated parameters and instantiates a co-located `batch/v1` Job using the engine-matched `aerial-rrsi-trial-<engine>` image (containing `/usr/local/bin/rrsi-trial`, with compiled verifier binaries supplied in `--verifier-dir`, default `/app/verifiers`) with native K8s sidecars over `127.0.0.1` that auto-terminate when the runner finishes.
 
 ### Launch a Run (`POST /runs`)
 

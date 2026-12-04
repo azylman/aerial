@@ -326,6 +326,7 @@ func runRoundWith(
 	ledgerPath := fs.String("ledger", "", "Path to ledger.jsonl")
 	domain := fs.String("domain", "", "Target domain (<skill>/<domain>)")
 	domainsRef := fs.String("domains-ref", "", "Optional git ref for aerial-rrsi-domains")
+	runnerImage := fs.String("runner-image", "", "Optional OCI image override for trial runner container")
 	domainsDir := fs.String("domains-dir", "", "Path to aerial-rrsi-domains repository root for critic denylist")
 	forbiddenFile := fs.String("forbidden-file", "", "Optional path to newline-delimited forbidden tokens file")
 	skill := fs.String("skill", "", "Target skill name under .agents/skills/discord/<skill>/")
@@ -385,6 +386,7 @@ func runRoundWith(
 		LedgerPath:     *ledgerPath,
 		Domain:         *domain,
 		DomainsRef:     *domainsRef,
+		RunnerImage:    *runnerImage,
 		DomainsDir:     *domainsDir,
 		ForbiddenFile:  *forbiddenFile,
 		SkillName:      *skill,

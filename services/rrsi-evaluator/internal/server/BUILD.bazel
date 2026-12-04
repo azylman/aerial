@@ -1,0 +1,24 @@
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "server",
+    srcs = ["server.go"],
+    importpath = "github.com/azylman/aerial/services/rrsi-evaluator/internal/server",
+    visibility = ["//services/rrsi-evaluator:__subpackages__"],
+    deps = [
+        "//services/rrsi-evaluator/internal/kube",
+        "//services/rrsi-evaluator/internal/model",
+    ],
+)
+
+go_test(
+    name = "server_test",
+    srcs = ["server_test.go"],
+    deps = [
+        ":server",
+        "//services/rrsi-evaluator/internal/kube",
+        "//services/rrsi-evaluator/internal/model",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

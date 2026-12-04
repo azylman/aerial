@@ -346,7 +346,7 @@ description: >-
           lead: 'Aerial includes a built-in RRSI framework based on Google Research’s RRSI process.',
           paragraphs: [
             'Manual prompt tuning rarely proves whether a skill edit helps across engines. Aerial’s RRSI loop evaluates candidate skill mutations against fixed benchmark suites before you merge them.',
-            'The `rrsi` CLI orchestrates each round: it proposes a targeted skill mutation, runs the evaluation matrix, grades outputs, and records results in a JSONL ledger.',
+            'The `rrsi` CLI orchestrates each round: it proposes a targeted skill mutation, submits trials to `rrsi-evaluator` (which spawns isolated `rrsi-trial` Jobs), grades outputs, and records results in a JSONL ledger.',
           ],
           steps: [
             'Fix a baseline directory containing control and treatment runs before round 1.',

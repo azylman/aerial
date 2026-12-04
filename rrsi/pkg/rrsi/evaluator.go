@@ -56,14 +56,15 @@ var DefaultEngines = []string{"agy", "claude", "codex", "muse"}
 
 // RunRequest mirrors POST /runs on rrsi-evaluator.
 type RunRequest struct {
-	ID         string `json:"run_id"`
-	Engine     string `json:"engine"`
-	Mode       string `json:"mode"`
-	Model      string `json:"model,omitempty"`
-	Domain     string `json:"domain"`
-	DomainsRef string `json:"domains_ref,omitempty"`
-	GitRef     string `json:"git_ref,omitempty"`
-	TimeoutSec int    `json:"timeout_seconds"`
+	ID          string `json:"run_id"`
+	Engine      string `json:"engine"`
+	Mode        string `json:"mode"`
+	Model       string `json:"model,omitempty"`
+	Domain      string `json:"domain"`
+	DomainsRef  string `json:"domains_ref,omitempty"`
+	RunnerImage string `json:"runner_image,omitempty"`
+	GitRef      string `json:"git_ref,omitempty"`
+	TimeoutSec  int    `json:"timeout_seconds"`
 }
 
 // RunStatus mirrors the status payload returned by rrsi-evaluator.
@@ -234,6 +235,7 @@ type MatrixConfig struct {
 	Model          string
 	Domain         string
 	DomainsRef     string
+	RunnerImage    string
 	GitRef         string
 	TimeoutSeconds int
 	MaxConcurrency int
@@ -293,14 +295,15 @@ func RunMatrix(ctx context.Context, client *EvaluatorClient, cfg MatrixConfig) (
 		g.Go(func() error {
 			runID := buildMatrixRunID(prefix, engine)
 			req := RunRequest{
-				ID:         runID,
-				Engine:     engine,
-				Mode:       mode,
-				Model:      cfg.Model,
-				Domain:     cfg.Domain,
-				DomainsRef: cfg.DomainsRef,
-				GitRef:     cfg.GitRef,
-				TimeoutSec: timeoutSec,
+				ID:          runID,
+				Engine:      engine,
+				Mode:        mode,
+				Model:       cfg.Model,
+				Domain:      cfg.Domain,
+				DomainsRef:  cfg.DomainsRef,
+				RunnerImage: cfg.RunnerImage,
+				GitRef:      cfg.GitRef,
+				TimeoutSec:  timeoutSec,
 			}
 
 			if _, err := client.CreateRun(ctx, req); err != nil {
