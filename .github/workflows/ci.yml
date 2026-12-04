@@ -62,12 +62,12 @@ jobs:
       - name: Run Real-Restate Integration Tests
         run: bazel test --@rules_go//go/config:tags=restateintegration --test_arg=-test.v //services/eri/pkg/restatetest/... //services/eri/pkg/queue/...
 
-      - name: Build OCI Images & Changed Site Targets
+      - name: Build Go Targets & Changed OCI/Site Targets
         run: |
           set -euo pipefail
           CHANGED=$(git diff --name-only origin/main...HEAD 2>/dev/null || git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
           if [ -n "$CHANGED" ] && ! printf '%s\n' "$CHANGED" | grep -Eqv '^(docs/|rules/|\.agents/|[^/]+\.md$)'; then
-            echo "Skipping image and site builds (only docs/rules/.agents/top-level markdown changed)."
+            echo "Skipping Go, image, and site builds (only docs/rules/.agents/top-level markdown changed)."
             exit 0
           fi
 
