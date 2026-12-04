@@ -25,7 +25,6 @@ type Client struct {
 	DispatchErr         error
 	NonSkipDispatchErr  error
 	DispatchAcceptedErr error
-	DispatchStatusErr   error
 	CancelErr           error
 	PromptErr           error
 	WidgetErr           error
@@ -91,9 +90,6 @@ func (c *Client) Dispatch(_ context.Context, req eriwire.BrainDispatchRequest) e
 
 // DispatchStatus reports the simulated active dispatch status for chunkID.
 func (c *Client) DispatchStatus(_ context.Context, _ string) (ericlient.DispatchSessionStatus, error) {
-	if c.DispatchStatusErr != nil {
-		return ericlient.DispatchSessionStatus{}, c.DispatchStatusErr
-	}
 	if c.SimulateActive {
 		if c.active != nil {
 			return ericlient.DispatchSessionStatus{Active: true, ItemIDs: []string{c.active.ID}}, nil

@@ -240,12 +240,12 @@ func (c *RestateEriClient) DispatchStatus(ctx context.Context, chunkID string) (
 	}
 	key := "vanadis-" + targetChunk
 	svc := DispatchSessionServiceName(c.effectiveAgent(ctx))
-	res, err := ingress.Object[struct{}, restateDispatchStatus](
+	res, err := ingress.Object[restate.Void, restateDispatchStatus](
 		c.ingressClient,
 		url.PathEscape(svc),
 		url.PathEscape(key),
 		"Status",
-	).Request(ctx, struct{}{})
+	).Request(ctx, restate.Void{})
 	if err != nil {
 		return DispatchSessionStatus{}, mapRestateIngressError("dispatch status", err)
 	}

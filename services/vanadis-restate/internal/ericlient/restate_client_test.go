@@ -479,6 +479,11 @@ func TestRestateEriClient_DispatchStatus(t *testing.T) {
 			requireErrText(t, err, tc.wantErr)
 			assert.Equal(t, tc.want, got)
 			assert.Equal(t, tc.wantCalls, restateClientCalls(ingress, eri))
+			if len(tc.wantCalls) > 0 {
+				calls := ingress.Calls()
+				require.Len(t, calls, 1)
+				assert.Empty(t, calls[0].Body)
+			}
 		})
 	}
 }
