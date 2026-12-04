@@ -2,7 +2,7 @@
 # Pure OS + toolchain base image for aerial-eri-restate (no app binaries, scripts, rules, or .agents).
 
 # --- Go SDK, gazelle, and deadcode builder stage --------------------------
-FROM golang:1.27.3-bookworm AS builder
+FROM golang:1.27.4-bookworm AS builder
 
 # Prune Go SDK test, doc, and api directories before copying to keep /usr/local/go layer static
 RUN rm -rf /usr/local/go/test /usr/local/go/doc /usr/local/go/api
@@ -10,7 +10,7 @@ RUN rm -rf /usr/local/go/test /usr/local/go/doc /usr/local/go/api
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     mkdir -p /out/bin && \
-    GOBIN=/out/bin CGO_ENABLED=0 go install -trimpath -ldflags="-s -w" golang.org/x/tools/cmd/deadcode@v0.52.0 && \
+    GOBIN=/out/bin CGO_ENABLED=0 go install -trimpath -ldflags="-s -w" golang.org/x/tools/cmd/deadcode@v0.53.0 && \
     git clone --depth 1 --branch v0.54.0 https://github.com/bazelbuild/bazel-gazelle.git /tmp/gazelle && \
     (cd /tmp/gazelle && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/bin/gazelle ./cmd/gazelle) && \
     rm -rf /tmp/gazelle
@@ -18,8 +18,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # --- Superpowers stage ---------------------------------------------------
 FROM alpine:3.24 AS superpowers
 
-ARG SUPERPOWERS_VERSION=v7.0.1
-ARG SUPERPOWERS_SHA256=2295dd270d929ddbe3f82e43ab5cc6e3dfb4afdbfb56225347394491d34d747d
+ARG SUPERPOWERS_VERSION=v7.0.2
+ARG SUPERPOWERS_SHA256=a0bd5d862537ae2caa9a7b5546b7e597eeabda1b9ca8aa67abbbc967c9f2005e
 
 RUN mkdir -p /tmp/superpowers /opt/skills /opt/superpowers && \
     wget -qO /tmp/superpowers.tar.gz "https://github.com/obra/superpowers/archive/refs/tags/${SUPERPOWERS_VERSION}.tar.gz" && \
@@ -87,22 +87,22 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     curl && \
     mkdir -p /out/usr/local/bin /out-agy/usr/local/bin /out-muse/usr/local/bin
 
-ARG KUBECTL_VERSION=v1.32.2
-ARG KUBECTL_SHA256=4f6a959dcc5b702135f8354cc7109b542a2933c46b808b248a214c1f69f817ea
+ARG KUBECTL_VERSION=v1.35.8
+ARG KUBECTL_SHA256=874d5e72dbb819f43cff16bcd1e4f8bac5b7f2361fe1e55049b0a6c676fb0cbf
 RUN curl -fsSL https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl -o /out/usr/local/bin/kubectl && \
     echo "${KUBECTL_SHA256}  /out/usr/local/bin/kubectl" | sha256sum -c - && \
     chmod 0755 /out/usr/local/bin/kubectl
 
-ARG HELM_VERSION=v3.17.1
-ARG HELM_SHA256=3b66f3cd28409f29832b1b35b43d9922959a32d795003149707fea84cbcd4469
+ARG HELM_VERSION=v4.3.2
+ARG HELM_SHA256=d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983
 RUN curl -fsSL https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz -o /tmp/helm.tar.gz && \
     echo "${HELM_SHA256}  /tmp/helm.tar.gz" | sha256sum -c - && \
     tar -xzf /tmp/helm.tar.gz --strip-components=1 -C /out/usr/local/bin linux-amd64/helm && \
     rm -f /tmp/helm.tar.gz && \
     chmod 0755 /out/usr/local/bin/helm
 
-ARG FLUX_VERSION=2.5.1
-ARG FLUX_SHA256=f64c85db4b94aefcdf6e0f2825c32573fc2bd234e5489ff332fee62776973ec3
+ARG FLUX_VERSION=2.10.1
+ARG FLUX_SHA256=967365ff84aabc97871827ff33713ef0c09f62dd83c18759e3a5e39adcea9285
 RUN curl -fsSL https://github.com/fluxcd/flux2/releases/download/v${FLUX_VERSION}/flux_${FLUX_VERSION}_linux_amd64.tar.gz -o /tmp/flux.tar.gz && \
     echo "${FLUX_SHA256}  /tmp/flux.tar.gz" | sha256sum -c - && \
     tar -xzf /tmp/flux.tar.gz -C /out/usr/local/bin flux && \
@@ -123,14 +123,14 @@ RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://lookaside.f
     echo "${MUSE_SHA256}  /out-muse/usr/local/bin/muse" | sha256sum -c - && \
     chmod 0755 /out-muse/usr/local/bin/muse
 
-ARG LINK_CLI_VERSION=1.0.0
-ARG LINK_CLI_SHA256=40fa5fbade72cc9fde4014312fa5b7a3eeb6b7b151e0a97539991100f3e9943f
+ARG LINK_CLI_VERSION=1.7.1
+ARG LINK_CLI_SHA256=0a9bdee17fdb74b2aeca5cf0fd400f44725fc1308dbb4e9eadef7072335a2124
 RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/stripe/link-cli/releases/download/%40stripe/link-cli%40${LINK_CLI_VERSION}/link-cli-linux-x64" -o /out/usr/local/bin/link-cli && \
     echo "${LINK_CLI_SHA256}  /out/usr/local/bin/link-cli" | sha256sum -c - && \
     chmod 0755 /out/usr/local/bin/link-cli
 
-ARG BAZELISK_VERSION=v1.30.0
-ARG BAZELISK_SHA256=a248ae2b2b62b5baebb748f6fba7203bff1a27e5d01b55399a8406744cb539e8
+ARG BAZELISK_VERSION=v1.31.0
+ARG BAZELISK_SHA256=37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1
 RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/bazelbuild/bazelisk/releases/download/${BAZELISK_VERSION}/bazelisk-linux-amd64" -o /out/usr/local/bin/bazelisk && \
     echo "${BAZELISK_SHA256}  /out/usr/local/bin/bazelisk" | sha256sum -c - && \
     chmod 0755 /out/usr/local/bin/bazelisk && \
