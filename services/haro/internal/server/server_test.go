@@ -132,6 +132,10 @@ func runServerRPCCase(t *testing.T, ts *httptest.Server, tc serverRPCTestCase) {
 		resMap, _ := rpcResp.Result.(map[string]any)
 		isErr, _ := resMap["isError"].(bool)
 		require.True(t, isErr, "expected isError=true, got %+v", resMap)
+	} else if !tc.wantRPCErr {
+		resMap, _ := rpcResp.Result.(map[string]any)
+		isErr, _ := resMap["isError"].(bool)
+		require.False(t, isErr, "expected isError=false, got %+v", resMap)
 	}
 }
 
@@ -770,6 +774,190 @@ func TestServer_Auth_MCPTools(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			runMCPToolAuthTest(t, tc.toolRPC, &k8sauthtest.RoundTripper{AuthBody: authAgentReview, SARBody: tc.sarBody}, tc.wantToolErr)
+		})
+	}
+}
+
+func TestServer_ValidateTargetAgent(t *testing.T) {
+	t.Parallel()
+
+	const servicesJSON = `{"services":[{"name":"DispatchSession"},{"name":"DispatchSession-miorine"},{"name":"ThreadSession"},{"name":"HaroSchedule"}]}`
+	const onlyMiorineJSON = `{"services":[{"name":"DispatchSession-miorine"}]}`
+
+	tests := []struct {
+		name           string
+		agentName      string
+		cfgAgentName   string
+		adminStatus    int
+		adminBody      string
+		emptyAdminURL  bool
+		wantAgent      string
+		wantErr        bool
+		wantErrSubstrs []string
+	}{
+		{
+			name:        "valid default agent aerial maps to DispatchSession",
+			agentName:   "aerial",
+			adminStatus: http.StatusOK,
+			adminBody:   servicesJSON,
+			wantAgent:   "aerial",
+		},
+		{
+			name:           "blank agent falls back to default aerial and fails when DispatchSession absent",
+			agentName:      "",
+			adminStatus:    http.StatusOK,
+			adminBody:      onlyMiorineJSON,
+			wantErr:        true,
+			wantErrSubstrs: []string{"aerial", "DispatchSession", "miorine"},
+		},
+		{
+			name:           "blank agent falls back to configured agent_name and fails when unregistered",
+			agentName:      "",
+			cfgAgentName:   "unregistered",
+			adminStatus:    http.StatusOK,
+			adminBody:      servicesJSON,
+			wantErr:        true,
+			wantErrSubstrs: []string{"unregistered", "DispatchSession-unregistered", "aerial", "miorine"},
+		},
+		{
+			name:        "valid named agent miorine maps to DispatchSession-miorine",
+			agentName:   "miorine",
+			adminStatus: http.StatusOK,
+			adminBody:   servicesJSON,
+			wantAgent:   "miorine",
+		},
+		{
+			name:           "invalid agent discord rejected with descriptive error",
+			agentName:      "discord",
+			adminStatus:    http.StatusOK,
+			adminBody:      servicesJSON,
+			wantErr:        true,
+			wantErrSubstrs: []string{"discord", "DispatchSession-discord", "aerial", "miorine"},
+		},
+		{
+			name:           "unsafe agent with space rejected",
+			agentName:      "foo bar",
+			adminStatus:    http.StatusOK,
+			adminBody:      servicesJSON,
+			wantErr:        true,
+			wantErrSubstrs: []string{"foo bar"},
+		},
+		{
+			name:           "unsafe agent with colon rejected",
+			agentName:      "discord:123",
+			adminStatus:    http.StatusOK,
+			adminBody:      servicesJSON,
+			wantErr:        true,
+			wantErrSubstrs: []string{"discord:123"},
+		},
+		{
+			name:        "transient restate 500 fails open",
+			agentName:   "discord",
+			adminStatus: http.StatusInternalServerError,
+			adminBody:   `{"error":"internal error"}`,
+			wantAgent:   "discord",
+		},
+		{
+			name:          "empty restate admin url fails open",
+			agentName:     "discord",
+			emptyAdminURL: true,
+			wantAgent:     "discord",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var adminURL string
+			if !tc.emptyAdminURL {
+				stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					assert.Equal(t, "/services", r.URL.Path)
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(tc.adminStatus)
+					_, _ = w.Write([]byte(tc.adminBody))
+				}))
+				defer stub.Close()
+				adminURL = stub.URL
+			}
+
+			cfg := &config.Config{
+				DatabaseURL:     ":memory:",
+				Timezone:        config.DefaultTimezone,
+				Port:            "8080",
+				RestateAdminURL: adminURL,
+				AgentName:       tc.cfgAgentName,
+			}
+			db := testutil.NewDB(t)
+			srv := NewServer(tools.NewToolHandler(cfg, db))
+
+			got, err := srv.validateTargetAgent(t.Context(), tc.agentName)
+			if !tc.wantErr {
+				require.NoError(t, err)
+				assert.Equal(t, tc.wantAgent, got)
+				return
+			}
+			require.Error(t, err)
+			for _, sub := range tc.wantErrSubstrs {
+				assert.Contains(t, err.Error(), sub)
+			}
+		})
+	}
+}
+
+func TestServer_ValidateTargetAgent_MCPTools(t *testing.T) {
+	t.Parallel()
+
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/services", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"services":[{"name":"DispatchSession"},{"name":"DispatchSession-miorine"}]}`))
+	}))
+	t.Cleanup(stub.Close)
+
+	cfg := &config.Config{
+		DatabaseURL:     ":memory:",
+		Timezone:        config.DefaultTimezone,
+		Port:            "8080",
+		RestateAdminURL: stub.URL,
+	}
+	db := testutil.NewDB(t)
+	srv := NewServer(tools.NewToolHandler(cfg, db))
+	ts := httptest.NewServer(srv.Routes())
+	t.Cleanup(ts.Close)
+
+	cases := []serverRPCTestCase{
+		{
+			name:        "schedule_recurring rejects invalid agent",
+			reqPayload:  `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"schedule_recurring","arguments":{"channel_id":"123","cron_expression":"0 20 * * 5","prompt":"plan","agent":"discord"}}}`,
+			wantToolErr: true,
+		},
+		{
+			name:        "schedule_once rejects invalid agent",
+			reqPayload:  `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"schedule_once","arguments":{"target_id":"456","run_at":"15m","prompt":"trash","agent":"discord"}}}`,
+			wantToolErr: true,
+		},
+		{
+			name:        "schedule_heartbeat rejects invalid agent",
+			reqPayload:  `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"schedule_heartbeat","arguments":{"channel_id":"123456789012345678","cron_expr":"0 0 * * *","prompt":"monitor","agent":"discord"}}}`,
+			wantToolErr: true,
+		},
+		{
+			name:        "watch_event rejects invalid agent",
+			reqPayload:  `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"watch_event","arguments":{"channel_id":"123456789012345678","source":"flux","target":"aerial","event_type":"sync_success","prompt":"deploy","agent":"discord"}}}`,
+			wantToolErr: true,
+		},
+		{
+			name:        "schedule_recurring allows valid named agent",
+			reqPayload:  `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"schedule_recurring","arguments":{"channel_id":"123","cron_expression":"0 20 * * 5","prompt":"plan","agent":"miorine"}}}`,
+			wantToolErr: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runServerRPCCase(t, ts, tc)
 		})
 	}
 }
