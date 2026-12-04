@@ -8,7 +8,7 @@
   <p><strong>Self-hosted application platform, autonomous software factory, and AI agent on Kubernetes.</strong></p>
   <p>
     <a href="https://github.com/azylman/aerial/actions/workflows/docker-publish.yml"><img src="https://img.shields.io/github/actions/workflow/status/azylman/aerial/docker-publish.yml?branch=main&style=flat-square&label=ci" alt="CI status" /></a>
-    <a href="https://azylman.github.io/aerial/#/docs"><img src="https://img.shields.io/badge/docs-30--page%20handbook-cba6f7?style=flat-square" alt="Documentation" /></a>
+    <a href="https://azylman.github.io/aerial/#/docs"><img src="https://img.shields.io/badge/docs-handbook-cba6f7?style=flat-square" alt="Documentation" /></a>
     <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/azylman/aerial?style=flat-square" alt="Go version" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-a6e3a1?style=flat-square" alt="License: Apache-2.0" /></a>
   </p>
@@ -90,7 +90,7 @@ Read the full threat model in [Security & Guardrails](https://azylman.github.io/
 
 ## Documentation
 
-Explore the [Aerial Website](https://azylman.github.io/aerial/) for interactive use cases, the [competitor comparison matrix](https://azylman.github.io/aerial/#comparison), and the 30-page Diátaxis handbook:
+Explore the [Aerial Website](https://azylman.github.io/aerial/) for interactive use cases, the [competitor comparison matrix](https://azylman.github.io/aerial/#comparison), and the documentation handbook:
 
 - **[Getting Started](https://azylman.github.io/aerial/#/docs/getting-started)** — Closed-loop thesis, single-node bootstrap, and multi-node overlays.
 - **[Using & Customizing](https://azylman.github.io/aerial/#/docs/using-and-customizing)** — Multi-engine CLI hot-swapping, channels, skills, MCP servers, and memory.
