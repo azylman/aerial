@@ -6,7 +6,7 @@ runs:
     - name: Set up Persistent Local Buildx Builder
       shell: bash
       run: |
-        mkdir -p /cache/buildx-config /root/.docker/buildx/instances
+        mkdir -p /cache/buildx-config "${HOME}/.docker/buildx/instances"
         (
           flock 200
           if [ ! -f /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
@@ -47,7 +47,7 @@ runs:
               touch /cache/.buildkitd-mirrored
             fi
           fi
-          cp -f /cache/buildx-config/instances/aerial-buildkit /root/.docker/buildx/instances/aerial-buildkit
+          cp -f /cache/buildx-config/instances/aerial-buildkit "${HOME}/.docker/buildx/instances/aerial-buildkit"
         ) 200>/cache/buildx.lock
         docker buildx use aerial-buildkit
 

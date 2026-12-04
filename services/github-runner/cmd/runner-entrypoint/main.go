@@ -26,8 +26,6 @@ const (
 	defaultWorkDir      = "/actions-runner"
 	defaultBazelBin     = "/usr/local/bin/bazel-real"
 	defaultRoborevBin   = "/usr/local/bin/roborev.real"
-	ubuntuUID           = 1000
-	ubuntuGID           = 1000
 	bazelShutdownTTL    = 10 * time.Second
 )
 
@@ -43,7 +41,6 @@ type config struct {
 	workDir      string
 	bazelBin     string
 	roborevBin   string
-	euid         int
 	baseEnv      []string
 	stdout       io.Writer
 	stderr       io.Writer
@@ -81,7 +78,6 @@ func loadConfig() config {
 		workDir:      defaultWorkDir,
 		bazelBin:     envOrDefault("BAZEL_BIN", defaultBazelBin),
 		roborevBin:   defaultRoborevBin,
-		euid:         os.Geteuid(),
 		baseEnv:      os.Environ(),
 		stdout:       os.Stdout,
 		stderr:       os.Stderr,
@@ -102,10 +98,6 @@ func ignoreErr(err error) {
 func logf(w io.Writer, format string, args ...any) {
 	_, err := fmt.Fprintf(w, format, args...)
 	ignoreErr(err)
-}
-
-func chownUbuntuBestEffort(path string) {
-	ignoreErr(os.Lchown(path, ubuntuUID, ubuntuGID))
 }
 
 func hasLabel(labels, target string) bool {
@@ -155,46 +147,15 @@ func filterEnv(env []string, stripKeys ...string) []string {
 	return out
 }
 
-func setEnvVars(env []string, overrides map[string]string) []string {
-	keys := make([]string, 0, len(overrides))
-	for k := range overrides {
-		keys = append(keys, k)
-	}
-	out := filterEnv(env, keys...)
-	for k, v := range overrides {
-		out = append(out, k+"="+v)
-	}
-	return out
-}
-
-func buildRunnerEnv(baseEnv []string, labels string, euid int) []string {
+func buildRunnerEnv(baseEnv []string, labels string) []string {
 	strip := []string{"OPENAI_API_KEY"}
 	if isCIOrDeploy(labels) {
 		strip = append(strip, "GITHUB_PAT")
 	}
-	if euid == 0 {
-		strip = append(strip, "RUNNER_ALLOW_RUNASROOT")
-	}
-	env := filterEnv(baseEnv, strip...)
-	if euid == 0 {
-		env = setEnvVars(env, map[string]string{
-			"HOME":    defaultUbuntuHome,
-			"USER":    "ubuntu",
-			"LOGNAME": "ubuntu",
-		})
-	}
-	return env
+	return filterEnv(baseEnv, strip...)
 }
 
-func buildCommand(ctx context.Context, euid int, env []string, name string, args ...string) *exec.Cmd {
-	if euid == 0 {
-		fullArgs := make([]string, 0, 4+len(args))
-		fullArgs = append(fullArgs, "--reuid=ubuntu", "--regid=ubuntu", "--init-groups", name)
-		fullArgs = append(fullArgs, args...)
-		cmd := exec.CommandContext(ctx, "setpriv", fullArgs...)
-		cmd.Env = env
-		return cmd
-	}
+func buildCommand(ctx context.Context, env []string, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = env
 	return cmd
@@ -222,10 +183,6 @@ func acquireBazelSlot(cfg config) *bazelSlot {
 		logf(cfg.stderr, "Failed to create Bazel slots dir %s: %v\n", root, err)
 		return nil
 	}
-	if cfg.euid == 0 {
-		chownUbuntuBestEffort(cfg.slotsRoot)
-		chownUbuntuBestEffort(root)
-	}
 
 	for i := range cfg.slotCount {
 		lockPath := filepath.Join(root, fmt.Sprintf("slot-%d.lock", i))
@@ -246,11 +203,6 @@ func acquireBazelSlot(cfg config) *bazelSlot {
 
 		bazelrcPath := filepath.Join(cfg.ubuntuHome, ".bazelrc")
 		ignoreErr(os.WriteFile(bazelrcPath, []byte(fmt.Sprintf("startup --output_base=%s\n", slotDir)), 0o644))
-
-		if cfg.euid == 0 {
-			chownUbuntuBestEffort(slotDir)
-			chownUbuntuBestEffort(bazelrcPath)
-		}
 
 		logf(cfg.stdout, "Acquired warm Bazel slot: %s\n", slotDir)
 		return &bazelSlot{dir: slotDir, lockFile: f}
@@ -275,8 +227,8 @@ func releaseBazelSlot(cfg config, slot *bazelSlot) {
 	pidFile := filepath.Join(slot.dir, "server", "server.pid.txt")
 	if _, err := os.Stat(pidFile); err == nil && isExecutable(cfg.bazelBin) {
 		ctx, cancel := context.WithTimeout(context.Background(), bazelShutdownTTL)
-		env := buildRunnerEnv(cfg.baseEnv, cfg.runnerLabels, cfg.euid)
-		cmd := buildCommand(ctx, cfg.euid, env, cfg.bazelBin, "--output_base="+slot.dir, "shutdown")
+		env := buildRunnerEnv(cfg.baseEnv, cfg.runnerLabels)
+		cmd := buildCommand(ctx, env, cfg.bazelBin, "--output_base="+slot.dir, "shutdown")
 		ignoreErr(cmd.Run())
 		cancel()
 	}
@@ -290,15 +242,15 @@ func stopRoborevDaemon(cfg config) {
 	if !hasLabel(cfg.runnerLabels, "roborev") || !isExecutable(cfg.roborevBin) {
 		return
 	}
-	env := buildRunnerEnv(cfg.baseEnv, cfg.runnerLabels, cfg.euid)
+	env := buildRunnerEnv(cfg.baseEnv, cfg.runnerLabels)
 	env = filterEnv(env, "GITHUB_PAT", "GH_TOKEN", "GITHUB_TOKEN")
-	cmd := buildCommand(context.Background(), cfg.euid, env, cfg.roborevBin, "daemon", "stop")
+	cmd := buildCommand(context.Background(), env, cfg.roborevBin, "daemon", "stop")
 	ignoreErr(cmd.Run())
 }
 
 func launchRunner(cfg config) (*exec.Cmd, error) {
-	env := buildRunnerEnv(cfg.baseEnv, cfg.runnerLabels, cfg.euid)
-	cmd := buildCommand(context.Background(), cfg.euid, env, cfg.runnerCmd)
+	env := buildRunnerEnv(cfg.baseEnv, cfg.runnerLabels)
+	cmd := buildCommand(context.Background(), env, cfg.runnerCmd)
 	cmd.Dir = cfg.workDir
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = cfg.stdout

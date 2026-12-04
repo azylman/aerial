@@ -23,7 +23,7 @@ if [[ "${1:-}" == "ci" && "${2:-}" == "review" ]]; then
   [ "${branch}" = "HEAD" ] && branch=""
   [ -n "${branch}" ] && [ -n "${head_sha}" ] && git update-ref "refs/heads/${branch}" "${head_sha}" 2>/dev/null || true
   ROBOREV_SYNC_BRANCH="${branch:-__none__}" run_real daemon start >/dev/null 2>&1 || true
-  if [ -s "/root/.roborev/postgres-password" ]; then
+  if [ -s "/home/ubuntu/.roborev/postgres-password" ]; then
     for _ in $(seq 1 10); do ROBOREV_SYNC_BRANCH="${branch:-__none__}" run_real sync now >/dev/null 2>&1 && break || sleep 1; done
   fi
   args=(review --wait)
@@ -32,7 +32,7 @@ if [[ "${1:-}" == "ci" && "${2:-}" == "review" ]]; then
   raw=$(mktemp) body=$(mktemp)
   trap 'rm -f "${raw}" "${body}"' EXIT
   set +e; run_real "${args[@]}" > "${raw}" 2>&1; rc=$?
-  [ -s "/root/.roborev/postgres-password" ] && run_real sync now >/dev/null 2>&1 || true
+  [ -s "/home/ubuntu/.roborev/postgres-password" ] && run_real sync now >/dev/null 2>&1 || true
   set -e
   if grep -q "^Review (by " "${raw}"; then
     awk 'found{print}/^------------------------------------------------------------$/{if(!found){found=1;next}}' "${raw}" > "${body}"

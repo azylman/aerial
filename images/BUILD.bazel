@@ -235,7 +235,7 @@ oci_image(
     base = "@atlas_base",
     entrypoint = ["/atlas"],
     tars = [":migrator_layer"],
-    user = "0:0",
+    user = "65532:65532",
 )
 
 oci_load(
@@ -367,8 +367,8 @@ pkg_tar(
 pkg_tar(
     name = "github_runner_user_configs_layer",
     files = {
-        "//:services/github-runner/roborev-config.toml": "root/.roborev/config.toml",
-        "//:services/github-runner/claude-settings.json": "root/.claude/settings.json",
+        "//:services/github-runner/roborev-config.toml": "home/ubuntu/.roborev/config.toml",
+        "//:services/github-runner/claude-settings.json": "home/ubuntu/.claude/settings.json",
     },
     mode = "0600",
     owner = "1000.1000",
@@ -382,6 +382,7 @@ oci_image(
         ":github_runner_bins_layer",
         ":github_runner_user_configs_layer",
     ],
+    user = "1000:1000",
     workdir = "/actions-runner",
 )
 
