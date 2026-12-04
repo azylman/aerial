@@ -650,11 +650,10 @@ func dispatchedCheckKeysForHead(chunk model.VanadisChunk, cleanHead string) map[
 	if cleanHead != "" && chunk.HeadSHA != "" && !strings.EqualFold(strings.TrimSpace(chunk.HeadSHA), cleanHead) {
 		return nil
 	}
-	steered := make(map[string]struct{})
-	for name, state := range chunk.CIChecks {
-		trimmed := strings.TrimSpace(name)
-		if key, ok := strings.CutPrefix(trimmed, steeredCheckKeyPrefix); ok && key != "" && strings.EqualFold(strings.TrimSpace(state), "sent") {
-			steered[key] = struct{}{}
+	steered := make(map[string]struct{}, len(chunk.SteeredChecks))
+	for _, key := range chunk.SteeredChecks {
+		if trimmed := strings.TrimSpace(key); trimmed != "" {
+			steered[trimmed] = struct{}{}
 		}
 	}
 	if len(steered) > 0 {

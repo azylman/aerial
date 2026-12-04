@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/githubapitest"
 	"github.com/azylman/aerial/pkg/prwire"
@@ -325,12 +326,13 @@ func TestDispatchedCheckKeysForHeadAndRecord(t *testing.T) {
 		CIChecks: map[string]string{"_steered:lint": "sent", "lint": "failed"},
 	}, "new-sha"))
 
-	// _steered keys take precedence over raw failed keys.
-	got := dispatchedCheckKeysForHead(model.VanadisChunk{
-		HeadSHA:  "abc",
-		CIChecks: map[string]string{"_steered:lint": "sent", "test": "failed"},
-	}, "abc")
-	assert.Equal(t, map[string]struct{}{"lint": {}}, got)
+	// _steered keys round-tripped through ApplyRawChunkCIChecks survive store reads
+	// and take precedence over raw failed keys without leaking into CIChecks.
+	var roundTripped model.VanadisChunk
+	buildplan.ApplyRawChunkCIChecks(&roundTripped, []byte(`{"_head_sha":"abc","_steered:lint":"sent","test":"failed"}`))
+	assert.Equal(t, []string{"lint"}, roundTripped.SteeredChecks)
+	assert.Equal(t, map[string]string{"test": "failed"}, roundTripped.CIChecks)
+	assert.Equal(t, map[string]struct{}{"lint": {}}, dispatchedCheckKeysForHead(roundTripped, "abc"))
 
 	// Legacy chunk without _steered keys falls back to non-internal failed keys.
 	legacy := dispatchedCheckKeysForHead(model.VanadisChunk{
@@ -530,13 +532,7 @@ func assertCapReachedStore(t *testing.T, spy *checkStatusSpyStore, tc prCIFailCa
 	assert.Equal(t, tc.wantFailed, spy.failed)
 	assert.Equal(t, tc.wantBanners, spy.banners)
 	if tc.wantChecks != nil {
-		var checkCalls []string
-		for _, call := range spy.calls {
-			if !strings.Contains(call, ":_steered:") {
-				checkCalls = append(checkCalls, call)
-			}
-		}
-		assert.ElementsMatch(t, tc.wantChecks, checkCalls)
+		assert.ElementsMatch(t, tc.wantChecks, spy.calls)
 	}
 	assert.Len(t, spy.failCountCalls, tc.wantFailCalls)
 	if tc.wantCIFailCount != 0 {

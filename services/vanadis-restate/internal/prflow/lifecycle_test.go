@@ -97,10 +97,14 @@ func (s *checkStatusSpyStore) RecordPRCheckStatus(_ context.Context, chunkID, he
 		return s.err
 	}
 	c := s.chunk(chunkID)
-	if c.CIChecks == nil {
-		c.CIChecks = make(map[string]string)
-	}
 	if name := strings.TrimSpace(checkName); name != "" {
+		if key, ok := strings.CutPrefix(name, steeredCheckKeyPrefix); ok && key != "" && strings.EqualFold(strings.TrimSpace(checkState), "sent") {
+			c.SteeredChecks = append(c.SteeredChecks, key)
+			return nil
+		}
+		if c.CIChecks == nil {
+			c.CIChecks = make(map[string]string)
+		}
 		c.CIChecks[name] = checkState
 	}
 	return nil
