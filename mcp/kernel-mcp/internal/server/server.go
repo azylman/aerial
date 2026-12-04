@@ -97,9 +97,11 @@ type ScrollArgs struct {
 
 // TypeArgs are the browser_type arguments.
 type TypeArgs struct {
-	Selector string `json:"selector"        jsonschema:"CSS selector of the input field."`
-	Text     string `json:"text"            jsonschema:"Text to input."`
-	Clear    *bool  `json:"clear,omitempty" jsonschema:"Clear existing text before typing (default true)."`
+	Selector string `json:"selector,omitempty" jsonschema:"CSS selector of the input field (optional; omit to type at x/y coordinates or into the currently focused element, e.g. inside cross-origin iframes)."`
+	Text     string `json:"text"               jsonschema:"Text to input."`
+	Clear    *bool  `json:"clear,omitempty"    jsonschema:"Clear existing text before typing (default true)."`
+	X        *int   `json:"x,omitempty"        jsonschema:"Direct viewport X coordinate to click before typing when selector is omitted."`
+	Y        *int   `json:"y,omitempty"        jsonschema:"Direct viewport Y coordinate to click before typing when selector is omitted."`
 }
 
 // ScreenshotArgs are the browser_screenshot arguments.
@@ -160,7 +162,7 @@ func (s *Server) registerTools(srv *mcp.Server) {
 	}, s.toolBrowserScroll)
 	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "browser_type",
-		Description: "Type text into the input matching a CSS selector, then dispatch input/change events.",
+		Description: "Type text into the input matching a CSS selector (with input/change events), or omit selector to click optional x/y viewport coordinates and type into the currently focused element (works inside cross-origin iframes).",
 		InputSchema: mcpserver.InputSchema[TypeArgs](),
 	}, s.toolBrowserType)
 	mcp.AddTool(srv, &mcp.Tool{
@@ -440,12 +442,16 @@ func (s *Server) followNewTabAfterClick(ctx context.Context, beforeIDs map[strin
 }
 
 func (s *Server) toolBrowserType(ctx context.Context, args TypeArgs) (string, bool) {
-	if strings.TrimSpace(args.Selector) == "" {
-		return "Argument 'selector' is required", true
+	if (args.X != nil) != (args.Y != nil) {
+		return "Both 'x' and 'y' coordinates are required when using coordinate typing", true
 	}
 	shouldClear := true
 	if args.Clear != nil {
 		shouldClear = *args.Clear
+	}
+
+	if strings.TrimSpace(args.Selector) == "" {
+		return s.typeFocusedOrCoords(ctx, args, shouldClear)
 	}
 
 	focusScript := config.BuildFocusAndClearScript(args.Selector, shouldClear)
@@ -480,6 +486,33 @@ func (s *Server) toolBrowserType(ctx context.Context, args TypeArgs) (string, bo
 		"typed":          true,
 		resultKeyTrusted: true,
 	})
+	if err != nil {
+		return fmt.Sprintf("Failed to encode type result: %v", err), true
+	}
+	return string(out), false
+}
+
+func (s *Server) typeFocusedOrCoords(ctx context.Context, args TypeArgs, shouldClear bool) (string, bool) {
+	resp := map[string]any{
+		"typed":          true,
+		resultKeyTrusted: true,
+	}
+	if args.X != nil && args.Y != nil {
+		if err := s.client.DispatchTrustedClick(ctx, *args.X, *args.Y); err != nil {
+			return fmt.Sprintf("Dispatch trusted click failed: %v", err), true
+		}
+		resp["x"] = *args.X
+		resp["y"] = *args.Y
+	}
+	if shouldClear {
+		if err := s.client.ClearFocusedInput(ctx); err != nil {
+			return fmt.Sprintf("Clear focused input failed: %v", err), true
+		}
+	}
+	if err := s.client.InsertText(ctx, args.Text); err != nil {
+		return fmt.Sprintf("Input.insertText failed: %v", err), true
+	}
+	out, err := json.Marshal(resp)
 	if err != nil {
 		return fmt.Sprintf("Failed to encode type result: %v", err), true
 	}
