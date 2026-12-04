@@ -1250,6 +1250,7 @@ spec:
         - args:
             - migrate
             - apply
+            - --allow-dirty
             - --dir
             - file:///migrations
             - --url
