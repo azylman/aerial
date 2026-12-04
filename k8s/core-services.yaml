@@ -3210,6 +3210,78 @@ spec:
                 }
               }
 
+              async function wakeExternalSecrets() {
+                try {
+                  console.log('Waking External Secrets Operator...');
+                  const syncedAt = new Date().toISOString();
+                  const storePatch = {
+                    metadata: {
+                      annotations: {
+                        'aerial.io/bootstrap-synced-at': syncedAt
+                      }
+                    }
+                  };
+
+                  const storePaths = [
+                    '/apis/external-secrets.io/v1/namespaces/default/secretstores/infisical',
+                    '/apis/external-secrets.io/v1/clustersecretstores/infisical-cluster'
+                  ];
+                  for (const storePath of storePaths) {
+                    const res = await k8sRequest('PATCH', storePath, storePatch, 'application/merge-patch+json');
+                    if (res.statusCode >= 200 && res.statusCode < 300) {
+                      console.log('Patched store ' + storePath + ' (' + res.statusCode + ')');
+                    } else {
+                      console.warn('Warning: patch store ' + storePath + ' returned status ' + res.statusCode);
+                    }
+                  }
+
+                  let storeReady = false;
+                  for (let i = 0; i < 15; i++) {
+                    const getStoreRes = await k8sRequest('GET', '/apis/external-secrets.io/v1/namespaces/default/secretstores/infisical');
+                    if (getStoreRes.statusCode === 200 && getStoreRes.json && getStoreRes.json.status && Array.isArray(getStoreRes.json.status.conditions)) {
+                      const readyCond = getStoreRes.json.status.conditions.find(c => c.type === 'Ready' && c.status === 'True');
+                      if (readyCond) {
+                        storeReady = true;
+                        console.log('SecretStore/infisical is Ready');
+                        break;
+                      }
+                    }
+                    await sleep(2000);
+                  }
+                  if (!storeReady) {
+                    console.warn('Warning: SecretStore/infisical did not report Ready within 30s; proceeding to force-sync ExternalSecrets');
+                  }
+
+                  const listRes = await k8sRequest('GET', '/apis/external-secrets.io/v1/namespaces/default/externalsecrets');
+                  if (listRes.statusCode >= 200 && listRes.statusCode < 300 && listRes.json && Array.isArray(listRes.json.items)) {
+                    const forceSync = String(Math.floor(Date.now() / 1000));
+                    let patchedCount = 0;
+                    for (const item of listRes.json.items) {
+                      const storeName = item && item.spec && item.spec.secretStoreRef && item.spec.secretStoreRef.name;
+                      const esName = item && item.metadata && item.metadata.name;
+                      if (storeName === 'infisical' && esName) {
+                        const esPatchRes = await k8sRequest(
+                          'PATCH',
+                          '/apis/external-secrets.io/v1/namespaces/default/externalsecrets/' + encodeURIComponent(esName),
+                          { metadata: { annotations: { 'force-sync': forceSync } } },
+                          'application/merge-patch+json'
+                        );
+                        if (esPatchRes.statusCode >= 200 && esPatchRes.statusCode < 300) {
+                          patchedCount++;
+                        } else {
+                          console.warn('Warning: force-sync ExternalSecret/' + esName + ' returned status ' + esPatchRes.statusCode);
+                        }
+                      }
+                    }
+                    console.log('Triggered force-sync on ' + patchedCount + ' ExternalSecrets');
+                  } else {
+                    console.warn('Warning: failed to list ExternalSecrets (status: ' + listRes.statusCode + ')');
+                  }
+                } catch (err) {
+                  console.error('Warning: wakeExternalSecrets failed (non-fatal): ' + (err && err.message ? err.message : err));
+                }
+              }
+
               async function main() {
                 console.log('Starting Infisical auto-bootstrap job...');
 
@@ -3353,6 +3425,7 @@ spec:
                   } else {
                     throw new Error('Failed to delete Secret/aerial-bootstrap-secrets: status ' + delRes.statusCode);
                   }
+                  await wakeExternalSecrets();
                   process.exit(0);
                 } else if (secRes.statusCode === 404) {
                   const alreadySeeded = await checkRequiredSecrets(infisicalToken, projectSlug, projectId);
@@ -3397,6 +3470,7 @@ spec:
                   if (!seeded) {
                     throw new Error('Timed out waiting for Secret/aerial-bootstrap-secrets or DISCORD_BOT_TOKEN/GITHUB_PAT in Infisical after 180 attempts (15m)');
                   }
+                  await wakeExternalSecrets();
                 } else {
                   throw new Error('Unexpected status reading Secret/aerial-bootstrap-secrets: ' + secRes.statusCode);
                 }
