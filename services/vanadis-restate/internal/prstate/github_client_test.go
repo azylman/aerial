@@ -465,7 +465,6 @@ func TestGitHubClientEnableAutoMerge(t *testing.T) {
 		wantRateLimited bool
 		wantSub         string
 	}{
-		{name: "empty node id is a no-op", nodeID: "   ", wantNil: true},
 		{
 			name:    "enables auto-merge",
 			nodeID:  "PR_kwDO12345",

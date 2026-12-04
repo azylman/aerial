@@ -331,7 +331,8 @@ func (s *paritySim) UpdateBranch(context.Context, string, int) (UpdateBranchOutc
 }
 
 func (s *paritySim) FetchPR(context.Context, string, int) (GitHubPR, *GitHubError) {
-	if s.current.handler == prwire.PRHandlerOpened || s.current.handler == "HandleReopened" {
+	switch s.current.handler {
+	case prwire.PRHandlerOpened, prwire.PRHandlerReopened, prwire.PRHandlerReadyForReview, prwire.PRHandlerSynchronized:
 		return GitHubPR{}, nil
 	}
 	s.record("unexpected_fetch_pr", s.current.key)

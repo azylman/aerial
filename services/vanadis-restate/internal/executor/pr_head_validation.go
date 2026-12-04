@@ -150,15 +150,7 @@ func (e *Executor) HasActiveOrRecoveredChecks(ctx context.Context, repo, headSHA
 }
 
 func isTrustedPRAuthor(login, association, owner string) bool {
-	if cleanLogin := strings.TrimSpace(login); cleanLogin != "" && (strings.EqualFold(cleanLogin, owner) || strings.EqualFold(cleanLogin, "aerial-synapse[bot]")) {
-		return true
-	}
-	switch strings.ToUpper(strings.TrimSpace(association)) {
-	case "OWNER", "MEMBER", "COLLABORATOR":
-		return true
-	default:
-		return false
-	}
+	return githubapi.IsTrustedPRAuthor(login, association, owner)
 }
 
 func hasDispatchedChunkAssociation(body string, build model.VanadisBuild, chunk model.VanadisChunk) bool {
@@ -185,11 +177,10 @@ func hasDispatchedChunkAssociation(body string, build model.VanadisBuild, chunk 
 }
 
 func validatePRRepoBinding(pr *gitHubPullRequest, fullRepo string) bool {
-	if pr.Head.Repo == nil || pr.Base.Repo == nil || pr.Head.Repo.Fork {
+	if pr.Head.Repo == nil || pr.Base.Repo == nil {
 		return false
 	}
-	return strings.EqualFold(strings.TrimSpace(pr.Head.Repo.FullName), fullRepo) &&
-		strings.EqualFold(strings.TrimSpace(pr.Base.Repo.FullName), fullRepo)
+	return githubapi.IsSameRepoPR(pr.Head.Repo.FullName, pr.Base.Repo.FullName, fullRepo, pr.Head.Repo.Fork)
 }
 
 func validatePRBranchBinding(pr *gitHubPullRequest, ev prwire.PRLifecycleEvent, build model.VanadisBuild, chunk model.VanadisChunk, fullRepo string) bool {

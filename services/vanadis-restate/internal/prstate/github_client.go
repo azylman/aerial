@@ -423,10 +423,6 @@ func (c *GitHubClient) RerunFailedJobs(ctx context.Context, repo string, runID i
 // EnableAutoMerge enables squash auto-merge on the GitHub pull request
 // identified by nodeID via the GraphQL API.
 func (c *GitHubClient) EnableAutoMerge(ctx context.Context, nodeID string) *GitHubError {
-	nodeID = strings.TrimSpace(nodeID)
-	if nodeID == "" {
-		return nil
-	}
 	err := githubapi.EnablePRAutoMerge(ctx, c.http, c.apiURL, c.token, nodeID)
 	if err == nil {
 		return nil

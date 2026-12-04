@@ -46,6 +46,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/server"
 
+	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
 )
 
@@ -194,9 +195,6 @@ const (
 	// phaseMerge is a merge event (MergeDisposition): a live merge SHA on
 	// a non-terminal PR applies whatever head it carries.
 	phaseMerge
-	// phaseReopen is a pull_request reopened event (ReopenDisposition): a
-	// closed-unmerged PR may reopen even when the webhook carries ReopenEpoch 0.
-	phaseReopen
 )
 
 func (s *PRObjectService) mutatePREvent(ctx restate.ObjectContext, ev PREvent, mutate func(*PRState)) error {
@@ -272,8 +270,6 @@ func dispositionFor(st *PRState, ev PREvent, phase eventPhase) EventDisposition 
 		return st.ApplyDeployEvent(ev)
 	case phaseMerge:
 		return st.MergeDisposition(ev)
-	case phaseReopen:
-		return st.ReopenDisposition(ev)
 	case phaseLifecycle:
 	}
 	return st.ApplyEvent(ev)
@@ -768,18 +764,52 @@ func (s *PRObjectService) HandleClosed(ctx restate.ObjectContext, ev PREvent) er
 	})
 }
 
-// HandleReopened applies one reopen event and enables squash auto-merge on
-// trusted non-draft PRs.
+// HandleReopened applies one reopen event, reopens the registry row (clearing
+// head-scoped state if the head moved while closed), and enables squash
+// auto-merge on trusted non-draft PRs.
 func (s *PRObjectService) HandleReopened(ctx restate.ObjectContext, ev PREvent) error {
-	var committed *PRState
-	if err := s.mutatePhase(ctx, ev, phaseReopen, func(st *PRState) {
-		st.Reopen()
-		committed = st
-	}); err != nil {
+	if strings.TrimSpace(ev.Repo) == "" || ev.PRNumber <= 0 {
+		return nil
+	}
+	st, _, err := s.loadPRState(ctx, ev)
+	if err != nil {
 		return err
 	}
-	if s.github != nil && committed != nil && !committed.Terminal.Absorbing() {
-		s.ensurePRAutoMerge(ctx, committed)
+	if st.ReopenDisposition(ev) != DispositionApply {
+		return nil
+	}
+	before := snapshotIndexView(st)
+	applyEventRow(st, ev)
+	st.Reopen()
+	st.ApplyRegistryReopened(before.head)
+	restate.Set(ctx, s.stateKey, st)
+	if lifecycle := indexLifecycle(before, snapshotIndexView(st)); lifecycle != "" {
+		sendPRIndex(ctx, st, ev, lifecycle)
+	}
+	s.runEriEffects(ctx, st, ev)
+	s.runFacts(ctx, st, ev.Facts)
+	s.afterCommit(ctx, st)
+	if s.github != nil && !st.Terminal.Absorbing() {
+		s.ensurePRAutoMerge(ctx, st)
+	}
+	return nil
+}
+
+// HandleReadyForReview enables squash auto-merge on a trusted non-draft PR
+// when a draft PR is marked ready for review.
+func (s *PRObjectService) HandleReadyForReview(ctx restate.ObjectContext, ev PREvent) error {
+	if strings.TrimSpace(ev.Repo) == "" || ev.PRNumber <= 0 {
+		return nil
+	}
+	st, _, err := s.loadPRState(ctx, ev)
+	if err != nil {
+		return err
+	}
+	if st.ApplyEvent(ev) != DispositionApply {
+		return nil
+	}
+	if s.github != nil && !st.Terminal.Absorbing() {
+		s.ensurePRAutoMerge(ctx, st)
 	}
 	return nil
 }
@@ -833,26 +863,11 @@ func shouldEnablePRAutoMerge(pr GitHubPR, repo string) bool {
 	if pr.AutoMerge != nil || strings.TrimSpace(pr.NodeID) == "" {
 		return false
 	}
-	if pr.Head.Repo == nil || pr.Base.Repo == nil || pr.Head.Repo.Fork {
-		return false
-	}
-	if !strings.EqualFold(strings.TrimSpace(pr.Head.Repo.FullName), repo) || !strings.EqualFold(strings.TrimSpace(pr.Base.Repo.FullName), repo) {
+	if pr.Head.Repo == nil || pr.Base.Repo == nil || !githubapi.IsSameRepoPR(pr.Head.Repo.FullName, pr.Base.Repo.FullName, repo, pr.Head.Repo.Fork) {
 		return false
 	}
 	owner, _, _ := strings.Cut(repo, "/")
-	return isTrustedPRAuthor(pr.User.Login, pr.AuthorAssociation, owner)
-}
-
-func isTrustedPRAuthor(login, association, owner string) bool {
-	if cleanLogin := strings.TrimSpace(login); cleanLogin != "" && (strings.EqualFold(cleanLogin, owner) || strings.EqualFold(cleanLogin, "aerial-synapse[bot]")) {
-		return true
-	}
-	switch strings.ToUpper(strings.TrimSpace(association)) {
-	case "OWNER", "MEMBER", "COLLABORATOR":
-		return true
-	default:
-		return false
-	}
+	return githubapi.IsTrustedPRAuthor(pr.User.Login, pr.AuthorAssociation, owner)
 }
 
 // HandleSelfRegistered applies synapse's pull_request self-registration
@@ -997,6 +1012,9 @@ func (s *PRObjectService) HandleSynchronized(ctx restate.ObjectContext, ev PREve
 	}
 	s.runFacts(ctx, st, ev.Facts)
 	s.afterCommit(ctx, st)
+	if s.github != nil && !st.Terminal.Absorbing() {
+		s.ensurePRAutoMerge(ctx, st)
+	}
 	return nil
 }
 
