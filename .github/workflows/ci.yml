@@ -51,7 +51,8 @@ jobs:
       - name: Run Bazel Tests & Coverage Gate
         run: |
           set -euo pipefail
-          rm -rf "$(bazel info bazel-testlogs)" bazel-testlogs && cov_rc=0
+          cov_rc=0
+          rm -rf "$(bazel info bazel-testlogs)" bazel-testlogs 2>/dev/null || true
           bazel coverage --combined_report=lcov --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals|rrsi)[/:]" --test_tag_filters=-go-lint //... || cov_rc=1
           lcov_report="$(bazel info output_path)/_coverage/_coverage_report.dat"
           [ -f "$lcov_report" ] || { echo "::error::No combined LCOV coverage report produced." >&2; exit 1; }
