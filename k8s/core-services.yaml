@@ -1824,7 +1824,7 @@ spec:
         - command:
             - /bin/sh
             - -c
-            - "mkdir -p /data/agentsview && touch /data/agentsview/pg-watch.log && { tail -F /data/agentsview/pg-watch.log & exec agentsview pg push --watch --debounce=5s --no-vectors; }"
+            - "mkdir -p /data/agentsview && touch /data/agentsview/pg-watch.log && { tail -F /data/agentsview/pg-watch.log & exec agentsview pg push --watch --debounce=60s --no-vectors; }"
           env:
             - name: HOME
               value: /data

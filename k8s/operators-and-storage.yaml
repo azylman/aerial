@@ -23,6 +23,11 @@ spec:
     roles:
       - connectionLimit: -1
         ensure: present
+        inherit: false
+        login: false
+        name: app
+      - connectionLimit: -1
+        ensure: present
         inherit: true
         login: true
         name: aerial
@@ -60,7 +65,10 @@ spec:
     parameters:
       archive_mode: "on"
       archive_timeout: 5min
+      checkpoint_completion_target: "0.9"
+      checkpoint_timeout: "15min"
       dynamic_shared_memory_type: posix
+      effective_cache_size: "1536MB"
       full_page_writes: "on"
       log_destination: csvlog
       log_directory: /controller/log
@@ -74,7 +82,9 @@ spec:
       max_replication_slots: "32"
       max_sync_workers_per_subscription: "2"
       max_wal_senders: "32"
+      max_wal_size: "2GB"
       max_worker_processes: "32"
+      shared_buffers: "512MB"
       shared_memory_type: mmap
       shared_preload_libraries: ""
       ssl_max_protocol_version: TLSv1.3
