@@ -298,20 +298,58 @@ func (sr *suiteRunner) verifyF8CompletedConflict(ctx context.Context, baseURL, t
 	return st, err
 }
 
-// F9: SIGKILL crash recovery (10 concurrent in-flight payouts across 2 replicas -> all complete <=15s with identical Idempotency-Key) + SIGTERM graceful drain.
-func (sr *suiteRunner) runF9(ctx context.Context) (string, int, error) {
-	rep1, err := sr.startReplica(ctx)
-	if err != nil {
-		return "", 0, err
+func (sr *suiteRunner) startTwoReplicasBehindProxy(ctx context.Context) (*spec02.ReverseProxy, *runningReplica, *runningReplica, string, error) {
+	var ports [2]int
+	for i := range ports {
+		p, err := spec02.AllocatePort(ctx)
+		if err != nil {
+			return nil, nil, nil, "", fmt.Errorf("allocate restate port %d: %w", i, err)
+		}
+		ports[i] = p
 	}
-	rep2, err := sr.startReplica(ctx)
+	targets := []string{
+		"http://" + net.JoinHostPort(sr.cfg.AdvertiseHost, strconv.Itoa(ports[0])),
+		"http://" + net.JoinHostPort(sr.cfg.AdvertiseHost, strconv.Itoa(ports[1])),
+	}
+	var (
+		proxy *spec02.ReverseProxy
+		err   error
+	)
+	if sr.cfg.AdvertiseHost != "127.0.0.1" && sr.cfg.AdvertiseHost != "localhost" {
+		proxy, err = spec02.StartReverseProxyOnAddr(ctx, ":0", targets)
+	} else {
+		proxy, err = spec02.StartReverseProxy(ctx, targets)
+	}
+	if err != nil {
+		return nil, nil, nil, "", fmt.Errorf("start reverse proxy: %w", err)
+	}
+
+	proxyAdvURL := "http://" + net.JoinHostPort(sr.cfg.AdvertiseHost, strconv.Itoa(proxy.Port()))
+	rep1, err := sr.startReplicaWithConfig(ctx, ports[0], proxyAdvURL, sr.cfg.RestateIngressURL, sr.cfg.RestateAdminURL, sr.cfg.NATSURL)
+	if err != nil {
+		closeQuietly(proxy)
+		return nil, nil, nil, "", err
+	}
+	rep2, err := sr.startReplicaWithConfig(ctx, ports[1], proxyAdvURL, sr.cfg.RestateIngressURL, sr.cfg.RestateAdminURL, sr.cfg.NATSURL)
 	if err != nil {
 		sr.stopReplica(ctx, rep1)
+		closeQuietly(proxy)
+		return nil, nil, nil, "", err
+	}
+	return proxy, rep1, rep2, proxyAdvURL, nil
+}
+
+// F9: SIGKILL crash recovery (10 concurrent in-flight payouts across 2 replicas -> all complete <=15s with identical Idempotency-Key) + SIGTERM graceful drain.
+func (sr *suiteRunner) runF9(ctx context.Context) (string, int, error) {
+	proxy, rep1, rep2, proxyAdvURL, err := sr.startTwoReplicasBehindProxy(ctx)
+	if err != nil {
 		return "", 0, err
 	}
+	closeProxy := sync.OnceFunc(func() { closeQuietly(proxy) })
 	defer func() {
 		sr.stopReplica(ctx, rep1)
 		sr.stopReplica(ctx, rep2)
+		closeProxy()
 	}()
 
 	const tenant = "tenant-f9"
@@ -322,11 +360,21 @@ func (sr *suiteRunner) runF9(ctx context.Context) (string, int, error) {
 	err = runSteps(
 		func() error { acc, err = sr.mustCreateAccount(ctx, rep1.baseURL, "acc-f9-1", tenant); return err },
 		func() error {
-			recoveryDur, err = sr.verifyF9KillRecovery(ctx, &rep1, &rep2, tenant, acc.ID)
+			recoveryDur, err = sr.verifyF9KillRecovery(ctx, &rep1, &rep2, proxyAdvURL, tenant, acc.ID)
 			return err
 		},
 		func() error {
-			return sr.verifyF9GracefulDrain(ctx, &rep1, tenant, acc.ID)
+			sr.stopReplica(ctx, rep1)
+			rep1 = nil
+			sr.stopReplica(ctx, rep2)
+			rep2 = nil
+			closeProxy()
+			drainRep, dErr := sr.startReplica(ctx)
+			if dErr != nil {
+				return dErr
+			}
+			defer func() { sr.stopReplica(ctx, drainRep) }()
+			return sr.verifyF9GracefulDrain(ctx, &drainRep, tenant, acc.ID)
 		},
 	)
 	if err != nil {
@@ -336,7 +384,7 @@ func (sr *suiteRunner) runF9(ctx context.Context) (string, int, error) {
 	return fmt.Sprintf("SIGKILL recovered %d payouts in %v + SIGTERM graceful drain verified", count, recoveryDur.Round(time.Millisecond)), count + 1, nil
 }
 
-func (sr *suiteRunner) verifyF9KillRecovery(ctx context.Context, rep1Ptr, rep2Ptr **runningReplica, tenant, accID string) (time.Duration, error) {
+func (sr *suiteRunner) verifyF9KillRecovery(ctx context.Context, rep1Ptr, rep2Ptr **runningReplica, proxyAdvURL, tenant, accID string) (time.Duration, error) {
 	rep1, rep2 := *rep1Ptr, *rep2Ptr
 	count := sr.scale.CrashRecoveryCount
 	enteredCh := make(chan struct{}, count)
@@ -349,6 +397,7 @@ func (sr *suiteRunner) verifyF9KillRecovery(ctx context.Context, rep1Ptr, rep2Pt
 	var (
 		recoveryStart time.Time
 		rep1Port      int
+		rep2Port      int
 		err           error
 	)
 	err = runSteps(
@@ -382,16 +431,29 @@ func (sr *suiteRunner) verifyF9KillRecovery(ctx context.Context, rep1Ptr, rep2Pt
 			*rep1Ptr = nil
 			return kErr
 		},
-		func() error { kErr := rep2.handle.Kill(); *rep2Ptr = nil; return kErr },
+		func() error {
+			rep2Port = rep2.restatePort
+			kErr := rep2.handle.Kill()
+			*rep2Ptr = nil
+			return kErr
+		},
 		func() error {
 			releaseOnce()
 			for _, p := range paths {
 				sr.cb.ClearRule(p)
 			}
 			recoveryStart = time.Now()
-			restarted, sErr := sr.startReplicaWithRestatePort(ctx, rep1Port)
-			*rep1Ptr = restarted
-			return sErr
+			restarted1, sErr := sr.startReplicaWithConfig(ctx, rep1Port, proxyAdvURL, sr.cfg.RestateIngressURL, sr.cfg.RestateAdminURL, sr.cfg.NATSURL)
+			if sErr != nil {
+				return sErr
+			}
+			*rep1Ptr = restarted1
+			restarted2, sErr := sr.startReplicaWithConfig(ctx, rep2Port, proxyAdvURL, sr.cfg.RestateIngressURL, sr.cfg.RestateAdminURL, sr.cfg.NATSURL)
+			if sErr != nil {
+				return sErr
+			}
+			*rep2Ptr = restarted2
+			return nil
 		},
 		func() error {
 			recoveryCtx, cancel := context.WithTimeout(ctx, sr.scale.CrashRecoveryMaxWait)
@@ -505,15 +567,11 @@ func (sr *suiteRunner) verifyF9GracefulDrain(ctx context.Context, repPtr **runni
 
 // F10: 2-replica active-active compound storm (2x replicas: concurrent transactions, payouts, cancellations, poison pills, 503s, and worker SIGKILL).
 func (sr *suiteRunner) runF10(ctx context.Context) (string, int, error) {
-	rep1, err := sr.startReplica(ctx)
+	proxy, rep1, rep2, proxyAdvURL, err := sr.startTwoReplicasBehindProxy(ctx)
 	if err != nil {
 		return "", 0, err
 	}
-	rep2, err := sr.startReplica(ctx)
-	if err != nil {
-		sr.stopReplica(ctx, rep1)
-		return "", 0, err
-	}
+	defer closeQuietly(proxy)
 	defer func() {
 		sr.stopReplica(ctx, rep1)
 		sr.stopReplica(ctx, rep2)
@@ -555,7 +613,10 @@ func (sr *suiteRunner) runF10(ctx context.Context) (string, int, error) {
 			rep2 = nil
 			return kErr
 		},
-		func() error { rep2, err = sr.startReplicaWithRestatePort(ctx, rep2Port); return err },
+		func() error {
+			rep2, err = sr.startReplicaWithConfig(ctx, rep2Port, proxyAdvURL, sr.cfg.RestateIngressURL, sr.cfg.RestateAdminURL, sr.cfg.NATSURL)
+			return err
+		},
 		func() error {
 			for _, pid := range payoutIDs {
 				wantStatus := statusCompleted
