@@ -736,25 +736,45 @@ spec:
     - VIKUNJA_PASSWORD
   symbols: 0
 ---
+apiVersion: external-secrets.io/v1alpha1
+kind: PushSecret
+metadata:
+  name: docket-vikunja-password-push
+  namespace: default
+spec:
+  data:
+    - match:
+        remoteRef:
+          remoteKey: VIKUNJA_PASSWORD
+        secretKey: VIKUNJA_PASSWORD
+  deletionPolicy: None
+  refreshInterval: 1h
+  secretStoreRefs:
+    - kind: SecretStore
+      name: infisical
+  selector:
+    generatorRef:
+      apiVersion: generators.external-secrets.io/v1alpha1
+      kind: Password
+      name: docket-vikunja-password-generator
+  updatePolicy: IfNotExists
+---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
   name: docket-mcp-secret
   namespace: default
 spec:
-  dataFrom:
-    - sourceRef:
-        generatorRef:
-          apiVersion: generators.external-secrets.io/v1alpha1
-          kind: Password
-          name: docket-vikunja-password-generator
-  refreshInterval: "0"
-  refreshPolicy: CreatedOnce
+  data:
+    - remoteRef:
+        key: VIKUNJA_PASSWORD
+      secretKey: VIKUNJA_PASSWORD
+  refreshInterval: 1m
+  secretStoreRef:
+    kind: SecretStore
+    name: infisical
   target:
-    creationPolicy: CreateOrMerge
-    deletionPolicy: Retain
-    immutable: true
-    name: docket-mcp-secret
+    creationPolicy: Owner
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
