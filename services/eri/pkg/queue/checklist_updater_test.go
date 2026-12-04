@@ -130,7 +130,7 @@ func TestChecklistUpdater_ApplyAndDualLinePatch(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "aerial", req.Agent)
 	assert.Equal(t, "chan-1", req.ChannelID)
-	assert.Equal(t, "### Deploy fix", req.Header)
+	assert.Equal(t, "## Deploy fix", req.Header)
 	assert.True(t, req.ReplaceSteps)
 	require.Len(t, req.Steps, 2)
 	assert.Equal(t, "prep:0", req.Steps[0].StepKey)
@@ -157,7 +157,7 @@ func TestChecklistUpdater_ApplyAndDualLinePatch(t *testing.T) {
 	u.FlushAndStop(ChecklistOutcomeCompleted)
 	finalReq, ok := client.lastUpsert()
 	require.True(t, ok)
-	assert.Equal(t, "### Deploy fix", finalReq.Header)
+	assert.Equal(t, "## Deploy fix", finalReq.Header)
 	assert.Equal(t, progresscard.ColorDone, finalReq.AccentColor)
 	assert.NotNil(t, finalReq.CompletedAt)
 	for _, s := range finalReq.Steps {
@@ -542,7 +542,7 @@ func TestChecklistUpdater_LifecycleAndBounds(t *testing.T) {
 	require.NoError(t, err)
 	lastUpsert, ok := client.lastUpsert()
 	require.True(t, ok)
-	assert.Len(t, []rune(lastUpsert.Header), len([]rune("### "))+MaxChecklistTitleRunes)
+	assert.Len(t, []rune(lastUpsert.Header), len([]rune("## "))+MaxChecklistTitleRunes)
 
 	rSteps, err := u2.Apply(ChecklistInput{Steps: []string{"   "}})
 	require.NoError(t, err)
@@ -565,7 +565,7 @@ func TestWorkerPool_FinalizeChecklistError(t *testing.T) {
 	})
 	last, ok := client.lastUpsert()
 	require.True(t, ok)
-	assert.Equal(t, "### Prep", last.Header)
+	assert.Equal(t, "## Prep", last.Header)
 	assert.Equal(t, "aerial", last.Agent)
 }
 
@@ -582,7 +582,7 @@ func TestChecklistUpdater_OutcomesAndPoolSyncOptions(t *testing.T) {
 	u.FlushAndStop(ChecklistOutcomeCompleted)
 	last, ok := client.lastUpsert()
 	require.True(t, ok)
-	assert.Equal(t, "### Partial", last.Header)
+	assert.Equal(t, "## Partial", last.Header)
 
 	// Setting lines on an all-completed checklist does not send any patch.
 	uDone := NewChecklistUpdater("chan-done", nil, WithChecklistCardClient(client))
@@ -623,7 +623,7 @@ func TestChecklistUpdater_OutcomesAndPoolSyncOptions(t *testing.T) {
 	errClient.upsertErr = errors.New("503")
 	uErrFin.FlushAndStop(ChecklistOutcomeError)
 	assert.Len(t, errClient.upserts, 2)
-	assert.Equal(t, "### ErrFin", errClient.upserts[1].req.Header)
+	assert.Equal(t, "## ErrFin", errClient.upserts[1].req.Header)
 	assert.Equal(t, int32(1), syncCount.Load())
 
 	// When initial UpsertCard returns empty MessageID, a subsequent PatchCardStep discovering MessageID fires onSync.
