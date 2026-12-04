@@ -230,10 +230,10 @@ func TestK8sClient_TrialStageLogs(t *testing.T) {
 		wantMsg   string
 	}{
 		{
-			name: "trial running targets trial logs",
+			name: "trial running targets trial logs even while pod is Pending",
 			job:  newTestJob("run-tr", batchv1.JobStatus{Active: 1}),
 			pod: newTestPod("rrsi-run-tr-pod", "rrsi-run-tr", corev1.PodStatus{
-				Phase: corev1.PodRunning,
+				Phase: corev1.PodPending,
 				InitContainerStatuses: []corev1.ContainerStatus{
 					{Name: "init-domain-spec", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 0}}},
 					{Name: "trial", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
@@ -243,10 +243,12 @@ func TestK8sClient_TrialStageLogs(t *testing.T) {
 			wantPhase: "Running",
 		},
 		{
-			name: "trial failed targets trial logs",
+			name: "trial failed preferred over sidecar exit 137",
 			job:  newTestJob("run-tf", batchv1.JobStatus{Failed: 1}),
 			pod: newTestPod("rrsi-run-tf-pod", "rrsi-run-tf", corev1.PodStatus{
+				Phase: corev1.PodFailed,
 				InitContainerStatuses: []corev1.ContainerStatus{
+					{Name: "postgres", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 137, Reason: "Error"}}},
 					{Name: "trial", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1, Reason: "Error"}}},
 				},
 			}),
