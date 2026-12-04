@@ -45,9 +45,25 @@ in
       default = [ ];
       description = "Additional CLI flags to pass to k3s";
     };
+    cpuWeight = lib.mkOption {
+      type = lib.types.ints.between 1 10000;
+      default = 1000;
+      description = "systemd CPUWeight for k3s.slice (1-10000)";
+    };
+    ioWeight = lib.mkOption {
+      type = lib.types.ints.between 1 10000;
+      default = 1000;
+      description = "systemd IOWeight for k3s.slice (1-10000)";
+    };
   };
 
   config = lib.mkIf cfg.enable {
+    systemd.slices.k3s.sliceConfig = {
+      CPUWeight = cfg.cpuWeight;
+      IOWeight = cfg.ioWeight;
+    };
+
+    systemd.services.k3s.serviceConfig.Slice = "k3s.slice";
     environment.etc."rancher/k3s/registries.yaml" = lib.mkIf (cfg.dockerHubMirrors != [ ] || cfg.embeddedRegistry) {
       text =
         if cfg.dockerHubMirrors == [ ] then ''
