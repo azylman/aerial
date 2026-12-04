@@ -49,7 +49,7 @@ Classify each item as:
 Item line: `- [class] path: Symbol (~N LOC, +M test LOC) — evidence: prod 0% since <date> / deadcode / no refs — note`
 
 ### 2b. Test compaction signals
-- Combined headroom: covered lines above the calibrated 93.0% combined floor (`./scripts/verify.sh` or `bazel coverage --combined_report=lcov //...`, gated by `scripts/lib/coverage-gate.awk` with hermetic unit test `scripts/lib/coverage-gate_test.sh`). Most packages sit right on the floor, so compaction usually means merging tests into tables, not deleting them. Test table structs are hard-capped at `<=16` fields in `scripts/code-health`, so compaction must never merge heterogeneous setup modes into >16-field Swiss-army structs.
+- Combined headroom: covered lines above the calibrated 93.0% floor, enforced per package and repo-wide (`./scripts/verify.sh` or `bazel coverage --combined_report=lcov //...`, gated by `scripts/lib/coverage-gate.awk` with hermetic unit test `scripts/lib/coverage-gate_test.sh`). Most packages sit right on the floor, so compaction usually means merging tests into tables, not deleting them. Test table structs are hard-capped at `<=16` fields in `scripts/code-health`, so compaction must never merge heterogeneous setup modes into >16-field Swiss-army structs.
 - **Per-test coverage**: build each package's test binary once (`go test -c -cover -covermode=set`) and run every top-level `Test*` alone with `-test.coverprofile`. Check that the union reproduces package coverage. Then compute tests with zero unique statements, and a greedy set of tests removable together with zero statement loss (remove the largest first). This is only a candidate list: hand-check that each test's assertions exist elsewhere, and keep concurrency, ordering, idempotency and drain tests.
 - Rule violations that compaction must fix anyway (enforced by `scripts/code-health`): closure fields in tables, test table structs exceeding 16 fields, mode-switch union tables, sequential literal `t.Run` blocks, catch-all `*Coverage*` / `*_extra_test.go` tests, test-only hooks on prod structs.
 - Mechanical wins: multi-line table rows that fit on one line under gofmt, duplicated fakes across packages (one shared fake package per boundary), duplicated hermetic TestMain harnesses.
@@ -92,7 +92,7 @@ Chunk contract: point at inventory sections instead of copying item lists, act o
 ## 5. Evaluate the results
 When the last build completes, write `inventory/RESULTS.md` and report:
 - Net LOC removed per repo, prod vs test, against the inventory estimate. Use the same `--numstat` method as step 1, and diff from the commit before the first sweep PR to the commit after the last.
-- Coverage floors: every package still ≥95%, plus each package's headroom before and after.
+- Coverage floors: every package and the repo total still ≥93.0% lines (`scripts/lib/coverage-gate.awk`), plus each package's headroom before and after.
 - Code-health ratchets: reduction in `.code-health-baseline.json` grandfathered file and function entries across repos.
 - Prod-0% function count per service, before and after (from `production_code_coverage`).
 - Skipped items and why (still live, false positive, coverage). A high skip rate in one area means its inventory method needs fixing.

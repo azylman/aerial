@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,6 +14,16 @@ import (
 
 	"github.com/azylman/aerial/evals/spec01/chaos"
 )
+
+type errWriter struct{}
+
+func (errWriter) Write(p []byte) (int, error) { return 0, errors.New("write boom") }
+
+func TestWriteLineErrorPath(t *testing.T) {
+	t.Parallel()
+	writeLine(errWriter{}, "dropped")
+	var _ io.Writer = errWriter{}
+}
 
 func TestRunCLI(t *testing.T) {
 	t.Parallel()

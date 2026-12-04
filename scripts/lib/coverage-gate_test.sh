@@ -2,8 +2,9 @@
 # coverage-gate_test.sh — hermetic unit test for scripts/lib/coverage-gate.awk.
 # Runs the gate against small inline LCOV fixtures (no Bazel, no network, no
 # repo state): .go-only filtering, the images/cmd/testsample exclusion, the
-# calibrated 93.0% floor, and the empty-report failure. Usable directly
-# (`./scripts/lib/coverage-gate_test.sh`) and via `bazel test //:coverage_gate_test`.
+# calibrated 93.0% floor (repo-wide and per package), and the empty-report
+# failure. Usable directly (`./scripts/lib/coverage-gate_test.sh`) and via
+# `bazel test //:coverage_gate_test`.
 set -euo pipefail
 
 find_data_file() {
@@ -42,8 +43,11 @@ check "below-floor-fails" 1 "FAIL" "$TMPDIR_WORK/below_floor.info"
 check "non-go-ignored" 0 "93/100" "$TMPDIR_WORK/nongo.info"
 { fixture_at_floor; printf 'SF:/repo/images/cmd/testsample/main.go\nDA:1,0\nDA:2,0\nLF:2\nLH:0\nend_of_record\n'; } >"$TMPDIR_WORK/testsample.info"
 check "testsample-excluded" 0 "93/100" "$TMPDIR_WORK/testsample.info"
-printf 'SF:/repo/pkg/util/util.go\nLF:50\nLH:50\nend_of_record\nSF:/repo/pkg/other/other.go\nLF:50\nLH:43\nend_of_record\n' >"$TMPDIR_WORK/summary_only.info"
+printf 'SF:/repo/pkg/util/util.go\nLF:50\nLH:50\nend_of_record\nSF:/repo/pkg/util/other.go\nLF:50\nLH:43\nend_of_record\n' >"$TMPDIR_WORK/summary_only.info"
 check "lf-lh-summary-counts" 0 "93.0%" "$TMPDIR_WORK/summary_only.info"
+# Total passes (99%) but one package is at 0%: per-package floor must fail.
+{ for i in $(seq 1 100); do echo "DA:$i,1"; done | { echo 'TN:'; echo 'SF:/repo/services/big/big.go'; cat; echo 'LF:100'; echo 'LH:100'; echo 'end_of_record'; echo 'SF:/repo/services/small/small.go'; echo 'DA:1,0'; echo 'DA:2,0'; echo 'LF:2'; echo 'LH:0'; echo 'end_of_record'; }; } >"$TMPDIR_WORK/pkg_below.info"
+check "weak-package-fails" 1 "services/small" "$TMPDIR_WORK/pkg_below.info"
 printf 'TN:\nSF:/repo/web/app.py\nDA:1,1\nLF:1\nLH:1\nend_of_record\n' >"$TMPDIR_WORK/empty.info"
 check "no-go-records-fails" 1 "no Go records" "$TMPDIR_WORK/empty.info"
 override_out=$(awk -v floor=90.0 -f "$GATE_AWK" "$TMPDIR_WORK/below_floor.info" 2>&1) && override_rc=0 || override_rc=$?

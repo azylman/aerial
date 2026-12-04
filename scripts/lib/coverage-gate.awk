@@ -2,8 +2,8 @@
 #
 # Reads a Bazel --combined_report=lcov report (SF/DA/LF/LH records) from each
 # file operand, counts only Go sources, excludes the synthetic
-# images/cmd/testsample calibration binary, and enforces a single calibrated
-# floor over the combined totals.
+# images/cmd/testsample calibration binary, and enforces a calibrated floor
+# both repo-wide (combined totals) and per package (SF directory).
 #
 # Usage: awk -f scripts/lib/coverage-gate.awk <combined-report.dat>
 #        awk -v floor=90.0 -f scripts/lib/coverage-gate.awk <report.dat>
@@ -16,7 +16,14 @@ function is_wanted(path) {
     return 1
 }
 
-function flush(   found, hit) {
+function pkg_of(path,   p) {
+    p = path
+    sub(/\/[^\/]*$/, "", p)
+    if (p == "") p = path
+    return p
+}
+
+function flush(   found, hit, p) {
     if (current == "") return
     if (wanted) {
         if (have_summary) {
@@ -28,6 +35,9 @@ function flush(   found, hit) {
         }
         total_found += found
         total_hit += hit
+        p = pkg_of(current)
+        pkg_found[p] += found
+        pkg_hit[p] += hit
     }
     current = ""
     wanted = 0
@@ -88,10 +98,21 @@ END {
         print "coverage gate: no Go records in combined LCOV report" > "/dev/stderr"
         exit 1
     }
+    fail = 0
+    for (p in pkg_found) {
+        if (pkg_found[p] > 0) {
+            ppct = (pkg_hit[p] / pkg_found[p]) * 100.0
+            if (ppct < floor) {
+                printf "coverage gate FAIL: package %s %.1f%% (%d/%d lines) below %.1f%% floor\n", p, ppct, pkg_hit[p], pkg_found[p], floor > "/dev/stderr"
+                fail = 1
+            }
+        }
+    }
     pct = (total_hit / total_found) * 100.0
     if (pct < floor) {
         printf "coverage gate FAIL: %.1f%% (%d/%d lines) below %.1f%% floor\n", pct, total_hit, total_found, floor > "/dev/stderr"
         exit 1
     }
+    if (fail) exit 1
     printf "coverage gate PASS: %.1f%% (%d/%d lines) >= %.1f%% floor\n", pct, total_hit, total_found, floor
 }
