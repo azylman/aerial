@@ -312,7 +312,7 @@ aerial_go_image(
         ":eri_restate_scripts_layer",
         ":eri_restate_community_skills_layer",
     ],
-    user = "0:0",
+    user = "1000:1000",
     workdir = "/app",
 )
 

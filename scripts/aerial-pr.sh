@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 REPO_OWNER="" REPO_NAME="aerial" REPO_EXP=0 OWNER_EXP=0 DEFAULT_BRANCH="main"
-PROXY="http://127.0.0.1:4028" GITHUB_API="${GITHUB_API_URL:-$PROXY/internal/github-api}"
+PROXY="${AERIAL_EGRESS_PROXY_URL:-http://egress-proxy.default.svc.cluster.local:4029}" GITHUB_API="${GITHUB_API_URL:-$PROXY/internal/github-api}"
 export GIT_TERMINAL_PROMPT=0
 die() { echo "ERROR: $*" >&2; exit 1; }
 norm_repo() { local r="${1##*/}"; r="${r%.git}"; echo "${r:-aerial}"; }

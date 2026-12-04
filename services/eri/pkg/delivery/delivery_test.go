@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -569,6 +570,7 @@ func TestErrorClassifiers(t *testing.T) {
 
 func TestRedactOutbound(t *testing.T) {
 	registerDummyOutboundSecret(t)
+	t.Setenv("AERIAL_EGRESS_PROXY_URL", "")
 	tests := []struct {
 		name  string
 		input string
@@ -584,6 +586,43 @@ func TestRedactOutbound(t *testing.T) {
 			assert.Equal(t, tc.want, got, "RedactOutbound(%q) = %q, want %q", tc.input, got, tc.want)
 		})
 	}
+
+	t.Run("remote redaction 200 OK", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, http.MethodPost, r.Method)
+			assert.Equal(t, "/internal/guard/redact", r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"text":"remote [REDACTED] ok"}`))
+		}))
+		t.Cleanup(srv.Close)
+		t.Setenv("AERIAL_EGRESS_PROXY_URL", srv.URL+"/")
+		assert.Equal(t, "remote [REDACTED] ok", RedactOutbound("secret text"))
+		assert.Equal(t, "", RedactOutbound(""))
+	})
+
+	t.Run("remote redaction 503 fails closed", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}))
+		t.Cleanup(srv.Close)
+		t.Setenv("AERIAL_EGRESS_PROXY_URL", srv.URL)
+		assert.Equal(t, redactUnavailableNotice, RedactOutbound("secret text"))
+	})
+
+	t.Run("remote redaction invalid json fails closed", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`not-json`))
+		}))
+		t.Cleanup(srv.Close)
+		t.Setenv("AERIAL_EGRESS_PROXY_URL", srv.URL)
+		assert.Equal(t, redactUnavailableNotice, RedactOutbound("secret text"))
+	})
+
+	t.Run("remote redaction unreachable fails closed", func(t *testing.T) {
+		t.Setenv("AERIAL_EGRESS_PROXY_URL", "http://127.0.0.1:1")
+		assert.Equal(t, redactUnavailableNotice, RedactOutbound("secret text"))
+	})
 }
 
 func TestSendSingleMessage(t *testing.T) {
