@@ -470,7 +470,7 @@ func TestRunBurstAttempt_CrashReentryRehydratesChecklist(t *testing.T) {
 		},
 		{
 			name: "ExplicitSnapshotPrefersSnapshotCardKey",
-			rows: []db.Message{stepMsg("a", db.StatusProcessing, 0, 0)},
+			rows: []db.Message{stepMsg("a", db.StatusProcessing, 1, 1)},
 			inChecklist: &ChecklistSnapshot{
 				CardKey:   "turn:turn-carried",
 				ChannelID: "thread-steps",

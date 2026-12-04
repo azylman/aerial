@@ -195,7 +195,37 @@ func (c *coordinatorCore) finalizeChecklistStep(ctx restate.ObjectContext, key, 
 		c.checklistFinalizer.FinalizeChecklistError(key, turnID, snap)
 		return restate.Void{}, nil
 	}, restate.WithName(StepFinalizeChecklist))
+	if err == nil {
+		c.clearMatchingChecklistHandoff(ctx, key, turnID, snap)
+	}
 	return err
+}
+
+func (c *coordinatorCore) clearMatchingChecklistHandoff(ctx restate.ObjectContext, key, turnID string, snap *ChecklistSnapshot) {
+	if !c.clearChecklistOnStart || snap == nil {
+		return
+	}
+	existing, err := restate.Get[*threadChecklistHandoff](ctx, StateKeyChecklistHandoff)
+	if err != nil {
+		log.Printf("[%s] Failed reading checklist handoff on %s after finalize: %v", c.selfService, key, err)
+		return
+	}
+	if checklistHandoffMatches(existing, turnID, snap) {
+		restate.Clear(ctx, StateKeyChecklistHandoff)
+	}
+}
+
+func checklistHandoffMatches(existing *threadChecklistHandoff, turnID string, snap *ChecklistSnapshot) bool {
+	if existing == nil || snap == nil {
+		return false
+	}
+	if snapKey := strings.TrimSpace(snap.CardKey); snapKey != "" && existing.CardKey != "" {
+		return existing.CardKey == snapKey
+	}
+	if snapMsg := strings.TrimSpace(snap.MessageID); snapMsg != "" && existing.MessageID != "" {
+		return existing.MessageID == snapMsg
+	}
+	return turnID != "" && existing.TurnID == turnID
 }
 
 func (c *coordinatorCore) finalizeDroppedContinuation(ctx restate.ObjectContext, key string, cont *TurnContinuation) {

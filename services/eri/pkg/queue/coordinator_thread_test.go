@@ -1222,9 +1222,6 @@ func TestThreadCoordinator_GetChecklistHandoff(t *testing.T) {
 			resp, err := NewThreadCoordinator(nil, nil, "aerial").GetChecklistHandoff(h.sharedCtx(), tc.req)
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantResp, resp)
-			if tc.existing != nil {
-				assert.Contains(t, h.state, StateKeyChecklistHandoff)
-			}
 		})
 	}
 }
@@ -1316,4 +1313,54 @@ func TestThreadCoordinator_StartNextFinalizesStaleHandoff(t *testing.T) {
 			assert.Equal(t, tc.wantSnap, resolver.finalized[0].snap)
 		})
 	}
+}
+
+func TestThreadCoordinator_CancelWaitingWithRecordedHandoffFinalizesOnce(t *testing.T) {
+	t.Parallel()
+	snap := &ChecklistSnapshot{
+		CardKey:   "turn:turn-1",
+		ChannelID: tcKey,
+		Title:     "Waiting Plan",
+		MessageID: "msg-waiting-card",
+		Items:     []ChecklistItem{{Subject: "Step 1", Status: ChecklistStatusInProgress}},
+	}
+	sqlStore := seedStore(t, []db.Message{
+		msgRow("m1", tcKey, db.StatusProcessing),
+		msgRow("m2", tcKey, db.StatusPending),
+	}, nil, "")
+	resolver := &fakeChecklistFinalizerResolver{}
+	h := newCoordHarness(t, tcKey, tcInv, coordinatorState{
+		pending: []string{"m2"},
+		active: &ActiveTurn{
+			TurnID:  "turn-1",
+			ItemIDs: []string{"m1"},
+			Waiting: true,
+			Continuation: &TurnContinuation{
+				ItemIDs:      []string{"m1"},
+				Ordinal:      1,
+				Checklist:    snap,
+				LeaseDrained: true,
+			},
+		},
+	})
+	h.state[StateKeyChecklistHandoff] = mustJSON(t, &threadChecklistHandoff{
+		TurnID:    "turn-1",
+		CardKey:   "turn:turn-1",
+		ChannelID: tcKey,
+		Title:     "Waiting Plan",
+		MessageID: "msg-waiting-card",
+		Items:     []string{"Step 1"},
+	})
+
+	tc := NewThreadCoordinator(sqlStore, resolver, "aerial")
+	require.NoError(t, tc.ClearPending(h.objectCtx(), ClearPendingRequest{
+		TurnID:        "turn-1",
+		ActiveItemIDs: []string{"m1"},
+		CancelActive:  true,
+		Reason:        "user stop",
+	}))
+	require.Len(t, resolver.finalized, 1)
+	assert.Equal(t, "turn-1", resolver.finalized[0].turnID)
+	assert.Equal(t, snap, resolver.finalized[0].snap)
+	assert.NotContains(t, h.state, StateKeyChecklistHandoff)
 }
