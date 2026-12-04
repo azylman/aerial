@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
@@ -176,6 +177,25 @@ func (s *fakeStore) CreateBuild(_ context.Context, b model.VanadisBuild, chunks 
 	s.builds = append(s.builds, b)
 	s.chunks = append(s.chunks, chunks...)
 	return s.done(nil, "CreateBuild", createArgs(b, chunks)...)
+}
+
+func (s *fakeStore) ApplyChecklistHandoff(_ context.Context, buildID, statusMessageID, cardKey string, prepSteps []progresscard.Step, createdAt time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.fault("ApplyChecklistHandoff", ""); err != nil {
+		return s.done(err, "ApplyChecklistHandoff", buildID, statusMessageID, cardKey)
+	}
+	b := s.build(buildID)
+	if b == nil {
+		return s.done(store.ErrBuildNotFound, "ApplyChecklistHandoff", buildID, statusMessageID, cardKey)
+	}
+	b.StatusMessageID = statusMessageID
+	b.CardKey = cardKey
+	b.PrepSteps = slices.Clone(prepSteps)
+	if !createdAt.IsZero() {
+		b.CreatedAt = createdAt.UTC()
+	}
+	return s.done(nil, "ApplyChecklistHandoff", buildID, statusMessageID, cardKey)
 }
 
 // createArgs records a CreateBuild call as the build ID and creation time
@@ -575,6 +595,13 @@ func (s *faultStore) CreateBuild(ctx context.Context, b model.VanadisBuild, chun
 		return err
 	}
 	return s.after("CreateBuild", s.VanadisStore.CreateBuild(ctx, b, chunks))
+}
+
+func (s *faultStore) ApplyChecklistHandoff(ctx context.Context, buildID, statusMessageID, cardKey string, prepSteps []progresscard.Step, createdAt time.Time) error {
+	if err := s.before("ApplyChecklistHandoff", buildID, statusMessageID, cardKey); err != nil {
+		return err
+	}
+	return s.after("ApplyChecklistHandoff", s.VanadisStore.ApplyChecklistHandoff(ctx, buildID, statusMessageID, cardKey, prepSteps, createdAt))
 }
 
 func (s *faultStore) ReserveChunkForLaunch(ctx context.Context, chunkID string) error {

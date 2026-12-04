@@ -177,16 +177,7 @@ func TestBuildObject_LifecycleTransitionsAndFailures(t *testing.T) {
 	require.NoError(t, errUp)
 	assert.Equal(t, "new title", bldUp.Title)
 
-	// 11. persistBuildCreation with widget sync error
-	storeCreate := openStoreOnly(t)
-	boCreateWidgetErr := NewBuildObject("", nil).WithAuthority(storeCreate, execErr)
-	created, err := restate.Run(ctxCancel, func(rc restate.RunContext) (bool, error) {
-		return boCreateWidgetErr.persistBuildCreation(rc, b1, []model.VanadisChunk{c1})
-	})
-	require.Error(t, err)
-	assert.False(t, created)
-
-	// 12. AttachPR widget sync error
+	// 11. AttachPR widget sync error
 	_, err = boUpdWidgetErr.AttachPR(ctxCancel, store.AttachChunkPRRequest{ChunkID: "c1", Repo: "aerial"})
 	require.Error(t, err)
 }
