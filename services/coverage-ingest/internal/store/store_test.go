@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
@@ -144,6 +145,111 @@ func TestPostgresStoreUpsertService(t *testing.T) {
 				require.ErrorContains(t, err, tc.wantErr)
 			}
 			require.Equal(t, tc.want, loadCoverage(t, pool, "eri"))
+		})
+	}
+
+	guardTests := []struct {
+		name               string
+		seedPct            float64
+		seedLastExecAgo    time.Duration
+		seedLastExecNull   bool
+		seedUpdatedAgo     time.Duration
+		upsertPct          float64
+		wantPct            float64
+		wantUpdatedRefresh bool
+		wantExecRefresh    bool
+	}{
+		{
+			name:               "unchanged 0 percent leaves updated_at unchanged",
+			seedPct:            0,
+			seedLastExecNull:   true,
+			seedUpdatedAgo:     2 * time.Hour,
+			upsertPct:          0,
+			wantPct:            0,
+			wantUpdatedRefresh: false,
+			wantExecRefresh:    false,
+		},
+		{
+			name:               "unchanged nonzero within 1 hour leaves timestamps unchanged",
+			seedPct:            50,
+			seedLastExecAgo:    10 * time.Minute,
+			seedUpdatedAgo:     10 * time.Minute,
+			upsertPct:          50,
+			wantPct:            50,
+			wantUpdatedRefresh: false,
+			wantExecRefresh:    false,
+		},
+		{
+			name:               "changed nonzero updates percent and timestamps immediately",
+			seedPct:            50,
+			seedLastExecAgo:    10 * time.Minute,
+			seedUpdatedAgo:     10 * time.Minute,
+			upsertPct:          75,
+			wantPct:            75,
+			wantUpdatedRefresh: true,
+			wantExecRefresh:    true,
+		},
+		{
+			name:               "unchanged nonzero older than 1 hour refreshes timestamps",
+			seedPct:            50,
+			seedLastExecAgo:    2 * time.Hour,
+			seedUpdatedAgo:     2 * time.Hour,
+			upsertPct:          50,
+			wantPct:            50,
+			wantUpdatedRefresh: true,
+			wantExecRefresh:    true,
+		},
+	}
+	for _, tc := range guardTests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store, pool := openCoverageStore(t)
+			ctx := context.Background()
+			now := time.Now().UTC().Truncate(time.Microsecond)
+			seedUpdated := now.Add(-tc.seedUpdatedAgo)
+			var seedLastExec *time.Time
+			if !tc.seedLastExecNull {
+				ts := now.Add(-tc.seedLastExecAgo)
+				seedLastExec = &ts
+			}
+			_, err := pool.Exec(ctx,
+				`INSERT INTO production_code_coverage (service, file, function_name, coverage_percent, last_executed_at, updated_at)
+				 VALUES ('eri', 'a.go', 'F', $1, $2, $3)`,
+				tc.seedPct, seedLastExec, seedUpdated,
+			)
+			require.NoError(t, err, "seed row")
+
+			require.NoError(t, store.UpsertService(ctx, "eri", []config.CoverageRow{{File: "a.go", Function: "F", Percent: tc.upsertPct}}))
+
+			var gotPct float64
+			var gotLastExec *time.Time
+			var gotUpdated time.Time
+			err = pool.QueryRow(ctx,
+				`SELECT coverage_percent, last_executed_at, updated_at
+				 FROM production_code_coverage
+				 WHERE service = 'eri' AND file = 'a.go' AND function_name = 'F'`,
+			).Scan(&gotPct, &gotLastExec, &gotUpdated)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantPct, gotPct)
+
+			if tc.wantUpdatedRefresh {
+				require.True(t, gotUpdated.After(seedUpdated), "expected updated_at to refresh")
+			} else {
+				require.True(t, gotUpdated.Equal(seedUpdated), "expected updated_at to remain unchanged")
+			}
+
+			switch {
+			case tc.wantExecRefresh:
+				require.NotNil(t, gotLastExec)
+				if seedLastExec != nil {
+					require.True(t, gotLastExec.After(*seedLastExec), "expected last_executed_at to refresh")
+				}
+			case seedLastExec == nil:
+				require.Nil(t, gotLastExec)
+			default:
+				require.NotNil(t, gotLastExec)
+				require.True(t, gotLastExec.Equal(*seedLastExec), "expected last_executed_at to remain unchanged")
+			}
 		})
 	}
 }
