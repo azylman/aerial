@@ -393,11 +393,6 @@ func TestLoadConfigFile_Errors(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "missing whisper url error",
-			path:    paths["missing_whisper"],
-			wantErr: true,
-		},
-		{
 			name:    "missing default discord channel error",
 			path:    paths["missing_channel"],
 			wantErr: true,
@@ -536,6 +531,22 @@ func assertLoadedConfig(t *testing.T, want Config, cfg *Config) {
 	if want.AllowFrom != nil {
 		assert.Equal(t, want.AllowFrom, cfg.AllowFrom, "cfg.AllowFrom")
 	}
+}
+
+func TestLoadConfigFile_OptionalWhisperURL(t *testing.T) {
+	t.Parallel()
+	tmpDir := t.TempDir()
+	paths := setupLoadConfigFileFixtures(t, tmpDir)
+	getenv := func(key string) string {
+		if key == "DATABASE_URL" {
+			return "postgres://user:pass@localhost:5432/testdb"
+		}
+		return ""
+	}
+
+	cfg, err := LoadConfigFile(paths["missing_whisper"], getenv)
+	require.NoError(t, err, "LoadConfigFile(missing_whisper)")
+	assert.Empty(t, cfg.WhisperURL, "cfg.WhisperURL")
 }
 
 func TestRestartRequired(t *testing.T) {
