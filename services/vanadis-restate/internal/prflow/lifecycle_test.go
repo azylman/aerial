@@ -580,8 +580,9 @@ func TestFlow_HandleCIRemediationTurnEnded(t *testing.T) {
 	)
 	initialID := executor.CIRemediationDispatchID("c1", head, 2)
 	resumeID := executor.CIRemediationResumeDispatchID("c1", head, 2)
+	steerID := executor.CIRemediationSteerDispatchID("c1", head, "lint")
 	ciFailed := func(checks map[string]string, banner string) model.VanadisChunk {
-		return model.VanadisChunk{ID: "c1", BuildID: "b1", Repo: "aerial", Status: statusCIFailed, PRNumber: 42, CIFailCount: 2, CIChecks: checks, Banner: banner}
+		return model.VanadisChunk{ID: "c1", BuildID: "b1", Repo: "aerial", Status: statusCIFailed, PRNumber: 42, CIFailCount: 2, RemediatedSHA: head, CIChecks: checks, Banner: banner}
 	}
 	tests := []struct {
 		name               string
@@ -633,6 +634,8 @@ func TestFlow_HandleCIRemediationTurnEnded(t *testing.T) {
 		{name: "all check runs recovered is a no-op", dispatchID: resumeID, chunk: ciFailed(map[string]string{"unit-tests": "failed"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 200, checkRunsBody: `{"check_runs":[{"name":"unit-tests","status":"completed","conclusion":"success"}]}`},
 		{name: "local pending check in chunk is a no-op", dispatchID: initialID, chunk: ciFailed(map[string]string{"unit-tests": "pending"}, "")},
 		{name: "local running check in chunk is a no-op", dispatchID: resumeID, chunk: ciFailed(map[string]string{"unit-tests": "running"}, "")},
+		{name: "failed check alongside running sibling dispatches automatic resume", dispatchID: initialID, chunk: ciFailed(map[string]string{"unit-tests": "failed", "lint": "running"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 200, checkRunsBody: `{"check_runs":[{"name":"unit-tests","status":"completed","conclusion":"failure"},{"name":"lint","status":"in_progress","conclusion":""}]}`, wantWidget: resumeNote, wantResumeDispatch: true},
+		{name: "steer-cifail turn ending verdictless dispatches automatic resume", dispatchID: steerID, chunk: ciFailed(map[string]string{"roborev": "failed", "lint": "failed"}, ""), prStatus: 200, prBody: openPR, commentsBody: override, wantWidget: resumeNote, wantResumeDispatch: true},
 		{name: "check-runs outage stays retryable", dispatchID: resumeID, chunk: ciFailed(map[string]string{"unit-tests": "failed"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 502, checkRunsBody: `{}`, wantErr: true},
 	}
 	for _, tc := range tests {

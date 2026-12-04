@@ -561,6 +561,13 @@ func TestHasActiveOrRecoveredChecksChecked(t *testing.T) {
 			sha:       "abc123",
 			wantPaths: []string{checkRunsPath},
 		},
+		{
+			name:      "failing check run alongside in_progress sibling is false",
+			env:       runs(`{"check_runs":[{"name":"unit-tests","status":"completed","conclusion":"failure"},{"name":"lint","status":"in_progress","conclusion":""}]}`),
+			repo:      "aerial",
+			sha:       "abc123",
+			wantPaths: []string{checkRunsPath},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

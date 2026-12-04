@@ -331,7 +331,7 @@ func (c *Client) HasActiveOrRecoveredChecksChecked(ctx context.Context, repo, he
 		}
 		nonGateCount++
 		if strings.TrimSpace(cr.Status) != "" && !strings.EqualFold(strings.TrimSpace(cr.Status), "completed") {
-			return true, nil
+			continue
 		}
 		if isFailedJobConclusion(cr.Conclusion) {
 			hasFailed = true

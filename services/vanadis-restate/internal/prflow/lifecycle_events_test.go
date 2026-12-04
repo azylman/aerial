@@ -322,8 +322,9 @@ func TestDispatchedCheckKeysForHeadAndRecord(t *testing.T) {
 	t.Parallel()
 	// Mismatched head SHA returns nil.
 	assert.Nil(t, dispatchedCheckKeysForHead(model.VanadisChunk{
-		HeadSHA:  "old-sha",
-		CIChecks: map[string]string{"_steered:lint": "sent", "lint": "failed"},
+		HeadSHA:       "old-sha",
+		SteeredChecks: []string{"lint"},
+		CIChecks:      map[string]string{"lint": "failed"},
 	}, "new-sha"))
 
 	// _steered keys round-tripped through ApplyRawChunkCIChecks survive store reads

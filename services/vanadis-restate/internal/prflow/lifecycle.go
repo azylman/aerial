@@ -322,6 +322,31 @@ func (f *Flow) HandleCIRemediationCapReached(ctx context.Context, chunkID string
 // ended without pushing, overriding RoboRev, or calling fail_chunk.
 const CIRemediationNoOutcomeReason = "ci_remediation_no_outcome"
 
+func parseCIRemediationTurnDispatch(chunkID, dispatchID string) (headSHA string, attempt int, isResume, isSteer, ok bool) {
+	headSHA, attempt, isResume, ok = executor.ParseCIRemediationDispatchID(chunkID, dispatchID)
+	if ok {
+		return headSHA, attempt, isResume, false, headSHA != ""
+	}
+	headSHA, isSteer = executor.ParseCIRemediationSteerDispatchID(chunkID, dispatchID)
+	return headSHA, 0, false, isSteer, isSteer && headSHA != ""
+}
+
+func resolveCIRemediationTurnAttempt(chunk model.VanadisChunk, headSHA string, attempt int, isSteer bool) (int, bool) {
+	if hasActiveChunkCheck(chunk) {
+		return 0, false
+	}
+	if isSteer {
+		if strings.TrimSpace(chunk.Status) != statusCIFailed || chunk.PRNumber <= 0 || !strings.EqualFold(strings.TrimSpace(chunk.RemediatedSHA), headSHA) {
+			return 0, false
+		}
+		return chunk.CIFailCount, true
+	}
+	if !isEligibleCIRemediationChunk(chunk, attempt) {
+		return 0, false
+	}
+	return attempt, true
+}
+
 // HandleCIRemediationTurnEnded resumes once or pauses the chunk when the
 // current CI fix-up turn ended verdictless and nothing moved: the chunk is
 // still ci_failed on the same attempt, the PR is open on the dispatched head,
@@ -331,8 +356,8 @@ func (f *Flow) HandleCIRemediationTurnEnded(ctx context.Context, buildID, chunkI
 	if f == nil || f.Store == nil || f.Exec == nil {
 		return nil
 	}
-	headSHA, attempt, isResume, ok := executor.ParseCIRemediationDispatchID(chunkID, dispatchID)
-	if !ok || headSHA == "" {
+	headSHA, attempt, isResume, isSteer, ok := parseCIRemediationTurnDispatch(chunkID, dispatchID)
+	if !ok {
 		return nil
 	}
 	bld, chunks, err := f.Store.GetBuild(ctx, buildID)
@@ -344,7 +369,8 @@ func (f *Flow) HandleCIRemediationTurnEnded(ctx context.Context, buildID, chunkI
 		return nil
 	}
 	chunk := chunks[idx]
-	if !isEligibleCIRemediationChunk(chunk, attempt) || hasActiveChunkCheck(chunk) {
+	attempt, ok = resolveCIRemediationTurnAttempt(chunk, headSHA, attempt, isSteer)
+	if !ok {
 		return nil
 	}
 	liveHead, liveBranch, open, err := f.Exec.LivePRHeadState(ctx, chunk.Repo, chunk.PRNumber)
@@ -470,15 +496,19 @@ func (f *Flow) hasActiveCIFailureChecks(ctx context.Context, chunk model.Vanadis
 }
 
 func hasActiveChunkCheck(chunk model.VanadisChunk) bool {
+	hasActive := false
 	for name, state := range chunk.CIChecks {
 		if strings.HasPrefix(strings.TrimSpace(name), "_") {
 			continue
 		}
+		if state == statusFailed {
+			return false
+		}
 		if state == "pending" || state == "running" {
-			return true
+			hasActive = true
 		}
 	}
-	return false
+	return hasActive
 }
 
 func hasRecordedCIFailure(chunk model.VanadisChunk) bool {

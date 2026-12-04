@@ -502,7 +502,18 @@ func TestCIRemediationSteerDispatchID(t *testing.T) {
 	assert.NotEqual(t, id1, id3, "distinct checks must produce distinct steer dispatch IDs")
 	assert.True(t, IsSteerDispatchID("c1", id1))
 	assert.True(t, IsSteerDispatchID("c1", id3))
-	assert.Contains(t, id1, "vanadis-c1-steer-cifail-")
+	assert.Contains(t, id1, "vanadis-c1-steer-cifail-abcdef1234-")
+
+	sha, ok := ParseCIRemediationSteerDispatchID("c1", id1)
+	assert.True(t, ok)
+	assert.Equal(t, "abcdef1234", sha)
+
+	_, ok = ParseCIRemediationSteerDispatchID("c1", CIRemediationSteerDispatchID("c1", "", "lint"))
+	assert.False(t, ok)
+	_, ok = ParseCIRemediationSteerDispatchID("c1", "vanadis-c1-steer-123456789012")
+	assert.False(t, ok)
+	_, ok = ParseCIRemediationSteerDispatchID("c2", id1)
+	assert.False(t, ok)
 }
 
 func TestDispatchChunkSteer(t *testing.T) {

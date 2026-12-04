@@ -230,7 +230,28 @@ func CIRemediationSteerDispatchID(chunkID, headSHA, checkName string) string {
 	cleanSHA := strings.ToLower(strings.TrimSpace(headSHA))
 	cleanCheck := prwire.CanonicalFailedCheckKey(checkName)
 	hash := shortSHA256Hex(cleanChunk + "\x00" + cleanSHA + "\x00" + cleanCheck)[:12]
+	if cleanSHA != "" {
+		return fmt.Sprintf("vanadis-%s-steer-cifail-%s-%s", cleanChunk, cleanSHA, hash)
+	}
 	return fmt.Sprintf("vanadis-%s-steer-cifail-%s", cleanChunk, hash)
+}
+
+// ParseCIRemediationSteerDispatchID inverts CIRemediationSteerDispatchID for
+// chunkID when the dispatch ID carries a head SHA.
+func ParseCIRemediationSteerDispatchID(chunkID, dispatchID string) (headSHA string, ok bool) {
+	cleanChunk := strings.TrimSpace(chunkID)
+	if cleanChunk == "" {
+		return "", false
+	}
+	rest, hasPrefix := strings.CutPrefix(strings.TrimSpace(dispatchID), "vanadis-"+cleanChunk+"-steer-cifail-")
+	if !hasPrefix || rest == "" {
+		return "", false
+	}
+	sha, hash, hasSHA := strings.CutLast(rest, "-")
+	if !hasSHA || sha == "" || hash == "" || strings.Contains(sha, "-") {
+		return "", false
+	}
+	return sha, true
 }
 
 // CIRemediationResumeDispatchID returns the dispatch ID for the single
