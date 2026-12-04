@@ -2287,6 +2287,13 @@ spec:
             - create_pull_request,merge_pull_request,push_files,create_or_update_file,delete_file
           command:
             - /server/github-mcp-server
+          env:
+            - name: GITHUB_PERSONAL_ACCESS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: GITHUB_PAT
+                  name: eri-secret
+                  optional: true
           image: ghcr.io/github/github-mcp-server@sha256:ffced0d76e77428532a2ced185516992d77fd146d69eec2f244e6237d1a97796
           imagePullPolicy: IfNotPresent
           name: github-mcp

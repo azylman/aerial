@@ -113,6 +113,16 @@ aerial_go_image(
     exposed_ports = ["8080/tcp"],
 )
 
+aerial_go_image(
+    name = "egress-proxy",
+    bin_path = "/app/egress-proxy",
+    binary = "//services/egress-proxy/cmd/egress-proxy:egress-proxy",
+    exposed_ports = [
+        "4029/tcp",
+        "4031/tcp",
+    ],
+)
+
 # Console layers
 pkg_tar(
     name = "console_static_layer",
@@ -500,6 +510,7 @@ multirun(
         ":push_discord-mcp",
         ":push_docs",
         ":push_docket-mcp",
+        ":push_egress-proxy",
         ":push_eri",
         ":push_eri-restate",
         ":push_eval-launcher",
@@ -529,6 +540,7 @@ multirun(
         ":load_discord-mcp",
         ":load_docs",
         ":load_docket-mcp",
+        ":load_egress-proxy",
         ":load_eri",
         ":load_eri-restate",
         ":load_eval-launcher",

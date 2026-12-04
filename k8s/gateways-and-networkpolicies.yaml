@@ -964,3 +964,36 @@ spec:
       app.kubernetes.io/name: eval-launcher
   policyTypes:
     - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: egress-proxy-ingress-netpol
+  namespace: default
+spec:
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              aerial.io/egress-proxy-client: "true"
+      ports:
+        - port: 4029
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - vmsingle
+                  - victoriametrics
+                  - gatus
+                  - coverage-ingest
+      ports:
+        - port: 4031
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: egress-proxy
+  policyTypes:
+    - Ingress
