@@ -42,7 +42,6 @@ type attemptAborted struct{ err error }
 type fakeJournal struct {
 	entries [][]byte
 	kv      map[string][]byte
-	getErr  restate.TerminalError
 }
 
 func (j *fakeJournal) context(t *testing.T, key string) restate.ObjectContext {
@@ -56,9 +55,6 @@ func (j *fakeJournal) context(t *testing.T, key string) restate.ObjectContext {
 	mc.EXPECT().Request().Return(nil).Maybe()
 	mc.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(k string, output any, _ ...restate.GetOption) (bool, restate.TerminalError) {
-			if j.getErr != nil {
-				return false, j.getErr
-			}
 			raw, ok := j.kv[k]
 			if !ok {
 				return false, nil

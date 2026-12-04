@@ -11,7 +11,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -31,7 +30,7 @@ const (
 	smsPromptTimeout    = 15 * time.Second
 )
 
-var untrustedTagRegex = regexp.MustCompile(`(?i)</?(?:USER_REQUEST|UNTRUSTED_SMS_BODY)>`)
+var untrustedSMSReplacer = strings.NewReplacer("<", "&lt;", ">", "&gt;")
 
 // IsSMSReplyAllowed reports whether an inbound SMS from fromNumber is permitted
 // to trigger two-way brain replies via ProsperaSMS.
@@ -70,7 +69,7 @@ func resolveSMSMessageID(messageSID, fromNumber, toNumber, body string, mediaURL
 }
 
 func sanitizeUntrustedSMS(s string) string {
-	return untrustedTagRegex.ReplaceAllString(s, "")
+	return untrustedSMSReplacer.Replace(s)
 }
 
 func buildInboundSMSPrompt(normFrom, msgID, body string, mediaURLs []string) string {
@@ -211,6 +210,27 @@ func (p *ProsperaSMS) enqueuePrompt(rc restate.RunContext, normFrom, msgID, save
 	return strings.TrimSpace(parsed.ChannelID), nil
 }
 
+func (p *ProsperaSMS) postFallbackSMS(rc restate.RunContext, normFrom string, req HandleInboundSMSRequest) {
+	cfg := p.reporter.cfgSrc.Current()
+	if cfg == nil || strings.TrimSpace(cfg.BrainURL) == "" {
+		return
+	}
+	channel := ResolveDiscordChannel(cfg, "")
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "💬 **Inbound SMS Received** _(two-way reply not triggered)_\n**From**: %s | **To**: %s\n\n%s", normFrom, req.ToNumber, req.Body)
+	if len(req.MediaURLs) > 0 {
+		sb.WriteString("\n\n**Media URLs**:\n")
+		for _, u := range req.MediaURLs {
+			fmt.Fprintf(&sb, "- %s\n", u)
+		}
+	}
+	tctx, cancel := context.WithTimeout(rc, smsPromptTimeout)
+	defer cancel()
+	if err := p.reporter.postDiscordMessage(tctx, cfg, channel, "", sb.String(), nil); err != nil {
+		slog.WarnContext(rc, "sms_reply: fallback discord notification failed", "from", normFrom, "error", err)
+	}
+}
+
 func (p *ProsperaSMS) markDelivered(rc restate.RunContext, msgID string) error {
 	if p.reporter.store == nil {
 		return nil
@@ -256,6 +276,15 @@ func (p *ProsperaSMS) HandleInboundSMS(ctx restate.ObjectContext, req HandleInbo
 		return p.enqueuePrompt(rc, normFrom, msgID, savedThreadID, req)
 	}, restate.WithName("enqueue-sms-prompt"))
 	if err != nil {
+		if restate.IsTerminalError(err) {
+			if savedThreadID != "" {
+				restate.Clear(ctx, smsThreadIDStateKey)
+			}
+			_, _ = restate.Run(ctx, func(rc restate.RunContext) (restate.Void, error) {
+				p.postFallbackSMS(rc, normFrom, req)
+				return restate.Void{}, nil
+			}, restate.WithName("fallback-discord-sms"))
+		}
 		return err
 	}
 
