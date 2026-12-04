@@ -60,10 +60,10 @@ func TestJobTemplateConfig_Validate(t *testing.T) {
 		wantErr string
 	}{
 		{name: "valid", cfg: testConfig()},
+		{name: "optional domains_repo_url", cfg: noDomains},
 		{name: "missing namespace", cfg: noNS, wantErr: "namespace"},
 		{name: "missing trial_harness_image", cfg: noHarness, wantErr: "trial_harness_image"},
 		{name: "missing aerial_repo_url", cfg: noAerial, wantErr: "aerial_repo_url"},
-		{name: "missing domains_repo_url", cfg: noDomains, wantErr: "domains_repo_url"},
 		{name: "missing artifacts_host_path", cfg: noArtifacts, wantErr: "artifacts_host_path"},
 		{name: "missing auth_secret_name", cfg: noAuth, wantErr: "auth_secret_name"},
 	}
@@ -81,13 +81,26 @@ func TestJobTemplateConfig_Validate(t *testing.T) {
 	}
 }
 
+func findInitContainer(t *testing.T, containers []corev1.Container, name string) corev1.Container {
+	t.Helper()
+	for _, c := range containers {
+		if c.Name == name {
+			return c
+		}
+	}
+	require.FailNowf(t, "init container not found", "init container %q not found", name)
+	return corev1.Container{}
+}
+
 func TestBuildEvalJob_StandardAndArbitraryImage(t *testing.T) {
 	t.Parallel()
 
 	cfg := testConfig()
 	cfg.AllowedRunnerImages = []string{"localhost:5000/custom/trial:v2"}
+	cfg.AllowedDomainImages = []string{"localhost:5000/custom/domain:v1"}
 	req := testReq()
 	req.RunnerImage = "localhost:5000/custom/trial:v2"
+	req.DomainImage = "localhost:5000/custom/domain:v1"
 
 	job, err := kube.BuildEvalJob(cfg, req)
 	require.NoError(t, err)
@@ -98,37 +111,71 @@ func TestBuildEvalJob_StandardAndArbitraryImage(t *testing.T) {
 	require.Equal(t, "ghcr-creds", job.Spec.Template.Spec.ImagePullSecrets[0].Name)
 	require.Equal(t, map[string]string{"kubernetes.io/hostname": "control-plane-gpu-node"}, job.Spec.Template.Spec.NodeSelector)
 
-	runner := job.Spec.Template.Spec.Containers[0]
-	require.Equal(t, "localhost:5000/custom/trial:v2", runner.Image)
-	require.Equal(t, corev1.PullAlways, runner.ImagePullPolicy)
-	require.Equal(t, []string{"/opt/rrsi/rrsi-trial"}, runner.Command)
-	require.Contains(t, runner.Args, "--domain-dir")
-	require.Contains(t, runner.Args, "/share/domains/domains/system-design-resilience/pulse")
-	require.Contains(t, runner.Args, "--domains-root")
-	require.Contains(t, runner.Args, "/share/domains")
-	require.Contains(t, runner.Args, "--source-aerial-dir")
-	require.Contains(t, runner.Args, "/share/aerial")
-	require.Contains(t, runner.Args, "--model")
-
-	initByName := make(map[string]corev1.Container)
+	// Verify init container ordering.
+	initNames := make([]string, 0, len(job.Spec.Template.Spec.InitContainers))
 	for _, ic := range job.Spec.Template.Spec.InitContainers {
-		initByName[ic.Name] = ic
+		initNames = append(initNames, ic.Name)
 	}
-	require.Contains(t, initByName, "init-artifacts-dir")
-	require.Equal(t, cfg.TrialHarnessImage, initByName["init-artifacts-dir"].Image)
-	require.Equal(t, corev1.PullAlways, initByName["init-artifacts-dir"].ImagePullPolicy)
+	require.Equal(t, []string{
+		"init-artifacts-dir",
+		"init-rrsi-bin",
+		"git-sync-aerial",
+		"init-domain-spec",
+		"postgres",
+		"nats",
+		"restate",
+		"restate-replay",
+		"trial",
+	}, initNames)
 
-	require.Contains(t, initByName, "init-rrsi-bin")
-	require.Equal(t, cfg.TrialHarnessImage, initByName["init-rrsi-bin"].Image)
-	require.Equal(t, corev1.PullAlways, initByName["init-rrsi-bin"].ImagePullPolicy)
+	initSpec := findInitContainer(t, job.Spec.Template.Spec.InitContainers, "init-domain-spec")
+	require.Equal(t, "localhost:5000/custom/domain:v1", initSpec.Image)
+	require.Equal(t, corev1.PullAlways, initSpec.ImagePullPolicy)
+	require.Equal(t, []string{"/bin/sh", "-eu", "-c", "mkdir -p /share/domain && cp -a /domain/spec/. /share/domain/"}, initSpec.Command)
 
-	require.Contains(t, initByName, "git-sync-aerial")
-	require.Contains(t, initByName["git-sync-aerial"].Args, "--ref=rrsi/cand-1")
+	trial := findInitContainer(t, job.Spec.Template.Spec.InitContainers, "trial")
+	require.Equal(t, "localhost:5000/custom/trial:v2", trial.Image)
+	require.Equal(t, corev1.PullAlways, trial.ImagePullPolicy)
+	require.Equal(t, []string{"/opt/rrsi/rrsi-trial"}, trial.Command)
+	require.Contains(t, trial.Args, "--skip-verify")
+	require.Contains(t, trial.Args, "--domain-dir")
+	require.Contains(t, trial.Args, "/share/domain")
+	require.Contains(t, trial.Args, "--domains-root")
+	require.Contains(t, trial.Args, "/share")
+	require.Contains(t, trial.Args, "--source-aerial-dir")
+	require.Contains(t, trial.Args, "/share/aerial")
+	require.Contains(t, trial.Args, "--model")
+	require.NotNil(t, trial.SecurityContext)
+	require.NotNil(t, trial.SecurityContext.Privileged)
+	require.True(t, *trial.SecurityContext.Privileged)
 
-	require.Contains(t, initByName, "git-sync-domains")
-	require.Contains(t, initByName["git-sync-domains"].Args, "--repo="+cfg.DomainsRepoURL)
-	require.Contains(t, initByName["git-sync-domains"].Args, "--root=/share/.sync/domains")
-	require.Contains(t, initByName["git-sync-domains"].Args, "--link=/share/domains")
+	require.Len(t, job.Spec.Template.Spec.Containers, 1)
+	verify := job.Spec.Template.Spec.Containers[0]
+	require.Equal(t, "verify", verify.Name)
+	require.Equal(t, "localhost:5000/custom/domain:v1", verify.Image)
+	require.Equal(t, corev1.PullAlways, verify.ImagePullPolicy)
+	require.Equal(t, []string{"/domain/verify"}, verify.Command)
+	require.Equal(t, []string{
+		"-workspace", "/artifacts/run-01/claude-treatment/workspace",
+		"-advertise-host", "127.0.0.1",
+		"-out", "/artifacts/run-01/claude-treatment/grade.json",
+	}, verify.Args)
+	require.NotNil(t, verify.SecurityContext)
+	require.NotNil(t, verify.SecurityContext.AllowPrivilegeEscalation)
+	require.False(t, *verify.SecurityContext.AllowPrivilegeEscalation)
+	require.NotNil(t, verify.SecurityContext.Capabilities)
+	require.Equal(t, []corev1.Capability{"ALL"}, verify.SecurityContext.Capabilities.Drop)
+
+	initArtifacts := findInitContainer(t, job.Spec.Template.Spec.InitContainers, "init-artifacts-dir")
+	require.Equal(t, cfg.TrialHarnessImage, initArtifacts.Image)
+	require.Equal(t, corev1.PullAlways, initArtifacts.ImagePullPolicy)
+
+	initBin := findInitContainer(t, job.Spec.Template.Spec.InitContainers, "init-rrsi-bin")
+	require.Equal(t, cfg.TrialHarnessImage, initBin.Image)
+	require.Equal(t, corev1.PullAlways, initBin.ImagePullPolicy)
+
+	gitAerial := findInitContainer(t, job.Spec.Template.Spec.InitContainers, "git-sync-aerial")
+	require.Contains(t, gitAerial.Args, "--ref=rrsi/cand-1")
 }
 
 func TestBuildEvalJob_FallbackImageAndOmittedPullSecret(t *testing.T) {
@@ -144,7 +191,11 @@ func TestBuildEvalJob_FallbackImageAndOmittedPullSecret(t *testing.T) {
 	job, err := kube.BuildEvalJob(cfg, req)
 	require.NoError(t, err)
 	require.Empty(t, job.Spec.Template.Spec.ImagePullSecrets)
-	require.Equal(t, cfg.TrialHarnessImage, job.Spec.Template.Spec.Containers[0].Image)
+	trial := findInitContainer(t, job.Spec.Template.Spec.InitContainers, "trial")
+	require.Equal(t, cfg.TrialHarnessImage, trial.Image)
+	verify := job.Spec.Template.Spec.Containers[0]
+	require.Equal(t, "ghcr.io/azylman/rrsi-domain-system-design-resilience-pulse:latest", verify.Image)
+	require.True(t, cfg.IsAllowedDomainImage(req.Domain, "ghcr.io/azylman/rrsi-domain-system-design-resilience-pulse:latest"))
 }
 
 func TestBuildEvalJob_EnginesAndErrors(t *testing.T) {
@@ -157,7 +208,7 @@ func TestBuildEvalJob_EnginesAndErrors(t *testing.T) {
 	codexReq.Engine = "codex"
 	job, err := kube.BuildEvalJob(cfg, codexReq)
 	require.NoError(t, err)
-	require.Contains(t, job.Spec.Template.Spec.Containers[0].Args, "--auth-rw-dir")
+	require.Contains(t, findInitContainer(t, job.Spec.Template.Spec.InitContainers, "trial").Args, "--auth-rw-dir")
 
 	// Codex without CodexHostPath fails.
 	noCodexCfg := cfg
@@ -170,13 +221,19 @@ func TestBuildEvalJob_EnginesAndErrors(t *testing.T) {
 	agyReq.Engine = "agy"
 	job, err = kube.BuildEvalJob(cfg, agyReq)
 	require.NoError(t, err)
-	require.Contains(t, job.Spec.Template.Spec.Containers[0].Args, "--auth-file")
+	require.Contains(t, findInitContainer(t, job.Spec.Template.Spec.InitContainers, "trial").Args, "--auth-file")
 
 	// Unauthorized runner_image fails with ErrRunnerImageNotAllowed.
 	unauthReq := testReq()
 	unauthReq.RunnerImage = "evil.example.com/attacker/root:latest"
 	_, err = kube.BuildEvalJob(cfg, unauthReq)
 	require.ErrorIs(t, err, kube.ErrRunnerImageNotAllowed)
+
+	// Unauthorized domain_image fails with ErrDomainImageNotAllowed.
+	unauthDomainReq := testReq()
+	unauthDomainReq.DomainImage = "evil.example.com/attacker/domain:latest"
+	_, err = kube.BuildEvalJob(cfg, unauthDomainReq)
+	require.ErrorIs(t, err, kube.ErrDomainImageNotAllowed)
 
 	// Invalid config fails.
 	_, err = kube.BuildEvalJob(kube.JobTemplateConfig{}, testReq())
@@ -217,7 +274,7 @@ func TestBuildEvalJob_PerEngineRunnerImage(t *testing.T) {
 			req.Engine = tc.engine
 			job, err := kube.BuildEvalJob(cfg, req)
 			require.NoError(t, err)
-			require.Equal(t, tc.wantImage, job.Spec.Template.Spec.Containers[0].Image)
+			require.Equal(t, tc.wantImage, findInitContainer(t, job.Spec.Template.Spec.InitContainers, "trial").Image)
 			require.True(t, cfg.IsAllowedRunnerImage(tc.wantImage))
 		})
 	}

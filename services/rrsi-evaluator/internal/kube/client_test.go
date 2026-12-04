@@ -155,15 +155,15 @@ func TestK8sClient_GetRunPhasesAndLogs(t *testing.T) {
 			wantMsg:   "init-rrsi-bin: Terminated (exit 1): copy failed",
 		},
 		{
-			name: "pod runner waiting failure",
+			name: "pod verify waiting failure",
 			job:  newTestJob("run-rw", batchv1.JobStatus{Active: 1}),
 			pod: newTestPod("rrsi-run-rw-pod", "rrsi-run-rw", corev1.PodStatus{
 				ContainerStatuses: []corev1.ContainerStatus{
-					{Name: "runner", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ErrImagePull"}}},
+					{Name: "verify", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ErrImagePull"}}},
 				},
 			}),
 			wantPhase: "Failed",
-			wantMsg:   "runner: ErrImagePull",
+			wantMsg:   "verify: ErrImagePull",
 		},
 		{
 			name:      "pod pending",
@@ -172,18 +172,18 @@ func TestK8sClient_GetRunPhasesAndLogs(t *testing.T) {
 			wantPhase: "Pending",
 		},
 		{
-			name: "running active",
+			name: "running active verify",
 			job:  newTestJob("run-r", batchv1.JobStatus{Active: 1}),
 			pod: newTestPod("rrsi-run-r-pod", "rrsi-run-r", corev1.PodStatus{
 				Phase: corev1.PodRunning,
 				ContainerStatuses: []corev1.ContainerStatus{
 					{Name: "other"},
-					{Name: "runner", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
+					{Name: "verify", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
 				},
 			}),
 			tail:             10,
 			wantPhase:        "Running",
-			wantLogContainer: "runner",
+			wantLogContainer: "verify",
 			wantLogPrevious:  false,
 			wantLogTailLines: 10,
 		},
@@ -214,6 +214,65 @@ func TestK8sClient_GetRunPhasesAndLogs(t *testing.T) {
 				require.NotNil(t, logOpts.TailLines)
 				require.Equal(t, tc.wantLogTailLines, *logOpts.TailLines)
 			}
+		})
+	}
+}
+
+func TestK8sClient_TrialStageLogs(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		job       *batchv1.Job
+		pod       *corev1.Pod
+		tail      int
+		wantPhase string
+		wantMsg   string
+	}{
+		{
+			name: "trial running targets trial logs",
+			job:  newTestJob("run-tr", batchv1.JobStatus{Active: 1}),
+			pod: newTestPod("rrsi-run-tr-pod", "rrsi-run-tr", corev1.PodStatus{
+				Phase: corev1.PodRunning,
+				InitContainerStatuses: []corev1.ContainerStatus{
+					{Name: "init-domain-spec", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 0}}},
+					{Name: "trial", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
+				},
+			}),
+			tail:      10,
+			wantPhase: "Running",
+		},
+		{
+			name: "trial failed targets trial logs",
+			job:  newTestJob("run-tf", batchv1.JobStatus{Failed: 1}),
+			pod: newTestPod("rrsi-run-tf-pod", "rrsi-run-tf", corev1.PodStatus{
+				InitContainerStatuses: []corev1.ContainerStatus{
+					{Name: "trial", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1, Reason: "Error"}}},
+				},
+			}),
+			tail:      20,
+			wantPhase: "Failed",
+			wantMsg:   "trial: Error (exit 1)",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cs := fake.NewClientset(tc.job, tc.pod)
+			client := kube.NewK8sClient(cs, testConfig(), slog.New(slog.DiscardHandler))
+			st, err := client.GetRun(context.Background(), tc.job.Labels["aerial.dev/rrsi-run-id"], tc.tail)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantPhase, st.Phase)
+			if tc.wantMsg != "" {
+				require.Contains(t, st.Message, tc.wantMsg)
+			}
+			logOpts := findPodLogOptions(cs.Actions())
+			require.NotNil(t, logOpts)
+			require.Equal(t, "trial", logOpts.Container)
+			require.False(t, logOpts.Previous)
+			require.NotNil(t, logOpts.TailLines)
+			require.Equal(t, int64(tc.tail), *logOpts.TailLines)
 		})
 	}
 }

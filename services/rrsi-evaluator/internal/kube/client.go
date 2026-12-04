@@ -25,6 +25,8 @@ var (
 	ErrAlreadyExists = errors.New("rrsi run already exists")
 	// ErrRunnerImageNotAllowed indicates a caller-supplied runner_image is not in the operator allowlist.
 	ErrRunnerImageNotAllowed = errors.New("runner_image is not allowed by operator configuration")
+	// ErrDomainImageNotAllowed indicates a caller-supplied domain_image is not in the operator allowlist.
+	ErrDomainImageNotAllowed = errors.New("domain_image is not allowed by operator configuration")
 )
 
 // JobClient manages RRSI trial Kubernetes Jobs.
@@ -134,12 +136,16 @@ func (c *K8sClient) maybeFetchPodLogs(ctx context.Context, jobName string, pod *
 }
 
 func selectLogTarget(pod *corev1.Pod) (string, bool) {
-	if !runnerHasStarted(pod) {
-		if failingInit, ok := findFailingContainer(pod.Status.InitContainerStatuses, true); ok {
-			return failingInit.Name, failingInit.RestartCount > 0
-		}
+	if verifyHasStarted(pod) {
+		return verifyContainerName, false
 	}
-	return runnerContainerName, false
+	if failingInit, ok := findFailingContainer(pod.Status.InitContainerStatuses, true); ok {
+		return failingInit.Name, failingInit.RestartCount > 0
+	}
+	if trialIsRunning(pod) {
+		return trialContainerName, false
+	}
+	return verifyContainerName, false
 }
 
 func (c *K8sClient) readPodLog(ctx context.Context, podName, container string, tailLines int64, previous bool) ([]byte, error) {
@@ -247,7 +253,7 @@ func failingPodMessage(pod *corev1.Pod) string {
 	if pod == nil {
 		return ""
 	}
-	if failing, ok := findFailingContainer(pod.Status.InitContainerStatuses, !runnerHasStarted(pod)); ok {
+	if failing, ok := findFailingContainer(pod.Status.InitContainerStatuses, !verifyHasStarted(pod)); ok {
 		return formatContainerFailure(failing)
 	}
 	if failing, ok := findFailingContainer(pod.Status.ContainerStatuses, false); ok {
@@ -256,12 +262,22 @@ func failingPodMessage(pod *corev1.Pod) string {
 	return ""
 }
 
-func runnerHasStarted(pod *corev1.Pod) bool {
+func verifyHasStarted(pod *corev1.Pod) bool {
 	for _, st := range pod.Status.ContainerStatuses {
-		if st.Name != runnerContainerName {
+		if st.Name != verifyContainerName {
 			continue
 		}
 		return st.State.Running != nil || st.State.Terminated != nil || st.RestartCount > 0
+	}
+	return false
+}
+
+func trialIsRunning(pod *corev1.Pod) bool {
+	for _, st := range pod.Status.InitContainerStatuses {
+		if st.Name != trialContainerName {
+			continue
+		}
+		return st.State.Running != nil
 	}
 	return false
 }
