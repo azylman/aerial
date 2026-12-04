@@ -91,7 +91,7 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "pg_up",
+          "expr": "cnpg_collector_up",
           "legendFormat": "PostgreSQL Status",
           "range": true,
           "refId": "A"
@@ -99,7 +99,7 @@
       ],
       "title": "Database Status",
       "type": "stat",
-      "description": "PostgreSQL database connectivity and up status. Anomaly target: postgres_service_down (pg_up)."
+      "description": "PostgreSQL database connectivity and up status. Anomaly target: postgres_service_down (cnpg_collector_up)."
     },
     {
       "datasource": {
@@ -161,25 +161,25 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "sum(pg_stat_database_numbackends{datname!~\"template.*\"})",
+          "expr": "sum(cnpg_backends_total{datname!~\"template.*\"})",
           "legendFormat": "Active Connections",
           "range": true,
           "refId": "A"
         },
         {
-          "expr": "sum(pg_stat_activity_count{datname!~\"template.*\", state=\"active\"}) or vector(0)",
+          "expr": "sum(cnpg_backends_total{datname!~\"template.*\", state=\"active\"}) or vector(0)",
           "legendFormat": "Active Queries",
           "refId": "B"
         },
         {
-          "expr": "sum(pg_stat_activity_count{datname!~\"template.*\", state=~\"idle in transaction.*\"}) or vector(0)",
+          "expr": "sum(cnpg_backends_total{datname!~\"template.*\", state=~\"idle in transaction.*\"}) or vector(0)",
           "legendFormat": "Idle in Tx",
           "refId": "C"
         }
       ],
-      "title": "Active Backends & Connection States (pg_stat_activity)",
+      "title": "Active Backends & Connection States (cnpg_backends_total)",
       "type": "stat",
-      "description": "Active PostgreSQL database backends (pg_stat_database_numbackends) and connection states (sum by (state) (pg_stat_activity_count)). Anomaly target: postgres_active_backends (sum(pg_stat_database_numbackends{datname!~\"template.*\"}))."
+      "description": "Active PostgreSQL database backends (cnpg_backends_total) and connection states (sum by (state) (cnpg_backends_total)). Anomaly target: postgres_active_backends (sum(cnpg_backends_total{datname!~\"template.*\"}))."
     },
     {
       "datasource": {
@@ -241,7 +241,7 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "((sum(rate(pg_stat_database_blks_hit{datname!~\"template.*\"}[5m])) / clamp_min(sum(rate(pg_stat_database_blks_hit{datname!~\"template.*\"}[5m])) + sum(rate(pg_stat_database_blks_read{datname!~\"template.*\"}[5m])), 0.001)) * 100) or vector(100)",
+          "expr": "((sum(rate(cnpg_pg_stat_database_blks_hit{datname!~\"template.*\"}[5m])) / clamp_min(sum(rate(cnpg_pg_stat_database_blks_hit{datname!~\"template.*\"}[5m])) + sum(rate(cnpg_pg_stat_database_blks_read{datname!~\"template.*\"}[5m])), 0.001)) * 100) or vector(100)",
           "legendFormat": "Hit Ratio",
           "range": true,
           "refId": "A"
@@ -249,7 +249,7 @@
       ],
       "title": "Buffer Cache Hit Ratio",
       "type": "gauge",
-      "description": "Buffer cache hit ratio and block I/O efficiency. Anomaly target: postgres_cache_hit_drop (((sum(rate(pg_stat_database_blks_hit{datname!~\"template.*\"}[5m])) / clamp_min(sum(rate(pg_stat_database_blks_hit{datname!~\"template.*\"}[5m])) + sum(rate(pg_stat_database_blks_read{datname!~\"template.*\"}[5m])), 0.001)) * 100) or vector(100))."
+      "description": "Buffer cache hit ratio and block I/O efficiency. Anomaly target: postgres_cache_hit_drop (((sum(rate(cnpg_pg_stat_database_blks_hit{datname!~\"template.*\"}[5m])) / clamp_min(sum(rate(cnpg_pg_stat_database_blks_hit{datname!~\"template.*\"}[5m])) + sum(rate(cnpg_pg_stat_database_blks_read{datname!~\"template.*\"}[5m])), 0.001)) * 100) or vector(100))."
     },
     {
       "datasource": {
@@ -303,7 +303,7 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "sum(pg_database_size_bytes{datname!~\"template.*\"})",
+          "expr": "sum(cnpg_pg_database_size_bytes{datname!~\"template.*\"})",
           "legendFormat": "Total DB Size",
           "range": true,
           "refId": "A"
@@ -368,7 +368,7 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "sum(pg_stat_database_deadlocks{datname!~\"template.*\"})",
+          "expr": "sum(cnpg_pg_stat_database_deadlocks{datname!~\"template.*\"})",
           "legendFormat": "Deadlocks",
           "range": true,
           "refId": "A"
@@ -379,7 +379,7 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "sum(increase(pg_stat_database_deadlocks{datname!~\"template.*\"}[1h]))",
+          "expr": "sum(increase(cnpg_pg_stat_database_deadlocks{datname!~\"template.*\"}[1h]))",
           "legendFormat": "1h Increase",
           "range": true,
           "refId": "B"
@@ -387,7 +387,7 @@
       ],
       "title": "Deadlock Count",
       "type": "stat",
-      "description": "PostgreSQL transaction deadlocks detected. Anomaly target: postgres_deadlocks (sum(increase(pg_stat_database_deadlocks{datname!~\"template.*\"}[1h]))). vmalert rule: aerial_anomaly_score:postgres_deadlocks."
+      "description": "PostgreSQL transaction deadlocks detected. Anomaly target: postgres_deadlocks (sum(increase(cnpg_pg_stat_database_deadlocks{datname!~\"template.*\"}[1h]))). vmalert rule: aerial_anomaly_score:postgres_deadlocks."
     },
     {
       "datasource": {
@@ -449,7 +449,7 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "sum(rate(pg_stat_database_xact_rollback{datname!~\"template.*\"}[5m]))",
+          "expr": "sum(rate(cnpg_pg_stat_database_xact_rollback{datname!~\"template.*\"}[5m]))",
           "legendFormat": "Rollbacks / sec",
           "range": true,
           "refId": "A"
@@ -457,7 +457,7 @@
       ],
       "title": "Rollback Rate",
       "type": "stat",
-      "description": "Transaction rollback rate and commit/rollback ratio. Anomaly target: postgres_rollback_surge (sum(rate(pg_stat_database_xact_rollback{datname!~\"template.*\"}[5m])))."
+      "description": "Transaction rollback rate and commit/rollback ratio. Anomaly target: postgres_rollback_surge (sum(rate(cnpg_pg_stat_database_xact_rollback{datname!~\"template.*\"}[5m])))."
     },
     {
       "collapsed": false,
@@ -513,7 +513,7 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "sum by (datname) (rate(pg_stat_database_xact_commit{datname!~\"template.*\"}[1m]))",
+          "expr": "sum by (datname) (rate(cnpg_pg_stat_database_xact_commit{datname!~\"template.*\"}[1m]))",
           "legendFormat": "Commit Rate ({{datname}})",
           "range": true,
           "refId": "A"
@@ -524,7 +524,7 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "sum by (datname) (rate(pg_stat_database_xact_rollback{datname!~\"template.*\"}[1m]))",
+          "expr": "sum by (datname) (rate(cnpg_pg_stat_database_xact_rollback{datname!~\"template.*\"}[1m]))",
           "legendFormat": "Rollback Rate ({{datname}})",
           "range": true,
           "refId": "B"
@@ -532,7 +532,7 @@
       ],
       "title": "Transaction Throughput (Commits vs Rollbacks)",
       "type": "timeseries",
-      "description": "Transaction rollback rate and commit/rollback ratio. Anomaly target: postgres_rollback_surge (sum(rate(pg_stat_database_xact_rollback{datname!~\"template.*\"}[5m])))."
+      "description": "Transaction rollback rate and commit/rollback ratio. Anomaly target: postgres_rollback_surge (sum(rate(cnpg_pg_stat_database_xact_rollback{datname!~\"template.*\"}[5m])))."
     },
     {
       "datasource": {
@@ -576,7 +576,7 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "sum(rate(pg_stat_database_tup_inserted{datname!~\"template.*\"}[1m]))",
+          "expr": "sum(rate(cnpg_pg_stat_database_tup_inserted{datname!~\"template.*\"}[1m]))",
           "legendFormat": "Tuples Inserted",
           "range": true,
           "refId": "A"
@@ -587,7 +587,7 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "sum(rate(pg_stat_database_tup_updated{datname!~\"template.*\"}[1m]))",
+          "expr": "sum(rate(cnpg_pg_stat_database_tup_updated{datname!~\"template.*\"}[1m]))",
           "legendFormat": "Tuples Updated",
           "range": true,
           "refId": "B"
@@ -598,7 +598,7 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "sum(rate(pg_stat_database_tup_deleted{datname!~\"template.*\"}[1m]))",
+          "expr": "sum(rate(cnpg_pg_stat_database_tup_deleted{datname!~\"template.*\"}[1m]))",
           "legendFormat": "Tuples Deleted",
           "range": true,
           "refId": "C"
@@ -609,7 +609,7 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "sum(rate(pg_stat_database_tup_fetched{datname!~\"template.*\"}[1m]))",
+          "expr": "sum(rate(cnpg_pg_stat_database_tup_fetched{datname!~\"template.*\"}[1m]))",
           "legendFormat": "Tuples Fetched",
           "range": true,
           "refId": "D"
@@ -672,7 +672,7 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "sum(rate(pg_stat_database_blks_hit{datname!~\"template.*\"}[1m]))",
+          "expr": "sum(rate(cnpg_pg_stat_database_blks_hit{datname!~\"template.*\"}[1m]))",
           "legendFormat": "Buffer Blocks Hit (RAM)",
           "range": true,
           "refId": "A"
@@ -683,7 +683,7 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "sum(rate(pg_stat_database_blks_read{datname!~\"template.*\"}[1m]))",
+          "expr": "sum(rate(cnpg_pg_stat_database_blks_read{datname!~\"template.*\"}[1m]))",
           "legendFormat": "Disk Blocks Read",
           "range": true,
           "refId": "B"
@@ -691,7 +691,7 @@
       ],
       "title": "Disk vs Buffer Block IO",
       "type": "timeseries",
-      "description": "Buffer cache hit ratio and block I/O efficiency. Anomaly target: postgres_cache_hit_drop (((sum(rate(pg_stat_database_blks_hit{datname!~\"template.*\"}[5m])) / clamp_min(sum(rate(pg_stat_database_blks_hit{datname!~\"template.*\"}[5m])) + sum(rate(pg_stat_database_blks_read{datname!~\"template.*\"}[5m])), 0.001)) * 100) or vector(100))."
+      "description": "Buffer cache hit ratio and block I/O efficiency. Anomaly target: postgres_cache_hit_drop (((sum(rate(cnpg_pg_stat_database_blks_hit{datname!~\"template.*\"}[5m])) / clamp_min(sum(rate(cnpg_pg_stat_database_blks_hit{datname!~\"template.*\"}[5m])) + sum(rate(cnpg_pg_stat_database_blks_read{datname!~\"template.*\"}[5m])), 0.001)) * 100) or vector(100))."
     },
     {
       "datasource": {
@@ -735,26 +735,15 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "sum by (mode) (pg_locks_count)",
-          "legendFormat": "Locks ({{mode}})",
+          "expr": "sum(cnpg_backends_waiting_total) or vector(0)",
+          "legendFormat": "Backends Waiting",
           "range": true,
           "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "VictoriaMetrics"
-          },
-          "editorMode": "code",
-          "expr": "sum(pg_locks_count{mode=~\"(?i)exclusivelock|accessexclusivelock\"}) or vector(0)",
-          "legendFormat": "Exclusive / AccessExclusive Locks",
-          "range": true,
-          "refId": "B"
         }
       ],
-      "title": "Lock Distribution by Mode & Exclusive Locks (pg_locks_count)",
+      "title": "Backends Waiting on Locks",
       "type": "timeseries",
-      "description": "PostgreSQL lock counts by mode including ExclusiveLock and AccessExclusiveLock contention. Anomaly target: postgres_exclusive_locks (sum(pg_locks_count{mode=~\"(?i)exclusivelock|accessexclusivelock\"}) or vector(0))."
+      "description": "PostgreSQL backends currently waiting on a lock."
     }
   ],
   "refresh": "10s",
