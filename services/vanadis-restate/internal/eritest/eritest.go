@@ -23,6 +23,7 @@ const DefaultWidgetID = "msg-123"
 // LastDispatch keeps the active request, mirroring eri's skip_if_active.
 type Client struct {
 	DispatchErr         error
+	NonSkipDispatchErr  error
 	DispatchAcceptedErr error
 	CancelErr           error
 	PromptErr           error
@@ -35,6 +36,7 @@ type Client struct {
 	ClaimChecklistResp  cardwire.ClaimChecklistHandoffResponse
 	WidgetID            string
 	SimulateActive      bool
+	ActiveDispatchID    string
 
 	LastDispatch    *eriwire.BrainDispatchRequest
 	LastCancel      string
@@ -69,15 +71,34 @@ func (c *Client) Dispatch(_ context.Context, req eriwire.BrainDispatchRequest) e
 		c.LastDispatch = &req
 		return c.DispatchErr
 	}
-	if c.SimulateActive && req.SkipIfActive && c.active != nil {
-		c.LastDispatch = c.active
+	if c.SimulateActive && req.SkipIfActive && (c.active != nil || strings.TrimSpace(c.ActiveDispatchID) != "") {
+		if c.active != nil {
+			c.LastDispatch = c.active
+		}
 		return eriwire.ErrDispatchActive
+	}
+	if !req.SkipIfActive && c.NonSkipDispatchErr != nil {
+		c.LastDispatch = &req
+		return c.NonSkipDispatchErr
 	}
 	c.LastDispatch = &req
 	if c.SimulateActive {
 		c.active = &req
 	}
 	return nil
+}
+
+// DispatchStatus reports the simulated active dispatch status for chunkID.
+func (c *Client) DispatchStatus(_ context.Context, _ string) (ericlient.DispatchSessionStatus, error) {
+	if c.SimulateActive {
+		if c.active != nil {
+			return ericlient.DispatchSessionStatus{Active: true, ItemIDs: []string{c.active.ID}}, nil
+		}
+		if id := strings.TrimSpace(c.ActiveDispatchID); id != "" {
+			return ericlient.DispatchSessionStatus{Active: true, ItemIDs: []string{id}}, nil
+		}
+	}
+	return ericlient.DispatchSessionStatus{}, nil
 }
 
 // DispatchAccepted returns DispatchAcceptedErr when set, else Dispatch's result.

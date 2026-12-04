@@ -158,6 +158,9 @@ func (f *fakeEriClient) DispatchAccepted(_ context.Context, req eriwire.BrainDis
 }
 
 func (*fakeEriClient) CancelDispatch(context.Context, string) error { return nil }
+func (*fakeEriClient) DispatchStatus(context.Context, string) (executor.DispatchSessionStatus, error) {
+	return executor.DispatchSessionStatus{}, nil
+}
 
 func (*fakeEriClient) Prompt(context.Context, string, string) error { return nil }
 

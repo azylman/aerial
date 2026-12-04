@@ -161,7 +161,7 @@ func parseAllowFrom(raw string) ([]string, error) {
 	return allowed, nil
 }
 
-func validateProsperaYAML(ycfg ProsperaYAMLConfig, cleanPath string, eriURL string) error {
+func validateProsperaYAML(ycfg ProsperaYAMLConfig, cleanPath string, eriURL string, geminiKey string) error {
 	if strings.TrimSpace(ycfg.Port) == "" {
 		return oops.In(errDomain).Errorf("config: port is required in %s", cleanPath)
 	}
@@ -177,14 +177,16 @@ func validateProsperaYAML(ycfg ProsperaYAMLConfig, cleanPath string, eriURL stri
 	if strings.TrimSpace(ycfg.DefaultDiscordChannel) == "" {
 		return oops.In(errDomain).Errorf("config: default_discord_channel is required in %s", cleanPath)
 	}
-	if strings.TrimSpace(ycfg.GeminiLiveModel) == "" {
-		return oops.In(errDomain).Errorf("config: gemini_live_model is required in %s", cleanPath)
-	}
-	if strings.TrimSpace(ycfg.GeminiFallbackModel) == "" {
-		return oops.In(errDomain).Errorf("config: gemini_fallback_model is required in %s", cleanPath)
-	}
-	if strings.TrimSpace(ycfg.GeminiVoiceName) == "" {
-		return oops.In(errDomain).Errorf("config: gemini_voice_name is required in %s", cleanPath)
+	if geminiKey != "" {
+		if strings.TrimSpace(ycfg.GeminiLiveModel) == "" {
+			return oops.In(errDomain).Errorf("config: gemini_live_model is required in %s", cleanPath)
+		}
+		if strings.TrimSpace(ycfg.GeminiFallbackModel) == "" {
+			return oops.In(errDomain).Errorf("config: gemini_fallback_model is required in %s", cleanPath)
+		}
+		if strings.TrimSpace(ycfg.GeminiVoiceName) == "" {
+			return oops.In(errDomain).Errorf("config: gemini_voice_name is required in %s", cleanPath)
+		}
 	}
 	if ycfg.CallbackWindowMinutes <= 0 {
 		return oops.In(errDomain).Errorf("config: callback_window_minutes must be positive in %s", cleanPath)
@@ -256,7 +258,9 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 		eriURL = strings.TrimSpace(getenv("ERI_URL"))
 	}
 
-	if err = validateProsperaYAML(ycfg, cleanPath, eriURL); err != nil {
+	geminiKey := strings.TrimSpace(getenv("GEMINI_HARNESS_API_KEY"))
+
+	if err = validateProsperaYAML(ycfg, cleanPath, eriURL, geminiKey); err != nil {
 		return nil, err
 	}
 
@@ -269,8 +273,6 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 	if dbURL == "" {
 		return nil, oops.In(errDomain).Errorf("config: DATABASE_URL is required")
 	}
-
-	geminiKey := strings.TrimSpace(getenv("GEMINI_HARNESS_API_KEY"))
 
 	rawFrom := strings.TrimSpace(getenv("TWILIO_FROM_NUMBER"))
 	if rawFrom == "" {

@@ -116,10 +116,18 @@ type SyncChunkPRWidgetRequest struct {
 	PRFound    bool   `json:"pr_found"`
 }
 
+// DispatchSessionStatus reports whether a chunk's DispatchSession currently
+// has an active or queued turn and lists its active/pending dispatch IDs.
+type DispatchSessionStatus struct {
+	Active  bool
+	ItemIDs []string
+}
+
 // EriClient describes the outbound communication interface to Eri.
 type EriClient interface {
 	Dispatch(ctx context.Context, req eriwire.BrainDispatchRequest) error
 	DispatchAccepted(ctx context.Context, req eriwire.BrainDispatchRequest) error
+	DispatchStatus(ctx context.Context, chunkID string) (DispatchSessionStatus, error)
 	CancelDispatch(ctx context.Context, chunkID string) error
 	Prompt(ctx context.Context, threadID, prompt string) error
 	PromptKeyed(ctx context.Context, threadID, prompt, idempotencyKey string) error

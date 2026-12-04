@@ -561,6 +561,13 @@ func TestHasActiveOrRecoveredChecksChecked(t *testing.T) {
 			sha:       "abc123",
 			wantPaths: []string{checkRunsPath},
 		},
+		{
+			name:      "failing check run alongside in_progress sibling is false",
+			env:       runs(`{"check_runs":[{"name":"unit-tests","status":"completed","conclusion":"failure"},{"name":"lint","status":"in_progress","conclusion":""}]}`),
+			repo:      "aerial",
+			sha:       "abc123",
+			wantPaths: []string{checkRunsPath},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -635,15 +642,16 @@ func resolveCIFailureBasicCases() []resolveCIFailureCase {
 			want:    CIFailureResolution{CheckName: "CI", Details: ciWorkflowFail},
 		},
 		{
-			name: "pending sibling job holds remediation",
+			name: "pending sibling job resolves failed trigger job immediately",
 			env: ciLogEnv{routes: map[string][]githubapitest.Response{
-				ciRun1JobsPath: ciResp(http.StatusOK, `{"jobs":[{"id":42,"name":"lint","status":"completed","conclusion":"failure"},{"id":43,"name":"test","status":"in_progress"}]}`),
+				ciRun1JobsPath: ciResp(http.StatusOK, `{"jobs":[{"id":42,"name":"lint","status":"completed","conclusion":"failure"},{"id":43,"name":"test","status":"in_progress"},{"id":44,"name":"build","status":"queued"}]}`),
+				ciLogsPath:     failLog,
 			}},
 			check:     "lint",
 			url:       ciJobURL,
 			details:   "failure",
-			want:      CIFailureResolution{Pending: true, CheckName: "lint", Details: "failure"},
-			wantPaths: []string{ciRun1JobsPath},
+			want:      CIFailureResolution{CheckName: "lint", Details: "=== RUN TestA\n--- FAIL: TestA (0.01s)\nFAIL", FailedChecks: []string{"lint"}},
+			wantPaths: []string{ciRun1JobsPath, ciLogsPath},
 		},
 		{
 			name: "single failed job matching triggerJobID with specific details uses details directly",
@@ -653,7 +661,7 @@ func resolveCIFailureBasicCases() []resolveCIFailureCase {
 			check:     "lint",
 			url:       ciJobURL,
 			details:   "specific lint failure details",
-			want:      CIFailureResolution{Pending: false, CheckName: "lint", Details: "specific lint failure details", FailedChecks: []string{"lint"}},
+			want:      CIFailureResolution{CheckName: "lint", Details: "specific lint failure details", FailedChecks: []string{"lint"}},
 			wantPaths: []string{ciRun1JobsPath},
 		},
 		{
@@ -665,7 +673,7 @@ func resolveCIFailureBasicCases() []resolveCIFailureCase {
 			check:     "lint",
 			url:       ciJobURL,
 			details:   "failure",
-			want:      CIFailureResolution{Pending: false, CheckName: "lint", Details: "=== RUN TestA\n--- FAIL: TestA (0.01s)\nFAIL", FailedChecks: []string{"lint"}},
+			want:      CIFailureResolution{CheckName: "lint", Details: "=== RUN TestA\n--- FAIL: TestA (0.01s)\nFAIL", FailedChecks: []string{"lint"}},
 			wantPaths: []string{ciRun1JobsPath, ciLogsPath},
 		},
 	}
@@ -685,7 +693,6 @@ func resolveCIFailureRunCases() []resolveCIFailureCase {
 			url:     "https://github.com/acme/aerial/actions/runs/7/job/1",
 			details: "failure",
 			want: CIFailureResolution{
-				Pending:      false,
 				CheckName:    "lint, unit",
 				Details:      "### Job: lint\n--- FAIL: TestLint (0.01s)\n\n### Job: unit\n=== RUN TestA\n--- FAIL: TestA (0.01s)\nFAIL",
 				FailedChecks: []string{"lint", "unit"},
@@ -704,7 +711,6 @@ func resolveCIFailureRunCases() []resolveCIFailureCase {
 			url:     ciRunURL,
 			details: ciWorkflowFail,
 			want: CIFailureResolution{
-				Pending:      false,
 				CheckName:    "lint, roborev",
 				Details:      "### Job: lint\n--- FAIL: TestLint (0.01s)\n\n### Job: roborev\n" + ciRoboRevBody,
 				FailedChecks: []string{"lint", "roborev"},
@@ -719,7 +725,7 @@ func resolveCIFailureRunCases() []resolveCIFailureCase {
 			check:     "CI",
 			url:       ciRunURL,
 			details:   ciWorkflowFail,
-			want:      CIFailureResolution{Pending: false, CheckName: "CI", Details: ciWorkflowFail},
+			want:      CIFailureResolution{CheckName: "CI", Details: ciWorkflowFail},
 			wantPaths: []string{ciRunJobsPath},
 		},
 		{
@@ -734,7 +740,6 @@ func resolveCIFailureRunCases() []resolveCIFailureCase {
 			url:     ciRunURL,
 			details: ciWorkflowFail,
 			want: CIFailureResolution{
-				Pending:      false,
 				CheckName:    "roborev",
 				Details:      "### Job: roborev\nroborev job log failure",
 				FailedChecks: []string{"roborev"},
@@ -752,7 +757,6 @@ func resolveCIFailureRunCases() []resolveCIFailureCase {
 			url:     ciRunURL,
 			details: ciWorkflowFail,
 			want: CIFailureResolution{
-				Pending:      false,
 				CheckName:    "roborev",
 				Details:      "### Job: roborev\nroborev job log failure",
 				FailedChecks: []string{"roborev"},

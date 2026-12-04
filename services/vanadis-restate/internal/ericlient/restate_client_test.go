@@ -427,6 +427,67 @@ func TestRestateEriClient_DeleteWidget(t *testing.T) {
 	}
 }
 
+func TestRestateEriClient_DispatchStatus(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		nilClient bool
+		noRestate bool
+		chunkID   string
+		status    int
+		body      string
+		want      DispatchSessionStatus
+		wantErr   string
+		wantCalls []string
+	}{
+		{
+			name:      "active and pending items returned",
+			chunkID:   "c1",
+			body:      `{"active":{"item_ids":["d1"]},"pending":["d2"]}`,
+			want:      DispatchSessionStatus{Active: true, ItemIDs: []string{"d1", "d2"}},
+			wantCalls: []string{"restate /DispatchSession/vanadis-c1/Status key="},
+		},
+		{
+			name:      "idle session",
+			chunkID:   "c1",
+			body:      `{"active":null,"pending":[]}`,
+			want:      DispatchSessionStatus{},
+			wantCalls: []string{"restate /DispatchSession/vanadis-c1/Status key="},
+		},
+		{name: "blank chunk id is a noop", chunkID: " ", body: `{}`},
+		{name: "nil client errors", nilClient: true, chunkID: "c1", wantErr: "restate eri client is nil"},
+		{name: "no restate url errors", noRestate: true, chunkID: "c1", wantErr: "restate url not configured"},
+		{
+			name:      "restate error propagates",
+			chunkID:   "c1",
+			status:    http.StatusBadGateway,
+			body:      `{"message":"upstream down"}`,
+			wantErr:   "restate dispatch status error (502)",
+			wantCalls: []string{"restate /DispatchSession/vanadis-c1/Status key="},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ingress, eri := restateClientFake(t, "/DispatchSession/vanadis-c1/Status", tc.status, tc.body)
+			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, false, "")
+			var client *RestateEriClient
+			if !tc.nilClient {
+				client = NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil)
+			}
+			got, err := client.DispatchStatus(context.Background(), tc.chunkID)
+			requireErrText(t, err, tc.wantErr)
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.wantCalls, restateClientCalls(ingress, eri))
+			if len(tc.wantCalls) > 0 {
+				calls := ingress.Calls()
+				require.Len(t, calls, 1)
+				assert.Empty(t, calls[0].Body)
+			}
+		})
+	}
+}
+
 func errorDeliverer(err error) *agentDeliverer {
 	d := &agentDeliverer{}
 	d.err = err

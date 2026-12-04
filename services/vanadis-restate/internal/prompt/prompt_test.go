@@ -293,6 +293,71 @@ func TestFormatCIFailurePrompt(t *testing.T) {
 	}
 }
 
+func TestFormatAdditionalCIFailurePrompt(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		ev           prwire.PRLifecycleEvent
+		details      string
+		wantContains []string
+		wantMissing  []string
+	}{
+		{
+			name: "deterministic additional failure steers active remediation",
+			ev: prwire.PRLifecycleEvent{
+				Repo: "aerial", PRNumber: 101, CheckName: "Verify & Build", HeadSHA: "abcdef1", Branch: "feat/test",
+				CheckURL: "https://github.com/acme/aerial/actions/runs/123/job/456789",
+			},
+			details: "test failed",
+			wantContains: []string{
+				"[VANADIS CI REMEDIATION — ADDITIONAL FAILURE]",
+				`Additional CI check "Verify & Build" failed for PR #101`,
+				"chunk: chunk-a, steer dispatch: vanadis-chunk-a-steer-cifail-1234567890ab",
+				"Address this additional failure alongside the earlier failure",
+				"test failed",
+			},
+			wantMissing: []string{"override-roborev"},
+		},
+		{
+			name: "roborev additional failure includes override-roborev option",
+			ev: prwire.PRLifecycleEvent{
+				Repo: "aerial", PRNumber: 101, CheckName: "RoboRev Code Review", HeadSHA: "abcdef1", Branch: "feat/test",
+			},
+			details: "roborev finding",
+			wantContains: []string{
+				"[VANADIS CI REMEDIATION — ADDITIONAL FAILURE]",
+				`Additional CI check "RoboRev Code Review" failed for PR #101`,
+				"Critically evaluate each RoboRev finding",
+				"/share/aerial/scripts/aerial-pr.sh --repo aerial override-roborev 101 '<technical_rebuttal>'",
+			},
+		},
+		{
+			name: "coalesced deterministic and roborev additional failure",
+			ev: prwire.PRLifecycleEvent{
+				Repo: "aerial", PRNumber: 101, CheckName: "lint, roborev", HeadSHA: "abcdef1", Branch: "feat/test",
+			},
+			details: "mixed findings",
+			wantContains: []string{
+				"[VANADIS CI REMEDIATION — ADDITIONAL FAILURE]",
+				"additional deterministic CI and RoboRev checks also failed",
+				"override-roborev 101",
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := FormatAdditionalCIFailurePrompt(tc.ev, tc.details, "chunk-a", "vanadis-chunk-a-steer-cifail-1234567890ab")
+			for _, want := range tc.wantContains {
+				assert.Contains(t, got, want)
+			}
+			for _, missing := range tc.wantMissing {
+				assert.NotContains(t, got, missing)
+			}
+		})
+	}
+}
+
 func TestFormatInlineCapRemediationPrompt(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

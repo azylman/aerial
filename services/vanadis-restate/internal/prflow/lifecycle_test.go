@@ -93,7 +93,21 @@ func (s *checkStatusSpyStore) GetBuild(_ context.Context, buildID string) (*mode
 
 func (s *checkStatusSpyStore) RecordPRCheckStatus(_ context.Context, chunkID, headSHA, checkName, checkState string) error {
 	s.calls = append(s.calls, chunkID+":"+headSHA+":"+checkName+":"+checkState)
-	return s.err
+	if s.err != nil {
+		return s.err
+	}
+	c := s.chunk(chunkID)
+	if name := strings.TrimSpace(checkName); name != "" {
+		if key, ok := strings.CutPrefix(name, steeredCheckKeyPrefix); ok && key != "" && strings.EqualFold(strings.TrimSpace(checkState), "sent") {
+			c.SteeredChecks = append(c.SteeredChecks, key)
+			return nil
+		}
+		if c.CIChecks == nil {
+			c.CIChecks = make(map[string]string)
+		}
+		c.CIChecks[name] = checkState
+	}
+	return nil
 }
 
 func (s *checkStatusSpyStore) ResetPRCheckState(_ context.Context, chunkID, headSHA, mergeSHA string) error {
@@ -619,6 +633,7 @@ func TestFlow_HandleCIRemediationTurnEnded(t *testing.T) {
 		{name: "all check runs recovered is a no-op", dispatchID: resumeID, chunk: ciFailed(map[string]string{"unit-tests": "failed"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 200, checkRunsBody: `{"check_runs":[{"name":"unit-tests","status":"completed","conclusion":"success"}]}`},
 		{name: "local pending check in chunk is a no-op", dispatchID: initialID, chunk: ciFailed(map[string]string{"unit-tests": "pending"}, "")},
 		{name: "local running check in chunk is a no-op", dispatchID: resumeID, chunk: ciFailed(map[string]string{"unit-tests": "running"}, "")},
+		{name: "failed check alongside running sibling dispatches automatic resume", dispatchID: initialID, chunk: ciFailed(map[string]string{"unit-tests": "failed", "lint": "running"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 200, checkRunsBody: `{"check_runs":[{"name":"unit-tests","status":"completed","conclusion":"failure"},{"name":"lint","status":"in_progress","conclusion":""}]}`, wantWidget: resumeNote, wantResumeDispatch: true},
 		{name: "check-runs outage stays retryable", dispatchID: resumeID, chunk: ciFailed(map[string]string{"unit-tests": "failed"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 502, checkRunsBody: `{}`, wantErr: true},
 	}
 	for _, tc := range tests {
