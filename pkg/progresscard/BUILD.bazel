@@ -9,6 +9,7 @@ go_library(
     ],
     embedsrcs = [
         "assets/ae_active.png",
+        "assets/ae_brand.png",
         "assets/ae_deploy.png",
         "assets/ae_done.png",
         "assets/ae_failed.png",
