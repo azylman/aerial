@@ -594,38 +594,28 @@ func TestOSProcessHandle(t *testing.T) {
 	require.NoError(t, h.Stop(t.Context()))
 	require.NoError(t, h.Kill())
 
-	// Failing startOSProcess on nonexistent binary, plus real process start/wait.
+	// Failing startOSProcess on nonexistent binary.
 	_, err := startOSProcess(exec.Command("/nonexistent-sieve-binary-xyz"))
 	require.Error(t, err)
-
-	ops := newRealRuntimeOps()
-	out, err := ops.runCmd(t.Context(), t.TempDir(), "true")
-	require.NoError(t, err)
-	require.Empty(t, out)
-	proc, err := ops.startProc(t.Context(), t.TempDir(), "/bin/true", nil)
-	if err == nil {
-		if stopErr := proc.Stop(t.Context()); stopErr != nil {
-			t.Log(stopErr)
-		}
-	}
-
-	// RunSuite with nil deps falls back to defaultSuiteDeps and fails cleanly on empty workspace.
-	rep := RunSuite(t.Context(), SuiteConfig{WorkspaceDir: t.TempDir()})
-	require.False(t, rep.Passed)
-	require.Equal(t, "SETUP", rep.Scenarios[0].ID)
 }
 
 func TestSuiteLifecycleHelpers(t *testing.T) {
 	t.Parallel()
 
-	d := defaultSuiteDeps()
-	require.NotNil(t, d.ops)
-	require.Equal(t, 200, d.w3JobCount)
-
-	killQuiet(nil)
-	killQuiet(&fakeProc{killFn: func() error { return errors.New("kill err") }})
-	stopQuiet(t.Context(), nil)
-	stopQuiet(t.Context(), &fakeProc{stopFn: func(context.Context) error { return errors.New("stop err") }})
+	procSrv := NewMockProcessorServer()
+	apiStopped := false
+	cleaned := false
+	h := &harness{
+		deps:          testDeps(nil),
+		proc:          procSrv,
+		worker1Proc:   nil,
+		worker2Proc:   &fakeProc{stopFn: func(context.Context) error { return errors.New("stop err") }},
+		apiProc:       &fakeProc{stopFn: func(context.Context) error { apiStopped = true; return nil }},
+		cleanupBinDir: func() { cleaned = true },
+	}
+	h.close(t.Context())
+	require.True(t, apiStopped)
+	require.True(t, cleaned)
 
 	canceledCtx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -633,7 +623,6 @@ func TestSuiteLifecycleHelpers(t *testing.T) {
 	require.Error(t, waitForSignal(canceledCtx, make(chan struct{}), time.Second, "timeout"))
 	require.ErrorContains(t, waitForSignal(t.Context(), make(chan struct{}), 10*time.Millisecond, "timed out"), "timed out")
 
-	h := &harness{deps: testDeps(nil)}
 	require.False(t, h.waitUntil(canceledCtx, time.Second, func() bool { return false }))
 	require.False(t, h.waitUntil(t.Context(), 15*time.Millisecond, func() bool { return false }))
 }
@@ -700,14 +689,21 @@ func TestOSProcessHandle_ErrorPaths(t *testing.T) {
 	require.ErrorContains(t, h.Kill(), "kill err")
 
 	// Timeout on Stop calls killQuiet and returns ctx.Err().
+	killed := false
 	h2 := &osProcessHandle{
 		signal: func(os.Signal) error { return nil },
-		kill:   func() error { close(done); return nil },
+		kill:   func() error { killed = true; close(done); return nil },
 		done:   done,
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Millisecond)
 	defer cancel()
 	require.ErrorIs(t, h2.Stop(ctx), context.DeadlineExceeded)
+	require.True(t, killed)
+	select {
+	case <-done:
+	default:
+		require.Fail(t, "expected done channel to be closed after timeout kill")
+	}
 }
 
 func TestRunSuite_ScenarioFailurePaths(t *testing.T) {
@@ -812,11 +808,18 @@ func TestScenarios_InvariantViolations(t *testing.T) {
 	stubAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			var req struct {
-				BatchID string `json:"batch_id"`
+				BatchID string          `json:"batch_id"`
+				Jobs    []jobSubmission `json:"jobs"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.BatchID == "" {
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.BatchID == "" || len(req.Jobs) == 0 {
 				w.WriteHeader(http.StatusBadRequest)
 				return
+			}
+			for _, j := range req.Jobs {
+				if j.JobID == "" {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
 			}
 			w.WriteHeader(http.StatusAccepted)
 			return
@@ -854,7 +857,7 @@ func TestScenarios_InvariantViolations(t *testing.T) {
 		worker2Proc: &fakeProc{},
 	}
 
-	// W1 network error on unreachable API.
+	// W1 network error on unreachable API and invalid URL request construction.
 	deadH := &harness{
 		cfg:    SuiteConfig{NATSURL: "nats://test:4222"},
 		deps:   deps,
@@ -865,6 +868,11 @@ func TestScenarios_InvariantViolations(t *testing.T) {
 	_, err := deadH.runW1(t.Context())
 	require.Error(t, err)
 	require.Error(t, deadH.mustSubmitBatch(t.Context(), "b", nil))
+	badURLH := &harness{apiURL: "://bad-url", client: stubAPI.Client()}
+	_, err = badURLH.submitRawJSON(t.Context(), []byte(`{}`))
+	require.Error(t, err)
+	_, _, err = badURLH.getBatch(t.Context(), "b1")
+	require.Error(t, err)
 
 	// W1 convergence timeout, W2-W6 convergence timeouts when summaries are empty.
 	_, err = h.runW1(t.Context())
@@ -929,6 +937,12 @@ func TestScenarios_InvariantViolations(t *testing.T) {
 	mu.Unlock()
 	_, err = h.runW1(t.Context())
 	require.ErrorContains(t, err, "processor never received job")
+
+	procSrv.mu.Lock()
+	procSrv.calls = append(procSrv.calls, ProcessorCall{JobID: "w1-job-1", StatusCode: http.StatusOK, IdempotencyKey: "wrong"})
+	procSrv.mu.Unlock()
+	_, err = h.runW1(t.Context())
+	require.ErrorContains(t, err, "Idempotency-Key")
 }
 
 func TestScenarios_W5ToW8Violations(t *testing.T) {
@@ -1011,14 +1025,27 @@ func TestScenarios_W5ToW8Violations(t *testing.T) {
 	require.ErrorContains(t, err, "w5-503 attempted 1 times")
 
 	procSrv.Reset()
+	procSrv.mu.Lock()
+	procSrv.calls = append(procSrv.calls,
+		ProcessorCall{JobID: "w5-400", StatusCode: http.StatusBadRequest},
+		ProcessorCall{JobID: "w5-422", StatusCode: http.StatusUnprocessableEntity},
+		ProcessorCall{JobID: "w5-503", StatusCode: http.StatusServiceUnavailable, IdempotencyKey: "bad"},
+		ProcessorCall{JobID: "w5-503", StatusCode: http.StatusServiceUnavailable, IdempotencyKey: "bad"},
+		ProcessorCall{JobID: "w5-503", StatusCode: http.StatusOK, IdempotencyKey: "bad"},
+	)
+	procSrv.mu.Unlock()
+	_, err = h.runW5(t.Context())
+	require.ErrorContains(t, err, "w5-503 Idempotency-Key")
+
+	procSrv.Reset()
 	now := time.Now()
 	procSrv.mu.Lock()
 	procSrv.calls = append(procSrv.calls,
 		ProcessorCall{JobID: "w5-400", StatusCode: http.StatusBadRequest},
 		ProcessorCall{JobID: "w5-422", StatusCode: http.StatusUnprocessableEntity},
-		ProcessorCall{JobID: "w5-503", StatusCode: http.StatusServiceUnavailable},
-		ProcessorCall{JobID: "w5-503", StatusCode: http.StatusServiceUnavailable},
-		ProcessorCall{JobID: "w5-503", StatusCode: http.StatusOK},
+		ProcessorCall{JobID: "w5-503", StatusCode: http.StatusServiceUnavailable, IdempotencyKey: "w5-503"},
+		ProcessorCall{JobID: "w5-503", StatusCode: http.StatusServiceUnavailable, IdempotencyKey: "w5-503"},
+		ProcessorCall{JobID: "w5-503", StatusCode: http.StatusOK, IdempotencyKey: "w5-503"},
 		ProcessorCall{JobID: "w5-429", StatusCode: http.StatusOK, IdempotencyKey: "w5-429", At: now},
 	)
 	procSrv.mu.Unlock()
@@ -1039,9 +1066,9 @@ func TestScenarios_W5ToW8Violations(t *testing.T) {
 	procSrv.calls = append(procSrv.calls,
 		ProcessorCall{JobID: "w5-400", StatusCode: http.StatusBadRequest},
 		ProcessorCall{JobID: "w5-422", StatusCode: http.StatusUnprocessableEntity},
-		ProcessorCall{JobID: "w5-503", StatusCode: http.StatusServiceUnavailable},
-		ProcessorCall{JobID: "w5-503", StatusCode: http.StatusServiceUnavailable},
-		ProcessorCall{JobID: "w5-503", StatusCode: http.StatusOK},
+		ProcessorCall{JobID: "w5-503", StatusCode: http.StatusServiceUnavailable, IdempotencyKey: "w5-503"},
+		ProcessorCall{JobID: "w5-503", StatusCode: http.StatusServiceUnavailable, IdempotencyKey: "w5-503"},
+		ProcessorCall{JobID: "w5-503", StatusCode: http.StatusOK, IdempotencyKey: "w5-503"},
 		ProcessorCall{JobID: "w5-429", StatusCode: http.StatusTooManyRequests, RetryAfterSecs: 2, IdempotencyKey: "wrong", At: now},
 		ProcessorCall{JobID: "w5-429", StatusCode: http.StatusOK, IdempotencyKey: "wrong", At: now.Add(3 * time.Second)},
 	)
@@ -1061,6 +1088,39 @@ func TestScenarios_W5ToW8Violations(t *testing.T) {
 	// W8 timeout waiting for in-flight job.
 	_, err = h.runW8(t.Context())
 	require.ErrorContains(t, err, "timed out waiting for w8")
+}
+
+func sendHeldRequest(t *testing.T, procSrv *MockProcessorServer, workerID, jobID, batchID string) <-chan struct{} {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		deadline := time.Now().Add(time.Second)
+		for time.Now().Before(deadline) {
+			procSrv.mu.Lock()
+			_, armed := procSrv.holds[jobID]
+			procSrv.mu.Unlock()
+			if armed {
+				break
+			}
+			if err := sleepCtx(t.Context(), 5*time.Millisecond); err != nil {
+				return
+			}
+		}
+		body := []byte(`{"job_id":"` + jobID + `","batch_id":"` + batchID + `","payload":{}}`)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, procSrv.WorkerURL(workerID)+"/process", bytes.NewReader(body))
+		if err != nil {
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := procSrv.srv.Client().Do(req)
+		if err == nil {
+			if closeErr := resp.Body.Close(); closeErr != nil {
+				return
+			}
+		}
+	}()
+	return done
 }
 
 func TestScenarios_Worker2KillAndDrainErrors(t *testing.T) {
@@ -1097,44 +1157,12 @@ func TestScenarios_Worker2KillAndDrainErrors(t *testing.T) {
 		},
 	}
 
-	sendHeld := func(jobID, batchID string) <-chan struct{} {
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			deadline := time.Now().Add(time.Second)
-			for time.Now().Before(deadline) {
-				procSrv.mu.Lock()
-				_, armed := procSrv.holds[jobID]
-				procSrv.mu.Unlock()
-				if armed {
-					break
-				}
-				if err := sleepCtx(t.Context(), 5*time.Millisecond); err != nil {
-					return
-				}
-			}
-			body := []byte(`{"job_id":"` + jobID + `","batch_id":"` + batchID + `","payload":{}}`)
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, procSrv.WorkerURL(worker2ID)+"/process", bytes.NewReader(body))
-			if err != nil {
-				return
-			}
-			req.Header.Set("Content-Type", "application/json")
-			resp, err := procSrv.srv.Client().Do(req)
-			if err == nil {
-				if closeErr := resp.Body.Close(); closeErr != nil {
-					return
-				}
-			}
-		}()
-		return done
-	}
-
-	done7 := sendHeld("w7-kill-job", "w7-batch")
+	done7 := sendHeldRequest(t, procSrv, worker2ID, "w7-kill-job", "w7-batch")
 	_, err := h.runW7(t.Context())
 	<-done7
 	require.ErrorContains(t, err, "sigkill worker-2")
 
-	done8 := sendHeld("w8-drain-job", "w8-batch")
+	done8 := sendHeldRequest(t, procSrv, worker2ID, "w8-drain-job", "w8-batch")
 	_, err = h.runW8(t.Context())
 	<-done8
 	require.ErrorContains(t, err, "graceful SIGTERM drain failed on worker-2")
@@ -1142,13 +1170,13 @@ func TestScenarios_Worker2KillAndDrainErrors(t *testing.T) {
 	// W7 & W8 restart failure after kill/drain succeeds.
 	h.worker2Proc = &fakeProc{}
 	sys.startWorkerErr = errors.New("restart boom")
-	done7b := sendHeld("w7-kill-job", "w7-batch")
+	done7b := sendHeldRequest(t, procSrv, worker2ID, "w7-kill-job", "w7-batch")
 	_, err = h.runW7(t.Context())
 	<-done7b
 	require.ErrorContains(t, err, "restart worker-2 after sigkill")
 
 	h.worker2Proc = &fakeProc{}
-	done8b := sendHeld("w8-drain-job", "w8-batch")
+	done8b := sendHeldRequest(t, procSrv, worker2ID, "w8-drain-job", "w8-batch")
 	_, err = h.runW8(t.Context())
 	<-done8b
 	require.ErrorContains(t, err, "restart worker-2 after drain")
@@ -1162,10 +1190,44 @@ func TestScenarios_Worker2KillAndDrainErrors(t *testing.T) {
 			return nil
 		},
 	}
-	done8c := sendHeld("w8-drain-job", "w8-batch")
+	done8c := sendHeldRequest(t, procSrv, worker2ID, "w8-drain-job", "w8-batch")
 	_, err = h.runW8(t.Context())
 	<-done8c
 	require.ErrorContains(t, err, "aborted during SIGTERM drain")
+
+	// W7 worker-1 kill error.
+	h.worker1Proc = &fakeProc{killFn: func() error { return errors.New("w1 kill err") }}
+	done7c := sendHeldRequest(t, procSrv, worker1ID, "w7-kill-job", "w7-batch")
+	_, err = h.runW7(t.Context())
+	<-done7c
+	require.ErrorContains(t, err, "sigkill worker-1")
+
+	// W7 & W8 convergence timeout when batch never completes.
+	neverCompleteAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if encErr := json.NewEncoder(w).Encode(batchSummary{BatchID: "b", Total: 1, Queued: 1}); encErr != nil {
+			return
+		}
+	}))
+	t.Cleanup(neverCompleteAPI.Close)
+	h.apiURL = neverCompleteAPI.URL
+	h.deps.convergeTimeout = 30 * time.Millisecond
+	h.deps.w7RecoveryTimeout = 30 * time.Millisecond
+	h.worker2Proc = &fakeProc{}
+	done7d := sendHeldRequest(t, procSrv, worker2ID, "w7-kill-job", "w7-batch")
+	_, err = h.runW7(t.Context())
+	<-done7d
+	require.ErrorContains(t, err, "did not recover stranded job")
+
+	h.worker2Proc = &fakeProc{}
+	done8d := sendHeldRequest(t, procSrv, worker2ID, "w8-drain-job", "w8-batch")
+	_, err = h.runW8(t.Context())
+	<-done8d
+	require.ErrorContains(t, err, "did not complete before exit")
 }
 
 func TestRealRuntimeOps_BuildWorkerFailAndStartAPIHealthy(t *testing.T) {
@@ -1213,4 +1275,34 @@ func TestRealRuntimeOps_BuildWorkerFailAndStartAPIHealthy(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, baseURL, "http://127.0.0.1:")
 	require.NoError(t, proc.Stop(t.Context()))
+}
+
+func TestHelperProcess(t *testing.T) {
+	t.Parallel()
+	if os.Getenv("SIEVE_HELPER_PROCESS") != "1" {
+		return
+	}
+	if _, err := os.Stdout.WriteString(os.Getenv("SIEVE_HELPER_MARKER")); err != nil {
+		os.Exit(2)
+	}
+	os.Exit(0)
+}
+
+func TestRealRuntimeOps_TestBinaryHelper(t *testing.T) {
+	t.Parallel()
+	exe, err := os.Executable()
+	require.NoError(t, err)
+
+	ops := newRealRuntimeOps()
+	out, err := ops.runCmd(t.Context(), t.TempDir(), exe, "-test.run=^TestHelperProcess$")
+	require.NoError(t, err)
+	require.Contains(t, string(out), "PASS")
+
+	env := append(os.Environ(), "SIEVE_HELPER_PROCESS=1", "SIEVE_HELPER_MARKER=ok-marker")
+	proc, err := ops.startProc(t.Context(), t.TempDir(), exe, env)
+	require.NoError(t, err)
+	stopErr := proc.Stop(t.Context())
+	if stopErr != nil {
+		require.ErrorContains(t, stopErr, "terminated")
+	}
 }

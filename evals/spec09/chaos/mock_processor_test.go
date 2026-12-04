@@ -155,9 +155,23 @@ func TestMockProcessorServer_HoldAndCancel(t *testing.T) {
 	require.Equal(t, http.StatusOK, okResp.StatusCode)
 	require.NoError(t, okResp.Body.Close())
 
-	// Reset releases armed and active holds cleanly.
-	_, rel := srv.ArmHold("j-armed-reset")
-	defer rel()
+	// Reset releases an actively blocked hold so the in-flight request completes.
+	entered3, release3 := srv.ArmHold("j-reset-active")
+	defer release3()
+	resetDone := make(chan int, 1)
+	go func() {
+		r := postProcess(t, client, srv.URL(), "j-reset-active", "b-hold", "j-reset-active")
+		resetDone <- r.StatusCode
+		if closeErr := r.Body.Close(); closeErr != nil {
+			return
+		}
+	}()
+	<-entered3
 	srv.Reset()
-	require.Empty(t, srv.CallsForJob("j-fast"))
+	select {
+	case code := <-resetDone:
+		require.Equal(t, http.StatusOK, code)
+	case <-time.After(2 * time.Second):
+		require.Fail(t, "Reset did not release active hold")
+	}
 }

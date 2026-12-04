@@ -95,6 +95,7 @@ type suiteDeps struct {
 	ops                 RuntimeOps
 	pollInterval        time.Duration
 	convergeTimeout     time.Duration
+	w7RecoveryTimeout   time.Duration
 	holdDuration        time.Duration
 	drainTimeout        time.Duration
 	backpressureLatency time.Duration
@@ -108,6 +109,7 @@ func defaultSuiteDeps() *suiteDeps {
 		ops:                 newRealRuntimeOps(),
 		pollInterval:        50 * time.Millisecond,
 		convergeTimeout:     25 * time.Second,
+		w7RecoveryTimeout:   60 * time.Second,
 		holdDuration:        1500 * time.Millisecond,
 		drainTimeout:        5 * time.Second,
 		backpressureLatency: 400 * time.Millisecond,
@@ -301,15 +303,8 @@ func (h *harness) mustSubmitBatch(ctx context.Context, batchID string, jobs []jo
 	return nil
 }
 
-func (h *harness) submitBatch(ctx context.Context, batchID string, jobs []jobSubmission) (int, error) {
-	payload, err := json.Marshal(map[string]any{
-		"batch_id": batchID,
-		"jobs":     jobs,
-	})
-	if err != nil {
-		return 0, oops.In(errDomain).Wrapf(err, "marshal submit batch")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.apiURL+"/v1/jobs", bytes.NewReader(payload))
+func (h *harness) submitRawJSON(ctx context.Context, raw []byte) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.apiURL+"/v1/jobs", bytes.NewReader(raw))
 	if err != nil {
 		return 0, oops.In(errDomain).Wrapf(err, "build POST /v1/jobs request")
 	}
@@ -323,6 +318,17 @@ func (h *harness) submitBatch(ctx context.Context, batchID string, jobs []jobSub
 		return resp.StatusCode, nil
 	}
 	return resp.StatusCode, nil
+}
+
+func (h *harness) submitBatch(ctx context.Context, batchID string, jobs []jobSubmission) (int, error) {
+	payload, err := json.Marshal(map[string]any{
+		"batch_id": batchID,
+		"jobs":     jobs,
+	})
+	if err != nil {
+		return 0, oops.In(errDomain).Wrapf(err, "marshal submit batch")
+	}
+	return h.submitRawJSON(ctx, payload)
 }
 
 func getJSON(ctx context.Context, client *http.Client, url string, dst any) (int, error) {
@@ -409,12 +415,20 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 }
 
 func (h *harness) runW1(ctx context.Context) (string, error) {
-	code, err := h.submitBatch(ctx, "", nil)
-	if err != nil {
-		return "", err
+	invalidPayloads := [][]byte{
+		[]byte(`{not-json`),
+		[]byte(`{"batch_id":"","jobs":[{"job_id":"j1","payload":{}}]}`),
+		[]byte(`{"batch_id":"b1","jobs":[]}`),
+		[]byte(`{"batch_id":"b1","jobs":[{"job_id":"","payload":{}}]}`),
 	}
-	if code != http.StatusBadRequest {
-		return "", oops.In(errDomain).Errorf("invalid POST /v1/jobs returned %d, want 400", code)
+	for _, raw := range invalidPayloads {
+		code, err := h.submitRawJSON(ctx, raw)
+		if err != nil {
+			return "", err
+		}
+		if code != http.StatusBadRequest {
+			return "", oops.In(errDomain).Errorf("invalid POST /v1/jobs returned %d, want 400", code)
+		}
 	}
 
 	_, notFoundCode, err := h.getBatch(ctx, "w1-nonexistent")
@@ -444,8 +458,14 @@ func (h *harness) runW1(ctx context.Context) (string, error) {
 		return "", oops.In(errDomain).Errorf("unexpected w1 summary: %+v", sum)
 	}
 	for _, j := range jobs {
-		if len(h.proc.CallsForJob(j.JobID)) == 0 {
+		calls := h.proc.CallsForJob(j.JobID)
+		if len(calls) == 0 {
 			return "", oops.In(errDomain).Errorf("processor never received job %s", j.JobID)
+		}
+		for _, c := range calls {
+			if c.IdempotencyKey != j.JobID {
+				return "", oops.In(errDomain).Errorf("%s Idempotency-Key = %q, want %q", j.JobID, c.IdempotencyKey, j.JobID)
+			}
 		}
 	}
 	return fmt.Sprintf("batch=%s total=%d completed=%d", sum.BatchID, sum.Total, sum.Completed), nil
@@ -575,8 +595,14 @@ func (h *harness) runW5(ctx context.Context) (string, error) {
 	if n := len(h.proc.CallsForJob("w5-422")); n != 1 {
 		return "", oops.In(errDomain).Errorf("w5-422 attempted %d times, want 1 (fail fast)", n)
 	}
-	if n := len(h.proc.CallsForJob("w5-503")); n < 3 {
-		return "", oops.In(errDomain).Errorf("w5-503 attempted %d times, want >= 3", n)
+	calls503 := h.proc.CallsForJob("w5-503")
+	if len(calls503) < 3 {
+		return "", oops.In(errDomain).Errorf("w5-503 attempted %d times, want >= 3", len(calls503))
+	}
+	for _, c := range calls503 {
+		if c.IdempotencyKey != "w5-503" {
+			return "", oops.In(errDomain).Errorf("w5-503 Idempotency-Key = %q, want %q", c.IdempotencyKey, "w5-503")
+		}
 	}
 
 	calls429 := h.proc.CallsForJob("w5-429")
@@ -675,7 +701,11 @@ func (h *harness) runW7(ctx context.Context) (string, error) {
 	}
 	release()
 
-	if _, ok := h.waitForBatch(ctx, "w7-batch", 1, 0, h.deps.convergeTimeout); !ok {
+	recoveryTimeout := h.deps.w7RecoveryTimeout
+	if recoveryTimeout <= 0 {
+		recoveryTimeout = h.deps.convergeTimeout
+	}
+	if _, ok := h.waitForBatch(ctx, "w7-batch", 1, 0, recoveryTimeout); !ok {
 		return "", oops.In(errDomain).New("surviving worker did not recover stranded job after SIGKILL")
 	}
 

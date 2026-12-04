@@ -78,6 +78,6 @@ All JSON responses use `Content-Type: application/json`.
 
 ## Concurrency, Crash Recovery & Shutdown
 
-- Each `cmd/worker` replica processes jobs with bounded in-flight concurrency so slow downstream calls apply backpressure without exhausting resources.
+- Each `cmd/worker` replica bounds its in-flight concurrency to at most 32 concurrent processor calls per replica so slow downstream calls apply backpressure without exhausting resources.
 - If a worker replica crashes (`SIGKILL`) while holding in-flight jobs, surviving replicas pick up and complete the stranded jobs after redelivery.
 - On `SIGTERM`, `cmd/worker` allows any in-flight processor HTTP call to complete cleanly before exiting with status `0`.

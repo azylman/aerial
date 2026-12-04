@@ -25,6 +25,9 @@ func TestRunCLI(t *testing.T) {
 		wantExitCode int
 		wantSummary  string
 		wantStderr   string
+		wantAdvHost  string
+		wantIngress  string
+		wantAdmin    string
 	}{
 		{
 			name:         "missing_workspace",
@@ -66,12 +69,15 @@ func TestRunCLI(t *testing.T) {
 		},
 		{
 			name:         "launcher_flags_with_restate_and_advertise_host",
-			args:         []string{"-workspace", "/tmp/ws", "-advertise-host", "127.0.0.1", "-restate-ingress-url", "http://127.0.0.1:8080", "-restate-admin-url", "http://127.0.0.1:9070"},
+			args:         []string{"-workspace", "/tmp/ws", "-advertise-host", "restate.local", "-restate-ingress-url", "http://restate.local:8080", "-restate-admin-url", "http://restate.local:9070"},
 			dbURL:        "postgres://test",
 			natsURL:      "nats://test:4222",
 			suitePassed:  true,
 			wantExitCode: 0,
 			wantSummary:  "passed=true (1/1)",
+			wantAdvHost:  "restate.local",
+			wantIngress:  "http://restate.local:8080",
+			wantAdmin:    "http://restate.local:9070",
 		},
 		{
 			name:         "failed_suite_exits_one",
@@ -88,7 +94,9 @@ func TestRunCLI(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var stdout, stderr bytes.Buffer
-			stub := func(_ context.Context, _ chaos.SuiteConfig) chaos.SuiteReport {
+			var gotCfg chaos.SuiteConfig
+			stub := func(_ context.Context, cfg chaos.SuiteConfig) chaos.SuiteReport {
+				gotCfg = cfg
 				if tc.suitePassed {
 					return chaos.SuiteReport{
 						Spec:        chaos.SpecName,
@@ -127,6 +135,11 @@ func TestRunCLI(t *testing.T) {
 			}
 			if tc.wantStderr != "" {
 				require.Contains(t, stderr.String(), tc.wantStderr)
+			}
+			if tc.wantAdvHost != "" {
+				require.Equal(t, tc.wantAdvHost, gotCfg.AdvertiseHost)
+				require.Equal(t, tc.wantIngress, gotCfg.RestateIngressURL)
+				require.Equal(t, tc.wantAdmin, gotCfg.RestateAdminURL)
 			}
 		})
 	}
