@@ -399,6 +399,7 @@ func (p *WorkerPool) executeAttempt(ctx context.Context, s db.Store, te *turnExe
 	te.turnAttempted = true
 	te.hookMetadata = hookMetadataAny(in.Prep.HookMetadata)
 	te.checklistSnapshot = in.Checklist
+	p.rehydrateChecklistIfNeeded(ctx, te)
 
 	_, span := startTurnSpan(ctx, p.tracer(), turnSpanSpec{
 		items:          subj.traceItems(te),

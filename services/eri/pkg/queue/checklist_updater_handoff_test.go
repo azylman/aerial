@@ -73,6 +73,7 @@ func TestChecklistSyncOption_PostsRecordChecklistWithCardKey(t *testing.T) {
 	assert.Equal(t, "/ThreadSession/th-sync-1/RecordChecklist/send", gotPath)
 	assert.Equal(t, "turn-sync-1", gotReq.TurnID)
 	assert.Equal(t, "turn:turn-sync-1", gotReq.CardKey)
+	assert.Equal(t, "Prep", gotReq.Title)
 	assert.Equal(t, "msg-card-1", gotReq.MessageID)
 }
 
