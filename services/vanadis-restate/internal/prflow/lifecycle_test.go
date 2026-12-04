@@ -581,29 +581,30 @@ func TestFlow_HandleCIRemediationTurnEnded(t *testing.T) {
 	initialID := executor.CIRemediationDispatchID("c1", head, 2)
 	resumeID := executor.CIRemediationResumeDispatchID("c1", head, 2)
 	steerID := executor.CIRemediationSteerDispatchID("c1", head, "lint")
+	steerResumeID := executor.CIRemediationSteerResumeDispatchID(steerID)
 	ciFailed := func(checks map[string]string, banner string) model.VanadisChunk {
 		return model.VanadisChunk{ID: "c1", BuildID: "b1", Repo: "aerial", Status: statusCIFailed, PRNumber: 42, CIFailCount: 2, RemediatedSHA: head, CIChecks: checks, Banner: banner}
 	}
 	tests := []struct {
-		name               string
-		dispatchID         string
-		chunk              model.VanadisChunk
-		quiet              bool
-		dispatchErr        error
-		prStatus           int
-		prBody             string
-		commentsBody       string
-		checkRunsStatus    int
-		checkRunsBody      string
-		wantErr            bool
-		wantFailed         []string
-		wantMsg            string
-		wantCancel         string
-		wantWidget         string
-		wantResumeDispatch bool
+		name            string
+		dispatchID      string
+		chunk           model.VanadisChunk
+		quiet           bool
+		dispatchErr     error
+		prStatus        int
+		prBody          string
+		commentsBody    string
+		checkRunsStatus int
+		checkRunsBody   string
+		wantErr         bool
+		wantFailed      []string
+		wantMsg         string
+		wantCancel      string
+		wantWidget      string
+		wantResumeID    string
 	}{
-		{name: "initial turn on same head dispatches automatic resume", dispatchID: initialID, chunk: ciFailed(map[string]string{"unit-tests": "failed"}, `CI check "unit-tests" failed`), prStatus: 200, prBody: openPR, wantWidget: resumeNote, wantResumeDispatch: true},
-		{name: "initial turn roborev without override dispatches automatic resume", dispatchID: initialID, chunk: ciFailed(map[string]string{"roborev": "failed"}, ""), prStatus: 200, prBody: openPR, commentsBody: noComments, wantWidget: resumeNote, wantResumeDispatch: true},
+		{name: "initial turn on same head dispatches automatic resume", dispatchID: initialID, chunk: ciFailed(map[string]string{"unit-tests": "failed"}, `CI check "unit-tests" failed`), prStatus: 200, prBody: openPR, wantWidget: resumeNote, wantResumeID: resumeID},
+		{name: "initial turn roborev without override dispatches automatic resume", dispatchID: initialID, chunk: ciFailed(map[string]string{"roborev": "failed"}, ""), prStatus: 200, prBody: openPR, commentsBody: noComments, wantWidget: resumeNote, wantResumeID: resumeID},
 		{name: "resume dispatch error stays retryable without pausing", dispatchID: initialID, chunk: ciFailed(nil, ""), dispatchErr: errors.New("eri unavailable"), prStatus: 200, prBody: openPR, wantErr: true},
 		{name: "resume turn on same head pauses with alert and banner", dispatchID: resumeID, chunk: ciFailed(nil, `CI check "unit-tests" failed`), prStatus: 200, prBody: openPR, wantFailed: []string{pauseFail}, wantMsg: pauseMsg, wantCancel: "c1", wantWidget: pauseNote},
 		{name: "quiet build resume turn pauses without alert", dispatchID: resumeID, chunk: ciFailed(nil, ""), quiet: true, prStatus: 200, prBody: openPR, wantFailed: []string{pauseFail}, wantCancel: "c1", wantWidget: pauseNote},
@@ -634,8 +635,9 @@ func TestFlow_HandleCIRemediationTurnEnded(t *testing.T) {
 		{name: "all check runs recovered is a no-op", dispatchID: resumeID, chunk: ciFailed(map[string]string{"unit-tests": "failed"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 200, checkRunsBody: `{"check_runs":[{"name":"unit-tests","status":"completed","conclusion":"success"}]}`},
 		{name: "local pending check in chunk is a no-op", dispatchID: initialID, chunk: ciFailed(map[string]string{"unit-tests": "pending"}, "")},
 		{name: "local running check in chunk is a no-op", dispatchID: resumeID, chunk: ciFailed(map[string]string{"unit-tests": "running"}, "")},
-		{name: "failed check alongside running sibling dispatches automatic resume", dispatchID: initialID, chunk: ciFailed(map[string]string{"unit-tests": "failed", "lint": "running"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 200, checkRunsBody: `{"check_runs":[{"name":"unit-tests","status":"completed","conclusion":"failure"},{"name":"lint","status":"in_progress","conclusion":""}]}`, wantWidget: resumeNote, wantResumeDispatch: true},
-		{name: "steer-cifail turn ending verdictless dispatches automatic resume", dispatchID: steerID, chunk: ciFailed(map[string]string{"roborev": "failed", "lint": "failed"}, ""), prStatus: 200, prBody: openPR, commentsBody: override, wantWidget: resumeNote, wantResumeDispatch: true},
+		{name: "failed check alongside running sibling dispatches automatic resume", dispatchID: initialID, chunk: ciFailed(map[string]string{"unit-tests": "failed", "lint": "running"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 200, checkRunsBody: `{"check_runs":[{"name":"unit-tests","status":"completed","conclusion":"failure"},{"name":"lint","status":"in_progress","conclusion":""}]}`, wantWidget: resumeNote, wantResumeID: resumeID},
+		{name: "steer-cifail turn ending verdictless dispatches steer-scoped resume", dispatchID: steerID, chunk: ciFailed(map[string]string{"roborev": "failed", "lint": "failed"}, ""), prStatus: 200, prBody: openPR, commentsBody: override, wantWidget: resumeNote, wantResumeID: steerResumeID},
+		{name: "steer-cifail resume turn ending verdictless pauses chunk", dispatchID: steerResumeID, chunk: ciFailed(map[string]string{"roborev": "failed", "lint": "failed"}, ""), prStatus: 200, prBody: openPR, commentsBody: override, wantFailed: []string{pauseFail}, wantMsg: pauseMsg, wantCancel: "c1", wantWidget: pauseNote},
 		{name: "check-runs outage stays retryable", dispatchID: resumeID, chunk: ciFailed(map[string]string{"unit-tests": "failed"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 502, checkRunsBody: `{}`, wantErr: true},
 	}
 	for _, tc := range tests {
@@ -653,13 +655,13 @@ func TestFlow_HandleCIRemediationTurnEnded(t *testing.T) {
 			assert.Empty(t, spy.failCountCalls)
 			assert.Equal(t, tc.wantMsg, eri.LastMsgCont)
 			assert.Equal(t, tc.wantCancel, eri.LastCancel)
-			if tc.wantResumeDispatch {
+			if tc.wantResumeID != "" {
 				require.NotNil(t, eri.LastDispatch)
-				assert.Equal(t, resumeID, eri.LastDispatch.ID)
+				assert.Equal(t, tc.wantResumeID, eri.LastDispatch.ID)
 				assert.False(t, eri.LastDispatch.SkipIfActive)
 				assert.Contains(t, eri.LastDispatch.Prompt, "[VANADIS CI REMEDIATION AUTOMATIC RESUME]")
 				assert.Contains(t, eri.LastDispatch.Prompt, "--branch feat/aerial-pr-c1-123456")
-				assert.Contains(t, eri.LastDispatch.Prompt, resumeID)
+				assert.Contains(t, eri.LastDispatch.Prompt, tc.wantResumeID)
 			} else if tc.dispatchErr == nil {
 				assert.Nil(t, eri.LastDispatch)
 			}

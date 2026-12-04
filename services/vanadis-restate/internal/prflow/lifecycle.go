@@ -327,8 +327,8 @@ func parseCIRemediationTurnDispatch(chunkID, dispatchID string) (headSHA string,
 	if ok {
 		return headSHA, attempt, isResume, false, headSHA != ""
 	}
-	headSHA, isSteer = executor.ParseCIRemediationSteerDispatchID(chunkID, dispatchID)
-	return headSHA, 0, false, isSteer, isSteer && headSHA != ""
+	headSHA, isResume, isSteer = executor.ParseCIRemediationSteerDispatchID(chunkID, dispatchID)
+	return headSHA, 0, isResume, isSteer, isSteer && headSHA != ""
 }
 
 func resolveCIRemediationTurnAttempt(chunk model.VanadisChunk, headSHA string, attempt int, isSteer bool) (int, bool) {
@@ -395,14 +395,17 @@ func (f *Flow) HandleCIRemediationTurnEnded(ctx context.Context, buildID, chunkI
 		return nil
 	}
 	if !isResume {
-		return f.dispatchCIRemediationResume(ctx, bld, chunks, chunk, headSHA, liveBranch, attempt)
+		resumeDispatchID := executor.CIRemediationResumeDispatchID(chunk.ID, headSHA, attempt)
+		if isSteer {
+			resumeDispatchID = executor.CIRemediationSteerResumeDispatchID(dispatchID)
+		}
+		return f.dispatchCIRemediationResume(ctx, bld, chunks, chunk, headSHA, liveBranch, resumeDispatchID)
 	}
 	content := fmt.Sprintf("🛑 [%s#%d] CI fix-up turn ended without pushing a fix, recording an override, or calling fail_chunk. Chunk paused for a decision.", chunk.Repo, chunk.PRNumber)
 	return f.pauseChunk(ctx, chunkID, CIRemediationNoOutcomeReason, content, "CI fix-up turn ended without an outcome — awaiting a decision")
 }
 
-func (f *Flow) dispatchCIRemediationResume(ctx context.Context, bld *model.VanadisBuild, chunks []model.VanadisChunk, chunk model.VanadisChunk, headSHA, branch string, attempt int) error {
-	resumeDispatchID := executor.CIRemediationResumeDispatchID(chunk.ID, headSHA, attempt)
+func (f *Flow) dispatchCIRemediationResume(ctx context.Context, bld *model.VanadisBuild, chunks []model.VanadisChunk, chunk model.VanadisChunk, headSHA, branch, resumeDispatchID string) error {
 	resumePrompt := executor.FormatCIRemediationResumePrompt(chunk, headSHA, branch, resumeDispatchID)
 	// eri dedupes by dispatch ID, so never skip: a dropped resume would pause prematurely.
 	if err := f.DispatchChunkRemediationForChunk(ctx, bld, chunk, resumeDispatchID, resumePrompt, false); err != nil {

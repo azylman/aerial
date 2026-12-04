@@ -457,7 +457,7 @@ func (b *BuildObject) OnDispatchOutcome(ctx restate.ObjectContext, ev pubsub.Dis
 		return nil
 	}
 	chunkID := strings.TrimSpace(ev.VanadisChunkID)
-	if _, isCISteer := executor.ParseCIRemediationSteerDispatchID(chunkID, ev.DispatchID); !isCISteer && executor.IsSteerDispatchID(chunkID, ev.DispatchID) {
+	if _, _, isCISteer := executor.ParseCIRemediationSteerDispatchID(chunkID, ev.DispatchID); !isCISteer && executor.IsSteerDispatchID(chunkID, ev.DispatchID) {
 		return nil
 	}
 	applied, err := RunJournaled(ctx, labelOnDispatchOutcome, "handle-dispatch-outcome-postgres", func(rc restate.RunContext) (bool, error) {
@@ -484,7 +484,7 @@ func (b *BuildObject) handleUnappliedDispatchOutcome(ctx restate.ObjectContext, 
 	if _, _, _, ok := executor.ParseCIRemediationDispatchID(ev.VanadisChunkID, ev.DispatchID); ok {
 		return b.handleCIRemediationTurnEnded(ctx, ev)
 	}
-	if _, ok := executor.ParseCIRemediationSteerDispatchID(ev.VanadisChunkID, ev.DispatchID); ok {
+	if _, _, ok := executor.ParseCIRemediationSteerDispatchID(ev.VanadisChunkID, ev.DispatchID); ok {
 		return b.handleCIRemediationTurnEnded(ctx, ev)
 	}
 	if _, _, ok := executor.ParseConflictRemediationDispatchID(ev.VanadisChunkID, ev.DispatchID); ok {
