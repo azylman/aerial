@@ -779,9 +779,13 @@ func (s *PRObjectService) HandleReopened(ctx restate.ObjectContext, ev PREvent) 
 		return nil
 	}
 	before := snapshotIndexView(st)
+	wasClosed := st.Terminal == TerminalClosed
 	applyEventRow(st, ev)
 	st.Reopen()
 	st.ApplyRegistryReopened(before.head)
+	if wasClosed {
+		st.AutoMergeArmed = false
+	}
 	restate.Set(ctx, s.stateKey, st)
 	if lifecycle := indexLifecycle(before, snapshotIndexView(st)); lifecycle != "" {
 		sendPRIndex(ctx, st, ev, lifecycle)
@@ -871,7 +875,7 @@ func shouldEnablePRAutoMerge(pr GitHubPR, repo string) bool {
 	if !strings.EqualFold(strings.TrimSpace(pr.State), stateOpenGitHub) || pr.Merged || pr.Draft {
 		return false
 	}
-	if pr.AutoMerge != nil || strings.TrimSpace(pr.NodeID) == "" {
+	if strings.TrimSpace(pr.NodeID) == "" {
 		return false
 	}
 	if pr.Head.Repo == nil || pr.Base.Repo == nil || !githubapi.IsSameRepoPR(pr.Head.Repo.FullName, pr.Base.Repo.FullName, repo, pr.Head.Repo.Fork) {
