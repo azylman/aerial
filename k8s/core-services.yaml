@@ -402,7 +402,7 @@ spec:
                 fieldRef:
                   fieldPath: spec.nodeName
             - name: OTEL_RESOURCE_ATTRIBUTES
-              value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_ERI_RESTATE:=latest}
+              value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_ERI_RESTATE_AGY:=latest}
             - name: PORT
               value: "4028"
             - name: HEALTH_PORT
@@ -490,7 +490,7 @@ spec:
                   key: CLOUDFLARE_MCP_TOKEN
                   name: eri-secret
                   optional: true
-          image: ghcr.io/azylman/aerial-eri-restate:${TAG_AERIAL_ERI_RESTATE:=latest}
+          image: ghcr.io/azylman/aerial-eri-restate-agy:${TAG_AERIAL_ERI_RESTATE_AGY:=latest}
           imagePullPolicy: Always
           name: eri-restate
           ports:
@@ -668,7 +668,7 @@ spec:
               else
                 echo "ssh-bootstrap: no ssh config in aerial-config; skipped"
               fi
-          image: ghcr.io/azylman/aerial-eri-restate:${TAG_AERIAL_ERI_RESTATE:=latest}
+          image: ghcr.io/azylman/aerial-eri-restate-agy:${TAG_AERIAL_ERI_RESTATE_AGY:=latest}
           name: ssh-bootstrap
           resources:
             limits:

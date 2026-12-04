@@ -339,6 +339,7 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 		BadgeDeploy: "<:ae_deploy_v2:104>",
 		BadgeFailed: "<:ae_failed:105>",
 		BadgeQueued: "<:ae_queued:106>",
+		BadgeBrand:  "<:ae_brand_v1:107>",
 	})
 
 	tests := []struct {
@@ -346,7 +347,6 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 		card           Card
 		wantID         int
 		wantColor      int
-		wantThumbURL   string
 		wantTexts      []string
 		wantSeparators int
 		wantSectionIdx int
@@ -357,13 +357,12 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			name: "minimal card with header, single separator, and unified footer",
 			card: Card{
 				AccentColor: ColorActive,
-				Header:      "### ⚡ Working",
+				Header:      "## ⚡ Working",
 				Now:         now,
 			},
 			wantID:         0,
 			wantColor:      ColorActive,
-			wantThumbURL:   DefaultBrandThumbnailURL,
-			wantTexts:      []string{"### Working", fmt.Sprintf("-# Updated <t:%d:R>", now.Unix())},
+			wantTexts:      []string{"## Working", fmt.Sprintf("-# Updated <t:%d:R>", now.Unix())},
 			wantSeparators: 1,
 			wantSectionIdx: -1,
 		},
@@ -372,7 +371,7 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			card: Card{
 				ContainerID:        900101,
 				AccentColor:        ColorDone,
-				Header:             "### 🛠️ Full Card",
+				Header:             "## 🛠️ Full Card",
 				Banner:             "  Transient alert  ",
 				Summary:            "2 earlier chunks completed",
 				CollapsedDoneCount: 2,
@@ -396,10 +395,9 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			},
 			wantID:         900101,
 			wantColor:      ColorDone,
-			wantThumbURL:   DefaultBrandThumbnailURL,
 			wantSeparators: 4,
 			wantTexts: []string{
-				"### Full Card",
+				"## <:ae_brand_v1:107> Full Card",
 				"-# In progress · 3 of 5 done",
 				"2 earlier chunks completed",
 				"<:ae_done:101> Inspect context · *2m 15s*",
@@ -407,7 +405,7 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 				"<:ae_queued:106> Third step",
 				fmt.Sprintf("-# Started <t:%d:R> · Updated <t:%d:R>", started.Unix(), now.Unix()),
 			},
-			wantSectionIdx: 5,
+			wantSectionIdx: 6,
 			wantLinkLabel:  "PR #42 ↗",
 			wantLinkURL:    "https://github.com/azylman/aerial/pull/42",
 		},
@@ -415,7 +413,7 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			name: "finalized card renders duration footer, failed summary, and unicode fallback",
 			card: Card{
 				AccentColor: ColorError,
-				Header:      "### ❌ Interrupted",
+				Header:      "## ❌ Interrupted",
 				Steps: []Step{
 					{Stage: StageFailed, Label: "Deploy failed", StartedAt: started, CompletedAt: started.Add(90 * time.Second)},
 				},
@@ -426,10 +424,9 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			},
 			wantID:         0,
 			wantColor:      ColorError,
-			wantThumbURL:   DefaultBrandThumbnailURL,
 			wantSeparators: 2,
 			wantTexts: []string{
-				"### Interrupted",
+				"## Interrupted",
 				"-# Done · 0 of 1 completed · 1 failed",
 				"✕ **Deploy failed** · *1m 30s*",
 				fmt.Sprintf("-# Started <t:%d:R> · Duration 10m", started.Unix()),
@@ -451,7 +448,8 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			assert.Equal(t, tc.wantColor, *container.AccentColor)
 			assert.Equal(t, tc.wantTexts, extractTestTexts(comps))
 
-			assertHeaderThumbnail(t, container, tc.wantThumbURL)
+			_, isTextHeader := container.Components[0].(*discordgo.TextDisplay)
+			assert.True(t, isTextHeader, "default header without ThumbnailURL must render as top-level TextDisplay")
 
 			sepCount := 0
 			for _, c := range container.Components {
@@ -533,7 +531,7 @@ func TestRender_OverflowFolding(t *testing.T) {
 			},
 			wantComponents: 40,
 			maxRunes:       MaxTextRunes,
-			wantFolds:      []string{"○ *+29 more pending chunks*"},
+			wantFolds:      []string{"○ *+27 more pending chunks*"},
 		},
 		{
 			name: "unknown stage steps normalize to pending on overflow",
@@ -545,7 +543,7 @@ func TestRender_OverflowFolding(t *testing.T) {
 			},
 			wantComponents: 40,
 			maxRunes:       MaxTextRunes,
-			wantFolds:      []string{"○ *+14 more pending chunks*"},
+			wantFolds:      []string{"○ *+12 more pending chunks*"},
 		},
 		{
 			name: "mixed stage overflow folds active failed done and pending",
@@ -557,7 +555,7 @@ func TestRender_OverflowFolding(t *testing.T) {
 			},
 			wantComponents: 40,
 			maxRunes:       MaxTextRunes,
-			wantFolds:      []string{"▸ *+17 more active chunks*", "✕ *+3 more failed chunks*", "✓ *+3 more completed chunks*", "○ *+5 more pending chunks*"},
+			wantFolds:      []string{"▸ *+15 more active chunks*", "✕ *+3 more failed chunks*", "✓ *+3 more completed chunks*", "○ *+5 more pending chunks*"},
 		},
 		{
 			name: "rune overflow drops done before failed",
@@ -567,7 +565,7 @@ func TestRender_OverflowFolding(t *testing.T) {
 				Steps:       runePrioritySteps,
 				Now:         now,
 			},
-			wantComponents: 11,
+			wantComponents: 9,
 			maxRunes:       MaxTextRunes,
 			wantFolds:      []string{"✓ *+1 more completed chunks*"},
 		},
@@ -579,7 +577,7 @@ func TestRender_OverflowFolding(t *testing.T) {
 				Steps:       makeTestSteps(StagePending, 20, "Pend"),
 				Now:         now,
 			},
-			wantComponents: 28,
+			wantComponents: 26,
 			maxRunes:       MaxTextRunes,
 		},
 		{
@@ -590,7 +588,7 @@ func TestRender_OverflowFolding(t *testing.T) {
 				Steps:       makeTestSteps(StagePending, 1, "Pend"),
 				Now:         now,
 			},
-			wantComponents: 9,
+			wantComponents: 7,
 			maxRunes:       4650,
 			wantFolds:      []string{"○ *+1 more pending chunks*"},
 		},

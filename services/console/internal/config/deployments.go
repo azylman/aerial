@@ -163,7 +163,7 @@ func hasActiveContainerBuildJob(run GitHubRun, runJobs []GitHubJob) bool {
 		if strings.Contains(j.Name, "Build & Push") && strings.Contains(j.Name, "Images") {
 			return true
 		}
-		if j.Name == deployMainJobName {
+		if j.Name == publishImagesJobName {
 			if len(j.Steps) == 0 {
 				return true
 			}
@@ -181,7 +181,7 @@ const (
 	labelCommitSHA                = "aerial.commit_sha"
 	labelImage                    = "aerial.image"
 	buildPushGHCRJobPrefix        = "Build & Push Images to GHCR ("
-	deployMainJobName             = "Deploy Main"
+	publishImagesJobName          = "Publish Container Images"
 	deployMainBuildStepListPrefix = "Build and Push Selected Images ("
 	conclusionSkipped             = "skipped"
 )
@@ -215,9 +215,9 @@ func extractBuildPushServices(jobName string) []string {
 }
 
 // extractDeployMainServices extracts deduplicated service names from a
-// Deploy Main job's "Build and Push Selected Images (<svc1>, <svc2>)" step.
+// Publish Container Images job's "Build and Push Selected Images (<svc1>, <svc2>)" step.
 func extractDeployMainServices(job GitHubJob) []string {
-	if job.Name != deployMainJobName {
+	if job.Name != publishImagesJobName {
 		return nil
 	}
 	var out []string
@@ -234,7 +234,7 @@ func extractDeployMainServices(job GitHubJob) []string {
 // builtImages returns sorted, deduplicated image names for a run: from verified
 // build-metadata check-runs when present, falling back to successful
 // docker-publish.yml build jobs ("Build & Push Images to GHCR (<service>)" or
-// "Deploy Main" with a "Build and Push Selected Images (<service>, ...)" step).
+// "Publish Container Images" with a "Build and Push Selected Images (<service>, ...)" step).
 func builtImages(run GitHubRun, jobs []GitHubJob) []string {
 	if run.HasBuildMetadata {
 		return slices.Clone(run.BuiltImages)
