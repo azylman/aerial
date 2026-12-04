@@ -230,39 +230,7 @@ func CIRemediationSteerDispatchID(chunkID, headSHA, checkName string) string {
 	cleanSHA := strings.ToLower(strings.TrimSpace(headSHA))
 	cleanCheck := prwire.CanonicalFailedCheckKey(checkName)
 	hash := shortSHA256Hex(cleanChunk + "\x00" + cleanSHA + "\x00" + cleanCheck)[:12]
-	if cleanSHA != "" {
-		return fmt.Sprintf("vanadis-%s-steer-cifail-%s-%s", cleanChunk, cleanSHA, hash)
-	}
 	return fmt.Sprintf("vanadis-%s-steer-cifail-%s", cleanChunk, hash)
-}
-
-// CIRemediationSteerResumeDispatchID returns the dispatch ID for the single
-// automatic resume of a verdictless CI steer remediation turn.
-func CIRemediationSteerResumeDispatchID(steerDispatchID string) string {
-	return strings.TrimSpace(steerDispatchID) + "-resume-1"
-}
-
-// ParseCIRemediationSteerDispatchID inverts CIRemediationSteerDispatchID and
-// CIRemediationSteerResumeDispatchID for chunkID when the dispatch ID carries
-// a head SHA.
-func ParseCIRemediationSteerDispatchID(chunkID, dispatchID string) (headSHA string, isResume bool, ok bool) {
-	cleanChunk := strings.TrimSpace(chunkID)
-	if cleanChunk == "" {
-		return "", false, false
-	}
-	rest, hasPrefix := strings.CutPrefix(strings.TrimSpace(dispatchID), "vanadis-"+cleanChunk+"-steer-cifail-")
-	if !hasPrefix || rest == "" {
-		return "", false, false
-	}
-	if base, trimmed := strings.CutSuffix(rest, "-resume-1"); trimmed {
-		rest = base
-		isResume = true
-	}
-	sha, hash, hasSHA := strings.CutLast(rest, "-")
-	if !hasSHA || sha == "" || hash == "" || strings.Contains(sha, "-") {
-		return "", false, false
-	}
-	return sha, isResume, true
 }
 
 // CIRemediationResumeDispatchID returns the dispatch ID for the single

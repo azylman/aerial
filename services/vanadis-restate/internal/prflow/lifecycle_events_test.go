@@ -318,6 +318,27 @@ func TestFlow_HandleCIFailureEvent_SteerRetryAfterTransientDispatchError(t *test
 	assert.Len(t, spy.failCountCalls, 1)
 }
 
+func TestFlow_HandleCIFailureEvent_LateFailureWhenNoTurnActiveStartsTrackedTurn(t *testing.T) {
+	t.Parallel()
+	spy := &checkStatusSpyStore{failCount: 1}
+	spy.chunks = newSpyChunk(&model.VanadisChunk{
+		HeadSHA:       "abcdef1234",
+		RemediatedSHA: "abcdef1234",
+		SteeredChecks: []string{"roborev"},
+		CIChecks:      map[string]string{"roborev": "failed"},
+	}, 1)
+	// SimulateActive=false models no active turn (initial turn already ended).
+	eri := &eritest.Client{SimulateActive: false}
+	exec := newLifecycleExecutor(t, eri, nil, 0, "")
+	f := NewFlow(spy, exec)
+
+	require.NoError(t, f.HandlePREventType(context.Background(), "b1", "c1", "ci_failed", ciFailEv("lint", "abcdef1234")))
+	require.NotNil(t, eri.LastDispatch)
+	assert.Equal(t, "vanadis-c1-cifail-abcdef1234-2", eri.LastDispatch.ID)
+	assert.True(t, eri.LastDispatch.SkipIfActive)
+	assert.Len(t, spy.failCountCalls, 1)
+}
+
 func TestDispatchedCheckKeysForHeadAndRecord(t *testing.T) {
 	t.Parallel()
 	// Mismatched head SHA returns nil.

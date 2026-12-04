@@ -322,31 +322,6 @@ func (f *Flow) HandleCIRemediationCapReached(ctx context.Context, chunkID string
 // ended without pushing, overriding RoboRev, or calling fail_chunk.
 const CIRemediationNoOutcomeReason = "ci_remediation_no_outcome"
 
-func parseCIRemediationTurnDispatch(chunkID, dispatchID string) (headSHA string, attempt int, isResume, isSteer, ok bool) {
-	headSHA, attempt, isResume, ok = executor.ParseCIRemediationDispatchID(chunkID, dispatchID)
-	if ok {
-		return headSHA, attempt, isResume, false, headSHA != ""
-	}
-	headSHA, isResume, isSteer = executor.ParseCIRemediationSteerDispatchID(chunkID, dispatchID)
-	return headSHA, 0, isResume, isSteer, isSteer && headSHA != ""
-}
-
-func resolveCIRemediationTurnAttempt(chunk model.VanadisChunk, headSHA string, attempt int, isSteer bool) (int, bool) {
-	if hasActiveChunkCheck(chunk) {
-		return 0, false
-	}
-	if isSteer {
-		if strings.TrimSpace(chunk.Status) != statusCIFailed || chunk.PRNumber <= 0 || !strings.EqualFold(strings.TrimSpace(chunk.RemediatedSHA), headSHA) {
-			return 0, false
-		}
-		return chunk.CIFailCount, true
-	}
-	if !isEligibleCIRemediationChunk(chunk, attempt) {
-		return 0, false
-	}
-	return attempt, true
-}
-
 // HandleCIRemediationTurnEnded resumes once or pauses the chunk when the
 // current CI fix-up turn ended verdictless and nothing moved: the chunk is
 // still ci_failed on the same attempt, the PR is open on the dispatched head,
@@ -356,8 +331,8 @@ func (f *Flow) HandleCIRemediationTurnEnded(ctx context.Context, buildID, chunkI
 	if f == nil || f.Store == nil || f.Exec == nil {
 		return nil
 	}
-	headSHA, attempt, isResume, isSteer, ok := parseCIRemediationTurnDispatch(chunkID, dispatchID)
-	if !ok {
+	headSHA, attempt, isResume, ok := executor.ParseCIRemediationDispatchID(chunkID, dispatchID)
+	if !ok || headSHA == "" {
 		return nil
 	}
 	bld, chunks, err := f.Store.GetBuild(ctx, buildID)
@@ -369,8 +344,7 @@ func (f *Flow) HandleCIRemediationTurnEnded(ctx context.Context, buildID, chunkI
 		return nil
 	}
 	chunk := chunks[idx]
-	attempt, ok = resolveCIRemediationTurnAttempt(chunk, headSHA, attempt, isSteer)
-	if !ok {
+	if !isEligibleCIRemediationChunk(chunk, attempt) || hasActiveChunkCheck(chunk) {
 		return nil
 	}
 	liveHead, liveBranch, open, err := f.Exec.LivePRHeadState(ctx, chunk.Repo, chunk.PRNumber)
@@ -395,17 +369,14 @@ func (f *Flow) HandleCIRemediationTurnEnded(ctx context.Context, buildID, chunkI
 		return nil
 	}
 	if !isResume {
-		resumeDispatchID := executor.CIRemediationResumeDispatchID(chunk.ID, headSHA, attempt)
-		if isSteer {
-			resumeDispatchID = executor.CIRemediationSteerResumeDispatchID(dispatchID)
-		}
-		return f.dispatchCIRemediationResume(ctx, bld, chunks, chunk, headSHA, liveBranch, resumeDispatchID)
+		return f.dispatchCIRemediationResume(ctx, bld, chunks, chunk, headSHA, liveBranch, attempt)
 	}
 	content := fmt.Sprintf("🛑 [%s#%d] CI fix-up turn ended without pushing a fix, recording an override, or calling fail_chunk. Chunk paused for a decision.", chunk.Repo, chunk.PRNumber)
 	return f.pauseChunk(ctx, chunkID, CIRemediationNoOutcomeReason, content, "CI fix-up turn ended without an outcome — awaiting a decision")
 }
 
-func (f *Flow) dispatchCIRemediationResume(ctx context.Context, bld *model.VanadisBuild, chunks []model.VanadisChunk, chunk model.VanadisChunk, headSHA, branch, resumeDispatchID string) error {
+func (f *Flow) dispatchCIRemediationResume(ctx context.Context, bld *model.VanadisBuild, chunks []model.VanadisChunk, chunk model.VanadisChunk, headSHA, branch string, attempt int) error {
+	resumeDispatchID := executor.CIRemediationResumeDispatchID(chunk.ID, headSHA, attempt)
 	resumePrompt := executor.FormatCIRemediationResumePrompt(chunk, headSHA, branch, resumeDispatchID)
 	// eri dedupes by dispatch ID, so never skip: a dropped resume would pause prematurely.
 	if err := f.DispatchChunkRemediationForChunk(ctx, bld, chunk, resumeDispatchID, resumePrompt, false); err != nil {
@@ -757,6 +728,37 @@ func newFailedCheckNames(res executor.CIFailureResolution, ev prwire.PRLifecycle
 	return added
 }
 
+func (f *Flow) tryDispatchStandaloneCIFailure(
+	ctx context.Context,
+	buildID, chunkID, cleanHead, banner string,
+	bld *model.VanadisBuild,
+	chunk model.VanadisChunk,
+	steerEv prwire.PRLifecycleEvent,
+	details string,
+	newChecks []string,
+) (bool, error) {
+	if chunk.CIFailCount >= executor.MaxCIRemediationAttempts {
+		return false, nil
+	}
+	trackedID := executor.CIRemediationDispatchID(chunkID, steerEv.HeadSHA, chunk.CIFailCount+1)
+	trackedPrompt := executor.FormatCIFailurePrompt(steerEv, details, chunkID, trackedID)
+	err := f.DispatchChunkRemediationForChunk(ctx, bld, chunk, trackedID, trackedPrompt, true)
+	if errors.Is(err, eriwire.ErrDispatchActive) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	f.recordDispatchedCheckKeys(ctx, chunkID, cleanHead, newChecks)
+	if f.Store != nil {
+		if _, iErr := f.Store.IncrementChunkCIFailCount(ctx, chunkID, banner, cleanHead); iErr != nil {
+			return true, iErr
+		}
+	}
+	f.syncBuildWidget(ctx, buildID, banner+" — remediation in progress")
+	return true, nil
+}
+
 func (f *Flow) handleAdditionalCIFailureOnRemediatedHead(
 	ctx context.Context,
 	buildID, chunkID, cleanHead, banner string,
@@ -777,6 +779,13 @@ func (f *Flow) handleAdditionalCIFailureOnRemediatedHead(
 	steerCheckName := strings.Join(newChecks, ", ")
 	steerEv := ev
 	steerEv.CheckName = steerCheckName
+	// If no turn is currently active (e.g. the initial turn already ended after a
+	// RoboRev override), start a tracked cifail remediation turn so verdictless
+	// turn handling stays armed. If a turn is active, eri returns ErrDispatchActive
+	// and we steer it without consuming attempt budget.
+	if handled, err := f.tryDispatchStandaloneCIFailure(ctx, buildID, chunkID, cleanHead, banner, bld, chunk, steerEv, res.Details, newChecks); err != nil || handled {
+		return err
+	}
 	dispatchID := executor.CIRemediationSteerDispatchID(chunkID, ev.HeadSHA, steerCheckName)
 	steerPrompt := executor.FormatAdditionalCIFailurePrompt(steerEv, res.Details, chunkID, dispatchID)
 	if err := f.DispatchChunkRemediationForChunk(ctx, bld, chunk, dispatchID, steerPrompt, false); err != nil && !errors.Is(err, eriwire.ErrDispatchActive) {
