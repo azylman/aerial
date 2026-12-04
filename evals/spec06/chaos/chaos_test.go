@@ -840,6 +840,67 @@ func TestRestateProcessConfigWiring(t *testing.T) {
 	require.Equal(t, "nats://proxy:4222", captured[1].NATSURL)
 }
 
+func TestStartTwoReplicasBehindProxy(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name          string
+		advertiseHost string
+	}{
+		{name: "loopback", advertiseHost: "127.0.0.1"},
+		{name: "non-loopback", advertiseHost: "ledgerline-advertise.test"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var captured []ProcessConfig
+			starter := func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+				captured = append(captured, cfg)
+				return &fakeReplicaHandle{
+					srv:     &http.Server{},
+					baseURL: "http://127.0.0.1:0",
+					cancel:  func() {},
+					done:    make(chan struct{}),
+				}, nil
+			}
+
+			sr, err := initSuiteRunner(t.Context(), SuiteConfig{
+				BinaryPath:        "/fake/ledgerline",
+				DatabaseURL:       "postgres://fake",
+				NATSURL:           "nats://127.0.0.1:4222",
+				RestateIngressURL: "http://restate:8080",
+				RestateAdminURL:   "http://restate:9070",
+				AdvertiseHost:     tc.advertiseHost,
+				StartProcess:      starter,
+				Publisher:         &fakeEventPublisher{},
+			})
+			require.NoError(t, err)
+			defer closeQuietly(sr.cb)
+
+			proxy, rep1, rep2, proxyAdvURL, err := sr.startTwoReplicasBehindProxy(t.Context())
+			require.NoError(t, err)
+			defer closeQuietly(proxy)
+			defer sr.stopReplica(t.Context(), rep2)
+			defer sr.stopReplica(t.Context(), rep1)
+
+			require.Len(t, captured, 2)
+			require.Positive(t, rep1.restatePort)
+			require.Positive(t, rep2.restatePort)
+			require.NotEqual(t, rep1.restatePort, rep2.restatePort)
+			require.Equal(t, rep1.restatePort, captured[0].RestatePort)
+			require.Equal(t, rep2.restatePort, captured[1].RestatePort)
+
+			wantAdvURL := "http://" + net.JoinHostPort(tc.advertiseHost, strconv.Itoa(proxy.Port()))
+			require.Equal(t, wantAdvURL, proxyAdvURL)
+			require.Equal(t, wantAdvURL, captured[0].RestateAdvertiseURL)
+			require.Equal(t, wantAdvURL, captured[1].RestateAdvertiseURL)
+			require.Equal(t, "http://restate:8080", captured[0].RestateIngressURL)
+			require.Equal(t, "http://restate:9070", captured[1].RestateAdminURL)
+		})
+	}
+}
+
 func startFakeNATSListener(t *testing.T) string {
 	t.Helper()
 	natsLn, err := net.Listen("tcp", "127.0.0.1:0")
