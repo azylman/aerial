@@ -24,7 +24,7 @@ Record each answer in the design document:
 1. **Is a Restate runtime provisioned?** Check the process environment, env files, and stack manifests for Restate endpoints. A task's list of variables each process receives, or its silence about Restate, is not by itself a prohibition. If endpoints exist and nothing explicitly forbids using them, build on Restate (section 1), load those settings the way the stack supplies them, and verify a worker registers and completes an invocation.
 2. **Who consumes each event stream?** If the service must react to events on a stream, a named durable pull consumer has to exist on it, with Restate or without. Publishing to the stream while driving reactions only from database rows or direct calls leaves other producers' events and poison messages unhandled.
 3. **Can one slow destination delay others?** Bound in-flight calls per tenant and destination, and size total capacity from those bounds (runtime checklist section 5).
-4. **What resumes work after a killed process?** Name the mechanism and its worst-case delay, then prove it with SIGKILL.
+4. **What resumes work after a killed process?** Name the mechanism and its worst-case delay, then prove it with SIGKILL. With Restate, also name the endpoint URI that a surviving or restarted worker will serve (runtime checklist section 2).
 
 ## On-Demand Reference Runbooks
 
