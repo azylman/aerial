@@ -59,6 +59,9 @@ func parseFlags(args []string) (string, kube.JobTemplateConfig, error) {
 	runnerImageCodex := fs.String("runner-image-codex", "", "Prebuilt aerial-rrsi-trial OCI image for codex engine")
 	runnerImageMuse := fs.String("runner-image-muse", "", "Prebuilt aerial-rrsi-trial OCI image for muse engine")
 	allowedRunnerImages := fs.String("allowed-runner-images", "", "Optional comma-separated list of additional operator-authorized OCI image references for POST /runs runner_image overrides")
+	domainImagePrefix := fs.String("domain-image-prefix", "ghcr.io/azylman/rrsi-domain-", "OCI image repository prefix for per-domain verifier images")
+	domainImageTag := fs.String("domain-image-tag", "latest", "Default OCI image tag for per-domain verifier images")
+	allowedDomainImages := fs.String("allowed-domain-images", "", "Optional comma-separated list of additional operator-authorized OCI image references for POST /runs domain_image overrides")
 	aerialRepoURL := fs.String("aerial-repo-url", "https://github.com/azylman/aerial.git", "Aerial git repository URL")
 	domainsRepoURL := fs.String("domains-repo-url", "https://github.com/azylman/aerial-rrsi-domains.git", "Domains git repository URL")
 	artifactsHostPath := fs.String("artifacts-host-path", "/var/lib/aerial/brain-data/eval-artifacts", "Host path for RRSI trial artifacts")
@@ -89,6 +92,9 @@ func parseFlags(args []string) (string, kube.JobTemplateConfig, error) {
 		RunnerImage:         *runnerImage,
 		RunnerImages:        runnerImages,
 		AllowedRunnerImages: parseCSV(*allowedRunnerImages),
+		DomainImagePrefix:   *domainImagePrefix,
+		DomainImageTag:      *domainImageTag,
+		AllowedDomainImages: parseCSV(*allowedDomainImages),
 		AerialRepoURL:       *aerialRepoURL,
 		DomainsRepoURL:      *domainsRepoURL,
 		ArtifactsHostPath:   *artifactsHostPath,

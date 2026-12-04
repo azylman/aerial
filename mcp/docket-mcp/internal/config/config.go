@@ -94,7 +94,7 @@ func LoadConfig(path string, getenv func(string) string) (*Config, error) {
 		Port:            "8080",
 		VikunjaURL:      "",
 		VikunjaUsername: "aerial",
-		VikunjaPassword: "aerial-password",
+		VikunjaPassword: "",
 		DatabaseURL:     "",
 		Ollama: ollama.Config{
 			BaseURL: "",

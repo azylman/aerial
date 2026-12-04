@@ -50,6 +50,7 @@ type RunRequest struct {
 	Model          string `json:"model,omitempty"`
 	Domain         string `json:"domain"`
 	DomainsRef     string `json:"domains_ref,omitempty"`
+	DomainImage    string `json:"domain_image,omitempty"`
 	RunnerImage    string `json:"runner_image,omitempty"`
 	GitRef         string `json:"git_ref,omitempty"`
 	TimeoutSeconds int    `json:"timeout_seconds"`
@@ -110,11 +111,20 @@ func ValidateGitRef(ref string) error {
 
 // ValidateRunnerImage checks that image is empty or a clean OCI image reference with no whitespace, shell metacharacters, or path traversal.
 func ValidateRunnerImage(image string) error {
+	return validateImageRef("runner_image", image)
+}
+
+// ValidateDomainImage checks that image is empty or a clean OCI image reference with no whitespace, shell metacharacters, or path traversal.
+func ValidateDomainImage(image string) error {
+	return validateImageRef("domain_image", image)
+}
+
+func validateImageRef(field, image string) error {
 	if image == "" {
 		return nil
 	}
 	if len(image) > MaxRunnerImageLen || strings.Contains(image, "..") || strings.Contains(image, "//") || !runnerImagePattern.MatchString(image) {
-		return oops.In(errDomain).With("runner_image", image).Errorf("invalid runner_image %q: must be a valid OCI image reference", image)
+		return oops.In(errDomain).With(field, image).Errorf("invalid %s %q: must be a valid OCI image reference", field, image)
 	}
 	return nil
 }
@@ -140,6 +150,9 @@ func (r RunRequest) Validate() error {
 	}
 	if err := ValidateGitRef(r.DomainsRef); err != nil {
 		return oops.In(errDomain).Wrapf(err, "invalid domains_ref")
+	}
+	if err := ValidateDomainImage(r.DomainImage); err != nil {
+		return err
 	}
 	if err := ValidateRunnerImage(r.RunnerImage); err != nil {
 		return err

@@ -140,6 +140,12 @@ func TestValidateRunnerImage(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
+			err = model.ValidateDomainImage(tc.image)
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
 		})
 	}
 }
@@ -165,6 +171,7 @@ func TestRunRequest_Validate(t *testing.T) {
 				Model:          "gemini-2.5-pro",
 				Domain:         "aerial-go/anvil",
 				DomainsRef:     "main",
+				DomainImage:    "ghcr.io/azylman/rrsi-domain-aerial-go-anvil:latest",
 				RunnerImage:    "ghcr.io/azylman/aerial-rrsi-domains-trial:latest",
 				GitRef:         "rrsi/cand-1",
 				TimeoutSeconds: 1800,
@@ -199,6 +206,11 @@ func TestRunRequest_Validate(t *testing.T) {
 			name:    "invalid domains_ref",
 			req:     model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Domain: "a/b", DomainsRef: "feat/bad", TimeoutSeconds: 600},
 			wantErr: "invalid domains_ref",
+		},
+		{
+			name:    "invalid domain_image",
+			req:     model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Domain: "a/b", DomainImage: "bad image", TimeoutSeconds: 600},
+			wantErr: "invalid domain_image",
 		},
 		{
 			name:    "invalid runner_image",
