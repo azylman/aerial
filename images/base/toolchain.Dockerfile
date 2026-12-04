@@ -15,8 +15,12 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     mkdir -p /out/shared/bin /out/runner/bin && \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/shared/bin/deadcode golang.org/x/tools/cmd/deadcode && \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/shared/bin/gazelle github.com/bazelbuild/bazel-gazelle/cmd/gazelle && \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/runner/bin/oapi-codegen github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/runner/bin/oapi-codegen github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen && \
+    # bazel-gazelle uses a repo-root go.work + v2/ submodule that the Go module proxy strips; build from its pinned tag.
+    GAZELLE_VERSION="$(awk '$1=="github.com/bazelbuild/bazel-gazelle"{print $2}' go.mod)" && \
+    git clone --depth 1 --branch "${GAZELLE_VERSION}" https://github.com/bazelbuild/bazel-gazelle.git /tmp/gazelle && \
+    (cd /tmp/gazelle && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/shared/bin/gazelle ./cmd/gazelle) && \
+    rm -rf /tmp/gazelle
 
 # --- RoboRev builder stage (github-runner only) ---------------------------
 FROM golang:1.27.4-bookworm AS roborev-builder

@@ -58,10 +58,10 @@ func TestResolveBinDir(t *testing.T) {
 		{"first complete dir wins", []string{"full", "partial"}, "full", ""},
 		{"falls back to pg_config bindir", []string{"missing", "full"}, "full", ""},
 		{"empty pg_config output skipped", []string{"full", ""}, "full", ""},
-		{"partial install rejected", []string{"partial", ""}, "", "images/base/github-runner.Dockerfile"},
+		{"partial install rejected", []string{"partial", ""}, "", "images/base/toolchain.Dockerfile"},
 		{"non-executable files rejected", []string{"noexec"}, "", "initdb, pg_ctl"},
 		{"directory named initdb rejected", []string{"dirs"}, "", "not found"},
-		{"no candidates", nil, "", "images/base/github-runner.Dockerfile"},
+		{"no candidates", nil, "", "images/base/toolchain.Dockerfile"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -213,8 +213,8 @@ func TestRun(t *testing.T) {
 		wantTables int
 		wantErr    string
 	}{
-		{"root refused", 0, realBin, repo, 0, false, 1, false, 0, "images/base/github-runner.Dockerfile"},
-		{"missing binaries", 1000, filepath.Join(empty, "bin"), repo, 0, false, 1, false, 0, "images/base/github-runner.Dockerfile"},
+		{"root refused", 0, realBin, repo, 0, false, 1, false, 0, "images/base/toolchain.Dockerfile"},
+		{"missing binaries", 1000, filepath.Join(empty, "bin"), repo, 0, false, 1, false, 0, "images/base/toolchain.Dockerfile"},
 		{"initdb failure", 1000, failInit, repo, 0, false, 1, false, 0, "initdb broke"},
 		{"server start failure", 1000, failStart, repo, 0, false, 1, false, 0, "start broke"},
 		{"missing schema", 1000, realBin, empty, 0, false, 1, false, 0, "schema.sql not found"},

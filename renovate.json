@@ -92,6 +92,24 @@
       "enabled": false
     },
     {
+      "description": "Enable indirect tool-providing modules in images/base/tools/go.mod",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchFileNames": [
+        "images/base/tools/go.mod"
+      ],
+      "matchDepTypes": [
+        "indirect"
+      ],
+      "matchPackageNames": [
+        "github.com/bazelbuild/bazel-gazelle",
+        "github.com/oapi-codegen/oapi-codegen/v2",
+        "golang.org/x/tools"
+      ],
+      "enabled": true
+    },
+    {
       "description": "Bump go directive in go.mod automatically",
       "matchManagers": [
         "gomod"
