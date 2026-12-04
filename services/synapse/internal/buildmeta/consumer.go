@@ -91,16 +91,15 @@ func MetadataWorkflowPath(repo string) string {
 }
 
 // IsMetadataWorkflowPath reports whether path is an accepted metadata producer
-// workflow for repo and event. For aerial, pull_request events accept both the
-// split ci.yml workflow and legacy docker-publish.yml for in-flight continuity,
-// while main-branch events accept only docker-publish.yml.
+// workflow for repo and event. For aerial, pull_request events accept only
+// ci.yml while main-branch events accept only docker-publish.yml.
 func IsMetadataWorkflowPath(repo, path, event string) bool {
 	primary := MetadataWorkflowPath(repo)
 	if primary == "" || path == "" {
 		return false
 	}
 	if repo[strings.LastIndex(repo, "/")+1:] == "aerial" && event == model.GHEventPullRequest {
-		return path == ".github/workflows/ci.yml" || path == primary
+		return path == ".github/workflows/ci.yml"
 	}
 	return path == primary
 }

@@ -163,7 +163,7 @@ func hasActiveContainerBuildJob(run GitHubRun, runJobs []GitHubJob) bool {
 		if strings.Contains(j.Name, "Build & Push") && strings.Contains(j.Name, "Images") {
 			return true
 		}
-		if isPublishMainJob(j.Name) {
+		if j.Name == publishImagesJobName {
 			if len(j.Steps) == 0 {
 				return true
 			}
@@ -181,15 +181,10 @@ const (
 	labelCommitSHA                = "aerial.commit_sha"
 	labelImage                    = "aerial.image"
 	buildPushGHCRJobPrefix        = "Build & Push Images to GHCR ("
-	deployMainJobName             = "Deploy Main"
 	publishImagesJobName          = "Publish Container Images"
 	deployMainBuildStepListPrefix = "Build and Push Selected Images ("
 	conclusionSkipped             = "skipped"
 )
-
-func isPublishMainJob(name string) bool {
-	return name == deployMainJobName || name == publishImagesJobName
-}
 
 // extractParenthesizedServices extracts deduplicated service names from a
 // parenthesized comma-separated list after prefix, also supporting legacy tuple names.
@@ -220,9 +215,9 @@ func extractBuildPushServices(jobName string) []string {
 }
 
 // extractDeployMainServices extracts deduplicated service names from a
-// Deploy Main or Publish Container Images job's "Build and Push Selected Images (<svc1>, <svc2>)" step.
+// Publish Container Images job's "Build and Push Selected Images (<svc1>, <svc2>)" step.
 func extractDeployMainServices(job GitHubJob) []string {
-	if !isPublishMainJob(job.Name) {
+	if job.Name != publishImagesJobName {
 		return nil
 	}
 	var out []string
@@ -239,7 +234,7 @@ func extractDeployMainServices(job GitHubJob) []string {
 // builtImages returns sorted, deduplicated image names for a run: from verified
 // build-metadata check-runs when present, falling back to successful
 // docker-publish.yml build jobs ("Build & Push Images to GHCR (<service>)" or
-// "Deploy Main" with a "Build and Push Selected Images (<service>, ...)" step).
+// "Publish Container Images" with a "Build and Push Selected Images (<service>, ...)" step).
 func builtImages(run GitHubRun, jobs []GitHubJob) []string {
 	if run.HasBuildMetadata {
 		return slices.Clone(run.BuiltImages)

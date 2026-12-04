@@ -359,7 +359,7 @@ func TestRefreshOwnedWorkflowRunBuildMetadata(t *testing.T) {
 		wantCalls bool
 	}{
 		{name: "aerial pr split ci workflow refreshes", repo: "azylman/aerial", path: ".github/workflows/ci.yml", event: "pull_request", wantCalls: true},
-		{name: "aerial pr legacy docker-publish refreshes", repo: "azylman/aerial", path: ".github/workflows/docker-publish.yml", event: "pull_request", wantCalls: true},
+		{name: "aerial pr docker-publish ignored", repo: "azylman/aerial", path: ".github/workflows/docker-publish.yml", event: "pull_request", wantCalls: false},
 		{name: "aerial main push ci workflow ignored", repo: "azylman/aerial", path: ".github/workflows/ci.yml", event: "push", wantCalls: false},
 		{name: "aerial main push docker-publish refreshes", repo: "azylman/aerial", path: ".github/workflows/docker-publish.yml", event: "push", wantCalls: true},
 		{name: "aerial unrelated workflow ignored", repo: "azylman/aerial", path: ".github/workflows/zizmor.yml", event: "pull_request", wantCalls: false},

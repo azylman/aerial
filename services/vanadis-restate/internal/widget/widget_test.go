@@ -509,7 +509,7 @@ func TestBuildUpsertCardRequest(t *testing.T) {
 	require.Empty(t, req.Banner, "unexpected card metadata: %+v", req)
 	require.False(t, req.ReplaceSteps, "unexpected card metadata: %+v", req)
 	require.True(t, req.PruneMissingSteps, "unexpected card metadata: %+v", req)
-	assert.Equal(t, "### Normalized Cards", req.Header)
+	assert.Equal(t, "## Normalized Cards", req.Header)
 	assert.Equal(t, progresscard.ColorActive, req.AccentColor)
 	type stepWant struct {
 		key       string

@@ -307,7 +307,7 @@ func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) 
 	client := &fakeCardClient{
 		onUpsert: func(_ string, req cardwire.UpsertCardRequest) {
 			mu.Lock()
-			events = append(events, "checklist_upsert:"+strings.TrimPrefix(req.Header, "### "))
+			events = append(events, "checklist_upsert:"+strings.TrimPrefix(req.Header, "## "))
 			mu.Unlock()
 		},
 	}
@@ -365,7 +365,7 @@ func TestDeliverSuccessAndFinalize_EmptyResponseFinalizesChecklistAsError(t *tes
 	require.NotEmpty(t, failReason, "deliverSuccessAndFinalize failReason")
 	last, ok := client.lastUpsert()
 	require.True(t, ok, "expected an empty-response checklist upsert")
-	require.Equal(t, "### Run checks", last.Header, "empty-response checklist header")
+	require.Equal(t, "## Run checks", last.Header, "empty-response checklist header")
 }
 
 func TestWorker_DualPool_YieldTrapFallback(t *testing.T) {

@@ -125,13 +125,13 @@ var buildStatusWidgetCases = []struct {
 	{
 		name:           "today's 18 chunk card renders unfolded",
 		req:            ericlient.StatusWidgetRequest{ID: "build-18", Title: "Eighteen", Status: "running", Chunks: collapseFixture(18, 2, "merged")},
-		wantComponents: 26,
+		wantComponents: 24,
 	},
 	{
 		name:           "today's 22 chunk card renders unfolded",
 		req:            ericlient.StatusWidgetRequest{ID: "build-22", Title: "Twenty Two", Status: "running", Chunks: collapseFixture(22, 19, "completed")},
 		expectSummary:  "***17/22** earlier chunks completed and merged*",
-		wantComponents: 18,
+		wantComponents: 16,
 	},
 	{
 		name: "44 chunk build folds pending rows to fit 40 components",
@@ -143,19 +143,19 @@ var buildStatusWidgetCases = []struct {
 		)},
 		expectSummary:  "***4/44** earlier chunks completed and merged*",
 		wantComponents: 40,
-		wantFolds:      []string{"○ *+20 more pending chunks*"},
+		wantFolds:      []string{"○ *+18 more pending chunks*"},
 	},
 	{
 		name:           "60 pending chunks with none done",
 		req:            ericlient.StatusWidgetRequest{ID: "build-60", Title: "Pending", Status: "running", Chunks: stageFixture("pend", 60, "pending", 0, "Pending")},
 		wantComponents: 40,
-		wantFolds:      []string{"○ *+29 more pending chunks*"},
+		wantFolds:      []string{"○ *+27 more pending chunks*"},
 	},
 	{
 		name:           "45 running chunks fold active overflow",
 		req:            ericlient.StatusWidgetRequest{ID: "build-45", Title: "Running", Status: "running", Chunks: stageFixture("run", 45, "running", 0, "Run")},
 		wantComponents: 40,
-		wantFolds:      []string{"▸ *+14 more active chunks*"},
+		wantFolds:      []string{"▸ *+12 more active chunks*"},
 	},
 	{
 		name: "active overflow folds done and pending stages too",
@@ -166,12 +166,12 @@ var buildStatusWidgetCases = []struct {
 		)},
 		expectSummary:  "***1/53** earlier chunks completed and merged*",
 		wantComponents: 40,
-		wantFolds:      []string{"▸ *+17 more active chunks*", "✓ *+2 more completed chunks*", "○ *+5 more pending chunks*"},
+		wantFolds:      []string{"▸ *+15 more active chunks*", "✓ *+2 more completed chunks*", "○ *+5 more pending chunks*"},
 	},
 	{
 		name:           "long pending titles fold to fit 4000 runes",
 		req:            ericlient.StatusWidgetRequest{ID: "build-long", Title: "Long Titles", Status: "running", Chunks: stageFixture("pend", 30, "pending", 0, strings.Repeat("x", 200))},
-		wantComponents: 27,
+		wantComponents: 25,
 		wantFolds:      []string{"○ *+12 more pending chunks*"},
 	},
 	{
@@ -180,20 +180,20 @@ var buildStatusWidgetCases = []struct {
 			stageFixture("done", 1, "completed", 0, strings.Repeat("d", 3000)),
 			stageFixture("run", 1, "running", 0, strings.Repeat("r", 3000)),
 		)},
-		wantComponents: 11,
+		wantComponents: 9,
 		wantFolds:      []string{"✓ *+1 more completed chunks*"},
 	},
 	{
 		name:           "long active titles fold the last active row",
 		req:            ericlient.StatusWidgetRequest{ID: "build-long-run", Title: "Long", Status: "running", Chunks: stageFixture("run", 2, "running", 0, strings.Repeat("r", 3000))},
-		wantComponents: 11,
+		wantComponents: 9,
 		wantFolds:      []string{"▸ *+1 more active chunks*"},
 	},
 	{
 		name:           "oversized header folds every row and stops",
 		req:            ericlient.StatusWidgetRequest{ID: "build-huge", Title: strings.Repeat("h", 5000), Status: "running", Chunks: stageFixture("pend", 1, "pending", 0, "Pending")},
-		wantComponents: 9,
-		wantRunes:      5085,
+		wantComponents: 7,
+		wantRunes:      5084,
 		wantFolds:      []string{"○ *+1 more pending chunks*"},
 	},
 }
@@ -276,7 +276,7 @@ func TestBuildStatusWidgetComponents_DeployingSapphireAndCustomEmojis(t *testing
 	assert.Equal(t, progresscard.ColorDeploying, *container.AccentColor)
 
 	fullText := extractTestComponentsText(comps)
-	assert.Contains(t, fullText, "### Deploy Card")
+	assert.Contains(t, fullText, "## Deploy Card")
 	assert.Contains(t, fullText, "<:ae_done:101>")
 	assert.Contains(t, fullText, "<:ae_deploy_v2:102>")
 	assert.Contains(t, fullText, "<:ae_pr:103>")
@@ -325,12 +325,12 @@ func TestBuildWidgetHeaderTextTable(t *testing.T) {
 		{
 			name: "build with title omits legacy wrench",
 			req:  ericlient.StatusWidgetRequest{ID: "build-123", Title: "Option E Cards"},
-			want: "### Option E Cards",
+			want: "## Option E Cards",
 		},
 		{
 			name: "build without title uses default",
 			req:  ericlient.StatusWidgetRequest{ID: "build-123"},
-			want: "### Vanadis Build",
+			want: "## Vanadis Build",
 		},
 		{
 			name: "single pr with number omits legacy wrench",
@@ -339,7 +339,7 @@ func TestBuildWidgetHeaderTextTable(t *testing.T) {
 				Title:  "Fix bug",
 				Chunks: []ericlient.StatusWidgetChunk{{Repo: "aerial", PRNumber: 42}},
 			},
-			want: "### Pull Request #42 · `aerial`\nFix bug",
+			want: "## Pull Request #42 · `aerial`\nFix bug",
 		},
 		{
 			name: "single pr without number omits legacy wrench",
@@ -348,7 +348,7 @@ func TestBuildWidgetHeaderTextTable(t *testing.T) {
 				Title:  "Draft PR",
 				Chunks: []ericlient.StatusWidgetChunk{{Repo: "mirrormere"}},
 			},
-			want: "### Pull Request · `mirrormere`\nDraft PR",
+			want: "## Pull Request · `mirrormere`\nDraft PR",
 		},
 	}
 
@@ -391,6 +391,7 @@ func TestDelivererDeliverStatusWidget_CustomEmojis(t *testing.T) {
 					{"id": "44", "name": "ae_deploy_v3"},
 					{"id": "55", "name": "ae_failed_v2"},
 					{"id": "66", "name": "ae_queued_v3"},
+					{"id": "77", "name": "ae_brand_v1"},
 				},
 			}))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/channels/chan-emoji/messages"):
@@ -445,6 +446,7 @@ func TestDelivererDeliverStatusWidget_CustomEmojis(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "msg-emoji-1", msgID)
 	joined := strings.Join(sentContents, "\n")
+	assert.Contains(t, joined, "## <:ae_brand_v1:77> Emoji Build")
 	assert.Contains(t, joined, "<:ae_done_v2:11>")
 	assert.Contains(t, joined, "<:ae_deploy_v3:44>")
 }

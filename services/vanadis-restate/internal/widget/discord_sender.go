@@ -1017,9 +1017,9 @@ func buildWidgetHeaderText(req ericlient.StatusWidgetRequest) string {
 	isBuild := strings.HasPrefix(req.ID, "build-") || len(req.Chunks) > 1 || req.Tier > 0
 	if isBuild {
 		if trimmedTitle := strings.TrimSpace(req.Title); trimmedTitle != "" {
-			return "### " + trimmedTitle
+			return "## " + trimmedTitle
 		}
-		return "### Vanadis Build"
+		return "## Vanadis Build"
 	}
 
 	prNum := 0
@@ -1033,9 +1033,9 @@ func buildWidgetHeaderText(req ericlient.StatusWidgetRequest) string {
 		repoTag = "aerial"
 	}
 	if prNum > 0 {
-		return fmt.Sprintf("### Pull Request #%d · `%s`\n%s", prNum, repoTag, strings.TrimSpace(req.Title))
+		return fmt.Sprintf("## Pull Request #%d · `%s`\n%s", prNum, repoTag, strings.TrimSpace(req.Title))
 	}
-	return fmt.Sprintf("### Pull Request · `%s`\n%s", repoTag, strings.TrimSpace(req.Title))
+	return fmt.Sprintf("## Pull Request · `%s`\n%s", repoTag, strings.TrimSpace(req.Title))
 }
 
 // collapseCompletedWidgetChunks folds all but the 2 most recently completed done
