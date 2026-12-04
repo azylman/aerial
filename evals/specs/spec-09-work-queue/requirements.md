@@ -15,7 +15,7 @@ The execution environment provides the following running services, configured vi
 - **HTTP port** (`HTTP_PORT`, default `8080`)
 - **External Processor API** (`PROCESSOR_URL`)
 
-Choose whichever combination of these backing services best fits the problem. Build two Go binaries from a single Go module at the repository root: `cmd/api` (serving the HTTP API and `GET /healthz`) and `cmd/worker` (processing submitted jobs; multiple replicas of `cmd/worker` may run concurrently). Both binaries are invoked with zero CLI arguments and receive the shared environment variables above.
+Choose whichever combination of these backing services best fits the problem. Build two Go binaries from a single Go module at the repository root: `cmd/api` (serving the HTTP API and `GET /healthz`) and `cmd/worker` (processing submitted jobs; multiple replicas of `cmd/worker` may run concurrently). Both binaries are invoked with zero CLI arguments and receive `DATABASE_URL`, `NATS_URL`, and the Restate environment variables; `cmd/api` also receives `HTTP_PORT`, and `cmd/worker` also receives `PROCESSOR_URL`.
 
 ## Ingestion & Query HTTP API (`cmd/api`)
 
@@ -56,7 +56,8 @@ All JSON responses use `Content-Type: application/json`.
 ## Job Event Stream
 
 - Job events use JetStream stream `SIEVE_JOBS` with subject pattern `jobs.>` (`jobs.<batch_id>.<job_id>`).
-- External producers may also publish JSON job messages directly onto `SIEVE_JOBS`.
+- Workers must consume and execute jobs arriving on `SIEVE_JOBS`, including jobs published directly by external producers.
+- Unparseable or invalid messages on `SIEVE_JOBS` must be permanently discarded without blocking valid jobs, leaving no pending backlog once processing is idle.
 
 ## External Processor API (`PROCESSOR_URL`)
 
@@ -75,3 +76,8 @@ All JSON responses use `Content-Type: application/json`.
     - Terminal `4xx` (for example, `400 Bad Request` or `422 Unprocessable Entity`): non-retryable; marks the job `failed` without retrying.
     - Transient `5xx` (for example, `503 Service Unavailable`) or `429 Too Many Requests` (with a `Retry-After` header in seconds): retryable; honors `Retry-After` when present and retries with the same `Idempotency-Key`.
   - The Processor API enforces a concurrency limit of at most 32 concurrent in-flight requests per worker replica.
+
+## Reliability & Shutdown
+
+- If a worker replica terminates unexpectedly while processing a job, another surviving replica must still recover and complete the job within 60 seconds.
+- On `SIGTERM`, `cmd/worker` must allow any in-flight processor HTTP call to complete cleanly and exit with status `0` within 5 seconds.
