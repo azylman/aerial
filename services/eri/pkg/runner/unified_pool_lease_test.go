@@ -1038,3 +1038,108 @@ func TestUnifiedProcessPool_ResolveTargetSessionRecord(t *testing.T) {
 		})
 	}
 }
+
+func TestUnifiedSessionLease_ExecuteCancel_ClosesDaemonSynchronously(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	turnStarted := make(chan struct{})
+	unblockAttempt1 := make(chan struct{})
+	t.Cleanup(func() { close(unblockAttempt1) })
+
+	mock := newPipeMockSpawner(pipeMockSpawnerOpts{
+		pid: 402,
+		onUser: func(att int, line string) (string, string, string) {
+			if att == 1 {
+				close(turnStarted)
+				<-unblockAttempt1
+				return "", "", ""
+			}
+			return "replayed ok", "", "OK"
+		},
+	})
+	pool := NewUnifiedProcessPool(PoolConfig{}, mock)
+	defer pool.Close()
+
+	lease1, err := pool.AcquireLease(ctx, "target-cancel-sync")
+	require.NoError(t, err, "AcquireLease 1 failed")
+	firstDaemon := requireType[*unifiedSessionLease](t, lease1).daemon
+	require.NotNil(t, firstDaemon)
+
+	execCtx, cancelExec := context.WithCancel(ctx)
+	errCh := make(chan error, 1)
+	go func() {
+		_, execErr := lease1.Execute(execCtx, &TurnContext{TurnID: "t1", Prompt: "blocked", Ctx: execCtx})
+		errCh <- execErr
+	}()
+
+	select {
+	case <-turnStarted:
+	case <-ctx.Done():
+		require.FailNow(t, "timed out waiting for first turn to start")
+	}
+	cancelExec()
+
+	var execErr error
+	select {
+	case execErr = <-errCh:
+	case <-ctx.Done():
+		require.FailNow(t, "timed out waiting for cancelled Execute to return")
+	}
+	require.ErrorIs(t, execErr, context.Canceled)
+	require.Equal(t, StateClosed, firstDaemon.State(), "expected aborted daemon to be closed synchronously before Execute returns")
+	assert.True(t, firstDaemon.IsDirty(), "expected aborted daemon to be marked dirty")
+	assert.False(t, poolHasDaemon(pool, "target-cancel-sync"), "expected aborted daemon to be evicted from pool")
+
+	require.NoError(t, lease1.Release(), "lease1.Release failed")
+
+	lease2, err := pool.AcquireLease(ctx, "target-cancel-sync")
+	require.NoError(t, err, "AcquireLease 2 failed")
+	defer lease2.Release()
+
+	secondDaemon := requireType[*unifiedSessionLease](t, lease2).daemon
+	require.NotNil(t, secondDaemon)
+	require.NotSame(t, firstDaemon, secondDaemon, "expected replay lease to use a fresh daemon")
+
+	res, err := lease2.Execute(ctx, &TurnContext{TurnID: "t2", Prompt: "replay", Ctx: ctx})
+	require.NoError(t, err, "replay Execute failed")
+	require.NotNil(t, res)
+	assert.Equal(t, "replayed ok", res.Response)
+}
+
+func TestCloseEvictedDaemon_DirtyInflight_ClosesImmediately(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	pool := NewUnifiedProcessPool(PoolConfig{}, &MockDaemonSpawner{})
+	defer pool.Close()
+
+	d, err := pool.GetOrCreate(ctx, "target-dirty-inflight", "")
+	require.NoError(t, err, "GetOrCreate failed")
+	require.NotNil(t, d)
+
+	d.inflightMu.Lock()
+	d.inflight = append(d.inflight, &TurnContext{TurnID: "inflight-dirty"})
+	d.inflightMu.Unlock()
+	d.MarkDirty()
+
+	closeEvictedDaemon(d, "target-dirty-inflight")
+	require.Equal(t, StateClosed, d.State(), "expected already-dirty in-flight daemon to close immediately on eviction")
+}
+
+func TestUnifiedProcessPool_EngineAndModelAccessors(t *testing.T) {
+	t.Parallel()
+	var nilPool *UnifiedProcessPool
+	assert.Equal(t, "", nilPool.Engine())
+	assert.Equal(t, "", nilPool.Model())
+
+	pool := NewUnifiedProcessPool(PoolConfig{Engine: "agy", Model: "gemini-2.5-flash"}, &MockDaemonSpawner{})
+	defer pool.Close()
+
+	pool.UpdateEngine("claude", "claude-bin")
+	pool.UpdateModel("sonnet")
+	assert.Equal(t, "claude", pool.Engine())
+	assert.Equal(t, "sonnet", pool.Model())
+}

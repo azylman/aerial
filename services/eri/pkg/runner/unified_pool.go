@@ -420,8 +420,9 @@ func closeEvictedDaemon(oldD *StreamingDaemon, targetKey string) {
 	if oldD == nil {
 		return
 	}
+	wasDirty := oldD.IsDirty()
 	oldD.MarkDirty()
-	if oldD.InflightCount() > 0 {
+	if !wasDirty && oldD.InflightCount() > 0 {
 		oldD.SetOnTurnFinished(func(d *StreamingDaemon) {
 			if closeErr := d.Close(); closeErr != nil {
 				log.Printf("[UnifiedProcessPool] Warning: error closing drained daemon %q: %v", targetKey, closeErr)
@@ -1304,12 +1305,10 @@ func (l *unifiedSessionLease) Execute(ctx context.Context, turn *TurnContext) (*
 	l.mu.Lock()
 	l.cancelRotation = false
 	l.mu.Unlock()
-
 	turnCopy := *turn
 	if turnCopy.Ctx == nil {
 		turnCopy.Ctx = ctx
 	}
-
 	handleErr := func(err error) {
 		l.mu.Lock()
 		l.cancelRotation = true
@@ -1319,21 +1318,17 @@ func (l *unifiedSessionLease) Execute(ctx context.Context, turn *TurnContext) (*
 			d.MarkDirty()
 		}
 	}
-
 	if err := ctx.Err(); err != nil {
 		handleErr(err)
 		return nil, err
 	}
-
 	bufSink := NewBufferingTurnSink(BufferingTurnSinkConfig{})
 	origSink := turn.Sink
 	turnCopy.Sink = &leaseTurnSinkWrapper{inner: origSink, buf: bufSink}
-
 	if err := l.ensureActiveDaemon(ctx); err != nil {
 		handleErr(err)
 		return nil, err
 	}
-
 	l.mu.RLock()
 	d := l.daemon
 	l.mu.RUnlock()
@@ -1341,7 +1336,6 @@ func (l *unifiedSessionLease) Execute(ctx context.Context, turn *TurnContext) (*
 		handleErr(err)
 		return nil, err
 	}
-
 	res, waitErr := bufSink.Wait(ctx)
 	l.mu.Lock()
 	if l.daemon != nil && l.daemon.SessionID() != "" {
@@ -1353,6 +1347,7 @@ func (l *unifiedSessionLease) Execute(ctx context.Context, turn *TurnContext) (*
 	l.mu.Unlock()
 	if waitErr != nil {
 		handleErr(waitErr)
+		l.terminateIfAborted(ctx, d, waitErr)
 		return nil, waitErr
 	}
 	l.evaluateEmptyResponseOutcome(ctx, &turnCopy, res)
@@ -1361,6 +1356,23 @@ func (l *unifiedSessionLease) Execute(ctx context.Context, turn *TurnContext) (*
 	l.isCold = false
 	l.mu.Unlock()
 	return res, nil
+}
+
+func (l *unifiedSessionLease) terminateIfAborted(ctx context.Context, d *StreamingDaemon, waitErr error) {
+	if d == nil || (!errors.Is(waitErr, context.Canceled) && !errors.Is(waitErr, context.DeadlineExceeded) && ctx.Err() == nil && d.InflightCount() == 0) {
+		return
+	}
+	d.MarkDirty()
+	if l.pool != nil {
+		l.pool.mu.Lock()
+		if l.pool.daemons[l.targetKey] == d {
+			delete(l.pool.daemons, l.targetKey)
+		}
+		l.pool.mu.Unlock()
+	}
+	if closeErr := d.Close(); closeErr != nil {
+		log.Printf("[UnifiedProcessPool] Warning: error closing aborted daemon %q: %v", l.targetKey, closeErr)
+	}
 }
 
 func (l *unifiedSessionLease) evaluateRotation() (bool, string) {
