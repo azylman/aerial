@@ -213,6 +213,23 @@ func TestGuardProcess_EndToEnd(t *testing.T) {
 	}
 }
 
+func TestNewHTTPEgressScanner(t *testing.T) {
+	t.Run("default uses cluster egress-proxy URL", func(t *testing.T) {
+		t.Setenv("AERIAL_EGRESS_PROXY_URL", "")
+		s := NewHTTPEgressScanner()
+		require.NotNil(t, s)
+		assert.Equal(t, "http://egress-proxy.default.svc.cluster.local:4029/internal/guard/egress-scan", s.URL)
+		assert.Equal(t, EgressScanURL, s.URL)
+	})
+
+	t.Run("respects AERIAL_EGRESS_PROXY_URL override", func(t *testing.T) {
+		t.Setenv("AERIAL_EGRESS_PROXY_URL", "http://127.0.0.1:4999/")
+		s := NewHTTPEgressScanner()
+		require.NotNil(t, s)
+		assert.Equal(t, "http://127.0.0.1:4999/internal/guard/egress-scan", s.URL)
+	})
+}
+
 func TestIsProtectedPath(t *testing.T) {
 	t.Chdir(t.TempDir())
 
@@ -593,7 +610,7 @@ func TestOptionsFromEnv(t *testing.T) {
 			require.Equal(t, tc.wantScratch, opts.Getenv("SCRATCH_DIR"), "OptionsFromEnv SCRATCH_DIR")
 			scanner, ok := opts.EgressScanner.(*HTTPEgressScanner)
 			require.True(t, ok, "OptionsFromEnv EgressScanner = %#v, want *HTTPEgressScanner", opts.EgressScanner)
-			require.Equal(t, "http://127.0.0.1:4028/internal/guard/egress-scan", scanner.URL, "OptionsFromEnv EgressScanner URL")
+			require.Equal(t, "http://egress-proxy.default.svc.cluster.local:4029/internal/guard/egress-scan", scanner.URL, "OptionsFromEnv EgressScanner URL")
 			require.NotNil(t, scanner.Client, "OptionsFromEnv EgressScanner client")
 			require.Equal(t, 2*time.Second, scanner.Client.Timeout, "OptionsFromEnv EgressScanner timeout")
 			if tc.wantSteerer {
