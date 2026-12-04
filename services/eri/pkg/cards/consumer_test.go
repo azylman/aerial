@@ -1147,7 +1147,7 @@ func newEmojiTestTransport(t *testing.T, emojiRateLimit bool, mu *sync.Mutex, se
 				{"id":"e4","name":"ae_deploy_v3"},
 				{"id":"e5","name":"ae_failed_v2"},
 				{"id":"e6","name":"ae_queued_v3"},
-				{"id":"e7","name":"ae_brand_v1"}
+				{"id":"7007","name":"ae_brand_v1"}
 			]}`), nil
 		case (r.Method == http.MethodPost || r.Method == http.MethodPatch) && strings.Contains(path, "/messages"):
 			bodyBytes, readErr := io.ReadAll(r.Body)
@@ -1173,7 +1173,7 @@ func TestConsumer_ApplicationEmojiInjectionAnd429Fallback(t *testing.T) {
 		{
 			name:           "CustomEmojisResolved",
 			emojiRateLimit: false,
-			wantSubstrings: []string{"## <:ae_brand_v1:e7> Emoji Card", "<:ae_done_v2:e1> Step 1", "<:ae_active_v2:e2> **Step 2**"},
+			wantSubstrings: []string{"## Emoji Card", `"custom_id":"aerial_brand"`, `"name":"ae_brand_v1"`, `"id":"7007"`, "<:ae_done_v2:e1> Step 1", "<:ae_active_v2:e2> **Step 2**"},
 		},
 		{
 			name:           "Emoji429FastUnicodeFallback",

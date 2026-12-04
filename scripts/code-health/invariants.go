@@ -223,18 +223,9 @@ func checkRuleMarkdownSize(absRoot string, targets []string) []string {
 	return violations
 }
 
-// isEvalsPath reports whether rel lives under evals/, whose seed modules are
-// out of scope for the testify/oops contracts.
-func isEvalsPath(rel string) bool {
-	return rel == "evals" || strings.HasPrefix(rel, "evals/")
-}
-
 // parseContractFile parses rel for the testify/oops invariants, returning nil
 // for unreadable, unparsable or generated files.
 func parseContractFile(absRoot, rel string) (*token.FileSet, *ast.File) {
-	if isEvalsPath(rel) {
-		return nil, nil
-	}
 	src, err := os.ReadFile(filepath.Join(absRoot, filepath.FromSlash(rel)))
 	if err != nil || isGeneratedSource(src) {
 		return nil, nil
