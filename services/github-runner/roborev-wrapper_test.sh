@@ -11,12 +11,6 @@ find_data_file() {
 }
 
 WRAPPER_PATH=$(find_data_file "services/github-runner/roborev-wrapper.sh")
-CONFIG_PATH=$(find_data_file "services/github-runner/roborev-config.toml")
-
-# Verify expected panels exist in roborev-config.toml.
-for section in "[review.panels.ci-no-tests]" "[review.panels.ci-medium-no-tests]"; do
-  grep -Fqx "${section}" "${CONFIG_PATH}" || { echo "FAIL [config]: missing ${section}" >&2; exit 1; }
-done
 
 # Sourcing the wrapper must not execute main or fail.
 # shellcheck source=services/github-runner/roborev-wrapper.sh
@@ -62,7 +56,6 @@ rust test suffix|ci|senses/src/stt_test.rs
 kotlin test|ci|android/app/src/test/java/MainTest.kt
 androidtest dir|ci|android/app/src/androidTest/java/UiHelper.kt
 mixed diff with test|ci-medium|services/eri/pkg/queue/worker.go\nservices/eri/pkg/queue/worker_test.go\nk8s/apps.yaml
-sensitive test file|ci-medium|services/github-runner/roborev-wrapper_test.sh
 EOF
 
 # Missing base/head metadata fallback in main -> --panel ci

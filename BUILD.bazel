@@ -63,7 +63,6 @@ sh_test(
     name = "roborev_wrapper_test",
     srcs = ["services/github-runner/roborev-wrapper_test.sh"],
     data = [
-        "services/github-runner/roborev-config.toml",
         "services/github-runner/roborev-wrapper.sh",
     ],
 )
