@@ -86,12 +86,14 @@ function InstallPill({
   return (
     <div className={`hero-install-pill ${className}`.trim()} data-testid={pillTestId}>
       {badge && <span className="install-pill-badge">{badge}</span>}
-      <span className="install-pill-prompt" aria-hidden="true">
-        $
-      </span>
-      <code className="install-pill-code" title={HERO_INSTALL_COMMAND}>
-        {HERO_INSTALL_LABEL}
-      </code>
+      <div className="install-pill-command">
+        <span className="install-pill-prompt" aria-hidden="true">
+          $
+        </span>
+        <code className="install-pill-code" title={HERO_INSTALL_COMMAND}>
+          {HERO_INSTALL_LABEL}
+        </code>
+      </div>
       <div className="install-pill-actions">
         <button
           type="button"
