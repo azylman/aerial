@@ -312,12 +312,28 @@ jobs:
           set -euo pipefail
           OWNER_LC="${OWNER,,}"
           for svc in $SERVICES; do
-            IMAGE="ghcr.io/${OWNER_LC}/aerial-${svc}-base"
-            docker buildx build \
-              --platform linux/amd64 \
-              --file "images/base/${svc}.Dockerfile" \
-              --tag "${IMAGE}:${SHA}" \
-              images/base
+            if [ "$svc" = "eri-restate" ]; then
+              for target in agy claude codex muse agy-rust claude-rust codex-rust muse-rust all; do
+                if [ "$target" = "all" ]; then
+                  IMAGE="ghcr.io/${OWNER_LC}/aerial-eri-restate-base"
+                else
+                  IMAGE="ghcr.io/${OWNER_LC}/aerial-eri-restate-${target}-base"
+                fi
+                docker buildx build \
+                  --platform linux/amd64 \
+                  --file "images/base/eri-restate.Dockerfile" \
+                  --target "${target}" \
+                  --tag "${IMAGE}:${SHA}" \
+                  images/base
+              done
+            else
+              IMAGE="ghcr.io/${OWNER_LC}/aerial-${svc}-base"
+              docker buildx build \
+                --platform linux/amd64 \
+                --file "images/base/${svc}.Dockerfile" \
+                --tag "${IMAGE}:${SHA}" \
+                images/base
+            fi
           done
 
   build-gate:

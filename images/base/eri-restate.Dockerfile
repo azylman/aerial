@@ -61,13 +61,20 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
     rm -rf /usr/local/rustup/toolchains/*/share/doc && \
     chmod -R a+rX /usr/local/rustup /usr/local/cargo
 
-# --- Node / npm global tools stage ----------------------------------------
-FROM node:26-bookworm-slim AS npm-tools
+# --- Node / npm global tools stages ---------------------------------------
+FROM node:26-bookworm-slim AS npm-claude
 
 ENV NPM_CONFIG_PREFIX=/opt/npm-global
 
 RUN --mount=type=cache,target=/root/.npm \
-    npm install -g @anthropic-ai/claude-code @openai/codex
+    npm install -g @anthropic-ai/claude-code
+
+FROM node:26-bookworm-slim AS npm-codex
+
+ENV NPM_CONFIG_PREFIX=/opt/npm-global
+
+RUN --mount=type=cache,target=/root/.npm \
+    npm install -g @openai/codex
 
 # --- CLI tools builder stage ----------------------------------------------
 FROM ubuntu:24.04 AS cli-tools
@@ -78,7 +85,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl && \
-    mkdir -p /out/usr/local/bin
+    mkdir -p /out/usr/local/bin /out-agy/usr/local/bin /out-muse/usr/local/bin
 
 ARG KUBECTL_VERSION=v1.32.2
 ARG KUBECTL_SHA256=4f6a959dcc5b702135f8354cc7109b542a2933c46b808b248a214c1f69f817ea
@@ -106,15 +113,15 @@ ARG AGY_VERSION=1.5.9
 ARG AGY_SHA256=8b1f5e56779f2434a0af36f1b715a8392a084de550f8c68bc79821f95fabf3fa
 RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/google-antigravity/antigravity-cli/releases/download/${AGY_VERSION}/agy_cli_linux_x64.tar.gz" -o /tmp/agy.tar.gz && \
     echo "${AGY_SHA256}  /tmp/agy.tar.gz" | sha256sum -c - && \
-    tar -xzf /tmp/agy.tar.gz -O antigravity > /out/usr/local/bin/agy && \
+    tar -xzf /tmp/agy.tar.gz -O antigravity > /out-agy/usr/local/bin/agy && \
     rm -f /tmp/agy.tar.gz && \
-    chmod 0755 /out/usr/local/bin/agy
+    chmod 0755 /out-agy/usr/local/bin/agy
 
 ARG MUSE_VERSION=1.4.23-R8977.1
 ARG MUSE_SHA256=7ca9e16659f759eab3ae6c4b61c6f1e70f5f3fea1ca961ebd49044a1146956f4
-RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=${MUSE_VERSION}&file=muse-x86-linux" -o /out/usr/local/bin/muse && \
-    echo "${MUSE_SHA256}  /out/usr/local/bin/muse" | sha256sum -c - && \
-    chmod 0755 /out/usr/local/bin/muse
+RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=${MUSE_VERSION}&file=muse-x86-linux" -o /out-muse/usr/local/bin/muse && \
+    echo "${MUSE_SHA256}  /out-muse/usr/local/bin/muse" | sha256sum -c - && \
+    chmod 0755 /out-muse/usr/local/bin/muse
 
 ARG LINK_CLI_VERSION=1.0.0
 ARG LINK_CLI_SHA256=40fa5fbade72cc9fde4014312fa5b7a3eeb6b7b151e0a97539991100f3e9943f
@@ -143,8 +150,8 @@ RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/
     chmod 0755 /out/usr/local/bin/crane && \
     rm -f /tmp/crane.tar.gz
 
-# --- Runtime stage -------------------------------------------------------
-FROM ubuntu:24.04
+# --- Shared common runtime stage (no Rust, no agent CLIs) ----------------
+FROM ubuntu:24.04 AS common
 
 # Install base utilities, build tools, certificates, Python, and CLI prerequisites
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
@@ -230,10 +237,8 @@ RUN mkdir -p -m 0755 /etc/ssh/ssh_config.d && \
     echo "Include /data/ssh/config" > /etc/ssh/ssh_config.d/aerial.conf && \
     chmod 0644 /etc/ssh/ssh_config.d/aerial.conf
 
-# Copy Go SDK, Rust toolchain, golangci-lint, and Node.js 26 LTS runtime from builders/images
+# Copy Go SDK, golangci-lint, and Node.js 26 LTS runtime from builders/images
 COPY --link --from=builder /usr/local/go /usr/local/go
-COPY --link --from=rust-builder /usr/local/rustup /usr/local/rustup
-COPY --link --from=rust-builder /usr/local/cargo /usr/local/cargo
 COPY --link --from=golangci/golangci-lint:v2.15.0 /usr/bin/golangci-lint /usr/local/bin/golangci-lint
 COPY --link --from=node:26-bookworm-slim /usr/local/bin/node /usr/local/bin/node
 COPY --link --from=node:26-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
@@ -242,16 +247,13 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack && \
     node --version && \
     npm --version
-COPY --link --from=npm-tools /opt/npm-global /opt/npm-global
 COPY --link --from=arigaio/atlas:1.4.1 /atlas /usr/local/bin/atlas
 COPY --link --from=1password/op:2 /usr/local/bin/op /usr/local/bin/op
 COPY --link --from=builder /out/bin/* /usr/local/bin/
 COPY --link --from=cli-tools /out/usr/local/bin/ /usr/local/bin/
 
 ENV BAZELISK_HOME=/opt/bazel-cache \
-    RUSTUP_HOME="/usr/local/rustup" \
-    CARGO_HOME="/usr/local/cargo" \
-    PATH="/opt/npm-global/bin:/usr/local/cargo/bin:/usr/local/go/bin:/root/go/bin:${PATH}"
+    PATH="/opt/npm-global/bin:/usr/local/go/bin:/root/go/bin:${PATH}"
 ENV AGY_CLI_DISABLE_AUTO_UPDATE=true
 ENV LINK_AUTH_FILE="/data/runtimes/discord/.config/link-cli-nodejs/config.json"
 
@@ -281,3 +283,46 @@ ENV GIT_TERMINAL_PROMPT=0
 EXPOSE 9080 4028
 
 ENTRYPOINT ["/app/eri-restate"]
+
+# --- Shared Rust runtime stage (no agent CLIs) ---------------------------
+FROM common AS common-rust
+
+COPY --link --from=rust-builder /usr/local/rustup /usr/local/rustup
+COPY --link --from=rust-builder /usr/local/cargo /usr/local/cargo
+
+ENV RUSTUP_HOME="/usr/local/rustup" \
+    CARGO_HOME="/usr/local/cargo" \
+    PATH="/opt/npm-global/bin:/usr/local/cargo/bin:/usr/local/go/bin:/root/go/bin:${PATH}"
+
+# --- Slim per-harness targets (no Rust) ----------------------------------
+FROM common AS agy
+COPY --link --from=cli-tools /out-agy/usr/local/bin/ /usr/local/bin/
+
+FROM common AS claude
+COPY --link --from=npm-claude /opt/npm-global /opt/npm-global
+
+FROM common AS codex
+COPY --link --from=npm-codex /opt/npm-global /opt/npm-global
+
+FROM common AS muse
+COPY --link --from=cli-tools /out-muse/usr/local/bin/ /usr/local/bin/
+
+# --- Rust-enabled per-harness targets ------------------------------------
+FROM common-rust AS agy-rust
+COPY --link --from=cli-tools /out-agy/usr/local/bin/ /usr/local/bin/
+
+FROM common-rust AS claude-rust
+COPY --link --from=npm-claude /opt/npm-global /opt/npm-global
+
+FROM common-rust AS codex-rust
+COPY --link --from=npm-codex /opt/npm-global /opt/npm-global
+
+FROM common-rust AS muse-rust
+COPY --link --from=cli-tools /out-muse/usr/local/bin/ /usr/local/bin/
+
+# --- Legacy all-in-one target (removed after per-harness cutover) --------
+FROM common-rust AS all
+COPY --link --from=cli-tools /out-agy/usr/local/bin/ /usr/local/bin/
+COPY --link --from=cli-tools /out-muse/usr/local/bin/ /usr/local/bin/
+COPY --link --from=npm-claude /opt/npm-global /opt/npm-global
+COPY --link --from=npm-codex /opt/npm-global /opt/npm-global
