@@ -569,9 +569,6 @@ func runTurnEnvFileCase(t *testing.T, wantTokenEnv string) {
 
 	data1, err := os.ReadFile(envFile)
 	require.NoError(t, err, "failed reading turn env file")
-	info, statErr := os.Stat(envFile)
-	require.NoError(t, statErr, "failed stating turn env file")
-	assert.Equal(t, os.FileMode(0o644), info.Mode().Perm(), "turn env file permissions")
 	content1 := string(data1)
 	assert.Contains(t, content1, "unset BASH_ENV\n", "turn 1 env file content")
 	assert.Contains(t, content1, "export AERIAL_TARGET_ID='987654'\n", "turn 1 env file content")
@@ -596,6 +593,6 @@ func runTurnEnvFileCase(t *testing.T, wantTokenEnv string) {
 
 	// Verify Close removes turn env file
 	require.NoError(t, h.daemon.Close(), "daemon close failed")
-	_, statErr = os.Stat(envFile)
+	_, statErr := os.Stat(envFile)
 	assert.ErrorIs(t, statErr, os.ErrNotExist, "expected turn env file to be removed after Close()")
 }

@@ -132,26 +132,10 @@ func (c *livePgxConn) Close(ctx context.Context) {
 }
 
 // DefaultSQLDescriber returns a PostgreSQL describer backed by DATABASE_URL resolved through getenv
-// (falling back to the local Unix socket proxy when present), or nil if unconfigured. It connects
-// lazily, on the first described query.
+// (falling back to standard libpq PG* environment variables when PGHOST is set), or nil if
+// unconfigured. It connects lazily, on the first described query.
 func DefaultSQLDescriber(getenv func(string) string) SQLDescriber {
-	dsn := strings.TrimSpace(getenv("DATABASE_URL"))
-	if dsn == "" {
-		pgHost := strings.TrimSpace(getenv("PGHOST"))
-		if pgHost != "" {
-			if _, err := os.Stat(filepath.Join(pgHost, ".s.PGSQL.5432")); err == nil {
-				user := strutil.FirstNonEmpty(strings.TrimSpace(getenv("PGUSER")), "aerial")
-				dbName := strutil.FirstNonEmpty(strings.TrimSpace(getenv("PGDATABASE")), "aerial")
-				u := url.URL{
-					Scheme:   "postgres",
-					User:     url.User(user),
-					Path:     "/" + dbName,
-					RawQuery: url.Values{"host": {pgHost}, "sslmode": {"disable"}}.Encode(),
-				}
-				dsn = u.String()
-			}
-		}
-	}
+	dsn := resolveSQLDSN(getenv)
 	if dsn == "" {
 		return nil
 	}
@@ -164,6 +148,53 @@ func DefaultSQLDescriber(getenv func(string) string) SQLDescriber {
 			return &livePgxConn{conn: c}, nil
 		},
 	}
+}
+
+func resolveSQLDSN(getenv func(string) string) string {
+	if dsn := strings.TrimSpace(getenv("DATABASE_URL")); dsn != "" {
+		return dsn
+	}
+	pgHost := strings.TrimSpace(getenv("PGHOST"))
+	if pgHost == "" {
+		return ""
+	}
+	if strings.HasPrefix(pgHost, "/") {
+		port := strutil.FirstNonEmpty(strings.TrimSpace(getenv("PGPORT")), "5432")
+		if _, err := os.Stat(filepath.Join(pgHost, ".s.PGSQL."+port)); err != nil {
+			return ""
+		}
+	}
+	return buildPGEnvDSN(pgHost, getenv)
+}
+
+func buildPGEnvDSN(pgHost string, getenv func(string) string) string {
+	user := strutil.FirstNonEmpty(strings.TrimSpace(getenv("PGUSER")), "aerial")
+	dbName := strutil.FirstNonEmpty(strings.TrimSpace(getenv("PGDATABASE")), "aerial")
+	q := url.Values{"host": {pgHost}}
+	if port := strings.TrimSpace(getenv("PGPORT")); port != "" {
+		q.Set("port", port)
+	}
+	if sslMode := strings.TrimSpace(getenv("PGSSLMODE")); sslMode != "" {
+		q.Set("sslmode", sslMode)
+	} else if strings.HasPrefix(pgHost, "/") {
+		q.Set("sslmode", "disable")
+	}
+	for _, pair := range [][2]string{
+		{"PGSSLCERT", "sslcert"},
+		{"PGSSLKEY", "sslkey"},
+		{"PGSSLROOTCERT", "sslrootcert"},
+	} {
+		if v := strings.TrimSpace(getenv(pair[0])); v != "" {
+			q.Set(pair[1], v)
+		}
+	}
+	u := url.URL{
+		Scheme:   "postgres",
+		User:     url.User(user),
+		Path:     "/" + dbName,
+		RawQuery: q.Encode(),
+	}
+	return u.String()
 }
 
 type pgxDescriber struct {

@@ -562,18 +562,26 @@ func TestDefaultSQLDescriber(t *testing.T) {
 		name        string
 		databaseURL string
 		pgHost      string
+		pgPort      string
+		pgSSLMode   string
 		wantNil     bool
 	}{
-		{"unset", "", "", true},
-		{"whitespace", "   ", "", true},
-		{"pghost without socket file", "", t.TempDir(), true},
-		{"pghost with socket file fallback", "", sockDir, false},
-		{"postgres refused on loopback", "postgres://127.0.0.1:1/aerial?connect_timeout=1", "", false},
+		{"unset", "", "", "", "", true},
+		{"whitespace", "   ", "", "", "", true},
+		{"pghost without socket file", "", t.TempDir(), "", "", true},
+		{"pghost with socket file fallback", "", sockDir, "", "", false},
+		{"pghost network host with libpq env", "", "127.0.0.1", "1", "disable", false},
+		{"postgres refused on loopback", "postgres://127.0.0.1:1/aerial?connect_timeout=1", "", "", "", false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			desc := DefaultSQLDescriber(mapEnv(map[string]string{"DATABASE_URL": tc.databaseURL, "PGHOST": tc.pgHost}))
+			desc := DefaultSQLDescriber(mapEnv(map[string]string{
+				"DATABASE_URL": tc.databaseURL,
+				"PGHOST":       tc.pgHost,
+				"PGPORT":       tc.pgPort,
+				"PGSSLMODE":    tc.pgSSLMode,
+			}))
 			require.Equal(t, tc.wantNil, desc == nil, "DefaultSQLDescriber(%q, %q) nil", tc.databaseURL, tc.pgHost)
 			if desc == nil {
 				return
