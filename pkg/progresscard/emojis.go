@@ -35,6 +35,7 @@ var emojiSpecs = []emojiSpec{
 	{badge: BadgeDeploy, name: "ae_deploy_v3", assetPath: "assets/ae_deploy.png", unicodeGlyph: "↓"},
 	{badge: BadgeFailed, name: "ae_failed_v2", assetPath: "assets/ae_failed.png", unicodeGlyph: "✕"},
 	{badge: BadgeQueued, name: "ae_queued_v3", assetPath: "assets/ae_queued.png", unicodeGlyph: "○"},
+	{badge: BadgeBrand, name: "ae_brand_v1", assetPath: "assets/ae_brand.png", unicodeGlyph: ""},
 }
 
 // DefaultGlyph returns the clean Unicode fallback glyph for a canonical badge key.
@@ -50,6 +51,8 @@ func DefaultGlyph(badge string) string {
 		return "↓"
 	case BadgeFailed:
 		return "✕"
+	case BadgeBrand:
+		return ""
 	default:
 		return "○"
 	}

@@ -33,6 +33,7 @@ func tRun(attempt int, status, conclusion string) MetadataWorkflowRun {
 
 func tPRRun(attempt int, status, conclusion string) MetadataWorkflowRun {
 	r := tRun(attempt, status, conclusion)
+	r.Path = ".github/workflows/ci.yml"
 	r.Event, r.HeadBranch = model.GHEventPullRequest, "feature"
 	return r
 }
@@ -52,6 +53,7 @@ func tMeta(attempt int, services ...string) prwire.BuildMetadata {
 func tPRMeta(attempt int, services ...string) prwire.BuildMetadata {
 	m := tMeta(attempt, services...)
 	pr := 42
+	m.WorkflowPath = ".github/workflows/ci.yml"
 	m.Event, m.ExecutionSHA, m.PRNumber = model.GHEventPullRequest, tMerge, &pr
 	return m
 }
@@ -308,6 +310,10 @@ func TestValidateMetadataRunIdentity(t *testing.T) {
 	scheduled.Event = "schedule"
 	wrongPath := tRun(1, "completed", model.ConclusionSuccess)
 	wrongPath.Path = ".github/workflows/other.yml"
+	prLegacy := tPRRun(1, "completed", model.ConclusionSuccess)
+	prLegacy.Path = tPath
+	pushCI := tRun(1, "completed", model.ConclusionSuccess)
+	pushCI.Path = ".github/workflows/ci.yml"
 	wrongRepo := tRun(1, "completed", model.ConclusionSuccess)
 	wrongRepo.Repository.FullName = "other/aerial"
 	badSHA := tRun(1, "completed", model.ConclusionSuccess)
@@ -320,6 +326,8 @@ func TestValidateMetadataRunIdentity(t *testing.T) {
 		{"push on main", tRun(1, "completed", model.ConclusionSuccess), false},
 		{"manual dispatch on main", dispatch, false},
 		{"pull request", tPRRun(1, "completed", model.ConclusionSuccess), false},
+		{"pull request docker-publish rejected on aerial", prLegacy, true},
+		{"push ci workflow rejected on aerial", pushCI, true},
 		{"push off main", branch, true},
 		{"unsupported event", scheduled, true},
 		{"wrong workflow", wrongPath, true},
@@ -331,6 +339,32 @@ func TestValidateMetadataRunIdentity(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			require.Equal(t, tc.wantErr, (ValidateMetadataRunIdentity(tc.run, tRepo, tRunID) != nil))
+		})
+	}
+}
+
+func TestIsMetadataWorkflowPath(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, repo, path, event string
+		want                    bool
+	}{
+		{"aerial pr ci workflow", "azylman/aerial", ".github/workflows/ci.yml", model.GHEventPullRequest, true},
+		{"aerial pr docker-publish rejected", "azylman/aerial", ".github/workflows/docker-publish.yml", model.GHEventPullRequest, false},
+		{"aerial main push docker-publish", "azylman/aerial", ".github/workflows/docker-publish.yml", model.BuildEventPush, true},
+		{"aerial main push ci rejected", "azylman/aerial", ".github/workflows/ci.yml", model.BuildEventPush, false},
+		{"aerial dispatch ci rejected", "azylman/aerial", ".github/workflows/ci.yml", model.BuildEventDispatch, false},
+		{"unqualified aerial pr ci", "aerial", ".github/workflows/ci.yml", model.GHEventPullRequest, true},
+		{"mirrormere ci workflow", "azylman/mirrormere", ".github/workflows/ci.yml", model.BuildEventPush, true},
+		{"sidecars docker-publish", "azylman/aerial-sidecars", ".github/workflows/docker-publish.yml", model.GHEventPullRequest, true},
+		{"sidecars ci rejected", "azylman/aerial-sidecars", ".github/workflows/ci.yml", model.GHEventPullRequest, false},
+		{"non-producer repo", "azylman/aerial-config", ".github/workflows/ci.yml", model.GHEventPullRequest, false},
+		{"empty path", "azylman/aerial", "", model.GHEventPullRequest, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, IsMetadataWorkflowPath(tc.repo, tc.path, tc.event))
 		})
 	}
 }
