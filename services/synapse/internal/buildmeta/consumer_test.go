@@ -33,6 +33,7 @@ func tRun(attempt int, status, conclusion string) MetadataWorkflowRun {
 
 func tPRRun(attempt int, status, conclusion string) MetadataWorkflowRun {
 	r := tRun(attempt, status, conclusion)
+	r.Path = ".github/workflows/ci.yml"
 	r.Event, r.HeadBranch = model.GHEventPullRequest, "feature"
 	return r
 }
@@ -52,6 +53,7 @@ func tMeta(attempt int, services ...string) prwire.BuildMetadata {
 func tPRMeta(attempt int, services ...string) prwire.BuildMetadata {
 	m := tMeta(attempt, services...)
 	pr := 42
+	m.WorkflowPath = ".github/workflows/ci.yml"
 	m.Event, m.ExecutionSHA, m.PRNumber = model.GHEventPullRequest, tMerge, &pr
 	return m
 }
@@ -308,8 +310,8 @@ func TestValidateMetadataRunIdentity(t *testing.T) {
 	scheduled.Event = "schedule"
 	wrongPath := tRun(1, "completed", model.ConclusionSuccess)
 	wrongPath.Path = ".github/workflows/other.yml"
-	prCI := tPRRun(1, "completed", model.ConclusionSuccess)
-	prCI.Path = ".github/workflows/ci.yml"
+	prLegacy := tPRRun(1, "completed", model.ConclusionSuccess)
+	prLegacy.Path = tPath
 	pushCI := tRun(1, "completed", model.ConclusionSuccess)
 	pushCI.Path = ".github/workflows/ci.yml"
 	wrongRepo := tRun(1, "completed", model.ConclusionSuccess)
@@ -324,7 +326,7 @@ func TestValidateMetadataRunIdentity(t *testing.T) {
 		{"push on main", tRun(1, "completed", model.ConclusionSuccess), false},
 		{"manual dispatch on main", dispatch, false},
 		{"pull request", tPRRun(1, "completed", model.ConclusionSuccess), false},
-		{"pull request split ci workflow", prCI, false},
+		{"pull request docker-publish rejected on aerial", prLegacy, true},
 		{"push ci workflow rejected on aerial", pushCI, true},
 		{"push off main", branch, true},
 		{"unsupported event", scheduled, true},
@@ -348,7 +350,7 @@ func TestIsMetadataWorkflowPath(t *testing.T) {
 		want                    bool
 	}{
 		{"aerial pr ci workflow", "azylman/aerial", ".github/workflows/ci.yml", model.GHEventPullRequest, true},
-		{"aerial pr legacy docker-publish", "azylman/aerial", ".github/workflows/docker-publish.yml", model.GHEventPullRequest, true},
+		{"aerial pr docker-publish rejected", "azylman/aerial", ".github/workflows/docker-publish.yml", model.GHEventPullRequest, false},
 		{"aerial main push docker-publish", "azylman/aerial", ".github/workflows/docker-publish.yml", model.BuildEventPush, true},
 		{"aerial main push ci rejected", "azylman/aerial", ".github/workflows/ci.yml", model.BuildEventPush, false},
 		{"aerial dispatch ci rejected", "azylman/aerial", ".github/workflows/ci.yml", model.BuildEventDispatch, false},
