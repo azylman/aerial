@@ -114,6 +114,9 @@ var secretSuffixes = []string{
 
 // agentPassthroughKeys are secret-shaped keys deliberately passed to agent turns.
 // ATLAS_DEV_PASSWORD only creates and drops throwaway Atlas dev databases.
+// Note: standard libpq PG* variables (PGHOST, PGPORT, PGDATABASE, PGUSER, PGSSLMODE,
+// PGSSLCERT, PGSSLKEY, PGSSLROOTCERT) are also intentionally passed through to agent turns
+// so psql connects directly using the pod's mounted mTLS client certificate.
 var agentPassthroughKeys = map[string]struct{}{
 	"CLAUDE_CODE_OAUTH_TOKEN": {},
 	"ATLAS_DEV_PASSWORD":      {},
