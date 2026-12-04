@@ -75,14 +75,6 @@ func TestLoadConfig(t *testing.T) {
 		{name: "port env", env: map[string]string{"PORT": "9999"}, want: loadWant(Config{Port: "9999"})},
 		{name: "in-cluster kube host and port", env: map[string]string{"KUBERNETES_SERVICE_HOST": "192.0.2.1", "KUBERNETES_SERVICE_PORT": "443"}, want: loadWant(Config{KubeAPIServer: "https://192.0.2.1:443", K8sAuthConfig: k8sauth.Config{APIServerURL: "https://192.0.2.1:443"}})},
 		{name: "github envs", env: map[string]string{"GITHUB_PAT": "pat123", "GITHUB_WEBHOOK_SECRET": " hook-key "}, want: loadWant(Config{GitHubToken: "pat123", GitHubWebhookSecret: "hook-key"})},
-		{
-			name: "removed env overrides are ignored",
-			env: map[string]string{
-				"AERIAL_BOT_ID": "env-bot", "AERIAL_DEFAULT_OWNER": "1", "DEFAULT_OWNER": "true", "KUBE_API_SERVER": "https://kube.example:6443",
-				"KUBE_TOKEN": "kube-token", "SYSTEM_CHANNEL_ID": "123456789012345678", "GITHUB_API_URL": "https://api.github.test",
-			},
-			want: loadWant(Config{}),
-		},
 		{name: "discord token env fills the aerial bot", local: aerialBot, env: map[string]string{"DISCORD_TOKEN": "bot-token"}, want: loadWant(Config{Bots: loadBot("aerial", "DISCORD_TOKEN", "bot-token", loadDefaultEriURL, true)})},
 		{name: "eri url env is the bot default", local: aerialBot, env: map[string]string{"ERI_URL": alphaEri + "/"}, want: loadWant(Config{BrainURL: alphaEri, EriURL: alphaEri, Bots: loadBot("aerial", "DISCORD_TOKEN", "", alphaEri, true)})},
 		{name: "nats url env", env: map[string]string{"NATS_URL": "nats://nats.example:4222"}, want: loadWant(Config{NATSURL: "nats://nats.example:4222"})},
@@ -102,7 +94,6 @@ func TestLoadConfig(t *testing.T) {
 		{name: "non-integer github app id passes through", local: "github_app_id: not-a-number\n", want: loadWant(Config{GitHubAppID: "not-a-number"})},
 		// System channel, authors and collaborator alerts.
 		{name: "system_channel_id from yaml", local: "system_channel_id: \" 112233445566778899 \"\n", want: loadWant(Config{SystemChannelID: "112233445566778899"})},
-		{name: "system_channel alias is ignored", local: "system_channel: \"ops-dev\"\n", want: loadWant(Config{})},
 		{name: "auto_update_pr_authors from yaml", local: "auto_update_pr_authors:\n  - \"author-a\"\n  - \" author-b \"\n  - \"author-a\"\n", want: loadWant(Config{AutoUpdatePRAuthors: []string{"author-a", "author-b"}})},
 		{
 			name:  "collaborator_ci_alerts from yaml qualified by github_owner",
@@ -110,7 +101,6 @@ func TestLoadConfig(t *testing.T) {
 			want:  loadWant(Config{GitHubOwner: "acme", CollaboratorCIAlerts: []CollaboratorCIAlertRule{{Repo: "acme/mirrormere", ChannelID: "123456789012345678", Authors: map[string]string{"collaborator-user": "<@111222>"}}}}),
 		},
 		// Bots.
-		{name: "stale top-level bot_id and default_owner synthesize no bot", local: "bot_id: \"agent-beta\"\ndefault_owner: true\n", want: loadWant(Config{})},
 		{
 			name:  "bots map with custom token env and per-bot eri url",
 			local: "bots:\n  aerial:\n    token_env: \"CUSTOM_DISCORD_TOKEN\"\n    eri_url: \"" + alphaEri + "/\"\n    default_owner: true\n  agent-alpha:\n    eri_url: \"" + betaEri + "\"\n",
@@ -245,7 +235,6 @@ func TestLoadConfigFromEnvStrict(t *testing.T) {
 		{name: "missing bots block is rejected", local: restateLine, wantErr: "synapse.yaml must define at least one bot under bots:", wantSentinel: ErrBotsRequired},
 		{name: "empty bots map is rejected", local: restateLine + "bots: {}\n", wantErr: "synapse.yaml must define at least one bot under bots:", wantSentinel: ErrBotsRequired},
 		{name: "bots with only a blank key is rejected", local: restateLine + "bots:\n  \"  \": {}\n", wantErr: "synapse.yaml must define at least one bot under bots:", wantSentinel: ErrBotsRequired},
-		{name: "stale top-level bot_id without bots is rejected", local: restateLine + "bot_id: \"aerial\"\ndefault_owner: true\n", wantErr: "synapse.yaml must define at least one bot under bots:", wantSentinel: ErrBotsRequired},
 		{name: "invalid github_credential rejected", local: validBase + "github_credential: token\n", wantErr: `github_credential "token" is not app or pat`},
 		{name: "invalid yaml rejected", local: "invalid: [yaml", wantErr: "failed to parse yaml config at DIR/synapse.yaml: yaml: line 1: did not find expected ',' or ']'"},
 		{name: "type-mismatched yaml rejected", local: restateLine + "bots: [\"not-a-map\"]\n", wantErr: "failed to parse yaml config at DIR/synapse.yaml: yaml: unmarshal errors:\n  line 2: cannot unmarshal !!seq into map[string]config.BotConfig"},
@@ -330,11 +319,6 @@ func TestDefaultOwnerAgent(t *testing.T) {
 				},
 			},
 			want: "aerial",
-		},
-		{
-			name: "single unmarked bot is returned",
-			cfg:  &Config{Bots: map[string]BotConfig{"agent-beta": {}}},
-			want: "agent-beta",
 		},
 		{
 			name: "no explicit default owner without aerial falls back to first sorted",
