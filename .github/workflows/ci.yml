@@ -352,7 +352,7 @@ jobs:
       checks: write
     env:
       NEEDS_JSON: ${{ toJSON(needs) }}
-      ROBOREV_REQUIRED: ${{ github.repository == 'azylman/aerial' && github.event.pull_request.head.repo.full_name == github.repository }}
+      ROBOREV_REQUIRED: ${{ github.repository == 'azylman/aerial' && (github.actor == 'azylman' || github.actor == 'aerial-synapse[bot]' || github.actor == 'aerial-base-image-bot[bot]') && (github.event.pull_request.user.login == 'azylman' || github.event.pull_request.user.login == 'aerial-synapse[bot]' || github.event.pull_request.user.login == 'aerial-base-image-bot[bot]') && github.event.pull_request.head.repo.full_name == github.repository }} # zizmor: ignore[bot-conditions]
       HAS_BASE_IMAGES: ${{ needs.changes.outputs.has_base_images }}
       RUN_ZIZMOR: ${{ needs.changes.outputs.zizmor }}
     steps:
