@@ -175,7 +175,7 @@ jobs:
           eri_restate_svcs=()
           has_eri=0
           for svc in "${CHANGED_SVCS[@]}"; do
-            if [ "$svc" = "eri-restate" ] || [[ "$svc" == eri-restate-* ]]; then
+            if [[ "$svc" == eri-restate-* ]]; then
               eri_restate_svcs+=("$svc")
             elif [ "$svc" = "eri" ]; then
               has_eri=1
