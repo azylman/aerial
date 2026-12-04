@@ -33,14 +33,14 @@ permissions: {}
 
 concurrency:
   group: base-images-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: false
 
 jobs:
   changes:
     name: Detect Changed Base Images
     permissions:
       contents: read
-    runs-on: ${{ (github.repository == 'azylman/aerial' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'azylman/aerial')) && (github.event_name == 'pull_request' && fromJSON('["self-hosted","ci"]') || fromJSON('["self-hosted","deploy"]')) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.detect.outputs.matrix }}
       has_builds: ${{ steps.detect.outputs.has_builds }}
@@ -48,7 +48,6 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Select Changed Base Images
@@ -84,22 +83,6 @@ jobs:
             else
               SELECTED=("$INPUT_SERVICE")
             fi
-          else
-            git fetch origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null || true
-            CHANGED=$(git diff --name-only origin/main...HEAD 2>/dev/null || git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
-
-            if printf '%s\n' "$CHANGED" | grep -qx '.github/workflows/base-images.yml'; then
-              SELECTED=("${ALL_SERVICES[@]}")
-            else
-              if printf '%s\n' "$CHANGED" | grep -Eq '^images/base/eri-restate\.Dockerfile(\.dockerignore)?$'; then
-                SELECTED+=("${ERI_RESTATE_SERVICES[@]}")
-              fi
-              for svc in "${OTHER_SERVICES[@]}"; do
-                if printf '%s\n' "$CHANGED" | grep -Eq "^images/base/${svc}\.Dockerfile(\.dockerignore)?$"; then
-                  SELECTED+=("$svc")
-                fi
-              done
-            fi
           fi
 
           if [ "${#SELECTED[@]}" -eq 0 ]; then
@@ -118,7 +101,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    runs-on: ${{ (github.repository == 'azylman/aerial' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'azylman/aerial')) && (github.event_name == 'pull_request' && fromJSON('["self-hosted","ci"]') || fromJSON('["self-hosted","deploy"]')) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -129,16 +112,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Persistent Local Buildx Builder
-        if: runner.environment == 'self-hosted'
-        uses: $/.github/actions/setup-buildx-builder
-
-      - name: Set up Docker Buildx (Hosted Runner)
-        if: runner.environment != 'self-hosted'
+      - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Log in to GitHub Container Registry
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
@@ -185,21 +163,23 @@ jobs:
           fi
           if [ "$EVENT_NAME" = "schedule" ]; then
             ARGS+=(--pull --no-cache)
+          else
+            ARGS+=(--cache-from "type=gha,scope=base-${SERVICE}")
           fi
-          if [ "$EVENT_NAME" != "pull_request" ] && [ "$REF" = "refs/heads/main" ]; then
-            ARGS+=(--push)
+          if [ "$REF" = "refs/heads/main" ]; then
+            ARGS+=(--cache-to "type=gha,mode=max,scope=base-${SERVICE}" --push)
           fi
           docker "${ARGS[@]}" images/base
 
   bump-module-bazel:
     name: Bump MODULE.bazel Base Image Digests
     needs: [changes, build]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.result == 'success'
+    if: github.ref == 'refs/heads/main' && needs.build.result == 'success'
     environment: base-image-release
     permissions:
       contents: read
       packages: read
-    runs-on: [self-hosted, deploy]
+    runs-on: ubuntu-latest
     steps:
       - name: Mint Scoped GitHub App Token
         id: app-token
@@ -258,9 +238,14 @@ jobs:
               continue
             fi
             if printf '%s\n' "$BUILT_SERVICES" | grep -qx "$svc"; then
-              DIGEST=$(crane digest "${IMAGE}:${SHA}")
+              TAG="${SHA}"
             else
-              DIGEST=$(crane digest "${IMAGE}:latest")
+              TAG="latest"
+            fi
+            DIGEST=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{json .Manifest.Digest}}' | tr -d '"')
+            if ! printf '%s' "$DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+              echo "::error::Invalid digest for ${IMAGE}:${TAG}: '${DIGEST}'"
+              exit 1
             fi
             python3 - "$IMAGE" "$DIGEST" <<'PY'
           import re, sys
