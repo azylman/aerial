@@ -61,7 +61,8 @@ type PostgresStore struct {
 }
 
 // upsertCoverageSQL matches the retired collector: a 0% sample never lowers a recorded
-// percent nor clears an older last_executed_at.
+// percent nor clears an older last_executed_at. The WHERE guard skips no-op updates
+// on unchanged 0% rows and recently-updated unchanged >0% rows.
 const upsertCoverageSQL = `INSERT INTO production_code_coverage
     (service, file, function_name, coverage_percent, last_executed_at, first_seen_at, updated_at)
 SELECT $1, t.file, t.function_name, t.pct,
@@ -72,7 +73,13 @@ ON CONFLICT (service, file, function_name) DO UPDATE SET
         THEN excluded.coverage_percent ELSE production_code_coverage.coverage_percent END,
     last_executed_at = CASE WHEN excluded.coverage_percent > 0
         THEN now() ELSE production_code_coverage.last_executed_at END,
-    updated_at = now()`
+    updated_at = now()
+WHERE excluded.coverage_percent > 0
+  AND (
+    production_code_coverage.coverage_percent IS DISTINCT FROM excluded.coverage_percent
+    OR production_code_coverage.last_executed_at IS NULL
+    OR production_code_coverage.last_executed_at < now() - interval '1 hour'
+  )`
 
 // deleteAbsentSQL removes a service's rows for functions no longer present in its binaries.
 const deleteAbsentSQL = `DELETE FROM production_code_coverage p
