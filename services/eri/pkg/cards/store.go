@@ -340,7 +340,7 @@ func (s *SQLStore) UpsertStep(ctx context.Context, cardKey, stepKey string, req 
 	var rec CardRecord
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		var txErr error
-		rec, txErr = scanCardRow(tx.QueryRowContext(ctx, `SELECT `+cardColumns+` FROM discord_cards WHERE card_key = $1`, cardKey))
+		rec, txErr = scanCardRow(tx.QueryRowContext(ctx, `SELECT `+cardColumns+` FROM discord_cards WHERE card_key = $1 FOR NO KEY UPDATE`, cardKey))
 		if errors.Is(txErr, sql.ErrNoRows) {
 			return ErrCardNotFound
 		}
@@ -432,7 +432,7 @@ func (s *SQLStore) PatchStep(ctx context.Context, cardKey, stepKey string, req c
 	var rec CardRecord
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		var txErr error
-		rec, txErr = scanCardRow(tx.QueryRowContext(ctx, `SELECT `+cardColumns+` FROM discord_cards WHERE card_key = $1`, cardKey))
+		rec, txErr = scanCardRow(tx.QueryRowContext(ctx, `SELECT `+cardColumns+` FROM discord_cards WHERE card_key = $1 FOR NO KEY UPDATE`, cardKey))
 		if errors.Is(txErr, sql.ErrNoRows) {
 			return ErrCardNotFound
 		}
