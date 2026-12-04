@@ -186,23 +186,9 @@ func SanitizeContent(s string) string { return sanitizer.SanitizePromptTags(s) }
 // SanitizeAuthor cleans untrusted author strings.
 func SanitizeAuthor(name string) string { return sanitizer.SanitizeAuthor(name) }
 
-// ExtractReplyingToAuthor retrieves the author being replied to, checking structured fields first,
-// then falling back to legacy prompt envelope formats.
+// ExtractReplyingToAuthor retrieves the author being replied to from structured fields.
 func ExtractReplyingToAuthor(m db.Message) string {
-	if m.ReplyingToAuthor != "" {
-		return m.ReplyingToAuthor
-	}
-	if _, rest, ok := strings.Cut(m.Content, "- replying_to:"); ok {
-		if _, after, ok := strings.Cut(rest, "author:"); ok {
-			authRest := after
-			if before, _, ok := strings.Cut(authRest, "\n"); ok {
-				line := strings.TrimSpace(before)
-				line = strings.Trim(line, `"'`)
-				return line
-			}
-		}
-	}
-	return ""
+	return m.ReplyingToAuthor
 }
 
 func replaceMentionsInBody(bodyText string, m db.Message) string {

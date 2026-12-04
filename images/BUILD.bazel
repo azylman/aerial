@@ -298,24 +298,6 @@ pkg_tar(
     ],
 )
 
-aerial_go_image(
-    name = "eri-restate",
-    base = "@eri_restate_base",
-    bin_path = "/app/eri-restate",
-    binary = "//services/eri-restate/cmd/eri-restate:eri-restate",
-    exposed_ports = [
-        "4028/tcp",
-        "9080/tcp",
-    ],
-    extra_tars = [
-        ":eri_restate_aux_bins_layer",
-        ":eri_restate_scripts_layer",
-        ":eri_restate_community_skills_layer",
-    ],
-    user = "1000:1000",
-    workdir = "/app",
-)
-
 [
     aerial_go_image(
         name = "eri-restate-" + variant,
@@ -364,26 +346,6 @@ pkg_tar(
     mode = "0755",
 )
 
-oci_image(
-    name = "eval-runner",
-    base = ":eri-restate",
-    tars = [":eval_runner_bins_layer"],
-    user = "1000:1000",
-    workdir = "/workspace",
-)
-
-oci_load(
-    name = "load_eval-runner",
-    image = ":eval-runner",
-    repo_tags = ["ghcr.io/azylman/aerial-eval-runner:local"],
-)
-
-oci_push(
-    name = "push_eval-runner",
-    image = ":eval-runner",
-    repository = "ghcr.io/azylman/aerial-eval-runner",
-)
-
 [
     [
         oci_image(
@@ -421,25 +383,33 @@ pkg_tar(
     mode = "0755",
 )
 
-oci_image(
-    name = "rrsi-trial",
-    base = ":eri-restate",
-    tars = [":rrsi_trial_bins_layer"],
-    user = "1000:1000",
-    workdir = "/workspace",
-)
-
-oci_load(
-    name = "load_rrsi-trial",
-    image = ":rrsi-trial",
-    repo_tags = ["ghcr.io/azylman/aerial-rrsi-trial:local"],
-)
-
-oci_push(
-    name = "push_rrsi-trial",
-    image = ":rrsi-trial",
-    repository = "ghcr.io/azylman/aerial-rrsi-trial",
-)
+[
+    [
+        oci_image(
+            name = "rrsi-trial-" + engine,
+            base = ":eri-restate-" + engine,
+            tars = [":rrsi_trial_bins_layer"],
+            user = "1000:1000",
+            workdir = "/workspace",
+        ),
+        oci_load(
+            name = "load_rrsi-trial-" + engine,
+            image = ":rrsi-trial-" + engine,
+            repo_tags = ["ghcr.io/azylman/aerial-rrsi-trial-" + engine + ":local"],
+        ),
+        oci_push(
+            name = "push_rrsi-trial-" + engine,
+            image = ":rrsi-trial-" + engine,
+            repository = "ghcr.io/azylman/aerial-rrsi-trial-" + engine,
+        ),
+    ]
+    for engine in [
+        "agy",
+        "claude",
+        "codex",
+        "muse",
+    ]
+]
 
 # github-runner
 pkg_tar(
@@ -607,7 +577,6 @@ multirun(
         ":push_docket-mcp",
         ":push_egress-proxy",
         ":push_eri",
-        ":push_eri-restate",
         ":push_eri-restate-agy",
         ":push_eri-restate-agy-rust",
         ":push_eri-restate-claude",
@@ -617,7 +586,6 @@ multirun(
         ":push_eri-restate-muse",
         ":push_eri-restate-muse-rust",
         ":push_eval-launcher",
-        ":push_eval-runner",
         ":push_eval-runner-agy",
         ":push_eval-runner-claude",
         ":push_eval-runner-codex",
@@ -629,7 +597,10 @@ multirun(
         ":push_migrator",
         ":push_prospera",
         ":push_redact-pattern",
-        ":push_rrsi-trial",
+        ":push_rrsi-trial-agy",
+        ":push_rrsi-trial-claude",
+        ":push_rrsi-trial-codex",
+        ":push_rrsi-trial-muse",
         ":push_synapse",
         ":push_transcripts",
         ":push_vanadis",
@@ -650,7 +621,6 @@ multirun(
         ":load_docket-mcp",
         ":load_egress-proxy",
         ":load_eri",
-        ":load_eri-restate",
         ":load_eri-restate-agy",
         ":load_eri-restate-agy-rust",
         ":load_eri-restate-claude",
@@ -660,7 +630,6 @@ multirun(
         ":load_eri-restate-muse",
         ":load_eri-restate-muse-rust",
         ":load_eval-launcher",
-        ":load_eval-runner",
         ":load_eval-runner-agy",
         ":load_eval-runner-claude",
         ":load_eval-runner-codex",
@@ -672,7 +641,10 @@ multirun(
         ":load_migrator",
         ":load_prospera",
         ":load_redact-pattern",
-        ":load_rrsi-trial",
+        ":load_rrsi-trial-agy",
+        ":load_rrsi-trial-claude",
+        ":load_rrsi-trial-codex",
+        ":load_rrsi-trial-muse",
         ":load_synapse",
         ":load_transcripts",
         ":load_vanadis",

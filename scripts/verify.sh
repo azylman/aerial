@@ -26,7 +26,7 @@ if command -v gazelle >/dev/null 2>&1; then gazelle -mode=diff; else bazel run /
 "$REPO_ROOT/scripts/sync-go-deadcode-targets.sh" --check
 bazel run //scripts/code-health -- -root "$REPO_ROOT" -baseline "$REPO_ROOT/.code-health-baseline.json"
 bazel test --keep_going --test_tag_filters=go-lint //...
-rm -rf bazel-testlogs && cov_rc=0
+rm -rf "$(bazel info bazel-testlogs)" bazel-testlogs && cov_rc=0
 cov_tag_filters="-go-lint"
 [ -x /usr/bin/google-chrome ] || cov_tag_filters="${cov_tag_filters},-requires-chrome"
 bazel coverage --combined_report=lcov --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals|rrsi)[/:]" --test_tag_filters="$cov_tag_filters" //... || cov_rc=1
