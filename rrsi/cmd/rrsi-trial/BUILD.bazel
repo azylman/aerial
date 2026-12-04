@@ -1,0 +1,28 @@
+load("@rules_go//go:def.bzl", "go_binary")
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "rrsi-trial_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/rrsi/cmd/rrsi-trial",
+    visibility = ["//visibility:private"],
+    deps = ["//rrsi/pkg/sandbox"],
+)
+
+go_binary(
+    name = "rrsi-trial",
+    embed = [":rrsi-trial_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "rrsi-trial_test",
+    srcs = ["main_test.go"],
+    embed = [":rrsi-trial_lib"],
+    deps = [
+        "//rrsi/pkg/sandbox",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)
