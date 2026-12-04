@@ -36,9 +36,9 @@ func NewClient(cfg config.RestateConfig, httpClient *http.Client) *Client {
 }
 
 // BuildRouterServiceName returns the single shared Restate BuildRouter
-// service name, owned by the configured (default) agent's vanadis-restate.
-func (c *Client) BuildRouterServiceName() string {
-	return buildplan.BuildRouterServiceName(c.cfg.AgentName)
+// service name served by vanadis-restate.
+func (*Client) BuildRouterServiceName() string {
+	return buildplan.BuildRouterServiceName()
 }
 
 // IngressURL returns the configured Restate ingress base URL, or "" when

@@ -109,7 +109,7 @@ func dispatchIdempotencyKey(msg pubsub.Message, ev pubsub.DispatchOutcomeEvent) 
 }
 
 func sendRestateIngress[T any](ctx context.Context, b *NATSBridge, handler, idempotencyKey string, payload T, msg pubsub.Message) error {
-	svc := buildplan.BuildRouterServiceName(b.cfg.AgentName)
+	svc := buildplan.BuildRouterServiceName()
 	targetURL := b.cfg.RestateIngressURL + "/" + svc + "/" + handler + "/send"
 	var opts []ingress.SendOption
 	if key := strings.TrimSpace(idempotencyKey); key != "" {

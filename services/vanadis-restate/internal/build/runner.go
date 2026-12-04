@@ -71,6 +71,6 @@ func (c *crossBuildReconciles) list() []store.SweptChunk {
 // one-way to each build's own runner.
 func sendCrossBuildReconciles(rt objectRuntime, targets []store.SweptChunk) {
 	for _, target := range targets {
-		rt.SendCrossBuildDeploySuccess(buildplan.BuildServiceName(""), target.BuildID, target.ChunkID)
+		rt.SendCrossBuildDeploySuccess(buildplan.BuildServiceName(), target.BuildID, target.ChunkID)
 	}
 }

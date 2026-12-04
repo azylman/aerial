@@ -36,35 +36,35 @@ type restateBuildObjectInvoker struct {
 
 func (r restateBuildObjectInvoker) RoutePREvent(ctx context.Context, buildID string, ev prwire.PRLifecycleEvent) error {
 	_ = ctx
-	_ = restate.ObjectSend(r.ctx, buildplan.BuildServiceName(""), buildID, "OnPREvent").Send(ev)
+	_ = restate.ObjectSend(r.ctx, buildplan.BuildServiceName(), buildID, "OnPREvent").Send(ev)
 	return nil
 }
 
 func (r restateBuildObjectInvoker) RouteDispatchOutcome(ctx context.Context, buildID string, ev pubsub.DispatchOutcomeEvent) error {
 	_ = ctx
-	_ = restate.ObjectSend(r.ctx, buildplan.BuildServiceName(""), buildID, "OnDispatchOutcome").Send(ev)
+	_ = restate.ObjectSend(r.ctx, buildplan.BuildServiceName(), buildID, "OnDispatchOutcome").Send(ev)
 	return nil
 }
 
 func (r restateBuildObjectInvoker) RouteAttachPR(ctx context.Context, buildID string, req store.AttachChunkPRRequest) (model.AttachChunkPRResponse, error) {
 	_ = ctx
-	return restate.Object[model.AttachChunkPRResponse](r.ctx, buildplan.BuildServiceName(""), buildID, "AttachPR").Request(req)
+	return restate.Object[model.AttachChunkPRResponse](r.ctx, buildplan.BuildServiceName(), buildID, "AttachPR").Request(req)
 }
 
 func (r restateBuildObjectInvoker) RouteFailChunk(ctx context.Context, buildID string, req model.FailChunkRequest) (model.FailChunkResponse, error) {
 	_ = ctx
-	return restate.Object[model.FailChunkResponse](r.ctx, buildplan.BuildServiceName(""), buildID, "FailChunk").Request(req)
+	return restate.Object[model.FailChunkResponse](r.ctx, buildplan.BuildServiceName(), buildID, "FailChunk").Request(req)
 }
 
 func (r restateBuildObjectInvoker) RouteReconcile(ctx context.Context, buildID string, req build.ReconcileBuildRequest) error {
 	_ = ctx
-	_ = restate.ObjectSend(r.ctx, buildplan.BuildServiceName(""), buildID, "Reconcile").Send(req)
+	_ = restate.ObjectSend(r.ctx, buildplan.BuildServiceName(), buildID, "Reconcile").Send(req)
 	return nil
 }
 
 func (r restateBuildObjectInvoker) RouteSteerChunk(ctx context.Context, buildID string, req store.SteerChunkRequest) (store.SteerChunkResult, error) {
 	_ = ctx
-	return restate.Object[store.SteerChunkResult](r.ctx, buildplan.BuildServiceName(""), buildID, "SteerChunk").Request(req)
+	return restate.Object[store.SteerChunkResult](r.ctx, buildplan.BuildServiceName(), buildID, "SteerChunk").Request(req)
 }
 
 // BuildRouterService resolves non-build-keyed requests and delegates them to the authoritative Build object.
@@ -96,12 +96,9 @@ func NewBuildRouterServiceWithAgent(st store.VanadisStore, agentName string, inv
 	return s
 }
 
-// ServiceName returns the Restate service name.
-func (s *BuildRouterService) ServiceName() string {
-	if s == nil {
-		return buildplan.BuildRouterServiceName("")
-	}
-	return buildplan.BuildRouterServiceName(s.agentName)
+// ServiceName returns the canonical Restate service name.
+func (*BuildRouterService) ServiceName() string {
+	return buildplan.BuildRouterServiceName()
 }
 
 func (s *BuildRouterService) getInvoker(ctx restate.Context) BuildObjectInvoker {

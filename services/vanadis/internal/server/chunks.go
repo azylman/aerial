@@ -216,7 +216,7 @@ func (s *VanadisServer) steerChunk(w http.ResponseWriter, r *http.Request, build
 		ChunkRef: cleanChunkRef,
 		Prompt:   cleanPrompt,
 	}
-	res, err := restate.CallObject[model.SteerChunkRequest, model.SteerChunkResult](r.Context(), s.restateClient(), buildplan.BuildServiceName(build.Agent), build.ID, "SteerChunk", steerReq)
+	res, err := restate.CallObject[model.SteerChunkRequest, model.SteerChunkResult](r.Context(), s.restateClient(), buildplan.BuildServiceName(), build.ID, "SteerChunk", steerReq)
 	if err != nil {
 		writeStoreErr(r.Context(), w, err)
 		return

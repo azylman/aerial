@@ -269,23 +269,17 @@ func SubjectTranscriptsStepsForAgent(agent, sessionID string) string {
 }
 
 // ParseTranscriptsStepsSubject extracts the agent and session ID from an aerial transcripts steps subject.
-// It handles 5-token "aerial.transcripts.steps.<agent>.<session_id>" (returning agent, sessionID, true)
-// and legacy 4-token "aerial.transcripts.steps.<session_id>" (returning "", sessionID, true).
+// It handles only the 5-token "aerial.transcripts.steps.<agent>.<session_id>" form produced by
+// SubjectTranscriptsStepsForAgent; anything else returns ok=false.
 func ParseTranscriptsStepsSubject(subject string) (agent, sessionID string, ok bool) {
 	tokens := strings.Split(subject, ".")
-	if len(tokens) < 4 || len(tokens) > 5 || tokens[0] != "aerial" || tokens[1] != "transcripts" || tokens[2] != "steps" {
+	if len(tokens) != 5 || tokens[0] != "aerial" || tokens[1] != "transcripts" || tokens[2] != "steps" {
 		return "", "", false
 	}
-	if len(tokens) == 5 {
-		if tokens[3] == "" || tokens[4] == "" {
-			return "", "", false
-		}
-		return tokens[3], tokens[4], true
-	}
-	if tokens[3] == "" {
+	if tokens[3] == "" || tokens[4] == "" {
 		return "", "", false
 	}
-	return "", tokens[3], true
+	return tokens[3], tokens[4], true
 }
 
 // NakBackoff returns the redelivery delay for a message that failed on its

@@ -29,7 +29,6 @@ type PoolConfig struct {
 	AgyBin, Model, DefaultModel, Cwd, GeminiHomeDir, Timezone     string
 	Stack                                                         string
 	Logger                                                        *slog.Logger
-	TargetModels                                                  map[string]string // Deprecated: pools are now model-bound. Ignored.
 	Env, ExtraEnv, PrewarmedTargets                               []string
 	MaxIdle, TargetLockTimeout, HandshakeTimeout                  time.Duration
 	TranscriptRescuer                                             func(ctx context.Context, convID string, since time.Time) string
