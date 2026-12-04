@@ -87,12 +87,8 @@ func (p *Provisioner) EnsureEngineHome(runtimeHome string) error {
 }
 
 var (
-	getEuid          = os.Geteuid
-	chownPath        = os.Lchown
-	chmodPath        = os.Chmod
 	statOptSkills    = os.Stat
 	statAgentsSkills = os.Stat
-	rootHomeDir      = "/root"
 )
 
 // New creates a Provisioner targeting the given homeDir and dataDir.
@@ -365,9 +361,6 @@ func writeCodexAuthAtomic(dstPath string, data []byte) error {
 	if err := tmpFile.Close(); err != nil {
 		return oops.In(errDomain).Wrapf(err, "close temp codex auth")
 	}
-	if getEuid() == 0 {
-		ignore(chownPath(tmpPath, 1000, 1000))
-	}
 	if err := os.Rename(tmpPath, dstPath); err != nil {
 		return oops.In(errDomain).Wrapf(err, "rename promoted codex auth to %s", dstPath)
 	}
@@ -591,7 +584,6 @@ func (p *Provisioner) Sync(ctx context.Context, cfg *config.Config) error {
 	}
 
 	p.pruneAgyLogDirs()
-	p.chownProvisionedPaths()
 
 	return nil
 }
@@ -627,81 +619,6 @@ func (p *Provisioner) pruneAgyLogDirs() {
 	}
 }
 
-func chownTree(root string) {
-	ignore(filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err == nil && info != nil && info.Mode()&os.ModeSymlink == 0 {
-			ignore(chownPath(path, 1000, 1000))
-		}
-		return nil
-	}))
-}
-
-func (p *Provisioner) chownProvisionedPaths() {
-	if getEuid() != 0 {
-		return
-	}
-	if p.homeDir == rootHomeDir {
-		ignore(chmodPath(rootHomeDir, 0o755))
-	}
-	chownTree(filepath.Join(p.homeDir, ".gemini"))
-	chownTree(filepath.Join(p.homeDir, ".claude"))
-	chownTree(filepath.Join(p.homeDir, ".codex"))
-	ignore(chownPath(filepath.Join(p.homeDir, ".config"), 1000, 1000))
-	chownTree(filepath.Join(p.homeDir, ".config", "muse"))
-	ignore(chownPath(filepath.Join(p.homeDir, ".local"), 1000, 1000))
-	ignore(chownPath(filepath.Join(p.homeDir, ".local", "share"), 1000, 1000))
-	chownTree(filepath.Join(p.homeDir, ".local", "share", "muse"))
-
-	for _, target := range allRuntimeTargets {
-		rtHome := p.runtimeHomeDir(target)
-		ignore(chownPath(rtHome, 1000, 1000))
-		base := filepath.Join(rtHome, ".gemini")
-		ignore(chownPath(base, 1000, 1000))
-		for _, sub := range []string{"rules", "config", "brain", "conversations"} {
-			chownTree(filepath.Join(base, sub))
-		}
-		cliDir := filepath.Join(base, "antigravity-cli")
-		ignore(chownPath(cliDir, 1000, 1000))
-		if entries, err := os.ReadDir(cliDir); err == nil {
-			for _, entry := range entries {
-				if entry.Type()&os.ModeSymlink == 0 {
-					ignore(chownPath(filepath.Join(cliDir, entry.Name()), 1000, 1000))
-				}
-			}
-		}
-		rtClaude := filepath.Join(rtHome, ".claude")
-		ignore(chownPath(rtClaude, 1000, 1000))
-		chownTree(rtClaude)
-		rtCodex := filepath.Join(rtHome, ".codex")
-		ignore(chownPath(rtCodex, 1000, 1000))
-		chownTree(rtCodex)
-		ignore(chownPath(filepath.Join(rtHome, ".config"), 1000, 1000))
-		rtMuseConfig := filepath.Join(rtHome, ".config", "muse")
-		ignore(chownPath(rtMuseConfig, 1000, 1000))
-		chownTree(rtMuseConfig)
-		ignore(chownPath(filepath.Join(rtHome, ".local"), 1000, 1000))
-		ignore(chownPath(filepath.Join(rtHome, ".local", "share"), 1000, 1000))
-		rtMuseShare := filepath.Join(rtHome, ".local", "share", "muse")
-		ignore(chownPath(rtMuseShare, 1000, 1000))
-		chownTree(rtMuseShare)
-	}
-	if p.dataDir != "" {
-		ignore(chownPath(p.dataDir, 1000, 1000))
-		ignore(chownPath(filepath.Join(p.dataDir, "runtimes"), 1000, 1000))
-		for _, dir := range []string{
-			filepath.Join(p.dataDir, "brain"),
-			filepath.Join(p.dataDir, "conversations"),
-			filepath.Join(p.dataDir, "claude"),
-			filepath.Join(p.dataDir, "codex"),
-			filepath.Join(p.dataDir, "codex-auth"),
-			filepath.Join(p.dataDir, "muse"),
-			filepath.Join(p.dataDir, "voice-sessions"),
-		} {
-			chownTree(dir)
-		}
-	}
-}
-
 func (*Provisioner) writeAtomic(targetPath, content string) error {
 	dir := filepath.Dir(targetPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -723,9 +640,6 @@ func (*Provisioner) writeAtomic(targetPath, content string) error {
 	}
 	if err := f.Close(); err != nil {
 		return err
-	}
-	if getEuid() == 0 {
-		ignore(chownPath(tmpName, 1000, 1000))
 	}
 
 	if err := os.Rename(tmpName, targetPath); err != nil {

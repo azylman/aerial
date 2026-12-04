@@ -419,7 +419,7 @@ func (d *StreamingDaemon) syncTurnEnvFile(turnCtx *TurnContext) error {
 		return oops.In(errDomain).Wrapf(err, "failed creating turn env directory")
 	}
 	saTokenDest := filepath.Join(filepath.Dir(turnEnvFile), "sa-token")
-	syncedTokenPath, syncErr := session.SyncTurnSATokenFile(os.Getenv("AERIAL_K8S_SA_TOKEN_SRC"), saTokenDest, getEuid(), os.Chown)
+	syncedTokenPath, syncErr := session.SyncTurnSATokenFile(os.Getenv("AERIAL_K8S_SA_TOKEN_SRC"), saTokenDest)
 	if syncErr != nil {
 		log.Printf("[StreamingDaemon] Warning: failed syncing SA token file %q: %v", saTokenDest, syncErr)
 	}
@@ -427,7 +427,7 @@ func (d *StreamingDaemon) syncTurnEnvFile(turnCtx *TurnContext) error {
 	if err := os.WriteFile(turnEnvFile, []byte(content), 0o644); err != nil {
 		return oops.In(errDomain).Wrapf(err, "failed writing turn env file")
 	}
-	return os.Chmod(turnEnvFile, 0o644)
+	return nil
 }
 
 // Send hands prompt to the daemon as a new turn. The turn's context travels in turnCtx.Ctx (set

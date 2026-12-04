@@ -555,8 +555,6 @@ func runTurnEnvFileCase(t *testing.T, wantTokenEnv string) {
 	t.Helper()
 	tempDir := t.TempDir()
 	envFile := filepath.Join(tempDir, "turn_env", "test-daemon.sh")
-	require.NoError(t, os.MkdirAll(filepath.Dir(envFile), 0o755), "failed creating turn_env dir")
-	require.NoError(t, os.WriteFile(envFile, []byte("legacy\n"), 0o600), "failed pre-seeding 0600 turn env file")
 
 	cfg := DaemonConfig{
 		SessionID:   "00000000-0000-0000-0000-000000000305",

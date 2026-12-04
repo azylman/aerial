@@ -509,7 +509,7 @@ func (p *UnifiedProcessPool) buildDaemonConfig(targetKey, trimmedSess string, in
 		}
 		turnEnvFile = filepath.Join(turnEnvDir, SanitizeDaemonTargetKey(targetKey)+".sh")
 		saTokenDest := filepath.Join(turnEnvDir, "sa-token")
-		syncedTokenPath, syncErr := session.SyncTurnSATokenFile(os.Getenv("AERIAL_K8S_SA_TOKEN_SRC"), saTokenDest, getEuid(), os.Chown)
+		syncedTokenPath, syncErr := session.SyncTurnSATokenFile(os.Getenv("AERIAL_K8S_SA_TOKEN_SRC"), saTokenDest)
 		if syncErr != nil {
 			log.Printf("[UnifiedProcessPool] Warning: failed syncing SA token file %q: %v", saTokenDest, syncErr)
 		}

@@ -14,26 +14,12 @@ import (
 )
 
 func TestRunnerPosix_ProcessGroupAndSignalHelpers(t *testing.T) {
-	origGetEuid := getEuid
-	defer func() { getEuid = origGetEuid }()
-
-	getEuid = func() int { return 1000 }
+	t.Parallel()
 	cmdPgid := &exec.Cmd{}
 	configureSysProcAttr(cmdPgid)
-	if assert.NotNil(t, cmdPgid.SysProcAttr) {
-		assert.True(t, cmdPgid.SysProcAttr.Setpgid, "expected SysProcAttr.Setpgid=true for non-root")
-		assert.Nil(t, cmdPgid.SysProcAttr.Credential, "expected nil Credential for non-root")
-	}
-
-	getEuid = func() int { return 0 }
-	cmdRoot := &exec.Cmd{}
-	configureSysProcAttr(cmdRoot)
-	require.NotNil(t, cmdRoot.SysProcAttr)
-	assert.True(t, cmdRoot.SysProcAttr.Setpgid, "expected SysProcAttr.Setpgid=true")
-	if assert.NotNil(t, cmdRoot.SysProcAttr.Credential, "expected Credential for root") {
-		assert.Equal(t, uint32(agyUnprivilegedUID), cmdRoot.SysProcAttr.Credential.Uid, "Credential UID for root")
-		assert.Equal(t, uint32(agyUnprivilegedGID), cmdRoot.SysProcAttr.Credential.Gid, "Credential GID for root")
-	}
+	require.NotNil(t, cmdPgid.SysProcAttr)
+	assert.True(t, cmdPgid.SysProcAttr.Setpgid, "expected SysProcAttr.Setpgid=true")
+	assert.Nil(t, cmdPgid.SysProcAttr.Credential, "expected nil Credential")
 
 	assert.False(t, isIgnorableKillError(nil), "isIgnorableKillError(nil)")
 	assert.True(t, isIgnorableKillError(os.ErrProcessDone), "isIgnorableKillError(os.ErrProcessDone)")
