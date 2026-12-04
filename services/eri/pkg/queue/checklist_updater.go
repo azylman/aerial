@@ -357,39 +357,56 @@ func allChecklistItemsCompleted(items []ChecklistItem) bool {
 	return true
 }
 
-func checklistRowStage(status ChecklistStatus) progresscard.Stage {
+func checklistRowStage(status ChecklistStatus, finalized bool, outcome ChecklistOutcome) progresscard.Stage {
 	switch status {
 	case ChecklistStatusCompleted:
 		return progresscard.StageDone
 	case ChecklistStatusInProgress:
+		if finalized {
+			if outcome == ChecklistOutcomeError {
+				return progresscard.StageFailed
+			}
+			return progresscard.StagePending
+		}
 		return progresscard.StageInProgress
 	default:
 		return progresscard.StagePending
 	}
 }
 
-func checklistWireStage(status ChecklistStatus) string {
+func checklistWireStage(status ChecklistStatus, finalized bool, outcome ChecklistOutcome) string {
 	switch status {
 	case ChecklistStatusCompleted:
 		return cardwire.CardStageDone
 	case ChecklistStatusInProgress:
+		if finalized {
+			if outcome == ChecklistOutcomeError {
+				return cardwire.CardStageFailed
+			}
+			return cardwire.CardStagePending
+		}
 		return cardwire.CardStageInProgress
 	default:
 		return cardwire.CardStagePending
 	}
 }
 
-func checklistItemsToProgressSteps(items []ChecklistItem) []progresscard.Step {
+func checklistItemsToProgressSteps(items []ChecklistItem, finalized bool, outcome ChecklistOutcome, finalizedAt time.Time) []progresscard.Step {
 	if len(items) == 0 {
 		return nil
 	}
 	steps := make([]progresscard.Step, 0, len(items))
 	for _, item := range items {
+		stage := checklistRowStage(item.Status, finalized, outcome)
+		completedAt := item.CompletedAt
+		if stage == progresscard.StageFailed && completedAt.IsZero() {
+			completedAt = finalizedAt
+		}
 		steps = append(steps, progresscard.Step{
-			Stage:       checklistRowStage(item.Status),
+			Stage:       stage,
 			Label:       capChecklistRunes(delivery.RedactOutbound(item.Subject), MaxChecklistStepRunes),
 			StartedAt:   item.StartedAt,
-			CompletedAt: item.CompletedAt,
+			CompletedAt: completedAt,
 		})
 	}
 	return steps
@@ -408,6 +425,41 @@ func activeChecklistStepIndex(items []ChecklistItem) int {
 	return targetIdx
 }
 
+func checklistItemsToWireSteps(items []ChecklistItem, finalized bool, outcome ChecklistOutcome, finalizedAt time.Time, activeIdx int, proseLine, toolLine string) []cardwire.UpsertCardStep {
+	steps := make([]cardwire.UpsertCardStep, 0, len(items))
+	for i, item := range items {
+		stage := checklistWireStage(item.Status, finalized, outcome)
+		var startedAt, itemCompletedAt *time.Time
+		if !item.StartedAt.IsZero() {
+			t := item.StartedAt
+			startedAt = &t
+		}
+		if !item.CompletedAt.IsZero() {
+			t := item.CompletedAt
+			itemCompletedAt = &t
+		} else if stage == cardwire.CardStageFailed && !finalizedAt.IsZero() {
+			t := finalizedAt
+			itemCompletedAt = &t
+		}
+		step := cardwire.UpsertCardStep{
+			StepKey:     fmt.Sprintf("prep:%d", i),
+			Position:    i,
+			Stage:       stage,
+			Label:       capChecklistRunes(delivery.RedactOutbound(item.Subject), MaxChecklistStepRunes),
+			StartedAt:   startedAt,
+			CompletedAt: itemCompletedAt,
+		}
+		if i == activeIdx && (proseLine != "" || toolLine != "") {
+			step.ProseLine = proseLine
+			step.ToolLine = toolLine
+		} else {
+			step.ClearLines = true
+		}
+		steps = append(steps, step)
+	}
+	return steps
+}
+
 func (u *ChecklistUpdater) buildUpsertCardRequestLocked(replaceSteps bool) cardwire.UpsertCardRequest {
 	doneCount := 0
 	for _, item := range u.items {
@@ -424,33 +476,18 @@ func (u *ChecklistUpdater) buildUpsertCardRequestLocked(replaceSteps bool) cardw
 	}
 	activeIdx := activeChecklistStepIndex(u.items)
 
-	steps := make([]cardwire.UpsertCardStep, 0, len(u.items))
-	for i, item := range u.items {
-		var startedAt, completedAt *time.Time
-		if !item.StartedAt.IsZero() {
-			t := item.StartedAt
-			startedAt = &t
+	now := time.Now()
+	var finalizedAt time.Time
+	var completedAt *time.Time
+	if u.finalized {
+		finalizedAt = u.completedAt
+		if finalizedAt.IsZero() {
+			finalizedAt = now
 		}
-		if !item.CompletedAt.IsZero() {
-			t := item.CompletedAt
-			completedAt = &t
-		}
-		step := cardwire.UpsertCardStep{
-			StepKey:     fmt.Sprintf("prep:%d", i),
-			Position:    i,
-			Stage:       checklistWireStage(item.Status),
-			Label:       capChecklistRunes(delivery.RedactOutbound(item.Subject), MaxChecklistStepRunes),
-			StartedAt:   startedAt,
-			CompletedAt: completedAt,
-		}
-		if i == activeIdx && (proseLine != "" || toolLine != "") {
-			step.ProseLine = proseLine
-			step.ToolLine = toolLine
-		} else {
-			step.ClearLines = true
-		}
-		steps = append(steps, step)
+		completedAt = &finalizedAt
 	}
+
+	steps := checklistItemsToWireSteps(u.items, u.finalized, u.outcome, finalizedAt, activeIdx, proseLine, toolLine)
 
 	customTitle := capChecklistRunes(strings.Join(strings.Fields(delivery.RedactOutbound(u.title)), " "), MaxChecklistTitleRunes)
 	title := "Working..."
@@ -472,18 +509,9 @@ func (u *ChecklistUpdater) buildUpsertCardRequestLocked(replaceSteps bool) cardw
 		title = customTitle
 	}
 
-	now := time.Now()
 	started := u.startedAt
 	if started.IsZero() {
 		started = now
-	}
-	var completedAt *time.Time
-	if u.finalized {
-		c := u.completedAt
-		if c.IsZero() {
-			c = now
-		}
-		completedAt = &c
 	}
 
 	return cardwire.UpsertCardRequest{
@@ -926,13 +954,17 @@ func (u *ChecklistUpdater) buildSyncSnapshotLocked(finished bool) ChecklistSyncS
 	for _, item := range u.items {
 		items = append(items, item.Subject)
 	}
+	completedAt := u.completedAt
+	if u.finalized && completedAt.IsZero() {
+		completedAt = time.Now()
+	}
 	return ChecklistSyncSnapshot{
 		CardKey:   u.cardKey,
 		ChannelID: u.channelID,
 		Title:     u.title,
 		MessageID: u.messageID,
 		Items:     items,
-		Steps:     checklistItemsToProgressSteps(u.items),
+		Steps:     checklistItemsToProgressSteps(u.items, u.finalized, u.outcome, completedAt),
 		StartedAt: u.startedAt,
 		Finished:  finished,
 	}

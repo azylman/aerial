@@ -567,6 +567,122 @@ func TestWorkerPool_FinalizeChecklistError(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "## Prep", last.Header)
 	assert.Equal(t, "aerial", last.Agent)
+	assert.Equal(t, progresscard.ColorError, last.AccentColor)
+	require.Len(t, last.Steps, 2)
+	assert.Equal(t, cardwire.CardStageFailed, last.Steps[0].Stage)
+	assert.NotNil(t, last.Steps[0].CompletedAt)
+	assert.Equal(t, cardwire.CardStagePending, last.Steps[1].Stage)
+	assert.Nil(t, last.Steps[1].CompletedAt)
+}
+
+func TestChecklistUpdater_FlushAndStop_InProgressTransition(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		outcome       ChecklistOutcome
+		wantColor     int
+		wantWireStage string
+		wantSyncStage progresscard.Stage
+		wantCompleted bool
+	}{
+		{
+			name:          "completed outcome demotes in-progress to pending",
+			outcome:       ChecklistOutcomeCompleted,
+			wantColor:     progresscard.ColorWarning,
+			wantWireStage: cardwire.CardStagePending,
+			wantSyncStage: progresscard.StagePending,
+			wantCompleted: false,
+		},
+		{
+			name:          "error outcome transitions in-progress to failed",
+			outcome:       ChecklistOutcomeError,
+			wantColor:     progresscard.ColorError,
+			wantWireStage: cardwire.CardStageFailed,
+			wantSyncStage: progresscard.StageFailed,
+			wantCompleted: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := newFakeCardClient()
+			var syncMu sync.Mutex
+			var lastSync ChecklistSyncSnapshot
+			u := NewChecklistUpdater("chan-finalize-transition", nil,
+				WithChecklistCardClient(client),
+				WithChecklistCardKey("turn:t-finalize"),
+				WithChecklistOnSync(func(s ChecklistSyncSnapshot) {
+					syncMu.Lock()
+					lastSync = s
+					syncMu.Unlock()
+				}),
+			)
+
+			_, err := u.Apply(ChecklistInput{
+				Title: "Mixed steps",
+				Steps: []string{"Done step", "Active step", "Pending step"},
+				Done:  []int{1},
+				Start: 2,
+			})
+			require.NoError(t, err)
+
+			u.FlushAndStop(tc.outcome)
+
+			finalReq, ok := client.lastUpsert()
+			require.True(t, ok)
+			assert.Equal(t, tc.wantColor, finalReq.AccentColor)
+			require.Len(t, finalReq.Steps, 3)
+			assert.Equal(t, cardwire.CardStageDone, finalReq.Steps[0].Stage)
+			assert.NotNil(t, finalReq.Steps[0].CompletedAt)
+			assert.Equal(t, tc.wantWireStage, finalReq.Steps[1].Stage)
+			if tc.wantCompleted {
+				assert.NotNil(t, finalReq.Steps[1].CompletedAt)
+			} else {
+				assert.Nil(t, finalReq.Steps[1].CompletedAt)
+			}
+			assert.Equal(t, cardwire.CardStagePending, finalReq.Steps[2].Stage)
+			assert.Nil(t, finalReq.Steps[2].CompletedAt)
+
+			syncMu.Lock()
+			snap := lastSync
+			syncMu.Unlock()
+			assert.True(t, snap.Finished)
+			require.Len(t, snap.Steps, 3)
+			assert.Equal(t, progresscard.StageDone, snap.Steps[0].Stage)
+			assert.False(t, snap.Steps[0].CompletedAt.IsZero())
+			assert.Equal(t, tc.wantSyncStage, snap.Steps[1].Stage)
+			assert.Equal(t, tc.wantCompleted, !snap.Steps[1].CompletedAt.IsZero())
+			assert.Equal(t, progresscard.StagePending, snap.Steps[2].Stage)
+			assert.True(t, snap.Steps[2].CompletedAt.IsZero())
+		})
+	}
+}
+
+func TestChecklistUpdater_StopWithoutFinalize_PreservesInProgress(t *testing.T) {
+	t.Parallel()
+
+	client := newFakeCardClient()
+	u := NewChecklistUpdater("chan-pause", nil,
+		WithChecklistCardClient(client),
+		WithChecklistCardKey("turn:t-pause"),
+	)
+	_, err := u.Apply(ChecklistInput{
+		Title: "Paused",
+		Steps: []string{"Done step", "Active step", "Pending step"},
+		Done:  []int{1},
+		Start: 2,
+	})
+	require.NoError(t, err)
+
+	snap := u.StopWithoutFinalize()
+	require.NotNil(t, snap)
+	require.Len(t, snap.Items, 3)
+	assert.Equal(t, ChecklistStatusCompleted, snap.Items[0].Status)
+	assert.Equal(t, ChecklistStatusInProgress, snap.Items[1].Status)
+	assert.Equal(t, ChecklistStatusPending, snap.Items[2].Status)
 }
 
 func TestChecklistUpdater_OutcomesAndPoolSyncOptions(t *testing.T) {
