@@ -178,8 +178,14 @@ func EnablePRAutoMerge(ctx context.Context, client *http.Client, apiURL, token, 
 		return err
 	}
 	defer resp.Body.Close()
+	if forbiddenErr := classifyForbidden(ctx, resp, "/graphql"); forbiddenErr != nil {
+		return forbiddenErr
+	}
 	if resp.StatusCode >= http.StatusBadRequest {
-		return oops.In(errDomain).Errorf("enable auto-merge returned HTTP status %d", resp.StatusCode)
+		return &StatusError{
+			StatusCode: resp.StatusCode,
+			Message:    fmt.Sprintf("enable auto-merge returned HTTP status %d", resp.StatusCode),
+		}
 	}
 	var res struct {
 		Errors []struct {
@@ -187,7 +193,10 @@ func EnablePRAutoMerge(ctx context.Context, client *http.Client, apiURL, token, 
 		} `json:"errors"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&res); err == nil && len(res.Errors) > 0 {
-		return oops.In(errDomain).Errorf("enable auto-merge GraphQL error: %s", res.Errors[0].Message)
+		return &StatusError{
+			StatusCode: http.StatusUnprocessableEntity,
+			Message:    "enable auto-merge GraphQL error: " + res.Errors[0].Message,
+		}
 	}
 	return nil
 }

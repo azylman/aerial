@@ -194,6 +194,9 @@ const (
 	// phaseMerge is a merge event (MergeDisposition): a live merge SHA on
 	// a non-terminal PR applies whatever head it carries.
 	phaseMerge
+	// phaseReopen is a pull_request reopened event (ReopenDisposition): a
+	// closed-unmerged PR may reopen even when the webhook carries ReopenEpoch 0.
+	phaseReopen
 )
 
 func (s *PRObjectService) mutatePREvent(ctx restate.ObjectContext, ev PREvent, mutate func(*PRState)) error {
@@ -269,6 +272,8 @@ func dispositionFor(st *PRState, ev PREvent, phase eventPhase) EventDisposition 
 		return st.ApplyDeployEvent(ev)
 	case phaseMerge:
 		return st.MergeDisposition(ev)
+	case phaseReopen:
+		return st.ReopenDisposition(ev)
 	case phaseLifecycle:
 	}
 	return st.ApplyEvent(ev)
@@ -767,7 +772,7 @@ func (s *PRObjectService) HandleClosed(ctx restate.ObjectContext, ev PREvent) er
 // trusted non-draft PRs.
 func (s *PRObjectService) HandleReopened(ctx restate.ObjectContext, ev PREvent) error {
 	var committed *PRState
-	if err := s.mutatePREvent(ctx, ev, func(st *PRState) {
+	if err := s.mutatePhase(ctx, ev, phaseReopen, func(st *PRState) {
 		st.Reopen()
 		committed = st
 	}); err != nil {

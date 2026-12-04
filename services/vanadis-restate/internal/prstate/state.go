@@ -553,6 +553,23 @@ func (s *PRState) MergeDisposition(ev PREvent) EventDisposition {
 	return DispositionApply
 }
 
+// ReopenDisposition is the guard for a pull_request reopened event: a closed
+// (not merged) PR may reopen even when the webhook carries ReopenEpoch 0,
+// while merged PRs stay absorbed and stale head SHAs still drop.
+func (s *PRState) ReopenDisposition(ev PREvent) EventDisposition {
+	if s == nil {
+		return DispositionDropStale
+	}
+	if s.Terminal == TerminalClosed {
+		head := strings.TrimSpace(ev.HeadSHA)
+		if head != "" && !IsMergeOnlyRef(head, ev.MergeSHA) && s.HeadSHA != "" && IsStaleEvent(s.HeadSHA, head) {
+			return DispositionDropStale
+		}
+		return DispositionApply
+	}
+	return s.ApplyEvent(ev)
+}
+
 // MergeEventHead prepares a merge event's head for a first merge. A real
 // PR head (not a merge-only ref) that differs from the stored head is
 // adopted when it is new, reported by stale=true, or blanked when the PR

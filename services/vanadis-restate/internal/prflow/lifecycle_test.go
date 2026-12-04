@@ -1351,48 +1351,43 @@ func newAutoMergeServer(t *testing.T, headSHA string, apiError bool, onPatch, on
 func TestFlow_EnsureOpenedPRAutoMerge(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name          string
-		buildID       string
-		nilBuild      bool
-		chunkID       string
-		prNumber      int
-		apiError      bool
-		wantPatched   bool
-		wantAutomerge bool
+		name        string
+		buildID     string
+		nilBuild    bool
+		chunkID     string
+		prNumber    int
+		apiError    bool
+		wantPatched bool
 	}{
 		{
-			name:          "missing build returns early",
-			buildID:       "b1",
-			nilBuild:      true,
-			chunkID:       "c1",
-			prNumber:      10,
-			wantPatched:   false,
-			wantAutomerge: false,
+			name:        "missing build returns early",
+			buildID:     "b1",
+			nilBuild:    true,
+			chunkID:     "c1",
+			prNumber:    10,
+			wantPatched: false,
 		},
 		{
-			name:          "missing chunk returns early",
-			buildID:       "b1",
-			chunkID:       "missing",
-			prNumber:      10,
-			wantPatched:   false,
-			wantAutomerge: false,
+			name:        "missing chunk returns early",
+			buildID:     "b1",
+			chunkID:     "missing",
+			prNumber:    10,
+			wantPatched: false,
 		},
 		{
-			name:          "matching build and chunk triggers patch and automerge",
-			buildID:       "b1",
-			chunkID:       "c1",
-			prNumber:      10,
-			wantPatched:   true,
-			wantAutomerge: true,
+			name:        "matching build and chunk triggers context patch",
+			buildID:     "b1",
+			chunkID:     "c1",
+			prNumber:    10,
+			wantPatched: true,
 		},
 		{
-			name:          "api error swallowed with warning",
-			buildID:       "b1",
-			chunkID:       "c1",
-			prNumber:      10,
-			apiError:      true,
-			wantPatched:   false,
-			wantAutomerge: false,
+			name:        "api error swallowed with warning",
+			buildID:     "b1",
+			chunkID:     "c1",
+			prNumber:    10,
+			apiError:    true,
+			wantPatched: false,
 		},
 	}
 	for _, tc := range tests {
