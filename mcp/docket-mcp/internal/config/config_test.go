@@ -536,7 +536,6 @@ func cfgWith(layers ...Config) *Config {
 	cfg := &Config{
 		Port:            "8080",
 		VikunjaUsername: "aerial",
-		VikunjaPassword: "aerial-password",
 		Ollama:          ollama.Config{Model: ollama.DefaultModel, NumCtx: ollama.DefaultNumCtx},
 	}
 	for _, l := range layers {
