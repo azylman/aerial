@@ -808,6 +808,39 @@ func (c *CDPClient) InsertText(ctx context.Context, text string) error {
 	return err
 }
 
+// ClearFocusedInput selects all text in the currently focused element and deletes it via CDP key events.
+func (c *CDPClient) ClearFocusedInput(ctx context.Context) error {
+	keys := []struct {
+		label     string
+		key       string
+		code      string
+		vk        int
+		modifiers int
+	}{
+		{label: "selectAll", key: "a", code: "KeyA", vk: 65, modifiers: 2},
+		{label: "backspace", key: "Backspace", code: "Backspace", vk: 8},
+	}
+	eventTypes := []string{"keyDown", "keyUp"}
+
+	for _, k := range keys {
+		for _, typ := range eventTypes {
+			params := map[string]any{
+				cdpParamType:            typ,
+				"key":                   k.key,
+				"code":                  k.code,
+				"windowsVirtualKeyCode": k.vk,
+			}
+			if k.modifiers != 0 {
+				params["modifiers"] = k.modifiers
+			}
+			if _, err := c.SendCDP(ctx, "Input.dispatchKeyEvent", params); err != nil {
+				return oops.In(errDomain).Wrapf(err, "%s %s", k.label, typ)
+			}
+		}
+	}
+	return nil
+}
+
 // CaptureScreenshot captures screenshot in format (png, jpeg, webp) returning base64 bytes.
 func (c *CDPClient) CaptureScreenshot(ctx context.Context, format string) (string, error) {
 	if format == "" {

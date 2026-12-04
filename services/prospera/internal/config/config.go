@@ -174,9 +174,6 @@ func validateProsperaYAML(ycfg ProsperaYAMLConfig, cleanPath string, eriURL stri
 	if strings.TrimSpace(ycfg.CovenURL) == "" {
 		return oops.In(errDomain).Errorf("config: coven_url is required in %s", cleanPath)
 	}
-	if strings.TrimSpace(ycfg.WhisperURL) == "" {
-		return oops.In(errDomain).Errorf("config: whisper_url is required in %s", cleanPath)
-	}
 	if strings.TrimSpace(ycfg.DefaultDiscordChannel) == "" {
 		return oops.In(errDomain).Errorf("config: default_discord_channel is required in %s", cleanPath)
 	}

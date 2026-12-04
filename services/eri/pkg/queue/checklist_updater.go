@@ -71,6 +71,7 @@ type ChecklistInput = runner.ChecklistInput
 type ChecklistSyncSnapshot struct {
 	CardKey   string
 	ChannelID string
+	Title     string
 	MessageID string
 	Items     []string
 	Steps     []progresscard.Step
@@ -928,6 +929,7 @@ func (u *ChecklistUpdater) buildSyncSnapshotLocked(finished bool) ChecklistSyncS
 	return ChecklistSyncSnapshot{
 		CardKey:   u.cardKey,
 		ChannelID: u.channelID,
+		Title:     u.title,
 		MessageID: u.messageID,
 		Items:     items,
 		Steps:     checklistItemsToProgressSteps(u.items),
