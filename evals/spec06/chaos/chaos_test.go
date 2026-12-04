@@ -844,11 +844,12 @@ func TestStartTwoReplicasBehindProxy(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name          string
-		advertiseHost string
+		name                string
+		advertiseHost       string
+		wantUnspecifiedBind bool
 	}{
-		{name: "loopback", advertiseHost: "127.0.0.1"},
-		{name: "non-loopback", advertiseHost: "ledgerline-advertise.test"},
+		{name: "loopback", advertiseHost: "127.0.0.1", wantUnspecifiedBind: false},
+		{name: "non-loopback", advertiseHost: "ledgerline-advertise.test", wantUnspecifiedBind: true},
 	}
 
 	for _, tc := range cases {
@@ -897,6 +898,15 @@ func TestStartTwoReplicasBehindProxy(t *testing.T) {
 			require.Equal(t, wantAdvURL, captured[1].RestateAdvertiseURL)
 			require.Equal(t, "http://restate:8080", captured[0].RestateIngressURL)
 			require.Equal(t, "http://restate:9070", captured[1].RestateAdminURL)
+
+			parsedProxyURL, parseErr := url.Parse(proxy.URL())
+			require.NoError(t, parseErr)
+			bindIP := net.ParseIP(parsedProxyURL.Hostname())
+			require.NotNil(t, bindIP, "proxy listener host %q should be an IP", parsedProxyURL.Hostname())
+			require.Equal(t, tc.wantUnspecifiedBind, bindIP.IsUnspecified(), "proxy listener bind IP %s", bindIP)
+			if !tc.wantUnspecifiedBind {
+				require.True(t, bindIP.Equal(net.ParseIP("127.0.0.1")), "expected loopback bind IP, got %s", bindIP)
+			}
 		})
 	}
 }
