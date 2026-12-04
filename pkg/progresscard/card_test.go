@@ -339,7 +339,6 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 		BadgeDeploy: "<:ae_deploy_v2:104>",
 		BadgeFailed: "<:ae_failed:105>",
 		BadgeQueued: "<:ae_queued:106>",
-		BadgeBrand:  "<:ae_brand_v1:107>",
 	})
 
 	tests := []struct {
@@ -348,7 +347,6 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 		wantID         int
 		wantColor      int
 		wantTexts      []string
-		wantBrandEmoji *discordgo.ComponentEmoji
 		wantSeparators int
 		wantSectionIdx int
 		wantLinkLabel  string
@@ -406,8 +404,7 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 				"<:ae_queued:106> Third step",
 				fmt.Sprintf("-# Started <t:%d:R> · Updated <t:%d:R>", started.Unix(), now.Unix()),
 			},
-			wantBrandEmoji: &discordgo.ComponentEmoji{Name: "ae_brand_v1", ID: "107"},
-			wantSectionIdx: 5,
+			wantSectionIdx: 6,
 			wantLinkLabel:  "PR #42 ↗",
 			wantLinkURL:    "https://github.com/azylman/aerial/pull/42",
 		},
@@ -450,12 +447,8 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			assert.Equal(t, tc.wantColor, *container.AccentColor)
 			assert.Equal(t, tc.wantTexts, extractTestTexts(comps))
 
-			if tc.wantBrandEmoji != nil {
-				assertHeaderBrandButton(t, container, tc.wantBrandEmoji)
-			} else {
-				_, isTextHeader := container.Components[0].(*discordgo.TextDisplay)
-				assert.True(t, isTextHeader, "default header without ThumbnailURL or brand emoji must render as top-level TextDisplay")
-			}
+			_, isTextHeader := container.Components[0].(*discordgo.TextDisplay)
+			assert.True(t, isTextHeader, "default header without ThumbnailURL must render as top-level TextDisplay")
 
 			sepCount := 0
 			for _, c := range container.Components {
@@ -483,19 +476,6 @@ func assertStepLinkButton(t *testing.T, container *discordgo.Container, idx int,
 	assert.Equal(t, wantURL, btn.URL)
 }
 
-func assertHeaderBrandButton(t *testing.T, container *discordgo.Container, wantEmoji *discordgo.ComponentEmoji) {
-	t.Helper()
-	headerSec, ok := container.Components[0].(*discordgo.Section)
-	require.True(t, ok, "header with brand emoji must render as a Section")
-	brandBtn, ok := headerSec.Accessory.(*discordgo.Button)
-	require.True(t, ok, "header Section accessory must be a Button")
-	assert.Equal(t, discordgo.SecondaryButton, brandBtn.Style)
-	assert.Equal(t, "aerial_brand", brandBtn.CustomID)
-	assert.True(t, brandBtn.Disabled)
-	assert.Empty(t, brandBtn.Label)
-	assert.Equal(t, wantEmoji, brandBtn.Emoji)
-}
-
 func assertHeaderThumbnail(t *testing.T, container *discordgo.Container, wantURL string) {
 	t.Helper()
 	headerSec, ok := container.Components[0].(*discordgo.Section)
@@ -511,22 +491,16 @@ func TestRender_CustomThumbnailURL(t *testing.T) {
 	t.Parallel()
 
 	now := time.Unix(1795082400, 0).UTC()
-	for _, emojis := range []*EmojiSet{
-		nil,
-		NewEmojiSet(map[string]string{BadgeBrand: "<:ae_brand_v1:107>"}),
-	} {
-		comps := Render(Card{
-			AccentColor:  ColorActive,
-			Header:       "### Custom Icon",
-			ThumbnailURL: "https://example.com/custom.png",
-			Emojis:       emojis,
-			Now:          now,
-		})
-		require.Len(t, comps, 1)
-		container, ok := comps[0].(*discordgo.Container)
-		require.True(t, ok)
-		assertHeaderThumbnail(t, container, "https://example.com/custom.png")
-	}
+	comps := Render(Card{
+		AccentColor:  ColorActive,
+		Header:       "### Custom Icon",
+		ThumbnailURL: "https://example.com/custom.png",
+		Now:          now,
+	})
+	require.Len(t, comps, 1)
+	container, ok := comps[0].(*discordgo.Container)
+	require.True(t, ok)
+	assertHeaderThumbnail(t, container, "https://example.com/custom.png")
 }
 
 func TestRender_OverflowFolding(t *testing.T) {

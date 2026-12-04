@@ -33,7 +33,6 @@ const (
 	BadgeDeploy = "deploy"
 	BadgeFailed = "failed"
 	BadgeQueued = "queued"
-	BadgeBrand  = "brand"
 )
 
 // Stage ranks a step for priority-based overflow folding when a card exceeds
@@ -651,16 +650,6 @@ func buildPrefix(card Card) []discordgo.MessageComponent {
 				Accessory: &discordgo.Thumbnail{
 					Media:       discordgo.UnfurledMediaItem{URL: thumbURL},
 					Description: &desc,
-				},
-			})
-		} else if brandEmoji := card.Emojis.ComponentEmoji(BadgeBrand); brandEmoji != nil {
-			prefix = append(prefix, &discordgo.Section{
-				Components: headerComps,
-				Accessory: &discordgo.Button{
-					Style:    discordgo.SecondaryButton,
-					CustomID: "aerial_brand",
-					Disabled: true,
-					Emoji:    brandEmoji,
 				},
 			})
 		} else {
