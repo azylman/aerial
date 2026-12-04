@@ -19,6 +19,7 @@ import (
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/githubapi"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
@@ -127,6 +128,7 @@ type VanadisStore interface {
 	RetryActionChunk(ctx context.Context, req RetryActionChunkRequest) (*RetryActionChunkResult, error)
 	SteerChunk(ctx context.Context, buildID, chunkRef string, req SteerChunkRequest) (*SteerChunkResult, error)
 	CreateBuild(ctx context.Context, build model.VanadisBuild, chunks []model.VanadisChunk) error
+	ApplyChecklistHandoff(ctx context.Context, buildID, statusMessageID, cardKey string, prepSteps []progresscard.Step, createdAt time.Time) error
 	GetBuild(ctx context.Context, buildID string) (*model.VanadisBuild, []model.VanadisChunk, error)
 	ReserveChunkForLaunch(ctx context.Context, chunkID string) error
 	UpdateBuildStatus(ctx context.Context, buildID, status string) error
