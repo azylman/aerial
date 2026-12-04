@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,19 +13,20 @@ import (
 )
 
 func TestMain_Execution(t *testing.T) {
-	origLoad, origRun, origExit, origTracing := loadConfigFn, runAppFn, exitFn, initTracingFn
+	origLoad, origRun, origExit, origTracing, origNonDumpable := loadConfigFn, runAppFn, exitFn, initTracingFn, setNonDumpableFn
 	t.Cleanup(func() {
-		loadConfigFn, runAppFn, exitFn, initTracingFn = origLoad, origRun, origExit, origTracing
+		loadConfigFn, runAppFn, exitFn, initTracingFn, setNonDumpableFn = origLoad, origRun, origExit, origTracing, origNonDumpable
 	})
 
 	tests := []struct {
-		name        string
-		tracingCfg  tracing.Config
-		loadErr     error
-		runErr      error
-		wantExited  bool
-		wantContent bool
-		wantFlushes int
+		name           string
+		tracingCfg     tracing.Config
+		nonDumpableErr syscall.Errno
+		loadErr        error
+		runErr         error
+		wantExited     bool
+		wantContent    bool
+		wantFlushes    int
 	}{
 		{
 			name:        "success case does not exit without content capture",
@@ -35,12 +37,13 @@ func TestMain_Execution(t *testing.T) {
 			wantFlushes: 1,
 		},
 		{
-			name:        "success case enables trace content when capture content configured",
-			tracingCfg:  tracing.Config{Enabled: true, CaptureContent: true},
-			runErr:      nil,
-			wantExited:  false,
-			wantContent: true,
-			wantFlushes: 1,
+			name:           "non-dumpable prctl failure warns and continues",
+			tracingCfg:     tracing.Config{Enabled: true, CaptureContent: true},
+			nonDumpableErr: syscall.EPERM,
+			runErr:         nil,
+			wantExited:     false,
+			wantContent:    true,
+			wantFlushes:    1,
 		},
 		{
 			name:        "config load error calls exit",
@@ -63,6 +66,10 @@ func TestMain_Execution(t *testing.T) {
 			var tracedService string
 			var receivedCfg app.Config
 			flushes := 0
+			setNonDumpableFn = origNonDumpable
+			if tc.nonDumpableErr != 0 {
+				setNonDumpableFn = func() syscall.Errno { return tc.nonDumpableErr }
+			}
 			initTracingFn = func(_ context.Context, service, _ string) (tracing.Config, func()) {
 				tracedService = service
 				return tc.tracingCfg, func() { flushes++ }

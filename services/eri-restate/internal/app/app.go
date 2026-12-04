@@ -29,13 +29,10 @@ import (
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/discord"
-	"github.com/azylman/aerial/services/eri/pkg/egressscan"
 	"github.com/azylman/aerial/services/eri/pkg/env"
-	"github.com/azylman/aerial/services/eri/pkg/githubproxy"
 	"github.com/azylman/aerial/services/eri/pkg/llmcall"
 	"github.com/azylman/aerial/services/eri/pkg/mcp"
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
-	"github.com/azylman/aerial/services/eri/pkg/pgproxy"
 	"github.com/azylman/aerial/services/eri/pkg/queue"
 	"github.com/azylman/aerial/services/eri/pkg/runner"
 	"github.com/azylman/aerial/services/eri/pkg/session"
@@ -45,12 +42,11 @@ const errDomain = "eri-restate.app"
 
 // Config holds runtime configuration for the eri-restate worker service.
 type Config struct {
-	RestatePort        string
-	HealthPort         string
-	PostgresURL        string
-	PostgresSocketPath string
-	AgentName          string
-	TraceContent       bool
+	RestatePort  string
+	HealthPort   string
+	PostgresURL  string
+	AgentName    string
+	TraceContent bool
 }
 
 // LoadConfigFromEnv loads configuration from environment variables with defaults.
@@ -73,15 +69,13 @@ func LoadConfigFromEnv() (Config, error) {
 		return Config{}, oops.In(errDomain).Wrapf(err, "config")
 	}
 	pgURL := strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("DATABASE_URL"), os.Getenv("POSTGRES_URL"), dsn))
-	pgSocketPath := strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("POSTGRES_SOCKET_PATH"), pgproxy.DefaultSocketPath))
 	agentName := strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("AGENT_NAME"), "aerial"))
 
 	return Config{
-		RestatePort:        restatePort,
-		HealthPort:         healthPort,
-		PostgresURL:        pgURL,
-		PostgresSocketPath: pgSocketPath,
-		AgentName:          agentName,
+		RestatePort: restatePort,
+		HealthPort:  healthPort,
+		PostgresURL: pgURL,
+		AgentName:   agentName,
 	}, nil
 }
 
@@ -172,13 +166,6 @@ func SetupHealthMux(opts HealthMuxOptions) *http.ServeMux {
 	}).Register(mux)
 
 	mcp.NewChecklistMCPHandler(opts.ActiveTurns).Register(mux)
-
-	// Agent turns in this pod push and call the GitHub API through this proxy;
-	// it is loopback-only so the PAT-injecting routes never face the pod network.
-	githubproxy.Register(mux, opts.Config)
-	// The in-pod hook-guard posts blocklisted MCP tool arguments here, where the
-	// registered secret values are loaded; loopback-only like the proxy.
-	egressscan.Register(mux, opts.Config)
 
 	if opts.Pool != nil {
 		queue.RegisterSteerHandler(mux, opts.Pool)
@@ -435,21 +422,17 @@ func wireOutboundIntegrations(
 	}
 }
 
-const defaultBazelDownloaderCfgPath = "/etc/bazel-downloader.cfg"
+const defaultEgressProxyURL = "http://egress-proxy.default.svc.cluster.local:4029"
 
-// ensureBazelDownloaderConfig appends Bazel's loopback GHCR downloader config to
-// <homeDir>/.bazelrc when downloaderCfgPath exists and <dockerConfigDir>/config.json is absent.
-func ensureBazelDownloaderConfig(homeDir, dockerConfigDir, downloaderCfgPath string) error {
+// ensureBazelDownloaderConfig writes <homeDir>/.bazel-downloader.cfg pointing GHCR token
+// requests to <egressProxyURL>/internal/github-ghcr-token$1 and ensures <homeDir>/.bazelrc
+// references it (replacing any existing common --downloader_config=... line), when
+// <dockerConfigDir>/config.json is absent.
+func ensureBazelDownloaderConfig(homeDir, dockerConfigDir, egressProxyURL string) error {
 	homeDir = strings.TrimSpace(homeDir)
-	downloaderCfgPath = strings.TrimSpace(downloaderCfgPath)
-	if homeDir == "" {
+	egressProxyURL = strings.TrimRight(strings.TrimSpace(egressProxyURL), "/")
+	if homeDir == "" || egressProxyURL == "" {
 		return nil
-	}
-	if _, err := os.Stat(downloaderCfgPath); err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return oops.In(errDomain).Wrapf(err, "stat downloader config %s", downloaderCfgPath)
 	}
 	dockerConfigDir = strings.TrimSpace(dockerConfigDir)
 	if dockerConfigDir == "" {
@@ -464,36 +447,58 @@ func ensureBazelDownloaderConfig(homeDir, dockerConfigDir, downloaderCfgPath str
 	if err := os.MkdirAll(homeDir, 0o755); err != nil {
 		return oops.In(errDomain).Wrapf(err, "create home dir %s", homeDir)
 	}
+
+	cfgPath := filepath.Join(homeDir, ".bazel-downloader.cfg")
+	cfgContent := "rewrite https://ghcr.io/token(.*) " + egressProxyURL + "/internal/github-ghcr-token$1\n"
+	if err := os.WriteFile(cfgPath, []byte(cfgContent), 0o644); err != nil {
+		return oops.In(errDomain).Wrapf(err, "write %s", cfgPath)
+	}
+
 	bazelrcPath := filepath.Join(homeDir, ".bazelrc")
-	line := "common --downloader_config=" + downloaderCfgPath
+	line := "common --downloader_config=" + cfgPath
 
 	existing, err := os.ReadFile(bazelrcPath)
 	if err != nil && !os.IsNotExist(err) {
 		return oops.In(errDomain).Wrapf(err, "read %s", bazelrcPath)
 	}
-	for l := range strings.SplitSeq(string(existing), "\n") {
-		if strings.TrimSpace(l) == line {
-			return nil
+
+	var outLines []string
+	replaced := false
+	if len(existing) > 0 {
+		for l := range strings.SplitSeq(strings.TrimRight(string(existing), "\n"), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(l), "common --downloader_config=") {
+				if !replaced {
+					outLines = append(outLines, line)
+					replaced = true
+				}
+				continue
+			}
+			outLines = append(outLines, l)
 		}
 	}
-
-	prefix := ""
-	if len(existing) > 0 && existing[len(existing)-1] != '\n' {
-		prefix = "\n"
+	if !replaced {
+		outLines = append(outLines, line)
 	}
-	existing = append(existing, []byte(prefix+line+"\n")...)
-	if err := os.WriteFile(bazelrcPath, existing, 0o644); err != nil {
+
+	updated := strings.Join(outLines, "\n") + "\n"
+	if string(existing) == updated {
+		return nil
+	}
+	if err := os.WriteFile(bazelrcPath, []byte(updated), 0o644); err != nil {
 		return oops.In(errDomain).Wrapf(err, "write %s", bazelrcPath)
 	}
 	return nil
 }
 
-func configureBazelDownloader(getenv func(string) string, overrideCfgPath *string, extraHomes ...string) {
-	downloaderCfgPath := defaultBazelDownloaderCfgPath
-	if overrideCfgPath != nil {
-		downloaderCfgPath = *overrideCfgPath
+func configureBazelDownloader(getenv func(string) string, overrideProxyURL *string, extraHomes ...string) {
+	egressProxyURL := strings.TrimSpace(getenv("AERIAL_EGRESS_PROXY_URL"))
+	if egressProxyURL == "" {
+		egressProxyURL = defaultEgressProxyURL
 	}
-	if downloaderCfgPath == "" {
+	if overrideProxyURL != nil {
+		egressProxyURL = *overrideProxyURL
+	}
+	if strings.TrimSpace(egressProxyURL) == "" {
 		return
 	}
 	dockerConfigDir := getenv("DOCKER_CONFIG")
@@ -510,7 +515,7 @@ func configureBazelDownloader(getenv func(string) string, overrideCfgPath *strin
 		if strings.TrimSpace(h) == "" {
 			continue
 		}
-		if err := ensureBazelDownloaderConfig(h, dockerConfigDir, downloaderCfgPath); err != nil {
+		if err := ensureBazelDownloaderConfig(h, dockerConfigDir, egressProxyURL); err != nil {
 			log.Printf("[eri-restate] Warning configuring bazel downloader for %s: %v", h, err)
 		}
 	}
@@ -536,18 +541,6 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 
 	cur := appCfg.Current()
 	config.RegisterConfigTokens(appCfg)
-
-	if socketPath := strings.TrimSpace(cfg.PostgresSocketPath); socketPath != "" {
-		stopPGProxy, proxyErr := pgproxy.Start(ctx, pgproxy.Options{
-			SocketPath: socketPath,
-			DSNFunc:    func() string { return strutil.FirstNonEmpty(appCfg.Current().DatabaseURL, cfg.PostgresURL) },
-		})
-		if proxyErr != nil {
-			log.Printf("[eri-restate] Warning starting postgres socket proxy on %s: %v", socketPath, proxyErr)
-		} else {
-			defer stopPGProxy()
-		}
-	}
 
 	log.Printf("[eri-restate] turn_queue=coordinator source=builtin")
 
