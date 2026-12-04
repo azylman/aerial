@@ -329,6 +329,7 @@ pkg_tar(
         "//evals/spec06/cmd/ledgerline-chaos:ledgerline-chaos": "usr/local/bin/ledgerline-chaos",
         "//evals/spec07/cmd/anvil-grader:anvil-grader": "usr/local/bin/anvil-grader",
         "//evals/spec08/cmd/beacon-chaos:beacon-chaos": "usr/local/bin/beacon-chaos",
+        "//evals/spec09/cmd/sieve-chaos:sieve-chaos": "usr/local/bin/sieve-chaos",
     },
     mode = "0755",
 )

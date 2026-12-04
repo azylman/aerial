@@ -155,6 +155,20 @@ func TestRunRequestValidate_Valid(t *testing.T) {
 	}
 }
 
+func TestRunRequestValidate_ValidSieve(t *testing.T) {
+	t.Parallel()
+
+	req := model.RunRequest{
+		RunID:          "run-2026-12",
+		Engine:         "claude",
+		Mode:           "treatment",
+		Spec:           "evals/specs/spec-09-work-queue/requirements.md",
+		Grader:         "sieve-chaos",
+		TimeoutSeconds: 3600,
+	}
+	require.NoError(t, req.Validate(), "Validate()")
+}
+
 func TestRunRequestValidate_Invalid(t *testing.T) {
 	t.Parallel()
 

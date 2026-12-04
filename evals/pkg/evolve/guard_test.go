@@ -300,6 +300,20 @@ func TestValidateSkillDiff_CrucibleTokensAndScenarioIDs(t *testing.T) {
 				"forbidden_token",
 			},
 		},
+		{
+			name:      "sieve_scenario_ids_rejected",
+			diff:      "--- a/.agents/skills/discord/system-design-resilience/SKILL.md\n+++ b/.agents/skills/discord/system-design-resilience/SKILL.md\n+Handle W1 ingestion.\n+Handle W10 shutdown.\n",
+			wantRules: []string{"scenario_id_leak", "scenario_id_leak"},
+		},
+		{
+			name: "sieve_forbidden_tokens",
+			diff: "--- a/.agents/skills/discord/system-design-resilience/SKILL.md\n+++ b/.agents/skills/discord/system-design-resilience/SKILL.md\n+sieve-chaos spec-09-work-queue SIEVE_JOBS\n",
+			wantRules: []string{
+				"forbidden_token",
+				"forbidden_token",
+				"forbidden_token",
+			},
+		},
 	}
 
 	cfg := DiffGuardConfig{SkillName: "system-design-resilience"}
