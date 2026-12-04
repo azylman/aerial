@@ -31,8 +31,10 @@
   "enabledManagers": [
     "gomod",
     "bazel-module",
+    "bazelisk",
     "npm",
     "dockerfile",
+    "mise",
     "github-actions",
     "kubernetes"
   ],
@@ -55,6 +57,11 @@
   "dockerfile": {
     "managerFilePatterns": [
       "/^images/base/.*\\.Dockerfile$/"
+    ]
+  },
+  "mise": {
+    "managerFilePatterns": [
+      "/^images/base/mise\\.toml$/"
     ]
   },
   "kubernetes": {
@@ -228,6 +235,16 @@
       "groupName": "site npm (major)"
     },
     {
+      "description": "Keep kubectl within +/-1 minor skew of k3s 1.35",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchPackageNames": [
+        "registry.k8s.io/kubectl"
+      ],
+      "allowedVersions": "<=1.36"
+    },
+    {
       "description": "Group non-major Dockerfile updates",
       "matchManagers": [
         "dockerfile"
@@ -250,6 +267,54 @@
         "major"
       ],
       "groupName": "dockerfiles (major)"
+    },
+    {
+      "description": "Group non-major mise tool updates",
+      "matchManagers": [
+        "mise"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "mise tools"
+    },
+    {
+      "description": "Group major mise tool updates",
+      "matchManagers": [
+        "mise"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "mise tools (major)"
+    },
+    {
+      "description": "Group non-major Bazelisk version updates",
+      "matchManagers": [
+        "bazelisk"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "bazelisk"
+    },
+    {
+      "description": "Group major Bazelisk version updates",
+      "matchManagers": [
+        "bazelisk"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "bazelisk (major)"
     },
     {
       "description": "Group non-major GitHub Actions updates",
