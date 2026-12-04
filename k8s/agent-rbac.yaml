@@ -590,6 +590,78 @@ rules:
       - patch
       - update
       - delete
+  - apiGroups:
+      - external-secrets.io
+    resourceNames:
+      - infisical
+    resources:
+      - secretstores
+    verbs:
+      - get
+      - patch
+  - apiGroups:
+      - external-secrets.io
+    resources:
+      - externalsecrets
+    verbs:
+      - list
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: infisical-bootstrap-eso
+rules:
+  - apiGroups:
+      - external-secrets.io
+    resourceNames:
+      - infisical-cluster
+    resources:
+      - clustersecretstores
+    verbs:
+      - get
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: infisical-bootstrap-eso
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: infisical-bootstrap-eso
+subjects:
+  - kind: ServiceAccount
+    name: infisical-bootstrap
+    namespace: default
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: infisical-bootstrap-eso
+  namespace: aerial
+rules:
+  - apiGroups:
+      - external-secrets.io
+    resources:
+      - externalsecrets
+    verbs:
+      - list
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: infisical-bootstrap-eso
+  namespace: aerial
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: infisical-bootstrap-eso
+subjects:
+  - kind: ServiceAccount
+    name: infisical-bootstrap
+    namespace: default
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
