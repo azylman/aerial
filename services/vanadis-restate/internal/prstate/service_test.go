@@ -804,3 +804,155 @@ func TestPRObjectService_HandleDeploySuccess_Sweep(t *testing.T) {
 		})
 	}
 }
+
+func TestPRObjectService_HandleOpenedAndReopenedAutoMerge(t *testing.T) {
+	t.Parallel()
+	trustedPR := func() GitHubPR {
+		return GitHubPR{
+			NodeID:            "PR_kwDO12345",
+			Number:            101,
+			State:             "open",
+			AuthorAssociation: "OWNER",
+			User:              GitHubUser{Login: "azylman"},
+			Head:              GitHubPRRef{Ref: "feat-1", SHA: "h1", Repo: &GitHubPRRepo{FullName: "azylman/aerial"}},
+			Base:              GitHubPRRef{Ref: "main", Repo: &GitHubPRRepo{FullName: "azylman/aerial"}},
+		}
+	}
+	tests := []struct {
+		name      string
+		reopen    bool
+		pr        GitHubPR
+		fetchErr  *GitHubError
+		enableErr *GitHubError
+		wantCalls []string
+	}{
+		{
+			name:      "opened trusted pr enables auto-merge",
+			pr:        trustedPR(),
+			wantCalls: []string{"fetch 101", "automerge PR_kwDO12345"},
+		},
+		{
+			name:      "reopened trusted pr enables auto-merge",
+			reopen:    true,
+			pr:        trustedPR(),
+			wantCalls: []string{"fetch 101", "automerge PR_kwDO12345"},
+		},
+		{
+			name: "synapse bot author is trusted",
+			pr: func() GitHubPR {
+				p := trustedPR()
+				p.User.Login = "aerial-synapse[bot]"
+				p.AuthorAssociation = "NONE"
+				return p
+			}(),
+			wantCalls: []string{"fetch 101", "automerge PR_kwDO12345"},
+		},
+		{
+			name: "collaborator association is trusted",
+			pr: func() GitHubPR {
+				p := trustedPR()
+				p.User.Login = "teammate"
+				p.AuthorAssociation = "COLLABORATOR"
+				return p
+			}(),
+			wantCalls: []string{"fetch 101", "automerge PR_kwDO12345"},
+		},
+		{
+			name: "draft pr skips auto-merge",
+			pr: func() GitHubPR {
+				p := trustedPR()
+				p.Draft = true
+				return p
+			}(),
+			wantCalls: []string{"fetch 101"},
+		},
+		{
+			name: "closed or merged pr skips auto-merge",
+			pr: func() GitHubPR {
+				p := trustedPR()
+				p.State = "closed"
+				return p
+			}(),
+			wantCalls: []string{"fetch 101"},
+		},
+		{
+			name: "already auto-merge enabled skips",
+			pr: func() GitHubPR {
+				p := trustedPR()
+				p.AutoMerge = &GitHubAutoMerge{MergeMethod: "squash"}
+				return p
+			}(),
+			wantCalls: []string{"fetch 101"},
+		},
+		{
+			name: "empty node id skips",
+			pr: func() GitHubPR {
+				p := trustedPR()
+				p.NodeID = ""
+				return p
+			}(),
+			wantCalls: []string{"fetch 101"},
+		},
+		{
+			name: "fork pr skips",
+			pr: func() GitHubPR {
+				p := trustedPR()
+				p.Head.Repo.Fork = true
+				return p
+			}(),
+			wantCalls: []string{"fetch 101"},
+		},
+		{
+			name: "cross-repo pr skips",
+			pr: func() GitHubPR {
+				p := trustedPR()
+				p.Head.Repo.FullName = "other/aerial"
+				return p
+			}(),
+			wantCalls: []string{"fetch 101"},
+		},
+		{
+			name: "untrusted author skips",
+			pr: func() GitHubPR {
+				p := trustedPR()
+				p.User.Login = "stranger"
+				p.AuthorAssociation = "NONE"
+				return p
+			}(),
+			wantCalls: []string{"fetch 101"},
+		},
+		{
+			name:      "fetch error does not fail handler",
+			fetchErr:  errGHServer,
+			wantCalls: []string{"fetch 101"},
+		},
+		{
+			name:      "enable error does not fail handler",
+			pr:        trustedPR(),
+			enableErr: errGHInvalid,
+			wantCalls: []string{"fetch 101", "automerge PR_kwDO12345"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gh := &fakeGitHub{
+				fetches:      map[int]fetchResult{101: {pr: tc.pr, err: tc.fetchErr}},
+				autoMergeErr: tc.enableErr,
+			}
+			svc := NewPRObjectService().WithGitHub(gh)
+			mc, rec := newStateMock[*PRState](t, nil)
+			stubRun(mc, true)
+			ev := PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Branch: "feat-1"}
+			var err error
+			if tc.reopen {
+				err = svc.HandleReopened(restate.WithMockContext(mc), ev)
+			} else {
+				err = svc.HandleOpened(restate.WithMockContext(mc), ev)
+			}
+			require.NoError(t, err)
+			require.True(t, rec.setCalled)
+			require.Equal(t, tc.wantCalls, gh.Calls())
+		})
+	}
+}

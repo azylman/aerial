@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -34,10 +35,17 @@ import (
 // computing mergeability, matching synapse FetchSinglePRWithMergeabilityRetry.
 const mergeabilityRefetches = 3
 
+// GitHubPRRepo is the repository metadata on a pull request head or base ref.
+type GitHubPRRepo struct {
+	Fork     bool   `json:"fork"`
+	FullName string `json:"full_name"`
+}
+
 // GitHubPRRef is a pull request head or base ref.
 type GitHubPRRef struct {
-	Ref string `json:"ref"`
-	SHA string `json:"sha"`
+	Ref  string        `json:"ref"`
+	SHA  string        `json:"sha"`
+	Repo *GitHubPRRepo `json:"repo,omitempty"`
 }
 
 // GitHubUser is a pull request author.
@@ -52,17 +60,20 @@ type GitHubAutoMerge struct {
 
 // GitHubPR is the pull request subset the GitHub effects read.
 type GitHubPR struct {
-	Number         int              `json:"number"`
-	State          string           `json:"state"`
-	Title          string           `json:"title"`
-	Body           string           `json:"body"`
-	Head           GitHubPRRef      `json:"head"`
-	Draft          bool             `json:"draft"`
-	Merged         bool             `json:"merged"`
-	Mergeable      *bool            `json:"mergeable,omitempty"`
-	MergeableState string           `json:"mergeable_state,omitempty"`
-	AutoMerge      *GitHubAutoMerge `json:"auto_merge,omitempty"`
-	User           GitHubUser       `json:"user"`
+	NodeID            string           `json:"node_id,omitempty"`
+	Number            int              `json:"number"`
+	State             string           `json:"state"`
+	Title             string           `json:"title"`
+	Body              string           `json:"body"`
+	AuthorAssociation string           `json:"author_association,omitempty"`
+	Head              GitHubPRRef      `json:"head"`
+	Base              GitHubPRRef      `json:"base"`
+	Draft             bool             `json:"draft"`
+	Merged            bool             `json:"merged"`
+	Mergeable         *bool            `json:"mergeable,omitempty"`
+	MergeableState    string           `json:"mergeable_state,omitempty"`
+	AutoMerge         *GitHubAutoMerge `json:"auto_merge,omitempty"`
+	User              GitHubUser       `json:"user"`
 }
 
 // GitHubError is one failed GitHub call. Status is 0 for transport errors.
@@ -407,6 +418,28 @@ func (c *GitHubClient) RerunFailedJobs(ctx context.Context, repo string, runID i
 		return nil
 	}
 	return &GitHubError{Status: status, Message: fmt.Sprintf("rerun-failed-jobs returned status %d: %s", status, strings.TrimSpace(string(raw)))}
+}
+
+// EnableAutoMerge enables squash auto-merge on the GitHub pull request
+// identified by nodeID via the GraphQL API.
+func (c *GitHubClient) EnableAutoMerge(ctx context.Context, nodeID string) *GitHubError {
+	nodeID = strings.TrimSpace(nodeID)
+	if nodeID == "" {
+		return nil
+	}
+	err := githubapi.EnablePRAutoMerge(ctx, c.http, c.apiURL, c.token, nodeID)
+	if err == nil {
+		return nil
+	}
+	if se, ok := errors.AsType[*githubapi.StatusError](err); ok {
+		return &GitHubError{
+			Status:      se.StatusCode,
+			Message:     se.Message,
+			RateLimited: se.RateLimited,
+			RetryAfter:  se.RetryAfter,
+		}
+	}
+	return &GitHubError{Message: err.Error()}
 }
 
 // IsMergeabilityUnknown reports whether GitHub has not computed

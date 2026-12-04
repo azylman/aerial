@@ -763,23 +763,91 @@ func (s *PRObjectService) HandleClosed(ctx restate.ObjectContext, ev PREvent) er
 	})
 }
 
-// HandleReopened applies one reopen event dark.
+// HandleReopened applies one reopen event and enables squash auto-merge on
+// trusted non-draft PRs.
 func (s *PRObjectService) HandleReopened(ctx restate.ObjectContext, ev PREvent) error {
-	return s.mutatePREvent(ctx, ev, func(st *PRState) {
+	var committed *PRState
+	if err := s.mutatePREvent(ctx, ev, func(st *PRState) {
 		st.Reopen()
-	})
+		committed = st
+	}); err != nil {
+		return err
+	}
+	if s.github != nil && committed != nil && !committed.Terminal.Absorbing() {
+		s.ensurePRAutoMerge(ctx, committed)
+	}
+	return nil
 }
 
 // HandleOpened applies one pull_request opened event. The agent it carries
 // comes only from the PR-body bot metadata, one of the three authoritative
 // ownership sources, so it claims the owner instead of acting as a hint.
-// The opened fact it carries publishes after the commit.
+// The opened fact it carries publishes after the commit, followed by
+// best-effort squash auto-merge enablement.
 func (s *PRObjectService) HandleOpened(ctx restate.ObjectContext, ev PREvent) error {
-	return s.mutatePREvent(ctx, ev, func(st *PRState) {
+	var committed *PRState
+	if err := s.mutatePREvent(ctx, ev, func(st *PRState) {
 		if agent := strings.TrimSpace(ev.Agent); agent != "" {
 			st.ClaimOwner(agent)
 		}
-	})
+		committed = st
+	}); err != nil {
+		return err
+	}
+	if s.github != nil && committed != nil && !committed.Terminal.Absorbing() {
+		s.ensurePRAutoMerge(ctx, committed)
+	}
+	return nil
+}
+
+// ensurePRAutoMerge enables squash auto-merge on GitHub for a trusted,
+// non-draft, same-repo open PR. Failures are logged and never fail the
+// webhook handler.
+func (s *PRObjectService) ensurePRAutoMerge(ctx restate.ObjectContext, st *PRState) {
+	if s.github == nil || st == nil || st.Terminal.Absorbing() {
+		return
+	}
+	gh := journaledGitHub{ctx: ctx, gh: s.github}
+	pr, gerr := gh.FetchPR(ctx, st.Repo, st.PRNumber)
+	if gerr != nil {
+		slog.WarnContext(ctx, "[prstate] fetch pr for auto-merge failed", "pr", prwire.PRObjectKey(st.Repo, st.PRNumber), "error", gerr)
+		return
+	}
+	if !shouldEnablePRAutoMerge(pr, st.Repo) {
+		return
+	}
+	if gerr := gh.EnableAutoMerge(ctx, pr.NodeID); gerr != nil {
+		slog.WarnContext(ctx, "[prstate] enable pr auto-merge failed", "pr", prwire.PRObjectKey(st.Repo, st.PRNumber), "error", gerr)
+	}
+}
+
+func shouldEnablePRAutoMerge(pr GitHubPR, repo string) bool {
+	if !strings.EqualFold(strings.TrimSpace(pr.State), stateOpenGitHub) || pr.Merged || pr.Draft {
+		return false
+	}
+	if pr.AutoMerge != nil || strings.TrimSpace(pr.NodeID) == "" {
+		return false
+	}
+	if pr.Head.Repo == nil || pr.Base.Repo == nil || pr.Head.Repo.Fork {
+		return false
+	}
+	if !strings.EqualFold(strings.TrimSpace(pr.Head.Repo.FullName), repo) || !strings.EqualFold(strings.TrimSpace(pr.Base.Repo.FullName), repo) {
+		return false
+	}
+	owner, _, _ := strings.Cut(repo, "/")
+	return isTrustedPRAuthor(pr.User.Login, pr.AuthorAssociation, owner)
+}
+
+func isTrustedPRAuthor(login, association, owner string) bool {
+	if cleanLogin := strings.TrimSpace(login); cleanLogin != "" && (strings.EqualFold(cleanLogin, owner) || strings.EqualFold(cleanLogin, "aerial-synapse[bot]")) {
+		return true
+	}
+	switch strings.ToUpper(strings.TrimSpace(association)) {
+	case "OWNER", "MEMBER", "COLLABORATOR":
+		return true
+	default:
+		return false
+	}
 }
 
 // HandleSelfRegistered applies synapse's pull_request self-registration

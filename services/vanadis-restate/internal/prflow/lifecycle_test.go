@@ -1410,9 +1410,9 @@ func TestFlow_EnsureOpenedPRAutoMerge(t *testing.T) {
 			exec.GitHubAPIURL = api.URL
 
 			f := NewFlow(spy, exec)
-			f.ensureOpenedPRAutoMerge(context.Background(), tc.buildID, tc.chunkID, tc.prNumber)
+			f.ensureOpenedPRBuildContext(context.Background(), tc.buildID, tc.chunkID, tc.prNumber)
 			assert.Equal(t, tc.wantPatched, patched)
-			assert.Equal(t, tc.wantAutomerge, automerged)
+			assert.False(t, automerged)
 		})
 	}
 }
@@ -1440,6 +1440,6 @@ func TestFlow_HandlePREventType_SynchronizeAutoMerge(t *testing.T) {
 	err := f.HandlePREventType(context.Background(), "b1", "c1", "synchronize", ev)
 	assert.NoError(t, err)
 	assert.True(t, patched)
-	assert.True(t, automerged)
+	assert.False(t, automerged)
 	assert.Contains(t, spy.resets, "c1:sha-new:")
 }

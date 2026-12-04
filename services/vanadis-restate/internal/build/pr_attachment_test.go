@@ -245,7 +245,7 @@ func TestExecutePRAttachment(t *testing.T) {
 			wantBuildStatus: statusRunning,
 		},
 		{
-			name:            "open pr enables auto-merge via graphql",
+			name:            "open pr attaches without calling graphql auto-merge",
 			req:             attachRequest("c1", "aerial"),
 			mode:            "pr",
 			repo:            "aerial",
@@ -302,7 +302,7 @@ func TestExecutePRAttachment(t *testing.T) {
 			resp, err := bo.executePRAttachment(restate.WithMockContext(mc), tc.req)
 			assertAttachOutcome(t, tc, st, resp, err)
 			if tc.prResponse == githubOpenPR {
-				assert.True(t, graphQLHit.Load(), "expected graphql endpoint to be hit for auto-merge")
+				assert.False(t, graphQLHit.Load(), "expected graphql auto-merge not to be called by build executor")
 			}
 		})
 	}

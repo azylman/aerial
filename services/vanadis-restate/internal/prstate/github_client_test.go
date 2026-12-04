@@ -452,6 +452,51 @@ func TestGitHubClientRerunFailedJobs(t *testing.T) {
 	}
 }
 
+func TestGitHubClientEnableAutoMerge(t *testing.T) {
+	t.Parallel()
+	const graphqlRoute = "POST /graphql"
+	tests := []struct {
+		name    string
+		nodeID  string
+		routes  map[string][]apiResponse
+		wantNil bool
+		wantSub string
+	}{
+		{name: "empty node id is a no-op", nodeID: "   ", wantNil: true},
+		{
+			name:    "enables auto-merge",
+			nodeID:  "PR_kwDO12345",
+			routes:  map[string][]apiResponse{graphqlRoute: {{Status: 200, Body: `{"data":{"enablePullRequestAutoMerge":{"pullRequest":{"autoMergeRequest":{"mergeMethod":"SQUASH"}}}}}`}}},
+			wantNil: true,
+		},
+		{
+			name:    "graphql error returns GitHubError",
+			nodeID:  "PR_kwDO12345",
+			routes:  map[string][]apiResponse{graphqlRoute: {{Status: 200, Body: `{"errors":[{"message":"auto-merge not allowed"}]}`}}},
+			wantSub: "auto-merge not allowed",
+		},
+		{
+			name:    "http error returns GitHubError",
+			nodeID:  "PR_kwDO12345",
+			routes:  map[string][]apiResponse{graphqlRoute: {{Status: 500, Body: `{"message":"boom"}`}}},
+			wantSub: "HTTP status 500",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := newFakeGitHubClient(t, tc.routes)
+			gerr := c.EnableAutoMerge(context.Background(), tc.nodeID)
+			if tc.wantNil {
+				require.Nil(t, gerr)
+				return
+			}
+			require.NotNil(t, gerr)
+			require.Contains(t, gerr.Message, tc.wantSub)
+		})
+	}
+}
+
 func TestGitHubClientTransportFailure(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

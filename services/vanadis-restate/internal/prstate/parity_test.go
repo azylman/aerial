@@ -345,6 +345,10 @@ func (s *paritySim) RerunFailedJobs(context.Context, string, int64) *GitHubError
 	return nil
 }
 
+func (*paritySim) EnableAutoMerge(context.Context, string) *GitHubError {
+	return nil
+}
+
 func (s *paritySim) DispatchGitPush(context.Context, GitPushRequest) *KubeError {
 	s.record(prwire.EffectFluxGitPush, s.currentRepoKey(prwire.EffectFluxGitPush))
 	return nil

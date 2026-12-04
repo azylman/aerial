@@ -305,20 +305,8 @@ func (e *Executor) enrichPRContext(ctx context.Context, build model.VanadisBuild
 	return nil
 }
 
-func (e *Executor) enablePRAutoMerge(ctx context.Context, nodeID string) error {
-	if e == nil {
-		return nil
-	}
-	if err := githubapi.EnablePRAutoMerge(ctx, e.HTTPClient, e.GitHubAPIURL, e.gitHubToken, nodeID); err != nil {
-		slog.WarnContext(ctx, "[vanadis-restate] enable pull request auto-merge failed", "error", err)
-		return err
-	}
-	return nil
-}
-
-// EnsurePRAutoMergeAndContext enriches multi-chunk PR descriptions with Vanadis build context
-// and enables squash auto-merge on GitHub.
-func (e *Executor) EnsurePRAutoMergeAndContext(ctx context.Context, build model.VanadisBuild, chunks []model.VanadisChunk, chunk model.VanadisChunk, prNumber int) error {
+// EnsurePRBuildContext enriches multi-chunk PR descriptions with Vanadis build context.
+func (e *Executor) EnsurePRBuildContext(ctx context.Context, build model.VanadisBuild, chunks []model.VanadisChunk, chunk model.VanadisChunk, prNumber int) error {
 	repo := strings.TrimSpace(chunk.Repo)
 	if repo == "" {
 		for _, c := range chunks {
@@ -333,16 +321,10 @@ func (e *Executor) EnsurePRAutoMergeAndContext(ctx context.Context, build model.
 		return err
 	}
 	if !validatePRRepoBinding(pr, fullRepo) || !isTrustedPRAuthor(pr.User.Login, pr.AuthorAssociation, owner) {
-		slog.WarnContext(ctx, "[vanadis-restate] skip pr auto-merge: untrusted author or fork", "repo", fullRepo, "pr_number", prNumber, "login", pr.User.Login, "association", pr.AuthorAssociation)
+		slog.WarnContext(ctx, "[vanadis-restate] skip pr build context: untrusted author or fork", "repo", fullRepo, "pr_number", prNumber, "login", pr.User.Login, "association", pr.AuthorAssociation)
 		return nil
 	}
-	if err := e.enrichPRContext(ctx, build, chunks, chunk, pr, fullRepo, prNumber); err != nil {
-		return err
-	}
-	if aErr := e.enablePRAutoMerge(ctx, pr.NodeID); aErr != nil {
-		slog.WarnContext(ctx, "[vanadis-restate] enable pull request auto-merge warning", "error", aErr)
-	}
-	return nil
+	return e.enrichPRContext(ctx, build, chunks, chunk, pr, fullRepo, prNumber)
 }
 
 // ListOpenPullRequests queries open pull requests across pages for repo.
