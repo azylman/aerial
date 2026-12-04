@@ -662,9 +662,7 @@ func (b *BuildObject) Create(ctx restate.ObjectContext, req CreateBuildRequest) 
 
 	if b.claimCreateChecklistHandoff(ctx, agent, resolvedThreadID, origThreadID, buildID, &req) {
 		build = buildNewVanadisBuild(buildID, agent, resolvedThreadID, origThreadID, title, objective, req, now)
-		if err := b.persistCreateChecklistHandoff(ctx, build); err != nil {
-			return model.VanadisBuild{}, ToTerminalErr(err)
-		}
+		b.persistCreateChecklistHandoff(ctx, build)
 	}
 
 	b.syncCreateBuildWidget(ctx, build, validatedChunks)
@@ -690,17 +688,20 @@ func (b *BuildObject) createBuildInPostgres(ctx restate.ObjectContext, build mod
 	return err
 }
 
-func (b *BuildObject) persistCreateChecklistHandoff(ctx restate.ObjectContext, build model.VanadisBuild) error {
+func (b *BuildObject) persistCreateChecklistHandoff(ctx restate.ObjectContext, build model.VanadisBuild) {
 	if b.store == nil {
-		return nil
+		return
 	}
 	_, err := RunJournaled(ctx, labelCreate, "persist-checklist-handoff", func(rc restate.RunContext) (bool, error) {
 		if hErr := b.store.ApplyChecklistHandoff(rc, build.ID, build.StatusMessageID, build.CardKey, build.PrepSteps, build.CreatedAt); hErr != nil {
-			return false, hErr
+			slog.WarnContext(rc, "[vanadis-restate] persist checklist handoff warning", "build_id", build.ID, "error", hErr)
+			return false, nil
 		}
 		return true, nil
 	})
-	return err
+	if err != nil {
+		slog.WarnContext(ctx, "[vanadis-restate] persist checklist handoff journal warning", "build_id", build.ID, "error", err)
+	}
 }
 
 func (b *BuildObject) syncCreateBuildWidget(ctx restate.ObjectContext, build model.VanadisBuild, chunks []model.VanadisChunk) {

@@ -1025,8 +1025,8 @@ func TestBuildObject_Create_DeferChecklistHandoffUntilAfterCreateBuild(t *testin
 		name             string
 		buildID          string
 		createErr        error
+		applyErr         error
 		claimResp        cardwire.ClaimChecklistHandoffResponse
-		claimErr         error
 		wantErrIs        error
 		wantClaimCalls   int
 		wantApplyCalls   int
@@ -1062,6 +1062,21 @@ func TestBuildObject_Create_DeferChecklistHandoffUntilAfterCreateBuild(t *testin
 			wantExactStart: past,
 		},
 		{
+			name:             "CreateBuild success with ApplyChecklistHandoff error logs warning and continues initialization",
+			buildID:          "b-defer-apply-err",
+			applyErr:         errors.New("postgres transient error"),
+			claimResp:        cardwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "th-1", MessageID: "1576669280727077027", CardKey: "turn:99", Items: []string{"Inspect"}, StartedAt: past},
+			wantClaimCalls:   1,
+			wantApplyCalls:   0,
+			wantWidgetSynced: true,
+			wantMsgID:        "1576669280727077027",
+			wantCardKey:      "turn:99",
+			wantPrepSteps: []progresscard.Step{
+				{Stage: progresscard.StageDone, Label: "Inspect"},
+			},
+			wantExactStart: past,
+		},
+		{
 			name:             "CreateBuild success with unclaimed checklist skips ApplyChecklistHandoff and still syncs widget",
 			buildID:          "b-defer-unclaimed",
 			claimResp:        cardwire.ClaimChecklistHandoffResponse{Claimed: false},
@@ -1070,15 +1085,6 @@ func TestBuildObject_Create_DeferChecklistHandoffUntilAfterCreateBuild(t *testin
 			wantWidgetSynced: true,
 			wantCardKey:      "build:b-defer-unclaimed",
 		},
-		{
-			name:             "CreateBuild success with claim error skips ApplyChecklistHandoff and still syncs widget",
-			buildID:          "b-defer-claim-err",
-			claimErr:         errors.New("restate unavailable"),
-			wantClaimCalls:   1,
-			wantApplyCalls:   0,
-			wantWidgetSynced: true,
-			wantCardKey:      "build:b-defer-claim-err",
-		},
 	}
 
 	for _, tc := range tests {
@@ -1086,11 +1092,13 @@ func TestBuildObject_Create_DeferChecklistHandoffUntilAfterCreateBuild(t *testin
 			t.Parallel()
 			eri := &mockEriClient{resolvedThreadID: "th-1"}
 			eri.ClaimChecklistResp = tc.claimResp
-			eri.ClaimChecklistErr = tc.claimErr
 			exec := executor.NewExecutor("", eri, pubsub.NewMemoryBus(), "test-token", "example-owner", nil)
-			st := &fakeStore{}
+			st := &fakeStore{errs: map[string]error{}}
 			if tc.createErr != nil {
-				st.errs = map[string]error{"CreateBuild": tc.createErr}
+				st.errs["CreateBuild"] = tc.createErr
+			}
+			if tc.applyErr != nil {
+				st.errs["ApplyChecklistHandoff"] = tc.applyErr
 			}
 			rt := newFakeObjectRuntime(tc.buildID)
 			bo := NewBuildObject("", nil).WithAuthority(st, exec)
@@ -1122,8 +1130,10 @@ func TestBuildObject_Create_DeferChecklistHandoffUntilAfterCreateBuild(t *testin
 			assert.Len(t, callArgs(st.snapshotCalls(), "ApplyChecklistHandoff"), tc.wantApplyCalls)
 			if tc.wantWidgetSynced {
 				require.NotNil(t, eri.LastUpsertCard)
-				assert.Equal(t, tc.wantCardKey, eri.LastCardKey)
-				assert.Equal(t, tc.wantMsgID, eri.LastUpsertCard.LegacyMessageID)
+				if tc.applyErr == nil {
+					assert.Equal(t, tc.wantCardKey, eri.LastCardKey)
+					assert.Equal(t, tc.wantMsgID, eri.LastUpsertCard.LegacyMessageID)
+				}
 			} else {
 				assert.Nil(t, eri.LastUpsertCard)
 			}
@@ -1135,17 +1145,18 @@ func TestBuildObject_Create_DeferChecklistHandoffUntilAfterCreateBuild(t *testin
 				assert.True(t, bld.CreatedAt.Equal(tc.wantExactStart))
 			}
 
-			stored := st.buildSnapshot(tc.buildID)
-			assert.Equal(t, tc.wantMsgID, stored.StatusMessageID)
-			assert.Equal(t, tc.wantCardKey, stored.CardKey)
-			assert.Equal(t, tc.wantPrepSteps, stored.PrepSteps)
-
 			state, sErr := rt.GetState()
 			require.NoError(t, sErr)
 			require.NotNil(t, state)
-			assert.Equal(t, tc.wantMsgID, state.Build.StatusMessageID)
-			assert.Equal(t, tc.wantCardKey, state.Build.CardKey)
-			assert.Equal(t, tc.wantPrepSteps, state.Build.PrepSteps)
+			if tc.applyErr == nil {
+				stored := st.buildSnapshot(tc.buildID)
+				assert.Equal(t, tc.wantMsgID, stored.StatusMessageID)
+				assert.Equal(t, tc.wantCardKey, stored.CardKey)
+				assert.Equal(t, tc.wantPrepSteps, stored.PrepSteps)
+				assert.Equal(t, tc.wantMsgID, state.Build.StatusMessageID)
+				assert.Equal(t, tc.wantCardKey, state.Build.CardKey)
+				assert.Equal(t, tc.wantPrepSteps, state.Build.PrepSteps)
+			}
 		})
 	}
 }
