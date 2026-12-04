@@ -1337,20 +1337,59 @@ func TestRealRuntimeOps_TestBinaryHelper(t *testing.T) {
 	require.NoError(t, proc.Stop(t.Context()))
 }
 
-func TestDefaultSuiteDepsAndQuietHelpers(t *testing.T) {
+type setupFailRuntimeOps struct {
+	RuntimeOps
+
+	apiProc        ProcessHandle
+	worker1Proc    ProcessHandle
+	worker2Err     error
+	workerStartNum int
+}
+
+func (*setupFailRuntimeOps) BuildBinaries(context.Context, string) (string, string, func(), error) {
+	return "api-bin", "worker-bin", func() {}, nil
+}
+
+func (o *setupFailRuntimeOps) StartAPI(context.Context, SuiteConfig, string) (string, ProcessHandle, error) {
+	return "http://127.0.0.1:1", o.apiProc, nil
+}
+
+func (o *setupFailRuntimeOps) StartWorker(context.Context, SuiteConfig, string, string) (ProcessHandle, error) {
+	o.workerStartNum++
+	if o.workerStartNum == 1 {
+		return o.worker1Proc, nil
+	}
+	return nil, o.worker2Err
+}
+
+func TestRunSuite_Worker2StartFailureKillsStartedHandles(t *testing.T) {
 	t.Parallel()
 
-	deps := defaultSuiteDeps()
-	require.NotNil(t, deps.ops)
-	require.Equal(t, 200, deps.w3JobCount)
-	require.Equal(t, 100, deps.w4JobCount)
-	require.Positive(t, deps.pollInterval)
-	require.Positive(t, deps.convergeTimeout)
+	apiKilled := false
+	worker1Killed := false
+	ops := &setupFailRuntimeOps{
+		apiProc: &fakeProc{killFn: func() error {
+			apiKilled = true
+			return errors.New("api kill failed")
+		}},
+		worker1Proc: &fakeProc{killFn: func() error {
+			worker1Killed = true
+			return errors.New("worker1 kill failed")
+		}},
+		worker2Err: errors.New("worker2 boot failed"),
+	}
 
-	killQuiet(nil)
-	killQuiet(&fakeProc{killFn: func() error { return errors.New("boom") }})
-	stopQuiet(t.Context(), nil)
-	stopQuiet(t.Context(), &fakeProc{stopFn: func(context.Context) error { return errors.New("boom") }})
+	report := RunSuite(t.Context(), SuiteConfig{
+		deps: &suiteDeps{ops: ops},
+	})
+	require.Equal(t, SpecName, report.Spec)
+	require.Equal(t, 1, report.FailedCount)
+	require.Len(t, report.Scenarios, 1)
+	require.Equal(t, "SETUP", report.Scenarios[0].ID)
+	require.False(t, report.Scenarios[0].Passed)
+	require.Contains(t, report.Scenarios[0].Detail, "worker2 boot failed")
+	require.True(t, apiKilled)
+	require.True(t, worker1Killed)
 }
 
 func TestRunSuite_DefaultDepsSetupFailure(t *testing.T) {
