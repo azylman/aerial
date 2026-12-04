@@ -92,6 +92,29 @@ func FormatCIFailurePrompt(ev prwire.PRLifecycleEvent, details, chunkID, dispatc
 	)
 }
 
+// FormatAdditionalCIFailurePrompt formats a mid-turn steering prompt when another
+// distinct CI check fails on the same head commit while remediation is already active.
+func FormatAdditionalCIFailurePrompt(ev prwire.PRLifecycleEvent, details, chunkID, dispatchID string) string {
+	meta := parseCIPromptMeta(ev)
+	var directive string
+	switch {
+	case prwire.IsRoboRevCheck(ev.CheckName):
+		directive = "[VANADIS CI REMEDIATION — ADDITIONAL FAILURE]\n" +
+			fmt.Sprintf("While you are remediating an earlier CI failure on this same commit, RoboRev code review also failed (chunk: %s, steer dispatch: %s). Critically evaluate each RoboRev finding against codebase reality and address any valid findings in the same commit before pushing, or record a technical rebuttal via '/share/aerial/scripts/aerial-pr.sh --repo %s override-roborev %d '<technical_rebuttal>'' if a finding is a false positive.", chunkID, dispatchID, meta.shortRepo, ev.PRNumber)
+	case hasCoalescedRoboRevCheck(ev.CheckName):
+		directive = "[VANADIS CI REMEDIATION — ADDITIONAL FAILURE]\n" +
+			fmt.Sprintf("While you are remediating an earlier CI failure on this same commit, additional deterministic CI and RoboRev checks also failed (chunk: %s, steer dispatch: %s). Address the new deterministic failure(s) and any valid RoboRev findings in the same commit before pushing, or record a technical rebuttal via '/share/aerial/scripts/aerial-pr.sh --repo %s override-roborev %d '<technical_rebuttal>'' if a RoboRev finding is a false positive.", chunkID, dispatchID, meta.shortRepo, ev.PRNumber)
+	default:
+		directive = "[VANADIS CI REMEDIATION — ADDITIONAL FAILURE]\n" +
+			fmt.Sprintf("While you are remediating an earlier CI failure on this same commit, another CI check also failed (chunk: %s, steer dispatch: %s). Address this additional failure alongside the earlier failure and verify locally before pushing to %s.", chunkID, dispatchID, meta.branchArg)
+	}
+	return formatErrorDetailsBlock(
+		fmt.Sprintf("Additional CI check %q failed for PR #%d on %s (head commit: %s).", ev.CheckName, ev.PRNumber, ev.Repo, ev.HeadSHA),
+		details, meta.extraLine,
+		directive,
+	)
+}
+
 func buildInlineCapDirective(ev prwire.PRLifecycleEvent, shortRepo, branchArg string, maxAttempts int) string {
 	switch {
 	case prwire.IsRoboRevCheck(ev.CheckName):

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -153,6 +154,7 @@ type VanadisChunk struct {
 	CIFailCount            int                    `json:"ci_fail_count"`
 	DeployRemediationCount int                    `json:"deploy_remediation_count,omitempty"`
 	CIChecks               map[string]string      `json:"ci_checks,omitempty"`
+	SteeredChecks          []string               `json:"steered_checks,omitempty"`
 	HeadSHA                string                 `json:"head_sha,omitempty"`
 	RemediatedSHA          string                 `json:"remediated_sha,omitempty"`
 	MergeSHA               string                 `json:"merge_sha,omitempty"`
@@ -409,6 +411,16 @@ func ApplyRawChunkCIChecks(c *VanadisChunk, rawCIChecks []byte) {
 		}
 	}
 	mergeQueue := strings.TrimSpace(checks["_merge_queue"])
+	var steered []string
+	for k, v := range checks {
+		if key, ok := strings.CutPrefix(k, "_steered:"); ok && key != "" && strings.EqualFold(strings.TrimSpace(v), "sent") {
+			steered = append(steered, key)
+		}
+	}
+	if len(steered) > 0 {
+		slices.Sort(steered)
+		c.SteeredChecks = steered
+	}
 	for k := range checks {
 		if strings.HasPrefix(k, "_") {
 			delete(checks, k)
