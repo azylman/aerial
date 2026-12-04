@@ -19,7 +19,6 @@ coverage --test_env=PATH
 coverage --@rules_go//go/config:cover_format=lcov
 coverage --combined_report=lcov
 coverage --remote_download_regex=.*coverage\.dat$
-build --remote_download_regex=.*images/.*
 
 # Cluster profile (enabled automatically on eri-restate and ARC runners via /etc/bazel.bazelrc)
 common:cluster --repo_contents_cache=/data/cache/bazel-repo-contents
