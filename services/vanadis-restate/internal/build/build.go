@@ -56,8 +56,6 @@ const (
 	LabelRouteDispatchOutcome      = "RouteDispatchOutcome"
 	LabelRouteAttachPR             = "RouteAttachPR"
 	LabelRouteFailChunk            = "RouteFailChunk"
-	LabelRouteBuildReconcile       = "RouteBuildReconcile"
-	LabelRouteSteerChunk           = "RouteSteerChunk"
 )
 
 var reconcileErrorHandlerLabels = []string{
@@ -88,8 +86,6 @@ var reconcileErrorHandlerLabels = []string{
 	LabelRouteDispatchOutcome,
 	LabelRouteAttachPR,
 	LabelRouteFailChunk,
-	LabelRouteBuildReconcile,
-	LabelRouteSteerChunk,
 }
 
 var reconcileErrorsTotal = prometheus.NewCounterVec(

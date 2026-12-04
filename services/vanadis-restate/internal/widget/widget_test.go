@@ -7,13 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bwmarrin/discordgo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
 
@@ -34,14 +32,12 @@ func TestFormatChunkActiveStep(t *testing.T) {
 		{"open without checks is empty", model.VanadisChunk{ID: "c-open", Status: "open"}, "", nil, nil},
 		{"open with only blank checks is empty", model.VanadisChunk{ID: "c-blank", Status: "open", CIChecks: map[string]string{"lint": ""}}, "", nil, nil},
 		{"merged with failing check is empty", model.VanadisChunk{ID: "c-fail", Status: "merged", CIChecks: map[string]string{"lint": "passed", "test": "failure"}}, "", nil, nil},
-		{"merged with kustomizations but not deploying skips rollout", model.VanadisChunk{ID: "c-kust", Status: "merged", RolloutState: &prwire.PRRolloutState{KustomizationStatuses: map[string]string{"k1": "healthy"}}}, "", nil, nil},
 		{"deploying with blank rollout candidates deploys", model.VanadisChunk{ID: "c-dep", Status: "deploying", RolloutState: &prwire.PRRolloutState{ExpectedJobs: []string{"", "  "}}}, "", []string{"Deploying to cluster"}, nil},
 		{"case-insensitive duplicate build services dedupe", model.VanadisChunk{ID: "c-dupe", Status: "merged", CIChecks: map[string]string{"Build & Push Images (Eri)": "passed", "Build and Push Images (ERI)": "passed", "lint": ""}}, "", []string{"`ERI` · starting"}, nil},
-		{"deploying with kustomizations", model.VanadisChunk{ID: "c-kust2", Status: statusDeploying, RolloutState: &prwire.PRRolloutState{KustomizationStatuses: map[string]string{"k1": statusDeployed}}}, flux, []string{" · rolled out"}, nil},
 		{"deploying with jobs", model.VanadisChunk{ID: "c-jobs", Status: statusDeploying, RolloutState: &prwire.PRRolloutState{
 			ExpectedJobs: []string{"svc-a", "svc-b", "svc-c", "svc-d"}, StartedJobs: []string{"svc-b", "svc-c"}, DeployedJobs: []string{"svc-a"},
 			JobStates: map[string]string{"svc-c": "verifying_health"},
-		}}, "", []string{"`svc-a` · healthy", "`svc-b` · starting", "`svc-c` · verifying health", "`svc-d` · building image"}, nil},
+		}}, flux, []string{"[`svc-a`](https://flux.example.com/c/main/deployments/default/svc-a) · healthy", "[`svc-b`](https://flux.example.com/c/main/deployments/default/svc-b) · starting", "[`svc-c`](https://flux.example.com/c/main/deployments/default/svc-c) · verifying health", "[`svc-d`](https://flux.example.com/c/main/deployments/default/svc-d) · building image"}, nil},
 		{"merged with container image builds", model.VanadisChunk{ID: "c-images", Status: statusMerged, CIChecks: map[string]string{"build-check-1": "passed", "build-check-2": "passed"}}, "", []string{"Building container images (2/2 completed)"}, nil},
 		{"merged with matched build job service", model.VanadisChunk{ID: "c-svc", Status: statusMerged, CIChecks: map[string]string{"Build & Push Images (eri)": "passed"}}, "", []string{"`eri` · starting"}, nil},
 		{"open with merge queue pos 1 and all passed", model.VanadisChunk{ID: "c-mq1", Status: "open", CIChecks: map[string]string{"lint": "passed", "test": "passed", "_merge_queue": "1/3"}}, "", []string{"Updating branch with main (#1 of 3)"}, nil},
@@ -115,56 +111,17 @@ func TestFormatDeployTargetLabel(t *testing.T) {
 	t.Parallel()
 	const flux = "https://flux.example.com/"
 	tests := []struct {
-		name, target, kind, fluxURL, want string
+		name, target, fluxURL, want string
 	}{
-		{"no flux url", "default-svc", "job", "", "`default-svc`"},
-		{"git-sync", "git-sync", "job", flux, "[`git-sync`](https://flux.example.com/c/main/flux/sources)"},
-		{"github-runner", "github-runner", "job", flux, "[`github-runner`](https://flux.example.com/c/main/flux/helmreleases)"},
-		{"deployment", "my-app", "job", flux, "[`my-app`](https://flux.example.com/c/main/deployments/default/my-app)"},
-		{"kustomization", "kust-1", "kustomization", flux, "[`kust-1`](https://flux.example.com/c/main/flux/kustomize/kustomizations/flux-system/kust-1)"},
+		{"no flux url", "default-svc", "", "`default-svc`"},
+		{"git-sync", "git-sync", flux, "[`git-sync`](https://flux.example.com/c/main/flux/sources)"},
+		{"github-runner", "github-runner", flux, "[`github-runner`](https://flux.example.com/c/main/flux/helmreleases)"},
+		{"deployment", "my-app", flux, "[`my-app`](https://flux.example.com/c/main/deployments/default/my-app)"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, formatDeployTargetLabel(tc.target, tc.kind, tc.fluxURL))
-		})
-	}
-}
-
-func TestFormatKustomizationRolloutStatus(t *testing.T) {
-	t.Parallel()
-	const flux = "https://flux.example.com"
-	tests := []struct {
-		name         string
-		status       string
-		kusts        map[string]string
-		fluxURL      string
-		wantOK       bool
-		wantContains []string
-	}{
-		{"merged is not a rollout", statusMerged, map[string]string{"kust": "healthy"}, "", false, nil},
-		{"deploying lists each kustomization", statusDeploying, map[string]string{"k1": statusDeployed, "k2": "progressing"}, flux, true, []string{
-			"[`k1`](https://flux.example.com/c/main/flux/kustomize/kustomizations/flux-system/k1) · rolled out",
-			"[`k2`](https://flux.example.com/c/main/flux/kustomize/kustomizations/flux-system/k2) · rolling out",
-		}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			var s string
-			var ok bool
-			if tc.fluxURL != "" {
-				s, ok = FormatKustomizationRolloutStatus(tc.status, tc.kusts, tc.fluxURL)
-			} else {
-				s, ok = FormatKustomizationRolloutStatus(tc.status, tc.kusts)
-			}
-			assert.Equal(t, tc.wantOK, ok)
-			if !tc.wantOK {
-				assert.Empty(t, s)
-			}
-			for _, w := range tc.wantContains {
-				assert.Contains(t, s, w)
-			}
+			assert.Equal(t, tc.want, formatDeployTargetLabel(tc.target, tc.fluxURL))
 		})
 	}
 }
@@ -438,53 +395,6 @@ func TestParseMergeQueuePosition(t *testing.T) {
 	}
 }
 
-func TestBuildStatusWidgetComponents_PrepSteps(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
-	req := ericlient.StatusWidgetRequest{
-		ID:     "b-prep",
-		Tier:   2,
-		Title:  "Handoff Build",
-		Status: "running",
-		Banner: "Unify cards",
-		PrepSteps: []progresscard.Step{
-			{Stage: progresscard.StageDone, Label: "Inspect schema"},
-			{Stage: progresscard.StageDone, Label: "Author plan"},
-		},
-		Chunks: []ericlient.StatusWidgetChunk{
-			{ID: "c1", Index: 0, Title: "Chunk 1", Status: "running"},
-		},
-		StartedAt: now.Add(-2 * time.Minute),
-	}
-	comps, err := BuildStatusWidgetComponents("example-owner", req, now)
-	require.NoError(t, err)
-	require.Len(t, comps, 1)
-	container, ok := comps[0].(*discordgo.Container)
-	require.True(t, ok)
-
-	// Header, StatusSummary, PrepStep 1, PrepStep 2, Chunk 1, Footer (Banner is never rendered).
-	var texts []string
-	for _, c := range container.Components {
-		switch v := c.(type) {
-		case *discordgo.TextDisplay:
-			texts = append(texts, v.Content)
-		case *discordgo.Section:
-			for _, child := range v.Components {
-				if td, ok := child.(*discordgo.TextDisplay); ok {
-					texts = append(texts, td.Content)
-				}
-			}
-		}
-	}
-	require.GreaterOrEqual(t, len(texts), 6)
-	assert.NotContains(t, texts, "Unify cards")
-	assert.Equal(t, "✓ Inspect schema", texts[2])
-	assert.Equal(t, "✓ Author plan", texts[3])
-	assert.Contains(t, texts[4], "Chunk 1")
-	assert.Contains(t, texts[1], "2 of 3 done")
-	assert.NotContains(t, texts[len(texts)-1], "2 of 3 done")
-}
-
 func TestBuildUpsertCardRequest(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
@@ -537,6 +447,70 @@ func TestBuildUpsertCardRequest(t *testing.T) {
 	assert.Equal(t, progresscard.ColorDeploying, deployReq.AccentColor)
 }
 
+func TestBuildUpsertCardRequestTiming(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	created := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	prepStart := time.Date(2026, 11, 30, 8, 59, 0, 0, time.UTC)
+	prepEnd := time.Date(2026, 11, 30, 8, 59, 30, 0, time.UTC)
+	chunkEnd := time.Date(2026, 11, 30, 9, 30, 0, 0, time.UTC)
+	chunkUpdated := time.Date(2026, 11, 30, 9, 45, 0, 0, time.UTC)
+	prep := []progresscard.Step{
+		{Stage: progresscard.StageDone, Label: "Inspect", StartedAt: prepStart, CompletedAt: prepEnd},
+		{Stage: progresscard.StageDone, Label: "  "},
+		{Stage: progresscard.StageDone, Label: "Enqueue"},
+	}
+	tests := []struct {
+		name          string
+		status        string
+		chunk         model.VanadisChunk
+		wantStepKeys  []string
+		wantStarted   time.Time
+		wantCompleted *time.Time
+	}{
+		{
+			name: "completed build ends at latest chunk completion", status: "completed",
+			chunk:        model.VanadisChunk{ID: "c1", Mode: "pr", Repo: "aerial", Title: "C1", Status: "completed", StartedAt: created, CompletedAt: chunkEnd},
+			wantStepKeys: []string{"prep:0", "prep:2", "chunk:c1"}, wantStarted: created, wantCompleted: &chunkEnd,
+		},
+		{
+			name: "failed build without completion falls back to chunk update", status: "failed",
+			chunk:        model.VanadisChunk{ID: "c1", Mode: "pr", Repo: "aerial", Title: "C1", Status: "failed", StartedAt: created, UpdatedAt: chunkUpdated},
+			wantStepKeys: []string{"prep:0", "prep:2", "chunk:c1"}, wantStarted: created, wantCompleted: &chunkUpdated,
+		},
+		{
+			name: "cancelled build without chunk times ends now", status: "cancelled",
+			chunk:        model.VanadisChunk{ID: "c1", Mode: "action", Title: "C1", Status: "cancelled"},
+			wantStepKeys: []string{"prep:0", "prep:2", "chunk:c1"}, wantStarted: created, wantCompleted: &now,
+		},
+		{
+			name: "running build has no completion", status: "running",
+			chunk:        model.VanadisChunk{ID: "c1", Mode: "pr", Repo: "aerial", Title: "C1", Status: "running", StartedAt: created},
+			wantStepKeys: []string{"prep:0", "prep:2", "chunk:c1"}, wantStarted: created,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			build := model.VanadisBuild{ID: "b-time", ThreadID: "th-1", Title: "Timing", Status: tc.status, CreatedAt: created, PrepSteps: prep}
+			req := BuildUpsertCardRequest("example-owner", build, []model.VanadisChunk{tc.chunk}, "", now)
+			keys := make([]string, 0, len(req.Steps))
+			for _, st := range req.Steps {
+				keys = append(keys, st.StepKey)
+			}
+			assert.Equal(t, tc.wantStepKeys, keys)
+			require.NotNil(t, req.Steps[0].StartedAt)
+			require.NotNil(t, req.Steps[0].CompletedAt)
+			assert.Equal(t, prepStart, *req.Steps[0].StartedAt)
+			assert.Equal(t, prepEnd, *req.Steps[0].CompletedAt)
+			assert.Nil(t, req.Steps[1].StartedAt)
+			require.NotNil(t, req.StartedAt)
+			assert.Equal(t, tc.wantStarted, *req.StartedAt)
+			assert.Equal(t, tc.wantCompleted, req.CompletedAt)
+		})
+	}
+}
+
 func TestFormatChunkActiveStep_TerminalFailure(t *testing.T) {
 	t.Parallel()
 	longReason := strings.Repeat("é", maxTerminalFailureStepRunes+50)
@@ -574,7 +548,7 @@ func TestFormatChunkActiveStep_TerminalFailure(t *testing.T) {
 	}
 }
 
-func TestBuildStatusWidgetComponents_MultiServiceDeploySublines(t *testing.T) {
+func TestBuildWidgetChunkStep_MultiServiceDeploySublines(t *testing.T) {
 	t.Parallel()
 	const flux = "https://flux.example.com"
 	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
@@ -593,13 +567,12 @@ func TestBuildStatusWidgetComponents_MultiServiceDeploySublines(t *testing.T) {
 		},
 	}
 	wChunk := BuildStatusWidgetChunk(chunk, flux)
-	comps, err := BuildStatusWidgetComponents("azylman", ericlient.StatusWidgetRequest{
-		ID:     "build-multi-svc",
-		Title:  "Multi-Service Deploy",
-		Status: statusDeploying,
-		Chunks: []ericlient.StatusWidgetChunk{wChunk},
-	}, now)
-	require.NoError(t, err)
+	comps := progresscard.Render(progresscard.Card{
+		AccentColor: progresscard.ColorDeploying,
+		Header:      "### Multi-Service Deploy",
+		Steps:       []progresscard.Step{buildWidgetChunkStep("example-owner", wChunk)},
+		Now:         now,
+	})
 	fullText := extractTestComponentsText(comps)
 	for _, svc := range jobs {
 		assert.Contains(t, fullText, fmt.Sprintf("-# [`%s`](%s/c/main/deployments/default/%s)", svc, flux, svc))

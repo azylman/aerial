@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
@@ -173,9 +172,10 @@ func TestRecordCrossBuildReconcile(t *testing.T) {
 	}
 }
 
-// TestBuildObject_ReconcileWidgetSyncFailedBuild covers the explicit widget
-// sync: a failed build refreshes its card only for the widget_sync reason.
-func TestBuildObject_ReconcileWidgetSyncFailedBuild(t *testing.T) {
+// TestBuildObject_ReconcileReasonIsIgnored proves Reconcile only runs the
+// normal transition: a retired widget_sync reason, still possible in an old
+// journal, reconciles like any other request and never errors.
+func TestBuildObject_ReconcileReasonIsIgnored(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name        string
@@ -183,9 +183,9 @@ func TestBuildObject_ReconcileWidgetSyncFailedBuild(t *testing.T) {
 		buildStatus string
 		wantStatus  string
 	}{
-		{name: "widget sync refreshes failed build", reason: ReconcileReasonWidgetSync, buildStatus: statusFailed, wantStatus: statusFailed},
+		{name: "retired widget sync reason leaves failed build", reason: "widget_sync", buildStatus: statusFailed, wantStatus: statusFailed},
 		{name: "plain reconcile leaves failed build", reason: "active dispatch recovery", buildStatus: statusFailed, wantStatus: statusFailed},
-		{name: "widget sync on running build reconciles normally", reason: ReconcileReasonWidgetSync, buildStatus: statusRunning, wantStatus: statusRunning},
+		{name: "retired widget sync reason on running build reconciles normally", reason: "widget_sync", buildStatus: statusRunning, wantStatus: statusRunning},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -210,7 +210,6 @@ func TestBuildObject_ReconcileWidgetSyncFailedBuild(t *testing.T) {
 func TestRouterFacingHelpers(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, "chunk-1-router", ExtractChunkIDFromBranch("aerial", "feat/aerial-pr-vanadis-chunk-1-router-a1b2c3"))
-	assert.True(t, CanFallbackThreadRepoLookup(prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 1, Event: "opened", Branch: "feat/aerial-pr-20261116-123456", TargetID: "thread-1"}))
 }
 
 // TestBuildObject_AttachPRPreservesOwner proves a standalone build created

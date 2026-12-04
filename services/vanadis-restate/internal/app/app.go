@@ -275,7 +275,7 @@ func RunApp(ctx context.Context, cfg Config) error {
 
 	// Internal clients propagate traceparent; GitHub calls record spans without leaking headers.
 	var widgetDeliverer ericlient.StatusWidgetDeliverer
-	if deliverer, dErr := newDiscordWidgetDelivererFn(cfg.AgentName, cfg.DiscordToken, cfg.GitHubOwner, cfg.Environ, cfg.ConfigPath); dErr != nil {
+	if deliverer, dErr := newDiscordWidgetDelivererFn(cfg.AgentName, cfg.DiscordToken, cfg.Environ, cfg.ConfigPath); dErr != nil {
 		log.Printf("[vanadis-restate] warning: failed to construct discord widget deliverer: %v", dErr)
 	} else {
 		widgetDeliverer = deliverer
