@@ -364,7 +364,10 @@ describe('LandingView Hero Quick-Install Pill', () => {
     const pill = screen.getByTestId('hero-install-pill');
     expect(pill.textContent).toContain('./scripts/quickstart.sh');
     expect(pill.textContent).not.toContain('curl');
-    const codeEl = pill.querySelector('code');
+    const commandRow = pill.querySelector('.install-pill-command');
+    expect(commandRow).toBeTruthy();
+    expect(commandRow?.querySelector('.install-pill-prompt')?.textContent).toBe('$');
+    const codeEl = commandRow?.querySelector('code');
     expect(codeEl?.getAttribute('title')).toBe(
       'curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash',
     );

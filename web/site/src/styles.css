@@ -85,7 +85,7 @@ summary:focus-visible,
   position: sticky;
   top: 0;
   z-index: 100;
-  background-color: rgb(var(--ae-canvas-rgb) / 0.88);
+  background-color: rgb(var(--ae-canvas-rgb) / 0.95);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--ae-border);
@@ -360,12 +360,21 @@ summary:focus-visible,
   white-space: nowrap;
 }
 
+.install-pill-command {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1;
+  min-width: 0;
+}
+
 .install-pill-prompt {
   color: var(--ae-accent);
   font-family: 'JetBrains Mono', monospace;
   font-weight: 700;
   font-size: 0.875rem;
   user-select: none;
+  flex-shrink: 0;
 }
 
 .install-pill-code {
@@ -1240,37 +1249,120 @@ summary:focus-visible,
 }
 
 @media (max-width: 640px) {
+  .site-navbar {
+    background-color: var(--ae-canvas);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
   .navbar-container {
-    flex-wrap: wrap;
-    padding: 0.75rem 1rem;
+    flex-wrap: nowrap;
+    padding: 0.5rem 0.75rem;
+    gap: 0.4rem;
+  }
+
+  .navbar-brand {
+    font-size: 0.9375rem;
+    gap: 0.35rem;
+  }
+
+  .brand-badge,
+  .brand-mark-svg {
+    width: 1.625rem;
+    height: 1.625rem;
   }
 
   .brand-pill {
     display: none;
   }
 
+  .nav-tab {
+    padding: 0.3rem 0.45rem;
+    font-size: 0.8125rem;
+  }
+
+  .navbar-actions {
+    gap: 0.35rem;
+  }
+
+  .navbar-github-btn,
+  .theme-toggle-btn {
+    width: 2rem;
+    height: 2rem;
+    min-width: 2rem;
+    padding: 0;
+  }
+
+  .navbar-github-label {
+    display: none;
+  }
+
+  .navbar-subbar-inner {
+    padding: 0.25rem 0.75rem;
+  }
+
+  .site-main {
+    padding: 1.25rem 1rem 2rem;
+  }
+
+  .hero-section {
+    padding: 1.25rem 0 2.25rem;
+  }
+
+  .hero-tag {
+    flex-wrap: wrap;
+    justify-content: center;
+    font-size: 0.75rem;
+    padding: 0.3rem 0.7rem;
+    margin-bottom: 1.1rem;
+  }
+
   .hero-title {
     font-size: 1.75rem;
   }
 
+  .hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+  }
+
+  .hero-actions .btn-primary,
+  .hero-actions .btn-secondary {
+    width: 100%;
+    justify-content: center;
+  }
+
   .handbook-content {
-    padding: 1.5rem;
+    padding: 1.25rem;
   }
 
   .hero-install-pill {
     flex-direction: column;
     align-items: stretch;
+    gap: 0.65rem;
     border-radius: 0.75rem;
     padding: 0.85rem;
   }
 
+  .install-pill-badge {
+    align-self: flex-start;
+  }
+
+  .install-pill-command {
+    background-color: var(--ae-canvas);
+    border: 1px solid var(--ae-border);
+    border-radius: 0.5rem;
+    padding: 0.55rem 0.75rem;
+  }
+
   .install-pill-code {
     white-space: normal;
-    word-break: break-all;
+    word-break: break-word;
   }
 
   .install-pill-actions {
-    justify-content: flex-end;
+    justify-content: space-between;
   }
 }
 
@@ -3254,10 +3346,14 @@ summary:focus-visible,
 
 @media (max-width: 640px) {
   .navbar-search-btn {
-    min-width: 0;
-    padding: 0.35rem 0.55rem;
+    min-width: 2rem;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    justify-content: center;
   }
 
+  .navbar-search-label,
   .search-shortcut-badge {
     display: none;
   }
@@ -3273,5 +3369,28 @@ summary:focus-visible,
   .handbook-search-footer {
     gap: 0.65rem;
     flex-wrap: wrap;
+  }
+
+  .landing-section {
+    margin-top: 3.25rem;
+    scroll-margin-top: 6rem;
+  }
+
+  .stage-detail-card,
+  .terminal-step-card {
+    padding: 1.25rem;
+  }
+
+  .faq-question-btn {
+    padding: 1rem 1.15rem;
+  }
+
+  .faq-answer-panel {
+    padding: 0 1.15rem 1.15rem;
+  }
+
+  .remediation-banner,
+  .scaling-callout {
+    padding: 1rem;
   }
 }
