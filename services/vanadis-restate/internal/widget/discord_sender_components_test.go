@@ -380,19 +380,12 @@ type testWidgetPayload struct {
 			Components []struct {
 				Content string `json:"content"`
 			} `json:"components"`
-			Accessory *struct {
-				CustomID string `json:"custom_id"`
-				Disabled bool   `json:"disabled"`
-				Emoji    *struct {
-					Name string `json:"name"`
-					ID   string `json:"id"`
-				} `json:"emoji"`
-			} `json:"accessory"`
 		} `json:"components"`
 	} `json:"components"`
 }
 
-func extractTestWidgetEmojiPayload(payload testWidgetPayload) (contents []string, customID string, disabled bool, brandName, brandID string) {
+func extractTestWidgetEmojiPayload(payload testWidgetPayload) []string {
+	var contents []string
 	for _, c := range payload.Components {
 		for _, child := range c.Components {
 			if child.Content != "" {
@@ -403,25 +396,15 @@ func extractTestWidgetEmojiPayload(payload testWidgetPayload) (contents []string
 					contents = append(contents, nested.Content)
 				}
 			}
-			if child.Accessory != nil && child.Accessory.CustomID == "aerial_brand" {
-				customID = child.Accessory.CustomID
-				disabled = child.Accessory.Disabled
-				if child.Accessory.Emoji != nil {
-					brandName = child.Accessory.Emoji.Name
-					brandID = child.Accessory.Emoji.ID
-				}
-			}
 		}
 	}
-	return contents, customID, disabled, brandName, brandID
+	return contents
 }
 
 func TestDelivererDeliverStatusWidget_CustomEmojis(t *testing.T) {
 	t.Parallel()
 
 	var sentContents []string
-	var headerBrandID, headerBrandName, headerCustomID string
-	var headerBrandDisabled bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -436,13 +419,12 @@ func TestDelivererDeliverStatusWidget_CustomEmojis(t *testing.T) {
 					{"id": "44", "name": "ae_deploy_v3"},
 					{"id": "55", "name": "ae_failed_v2"},
 					{"id": "66", "name": "ae_queued_v3"},
-					{"id": "77", "name": "ae_brand_v1"},
 				},
 			}))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/channels/chan-emoji/messages"):
 			var payload testWidgetPayload
 			assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
-			sentContents, headerCustomID, headerBrandDisabled, headerBrandName, headerBrandID = extractTestWidgetEmojiPayload(payload)
+			sentContents = extractTestWidgetEmojiPayload(payload)
 			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
 				"id":         "msg-emoji-1",
 				"channel_id": "chan-emoji",
@@ -482,10 +464,6 @@ func TestDelivererDeliverStatusWidget_CustomEmojis(t *testing.T) {
 	assert.Contains(t, joined, "## Emoji Build")
 	assert.Contains(t, joined, "<:ae_done_v2:11>")
 	assert.Contains(t, joined, "<:ae_deploy_v3:44>")
-	assert.Equal(t, "aerial_brand", headerCustomID)
-	assert.True(t, headerBrandDisabled)
-	assert.Equal(t, "ae_brand_v1", headerBrandName)
-	assert.Equal(t, "77", headerBrandID)
 }
 
 // countTestComponents returns the Discord component total (nested children and
