@@ -3,8 +3,10 @@ package server
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/azylman/aerial/pkg/agent"
+	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/strutil"
 )
@@ -16,6 +18,7 @@ const (
 	fieldStatus              = "status"
 	fieldBuildID             = "build_id"
 	fieldChunks              = "chunks"
+	fieldChunk               = "chunk"
 	statusRunning            = "running"
 	statusCompleted          = "completed"
 	statusCancelled          = "cancelled"
@@ -53,4 +56,30 @@ func (s *VanadisServer) authorizeBuildMutation(w http.ResponseWriter, r *http.Re
 		return nil, false
 	}
 	return build, true
+}
+
+func (s *VanadisServer) handleChunkByID(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeErr(w, http.StatusInternalServerError, "vanadis store not configured")
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if err := s.authorizeBuildRead(r.Context(), "get"); err != nil {
+		k8sauth.WriteError(w, err)
+		return
+	}
+	trimmed := strings.Trim(strings.TrimPrefix(r.URL.Path, "/chunks/"), "/")
+	if trimmed == "" {
+		writeErr(w, http.StatusBadRequest, "chunk id is required")
+		return
+	}
+	chunk, build, err := s.store.GetChunk(r.Context(), trimmed)
+	if err != nil {
+		writeStoreErr(r.Context(), w, err)
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{fieldChunk: chunk, fieldBuild: build})
 }

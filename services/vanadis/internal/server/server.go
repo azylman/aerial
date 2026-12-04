@@ -214,6 +214,7 @@ func SetupMux(server *VanadisServer) http.Handler {
 		"GET /builds":  server.handleListBuilds,
 		"POST /builds": server.handleCreateBuild,
 		"/builds/":     server.handleBuildByID,
+		"/chunks/":     server.handleChunkByID,
 		"/mcp":         mcpHandler, "/sse": mcpHandler,
 		"POST /debug/coverage/flush": coverageFlush, "GET /debug/coverage/flush": coverageFlush,
 	} {

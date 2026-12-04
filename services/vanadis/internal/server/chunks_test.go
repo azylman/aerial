@@ -61,11 +61,7 @@ func mockRestateCheckErrors(w http.ResponseWriter, path, bodyStr string) bool {
 		return true
 	}
 	if strings.Contains(path, "b-done") || strings.Contains(path, "conflict") || strings.Contains(bodyStr, "conflict") {
-		status := http.StatusConflict
-		if strings.Contains(path, "SteerChunk") {
-			status = http.StatusPreconditionFailed
-		}
-		w.WriteHeader(status)
+		w.WriteHeader(http.StatusConflict)
 		_, _ = w.Write([]byte(`{"message":"build state conflict"}`))
 		return true
 	}

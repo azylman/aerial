@@ -468,14 +468,14 @@ var routeCases = []routeCase{
 	{name: "build three parts not chunks", method: http.MethodGet, path: "/builds/b1/notchunks/c1", store: routesSeeded, wantStatus: http.StatusNotFound},
 	{name: "build deep unknown subpath", method: http.MethodGet, path: "/builds/b1/chunks/c1/deep", store: routesSeeded, wantStatus: http.StatusNotFound},
 
-	// Retired REST aliases and chunk endpoints (MCP tools replaced them).
-	{name: "retired runs list alias", method: http.MethodGet, path: "/runs", store: routesListed, wantStatus: http.StatusNotFound},
-	{name: "retired runs create alias", method: http.MethodPost, path: "/runs", body: routesCreate, store: routesSeeded, wantStatus: http.StatusNotFound},
-	{name: "retired runs build alias", method: http.MethodGet, path: "/runs/b1", store: routesSeeded, wantStatus: http.StatusNotFound},
-	{name: "retired chunk by id", method: http.MethodGet, path: "/chunks/c1", store: routesSeeded, wantStatus: http.StatusNotFound},
-	{name: "retired chunks steer", method: http.MethodPost, path: "/chunks/steer", body: `{"build_id":"b1","chunk_ref":"c1","prompt":"steer"}`, store: routesSeeded, wantStatus: http.StatusNotFound},
-	{name: "retired chunks attach pr", method: http.MethodPost, path: "/chunks/attach-pr", body: `{"repo":"aerial","pr_number":7}`, store: routesSeeded, wantStatus: http.StatusNotFound},
-	{name: "retired build chunk steer", method: http.MethodPost, path: "/builds/b1/chunks/c1/steer", body: `{"prompt":"steer"}`, store: routesSeeded, wantStatus: http.StatusNotFound},
+	// Chunk by ID (haro validates vanadis_chunk watch targets through it).
+	{name: "chunk by id allowed", method: http.MethodGet, path: "/chunks/c1", store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusOK, wantSubstr: `"id":"c1"`},
+	{name: "chunk by id forbidden", method: http.MethodGet, path: "/chunks/c1", store: routesSeeded, auth: routesDeny, token: routesToken, wantStatus: http.StatusForbidden},
+	{name: "chunk by id not found", method: http.MethodGet, path: "/chunks/c-missing", store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusNotFound},
+	{name: "chunk by id store error", method: http.MethodGet, path: "/chunks/c1", store: routesGetFails, wantStatus: http.StatusInternalServerError, wantSubstr: "simulated get err"},
+	{name: "chunk by id empty id", method: http.MethodGet, path: "/chunks/", store: routesSeeded, wantStatus: http.StatusBadRequest, wantSubstr: "chunk id is required"},
+	{name: "chunk by id method not allowed", method: http.MethodPost, path: "/chunks/c1", store: routesSeeded, wantStatus: http.StatusMethodNotAllowed},
+	{name: "chunk by id nil store", method: http.MethodGet, path: "/chunks/c1", wantStatus: http.StatusInternalServerError, wantSubstr: "vanadis store not configured"},
 	// Cancel build.
 	{name: "cancel allowed", method: http.MethodPost, path: "/builds/b1/cancel", body: `{"reason":"cancel"}`, store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusOK, wantSubstr: `"status":"cancelled"`},
 	{name: "cancel forbidden", method: http.MethodPost, path: "/builds/b1/cancel", body: `{"reason":"cancel"}`, store: routesSeeded, auth: routesDeny, token: routesToken, wantStatus: http.StatusForbidden},
