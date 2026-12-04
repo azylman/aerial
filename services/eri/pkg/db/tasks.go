@@ -79,7 +79,7 @@ func CleanTaskSummary(content string) string {
 	if trimmed == "" {
 		return "Agent Task"
 	}
-	cleaned := tagRegex.ReplaceAllString(ExtractMessageBody(trimmed), " ")
+	cleaned := tagRegex.ReplaceAllString(trimmed, " ")
 	cleaned = sanitizer.NormalizeWhitespace(markdownRegex.ReplaceAllString(sanitizer.SanitizeMentions(cleaned), ""))
 	if cleaned == "" {
 		cleaned = "Agent Task"

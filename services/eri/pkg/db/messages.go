@@ -71,44 +71,9 @@ func (m Message) HasStructuredFields() bool {
 		m.Model != ""
 }
 
-func unescapeUserRequest(s string) string {
-	return strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(s, `<\/USER_REQUEST>`, "</USER_REQUEST>"), `<\USER_REQUEST>`, "<USER_REQUEST>"))
-}
-
-// ExtractMessageBody extracts the raw user utterance from a legacy prompt envelope string.
-func ExtractMessageBody(content string) string {
-	trimmed := strings.TrimSpace(content)
-	if !strings.Contains(trimmed, "<USER_REQUEST>") {
-		return trimmed
-	}
-	if _, after, ok := strings.Cut(trimmed, "- content:"); ok {
-		rest := after
-		endIdx := -1
-		for _, m := range []string{"\n- timestamp:", "\n- mentions:", "\n- attachments:", "\n- ", "\n</USER_REQUEST>"} {
-			if pos := strings.Index(rest, m); pos != -1 && (endIdx == -1 || pos < endIdx) {
-				endIdx = pos
-			}
-		}
-		if endIdx != -1 {
-			rest = rest[:endIdx]
-		}
-		return unescapeUserRequest(rest)
-	}
-	if _, after, ok := strings.Cut(trimmed, "Prompt:"); ok {
-		rest := after
-		if endIdx := strings.Index(rest, "</USER_REQUEST>"); endIdx != -1 {
-			rest = rest[:endIdx]
-		}
-		return unescapeUserRequest(rest)
-	}
-	return strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(trimmed, "<USER_REQUEST>"), "</USER_REQUEST>"))
-}
-
-// BodyText returns the clean user utterance. If structured fields are present, m.Content is already the raw user message.
+// BodyText returns the raw user utterance. Stored rows carry the message text
+// directly in Content with mentions and reply targets in structured columns.
 func (m Message) BodyText() string {
-	if !m.HasStructuredFields() && strings.Contains(m.Content, "<USER_REQUEST>") {
-		return ExtractMessageBody(m.Content)
-	}
 	return m.Content
 }
 

@@ -229,7 +229,7 @@ func normalizeWakeMode(raw string) string {
 
 func isAllBurstHeuristicSkip(burst []db.Message) bool {
 	for _, m := range burst {
-		if !classifier.IsHeuristicSkip(db.ExtractMessageBody(m.Content)) {
+		if !classifier.IsHeuristicSkip(m.BodyText()) {
 			return false
 		}
 	}
@@ -255,7 +255,7 @@ func isBurstDirectedAtOther(burst []db.Message, botUserID string, botRoleIDs []s
 			if authorKey != "" {
 				directedAuthors[authorKey] = true
 			}
-		case classifier.IsHeuristicSkip(db.ExtractMessageBody(m.Content)):
+		case classifier.IsHeuristicSkip(m.BodyText()):
 			continue
 		case authorKey != "" && directedAuthors[authorKey]:
 			continue

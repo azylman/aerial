@@ -356,16 +356,11 @@ func isTier1Wake(m db.Message, botUserID string, botRoleIDs []string) bool {
 		return true
 	}
 	aliases := []string{"aerial"}
-	var mentionIDs, candidates []string
+	mentionIDs := append(slices.Clone(m.MentionUserIDs), m.MentionRoleIDs...)
+	candidates := append(slices.Clone(m.Mentions), m.ReplyingToAuthor)
 	var rawContent string
-
-	if m.HasStructuredFields() {
-		mentionIDs = append(slices.Clone(m.MentionUserIDs), m.MentionRoleIDs...)
-		candidates = append(slices.Clone(m.Mentions), m.ReplyingToAuthor)
-	} else {
+	if !m.HasStructuredFields() {
 		rawContent = m.Content
-		mentionIDs = append(extractHeaderTokens(m.Content, "- mention_user_ids: ["), extractHeaderTokens(m.Content, "- mention_role_ids: [")...)
-		candidates = append(extractHeaderTokens(m.Content, "- mentions: ["), extractReplyAuthor(m.Content))
 	}
 	if matchesWakeIdentity(rawContent, mentionIDs, botRoleIDs, botUserID, aliases) {
 		return true
@@ -399,47 +394,10 @@ func isDirectedAtOther(m db.Message, botUserID string, botRoleIDs []string) bool
 		return isNonUnknownTarget(m.ReplyingToAuthor)
 	}
 
-	if len(extractHeaderTokens(m.Content, "- mention_user_ids: [")) > 0 ||
-		len(extractHeaderTokens(m.Content, "- mention_role_ids: [")) > 0 ||
-		len(extractHeaderTokens(m.Content, "- mentions: [")) > 0 {
-		return true
-	}
-	if isNonUnknownTarget(extractReplyAuthor(m.Content)) {
-		return true
-	}
 	if !strings.Contains(m.Content, "<USER_REQUEST>") && strings.Contains(m.Content, "<@") {
 		return true
 	}
 	return false
-}
-
-func extractHeaderTokens(content, prefix string) []string {
-	idx := strings.Index(content, prefix)
-	if idx == -1 {
-		return nil
-	}
-	endIdx := strings.Index(content[idx:], "]")
-	if endIdx == -1 {
-		return nil
-	}
-	return strings.Fields(content[idx+len(prefix) : idx+endIdx])
-}
-
-func extractReplyAuthor(content string) string {
-	idx := strings.Index(content, "- replying_to:")
-	if idx == -1 {
-		return ""
-	}
-	for line := range strings.SplitSeq(content[idx:], "\n") {
-		trimmed := strings.TrimSpace(line)
-		if after, ok := strings.CutPrefix(trimmed, "author:"); ok {
-			return strings.TrimSpace(after)
-		}
-		if trimmed != "- replying_to:" && strings.HasPrefix(trimmed, "- ") {
-			break
-		}
-	}
-	return ""
 }
 
 func matchesMentionOrAuthor(text, botID string, roleIDs, aliases []string) bool {
