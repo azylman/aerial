@@ -686,11 +686,11 @@ spec:
           expr: |
             (
               sum(increase(vl_rows_ingested_total{job="victorialogs"}[15m])) == 0
-              and on() (max(vm_app_uptime_seconds{job="victorialogs"}) > 900)
+              and on() (count(last_over_time(vm_app_uptime_seconds{job="victorialogs"}[15m] offset 15m)) > 0)
             )
             or (
               absent(vl_rows_ingested_total{job="victorialogs"})
-              and on() (count(last_over_time(vl_rows_ingested_total{job="victorialogs"}[24h])) > 0)
+              and on() (count(last_over_time(vl_rows_ingested_total{job="victorialogs"}[30d])) > 0)
             )
           for: 5m
           labels:
@@ -701,11 +701,11 @@ spec:
           expr: |
             (
               sum(increase(vt_rows_ingested_total{job="victoriatraces"}[15m])) == 0
-              and on() (max(vm_app_uptime_seconds{job="victoriatraces"}) > 900)
+              and on() (count(last_over_time(vm_app_uptime_seconds{job="victoriatraces"}[15m] offset 15m)) > 0)
             )
             or (
               absent(vt_rows_ingested_total{job="victoriatraces"})
-              and on() (count(last_over_time(vt_rows_ingested_total{job="victoriatraces"}[24h])) > 0)
+              and on() (count(last_over_time(vt_rows_ingested_total{job="victoriatraces"}[30d])) > 0)
             )
           for: 5m
           labels:
@@ -753,7 +753,7 @@ spec:
         - alert: NatsMetricsMissing
           expr: |
             absent(gnatsd_varz_mem{job="default/nats"})
-            and on() (count(last_over_time(gnatsd_varz_mem{job="default/nats"}[24h])) > 0)
+            and on() (count(last_over_time(gnatsd_varz_mem{job="default/nats"}[30d])) > 0)
           for: 10m
           labels:
             severity: warning
