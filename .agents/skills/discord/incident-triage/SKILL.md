@@ -47,7 +47,7 @@ When an investigation involves non-core features, external clients, or user-spac
 - **Coordinate & Snowflake Extraction (Discord Context)**:
   - If a Discord message link is provided (`https://discord.com/channels/<guild_id>/<channel_id>/<message_id>`), derive the timestamp via snowflake math:
     - `timestamp_ms = (int(message_id) >> 22) + 1420070400000` (unix milliseconds; convert to RFC3339 UTC for VictoriaLogs `start`/`end`, pass as-is to VictoriaTraces `start`/`end`)
-  - For Discord turns, query the `messages` table directly with `psql` (which connects automatically via the local `/var/run/postgresql` proxy without needing `POSTGRES_URL` or `/secrets/POSTGRES_PASSWORD`):
+  - For Discord turns, query the `messages` table directly with `psql` (which connects directly to Postgres using the pod's `PG*` environment variables and mounted mTLS certificate, without needing `POSTGRES_URL` or `/secrets/POSTGRES_PASSWORD`):
     ```bash
     psql -x -c "
     SELECT id, thread_id, author_id, author_name, status, retry_count, restart_count,

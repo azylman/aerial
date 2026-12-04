@@ -573,7 +573,10 @@ func TestDefaultSQLDescriber(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			desc := DefaultSQLDescriber(mapEnv(map[string]string{"DATABASE_URL": tc.databaseURL, "PGHOST": tc.pgHost}))
+			desc := DefaultSQLDescriber(mapEnv(map[string]string{
+				"DATABASE_URL": tc.databaseURL,
+				"PGHOST":       tc.pgHost,
+			}))
 			require.Equal(t, tc.wantNil, desc == nil, "DefaultSQLDescriber(%q, %q) nil", tc.databaseURL, tc.pgHost)
 			if desc == nil {
 				return
@@ -582,6 +585,75 @@ func TestDefaultSQLDescriber(t *testing.T) {
 			info, err := desc.Describe(context.Background(), "SELECT 1")
 			require.NoError(t, err, "Describe on refused loopback DSN")
 			require.Nil(t, info, "Describe on refused loopback DSN")
+		})
+	}
+}
+
+func TestResolveSQLDSN(t *testing.T) {
+	t.Parallel()
+	sockDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(sockDir, ".s.PGSQL.5432"), []byte("x"), 0o600), "WriteFile")
+
+	tests := []struct {
+		name     string
+		env      map[string]string
+		wantHost string
+		wantPort uint16
+		wantUser string
+		wantDB   string
+		wantTLS  bool
+	}{
+		{
+			name: "database url overrides pghost",
+			env: map[string]string{
+				"DATABASE_URL": "postgres://custom@db.internal:5433/app?sslmode=disable",
+				"PGHOST":       "postgres-19-rw",
+			},
+			wantHost: "db.internal",
+			wantPort: 5433,
+			wantUser: "custom",
+			wantDB:   "app",
+			wantTLS:  false,
+		},
+		{
+			name: "network pghost maps libpq env",
+			env: map[string]string{
+				"PGHOST":     "postgres-19-rw",
+				"PGPORT":     "5433",
+				"PGUSER":     "eri",
+				"PGDATABASE": "customdb",
+				"PGSSLMODE":  "disable",
+			},
+			wantHost: "postgres-19-rw",
+			wantPort: 5433,
+			wantUser: "eri",
+			wantDB:   "customdb",
+			wantTLS:  false,
+		},
+		{
+			name: "unix socket pghost",
+			env: map[string]string{
+				"PGHOST": sockDir,
+			},
+			wantHost: sockDir,
+			wantPort: 5432,
+			wantUser: "aerial",
+			wantDB:   "aerial",
+			wantTLS:  false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dsn := resolveSQLDSN(mapEnv(tc.env))
+			require.NotEmpty(t, dsn)
+			cfg, err := pgconn.ParseConfig(dsn)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantHost, cfg.Host)
+			require.Equal(t, tc.wantPort, cfg.Port)
+			require.Equal(t, tc.wantUser, cfg.User)
+			require.Equal(t, tc.wantDB, cfg.Database)
+			require.Equal(t, tc.wantTLS, cfg.TLSConfig != nil)
 		})
 	}
 }

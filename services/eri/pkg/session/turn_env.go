@@ -33,10 +33,9 @@ func NormalizeEnvTargetID(id string) string {
 const DefaultK8sSATokenPath = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 
 // SyncTurnSATokenFile copies the projected ServiceAccount token from srcPath (defaulting to
-// DefaultK8sSATokenPath when empty) into destPath with mode 0600 owned by uid 1000:1000 when
-// running as root, returning the trimmed destPath when a non-empty token is synced or "" if
-// srcPath is missing or empty.
-func SyncTurnSATokenFile(srcPath, destPath string, euid int, chownFn func(string, int, int) error) (string, error) {
+// DefaultK8sSATokenPath when empty) into destPath with mode 0600, returning the trimmed destPath
+// when a non-empty token is synced or "" if srcPath is missing or empty.
+func SyncTurnSATokenFile(srcPath, destPath string) (string, error) {
 	cleanDest := strings.TrimSpace(destPath)
 	if cleanDest == "" {
 		return "", nil
@@ -61,14 +60,6 @@ func SyncTurnSATokenFile(srcPath, destPath string, euid int, chownFn func(string
 	}
 	if err := os.WriteFile(cleanDest, []byte(token+"\n"), 0o600); err != nil {
 		return "", err
-	}
-	if err := os.Chmod(cleanDest, 0o600); err != nil {
-		return "", err
-	}
-	if euid == 0 && chownFn != nil {
-		if err := chownFn(cleanDest, 1000, 1000); err != nil {
-			return "", err
-		}
 	}
 	return cleanDest, nil
 }

@@ -202,8 +202,6 @@ GO_DEADCODE_TARGETS = [
     "//services/eri/pkg/metrics:metrics_test",
     "//services/eri/pkg/notifier:notifier",
     "//services/eri/pkg/notifier:notifier_test",
-    "//services/eri/pkg/pgproxy:pgproxy",
-    "//services/eri/pkg/pgproxy:pgproxy_test",
     "//services/eri/pkg/queue:queue",
     "//services/eri/pkg/queue:queue_test",
     "//services/eri/pkg/restatetest:restatetest",

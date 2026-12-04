@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -240,48 +239,16 @@ func TestProvisioner_InitAndGetters(t *testing.T) {
 }
 
 type syncCase struct {
-	name          string
-	emptyHome     bool
-	withActiveCfg bool
-	failSettings  bool
-	failCodexAuth bool
-	failMuseAuth  bool
-	failRules     bool
-	failMCP       bool
-	mockRoot      bool
-	homeIsRoot    bool
-	wantErr       bool
-}
-
-func assertChownPaths(t *testing.T, chowned []string) {
-	t.Helper()
-	assert.NotEmpty(t, chowned, "expected chownPath to be called when getEuid returns 0")
-	required := []struct {
-		desc   string
-		substr string
-		suffix string
-	}{
-		{desc: "runtime home directory", substr: filepath.Join("runtimes", "discord")},
-		{desc: "brain storage", substr: "brain"},
-		{desc: "codex directory", substr: "codex"},
-		{desc: "codex-auth directory", suffix: string(filepath.Separator) + "codex-auth"},
-		{desc: "promoted codex auth temp file before rename", substr: ".auth.json.tmp-"},
-		{desc: "writeAtomic temp file before rename", substr: ".settings.json.tmp."},
-		{desc: "runtime .config parent directory", suffix: filepath.Join("runtimes", "ephemeral", ".config")},
-	}
-	for _, req := range required {
-		found := slices.ContainsFunc(chowned, func(cp string) bool {
-			if req.suffix != "" {
-				return strings.HasSuffix(cp, req.suffix)
-			}
-			return strings.Contains(cp, req.substr)
-		})
-		assert.True(t, found, "expected %s to be chowned", req.desc)
-	}
-	for _, cp := range chowned {
-		assert.False(t, strings.Contains(cp, "target-skill") || strings.Contains(cp, "symlink-test"), "symlink or symlink target was unexpectedly chowned: %s", cp)
-		assert.False(t, strings.Contains(cp, filepath.Join("cache", "go-build")) || strings.Contains(cp, "artifact.bin"), "cache file was unexpectedly chowned during Sync: %s", cp)
-	}
+	name            string
+	emptyHome       bool
+	withActiveCfg   bool
+	failCredSources bool
+	failSettings    bool
+	failCodexAuth   bool
+	failMuseAuth    bool
+	failRules       bool
+	failMCP         bool
+	wantErr         bool
 }
 
 func assertRuntimeIsolation(t *testing.T, p *Provisioner) {
@@ -322,20 +289,6 @@ func injectSyncFailure(t *testing.T, tc syncCase, p *Provisioner) {
 	}
 }
 
-func setupMockRootHome(t *testing.T, p *Provisioner, chmodded *[]string) {
-	t.Helper()
-	mockRootDir := filepath.Join(t.TempDir(), "mock-root")
-	require.NoError(t, os.MkdirAll(filepath.Join(mockRootDir, ".gemini"), 0o755), "MkdirAll")
-	rootHomeDir = mockRootDir
-	origHome := p.homeDir
-	p.homeDir = mockRootDir
-	p.chownProvisionedPaths()
-	p.homeDir = origHome
-	if assert.NotEmpty(t, *chmodded, "expected chmodPath to be called for %s", mockRootDir) {
-		assert.Equal(t, mockRootDir, (*chmodded)[0], "expected chmodPath to be called for %s first", mockRootDir)
-	}
-}
-
 func assertSyncAuthFailure(t *testing.T, tc syncCase, err error) {
 	t.Helper()
 	if tc.failCodexAuth {
@@ -354,53 +307,11 @@ func runSyncCase(t *testing.T, tc syncCase) {
 		return
 	}
 
-	origGetEuid := getEuid
-	origChownPath := chownPath
-	origChmodPath := chmodPath
-	origRootHome := rootHomeDir
-	defer func() {
-		getEuid = origGetEuid
-		chownPath = origChownPath
-		chmodPath = origChmodPath
-		rootHomeDir = origRootHome
-	}()
-
-	var chowned []string
-	var chmodded []string
-	if tc.mockRoot {
-		getEuid = func() int { return 0 }
-		chownPath = func(path string, uid, gid int) error {
-			chowned = append(chowned, path)
-			return nil
-		}
-		chmodPath = func(path string, mode os.FileMode) error {
-			chmodded = append(chmodded, path)
-			return nil
-		}
-	} else {
-		getEuid = func() int { return 1000 }
-	}
-
 	p := newTestProvisioner(t, map[string]string{
 		"common/01_base.md":  "Base rule content",
 		"discord/01_flow.md": "Discord flow content",
 		"voice/01_flow.md":   "Voice flow content",
 	}, nil)
-
-	if tc.homeIsRoot {
-		setupMockRootHome(t, p, &chmodded)
-	}
-
-	if tc.mockRoot && tc.withActiveCfg {
-		symlinkTarget := filepath.Join(t.TempDir(), "target-skill")
-		writeTestFile(t, filepath.Join(symlinkTarget, "SKILL.md"), "skill body")
-		symlinkPath := filepath.Join(p.homeDir, ".gemini", "symlink-test")
-		require.NoError(t, os.MkdirAll(filepath.Dir(symlinkPath), 0o755), "MkdirAll")
-		require.NoError(t, os.Symlink(symlinkTarget, symlinkPath), "Symlink")
-		writeTestFile(t, filepath.Join(p.dataDir, "cache", "go-build", "artifact.bin"), "bin")
-		writeTestFile(t, filepath.Join(p.dataDir, "codex-auth", "auth.json"), `{"last_refresh":"2026-12-01T00:00:00Z"}`)
-		writeTestFile(t, filepath.Join(p.homeDir, ".codex", "auth.json"), `{"last_refresh":"2026-12-01T01:00:00Z"}`)
-	}
 
 	injectSyncFailure(t, tc, p)
 
@@ -410,6 +321,9 @@ func runSyncCase(t *testing.T, tc syncCase) {
 			c.APIKey = "test-key"
 			c.Model = "gemini-2.5-pro"
 			c.SystemPrompt = "Custom instructions"
+			if tc.failCredSources {
+				c.CredentialSources.OAuth = config.CredentialSource{Path: filepath.Join(p.homeDir, "missing-oauth-token")}
+			}
 			if tc.failMuseAuth {
 				c.CredentialSources.Muse = config.CredentialSource{Path: filepath.Join(p.homeDir, "source-auth.json")}
 			}
@@ -419,10 +333,6 @@ func runSyncCase(t *testing.T, tc syncCase) {
 	err := p.Sync(context.Background(), cfg)
 	require.Equal(t, tc.wantErr, err != nil, "Sync() error = %v", err)
 	assertSyncAuthFailure(t, tc, err)
-
-	if tc.mockRoot && !tc.wantErr && tc.withActiveCfg {
-		assertChownPaths(t, chowned)
-	}
 
 	if !tc.wantErr && tc.withActiveCfg {
 		assertRuntimeIsolation(t, p)
@@ -434,13 +344,12 @@ func TestSync_EndToEndAndIsolation(t *testing.T) {
 		{name: "empty home returns nil", emptyHome: true, wantErr: false},
 		{name: "successful default sync with default config data", withActiveCfg: false, wantErr: false},
 		{name: "successful sync with active config and partitioned runtimes", withActiveCfg: true, wantErr: false},
+		{name: "sync failure propagated from invalid credential sources", withActiveCfg: true, failCredSources: true, wantErr: true},
 		{name: "sync failure propagated from settings error", failSettings: true, wantErr: true},
 		{name: "sync failure propagated from codex auth error", failCodexAuth: true, wantErr: true},
 		{name: "sync failure propagated from muse auth error", withActiveCfg: true, failMuseAuth: true, wantErr: true},
 		{name: "sync failure propagated from rules error", failRules: true, wantErr: true},
 		{name: "sync failure propagated from mcp error", failMCP: true, wantErr: true},
-		{name: "sync with mock root triggers chown", withActiveCfg: true, mockRoot: true, wantErr: false},
-		{name: "chown provisioned paths with root home", withActiveCfg: false, mockRoot: true, homeIsRoot: true, wantErr: false},
 	}
 
 	for _, tc := range tests {

@@ -217,9 +217,9 @@ type stagedFile struct {
 	size     int
 }
 
-// StageAttachments downloads atts into a fresh world-readable temp dir (agent
-// turns run as uid 1000) and returns the dir plus the <ATTACHMENTS> prompt
-// block. No attachments returns an empty dir and block. The caller removes dir.
+// StageAttachments downloads atts into a fresh temp dir and returns the dir plus
+// the <ATTACHMENTS> prompt block. No attachments returns an empty dir and block.
+// The caller removes dir.
 func StageAttachments(ctx context.Context, fetch FetchFunc, atts []Attachment) (dir, block string, err error) {
 	if len(atts) == 0 {
 		return "", "", nil
@@ -245,9 +245,6 @@ func StageAttachments(ctx context.Context, fetch FetchFunc, atts []Attachment) (
 }
 
 func stageInto(ctx context.Context, fetch FetchFunc, dir string, atts []Attachment) ([]stagedFile, error) {
-	if err := os.Chmod(dir, 0o755); err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "set attachment staging dir permissions")
-	}
 	staged := make([]stagedFile, 0, len(atts))
 	for _, a := range atts {
 		att, err := fetch(ctx, a.URL, a.Filename)
@@ -255,12 +252,8 @@ func stageInto(ctx context.Context, fetch FetchFunc, dir string, atts []Attachme
 			return nil, err
 		}
 		path := filepath.Join(dir, att.Filename)
-		if err := os.WriteFile(path, att.Data, 0o644); err != nil {
+		if err := os.WriteFile(path, att.Data, 0o600); err != nil {
 			return nil, oops.In(errDomain).Wrapf(err, "stage attachment %q", att.Filename)
-		}
-		// WriteFile honours the umask; force the mode uid 1000 needs.
-		if err := os.Chmod(path, 0o644); err != nil {
-			return nil, oops.In(errDomain).Wrapf(err, "set permissions on staged attachment %q", att.Filename)
 		}
 		staged = append(staged, stagedFile{path: path, mimeType: att.ContentType, size: len(att.Data)})
 	}

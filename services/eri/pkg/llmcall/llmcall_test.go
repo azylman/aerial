@@ -336,7 +336,7 @@ func TestServiceComplete(t *testing.T) {
 				assert.Contains(t, llm.prompts[0], s)
 			}
 			if tc.wantStagedDir {
-				assert.Equal(t, []fs.FileMode{0o755}, llm.dirModes)
+				assert.Equal(t, []fs.FileMode{0o700}, llm.dirModes)
 				m := stagedDirPattern.FindStringSubmatch(llm.prompts[0])
 				require.NotNil(t, m)
 				_, statErr := os.Stat(m[1])
@@ -354,25 +354,7 @@ func fetchAs(_ context.Context, _, filename string) (*delivery.Attachment, error
 func TestStageIntoFailures(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name     string
-		subdir   string
-		filename string
-		wantErr  string
-	}{
-		{name: "missing staging dir", subdir: "gone", filename: "a.png", wantErr: "set attachment staging dir permissions"},
-		{name: "unwritable target path", filename: "nested/a.png", wantErr: `stage attachment "nested/a.png"`},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			if tc.subdir != "" {
-				dir += "/" + tc.subdir
-			}
-			_, err := stageInto(t.Context(), fetchAs, dir, []Attachment{{URL: "http://vision.aerial/a", Filename: tc.filename}})
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), tc.wantErr)
-		})
-	}
+	_, err := stageInto(t.Context(), fetchAs, t.TempDir(), []Attachment{{URL: "http://vision.aerial/a", Filename: "nested/a.png"}})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `stage attachment "nested/a.png"`)
 }

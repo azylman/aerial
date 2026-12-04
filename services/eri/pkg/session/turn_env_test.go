@@ -1,7 +1,6 @@
 package session
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -96,8 +95,6 @@ type syncTurnSATokenCase struct {
 	missing   bool
 	emptyDest bool
 	blockDest bool
-	euid      int
-	chownErr  error
 	wantToken string
 	wantErr   bool
 }
@@ -118,15 +115,7 @@ func runSyncTurnSATokenCase(t *testing.T, tc syncTurnSATokenCase) {
 		destPath = filepath.Join(blocker, "sa-token")
 	}
 
-	var chownCalls int
-	chownFn := func(_ string, uid, gid int) error {
-		chownCalls++
-		assert.Equal(t, 1000, uid, "chown uid")
-		assert.Equal(t, 1000, gid, "chown gid")
-		return tc.chownErr
-	}
-
-	gotPath, err := SyncTurnSATokenFile(srcPath, destPath, tc.euid, chownFn)
+	gotPath, err := SyncTurnSATokenFile(srcPath, destPath)
 	require.Equal(t, tc.wantErr, err != nil, "SyncTurnSATokenFile() error = %v", err)
 	if tc.wantErr || tc.wantToken == "" {
 		if !tc.wantErr {
@@ -138,36 +127,23 @@ func runSyncTurnSATokenCase(t *testing.T, tc syncTurnSATokenCase) {
 	data, readErr := os.ReadFile(destPath)
 	require.NoError(t, readErr, "read dest")
 	assert.Equal(t, tc.wantToken, string(data), "dest content")
-	if tc.euid == 0 {
-		assert.Equal(t, 1, chownCalls, "chownCalls")
-	}
 }
 
 func TestSyncTurnSATokenFile(t *testing.T) {
 	t.Parallel()
 	tests := []syncTurnSATokenCase{
 		{
-			name:      "syncs trimmed token and chowns when root",
+			name:      "syncs trimmed token",
 			srcToken:  "  eyJhbGciOiJSUzI1NiJ9.token  \n",
-			euid:      0,
 			wantToken: "eyJhbGciOiJSUzI1NiJ9.token\n",
 		},
-		{name: "syncs trimmed token without chown when non-root", srcToken: "non-root-token", euid: 1000, wantToken: "non-root-token\n"},
-		{name: "returns empty without error when source missing", missing: true, euid: 0},
-		{name: "returns empty without error when source blank", srcToken: "   \n\t ", euid: 0},
-		{name: "returns empty without error when dest path blank", srcToken: "valid-token", emptyDest: true, euid: 0},
-		{
-			name:     "returns error when chown fails as root",
-			srcToken: "valid-token",
-			euid:     0,
-			chownErr: errors.New("chown failed"),
-			wantErr:  true,
-		},
+		{name: "returns empty without error when source missing", missing: true},
+		{name: "returns empty without error when source blank", srcToken: "   \n\t "},
+		{name: "returns empty without error when dest path blank", srcToken: "valid-token", emptyDest: true},
 		{
 			name:      "returns error when destination parent is blocked by file",
 			srcToken:  "valid-token",
 			blockDest: true,
-			euid:      1000,
 			wantErr:   true,
 		},
 	}
