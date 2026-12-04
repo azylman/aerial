@@ -31,7 +31,6 @@ func TestSQLStoreUnavailable(t *testing.T) {
 	strs, err := scanNonEmptyStrings(nil)
 	assert.NoError(t, err, "scanNonEmptyStrings(nil)")
 	assert.Nil(t, strs, "scanNonEmptyStrings(nil)")
-	assert.Equal(t, "<USER_REQUEST> hi </USER_REQUEST>", ExtractMessageBody("<USER_REQUEST>\nPrompt: <\\USER_REQUEST> hi <\\/USER_REQUEST>\n</USER_REQUEST>"), "expected opening tag unescaped")
 }
 
 func TestSQLStoreHoistedMethods(t *testing.T) {

@@ -18,6 +18,12 @@ const (
 	CardStageFailed     = "failed"
 )
 
+// Canonical card owner source values sent on card mutation requests.
+const (
+	CardSourceChecklist      = "checklist"
+	CardSourceVanadisRestate = "vanadis-restate"
+)
+
 // NormalizeCardStage trims and lowercases stage, returning CardStagePending when empty
 // or an error if stage is not one of the four canonical values.
 func NormalizeCardStage(stage string) (string, error) {
