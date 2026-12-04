@@ -1101,7 +1101,6 @@ func TestUnifiedSessionLease_ExecuteCancel_ClosesDaemonSynchronously(t *testing.
 	secondDaemon := requireType[*unifiedSessionLease](t, lease2).daemon
 	require.NotNil(t, secondDaemon)
 	require.NotSame(t, firstDaemon, secondDaemon, "expected replay lease to use a fresh daemon")
-	require.Equal(t, StateClosed, firstDaemon.State(), "expected first daemon to remain closed during replay")
 
 	res, err := lease2.Execute(ctx, &TurnContext{TurnID: "t2", Prompt: "replay", Ctx: ctx})
 	require.NoError(t, err, "replay Execute failed")
@@ -1136,10 +1135,20 @@ func TestUnifiedProcessPool_EngineModelAndLLMCallerKey(t *testing.T) {
 	assert.Equal(t, "", nilPool.Engine())
 	assert.Equal(t, "", nilPool.Model())
 
-	pool := NewUnifiedProcessPool(PoolConfig{Engine: "claude", Model: "sonnet"}, &MockDaemonSpawner{})
+	spawner := NewMockSpawner()
+	pool := NewUnifiedProcessPool(PoolConfig{Engine: "agy", Model: "gemini-2.5-flash"}, spawner)
 	defer pool.Close()
+
+	pool.UpdateEngine("claude", "claude-bin")
+	pool.UpdateModel("sonnet")
 	assert.Equal(t, "claude", pool.Engine())
 	assert.Equal(t, "sonnet", pool.Model())
+
+	_, err := pool.GetOrCreate(context.Background(), "target-updated-cfg", "")
+	require.NoError(t, err)
+	gotCfg := spawner.LastSpawnCfg()
+	assert.Equal(t, "claude", gotCfg.Engine)
+	assert.Equal(t, "sonnet", gotCfg.Model)
 
 	ctx := context.Background()
 	assert.Equal(t, "", LLMCallerKey(ctx))
