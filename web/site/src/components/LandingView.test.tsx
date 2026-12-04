@@ -200,6 +200,11 @@ describe('SkillEvalSection Component', () => {
     expect(rrsiLink.getAttribute('target')).toBe('_blank');
     expect(rrsiLink.getAttribute('rel')).toBe('noopener noreferrer');
 
+    const domainsLink = screen.getByTestId('skill-eval-domains-link');
+    expect(domainsLink.getAttribute('href')).toBe('https://github.com/azylman/aerial-rrsi-domains');
+    expect(domainsLink.getAttribute('target')).toBe('_blank');
+    expect(domainsLink.getAttribute('rel')).toBe('noopener noreferrer');
+
     const docsLinks = Array.from(document.querySelectorAll('a[href^="#/docs"]'));
     expect(docsLinks).toHaveLength(0);
   });
