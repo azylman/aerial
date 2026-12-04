@@ -488,7 +488,7 @@ func (u *ChecklistUpdater) buildUpsertCardRequestLocked(replaceSteps bool) cardw
 	return cardwire.UpsertCardRequest{
 		Agent:           u.agent,
 		ChannelID:       u.channelID,
-		Header:          "### " + title,
+		Header:          "## " + title,
 		AccentColor:     color,
 		StartedAt:       &started,
 		CompletedAt:     completedAt,

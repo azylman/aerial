@@ -125,7 +125,13 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
         bootstraps Flux CD.
       </>,
       'In-cluster Infisical and External Secrets Operator initialize automatically, sync credentials, and delete the temporary bootstrap secret.',
-      'Waits for the agent execution worker to become ready and launches interactive CLI authentication.',
+      <>
+        Waits for the agent execution worker to become ready and launches interactive <code>agy</code> CLI
+        authentication. The default quickstart image ships with Google Antigravity (<code>aerial-eri-restate-agy</code>
+        ); to use <code>claude</code>, <code>codex</code>, or <code>muse</code>, add a JSON6902 image override for{' '}
+        <code>RestateDeployment/eri-restate</code> in <code>aerial-config/k8s/cluster-overrides.yaml</code> and update{' '}
+        <code>engine</code> in <code>config.yaml</code>.
+      </>,
     ],
     verify: 'Mention your bot in Discord to confirm it replies.',
   },

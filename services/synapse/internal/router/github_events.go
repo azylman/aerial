@@ -622,7 +622,7 @@ func (s *RouterServer) processOwnedBuildMetadataCheck(ctx context.Context, p Git
 // refreshes the snapshot for one producer workflow run of a known PR.
 func (s *RouterServer) refreshOwnedWorkflowRunBuildMetadata(ctx context.Context, p GitHubWorkflowRunPayload, res *ResolvedGitHubEvent) error {
 	repo := strings.TrimSpace(res.Repo)
-	if res.PRNumber <= 0 || buildmeta.MetadataWorkflowPath(repo) == "" || (p.WorkflowRun.Path != "" && p.WorkflowRun.Path != buildmeta.MetadataWorkflowPath(repo)) {
+	if res.PRNumber <= 0 || buildmeta.MetadataWorkflowPath(repo) == "" || (p.WorkflowRun.Path != "" && !buildmeta.IsMetadataWorkflowPath(repo, p.WorkflowRun.Path, p.WorkflowRun.Event)) {
 		return nil
 	}
 	consumer := s.ownedBuildConsumer(nil)

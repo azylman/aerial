@@ -124,5 +124,5 @@ func TestChecklistHandlerAdapter_DetachAndSnapshotFlush(t *testing.T) {
 	te.flushChecklist(ChecklistOutcomeError)
 	last, ok := client.lastUpsert()
 	require.True(t, ok)
-	assert.Equal(t, "### Carried", last.Header)
+	assert.Equal(t, "## Carried", last.Header)
 }
