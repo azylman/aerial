@@ -337,7 +337,7 @@ jobs:
             echo "::error::RoboRev synthesis failed or fell back to raw output; failing closed."
             exit 1
           fi
-          if [ "$ROBOREV_RC" -eq 0 ] && grep -Eq '^## roborev: Review Passed|^No issues found\.$|^No findings at or above [a-z]+ severity\.$|roborev: no changes to review' /tmp/roborev-review.md; then
+          if [ "$ROBOREV_RC" -eq 0 ] && grep -Eq '^## roborev: Review Passed|^No issues found\.$|^No findings at or above [a-z]+ severity\.$|roborev: no changes to review|^Skipped: nothing to review in [^ ]+: all [0-9]+ changed files are excluded from review' /tmp/roborev-review.md; then
             echo "RoboRev gate passed."
             exit 0
           fi
