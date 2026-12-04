@@ -1128,6 +1128,9 @@ func TestBuildObject_Create_DeferChecklistHandoffUntilAfterCreateBuild(t *testin
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantClaimCalls, eri.ClaimChecklistCalls)
 			assert.Len(t, callArgs(st.snapshotCalls(), "ApplyChecklistHandoff"), tc.wantApplyCalls)
+			if tc.applyErr != nil {
+				assert.Len(t, callArgs(st.snapshotCalls(), "!ApplyChecklistHandoff"), 1)
+			}
 			if tc.wantWidgetSynced {
 				require.NotNil(t, eri.LastUpsertCard)
 				if tc.applyErr == nil {

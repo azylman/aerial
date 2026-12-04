@@ -694,13 +694,12 @@ func (b *BuildObject) persistCreateChecklistHandoff(ctx restate.ObjectContext, b
 	}
 	_, err := RunJournaled(ctx, labelCreate, "persist-checklist-handoff", func(rc restate.RunContext) (bool, error) {
 		if hErr := b.store.ApplyChecklistHandoff(rc, build.ID, build.StatusMessageID, build.CardKey, build.PrepSteps, build.CreatedAt); hErr != nil {
-			slog.WarnContext(rc, "[vanadis-restate] persist checklist handoff warning", "build_id", build.ID, "error", hErr)
-			return false, nil
+			return false, hErr
 		}
 		return true, nil
 	})
 	if err != nil {
-		slog.WarnContext(ctx, "[vanadis-restate] persist checklist handoff journal warning", "build_id", build.ID, "error", err)
+		slog.WarnContext(ctx, "[vanadis-restate] persist checklist handoff warning", "build_id", build.ID, "error", err)
 	}
 }
 
