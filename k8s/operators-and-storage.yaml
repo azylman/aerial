@@ -1323,28 +1323,6 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: eval-runner-auth
-  namespace: aerial
-spec:
-  data:
-    - remoteRef:
-        key: GITHUB_PAT
-      secretKey: GITHUB_PAT
-  dataFrom:
-    - find:
-        name:
-          regexp: '^(GEMINI_API_KEY|ANTIGRAVITY_OAUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|MUSE_API_KEY|MUSE_AUTH_JSON)$'
-  refreshInterval: 1m
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: infisical-cluster
-  target:
-    creationPolicy: Owner
-    name: eval-runner-auth
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
   name: rrsi-trial-auth
   namespace: aerial
 spec:

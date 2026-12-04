@@ -30,7 +30,7 @@ cov_rc=0
 rm -rf "$(bazel info bazel-testlogs)" bazel-testlogs 2>/dev/null || true
 cov_tag_filters="-go-lint"
 [ -x /usr/bin/google-chrome ] || cov_tag_filters="${cov_tag_filters},-requires-chrome"
-bazel coverage --combined_report=lcov --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals|rrsi)[/:]" --test_tag_filters="$cov_tag_filters" //... || cov_rc=1
+bazel coverage --combined_report=lcov --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|rrsi)[/:]" --test_tag_filters="$cov_tag_filters" //... || cov_rc=1
 lcov_report="$(bazel info output_path)/_coverage/_coverage_report.dat"
 [ -f "$lcov_report" ] || { echo "🚨 [Aerial Verify] No combined LCOV report produced." >&2; exit 1; }
 awk -f "$REPO_ROOT/scripts/lib/coverage-gate.awk" "$lcov_report"

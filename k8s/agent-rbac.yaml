@@ -737,66 +737,6 @@ subjects:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: eval-launcher
-  namespace: aerial
-imagePullSecrets:
-  - name: ghcr-creds
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: eval-runner
-  namespace: aerial
-automountServiceAccountToken: false
-imagePullSecrets:
-  - name: ghcr-creds
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: eval-launcher-jobs
-  namespace: aerial
-rules:
-  - apiGroups:
-      - batch
-    resources:
-      - jobs
-    verbs:
-      - create
-      - get
-      - list
-      - delete
-  - apiGroups:
-      - ""
-    resources:
-      - pods
-    verbs:
-      - get
-      - list
-  - apiGroups:
-      - ""
-    resources:
-      - pods/log
-    verbs:
-      - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: eval-launcher-jobs
-  namespace: aerial
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: eval-launcher-jobs
-subjects:
-  - kind: ServiceAccount
-    name: eval-launcher
-    namespace: aerial
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
   name: rrsi-evaluator
   namespace: aerial
 imagePullSecrets:
