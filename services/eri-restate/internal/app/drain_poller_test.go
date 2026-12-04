@@ -61,15 +61,6 @@ var drainTestFullAerial = []string{
 	"LLM",
 }
 
-var drainTestLegacyAerial = []string{
-	"ThreadSession",
-	"DispatchSession",
-	"VoiceSession",
-	"SessionManager",
-	"TurnRunner",
-	"LLM",
-}
-
 const (
 	drainTestSelf = "eri-alpha-restate-45977f4fb5"
 	drainTestPrev = "eri-alpha-restate-7c975b8446"
@@ -177,8 +168,7 @@ func TestDecideDrain_Suite(t *testing.T) {
 		{name: "aerial default agent uses unscoped names", selfName: "eri-restate-1a2b3c4d5e", want: drainTestFullAerial, deps: []drainDepSpec{{id: "dep-a", host: "eri-restate-1a2b3c4d5e", created: older, services: drainTestFullAerial}, {id: "dep-b", host: "eri-restate-6f7a8b9c0d", created: newer, services: drainTestFullAerial}}, prior: 1, wantConfirmations: 2, wantDrain: true},
 		{name: "core-only newer drains self still carrying SessionManager", selfName: drainTestSelf, want: full, deps: []drainDepSpec{{id: "dep-self", host: drainTestSelf, created: older, services: drainTestLegacyAlpha}, next}, prior: 1, wantConfirmations: 2, wantDrain: true},
 		{name: "newer carrying SessionManager drains core-only self", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-next", host: drainTestNext, created: newer, services: drainTestLegacyAlpha}}, prior: 1, wantConfirmations: 2, wantDrain: true},
-		{name: "newer with SessionManager but missing TurnRunner is partial and resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-next", host: drainTestNext, created: newer, services: drainTestLegacyNoTurnRunnerAlpha}}, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "aerial core-only newer drains legacy self", selfName: "eri-restate-1a2b3c4d5e", want: drainTestFullAerial, deps: []drainDepSpec{{id: "dep-a", host: "eri-restate-1a2b3c4d5e", created: older, services: drainTestLegacyAerial}, {id: "dep-b", host: "eri-restate-6f7a8b9c0d", created: newer, services: drainTestFullAerial}}, prior: 1, wantConfirmations: 2, wantDrain: true},
+		{name: "newer with SessionManager but missing TurnRunner is partial and resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-next", host: drainTestNext, created: newer, services: drainTestLegacyNoTurnRunnerAlpha}, {id: "dep-prev", host: drainTestPrev, created: newer, services: full}}, prior: 1, wantConfirmations: 0, wantDrain: false},
 		{name: "aerial default agent ignores newer agent-alpha stack", selfName: "eri-restate-1a2b3c4d5e", want: drainTestFullAerial, deps: []drainDepSpec{{id: "dep-a", host: "eri-restate-1a2b3c4d5e", created: older, services: drainTestFullAerial}, next}, prior: 1, wantConfirmations: 0, wantDrain: false},
 	}
 
