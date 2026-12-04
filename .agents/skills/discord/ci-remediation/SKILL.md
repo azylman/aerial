@@ -32,28 +32,51 @@ Distinguish deterministic CI checks (authoritative) from `roborev` AI reviews (a
 ## 3. Post-Merge Confirmation Standard
 - On PR merge and deployment confirmation, deliver responses in plain prose strictly capped at **two sentences max** (no markdown bullet lists, tables, or forward-looking checklists for nominal states; lift the cap only for unrecoverable failures requiring diagnostic logs).
 
-## 4. Prioritizing a PR in the Merge Queue (Draft-Skipping)
-`vanadis-restate` (`RepoHandlers.HandleAutoUpdate` / `autoUpdateEligible` in `services/vanadis-restate/internal/prstate/handlers_repo.go`) skips any PR with `draft: true` when auto-updating branches and ordering the merge queue. To fast-track a target PR ahead of older open PRs:
+## 4. Prioritizing a PR or Build in the Merge Queue (Draft-Skipping)
+`vanadis-restate` (`RepoHandlers.HandleAutoUpdate` / `autoUpdateEligible` in `services/vanadis-restate/internal/prstate/handlers_repo.go`) skips any PR with `draft: true` when auto-updating branches and ordering the merge queue.
 
+### Rules & Pitfalls
+- **Keep the entire prioritized build ready**: When fast-tracking a multi-chunk Vanadis build, treat **all** open PRs belonging to that `build_id` as target PRs—never draft sibling PRs of the same build while runners are available. Draft only PRs outside the prioritized build.
+- **Drafting does not stop GitHub Actions CI**: Converting a PR to draft stops `vanadis-restate` from auto-updating or merging it, not GitHub Actions from running already-triggered workflows. Cancel non-completed `pull_request` workflow runs on non-target PRs so self-hosted CI runners stay dedicated to the target PR(s).
+- **Track only PRs you convert**: Filter `draft == false` before converting and record the exact PR numbers / `node_id`s you drafted (e.g. in your heartbeat prompt or notes) so pre-existing WIP drafts are never accidentally marked ready later. Always inspect `.errors` on GraphQL responses (mutations can fail with HTTP 200).
+
+### Procedure
 1. **Use the authenticated egress proxy** (do not rely on `gh` CLI or host `GITHUB_PAT` env vars):
    ```bash
    GITHUB_API="${GITHUB_API_URL:-${AERIAL_EGRESS_PROXY_URL:-http://egress-proxy.default.svc.cluster.local:4029}/internal/github-api}"
    ```
-2. **List open PRs and their GraphQL `node_id`s**:
+2. **List open non-draft PRs** (`per_page=100` to avoid truncation) and save the non-target PR numbers and `node_id`s:
    ```bash
    curl -sS -H "Accept: application/vnd.github.v3+json" \
-     "$GITHUB_API/repos/<owner>/<repo>/pulls?state=open&per_page=50" \
-     | jq '[.[] | {number, node_id, draft, title}]'
+     "$GITHUB_API/repos/<owner>/<repo>/pulls?state=open&per_page=100" \
+     | jq '[.[] | select(.draft == false) | {number, node_id, title}]'
    ```
-3. **Convert every non-target open PR to draft** via GraphQL `convertPullRequestToDraft` (GitHub REST `PATCH /pulls/<n>` cannot convert an open PR to draft):
+3. **Convert each saved non-target PR to draft** via GraphQL `convertPullRequestToDraft` (REST `PATCH /pulls/<n>` cannot convert an open PR to draft) and verify `.errors == null`:
    ```bash
    payload=$(jq -n --arg id "$NODE_ID" \
      '{"query":"mutation($id: ID!) { convertPullRequestToDraft(input: {pullRequestId: $id}) { pullRequest { number isDraft } } }","variables":{"id":$id}}')
-   curl -sS -H "Content-Type: application/json" -X POST "$GITHUB_API/graphql" -d "$payload"
+   curl -sS -H "Content-Type: application/json" -X POST "$GITHUB_API/graphql" -d "$payload" \
+     | jq -e '(.errors // []) | length == 0'
    ```
-4. **Restore drafted PRs** back into the merge queue once the prioritized PR lands using GraphQL `markPullRequestReadyForReview`:
+4. **Cancel competing CI runs on non-target PRs** so they release self-hosted runners immediately:
+   ```bash
+   curl -sS -H "Accept: application/vnd.github.v3+json" \
+     "$GITHUB_API/repos/<owner>/<repo>/actions/runs?per_page=50" \
+     | jq -r '.workflow_runs[] | select(.status != "completed" and .event == "pull_request") | "\(.id) \(.pull_requests | map(.number) | join(","))"'
+   # For each non-target run ID:
+   curl -sS -X POST -H "Accept: application/vnd.github.v3+json" \
+     "$GITHUB_API/repos/<owner>/<repo>/actions/runs/$RUN_ID/cancel"
+   ```
+5. **Nudge a target PR's branch update** if it is behind `main` without an active CI run:
+   ```bash
+   curl -sS -X PUT -H "Accept: application/vnd.github.v3+json" \
+     "$GITHUB_API/repos/<owner>/<repo>/pulls/$TARGET_PR/update-branch"
+   ```
+6. **Restore only the saved PRs you drafted** once the prioritized PR(s) land (`synapse` automatically re-enables squash auto-merge on the `ready_for_review` webhook for allowlisted PRs):
    ```bash
    payload=$(jq -n --arg id "$NODE_ID" \
      '{"query":"mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { number isDraft } } }","variables":{"id":$id}}')
-   curl -sS -H "Content-Type: application/json" -X POST "$GITHUB_API/graphql" -d "$payload"
+   curl -sS -H "Content-Type: application/json" -X POST "$GITHUB_API/graphql" -d "$payload" \
+     | jq -e '(.errors // []) | length == 0'
    ```
+7. **Multi-chunk build heartbeat (optional)**: When fast-tracking a multi-chunk Vanadis build to full deployment, register a short persistent `haro` `schedule_heartbeat` (e.g. `*/2 * * * *`) scoped to the `build_id` that queries `vanadis` `get_build(build_id)`, keeps every open PR in that build ready, drafts/cancels any newly opened outside PRs (recording them), remediates failures on the build's PRs, and restores the drafted PRs + calls `cancel_schedule` once the build reaches `completed`.
