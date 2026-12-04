@@ -1,6 +1,13 @@
 {
   "permissions": {
+    "allow": [
+      "Read",
+      "Glob",
+      "Grep"
+    ],
     "deny": [
+      "Read(/proc/**)",
+      "Read(//proc/**)",
       "Read(/local/**)",
       "Read(//local/**)",
       "Read(/secrets/**)",
@@ -9,6 +16,10 @@
       "Read(//root/.roborev/**)",
       "Read(/root/.claude/**)",
       "Read(//root/.claude/**)",
+      "Read(/root/.codex/**)",
+      "Read(//root/.codex/**)",
+      "Read(/root/.gemini/**)",
+      "Read(//root/.gemini/**)",
       "Read(/root/.config/muse/**)",
       "Read(//root/.config/muse/**)",
       "Read(/root/.local/share/muse/**)",
@@ -17,12 +28,18 @@
       "Read(//home/ubuntu/.roborev/**)",
       "Read(/home/ubuntu/.claude/**)",
       "Read(//home/ubuntu/.claude/**)",
+      "Read(/home/ubuntu/.codex/**)",
+      "Read(//home/ubuntu/.codex/**)",
+      "Read(/home/ubuntu/.gemini/**)",
+      "Read(//home/ubuntu/.gemini/**)",
       "Read(/home/ubuntu/.config/muse/**)",
       "Read(//home/ubuntu/.config/muse/**)",
       "Read(/home/ubuntu/.local/share/muse/**)",
       "Read(//home/ubuntu/.local/share/muse/**)",
       "Read(/actions-runner/.env)",
-      "Read(//actions-runner/.env)"
+      "Read(//actions-runner/.env)",
+      "Read(/actions-runner/.credentials*)",
+      "Read(//actions-runner/.credentials*)"
     ]
   }
 }

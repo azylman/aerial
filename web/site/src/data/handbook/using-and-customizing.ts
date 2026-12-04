@@ -346,7 +346,7 @@ description: >-
           lead: 'Aerial includes a built-in RRSI framework based on Google Research’s RRSI process.',
           paragraphs: [
             'Manual prompt tuning rarely proves whether a skill edit helps across engines. Aerial’s RRSI loop evaluates candidate skill mutations against fixed benchmark suites before you merge them.',
-            'The `eval-evolve` CLI orchestrates each round: it proposes a targeted skill mutation, runs the evaluation matrix, grades outputs, and records results in a JSONL ledger.',
+            'The `rrsi` CLI orchestrates each round: it proposes a targeted skill mutation, runs the evaluation matrix, grades outputs, and records results in a JSONL ledger.',
           ],
           steps: [
             'Fix a baseline directory containing control and treatment runs before round 1.',
@@ -357,44 +357,45 @@ description: >-
         {
           id: 'benchmark-matrices-and-rounds',
           title: 'Running Multi-Round Benchmark Matrices',
-          lead: 'Execute `eval-evolve run-round` against an eval spec and a dedicated baseline directory.',
+          lead: 'Execute `rrsi run-round` against a domain manifest and a dedicated baseline directory.',
           paragraphs: [
-            'A benchmark spec under `evals/specs/` defines the task prompt, seed workspace, and deterministic grader. You can test a candidate skill across multiple CLI engines in one round.',
+            'A domain manifest (`rrsi.json`) under `aerial-rrsi-domains` defines the task prompt, seed workspace, critic denylist, and deterministic verifier. You can test a candidate skill across multiple CLI engines in one round.',
             'Point `-baseline-dir` at a dedicated symlink directory containing only fixed baseline runs. This prevents subsequent round outputs from polluting baseline comparisons.',
           ],
           codeSnippets: [
             {
               language: 'bash',
               caption: 'Run one RRSI evolution round and inspect the frontier',
-              code: `eval-evolve run-round \\
-  -launcher-url http://eval-launcher.aerial.svc.cluster.local \\
+              code: `rrsi run-round \\
+  -evaluator-url http://rrsi-evaluator.aerial.svc.cluster.local:8080 \\
   -artifacts-dir /data/eval-artifacts \\
   -baseline-dir /data/eval-artifacts/suite-baseline \\
   -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl \\
-  -spec spec04/eval.yaml \\
+  -domain system-design-resilience/pulse \\
+  -domains-dir /share/domains \\
   -skill system-design-resilience \\
   -run-prefix suite-r1 \\
-  -proposer-cmd "eval-evolve propose -engine claude" \\
+  -proposer-cmd "rrsi propose -engine claude -domains-dir /share/domains -domain system-design-resilience/pulse" \\
   -cleanup=true \\
   -timeout 1800
 
-eval-evolve frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl`,
+rrsi frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl`,
             },
           ],
           checkpoint:
-            'The round completes without timeout and `eval-evolve frontier` prints the updated non-dominated candidates from the JSONL ledger.',
+            'The round completes without timeout and `rrsi frontier` prints the updated non-dominated candidates from the JSONL ledger.',
         },
         {
           id: 'pareto-frontier-and-promotion',
           title: 'Pareto Frontier Selection and Promotion',
           lead: 'Promote only candidates that improve pass rate, latency, or token efficiency without regressions.',
           paragraphs: [
-            'The ledger tracks every candidate’s score, failure modes, and cost metrics. The `eval-evolve frontier` command computes the non-dominated Pareto frontier across all completed rounds.',
+            'The ledger tracks every candidate’s score, failure modes, and cost metrics. The `rrsi frontier` command computes the non-dominated Pareto frontier across all completed rounds.',
             'Review the diff of the winning candidate branch before opening a pull request. If a round fails mid-sweep, repair the failed round in place without discarding earlier rounds.',
           ],
           steps: [
-            'Run `eval-evolve frontier` to list all non-dominated skill candidates.',
-            'Run `eval-evolve summarize` to inspect per-engine pass rates and failure reasons.',
+            'Run `rrsi frontier` to list all non-dominated skill candidates.',
+            'Run `rrsi summarize` to inspect per-engine pass rates and failure reasons.',
             'Verify that the winning mutation stays concise and preserves general applicability.',
             'Merge the promoted skill through a standard pull request so CI validates the change.',
           ],

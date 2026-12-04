@@ -21,7 +21,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/azylman/aerial/evals/pkg/evolve"
+	"github.com/azylman/aerial/rrsi/pkg/rrsi"
 )
 
 const (
@@ -43,11 +43,11 @@ type SuiteConfig struct {
 	StartupTimeout time.Duration
 }
 
-// ScenarioResult aliases the canonical per-scenario JSON contract in evals/pkg/evolve.
-type ScenarioResult = evolve.ScenarioResult
+// ScenarioResult aliases the canonical per-scenario JSON contract in evals/pkg/rrsi.
+type ScenarioResult = rrsi.ScenarioResult
 
-// SuiteReport aliases GradeReport in evals/pkg/evolve.
-type SuiteReport = evolve.GradeReport
+// SuiteReport aliases GradeReport in evals/pkg/rrsi.
+type SuiteReport = rrsi.GradeReport
 
 // ReportSummary returns a concise single-line summary of the suite report.
 func ReportSummary(r SuiteReport) string {
