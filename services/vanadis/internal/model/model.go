@@ -29,11 +29,6 @@ type (
 )
 
 const (
-	effortLow    = "low"
-	effortMedium = "medium"
-)
-
-const (
 	statusMerged    = "merged"
 	statusRunning   = "running"
 	statusPending   = "pending"
@@ -59,14 +54,6 @@ var (
 	// ValidateSteerChunkInput trims and validates that buildID, chunkRef, and prompt are all non-empty.
 	ValidateSteerChunkInput = buildplan.ValidateSteerChunkInput
 )
-
-// CapChunkEffort maps legacy effort values onto low/medium.
-func CapChunkEffort(effort string) string {
-	if strings.EqualFold(strings.TrimSpace(effort), "low") {
-		return effortLow
-	}
-	return effortMedium
-}
 
 // VanadisBuildEntry represents a summarized VanadisBuild including overall queue state and chunk aggregates.
 type VanadisBuildEntry struct {

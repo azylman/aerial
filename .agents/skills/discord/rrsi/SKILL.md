@@ -6,7 +6,7 @@ description: >-
 
 # RRSI Skill Evolution Loop (`rrsi` + Vanadis Action Builds)
 
-This skill defines the standard operating procedure for running multi-round agent skill evolution sweeps using `/usr/local/bin/rrsi` and `rrsi-evaluator`, orchestrated as chained `vanadis` action builds. (Note: during the phased RRSI cutover, `rrsi-evaluator` is deployed in a follow-up chunk; live sweeps cannot run until `rrsi-evaluator` is deployed.)
+This skill defines the standard operating procedure for running multi-round agent skill evolution sweeps using `/usr/local/bin/rrsi` and `rrsi-evaluator`, orchestrated as chained `vanadis` action builds.
 
 ---
 

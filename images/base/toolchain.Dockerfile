@@ -1,0 +1,427 @@
+# syntax=docker/dockerfile:1
+# Unified multi-target OS + toolchain base image for aerial-eri-restate-* and aerial-github-runner.
+# Build with `--build-context repo=.` and `images/base` as the primary build context.
+
+# --- Go SDK & Go CLI tools builder stage ----------------------------------
+FROM golang:1.27.4-bookworm AS go-tools-builder
+
+# Prune Go SDK test, doc, and api directories before copying to keep /usr/local/go layer static
+RUN rm -rf /usr/local/go/test /usr/local/go/doc /usr/local/go/api
+
+WORKDIR /src/tools
+COPY tools/go.mod tools/go.sum ./
+
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    mkdir -p /out/shared/bin /out/runner/bin && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/shared/bin/deadcode golang.org/x/tools/cmd/deadcode && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/runner/bin/oapi-codegen github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen && \
+    # bazel-gazelle uses a repo-root go.work + v2/ submodule that the Go module proxy strips; build from its pinned tag.
+    GAZELLE_VERSION="$(awk '$1=="github.com/bazelbuild/bazel-gazelle"{print $2}' go.mod)" && \
+    git clone --depth 1 --branch "${GAZELLE_VERSION}" https://github.com/bazelbuild/bazel-gazelle.git /tmp/gazelle && \
+    (cd /tmp/gazelle && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/shared/bin/gazelle ./cmd/gazelle) && \
+    rm -rf /tmp/gazelle
+
+# --- RoboRev builder stage (github-runner only) ---------------------------
+FROM golang:1.27.4-bookworm AS roborev-builder
+
+ARG ROBOREV_COMMIT=dd816f9c3f87489334c45a165ac569842594f9ba
+
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    mkdir -p /out/bin && \
+    git clone https://github.com/azylman/roborev.git /tmp/roborev && \
+    (cd /tmp/roborev && git checkout "${ROBOREV_COMMIT}" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/bin/roborev.real ./cmd/roborev) && \
+    rm -rf /tmp/roborev
+
+# --- Superpowers stage (eri-restate only) ---------------------------------
+FROM alpine:3.24 AS superpowers
+
+ARG SUPERPOWERS_VERSION=v7.0.2
+ARG SUPERPOWERS_SHA256=a0bd5d862537ae2caa9a7b5546b7e597eeabda1b9ca8aa67abbbc967c9f2005e
+
+RUN mkdir -p /tmp/superpowers /opt/skills /opt/superpowers && \
+    wget -qO /tmp/superpowers.tar.gz "https://github.com/obra/superpowers/archive/refs/tags/${SUPERPOWERS_VERSION}.tar.gz" && \
+    echo "${SUPERPOWERS_SHA256}  /tmp/superpowers.tar.gz" | sha256sum -c - && \
+    tar -xz --strip-components=1 -C /tmp/superpowers -f /tmp/superpowers.tar.gz && \
+    rm -f /tmp/superpowers.tar.gz && \
+    for skill in \
+        systematic-debugging \
+        test-driven-development \
+        verification-before-completion \
+        brainstorming \
+        writing-plans \
+        dispatching-parallel-agents \
+        receiving-code-review \
+        writing-skills; do \
+        cp -a "/tmp/superpowers/skills/$skill" /opt/skills/; \
+    done && \
+    rm -rf /tmp/superpowers && \
+    ln -s /opt/skills /opt/superpowers/skills
+
+# --- Rust toolchain builder stage -----------------------------------------
+FROM ubuntu:26.04 AS rust-builder
+
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean && \
+    apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl
+
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:${PATH}
+
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
+    --default-toolchain stable \
+    --profile minimal \
+    --component rustfmt,clippy && \
+    rm -rf /usr/local/rustup/toolchains/*/share/doc && \
+    chmod -R a+rX /usr/local/rustup /usr/local/cargo
+
+# --- Node / npm global tools stages ---------------------------------------
+FROM node:26-bookworm-slim AS npm-claude
+
+ENV NPM_CONFIG_PREFIX=/opt/npm-global
+
+RUN --mount=type=cache,target=/root/.npm \
+    npm install -g @anthropic-ai/claude-code
+
+FROM node:26-bookworm-slim AS npm-codex
+
+ENV NPM_CONFIG_PREFIX=/opt/npm-global
+
+RUN --mount=type=cache,target=/root/.npm \
+    npm install -g @openai/codex
+
+# --- CLI tools builder stage (mise + non-standard downloads) --------------
+# mise is used strictly at build time and is never shipped in runtime images.
+FROM ubuntu:26.04 AS cli-tools
+
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean && \
+    apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    tar \
+    gzip && \
+    mkdir -p /out-shared/usr/local/bin /out-eri/usr/local/bin /out-agy/usr/local/bin /out-muse/usr/local/bin
+
+COPY --link --from=jdxcode/mise:2026.9.9 /usr/local/bin/mise /usr/local/bin/mise
+COPY mise.toml /tmp/mise/mise.toml
+
+RUN MISE_DATA_DIR=/opt/mise \
+    MISE_CACHE_DIR=/tmp/mise-cache \
+    MISE_CONFIG_FILE=/tmp/mise/mise.toml \
+    MISE_TRUSTED_CONFIG_PATHS=/tmp/mise \
+    mise install --yes && \
+    install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which bazelisk)" /out-shared/usr/local/bin/bazelisk && \
+    ln -s bazelisk /out-shared/usr/local/bin/bazel && \
+    install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which buildifier)" /out-shared/usr/local/bin/buildifier && \
+    install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which helm)" /out-eri/usr/local/bin/helm && \
+    install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which link-cli)" /out-eri/usr/local/bin/link-cli && \
+    install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which antigravity)" /out-agy/usr/local/bin/agy && \
+    rm -rf /opt/mise /tmp/mise-cache /tmp/mise
+
+ARG MUSE_VERSION=1.4.23-R8977.1
+ARG MUSE_SHA256=7ca9e16659f759eab3ae6c4b61c6f1e70f5f3fea1ca961ebd49044a1146956f4
+RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=${MUSE_VERSION}&file=muse-x86-linux" -o /out-muse/usr/local/bin/muse && \
+    echo "${MUSE_SHA256}  /out-muse/usr/local/bin/muse" | sha256sum -c - && \
+    chmod 0755 /out-muse/usr/local/bin/muse
+
+# --- Shared base toolchain stage (eri-restate-* and github-runner) --------
+FROM ubuntu:26.04 AS base-toolchain
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    GIT_TERMINAL_PROMPT=0
+
+# Install base utilities, build tools, certificates, Python, and CLI prerequisites
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean && \
+    apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    wget \
+    bash \
+    bubblewrap \
+    git \
+    make \
+    jq \
+    ripgrep \
+    tar \
+    gzip \
+    tzdata \
+    python3 \
+    openssh-client \
+    postgresql-client \
+    gcc \
+    g++ \
+    libc6-dev \
+    libatomic1 \
+    pkg-config \
+    libespeak-ng-dev
+
+# Postgres 19 server + pgvector for hermetic Go store tests (pkg/pgtest finds /usr/lib/postgresql/19/bin).
+# createcluster.d stops the Debian postinst from creating a main cluster, so the image ships no data dir or service.
+# The hold keeps the existing postgresql-client metapackage on the distro client instead of PGDG's newest major.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-mark hold postgresql-client && \
+    mkdir -p -m 755 /etc/apt/keyrings /etc/postgresql-common/createcluster.d && \
+    echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.d/00-no-main-cluster.conf && \
+    curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /etc/apt/keyrings/pgdg.asc && \
+    chmod go+r /etc/apt/keyrings/pgdg.asc && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt resolute-pgdg main" > /etc/apt/sources.list.d/pgdg.list && \
+    apt-get update && apt-get install -y --no-install-recommends postgresql-19 postgresql-19-pgvector && \
+    apt-mark unhold postgresql-client && \
+    rm -rf /var/lib/postgresql/19 /etc/postgresql/19 && \
+    /usr/lib/postgresql/19/bin/initdb --version && \
+    psql --version
+
+# Copy Go SDK, golangci-lint, Node.js 26 LTS, Atlas, and shared CLI binaries
+COPY --link --from=go-tools-builder /usr/local/go /usr/local/go
+COPY --link --from=golangci/golangci-lint:v2.15.0 /usr/bin/golangci-lint /usr/local/bin/golangci-lint
+COPY --link --from=node:26-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+COPY --link --from=node:26-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
+    ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
+    ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack && \
+    node --version && \
+    npm --version
+COPY --link --chmod=0755 --from=arigaio/atlas:1.4.1 /atlas /usr/local/bin/atlas
+COPY --link --from=go-tools-builder /out/shared/bin/ /usr/local/bin/
+COPY --link --from=registry.k8s.io/kubectl:v1.35.8 /bin/kubectl /usr/local/bin/kubectl
+COPY --link --from=gcr.io/go-containerregistry/crane:v0.22.1 /ko-app/crane /usr/local/bin/crane
+COPY --link --from=cli-tools /out-shared/usr/local/bin/ /usr/local/bin/
+
+ENV BAZELISK_HOME=/opt/bazel-cache
+
+# Pre-warm Bazelisk cache using the repository's canonical .bazelversion
+RUN --mount=type=bind,from=repo,source=.bazelversion,target=/tmp/.bazelversion \
+    BAZEL_VERSION="$(tr -d '[:space:]' < /tmp/.bazelversion)" && \
+    BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION="${BAZEL_VERSION}" /usr/local/bin/bazelisk version && \
+    chmod -R a+rX /opt/bazel-cache
+
+# --- Shared eri-restate runtime stage (no Rust, no agent CLIs) ------------
+FROM base-toolchain AS eri-common
+
+# Playwright Chromium runtime libs + CI-matching fonts for the console e2e suite (turns run without root, so they can't apt-get at runtime)
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends \
+    libasound2t64 \
+    libatk-bridge2.0-0t64 \
+    libatk1.0-0t64 \
+    libatspi2.0-0t64 \
+    libcairo2 \
+    libcups2t64 \
+    libdbus-1-3 \
+    libdrm2 \
+    libgbm1 \
+    libglib2.0-0t64 \
+    libnspr4 \
+    libnss3 \
+    libpango-1.0-0 \
+    libx11-6 \
+    libxcb1 \
+    libxcomposite1 \
+    libxdamage1 \
+    libxext6 \
+    libxfixes3 \
+    libxkbcommon0 \
+    libxrandr2 \
+    libfontconfig1 \
+    libfreetype6 \
+    fonts-liberation \
+    fonts-noto-color-emoji \
+    fonts-ipafont-gothic \
+    fonts-wqy-zenhei \
+    fonts-tlwg-loma-otf \
+    fonts-freefont-ttf \
+    xfonts-scalable
+
+# Configure default SSH client to include the config copied to /data/ssh by the ssh-bootstrap initContainer
+RUN mkdir -p -m 0755 /etc/ssh/ssh_config.d && \
+    echo "Include /data/ssh/config" > /etc/ssh/ssh_config.d/aerial.conf && \
+    chmod 0644 /etc/ssh/ssh_config.d/aerial.conf
+
+COPY --link --from=1password/op:2 /usr/local/bin/op /usr/local/bin/op
+COPY --link --from=ghcr.io/fluxcd/flux-cli:v2.10.1 /usr/local/bin/flux /usr/local/bin/flux
+COPY --link --from=cli-tools /out-eri/usr/local/bin/ /usr/local/bin/
+
+ENV PATH="/opt/npm-global/bin:/usr/local/go/bin:/root/go/bin:${PATH}" \
+    AGY_CLI_DISABLE_AUTO_UPDATE=true \
+    LINK_AUTH_FILE="/data/runtimes/discord/.config/link-cli-nodejs/config.json"
+
+# /etc/bazel.bazelrc comes from the aerial-config `bazel-agent-rc` ConfigMap, not this image.
+RUN echo 'rewrite https://ghcr.io/token(.*) http://127.0.0.1:4028/internal/github-ghcr-token$1' > /etc/bazel-downloader.cfg && \
+    chmod 0644 /etc/bazel-downloader.cfg
+
+# Copy decoupled superpowers skills
+COPY --link --from=superpowers /opt/skills /opt/skills
+COPY --link --from=superpowers /opt/superpowers /opt/superpowers
+
+WORKDIR /app
+
+RUN ln -s /app/eri-restate /usr/local/bin/aerial-brain && \
+    ln -s /app/eri-restate /usr/local/bin/aerial-eri && \
+    ln -s /usr/local/bin/hook-guard /usr/local/bin/share-guard && \
+    ln -s /usr/local/bin/hook-guard /usr/local/bin/live-state-guard && \
+    ln -s /usr/local/bin/hook-guard /usr/local/bin/schedule-guard && \
+    ln -s /usr/local/bin/hook-guard /usr/local/bin/batch-guard && \
+    ln -s /usr/local/bin/hook-guard /usr/local/bin/search-guard && \
+    ln -sf /usr/local/bin/hook-guard /usr/local/bin/commit-guard
+
+EXPOSE 9080 4028
+
+ENTRYPOINT ["/app/eri-restate"]
+
+# --- Shared Rust eri-restate runtime stage (no agent CLIs) ----------------
+FROM eri-common AS eri-common-rust
+
+COPY --link --from=rust-builder /usr/local/rustup /usr/local/rustup
+COPY --link --from=rust-builder /usr/local/cargo /usr/local/cargo
+
+ENV RUSTUP_HOME="/usr/local/rustup" \
+    CARGO_HOME="/usr/local/cargo" \
+    PATH="/opt/npm-global/bin:/usr/local/cargo/bin:/usr/local/go/bin:/root/go/bin:${PATH}"
+
+# --- Slim per-harness targets (no Rust) ----------------------------------
+FROM eri-common AS agy
+COPY --link --from=cli-tools /out-agy/usr/local/bin/ /usr/local/bin/
+
+FROM eri-common AS claude
+COPY --link --from=npm-claude /opt/npm-global /opt/npm-global
+
+FROM eri-common AS codex
+COPY --link --from=npm-codex /opt/npm-global /opt/npm-global
+
+FROM eri-common AS muse
+COPY --link --from=cli-tools /out-muse/usr/local/bin/ /usr/local/bin/
+
+# --- Rust-enabled per-harness targets ------------------------------------
+FROM eri-common-rust AS agy-rust
+COPY --link --from=cli-tools /out-agy/usr/local/bin/ /usr/local/bin/
+
+FROM eri-common-rust AS claude-rust
+COPY --link --from=npm-claude /opt/npm-global /opt/npm-global
+
+FROM eri-common-rust AS codex-rust
+COPY --link --from=npm-codex /opt/npm-global /opt/npm-global
+
+FROM eri-common-rust AS muse-rust
+COPY --link --from=cli-tools /out-muse/usr/local/bin/ /usr/local/bin/
+
+# --- GitHub Actions runner target ----------------------------------------
+FROM base-toolchain AS github-runner
+
+# Runner-only apt packages
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends \
+    libicu78 \
+    libkrb5-3 \
+    zlib1g \
+    libssl3t64 \
+    procps \
+    python3-venv \
+    python3-pip
+
+# Install GitHub CLI (gh)
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    mkdir -p -m 755 /etc/apt/keyrings && \
+    curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg && \
+    chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list && \
+    apt-get update && apt-get install -y --no-install-recommends gh
+
+# Install Google Chrome Stable
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    mkdir -p -m 755 /etc/apt/keyrings && \
+    curl -fsSL https://dl.google.com/linux/linux_signing_key.pub -o /etc/apt/keyrings/google-chrome.asc && \
+    chmod go+r /etc/apt/keyrings/google-chrome.asc && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list && \
+    apt-get update && apt-get install -y --no-install-recommends google-chrome-stable && \
+    google-chrome --version
+
+# Runner-specific toolchain & CLIs: Rust stable, oapi-codegen, roborev, Docker CLI + plugins, claude, muse, actions-runner
+COPY --link --from=rust-builder /usr/local/rustup /usr/local/rustup
+COPY --link --chown=1000:1000 --from=rust-builder /usr/local/cargo /usr/local/cargo
+COPY --link --from=go-tools-builder /out/runner/bin/ /usr/local/bin/
+COPY --link --from=roborev-builder /out/bin/ /usr/local/bin/
+COPY --link --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --link --from=docker:27-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
+COPY --link --from=npm-claude /opt/npm-global /opt/npm-global
+COPY --link --from=cli-tools /out-muse/usr/local/bin/ /usr/local/bin/
+COPY --link --chown=1000:1000 --from=ghcr.io/actions/actions-runner:2.338.2 /home/runner /actions-runner
+
+ENV RUSTUP_HOME="/usr/local/rustup" \
+    CARGO_HOME="/usr/local/cargo" \
+    GOCACHE=/data/cache/go-build \
+    GOPATH=/data/cache/go \
+    GOMODCACHE=/data/cache/go/pkg/mod \
+    GOLANGCI_LINT_CACHE=/data/cache/golangci-lint \
+    GOFLAGS=-trimpath \
+    PIP_CACHE_DIR=/cache/pip \
+    CARGO_TARGET_DIR=/cache/cargo-target \
+    NPM_CONFIG_CACHE=/cache/npm \
+    PATH="/opt/npm-global/bin:/usr/local/cargo/bin:/usr/local/go/bin:/data/cache/go/bin:/home/ubuntu/go/bin:/root/go/bin:${PATH}"
+
+# /etc/bazel.bazelrc is mounted at runtime from the aerial-config `bazel-runner-rc` ConfigMap.
+RUN --mount=type=bind,from=repo,source=.bazelversion,target=/tmp/.bazelversion \
+    BAZEL_VERSION="$(tr -d '[:space:]' < /tmp/.bazelversion)" && \
+    mkdir -p /opt/bazel-install /tmp/bazel-init-ws /tmp/bazel-init-out && \
+    touch /tmp/bazel-init-ws/MODULE.bazel && \
+    chown -R 1000:1000 /opt/bazel-install /tmp/bazel-init-ws /tmp/bazel-init-out && \
+    (cd /tmp/bazel-init-ws && \
+        setpriv --reuid=1000 --regid=1000 --init-groups env HOME=/tmp \
+            BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION="${BAZEL_VERSION}" \
+            /usr/local/bin/bazelisk --nosystem_rc --output_user_root=/opt/bazel-install --output_base=/tmp/bazel-init-out info release) && \
+    ls /opt/bazel-install/install/*/A-server.jar >/dev/null && \
+    (cd /tmp/bazel-init-ws && \
+        setpriv --reuid=1000 --regid=1000 --init-groups env HOME=/tmp \
+            BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION="${BAZEL_VERSION}" \
+            /usr/local/bin/bazelisk --nosystem_rc --output_user_root=/opt/bazel-install --output_base=/tmp/bazel-init-out shutdown) && \
+    rm -rf /tmp/bazel-init-ws /tmp/bazel-init-out && \
+    set -- /opt/bazel-cache/downloads/metadata/bazelbuild/bazel-${BAZEL_VERSION}-* && \
+    test -f "$1" && \
+    BAZEL_REAL="/opt/bazel-cache/downloads/sha256/$(cat "$1")/bin/bazel" && \
+    test -x "${BAZEL_REAL}" && \
+    ln -sfn "${BAZEL_REAL}" /usr/local/bin/bazel-real && \
+    test -x /usr/local/bin/bazel-real
+
+RUN (useradd -m -u 1000 runner 2>/dev/null || true) && \
+    mkdir -p /data /home/ubuntu/.roborev /home/ubuntu/.claude/projects /home/ubuntu/.config/muse/sessions /home/ubuntu/.local/share /home/ubuntu/.docker/buildx/instances && \
+    chmod 0700 /home/ubuntu/.roborev /home/ubuntu/.claude /home/ubuntu/.config/muse && \
+    printf '{"hasCompletedOnboarding":true}\n' > /home/ubuntu/.claude.json && \
+    chmod 0600 /home/ubuntu/.claude.json && \
+    printf '{"schema_version":1}\n' > /home/ubuntu/.config/muse/settings.json && \
+    chmod 0600 /home/ubuntu/.config/muse/settings.json && \
+    ln -sfn /cache /data/cache && \
+    ln -sfn /home/ubuntu/.config/muse /home/ubuntu/.local/share/muse && \
+    chown -R 1000:1000 /home/ubuntu /data && \
+    printf '%s\n' "${PATH}" > /actions-runner/.path && \
+    printf '%s\n' \
+        "GOCACHE=${GOCACHE}" \
+        "GOPATH=${GOPATH}" \
+        "GOMODCACHE=${GOMODCACHE}" \
+        "GOLANGCI_LINT_CACHE=${GOLANGCI_LINT_CACHE}" \
+        "GOFLAGS=${GOFLAGS}" \
+        "PIP_CACHE_DIR=${PIP_CACHE_DIR}" \
+        "RUSTUP_HOME=${RUSTUP_HOME}" \
+        "CARGO_HOME=${CARGO_HOME}" \
+        "CARGO_TARGET_DIR=${CARGO_TARGET_DIR}" \
+        "NPM_CONFIG_CACHE=${NPM_CONFIG_CACHE}" \
+        "BAZELISK_HOME=${BAZELISK_HOME}" \
+        > /actions-runner/.env && \
+    chown 1000:1000 /actions-runner/.path /actions-runner/.env && \
+    chmod 0600 /actions-runner/.path /actions-runner/.env
+
+WORKDIR /actions-runner
+
+ENTRYPOINT ["/entrypoint.sh"]

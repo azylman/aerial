@@ -17,6 +17,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/strutil"
@@ -371,6 +372,10 @@ func (g *Gate) DeliverDeadline(ctx context.Context, buildID string, a Attempt) (
 		if agent != "" {
 			wakeCtx = ericlient.WithAgent(ctx, agent)
 		}
+		deadlineEffort, deadlineEffErr := buildplan.NormalizeChunkEffort(c.Effort)
+		if deadlineEffErr != nil {
+			deadlineEffort = eriwire.EffortMedium
+		}
 		e = g.exec.EriClient.DispatchAccepted(wakeCtx, eriwire.BrainDispatchRequest{
 			ID:             id,
 			Source:         "vanadis-restate",
@@ -381,7 +386,7 @@ func (g *Gate) DeliverDeadline(ctx context.Context, buildID string, a Attempt) (
 			TargetID:       build.ThreadID,
 			Prompt:         executor.FormatDeployFailurePrompt(ev),
 			Agent:          agent,
-			Effort:         store.CapChunkEffort(c.Effort),
+			Effort:         deadlineEffort,
 		})
 		if e != nil {
 			result.Error = e.Error()

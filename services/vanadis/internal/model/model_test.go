@@ -17,29 +17,6 @@ func mkChunk(id, buildID string, idx int, title, instr, effort, status string) V
 	return VanadisChunk{ID: id, BuildID: buildID, ChunkIndex: idx, Mode: "pr", Repo: "aerial", Title: title, Instructions: instr, Effort: effort, Status: status, TargetFiles: []string{}, TargetSymbols: []string{}, AcceptanceCriteria: []string{}, DependsOn: []string{}}
 }
 
-func TestCapChunkEffort(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name   string
-		effort string
-		want   string
-	}{
-		{name: "empty defaults medium", effort: "", want: "medium"},
-		{name: "low stays low", effort: "low", want: "low"},
-		{name: "mixed case low", effort: "LOW", want: "low"},
-		{name: "padded low", effort: "  low  ", want: "low"},
-		{name: "medium stays medium", effort: "medium", want: "medium"},
-		{name: "high maps medium", effort: "high", want: "medium"},
-		{name: "unknown maps medium", effort: "huge", want: "medium"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, CapChunkEffort(tc.effort), "CapChunkEffort(%q)", tc.effort)
-		})
-	}
-}
-
 func TestClassifyAndSummarizeBuildEntry(t *testing.T) {
 	t.Parallel()
 	classifyTests := []struct {
