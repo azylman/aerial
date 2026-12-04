@@ -188,10 +188,10 @@ data:
     roborev_jobs:
       target_databases:
         - aerial
-      predicate_query: "SELECT to_regclass('roborev.review_jobs') IS NOT NULL AND to_regclass('roborev.reviews') IS NOT NULL AND has_schema_privilege(current_user, 'roborev', 'USAGE') AS predicate"
+      predicate_query: "SELECT to_regclass('roborev.review_jobs') IS NOT NULL AND to_regclass('roborev.reviews') IS NOT NULL AND has_schema_privilege(current_user, 'roborev', 'USAGE') AND has_table_privilege(current_user, 'roborev.review_jobs', 'SELECT') AND has_table_privilege(current_user, 'roborev.reviews', 'SELECT') AS predicate"
       query: |
         SELECT
-          w.window,
+          w."window",
           COALESCE(panel_name, '') AS panel_name,
           COALESCE(panel_role, '') AS panel_role,
           COALESCE(reasoning, '') AS reasoning,
@@ -207,10 +207,10 @@ data:
           COALESCE(SUM(NULLIF(token_usage::jsonb->>'total_output_tokens', '')::double precision) FILTER (WHERE token_usage IS NOT NULL AND left(btrim(token_usage), 1) = '{'), 0) AS output_tokens,
           COALESCE(SUM(NULLIF(token_usage::jsonb->>'cost_usd', '')::double precision) FILTER (WHERE token_usage IS NOT NULL AND left(btrim(token_usage), 1) = '{'), 0) AS cost_usd
         FROM roborev.review_jobs
-        CROSS JOIN (VALUES ('24h', INTERVAL '24 hours'), ('7d', INTERVAL '7 days')) AS w(window, dur)
+        CROSS JOIN (VALUES ('24h', INTERVAL '24 hours'), ('7d', INTERVAL '7 days')) AS w("window", dur)
         WHERE enqueued_at >= NOW() - w.dur
         GROUP BY
-          w.window,
+          w."window",
           COALESCE(panel_name, ''),
           COALESCE(panel_role, ''),
           COALESCE(reasoning, ''),
@@ -266,10 +266,10 @@ data:
     roborev_verdicts:
       target_databases:
         - aerial
-      predicate_query: "SELECT to_regclass('roborev.review_jobs') IS NOT NULL AND to_regclass('roborev.reviews') IS NOT NULL AND has_schema_privilege(current_user, 'roborev', 'USAGE') AS predicate"
+      predicate_query: "SELECT to_regclass('roborev.review_jobs') IS NOT NULL AND to_regclass('roborev.reviews') IS NOT NULL AND has_schema_privilege(current_user, 'roborev', 'USAGE') AND has_table_privilege(current_user, 'roborev.review_jobs', 'SELECT') AND has_table_privilege(current_user, 'roborev.reviews', 'SELECT') AS predicate"
       query: |
         SELECT
-          w.window,
+          w."window",
           COALESCE(j.panel_name, '') AS panel_name,
           COALESCE(j.panel_role, '') AS panel_role,
           CASE
@@ -281,10 +281,10 @@ data:
         FROM roborev.reviews r
         JOIN roborev.review_jobs j
           ON r.job_uuid = j.uuid
-        CROSS JOIN (VALUES ('24h', INTERVAL '24 hours'), ('7d', INTERVAL '7 days')) AS w(window, dur)
+        CROSS JOIN (VALUES ('24h', INTERVAL '24 hours'), ('7d', INTERVAL '7 days')) AS w("window", dur)
         WHERE j.enqueued_at >= NOW() - w.dur
         GROUP BY
-          w.window,
+          w."window",
           COALESCE(j.panel_name, ''),
           COALESCE(j.panel_role, ''),
           CASE
@@ -312,19 +312,20 @@ data:
     roborev_branch_rounds:
       target_databases:
         - aerial
-      predicate_query: "SELECT to_regclass('roborev.review_jobs') IS NOT NULL AND to_regclass('roborev.reviews') IS NOT NULL AND has_schema_privilege(current_user, 'roborev', 'USAGE') AS predicate"
+      predicate_query: "SELECT to_regclass('roborev.review_jobs') IS NOT NULL AND to_regclass('roborev.reviews') IS NOT NULL AND has_schema_privilege(current_user, 'roborev', 'USAGE') AND has_table_privilege(current_user, 'roborev.review_jobs', 'SELECT') AND has_table_privilege(current_user, 'roborev.reviews', 'SELECT') AS predicate"
       query: |
         WITH windows AS (
-          SELECT * FROM (VALUES ('24h', INTERVAL '24 hours'), ('7d', INTERVAL '7 days')) AS w(window, dur)
+          SELECT * FROM (VALUES ('24h', INTERVAL '24 hours'), ('7d', INTERVAL '7 days')) AS w("window", dur)
         ),
         rounds AS (
           SELECT
-            w.window,
+            w."window",
             COALESCE(j.panel_name, '') AS panel_name,
+            j.repo_id,
             j.branch,
             r.verdict_bool,
             ROW_NUMBER() OVER (
-              PARTITION BY w.window, COALESCE(j.panel_name, ''), j.branch
+              PARTITION BY w."window", COALESCE(j.panel_name, ''), j.repo_id, j.branch
               ORDER BY j.enqueued_at ASC, j.uuid ASC
             ) AS round_idx
           FROM windows w
@@ -337,21 +338,22 @@ data:
         ),
         branch_stats AS (
           SELECT
-            window,
+            "window",
             panel_name,
+            repo_id,
             branch,
             MIN(round_idx) FILTER (WHERE verdict_bool IS TRUE) AS first_pass_round
           FROM rounds
-          GROUP BY window, panel_name, branch
+          GROUP BY "window", panel_name, repo_id, branch
         )
         SELECT
-          window,
+          "window",
           panel_name,
           COUNT(*)::bigint AS branches_total,
           COUNT(*) FILTER (WHERE first_pass_round = 1)::bigint AS first_pass_branches,
           COALESCE(AVG(first_pass_round) FILTER (WHERE first_pass_round IS NOT NULL), 0)::double precision AS avg_rounds_to_pass
         FROM branch_stats
-        GROUP BY window, panel_name
+        GROUP BY "window", panel_name
       metrics:
         - window:
             usage: "LABEL"
