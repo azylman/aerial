@@ -3,6 +3,7 @@ package kube
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/samber/oops"
 	batchv1 "k8s.io/api/batch/v1"
@@ -22,25 +23,31 @@ const (
 	labelEvalEngine = "aerial.dev/rrsi-engine"
 	labelEvalMode   = "aerial.dev/rrsi-mode"
 
-	runnerServiceAccount = "rrsi-trial"
-	runnerContainerName  = "runner"
-	engineAgy            = "agy"
-	engineClaude         = "claude"
-	engineCodex          = "codex"
-	engineMuse           = "muse"
-	secretAuthMountDir   = "/secrets"
-	agyAuthSecretKey     = "ANTIGRAVITY_OAUTH_TOKEN"
-	agyAuthFilename      = "antigravity-oauth-token"
-	agyAuthFilePath      = secretAuthMountDir + "/" + agyAuthFilename
-	museAuthSecretKey    = "MUSE_AUTH_JSON"
-	museAuthFilename     = "muse-auth.json"
-	museAuthFilePath     = secretAuthMountDir + "/" + museAuthFilename
-	volumeShare          = "share"
-	volumeRRSIBin        = "rrsi-bin"
-	rrsiBinMountDir      = "/opt/rrsi"
-	rrsiTrialBinPath     = rrsiBinMountDir + "/rrsi-trial"
-	postgresDBName       = "pulse"
-	restateDataDir       = "/restate-data"
+	runnerServiceAccount     = "rrsi-trial"
+	trialContainerName       = "trial"
+	verifyContainerName      = "verify"
+	defaultDomainImagePrefix = "ghcr.io/azylman/rrsi-domain-"
+	defaultDomainImageTag    = "latest"
+	engineAgy                = "agy"
+	engineClaude             = "claude"
+	engineCodex              = "codex"
+	engineMuse               = "muse"
+	secretAuthMountDir       = "/secrets"
+	agyAuthSecretKey         = "ANTIGRAVITY_OAUTH_TOKEN"
+	agyAuthFilename          = "antigravity-oauth-token"
+	agyAuthFilePath          = secretAuthMountDir + "/" + agyAuthFilename
+	museAuthSecretKey        = "MUSE_AUTH_JSON"
+	museAuthFilename         = "muse-auth.json"
+	museAuthFilePath         = secretAuthMountDir + "/" + museAuthFilename
+	volumeShare              = "share"
+	volumeArtifacts          = "artifacts"
+	shareMountDir            = "/share"
+	artifactsMountDir        = "/artifacts"
+	volumeRRSIBin            = "rrsi-bin"
+	rrsiBinMountDir          = "/opt/rrsi"
+	rrsiTrialBinPath         = rrsiBinMountDir + "/rrsi-trial"
+	postgresDBName           = "pulse"
+	restateDataDir           = "/restate-data"
 
 	gitSyncImage  = "registry.k8s.io/git-sync/git-sync:v4.8.0"
 	postgresImage = "ghcr.io/cloudnative-pg/postgresql:19-system-trixie@sha256:789b58fff514c28a42844962951c0556cedecaa8d3f35678bc86162fddad9f18"
@@ -92,6 +99,9 @@ type JobTemplateConfig struct {
 	RunnerImage         string
 	RunnerImages        map[string]string
 	AllowedRunnerImages []string
+	DomainImagePrefix   string
+	DomainImageTag      string
+	AllowedDomainImages []string
 	AerialRepoURL       string
 	DomainsRepoURL      string
 	ArtifactsHostPath   string
@@ -99,6 +109,33 @@ type JobTemplateConfig struct {
 	AuthSecretName      string
 	ImagePullSecret     string
 	NodeHostname        string
+}
+
+// EffectiveDomainImage resolves the OCI image for the domain spec and verify containers.
+func (c JobTemplateConfig) EffectiveDomainImage(domain, reqDomainImage string) string {
+	if reqDomainImage != "" {
+		return reqDomainImage
+	}
+	prefix := c.DomainImagePrefix
+	if prefix == "" {
+		prefix = defaultDomainImagePrefix
+	}
+	tag := c.DomainImageTag
+	if tag == "" {
+		tag = defaultDomainImageTag
+	}
+	return prefix + strings.ReplaceAll(domain, "/", "-") + ":" + tag
+}
+
+// IsAllowedDomainImage reports whether reqDomainImage is authorized by the operator configuration.
+func (c JobTemplateConfig) IsAllowedDomainImage(domain, reqDomainImage string) bool {
+	if reqDomainImage == "" {
+		return true
+	}
+	if reqDomainImage == c.EffectiveDomainImage(domain, "") {
+		return true
+	}
+	return slices.Contains(c.AllowedDomainImages, reqDomainImage)
 }
 
 // IsAllowedRunnerImage reports whether reqRunnerImage is authorized by the operator configuration.
@@ -145,9 +182,6 @@ func (c JobTemplateConfig) Validate() error {
 	if c.AerialRepoURL == "" {
 		return oops.In(errDomain).New("aerial_repo_url is required")
 	}
-	if c.DomainsRepoURL == "" {
-		return oops.In(errDomain).New("domains_repo_url is required")
-	}
 	if c.ArtifactsHostPath == "" {
 		return oops.In(errDomain).New("artifacts_host_path is required")
 	}
@@ -181,8 +215,12 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 	if !cfg.IsAllowedRunnerImage(req.RunnerImage) {
 		return nil, oops.In(errDomain).With("runner_image", req.RunnerImage).Errorf("%w: %s", ErrRunnerImageNotAllowed, req.RunnerImage)
 	}
+	if !cfg.IsAllowedDomainImage(req.Domain, req.DomainImage) {
+		return nil, oops.In(errDomain).With("domain_image", req.DomainImage).Errorf("%w: %s", ErrDomainImageNotAllowed, req.DomainImage)
+	}
 
 	runnerImage := cfg.EffectiveRunnerImage(req.Engine, req.RunnerImage)
+	domainImage := cfg.EffectiveDomainImage(req.Domain, req.DomainImage)
 	outDir := ArtifactsDir(req.RunID, req.Engine, req.Mode)
 	labels := map[string]string{
 		labelAppName:    "rrsi-trial",
@@ -195,19 +233,20 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 	runnerCmd, runnerArgs := buildRunnerCommand(req, outDir)
 	runnerEnv := buildRunnerEnv(cfg, req)
 	runnerMounts := []corev1.VolumeMount{
-		{Name: volumeShare, MountPath: "/share", ReadOnly: true},
+		{Name: volumeShare, MountPath: shareMountDir, ReadOnly: true},
 		{Name: volumeRRSIBin, MountPath: rrsiBinMountDir, ReadOnly: true},
-		{Name: "artifacts", MountPath: "/artifacts"},
+		{Name: volumeArtifacts, MountPath: artifactsMountDir},
 	}
 
 	volumes := []corev1.Volume{
 		emptyDirVolume(volumeShare),
 		emptyDirVolume(volumeRRSIBin),
+		emptyDirVolume("tmp"),
 		emptyDirVolume("pgdata"),
 		emptyDirVolume("nats-data"),
 		emptyDirVolume("restate-data"),
 		emptyDirVolume("restate-replay-data"),
-		hostPathVolume("artifacts", cfg.ArtifactsHostPath, corev1.HostPathDirectoryOrCreate),
+		hostPathVolume(volumeArtifacts, cfg.ArtifactsHostPath, corev1.HostPathDirectoryOrCreate),
 	}
 
 	if req.Engine == engineCodex {
@@ -271,15 +310,13 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 						buildArtifactsInitContainer(cfg.TrialHarnessImage),
 						buildRRSIBinInitContainer(cfg.TrialHarnessImage),
 						buildGitSyncInitContainer("git-sync-aerial", cfg.AerialRepoURL, req.GitRef, "/share/.sync/aerial", "/share/aerial", cfg.AuthSecretName),
-						buildGitSyncInitContainer("git-sync-domains", cfg.DomainsRepoURL, req.DomainsRef, "/share/.sync/domains", "/share/domains", cfg.AuthSecretName),
+						buildDomainSpecInitContainer(domainImage),
 						buildPostgresSidecar(),
 						buildNATSSidecar(),
 						buildRestateSidecar(),
 						buildRestateReplaySidecar(),
-					},
-					Containers: []corev1.Container{
 						{
-							Name:            runnerContainerName,
+							Name:            trialContainerName,
 							Image:           runnerImage,
 							ImagePullPolicy: corev1.PullAlways,
 							Command:         runnerCmd,
@@ -290,6 +327,9 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 							},
 							VolumeMounts: runnerMounts,
 						},
+					},
+					Containers: []corev1.Container{
+						buildVerifyContainer(domainImage, outDir),
 					},
 					Volumes: volumes,
 				},
@@ -305,10 +345,11 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 
 func buildRunnerCommand(req model.RunRequest, outDir string) ([]string, []string) {
 	args := []string{
+		"--skip-verify",
 		"--engine", req.Engine,
 		"--mode", req.Mode,
-		"--domain-dir", "/share/domains/domains/" + req.Domain,
-		"--domains-root", "/share/domains",
+		"--domain-dir", "/share/domain",
+		"--domains-root", shareMountDir,
 		"--source-aerial-dir", "/share/aerial",
 		"--out-dir", outDir,
 		"--timeout", fmt.Sprintf("%ds", req.TimeoutSeconds),
@@ -357,19 +398,70 @@ func secretEnvVar(envName, secretName, key string) corev1.EnvVar {
 	}
 }
 
+func shCommand(script string) []string {
+	return []string{"/bin/sh", "-eu", "-c", script}
+}
+
+func buildDomainSpecInitContainer(domainImage string) corev1.Container {
+	return corev1.Container{
+		Name:            "init-domain-spec",
+		Image:           domainImage,
+		ImagePullPolicy: corev1.PullAlways,
+		Command:         shCommand("mkdir -p /share/domain && cp -a /domain/spec/. /share/domain/"),
+		VolumeMounts: []corev1.VolumeMount{
+			{Name: volumeShare, MountPath: shareMountDir},
+		},
+	}
+}
+
+func buildVerifyContainer(domainImage, outDir string) corev1.Container {
+	allowPrivEsc := false
+	return corev1.Container{
+		Name:            verifyContainerName,
+		Image:           domainImage,
+		ImagePullPolicy: corev1.PullAlways,
+		Command:         []string{"/domain/verify"},
+		Args: []string{
+			"-workspace", outDir + "/workspace",
+			"-advertise-host", "127.0.0.1",
+			"-out", outDir + "/grade.json",
+		},
+		Env: []corev1.EnvVar{
+			{Name: "DATABASE_URL", Value: databaseURL},
+			{Name: "NATS_URL", Value: natsURL},
+			{Name: "RESTATE_INGRESS_URL", Value: restateIngressURL},
+			{Name: "RESTATE_ADMIN_URL", Value: restateAdminURL},
+			{Name: "RESTATE_REPLAY_INGRESS_URL", Value: restateReplayIngressURL},
+			{Name: "RESTATE_REPLAY_ADMIN_URL", Value: restateReplayAdminURL},
+			{Name: "GOCACHE", Value: "/tmp/go-build"},
+			{Name: "HOME", Value: "/tmp"},
+		},
+		SecurityContext: &corev1.SecurityContext{
+			AllowPrivilegeEscalation: &allowPrivEsc,
+			Capabilities: &corev1.Capabilities{
+				Drop: []corev1.Capability{"ALL"},
+			},
+		},
+		VolumeMounts: []corev1.VolumeMount{
+			{Name: volumeArtifacts, MountPath: artifactsMountDir},
+			{Name: "tmp", MountPath: "/tmp"},
+		},
+	}
+}
+
 func buildArtifactsInitContainer(trialHarnessImage string) corev1.Container {
 	rootUID := int64(0)
 	return corev1.Container{
 		Name:            "init-artifacts-dir",
 		Image:           trialHarnessImage,
 		ImagePullPolicy: corev1.PullAlways,
-		Command:         []string{"/bin/sh", "-eu", "-c", "mkdir -p /artifacts && chown 1000:1000 /artifacts"},
+		Command:         shCommand("mkdir -p /artifacts && chown 1000:1000 /artifacts"),
 		SecurityContext: &corev1.SecurityContext{
 			RunAsUser:  &rootUID,
 			RunAsGroup: &rootUID,
 		},
 		VolumeMounts: []corev1.VolumeMount{
-			{Name: "artifacts", MountPath: "/artifacts"},
+			{Name: volumeArtifacts, MountPath: artifactsMountDir},
 		},
 	}
 }
@@ -379,7 +471,7 @@ func buildRRSIBinInitContainer(trialHarnessImage string) corev1.Container {
 		Name:            "init-rrsi-bin",
 		Image:           trialHarnessImage,
 		ImagePullPolicy: corev1.PullAlways,
-		Command:         []string{"/bin/sh", "-eu", "-c", "cp /usr/local/bin/rrsi-trial /opt/rrsi/rrsi-trial && chmod 0755 /opt/rrsi/rrsi-trial"},
+		Command:         shCommand("cp /usr/local/bin/rrsi-trial /opt/rrsi/rrsi-trial && chmod 0755 /opt/rrsi/rrsi-trial"),
 		VolumeMounts: []corev1.VolumeMount{
 			{Name: volumeRRSIBin, MountPath: rrsiBinMountDir},
 		},
@@ -409,7 +501,7 @@ func buildGitSyncInitContainer(name, repoURL, gitRef, syncRoot, linkPath, authSe
 			secretEnvVar("GITSYNC_PASSWORD", authSecretName, "GITHUB_PAT"),
 		},
 		VolumeMounts: []corev1.VolumeMount{
-			{Name: volumeShare, MountPath: "/share"},
+			{Name: volumeShare, MountPath: shareMountDir},
 		},
 	}
 }
