@@ -76,7 +76,7 @@ oci.pull(
 )
 oci.pull(
     name = "github_runner_base",
-    digest = "sha256:e5e8a0b3bcbc1567ca2bd96fba6fbfbbcfa6afe200e386a29992a6edddbd7983",
+    digest = "sha256:fbf06579929e189fc001353c314135116b33c54207477899fb2ba024a3539f36",
     image = "ghcr.io/azylman/aerial-github-runner-base",
     platforms = ["linux/amd64"],
 )
