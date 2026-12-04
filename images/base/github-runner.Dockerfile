@@ -6,7 +6,7 @@ FROM golang:1.27.4-bookworm AS roborev-builder
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     mkdir -p /out/bin && \
-    GOBIN=/out/bin CGO_ENABLED=0 go install golang.org/x/tools/cmd/deadcode@v0.52.0 && \
+    GOBIN=/out/bin CGO_ENABLED=0 go install golang.org/x/tools/cmd/deadcode@v0.53.0 && \
     GOBIN=/out/bin CGO_ENABLED=0 go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.4.1 && \
     git clone --depth 1 --branch v0.54.0 https://github.com/bazelbuild/bazel-gazelle.git /tmp/gazelle && \
     (cd /tmp/gazelle && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/bin/gazelle ./cmd/gazelle) && \
@@ -16,11 +16,11 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     mv /out/bin/roborev /out/bin/roborev.real && \
     rm -rf /tmp/roborev
 
-FROM golang:1.27.3-bookworm AS go-builder
+FROM golang:1.27.4-bookworm AS go-builder
 
 RUN rm -rf /usr/local/go/test /usr/local/go/doc /usr/local/go/api
 
-FROM ubuntu:24.04 AS rust-builder
+FROM ubuntu:26.04 AS rust-builder
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
@@ -47,7 +47,7 @@ ENV NPM_CONFIG_PREFIX=/opt/npm-global
 RUN --mount=type=cache,target=/root/.npm \
     npm install -g @anthropic-ai/claude-code
 
-FROM ubuntu:24.04 AS cli-tools
+FROM ubuntu:26.04 AS cli-tools
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
@@ -57,8 +57,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     curl && \
     mkdir -p /out/usr/local/bin /out/actions-runner
 
-ARG KUBECTL_VERSION=v1.32.2
-ARG KUBECTL_SHA256=4f6a959dcc5b702135f8354cc7109b542a2933c46b808b248a214c1f69f817ea
+ARG KUBECTL_VERSION=v1.35.8
+ARG KUBECTL_SHA256=874d5e72dbb819f43cff16bcd1e4f8bac5b7f2361fe1e55049b0a6c676fb0cbf
 RUN curl -fsSL https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl -o /out/usr/local/bin/kubectl && \
     echo "${KUBECTL_SHA256}  /out/usr/local/bin/kubectl" | sha256sum -c - && \
     chmod 0755 /out/usr/local/bin/kubectl
@@ -76,8 +76,8 @@ RUN curl -fsSL "https://github.com/actions/runner/releases/download/v${RUNNER_VE
     tar -xzf /tmp/runner.tar.gz -C /out/actions-runner && \
     rm -f /tmp/runner.tar.gz
 
-ARG BAZELISK_VERSION=v1.30.0
-ARG BAZELISK_SHA256=a248ae2b2b62b5baebb748f6fba7203bff1a27e5d01b55399a8406744cb539e8
+ARG BAZELISK_VERSION=v1.31.0
+ARG BAZELISK_SHA256=37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1
 RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/bazelbuild/bazelisk/releases/download/${BAZELISK_VERSION}/bazelisk-linux-amd64" -o /out/usr/local/bin/bazelisk && \
     echo "${BAZELISK_SHA256}  /out/usr/local/bin/bazelisk" | sha256sum -c - && \
     chmod 0755 /out/usr/local/bin/bazelisk && \
@@ -97,7 +97,7 @@ RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/
     chmod 0755 /out/usr/local/bin/crane && \
     rm -f /tmp/crane.tar.gz
 
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
     GIT_TERMINAL_PROMPT=0
@@ -116,7 +116,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     tar \
     gzip \
     tzdata \
-    libicu74 \
+    libicu78 \
     libkrb5-3 \
     zlib1g \
     libssl3t64 \
@@ -151,7 +151,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.d/00-no-main-cluster.conf && \
     curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /etc/apt/keyrings/pgdg.asc && \
     chmod go+r /etc/apt/keyrings/pgdg.asc && \
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" > /etc/apt/sources.list.d/pgdg.list && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt resolute-pgdg main" > /etc/apt/sources.list.d/pgdg.list && \
     apt-get update && apt-get install -y --no-install-recommends postgresql-19 postgresql-19-pgvector && \
     apt-mark unhold postgresql-client && \
     rm -rf /var/lib/postgresql/19 /etc/postgresql/19 && \
@@ -168,7 +168,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends google-chrome-stable && \
     google-chrome --version
 
-# Pre-baked toolchain: Go 1.27.3, Rust stable, deadcode, oapi-codegen, roborev, golangci-lint, Node 26, Docker CLI + plugins
+# Pre-baked toolchain: Go 1.27.4, Rust stable, deadcode, oapi-codegen, roborev, golangci-lint, Node 26, Docker CLI + plugins
 COPY --link --from=go-builder /usr/local/go /usr/local/go
 COPY --link --from=roborev-builder /out/bin/* /usr/local/bin/
 COPY --link --from=rust-builder /usr/local/rustup /usr/local/rustup
