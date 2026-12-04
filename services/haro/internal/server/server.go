@@ -170,41 +170,47 @@ func (s *Server) authorizeScheduleVerb(ctx context.Context, verb, agent string) 
 	return s.auth.Authorize(ctx, caller, "schedules", verb, agent)
 }
 
-// validateTargetAgent checks that the normalized target agent has a registered
-// DispatchSession service in Restate Admin. It fails closed when Restate Admin
-// returns 200 OK without the expected service, and fails open when
-// RestateAdminURL is empty or on transient network/non-200 errors.
-func (s *Server) validateTargetAgent(ctx context.Context, agentName string) error {
+// validateTargetAgent normalizes agentName (falling back to Cfg.AgentName then
+// agent.Default), rejects names containing characters outside [a-z0-9_-], and
+// verifies that the corresponding DispatchSession service is registered in
+// Restate Admin. It fails closed when Restate Admin returns 200 OK without the
+// expected service, and fails open when RestateAdminURL is empty or on
+// transient network/non-200 errors.
+func (s *Server) validateTargetAgent(ctx context.Context, agentName string) (string, error) {
+	clean := agentpkg.Clean(agentName)
+	if clean == "" && s.handler != nil && s.handler.Cfg != nil {
+		clean = agentpkg.Clean(s.handler.Cfg.AgentName)
+	}
+	if clean == "" {
+		clean = agentpkg.Default
+	}
+	if agentpkg.Normalize(clean) != clean {
+		return "", oops.In(errDomain).Errorf("invalid target agent %q: must contain only [a-z0-9_-]", clean)
+	}
+
 	if s.handler == nil || s.handler.Cfg == nil {
-		return nil
+		return clean, nil
 	}
 	adminURL := strings.TrimRight(strings.TrimSpace(s.handler.Cfg.RestateAdminURL), "/")
 	if adminURL == "" {
-		return nil
+		return clean, nil
 	}
 
-	normalized := strings.TrimSpace(agentName)
-	if normalized == "" {
-		normalized = strings.TrimSpace(s.handler.Cfg.AgentName)
-	}
-	if normalized == "" {
-		normalized = agentpkg.Default
-	}
-	expectedSvc := eriwire.DispatchSessionServiceName(normalized)
+	expectedSvc := eriwire.DispatchSessionServiceName(clean)
 
 	services, available, ok := s.getRestateServices(ctx, adminURL)
 	if !ok {
-		return nil
+		return clean, nil
 	}
 	if _, found := services[expectedSvc]; found {
-		return nil
+		return clean, nil
 	}
 
 	availStr := "none"
 	if len(available) > 0 {
 		availStr = strings.Join(available, ", ")
 	}
-	return oops.In(errDomain).Errorf("invalid target agent %q: Restate service %q is not registered (available agents: %s)", normalized, expectedSvc, availStr)
+	return "", oops.In(errDomain).Errorf("invalid target agent %q: Restate service %q is not registered (available agents: %s)", clean, expectedSvc, availStr)
 }
 
 func (s *Server) getRestateServices(ctx context.Context, adminURL string) (map[string]struct{}, []string, bool) {
@@ -294,10 +300,11 @@ func (s *Server) registerScheduleCreationTools() {
 		if err != nil {
 			return nil, tools.ScheduleRecurringOutput{}, err
 		}
-		if valErr := s.validateTargetAgent(ctx, resolved); valErr != nil {
+		validated, valErr := s.validateTargetAgent(ctx, resolved)
+		if valErr != nil {
 			return nil, tools.ScheduleRecurringOutput{}, valErr
 		}
-		args.Agent = resolved
+		args.Agent = validated
 		out, err := s.handler.ScheduleRecurring(ctx, args)
 		if err == nil {
 			s.InvalidateSchedulesCache()
@@ -313,10 +320,11 @@ func (s *Server) registerScheduleCreationTools() {
 		if authErr != nil {
 			return nil, tools.ScheduleOnceOutput{}, authErr
 		}
-		if err := s.validateTargetAgent(ctx, targetAgent); err != nil {
-			return nil, tools.ScheduleOnceOutput{}, err
+		validated, valErr := s.validateTargetAgent(ctx, targetAgent)
+		if valErr != nil {
+			return nil, tools.ScheduleOnceOutput{}, valErr
 		}
-		args.Agent = targetAgent
+		args.Agent = validated
 		res, opErr := s.handler.ScheduleOnce(ctx, args)
 		if opErr != nil {
 			return nil, tools.ScheduleOnceOutput{}, opErr
@@ -333,10 +341,11 @@ func (s *Server) registerScheduleCreationTools() {
 		if err != nil {
 			return nil, nil, err
 		}
-		if valErr := s.validateTargetAgent(ctx, resolved); valErr != nil {
+		validated, valErr := s.validateTargetAgent(ctx, resolved)
+		if valErr != nil {
 			return nil, nil, valErr
 		}
-		args.Agent = resolved
+		args.Agent = validated
 		res, err := tools.HandleScheduleHeartbeat(ctx, s.handler.DB, s.handler.Timezone, args.ToMap(), s.handler.RestateIngressURL())
 		if err == nil {
 			s.InvalidateSchedulesCache()
@@ -454,10 +463,11 @@ func (s *Server) registerEventTools() {
 		if err != nil {
 			return nil, nil, err
 		}
-		if valErr := s.validateTargetAgent(ctx, resolved); valErr != nil {
+		validated, valErr := s.validateTargetAgent(ctx, resolved)
+		if valErr != nil {
 			return nil, nil, valErr
 		}
-		args.Agent = resolved
+		args.Agent = validated
 		var extraSources []string
 		if s.handler != nil && s.handler.Cfg != nil {
 			extraSources = s.handler.Cfg.ExtraEventSources

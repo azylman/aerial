@@ -132,6 +132,10 @@ func runServerRPCCase(t *testing.T, ts *httptest.Server, tc serverRPCTestCase) {
 		resMap, _ := rpcResp.Result.(map[string]any)
 		isErr, _ := resMap["isError"].(bool)
 		require.True(t, isErr, "expected isError=true, got %+v", resMap)
+	} else if !tc.wantRPCErr {
+		resMap, _ := rpcResp.Result.(map[string]any)
+		isErr, _ := resMap["isError"].(bool)
+		require.False(t, isErr, "expected isError=false, got %+v", resMap)
 	}
 }
 
@@ -778,6 +782,7 @@ func TestServer_ValidateTargetAgent(t *testing.T) {
 	t.Parallel()
 
 	const servicesJSON = `{"services":[{"name":"DispatchSession"},{"name":"DispatchSession-miorine"},{"name":"ThreadSession"},{"name":"HaroSchedule"}]}`
+	const onlyMiorineJSON = `{"services":[{"name":"DispatchSession-miorine"}]}`
 
 	tests := []struct {
 		name           string
@@ -786,6 +791,7 @@ func TestServer_ValidateTargetAgent(t *testing.T) {
 		adminStatus    int
 		adminBody      string
 		emptyAdminURL  bool
+		wantAgent      string
 		wantErr        bool
 		wantErrSubstrs []string
 	}{
@@ -794,25 +800,31 @@ func TestServer_ValidateTargetAgent(t *testing.T) {
 			agentName:   "aerial",
 			adminStatus: http.StatusOK,
 			adminBody:   servicesJSON,
+			wantAgent:   "aerial",
 		},
 		{
-			name:        "blank agent falls back to default aerial",
-			agentName:   "",
-			adminStatus: http.StatusOK,
-			adminBody:   servicesJSON,
+			name:           "blank agent falls back to default aerial and fails when DispatchSession absent",
+			agentName:      "",
+			adminStatus:    http.StatusOK,
+			adminBody:      onlyMiorineJSON,
+			wantErr:        true,
+			wantErrSubstrs: []string{"aerial", "DispatchSession", "miorine"},
 		},
 		{
-			name:         "blank agent falls back to configured agent_name",
-			agentName:    "",
-			cfgAgentName: "miorine",
-			adminStatus:  http.StatusOK,
-			adminBody:    servicesJSON,
+			name:           "blank agent falls back to configured agent_name and fails when unregistered",
+			agentName:      "",
+			cfgAgentName:   "unregistered",
+			adminStatus:    http.StatusOK,
+			adminBody:      servicesJSON,
+			wantErr:        true,
+			wantErrSubstrs: []string{"unregistered", "DispatchSession-unregistered", "aerial", "miorine"},
 		},
 		{
 			name:        "valid named agent miorine maps to DispatchSession-miorine",
 			agentName:   "miorine",
 			adminStatus: http.StatusOK,
 			adminBody:   servicesJSON,
+			wantAgent:   "miorine",
 		},
 		{
 			name:           "invalid agent discord rejected with descriptive error",
@@ -823,15 +835,33 @@ func TestServer_ValidateTargetAgent(t *testing.T) {
 			wantErrSubstrs: []string{"discord", "DispatchSession-discord", "aerial", "miorine"},
 		},
 		{
+			name:           "unsafe agent with space rejected",
+			agentName:      "foo bar",
+			adminStatus:    http.StatusOK,
+			adminBody:      servicesJSON,
+			wantErr:        true,
+			wantErrSubstrs: []string{"foo bar"},
+		},
+		{
+			name:           "unsafe agent with colon rejected",
+			agentName:      "discord:123",
+			adminStatus:    http.StatusOK,
+			adminBody:      servicesJSON,
+			wantErr:        true,
+			wantErrSubstrs: []string{"discord:123"},
+		},
+		{
 			name:        "transient restate 500 fails open",
 			agentName:   "discord",
 			adminStatus: http.StatusInternalServerError,
 			adminBody:   `{"error":"internal error"}`,
+			wantAgent:   "discord",
 		},
 		{
 			name:          "empty restate admin url fails open",
 			agentName:     "discord",
 			emptyAdminURL: true,
+			wantAgent:     "discord",
 		},
 	}
 
@@ -860,9 +890,10 @@ func TestServer_ValidateTargetAgent(t *testing.T) {
 			db := testutil.NewDB(t)
 			srv := NewServer(tools.NewToolHandler(cfg, db))
 
-			err := srv.validateTargetAgent(t.Context(), tc.agentName)
+			got, err := srv.validateTargetAgent(t.Context(), tc.agentName)
 			if !tc.wantErr {
 				require.NoError(t, err)
+				assert.Equal(t, tc.wantAgent, got)
 				return
 			}
 			require.Error(t, err)
