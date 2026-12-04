@@ -395,6 +395,7 @@
       ],
       "matchPackageNames": [
         "docker.io/restatedev/restate",
+        "ghcr.io/restatedev/restate",
         "ghcr.io/cloudnative-pg/postgresql",
         "mirror.gcr.io/library/nats",
         "registry.k8s.io/git-sync/git-sync"
@@ -415,6 +416,7 @@
       ],
       "matchPackageNames": [
         "docker.io/restatedev/restate",
+        "ghcr.io/restatedev/restate",
         "ghcr.io/cloudnative-pg/postgresql",
         "mirror.gcr.io/library/nats",
         "registry.k8s.io/git-sync/git-sync"
