@@ -1,0 +1,30 @@
+load("@rules_go//go:def.bzl", "go_binary")
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "sieve-chaos_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/evals/spec09/cmd/sieve-chaos",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//evals/spec09/chaos",
+        "@com_github_samber_oops//:go_default_library",
+    ],
+)
+
+go_binary(
+    name = "sieve-chaos",
+    embed = [":sieve-chaos_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "sieve-chaos_test",
+    srcs = ["main_test.go"],
+    embed = [":sieve-chaos_lib"],
+    deps = [
+        "//evals/spec09/chaos",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)
