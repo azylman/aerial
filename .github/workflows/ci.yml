@@ -61,22 +61,15 @@ jobs:
       - name: Run Real-Restate Integration Tests
         run: bazel test --@rules_go//go/config:tags=restateintegration --test_arg=-test.v //services/eri/pkg/restatetest/... //services/eri/pkg/queue/...
 
-      - name: Build Changed Targets
+      - name: Build OCI Images & Changed Site Targets
         run: |
           set -euo pipefail
           CHANGED=$(git diff --name-only origin/main...HEAD 2>/dev/null || git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
-          TARGETS=()
-          if printf '%s\n' "$CHANGED" | grep -Eq '^(images/|MODULE\.bazel$)'; then
-            TARGETS+=("//images:all")
-          fi
+          TARGETS=("//images:all")
           if printf '%s\n' "$CHANGED" | grep -Eq '^web/'; then
             TARGETS+=("//web/site:dist")
           fi
-          if [ "${#TARGETS[@]}" -eq 0 ]; then
-            echo "No images/**, MODULE.bazel, or web/** files changed; skipping image and site builds."
-            exit 0
-          fi
-          echo "Building changed targets: ${TARGETS[*]}"
+          echo "Building targets: ${TARGETS[*]}"
           bazel build "${TARGETS[@]}"
 
   changes:
@@ -164,6 +157,9 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Expose GitHub Runtime
+        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       - name: Dry-Run Build Base Image
         env:
