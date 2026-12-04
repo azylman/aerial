@@ -835,6 +835,8 @@ func TestPRObjectService_HandleOpenedAndReopenedAutoMerge(t *testing.T) {
 	}{
 		{name: "opened trusted pr enables auto-merge", pr: autoMergeTestPR(nil), wantSet: true, wantCalls: []string{"fetch 101", "automerge PR_kwDO12345"}},
 		{name: "reopened closed pr with zero epoch reopens and enables auto-merge", reopen: true, seed: &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Terminal: TerminalClosed}, pr: autoMergeTestPR(nil), wantSet: true, wantCalls: []string{"fetch 101", "automerge PR_kwDO12345"}},
+		{name: "reopened closed pr with new head pushed while closed adopts head and enables auto-merge", reopen: true, seed: &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0", Terminal: TerminalClosed}, pr: autoMergeTestPR(nil), wantSet: true, wantCalls: []string{"fetch 101", "automerge PR_kwDO12345"}},
+		{name: "reopened closed pr with prior head drops stale", reopen: true, seed: &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h2", PriorHeads: []string{"h1"}, Terminal: TerminalClosed}, pr: autoMergeTestPR(nil), wantSet: false, wantCalls: nil},
 		{name: "reopened merged pr stays absorbed", reopen: true, seed: &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Terminal: TerminalMerged}, pr: autoMergeTestPR(nil), wantSet: false, wantCalls: nil},
 		{name: "synapse bot author is trusted", pr: autoMergeTestPR(func(p *GitHubPR) { p.User.Login = "aerial-synapse[bot]"; p.AuthorAssociation = "NONE" }), wantSet: true, wantCalls: []string{"fetch 101", "automerge PR_kwDO12345"}},
 		{name: "collaborator association is trusted", pr: autoMergeTestPR(func(p *GitHubPR) { p.User.Login = "teammate"; p.AuthorAssociation = "COLLABORATOR" }), wantSet: true, wantCalls: []string{"fetch 101", "automerge PR_kwDO12345"}},

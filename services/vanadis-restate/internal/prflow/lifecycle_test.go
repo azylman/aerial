@@ -1316,7 +1316,7 @@ func TestChunkFailureNotice(t *testing.T) {
 	}
 }
 
-func newAutoMergeServer(t *testing.T, headSHA string, apiError bool, onPatch, onAutomerge func()) *httptest.Server {
+func newAutoMergeServer(t *testing.T, headSHA string, apiError bool, onPatch func()) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if apiError {
@@ -1324,24 +1324,17 @@ func newAutoMergeServer(t *testing.T, headSHA string, apiError bool, onPatch, on
 			_, _ = w.Write([]byte(`{}`))
 			return
 		}
-		switch {
-		case r.Method == http.MethodGet:
+		switch r.Method {
+		case http.MethodGet:
 			w.WriteHeader(http.StatusOK)
 			payload := fmt.Sprintf(`{"state":"open","merged":false,"body":"desc","node_id":"n1","user":{"login":"owner"},"author_association":"OWNER","head":{"sha":%q,"ref":"feat/branch","repo":{"fork":false,"full_name":"owner/repo"}},"base":{"repo":{"full_name":"owner/repo"}}}`, headSHA)
 			_, err := w.Write([]byte(payload))
 			assert.NoError(t, err)
-		case r.Method == http.MethodPatch:
+		case http.MethodPatch:
 			if onPatch != nil {
 				onPatch()
 			}
 			w.WriteHeader(http.StatusOK)
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/graphql"):
-			if onAutomerge != nil {
-				onAutomerge()
-			}
-			w.WriteHeader(http.StatusOK)
-			_, err := w.Write([]byte(`{"data":{"enablePullRequestAutoMerge":{}}}`))
-			assert.NoError(t, err)
 		default:
 			w.WriteHeader(http.StatusOK)
 		}
@@ -1394,8 +1387,7 @@ func TestFlow_EnsureOpenedPRAutoMerge(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var patched bool
-			var automerged bool
-			api := newAutoMergeServer(t, "abc", tc.apiError, func() { patched = true }, func() { automerged = true })
+			api := newAutoMergeServer(t, "abc", tc.apiError, func() { patched = true })
 			defer api.Close()
 
 			chunks := []model.VanadisChunk{{ID: "c1", Repo: "owner/repo"}}
@@ -1407,7 +1399,6 @@ func TestFlow_EnsureOpenedPRAutoMerge(t *testing.T) {
 			f := NewFlow(spy, exec)
 			f.ensureOpenedPRBuildContext(context.Background(), tc.buildID, tc.chunkID, tc.prNumber)
 			assert.Equal(t, tc.wantPatched, patched)
-			assert.False(t, automerged)
 		})
 	}
 }
@@ -1415,8 +1406,7 @@ func TestFlow_EnsureOpenedPRAutoMerge(t *testing.T) {
 func TestFlow_HandlePREventType_SynchronizeAutoMerge(t *testing.T) {
 	t.Parallel()
 	var patched bool
-	var automerged bool
-	api := newAutoMergeServer(t, "sha-new", false, func() { patched = true }, func() { automerged = true })
+	api := newAutoMergeServer(t, "sha-new", false, func() { patched = true })
 	defer api.Close()
 
 	chunks := []model.VanadisChunk{{ID: "c1", Repo: "owner/repo"}}
@@ -1435,6 +1425,5 @@ func TestFlow_HandlePREventType_SynchronizeAutoMerge(t *testing.T) {
 	err := f.HandlePREventType(context.Background(), "b1", "c1", "synchronize", ev)
 	assert.NoError(t, err)
 	assert.True(t, patched)
-	assert.False(t, automerged)
 	assert.Contains(t, spy.resets, "c1:sha-new:")
 }

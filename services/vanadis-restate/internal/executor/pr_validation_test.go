@@ -476,24 +476,23 @@ func TestFormatVanadisBuildContext(t *testing.T) {
 }
 
 type autoMergeTestCase struct {
-	name          string
-	initialBody   string
-	nodeID        string
-	login         string
-	association   string
-	fork          bool
-	fetchStatus   int
-	patchStatus   int
-	graphqlStatus int
-	noToken       bool
-	build         model.VanadisBuild
-	chunks        []model.VanadisChunk
-	chunk         model.VanadisChunk
-	wantPatched   bool
-	wantErr       bool
+	name        string
+	initialBody string
+	nodeID      string
+	login       string
+	association string
+	fork        bool
+	fetchStatus int
+	patchStatus int
+	noToken     bool
+	build       model.VanadisBuild
+	chunks      []model.VanadisChunk
+	chunk       model.VanadisChunk
+	wantPatched bool
+	wantErr     bool
 }
 
-func handleAutoMergeRequest(t *testing.T, w http.ResponseWriter, r *http.Request, tc autoMergeTestCase, patched, automerged *bool) {
+func handleAutoMergeRequest(t *testing.T, w http.ResponseWriter, r *http.Request, tc autoMergeTestCase, patched *bool) {
 	t.Helper()
 	login := "owner"
 	if tc.login != "" {
@@ -523,16 +522,6 @@ func handleAutoMergeRequest(t *testing.T, w http.ResponseWriter, r *http.Request
 		n, err := fmt.Fprintf(w, `{"state":"open"}`)
 		assert.NoError(t, err)
 		assert.Positive(t, n)
-	case r.Method == http.MethodPost && r.URL.Path == "/graphql":
-		if tc.graphqlStatus != 0 {
-			w.WriteHeader(tc.graphqlStatus)
-			return
-		}
-		*automerged = true
-		w.WriteHeader(http.StatusOK)
-		n, err := fmt.Fprintf(w, `{"data":{"enablePullRequestAutoMerge":{"pullRequest":{"autoMergeRequest":{"enabledAt":"2026-11-22T00:00:00Z","mergeMethod":"SQUASH"}}}}}`)
-		assert.NoError(t, err)
-		assert.Positive(t, n)
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -541,9 +530,8 @@ func handleAutoMergeRequest(t *testing.T, w http.ResponseWriter, r *http.Request
 func runAutoMergeTestCase(t *testing.T, tc autoMergeTestCase) {
 	t.Helper()
 	var patched bool
-	var automerged bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handleAutoMergeRequest(t, w, r, tc, &patched, &automerged)
+		handleAutoMergeRequest(t, w, r, tc, &patched)
 	}))
 	defer srv.Close()
 	tok := "test-token"
@@ -559,7 +547,6 @@ func runAutoMergeTestCase(t *testing.T, tc autoMergeTestCase) {
 	}
 	assert.NoError(t, err)
 	assert.Equal(t, tc.wantPatched, patched)
-	assert.False(t, automerged)
 }
 
 func TestEnsurePRBuildContext(t *testing.T) {
