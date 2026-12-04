@@ -49,6 +49,15 @@ type Config struct {
 	TraceContent bool
 }
 
+// postgresEnv is os.Getenv minus DATABASE_URL: eri-restate connects via POSTGRES_URL or the
+// POSTGRES_* parts only, so a stray DATABASE_URL never picks its database.
+func postgresEnv(key string) string {
+	if key == "DATABASE_URL" {
+		return ""
+	}
+	return os.Getenv(key)
+}
+
 // LoadConfigFromEnv loads configuration from environment variables with defaults.
 func LoadConfigFromEnv() (Config, error) {
 	restatePort := strings.TrimSpace(os.Getenv("RESTATE_PORT"))
@@ -64,7 +73,7 @@ func LoadConfigFromEnv() (Config, error) {
 		healthPort = "4028"
 	}
 
-	dsn, err := pgutil.BuildPostgresDSN(os.Getenv, "aerial")
+	dsn, err := pgutil.BuildPostgresDSN(postgresEnv, "aerial")
 	if err != nil {
 		return Config{}, oops.In(errDomain).Wrapf(err, "config")
 	}

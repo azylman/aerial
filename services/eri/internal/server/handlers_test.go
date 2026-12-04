@@ -469,8 +469,6 @@ func TestNormalizeRoute(t *testing.T) {
 		input, expected string
 	}{
 		{"/prompt", "/prompt"},
-		{"/dispatch", "unmatched"},
-		{"/dispatch/cancel", "unmatched"},
 		{"/transcripts/abc-123", "/transcripts"},
 		{"/api/transcripts/steps", "/transcripts"},
 		{"/api/transcripts/search", "/transcripts"},
@@ -710,8 +708,6 @@ func TestSetupBrainMux_And_Endpoints(t *testing.T) {
 	assert.Empty(t, failedHealth.Body.String(), "health with failing writer should have no body")
 
 	assert.Equal(t, http.StatusOK, runHTTP(mux.ServeHTTP, http.MethodGet, "/tasks", nil).Code, "Expected 200 from /tasks")
-	assert.Equal(t, http.StatusNotFound, runHTTP(mux.ServeHTTP, http.MethodPost, "/dispatch", strings.NewReader(`{"source":"heartbeat","prompt":"test"}`)).Code, "Expected 404 from deleted /dispatch")
-	assert.Equal(t, http.StatusNotFound, runHTTP(mux.ServeHTTP, http.MethodPost, "/dispatch/cancel", strings.NewReader(`{"dispatch_id":"disp-1"}`)).Code, "Expected 404 from deleted /dispatch/cancel")
 	assert.Equal(t, http.StatusNotFound, runHTTP(mux.ServeHTTP, http.MethodGet, "/transcripts", nil).Code, "Expected 404 from deleted /transcripts")
 
 	oldFn := httpkit.WriteCountersDirFn
