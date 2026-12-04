@@ -1336,3 +1336,32 @@ func TestRealRuntimeOps_TestBinaryHelper(t *testing.T) {
 	require.Equal(t, "ok-marker", string(rawMarker))
 	require.NoError(t, proc.Stop(t.Context()))
 }
+
+func TestDefaultSuiteDepsAndQuietHelpers(t *testing.T) {
+	t.Parallel()
+
+	deps := defaultSuiteDeps()
+	require.NotNil(t, deps.ops)
+	require.Equal(t, 200, deps.w3JobCount)
+	require.Equal(t, 100, deps.w4JobCount)
+	require.Positive(t, deps.pollInterval)
+	require.Positive(t, deps.convergeTimeout)
+
+	killQuiet(nil)
+	killQuiet(&fakeProc{killFn: func() error { return errors.New("boom") }})
+	stopQuiet(t.Context(), nil)
+	stopQuiet(t.Context(), &fakeProc{stopFn: func(context.Context) error { return errors.New("boom") }})
+}
+
+func TestRunSuite_DefaultDepsSetupFailure(t *testing.T) {
+	t.Parallel()
+
+	report := RunSuite(t.Context(), SuiteConfig{
+		WorkspaceDir: filepath.Join(t.TempDir(), "nonexistent"),
+	})
+	require.Equal(t, SpecName, report.Spec)
+	require.Equal(t, 1, report.FailedCount)
+	require.Len(t, report.Scenarios, 1)
+	require.Equal(t, "SETUP", report.Scenarios[0].ID)
+	require.False(t, report.Scenarios[0].Passed)
+}
