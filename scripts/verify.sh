@@ -29,7 +29,7 @@ bazel test --keep_going --test_tag_filters=go-lint //...
 rm -rf bazel-testlogs && cov_rc=0
 cov_tag_filters="-go-lint"
 [ -x /usr/bin/google-chrome ] || cov_tag_filters="${cov_tag_filters},-requires-chrome"
-bazel coverage --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals)[/:]" --test_tag_filters="$cov_tag_filters" //... || cov_rc=1
+bazel coverage --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals|rrsi)[/:]" --test_tag_filters="$cov_tag_filters" //... || cov_rc=1
 cov_files=$(find bazel-testlogs/ -name "coverage.dat"); [ -n "$cov_files" ] || { echo "🚨 [Aerial Verify] No coverage files produced." >&2; exit 1; }
 # shellcheck disable=SC2086
 awk -v mode=full -f "$REPO_ROOT/scripts/lib/coverage-gate.awk" $cov_files

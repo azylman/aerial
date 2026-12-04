@@ -20,7 +20,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/samber/oops"
 
-	"github.com/azylman/aerial/evals/pkg/evolve"
+	"github.com/azylman/aerial/rrsi/pkg/rrsi"
 )
 
 const (
@@ -46,11 +46,11 @@ type SuiteConfig struct {
 	deps *suiteDeps
 }
 
-// ScenarioResult aliases evolve.ScenarioResult for GradeReport compatibility.
-type ScenarioResult = evolve.ScenarioResult
+// ScenarioResult aliases rrsi.ScenarioResult for GradeReport compatibility.
+type ScenarioResult = rrsi.ScenarioResult
 
-// SuiteReport aliases evolve.GradeReport for GradeReport compatibility.
-type SuiteReport = evolve.GradeReport
+// SuiteReport aliases rrsi.GradeReport for GradeReport compatibility.
+type SuiteReport = rrsi.GradeReport
 
 // FormatSummary formats a concise one-line summary for CLI output.
 func FormatSummary(r SuiteReport) string {
