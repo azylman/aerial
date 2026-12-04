@@ -365,7 +365,6 @@ describe('LandingView Hero Quick-Install Pill', () => {
     expect(pill.textContent).toContain('./scripts/quickstart.sh');
     expect(pill.textContent).not.toContain('curl');
     const commandRow = pill.querySelector('.install-pill-command');
-    expect(commandRow).toBeTruthy();
     expect(commandRow?.querySelector('.install-pill-prompt')?.textContent).toBe('$');
     const codeEl = commandRow?.querySelector('code');
     expect(codeEl?.getAttribute('title')).toBe(
