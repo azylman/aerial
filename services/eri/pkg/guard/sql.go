@@ -176,8 +176,6 @@ func buildPGEnvDSN(pgHost string, getenv func(string) string) string {
 	}
 	if sslMode := strings.TrimSpace(getenv("PGSSLMODE")); sslMode != "" {
 		q.Set("sslmode", sslMode)
-	} else if strings.HasPrefix(pgHost, "/") {
-		q.Set("sslmode", "disable")
 	}
 	for _, pair := range [][2]string{
 		{"PGSSLCERT", "sslcert"},

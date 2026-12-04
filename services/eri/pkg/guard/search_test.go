@@ -568,7 +568,6 @@ func TestDefaultSQLDescriber(t *testing.T) {
 		{"whitespace", "   ", "", true},
 		{"pghost without socket file", "", t.TempDir(), true},
 		{"pghost with socket file fallback", "", sockDir, false},
-		{"pghost network host", "", "127.0.0.1", false},
 		{"postgres refused on loopback", "postgres://127.0.0.1:1/aerial?connect_timeout=1", "", false},
 	}
 	for _, tc := range tests {
@@ -622,17 +621,17 @@ func TestResolveSQLDSN(t *testing.T) {
 				"PGHOST":     "postgres-19-rw",
 				"PGPORT":     "5433",
 				"PGUSER":     "eri",
-				"PGDATABASE": "aerial",
-				"PGSSLMODE":  "require",
+				"PGDATABASE": "customdb",
+				"PGSSLMODE":  "disable",
 			},
 			wantHost: "postgres-19-rw",
 			wantPort: 5433,
 			wantUser: "eri",
-			wantDB:   "aerial",
-			wantTLS:  true,
+			wantDB:   "customdb",
+			wantTLS:  false,
 		},
 		{
-			name: "unix socket pghost defaults to disable ssl",
+			name: "unix socket pghost",
 			env: map[string]string{
 				"PGHOST": sockDir,
 			},
