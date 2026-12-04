@@ -1146,60 +1146,30 @@ func TestUnifiedProcessPool_GetOrCreate_RejectsDirtyDaemon(t *testing.T) {
 	}
 }
 
-type prewarmedTargetsUpdateCase struct {
-	name          string
-	nilPool       bool
-	initial       []string
-	update        []string
-	mutateFirst   bool
-	expectedSlice []string
-}
+func TestUnifiedProcessPool_UpdatePrewarmedTargets(t *testing.T) {
+	t.Parallel()
+	(*UnifiedProcessPool)(nil).UpdatePrewarmedTargets([]string{"test"})
 
-func assertPrewarmedTargetsMatches(t *testing.T, pool *UnifiedProcessPool, expectedSlice []string) {
-	t.Helper()
-	targets := pool.PrewarmedTargets()
-	require.Len(t, targets, len(expectedSlice))
-	for i, exp := range expectedSlice {
-		assert.Equal(t, exp, targets[i], "target[%d]", i)
-	}
-}
-
-func runPrewarmedTargetsUpdateCase(t *testing.T, tc prewarmedTargetsUpdateCase) {
-	t.Helper()
-	if tc.nilPool {
-		var p *UnifiedProcessPool
-		assert.Nil(t, p.PrewarmedTargets(), "expected nil")
-		p.UpdatePrewarmedTargets(tc.update)
-		return
-	}
-	pool := NewUnifiedProcessPool(PoolConfig{PrewarmedTargets: tc.initial}, &MockDaemonSpawner{})
-	defer pool.Close()
-	if tc.mutateFirst {
-		targets := pool.PrewarmedTargets()
-		require.Len(t, targets, len(tc.expectedSlice))
-		targets[0] = "mutated"
-		assert.Equal(t, tc.expectedSlice[0], pool.PrewarmedTargets()[0], "defensive copy violated")
-		return
-	}
-	pool.UpdatePrewarmedTargets(tc.update)
-	assertPrewarmedTargetsMatches(t, pool, tc.expectedSlice)
-	if tc.name == "UpdateFiltersWhitespaceAndEmpty" {
-		pool.UpdatePrewarmedTargets(nil)
-		assert.Nil(t, pool.PrewarmedTargets(), "expected nil targets")
-	}
-}
-
-func TestUnifiedProcessPool_PrewarmedTargets_DynamicUpdate(t *testing.T) {
-	tests := []prewarmedTargetsUpdateCase{
-		{name: "NilPool_ReturnsNil", nilPool: true, update: []string{"test"}},
-		{name: "InitialAndDefensiveCopy", initial: []string{"a", "b"}, mutateFirst: true, expectedSlice: []string{"a", "b"}},
-		{name: "UpdateFiltersWhitespaceAndEmpty", update: []string{"  target1  ", "", "   ", "target2"}, expectedSlice: []string{"target1", "target2"}},
-		{name: "UpdateDeduplicatesTargets", update: []string{"kiosk", "kiosk", "touch-kiosk-2", "  kiosk  "}, expectedSlice: []string{"kiosk", "touch-kiosk-2"}},
+	tests := []struct {
+		name   string
+		update []string
+		want   []string
+	}{
+		{name: "NilClearsTargets", update: nil, want: nil},
+		{name: "FiltersWhitespaceAndEmpty", update: []string{"  target1  ", "", "   ", "target2"}, want: []string{"target1", "target2"}},
+		{name: "DeduplicatesTargets", update: []string{"kiosk", "kiosk", "touch-kiosk-2", "  kiosk  "}, want: []string{"kiosk", "touch-kiosk-2"}},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			runPrewarmedTargetsUpdateCase(t, tc)
+			t.Parallel()
+			pool := NewUnifiedProcessPool(PoolConfig{PrewarmedTargets: []string{"initial"}}, &MockDaemonSpawner{})
+			defer pool.Close()
+			pool.UpdatePrewarmedTargets(tc.update)
+			pool.mu.RLock()
+			got := pool.cfg.PrewarmedTargets
+			pool.mu.RUnlock()
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }

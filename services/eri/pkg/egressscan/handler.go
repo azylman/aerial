@@ -10,7 +10,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
 	"strings"
 
 	"github.com/azylman/aerial/pkg/httpkit"
@@ -24,12 +23,6 @@ const Path = "/internal/guard/egress-scan"
 
 // maxRequestBytes caps the request body; larger requests get 413 (the hook fails closed).
 const maxRequestBytes = 32 << 20
-
-// Register mounts the egress scan on mux behind httpkit.LoopbackOnly, so it is
-// reachable only from inside the pod.
-func Register(mux *http.ServeMux, cfg *config.Config) {
-	mux.Handle("POST "+Path, httpkit.LoopbackOnly(Handler(cfg, os.Getenv)))
-}
 
 // Handler scans MCP arguments bound for blocklisted destinations. getenv
 // resolves the custom pattern sources read by guard.GetActivePatterns. It

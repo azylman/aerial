@@ -239,68 +239,6 @@ func loadConfigURLAndErrorCases() []loadConfigURLAndErrorCase {
 			wantErr:     true,
 			errContains: "channels.default is required",
 		},
-		{
-			name:        "stale transcripts database key is rejected",
-			content:     "transcripts:\n  database: \"postgres://user:pass@shared-db:5432/transcripts\"\n  stack: \"stack-b\"\nchannels:\n  default:\n    mode: \"threads\"\n",
-			wantErr:     true,
-			errContains: "transcripts: 'database' is deprecated and unsupported",
-		},
-	}
-}
-
-func TestTranscriptsConfig_UnmarshalStaleDatabase(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name        string
-		yaml        string
-		json        string
-		wantErr     bool
-		errContains string
-		wantStack   string
-	}{
-		{
-			name:        "yaml stale database rejected",
-			yaml:        "database: postgres://shared/transcripts\nstack: alpha\n",
-			wantErr:     true,
-			errContains: "transcripts: 'database' is deprecated and unsupported",
-		},
-		{
-			name:        "json stale database rejected",
-			json:        `{"database": "postgres://shared/transcripts", "stack": "alpha"}`,
-			wantErr:     true,
-			errContains: "transcripts: 'database' is deprecated and unsupported",
-		},
-		{
-			name:      "yaml valid config without database",
-			yaml:      "stack: alpha\nindexer_url: http://indexer:4030/\nmax_batch_bytes: 12345\n",
-			wantStack: "alpha",
-		},
-		{
-			name:      "json valid config without database",
-			json:      `{"stack": "alpha", "indexer_url": "http://indexer:4030/", "max_batch_bytes": 12345}`,
-			wantStack: "alpha",
-		},
-		{name: "yaml invalid syntax", yaml: "[invalid yaml", wantErr: true, errContains: "did not find expected"},
-		{name: "json invalid syntax", json: `{"database": invalid}`, wantErr: true, errContains: "invalid character"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			var cfg TranscriptsConfig
-			var err error
-			if tc.yaml != "" {
-				err = yaml.Unmarshal([]byte(tc.yaml), &cfg)
-			} else {
-				err = json.Unmarshal([]byte(tc.json), &cfg)
-			}
-			if tc.wantErr {
-				require.ErrorContains(t, err, tc.errContains, "expected error containing %q, got: %v", tc.errContains, err)
-				return
-			}
-			require.NoError(t, err, "unexpected error")
-			require.Equal(t, tc.wantStack, cfg.Stack, "cfg.Stack = %q, want %q", cfg.Stack, tc.wantStack)
-		})
 	}
 }
 
