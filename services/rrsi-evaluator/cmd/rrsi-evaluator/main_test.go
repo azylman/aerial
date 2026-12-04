@@ -1,0 +1,89 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/azylman/aerial/services/rrsi-evaluator/internal/kube"
+)
+
+func TestRun_HealthzAndGracefulShutdown(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	addrCh := make(chan string, 1)
+	errCh := make(chan error, 1)
+	logger := slog.New(slog.DiscardHandler)
+
+	factory := func(cfg kube.JobTemplateConfig, l *slog.Logger) (kube.JobClient, error) {
+		return kube.NewK8sClient(fake.NewClientset(), cfg, l), nil
+	}
+
+	go func() {
+		errCh <- run(ctx, []string{"--listen=127.0.0.1:0", "--namespace=aerial"}, factory, logger, func(addr net.Addr) {
+			addrCh <- addr.String()
+		})
+	}()
+
+	addr := <-addrCh
+	resp, err := http.Get("http://" + addr + "/healthz")
+	require.NoError(t, err, "GET /healthz")
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode, "GET /healthz status")
+
+	cancel()
+	require.NoError(t, <-errCh, "run() returned error on shutdown")
+}
+
+func TestRun_ErrorPaths(t *testing.T) {
+	t.Parallel()
+
+	logger := slog.New(slog.DiscardHandler)
+	okFactory := func(cfg kube.JobTemplateConfig, l *slog.Logger) (kube.JobClient, error) {
+		return kube.NewK8sClient(fake.NewClientset(), cfg, l), nil
+	}
+	failFactory := func(kube.JobTemplateConfig, *slog.Logger) (kube.JobClient, error) {
+		return nil, errors.New("factory boom")
+	}
+
+	require.Error(t, run(context.Background(), []string{"--unknown-flag"}, okFactory, logger, nil))
+	require.Error(t, run(context.Background(), []string{"--namespace="}, okFactory, logger, nil))
+	require.Error(t, run(context.Background(), []string{"--domains-repo-url="}, okFactory, logger, nil))
+	require.Error(t, run(context.Background(), []string{"--listen=127.0.0.1:0"}, failFactory, logger, nil))
+	require.Error(t, run(context.Background(), []string{"--listen=invalid:addr:99999"}, okFactory, logger, nil))
+	require.Equal(t, 1, runCLI([]string{"--unknown-flag"}, okFactory, logger))
+	_, err := defaultClientFactory(kube.JobTemplateConfig{}, logger)
+	require.Error(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var gotCfg kube.JobTemplateConfig
+	captureFactory := func(cfg kube.JobTemplateConfig, l *slog.Logger) (kube.JobClient, error) {
+		gotCfg = cfg
+		return kube.NewK8sClient(fake.NewClientset(), cfg, l), nil
+	}
+	require.Equal(t, 0, runMain(ctx, []string{
+		"--listen=127.0.0.1:0",
+		"--trial-harness-image=ghcr.io/azylman/aerial-rrsi-trial:v1",
+		"--runner-image=ghcr.io/azylman/aerial-rrsi-domains-trial:v1",
+		"--image-pull-secret=",
+	}, captureFactory, logger))
+	require.Equal(t, "ghcr.io/azylman/aerial-rrsi-trial:v1", gotCfg.TrialHarnessImage)
+	require.Equal(t, "ghcr.io/azylman/aerial-rrsi-domains-trial:v1", gotCfg.RunnerImage)
+	require.Empty(t, gotCfg.ImagePullSecret)
+
+	var lc net.ListenConfig
+	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	_ = ln.Close()
+	require.Error(t, serveHTTP(context.Background(), ln, http.NewServeMux(), logger, "aerial"))
+}
