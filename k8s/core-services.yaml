@@ -383,6 +383,7 @@ spec:
   template:
     metadata:
       labels:
+        aerial.io/egress-proxy-client: "true"
         app.kubernetes.io/name: eri-restate
     spec:
       serviceAccountName: eri-aerial
@@ -457,6 +458,24 @@ spec:
               valueFrom:
                 secretKeyRef:
                   key: CLAUDE_CODE_OAUTH_TOKEN
+                  name: eri-secret
+                  optional: true
+            - name: HA_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: HA_TOKEN
+                  name: eri-secret
+                  optional: true
+            - name: UBEREATS_MCP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: UBEREATS_MCP_TOKEN
+                  name: eri-secret
+                  optional: true
+            - name: CLOUDFLARE_MCP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: CLOUDFLARE_MCP_TOKEN
                   name: eri-secret
                   optional: true
           image: ghcr.io/azylman/aerial-eri-restate:${TAG_AERIAL_ERI_RESTATE:=latest}
@@ -614,6 +633,7 @@ spec:
             - |
               umask 077
               chown 1000:1000 /data /data/cache /data/codex-auth 2>/dev/null || true
+              find /data -path /data/ssh -prune -o \( ! -user 1000 -o ! -group 1000 \) -exec chown -h 1000:1000 {} + 2>/dev/null || true
               install -d -o 1000 -g 1000 -m 0755 /data/runtimes /data/runtimes/discord /data/runtimes/ephemeral /data/runtimes/voice
               install -d -o 1000 -g 1000 -m 0700 /data/ssh
               key=/data/ssh/id_ed25519
@@ -671,6 +691,8 @@ spec:
               readOnly: true
       securityContext:
         fsGroup: 65533
+        supplementalGroups:
+          - 65533
       shareProcessNamespace: true
       volumes:
         - name: kube-api-access
@@ -709,7 +731,7 @@ spec:
           name: runtime-homes
         - name: oauth-token
           secret:
-            defaultMode: 384
+            defaultMode: 288
             items:
               - key: ANTIGRAVITY_OAUTH_TOKEN
                 path: antigravity-oauth-token
@@ -717,7 +739,7 @@ spec:
             secretName: eri-secret
         - name: codex-auth
           secret:
-            defaultMode: 384
+            defaultMode: 288
             items:
               - key: CODEX_AUTH_JSON
                 path: codex-auth.json
@@ -725,7 +747,7 @@ spec:
             secretName: eri-secret
         - name: muse-auth
           secret:
-            defaultMode: 384
+            defaultMode: 288
             items:
               - key: MUSE_AUTH_JSON
                 path: muse-auth.json
@@ -750,7 +772,7 @@ spec:
           name: ssh-state
         - name: pg-tls
           projected:
-            defaultMode: 256
+            defaultMode: 288
             sources:
               - secret:
                   items:
@@ -768,6 +790,184 @@ spec:
             name: tracing-config
             optional: true
           name: tracing-config
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    reloader.stakater.com/auto: "true"
+  labels:
+    app.kubernetes.io/name: egress-proxy
+  name: egress-proxy
+  namespace: default
+spec:
+  minReadySeconds: 5
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: egress-proxy
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: egress-proxy
+    spec:
+      containers:
+        - env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_EGRESS_PROXY:=latest}
+            - name: PROXY_PORT
+              value: "4029"
+            - name: ADMIN_PORT
+              value: "4031"
+            - name: CONFIG_PATH
+              value: /share/aerial-config/config.yaml
+            - name: GITHUB_PAT
+              valueFrom:
+                secretKeyRef:
+                  key: GITHUB_PAT
+                  name: eri-secret
+                  optional: true
+          image: ghcr.io/azylman/aerial-egress-proxy:${TAG_AERIAL_EGRESS_PROXY:=latest}
+          imagePullPolicy: Always
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 4031
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          name: egress-proxy
+          ports:
+            - containerPort: 4029
+              name: proxy
+              protocol: TCP
+            - containerPort: 4031
+              name: admin
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 4031
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 25m
+              memory: 64Mi
+          securityContext:
+            runAsNonRoot: true
+          volumeMounts:
+            - mountPath: /share
+              name: share
+              readOnly: true
+            - mountPath: /secrets
+              name: shared-secrets
+              readOnly: true
+            - mountPath: /config/tracing
+              name: tracing-config
+              readOnly: true
+      initContainers:
+        - args:
+            - --repo=${AERIAL_CONFIG_REPO_URL:=https://github.com/azylman/aerial-config.git}
+            - --ref=main
+            - --root=/share/.sync/aerial-config
+            - --link=/share/aerial-config
+            - --period=10s
+            - --webhook-url=http://127.0.0.1:4031/-/reload
+          env:
+            - name: GIT_CONFIG_COUNT
+              value: "1"
+            - name: GIT_CONFIG_KEY_0
+              value: safe.directory
+            - name: GIT_CONFIG_VALUE_0
+              value: '*'
+            - name: GITSYNC_USERNAME
+              value: x-access-token
+            - name: GITSYNC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: GITHUB_PAT
+                  name: git-sync-secret
+          image: registry.k8s.io/git-sync/git-sync:v4.8.0
+          name: git-sync-aerial-config
+          resources:
+            limits:
+              cpu: 200m
+              memory: 256Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          restartPolicy: Always
+          startupProbe:
+            exec:
+              command:
+                - git
+                - -C
+                - /share/aerial-config
+                - rev-parse
+                - HEAD
+            failureThreshold: 60
+            periodSeconds: 1
+          volumeMounts:
+            - mountPath: /share
+              name: share
+      securityContext:
+        fsGroup: 65533
+      volumes:
+        - emptyDir: {}
+          name: share
+        - name: shared-secrets
+          secret:
+            defaultMode: 288
+            optional: true
+            secretName: shared-secrets
+        - configMap:
+            name: tracing-config
+            optional: true
+          name: tracing-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    prometheus.io/port: "4031"
+    prometheus.io/scrape: "true"
+  labels:
+    app.kubernetes.io/name: egress-proxy
+  name: egress-proxy
+  namespace: default
+spec:
+  ports:
+    - name: proxy
+      port: 4029
+      protocol: TCP
+      targetPort: 4029
+    - name: admin
+      port: 4031
+      protocol: TCP
+      targetPort: 4031
+  selector:
+    app.kubernetes.io/name: egress-proxy
+  type: ClusterIP
 ---
 apiVersion: apps/v1
 kind: Deployment
