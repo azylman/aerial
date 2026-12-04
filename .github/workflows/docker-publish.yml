@@ -541,12 +541,12 @@ jobs:
           # Phase 2: Publish final build-metadata before promoting :latest so re-runs keep identical selection.
           RESULTS_JSON="$RESULTS_JSON" NEEDS_JSON='{}' MATRIX_RESULT='success' node scripts/build-metadata.cjs final
 
-          # Phase 3: Promote :latest in non-eri -> eri-restate -> eri order to prevent RPC skew on rollout.
-          has_eri_restate=0
+          # Phase 3: Promote :latest in non-eri -> eri-restate* -> eri order to prevent RPC skew on rollout.
+          eri_restate_svcs=()
           has_eri=0
           for svc in "${CHANGED_SVCS[@]}"; do
-            if [ "$svc" = "eri-restate" ]; then
-              has_eri_restate=1
+            if [ "$svc" = "eri-restate" ] || [[ "$svc" == eri-restate-* ]]; then
+              eri_restate_svcs+=("$svc")
             elif [ "$svc" = "eri" ]; then
               has_eri=1
             else
@@ -554,10 +554,10 @@ jobs:
               crane tag "ghcr.io/${OWNER}/aerial-${svc}:${SHA}" "latest"
             fi
           done
-          if [ "$has_eri_restate" -eq 1 ]; then
-            echo "Promoting ghcr.io/${OWNER}/aerial-eri-restate:${SHA} -> :latest"
-            crane tag "ghcr.io/${OWNER}/aerial-eri-restate:${SHA}" "latest"
-          fi
+          for svc in "${eri_restate_svcs[@]}"; do
+            echo "Promoting ghcr.io/${OWNER}/aerial-${svc}:${SHA} -> :latest"
+            crane tag "ghcr.io/${OWNER}/aerial-${svc}:${SHA}" "latest"
+          done
           if [ "$has_eri" -eq 1 ]; then
             echo "Promoting ghcr.io/${OWNER}/aerial-eri:${SHA} -> :latest"
             crane tag "ghcr.io/${OWNER}/aerial-eri:${SHA}" "latest"
