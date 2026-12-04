@@ -27,6 +27,7 @@ jobs:
       contents: read
       packages: write
       checks: write
+      actions: read
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -55,7 +56,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OWNER: ${{ steps.repo_owner.outputs.owner }}
           SHA: ${{ github.sha }}
-          BEFORE: ${{ github.event.before }}
           FORCE_ALL: ${{ inputs.force_all }}
         run: |
           set -euo pipefail
@@ -89,12 +89,26 @@ jobs:
             GLOBAL_WIRING_RE='^(images/BUILD\.bazel|build/.*\.bzl|MODULE\.bazel(\.lock)?|go\.(mod|sum)|\.bazel(rc|version))$'
             CHANGED=""
             BUILD_ALL=0
-            if [ "${FORCE_ALL:-false}" = "true" ] || [ -z "${BEFORE:-}" ] || [ "${BEFORE}" = "0000000000000000000000000000000000000000" ]; then
+            if [ "${FORCE_ALL:-false}" = "true" ]; then
               BUILD_ALL=1
             else
-              CHANGED=$(git diff --name-only "${BEFORE}..${SHA}" 2>/dev/null || true)
-              if [ -z "$CHANGED" ] || printf '%s\n' "$CHANGED" | grep -Eq "$GLOBAL_WIRING_RE"; then
+              # Diff against the last commit whose Publish Images workflow succeeded on main
+              # so changes from canceled or failed runs are never skipped.
+              LAST_SUCCESS_SHA=$(curl -fsSL \
+                -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+                -H "Accept: application/vnd.github+json" \
+                -H "X-GitHub-Api-Version: 2022-11-28" \
+                "${GITHUB_API_URL:-https://api.github.com}/repos/${GITHUB_REPOSITORY}/actions/workflows/docker-publish.yml/runs?branch=main&status=success&per_page=1" \
+                | jq -r '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)
+              if [ -z "$LAST_SUCCESS_SHA" ] || [ "$LAST_SUCCESS_SHA" = "$SHA" ] || ! git merge-base --is-ancestor "$LAST_SUCCESS_SHA" "$SHA" 2>/dev/null; then
+                echo "Cannot determine last successful publish base commit (${LAST_SUCCESS_SHA:-none}); falling back to //images:all."
                 BUILD_ALL=1
+              else
+                echo "Diffing against last successful publish commit: ${LAST_SUCCESS_SHA}"
+                CHANGED=$(git diff --name-only --no-renames "${LAST_SUCCESS_SHA}..${SHA}" 2>/dev/null || true)
+                if [ -z "$CHANGED" ] || printf '%s\n' "$CHANGED" | grep -Eq "$GLOBAL_WIRING_RE"; then
+                  BUILD_ALL=1
+                fi
               fi
             fi
 
@@ -102,19 +116,31 @@ jobs:
             if [ "$BUILD_ALL" -eq 1 ]; then
               echo "Building all OCI images (force_all, missing/empty diff, or global wiring changed)."
               bazel build --remote_download_toplevel //images:all
-              mapfile -t OCI_SVCS < <(bazel query "kind(oci_image, //images:all)" | sed 's#^//images:##' | sort -u)
+              QUERY_OUT=$(bazel query "kind(oci_image, //images:all)")
+              if [ -n "$QUERY_OUT" ]; then
+                mapfile -t OCI_SVCS < <(printf '%s\n' "$QUERY_OUT" | sed 's#^//images:##' | sort -u)
+              fi
             else
               PKG_PATTERNS=()
               while IFS= read -r f; do
                 [ -n "$f" ] || continue
                 dir=$(dirname "$f")
+                matched=0
                 while [ "$dir" != "." ] && [ "$dir" != "/" ]; do
                   if [ -f "${dir}/BUILD.bazel" ] || [ -f "${dir}/BUILD" ]; then
                     PKG_PATTERNS+=("//${dir}:*")
+                    matched=1
                     break
                   fi
                   dir=$(dirname "$dir")
                 done
+                if [ "$matched" -eq 0 ] && { [ -f "BUILD.bazel" ] || [ -f "BUILD" ]; }; then
+                  if [ -f "$f" ] && bazel query "//:${f}" >/dev/null 2>&1; then
+                    PKG_PATTERNS+=("//:${f}")
+                  elif [ ! -f "$f" ] && ! printf '%s\n' "$f" | grep -Eq '^(docs/|rules/|\.agents/|\.github/|k8s/|[^/]+\.md$)'; then
+                    PKG_PATTERNS+=("//:*")
+                  fi
+                fi
               done <<< "$CHANGED"
 
               if [ "${#PKG_PATTERNS[@]}" -gt 0 ]; then
@@ -123,7 +149,10 @@ jobs:
                 for pat in "${UNIQ_PATTERNS[@]:1}"; do
                   QUERY_EXPR="${QUERY_EXPR} + ${pat}"
                 done
-                mapfile -t OCI_SVCS < <(bazel query "kind(oci_image, rdeps(//images:all, ${QUERY_EXPR}))" | sed 's#^//images:##' | sort -u)
+                QUERY_OUT=$(bazel query "kind(oci_image, rdeps(//images:all, ${QUERY_EXPR}))")
+                if [ -n "$QUERY_OUT" ]; then
+                  mapfile -t OCI_SVCS < <(printf '%s\n' "$QUERY_OUT" | sed 's#^//images:##' | sort -u)
+                fi
               fi
 
               if [ "${#OCI_SVCS[@]}" -gt 0 ]; then
