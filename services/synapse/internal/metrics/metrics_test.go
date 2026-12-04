@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -564,8 +565,23 @@ func TestRecordGitHubIngress(t *testing.T) {
 func TestRoboRevOverridesTotal(t *testing.T) {
 	t.Parallel()
 
-	counter := RoboRevOverridesTotal.WithLabelValues("azylman/metrics-test-repo")
-	before := testutil.ToFloat64(counter)
-	counter.Inc()
-	assert.Equal(t, before+1, testutil.ToFloat64(counter), "aerial_roborev_overrides_total")
+	const repo = "azylman/metrics-test-repo"
+	RoboRevOverridesTotal.WithLabelValues(repo).Inc()
+
+	families, err := prometheus.DefaultGatherer.Gather()
+	require.NoError(t, err, "DefaultGatherer.Gather()")
+	var found bool
+	for _, mf := range families {
+		if mf.GetName() != "aerial_roborev_overrides_total" {
+			continue
+		}
+		for _, m := range mf.GetMetric() {
+			for _, lp := range m.GetLabel() {
+				if lp.GetName() == "repo" && lp.GetValue() == repo {
+					found = true
+				}
+			}
+		}
+	}
+	assert.True(t, found, "aerial_roborev_overrides_total{repo=%q} must be registered on DefaultGatherer", repo)
 }
