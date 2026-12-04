@@ -229,7 +229,7 @@ spec:
             - mountPath: /share
               name: share
         - args:
-            - --repo=${AERIAL_CONFIG_REPO_URL:=https://github.com/azylman/aerial-config.git}
+            - --repo=${AERIAL_CONFIG_REPO_URL}
             - --ref=main
             - --root=/share/.sync/aerial-config
             - --link=/share/aerial-config
@@ -596,7 +596,7 @@ spec:
             - mountPath: /share
               name: share
         - args:
-            - --repo=${AERIAL_CONFIG_REPO_URL:=https://github.com/azylman/aerial-config.git}
+            - --repo=${AERIAL_CONFIG_REPO_URL}
             - --ref=main
             - --root=/share/.sync/aerial-config
             - --link=/share/aerial-config
@@ -885,7 +885,7 @@ spec:
               readOnly: true
       initContainers:
         - args:
-            - --repo=${AERIAL_CONFIG_REPO_URL:=https://github.com/azylman/aerial-config.git}
+            - --repo=${AERIAL_CONFIG_REPO_URL}
             - --ref=main
             - --root=/share/.sync/aerial-config
             - --link=/share/aerial-config
@@ -1402,7 +1402,7 @@ spec:
               readOnly: true
       initContainers:
         - args:
-            - --repo=${AERIAL_CONFIG_REPO_URL:=https://github.com/azylman/aerial-config.git}
+            - --repo=${AERIAL_CONFIG_REPO_URL}
             - --ref=main
             - --root=/share/.sync/aerial-config
             - --link=/share/aerial-config
@@ -1607,7 +1607,7 @@ spec:
               readOnly: true
       initContainers:
         - args:
-            - --repo=${AERIAL_CONFIG_REPO_URL:=https://github.com/azylman/aerial-config.git}
+            - --repo=${AERIAL_CONFIG_REPO_URL}
             - --ref=main
             - --root=/share/.sync/aerial-config
             - --link=/share/aerial-config
@@ -2015,7 +2015,7 @@ spec:
               readOnly: true
       initContainers:
         - args:
-            - --repo=${AERIAL_CONFIG_REPO_URL:=https://github.com/azylman/aerial-config.git}
+            - --repo=${AERIAL_CONFIG_REPO_URL}
             - --ref=main
             - --root=/share/.sync/aerial-config
             - --link=/share/aerial-config
@@ -2323,7 +2323,7 @@ spec:
               readOnly: true
       initContainers:
         - args:
-            - --repo=${AERIAL_CONFIG_REPO_URL:=https://github.com/azylman/aerial-config.git}
+            - --repo=${AERIAL_CONFIG_REPO_URL}
             - --ref=main
             - --root=/share/.sync/aerial-config
             - --link=/share/aerial-config
@@ -2706,7 +2706,7 @@ spec:
               readOnly: true
       initContainers:
         - args:
-            - --repo=${AERIAL_CONFIG_REPO_URL:=https://github.com/azylman/aerial-config.git}
+            - --repo=${AERIAL_CONFIG_REPO_URL}
             - --ref=main
             - --root=/share/.sync/aerial-config
             - --link=/share/aerial-config
@@ -3881,7 +3881,7 @@ spec:
             - mountPath: /share
               name: share
         - args:
-            - --repo=${AERIAL_CONFIG_REPO_URL:=https://github.com/azylman/aerial-config.git}
+            - --repo=${AERIAL_CONFIG_REPO_URL}
             - --ref=main
             - --root=/share/.sync/aerial-config
             - --link=/share/aerial-config

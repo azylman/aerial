@@ -29,6 +29,12 @@ type lineEntry struct {
 	text string
 }
 
+// requiredFluxVars lists Flux postBuild variables that intentionally have no
+// fallback default because every cluster must supply them explicitly.
+var requiredFluxVars = map[string]bool{
+	"AERIAL_CONFIG_REPO_URL": true,
+}
+
 func validateFluxSubstitutions(relPath, basename, content string) []string {
 	if basename == "kustomization.yaml" {
 		return nil
@@ -62,7 +68,7 @@ func validateFluxSubstitutions(relPath, basename, content string) []string {
 				continue
 			}
 			for _, expr := range findUnescapedFluxVars(entry.text) {
-				if !strings.Contains(expr, ":=") && !strings.Contains(expr, ":-") {
+				if !requiredFluxVars[expr] && !strings.Contains(expr, ":=") && !strings.Contains(expr, ":-") {
 					errs = append(errs, fmt.Sprintf("%s:%d: unescaped ${%s} without Flux default (:= or :-) or kustomize.toolkit.fluxcd.io/substitute: disabled", relPath, entry.num, expr))
 				}
 			}
@@ -116,7 +122,7 @@ func TestK8sManifests(t *testing.T) {
 			{
 				name:     "valid_defaults_and_escaped",
 				basename: "app.yaml",
-				content:  "value: ${FOO:=bar}\nother: ${BAZ:-qux}\nescaped: $${LITERAL}\n# comment ${IGNORED}\n",
+				content:  "value: ${FOO:=bar}\nother: ${BAZ:-qux}\nrepo: ${AERIAL_CONFIG_REPO_URL}\nescaped: $${LITERAL}\n# comment ${IGNORED}\n",
 				wantErrs: 0,
 			},
 			{
