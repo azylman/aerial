@@ -51,7 +51,7 @@ func run(ctx context.Context, args []string, factory clientFactory, logger *slog
 
 	listen := fs.String("listen", ":8080", "HTTP listen address")
 	namespace := fs.String("namespace", "aerial", "Kubernetes namespace for eval Jobs")
-	runnerImage := fs.String("runner-image", "ghcr.io/azylman/aerial-eval-runner:latest", "Fallback prebuilt eval-runner OCI image")
+	runnerImage := fs.String("runner-image", "", "Fallback prebuilt eval-runner OCI image")
 	runnerImageAgy := fs.String("runner-image-agy", "", "Prebuilt eval-runner OCI image for agy engine")
 	runnerImageClaude := fs.String("runner-image-claude", "", "Prebuilt eval-runner OCI image for claude engine")
 	runnerImageCodex := fs.String("runner-image-codex", "", "Prebuilt eval-runner OCI image for codex engine")
