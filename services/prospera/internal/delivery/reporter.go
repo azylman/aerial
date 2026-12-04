@@ -594,9 +594,13 @@ func (r *Reporter) ProcessVoicemailRecording(ctx context.Context, callID, record
 	return nil
 }
 
-// DeliverInboundSMS formats an inbound SMS/MMS and delivers it to Discord.
+// DeliverInboundSMS formats an inbound SMS/MMS and delivers it to Discord,
+// or routes allowlisted senders to ProsperaSMS for two-way brain replies.
 func (r *Reporter) DeliverInboundSMS(ctx context.Context, msg model.VoiceMessage) error {
 	cfg := r.cfgSrc.Current()
+	if IsSMSReplyAllowed(cfg, msg.FromNumber) {
+		return r.TriggerSMSReply(ctx, msg)
+	}
 	channel := ResolveDiscordChannel(cfg, "")
 
 	var sb strings.Builder

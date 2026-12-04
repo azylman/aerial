@@ -41,14 +41,41 @@ type attemptAborted struct{ err error }
 // step; a retryable error aborts the attempt.
 type fakeJournal struct {
 	entries [][]byte
+	kv      map[string][]byte
+	getErr  restate.TerminalError
 }
 
 func (j *fakeJournal) context(t *testing.T, key string) restate.ObjectContext {
 	t.Helper()
+	if j.kv == nil {
+		j.kv = make(map[string][]byte)
+	}
 	mc := mocks.NewMockContext(t)
 	mc.EXPECT().Key().Return(key).Maybe()
 	mc.EXPECT().Log().Return(slog.Default()).Maybe()
 	mc.EXPECT().Request().Return(nil).Maybe()
+	mc.EXPECT().Get(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
+		func(k string, output any, _ ...restate.GetOption) (bool, restate.TerminalError) {
+			if j.getErr != nil {
+				return false, j.getErr
+			}
+			raw, ok := j.kv[k]
+			if !ok {
+				return false, nil
+			}
+			require.NoError(t, json.Unmarshal(raw, output), "get key %q", k)
+			return true, nil
+		}).Maybe()
+	mc.EXPECT().Set(mock.Anything, mock.Anything, mock.Anything).Run(
+		func(k string, val any, _ ...restate.SetOption) {
+			raw, err := json.Marshal(val)
+			require.NoError(t, err, "set key %q", k)
+			j.kv[k] = raw
+		}).Maybe()
+	mc.EXPECT().Clear(mock.Anything).Run(
+		func(k string) {
+			delete(j.kv, k)
+		}).Maybe()
 	pos := 0
 	mc.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(
 		func(fn func(restate.RunContext) (any, error), output any, _ ...restate.RunOption) restate.TerminalError {

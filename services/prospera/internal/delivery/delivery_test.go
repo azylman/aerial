@@ -590,6 +590,46 @@ func TestDeliverInboundSMS(t *testing.T) {
 	}
 }
 
+func TestDeliverInboundSMS_AllowlistedRoutesToProsperaSMS(t *testing.T) {
+	t.Parallel()
+
+	var discordCalls int
+	var restateCalls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/ProsperaSMS/"):
+			restateCalls++
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"invocationId":"inv-allow-1","status":"Accepted"}`))
+		case r.URL.Path == "/discord/message":
+			discordCalls++
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	fakeStore := fakes.NewFakeStore()
+	cfg := &config.Config{
+		BrainURL:              srv.URL,
+		RestateIngressURL:     srv.URL,
+		DefaultDiscordChannel: "prospera",
+		TwilioFromNumber:      "+15105550100",
+		SMSReplyAllowlist:     []string{"+15105550199"},
+	}
+	reporter := NewReporter(fakes.StaticConfig{Cfg: cfg}, fakeStore, &fakes.FakeTwilio{}, WithReporterHTTPClient(srv.Client()))
+	err := reporter.DeliverInboundSMS(context.Background(), model.VoiceMessage{
+		MessageSID: "SM-allow-1",
+		FromNumber: "+15105550199",
+		ToNumber:   "+15105550100",
+		Body:       "Check garage door",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, restateCalls)
+	assert.Equal(t, 0, discordCalls)
+}
+
 type transcriptionBranchTestCase struct {
 	name       string
 	backend    string
