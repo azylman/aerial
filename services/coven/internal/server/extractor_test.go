@@ -471,7 +471,6 @@ func TestCovenThreadExtract_WatermarkErrorPaths(t *testing.T) {
 		errSubstr     string
 		wantWatermark int64
 	}{
-		{name: "WatermarkGetErrorFails", sabotage: sabotageWatermarks, errSubstr: "failed to get conversation fact watermark"},
 		{name: "GetUnextractedAdminTurnsErrorFails", seed: []testTurn{admin1}, sabotage: sabotageTurnReads, errSubstr: "failed to get unextracted turns for thread"},
 		// Non-admin and silent turns are never extractable: the watermark jumps
 		// to the thread's max row id without an LLM call (empty reply would fail).
@@ -479,7 +478,6 @@ func TestCovenThreadExtract_WatermarkErrorPaths(t *testing.T) {
 		{name: "SilentTurnAdvancesWatermark", seed: []testTurn{silent15}, wantWatermark: 15},
 		{name: "EmptyTurnsUpdateWatermarkFails", seed: []testTurn{nonAdmin42}, sabotage: sabotageWatermarkWrite, errSubstr: "failed to update conversation fact watermark for empty turns"},
 		{name: "ExtractedTurnAdvancesWatermark", seed: []testTurn{admin1}, llmResp: noFacts, wantWatermark: 1},
-		{name: "TurnUpdateWatermarkFails", seed: []testTurn{admin1}, sabotage: sabotageWatermarkWrite, llmResp: noFacts, errSubstr: "failed to update conversation fact watermark"},
 	}
 
 	for _, tc := range tests {

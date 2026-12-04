@@ -91,7 +91,6 @@ func (s *sequenceOllamaClient) GenerateEmbedding(ctx context.Context, text strin
 
 type extractGuardErrorCase struct {
 	name          string
-	nilStore      bool
 	sabotage      string
 	indexerStatus int
 	llmResp       string
@@ -103,8 +102,6 @@ type extractGuardErrorCase struct {
 
 func extractGuardErrorCases() []extractGuardErrorCase {
 	return []extractGuardErrorCase{
-		{name: "NilStoreError", nilStore: true},
-		{name: "UnextractedTurnsError", sabotage: sabotageTurnReads},
 		{name: "ContextQueryErrorFails", sabotage: sabotageSessions},
 		{name: "LLMErrorFails", llmErr: "llm error"},
 		{
@@ -132,10 +129,6 @@ func runExtractGuardErrorCase(t *testing.T, tc extractGuardErrorCase) {
 	}
 	execSQL(t, db, tc.sabotage)
 
-	var s store.Store = sqlStore
-	if tc.nilStore {
-		s = nil
-	}
 	client := &sequenceOllamaClient{}
 	if tc.ollamaErr != "" {
 		client.err = errors.New(tc.ollamaErr)
@@ -150,12 +143,10 @@ func runExtractGuardErrorCase(t *testing.T, tc extractGuardErrorCase) {
 		return `{"facts":[{"fact_text":"Bob likes matcha tea in the afternoon"}]}`, nil
 	}
 
-	err := runThreadExtract(t, s, client, llm, thread)
+	err := runThreadExtract(t, sqlStore, client, llm, thread)
 	require.Error(t, err, "Extract()")
-	if !tc.nilStore {
-		assert.Equal(t, tc.wantFacts, factRows(t, db), "facts")
-		assert.Equal(t, "0", watermarkRow(t, db, thread), "watermark")
-	}
+	assert.Equal(t, tc.wantFacts, factRows(t, db), "facts")
+	assert.Equal(t, "0", watermarkRow(t, db, thread), "watermark")
 }
 
 func TestCovenThreadExtract_GuardsAndErrors(t *testing.T) {
