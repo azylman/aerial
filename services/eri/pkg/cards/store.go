@@ -36,6 +36,7 @@ type CardRecord struct {
 	AccentColor      int
 	SinkRequestedSeq int64
 	SinkAppliedSeq   int64
+	OwnerSource      string
 	StartedAt        *time.Time
 	CompletedAt      *time.Time
 	CreatedAt        time.Time
@@ -89,7 +90,7 @@ func NewSQLStore(db *sql.DB) *SQLStore {
 }
 
 const cardColumns = `card_key, agent, channel_id, message_id, header, banner, summary, accent_color,
-	sink_requested_seq, sink_applied_seq, started_at, completed_at, created_at, updated_at`
+	sink_requested_seq, sink_applied_seq, owner_source, started_at, completed_at, created_at, updated_at`
 
 func scanCardRow(scanner interface{ Scan(dest ...any) error }) (CardRecord, error) {
 	var rec CardRecord
@@ -105,6 +106,7 @@ func scanCardRow(scanner interface{ Scan(dest ...any) error }) (CardRecord, erro
 		&rec.AccentColor,
 		&rec.SinkRequestedSeq,
 		&rec.SinkAppliedSeq,
+		&rec.OwnerSource,
 		&startedAt,
 		&completedAt,
 		&rec.CreatedAt,
@@ -238,6 +240,15 @@ func reconcileCardSteps(ctx context.Context, qe queryExecer, cardKey string, req
 	return nil
 }
 
+func normalizeCardSource(raw string) string {
+	return strings.ToLower(strings.TrimSpace(raw))
+}
+
+func isStaleChecklistWrite(ownerSource, incomingSource string) bool {
+	return normalizeCardSource(ownerSource) == cardwire.CardSourceVanadisRestate &&
+		normalizeCardSource(incomingSource) == cardwire.CardSourceChecklist
+}
+
 // UpsertCard inserts or updates a discord_cards row and optionally replaces or upserts steps.
 func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req cardwire.UpsertCardRequest) (CardRecord, error) {
 	cardKey = strings.TrimSpace(cardKey)
@@ -249,14 +260,15 @@ func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req cardwire.
 	}
 
 	agentName := strutil.FirstNonEmpty(agent.Normalize(req.Agent), defaultAgent)
+	incomingSource := normalizeCardSource(req.Source)
 	var rec CardRecord
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		var txErr error
 		rec, txErr = scanCardRow(tx.QueryRowContext(ctx, `
 		INSERT INTO discord_cards (
 			card_key, agent, channel_id, message_id, header, banner, summary,
-			accent_color, started_at, completed_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP)
+			accent_color, started_at, completed_at, owner_source, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CURRENT_TIMESTAMP)
 		ON CONFLICT (card_key) DO UPDATE SET
 			agent = EXCLUDED.agent,
 			channel_id = EXCLUDED.channel_id,
@@ -270,7 +282,12 @@ func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req cardwire.
 			accent_color = EXCLUDED.accent_color,
 			started_at = COALESCE(EXCLUDED.started_at, discord_cards.started_at),
 			completed_at = EXCLUDED.completed_at,
+			owner_source = CASE
+				WHEN EXCLUDED.owner_source <> '' THEN EXCLUDED.owner_source
+				ELSE discord_cards.owner_source
+			END,
 			updated_at = CURRENT_TIMESTAMP
+		WHERE NOT (discord_cards.owner_source = $12 AND EXCLUDED.owner_source = $13)
 		RETURNING `+cardColumns,
 			cardKey,
 			agentName,
@@ -282,7 +299,17 @@ func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req cardwire.
 			req.AccentColor,
 			nullableTime(req.StartedAt),
 			nullableTime(req.CompletedAt),
+			incomingSource,
+			cardwire.CardSourceVanadisRestate,
+			cardwire.CardSourceChecklist,
 		))
+		if errors.Is(txErr, sql.ErrNoRows) {
+			rec, txErr = scanCardRow(tx.QueryRowContext(ctx, `SELECT `+cardColumns+` FROM discord_cards WHERE card_key = $1`, cardKey))
+			if txErr != nil {
+				return oops.In(errDomain).With("card_key", cardKey).Wrapf(txErr, "cards: lookup card %s after ownership guard", cardKey)
+			}
+			return nil
+		}
 		if txErr != nil {
 			return oops.In(errDomain).With("card_key", cardKey).Wrapf(txErr, "cards: upsert card %s", cardKey)
 		}
@@ -313,12 +340,15 @@ func (s *SQLStore) UpsertStep(ctx context.Context, cardKey, stepKey string, req 
 	var rec CardRecord
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		var txErr error
-		rec, txErr = scanCardRow(tx.QueryRowContext(ctx, `SELECT `+cardColumns+` FROM discord_cards WHERE card_key = $1`, cardKey))
+		rec, txErr = scanCardRow(tx.QueryRowContext(ctx, `SELECT `+cardColumns+` FROM discord_cards WHERE card_key = $1 FOR NO KEY UPDATE`, cardKey))
 		if errors.Is(txErr, sql.ErrNoRows) {
 			return ErrCardNotFound
 		}
 		if txErr != nil {
 			return oops.In(errDomain).With("card_key", cardKey).Wrapf(txErr, "cards: lookup card %s", cardKey)
+		}
+		if isStaleChecklistWrite(rec.OwnerSource, req.Source) {
+			return nil
 		}
 		step := cardwire.UpsertCardStep{
 			StepKey:     stepKey,
@@ -402,12 +432,15 @@ func (s *SQLStore) PatchStep(ctx context.Context, cardKey, stepKey string, req c
 	var rec CardRecord
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		var txErr error
-		rec, txErr = scanCardRow(tx.QueryRowContext(ctx, `SELECT `+cardColumns+` FROM discord_cards WHERE card_key = $1`, cardKey))
+		rec, txErr = scanCardRow(tx.QueryRowContext(ctx, `SELECT `+cardColumns+` FROM discord_cards WHERE card_key = $1 FOR NO KEY UPDATE`, cardKey))
 		if errors.Is(txErr, sql.ErrNoRows) {
 			return ErrCardNotFound
 		}
 		if txErr != nil {
 			return oops.In(errDomain).With("card_key", cardKey).Wrapf(txErr, "cards: lookup card %s", cardKey)
+		}
+		if isStaleChecklistWrite(rec.OwnerSource, req.Source) {
+			return nil
 		}
 		res, txErr := tx.ExecContext(ctx, query, args...)
 		if txErr != nil {
