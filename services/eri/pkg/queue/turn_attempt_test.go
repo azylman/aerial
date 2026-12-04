@@ -744,7 +744,7 @@ func TestRunBurstAttempt_RecordedOutcomeChecklistHandling(t *testing.T) {
 			} else {
 				require.Len(t, cardClient.upserts, 1)
 				assert.Equal(t, "turn:turn-1", cardClient.upserts[0].cardKey)
-				assert.Equal(t, "### Interrupted", cardClient.upserts[0].req.Header)
+				assert.Equal(t, "## Interrupted", cardClient.upserts[0].req.Header)
 				assert.Equal(t, "msg-carried-1", cardClient.upserts[0].req.LegacyMessageID)
 			}
 		})
