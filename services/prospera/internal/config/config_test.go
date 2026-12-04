@@ -382,10 +382,11 @@ func TestLoadConfigFile_Errors(t *testing.T) {
 	tmpDir := t.TempDir()
 	paths := setupLoadConfigFileFixtures(t, tmpDir)
 	tests := []struct {
-		name    string
-		path    string
-		env     map[string]string
-		wantErr bool
+		name            string
+		path            string
+		env             map[string]string
+		wantErr         bool
+		wantErrContains string
 	}{
 		{
 			name:    "empty path error",
@@ -428,22 +429,34 @@ func TestLoadConfigFile_Errors(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "missing live model error",
-			path:    paths["missing_live"],
-			env:     map[string]string{"GEMINI_HARNESS_API_KEY": "key-123"},
-			wantErr: true,
+			name: "missing live model error",
+			path: paths["missing_live"],
+			env: map[string]string{
+				"DATABASE_URL":           "postgres://localhost/test",
+				"GEMINI_HARNESS_API_KEY": "key-123",
+			},
+			wantErr:         true,
+			wantErrContains: "gemini_live_model",
 		},
 		{
-			name:    "missing fallback model error",
-			path:    paths["missing_fallback"],
-			env:     map[string]string{"GEMINI_HARNESS_API_KEY": "key-123"},
-			wantErr: true,
+			name: "missing fallback model error",
+			path: paths["missing_fallback"],
+			env: map[string]string{
+				"DATABASE_URL":           "postgres://localhost/test",
+				"GEMINI_HARNESS_API_KEY": "key-123",
+			},
+			wantErr:         true,
+			wantErrContains: "gemini_fallback_model",
 		},
 		{
-			name:    "missing voice name error",
-			path:    paths["missing_voice"],
-			env:     map[string]string{"GEMINI_HARNESS_API_KEY": "key-123"},
-			wantErr: true,
+			name: "missing voice name error",
+			path: paths["missing_voice"],
+			env: map[string]string{
+				"DATABASE_URL":           "postgres://localhost/test",
+				"GEMINI_HARNESS_API_KEY": "key-123",
+			},
+			wantErr:         true,
+			wantErrContains: "gemini_voice_name",
 		},
 		{
 			name:    "callback window <= 0 error",
@@ -493,6 +506,9 @@ func TestLoadConfigFile_Errors(t *testing.T) {
 			_, err := LoadConfigFile(tc.path, getenv)
 			if tc.wantErr {
 				require.Error(t, err, "LoadConfigFile()")
+				if tc.wantErrContains != "" {
+					require.ErrorContains(t, err, tc.wantErrContains, "LoadConfigFile()")
+				}
 			} else {
 				require.NoError(t, err, "LoadConfigFile()")
 			}
