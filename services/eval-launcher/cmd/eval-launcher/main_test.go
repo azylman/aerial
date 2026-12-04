@@ -29,7 +29,7 @@ func TestRun_HealthzAndGracefulShutdown(t *testing.T) {
 	}
 
 	go func() {
-		errCh <- run(ctx, []string{"--listen=127.0.0.1:0", "--namespace=aerial"}, factory, logger, func(addr net.Addr) {
+		errCh <- run(ctx, []string{"--listen=127.0.0.1:0", "--namespace=aerial", "--runner-image=ghcr.io/azylman/aerial-eval-runner-agy:latest"}, factory, logger, func(addr net.Addr) {
 			addrCh <- addr.String()
 		})
 	}()
@@ -57,8 +57,9 @@ func TestRun_ErrorPaths(t *testing.T) {
 
 	require.Error(t, run(context.Background(), []string{"--unknown-flag"}, okFactory, logger, nil), "expected error for unknown flag")
 	require.Error(t, run(context.Background(), []string{"--namespace="}, okFactory, logger, nil), "expected error for empty namespace")
-	require.Error(t, run(context.Background(), []string{"--listen=127.0.0.1:0"}, failFactory, logger, nil), "expected error for failing factory")
-	require.Error(t, run(context.Background(), []string{"--listen=invalid:addr:99999"}, okFactory, logger, nil), "expected error for invalid listen address")
+	require.Error(t, run(context.Background(), []string{"--listen=127.0.0.1:0"}, okFactory, logger, nil), "expected error when no runner image is configured")
+	require.Error(t, run(context.Background(), []string{"--listen=127.0.0.1:0", "--runner-image=ghcr.io/azylman/aerial-eval-runner-agy:latest"}, failFactory, logger, nil), "expected error for failing factory")
+	require.Error(t, run(context.Background(), []string{"--listen=invalid:addr:99999", "--runner-image=ghcr.io/azylman/aerial-eval-runner-agy:latest"}, okFactory, logger, nil), "expected error for invalid listen address")
 	require.Equal(t, 1, runCLI([]string{"--unknown-flag"}, okFactory, logger), "runCLI invalid flag code")
 	_, err := defaultClientFactory(kube.JobTemplateConfig{}, logger)
 	require.Error(t, err, "defaultClientFactory invalid config")

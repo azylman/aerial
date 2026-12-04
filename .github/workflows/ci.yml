@@ -104,7 +104,6 @@ jobs:
           fi
 
           ERI_RESTATE_SERVICES=(
-            "eri-restate"
             "eri-restate-agy"
             "eri-restate-claude"
             "eri-restate-codex"
@@ -173,10 +172,6 @@ jobs:
           OWNER_LC="${OWNER,,}"
           IMAGE="ghcr.io/${OWNER_LC}/aerial-${SERVICE}-base"
           case "$SERVICE" in
-            eri-restate)
-              DOCKERFILE="images/base/eri-restate.Dockerfile"
-              TARGET="all"
-              ;;
             eri-restate-*)
               DOCKERFILE="images/base/eri-restate.Dockerfile"
               TARGET="${SERVICE#eri-restate-}"
