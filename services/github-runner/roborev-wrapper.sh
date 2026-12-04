@@ -49,15 +49,15 @@ main() {
       echo "roborev-wrapper: using explicit panel '${panel}'" >&2
     else
       changed_files=""
-      [[ -n "${base_sha}" && -n "${head_sha}" ]] && changed_files=$(git diff --name-only "${base_sha}...${head_sha}" 2>/dev/null || true)
+      [[ -n "${base_sha}" && -n "${head_sha}" ]] && changed_files=$(git diff --name-only --no-renames "${base_sha}...${head_sha}" 2>/dev/null || true)
       if [[ -z "${changed_files}" ]]; then
         panel="ci"
         echo "roborev-wrapper: selected panel '${panel}' (no changed files or missing base/head SHA)" >&2
-      elif trigger_reason=$(printf '%s\n' "${changed_files}" | find_medium_trigger); then
-        panel=$(printf '%s\n' "${changed_files}" | select_panel)
+      elif trigger_reason=$(find_medium_trigger <<<"${changed_files}"); then
+        panel="ci-medium"
         echo "roborev-wrapper: selected panel '${panel}' (matched ${trigger_reason})" >&2
       else
-        panel=$(printf '%s\n' "${changed_files}" | select_panel)
+        panel="ci"
         echo "roborev-wrapper: selected panel '${panel}' (no sensitive paths matched)" >&2
       fi
     fi

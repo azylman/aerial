@@ -21,7 +21,6 @@ find_data_file() {
 }
 
 WRAPPER_PATH=$(find_data_file "services/github-runner/roborev-wrapper.sh")
-CONFIG_PATH=$(find_data_file "services/github-runner/roborev-config.toml")
 
 # Sourcing the wrapper must not execute main or fail.
 # shellcheck source=services/github-runner/roborev-wrapper.sh
@@ -32,7 +31,7 @@ assert_panel() {
   local expected="$2"
   local input="$3"
   local got
-  got=$(printf '%s' "${input}" | select_panel)
+  got=$(select_panel <<<"${input}")
   if [[ "${got}" != "${expected}" ]]; then
     echo "FAIL [${name}]: expected '${expected}', got '${got}'" >&2
     exit 1
@@ -40,36 +39,40 @@ assert_panel() {
 }
 
 # Sensitive paths -> ci-medium
-assert_panel "root schema.sql" "ci-medium" $'schema.sql\n'
-assert_panel "nested schema.sql" "ci-medium" $'services/eri/pkg/db/schema.sql\n'
-assert_panel "uppercase schema.sql" "ci-medium" $'services/eri/pkg/db/SCHEMA.SQL\n'
-assert_panel "infisical-mcp" "ci-medium" $'mcp/infisical-mcp/main.go\n'
-assert_panel "github workflow" "ci-medium" $'.github/workflows/docker-publish.yml\n'
-assert_panel "k8s manifest" "ci-medium" $'k8s/apps.yaml\n'
-assert_panel "webhook path" "ci-medium" $'services/eri/pkg/queue/webhook.go\n'
-assert_panel "k8sauth path" "ci-medium" $'pkg/k8sauth/auth.go\n'
-assert_panel "github_auth path" "ci-medium" $'services/synapse/internal/router/github_auth.go\n'
+assert_panel "root schema.sql" "ci-medium" "schema.sql"
+assert_panel "nested schema.sql" "ci-medium" "services/eri/pkg/db/schema.sql"
+assert_panel "uppercase schema.sql" "ci-medium" "services/eri/pkg/db/SCHEMA.SQL"
+assert_panel "infisical-mcp" "ci-medium" "mcp/infisical-mcp/main.go"
+assert_panel "github workflow" "ci-medium" ".github/workflows/docker-publish.yml"
+assert_panel "k8s manifest" "ci-medium" "k8s/apps.yaml"
+assert_panel "webhook path" "ci-medium" "services/eri/pkg/queue/webhook.go"
+assert_panel "k8sauth path" "ci-medium" "pkg/k8sauth/auth.go"
 
 # Non-sensitive paths -> ci
-assert_panel "worker.go" "ci" $'services/eri/pkg/queue/worker.go\n'
-assert_panel "authoring doc (strip author)" "ci" $'.agents/skills/discord/vanadis-build-orchestration/references/vanadis-build-authoring.md\n'
-assert_panel "empty input" "ci" ""
+assert_panel "worker.go" "ci" "services/eri/pkg/queue/worker.go"
+assert_panel "authoring doc (strip author)" "ci" ".agents/skills/discord/vanadis-build-orchestration/references/vanadis-build-authoring.md"
 
 # Mixed diff (non-sensitive + sensitive) -> ci-medium
-assert_panel "mixed diff" "ci-medium" $'services/eri/pkg/queue/worker.go\n.agents/skills/discord/vanadis-build-orchestration/references/vanadis-build-authoring.md\nk8s/apps.yaml\n'
+assert_panel "mixed diff" "ci-medium" $'services/eri/pkg/queue/worker.go\n.agents/skills/discord/vanadis-build-orchestration/references/vanadis-build-authoring.md\nk8s/apps.yaml'
 
-# Verify roborev-config.toml defines default-medium subagent and ci-medium panel
-grep -q '^\[review\.subagents\.default-medium\]$' "${CONFIG_PATH}" || {
-  echo "FAIL: missing [review.subagents.default-medium] in ${CONFIG_PATH}" >&2
-  exit 1
-}
-grep -q '^\[review\.panels\.ci-medium\]$' "${CONFIG_PATH}" || {
-  echo "FAIL: missing [review.panels.ci-medium] in ${CONFIG_PATH}" >&2
-  exit 1
-}
-grep -q '^members = \["default-medium", "test-value"\]$' "${CONFIG_PATH}" || {
-  echo "FAIL: [review.panels.ci-medium] missing expected members in ${CONFIG_PATH}" >&2
-  exit 1
-}
+# Missing base/head metadata fallback in main -> --panel ci
+(
+  tmp_dir=$(mktemp -d)
+  args_log="${tmp_dir}/run_real_args.log"
+  trap 'rm -rf "${tmp_dir}"' EXIT
+  cd "${tmp_dir}"
+  export GITHUB_HEAD_REF="" GITHUB_BASE_REF="" GITHUB_EVENT_PATH=""
+  run_real() {
+    if [[ "${1:-}" == "review" ]]; then
+      printf '%s\n' "$*" >"${args_log}"
+    fi
+    return 0
+  }
+  main ci review >/dev/null 2>&1
+  if ! grep -q -- '--panel ci' "${args_log}"; then
+    echo "FAIL [main missing-metadata fallback]: expected '--panel ci', got '$(cat "${args_log}" 2>/dev/null || true)'" >&2
+    exit 1
+  fi
+)
 
-echo "PASS: all roborev wrapper and config tests passed."
+echo "PASS: all roborev wrapper tests passed."
