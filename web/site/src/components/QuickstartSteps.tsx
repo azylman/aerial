@@ -128,7 +128,7 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
       <>
         Waits for the agent execution worker to become ready and launches interactive <code>agy</code> CLI
         authentication. The default quickstart image ships with Google Antigravity (<code>aerial-eri-restate-agy</code>
-        ); to use <code>claude</code>, <code>codex</code>, or <code>muse</code>, override{' '}
+        ); to use <code>claude</code>, <code>codex</code>, or <code>muse</code>, add a JSON6902 image override for{' '}
         <code>RestateDeployment/eri-restate</code> in <code>aerial-config/k8s/cluster-overrides.yaml</code> and update{' '}
         <code>engine</code> in <code>config.yaml</code>.
       </>,

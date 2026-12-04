@@ -51,7 +51,7 @@ curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickst
 
 The bootstrap script prompts for your `GITHUB_PAT` and `DISCORD_BOT_TOKEN`, creates your private `aerial-config` repository from [**`azylman/aerial-config-example`**](https://github.com/azylman/aerial-config-example), installs `k3s` and `flux` if absent, seeds Infisical via External Secrets Operator, and launches `agy` authentication in `eri-restate` by default.
 
-> **Note:** The base quickstart manifest (`k8s/core-services.yaml`) defaults to the slim Google Antigravity image (`ghcr.io/azylman/aerial-eri-restate-agy`, without a Rust toolchain). Each execution image bakes in a single CLI harness (`agy`, `claude`, `codex`, or `muse`) to keep fresh pulls lightweight. To use another harness, follow [Choosing Your Agent Engine](#choosing-your-agent-engine-per-harness-images) below.
+> **Note:** The base quickstart manifest (`k8s/core-services.yaml`) defaults to the slim Google Antigravity image (`ghcr.io/azylman/aerial-eri-restate-agy`, without a Rust toolchain). Each execution image bakes in a single CLI harness (`agy`, `claude`, `codex`, or `muse`) to keep fresh pulls lightweight. **Upgrading an existing cluster?** If your cluster uses `claude`, `codex`, `muse`, or local `cargo`/Rust builds, add the JSON6902 image override below to `aerial-config/k8s/cluster-overrides.yaml` *before* reconciling this change so `eri-restate` does not roll to an `agy`-only image.
 
 Verify the cluster once bootstrap completes:
 
@@ -75,23 +75,27 @@ For clusters that run local `cargo` builds or tests inside agent turns, use the 
 
 To switch `eri-restate` to `claude`, `codex`, or `muse` instead of the default `agy`:
 
-1. **Patch `RestateDeployment/eri-restate` in `aerial-config/k8s/cluster-overrides.yaml`** (`apiVersion: restate.dev/v1beta1`, `namespace: default`) so both the `eri-restate` container and `ssh-bootstrap` initContainer use `ghcr.io/azylman/aerial-eri-restate-<engine>:${TAG_AERIAL_ERI_RESTATE_<ENGINE>:=latest}` (example switching to `claude`):
+1. **Add a JSON6902 patch for `RestateDeployment/eri-restate` under `spec.patches` in `aerial-config/k8s/cluster-overrides.yaml`** (`Kustomization` `aerial-core`, `namespace: flux-system`) so both the `eri-restate` container (`containers/0`) and `ssh-bootstrap` initContainer (`initContainers/2`) use `ghcr.io/azylman/aerial-eri-restate-<engine>:${TAG_AERIAL_ERI_RESTATE_<ENGINE>:=latest}` without overwriting `env`, `volumeMounts`, or `git-sync` initContainers (example switching to `claude`):
 
    ```yaml
-   apiVersion: restate.dev/v1beta1
-   kind: RestateDeployment
-   metadata:
-     name: eri-restate
-     namespace: default
-   spec:
-     template:
-       spec:
-         containers:
-           - name: eri-restate
-             image: ghcr.io/azylman/aerial-eri-restate-claude:${TAG_AERIAL_ERI_RESTATE_CLAUDE:=latest}
-         initContainers:
-           - name: ssh-bootstrap
-             image: ghcr.io/azylman/aerial-eri-restate-claude:${TAG_AERIAL_ERI_RESTATE_CLAUDE:=latest}
+   # Under spec.patches on Kustomization/aerial-core in aerial-config/k8s/cluster-overrides.yaml
+   - patch: |-
+       - op: test
+         path: /spec/template/spec/containers/0/name
+         value: eri-restate
+       - op: replace
+         path: /spec/template/spec/containers/0/image
+         value: ghcr.io/azylman/aerial-eri-restate-claude:${TAG_AERIAL_ERI_RESTATE_CLAUDE:=latest}
+       - op: test
+         path: /spec/template/spec/initContainers/2/name
+         value: ssh-bootstrap
+       - op: replace
+         path: /spec/template/spec/initContainers/2/image
+         value: ghcr.io/azylman/aerial-eri-restate-claude:${TAG_AERIAL_ERI_RESTATE_CLAUDE:=latest}
+     target:
+       kind: RestateDeployment
+       name: eri-restate
+       namespace: default
    ```
 
 2. **Update `aerial-config/config.yaml` and provision auth**: Set `engine: <engine>` (with a matching `model:` and `credential_sources:`) in `aerial-config/config.yaml`, then store the engine's secret in Infisical (`ANTIGRAVITY_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `CODEX_AUTH_JSON`, or `MUSE_AUTH_JSON`) or authenticate interactively inside the `eri-restate` pod (`agy`, `claude login`, or `codex login`).
