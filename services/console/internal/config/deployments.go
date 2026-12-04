@@ -163,7 +163,7 @@ func hasActiveContainerBuildJob(run GitHubRun, runJobs []GitHubJob) bool {
 		if strings.Contains(j.Name, "Build & Push") && strings.Contains(j.Name, "Images") {
 			return true
 		}
-		if j.Name == deployMainJobName {
+		if isPublishMainJob(j.Name) {
 			if len(j.Steps) == 0 {
 				return true
 			}
@@ -182,9 +182,14 @@ const (
 	labelImage                    = "aerial.image"
 	buildPushGHCRJobPrefix        = "Build & Push Images to GHCR ("
 	deployMainJobName             = "Deploy Main"
+	publishImagesJobName          = "Publish Container Images"
 	deployMainBuildStepListPrefix = "Build and Push Selected Images ("
 	conclusionSkipped             = "skipped"
 )
+
+func isPublishMainJob(name string) bool {
+	return name == deployMainJobName || name == publishImagesJobName
+}
 
 // extractParenthesizedServices extracts deduplicated service names from a
 // parenthesized comma-separated list after prefix, also supporting legacy tuple names.
@@ -215,9 +220,9 @@ func extractBuildPushServices(jobName string) []string {
 }
 
 // extractDeployMainServices extracts deduplicated service names from a
-// Deploy Main job's "Build and Push Selected Images (<svc1>, <svc2>)" step.
+// Deploy Main or Publish Container Images job's "Build and Push Selected Images (<svc1>, <svc2>)" step.
 func extractDeployMainServices(job GitHubJob) []string {
-	if job.Name != deployMainJobName {
+	if !isPublishMainJob(job.Name) {
 		return nil
 	}
 	var out []string

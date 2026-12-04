@@ -77,8 +77,8 @@ const (
 	MetadataStructured                       // validated structured metadata
 )
 
-// MetadataWorkflowPath returns the image producer workflow for a repository,
-// or "" when the repository publishes no images.
+// MetadataWorkflowPath returns the primary main-branch image producer workflow
+// for a repository, or "" when the repository publishes no images.
 func MetadataWorkflowPath(repo string) string {
 	switch repo[strings.LastIndex(repo, "/")+1:] {
 	case "mirrormere":
@@ -90,11 +90,26 @@ func MetadataWorkflowPath(repo string) string {
 	}
 }
 
+// IsMetadataWorkflowPath reports whether path is an accepted metadata producer
+// workflow for repo and event. For aerial, pull_request events accept both the
+// split ci.yml workflow and legacy docker-publish.yml for in-flight continuity,
+// while main-branch events accept only docker-publish.yml.
+func IsMetadataWorkflowPath(repo, path, event string) bool {
+	primary := MetadataWorkflowPath(repo)
+	if primary == "" || path == "" {
+		return false
+	}
+	if repo[strings.LastIndex(repo, "/")+1:] == "aerial" && event == model.GHEventPullRequest {
+		return path == ".github/workflows/ci.yml" || path == primary
+	}
+	return path == primary
+}
+
 func ValidateMetadataRunIdentity(r MetadataWorkflowRun, repo string, id int64) error {
 	switch {
 	case r.ID != id || r.Repository.FullName != repo:
 		return oops.In(errDomain).Errorf("workflow run identity mismatch")
-	case r.Path != MetadataWorkflowPath(repo):
+	case !IsMetadataWorkflowPath(repo, r.Path, r.Event):
 		return oops.In(errDomain).Errorf("unexpected producer workflow %q", r.Path)
 	case r.RunAttempt < 1 || r.RunNumber < 1 || !model.MetadataSHA.MatchString(r.HeadSHA):
 		return oops.In(errDomain).Errorf("invalid workflow run identity")
@@ -438,7 +453,7 @@ func (c *Consumer) newestMetadataRun(ctx context.Context, repo, sha string, pull
 			return newest, false, err
 		}
 		for _, r := range runs.Runs {
-			eligible := r.HeadSHA == sha && r.Path == MetadataWorkflowPath(repo) &&
+			eligible := r.HeadSHA == sha && IsMetadataWorkflowPath(repo, r.Path, r.Event) &&
 				((pullRequest && r.Event == model.GHEventPullRequest) || (!pullRequest && model.IsMainBuildEvent(r.Event) && r.HeadBranch == DefaultMainBranch))
 			if eligible && (r.RunNumber > newest.RunNumber || (r.RunNumber == newest.RunNumber && r.RunAttempt > newest.RunAttempt)) {
 				newest = r
@@ -528,7 +543,7 @@ func (c *Consumer) ResolveWorkflowRunImages(ctx context.Context, repo string, ev
 	if err != nil {
 		return nil, err
 	}
-	if r.Path != MetadataWorkflowPath(repo) {
+	if !IsMetadataWorkflowPath(repo, r.Path, r.Event) {
 		return nil, ErrNotImageWorkflow
 	}
 	if err = ValidateMetadataRunIdentity(r, repo, ev.ID); err != nil {
