@@ -68,8 +68,8 @@ assert_panel "mixed diff" "ci-medium" $'services/eri/pkg/queue/worker.go\n.agent
     fi
     return 0
   }
-  main ci review >/dev/null 2>&1
-  if ! grep -q -- '--panel ci' "${args_log}"; then
+  (main ci review >/dev/null 2>&1)
+  if ! grep -Eq -- '--panel ci( |$)' "${args_log}"; then
     echo "FAIL [main missing-metadata fallback]: expected '--panel ci', got '$(cat "${args_log}" 2>/dev/null || true)'" >&2
     exit 1
   fi
