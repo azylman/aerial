@@ -64,6 +64,89 @@ func TestEmojiSet_GlyphFallback(t *testing.T) {
 	assert.Equal(t, "", partial.Glyph(BadgeBrand))
 }
 
+func TestEmojiSet_ComponentEmoji(t *testing.T) {
+	t.Parallel()
+
+	var nilSet *EmojiSet
+	assert.Nil(t, nilSet.ComponentEmoji(BadgeBrand))
+
+	set := NewEmojiSet(map[string]string{
+		BadgeBrand:  "<:ae_brand_v1:107>",
+		BadgeActive: "<a:ae_active:202>",
+		BadgeDone:   "✓",
+		"bad_id":    "<:ae_bad:abc>",
+		"empty_id":  "<:ae_bad:>",
+		"empty_nm":  "<::123>",
+		"no_close":  "<:ae_bad:123",
+		"trailing":  "<:ae_bad:123>extra",
+		"plain":     "not_an_emoji",
+	})
+
+	tests := []struct {
+		name  string
+		badge string
+		want  *discordgo.ComponentEmoji
+	}{
+		{
+			name:  "standard custom emoji",
+			badge: BadgeBrand,
+			want:  &discordgo.ComponentEmoji{Name: "ae_brand_v1", ID: "107"},
+		},
+		{
+			name:  "animated custom emoji",
+			badge: BadgeActive,
+			want:  &discordgo.ComponentEmoji{Name: "ae_active", ID: "202", Animated: true},
+		},
+		{
+			name:  "missing badge",
+			badge: BadgeFailed,
+			want:  nil,
+		},
+		{
+			name:  "unicode glyph",
+			badge: BadgeDone,
+			want:  nil,
+		},
+		{
+			name:  "non-digit id",
+			badge: "bad_id",
+			want:  nil,
+		},
+		{
+			name:  "empty id",
+			badge: "empty_id",
+			want:  nil,
+		},
+		{
+			name:  "empty name",
+			badge: "empty_nm",
+			want:  nil,
+		},
+		{
+			name:  "missing closing bracket",
+			badge: "no_close",
+			want:  nil,
+		},
+		{
+			name:  "trailing characters",
+			badge: "trailing",
+			want:  nil,
+		},
+		{
+			name:  "plain text",
+			badge: "plain",
+			want:  nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, set.ComponentEmoji(tc.badge))
+		})
+	}
+}
+
 func TestEmojiCache_ProvisioningAndCaching(t *testing.T) {
 	t.Parallel()
 
