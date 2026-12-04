@@ -93,7 +93,17 @@ func (s *checkStatusSpyStore) GetBuild(_ context.Context, buildID string) (*mode
 
 func (s *checkStatusSpyStore) RecordPRCheckStatus(_ context.Context, chunkID, headSHA, checkName, checkState string) error {
 	s.calls = append(s.calls, chunkID+":"+headSHA+":"+checkName+":"+checkState)
-	return s.err
+	if s.err != nil {
+		return s.err
+	}
+	c := s.chunk(chunkID)
+	if c.CIChecks == nil {
+		c.CIChecks = make(map[string]string)
+	}
+	if name := strings.TrimSpace(checkName); name != "" {
+		c.CIChecks[name] = checkState
+	}
+	return nil
 }
 
 func (s *checkStatusSpyStore) ResetPRCheckState(_ context.Context, chunkID, headSHA, mergeSHA string) error {

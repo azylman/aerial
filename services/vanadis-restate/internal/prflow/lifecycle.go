@@ -644,26 +644,134 @@ func (f *Flow) applyCoalescedCIFailureState(ctx context.Context, chunkID, cleanH
 	return nil
 }
 
-func (f *Flow) handlePendingCIFailure(ctx context.Context, buildID, chunkID, banner string) error {
-	pendingBanner := banner + " — waiting for remaining CI jobs to finish"
+func failedCheckKeysForHead(chunk model.VanadisChunk, cleanHead string) map[string]struct{} {
+	if cleanHead != "" && chunk.HeadSHA != "" && !strings.EqualFold(strings.TrimSpace(chunk.HeadSHA), cleanHead) {
+		return nil
+	}
+	failed := make(map[string]struct{})
+	for name, state := range chunk.CIChecks {
+		trimmed := strings.TrimSpace(name)
+		if trimmed == "" || strings.HasPrefix(trimmed, "_") {
+			continue
+		}
+		if !strings.EqualFold(strings.TrimSpace(state), "failed") {
+			continue
+		}
+		if key := prwire.CanonicalFailedCheckKey(trimmed); key != "" {
+			failed[key] = struct{}{}
+		}
+	}
+	return failed
+}
+
+func newFailedCheckNames(res executor.CIFailureResolution, ev prwire.PRLifecycleEvent, priorFailed map[string]struct{}) []string {
+	candidates := res.FailedChecks
+	if len(candidates) == 0 && !executor.IsWorkflowRunFailure(ev.CheckURL, ev.Details) {
+		if name := strings.TrimSpace(ev.CheckName); name != "" {
+			candidates = []string{name}
+		}
+	}
+	var added []string
+	seen := make(map[string]struct{}, len(candidates))
+	for _, chkName := range candidates {
+		trimmed := strings.TrimSpace(chkName)
+		key := prwire.CanonicalFailedCheckKey(trimmed)
+		if key == "" {
+			continue
+		}
+		if _, existed := priorFailed[key]; existed {
+			continue
+		}
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		added = append(added, trimmed)
+	}
+	return added
+}
+
+func (f *Flow) handleAdditionalCIFailureOnRemediatedHead(
+	ctx context.Context,
+	buildID, chunkID, cleanHead, banner string,
+	bld *model.VanadisBuild,
+	chunk model.VanadisChunk,
+	ev prwire.PRLifecycleEvent,
+	res executor.CIFailureResolution,
+	priorFailed map[string]struct{},
+) error {
+	newChecks := newFailedCheckNames(res, ev, priorFailed)
+	if len(newChecks) == 0 {
+		f.syncBuildWidget(ctx, buildID, banner+" — remediation in progress")
+		return nil
+	}
+	if aErr := f.applyCoalescedCIFailureState(ctx, chunkID, cleanHead, &ev, &res, &banner); aErr != nil {
+		return aErr
+	}
+	steerCheckName := strings.Join(newChecks, ", ")
+	steerEv := ev
+	steerEv.CheckName = steerCheckName
+	dispatchID := executor.CIRemediationSteerDispatchID(chunkID, ev.HeadSHA, steerCheckName)
+	steerPrompt := executor.FormatAdditionalCIFailurePrompt(steerEv, res.Details, chunkID, dispatchID)
+	if err := f.DispatchChunkRemediationForChunk(ctx, bld, chunk, dispatchID, steerPrompt, false); err != nil && !errors.Is(err, eriwire.ErrDispatchActive) {
+		return err
+	}
+	f.syncBuildWidget(ctx, buildID, banner+" — remediation in progress")
+	return nil
+}
+
+func (f *Flow) snapshotPriorFailedChecks(ctx context.Context, buildID, chunkID, cleanHead string) map[string]struct{} {
+	if f.Store == nil {
+		return nil
+	}
+	_, preChunk, err := f.LookupBuildChunk(ctx, buildID, chunkID)
+	if err != nil {
+		return nil
+	}
+	return failedCheckKeysForHead(preChunk, cleanHead)
+}
+
+func (f *Flow) dispatchInitialCIRemediation(
+	ctx context.Context,
+	buildID, chunkID, cleanHead, banner string,
+	bld *model.VanadisBuild,
+	chunk model.VanadisChunk,
+	ev prwire.PRLifecycleEvent,
+	res executor.CIFailureResolution,
+) error {
+	if aErr := f.applyCoalescedCIFailureState(ctx, chunkID, cleanHead, &ev, &res, &banner); aErr != nil {
+		return aErr
+	}
+	if chunk.CIFailCount >= executor.MaxCIRemediationAttempts {
+		return f.handleCIFailureAtCap(ctx, buildID, chunkID, banner, cleanHead, chunk, ev)
+	}
+	dispatchID := executor.CIRemediationDispatchID(chunkID, ev.HeadSHA, chunk.CIFailCount+1)
+	ciPrompt := executor.FormatCIFailurePrompt(ev, res.Details, chunkID, dispatchID)
+	if err := f.DispatchChunkRemediationForChunk(ctx, bld, chunk, dispatchID, ciPrompt, cleanHead == ""); err != nil {
+		if errors.Is(err, eriwire.ErrDispatchActive) {
+			f.syncBuildWidget(ctx, buildID, banner+" — remediation in progress")
+			return nil
+		}
+		return err
+	}
 	if f.Store != nil {
-		if err := f.Store.UpdateChunkBannerAndStatus(ctx, chunkID, statusCIFailed, pendingBanner); err != nil {
+		if _, err := f.Store.IncrementChunkCIFailCount(ctx, chunkID, banner, cleanHead); err != nil {
 			return err
 		}
 	}
-	f.syncBuildWidget(ctx, buildID, pendingBanner)
+	f.syncBuildWidget(ctx, buildID, banner+" — remediation in progress")
 	return nil
 }
 
 // HandleCIFailureEvent records a CI failure and orchestrates remediation,
-// tripping the remediation cap only for failures beyond the attempt budget.
-// A trailing failure on the same SHA that is already under remediation is
-// ignored: cancelling there would kill the active attempt-5 turn and bump
-// ci_fail_count to 6 on a duplicate workflow_run delivery.
+// starting immediately on the first failing check and steering the active turn
+// when another distinct check fails on the same head SHA.
 func (f *Flow) HandleCIFailureEvent(ctx context.Context, buildID, chunkID, event string, ev prwire.PRLifecycleEvent) error {
 	if executor.IsGateAggregatorCheck(ev.CheckName) {
 		return nil
 	}
+	cleanHead := strings.TrimSpace(ev.HeadSHA)
+	priorFailed := f.snapshotPriorFailedChecks(ctx, buildID, chunkID, cleanHead)
 	if !executor.IsWorkflowRunFailure(ev.CheckURL, ev.Details) {
 		if err := f.HandlePRCheckEvent(ctx, chunkID, event, ev); err != nil {
 			return f.handleSkippedCheckTransition(ctx, buildID, chunkID, ev, err)
@@ -685,8 +793,8 @@ func (f *Flow) HandleCIFailureEvent(ctx context.Context, buildID, chunkID, event
 	if vErr := validateChunkRemediationEligibility(chunk, ev.HeadSHA); vErr != nil {
 		return vErr
 	}
-	cleanHead := strings.TrimSpace(ev.HeadSHA)
-	if executor.ExtractActionsRunID(ev.CheckURL) == 0 && chunk.CIFailCount >= executor.MaxCIRemediationAttempts {
+	alreadyRemediatingHead := cleanHead != "" && strings.EqualFold(strings.TrimSpace(chunk.RemediatedSHA), cleanHead)
+	if !alreadyRemediatingHead && executor.ExtractActionsRunID(ev.CheckURL) == 0 && chunk.CIFailCount >= executor.MaxCIRemediationAttempts {
 		return f.handleCIFailureAtCap(ctx, buildID, chunkID, banner, cleanHead, chunk, ev)
 	}
 
@@ -694,35 +802,10 @@ func (f *Flow) HandleCIFailureEvent(ctx context.Context, buildID, chunkID, event
 	if err != nil {
 		return err
 	}
-	if res.Pending {
-		return f.handlePendingCIFailure(ctx, buildID, chunkID, banner)
+	if alreadyRemediatingHead {
+		return f.handleAdditionalCIFailureOnRemediatedHead(ctx, buildID, chunkID, cleanHead, banner, bld, chunk, ev, res, priorFailed)
 	}
-
-	if aErr := f.applyCoalescedCIFailureState(ctx, chunkID, cleanHead, &ev, &res, &banner); aErr != nil {
-		return aErr
-	}
-
-	if chunk.CIFailCount >= executor.MaxCIRemediationAttempts {
-		return f.handleCIFailureAtCap(ctx, buildID, chunkID, banner, cleanHead, chunk, ev)
-	}
-
-	dispatchID := executor.CIRemediationDispatchID(chunkID, ev.HeadSHA, chunk.CIFailCount+1)
-	ciPrompt := executor.FormatCIFailurePrompt(ev, res.Details, chunkID, dispatchID)
-	skipIfActive := cleanHead == "" || strings.EqualFold(strings.TrimSpace(chunk.RemediatedSHA), cleanHead)
-	if err = f.DispatchChunkRemediationForChunk(ctx, bld, chunk, dispatchID, ciPrompt, skipIfActive); err != nil {
-		if errors.Is(err, eriwire.ErrDispatchActive) {
-			f.syncBuildWidget(ctx, buildID, banner+" — remediation in progress")
-			return nil
-		}
-		return err
-	}
-	if f.Store != nil {
-		if _, err := f.Store.IncrementChunkCIFailCount(ctx, chunkID, banner, cleanHead); err != nil {
-			return err
-		}
-	}
-	f.syncBuildWidget(ctx, buildID, banner+" — remediation in progress")
-	return nil
+	return f.dispatchInitialCIRemediation(ctx, buildID, chunkID, cleanHead, banner, bld, chunk, ev, res)
 }
 
 // HandleClosedPREvent fails the chunk when its PR closes without merging.

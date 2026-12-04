@@ -97,24 +97,25 @@ func TestFlow_HandlePREventType_CheckAndHeadReset(t *testing.T) {
 }
 
 type prCIFailRemediationCase struct {
-	name           string
-	ev             prwire.PRLifecycleEvent
-	extraEvents    []prwire.PRLifecycleEvent
-	chunk          *model.VanadisChunk
-	failCount      int
-	apiRoutes      map[string][]githubapitest.Response
-	dispatchErr    error
-	wantChecks     []string
-	wantBanners    []string
-	wantWidget     string
-	wantDispatchID string
-	wantSkipActive *bool
-	wantSHA        string
-	wantPrompt     string
+	name                 string
+	ev                   prwire.PRLifecycleEvent
+	extraEvents          []prwire.PRLifecycleEvent
+	chunk                *model.VanadisChunk
+	failCount            int
+	apiRoutes            map[string][]githubapitest.Response
+	dispatchErr          error
+	wantChecks           []string
+	wantBanners          []string
+	wantWidget           string
+	wantDispatchID       string
+	wantSkipActive       *bool
+	wantSHA              string
+	wantPrompt           string
+	noFailCountIncrement bool
 }
 
 func prCIFailRemediationCases() []prCIFailRemediationCase {
-	yes, no := true, false
+	no := false
 	sameHead := []prwire.PRLifecycleEvent{
 		ciFailEv("check-2", "abcdef1234"), ciFailEv("check-3", "abcdef1234"),
 		ciFailEv("check-4", "abcdef1234"), ciFailEv("check-5", "abcdef1234"), ciFailEv("check-6", "abcdef1234"),
@@ -138,27 +139,61 @@ func prCIFailRemediationCases() []prCIFailRemediationCase {
 			wantChecks: []string{"c1:abcdef1234:unit-tests:failed"}, wantBanners: []string{lifecycleCIBanner}, wantDispatchID: "vanadis-c1-cifail-abcdef1234-2", wantSkipActive: &no, wantWidget: `CI check "unit-tests" failed — remediation in progress`,
 		},
 		{
-			name: "six failing checks on same head coalesce into one accepted remediation attempt", ev: ciFailEv("check-1", "abcdef1234"), extraEvents: sameHead,
-			wantBanners: sameHeadBanners, wantDispatchID: "vanadis-c1-cifail-abcdef1234-1", wantSkipActive: &no,
+			name: "six failing checks on same head start once and steer subsequent distinct failures without extra fail count", ev: ciFailEv("check-1", "abcdef1234"), extraEvents: sameHead,
+			wantBanners: sameHeadBanners, wantDispatchID: executor.CIRemediationSteerDispatchID("c1", "abcdef1234", "check-6"), wantSkipActive: &no, wantPrompt: "[VANADIS CI REMEDIATION — ADDITIONAL FAILURE]",
 		},
 		{
-			name: "ci_failed skipped_active dispatch returns nil without consuming remediation attempt budget", ev: ciFailEv("unit-tests", "abcdef1234"),
-			chunk: &model.VanadisChunk{RemediatedSHA: "abcdef1234"}, dispatchErr: eriwire.ErrDispatchActive,
-			wantBanners: []string{lifecycleCIBanner}, wantDispatchID: "vanadis-c1-cifail-abcdef1234-1", wantSkipActive: &yes,
+			name: "ci_failed skipped_active dispatch on first attempt returns nil without consuming remediation attempt budget", ev: ciFailEv("unit-tests", "abcdef1234"),
+			dispatchErr: eriwire.ErrDispatchActive,
+			wantBanners: []string{lifecycleCIBanner}, wantDispatchID: "vanadis-c1-cifail-abcdef1234-1", wantSkipActive: &no,
 		},
 		{
 			name: "ci_failed on new head_sha dispatches with SkipIfActive false and records RemediatedSHA", ev: ciFailEv("unit-tests", "new-head-sha"), chunk: &model.VanadisChunk{RemediatedSHA: "old-head-sha"},
 			wantBanners: []string{lifecycleCIBanner}, wantDispatchID: "vanadis-c1-cifail-new-head-sha-1", wantSkipActive: &no, wantSHA: "new-head-sha",
 		},
 		{
-			name: "sibling pending job holds remediation",
+			name: "sibling pending job starts remediation immediately",
 			ev:   prwire.PRLifecycleEvent{Event: "ci_failed", CheckName: "lint", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42, CheckURL: "https://github.com/example-owner/aerial/actions/runs/123/job/10", Details: "lint failed"},
 			apiRoutes: map[string][]githubapitest.Response{
 				"GET /repos/example-owner/aerial/actions/runs/123/jobs?filter=latest&per_page=100": {
 					{Status: http.StatusOK, Body: `{"jobs":[{"id":10,"name":"lint","status":"completed","conclusion":"failure"},{"id":11,"name":"test","status":"in_progress","conclusion":null}]}`},
 				},
 			},
-			wantChecks: []string{"c1:abcdef1234:lint:failed"}, wantBanners: []string{`c1:ci_failed:CI check "lint" failed`, `c1:ci_failed:CI check "lint" failed — waiting for remaining CI jobs to finish`}, wantWidget: `CI check "lint" failed — waiting for remaining CI jobs to finish`,
+			wantChecks: []string{"c1:abcdef1234:lint:failed"}, wantBanners: []string{`c1:ci_failed:CI check "lint" failed`}, wantDispatchID: "vanadis-c1-cifail-abcdef1234-1", wantSkipActive: &no, wantWidget: `CI check "lint" failed — remediation in progress`,
+		},
+		{
+			name: "duplicate check_run and trailing workflow_run on already-remediated SHA are ignored without extra dispatch",
+			ev:   ciFailEv("lint", "abcdef1234"),
+			extraEvents: []prwire.PRLifecycleEvent{
+				ciFailEv("lint", "abcdef1234"),
+				{Event: "ci_failed", CheckName: "CI", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42, CheckURL: "https://github.com/example-owner/aerial/actions/runs/123", Details: "workflow concluded with failure"},
+			},
+			apiRoutes: map[string][]githubapitest.Response{
+				"GET /repos/example-owner/aerial/actions/runs/123/jobs?filter=latest&per_page=100": {
+					{Status: http.StatusOK, Body: `{"jobs":[{"id":10,"name":"lint","status":"completed","conclusion":"failure"}]}`},
+				},
+				"GET /repos/example-owner/aerial/actions/jobs/10/logs": {{Status: http.StatusOK, Body: "lint syntax error"}},
+			},
+			wantBanners:    []string{`c1:ci_failed:CI check "lint" failed`, `c1:ci_failed:CI check "lint" failed`, `c1:ci_failed:CI check "CI" failed`},
+			wantDispatchID: "vanadis-c1-cifail-abcdef1234-1",
+			wantSkipActive: &no,
+			wantWidget:     `CI check "CI" failed — remediation in progress`,
+		},
+		{
+			name: "second distinct check failing on same SHA at remediation cap steers without incrementing or failing chunk",
+			ev:   ciFailEv("roborev", "abcdef1234"),
+			chunk: &model.VanadisChunk{
+				HeadSHA:       "abcdef1234",
+				RemediatedSHA: "abcdef1234",
+				CIChecks:      map[string]string{"lint": "failed"},
+			},
+			failCount:            executor.MaxCIRemediationAttempts,
+			wantChecks:           []string{"c1:abcdef1234:roborev:failed"},
+			wantBanners:          []string{`c1:ci_failed:CI check "roborev" failed`},
+			wantDispatchID:       executor.CIRemediationSteerDispatchID("c1", "abcdef1234", "roborev"),
+			wantSkipActive:       &no,
+			wantPrompt:           "[VANADIS CI REMEDIATION — ADDITIONAL FAILURE]",
+			noFailCountIncrement: true,
 		},
 		{
 			name:      "completed run with multiple failed jobs coalesces into single wake",
@@ -188,7 +223,7 @@ func assertRemediationStoreResult(t *testing.T, spy *checkStatusSpyStore, tc prC
 		assert.ElementsMatch(t, tc.wantChecks, spy.calls)
 	}
 	wantFailCalls := 0
-	if tc.wantDispatchID != "" && tc.dispatchErr == nil {
+	if tc.wantDispatchID != "" && tc.dispatchErr == nil && !tc.noFailCountIncrement {
 		wantFailCalls = 1
 	}
 	assert.Len(t, spy.failCountCalls, wantFailCalls)

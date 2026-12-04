@@ -492,6 +492,20 @@ func TestIsSteerDispatchID(t *testing.T) {
 	}
 }
 
+func TestCIRemediationSteerDispatchID(t *testing.T) {
+	t.Parallel()
+	id1 := CIRemediationSteerDispatchID("c1", "AbCdEf1234", "RoboRev Code Review")
+	id2 := CIRemediationSteerDispatchID(" c1 ", "abcdef1234", "roborev")
+	id3 := CIRemediationSteerDispatchID("c1", "abcdef1234", "Verify & Build")
+
+	assert.Equal(t, id1, id2, "normalized headSHA and canonicalized RoboRev check name should match")
+	assert.NotEqual(t, id1, id3, "distinct checks must produce distinct steer dispatch IDs")
+	assert.True(t, IsSteerDispatchID("c1", id1))
+	assert.True(t, IsSteerDispatchID("c1", id3))
+	assert.Contains(t, id1, "vanadis-c1-steer-cifail-")
+	assert.Len(t, id1, len("vanadis-c1-steer-cifail-")+12)
+}
+
 func TestDispatchChunkSteer(t *testing.T) {
 	t.Parallel()
 	errDispatch := errors.New("dispatch rejected")
