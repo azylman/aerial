@@ -90,10 +90,10 @@ echo "Pre-creating hostPath directories..."
 if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then sudo install -d -o 1000 -g 1000 -m 0755 /var/lib/aerial/brain-data /var/lib/aerial/ci-cache /var/lib/aerial/codex-auth; else install -d -o 1000 -g 1000 -m 0755 /var/lib/aerial/brain-data /var/lib/aerial/ci-cache /var/lib/aerial/codex-auth; fi
 echo "Seeding bootstrap secrets..."; kubectl create secret generic aerial-bootstrap-secrets --from-literal=DISCORD_BOT_TOKEN="$DISCORD_BOT_TOKEN" --from-literal=GITHUB_PAT="$GITHUB_PAT" --dry-run=client -o yaml | kubectl apply -f -
 echo "Bootstrapping Flux CD on $GITHUB_OWNER/$AERIAL_CONFIG_REPO..."; GITHUB_TOKEN="$GITHUB_PAT" flux bootstrap github --owner="$GITHUB_OWNER" --repository="$AERIAL_CONFIG_REPO" --branch=main --path=clusters/default --personal
-echo "Waiting for eri-restate deployment to be created..."; deadline=$(( $(date +%s) + AERIAL_POD_CREATE_TIMEOUT_SECONDS ))
-while ! kubectl get deployment/eri-restate >/dev/null 2>&1; do [ "$(date +%s)" -ge "$deadline" ] && { echo "ERROR: Timed out after ${AERIAL_POD_CREATE_TIMEOUT_SECONDS}s waiting for eri-restate deployment to be created by Flux" >&2; exit 1; }; sleep 5; done
-echo "Waiting for eri-restate deployment rollout..."; kubectl rollout status deployment/eri-restate --timeout="$AERIAL_WAIT_TIMEOUT"
-pod_name=$(kubectl get pod -l app.kubernetes.io/name=eri-restate --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.metadata.name}{" "}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null | awk '$2 == "True" {print $1; exit}')
-[ -n "$pod_name" ] || { echo "ERROR: No Ready eri-restate pod found after rollout" >&2; exit 1; }
+echo "Waiting for eri-restate RestateDeployment to be created..."; deadline=$(( $(date +%s) + AERIAL_POD_CREATE_TIMEOUT_SECONDS ))
+while ! kubectl get restatedeployment/eri-restate >/dev/null 2>&1; do [ "$(date +%s)" -ge "$deadline" ] && { echo "ERROR: Timed out after ${AERIAL_POD_CREATE_TIMEOUT_SECONDS}s waiting for eri-restate RestateDeployment to be created by Flux" >&2; exit 1; }; sleep 5; done
+echo "Waiting for eri-restate RestateDeployment to become ready..."; kubectl wait --for=condition=Ready restatedeployment/eri-restate --timeout="$AERIAL_WAIT_TIMEOUT"
+pod_name=$(kubectl get pod -l app.kubernetes.io/name=eri-restate --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.metadata.deletionTimestamp}{"|"}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null | awk -F'|' '$2 == "" && $3 == "True" {print $1; exit}')
+[ -n "$pod_name" ] || { echo "ERROR: No Ready eri-restate pod found after RestateDeployment became ready" >&2; exit 1; }
 if (: </dev/tty) 2>/dev/null; then kubectl exec -it "$pod_name" -c eri-restate -- agy </dev/tty
 else echo "To authenticate your execution engine (agy), run:"; echo "kubectl exec -it $pod_name -c eri-restate -- agy"; fi
