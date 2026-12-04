@@ -64,7 +64,26 @@ func TestRun_ErrorPaths(t *testing.T) {
 	require.Error(t, err, "defaultClientFactory invalid config")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	require.Equal(t, 0, runMain(ctx, []string{"--listen=127.0.0.1:0"}, okFactory, logger), "runMain canceled code")
+	var gotCfg kube.JobTemplateConfig
+	captureFactory := func(cfg kube.JobTemplateConfig, l *slog.Logger) (kube.JobClient, error) {
+		gotCfg = cfg
+		return kube.NewK8sClient(fake.NewClientset(), cfg, l), nil
+	}
+	require.Equal(t, 0, runMain(ctx, []string{
+		"--listen=127.0.0.1:0",
+		"--runner-image=",
+		"--runner-image-agy=ghcr.io/azylman/aerial-eval-runner-agy:latest",
+		"--runner-image-claude=ghcr.io/azylman/aerial-eval-runner-claude:latest",
+		"--runner-image-codex=ghcr.io/azylman/aerial-eval-runner-codex:latest",
+		"--runner-image-muse=ghcr.io/azylman/aerial-eval-runner-muse:latest",
+	}, captureFactory, logger), "runMain with per-engine flags")
+	require.Empty(t, gotCfg.RunnerImage, "RunnerImage should be empty when cleared via flag")
+	require.Equal(t, map[string]string{
+		"agy":    "ghcr.io/azylman/aerial-eval-runner-agy:latest",
+		"claude": "ghcr.io/azylman/aerial-eval-runner-claude:latest",
+		"codex":  "ghcr.io/azylman/aerial-eval-runner-codex:latest",
+		"muse":   "ghcr.io/azylman/aerial-eval-runner-muse:latest",
+	}, gotCfg.RunnerImages, "RunnerImages should map each engine to its flag value")
 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")

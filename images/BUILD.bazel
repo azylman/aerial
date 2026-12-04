@@ -316,6 +316,36 @@ aerial_go_image(
     workdir = "/app",
 )
 
+[
+    aerial_go_image(
+        name = "eri-restate-" + variant,
+        base = "@eri_restate_" + variant.replace("-", "_") + "_base",
+        bin_path = "/app/eri-restate",
+        binary = "//services/eri-restate/cmd/eri-restate:eri-restate",
+        exposed_ports = [
+            "4028/tcp",
+            "9080/tcp",
+        ],
+        extra_tars = [
+            ":eri_restate_aux_bins_layer",
+            ":eri_restate_scripts_layer",
+            ":eri_restate_community_skills_layer",
+        ],
+        user = "1000:1000",
+        workdir = "/app",
+    )
+    for variant in [
+        "agy",
+        "claude",
+        "codex",
+        "muse",
+        "agy-rust",
+        "claude-rust",
+        "codex-rust",
+        "muse-rust",
+    ]
+]
+
 # eval-runner
 pkg_tar(
     name = "eval_runner_bins_layer",
@@ -353,6 +383,34 @@ oci_push(
     image = ":eval-runner",
     repository = "ghcr.io/azylman/aerial-eval-runner",
 )
+
+[
+    [
+        oci_image(
+            name = "eval-runner-" + engine,
+            base = ":eri-restate-" + engine,
+            tars = [":eval_runner_bins_layer"],
+            user = "1000:1000",
+            workdir = "/workspace",
+        ),
+        oci_load(
+            name = "load_eval-runner-" + engine,
+            image = ":eval-runner-" + engine,
+            repo_tags = ["ghcr.io/azylman/aerial-eval-runner-" + engine + ":local"],
+        ),
+        oci_push(
+            name = "push_eval-runner-" + engine,
+            image = ":eval-runner-" + engine,
+            repository = "ghcr.io/azylman/aerial-eval-runner-" + engine,
+        ),
+    ]
+    for engine in [
+        "agy",
+        "claude",
+        "codex",
+        "muse",
+    ]
+]
 
 # github-runner
 pkg_tar(
@@ -515,8 +573,20 @@ multirun(
         ":push_egress-proxy",
         ":push_eri",
         ":push_eri-restate",
+        ":push_eri-restate-agy",
+        ":push_eri-restate-agy-rust",
+        ":push_eri-restate-claude",
+        ":push_eri-restate-claude-rust",
+        ":push_eri-restate-codex",
+        ":push_eri-restate-codex-rust",
+        ":push_eri-restate-muse",
+        ":push_eri-restate-muse-rust",
         ":push_eval-launcher",
         ":push_eval-runner",
+        ":push_eval-runner-agy",
+        ":push_eval-runner-claude",
+        ":push_eval-runner-codex",
+        ":push_eval-runner-muse",
         ":push_github-runner",
         ":push_haro",
         ":push_infisical-mcp",
@@ -545,8 +615,20 @@ multirun(
         ":load_egress-proxy",
         ":load_eri",
         ":load_eri-restate",
+        ":load_eri-restate-agy",
+        ":load_eri-restate-agy-rust",
+        ":load_eri-restate-claude",
+        ":load_eri-restate-claude-rust",
+        ":load_eri-restate-codex",
+        ":load_eri-restate-codex-rust",
+        ":load_eri-restate-muse",
+        ":load_eri-restate-muse-rust",
         ":load_eval-launcher",
         ":load_eval-runner",
+        ":load_eval-runner-agy",
+        ":load_eval-runner-claude",
+        ":load_eval-runner-codex",
+        ":load_eval-runner-muse",
         ":load_github-runner",
         ":load_haro",
         ":load_infisical-mcp",

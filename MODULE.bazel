@@ -76,6 +76,54 @@ oci.pull(
     platforms = ["linux/amd64"],
 )
 oci.pull(
+    name = "eri_restate_agy_base",
+    digest = "sha256:b9617361bb83d706c0ac56d50f6276ee28806691cbe19e84f6026f358e2ad1bc",
+    image = "ghcr.io/azylman/aerial-eri-restate-agy-base",
+    platforms = ["linux/amd64"],
+)
+oci.pull(
+    name = "eri_restate_claude_base",
+    digest = "sha256:3db3b97d36a7dfba30cff6ba801b37396d0f376dd6eddd6b0a0b37773fa53e52",
+    image = "ghcr.io/azylman/aerial-eri-restate-claude-base",
+    platforms = ["linux/amd64"],
+)
+oci.pull(
+    name = "eri_restate_codex_base",
+    digest = "sha256:bf2673a4e843d3efddbe69270261ca8916fcf07d6af725d8892f3f54a88b4100",
+    image = "ghcr.io/azylman/aerial-eri-restate-codex-base",
+    platforms = ["linux/amd64"],
+)
+oci.pull(
+    name = "eri_restate_muse_base",
+    digest = "sha256:f3680af4829da00957bc01604f41d160aff10b192f1ce3405e8c4da277e44a25",
+    image = "ghcr.io/azylman/aerial-eri-restate-muse-base",
+    platforms = ["linux/amd64"],
+)
+oci.pull(
+    name = "eri_restate_agy_rust_base",
+    digest = "sha256:e2e37a565c8f65df102afac6f9038703d2ddec99331a7eb3df96b1107ae43825",
+    image = "ghcr.io/azylman/aerial-eri-restate-agy-rust-base",
+    platforms = ["linux/amd64"],
+)
+oci.pull(
+    name = "eri_restate_claude_rust_base",
+    digest = "sha256:ae3f6325516e17693abb9174b7a1de86e519d53f08061d95706621210fe5ad25",
+    image = "ghcr.io/azylman/aerial-eri-restate-claude-rust-base",
+    platforms = ["linux/amd64"],
+)
+oci.pull(
+    name = "eri_restate_codex_rust_base",
+    digest = "sha256:6bc54cf3d5d21c2ddc36802137ea5bc5a4f075e9d0c30dd30e79702556496701",
+    image = "ghcr.io/azylman/aerial-eri-restate-codex-rust-base",
+    platforms = ["linux/amd64"],
+)
+oci.pull(
+    name = "eri_restate_muse_rust_base",
+    digest = "sha256:0b8b03952d6ba79a2a46d5871de676356eeab94269c6675bc46c09565b87cfa6",
+    image = "ghcr.io/azylman/aerial-eri-restate-muse-rust-base",
+    platforms = ["linux/amd64"],
+)
+oci.pull(
     name = "github_runner_base",
     digest = "sha256:fbf06579929e189fc001353c314135116b33c54207477899fb2ba024a3539f36",
     image = "ghcr.io/azylman/aerial-github-runner-base",
@@ -101,8 +149,24 @@ use_repo(
     "discord_mcp_base_linux_amd64",
     "distroless_static",
     "distroless_static_linux_amd64",
+    "eri_restate_agy_base",
+    "eri_restate_agy_base_linux_amd64",
+    "eri_restate_agy_rust_base",
+    "eri_restate_agy_rust_base_linux_amd64",
     "eri_restate_base",
     "eri_restate_base_linux_amd64",
+    "eri_restate_claude_base",
+    "eri_restate_claude_base_linux_amd64",
+    "eri_restate_claude_rust_base",
+    "eri_restate_claude_rust_base_linux_amd64",
+    "eri_restate_codex_base",
+    "eri_restate_codex_base_linux_amd64",
+    "eri_restate_codex_rust_base",
+    "eri_restate_codex_rust_base_linux_amd64",
+    "eri_restate_muse_base",
+    "eri_restate_muse_base_linux_amd64",
+    "eri_restate_muse_rust_base",
+    "eri_restate_muse_rust_base_linux_amd64",
     "github_runner_base",
     "github_runner_base_linux_amd64",
     "infisical_mcp_base",

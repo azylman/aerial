@@ -51,7 +51,11 @@ func run(ctx context.Context, args []string, factory clientFactory, logger *slog
 
 	listen := fs.String("listen", ":8080", "HTTP listen address")
 	namespace := fs.String("namespace", "aerial", "Kubernetes namespace for eval Jobs")
-	runnerImage := fs.String("runner-image", "ghcr.io/azylman/aerial-eval-runner:latest", "Prebuilt eval-runner OCI image")
+	runnerImage := fs.String("runner-image", "ghcr.io/azylman/aerial-eval-runner:latest", "Fallback prebuilt eval-runner OCI image")
+	runnerImageAgy := fs.String("runner-image-agy", "", "Prebuilt eval-runner OCI image for agy engine")
+	runnerImageClaude := fs.String("runner-image-claude", "", "Prebuilt eval-runner OCI image for claude engine")
+	runnerImageCodex := fs.String("runner-image-codex", "", "Prebuilt eval-runner OCI image for codex engine")
+	runnerImageMuse := fs.String("runner-image-muse", "", "Prebuilt eval-runner OCI image for muse engine")
 	aerialRepoURL := fs.String("aerial-repo-url", "https://github.com/azylman/aerial.git", "Aerial git repository URL")
 	artifactsHostPath := fs.String("artifacts-host-path", "/var/lib/aerial/brain-data/eval-artifacts", "Host path for eval artifacts")
 	codexHostPath := fs.String("codex-host-path", "/var/lib/aerial/codex-auth", "Host path for codex auth directory")
@@ -62,9 +66,22 @@ func run(ctx context.Context, args []string, factory clientFactory, logger *slog
 		return oops.In(errDomain).Wrapf(err, "parse flags")
 	}
 
+	runnerImages := map[string]string{}
+	for engine, img := range map[string]string{
+		"agy":    *runnerImageAgy,
+		"claude": *runnerImageClaude,
+		"codex":  *runnerImageCodex,
+		"muse":   *runnerImageMuse,
+	} {
+		if img != "" {
+			runnerImages[engine] = img
+		}
+	}
+
 	cfg := kube.JobTemplateConfig{
 		Namespace:         *namespace,
 		RunnerImage:       *runnerImage,
+		RunnerImages:      runnerImages,
 		AerialRepoURL:     *aerialRepoURL,
 		ArtifactsHostPath: *artifactsHostPath,
 		CodexHostPath:     *codexHostPath,
