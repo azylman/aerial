@@ -644,10 +644,24 @@ func (f *Flow) applyCoalescedCIFailureState(ctx context.Context, chunkID, cleanH
 	return nil
 }
 
-func failedCheckKeysForHead(chunk model.VanadisChunk, cleanHead string) map[string]struct{} {
+const steeredCheckKeyPrefix = "_steered:"
+
+func dispatchedCheckKeysForHead(chunk model.VanadisChunk, cleanHead string) map[string]struct{} {
 	if cleanHead != "" && chunk.HeadSHA != "" && !strings.EqualFold(strings.TrimSpace(chunk.HeadSHA), cleanHead) {
 		return nil
 	}
+	steered := make(map[string]struct{})
+	for name, state := range chunk.CIChecks {
+		trimmed := strings.TrimSpace(name)
+		if key, ok := strings.CutPrefix(trimmed, steeredCheckKeyPrefix); ok && key != "" && strings.EqualFold(strings.TrimSpace(state), "sent") {
+			steered[key] = struct{}{}
+		}
+	}
+	if len(steered) > 0 {
+		return steered
+	}
+	// Fallback for legacy/in-flight chunks that recorded failed checks before
+	// post-dispatch _steered:<key> tracking existed.
 	failed := make(map[string]struct{})
 	for name, state := range chunk.CIChecks {
 		trimmed := strings.TrimSpace(name)
@@ -662,6 +676,26 @@ func failedCheckKeysForHead(chunk model.VanadisChunk, cleanHead string) map[stri
 		}
 	}
 	return failed
+}
+
+func (f *Flow) recordDispatchedCheckKeys(ctx context.Context, chunkID, cleanHead string, checkNames []string) {
+	if f.Store == nil {
+		return
+	}
+	seen := make(map[string]struct{}, len(checkNames))
+	for _, chkName := range checkNames {
+		key := prwire.CanonicalFailedCheckKey(chkName)
+		if key == "" {
+			continue
+		}
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		if err := f.Store.RecordPRCheckStatus(ctx, chunkID, cleanHead, steeredCheckKeyPrefix+key, "sent"); err != nil {
+			slog.WarnContext(ctx, "[vanadis-restate] record steered check key warning", "chunk_id", chunkID, "check", key, "error", err)
+		}
+	}
 }
 
 func newFailedCheckNames(res executor.CIFailureResolution, ev prwire.PRLifecycleEvent, priorFailed map[string]struct{}) []string {
@@ -716,6 +750,7 @@ func (f *Flow) handleAdditionalCIFailureOnRemediatedHead(
 	if err := f.DispatchChunkRemediationForChunk(ctx, bld, chunk, dispatchID, steerPrompt, false); err != nil && !errors.Is(err, eriwire.ErrDispatchActive) {
 		return err
 	}
+	f.recordDispatchedCheckKeys(ctx, chunkID, cleanHead, newChecks)
 	f.syncBuildWidget(ctx, buildID, banner+" — remediation in progress")
 	return nil
 }
@@ -728,7 +763,7 @@ func (f *Flow) snapshotPriorFailedChecks(ctx context.Context, buildID, chunkID, 
 	if err != nil {
 		return nil
 	}
-	return failedCheckKeysForHead(preChunk, cleanHead)
+	return dispatchedCheckKeysForHead(preChunk, cleanHead)
 }
 
 func (f *Flow) dispatchInitialCIRemediation(
@@ -754,6 +789,11 @@ func (f *Flow) dispatchInitialCIRemediation(
 		}
 		return err
 	}
+	initialChecks := res.FailedChecks
+	if len(initialChecks) == 0 && !executor.IsWorkflowRunFailure(ev.CheckURL, ev.Details) && strings.TrimSpace(ev.CheckName) != "" {
+		initialChecks = []string{ev.CheckName}
+	}
+	f.recordDispatchedCheckKeys(ctx, chunkID, cleanHead, initialChecks)
 	if f.Store != nil {
 		if _, err := f.Store.IncrementChunkCIFailCount(ctx, chunkID, banner, cleanHead); err != nil {
 			return err

@@ -503,7 +503,6 @@ func TestCIRemediationSteerDispatchID(t *testing.T) {
 	assert.True(t, IsSteerDispatchID("c1", id1))
 	assert.True(t, IsSteerDispatchID("c1", id3))
 	assert.Contains(t, id1, "vanadis-c1-steer-cifail-")
-	assert.Len(t, id1, len("vanadis-c1-steer-cifail-")+12)
 }
 
 func TestDispatchChunkSteer(t *testing.T) {

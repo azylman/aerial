@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -220,7 +221,13 @@ func assertRemediationStoreResult(t *testing.T, spy *checkStatusSpyStore, tc prC
 	t.Helper()
 	assert.Equal(t, tc.wantBanners, spy.banners)
 	if tc.wantChecks != nil {
-		assert.ElementsMatch(t, tc.wantChecks, spy.calls)
+		var checkCalls []string
+		for _, call := range spy.calls {
+			if !strings.Contains(call, ":_steered:") {
+				checkCalls = append(checkCalls, call)
+			}
+		}
+		assert.ElementsMatch(t, tc.wantChecks, checkCalls)
 	}
 	wantFailCalls := 0
 	if tc.wantDispatchID != "" && tc.dispatchErr == nil && !tc.noFailCountIncrement {
@@ -278,6 +285,65 @@ func TestFlow_HandlePREventType_CIFailedRemediation(t *testing.T) {
 			assertRemediationEriResult(t, eri, tc)
 		})
 	}
+}
+
+func TestFlow_HandleCIFailureEvent_SteerRetryAfterTransientDispatchError(t *testing.T) {
+	t.Parallel()
+	spy := &checkStatusSpyStore{}
+	spy.chunks = newSpyChunk(nil, 0)
+	eri := &eritest.Client{SimulateActive: true}
+	exec := newLifecycleExecutor(t, eri, nil, 0, "")
+	f := NewFlow(spy, exec)
+	ctx := context.Background()
+
+	// First check fails and starts initial remediation.
+	require.NoError(t, f.HandlePREventType(ctx, "b1", "c1", "ci_failed", ciFailEv("lint", "abcdef1234")))
+	require.NotNil(t, eri.LastDispatch)
+	assert.Equal(t, "vanadis-c1-cifail-abcdef1234-1", eri.LastDispatch.ID)
+
+	// Second distinct check fails on the same SHA, but steer dispatch fails transiently.
+	eri.LastDispatch = nil
+	eri.DispatchErr = errors.New("transient eri error")
+	err := f.HandlePREventType(ctx, "b1", "c1", "ci_failed", ciFailEv("test", "abcdef1234"))
+	require.Error(t, err)
+
+	// Redelivery of the second check must still dispatch the steer.
+	eri.LastDispatch = nil
+	eri.DispatchErr = nil
+	require.NoError(t, f.HandlePREventType(ctx, "b1", "c1", "ci_failed", ciFailEv("test", "abcdef1234")))
+	require.NotNil(t, eri.LastDispatch)
+	assert.Equal(t, executor.CIRemediationSteerDispatchID("c1", "abcdef1234", "test"), eri.LastDispatch.ID)
+	assert.False(t, eri.LastDispatch.SkipIfActive)
+	assert.Len(t, spy.failCountCalls, 1)
+}
+
+func TestDispatchedCheckKeysForHeadAndRecord(t *testing.T) {
+	t.Parallel()
+	// Mismatched head SHA returns nil.
+	assert.Nil(t, dispatchedCheckKeysForHead(model.VanadisChunk{
+		HeadSHA:  "old-sha",
+		CIChecks: map[string]string{"_steered:lint": "sent", "lint": "failed"},
+	}, "new-sha"))
+
+	// _steered keys take precedence over raw failed keys.
+	got := dispatchedCheckKeysForHead(model.VanadisChunk{
+		HeadSHA:  "abc",
+		CIChecks: map[string]string{"_steered:lint": "sent", "test": "failed"},
+	}, "abc")
+	assert.Equal(t, map[string]struct{}{"lint": {}}, got)
+
+	// Legacy chunk without _steered keys falls back to non-internal failed keys.
+	legacy := dispatchedCheckKeysForHead(model.VanadisChunk{
+		HeadSHA:  "abc",
+		CIChecks: map[string]string{"_meta": "failed", "pass": "passed", "RoboRev Code Review": "failed"},
+	}, "abc")
+	assert.Equal(t, map[string]struct{}{"roborev": {}}, legacy)
+
+	// recordDispatchedCheckKeys handles nil store, deduplication, blank names, and store errors.
+	NewFlow(nil, nil).recordDispatchedCheckKeys(context.Background(), "c1", "abc", []string{"lint"})
+	spy := &checkStatusSpyStore{err: errLifecycleDB}
+	NewFlow(spy, nil).recordDispatchedCheckKeys(context.Background(), "c1", "abc", []string{"", "lint", "lint"})
+	assert.Equal(t, []string{"c1:abc:_steered:lint:sent"}, spy.calls)
 }
 
 type prCIFailRemediationErrorCase struct {
@@ -464,7 +530,13 @@ func assertCapReachedStore(t *testing.T, spy *checkStatusSpyStore, tc prCIFailCa
 	assert.Equal(t, tc.wantFailed, spy.failed)
 	assert.Equal(t, tc.wantBanners, spy.banners)
 	if tc.wantChecks != nil {
-		assert.ElementsMatch(t, tc.wantChecks, spy.calls)
+		var checkCalls []string
+		for _, call := range spy.calls {
+			if !strings.Contains(call, ":_steered:") {
+				checkCalls = append(checkCalls, call)
+			}
+		}
+		assert.ElementsMatch(t, tc.wantChecks, checkCalls)
 	}
 	assert.Len(t, spy.failCountCalls, tc.wantFailCalls)
 	if tc.wantCIFailCount != 0 {
