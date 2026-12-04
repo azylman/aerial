@@ -241,6 +241,7 @@ func TestActiveTurnRegistry_NilAndEmptyGuards(t *testing.T) {
 	assert.False(t, ok, "nil SoleDaemonInTarget()")
 
 	r := NewActiveTurnRegistry()
+	r.Set(ActiveTurn{DaemonID: "d-empty-target", TurnID: "turn-1"}, trace.SpanContext{})
 	_, ok = r.SoleDaemonInTarget("")
 	assert.False(t, ok, "empty SoleDaemonInTarget()")
 }
