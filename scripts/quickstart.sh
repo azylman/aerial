@@ -49,26 +49,28 @@ if [ "$repo_status" = "404" ]; then
   echo "Repository $GITHUB_OWNER/$AERIAL_CONFIG_REPO initialized successfully."
 elif [ "$repo_status" = "200" ]; then echo "Repository $GITHUB_OWNER/$AERIAL_CONFIG_REPO exists."
 else echo "ERROR: Unexpected HTTP status ${repo_status:-failed} checking https://api.github.com/repos/$GITHUB_OWNER/$AERIAL_CONFIG_REPO" >&2; exit 1; fi
-vanadis_url="https://api.github.com/repos/$GITHUB_OWNER/$AERIAL_CONFIG_REPO/contents/services/vanadis/vanadis.yaml"
-vanadis_raw=$(curl -sS -w "\n%{http_code}" -H "Authorization: token $GITHUB_PAT" -H "Accept: application/vnd.github+json" "$vanadis_url" 2>/dev/null || true)
-vanadis_code=$(printf '%s\n' "$vanadis_raw" | tail -n1)
-if [ "$vanadis_code" = "200" ]; then
-  vanadis_json=$(printf '%s\n' "$vanadis_raw" | sed '$d')
-  vanadis_sha=$(printf '%s' "$vanadis_json" | sed -n 's/.*"sha"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
-  vanadis_content=$(printf '%s' "$vanadis_json" | tr -d '\n\r' | sed -n 's/.*"content"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed 's/\\n//g' | base64 -d 2>/dev/null || true)
-  [ -n "$vanadis_sha" ] && [ -n "$vanadis_content" ] || { echo "ERROR: Failed to decode services/vanadis/vanadis.yaml from $GITHUB_OWNER/$AERIAL_CONFIG_REPO" >&2; exit 1; }
-  if printf '%s' "$vanadis_content" | grep -q 'your-github-username'; then
-    vanadis_updated=$(printf '%s\n' "$vanadis_content" | sed "s/your-github-username/$GITHUB_OWNER/g")
-    if ! printf '%s\n' "$vanadis_updated" | grep -q 'github_credential:'; then
-      if printf '%s\n' "$vanadis_updated" | grep -q '^[[:space:]]*vanadis_restate:'; then vanadis_updated=$(printf '%s\n' "$vanadis_updated" | awk '/^[[:space:]]*vanadis_restate:/{print; match($0, /^[[:space:]]*/); indent=substr($0, 1, RLENGTH) "  "; print indent "github_credential: pat"; next}1')
-      else vanadis_updated=$(printf '%s\nvanadis_restate:\n  github_credential: pat\n' "$vanadis_updated"); fi
-    fi
-    vanadis_updated_b64=$(printf '%s\n' "$vanadis_updated" | base64 | tr -d '\n\r')
-    curl -fsS -X PUT -H "Authorization: token $GITHUB_PAT" -H "Accept: application/vnd.github+json" "$vanadis_url" -d "{\"message\":\"chore: configure vanadis github_owner\",\"content\":\"$vanadis_updated_b64\",\"sha\":\"$vanadis_sha\",\"branch\":\"main\"}" >/dev/null
+gh_get() {
+  local url="https://api.github.com/repos/$GITHUB_OWNER/$AERIAL_CONFIG_REPO/contents/$1" raw code json
+  raw=$(curl -sS -w "\n%{http_code}" -H "Authorization: token $GITHUB_PAT" -H "Accept: application/vnd.github+json" "$url" 2>/dev/null || true)
+  code=$(printf '%s\n' "$raw" | tail -n1); [ "$code" = "404" ] && return 1
+  [ "$code" = "200" ] || { echo "ERROR: Unexpected HTTP status ${code:-failed} fetching $url" >&2; exit 1; }
+  json=$(printf '%s\n' "$raw" | sed '$d'); gh_sha=$(printf '%s' "$json" | sed -n 's/.*"sha"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+  gh_content=$(printf '%s' "$json" | tr -d '\n\r' | sed -n 's/.*"content"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed 's/\\n//g' | base64 -d 2>/dev/null || true)
+  [ -n "$gh_sha" ] && [ -n "$gh_content" ] || { echo "ERROR: Failed to decode $1 from $GITHUB_OWNER/$AERIAL_CONFIG_REPO" >&2; exit 1; }
+}
+gh_put() { local b64; b64=$(printf '%s\n' "$3" | base64 | tr -d '\n\r'); curl -fsS -X PUT -H "Authorization: token $GITHUB_PAT" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_OWNER/$AERIAL_CONFIG_REPO/contents/$1" -d "{\"message\":\"$2\",\"content\":\"$b64\",\"sha\":\"$gh_sha\",\"branch\":\"main\"}" >/dev/null; }
+if gh_get "services/vanadis/vanadis.yaml" && printf '%s' "$gh_content" | grep -q 'your-github-username'; then
+  vanadis_updated=$(printf '%s\n' "$gh_content" | sed "s/your-github-username/$GITHUB_OWNER/g")
+  if ! printf '%s\n' "$vanadis_updated" | grep -q 'github_credential:'; then
+    if printf '%s\n' "$vanadis_updated" | grep -q '^[[:space:]]*vanadis_restate:'; then vanadis_updated=$(printf '%s\n' "$vanadis_updated" | awk '/^[[:space:]]*vanadis_restate:/{print; match($0, /^[[:space:]]*/); indent=substr($0, 1, RLENGTH) "  "; print indent "github_credential: pat"; next}1')
+    else vanadis_updated=$(printf '%s\nvanadis_restate:\n  github_credential: pat\n' "$vanadis_updated"); fi
   fi
-elif [ "$vanadis_code" != "404" ]; then echo "ERROR: Unexpected HTTP status ${vanadis_code:-failed} fetching $vanadis_url" >&2; exit 1; fi
+  gh_put "services/vanadis/vanadis.yaml" "chore: configure vanadis github_owner" "$vanadis_updated"
+fi
+if gh_get "k8s/cluster-overrides.yaml" && printf '%s' "$gh_content" | grep -q 'your-github-username'; then
+  gh_put "k8s/cluster-overrides.yaml" "chore: configure cluster-overrides config repo URL" "$(printf '%s\n' "$gh_content" | sed "s|https://github.com/your-github-username/aerial-config\.git|https://github.com/$GITHUB_OWNER/$AERIAL_CONFIG_REPO.git|g; s|your-github-username|$GITHUB_OWNER|g")"
+fi
 ensure_kubeconfig_readable() { if [ "$(id -u)" -ne 0 ] && [ -e "$KUBECONFIG" ] && [ ! -r "$KUBECONFIG" ] && command -v sudo >/dev/null 2>&1; then sudo chown "$(id -u):$(id -g)" "$KUBECONFIG"; fi; }
-
 if ! command -v k3s >/dev/null 2>&1; then
   echo "k3s not found. Installing single-node k3s..."; mkdir -p "$(dirname "$KUBECONFIG")"
   kubelet_conf_dir="/var/lib/rancher/k3s/agent/etc/kubelet.conf.d"; kubelet_conf=$'apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\nserializeImagePulls: false\nmaxParallelImagePulls: 5\n'
@@ -86,15 +88,12 @@ if ! command -v flux >/dev/null 2>&1; then
 fi
 echo "Pre-creating hostPath directories..."
 if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then sudo install -d -o 1000 -g 1000 -m 0755 /var/lib/aerial/brain-data /var/lib/aerial/ci-cache /var/lib/aerial/codex-auth; else install -d -o 1000 -g 1000 -m 0755 /var/lib/aerial/brain-data /var/lib/aerial/ci-cache /var/lib/aerial/codex-auth; fi
-echo "Seeding bootstrap secrets..."
-kubectl create secret generic aerial-bootstrap-secrets --from-literal=DISCORD_BOT_TOKEN="$DISCORD_BOT_TOKEN" --from-literal=GITHUB_PAT="$GITHUB_PAT" --dry-run=client -o yaml | kubectl apply -f -
-echo "Bootstrapping Flux CD on $GITHUB_OWNER/$AERIAL_CONFIG_REPO..."
-GITHUB_TOKEN="$GITHUB_PAT" flux bootstrap github --owner="$GITHUB_OWNER" --repository="$AERIAL_CONFIG_REPO" --branch=main --path=clusters/default --personal
-echo "Waiting for eri-restate pod to be created..."; pod_name=""
-deadline=$(( $(date +%s) + AERIAL_POD_CREATE_TIMEOUT_SECONDS ))
-while :; do pod_name=$(kubectl get pod -l app.kubernetes.io/name=eri-restate -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true); [ -n "$pod_name" ] || [ "$(date +%s)" -ge "$deadline" ] && break; sleep 5; done
-[ -n "$pod_name" ] || { echo "ERROR: Timed out after ${AERIAL_POD_CREATE_TIMEOUT_SECONDS}s waiting for eri-restate pod to be created by Flux" >&2; exit 1; }
-echo "Waiting for eri-restate pod ($pod_name) to become ready..."
-kubectl wait --for=condition=Ready "pod/$pod_name" --timeout="$AERIAL_WAIT_TIMEOUT"
+echo "Seeding bootstrap secrets..."; kubectl create secret generic aerial-bootstrap-secrets --from-literal=DISCORD_BOT_TOKEN="$DISCORD_BOT_TOKEN" --from-literal=GITHUB_PAT="$GITHUB_PAT" --dry-run=client -o yaml | kubectl apply -f -
+echo "Bootstrapping Flux CD on $GITHUB_OWNER/$AERIAL_CONFIG_REPO..."; GITHUB_TOKEN="$GITHUB_PAT" flux bootstrap github --owner="$GITHUB_OWNER" --repository="$AERIAL_CONFIG_REPO" --branch=main --path=clusters/default --personal
+echo "Waiting for eri-restate RestateDeployment to be created..."; deadline=$(( $(date +%s) + AERIAL_POD_CREATE_TIMEOUT_SECONDS ))
+while ! kubectl get restatedeployment/eri-restate >/dev/null 2>&1; do [ "$(date +%s)" -ge "$deadline" ] && { echo "ERROR: Timed out after ${AERIAL_POD_CREATE_TIMEOUT_SECONDS}s waiting for eri-restate RestateDeployment to be created by Flux" >&2; exit 1; }; sleep 5; done
+echo "Waiting for eri-restate RestateDeployment to become ready..."; kubectl wait --for=condition=Ready restatedeployment/eri-restate --timeout="$AERIAL_WAIT_TIMEOUT"
+pod_name=$(kubectl get pod -l app.kubernetes.io/name=eri-restate --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.metadata.deletionTimestamp}{"|"}{range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null | awk -F'|' '$2 == "" && $3 == "True" {print $1; exit}')
+[ -n "$pod_name" ] || { echo "ERROR: No Ready eri-restate pod found after RestateDeployment became ready" >&2; exit 1; }
 if (: </dev/tty) 2>/dev/null; then kubectl exec -it "$pod_name" -c eri-restate -- agy </dev/tty
 else echo "To authenticate your execution engine (agy), run:"; echo "kubectl exec -it $pod_name -c eri-restate -- agy"; fi
