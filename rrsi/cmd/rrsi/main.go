@@ -250,11 +250,21 @@ func runProposeWith(args []string, stdin io.Reader, stdout, stderr io.Writer, ne
 	repoURL := fs.String("repo-url", "", "Git repository URL to clone (defaults to aerial)")
 	baseRef := fs.String("base-ref", "main", "Base branch or ref to branch candidate from")
 	maxAdded := fs.Int("max-added-lines", 0, "Optional maximum number of added lines in candidate diff")
-	forbiddenCSV := fs.String("forbidden", "", "Optional comma-separated forbidden tokens")
+	domainsDir := fs.String("domains-dir", "", "Path to aerial-rrsi-domains repository root")
+	domain := fs.String("domain", "", "Optional domain (<skill>/<domain>) within domains-dir")
+	forbiddenFile := fs.String("forbidden-file", "", "Optional path to newline-delimited forbidden tokens file")
+	forbiddenCSV := fs.String("forbidden", "", "Optional comma-separated extra forbidden tokens")
 
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+
+	forbidden, err := rrsi.LoadForbiddenTokens(*domainsDir, *domain, *forbiddenFile)
+	if err != nil {
+		writeErrf(stderr, "propose: %v\n", err)
+		return 2
+	}
+	forbidden = append(forbidden, splitCSV(*forbiddenCSV)...)
 
 	raw, err := io.ReadAll(stdin)
 	if err != nil {
@@ -274,7 +284,7 @@ func runProposeWith(args []string, stdin io.Reader, stdout, stderr io.Writer, ne
 		Engine:          *engine,
 		Model:           *model,
 		MaxAddedLines:   *maxAdded,
-		ForbiddenTokens: splitCSV(*forbiddenCSV),
+		ForbiddenTokens: forbidden,
 	})
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

@@ -12,14 +12,14 @@ This skill defines the standard operating procedure for running multi-round agen
 
 ## 1. Vanadis Action-Build Pattern (Default for Multi-Round Sweeps)
 
-Multi-round `eval-evolve` sweeps **MUST** be dispatched as a chained `vanadis` MCP `create_build` using `mode: "action"`, `effort: "low"`, and sequential `depends_on` edges (`round-1` -> `round-2` -> ... -> `round-N`).
+Multi-round `rrsi` sweeps **MUST** be dispatched as a chained `vanadis` MCP `create_build` using `mode: "action"`, `effort: "low"`, and sequential `depends_on` edges (`round-1` -> `round-2` -> ... -> `round-N`).
 
 Why:
 - Each round executes in an isolated `DispatchSession` with a fresh 1-hour `print_timeout`, preventing inline turn timeouts and output truncation.
 - The primary Discord thread stays unblocked while rounds progress sequentially and report status on the Vanadis build card.
 - Failed rounds can be repaired and retried in place without re-running completed rounds.
 
-Inline execution in a Discord turn is only acceptable for quick read-only inspection (`eval-evolve frontier`, `eval-evolve summarize`) or at most a single round when explicitly requested.
+Inline execution in a Discord turn is only acceptable for quick read-only inspection (`rrsi frontier`, `rrsi summarize`) or at most a single round when explicitly requested.
 
 ### Chained `create_build` Chunk Template
 
@@ -28,31 +28,31 @@ Inline execution in a Discord turn is only acceptable for quick read-only inspec
   "title": "Evolve <skill-name> skill (rounds 1-3)",
   "repo": "<owner>/<repo>",
   "tier": 1,
-  "objective": "Run 3 sequential eval-evolve rounds for <skill-name> against fixed baseline artifacts and update the Pareto frontier ledger.",
+  "objective": "Run 3 sequential rrsi rounds for <skill-name> against fixed baseline artifacts and update the Pareto frontier ledger.",
   "chunks": [
     {
       "id": "round-1",
-      "title": "Run eval-evolve round 1",
+      "title": "Run rrsi round 1",
       "mode": "action",
       "effort": "low",
       "depends_on": [],
       "acceptance_criteria": [
-        "eval-evolve run-round exits 0 and writes /data/eval-artifacts/<suite>-r1-result.json",
-        "eval-evolve frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl succeeds and reflects round 1"
+        "rrsi run-round exits 0 and writes /data/eval-artifacts/<suite>-r1-result.json",
+        "rrsi frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl succeeds and reflects round 1"
       ],
-      "instructions": "Run round 1 with /usr/local/bin/eval-evolve run-round (-launcher-url http://eval-launcher.aerial.svc.cluster.local:8080 -artifacts-dir /data/eval-artifacts -baseline-dir /data/eval-artifacts/<suite>-baseline -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl -spec <relative-spec-path> -skill <skill-name> -run-prefix <suite>-r1 -proposer-cmd \"...\" -cleanup=true -timeout 1800; redirect stdout to /data/eval-artifacts/<suite>-r1-result.json and stderr to /data/eval-artifacts/<suite>-r1.stderr.log), then verify the ledger with /usr/local/bin/eval-evolve frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl and call complete_chunk with a concise summary."
+      "instructions": "Run round 1 with /usr/local/bin/rrsi run-round (-evaluator-url http://rrsi-evaluator.aerial.svc.cluster.local:8080 -artifacts-dir /data/eval-artifacts -baseline-dir /data/eval-artifacts/<suite>-baseline -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl -domain <skill>/<domain> -domains-dir /share/domains -skill <skill-name> -run-prefix <suite>-r1 -proposer-cmd \"...\" -cleanup=true -timeout 1800; redirect stdout to /data/eval-artifacts/<suite>-r1-result.json and stderr to /data/eval-artifacts/<suite>-r1.stderr.log), then verify the ledger with /usr/local/bin/rrsi frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl and call complete_chunk with a concise summary."
     },
     {
       "id": "round-2",
-      "title": "Run eval-evolve round 2",
+      "title": "Run rrsi round 2",
       "mode": "action",
       "effort": "low",
       "depends_on": ["round-1"],
       "acceptance_criteria": [
-        "eval-evolve run-round exits 0 and writes /data/eval-artifacts/<suite>-r2-result.json",
-        "eval-evolve frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl succeeds and reflects round 2"
+        "rrsi run-round exits 0 and writes /data/eval-artifacts/<suite>-r2-result.json",
+        "rrsi frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl succeeds and reflects round 2"
       ],
-      "instructions": "Run round 2 with /usr/local/bin/eval-evolve run-round using the same -launcher-url, -artifacts-dir, -baseline-dir, -ledger, -spec, -skill, -proposer-cmd, -cleanup=true, and -timeout 1800 flags with -run-prefix <suite>-r2 (redirect stdout to /data/eval-artifacts/<suite>-r2-result.json and stderr to /data/eval-artifacts/<suite>-r2.stderr.log), then verify the ledger with /usr/local/bin/eval-evolve frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl and call complete_chunk with a concise summary."
+      "instructions": "Run round 2 with /usr/local/bin/rrsi run-round using the same -evaluator-url, -artifacts-dir, -baseline-dir, -ledger, -spec, -skill, -proposer-cmd, -cleanup=true, and -timeout 1800 flags with -run-prefix <suite>-r2 (redirect stdout to /data/eval-artifacts/<suite>-r2-result.json and stderr to /data/eval-artifacts/<suite>-r2.stderr.log), then verify the ledger with /usr/local/bin/rrsi frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl and call complete_chunk with a concise summary."
     }
   ]
 }
@@ -60,10 +60,10 @@ Inline execution in a Discord turn is only acceptable for quick read-only inspec
 
 ---
 
-## 2. Exact `eval-evolve run-round` Contract
+## 2. Exact `rrsi run-round` Contract
 
-- **Binary**: `/usr/local/bin/eval-evolve`
-- **Launcher URL (`-launcher-url`, required)**: `http://eval-launcher.aerial.svc.cluster.local:8080`
+- **Binary**: `/usr/local/bin/rrsi`
+- **Launcher URL (`-evaluator-url`, required)**: `http://rrsi-evaluator.aerial.svc.cluster.local:8080`
 - **Artifacts root (`-artifacts-dir`)**: `/data/eval-artifacts`
 - **Ledger path (`-ledger`, required)**: `/data/eval-artifacts/<suite>-evolve-ledger.jsonl`
 - **Eval spec (`-spec`, required)**: Relative spec path under `evals/specs/` (e.g., `spec04/eval.yaml`)
@@ -82,10 +82,10 @@ ln -sfn /data/eval-artifacts/<suite>-base-treatment-* /data/eval-artifacts/<suit
 
 ### Cluster Egress Git Proxy for `-proposer-cmd`
 
-Always pass `-repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git` to `eval-evolve propose`:
+Always pass `-repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git` to `rrsi propose`:
 
 ```bash
--proposer-cmd "/usr/local/bin/eval-evolve propose -engine claude -repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git"
+-proposer-cmd "/usr/local/bin/rrsi propose -engine claude -repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git"
 ```
 
 **Why this is required**: Child CLI processes (`uid=1000`) have `GITHUB_PAT` scrubbed from their environment. Pushing candidate branches directly to `https://github.com/<owner>/<repo>.git` fails with `git push` exit status 128. Targeting the shared cluster egress Git proxy on `egress-proxy.default.svc.cluster.local:4029` injects ephemeral credentials server-side without exposing tokens to the child process.
@@ -93,24 +93,24 @@ Always pass `-repo-url http://egress-proxy.default.svc.cluster.local:4029/intern
 ### Standard Round Invocation & Verification
 
 ```bash
-/usr/local/bin/eval-evolve run-round \
-  -launcher-url http://eval-launcher.aerial.svc.cluster.local:8080 \
+/usr/local/bin/rrsi run-round \
+  -evaluator-url http://rrsi-evaluator.aerial.svc.cluster.local:8080 \
   -artifacts-dir /data/eval-artifacts \
   -baseline-dir /data/eval-artifacts/<suite>-baseline \
   -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl \
-  -spec <relative-spec-path> \
+  -domain <skill>/<domain> -domains-dir /share/domains \
   -skill <skill-name> \
   -run-prefix <suite>-r1 \
-  -proposer-cmd "/usr/local/bin/eval-evolve propose -engine claude -repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git" \
+  -proposer-cmd "/usr/local/bin/rrsi propose -engine claude -repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git" \
   -cleanup=true \
   -timeout 1800 \
   > /data/eval-artifacts/<suite>-r1-result.json \
   2> /data/eval-artifacts/<suite>-r1.stderr.log
 
-/usr/local/bin/eval-evolve frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl
+/usr/local/bin/rrsi frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl
 ```
 
-Always redirect stdout to `/data/eval-artifacts/<run-prefix>-result.json`, stderr to `/data/eval-artifacts/<run-prefix>.stderr.log`, pass `-cleanup=true` and `-timeout 1800`, and verify the updated Pareto frontier immediately afterward with `eval-evolve frontier -ledger <path>`.
+Always redirect stdout to `/data/eval-artifacts/<run-prefix>-result.json`, stderr to `/data/eval-artifacts/<run-prefix>.stderr.log`, pass `-cleanup=true` and `-timeout 1800`, and verify the updated Pareto frontier immediately afterward with `rrsi frontier -ledger <path>`.
 
 ---
 

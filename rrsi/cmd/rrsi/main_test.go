@@ -412,8 +412,9 @@ func TestRun_Propose(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	inJSON := `{"skill_name":"demo","spec":"evals/specs/demo.md","engines":["claude"]}`
 
+	forbFile := writeForbiddenFile(t)
 	code := runProposeWith(
-		[]string{"-engine", "agy", "-model", "gemini-2.5-pro", "-repo-url", "https://example.com/repo.git", "-base-ref", "develop", "-max-added-lines", "50", "-forbidden", "tokA,tokB"},
+		[]string{"-forbidden-file", forbFile, "-engine", "agy", "-model", "gemini-2.5-pro", "-repo-url", "https://example.com/repo.git", "-base-ref", "develop", "-max-added-lines", "50", "-forbidden", "tokA,tokB"},
 		strings.NewReader(inJSON),
 		&stdout,
 		&stderr,
@@ -431,7 +432,7 @@ func TestRun_Propose(t *testing.T) {
 		require.FailNowf(t, "test failed", "runProposeWith failed: code=%d stderr=%q", code, stderr.String())
 	}
 	if capturedCfg.Engine != "agy" || capturedCfg.Model != "gemini-2.5-pro" || capturedCfg.RepoURL != "https://example.com/repo.git" ||
-		capturedCfg.BaseRef != "develop" || capturedCfg.MaxAddedLines != 50 || len(capturedCfg.ForbiddenTokens) != 2 {
+		capturedCfg.BaseRef != "develop" || capturedCfg.MaxAddedLines != 50 || len(capturedCfg.ForbiddenTokens) < 2 {
 		require.FailNowf(t, "test failed", "unexpected ProposerConfig: %+v", capturedCfg)
 	}
 
@@ -443,17 +444,24 @@ func TestRun_Propose(t *testing.T) {
 		require.FailNowf(t, "test failed", "unexpected ProposalOutput: %+v", out)
 	}
 
+	// Missing denylist source fails closed with exit 2.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"propose"}, strings.NewReader(inJSON), &stdout, &stderr); code != 2 {
+		require.FailNowf(t, "test failed", "expected exit 2 when denylist missing, got %d", code)
+	}
+
 	// Invalid JSON on stdin.
 	stdout.Reset()
 	stderr.Reset()
-	if code := run([]string{"propose"}, strings.NewReader("{bad"), &stdout, &stderr); code != 1 {
+	if code := run([]string{"propose", "-forbidden-file", forbFile}, strings.NewReader("{bad"), &stdout, &stderr); code != 1 {
 		require.FailNowf(t, "test failed", "expected exit 1 for invalid json, got %d", code)
 	}
 
 	// Top-level run() error path with invalid skill name.
 	stdout.Reset()
 	stderr.Reset()
-	if code := run([]string{"propose"}, strings.NewReader(`{"skill_name":"../bad"}`), &stdout, &stderr); code != 1 {
+	if code := run([]string{"propose", "-forbidden-file", forbFile}, strings.NewReader(`{"skill_name":"../bad"}`), &stdout, &stderr); code != 1 {
 		require.FailNowf(t, "test failed", "expected exit 1 for invalid skill name, got %d", code)
 	}
 	if !strings.Contains(stderr.String(), "propose failed") {

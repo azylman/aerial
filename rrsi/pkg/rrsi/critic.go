@@ -69,7 +69,11 @@ func LoadForbiddenTokens(domainsDir, domain, forbiddenFile string) ([]string, er
 		}
 		tokens = append(tokens, loaded...)
 	}
-	return mergeForbiddenTokens(tokens), nil
+	merged := mergeForbiddenTokens(tokens)
+	if len(merged) == 0 {
+		return nil, oops.In(errDomain).New("forbidden token denylist is empty; configure critic_denylist or forbidden-file entries")
+	}
+	return merged, nil
 }
 
 func loadDomainDenylistTokens(domainsDir, domain string) ([]string, error) {

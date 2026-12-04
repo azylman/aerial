@@ -46,6 +46,18 @@ func TestLoadForbiddenTokens(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(badDir, "rrsi.json"), []byte(`{bad`), 0o644))
 	_, err = LoadForbiddenTokens(root, "system-design-resilience/bad", "")
 	require.ErrorContains(t, err, "parse domain manifest")
+
+	// Empty critic_denylist and comment-only forbidden file both fail closed.
+	emptyDir := filepath.Join(root, "domains", "system-design-resilience", "empty")
+	require.NoError(t, os.MkdirAll(emptyDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(emptyDir, "rrsi.json"), []byte(`{"schema_version":1}`), 0o644))
+	_, err = LoadForbiddenTokens(root, "system-design-resilience/empty", "")
+	require.ErrorContains(t, err, "forbidden token denylist is empty")
+
+	commentOnly := filepath.Join(t.TempDir(), "comments.txt")
+	require.NoError(t, os.WriteFile(commentOnly, []byte("# only comments\n\n"), 0o644))
+	_, err = LoadForbiddenTokens("", "", commentOnly)
+	require.ErrorContains(t, err, "forbidden token denylist is empty")
 }
 
 func TestValidateSkillDiff_Rules(t *testing.T) {
@@ -85,11 +97,24 @@ func TestValidateSkillDiff_Rules(t *testing.T) {
 	assert.Contains(t, rules, "scenario_id_leak")
 	assert.Contains(t, rules, "max_added_lines")
 
-	// Malformed hunk (unclosed) and unexpected line mid-hunk and bad diff header.
+	// Unexpected line mid-hunk and bad diff header.
 	badHunk := "diff --git bad\n--- /dev/null\n+++ b/.agents/skills/discord/demo/SKILL.md\n@@ -0,0 +1,5 @@\n+only one\nnot-a-hunk-line\n"
 	v = ValidateSkillDiff(badHunk, DiffGuardConfig{SkillName: "demo"})
-	require.NotEmpty(t, v)
-	assert.Equal(t, "disallowed_path", v[0].Rule)
+	badRules := make([]string, 0, len(v))
+	for _, item := range v {
+		badRules = append(badRules, item.Rule)
+	}
+	assert.Equal(t, []string{"disallowed_path", "malformed_hunk"}, badRules)
+
+	// Unclosed hunk at EOF (lines still owed).
+	unclosedHunk := "--- /dev/null\n+++ b/.agents/skills/discord/demo/SKILL.md\n@@ -0,0 +1,5 @@\n+only one\n"
+	v = ValidateSkillDiff(unclosedHunk, DiffGuardConfig{SkillName: "demo"})
+	unclosedRules := make([]string, 0, len(v))
+	for _, item := range v {
+		unclosedRules = append(unclosedRules, item.Rule)
+	}
+	assert.Equal(t, []string{"malformed_hunk"}, unclosedRules)
+
 	assert.False(t, isAllowedSkillPath("/abs/path", ".agents/skills/discord/demo/"))
 	assert.False(t, isAllowedSkillPath(".agents/skills/discord/demo/../other", ".agents/skills/discord/demo/"))
 }

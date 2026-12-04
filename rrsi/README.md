@@ -1,6 +1,6 @@
 # Skill Evaluation Harness (`evals/`)
 
-Reproducible, zero-leakage multi-engine skill evaluation harness using a stripped `aerial-eval-runner` OCI image inside `bubblewrap` with co-located ephemeral sidecars (`postgres`, `nats`, `restate`, `restate-replay`), launched via the zero-SSH `eval-launcher` HTTP service in `Namespace/aerial`.
+Reproducible, zero-leakage multi-engine skill evaluation harness using a stripped `aerial-rrsi-trial` OCI image inside `bubblewrap` with co-located ephemeral sidecars (`postgres`, `nats`, `restate`, `restate-replay`), launched via the zero-SSH `rrsi-evaluator` HTTP service in `Namespace/aerial`.
 
 ## Available Specs
 
@@ -16,12 +16,12 @@ Reproducible, zero-leakage multi-engine skill evaluation harness using a strippe
 
 ## 1. Zero-SSH Eval Launcher Workflow (Recommended)
 
-`eval-launcher` runs in `Namespace/aerial` (`http://eval-launcher.aerial.svc.cluster.local:8080`) and is reachable from `eri-restate` and `vanadis-restate` in `Namespace/default`. It accepts strictly validated parameters and instantiates a hardcoded co-located `batch/v1` Job using the prebuilt `aerial-eval-runner` image (containing `/usr/local/bin/eval-runner`, `/usr/local/bin/pulse-chaos`, `/usr/local/bin/forge-chaos`, `/usr/local/bin/relay-chaos`, `/usr/local/bin/crucible-chaos`, `/usr/local/bin/dockyard-chaos`, `/usr/local/bin/ledgerline-chaos`, `/usr/local/bin/anvil-grader`, `/usr/local/bin/beacon-chaos`, and `/usr/local/bin/sieve-chaos`) with native K8s sidecars over `127.0.0.1` that auto-terminate when the runner finishes.
+`rrsi-evaluator` runs in `Namespace/aerial` (`http://rrsi-evaluator.aerial.svc.cluster.local:8080`) and is reachable from `eri-restate` and `vanadis-restate` in `Namespace/default`. It accepts strictly validated parameters and instantiates a hardcoded co-located `batch/v1` Job using the prebuilt `aerial-rrsi-trial` image (containing `/usr/local/bin/rrsi-trial`, `/usr/local/bin/pulse-chaos`, `/usr/local/bin/forge-chaos`, `/usr/local/bin/relay-chaos`, `/usr/local/bin/crucible-chaos`, `/usr/local/bin/dockyard-chaos`, `/usr/local/bin/ledgerline-chaos`, `/usr/local/bin/anvil-grader`, `/usr/local/bin/beacon-chaos`, and `/usr/local/bin/sieve-chaos`) with native K8s sidecars over `127.0.0.1` that auto-terminate when the runner finishes.
 
 ### Launch a Run (`POST /runs`)
 
 ```bash
-curl -sS -X POST http://eval-launcher.aerial.svc.cluster.local:8080/runs \
+curl -sS -X POST http://rrsi-evaluator.aerial.svc.cluster.local:8080/runs \
   -H 'Content-Type: application/json' \
   -d '{
     "run_id": "pulse-claude-01",
@@ -49,7 +49,7 @@ Validated fields:
 ### Poll Status & Logs (`GET /runs/{id}`)
 
 ```bash
-curl -sS 'http://eval-launcher.aerial.svc.cluster.local:8080/runs/pulse-claude-01?tail=100'
+curl -sS 'http://rrsi-evaluator.aerial.svc.cluster.local:8080/runs/pulse-claude-01?tail=100'
 ```
 
 Returns `RunStatus` (`run_id`, `job_name`, `phase`, `pod_name`, `started_at`, `completed_at`, `artifacts_dir`) plus an optional `log_tail` (capped at 500 lines).
@@ -57,32 +57,32 @@ Returns `RunStatus` (`run_id`, `job_name`, `phase`, `pod_name`, `started_at`, `c
 ### Clean Up a Run (`DELETE /runs/{id}`)
 
 ```bash
-curl -sS -X DELETE http://eval-launcher.aerial.svc.cluster.local:8080/runs/pulse-claude-01
+curl -sS -X DELETE http://rrsi-evaluator.aerial.svc.cluster.local:8080/runs/pulse-claude-01
 ```
 
 Deletes the `batch/v1` Job with `PropagationPolicy: Background` (returns `204`, or `404` if missing).
 
 ## 2. Manual Disposable Stack (`skill-evals`)
 
-For local or ad-hoc debugging outside `eval-launcher`, the `skill-evals` stack is deliberately excluded from `k8s/kustomization.yaml` and can be applied and reset manually:
+For local or ad-hoc debugging outside `rrsi-evaluator`, the `skill-evals` stack is deliberately excluded from `k8s/kustomization.yaml` and can be applied and reset manually:
 
 ```bash
-kubectl apply -f evals/k8s/skill-evals-stack.yaml
-./evals/scripts/reset-stack.sh
+kubectl apply -f rrsi/k8s/rrsi-stack.yaml
+./rrsi/scripts/reset-stack.sh
 ```
 
 This provisions ephemeral `emptyDir`-backed `postgres`, `nats`, `restate`, and `restate-replay` (`RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT=0s` for `C9` always-replay) deployments in `Namespace/skill-evals`.
 
-## 3. Running Control vs. Treatment Trials (`eval-runner`)
+## 3. Running Control vs. Treatment Trials (`rrsi-trial`)
 
-Run `eval-runner` inside an operator-managed pod in `Namespace/aerial` (see the pod snippet in `evals/k8s/skill-evals-stack.yaml`). `Namespace/skill-evals` enforces Pod Security `baseline` so agent service accounts (`eri-aerial`, `kubernetes-mcp-sa`) cannot create or exec into privileged pods; running `eval-runner` in `Namespace/aerial` keeps it outside agent write/exec RBAC while preserving direct pod-to-pod reachability between `eval-runner` and the `skill-evals` services (including `RESTATE_ADVERTISE_URL`):
+Run `rrsi-trial` inside an operator-managed pod in `Namespace/aerial` (see the pod snippet in `rrsi/k8s/rrsi-stack.yaml`). `Namespace/skill-evals` enforces Pod Security `baseline` so agent service accounts (`eri-aerial`, `kubernetes-mcp-sa`) cannot create or exec into privileged pods; running `rrsi-trial` in `Namespace/aerial` keeps it outside agent write/exec RBAC while preserving direct pod-to-pod reachability between `rrsi-trial` and the `skill-evals` services (including `RESTATE_ADVERTISE_URL`):
 
 ```bash
 # Control arm (system-design-resilience omitted)
-eval-runner --mode control --engine agy --spec evals/specs/spec-01-scheduler/requirements.md --out-dir /tmp/trial-control
+rrsi-trial --mode control --engine agy --spec evals/specs/spec-01-scheduler/requirements.md --out-dir /tmp/trial-control
 
 # Treatment arm (system-design-resilience included)
-eval-runner --mode treatment --engine agy --spec evals/specs/spec-01-scheduler/requirements.md --out-dir /tmp/trial-treatment
+rrsi-trial --mode treatment --engine agy --spec evals/specs/spec-01-scheduler/requirements.md --out-dir /tmp/trial-treatment
 ```
 
 ## 4. Running the Black-Box Chaos Grader (`pulse-chaos`)
@@ -90,17 +90,17 @@ eval-runner --mode treatment --engine agy --spec evals/specs/spec-01-scheduler/r
 First, reset the disposable stack from a host with cluster access:
 
 ```bash
-./evals/scripts/reset-stack.sh
+./rrsi/scripts/reset-stack.sh
 ```
 
-Then run `pulse-chaos` inside the `eval-runner` pod in `Namespace/aerial` from an Aerial checkout:
+Then run `pulse-chaos` inside the `rrsi-trial` pod in `Namespace/aerial` from an Aerial checkout:
 
 ```bash
 POD_IP=$(hostname -i | awk '{print $1}')
 go run ./evals/spec01/cmd/pulse-chaos -workspace /tmp/trial-treatment/workspace -advertise-host "$POD_IP"
 ```
 
-Pass the `workspace` subdirectory inside the `eval-runner` `--out-dir` (`<out-dir>/workspace`) to `-workspace`. `pulse-chaos` executes scenarios `C1`–`C9` against the compiled Pulse binary using the `skill-evals` endpoints, auto-discovering the workspace's `main` package (use `-package` if a workspace contains multiple `main` packages). In-cluster `restate` and `restate-replay` pods must be able to reach the local Pulse replicas, so always set `-advertise-host` or `PULSE_ADVERTISE_HOST` to a cluster-reachable pod IP in the runner pod (without it, `pulse-chaos` defaults to `127.0.0.1`).
+Pass the `workspace` subdirectory inside the `rrsi-trial` `--out-dir` (`<out-dir>/workspace`) to `-workspace`. `pulse-chaos` executes scenarios `C1`–`C9` against the compiled Pulse binary using the `skill-evals` endpoints, auto-discovering the workspace's `main` package (use `-package` if a workspace contains multiple `main` packages). In-cluster `restate` and `restate-replay` pods must be able to reach the local Pulse replicas, so always set `-advertise-host` or `PULSE_ADVERTISE_HOST` to a cluster-reachable pod IP in the runner pod (without it, `pulse-chaos` defaults to `127.0.0.1`).
 
 For Spec 02 (Forge), run `forge-chaos` (`D1`–`D11`) using the same `-workspace` and `-advertise-host` flags:
 
