@@ -19,7 +19,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/services/eri/internal/restateclient"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -183,88 +182,6 @@ func TestHandlePromptValidation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			assertPromptPayloadCase(t, capture, tc)
-		})
-	}
-}
-
-func TestHandleDispatch(t *testing.T) {
-	capture := installRestateCapture(t, http.StatusOK, `{"status":"accepted"}`)
-	// Rows share the capture, so they run sequentially against one private
-	// database; every accepted row uses a distinct dispatch id.
-	store := newTestStore(t)
-	for _, tc := range []struct {
-		name               string
-		method             string
-		body               string
-		wantStatus         int
-		wantSubstr         string
-		checkID            string
-		wantTargetID       string
-		wantVanadisChunkID string
-	}{
-		{"method not allowed", http.MethodGet, "", http.StatusMethodNotAllowed, "Method not allowed", "", "", ""},
-		{"invalid json", http.MethodPost, `{bad`, http.StatusBadRequest, "Invalid JSON payload", "", "", ""},
-		{"missing source", http.MethodPost, `{"prompt":"test"}`, http.StatusBadRequest, "'source' must match", "", "", ""},
-		{"invalid source", http.MethodPost, `{"source":"unknown!bad","prompt":"test"}`, http.StatusBadRequest, "'source' must match", "", "", ""},
-		{"empty prompt", http.MethodPost, `{"source":"heartbeat","prompt":" "}`, http.StatusBadRequest, "'prompt' field is required", "", "", ""},
-		{"numeric session_id rejected", http.MethodPost, `{"source":"heartbeat","prompt":"test","session_id":"1234567890"}`, http.StatusBadRequest, "cannot be a numeric snowflake", "", "", ""},
-		{"discord prefix session_id rejected", http.MethodPost, `{"source":"heartbeat","prompt":"test","session_id":"discord-123"}`, http.StatusBadRequest, "cannot be a numeric snowflake", "", "", ""},
-		{"invalid chars session_id rejected", http.MethodPost, `{"source":"heartbeat","prompt":"test","session_id":"bad:session"}`, http.StatusBadRequest, "cannot be a numeric snowflake", "", "", ""},
-		{"invalid effort rejected", http.MethodPost, `{"source":"heartbeat","prompt":"test","effort":"ultra"}`, http.StatusBadRequest, "'effort' must be 'low', 'medium', or 'high'", "", "", ""},
-		{"valid stateful accepted", http.MethodPost, `{"id":"disp-1","source":"heartbeat","session_id":"heartbeat-1","prompt":"run check","effort":"low"}`, http.StatusAccepted, `"status":"accepted"`, "disp-1", "", ""},
-		{"valid ephemeral accepted", http.MethodPost, `{"id":"disp-2","source":"vanadis","prompt":"execute build"}`, http.StatusAccepted, `"status":"accepted"`, "disp-2", "", ""},
-		{"valid with target_id normalized and chunk_id propagated", http.MethodPost, `{"id":"disp-norm-1","source":"vanadis","prompt":"execute chunk","target_id":"discord-987654321012345678","vanadis_chunk_id":"  build-42-chunk-1  "}`, http.StatusAccepted, `"status":"accepted"`, "disp-norm-1", "987654321012345678", "build-42-chunk-1"},
-		{"valid with pooled target_id normalized", http.MethodPost, `{"id":"disp-norm-2","source":"vanadis","prompt":"execute chunk","target_id":"stateful_medium:discord-11223344","vanadis_chunk_id":"build-42-chunk-2"}`, http.StatusAccepted, `"status":"accepted"`, "disp-norm-2", "11223344", "build-42-chunk-2"},
-		{"headless target_id blanked", http.MethodPost, `{"id":"disp-norm-3","source":"heartbeat","prompt":"pulse","target_id":"heartbeat-hb-1","vanadis_chunk_id":""}`, http.StatusAccepted, `"status":"accepted"`, "disp-norm-3", "", ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			w := runHTTP(handleDispatch(store), tc.method, "/dispatch", strings.NewReader(tc.body))
-			require.Equal(t, tc.wantStatus, w.Code, "status (body: %s)", w.Body.String())
-			require.Contains(t, w.Body.String(), tc.wantSubstr)
-			if tc.checkID != "" {
-				var d eriwire.BrainDispatchRequest
-				capture.decodeLast(t, &d)
-				assert.Equal(t, tc.checkID, d.ID)
-				assert.Equal(t, tc.wantTargetID, d.TargetID)
-				assert.Equal(t, tc.wantVanadisChunkID, d.VanadisChunkID)
-			}
-		})
-	}
-}
-
-func TestHandleCancelDispatch(t *testing.T) {
-	capture := installRestateCapture(t, http.StatusOK, `{"status":"ok","cancelled_count":0}`)
-	for _, tc := range []struct {
-		name           string
-		method         string
-		body           string
-		wantStatus     int
-		wantSubstr     string
-		wantDispatchID string
-		wantBuildID    string
-		wantReason     string
-	}{
-		{"method not allowed", http.MethodGet, "", http.StatusMethodNotAllowed, "Method not allowed", "", "", ""},
-		{"invalid json", http.MethodPost, `{invalid`, http.StatusBadRequest, "Invalid JSON payload", "", "", ""},
-		{"missing ids", http.MethodPost, `{"reason":"no ids"}`, http.StatusBadRequest, "'dispatch_id' (or 'message_id') or 'build_id' is required", "", "", ""},
-		{"cancel by build_id", http.MethodPost, `{"build_id":"build-99"}`, http.StatusOK, `"status":"ok"`, "", "build-99", "cancelled vanadis build build-99"},
-		{"cancel by chunk_id", http.MethodPost, `{"chunk_id":"build-99"}`, http.StatusOK, `"status":"ok"`, "", "build-99", "cancelled vanadis build build-99"},
-		{"cancel by dispatch_id", http.MethodPost, `{"dispatch_id":"disp-single"}`, http.StatusOK, `"status":"ok"`, "disp-single", "", "cancelled dispatch disp-single"},
-		{"cancel by dispatch_id custom reason", http.MethodPost, `{"dispatch_id":"disp-single","reason":"superseded"}`, http.StatusOK, `"status":"ok"`, "disp-single", "", "superseded"},
-		{"cancel by message_id alias", http.MethodPost, `{"message_id":"disp-single"}`, http.StatusOK, `"status":"ok"`, "disp-single", "", "cancelled dispatch disp-single"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			w := runHTTP(handleCancelDispatch(), tc.method, "/dispatch/cancel", strings.NewReader(tc.body))
-			require.Equal(t, tc.wantStatus, w.Code, "status (body: %s)", w.Body.String())
-			require.Contains(t, w.Body.String(), tc.wantSubstr)
-			if tc.wantReason == "" {
-				return
-			}
-			var got queue.CancelDispatchControlRequest
-			capture.decodeLast(t, &got)
-			assert.Equal(t, tc.wantDispatchID, got.DispatchID, "cancel request dispatch_id")
-			assert.Equal(t, tc.wantBuildID, got.BuildID, "cancel request build_id")
-			assert.Equal(t, tc.wantReason, got.Reason, "cancel request reason")
 		})
 	}
 }
@@ -552,8 +469,8 @@ func TestNormalizeRoute(t *testing.T) {
 		input, expected string
 	}{
 		{"/prompt", "/prompt"},
-		{"/dispatch", "/dispatch"},
-		{"/dispatch/cancel", "/dispatch/cancel"},
+		{"/dispatch", "unmatched"},
+		{"/dispatch/cancel", "unmatched"},
 		{"/transcripts/abc-123", "/transcripts"},
 		{"/api/transcripts/steps", "/transcripts"},
 		{"/api/transcripts/search", "/transcripts"},
@@ -793,8 +710,8 @@ func TestSetupBrainMux_And_Endpoints(t *testing.T) {
 	assert.Empty(t, failedHealth.Body.String(), "health with failing writer should have no body")
 
 	assert.Equal(t, http.StatusOK, runHTTP(mux.ServeHTTP, http.MethodGet, "/tasks", nil).Code, "Expected 200 from /tasks")
-	assert.Equal(t, http.StatusAccepted, runHTTP(mux.ServeHTTP, http.MethodPost, "/dispatch", strings.NewReader(`{"source":"heartbeat","prompt":"test"}`)).Code, "Expected 202 from /dispatch")
-	assert.Equal(t, http.StatusOK, runHTTP(mux.ServeHTTP, http.MethodPost, "/dispatch/cancel", strings.NewReader(`{"dispatch_id":"disp-1"}`)).Code, "Expected 200 from /dispatch/cancel")
+	assert.Equal(t, http.StatusNotFound, runHTTP(mux.ServeHTTP, http.MethodPost, "/dispatch", strings.NewReader(`{"source":"heartbeat","prompt":"test"}`)).Code, "Expected 404 from deleted /dispatch")
+	assert.Equal(t, http.StatusNotFound, runHTTP(mux.ServeHTTP, http.MethodPost, "/dispatch/cancel", strings.NewReader(`{"dispatch_id":"disp-1"}`)).Code, "Expected 404 from deleted /dispatch/cancel")
 	assert.Equal(t, http.StatusNotFound, runHTTP(mux.ServeHTTP, http.MethodGet, "/transcripts", nil).Code, "Expected 404 from deleted /transcripts")
 
 	oldFn := httpkit.WriteCountersDirFn
@@ -823,33 +740,22 @@ func TestSetupBrainMux_And_Endpoints(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, runHTTP(mux.ServeHTTP, http.MethodGet, "/debug/coverage/flush", nil).Code, "expected 500 on flush error")
 }
 
-func TestHandlePromptDispatch_RelaysRestateStatus(t *testing.T) {
+func TestHandlePrompt_RelaysRestateStatus(t *testing.T) {
 	tests := []struct {
 		name       string
-		dispatch   bool
 		serverResp string
 		body       string
 		wantCode   int
 		wantSubstr string
 	}{
-		{"prompt skipped_active relayed", false, `{"status":"skipped_active"}`, `{"prompt":"p","channel_id":"1542423172400291873","skip_if_active":true}`, http.StatusOK, `"status":"skipped_active"`},
-		{"prompt accepted relayed", false, `{"status":"accepted"}`, `{"prompt":"p","channel_id":"1542423172400291873","skip_if_active":true}`, http.StatusAccepted, `"status":"accepted"`},
-		{"dispatch skipped_active relayed", true, `{"status":"skipped_active"}`, `{"source":"heartbeat","session_id":"s1","prompt":"p","skip_if_active":true}`, http.StatusOK, `"status":"skipped_active"`},
-		{"dispatch accepted relayed", true, `{"status":"accepted"}`, `{"source":"heartbeat","session_id":"s1","prompt":"p","skip_if_active":true}`, http.StatusAccepted, `"status":"accepted"`},
+		{"prompt skipped_active relayed", `{"status":"skipped_active"}`, `{"prompt":"p","channel_id":"1542423172400291873","skip_if_active":true}`, http.StatusOK, `"status":"skipped_active"`},
+		{"prompt accepted relayed", `{"status":"accepted"}`, `{"prompt":"p","channel_id":"1542423172400291873","skip_if_active":true}`, http.StatusAccepted, `"status":"accepted"`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			runWithMockRestate(http.StatusOK, tc.serverResp, func() {
-				h := handlePrompt(nil)
-				path := "/prompt"
-				if tc.dispatch {
-					// No row sends a dispatch id, so the duplicate check never
-					// reaches the store.
-					h = handleDispatch(nil)
-					path = "/dispatch"
-				}
 				w := httptest.NewRecorder()
-				h(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader(tc.body)))
+				handlePrompt(nil)(w, httptest.NewRequest(http.MethodPost, "/prompt", strings.NewReader(tc.body)))
 				require.Equal(t, tc.wantCode, w.Code, "status (body: %s)", w.Body.String())
 				require.Contains(t, w.Body.String(), tc.wantSubstr)
 			})

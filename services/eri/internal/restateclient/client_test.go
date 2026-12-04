@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/services/eri/pkg/llmcall"
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
 	"github.com/azylman/aerial/services/eri/pkg/queue"
@@ -151,6 +150,7 @@ type threadSessionOpCase struct {
 	isCancel         bool
 	threadID         string
 	enqueueReq       queue.ThreadEnqueueRequest
+	idempotencyKey   string
 	cancelReq        queue.CancelTurnRequest
 	serverResp       string
 	statusCode       int
@@ -161,6 +161,7 @@ type threadSessionOpCase struct {
 	wantStatus       string
 	wantErrorSub     string
 	wantPathSub      string
+	wantIdemKey      string
 }
 
 func runThreadSessionOperationCase(t *testing.T, tc threadSessionOpCase) {
@@ -168,11 +169,12 @@ func runThreadSessionOperationCase(t *testing.T, tc threadSessionOpCase) {
 	t.Parallel()
 
 	var mu sync.Mutex
-	lastPath := ""
+	lastPath, lastIdemKey := "", ""
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		lastPath = r.URL.EscapedPath()
+		lastIdemKey = r.Header.Get("Idempotency-Key")
 		mu.Unlock()
 
 		w.WriteHeader(tc.statusCode)
@@ -219,7 +221,7 @@ func runThreadSessionOperationCase(t *testing.T, tc threadSessionOpCase) {
 			assert.Equal(t, tc.wantStatus, resp.Status)
 		}
 	} else {
-		resp, e := client.EnqueueThread(context.Background(), tc.threadID, tc.enqueueReq)
+		resp, e := client.EnqueueThread(context.Background(), tc.threadID, tc.enqueueReq, tc.idempotencyKey)
 		err = e
 		if err == nil {
 			assert.Equal(t, tc.wantStatus, resp.Status)
@@ -229,6 +231,7 @@ func runThreadSessionOperationCase(t *testing.T, tc threadSessionOpCase) {
 	mu.Lock()
 	defer mu.Unlock()
 	assert.Contains(t, lastPath, tc.wantPathSub)
+	assert.Equal(t, tc.wantIdemKey, lastIdemKey, "Idempotency-Key")
 
 	if tc.wantErrorSub != "" {
 		require.Error(t, err)
@@ -250,6 +253,27 @@ func TestRestateIngressClient_ThreadSessionOperations(t *testing.T) {
 			statusCode:  http.StatusOK,
 			wantStatus:  "accepted",
 			wantPathSub: "/ThreadSession/th-101/Enqueue",
+		},
+		{
+			name:           "enqueue thread forwards trimmed idempotency key",
+			threadID:       "th-111",
+			enqueueReq:     queue.ThreadEnqueueRequest{Prompt: "keyed"},
+			idempotencyKey: "  prompt:th-111:msg-111  ",
+			serverResp:     `{"status":"accepted","message_id":"msg-111"}`,
+			statusCode:     http.StatusOK,
+			wantStatus:     "accepted",
+			wantPathSub:    "/ThreadSession/th-111/Enqueue",
+			wantIdemKey:    "prompt:th-111:msg-111",
+		},
+		{
+			name:           "enqueue thread blank idempotency key sends none",
+			threadID:       "th-112",
+			enqueueReq:     queue.ThreadEnqueueRequest{Prompt: "blank key"},
+			idempotencyKey: "   ",
+			serverResp:     `{"status":"accepted","message_id":"msg-112"}`,
+			statusCode:     http.StatusOK,
+			wantStatus:     "accepted",
+			wantPathSub:    "/ThreadSession/th-112/Enqueue",
 		},
 		{
 			name:        "enqueue thread with special characters escaped in url path",
@@ -333,114 +357,6 @@ func TestRestateIngressClient_ThreadSessionOperations(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			runThreadSessionOperationCase(t, tc)
-		})
-	}
-}
-
-type dispatchOpCase struct {
-	name              string
-	isCancelImmediate bool
-	sessionKey        string
-	dispatchReq       eriwire.BrainDispatchRequest
-	cancelReq         queue.CancelDispatchRequest
-	serverResp        string
-	statusCode        int
-	transportError    bool
-	wantStatus        string
-	wantErrorSub      string
-	wantPathSub       string
-}
-
-func runDispatchOperationCase(t *testing.T, tc dispatchOpCase) {
-	t.Helper()
-	t.Parallel()
-
-	var mu sync.Mutex
-	lastPath := ""
-
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		lastPath = r.URL.EscapedPath()
-		mu.Unlock()
-
-		w.WriteHeader(tc.statusCode)
-		_, _ = w.Write([]byte(tc.serverResp))
-	}))
-	defer ts.Close()
-
-	httpClient := ts.Client()
-	if tc.transportError {
-		httpClient = &http.Client{
-			Transport: &errRoundTripper{err: assert.AnError},
-		}
-	}
-	client := NewRestateIngressClient(ts.URL, "aerial", httpClient)
-
-	var err error
-	if tc.isCancelImmediate {
-		resp, e := client.CancelDispatchImmediate(context.Background(), queue.CancelDispatchControlRequest{
-			SessionKey: tc.sessionKey,
-			Reason:     tc.cancelReq.Reason,
-		})
-		err = e
-		if err == nil {
-			assert.Equal(t, tc.wantStatus, resp.Status)
-		}
-	} else {
-		resp, e := client.EnqueueDispatch(context.Background(), tc.sessionKey, tc.dispatchReq)
-		err = e
-		if err == nil {
-			assert.Equal(t, tc.wantStatus, resp.Status)
-		}
-	}
-
-	mu.Lock()
-	defer mu.Unlock()
-	assert.Contains(t, lastPath, tc.wantPathSub)
-
-	if tc.wantErrorSub != "" {
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), tc.wantErrorSub)
-		return
-	}
-	require.NoError(t, err)
-}
-
-func TestRestateIngressClient_DispatchOperations(t *testing.T) {
-	t.Parallel()
-
-	tests := []dispatchOpCase{
-		{
-			name:        "enqueue dispatch accepted",
-			sessionKey:  "disp-201",
-			dispatchReq: eriwire.BrainDispatchRequest{ID: "d-201", Source: "vanadis"},
-			serverResp:  `{"status":"accepted","dispatch_id":"d-201"}`,
-			statusCode:  http.StatusOK,
-			wantStatus:  "accepted",
-			wantPathSub: "/DispatchSession/disp-201/Enqueue",
-		},
-		{
-			name:              "cancel dispatch immediate returns ok",
-			isCancelImmediate: true,
-			sessionKey:        "vanadis-chunk-imm",
-			cancelReq:         queue.CancelDispatchRequest{ChunkID: "chunk-imm"},
-			serverResp:        `{"status":"ok","cancelled_count":1}`,
-			statusCode:        http.StatusOK,
-			wantStatus:        "ok",
-			wantPathSub:       "/SessionManager/CancelDispatch",
-		},
-		{
-			name:           "enqueue dispatch returns error on transport failure",
-			sessionKey:     "disp-fail",
-			dispatchReq:    eriwire.BrainDispatchRequest{ID: "d-fail", Source: "vanadis", SessionID: "disp-fail"},
-			transportError: true,
-			wantErrorSub:   "post restate request",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			runDispatchOperationCase(t, tc)
 		})
 	}
 }
@@ -540,20 +456,6 @@ func TestRestateIngressClient_AskVoice(t *testing.T) {
 			assert.Equal(t, tc.wantReply, res.Reply)
 		})
 	}
-}
-
-func TestRestateIngressClient_CancelDispatchImmediate(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/SessionManager/CancelDispatch", r.URL.Path)
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"status":"ok","cancelled_count":1}`))
-	}))
-	defer ts.Close()
-
-	c := NewRestateIngressClient(ts.URL, "aerial", ts.Client())
-	resp, err := c.CancelDispatchImmediate(context.Background(), queue.CancelDispatchControlRequest{BuildID: "b-1"})
-	assert.NoError(t, err)
-	assert.Equal(t, "ok", resp.Status)
 }
 
 type newRestateLLMCase struct {

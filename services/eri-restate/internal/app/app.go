@@ -68,7 +68,7 @@ func LoadConfigFromEnv() (Config, error) {
 	if err != nil {
 		return Config{}, oops.In(errDomain).Wrapf(err, "config")
 	}
-	pgURL := strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("DATABASE_URL"), os.Getenv("POSTGRES_URL"), dsn))
+	pgURL := strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("POSTGRES_URL"), dsn))
 	agentName := strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("AGENT_NAME"), "aerial"))
 
 	return Config{
@@ -80,9 +80,8 @@ func LoadConfigFromEnv() (Config, error) {
 }
 
 // eriRestateDefinitions returns the fixed service set every eri-restate revision binds: the
-// thread and dispatch coordinators, the voice session, the dispatch cancel router (under the
-// SessionManager service name), TurnRunner and the LLM service on llmFn (the ephemeral
-// summarizer pool). Only TurnRunner holds an invocation open across a turn, so it alone takes
+// thread and dispatch coordinators, the voice session, TurnRunner and the LLM service on llmFn
+// (the ephemeral summarizer pool). Only TurnRunner holds an invocation open across a turn, so it alone takes
 // queue.TurnHoldTimeout; every other service keeps 1h.
 func eriRestateDefinitions(pool *queue.WorkerPool, agentName string, llmFn runner.LLMFunc) []restate.ServiceDefinition {
 	hour := []restate.ServiceDefinitionOption{restate.WithInactivityTimeout(time.Hour), restate.WithAbortTimeout(time.Hour)}
@@ -91,7 +90,6 @@ func eriRestateDefinitions(pool *queue.WorkerPool, agentName string, llmFn runne
 		restate.Reflect(queue.NewThreadCoordinator(store, pool, agentName), hour...),
 		restate.Reflect(queue.NewDispatchCoordinator(store, agentName), hour...),
 		restate.Reflect(queue.NewVoiceSessionObject(pool, agentName), hour...),
-		restate.Reflect(queue.NewDispatchCancelRouter(store, agentName), hour...),
 		queue.ReflectTurnRunner(queue.NewTurnRunnerService(pool, agentName)),
 		restate.Reflect(llmcall.NewService(llmFn, agentName), hour...),
 	}

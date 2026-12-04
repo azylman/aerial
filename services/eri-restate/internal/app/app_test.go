@@ -86,7 +86,7 @@ func TestNewEriRestateServer(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	assert.Equal(t, http.StatusOK, rec.Code)
-	for _, svc := range []string{`"ThreadSession"`, `"DispatchSession"`, `"VoiceSession"`, `"SessionManager"`, `"TurnRunner"`, `"LLM"`} {
+	for _, svc := range []string{`"ThreadSession"`, `"DispatchSession"`, `"VoiceSession"`, `"TurnRunner"`, `"LLM"`} {
 		assert.Contains(t, rec.Body.String(), svc)
 	}
 }
@@ -125,7 +125,6 @@ func TestEriRestateDefinitions(t *testing.T) {
 				"ClearPending": "EXCLUSIVE", "Status": "SHARED", "DrainPending": "EXCLUSIVE",
 			},
 			"VoiceSession" + suffix + " VIRTUAL_OBJECT": {"Ask": "EXCLUSIVE"},
-			"SessionManager" + suffix + " SERVICE":      {"CancelDispatch": "-"},
 			"TurnRunner" + suffix + " SERVICE":          {"RunBurst": "-", "RunDispatch": "-"},
 			"LLM" + suffix + " SERVICE":                 {"Complete": "-"},
 		}
@@ -206,7 +205,6 @@ func TestDiscoveryManifestTimeoutsAndH2C(t *testing.T) {
 		"ThreadSession":   {inactivity: wantHourMs, abort: wantHourMs},
 		"DispatchSession": {inactivity: wantHourMs, abort: wantHourMs},
 		"VoiceSession":    {inactivity: wantHourMs, abort: wantHourMs},
-		"SessionManager":  {inactivity: wantHourMs, abort: wantHourMs},
 		"TurnRunner":      {inactivity: wantTurnHoldMs, abort: wantTurnHoldMs},
 		"LLM":             {inactivity: wantHourMs, abort: wantHourMs},
 	}
@@ -265,7 +263,6 @@ func TestLoadConfigFromEnv(t *testing.T) {
 	}
 
 	t.Run("postgres host without password fails fast", func(t *testing.T) {
-		t.Setenv("DATABASE_URL", "")
 		t.Setenv("POSTGRES_URL", "")
 		t.Setenv("POSTGRES_HOST", "postgres")
 		t.Setenv("POSTGRES_PASSWORD", "")

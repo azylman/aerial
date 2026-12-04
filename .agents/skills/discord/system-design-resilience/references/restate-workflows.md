@@ -20,7 +20,7 @@ Restate provides three core execution primitives. Choose the correct primitive b
 
 | Component Type | Statefulness & Keying | Concurrency Model | Primary Use Cases |
 | :--- | :--- | :--- | :--- |
-| **`Service`** | Stateless, unkeyed | Fully concurrent invocations across handlers | Stateless API routers, event gateways, fan-out dispatchers (e.g. `BuildRouterService`, `SessionManagerService`). |
+| **`Service`** | Stateless, unkeyed | Fully concurrent invocations across handlers | Stateless API routers, event gateways, fan-out dispatchers (e.g. `BuildRouterService`). |
 | **`Virtual Object`** | Keyed K/V state per object key | **Single-writer exclusive lock** per key by default (`ObjectContext`); **concurrent shared** access via `ObjectSharedContext` | State machines, entity lifecycles, session workers (e.g. `BuildObject` keyed by `build_id`, `ThreadSessionObject` keyed by `thread_id`). |
 | **`Workflow`** | Keyed exactly-once run-to-completion workflow | Single `Run` execution with external signal and query handlers (`WorkflowContext`, `WorkflowSharedContext`) | Multi-step human-in-the-loop workflows, linear orchestrations with explicit completion promises. |
 
