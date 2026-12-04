@@ -836,10 +836,13 @@ func (s *PRObjectService) HandleOpened(ctx restate.ObjectContext, ev PREvent) er
 }
 
 // ensurePRAutoMerge enables squash auto-merge on GitHub for a trusted,
-// non-draft, same-repo open PR. Failures are logged and never fail the
-// webhook handler.
+// non-draft, same-repo open PR that has not previously been armed. Once
+// auto-merge is enabled (or observed already enabled), AutoMergeArmed is
+// persisted so a deliberate disable or draft hold is never re-armed on
+// subsequent synchronize or ready_for_review events. Failures are logged and
+// never fail the webhook handler.
 func (s *PRObjectService) ensurePRAutoMerge(ctx restate.ObjectContext, st *PRState) {
-	if s.github == nil || st == nil || st.Terminal.Absorbing() {
+	if s.github == nil || st == nil || st.Terminal.Absorbing() || st.AutoMergeArmed {
 		return
 	}
 	gh := journaledGitHub{ctx: ctx, gh: s.github}
@@ -848,12 +851,20 @@ func (s *PRObjectService) ensurePRAutoMerge(ctx restate.ObjectContext, st *PRSta
 		slog.WarnContext(ctx, "[prstate] fetch pr for auto-merge failed", "pr", prwire.PRObjectKey(st.Repo, st.PRNumber), "error", gerr)
 		return
 	}
+	if pr.AutoMerge != nil {
+		st.AutoMergeArmed = true
+		restate.Set(ctx, s.stateKey, st)
+		return
+	}
 	if !shouldEnablePRAutoMerge(pr, st.Repo) {
 		return
 	}
 	if gerr := gh.EnableAutoMerge(ctx, pr.NodeID); gerr != nil {
 		slog.WarnContext(ctx, "[prstate] enable pr auto-merge failed", "pr", prwire.PRObjectKey(st.Repo, st.PRNumber), "error", gerr)
+		return
 	}
+	st.AutoMergeArmed = true
+	restate.Set(ctx, s.stateKey, st)
 }
 
 func shouldEnablePRAutoMerge(pr GitHubPR, repo string) bool {

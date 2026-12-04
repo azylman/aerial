@@ -78,6 +78,11 @@ type PRState struct {
 	// reordered older one.
 	RolloutIndexed  bool
 	RolloutIndexSeq uint64
+
+	// AutoMergeArmed records that auto-merge has already been enabled (or
+	// observed enabled) on this PR so a deliberate disable or draft hold is
+	// not re-armed on later synchronize or ready_for_review events.
+	AutoMergeArmed bool
 }
 
 // NewPRState returns an empty PR state for repo#prNumber.

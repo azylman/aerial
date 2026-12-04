@@ -488,6 +488,11 @@ func restateOwnedPullRequestCases() []restateOwnedGitHubCase {
 			wantPaths: []string{ownedPRKey + "HandleReopened/send"}, wantBodies: []string{`"pr_number":42,"agent":"aerial","head_sha"`},
 		},
 		{
+			name: "ready_for_review routes to HandleReadyForReview", wantPRNumber: 42, event: ghEventPullRequest,
+			body:      prPayload("azylman/aerial", "ready_for_review", false, "feat", "", ""),
+			wantPaths: []string{ownedPRKey + "HandleReadyForReview/send"}, wantBodies: []string{`"pr_number":42,"head_sha":"` + ownedHead + `"`},
+		},
+		{
 			name: "synchronize carries the compare-and-set head and fact", wantPRNumber: 42, event: ghEventPullRequest,
 			body:      prPayload("azylman/aerial", ghActionSynchronize, false, "feat", "", ""),
 			wantPaths: []string{ownedPRKey + "HandleSynchronized/send"}, wantBodies: []string{`"before_sha":"` + ownedBefore + `"`},
