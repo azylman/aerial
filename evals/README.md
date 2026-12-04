@@ -12,10 +12,11 @@ Reproducible, zero-leakage multi-engine skill evaluation harness using a strippe
 - **Spec 06 — Ledgerline** (`evals/specs/spec-06-feature-extension/`): Active brownfield feature-extension benchmark adding webhook subscriptions and asynchronous payout batches on top of a clean working Go ledger service (`seed_dir`: `evals/specs/spec-06-feature-extension/seed`, `prompt_file`: `evals/specs/spec-06-feature-extension/prompt.md`), paired with the deterministic black-box Go chaos grader `ledgerline-chaos` (`F1`–`F11`).
 - **Spec 07 — Anvil** (`evals/specs/spec-07-go-service/`): Go + PostgreSQL + outbound HTTP + background ticker service (`seed_dir`: `evals/specs/spec-07-go-service/seed`, `prompt_file`: `evals/specs/spec-07-go-service/prompt.md`), paired with the deterministic black-box Go grader `anvil-grader` (`G1`–`G10`).
 - **Spec 08 — Beacon** (`evals/specs/spec-08-coalesced-projections/`): Coalesced-projection and one-shot repost (`sink`) status-card orchestrator (`seed_dir`: `evals/specs/spec-08-coalesced-projections/seed`, `prompt_file`: `evals/specs/spec-08-coalesced-projections/prompt.md`), paired with the deterministic black-box Go chaos grader `beacon-chaos` (`P1`–`P10`).
+- **Spec 09 — Sieve** (`evals/specs/spec-09-work-queue/`): Stateless batch ingestion and competing-consumer work queue (`cmd/api` + `cmd/worker`) with NATS JetStream (`SIEVE_JOBS`) and PostgreSQL, paired with the deterministic black-box Go chaos grader `sieve-chaos` (`W1`–`W10`).
 
 ## 1. Zero-SSH Eval Launcher Workflow (Recommended)
 
-`eval-launcher` runs in `Namespace/aerial` (`http://eval-launcher.aerial.svc.cluster.local:8080`) and is reachable from `eri-restate` and `vanadis-restate` in `Namespace/default`. It accepts strictly validated parameters and instantiates a hardcoded co-located `batch/v1` Job using the prebuilt `aerial-eval-runner` image (containing `/usr/local/bin/eval-runner`, `/usr/local/bin/pulse-chaos`, `/usr/local/bin/forge-chaos`, `/usr/local/bin/relay-chaos`, `/usr/local/bin/crucible-chaos`, `/usr/local/bin/dockyard-chaos`, `/usr/local/bin/ledgerline-chaos`, `/usr/local/bin/anvil-grader`, and `/usr/local/bin/beacon-chaos`) with native K8s sidecars over `127.0.0.1` that auto-terminate when the runner finishes.
+`eval-launcher` runs in `Namespace/aerial` (`http://eval-launcher.aerial.svc.cluster.local:8080`) and is reachable from `eri-restate` and `vanadis-restate` in `Namespace/default`. It accepts strictly validated parameters and instantiates a hardcoded co-located `batch/v1` Job using the prebuilt `aerial-eval-runner` image (containing `/usr/local/bin/eval-runner`, `/usr/local/bin/pulse-chaos`, `/usr/local/bin/forge-chaos`, `/usr/local/bin/relay-chaos`, `/usr/local/bin/crucible-chaos`, `/usr/local/bin/dockyard-chaos`, `/usr/local/bin/ledgerline-chaos`, `/usr/local/bin/anvil-grader`, `/usr/local/bin/beacon-chaos`, and `/usr/local/bin/sieve-chaos`) with native K8s sidecars over `127.0.0.1` that auto-terminate when the runner finishes.
 
 ### Launch a Run (`POST /runs`)
 
@@ -42,7 +43,7 @@ Validated fields:
 - `prompt_file`: optional relative path under `evals/specs/` for a custom prompt file (e.g. `evals/specs/spec-05-brownfield/prompt.md`).
 - `skill`: optional plain skill directory name.
 - `git_ref`: optional candidate branch (`eval/*`, no `..`, `//`, or trailing `/` or `.`) or 40-character lowercase hex commit SHA (defaults to `main`).
-- `grader`: `""`, `pulse-chaos`, `forge-chaos`, `relay-chaos`, `crucible-chaos`, `dockyard-chaos`, `ledgerline-chaos`, `anvil-grader`, or `beacon-chaos` (writes `grade.json` into `/artifacts/<run_id>/<engine>-<mode>/`).
+- `grader`: `""`, `pulse-chaos`, `forge-chaos`, `relay-chaos`, `crucible-chaos`, `dockyard-chaos`, `ledgerline-chaos`, `anvil-grader`, `beacon-chaos`, or `sieve-chaos` (writes `grade.json` into `/artifacts/<run_id>/<engine>-<mode>/`).
 - `timeout_seconds`: `60`–`7200`.
 
 ### Poll Status & Logs (`GET /runs/{id}`)
