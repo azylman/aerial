@@ -17,6 +17,14 @@ on:
         options:
           - all
           - eri-restate
+          - eri-restate-agy
+          - eri-restate-claude
+          - eri-restate-codex
+          - eri-restate-muse
+          - eri-restate-agy-rust
+          - eri-restate-claude-rust
+          - eri-restate-codex-rust
+          - eri-restate-muse-rust
           - github-runner
           - discord-mcp
           - infisical-mcp
@@ -50,11 +58,23 @@ jobs:
           INPUT_SERVICE: ${{ inputs.service }}
         run: |
           set -euo pipefail
-          ALL_SERVICES=("eri-restate" "github-runner" "discord-mcp" "infisical-mcp")
+          ERI_RESTATE_SERVICES=(
+            "eri-restate"
+            "eri-restate-agy"
+            "eri-restate-claude"
+            "eri-restate-codex"
+            "eri-restate-muse"
+            "eri-restate-agy-rust"
+            "eri-restate-claude-rust"
+            "eri-restate-codex-rust"
+            "eri-restate-muse-rust"
+          )
+          OTHER_SERVICES=("github-runner" "discord-mcp" "infisical-mcp")
+          ALL_SERVICES=("${ERI_RESTATE_SERVICES[@]}" "${OTHER_SERVICES[@]}")
           SELECTED=()
 
           if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "push" ]; then
-            # Main pushes only trigger on images/base/** or this workflow; rebuilding all 4
+            # Main pushes only trigger on images/base/** or this workflow; rebuilding all
             # prevents a superseded pending main run from dropping a service update while
             # BuildKit cache keeps unchanged Dockerfiles fast.
             SELECTED=("${ALL_SERVICES[@]}")
@@ -71,7 +91,10 @@ jobs:
             if printf '%s\n' "$CHANGED" | grep -qx '.github/workflows/base-images.yml'; then
               SELECTED=("${ALL_SERVICES[@]}")
             else
-              for svc in "${ALL_SERVICES[@]}"; do
+              if printf '%s\n' "$CHANGED" | grep -Eq '^images/base/eri-restate\.Dockerfile(\.dockerignore)?$'; then
+                SELECTED+=("${ERI_RESTATE_SERVICES[@]}")
+              fi
+              for svc in "${OTHER_SERVICES[@]}"; do
                 if printf '%s\n' "$CHANGED" | grep -Eq "^images/base/${svc}\.Dockerfile(\.dockerignore)?$"; then
                   SELECTED+=("$svc")
                 fi
@@ -134,15 +157,32 @@ jobs:
           set -euo pipefail
           OWNER_LC="${OWNER,,}"
           IMAGE="ghcr.io/${OWNER_LC}/aerial-${SERVICE}-base"
+          case "$SERVICE" in
+            eri-restate)
+              DOCKERFILE="images/base/eri-restate.Dockerfile"
+              TARGET="all"
+              ;;
+            eri-restate-*)
+              DOCKERFILE="images/base/eri-restate.Dockerfile"
+              TARGET="${SERVICE#eri-restate-}"
+              ;;
+            *)
+              DOCKERFILE="images/base/${SERVICE}.Dockerfile"
+              TARGET=""
+              ;;
+          esac
           ARGS=(
             buildx build
             --platform linux/amd64
-            --file "images/base/${SERVICE}.Dockerfile"
+            --file "${DOCKERFILE}"
             --tag "${IMAGE}:latest"
             --tag "${IMAGE}:${SHA}"
             # Default buildx provenance embeds the commit SHA, changing every MODULE.bazel pinned digest on each rebuild.
             --provenance=false
           )
+          if [ -n "$TARGET" ]; then
+            ARGS+=(--target "${TARGET}")
+          fi
           if [ "$EVENT_NAME" = "schedule" ]; then
             ARGS+=(--pull --no-cache)
           fi
@@ -194,7 +234,20 @@ jobs:
         run: |
           set -euo pipefail
           OWNER_LC="${OWNER,,}"
-          ALL_SERVICES=("eri-restate" "github-runner" "discord-mcp" "infisical-mcp")
+          ALL_SERVICES=(
+            "eri-restate"
+            "eri-restate-agy"
+            "eri-restate-claude"
+            "eri-restate-codex"
+            "eri-restate-muse"
+            "eri-restate-agy-rust"
+            "eri-restate-claude-rust"
+            "eri-restate-codex-rust"
+            "eri-restate-muse-rust"
+            "github-runner"
+            "discord-mcp"
+            "infisical-mcp"
+          )
           BUILT_SERVICES=$(printf '%s' "$MATRIX_JSON" | jq -r '.[]')
 
           UPDATED_LIST=""
