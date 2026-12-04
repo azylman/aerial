@@ -61,15 +61,6 @@ func TestBuildObject_ExecutorErrorHandling(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// persistBuildCreation error branches
-	_, err = restate.Run(ctx, func(rc restate.RunContext) (bool, error) {
-		created, persistErr := boErr.persistBuildCreation(rc, b1, []model.VanadisChunk{c1})
-		require.Error(t, persistErr)
-		assert.False(t, created)
-		return true, nil
-	})
-	require.NoError(t, err)
-
 	// handlePREventType error branches
 	_, err = restate.Run(ctx, func(rc restate.RunContext) (bool, error) {
 		boErr.handlePREventType(rc, "b-err", "c1", "check_failed", prwire.PRLifecycleEvent{Event: "check_failed", CheckName: "unit-tests", HeadSHA: "head1", Repo: "aerial"})

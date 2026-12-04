@@ -169,11 +169,12 @@ func TestCreateBuildJournalCallback(t *testing.T) {
 			bo := NewBuildObject("", nil).WithAuthority(st, nil)
 			mc := mocks.NewMockContext(t)
 			observeCreateCallback(t, mc, tc.terminal, tc.sqlState, tc.wantErr)
-			accepted, err := RunJournaled(restate.WithMockContext(mc), labelCreate, "create-build-postgres", func(rc restate.RunContext) (bool, error) {
-				return bo.persistBuildCreation(rc, model.VanadisBuild{ID: "b1", ThreadID: "th1", Objective: "Obj"}, []model.VanadisChunk{{ID: "c1", Title: "Chunk", Instructions: "Do work", Repo: "aerial", DependsOn: []string{}}})
-			})
+			err := bo.createBuildInPostgres(
+				restate.WithMockContext(mc),
+				model.VanadisBuild{ID: "b1", ThreadID: "th1", Objective: "Obj"},
+				[]model.VanadisChunk{{ID: "c1", Title: "Chunk", Instructions: "Do work", Repo: "aerial", DependsOn: []string{}}},
+			)
 			require.Error(t, err)
-			assert.False(t, accepted)
 		})
 	}
 }
@@ -202,20 +203,17 @@ func TestCreateBuildCommitAcknowledgementReplay(t *testing.T) {
 			st, pool := openStore(t)
 			mustExec(t, pool, tc.sabotage)
 			bo := NewBuildObject("", nil).WithAuthority(st, nil)
-			var accepted bool
 			var err error
 			for range tc.calls {
-				accepted, err = bo.persistBuildCreation(restatetest.MockRunContext{Context: context.Background()}, build, chunks)
+				err = bo.createBuildInPostgres(makeObjectMockContext(t, "b1"), build, chunks)
 			}
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
-				assert.False(t, accepted)
 				_, _, getErr := st.GetBuild(context.Background(), "b1")
 				assert.ErrorIs(t, getErr, store.ErrBuildNotFound)
 				return
 			}
 			require.NoError(t, err)
-			assert.True(t, accepted)
 			_, stored := loadBuild(t, st, "b1")
 			var ids []string
 			for _, c := range stored {

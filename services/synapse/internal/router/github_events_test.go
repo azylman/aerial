@@ -852,3 +852,65 @@ func TestHandleGitHubWebhookIngressOutcomes(t *testing.T) {
 		})
 	}
 }
+
+func TestProcessOwnedWorkflowRun_RoboRevOverrideMetric(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		repo      string
+		attempt   int
+		ghBody    string
+		sendCode  int
+		wantErr   bool
+		wantDelta float64
+	}{
+		{
+			name:      "trusted attempt-1 override rerun increments counter by 1",
+			repo:      "azylman/override-metric-trusted",
+			attempt:   1,
+			ghBody:    `[{"user":{"login":"github-actions[bot]"},"body":"## roborev-override for ` + ownedHead + `"}]`,
+			sendCode:  http.StatusAccepted,
+			wantDelta: 1,
+		},
+		{
+			name:      "spoofed override leaves counter unchanged",
+			repo:      "azylman/override-metric-spoofed",
+			attempt:   1,
+			ghBody:    `[{"user":{"login":"evil-user"},"body":"## roborev-override for ` + ownedHead + `"}]`,
+			sendCode:  http.StatusAccepted,
+			wantDelta: 0,
+		},
+		{
+			name:      "attempt-2 failure leaves counter unchanged",
+			repo:      "azylman/override-metric-attempt2",
+			attempt:   2,
+			ghBody:    `[{"user":{"login":"github-actions[bot]"},"body":"## roborev-override for ` + ownedHead + `"}]`,
+			sendCode:  http.StatusAccepted,
+			wantDelta: 0,
+		},
+		{
+			name:      "sendOwnedRepo failure leaves counter unchanged",
+			repo:      "azylman/override-metric-senderr",
+			attempt:   1,
+			ghBody:    `[{"user":{"login":"github-actions[bot]"},"body":"## roborev-override for ` + ownedHead + `"}]`,
+			sendCode:  http.StatusServiceUnavailable,
+			wantErr:   true,
+			wantDelta: 0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newOwnedHarness(t, Config{}, &ownedIngress{sendCode: tc.sendCode, callCode: http.StatusOK, callBody: "{}"}, tc.ghBody)
+			body := []byte(strings.ReplaceAll(string(workflowRunPayloadAttempt("feat", "failure", tc.attempt, true)), "azylman/other-repo", tc.repo))
+			counter := metrics.RoboRevOverridesTotal.WithLabelValues(tc.repo)
+			before := testutil.ToFloat64(counter)
+
+			_, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventWorkflowRun, "d1", body)
+			require.Equal(t, tc.wantErr, err != nil, "ProcessGitHubEvent() err = %v, wantErr %v", err, tc.wantErr)
+			assert.Equal(t, before+tc.wantDelta, testutil.ToFloat64(counter), "aerial_roborev_overrides_total{repo=%q}", tc.repo)
+		})
+	}
+}
