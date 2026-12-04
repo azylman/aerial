@@ -1372,3 +1372,15 @@ func TestUnifiedProcessPool_ReapIdlePrewarmedDaemons(t *testing.T) {
 		})
 	}
 }
+
+func TestUnifiedProcessPool_ModelAndEngine(t *testing.T) {
+	t.Parallel()
+	var nilPool *UnifiedProcessPool
+	assert.Empty(t, nilPool.Model(), "nil pool Model()")
+	assert.Empty(t, nilPool.Engine(), "nil pool Engine()")
+
+	pool := NewUnifiedProcessPool(PoolConfig{Model: "gemini-4", Engine: "agy"}, &MockDaemonSpawner{})
+	defer pool.Close()
+	assert.Equal(t, "gemini-4", pool.Model(), "Model()")
+	assert.Equal(t, "agy", pool.Engine(), "Engine()")
+}

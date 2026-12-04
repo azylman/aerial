@@ -228,3 +228,26 @@ func assertChecklistHandlerCase(t *testing.T, r *ActiveTurnRegistry, queryDaemon
 	assert.NoError(t, err, "ChecklistHandlerByTurnID.HandleChecklist()")
 	assert.Equal(t, wantID, res, "ChecklistHandlerByTurnID.HandleChecklist()")
 }
+
+func TestActiveTurnRegistry_NilAndEmptyGuards(t *testing.T) {
+	t.Parallel()
+	var nilReg *ActiveTurnRegistry
+	nilReg.Clear("d-1")
+	_, ok := nilReg.Target("d-1")
+	assert.False(t, ok, "nil Target()")
+	_, ok = nilReg.ToolSpan(t.Context(), "d-1", "s", "t", "c")
+	assert.False(t, ok, "nil ToolSpan()")
+	_, ok = nilReg.SoleDaemonInTarget("discord")
+	assert.False(t, ok, "nil SoleDaemonInTarget()")
+
+	r := NewActiveTurnRegistry()
+	_, ok = r.SoleDaemonInTarget("")
+	assert.False(t, ok, "empty SoleDaemonInTarget()")
+}
+
+func TestLLMCallerKey(t *testing.T) {
+	t.Parallel()
+	assert.Empty(t, LLMCallerKey(t.Context()), "default LLMCallerKey()")
+	ctx := WithLLMCallerKey(t.Context(), "classify:chan:msg")
+	assert.Equal(t, "classify:chan:msg", LLMCallerKey(ctx), "LLMCallerKey()")
+}
