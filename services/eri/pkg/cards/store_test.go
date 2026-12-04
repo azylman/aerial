@@ -301,3 +301,187 @@ func TestSQLStore_FailedStepPreservesErrorAndRenders(t *testing.T) {
 	require.Equal(t, "", gotCleared.Steps[0].ProseLine, "empty failed step lines")
 	require.Equal(t, "", gotCleared.Steps[0].ToolLine, "empty failed step lines")
 }
+
+func TestSQLStore_OwnershipGuardBlocksStaleChecklistWrites(t *testing.T) {
+	t.Parallel()
+	store := newTestCardStore(t)
+	ctx := context.Background()
+	startedAt := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	staleCompletedAt := time.Date(2026, 12, 3, 10, 5, 0, 0, time.UTC)
+
+	// 1. Checklist creates and updates the card while checklist-owned.
+	created, err := store.UpsertCard(ctx, "turn:handoff-1", cardwire.UpsertCardRequest{
+		Agent:       "aerial",
+		ChannelID:   "ch-1",
+		Header:      "### ⚡ Preparing",
+		AccentColor: 0x89b4fa,
+		StartedAt:   &startedAt,
+		Source:      cardwire.CardSourceChecklist,
+		Steps: []cardwire.UpsertCardStep{
+			{
+				StepKey:  "prep:0",
+				Position: 0,
+				Stage:    cardwire.CardStageInProgress,
+				Label:    "Inspect code",
+			},
+		},
+	})
+	require.NoError(t, err, "checklist create")
+	require.Equal(t, "checklist", created.OwnerSource)
+
+	updated, err := store.UpsertCard(ctx, "turn:handoff-1", cardwire.UpsertCardRequest{
+		Agent:       "aerial",
+		ChannelID:   "ch-1",
+		Header:      "### ⚡ Authoring plan",
+		AccentColor: 0x89b4fa,
+		Source:      cardwire.CardSourceChecklist,
+		Steps: []cardwire.UpsertCardStep{
+			{
+				StepKey:  "prep:0",
+				Position: 0,
+				Stage:    cardwire.CardStageDone,
+				Label:    "Inspect code",
+			},
+		},
+	})
+	require.NoError(t, err, "checklist update")
+	require.Equal(t, "checklist", updated.OwnerSource)
+	require.Equal(t, "### ⚡ Authoring plan", updated.Header)
+
+	// 2. vanadis-restate adopts the card in-place with completed_at = nil.
+	adopted, err := store.UpsertCard(ctx, "turn:handoff-1", cardwire.UpsertCardRequest{
+		Agent:       "aerial",
+		ChannelID:   "ch-1",
+		Header:      "### 🛠️ Build Running",
+		AccentColor: 0xcba6f7,
+		CompletedAt: nil,
+		Source:      cardwire.CardSourceVanadisRestate,
+		Steps: []cardwire.UpsertCardStep{
+			{
+				StepKey:   "chunk:c1",
+				Position:  1000,
+				Stage:     cardwire.CardStageInProgress,
+				Label:     "Chunk 1",
+				ProseLine: "Executing chunk",
+			},
+		},
+	})
+	require.NoError(t, err, "vanadis-restate adopt")
+	require.Equal(t, "vanadis-restate", adopted.OwnerSource)
+	require.Nil(t, adopted.CompletedAt)
+
+	// 3. Stale checklist UpsertCard (terminal header/accent/completed_at + ReplaceSteps) is a no-op.
+	staleRec, err := store.UpsertCard(ctx, "turn:handoff-1", cardwire.UpsertCardRequest{
+		Agent:        "aerial",
+		ChannelID:    "ch-1",
+		Header:       "### ✅ Done (stale checklist)",
+		AccentColor:  0xa6e3a1,
+		CompletedAt:  &staleCompletedAt,
+		ReplaceSteps: true,
+		Source:       cardwire.CardSourceChecklist,
+		Steps: []cardwire.UpsertCardStep{
+			{
+				StepKey:  "prep:0",
+				Position: 0,
+				Stage:    cardwire.CardStageDone,
+				Label:    "Stale overwrite",
+			},
+		},
+	})
+	require.NoError(t, err, "stale checklist UpsertCard")
+	require.Equal(t, "vanadis-restate", staleRec.OwnerSource)
+	require.Equal(t, "### 🛠️ Build Running", staleRec.Header)
+	require.Equal(t, 0xcba6f7, staleRec.AccentColor)
+	require.Nil(t, staleRec.CompletedAt)
+
+	got, err := store.GetCardWithSteps(ctx, "turn:handoff-1")
+	require.NoError(t, err, "GetCardWithSteps after stale UpsertCard")
+	require.Equal(t, "vanadis-restate", got.Card.OwnerSource)
+	require.Equal(t, "### 🛠️ Build Running", got.Card.Header)
+	require.Equal(t, 0xcba6f7, got.Card.AccentColor)
+	require.Nil(t, got.Card.CompletedAt)
+	require.Len(t, got.Steps, 2)
+	require.Equal(t, "prep:0", got.Steps[0].StepKey)
+	require.Equal(t, "Inspect code", got.Steps[0].Label)
+	require.Equal(t, "chunk:c1", got.Steps[1].StepKey)
+	require.Equal(t, "Executing chunk", got.Steps[1].ProseLine)
+
+	// 4. Stale checklist UpsertStep and PatchStep are no-ops.
+	_, err = store.UpsertStep(ctx, "turn:handoff-1", "chunk:c1", cardwire.UpsertCardStepRequest{
+		Position:  1000,
+		Stage:     cardwire.CardStageFailed,
+		Label:     "Stale step upsert",
+		ProseLine: "Stale prose",
+		Source:    cardwire.CardSourceChecklist,
+	})
+	require.NoError(t, err, "stale checklist UpsertStep")
+
+	staleProse := "Stale patched prose"
+	_, err = store.PatchStep(ctx, "turn:handoff-1", "chunk:c1", cardwire.PatchCardStepRequest{
+		ProseLine: &staleProse,
+		Source:    cardwire.CardSourceChecklist,
+	})
+	require.NoError(t, err, "stale checklist PatchStep")
+
+	got, err = store.GetCardWithSteps(ctx, "turn:handoff-1")
+	require.NoError(t, err, "GetCardWithSteps after stale step writes")
+	require.Equal(t, cardwire.CardStageInProgress, got.Steps[1].Stage)
+	require.Equal(t, "Chunk 1", got.Steps[1].Label)
+	require.Equal(t, "Executing chunk", got.Steps[1].ProseLine)
+
+	// 5. Subsequent vanadis-restate and empty-source updates still succeed and preserve OwnerSource.
+	vanadisUpdate, err := store.UpsertCard(ctx, "turn:handoff-1", cardwire.UpsertCardRequest{
+		Agent:       "aerial",
+		ChannelID:   "ch-1",
+		Header:      "### 🛠️ Build Step 2",
+		AccentColor: 0xcba6f7,
+		Source:      cardwire.CardSourceVanadisRestate,
+	})
+	require.NoError(t, err, "vanadis-restate update")
+	require.Equal(t, "vanadis-restate", vanadisUpdate.OwnerSource)
+	require.Equal(t, "### 🛠️ Build Step 2", vanadisUpdate.Header)
+
+	emptySourceUpdate, err := store.UpsertCard(ctx, "turn:handoff-1", cardwire.UpsertCardRequest{
+		Agent:       "aerial",
+		ChannelID:   "ch-1",
+		Header:      "### 🛠️ Build Step 3",
+		AccentColor: 0xcba6f7,
+		Source:      "",
+	})
+	require.NoError(t, err, "empty-source update")
+	require.Equal(t, "vanadis-restate", emptySourceUpdate.OwnerSource)
+	require.Equal(t, "### 🛠️ Build Step 3", emptySourceUpdate.Header)
+}
+
+func TestSQLStore_OwnershipGuardReverseOrdering(t *testing.T) {
+	t.Parallel()
+	store := newTestCardStore(t)
+	ctx := context.Background()
+	checklistDoneAt := time.Date(2026, 12, 3, 11, 0, 0, 0, time.UTC)
+
+	// Checklist terminal flush arrives first with completed_at set.
+	first, err := store.UpsertCard(ctx, "turn:reverse-1", cardwire.UpsertCardRequest{
+		Agent:       "aerial",
+		ChannelID:   "ch-1",
+		Header:      "### ✅ Checklist Done",
+		AccentColor: 0xa6e3a1,
+		CompletedAt: &checklistDoneAt,
+		Source:      cardwire.CardSourceChecklist,
+	})
+	require.NoError(t, err, "checklist terminal flush")
+	require.Equal(t, "checklist", first.OwnerSource)
+	require.NotNil(t, first.CompletedAt)
+
+	// vanadis-restate then adopts the card with completed_at = nil.
+	adopted, err := store.UpsertCard(ctx, "turn:reverse-1", cardwire.UpsertCardRequest{
+		Agent:       "aerial",
+		ChannelID:   "ch-1",
+		Header:      "### 🛠️ Build Running",
+		AccentColor: 0xcba6f7,
+		CompletedAt: nil,
+		Source:      cardwire.CardSourceVanadisRestate,
+	})
+	require.NoError(t, err, "vanadis-restate takeover")
+	require.Equal(t, "vanadis-restate", adopted.OwnerSource)
+	require.Nil(t, adopted.CompletedAt)
+}

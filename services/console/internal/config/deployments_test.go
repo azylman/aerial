@@ -523,13 +523,13 @@ func TestBuiltImages(t *testing.T) {
 		want []string
 	}{
 		{name: "no jobs", jobs: nil, want: nil},
-		{name: "successful builds sorted", jobs: []GitHubJob{mkJob(1, 1, "Build & Push Images to GHCR (synapse)", "completed", "success", 0, 0), mkJob(2, 1, "Build & Push Images to GHCR (eri-restate)", "completed", "success", 0, 0)}, want: []string{"aerial-eri-restate", "aerial-synapse"}},
+		{name: "successful builds sorted", jobs: []GitHubJob{mkJob(1, 1, "Build & Push Images to GHCR (synapse)", "completed", "success", 0, 0), mkJob(2, 1, "Build & Push Images to GHCR (eri-restate-agy)", "completed", "success", 0, 0)}, want: []string{"aerial-eri-restate-agy", "aerial-synapse"}},
 		{name: "failed and skipped builds excluded", jobs: []GitHubJob{mkJob(1, 1, "Build & Push Images to GHCR (eri)", "completed", "failure", 0, 0), mkJob(2, 1, "Build & Push Images to GHCR (docs)", "completed", "skipped", 0, 0)}, want: nil},
 		{name: "legacy tuple job name uses first field", jobs: []GitHubJob{mkJob(1, 1, "Build & Push Images to GHCR (brain, ., ./brain/Dockerfile, aerial-brain)", "completed", "success", 0, 0)}, want: []string{"aerial-brain"}},
 		{name: "duplicate service deduped", jobs: []GitHubJob{mkJob(1, 1, "Build & Push Images to GHCR (eri)", "completed", "success", 0, 0), mkJob(2, 1, "Build & Push Images to GHCR (eri)", "completed", "success", 0, 0)}, want: []string{"aerial-eri"}},
 		{name: "non build jobs and sidecar builds ignored", jobs: []GitHubJob{mkJob(1, 1, "Run Service Unit Tests", "completed", "success", 0, 0), mkJob(2, 1, "Build & Push Sidecar Images to GHCR (aura)", "completed", "success", 0, 0), mkJob(3, 1, "Build & Push Images to GHCR ()", "completed", "success", 0, 0)}, want: nil},
 		{name: "build metadata empty returns nil even with legacy jobs", run: GitHubRun{HasBuildMetadata: true}, jobs: []GitHubJob{mkJob(1, 1, "Build & Push Images to GHCR (eri)", "completed", "success", 0, 0)}, want: nil},
-		{name: "deploy main step lists built services", jobs: []GitHubJob{{ID: 1, RunID: 1, Name: "Deploy Main", Status: "completed", Conclusion: "success", Steps: []GitHubJobStep{{Name: "Select Images via Bazel", Status: "completed", Conclusion: "success"}, {Name: "Build and Push Selected Images (synapse, eri)", Status: "completed", Conclusion: "success"}}}}, want: []string{"aerial-eri", "aerial-synapse"}},
+		{name: "legacy deploy main job ignored", jobs: []GitHubJob{{ID: 1, RunID: 1, Name: "Deploy Main", Status: "completed", Conclusion: "success", Steps: []GitHubJobStep{{Name: "Select Images via Bazel", Status: "completed", Conclusion: "success"}, {Name: "Build and Push Selected Images (synapse, eri)", Status: "completed", Conclusion: "success"}}}}, want: nil},
 		{name: "publish container images step lists built services", jobs: []GitHubJob{{ID: 1, RunID: 1, Name: "Publish Container Images", Status: "completed", Conclusion: "success", Steps: []GitHubJobStep{{Name: "Select Images via Bazel", Status: "completed", Conclusion: "success"}, {Name: "Build and Push Selected Images (synapse, eri)", Status: "completed", Conclusion: "success"}}}}, want: []string{"aerial-eri", "aerial-synapse"}},
 	}
 	for _, tc := range tests {
@@ -548,7 +548,7 @@ func TestHasActiveContainerBuildJob(t *testing.T) {
 		jobs []GitHubJob
 		want bool
 	}{
-		{name: "legacy deploy main active step", jobs: []GitHubJob{{Name: "Deploy Main", Steps: []GitHubJobStep{{Name: "Build and Push Selected Images (eri)", Conclusion: "success"}}}}, want: true},
+		{name: "legacy deploy main job ignored", jobs: []GitHubJob{{Name: "Deploy Main", Steps: []GitHubJobStep{{Name: "Build and Push Selected Images (eri)", Conclusion: "success"}}}}, want: false},
 		{name: "publish container images active step", jobs: []GitHubJob{{Name: "Publish Container Images", Steps: []GitHubJobStep{{Name: "Build and Push Selected Images (eri)", Conclusion: "success"}}}}, want: true},
 		{name: "publish container images skipped step", jobs: []GitHubJob{{Name: "Publish Container Images", Steps: []GitHubJobStep{{Name: "Build and Push Selected Images ()", Conclusion: "skipped"}}}}, want: false},
 		{name: "publish container images without steps", jobs: []GitHubJob{{Name: "Publish Container Images"}}, want: true},
@@ -577,12 +577,12 @@ func mergeClusterBatch5Cases() []mergeClusterTestCase {
 	nextRun := mkRun(2002, "azylman/aerial", shaNext, "completed", "success", "", -4*time.Minute, -2*time.Minute)
 	synJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, "Run Service Unit Tests", "completed", "success", 0, 0), mkJob(2, 2001, buildSyn, "completed", "success", 0, 0)}}
 	eriSynJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, buildEri, "completed", "success", 0, 0), mkJob(2, 2001, buildSyn, "completed", "success", 0, 0)}}
-	restateJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, "Build & Push Images to GHCR (eri-restate)", "completed", "success", 0, 0), mkJob(2, 2001, buildSyn, "completed", "success", 0, 0)}}
+	restateJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, "Build & Push Images to GHCR (eri-restate-agy)", "completed", "success", 0, 0), mkJob(2, 2001, buildSyn, "completed", "success", 0, 0)}}
 	docsJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, "Run Service Unit Tests", "completed", "success", 0, 0), mkJob(2, 2001, buildSyn, "completed", "skipped", 0, 0)}}
 	batchedJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, "Run Service Unit Tests", "completed", "success", 0, 0), mkJob(2, 2001, "Build & Push Images to GHCR (eri, synapse)", "completed", "success", 0, 0)}}
-	deployMainEriSyn := map[int64][]GitHubJob{2001: {{ID: 1, RunID: 2001, Name: "Deploy Main", Status: "completed", Conclusion: "success", Steps: []GitHubJobStep{{Name: "Select Images via Bazel", Status: "completed", Conclusion: "success"}, {Name: "Build and Push Selected Images (eri, synapse)", Status: "completed", Conclusion: "success"}}}}}
-	deployMainUndeployed := map[int64][]GitHubJob{2001: {{ID: 1, RunID: 2001, Name: "Deploy Main", Status: "completed", Conclusion: "success", Steps: []GitHubJobStep{{Name: "Build and Push Selected Images (migrator)", Status: "completed", Conclusion: "success"}}}}}
-	deployMainNoBuilds := map[int64][]GitHubJob{2001: {{ID: 1, RunID: 2001, Name: "Deploy Main", Status: "completed", Conclusion: "success", Steps: []GitHubJobStep{{Name: "Build and Push Selected Images ()", Status: "completed", Conclusion: "skipped"}}}}}
+	deployMainEriSyn := map[int64][]GitHubJob{2001: {{ID: 1, RunID: 2001, Name: "Publish Container Images", Status: "completed", Conclusion: "success", Steps: []GitHubJobStep{{Name: "Select Images via Bazel", Status: "completed", Conclusion: "success"}, {Name: "Build and Push Selected Images (eri, synapse)", Status: "completed", Conclusion: "success"}}}}}
+	deployMainUndeployed := map[int64][]GitHubJob{2001: {{ID: 1, RunID: 2001, Name: "Publish Container Images", Status: "completed", Conclusion: "success", Steps: []GitHubJobStep{{Name: "Build and Push Selected Images (migrator)", Status: "completed", Conclusion: "success"}}}}}
+	deployMainNoBuilds := map[int64][]GitHubJob{2001: {{ID: 1, RunID: 2001, Name: "Publish Container Images", Status: "completed", Conclusion: "success", Steps: []GitHubJobStep{{Name: "Build and Push Selected Images ()", Status: "completed", Conclusion: "skipped"}}}}}
 	bothJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, buildSyn, "completed", "success", 0, 0)}, 2002: {mkJob(2, 2002, buildSyn, "completed", "success", 0, 0)}}
 	deployMainJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, "deploy-main", "completed", "success", 0, 0)}}
 	runWithMetaBuilt := run

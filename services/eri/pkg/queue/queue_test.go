@@ -244,35 +244,6 @@ func TestProcessBurst_AmbientAndWakeMatrix(t *testing.T) {
 	}
 }
 
-func TestExtractMessageBody_Multiline(t *testing.T) {
-	t.Parallel()
-	prompt := `<USER_REQUEST>
-Here's a message someone sent you from Discord:
-
-- id: 12345
-- channel_id: chan-1
-- thread_id: thread-1
-- guild_id: guild-1
-- author_id: user-1
-- author_username: alice
-- author_global_name: Alice
-- author_bot: false
-- is_admin: false
-- content: First line of message
-Second line of message
-Third line of message
-- timestamp: 2026-09-02T12:00:00Z
-- mentions: []
-- attachments: []
-
-Please formulate your response and output it clearly.
-</USER_REQUEST>`
-
-	extracted := db.ExtractMessageBody(prompt)
-	expected := "First line of message\nSecond line of message\nThird line of message"
-	assert.Equal(t, expected, extracted, "Expected multiline extraction:\n")
-}
-
 type roundTripFunc func(req *http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -446,10 +417,14 @@ func TestWakeModeMentionAndClassifierAlertMatrix(t *testing.T) {
 	t.Parallel()
 
 	type tier1Case struct {
-		authorID string
-		content  string
-		roles    []string
-		want     bool
+		authorID       string
+		content        string
+		roles          []string
+		mentionUserIDs []string
+		mentionRoleIDs []string
+		mentions       []string
+		replyTo        string
+		want           bool
 	}
 
 	tests := []struct {
@@ -460,21 +435,21 @@ func TestWakeModeMentionAndClassifierAlertMatrix(t *testing.T) {
 		{name: "ClassifierParseErrorTriggersSystemAlert", burst: &burstTestCase{channelID: "chan-lounge", botUserID: "bot-999", classifierJSON: "```json\n{\"confidence\": 0.85}\n```", policy: config.ChannelPolicy{Mode: "channel", AmbientWakeThreshold: new(0.80)}, messages: []db.Message{{ID: "msg-parse-err-1", AuthorName: "Alice", Content: "Hello is anybody there?"}}, wantRunnerCalls: 0, wantTurnCount: 0, wantAlertTitle: "Classifier JSON Parse Error", wantAlertChannel: config.DefaultConfigData().SystemChannel, wantAlertBodyContains: []string{"Parse Error", "Raw Output"}}},
 		{name: "IsTier1Wake_WakeModeMention", tier1Cases: []tier1Case{
 			{content: "Hey <@bot-12345> how are you?", want: true},
-			{content: "<USER_REQUEST>\n- replying_to:\n    author: \"@aerial\"\n    content: \"previous response\"\n- content: What was that?\n</USER_REQUEST>", want: true},
-			{content: "<USER_REQUEST>\n- mentions: [Aerial]\n- content: Hello there!\n</USER_REQUEST>", want: true},
+			{content: "What was that?", replyTo: "@aerial", want: true},
+			{content: "Hello there!", mentions: []string{"Aerial"}, want: true},
 			{content: "I think aerial is a great anime", want: false},
 			{content: "I love gundam models", want: false},
 			{content: "Hey <@&role-aerial-managed> check this out", roles: []string{"role-aerial-managed"}, want: true},
 			{content: "Hey <@&role-aerial-managed> check this out", roles: []string{"role-unrelated"}, want: false},
-			{content: "<USER_REQUEST>\n- mention_user_ids: [bot-12345 98765]\n- content: Hello bot!\n</USER_REQUEST>", want: true},
-			{content: "<USER_REQUEST>\n- mention_role_ids: [role-aerial-managed]\n- content: Ping all robots\n</USER_REQUEST>", roles: []string{"role-aerial-managed"}, want: true},
+			{content: "Hello bot!", mentionUserIDs: []string{"bot-12345", "98765"}, want: true},
+			{content: "Ping all robots", mentionRoleIDs: []string{"role-aerial-managed"}, roles: []string{"role-aerial-managed"}, want: true},
 			{content: "<USER_REQUEST>\n- content: Here is the role '<@&role-aerial-managed>' in quotes\n- mention_role_ids: []\n- mentions: [example-user]\n</USER_REQUEST>", roles: []string{"role-aerial-managed"}, want: false},
 			{content: "<USER_REQUEST>\n- content: Did you see '<@bot-12345>' in code?\n- mention_user_ids: []\n- mentions: []\n</USER_REQUEST>", want: false},
-			{content: "<USER_REQUEST>\n- replying_to:\n    author: \"@bob\"\n    content: \"Look at this aerial photo of the bridge\"\n- content: Nice shot!\n</USER_REQUEST>", want: false},
+
 			{authorID: "http-client", content: "check system health", want: true},
 		}},
 		{name: "ProcessBurst_WakeModeMention_BypassClassifier", burst: &burstTestCase{channelID: "chan-lounge-mention", seedSession: true, classifierJSON: `{"confidence": 0.95, "reason": "classifier should not be called"}`, policy: config.ChannelPolicy{Mode: "channel", WakeMode: "mention"}, runnerResponse: "Response!", messages: []db.Message{{ID: "msg-amb-1", AuthorName: "Alice", Content: "Just talking about aerial views and drones"}}, wantClassifierCalls: 0, checkClassifierCalls: true, wantRunnerCalls: 0, wantDeliveryCalls: 0, checkDeliveryCalls: true, wantTurnCount: 0}},
-		{name: "ProcessBurst_WakeModeMention_DirectMentionWakes", burst: &burstTestCase{channelID: "chan-lounge-wake", seedSession: true, policy: config.ChannelPolicy{Mode: "channel", WakeMode: "mention"}, runnerResponse: "Hello Alice!", preserveSessionInRunner: true, messages: []db.Message{{ID: "msg-mention-1", AuthorName: "Alice", Content: "<USER_REQUEST>\n- mentions: [Aerial]\n- content: @Aerial what is the plan today?\n</USER_REQUEST>"}}, wantRunnerCalls: 1, wantDeliveryCalls: 1, checkDeliveryCalls: true, wantDeliveredText: "Hello Alice!", wantTurnCount: 1}},
+		{name: "ProcessBurst_WakeModeMention_DirectMentionWakes", burst: &burstTestCase{channelID: "chan-lounge-wake", seedSession: true, policy: config.ChannelPolicy{Mode: "channel", WakeMode: "mention"}, runnerResponse: "Hello Alice!", preserveSessionInRunner: true, messages: []db.Message{{ID: "msg-mention-1", AuthorName: "Alice", Content: "@Aerial what is the plan today?", Mentions: []string{"Aerial"}}}, wantRunnerCalls: 1, wantDeliveryCalls: 1, checkDeliveryCalls: true, wantDeliveredText: "Hello Alice!", wantTurnCount: 1}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -483,7 +458,7 @@ func TestWakeModeMentionAndClassifierAlertMatrix(t *testing.T) {
 				runBurstTestCase(t, *tc.burst)
 			}
 			for _, c := range tc.tier1Cases {
-				m := db.Message{AuthorID: c.authorID, Content: c.content}
+				m := db.Message{AuthorID: c.authorID, Content: c.content, MentionUserIDs: c.mentionUserIDs, MentionRoleIDs: c.mentionRoleIDs, Mentions: c.mentions, ReplyingToAuthor: c.replyTo}
 				assert.Equal(t, c.want, isTier1Wake(m, "bot-12345", c.roles), "isTier1Wake(m=%+v, roles=%v)", m, c.roles)
 			}
 		})

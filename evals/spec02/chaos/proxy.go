@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -18,11 +19,12 @@ type proxyBackend struct {
 }
 
 // ReverseProxy distributes incoming HTTP/1.1 and HTTP/2 cleartext (h2c) requests
-// round-robin across a fixed set of Forge replica target URLs.
+// round-robin across a dynamically updatable set of replica target URLs.
 type ReverseProxy struct {
 	httpSrv  *http.Server
 	ln       net.Listener
-	backends []proxyBackend
+	mu       sync.RWMutex
+	backends []*proxyBackend
 	nextIdx  atomic.Uint64
 }
 
@@ -48,13 +50,13 @@ func StartReverseProxyOnAddr(ctx context.Context, listenAddr string, rawTargets 
 	if len(rawTargets) == 0 {
 		return nil, errNoTargets
 	}
-	backends := make([]proxyBackend, 0, len(rawTargets))
+	backends := make([]*proxyBackend, 0, len(rawTargets))
 	for _, raw := range rawTargets {
 		u, err := url.Parse(raw)
 		if err != nil || u.Scheme == "" || u.Host == "" {
 			return nil, fmt.Errorf("invalid target URL %q: %w", raw, err)
 		}
-		backends = append(backends, proxyBackend{target: u})
+		backends = append(backends, &proxyBackend{target: u})
 	}
 
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", listenAddr)
@@ -79,9 +81,12 @@ func StartReverseProxyOnAddr(ctx context.Context, listenAddr string, rawTargets 
 
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
+			p.mu.RLock()
 			idx := (p.nextIdx.Add(1) - 1) % uint64(len(p.backends))
-			p.backends[idx].hits.Add(1)
-			pr.SetURL(p.backends[idx].target)
+			backend := p.backends[idx]
+			p.mu.RUnlock()
+			backend.hits.Add(1)
+			pr.SetURL(backend.target)
 			pr.SetXForwarded()
 		},
 		Transport: &protoRoundTripper{
@@ -116,8 +121,52 @@ func (p *ReverseProxy) Port() int {
 	return 0
 }
 
+// AddTarget appends a new target URL to the round-robin backend pool if not already present.
+func (p *ReverseProxy) AddTarget(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return fmt.Errorf("invalid target URL %q: %w", raw, err)
+	}
+	normalized := u.String()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, b := range p.backends {
+		if b.target.String() == normalized {
+			return nil
+		}
+	}
+	p.backends = append(p.backends, &proxyBackend{target: u})
+	return nil
+}
+
+// RemoveTarget removes a matching target URL from the round-robin backend pool
+// while keeping at least one backend active. It reports whether a backend was removed.
+func (p *ReverseProxy) RemoveTarget(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return false
+	}
+	normalized := u.String()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.backends) <= 1 {
+		return false
+	}
+	for i, b := range p.backends {
+		if b.target.String() == normalized {
+			copy(p.backends[i:], p.backends[i+1:])
+			p.backends[len(p.backends)-1] = nil
+			p.backends = p.backends[:len(p.backends)-1]
+			return true
+		}
+	}
+	return false
+}
+
 // Counts returns the number of requests forwarded to each target in order.
 func (p *ReverseProxy) Counts() []uint64 {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
 	out := make([]uint64, len(p.backends))
 	for i := range p.backends {
 		out[i] = p.backends[i].hits.Load()

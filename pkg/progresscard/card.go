@@ -23,13 +23,9 @@ const (
 
 	MaxComponents = 40
 	MaxTextRunes  = 4000
-
-	// DefaultBrandThumbnailURL is the canonical Hybrid XVX V-Fin-in-Tile PNG
-	// displayed in the top-right header section of Discord progress and build cards.
-	DefaultBrandThumbnailURL = "https://azylman.github.io/aerial/icon-192.png"
 )
 
-// Canonical 6-state semantic badge keys.
+// Canonical semantic badge keys.
 const (
 	BadgeDone   = "done"
 	BadgeActive = "active"
@@ -37,6 +33,7 @@ const (
 	BadgeDeploy = "deploy"
 	BadgeFailed = "failed"
 	BadgeQueued = "queued"
+	BadgeBrand  = "brand"
 )
 
 // Stage ranks a step for priority-based overflow folding when a card exceeds
@@ -278,7 +275,19 @@ func NormalizeHeader(header string) string {
 }
 
 func formatHeader(card Card) string {
-	return NormalizeHeader(card.Header)
+	h := NormalizeHeader(card.Header)
+	if h == "" {
+		return ""
+	}
+	brand := card.Emojis.Glyph(BadgeBrand)
+	if brand == "" {
+		return h
+	}
+	headingPrefix, rest := splitHeadingPrefix(h)
+	if rest == "" {
+		return h
+	}
+	return headingPrefix + brand + " " + rest
 }
 
 // FormatDuration formats a duration into a concise human-readable string
@@ -647,18 +656,18 @@ func buildPrefix(card Card) []discordgo.MessageComponent {
 		headerComps = append(headerComps, &discordgo.TextDisplay{Content: st})
 	}
 	if len(headerComps) > 0 {
-		thumbURL := strings.TrimSpace(card.ThumbnailURL)
-		if thumbURL == "" {
-			thumbURL = DefaultBrandThumbnailURL
+		if thumbURL := strings.TrimSpace(card.ThumbnailURL); thumbURL != "" {
+			desc := "Aerial"
+			prefix = append(prefix, &discordgo.Section{
+				Components: headerComps,
+				Accessory: &discordgo.Thumbnail{
+					Media:       discordgo.UnfurledMediaItem{URL: thumbURL},
+					Description: &desc,
+				},
+			})
+		} else {
+			prefix = append(prefix, headerComps...)
 		}
-		desc := "Aerial"
-		prefix = append(prefix, &discordgo.Section{
-			Components: headerComps,
-			Accessory: &discordgo.Thumbnail{
-				Media:       discordgo.UnfurledMediaItem{URL: thumbURL},
-				Description: &desc,
-			},
-		})
 	}
 	if s := strings.TrimSpace(card.Summary); s != "" {
 		prefix = append(prefix, &discordgo.TextDisplay{Content: s})

@@ -305,7 +305,6 @@ func TestCleanTaskSummary(t *testing.T) {
 		name, input, want, wantSuffix string
 	}{
 		{name: "plain", input: "Fix bug in auth service", want: "Fix bug in auth service"},
-		{name: "xml_envelope", input: "<USER_REQUEST>Check logs</USER_REQUEST>", want: "Check logs"},
 		{name: "markdown_heading", input: "# Deploy service\nNow deploy", want: "Deploy service Now deploy"},
 		{name: "tag_fallback", input: "<tag>@mention</tag>", want: "Agent Task"},
 		{name: "whitespace_fallback", input: "   ", want: "Agent Task"},
