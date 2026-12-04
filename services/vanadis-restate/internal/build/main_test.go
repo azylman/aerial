@@ -1062,9 +1062,9 @@ func TestBuildObject_Create_DeferChecklistHandoffUntilAfterCreateBuild(t *testin
 			wantExactStart: past,
 		},
 		{
-			name:             "CreateBuild success with ApplyChecklistHandoff error logs warning and continues initialization",
+			name:             "CreateBuild success with terminal ApplyChecklistHandoff error logs warning and continues initialization",
 			buildID:          "b-defer-apply-err",
-			applyErr:         errors.New("postgres transient error"),
+			applyErr:         store.ErrBuildNotFound,
 			claimResp:        cardwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "th-1", MessageID: "1576669280727077027", CardKey: "turn:99", Items: []string{"Inspect"}, StartedAt: past},
 			wantClaimCalls:   1,
 			wantApplyCalls:   0,
