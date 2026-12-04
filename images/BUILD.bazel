@@ -264,8 +264,8 @@ go_cover_binary(
 )
 
 go_cover_binary(
-    name = "eri_restate_eval_evolve_cover_bin",
-    actual = "//evals/cmd/eval-evolve:eval-evolve",
+    name = "eri_restate_rrsi_cover_bin",
+    actual = "//rrsi/cmd/rrsi:rrsi",
 )
 
 pkg_tar(
@@ -273,7 +273,7 @@ pkg_tar(
     files = {
         ":eri_restate_hook_guard_cover_bin": "usr/local/bin/hook-guard",
         ":eri_restate_transcript_search_cover_bin": "usr/local/bin/transcript-search",
-        ":eri_restate_eval_evolve_cover_bin": "usr/local/bin/eval-evolve",
+        ":eri_restate_rrsi_cover_bin": "usr/local/bin/rrsi",
     },
     mode = "0755",
 )
@@ -332,7 +332,7 @@ pkg_tar(
 pkg_tar(
     name = "eval_runner_bins_layer",
     files = {
-        "//evals/cmd/eval-runner:eval-runner": "usr/local/bin/eval-runner",
+        "//rrsi/cmd/rrsi-trial:rrsi-trial": "usr/local/bin/eval-runner",
         "//evals/spec01/cmd/pulse-chaos:pulse-chaos": "usr/local/bin/pulse-chaos",
         "//evals/spec02/cmd/forge-chaos:forge-chaos": "usr/local/bin/forge-chaos",
         "//evals/spec03/cmd/relay-chaos:relay-chaos": "usr/local/bin/relay-chaos",
@@ -373,6 +373,35 @@ pkg_tar(
         "muse",
     ]
 ]
+
+# rrsi-trial (base trial runner image without scenario verifiers)
+pkg_tar(
+    name = "rrsi_trial_bins_layer",
+    files = {
+        "//rrsi/cmd/rrsi-trial:rrsi-trial": "usr/local/bin/rrsi-trial",
+    },
+    mode = "0755",
+)
+
+oci_image(
+    name = "rrsi-trial",
+    base = ":eri-restate-agy",
+    tars = [":rrsi_trial_bins_layer"],
+    user = "1000:1000",
+    workdir = "/workspace",
+)
+
+oci_load(
+    name = "load_rrsi-trial",
+    image = ":rrsi-trial",
+    repo_tags = ["ghcr.io/azylman/aerial-rrsi-trial:local"],
+)
+
+oci_push(
+    name = "push_rrsi-trial",
+    image = ":rrsi-trial",
+    repository = "ghcr.io/azylman/aerial-rrsi-trial",
+)
 
 # github-runner
 pkg_tar(
@@ -554,6 +583,7 @@ multirun(
         ":push_migrator",
         ":push_prospera",
         ":push_redact-pattern",
+        ":push_rrsi-trial",
         ":push_synapse",
         ":push_transcripts",
         ":push_vanadis",
@@ -594,6 +624,7 @@ multirun(
         ":load_migrator",
         ":load_prospera",
         ":load_redact-pattern",
+        ":load_rrsi-trial",
         ":load_synapse",
         ":load_transcripts",
         ":load_vanadis",
