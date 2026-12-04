@@ -722,6 +722,9 @@ spec:
   target:
     creationPolicy: Owner
 ---
+# Upgrade note for clusters migrating from the previous immutable CreatedOnce Secret:
+# 1. Seed Infisical VIKUNJA_PASSWORD from the existing Secret/docket-mcp-secret so PushSecret (IfNotExists) preserves the registered Vikunja password.
+# 2. Delete the immutable Secret/docket-mcp-secret so ESO recreates it as mutable with creationPolicy: Owner.
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
