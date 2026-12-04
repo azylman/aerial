@@ -71,6 +71,14 @@ synthesis_model = "sonnet"
 synthesis_reasoning = "low"
 synthesis_backup_agent = "muse"
 synthesis_backup_model = "muse-spark-1.3-contributor"
+synthesis_instructions = """
+Before emitting any finding, verify it against the actual repository code and git diff using read-only tools:
+1. Check every cited file, symbol, and line range. Drop any finding whose premise is contradicted by the code (e.g. an existing guard, nil/error check, lock, caller contract, or test already handles it).
+2. Drop findings targeting unchanged lines outside the PR diff unless a changed line directly broke a caller/callee contract with that code.
+3. Drop findings that contradict documented invariants in review_guidelines or .roborev.toml (e.g. private cluster mesh topology, /debug/coverage/flush, dark-launch Vanadis chunks, or the >= 95% coverage floor).
+4. Drop purely stylistic, speculative, or preference-only nits that do not describe a concrete defect or failing behavior.
+5. If every candidate finding is dropped after verification, return an empty findings array with verdict "pass" and note in summary how many unverified findings were filtered out.
+"""
 
 [sync]
 enabled = true
