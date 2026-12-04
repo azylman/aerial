@@ -1,0 +1,47 @@
+load("@rules_go//go:def.bzl", "go_binary")
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "egress-proxy_lib",
+    srcs = [
+        "main.go",
+        "server.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/egress-proxy/cmd/egress-proxy",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/sanitizer",
+        "//pkg/tracing",
+        "//services/eri/pkg/bootstrap",
+        "//services/eri/pkg/config",
+        "//services/eri/pkg/egressscan",
+        "//services/eri/pkg/githubproxy",
+        "//services/eri/pkg/metrics",
+        "@com_github_samber_oops//:go_default_library",
+        "@org_golang_x_sync//errgroup:go_default_library",
+    ],
+)
+
+go_binary(
+    name = "egress-proxy",
+    embed = [":egress-proxy_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "egress-proxy_test",
+    srcs = ["server_test.go"],
+    embed = [":egress-proxy_lib"],
+    deps = [
+        "//pkg/sanitizer",
+        "//pkg/tracing",
+        "//services/eri/pkg/bootstrap",
+        "//services/eri/pkg/config",
+        "//services/eri/pkg/egressscan",
+        "//services/eri/pkg/githubproxy",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)
