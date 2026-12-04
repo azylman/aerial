@@ -172,6 +172,7 @@ func runOuterMode(
 		cfg.SpecPath = resolved.SpecPath
 		cfg.PromptFilePath = resolved.PromptFilePath
 		cfg.SeedDir = resolved.SeedDir
+		cfg.SeedAllowedRoot = resolved.DomainsRoot
 		verifierName = strings.TrimSpace(resolved.Manifest.Verifier)
 	}
 

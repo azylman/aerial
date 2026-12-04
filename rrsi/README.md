@@ -27,9 +27,7 @@ curl -sS -X POST http://rrsi-evaluator.aerial.svc.cluster.local:8080/runs \
     "run_id": "pulse-claude-01",
     "engine": "claude",
     "mode": "treatment",
-    "spec": "evals/specs/spec-01-scheduler/requirements.md",
-    "skill": "system-design-resilience",
-    "grader": "pulse-chaos",
+    "domain": "system-design-resilience/pulse",
     "timeout_seconds": 1800
   }'
 ```
@@ -38,12 +36,10 @@ Validated fields:
 - `run_id`: DNS-label safe (`^[a-z0-9][a-z0-9-]{0,40}$`).
 - `engine`: `agy`, `claude`, `codex`, or `muse`.
 - `mode`: `control` or `treatment`.
-- `spec`: relative path under `evals/specs/` (no `..` or leading `/`).
-- `seed_dir`: optional relative path under `evals/specs/` to seed into the trial workspace (e.g. `evals/specs/spec-05-brownfield/seed`).
-- `prompt_file`: optional relative path under `evals/specs/` for a custom prompt file (e.g. `evals/specs/spec-05-brownfield/prompt.md`).
-- `skill`: optional plain skill directory name.
+- `model`: optional model identifier override.
+- `domain`: `<skill>/<domain>` identifier resolved from `aerial-rrsi-domains` (`rrsi.json` defines `spec`, `prompt_file`, `seed_dir`, `verifier`, and `critic_denylist`).
+- `domains_ref`: optional git ref or commit SHA for `aerial-rrsi-domains` (defaults to `main`).
 - `git_ref`: optional candidate branch (`eval/*`, no `..`, `//`, or trailing `/` or `.`) or 40-character lowercase hex commit SHA (defaults to `main`).
-- `grader`: `""`, `pulse-chaos`, `forge-chaos`, `relay-chaos`, `crucible-chaos`, `dockyard-chaos`, `ledgerline-chaos`, `anvil-grader`, `beacon-chaos`, or `sieve-chaos` (writes `grade.json` into `/artifacts/<run_id>/<engine>-<mode>/`).
 - `timeout_seconds`: `60`–`7200`.
 
 ### Poll Status & Logs (`GET /runs/{id}`)

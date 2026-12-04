@@ -1251,3 +1251,53 @@ func TestPrepareSterileTreeSymlinkContainment_AllowsInternal(t *testing.T) {
 		require.FailNowf(t, "test failed", "workspace requirements.md = %q, err = %v, want # Internal Spec", string(gotSpec), err)
 	}
 }
+
+func TestPrepareSterileTreeSymlinkContainment_SeedAllowedRoot(t *testing.T) {
+	t.Parallel()
+
+	srcAerial := createFakeAerialSource(t)
+	domainsRoot := t.TempDir()
+	seedDir := filepath.Join(domainsRoot, "domains", "demo", "seed")
+	require.NoError(t, os.MkdirAll(seedDir, 0o755))
+
+	specFile := filepath.Join(domainsRoot, "domains", "demo", "requirements.md")
+	require.NoError(t, os.WriteFile(specFile, []byte("# Demo Spec"), 0o644))
+
+	// Internal symlink inside domainsRoot succeeds.
+	sharedFile := filepath.Join(domainsRoot, "shared.txt")
+	require.NoError(t, os.WriteFile(sharedFile, []byte("shared-ok"), 0o644))
+	require.NoError(t, os.Symlink(sharedFile, filepath.Join(seedDir, "shared.txt")))
+
+	paths, err := PrepareSterileTree(TrialConfig{
+		Engine:          "claude",
+		Mode:            ModeTreatment,
+		SpecPath:        specFile,
+		SeedDir:         seedDir,
+		SeedAllowedRoot: domainsRoot,
+		OutputDir:       filepath.Join(t.TempDir(), "out-ok"),
+		SourceAerialDir: srcAerial,
+	})
+	require.NoError(t, err)
+	got, err := os.ReadFile(filepath.Join(paths.WorkspaceDir, "shared.txt"))
+	require.NoError(t, err)
+	require.Equal(t, "shared-ok", string(got))
+
+	// Symlink escaping domainsRoot is rejected.
+	outsideSecret := filepath.Join(t.TempDir(), "secret.txt")
+	require.NoError(t, os.WriteFile(outsideSecret, []byte("TOP_SECRET"), 0o600))
+	require.NoError(t, os.Symlink(outsideSecret, filepath.Join(seedDir, "escape.txt")))
+
+	outEscape := filepath.Join(t.TempDir(), "out-escape")
+	_, err = PrepareSterileTree(TrialConfig{
+		Engine:          "claude",
+		Mode:            ModeTreatment,
+		SpecPath:        specFile,
+		SeedDir:         seedDir,
+		SeedAllowedRoot: domainsRoot,
+		OutputDir:       outEscape,
+		SourceAerialDir: srcAerial,
+	})
+	require.Error(t, err)
+	_, statErr := os.Stat(filepath.Join(outEscape, "workspace", "escape.txt"))
+	require.True(t, os.IsNotExist(statErr), "escaped symlink target should not be copied into workspace")
+}

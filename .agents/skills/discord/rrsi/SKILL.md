@@ -52,7 +52,7 @@ Inline execution in a Discord turn is only acceptable for quick read-only inspec
         "rrsi run-round exits 0 and writes /data/eval-artifacts/<suite>-r2-result.json",
         "rrsi frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl succeeds and reflects round 2"
       ],
-      "instructions": "Run round 2 with /usr/local/bin/rrsi run-round using the same -evaluator-url, -artifacts-dir, -baseline-dir, -ledger, -spec, -skill, -proposer-cmd, -cleanup=true, and -timeout 1800 flags with -run-prefix <suite>-r2 (redirect stdout to /data/eval-artifacts/<suite>-r2-result.json and stderr to /data/eval-artifacts/<suite>-r2.stderr.log), then verify the ledger with /usr/local/bin/rrsi frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl and call complete_chunk with a concise summary."
+      "instructions": "Run round 2 with /usr/local/bin/rrsi run-round using the same -evaluator-url, -artifacts-dir, -baseline-dir, -ledger, -domain, -domains-dir, -skill, -proposer-cmd, -cleanup=true, and -timeout 1800 flags with -run-prefix <suite>-r2 (redirect stdout to /data/eval-artifacts/<suite>-r2-result.json and stderr to /data/eval-artifacts/<suite>-r2.stderr.log), then verify the ledger with /usr/local/bin/rrsi frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl and call complete_chunk with a concise summary."
     }
   ]
 }
@@ -66,9 +66,10 @@ Inline execution in a Discord turn is only acceptable for quick read-only inspec
 - **Launcher URL (`-evaluator-url`, required)**: `http://rrsi-evaluator.aerial.svc.cluster.local:8080`
 - **Artifacts root (`-artifacts-dir`)**: `/data/eval-artifacts`
 - **Ledger path (`-ledger`, required)**: `/data/eval-artifacts/<suite>-evolve-ledger.jsonl`
-- **Eval spec (`-spec`, required)**: Relative spec path under `evals/specs/` (e.g., `spec04/eval.yaml`)
+- **Eval domain (`-domain`, required)**: Domain identifier `<skill>/<domain>` (e.g., `system-design-resilience/pulse`) resolved from `aerial-rrsi-domains` (`rrsi.json` defines `spec`, `prompt_file`, `seed_dir`, `verifier`, and `critic_denylist`)
+- **Denylist source (`-domains-dir` or `-forbidden-file`, required)**: Local checkout of `aerial-rrsi-domains` (e.g., `-domains-dir /share/domains`) or an explicit `-forbidden-file <path>`; `rrsi propose` and `rrsi check-diff` fail closed with exit 2 if neither is supplied
 - **Target skill (`-skill`, required)**: Target skill name under `.agents/skills/discord/<skill>/`
-- **Optional matrix selectors**: `-grader <grader-name>` (e.g., `pulse-chaos` or `forge-chaos`), `-engines <csv>` (comma-separated engine list), and brownfield flags `-seed-dir <path>` and `-prompt-file <path>` (both must include the `evals/specs/` prefix, e.g., `-seed-dir evals/specs/spec-06-feature-extension/seed -prompt-file evals/specs/spec-06-feature-extension/prompt.md`)
+- **Optional matrix selectors**: `-engines <csv>` (comma-separated engine list) and `-domains-ref <ref>` (optional git ref for `aerial-rrsi-domains`)
 
 ### Dedicated Baseline Symlink Directory
 
@@ -82,10 +83,10 @@ ln -sfn /data/eval-artifacts/<suite>-base-treatment-* /data/eval-artifacts/<suit
 
 ### Cluster Egress Git Proxy for `-proposer-cmd`
 
-Always pass `-repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git` to `rrsi propose`:
+Always pass `-repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git` and the denylist flags (`-domains-dir /share/domains -domain <skill>/<domain>`) to `rrsi propose`:
 
 ```bash
--proposer-cmd "/usr/local/bin/rrsi propose -engine claude -repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git"
+-proposer-cmd "/usr/local/bin/rrsi propose -engine claude -domains-dir /share/domains -domain <skill>/<domain> -repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git"
 ```
 
 **Why this is required**: Child CLI processes (`uid=1000`) have `GITHUB_PAT` scrubbed from their environment. Pushing candidate branches directly to `https://github.com/<owner>/<repo>.git` fails with `git push` exit status 128. Targeting the shared cluster egress Git proxy on `egress-proxy.default.svc.cluster.local:4029` injects ephemeral credentials server-side without exposing tokens to the child process.
@@ -101,7 +102,7 @@ Always pass `-repo-url http://egress-proxy.default.svc.cluster.local:4029/intern
   -domain <skill>/<domain> -domains-dir /share/domains \
   -skill <skill-name> \
   -run-prefix <suite>-r1 \
-  -proposer-cmd "/usr/local/bin/rrsi propose -engine claude -repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git" \
+  -proposer-cmd "/usr/local/bin/rrsi propose -engine claude -domains-dir /share/domains -domain <skill>/<domain> -repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<owner>/<repo>.git" \
   -cleanup=true \
   -timeout 1800 \
   > /data/eval-artifacts/<suite>-r1-result.json \

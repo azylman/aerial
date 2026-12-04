@@ -34,6 +34,7 @@ type DomainManifest struct {
 // ResolvedDomain holds a validated DomainManifest and its symlink-safe resolved paths.
 type ResolvedDomain struct {
 	Manifest       DomainManifest
+	DomainsRoot    string
 	DomainDir      string
 	SpecPath       string
 	PromptFilePath string
@@ -102,6 +103,7 @@ func LoadDomainManifest(domainDir, domainsRoot string, allowRetired bool) (Resol
 
 	return ResolvedDomain{
 		Manifest:       manifest,
+		DomainsRoot:    resolvedRoot,
 		DomainDir:      resolvedDomainDir,
 		SpecPath:       specPath,
 		PromptFilePath: promptPath,

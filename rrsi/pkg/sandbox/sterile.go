@@ -84,6 +84,7 @@ type TrialConfig struct {
 	SpecPath        string
 	PromptFilePath  string
 	SeedDir         string
+	SeedAllowedRoot string
 	OutputDir       string
 	SourceAerialDir string
 	AuthFilePath    string
@@ -337,7 +338,11 @@ func PrepareSterileTree(cfg TrialConfig) (SterilePaths, error) {
 		}
 	}
 	if inputs.seedDir != "" {
-		if err := copyDirRecursive(inputs.seedDir, workspaceDir, ""); err != nil {
+		var seedAllowedRoot string
+		if trimmed := strings.TrimSpace(cfg.SeedAllowedRoot); trimmed != "" {
+			seedAllowedRoot = resolvePathWithSymlinks(trimmed)
+		}
+		if err := copyDirRecursive(inputs.seedDir, workspaceDir, seedAllowedRoot); err != nil {
 			return SterilePaths{}, oops.In(errDomain).Errorf("seed workspace from %s: %w", inputs.seedDir, err)
 		}
 		if err := cleanSeededReservedFiles(workspaceDir); err != nil {

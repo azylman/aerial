@@ -215,6 +215,53 @@ func TestRun_WriterErrors(t *testing.T) {
 		},
 	})
 	assert.Equal(t, 1, code)
+}
 
-	require.Error(t, defaultRunVerifier(t.Context(), "/nonexistent-rrsi-verifier-bin", nil))
+func TestDefaultRunVerifier(t *testing.T) {
+	t.Parallel()
+
+	exe, err := os.Executable()
+	require.NoError(t, err)
+
+	// Verify expected arguments arrive intact and exit 0 succeeds.
+	okArgs := []string{
+		"-test.run=^TestHelperVerifierProcess$",
+		"--",
+		"-workspace", "/tmp/ws",
+		"-advertise-host", "127.0.0.1",
+		"-out", "/tmp/grade.json",
+	}
+	require.NoError(t, defaultRunVerifier(t.Context(), exe, okArgs))
+
+	// Verify non-zero exit (e.g. missing/wrong arguments) is returned as an error.
+	badArgs := []string{
+		"-test.run=^TestHelperVerifierProcess$",
+		"--",
+		"-workspace", "/tmp/wrong",
+	}
+	require.Error(t, defaultRunVerifier(t.Context(), exe, badArgs))
+}
+
+func TestHelperVerifierProcess(t *testing.T) {
+	sepIdx := -1
+	for i, arg := range os.Args {
+		if arg == "--" {
+			sepIdx = i
+			break
+		}
+	}
+	if sepIdx < 0 {
+		return
+	}
+	got := os.Args[sepIdx+1:]
+	want := []string{"-workspace", "/tmp/ws", "-advertise-host", "127.0.0.1", "-out", "/tmp/grade.json"}
+	if len(got) != len(want) {
+		os.Exit(3)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			os.Exit(4)
+		}
+	}
+	os.Exit(0)
 }

@@ -432,9 +432,10 @@ func TestRun_Propose(t *testing.T) {
 		require.FailNowf(t, "test failed", "runProposeWith failed: code=%d stderr=%q", code, stderr.String())
 	}
 	if capturedCfg.Engine != "agy" || capturedCfg.Model != "gemini-2.5-pro" || capturedCfg.RepoURL != "https://example.com/repo.git" ||
-		capturedCfg.BaseRef != "develop" || capturedCfg.MaxAddedLines != 50 || len(capturedCfg.ForbiddenTokens) < 2 {
+		capturedCfg.BaseRef != "develop" || capturedCfg.MaxAddedLines != 50 {
 		require.FailNowf(t, "test failed", "unexpected ProposerConfig: %+v", capturedCfg)
 	}
+	require.Equal(t, []string{"pulse-chaos", "forge-chaos", "ForgeBuild", "BUILD_EVENTS", "tokA", "tokB"}, capturedCfg.ForbiddenTokens)
 
 	var out rrsi.ProposalOutput
 	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
