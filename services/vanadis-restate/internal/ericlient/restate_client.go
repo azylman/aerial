@@ -220,6 +220,46 @@ func (c *RestateEriClient) DispatchAccepted(ctx context.Context, req eriwire.Bra
 	return oops.In(errDomain).With("dispatch_id", req.ID).Errorf("restate did not accept dispatch %q (status %q, identity %q)", req.ID, res.Status, effectiveID)
 }
 
+type restateDispatchStatus struct {
+	Pending []string `json:"pending"`
+	Active  *struct {
+		ItemIDs []string `json:"item_ids"`
+	} `json:"active"`
+}
+
+func (c *RestateEriClient) DispatchStatus(ctx context.Context, chunkID string) (DispatchSessionStatus, error) {
+	if c == nil {
+		return DispatchSessionStatus{}, oops.In(errDomain).New("restate eri client is nil")
+	}
+	targetChunk := strings.TrimSpace(chunkID)
+	if targetChunk == "" {
+		return DispatchSessionStatus{}, nil
+	}
+	if c.ingressClient == nil {
+		return DispatchSessionStatus{}, oops.In(errDomain).New("restate url not configured")
+	}
+	key := "vanadis-" + targetChunk
+	svc := DispatchSessionServiceName(c.effectiveAgent(ctx))
+	res, err := ingress.Object[struct{}, restateDispatchStatus](
+		c.ingressClient,
+		url.PathEscape(svc),
+		url.PathEscape(key),
+		"Status",
+	).Request(ctx, struct{}{})
+	if err != nil {
+		return DispatchSessionStatus{}, mapRestateIngressError("dispatch status", err)
+	}
+	var itemIDs []string
+	if res.Active != nil {
+		itemIDs = append(itemIDs, res.Active.ItemIDs...)
+	}
+	itemIDs = append(itemIDs, res.Pending...)
+	return DispatchSessionStatus{
+		Active:  res.Active != nil || len(res.Pending) > 0,
+		ItemIDs: itemIDs,
+	}, nil
+}
+
 func (c *RestateEriClient) CancelDispatch(ctx context.Context, chunkID string) error {
 	if c == nil {
 		return oops.In(errDomain).New("restate eri client is nil")

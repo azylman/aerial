@@ -106,6 +106,7 @@ type prCIFailRemediationCase struct {
 	failCount            int
 	apiRoutes            map[string][]githubapitest.Response
 	dispatchErr          error
+	activeDispatchID     string
 	wantChecks           []string
 	wantBanners          []string
 	wantWidget           string
@@ -190,6 +191,7 @@ func prCIFailRemediationCases() []prCIFailRemediationCase {
 				CIChecks:      map[string]string{"lint": "failed"},
 			},
 			failCount:            executor.MaxCIRemediationAttempts,
+			activeDispatchID:     "vanadis-c1-cifail-abcdef1234-5",
 			wantChecks:           []string{"c1:abcdef1234:roborev:failed"},
 			wantBanners:          []string{`c1:ci_failed:CI check "roborev" failed`},
 			wantDispatchID:       executor.CIRemediationSteerDispatchID("c1", "abcdef1234", "roborev"),
@@ -269,7 +271,7 @@ func TestFlow_HandlePREventType_CIFailedRemediation(t *testing.T) {
 			t.Parallel()
 			spy := &checkStatusSpyStore{failCount: tc.failCount}
 			spy.chunks = newSpyChunk(tc.chunk, tc.failCount)
-			eri := &eritest.Client{DispatchErr: tc.dispatchErr, SimulateActive: true}
+			eri := &eritest.Client{DispatchErr: tc.dispatchErr, SimulateActive: true, ActiveDispatchID: tc.activeDispatchID}
 			exec := newLifecycleExecutor(t, eri, nil, 0, "", tc.apiRoutes)
 			f := NewFlow(spy, exec)
 			ctx := context.Background()
@@ -302,20 +304,75 @@ func TestFlow_HandleCIFailureEvent_SteerRetryAfterTransientDispatchError(t *test
 	require.NotNil(t, eri.LastDispatch)
 	assert.Equal(t, "vanadis-c1-cifail-abcdef1234-1", eri.LastDispatch.ID)
 
-	// Second distinct check fails on the same SHA, but steer dispatch fails transiently.
+	// Second distinct check fails on the same SHA while the initial turn is active:
+	// SkipIfActive tracked dispatch returns ErrDispatchActive, then the non-skip steer fails transiently.
 	eri.LastDispatch = nil
-	eri.DispatchErr = errors.New("transient eri error")
+	eri.NonSkipDispatchErr = errors.New("transient eri error")
 	err := f.HandlePREventType(ctx, "b1", "c1", "ci_failed", ciFailEv("test", "abcdef1234"))
 	require.Error(t, err)
+	require.NotNil(t, eri.LastDispatch)
+	assert.Equal(t, executor.CIRemediationSteerDispatchID("c1", "abcdef1234", "test"), eri.LastDispatch.ID)
+	assert.False(t, eri.LastDispatch.SkipIfActive)
 
 	// Redelivery of the second check must still dispatch the steer.
 	eri.LastDispatch = nil
-	eri.DispatchErr = nil
+	eri.NonSkipDispatchErr = nil
 	require.NoError(t, f.HandlePREventType(ctx, "b1", "c1", "ci_failed", ciFailEv("test", "abcdef1234")))
 	require.NotNil(t, eri.LastDispatch)
 	assert.Equal(t, executor.CIRemediationSteerDispatchID("c1", "abcdef1234", "test"), eri.LastDispatch.ID)
 	assert.False(t, eri.LastDispatch.SkipIfActive)
 	assert.Len(t, spy.failCountCalls, 1)
+}
+
+func TestFlow_HandleCIFailureEvent_AtCapIdleSessionTriggersCapReached(t *testing.T) {
+	t.Parallel()
+	spy := &checkStatusSpyStore{failCount: executor.MaxCIRemediationAttempts}
+	spy.chunks = newSpyChunk(&model.VanadisChunk{
+		HeadSHA:       "abcdef1234",
+		RemediatedSHA: "abcdef1234",
+		SteeredChecks: []string{"roborev"},
+		CIChecks:      map[string]string{"roborev": "failed"},
+	}, executor.MaxCIRemediationAttempts)
+	eri := &eritest.Client{SimulateActive: false}
+	exec := newLifecycleExecutor(t, eri, nil, 0, "")
+	f := NewFlow(spy, exec)
+
+	require.NoError(t, f.HandlePREventType(context.Background(), "b1", "c1", "ci_failed", ciFailEv("lint", "abcdef1234")))
+	assert.Nil(t, eri.LastDispatch, "idle session at cap must not start an untracked steer turn")
+	assert.Equal(t, []string{lifecycleCapFail}, spy.failed)
+	assert.Len(t, spy.failCountCalls, 1)
+	assert.Contains(t, eri.LastPrompt, "lint")
+	assert.Equal(t, "c1", eri.LastCancel)
+}
+
+func TestFlow_HandleCIFailureEvent_StandaloneRetryAfterFailedIncrement(t *testing.T) {
+	t.Parallel()
+	spy := &checkStatusSpyStore{failCount: 1, failCountErr: errLifecycleDB}
+	spy.chunks = newSpyChunk(&model.VanadisChunk{
+		HeadSHA:       "abcdef1234",
+		RemediatedSHA: "abcdef1234",
+		SteeredChecks: []string{"roborev"},
+		CIChecks:      map[string]string{"roborev": "failed"},
+	}, 1)
+	eri := &eritest.Client{SimulateActive: true}
+	exec := newLifecycleExecutor(t, eri, nil, 0, "")
+	f := NewFlow(spy, exec)
+	ctx := context.Background()
+
+	// First delivery starts the tracked standalone turn, then fails incrementing count.
+	err := f.HandlePREventType(ctx, "b1", "c1", "ci_failed", ciFailEv("lint", "abcdef1234"))
+	require.ErrorIs(t, err, errLifecycleDB)
+	require.NotNil(t, eri.LastDispatch)
+	assert.Equal(t, "vanadis-c1-cifail-abcdef1234-2", eri.LastDispatch.ID)
+	assert.Equal(t, 1, spy.chunk("c1").CIFailCount)
+	assert.Equal(t, []string{"roborev"}, spy.chunk("c1").SteeredChecks, "check key must not be recorded before increment succeeds")
+
+	// Redelivery sees trackedID already active in eri, completes the increment, and does not steer.
+	spy.failCountErr = nil
+	require.NoError(t, f.HandlePREventType(ctx, "b1", "c1", "ci_failed", ciFailEv("lint", "abcdef1234")))
+	assert.Equal(t, 2, spy.chunk("c1").CIFailCount)
+	assert.Equal(t, "vanadis-c1-cifail-abcdef1234-2", eri.LastDispatch.ID)
+	assert.Contains(t, spy.chunk("c1").SteeredChecks, "lint")
 }
 
 func TestFlow_HandleCIFailureEvent_LateFailureWhenNoTurnActiveStartsTrackedTurn(t *testing.T) {

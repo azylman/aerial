@@ -46,6 +46,7 @@ const (
 type (
 	EriClient                = ericlient.EriClient
 	RestateEriClient         = ericlient.RestateEriClient
+	DispatchSessionStatus    = ericlient.DispatchSessionStatus
 	StatusWidgetDeliverer    = ericlient.StatusWidgetDeliverer
 	StatusWidgetChunk        = ericlient.StatusWidgetChunk
 	StatusWidgetRequest      = ericlient.StatusWidgetRequest
@@ -371,6 +372,14 @@ func (e *Executor) DispatchChunkRemediation(ctx context.Context, req eriwire.Bra
 		req.CardKey = "build:" + strings.TrimSpace(req.VanadisBuildID)
 	}
 	return e.EriClient.Dispatch(ctx, req)
+}
+
+// ChunkDispatchStatus queries Eri's DispatchSession Status for a chunk.
+func (e *Executor) ChunkDispatchStatus(ctx context.Context, chunkID string) (DispatchSessionStatus, error) {
+	if e == nil || e.EriClient == nil {
+		return DispatchSessionStatus{}, nil
+	}
+	return e.EriClient.DispatchStatus(ctx, chunkID)
 }
 
 // CancelChunkDispatch calls Eri's POST /dispatch/cancel for a chunk.
