@@ -55,13 +55,11 @@ func TestEmojiSet_GlyphFallback(t *testing.T) {
 	assert.Equal(t, "↓", nilSet.Glyph(BadgeDeploy))
 	assert.Equal(t, "✕", nilSet.Glyph(BadgeFailed))
 	assert.Equal(t, "○", nilSet.Glyph(BadgeQueued))
-	assert.Equal(t, "", nilSet.Glyph(BadgeBrand))
 	assert.Equal(t, "○", nilSet.Glyph("unknown"))
 
 	partial := NewEmojiSet(map[string]string{BadgeDone: "<:ae_done:999>"})
 	assert.Equal(t, "<:ae_done:999>", partial.Glyph(BadgeDone))
 	assert.Equal(t, "▸", partial.Glyph(BadgeActive))
-	assert.Equal(t, "", partial.Glyph(BadgeBrand))
 }
 
 func TestEmojiCache_ProvisioningAndCaching(t *testing.T) {
@@ -113,17 +111,16 @@ func TestEmojiCache_ProvisioningAndCaching(t *testing.T) {
 	assert.True(t, strings.HasPrefix(set.Glyph(BadgeDeploy), "<:ae_deploy_v3:"))
 	assert.True(t, strings.HasPrefix(set.Glyph(BadgeFailed), "<:ae_failed_v2:"))
 	assert.True(t, strings.HasPrefix(set.Glyph(BadgeQueued), "<:ae_queued_v3:"))
-	assert.True(t, strings.HasPrefix(set.Glyph(BadgeBrand), "<:ae_brand_v1:"))
 	assert.Equal(t, int32(1), appCalls.Load())
 	assert.Equal(t, int32(1), listCalls.Load())
-	assert.Equal(t, int32(6), createCalls.Load())
+	assert.Equal(t, int32(5), createCalls.Load())
 
 	// Second call hits cache without any REST calls.
 	set2 := cache.Resolve(context.Background(), "aerial", sess)
 	assert.Equal(t, set, set2)
 	assert.Equal(t, int32(1), appCalls.Load())
 	assert.Equal(t, int32(1), listCalls.Load())
-	assert.Equal(t, int32(6), createCalls.Load())
+	assert.Equal(t, int32(5), createCalls.Load())
 }
 
 func TestEmojiCache_MultiPodCreateRaceRelistsOnce(t *testing.T) {
@@ -149,7 +146,6 @@ func TestEmojiCache_MultiPodCreateRaceRelistsOnce(t *testing.T) {
 					{"id": "4", "name": "ae_deploy_v3"},
 					{"id": "5", "name": "ae_failed_v2"},
 					{"id": "6", "name": "ae_queued_v3"},
-					{"id": "7", "name": "ae_brand_v1"},
 				},
 			}))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/applications/555/emojis"):

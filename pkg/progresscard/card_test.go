@@ -339,7 +339,6 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 		BadgeDeploy: "<:ae_deploy_v2:104>",
 		BadgeFailed: "<:ae_failed:105>",
 		BadgeQueued: "<:ae_queued:106>",
-		BadgeBrand:  "<:ae_brand_v1:107>",
 	})
 
 	tests := []struct {
@@ -397,7 +396,7 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			wantColor:      ColorDone,
 			wantSeparators: 4,
 			wantTexts: []string{
-				"## <:ae_brand_v1:107> Full Card",
+				"## Full Card",
 				"-# In progress · 3 of 5 done",
 				"2 earlier chunks completed",
 				"<:ae_done:101> Inspect context · *2m 15s*",
@@ -460,16 +459,21 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			assert.Equal(t, tc.wantSeparators, sepCount)
 
 			if tc.wantSectionIdx >= 0 {
-				sec, ok := container.Components[tc.wantSectionIdx].(*discordgo.Section)
-				require.True(t, ok)
-				btn, ok := sec.Accessory.(*discordgo.Button)
-				require.True(t, ok)
-				assert.Equal(t, discordgo.LinkButton, btn.Style)
-				assert.Equal(t, tc.wantLinkLabel, btn.Label)
-				assert.Equal(t, tc.wantLinkURL, btn.URL)
+				assertStepLinkButton(t, container, tc.wantSectionIdx, tc.wantLinkLabel, tc.wantLinkURL)
 			}
 		})
 	}
+}
+
+func assertStepLinkButton(t *testing.T, container *discordgo.Container, idx int, wantLabel, wantURL string) {
+	t.Helper()
+	sec, ok := container.Components[idx].(*discordgo.Section)
+	require.True(t, ok)
+	btn, ok := sec.Accessory.(*discordgo.Button)
+	require.True(t, ok)
+	assert.Equal(t, discordgo.LinkButton, btn.Style)
+	assert.Equal(t, wantLabel, btn.Label)
+	assert.Equal(t, wantURL, btn.URL)
 }
 
 func assertHeaderThumbnail(t *testing.T, container *discordgo.Container, wantURL string) {

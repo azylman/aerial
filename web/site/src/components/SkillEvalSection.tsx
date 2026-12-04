@@ -20,10 +20,10 @@ export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
   {
     id: 'sterile-sandbox',
     title: 'Clean-Room A/B Trials',
-    badge: 'Control vs. Treatment',
-    summary: 'Every trial compares a baseline agent against a candidate skill under identical prompts, sandboxes, and budgets.',
+    badge: 'Evaluator · Control vs. Treatment',
+    summary: 'The Evaluator runs every baseline and candidate skill trial in an isolated sandbox on operator-configured OCI images.',
     bullets: [
-      'Fresh isolated workspaces and disposable dependencies spin up for every single run.',
+      'Fresh isolated workspaces, disposable dependencies, and injected rrsi-trial runners spin up for every run.',
       'Zero state, history, or credentials leak between trials or from the host cluster.',
       'Every improvement is measured head-to-head against the baseline — never guessed.',
     ],
@@ -31,10 +31,10 @@ export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
   {
     id: 'chaos-grading',
     title: 'Black-Box Behavioral Grading',
-    badge: 'Behavioral Verification',
-    summary: 'Aerial executes and tests outputs against real end-to-end checks, grading whether the work holds up.',
+    badge: 'Evaluator · Behavioral Verification',
+    summary: 'Pluggable domain verifiers test outputs against real end-to-end checks, grading whether the work holds up.',
     bullets: [
-      'Domain eval suites verify runtime behavior, edge cases, and failure resilience instead of string-matching code.',
+      'External domain suites verify runtime behavior, edge cases, and failure resilience instead of string-matching code.',
       'Each skill brings its own reproducible scenarios, from API correctness to fault injection.',
       'Structured failure traces pinpoint root causes so revisions fix real engineering gaps.',
     ],
@@ -42,19 +42,19 @@ export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
   {
     id: 'targeted-revision',
     title: 'Regularized Skill Proposals',
-    badge: 'Scoped, Non-Overfitting Edits',
-    summary: 'Clustered failures across runs become tight, bounded skill edits instead of silent prompt drift or benchmark memorization.',
+    badge: 'Proposer & Critic · Non-Overfitting Edits',
+    summary: 'The Proposer drafts tight, bounded skill edits from clustered failures while the Critic blocks domain leakage.',
     bullets: [
       'Missing invariants, edge-case traps, and ordering bugs turn directly into clearer guidance.',
-      'Every edit stays scoped to the skill playbook on an isolated, reviewable branch.',
+      'The Critic enforces domain denylists and diff guards on an isolated, reviewable branch.',
       'Operators trigger and inspect sweeps on demand — skills are refined with evidence, never silently mutated.',
     ],
   },
   {
     id: 'pareto-promotion',
     title: 'Cross-Engine Promotion Gate',
-    badge: 'Claude · Codex · Antigravity · Muse',
-    summary: 'A skill update only ships when it improves results across engines without regressing another model.',
+    badge: 'Selector · Claude · Codex · Antigravity · Muse',
+    summary: 'The Selector only promotes a skill update when it advances the Pareto frontier without regressing another engine.',
     bullets: [
       'Benchmarks every candidate across Claude Code, OpenAI Codex, Google Antigravity, and Muse Code.',
       'Changes must advance the multi-engine Pareto frontier — preventing overfitting to one model.',
@@ -165,7 +165,19 @@ export function SkillEvalSection() {
 
       <div className="skill-eval-suites-strip" data-testid="skill-eval-suites">
         <div className="skill-eval-suites-header">
-          <span className="skill-eval-suites-eyebrow">In Practice · Built-In System Design Skill Benchmarks</span>
+          <span className="skill-eval-suites-eyebrow">
+            In Practice · Pluggable External RRSI Domains (
+            <a
+              href="https://github.com/azylman/aerial-rrsi-domains"
+              className="skill-eval-rrsi-link"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="skill-eval-domains-link"
+            >
+              aerial-rrsi-domains ↗
+            </a>
+            )
+          </span>
         </div>
         <div className="skill-eval-suites-grid">
           {SKILL_EVAL_SUITES.map((suite) => (

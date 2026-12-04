@@ -8,10 +8,6 @@ load("//build:go_lint.bzl", "go_deadcode_test")
 # gazelle:exclude node_modules
 # gazelle:exclude .git
 # gazelle:exclude images/base/tools
-# gazelle:exclude evals/specs/spec-05-brownfield/seed
-# gazelle:exclude evals/specs/spec-06-feature-extension/seed
-# gazelle:exclude evals/specs/spec-07-go-service/seed
-# gazelle:exclude evals/specs/spec-08-coalesced-projections/seed
 # gazelle:map_kind go_library go_library //build:go_library.bzl
 # gazelle:map_kind go_test go_test //build:go_test.bzl
 # gazelle:build_tags restateintegration

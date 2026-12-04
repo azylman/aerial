@@ -33,7 +33,6 @@ const (
 	BadgeDeploy = "deploy"
 	BadgeFailed = "failed"
 	BadgeQueued = "queued"
-	BadgeBrand  = "brand"
 )
 
 // Stage ranks a step for priority-based overflow folding when a card exceeds
@@ -275,19 +274,7 @@ func NormalizeHeader(header string) string {
 }
 
 func formatHeader(card Card) string {
-	h := NormalizeHeader(card.Header)
-	if h == "" {
-		return ""
-	}
-	brand := card.Emojis.Glyph(BadgeBrand)
-	if brand == "" {
-		return h
-	}
-	headingPrefix, rest := splitHeadingPrefix(h)
-	if rest == "" {
-		return h
-	}
-	return headingPrefix + brand + " " + rest
+	return NormalizeHeader(card.Header)
 }
 
 // FormatDuration formats a duration into a concise human-readable string
