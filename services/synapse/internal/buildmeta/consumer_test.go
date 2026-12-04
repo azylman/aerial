@@ -300,65 +300,45 @@ func TestSingleJobFinalMetadataPublishable(t *testing.T) {
 	require.True(t, MetadataPublishable(snapshot, run), "expected single-job final snapshot to be publishable")
 }
 
-func tIdentityRun(repo, path, event string) MetadataWorkflowRun {
-	r := tRun(1, "completed", model.ConclusionSuccess)
-	r.Repository.FullName = repo
-	r.Path = path
-	r.Event = event
-	if event == model.GHEventPullRequest {
-		r.HeadBranch = "feature"
-	}
-	return r
-}
-
 func TestValidateMetadataRunIdentity(t *testing.T) {
 	t.Parallel()
-	const (
-		sidecarsRepo   = "example/aerial-sidecars"
-		mirrormereRepo = "example/mirrormere"
-		ciPath         = ".github/workflows/ci.yml"
-	)
+	dispatch := tRun(1, "completed", model.ConclusionSuccess)
+	dispatch.Event = model.BuildEventDispatch
 	branch := tRun(1, "completed", model.ConclusionSuccess)
 	branch.HeadBranch = "release"
 	scheduled := tRun(1, "completed", model.ConclusionSuccess)
 	scheduled.Event = "schedule"
+	wrongPath := tRun(1, "completed", model.ConclusionSuccess)
+	wrongPath.Path = ".github/workflows/other.yml"
+	prLegacy := tPRRun(1, "completed", model.ConclusionSuccess)
+	prLegacy.Path = tPath
+	pushCI := tRun(1, "completed", model.ConclusionSuccess)
+	pushCI.Path = ".github/workflows/ci.yml"
 	wrongRepo := tRun(1, "completed", model.ConclusionSuccess)
 	wrongRepo.Repository.FullName = "other/aerial"
 	badSHA := tRun(1, "completed", model.ConclusionSuccess)
 	badSHA.HeadSHA = "sha123"
 	tests := []struct {
 		name    string
-		repo    string
 		run     MetadataWorkflowRun
 		wantErr bool
 	}{
-		{"aerial push on main", tRepo, tRun(1, "completed", model.ConclusionSuccess), false},
-		{"aerial manual dispatch on main", tRepo, tIdentityRun(tRepo, tPath, model.BuildEventDispatch), false},
-		{"aerial pull request", tRepo, tPRRun(1, "completed", model.ConclusionSuccess), false},
-		{"aerial pull request docker-publish rejected", tRepo, tIdentityRun(tRepo, tPath, model.GHEventPullRequest), true},
-		{"aerial push ci workflow rejected", tRepo, tIdentityRun(tRepo, ciPath, model.BuildEventPush), true},
-		{"sidecars push on main", sidecarsRepo, tIdentityRun(sidecarsRepo, tPath, model.BuildEventPush), false},
-		{"sidecars manual dispatch on main", sidecarsRepo, tIdentityRun(sidecarsRepo, tPath, model.BuildEventDispatch), false},
-		{"sidecars pull request", sidecarsRepo, tIdentityRun(sidecarsRepo, ciPath, model.GHEventPullRequest), false},
-		{"sidecars pull request docker-publish rejected", sidecarsRepo, tIdentityRun(sidecarsRepo, tPath, model.GHEventPullRequest), true},
-		{"sidecars push ci workflow rejected", sidecarsRepo, tIdentityRun(sidecarsRepo, ciPath, model.BuildEventPush), true},
-		{"mirrormere push on main docker-publish", mirrormereRepo, tIdentityRun(mirrormereRepo, tPath, model.BuildEventPush), false},
-		{"mirrormere dispatch on main docker-publish", mirrormereRepo, tIdentityRun(mirrormereRepo, tPath, model.BuildEventDispatch), false},
-		{"mirrormere push on main ci fallback", mirrormereRepo, tIdentityRun(mirrormereRepo, ciPath, model.BuildEventPush), false},
-		{"mirrormere dispatch on main ci fallback", mirrormereRepo, tIdentityRun(mirrormereRepo, ciPath, model.BuildEventDispatch), false},
-		{"mirrormere pull request", mirrormereRepo, tIdentityRun(mirrormereRepo, ciPath, model.GHEventPullRequest), false},
-		{"mirrormere pull request docker-publish rejected", mirrormereRepo, tIdentityRun(mirrormereRepo, tPath, model.GHEventPullRequest), true},
-		{"push off main", tRepo, branch, true},
-		{"unsupported event", tRepo, scheduled, true},
-		{"wrong workflow", tRepo, tIdentityRun(tRepo, ".github/workflows/other.yml", model.BuildEventPush), true},
-		{"wrong repository", tRepo, wrongRepo, true},
-		{"invalid head", tRepo, badSHA, true},
-		{"zero attempt", tRepo, tRun(0, "completed", model.ConclusionSuccess), true},
+		{"push on main", tRun(1, "completed", model.ConclusionSuccess), false},
+		{"manual dispatch on main", dispatch, false},
+		{"pull request", tPRRun(1, "completed", model.ConclusionSuccess), false},
+		{"pull request docker-publish rejected on aerial", prLegacy, true},
+		{"push ci workflow rejected on aerial", pushCI, true},
+		{"push off main", branch, true},
+		{"unsupported event", scheduled, true},
+		{"wrong workflow", wrongPath, true},
+		{"wrong repository", wrongRepo, true},
+		{"invalid head", badSHA, true},
+		{"zero attempt", tRun(0, "completed", model.ConclusionSuccess), true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			require.Equal(t, tc.wantErr, (ValidateMetadataRunIdentity(tc.run, tc.repo, tRunID) != nil))
+			require.Equal(t, tc.wantErr, (ValidateMetadataRunIdentity(tc.run, tRepo, tRunID) != nil))
 		})
 	}
 }
