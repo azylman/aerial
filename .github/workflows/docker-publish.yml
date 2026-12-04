@@ -205,8 +205,7 @@ jobs:
           ROBOREV_RC=0
           roborev ci review \
             --agent claude-code \
-            --min-severity medium \
-            --reasoning thorough | tee /tmp/roborev-review.md || ROBOREV_RC=$?
+            --min-severity medium | tee /tmp/roborev-review.md || ROBOREV_RC=$?
           cat /tmp/roborev-review.md >> "$GITHUB_STEP_SUMMARY"
           if grep -q "Synthesis unavailable" /tmp/roborev-review.md; then
             echo "::error::RoboRev synthesis failed or fell back to raw output; failing closed."

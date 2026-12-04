@@ -1,4 +1,5 @@
 load("@gazelle//:def.bzl", "gazelle")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//build:go_deadcode_targets.bzl", "GO_DEADCODE_TARGETS")
 load("//build:go_lint.bzl", "go_deadcode_test")
 
@@ -57,3 +58,11 @@ exports_files([
     "services/github-runner/roborev-config.toml",
     "services/github-runner/claude-settings.json",
 ])
+
+sh_test(
+    name = "roborev_wrapper_test",
+    srcs = ["services/github-runner/roborev-wrapper_test.sh"],
+    data = [
+        "services/github-runner/roborev-wrapper.sh",
+    ],
+)
