@@ -139,7 +139,7 @@ func selectLogTarget(pod *corev1.Pod) (string, bool) {
 	if verifyHasStarted(pod) {
 		return verifyContainerName, false
 	}
-	if failingInit, ok := findFailingInitContainer(pod.Status.InitContainerStatuses, true); ok {
+	if failingInit, ok := findFailingInitContainer(pod.Status.InitContainerStatuses, true, !trialHasStarted(pod)); ok {
 		return failingInit.Name, failingInit.RestartCount > 0
 	}
 	if trialIsRunning(pod) {
@@ -253,7 +253,7 @@ func failingPodMessage(pod *corev1.Pod) string {
 	if pod == nil {
 		return ""
 	}
-	if failing, ok := findFailingInitContainer(pod.Status.InitContainerStatuses, !verifyHasStarted(pod)); ok {
+	if failing, ok := findFailingInitContainer(pod.Status.InitContainerStatuses, !verifyHasStarted(pod), !trialHasStarted(pod)); ok {
 		return formatContainerFailure(failing)
 	}
 	if failing, ok := findFailingContainer(pod.Status.ContainerStatuses, false); ok {
@@ -292,13 +292,21 @@ func trialIsRunning(pod *corev1.Pod) bool {
 	return false
 }
 
-func findFailingInitContainer(statuses []corev1.ContainerStatus, includeTerminated bool) (corev1.ContainerStatus, bool) {
+func findFailingInitContainer(statuses []corev1.ContainerStatus, includeTrialTerminated, includeOtherTerminated bool) (corev1.ContainerStatus, bool) {
 	for _, st := range statuses {
-		if st.Name == trialContainerName && isFailingContainer(st, includeTerminated) {
+		if st.Name == trialContainerName && isFailingContainer(st, includeTrialTerminated) {
 			return st, true
 		}
 	}
-	return findFailingContainer(statuses, includeTerminated)
+	for _, st := range statuses {
+		if st.Name == trialContainerName {
+			continue
+		}
+		if isFailingContainer(st, includeOtherTerminated) {
+			return st, true
+		}
+	}
+	return corev1.ContainerStatus{}, false
 }
 
 func findFailingContainer(statuses []corev1.ContainerStatus, includeTerminated bool) (corev1.ContainerStatus, bool) {

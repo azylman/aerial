@@ -243,6 +243,19 @@ func TestK8sClient_TrialStageLogs(t *testing.T) {
 			wantPhase: "Running",
 		},
 		{
+			name: "trial running ignores transient sidecar termination",
+			job:  newTestJob("run-ts", batchv1.JobStatus{Active: 1}),
+			pod: newTestPod("rrsi-run-ts-pod", "rrsi-run-ts", corev1.PodStatus{
+				Phase: corev1.PodPending,
+				InitContainerStatuses: []corev1.ContainerStatus{
+					{Name: "postgres", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1, Reason: "Error"}}},
+					{Name: "trial", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
+				},
+			}),
+			tail:      10,
+			wantPhase: "Running",
+		},
+		{
 			name: "trial failed preferred over sidecar exit 137",
 			job:  newTestJob("run-tf", batchv1.JobStatus{Failed: 1}),
 			pod: newTestPod("rrsi-run-tf-pod", "rrsi-run-tf", corev1.PodStatus{
