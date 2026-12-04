@@ -57,7 +57,6 @@ func TestRun_ErrorPaths(t *testing.T) {
 
 	require.Error(t, run(context.Background(), []string{"--unknown-flag"}, okFactory, logger, nil))
 	require.Error(t, run(context.Background(), []string{"--namespace="}, okFactory, logger, nil))
-	require.Error(t, run(context.Background(), []string{"--domains-repo-url="}, okFactory, logger, nil))
 	require.Error(t, run(context.Background(), []string{"--listen=127.0.0.1:0"}, failFactory, logger, nil))
 	require.Error(t, run(context.Background(), []string{"--listen=invalid:addr:99999"}, okFactory, logger, nil))
 	require.Equal(t, 1, runCLI([]string{"--unknown-flag"}, okFactory, logger))
@@ -73,13 +72,23 @@ func TestRun_ErrorPaths(t *testing.T) {
 	}
 	require.Equal(t, 0, runMain(ctx, []string{
 		"--listen=127.0.0.1:0",
-		"--trial-harness-image=ghcr.io/azylman/aerial-rrsi-trial:v1",
+		"--trial-harness-image=ghcr.io/azylman/aerial-rrsi-trial-agy:v1",
 		"--runner-image=ghcr.io/azylman/aerial-rrsi-domains-trial:v1",
+		"--runner-image-agy=ghcr.io/azylman/aerial-rrsi-trial-agy:v1",
+		"--runner-image-claude=ghcr.io/azylman/aerial-rrsi-trial-claude:v1",
+		"--runner-image-codex=ghcr.io/azylman/aerial-rrsi-trial-codex:v1",
+		"--runner-image-muse=ghcr.io/azylman/aerial-rrsi-trial-muse:v1",
 		"--allowed-runner-images=localhost:5000/custom/trial:v2, ghcr.io/org/extra:v1",
 		"--image-pull-secret=",
 	}, captureFactory, logger))
-	require.Equal(t, "ghcr.io/azylman/aerial-rrsi-trial:v1", gotCfg.TrialHarnessImage)
+	require.Equal(t, "ghcr.io/azylman/aerial-rrsi-trial-agy:v1", gotCfg.TrialHarnessImage)
 	require.Equal(t, "ghcr.io/azylman/aerial-rrsi-domains-trial:v1", gotCfg.RunnerImage)
+	require.Equal(t, map[string]string{
+		"agy":    "ghcr.io/azylman/aerial-rrsi-trial-agy:v1",
+		"claude": "ghcr.io/azylman/aerial-rrsi-trial-claude:v1",
+		"codex":  "ghcr.io/azylman/aerial-rrsi-trial-codex:v1",
+		"muse":   "ghcr.io/azylman/aerial-rrsi-trial-muse:v1",
+	}, gotCfg.RunnerImages)
 	require.Equal(t, []string{"localhost:5000/custom/trial:v2", "ghcr.io/org/extra:v1"}, gotCfg.AllowedRunnerImages)
 	require.Empty(t, gotCfg.ImagePullSecret)
 

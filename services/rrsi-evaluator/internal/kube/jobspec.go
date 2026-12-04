@@ -90,6 +90,7 @@ type JobTemplateConfig struct {
 	Namespace           string
 	TrialHarnessImage   string
 	RunnerImage         string
+	RunnerImages        map[string]string
 	AllowedRunnerImages []string
 	AerialRepoURL       string
 	DomainsRepoURL      string
@@ -102,7 +103,7 @@ type JobTemplateConfig struct {
 
 // IsAllowedRunnerImage reports whether reqRunnerImage is authorized by the operator configuration.
 // Empty requests always use the operator default. Otherwise the image must match TrialHarnessImage,
-// RunnerImage, or an explicit entry in AllowedRunnerImages.
+// RunnerImage, a configured per-engine RunnerImages entry, or an explicit entry in AllowedRunnerImages.
 func (c JobTemplateConfig) IsAllowedRunnerImage(reqRunnerImage string) bool {
 	if reqRunnerImage == "" {
 		return true
@@ -110,14 +111,22 @@ func (c JobTemplateConfig) IsAllowedRunnerImage(reqRunnerImage string) bool {
 	if reqRunnerImage == c.TrialHarnessImage || (c.RunnerImage != "" && reqRunnerImage == c.RunnerImage) {
 		return true
 	}
+	for _, img := range c.RunnerImages {
+		if img != "" && reqRunnerImage == img {
+			return true
+		}
+	}
 	return slices.Contains(c.AllowedRunnerImages, reqRunnerImage)
 }
 
 // EffectiveRunnerImage resolves the OCI image for the runner container:
-// request override > operator --runner-image > operator --trial-harness-image.
-func (c JobTemplateConfig) EffectiveRunnerImage(reqRunnerImage string) string {
+// request override > per-engine --runner-image-<engine> > operator --runner-image > operator --trial-harness-image.
+func (c JobTemplateConfig) EffectiveRunnerImage(engine, reqRunnerImage string) string {
 	if reqRunnerImage != "" {
 		return reqRunnerImage
+	}
+	if img := c.RunnerImages[engine]; img != "" {
+		return img
 	}
 	if c.RunnerImage != "" {
 		return c.RunnerImage
@@ -173,7 +182,7 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 		return nil, oops.In(errDomain).With("runner_image", req.RunnerImage).Errorf("%w: %s", ErrRunnerImageNotAllowed, req.RunnerImage)
 	}
 
-	runnerImage := cfg.EffectiveRunnerImage(req.RunnerImage)
+	runnerImage := cfg.EffectiveRunnerImage(req.Engine, req.RunnerImage)
 	outDir := ArtifactsDir(req.RunID, req.Engine, req.Mode)
 	labels := map[string]string{
 		labelAppName:    "rrsi-trial",

@@ -186,3 +186,39 @@ func TestBuildEvalJob_EnginesAndErrors(t *testing.T) {
 	_, err = kube.BuildEvalJob(cfg, model.RunRequest{})
 	require.ErrorContains(t, err, "invalid run request")
 }
+
+func TestBuildEvalJob_PerEngineRunnerImage(t *testing.T) {
+	t.Parallel()
+
+	cfg := testConfig()
+	cfg.TrialHarnessImage = "ghcr.io/azylman/aerial-rrsi-trial-agy:latest"
+	cfg.RunnerImage = ""
+	cfg.RunnerImages = map[string]string{
+		"agy":    "ghcr.io/azylman/aerial-rrsi-trial-agy:v1",
+		"claude": "ghcr.io/azylman/aerial-rrsi-trial-claude:v1",
+		"codex":  "ghcr.io/azylman/aerial-rrsi-trial-codex:v1",
+		"muse":   "ghcr.io/azylman/aerial-rrsi-trial-muse:v1",
+	}
+
+	tests := []struct {
+		engine    string
+		wantImage string
+	}{
+		{engine: "agy", wantImage: "ghcr.io/azylman/aerial-rrsi-trial-agy:v1"},
+		{engine: "claude", wantImage: "ghcr.io/azylman/aerial-rrsi-trial-claude:v1"},
+		{engine: "codex", wantImage: "ghcr.io/azylman/aerial-rrsi-trial-codex:v1"},
+		{engine: "muse", wantImage: "ghcr.io/azylman/aerial-rrsi-trial-muse:v1"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.engine, func(t *testing.T) {
+			t.Parallel()
+			req := testReq()
+			req.Engine = tc.engine
+			job, err := kube.BuildEvalJob(cfg, req)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantImage, job.Spec.Template.Spec.Containers[0].Image)
+			require.True(t, cfg.IsAllowedRunnerImage(tc.wantImage))
+		})
+	}
+}

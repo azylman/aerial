@@ -3966,8 +3966,11 @@ spec:
           args:
             - --listen=:8080
             - --namespace=aerial
-            - --trial-harness-image=ghcr.io/azylman/aerial-rrsi-trial:${TAG_AERIAL_RRSI_TRIAL:=latest}
-            - --runner-image=ghcr.io/azylman/aerial-rrsi-trial:${TAG_AERIAL_RRSI_TRIAL:=latest}
+            - --trial-harness-image=ghcr.io/azylman/aerial-rrsi-trial-agy:${TAG_AERIAL_RRSI_TRIAL_AGY:=latest}
+            - --runner-image-agy=ghcr.io/azylman/aerial-rrsi-trial-agy:${TAG_AERIAL_RRSI_TRIAL_AGY:=latest}
+            - --runner-image-claude=ghcr.io/azylman/aerial-rrsi-trial-claude:${TAG_AERIAL_RRSI_TRIAL_CLAUDE:=latest}
+            - --runner-image-codex=ghcr.io/azylman/aerial-rrsi-trial-codex:${TAG_AERIAL_RRSI_TRIAL_CODEX:=latest}
+            - --runner-image-muse=ghcr.io/azylman/aerial-rrsi-trial-muse:${TAG_AERIAL_RRSI_TRIAL_MUSE:=latest}
           ports:
             - containerPort: 8080
               name: http
