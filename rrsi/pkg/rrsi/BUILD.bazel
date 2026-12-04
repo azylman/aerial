@@ -1,0 +1,40 @@
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "rrsi",
+    srcs = [
+        "critic.go",
+        "digester.go",
+        "evaluator.go",
+        "history.go",
+        "loop.go",
+        "proposer.go",
+        "selector.go",
+    ],
+    importpath = "github.com/azylman/aerial/rrsi/pkg/rrsi",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@com_github_samber_oops//:go_default_library",
+        "@org_golang_x_sync//errgroup:go_default_library",
+    ],
+)
+
+go_test(
+    name = "rrsi_test",
+    srcs = [
+        "critic_test.go",
+        "digester_test.go",
+        "evaluator_test.go",
+        "guard_test.go",
+        "history_test.go",
+        "loop_test.go",
+        "proposer_test.go",
+        "selector_test.go",
+    ],
+    embed = [":rrsi"],
+    deps = [
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)
