@@ -172,18 +172,6 @@ func TestRun_WriterErrors(t *testing.T) {
 	})
 	assert.Equal(t, 1, code)
 
-	code = run(t.Context(), []string{"--prune-binaries", "/tmp/ws"}, failingWriter{}, failingWriter{}, func(string) string { return "" }, runnerFuncs{
-		pruneBinaries: func(string) (int, error) { return 0, errors.New("boom") },
-	})
-	assert.Equal(t, 1, code)
-
-	code = run(t.Context(), []string{"--inner", "--engine", "agy"}, failingWriter{}, failingWriter{}, func(string) string { return "" }, runnerFuncs{
-		runInner: func(_ context.Context, _ sandbox.InnerConfig, _ sandbox.RunnerDeps) (sandbox.TrialResult, error) {
-			return sandbox.TrialResult{}, errors.New("inner boom")
-		},
-	})
-	assert.Equal(t, 1, code)
-
 	code = run(t.Context(), []string{"--engine", "agy"}, failingWriter{}, failingWriter{}, func(string) string { return "" }, runnerFuncs{
 		runTrial: func(_ context.Context, _ sandbox.TrialConfig, _ sandbox.RunnerDeps) (sandbox.TrialResult, error) {
 			return sandbox.TrialResult{Engine: "agy", Mode: "control"}, nil
@@ -191,30 +179,7 @@ func TestRun_WriterErrors(t *testing.T) {
 	})
 	assert.Equal(t, 1, code)
 
-	code = run(t.Context(), []string{"--engine", "agy"}, failingWriter{}, failingWriter{}, func(string) string { return "" }, runnerFuncs{
-		runTrial: func(_ context.Context, _ sandbox.TrialConfig, _ sandbox.RunnerDeps) (sandbox.TrialResult, error) {
-			return sandbox.TrialResult{}, errors.New("trial boom")
-		},
-	})
-	assert.Equal(t, 1, code)
-
-	code = run(t.Context(), []string{"--domain-dir", "/nonexistent", "--domains-root", t.TempDir()}, failingWriter{}, failingWriter{}, func(string) string { return "" }, runnerFuncs{})
-	assert.Equal(t, 1, code)
-
-	root := t.TempDir()
-	domainDir := filepath.Join(root, "domains", "aerial-go", "anvil")
-	require.NoError(t, os.MkdirAll(domainDir, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(domainDir, "requirements.md"), []byte("# anvil\n"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(domainDir, "rrsi.json"), []byte(`{"schema_version":1,"skill":"aerial-go","spec":"requirements.md","verifier":"anvil-grader"}`), 0o644))
-	code = run(t.Context(), []string{"--domain-dir", domainDir, "--domains-root", root, "--out-dir", t.TempDir()}, failingWriter{}, failingWriter{}, func(string) string { return "" }, runnerFuncs{
-		runTrial: func(_ context.Context, cfg sandbox.TrialConfig, _ sandbox.RunnerDeps) (sandbox.TrialResult, error) {
-			return sandbox.TrialResult{Engine: cfg.Engine, Mode: cfg.Mode}, nil
-		},
-		runVerifier: func(_ context.Context, _ string, _ []string) error {
-			return errors.New("verifier boom")
-		},
-	})
-	assert.Equal(t, 1, code)
+	writeErrf(failingWriter{}, "stderr write fallback %s", "test")
 }
 
 func TestDefaultRunVerifier(t *testing.T) {

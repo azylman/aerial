@@ -43,7 +43,7 @@ func writeTrialArtifactFixture(t *testing.T, runDir, engine string, passed, fail
 		detail = "always-replay passed"
 	}
 	grade := GradeReport{
-		Spec:        "$1",
+		Spec:        "demo/pulse",
 		Passed:      failed == 0,
 		PassedCount: passed,
 		FailedCount: failed,
@@ -691,7 +691,7 @@ func writeInitFailureArtifactFixture(t *testing.T, runDir, engine string) {
 		require.FailNowf(t, "test failed", "write trial-result: %v", err)
 	}
 	grade := GradeReport{
-		Spec:        "$1",
+		Spec:        "demo/pulse",
 		Passed:      false,
 		PassedCount: 0,
 		FailedCount: 1,

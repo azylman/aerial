@@ -29,6 +29,12 @@ type runnerFuncs struct {
 	runVerifier   func(ctx context.Context, bin string, args []string) error
 }
 
+func writeErrf(w io.Writer, format string, args ...any) {
+	if _, err := fmt.Fprintf(w, format, args...); err != nil {
+		log.Printf("rrsi-trial: write stderr: %v", err)
+	}
+}
+
 func defaultRunVerifier(ctx context.Context, bin string, args []string) error {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Stdout = os.Stdout
@@ -89,9 +95,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 	if *pruneBinaries != "" {
 		removed, err := fns.pruneBinaries(*pruneBinaries)
 		if err != nil {
-			if _, wErr := fmt.Fprintf(stderr, "rrsi-trial prune-binaries failed: %v\n", err); wErr != nil {
-				log.Printf("rrsi-trial prune-binaries: write stderr: %v", wErr)
-			}
+			writeErrf(stderr, "rrsi-trial prune-binaries failed: %v\n", err)
 			return 1
 		}
 		if _, wErr := fmt.Fprintf(stdout, "pruned %d ELF binaries from %s\n", removed, *pruneBinaries); wErr != nil {
@@ -142,9 +146,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 func runInnerMode(ctx context.Context, stdout, stderr io.Writer, fns runnerFuncs, cfg sandbox.InnerConfig) int {
 	res, err := fns.runInner(ctx, cfg, sandbox.DefaultRunnerDeps())
 	if err != nil {
-		if _, wErr := fmt.Fprintf(stderr, "rrsi-trial inner failed: %v\n", err); wErr != nil {
-			log.Printf("rrsi-trial inner: write stderr: %v", wErr)
-		}
+		writeErrf(stderr, "rrsi-trial inner failed: %v\n", err)
 		return 1
 	}
 	return writeTrialCompletion(stdout, res)
@@ -163,9 +165,7 @@ func runOuterMode(
 	if strings.TrimSpace(domainDir) != "" {
 		resolved, loadErr := sandbox.LoadDomainManifest(domainDir, domainsRoot, allowRetired)
 		if loadErr != nil {
-			if _, wErr := fmt.Fprintf(stderr, "rrsi-trial load domain manifest failed: %v\n", loadErr); wErr != nil {
-				log.Printf("rrsi-trial load domain manifest: write stderr: %v", wErr)
-			}
+			writeErrf(stderr, "rrsi-trial load domain manifest failed: %v\n", loadErr)
 			return 1
 		}
 		cfg.SkillName = resolved.Manifest.Skill
@@ -178,9 +178,7 @@ func runOuterMode(
 
 	res, err := fns.runTrial(ctx, cfg, sandbox.DefaultRunnerDeps())
 	if err != nil {
-		if _, wErr := fmt.Fprintf(stderr, "rrsi-trial failed: %v\n", err); wErr != nil {
-			log.Printf("rrsi-trial: write stderr: %v", wErr)
-		}
+		writeErrf(stderr, "rrsi-trial failed: %v\n", err)
 		return 1
 	}
 
@@ -192,9 +190,7 @@ func runOuterMode(
 			"-out", filepath.Join(cfg.OutputDir, "grade.json"),
 		}
 		if vErr := fns.runVerifier(ctx, verifierBin, verifierArgs); vErr != nil {
-			if _, wErr := fmt.Fprintf(stderr, "rrsi-trial verifier %s failed: %v\n", verifierName, vErr); wErr != nil {
-				log.Printf("rrsi-trial verifier %s: write stderr: %v", verifierName, wErr)
-			}
+			writeErrf(stderr, "rrsi-trial verifier %s failed: %v\n", verifierName, vErr)
 			return 1
 		}
 	}

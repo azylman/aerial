@@ -169,12 +169,6 @@ func TestLoadDomainManifest_RequiredArgs(t *testing.T) {
 func TestLoadDomainManifest_PathTypeErrors(t *testing.T) {
 	t.Parallel()
 
-	root := t.TempDir()
-	domainDir := filepath.Join(root, "domains", "aerial-go", "anvil")
-	require.NoError(t, os.MkdirAll(filepath.Join(domainDir, "asdir"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(domainDir, "requirements.md"), []byte("# spec\n"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(domainDir, "notadir"), []byte("file"), 0o644))
-
 	tests := []struct {
 		name         string
 		manifestJSON string
