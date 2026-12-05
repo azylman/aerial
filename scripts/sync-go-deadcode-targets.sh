@@ -23,7 +23,11 @@ OUT_FILE="build/go_deadcode_targets.bzl"
 TMP_FILE="$(mktemp)"
 trap 'rm -f "$TMP_FILE"' EXIT
 
-TARGETS="$(bazel query "kind('go_library|go_test', //...)" | LC_ALL=C sort -u)"
+BAZEL_STARTUP_ARGS=()
+if [ -n "${BAZEL_SLOT_DIR:-}" ]; then
+    BAZEL_STARTUP_ARGS+=(--output_base="$BAZEL_SLOT_DIR")
+fi
+TARGETS="$(bazel "${BAZEL_STARTUP_ARGS[@]}" query "kind('go_library|go_test', //...)" | LC_ALL=C sort -u)"
 
 {
     printf '"""Generated list of all repository Go targets for whole-repo deadcode analysis."""\n\n'

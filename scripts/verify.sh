@@ -27,7 +27,7 @@ BAZEL_SLOT_FD_OPEN=0
 
 release_bazel_slot() {
     if [ "${BAZEL_SLOT_FD_OPEN:-0}" = "1" ]; then
-        exec 9>&- 2>/dev/null || true
+        { exec 9>&-; } 2>/dev/null || true
         BAZEL_SLOT_FD_OPEN=0
     fi
 }
@@ -44,14 +44,14 @@ acquire_bazel_slot() {
     local i lock_path
     for i in 0 1 2 3; do
         lock_path="$slots_root/slot-$i.lock"
-        if exec 9>"$lock_path" 2>/dev/null; then
+        if { exec 9>"$lock_path"; } 2>/dev/null; then
             if flock -n 9; then
                 export BAZEL_SLOT_DIR="$slots_root/slot-$i"
                 BAZEL_SLOT_FD_OPEN=1
                 trap release_bazel_slot EXIT
                 return 0
             fi
-            exec 9>&- 2>/dev/null || true
+            { exec 9>&-; } 2>/dev/null || true
         fi
     done
     return 0
@@ -67,7 +67,7 @@ run_bazel() {
 
 acquire_bazel_slot
 if command -v gazelle >/dev/null 2>&1; then gazelle -mode=diff; else run_bazel run //:gazelle -- -mode=diff; fi
-"$REPO_ROOT/scripts/sync-go-deadcode-targets.sh" --check
+"$REPO_ROOT/scripts/sync-go-deadcode-targets.sh" --check 9>&-
 run_bazel run //scripts/code-health -- -root "$REPO_ROOT" -baseline "$REPO_ROOT/.code-health-baseline.json"
 run_bazel test --keep_going --test_tag_filters=go-lint //...
 cov_rc=0
