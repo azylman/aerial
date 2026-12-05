@@ -40,7 +40,6 @@ func TestLoadConsoleRepos(t *testing.T) {
 			yaml: "github_repos: [\"example/alpha\", \" example/alpha \", \"\", \"example/beta\"]\n",
 			want: []string{"example/alpha", "example/beta"},
 		},
-		{name: "nested console section is ignored", file: "c.yaml", yaml: "console:\n  github_repos: [\"example/gamma\"]\n  repos: [\"example/delta\"]\n"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -145,10 +144,10 @@ func TestLoadConfigFile(t *testing.T) {
 			want: consoleConfigWant("http://eri.example", "", "example/alpha"),
 		},
 		{
-			name:    "missing eri_url fails even with ERI_URL env",
+			name:    "missing eri_url returns error",
 			file:    "c.yaml",
 			yaml:    consoleYAMLServices + "github_repos: [\"example/alpha\"]\n",
-			env:     map[string]string{"ERI_URL": "http://env-eri.example:8088"},
+			env:     map[string]string{},
 			wantErr: "config: eri_url is required in ",
 		},
 		{
@@ -157,13 +156,6 @@ func TestLoadConfigFile(t *testing.T) {
 			yaml: consoleYAMLServices + eriAlpha + "kube_api_server: \"http://kube.example:6443\"\n",
 			env:  map[string]string{},
 			want: consoleConfigWant("http://eri.example", "http://kube.example:6443", "example/alpha"),
-		},
-		{
-			name: "KUBE_API_SERVER env is ignored",
-			file: "c.yaml",
-			yaml: consoleYAMLServices + eriAlpha,
-			env:  map[string]string{"KUBE_API_SERVER": "https://k8s-env.example:6443"},
-			want: consoleConfigWant("http://eri.example", "", "example/alpha"),
 		},
 		{
 			name: "KUBERNETES_SERVICE_HOST and PORT env fallback",

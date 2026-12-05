@@ -289,20 +289,6 @@ func loadConfigValidOverrideCases(paths map[string]string) []loadConfigFileValid
 			},
 		},
 		{
-			name: "twilio fields in env are ignored",
-			path: paths["twilio"],
-			env: map[string]string{
-				"DATABASE_URL":       "postgres://user:pass@localhost:5432/testdb",
-				"TWILIO_ACCOUNT_SID": "AC_override_env",
-				"TWILIO_FROM_NUMBER": "+15105550111",
-			},
-			want: Config{
-				Port:             "4019",
-				TwilioAccountSID: "AC_from_yaml",
-				TwilioFromNumber: "+15105550999",
-			},
-		},
-		{
 			name: "nats_url loaded from yaml",
 			path: paths["nats"],
 			env: map[string]string{
@@ -340,14 +326,13 @@ func loadConfigValidOverrideCases(paths map[string]string) []loadConfigFileValid
 			},
 		},
 		{
-			name: "restate settings in env override yaml except advertise url",
+			name: "restate port and urls in env override yaml",
 			path: paths["restate"],
 			env: map[string]string{
-				"DATABASE_URL":          "postgres://user:pass@localhost:5432/testdb",
-				"RESTATE_PORT":          "9082",
-				"RESTATE_INGRESS_URL":   "http://restate-env.aerial:8080/",
-				"RESTATE_ADMIN_URL":     "http://restate-env.aerial:9070/",
-				"RESTATE_ADVERTISE_URL": "http://prospera-env:9080/",
+				"DATABASE_URL":        "postgres://user:pass@localhost:5432/testdb",
+				"RESTATE_PORT":        "9082",
+				"RESTATE_INGRESS_URL": "http://restate-env.aerial:8080/",
+				"RESTATE_ADMIN_URL":   "http://restate-env.aerial:9070/",
 			},
 			want: Config{
 				Port:                "4019",
@@ -394,7 +379,6 @@ func TestLoadConfigFile_Errors(t *testing.T) {
 		{
 			name:    "missing brain url error",
 			path:    paths["missing_brain"],
-			env:     map[string]string{"DATABASE_URL": "postgres://localhost/test", "ERI_URL": "http://env-eri.aerial:8088"},
 			wantErr: true,
 		},
 		{

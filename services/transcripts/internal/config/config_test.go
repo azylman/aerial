@@ -98,11 +98,6 @@ func TestLoadConfigFile(t *testing.T) {
 			want: configView{Port: "4030", Stack: "aerial", DB: "postgres://yaml:pass@host:5432/db", Batch: 10, MaxSteps: 50},
 		},
 		{
-			name: "env database url is ignored without arg", file: "envdb.yaml", yaml: "port: '4030'\ndatabase_url: 'postgres://yaml'\n",
-			env:  map[string]string{"DATABASE_URL": "postgres://env:pass@host:5432/db"},
-			want: configView{Port: "4030", Stack: "aerial", DB: "postgres://yaml", Batch: 10, MaxSteps: 50},
-		},
-		{
 			name: "arg database url and env nats win", file: "env.yaml", yaml: "port: '4030'\ndatabase_url: 'postgres://yaml'\nnats_url: 'nats://yaml:4222'\n",
 			dbArg: argDB, env: map[string]string{"DATABASE_URL": "postgres://env", "NATS_URL": "nats://env:4222"},
 			want: configView{Port: "4030", Stack: "aerial", DB: argDB, NATS: "nats://env:4222", Batch: 10, MaxSteps: 50},

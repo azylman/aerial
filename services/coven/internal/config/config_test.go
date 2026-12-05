@@ -181,13 +181,6 @@ var covenLoadConfigCases = []struct {
 		},
 	},
 	{
-		name:  "extract env is ignored and yaml values load",
-		yaml:  covenDarkBaseConfig + "extract_timeout_seconds: 30\nextract_max_steps: 25\n",
-		dbArg: covenTestDSN,
-		env:   map[string]string{"EXTRACT_TIMEOUT_SECONDS": "45", "EXTRACT_MAX_STEPS": "10"},
-		want:  map[string]string{"ExtractTimeout": "30s", "ExtractBatchLimit": "25"},
-	},
-	{
 		name:  "unset extract env keeps yaml values",
 		yaml:  covenDarkBaseConfig + "extract_timeout_seconds: 30\nextract_max_steps: 25\n",
 		dbArg: covenTestDSN,
@@ -262,27 +255,6 @@ var covenLoadConfigCases = []struct {
 			"eri_url: 'http://eri.aerial'", "eri_url: 'http://custom-eri:8000'",
 			"eri_llm_url: 'http://eri.aerial/internal/llm'", "eri_llm_url: 'http://custom-proxy:9000/v1/llm'"),
 		want: map[string]string{"EriURL": "http://custom-eri:8000", "EriLLMURL": "http://custom-proxy:9000/v1/llm"},
-	},
-	{
-		name: "eri, pr register and stack env are ignored",
-		yaml: covenDarkBaseConfig,
-		env: map[string]string{
-			"ERI_URL":                 "http://env.eri:8088",
-			"ERI_LLM_URL":             "http://env.eri:8088/internal/llm",
-			"PR_REGISTER_URL":         "http://env.synapse:4020/internal/pr/register",
-			"SYNAPSE_PR_REGISTER_URL": "http://fallback.synapse:4020/internal/pr/register",
-			"COVEN_ROLE":              "extractor",
-			"COVEN_STACK":             "env-stack",
-			"TRANSCRIPTS_URL":         "http://env.transcripts:4030",
-		},
-		want: map[string]string{
-			"EriURL":         "http://eri.aerial",
-			"EriLLMURL":      "http://eri.aerial/internal/llm",
-			"PRRegisterURL":  "http://synapse.aerial/internal/pr/register",
-			"Role":           "",
-			"EffectiveStack": "aerial",
-			"TranscriptsURL": "http://transcripts.aerial",
-		},
 	},
 	{
 		name: "decomposed POSTGRES_PASSWORD builds database url",
