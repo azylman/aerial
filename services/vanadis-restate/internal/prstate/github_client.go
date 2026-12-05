@@ -505,10 +505,3 @@ func IsMergeabilityUnknown(pr GitHubPR) bool {
 	state := strings.TrimSpace(pr.MergeableState)
 	return state == "" || strings.EqualFold(state, "unknown")
 }
-
-// IsMergeConflict reports whether the PR's mergeability is an actionable
-// auto-merge block (conflict or behind base), matching synapse
-// isPRMergeConflict.
-func IsMergeConflict(pr GitHubPR) bool {
-	return prwire.IsActionableAutoMergeBlock(prwire.AutoMergeBlockReason(pr.MergeableState, pr.Mergeable))
-}

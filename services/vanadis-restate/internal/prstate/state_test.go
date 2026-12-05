@@ -119,7 +119,7 @@ func TestPRStateClearFailedCISHA(t *testing.T) {
 	}{
 		{name: "failed ci sha clears", got: s.HasFailedCISHA(""), want: false},
 		{name: "active check runs clear", got: s.HasActiveFailedCheckRuns("abc123"), want: false},
-		{name: "ever failed checks clear", got: s.HasEverFailedCheckRun("abc123", "lint"), want: false},
+		{name: "ever failed checks clear", got: s.Checks.EverFailed["lint"], want: false},
 		{name: "conflict published clears", got: s.WasConflictPublished("abc123"), want: false},
 	}
 	for _, tc := range tests {
@@ -157,18 +157,17 @@ func TestPRStateClearFailedCheckRun(t *testing.T) {
 func TestPRStateActiveQueries(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name        string
-		checks      []string
-		sha         string
-		wantAny     bool
-		wantRoboRev bool
+		name    string
+		checks  []string
+		sha     string
+		wantAny bool
 	}{
-		{name: "no checks nothing active", checks: nil, sha: "abc123", wantAny: false, wantRoboRev: false},
-		{name: "lint active non roborev", checks: []string{"lint"}, sha: "abc123", wantAny: true, wantRoboRev: false},
-		{name: "roborev only", checks: []string{"roborev"}, sha: "abc123", wantAny: true, wantRoboRev: true},
-		{name: "stale sha nothing active", checks: []string{"lint"}, sha: "def456", wantAny: false, wantRoboRev: false},
-		{name: "empty sha nothing active", checks: []string{"lint"}, sha: "", wantAny: false, wantRoboRev: false},
-		{name: "zero sha nothing active", checks: []string{"lint", "roborev"}, sha: "0000000", wantAny: false, wantRoboRev: false},
+		{name: "no checks nothing active", checks: nil, sha: "abc123", wantAny: false},
+		{name: "lint active non roborev", checks: []string{"lint"}, sha: "abc123", wantAny: true},
+		{name: "roborev only", checks: []string{"roborev"}, sha: "abc123", wantAny: true},
+		{name: "stale sha nothing active", checks: []string{"lint"}, sha: "def456", wantAny: false},
+		{name: "empty sha nothing active", checks: []string{"lint"}, sha: "", wantAny: false},
+		{name: "zero sha nothing active", checks: []string{"lint", "roborev"}, sha: "0000000", wantAny: false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -178,7 +177,6 @@ func TestPRStateActiveQueries(t *testing.T) {
 				s.RecordFailedCheckRunDetailed("abc123", c)
 			}
 			require.Equal(t, tc.wantAny, s.HasActiveFailedCheckRuns(tc.sha), "HasActiveFailedCheckRuns")
-			require.Equal(t, tc.wantRoboRev, s.HasActiveRoboRevFailure(tc.sha), "HasActiveRoboRevFailure")
 		})
 	}
 }
@@ -373,31 +371,6 @@ func TestRepoStateTouchPRKey(t *testing.T) {
 	}
 }
 
-func TestRepoStateTombstones(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name   string
-		sha    string
-		gen    uint64
-		minGen uint64
-		query  string
-		want   bool
-	}{
-		{name: "tombstone survives at generation", sha: "abc123", gen: 2, minGen: 2, query: "abc123", want: true},
-		{name: "tombstone evicted below generation", sha: "abc123", gen: 1, minGen: 2, query: "abc123", want: false},
-		{name: "tombstone absent for another sha", sha: "abc123", gen: 2, minGen: 2, query: "zzz999", want: false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			s := NewRepoState("azylman/aerial")
-			s.RecordTombstone(tc.sha, tc.gen)
-			s.EvictTombstonesBelowGeneration(tc.minGen)
-			require.Equal(t, tc.want, s.Tombstones != nil && s.Tombstones[tc.query] != 0, "Tombstone(%q)", tc.query)
-		})
-	}
-}
-
 // results packs a multi-value call into one comparable row value.
 func results(vals ...any) []any { return vals }
 
@@ -429,9 +402,6 @@ func TestPRStateNilReceiver(t *testing.T) {
 		{name: "nil RecordFailedCheckRunDetailed", got: results(nilState.RecordFailedCheckRunDetailed("abc123", "lint")), want: results(false, false, false)},
 		{name: "nil ClearFailedCheckRun", got: nilState.ClearFailedCheckRun("abc123", "lint"), want: false},
 		{name: "nil HasActiveFailedCheckRuns", got: nilState.HasActiveFailedCheckRuns("abc123"), want: false},
-		{name: "nil HasActiveRoboRevFailure", got: nilState.HasActiveRoboRevFailure("abc123"), want: false},
-		{name: "nil HasActiveCheckRun", got: nilState.HasActiveCheckRun("abc123", "lint"), want: false},
-		{name: "nil HasEverFailedCheckRun", got: nilState.HasEverFailedCheckRun("abc123", "lint"), want: false},
 		{name: "nil WasConflictPublished", got: nilState.WasConflictPublished("abc123"), want: false},
 		{name: "nil RecordKustomizationRequests", got: nilState.RecordKustomizationRequests(), want: uint64(0)},
 		{name: "nil EffectKeyFor", got: nilState.EffectKeyFor(alert, "abc123", "", ""), want: EffectKey{}},
@@ -454,16 +424,13 @@ func TestPRStateNilReceiver(t *testing.T) {
 
 // TestRepoStateNilReceiver pins the degenerate RepoState receivers: a nil
 // state reads empty and ignores writes, a zero-value state initializes its
-// index and tombstones lazily, and an empty repo never records a main push.
+// index lazily, and an empty repo never records a main push.
 func TestRepoStateNilReceiver(t *testing.T) {
 	t.Parallel()
 	var nilRepo *RepoState
 	nilRepo.TouchPRKey("azylman/aerial#101")
-	nilRepo.RecordTombstone("abc123", 1)
-	nilRepo.EvictTombstonesBelowGeneration(2)
 	zeroRepo := &RepoState{}
 	zeroRepo.TouchPRKey("azylman/aerial#101")
-	zeroRepo.RecordTombstone("abc123", 1)
 	tests := []struct {
 		name string
 		got  any

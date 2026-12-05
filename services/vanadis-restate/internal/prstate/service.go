@@ -665,13 +665,6 @@ func applyCIRecovered(st *PRState, ev PREvent) {
 	st.ApplyRegistryRecovered(RegistryStatusCIFailed)
 }
 
-// HandleConflictResolved applies one conflict-resolved event dark.
-func (s *PRObjectService) HandleConflictResolved(ctx restate.ObjectContext, ev PREvent) error {
-	return s.mutatePREvent(ctx, ev, func(st *PRState) {
-		resolveConflict(st)
-	})
-}
-
 // resolveConflict clears the published conflict and reopens a conflict row.
 func resolveConflict(st *PRState) {
 	st.ClearConflictPublished()
@@ -1233,17 +1226,6 @@ func (s *RepoObjectService) HandleMainPush(ctx restate.ObjectContext, ev RepoEve
 	return terminalOnInvalid(s.handlers(ctx).HandleMainPush(ctx, ev))
 }
 
-// HandleFanout re-delivers the latest main push to every open PR.
-func (s *RepoObjectService) HandleFanout(ctx restate.ObjectContext, ev RepoEvent) error {
-	return terminalOnInvalid(s.handlers(ctx).HandleFanout(ctx, ev))
-}
-
-// HandleKustomizationStatus records one dispatched-SHA tombstone scoped to
-// its gate generation and forwards the status to every deploying PR.
-func (s *RepoObjectService) HandleKustomizationStatus(ctx restate.ObjectContext, ev RepoEvent) error {
-	return terminalOnInvalid(s.handlers(ctx).HandleKustomizationStatus(ctx, ev))
-}
-
 // HandlePRIndex applies one PRObject index update.
 func (s *RepoObjectService) HandlePRIndex(ctx restate.ObjectContext, ev PRIndexEvent) error {
 	return terminalOnInvalid(s.handlers(ctx).HandlePRIndex(ctx, ev))
@@ -1263,11 +1245,6 @@ func (s *RepoObjectService) HandleWorkflowRunBySHA(ctx restate.ObjectContext, ev
 // squash-merge push that carries no PR number).
 func (s *RepoObjectService) HandlePushBySHA(ctx restate.ObjectContext, ev SHAEvent) error {
 	return s.routeBySHA(ctx, SHAKindPush, ev)
-}
-
-// HandleImageReadyBySHA routes one image-ready event by commit SHA.
-func (s *RepoObjectService) HandleImageReadyBySHA(ctx restate.ObjectContext, ev SHAEvent) error {
-	return s.routeBySHA(ctx, SHAKindImageReady, ev)
 }
 
 func (s *RepoObjectService) routeBySHA(ctx restate.ObjectContext, kind string, ev SHAEvent) error {
