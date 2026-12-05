@@ -39,6 +39,7 @@ const (
 	ghActionOpened           = "opened"
 	ghActionClosed           = "closed"
 	ghActionReopened         = "reopened"
+	ghActionReadyForReview   = "ready_for_review"
 )
 
 // GitHubIssueComment represents a comment on a GitHub issue or pull request.

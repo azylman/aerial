@@ -117,10 +117,10 @@ func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery str
 		Repo: res.Repo, PRNumber: res.PRNumber, HeadSHA: res.HeadSHA, Branch: res.Branch,
 		Agent: meta.OwningAgent(),
 	}
-	return res, s.dispatchOwnedPullRequestAction(ctx, res, p.PullRequest, ev)
+	return res, s.dispatchOwnedPullRequestAction(ctx, delivery, res, p.PullRequest, ev)
 }
 
-func (s *RouterServer) dispatchOwnedPullRequestAction(ctx context.Context, res *ResolvedGitHubEvent, pr GitHubPullRequest, ev prwire.PREvent) error {
+func (s *RouterServer) dispatchOwnedPullRequestAction(ctx context.Context, delivery string, res *ResolvedGitHubEvent, pr GitHubPullRequest, ev prwire.PREvent) error {
 	title := pr.Title
 	var handler string
 	switch res.Action {
@@ -154,8 +154,8 @@ func (s *RouterServer) dispatchOwnedPullRequestAction(ctx context.Context, res *
 		}
 	case "auto_merge_disabled":
 		return s.processOwnedAutoMergeDisabled(ctx, res, pr)
-	case "ready_for_review":
-		return s.processOwnedReadyForReview(ctx, res, pr)
+	case ghActionReadyForReview:
+		return s.processOwnedReadyForReview(ctx, delivery, res, pr)
 	default:
 		return s.syncPullRequestApproval(ctx, res, pr)
 	}
@@ -214,9 +214,13 @@ func (s *RouterServer) processOwnedAutoMergeDisabled(ctx context.Context, res *R
 	})
 }
 
-func (s *RouterServer) processOwnedReadyForReview(ctx context.Context, res *ResolvedGitHubEvent, pr GitHubPullRequest) error {
+func (s *RouterServer) processOwnedReadyForReview(ctx context.Context, delivery string, res *ResolvedGitHubEvent, pr GitHubPullRequest) error {
 	if strings.TrimSpace(res.HeadSHA) != "" && !prwire.IsZeroSHA(res.HeadSHA) {
-		if err := s.sendOwnedAutoUpdateRequest(ctx, res.Repo, res.PRNumber, res.HeadSHA, "", "ready_for_review", false); err != nil {
+		checkName := ghActionReadyForReview
+		if id := strings.TrimSpace(delivery); id != "" {
+			checkName = ghActionReadyForReview + ":" + id
+		}
+		if err := s.sendOwnedAutoUpdateRequest(ctx, res.Repo, res.PRNumber, res.HeadSHA, "", checkName, false); err != nil {
 			return err
 		}
 	}

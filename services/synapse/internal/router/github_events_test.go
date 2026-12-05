@@ -519,7 +519,7 @@ func restateOwnedPullRequestCases() []restateOwnedGitHubCase {
 			cfg:        Config{AutoUpdatePRAuthors: []string{"dependabot[bot]"}},
 			body:       prPayload("azylman/aerial", "ready_for_review", false, "feat", "", ""),
 			wantPaths:  []string{ownedRepoK + "HandleAutoUpdate/send"},
-			wantBodies: []string{`"pr_number":42,"head_sha":"` + ownedHead + `","check_name":"ready_for_review","auto_update":{"authors":["dependabot[bot]"]}`},
+			wantBodies: []string{`"pr_number":42,"head_sha":"` + ownedHead + `","check_name":"ready_for_review:d1","auto_update":{"authors":["dependabot[bot]"]}}`},
 		},
 		{
 			name: "ready_for_review without a head sends nothing", wantPRNumber: 42, event: ghEventPullRequest,
@@ -961,4 +961,30 @@ func TestProcessOwnedWorkflowRun_RoboRevOverrideMetric(t *testing.T) {
 			assert.Equal(t, before+tc.wantDelta, testutil.ToFloat64(counter), "aerial_roborev_overrides_total{repo=%q}", tc.repo)
 		})
 	}
+}
+
+func TestReadyForReviewAutoUpdateDeliveryKey(t *testing.T) {
+	t.Parallel()
+	h := newOwnedHarness(t, Config{AutoUpdatePRAuthors: []string{"dependabot[bot]"}}, &ownedIngress{sendCode: http.StatusAccepted, callCode: http.StatusOK, callBody: "{}"}, "{}")
+	payload := prPayload("azylman/aerial", "ready_for_review", false, "feat", "", "")
+
+	for _, delivery := range []string{"d1", "d1", "d2", ""} {
+		_, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventPullRequest, delivery, payload)
+		require.NoError(t, err)
+	}
+
+	h.assertEdgeOnly(t,
+		[]string{
+			ownedRepoK + "HandleAutoUpdate/send",
+			ownedRepoK + "HandleAutoUpdate/send",
+			ownedRepoK + "HandleAutoUpdate/send",
+			ownedRepoK + "HandleAutoUpdate/send",
+		},
+		[]string{
+			`"check_name":"ready_for_review:d1","auto_update":{"authors":["dependabot[bot]"]}}`,
+			`"check_name":"ready_for_review:d1","auto_update":{"authors":["dependabot[bot]"]}}`,
+			`"check_name":"ready_for_review:d2","auto_update":{"authors":["dependabot[bot]"]}}`,
+			`"check_name":"ready_for_review","auto_update":{"authors":["dependabot[bot]"]}}`,
+		},
+	)
 }
