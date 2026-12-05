@@ -22,19 +22,19 @@ const errDomain = "synapse.config"
 
 // BotConfig holds configuration for one Discord bot managed by synapse.
 type BotConfig struct {
-	TokenEnv        string `yaml:"token_env"`
-	DiscordToken    string `yaml:"-"`
-	EriURL          string `yaml:"eri_url"`
-	SystemChannelID string `yaml:"system_channel_id"`
-	DefaultOwner    bool   `yaml:"default_owner"`
+	TokenEnv     string `yaml:"token_env"`
+	DiscordToken string `yaml:"-"`
+	EriURL       string `yaml:"eri_url"`
+	DefaultOwner bool   `yaml:"default_owner"`
 }
 
 // Config holds runtime configuration for synapse.
 type Config struct {
-	Port                string
-	KubeAPIServer       string
-	KubeToken           string
-	GitHubToken         string
+	Port          string
+	KubeAPIServer string
+	GitHubToken   string
+	// GitHubAPIURL is the GitHub REST base URL: https://api.github.com in
+	// production. Tests point it at a local server through this field.
 	GitHubAPIURL        string
 	GitHubCredential    string
 	GitHubWebhookSecret string
@@ -54,14 +54,14 @@ type Config struct {
 	EriURL                  string
 	NATSURL                 string
 	SystemChannelID         string
-	DiscordToken            string
 	AutoUpdatePRAuthors     []string
-	BotID                   string
-	DefaultOwner            bool
-	Bots                    map[string]BotConfig
-	K8sAuthEnabled          bool
-	K8sAuthConfig           k8sauth.Config
-	CollaboratorCIAlerts    []CollaboratorCIAlertRule
+	// Bots maps each agent to its Discord bot. Required: ValidateRequired
+	// rejects an empty map, so startup fails and a hot reload keeps the
+	// last known good config.
+	Bots                 map[string]BotConfig
+	K8sAuthEnabled       bool
+	K8sAuthConfig        k8sauth.Config
+	CollaboratorCIAlerts []CollaboratorCIAlertRule
 }
 
 // CollaboratorCIAlertRule defines a notification rule for unregistered collaborator pull requests.
@@ -83,10 +83,7 @@ type RouterYAMLConfig struct {
 	RestatePRService     string                    `yaml:"restate_pr_service"`
 	RestateRepoService   string                    `yaml:"restate_repo_service"`
 	SystemChannelID      string                    `yaml:"system_channel_id"`
-	SystemChannel        string                    `yaml:"system_channel"`
 	AutoUpdatePRAuthors  []string                  `yaml:"auto_update_pr_authors"`
-	BotID                string                    `yaml:"bot_id"`
-	DefaultOwner         bool                      `yaml:"default_owner"`
 	Bots                 map[string]BotConfig      `yaml:"bots"`
 	K8sAuthEnabled       bool                      `yaml:"k8s_auth_enabled"`
 	K8sAuthConfig        k8sauth.Config            `yaml:"k8s_auth"`
@@ -127,11 +124,6 @@ func NormalizeGitHubCredential(raw string) (string, bool) {
 	}
 }
 
-var (
-	SynapseFallbackConfigPath = "/config/synapse.yaml"
-	SynapseAerialConfigPath   = "/share/aerial-config/config.yaml"
-)
-
 // ConfigSource yields the live synapse configuration snapshot. Callers read
 // Current() once per request, call, or worker tick and never mutate it.
 type ConfigSource interface {
@@ -139,7 +131,8 @@ type ConfigSource interface {
 }
 
 // LoadConfig loads configuration from an optional YAML file (CONFIG_PATH) with environment variable overrides.
-// A YAML file that fails to parse is logged and ignored so startup always proceeds.
+// A YAML file that fails to parse is logged and ignored here; RunServer then
+// rejects the resulting config through ValidateRequired (no bots, no restate_url).
 func LoadConfig(configPath string) Config {
 	fileCfg, err := readRouterYAML(configPath)
 	if err != nil {
@@ -170,10 +163,17 @@ func LoadConfigStrict(configPath string) (Config, error) {
 // every PR lifecycle event to Restate and has no other path.
 var ErrRestateURLRequired = errors.New("restate_url is required")
 
+// ErrBotsRequired rejects a config without a bots: block: every install,
+// single-bot included, declares its Discord bots there.
+var ErrBotsRequired = errors.New("synapse.yaml must define at least one bot under bots:")
+
 // ValidateRequired reports the first required setting cfg is missing.
 func ValidateRequired(cfg *Config) error {
 	if cfg == nil || strings.TrimSpace(cfg.RestateURL) == "" {
 		return ErrRestateURLRequired
+	}
+	if len(cfg.Bots) == 0 {
+		return ErrBotsRequired
 	}
 	return nil
 }
@@ -195,7 +195,24 @@ func LoadConfigFromEnvStrict() (*Config, error) {
 
 const defaultAgentName = "aerial"
 
-// DefaultOwnerAgent returns the agent with DefaultOwner == true, falling back to "aerial".
+// OwnsDefault reports whether one of this instance's bots is marked
+// default_owner, so it handles default-owned work (dependabot PRs, deploy
+// alerts, approval status, unowned chunk PRs). parseBotsConfig marks a lone
+// bot, so single-bot installs own default work too.
+func (c *Config) OwnsDefault() bool {
+	if c == nil {
+		return false
+	}
+	for _, bot := range c.Bots {
+		if bot.DefaultOwner {
+			return true
+		}
+	}
+	return false
+}
+
+// DefaultOwnerAgent returns the agent with DefaultOwner == true. With none
+// marked it prefers "aerial", then the first agent by name, then "aerial".
 func (c *Config) DefaultOwnerAgent() string {
 	if c == nil || len(c.Bots) == 0 {
 		return defaultAgentName
@@ -241,11 +258,8 @@ func RestartRequired(old, next *Config) bool {
 		return true
 	}
 	return old.Port != next.Port ||
-		old.DiscordToken != next.DiscordToken ||
-		old.BotID != next.BotID ||
 		old.BrainURL != next.BrainURL ||
 		old.KubeAPIServer != next.KubeAPIServer ||
-		old.KubeToken != next.KubeToken ||
 		old.NATSURL != next.NATSURL ||
 		old.RestateURL != next.RestateURL ||
 		old.RestatePRService != next.RestatePRService ||
@@ -336,9 +350,6 @@ func resolveRouterYAMLPath(configPath string) string {
 			return targetPath
 		}
 	}
-	if fi, err := os.Stat(SynapseFallbackConfigPath); err == nil && fi.Size() > 0 {
-		return SynapseFallbackConfigPath
-	}
 	return ""
 }
 
@@ -358,33 +369,6 @@ func readRouterYAML(configPath string) (RouterYAMLConfig, error) {
 	return fileCfg, nil
 }
 
-func loadAerialConfigFallback(path, owner, sysChan, botID string, autoUpdateAuthors []string, collaboratorAlerts []CollaboratorCIAlertRule) (string, string, []string, []CollaboratorCIAlertRule) {
-	data, err := os.ReadFile(path)
-	if err != nil && path == "/share/aerial-config/config.yaml" {
-		data, err = os.ReadFile("/config/config.yaml")
-	}
-	if err != nil {
-		return sysChan, botID, autoUpdateAuthors, collaboratorAlerts
-	}
-	var aerialCfg RouterYAMLConfig
-	if err := yaml.Unmarshal(data, &aerialCfg); err != nil {
-		return sysChan, botID, autoUpdateAuthors, collaboratorAlerts
-	}
-	if sysChan == "" {
-		sysChan = strutil.FirstNonEmpty(aerialCfg.SystemChannelID, aerialCfg.SystemChannel)
-	}
-	if botID == "" {
-		botID = strings.TrimSpace(aerialCfg.BotID)
-	}
-	if len(autoUpdateAuthors) == 0 {
-		autoUpdateAuthors = model.DedupeTrimmedStrings(aerialCfg.AutoUpdatePRAuthors)
-	}
-	if len(collaboratorAlerts) == 0 {
-		collaboratorAlerts = NormalizeCollaboratorCIAlerts(owner, aerialCfg.CollaboratorCIAlerts)
-	}
-	return sysChan, botID, autoUpdateAuthors, collaboratorAlerts
-}
-
 // Single Restate PR lifecycle Virtual Objects. Every bot's events address
 // these one services; restate_pr_service/restate_repo_service override them
 // explicitly and are never derived from the bot ID.
@@ -393,24 +377,13 @@ const (
 	defaultRestateRepoService = "RepoObject"
 )
 
-func parseBotsConfig(fileCfg RouterYAMLConfig, botID, eriURL, sysChan string, defaultOwner bool) map[string]BotConfig {
-	bots := make(map[string]BotConfig)
-	if len(fileCfg.Bots) == 0 {
-		tokenEnv := discordutil.TokenEnvKey(botID)
-		discordToken := strings.TrimSpace(os.Getenv(tokenEnv))
-		if discordToken == "" {
-			discordToken = strings.TrimSpace(os.Getenv("DISCORD_TOKEN"))
-		}
-		bots[botID] = BotConfig{
-			TokenEnv:        tokenEnv,
-			DiscordToken:    discordToken,
-			EriURL:          eriURL,
-			SystemChannelID: sysChan,
-			DefaultOwner:    defaultOwner,
-		}
-		return bots
-	}
+const defaultGitHubAPIURL = "https://api.github.com"
 
+// parseBotsConfig resolves each bot's token env (token_env, else
+// DISCORD_TOKEN_<AGENT>; agent "aerial" falls back to DISCORD_TOKEN) and eri
+// URL. With no bot marked default_owner, a lone bot is marked.
+func parseBotsConfig(fileCfg RouterYAMLConfig, eriURL string) map[string]BotConfig {
+	bots := make(map[string]BotConfig, len(fileCfg.Bots))
 	hasExplicitDefault := false
 	for k, bot := range fileCfg.Bots {
 		agent := strings.ToLower(strings.TrimSpace(k))
@@ -436,13 +409,10 @@ func parseBotsConfig(fileCfg RouterYAMLConfig, botID, eriURL, sysChan string, de
 		}
 		bots[agent] = bot
 	}
-	if !hasExplicitDefault && defaultOwner {
-		if targetBot, ok := bots[botID]; ok {
-			targetBot.DefaultOwner = true
-			bots[botID] = targetBot
-		} else if targetBot, ok := bots[defaultAgentName]; ok {
-			targetBot.DefaultOwner = true
-			bots[defaultAgentName] = targetBot
+	if !hasExplicitDefault && len(bots) == 1 {
+		for agent, bot := range bots {
+			bot.DefaultOwner = true
+			bots[agent] = bot
 		}
 	}
 	return bots
@@ -465,38 +435,16 @@ func resolveK8sAuthConfig(fileCfg RouterYAMLConfig, kubeServer string) (bool, k8
 
 func buildConfig(fileCfg RouterYAMLConfig) Config {
 	autoUpdateAuthors := model.DedupeTrimmedStrings(fileCfg.AutoUpdatePRAuthors)
-	sysChan := strutil.FirstNonEmpty(fileCfg.SystemChannelID, fileCfg.SystemChannel)
 	owner := strings.TrimSpace(fileCfg.GitHubOwner)
 	collaboratorAlerts := NormalizeCollaboratorCIAlerts(owner, fileCfg.CollaboratorCIAlerts)
-	var aerialBotID string
-	if (sysChan == "" || len(autoUpdateAuthors) == 0 || aerialBotID == "" || len(collaboratorAlerts) == 0) && SynapseAerialConfigPath != "" {
-		sysChan, aerialBotID, autoUpdateAuthors, collaboratorAlerts = loadAerialConfigFallback(SynapseAerialConfigPath, owner, sysChan, aerialBotID, autoUpdateAuthors, collaboratorAlerts)
-	}
 
-	botID := strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("AERIAL_BOT_ID"), fileCfg.BotID, aerialBotID, defaultAgentName))
-	defaultOwner := fileCfg.DefaultOwner
-	if envVal := strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("AERIAL_DEFAULT_OWNER"), os.Getenv("DEFAULT_OWNER"))); envVal != "" {
-		defaultOwner = strings.EqualFold(envVal, "true") || envVal == "1"
+	var kubeServer string
+	if host, port := os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT"); host != "" && port != "" {
+		kubeServer = "https://" + net.JoinHostPort(host, port)
 	}
-
-	kubeServer := os.Getenv("KUBE_API_SERVER")
-	if kubeServer == "" {
-		host, port := os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT")
-		if host != "" && port != "" {
-			kubeServer = "https://" + net.JoinHostPort(host, port)
-		}
-	}
-	kubeToken := os.Getenv("KUBE_TOKEN")
 	eriURL := strings.TrimRight(strutil.FirstNonEmpty(os.Getenv("ERI_URL"), fileCfg.EriURL, "http://127.0.0.1:8088"), "/")
 
-	bots := parseBotsConfig(fileCfg, botID, eriURL, sysChan, defaultOwner)
-
-	discordToken := os.Getenv("DISCORD_TOKEN")
-	if b, ok := bots[botID]; ok && b.DiscordToken != "" {
-		discordToken = b.DiscordToken
-	} else if b, ok := bots["aerial"]; ok && b.DiscordToken != "" {
-		discordToken = b.DiscordToken
-	}
+	bots := parseBotsConfig(fileCfg, eriURL)
 
 	k8sAuthEnabled, k8sCfg := resolveK8sAuthConfig(fileCfg, kubeServer)
 
@@ -508,10 +456,9 @@ func buildConfig(fileCfg RouterYAMLConfig) Config {
 
 	return Config{
 		Port:                    strutil.FirstNonEmpty(os.Getenv("PORT"), fileCfg.Port, "4020"),
-		KubeAPIServer:           strings.TrimRight(kubeServer, "/"),
-		KubeToken:               kubeToken,
+		KubeAPIServer:           kubeServer,
 		GitHubToken:             os.Getenv("GITHUB_PAT"),
-		GitHubAPIURL:            strings.TrimRight(strutil.FirstNonEmpty(os.Getenv("GITHUB_API_URL"), "https://api.github.com"), "/"),
+		GitHubAPIURL:            defaultGitHubAPIURL,
 		GitHubCredential:        ghCredential,
 		GitHubWebhookSecret:     strings.TrimSpace(os.Getenv("GITHUB_WEBHOOK_SECRET")),
 		GitHubOwner:             owner,
@@ -523,11 +470,8 @@ func buildConfig(fileCfg RouterYAMLConfig) Config {
 		RestateURL:              strings.TrimRight(strings.TrimSpace(fileCfg.RestateURL), "/"),
 		RestatePRService:        strutil.FirstNonEmpty(strings.TrimSpace(fileCfg.RestatePRService), defaultRestatePRService),
 		RestateRepoService:      strutil.FirstNonEmpty(strings.TrimSpace(fileCfg.RestateRepoService), defaultRestateRepoService),
-		SystemChannelID:         strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("SYSTEM_CHANNEL_ID"), sysChan)),
-		DiscordToken:            discordToken,
+		SystemChannelID:         strings.TrimSpace(fileCfg.SystemChannelID),
 		AutoUpdatePRAuthors:     autoUpdateAuthors,
-		BotID:                   botID,
-		DefaultOwner:            defaultOwner,
 		Bots:                    bots,
 		K8sAuthEnabled:          k8sAuthEnabled,
 		K8sAuthConfig:           k8sCfg,

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log"
 	"net"
@@ -24,6 +25,7 @@ import (
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/eri/pkg/ambient"
+	"github.com/azylman/aerial/services/eri/pkg/approvals"
 	"github.com/azylman/aerial/services/eri/pkg/bootstrap"
 	"github.com/azylman/aerial/services/eri/pkg/classifier"
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -49,12 +51,18 @@ type Config struct {
 	TraceContent bool
 }
 
+// postgresEnv is os.Getenv minus DATABASE_URL: eri-restate connects via POSTGRES_URL or the
+// POSTGRES_* parts only, so a stray DATABASE_URL never picks its database.
+func postgresEnv(key string) string {
+	if key == "DATABASE_URL" {
+		return ""
+	}
+	return os.Getenv(key)
+}
+
 // LoadConfigFromEnv loads configuration from environment variables with defaults.
 func LoadConfigFromEnv() (Config, error) {
 	restatePort := strings.TrimSpace(os.Getenv("RESTATE_PORT"))
-	if restatePort == "" {
-		restatePort = strings.TrimSpace(os.Getenv("PORT"))
-	}
 	if restatePort == "" {
 		restatePort = "9080"
 	}
@@ -64,11 +72,11 @@ func LoadConfigFromEnv() (Config, error) {
 		healthPort = "4028"
 	}
 
-	dsn, err := pgutil.BuildPostgresDSN(os.Getenv, "aerial")
+	dsn, err := pgutil.BuildPostgresDSN(postgresEnv, "aerial")
 	if err != nil {
 		return Config{}, oops.In(errDomain).Wrapf(err, "config")
 	}
-	pgURL := strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("DATABASE_URL"), os.Getenv("POSTGRES_URL"), dsn))
+	pgURL := strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("POSTGRES_URL"), dsn))
 	agentName := strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("AGENT_NAME"), "aerial"))
 
 	return Config{
@@ -80,20 +88,31 @@ func LoadConfigFromEnv() (Config, error) {
 }
 
 // eriRestateDefinitions returns the fixed service set every eri-restate revision binds: the
-// thread and dispatch coordinators, the voice session, the dispatch cancel router (under the
-// SessionManager service name), TurnRunner and the LLM service on llmFn (the ephemeral
-// summarizer pool). Only TurnRunner holds an invocation open across a turn, so it alone takes
+// thread and dispatch coordinators, the voice session, TurnRunner and the LLM service on llmFn
+// (the ephemeral summarizer pool). Only TurnRunner holds an invocation open across a turn, so it alone takes
 // queue.TurnHoldTimeout; every other service keeps 1h.
 func eriRestateDefinitions(pool *queue.WorkerPool, agentName string, llmFn runner.LLMFunc) []restate.ServiceDefinition {
 	hour := []restate.ServiceDefinitionOption{restate.WithInactivityTimeout(time.Hour), restate.WithAbortTimeout(time.Hour)}
 	store := pool.Store()
+	var approvalStore approvals.Store
+	if sqlProvider, ok := store.(interface{ SQLDB() *sql.DB }); ok && sqlProvider.SQLDB() != nil {
+		approvalStore = approvals.NewSQLStore(sqlProvider.SQLDB())
+	}
+	execCfg := approvals.ExecutorConfig{
+		AgentName: agentName,
+	}
+	if pool != nil {
+		execCfg.AppConfig = pool.AppConfig()
+		execCfg.DiscordSession = pool.DiscordSession
+	}
 	return []restate.ServiceDefinition{
 		restate.Reflect(queue.NewThreadCoordinator(store, pool, agentName), hour...),
 		restate.Reflect(queue.NewDispatchCoordinator(store, agentName), hour...),
 		restate.Reflect(queue.NewVoiceSessionObject(pool, agentName), hour...),
-		restate.Reflect(queue.NewDispatchCancelRouter(store, agentName), hour...),
 		queue.ReflectTurnRunner(queue.NewTurnRunnerService(pool, agentName)),
 		restate.Reflect(llmcall.NewService(llmFn, agentName), hour...),
+		restate.Reflect(approvals.NewApprovalObject(approvalStore, agentName), hour...),
+		restate.Reflect(approvals.NewApprovalExecutor(execCfg), hour...),
 	}
 }
 
@@ -558,9 +577,14 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 	activeTurns := runner.NewActiveTurnRegistry()
 	mcpRoutes := env.NewMCPProxyRoutes(cfg.HealthPort)
 
+	eriURL := strings.TrimSpace(os.Getenv("ERI_URL"))
+	if eriURL == "" {
+		eriURL = "http://eri.aerial"
+	}
+
 	provisioner, pErr := env.NewFromConfig(appCfg)
 	if pErr == nil && provisioner != nil {
-		provisioner.WithMCPProxy(mcpRoutes)
+		provisioner.WithMCPProxy(mcpRoutes).WithApprovalsURL(eriURL)
 		if err := provisioner.Sync(ctx, appCfg); err != nil {
 			log.Printf("[eri-restate] Warning: env sync error: %v", err)
 		}

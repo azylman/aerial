@@ -91,9 +91,6 @@ type Config struct {
 func LoadConfig(getenv func(string) string) (Config, error) {
 	restatePort := strings.TrimSpace(getenv("RESTATE_PORT"))
 	if restatePort == "" {
-		restatePort = strings.TrimSpace(getenv("PORT"))
-	}
-	if restatePort == "" {
 		restatePort = "9080"
 	}
 
@@ -117,7 +114,6 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	natsURL := strings.TrimSpace(strutil.FirstNonEmpty(getenv("NATS_URL"), "nats://nats.aerial:4222"))
 	ghToken := strings.TrimSpace(strutil.FirstNonEmpty(getenv("GITHUB_TOKEN"), getenv("GITHUB_PAT")))
 	discordToken := strings.TrimSpace(getenv("DISCORD_TOKEN"))
-	shareRoot := strings.TrimSpace(strutil.FirstNonEmpty(getenv("SHARE_ROOT"), executor.DefaultShareRoot))
 	agentName := strings.TrimSpace(strutil.FirstNonEmpty(getenv("AGENT_NAME"), "aerial"))
 	configPath := strings.TrimSpace(strutil.FirstNonEmpty(getenv("CONFIG_PATH"), DefaultConfigPath))
 
@@ -133,7 +129,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		GitHubAppPrivateKey: strings.TrimSpace(getenv("GITHUB_APP_PRIVATE_KEY")),
 		ServiceConfigPath:   DefaultServiceConfigPath,
 		DiscordToken:        discordToken,
-		ShareRoot:           shareRoot,
+		ShareRoot:           executor.DefaultShareRoot,
 		AgentName:           agentName,
 		ConfigPath:          configPath,
 		KubeAPIServer:       prstate.InClusterAPIServer(getenv("KUBERNETES_SERVICE_HOST"), getenv("KUBERNETES_SERVICE_PORT")),
@@ -275,7 +271,7 @@ func RunApp(ctx context.Context, cfg Config) error {
 
 	// Internal clients propagate traceparent; GitHub calls record spans without leaking headers.
 	var widgetDeliverer ericlient.StatusWidgetDeliverer
-	if deliverer, dErr := newDiscordWidgetDelivererFn(cfg.AgentName, cfg.DiscordToken, cfg.GitHubOwner, cfg.Environ, cfg.ConfigPath); dErr != nil {
+	if deliverer, dErr := newDiscordWidgetDelivererFn(cfg.AgentName, cfg.DiscordToken, cfg.Environ, cfg.ConfigPath); dErr != nil {
 		log.Printf("[vanadis-restate] warning: failed to construct discord widget deliverer: %v", dErr)
 	} else {
 		widgetDeliverer = deliverer

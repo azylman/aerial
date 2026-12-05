@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/tracing"
+	"github.com/azylman/aerial/services/eri/pkg/approvals"
 	"github.com/azylman/aerial/services/eri/pkg/llmcall"
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
 	"github.com/azylman/aerial/services/eri/pkg/queue"
@@ -233,13 +235,47 @@ func requestOptions(idempotencyKey ...string) []ingress.RequestOption {
 	return nil
 }
 
+// ErrApprovalConflict is returned when an ApprovalObject transition fails with HTTP 412.
+var ErrApprovalConflict = errors.New("approval state conflict")
+
+// ActorStatusError preserves the HTTP status code and message returned by a Restate actor.
+type ActorStatusError struct {
+	StatusCode int
+	Message    string
+	Err        error
+}
+
+// Error implements error.
+func (e *ActorStatusError) Error() string {
+	return fmt.Sprintf("restate returned status %d: %s", e.StatusCode, e.Message)
+}
+
+// Unwrap returns the underlying ingress error.
+func (e *ActorStatusError) Unwrap() error {
+	return e.Err
+}
+
+// HTTPStatusCode returns the HTTP status code returned by Restate.
+func (e *ActorStatusError) HTTPStatusCode() int {
+	return e.StatusCode
+}
+
+// Is matches ErrApprovalConflict when StatusCode is 412 Precondition Failed.
+func (e *ActorStatusError) Is(target error) bool {
+	return target == ErrApprovalConflict && e.StatusCode == http.StatusPreconditionFailed
+}
+
 func formatActorError(err error) error {
 	if ie, ok := errors.AsType[ingress.Error](err); ok {
 		msg := ie.Message()
 		if msg == "" {
 			msg = ie.Error()
 		}
-		return oops.In(errDomain).Errorf("restate returned status %d: %s", int(ie.Code()), msg)
+		return oops.In(errDomain).Wrap(&ActorStatusError{
+			StatusCode: int(ie.Code()),
+			Message:    msg,
+			Err:        ie,
+		})
 	}
 	if _, ok := errors.AsType[*json.SyntaxError](err); ok {
 		return oops.In(errDomain).Wrapf(err, "unmarshal response")
@@ -278,13 +314,6 @@ func (c *RestateIngressClient) CancelThreadTurn(ctx context.Context, threadID st
 	)
 }
 
-// EnqueueDispatch enqueues a dispatch request into DispatchSession via Restate Ingress.
-func (c *RestateIngressClient) EnqueueDispatch(ctx context.Context, sessionKey string, req eriwire.BrainDispatchRequest, idempotencyKey ...string) (eriwire.DispatchEnqueueResponse, error) {
-	return callObject[eriwire.BrainDispatchRequest, eriwire.DispatchEnqueueResponse](
-		ctx, c, eriwire.DispatchSessionServiceName(c.agentName), sessionKey, "Enqueue", req, idempotencyKey...,
-	)
-}
-
 // AskVoice executes a synchronous voice turn via Restate Ingress.
 func (c *RestateIngressClient) AskVoice(ctx context.Context, deviceKey string, req queue.VoiceSessionRequest) (queue.VoiceSessionResult, error) {
 	return callObject[queue.VoiceSessionRequest, queue.VoiceSessionResult](
@@ -292,17 +321,23 @@ func (c *RestateIngressClient) AskVoice(ctx context.Context, deviceKey string, r
 	)
 }
 
-// CancelDispatchImmediate delivers cancellation to the unkeyed SessionManager service to preempt running dispatches without key queuing.
-func (c *RestateIngressClient) CancelDispatchImmediate(ctx context.Context, req queue.CancelDispatchControlRequest) (queue.CancelDispatchResponse, error) {
-	if c == nil || c.ingress == nil {
-		return queue.CancelDispatchResponse{}, oops.In(errDomain).New("restate ingress client is nil")
-	}
-	svcName := url.PathEscape(eriwire.SessionManagerServiceName(c.agentName))
-	resp, err := ingress.Service[queue.CancelDispatchControlRequest, queue.CancelDispatchResponse](
-		c.ingress, svcName, "CancelDispatch",
-	).Request(ctx, req)
-	if err != nil {
-		return queue.CancelDispatchResponse{}, formatActorError(err)
-	}
-	return resp, nil
+// StageApproval stages a new approval in ApprovalObject/<approvalID> via Restate Ingress.
+func (c *RestateIngressClient) StageApproval(ctx context.Context, approvalID string, req approvals.StageRequest, idempotencyKey ...string) (approvals.Approval, error) {
+	return callObject[approvals.StageRequest, approvals.Approval](
+		ctx, c, approvals.ApprovalObjectName(c.agentName), approvalID, "Stage", req, idempotencyKey...,
+	)
+}
+
+// ChooseApproval records an admin's button choice on ApprovalObject/<approvalID> via Restate Ingress.
+func (c *RestateIngressClient) ChooseApproval(ctx context.Context, approvalID string, req approvals.ChooseRequest, idempotencyKey ...string) (approvals.Approval, error) {
+	return callObject[approvals.ChooseRequest, approvals.Approval](
+		ctx, c, approvals.ApprovalObjectName(c.agentName), approvalID, "Choose", req, idempotencyKey...,
+	)
+}
+
+// CancelApproval cancels a pending approval in ApprovalObject/<approvalID> via Restate Ingress.
+func (c *RestateIngressClient) CancelApproval(ctx context.Context, approvalID string, req approvals.CancelRequest, idempotencyKey ...string) (approvals.Approval, error) {
+	return callObject[approvals.CancelRequest, approvals.Approval](
+		ctx, c, approvals.ApprovalObjectName(c.agentName), approvalID, "Cancel", req, idempotencyKey...,
+	)
 }

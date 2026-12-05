@@ -312,6 +312,13 @@ func TestAcquireThreadSummaryLockExclusion(t *testing.T) {
 	defer cancel()
 	_, waitErr := store.AcquireThreadSummaryLock(waitCtx, "thread-1")
 	require.ErrorContains(t, waitErr, "acquire summary lock", "contended AcquireThreadSummaryLock()")
+	// The client gave up at its deadline, but the server backend may still be
+	// queued on the lock until the async cancel lands; it would grab thread-1
+	// on release and make the count below race. Terminate it and wait (up to
+	// 5 s) for it to exit before releasing.
+	_, killErr := store.db.ExecContext(ctx,
+		`SELECT pg_terminate_backend(pid, 5000) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`)
+	require.NoError(t, killErr, "terminate abandoned lock waiter")
 	other, err := store.AcquireThreadSummaryLock(ctx, "thread-2")
 	require.NoError(t, err, "other thread AcquireThreadSummaryLock()")
 	other()

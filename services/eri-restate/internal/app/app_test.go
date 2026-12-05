@@ -86,7 +86,7 @@ func TestNewEriRestateServer(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	assert.Equal(t, http.StatusOK, rec.Code)
-	for _, svc := range []string{`"ThreadSession"`, `"DispatchSession"`, `"VoiceSession"`, `"SessionManager"`, `"TurnRunner"`, `"LLM"`} {
+	for _, svc := range []string{`"ThreadSession"`, `"DispatchSession"`, `"VoiceSession"`, `"TurnRunner"`, `"LLM"`, `"ApprovalObject"`, `"ApprovalExecutor"`} {
 		assert.Contains(t, rec.Body.String(), svc)
 	}
 }
@@ -125,9 +125,14 @@ func TestEriRestateDefinitions(t *testing.T) {
 				"ClearPending": "EXCLUSIVE", "Status": "SHARED", "DrainPending": "EXCLUSIVE",
 			},
 			"VoiceSession" + suffix + " VIRTUAL_OBJECT": {"Ask": "EXCLUSIVE"},
-			"SessionManager" + suffix + " SERVICE":      {"CancelDispatch": "-"},
 			"TurnRunner" + suffix + " SERVICE":          {"RunBurst": "-", "RunDispatch": "-"},
 			"LLM" + suffix + " SERVICE":                 {"Complete": "-"},
+			"ApprovalObject" + suffix + " VIRTUAL_OBJECT": {
+				"Stage": "EXCLUSIVE", "OnCardPosted": "EXCLUSIVE", "Choose": "EXCLUSIVE",
+				"Cancel": "EXCLUSIVE", "Expire": "EXCLUSIVE", "OnExecutionOutcome": "EXCLUSIVE",
+				"Get": "SHARED",
+			},
+			"ApprovalExecutor" + suffix + " SERVICE": {"Execute": "-", "SyncCard": "-"},
 		}
 	}
 
@@ -203,12 +208,13 @@ func TestDiscoveryManifestTimeoutsAndH2C(t *testing.T) {
 	wantHourMs := time.Hour.Milliseconds()
 
 	wantTimeouts := map[string]timeouts{
-		"ThreadSession":   {inactivity: wantHourMs, abort: wantHourMs},
-		"DispatchSession": {inactivity: wantHourMs, abort: wantHourMs},
-		"VoiceSession":    {inactivity: wantHourMs, abort: wantHourMs},
-		"SessionManager":  {inactivity: wantHourMs, abort: wantHourMs},
-		"TurnRunner":      {inactivity: wantTurnHoldMs, abort: wantTurnHoldMs},
-		"LLM":             {inactivity: wantHourMs, abort: wantHourMs},
+		"ThreadSession":    {inactivity: wantHourMs, abort: wantHourMs},
+		"DispatchSession":  {inactivity: wantHourMs, abort: wantHourMs},
+		"VoiceSession":     {inactivity: wantHourMs, abort: wantHourMs},
+		"TurnRunner":       {inactivity: wantTurnHoldMs, abort: wantTurnHoldMs},
+		"LLM":              {inactivity: wantHourMs, abort: wantHourMs},
+		"ApprovalObject":   {inactivity: wantHourMs, abort: wantHourMs},
+		"ApprovalExecutor": {inactivity: wantHourMs, abort: wantHourMs},
 	}
 	assert.Equal(t, wantTimeouts, got)
 }
@@ -219,10 +225,14 @@ type configEnvCase struct {
 	wantRestatePort string
 	wantHealthPort  string
 	wantAgentName   string
+	wantPostgresURL string
 }
 
 func runConfigEnvCase(t *testing.T, tc configEnvCase) {
 	t.Helper()
+	for _, k := range []string{"POSTGRES_URL", "DATABASE_URL", "POSTGRES_HOST", "POSTGRES_PASSWORD", "POSTGRES_DB"} {
+		t.Setenv(k, "")
+	}
 	for k, v := range tc.env {
 		t.Setenv(k, v)
 	}
@@ -231,6 +241,7 @@ func runConfigEnvCase(t *testing.T, tc configEnvCase) {
 	assert.Equal(t, tc.wantRestatePort, cfg.RestatePort)
 	assert.Equal(t, tc.wantHealthPort, cfg.HealthPort)
 	assert.Equal(t, tc.wantAgentName, cfg.AgentName)
+	assert.Equal(t, tc.wantPostgresURL, cfg.PostgresURL)
 }
 
 func TestLoadConfigFromEnv(t *testing.T) {
@@ -243,9 +254,9 @@ func TestLoadConfigFromEnv(t *testing.T) {
 			wantAgentName:   "aerial",
 		},
 		{
-			name:            "PORT fallback for restate port",
-			env:             map[string]string{"RESTATE_PORT": "", "PORT": "9081", "HEALTH_PORT": "4029", "AGENT_NAME": "agent-alpha"},
-			wantRestatePort: "9081",
+			name:            "PORT never selects the restate port",
+			env:             map[string]string{"RESTATE_PORT": "", "PORT": "4028", "HEALTH_PORT": "4029", "AGENT_NAME": "agent-alpha"},
+			wantRestatePort: "9080",
 			wantHealthPort:  "4029",
 			wantAgentName:   "agent-alpha",
 		},
@@ -256,6 +267,21 @@ func TestLoadConfigFromEnv(t *testing.T) {
 			wantHealthPort:  "4030",
 			wantAgentName:   "agent-beta",
 		},
+		{
+			name:            "DATABASE_URL alone is ignored",
+			env:             map[string]string{"RESTATE_PORT": "", "PORT": "", "HEALTH_PORT": "", "AGENT_NAME": "", "DATABASE_URL": "postgres://app:secret@db:5432/olddb"},
+			wantRestatePort: "9080",
+			wantHealthPort:  "4028",
+			wantAgentName:   "aerial",
+		},
+		{
+			name:            "POSTGRES_URL wins over DATABASE_URL",
+			env:             map[string]string{"RESTATE_PORT": "", "PORT": "", "HEALTH_PORT": "", "AGENT_NAME": "", "POSTGRES_URL": "postgres://pg:pw@pghost:5432/aerial", "DATABASE_URL": "postgres://app:secret@db:5432/olddb"},
+			wantRestatePort: "9080",
+			wantHealthPort:  "4028",
+			wantAgentName:   "aerial",
+			wantPostgresURL: "postgres://pg:pw@pghost:5432/aerial",
+		},
 	}
 
 	for _, tc := range tests {
@@ -265,8 +291,8 @@ func TestLoadConfigFromEnv(t *testing.T) {
 	}
 
 	t.Run("postgres host without password fails fast", func(t *testing.T) {
-		t.Setenv("DATABASE_URL", "")
 		t.Setenv("POSTGRES_URL", "")
+		t.Setenv("DATABASE_URL", "postgres://app:secret@db:5432/olddb")
 		t.Setenv("POSTGRES_HOST", "postgres")
 		t.Setenv("POSTGRES_PASSWORD", "")
 		_, err := LoadConfigFromEnv()
@@ -874,18 +900,16 @@ func TestInitializeAgentPools_VoiceConfiguration(t *testing.T) {
 		prewarmedTargets []string
 		wantEngine       string
 		wantModel        string
-		wantTargets      []string
 	}{
 		{
 			name:             "explicit voice model, engine, and targets",
 			engine:           "agy",
-			voiceEngine:      "gemini_api",
+			voiceEngine:      "codex",
 			voiceModel:       "gemini-3.8-flash-voice",
 			lowEffortModel:   "gemini-3.8-flash-low",
 			prewarmedTargets: []string{"kiosk-kitchen", "galaxy-watch7"},
-			wantEngine:       "gemini_api",
+			wantEngine:       "codex",
 			wantModel:        "gemini-3.8-flash-voice",
-			wantTargets:      []string{"kiosk-kitchen", "galaxy-watch7"},
 		},
 		{
 			name:             "fallback to low effort model and default agy engine when unspecified",
@@ -896,7 +920,6 @@ func TestInitializeAgentPools_VoiceConfiguration(t *testing.T) {
 			prewarmedTargets: []string{"kiosk-bedroom"},
 			wantEngine:       "agy",
 			wantModel:        "gemini-3.8-flash-low",
-			wantTargets:      []string{"kiosk-bedroom"},
 		},
 		{
 			name:             "global engine claude without voice engine inherits claude in pool and spawned daemon config",
@@ -907,7 +930,6 @@ func TestInitializeAgentPools_VoiceConfiguration(t *testing.T) {
 			prewarmedTargets: []string{"kiosk-living"},
 			wantEngine:       "claude",
 			wantModel:        "claude-haiku-voice",
-			wantTargets:      []string{"kiosk-living"},
 		},
 	}
 
@@ -944,7 +966,6 @@ func TestInitializeAgentPools_VoiceConfiguration(t *testing.T) {
 
 			assert.Equal(t, tc.wantModel, underlying.Model())
 			assert.Equal(t, tc.wantEngine, underlying.Engine())
-			assert.Equal(t, tc.wantTargets, underlying.PrewarmedTargets())
 
 			target := "target-test"
 			if len(tc.prewarmedTargets) > 0 {

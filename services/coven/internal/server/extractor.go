@@ -24,7 +24,6 @@ import (
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/tracing"
-	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
 
@@ -118,20 +117,6 @@ Requirements:
 6. If no durable facts are present in the conversation, return {"facts": []}.
 7. Do NOT include markdown text formatting outside the JSON block.
 `
-
-// ExtractThreadFacts extracts and reconciles facts for a single conversation thread.
-// It returns any error directly to allow JetStream retries.
-func ExtractThreadFacts(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc, threadID string, agent ...string) error {
-	trimmed := strings.TrimSpace(threadID)
-	if s == nil || llmFunc == nil || trimmed == "" {
-		return oops.In(errDomain).New("extract thread facts: invalid arguments (nil s, nil llmFunc, or empty threadID)")
-	}
-	targetAgent := ""
-	if len(agent) > 0 {
-		targetAgent = strings.TrimSpace(agent[0])
-	}
-	return processThreadFacts(ctx, s, client, llmFunc, trimmed, targetAgent)
-}
 
 var (
 	durableDirectiveRegex    = regexp.MustCompile(`(?i)\b(always|never|strictly|must|invariant|prefers|allergic)\b`)
@@ -564,25 +549,6 @@ func validateExtractAnswer(resp string) extractAnswer {
 	return extractAnswer{Payload: *payload}
 }
 
-// applyExtractedPayload writes one validated extraction answer and advances the watermark.
-func applyExtractedPayload(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc, threadID, agent string, payload ExtractedFactsPayload, maxRowID int64) error {
-	if err := reinforceExtractedFactIDs(ctx, s, payload.ReinforcedIDs); err != nil {
-		return err
-	}
-	for _, item := range firstFactCandidates(payload.Facts) {
-		if err := reconcileCandidateFact(ctx, s, client, llmFunc, item, agent); err != nil {
-			return err
-		}
-	}
-	if err := stageProceduralCandidates(ctx, s, client, threadID, payload.ProceduralCandidates, agent); err != nil {
-		return oops.In(errDomain).Wrapf(err, "failed to stage procedural candidates")
-	}
-	if err := s.UpdateConversationFactWatermark(ctx, threadID, maxRowID, agent); err != nil {
-		return oops.In(errDomain).Wrapf(err, "failed to update conversation fact watermark")
-	}
-	return nil
-}
-
 // firstFactCandidates caps one answer's fact candidates at five.
 func firstFactCandidates(items []ExtractedFactItem) []ExtractedFactItem {
 	if len(items) > 5 {
@@ -603,66 +569,6 @@ func fetchUnextractedTurnsWithRetry(ctx context.Context, s store.Store, threadID
 		return nil, 0, oops.In(errDomain).With("thread_id", threadID).Wrapf(err, "failed to get unextracted turns for thread %s", threadID)
 	}
 	return turns, batchSize, nil
-}
-
-// processThreadFacts extracts a thread in process (MCP tool and no-Restate fallback). It shares
-// batch loading, the LLM call and the writes with CovenThread but returns a rejected answer as
-// an error to its caller instead of tracking attempts.
-func processThreadFacts(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc, threadID string, agent ...string) error {
-	if s == nil {
-		return oops.In(errDomain).Errorf("database is nil")
-	}
-	trimmed := strings.TrimSpace(threadID)
-	if trimmed == "" {
-		return oops.In(errDomain).Errorf("threadID cannot be empty")
-	}
-
-	targetAgent := ""
-	if len(agent) > 0 {
-		targetAgent = strings.TrimSpace(agent[0])
-	}
-	ctx, span := startExtractSpan(ctx, targetAgent)
-	defer span.End()
-
-	batchSize := config.DefaultExtractMaxSteps
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		batch, err := loadExtractBatch(ctx, s, trimmed, targetAgent, batchSize)
-		if err != nil {
-			return err
-		}
-		switch {
-		case batch.Halve > 0:
-			batchSize = batch.Halve
-			continue
-		case batch.Skipped:
-			batchSize = config.DefaultExtractMaxSteps
-			continue
-		case !batch.Ready:
-			return nil
-		}
-		span.SetAttributes(attribute.Int("aerial.coven.batch_size", batch.Turns))
-
-		keyCtx := withLLMKey(ctx, extractLLMKey(targetAgent, trimmed, batch.Watermark, 0))
-		ans, err := callExtractLLM(keyCtx, llmFunc, batch.Prompt)
-		if err == nil && ans.Rejected != "" {
-			err = oops.In(errDomain).Errorf("failed to parse extracted facts JSON: %s", ans.Rejected)
-		}
-		if err == nil {
-			err = applyExtractedPayload(keyCtx, s, client, llmFunc, trimmed, targetAgent, ans.Payload, batch.MaxRowID)
-		}
-		if err != nil {
-			if errors.Is(err, context.DeadlineExceeded) && batch.Turns > 1 {
-				batchSize = max(1, batch.Turns/2)
-				slog.WarnContext(ctx, "[Memory] extraction timed out, halving batch size", "thread_id", trimmed, "new_batch_size", batchSize)
-				continue
-			}
-			return err
-		}
-		batchSize = config.DefaultExtractMaxSteps
-	}
 }
 
 // startExtractSpan starts the coven.extract root span. Coalesced extraction can cover many

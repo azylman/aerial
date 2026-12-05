@@ -65,7 +65,8 @@ func getFreePort(t *testing.T) string {
 }
 
 func TestRunApp(t *testing.T) {
-	local := config.Config{Port: "0", NATSURL: "nats://localhost:4222"}
+	const restateURL = "http://restate-test:8080"
+	local := config.Config{Port: "0", NATSURL: "nats://localhost:4222", RestateIngressURL: restateURL}
 	tests := []struct {
 		name          string
 		cfg           config.Config
@@ -76,9 +77,10 @@ func TestRunApp(t *testing.T) {
 		failServe     bool
 		wantErrMsg    string
 	}{
-		{name: "default bus rejects empty url", cfg: config.Config{Port: "0"}, useDefaultBus: true, wantErrMsg: "nats_url is required"},
-		{name: "default bus rejects bad url", cfg: config.Config{Port: "0", NATSURL: "://"}, useDefaultBus: true, wantErrMsg: "connect to nats"},
-		{name: "invalid health port causes listen error", cfg: config.Config{Port: "invalid-port"}, wantErrMsg: "listening on health port"},
+		{name: "missing restate ingress url fails startup", cfg: config.Config{Port: "0", NATSURL: "nats://localhost:4222"}, wantErrMsg: "restate ingress URL is required"},
+		{name: "default bus rejects empty url", cfg: config.Config{Port: "0", RestateIngressURL: restateURL}, useDefaultBus: true, wantErrMsg: "nats_url is required"},
+		{name: "default bus rejects bad url", cfg: config.Config{Port: "0", NATSURL: "://", RestateIngressURL: restateURL}, useDefaultBus: true, wantErrMsg: "connect to nats"},
+		{name: "invalid health port causes listen error", cfg: config.Config{Port: "invalid-port", RestateIngressURL: restateURL}, wantErrMsg: "listening on health port"},
 		{name: "connect to nats failure", cfg: local, connectErr: errors.New("cannot connect"), wantErrMsg: "connect to nats"},
 		{name: "start consumers failure", cfg: local, bus: &pubsubtest.FaultBus{EnsureErr: errors.New("streams")}, wantErrMsg: "start consumers"},
 		{name: "clean shutdown on cancel", cfg: local, cancelEarly: true},
@@ -110,7 +112,7 @@ func TestRunApp(t *testing.T) {
 					if bus == nil {
 						bus = &pubsubtest.FaultBus{}
 					}
-					bus.Bus = pubsub.NewMemoryBus()
+					bus.Bus = pubsubtest.NewMemoryBus()
 					return bus, nil
 				}
 			}

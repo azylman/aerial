@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bwmarrin/discordgo"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/trace"
@@ -34,7 +33,6 @@ import (
 	"github.com/azylman/aerial/services/synapse/internal/flux"
 	"github.com/azylman/aerial/services/synapse/internal/metrics"
 	"github.com/azylman/aerial/services/synapse/internal/model"
-	"github.com/azylman/aerial/services/synapse/internal/restateclient"
 )
 
 var (
@@ -139,7 +137,6 @@ type RouterServer struct {
 	githubClient             *http.Client
 	bus                      pubsub.Bus
 	dispatcher               OutboundDispatcher
-	onProcessed              func(event, delivery string)
 	queueStats               ConsumerStatsQuerier
 	gatewayLatencyFn         func() time.Duration
 	gitHistory               flux.GitHistoryCache
@@ -242,12 +239,6 @@ func (s *RouterServer) isKnownBot(botID string) bool {
 	if cfg == nil {
 		return false
 	}
-	if cfg.BotID == "" && len(cfg.Bots) == 0 {
-		return true
-	}
-	if cfg.BotID != "" && strings.EqualFold(strings.TrimSpace(cfg.BotID), botID) {
-		return true
-	}
 	for b := range cfg.Bots {
 		if strings.EqualFold(b, botID) {
 			return true
@@ -288,18 +279,11 @@ func (s *RouterServer) ProcessDiscordInteraction(ctx context.Context, args Disco
 	if s.dispatcher == nil {
 		return oops.In(errDomain).New("dispatcher not configured on server")
 	}
-	if args.Agent != "" {
-		if ad, ok := s.dispatcher.(interface {
-			DispatchDiscordInteractionForAgent(ctx context.Context, agent string, interaction *discordgo.Interaction) error
-		}); ok {
-			return ad.DispatchDiscordInteractionForAgent(ctx, args.Agent, args.Interaction)
-		}
-	}
-	return s.dispatcher.DispatchDiscordInteraction(ctx, args.Interaction)
+	return s.dispatcher.DispatchDiscordInteractionForAgent(ctx, args.Agent, args.Interaction)
 }
 
 // startDiscordGateway delegates gateway startup to the internal discord subpackage.
-func startDiscordGateway(ctx context.Context, server *RouterServer, _ ...string) (func(), error) {
+func startDiscordGateway(ctx context.Context, server *RouterServer) (func(), error) {
 	return discord.StartDiscordGateway(ctx, server)
 }
 
@@ -334,13 +318,10 @@ func (s *RouterServer) Routes() http.Handler {
 	mux.Handle("POST /internal/pr/retry-readiness", tracedIngress(s.handleRetryPRReadiness))
 	mux.Handle("POST /api/webhooks/github", tracedIngress(s.handleGitHubWebhook))
 	mux.Handle("POST /webhooks/github", tracedIngress(s.handleGitHubWebhook))
-	mux.Handle("POST /api/webhooks/flux", tracedIngress(s.handleFluxWebhook))
 	mux.Handle("POST /webhooks/flux", tracedIngress(s.handleFluxWebhook))
 	mux.Handle("POST /api/webhooks/events", tracedIngress(s.handleEventsWebhook))
 	mux.Handle("POST /webhooks/events", tracedIngress(s.handleEventsWebhook))
 	mux.Handle("POST /api/v2/alerts", tracedIngress(s.handleAlertsWebhook))
-	mux.Handle("POST /api/webhooks/alerts", tracedIngress(s.handleAlertsWebhook))
-	mux.Handle("POST /webhooks/alerts", tracedIngress(s.handleAlertsWebhook))
 	coverageFlush := httpkit.HandleCoverageFlush("synapse")
 	mux.HandleFunc("POST /debug/coverage/flush", coverageFlush)
 	mux.HandleFunc("GET /debug/coverage/flush", coverageFlush)
@@ -422,30 +403,15 @@ func (s *RouterServer) enqueueOrProcessDeployEvent(w http.ResponseWriter, r *htt
 	// from PRObject when the job runs; nothing is enriched at accept time.
 	logPrefix := strutil.FirstNonEmpty(originPrefix, "deploy")
 	idempotencyKey := deployEventIdempotencyKey(evt, originPrefix)
-	if s.bus != nil {
-		if err := s.publishJetStreamJob(r.Context(), DeployWebhookArgs{IdempotencyKey: idempotencyKey, Event: evt}); err != nil {
-			slog.ErrorContext(r.Context(), "[synapse] failed to publish job to jetstream", "origin", logPrefix, "error", err)
-			httpkit.WriteJSON(w, http.StatusInternalServerError, map[string]string{fieldError: "failed to persist webhook"})
-			return
-		}
-		httpkit.WriteJSON(w, http.StatusAccepted, map[string]any{
-			fieldStatus:  statusAccepted,
-			fieldEvent:   evt.Event,
-			fieldJobName: evt.JobName,
-		})
+	if err := s.publishJetStreamJob(r.Context(), DeployWebhookArgs{IdempotencyKey: idempotencyKey, Event: evt}); err != nil {
+		slog.ErrorContext(r.Context(), "[synapse] failed to publish job to jetstream", "origin", logPrefix, "error", err)
+		httpkit.WriteJSON(w, http.StatusInternalServerError, map[string]string{fieldError: "failed to persist webhook"})
 		return
 	}
-
-	processed, err := s.ProcessDeployEvent(restateclient.WithEventIdentity(r.Context(), eventIdentity("deploy", idempotencyKey)), evt)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "[synapse] error processing event", "origin", logPrefix, "error", err)
-	}
-	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
-		fieldStatus:   statusAccepted,
-		fieldEvent:    processed.Event,
-		fieldJobName:  processed.JobName,
-		fieldPRNumber: processed.PRNumber,
-		fieldTargetID: processed.TargetID,
+	httpkit.WriteJSON(w, http.StatusAccepted, map[string]any{
+		fieldStatus:  statusAccepted,
+		fieldEvent:   evt.Event,
+		fieldJobName: evt.JobName,
 	})
 }
 
@@ -460,9 +426,6 @@ func (s *RouterServer) isValidAlertTarget(targetID string) bool {
 
 // ProcessDeployEvent normalizes one deploy alert and sends it to Restate.
 func (s *RouterServer) ProcessDeployEvent(ctx context.Context, evt DeployEvent) (*DeployEvent, error) {
-	if s.onProcessed != nil {
-		defer s.onProcessed(evt.Event, evt.JobName)
-	}
 	return s.processOwnedDeployEvent(ctx, evt)
 }
 
@@ -534,11 +497,6 @@ func (s *RouterServer) handleEventsWebhook(w http.ResponseWriter, r *http.Reques
 		if details := strings.TrimSpace(req.Details); details != "" {
 			contextHeader += ": " + details
 		}
-	}
-
-	if s == nil || s.bus == nil {
-		httpkit.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{fieldError: "event bus not initialized"})
-		return
 	}
 
 	if err := s.evaluateEventTriggers(r.Context(), source, eventType, targets, contextHeader); err != nil {
@@ -682,7 +640,7 @@ func RunServer(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config], o
 	})))
 	dispatcher := NewDefaultOutboundDispatcher(cfg.BrainURL, nil)
 	dispatcher.SetConfigSource(cfgSrc)
-	dispatcher.SetKubeConfig(cfg.KubeAPIServer, cfg.KubeToken)
+	dispatcher.SetKubeConfig(cfg.KubeAPIServer, "")
 	server.SetDispatcher(dispatcher)
 
 	stopJetStream, err := initSynapseJetStream(ctx, server, cfg.NATSURL)
@@ -695,7 +653,7 @@ func RunServer(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config], o
 	defer stopWatcher()
 
 	// Initialize and launch Discord Gateway consumer
-	stopDiscord, err := startDiscordGateway(ctx, server, cfg.DiscordToken)
+	stopDiscord, err := startDiscordGateway(ctx, server)
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "start discord gateway")
 	}

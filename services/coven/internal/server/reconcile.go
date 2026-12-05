@@ -147,15 +147,6 @@ type reconcilePlan struct {
 	Decision  *ExtractedFactItem `json:"decision,omitempty"`
 }
 
-// reconcileCandidateFact plans and then writes one candidate fact.
-func reconcileCandidateFact(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc, item ExtractedFactItem, agent string) error {
-	plan, err := planCandidateReconcile(ctx, s, client, llmFunc, item, agent)
-	if err != nil {
-		return err
-	}
-	return writeCandidateReconcile(ctx, s, item, plan, agent)
-}
-
 // planCandidateReconcile admits the candidate, embeds it and, for tier-3 neighbors, asks the
 // LLM for a decision. It writes nothing, so the LLM call never holds a transaction or lock.
 func planCandidateReconcile(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc, item ExtractedFactItem, agent string) (reconcilePlan, error) {

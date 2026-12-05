@@ -78,6 +78,15 @@ type PRState struct {
 	// reordered older one.
 	RolloutIndexed  bool
 	RolloutIndexSeq uint64
+
+	// AutoMergeArmed records that auto-merge has already been enabled (or
+	// observed enabled) on this PR so a deliberate disable or draft hold is
+	// not re-armed on later synchronize or ready_for_review events.
+	AutoMergeArmed bool
+
+	// AutoMergeStallCheckSeq debounces delayed auto-merge stall checks so
+	// only the latest qualifying check/approval/arming timer hits GitHub.
+	AutoMergeStallCheckSeq uint64
 }
 
 // NewPRState returns an empty PR state for repo#prNumber.
@@ -283,32 +292,6 @@ func (s *PRState) HasActiveFailedCheckRuns(headSHA string) bool {
 	return s.Checks.RoboRevActiveFailed || len(s.Checks.ActiveFailed) > 0
 }
 
-// HasActiveRoboRevFailure reports whether a roborev failure is active.
-func (s *PRState) HasActiveRoboRevFailure(headSHA string) bool {
-	normHeadSHA := strings.TrimSpace(headSHA)
-	if s == nil || s.PRNumber <= 0 || normHeadSHA == "" || prwire.IsZeroSHA(normHeadSHA) {
-		return false
-	}
-	if !strings.EqualFold(s.Checks.HeadSHA, normHeadSHA) {
-		return false
-	}
-	return s.Checks.RoboRevActiveFailed
-}
-
-// HasActiveCheckRun reports whether checkName is an active failure for headSHA.
-func (s *PRState) HasActiveCheckRun(headSHA, checkName string) bool {
-	if prwire.CanonicalFailedCheckKey(checkName) == "" {
-		return false
-	}
-	if s == nil || !strings.EqualFold(s.Checks.HeadSHA, strings.TrimSpace(headSHA)) {
-		return false
-	}
-	if prwire.IsRoboRevCheck(checkName) {
-		return s.Checks.RoboRevActiveFailed
-	}
-	return s.Checks.ActiveFailed[prwire.CanonicalFailedCheckKey(checkName)]
-}
-
 // WouldRecoverCIFromCheck reports whether passing checkName on headSHA clears
 // all remaining active failures for headSHA so the PR transitions from
 // CI-failed to recovered. It is a pure read and mutates nothing.
@@ -331,19 +314,6 @@ func (s *PRState) WouldRecoverCIFromCheck(headSHA, checkName string) bool {
 		return false
 	}
 	return len(s.Checks.ActiveFailed) == 1 && s.Checks.ActiveFailed[normCheck]
-}
-
-// HasEverFailedCheckRun reports whether checkName ever failed on headSHA.
-func (s *PRState) HasEverFailedCheckRun(headSHA, checkName string) bool {
-	normHeadSHA := strings.TrimSpace(headSHA)
-	normCheck := prwire.CanonicalFailedCheckKey(checkName)
-	if s == nil || s.PRNumber <= 0 || normHeadSHA == "" || prwire.IsZeroSHA(normHeadSHA) || normCheck == "" {
-		return false
-	}
-	if !strings.EqualFold(s.Checks.HeadSHA, normHeadSHA) {
-		return false
-	}
-	return s.Checks.EverFailed[normCheck]
 }
 
 // MarkConflictPublished records a conflict lifecycle publication for the SHA.
@@ -553,6 +523,24 @@ func (s *PRState) MergeDisposition(ev PREvent) EventDisposition {
 	return DispositionApply
 }
 
+// ReopenDisposition is the guard for a pull_request reopened event: a closed
+// (not merged) PR may reopen even when the webhook carries ReopenEpoch 0 or a
+// new head pushed while closed, while merged PRs stay absorbed and late
+// deliveries of prior heads still drop.
+func (s *PRState) ReopenDisposition(ev PREvent) EventDisposition {
+	if s == nil {
+		return DispositionDropStale
+	}
+	if s.Terminal == TerminalClosed {
+		head := strings.TrimSpace(ev.HeadSHA)
+		if head != "" && !IsMergeOnlyRef(head, ev.MergeSHA) && s.HasPriorHead(head) {
+			return DispositionDropStale
+		}
+		return DispositionApply
+	}
+	return s.ApplyEvent(ev)
+}
+
 // MergeEventHead prepares a merge event's head for a first merge. A real
 // PR head (not a merge-only ref) that differs from the stored head is
 // adopted when it is new, reported by stale=true, or blanked when the PR
@@ -599,7 +587,6 @@ type RepoState struct {
 	FannedOutMainSHA string
 	TouchedPRKeys    []string
 	touchedSet       map[string]bool
-	Tombstones       map[string]uint64
 	// SHAIndex maps a lower-cased head or merge SHA to the PR that most
 	// recently claimed it.
 	SHAIndex map[string]SHAIndexEntry
@@ -647,7 +634,6 @@ func (s *RepoState) MarkRepoEffect(k EffectKey) {
 func NewRepoState(repo string) *RepoState {
 	return &RepoState{
 		Repo:       strings.TrimSpace(repo),
-		Tombstones: make(map[string]uint64),
 		touchedSet: make(map[string]bool),
 	}
 }
@@ -800,30 +786,6 @@ func (s *RepoState) TouchPRKey(prKey string) bool {
 	s.touchedSet[prKey] = true
 	s.TouchedPRKeys = append(s.TouchedPRKeys, prKey)
 	return true
-}
-
-// RecordTombstone scopes a dispatched SHA to its gate generation.
-func (s *RepoState) RecordTombstone(sha string, generation uint64) {
-	if s == nil {
-		return
-	}
-	if s.Tombstones == nil {
-		s.Tombstones = make(map[string]uint64)
-	}
-	s.Tombstones[strings.ToLower(strings.TrimSpace(sha))] = generation
-}
-
-// EvictTombstonesBelowGeneration drops tombstones below minGen. Eviction is
-// by generation, never by count alone.
-func (s *RepoState) EvictTombstonesBelowGeneration(minGen uint64) {
-	if s == nil || s.Tombstones == nil {
-		return
-	}
-	for sha, gen := range s.Tombstones {
-		if gen < minGen {
-			delete(s.Tombstones, sha)
-		}
-	}
 }
 
 // Routing index bounds. Open PRs keep their most recent SHAs; closed PRs
@@ -1183,21 +1145,6 @@ func (s *RepoState) isPriorMergedPR(st, anchorStatus *RepoPRStatus, anchorPR int
 		return st.MergedSeq > 0 && st.MergedSeq < anchorStatus.MergedSeq
 	}
 	return anchorPR == 0 && cleanAnchorSHA != "" && strings.EqualFold(cleanAnchorSHA, s.LatestMainSHA)
-}
-
-// DeployingPRNumbers returns the PRs awaiting rollout completion, ascending.
-func (s *RepoState) DeployingPRNumbers() []int {
-	if s == nil {
-		return nil
-	}
-	var out []int
-	for pr, st := range s.PRs {
-		if st != nil && st.Deploying {
-			out = append(out, pr)
-		}
-	}
-	slices.Sort(out)
-	return out
 }
 
 // PRStatus returns the routing status for one PR.

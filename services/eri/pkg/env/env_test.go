@@ -122,7 +122,7 @@ func assertNilReceiver(t *testing.T) {
 	pNil.SetCodexAuthSourcePath("/ignored")
 
 	assert.NoError(t, pNil.Sync(context.Background(), nil), "expected nil error on Sync with nil receiver")
-	assert.NoError(t, pNil.SyncRules(""), "expected nil error on SyncRules with nil receiver")
+	assert.NoError(t, pNil.SyncRules(), "expected nil error on SyncRules with nil receiver")
 	assert.NoError(t, pNil.SyncMCP(context.Background(), nil), "expected nil error on SyncMCP with nil receiver")
 	assert.NoError(t, pNil.SyncSkills(), "expected nil error on SyncSkills with nil receiver")
 	assert.NoError(t, pNil.SyncSettings("", ""), "expected nil error on SyncSettings with nil receiver")
@@ -320,7 +320,6 @@ func runSyncCase(t *testing.T, tc syncCase) {
 		cfg = newTestConfig(func(c *config.ConfigData) {
 			c.APIKey = "test-key"
 			c.Model = "gemini-2.5-pro"
-			c.SystemPrompt = "Custom instructions"
 			if tc.failCredSources {
 				c.CredentialSources.OAuth = config.CredentialSource{Path: filepath.Join(p.homeDir, "missing-oauth-token")}
 			}

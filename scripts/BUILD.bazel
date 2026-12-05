@@ -1,0 +1,26 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+exports_files(
+    [
+        "aerial-pr.sh",
+        "affected-oci-images.sh",
+        "affected-restate-tests.sh",
+        "atlas-diff.sh",
+        "hooks/hooks.json",
+        "lib/coverage-gate.awk",
+        "lib/coverage-gate_test.sh",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+sh_test(
+    name = "affected_oci_images_test",
+    srcs = ["affected-oci-images_test.sh"],
+    data = ["affected-oci-images.sh"],
+)
+
+sh_test(
+    name = "affected_restate_tests_test",
+    srcs = ["affected-restate-tests_test.sh"],
+    data = ["affected-restate-tests.sh"],
+)

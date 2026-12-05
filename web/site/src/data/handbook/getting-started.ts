@@ -161,7 +161,7 @@ export AERIAL_WAIT_TIMEOUT="15m"`,
           paragraphs: [
             'Execute the quickstart script on your Linux host. The script checks whether each prerequisite exists before installing or creating resources.',
             'The script disables Traefik during k3s installation so NGINX Gateway Fabric owns LAN and edge ingress routing.',
-            'By default, `k8s/core-services.yaml` deploys the slim Google Antigravity image (`ghcr.io/azylman/aerial-eri-restate-agy`, without a Rust toolchain) and `scripts/quickstart.sh` launches `agy` auth. To switch to `claude`, `codex`, or `muse` (or a `-rust` variant for local `cargo` builds), add a Flux `spec.patches` JSON6902 `replace` patch in `aerial-config/k8s/cluster-overrides.yaml` targeting `RestateDeployment/eri-restate` (`/spec/template/spec/containers/0/image` for `eri-restate` and `/spec/template/spec/initContainers/2/image` for `ssh-bootstrap`) so existing env, volumeMounts, and `git-sync` initContainers are preserved, and set matching `engine`, `model`, and `credential_sources` values in `aerial-config/config.yaml`. Existing clusters using `claude`, `codex`, `muse`, or Rust must apply this override before reconciling the slim `agy` base default.',
+            'By default, `k8s/core-services.yaml` deploys the unified `ghcr.io/azylman/aerial-eri-restate` image with the Google Antigravity harness OCI `ImageVolume` (`ghcr.io/azylman/aerial-harness-agy:latest` mounted read-only at `/opt/harness`) and `scripts/quickstart.sh` launches `agy` auth. To switch to `claude`, `codex`, or `muse`, patch the `harness` `ImageVolume` on `RestateDeployment/eri-restate` in `aerial-config/k8s/cluster-overrides.yaml` to reference `ghcr.io/azylman/aerial-harness-<engine>:latest` (and optionally mount `ghcr.io/azylman/aerial-toolchain-rust:latest` at `/opt/rust` for local `cargo` builds), and set matching `engine`, `model`, and `credential_sources` values in `aerial-config/config.yaml`.',
           ],
           steps: [
             'Run the quickstart script command shown below.',
@@ -266,7 +266,7 @@ kubectl get externalsecrets -A`,
           lead: 'Provision credentials for the four supported agent CLI harnesses through Infisical and declare `credential_sources` in `config.yaml`.',
           paragraphs: [
             'Aerial supports four pluggable CLI execution harnesses: Google Antigravity (`agy`), Claude Code (`claude`), OpenAI Codex (`codex`), and Muse Code (`muse`).',
-            'Each `eri-restate` image bakes in only one CLI harness (`ghcr.io/azylman/aerial-eri-restate-{agy,claude,codex,muse}`, plus `-rust` variants for clusters running local `cargo` builds) to keep fresh image pulls lightweight. When changing `engine` in `aerial-config/config.yaml`, ensure `RestateDeployment/eri-restate` in `aerial-config/k8s/cluster-overrides.yaml` uses a JSON6902 `replace` patch on `/spec/template/spec/containers/0/image` (`eri-restate`) and `/spec/template/spec/initContainers/2/image` (`ssh-bootstrap`) pointing to the matching per-harness image.',
+            'All deployments share one unified `ghcr.io/azylman/aerial-eri-restate` image and mount a single composable harness OCI `ImageVolume` (`ghcr.io/azylman/aerial-harness-{agy,claude,codex,muse}:latest` at `/opt/harness`, plus optional `ghcr.io/azylman/aerial-toolchain-rust:latest` at `/opt/rust` for local `cargo` builds) to keep fresh pulls lightweight. When changing `engine` in `aerial-config/config.yaml`, ensure `RestateDeployment/eri-restate` in `aerial-config/k8s/cluster-overrides.yaml` mounts the matching `aerial-harness-<engine>` `ImageVolume`.',
             'External Secrets Operator syncs harness credentials from Infisical into mounted files under `/local`. You must also declare `credential_sources` in `config.yaml` so the execution worker loads each mounted file or marks unused harnesses disabled.',
           ],
           steps: [
@@ -304,7 +304,7 @@ kubectl get externalsecrets -A`,
         {
           categoryId: 'security',
           pageId: 'github-push-proxy',
-          label: 'Loopback GitHub Egress & Git Push Proxy',
+          label: 'GitHub Egress & Git Push Proxy',
           relation: 'explanation',
         },
         {
@@ -357,6 +357,25 @@ kubectl get externalsecrets -A`,
           paragraphs: [
             'Group MCP server definitions under four target categories: `common`, `discord`, `voice`, and `ephemeral`. See Custom MCP Servers & Channel Webhooks for full category scoping and webhook contracts.',
             'Use `server_url` for Streamable HTTP MCP endpoints and `headers` for authorization headers. Use `command` and `args` for local stdio MCP servers.',
+          ],
+        },
+        {
+          id: 'synapse-bots-config',
+          title: 'Synapse Discord Bot Configuration',
+          lead: 'Define every Discord bot under a `bots:` block in `services/synapse/synapse.yaml`.',
+          paragraphs: [
+            'The `synapse` Discord gateway reads `services/synapse/synapse.yaml` from your private configuration repository. The file must set `restate_url` and list at least one bot under `bots:`.',
+            'A missing or empty `bots:` block stops `synapse` at startup with the error `synapse.yaml must define at least one bot under bots:`.',
+            'The `aerial` bot reads its token from `DISCORD_TOKEN`, which the base manifest fills from `DISCORD_BOT_TOKEN`. Any other bot reads `DISCORD_TOKEN_<AGENT>` unless you set `token_env`.',
+          ],
+          codeSnippets: [
+            {
+              language: 'yaml',
+              caption: 'Minimal aerial-config/services/synapse/synapse.yaml',
+              code: `restate_url: http://restate.aerial:8080
+bots:
+  aerial: {}`,
+            },
           ],
         },
         {
@@ -502,15 +521,14 @@ kubectl get pods -A`,
           lead: 'Confirm that pre-tool hooks and `git-sync` protect live checkouts and route edits through scratch clones.',
           paragraphs: [
             'Aerial protects live checkouts in `/share/aerial` and `/share/aerial-config` with compiled pre-tool hook interceptors and continuous `git-sync` reconciliation. Pre-tool hooks block direct edits to live checkouts, and `git-sync` replaces live files from Git.',
-            'The agent runs `./scripts/aerial-pr.sh` inside the execution worker pod through its local GitHub proxy. Set `AERIAL_REPO_URL_OVERRIDE` when initializing a scratch clone for your own GitHub owner.',
+            'The agent runs `./scripts/aerial-pr.sh` inside the execution worker pod. The script clones and pushes through the `egress-proxy` Service (`AERIAL_EGRESS_PROXY_URL`, default `http://egress-proxy.default.svc.cluster.local:4029`). Pass `<GITHUB_OWNER>/<REPO>` to select your own GitHub owner; without an owner, the script reads `github_owner` from `services/vanadis/vanadis.yaml` or the `/share/aerial-config` remote.',
           ],
           codeSnippets: [
             {
               language: 'bash',
-              caption: 'Initialize a scratch clone inside the execution worker pod via the local GitHub proxy',
-              code: `# Run inside the execution worker pod using the in-pod GitHub proxy address
-AERIAL_REPO_URL_OVERRIDE="http://127.0.0.1:<PROXY_PORT>/internal/github-git/<GITHUB_OWNER>/aerial-config.git" \\
-  /share/aerial/scripts/aerial-pr.sh init aerial-config`,
+              caption: 'Initialize a scratch clone inside the execution worker pod through egress-proxy',
+              code: `# Run inside the execution worker pod; the clone goes through egress-proxy on :4029
+/share/aerial/scripts/aerial-pr.sh init <GITHUB_OWNER>/aerial-config`,
             },
           ],
           checkpoint:

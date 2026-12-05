@@ -3,7 +3,7 @@
 All database schema modifications across `aerial` and `aerial-sidecars` use declarative Ariga Atlas migrations executed cluster-wide via a standalone Kubernetes `db-migrate` batch `Job` triggered automatically when migration images update.
 
 ## 1. Declarative Schema Definition (`schema.sql`)
-- Modify the repository's canonical schema file (`services/eri/pkg/db/schema.sql` for `aerial`, `db/schema.sql` for `aerial-sidecars`).
+- Modify the repository's canonical schema file (`services/eri/pkg/db/schema.sql` for `aerial`, `scratch-service/schema.sql` for `aerial-sidecars`).
 - Never hand-write migration SQL files or embed imperative DDL (`ALTER TABLE`, `DROP TABLE`, `CREATE INDEX`) in Go/Python/TypeScript application code or startup bootstrap routines. Imperative DDL in application code is mechanically blocked by `checkNoImperativeDDL` via `bazel run //scripts/code-health` (and `scripts/verify.sh`).
 
 ## 2. Generate Versioned Migration Diff (`scripts/atlas-diff.sh`)

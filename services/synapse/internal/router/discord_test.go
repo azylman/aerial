@@ -88,9 +88,6 @@ func TestProcessDiscordInteraction(t *testing.T) {
 		wantSubstr    string
 	}{
 		{
-			name: "ProcessDiscordInteraction success",
-		},
-		{
 			name:  "ProcessDiscordInteraction with agent success",
 			agent: "agent-alpha",
 		},
@@ -133,21 +130,14 @@ func TestProcessDiscordInteraction(t *testing.T) {
 				return
 			}
 			assert.Len(t, disp.DiscordInteractionCalls(), 1)
-			agentCalls := disp.DiscordInteractionAgentCalls()
-			if tc.agent != "" {
-				if assert.Len(t, agentCalls, 1) {
-					assert.Equal(t, tc.agent, agentCalls[0])
-				}
-			} else {
-				assert.Empty(t, agentCalls, "DiscordInteractionAgentCalls()")
-			}
+			assert.Equal(t, []string{tc.agent}, disp.DiscordInteractionAgentCalls(), "DiscordInteractionAgentCalls()")
 		})
 	}
 }
 
 func TestStartDiscordGatewayWithoutTokenIsNoop(t *testing.T) {
 	t.Parallel()
-	stop, err := startDiscordGateway(context.Background(), newTestRouter(Config{}, nil, nil), "")
+	stop, err := startDiscordGateway(context.Background(), newTestRouter(Config{}, nil, nil))
 	require.NoError(t, err, "startDiscordGateway() err")
 	stop()
 }

@@ -6,7 +6,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -59,9 +58,6 @@ type FailChunkRequest = buildplan.FailChunkRequest
 
 // FailChunkResponse represents the result of failing a chunk.
 type FailChunkResponse = buildplan.FailChunkResponse
-
-// AttachChunkPRResponse represents the result of attaching a PR to a chunk or standalone build.
-type AttachChunkPRResponse = buildplan.AttachChunkPRResponse
 
 func (s *VanadisServer) restateClient() *Client {
 	if s == nil {
@@ -194,8 +190,7 @@ func runServer(ctx context.Context, cfg Config, restateCfg RestateConfig, onRead
 }
 
 // RunApp runs the Vanadis orchestrator application until the context is
-// canceled. It is the only place that resolves Restate config from
-// CONFIG_PATH and its env overrides.
+// canceled. It is the only place that resolves Restate config from env.
 func RunApp(ctx context.Context, cfg Config) error {
-	return runServer(ctx, cfg, LoadRestateConfig(os.Getenv("CONFIG_PATH")), nil)
+	return runServer(ctx, cfg, LoadRestateConfig(), nil)
 }

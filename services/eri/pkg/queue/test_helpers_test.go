@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/eri/pkg/classifier"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -72,7 +73,7 @@ func newMockHaroOneShotBus(t testing.TB) (pubsub.Bus, func(threadID string) []on
 	var mu sync.Mutex
 	var requests []oneShotScheduleRequest
 
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = memBus.Close() })
 
 	ctx := context.Background()

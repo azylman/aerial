@@ -36,7 +36,6 @@ go_library(
         "@com_github_prometheus_client_golang//prometheus:go_default_library",
         "@com_github_restatedev_sdk_go//:go_default_library",
         "@com_github_samber_oops//:go_default_library",
-        "@io_opentelemetry_go_otel_trace//:go_default_library",
     ],
 )
 
@@ -82,7 +81,6 @@ go_test(
         "//services/vanadis-restate/internal/restatetest",
         "//services/vanadis-restate/internal/store",
         "//services/vanadis-restate/internal/widget",
-        "@com_github_bwmarrin_discordgo//:go_default_library",
         "@com_github_jackc_pgx_v5//pgconn:go_default_library",
         "@com_github_jackc_pgx_v5//pgxpool:go_default_library",
         "@com_github_restatedev_sdk_go//:go_default_library",
@@ -90,6 +88,5 @@ go_test(
         "@com_github_stretchr_testify//assert:go_default_library",
         "@com_github_stretchr_testify//mock:go_default_library",
         "@com_github_stretchr_testify//require:go_default_library",
-        "@io_opentelemetry_go_otel_trace//:go_default_library",
     ],
 )

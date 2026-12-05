@@ -85,10 +85,10 @@ channels:
   muse:
     disabled: true
 
-claude_bin: /usr/local/bin/claude
-codex_bin: /usr/local/bin/codex
-agy_bin: /usr/local/bin/agy
-muse_bin: /usr/local/bin/muse`,
+claude_bin: /opt/harness/bin/claude
+codex_bin: /opt/harness/bin/codex
+agy_bin: /opt/harness/bin/agy
+muse_bin: /opt/harness/bin/muse`,
             },
           ],
         },
@@ -158,7 +158,7 @@ muse_bin: /usr/local/bin/muse`,
               language: 'yaml',
               caption: 'Voice pipeline configuration in config.yaml',
               code: `voice:
-  engine: gemini_api
+  engine: agy
   model: gemini-2.5-flash
   prewarmed_targets:
     - kiosk
@@ -362,14 +362,14 @@ description: >-
           lead: 'Execute `rrsi run-round` against a domain manifest, a dedicated baseline directory, and operator-authorized OCI runner images.',
           paragraphs: [
             'A domain manifest (`rrsi.json`) under `domains/<skill>/<domain>/` in `aerial-rrsi-domains` defines the task spec, prompt, seed workspace, critic denylist, and deterministic verifier. You can test a candidate skill across multiple CLI engines in one round.',
-            'Bring-Your-Own-Image support lets `rrsi-evaluator` run trials on any operator-authorized OCI image by injecting `/usr/local/bin/rrsi-trial` into the runner container at `/opt/rrsi/rrsi-trial` via an init container. Effective image precedence is: per-run override (`-runner-image` / `runner_image`) > `--runner-image-<engine>` > `--runner-image` > `--trial-harness-image`. Because the shipped `rrsi-evaluator` manifest sets `--runner-image-<engine>` for `agy`, `claude`, `codex`, and `muse`, changing the default requires updating or removing those per-engine flags.',
+            'Bring-Your-Own-Image support lets `rrsi-evaluator` run trials on the unified `aerial-rrsi-trial` image (paired with per-engine `aerial-harness-<engine>` OCI `ImageVolume` mounts at `/opt/harness`) or any operator-authorized OCI image by injecting `/usr/local/bin/rrsi-trial` into the runner container at `/opt/rrsi/rrsi-trial` via an init container. Effective image precedence is: per-run override (`-runner-image` / `runner_image`) > `--runner-image-<engine>` > `--runner-image` > `--trial-harness-image`.',
             'Per-run overrides are checked against an operator allowlist and rejected unless the image matches `--trial-harness-image`, `--runner-image`, a `--runner-image-<engine>` flag, or an entry in `--allowed-runner-images`. Point `-baseline-dir` at a dedicated symlink directory containing only fixed baseline runs so subsequent round outputs never pollute baseline comparisons.',
           ],
           codeSnippets: [
             {
               language: 'bash',
               caption: 'Clone domains for local critic checks, run one RRSI round, and inspect the frontier',
-              code: `rm -rf /tmp/rrsi-domains && git clone --depth 1 https://github.com/azylman/aerial-rrsi-domains.git /tmp/rrsi-domains
+              code: `rm -rf /tmp/rrsi-domains && git clone --depth 1 http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/azylman/aerial-rrsi-domains.git /tmp/rrsi-domains
 
 rrsi run-round \\
   -evaluator-url http://rrsi-evaluator.aerial.svc.cluster.local:8080 \\
@@ -381,7 +381,7 @@ rrsi run-round \\
   -skill system-design-resilience \\
   -engines claude,agy,codex,muse \\
   -run-prefix suite-r1 \\
-  -proposer-cmd "rrsi propose -engine claude -domains-dir /tmp/rrsi-domains -domain system-design-resilience/pulse" \\
+  -proposer-cmd "rrsi propose -engine claude -domains-dir /tmp/rrsi-domains -domain system-design-resilience/pulse -repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/azylman/aerial.git" \\
   -cleanup=true \\
   -timeout 1800
 

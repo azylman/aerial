@@ -2,13 +2,10 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -118,14 +115,8 @@ func TestInitPostgresAndRunServer(t *testing.T) {
 	}
 	runCancel()
 	require.NoError(t, <-done, "runServer exit")
-	// RunApp resolves Restate config from CONFIG_PATH plus env overrides; pin
-	// both to hermetic values so the test never reads real config or pod env.
-	restateYAML := filepath.Join(t.TempDir(), "vanadis.yaml")
-	require.NoError(t, os.WriteFile(restateYAML, []byte("enabled: false\n"), 0o600), "write restate config")
-	t.Setenv("CONFIG_PATH", restateYAML)
-	for _, key := range []string{"RESTATE_INGRESS_URL", "VANADIS_RESTATE_ENABLED", "RESTATE_ENABLED", "AGENT_NAME"} {
-		t.Setenv(key, "")
-	}
+	// RunApp resolves Restate config from env; pin it so the test never reads pod env.
+	t.Setenv("RESTATE_INGRESS_URL", "")
 	appCtx, appCancel := context.WithCancel(context.Background())
 	appCancel()
 	if err := RunApp(appCtx, Config{Port: "0"}); err != nil {
@@ -207,21 +198,19 @@ func TestRoutes_ServerSpanPropagatesToRestate(t *testing.T) {
 }
 
 // TestMCPHandlerReceivers pins the observable wiring of the root MCP
-// delegation helpers: which store instance is propagated, the RestateEnabled
-// flag value, and that a nil server reports a missing store (it cannot
+// delegation helpers: which store instance and Restate ingress URL are
+// propagated, and that a nil server reports a missing store (it cannot
 // resolve the build's runner) instead of panicking.
 func TestMCPHandlerReceivers(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name         string
 		nilServer    bool
-		enabled      bool
 		wantStoreNil bool
-		wantEnabled  bool
+		wantIngress  string
 	}{
-		{name: "nil server wires unavailable handler", nilServer: true, wantStoreNil: true, wantEnabled: false},
-		{name: "live server propagates store and enabled flag", enabled: true, wantEnabled: true},
-		{name: "live server propagates disabled flag", wantEnabled: false},
+		{name: "nil server wires unavailable handler", nilServer: true, wantStoreNil: true},
+		{name: "live server propagates store and ingress", wantIngress: "http://restate.invalid"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -231,7 +220,7 @@ func TestMCPHandlerReceivers(t *testing.T) {
 			if !tc.nilServer {
 				mem = newMemoryVanadisStore()
 				srv = NewVanadisServer(Config{Port: "0"}, RestateConfig{}, mem, nil)
-				srv.restateCfg = RestateConfig{Enabled: tc.enabled, RestateIngressURL: "http://restate.invalid"}
+				srv.restateCfg = RestateConfig{RestateIngressURL: "http://restate.invalid"}
 			}
 			h := srv.mcpHandler()
 			require.NotNil(t, h, "MCP handler")
@@ -240,7 +229,7 @@ func TestMCPHandlerReceivers(t *testing.T) {
 			if !tc.wantStoreNil {
 				require.Same(t, mem, h.Store, "handler does not propagate the live server store")
 			}
-			require.Equal(t, tc.wantEnabled, h.RestateEnabled, "handler RestateEnabled")
+			require.Equal(t, tc.wantIngress, h.Restate.IngressURL(), "handler Restate ingress URL")
 			require.NotNil(t, srv.restateClient(), "Restate client")
 			if tc.nilServer {
 				reqBody := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"retry_action_chunk","arguments":{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"vanadis-c1-turn-0","reason":"retry"}}}`
@@ -276,7 +265,7 @@ func TestMCPHandlerLiveDependencies(t *testing.T) {
 	seeded := newMemoryVanadisStore()
 	require.NoError(t, seeded.CreateBuild(context.Background(), storetest.Build("build-live", "1234567890", "Live Title", "Live Objective", "running"), []VanadisChunk{storetest.Chunk("chunk-1", "build-live", 0, "Chunk 1", "Inst 1", "medium", "pending")}), "seed store")
 	srv.SetStore(seeded)
-	srv.restateCfg = RestateConfig{Enabled: true, RestateIngressURL: ingress.URL}
+	srv.restateCfg = RestateConfig{RestateIngressURL: ingress.URL}
 
 	tests := []struct {
 		name       string
@@ -437,7 +426,6 @@ var routeCases = []routeCase{
 		name: "list counts queue states", method: http.MethodGet, path: "/builds", store: routesListed, wantStatus: http.StatusOK,
 		wantSubstr: `"completed_count":1,"queued_count":1,"running_count":1,"status":"ok","total":3`,
 	},
-	{name: "runs alias lists builds", method: http.MethodGet, path: "/runs", store: routesListed, wantStatus: http.StatusOK, wantSubstr: `"total":3`},
 	{name: "list queue_state filter", method: http.MethodGet, path: "/builds?queue_state=running", store: routesListed, wantStatus: http.StatusOK, wantSubstr: `"builds":[{"id":"b-run"`},
 	{name: "list status filter", method: http.MethodGet, path: "/builds?status=completed", store: routesListed, wantStatus: http.StatusOK, wantSubstr: `"builds":[{"id":"b-comp"`},
 	{name: "list limit", method: http.MethodGet, path: "/builds?limit=1", store: routesListed, wantStatus: http.StatusOK, wantSubstr: `"total":1`},
@@ -456,16 +444,6 @@ var routeCases = []routeCase{
 	{name: "create invalid agent slug", method: http.MethodPost, path: "/builds", body: `{"agent":"BAD_SLUG!",` + routesCreate[1:], store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusBadRequest, wantSubstr: "invalid target agent"},
 	{name: "create for another agent", method: http.MethodPost, path: "/builds", body: `{"agent":"agent-alpha",` + routesCreate[1:], store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusAccepted},
 
-	// Attach PR and chunk by ID.
-	{
-		name: "attach pins agent caller to its own agent", method: http.MethodPost, path: "/chunks/attach-pr", body: `{"repo":"aerial","pr_number":7,"agent":"agent-alpha"}`, store: routesSeeded, auth: routesAllow, token: routesToken,
-		wantStatus: http.StatusOK, wantSubstr: `"thread_id":"thread-aerial"`,
-	},
-	{name: "chunk by id allowed", method: http.MethodGet, path: "/chunks/c1", store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusOK, wantSubstr: `"id":"c1"`},
-	{name: "chunk by id forbidden", method: http.MethodGet, path: "/chunks/c1", store: routesSeeded, auth: routesDeny, token: routesToken, wantStatus: http.StatusForbidden},
-	{name: "chunk by id not found", method: http.MethodGet, path: "/chunks/c-missing", store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusNotFound},
-	{name: "chunk by id store error", method: http.MethodGet, path: "/chunks/c1", store: routesGetFails, wantStatus: http.StatusInternalServerError, wantSubstr: "simulated get err"},
-
 	// Build root and path parsing.
 	{name: "build nil store", method: http.MethodGet, path: "/builds/b1", wantStatus: http.StatusInternalServerError},
 	{name: "build empty id", method: http.MethodGet, path: "/builds/", store: routesSeeded, wantStatus: http.StatusBadRequest, wantSubstr: "build id is required"},
@@ -479,6 +457,15 @@ var routeCases = []routeCase{
 	{name: "build unknown subpath", method: http.MethodGet, path: "/builds/b1/unknown", store: routesSeeded, wantStatus: http.StatusNotFound},
 	{name: "build three parts not chunks", method: http.MethodGet, path: "/builds/b1/notchunks/c1", store: routesSeeded, wantStatus: http.StatusNotFound},
 	{name: "build deep unknown subpath", method: http.MethodGet, path: "/builds/b1/chunks/c1/deep", store: routesSeeded, wantStatus: http.StatusNotFound},
+
+	// Chunk by ID (haro validates vanadis_chunk watch targets through it).
+	{name: "chunk by id allowed", method: http.MethodGet, path: "/chunks/c1", store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusOK, wantSubstr: `"id":"c1"`},
+	{name: "chunk by id forbidden", method: http.MethodGet, path: "/chunks/c1", store: routesSeeded, auth: routesDeny, token: routesToken, wantStatus: http.StatusForbidden},
+	{name: "chunk by id not found", method: http.MethodGet, path: "/chunks/c-missing", store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusNotFound},
+	{name: "chunk by id store error", method: http.MethodGet, path: "/chunks/c1", store: routesGetFails, wantStatus: http.StatusInternalServerError, wantSubstr: "simulated get err"},
+	{name: "chunk by id empty id", method: http.MethodGet, path: "/chunks/", store: routesSeeded, wantStatus: http.StatusBadRequest, wantSubstr: "chunk id is required"},
+	{name: "chunk by id method not allowed", method: http.MethodPost, path: "/chunks/c1", store: routesSeeded, wantStatus: http.StatusMethodNotAllowed},
+	{name: "chunk by id nil store", method: http.MethodGet, path: "/chunks/c1", wantStatus: http.StatusInternalServerError, wantSubstr: "vanadis store not configured"},
 	// Cancel build.
 	{name: "cancel allowed", method: http.MethodPost, path: "/builds/b1/cancel", body: `{"reason":"cancel"}`, store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusOK, wantSubstr: `"status":"cancelled"`},
 	{name: "cancel forbidden", method: http.MethodPost, path: "/builds/b1/cancel", body: `{"reason":"cancel"}`, store: routesSeeded, auth: routesDeny, token: routesToken, wantStatus: http.StatusForbidden},
@@ -488,29 +475,6 @@ var routeCases = []routeCase{
 	{name: "cancel routes to runner build", method: http.MethodPost, path: "/builds/b-runner-alpha/cancel", store: routesSeeded, wantStatus: http.StatusOK},
 	{name: "cancel store error", method: http.MethodPost, path: "/builds/b1/cancel", store: routesGetFails, wantStatus: http.StatusInternalServerError},
 	{name: "cancel method not allowed", method: http.MethodGet, path: "/builds/b1/cancel", store: routesSeeded, wantStatus: http.StatusMethodNotAllowed},
-
-	// Steer chunk via /builds/{id}/chunks/{chunk_ref}/steer.
-	{name: "builds chunk steer method not allowed", method: http.MethodGet, path: "/builds/b1/chunks/c1/steer", store: routesSeeded, wantStatus: http.StatusMethodNotAllowed},
-	{name: "builds chunk steer running chunk", method: http.MethodPost, path: "/builds/b1/chunks/c1/steer", body: `{"prompt":"steer running"}`, store: routesSeeded, wantStatus: http.StatusOK, wantSubstr: `"chunk_status":"running"`},
-	{name: "builds chunk steer missing prompt", method: http.MethodPost, path: "/builds/b1/chunks/c1/steer", body: `{"prompt":""}`, store: routesSeeded, wantStatus: http.StatusBadRequest, wantSubstr: "prompt is required"},
-	{name: "builds chunk steer invalid json", method: http.MethodPost, path: "/builds/b1/chunks/c1/steer", body: `{invalid`, store: routesSeeded, wantStatus: http.StatusBadRequest, wantSubstr: "invalid json payload"},
-	{name: "builds chunk steer build not found", method: http.MethodPost, path: "/builds/b-missing/chunks/c1/steer", body: `{"prompt":"steer"}`, store: routesSeeded, wantStatus: http.StatusNotFound},
-	{name: "builds chunk steer conflict", method: http.MethodPost, path: "/builds/b-done/chunks/c1/steer", body: `{"prompt":"steer"}`, store: routesSeeded, wantStatus: http.StatusConflict},
-	{name: "builds chunk steer forbidden", method: http.MethodPost, path: "/builds/b1/chunks/c1/steer", body: `{"prompt":"steer"}`, store: routesSeeded, auth: routesDeny, token: routesToken, wantStatus: http.StatusForbidden},
-	{name: "builds chunk steer allowed", method: http.MethodPost, path: "/builds/b1/chunks/c1/steer", body: `{"prompt":"steer"}`, store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusOK, wantSubstr: `"status":"steered"`},
-
-	// Steer chunk via /chunks/steer.
-	{name: "chunks steer nil store", method: http.MethodPost, path: "/chunks/steer", wantStatus: http.StatusInternalServerError},
-	{name: "chunks steer running chunk", method: http.MethodPost, path: "/chunks/steer", body: `{"build_id":"b1","chunk_ref":"c1","prompt":"steer running"}`, store: routesSeeded, wantStatus: http.StatusOK, wantSubstr: `"chunk_status":"running"`},
-	{name: "chunks steer resolves parent from chunk_id", method: http.MethodPost, path: "/chunks/steer", body: `{"chunk_id":"c1","prompt":"steer resolve"}`, store: routesSeeded, wantStatus: http.StatusOK, wantSubstr: `"build_id":"b1"`},
-	{name: "chunks steer chunk not found", method: http.MethodPost, path: "/chunks/steer", body: `{"chunk_id":"c-missing","prompt":"steer"}`, store: routesSeeded, wantStatus: http.StatusNotFound},
-	{name: "chunks steer missing prompt", method: http.MethodPost, path: "/chunks/steer", body: `{"build_id":"b1","chunk_ref":"c1","prompt":""}`, store: routesSeeded, wantStatus: http.StatusBadRequest, wantSubstr: "prompt is required"},
-	{name: "chunks steer missing chunk_ref", method: http.MethodPost, path: "/chunks/steer", body: `{"build_id":"b1","prompt":"steer"}`, store: routesSeeded, wantStatus: http.StatusBadRequest, wantSubstr: "chunk ref is required"},
-	{name: "chunks steer missing build_id", method: http.MethodPost, path: "/chunks/steer", body: `{"prompt":"steer"}`, store: routesSeeded, wantStatus: http.StatusBadRequest, wantSubstr: "build id is required"},
-	{name: "chunks steer invalid json", method: http.MethodPost, path: "/chunks/steer", body: `{invalid`, store: routesSeeded, wantStatus: http.StatusBadRequest, wantSubstr: "invalid json payload"},
-	{name: "chunks steer conflict", method: http.MethodPost, path: "/chunks/steer", body: `{"build_id":"b-done","chunk_ref":"c1","prompt":"steer"}`, store: routesSeeded, wantStatus: http.StatusConflict},
-	{name: "chunks steer forbidden", method: http.MethodPost, path: "/chunks/steer", body: `{"build_id":"b1","chunk_ref":"c1","prompt":"steer"}`, store: routesSeeded, auth: routesDeny, token: routesToken, wantStatus: http.StatusForbidden},
-	{name: "chunks steer allowed", method: http.MethodPost, path: "/chunks/steer", body: `{"build_id":"b1","chunk_ref":"c1","prompt":"steer"}`, store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusOK, wantSubstr: `"status":"steered"`},
 }
 
 // TestRoutes drives every HTTP route through SetupMux against the shared
@@ -553,49 +517,6 @@ func TestRoutes(t *testing.T) {
 			SetupMux(srv).ServeHTTP(rec, req)
 			require.Equal(t, tc.wantStatus, rec.Code, "body: %s", rec.Body.String())
 			require.Contains(t, rec.Body.String(), tc.wantSubstr)
-		})
-	}
-}
-
-func TestServerIngressIdempotencyKeys(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name    string
-		method  string
-		path    string
-		body    string
-		wantKey string
-	}{
-		{
-			name:    "attach chunk pr sets deterministic key",
-			method:  http.MethodPost,
-			path:    "/chunks/attach-pr",
-			body:    `{"chunk_id":"c1","repo":"aerial","pr_number":42}`,
-			wantKey: "attach-pr:c1:aerial:42",
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			var capturedKey string
-			restateSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				capturedKey = r.Header.Get("Idempotency-Key")
-				w.Header().Set("Content-Type", "application/json")
-				if strings.Contains(r.URL.Path, "RouteAttachPR") {
-					_ = json.NewEncoder(w).Encode(AttachChunkPRResponse{Status: "attached", BuildID: "b1", ChunkID: "c1", ThreadID: "123"})
-					return
-				}
-				w.WriteHeader(http.StatusOK)
-			}))
-			defer restateSrv.Close()
-
-			srv := NewVanadisServer(Config{}, RestateConfig{RestateIngressURL: restateSrv.URL}, routesStore(), restateSrv.Client())
-			rec := httptest.NewRecorder()
-			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
-			req.Header.Set("Content-Type", "application/json")
-			srv.Routes().ServeHTTP(rec, req)
-			require.Equal(t, http.StatusOK, rec.Code, "body: %s", rec.Body.String())
-			require.Equal(t, tc.wantKey, capturedKey, "Idempotency-Key")
 		})
 	}
 }

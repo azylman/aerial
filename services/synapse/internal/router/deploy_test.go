@@ -631,7 +631,7 @@ func TestProcessOwnedMainWorkflowRun(t *testing.T) {
 			if code == 0 {
 				code = http.StatusAccepted
 			}
-			h := newOwnedHarness(t, Config{DefaultOwner: !tc.notOwner}, &ownedIngress{sendCode: code, callCode: http.StatusOK, callBody: "{}", handlerBodies: tc.bodies}, "[]")
+			h := newOwnedHarness(t, Config{Bots: map[string]BotConfig{"aerial": {DefaultOwner: !tc.notOwner}}}, &ownedIngress{sendCode: code, callCode: http.StatusOK, callBody: "{}", handlerBodies: tc.bodies}, "[]")
 			h.disp.repoKustomizations = tc.repoRefs
 			_, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventWorkflowRun, "d1", tc.body)
 			require.Equal(t, tc.wantErr, err != nil, "ProcessGitHubEvent() err = %v, wantErr %v", err, tc.wantErr)

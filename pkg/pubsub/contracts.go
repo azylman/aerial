@@ -2,7 +2,6 @@ package pubsub
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
@@ -23,7 +22,6 @@ const (
 	StreamAerialJobs        = "AERIAL_JOBS"
 	StreamAerialCoalesced   = "AERIAL_COALESCED"
 	StreamAerialTranscripts = "AERIAL_TRANSCRIPTS"
-	StreamVisionJobs        = "VISION_JOBS"
 )
 
 // Subject prefixes and well-known subjects.
@@ -36,7 +34,6 @@ const (
 	SubjectAerialTranscriptsPrefix    = "aerial.transcripts."
 	SubjectTranscriptsStepsPrefix     = "aerial.transcripts.steps."
 	SubjectVoiceStreamPrefix          = "voice.stream."
-	SubjectAerialTurnCompleted        = "aerial.turn.completed"
 	SubjectProsperaReportJob          = "aerial.jobs.prospera.report"
 	SubjectProsperaVoicemailJob       = "aerial.jobs.prospera.voicemail"
 	SubjectProsperaSMSJob             = "aerial.jobs.prospera.sms"
@@ -45,8 +42,7 @@ const (
 
 // Well-known headers.
 const (
-	HeaderMsgID     = "Nats-Msg-Id"
-	HeaderSnoozeSeq = "Nats-Snooze-Seq"
+	HeaderMsgID = "Nats-Msg-Id"
 )
 
 // SpanSubject normalizes dynamic per-session/per-agent subjects to bounded wildcard patterns
@@ -106,18 +102,11 @@ type Message interface {
 	Ack() error
 	NakWithDelay(delay time.Duration) error
 	Term() error
-	Snooze(delay time.Duration) error
 	InProgress() error
 }
 
 // Handler is invoked when a message is received on a subscription or queue.
 type Handler func(ctx context.Context, msg Message) error
-
-// HealthChecker is an optional interface implemented by buses that can report
-// whether their underlying connection is still usable.
-type HealthChecker interface {
-	Healthy() error
-}
 
 // EnsureCoreStreams ensures the four core streams exist with their specified topologies.
 func EnsureCoreStreams(ctx context.Context, bus Bus) error {
@@ -126,10 +115,6 @@ func EnsureCoreStreams(ctx context.Context, bus Bus) error {
 	}
 	return bus.EnsureCoreStreams(ctx)
 }
-
-// ErrConnectionClosed is returned by Healthy once the NATS connection has
-// closed for good and will never reconnect.
-var ErrConnectionClosed = errors.New("pubsub: nats connection permanently closed")
 
 // DispatchOutcomeEvent represents an execution completion event emitted on aerial.dispatch.<status>.
 type DispatchOutcomeEvent struct {
@@ -174,19 +159,6 @@ type TranscriptsIndexedEvent struct {
 // EffectiveAgent returns the active agent identifier, falling back to Stack or "aerial".
 func (e TranscriptsIndexedEvent) EffectiveAgent() string {
 	return strutil.FirstNonEmpty(e.Agent, e.Stack, defaultAgent)
-}
-
-// TurnCompletedEvent represents an agent conversation turn completion on aerial.turn.completed.
-type TurnCompletedEvent struct {
-	SessionID      string    `json:"session_id"`
-	ConversationID string    `json:"conversation_id,omitempty"`
-	Source         string    `json:"source"`
-	CompletedAt    time.Time `json:"completed_at"`
-	Status         string    `json:"status,omitempty"`
-	DurationMs     int64     `json:"duration_ms,omitempty"`
-	InputTokens    int       `json:"input_tokens,omitempty"`
-	OutputTokens   int       `json:"output_tokens,omitempty"`
-	TotalTokens    int       `json:"total_tokens,omitempty"`
 }
 
 // HaroOneShotJobArgs contains arguments for durable one-shot scheduled execution jobs.

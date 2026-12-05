@@ -46,6 +46,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/server"
 
+	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
 )
 
@@ -539,7 +540,8 @@ func (s *PRObjectService) HandleCheckFailed(ctx restate.ObjectContext, ev PREven
 // head GitHub confirms as the live open head adopts it first
 // (mutateCheckEvent), so a lost synchronize never wedges ci_failed.
 func (s *PRObjectService) HandleCheckPassed(ctx restate.ObjectContext, ev PREvent) error {
-	return s.mutateCheckEvent(ctx, ev, func(st *PRState) {
+	var committed *PRState
+	if err := s.mutateCheckEvent(ctx, ev, func(st *PRState) {
 		if strings.TrimSpace(ev.CheckName) != "" {
 			st.ClearFailedCheckRun(ev.HeadSHA, ev.CheckName)
 		}
@@ -549,7 +551,12 @@ func (s *PRObjectService) HandleCheckPassed(ctx restate.ObjectContext, ev PREven
 		if !st.IsCIFailedForSHA(st.HeadSHA) {
 			st.ApplyRegistryRecovered(RegistryStatusCIFailed)
 		}
-	})
+		committed = st
+	}); err != nil {
+		return err
+	}
+	s.scheduleAutoMergeStallCheck(ctx, committed)
+	return nil
 }
 
 // HandleCheckRerunRequested applies one check-rerun request dark.
@@ -626,6 +633,7 @@ func (s *PRObjectService) HandleCIRecovered(ctx restate.ObjectContext, ev PREven
 			applyCIRecovered(st, ev)
 			restate.Set(ctx, s.stateKey, st)
 			forwardRecoveredAutoUpdate(ctx, st, ev)
+			s.scheduleAutoMergeStallCheck(ctx, st)
 			return nil
 		})
 }
@@ -655,13 +663,6 @@ func applyCIRecovered(st *PRState, ev PREvent) {
 		st.ClearFailedCISHA()
 	}
 	st.ApplyRegistryRecovered(RegistryStatusCIFailed)
-}
-
-// HandleConflictResolved applies one conflict-resolved event dark.
-func (s *PRObjectService) HandleConflictResolved(ctx restate.ObjectContext, ev PREvent) error {
-	return s.mutatePREvent(ctx, ev, func(st *PRState) {
-		resolveConflict(st)
-	})
 }
 
 // resolveConflict clears the published conflict and reopens a conflict row.
@@ -763,23 +764,127 @@ func (s *PRObjectService) HandleClosed(ctx restate.ObjectContext, ev PREvent) er
 	})
 }
 
-// HandleReopened applies one reopen event dark.
+// HandleReopened applies one reopen event, reopens the registry row (clearing
+// head-scoped state if the head moved while closed), and enables squash
+// auto-merge on trusted non-draft PRs.
 func (s *PRObjectService) HandleReopened(ctx restate.ObjectContext, ev PREvent) error {
-	return s.mutatePREvent(ctx, ev, func(st *PRState) {
-		st.Reopen()
-	})
+	if strings.TrimSpace(ev.Repo) == "" || ev.PRNumber <= 0 {
+		return nil
+	}
+	st, _, err := s.loadPRState(ctx, ev)
+	if err != nil {
+		return err
+	}
+	if st.ReopenDisposition(ev) != DispositionApply {
+		return nil
+	}
+	before := snapshotIndexView(st)
+	wasClosed := st.Terminal == TerminalClosed
+	applyEventRow(st, ev)
+	st.Reopen()
+	st.ApplyRegistryReopened(before.head)
+	if wasClosed {
+		st.AutoMergeArmed = false
+	}
+	restate.Set(ctx, s.stateKey, st)
+	if lifecycle := indexLifecycle(before, snapshotIndexView(st)); lifecycle != "" {
+		sendPRIndex(ctx, st, ev, lifecycle)
+	}
+	s.runEriEffects(ctx, st, ev)
+	s.runFacts(ctx, st, ev.Facts)
+	s.afterCommit(ctx, st)
+	if s.github != nil && !st.Terminal.Absorbing() {
+		s.ensurePRAutoMerge(ctx, st)
+	}
+	return nil
+}
+
+// HandleReadyForReview enables squash auto-merge on a trusted non-draft PR
+// when a draft PR is marked ready for review.
+func (s *PRObjectService) HandleReadyForReview(ctx restate.ObjectContext, ev PREvent) error {
+	if strings.TrimSpace(ev.Repo) == "" || ev.PRNumber <= 0 {
+		return nil
+	}
+	st, _, err := s.loadPRState(ctx, ev)
+	if err != nil {
+		return err
+	}
+	if st.ApplyEvent(ev) != DispositionApply {
+		return nil
+	}
+	if s.github != nil && !st.Terminal.Absorbing() {
+		s.ensurePRAutoMerge(ctx, st)
+	}
+	return nil
 }
 
 // HandleOpened applies one pull_request opened event. The agent it carries
 // comes only from the PR-body bot metadata, one of the three authoritative
 // ownership sources, so it claims the owner instead of acting as a hint.
-// The opened fact it carries publishes after the commit.
+// The opened fact it carries publishes after the commit, followed by
+// best-effort squash auto-merge enablement.
 func (s *PRObjectService) HandleOpened(ctx restate.ObjectContext, ev PREvent) error {
-	return s.mutatePREvent(ctx, ev, func(st *PRState) {
+	var committed *PRState
+	if err := s.mutatePREvent(ctx, ev, func(st *PRState) {
 		if agent := strings.TrimSpace(ev.Agent); agent != "" {
 			st.ClaimOwner(agent)
 		}
-	})
+		committed = st
+	}); err != nil {
+		return err
+	}
+	if s.github != nil && committed != nil && !committed.Terminal.Absorbing() {
+		s.ensurePRAutoMerge(ctx, committed)
+	}
+	return nil
+}
+
+// ensurePRAutoMerge enables squash auto-merge on GitHub for a trusted,
+// non-draft, same-repo open PR that has not previously been armed. Once
+// auto-merge is enabled (or observed already enabled), AutoMergeArmed is
+// persisted so a deliberate disable or draft hold is never re-armed on
+// subsequent synchronize or ready_for_review events. Failures are logged and
+// never fail the webhook handler.
+func (s *PRObjectService) ensurePRAutoMerge(ctx restate.ObjectContext, st *PRState) {
+	if s.github == nil || st == nil || st.Terminal.Absorbing() || st.AutoMergeArmed {
+		return
+	}
+	gh := journaledGitHub{ctx: ctx, gh: s.github}
+	pr, gerr := gh.FetchPR(ctx, st.Repo, st.PRNumber)
+	if gerr != nil {
+		slog.WarnContext(ctx, "[prstate] fetch pr for auto-merge failed", "pr", prwire.PRObjectKey(st.Repo, st.PRNumber), "error", gerr)
+		return
+	}
+	if pr.AutoMerge != nil {
+		st.AutoMergeArmed = true
+		restate.Set(ctx, s.stateKey, st)
+		s.scheduleAutoMergeStallCheck(ctx, st)
+		return
+	}
+	if !shouldEnablePRAutoMerge(pr, st.Repo) {
+		return
+	}
+	if gerr := gh.EnableAutoMerge(ctx, pr.NodeID); gerr != nil {
+		slog.WarnContext(ctx, "[prstate] enable pr auto-merge failed", "pr", prwire.PRObjectKey(st.Repo, st.PRNumber), "error", gerr)
+		return
+	}
+	st.AutoMergeArmed = true
+	restate.Set(ctx, s.stateKey, st)
+	s.scheduleAutoMergeStallCheck(ctx, st)
+}
+
+func shouldEnablePRAutoMerge(pr GitHubPR, repo string) bool {
+	if !strings.EqualFold(strings.TrimSpace(pr.State), stateOpenGitHub) || pr.Merged || pr.Draft {
+		return false
+	}
+	if strings.TrimSpace(pr.NodeID) == "" {
+		return false
+	}
+	if pr.Head.Repo == nil || pr.Base.Repo == nil || !githubapi.IsSameRepoPR(pr.Head.Repo.FullName, pr.Base.Repo.FullName, repo, pr.Head.Repo.Fork) {
+		return false
+	}
+	owner, _, _ := strings.Cut(repo, "/")
+	return githubapi.IsTrustedPRAuthor(pr.User.Login, pr.AuthorAssociation, owner)
 }
 
 // HandleSelfRegistered applies synapse's pull_request self-registration
@@ -924,6 +1029,9 @@ func (s *PRObjectService) HandleSynchronized(ctx restate.ObjectContext, ev PREve
 	}
 	s.runFacts(ctx, st, ev.Facts)
 	s.afterCommit(ctx, st)
+	if s.github != nil && !st.Terminal.Absorbing() {
+		s.ensurePRAutoMerge(ctx, st)
+	}
 	return nil
 }
 
@@ -1118,17 +1226,6 @@ func (s *RepoObjectService) HandleMainPush(ctx restate.ObjectContext, ev RepoEve
 	return terminalOnInvalid(s.handlers(ctx).HandleMainPush(ctx, ev))
 }
 
-// HandleFanout re-delivers the latest main push to every open PR.
-func (s *RepoObjectService) HandleFanout(ctx restate.ObjectContext, ev RepoEvent) error {
-	return terminalOnInvalid(s.handlers(ctx).HandleFanout(ctx, ev))
-}
-
-// HandleKustomizationStatus records one dispatched-SHA tombstone scoped to
-// its gate generation and forwards the status to every deploying PR.
-func (s *RepoObjectService) HandleKustomizationStatus(ctx restate.ObjectContext, ev RepoEvent) error {
-	return terminalOnInvalid(s.handlers(ctx).HandleKustomizationStatus(ctx, ev))
-}
-
 // HandlePRIndex applies one PRObject index update.
 func (s *RepoObjectService) HandlePRIndex(ctx restate.ObjectContext, ev PRIndexEvent) error {
 	return terminalOnInvalid(s.handlers(ctx).HandlePRIndex(ctx, ev))
@@ -1148,11 +1245,6 @@ func (s *RepoObjectService) HandleWorkflowRunBySHA(ctx restate.ObjectContext, ev
 // squash-merge push that carries no PR number).
 func (s *RepoObjectService) HandlePushBySHA(ctx restate.ObjectContext, ev SHAEvent) error {
 	return s.routeBySHA(ctx, SHAKindPush, ev)
-}
-
-// HandleImageReadyBySHA routes one image-ready event by commit SHA.
-func (s *RepoObjectService) HandleImageReadyBySHA(ctx restate.ObjectContext, ev SHAEvent) error {
-	return s.routeBySHA(ctx, SHAKindImageReady, ev)
 }
 
 func (s *RepoObjectService) routeBySHA(ctx restate.ObjectContext, kind string, ev SHAEvent) error {

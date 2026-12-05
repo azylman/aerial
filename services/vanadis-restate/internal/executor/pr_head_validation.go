@@ -150,46 +150,14 @@ func (e *Executor) HasActiveOrRecoveredChecks(ctx context.Context, repo, headSHA
 }
 
 func isTrustedPRAuthor(login, association, owner string) bool {
-	if cleanLogin := strings.TrimSpace(login); cleanLogin != "" && (strings.EqualFold(cleanLogin, owner) || strings.EqualFold(cleanLogin, "aerial-synapse[bot]")) {
-		return true
-	}
-	switch strings.ToUpper(strings.TrimSpace(association)) {
-	case "OWNER", "MEMBER", "COLLABORATOR":
-		return true
-	default:
-		return false
-	}
-}
-
-func hasDispatchedChunkAssociation(body string, build model.VanadisBuild, chunk model.VanadisChunk) bool {
-	_, rest, ok := strings.CutLast(body, "<!-- aerial-pr:")
-	if !ok {
-		return false
-	}
-	raw, _, ok := strings.Cut(rest, "-->")
-	if !ok {
-		return false
-	}
-	var trailer struct {
-		TargetID       string `json:"target_id"`
-		VanadisChunkID string `json:"vanadis_chunk_id"`
-	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(raw)), &trailer); err != nil {
-		return false
-	}
-	if strings.TrimSpace(trailer.VanadisChunkID) != chunk.ID {
-		return false
-	}
-	buildThread := model.NormalizeDiscordThreadID(build.ThreadID)
-	return buildThread == "" || model.NormalizeDiscordThreadID(trailer.TargetID) == buildThread
+	return githubapi.IsTrustedPRAuthor(login, association, owner)
 }
 
 func validatePRRepoBinding(pr *gitHubPullRequest, fullRepo string) bool {
-	if pr.Head.Repo == nil || pr.Base.Repo == nil || pr.Head.Repo.Fork {
+	if pr.Head.Repo == nil || pr.Base.Repo == nil {
 		return false
 	}
-	return strings.EqualFold(strings.TrimSpace(pr.Head.Repo.FullName), fullRepo) &&
-		strings.EqualFold(strings.TrimSpace(pr.Base.Repo.FullName), fullRepo)
+	return githubapi.IsSameRepoPR(pr.Head.Repo.FullName, pr.Base.Repo.FullName, fullRepo, pr.Head.Repo.Fork)
 }
 
 func validatePRBranchBinding(pr *gitHubPullRequest, ev prwire.PRLifecycleEvent, build model.VanadisBuild, chunk model.VanadisChunk, fullRepo string) bool {
@@ -207,7 +175,7 @@ func validatePRBranchBinding(pr *gitHubPullRequest, ev prwire.PRLifecycleEvent, 
 		buildThread := model.NormalizeDiscordThreadID(build.ThreadID)
 		return branchTargetID == "" || buildThread == "" || branchTargetID == buildThread
 	}
-	return hasDispatchedChunkAssociation(pr.Body, build, chunk)
+	return false
 }
 
 func (e *Executor) ValidateChunkPRAttachment(ctx context.Context, build model.VanadisBuild, chunk model.VanadisChunk, ev prwire.PRLifecycleEvent) error {
@@ -305,20 +273,8 @@ func (e *Executor) enrichPRContext(ctx context.Context, build model.VanadisBuild
 	return nil
 }
 
-func (e *Executor) enablePRAutoMerge(ctx context.Context, nodeID string) error {
-	if e == nil {
-		return nil
-	}
-	if err := githubapi.EnablePRAutoMerge(ctx, e.HTTPClient, e.GitHubAPIURL, e.gitHubToken, nodeID); err != nil {
-		slog.WarnContext(ctx, "[vanadis-restate] enable pull request auto-merge failed", "error", err)
-		return err
-	}
-	return nil
-}
-
-// EnsurePRAutoMergeAndContext enriches multi-chunk PR descriptions with Vanadis build context
-// and enables squash auto-merge on GitHub.
-func (e *Executor) EnsurePRAutoMergeAndContext(ctx context.Context, build model.VanadisBuild, chunks []model.VanadisChunk, chunk model.VanadisChunk, prNumber int) error {
+// EnsurePRBuildContext enriches multi-chunk PR descriptions with Vanadis build context.
+func (e *Executor) EnsurePRBuildContext(ctx context.Context, build model.VanadisBuild, chunks []model.VanadisChunk, chunk model.VanadisChunk, prNumber int) error {
 	repo := strings.TrimSpace(chunk.Repo)
 	if repo == "" {
 		for _, c := range chunks {
@@ -333,16 +289,10 @@ func (e *Executor) EnsurePRAutoMergeAndContext(ctx context.Context, build model.
 		return err
 	}
 	if !validatePRRepoBinding(pr, fullRepo) || !isTrustedPRAuthor(pr.User.Login, pr.AuthorAssociation, owner) {
-		slog.WarnContext(ctx, "[vanadis-restate] skip pr auto-merge: untrusted author or fork", "repo", fullRepo, "pr_number", prNumber, "login", pr.User.Login, "association", pr.AuthorAssociation)
+		slog.WarnContext(ctx, "[vanadis-restate] skip pr build context: untrusted author or fork", "repo", fullRepo, "pr_number", prNumber, "login", pr.User.Login, "association", pr.AuthorAssociation)
 		return nil
 	}
-	if err := e.enrichPRContext(ctx, build, chunks, chunk, pr, fullRepo, prNumber); err != nil {
-		return err
-	}
-	if aErr := e.enablePRAutoMerge(ctx, pr.NodeID); aErr != nil {
-		slog.WarnContext(ctx, "[vanadis-restate] enable pull request auto-merge warning", "error", aErr)
-	}
-	return nil
+	return e.enrichPRContext(ctx, build, chunks, chunk, pr, fullRepo, prNumber)
 }
 
 // ListOpenPullRequests queries open pull requests across pages for repo.

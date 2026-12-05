@@ -228,32 +228,44 @@ func ServiceJobs(jobs []string, requests map[string]prwire.KustomizationRequest)
 	return res
 }
 
+func matchesExpectedJob(name string, expectedJobs []string) bool {
+	if name == "" {
+		return false
+	}
+	for _, j := range expectedJobs {
+		tj := strings.TrimSpace(j)
+		if tj != "" && strings.EqualFold(name, tj) {
+			return true
+		}
+	}
+	return false
+}
+
 // WorkloadMatchesJobs reports whether w corresponds to any job in expectedJobs.
-// It returns true when len(expectedJobs) == 0; otherwise returns true if w.Name matches
-// any entry in expectedJobs (case-insensitively, trimmed), or any image in w.Images has a
-// candidate in ImageServiceCandidates matching any entry in expectedJobs, or any managed
+// It returns true when len(expectedJobs) == 0. Otherwise it checks whether any image
+// in w.Images has a candidate in ImageServiceCandidates matching any entry in expectedJobs
+// (case-insensitively, trimmed); only when w.Images yields no non-empty candidates does it
+// fall back to matching w.Name against expectedJobs. It also returns true if any managed
 // child in w.ManagedWorkloads satisfies WorkloadMatchesJobs.
 func WorkloadMatchesJobs(w model.WorkloadRollout, expectedJobs []string) bool {
 	if len(expectedJobs) == 0 {
 		return true
 	}
-	wName := strings.TrimSpace(w.Name)
-	for _, j := range expectedJobs {
-		tj := strings.TrimSpace(j)
-		if tj != "" && strings.EqualFold(wName, tj) {
-			return true
-		}
-	}
+	hasImageCandidates := false
 	for _, img := range w.Images {
 		for _, cand := range ImageServiceCandidates(img) {
 			candTrimmed := strings.TrimSpace(cand)
-			for _, j := range expectedJobs {
-				tj := strings.TrimSpace(j)
-				if tj != "" && strings.EqualFold(candTrimmed, tj) {
-					return true
-				}
+			if candTrimmed == "" {
+				continue
+			}
+			hasImageCandidates = true
+			if matchesExpectedJob(candTrimmed, expectedJobs) {
+				return true
 			}
 		}
+	}
+	if !hasImageCandidates && matchesExpectedJob(strings.TrimSpace(w.Name), expectedJobs) {
+		return true
 	}
 	for _, m := range w.ManagedWorkloads {
 		if WorkloadMatchesJobs(m, expectedJobs) {

@@ -52,13 +52,14 @@ func parseFlags(args []string) (string, kube.JobTemplateConfig, error) {
 
 	listen := fs.String("listen", ":8080", "HTTP listen address")
 	namespace := fs.String("namespace", "aerial", "Kubernetes namespace for RRSI trial Jobs")
-	trialHarnessImage := fs.String("trial-harness-image", "ghcr.io/azylman/aerial-rrsi-trial-agy:latest", "Core aerial-rrsi-trial OCI image used for init-artifacts-dir and init-rrsi-bin")
+	trialHarnessImage := fs.String("trial-harness-image", "ghcr.io/azylman/aerial-rrsi-trial:latest", "Core aerial-rrsi-trial OCI image used for init-artifacts-dir and init-rrsi-bin")
 	runnerImage := fs.String("runner-image", "", "Fallback OCI image for the trial runner container when no per-engine runner image is set")
 	runnerImageAgy := fs.String("runner-image-agy", "", "Prebuilt aerial-rrsi-trial OCI image for agy engine")
 	runnerImageClaude := fs.String("runner-image-claude", "", "Prebuilt aerial-rrsi-trial OCI image for claude engine")
 	runnerImageCodex := fs.String("runner-image-codex", "", "Prebuilt aerial-rrsi-trial OCI image for codex engine")
 	runnerImageMuse := fs.String("runner-image-muse", "", "Prebuilt aerial-rrsi-trial OCI image for muse engine")
 	allowedRunnerImages := fs.String("allowed-runner-images", "", "Optional comma-separated list of additional operator-authorized OCI image references for POST /runs runner_image overrides")
+	harnessImagePrefix := fs.String("harness-image-prefix", "ghcr.io/azylman/aerial-harness-", "OCI image repository prefix for per-engine harness ImageVolumes (e.g. ghcr.io/azylman/aerial-harness-)")
 	domainImagePrefix := fs.String("domain-image-prefix", "ghcr.io/azylman/rrsi-domain-", "OCI image repository prefix for per-domain verifier images")
 	domainImageTag := fs.String("domain-image-tag", "latest", "Default OCI image tag for per-domain verifier images")
 	allowedDomainImages := fs.String("allowed-domain-images", "", "Optional comma-separated list of additional operator-authorized OCI image references for POST /runs domain_image overrides")
@@ -92,6 +93,7 @@ func parseFlags(args []string) (string, kube.JobTemplateConfig, error) {
 		RunnerImage:         *runnerImage,
 		RunnerImages:        runnerImages,
 		AllowedRunnerImages: parseCSV(*allowedRunnerImages),
+		HarnessImagePrefix:  *harnessImagePrefix,
 		DomainImagePrefix:   *domainImagePrefix,
 		DomainImageTag:      *domainImageTag,
 		AllowedDomainImages: parseCSV(*allowedDomainImages),

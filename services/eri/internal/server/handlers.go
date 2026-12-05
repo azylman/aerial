@@ -32,8 +32,10 @@ import (
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
+	"github.com/azylman/aerial/services/eri/pkg/env"
 	"github.com/azylman/aerial/services/eri/pkg/githubproxy"
 	"github.com/azylman/aerial/services/eri/pkg/llmcall"
+	"github.com/azylman/aerial/services/eri/pkg/mcp"
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
 	"github.com/azylman/aerial/services/eri/pkg/queue"
 )
@@ -64,11 +66,6 @@ func requestContentID(namespace string, parts ...string) string {
 // promptRequestID is the derived message ID for a /prompt request without message_id.
 func promptRequestID(channelID string, req PromptRequest) string {
 	return requestContentID("aerial:prompt", channelID, strings.TrimSpace(req.AuthorID), strings.TrimSpace(req.Title), req.Prompt, strings.TrimSpace(req.Timestamp))
-}
-
-// dispatchRequestID is the derived dispatch ID for a /dispatch request without id.
-func dispatchRequestID(req DispatchRequest) string {
-	return requestContentID("aerial:dispatch", strings.ToLower(strings.TrimSpace(req.Source)), strings.TrimSpace(req.SessionID), strings.TrimSpace(req.TargetID), strings.TrimSpace(req.VanadisChunkID), req.Prompt)
 }
 
 func writeErr(w http.ResponseWriter, status int, msg string) {
@@ -166,162 +163,6 @@ func handlePrompt(pool *queue.WorkerPool) http.HandlerFunc {
 		}
 
 		handleRestatePrompt(r.Context(), w, restateclient.ResolveRestateClient(), req, channelID, recordID, keyID)
-	}
-}
-
-func resolveCancelReason(reason, buildID, dispatchID string) string {
-	if reason = strings.TrimSpace(reason); reason != "" {
-		return reason
-	}
-	if buildID != "" {
-		return "cancelled vanadis build " + buildID
-	}
-	return "cancelled dispatch " + dispatchID
-}
-
-type DispatchRequest struct {
-	ID             string `json:"id,omitempty"`
-	Source         string `json:"source"`
-	SessionID      string `json:"session_id,omitempty"`
-	TargetID       string `json:"target_id,omitempty"`
-	VanadisChunkID string `json:"vanadis_chunk_id,omitempty"`
-	CardKey        string `json:"card_key,omitempty"`
-	Prompt         string `json:"prompt"`
-	Effort         string `json:"effort,omitempty"`
-	Model          string `json:"model,omitempty"`
-	SkipIfActive   bool   `json:"skip_if_active,omitempty"`
-}
-
-func checkDuplicateDispatch(ctx context.Context, store db.Store, dispatchID string) (bool, error) {
-	existing, err := store.GetDispatch(ctx, dispatchID)
-	if err != nil {
-		return false, err
-	}
-	return existing != nil, nil
-}
-
-// handleDuplicateDispatch answers already_exists for a caller-supplied dispatch ID that is already
-// recorded; derived keys never reach it.
-func handleDuplicateDispatch(ctx context.Context, w http.ResponseWriter, store db.Store, dispatchID, sessionID string) bool {
-	if dispatchID == "" || store == nil {
-		return false
-	}
-	exists, err := checkDuplicateDispatch(ctx, store, dispatchID)
-	if err != nil {
-		log.Printf("[HTTP] Failed to check existing dispatch %s: %v", dispatchID, err)
-		writeErr(w, http.StatusInternalServerError, "Failed to check existing dispatch")
-		return true
-	}
-	if exists {
-		httpkit.WriteJSON(w, http.StatusOK, map[string]string{
-			jsonKeyStatus: eriwire.StatusAlreadyExists, jsonKeyDispatchID: dispatchID,
-			jsonKeyMessageID: dispatchID, jsonKeySessionID: sessionID,
-		})
-		return true
-	}
-	return false
-}
-
-func handleRestateDispatch(ctx context.Context, w http.ResponseWriter, client *restateclient.RestateIngressClient, req DispatchRequest, sessionID, recordID, keyID string) {
-	sessionKey := sessionID
-	if sessionKey == "" {
-		sessionKey = eriwire.ResolveDispatchSessionKey(eriwire.BrainDispatchRequest{
-			SessionID:      req.SessionID,
-			VanadisChunkID: req.VanadisChunkID,
-			ID:             keyID,
-		})
-	}
-	resp, err := handleDispatchViaRestate(ctx, client, req, sessionKey, recordID, keyID)
-	if err != nil {
-		log.Printf("[HTTP] Failed to enqueue dispatch via restate: %v", err)
-		writeErr(w, http.StatusInternalServerError, "Failed to enqueue dispatch: "+err.Error())
-		return
-	}
-	httpCode := http.StatusAccepted
-	if resp.Status == eriwire.StatusSkippedActive || resp.Status == eriwire.StatusAlreadyExists {
-		httpCode = http.StatusOK
-	}
-	dispatchID := strutil.FirstNonEmpty(resp.DispatchID, recordID, keyID)
-	httpkit.WriteJSON(w, httpCode, map[string]string{
-		jsonKeyStatus:     resp.Status,
-		jsonKeyDispatchID: dispatchID,
-		jsonKeyMessageID:  dispatchID,
-		jsonKeySessionID:  sessionKey,
-	})
-}
-
-func handleDispatch(store db.Store) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
-			return
-		}
-
-		var req DispatchRequest
-		if !readPostJSON(w, r, &req) {
-			return
-		}
-
-		if err := validateDispatchRequest(&req); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
-
-		sessionID := strings.TrimSpace(req.SessionID)
-		recordID := strings.TrimSpace(req.ID)
-		keyID := recordID
-		if keyID == "" {
-			keyID = dispatchRequestID(req)
-		}
-
-		if handleDuplicateDispatch(r.Context(), w, store, recordID, sessionID) {
-			return
-		}
-
-		handleRestateDispatch(r.Context(), w, restateclient.ResolveRestateClient(), req, sessionID, recordID, keyID)
-	}
-}
-
-type CancelDispatchRequest struct {
-	DispatchID string `json:"dispatch_id,omitempty"`
-	MessageID  string `json:"message_id,omitempty"`
-	BuildID    string `json:"build_id,omitempty"`
-	ChunkID    string `json:"chunk_id,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-}
-
-func handleCancelDispatch() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			w.Header().Set("Allow", "POST")
-			writeErr(w, http.StatusMethodNotAllowed, "Method not allowed")
-			return
-		}
-		var req CancelDispatchRequest
-		if !readPostJSON(w, r, &req) {
-			return
-		}
-		dispatchID := strings.TrimSpace(req.DispatchID)
-		if dispatchID == "" {
-			dispatchID = strings.TrimSpace(req.MessageID)
-		}
-		buildID := strings.TrimSpace(req.BuildID)
-		// Vanadis routes chunk cancellation via ChunkID; mapped to buildID to preserve the db.Store signature.
-		if buildID == "" {
-			buildID = strings.TrimSpace(req.ChunkID)
-		}
-		if dispatchID == "" && buildID == "" {
-			writeErr(w, http.StatusBadRequest, "Invalid payload: 'dispatch_id' (or 'message_id') or 'build_id' is required")
-			return
-		}
-		reason := resolveCancelReason(req.Reason, buildID, dispatchID)
-		count, ids, err := handleCancelDispatchViaRestate(r.Context(), restateclient.ResolveRestateClient(), dispatchID, buildID, reason)
-		if err != nil {
-			log.Printf("[HTTP] Failed to cancel dispatch via restate: %v", err)
-			writeErr(w, http.StatusInternalServerError, "Failed to cancel dispatch: "+err.Error())
-			return
-		}
-		httpkit.WriteJSON(w, http.StatusOK, map[string]any{jsonKeyStatus: "ok", "cancelled_count": count, "cancelled_ids": ids})
 	}
 }
 
@@ -806,11 +647,11 @@ func handleInternalDiscordInteraction(store db.Store, pool *queue.WorkerPool) ht
 		}
 		var interaction discordgo.Interaction
 		if err := json.Unmarshal(body, &interaction); err != nil || interaction.ID == "" {
-			var env struct {
+			var envelope struct {
 				Interaction *discordgo.Interaction `json:"interaction"`
 			}
-			if err := json.Unmarshal(body, &env); err == nil && env.Interaction != nil {
-				interaction = *env.Interaction
+			if err := json.Unmarshal(body, &envelope); err == nil && envelope.Interaction != nil {
+				interaction = *envelope.Interaction
 			}
 		}
 		if interaction.ID == "" {
@@ -860,8 +701,9 @@ func (rec *statusRecorder) Flush() {
 
 func normalizeRoute(path string) string {
 	switch {
-	case path == "/prompt", path == "/dispatch", path == "/dispatch/cancel", path == "/metrics", path == "/internal/llm",
-		path == "/internal/discord/message", path == "/internal/discord/interaction":
+	case path == "/prompt", path == "/metrics", path == "/internal/llm",
+		path == "/internal/discord/message", path == "/internal/discord/interaction",
+		path == env.ApprovalsMCPPath:
 		return path
 	case path == "/health" || path == "/healthz":
 		return "/health"
@@ -903,8 +745,6 @@ func SetupBrainMux(store db.Store, pool *queue.WorkerPool, agentName string) *ht
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", metrics.Handler())
 	mux.HandleFunc("/prompt", handlePrompt(pool))
-	mux.HandleFunc("/dispatch", handleDispatch(store))
-	mux.HandleFunc("/dispatch/cancel", handleCancelDispatch())
 	mux.HandleFunc("/discord/message", handleDirectMessage(pool))
 	mux.HandleFunc("/internal/discord/message", handleInternalDiscordMessage(pool))
 	mux.HandleFunc("/internal/discord/interaction", handleInternalDiscordInteraction(store, pool))
@@ -936,6 +776,23 @@ func SetupBrainMux(store db.Store, pool *queue.WorkerPool, agentName string) *ht
 	mux.HandleFunc("/api/transcripts/steps", stepsHandler)
 	mux.HandleFunc("/tasks", handleTasks(store))
 	mux.HandleFunc("/internal/llm", handleInternalLLM(restateclient.ActiveRestateIngressClient()))
+	mcp.NewApprovalsMCPHandler(mcp.ApprovalsMCPConfig{
+		AgentName: agentName,
+		Store:     resolveApprovalStore(store),
+		ClientProvider: func() mcp.ApprovalClient {
+			c := restateclient.ActiveRestateIngressClient()
+			if c == nil {
+				return nil
+			}
+			return c
+		},
+		ConfigProvider: func() *config.Config {
+			if pool != nil && pool.AppConfig() != nil {
+				return pool.AppConfig()
+			}
+			return config.ActiveConfig()
+		},
+	}).Register(mux)
 	mux.HandleFunc("/debug/coverage/flush", httpkit.HandleCoverageFlush("eri"))
 	healthHandler := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

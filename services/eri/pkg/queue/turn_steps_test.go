@@ -23,6 +23,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -800,7 +801,7 @@ func TestPublishDispatchOutcome(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			memBus := pubsub.NewMemoryBus()
+			memBus := pubsubtest.NewMemoryBus()
 			defer memBus.Close()
 			bus := &trackingBus{Bus: memBus}
 			cfg := WorkerPoolConfig{EventBus: bus}
@@ -881,7 +882,7 @@ func TestStopBurstTurn(t *testing.T) {
 				err = pool.StopBurstTurn(context.Background(), "turn-s", []string{"a", "b", "c"})
 			}
 			assertStepErr(t, err, tc.wantErr, tc.noStore)
-			assert.Equal(t, tc.wantStop, pool.Turns().Tombstoned("turn-s"))
+			assert.Equal(t, tc.wantStop, pool.turns.Tombstoned("turn-s"))
 			assert.Empty(t, rec.all())
 			assertRows(t, store, tc.wantRows)
 		})
@@ -924,7 +925,7 @@ func TestFailBurstTurn(t *testing.T) {
 			assertStepErr(t, err, tc.wantErr, tc.noStore)
 			assert.Equal(t, strings.Join(tc.wantNotices, "|"), strings.Join(rec.all(), "|"), "notices")
 			if !tc.noStore {
-				assert.True(t, pool.Turns().Tombstoned("turn-f"), "turn not tombstoned")
+				assert.True(t, pool.turns.Tombstoned("turn-f"), "turn not tombstoned")
 			}
 			assertRows(t, store, tc.wantRows)
 		})
@@ -985,7 +986,7 @@ func TestFailDispatchTurn(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			memBus := pubsub.NewMemoryBus()
+			memBus := pubsubtest.NewMemoryBus()
 			defer memBus.Close()
 			bus := &trackingBus{Bus: memBus}
 			pool, store := stepPool(t, stepFixture{noStore: tc.noStore, disps: []db.Dispatch{{ID: "d1", Source: "vanadis", Prompt: "p", Status: tc.status}}, sabotageSQL: tc.sabotageSQL}, WorkerPoolConfig{EventBus: bus})

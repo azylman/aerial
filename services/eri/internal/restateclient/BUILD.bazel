@@ -12,6 +12,7 @@ go_library(
     deps = [
         "//pkg/eriwire",
         "//pkg/tracing",
+        "//services/eri/pkg/approvals",
         "//services/eri/pkg/llmcall",
         "//services/eri/pkg/metrics",
         "//services/eri/pkg/queue",
@@ -25,16 +26,18 @@ go_library(
 go_test(
     name = "restateclient_test",
     srcs = [
+        "approvals_test.go",
         "client_test.go",
         "goleak_test.go",
     ],
     embed = [":restateclient"],
     deps = [
-        "//pkg/eriwire",
+        "//services/eri/pkg/approvals",
         "//services/eri/pkg/llmcall",
         "//services/eri/pkg/metrics",
         "//services/eri/pkg/queue",
         "//services/eri/pkg/runner",
+        "@com_github_restatedev_sdk_go//ingress:go_default_library",
         "@com_github_stretchr_testify//assert:go_default_library",
         "@com_github_stretchr_testify//require:go_default_library",
         "@org_uber_go_goleak//:go_default_library",

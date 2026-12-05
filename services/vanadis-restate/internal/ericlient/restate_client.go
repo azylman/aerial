@@ -34,13 +34,9 @@ func DispatchSessionServiceName(name string) string {
 	return eriwire.DispatchSessionServiceName(name)
 }
 
-// StatusWidgetDeliverer abstracts status widget delivery to decouple from concrete discord sender.
-type StatusWidgetDeliverer interface {
-	DeliverStatusWidget(ctx context.Context, req StatusWidgetRequest) (string, error)
-	// DeleteStatusWidget removes messageID with agentName's own sender; a
-	// missing message is a success.
-	DeleteStatusWidget(ctx context.Context, agentName, channelID, messageID string) error
-}
+// StatusWidgetDeliverer is the optional direct Discord sender. RestateEriClient
+// probes it for agentMessageDeliverer and buildThreadResolver.
+type StatusWidgetDeliverer any
 
 const errDomain = "vanadis-restate.ericlient"
 
@@ -347,40 +343,6 @@ func (c *RestateEriClient) enqueueThreadPrompt(ctx context.Context, agentName, t
 // no ingress URL is configured; they never fall back to eri HTTP.
 var errRestateNotConfigured = errors.New("restate url not configured")
 
-// PromptAgent enqueues a prompt turn on agent's ThreadSession through
-// Restate ingress, keyed by the caller's deterministic idempotency key (the
-// message ID derives from it too, so a resend is one turn). It never falls
-// back to eri HTTP.
-func (c *RestateEriClient) PromptAgent(ctx context.Context, agentName, threadID, prompt, idempotencyKey string) error {
-	if c == nil {
-		return oops.In(errDomain).New("restate eri client is nil")
-	}
-	cleanThreadID, cleanPrompt, cleanKey := strings.TrimSpace(threadID), strings.TrimSpace(prompt), strings.TrimSpace(idempotencyKey)
-	if cleanThreadID == "" || cleanPrompt == "" {
-		return nil
-	}
-	if c.restateURL == "" {
-		return errRestateNotConfigured
-	}
-	if cleanKey == "" {
-		return oops.In(errDomain).New("prompt idempotency key is required")
-	}
-	return c.enqueueThreadPrompt(ctx, c.resolveAgent(agentName), cleanThreadID, cleanPrompt, deterministicPromptMessageID(cleanThreadID, cleanKey), cleanKey)
-}
-
-// DispatchRestate enqueues a background dispatch on req.Agent's
-// DispatchSession through Restate ingress with Dispatch's status mapping.
-// It never falls back to eri HTTP.
-func (c *RestateEriClient) DispatchRestate(ctx context.Context, req eriwire.BrainDispatchRequest) error {
-	if c == nil {
-		return oops.In(errDomain).New("restate eri client is nil")
-	}
-	if c.restateURL == "" {
-		return errRestateNotConfigured
-	}
-	return c.Dispatch(ctx, req)
-}
-
 // MessageAgent delivers a plain direct message through agent's Discord
 // sender. It requires direct Discord auth and an agent-routing deliverer and
 // never falls back to eri HTTP.
@@ -437,49 +399,6 @@ func (c *RestateEriClient) resolveAgent(name string) string {
 		return clean
 	}
 	return c.agentName
-}
-
-func (c *RestateEriClient) Widget(ctx context.Context, req StatusWidgetRequest) (string, error) {
-	if c == nil {
-		return "", oops.In(errDomain).New("restate eri client is nil")
-	}
-	if c.restateURL == "" {
-		return "", oops.In(errDomain).New("restate url not configured")
-	}
-	if strings.TrimSpace(req.Agent) == "" {
-		req.Agent = c.effectiveAgent(ctx)
-	}
-	c.widgetMu.RLock()
-	deliverer := c.widgetDeliverer
-	hasDiscordToken := c.hasDiscordAuth
-	c.widgetMu.RUnlock()
-
-	if deliverer == nil || !hasDiscordToken {
-		return "", oops.In(errDomain).New("direct widget delivery is unconfigured")
-	}
-
-	return deliverer.DeliverStatusWidget(ctx, req)
-}
-
-// DeleteWidget removes a status widget through the direct deliverer under the
-// same conditions Widget delivers through it. The eri HTTP fallback has no
-// delete route, so without direct delivery it is a no-op.
-func (c *RestateEriClient) DeleteWidget(ctx context.Context, agentName, channelID, messageID string) error {
-	if c == nil {
-		return oops.In(errDomain).New("restate eri client is nil")
-	}
-	cleanChannelID, cleanMessageID := strings.TrimSpace(channelID), strings.TrimSpace(messageID)
-	if cleanChannelID == "" || cleanMessageID == "" {
-		return nil
-	}
-	c.widgetMu.RLock()
-	deliverer := c.widgetDeliverer
-	hasDiscordToken := c.hasDiscordAuth
-	c.widgetMu.RUnlock()
-	if deliverer != nil && hasDiscordToken && c.restateURL != "" {
-		return deliverer.DeleteStatusWidget(ctx, c.effectiveAgent(ctx, agentName), cleanChannelID, cleanMessageID)
-	}
-	return nil
 }
 
 func (c *RestateEriClient) Message(ctx context.Context, channelID, content string) error {

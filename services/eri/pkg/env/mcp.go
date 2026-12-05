@@ -1,7 +1,6 @@
 package env
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -17,53 +16,6 @@ import (
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
-
-func loadFileBasedMCPServers(dataDir, fallbackConfig string, mergedServers map[string]any) {
-	configPaths := []string{
-		"/share/aerial-config/mcp.config.json",
-		"/share/aerial-config/mcp.json",
-		"/config/mcp.config.json",
-		"/config/mcp.json",
-	}
-	if dataDir != "" {
-		configPaths = append(configPaths, filepath.Join(dataDir, "mcp.config.json"))
-	}
-	configPaths = append(configPaths, "./mcp.config.json")
-
-	var rawBytes []byte
-	for _, cp := range configPaths {
-		if data, err := os.ReadFile(cp); err == nil && len(bytes.TrimSpace(data)) > 0 {
-			log.Printf("Loaded MCP configuration from %s", cp)
-			rawBytes = data
-			break
-		}
-	}
-
-	if len(rawBytes) == 0 && fallbackConfig != "" {
-		rawBytes = []byte(fallbackConfig)
-	}
-
-	if len(rawBytes) > 0 {
-		var parsed map[string]any
-		if err := json.Unmarshal(rawBytes, &parsed); err == nil {
-			if servers, ok := parsed["mcpServers"].(map[string]any); ok {
-				maps.Copy(mergedServers, servers)
-			}
-		}
-	}
-}
-
-func (p *Provisioner) loadDiscordBaseMCPServers(cfg *config.Config, mergedServers map[string]any) {
-	dataDir := ""
-	if p != nil {
-		dataDir = p.dataDir
-	}
-	fallbackConfig := ""
-	if cfg != nil {
-		fallbackConfig = cfg.Current().MCPConfig
-	}
-	loadFileBasedMCPServers(dataDir, fallbackConfig, mergedServers)
-}
 
 func selectTargetServers(cur *config.ConfigData, target RuleTarget) []map[string]json.RawMessage {
 	if target == TargetEphemeral {
@@ -108,6 +60,59 @@ func overlayConfigMCPServers(cfg *config.Config, target RuleTarget, mergedServer
 			}
 		}
 	}
+}
+
+// ResolvedMCPServer describes a resolved Streamable-HTTP MCP server and its tool policy.
+type ResolvedMCPServer struct {
+	Name      string
+	ServerURL string
+	Headers   map[string]string
+	Policy    ServerPolicy
+}
+
+// ResolveDiscordMCPServers returns the merged Discord Streamable-HTTP MCP servers
+// (from config.yaml McpServers.Common and McpServers.Discord)
+// with each server's ServerURL, Headers, and ServerPolicy (EnabledTools/DisabledTools),
+// excluding stdio/SSE entries and internal approvals/checklist servers.
+func ResolveDiscordMCPServers(cfg *config.Config) map[string]ResolvedMCPServer {
+	mergedServers := make(map[string]any)
+	overlayConfigMCPServers(cfg, TargetDiscord, mergedServers)
+
+	resolved := make(map[string]ResolvedMCPServer, len(mergedServers))
+	for name, v := range mergedServers {
+		if strings.EqualFold(name, "approvals") || strings.EqualFold(name, "checklist") {
+			continue
+		}
+		entry, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		if stringField(entry, mcpKeyCommand) != "" || strings.EqualFold(stringField(entry, mcpKeyType), "sse") {
+			continue
+		}
+		var serverURL string
+		for _, key := range mcpURLKeys {
+			if u := stringField(entry, key); u != "" {
+				serverURL = u
+				break
+			}
+		}
+		if serverURL == "" {
+			continue
+		}
+		policy := ServerPolicy{
+			UpstreamURL:   serverURL,
+			EnabledTools:  extractToolSet(entry, "enabledTools", "enabled_tools"),
+			DisabledTools: extractToolSet(entry, "disabledTools", "disabled_tools"),
+		}
+		resolved[name] = ResolvedMCPServer{
+			Name:      name,
+			ServerURL: serverURL,
+			Headers:   extractMCPHeaders(entry, serverURL, ""),
+			Policy:    policy,
+		}
+	}
+	return resolved
 }
 
 // StripProxyPolicyFields removes loopback proxy policy configuration fields from servers
@@ -200,10 +205,6 @@ func applyVoiceAllowedTools(mergedServers map[string]any, allowedTools []string)
 func (p *Provisioner) LoadTargetMCPConfig(cfg *config.Config, target RuleTarget) json.RawMessage {
 	mergedServers := make(map[string]any)
 
-	if target == TargetDiscord {
-		p.loadDiscordBaseMCPServers(cfg, mergedServers)
-	}
-
 	// Overlay custom MCP servers from config.yaml
 	overlayConfigMCPServers(cfg, target, mergedServers)
 	if target == TargetVoice && cfg != nil && cfg.Current() != nil {
@@ -212,8 +213,16 @@ func (p *Provisioner) LoadTargetMCPConfig(cfg *config.Config, target RuleTarget)
 	if target == TargetDiscord && p != nil && p.mcpProxy != nil && p.mcpProxy.port != "" {
 		if _, exists := mergedServers["checklist"]; !exists {
 			mergedServers["checklist"] = map[string]any{
-				mcpKeyType: "http",
+				mcpKeyType: mcpTypeHTTP,
 				mcpKeyURL:  "http://127.0.0.1:" + p.mcpProxy.port + ChecklistMCPPath,
+			}
+		}
+	}
+	if target == TargetDiscord && p != nil && p.approvalsURL != "" {
+		if _, exists := mergedServers["approvals"]; !exists {
+			mergedServers["approvals"] = map[string]any{
+				mcpKeyType: mcpTypeHTTP,
+				mcpKeyURL:  p.approvalsURL + ApprovalsMCPPath,
 			}
 		}
 	}
@@ -526,6 +535,7 @@ func extractTargetFromRawMCPConfig(rawConfig json.RawMessage) string {
 
 const (
 	mcpKeyType       = "type"
+	mcpTypeHTTP      = "http"
 	mcpKeyURL        = "url"
 	mcpKeyCommand    = "command"
 	mcpKeyHooks      = "hooks"

@@ -94,7 +94,7 @@ func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery str
 	populatePullRequestEvent(&p, res)
 	slog.InfoContext(ctx, "[synapse] [restate] pull_request", "repo", res.Repo, "pr", res.PRNumber, "action", res.Action, "head_sha", res.HeadSHA, "merge_sha", res.MergeSHA, "delivery", delivery)
 	meta := ResolveAerialPRMetadata(res.Repo, res.Branch, p.PullRequest.Body)
-	if meta.TargetID == "" && ExtractChunkIDFromBranch(res.Repo, res.Branch) != "" && s.currentConfig().DefaultOwner {
+	if meta.TargetID == "" && ExtractChunkIDFromBranch(res.Repo, res.Branch) != "" && s.ownsDefault() {
 		meta.TargetID = s.systemChannelTarget()
 	}
 	if s.isForeignBotEvent(meta) || res.PRNumber <= 0 {
@@ -113,56 +113,70 @@ func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery str
 		}
 		res.TargetID = reg.TargetID
 	}
-	title := p.PullRequest.Title
-	// Reopened and synchronize carry the title (PRObject fills it only
-	// when empty); every other action
-	// leaves it to the self-registration.
 	ev := prwire.PREvent{
 		Repo: res.Repo, PRNumber: res.PRNumber, HeadSHA: res.HeadSHA, Branch: res.Branch,
 		Agent: meta.OwningAgent(),
 	}
-	var handler string
+	handler, ok := ownedPullRequestAction(res, p.PullRequest, &ev)
+	if !ok {
+		if res.Action == "auto_merge_disabled" {
+			return res, s.processOwnedAutoMergeDisabled(ctx, res, p.PullRequest)
+		}
+		if res.Action == ghActionReopened {
+			return res, nil
+		}
+		return res, s.syncPullRequestApproval(ctx, res, p.PullRequest)
+	}
+	if err := s.sendOwnedPR(ctx, handler, ev); err != nil {
+		return nil, err
+	}
+	if res.Action == ghActionReadyForReview {
+		if err := s.sendOwnedReadyForReviewAutoUpdate(ctx, delivery, res); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.syncPullRequestApproval(ctx, res, p.PullRequest); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+func ownedPullRequestAction(res *ResolvedGitHubEvent, pr GitHubPullRequest, ev *prwire.PREvent) (string, bool) {
+	title := pr.Title
 	switch res.Action {
 	case ghActionOpened:
-		handler = prwire.PRHandlerOpened
 		fact := ownedFact(res, ghActionOpened, prOpen)
 		fact.Title = title
 		ev.Facts = facts(fact)
+		return prwire.PRHandlerOpened, true
 	case ghActionReopened:
 		if strings.TrimSpace(res.HeadSHA) == "" {
-			return res, nil
+			return "", false
 		}
-		handler = prwire.PRHandlerReopened
 		ev.Title = title
+		return prwire.PRHandlerReopened, true
+	case ghActionReadyForReview:
+		ev.Title = title
+		return prwire.PRHandlerReadyForReview, true
 	case ghActionSynchronize:
-		handler = prwire.PRHandlerSynchronized
 		ev.Title = title
 		ev.BeforeSHA = res.BeforeSHA
 		fact := ownedFact(res, ghActionSynchronize, prOpen)
 		fact.Title = title
 		fact.Quiet = false
 		ev.Facts = facts(fact)
+		return prwire.PRHandlerSynchronized, true
 	case ghActionClosed:
-		if p.PullRequest.Merged {
-			handler = prwire.PRHandlerMerged
+		if pr.Merged {
 			ev.MergeSHA = res.MergeSHA
 			ev.Facts = facts(ownedFact(res, prMerged, prMerged))
-		} else {
-			handler = prwire.PRHandlerClosed
-			ev.Facts = facts(ownedFact(res, prClosedUnmerged, prClosedUnmerged))
+			return prwire.PRHandlerMerged, true
 		}
-	case "auto_merge_disabled":
-		return res, s.processOwnedAutoMergeDisabled(ctx, res, p.PullRequest)
+		ev.Facts = facts(ownedFact(res, prClosedUnmerged, prClosedUnmerged))
+		return prwire.PRHandlerClosed, true
 	default:
-		return res, s.syncPullRequestApproval(ctx, res, p.PullRequest)
+		return "", false
 	}
-	if err := s.sendOwnedPR(ctx, handler, ev); err != nil {
-		return nil, err
-	}
-	if err := s.syncPullRequestApproval(ctx, res, p.PullRequest); err != nil {
-		return nil, err
-	}
-	return res, nil
 }
 
 func (s *RouterServer) processOwnedPullRequestReview(ctx context.Context, delivery string, body []byte, res *ResolvedGitHubEvent) (*ResolvedGitHubEvent, error) {
@@ -212,6 +226,17 @@ func (s *RouterServer) processOwnedAutoMergeDisabled(ctx context.Context, res *R
 		Repo: res.Repo, PRNumber: res.PRNumber, HeadSHA: res.HeadSHA, Branch: res.Branch,
 		TargetID: res.TargetID, Facts: facts(ownedFact(res, prConflict, prConflict)),
 	})
+}
+
+func (s *RouterServer) sendOwnedReadyForReviewAutoUpdate(ctx context.Context, delivery string, res *ResolvedGitHubEvent) error {
+	if strings.TrimSpace(res.HeadSHA) == "" || prwire.IsZeroSHA(res.HeadSHA) {
+		return nil
+	}
+	checkName := ghActionReadyForReview
+	if id := strings.TrimSpace(delivery); id != "" {
+		checkName = ghActionReadyForReview + ":" + id
+	}
+	return s.sendOwnedAutoUpdateRequest(ctx, res.Repo, res.PRNumber, res.HeadSHA, "", checkName, false)
 }
 
 // resolveOwnedPayloadPR takes the PR from the webhook payload only; a
@@ -527,7 +552,7 @@ func (s *RouterServer) processOwnedPush(ctx context.Context, body []byte, res *R
 	// Flux receiver whether or not a PR resolved, so a direct commit to main
 	// still deploys. Only the default owner dispatches it; synapse reads no
 	// PR targets.
-	if s.cfgSrc.Current().DefaultOwner {
+	if s.ownsDefault() {
 		if err := s.sendOwnedRepo(ctx, prwire.RepoHandlerGitPush, prwire.RepoEvent{
 			Repo: res.Repo, MainSHA: res.HeadSHA, PRNumber: res.PRNumber, Ref: p.Ref,
 		}); err != nil {
@@ -613,6 +638,10 @@ func (s *RouterServer) processOwnedBuildMetadataCheck(ctx context.Context, p Git
 	}
 	fact := ownedFact(res, "check_updated", "")
 	if _, err := s.ownedBuildConsumer(&fact).RefreshPRBuildMetadata(ctx, res.Repo, res.PRNumber, res.HeadSHA); err != nil {
+		if errors.Is(err, buildmeta.ErrBuildMetadataMissing) {
+			logBuildMetadataWarning(ctx, "refreshing build metadata on check run", res.Repo, res.PRNumber, err)
+			return nil
+		}
 		return oops.In(errDomain).Wrapf(err, "refresh build metadata")
 	}
 	return nil
@@ -690,7 +719,7 @@ func (s *RouterServer) systemChannelTarget() string {
 // reopened or synchronize registers under the system channel with its title
 // and no owner.
 func (s *RouterServer) dependabotSelfRegistration(res *ResolvedGitHubEvent, p GitHubPullRequestPayload) (prSelfRegistration, bool) {
-	if !s.currentConfig().DefaultOwner || !isDependabotPR(p) || res.PRNumber <= 0 {
+	if !s.ownsDefault() || !isDependabotPR(p) || res.PRNumber <= 0 {
 		return prSelfRegistration{}, false
 	}
 	switch res.Action {
@@ -711,10 +740,10 @@ func (s *RouterServer) metadataSelfRegistration(res *ResolvedGitHubEvent, pr Git
 		return prSelfRegistration{}, false
 	}
 	meta := ResolveAerialPRMetadata(res.Repo, res.Branch, pr.Body)
-	if meta.TargetID == "" && ExtractChunkIDFromBranch(res.Repo, res.Branch) != "" && s.currentConfig().DefaultOwner {
+	if meta.TargetID == "" && ExtractChunkIDFromBranch(res.Repo, res.Branch) != "" && s.ownsDefault() {
 		meta.TargetID = s.systemChannelTarget()
 	}
-	if res.PRNumber <= 0 || s.isForeignBotEvent(meta) || (meta.BotID == "" && !s.currentConfig().DefaultOwner) ||
+	if res.PRNumber <= 0 || s.isForeignBotEvent(meta) || (meta.BotID == "" && !s.ownsDefault()) ||
 		(res.Action == ghActionClosed && !pr.Merged) {
 		return prSelfRegistration{}, false
 	}
@@ -766,7 +795,7 @@ func hasPayloadRepoMismatch(prNumber int, prs []GitHubCheckRunPR) bool {
 // branch registers under the system channel with
 // no title and no owner, after verifying the PR is a same-repo dependabot[bot] PR.
 func (s *RouterServer) dependabotCIHealRegistration(ctx context.Context, res *ResolvedGitHubEvent, prs []GitHubCheckRunPR) (prSelfRegistration, bool, error) {
-	if s == nil || !s.currentConfig().DefaultOwner || !isDependabotBranch(res.Branch) || res.PRNumber <= 0 {
+	if s == nil || !s.ownsDefault() || !isDependabotBranch(res.Branch) || res.PRNumber <= 0 {
 		return prSelfRegistration{}, false, nil
 	}
 	if hasPayloadRepoMismatch(res.PRNumber, prs) {

@@ -78,6 +78,21 @@ type checklistToolArgs struct {
 
 // ServeHTTP handles JSON-RPC 2.0 Streamable HTTP MCP requests for progress_checklist.
 func (h *ChecklistMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	serveStreamableJSONRPC(w, r, "aerial-checklist",
+		func() any { return []checklistToolDef{checklistToolDefinition()} },
+		func(r *http.Request, params json.RawMessage) (string, bool) {
+			return h.handleToolCall(r, params), false
+		},
+	)
+}
+
+func serveStreamableJSONRPC(
+	w http.ResponseWriter,
+	r *http.Request,
+	serverName string,
+	listTools func() any,
+	callTool func(*http.Request, json.RawMessage) (string, bool),
+) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxChecklistRequestBytes)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -105,24 +120,28 @@ func (h *ChecklistMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		writeChecklistRPCResult(w, id, map[string]any{
 			"protocolVersion": checklistProtocolVersion,
 			"capabilities": map[string]any{
-				"tools": map[string]any{},
+				mcpKeyTools: map[string]any{},
 			},
 			"serverInfo": map[string]any{
-				"name":    "aerial-checklist",
+				"name":    serverName,
 				"version": "1.0.0",
 			},
 		})
 	case "tools/list":
 		writeChecklistRPCResult(w, id, map[string]any{
-			"tools": []checklistToolDef{checklistToolDefinition()},
+			mcpKeyTools: listTools(),
 		})
 	case mcpMethodToolsCall:
-		text := h.handleToolCall(r, req.Params)
-		writeChecklistRPCResult(w, id, map[string]any{
+		text, isErr := callTool(r, req.Params)
+		res := map[string]any{
 			"content": []checklistTextContent{
 				{Type: checklistTextContentType, Text: text},
 			},
-		})
+		}
+		if isErr {
+			res["isError"] = true
+		}
+		writeChecklistRPCResult(w, id, res)
 	default:
 		if strings.HasPrefix(req.Method, "notifications/") {
 			w.WriteHeader(http.StatusAccepted)

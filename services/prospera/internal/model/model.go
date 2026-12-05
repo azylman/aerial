@@ -80,5 +80,8 @@ type VoiceMessage struct {
 	MediaURLs        []string  `json:"media_urls"`
 	RelatedCallID    string    `json:"related_call_id,omitempty"`
 	DiscordDelivered bool      `json:"discord_delivered"`
+	DeliveryStatus   string    `json:"delivery_status,omitempty"`
+	ErrorCode        string    `json:"error_code,omitempty"`
+	ErrorMessage     string    `json:"error_message,omitempty"`
 	CreatedAt        time.Time `json:"created_at"`
 }

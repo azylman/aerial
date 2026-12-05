@@ -56,8 +56,6 @@ const (
 	LabelRouteDispatchOutcome      = "RouteDispatchOutcome"
 	LabelRouteAttachPR             = "RouteAttachPR"
 	LabelRouteFailChunk            = "RouteFailChunk"
-	LabelRouteBuildReconcile       = "RouteBuildReconcile"
-	LabelRouteSteerChunk           = "RouteSteerChunk"
 )
 
 var reconcileErrorHandlerLabels = []string{
@@ -88,8 +86,6 @@ var reconcileErrorHandlerLabels = []string{
 	LabelRouteDispatchOutcome,
 	LabelRouteAttachPR,
 	LabelRouteFailChunk,
-	LabelRouteBuildReconcile,
-	LabelRouteSteerChunk,
 }
 
 var reconcileErrorsTotal = prometheus.NewCounterVec(
@@ -1137,8 +1133,8 @@ func (b *BuildObject) reconcileAttachedChunkState(ctx context.Context, buildID, 
 		return rErr
 	}
 	if b.executor != nil && chunk.Status == statusPROpened {
-		if aErr := b.executor.EnsurePRAutoMergeAndContext(ctx, *bld, chunks, chunk, prNumber); aErr != nil {
-			slog.WarnContext(ctx, "[vanadis-restate] ensure pr auto-merge warning", "chunk_id", chunk.ID, "pr_number", prNumber, "error", aErr)
+		if aErr := b.executor.EnsurePRBuildContext(ctx, *bld, chunks, chunk, prNumber); aErr != nil {
+			slog.WarnContext(ctx, "[vanadis-restate] ensure pr build context warning", "chunk_id", chunk.ID, "pr_number", prNumber, "error", aErr)
 		}
 	}
 	if chunk.Status == statusCompleted {

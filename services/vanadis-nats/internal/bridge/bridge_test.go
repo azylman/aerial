@@ -31,7 +31,7 @@ type consumerBus struct {
 
 func newConsumerBus(t *testing.T, ensureErr error, consumeErrs map[string]error) *consumerBus {
 	t.Helper()
-	mem := pubsub.NewMemoryBus()
+	mem := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = mem.Close() })
 	return &consumerBus{Bus: mem, EnsureErr: ensureErr, consumeErrs: consumeErrs}
 }
@@ -325,8 +325,6 @@ func TestSettleFailedDelivery_Direct(t *testing.T) {
 
 func keyMsg(hdr nats.Header) *pubsubtest.Message { return &pubsubtest.Message{Hdr: hdr} }
 
-var bothKeyHeaders = nats.Header{pubsub.HeaderMsgID: []string{"msg-id-1"}, "Idempotency-Key": []string{"idem-1"}}
-
 func TestPRIdempotencyKey(t *testing.T) {
 	t.Parallel()
 
@@ -339,8 +337,7 @@ func TestPRIdempotencyKey(t *testing.T) {
 		ev   prwire.PRLifecycleEvent
 		want string
 	}{
-		{"Idempotency-Key header", keyMsg(nats.Header{"Idempotency-Key": []string{"idem-456"}}), ev, "idem-456"},
-		{"MsgID beats Idempotency-Key", keyMsg(bothKeyHeaders), ev, "msg-id-1"},
+		{"MsgID header", keyMsg(msgIDHeader("msg-id-1")), ev, "msg-id-1"},
 		{"nil message zero occurred_at fallback", nil, ev, "pr:example/repo:42:opened:abc:ci"},
 		{"blank header non-zero occurred_at fallback", keyMsg(msgIDHeader(" ")), evAt, "pr:example/repo:42:opened:abc:ci:100000000200"},
 	}
@@ -363,8 +360,7 @@ func TestDispatchIdempotencyKey(t *testing.T) {
 		ev   pubsub.DispatchOutcomeEvent
 		want string
 	}{
-		{"Idempotency-Key header", keyMsg(nats.Header{"Idempotency-Key": []string{"disp-idem-456"}}), ev, "disp-idem-456"},
-		{"MsgID beats Idempotency-Key", keyMsg(bothKeyHeaders), ev, "msg-id-1"},
+		{"MsgID header", keyMsg(msgIDHeader("msg-id-1")), ev, "msg-id-1"},
 		{"nil message fallback", nil, ev, "dispatch:disp-1:chk-1:failed"},
 	}
 

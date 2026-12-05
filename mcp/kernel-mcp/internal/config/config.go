@@ -525,36 +525,7 @@ func applyYAMLFile(cfg *Config, configPath string) error {
 }
 
 func applyEnvOverrides(cfg *Config, getenv func(string) string) {
-	for _, envURL := range []string{"KERNEL_CDP_URL", "KERNEL_API_URL"} {
-		if val := strings.TrimSpace(getenv(envURL)); val != "" {
-			h, p := ParseURLHostPort(val)
-			if h != "" {
-				cfg.CDPHost = h
-			}
-			if p != "" {
-				cfg.CDPPort = p
-			}
-			break
-		}
-	}
-
 	if val := strings.TrimSpace(getenv("PORT")); val != "" {
 		cfg.Port = val
-	}
-	if val := strings.TrimSpace(getenv("CDP_HOST")); val != "" {
-		cfg.CDPHost = val
-	}
-	if val := strings.TrimSpace(getenv("CDP_PORT")); val != "" {
-		cfg.CDPPort = val
-	}
-	if val := strings.TrimSpace(getenv("SETTLE_DELAY")); val != "" {
-		if d, err := time.ParseDuration(val); err == nil {
-			cfg.SettleDelay = d
-		}
-	}
-	if val := strings.TrimSpace(getenv("MIN_NAV_INTERVAL")); val != "" {
-		if d, err := time.ParseDuration(val); err == nil {
-			cfg.MinNavInterval = d
-		}
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/services/eri/pkg/approvals"
 	"github.com/azylman/aerial/services/eri/pkg/cards"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
@@ -70,6 +71,15 @@ func resolveCardStore(store db.Store) cards.Store {
 	return nil
 }
 
+func resolveApprovalStore(store db.Store) approvals.Store {
+	if p, ok := store.(sqlDBProvider); ok {
+		if sqlDB := p.SQLDB(); sqlDB != nil {
+			return approvals.NewSQLStore(sqlDB)
+		}
+	}
+	return nil
+}
+
 // cardPoker publishes card sync wakeups for cards owned by this eri's stack.
 type cardPoker struct {
 	busFn func() pubsub.Bus
@@ -83,7 +93,6 @@ type cardPoker struct {
 func registerCardRoutes(mux *http.ServeMux, cardStore cards.Store, busFn func() pubsub.Bus, ownAgent string) {
 	poker := cardPoker{busFn: busFn, agent: cardwire.NormalizeCardAgent(ownAgent)}
 	mux.HandleFunc("PUT /internal/cards/{card_key}", handleUpsertCard(cardStore, poker))
-	mux.HandleFunc("PUT /internal/cards/{card_key}/steps/{step_key}", handleUpsertCardStep(cardStore, poker))
 	mux.HandleFunc("PATCH /internal/cards/{card_key}/steps/{step_key}", handlePatchCardStep(cardStore, poker))
 	mux.HandleFunc("POST /internal/cards/{card_key}/sink", handleSinkCard(cardStore, poker))
 }
@@ -184,29 +193,6 @@ func decodeCardStepReq[T interface{ Validate() error }](w http.ResponseWriter, r
 		return "", "", zero, false
 	}
 	return cardKey, stepKey, req, true
-}
-
-func handleUpsertCardStep(cardStore cards.Store, poker cardPoker) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		cardKey, stepKey, req, ok := decodeCardStepReq[cardwire.UpsertCardStepRequest](w, r, cardStore)
-		if !ok {
-			return
-		}
-		rec, err := cardStore.UpsertStep(r.Context(), cardKey, stepKey, req)
-		if errors.Is(err, cards.ErrCardNotFound) {
-			writeErr(w, http.StatusNotFound, "Card not found")
-			return
-		}
-		if err != nil {
-			log.Printf("[cards] upsert step %s/%s failed: %v", cardKey, stepKey, err)
-			writeErr(w, http.StatusInternalServerError, "Failed to persist card step")
-			return
-		}
-		if !publishCardPoke(w, r, poker, rec, req.Source) {
-			return
-		}
-		writeCardResponse(w, rec)
-	}
 }
 
 func handlePatchCardStep(cardStore cards.Store, poker cardPoker) http.HandlerFunc {

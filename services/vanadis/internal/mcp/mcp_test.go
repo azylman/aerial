@@ -23,13 +23,13 @@ import (
 	"github.com/azylman/aerial/services/vanadis/internal/storetest"
 )
 
-func newTestHandler(st store.VanadisStore, ingressURL string, enabled bool) *Handler {
-	return NewHandler(st, restate.NewClient(config.RestateConfig{RestateIngressURL: ingressURL}, nil), enabled)
+func newTestHandler(st store.VanadisStore, ingressURL string) *Handler {
+	return NewHandler(st, restate.NewClient(config.RestateConfig{RestateIngressURL: ingressURL}, nil))
 }
 
 func TestMCP_HTTPTransport(t *testing.T) {
 	t.Parallel()
-	handler := newTestHandler(storetest.New(), "", true).NewHTTPHandler()
+	handler := newTestHandler(storetest.New(), "").NewHTTPHandler()
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
 
@@ -327,7 +327,7 @@ func callMCPTool(t *testing.T, tc mcpToolCase, auth *k8sauth.Authenticator, call
 	if !tc.fx.nilStore {
 		ingressURL = restateServer.URL
 	}
-	h := NewHandler(st, restate.NewClient(config.RestateConfig{RestateIngressURL: ingressURL}, restateServer.Client()), true, auth)
+	h := NewHandler(st, restate.NewClient(config.RestateConfig{RestateIngressURL: ingressURL}, restateServer.Client()), auth)
 	handler := h.NewHTTPHandler()
 
 	reqBody := `{"jsonrpc":"2.0","id":100,"method":"tools/call","params":{"name":"` + tc.tool + `","arguments":` + tc.args + `}}`
@@ -552,7 +552,6 @@ func TestRetryActionIntake(t *testing.T) {
 		prNumber                  int
 		wantDispatch              string
 		noIngress                 bool
-		disabled                  bool
 	}{
 		{name: "missing replacement", body: `{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"vanadis-c1-turn-0","reason":"retry","expected_instructions":"old"}`, ingressStatus: 200, ingressBody: `{"build_id":"b1","chunk_id":"c1","dispatch_id":"vanadis-c1-turn-1","accepted":true}`, wantStatus: 400},
 		{name: "missing expected", body: `{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"vanadis-c1-turn-0","reason":"retry","replacement_instructions":"new"}`, ingressStatus: 200, ingressBody: `{"build_id":"b1","chunk_id":"c1","dispatch_id":"vanadis-c1-turn-1","accepted":true}`, wantStatus: 400},
@@ -569,7 +568,6 @@ func TestRetryActionIntake(t *testing.T) {
 		{name: "attached PR retained acceptance", buildStatus: "failed", generation: 1, prNumber: 123, body: `{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"vanadis-c1-turn-0","reason":"retry"}`, ingressStatus: 200, ingressBody: `{"build_id":"b1","chunk_id":"c1","dispatch_id":"vanadis-c1-turn-1","accepted":true}`, wantStatus: 200},
 		{name: "attached PR new retry accepted", buildStatus: "failed", generation: 1, prNumber: 123, body: `{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"vanadis-c1-turn-1","reason":"retry"}`, ingressStatus: 200, ingressBody: `{"build_id":"b1","chunk_id":"c1","dispatch_id":"vanadis-c1-turn-2","accepted":true}`, wantStatus: 200, wantDispatch: "vanadis-c1-turn-2"},
 		{name: "missing ingress", body: `{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"vanadis-c1-turn-0","reason":"retry"}`, noIngress: true, wantStatus: 503},
-		{name: "disabled ingress", disabled: true, body: `{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"vanadis-c1-turn-0","reason":"retry"}`, noIngress: false, wantStatus: 503},
 		{name: "missing identity", body: `{"build_id":"b1","chunk_id":"c1","reason":"retry"}`, wantStatus: 400},
 		{name: "wrong build", body: `{"build_id":"b2","chunk_id":"c1","expected_dispatch_id":"vanadis-c1-turn-0","reason":"retry"}`, wantStatus: 400},
 		{name: "invalid json", body: `{`, wantStatus: 400},
@@ -588,7 +586,7 @@ func TestRetryActionIntake(t *testing.T) {
 			if !tc.noIngress {
 				rc = restate.NewClient(config.RestateConfig{RestateIngressURL: ts.URL}, ts.Client())
 			}
-			h := &Handler{Store: &retryReadFixture{status: status, generation: tc.generation, prNumber: tc.prNumber}, Restate: rc, RestateEnabled: !tc.disabled}
+			h := &Handler{Store: &retryReadFixture{status: status, generation: tc.generation, prNumber: tc.prNumber}, Restate: rc}
 			var req RetryActionChunkRequest
 			unmarshalErr := json.Unmarshal([]byte(tc.body), &req)
 			var res *RetryActionChunkResult
@@ -665,7 +663,7 @@ func TestRetryActionMCP(t *testing.T) {
 			f := &retryIngressFixture{status: 200, body: `{"build_id":"b1","chunk_id":"c1","dispatch_id":"vanadis-c1-turn-1","accepted":true}`}
 			ts := httptest.NewServer(f)
 			defer ts.Close()
-			h := &Handler{Store: &retryReadFixture{status: "failed", mode: tc.mode}, Restate: restate.NewClient(config.RestateConfig{RestateIngressURL: ts.URL}, ts.Client()), RestateEnabled: true}
+			h := &Handler{Store: &retryReadFixture{status: "failed", mode: tc.mode}, Restate: restate.NewClient(config.RestateConfig{RestateIngressURL: ts.URL}, ts.Client())}
 			r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(tc.body))
 			r.Header.Set("Content-Type", "application/json")
 			r.Header.Set("Accept", "application/json, text/event-stream")
@@ -706,7 +704,7 @@ func TestRetryPrematureRequest(t *testing.T) {
 			ts := httptest.NewServer(f)
 			defer ts.Close()
 			st := &retryReadFixture{status: tc.initial}
-			h := &Handler{Store: st, Restate: restate.NewClient(config.RestateConfig{RestateIngressURL: ts.URL}, ts.Client()), RestateEnabled: true}
+			h := &Handler{Store: st, Restate: restate.NewClient(config.RestateConfig{RestateIngressURL: ts.URL}, ts.Client())}
 			req := RetryActionChunkRequest{BuildID: "b1", ChunkID: "c1", ExpectedDispatchID: "vanadis-c1-turn-0", Reason: "retry"}
 			_, err := h.RetryActionChunk(context.Background(), req)
 			require.ErrorIs(t, err, model.ErrBuildConflict, "premature error")

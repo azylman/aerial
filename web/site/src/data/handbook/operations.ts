@@ -167,7 +167,7 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
               headers: ['Node Role', 'Labels / Taints', 'Primary Workloads'],
               rows: [
                 ['Storage Node', '`compute-tier=standard`, `storage-tier=nvme`', 'PostgreSQL 19, Restate, NATS JetStream, remote build cache, and stateful volumes'],
-                ['GPU Compute Node', '`compute-tier=gpu`', 'Local speech synthesis and recognition, embeddings, ambient LLM inference, and CI runners'],
+                ['GPU Compute Node', '`compute-tier=performance`', 'Local speech synthesis and recognition, embeddings, ambient LLM inference, and CI runners'],
                 ['Kiosk Node', 'Taint `role=kiosk:NoSchedule`', 'Browser display, microphone capture, wake-word detection, and local WebRTC streaming'],
               ],
             },
@@ -191,7 +191,7 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
               language: 'bash',
               caption: 'Label a storage node and taint a dedicated kiosk node',
               code: `kubectl label node storage-node compute-tier=standard storage-tier=nvme
-kubectl label node gpu-node compute-tier=gpu
+kubectl label node gpu-node compute-tier=performance
 kubectl taint node kiosk-node role=kiosk:NoSchedule`,
             },
           ],

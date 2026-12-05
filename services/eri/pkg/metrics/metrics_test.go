@@ -38,15 +38,7 @@ func TestMetricsRegistryAndHandler(t *testing.T) {
 	RecordVoiceTTFR("sse", "success", 380*time.Millisecond)
 	RecordVoiceTTFR("json", "success", 1200*time.Millisecond)
 
-	ActiveWorkers.Set(2)
-	QueueDepth.Set(5)
-	InterruptedTurnsRecovered.Inc()
-	DiscordEventsTotal.WithLabelValues("MESSAGE_CREATE").Inc()
 	DiscordMessagesProcessedTotal.WithLabelValues("false", "enqueued").Inc()
-	SchedulerExecutionsTotal.WithLabelValues("cron", "success").Inc()
-	SchedulerExecutionDurationSeconds.WithLabelValues("cron").Observe(1.2)
-	MemoryOperationsTotal.WithLabelValues("search", "success").Inc()
-	MemorySearchDurationSeconds.Observe(0.015)
 	ConfigReloadsTotal.WithLabelValues("SIGHUP", "success").Inc()
 
 	// Register DB stats on a lazily opened pgx handle (no connection is made)
@@ -69,26 +61,18 @@ func TestMetricsRegistryAndHandler(t *testing.T) {
 		"aerial_brain_turns_total",
 		"aerial_brain_turn_duration_seconds",
 		"aerial_brain_tokens_total",
-		"aerial_brain_active_workers",
-		"aerial_brain_queue_depth",
-		"aerial_brain_interrupted_turns_recovered_total",
 		"aerial_brain_runner_executions_total",
 		"aerial_brain_runner_duration_seconds",
 		"aerial_brain_runner_errors_total",
 		"aerial_brain_classifier_duration_seconds",
 		"aerial_brain_classifier_decisions_total",
 		"aerial_brain_classifier_confidence_score",
-		"aerial_brain_discord_events_total",
 		"aerial_brain_discord_messages_processed_total",
 		"aerial_brain_discord_typing_sessions_active",
 		"aerial_brain_discord_threads_created_total",
 		"aerial_brain_discord_deliveries_total",
 		"aerial_brain_discord_delivery_duration_seconds",
 		"aerial_brain_discord_messages_chunked_total",
-		"aerial_brain_scheduler_executions_total",
-		"aerial_brain_scheduler_execution_duration_seconds",
-		"aerial_brain_memory_operations_total",
-		"aerial_brain_memory_search_duration_seconds",
 		"aerial_brain_db_query_duration_seconds",
 		"aerial_brain_http_requests_total",
 		"aerial_brain_http_request_duration_seconds",

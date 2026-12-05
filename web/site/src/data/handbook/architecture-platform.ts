@@ -288,19 +288,18 @@ rewrite stop {
         title: 'Durable Cluster Streams',
         lead: 'NATS JetStream persists domain events and background jobs across four core streams.',
         paragraphs: [
-          'Services publish and consume messages through the shared `pkg/pubsub` package. Startup reconciliation provisions four core streams: `AERIAL_EVENTS`, `AERIAL_JOBS`, `AERIAL_COALESCED`, and `AERIAL_TRANSCRIPTS`. `pkg/pubsub/contracts.go` also declares `VISION_JOBS` as a stream name, though `EnsureCoreStreams` does not provision it.',
-          'Publishers attach a `Nats-Msg-Id` header so JetStream deduplicates retried publishes. Consumers acknowledge, negatively acknowledge with delay, snooze, or terminate messages through the `pubsub.Message` interface.',
+          'Services publish and consume messages through the shared `pkg/pubsub` package. Startup reconciliation provisions four core streams: `AERIAL_EVENTS`, `AERIAL_JOBS`, `AERIAL_COALESCED`, and `AERIAL_TRANSCRIPTS`.',
+          'Publishers attach a `Nats-Msg-Id` header so JetStream deduplicates retried publishes. Consumers acknowledge, negatively acknowledge with delay, report progress on, or terminate messages through the `pubsub.Message` interface.',
         ],
         tables: [
           {
-            caption: 'Core JetStream streams declared in pkg/pubsub/contracts.go',
+            caption: 'Core JetStream streams provisioned by EnsureCoreStreams',
             headers: ['Stream Name', 'Provisioned at Startup', 'Primary Role'],
             rows: [
               ['`AERIAL_EVENTS`', 'Yes (`EnsureCoreStreams`)', 'Domain lifecycle facts such as turn and pull request events.'],
               ['`AERIAL_JOBS`', 'Yes (`EnsureCoreStreams`)', 'Asynchronous background work-queue jobs.'],
               ['`AERIAL_COALESCED`', 'Yes (`EnsureCoreStreams`)', 'Coalesced event batches awaiting downstream processing.'],
               ['`AERIAL_TRANSCRIPTS`', 'Yes (`EnsureCoreStreams`)', 'Agent execution step and transcript ingestion events.'],
-              ['`VISION_JOBS`', 'Declared only', 'Camera vision processing jobs declared in `pkg/pubsub/contracts.go`.'],
             ],
           },
         ],
@@ -331,7 +330,7 @@ rewrite stop {
         title: 'Decoupled Event-Driven Communication',
         lead: 'Subject hierarchies isolate producers from downstream subscribers.',
         paragraphs: [
-          'Producers emit structured facts on hierarchical subjects such as `aerial.turn.completed`, `aerial.pr.*`, and `aerial.transcripts.steps.*`. Downstream services subscribe only to the subject prefixes they own.',
+          'Producers emit structured facts on hierarchical subjects such as `aerial.turn.transcripts_indexed`, `aerial.pr.*`, and `aerial.transcripts.steps.*`. Downstream services subscribe only to the subject prefixes they own.',
           'JetStream buffers messages when a subscriber restarts or scales. This buffer keeps the stateless ingress service fast while background workers process transcripts, memory updates, and pull request events asynchronously.',
         ],
         callout: {

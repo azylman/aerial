@@ -532,6 +532,120 @@ func runDeliverInboundSMSCase(t *testing.T, tc deliverInboundSMSTestCase) {
 	}
 }
 
+func TestDeliverSMSFailureAlert(t *testing.T) {
+	t.Parallel()
+
+	longBody := strings.Repeat("a", 200)
+	tests := []struct {
+		name           string
+		msg            model.VoiceMessage
+		relatedCall    *model.VoiceCall
+		discordCode    int
+		wantErr        bool
+		wantChannel    string
+		wantThread     string
+		wantSubstrings []string
+	}{
+		{
+			name: "default channel with error code, message, and truncated body",
+			msg: model.VoiceMessage{
+				MessageSID:     "SM-fail-1",
+				FromNumber:     "+15105550100",
+				ToNumber:       "+15105550199",
+				DeliveryStatus: "undelivered",
+				ErrorCode:      "30034",
+				ErrorMessage:   "Message from an Unregistered Number",
+				Body:           longBody,
+			},
+			discordCode: http.StatusOK,
+			wantChannel: "chan-default",
+			wantSubstrings: []string{
+				"+15105550199",
+				"+15105550100",
+				"undelivered",
+				"30034",
+				"Message from an Unregistered Number",
+				strings.Repeat("a", 160) + "...",
+			},
+		},
+		{
+			name: "related call inherits discord channel and thread",
+			msg: model.VoiceMessage{
+				MessageSID:     "SM-fail-2",
+				FromNumber:     "+15105550100",
+				ToNumber:       "+15105550188",
+				RelatedCallID:  "call-rel-1",
+				DeliveryStatus: "failed",
+				ErrorCode:      "30008",
+				Body:           "Short body",
+			},
+			relatedCall: &model.VoiceCall{
+				CallID:           "call-rel-1",
+				DiscordChannelID: "chan-custom",
+				DiscordThreadID:  "thread-custom",
+			},
+			discordCode: http.StatusOK,
+			wantChannel: "chan-custom",
+			wantThread:  "thread-custom",
+			wantSubstrings: []string{
+				"+15105550188",
+				"failed",
+				"30008",
+				"Short body",
+			},
+		},
+		{
+			name: "discord error returns error",
+			msg: model.VoiceMessage{
+				MessageSID:     "SM-fail-3",
+				FromNumber:     "+15105550100",
+				ToNumber:       "+15105550177",
+				DeliveryStatus: "undelivered",
+			},
+			discordCode: http.StatusInternalServerError,
+			wantErr:     true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			fakeStore := fakes.NewFakeStore()
+			if tc.relatedCall != nil {
+				require.NoError(t, fakeStore.CreateOutboundCall(context.Background(), *tc.relatedCall, 5))
+			}
+
+			var recorded []fakes.RecordedRequest
+			srv := fakes.NewStubUpstreamServer(t, fakes.StubUpstreamConfig{
+				DiscordStatusCode: tc.discordCode,
+				RecordedRequests:  &recorded,
+			})
+			cfg := &config.Config{
+				BrainURL:              srv.URL,
+				DefaultDiscordChannel: "chan-default",
+			}
+
+			reporter := NewReporter(fakes.StaticConfig{Cfg: cfg}, fakeStore, &fakes.FakeTwilio{}, WithReporterHTTPClient(srv.Client()))
+			err := reporter.DeliverSMSFailureAlert(context.Background(), tc.msg)
+			require.Equal(t, tc.wantErr, err != nil, "DeliverSMSFailureAlert() err = %v", err)
+			if tc.wantErr {
+				return
+			}
+
+			require.Len(t, recorded, 1, "expected 1 discord request")
+			body := string(recorded[0].Body)
+			assert.Contains(t, body, tc.wantChannel)
+			if tc.wantThread != "" {
+				assert.Contains(t, body, tc.wantThread)
+			}
+			for _, sub := range tc.wantSubstrings {
+				assert.Contains(t, body, sub)
+			}
+		})
+	}
+}
+
 func TestDeliverInboundSMS(t *testing.T) {
 	t.Parallel()
 
@@ -588,6 +702,46 @@ func TestDeliverInboundSMS(t *testing.T) {
 			runDeliverInboundSMSCase(t, tc)
 		})
 	}
+}
+
+func TestDeliverInboundSMS_AllowlistedRoutesToProsperaSMS(t *testing.T) {
+	t.Parallel()
+
+	var discordCalls int
+	var restateCalls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/ProsperaSMS/"):
+			restateCalls++
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"invocationId":"inv-allow-1","status":"Accepted"}`))
+		case r.URL.Path == "/discord/message":
+			discordCalls++
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	fakeStore := fakes.NewFakeStore()
+	cfg := &config.Config{
+		BrainURL:              srv.URL,
+		RestateIngressURL:     srv.URL,
+		DefaultDiscordChannel: "prospera",
+		TwilioFromNumber:      "+15105550100",
+		SMSReplyAllowlist:     []string{"+15105550199"},
+	}
+	reporter := NewReporter(fakes.StaticConfig{Cfg: cfg}, fakeStore, &fakes.FakeTwilio{}, WithReporterHTTPClient(srv.Client()))
+	err := reporter.DeliverInboundSMS(context.Background(), model.VoiceMessage{
+		MessageSID: "SM-allow-1",
+		FromNumber: "+15105550199",
+		ToNumber:   "+15105550100",
+		Body:       "Check garage door",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, restateCalls)
+	assert.Equal(t, 0, discordCalls)
 }
 
 type transcriptionBranchTestCase struct {

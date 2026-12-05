@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/azylman/aerial/pkg/prwire"
 )
 
 type postedCommitStatus struct {
@@ -232,7 +234,7 @@ func TestSyncMaintainerApprovalStatus_TrustedAndSkips(t *testing.T) {
 	runApprovalPRCases(t, headSHA, []approvalPRTestCase{
 		{
 			name:            "same repo owner bypasses reviews and posts success",
-			cfg:             Config{DefaultOwner: true, GitHubOwner: owner, AutoUpdatePRAuthors: []string{"contrib-a"}},
+			cfg:             Config{Bots: defaultOwnerBots, GitHubOwner: owner, AutoUpdatePRAuthors: []string{"contrib-a"}},
 			payload:         approvalPRPayload(repo, repo, "opened", owner, "open", false, headSHA),
 			wantReviewCalls: 0,
 			wantStates:      []string{"success"},
@@ -240,7 +242,7 @@ func TestSyncMaintainerApprovalStatus_TrustedAndSkips(t *testing.T) {
 		},
 		{
 			name:            "same repo auto_update_pr_authors bypasses reviews and posts success",
-			cfg:             Config{DefaultOwner: true, GitHubOwner: owner, AutoUpdatePRAuthors: []string{"contrib-a"}},
+			cfg:             Config{Bots: defaultOwnerBots, GitHubOwner: owner, AutoUpdatePRAuthors: []string{"contrib-a"}},
 			payload:         approvalPRPayload(repo, repo, "synchronize", "contrib-a", "open", false, headSHA),
 			wantReviewCalls: 0,
 			wantStates:      []string{"success"},
@@ -248,7 +250,7 @@ func TestSyncMaintainerApprovalStatus_TrustedAndSkips(t *testing.T) {
 		},
 		{
 			name:            "same repo dependabot bypasses reviews and posts success",
-			cfg:             Config{DefaultOwner: true, GitHubOwner: owner},
+			cfg:             Config{Bots: defaultOwnerBots, GitHubOwner: owner},
 			payload:         approvalPRPayload(repo, repo, "ready_for_review", "dependabot[bot]", "open", false, headSHA),
 			wantReviewCalls: 0,
 			wantStates:      []string{"success"},
@@ -256,19 +258,19 @@ func TestSyncMaintainerApprovalStatus_TrustedAndSkips(t *testing.T) {
 		},
 		{
 			name:            "non-default-owner synapse posts nothing",
-			cfg:             Config{DefaultOwner: false, GitHubOwner: owner},
+			cfg:             Config{GitHubOwner: owner},
 			payload:         approvalPRPayload(repo, repo, "opened", owner, "open", false, headSHA),
 			wantReviewCalls: 0,
 		},
 		{
 			name:            "closed PR posts nothing",
-			cfg:             Config{DefaultOwner: true, GitHubOwner: owner},
+			cfg:             Config{Bots: defaultOwnerBots, GitHubOwner: owner},
 			payload:         approvalPRPayload(repo, repo, "opened", owner, "closed", false, headSHA),
 			wantReviewCalls: 0,
 		},
 		{
 			name:            "merged PR posts nothing",
-			cfg:             Config{DefaultOwner: true, GitHubOwner: owner},
+			cfg:             Config{Bots: defaultOwnerBots, GitHubOwner: owner},
 			payload:         approvalPRPayload(repo, repo, "opened", owner, "open", true, headSHA),
 			wantReviewCalls: 0,
 		},
@@ -288,7 +290,7 @@ func TestSyncMaintainerApprovalStatus_ExternalReviews(t *testing.T) {
 	runApprovalPRCases(t, headSHA, []approvalPRTestCase{
 		{
 			name:            "fork PR from trusted username does not bypass and posts pending when unapproved",
-			cfg:             Config{DefaultOwner: true, GitHubOwner: owner, AutoUpdatePRAuthors: []string{"contrib-a"}},
+			cfg:             Config{Bots: defaultOwnerBots, GitHubOwner: owner, AutoUpdatePRAuthors: []string{"contrib-a"}},
 			payload:         approvalPRPayload(repo, "contrib-a/aerial", "opened", "contrib-a", "open", false, headSHA),
 			wantReviewCalls: 1,
 			wantStates:      []string{"pending"},
@@ -296,7 +298,7 @@ func TestSyncMaintainerApprovalStatus_ExternalReviews(t *testing.T) {
 		},
 		{
 			name:            "external PR with no reviews posts pending",
-			cfg:             Config{DefaultOwner: true, GitHubOwner: owner},
+			cfg:             Config{Bots: defaultOwnerBots, GitHubOwner: owner},
 			payload:         approvalPRPayload(repo, "stranger/aerial", "edited", "stranger", "open", false, headSHA),
 			wantReviewCalls: 1,
 			wantStates:      []string{"pending"},
@@ -304,7 +306,7 @@ func TestSyncMaintainerApprovalStatus_ExternalReviews(t *testing.T) {
 		},
 		{
 			name:            "external PR approved by owner on current head posts success",
-			cfg:             Config{DefaultOwner: true, GitHubOwner: owner},
+			cfg:             Config{Bots: defaultOwnerBots, GitHubOwner: owner},
 			payload:         approvalPRPayload(repo, "stranger/aerial", "reopened", "stranger", "open", false, headSHA),
 			reviewsPages:    map[int][]GitHubPRReview{1: {approvalReview(owner, "APPROVED", headSHA)}},
 			wantReviewCalls: 1,
@@ -313,7 +315,7 @@ func TestSyncMaintainerApprovalStatus_ExternalReviews(t *testing.T) {
 		},
 		{
 			name:            "external PR approved by owner on stale SHA posts pending",
-			cfg:             Config{DefaultOwner: true, GitHubOwner: owner},
+			cfg:             Config{Bots: defaultOwnerBots, GitHubOwner: owner},
 			payload:         approvalPRPayload(repo, "stranger/aerial", "synchronize", "stranger", "open", false, headSHA),
 			reviewsPages:    map[int][]GitHubPRReview{1: {approvalReview(owner, "APPROVED", oldSHA)}},
 			wantReviewCalls: 1,
@@ -322,7 +324,7 @@ func TestSyncMaintainerApprovalStatus_ExternalReviews(t *testing.T) {
 		},
 		{
 			name:    "external PR approved by owner followed by COMMENTED review stays success",
-			cfg:     Config{DefaultOwner: true, GitHubOwner: owner},
+			cfg:     Config{Bots: defaultOwnerBots, GitHubOwner: owner},
 			payload: approvalPRPayload(repo, "stranger/aerial", "opened", "stranger", "open", false, headSHA),
 			reviewsPages: map[int][]GitHubPRReview{1: {
 				approvalReview(owner, "APPROVED", headSHA),
@@ -334,7 +336,7 @@ func TestSyncMaintainerApprovalStatus_ExternalReviews(t *testing.T) {
 		},
 		{
 			name:    "external PR approved then changes requested posts pending",
-			cfg:     Config{DefaultOwner: true, GitHubOwner: owner},
+			cfg:     Config{Bots: defaultOwnerBots, GitHubOwner: owner},
 			payload: approvalPRPayload(repo, "stranger/aerial", "opened", "stranger", "open", false, headSHA),
 			reviewsPages: map[int][]GitHubPRReview{1: {
 				approvalReview(owner, "APPROVED", headSHA),
@@ -346,7 +348,7 @@ func TestSyncMaintainerApprovalStatus_ExternalReviews(t *testing.T) {
 		},
 		{
 			name:    "external PR approved then dismissed posts pending",
-			cfg:     Config{DefaultOwner: true, GitHubOwner: owner},
+			cfg:     Config{Bots: defaultOwnerBots, GitHubOwner: owner},
 			payload: approvalPRPayload(repo, "stranger/aerial", "opened", "stranger", "open", false, headSHA),
 			reviewsPages: map[int][]GitHubPRReview{1: {
 				approvalReview(owner, "APPROVED", headSHA),
@@ -358,7 +360,7 @@ func TestSyncMaintainerApprovalStatus_ExternalReviews(t *testing.T) {
 		},
 		{
 			name:            "external PR approved by non-owner posts pending",
-			cfg:             Config{DefaultOwner: true, GitHubOwner: owner},
+			cfg:             Config{Bots: defaultOwnerBots, GitHubOwner: owner},
 			payload:         approvalPRPayload(repo, "stranger/aerial", "opened", "stranger", "open", false, headSHA),
 			reviewsPages:    map[int][]GitHubPRReview{1: {approvalReview("other-reviewer", "APPROVED", headSHA)}},
 			wantReviewCalls: 1,
@@ -367,7 +369,7 @@ func TestSyncMaintainerApprovalStatus_ExternalReviews(t *testing.T) {
 		},
 		{
 			name:    "multi-page reviews finds owner approval on page 2",
-			cfg:     Config{DefaultOwner: true, GitHubOwner: owner},
+			cfg:     Config{Bots: defaultOwnerBots, GitHubOwner: owner},
 			payload: approvalPRPayload(repo, "stranger/aerial", "opened", "stranger", "open", false, headSHA),
 			reviewsPages: map[int][]GitHubPRReview{
 				1: hundredCommentReviews(),
@@ -379,7 +381,7 @@ func TestSyncMaintainerApprovalStatus_ExternalReviews(t *testing.T) {
 		},
 		{
 			name:            "foreign-bot metadata PR still receives status on default-owner synapse",
-			cfg:             Config{DefaultOwner: true, GitHubOwner: owner, BotID: "aerial"},
+			cfg:             Config{Bots: defaultOwnerBots, GitHubOwner: owner},
 			payload:         approvalPRPayloadWithBody(repo, "stranger/aerial", "opened", "stranger", "open", false, headSHA, `<!-- aerial-pr: {"agent":"other-bot"} -->`),
 			wantReviewCalls: 1,
 			wantStates:      []string{"pending"},
@@ -387,7 +389,7 @@ func TestSyncMaintainerApprovalStatus_ExternalReviews(t *testing.T) {
 		},
 		{
 			name:            "truncated reviews at pagination cap posts pending instead of trusting partial list",
-			cfg:             Config{DefaultOwner: true, GitHubOwner: owner},
+			cfg:             Config{Bots: defaultOwnerBots, GitHubOwner: owner},
 			payload:         approvalPRPayload(repo, "stranger/aerial", "opened", "stranger", "open", false, headSHA),
 			reviewsPages:    twentyFullReviewPages(owner, headSHA),
 			wantReviewCalls: approvalMaxReviewPages,
@@ -396,7 +398,7 @@ func TestSyncMaintainerApprovalStatus_ExternalReviews(t *testing.T) {
 		},
 		{
 			name:            "403 from statuses API does not fail pull_request processing",
-			cfg:             Config{DefaultOwner: true, GitHubOwner: owner},
+			cfg:             Config{Bots: defaultOwnerBots, GitHubOwner: owner},
 			payload:         approvalPRPayload(repo, "stranger/aerial", "opened", "stranger", "open", false, headSHA),
 			statusCode:      http.StatusForbidden,
 			wantReviewCalls: 1,
@@ -405,7 +407,7 @@ func TestSyncMaintainerApprovalStatus_ExternalReviews(t *testing.T) {
 		},
 		{
 			name:            "reviews API error returns error for retry without posting status",
-			cfg:             Config{DefaultOwner: true, GitHubOwner: owner},
+			cfg:             Config{Bots: defaultOwnerBots, GitHubOwner: owner},
 			payload:         approvalPRPayload(repo, "stranger/aerial", "opened", "stranger", "open", false, headSHA),
 			reviewsErr:      http.StatusInternalServerError,
 			wantErr:         true,
@@ -472,7 +474,7 @@ func TestProcessGitHubEvent_PullRequestReview(t *testing.T) {
 			t.Parallel()
 			gh := &approvalGitHubMock{reviewsPages: tc.reviewsPages, statusCode: tc.statusCode}
 			h := newOwnedHarness(t, Config{
-				DefaultOwner: true,
+				Bots:         defaultOwnerBots,
 				GitHubOwner:  owner,
 				GitHubAPIURL: gh.serve(t),
 			}, &ownedIngress{sendCode: http.StatusAccepted, callCode: http.StatusOK, callBody: "{}"}, "")
@@ -492,6 +494,99 @@ func TestProcessGitHubEvent_PullRequestReview(t *testing.T) {
 			for i, wantState := range tc.wantStates {
 				assert.Equal(t, wantState, gotStatuses[i].State, "status[%d].State = %q, want %q", i, gotStatuses[i].State, wantState)
 			}
+		})
+	}
+}
+
+func TestSyncMaintainerApprovalStatus_ApprovalPassedNotification(t *testing.T) {
+	t.Parallel()
+
+	const (
+		repo    = "acme/aerial"
+		owner   = "owner-user"
+		headSHA = "abc1234deadbeef"
+	)
+
+	makePR := func(headRepo, author, state string, merged bool) GitHubPullRequest {
+		var p GitHubPullRequestPayload
+		require.NoError(t, json.Unmarshal(approvalPRPayload(repo, headRepo, "opened", author, state, merged, headSHA), &p))
+		return p.PullRequest
+	}
+
+	tests := []struct {
+		name               string
+		pr                 GitHubPullRequest
+		reviewsPages       map[int][]GitHubPRReview
+		statusCode         int
+		sendCode           int
+		wantApprovalPassed bool
+	}{
+		{
+			name:               "trusted same-repo author sends HandleApprovalPassed",
+			pr:                 makePR(repo, owner, "open", false),
+			sendCode:           http.StatusAccepted,
+			wantApprovalPassed: true,
+		},
+		{
+			name:               "owner-approved external PR sends HandleApprovalPassed",
+			pr:                 makePR("stranger/aerial", "stranger", "open", false),
+			reviewsPages:       map[int][]GitHubPRReview{1: {approvalReview(owner, "APPROVED", headSHA)}},
+			sendCode:           http.StatusAccepted,
+			wantApprovalPassed: true,
+		},
+		{
+			name:               "unapproved external PR posts pending and skips HandleApprovalPassed",
+			pr:                 makePR("stranger/aerial", "stranger", "open", false),
+			sendCode:           http.StatusAccepted,
+			wantApprovalPassed: false,
+		},
+		{
+			name:               "403 from commit status API skips HandleApprovalPassed",
+			pr:                 makePR(repo, owner, "open", false),
+			statusCode:         http.StatusForbidden,
+			sendCode:           http.StatusAccepted,
+			wantApprovalPassed: false,
+		},
+		{
+			name:               "restate send failure logs warning without failing approval sync",
+			pr:                 makePR(repo, owner, "open", false),
+			sendCode:           http.StatusInternalServerError,
+			wantApprovalPassed: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gh := &approvalGitHubMock{reviewsPages: tc.reviewsPages, statusCode: tc.statusCode}
+			h := newOwnedHarness(t, Config{
+				Bots:         defaultOwnerBots,
+				GitHubOwner:  owner,
+				GitHubAPIURL: gh.serve(t),
+			}, &ownedIngress{sendCode: tc.sendCode, callCode: http.StatusOK, callBody: "{}"}, "")
+
+			err := h.srv.syncMaintainerApprovalStatus(ownedCtx(), repo, ghActionOpened, tc.pr)
+			require.NoError(t, err)
+
+			paths, bodies := h.ingress.sends()
+			var approvalBodies []string
+			wantPath := "/PRObject/acme%2Faerial%2342/" + prwire.PRHandlerApprovalPassed + "/send"
+			for i, p := range paths {
+				if p == wantPath {
+					approvalBodies = append(approvalBodies, bodies[i])
+				}
+			}
+			if !tc.wantApprovalPassed {
+				assert.Empty(t, approvalBodies, "unexpected HandleApprovalPassed send")
+				return
+			}
+			require.Len(t, approvalBodies, 1, "expected exactly 1 HandleApprovalPassed send, paths=%v", paths)
+			var ev prwire.PREvent
+			require.NoError(t, json.Unmarshal([]byte(approvalBodies[0]), &ev))
+			assert.Equal(t, repo, ev.Repo)
+			assert.Equal(t, 42, ev.PRNumber)
+			assert.Equal(t, headSHA, ev.HeadSHA)
+			assert.Equal(t, "feat/test", ev.Branch)
 		})
 	}
 }

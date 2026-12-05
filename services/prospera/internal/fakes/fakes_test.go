@@ -91,7 +91,7 @@ func fakesScript(s *FakeStore, tw *FakeTwilio, failTo []string) []string {
 	add("tw-hangup %s", fakesErrText(tw.HangupCall(ctx, "CA1")))
 	active, err := tw.IsCallActive(ctx, "CA1")
 	add("tw-active %t %s", active, fakesErrText(err))
-	sid, err = tw.SendSMS(ctx, "+15105550123", "+15105550100", "hi")
+	sid, err = tw.SendSMS(ctx, "+15105550123", "+15105550100", "hi", "")
 	add("tw-sms %s %s", sid, fakesErrText(err))
 	num, err := tw.EnsurePhoneNumber(ctx, "510", "https://hooks.example.com")
 	add("tw-phone %s %s", num, fakesErrText(err))
@@ -107,6 +107,66 @@ func fakesScript(s *FakeStore, tw *FakeTwilio, failTo []string) []string {
 	add("trace %t %t %q %q %t", traceID != "" && HeaderTraceID(header) == traceID, bare != nil, bareID, HeaderTraceID(http.Header{}),
 		StaticConfig{Cfg: &config.Config{BrainURL: "http://brain"}}.Current().BrainURL == "http://brain")
 	return log
+}
+
+func TestFakeStore_UpdateVoiceMessageStatus(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	s := NewFakeStore()
+	_, err := s.SaveVoiceMessage(ctx, model.VoiceMessage{
+		MessageSID: "SM1",
+		Direction:  "outbound",
+		FromNumber: "+15105550100",
+		ToNumber:   "+15105550199",
+		Body:       "hello",
+	})
+	require.NoError(t, err)
+
+	prev, msg, err := s.UpdateVoiceMessageStatus(ctx, "SM1", "undelivered", "30034", "Unregistered")
+	require.NoError(t, err)
+	assert.Empty(t, prev)
+	require.NotNil(t, msg)
+	assert.Equal(t, "undelivered", msg.DeliveryStatus)
+	assert.Equal(t, "30034", msg.ErrorCode)
+	assert.Equal(t, "Unregistered", msg.ErrorMessage)
+
+	prev2, msg2, err := s.UpdateVoiceMessageStatus(ctx, "SM1", "sent", "", "")
+	require.NoError(t, err)
+	assert.Equal(t, "undelivered", prev2)
+	require.NotNil(t, msg2)
+	assert.Equal(t, "undelivered", msg2.DeliveryStatus)
+	assert.Equal(t, "30034", msg2.ErrorCode)
+
+	prev3, msg3, err := s.UpdateVoiceMessageStatus(ctx, "SM1", "failed", "30008", "Unknown")
+	require.NoError(t, err)
+	assert.Equal(t, "undelivered", prev3)
+	require.NotNil(t, msg3)
+	assert.Equal(t, "failed", msg3.DeliveryStatus)
+
+	prevMissing, missing, err := s.UpdateVoiceMessageStatus(ctx, "SM-missing", "failed", "30034", "err")
+	require.NoError(t, err)
+	assert.Empty(t, prevMissing)
+	assert.Nil(t, missing)
+
+	s.OpErr = errors.New("boom")
+	_, _, err = s.UpdateVoiceMessageStatus(ctx, "SM1", "delivered", "", "")
+	require.EqualError(t, err, "boom")
+}
+
+func TestFakeTwilio_SendSMSStatusCallback(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	tw := &FakeTwilio{}
+	sid, err := tw.SendSMS(ctx, "+15105550199", "+15105550100", "hello", "https://webhooks.example.com/api/webhooks/twilio/sms/status")
+	require.NoError(t, err)
+	assert.Equal(t, "SM12345", sid)
+	assert.Equal(t, "https://webhooks.example.com/api/webhooks/twilio/sms/status", tw.LastSendSMSStatusCallback)
+
+	_, err = tw.SendSMS(ctx, "+15105550199", "+15105550100", "hello", "")
+	require.NoError(t, err)
+	assert.Empty(t, tw.LastSendSMSStatusCallback)
 }
 
 func TestFakes(t *testing.T) {

@@ -81,9 +81,7 @@ const (
 // for a repository, or "" when the repository publishes no images.
 func MetadataWorkflowPath(repo string) string {
 	switch repo[strings.LastIndex(repo, "/")+1:] {
-	case "mirrormere":
-		return ".github/workflows/ci.yml"
-	case "aerial", "aerial-sidecars":
+	case "aerial", "aerial-sidecars", "mirrormere":
 		return ".github/workflows/docker-publish.yml"
 	default:
 		return ""
@@ -91,14 +89,14 @@ func MetadataWorkflowPath(repo string) string {
 }
 
 // IsMetadataWorkflowPath reports whether path is an accepted metadata producer
-// workflow for repo and event. For aerial, pull_request events accept only
-// ci.yml while main-branch events accept only docker-publish.yml.
+// workflow for repo and event. Pull request events accept ci.yml, while
+// main-branch events accept docker-publish.yml.
 func IsMetadataWorkflowPath(repo, path, event string) bool {
 	primary := MetadataWorkflowPath(repo)
 	if primary == "" || path == "" {
 		return false
 	}
-	if repo[strings.LastIndex(repo, "/")+1:] == "aerial" && event == model.GHEventPullRequest {
+	if event == model.GHEventPullRequest {
 		return path == ".github/workflows/ci.yml"
 	}
 	return path == primary
@@ -504,8 +502,8 @@ func (c *Consumer) ValidateMetadataExecution(ctx context.Context, repo string, r
 	return nil
 }
 
-// ResolveRunMetadata returns the run's current-attempt snapshot. A completed
-// run without structured records lacks required metadata.
+// ResolveRunMetadata returns the run's current-attempt snapshot. Only a
+// completed successful run without structured records lacks required metadata.
 func (c *Consumer) ResolveRunMetadata(ctx context.Context, repo string, r MetadataWorkflowRun) (prwire.BuildMetadata, MetadataSource, error) {
 	checks, err := c.listCommitCheckRuns(ctx, repo, r.HeadSHA)
 	if err != nil {
@@ -525,7 +523,7 @@ func (c *Consumer) ResolveRunMetadata(ctx context.Context, repo string, r Metada
 		}
 		return m, MetadataStructured, nil
 	}
-	if r.Status != statusCompleted {
+	if r.Status != statusCompleted || r.Conclusion != model.ConclusionSuccess {
 		return m, MetadataPending, nil
 	}
 	return m, MetadataPending, ErrBuildMetadataMissing

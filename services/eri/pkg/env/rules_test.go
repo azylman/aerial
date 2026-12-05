@@ -2,7 +2,6 @@ package env
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,8 +84,6 @@ type compileRulesCase struct {
 	name               string
 	target             RuleTarget
 	engine             string
-	prompt             string
-	wantPromptMD       bool
 	wantPersona        bool
 	wantPrefixOrder    []string
 	wantExcludedPrefix string
@@ -112,12 +109,8 @@ func assertPrefixOrder(t *testing.T, wantPrefixOrder []string, rules []ruleSourc
 
 func assertCompileDiscoveryOutput(t *testing.T, tc compileRulesCase, rules []ruleSourceFile) {
 	t.Helper()
-	hasPrompt := false
 	hasPersona := false
 	for _, r := range rules {
-		if r.filename == "99_custom_prompt.md" {
-			hasPrompt = true
-		}
 		if strings.Contains(r.filename, "persona") {
 			hasPersona = true
 		}
@@ -125,7 +118,6 @@ func assertCompileDiscoveryOutput(t *testing.T, tc compileRulesCase, rules []rul
 			assert.False(t, strings.HasPrefix(r.prefix+r.filename, tc.wantExcludedPrefix), "found excluded prefix %s in compiled rule file %s", tc.wantExcludedPrefix, r.prefix+r.filename)
 		}
 	}
-	assert.Equal(t, tc.wantPromptMD, hasPrompt, "prompt rule existence")
 	assert.Equal(t, tc.wantPersona, hasPersona, "target %s persona existence", tc.target)
 	if len(tc.wantPrefixOrder) > 0 {
 		assertPrefixOrder(t, tc.wantPrefixOrder, rules)
@@ -152,9 +144,9 @@ func runCompileRulesCase(t *testing.T, tc compileRulesCase) {
 	var rules []ruleSourceFile
 	var err error
 	if tc.engine != "" {
-		rules, err = p.compileTargetRules(tc.target, tc.prompt, tc.engine)
+		rules, err = p.compileTargetRules(tc.target, tc.engine)
 	} else {
-		rules, err = p.compileTargetRules(tc.target, tc.prompt)
+		rules, err = p.compileTargetRules(tc.target)
 	}
 
 	require.NoError(t, err, "compileTargetRules()")
@@ -164,11 +156,9 @@ func runCompileRulesCase(t *testing.T, tc compileRulesCase) {
 func TestCompileAndDiscoverRules(t *testing.T) {
 	tests := []compileRulesCase{
 		{
-			name:         "discord target with custom prompt",
-			target:       TargetDiscord,
-			prompt:       "Do not compromise invariants",
-			wantPromptMD: true,
-			wantPersona:  true,
+			name:        "discord target includes persona and target rules",
+			target:      TargetDiscord,
+			wantPersona: true,
 		},
 		{
 			name:        "voice target includes persona and target rules",
@@ -264,9 +254,9 @@ func runCompileRulesFaultCase(t *testing.T, tc compileRulesFaultCase) {
 
 	var err error
 	if tc.engine != "" {
-		_, err = p.compileTargetRules(tc.target, "", tc.engine)
+		_, err = p.compileTargetRules(tc.target, tc.engine)
 	} else {
-		_, err = p.compileTargetRules(tc.target, "")
+		_, err = p.compileTargetRules(tc.target)
 	}
 
 	require.Error(t, err, "compileTargetRules() error = nil, wantErr true")
@@ -638,7 +628,7 @@ func runSyncRulesProvisionCase(t *testing.T, tc syncRulesProvisionCase) {
 	t.Helper()
 	if tc.emptyHome {
 		p := newDisabledProvisioner(t, "", "")
-		require.NoError(t, p.SyncRules(""), "expected nil error on empty home")
+		require.NoError(t, p.SyncRules(), "expected nil error on empty home")
 		return
 	}
 
@@ -671,7 +661,7 @@ func runSyncRulesProvisionCase(t *testing.T, tc syncRulesProvisionCase) {
 			wg.Add(1)
 			go func(idx int) {
 				defer wg.Done()
-				errCh <- p.SyncRules(fmt.Sprintf("Prompt %d", idx))
+				errCh <- p.SyncRules()
 			}(i)
 		}
 		wg.Wait()
@@ -682,7 +672,7 @@ func runSyncRulesProvisionCase(t *testing.T, tc syncRulesProvisionCase) {
 		return
 	}
 
-	err := p.SyncRules("Custom System Prompt")
+	err := p.SyncRules()
 	require.NoError(t, err, "SyncRules()")
 
 	assertSyncRulesProvisionOutput(t, tc, p)
@@ -765,7 +755,7 @@ func runSyncRulesFaultCase(t *testing.T, tc syncRulesFaultCase) {
 		writeTestFile(t, filepath.Join(p.dataDir, tc.dataBlockerRel), "file blocker")
 	}
 
-	err := p.SyncRules("Custom System Prompt")
+	err := p.SyncRules()
 	require.Equal(t, tc.wantErr, err != nil, "SyncRules() error = %v", err)
 
 	if !tc.wantErr {

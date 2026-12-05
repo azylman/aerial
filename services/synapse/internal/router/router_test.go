@@ -27,6 +27,7 @@ import (
 	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/synapse/internal/config"
+	"github.com/azylman/aerial/services/synapse/internal/ericlient"
 	"github.com/azylman/aerial/services/synapse/internal/metrics"
 )
 
@@ -155,6 +156,10 @@ type fixedConfigSource struct{ cfg Config }
 func (f *fixedConfigSource) Current() *Config { return &f.cfg }
 
 func fixedConfig(cfg Config) ConfigSource { return &fixedConfigSource{cfg: cfg} }
+
+// defaultOwnerBots is a one-bot map whose bot owns default work; tests share
+// it read-only.
+var defaultOwnerBots = map[string]BotConfig{"aerial": {DefaultOwner: true}}
 
 func TestK8sAuthEnabled(t *testing.T) {
 	t.Parallel()
@@ -365,7 +370,7 @@ func TestConsumerStatsQuerier(t *testing.T) {
 	assert.Nil(t, nilSrv.consumerStatsQuerier(), "expected nil for nil server")
 	srv := NewRouterServer(fixedConfig(Config{}), nil)
 	assert.Nil(t, srv.consumerStatsQuerier(), "expected nil when no stats or bus configured")
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	srv.SetEventBus(memBus)
 	assert.NotNil(t, srv.consumerStatsQuerier(), "expected bus stats querier when bus implements consumerStatsQuerier")
 	mockQ := &pubsubtest.ConsumerStats{}
@@ -385,45 +390,57 @@ func newTestReloadable(initial, next Config) *httpkit.Reloadable[Config] {
 const testRestateURL = "http://restate.test:8080"
 
 func TestRunServerLifecycle(t *testing.T) {
+	origNewBus := newBusFn
+	t.Cleanup(func() { newBusFn = origNewBus })
+	newBusFn = func(context.Context, string) (pubsub.Bus, error) {
+		return pubsubtest.NewMemoryBus(), nil
+	}
 	tests := []runServerLifecycleCase{
 		{
 			name:             "runServer start, loopback reload, and graceful cancel shutdown",
-			config:           Config{Port: "0", RestateURL: testRestateURL},
+			config:           Config{Port: "0", RestateURL: testRestateURL, Bots: defaultOwnerBots},
 			wantGraceful:     true,
 			wantReloadStatus: httpkit.ReloadUnchanged,
 		},
 		{
 			name:             "runServer live reload applies non-restart field",
-			config:           Config{Port: "0", RestateURL: testRestateURL},
-			reloadConfig:     &Config{Port: "0", RestateURL: testRestateURL, SystemChannelID: "123456789012345678"},
+			config:           Config{Port: "0", RestateURL: testRestateURL, Bots: defaultOwnerBots},
+			reloadConfig:     &Config{Port: "0", RestateURL: testRestateURL, SystemChannelID: "123456789012345678", Bots: defaultOwnerBots},
 			wantGraceful:     true,
 			wantReloadStatus: httpkit.ReloadApplied,
 		},
 		{
 			name:    "runServer invalid port -1 returns error",
-			config:  Config{Port: "-1", RestateURL: testRestateURL},
+			config:  Config{Port: "-1", RestateURL: testRestateURL, Bots: defaultOwnerBots},
 			wantErr: true,
 		},
 		{
 			name:      "runApp pre-canceled context returns clean or server closed",
-			config:    Config{Port: "0", RestateURL: testRestateURL},
+			config:    Config{Port: "0", RestateURL: testRestateURL, Bots: defaultOwnerBots},
 			preCancel: true,
 			isRunApp:  true,
 		},
 		{
 			name:         "runApp exits cleanly when reload requires restart",
-			config:       Config{Port: "0", RestateURL: testRestateURL},
-			reloadConfig: &Config{Port: "4021", RestateURL: testRestateURL},
+			config:       Config{Port: "0", RestateURL: testRestateURL, Bots: defaultOwnerBots},
+			reloadConfig: &Config{Port: "4021", RestateURL: testRestateURL, Bots: defaultOwnerBots},
 			isRunApp:     true,
 		},
 		{
-			name:    "runServer without restate url returns error",
-			config:  Config{Port: "0"},
-			wantErr: true,
+			name:      "runServer without restate url returns error",
+			config:    Config{Port: "0", Bots: defaultOwnerBots},
+			wantErr:   true,
+			wantErrIs: config.ErrRestateURLRequired,
+		},
+		{
+			name:      "runServer without bots fails startup",
+			config:    Config{Port: "0", RestateURL: testRestateURL},
+			wantErr:   true,
+			wantErrIs: config.ErrBotsRequired,
 		},
 		{
 			name:     "runApp invalid port returns error",
-			config:   Config{Port: "-1", RestateURL: testRestateURL},
+			config:   Config{Port: "-1", RestateURL: testRestateURL, Bots: defaultOwnerBots},
 			isRunApp: true,
 			wantErr:  true,
 		},
@@ -446,6 +463,9 @@ func TestRunServerLifecycle(t *testing.T) {
 			}
 			err := runServer(context.Background(), cfgSrc, nil)
 			assert.Equal(t, tc.wantErr, err != nil, "runServer() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErrIs != nil {
+				assert.ErrorIs(t, err, tc.wantErrIs, "runServer() err")
+			}
 		})
 	}
 }
@@ -457,6 +477,7 @@ type runServerLifecycleCase struct {
 	preCancel        bool
 	isRunApp         bool
 	wantErr          bool
+	wantErrIs        error
 	wantGraceful     bool
 	wantReloadStatus httpkit.ReloadStatus
 }
@@ -613,7 +634,7 @@ func runTraceparentDispatchCase(t *testing.T, target string, withParent bool, fa
 		client = nil
 	}
 	d := NewDefaultOutboundDispatcher(srv.URL, client)
-	d.eriClient.SetRetryConfig(time.Millisecond, 6)
+	d.eriClient = ericlient.NewClient(srv.URL, client, ericlient.WithRetry(time.Millisecond, 6))
 	switch target {
 	case "brain":
 		require.NoError(t, d.DispatchDirectMessage(ctx, DirectMessageRequest{ChannelID: "123456789012345678", Content: "webhook"}), "DispatchDirectMessage")

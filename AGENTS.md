@@ -10,7 +10,7 @@ Aerial uses a strict two-repository architecture:
 
 Top-level directories in `azylman/aerial`:
 - `services/`: Core Go microservices (`eri`, `haro`, `coven`, `vanadis`, `synapse`, `console`, etc.).
-- `mcp/`: Streamable HTTP MCP servers (`discord-mcp`, `docket-mcp`, `infisical-mcp`, `kernel-mcp`).
+- `mcp/`: Streamable HTTP MCP servers (`docket-mcp`, `infisical-mcp`, `kernel-mcp`). The `discord-mcp` image is built from `images/base/discord-mcp.Dockerfile`.
 - `pkg/`: Shared Go libraries (including `pkg/pgtest`, `pkg/pubsub`, `pkg/tracing`).
 - `k8s/`: Portable single-node `k3s` Kubernetes manifests.
 - `images/`: `rules_oci` container image definitions (`images/BUILD.bazel`).
@@ -24,7 +24,7 @@ Top-level directories in `azylman/aerial`:
 - **Zero Personal Data**: Never commit real names, Discord handles, email addresses, home addresses, private cluster hostnames, or user-specific device/entity IDs.
 - **Zero Plaintext Secrets**: Never commit API keys, tokens, webhook URLs, passwords, or GitHub PATs. Secrets are injected at runtime via Infisical and External Secrets Operator.
 - **Declarative YAML Configuration**: Non-secret operational settings and feature flags belong in declarative YAML (`config.yaml` / `services/**/*.yaml` in `aerial-config`), not ad-hoc `os.Getenv` flags.
-- **Declarative SQL Schema & Single-Service Ownership**: Define all PostgreSQL 19 + `pgvector` schema changes declaratively in `services/eri/pkg/db/schema.sql`, then run `./scripts/atlas-diff.sh <migration_name>` and commit both the generated migration and updated `migrations/atlas.sum` (migration SQL is generated, not hand-written; see [atlas-migrations.md](.agents/skills/discord/aerial-go/references/atlas-migrations.md)). Imperative DDL (`ALTER TABLE`, `DROP TABLE`) in Go startup code is prohibited. Each table is owned and queried by a single service; cross-service interaction happens over HTTP/MCP APIs.
+- **Declarative SQL Schema & Single-Service Ownership**: Define all PostgreSQL 19 + `pgvector` schema changes declaratively in `services/eri/pkg/db/schema.sql`, then run `./scripts/atlas-diff.sh <migration_name>` and commit both the generated migration and updated `services/eri/pkg/db/migrations/atlas.sum` (migration SQL is generated, not hand-written; see [atlas-migrations.md](.agents/skills/discord/aerial-go/references/atlas-migrations.md)). Imperative DDL (`ALTER TABLE`, `DROP TABLE`) in Go startup code is prohibited. Each table is owned and queried by a single service; cross-service interaction happens over HTTP/MCP APIs.
 
 ## 3. Go Service & Package Conventions
 
@@ -47,7 +47,7 @@ git add -A
 ./scripts/verify.sh --staged
 ```
 
-`verify.sh --staged` formats staged Go files with `gofmt` (and re-stages them), checks `buildifier`, `gazelle -mode=diff`, `AGENTS.md` / `GEMINI.md` / `rules/` size limits, `//scripts/code-health`, `golangci-lint`, `deadcode -test`, and Bazel `sh_test` / `coverage` gates.
+`verify.sh --staged` formats staged Go files with `gofmt` (and re-stages them), checks `buildifier`, `gazelle -mode=diff`, the `AGENTS.md` and `rules/` Markdown size limit (`maxRuleMarkdownBytes`, applied to files matched by `isRuleSizeTarget` in `scripts/code-health/invariants.go`), `//scripts/code-health`, `golangci-lint`, `deadcode -test`, and Bazel `sh_test` / `coverage` gates.
 
 For targeted unit tests:
 

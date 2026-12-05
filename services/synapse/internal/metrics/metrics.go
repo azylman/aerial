@@ -42,23 +42,6 @@ var (
 		[]string{labelQueue, fieldKind, fieldStatus},
 	)
 
-	JobsProcessedTotal = prometheus.NewCounterVec(
-		prometheus.CounterOpts{
-			Name: "synapse_jobs_processed_total",
-			Help: "Total number of jobs processed by worker execution status.",
-		},
-		[]string{labelQueue, fieldKind, fieldStatus},
-	)
-
-	JobDurationSeconds = prometheus.NewHistogramVec(
-		prometheus.HistogramOpts{
-			Name:    "synapse_job_duration_seconds",
-			Help:    "Execution duration of jobs in seconds.",
-			Buckets: prometheus.DefBuckets,
-		},
-		[]string{labelQueue, fieldKind},
-	)
-
 	JobRetriesTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "synapse_job_retries_total",
@@ -236,8 +219,6 @@ func init() {
 	registerCollector(GitHubCredentialConfigured)
 	registerCollector(RoboRevOverridesTotal)
 	registerCollector(JobsEnqueuedTotal)
-	registerCollector(JobsProcessedTotal)
-	registerCollector(JobDurationSeconds)
 	registerCollector(JobRetriesTotal)
 	registerCollector(JobsDroppedTotal)
 	registerCollector(QueueDepth)
@@ -315,7 +296,6 @@ const (
 	GitHubIngressSignatureRejected  = "signature_rejected"
 	GitHubIngressMissingEventHeader = "missing_event_header"
 	GitHubIngressBodyReadFailed     = "body_read_failed"
-	GitHubIngressBusUnavailable     = "bus_unavailable"
 	GitHubIngressPublishFailed      = "publish_failed"
 )
 

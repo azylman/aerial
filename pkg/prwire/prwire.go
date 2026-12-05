@@ -38,8 +38,7 @@ const (
 // cascade is one repo-level effect per trigger; the conflict check is the
 // per-PR mergeability read.
 const (
-	EffectGitHubAutoUpdate    = "github_auto_update"
-	EffectGitHubConflictCheck = "github_conflict_check"
+	EffectGitHubAutoUpdate = "github_auto_update"
 )
 
 // Flux effect kinds. Git-push dispatch and untracked reconciles (PR-less
@@ -51,17 +50,10 @@ const (
 	EffectFluxReconcile = "flux_reconcile"
 )
 
-// Eri-bound effect kinds. They run through the owner's Restate session path
-// (ThreadSession, DispatchSession, and the agent-routed Discord sender),
-// never eri HTTP.
-const (
-	// EffectEriPrompt is the owning agent's prompt turn in a thread.
-	EffectEriPrompt = "eri_prompt"
-	// EffectEriBackground is a headless background dispatch.
-	EffectEriBackground = "eri_background"
-	// EffectEriDirectMessage is a plain Discord direct message.
-	EffectEriDirectMessage = "eri_direct_message"
-)
+// EffectEriDirectMessage is the eri-bound effect kind: a plain Discord
+// direct message through the owner's agent-routed Discord sender, never eri
+// HTTP.
+const EffectEriDirectMessage = "eri_direct_message"
 
 // Build-metadata snapshot kinds. BuildMetadataFinal is the terminal kind;
 // every other recordable kind (manifest, progress) is phase 1.
@@ -98,13 +90,12 @@ const (
 	PRHandlerCIRecovered           = "HandleCIRecovered"
 	PRHandlerDeployAttemptFailed   = "HandleDeployAttemptFailed"
 	PRHandlerDeployFailureDeadline = "HandleDeployFailureDeadline"
-	// PRHandlerConflictCheck is the per-PR mergeability check and its
-	// delayed recheck; PRHandlerBranchConflict applies a conflict a branch
-	// update observed; PRHandlerHeadRefMissing closes a PR whose head ref
-	// vanished.
-	PRHandlerConflictCheck  = "HandleConflictCheck"
-	PRHandlerBranchConflict = "HandleBranchConflict"
-	PRHandlerHeadRefMissing = "HandleHeadRefMissing"
+	// PRHandlerBranchConflict applies a conflict a branch update observed;
+	// PRHandlerHeadRefMissing closes a PR whose head ref vanished.
+	PRHandlerBranchConflict      = "HandleBranchConflict"
+	PRHandlerHeadRefMissing      = "HandleHeadRefMissing"
+	PRHandlerAutoMergeStallCheck = "HandleAutoMergeStallCheck"
+	PRHandlerApprovalPassed      = "HandleApprovalPassed"
 	// PRHandlerKustomizationRequested records a rollout's reconcile
 	// requests (and, restate-owned, patches them); a promoted rollout's
 	// RepoObject forward targets it. PRHandlerRetryFluxReconcile is the
@@ -115,13 +106,11 @@ const (
 	// PRHandlerReconcileLost re-patches a lost reconcile request.
 	PRHandlerDeployObserved = "HandleDeployObserved"
 	PRHandlerReconcileLost  = "HandleReconcileLost"
-	// PRHandlerConflictResolved, PRHandlerClosed, PRHandlerReopened and
-	// PRHandlerReadinessRetry are the remaining one-way lifecycle events
-	// synapse sends.
-	PRHandlerConflictResolved = "HandleConflictResolved"
-	PRHandlerClosed           = "HandleClosed"
-	PRHandlerReopened         = "HandleReopened"
-	PRHandlerReadinessRetry   = "HandleReadinessRetry"
+	// PRHandlerClosed, PRHandlerReopened and PRHandlerReadyForReview are
+	// the remaining one-way lifecycle events synapse sends.
+	PRHandlerClosed         = "HandleClosed"
+	PRHandlerReopened       = "HandleReopened"
+	PRHandlerReadyForReview = "HandleReadyForReview"
 	// PRHandlerRegister and PRHandlerRetryReadiness are the exclusive
 	// request-response calls; PRHandlerGetDeployView and
 	// PRHandlerGetBuildLifecycle are the shared read-only queries.
@@ -155,9 +144,7 @@ const (
 	// RepoHandlerMainPush indexes a main push, RepoHandlerFanout fans a
 	// repo event out to its PRs, and RepoHandlerKustomizationStatus applies
 	// one Flux Kustomization status observation.
-	RepoHandlerMainPush            = "HandleMainPush"
-	RepoHandlerFanout              = "HandleFanout"
-	RepoHandlerKustomizationStatus = "HandleKustomizationStatus"
+	RepoHandlerMainPush = "HandleMainPush"
 	// RepoHandlerCheckRunBySHA, RepoHandlerWorkflowRunBySHA and
 	// RepoHandlerPushBySHA are the SHA-only routing handlers: each wraps a
 	// PRObject event RepoObject forwards once it resolves the SHA from its
@@ -256,15 +243,13 @@ type PREvent struct {
 // PRObject decides whether and to which owner it fires. An empty ChannelID
 // falls back to the PR's stored target.
 type EriEffect struct {
-	Kind         string `json:"kind"`
-	ChannelID    string `json:"channel_id,omitempty"`
-	Content      string `json:"content"`
-	Effort       string `json:"effort,omitempty"`
-	SkipIfActive bool   `json:"skip_if_active,omitempty"`
+	Kind      string `json:"kind"`
+	ChannelID string `json:"channel_id,omitempty"`
+	Content   string `json:"content"`
 }
 
-// RepoEvent is the canonical RepoObject payload: main-push indexing,
-// dispatched-SHA tombstones, and fan-out sends only.
+// RepoEvent is the canonical RepoObject payload: main-push indexing and the
+// repo-level GitHub and Flux effects.
 // RepoEvent marshals with the snake_case wire format the synapse ingress
 // invoker emits; the tags are load-bearing for cross-module interop.
 type RepoEvent struct {

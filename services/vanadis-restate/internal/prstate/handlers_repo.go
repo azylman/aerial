@@ -67,6 +67,10 @@ type RepoHandlers struct {
 	kube   KubeEffector
 }
 
+// errNilDependency is the cause a handler constructor returns when a
+// required dependency is nil.
+var errNilDependency = errors.New("prstate: required dependency is nil")
+
 // NewRepoHandlers builds RepoObject handlers. Every dependency is
 // required: a nil one returns errNilDependency. The GitHub and Kubernetes
 // boundaries attach through WithGitHub and WithKube; an unset one makes its
@@ -136,73 +140,6 @@ func (h *RepoHandlers) sendMainAdvanced(ctx context.Context, st *RepoState) erro
 		if err := h.prs.SendPR(ctx, prwire.PRHandlerMainAdvanced, ev); err != nil {
 			errs = append(errs, oops.In(errDomain).With("pr", prwire.PRObjectKey(st.Repo, pr)).Wrapf(err, "main advanced %s", prwire.PRObjectKey(st.Repo, pr)))
 		}
-	}
-	return errors.Join(errs...)
-}
-
-// HandleFanout delivers the latest main push to every open PR as one-way
-// HandleMainAdvanced sends, as a journaled effect keyed by the main SHA: a
-// main SHA already fanned out (by HandleMainPush or an earlier fan-out)
-// sends nothing, so a redelivered fan-out never re-fires.
-func (h *RepoHandlers) HandleFanout(ctx context.Context, ev RepoEvent) error {
-	repo := strings.TrimSpace(ev.Repo)
-	if repo == "" {
-		return oops.In(errDomain).Errorf("%w: repo is required for fanout", ErrInvalidRepoEvent)
-	}
-	st, err := h.store.LoadRepo(repo)
-	if err != nil {
-		return err
-	}
-	if st == nil || strings.TrimSpace(st.LatestMainSHA) == "" || st.FannedOutMainSHA == st.LatestMainSHA {
-		return nil
-	}
-	err = h.sendMainAdvanced(ctx, st)
-	st.FannedOutMainSHA = st.LatestMainSHA
-	h.store.SaveRepo(st)
-	return err
-}
-
-// HandleKustomizationStatus records a dispatched-SHA tombstone scoped to its
-// gate generation (evicting tombstones below that generation; never by count
-// alone, never minting generations) and forwards the observation to every
-// deploying PR as a one-way HandleRolloutProgress send. The deploying set
-// replaces the registry ListDeployingPRs scan. A status without a SHA still
-// fans out but persists nothing.
-func (h *RepoHandlers) HandleKustomizationStatus(ctx context.Context, ev RepoEvent) error {
-	repo := strings.TrimSpace(ev.Repo)
-	if repo == "" {
-		return oops.In(errDomain).Errorf("%w: repo is required for kustomization status", ErrInvalidRepoEvent)
-	}
-	st, err := h.store.LoadRepo(repo)
-	if err != nil {
-		return err
-	}
-	changed := false
-	if sha := strings.TrimSpace(ev.HeadSHA); sha != "" && !prwire.IsZeroSHA(sha) {
-		if st == nil {
-			st = NewRepoState(repo)
-		}
-		st.RecordTombstone(sha, ev.Generation)
-		st.EvictTombstonesBelowGeneration(ev.Generation)
-		changed = true
-	}
-	var errs []error
-	for _, pr := range st.DeployingPRNumbers() {
-		status, _ := st.PRStatus(pr)
-		fwd := PREvent{
-			Event:          "kustomization_status",
-			Repo:           repo,
-			PRNumber:       pr,
-			Branch:         status.Branch,
-			GateGeneration: status.DeployGeneration,
-			Kustomization:  strings.TrimSpace(ev.Kustomization),
-		}
-		if err := h.prs.SendPR(ctx, prwire.PRHandlerRolloutProgress, fwd); err != nil {
-			errs = append(errs, oops.In(errDomain).With("pr", prwire.PRObjectKey(repo, pr)).Wrapf(err, "kustomization status %s", prwire.PRObjectKey(repo, pr)))
-		}
-	}
-	if changed {
-		h.store.SaveRepo(st)
 	}
 	return errors.Join(errs...)
 }
@@ -371,6 +308,8 @@ type GitHubEffector interface {
 	FetchPR(ctx context.Context, repo string, prNumber int) (GitHubPR, *GitHubError)
 	FetchPRMergeability(ctx context.Context, repo string, prNumber int) (GitHubPR, *GitHubError)
 	RerunFailedJobs(ctx context.Context, repo string, runID int64) *GitHubError
+	EnableAutoMerge(ctx context.Context, nodeID string) *GitHubError
+	MergePR(ctx context.Context, repo string, prNumber int, headSHA, mergeMethod string) (MergePROutcome, *GitHubError)
 }
 
 var _ GitHubEffector = (*GitHubClient)(nil)

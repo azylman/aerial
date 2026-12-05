@@ -151,19 +151,11 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) error {
 	if p := strings.TrimSpace(getenv("PORT")); p != "" {
 		cfg.Port = p
 	}
-	if vu := strings.TrimSpace(getenv("VIKUNJA_URL")); vu != "" {
-		cfg.VikunjaURL = vu
-	}
 	if vu := strings.TrimSpace(getenv("VIKUNJA_USERNAME")); vu != "" {
 		cfg.VikunjaUsername = vu
 	}
 	if vp := strings.TrimSpace(getenv("VIKUNJA_PASSWORD")); vp != "" {
 		cfg.VikunjaPassword = vp
-	}
-	if pidStr := strings.TrimSpace(getenv("DEFAULT_PROJECT_ID")); pidStr != "" {
-		if pid, err := strconv.ParseInt(pidStr, 10, 64); err == nil && pid > 0 {
-			cfg.DefaultProjectID = pid
-		}
 	}
 	dsn, err := pgutil.BuildPostgresDSN(getenv, "docket")
 	if err != nil {
@@ -171,12 +163,6 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) error {
 	}
 	if dsn != "" {
 		cfg.DatabaseURL = dsn
-	}
-	if ob := strings.TrimSpace(getenv("OLLAMA_BASE_URL")); ob != "" {
-		cfg.Ollama.BaseURL = ob
-	}
-	if om := strings.TrimSpace(getenv("OLLAMA_MODEL")); om != "" {
-		cfg.Ollama.Model = om
 	}
 	return nil
 }

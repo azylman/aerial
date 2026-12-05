@@ -132,6 +132,18 @@ func ResolveDiscordChannel(cfg *config.Config, channelID string) string {
 	return serviceName
 }
 
+type discordHTTPStatusError struct {
+	StatusCode int
+	Body       string
+}
+
+func (e *discordHTTPStatusError) Error() string {
+	if e.Body == "" {
+		return fmt.Sprintf("reporter: discord returned status %d", e.StatusCode)
+	}
+	return fmt.Sprintf("reporter: discord returned status %d: %s", e.StatusCode, e.Body)
+}
+
 func (r *Reporter) postDiscordMessage(ctx context.Context, cfg *config.Config, channelID, threadID, content string, attachments []discordAttachmentPayload) error {
 	if cfg == nil || strings.TrimSpace(cfg.BrainURL) == "" {
 		return oops.In(errDomain).Errorf("reporter: brain url is not configured")
@@ -164,10 +176,14 @@ func (r *Reporter) postDiscordMessage(ctx context.Context, cfg *config.Config, c
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		respBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		if readErr != nil {
-			return oops.In(errDomain).Errorf("reporter: discord returned status %d", resp.StatusCode)
+		body := ""
+		if readErr == nil {
+			body = string(respBytes)
 		}
-		return oops.In(errDomain).Errorf("reporter: discord returned status %d: %s", resp.StatusCode, string(respBytes))
+		return oops.In(errDomain).With("status", resp.StatusCode).Wrap(&discordHTTPStatusError{
+			StatusCode: resp.StatusCode,
+			Body:       body,
+		})
 	}
 
 	return nil
@@ -594,9 +610,13 @@ func (r *Reporter) ProcessVoicemailRecording(ctx context.Context, callID, record
 	return nil
 }
 
-// DeliverInboundSMS formats an inbound SMS/MMS and delivers it to Discord.
+// DeliverInboundSMS formats an inbound SMS/MMS and delivers it to Discord,
+// or routes allowlisted senders to ProsperaSMS for two-way brain replies.
 func (r *Reporter) DeliverInboundSMS(ctx context.Context, msg model.VoiceMessage) error {
 	cfg := r.cfgSrc.Current()
+	if IsSMSReplyAllowed(cfg, msg.FromNumber) {
+		return r.TriggerSMSReply(ctx, msg)
+	}
 	channel := ResolveDiscordChannel(cfg, "")
 
 	var sb strings.Builder
@@ -618,4 +638,45 @@ func (r *Reporter) DeliverInboundSMS(ctx context.Context, msg model.VoiceMessage
 		}
 	}
 	return nil
+}
+
+const maxSMSAlertBodyRunes = 160
+
+// DeliverSMSFailureAlert formats an outbound SMS delivery failure and alerts Discord.
+func (r *Reporter) DeliverSMSFailureAlert(ctx context.Context, msg model.VoiceMessage) error {
+	cfg := r.cfgSrc.Current()
+	channelID := ""
+	threadID := ""
+	if msg.RelatedCallID != "" && r.store != nil {
+		if call, err := r.store.GetCall(ctx, msg.RelatedCallID); err == nil && call != nil {
+			channelID = call.DiscordChannelID
+			threadID = call.DiscordThreadID
+		}
+	}
+	channel := ResolveDiscordChannel(cfg, channelID)
+
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "⚠️ **SMS Delivery Failed**\n**To**: %s | **From**: %s | **Status**: %s",
+		msg.ToNumber, msg.FromNumber, msg.DeliveryStatus)
+	if msg.ErrorCode != "" || msg.ErrorMessage != "" {
+		sb.WriteString("\n**Error**: ")
+		if msg.ErrorCode != "" {
+			sb.WriteString(msg.ErrorCode)
+			if msg.ErrorMessage != "" {
+				sb.WriteString(" — ")
+			}
+		}
+		if msg.ErrorMessage != "" {
+			sb.WriteString(msg.ErrorMessage)
+		}
+	}
+	if body := strings.TrimSpace(msg.Body); body != "" {
+		runes := []rune(body)
+		if len(runes) > maxSMSAlertBodyRunes {
+			body = string(runes[:maxSMSAlertBodyRunes]) + "..."
+		}
+		fmt.Fprintf(&sb, "\n**Message**: %s", body)
+	}
+
+	return r.postDiscordMessage(ctx, cfg, channel, threadID, sb.String(), nil)
 }

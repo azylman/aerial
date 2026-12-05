@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/azylman/aerial/services/eri/pkg/approvals"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
@@ -33,19 +34,28 @@ type TurnCanceller interface {
 // TurnCancellerProvider supplies the turn canceller JIT; it returns nil when none is available.
 type TurnCancellerProvider func() TurnCanceller
 
-// InteractionDeps holds the dependencies required to execute slash commands.
+// ApprovalChooser records an admin's approval button click via Restate ingress.
+type ApprovalChooser interface {
+	ChooseApproval(ctx context.Context, approvalID string, req approvals.ChooseRequest, idempotencyKey ...string) (approvals.Approval, error)
+}
+
+// ApprovalChooserProvider supplies the approval chooser JIT; it returns nil when none is available.
+type ApprovalChooserProvider func() ApprovalChooser
+
+// InteractionDeps holds the dependencies required to execute slash commands and component interactions.
 type InteractionDeps struct {
-	Store                 db.Store
-	Pool                  *queue.WorkerPool
-	PoolProvider          PoolProvider
-	TurnCancellerProvider TurnCancellerProvider
-	Config                *config.Config
-	ConfigProvider        ConfigProvider
-	AppID                 string
-	DeployStatusProvider  DeployStatusProvider
-	QuotaProvider         QuotaProvider
-	GitOpsChannelUpdater  GitOpsChannelUpdater
-	MemoryURL             string
-	MemoryClient          *http.Client
-	HaroURL               string
+	Store                   db.Store
+	Pool                    *queue.WorkerPool
+	PoolProvider            PoolProvider
+	TurnCancellerProvider   TurnCancellerProvider
+	ApprovalChooserProvider ApprovalChooserProvider
+	Config                  *config.Config
+	ConfigProvider          ConfigProvider
+	AppID                   string
+	DeployStatusProvider    DeployStatusProvider
+	QuotaProvider           QuotaProvider
+	GitOpsChannelUpdater    GitOpsChannelUpdater
+	MemoryURL               string
+	MemoryClient            *http.Client
+	HaroURL                 string
 }

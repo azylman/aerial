@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 )
 
 type eventTracker struct {
@@ -101,7 +102,7 @@ func assertEvaluateEventTriggersScenario(t *testing.T, tc evaluateEventTriggersT
 		recBus = &mockEventBus{}
 		srv.SetEventBus(recBus)
 	} else if tc.useBus {
-		memBus := pubsub.NewMemoryBus()
+		memBus := pubsubtest.NewMemoryBus()
 		defer memBus.Close()
 		tracker = newEventTracker(t, memBus, "aerial.events.>", "test-eval-events")
 		if tc.closeBusFirst {
@@ -239,7 +240,7 @@ func assertHandleEventsWebhookScenario(t *testing.T, tc handleEventsWebhookTestC
 
 	var tracker *eventTracker
 	if tc.useBus {
-		memBus := pubsub.NewMemoryBus()
+		memBus := pubsubtest.NewMemoryBus()
 		defer memBus.Close()
 		tracker = newEventTracker(t, memBus, "aerial.events.>", "test-events-webhook")
 		if tc.closeBus {
@@ -304,12 +305,6 @@ func TestHandleEventsWebhook_Scenarios(t *testing.T) {
 			name:       "missing targets returns 400",
 			payload:    `{"source":"camera","event_type":"motion"}`,
 			wantStatus: http.StatusBadRequest,
-		},
-		{
-			name:       "nil event bus returns 503",
-			payload:    `{"source":"camera","event_type":"motion","target":"driveway"}`,
-			useBus:     false,
-			wantStatus: http.StatusServiceUnavailable,
 		},
 		{
 			name:       "closed event bus returns 500",
@@ -423,13 +418,13 @@ func TestHandleAlertsWebhook(t *testing.T) {
 		},
 		{
 			name:       "empty array returns 200 with 0 dispatched",
-			path:       "/api/webhooks/alerts",
+			path:       "/api/v2/alerts",
 			cfgChannel: sysChannel,
 			steps:      []alertWebhookStep{{payload: "[]", wantStatus: http.StatusOK, wantDispatched: 0}},
 		},
 		{
 			name:         "firing alert dispatches to system channel",
-			path:         "/webhooks/alerts",
+			path:         "/api/v2/alerts",
 			cfgChannel:   sysChannel,
 			wantDMCount:  1,
 			wantDMSubstr: "TestAlert",

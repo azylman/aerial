@@ -128,6 +128,19 @@ func (j journaledGitHub) RerunFailedJobs(_ context.Context, repo string, runID i
 	return gerr
 }
 
+func (j journaledGitHub) EnableAutoMerge(_ context.Context, nodeID string) *GitHubError {
+	_, gerr := journalGitHub(j.ctx, "github-enable-auto-merge", func(rc context.Context) (struct{}, *GitHubError) {
+		return struct{}{}, j.gh.EnableAutoMerge(rc, nodeID)
+	})
+	return gerr
+}
+
+func (j journaledGitHub) MergePR(_ context.Context, repo string, prNumber int, headSHA, mergeMethod string) (MergePROutcome, *GitHubError) {
+	return journalGitHub(j.ctx, "github-merge-pr", func(rc context.Context) (MergePROutcome, *GitHubError) {
+		return j.gh.MergePR(rc, repo, prNumber, headSHA, mergeMethod)
+	})
+}
+
 // journaled wraps gh for ctx, or returns nil when no client is wired.
 func journaled(ctx restate.Context, gh GitHubEffector) GitHubEffector {
 	if gh == nil {
@@ -243,42 +256,11 @@ func (s *RepoObjectService) scheduleRepoEffectRetry(ctx restate.ObjectContext, h
 	restate.ObjectSend(ctx, prwire.RepoObjectServiceName, prwire.RepoObjectKey(ev.Repo), handler).Send(next, restate.WithDelay(delay))
 }
 
-// WithGitHub injects the GitHub boundary and returns s. Without it
-// restate-owned conflict checks fail and schedule their delayed recheck.
+// WithGitHub injects the GitHub boundary and returns s. Without it the
+// GitHub-backed PR effects are skipped.
 func (s *PRObjectService) WithGitHub(gh GitHubEffector) *PRObjectService {
 	s.github = gh
 	return s
-}
-
-// HandleConflictCheck runs the per-PR mergeability conflict check through
-// ConflictHandlers over this
-// object's K/V: the journaled mergeability read, a delayed recheck on a
-// failed or conflicted read, and on a fresh conflict the branch-conflict
-// follow-up (conflict fact for a registered PR, the carried collaborator DM
-// otherwise). A failed read never fails the invocation: the delayed recheck
-// is its retry.
-func (s *PRObjectService) HandleConflictCheck(ctx restate.ObjectContext, ev PREvent) error {
-	if strings.TrimSpace(ev.Repo) == "" || ev.PRNumber <= 0 || usableHeadSHA(ev.HeadSHA) == "" {
-		return nil
-	}
-	store := &restatePRStore{ctx: ctx, svc: s, ev: ev}
-	h, err := NewConflictHandlers(store, restateConflictChecker{gh: journaled(ctx, s.github)}, restateConflictRescheduler{ctx: ctx})
-	if err != nil {
-		return restate.ToTerminalError(err, restate.WithErrorCode(500))
-	}
-	out, err := h.HandleConflictCheck(ctx, prwire.PRObjectKey(ev.Repo, ev.PRNumber), ev)
-	if store.err != nil {
-		return store.err
-	}
-	if err != nil {
-		slog.WarnContext(ctx, "[prstate] conflict check failed; recheck scheduled", "pr", prwire.PRObjectKey(ev.Repo, ev.PRNumber),
-			"head_sha", ev.HeadSHA, "recheck_scheduled", out.RecheckScheduled, "error", err)
-		return nil
-	}
-	if !out.Conflicted {
-		return nil
-	}
-	return s.HandleBranchConflict(ctx, ev)
 }
 
 // HandleBranchConflict applies one observed merge conflict, mirroring
@@ -364,67 +346,4 @@ func journaledNow(ctx restate.Context) time.Time {
 		return time.Time{}
 	}
 	return now
-}
-
-// restatePRStore binds PRStateStore to this PRObject's K/V. LoadPR creates
-// first-touch state from the event exactly like every other handler; a K/V
-// failure is kept in err for the handler to surface.
-type restatePRStore struct {
-	ctx restate.ObjectContext
-	svc *PRObjectService
-	ev  PREvent
-	err error
-}
-
-func (s *restatePRStore) LoadPR(string) (*PRState, bool) {
-	st, err := s.svc.loadOrCreatePRState(s.ctx, s.ev)
-	if err != nil {
-		s.err = err
-		return nil, false
-	}
-	return st, true
-}
-
-func (s *restatePRStore) SavePR(st *PRState) {
-	restate.Set(s.ctx, s.svc.stateKey, st)
-}
-
-// restateConflictChecker is the production ConflictChecker: one journaled
-// mergeability read. Mirroring synapse resolveAutoMergeDisabledPR, a merged
-// or closed PR, or one whose head moved, is not a conflict; a terminal read
-// failure (the PR is gone or inaccessible) is not a conflict either, since
-// no recheck can succeed.
-type restateConflictChecker struct {
-	gh GitHubEffector
-}
-
-func (c restateConflictChecker) CheckConflict(ctx context.Context, repo string, prNumber int, headSHA string) (bool, error) {
-	if c.gh == nil {
-		return false, errGitHubUnconfigured
-	}
-	pr, gerr := c.gh.FetchPRMergeability(ctx, repo, prNumber)
-	if gerr != nil {
-		if gerr.Retryable() {
-			return false, gerr
-		}
-		return false, nil
-	}
-	if pr.Merged || (strings.TrimSpace(pr.State) != "" && !strings.EqualFold(strings.TrimSpace(pr.State), "open")) {
-		return false, nil
-	}
-	if head := strings.TrimSpace(pr.Head.SHA); head != "" && !strings.EqualFold(head, strings.TrimSpace(headSHA)) {
-		return false, nil
-	}
-	return IsMergeConflict(pr), nil
-}
-
-// restateConflictRescheduler binds ConflictRescheduler to a delayed one-way
-// HandleConflictCheck self-send.
-type restateConflictRescheduler struct {
-	ctx restate.ObjectContext
-}
-
-func (r restateConflictRescheduler) ScheduleConflictRecheck(_ context.Context, delay time.Duration, ev PREvent) error {
-	restate.ObjectSend(r.ctx, prwire.PRObjectServiceName, prwire.PRObjectKey(ev.Repo, ev.PRNumber), prwire.PRHandlerConflictCheck).Send(ev, restate.WithDelay(delay))
-	return nil
 }

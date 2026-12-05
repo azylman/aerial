@@ -46,6 +46,7 @@ go_test(
         "//pkg/pgtest",
         "//pkg/pgutil",
         "//pkg/pubsub",
+        "//pkg/pubsubtest",
         "//pkg/transcriptwire",
         "//services/transcripts/internal/config",
         "//services/transcripts/internal/store",

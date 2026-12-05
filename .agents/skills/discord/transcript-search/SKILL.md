@@ -6,7 +6,7 @@ description: >-
 
 # Historical Transcript & Session Search Skill
 
-This skill defines operational procedures and guidelines for querying Aerial's persistent transcript index. Aerial automatically syncs and indexes historical transcripts and tool execution steps into PostgreSQL with hybrid semantic vector embeddings and full-text search (BM25 / tsvector).
+This skill defines operational procedures and guidelines for querying Aerial's persistent transcript index. Aerial automatically syncs and indexes historical transcripts and tool execution steps into PostgreSQL. Session search is a substring match over session summaries; step search is PostgreSQL full-text search (`tsvector`, ranked by `ts_rank_cd`). There is no vector or semantic search.
 
 The index is **shared across every bot (stack)** and every engine (agy, claude, codex, and muse). Each bot only writes its own sessions, but **searches, `get`, and `stats` cover every bot's sessions by default**. Pass `--stack <name>` to narrow results to one bot.
 
@@ -37,14 +37,14 @@ transcript-search stats [options]
 - `-q, --query <string>`: The query text or question to search. Can also be passed as positional arguments.
 - `-m, --mode <auto|sessions|steps>`:
   - `auto` (default): Searches both high-level session summaries and individual tool execution steps.
-  - `sessions`: Dense vector cosine similarity + BM25 full-text search fused with 70/30 weighted Reciprocal Rank Fusion (RRF) over session summaries. Best for conceptual, architectural, or multi-turn conversational queries.
+  - `sessions`: Case-sensitive substring match (`LIKE '%query%'`) over session summaries, newest first. The whole query must appear verbatim in a summary, so use one short distinctive phrase or identifier.
   - `steps`: Exact full-text search with `ts_rank_cd` over granular tool calls and agent dialogue. Best for error messages, specific commands, or code identifiers.
 - `-t, --tool <kind|name>`: Filter steps by normalized tool kind (works across engines) or by a raw engine-native tool name. See the vocabulary below.
 - `--stack <name>`: Restrict results to one bot's sessions (default: all stacks).
 - `-s, --session <id>`: Restrict search results to a specific session / conversation ID.
 - `-n, --limit <int>`: Maximum number of records to return (default: `10`).
 - `--json`: Output structured JSON for piping into `jq`.
-- `--url <url>`: Override the transcript index endpoint (checks `$TRANSCRIPTS_URL` first, then `$ERI_URL`, defaulting to `http://localhost:8080`).
+- `--url <url>`: Override the transcript index endpoint (defaults to `$ERI_URL`, then `http://localhost:8080`).
 
 ### Get Subcommand Flags (Step-Window Zoom)
 - `-s, --session <id>`: Session / conversation ID to inspect (required).
@@ -52,7 +52,7 @@ transcript-search stats [options]
 - `-C, --context <int>`: Number of surrounding context steps before and after the target step (default: `2`, range: 0–20).
 - `--json`: Output raw JSON containing `{session_id, step, context, steps: [...]}`.
 - `--stack <name>`: Only return steps from that stack (default: any stack; the same session ID can exist on more than one stack).
-- `--url <url>`: Override the transcript index endpoint (checks `$TRANSCRIPTS_URL` first, then `$ERI_URL`, defaulting to `http://localhost:8080`).
+- `--url <url>`: Override the transcript index endpoint (defaults to `$ERI_URL`, then `http://localhost:8080`).
 
 ### Stats Subcommand
 Prints total indexed sessions and steps plus a per-stack breakdown. `--stack <name>` limits the counts to one stack; `--json` emits `{total_sessions, total_steps, stacks: [{stack, sessions, steps}], status}`.
@@ -99,7 +99,7 @@ Never scrape or grep raw `transcript.jsonl` files on disk when investigating his
 ### Scenario A: Architectural / High-Level Historical Solutions
 When looking for how a feature was designed or how a past incident was resolved:
 ```bash
-transcript-search search "gemini 429 quota exhaustion backoff" --mode sessions -n 5
+transcript-search search "quota" --mode sessions -n 5
 ```
 *Tip:* Read the returned session summaries to identify relevant conversation IDs.
 

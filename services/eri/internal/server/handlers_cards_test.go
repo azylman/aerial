@@ -20,6 +20,7 @@ import (
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/eri/pkg/cards"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
@@ -61,7 +62,7 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 	t.Cleanup(func() { _ = database.Close() })
 
 	cardStore := cards.NewSQLStore(database)
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = memBus.Close() })
 
 	var activeBus pubsub.Bus = memBus
@@ -104,21 +105,13 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 		Header:    "### Turn Card",
 		Steps: []cardwire.UpsertCardStep{
 			{StepKey: "prep:0", Position: 0, Stage: "in_progress", Label: "Research"},
+			{StepKey: "chunk:c1", Position: 1000, Stage: "pending", Label: "Chunk 1"},
 		},
 		Source: "eri",
 	}), http.StatusOK)
 	expectPoke("PUT card", "eri")
 
-	// 2. PUT /internal/cards/{card_key}/steps/{step_key}
-	doCardRequest(t, mux, http.MethodPut, "/internal/cards/turn:abc/steps/chunk:c1", mustMarshalJSON(t, cardwire.UpsertCardStepRequest{
-		Position: 1000,
-		Stage:    "pending",
-		Label:    "Chunk 1",
-		Source:   "vanadis",
-	}), http.StatusOK)
-	expectPoke("PUT step", "vanadis")
-
-	// 3. PATCH /internal/cards/{card_key}/steps/{step_key}
+	// 2. PATCH /internal/cards/{card_key}/steps/{step_key}
 	prose := "Running tests"
 	doCardRequest(t, mux, http.MethodPatch, "/internal/cards/turn:abc/steps/chunk:c1", mustMarshalJSON(t, cardwire.PatchCardStepRequest{
 		ProseLine: &prose,
@@ -126,7 +119,7 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 	}), http.StatusOK)
 	expectPoke("PATCH step", "vanadis")
 
-	// 4. POST /internal/cards/{card_key}/sink
+	// 3. POST /internal/cards/{card_key}/sink
 	doCardRequest(t, mux, http.MethodPost, "/internal/cards/turn:abc/sink", nil, http.StatusOK)
 	expectPoke("POST sink", "")
 
@@ -140,11 +133,11 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 	require.Equal(t, "chunk:c1", bundle.Steps[1].StepKey, "stored steps[1]")
 	require.Equal(t, "Running tests", bundle.Steps[1].ProseLine, "stored steps[1] prose_line")
 
-	// 5. Publish failure must return 503 Service Unavailable (zero fire-and-forget).
+	// 4. Publish failure must return 503 Service Unavailable (zero fire-and-forget).
 	activeBus = &failingPublishBus{Bus: memBus, err: errors.New("nats down")}
 	doCardRequest(t, mux, http.MethodPost, "/internal/cards/turn:abc/sink", nil, http.StatusServiceUnavailable)
 
-	// 6. Unknown card returns 404.
+	// 5. Unknown card returns 404.
 	activeBus = memBus
 	doCardRequest(t, mux, http.MethodPost, "/internal/cards/turn:missing/sink", nil, http.StatusNotFound)
 }
@@ -153,7 +146,7 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
-	// nil store returns 503 on all 4 endpoints.
+	// nil store returns 503 on all 3 endpoints.
 	nilMux := http.NewServeMux()
 	registerCardRoutes(nilMux, nil, nil, "aerial")
 	for _, tc := range []struct {
@@ -161,7 +154,6 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 		path   string
 	}{
 		{http.MethodPut, "/internal/cards/turn:x"},
-		{http.MethodPut, "/internal/cards/turn:x/steps/s1"},
 		{http.MethodPatch, "/internal/cards/turn:x/steps/s1"},
 		{http.MethodPost, "/internal/cards/turn:x/sink"},
 	} {
@@ -188,9 +180,6 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 		{http.MethodPut, "/internal/cards/turn:bad", "{bad", http.StatusBadRequest},
 		{http.MethodPut, "/internal/cards/turn:bad", `{}`, http.StatusBadRequest},
 		{http.MethodPut, "/internal/cards/turn:bad", `{"channel_id":"123"}`, http.StatusServiceUnavailable},
-		{http.MethodPut, "/internal/cards/turn:bad/steps/s1", "{bad", http.StatusBadRequest},
-		{http.MethodPut, "/internal/cards/turn:bad/steps/s1", `{"stage":"bogus"}`, http.StatusBadRequest},
-		{http.MethodPut, "/internal/cards/turn:missing/steps/s1", `{"stage":"done"}`, http.StatusNotFound},
 		{http.MethodPatch, "/internal/cards/turn:bad/steps/s1", "{bad", http.StatusBadRequest},
 		{http.MethodPatch, "/internal/cards/turn:bad/steps/s1", `{}`, http.StatusBadRequest},
 		{http.MethodPatch, "/internal/cards/turn:missing/steps/s1", `{"label":"x"}`, http.StatusNotFound},
@@ -208,7 +197,7 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 
 	// startCardConsumer with a valid SQL-backed store and bus, but a nil *discordgo.Session,
 	// must NOT subscribe (guards against typed-nil DiscordClient interface).
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = memBus.Close() })
 	recBus := &recordingSubscribeBus{Bus: memBus}
 	dbStore := db.NewSQLStore(database)
@@ -314,10 +303,9 @@ func TestCardHandlers_PublishesOnlyOwnAgentCards(t *testing.T) {
 				"aerial.coalesced.cards.aerial.build_x",
 				"aerial.coalesced.cards.aerial.build_x",
 				"aerial.coalesced.cards.aerial.build_x",
-				"aerial.coalesced.cards.aerial.build_x",
 			},
 		},
-		{name: "foreign agent card saves without publishing", cardAgent: "miorine", wantAgent: "miorine", wantPublished: nil},
+		{name: "foreign agent card saves without publishing", cardAgent: "other-agent", wantAgent: "other-agent", wantPublished: nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -336,8 +324,7 @@ func TestCardHandlers_PublishesOnlyOwnAgentCards(t *testing.T) {
 				path   string
 				body   []byte
 			}{
-				{http.MethodPut, "/internal/cards/build:x", mustMarshalJSON(t, cardwire.UpsertCardRequest{Agent: tc.cardAgent, ChannelID: "123456", Header: "Build"})},
-				{http.MethodPut, "/internal/cards/build:x/steps/chunk:c1", mustMarshalJSON(t, cardwire.UpsertCardStepRequest{Position: 1, Stage: "pending", Label: "Chunk 1"})},
+				{http.MethodPut, "/internal/cards/build:x", mustMarshalJSON(t, cardwire.UpsertCardRequest{Agent: tc.cardAgent, ChannelID: "123456", Header: "Build", Steps: []cardwire.UpsertCardStep{{StepKey: "chunk:c1", Position: 1, Stage: "pending", Label: "Chunk 1"}}})},
 				{http.MethodPatch, "/internal/cards/build:x/steps/chunk:c1", mustMarshalJSON(t, cardwire.PatchCardStepRequest{ProseLine: &prose})},
 				{http.MethodPost, "/internal/cards/build:x/sink", nil},
 			}

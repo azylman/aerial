@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
 
@@ -163,7 +164,7 @@ func TestWorkerPool_PublishDispatchOutcome_JetStream(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			memBus := pubsub.NewMemoryBus()
+			memBus := pubsubtest.NewMemoryBus()
 			defer memBus.Close()
 			trackBus := &trackingBus{Bus: memBus}
 			recorder := newOutcomeRecorder(t, memBus)

@@ -494,21 +494,6 @@ func ShouldCreateThread(isAlreadyThread bool, channelMode string) bool {
 	return !isAlreadyThread && strings.ToLower(strings.TrimSpace(channelMode)) != "channel"
 }
 
-// IsValidThreadKey returns true if 1 <= len(id) <= 128, !strings.Contains(id, ":"),
-// and all bytes are ASCII [a-zA-Z0-9_-].
-func IsValidThreadKey(id string) bool {
-	if len(id) < 1 || len(id) > 128 || strings.Contains(id, ":") {
-		return false
-	}
-	for i := range len(id) {
-		c := id[i]
-		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '_' {
-			return false
-		}
-	}
-	return true
-}
-
 // IsBuildCompletionPrompt reports whether prompt represents a Continuous Delivery deployment
 // or Vanadis build completion notice.
 func IsBuildCompletionPrompt(prompt string) bool {

@@ -42,11 +42,12 @@ type Config struct {
 	GeminiFallbackModel   string
 	GeminiVoiceName       string
 	BrainURL              string
-	EriURL                string
 	GoogleMCPURL          string
 	CovenURL              string
 	WhisperURL            string
 	DefaultDiscordChannel string
+	SMSReplyAllowlist     []string
+	SMSReplyChannel       string
 	CallbackWindowMinutes int
 	MaxConcurrentCalls    int
 	AllowFrom             []string
@@ -72,25 +73,27 @@ type ReloadableConfigSource interface {
 
 // ProsperaYAMLConfig defines the declarative file schema for prospera.yaml.
 type ProsperaYAMLConfig struct {
-	Port                  string `yaml:"port"`
-	NATSURL               string `yaml:"nats_url"`
-	EriURL                string `yaml:"eri_url"`
-	GoogleMCPURL          string `yaml:"google_mcp_url"`
-	CovenURL              string `yaml:"coven_url"`
-	WhisperURL            string `yaml:"whisper_url"`
-	DefaultDiscordChannel string `yaml:"default_discord_channel"`
-	PublicWebhookBaseURL  string `yaml:"public_webhook_base_url"`
-	GeminiLiveModel       string `yaml:"gemini_live_model"`
-	GeminiFallbackModel   string `yaml:"gemini_fallback_model"`
-	GeminiVoiceName       string `yaml:"gemini_voice_name"`
-	CallbackWindowMinutes int    `yaml:"callback_window_minutes"`
-	MaxConcurrentCalls    int    `yaml:"max_concurrent_calls"`
-	TwilioAccountSID      string `yaml:"twilio_account_sid"`
-	TwilioFromNumber      string `yaml:"twilio_from_number"`
-	RestatePort           string `yaml:"restate_port"`
-	RestateIngressURL     string `yaml:"restate_ingress_url"`
-	RestateAdminURL       string `yaml:"restate_admin_url"`
-	RestateAdvertiseURL   string `yaml:"restate_advertise_url"`
+	Port                  string   `yaml:"port"`
+	NATSURL               string   `yaml:"nats_url"`
+	EriURL                string   `yaml:"eri_url"`
+	GoogleMCPURL          string   `yaml:"google_mcp_url"`
+	CovenURL              string   `yaml:"coven_url"`
+	WhisperURL            string   `yaml:"whisper_url"`
+	DefaultDiscordChannel string   `yaml:"default_discord_channel"`
+	SMSReplyAllowlist     []string `yaml:"sms_reply_allowlist"`
+	SMSReplyChannel       string   `yaml:"sms_reply_channel"`
+	PublicWebhookBaseURL  string   `yaml:"public_webhook_base_url"`
+	GeminiLiveModel       string   `yaml:"gemini_live_model"`
+	GeminiFallbackModel   string   `yaml:"gemini_fallback_model"`
+	GeminiVoiceName       string   `yaml:"gemini_voice_name"`
+	CallbackWindowMinutes int      `yaml:"callback_window_minutes"`
+	MaxConcurrentCalls    int      `yaml:"max_concurrent_calls"`
+	TwilioAccountSID      string   `yaml:"twilio_account_sid"`
+	TwilioFromNumber      string   `yaml:"twilio_from_number"`
+	RestatePort           string   `yaml:"restate_port"`
+	RestateIngressURL     string   `yaml:"restate_ingress_url"`
+	RestateAdminURL       string   `yaml:"restate_admin_url"`
+	RestateAdvertiseURL   string   `yaml:"restate_advertise_url"`
 }
 
 var e164Regex = regexp.MustCompile(`^\+[1-9]\d{1,14}$`)
@@ -135,7 +138,7 @@ func parseFromNumber(raw string) (string, error) {
 	}
 	normFrom, err := NormalizeE164(trimmed)
 	if err != nil {
-		return "", oops.In(errDomain).Wrapf(err, "config: invalid TWILIO_FROM_NUMBER")
+		return "", oops.In(errDomain).Wrapf(err, "config: invalid twilio_from_number")
 	}
 	return normFrom, nil
 }
@@ -156,6 +159,27 @@ func parseAllowFrom(raw string) ([]string, error) {
 		if err != nil {
 			return nil, oops.In(errDomain).Wrapf(err, "config: invalid ALLOW_FROM number %q", item)
 		}
+		allowed = append(allowed, norm)
+	}
+	return allowed, nil
+}
+
+func parseSMSReplyAllowlist(raw []string) ([]string, error) {
+	allowed := []string{}
+	seen := make(map[string]struct{}, len(raw))
+	for _, entry := range raw {
+		item := strings.TrimSpace(entry)
+		if item == "" {
+			continue
+		}
+		norm, err := NormalizeE164(item)
+		if err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "config: invalid sms_reply_allowlist number %q", item)
+		}
+		if _, dup := seen[norm]; dup {
+			continue
+		}
+		seen[norm] = struct{}{}
 		allowed = append(allowed, norm)
 	}
 	return allowed, nil
@@ -222,10 +246,7 @@ func resolveRestateConfig(ycfg ProsperaYAMLConfig, getenv func(string) string) (
 		adminURL = "http://restate.aerial:9070"
 	}
 
-	advertiseURL = strings.TrimRight(strings.TrimSpace(getenv("RESTATE_ADVERTISE_URL")), "/")
-	if advertiseURL == "" {
-		advertiseURL = strings.TrimRight(strings.TrimSpace(ycfg.RestateAdvertiseURL), "/")
-	}
+	advertiseURL = strings.TrimRight(strings.TrimSpace(ycfg.RestateAdvertiseURL), "/")
 	if advertiseURL == "" {
 		advertiseURL = "http://prospera.default.svc.cluster.local:9080"
 	}
@@ -254,9 +275,6 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 	}
 
 	eriURL := strings.TrimSpace(ycfg.EriURL)
-	if eriURL == "" {
-		eriURL = strings.TrimSpace(getenv("ERI_URL"))
-	}
 
 	geminiKey := strings.TrimSpace(getenv("GEMINI_HARNESS_API_KEY"))
 
@@ -274,21 +292,17 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 		return nil, oops.In(errDomain).Errorf("config: DATABASE_URL is required")
 	}
 
-	rawFrom := strings.TrimSpace(getenv("TWILIO_FROM_NUMBER"))
-	if rawFrom == "" {
-		rawFrom = strings.TrimSpace(ycfg.TwilioFromNumber)
-	}
-	fromNum, err := parseFromNumber(rawFrom)
+	fromNum, err := parseFromNumber(ycfg.TwilioFromNumber)
 	if err != nil {
 		return nil, err
 	}
 
-	twilioAccountSID := strings.TrimSpace(getenv("TWILIO_ACCOUNT_SID"))
-	if twilioAccountSID == "" {
-		twilioAccountSID = strings.TrimSpace(ycfg.TwilioAccountSID)
+	allowList, err := parseAllowFrom(getenv("ALLOW_FROM"))
+	if err != nil {
+		return nil, err
 	}
 
-	allowList, err := parseAllowFrom(getenv("ALLOW_FROM"))
+	smsReplyAllowlist, err := parseSMSReplyAllowlist(ycfg.SMSReplyAllowlist)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +318,7 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 		Port:                  strings.TrimSpace(ycfg.Port),
 		NATSURL:               natsURL,
 		DatabaseURL:           dbURL,
-		TwilioAccountSID:      twilioAccountSID,
+		TwilioAccountSID:      strings.TrimSpace(ycfg.TwilioAccountSID),
 		TwilioAuthToken:       strings.TrimSpace(getenv("TWILIO_AUTH_TOKEN")),
 		TwilioFromNumber:      fromNum,
 		PublicWebhookBaseURL:  publicWebhookBaseURL,
@@ -313,11 +327,12 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 		GeminiFallbackModel:   strings.TrimSpace(ycfg.GeminiFallbackModel),
 		GeminiVoiceName:       strings.TrimSpace(ycfg.GeminiVoiceName),
 		BrainURL:              eriURL,
-		EriURL:                eriURL,
 		GoogleMCPURL:          strings.TrimSpace(ycfg.GoogleMCPURL),
 		CovenURL:              strings.TrimSpace(ycfg.CovenURL),
 		WhisperURL:            strings.TrimSpace(ycfg.WhisperURL),
 		DefaultDiscordChannel: strings.TrimSpace(ycfg.DefaultDiscordChannel),
+		SMSReplyAllowlist:     smsReplyAllowlist,
+		SMSReplyChannel:       strings.TrimSpace(ycfg.SMSReplyChannel),
 		CallbackWindowMinutes: ycfg.CallbackWindowMinutes,
 		MaxConcurrentCalls:    ycfg.MaxConcurrentCalls,
 		AllowFrom:             allowList,

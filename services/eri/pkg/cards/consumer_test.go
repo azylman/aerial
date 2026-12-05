@@ -21,6 +21,7 @@ import (
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
 
@@ -157,7 +158,6 @@ func (m *fakeMsg) NumDelivered() uint64               { return max(m.numDelivere
 func (m *fakeMsg) Ack() error                         { m.acked = true; return nil }
 func (m *fakeMsg) NakWithDelay(d time.Duration) error { m.nacked = true; m.nakDelay = d; return nil }
 func (*fakeMsg) Term() error                          { return nil }
-func (*fakeMsg) Snooze(time.Duration) error           { return nil }
 func (*fakeMsg) InProgress() error                    { return nil }
 
 func TestSQLStore_UpsertConcurrentPatchAndLegacyMessageID(t *testing.T) {
@@ -229,7 +229,7 @@ func TestConsumer_DualLineRenderAndSinkRepost(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store := newTestCardStore(t)
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = bus.Close() })
 	disc := &fakeDiscord{}
 
@@ -292,7 +292,7 @@ func TestConsumer_429RateLimitAnd404Recovery(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store := newTestCardStore(t)
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = bus.Close() })
 	disc := &fakeDiscord{}
 
@@ -353,7 +353,7 @@ func TestConsumer_429RateLimitAnd404Recovery(t *testing.T) {
 	require.True(t, msgNet.nacked, "expected network error to nak")
 }
 
-func TestSQLStore_ReplaceStepsUpsertStepAndErrors(t *testing.T) {
+func TestSQLStore_ReplaceStepsAddStepAndErrors(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
@@ -390,17 +390,27 @@ func TestSQLStore_ReplaceStepsUpsertStepAndErrors(t *testing.T) {
 	rendered := extractContainerText(RenderBundle(bundle, now))
 	require.NotContains(t, rendered, "Duration ", "reopened card should not render finalized Duration footer")
 
-	// UpsertStep adds d without touching c.
-	_, upsertErr := store.UpsertStep(ctx, "turn:replace", "d", cardwire.UpsertCardStepRequest{
-		Position:  10,
-		Stage:     "done",
-		Badge:     "🚀",
-		Tag:       "c1",
-		Label:     "Step D",
-		LinkLabel: "PR #1",
-		LinkURL:   "https://github.com/azylman/aerial/pull/1",
+	// A merging UpsertCard adds d without touching c.
+	_, upsertErr := store.UpsertCard(ctx, "turn:replace", cardwire.UpsertCardRequest{
+		ChannelID: "777",
+		Header:    "### Replace 2",
+		Steps: []cardwire.UpsertCardStep{
+			{
+				StepKey:   "d",
+				Position:  10,
+				Stage:     "done",
+				Badge:     "🚀",
+				Tag:       "c1",
+				Label:     "Step D",
+				LinkLabel: "PR #1",
+				LinkURL:   "https://github.com/azylman/aerial/pull/1",
+			},
+		},
 	})
-	require.NoError(t, upsertErr, "UpsertStep failed")
+	require.NoError(t, upsertErr, "UpsertCard add step failed")
+	bundle, err = store.GetCardWithSteps(ctx, "turn:replace")
+	require.NoError(t, err, "GetCardWithSteps after add")
+	require.Len(t, bundle.Steps, 2, "steps after merging add")
 	assertStepFields(t, store, "turn:replace", "d", 10, "done", "🚀", "c1", "Step D", "PR #1", "https://github.com/azylman/aerial/pull/1", false)
 
 	// PatchStep updates all optional fields on d.
@@ -426,8 +436,6 @@ func TestSQLStore_ReplaceStepsUpsertStepAndErrors(t *testing.T) {
 	assertStepFields(t, store, "turn:replace", "d", 11, "failed", "🔥", "c2", "Step D2", "PR #2", "https://github.com/azylman/aerial/pull/2", true)
 
 	// Missing card/step errors.
-	_, err = store.UpsertStep(ctx, "missing", "s", cardwire.UpsertCardStepRequest{})
-	require.ErrorIs(t, err, ErrCardNotFound, "UpsertStep missing card err")
 	_, err = store.PatchStep(ctx, "missing", "s", cardwire.PatchCardStepRequest{Label: &label})
 	require.ErrorIs(t, err, ErrCardNotFound, "PatchStep missing card err")
 	_, err = store.PatchStep(ctx, "turn:replace", "missing", cardwire.PatchCardStepRequest{Label: &label})
@@ -502,7 +510,7 @@ func TestConsumer_LifecycleAndTerminalCases(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store := newTestCardStore(t)
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = memBus.Close() })
 	recBus := &recordingBus{Bus: memBus}
 	disc := &fakeDiscord{onSend: make(chan struct{}, 1)}
@@ -563,7 +571,7 @@ func TestConsumer_TerminalPokeInputs(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store := newTestCardStore(t)
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = bus.Close() })
 	consumer, err := NewConsumer(ConsumerConfig{Store: store, Bus: bus, Discord: &fakeDiscord{}, ChannelPace: -1})
 	require.NoError(t, err, "NewConsumer failed")
@@ -591,7 +599,7 @@ func TestConsumer_EditHappyPath5xxAndClosedDB(t *testing.T) {
 	database, err := db.Open(pgtest.NewDSN(t))
 	require.NoError(t, err, "open test db")
 	store := NewSQLStore(database)
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = bus.Close() })
 	disc := &fakeDiscord{}
 
@@ -660,8 +668,6 @@ func TestSQLStore_ValidationAndClosedDBErrors(t *testing.T) {
 
 	_, valErr := store.UpsertCard(ctx, "", cardwire.UpsertCardRequest{ChannelID: "1"})
 	assert.Error(t, valErr, "expected error for empty card_key")
-	_, valErr = store.UpsertStep(ctx, "", "", cardwire.UpsertCardStepRequest{})
-	assert.Error(t, valErr, "expected error for empty card/step key")
 	_, valErr = store.PatchStep(ctx, "", "", cardwire.PatchCardStepRequest{})
 	assert.Error(t, valErr, "expected error for empty card/step key")
 	_, valErr = store.RequestSink(ctx, "")
@@ -673,8 +679,6 @@ func TestSQLStore_ValidationAndClosedDBErrors(t *testing.T) {
 	label := "x"
 	_, dbErr := store.UpsertCard(ctx, "k", cardwire.UpsertCardRequest{ChannelID: "1"})
 	assert.Error(t, dbErr, "expected UpsertCard error on closed db")
-	_, dbErr = store.UpsertStep(ctx, "k", "s", cardwire.UpsertCardStepRequest{})
-	assert.Error(t, dbErr, "expected UpsertStep error on closed db")
 	_, dbErr = store.PatchStep(ctx, "k", "s", cardwire.PatchCardStepRequest{Label: &label})
 	assert.Error(t, dbErr, "expected PatchStep error on closed db")
 	_, dbErr = store.RequestSink(ctx, "k")
@@ -733,7 +737,7 @@ func TestConsumer_RealDiscordSession429ReturnsPromptlyWithNakDelay(t *testing.T)
 	t.Parallel()
 	ctx := context.Background()
 	store := newTestCardStore(t)
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = bus.Close() })
 
 	dg, err := discordgo.New("Bot test-token")
@@ -785,12 +789,10 @@ func TestConsumer_RepostDelete404AndSendError(t *testing.T) {
 	store := newTestCardStore(t)
 	_, err := store.UpsertCard(ctx, "k", cardwire.UpsertCardRequest{})
 	assert.Error(t, err, "expected validation error on empty UpsertCardRequest")
-	_, err = store.UpsertStep(ctx, "k", "s", cardwire.UpsertCardStepRequest{Stage: "bogus"})
-	assert.Error(t, err, "expected validation error on invalid UpsertCardStepRequest")
 	_, err = store.PatchStep(ctx, "k", "s", cardwire.PatchCardStepRequest{})
 	assert.Error(t, err, "expected validation error on empty PatchCardStepRequest")
 
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = bus.Close() })
 	disc := &fakeDiscord{}
 	consumer, err := NewConsumer(ConsumerConfig{Store: store, Bus: bus, Discord: disc})
@@ -852,7 +854,7 @@ func TestConsumer_EmptyMessageIDAndDelete500(t *testing.T) {
 	require.NoError(t, err, "open test db")
 	t.Cleanup(func() { _ = database.Close() })
 	store := NewSQLStore(database)
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = bus.Close() })
 
 	// Subscribe error path.
@@ -933,8 +935,6 @@ func TestSQLStore_TriggerFailures(t *testing.T) {
 		Steps:     []cardwire.UpsertCardStep{{StepKey: "s2", Label: "B"}},
 	})
 	assert.Error(t, err, "expected UpsertCard step insert trigger error")
-	_, err = store.UpsertStep(ctx, "turn:trig", "s2", cardwire.UpsertCardStepRequest{Label: "B"})
-	assert.Error(t, err, "expected UpsertStep trigger error")
 	lbl := "C"
 	_, err = store.PatchStep(ctx, "turn:trig", "s1", cardwire.PatchCardStepRequest{Label: &lbl})
 	assert.Error(t, err, "expected PatchStep trigger error")
@@ -1009,7 +1009,7 @@ func TestConsumer_MultiAgentIsolation(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store := newTestCardStore(t)
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = memBus.Close() })
 
 	discAerial := &fakeDiscord{onSend: make(chan struct{}, 2)}
@@ -1087,7 +1087,7 @@ func TestConsumer_AgentMismatchAck(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store := newTestCardStore(t)
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = memBus.Close() })
 	disc := &fakeDiscord{}
 
@@ -1186,7 +1186,7 @@ func TestConsumer_ApplicationEmojiInjectionAnd429Fallback(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
 			store := newTestCardStore(t)
-			bus := pubsub.NewMemoryBus()
+			bus := pubsubtest.NewMemoryBus()
 			t.Cleanup(func() { _ = bus.Close() })
 
 			var mu sync.Mutex

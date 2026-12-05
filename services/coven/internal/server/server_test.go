@@ -100,18 +100,6 @@ func TestServer_Routes(t *testing.T) {
 	}
 }
 
-// TestServer_AdminExtractDefaultHandler runs the default extractFn (the real
-// extraction pipeline) for a thread with no turns: nothing to extract, 200.
-func TestServer_AdminExtractDefaultHandler(t *testing.T) {
-	t.Parallel()
-	handler := NewToolHandler(&config.Config{}, newTestStore(t), &MockOllamaClient{embedding: testEmbedding(1.0)})
-	srv := NewServer(handler)
-	req := httptest.NewRequest(http.MethodPost, "/admin/extract?thread_id=th-empty", http.NoBody)
-	rec := httptest.NewRecorder()
-	srv.Routes().ServeHTTP(rec, req)
-	require.Equal(t, http.StatusOK, rec.Code, "status; body: %s", rec.Body.String())
-}
-
 func TestServer_Routes_ExtractorRole(t *testing.T) {
 	handler := NewToolHandler(&config.Config{Role: "extractor"}, newTestStore(t), &MockOllamaClient{embedding: testEmbedding(1.0)})
 	server := NewServer(handler, func(_ context.Context, _, _ string) error {
@@ -162,7 +150,7 @@ func TestServer_PanicOnNilHandler(t *testing.T) {
 	defer func() {
 		assert.NotNil(t, recover(), "expected NewServer(nil) to panic")
 	}()
-	NewServer(nil)
+	NewServer(nil, nil)
 }
 
 func TestFormatSkillCommitAndPRHelpers(t *testing.T) {
@@ -291,7 +279,7 @@ func TestServer_Metrics_Table(t *testing.T) {
 		require.NoError(t, err, "seed")
 	}
 	handler := NewToolHandler(&config.Config{}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
-	server := NewServer(handler)
+	server := NewServer(handler, nil)
 	nilStoreServer := &Server{handler: &ToolHandler{}}
 
 	httpkit.RegisterCollector(FactsTotal)

@@ -11,7 +11,7 @@ import (
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 )
 
-// DefaultWidgetID is the message id Widget returns when WidgetID is empty.
+// DefaultWidgetID is the message id UpsertCard and SinkCard return when WidgetID is empty.
 const DefaultWidgetID = "msg-123"
 
 // Client is a fake ericlient.EriClient. Every method records its arguments in
@@ -28,7 +28,6 @@ type Client struct {
 	CancelErr           error
 	PromptErr           error
 	WidgetErr           error
-	DeleteWidgetErr     error
 	UpsertCardErr       error
 	SinkCardErr         error
 	MessageErr          error
@@ -38,21 +37,19 @@ type Client struct {
 	SimulateActive      bool
 	ActiveDispatchID    string
 
-	LastDispatch    *eriwire.BrainDispatchRequest
-	LastCancel      string
-	CancelAgent     string
-	LastThreadID    string
-	LastPrompt      string
-	LastPromptKey   string
-	PromptKeys      []string
-	LastWidget      *ericlient.StatusWidgetRequest
-	LastWidgetCtx   context.Context //nolint:containedctx // test double records call arguments
-	LastCardKey     string
-	LastUpsertCard  *cardwire.UpsertCardRequest
-	LastSinkCardKey string
-	LastSinkCard    *cardwire.SinkCardRequest
-	// DeletedWidgets records every DeleteWidget messageID in call order.
-	DeletedWidgets      []string
+	LastDispatch        *eriwire.BrainDispatchRequest
+	LastCancel          string
+	CancelAgent         string
+	LastThreadID        string
+	LastPrompt          string
+	LastPromptKey       string
+	PromptKeys          []string
+	LastWidget          *ericlient.StatusWidgetRequest
+	LastWidgetCtx       context.Context //nolint:containedctx // test double records call arguments
+	LastCardKey         string
+	LastUpsertCard      *cardwire.UpsertCardRequest
+	LastSinkCardKey     string
+	LastSinkCard        *cardwire.SinkCardRequest
 	LastMsgChan         string
 	LastMsgCont         string
 	LastClaimThreadID   string
@@ -131,26 +128,6 @@ func (c *Client) PromptKeyed(_ context.Context, threadID, prompt, idempotencyKey
 	c.LastPromptKey = idempotencyKey
 	c.PromptKeys = append(c.PromptKeys, idempotencyKey)
 	return c.PromptErr
-}
-
-// Widget records req and returns ("", WidgetErr) on error, else WidgetID
-// (DefaultWidgetID when empty).
-func (c *Client) Widget(ctx context.Context, req ericlient.StatusWidgetRequest) (string, error) {
-	c.LastWidget = &req
-	c.LastWidgetCtx = ctx
-	if c.WidgetErr != nil {
-		return "", c.WidgetErr
-	}
-	if c.WidgetID == "" {
-		return DefaultWidgetID, nil
-	}
-	return c.WidgetID, nil
-}
-
-// DeleteWidget records messageID and returns DeleteWidgetErr.
-func (c *Client) DeleteWidget(_ context.Context, _, _, messageID string) error {
-	c.DeletedWidgets = append(c.DeletedWidgets, messageID)
-	return c.DeleteWidgetErr
 }
 
 // UpsertCard records cardKey and req, returning ("", UpsertCardErr) on error,

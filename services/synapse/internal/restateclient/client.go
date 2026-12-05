@@ -49,35 +49,32 @@ var prHandlers = map[string]bool{
 	prwire.PRHandlerDeploySuccess:          true,
 	prwire.PRHandlerDeployAttemptFailed:    true,
 	prwire.PRHandlerCollaboratorAlert:      true,
-	prwire.PRHandlerConflictResolved:       true,
 	prwire.PRHandlerMerged:                 true,
 	prwire.PRHandlerClosed:                 true,
 	prwire.PRHandlerReopened:               true,
+	prwire.PRHandlerReadyForReview:         true,
 	prwire.PRHandlerOpened:                 true,
 	prwire.PRHandlerSelfRegistered:         true,
-	prwire.PRHandlerReadinessRetry:         true,
 	prwire.PRHandlerRolloutProgress:        true,
 	prwire.PRHandlerKustomizationRequested: true,
 	prwire.PRHandlerDeployFailed:           true,
 	prwire.PRHandlerBuildMetadata:          true,
 	prwire.PRHandlerSynchronized:           true,
 	prwire.PRHandlerCheckStatus:            true,
-	prwire.PRHandlerConflictCheck:          true,
 	prwire.PRHandlerDeployObserved:         true,
 	prwire.PRHandlerReconcileLost:          true,
+	prwire.PRHandlerApprovalPassed:         true,
 }
 
 // Frozen RepoObject handler surface from chunk-01. SendRepoEvent rejects
 // any handler outside this set without emitting a request.
 var repoHandlers = map[string]bool{
-	prwire.RepoHandlerMainPush:            true,
-	prwire.RepoHandlerFanout:              true,
-	prwire.RepoHandlerKustomizationStatus: true,
-	prwire.RepoHandlerAutoUpdate:          true,
-	prwire.RepoHandlerWorkflowRerun:       true,
-	prwire.RepoHandlerGitPush:             true,
-	prwire.RepoHandlerImagePromotion:      true,
-	prwire.RepoHandlerUntrackedReconcile:  true,
+	prwire.RepoHandlerMainPush:           true,
+	prwire.RepoHandlerAutoUpdate:         true,
+	prwire.RepoHandlerWorkflowRerun:      true,
+	prwire.RepoHandlerGitPush:            true,
+	prwire.RepoHandlerImagePromotion:     true,
+	prwire.RepoHandlerUntrackedReconcile: true,
 }
 
 // SHA-only RepoObject handlers: each wraps the PRObject event it would

@@ -6,11 +6,9 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/bwmarrin/discordgo"
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/x/mocks"
 	"github.com/stretchr/testify/assert"
@@ -21,6 +19,7 @@ import (
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -230,7 +229,7 @@ func makeObjectMockContext(t *testing.T, key string) restate.ObjectContext {
 func TestBuildObject_AuthoritativeHandlers(t *testing.T) {
 	t.Parallel()
 	eri := &mockEriClient{}
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	exec := executor.NewExecutor("", eri, bus, "test-token", "example-owner", nil)
 	st := openStoreOnly(t)
 
@@ -603,7 +602,7 @@ func TestBuildObject_Create_ResolveBuildThread(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			eri := &mockEriClient{resolvedThreadID: tc.resolvedID, resolveThreadErr: tc.resolveErr}
-			bus := pubsub.NewMemoryBus()
+			bus := pubsubtest.NewMemoryBus()
 			exec := executor.NewExecutor("", eri, bus, "test-token", "example-owner", nil)
 			var st *store.Store
 			if tc.nilStoreDB {
@@ -643,7 +642,7 @@ func TestBuildObject_Create_ResolveBuildThread(t *testing.T) {
 func TestBuildObject_Create_IdempotentReplayPreservesThread(t *testing.T) {
 	t.Parallel()
 	eri := &mockEriClient{resolvedThreadID: "th-resolved-1"}
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	exec := executor.NewExecutor("", eri, bus, "test-token", "example-owner", nil)
 	st := openStoreOnly(t)
 	rt := newFakeObjectRuntime("b-replay-1")
@@ -713,7 +712,7 @@ func TestBuildObject_Create_IdempotentReplayPreservesThread(t *testing.T) {
 func TestBuildObject_Create_ReplayAfterCancelEnforcesOriginalThread(t *testing.T) {
 	t.Parallel()
 	eri := &mockEriClient{resolvedThreadID: "th-resolved-1"}
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	exec := executor.NewExecutor("", eri, bus, "test-token", "example-owner", nil)
 	st := openStoreOnly(t)
 	rt := newFakeObjectRuntime("b-cancel-replay")
@@ -841,7 +840,7 @@ func TestBuildObject_Create_HandoffFields(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			eri := &mockEriClient{resolvedThreadID: tc.resolvedThread}
-			bus := pubsub.NewMemoryBus()
+			bus := pubsubtest.NewMemoryBus()
 			exec := executor.NewExecutor("", eri, bus, "test-token", "example-owner", nil)
 			st := openStoreOnly(t)
 			bo := NewBuildObject("", nil).WithAuthority(st, exec)
@@ -863,36 +862,14 @@ func TestBuildObject_Create_HandoffFields(t *testing.T) {
 	}
 }
 
-func renderCompletedBuildCardText(t *testing.T, bld model.VanadisBuild, past time.Time) string {
-	t.Helper()
+// completedBuildCardSteps returns the card steps a completed bld renders through eri cards.
+func completedBuildCardSteps(bld model.VanadisBuild, past time.Time) []cardwire.UpsertCardStep {
 	bld.Status = statusCompleted
 	completedChunks := []model.VanadisChunk{{
 		ID: "c1", Title: "C1", Mode: "pr", Repo: "aerial", Status: statusCompleted,
 		StartedAt: past.Add(1 * time.Minute), CompletedAt: past.Add(2 * time.Minute),
 	}}
-	wReq := widget.BuildSyncWidgetRequest(bld, completedChunks)
-	comps, err := widget.BuildStatusWidgetComponents("example-owner", wReq, past.Add(2*time.Minute))
-	require.NoError(t, err)
-	var rendered []string
-	for _, c := range comps {
-		cont, ok := c.(*discordgo.Container)
-		if !ok {
-			continue
-		}
-		for _, child := range cont.Components {
-			switch v := child.(type) {
-			case *discordgo.TextDisplay:
-				rendered = append(rendered, v.Content)
-			case *discordgo.Section:
-				for _, sc := range v.Components {
-					if td, ok := sc.(*discordgo.TextDisplay); ok {
-						rendered = append(rendered, td.Content)
-					}
-				}
-			}
-		}
-	}
-	return strings.Join(rendered, "\n")
+	return widget.BuildUpsertCardRequest("example-owner", bld, completedChunks, "", past.Add(2*time.Minute)).Steps
 }
 
 func TestBuildObject_Create_ClaimChecklistHandoff(t *testing.T) {
@@ -977,7 +954,7 @@ func TestBuildObject_Create_ClaimChecklistHandoff(t *testing.T) {
 			}
 			eri.ClaimChecklistResp = tc.claimResp
 			eri.ClaimChecklistErr = tc.claimErr
-			exec := executor.NewExecutor("", eri, pubsub.NewMemoryBus(), "test-token", "example-owner", nil)
+			exec := executor.NewExecutor("", eri, pubsubtest.NewMemoryBus(), "test-token", "example-owner", nil)
 			st := openStoreOnly(t)
 			bo := NewBuildObject("", nil).WithAuthority(st, exec)
 
@@ -1007,11 +984,16 @@ func TestBuildObject_Create_ClaimChecklistHandoff(t *testing.T) {
 				assert.True(t, bld.CreatedAt.Equal(tc.wantExactStart))
 			}
 			if tc.buildID == "b-claim-live-stages" {
-				joined := renderCompletedBuildCardText(t, bld, past)
-				assert.Contains(t, joined, "✓ Inspect · *30s*")
-				assert.Contains(t, joined, "✓ Author plan")
-				assert.Contains(t, joined, "✓ Enqueue")
-				assert.Contains(t, joined, "4 of 4 completed")
+				steps := completedBuildCardSteps(bld, past)
+				labels := make([]string, 0, len(steps))
+				for _, st := range steps {
+					assert.Equal(t, cardwire.CardStageDone, st.Stage, st.Label)
+					labels = append(labels, st.Label)
+				}
+				assert.Equal(t, []string{"Inspect", "Author plan", "Enqueue", "C1"}, labels)
+				require.NotNil(t, steps[0].StartedAt)
+				require.NotNil(t, steps[0].CompletedAt)
+				assert.Equal(t, 30*time.Second, steps[0].CompletedAt.Sub(*steps[0].StartedAt))
 			}
 		})
 	}
@@ -1092,7 +1074,7 @@ func TestBuildObject_Create_DeferChecklistHandoffUntilAfterCreateBuild(t *testin
 			t.Parallel()
 			eri := &mockEriClient{resolvedThreadID: "th-1"}
 			eri.ClaimChecklistResp = tc.claimResp
-			exec := executor.NewExecutor("", eri, pubsub.NewMemoryBus(), "test-token", "example-owner", nil)
+			exec := executor.NewExecutor("", eri, pubsubtest.NewMemoryBus(), "test-token", "example-owner", nil)
 			st := &fakeStore{errs: map[string]error{}}
 			if tc.createErr != nil {
 				st.errs["CreateBuild"] = tc.createErr
