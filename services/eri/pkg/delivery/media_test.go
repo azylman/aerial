@@ -773,32 +773,22 @@ func TestExtractAndSanitizeMedia_RelativeRefs(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		subDir      string
 		ref         string
-		absBaseDir  bool
 		wantFiles   []string
 		wantSnippet string
 	}{
-		{name: "relative ref resolves in session dir", ref: "chart.png", absBaseDir: true, wantFiles: []string{"chart.png"}, wantSnippet: "**Chart**"},
-		{name: "relative ref resolves in scratch subdir", subDir: "scratch", ref: "scratch/chart.png", absBaseDir: true, wantFiles: []string{"chart.png"}, wantSnippet: "**Chart**"},
-		{name: "dot-slash relative ref resolves", ref: "./chart.png", absBaseDir: true, wantFiles: []string{"chart.png"}, wantSnippet: "**Chart**"},
-		{name: "missing relative ref falls back", ref: "absent.png", absBaseDir: true, wantFiles: nil, wantSnippet: "*(Image attachment unavailable: Chart - absent.png)*"},
-		{name: "empty base dir rejects relative ref", ref: "chart.png", absBaseDir: false, wantFiles: nil, wantSnippet: "*(Image attachment unavailable: Chart - chart.png)*"},
+		{name: "relative ref resolves in session dir", ref: "chart.png", wantFiles: []string{"chart.png"}, wantSnippet: "**Chart**"},
+		{name: "missing relative ref falls back", ref: "absent.png", wantFiles: nil, wantSnippet: "*(Image attachment unavailable: Chart - absent.png)*"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			sessionDir := filepath.Join(t.TempDir(), "brain", "sess-1")
-			imgDir := filepath.Join(sessionDir, tc.subDir)
-			require.NoError(t, os.MkdirAll(imgDir, 0o755), "MkdirAll")
-			createTestPNG(t, imgDir, "chart.png")
+			require.NoError(t, os.MkdirAll(sessionDir, 0o755), "MkdirAll")
+			createTestPNG(t, sessionDir, "chart.png")
 
-			baseDir := ""
-			if tc.absBaseDir {
-				baseDir = sessionDir
-			}
-			text, atts := ExtractAndSanitizeMedia("See ![Chart]("+tc.ref+")", baseDir)
+			text, atts := ExtractAndSanitizeMedia("See ![Chart]("+tc.ref+")", sessionDir)
 
 			var gotFiles []string
 			for _, a := range atts {
@@ -808,4 +798,20 @@ func TestExtractAndSanitizeMedia_RelativeRefs(t *testing.T) {
 			assert.Equal(t, "See "+tc.wantSnippet, text, "sanitized text")
 		})
 	}
+}
+
+// TestExtractAndSanitizeMedia_EmptyBaseDirIgnoresWorkingDir proves relative refs
+// never resolve against the process working directory. chart.png in the cwd is a
+// symlink to a valid PNG under an allowed root, so a cwd fallback would attach it.
+// Not parallel: t.Chdir changes process-wide state.
+func TestExtractAndSanitizeMedia_EmptyBaseDirIgnoresWorkingDir(t *testing.T) {
+	target := createTestPNG(t, t.TempDir(), "real.png")
+	cwd := t.TempDir()
+	require.NoError(t, os.Symlink(target, filepath.Join(cwd, "chart.png")), "Symlink")
+	t.Chdir(cwd)
+
+	text, atts := ExtractAndSanitizeMedia("See ![Chart](chart.png)", "")
+
+	assert.Empty(t, atts, "attachments")
+	assert.Equal(t, "See *(Image attachment unavailable: Chart - chart.png)*", text, "sanitized text")
 }

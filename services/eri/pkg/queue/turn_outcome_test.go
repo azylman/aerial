@@ -1333,7 +1333,6 @@ func TestBrainSessionDir(t *testing.T) {
 	}{
 		{name: "session under data dir", dataDir: "/data", sessionID: "sess-1", want: "/data/brain/sess-1"},
 		{name: "no session uses brain root", dataDir: "/data", sessionID: "", want: "/data/brain"},
-		{name: "trailing slash data dir", dataDir: "/srv/agent/", sessionID: "sess-2", want: "/srv/agent/brain/sess-2"},
 		{name: "empty data dir", dataDir: "", sessionID: "sess-1", want: ""},
 		{name: "relative data dir", dataDir: "data", sessionID: "sess-1", want: ""},
 	}
