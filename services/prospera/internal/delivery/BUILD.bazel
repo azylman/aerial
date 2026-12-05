@@ -5,6 +5,7 @@ go_library(
     name = "delivery",
     srcs = [
         "reporter.go",
+        "sms_reply.go",
         "transcribe.go",
         "transcript_export.go",
     ],
@@ -32,6 +33,7 @@ go_test(
     srcs = [
         "delivery_test.go",
         "reporter_test.go",
+        "sms_reply_test.go",
         "testhooks_test.go",
     ],
     embed = [":delivery"],

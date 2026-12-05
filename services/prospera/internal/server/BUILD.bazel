@@ -17,6 +17,7 @@ go_library(
         "//pkg/mcpkit/server",
         "//pkg/pubsub",
         "//pkg/restatekit",
+        "//pkg/sanitizer",
         "//pkg/strutil",
         "//pkg/tracing",
         "//services/prospera/internal/config",
