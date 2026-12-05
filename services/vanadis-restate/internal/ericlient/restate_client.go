@@ -343,40 +343,6 @@ func (c *RestateEriClient) enqueueThreadPrompt(ctx context.Context, agentName, t
 // no ingress URL is configured; they never fall back to eri HTTP.
 var errRestateNotConfigured = errors.New("restate url not configured")
 
-// PromptAgent enqueues a prompt turn on agent's ThreadSession through
-// Restate ingress, keyed by the caller's deterministic idempotency key (the
-// message ID derives from it too, so a resend is one turn). It never falls
-// back to eri HTTP.
-func (c *RestateEriClient) PromptAgent(ctx context.Context, agentName, threadID, prompt, idempotencyKey string) error {
-	if c == nil {
-		return oops.In(errDomain).New("restate eri client is nil")
-	}
-	cleanThreadID, cleanPrompt, cleanKey := strings.TrimSpace(threadID), strings.TrimSpace(prompt), strings.TrimSpace(idempotencyKey)
-	if cleanThreadID == "" || cleanPrompt == "" {
-		return nil
-	}
-	if c.restateURL == "" {
-		return errRestateNotConfigured
-	}
-	if cleanKey == "" {
-		return oops.In(errDomain).New("prompt idempotency key is required")
-	}
-	return c.enqueueThreadPrompt(ctx, c.resolveAgent(agentName), cleanThreadID, cleanPrompt, deterministicPromptMessageID(cleanThreadID, cleanKey), cleanKey)
-}
-
-// DispatchRestate enqueues a background dispatch on req.Agent's
-// DispatchSession through Restate ingress with Dispatch's status mapping.
-// It never falls back to eri HTTP.
-func (c *RestateEriClient) DispatchRestate(ctx context.Context, req eriwire.BrainDispatchRequest) error {
-	if c == nil {
-		return oops.In(errDomain).New("restate eri client is nil")
-	}
-	if c.restateURL == "" {
-		return errRestateNotConfigured
-	}
-	return c.Dispatch(ctx, req)
-}
-
 // MessageAgent delivers a plain direct message through agent's Discord
 // sender. It requires direct Discord auth and an agent-routing deliverer and
 // never falls back to eri HTTP.

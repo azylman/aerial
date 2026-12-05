@@ -11,7 +11,7 @@ bootstraps Flux CD, and launches agy authentication in eri-restate.
 
 Required: GITHUB_PAT, DISCORD_BOT_TOKEN (read from env or prompted interactively on a TTY)
 Optional: GITHUB_OWNER, AERIAL_CONFIG_REPO (aerial-config), AERIAL_TEMPLATE_REPO (azylman/aerial-config-example)
-          KUBECONFIG (~/.kube/config), AERIAL_WAIT_TIMEOUT (15m), AERIAL_POD_CREATE_TIMEOUT_SECONDS (600)
+          KUBECONFIG (~/.kube/config), AERIAL_WAIT_TIMEOUT (15m), AERIAL_POD_CREATE_TIMEOUT_SECONDS (1500)
 Options:  -h, --help
 EOF
 }
@@ -24,7 +24,7 @@ if [ -z "${DISCORD_BOT_TOKEN:-}" ] && (: </dev/tty) 2>/dev/null; then read -rsp 
 AERIAL_CONFIG_REPO="${AERIAL_CONFIG_REPO:-aerial-config}"
 AERIAL_TEMPLATE_REPO="${AERIAL_TEMPLATE_REPO:-azylman/aerial-config-example}"; KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
 export KUBECONFIG; AERIAL_WAIT_TIMEOUT="${AERIAL_WAIT_TIMEOUT:-15m}"
-AERIAL_POD_CREATE_TIMEOUT_SECONDS="${AERIAL_POD_CREATE_TIMEOUT_SECONDS:-600}"
+AERIAL_POD_CREATE_TIMEOUT_SECONDS="${AERIAL_POD_CREATE_TIMEOUT_SECONDS:-1500}"
 if [ -z "${GITHUB_OWNER:-}" ]; then
   user_json=$(curl -fsS -H "Authorization: token $GITHUB_PAT" -H "Accept: application/vnd.github+json" "https://api.github.com/user" 2>/dev/null || true)
   [ -z "$user_json" ] && { echo "ERROR: Failed to fetch authenticated user from https://api.github.com/user" >&2; exit 1; }

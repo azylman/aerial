@@ -74,8 +74,18 @@ func checkCNPGImmutability(absRoot string) []string {
 	}
 	ctx := context.Background()
 
-	matches, err := filepath.Glob(filepath.Join(absRoot, "k8s", "*.yaml"))
-	if err != nil || len(matches) == 0 {
+	var matches []string
+	for _, pattern := range []string{
+		filepath.Join(absRoot, "k8s", "*.yaml"),
+		filepath.Join(absRoot, "k8s", "infra", "*.yaml"),
+	} {
+		found, err := filepath.Glob(pattern)
+		if err != nil {
+			continue
+		}
+		matches = append(matches, found...)
+	}
+	if len(matches) == 0 {
 		return nil
 	}
 	sort.Strings(matches)
@@ -90,17 +100,16 @@ func checkCNPGImmutability(absRoot string) []string {
 		if len(current) == 0 {
 			continue
 		}
-		baseName := filepath.Base(yamlPath)
-		out, err := exec.CommandContext(ctx, "git", "-C", absRoot, "show", "origin/main:k8s/"+baseName).Output()
+		relPath, err := filepath.Rel(absRoot, yamlPath)
+		if err != nil {
+			continue
+		}
+		relPath = filepath.ToSlash(relPath)
+		out, err := exec.CommandContext(ctx, "git", "-C", absRoot, "show", "origin/main:"+relPath).Output()
 		if err != nil {
 			continue
 		}
 		base := parseCNPGResources(string(out))
-		relPath, err := filepath.Rel(absRoot, yamlPath)
-		if err != nil {
-			relPath = filepath.Join("k8s", baseName)
-		}
-		relPath = filepath.ToSlash(relPath)
 
 		keys := make([]cnpgResourceKey, 0, len(current))
 		for k := range current {
