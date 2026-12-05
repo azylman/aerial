@@ -392,33 +392,3 @@ func TestBeginDispatchAttempt(t *testing.T) {
 	t.Parallel()
 	runBeginAttempts(t, (*SQLStore).BeginDispatchAttempt, dispatchState, beginAttemptCases("dispatches", dSess, dProc))
 }
-
-func TestListActiveDispatchSessionKeys(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name, dispatchID, buildID string
-		closeDB                   bool
-		wantErr                   string
-		want                      []string
-	}{
-		{name: "dispatch id", dispatchID: dProc, want: []string{sess1}},
-		{name: "build id matches chunk column, chunk prefix, build session; sorted, terminal excluded", buildID: "b1", want: []string{"custom-s", "vanadis-b1", b1Chunk2Session}},
-		{name: "dispatch and build combined", dispatchID: dSess, buildID: "c9", want: []string{"other-s", sess1}},
-		{name: "like wildcards in build id match literally", buildID: "b_1", want: nil},
-		{name: "terminal dispatch id", dispatchID: "d-done", want: nil},
-		{name: "empty session id excluded", dispatchID: dKey, want: nil},
-		{name: "nothing requested", want: nil},
-		{name: "closed handle fails the query", dispatchID: dProc, closeDB: true, wantErr: "database is closed"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			s := newRecordStore(t, "", tc.closeDB)
-			got, err := s.ListActiveDispatchSessionKeys(context.Background(), tc.dispatchID, tc.buildID)
-			if wantErrContaining(t, "ListActiveDispatchSessionKeys", err, tc.wantErr) {
-				return
-			}
-			wantIDs(t, "ListActiveDispatchSessionKeys", got, tc.want)
-		})
-	}
-}

@@ -55,11 +55,6 @@ func inInputOrder(ids, changed []string) []string {
 	return out
 }
 
-// escapeLike escapes LIKE wildcards so the value matches literally under ESCAPE '\'.
-func escapeLike(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-}
-
 func appendIDArgs(args []any, ids []string) []any {
 	for _, id := range ids {
 		args = append(args, id)
@@ -220,29 +215,4 @@ func (s *SQLStore) FailDispatchesIfPending(ctx context.Context, ids []string, re
 // BeginDispatchAttempt records the start of attempt ordinal for a dispatch (see beginAttempt).
 func (s *SQLStore) BeginDispatchAttempt(ctx context.Context, id string, ordinal int) (AttemptStart, error) {
 	return s.beginAttempt(ctx, dispatchesTable, id, ordinal)
-}
-
-// ListActiveDispatchSessionKeys returns the distinct, sorted, non-empty session_id values of
-// PENDING/PROCESSING dispatches matching dispatchID, or belonging to the Vanadis build buildID.
-func (s *SQLStore) ListActiveDispatchSessionKeys(ctx context.Context, dispatchID, buildID string) ([]string, error) {
-	if err := s.checkDB(); err != nil {
-		return nil, err
-	}
-	dID, bID := strings.TrimSpace(dispatchID), strings.TrimSpace(buildID)
-	if dID == "" && bID == "" {
-		return nil, nil
-	}
-	escaped := escapeLike(bID)
-	return s.queryStrings(ctx, `SELECT DISTINCT session_id FROM dispatches
-	WHERE agent = $1 AND status IN ('PENDING', 'PROCESSING') AND session_id != '' AND (
-		($2 != '' AND id = $2) OR
-		($3 != '' AND (
-			COALESCE(vanadis_chunk_id, '') = $3 OR
-			COALESCE(vanadis_chunk_id, '') LIKE $4 ESCAPE '\' OR
-			session_id = $5 OR
-			session_id LIKE $6 ESCAPE '\'
-		))
-	)
-	ORDER BY session_id ASC`,
-		s.effectiveAgent(), dID, bID, escaped+"-chunk-%", "vanadis-"+bID, "vanadis-"+escaped+"-chunk-%")
 }

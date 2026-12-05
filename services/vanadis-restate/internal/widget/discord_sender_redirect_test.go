@@ -16,8 +16,6 @@ import (
 	"github.com/bwmarrin/discordgo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 )
 
 func TestDelivererChannelRedirection(t *testing.T) {
@@ -120,7 +118,7 @@ channels:
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			mockSender := &mockWidgetSender{sendMsg: &discordgo.Message{ID: "msg-123"}}
-			d, err := NewDiscordWidgetDeliverer("", "", "azylman", nil, tc.cfgPath)
+			d, err := NewDiscordWidgetDeliverer("", "", nil, tc.cfgPath)
 			require.NoError(t, err)
 			d.agentSenders = map[string]DiscordWidgetSender{"aerial": mockSender}
 			if tc.resolverSysID != "" || tc.resolverErr != nil {
@@ -133,14 +131,7 @@ channels:
 				d.channelPolicyResolver = func(_ string) (bool, string) { return tc.policyNoBuild, tc.policySysChan }
 			}
 
-			req := ericlient.StatusWidgetRequest{
-				ChannelID: tc.channelID,
-				Title:     "Build Title",
-				Status:    "running",
-			}
-			msgID, dErr := d.DeliverStatusWidget(context.Background(), req)
-			require.NoError(t, dErr)
-			assert.Equal(t, "msg-123", msgID)
+			require.NoError(t, d.DeliverDirectMessageWithAgent(context.Background(), "", tc.channelID, "build alert"))
 			assert.Equal(t, tc.expectTarget, mockSender.lastSendChannelID)
 		})
 	}
@@ -159,7 +150,7 @@ channels:
 	require.NoError(t, os.WriteFile(cfgPath, []byte(initialYAML), 0o644))
 
 	resolveCount := 0
-	d, err := NewDiscordWidgetDeliverer("", "", "azylman", nil, cfgPath)
+	d, err := NewDiscordWidgetDeliverer("", "", nil, cfgPath)
 	require.NoError(t, err)
 	d.channelResolver = func(target string) (string, error) {
 		resolveCount++
@@ -322,7 +313,7 @@ func TestResolveBuildThread(t *testing.T) {
 			}
 
 			t0 := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
-			d, err := NewDiscordWidgetDeliverer("", "", "azylman", nil, cfgPath)
+			d, err := NewDiscordWidgetDeliverer("", "", nil, cfgPath)
 			require.NoError(t, err)
 			d.nowFn = func() time.Time { return t0 }
 			d.channelResolver = func(target string) (string, error) {
@@ -436,7 +427,7 @@ func TestResolveBuildThread_SessionPaths(t *testing.T) {
 			require.NoError(t, os.WriteFile(cfgPath, []byte(loungeCfg), 0o600))
 
 			t0 := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
-			d, err := NewDiscordWidgetDeliverer("", "", "azylman", nil, cfgPath)
+			d, err := NewDiscordWidgetDeliverer("", "", nil, cfgPath)
 			require.NoError(t, err)
 			d.nowFn = func() time.Time { return t0 }
 			d.channelResolver = func(target string) (string, error) {

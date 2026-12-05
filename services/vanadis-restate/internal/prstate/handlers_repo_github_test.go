@@ -24,6 +24,12 @@ type fetchResult struct {
 	err *GitHubError
 }
 
+// mergePRResult is one canned pull request merge answer.
+type mergePRResult struct {
+	outcome MergePROutcome
+	err     *GitHubError
+}
+
 // fakeGitHub is the hermetic GitHubEffector: canned answers per PR or SHA
 // and an ordered call log.
 type fakeGitHub struct {
@@ -37,6 +43,7 @@ type fakeGitHub struct {
 	mergeability fetchResult
 	rerunErr     *GitHubError
 	autoMergeErr *GitHubError
+	mergePR      mergePRResult
 	calls        []string
 }
 
@@ -93,6 +100,11 @@ func (f *fakeGitHub) RerunFailedJobs(_ context.Context, _ string, runID int64) *
 func (f *fakeGitHub) EnableAutoMerge(_ context.Context, nodeID string) *GitHubError {
 	f.record("automerge " + nodeID)
 	return f.autoMergeErr
+}
+
+func (f *fakeGitHub) MergePR(_ context.Context, _ string, prNumber int, headSHA, mergeMethod string) (MergePROutcome, *GitHubError) {
+	f.record(fmt.Sprintf("merge %d %s %s", prNumber, headSHA, mergeMethod))
+	return f.mergePR.outcome, f.mergePR.err
 }
 
 // openGitHubPR is one open auto-merge PR by author on head sha.

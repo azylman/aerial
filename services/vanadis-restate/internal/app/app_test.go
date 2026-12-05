@@ -83,7 +83,7 @@ func runAppSwapSeams(t *testing.T, poolErr error, bus *pubsubtest.FaultBus, busE
 		}
 	}
 	if delivererErr != nil {
-		newDiscordWidgetDelivererFn = func(string, string, string, []string, string) (*widget.DiscordWidgetDeliverer, error) {
+		newDiscordWidgetDelivererFn = func(string, string, []string, string) (*widget.DiscordWidgetDeliverer, error) {
 			return nil, delivererErr
 		}
 	}
@@ -202,7 +202,7 @@ type discoveryManifest struct {
 // handler sets the default-agent runner registers (37 and 17).
 var (
 	bindPRObjectHandlers = []string{
-		"GetBuildLifecycle", "GetDeployView", "HandleBranchConflict", "HandleBuildMetadata", "HandleCIRecovered",
+		"GetBuildLifecycle", "GetDeployView", "HandleApprovalPassed", "HandleAutoMergeStallCheck", "HandleBranchConflict", "HandleBuildMetadata", "HandleCIRecovered",
 		"HandleCheckFailed", "HandleCheckPassed", "HandleCheckRerunRequested", "HandleCheckStatus", "HandleClosed", "HandleCollaboratorAlert", "HandleConflict",
 		"HandleConflictCheck", "HandleConflictResolved", "HandleDeployAttemptFailed",
 		"HandleDeployFailed", "HandleDeployFailureDeadline", "HandleDeployObserved", "HandleDeploySuccess", "HandleHeadRefMissing",
