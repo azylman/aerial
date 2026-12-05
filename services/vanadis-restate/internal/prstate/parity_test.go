@@ -169,6 +169,8 @@ func newParitySim(t *testing.T) *paritySim {
 		"PRObject/" + "Register":                             bindOut(pr.Register),
 		"PRObject/" + prwire.PRHandlerCheckFailed:            bindErr(pr.HandleCheckFailed),
 		"PRObject/" + prwire.PRHandlerCheckPassed:            bindErr(pr.HandleCheckPassed),
+		"PRObject/" + prwire.PRHandlerApprovalPassed:         bindErr(pr.HandleApprovalPassed),
+		"PRObject/" + prwire.PRHandlerAutoMergeStallCheck:    bindErr(pr.HandleAutoMergeStallCheck),
 		"PRObject/" + prwire.PRHandlerCIRecovered:            bindOut(pr.HandleCIRecovered),
 		"PRObject/" + prwire.PRHandlerCheckStatus:            bindErr(pr.HandleCheckStatus),
 		"PRObject/" + prwire.PRHandlerConflict:               bindOut(pr.HandleConflict),
@@ -340,6 +342,9 @@ func (s *paritySim) FetchPR(context.Context, string, int) (GitHubPR, *GitHubErro
 }
 
 func (s *paritySim) FetchPRMergeability(context.Context, string, int) (GitHubPR, *GitHubError) {
+	if s.current.handler == prwire.PRHandlerAutoMergeStallCheck {
+		return GitHubPR{}, nil
+	}
 	s.record(prwire.EffectGitHubConflictCheck, s.currentPRKey(prwire.EffectGitHubConflictCheck))
 	return GitHubPR{}, nil
 }
