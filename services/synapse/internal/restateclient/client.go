@@ -63,6 +63,7 @@ var prHandlers = map[string]bool{
 	prwire.PRHandlerCheckStatus:            true,
 	prwire.PRHandlerDeployObserved:         true,
 	prwire.PRHandlerReconcileLost:          true,
+	prwire.PRHandlerApprovalPassed:         true,
 }
 
 // Frozen RepoObject handler surface from chunk-01. SendRepoEvent rejects
