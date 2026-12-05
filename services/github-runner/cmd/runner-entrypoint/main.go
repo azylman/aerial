@@ -124,6 +124,14 @@ func sanitizeSlotScope(raw string) string {
 	return b.String()
 }
 
+func bazelSlotScope(targetRepo, runnerLabels string) string {
+	scope := sanitizeSlotScope(targetRepo)
+	if hasLabel(runnerLabels, "deploy") {
+		return scope + "-deploy"
+	}
+	return scope
+}
+
 func filterEnv(env []string, stripKeys ...string) []string {
 	strip := make(map[string]struct{}, len(stripKeys))
 	for _, k := range stripKeys {
@@ -170,7 +178,7 @@ func acquireBazelSlot(cfg config) *bazelSlot {
 		return nil
 	}
 
-	scope := sanitizeSlotScope(cfg.targetRepo)
+	scope := bazelSlotScope(cfg.targetRepo, cfg.runnerLabels)
 	root := filepath.Join(cfg.slotsRoot, scope)
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		logf(cfg.stderr, "Failed to create Bazel slots dir %s: %v\n", root, err)
