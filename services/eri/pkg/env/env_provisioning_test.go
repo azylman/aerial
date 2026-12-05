@@ -236,8 +236,6 @@ type mcpFallbacksAndErrorsCase struct {
 	nilCfg        bool
 	noDefaults    bool
 	servers       config.TargetMcpConfig
-	mcpConfig     string
-	fileConf      string
 	blocker       string
 	wantSyncErr   bool
 	wantEmpty     bool
@@ -256,7 +254,7 @@ func mcpRaw(kv ...string) map[string]json.RawMessage {
 	return m
 }
 
-func newMCPTestConfig(withPAT, noDefaults bool, mcpConfig string, extra config.TargetMcpConfig, voiceTools []string) *config.Config {
+func newMCPTestConfig(withPAT, noDefaults bool, extra config.TargetMcpConfig, voiceTools []string) *config.Config {
 	return newTestConfig(func(c *config.ConfigData) {
 		if !noDefaults {
 			c.McpServers.Common = mcpRaw("scheduler", `{"serverUrl":"http://haro.aerial/mcp"}`, "memory", `{"serverUrl":"http://coven.aerial/mcp"}`,
@@ -282,7 +280,6 @@ func newMCPTestConfig(withPAT, noDefaults bool, mcpConfig string, extra config.T
 		if withPAT {
 			c.GitHubPAT = "ghp_" + "12345678901234567890"
 		}
-		c.MCPConfig = mcpConfig
 		c.Voice.AllowedTools = voiceTools
 	})
 }
@@ -396,7 +393,7 @@ func runMCPProvisioningCase(t *testing.T, tc mcpProvisioningCase) {
 	tmpData := t.TempDir()
 	p := newDisabledProvisioner(t, tmpHome, tmpData)
 
-	cfg := newMCPTestConfig(tc.withPAT, false, "", tc.servers, tc.voiceTools)
+	cfg := newMCPTestConfig(tc.withPAT, false, tc.servers, tc.voiceTools)
 
 	raw := p.LoadTargetMCPConfig(cfg, tc.target)
 	var parsed map[string]map[string]any
@@ -413,10 +410,7 @@ func runMCPFallbacksAndErrorsCase(t *testing.T, tc mcpFallbacksAndErrorsCase) {
 
 	var cfg *config.Config
 	if !tc.nilCfg {
-		cfg = newMCPTestConfig(false, tc.noDefaults, tc.mcpConfig, tc.servers, nil)
-	}
-	if tc.fileConf != "" {
-		writeTestFile(t, filepath.Join(tmpData, "mcp.config.json"), tc.fileConf)
+		cfg = newMCPTestConfig(false, tc.noDefaults, tc.servers, nil)
 	}
 	if rel, ok := strings.CutPrefix(tc.blocker, "home/"); ok {
 		writeTestFile(t, filepath.Join(tmpHome, rel), "blocker")
@@ -599,21 +593,9 @@ func TestMCPProvisioning_FallbacksAndErrors(t *testing.T) {
 	tests := []mcpFallbacksAndErrorsCase{
 		{name: "nil config yields no servers", target: TargetVoice, nilCfg: true},
 		{
-			name: "discord target overlays file-based mcp configuration", target: TargetDiscord,
-			wantScheduler: true, wantDiscord: true, wantGitHub: true,
-			fileConf:    `{"mcpServers":{"custom_override":{"serverUrl":"http://override:80"}}}`,
-			wantPresent: []string{"custom_override"},
-		},
-		{
 			name: "invalid json raw value is preserved verbatim and fails the marshal", target: TargetDiscord,
 			noDefaults: true,
 			servers:    config.TargetMcpConfig{Discord: mcpRaw("invalid_srv", `{not-valid-json`)}, wantEmpty: true,
-		},
-		{
-			name: "cfg.Current().MCPConfig string fallback", target: TargetDiscord,
-			wantScheduler: true, wantDiscord: true, wantGitHub: true,
-			mcpConfig:   `{"mcpServers":{"fallback_srv":{"serverUrl":"http://fallback:80"}}}`,
-			wantPresent: []string{"fallback_srv"},
 		},
 		{name: "SyncMCP error bubbles up when primary config write fails", blocker: "home/.gemini/config", wantSyncErr: true},
 		{name: "SyncMCP error bubbles up when runtime config write fails", blocker: "data/runtimes/discord/.gemini/config", wantSyncErr: true},

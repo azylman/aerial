@@ -64,9 +64,6 @@ func postgresEnv(key string) string {
 func LoadConfigFromEnv() (Config, error) {
 	restatePort := strings.TrimSpace(os.Getenv("RESTATE_PORT"))
 	if restatePort == "" {
-		restatePort = strings.TrimSpace(os.Getenv("PORT"))
-	}
-	if restatePort == "" {
 		restatePort = "9080"
 	}
 

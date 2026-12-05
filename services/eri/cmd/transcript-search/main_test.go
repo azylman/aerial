@@ -228,7 +228,7 @@ func parseCLIArgsExtraCases() []parseCLIArgsCase {
 			},
 		},
 		{
-			name:             "TranscriptsURLPrecedenceOverEriURL",
+			name:             "RetiredTranscriptsURLIgnored",
 			args:             []string{"stats"},
 			envTranscriptURL: "http://transcripts-host:4060/",
 			envEriURL:        "http://eri-host:9090/",
@@ -238,7 +238,7 @@ func parseCLIArgsExtraCases() []parseCLIArgsCase {
 				Limit:   10,
 				Step:    -1,
 				Context: 2,
-				BaseURL: "http://transcripts-host:4060",
+				BaseURL: "http://eri-host:9090",
 			},
 		},
 		{
@@ -449,7 +449,6 @@ func newTranscriptsServers(t *testing.T) transcriptsServers {
 	t.Helper()
 	// Clients resolve their SA token from the env and /var/run/secrets; point them at an absent file instead.
 	t.Setenv("AERIAL_SA_TOKEN_PATH", filepath.Join(t.TempDir(), "absent-token"))
-	t.Setenv("TRANSCRIPTS_URL", "")
 	t.Setenv("ERI_URL", "")
 	serve := func(h http.HandlerFunc) string {
 		srv := httptest.NewServer(h)

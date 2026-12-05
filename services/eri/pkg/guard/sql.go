@@ -131,9 +131,8 @@ func (c *livePgxConn) Close(ctx context.Context) {
 	}
 }
 
-// DefaultSQLDescriber returns a PostgreSQL describer backed by DATABASE_URL resolved through getenv
-// (falling back to standard libpq PG* environment variables when PGHOST is set), or nil if
-// unconfigured. It connects lazily, on the first described query.
+// DefaultSQLDescriber returns a PostgreSQL describer backed by the standard libpq PG* environment
+// variables resolved through getenv (when PGHOST is set), or nil if unconfigured. It connects lazily, on the first described query.
 func DefaultSQLDescriber(getenv func(string) string) SQLDescriber {
 	dsn := resolveSQLDSN(getenv)
 	if dsn == "" {
@@ -151,9 +150,6 @@ func DefaultSQLDescriber(getenv func(string) string) SQLDescriber {
 }
 
 func resolveSQLDSN(getenv func(string) string) string {
-	if dsn := strings.TrimSpace(getenv("DATABASE_URL")); dsn != "" {
-		return dsn
-	}
 	pgHost := strings.TrimSpace(getenv("PGHOST"))
 	if pgHost == "" {
 		return ""

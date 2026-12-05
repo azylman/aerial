@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -160,14 +159,6 @@ func (r *Router) resolveDeployStatus() string {
 	if r.deps.DeployStatusProvider != nil {
 		if st := r.deps.DeployStatusProvider(); strings.TrimSpace(st) != "" {
 			return st
-		}
-	} else {
-		gitCommit := os.Getenv("GIT_COMMIT")
-		if len(gitCommit) > 7 {
-			gitCommit = gitCommit[:7]
-		}
-		if gitCommit != "" {
-			return fmt.Sprintf("`aerial@%s` (Live, healthy)", gitCommit)
 		}
 	}
 	return "Live, healthy"

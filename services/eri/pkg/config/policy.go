@@ -421,9 +421,6 @@ func collectCoreTokens(cur *ConfigData) []string {
 	if cur.DiscordToken != "" {
 		tokens = append(tokens, cur.DiscordToken)
 	}
-	if cur.Secrets.DiscordToken != "" && cur.Secrets.DiscordToken != cur.DiscordToken {
-		tokens = append(tokens, cur.Secrets.DiscordToken)
-	}
 	if cur.APIKey != "" {
 		tokens = append(tokens, cur.APIKey)
 	}
@@ -465,24 +462,6 @@ func extractMCPServerTokens(srv MCPServerConfig) []string {
 	return append(extractMapTokens(srv.Env), extractMapTokens(srv.Headers)...)
 }
 
-func collectMCPServerTokens(serverMaps []map[string]MCPServerConfig) []string {
-	var tokens []string
-	for _, m := range serverMaps {
-		if len(m) == 0 {
-			continue
-		}
-		names := make([]string, 0, len(m))
-		for name := range m {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		for _, name := range names {
-			tokens = append(tokens, extractMCPServerTokens(m[name])...)
-		}
-	}
-	return tokens
-}
-
 func collectRawMCPServerTokens(rawMaps []map[string]json.RawMessage) []string {
 	var tokens []string
 	for _, m := range rawMaps {
@@ -516,12 +495,6 @@ func RegisterConfigTokens(cfg *Config) {
 	if cfg != nil {
 		cur := cfg.Current()
 		tokens = collectCoreTokens(cur)
-		tokens = append(tokens, collectMCPServerTokens([]map[string]MCPServerConfig{
-			cur.MCPServers.Common,
-			cur.MCPServers.Eri,
-			cur.MCPServers.Voice,
-			cur.MCPServers.Ephemeral,
-		})...)
 		tokens = append(tokens, collectRawMCPServerTokens([]map[string]json.RawMessage{
 			cur.McpServers.Common,
 			cur.McpServers.Discord,
