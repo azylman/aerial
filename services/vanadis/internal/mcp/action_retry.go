@@ -57,7 +57,7 @@ func (h *Handler) RetryActionChunk(ctx context.Context, req RetryActionChunkRequ
 	if err != nil {
 		return nil, err
 	}
-	if h == nil || !h.RestateEnabled || h.Restate == nil || strings.TrimSpace(h.Restate.IngressURL()) == "" {
+	if h == nil || h.Restate == nil || strings.TrimSpace(h.Restate.IngressURL()) == "" {
 		return nil, ErrRetryIngressUnavailable
 	}
 	if err = h.ValidateRetryEligibility(ctx, req); err != nil {

@@ -1,120 +1,32 @@
 package config
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestLoadConfig(t *testing.T) {
-	tmpDir := t.TempDir()
-	validYAML := filepath.Join(tmpDir, "config.yaml")
-	require.NoError(t, os.WriteFile(validYAML, []byte("port: \"5050\"\nnats_url: \"nats://file:4222\"\nrestate_ingress_url: \"http://restate-file:8080/\"\n"), 0o600))
-
-	invalidYAML := filepath.Join(tmpDir, "invalid.yaml")
-	require.NoError(t, os.WriteFile(invalidYAML, []byte("invalid: ["), 0o600))
-
-	fallbackYAML := filepath.Join(tmpDir, "fallback.yaml")
-	require.NoError(t, os.WriteFile(fallbackYAML, []byte("port: \"4033\"\n"), 0o600))
-
+func TestLoadConfigFromEnv(t *testing.T) {
 	tests := []struct {
-		name          string
-		configPath    string
-		envPort       string
-		envNATS       string
-		envRestate    string
-		fallbackPaths []string
-		wantPort      string
-		wantNATS      string
-		wantRestate   string
+		name       string
+		envPort    string
+		envNATS    string
+		envRestate string
+		want       Config
 	}{
+		{name: "defaults when empty leave restate unset", want: Config{Port: "4027"}},
 		{
-			name:        "defaults when empty leave restate unset",
-			wantPort:    "4027",
-			wantNATS:    "",
-			wantRestate: "",
-		},
-		{
-			name:        "loaded from yaml file",
-			configPath:  validYAML,
-			wantPort:    "5050",
-			wantNATS:    "nats://file:4222",
-			wantRestate: "http://restate-file:8080",
-		},
-		{
-			name:        "env overrides file",
-			configPath:  validYAML,
-			envPort:     "6060",
-			envNATS:     "nats://env:4222",
-			envRestate:  "http://restate-env:8080/",
-			wantPort:    "6060",
-			wantNATS:    "nats://env:4222",
-			wantRestate: "http://restate-env:8080",
-		},
-		{
-			name:        "invalid yaml falls back to defaults",
-			configPath:  invalidYAML,
-			wantPort:    "4027",
-			wantNATS:    "",
-			wantRestate: "",
-		},
-		{
-			name:          "fallback config path matches",
-			configPath:    "",
-			fallbackPaths: []string{filepath.Join(tmpDir, "nonexistent.yaml"), fallbackYAML},
-			wantPort:      "4033",
-			wantNATS:      "",
-			wantRestate:   "",
+			name: "env values applied", envPort: "6060", envNATS: "nats://env:4222", envRestate: " http://restate-env:8080/ ",
+			want: Config{Port: "6060", NATSURL: "nats://env:4222", RestateIngressURL: "http://restate-env:8080"},
 		},
 	}
-
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("PORT", tc.envPort)
 			t.Setenv("NATS_URL", tc.envNATS)
 			t.Setenv("RESTATE_INGRESS_URL", tc.envRestate)
-
-			if len(tc.fallbackPaths) > 0 {
-				origFallbacks := FallbackConfigPaths
-				defer func() { FallbackConfigPaths = origFallbacks }()
-				FallbackConfigPaths = tc.fallbackPaths
-			}
-
-			cfg := LoadConfig(tc.configPath)
-			assert.Equal(t, tc.wantPort, cfg.Port)
-			assert.Equal(t, tc.wantNATS, cfg.NATSURL)
-			assert.Equal(t, tc.wantRestate, cfg.RestateIngressURL)
-		})
-	}
-}
-
-func TestLoadConfigFromEnv(t *testing.T) {
-	tmpDir := t.TempDir()
-	configFile := filepath.Join(tmpDir, "from_env.yaml")
-	require.NoError(t, os.WriteFile(configFile, []byte("port: \"4029\"\n"), 0o600))
-	otherFile := filepath.Join(tmpDir, "other.yaml")
-	require.NoError(t, os.WriteFile(otherFile, []byte("port: \"4031\"\n"), 0o600))
-
-	tests := []struct {
-		name       string
-		configPath string
-		envPort    string
-		wantPort   string
-	}{
-		{name: "config path file port", configPath: configFile, envPort: "", wantPort: "4029"},
-		{name: "env port overrides file", configPath: otherFile, envPort: "4077", wantPort: "4077"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("CONFIG_PATH", tc.configPath)
-			t.Setenv("PORT", tc.envPort)
-			cfg := LoadConfigFromEnv()
-			assert.Equal(t, tc.wantPort, cfg.Port)
-			assert.Equal(t, tc.configPath, cfg.ConfigPath)
+			assert.Equal(t, tc.want, LoadConfigFromEnv())
 		})
 	}
 }
@@ -127,7 +39,7 @@ func TestConfigValidate(t *testing.T) {
 		wantErr string
 	}{
 		{name: "restate ingress url set", cfg: Config{RestateIngressURL: "http://restate-env:8080"}, wantErr: ""},
-		{name: "restate ingress url missing", cfg: Config{}, wantErr: "restate ingress URL is required: set RESTATE_INGRESS_URL or restate_ingress_url"},
+		{name: "restate ingress url missing", cfg: Config{}, wantErr: "restate ingress URL is required: set RESTATE_INGRESS_URL"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -17,7 +17,7 @@ func TestMain_Execution(t *testing.T) {
 		loadConfigFn, runAppFn, exitFn, initTracingFn, readFileFn = origLoad, origRun, origExit, origTracing, origRead
 	})
 	readFileFn = func(string) ([]byte, error) {
-		return []byte("vanadis_restate:\n  github_owner: acme\n  github_app_id: \"1111\"\n"), nil
+		return []byte("vanadis_restate:\n  github_owner: acme\n  github_app_id: \"1111\"\n  github_app_installation_id: \"2222\"\n"), nil
 	}
 	var tracedService string
 	flushes := 0
@@ -27,7 +27,7 @@ func TestMain_Execution(t *testing.T) {
 	}
 
 	loadConfigFn = func(func(string) string) (app.Config, error) {
-		return app.Config{HealthPort: "4026", RestatePort: "9080", VanadisURL: "http://vanadis.aerial:4025", GitHubAppID: "9991", GitHubAppInstallationID: "9992"}, nil
+		return app.Config{HealthPort: "4026", RestatePort: "9080", VanadisURL: "http://vanadis.aerial:4025"}, nil
 	}
 
 	// 1. Success case: the owner and App IDs read at startup reach RunApp
@@ -46,7 +46,7 @@ func TestMain_Execution(t *testing.T) {
 	assert.Equal(t, 1, flushes)
 	assert.Equal(t, "acme", got.GitHubOwner)
 	assert.Equal(t, "1111", got.GitHubAppID)
-	assert.Equal(t, "9992", got.GitHubAppInstallationID)
+	assert.Equal(t, "2222", got.GitHubAppInstallationID)
 
 	// 2. Error case
 	runAppFn = func(ctx context.Context, cfg app.Config) error {

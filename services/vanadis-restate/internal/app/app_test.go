@@ -324,7 +324,6 @@ func TestLoadConfig(t *testing.T) {
 			"GITHUB_TOKEN":            "token-xyz",
 			"GITHUB_PAT":              "pat-ignored",
 			"DISCORD_TOKEN":           " discord-xyz ",
-			"SHARE_ROOT":              "/tmp/share",
 			"AGENT_NAME":              "agent-alpha",
 			"CONFIG_PATH":             "/tmp/share/agent-alpha/config.yaml",
 			"KUBERNETES_SERVICE_HOST": "kube.test",
@@ -341,7 +340,7 @@ func TestLoadConfig(t *testing.T) {
 			NATSURL:             "nats://localhost:4222",
 			GitHubToken:         "token-xyz",
 			DiscordToken:        "discord-xyz",
-			ShareRoot:           "/tmp/share",
+			ShareRoot:           "/share",
 			AgentName:           "agent-alpha",
 			ConfigPath:          "/tmp/share/agent-alpha/config.yaml",
 			KubeAPIServer:       "https://kube.test:443",
@@ -349,12 +348,11 @@ func TestLoadConfig(t *testing.T) {
 			GitHubAppPrivateKey: "pem-text",
 			ServiceConfigPath:   DefaultServiceConfigPath,
 		}},
-		{"PORT fallback, POSTGRES_URL and GITHUB_PAT fallbacks", map[string]string{
-			"PORT":         "9191",
+		{"POSTGRES_URL and GITHUB_PAT fallbacks", map[string]string{
 			"POSTGRES_URL": "postgres://pg-url",
 			"GITHUB_PAT":   "pat-xyz",
 		}, Config{
-			RestatePort:       "9191",
+			RestatePort:       "9080",
 			HealthPort:        "4026",
 			VanadisURL:        "http://vanadis.aerial:4025",
 			PostgresURL:       "postgres://pg-url",
