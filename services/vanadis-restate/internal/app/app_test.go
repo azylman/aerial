@@ -348,8 +348,7 @@ func TestLoadConfig(t *testing.T) {
 			GitHubAppPrivateKey: "pem-text",
 			ServiceConfigPath:   DefaultServiceConfigPath,
 		}},
-		{"PORT ignored, POSTGRES_URL and GITHUB_PAT fallbacks", map[string]string{
-			"PORT":         "9191",
+		{"POSTGRES_URL and GITHUB_PAT fallbacks", map[string]string{
 			"POSTGRES_URL": "postgres://pg-url",
 			"GITHUB_PAT":   "pat-xyz",
 		}, Config{

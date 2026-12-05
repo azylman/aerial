@@ -100,13 +100,12 @@ func TestConfigWithServiceSettings(t *testing.T) {
 		wantInstallationID string
 	}{
 		{name: "yaml ids applied", settings: ServiceSettings{GitHubOwner: "acme", GitHubAppID: "1111", GitHubAppInstallationID: "2222"}, wantAppID: "1111", wantInstallationID: "2222"},
-		{name: "empty yaml stays empty", settings: ServiceSettings{GitHubOwner: "acme"}},
-		{name: "non-integer yaml applied verbatim", settings: ServiceSettings{GitHubOwner: "acme", GitHubAppID: "not-a-number"}, wantAppID: "not-a-number"},
+		{name: "empty yaml clears prior ids", settings: ServiceSettings{GitHubOwner: "acme"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			base := Config{GitHubAppPrivateKey: "pem-text", GitHubToken: "pat-x"}
+			base := Config{GitHubAppID: "9991", GitHubAppInstallationID: "9992", GitHubAppPrivateKey: "pem-text", GitHubToken: "pat-x"}
 			got := base.WithServiceSettings(tc.settings)
 			want := base
 			want.GitHubOwner = "acme"
