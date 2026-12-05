@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -68,9 +67,6 @@ func defaultTemplateFunc(def any, val any) any {
 		}
 	default:
 		rv := reflect.ValueOf(val)
-		if !rv.IsValid() {
-			return def
-		}
 		switch rv.Kind() {
 		case reflect.Array, reflect.Slice, reflect.Map, reflect.String:
 			if rv.Len() == 0 {
@@ -111,19 +107,10 @@ func ambientTemplateFuncMap() template.FuncMap {
 
 // NewProvider creates and initializes a new ambient context Provider.
 func NewProvider(cfg config.AmbientContextConfig, invoker MCPInvoker) (*Provider, error) {
-	tmplStr := cfg.Template
-	if tmplStr == "" && cfg.TemplatePath != "" {
-		data, err := os.ReadFile(cfg.TemplatePath)
-		if err != nil {
-			return nil, oops.In(errDomain).Wrapf(err, "failed to read template file")
-		}
-		tmplStr = string(data)
-	}
-
 	parsedTmpl, err := template.New("ambient").
 		Option("missingkey=zero").
 		Funcs(ambientTemplateFuncMap()).
-		Parse(tmplStr)
+		Parse(cfg.Template)
 	if err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "failed to parse ambient template")
 	}
@@ -138,7 +125,7 @@ func NewProvider(cfg config.AmbientContextConfig, invoker MCPInvoker) (*Provider
 	return &Provider{
 		cfg:         cfg,
 		invoker:     invoker,
-		templateStr: tmplStr,
+		templateStr: cfg.Template,
 		parsedTmpl:  parsedTmpl,
 		nowFunc:     time.Now,
 		cacheTTL:    ttl,
