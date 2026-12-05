@@ -3,23 +3,36 @@ load("//build:go_test.bzl", "go_test")
 
 go_library(
     name = "pubsubtest",
-    srcs = ["pubsubtest.go"],
+    srcs = [
+        "memory.go",
+        "pubsubtest.go",
+    ],
     importpath = "github.com/azylman/aerial/pkg/pubsubtest",
     visibility = ["//visibility:public"],
     deps = [
         "//pkg/pubsub",
+        "//pkg/tracing",
         "@com_github_nats_io_nats_go//:go_default_library",
+        "@io_opentelemetry_go_otel//:go_default_library",
+        "@io_opentelemetry_go_otel//propagation:go_default_library",
     ],
 )
 
 go_test(
     name = "pubsubtest_test",
-    srcs = ["pubsubtest_test.go"],
+    srcs = [
+        "memory_test.go",
+        "pubsubtest_test.go",
+    ],
+    embed = [":pubsubtest"],
     deps = [
-        ":pubsubtest",
         "//pkg/pubsub",
         "@com_github_nats_io_nats_go//:go_default_library",
         "@com_github_stretchr_testify//assert:go_default_library",
         "@com_github_stretchr_testify//require:go_default_library",
+        "@io_opentelemetry_go_otel//:go_default_library",
+        "@io_opentelemetry_go_otel//propagation:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
     ],
 )

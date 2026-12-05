@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/cardwire"
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 )
 
 func TestCardSendNonceAndSessionClientIdempotent(t *testing.T) {
@@ -89,7 +89,7 @@ func TestConsumer_404RecoverySkipsRepostOnStaleMessageID(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store := newTestCardStore(t)
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = bus.Close() })
 	disc := &fakeDiscord{
 		editErrs: []error{
@@ -164,7 +164,7 @@ func TestConsumer_DeduplicatedNonceSendAppliesLatestComponents(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store := newTestCardStore(t)
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = bus.Close() })
 	disc := &dedupeNonceDiscord{fakeDiscord: &fakeDiscord{}, byNonce: make(map[string]string)}
 

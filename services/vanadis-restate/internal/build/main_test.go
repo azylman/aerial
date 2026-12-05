@@ -19,6 +19,7 @@ import (
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -228,7 +229,7 @@ func makeObjectMockContext(t *testing.T, key string) restate.ObjectContext {
 func TestBuildObject_AuthoritativeHandlers(t *testing.T) {
 	t.Parallel()
 	eri := &mockEriClient{}
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	exec := executor.NewExecutor("", eri, bus, "test-token", "example-owner", nil)
 	st := openStoreOnly(t)
 
@@ -601,7 +602,7 @@ func TestBuildObject_Create_ResolveBuildThread(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			eri := &mockEriClient{resolvedThreadID: tc.resolvedID, resolveThreadErr: tc.resolveErr}
-			bus := pubsub.NewMemoryBus()
+			bus := pubsubtest.NewMemoryBus()
 			exec := executor.NewExecutor("", eri, bus, "test-token", "example-owner", nil)
 			var st *store.Store
 			if tc.nilStoreDB {
@@ -641,7 +642,7 @@ func TestBuildObject_Create_ResolveBuildThread(t *testing.T) {
 func TestBuildObject_Create_IdempotentReplayPreservesThread(t *testing.T) {
 	t.Parallel()
 	eri := &mockEriClient{resolvedThreadID: "th-resolved-1"}
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	exec := executor.NewExecutor("", eri, bus, "test-token", "example-owner", nil)
 	st := openStoreOnly(t)
 	rt := newFakeObjectRuntime("b-replay-1")
@@ -711,7 +712,7 @@ func TestBuildObject_Create_IdempotentReplayPreservesThread(t *testing.T) {
 func TestBuildObject_Create_ReplayAfterCancelEnforcesOriginalThread(t *testing.T) {
 	t.Parallel()
 	eri := &mockEriClient{resolvedThreadID: "th-resolved-1"}
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	exec := executor.NewExecutor("", eri, bus, "test-token", "example-owner", nil)
 	st := openStoreOnly(t)
 	rt := newFakeObjectRuntime("b-cancel-replay")
@@ -839,7 +840,7 @@ func TestBuildObject_Create_HandoffFields(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			eri := &mockEriClient{resolvedThreadID: tc.resolvedThread}
-			bus := pubsub.NewMemoryBus()
+			bus := pubsubtest.NewMemoryBus()
 			exec := executor.NewExecutor("", eri, bus, "test-token", "example-owner", nil)
 			st := openStoreOnly(t)
 			bo := NewBuildObject("", nil).WithAuthority(st, exec)
@@ -953,7 +954,7 @@ func TestBuildObject_Create_ClaimChecklistHandoff(t *testing.T) {
 			}
 			eri.ClaimChecklistResp = tc.claimResp
 			eri.ClaimChecklistErr = tc.claimErr
-			exec := executor.NewExecutor("", eri, pubsub.NewMemoryBus(), "test-token", "example-owner", nil)
+			exec := executor.NewExecutor("", eri, pubsubtest.NewMemoryBus(), "test-token", "example-owner", nil)
 			st := openStoreOnly(t)
 			bo := NewBuildObject("", nil).WithAuthority(st, exec)
 
@@ -1073,7 +1074,7 @@ func TestBuildObject_Create_DeferChecklistHandoffUntilAfterCreateBuild(t *testin
 			t.Parallel()
 			eri := &mockEriClient{resolvedThreadID: "th-1"}
 			eri.ClaimChecklistResp = tc.claimResp
-			exec := executor.NewExecutor("", eri, pubsub.NewMemoryBus(), "test-token", "example-owner", nil)
+			exec := executor.NewExecutor("", eri, pubsubtest.NewMemoryBus(), "test-token", "example-owner", nil)
 			st := &fakeStore{errs: map[string]error{}}
 			if tc.createErr != nil {
 				st.errs["CreateBuild"] = tc.createErr

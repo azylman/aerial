@@ -39,8 +39,7 @@ func (m *fakeBatchMessage) Term() error {
 	m.termed = true
 	return m.termErr
 }
-func (*fakeBatchMessage) Snooze(_ time.Duration) error { return nil }
-func (*fakeBatchMessage) InProgress() error            { return nil }
+func (*fakeBatchMessage) InProgress() error { return nil }
 
 func marshalBatch(t *testing.T, b transcriptwire.TranscriptStepBatch) []byte {
 	t.Helper()

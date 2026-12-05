@@ -31,7 +31,7 @@ type consumerBus struct {
 
 func newConsumerBus(t *testing.T, ensureErr error, consumeErrs map[string]error) *consumerBus {
 	t.Helper()
-	mem := pubsub.NewMemoryBus()
+	mem := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = mem.Close() })
 	return &consumerBus{Bus: mem, EnsureErr: ensureErr, consumeErrs: consumeErrs}
 }

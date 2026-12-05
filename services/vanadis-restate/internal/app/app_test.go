@@ -71,7 +71,7 @@ func runAppSwapSeams(t *testing.T, poolErr error, bus *pubsubtest.FaultBus, busE
 	}
 	var mem pubsub.Bus
 	if bus != nil {
-		mem = pubsub.NewMemoryBus()
+		mem = pubsubtest.NewMemoryBus()
 		bus.Bus = mem
 	}
 	if bus != nil || busErr != nil {

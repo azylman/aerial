@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 )
 
 type eventTracker struct {
@@ -101,7 +102,7 @@ func assertEvaluateEventTriggersScenario(t *testing.T, tc evaluateEventTriggersT
 		recBus = &mockEventBus{}
 		srv.SetEventBus(recBus)
 	} else if tc.useBus {
-		memBus := pubsub.NewMemoryBus()
+		memBus := pubsubtest.NewMemoryBus()
 		defer memBus.Close()
 		tracker = newEventTracker(t, memBus, "aerial.events.>", "test-eval-events")
 		if tc.closeBusFirst {
@@ -239,7 +240,7 @@ func assertHandleEventsWebhookScenario(t *testing.T, tc handleEventsWebhookTestC
 
 	var tracker *eventTracker
 	if tc.useBus {
-		memBus := pubsub.NewMemoryBus()
+		memBus := pubsubtest.NewMemoryBus()
 		defer memBus.Close()
 		tracker = newEventTracker(t, memBus, "aerial.events.>", "test-events-webhook")
 		if tc.closeBus {

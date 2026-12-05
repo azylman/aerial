@@ -74,6 +74,7 @@ go_test(
         "//pkg/k8sauth",
         "//pkg/pgtest",
         "//pkg/pubsub",
+        "//pkg/pubsubtest",
         "//pkg/sanitizer",
         "//pkg/tracing",
         "//services/eri/internal/restateclient",

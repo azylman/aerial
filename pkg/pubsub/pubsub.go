@@ -5,13 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"maps"
 	"math"
 	"net/http"
 	"os"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -38,33 +35,6 @@ type JetStreamBus struct {
 	jet               jetstream.JetStream
 	heartbeatInterval time.Duration
 	pullHeartbeat     time.Duration
-	blocked           blockedDurables
-}
-
-// blockedDurables tracks subscriptions that cannot consume because a push
-// consumer (owned by an old or reverted pod) holds their durable name.
-type blockedDurables struct {
-	mu    sync.Mutex
-	names map[string]struct{}
-}
-
-func (d *blockedDurables) set(name string, blocked bool) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if !blocked {
-		delete(d.names, name)
-		return
-	}
-	if d.names == nil {
-		d.names = make(map[string]struct{})
-	}
-	d.names[name] = struct{}{}
-}
-
-func (d *blockedDurables) sorted() []string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return slices.Sorted(maps.Keys(d.names))
 }
 
 // jetStreamBusOptions returns the resilient default connect options followed by
@@ -86,7 +56,7 @@ func jetStreamBusOptions(extraOpts ...nats.Option) []nats.Option {
 }
 
 func logConnClosed(nc *nats.Conn) {
-	log.Printf("[pubsub] ERROR: NATS connection permanently closed (last error: %v); bus is unhealthy until restart", nc.LastError())
+	log.Printf("[pubsub] ERROR: NATS connection permanently closed (last error: %v); restart the process to reconnect", nc.LastError())
 }
 
 // buildConnectOptions constructs the NATS connect options including user credentials and defaults.
@@ -139,13 +109,13 @@ func (b *JetStreamBus) Publish(ctx context.Context, subject string, msgID string
 // PublishWithHeader publishes a message with additional custom headers and trace context.
 // The send is wrapped in a messaging producer span whose context travels in the headers.
 func (b *JetStreamBus) PublishWithHeader(ctx context.Context, subject string, msgID string, data any, header nats.Header) (err error) {
-	ctx, span := tracing.Tracer().Start(ctx, SpanSubject(subject)+" publish", publishSpanOptions(subject, msgID)...)
+	ctx, span := tracing.Tracer().Start(ctx, SpanSubject(subject)+" publish", PublishSpanOptions(subject, msgID)...)
 	defer func() {
-		failSpan(span, err)
+		FailSpan(span, err)
 		span.End()
 	}()
 
-	payload, err := serializePayload(data)
+	payload, err := SerializePayload(data)
 	if err != nil {
 		return err
 	}
@@ -291,25 +261,6 @@ func (b *JetStreamBus) EnsureStream(cfg *nats.StreamConfig) error {
 	return err
 }
 
-// Healthy reports an error when the bus has no connection or the connection is
-// permanently closed. A connection that is reconnecting is still healthy: it
-// buffers and recovers on its own.
-func (b *JetStreamBus) Healthy() error {
-	if b == nil || b.nc == nil {
-		return oops.In(errDomain).New("pubsub: nats connection not initialized")
-	}
-	if b.nc.IsClosed() {
-		if lastErr := b.nc.LastError(); lastErr != nil {
-			return oops.In(errDomain).Errorf("%w: %w", ErrConnectionClosed, lastErr)
-		}
-		return ErrConnectionClosed
-	}
-	if blocked := b.blocked.sorted(); len(blocked) > 0 {
-		return oops.In(errDomain).Errorf("pubsub: durables %s are held by push consumers and cannot consume", strings.Join(blocked, ", "))
-	}
-	return nil
-}
-
 // Close closes the underlying NATS connection.
 func (b *JetStreamBus) Close() error {
 	if b.nc != nil {
@@ -350,8 +301,9 @@ const (
 	messagingSystemNats        = "nats"
 )
 
-// publishSpanOptions describes the producer span for one publish of subject.
-func publishSpanOptions(subject, msgID string) []trace.SpanStartOption {
+// PublishSpanOptions describes the producer span for one publish of subject.
+// pubsubtest.MemoryBus uses it too so its spans match JetStreamBus.
+func PublishSpanOptions(subject, msgID string) []trace.SpanStartOption {
 	attrs := []attribute.KeyValue{
 		attrMessagingSystem.String(messagingSystemNats),
 		attrMessagingOpType.String("send"),
@@ -364,9 +316,9 @@ func publishSpanOptions(subject, msgID string) []trace.SpanStartOption {
 	return []trace.SpanStartOption{trace.WithSpanKind(trace.SpanKindProducer), trace.WithAttributes(attrs...)}
 }
 
-// processSpanOptions describes the consumer span for one delivery of subject; it is started
+// ProcessSpanOptions describes the consumer span for one delivery of subject; it is started
 // as a child of the context extracted from the message headers.
-func processSpanOptions(subject, group string, delivered uint64, msgID string) []trace.SpanStartOption {
+func ProcessSpanOptions(subject, group string, delivered uint64, msgID string) []trace.SpanStartOption {
 	attrs := []attribute.KeyValue{
 		attrMessagingSystem.String(messagingSystemNats),
 		attrMessagingOpType.String("process"),
@@ -382,15 +334,17 @@ func processSpanOptions(subject, group string, delivered uint64, msgID string) [
 	return []trace.SpanStartOption{trace.WithSpanKind(trace.SpanKindConsumer), trace.WithAttributes(attrs...)}
 }
 
-// failSpan records err on span and sets status Error when err is non-nil.
-func failSpan(span trace.Span, err error) {
+// FailSpan records err on span and sets status Error when err is non-nil.
+func FailSpan(span trace.Span, err error) {
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())
 	}
 }
 
-func serializePayload(data any) ([]byte, error) {
+// SerializePayload encodes a publish payload: []byte and string pass through,
+// anything else is JSON-marshaled.
+func SerializePayload(data any) ([]byte, error) {
 	switch v := data.(type) {
 	case []byte:
 		return v, nil

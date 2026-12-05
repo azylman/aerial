@@ -22,6 +22,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/restatetest"
@@ -378,7 +379,7 @@ type itGate struct {
 
 func newThreadITEnv(t *testing.T, tc itThreadCase) *itEnv {
 	t.Helper()
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = bus.Close() })
 	env := &itEnv{
 		t: t, bus: bus, outs: newOutcomeRecorder(t, bus),
@@ -413,7 +414,7 @@ func newThreadITEnv(t *testing.T, tc itThreadCase) *itEnv {
 
 func newDispatchITEnv(t *testing.T, tc itDispatchCase) *itEnv {
 	t.Helper()
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = bus.Close() })
 	env := &itEnv{
 		t: t, bus: bus, outs: newOutcomeRecorder(t, bus),

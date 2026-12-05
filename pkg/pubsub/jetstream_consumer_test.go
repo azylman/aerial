@@ -429,13 +429,9 @@ func TestJetStreamBus_EnsureDurableConsumer(t *testing.T) {
 			wantFilter: subj, wantPolicy: nats.DeliverByStartSequencePolicy, wantStart: 3,
 		},
 		{
-			name: "push consumer with deliver group recreated as pull after ack floor", subject: subj, durable: "haro-events",
-			existing:   &nats.ConsumerConfig{Durable: "haro-events", FilterSubject: subj, AckPolicy: nats.AckExplicitPolicy, DeliverSubject: "_DELIVER.AERIAL_EVENTS.haro-events", DeliverGroup: "haro-events", DeliverPolicy: nats.DeliverByStartSequencePolicy, OptStartSeq: 4},
-			wantFilter: subj, wantPolicy: nats.DeliverByStartSequencePolicy, wantStart: 4,
-		},
-		{
-			name: "legacy push consumer without group recreated as pull after ack floor", subject: subj, durable: "haro-events",
+			name: "push consumer fails the consumer read and is left alone", subject: subj, durable: "haro-events",
 			existing:   &nats.ConsumerConfig{Durable: "haro-events", FilterSubject: subj, AckPolicy: nats.AckExplicitPolicy, DeliverSubject: "_INBOX.legacy", DeliverPolicy: nats.DeliverByStartSequencePolicy, OptStartSeq: 2},
+			wantErr:    "consumer info AERIAL_EVENTS/haro-events",
 			wantFilter: subj, wantPolicy: nats.DeliverByStartSequencePolicy, wantStart: 2,
 		},
 		{
@@ -456,10 +452,10 @@ func TestJetStreamBus_EnsureDurableConsumer(t *testing.T) {
 		},
 		{
 			name: "failed delete of an incompatible consumer leaves it", subject: subj, durable: "haro-events",
-			existing:   &nats.ConsumerConfig{Durable: "haro-events", FilterSubject: subj, AckPolicy: nats.AckExplicitPolicy, DeliverSubject: "_INBOX.legacy"},
+			existing:   &nats.ConsumerConfig{Durable: "haro-events", FilterSubject: "aerial.events.other", AckPolicy: nats.AckExplicitPolicy},
 			deleteErr:  errors.New("delete refused"),
 			wantErr:    "delete incompatible consumer AERIAL_EVENTS/haro-events: delete refused",
-			wantFilter: subj, wantPolicy: nats.DeliverAllPolicy,
+			wantFilter: "aerial.events.other", wantPolicy: nats.DeliverAllPolicy,
 		},
 		{name: "stream lookup failure", subject: "unknown.subject", durable: "haro-events", wantErr: "resolve stream for unknown.subject"},
 		{name: "invalid durable name fails the consumer read", subject: subj, durable: "bad.name", wantErr: "consumer info AERIAL_EVENTS/bad.name"},
@@ -491,7 +487,7 @@ func TestJetStreamBus_EnsureDurableConsumer(t *testing.T) {
 				return
 			}
 			wantDeliver := ""
-			if tc.existing != nil && tc.deleteErr != nil {
+			if tc.existing != nil && tc.wantErr != "" {
 				wantDeliver = tc.existing.DeliverSubject
 			}
 			assertConsumerConfig(t, bus, tc.durable, nats.ConsumerConfig{
@@ -524,42 +520,6 @@ func assertConsumerConfig(t *testing.T, bus *JetStreamBus, durable string, want 
 		[]any{want.DeliverSubject, want.FilterSubject, want.DeliverPolicy, want.OptStartSeq},
 		[]any{got.DeliverSubject, got.FilterSubject, got.DeliverPolicy, got.OptStartSeq},
 		"consumer (deliver subject, filter, policy, start)")
-}
-
-func TestJetStreamBus_PushToPullMigration(t *testing.T) {
-	t.Parallel()
-	const subj, durable = "aerial.events.migrate", "migrate"
-	bus := newServerBus(t)
-	publishAll(t, bus, subj, "m1", "m2", "m3", "m4", "m5")
-
-	// An earlier release's push consumer acked m1 and m2 and left m3 unacked.
-	_, err := bus.js.AddConsumer(StreamAerialEvents, &nats.ConsumerConfig{
-		Durable: durable, FilterSubject: subj, AckPolicy: nats.AckExplicitPolicy, AckWait: 30 * time.Second,
-		DeliverPolicy: nats.DeliverAllPolicy, DeliverSubject: "_DELIVER.AERIAL_EVENTS.migrate", DeliverGroup: durable, MaxAckPending: 3,
-	})
-	require.NoError(t, err, "add push consumer")
-	legacy, err := bus.nc.QueueSubscribeSync("_DELIVER.AERIAL_EVENTS.migrate", durable)
-	require.NoError(t, err, "legacy subscribe")
-	for i := range 3 {
-		m, err := legacy.NextMsg(brokerDeadline)
-		require.NoError(t, err, "legacy delivery %d", i)
-		if i < 2 {
-			require.NoError(t, m.AckSync(), "legacy ack")
-		}
-	}
-	require.NoError(t, legacy.Unsubscribe(), "legacy unsubscribe")
-	awaitConsumer(t, bus, StreamAerialEvents, durable, func(ci *nats.ConsumerInfo) bool { return ci.AckFloor.Stream == 2 })
-
-	handler, handled := recordingHandler("", nil)
-	subscribe(t, bus, subj, durable, handler)
-	got := receive(t, handled, 3)
-	info := awaitConsumer(t, bus, StreamAerialEvents, durable, func(ci *nats.ConsumerInfo) bool {
-		return ci.NumAckPending == 0 && ci.NumPending == 0 && ci.AckFloor.Stream == 5
-	})
-	assertNoMore(t, handled)
-	assert.ElementsMatch(t, []handledMsg{{"m3", 1}, {"m4", 1}, {"m5", 1}}, got, "handled")
-	assert.Empty(t, info.Config.DeliverSubject, "migrated consumer deliver subject, want pull")
-	assert.Equal(t, uint64(3), info.Config.OptStartSeq, "migrated consumer start")
 }
 
 func TestJetStreamBus_RecoverConsumerDeletedWhilePullWaits(t *testing.T) {
@@ -604,6 +564,27 @@ func TestJetStreamBus_RecoverConsumerDeletedWhileHandlerBusy(t *testing.T) {
 	assert.Equal(t, uint64(2), info.Config.OptStartSeq, "recreated consumer start")
 }
 
+// replaceWithPushConsumer deletes the durable cfg names on AERIAL_EVENTS and
+// adds cfg as a push consumer in its place, the way a reverted pod would.
+// Subscription recovery may recreate the pull consumer between the delete and
+// the add on a loaded machine, so the swap is retried a few times.
+func replaceWithPushConsumer(t *testing.T, bus *JetStreamBus, cfg *nats.ConsumerConfig) *nats.ConsumerInfo {
+	t.Helper()
+	var lastErr error
+	for range 5 {
+		if err := bus.js.DeleteConsumer(StreamAerialEvents, cfg.Durable); err != nil && !errors.Is(err, nats.ErrConsumerNotFound) {
+			require.NoError(t, err, "delete consumer")
+		}
+		info, err := bus.js.AddConsumer(StreamAerialEvents, cfg)
+		if err == nil {
+			return info
+		}
+		lastErr = err
+	}
+	require.NoError(t, lastErr, "add push consumer")
+	return nil
+}
+
 func TestJetStreamBus_RecoverLeavesPushConsumerAlone(t *testing.T) {
 	t.Parallel()
 	const subj, durable = "aerial.events.recover.push", "recover-push"
@@ -615,14 +596,10 @@ func TestJetStreamBus_RecoverLeavesPushConsumerAlone(t *testing.T) {
 	awaitConsumer(t, bus, StreamAerialEvents, durable, func(ci *nats.ConsumerInfo) bool { return ci.AckFloor.Stream == 1 && ci.NumWaiting == 1 })
 
 	// A reverted pod replaces the durable with its push consumer.
-	require.NoError(t, bus.js.DeleteConsumer(StreamAerialEvents, durable), "delete consumer")
-	push, err := bus.js.AddConsumer(StreamAerialEvents, &nats.ConsumerConfig{
+	push := replaceWithPushConsumer(t, bus, &nats.ConsumerConfig{
 		Durable: durable, FilterSubject: subj, AckPolicy: nats.AckExplicitPolicy,
 		DeliverSubject: "_DELIVER.AERIAL_EVENTS.recover-push", DeliverGroup: durable,
 	})
-	require.NoError(t, err, "add push consumer")
-	awaitCond(t, "Healthy() to report the blocked durable", func() bool { return bus.Healthy() != nil })
-	assert.ErrorContains(t, bus.Healthy(), durable, "Healthy() should name the durable")
 	info, err := bus.js.ConsumerInfo(StreamAerialEvents, durable)
 	require.NoError(t, err, "push consumer after recovery probe")
 	require.NotEmpty(t, info.Config.DeliverSubject, "push consumer after recovery probe, want the untouched push consumer")
@@ -632,7 +609,6 @@ func TestJetStreamBus_RecoverLeavesPushConsumerAlone(t *testing.T) {
 	require.NoError(t, bus.js.DeleteConsumer(StreamAerialEvents, durable), "delete push consumer")
 	publishAll(t, bus, subj, "m2")
 	assert.Equal(t, handledMsg{"m2", 1}, receive(t, handled, 1)[0], "after convergence")
-	awaitCond(t, "Healthy() to recover", func() bool { return bus.Healthy() == nil })
 	assertNoMore(t, handled)
 }
 
@@ -643,12 +619,11 @@ func TestJetStreamBus_SettlementAgainstServer(t *testing.T) {
 	type delivery struct {
 		data      string
 		delivered uint64
-		snoozeSeq string
 	}
 	handled := make(chan delivery, 32)
 	handler := func(ctx context.Context, msg Message) error {
-		data, snoozeSeq := string(msg.Data()), msg.Header().Get(HeaderSnoozeSeq)
-		handled <- delivery{data, msg.NumDelivered(), snoozeSeq}
+		data := string(msg.Data())
+		handled <- delivery{data, msg.NumDelivered()}
 		switch {
 		case data == "ack":
 			return msg.Ack()
@@ -661,25 +636,23 @@ func TestJetStreamBus_SettlementAgainstServer(t *testing.T) {
 				return err
 			}
 			return msg.Ack()
-		case data == "snooze" && snoozeSeq == "":
-			return msg.Snooze(0)
 		}
 		return nil
 	}
 	sub, err := bus.ConsumeQueue(t.Context(), subj, "settle-workers", handler)
 	require.NoError(t, err, "ConsumeQueue")
 	t.Cleanup(func() { _ = sub.Unsubscribe() })
-	publishAll(t, bus, subj, "ack", "nak", "term", "progress", "snooze")
+	publishAll(t, bus, subj, "ack", "nak", "term", "progress")
 
 	deadline := time.NewTimer(brokerDeadline)
 	defer deadline.Stop()
 	got := map[delivery]int{}
-	for range 7 {
+	for range 5 {
 		select {
 		case d := <-handled:
 			got[d]++
 		case <-deadline.C:
-			require.FailNow(t, "too few deliveries", "handled %v, want 7 deliveries", got)
+			require.FailNow(t, "too few deliveries", "handled %v, want 5 deliveries", got)
 		}
 	}
 	awaitConsumer(t, bus, StreamAerialJobs, "settle-workers", func(ci *nats.ConsumerInfo) bool { return ci.NumAckPending == 0 && ci.NumPending == 0 })
@@ -693,8 +666,7 @@ func TestJetStreamBus_SettlementAgainstServer(t *testing.T) {
 	default:
 	}
 	want := map[delivery]int{
-		{"ack", 1, ""}: 1, {"nak", 1, ""}: 1, {"nak", 2, ""}: 1, {"term", 1, ""}: 1,
-		{"progress", 1, ""}: 1, {"snooze", 1, ""}: 1, {"snooze", 1, "1"}: 1,
+		{"ack", 1}: 1, {"nak", 1}: 1, {"nak", 2}: 1, {"term", 1}: 1, {"progress", 1}: 1,
 	}
 	assert.Equal(t, want, got, "deliveries")
 }
@@ -762,12 +734,9 @@ func TestJetStreamBus_UnsubscribeStopsBlockedRecovery(t *testing.T) {
 	sub, subErr := bus.Subscribe(t.Context(), subj, durable, func(context.Context, Message) error { return nil })
 	require.NoError(t, subErr, "Subscribe")
 	awaitConsumer(t, bus, StreamAerialEvents, durable, func(ci *nats.ConsumerInfo) bool { return ci.NumWaiting == 1 })
-	require.NoError(t, bus.js.DeleteConsumer(StreamAerialEvents, durable), "delete consumer")
-	_, err := bus.js.AddConsumer(StreamAerialEvents, &nats.ConsumerConfig{
+	replaceWithPushConsumer(t, bus, &nats.ConsumerConfig{
 		Durable: durable, FilterSubject: subj, AckPolicy: nats.AckExplicitPolicy, DeliverSubject: "_DELIVER.AERIAL_EVENTS.recover-stop",
 	})
-	require.NoError(t, err, "add push consumer")
-	awaitCond(t, "Healthy() to report the blocked durable", func() bool { return bus.Healthy() != nil })
 
 	require.NoError(t, sub.Unsubscribe(), "Unsubscribe")
 	require.NoError(t, sub.Unsubscribe(), "second Unsubscribe")
@@ -782,7 +751,6 @@ func TestJetStreamBus_UnsubscribeStopsBlockedRecovery(t *testing.T) {
 			return false
 		}
 	})
-	assert.NoError(t, bus.Healthy(), "Healthy() after Unsubscribe")
 	info, err := bus.js.ConsumerInfo(StreamAerialEvents, durable)
 	if assert.NoError(t, err, "push consumer after Unsubscribe") {
 		assert.NotEmpty(t, info.Config.DeliverSubject, "push consumer after Unsubscribe, want it untouched")
@@ -790,34 +758,25 @@ func TestJetStreamBus_UnsubscribeStopsBlockedRecovery(t *testing.T) {
 }
 
 // WorkQueue streams reject any deliver policy but "all"; they hold only
-// unacked messages, so both migration and recovery recreate with DeliverAll.
-func TestJetStreamBus_WorkQueueMigrationAndRecovery(t *testing.T) {
+// unacked messages, so both a filter change and recovery recreate with DeliverAll.
+func TestJetStreamBus_WorkQueueFilterChangeAndRecovery(t *testing.T) {
 	t.Parallel()
 	const subj, durable = "aerial.jobs.wqmigrate", "wq-migrate"
 	bus := newServerBus(t)
 	publishAll(t, bus, subj, "m1", "m2", "m3")
-
 	_, err := bus.js.AddConsumer(StreamAerialJobs, &nats.ConsumerConfig{
-		Durable: durable, FilterSubject: subj, AckPolicy: nats.AckExplicitPolicy, AckWait: 30 * time.Second,
-		DeliverPolicy: nats.DeliverAllPolicy, DeliverSubject: "_DELIVER.AERIAL_JOBS.wq-migrate", DeliverGroup: durable, MaxAckPending: 1,
+		Durable: durable, FilterSubject: "aerial.jobs.wqmigrate.old", AckPolicy: nats.AckExplicitPolicy,
 	})
-	require.NoError(t, err, "add push consumer")
-	legacy, err := bus.nc.QueueSubscribeSync("_DELIVER.AERIAL_JOBS.wq-migrate", durable)
-	require.NoError(t, err, "legacy subscribe")
-	m, err := legacy.NextMsg(brokerDeadline)
-	require.NoError(t, err, "legacy delivery")
-	require.NoError(t, m.AckSync(), "legacy ack")
-	require.NoError(t, legacy.Unsubscribe(), "legacy unsubscribe")
-	awaitConsumer(t, bus, StreamAerialJobs, durable, func(ci *nats.ConsumerInfo) bool { return ci.AckFloor.Stream == 1 })
+	require.NoError(t, err, "add consumer with old filter")
 
 	handler, handled := recordingHandler("", nil)
 	subscribe(t, bus, subj, durable, handler)
-	assert.ElementsMatch(t, []handledMsg{{"m2", 1}, {"m3", 1}}, receive(t, handled, 2), "after migration handled")
+	assert.ElementsMatch(t, []handledMsg{{"m1", 1}, {"m2", 1}, {"m3", 1}}, receive(t, handled, 3), "after filter change handled")
 	info := awaitConsumer(t, bus, StreamAerialJobs, durable, func(ci *nats.ConsumerInfo) bool {
 		return ci.AckFloor.Stream == 3 && ci.NumWaiting == 1
 	})
-	assert.Empty(t, info.Config.DeliverSubject, "migrated consumer deliver subject, want pull")
-	assert.Equal(t, nats.DeliverAllPolicy, info.Config.DeliverPolicy, "migrated consumer policy, want deliver all")
+	assert.Equal(t, subj, info.Config.FilterSubject, "recreated consumer filter")
+	assert.Equal(t, nats.DeliverAllPolicy, info.Config.DeliverPolicy, "recreated consumer policy, want deliver all")
 
 	require.NoError(t, bus.js.DeleteConsumer(StreamAerialJobs, durable), "delete consumer")
 	publishAll(t, bus, subj, "m4")
