@@ -131,6 +131,8 @@ GO_DEADCODE_TARGETS = [
     "//services/eri/internal/server:server_test",
     "//services/eri/pkg/ambient:ambient",
     "//services/eri/pkg/ambient:ambient_test",
+    "//services/eri/pkg/approvals:approvals",
+    "//services/eri/pkg/approvals:approvals_test",
     "//services/eri/pkg/bootstrap:bootstrap",
     "//services/eri/pkg/bootstrap:bootstrap_test",
     "//services/eri/pkg/cards:cards",

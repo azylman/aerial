@@ -135,9 +135,9 @@ type WatchEventArgs struct {
 	ChannelID  string `json:"channel_id,omitempty" jsonschema:"Target Discord channel ID or thread ID."`
 	TargetID   string `json:"target_id,omitempty"  jsonschema:"Alias for channel_id."`
 	ThreadID   string `json:"thread_id,omitempty"  jsonschema:"Alias for channel_id."`
-	Source     string `json:"source"               jsonschema:"Event source (e.g. 'flux', 'vanadis_build', 'vanadis_chunk', 'camera')."`
-	Target     string `json:"target"               jsonschema:"Identifier of the target entity being watched."`
-	EventType  string `json:"event_type"           jsonschema:"Type of event to watch (e.g. 'sync_success', 'completed', 'merged')."`
+	Source     string `json:"source"               jsonschema:"Event source (e.g. 'flux', 'vanadis_build', 'vanadis_chunk', 'github', 'sms', 'camera')."`
+	Target     string `json:"target"               jsonschema:"Identifier of the target entity being watched (e.g. repo, build ID, or E.164 phone number / '*' for sms)."`
+	EventType  string `json:"event_type"           jsonschema:"Type of event to watch (e.g. 'sync_success', 'completed', 'merged', 'received')."`
 	Prompt     string `json:"prompt"               jsonschema:"Instructions to execute when the event triggers."`
 	Effort     string `json:"effort,omitempty"     jsonschema:"Effort tier: 'low', 'medium', or 'high'. Defaults to 'medium'."`
 	Persistent *bool  `json:"persistent,omitempty" jsonschema:"Whether the event watch trigger remains active after firing (default false)."`
