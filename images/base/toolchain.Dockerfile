@@ -253,7 +253,9 @@ COPY --link --from=1password/op:2 /usr/local/bin/op /usr/local/bin/op
 COPY --link --from=ghcr.io/fluxcd/flux-cli:v2.10.1 /usr/local/bin/flux /usr/local/bin/flux
 COPY --link --from=cli-tools /out-eri/usr/local/bin/ /usr/local/bin/
 
-ENV PATH="/opt/npm-global/bin:/usr/local/go/bin:/root/go/bin:${PATH}" \
+ENV PATH="/opt/harness/bin:/opt/rust/cargo/bin:/opt/npm-global/bin:/usr/local/go/bin:/root/go/bin:${PATH}" \
+    RUSTUP_HOME="/opt/rust/rustup" \
+    CARGO_HOME="/data/cache/cargo" \
     AGY_CLI_DISABLE_AUTO_UPDATE=true \
     LINK_AUTH_FILE="/data/runtimes/discord/.config/link-cli-nodejs/config.json"
 
@@ -279,6 +281,26 @@ RUN ln -s /app/eri-restate /usr/local/bin/aerial-brain && \
 EXPOSE 9080 4028
 
 ENTRYPOINT ["/app/eri-restate"]
+
+# --- Unified eri-restate base target (harness & Rust via OCI ImageVolumes) -
+FROM eri-common AS eri-restate
+
+# --- Composable OCI ImageVolume targets (mounted at /opt/harness, /opt/rust)
+FROM scratch AS harness-agy
+COPY --link --from=cli-tools /out-agy/usr/local/bin/ /bin/
+
+FROM scratch AS harness-muse
+COPY --link --from=cli-tools /out-muse/usr/local/bin/ /bin/
+
+FROM scratch AS harness-claude
+COPY --link --from=npm-claude /opt/npm-global/ /
+
+FROM scratch AS harness-codex
+COPY --link --from=npm-codex /opt/npm-global/ /
+
+FROM scratch AS toolchain-rust
+COPY --link --from=rust-builder /usr/local/rustup /rustup
+COPY --link --from=rust-builder /usr/local/cargo /cargo
 
 # --- Shared Rust eri-restate runtime stage (no agent CLIs) ----------------
 FROM eri-common AS eri-common-rust
