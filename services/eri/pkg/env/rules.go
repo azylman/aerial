@@ -151,7 +151,7 @@ func discoverDiscordEngineRules(aerialDir, configDir, eng string) ([]ruleSourceF
 	return aerialEngine, configEngine, nil
 }
 
-func (p *Provisioner) compileTargetRules(target RuleTarget, customPrompt string, engine ...string) ([]ruleSourceFile, error) {
+func (p *Provisioner) compileTargetRules(target RuleTarget, engine ...string) ([]ruleSourceFile, error) {
 	aerialDir := resolveDir(p.aerialRulesDir, DefaultAerialRulesPaths)
 	configDir := resolveDir(p.configRulesDir, DefaultConfigRulesPaths)
 
@@ -231,14 +231,6 @@ func (p *Provisioner) compileTargetRules(target RuleTarget, customPrompt string,
 		configEngineTarget,
 	} {
 		allRules = append(allRules, set...)
-	}
-
-	if target == TargetDiscord && strings.TrimSpace(customPrompt) != "" {
-		allRules = append(allRules, ruleSourceFile{
-			filename: "99_custom_prompt.md",
-			prefix:   "",
-			content:  fmt.Sprintf("---\ndescription: Environment Prompt Override\ntrigger: always_on\n---\n\n# Environment Prompt Override\n\n%s\n", strings.TrimSpace(customPrompt)),
-		})
 	}
 
 	return allRules, nil
@@ -638,7 +630,7 @@ func (p *Provisioner) linkPrimarySharedAssets(primaryClaude, primaryCodex string
 	}
 }
 
-func (p *Provisioner) compileDiscordEngineRules(customPrompt string) (map[string][]ruleSourceFile, error) {
+func (p *Provisioner) compileDiscordEngineRules() (map[string][]ruleSourceFile, error) {
 	engines := []string{
 		config.EngineAgy,
 		config.EngineClaude,
@@ -647,7 +639,7 @@ func (p *Provisioner) compileDiscordEngineRules(customPrompt string) (map[string
 	}
 	compiled := make(map[string][]ruleSourceFile, len(engines))
 	for _, eng := range engines {
-		rules, err := p.compileTargetRules(TargetDiscord, customPrompt, eng)
+		rules, err := p.compileTargetRules(TargetDiscord, eng)
 		if err != nil {
 			return nil, err
 		}
@@ -740,7 +732,7 @@ func (p *Provisioner) syncRuntimeTargetRules(
 }
 
 // SyncRules compiles the modular rules into target runtime directories and primary home.
-func (p *Provisioner) SyncRules(customPrompt string) error {
+func (p *Provisioner) SyncRules() error {
 	if p == nil || p.homeDir == "" {
 		return nil
 	}
@@ -748,7 +740,7 @@ func (p *Provisioner) SyncRules(customPrompt string) error {
 	defer systemRulesMu.Unlock()
 
 	// 1. Pre-compile Discord rules across all supported engines
-	discordEngineRules, dErr := p.compileDiscordEngineRules(customPrompt)
+	discordEngineRules, dErr := p.compileDiscordEngineRules()
 	if dErr != nil {
 		log.Printf("[Env] ERROR: Failed to compile Discord engine rules: %v; retaining existing rules", dErr)
 		return dErr
@@ -756,14 +748,14 @@ func (p *Provisioner) SyncRules(customPrompt string) error {
 	agyRules := discordEngineRules[config.EngineAgy]
 
 	// 2. Compile Voice target rules
-	voiceRules, vErr := p.compileTargetRules(TargetVoice, "")
+	voiceRules, vErr := p.compileTargetRules(TargetVoice)
 	if vErr != nil {
 		log.Printf("[Env] ERROR: Failed to compile Voice rules: %v; retaining existing rules", vErr)
 		return vErr
 	}
 
 	// 3. Compile Ephemeral target rules
-	ephemeralRules, eErr := p.compileTargetRules(TargetEphemeral, "")
+	ephemeralRules, eErr := p.compileTargetRules(TargetEphemeral)
 	if eErr != nil {
 		log.Printf("[Env] ERROR: Failed to compile Ephemeral rules: %v; retaining existing rules", eErr)
 		return eErr

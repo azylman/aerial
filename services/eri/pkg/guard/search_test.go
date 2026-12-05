@@ -559,25 +559,25 @@ func TestDefaultSQLDescriber(t *testing.T) {
 	sockDir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(sockDir, ".s.PGSQL.5432"), []byte("x"), 0o600), "WriteFile")
 	tests := []struct {
-		name        string
-		databaseURL string
-		pgHost      string
-		wantNil     bool
+		name    string
+		pgHost  string
+		pgPort  string
+		wantNil bool
 	}{
 		{"unset", "", "", true},
 		{"whitespace", "   ", "", true},
-		{"pghost without socket file", "", t.TempDir(), true},
-		{"pghost with socket file fallback", "", sockDir, false},
-		{"postgres refused on loopback", "postgres://127.0.0.1:1/aerial?connect_timeout=1", "", false},
+		{"pghost without socket file", t.TempDir(), "", true},
+		{"pghost with socket file fallback", sockDir, "", false},
+		{"postgres refused on loopback", "127.0.0.1", "1", false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			desc := DefaultSQLDescriber(mapEnv(map[string]string{
-				"DATABASE_URL": tc.databaseURL,
-				"PGHOST":       tc.pgHost,
+				"PGHOST": tc.pgHost,
+				"PGPORT": tc.pgPort,
 			}))
-			require.Equal(t, tc.wantNil, desc == nil, "DefaultSQLDescriber(%q, %q) nil", tc.databaseURL, tc.pgHost)
+			require.Equal(t, tc.wantNil, desc == nil, "DefaultSQLDescriber(%q, %q) nil", tc.pgHost, tc.pgPort)
 			if desc == nil {
 				return
 			}
@@ -603,18 +603,6 @@ func TestResolveSQLDSN(t *testing.T) {
 		wantDB   string
 		wantTLS  bool
 	}{
-		{
-			name: "database url overrides pghost",
-			env: map[string]string{
-				"DATABASE_URL": "postgres://custom@db.internal:5433/app?sslmode=disable",
-				"PGHOST":       "postgres-19-rw",
-			},
-			wantHost: "db.internal",
-			wantPort: 5433,
-			wantUser: "custom",
-			wantDB:   "app",
-			wantTLS:  false,
-		},
 		{
 			name: "network pghost maps libpq env",
 			env: map[string]string{

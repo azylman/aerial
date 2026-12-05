@@ -83,7 +83,7 @@ type WorkerPoolConfig struct {
 	ParentContext                                                                context.Context
 	Store                                                                        db.Store
 	DiscordSession                                                               *discordgo.Session
-	AgyBin, APIKey, Model, LowEffortModel, MediumEffortModel, SystemPrompt       string
+	AgyBin, APIKey, Model, LowEffortModel, MediumEffortModel                     string
 	MaxAttempts                                                                  int
 	BackoffBase, IdleTimeout, RetryDelayOverride                                 time.Duration
 	SessionManager                                                               *session.Manager
@@ -398,9 +398,6 @@ func resolveDefaultAppConfig(appCfg *config.Config, cfg WorkerPoolConfig) (*conf
 	}
 	if cfg.MediumEffortModel != "" {
 		def.MediumEffortModel = cfg.MediumEffortModel
-	}
-	if cfg.SystemPrompt != "" {
-		def.SystemPrompt = cfg.SystemPrompt
 	}
 	if cfg.NATSURL != "" {
 		def.NATSURL = cfg.NATSURL

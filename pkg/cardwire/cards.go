@@ -75,7 +75,6 @@ type UpsertCardRequest struct {
 	ChannelID       string           `json:"channel_id"`
 	Header          string           `json:"header,omitempty"`
 	Banner          string           `json:"banner,omitempty"`
-	Summary         string           `json:"summary,omitempty"`
 	AccentColor     int              `json:"accent_color,omitempty"`
 	StartedAt       *time.Time       `json:"started_at,omitempty"`
 	CompletedAt     *time.Time       `json:"completed_at,omitempty"`

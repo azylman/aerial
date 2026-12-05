@@ -23,7 +23,7 @@ runs:
         sudo docker cp "$CID:/usr/local/go" /usr/local/go
 
         sudo mkdir -p /usr/local/bin
-        for bin in bazel bazelisk gazelle buildifier crane deadcode golangci-lint atlas oapi-codegen; do
+        for bin in bazel bazelisk gazelle buildifier crane deadcode golangci-lint atlas; do
           sudo docker cp -L "$CID:/usr/local/bin/$bin" "/usr/local/bin/$bin"
           sudo chmod 0755 "/usr/local/bin/$bin"
         done

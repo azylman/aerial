@@ -163,7 +163,6 @@ type ScheduleRun struct {
 	DurationMs   int64      `json:"duration_ms"`
 	Error        string     `json:"error,omitempty"`
 	Effort       string     `json:"effort,omitempty"`
-	Model        string     `json:"model,omitempty"`
 }
 
 // IsScheduleStale reports whether scheduledAt is more overdue than maxOverdue relative to now.
