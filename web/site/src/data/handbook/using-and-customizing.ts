@@ -85,10 +85,10 @@ channels:
   muse:
     disabled: true
 
-claude_bin: /usr/local/bin/claude
-codex_bin: /usr/local/bin/codex
-agy_bin: /usr/local/bin/agy
-muse_bin: /usr/local/bin/muse`,
+claude_bin: /opt/harness/bin/claude
+codex_bin: /opt/harness/bin/codex
+agy_bin: /opt/harness/bin/agy
+muse_bin: /opt/harness/bin/muse`,
             },
           ],
         },
@@ -362,7 +362,7 @@ description: >-
           lead: 'Execute `rrsi run-round` against a domain manifest, a dedicated baseline directory, and operator-authorized OCI runner images.',
           paragraphs: [
             'A domain manifest (`rrsi.json`) under `domains/<skill>/<domain>/` in `aerial-rrsi-domains` defines the task spec, prompt, seed workspace, critic denylist, and deterministic verifier. You can test a candidate skill across multiple CLI engines in one round.',
-            'Bring-Your-Own-Image support lets `rrsi-evaluator` run trials on any operator-authorized OCI image by injecting `/usr/local/bin/rrsi-trial` into the runner container at `/opt/rrsi/rrsi-trial` via an init container. Effective image precedence is: per-run override (`-runner-image` / `runner_image`) > `--runner-image-<engine>` > `--runner-image` > `--trial-harness-image`. Because the shipped `rrsi-evaluator` manifest sets `--runner-image-<engine>` for `agy`, `claude`, `codex`, and `muse`, changing the default requires updating or removing those per-engine flags.',
+            'Bring-Your-Own-Image support lets `rrsi-evaluator` run trials on the unified `aerial-rrsi-trial` image (paired with per-engine `aerial-harness-<engine>` OCI `ImageVolume` mounts at `/opt/harness`) or any operator-authorized OCI image by injecting `/usr/local/bin/rrsi-trial` into the runner container at `/opt/rrsi/rrsi-trial` via an init container. Effective image precedence is: per-run override (`-runner-image` / `runner_image`) > `--runner-image-<engine>` > `--runner-image` > `--trial-harness-image`.',
             'Per-run overrides are checked against an operator allowlist and rejected unless the image matches `--trial-harness-image`, `--runner-image`, a `--runner-image-<engine>` flag, or an entry in `--allowed-runner-images`. Point `-baseline-dir` at a dedicated symlink directory containing only fixed baseline runs so subsequent round outputs never pollute baseline comparisons.',
           ],
           codeSnippets: [

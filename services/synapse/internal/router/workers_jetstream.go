@@ -281,9 +281,6 @@ var newBusFn = func(ctx context.Context, url string) (pubsub.Bus, error) {
 }
 
 func initSynapseJetStream(ctx context.Context, server *RouterServer, natsURL string) (func(), error) {
-	if natsURL == "" {
-		return func() {}, nil
-	}
 	bus, busErr := newBusFn(ctx, natsURL)
 	if busErr != nil {
 		return nil, oops.In(errDomain).Wrapf(busErr, "connect to nats at %s", natsURL)
