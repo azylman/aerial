@@ -122,7 +122,6 @@ data:
     port: "8080"
     upstream_port: "4025"
   docket-mcp.yaml: |
-    port: "8080"
     vikunja_url: "http://docket-store.default.svc.cluster.local:3456"
     default_project_id: 1
     ollama:
@@ -150,7 +149,6 @@ data:
   kernel-mcp.yaml: |
     cdp_host: "browser.aerial"
     cdp_port: "9222"
-    port: "8080"
 kind: ConfigMap
 metadata:
   name: mcp-configs
@@ -2389,8 +2387,6 @@ spec:
     spec:
       containers:
         - env:
-            - name: PORT
-              value: "8080"
             - name: INFISICAL_UNIVERSAL_AUTH_CLIENT_ID
               valueFrom:
                 secretKeyRef:
