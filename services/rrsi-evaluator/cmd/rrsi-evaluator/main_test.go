@@ -79,6 +79,7 @@ func TestRun_ErrorPaths(t *testing.T) {
 		"--runner-image-codex=ghcr.io/azylman/aerial-rrsi-trial-codex:v1",
 		"--runner-image-muse=ghcr.io/azylman/aerial-rrsi-trial-muse:v1",
 		"--allowed-runner-images=localhost:5000/custom/trial:v2, ghcr.io/org/extra:v1",
+		"--harness-image-prefix=ghcr.io/azylman/aerial-harness-",
 		"--domain-image-prefix=ghcr.io/example/domain-",
 		"--domain-image-tag=v3",
 		"--allowed-domain-images=localhost:5000/custom/domain:v1, ghcr.io/org/domain:v2",
@@ -93,6 +94,7 @@ func TestRun_ErrorPaths(t *testing.T) {
 		"muse":   "ghcr.io/azylman/aerial-rrsi-trial-muse:v1",
 	}, gotCfg.RunnerImages)
 	require.Equal(t, []string{"localhost:5000/custom/trial:v2", "ghcr.io/org/extra:v1"}, gotCfg.AllowedRunnerImages)
+	require.Equal(t, "ghcr.io/azylman/aerial-harness-", gotCfg.HarnessImagePrefix)
 	require.Equal(t, "ghcr.io/example/domain-", gotCfg.DomainImagePrefix)
 	require.Equal(t, "v3", gotCfg.DomainImageTag)
 	require.Equal(t, []string{"localhost:5000/custom/domain:v1", "ghcr.io/org/domain:v2"}, gotCfg.AllowedDomainImages)

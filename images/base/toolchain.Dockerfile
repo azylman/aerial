@@ -107,7 +107,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     curl \
     tar \
     gzip && \
-    mkdir -p /out-shared/usr/local/bin /out-eri/usr/local/bin /out-agy/usr/local/bin /out-muse/usr/local/bin
+    mkdir -p /out-shared/usr/local/bin /out-eri/usr/local/bin /out-agy/usr/local/bin /out-muse/usr/local/bin /out-runner/usr/local/bin
 
 COPY --link --from=jdxcode/mise:2026.11.14 /usr/local/bin/mise /usr/local/bin/mise
 COPY mise.toml /tmp/mise/mise.toml
@@ -123,6 +123,7 @@ RUN MISE_DATA_DIR=/opt/mise \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which helm)" /out-eri/usr/local/bin/helm && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which link-cli)" /out-eri/usr/local/bin/link-cli && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which antigravity)" /out-agy/usr/local/bin/agy && \
+    install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which target-determinator)" /out-runner/usr/local/bin/target-determinator && \
     rm -rf /opt/mise /tmp/mise-cache /tmp/mise
 
 ARG MUSE_VERSION=1.4.23-R8977.1
@@ -252,7 +253,9 @@ COPY --link --from=1password/op:2 /usr/local/bin/op /usr/local/bin/op
 COPY --link --from=ghcr.io/fluxcd/flux-cli:v2.10.1 /usr/local/bin/flux /usr/local/bin/flux
 COPY --link --from=cli-tools /out-eri/usr/local/bin/ /usr/local/bin/
 
-ENV PATH="/opt/npm-global/bin:/usr/local/go/bin:/root/go/bin:${PATH}" \
+ENV PATH="/opt/harness/bin:/opt/rust/cargo/bin:/opt/npm-global/bin:/usr/local/go/bin:/root/go/bin:${PATH}" \
+    RUSTUP_HOME="/opt/rust/rustup" \
+    CARGO_HOME="/data/cache/cargo" \
     AGY_CLI_DISABLE_AUTO_UPDATE=true \
     LINK_AUTH_FILE="/data/runtimes/discord/.config/link-cli-nodejs/config.json"
 
@@ -279,41 +282,25 @@ EXPOSE 9080 4028
 
 ENTRYPOINT ["/app/eri-restate"]
 
-# --- Shared Rust eri-restate runtime stage (no agent CLIs) ----------------
-FROM eri-common AS eri-common-rust
+# --- Unified eri-restate base target (harness & Rust via OCI ImageVolumes) -
+FROM eri-common AS eri-restate
 
-COPY --link --from=rust-builder /usr/local/rustup /usr/local/rustup
-COPY --link --from=rust-builder /usr/local/cargo /usr/local/cargo
+# --- Composable OCI ImageVolume targets (mounted at /opt/harness, /opt/rust)
+FROM scratch AS harness-agy
+COPY --link --from=cli-tools /out-agy/usr/local/bin/ /bin/
 
-ENV RUSTUP_HOME="/usr/local/rustup" \
-    CARGO_HOME="/usr/local/cargo" \
-    PATH="/opt/npm-global/bin:/usr/local/cargo/bin:/usr/local/go/bin:/root/go/bin:${PATH}"
+FROM scratch AS harness-muse
+COPY --link --from=cli-tools /out-muse/usr/local/bin/ /bin/
 
-# --- Slim per-harness targets (no Rust) ----------------------------------
-FROM eri-common AS agy
-COPY --link --from=cli-tools /out-agy/usr/local/bin/ /usr/local/bin/
+FROM scratch AS harness-claude
+COPY --link --from=npm-claude /opt/npm-global/ /
 
-FROM eri-common AS claude
-COPY --link --from=npm-claude /opt/npm-global /opt/npm-global
+FROM scratch AS harness-codex
+COPY --link --from=npm-codex /opt/npm-global/ /
 
-FROM eri-common AS codex
-COPY --link --from=npm-codex /opt/npm-global /opt/npm-global
-
-FROM eri-common AS muse
-COPY --link --from=cli-tools /out-muse/usr/local/bin/ /usr/local/bin/
-
-# --- Rust-enabled per-harness targets ------------------------------------
-FROM eri-common-rust AS agy-rust
-COPY --link --from=cli-tools /out-agy/usr/local/bin/ /usr/local/bin/
-
-FROM eri-common-rust AS claude-rust
-COPY --link --from=npm-claude /opt/npm-global /opt/npm-global
-
-FROM eri-common-rust AS codex-rust
-COPY --link --from=npm-codex /opt/npm-global /opt/npm-global
-
-FROM eri-common-rust AS muse-rust
-COPY --link --from=cli-tools /out-muse/usr/local/bin/ /usr/local/bin/
+FROM scratch AS toolchain-rust
+COPY --link --from=rust-builder /usr/local/rustup /rustup
+COPY --link --from=rust-builder /usr/local/cargo /cargo
 
 # --- GitHub Actions runner target ----------------------------------------
 FROM base-toolchain AS github-runner
@@ -358,7 +345,9 @@ COPY --link --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --link --from=docker:27-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
 COPY --link --from=npm-claude /opt/npm-global /opt/npm-global
 COPY --link --from=cli-tools /out-muse/usr/local/bin/ /usr/local/bin/
+COPY --link --from=cli-tools /out-runner/usr/local/bin/ /usr/local/bin/
 COPY --link --chown=1000:1000 --from=ghcr.io/actions/actions-runner:2.338.2 /home/runner /actions-runner
+RUN /usr/local/bin/target-determinator --version
 
 ENV RUSTUP_HOME="/usr/local/rustup" \
     CARGO_HOME="/usr/local/cargo" \

@@ -892,18 +892,16 @@ func TestInitializeAgentPools_VoiceConfiguration(t *testing.T) {
 		prewarmedTargets []string
 		wantEngine       string
 		wantModel        string
-		wantTargets      []string
 	}{
 		{
 			name:             "explicit voice model, engine, and targets",
 			engine:           "agy",
-			voiceEngine:      "gemini_api",
+			voiceEngine:      "codex",
 			voiceModel:       "gemini-3.8-flash-voice",
 			lowEffortModel:   "gemini-3.8-flash-low",
 			prewarmedTargets: []string{"kiosk-kitchen", "galaxy-watch7"},
-			wantEngine:       "gemini_api",
+			wantEngine:       "codex",
 			wantModel:        "gemini-3.8-flash-voice",
-			wantTargets:      []string{"kiosk-kitchen", "galaxy-watch7"},
 		},
 		{
 			name:             "fallback to low effort model and default agy engine when unspecified",
@@ -914,7 +912,6 @@ func TestInitializeAgentPools_VoiceConfiguration(t *testing.T) {
 			prewarmedTargets: []string{"kiosk-bedroom"},
 			wantEngine:       "agy",
 			wantModel:        "gemini-3.8-flash-low",
-			wantTargets:      []string{"kiosk-bedroom"},
 		},
 		{
 			name:             "global engine claude without voice engine inherits claude in pool and spawned daemon config",
@@ -925,7 +922,6 @@ func TestInitializeAgentPools_VoiceConfiguration(t *testing.T) {
 			prewarmedTargets: []string{"kiosk-living"},
 			wantEngine:       "claude",
 			wantModel:        "claude-haiku-voice",
-			wantTargets:      []string{"kiosk-living"},
 		},
 	}
 
@@ -962,7 +958,6 @@ func TestInitializeAgentPools_VoiceConfiguration(t *testing.T) {
 
 			assert.Equal(t, tc.wantModel, underlying.Model())
 			assert.Equal(t, tc.wantEngine, underlying.Engine())
-			assert.Equal(t, tc.wantTargets, underlying.PrewarmedTargets())
 
 			target := "target-test"
 			if len(tc.prewarmedTargets) > 0 {

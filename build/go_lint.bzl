@@ -54,6 +54,10 @@ def _cache_setup_lines():
         '  export GOCACHE="${TEST_TMPDIR}/gocache"',
         '  export GOLANGCI_LINT_CACHE="${TEST_TMPDIR}/golangci-lint-cache"',
         "fi",
+        'case " ${GOFLAGS:-} " in',
+        '  *" -trimpath "*) export GOFLAGS ;;',
+        '  *) export GOFLAGS="${GOFLAGS:+${GOFLAGS} }-trimpath" ;;',
+        "esac",
     ]
 
 def _merge_tags(tags, required):

@@ -881,7 +881,7 @@ func TestStopBurstTurn(t *testing.T) {
 				err = pool.StopBurstTurn(context.Background(), "turn-s", []string{"a", "b", "c"})
 			}
 			assertStepErr(t, err, tc.wantErr, tc.noStore)
-			assert.Equal(t, tc.wantStop, pool.Turns().Tombstoned("turn-s"))
+			assert.Equal(t, tc.wantStop, pool.turns.Tombstoned("turn-s"))
 			assert.Empty(t, rec.all())
 			assertRows(t, store, tc.wantRows)
 		})
@@ -924,7 +924,7 @@ func TestFailBurstTurn(t *testing.T) {
 			assertStepErr(t, err, tc.wantErr, tc.noStore)
 			assert.Equal(t, strings.Join(tc.wantNotices, "|"), strings.Join(rec.all(), "|"), "notices")
 			if !tc.noStore {
-				assert.True(t, pool.Turns().Tombstoned("turn-f"), "turn not tombstoned")
+				assert.True(t, pool.turns.Tombstoned("turn-f"), "turn not tombstoned")
 			}
 			assertRows(t, store, tc.wantRows)
 		})

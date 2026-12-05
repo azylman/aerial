@@ -35,9 +35,6 @@ type NATSBridge struct {
 // NewNATSBridge constructs a new NATSBridge, wrapping the HTTP client with OpenTelemetry tracing.
 func NewNATSBridge(cfg config.Config, bus pubsub.Bus, httpClient *http.Client) *NATSBridge {
 	cfg.RestateIngressURL = strings.TrimRight(strings.TrimSpace(cfg.RestateIngressURL), "/")
-	if cfg.RestateIngressURL == "" {
-		cfg.RestateIngressURL = "http://restate.restate.svc.cluster.local:8080"
-	}
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 15 * time.Second}
 	}
@@ -86,9 +83,6 @@ func prIdempotencyKey(msg pubsub.Message, ev prwire.PRLifecycleEvent) string {
 		if k := strings.TrimSpace(msg.Header().Get(pubsub.HeaderMsgID)); k != "" {
 			return k
 		}
-		if k := strings.TrimSpace(msg.Header().Get("Idempotency-Key")); k != "" {
-			return k
-		}
 	}
 	if ev.OccurredAt.IsZero() {
 		return fmt.Sprintf("pr:%s:%d:%s:%s:%s", ev.Repo, ev.PRNumber, ev.Event, ev.HeadSHA, ev.CheckName)
@@ -99,9 +93,6 @@ func prIdempotencyKey(msg pubsub.Message, ev prwire.PRLifecycleEvent) string {
 func dispatchIdempotencyKey(msg pubsub.Message, ev pubsub.DispatchOutcomeEvent) string {
 	if msg != nil && msg.Header() != nil {
 		if k := strings.TrimSpace(msg.Header().Get(pubsub.HeaderMsgID)); k != "" {
-			return k
-		}
-		if k := strings.TrimSpace(msg.Header().Get("Idempotency-Key")); k != "" {
 			return k
 		}
 	}

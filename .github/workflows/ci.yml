@@ -60,40 +60,70 @@ jobs:
           [ "$cov_rc" -eq 0 ] || { echo "::error::One or more test targets failed." >&2; exit 1; }
 
       - name: Run Real-Restate Integration Tests
-        run: bazel test --@rules_go//go/config:tags=restateintegration --test_arg=-test.v //services/eri/pkg/restatetest/... //services/eri/pkg/queue/...
+        run: |
+          set -euo pipefail
+          BASE_SHA=$(git merge-base origin/main HEAD 2>/dev/null || git rev-parse --verify HEAD^1 2>/dev/null || true)
+          OUT_FILE=$(mktemp)
+          trap 'rm -f "$OUT_FILE"' EXIT
+          ./scripts/affected-restate-tests.sh --base "$BASE_SHA" --head HEAD > "$OUT_FILE"
+          mapfile -t RESTATE_TARGETS < "$OUT_FILE"
+          if [ "${#RESTATE_TARGETS[@]}" -eq 0 ]; then
+            echo "Skipping Real-Restate integration tests (no affected Restate test targets)."
+            exit 0
+          fi
+          echo "Running Real-Restate integration tests: ${RESTATE_TARGETS[*]}"
+          bazel test --@rules_go//go/config:tags=restateintegration --test_arg=-test.v "${RESTATE_TARGETS[@]}"
 
       - name: Build Go Targets & Changed OCI/Site Targets
         run: |
           set -euo pipefail
-          CHANGED=$(git diff --name-only origin/main...HEAD 2>/dev/null || git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
-          TARGETS=()
-          BUILD_GO=false
-          BUILD_OCI=false
-          if [ -z "$CHANGED" ] || printf '%s\n' "$CHANGED" | grep -Eqv '^(docs/|rules/|\.agents/|[^/]+\.md$)'; then
-            BUILD_GO=true
-            TARGETS+=("//services/..." "//mcp/..." "//pkg/..." "//scripts/..." "//rrsi/...")
-            if [ -z "$CHANGED" ] || printf '%s\n' "$CHANGED" | grep -Eq '(^|/)BUILD(\.bazel)?$|^(images/|build/.*\.bzl$|MODULE\.bazel(\.lock)?$|go\.(mod|sum)$|\.bazelrc$|\.bazelversion$|services/github-runner/.*\.(sh|toml|json)$|web/theme/|services/docs-service/|services/console/(static|ui)/|mcp/infisical-mcp/.*\.js$)'; then
-              BUILD_OCI=true
-              TARGETS+=("//images:all")
-            fi
+          BASE_SHA=$(git merge-base origin/main HEAD 2>/dev/null || git rev-parse --verify HEAD^1 2>/dev/null || true)
+          CHANGED=""
+          if [ -n "$BASE_SHA" ]; then
+            CHANGED=$(git diff --name-only --no-renames "${BASE_SHA}..HEAD" 2>/dev/null || true)
           fi
-          if printf '%s\n' "$CHANGED" | grep -Eq '^web/'; then
-            TARGETS+=("//web/site:dist")
-          fi
-          if [ "${#TARGETS[@]}" -eq 0 ]; then
+          if [ -n "$CHANGED" ] && ! printf '%s\n' "$CHANGED" | grep -Eqv '^(docs/|rules/|\.agents/|[^/]+\.md$)'; then
             echo "Skipping Go, image, and site builds (only docs/rules/.agents/top-level markdown changed)."
             exit 0
           fi
-          if [ "$BUILD_OCI" = true ]; then
-            echo "Building Go + OCI image targets: ${TARGETS[*]}"
-          elif [ "$BUILD_GO" = true ]; then
-            echo "Building Go targets only (no OCI/Bazel wiring changes): ${TARGETS[*]}"
-          else
-            echo "Building targets: ${TARGETS[*]}"
+
+          TARGETS=(
+            "//services/..."
+            "//mcp/..."
+            "//pkg/..."
+            "//scripts/..."
+            "//rrsi/..."
+          )
+          if printf '%s\n' "$CHANGED" | grep -Eq '^web/'; then
+            TARGETS+=("//web/site:dist")
           fi
+
+          MODE_FILE=$(mktemp)
+          OUT_FILE=$(mktemp)
+          trap 'rm -f "$MODE_FILE" "$OUT_FILE"' EXIT
+          ./scripts/affected-oci-images.sh --base "$BASE_SHA" --head HEAD --mode-file "$MODE_FILE" > "$OUT_FILE"
+          mapfile -t AFFECTED_IMAGES < "$OUT_FILE"
+          MODE=$(cat "$MODE_FILE")
+          [ -n "$MODE" ] || { echo "::error::affected-oci-images.sh produced empty mode" >&2; exit 1; }
+
+          BUILT_ALL_IMAGES=0
+          if [ "$MODE" = "full" ]; then
+            [ "${#AFFECTED_IMAGES[@]}" -gt 0 ] || { echo "::error::affected-oci-images.sh returned no images in full mode" >&2; exit 1; }
+            echo "Building all OCI images (full mode)."
+            TARGETS+=("//images:all")
+            BUILT_ALL_IMAGES=1
+          elif [ "${#AFFECTED_IMAGES[@]}" -gt 0 ]; then
+            echo "Affected OCI images (${MODE}): ${AFFECTED_IMAGES[*]}"
+            TARGETS+=("${AFFECTED_IMAGES[@]}")
+          else
+            echo "No OCI images affected (${MODE})."
+          fi
+
+          echo "Building targets: ${TARGETS[*]}"
           bazel build "${TARGETS[@]}"
-          if [ "$BUILD_GO" = true ] && [ "$BUILD_OCI" = false ]; then
-            echo "Running analysis-only check on //images:all (bazel build --nobuild)..."
+
+          if [ "$BUILT_ALL_IMAGES" -eq 0 ]; then
+            echo "Running analysis check on //images:all"
             bazel build --nobuild //images:all
           fi
 
@@ -127,24 +157,24 @@ jobs:
           fi
 
           ERI_RESTATE_SERVICES=(
-            "eri-restate-agy"
-            "eri-restate-claude"
-            "eri-restate-codex"
-            "eri-restate-muse"
-            "eri-restate-agy-rust"
-            "eri-restate-claude-rust"
-            "eri-restate-codex-rust"
-            "eri-restate-muse-rust"
+            "eri-restate"
+          )
+          OCI_VOLUME_SERVICES=(
+            "harness-agy"
+            "harness-claude"
+            "harness-codex"
+            "harness-muse"
+            "toolchain-rust"
           )
           OTHER_SERVICES=("discord-mcp" "infisical-mcp")
-          ALL_SERVICES=("${ERI_RESTATE_SERVICES[@]}" "github-runner" "${OTHER_SERVICES[@]}")
+          ALL_SERVICES=("${ERI_RESTATE_SERVICES[@]}" "${OCI_VOLUME_SERVICES[@]}" "github-runner" "${OTHER_SERVICES[@]}")
           SELECTED=()
 
           if printf '%s\n' "$CHANGED" | grep -qx '.github/workflows/base-images.yml'; then
             SELECTED=("${ALL_SERVICES[@]}")
           else
             if printf '%s\n' "$CHANGED" | grep -Eq '^(images/base/toolchain\.Dockerfile(\.dockerignore)?|images/base/mise\.toml|images/base/tools/go\.(mod|sum)|\.bazelversion)$'; then
-              SELECTED+=("${ERI_RESTATE_SERVICES[@]}" "github-runner")
+              SELECTED+=("${ERI_RESTATE_SERVICES[@]}" "${OCI_VOLUME_SERVICES[@]}" "github-runner")
             fi
             for svc in "${OTHER_SERVICES[@]}"; do
               if printf '%s\n' "$CHANGED" | grep -Eq "^images/base/${svc}\.Dockerfile(\.dockerignore)?$"; then
@@ -195,9 +225,14 @@ jobs:
           OWNER_LC="${OWNER,,}"
           IMAGE="ghcr.io/${OWNER_LC}/aerial-${SERVICE}-base"
           case "$SERVICE" in
-            eri-restate-*)
+            eri-restate)
               DOCKERFILE="images/base/toolchain.Dockerfile"
-              TARGET="${SERVICE#eri-restate-}"
+              TARGET="eri-restate"
+              ;;
+            harness-*|toolchain-*)
+              IMAGE="ghcr.io/${OWNER_LC}/aerial-${SERVICE}"
+              DOCKERFILE="images/base/toolchain.Dockerfile"
+              TARGET="${SERVICE}"
               ;;
             github-runner)
               DOCKERFILE="images/base/toolchain.Dockerfile"

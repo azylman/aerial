@@ -434,7 +434,7 @@ func TestReconcilePoolModelsAndVoiceTargets_Engine(t *testing.T) {
 	appCfg := config.NewFromData(&config.ConfigData{
 		Model: "base-model",
 		Voice: config.VoiceConfig{
-			Engine: "gemini_api",
+			Engine: "codex",
 		},
 	})
 
@@ -451,7 +451,7 @@ func TestReconcilePoolModelsAndVoiceTargets_Engine(t *testing.T) {
 
 	pool.reconcilePoolModelsAndVoiceTargets(poolByKey, voiceMock, true, []string{"kiosk-1"})
 
-	require.Equal(t, "gemini_api", voiceMock.updatedEngine)
+	require.Equal(t, "codex", voiceMock.updatedEngine)
 
 	appCfgClaude := config.NewFromData(&config.ConfigData{
 		Engine: "claude",

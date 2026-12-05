@@ -85,14 +85,6 @@ func (h *ToolHandler) Role() string {
 	return ""
 }
 
-// Extract extracts and reconciles facts for a single conversation thread.
-func (h *ToolHandler) Extract(ctx context.Context, threadID string) error {
-	if h == nil || h.store == nil || h.llmClient == nil {
-		return oops.In(errDomain).New("extract handler not configured")
-	}
-	return ExtractThreadFacts(ctx, h.store, h.ollama, h.llmClient, threadID)
-}
-
 // MemorySearch executes semantic search with cosine similarity, saturating IDF-BM25 sparse boost, and MMR diversity re-ranking.
 func (h *ToolHandler) MemorySearch(ctx context.Context, args MemorySearchArgs) (MemorySearchOutput, error) {
 	start := time.Now()

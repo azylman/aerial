@@ -9,7 +9,7 @@ This runbook establishes authoritative engineering guidelines, concurrency model
 - [4. Exclusive Lock Hygiene, Deadlock Prevention & Shared vs. Exclusive Split](#4-exclusive-lock-hygiene-deadlock-prevention--shared-vs-exclusive-split)
 - [5. Two-Phase Side Effects, Idempotency Keys & Generation Fencing](#5-two-phase-side-effects-idempotency-keys--generation-fencing)
 - [6. K/V State Lifecycle & Vanadis Non-Terminal `failed` Invariant](#6-kv-state-lifecycle--vanadis-non-terminal-failed-invariant)
-- [7. Multi-Agent Service Naming, Timeout Reconciliation, Versioning & Testing](#7-multi-agent-service-naming-timeout-reconciliation-versioning--testing)
+- [7. Multi-Agent Service Naming, Timeout Declaration, Versioning & Testing](#7-multi-agent-service-naming-timeout-declaration-versioning--testing)
 - [8. Anti-Patterns: What Not to Build When Restate Is Available](#8-anti-patterns-what-not-to-build-when-restate-is-available)
 
 ---
@@ -21,14 +21,14 @@ Restate provides three core execution primitives. Choose the correct primitive b
 | Component Type | Statefulness & Keying | Concurrency Model | Primary Use Cases |
 | :--- | :--- | :--- | :--- |
 | **`Service`** | Stateless, unkeyed | Fully concurrent invocations across handlers | Stateless API routers, event gateways, fan-out dispatchers (e.g. `BuildRouterService`). |
-| **`Virtual Object`** | Keyed K/V state per object key | **Single-writer exclusive lock** per key by default (`ObjectContext`); **concurrent shared** access via `ObjectSharedContext` | State machines, entity lifecycles, session workers (e.g. `BuildObject` keyed by `build_id`, `ThreadSessionObject` keyed by `thread_id`). |
+| **`Virtual Object`** | Keyed K/V state per object key | **Single-writer exclusive lock** per key by default (`ObjectContext`); **concurrent shared** access via `ObjectSharedContext` | State machines, entity lifecycles, session workers (e.g. `BuildObject` keyed by `build_id`, `ThreadCoordinator` registered as `ThreadSession` and keyed by `thread_id`). |
 | **`Workflow`** | Keyed exactly-once run-to-completion workflow | Single `Run` execution with external signal and query handlers (`WorkflowContext`, `WorkflowSharedContext`) | Multi-step human-in-the-loop workflows, linear orchestrations with explicit completion promises. |
 
 ### 1.1 Dedicated `*-restate` Worker Service Separation Invariant
 Restate Virtual Objects and durable workflows must run in a dedicated `*-restate` `RestateDeployment` service (e.g. `eri-restate`, `vanadis-restate`, `vision-restate`) separate from the public HTTP/UI/MCP server (`eri`, `vanadis`, `vision`).
 - **Graceful-Drain Rollout Lifecycle**: During deploys, the Restate operator's `RestateDeployment` CRD keeps old worker revisions online so pinned in-flight invocations can drain gracefully without replay mismatches or aborted work. Because draining workers can remain live for minutes or hours, co-locating the HTTP/API server in the same process/deployment couples stateless HTTP rollouts to worker drain windows — either blocking deploys, serving mixed HTTP versions, or prematurely terminating draining invocations.
 - **Separation of Concerns**: The HTTP/UI/MCP server handles edge ingress, webhooks, user interfaces, and MCP tools statelessly. It validates incoming payloads and forwards events directly to Restate ingress (`http://restate.aerial:8080`) with deterministic idempotency keys — never invoking Virtual Object Go methods directly in-process.
-- **Official Typed Ingress SDK Client vs. `pkg/restateingress`**: Never hand-roll raw `net/http` JSON requests to Restate ingress. `pkg/restateingress` (`Post` with OTel trace propagation, `*HTTPError` parsing, `maxBody` response size limits, and `pkg/restateingresstest` stubs) is the current repo convention across existing services (`eri`, `haro`, `synapse`, `coven`, `vanadis`, `vanadis-nats`). `github.com/restatedev/sdk-go/ingress` (`ingress.NewClient`, `ingress.Object`, `ingress.Service`, `ingress.ObjectSend` with `restate.WithIdempotencyKey`) is the typed migration target for new or migrated Go callers—it handles URL routing, error envelopes, and codecs (including `restate.Void`) natively. When using or migrating to `sdk-go/ingress`, preserve OTel trace propagation, error classification, response size limits, and deterministic idempotency keys.
+- **Official Typed Ingress SDK Client**: Never hand-roll raw `net/http` JSON requests to Restate ingress. `github.com/restatedev/sdk-go/ingress` (`ingress.NewClient`, `ingress.Object`, `ingress.Service`, `ingress.ObjectSend`) is the repo convention, used by `eri`, `haro`, `synapse`, `coven`, `prospera`, `vanadis`, `vanadis-nats`, and `vanadis-restate`. It handles URL routing, error envelopes, and codecs (including `restate.Void`) natively. Pass idempotency keys with `restate.WithIdempotencyKey`. `pkg/restatekit` holds the shared trace-propagation and registration helpers, and `pkg/restateingresstest` is the recording fake ingress for tests. Keep OTel trace propagation, error classification, and deterministic idempotency keys on every caller.
 - **Zero Pre-Ingress Postgres Tracking Writes**: The edge ingress service must never insert provisional or "pending" tracking rows into Postgres before posting to Restate ingress. All in-flight tracking, queue state, and workflow execution lifecycles live strictly in Restate K/V state and journals.
 - **Postgres as Read-Model / Historical Archive**: Postgres rows are created or updated exclusively inside journaled `restate.Run` steps executed by the `*-restate` worker for querying, indexing, or archival purposes—never as the workflow's source of truth or concurrency coordinator.
 
@@ -99,7 +99,7 @@ Go map iteration order is randomized by design.
 ### 2.6 Pointer vs. Value in `restate.Get`
 - `restate.Get[*T](ctx, key)`: Returns a pointer `*T` (nil if the key is unset without unmarshaling an empty struct). Preferred for optional state models.
 - `restate.Get[T](ctx, key)`: Returns a value `T` (zero value if unset).
-- Use `restate.Void{}` as the request or response type for handlers that take or return empty payloads. **Caveat for non-SDK HTTP callers** (`pkg/restateingress.Post`, `curl`, non-Go clients): Restate ingress rejects `restate.Void` input requests carrying a body or `Content-Type: application/json` (`400`). Non-SDK callers must omit both body and `Content-Type` (note that `pkg/restateingress.Post` always sets `Content-Type: application/json`), or the handler must declare an empty struct input (e.g., `type CancelRequest struct{}`) so callers can send `{}` with `Content-Type: application/json`.
+- Use `restate.Void{}` as the request or response type for handlers that take or return empty payloads. **Caveat for non-SDK HTTP callers** (`curl`, non-Go clients): Restate ingress rejects `restate.Void` input requests carrying a body or `Content-Type: application/json` (`400`). Non-SDK callers must omit both body and `Content-Type`, or the handler must declare an empty struct input (e.g., `type CancelRequest struct{}`) so callers can send `{}` with `Content-Type: application/json`.
 
 ---
 
@@ -223,7 +223,7 @@ When an operation does not mutate core state machine transitions or only needs r
 ### 4.5 Canceling In-Flight Invocations (`restate.CancelInvocation`)
 A shared handler can cancel an active, hung, or superseded exclusive invocation:
 ```go
-func (t *ThreadSessionObject) CancelTurn(ctx restate.ObjectSharedContext, req CancelTurnRequest) (CancelTurnResponse, error) {
+func (t *ThreadCoordinator) CancelTurn(ctx restate.ObjectSharedContext, req CancelTurnRequest) (CancelTurnResponse, error) {
     activeInvID := getActiveInvocation(restate.Key(ctx))
     if activeInvID != "" {
         restate.CancelInvocation(ctx, activeInvID)
@@ -261,7 +261,7 @@ To prevent zombie workers or out-of-order delayed timer events from acting on ob
 When invoking Restate ingress over HTTP (`Idempotency-Key` header) or assigning downstream dispatch/message identifiers, the idempotency key must map 1:1 to the **logical identity of the intended operation**—neither coarser nor more specific.
 
 #### Core Invariant: Never Omit or Randomize `Idempotency-Key` Per Attempt
-- **Always send an `Idempotency-Key`** on calls to Restate ingress (via `restate.WithIdempotencyKey(...)` on `github.com/restatedev/sdk-go/ingress` or the `idempotencyKey` parameter on `pkg/restateingress.Post`). Omitting the header or generating a fresh random UUID (`uuid.New()`) inside a retry loop or redelivery handler disables ingress deduplication: if an HTTP call times out after reaching Restate or an upstream event is redelivered, the retry launches a duplicate execution.
+- **Always send an `Idempotency-Key`** on calls to Restate ingress (via `restate.WithIdempotencyKey(...)` on `github.com/restatedev/sdk-go/ingress`). Omitting the header or generating a fresh random UUID (`uuid.New()`) inside a retry loop or redelivery handler disables ingress deduplication: if an HTTP call times out after reaching Restate or an upstream event is redelivered, the retry launches a duplicate execution.
 - Derive keys deterministically using canonical structured strings or `uuid.NewSHA1(uuid.NameSpaceOID, []byte(canonicalTuple))`.
 
 #### Failure Mode 1: Under-Specificity & State-Dependent Early Returns (`SkipIfActive` Memoization)
@@ -307,7 +307,7 @@ In Vanadis (`services/vanadis-restate`), **`statusFailed` (`"failed"`) is a reco
 
 1. **Only `statusCompleted` (`"completed"`) and `statusCancelled` (`"cancelled"`) (plus `statusNotFound` on non-existent records) are terminal build states that may clear Virtual Object state (`rt.ClearState()` / `restate.ClearAll(ctx)`).**
 2. **Never clear Restate state on `statusFailed`**:
-   - A `failed` build retains its full Restate K/V state (`state`, `launched`, `deployment_deadlines`, `pending_deployment_starts`).
+   - A `failed` build retains its full Restate K/V state (`state`, `launched`, `deployment_deadlines`).
    - The build sets `TerminalNotified: true` in its state model so duplicate failure notifications to Discord are suppressed while paused.
 3. **Recovery Paths for Paused Builds**:
    While paused in `failed`, a build remains addressable and can recover to `running` via:
@@ -323,7 +323,7 @@ In Vanadis (`services/vanadis-restate`), **`statusFailed` (`"failed"`) is a reco
 
 ---
 
-## 7. Multi-Agent Service Naming, Timeout Reconciliation, Versioning & Testing
+## 7. Multi-Agent Service Naming, Timeout Declaration, Versioning & Testing
 
 ### 7.1 Dynamic Multi-Agent Service Naming
 In multi-agent deployments (e.g. Aerial, Alpha, Beta running on the same cluster), avoid service name collisions by naming services deterministically per agent stack:
@@ -337,15 +337,10 @@ func BuildServiceName(agent string) string {
 }
 ```
 
-### 7.2 Service Timeout Declaration & Startup Reconciliation
+### 7.2 Service Timeout Declaration
 Restate assigns default inactivity and abort timeouts (1 minute) to newly discovered service revisions. Long-running agent tasks or builds require extended timeouts (e.g. 1 hour).
-1. **Declare timeouts natively in `restate.Reflect` options**: Always pass `restate.WithInactivityTimeout(time.Hour)` and `restate.WithAbortTimeout(time.Hour)` directly when reflecting services and Virtual Objects so Restate service re-discovery on new revisions never resets timeouts back to the 1-minute default.
-2. **Reconcile service timeouts programmatically during startup** via the Restate Admin API (`PATCH /services/<service_name>`):
-```go
-reqURL := fmt.Sprintf("%s/services/%s", adminURL, url.PathEscape(serviceName))
-payload := []byte(`{"inactivity_timeout":"1h","abort_timeout":"1h"}`)
-// Send HTTP PATCH to adminURL
-```
+- **Declare timeouts natively in `restate.Reflect` options**: Always pass `restate.WithInactivityTimeout(time.Hour)` and `restate.WithAbortTimeout(time.Hour)` directly when reflecting services and Virtual Objects so Restate service re-discovery on new revisions never resets timeouts back to the 1-minute default.
+- These Reflect options are the only timeout source. Do not patch service timeouts through the Restate Admin API at startup.
 
 ### 7.3 Safe In-Flight Versioning (`RT0016` Avoidance)
 Modifying the sequence, count, or type of `restate.Run`, `restate.Get`, `restate.Set`, or `restate.Call` in an existing handler will invalidate active journal histories, triggering `RT0016: Journal mismatch` on replay.

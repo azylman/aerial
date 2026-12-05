@@ -14,7 +14,7 @@ import (
 
 func TestServerInstructions(t *testing.T) {
 	handler := NewToolHandler(&config.Config{}, newTestStore(t), &MockOllamaClient{embedding: testEmbedding(1.0)})
-	ts := httptest.NewServer(NewServer(handler).Routes())
+	ts := httptest.NewServer(NewServer(handler, nil).Routes())
 	defer ts.Close()
 
 	tests := []struct {
