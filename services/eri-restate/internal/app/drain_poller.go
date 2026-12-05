@@ -20,7 +20,7 @@ import (
 // Drain poller: edge-triggered handoff for a superseded eri-restate primary.
 // Runs outside Restate handlers (started from RunApp on ctx): every drainPollInterval
 // it GETs {RestateAdminURL}/deployments with drainPollTimeout, keeps only deployments
-// carrying the running agent's full six-service set, and tracks the newest by max
+// carrying the running agent's full core service set, and tracks the newest by max
 // created_at. The pod's own deployment is identified by exact match between the
 // first DNS label of the deployment uri and the pod's ReplicaSet name (hostname minus
 // its final pod suffix), because the Restate operator registers each ReplicaSet as
@@ -61,10 +61,12 @@ func drainSelfName(hostname string) string {
 	return h[:i]
 }
 
-// drainServiceNames returns the running agent's six-service set via
-// agent.ScopedServiceName; matching is always exact.
+// drainServiceNames returns the running agent's five core services via
+// agent.ScopedServiceName; matching is always exact. Only these names count toward
+// the full or partial set, so a deployment that also registers other services (for
+// example a retired SessionManager) is a superset and still counts as full.
 func drainServiceNames(agentName string) []string {
-	bases := []string{"ThreadSession", "DispatchSession", "VoiceSession", "SessionManager", "TurnRunner", "LLM"}
+	bases := []string{"ThreadSession", "DispatchSession", "VoiceSession", "TurnRunner", "LLM"}
 	names := make([]string, 0, len(bases))
 	for _, b := range bases {
 		names = append(names, agent.ScopedServiceName(b, agentName))
@@ -72,7 +74,8 @@ func drainServiceNames(agentName string) []string {
 	return names
 }
 
-// hasFullServiceSet reports whether services holds every wanted name; callers
+// hasFullServiceSet reports whether services holds every wanted name (extra
+// services are ignored); callers
 // guarantee want is non-empty (decideDrain rejects an empty set up front).
 func hasFullServiceSet(services map[string]bool, want []string) bool {
 	for _, name := range want {
@@ -83,6 +86,8 @@ func hasFullServiceSet(services map[string]bool, want []string) bool {
 	return true
 }
 
+// hasPartialServiceSet reports whether services holds some but not all wanted
+// names; services outside want never count.
 func hasPartialServiceSet(services map[string]bool, want []string) bool {
 	hits := 0
 	for _, name := range want {
