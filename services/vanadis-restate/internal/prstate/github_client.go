@@ -113,6 +113,17 @@ const (
 	UpdateBranchHeadMissing UpdateBranchOutcome = "head_missing"
 )
 
+// MergePROutcome is the classified pull request merge result.
+type MergePROutcome string
+
+const (
+	// MergePRMerged means GitHub merged the pull request (200).
+	MergePRMerged MergePROutcome = "merged"
+	// MergePRBlocked means GitHub rejected the merge due to a head race,
+	// branch protection block, or unmergeable state (405/409/422).
+	MergePRBlocked MergePROutcome = "blocked"
+)
+
 // GitHubClient is the production GitHub REST client.
 type GitHubClient struct {
 	http   *http.Client
@@ -436,6 +447,53 @@ func (c *GitHubClient) EnableAutoMerge(ctx context.Context, nodeID string) *GitH
 		}
 	}
 	return &GitHubError{Message: err.Error()}
+}
+
+// normalizeMergeMethod normalizes a GitHub auto-merge method to one of the
+// REST merge endpoint's accepted values, defaulting empty or unknown values
+// to "squash".
+func normalizeMergeMethod(method string) string {
+	switch strings.ToLower(strings.TrimSpace(method)) {
+	case "merge":
+		return "merge"
+	case "rebase":
+		return "rebase"
+	default:
+		return "squash"
+	}
+}
+
+// MergePR merges one pull request via PUT /repos/{repo}/pulls/{prNumber}/merge
+// fenced on headSHA so GitHub atomically rejects head races with 409.
+func (c *GitHubClient) MergePR(ctx context.Context, repo string, prNumber int, headSHA, mergeMethod string) (MergePROutcome, *GitHubError) {
+	repo = strings.TrimSpace(repo)
+	headSHA = strings.TrimSpace(headSHA)
+	if repo == "" || prNumber <= 0 || headSHA == "" {
+		return "", &GitHubError{Status: http.StatusBadRequest, Message: "invalid repo, pr number, or head sha for merge"}
+	}
+	payload, err := json.Marshal(struct {
+		SHA         string `json:"sha"`
+		MergeMethod string `json:"merge_method"`
+	}{
+		SHA:         headSHA,
+		MergeMethod: normalizeMergeMethod(mergeMethod),
+	})
+	if err != nil {
+		return "", &GitHubError{Message: fmt.Sprintf("marshal merge pr request: %v", err)}
+	}
+	path := fmt.Sprintf("/repos/%s/pulls/%d/merge", repo, prNumber)
+	status, raw, gerr := c.do(ctx, http.MethodPut, path, bytes.NewReader(payload), 64<<10)
+	if gerr != nil {
+		return "", gerr
+	}
+	switch status {
+	case http.StatusOK:
+		return MergePRMerged, nil
+	case http.StatusMethodNotAllowed, http.StatusConflict, http.StatusUnprocessableEntity:
+		return MergePRBlocked, nil
+	default:
+		return "", &GitHubError{Status: status, Message: fmt.Sprintf("merge pr returned status %d: %s", status, gitHubMessage(raw))}
+	}
 }
 
 // IsMergeabilityUnknown reports whether GitHub has not computed

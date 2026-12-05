@@ -353,6 +353,10 @@ func (*paritySim) EnableAutoMerge(context.Context, string) *GitHubError {
 	return nil
 }
 
+func (*paritySim) MergePR(context.Context, string, int, string, string) (MergePROutcome, *GitHubError) {
+	return MergePRBlocked, nil
+}
+
 func (s *paritySim) DispatchGitPush(context.Context, GitPushRequest) *KubeError {
 	s.record(prwire.EffectFluxGitPush, s.currentRepoKey(prwire.EffectFluxGitPush))
 	return nil
