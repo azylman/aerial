@@ -399,6 +399,166 @@ func scanAPIWrite(w http.ResponseWriter, r *http.Request, cfg *config.Config, pa
 	return bytes.NewReader(original), true
 }
 
+var blockedActionsTools = map[string]bool{
+	"cancel_workflow_run":      true,
+	"delete_workflow_run_logs": true,
+	"rerun_workflow_run":       true,
+	"rerun_failed_jobs":        true,
+}
+
+type mcpCallEnvelope struct {
+	method string
+	params json.RawMessage
+}
+
+// parseStrictJSONObject decodes a single JSON object into exact-case keys and
+// rejects duplicate or case-variant keys (e.g. "method" alongside "Method") as
+// well as trailing tokens.
+func parseStrictJSONObject(data []byte) (map[string]json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+		return nil, oops.In(errDomain).New("expected JSON object")
+	}
+	fields := make(map[string]json.RawMessage)
+	seenLower := make(map[string]struct{})
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return nil, oops.In(errDomain).New("expected string key")
+		}
+		lower := strings.ToLower(key)
+		if _, dup := seenLower[lower]; dup {
+			return nil, oops.In(errDomain).Errorf("duplicate or case-variant JSON key %q", key)
+		}
+		seenLower[lower] = struct{}{}
+		var val json.RawMessage
+		if err := dec.Decode(&val); err != nil {
+			return nil, err
+		}
+		fields[key] = val
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil, err
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return nil, oops.In(errDomain).New("unexpected trailing JSON token")
+	}
+	return fields, nil
+}
+
+func parseMCPBatch(decoded []byte) ([]json.RawMessage, error) {
+	trimmed := bytes.TrimSpace(decoded)
+	if len(trimmed) == 0 {
+		return nil, oops.In(errDomain).New("empty JSON-RPC payload")
+	}
+	if trimmed[0] == '[' {
+		var batch []json.RawMessage
+		if err := json.Unmarshal(trimmed, &batch); err != nil || len(batch) == 0 {
+			return nil, oops.In(errDomain).New("invalid JSON-RPC batch")
+		}
+		return batch, nil
+	}
+	return []json.RawMessage{trimmed}, nil
+}
+
+func checkMCPMessage(raw json.RawMessage) (status int, msg string) {
+	fields, err := parseStrictJSONObject(raw)
+	if err != nil {
+		return http.StatusBadRequest, "invalid JSON-RPC payload: " + err.Error()
+	}
+	rawMethod, ok := fields["method"]
+	if !ok {
+		return 0, ""
+	}
+	var env mcpCallEnvelope
+	if err := json.Unmarshal(rawMethod, &env.method); err != nil {
+		return http.StatusBadRequest, "invalid JSON-RPC method"
+	}
+	if env.method != "tools/call" {
+		return 0, ""
+	}
+	env.params = fields["params"]
+	if len(env.params) == 0 {
+		return http.StatusBadRequest, "tools/call missing params"
+	}
+	return checkMCPToolCall(env.params)
+}
+
+func checkMCPToolCall(rawParams json.RawMessage) (status int, msg string) {
+	params, err := parseStrictJSONObject(rawParams)
+	if err != nil {
+		return http.StatusBadRequest, "invalid tools/call params: " + err.Error()
+	}
+	var toolName string
+	if rawName, ok := params["name"]; ok {
+		if unmarshalErr := json.Unmarshal(rawName, &toolName); unmarshalErr != nil {
+			return http.StatusBadRequest, "invalid tools/call name"
+		}
+	}
+	if blockedActionsTools[toolName] {
+		return http.StatusForbidden, "tool " + toolName + " is blocked by egress-proxy policy"
+	}
+	if toolName != "actions_run_trigger" || len(params["arguments"]) == 0 {
+		return 0, ""
+	}
+	args, err := parseStrictJSONObject(params["arguments"])
+	if err != nil {
+		return http.StatusBadRequest, "invalid actions_run_trigger arguments: " + err.Error()
+	}
+	rawMethod, ok := args["method"]
+	if !ok {
+		return 0, ""
+	}
+	var actionMethod string
+	if err := json.Unmarshal(rawMethod, &actionMethod); err != nil {
+		return http.StatusBadRequest, "invalid actions_run_trigger method"
+	}
+	if blockedActionsTools[actionMethod] {
+		return http.StatusForbidden, "actions_run_trigger method " + actionMethod + " is blocked by egress-proxy policy"
+	}
+	return 0, ""
+}
+
+// scanMCPCall inspects POST JSON-RPC payloads (single or batched) on
+// /internal/github-mcp: it fails closed on malformed JSON or duplicate/case-variant
+// keys, blocks destructive Actions write operations (both legacy tool names and
+// consolidated actions_run_trigger methods while keeping run_workflow allowed),
+// and scans the payload for registered secrets before forwarding.
+func scanMCPCall(w http.ResponseWriter, r *http.Request) (io.Reader, bool) {
+	if r.Method != http.MethodPost {
+		return r.Body, true
+	}
+	original, decoded, err := readScanBody(r)
+	if err != nil {
+		writeAPIRejection(w, http.StatusRequestEntityTooLarge, "secret scan: "+err.Error(), nil)
+		return nil, false
+	}
+	if violations := guard.ScanPayload(decoded, "", guard.PushScanPolicy{}); len(violations) > 0 {
+		writeAPIRejection(w, http.StatusUnprocessableEntity, apiRejectionSummary(violations), violations)
+		return nil, false
+	}
+	messages, err := parseMCPBatch(decoded)
+	if err != nil {
+		writeAPIRejection(w, http.StatusBadRequest, err.Error(), nil)
+		return nil, false
+	}
+	for _, raw := range messages {
+		if status, msg := checkMCPMessage(raw); status != 0 {
+			writeAPIRejection(w, status, msg, nil)
+			return nil, false
+		}
+	}
+	return bytes.NewReader(original), true
+}
+
 func apiRejectionSummary(violations []guard.Violation) string {
 	first := violations[0]
 	msg := fmt.Sprintf("secret scan blocked request: %s [%s] sample %s", violationLabel(first), first.Category, first.Sample)

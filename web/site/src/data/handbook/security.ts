@@ -115,7 +115,7 @@ export const SECURITY_CATEGORY: HandbookCategory = {
           title: 'Egress Proxy Endpoints',
           lead: 'The standalone `egress-proxy` Service exposes GitHub proxy routes on port `4029` to labelled client pods only.',
           paragraphs: [
-            '`NewProxyMux` in `services/egress-proxy` registers three GitHub routes on port `4029`: `/internal/github-api/`, `/internal/github-git/`, and `/internal/github-ghcr-token`. The `egress-proxy-ingress-netpol` NetworkPolicy admits port `4029` traffic only from pods labelled `aerial.io/egress-proxy-client: "true"`; other pods cannot reach these routes.',
+            '`NewProxyMux` in `services/egress-proxy` registers four GitHub routes on port `4029`: `/internal/github-api/`, `/internal/github-git/`, `/internal/github-ghcr-token`, and `/internal/github-mcp`. The `egress-proxy-ingress-netpol` NetworkPolicy admits port `4029` traffic only from pods labelled `aerial.io/egress-proxy-client: "true"`; other pods cannot reach these routes.',
             'Health, metrics, and coverage routes listen on a separate admin port (`4031`). The `/-/reload` admin route is `httpkit.LoopbackOnly`.',
             'Agent subprocesses never receive a raw GitHub Personal Access Token (PAT) in their environment. Client pods find the proxy through `AERIAL_EGRESS_PROXY_URL`, and all git operations and Pull Request API calls route through it.',
           ],
@@ -127,6 +127,7 @@ export const SECURITY_CATEGORY: HandbookCategory = {
                 ['`/internal/github-git/`', '`https://github.com`', 'Git smart-HTTP clone, fetch, and scanned push traffic.'],
                 ['`/internal/github-api/`', '`https://api.github.com`', 'GitHub REST API requests with write-body scanning.'],
                 ['`/internal/github-ghcr-token`', '`ghcr.io`', '`GET` requests restricted to `pull` scope.'],
+                ['`/internal/github-mcp`', '`http://github-mcp.aerial/mcp`', 'Streamable HTTP MCP requests with Bearer PAT injection, secret scanning, and destructive Actions method blocking.'],
               ],
             },
           ],

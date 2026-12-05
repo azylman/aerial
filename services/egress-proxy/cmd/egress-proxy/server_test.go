@@ -192,6 +192,22 @@ func TestNewProxyMuxRoutes(t *testing.T) {
 			assert.Equal(t, tc.wantStatus, rec.Code)
 		})
 	}
+
+	t.Run("github mcp mounted (200 with PAT)", func(t *testing.T) {
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "Bearer ghp_proxy_test", r.Header.Get("Authorization"))
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{}}`)
+		}))
+		t.Cleanup(upstream.Close)
+		t.Setenv("AERIAL_GITHUB_MCP_UPSTREAM", upstream.URL+"/mcp")
+
+		authedMux := NewProxyMux(config.NewFromData(&config.ConfigData{GitHubPAT: "ghp_proxy_test"}), nil)
+		req := httptest.NewRequest(http.MethodPost, githubproxy.MCPPrefix, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+		rec := httptest.NewRecorder()
+		authedMux.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusOK, rec.Code)
+	})
 }
 
 func TestNewAdminMuxRoutes(t *testing.T) {
