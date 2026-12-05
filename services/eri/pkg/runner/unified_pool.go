@@ -739,20 +739,6 @@ func (p *UnifiedProcessPool) Get(targetKey string) (*StreamingDaemon, bool) {
 	return d, ok && d != nil && d.State() != StateClosed
 }
 
-func (p *UnifiedProcessPool) PrewarmedTargets() []string {
-	if p == nil {
-		return nil
-	}
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	if p.cfg.PrewarmedTargets == nil {
-		return nil
-	}
-	targets := make([]string, len(p.cfg.PrewarmedTargets))
-	copy(targets, p.cfg.PrewarmedTargets)
-	return targets
-}
-
 func (p *UnifiedProcessPool) UpdatePrewarmedTargets(targets []string) {
 	if p == nil {
 		return

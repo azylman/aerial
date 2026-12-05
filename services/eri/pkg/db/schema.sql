@@ -407,6 +407,9 @@ CREATE TABLE IF NOT EXISTS voice_messages (
     media_urls JSONB NOT NULL DEFAULT '[]'::jsonb,
     related_call_id TEXT REFERENCES voice_calls(call_id) ON DELETE SET NULL,
     discord_delivered BOOLEAN NOT NULL DEFAULT FALSE,
+    delivery_status TEXT NOT NULL DEFAULT '',
+    error_code TEXT NOT NULL DEFAULT '',
+    error_message TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

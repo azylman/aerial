@@ -259,8 +259,12 @@ spec:
 #   restartPolicy: Never
 #   containers:
 #     - name: runner
-#       image: ghcr.io/azylman/aerial-eri-restate-agy:latest
+#       image: ghcr.io/azylman/aerial-eri-restate:latest
 #       command: ["sleep", "infinity"]
+#       volumeMounts:
+#         - name: harness
+#           mountPath: /opt/harness
+#           readOnly: true
 #       securityContext:
 #         privileged: true # required for bubblewrap (--unshare-pid / --proc /proc / --tmpfs / --ro-bind / --clearenv)
 #       env:
@@ -276,3 +280,8 @@ spec:
 #           value: http://restate-replay.skill-evals.svc.cluster.local:8080
 #         - name: RESTATE_REPLAY_ADMIN_URL
 #           value: http://restate-replay.skill-evals.svc.cluster.local:9070
+#   volumes:
+#     - name: harness
+#       image:
+#         reference: ghcr.io/azylman/aerial-harness-agy:latest
+#         pullPolicy: Always

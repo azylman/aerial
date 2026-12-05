@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
@@ -27,12 +26,10 @@ type VanadisStore interface {
 	GetBuild(ctx context.Context, buildID string) (*model.VanadisBuild, []model.VanadisChunk, error)
 	ListBuilds(ctx context.Context, limit int) ([]model.VanadisBuildEntry, error)
 	GetChunk(ctx context.Context, chunkID string) (*model.VanadisChunk, *model.VanadisBuild, error)
-	PreRecordChunkPR(ctx context.Context, chunkID, repo string, prNumber int) error
 }
 
 // QueryExecer abstracts the pgx query surface consumed by PostgresVanadisStore.
 type QueryExecer interface {
-	Exec(ctx context.Context, query string, arguments ...any) (pgconn.CommandTag, error)
 	Query(ctx context.Context, query string, args ...any) (pgx.Rows, error)
 	QueryRow(ctx context.Context, query string, args ...any) pgx.Row
 	Begin(ctx context.Context) (pgx.Tx, error)
@@ -233,22 +230,4 @@ func (s *PostgresVanadisStore) GetChunk(ctx context.Context, chunkID string) (*m
 		return nil, nil, oops.In(errDomain).With("build_id", c.BuildID, "chunk_id", chunkID).Wrapf(err, "query build %s for chunk %s", c.BuildID, chunkID)
 	}
 	return &c, &b, nil
-}
-
-// PreRecordChunkPR records a PR number and sets status to pr_opened for an active chunk
-// before waiting on the Restate build lock.
-func (s *PostgresVanadisStore) PreRecordChunkPR(ctx context.Context, chunkID, repo string, prNumber int) error {
-	if s == nil || s.db == nil {
-		return oops.In(errDomain).New("database connection is nil")
-	}
-	chunkID = strings.TrimSpace(chunkID)
-	repo = strings.TrimSpace(repo)
-	if chunkID == "" || prNumber <= 0 {
-		return nil
-	}
-	const updateQuery = `UPDATE vanadis_chunks AS c SET pr_number = $1, status = 'pr_opened', updated_at = CURRENT_TIMESTAMP FROM vanadis_builds AS b WHERE c.id = $2 AND b.id = c.build_id AND c.mode = 'pr' AND COALESCE(c.pr_number, 0) = 0 AND c.status IN ('running', 'coding') AND b.status IN ('running', 'failed') AND ($3 = '' OR c.repo = $3 OR c.repo LIKE '%/' || $3 OR $3 LIKE '%/' || c.repo);`
-	if _, err := s.db.Exec(ctx, updateQuery, prNumber, chunkID, repo); err != nil {
-		return oops.In(errDomain).With("chunk_id", chunkID, "pr_number", prNumber).Wrapf(err, "prerecord chunk pr %s (#%d)", chunkID, prNumber)
-	}
-	return nil
 }

@@ -99,6 +99,7 @@ type JobTemplateConfig struct {
 	RunnerImage         string
 	RunnerImages        map[string]string
 	AllowedRunnerImages []string
+	HarnessImagePrefix  string
 	DomainImagePrefix   string
 	DomainImageTag      string
 	AllowedDomainImages []string
@@ -249,6 +250,10 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 		hostPathVolume(volumeArtifacts, cfg.ArtifactsHostPath, corev1.HostPathDirectoryOrCreate),
 	}
 
+	if cfg.HarnessImagePrefix != "" {
+		runnerMounts = append(runnerMounts, corev1.VolumeMount{Name: "harness", MountPath: "/opt/harness", ReadOnly: true})
+		volumes = append(volumes, imageVolume("harness", cfg.HarnessImagePrefix+req.Engine+":latest"))
+	}
 	if req.Engine == engineCodex {
 		runnerMounts = append(runnerMounts, corev1.VolumeMount{
 			Name:      "codex-auth",
@@ -341,6 +346,16 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 	job.Labels = labels
 
 	return job, nil
+}
+
+func imageVolume(name, reference string) corev1.Volume {
+	return corev1.Volume{
+		Name: name,
+		Image: &corev1.ImageVolumeSource{
+			Reference:  reference,
+			PullPolicy: corev1.PullAlways,
+		},
+	}
 }
 
 func buildRunnerCommand(req model.RunRequest, outDir string) ([]string, []string) {
