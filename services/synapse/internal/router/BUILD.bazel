@@ -77,6 +77,7 @@ go_test(
         "//pkg/restateingresstest",
         "//pkg/tracing",
         "//services/synapse/internal/config",
+        "//services/synapse/internal/ericlient",
         "//services/synapse/internal/flux",
         "//services/synapse/internal/github",
         "//services/synapse/internal/metrics",

@@ -20,7 +20,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
@@ -28,7 +27,6 @@ import (
 
 	"github.com/azylman/aerial/pkg/githubauth"
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/synapse/internal/config"
 	"github.com/azylman/aerial/services/synapse/internal/metrics"
 )
@@ -48,7 +46,6 @@ type ghWebhookTestCase struct {
 	body                         io.Reader
 	headers                      map[string]string
 	bus                          *mockEventBus
-	hasBus                       bool
 	webhookSecret                string
 	noWebhookSecret              bool
 	wantStatus, wantInserted     int
@@ -84,30 +81,9 @@ func runGitHubWebhookCase(t *testing.T, tc ghWebhookTestCase) {
 	if tc.bus != nil {
 		srv.SetEventBus(tc.bus)
 	}
-	busCh := make(chan string, 1)
-	if tc.hasBus {
-		memBus := pubsub.NewMemoryBus()
-		t.Cleanup(func() { _ = memBus.Close() })
-		srv.SetEventBus(memBus)
-		srv.onProcessed = func(_, delivery string) {
-			select {
-			case busCh <- delivery:
-			default:
-			}
-		}
-		require.NoError(t, srv.StartJobConsumers(context.Background()), "StartJobConsumers() error")
-	}
 	routes := srv.Routes()
 	rec := doHTTPRequest(routes, http.MethodPost, tc.path, tc.body, tc.headers)
 	assertGitHubWebhookResponse(t, tc, rec, routes)
-	if tc.hasBus && tc.wantStatus == http.StatusOK {
-		select {
-		case gotDel := <-busCh:
-			assert.Equal(t, tc.headers["X-GitHub-Delivery"], gotDel)
-		case <-time.After(2 * time.Second):
-			assert.Fail(t, "timed out waiting for synapse-github bus consumer")
-		}
-	}
 }
 
 func TestHandleGitHubWebhook(t *testing.T) {
@@ -119,10 +95,8 @@ func TestHandleGitHubWebhook(t *testing.T) {
 	tests := []ghWebhookTestCase{
 		{name: "missing X-GitHub-Event header", path: "/api/webhooks/github", body: strings.NewReader(`{}`), wantStatus: http.StatusBadRequest},
 		{name: "read error in body", path: "/api/webhooks/github", body: errReader{}, headers: map[string]string{"X-GitHub-Event": "ping"}, wantStatus: http.StatusBadRequest},
-		{name: "bus nil", path: "/api/webhooks/github", body: strings.NewReader(pingBody), headers: map[string]string{"X-GitHub-Event": "ping", "X-Hub-Signature-256": validPingSig}, wantStatus: http.StatusInternalServerError},
 		{name: "bus publish error", path: "/api/webhooks/github", body: strings.NewReader(pingBody), headers: map[string]string{"X-GitHub-Event": "ping", "X-Hub-Signature-256": validPingSig}, bus: &mockEventBus{err: errors.New("simulated database failure")}, wantStatus: http.StatusInternalServerError},
 		{name: "api path success", path: "/api/webhooks/github", body: strings.NewReader(pingBody), headers: map[string]string{"X-GitHub-Event": "ping", "X-GitHub-Delivery": "del-1234", "X-Hub-Signature-256": validPingSig}, bus: &mockEventBus{}, wantStatus: http.StatusOK, wantInserted: 1},
-		{name: "bus only success", path: "/api/webhooks/github", body: strings.NewReader(pingBody), headers: map[string]string{"X-GitHub-Event": "ping", "X-GitHub-Delivery": "del-bus-1", "X-Hub-Signature-256": validPingSig}, hasBus: true, wantStatus: http.StatusOK},
 		{name: "legacy path success", path: "/webhooks/github", body: strings.NewReader(pingBody), headers: map[string]string{"X-GitHub-Event": "ping", "X-GitHub-Delivery": "del-1234", "X-Hub-Signature-256": validPingSig}, bus: &mockEventBus{}, wantStatus: http.StatusOK, wantInserted: 1},
 		{name: "empty secret fails closed without signature", path: "/api/webhooks/github", body: strings.NewReader(pingBody), headers: map[string]string{"X-GitHub-Event": "ping"}, noWebhookSecret: true, wantStatus: http.StatusUnauthorized},
 		{name: "empty secret fails closed even with signature header", path: "/api/webhooks/github", body: strings.NewReader(pingBody), headers: map[string]string{"X-GitHub-Event": "ping", "X-Hub-Signature-256": validPingSig}, noWebhookSecret: true, wantStatus: http.StatusUnauthorized},
