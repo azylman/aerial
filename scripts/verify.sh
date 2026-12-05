@@ -33,7 +33,7 @@ release_bazel_slot() {
 }
 
 try_bazel_slot() {
-    local root="$1" i="$2" mode="${3:--n}"
+    local root="$1" i="$2" mode="${3--n}"
     { exec 9>"$root/slot-$i.lock"; } 2>/dev/null || return 1
     if flock ${mode:+$mode} 9; then
         printf '%s\n' "$REPO_ROOT" > "$root/slot-$i.last-ws" 2>/dev/null || true
