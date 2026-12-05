@@ -298,35 +298,23 @@ pkg_tar(
     ],
 )
 
-[
-    aerial_go_image(
-        name = "eri-restate-" + variant,
-        base = "@eri_restate_" + variant.replace("-", "_") + "_base",
-        bin_path = "/app/eri-restate",
-        binary = "//services/eri-restate/cmd/eri-restate:eri-restate",
-        exposed_ports = [
-            "4028/tcp",
-            "9080/tcp",
-        ],
-        extra_tars = [
-            ":eri_restate_aux_bins_layer",
-            ":eri_restate_scripts_layer",
-            ":eri_restate_community_skills_layer",
-        ],
-        user = "1000:1000",
-        workdir = "/app",
-    )
-    for variant in [
-        "agy",
-        "claude",
-        "codex",
-        "muse",
-        "agy-rust",
-        "claude-rust",
-        "codex-rust",
-        "muse-rust",
-    ]
-]
+aerial_go_image(
+    name = "eri-restate",
+    base = "@eri_restate_base",
+    bin_path = "/app/eri-restate",
+    binary = "//services/eri-restate/cmd/eri-restate:eri-restate",
+    exposed_ports = [
+        "4028/tcp",
+        "9080/tcp",
+    ],
+    extra_tars = [
+        ":eri_restate_aux_bins_layer",
+        ":eri_restate_scripts_layer",
+        ":eri_restate_community_skills_layer",
+    ],
+    user = "1000:1000",
+    workdir = "/app",
+)
 
 # rrsi-trial (base trial runner image without scenario verifiers)
 pkg_tar(
@@ -337,33 +325,25 @@ pkg_tar(
     mode = "0755",
 )
 
-[
-    [
-        oci_image(
-            name = "rrsi-trial-" + engine,
-            base = ":eri-restate-" + engine,
-            tars = [":rrsi_trial_bins_layer"],
-            user = "1000:1000",
-            workdir = "/workspace",
-        ),
-        oci_load(
-            name = "load_rrsi-trial-" + engine,
-            image = ":rrsi-trial-" + engine,
-            repo_tags = ["ghcr.io/azylman/aerial-rrsi-trial-" + engine + ":local"],
-        ),
-        oci_push(
-            name = "push_rrsi-trial-" + engine,
-            image = ":rrsi-trial-" + engine,
-            repository = "ghcr.io/azylman/aerial-rrsi-trial-" + engine,
-        ),
-    ]
-    for engine in [
-        "agy",
-        "claude",
-        "codex",
-        "muse",
-    ]
-]
+oci_image(
+    name = "rrsi-trial",
+    base = ":eri-restate",
+    tars = [":rrsi_trial_bins_layer"],
+    user = "1000:1000",
+    workdir = "/workspace",
+)
+
+oci_load(
+    name = "load_rrsi-trial",
+    image = ":rrsi-trial",
+    repo_tags = ["ghcr.io/azylman/aerial-rrsi-trial:local"],
+)
+
+oci_push(
+    name = "push_rrsi-trial",
+    image = ":rrsi-trial",
+    repository = "ghcr.io/azylman/aerial-rrsi-trial",
+)
 
 # github-runner
 pkg_tar(
@@ -531,14 +511,7 @@ multirun(
         ":push_docket-mcp",
         ":push_egress-proxy",
         ":push_eri",
-        ":push_eri-restate-agy",
-        ":push_eri-restate-agy-rust",
-        ":push_eri-restate-claude",
-        ":push_eri-restate-claude-rust",
-        ":push_eri-restate-codex",
-        ":push_eri-restate-codex-rust",
-        ":push_eri-restate-muse",
-        ":push_eri-restate-muse-rust",
+        ":push_eri-restate",
         ":push_github-runner",
         ":push_haro",
         ":push_infisical-mcp",
@@ -547,10 +520,7 @@ multirun(
         ":push_prospera",
         ":push_redact-pattern",
         ":push_rrsi-evaluator",
-        ":push_rrsi-trial-agy",
-        ":push_rrsi-trial-claude",
-        ":push_rrsi-trial-codex",
-        ":push_rrsi-trial-muse",
+        ":push_rrsi-trial",
         ":push_synapse",
         ":push_transcripts",
         ":push_vanadis",
@@ -571,14 +541,7 @@ multirun(
         ":load_docket-mcp",
         ":load_egress-proxy",
         ":load_eri",
-        ":load_eri-restate-agy",
-        ":load_eri-restate-agy-rust",
-        ":load_eri-restate-claude",
-        ":load_eri-restate-claude-rust",
-        ":load_eri-restate-codex",
-        ":load_eri-restate-codex-rust",
-        ":load_eri-restate-muse",
-        ":load_eri-restate-muse-rust",
+        ":load_eri-restate",
         ":load_github-runner",
         ":load_haro",
         ":load_infisical-mcp",
@@ -587,10 +550,7 @@ multirun(
         ":load_prospera",
         ":load_redact-pattern",
         ":load_rrsi-evaluator",
-        ":load_rrsi-trial-agy",
-        ":load_rrsi-trial-claude",
-        ":load_rrsi-trial-codex",
-        ":load_rrsi-trial-muse",
+        ":load_rrsi-trial",
         ":load_synapse",
         ":load_transcripts",
         ":load_vanadis",

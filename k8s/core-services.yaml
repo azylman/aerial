@@ -402,7 +402,7 @@ spec:
                 fieldRef:
                   fieldPath: spec.nodeName
             - name: OTEL_RESOURCE_ATTRIBUTES
-              value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_ERI_RESTATE_AGY:=latest}
+              value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_ERI_RESTATE:=latest}
             - name: PORT
               value: "4028"
             - name: HEALTH_PORT
@@ -490,7 +490,7 @@ spec:
                   key: CLOUDFLARE_MCP_TOKEN
                   name: eri-secret
                   optional: true
-          image: ghcr.io/azylman/aerial-eri-restate-agy:${TAG_AERIAL_ERI_RESTATE_AGY:=latest}
+          image: ghcr.io/azylman/aerial-eri-restate:${TAG_AERIAL_ERI_RESTATE:=latest}
           imagePullPolicy: Always
           name: eri-restate
           ports:
@@ -549,6 +549,9 @@ spec:
               readOnly: true
             - mountPath: /config/tracing
               name: tracing-config
+              readOnly: true
+            - mountPath: /opt/harness
+              name: harness
               readOnly: true
       initContainers:
         - args:
@@ -668,7 +671,7 @@ spec:
               else
                 echo "ssh-bootstrap: no ssh config in aerial-config; skipped"
               fi
-          image: ghcr.io/azylman/aerial-eri-restate-agy:${TAG_AERIAL_ERI_RESTATE_AGY:=latest}
+          image: ghcr.io/azylman/aerial-eri-restate:${TAG_AERIAL_ERI_RESTATE:=latest}
           name: ssh-bootstrap
           resources:
             limits:
@@ -788,6 +791,10 @@ spec:
             name: tracing-config
             optional: true
           name: tracing-config
+        - image:
+            pullPolicy: Always
+            reference: ghcr.io/azylman/aerial-harness-agy:latest
+          name: harness
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -4009,11 +4016,8 @@ spec:
           args:
             - --listen=:8080
             - --namespace=aerial
-            - --trial-harness-image=ghcr.io/azylman/aerial-rrsi-trial-agy:${TAG_AERIAL_RRSI_TRIAL_AGY:=latest}
-            - --runner-image-agy=ghcr.io/azylman/aerial-rrsi-trial-agy:${TAG_AERIAL_RRSI_TRIAL_AGY:=latest}
-            - --runner-image-claude=ghcr.io/azylman/aerial-rrsi-trial-claude:${TAG_AERIAL_RRSI_TRIAL_CLAUDE:=latest}
-            - --runner-image-codex=ghcr.io/azylman/aerial-rrsi-trial-codex:${TAG_AERIAL_RRSI_TRIAL_CODEX:=latest}
-            - --runner-image-muse=ghcr.io/azylman/aerial-rrsi-trial-muse:${TAG_AERIAL_RRSI_TRIAL_MUSE:=latest}
+            - --trial-harness-image=ghcr.io/azylman/aerial-rrsi-trial:${TAG_AERIAL_RRSI_TRIAL:=latest}
+            - --harness-image-prefix=ghcr.io/azylman/aerial-harness-
           ports:
             - containerPort: 8080
               name: http

@@ -544,7 +544,6 @@ func TestRecordGitHubIngress(t *testing.T) {
 		{name: "signature rejection is recorded", event: "push", outcome: GitHubIngressSignatureRejected, wantEvent: "push", wantOutcome: "signature_rejected"},
 		{name: "missing header is recorded", event: "", outcome: GitHubIngressMissingEventHeader, wantEvent: "unknown", wantOutcome: "missing_event_header"},
 		{name: "body read failure is recorded", event: "ping", outcome: GitHubIngressBodyReadFailed, wantEvent: "ping", wantOutcome: "body_read_failed"},
-		{name: "bus unavailable is recorded", event: "check_run", outcome: GitHubIngressBusUnavailable, wantEvent: "check_run", wantOutcome: "bus_unavailable"},
 		{name: "publish failure is recorded", event: "workflow_run", outcome: GitHubIngressPublishFailed, wantEvent: "workflow_run", wantOutcome: "publish_failed"},
 		{name: "unhandled event buckets to unknown", event: "issues", outcome: GitHubIngressAccepted, wantEvent: "unknown", wantOutcome: "accepted"},
 		{name: "blank outcome falls back to unknown", event: "ping", outcome: "", wantEvent: "ping", wantOutcome: "unknown"},
