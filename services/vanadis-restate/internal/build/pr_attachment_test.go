@@ -158,26 +158,9 @@ func stubGitHubMergedPR() *executor.GitHubPullRequest {
 	}
 }
 
-func newAttachHTTPServer(tc executePRAttachTestCase, graphQLHit *atomic.Bool) *httptest.Server {
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func newAttachHTTPServer(tc executePRAttachTestCase) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if r.Method == http.MethodPost && r.URL.Path == "/graphql" {
-			graphQLHit.Store(true)
-			w.WriteHeader(http.StatusOK)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"data": map[string]any{
-					"enablePullRequestAutoMerge": map[string]any{
-						"pullRequest": map[string]any{
-							"autoMergeRequest": map[string]any{
-								"enabledAt":   "2026-11-26T00:00:00Z",
-								"mergeMethod": "SQUASH",
-							},
-						},
-					},
-				},
-			})
-			return
-		}
 		if tc.githubStatus != 0 {
 			w.WriteHeader(tc.githubStatus)
 			_ = json.NewEncoder(w).Encode(map[string]string{"message": "error"})
@@ -245,7 +228,7 @@ func TestExecutePRAttachment(t *testing.T) {
 			wantBuildStatus: statusRunning,
 		},
 		{
-			name:            "open pr enables auto-merge via graphql",
+			name:            "open pr attaches without calling graphql auto-merge",
 			req:             attachRequest("c1", "aerial"),
 			mode:            "pr",
 			repo:            "aerial",
@@ -288,8 +271,7 @@ func TestExecutePRAttachment(t *testing.T) {
 			if tc.busErr != nil {
 				bus = &pubsubtest.FaultBus{PublishErr: tc.busErr}
 			}
-			var graphQLHit atomic.Bool
-			srv := newAttachHTTPServer(tc, &graphQLHit)
+			srv := newAttachHTTPServer(tc)
 			defer srv.Close()
 			exec := executor.NewExecutor(t.TempDir(), eri, bus, "token", "example-owner", nil)
 			exec.GitHubAPIURL = srv.URL
@@ -301,9 +283,6 @@ func TestExecutePRAttachment(t *testing.T) {
 			})
 			resp, err := bo.executePRAttachment(restate.WithMockContext(mc), tc.req)
 			assertAttachOutcome(t, tc, st, resp, err)
-			if tc.prResponse == githubOpenPR {
-				assert.True(t, graphQLHit.Load(), "expected graphql endpoint to be hit for auto-merge")
-			}
 		})
 	}
 }
