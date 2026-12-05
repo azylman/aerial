@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/samber/oops"
@@ -182,10 +183,10 @@ func (r StageRequest) Validate() error {
 		return err
 	}
 	title := strings.TrimSpace(r.Title)
-	if title == "" || len(title) > MaxTitleLen {
+	if title == "" || utf8.RuneCountInString(title) > MaxTitleLen {
 		return oops.In(errDomain).Errorf("title must be between 1 and %d characters", MaxTitleLen)
 	}
-	if len(r.Summary) > MaxSummaryLen {
+	if utf8.RuneCountInString(r.Summary) > MaxSummaryLen {
 		return oops.In(errDomain).Errorf("summary must be at most %d characters", MaxSummaryLen)
 	}
 	if r.TTLSeconds < 0 || r.TTLSeconds > MaxTTLSeconds {
@@ -218,7 +219,7 @@ func validateOption(opt ApprovalOption, seenIDs map[string]struct{}) error {
 	seenIDs[opt.ID] = struct{}{}
 
 	label := strings.TrimSpace(opt.Label)
-	if label == "" || len(label) > MaxLabelLen {
+	if label == "" || utf8.RuneCountInString(label) > MaxLabelLen {
 		return oops.In(errDomain).Errorf("label must be between 1 and %d characters", MaxLabelLen)
 	}
 	style := opt.Style

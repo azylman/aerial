@@ -76,6 +76,10 @@ func buildEmbed(a Approval) *discordgo.MessageEmbed {
 		sections = append(sections, line)
 	}
 
+	if errMsg := strings.TrimSpace(delivery.RedactOutbound(a.ErrorMessage)); errMsg != "" {
+		sections = append(sections, "**Error:** "+errMsg)
+	}
+
 	if len(a.Results) > 0 {
 		lines := make([]string, 0, len(a.Results))
 		for _, res := range a.Results {
@@ -94,10 +98,6 @@ func buildEmbed(a Approval) *discordgo.MessageEmbed {
 			lines = append(lines, line)
 		}
 		sections = append(sections, strings.Join(lines, "\n"))
-	}
-
-	if errMsg := strings.TrimSpace(delivery.RedactOutbound(a.ErrorMessage)); errMsg != "" {
-		sections = append(sections, "**Error:** "+errMsg)
 	}
 
 	desc := truncate(strings.Join(sections, "\n\n"), maxEmbedDescriptionLen)
@@ -192,11 +192,12 @@ func statusLabel(status string) string {
 }
 
 func truncate(s string, maxLen int) string {
-	if len(s) <= maxLen {
+	runes := []rune(s)
+	if len(runes) <= maxLen {
 		return s
 	}
 	if maxLen <= 1 {
-		return s[:maxLen]
+		return string(runes[:maxLen])
 	}
-	return s[:maxLen-1] + "…"
+	return string(runes[:maxLen-1]) + "…"
 }

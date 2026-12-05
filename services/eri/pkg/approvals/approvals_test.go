@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bwmarrin/discordgo"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -20,19 +22,12 @@ func TestMain(m *testing.M) {
 	os.Exit(pgtest.Main(m))
 }
 
-func newTestStoreWithDB(t *testing.T) (*SQLStore, *sql.DB) {
+func newTestStore(t *testing.T) *SQLStore {
 	t.Helper()
 	db, err := sql.Open("pgx", pgtest.NewDSN(t))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, db.Close()) })
-	return NewSQLStore(db), db
-}
-
-func newTestStore(t *testing.T) *SQLStore {
-	t.Helper()
-	store, db := newTestStoreWithDB(t)
-	require.NotNil(t, db)
-	return store
+	return NewSQLStore(db)
 }
 
 func validStageRequest() StageRequest {
@@ -96,6 +91,7 @@ func TestStageRequest_Validate_Fields(t *testing.T) {
 		wantErr string
 	}{
 		{name: "valid request", req: validStageRequest()},
+		{name: "valid multibyte title within rune limit", req: stageReqWith("", "-", strings.Repeat("漢", 70), "-", -999, nil)},
 		{name: "valid explicit id", req: stageReqWith("appr-123_abc", "-", "-", "-", -999, nil)},
 		{name: "invalid explicit id with slash", req: stageReqWith("appr/123", "-", "-", "-", -999, nil), wantErr: "invalid approval_id"},
 		{name: "invalid channel_id empty", req: stageReqWith("", "", "-", "-", -999, nil), wantErr: "invalid channel_id"},
@@ -147,6 +143,7 @@ func TestStageRequest_Validate_OptionsAndActions(t *testing.T) {
 		{name: "option label too long", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: strings.Repeat("b", MaxLabelLen+1)}}), wantErr: "label must be between"},
 		{name: "invalid option style", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", Style: "rainbow"}}), wantErr: "invalid style"},
 		{name: "empty style defaults valid", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", Style: ""}})},
+		{name: "valid multibyte label within rune limit", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: strings.Repeat("漢", 30)}})},
 		{name: "too many actions", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", Actions: tooManyActions}}), wantErr: "actions must contain at most"},
 		{name: "missing action server", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", Actions: []ApprovalAction{{Server: "", Tool: "t"}}}}), wantErr: "action server is required"},
 		{name: "missing action tool", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", Actions: []ApprovalAction{{Server: "s", Tool: ""}}}}), wantErr: "action tool is required"},
@@ -472,15 +469,77 @@ func TestSQLStore_CancelExpireAndList(t *testing.T) {
 	assert.Len(t, all, 2)
 }
 
+func TestRenderCard_MultibyteTruncationAndErrorPriority(t *testing.T) {
+	t.Parallel()
+
+	longResults := make([]ActionResult, 10)
+	for i := range longResults {
+		longResults[i] = ActionResult{
+			Server: "ha",
+			Tool:   "step_" + strconv.Itoa(i),
+			OK:     true,
+			Output: strings.Repeat("🔥漢", 150),
+		}
+	}
+
+	send := RenderCard(Approval{
+		ID:           "appr-utf8-1",
+		Status:       StatusFailed,
+		Title:        strings.Repeat("漢", MaxTitleLen+100),
+		Summary:      strings.Repeat("あ", MaxSummaryLen),
+		ErrorMessage: "overall execution failed",
+		Results:      longResults,
+		Options:      []ApprovalOption{{ID: "ok", Label: strings.Repeat("🎉", MaxLabelLen+10)}},
+	})
+	require.Len(t, send.Embeds, 1)
+	embed := send.Embeds[0]
+	assert.True(t, utf8.ValidString(embed.Title))
+	assert.LessOrEqual(t, utf8.RuneCountInString(embed.Title), maxEmbedTitleLen)
+	assert.True(t, utf8.ValidString(embed.Description))
+	assert.LessOrEqual(t, utf8.RuneCountInString(embed.Description), maxEmbedDescriptionLen)
+	assert.Contains(t, embed.Description, "**Error:** overall execution failed")
+
+	row, ok := send.Components[0].(discordgo.ActionsRow)
+	require.True(t, ok)
+	btn, ok := row.Components[0].(discordgo.Button)
+	require.True(t, ok)
+	assert.True(t, utf8.ValidString(btn.Label))
+	assert.LessOrEqual(t, utf8.RuneCountInString(btn.Label), MaxLabelLen)
+}
+
+func TestSQLStore_ListLimitClamp(t *testing.T) {
+	t.Parallel()
+	store := newTestStore(t)
+	ctx := context.Background()
+
+	opts := validStageRequest().Options
+	for i := range maxLimit + 2 {
+		_, err := store.UpsertStaged(ctx, Approval{
+			ID:        "appr-clamp-" + strconv.Itoa(i),
+			Agent:     "clamp",
+			ChannelID: "ch-clamp",
+			Title:     "Clamp test",
+			Options:   opts,
+		})
+		require.NoError(t, err)
+	}
+
+	got, err := store.List(ctx, ListFilter{Agent: "clamp", Limit: maxLimit + 50})
+	require.NoError(t, err)
+	assert.Len(t, got, maxLimit)
+}
+
 func TestSQLStore_ClosedPoolErrors(t *testing.T) {
 	t.Parallel()
-	store, db := newTestStoreWithDB(t)
+	db, err := sql.Open("pgx", pgtest.NewDSN(t))
+	require.NoError(t, err)
+	store := NewSQLStore(db)
 	require.NoError(t, db.Close())
 
 	ctx := context.Background()
 	now := time.Now().UTC()
 
-	_, err := store.UpsertStaged(ctx, Approval{ID: "x", ChannelID: "ch", Title: "t"})
+	_, err = store.UpsertStaged(ctx, Approval{ID: "x", ChannelID: "ch", Title: "t"})
 	assert.Error(t, err)
 	_, err = store.RecordMessageID(ctx, "x", "m", 1)
 	assert.Error(t, err)
