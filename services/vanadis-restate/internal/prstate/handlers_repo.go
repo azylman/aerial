@@ -557,7 +557,7 @@ func (h *RepoHandlers) runAutoUpdate(ctx context.Context, st *RepoState, ev Repo
 
 func (h *RepoHandlers) scheduleFallbackIfNeeded(ctx context.Context, st *RepoState, ev RepoEvent, prs []GitHubPR, activePR GitHubPR, hasActive bool, updates []BranchUpdate) {
 	if hasActive {
-		if prwire.IsGateAggregatorCheck(ev.CheckName) {
+		if prwire.IsGateAggregatorCheck(ev.CheckName) || prwire.IsRoboRevCheck(ev.CheckName) {
 			h.maybeScheduleAutoMergeFallback(ctx, st, activePR)
 		}
 		return
@@ -615,20 +615,37 @@ func (h *RepoHandlers) maybeScheduleAutoMergeFallback(ctx context.Context, st *R
 	}
 }
 
-func isAutoMergeFallbackReady(pr GitHubPR, headSHA string) bool {
+var errAutoMergeFallbackPending = &GitHubError{Message: "prstate: auto-merge fallback waiting for checks or mergeability"}
+
+type fallbackPRStatus uint8
+
+const (
+	fallbackPRReady fallbackPRStatus = iota
+	fallbackPRPending
+	fallbackPRFinalSkip
+)
+
+func classifyAutoMergeFallbackPR(pr GitHubPR, headSHA string) fallbackPRStatus {
 	if pr.Merged || pr.Draft || pr.AutoMerge == nil {
-		return false
+		return fallbackPRFinalSkip
 	}
 	if !strings.EqualFold(strings.TrimSpace(pr.State), "open") {
-		return false
+		return fallbackPRFinalSkip
 	}
 	if !strings.EqualFold(strings.TrimSpace(pr.Head.SHA), headSHA) {
-		return false
+		return fallbackPRFinalSkip
 	}
 	if pr.Mergeable != nil && !*pr.Mergeable {
-		return false
+		return fallbackPRFinalSkip
 	}
-	return strings.EqualFold(strings.TrimSpace(pr.MergeableState), "clean")
+	switch strings.ToLower(strings.TrimSpace(pr.MergeableState)) {
+	case "clean":
+		return fallbackPRReady
+	case "", "unknown", "blocked":
+		return fallbackPRPending
+	default:
+		return fallbackPRFinalSkip
+	}
 }
 
 // HandleAutoMergeFallback merges a clean, auto-merge-enabled active PR fenced
@@ -669,10 +686,19 @@ func (h *RepoHandlers) HandleAutoMergeFallback(ctx context.Context, repo string,
 		h.store.SaveRepo(st)
 		return out, nil
 	}
-	if !isAutoMergeFallbackReady(pr, headSHA) || h.github.HeadCheckStatus(ctx, repo, headSHA) != HeadCheckClear {
+	switch classifyAutoMergeFallbackPR(pr, headSHA) {
+	case fallbackPRReady:
+	case fallbackPRFinalSkip:
 		out.Skipped = true
 		st.MarkRepoEffect(out.Key)
 		h.store.SaveRepo(st)
+		return out, nil
+	case fallbackPRPending:
+		out.Retry, out.Err = true, errAutoMergeFallbackPending
+		return out, nil
+	}
+	if h.github.HeadCheckStatus(ctx, repo, headSHA) != HeadCheckClear {
+		out.Retry, out.Err = true, errAutoMergeFallbackPending
 		return out, nil
 	}
 	_, gerr = h.github.MergePullRequest(ctx, repo, req.PRNumber, headSHA, pr.AutoMerge.MergeMethod)

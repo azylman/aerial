@@ -803,6 +803,13 @@ func TestRepoHandlersAutoMergeFallbackScheduling(t *testing.T) {
 			wantCalls:  []selfCall{{kind: "auto_merge_fallback", repo: "azylman/aerial", prNumber: 1, sha: "h1", delay: DefaultAutoMergeFallbackDelay}},
 		},
 		{
+			name:       "roborev check pass on active updated pr schedules fallback",
+			updatedPRs: []int{1},
+			ev:         RepoEvent{Repo: "azylman/aerial", PRNumber: 1, HeadSHA: "h1", CheckName: "RoboRev Code Review", AutoUpdate: policy},
+			gh:         &fakeGitHub{prs: []GitHubPR{openGitHubPR(1, "bot", "h1")}},
+			wantCalls:  []selfCall{{kind: "auto_merge_fallback", repo: "azylman/aerial", prNumber: 1, sha: "h1", delay: DefaultAutoMergeFallbackDelay}},
+		},
+		{
 			name:       "non-gate check on active updated pr does not schedule fallback",
 			updatedPRs: []int{1},
 			ev:         RepoEvent{Repo: "azylman/aerial", PRNumber: 1, HeadSHA: "h1", CheckName: "go-test", AutoUpdate: policy},
@@ -918,9 +925,19 @@ func TestRepoHandlersHandleAutoMergeFallback(t *testing.T) {
 			wantSkipped: true, wantMarked: true,
 		},
 		{
-			name: "skips when head checks are blocked", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			name: "retries without marking when mergeable state is unknown", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			updated: true, gh: &fakeGitHub{mergeability: fetchResult{pr: func() GitHubPR { p := cleanPR(); p.MergeableState = "unknown"; return p }()}},
+			wantRetry: true,
+		},
+		{
+			name: "retries without marking when mergeable state is blocked", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			updated: true, gh: &fakeGitHub{mergeability: fetchResult{pr: func() GitHubPR { p := cleanPR(); p.MergeableState = "blocked"; return p }()}},
+			wantRetry: true,
+		},
+		{
+			name: "retries without marking when head checks are blocked", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
 			updated: true, gh: &fakeGitHub{mergeability: fetchResult{pr: cleanPR()}, blocked: map[string]bool{"h7": true}},
-			wantSkipped: true, wantMarked: true,
+			wantRetry: true,
 		},
 		{
 			name: "retries on transient fetch error without marking", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},

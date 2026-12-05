@@ -442,20 +442,23 @@ func TestRepoObjectService_HandleAutoMergeFallback(t *testing.T) {
 		return st
 	}
 	tests := []struct {
-		name      string
-		req       AutoMergeFallbackRequest
-		seed      *RepoState
-		gh        *fakeGitHub
-		wantErr   bool
-		wantSet   bool
-		wantSends []sentCall
+		name         string
+		req          AutoMergeFallbackRequest
+		seed         *RepoState
+		gh           *fakeGitHub
+		wantErr      bool
+		wantTerminal bool
+		wantSet      bool
+		wantCalls    []string
+		wantSends    []sentCall
 	}{
 		{
-			name:    "executes clean fallback merge",
-			req:     AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
-			seed:    activeState(),
-			gh:      &fakeGitHub{mergeability: fetchResult{pr: cleanPR}, merge: mergeResult{outcome: MergePRMerged}},
-			wantSet: true,
+			name:      "executes clean fallback merge",
+			req:       AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			seed:      activeState(),
+			gh:        &fakeGitHub{mergeability: fetchResult{pr: cleanPR}, merge: mergeResult{outcome: MergePRMerged}},
+			wantSet:   true,
+			wantCalls: []string{"mergeability 7", "checks h7", "merge 7 h7 squash"},
 		},
 		{
 			name: "retryable error schedules delayed retry",
@@ -474,11 +477,12 @@ func TestRepoObjectService_HandleAutoMergeFallback(t *testing.T) {
 			gh:   &fakeGitHub{mergeability: fetchResult{err: errGHServer}},
 		},
 		{
-			name:    "invalid request fails terminally",
-			req:     AutoMergeFallbackRequest{PRNumber: 0, HeadSHA: "h7"},
-			seed:    activeState(),
-			gh:      &fakeGitHub{},
-			wantErr: true,
+			name:         "invalid request fails terminally",
+			req:          AutoMergeFallbackRequest{PRNumber: 0, HeadSHA: "h7"},
+			seed:         activeState(),
+			gh:           &fakeGitHub{},
+			wantErr:      true,
+			wantTerminal: true,
 		},
 	}
 	for _, tc := range tests {
@@ -490,8 +494,14 @@ func TestRepoObjectService_HandleAutoMergeFallback(t *testing.T) {
 			svc := NewRepoObjectService().WithGitHub(tc.gh)
 			err := svc.HandleAutoMergeFallback(restate.WithMockContext(mc), tc.req)
 			require.Equal(t, tc.wantErr, err != nil)
+			if tc.wantTerminal {
+				require.True(t, restate.IsTerminalError(err))
+			}
 			require.Equal(t, tc.wantSet, rec.setCalled)
 			require.Equal(t, tc.wantSends, rec.sends.snapshot())
+			if tc.wantCalls != nil {
+				require.Equal(t, tc.wantCalls, tc.gh.Calls())
+			}
 		})
 	}
 }
