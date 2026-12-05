@@ -369,6 +369,8 @@ type faultyJetStream struct {
 
 	racer     *jetstream.ConsumerConfig
 	deleteErr error
+	subject   string
+	foreign   chan<- struct{}
 }
 
 func (f faultyJetStream) Stream(ctx context.Context, name string) (jetstream.Stream, error) {
@@ -376,16 +378,32 @@ func (f faultyJetStream) Stream(ctx context.Context, name string) (jetstream.Str
 	if err != nil {
 		return nil, err
 	}
-	return &faultyStream{Stream: s, racer: f.racer, deleteErr: f.deleteErr}, nil
+	return &faultyStream{Stream: s, racer: f.racer, deleteErr: f.deleteErr, subject: f.subject, foreign: f.foreign}, nil
 }
 
 // faultyStream creates racer just before the first CreateConsumer, as a pod
 // winning the creation race would, and fails DeleteConsumer with deleteErr.
+// With foreign set, every Consumer lookup that finds a push consumer or a
+// consumer filtering anything but subject sends on foreign without blocking,
+// so tests can wait for recovery to have probed a foreign consumer.
 type faultyStream struct {
 	jetstream.Stream
 
 	racer     *jetstream.ConsumerConfig
 	deleteErr error
+	subject   string
+	foreign   chan<- struct{}
+}
+
+func (f *faultyStream) Consumer(ctx context.Context, name string) (jetstream.Consumer, error) {
+	cons, err := f.Stream.Consumer(ctx, name)
+	if f.foreign != nil && (errors.Is(err, jetstream.ErrNotPullConsumer) || (err == nil && cons.CachedInfo().Config.FilterSubject != f.subject)) {
+		select {
+		case f.foreign <- struct{}{}:
+		default:
+		}
+	}
+	return cons, err
 }
 
 func (f *faultyStream) CreateConsumer(ctx context.Context, cfg jetstream.ConsumerConfig) (jetstream.Consumer, error) {
@@ -564,11 +582,11 @@ func TestJetStreamBus_RecoverConsumerDeletedWhileHandlerBusy(t *testing.T) {
 	assert.Equal(t, uint64(2), info.Config.OptStartSeq, "recreated consumer start")
 }
 
-// replaceWithPushConsumer deletes the durable cfg names on AERIAL_EVENTS and
-// adds cfg as a push consumer in its place, the way a reverted pod would.
-// Subscription recovery may recreate the pull consumer between the delete and
-// the add on a loaded machine, so the swap is retried a few times.
-func replaceWithPushConsumer(t *testing.T, bus *JetStreamBus, cfg *nats.ConsumerConfig) *nats.ConsumerInfo {
+// replaceConsumer deletes the durable cfg names on AERIAL_EVENTS and adds cfg
+// in its place, the way a reverted pod would. Subscription recovery may
+// recreate the pull consumer between the delete and the add on a loaded
+// machine, so the swap is retried a few times.
+func replaceConsumer(t *testing.T, bus *JetStreamBus, cfg *nats.ConsumerConfig) *nats.ConsumerInfo {
 	t.Helper()
 	var lastErr error
 	for range 5 {
@@ -581,35 +599,81 @@ func replaceWithPushConsumer(t *testing.T, bus *JetStreamBus, cfg *nats.Consumer
 		}
 		lastErr = err
 	}
-	require.NoError(t, lastErr, "add push consumer")
+	require.NoError(t, lastErr, "add foreign consumer")
 	return nil
 }
 
-func TestJetStreamBus_RecoverLeavesPushConsumerAlone(t *testing.T) {
+// watchForeignProbes makes bus report, on the returned channel, every
+// consumer lookup that finds a foreign consumer for subject. Call it before
+// subscribing so the subscription's stream handle carries the hook.
+func watchForeignProbes(bus *JetStreamBus, subject string) <-chan struct{} {
+	ch := make(chan struct{}, 64)
+	bus.jet = faultyJetStream{JetStream: bus.jet, subject: subject, foreign: ch}
+	return ch
+}
+
+// awaitProbes blocks until n foreign-consumer probes arrived on ch. Waiting
+// for two guarantees recovery fully handled the first one.
+func awaitProbes(t *testing.T, ch <-chan struct{}, n int) {
+	t.Helper()
+	deadline := time.NewTimer(brokerDeadline)
+	defer deadline.Stop()
+	for i := range n {
+		select {
+		case <-ch:
+		case <-deadline.C:
+			require.FailNow(t, "too few recovery probes", "saw %d foreign-consumer probes, want %d", i, n)
+		}
+	}
+}
+
+func TestJetStreamBus_RecoverLeavesForeignConsumerAlone(t *testing.T) {
 	t.Parallel()
-	const subj, durable = "aerial.events.recover.push", "recover-push"
-	bus := newServerBus(t)
-	handler, handled := recordingHandler("", nil)
-	subscribe(t, bus, subj, durable, handler)
-	publishAll(t, bus, subj, "m1")
-	receive(t, handled, 1)
-	awaitConsumer(t, bus, StreamAerialEvents, durable, func(ci *nats.ConsumerInfo) bool { return ci.AckFloor.Stream == 1 && ci.NumWaiting == 1 })
+	const subj, durable = "aerial.events.recover.foreign", "recover-foreign"
+	tests := []struct {
+		name    string
+		foreign nats.ConsumerConfig
+	}{
+		{
+			name: "push consumer",
+			foreign: nats.ConsumerConfig{
+				Durable: durable, FilterSubject: subj, AckPolicy: nats.AckExplicitPolicy,
+				DeliverSubject: "_DELIVER.AERIAL_EVENTS.recover-foreign", DeliverGroup: durable,
+			},
+		},
+		{
+			name:    "pull consumer with another filter",
+			foreign: nats.ConsumerConfig{Durable: durable, FilterSubject: "aerial.events.recover.other", AckPolicy: nats.AckExplicitPolicy},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			bus := newServerBus(t)
+			probes := watchForeignProbes(bus, subj)
+			handler, handled := recordingHandler("", nil)
+			subscribe(t, bus, subj, durable, handler)
+			publishAll(t, bus, subj, "m1")
+			receive(t, handled, 1)
+			awaitConsumer(t, bus, StreamAerialEvents, durable, func(ci *nats.ConsumerInfo) bool { return ci.AckFloor.Stream == 1 && ci.NumWaiting == 1 })
 
-	// A reverted pod replaces the durable with its push consumer.
-	push := replaceWithPushConsumer(t, bus, &nats.ConsumerConfig{
-		Durable: durable, FilterSubject: subj, AckPolicy: nats.AckExplicitPolicy,
-		DeliverSubject: "_DELIVER.AERIAL_EVENTS.recover-push", DeliverGroup: durable,
-	})
-	info, err := bus.js.ConsumerInfo(StreamAerialEvents, durable)
-	require.NoError(t, err, "push consumer after recovery probe")
-	require.NotEmpty(t, info.Config.DeliverSubject, "push consumer after recovery probe, want the untouched push consumer")
-	require.True(t, info.Created.Equal(push.Created), "push consumer after recovery probe = %+v; want the untouched push consumer", info)
+			cfg := tc.foreign
+			added := replaceConsumer(t, bus, &cfg)
+			awaitProbes(t, probes, 2)
+			info, err := bus.js.ConsumerInfo(StreamAerialEvents, durable)
+			require.NoError(t, err, "foreign consumer after recovery probes")
+			assert.Equal(t,
+				[]any{tc.foreign.DeliverSubject, tc.foreign.FilterSubject, true},
+				[]any{info.Config.DeliverSubject, info.Config.FilterSubject, info.Created.Equal(added.Created)},
+				"foreign consumer after recovery probes (deliver subject, filter, same consumer)")
 
-	// Once the push consumer goes away the subscription converges back.
-	require.NoError(t, bus.js.DeleteConsumer(StreamAerialEvents, durable), "delete push consumer")
-	publishAll(t, bus, subj, "m2")
-	assert.Equal(t, handledMsg{"m2", 1}, receive(t, handled, 1)[0], "after convergence")
-	assertNoMore(t, handled)
+			// Once the foreign consumer goes away the subscription converges back.
+			require.NoError(t, bus.js.DeleteConsumer(StreamAerialEvents, durable), "delete foreign consumer")
+			publishAll(t, bus, subj, "m2")
+			assert.Equal(t, handledMsg{"m2", 1}, receive(t, handled, 1)[0], "after convergence")
+			assertNoMore(t, handled)
+		})
+	}
 }
 
 func TestJetStreamBus_SettlementAgainstServer(t *testing.T) {
@@ -731,12 +795,14 @@ func TestJetStreamBus_UnsubscribeStopsBlockedRecovery(t *testing.T) {
 	t.Parallel()
 	const subj, durable = "aerial.events.recover.stop", "recover-stop"
 	bus := newServerBus(t)
+	probes := watchForeignProbes(bus, subj)
 	sub, subErr := bus.Subscribe(t.Context(), subj, durable, func(context.Context, Message) error { return nil })
 	require.NoError(t, subErr, "Subscribe")
 	awaitConsumer(t, bus, StreamAerialEvents, durable, func(ci *nats.ConsumerInfo) bool { return ci.NumWaiting == 1 })
-	replaceWithPushConsumer(t, bus, &nats.ConsumerConfig{
+	replaceConsumer(t, bus, &nats.ConsumerConfig{
 		Durable: durable, FilterSubject: subj, AckPolicy: nats.AckExplicitPolicy, DeliverSubject: "_DELIVER.AERIAL_EVENTS.recover-stop",
 	})
+	awaitProbes(t, probes, 2)
 
 	require.NoError(t, sub.Unsubscribe(), "Unsubscribe")
 	require.NoError(t, sub.Unsubscribe(), "second Unsubscribe")
