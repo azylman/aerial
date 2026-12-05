@@ -147,6 +147,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /twilio/voicemail", s.handleTwilioVoicemail)
 	mux.HandleFunc("POST /api/webhooks/twilio/sms", s.handleTwilioSMS)
 	mux.HandleFunc("POST /twilio/sms", s.handleTwilioSMS)
+	mux.HandleFunc("POST /api/webhooks/twilio/sms/status", s.handleTwilioSMSStatus)
+	mux.HandleFunc("POST /twilio/sms/status", s.handleTwilioSMSStatus)
 
 	// One server span per request for every route; /mcp is not wrapped again.
 	return tracing.Middleware("prospera", mux)

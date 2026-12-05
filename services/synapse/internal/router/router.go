@@ -242,12 +242,6 @@ func (s *RouterServer) isKnownBot(botID string) bool {
 	if cfg == nil {
 		return false
 	}
-	if cfg.BotID == "" && len(cfg.Bots) == 0 {
-		return true
-	}
-	if cfg.BotID != "" && strings.EqualFold(strings.TrimSpace(cfg.BotID), botID) {
-		return true
-	}
 	for b := range cfg.Bots {
 		if strings.EqualFold(b, botID) {
 			return true
@@ -299,7 +293,7 @@ func (s *RouterServer) ProcessDiscordInteraction(ctx context.Context, args Disco
 }
 
 // startDiscordGateway delegates gateway startup to the internal discord subpackage.
-func startDiscordGateway(ctx context.Context, server *RouterServer, _ ...string) (func(), error) {
+func startDiscordGateway(ctx context.Context, server *RouterServer) (func(), error) {
 	return discord.StartDiscordGateway(ctx, server)
 }
 
@@ -682,7 +676,7 @@ func RunServer(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config], o
 	})))
 	dispatcher := NewDefaultOutboundDispatcher(cfg.BrainURL, nil)
 	dispatcher.SetConfigSource(cfgSrc)
-	dispatcher.SetKubeConfig(cfg.KubeAPIServer, cfg.KubeToken)
+	dispatcher.SetKubeConfig(cfg.KubeAPIServer, "")
 	server.SetDispatcher(dispatcher)
 
 	stopJetStream, err := initSynapseJetStream(ctx, server, cfg.NATSURL)
@@ -695,7 +689,7 @@ func RunServer(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config], o
 	defer stopWatcher()
 
 	// Initialize and launch Discord Gateway consumer
-	stopDiscord, err := startDiscordGateway(ctx, server, cfg.DiscordToken)
+	stopDiscord, err := startDiscordGateway(ctx, server)
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "start discord gateway")
 	}

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"log"
 	"os"
 	"strings"
@@ -56,10 +57,21 @@ func LoadConfig(configPath string) Config {
 	return Config{
 		Port:              strutil.FirstNonEmpty(os.Getenv("PORT"), fileCfg.Port, "4027"),
 		NATSURL:           strutil.FirstNonEmpty(os.Getenv("NATS_URL"), fileCfg.NATSURL),
-		RestateIngressURL: strings.TrimRight(strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("RESTATE_INGRESS_URL"), fileCfg.RestateIngressURL, "http://restate.restate.svc.cluster.local:8080")), "/"),
+		RestateIngressURL: strings.TrimRight(strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("RESTATE_INGRESS_URL"), fileCfg.RestateIngressURL)), "/"),
 		ConfigPath:        strings.TrimSpace(configPath),
 		AgentName:         strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("AGENT_NAME"), fileCfg.AgentName, "aerial")),
 	}
+}
+
+// ErrRestateIngressURLRequired reports a config with no Restate ingress URL.
+var ErrRestateIngressURLRequired = errors.New("restate ingress URL is required: set RESTATE_INGRESS_URL or restate_ingress_url")
+
+// Validate reports missing required settings so startup fails with a clear error.
+func (c Config) Validate() error {
+	if c.RestateIngressURL == "" {
+		return ErrRestateIngressURLRequired
+	}
+	return nil
 }
 
 // LoadConfigFromEnv initializes configuration from environment variables with optional CONFIG_PATH fallback.
