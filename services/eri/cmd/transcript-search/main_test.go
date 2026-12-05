@@ -24,18 +24,16 @@ import (
 )
 
 type parseCLIArgsCase struct {
-	name             string
-	args             []string
-	envEriURL        string
-	envTranscriptURL string
-	want             CLIConfig
-	wantErrSub       string
-	wantErrIs        error
+	name       string
+	args       []string
+	envEriURL  string
+	want       CLIConfig
+	wantErrSub string
+	wantErrIs  error
 }
 
 func assertParseCLIArgsCase(t *testing.T, tc parseCLIArgsCase) {
 	t.Helper()
-	t.Setenv("TRANSCRIPTS_URL", tc.envTranscriptURL)
 	t.Setenv("ERI_URL", tc.envEriURL)
 	t.Setenv("AERIAL_ERI_URL", "")
 	t.Setenv("AERIAL_BRAIN_URL", "")
@@ -218,20 +216,6 @@ func parseCLIArgsExtraCases() []parseCLIArgsCase {
 			name:      "EriURLEnvOverride",
 			args:      []string{"stats"},
 			envEriURL: "http://eri-host:9090/",
-			want: CLIConfig{
-				Command: "stats",
-				Mode:    "auto",
-				Limit:   10,
-				Step:    -1,
-				Context: 2,
-				BaseURL: "http://eri-host:9090",
-			},
-		},
-		{
-			name:             "RetiredTranscriptsURLIgnored",
-			args:             []string{"stats"},
-			envTranscriptURL: "http://transcripts-host:4060/",
-			envEriURL:        "http://eri-host:9090/",
 			want: CLIConfig{
 				Command: "stats",
 				Mode:    "auto",

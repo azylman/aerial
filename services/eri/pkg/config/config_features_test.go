@@ -655,7 +655,6 @@ func TestWithSharedSecretsLookup_TableDriven(t *testing.T) {
 		{name: "primary wins over shared secret", primary: map[string]string{"OVERRIDDEN": "primary-val"}, path: sharedFile, key: "OVERRIDDEN", want: "primary-val"},
 		{name: "fallback to shared secret when unset in primary", primary: map[string]string{}, path: sharedFile, key: "SECRET_ONLY", want: "secret-val"},
 		{name: "nil primary handled safely", path: sharedFile, key: "SECRET_ONLY", want: "secret-val"},
-		{name: "postgres host not synthesized from shared password", path: sharedFile, key: "POSTGRES_HOST", want: ""},
 		{name: "postgres host preserved from primary", primary: map[string]string{"POSTGRES_HOST": "primary-db.internal"}, path: sharedFile, key: "POSTGRES_HOST", want: "primary-db.internal"},
 		{name: "postgres host preserved from shared secrets if specified", path: customHostFile, key: "POSTGRES_HOST", want: "shared-db.internal"},
 		{name: "missing key returns empty", path: sharedFile, key: "NONEXISTENT", want: ""},

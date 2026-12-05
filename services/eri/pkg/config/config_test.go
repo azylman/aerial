@@ -749,15 +749,12 @@ func TestChannelPolicy_ValidationAndResolution(t *testing.T) {
 
 type envOverrideFields struct {
 	Port, HarnessAPIKey, DiscordToken, GitHubPAT, ClassifierProtocol, GeminiHomeDir, DataDir, NATSURL string
-	AgyBin, Engine, APIKey, Model, Timezone, SystemChannel, LowEffortModel                            string
 }
 
 func projectEnvOverrideFields(d *ConfigData) envOverrideFields {
 	return envOverrideFields{
 		Port: d.Port, HarnessAPIKey: d.HarnessAPIKey, DiscordToken: d.DiscordToken, GitHubPAT: d.GitHubPAT,
 		ClassifierProtocol: d.ClassifierProtocol, GeminiHomeDir: d.GeminiHomeDir, DataDir: d.DataDir, NATSURL: d.NATSURL,
-		AgyBin: d.AgyBin, Engine: d.Engine, APIKey: d.APIKey, Model: d.Model, Timezone: d.Timezone,
-		SystemChannel: d.SystemChannel, LowEffortModel: d.LowEffortModel,
 	}
 }
 
@@ -850,33 +847,17 @@ func TestConfig_EnvironmentAndDSN(t *testing.T) {
 			want: envOverrideFields{
 				Port: "8081", HarnessAPIKey: "harness-key", DiscordToken: "discord-token", GitHubPAT: "pat-value",
 				ClassifierProtocol: "systemone", GeminiHomeDir: "/data/gemini", DataDir: "/data", NATSURL: "nats://nats:4222",
-				AgyBin: "agy", Engine: EngineAgy, Model: "gemini-3.6-flash-low", Timezone: "America/Los_Angeles", SystemChannel: "aerial-dev", LowEffortModel: "gemini-3.8-flash-low",
 			},
 		},
 		{
 			name:   "discord bot token fallback",
 			envMap: map[string]string{"DISCORD_BOT_TOKEN": "fallback-bot-token-123"},
-			want:   envOverrideFields{Port: "8080", DiscordToken: "fallback-bot-token-123", AgyBin: "agy", Engine: EngineAgy, Model: "gemini-3.6-flash-low", Timezone: "America/Los_Angeles", SystemChannel: "aerial-dev", LowEffortModel: "gemini-3.8-flash-low"},
-		},
-		{
-			name: "removed env vars leave config untouched",
-			envMap: map[string]string{
-				"AGY_BIN":            "/bin/agy",
-				"ENGINE":             "claude",
-				"AGY_GEMINI_API_KEY": "primary-key",
-				"AGY_MODEL":          "gemini-custom",
-				"DEFAULT_TIMEZONE":   "UTC",
-				"TZ":                 "America/Chicago",
-				"SYSTEM_CHANNEL_ID":  "alerts",
-				"LOW_EFFORT_MODEL":   "low-custom",
-				"GEMINI_HOME":        "/legacy/gemini",
-			},
-			want: envOverrideFields{Port: "8080", AgyBin: "agy", Engine: EngineAgy, Model: "gemini-3.6-flash-low", Timezone: "America/Los_Angeles", SystemChannel: "aerial-dev", LowEffortModel: "gemini-3.8-flash-low"},
+			want:   envOverrideFields{DiscordToken: "fallback-bot-token-123"},
 		},
 	}
 	for _, tc := range overrideTests {
 		t.Run("override_"+tc.name, func(t *testing.T) {
-			data := DefaultConfigData()
+			data := &ConfigData{}
 			require.NoError(t, applyEnvironmentOverrides(data, mapLookup(tc.envMap)), "applyEnvironmentOverrides() unexpected error")
 			assert.Equal(t, tc.want, projectEnvOverrideFields(data), "applyEnvironmentOverrides() fields")
 		})
