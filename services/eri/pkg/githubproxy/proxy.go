@@ -1,8 +1,10 @@
 // Package githubproxy serves the PAT-injecting GitHub egress proxy used by
-// agent turns: /internal/github-api/ forwards to the GitHub REST API and
-// /internal/github-git/ forwards git smart-HTTP traffic. The PAT is read JIT
-// from the live config snapshot and never leaves process memory except as the
-// upstream Authorization header.
+// agent turns: /internal/github-api/ forwards to the GitHub REST API,
+// /internal/github-git/ forwards git smart-HTTP traffic,
+// /internal/github-ghcr-token mints pull-scoped GHCR tokens, and
+// /internal/github-mcp forwards Streamable HTTP MCP traffic to github-mcp with
+// Bearer PAT auth. The PAT is read JIT from the live config snapshot and never
+// leaves process memory except as the upstream Authorization header.
 package githubproxy
 
 import (
@@ -176,13 +178,17 @@ func MCPHandler(cfg *config.Config) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
+		body, ok := scanMCPCall(w, r)
+		if !ok {
+			return
+		}
 
 		targetURL := upstreamBase(mcpURLEnv, defaultMCPURL)
 		if r.URL.RawQuery != "" {
 			targetURL += "?" + r.URL.RawQuery
 		}
 
-		proxyReq, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL, r.Body)
+		proxyReq, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL, body)
 		if err != nil {
 			http.Error(w, fmt.Sprintf(`{"error":"Failed to create proxy request: %v"}`, err), http.StatusInternalServerError)
 			return

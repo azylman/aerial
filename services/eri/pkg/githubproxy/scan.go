@@ -399,6 +399,60 @@ func scanAPIWrite(w http.ResponseWriter, r *http.Request, cfg *config.Config, pa
 	return bytes.NewReader(original), true
 }
 
+var blockedActionsTools = map[string]bool{
+	"cancel_workflow_run":      true,
+	"delete_workflow_run_logs": true,
+	"rerun_workflow_run":       true,
+	"rerun_failed_jobs":        true,
+}
+
+type mcpCallEnvelope struct {
+	Method string `json:"method"`
+	Params struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	} `json:"params"`
+}
+
+// scanMCPCall inspects POST JSON-RPC tools/call payloads on /internal/github-mcp:
+// it blocks destructive Actions write operations (both legacy tool names and
+// consolidated actions_run_trigger methods while keeping run_workflow allowed)
+// and scans tool arguments for registered secrets before forwarding.
+func scanMCPCall(w http.ResponseWriter, r *http.Request) (io.Reader, bool) {
+	if r.Method != http.MethodPost {
+		return r.Body, true
+	}
+	original, decoded, err := readScanBody(r)
+	if err != nil {
+		writeAPIRejection(w, http.StatusRequestEntityTooLarge, "secret scan: "+err.Error(), nil)
+		return nil, false
+	}
+	var env mcpCallEnvelope
+	if json.Unmarshal(decoded, &env) != nil || env.Method != "tools/call" {
+		return bytes.NewReader(original), true
+	}
+	if blockedActionsTools[env.Params.Name] {
+		writeAPIRejection(w, http.StatusForbidden, "tool "+env.Params.Name+" is blocked by egress-proxy policy", nil)
+		return nil, false
+	}
+	if env.Params.Name == "actions_run_trigger" && len(env.Params.Arguments) > 0 {
+		var args struct {
+			Method string `json:"method"`
+		}
+		if json.Unmarshal(env.Params.Arguments, &args) == nil && blockedActionsTools[args.Method] {
+			writeAPIRejection(w, http.StatusForbidden, "actions_run_trigger method "+args.Method+" is blocked by egress-proxy policy", nil)
+			return nil, false
+		}
+	}
+	if len(env.Params.Arguments) > 0 {
+		if violations := guard.ScanPayload(env.Params.Arguments, "", guard.PushScanPolicy{}); len(violations) > 0 {
+			writeAPIRejection(w, http.StatusUnprocessableEntity, apiRejectionSummary(violations), violations)
+			return nil, false
+		}
+	}
+	return bytes.NewReader(original), true
+}
+
 func apiRejectionSummary(violations []guard.Violation) string {
 	first := violations[0]
 	msg := fmt.Sprintf("secret scan blocked request: %s [%s] sample %s", violationLabel(first), first.Category, first.Sample)

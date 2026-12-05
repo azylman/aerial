@@ -494,6 +494,7 @@ func TestScanWrites(t *testing.T) {
 	upstream := newEchoUpstream(t)
 	t.Setenv("GITHUB_API_URL", upstream.URL)
 	t.Setenv("AERIAL_GITHUB_GIT_UPSTREAM", upstream.URL)
+	t.Setenv("AERIAL_GITHUB_MCP_UPSTREAM", upstream.URL+"/mcp")
 
 	cleanPush := string(receivePackBody("report-status side-band-64k", "hello\n"))
 	secretBlob := "key: " + proxySecret + "\n"
@@ -605,6 +606,49 @@ func TestScanWrites(t *testing.T) {
 		{
 			name: "repo with question mark rejected from secret exemption", method: http.MethodPatch, target: "/internal/github-api/repos/org/repo%3F/hooks",
 			body: `{"description":"` + proxySecret + `"}`, wantStatus: http.StatusUnprocessableEntity, wantSubstrs: []string{"InfisicalSecret"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			runScanWriteCase(t, tc)
+		})
+	}
+}
+
+func TestScanMCPCalls(t *testing.T) {
+	sanitizer.ResetSensitiveTokensForTest()
+	sanitizer.RegisterSensitiveTokens(proxySecret)
+	t.Cleanup(sanitizer.ResetSensitiveTokensForTest)
+
+	upstream := newEchoUpstream(t)
+	t.Setenv("AERIAL_GITHUB_MCP_UPSTREAM", upstream.URL+"/mcp")
+
+	tests := []scanWriteTestCase{
+		{
+			name: "mcp tools/call with secret rejected", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"add_issue_comment","arguments":{"body":"` + proxySecret + `"}}}`,
+			wantStatus: http.StatusUnprocessableEntity, wantSubstrs: []string{"InfisicalSecret"},
+		},
+		{
+			name: "mcp tools/call clean workflow dispatch forwarded", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"actions_run_trigger","arguments":{"method":"run_workflow","workflow_id":"deploy.yml"}}}`,
+			wantStatus: http.StatusOK, wantEcho: true,
+			wantBody: `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"actions_run_trigger","arguments":{"method":"run_workflow","workflow_id":"deploy.yml"}}}`,
+		},
+		{
+			name: "mcp tools/call destructive actions_run_trigger method blocked", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"actions_run_trigger","arguments":{"method":"cancel_workflow_run","run_id":42}}}`,
+			wantStatus: http.StatusForbidden, wantSubstrs: []string{"actions_run_trigger method cancel_workflow_run is blocked"},
+		},
+		{
+			name: "mcp tools/call legacy destructive actions tool blocked", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delete_workflow_run_logs","arguments":{"run_id":42}}}`,
+			wantStatus: http.StatusForbidden, wantSubstrs: []string{"tool delete_workflow_run_logs is blocked"},
+		},
+		{
+			name: "mcp bad gzip rejected", method: http.MethodPost, target: "/internal/github-mcp",
+			encoding: "gzip", body: "not gzip", wantStatus: http.StatusRequestEntityTooLarge, wantSubstrs: []string{"decode gzip body"},
 		},
 	}
 

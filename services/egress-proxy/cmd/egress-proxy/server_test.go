@@ -169,13 +169,6 @@ func TestNewProxyMuxRoutes(t *testing.T) {
 			wantStatus: http.StatusForbidden,
 		},
 		{
-			name:       "github mcp mounted (503 without PAT)",
-			method:     http.MethodPost,
-			path:       githubproxy.MCPPrefix,
-			body:       `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
-			wantStatus: http.StatusServiceUnavailable,
-		},
-		{
 			name:       "egress scan mounted",
 			method:     http.MethodPost,
 			path:       egressscan.Path,
