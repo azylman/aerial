@@ -496,9 +496,10 @@ func TestApprovalExecutor_ExecuteAndSyncCard(t *testing.T) {
 func TestApprovalExecutor_PostOutput(t *testing.T) {
 	t.Parallel()
 
+	fakeToken := "ghp_" + strings.Repeat("a", 36)
 	mcpSrv := mcp.NewServer(&mcp.Implementation{Name: "unit-mcp", Version: "1.0"}, nil)
 	mcpSrv.AddTool(&mcp.Tool{Name: "ok_tool", InputSchema: map[string]any{"type": "object"}}, func(_ context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "ok-output"}}}, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "ok-output " + fakeToken}}}, nil
 	})
 	ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return mcpSrv }, nil))
 	defer ts.Close()
@@ -555,7 +556,8 @@ func TestApprovalExecutor_PostOutput(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, postedOutputs, 1)
 	assert.Equal(t, "chan-1", postedOutputs[0].channelID)
-	assert.Equal(t, "ok-output", postedOutputs[0].content)
+	assert.Contains(t, postedOutputs[0].content, "ok-output")
+	assert.NotContains(t, postedOutputs[0].content, fakeToken)
 	assert.Equal(t, OutputNonce("app-1", 2, 0), postedOutputs[0].nonce)
 	require.Len(t, kv.takeSends(), 1)
 	postedOutputs = nil
@@ -574,11 +576,47 @@ func TestApprovalExecutor_PostOutput(t *testing.T) {
 	sends := kv.takeSends()
 	require.Len(t, sends, 1)
 	assert.Equal(t, "OnExecutionOutcome", sends[0].handler)
+	outputPostErr = nil
+	postedOutputs = nil
 
-	// splitOutputChunks splits safely on newlines and hard boundaries.
-	assert.Equal(t, []string{"short"}, splitOutputChunks("short", 10))
-	assert.Equal(t, []string{"aaaa", "bbbb"}, splitOutputChunks("aaaa\nbbbb", 6))
-	assert.Equal(t, []string{"abcdef", "ghij"}, splitOutputChunks("abcdefghij", 6))
+	// 429 on chunk 1 schedules delayed PostOutput continuation from StartIndex=1 without re-posting chunk 0.
+	rlCall := 0
+	rlExec := NewApprovalExecutor(ExecutorConfig{
+		AgentName: "aerial",
+		OutputPoster: func(_ context.Context, channelID, content, nonce string) error {
+			rlCall++
+			postedOutputs = append(postedOutputs, postedOutput{channelID: channelID, content: content, nonce: nonce})
+			if rlCall == 2 {
+				return &RateLimitError{RetryAfter: 250 * time.Millisecond}
+			}
+			return nil
+		},
+	})
+	_, err = rlExec.PostOutput(ctx, PostOutputRequest{
+		ApprovalID: "app-1",
+		ChannelID:  "chan-1",
+		Generation: 2,
+		Chunks:     []string{"chunk-0", "chunk-1"},
+	})
+	require.NoError(t, err)
+	require.Len(t, postedOutputs, 2)
+	sends = kv.takeSends()
+	require.Len(t, sends, 1)
+	assert.True(t, sends[0].delayed)
+	assert.Equal(t, "PostOutput", sends[0].handler)
+	contReq, ok := sends[0].payload.(PostOutputRequest)
+	require.True(t, ok)
+	assert.Equal(t, 1, contReq.StartIndex)
+	assert.Equal(t, 1, contReq.AttemptOrdinal)
+
+	// splitOutputChunks splits safely on newlines, hard boundaries, and caps maxChunks with truncation marker.
+	assert.Equal(t, []string{"short"}, splitOutputChunks("short", 10, 5))
+	assert.Equal(t, []string{"aaaa", "bbbb"}, splitOutputChunks("aaaa\nbbbb", 6, 5))
+	assert.Equal(t, []string{"abcdef", "ghij"}, splitOutputChunks("abcdefghij", 6, 5))
+	capped := splitOutputChunks(strings.Repeat("x", 100), 30, 2)
+	require.Len(t, capped, 2)
+	assert.True(t, strings.HasSuffix(capped[1], outputTruncatedSuffix))
+	assert.LessOrEqual(t, len([]rune(capped[1])), 30)
 
 	// postOutput nil session error + Discord HTTP payload verification.
 	nilExec := NewApprovalExecutor(ExecutorConfig{AgentName: "aerial"})

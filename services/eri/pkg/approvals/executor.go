@@ -43,6 +43,8 @@ const (
 	maxRetryAfter          = 5 * time.Minute
 	maxErrorBodyBytes      = 2048
 	maxDiscordMessageRunes = 2000
+	maxOutputChunks        = 5
+	outputTruncatedSuffix  = "\n… (output truncated)"
 )
 
 // RateLimitError is returned by the approval HTTP RoundTripper when an upstream
@@ -459,7 +461,7 @@ func (e *ApprovalExecutor) executeStep(ctx context.Context, act ApprovalAction) 
 
 	return execStepResult{
 		OK:         true,
-		Output:     out,
+		Output:     delivery.RedactOutbound(out),
 		DurationMS: durMS,
 	}, nil
 }
@@ -523,35 +525,9 @@ func (e *ApprovalExecutor) Execute(ctx restate.Context, req ExecuteRequest) (res
 			Server:     act.Server,
 			Tool:       act.Tool,
 			OK:         true,
-			Output:     delivery.RedactOutbound(stepRes.Output),
+			Output:     stepRes.Output,
 			DurationMS: stepRes.DurationMS,
 		})
-	}
-
-	if req.PostOutput && req.ChannelID != "" {
-		if content := assembleOutputMessage(results); content != "" {
-			chunks := splitOutputChunks(content, maxDiscordMessageRunes)
-			if _, err := restate.Run(ctx, func(runCtx restate.RunContext) (restate.Void, error) {
-				for idx, chunk := range chunks {
-					nonce := OutputNonce(req.ApprovalID, req.Generation, idx)
-					if postErr := e.postOutput(runCtx, req.ChannelID, chunk, nonce); postErr != nil {
-						if statusErr, ok := errors.AsType[*UpstreamStatusError](postErr); ok && statusErr.StatusCode >= 400 && statusErr.StatusCode < 500 {
-							slog.Warn("approvals: terminal discord error posting action output",
-								"approval_id", req.ApprovalID,
-								"channel_id", req.ChannelID,
-								"status_code", statusErr.StatusCode,
-								"error", postErr,
-							)
-							return restate.Void{}, nil
-						}
-						return restate.Void{}, postErr
-					}
-				}
-				return restate.Void{}, nil
-			}, restate.WithName("discord-post-output")); err != nil {
-				return restate.Void{}, err
-			}
-		}
 	}
 
 	restate.ObjectSend(ctx, e.objectName, req.ApprovalID, "OnExecutionOutcome").Send(ExecutionOutcomeRequest{
@@ -559,6 +535,96 @@ func (e *ApprovalExecutor) Execute(ctx restate.Context, req ExecuteRequest) (res
 		Status:     StatusCompleted,
 		Results:    results,
 	})
+
+	if req.PostOutput && req.ChannelID != "" {
+		if content := assembleOutputMessage(results); content != "" {
+			chunks := splitOutputChunks(content, maxDiscordMessageRunes, maxOutputChunks)
+			if _, err := e.postOutputChunks(ctx, PostOutputRequest{
+				ApprovalID: req.ApprovalID,
+				ChannelID:  req.ChannelID,
+				Generation: req.Generation,
+				Chunks:     chunks,
+			}); err != nil {
+				return restate.Void{}, err
+			}
+		}
+	}
+
+	return restate.Void{}, nil
+}
+
+// PostOutputRequest is sent on delayed 429 continuations to deliver remaining opt-in output chunks
+// without re-executing completed MCP actions or already-delivered chunks.
+type PostOutputRequest struct {
+	ApprovalID     string   `json:"approval_id"`
+	ChannelID      string   `json:"channel_id"`
+	Generation     int      `json:"generation"`
+	Chunks         []string `json:"chunks"`
+	StartIndex     int      `json:"start_index,omitempty"`
+	AttemptOrdinal int      `json:"attempt_ordinal,omitempty"`
+}
+
+type outputPostResult struct {
+	RateLimited  bool  `json:"rate_limited,omitempty"`
+	RetryAfterMS int64 `json:"retry_after_ms,omitempty"`
+	Terminal     bool  `json:"terminal,omitempty"`
+}
+
+// PostOutput resumes opt-in Discord output delivery from req.StartIndex after a rate-limit delay.
+func (e *ApprovalExecutor) PostOutput(ctx restate.Context, req PostOutputRequest) (restate.Void, error) {
+	return e.postOutputChunks(ctx, req)
+}
+
+func (e *ApprovalExecutor) postOutputChunks(ctx restate.Context, req PostOutputRequest) (restate.Void, error) {
+	for i := req.StartIndex; i < len(req.Chunks); i++ {
+		chunk := req.Chunks[i]
+		nonce := OutputNonce(req.ApprovalID, req.Generation, i)
+		stepName := fmt.Sprintf("discord-post-output-%d", i)
+
+		res, err := restate.Run(ctx, func(runCtx restate.RunContext) (outputPostResult, error) {
+			postErr := e.postOutput(runCtx, req.ChannelID, chunk, nonce)
+			if postErr == nil {
+				return outputPostResult{}, nil
+			}
+			if rl, ok := errors.AsType[*RateLimitError](postErr); ok {
+				return outputPostResult{
+					RateLimited:  true,
+					RetryAfterMS: rl.RetryAfter.Milliseconds(),
+				}, nil
+			}
+			if statusErr, ok := errors.AsType[*UpstreamStatusError](postErr); ok && statusErr.StatusCode >= 400 && statusErr.StatusCode < 500 {
+				slog.Warn("approvals: terminal discord error posting action output",
+					"approval_id", req.ApprovalID,
+					"channel_id", req.ChannelID,
+					"status_code", statusErr.StatusCode,
+					"error", postErr,
+				)
+				return outputPostResult{Terminal: true}, nil
+			}
+			return outputPostResult{}, postErr
+		}, restate.WithName(stepName))
+		if err != nil {
+			return restate.Void{}, err
+		}
+		if res.Terminal {
+			return restate.Void{}, nil
+		}
+		if res.RateLimited {
+			delay := clampRetryAfter(time.Duration(res.RetryAfterMS) * time.Millisecond)
+			restate.ServiceSend(ctx, e.serviceName, "PostOutput").Send(
+				PostOutputRequest{
+					ApprovalID:     req.ApprovalID,
+					ChannelID:      req.ChannelID,
+					Generation:     req.Generation,
+					Chunks:         req.Chunks,
+					StartIndex:     i,
+					AttemptOrdinal: req.AttemptOrdinal + 1,
+				},
+				restate.WithDelay(delay),
+			)
+			return restate.Void{}, nil
+		}
+	}
 	return restate.Void{}, nil
 }
 
@@ -724,20 +790,25 @@ func OutputNonce(approvalID string, generation, chunkIndex int) string {
 func assembleOutputMessage(results []ActionResult) string {
 	var parts []string
 	for _, r := range results {
-		if out := strings.TrimSpace(delivery.RedactOutbound(r.Output)); out != "" {
+		if out := strings.TrimSpace(r.Output); out != "" {
 			parts = append(parts, out)
 		}
 	}
 	return strings.Join(parts, "\n\n")
 }
 
-func splitOutputChunks(content string, maxRunes int) []string {
+func splitOutputChunks(content string, maxRunes, maxChunks int) []string {
 	if maxRunes <= 0 || utf8.RuneCountInString(content) <= maxRunes {
 		return []string{content}
 	}
 	runes := []rune(content)
 	var chunks []string
+	truncated := false
 	for len(runes) > 0 {
+		if maxChunks > 0 && len(chunks) >= maxChunks {
+			truncated = true
+			break
+		}
 		if len(runes) <= maxRunes {
 			chunks = append(chunks, string(runes))
 			break
@@ -754,6 +825,14 @@ func splitOutputChunks(content string, maxRunes int) []string {
 			chunks = append(chunks, chunk)
 		}
 		runes = runes[cut:]
+	}
+	if truncated && len(chunks) > 0 {
+		suffixRunes := utf8.RuneCountInString(outputTruncatedSuffix)
+		last := []rune(chunks[len(chunks)-1])
+		if budget := maxRunes - suffixRunes; budget > 0 && len(last) > budget {
+			last = last[:budget]
+		}
+		chunks[len(chunks)-1] = strings.TrimRight(string(last), "\n") + outputTruncatedSuffix
 	}
 	return chunks
 }

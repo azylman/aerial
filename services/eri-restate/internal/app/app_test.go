@@ -132,7 +132,7 @@ func TestEriRestateDefinitions(t *testing.T) {
 				"Cancel": "EXCLUSIVE", "Expire": "EXCLUSIVE", "OnExecutionOutcome": "EXCLUSIVE",
 				"Get": "SHARED",
 			},
-			"ApprovalExecutor" + suffix + " SERVICE": {"Execute": "-", "SyncCard": "-"},
+			"ApprovalExecutor" + suffix + " SERVICE": {"Execute": "-", "PostOutput": "-", "SyncCard": "-"},
 		}
 	}
 
