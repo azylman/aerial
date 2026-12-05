@@ -521,15 +521,14 @@ kubectl get pods -A`,
           lead: 'Confirm that pre-tool hooks and `git-sync` protect live checkouts and route edits through scratch clones.',
           paragraphs: [
             'Aerial protects live checkouts in `/share/aerial` and `/share/aerial-config` with compiled pre-tool hook interceptors and continuous `git-sync` reconciliation. Pre-tool hooks block direct edits to live checkouts, and `git-sync` replaces live files from Git.',
-            'The agent runs `./scripts/aerial-pr.sh` inside the execution worker pod through its local GitHub proxy. Set `AERIAL_REPO_URL_OVERRIDE` when initializing a scratch clone for your own GitHub owner.',
+            'The agent runs `./scripts/aerial-pr.sh` inside the execution worker pod. The script clones and pushes through the `egress-proxy` Service (`AERIAL_EGRESS_PROXY_URL`, default `http://egress-proxy.default.svc.cluster.local:4029`). Pass `<GITHUB_OWNER>/<REPO>` to select your own GitHub owner; without an owner, the script reads `github_owner` from `services/vanadis/vanadis.yaml` or the `/share/aerial-config` remote.',
           ],
           codeSnippets: [
             {
               language: 'bash',
-              caption: 'Initialize a scratch clone inside the execution worker pod via the local GitHub proxy',
-              code: `# Run inside the execution worker pod using the in-pod GitHub proxy address
-AERIAL_REPO_URL_OVERRIDE="http://127.0.0.1:<PROXY_PORT>/internal/github-git/<GITHUB_OWNER>/aerial-config.git" \\
-  /share/aerial/scripts/aerial-pr.sh init aerial-config`,
+              caption: 'Initialize a scratch clone inside the execution worker pod through egress-proxy',
+              code: `# Run inside the execution worker pod; the clone goes through egress-proxy on :4029
+/share/aerial/scripts/aerial-pr.sh init <GITHUB_OWNER>/aerial-config`,
             },
           ],
           checkpoint:
