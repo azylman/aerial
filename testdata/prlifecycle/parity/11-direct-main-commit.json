@@ -1,10 +1,6 @@
 {
   "name": "11-direct-main-commit",
   "description": "A push to main that resolves to no PR still runs the repo-level auto-update cascade and git-push dispatch once each.",
-  "github_routes": {
-    "GET /repos/azylman/aerial/pulls": "[]",
-    "GET /repos/azylman/aerial/commits/c111/pulls": "[]"
-  },
   "synapse": [
     {
       "kind": "github",

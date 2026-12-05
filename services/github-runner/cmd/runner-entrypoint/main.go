@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -52,12 +51,6 @@ type bazelSlot struct {
 }
 
 func loadConfig() config {
-	slotCount := defaultSlotCount
-	if raw := os.Getenv("BAZEL_SLOT_COUNT"); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
-			slotCount = n
-		}
-	}
 	hostname := os.Getenv("HOSTNAME")
 	if hostname == "" {
 		if h, err := os.Hostname(); err == nil && h != "" {
@@ -71,12 +64,12 @@ func loadConfig() config {
 		targetRepo:   envOrDefault("TARGET_REPO", "default"),
 		hostname:     hostname,
 		cacheRoot:    defaultCacheRoot,
-		slotsRoot:    envOrDefault("BAZEL_SLOTS_ROOT", defaultSlotsRoot),
-		slotCount:    slotCount,
-		ubuntuHome:   envOrDefault("UBUNTU_HOME", defaultUbuntuHome),
-		runnerCmd:    envOrDefault("RUNNER_CMD", defaultRunnerCmd),
+		slotsRoot:    defaultSlotsRoot,
+		slotCount:    defaultSlotCount,
+		ubuntuHome:   defaultUbuntuHome,
+		runnerCmd:    defaultRunnerCmd,
 		workDir:      defaultWorkDir,
-		bazelBin:     envOrDefault("BAZEL_BIN", defaultBazelBin),
+		bazelBin:     defaultBazelBin,
 		roborevBin:   defaultRoborevBin,
 		baseEnv:      os.Environ(),
 		stdout:       os.Stdout,

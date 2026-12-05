@@ -104,7 +104,6 @@
       ],
       "matchPackageNames": [
         "github.com/bazelbuild/bazel-gazelle",
-        "github.com/oapi-codegen/oapi-codegen/v2",
         "golang.org/x/tools"
       ],
       "enabled": true
