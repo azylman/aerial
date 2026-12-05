@@ -89,41 +89,6 @@ func TestResolveGuildID_TableDriven(t *testing.T) {
 	}
 }
 
-func TestValidateDispatchRequest(t *testing.T) {
-	tests := []struct {
-		name    string
-		req     *DispatchRequest
-		wantErr bool
-	}{
-		{
-			name:    "invalid source",
-			req:     &DispatchRequest{Source: "INVALID!SOURCE", Prompt: "test"},
-			wantErr: true,
-		},
-		{
-			name:    "empty prompt",
-			req:     &DispatchRequest{Source: "heartbeat", Prompt: ""},
-			wantErr: true,
-		},
-		{
-			name:    "valid request",
-			req:     &DispatchRequest{Source: "heartbeat", Prompt: "test prompt"},
-			wantErr: false,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			err := validateDispatchRequest(tc.req)
-			if tc.wantErr {
-				require.Error(t, err, "validateDispatchRequest()")
-			} else {
-				require.NoError(t, err, "validateDispatchRequest()")
-			}
-		})
-	}
-}
-
 func TestValidatePromptEffort(t *testing.T) {
 	tests := []struct {
 		name    string

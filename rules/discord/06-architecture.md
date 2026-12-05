@@ -8,7 +8,7 @@ Aerial runs on a 3-node NixOS 26.05 k3s Kubernetes cluster supervised by Flux CD
 
 - **Core Infrastructure & Execution**:
   - **`eri`**: Stateless distroless HTTP ingress front door (`:8080`) handling `/internal/discord/message`, `/internal/discord/interaction`, `/voice/ask`, `/prompt`, and direct outbound delivery via `/discord/message`, paired with System-1 ambient triage (`/v1/systemone` via `pjev`).
-  - **`eri-restate`**: Execution engine (`RestateDeployment` on `:9080` Restate SDK and `:4028` health & internal proxy) managing CLI engines (`agy`, `claude`, `codex`, `muse`) and executing durable Restate `ThreadSession`, `DispatchSession`, `VoiceSession`, `SessionManager`, `TurnRunner`, and LLM services.
+  - **`eri-restate`**: Execution engine (`RestateDeployment` on `:9080` Restate SDK and `:4028` health & internal proxy) managing CLI engines (`agy`, `claude`, `codex`, `muse`) and executing durable Restate `ThreadSession`, `DispatchSession`, `VoiceSession`, `TurnRunner`, and LLM services.
   - **`haro`**: Persistent scheduling, heartbeat, and event-watch orchestration service (`:4005` HTTP/MCP) evaluating cron, one-shot, and event triggers, with embedded in-process `:9080` Restate server (`HaroSchedule`, `HaroEventWatch`).
   - **`coven`**: Semantic fact extraction, reinforcement, dreaming consolidation, and procedural skill synthesis service (`:4008` HTTP/MCP), with embedded in-process `:9080` Restate server (`CovenThread`, `CovenDreamer`).
   - **`vanadis`**: Multi-chunk build queue orchestrator providing HTTP/MCP APIs (`:4025`) and JIT symbol line-slice resolution.
