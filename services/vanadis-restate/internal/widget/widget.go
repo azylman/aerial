@@ -465,32 +465,27 @@ func analyzeChunkBuildChecks(checks map[string]string) (checkJobs []string, pass
 	return checkJobs, passedBuildJobs, total, passed, failed
 }
 
-func formatDeployTargetLabel(name, kind, deployUIURL string) string {
+func formatDeployTargetLabel(name, deployUIURL string) string {
 	base := strings.TrimRight(strings.TrimSpace(deployUIURL), "/")
 	if base == "" {
 		return fmt.Sprintf("`%s`", name)
 	}
 	cleanName := strings.TrimSpace(name)
 	var route string
-	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case "kustomization":
-		route = fmt.Sprintf("%s/c/main/flux/kustomize/kustomizations/flux-system/%s", base, cleanName)
+	switch strings.ToLower(cleanName) {
+	case "git-sync":
+		route = base + "/c/main/flux/sources"
+	case "github-runner":
+		route = base + "/c/main/flux/helmreleases"
 	default:
-		switch strings.ToLower(cleanName) {
-		case "git-sync":
-			route = base + "/c/main/flux/sources"
-		case "github-runner":
-			route = base + "/c/main/flux/helmreleases"
-		default:
-			route = fmt.Sprintf("%s/c/main/deployments/default/%s", base, cleanName)
-		}
+		route = fmt.Sprintf("%s/c/main/deployments/default/%s", base, cleanName)
 	}
 	return fmt.Sprintf("[`%s`](%s)", name, route)
 }
 
 func formatSingleJobRolloutState(job, cleanStatus string, deployedSet, startedSet map[string]bool, jobStates map[string]string, passedBuildJobs map[string]bool, hasStartedJobs bool, deployUIURL ...string) string {
 	baseURL := strutil.FirstNonEmpty(deployUIURL...)
-	label := formatDeployTargetLabel(job, "job", baseURL)
+	label := formatDeployTargetLabel(job, baseURL)
 	jKey := strings.ToLower(strings.TrimSpace(job))
 	switch {
 	case deployedSet[jKey]:
@@ -524,30 +519,6 @@ func FormatPerJobRolloutStatus(allJobs []string, cleanStatus string, startedJobs
 		lines = append(lines, formatSingleJobRolloutState(j, cleanStatus, deployedSet, startedSet, jobStates, passedBuildJobs, hasStartedJobs, baseURL))
 	}
 	return strings.Join(lines, "\n")
-}
-
-// FormatKustomizationRolloutStatus renders kustomization rollout lines for a deploying chunk.
-func FormatKustomizationRolloutStatus(cleanStatus string, kustomizationStatuses map[string]string, deployUIURL ...string) (string, bool) {
-	if cleanStatus != statusDeploying {
-		return "", false
-	}
-	baseURL := strutil.FirstNonEmpty(deployUIURL...)
-	names := make([]string, 0, len(kustomizationStatuses))
-	for name := range kustomizationStatuses {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	lines := make([]string, 0, len(names))
-	for _, name := range names {
-		status := strings.ToLower(strings.TrimSpace(kustomizationStatuses[name]))
-		state := "rolling out"
-		if status == statusDeployed || status == "healthy" || status == "rolled_out" {
-			state = "rolled out"
-		}
-		label := formatDeployTargetLabel(name, "kustomization", baseURL)
-		lines = append(lines, label+" · "+state)
-	}
-	return strings.Join(lines, "\n"), true
 }
 
 func resolveCandidateJobs(rs *prwire.PRRolloutState, checkJobs []string) []string {
@@ -616,12 +587,6 @@ func FormatChunkActiveStep(chunk model.VanadisChunk, deployUIURL ...string) stri
 	checkJobs, passedBuildJobs, total, passed, failed := analyzeChunkBuildChecks(chunk.CIChecks)
 	if failed > 0 {
 		return ""
-	}
-
-	if chunk.RolloutState != nil && len(chunk.RolloutState.KustomizationStatuses) > 0 {
-		if rollout, ok := FormatKustomizationRolloutStatus(cleanStatus, chunk.RolloutState.KustomizationStatuses, baseURL); ok {
-			return rollout
-		}
 	}
 
 	allJobs := resolveCandidateJobs(chunk.RolloutState, checkJobs)

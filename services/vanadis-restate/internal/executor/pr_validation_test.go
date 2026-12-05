@@ -322,44 +322,15 @@ func TestIsTrustedPRAuthor(t *testing.T) {
 	}
 }
 
-func TestHasDispatchedChunkAssociation(t *testing.T) {
-	t.Parallel()
-	trailer := func(thread, chunk string) string {
-		return fmt.Sprintf("notes <!-- aerial-pr:{\"target_id\":%q,\"vanadis_chunk_id\":%q} -->", thread, chunk)
-	}
-	tests := []struct {
-		name        string
-		body        string
-		buildThread string
-		chunkID     string
-		want        bool
-	}{
-		{name: "matching trailer", body: trailer("th-1", "c1"), buildThread: "th-1", chunkID: "c1", want: true},
-		{name: "empty build thread matches", body: trailer("other", "c1"), buildThread: "", chunkID: "c1", want: true},
-		{name: "missing marker", body: "plain notes", buildThread: "th-1", chunkID: "c1", want: false},
-		{name: "unclosed marker", body: `notes <!-- aerial-pr:{"a":1}`, buildThread: "th-1", chunkID: "c1", want: false},
-		{name: "invalid trailer json", body: `notes <!-- aerial-pr:not-json -->`, buildThread: "th-1", chunkID: "c1", want: false},
-		{name: "wrong chunk", body: trailer("th-1", "c9"), buildThread: "th-1", chunkID: "c1", want: false},
-		{name: "thread mismatch", body: trailer("other", "c1"), buildThread: "th-1", chunkID: "c1", want: false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			build := model.VanadisBuild{ThreadID: tc.buildThread}
-			chunk := model.VanadisChunk{ID: tc.chunkID}
-			assert.Equal(t, tc.want, hasDispatchedChunkAssociation(tc.body, build, chunk))
-		})
-	}
-}
-
 func TestValidateChunkPRAttachment(t *testing.T) {
 	t.Parallel()
 	prBody := func(body, login, assoc, sha, ref string, fork bool, headFull, baseFull string) string {
 		return fmt.Sprintf(`{"state":"open","merged":false,"body":%q,"user":{"login":%q},"author_association":%q,"head":{"sha":%q,"ref":%q,"repo":{"fork":%v,"full_name":%q}},"base":{"repo":{"full_name":%q}}}`,
 			body, login, assoc, sha, ref, fork, headFull, baseFull)
 	}
-	validTrailer := `notes <!-- aerial-pr:{"target_id":"th-1","vanadis_chunk_id":"c1"} -->`
-	valid := prBody(validTrailer, "owner", "MEMBER", "deadbee", "main", false, "owner/repo", "owner/repo")
+	const ref = "feat/repo-pr-vanadis-c1-012345"
+	trailer := `notes <!-- aerial-pr:{"target_id":"th-1","vanadis_chunk_id":"c1"} -->`
+	valid := prBody("plain notes", "owner", "MEMBER", "deadbee", ref, false, "owner/repo", "owner/repo")
 	tests := []struct {
 		name        string
 		prBody      string
@@ -370,15 +341,14 @@ func TestValidateChunkPRAttachment(t *testing.T) {
 		wantErr     bool
 		wantSkipped bool
 	}{
-		{name: "valid attachment", prBody: valid, status: 200, branch: "main", headSHA: "deadbee"},
-		{name: "empty event sha accepted", prBody: valid, status: 200, branch: "main", headSHA: ""},
-		{name: "forked head skipped", prBody: prBody(validTrailer, "owner", "MEMBER", "deadbee", "main", true, "owner/repo", "owner/repo"), status: 200, branch: "main", headSHA: "deadbee", wantErr: true, wantSkipped: true},
-		{name: "head repo mismatch skipped", prBody: prBody(validTrailer, "owner", "MEMBER", "deadbee", "main", false, "fork/repo", "owner/repo"), status: 200, branch: "main", headSHA: "deadbee", wantErr: true, wantSkipped: true},
-		{name: "untrusted author skipped", prBody: prBody(validTrailer, "stranger", "NONE", "deadbee", "main", false, "owner/repo", "owner/repo"), status: 200, branch: "main", headSHA: "deadbee", wantErr: true, wantSkipped: true},
+		{name: "valid attachment", prBody: valid, status: 200, branch: ref, headSHA: "deadbee"},
+		{name: "empty event sha accepted", prBody: valid, status: 200, branch: ref, headSHA: ""},
+		{name: "forked head skipped", prBody: prBody("plain notes", "owner", "MEMBER", "deadbee", ref, true, "owner/repo", "owner/repo"), status: 200, branch: ref, headSHA: "deadbee", wantErr: true, wantSkipped: true},
+		{name: "head repo mismatch skipped", prBody: prBody("plain notes", "owner", "MEMBER", "deadbee", ref, false, "fork/repo", "owner/repo"), status: 200, branch: ref, headSHA: "deadbee", wantErr: true, wantSkipped: true},
+		{name: "untrusted author skipped", prBody: prBody("plain notes", "stranger", "NONE", "deadbee", ref, false, "owner/repo", "owner/repo"), status: 200, branch: ref, headSHA: "deadbee", wantErr: true, wantSkipped: true},
 		{name: "branch mismatch skipped", prBody: valid, status: 200, branch: "other", headSHA: "deadbee", wantErr: true, wantSkipped: true},
-		{name: "sha mismatch skipped", prBody: valid, status: 200, branch: "main", headSHA: "cafef00", wantErr: true, wantSkipped: true},
-		{name: "missing trailer skipped", prBody: prBody("plain notes", "owner", "MEMBER", "deadbee", "main", false, "owner/repo", "owner/repo"), status: 200, branch: "main", headSHA: "deadbee", wantErr: true, wantSkipped: true},
-		{name: "branch chunk match without trailer accepted", prBody: prBody("plain notes", "owner", "MEMBER", "deadbee", "feat/repo-pr-vanadis-c1-012345", false, "owner/repo", "owner/repo"), status: 200, branch: "feat/repo-pr-vanadis-c1-012345", headSHA: "deadbee"},
+		{name: "sha mismatch skipped", prBody: valid, status: 200, branch: ref, headSHA: "cafef00", wantErr: true, wantSkipped: true},
+		{name: "body trailer on branch without chunk id skipped", prBody: prBody(trailer, "owner", "MEMBER", "deadbee", "main", false, "owner/repo", "owner/repo"), status: 200, branch: "main", headSHA: "deadbee", wantErr: true, wantSkipped: true},
 		{name: "branch chunk match with matching target id accepted", prBody: prBody("plain notes", "owner", "MEMBER", "deadbee", "feat/repo-pr-vanadis-c1-t123456789012345678-012345", false, "owner/repo", "owner/repo"), status: 200, branch: "feat/repo-pr-vanadis-c1-t123456789012345678-012345", headSHA: "deadbee", buildThread: "123456789012345678"},
 		{name: "branch chunk match with mismatching target id skipped", prBody: prBody("plain notes", "owner", "MEMBER", "deadbee", "feat/repo-pr-vanadis-c1-t123456789012345678-012345", false, "owner/repo", "owner/repo"), status: 200, branch: "feat/repo-pr-vanadis-c1-t123456789012345678-012345", headSHA: "deadbee", buildThread: "999999999999999999", wantErr: true, wantSkipped: true},
 		{name: "api unavailable", prBody: `{}`, status: 500, branch: "main", headSHA: "deadbee", wantErr: true},

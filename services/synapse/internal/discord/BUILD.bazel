@@ -10,7 +10,6 @@ go_library(
     importpath = "github.com/azylman/aerial/services/synapse/internal/discord",
     visibility = ["//services/synapse:__subpackages__"],
     deps = [
-        "//pkg/pubsub",
         "//pkg/strutil",
         "//pkg/tracing",
         "//services/synapse/internal/config",

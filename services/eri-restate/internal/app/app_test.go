@@ -86,7 +86,7 @@ func TestNewEriRestateServer(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	assert.Equal(t, http.StatusOK, rec.Code)
-	for _, svc := range []string{`"ThreadSession"`, `"DispatchSession"`, `"VoiceSession"`, `"SessionManager"`, `"TurnRunner"`, `"LLM"`} {
+	for _, svc := range []string{`"ThreadSession"`, `"DispatchSession"`, `"VoiceSession"`, `"TurnRunner"`, `"LLM"`} {
 		assert.Contains(t, rec.Body.String(), svc)
 	}
 }
@@ -125,7 +125,6 @@ func TestEriRestateDefinitions(t *testing.T) {
 				"ClearPending": "EXCLUSIVE", "Status": "SHARED", "DrainPending": "EXCLUSIVE",
 			},
 			"VoiceSession" + suffix + " VIRTUAL_OBJECT": {"Ask": "EXCLUSIVE"},
-			"SessionManager" + suffix + " SERVICE":      {"CancelDispatch": "-"},
 			"TurnRunner" + suffix + " SERVICE":          {"RunBurst": "-", "RunDispatch": "-"},
 			"LLM" + suffix + " SERVICE":                 {"Complete": "-"},
 		}
@@ -206,7 +205,6 @@ func TestDiscoveryManifestTimeoutsAndH2C(t *testing.T) {
 		"ThreadSession":   {inactivity: wantHourMs, abort: wantHourMs},
 		"DispatchSession": {inactivity: wantHourMs, abort: wantHourMs},
 		"VoiceSession":    {inactivity: wantHourMs, abort: wantHourMs},
-		"SessionManager":  {inactivity: wantHourMs, abort: wantHourMs},
 		"TurnRunner":      {inactivity: wantTurnHoldMs, abort: wantTurnHoldMs},
 		"LLM":             {inactivity: wantHourMs, abort: wantHourMs},
 	}
@@ -219,10 +217,14 @@ type configEnvCase struct {
 	wantRestatePort string
 	wantHealthPort  string
 	wantAgentName   string
+	wantPostgresURL string
 }
 
 func runConfigEnvCase(t *testing.T, tc configEnvCase) {
 	t.Helper()
+	for _, k := range []string{"POSTGRES_URL", "DATABASE_URL", "POSTGRES_HOST", "POSTGRES_PASSWORD", "POSTGRES_DB"} {
+		t.Setenv(k, "")
+	}
 	for k, v := range tc.env {
 		t.Setenv(k, v)
 	}
@@ -231,6 +233,7 @@ func runConfigEnvCase(t *testing.T, tc configEnvCase) {
 	assert.Equal(t, tc.wantRestatePort, cfg.RestatePort)
 	assert.Equal(t, tc.wantHealthPort, cfg.HealthPort)
 	assert.Equal(t, tc.wantAgentName, cfg.AgentName)
+	assert.Equal(t, tc.wantPostgresURL, cfg.PostgresURL)
 }
 
 func TestLoadConfigFromEnv(t *testing.T) {
@@ -256,6 +259,21 @@ func TestLoadConfigFromEnv(t *testing.T) {
 			wantHealthPort:  "4030",
 			wantAgentName:   "agent-beta",
 		},
+		{
+			name:            "DATABASE_URL alone is ignored",
+			env:             map[string]string{"RESTATE_PORT": "", "PORT": "", "HEALTH_PORT": "", "AGENT_NAME": "", "DATABASE_URL": "postgres://app:secret@db:5432/olddb"},
+			wantRestatePort: "9080",
+			wantHealthPort:  "4028",
+			wantAgentName:   "aerial",
+		},
+		{
+			name:            "POSTGRES_URL wins over DATABASE_URL",
+			env:             map[string]string{"RESTATE_PORT": "", "PORT": "", "HEALTH_PORT": "", "AGENT_NAME": "", "POSTGRES_URL": "postgres://pg:pw@pghost:5432/aerial", "DATABASE_URL": "postgres://app:secret@db:5432/olddb"},
+			wantRestatePort: "9080",
+			wantHealthPort:  "4028",
+			wantAgentName:   "aerial",
+			wantPostgresURL: "postgres://pg:pw@pghost:5432/aerial",
+		},
 	}
 
 	for _, tc := range tests {
@@ -265,8 +283,8 @@ func TestLoadConfigFromEnv(t *testing.T) {
 	}
 
 	t.Run("postgres host without password fails fast", func(t *testing.T) {
-		t.Setenv("DATABASE_URL", "")
 		t.Setenv("POSTGRES_URL", "")
+		t.Setenv("DATABASE_URL", "postgres://app:secret@db:5432/olddb")
 		t.Setenv("POSTGRES_HOST", "postgres")
 		t.Setenv("POSTGRES_PASSWORD", "")
 		_, err := LoadConfigFromEnv()

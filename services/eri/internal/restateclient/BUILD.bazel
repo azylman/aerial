@@ -30,7 +30,6 @@ go_test(
     ],
     embed = [":restateclient"],
     deps = [
-        "//pkg/eriwire",
         "//services/eri/pkg/llmcall",
         "//services/eri/pkg/metrics",
         "//services/eri/pkg/queue",

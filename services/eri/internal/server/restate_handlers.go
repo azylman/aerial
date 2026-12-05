@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/eri/internal/restateclient"
 	"github.com/azylman/aerial/services/eri/pkg/queue"
@@ -29,36 +28,4 @@ func handlePromptViaRestate(ctx context.Context, client *restateclient.RestateIn
 	}
 	idempotencyKey := "prompt:" + channelID + ":" + keyID
 	return client.EnqueueThread(ctx, channelID, reqEnqueue, idempotencyKey)
-}
-
-// handleDispatchViaRestate enqueues a dispatch keyed on keyID. As with prompts, an empty recordID
-// (derived keyID) lets DispatchSession.Enqueue mint the row ID from its invocation.
-func handleDispatchViaRestate(ctx context.Context, client *restateclient.RestateIngressClient, req DispatchRequest, sessionKey, recordID, keyID string) (eriwire.DispatchEnqueueResponse, error) {
-	bReq := eriwire.BrainDispatchRequest{
-		ID:             recordID,
-		Source:         strings.ToLower(strings.TrimSpace(req.Source)),
-		SessionID:      sessionKey,
-		TargetID:       req.TargetID,
-		VanadisChunkID: strings.TrimSpace(req.VanadisChunkID),
-		CardKey:        strings.TrimSpace(req.CardKey),
-		Prompt:         req.Prompt,
-		Effort:         strings.ToLower(strings.TrimSpace(req.Effort)),
-		Model:          strings.TrimSpace(req.Model),
-		SkipIfActive:   req.SkipIfActive,
-		Traceparent:    tracing.Traceparent(ctx),
-	}
-	return client.EnqueueDispatch(ctx, sessionKey, bReq, keyID)
-}
-
-func handleCancelDispatchViaRestate(ctx context.Context, client *restateclient.RestateIngressClient, dispatchID, buildID, reason string) (int, []string, error) {
-	resp, err := client.CancelDispatchImmediate(ctx, queue.CancelDispatchControlRequest{
-		DispatchID: dispatchID,
-		BuildID:    buildID,
-		ChunkID:    buildID,
-		Reason:     reason,
-	})
-	if err != nil {
-		return 0, nil, err
-	}
-	return resp.CancelledCount, resp.CancelledIDs, nil
 }

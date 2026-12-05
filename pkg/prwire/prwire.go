@@ -102,9 +102,11 @@ const (
 	// delayed recheck; PRHandlerBranchConflict applies a conflict a branch
 	// update observed; PRHandlerHeadRefMissing closes a PR whose head ref
 	// vanished.
-	PRHandlerConflictCheck  = "HandleConflictCheck"
-	PRHandlerBranchConflict = "HandleBranchConflict"
-	PRHandlerHeadRefMissing = "HandleHeadRefMissing"
+	PRHandlerConflictCheck       = "HandleConflictCheck"
+	PRHandlerBranchConflict      = "HandleBranchConflict"
+	PRHandlerHeadRefMissing      = "HandleHeadRefMissing"
+	PRHandlerAutoMergeStallCheck = "HandleAutoMergeStallCheck"
+	PRHandlerApprovalPassed      = "HandleApprovalPassed"
 	// PRHandlerKustomizationRequested records a rollout's reconcile
 	// requests (and, restate-owned, patches them); a promoted rollout's
 	// RepoObject forward targets it. PRHandlerRetryFluxReconcile is the

@@ -143,7 +143,7 @@ func runDiscordCatchUpSweepGuardCase(ctx context.Context, t *testing.T, tc sweep
 	if transport != nil {
 		assert.Empty(t, transport.messageCalls, "fetch calls")
 	}
-	assert.Empty(t, srv.processedIngress, "processedIngress")
+	assert.Empty(t, srv.ingressJobs(), "ingressJobs")
 }
 
 func TestRunDiscordCatchUpSweep_GuardsAndFastPath(t *testing.T) {
@@ -233,7 +233,7 @@ func runDiscordCatchUpSweepDiscoveryCase(ctx context.Context, t *testing.T, tc s
 	RunCatchUpSweepForAgent(ctx, session, srv, sweepNow, "")
 
 	assert.Empty(t, transport.messageCalls, "fetch calls")
-	assert.Empty(t, srv.processedIngress, "processedIngress")
+	assert.Empty(t, srv.ingressJobs(), "ingressJobs")
 }
 
 func TestRunDiscordCatchUpSweep_GuildAndThreadDiscovery(t *testing.T) {
@@ -310,8 +310,8 @@ func assertCatchUpSweepServer(t *testing.T, tc sweepEnqueueCase, srv *testIngres
 	if srv == nil {
 		return
 	}
-	calls := srv.processedIngress
-	assert.Len(t, calls, len(tc.wantEnqueuedIDs), "processedIngress")
+	calls := srv.ingressJobs()
+	assert.Len(t, calls, len(tc.wantEnqueuedIDs), "ingressJobs")
 	for idx, wantID := range tc.wantEnqueuedIDs {
 		if idx < len(calls) && calls[idx].Message != nil {
 			assert.Equal(t, wantID, calls[idx].Message.ID, "call[%d] MessageID", idx)
@@ -377,7 +377,7 @@ func runDiscordCatchUpSweepEnqueueCase(ctx context.Context, t *testing.T, tc swe
 		assertCatchUpSweepServer(t, tc, srv)
 	}
 
-	for idx, call := range srv.processedIngress {
+	for idx, call := range srv.ingressJobs() {
 		assert.Equal(t, tc.agent, call.Agent, "call[%d] Agent", idx)
 	}
 
@@ -574,7 +574,6 @@ func TestEnqueueDiscordMessageGuards(t *testing.T) {
 			t.Parallel()
 			EnqueueDiscordMessageForAgent(context.Background(), tc.srv, nil, tc.msg, tc.botUserID, "")
 			if tc.srv != nil {
-				assert.Empty(t, tc.srv.processedIngress, "processed")
 				assert.Empty(t, tc.srv.publishedJobs, "published")
 			}
 		})
@@ -806,7 +805,7 @@ func TestCatchUpChannelMessages(t *testing.T) {
 				return
 			}
 			var gotIDs []string
-			for _, call := range tc.srv.processedIngress {
+			for _, call := range tc.srv.ingressJobs() {
 				gotIDs = append(gotIDs, call.MessageID)
 				assert.Equal(t, tc.wantGuild, call.Message.GuildID, "message %s GuildID", call.MessageID)
 				if ref := call.Message.ReferencedMessage; ref != nil {
