@@ -66,8 +66,6 @@ func TestPRObjectService_RegistryRow(t *testing.T) {
 	pendingDeployed.DeploySuccessPending = true
 	pendingDeployed.KustomizationRequests = map[string]KustomizationRequest{"core": {Namespace: "flux-system"}}
 	pendingDeployed.DeployedKustomizations = []string{"core"}
-	conflicted := svcRow("h1", "", RegistryStatusConflict, TerminalNone)
-	conflicted.MarkConflictPublished("h1")
 	failedCI := svcRow("h1", "", RegistryStatusCIFailed, TerminalNone)
 	failedCI.RecordFailedCheckRunDetailed("h1", "ci")
 	failedCI.RecordFailedCISHA("h1")
@@ -78,7 +76,6 @@ func TestPRObjectService_RegistryRow(t *testing.T) {
 	mc01, rec01 := newStateMock[*PRState](t, nil)
 	mc02, rec02 := newStateMock(t, failedCI)
 	mc03, rec03 := newStateMock(t, svcRow("h1", "", RegistryStatusOpen, TerminalNone))
-	mc04, rec04 := newStateMock(t, conflicted)
 	mc05, rec05 := newStateMock(t, svcRow("h1", "", RegistryStatusOpen, TerminalNone))
 	mc06, rec06 := newStateMock(t, svcRow("h1", "", RegistryStatusOpen, TerminalNone))
 	mc07, rec07 := newStateMock(t, svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged))
@@ -121,10 +118,6 @@ func TestPRObjectService_RegistryRow(t *testing.T) {
 		{
 			name: "merged check status keeps the merged row", got: svc.HandleCheckStatus(restate.WithMockContext(mc18), PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "m1", CheckName: "ci", CheckState: "passed"}), rec: rec18, wantSet: true,
 			want: registryRowView{Status: RegistryStatusMerged, HeadSHA: "h1", MergeSHA: "m1"},
-		},
-		{
-			name: "conflict resolved reopens", got: svc.HandleConflictResolved(restate.WithMockContext(mc04), PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1"}), rec: rec04, wantSet: true,
-			want: registryRowView{Status: RegistryStatusOpen, HeadSHA: "h1"},
 		},
 		{
 			name: "merged records merge sha", got: svc.HandleMerged(restate.WithMockContext(mc05), PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", MergeSHA: "m1"}), rec: rec05, wantSet: true,
@@ -567,7 +560,14 @@ func TestPRObjectService_CheckFailedHeadRecovery_DropAndAbsorb(t *testing.T) {
 // does not confirm keeps the stored head.
 func TestPRObjectService_CheckPassedHeadRecovery(t *testing.T) {
 	t.Parallel()
-	activeH2 := []sentCall{prIndexSend(PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h2", Lifecycle: IndexActive})}
+	activeH2 := []sentCall{
+		prIndexSend(PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h2", Lifecycle: IndexActive}),
+		{
+			service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+			input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h2", Seq: 1},
+			delayed: true,
+		},
+	}
 	tests := []struct {
 		name         string
 		evHead       string

@@ -8,7 +8,10 @@ load("//build:go_test.bzl", "go_test")
 go_test(
     name = "manifests_test",
     srcs = ["manifests_test.go"],
-    data = glob(["*.yaml"]) + [
+    data = glob([
+        "*.yaml",
+        "infra/*.yaml",
+    ]) + [
         # keep
         "//services/homepage:configmap_sources",
         "//web/theme",

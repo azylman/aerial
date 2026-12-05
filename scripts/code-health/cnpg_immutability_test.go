@@ -229,3 +229,24 @@ func TestParseCNPGResourcesIncompleteAndSort(t *testing.T) {
 	runGit(t, emptyDir, "update-ref", "refs/remotes/origin/main", "HEAD")
 	require.Empty(t, checkCNPGImmutability(emptyDir))
 }
+
+func TestCheckCNPGImmutabilityInfra(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-b", "main")
+	infraDir := filepath.Join(dir, "k8s", "infra")
+	require.NoError(t, os.MkdirAll(infraDir, 0o755), "mkdir k8s/infra")
+	manifest := filepath.Join(infraDir, "postgres-and-secrets.yaml")
+	baseYAML := "apiVersion: postgresql.cnpg.io/v1\nkind: Database\nmetadata:\n  name: aerial\nspec:\n  cluster:\n    name: postgres-18\n"
+	headYAML := "apiVersion: postgresql.cnpg.io/v1\nkind: Database\nmetadata:\n  name: aerial\nspec:\n  cluster:\n    name: postgres-19\n"
+	require.NoError(t, os.WriteFile(manifest, []byte(baseYAML), 0o644), "write base yaml")
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-m", "base")
+	runGit(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+	require.NoError(t, os.WriteFile(manifest, []byte(headYAML), 0o644), "write head yaml")
+
+	got := checkCNPGImmutability(dir)
+	require.Len(t, got, 1)
+	require.Contains(t, got[0], "k8s/infra/postgres-and-secrets.yaml: Database 'default/aerial' changes spec.cluster.name from 'postgres-18' to 'postgres-19'")
+}

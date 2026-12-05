@@ -42,6 +42,7 @@ type ownedIngress struct {
 	paths         []string
 	bodies        []string
 	sendCode      int
+	sendCodes     map[string]int
 	callCode      int
 	callBody      string
 	handlerBodies map[string]string
@@ -73,8 +74,12 @@ func (in *ownedIngress) serve(t *testing.T) string {
 		}
 		in.paths = append(in.paths, path)
 		in.bodies = append(in.bodies, string(raw))
-		w.WriteHeader(in.sendCode)
-		if in.sendCode >= 200 && in.sendCode < 300 {
+		code := in.sendCode
+		if c, ok := in.sendCodes[path]; ok {
+			code = c
+		}
+		w.WriteHeader(code)
+		if code >= 200 && code < 300 {
 			_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
 		}
 	}))
@@ -543,9 +548,16 @@ func restateOwnedPullRequestCases() []restateOwnedGitHubCase {
 			wantPaths: []string{ownedPRKey + "HandleReopened/send"}, wantBodies: []string{`"pr_number":42,"agent":"aerial","head_sha"`},
 		},
 		{
-			name: "ready_for_review routes to HandleReadyForReview", wantPRNumber: 42, event: ghEventPullRequest,
-			body:      prPayload("azylman/aerial", "ready_for_review", false, "feat", "", ""),
-			wantPaths: []string{ownedPRKey + "HandleReadyForReview/send"}, wantBodies: []string{`"pr_number":42,"head_sha":"` + ownedHead + `"`},
+			name: "ready_for_review triggers repo auto-update cascade", wantPRNumber: 42, event: ghEventPullRequest,
+			cfg:        Config{AutoUpdatePRAuthors: []string{"dependabot[bot]"}},
+			body:       prPayload("azylman/aerial", "ready_for_review", false, "feat", "", ""),
+			wantPaths:  []string{ownedPRKey + "HandleReadyForReview/send", ownedRepoK + "HandleAutoUpdate/send"},
+			wantBodies: []string{`"pr_number":42,"head_sha":"` + ownedHead + `"`, `"pr_number":42,"head_sha":"` + ownedHead + `","check_name":"ready_for_review:d1","auto_update":{"authors":["dependabot[bot]"]}}`},
+		},
+		{
+			name: "ready_for_review without a head skips auto-update", wantPRNumber: 42, event: ghEventPullRequest,
+			body:      []byte(`{"action":"ready_for_review","number":42,"pull_request":{"number":42,"head":{"ref":"feat","sha":""}},"repository":{"full_name":"azylman/aerial"}}`),
+			wantPaths: []string{ownedPRKey + "HandleReadyForReview/send"},
 		},
 		{
 			name: "synchronize carries the compare-and-set head and fact", wantPRNumber: 42, event: ghEventPullRequest,
@@ -628,8 +640,8 @@ func restateOwnedPullRequestSecurityCases() []restateOwnedGitHubCase {
 		{
 			name: "same-repo pr in forked repository with matching full_name self-registers", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{Bots: defaultOwnerBots, GitHubOwner: "azylman"},
 			body:       []byte(`{"action":"opened","number":42,"pull_request":{"number":42,"title":"Forked repo PR","state":"open","body":` + fmt.Sprintf("%q", aerialBody("aerial", ownedThread)) + `,"user":{"login":"azylman"},"head":{"ref":"feat","sha":"` + ownedHead + `","repo":{"full_name":"azylman/aerial","fork":true}}},"repository":{"full_name":"azylman/aerial"},"sender":{"login":"azylman"}}`),
-			wantPaths:  []string{ownedPRKey + "HandleSelfRegistered/send", ownedPRKey + "HandleOpened/send"},
-			wantBodies: []string{`"target_id":"` + ownedThread + `"`, `"event":"opened"`},
+			wantPaths:  []string{ownedPRKey + "HandleSelfRegistered/send", ownedPRKey + "HandleOpened/send", ownedPRKey + "HandleApprovalPassed/send"},
+			wantBodies: []string{`"target_id":"` + ownedThread + `"`, `"event":"opened"`, `"head_sha":"` + ownedHead + `"`},
 		},
 	}
 }
@@ -1004,4 +1016,64 @@ func TestProcessOwnedWorkflowRun_RoboRevOverrideMetric(t *testing.T) {
 			assert.Equal(t, before+tc.wantDelta, testutil.ToFloat64(counter), "aerial_roborev_overrides_total{repo=%q}", tc.repo)
 		})
 	}
+}
+
+func TestReadyForReviewAutoUpdateDeliveryKey(t *testing.T) {
+	t.Parallel()
+	h := newOwnedHarness(t, Config{AutoUpdatePRAuthors: []string{"dependabot[bot]"}}, &ownedIngress{sendCode: http.StatusAccepted, callCode: http.StatusOK, callBody: "{}"}, "{}")
+	payload := prPayload("azylman/aerial", "ready_for_review", false, "feat", "", "")
+
+	for _, delivery := range []string{"d1", "d1", "d2", ""} {
+		_, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventPullRequest, delivery, payload)
+		require.NoError(t, err)
+	}
+
+	h.assertEdgeOnly(t,
+		[]string{
+			ownedPRKey + "HandleReadyForReview/send",
+			ownedRepoK + "HandleAutoUpdate/send",
+			ownedPRKey + "HandleReadyForReview/send",
+			ownedRepoK + "HandleAutoUpdate/send",
+			ownedPRKey + "HandleReadyForReview/send",
+			ownedRepoK + "HandleAutoUpdate/send",
+			ownedPRKey + "HandleReadyForReview/send",
+			ownedRepoK + "HandleAutoUpdate/send",
+		},
+		[]string{
+			`"pr_number":42,"head_sha":"` + ownedHead + `"`,
+			`"check_name":"ready_for_review:d1","auto_update":{"authors":["dependabot[bot]"]}}`,
+			`"pr_number":42,"head_sha":"` + ownedHead + `"`,
+			`"check_name":"ready_for_review:d1","auto_update":{"authors":["dependabot[bot]"]}}`,
+			`"pr_number":42,"head_sha":"` + ownedHead + `"`,
+			`"check_name":"ready_for_review:d2","auto_update":{"authors":["dependabot[bot]"]}}`,
+			`"pr_number":42,"head_sha":"` + ownedHead + `"`,
+			`"check_name":"ready_for_review","auto_update":{"authors":["dependabot[bot]"]}}`,
+		},
+	)
+}
+
+func TestReadyForReviewAutoUpdateSendFailureRetries(t *testing.T) {
+	t.Parallel()
+	h := newOwnedHarness(t, Config{AutoUpdatePRAuthors: []string{"dependabot[bot]"}}, &ownedIngress{
+		sendCode: http.StatusAccepted,
+		sendCodes: map[string]int{
+			ownedRepoK + "HandleAutoUpdate/send": http.StatusServiceUnavailable,
+		},
+		callCode: http.StatusOK,
+		callBody: "{}",
+	}, "{}")
+	payload := prPayload("azylman/aerial", "ready_for_review", false, "feat", "", "")
+
+	_, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventPullRequest, "d1", payload)
+	require.Error(t, err)
+	failed, terminal := restateSendFailure(err)
+	require.True(t, failed, "restateSendFailure() failed, want retryable")
+	require.False(t, terminal, "restateSendFailure() terminal, want retryable")
+	h.assertEdgeOnly(t,
+		[]string{ownedPRKey + "HandleReadyForReview/send", ownedRepoK + "HandleAutoUpdate/send"},
+		[]string{
+			`"pr_number":42,"head_sha":"` + ownedHead + `"`,
+			`"check_name":"ready_for_review:d1","auto_update":{"authors":["dependabot[bot]"]}}`,
+		},
+	)
 }

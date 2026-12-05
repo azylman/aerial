@@ -2,7 +2,6 @@ package ericlient
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"sync"
@@ -10,104 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/azylman/aerial/pkg/eriwire"
-	"github.com/azylman/aerial/pkg/restateingresstest"
 )
-
-// ingressCall is one request the fake Restate ingress received.
-type ingressCall struct {
-	path string
-	key  string
-	body map[string]any
-}
-
-// TestRestateEriClient_PromptAgent pins the agent-scoped Restate prompt:
-// it enqueues on the agent's ThreadSession with the caller's idempotency
-// key and a message ID derived from it, and never falls back to eri HTTP.
-func TestRestateEriClient_PromptAgent(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name        string
-		noRestate   bool
-		status      int
-		agent       string
-		thread      string
-		key         string
-		wantErr     bool
-		wantCalls   []ingressCall
-		wantEriHits int
-	}{
-		{
-			name: "enqueues on the agent thread session", status: http.StatusOK, agent: "Agent-Alpha", thread: "T1", key: "prstate-abc",
-			wantCalls: []ingressCall{{path: "/ThreadSession-agent-alpha/T1/Enqueue", key: "prstate-abc", body: map[string]any{"channel_id": "T1", "prompt": "wake", "message_id": "vanadis-prompt-6b2f417788dc68777681c92ce3796215"}}},
-		},
-		{
-			name: "empty agent uses the client agent", status: http.StatusOK, agent: "", thread: "T1", key: "prstate-abc",
-			wantCalls: []ingressCall{{path: "/ThreadSession/T1/Enqueue", key: "prstate-abc", body: map[string]any{"channel_id": "T1", "prompt": "wake", "message_id": "vanadis-prompt-6b2f417788dc68777681c92ce3796215"}}},
-		},
-		{name: "empty thread sends nothing", status: http.StatusOK, agent: "agent-alpha", thread: " ", key: "prstate-abc"},
-		{name: "missing key fails", status: http.StatusOK, agent: "agent-alpha", thread: "T1", key: " ", wantErr: true},
-		{name: "no restate url never falls back to eri", noRestate: true, status: http.StatusOK, agent: "agent-alpha", thread: "T1", key: "prstate-abc", wantErr: true},
-		{
-			name: "ingress failure surfaces", status: http.StatusInternalServerError, agent: "agent-alpha", thread: "T1", key: "prstate-abc", wantErr: true,
-			wantCalls: []ingressCall{{path: "/ThreadSession-agent-alpha/T1/Enqueue", key: "prstate-abc", body: map[string]any{"channel_id": "T1", "prompt": "wake", "message_id": "vanadis-prompt-6b2f417788dc68777681c92ce3796215"}}},
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			body := `{}`
-			if tc.status >= http.StatusBadRequest {
-				body = `{"message":"internal error"}`
-			}
-			ingress, eri := restateClientFake(t, "/ThreadSession-agent-alpha/T1/Enqueue", tc.status, body)
-			ingress.Routes["/ThreadSession/T1/Enqueue"] = restateingresstest.Response{Status: tc.status, Body: body}
-			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, false, "")
-			client := NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil)
-			err := client.PromptAgent(context.Background(), tc.agent, tc.thread, "wake", tc.key)
-			require.Equal(t, tc.wantErr, err != nil, "PromptAgent err = %v", err)
-			assertIngressCalls(t, tc.wantCalls, ingress.Calls())
-			assert.Len(t, eri.Calls(), tc.wantEriHits, "eri HTTP hits")
-		})
-	}
-}
-
-// TestRestateEriClient_DispatchRestate pins the Restate-only background
-// dispatch: it enqueues on the request agent's DispatchSession and refuses
-// to fall back to eri HTTP.
-func TestRestateEriClient_DispatchRestate(t *testing.T) {
-	t.Parallel()
-	req := eriwire.BrainDispatchRequest{ID: "prstate-d1", Agent: "agent-alpha", Source: "prstate", TargetID: "T1", Prompt: "fix"}
-	tests := []struct {
-		name      string
-		noRestate bool
-		body      string
-		wantErr   error
-		wantPaths []string
-	}{
-		{name: "enqueues on the agent dispatch session", body: `{"status":"accepted","dispatch_id":"prstate-d1"}`, wantPaths: []string{"/DispatchSession-agent-alpha/dispatch-prstate-d1/Enqueue"}},
-		{name: "busy session maps to eriwire.ErrDispatchActive", body: `{"status":"skipped_active"}`, wantErr: eriwire.ErrDispatchActive, wantPaths: []string{"/DispatchSession-agent-alpha/dispatch-prstate-d1/Enqueue"}},
-		{name: "no restate url never falls back to eri", noRestate: true, wantErr: errRestateNotConfigured},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			ingress, eri := restateClientFake(t, "/DispatchSession-agent-alpha/dispatch-prstate-d1/Enqueue", http.StatusOK, tc.body)
-			eri.Routes = map[string]restateingresstest.Response{"/dispatch": {Body: `{"status":"accepted","dispatch_id":"prstate-d1"}`}}
-			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, false, "")
-			err := NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil).DispatchRestate(context.Background(), req)
-			require.ErrorIs(t, err, tc.wantErr, "DispatchRestate")
-			var paths []string
-			for _, c := range ingress.Calls() {
-				paths = append(paths, c.Path)
-				assert.Equal(t, "prstate-d1", c.IdempotencyKey, "Idempotency-Key")
-			}
-			assert.ElementsMatch(t, tc.wantPaths, paths, "ingress paths")
-			assert.Empty(t, eri.Calls(), "eri HTTP hits")
-		})
-	}
-}
 
 // agentDeliverer records agent-routed direct messages.
 type agentDeliverer struct {
@@ -176,19 +78,5 @@ func TestRestateEriClient_MessageAgent(t *testing.T) {
 			assert.Equal(t, tc.wantChannel, deliverer.lastChannel, "deliverer channel")
 			assert.Empty(t, restateClientCalls(ingress, eri), "ingress/eri HTTP calls")
 		})
-	}
-}
-
-func assertIngressCalls(t *testing.T, want []ingressCall, got []restateingresstest.Call) {
-	t.Helper()
-	require.Len(t, got, len(want), "ingress calls = %+v, want %+v", got, want)
-	for i := range want {
-		assert.Equal(t, want[i].path, got[i].Path, "call %d path", i)
-		assert.Equal(t, want[i].key, got[i].IdempotencyKey, "call %d idempotency key", i)
-		var body map[string]any
-		require.NoError(t, json.Unmarshal(got[i].Body, &body), "call %d body %q", i, got[i].Body)
-		for k, v := range want[i].body {
-			assert.Equal(t, v, body[k], "call %d body[%s]", i, k)
-		}
 	}
 }

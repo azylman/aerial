@@ -169,10 +169,11 @@ func newParitySim(t *testing.T) *paritySim {
 		"PRObject/" + "Register":                             bindOut(pr.Register),
 		"PRObject/" + prwire.PRHandlerCheckFailed:            bindErr(pr.HandleCheckFailed),
 		"PRObject/" + prwire.PRHandlerCheckPassed:            bindErr(pr.HandleCheckPassed),
+		"PRObject/" + prwire.PRHandlerApprovalPassed:         bindErr(pr.HandleApprovalPassed),
+		"PRObject/" + prwire.PRHandlerAutoMergeStallCheck:    bindErr(pr.HandleAutoMergeStallCheck),
 		"PRObject/" + prwire.PRHandlerCIRecovered:            bindOut(pr.HandleCIRecovered),
 		"PRObject/" + prwire.PRHandlerCheckStatus:            bindErr(pr.HandleCheckStatus),
 		"PRObject/" + prwire.PRHandlerConflict:               bindOut(pr.HandleConflict),
-		"PRObject/" + "HandleConflictResolved":               bindErr(pr.HandleConflictResolved),
 		"PRObject/" + prwire.PRHandlerSynchronized:           bindErr(pr.HandleSynchronized),
 		"PRObject/" + prwire.PRHandlerMerged:                 bindErr(pr.HandleMerged),
 		"PRObject/" + "HandleClosed":                         bindErr(pr.HandleClosed),
@@ -187,13 +188,11 @@ func newParitySim(t *testing.T) *paritySim {
 		"PRObject/" + prwire.PRHandlerDeployFailureDeadline:  bindErr(pr.HandleDeployFailureDeadline),
 		"PRObject/" + prwire.PRHandlerDeployFailed:           bindErr(pr.HandleDeployFailed),
 		"PRObject/" + "HandleDeployObserved":                 bindErr(pr.HandleDeployObserved),
-		"PRObject/" + "HandleReadinessRetry":                 bindErr(pr.HandleReadinessRetry),
 		"RepoObject/" + prwire.RepoHandlerPRIndex:            bindErr(repo.HandlePRIndex),
 		"RepoObject/" + "HandleMainPush":                     bindErr(repo.HandleMainPush),
 		"RepoObject/" + prwire.RepoHandlerAutoUpdate:         bindErr(repo.HandleAutoUpdate),
 		"RepoObject/" + prwire.RepoHandlerGitPush:            bindErr(repo.HandleGitPush),
 		"RepoObject/" + prwire.RepoHandlerImagePromotion:     bindErr(repo.HandleImagePromotion),
-		"RepoObject/" + "HandleKustomizationStatus":          bindErr(repo.HandleKustomizationStatus),
 		"RepoObject/" + prwire.RepoHandlerRolloutIndex:       bindErr(repo.HandleRolloutIndex),
 		"RepoObject/" + "HandlePushBySHA":                    bindErr(repo.HandlePushBySHA),
 		"RepoObject/" + "HandleHeldReplay":                   bindErr(repo.HandleHeldReplay),
@@ -340,7 +339,10 @@ func (s *paritySim) FetchPR(context.Context, string, int) (GitHubPR, *GitHubErro
 }
 
 func (s *paritySim) FetchPRMergeability(context.Context, string, int) (GitHubPR, *GitHubError) {
-	s.record(prwire.EffectGitHubConflictCheck, s.currentPRKey(prwire.EffectGitHubConflictCheck))
+	if s.current.handler == prwire.PRHandlerAutoMergeStallCheck {
+		return GitHubPR{}, nil
+	}
+	s.record("unexpected_fetch_pr_mergeability", s.current.key)
 	return GitHubPR{}, nil
 }
 
