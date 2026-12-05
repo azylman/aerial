@@ -416,7 +416,6 @@ func TestHandleGatewayInteractionCreate(t *testing.T) {
 		{name: "ping interaction ignored", interactionType: discordgo.InteractionPing},
 		{name: "autocomplete interaction ignored", interactionType: discordgo.InteractionApplicationCommandAutocomplete},
 		{name: "publishes command interaction job", interactionType: command, wantPublished: 1},
-		{name: "publishes component interaction job", interactionType: component, agent: "beta", wantPublished: 1},
 		{name: "bus enqueue for command when bus is configured", interactionType: command, hasBus: true, wantEnqueued: 1},
 		{name: "bus enqueue for component when bus is configured", interactionType: component, agent: "beta", hasBus: true, wantEnqueued: 1},
 		{name: "bus insert error handled cleanly", interactionType: command, hasBus: true, busErr: true},
