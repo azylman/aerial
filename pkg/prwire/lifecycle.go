@@ -2,13 +2,12 @@ package prwire
 
 import "time"
 
-// PRRolloutState tracks Kubernetes / GitOps rollout progress across jobs and Kustomizations.
+// PRRolloutState tracks Kubernetes / GitOps rollout progress across jobs.
 type PRRolloutState struct {
-	ExpectedJobs          []string          `json:"expected_jobs,omitempty"`
-	StartedJobs           []string          `json:"started_jobs,omitempty"`
-	DeployedJobs          []string          `json:"deployed_jobs,omitempty"`
-	JobStates             map[string]string `json:"job_states,omitempty"`
-	KustomizationStatuses map[string]string `json:"kustomization_statuses,omitempty"`
+	ExpectedJobs []string          `json:"expected_jobs,omitempty"`
+	StartedJobs  []string          `json:"started_jobs,omitempty"`
+	DeployedJobs []string          `json:"deployed_jobs,omitempty"`
+	JobStates    map[string]string `json:"job_states,omitempty"`
 }
 
 // PRLifecycleEvent represents pull request and deployment lifecycle transitions on aerial.pr.<event>.

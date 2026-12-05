@@ -30,10 +30,6 @@ func (b *BuildObject) flow() *prflow.Flow {
 	return prflow.NewFlow(b.store, b.executor)
 }
 
-func CanFallbackThreadRepoLookup(ev prwire.PRLifecycleEvent) bool {
-	return prflow.CanFallbackThreadRepoLookup(ev)
-}
-
 // ExtractChunkIDFromBranch delegates to the canonical internal/model helper.
 func ExtractChunkIDFromBranch(repo, branch string) string {
 	return model.ExtractChunkIDFromBranch(repo, branch)
