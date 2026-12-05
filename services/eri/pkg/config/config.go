@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"log"
-	"maps"
 	"os"
 	stdpath "path"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -194,23 +192,11 @@ func (e *WebhookEndpoint) GetOnTimeout(defaultAction string) string {
 	return strings.ToLower(strings.TrimSpace(e.OnTimeoutAction))
 }
 
-type OllamaConfig struct {
-	BaseURL     string `yaml:"base_url"     json:"base_url"`
-	Model       string `yaml:"model"        json:"model"`
-	QueryPrefix string `yaml:"query_prefix" json:"query_prefix"`
-	NumCtx      int    `yaml:"num_ctx"      json:"num_ctx"`
-}
-
 type TargetMcpConfig struct {
 	Common    map[string]json.RawMessage `yaml:"common,omitempty"    json:"common,omitempty"`
 	Discord   map[string]json.RawMessage `yaml:"discord,omitempty"   json:"discord,omitempty"`
 	Voice     map[string]json.RawMessage `yaml:"voice,omitempty"     json:"voice,omitempty"`
 	Ephemeral map[string]json.RawMessage `yaml:"ephemeral,omitempty" json:"ephemeral,omitempty"`
-}
-
-// SecretsConfig encapsulates credential configurations for redaction registration.
-type SecretsConfig struct {
-	DiscordToken string `yaml:"discord_token,omitempty" json:"discord_token,omitempty"`
 }
 
 // MCPServerConfig defines an MCP server configuration.
@@ -220,14 +206,6 @@ type MCPServerConfig struct {
 	Env       map[string]string `json:"env,omitempty"       yaml:"env,omitempty"`
 	ServerURL string            `json:"serverUrl,omitempty" yaml:"server_url,omitempty"`
 	Headers   map[string]string `json:"headers,omitempty"   yaml:"headers,omitempty"`
-}
-
-// MCPServersConfig groups MCP server configurations by target category.
-type MCPServersConfig struct {
-	Common    map[string]MCPServerConfig `yaml:"common,omitempty"    json:"common,omitempty"`
-	Eri       map[string]MCPServerConfig `yaml:"eri,omitempty"       json:"eri,omitempty"`
-	Voice     map[string]MCPServerConfig `yaml:"voice,omitempty"     json:"voice,omitempty"`
-	Ephemeral map[string]MCPServerConfig `yaml:"ephemeral,omitempty" json:"ephemeral,omitempty"`
 }
 
 type VoiceConfig struct {
@@ -241,9 +219,8 @@ type VoiceConfig struct {
 // TranscriptsConfig points the transcript index at the transcripts service or stack label.
 // Stack labels the rows this instance writes (empty defaults to its own DatabaseURL DB name).
 type TranscriptsConfig struct {
-	Stack         string `yaml:"stack,omitempty"           json:"stack,omitempty"`
-	IndexerURL    string `yaml:"indexer_url,omitempty"     json:"indexer_url,omitempty"`
-	MaxBatchBytes int    `yaml:"max_batch_bytes,omitempty" json:"max_batch_bytes,omitempty"`
+	Stack      string `yaml:"stack,omitempty"       json:"stack,omitempty"`
+	IndexerURL string `yaml:"indexer_url,omitempty" json:"indexer_url,omitempty"`
 }
 
 // CredentialSource selects an explicit credential file or disables provisioning.
@@ -277,52 +254,42 @@ func (c CredentialSources) Validate() error {
 }
 
 type ConfigData struct {
-	CredentialSources         CredentialSources        `yaml:"credential_sources"                     json:"credential_sources"`
-	Model                     string                   `yaml:"model"                                  json:"model"`
-	Timezone                  string                   `yaml:"timezone"                               json:"timezone"`
-	SystemChannel             string                   `yaml:"system_channel"                         json:"system_channel"`
-	AdminUsers                []string                 `yaml:"admin_users"                            json:"admin_users"`
-	Channels                  map[string]ChannelPolicy `yaml:"channels"                               json:"channels"`
-	Secrets                   SecretsConfig            `yaml:"secrets,omitempty"                      json:"secrets,omitempty"`
-	McpServers                TargetMcpConfig          `yaml:"mcp_servers,omitempty"                  json:"mcp_servers,omitempty"`
-	MCPServers                MCPServersConfig         `yaml:"-"                                      json:"-"`
-	Voice                     VoiceConfig              `yaml:"voice,omitempty"                        json:"voice,omitempty"`
-	DatabaseURL               string                   `yaml:"database_url"                           json:"database_url"`
-	Port                      string                   `yaml:"port"                                   json:"port"`
-	AgyBin                    string                   `yaml:"agy_bin"                                json:"agy_bin"`
-	APIKey                    string                   `yaml:"api_key"                                json:"api_key"`
-	HarnessAPIKey             string                   `yaml:"harness_api_key,omitempty"              json:"harness_api_key,omitempty"`
-	SystemPrompt              string                   `yaml:"system_prompt"                          json:"system_prompt"`
-	DiscordToken              string                   `yaml:"discord_token"                          json:"discord_token"`
-	GitHubPAT                 string                   `yaml:"github_pat"                             json:"github_pat"`
-	Ollama                    OllamaConfig             `yaml:"ollama"                                 json:"ollama"`
-	LowEffortModel            string                   `yaml:"low_effort_model"                       json:"low_effort_model"`
-	MediumEffortModel         string                   `yaml:"medium_effort_model"                    json:"medium_effort_model"`
-	ClassifierURL             string                   `yaml:"classifier_url,omitempty"               json:"classifier_url,omitempty"`
-	ClassifierModel           string                   `yaml:"classifier_model,omitempty"             json:"classifier_model,omitempty"`
-	ClassifierProtocol        string                   `yaml:"classifier_protocol,omitempty"          json:"classifier_protocol,omitempty"`
-	ThreadTitleURL            string                   `yaml:"thread_title_url,omitempty"             json:"thread_title_url,omitempty"`
-	ThreadTitleModel          string                   `yaml:"thread_title_model,omitempty"           json:"thread_title_model,omitempty"`
-	GeminiHomeDir             string                   `yaml:"gemini_home_dir,omitempty"              json:"gemini_home_dir,omitempty"`
-	DataDir                   string                   `yaml:"data_dir,omitempty"                     json:"data_dir,omitempty"`
-	MCPConfig                 string                   `yaml:"mcp_config,omitempty"                   json:"mcp_config,omitempty"`
-	DaemonIdleTimeout         time.Duration            `yaml:"daemon_idle_timeout,omitempty"          json:"daemon_idle_timeout,omitempty"`
-	MaxConcurrentDaemons      int                      `yaml:"max_concurrent_daemons,omitempty"       json:"max_concurrent_daemons,omitempty"`
-	MaxBackgroundTaskDuration time.Duration            `yaml:"max_background_task_duration,omitempty" json:"max_background_task_duration,omitempty"`
-	Engine                    string                   `yaml:"engine,omitempty"                       json:"engine,omitempty"`
-	ClaudeBin                 string                   `yaml:"claude_bin,omitempty"                   json:"claude_bin,omitempty"`
-	CodexBin                  string                   `yaml:"codex_bin,omitempty"                    json:"codex_bin,omitempty"`
-	MuseBin                   string                   `yaml:"muse_bin,omitempty"                     json:"muse_bin,omitempty"`
-	BotID                     string                   `yaml:"bot_id"                                 json:"bot_id"`
-	SynapseURL                string                   `yaml:"synapse_url"                            json:"synapse_url"`
-	VanadisURL                string                   `yaml:"vanadis_url"                            json:"vanadis_url"`
-	HaroURL                   string                   `yaml:"haro_url"                               json:"haro_url"`
-	CovenURL                  string                   `yaml:"coven_url"                              json:"coven_url"`
-	NATSURL                   string                   `yaml:"nats_url"                               json:"nats_url"`
-	RestateAdminURL           string                   `yaml:"restate_admin_url"                      json:"restate_admin_url"`
-	Transcripts               TranscriptsConfig        `yaml:"transcripts,omitempty"                  json:"transcripts,omitempty"`
-	PushScan                  PushScanConfig           `yaml:"push_scan,omitempty"                    json:"push_scan,omitempty"`
-	EgressScan                EgressScanConfig         `yaml:"egress_scan,omitempty"                  json:"egress_scan,omitempty"`
+	CredentialSources  CredentialSources        `yaml:"credential_sources"            json:"credential_sources"`
+	Model              string                   `yaml:"model"                         json:"model"`
+	Timezone           string                   `yaml:"timezone"                      json:"timezone"`
+	SystemChannel      string                   `yaml:"system_channel"                json:"system_channel"`
+	AdminUsers         []string                 `yaml:"admin_users"                   json:"admin_users"`
+	Channels           map[string]ChannelPolicy `yaml:"channels"                      json:"channels"`
+	McpServers         TargetMcpConfig          `yaml:"mcp_servers,omitempty"         json:"mcp_servers,omitempty"`
+	Voice              VoiceConfig              `yaml:"voice,omitempty"               json:"voice,omitempty"`
+	DatabaseURL        string                   `yaml:"database_url"                  json:"database_url"`
+	Port               string                   `yaml:"port"                          json:"port"`
+	AgyBin             string                   `yaml:"agy_bin"                       json:"agy_bin"`
+	APIKey             string                   `yaml:"api_key"                       json:"api_key"`
+	HarnessAPIKey      string                   `yaml:"harness_api_key,omitempty"     json:"harness_api_key,omitempty"`
+	DiscordToken       string                   `yaml:"discord_token"                 json:"discord_token"`
+	GitHubPAT          string                   `yaml:"github_pat"                    json:"github_pat"`
+	LowEffortModel     string                   `yaml:"low_effort_model"              json:"low_effort_model"`
+	MediumEffortModel  string                   `yaml:"medium_effort_model"           json:"medium_effort_model"`
+	ClassifierURL      string                   `yaml:"classifier_url,omitempty"      json:"classifier_url,omitempty"`
+	ClassifierModel    string                   `yaml:"classifier_model,omitempty"    json:"classifier_model,omitempty"`
+	ClassifierProtocol string                   `yaml:"classifier_protocol,omitempty" json:"classifier_protocol,omitempty"`
+	GeminiHomeDir      string                   `yaml:"gemini_home_dir,omitempty"     json:"gemini_home_dir,omitempty"`
+	DataDir            string                   `yaml:"data_dir,omitempty"            json:"data_dir,omitempty"`
+	Engine             string                   `yaml:"engine,omitempty"              json:"engine,omitempty"`
+	ClaudeBin          string                   `yaml:"claude_bin,omitempty"          json:"claude_bin,omitempty"`
+	CodexBin           string                   `yaml:"codex_bin,omitempty"           json:"codex_bin,omitempty"`
+	MuseBin            string                   `yaml:"muse_bin,omitempty"            json:"muse_bin,omitempty"`
+	BotID              string                   `yaml:"bot_id"                        json:"bot_id"`
+	SynapseURL         string                   `yaml:"synapse_url"                   json:"synapse_url"`
+	VanadisURL         string                   `yaml:"vanadis_url"                   json:"vanadis_url"`
+	HaroURL            string                   `yaml:"haro_url"                      json:"haro_url"`
+	CovenURL           string                   `yaml:"coven_url"                     json:"coven_url"`
+	NATSURL            string                   `yaml:"nats_url"                      json:"nats_url"`
+	RestateAdminURL    string                   `yaml:"restate_admin_url"             json:"restate_admin_url"`
+	Transcripts        TranscriptsConfig        `yaml:"transcripts,omitempty"         json:"transcripts,omitempty"`
+	PushScan           PushScanConfig           `yaml:"push_scan,omitempty"           json:"push_scan,omitempty"`
+	EgressScan         EgressScanConfig         `yaml:"egress_scan,omitempty"         json:"egress_scan,omitempty"`
 	// TurnTimeoutMinutes caps one turn attempt; 0 (unset) resolves to DefaultTurnTimeoutMinutes.
 	// Read it through TurnTimeout, never directly.
 	TurnTimeoutMinutes int `yaml:"turn_timeout_minutes,omitempty" json:"turn_timeout_minutes,omitempty"`
@@ -515,40 +482,6 @@ func normalizePrewarmedTargets(targets []string) []string {
 	return cleanTargets
 }
 
-func applyDaemonDefaults(c *ConfigData, idleTimeout time.Duration, maxDaemons int, maxBgDuration time.Duration) {
-	if idleTimeout > 0 {
-		c.DaemonIdleTimeout = idleTimeout
-	} else {
-		c.DaemonIdleTimeout = 24 * time.Hour
-	}
-	if maxDaemons > 0 {
-		c.MaxConcurrentDaemons = maxDaemons
-	} else {
-		c.MaxConcurrentDaemons = 40
-	}
-	if maxBgDuration > 0 {
-		c.MaxBackgroundTaskDuration = maxBgDuration
-	} else {
-		c.MaxBackgroundTaskDuration = 2 * time.Hour
-	}
-}
-
-func unmarshalRawMCPConfig(rawMCP any) (string, error) {
-	if rawMCP == nil {
-		return "", nil
-	}
-	switch v := rawMCP.(type) {
-	case string:
-		return v, nil
-	default:
-		b, err := json.Marshal(v)
-		if err != nil {
-			return "", oops.In(errDomain).Wrapf(err, "failed to marshal mcp_config to JSON")
-		}
-		return string(b), nil
-	}
-}
-
 func populateTargetMcpServers(rawServers map[string]any) (TargetMcpConfig, error) {
 	cfg := TargetMcpConfig{
 		Common:    make(map[string]json.RawMessage),
@@ -595,51 +528,43 @@ func populateTargetMcpServers(rawServers map[string]any) (TargetMcpConfig, error
 
 func (c *ConfigData) UnmarshalYAML(value *yaml.Node) error {
 	type rawConfigHelper struct {
-		CredentialSources         CredentialSources        `yaml:"credential_sources"`
-		GeminiHomeDir             string                   `yaml:"gemini_home_dir"`
-		DataDir                   string                   `yaml:"data_dir"`
-		Model                     string                   `yaml:"model"`
-		Timezone                  string                   `yaml:"timezone"`
-		SystemChannel             string                   `yaml:"system_channel"`
-		AdminUsers                []string                 `yaml:"admin_users"`
-		Channels                  map[string]ChannelPolicy `yaml:"channels"`
-		McpServers                map[string]any           `yaml:"mcp_servers"`
-		Voice                     VoiceConfig              `yaml:"voice"`
-		DatabaseURL               string                   `yaml:"database_url"`
-		Port                      string                   `yaml:"port"`
-		AgyBin                    string                   `yaml:"agy_bin"`
-		APIKey                    string                   `yaml:"api_key"`
-		HarnessAPIKey             string                   `yaml:"harness_api_key"`
-		SystemPrompt              string                   `yaml:"system_prompt"`
-		DiscordToken              string                   `yaml:"discord_token"`
-		GitHubPAT                 string                   `yaml:"github_pat"`
-		Ollama                    OllamaConfig             `yaml:"ollama"`
-		LowEffortModel            string                   `yaml:"low_effort_model"`
-		MediumEffortModel         string                   `yaml:"medium_effort_model"`
-		ClassifierURL             string                   `yaml:"classifier_url"`
-		ClassifierModel           string                   `yaml:"classifier_model"`
-		ClassifierProtocol        string                   `yaml:"classifier_protocol"`
-		ThreadTitleURL            string                   `yaml:"thread_title_url"`
-		ThreadTitleModel          string                   `yaml:"thread_title_model"`
-		MCPConfig                 any                      `yaml:"mcp_config"`
-		DaemonIdleTimeout         time.Duration            `yaml:"daemon_idle_timeout"`
-		MaxConcurrentDaemons      int                      `yaml:"max_concurrent_daemons"`
-		MaxBackgroundTaskDuration time.Duration            `yaml:"max_background_task_duration"`
-		Engine                    string                   `yaml:"engine"`
-		ClaudeBin                 string                   `yaml:"claude_bin"`
-		CodexBin                  string                   `yaml:"codex_bin"`
-		MuseBin                   string                   `yaml:"muse_bin"`
-		BotID                     string                   `yaml:"bot_id"`
-		SynapseURL                string                   `yaml:"synapse_url"`
-		VanadisURL                string                   `yaml:"vanadis_url"`
-		HaroURL                   string                   `yaml:"haro_url"`
-		CovenURL                  string                   `yaml:"coven_url"`
-		NATSURL                   string                   `yaml:"nats_url"`
-		RestateAdminURL           string                   `yaml:"restate_admin_url"`
-		Transcripts               TranscriptsConfig        `yaml:"transcripts"`
-		PushScan                  PushScanConfig           `yaml:"push_scan"`
-		EgressScan                EgressScanConfig         `yaml:"egress_scan"`
-		TurnTimeoutMinutes        int                      `yaml:"turn_timeout_minutes"`
+		CredentialSources  CredentialSources        `yaml:"credential_sources"`
+		GeminiHomeDir      string                   `yaml:"gemini_home_dir"`
+		DataDir            string                   `yaml:"data_dir"`
+		Model              string                   `yaml:"model"`
+		Timezone           string                   `yaml:"timezone"`
+		SystemChannel      string                   `yaml:"system_channel"`
+		AdminUsers         []string                 `yaml:"admin_users"`
+		Channels           map[string]ChannelPolicy `yaml:"channels"`
+		McpServers         map[string]any           `yaml:"mcp_servers"`
+		Voice              VoiceConfig              `yaml:"voice"`
+		DatabaseURL        string                   `yaml:"database_url"`
+		Port               string                   `yaml:"port"`
+		AgyBin             string                   `yaml:"agy_bin"`
+		APIKey             string                   `yaml:"api_key"`
+		HarnessAPIKey      string                   `yaml:"harness_api_key"`
+		DiscordToken       string                   `yaml:"discord_token"`
+		GitHubPAT          string                   `yaml:"github_pat"`
+		LowEffortModel     string                   `yaml:"low_effort_model"`
+		MediumEffortModel  string                   `yaml:"medium_effort_model"`
+		ClassifierURL      string                   `yaml:"classifier_url"`
+		ClassifierModel    string                   `yaml:"classifier_model"`
+		ClassifierProtocol string                   `yaml:"classifier_protocol"`
+		Engine             string                   `yaml:"engine"`
+		ClaudeBin          string                   `yaml:"claude_bin"`
+		CodexBin           string                   `yaml:"codex_bin"`
+		MuseBin            string                   `yaml:"muse_bin"`
+		BotID              string                   `yaml:"bot_id"`
+		SynapseURL         string                   `yaml:"synapse_url"`
+		VanadisURL         string                   `yaml:"vanadis_url"`
+		HaroURL            string                   `yaml:"haro_url"`
+		CovenURL           string                   `yaml:"coven_url"`
+		NATSURL            string                   `yaml:"nats_url"`
+		RestateAdminURL    string                   `yaml:"restate_admin_url"`
+		Transcripts        TranscriptsConfig        `yaml:"transcripts"`
+		PushScan           PushScanConfig           `yaml:"push_scan"`
+		EgressScan         EgressScanConfig         `yaml:"egress_scan"`
+		TurnTimeoutMinutes int                      `yaml:"turn_timeout_minutes"`
 	}
 
 	var raw rawConfigHelper
@@ -671,9 +596,8 @@ func (c *ConfigData) UnmarshalYAML(value *yaml.Node) error {
 	c.NATSURL = strings.TrimRight(strings.TrimSpace(raw.NATSURL), "/")
 	c.RestateAdminURL = strings.TrimRight(strings.TrimSpace(raw.RestateAdminURL), "/")
 	c.Transcripts = TranscriptsConfig{
-		Stack:         strings.TrimSpace(raw.Transcripts.Stack),
-		IndexerURL:    strings.TrimRight(strings.TrimSpace(raw.Transcripts.IndexerURL), "/"),
-		MaxBatchBytes: raw.Transcripts.MaxBatchBytes,
+		Stack:      strings.TrimSpace(raw.Transcripts.Stack),
+		IndexerURL: strings.TrimRight(strings.TrimSpace(raw.Transcripts.IndexerURL), "/"),
 	}
 	c.PushScan = PushScanConfig{
 		RegexAllowlist:  cloneStringSlice(raw.PushScan.RegexAllowlist),
@@ -686,27 +610,15 @@ func (c *ConfigData) UnmarshalYAML(value *yaml.Node) error {
 	c.TurnTimeoutMinutes = raw.TurnTimeoutMinutes
 	c.APIKey = raw.APIKey
 	c.HarnessAPIKey = raw.HarnessAPIKey
-	c.SystemPrompt = raw.SystemPrompt
 	c.DiscordToken = raw.DiscordToken
 	c.GitHubPAT = raw.GitHubPAT
-	c.Ollama = raw.Ollama
 	c.LowEffortModel = strings.TrimSpace(raw.LowEffortModel)
 	c.MediumEffortModel = strings.TrimSpace(raw.MediumEffortModel)
 	c.ClassifierURL = strings.TrimSpace(raw.ClassifierURL)
 	c.ClassifierModel = strings.TrimSpace(raw.ClassifierModel)
 	c.ClassifierProtocol = strings.ToLower(strings.TrimSpace(raw.ClassifierProtocol))
-	c.ThreadTitleURL = strings.TrimSpace(raw.ThreadTitleURL)
-	c.ThreadTitleModel = strings.TrimSpace(raw.ThreadTitleModel)
 	c.GeminiHomeDir = raw.GeminiHomeDir
 	c.DataDir = raw.DataDir
-
-	applyDaemonDefaults(c, raw.DaemonIdleTimeout, raw.MaxConcurrentDaemons, raw.MaxBackgroundTaskDuration)
-
-	mcpCfg, err := unmarshalRawMCPConfig(raw.MCPConfig)
-	if err != nil {
-		return err
-	}
-	c.MCPConfig = mcpCfg
 
 	mcpServers, err := populateTargetMcpServers(raw.McpServers)
 	if err != nil {
@@ -827,7 +739,6 @@ func cloneConfigData(src *ConfigData) *ConfigData {
 		Voice:     cloneRawMessageMap(src.McpServers.Voice),
 		Ephemeral: cloneRawMessageMap(src.McpServers.Ephemeral),
 	}
-	dst.MCPServers = cloneMCPServers(src.MCPServers)
 	dst.Voice = VoiceConfig{
 		Engine:           src.Voice.Engine,
 		Model:            src.Voice.Model,
@@ -862,12 +773,6 @@ func DefaultConfigData() *ConfigData {
 			Voice:     make(map[string]json.RawMessage),
 			Ephemeral: make(map[string]json.RawMessage),
 		},
-		MCPServers: MCPServersConfig{
-			Common:    make(map[string]MCPServerConfig),
-			Eri:       make(map[string]MCPServerConfig),
-			Voice:     make(map[string]MCPServerConfig),
-			Ephemeral: make(map[string]MCPServerConfig),
-		},
 		Voice: VoiceConfig{
 			Engine:           EngineAgy,
 			PrewarmedTargets: []string{"kiosk"},
@@ -880,24 +785,13 @@ func DefaultConfigData() *ConfigData {
 		ClassifierURL:      "",
 		ClassifierModel:    "",
 		ClassifierProtocol: "",
-		ThreadTitleURL:     "",
-		ThreadTitleModel:   "",
 		DataDir:            "",
 		GeminiHomeDir:      "",
-		Ollama: OllamaConfig{
-			BaseURL:     "",
-			Model:       "bge-small-en-v1.5",
-			QueryPrefix: "Represent this sentence for searching relevant passages: ",
-			NumCtx:      512,
-		},
-		DaemonIdleTimeout:         24 * time.Hour,
-		MaxConcurrentDaemons:      40,
-		MaxBackgroundTaskDuration: 2 * time.Hour,
-		Engine:                    EngineAgy,
-		ClaudeBin:                 "claude",
-		CodexBin:                  "codex",
-		MuseBin:                   "muse",
-		NATSURL:                   "",
+		Engine:             EngineAgy,
+		ClaudeBin:          "claude",
+		CodexBin:           "codex",
+		MuseBin:            "muse",
+		NATSURL:            "",
 	}
 }
 
@@ -1088,8 +982,6 @@ func LoadSharedSecrets(path string) map[string]string {
 }
 
 // WithSharedSecretsLookup wraps a primary lookup function (e.g. os.Getenv) with shared secrets file fallbacks.
-// If POSTGRES_PASSWORD is set in shared secrets while POSTGRES_HOST is unset in both primary and shared secrets,
-// POSTGRES_HOST defaults to "postgres".
 func WithSharedSecretsLookup(primary func(string) string, secretsPath string) func(string) string {
 	secrets := LoadSharedSecrets(secretsPath)
 	if primary == nil {
@@ -1101,9 +993,6 @@ func WithSharedSecretsLookup(primary func(string) string, secretsPath string) fu
 		}
 		if v := secrets[k]; v != "" {
 			return v
-		}
-		if k == "POSTGRES_HOST" && secrets["POSTGRES_PASSWORD"] != "" {
-			return "postgres"
 		}
 		return ""
 	}
@@ -1122,16 +1011,6 @@ func overrideEnvStr(dst *string, lookup func(string) string, keys ...string) {
 	}
 }
 
-func overrideEnvDuration(dst *time.Duration, lookup func(string) string, key string, allowZero bool) {
-	if v := getEnvFromLookup(lookup, key, ""); v != "" {
-		if d, err := time.ParseDuration(strings.TrimSpace(v)); err == nil {
-			if allowZero || d > 0 {
-				*dst = d
-			}
-		}
-	}
-}
-
 func applyEnvironmentOverrides(data *ConfigData, lookup func(string) string) error {
 	if data == nil {
 		return nil
@@ -1140,14 +1019,7 @@ func applyEnvironmentOverrides(data *ConfigData, lookup func(string) string) err
 		lookup = func(string) string { return "" }
 	}
 	overrideEnvStr(&data.Port, lookup, "PORT")
-	overrideEnvStr(&data.AgyBin, lookup, "AGY_BIN")
-	overrideEnvStr(&data.Engine, lookup, "ENGINE")
-	overrideEnvStr(&data.ClaudeBin, lookup, "CLAUDE_BIN")
-	overrideEnvStr(&data.CodexBin, lookup, "CODEX_BIN")
-	overrideEnvStr(&data.MuseBin, lookup, "MUSE_BIN")
-	overrideEnvStr(&data.APIKey, lookup, "AGY_GEMINI_API_KEY")
 	overrideEnvStr(&data.HarnessAPIKey, lookup, "GEMINI_HARNESS_API_KEY")
-	overrideEnvStr(&data.SystemPrompt, lookup, "SYSTEM_PROMPT")
 	overrideEnvStr(&data.DiscordToken, lookup, "DISCORD_TOKEN", "DISCORD_BOT_TOKEN")
 	overrideEnvStr(&data.GitHubPAT, lookup, "GITHUB_PAT")
 	dsn, err := buildPostgresDSN(lookup)
@@ -1157,33 +1029,15 @@ func applyEnvironmentOverrides(data *ConfigData, lookup func(string) string) err
 	if dsn != "" {
 		data.DatabaseURL = dsn
 	}
-	overrideEnvStr(&data.Model, lookup, "AGY_MODEL")
-	overrideEnvStr(&data.Timezone, lookup, "DEFAULT_TIMEZONE", "TZ")
-	overrideEnvStr(&data.SystemChannel, lookup, "SYSTEM_CHANNEL_ID")
-	overrideEnvStr(&data.LowEffortModel, lookup, "LOW_EFFORT_MODEL")
-	overrideEnvStr(&data.MediumEffortModel, lookup, "MEDIUM_EFFORT_MODEL")
 	overrideEnvStr(&data.ClassifierURL, lookup, "CLASSIFIER_URL")
 	overrideEnvStr(&data.ClassifierModel, lookup, "CLASSIFIER_MODEL")
 	if cp := getEnvFromLookup(lookup, "CLASSIFIER_PROTOCOL", ""); cp != "" {
 		data.ClassifierProtocol = strings.ToLower(strings.TrimSpace(cp))
 	}
-	overrideEnvStr(&data.ThreadTitleURL, lookup, "THREAD_TITLE_URL")
-	overrideEnvStr(&data.ThreadTitleModel, lookup, "THREAD_TITLE_MODEL")
-	overrideEnvStr(&data.Ollama.BaseURL, lookup, "OLLAMA_URL")
-	overrideEnvStr(&data.Ollama.Model, lookup, "OLLAMA_EMBEDDING_MODEL")
-	overrideEnvStr(&data.Ollama.QueryPrefix, lookup, "EMBEDDING_QUERY_PREFIX")
-	if ncStr := getEnvFromLookup(lookup, "OLLAMA_NUM_CTX", ""); ncStr != "" {
-		if nc, err := strconv.Atoi(strings.TrimSpace(ncStr)); err == nil && nc > 0 {
-			data.Ollama.NumCtx = nc
-		}
-	}
-	overrideEnvStr(&data.GeminiHomeDir, lookup, "GEMINI_HOME", "GEMINI_HOME_DIR")
+	overrideEnvStr(&data.GeminiHomeDir, lookup, "GEMINI_HOME_DIR")
 	overrideEnvStr(&data.DataDir, lookup, "DATA_DIR")
-	overrideEnvStr(&data.MCPConfig, lookup, "MCP_CONFIG")
 	overrideEnvStr(&data.NATSURL, lookup, "NATS_URL")
 	overrideEnvStr(&data.RestateAdminURL, lookup, "RESTATE_ADMIN_URL")
-	overrideEnvDuration(&data.DaemonIdleTimeout, lookup, "DAEMON_IDLE_TIMEOUT", false)
-	overrideEnvDuration(&data.MaxBackgroundTaskDuration, lookup, "MAX_BACKGROUND_TASK_DURATION", false)
 	return nil
 }
 
@@ -1327,39 +1181,4 @@ func getEnvFromLookup(lookup func(string) string, key, defaultVal string) string
 		return val
 	}
 	return defaultVal
-}
-
-func cloneMCPServers(src MCPServersConfig) MCPServersConfig {
-	return MCPServersConfig{
-		Common:    cloneMCPServerConfigMap(src.Common),
-		Eri:       cloneMCPServerConfigMap(src.Eri),
-		Voice:     cloneMCPServerConfigMap(src.Voice),
-		Ephemeral: cloneMCPServerConfigMap(src.Ephemeral),
-	}
-}
-
-func cloneMCPServerConfigMap(src map[string]MCPServerConfig) map[string]MCPServerConfig {
-	if src == nil {
-		return nil
-	}
-	dst := make(map[string]MCPServerConfig, len(src))
-	for k, v := range src {
-		srv := MCPServerConfig{
-			Command:   v.Command,
-			ServerURL: v.ServerURL,
-		}
-		if v.Args != nil {
-			srv.Args = append([]string(nil), v.Args...)
-		}
-		if v.Env != nil {
-			srv.Env = make(map[string]string, len(v.Env))
-			maps.Copy(srv.Env, v.Env)
-		}
-		if v.Headers != nil {
-			srv.Headers = make(map[string]string, len(v.Headers))
-			maps.Copy(srv.Headers, v.Headers)
-		}
-		dst[k] = srv
-	}
-	return dst
 }

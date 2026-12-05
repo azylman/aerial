@@ -13,9 +13,8 @@ COPY tools/go.mod tools/go.sum ./
 
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    mkdir -p /out/shared/bin /out/runner/bin && \
+    mkdir -p /out/shared/bin && \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/shared/bin/deadcode golang.org/x/tools/cmd/deadcode && \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/runner/bin/oapi-codegen github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen && \
     # bazel-gazelle uses a repo-root go.work + v2/ submodule that the Go module proxy strips; build from its pinned tag.
     GAZELLE_VERSION="$(awk '$1=="github.com/bazelbuild/bazel-gazelle"{print $2}' go.mod)" && \
     git clone --depth 1 --branch "${GAZELLE_VERSION}" https://github.com/bazelbuild/bazel-gazelle.git /tmp/gazelle && \
@@ -294,9 +293,7 @@ COPY --link --from=superpowers /opt/superpowers /opt/superpowers
 
 WORKDIR /app
 
-RUN ln -s /app/eri-restate /usr/local/bin/aerial-brain && \
-    ln -s /app/eri-restate /usr/local/bin/aerial-eri && \
-    ln -s /usr/local/bin/hook-guard /usr/local/bin/share-guard && \
+RUN ln -s /usr/local/bin/hook-guard /usr/local/bin/share-guard && \
     ln -s /usr/local/bin/hook-guard /usr/local/bin/live-state-guard && \
     ln -s /usr/local/bin/hook-guard /usr/local/bin/schedule-guard && \
     ln -s /usr/local/bin/hook-guard /usr/local/bin/batch-guard && \
@@ -361,10 +358,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends google-chrome-stable && \
     google-chrome --version
 
-# Runner-specific toolchain & CLIs: Rust stable, oapi-codegen, roborev, Docker CLI + plugins, claude, muse, actions-runner
+# Runner-specific toolchain & CLIs: Rust stable, roborev, Docker CLI + plugins, claude, muse, actions-runner
 COPY --link --from=rust-builder /usr/local/rustup /usr/local/rustup
 COPY --link --chown=1000:1000 --from=rust-builder /usr/local/cargo /usr/local/cargo
-COPY --link --from=go-tools-builder /out/runner/bin/ /usr/local/bin/
 COPY --link --from=roborev-builder /out/bin/ /usr/local/bin/
 COPY --link --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --link --from=docker:27-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/

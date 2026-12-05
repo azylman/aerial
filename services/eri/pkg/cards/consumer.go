@@ -310,7 +310,6 @@ func RenderBundle(bundle *CardWithSteps, now time.Time, emojis ...*progresscard.
 		AccentColor: accent,
 		Header:      card.Header,
 		Banner:      card.Banner,
-		Summary:     card.Summary,
 		Now:         now,
 		Emojis:      emojiSet,
 		Steps:       make([]progresscard.Step, 0, len(bundle.Steps)),
