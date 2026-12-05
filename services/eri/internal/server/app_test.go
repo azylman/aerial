@@ -153,7 +153,7 @@ func TestRunBrainApp_ValidationAndErrors(t *testing.T) {
 	mkCfg := func(home, data, port, dbURL string) *config.Config {
 		return newTestConfig(func(d *config.ConfigData) {
 			d.GeminiHomeDir, d.DataDir, d.Port, d.DatabaseURL = home, data, port, dbURL
-			d.AgyBin, d.Model, d.SystemPrompt = "/bin/true", "gemini-2.5-flash", "test"
+			d.AgyBin, d.Model = "/bin/true", "gemini-2.5-flash"
 		})
 	}
 	blockDir := filepath.Join(t.TempDir(), "block")
@@ -223,7 +223,6 @@ func newLifecycleCfg(t *testing.T, mutators ...func(*config.ConfigData)) (string
 		d.Port = "0"
 		d.AgyBin = "/bin/true"
 		d.Model = "gemini-2.5-flash"
-		d.SystemPrompt = "test"
 		d.GeminiHomeDir = tmpDir
 		d.DataDir = filepath.Join(tmpDir, "data")
 		d.DatabaseURL = unopenedDSN

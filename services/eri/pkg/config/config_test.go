@@ -129,19 +129,13 @@ func loadConfigIngestionCases() []loadConfigIngestionCase {
 			wantModel: DefaultConfigData().Model,
 		},
 		{
-			name:      "isolated config with prompt",
+			name:      "isolated config",
 			content:   "model: \"isolated-model-123\"\nsystem_channel: \"isolated-channel-456\"\nchannels:\n  default:\n    mode: \"threads\"\n",
-			envMap:    map[string]string{"SYSTEM_PROMPT": "prompt from lookup"},
 			wantModel: "isolated-model-123",
 		},
 		{
-			name:      "polymorphic mcp_config string",
-			content:   "channels:\n  default:\n    mode: \"threads\"\nmcp_config: '{\"mcpServers\":{\"s1\":{\"serverUrl\":\"http://s1:1000\"}}}'\n",
-			wantModel: DefaultConfigData().Model,
-		},
-		{
-			name:      "polymorphic mcp_config mapping",
-			content:   "channels:\n  default:\n    mode: \"threads\"\nmcp_config:\n  mcpServers:\n    s2:\n      serverUrl: \"http://s2:2000\"\n",
+			name:      "retired keys ignored",
+			content:   "channels:\n  default:\n    mode: \"threads\"\nmcp_config:\n  mcpServers:\n    s2:\n      serverUrl: \"http://s2:2000\"\nollama:\n  base_url: http://ollama:11434\nsystem_prompt: legacy\n",
 			wantModel: DefaultConfigData().Model,
 		},
 		{
@@ -156,9 +150,9 @@ func loadConfigIngestionCases() []loadConfigIngestionCase {
 			wantCodexBin: "/opt/codex/bin/codex",
 		},
 		{
-			name:    "transcripts indexer url and batch budget",
+			name:    "transcripts indexer url",
 			content: "transcripts:\n  stack: \" stack-b \"\n  indexer_url: \"  http://indexer.internal:4060/  \"\n  max_batch_bytes: 65536\nchannels:\n  default:\n    mode: \"threads\"\n",
-			wantTx:  TranscriptsConfig{Stack: "stack-b", IndexerURL: "http://indexer.internal:4060", MaxBatchBytes: 65536},
+			wantTx:  TranscriptsConfig{Stack: "stack-b", IndexerURL: "http://indexer.internal:4060"},
 		},
 	}
 }
@@ -255,9 +249,6 @@ func TestLoadConfig_Ingestion(t *testing.T) {
 		})
 	}
 
-	t.Setenv("AGY_MODEL", "")
-	t.Setenv("DEFAULT_TIMEZONE", "")
-	t.Setenv("TZ", "")
 	t.Setenv("CONFIG_PATH", "")
 	_, err := New()
 	require.ErrorContains(t, err, "no configuration file found in search paths", "expected error containing 'no configuration file found in search paths', got: %v", err)
@@ -406,9 +397,6 @@ func TestLoadConfig_LKGCAndColdBoot(t *testing.T) {
 		assert.Equal(t, defaultPaths[0], custom[1], "ResolveConfigSearchPaths(custom) = %v", custom)
 	}
 
-	t.Setenv("AGY_MODEL", "")
-	t.Setenv("DEFAULT_TIMEZONE", "")
-	t.Setenv("TZ", "")
 	t.Setenv("CONFIG_PATH", "")
 	_, err := New()
 	require.ErrorContains(t, err, "no configuration file found in search paths", "New() with empty CONFIG_PATH expected error containing 'no configuration file found in search paths', got: %v", err)
@@ -759,81 +747,15 @@ func TestChannelPolicy_ValidationAndResolution(t *testing.T) {
 	runChannelPolicyResolutionTests(t)
 }
 
-type envOverrideCase struct {
-	name             string
-	envMap           map[string]string
-	wantPort         string
-	wantBin          string
-	wantEngine       string
-	wantClaude       string
-	wantCodex        string
-	wantMuse         string
-	wantKey          string
-	wantModel        string
-	wantTZ           string
-	wantChan         string
-	wantDiscordToken string
-	wantIdle         time.Duration
-	wantMaxDur       time.Duration
-	wantCtx          int
+type envOverrideFields struct {
+	Port, HarnessAPIKey, DiscordToken, GitHubPAT, ClassifierProtocol, GeminiHomeDir, DataDir, NATSURL string
 }
 
-func assertEnvOverrideBasic(t *testing.T, data *ConfigData, tc envOverrideCase) {
-	t.Helper()
-	if tc.wantPort != "" {
-		assert.Equal(t, tc.wantPort, data.Port, "Port = %q, want %q", data.Port, tc.wantPort)
+func projectEnvOverrideFields(d *ConfigData) envOverrideFields {
+	return envOverrideFields{
+		Port: d.Port, HarnessAPIKey: d.HarnessAPIKey, DiscordToken: d.DiscordToken, GitHubPAT: d.GitHubPAT,
+		ClassifierProtocol: d.ClassifierProtocol, GeminiHomeDir: d.GeminiHomeDir, DataDir: d.DataDir, NATSURL: d.NATSURL,
 	}
-	if tc.wantBin != "" {
-		assert.Equal(t, tc.wantBin, data.AgyBin, "AgyBin = %q, want %q", data.AgyBin, tc.wantBin)
-	}
-	if tc.wantEngine != "" {
-		assert.Equal(t, tc.wantEngine, data.Engine, "Engine = %q, want %q", data.Engine, tc.wantEngine)
-	}
-	if tc.wantClaude != "" {
-		assert.Equal(t, tc.wantClaude, data.ClaudeBin, "ClaudeBin = %q, want %q", data.ClaudeBin, tc.wantClaude)
-	}
-	if tc.wantCodex != "" {
-		assert.Equal(t, tc.wantCodex, data.CodexBin, "CodexBin = %q, want %q", data.CodexBin, tc.wantCodex)
-	}
-	if tc.wantMuse != "" {
-		assert.Equal(t, tc.wantMuse, data.MuseBin, "MuseBin = %q, want %q", data.MuseBin, tc.wantMuse)
-	}
-	if tc.wantKey != "" {
-		assert.Equal(t, tc.wantKey, data.APIKey, "APIKey = %q, want %q", data.APIKey, tc.wantKey)
-	}
-	if tc.wantModel != "" {
-		assert.Equal(t, tc.wantModel, data.Model, "Model = %q, want %q", data.Model, tc.wantModel)
-	}
-}
-
-func assertEnvOverrideExtended(t *testing.T, data *ConfigData, tc envOverrideCase) {
-	t.Helper()
-	if tc.wantTZ != "" {
-		assert.Equal(t, tc.wantTZ, data.Timezone, "Timezone = %q, want %q", data.Timezone, tc.wantTZ)
-	}
-	if tc.wantChan != "" {
-		assert.Equal(t, tc.wantChan, data.SystemChannel, "SystemChannel = %q, want %q", data.SystemChannel, tc.wantChan)
-	}
-	if tc.wantDiscordToken != "" {
-		assert.Equal(t, tc.wantDiscordToken, data.DiscordToken, "DiscordToken = %q, want %q", data.DiscordToken, tc.wantDiscordToken)
-	}
-	if tc.wantIdle > 0 {
-		assert.Equal(t, tc.wantIdle, data.DaemonIdleTimeout, "DaemonIdleTimeout = %v, want %v", data.DaemonIdleTimeout, tc.wantIdle)
-	}
-	if tc.wantMaxDur > 0 {
-		assert.Equal(t, tc.wantMaxDur, data.MaxBackgroundTaskDuration, "MaxBackgroundTaskDuration = %v, want %v", data.MaxBackgroundTaskDuration, tc.wantMaxDur)
-	}
-	if tc.wantCtx > 0 {
-		assert.Equal(t, tc.wantCtx, data.Ollama.NumCtx, "Ollama.NumCtx = %v, want %v", data.Ollama.NumCtx, tc.wantCtx)
-	}
-}
-
-func assertEnvOverrideCase(t *testing.T, tc envOverrideCase) {
-	t.Helper()
-	data := DefaultConfigData()
-	require.NoError(t, applyEnvironmentOverrides(data, mapLookup(tc.envMap)), "applyEnvironmentOverrides() unexpected error")
-	assertEnvOverrideBasic(t, data, tc)
-	assertEnvOverrideExtended(t, data, tc)
 }
 
 func TestConfig_EnvironmentAndDSN(t *testing.T) {
@@ -905,56 +827,39 @@ func TestConfig_EnvironmentAndDSN(t *testing.T) {
 		})
 	}
 
-	overrideTests := []envOverrideCase{
+	overrideTests := []struct {
+		name   string
+		envMap map[string]string
+		want   envOverrideFields
+	}{
 		{
-			name: "primary env vars",
+			name: "set env vars override config",
 			envMap: map[string]string{
-				"PORT":                         "8081",
-				"AGY_BIN":                      "/bin/agy",
-				"AGY_GEMINI_API_KEY":           "primary-key",
-				"AGY_MODEL":                    "gemini-custom",
-				"DEFAULT_TIMEZONE":             "UTC",
-				"SYSTEM_CHANNEL_ID":            "alerts",
-				"ENGINE":                       "claude",
-				"CLAUDE_BIN":                   "/usr/local/bin/claude",
-				"CODEX_BIN":                    "/usr/local/bin/codex",
-				"MUSE_BIN":                     "/usr/local/bin/muse",
-				"DAEMON_IDLE_TIMEOUT":          "15m",
-				"MAX_BACKGROUND_TASK_DURATION": "45m",
-				"OLLAMA_NUM_CTX":               "8192",
+				"PORT":                   "8081",
+				"GEMINI_HARNESS_API_KEY": "harness-key",
+				"DISCORD_TOKEN":          "discord-token",
+				"GITHUB_PAT":             "pat-value",
+				"CLASSIFIER_PROTOCOL":    " SystemOne ",
+				"GEMINI_HOME_DIR":        "/data/gemini",
+				"DATA_DIR":               "/data",
+				"NATS_URL":               "nats://nats:4222",
 			},
-			wantPort:   "8081",
-			wantBin:    "/bin/agy",
-			wantEngine: "claude",
-			wantClaude: "/usr/local/bin/claude",
-			wantCodex:  "/usr/local/bin/codex",
-			wantMuse:   "/usr/local/bin/muse",
-			wantKey:    "primary-key",
-			wantModel:  "gemini-custom",
-			wantTZ:     "UTC",
-			wantChan:   "alerts",
-			wantIdle:   15 * time.Minute,
-			wantMaxDur: 45 * time.Minute,
-			wantCtx:    8192,
+			want: envOverrideFields{
+				Port: "8081", HarnessAPIKey: "harness-key", DiscordToken: "discord-token", GitHubPAT: "pat-value",
+				ClassifierProtocol: "systemone", GeminiHomeDir: "/data/gemini", DataDir: "/data", NATSURL: "nats://nats:4222",
+			},
 		},
 		{
-			name: "tz fallback env var",
-			envMap: map[string]string{
-				"TZ": "America/Chicago",
-			},
-			wantTZ: "America/Chicago",
-		},
-		{
-			name: "discord bot token fallback",
-			envMap: map[string]string{
-				"DISCORD_BOT_TOKEN": "fallback-bot-token-123",
-			},
-			wantDiscordToken: "fallback-bot-token-123",
+			name:   "discord bot token fallback",
+			envMap: map[string]string{"DISCORD_BOT_TOKEN": "fallback-bot-token-123"},
+			want:   envOverrideFields{DiscordToken: "fallback-bot-token-123"},
 		},
 	}
 	for _, tc := range overrideTests {
 		t.Run("override_"+tc.name, func(t *testing.T) {
-			assertEnvOverrideCase(t, tc)
+			data := &ConfigData{}
+			require.NoError(t, applyEnvironmentOverrides(data, mapLookup(tc.envMap)), "applyEnvironmentOverrides() unexpected error")
+			assert.Equal(t, tc.want, projectEnvOverrideFields(data), "applyEnvironmentOverrides() fields")
 		})
 	}
 

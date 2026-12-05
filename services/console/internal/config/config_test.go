@@ -35,13 +35,11 @@ func TestLoadConsoleRepos(t *testing.T) {
 		{name: "missing file", file: "missing.yaml"},
 		{name: "invalid yaml", file: "c.yaml", yaml: "console: [invalid-yaml\n"},
 		{
-			name: "console github_repos trimmed and deduped",
+			name: "github_repos trimmed and deduped",
 			file: "c.yaml",
-			yaml: "console:\n  github_repos: [\"example/alpha\", \" example/alpha \", \"\", \"example/beta\"]\n",
+			yaml: "github_repos: [\"example/alpha\", \" example/alpha \", \"\", \"example/beta\"]\n",
 			want: []string{"example/alpha", "example/beta"},
 		},
-		{name: "console repos fallback", file: "c.yaml", yaml: "console:\n  repos: [\"example/gamma\"]\n", want: []string{"example/gamma"}},
-		{name: "root github_repos fallback", file: "c.yaml", yaml: "github_repos: [\"example/root\"]\n", want: []string{"example/root"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -102,8 +100,8 @@ var loadConfigEnvKeys = []string{"ERI_URL", "GITHUB_PAT", "KUBE_API_SERVER", "KU
 // means the loaded file's own path.
 func consoleConfigWant(eri, kube string, repos ...string) ConsoleConfig {
 	return ConsoleConfig{
-		Port: "8084", BrainURL: eri, EriURL: eri, MemoryURL: "http://coven.example", HaroURL: "http://haro.example",
-		VanadisURL: "http://vanadis.example", GHRepo: repos[0], GHRepos: repos, KubeAPIServer: kube,
+		Port: "8084", BrainURL: eri, MemoryURL: "http://coven.example", HaroURL: "http://haro.example",
+		VanadisURL: "http://vanadis.example", GHRepos: repos, KubeAPIServer: kube,
 	}
 }
 
@@ -123,9 +121,9 @@ func TestLoadConfigFile(t *testing.T) {
 			yaml: consoleYAMLServices + "eri_url: \"http://eri.example\"\ndocket_url: \" http://docket.example \"\ngithub_repos: [\"example/alpha\", \"example/beta\", \"example/alpha\"]\n",
 			env:  map[string]string{"GITHUB_PAT": "pat-12345", "GIT_COMMIT": "abcdef012345"},
 			want: ConsoleConfig{
-				Port: "8084", BrainURL: "http://eri.example", EriURL: "http://eri.example", MemoryURL: "http://coven.example",
+				Port: "8084", BrainURL: "http://eri.example", MemoryURL: "http://coven.example",
 				HaroURL: "http://haro.example", VanadisURL: "http://vanadis.example", DocketURL: "http://docket.example",
-				GHRepo: "example/alpha", GHRepos: []string{"example/alpha", "example/beta"}, GHToken: "pat-12345",
+				GHRepos: []string{"example/alpha", "example/beta"}, GHToken: "pat-12345",
 			},
 		},
 		{
@@ -134,8 +132,8 @@ func TestLoadConfigFile(t *testing.T) {
 			yaml: consoleYAMLServices + eriAlpha + "config_path: \"/custom/path/config.yaml\"\n",
 			env:  map[string]string{"GITHUB_PAT": "token-from-env"},
 			want: ConsoleConfig{
-				Port: "8084", BrainURL: "http://eri.example", EriURL: "http://eri.example", MemoryURL: "http://coven.example",
-				HaroURL: "http://haro.example", VanadisURL: "http://vanadis.example", GHRepo: "example/alpha", GHRepos: []string{"example/alpha"},
+				Port: "8084", BrainURL: "http://eri.example", MemoryURL: "http://coven.example",
+				HaroURL: "http://haro.example", VanadisURL: "http://vanadis.example", GHRepos: []string{"example/alpha"},
 				GHToken: "token-from-env", ConfigPath: "/custom/path/config.yaml",
 			},
 		},
@@ -146,11 +144,11 @@ func TestLoadConfigFile(t *testing.T) {
 			want: consoleConfigWant("http://eri.example", "", "example/alpha"),
 		},
 		{
-			name: "ERI_URL env fallback when absent from yaml",
-			file: "c.yaml",
-			yaml: consoleYAMLServices + "github_repos: [\"example/alpha\"]\n",
-			env:  map[string]string{"ERI_URL": "http://env-eri.example:8088"},
-			want: consoleConfigWant("http://env-eri.example:8088", "", "example/alpha"),
+			name:    "missing eri_url returns error",
+			file:    "c.yaml",
+			yaml:    consoleYAMLServices + "github_repos: [\"example/alpha\"]\n",
+			env:     map[string]string{},
+			wantErr: "config: eri_url is required in ",
 		},
 		{
 			name: "kube_api_server in yaml",
@@ -158,13 +156,6 @@ func TestLoadConfigFile(t *testing.T) {
 			yaml: consoleYAMLServices + eriAlpha + "kube_api_server: \"http://kube.example:6443\"\n",
 			env:  map[string]string{},
 			want: consoleConfigWant("http://eri.example", "http://kube.example:6443", "example/alpha"),
-		},
-		{
-			name: "KUBE_API_SERVER env fallback",
-			file: "c.yaml",
-			yaml: consoleYAMLServices + eriAlpha,
-			env:  map[string]string{"KUBE_API_SERVER": "https://k8s-env.example:6443"},
-			want: consoleConfigWant("http://eri.example", "https://k8s-env.example:6443", "example/alpha"),
 		},
 		{
 			name: "KUBERNETES_SERVICE_HOST and PORT env fallback",
@@ -222,8 +213,8 @@ func TestLoadConfig(t *testing.T) {
 			file: "c.yaml",
 			env:  map[string]string{"GITHUB_PAT": "pat-env"},
 			want: ConsoleConfig{
-				Port: "8084", BrainURL: "http://eri.example", EriURL: "http://eri.example", MemoryURL: "http://coven.example",
-				HaroURL: "http://haro.example", VanadisURL: "http://vanadis.example", GHRepo: "example/alpha", GHRepos: []string{"example/alpha"}, GHToken: "pat-env",
+				Port: "8084", BrainURL: "http://eri.example", MemoryURL: "http://coven.example",
+				HaroURL: "http://haro.example", VanadisURL: "http://vanadis.example", GHRepos: []string{"example/alpha"}, GHToken: "pat-env",
 			},
 		},
 		{name: "empty path", wantErr: "config: path cannot be empty"},

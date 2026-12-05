@@ -32,7 +32,6 @@ type CardRecord struct {
 	MessageID        string
 	Header           string
 	Banner           string
-	Summary          string
 	AccentColor      int
 	SinkRequestedSeq int64
 	SinkAppliedSeq   int64
@@ -88,7 +87,7 @@ func NewSQLStore(db *sql.DB) *SQLStore {
 	return &SQLStore{db: db}
 }
 
-const cardColumns = `card_key, agent, channel_id, message_id, header, banner, summary, accent_color,
+const cardColumns = `card_key, agent, channel_id, message_id, header, banner, accent_color,
 	sink_requested_seq, sink_applied_seq, owner_source, started_at, completed_at, created_at, updated_at`
 
 func scanCardRow(scanner interface{ Scan(dest ...any) error }) (CardRecord, error) {
@@ -101,7 +100,6 @@ func scanCardRow(scanner interface{ Scan(dest ...any) error }) (CardRecord, erro
 		&rec.MessageID,
 		&rec.Header,
 		&rec.Banner,
-		&rec.Summary,
 		&rec.AccentColor,
 		&rec.SinkRequestedSeq,
 		&rec.SinkAppliedSeq,
@@ -265,9 +263,9 @@ func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req cardwire.
 		var txErr error
 		rec, txErr = scanCardRow(tx.QueryRowContext(ctx, `
 		INSERT INTO discord_cards (
-			card_key, agent, channel_id, message_id, header, banner, summary,
+			card_key, agent, channel_id, message_id, header, banner,
 			accent_color, started_at, completed_at, owner_source, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CURRENT_TIMESTAMP)
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP)
 		ON CONFLICT (card_key) DO UPDATE SET
 			agent = EXCLUDED.agent,
 			channel_id = EXCLUDED.channel_id,
@@ -277,7 +275,6 @@ func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req cardwire.
 			END,
 			header = EXCLUDED.header,
 			banner = EXCLUDED.banner,
-			summary = EXCLUDED.summary,
 			accent_color = EXCLUDED.accent_color,
 			started_at = COALESCE(EXCLUDED.started_at, discord_cards.started_at),
 			completed_at = EXCLUDED.completed_at,
@@ -286,7 +283,7 @@ func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req cardwire.
 				ELSE discord_cards.owner_source
 			END,
 			updated_at = CURRENT_TIMESTAMP
-		WHERE NOT (discord_cards.owner_source = $12 AND EXCLUDED.owner_source = $13)
+		WHERE NOT (discord_cards.owner_source = $11 AND EXCLUDED.owner_source = $12)
 		RETURNING `+cardColumns,
 			cardKey,
 			agentName,
@@ -294,7 +291,6 @@ func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req cardwire.
 			strings.TrimSpace(req.LegacyMessageID),
 			req.Header,
 			req.Banner,
-			req.Summary,
 			req.AccentColor,
 			nullableTime(req.StartedAt),
 			nullableTime(req.CompletedAt),

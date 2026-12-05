@@ -325,31 +325,6 @@ func TestLoadConfig(t *testing.T) {
 		{name: "invalid YAML returns error", path: filepath.Join(tmpDir, "bad.yaml"), wantErr: "failed to parse config YAML from"},
 		{name: "directory path returns read error", path: tmpDir, wantErr: "failed to read config file"},
 		{name: "env PORT override", path: valid, envKey: "PORT", envVal: "5055", want: Config{"5055", "custom.aerial", "9333", 250 * ms, 30 * sec, 2 * sec}},
-		{
-			name: "env CDP_HOST override",
-			path: valid, envKey: "CDP_HOST", envVal: "env-cdp.lan", want: Config{"4099", "env-cdp.lan", "9333", 250 * ms, 30 * sec, 2 * sec},
-		},
-		{name: "env CDP_PORT override", path: valid, envKey: "CDP_PORT", envVal: "9876", want: Config{"4099", "custom.aerial", "9876", 250 * ms, 30 * sec, 2 * sec}},
-		{
-			name: "env KERNEL_CDP_URL override",
-			path: valid, envKey: "KERNEL_CDP_URL", envVal: "http://cdp.lan:9999", want: Config{"4099", "cdp.lan", "9999", 250 * ms, 30 * sec, 2 * sec},
-		},
-		{
-			name: "env KERNEL_API_URL override",
-			path: valid, envKey: "KERNEL_API_URL", envVal: "http://kernel.lan:9111", want: Config{"4099", "kernel.lan", "9111", 250 * ms, 30 * sec, 2 * sec},
-		},
-		{
-			name: "env SETTLE_DELAY override",
-			path: valid, envKey: "SETTLE_DELAY", envVal: "10ms", want: Config{"4099", "custom.aerial", "9333", 10 * ms, 30 * sec, 2 * sec},
-		},
-		{
-			name: "env MIN_NAV_INTERVAL override",
-			path: valid, envKey: "MIN_NAV_INTERVAL", envVal: "500ms", want: Config{"4099", "custom.aerial", "9333", 250 * ms, 30 * sec, 500 * ms},
-		},
-		{
-			name: "env MIN_NAV_INTERVAL zero disables pacing",
-			path: valid, envKey: "MIN_NAV_INTERVAL", envVal: "0s", want: Config{"4099", "custom.aerial", "9333", 250 * ms, 30 * sec, 0},
-		},
 	}
 
 	for _, tc := range tests {

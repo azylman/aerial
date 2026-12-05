@@ -19,9 +19,6 @@ const errDomain = "transcripts.config"
 // DefaultConfigPath is the canonical in-container configuration path.
 const DefaultConfigPath = "/config/transcripts.yaml"
 
-// DefaultPort is the fallback port when unspecified.
-const DefaultPort = "4017"
-
 // DefaultStack is the stack this indexer writes when the config omits one.
 const DefaultStack = "aerial"
 
@@ -119,10 +116,6 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 			BaseURL string `yaml:"base_url"`
 			Model   string `yaml:"model"`
 		} `yaml:"ollama"`
-		Embedder struct {
-			BaseURL string `yaml:"base_url"`
-			Model   string `yaml:"model"`
-		} `yaml:"embedder"`
 		Summarizer SummarizerConfig `yaml:"summarizer"`
 	}
 	if err = yaml.Unmarshal(data, &ycfg); err != nil {
@@ -130,7 +123,7 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 	}
 	port := strings.TrimSpace(ycfg.Port)
 	if port == "" {
-		port = DefaultPort
+		return nil, oops.In(errDomain).Errorf("config: port is required in %s", cleanPath)
 	}
 	stack := strings.TrimSpace(ycfg.Stack)
 	if stack == "" {
@@ -140,11 +133,7 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 	if err = k8sauth.ApplyEnvOverride(&auth, os.Getenv); err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "config")
 	}
-	envDB, err := pgutil.BuildPostgresDSN(os.Getenv, "aerial")
-	if err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "config")
-	}
-	databaseURL := strutil.FirstNonEmpty(dbURL, envDB, ycfg.DatabaseURL)
+	databaseURL := strutil.FirstNonEmpty(dbURL, ycfg.DatabaseURL)
 	if databaseURL == "" {
 		return nil, oops.In(errDomain).Errorf("config: database connection string is required")
 	}
@@ -154,10 +143,10 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 		summarizer.EriLLMURL = strings.TrimSpace(ycfg.EriLLMURL)
 	}
 	if strings.TrimSpace(summarizer.SensesURL) == "" {
-		summarizer.SensesURL = strutil.FirstNonEmpty(ycfg.Embedder.BaseURL, ycfg.Ollama.BaseURL)
+		summarizer.SensesURL = strings.TrimSpace(ycfg.Ollama.BaseURL)
 	}
 	if strings.TrimSpace(summarizer.SensesModel) == "" {
-		summarizer.SensesModel = strutil.FirstNonEmpty(ycfg.Embedder.Model, ycfg.Ollama.Model)
+		summarizer.SensesModel = strings.TrimSpace(ycfg.Ollama.Model)
 	}
 	return &Config{
 		Port:        port,

@@ -31,15 +31,7 @@ func ResolveConfigPath(fallbackPath string) string {
 }
 
 type rawUserConfig struct {
-	Console struct {
-		GitHubRepos []string `yaml:"github_repos"`
-		Repos       []string `yaml:"repos"`
-		VanadisURL  string   `yaml:"vanadis_url"`
-		HaroURL     string   `yaml:"haro_url"`
-	} `yaml:"console"`
 	GitHubRepos []string `yaml:"github_repos"`
-	VanadisURL  string   `yaml:"vanadis_url"`
-	HaroURL     string   `yaml:"haro_url"`
 }
 
 // loadRawUserConfig parses and unmarshals rawUserConfig from the given path.
@@ -70,40 +62,18 @@ func LoadConsoleRepos(configPath string) []string {
 		return nil
 	}
 
-	rawList := cfg.Console.GitHubRepos
-	if len(rawList) == 0 {
-		rawList = cfg.Console.Repos
-	}
-	if len(rawList) == 0 {
-		rawList = cfg.GitHubRepos
-	}
-
-	var repos []string
-	seen := make(map[string]bool)
-	for _, r := range rawList {
-		trimmed := strings.TrimSpace(r)
-		if trimmed == "" || seen[trimmed] {
-			continue
-		}
-		seen[trimmed] = true
-		repos = append(repos, trimmed)
-	}
-
-	return repos
+	return parseConsoleRepos(cfg.GitHubRepos)
 }
 
 // ConsoleConfig holds configuration settings for the console web server.
 type ConsoleConfig struct {
 	Port          string
 	BrainURL      string
-	EriURL        string
 	MemoryURL     string
-	GHRepo        string
 	GHRepos       []string
 	GHToken       string
 	GitCommit     string
 	ConfigPath    string
-	APIBaseURL    string
 	KubeAPIServer string
 	VanadisURL    string
 	HaroURL       string
@@ -176,9 +146,6 @@ func LoadConfigFile(path string, lookup func(string) string) (ConsoleConfig, err
 	}
 	eriURL := strings.TrimSpace(ycfg.EriURL)
 	if eriURL == "" {
-		eriURL = strings.TrimSpace(lookup("ERI_URL"))
-	}
-	if eriURL == "" {
 		return ConsoleConfig{}, oops.In(errDomain).Errorf("config: eri_url is required in %s", cleanPath)
 	}
 	memoryURL := strings.TrimSpace(ycfg.MemoryURL)
@@ -208,9 +175,6 @@ func LoadConfigFile(path string, lookup func(string) string) (ConsoleConfig, err
 
 	kubeAPIServer := strings.TrimSpace(ycfg.KubeAPIServer)
 	if kubeAPIServer == "" {
-		kubeAPIServer = strings.TrimSpace(lookup("KUBE_API_SERVER"))
-	}
-	if kubeAPIServer == "" {
 		host := strings.TrimSpace(lookup("KUBERNETES_SERVICE_HOST"))
 		if host != "" {
 			kubePort := firstNonEmptyPort(lookup("KUBERNETES_SERVICE_PORT"), "443")
@@ -221,9 +185,7 @@ func LoadConfigFile(path string, lookup func(string) string) (ConsoleConfig, err
 	return ConsoleConfig{
 		Port:          port,
 		BrainURL:      eriURL,
-		EriURL:        eriURL,
 		MemoryURL:     memoryURL,
-		GHRepo:        repos[0],
 		GHRepos:       repos,
 		GHToken:       ghToken,
 		ConfigPath:    cfgPath,
