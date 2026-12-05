@@ -1103,8 +1103,47 @@ func waitForColdBootConfig(paths []string, timeout time.Duration) {
 	}
 }
 
+// expandBracedEnv replaces each ${NAME} (NAME matching [A-Za-z_][A-Za-z0-9_]*) with lookup(NAME)
+// and leaves every other "$" verbatim. Config files embed jq programs whose bare $variables
+// ($args, $l, ...) must survive; os.Expand would blank them and break the filters.
+func expandBracedEnv(raw string, lookup func(string) string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	for {
+		i := strings.Index(raw, "${")
+		if i < 0 {
+			b.WriteString(raw)
+			return b.String()
+		}
+		end := strings.IndexByte(raw[i+2:], '}')
+		if end < 0 || !isEnvName(raw[i+2:i+2+end]) {
+			b.WriteString(raw[:i+2])
+			raw = raw[i+2:]
+			continue
+		}
+		b.WriteString(raw[:i])
+		b.WriteString(lookup(raw[i+2 : i+2+end]))
+		raw = raw[i+3+end:]
+	}
+}
+
+func isEnvName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i, c := range name {
+		switch {
+		case c == '_', c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z':
+		case i > 0 && c >= '0' && c <= '9':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // LoadConfigFromLookup loads configuration searching the given paths and applying
-// environment variable interpolation and overrides using the provided lookup function.
+// braced ${NAME} environment interpolation and overrides using the provided lookup function.
 // It returns a newly allocated, isolated *Config instance without mutating the global active config.
 func LoadConfigFromLookup(lookup func(string) string, paths ...string) (*Config, error) {
 	if lookup == nil {
@@ -1120,7 +1159,7 @@ func LoadConfigFromLookup(lookup func(string) string, paths ...string) (*Config,
 			continue
 		}
 
-		expanded := os.Expand(string(rawData), lookup)
+		expanded := expandBracedEnv(string(rawData), lookup)
 		var parsed ConfigData
 		if err := yaml.Unmarshal([]byte(expanded), &parsed); err != nil {
 			log.Printf("[Config] Warning: Failed to parse %s: %v. Checking fallback search paths...", p, err)
