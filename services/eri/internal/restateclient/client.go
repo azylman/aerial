@@ -278,31 +278,9 @@ func (c *RestateIngressClient) CancelThreadTurn(ctx context.Context, threadID st
 	)
 }
 
-// EnqueueDispatch enqueues a dispatch request into DispatchSession via Restate Ingress.
-func (c *RestateIngressClient) EnqueueDispatch(ctx context.Context, sessionKey string, req eriwire.BrainDispatchRequest, idempotencyKey ...string) (eriwire.DispatchEnqueueResponse, error) {
-	return callObject[eriwire.BrainDispatchRequest, eriwire.DispatchEnqueueResponse](
-		ctx, c, eriwire.DispatchSessionServiceName(c.agentName), sessionKey, "Enqueue", req, idempotencyKey...,
-	)
-}
-
 // AskVoice executes a synchronous voice turn via Restate Ingress.
 func (c *RestateIngressClient) AskVoice(ctx context.Context, deviceKey string, req queue.VoiceSessionRequest) (queue.VoiceSessionResult, error) {
 	return callObject[queue.VoiceSessionRequest, queue.VoiceSessionResult](
 		ctx, c, eriwire.VoiceSessionServiceName(c.agentName), deviceKey, "Ask", req,
 	)
-}
-
-// CancelDispatchImmediate delivers cancellation to the unkeyed SessionManager service to preempt running dispatches without key queuing.
-func (c *RestateIngressClient) CancelDispatchImmediate(ctx context.Context, req queue.CancelDispatchControlRequest) (queue.CancelDispatchResponse, error) {
-	if c == nil || c.ingress == nil {
-		return queue.CancelDispatchResponse{}, oops.In(errDomain).New("restate ingress client is nil")
-	}
-	svcName := url.PathEscape(eriwire.SessionManagerServiceName(c.agentName))
-	resp, err := ingress.Service[queue.CancelDispatchControlRequest, queue.CancelDispatchResponse](
-		c.ingress, svcName, "CancelDispatch",
-	).Request(ctx, req)
-	if err != nil {
-		return queue.CancelDispatchResponse{}, formatActorError(err)
-	}
-	return resp, nil
 }

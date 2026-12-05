@@ -47,6 +47,8 @@ type Config struct {
 	CovenURL              string
 	WhisperURL            string
 	DefaultDiscordChannel string
+	SMSReplyAllowlist     []string
+	SMSReplyChannel       string
 	CallbackWindowMinutes int
 	MaxConcurrentCalls    int
 	AllowFrom             []string
@@ -72,25 +74,27 @@ type ReloadableConfigSource interface {
 
 // ProsperaYAMLConfig defines the declarative file schema for prospera.yaml.
 type ProsperaYAMLConfig struct {
-	Port                  string `yaml:"port"`
-	NATSURL               string `yaml:"nats_url"`
-	EriURL                string `yaml:"eri_url"`
-	GoogleMCPURL          string `yaml:"google_mcp_url"`
-	CovenURL              string `yaml:"coven_url"`
-	WhisperURL            string `yaml:"whisper_url"`
-	DefaultDiscordChannel string `yaml:"default_discord_channel"`
-	PublicWebhookBaseURL  string `yaml:"public_webhook_base_url"`
-	GeminiLiveModel       string `yaml:"gemini_live_model"`
-	GeminiFallbackModel   string `yaml:"gemini_fallback_model"`
-	GeminiVoiceName       string `yaml:"gemini_voice_name"`
-	CallbackWindowMinutes int    `yaml:"callback_window_minutes"`
-	MaxConcurrentCalls    int    `yaml:"max_concurrent_calls"`
-	TwilioAccountSID      string `yaml:"twilio_account_sid"`
-	TwilioFromNumber      string `yaml:"twilio_from_number"`
-	RestatePort           string `yaml:"restate_port"`
-	RestateIngressURL     string `yaml:"restate_ingress_url"`
-	RestateAdminURL       string `yaml:"restate_admin_url"`
-	RestateAdvertiseURL   string `yaml:"restate_advertise_url"`
+	Port                  string   `yaml:"port"`
+	NATSURL               string   `yaml:"nats_url"`
+	EriURL                string   `yaml:"eri_url"`
+	GoogleMCPURL          string   `yaml:"google_mcp_url"`
+	CovenURL              string   `yaml:"coven_url"`
+	WhisperURL            string   `yaml:"whisper_url"`
+	DefaultDiscordChannel string   `yaml:"default_discord_channel"`
+	SMSReplyAllowlist     []string `yaml:"sms_reply_allowlist"`
+	SMSReplyChannel       string   `yaml:"sms_reply_channel"`
+	PublicWebhookBaseURL  string   `yaml:"public_webhook_base_url"`
+	GeminiLiveModel       string   `yaml:"gemini_live_model"`
+	GeminiFallbackModel   string   `yaml:"gemini_fallback_model"`
+	GeminiVoiceName       string   `yaml:"gemini_voice_name"`
+	CallbackWindowMinutes int      `yaml:"callback_window_minutes"`
+	MaxConcurrentCalls    int      `yaml:"max_concurrent_calls"`
+	TwilioAccountSID      string   `yaml:"twilio_account_sid"`
+	TwilioFromNumber      string   `yaml:"twilio_from_number"`
+	RestatePort           string   `yaml:"restate_port"`
+	RestateIngressURL     string   `yaml:"restate_ingress_url"`
+	RestateAdminURL       string   `yaml:"restate_admin_url"`
+	RestateAdvertiseURL   string   `yaml:"restate_advertise_url"`
 }
 
 var e164Regex = regexp.MustCompile(`^\+[1-9]\d{1,14}$`)
@@ -156,6 +160,27 @@ func parseAllowFrom(raw string) ([]string, error) {
 		if err != nil {
 			return nil, oops.In(errDomain).Wrapf(err, "config: invalid ALLOW_FROM number %q", item)
 		}
+		allowed = append(allowed, norm)
+	}
+	return allowed, nil
+}
+
+func parseSMSReplyAllowlist(raw []string) ([]string, error) {
+	allowed := []string{}
+	seen := make(map[string]struct{}, len(raw))
+	for _, entry := range raw {
+		item := strings.TrimSpace(entry)
+		if item == "" {
+			continue
+		}
+		norm, err := NormalizeE164(item)
+		if err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "config: invalid sms_reply_allowlist number %q", item)
+		}
+		if _, dup := seen[norm]; dup {
+			continue
+		}
+		seen[norm] = struct{}{}
 		allowed = append(allowed, norm)
 	}
 	return allowed, nil
@@ -293,6 +318,11 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 		return nil, err
 	}
 
+	smsReplyAllowlist, err := parseSMSReplyAllowlist(ycfg.SMSReplyAllowlist)
+	if err != nil {
+		return nil, err
+	}
+
 	natsURL := strings.TrimSpace(getenv("NATS_URL"))
 	if natsURL == "" {
 		natsURL = strings.TrimSpace(ycfg.NATSURL)
@@ -318,6 +348,8 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 		CovenURL:              strings.TrimSpace(ycfg.CovenURL),
 		WhisperURL:            strings.TrimSpace(ycfg.WhisperURL),
 		DefaultDiscordChannel: strings.TrimSpace(ycfg.DefaultDiscordChannel),
+		SMSReplyAllowlist:     smsReplyAllowlist,
+		SMSReplyChannel:       strings.TrimSpace(ycfg.SMSReplyChannel),
 		CallbackWindowMinutes: ycfg.CallbackWindowMinutes,
 		MaxConcurrentCalls:    ycfg.MaxConcurrentCalls,
 		AllowFrom:             allowList,
