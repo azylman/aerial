@@ -294,7 +294,9 @@ spec:
                         apiVersion: v1
                         fieldPath: metadata.namespace
                       path: namespace
-        - emptyDir: {}
+        - emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
           name: share
         - name: shared-secrets
           secret:
@@ -522,6 +524,8 @@ spec:
               readOnly: true
             - mountPath: /share
               name: share
+            - mountPath: /tmp
+              name: tmp
             - mountPath: /data
               name: brain-data
             - mountPath: /data/cache
@@ -719,7 +723,9 @@ spec:
                         apiVersion: v1
                         fieldPath: metadata.namespace
                       path: namespace
-        - emptyDir: {}
+        - emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
           name: share
         - hostPath:
             path: /var/lib/aerial/brain-data
@@ -735,6 +741,10 @@ spec:
           name: codex-auth-dir
         - emptyDir: {}
           name: runtime-homes
+        - emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
+          name: tmp
         - name: oauth-token
           secret:
             defaultMode: 288
@@ -939,7 +949,9 @@ spec:
       securityContext:
         fsGroup: 65533
       volumes:
-        - emptyDir: {}
+        - emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
           name: share
         - name: shared-secrets
           secret:
@@ -1492,7 +1504,9 @@ spec:
             name: tracing-config
             optional: true
           name: tracing-config
-        - emptyDir: {}
+        - emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
           name: share
 ---
 apiVersion: v1
@@ -1677,7 +1691,9 @@ spec:
                         apiVersion: v1
                         fieldPath: metadata.namespace
                       path: namespace
-        - emptyDir: {}
+        - emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
           name: share
         - name: pg-tls
           projected:
@@ -2098,7 +2114,9 @@ spec:
                         apiVersion: v1
                         fieldPath: metadata.namespace
                       path: namespace
-        - emptyDir: {}
+        - emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
           name: share
         - name: shared-secrets
           secret:
@@ -2407,7 +2425,9 @@ spec:
                         apiVersion: v1
                         fieldPath: metadata.namespace
                       path: namespace
-        - emptyDir: {}
+        - emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
           name: share
         - configMap:
             name: tracing-config
@@ -2771,7 +2791,9 @@ spec:
       securityContext:
         fsGroup: 65533
       volumes:
-        - emptyDir: {}
+        - emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
           name: share
 ---
 apiVersion: v1
@@ -3964,7 +3986,9 @@ spec:
                         apiVersion: v1
                         fieldPath: metadata.namespace
                       path: namespace
-        - emptyDir: {}
+        - emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
           name: share
         - name: pg-tls
           projected:

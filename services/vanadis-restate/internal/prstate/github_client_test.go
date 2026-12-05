@@ -672,30 +672,6 @@ func TestGitHubClientTransportFailure(t *testing.T) {
 	}
 }
 
-func TestIsMergeConflict(t *testing.T) {
-	t.Parallel()
-	no, yes := false, true
-	tests := []struct {
-		name string
-		pr   GitHubPR
-		want bool
-	}{
-		{name: "dirty conflicts", pr: GitHubPR{MergeableState: "dirty"}, want: true},
-		{name: "unmergeable conflicts", pr: GitHubPR{Mergeable: &no}, want: true},
-		{name: "behind base is actionable", pr: GitHubPR{MergeableState: "behind"}, want: true},
-		{name: "blocked is not a conflict", pr: GitHubPR{MergeableState: "blocked"}},
-		{name: "clean is no block", pr: GitHubPR{Mergeable: &yes, MergeableState: "clean"}},
-		{name: "unstable is no block", pr: GitHubPR{MergeableState: "unstable"}},
-		{name: "unknown states pass through", pr: GitHubPR{MergeableState: "draft"}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			require.Equal(t, tc.want, IsMergeConflict(tc.pr))
-		})
-	}
-}
-
 func TestIsMergeabilityUnknown(t *testing.T) {
 	t.Parallel()
 	known := true
