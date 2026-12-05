@@ -244,6 +244,55 @@ func TestBuildEvalJob_EnginesAndErrors(t *testing.T) {
 	require.ErrorContains(t, err, "invalid run request")
 }
 
+func TestBuildEvalJob_HarnessImageVolume(t *testing.T) {
+	t.Parallel()
+
+	// Without HarnessImagePrefix, no harness volume or mount is added.
+	cfgNoPrefix := testConfig()
+	jobNoPrefix, err := kube.BuildEvalJob(cfgNoPrefix, testReq())
+	require.NoError(t, err)
+	for _, v := range jobNoPrefix.Spec.Template.Spec.Volumes {
+		require.NotEqual(t, "harness", v.Name)
+	}
+	trialNoPrefix := findInitContainer(t, jobNoPrefix.Spec.Template.Spec.InitContainers, "trial")
+	for _, vm := range trialNoPrefix.VolumeMounts {
+		require.NotEqual(t, "harness", vm.Name)
+	}
+
+	// With HarnessImagePrefix, an OCI ImageVolume is mounted read-only at /opt/harness.
+	cfg := testConfig()
+	cfg.HarnessImagePrefix = "ghcr.io/azylman/aerial-harness-"
+	req := testReq()
+	req.Engine = "claude"
+
+	job, err := kube.BuildEvalJob(cfg, req)
+	require.NoError(t, err)
+
+	var foundVol *corev1.Volume
+	for i := range job.Spec.Template.Spec.Volumes {
+		if job.Spec.Template.Spec.Volumes[i].Name == "harness" {
+			foundVol = &job.Spec.Template.Spec.Volumes[i]
+			break
+		}
+	}
+	require.NotNil(t, foundVol, "expected harness volume")
+	require.NotNil(t, foundVol.Image, "expected OCI ImageVolumeSource")
+	require.Equal(t, "ghcr.io/azylman/aerial-harness-claude:latest", foundVol.Image.Reference)
+	require.Equal(t, corev1.PullAlways, foundVol.Image.PullPolicy)
+
+	trial := findInitContainer(t, job.Spec.Template.Spec.InitContainers, "trial")
+	var foundMount *corev1.VolumeMount
+	for i := range trial.VolumeMounts {
+		if trial.VolumeMounts[i].Name == "harness" {
+			foundMount = &trial.VolumeMounts[i]
+			break
+		}
+	}
+	require.NotNil(t, foundMount, "expected harness volumeMount on trial container")
+	require.Equal(t, "/opt/harness", foundMount.MountPath)
+	require.True(t, foundMount.ReadOnly)
+}
+
 func TestBuildEvalJob_PerEngineRunnerImage(t *testing.T) {
 	t.Parallel()
 

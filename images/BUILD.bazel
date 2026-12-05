@@ -298,6 +298,24 @@ pkg_tar(
     ],
 )
 
+aerial_go_image(
+    name = "eri-restate",
+    base = "@eri_restate_base",
+    bin_path = "/app/eri-restate",
+    binary = "//services/eri-restate/cmd/eri-restate:eri-restate",
+    exposed_ports = [
+        "4028/tcp",
+        "9080/tcp",
+    ],
+    extra_tars = [
+        ":eri_restate_aux_bins_layer",
+        ":eri_restate_scripts_layer",
+        ":eri_restate_community_skills_layer",
+    ],
+    user = "1000:1000",
+    workdir = "/app",
+)
+
 [
     aerial_go_image(
         name = "eri-restate-" + variant,
@@ -335,6 +353,26 @@ pkg_tar(
         "//rrsi/cmd/rrsi-trial:rrsi-trial": "usr/local/bin/rrsi-trial",
     },
     mode = "0755",
+)
+
+oci_image(
+    name = "rrsi-trial",
+    base = ":eri-restate",
+    tars = [":rrsi_trial_bins_layer"],
+    user = "1000:1000",
+    workdir = "/workspace",
+)
+
+oci_load(
+    name = "load_rrsi-trial",
+    image = ":rrsi-trial",
+    repo_tags = ["ghcr.io/azylman/aerial-rrsi-trial:local"],
+)
+
+oci_push(
+    name = "push_rrsi-trial",
+    image = ":rrsi-trial",
+    repository = "ghcr.io/azylman/aerial-rrsi-trial",
 )
 
 [
@@ -531,6 +569,7 @@ multirun(
         ":push_docket-mcp",
         ":push_egress-proxy",
         ":push_eri",
+        ":push_eri-restate",
         ":push_eri-restate-agy",
         ":push_eri-restate-agy-rust",
         ":push_eri-restate-claude",
@@ -547,6 +586,7 @@ multirun(
         ":push_prospera",
         ":push_redact-pattern",
         ":push_rrsi-evaluator",
+        ":push_rrsi-trial",
         ":push_rrsi-trial-agy",
         ":push_rrsi-trial-claude",
         ":push_rrsi-trial-codex",
@@ -571,6 +611,7 @@ multirun(
         ":load_docket-mcp",
         ":load_egress-proxy",
         ":load_eri",
+        ":load_eri-restate",
         ":load_eri-restate-agy",
         ":load_eri-restate-agy-rust",
         ":load_eri-restate-claude",
@@ -587,6 +628,7 @@ multirun(
         ":load_prospera",
         ":load_redact-pattern",
         ":load_rrsi-evaluator",
+        ":load_rrsi-trial",
         ":load_rrsi-trial-agy",
         ":load_rrsi-trial-claude",
         ":load_rrsi-trial-codex",
