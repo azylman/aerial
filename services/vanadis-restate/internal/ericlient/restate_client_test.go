@@ -449,8 +449,6 @@ func TestRestateEriClient_NilReceiver(t *testing.T) {
 	assert.Error(t, nilClient.Prompt(ctx, "th1", "p"), "expected error on nil client Prompt")
 	assert.Error(t, nilClient.PromptKeyed(ctx, "th1", "p", "k"), "expected error on nil client PromptKeyed")
 	assert.Error(t, nilClient.Message(ctx, "ch1", "m"), "expected error on nil client Message")
-	assert.Error(t, nilClient.PromptAgent(ctx, "a", "th1", "p", "k"), "expected error on nil client PromptAgent")
-	assert.Error(t, nilClient.DispatchRestate(ctx, eriwire.BrainDispatchRequest{}), "expected error on nil client DispatchRestate")
 	assert.Error(t, nilClient.MessageAgent(ctx, "a", "ch1", "m"), "expected error on nil client MessageAgent")
 	got, err := nilClient.ResolveBuildThread(ctx, "a", " ch1 ", "t")
 	assert.NoError(t, err, "nil client ResolveBuildThread")

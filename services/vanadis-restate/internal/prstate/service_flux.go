@@ -213,27 +213,6 @@ var (
 	errReadinessOwnerMismatch = errors.New("prstate: readiness retry caller is not authorized for the existing owner")
 )
 
-// HandleReadinessRetry is the one-way readiness retry. It applies the same
-// gate transition as RetryReadiness and re-requests the reconcile; retry never mints a generation and
-// never clears effect keys.
-func (s *PRObjectService) HandleReadinessRetry(ctx restate.ObjectContext, ev PREvent) error {
-	merge := strings.TrimSpace(ev.MergeSHA)
-	if strings.TrimSpace(ev.Repo) == "" || ev.PRNumber <= 0 || merge == "" {
-		return nil
-	}
-	st, stored, err := s.loadPRState(ctx, ev)
-	if err != nil {
-		return err
-	}
-	if s.dropUntrackedRollout(ctx, st, stored, "HandleReadinessRetry") || st.ApplyDeployEvent(ev) != DispositionApply {
-		return nil
-	}
-	if resp := s.applyReadinessRetry(ctx, st, merge); resp.Status != http.StatusAccepted {
-		restate.Set(ctx, s.stateKey, st)
-	}
-	return nil
-}
-
 // applyReadinessRetry runs the shared readiness transition and effects.
 func (s *PRObjectService) applyReadinessRetry(ctx restate.ObjectContext, st *PRState, merge string) RetryReadinessResponse {
 	requests, ok := st.RetryReadinessGate(merge)
