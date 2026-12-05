@@ -659,8 +659,8 @@ func (e *ApprovalExecutor) getDiscordSession() *discordgo.Session {
 }
 
 type discordCardPostPayload struct {
-	Embeds          []*discordgo.MessageEmbed         `json:"embeds,omitempty"`
 	Components      []discordgo.MessageComponent      `json:"components,omitempty"`
+	Flags           discordgo.MessageFlags            `json:"flags,omitempty"`
 	AllowedMentions *discordgo.MessageAllowedMentions `json:"allowed_mentions,omitempty"`
 	Nonce           string                            `json:"nonce"`
 	EnforceNonce    bool                              `json:"enforce_nonce"`
@@ -669,8 +669,8 @@ type discordCardPostPayload struct {
 func (e *ApprovalExecutor) postCardDiscordHTTP(ctx context.Context, s *discordgo.Session, a Approval) (string, error) {
 	card := RenderCard(a)
 	payload := discordCardPostPayload{
-		Embeds:          card.Embeds,
 		Components:      card.Components,
+		Flags:           card.Flags,
 		AllowedMentions: card.AllowedMentions,
 		Nonce:           CardNonce(a.ID),
 		EnforceNonce:    true,

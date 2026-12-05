@@ -687,10 +687,14 @@ func TestApprovalExecutor_RateLimitAnd5xx(t *testing.T) {
 	resolved := defaultExec.resolveServers()
 	require.Contains(t, resolved, "ha")
 	assert.Equal(t, "http://ha-mcp.aerial/mcp", resolved["ha"].ServerURL)
+}
 
-	// Exercise postCardDiscordHTTP & editCardDiscordHTTP via stubbed HTTP transport and verify nonce/headers/endpoint.
+func TestApprovalExecutor_DiscordHTTPPayloads(t *testing.T) {
+	t.Parallel()
+
+	// Exercise postCardDiscordHTTP & editCardDiscordHTTP via stubbed HTTP transport and verify nonce/headers/endpoint/flags.
 	var gotMethod, gotURL, gotAuth string
-	var gotPayload discordCardPostPayload
+	var gotPostRaw, gotPatchRaw map[string]any
 	okTransport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		body := `{"id":"msg-http-1"}`
 		switch req.Method {
@@ -698,8 +702,9 @@ func TestApprovalExecutor_RateLimitAnd5xx(t *testing.T) {
 			gotMethod = req.Method
 			gotURL = req.URL.String()
 			gotAuth = req.Header.Get("Authorization")
-			assert.NoError(t, json.NewDecoder(req.Body).Decode(&gotPayload))
+			assert.NoError(t, json.NewDecoder(req.Body).Decode(&gotPostRaw))
 		case http.MethodPatch:
+			assert.NoError(t, json.NewDecoder(req.Body).Decode(&gotPatchRaw))
 			body = `{}`
 		}
 		return &http.Response{
@@ -719,9 +724,18 @@ func TestApprovalExecutor_RateLimitAnd5xx(t *testing.T) {
 	assert.Equal(t, http.MethodPost, gotMethod)
 	assert.Contains(t, gotURL, "/channels/c1/messages")
 	assert.Equal(t, "Bot tok", gotAuth)
-	assert.Equal(t, CardNonce("a1"), gotPayload.Nonce)
-	assert.True(t, gotPayload.EnforceNonce)
+	assert.Equal(t, CardNonce("a1"), gotPostRaw["nonce"])
+	assert.Equal(t, true, gotPostRaw["enforce_nonce"])
+	assert.Equal(t, float64(discordgo.MessageFlagsIsComponentsV2), gotPostRaw["flags"])
+	assert.NotContains(t, gotPostRaw, "embeds")
+	assert.Contains(t, gotPostRaw, "components")
+
 	require.NoError(t, httpExec.editCard(t.Context(), Approval{ID: "a1", ChannelID: "c1", MessageID: msgID, Title: "T"}))
+	assert.Equal(t, float64(discordgo.MessageFlagsIsComponentsV2), gotPatchRaw["flags"])
+	embedsVal, hasEmbeds := gotPatchRaw["embeds"]
+	assert.True(t, hasEmbeds)
+	assert.Nil(t, embedsVal)
+	assert.Contains(t, gotPatchRaw, "components")
 
 	// Exercise postCardDiscordHTTP JSON decode error and nil dg.Client fallback.
 	badJSONTransport := roundTripFunc(func(_ *http.Request) (*http.Response, error) {
