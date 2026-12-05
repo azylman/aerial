@@ -26,8 +26,6 @@ type BuildObjectInvoker interface {
 	RouteDispatchOutcome(ctx context.Context, buildID string, ev pubsub.DispatchOutcomeEvent) error
 	RouteAttachPR(ctx context.Context, buildID string, req store.AttachChunkPRRequest) (model.AttachChunkPRResponse, error)
 	RouteFailChunk(ctx context.Context, buildID string, req model.FailChunkRequest) (model.FailChunkResponse, error)
-	RouteReconcile(ctx context.Context, buildID string, req build.ReconcileBuildRequest) error
-	RouteSteerChunk(ctx context.Context, buildID string, req store.SteerChunkRequest) (store.SteerChunkResult, error)
 }
 
 type restateBuildObjectInvoker struct {
@@ -54,17 +52,6 @@ func (r restateBuildObjectInvoker) RouteAttachPR(ctx context.Context, buildID st
 func (r restateBuildObjectInvoker) RouteFailChunk(ctx context.Context, buildID string, req model.FailChunkRequest) (model.FailChunkResponse, error) {
 	_ = ctx
 	return restate.Object[model.FailChunkResponse](r.ctx, buildplan.BuildServiceName(), buildID, "FailChunk").Request(req)
-}
-
-func (r restateBuildObjectInvoker) RouteReconcile(ctx context.Context, buildID string, req build.ReconcileBuildRequest) error {
-	_ = ctx
-	_ = restate.ObjectSend(r.ctx, buildplan.BuildServiceName(), buildID, "Reconcile").Send(req)
-	return nil
-}
-
-func (r restateBuildObjectInvoker) RouteSteerChunk(ctx context.Context, buildID string, req store.SteerChunkRequest) (store.SteerChunkResult, error) {
-	_ = ctx
-	return restate.Object[store.SteerChunkResult](r.ctx, buildplan.BuildServiceName(), buildID, "SteerChunk").Request(req)
 }
 
 // BuildRouterService resolves non-build-keyed requests and delegates them to the authoritative Build object.
@@ -314,71 +301,4 @@ func (s *BuildRouterService) RouteFailChunk(ctx restate.Context, req model.FailC
 	}
 	inv := s.getInvoker(ctx)
 	return inv.RouteFailChunk(ctx, route.BuildID, req)
-}
-
-// RouteBuildReconcile resolves a build and sends it a one-way
-// widget_sync Reconcile. Unknown builds are dropped.
-func (s *BuildRouterService) RouteBuildReconcile(ctx restate.Context, buildID string) error {
-	buildID = strings.TrimSpace(buildID)
-	if buildID == "" {
-		err := oops.In(errDomain).Errorf("%w: build_id required", store.ErrInvalidBuildInput)
-		build.RecordReconcileError(build.LabelRouteBuildReconcile, err)
-		return restate.ToTerminalError(err, restate.WithErrorCode(400))
-	}
-	route, err := build.RunJournaled(ctx, build.LabelRouteBuildReconcile, "lookup-reconcile-build", func(rc restate.RunContext) (store.BuildRoute, error) {
-		if s.store == nil {
-			return store.BuildRoute{}, nil
-		}
-		bld, _, err := s.store.GetBuild(rc, buildID)
-		if err != nil {
-			if isLookupNotFound(err) {
-				return store.BuildRoute{}, nil
-			}
-			return store.BuildRoute{}, err
-		}
-		if bld == nil {
-			return store.BuildRoute{}, nil
-		}
-		return store.BuildRoute{BuildID: bld.ID}, nil
-	})
-	if err != nil {
-		return err
-	}
-	if route.BuildID == "" {
-		return nil
-	}
-	inv := s.getInvoker(ctx)
-	return inv.RouteReconcile(ctx, route.BuildID, build.ReconcileBuildRequest{Reason: build.ReconcileReasonWidgetSync})
-}
-
-// RouteSteerChunk resolves the target build and delegates steering to the Build object.
-func (s *BuildRouterService) RouteSteerChunk(ctx restate.Context, req store.SteerChunkRequest) (store.SteerChunkResult, error) {
-	buildID := strings.TrimSpace(req.BuildID)
-	chunkRef := strings.TrimSpace(req.ChunkRef)
-	prompt := strings.TrimSpace(req.Prompt)
-
-	if chunkRef == "" || prompt == "" {
-		err := oops.In(errDomain).Errorf("%w: chunk_ref and prompt required", store.ErrInvalidBuildInput)
-		build.RecordReconcileError(build.LabelRouteSteerChunk, err)
-		return store.SteerChunkResult{}, restate.ToTerminalError(err, restate.WithErrorCode(400))
-	}
-
-	if buildID == "" {
-		route, err := build.RunJournaled(ctx, build.LabelRouteSteerChunk, "lookup-steer-chunk-build", func(rc restate.RunContext) (store.BuildRoute, error) {
-			if s.store == nil {
-				return store.BuildRoute{}, build.ErrChunkNotFound
-			}
-			return s.store.LookupChunkBuildID(rc, chunkRef)
-		})
-		if err != nil {
-			if errors.Is(err, build.ErrChunkNotFound) {
-				return store.SteerChunkResult{}, restate.ToTerminalError(build.ErrChunkNotFound, restate.WithErrorCode(404))
-			}
-			return store.SteerChunkResult{}, err
-		}
-		buildID = route.BuildID
-	}
-
-	inv := s.getInvoker(ctx)
-	return inv.RouteSteerChunk(ctx, buildID, req)
 }

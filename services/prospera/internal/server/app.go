@@ -253,7 +253,10 @@ func RunApp(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config]) erro
 	}
 
 	prosperaReport := delivery.NewProsperaReport(reporter)
-	restateSrv := restateServer.NewRestate().Bind(prosperaReport.Definition())
+	prosperaSMS := delivery.NewProsperaSMS(reporter)
+	restateSrv := restateServer.NewRestate().
+		Bind(prosperaReport.Definition()).
+		Bind(prosperaSMS.Definition())
 	restateHandler, err := restateSrv.Handler()
 	if err != nil {
 		httpkit.CloseWarn(httpServer, "prospera http server")

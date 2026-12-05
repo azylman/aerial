@@ -207,11 +207,6 @@ func VoiceSessionServiceName(name string) string {
 	return agent.ScopedServiceName("VoiceSession", name)
 }
 
-// SessionManagerServiceName returns the Restate service name for SessionManager.
-func SessionManagerServiceName(name string) string {
-	return agent.ScopedServiceName("SessionManager", name)
-}
-
 // RestateEnqueueEnvelope holds the common fields returned by ThreadSession and DispatchSession Enqueue handlers.
 type RestateEnqueueEnvelope struct {
 	Status     string `json:"status"`

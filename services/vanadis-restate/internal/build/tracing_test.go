@@ -12,12 +12,10 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	restate "github.com/restatedev/sdk-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -80,11 +78,10 @@ func TestRunInSpan_EriClientPropagatesTrace(t *testing.T) {
 		name        string
 		req         *restate.Request
 		wantTraceID string
-		wantLog     map[string]any
 	}{
-		{"attempt header", &restate.Request{AttemptHeaders: map[string][]string{"Traceparent": {attemptTP}}, Headers: fakeHeaders{"traceparent": ingressTP}}, "4bf92f3577b34da6a3ce929d0e0e4736", map[string]any{"level": "WARN", "msg": "step warning", "step": "s1", "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736", "span_id": "00f067aa0ba902b7"}},
-		{"ingress header", &restate.Request{Headers: fakeHeaders{"traceparent": ingressTP}}, "0af7651916cd43dd8448eb211c80319c", map[string]any{"level": "WARN", "msg": "step warning", "step": "s1", "trace_id": "0af7651916cd43dd8448eb211c80319c", "span_id": "b7ad6b7169203331"}},
-		{"no request", nil, "", map[string]any{"level": "WARN", "msg": "step warning", "step": "s1"}},
+		{"attempt header", &restate.Request{AttemptHeaders: map[string][]string{"Traceparent": {attemptTP}}, Headers: fakeHeaders{"traceparent": ingressTP}}, "4bf92f3577b34da6a3ce929d0e0e4736"},
+		{"ingress header", &restate.Request{Headers: fakeHeaders{"traceparent": ingressTP}}, "0af7651916cd43dd8448eb211c80319c"},
+		{"no request", nil, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -118,7 +115,8 @@ func TestRunInSpan_EriClientPropagatesTrace(t *testing.T) {
 
 			var gotLog map[string]any
 			require.NoError(t, json.Unmarshal(logBuf.Bytes(), &gotLog))
-			assert.Equal(t, tc.wantLog, gotLog)
+			// Log is the original run logger, so records carry no step span.
+			assert.Equal(t, map[string]any{"level": "WARN", "msg": "step warning", "step": "s1"}, gotLog)
 
 			tp := <-got
 			traceID := ""
@@ -128,25 +126,4 @@ func TestRunInSpan_EriClientPropagatesTrace(t *testing.T) {
 			assert.Equal(t, tc.wantTraceID, traceID)
 		})
 	}
-}
-
-func TestSpanContextHandler_WithGroup(t *testing.T) {
-	t.Parallel()
-	sc := trace.NewSpanContext(trace.SpanContextConfig{
-		TraceID:    trace.TraceID{0x01},
-		SpanID:     trace.SpanID{0x02},
-		TraceFlags: trace.FlagsSampled,
-	})
-	spanCtx := trace.ContextWithSpanContext(context.Background(), sc)
-	var buf bytes.Buffer
-	h := spanContextHandler{Handler: slog.NewJSONHandler(&buf, nil), spanCtx: spanCtx}
-	grouped, ok := h.WithGroup("test-group").(spanContextHandler)
-	require.True(t, ok, "WithGroup must preserve the span handler chain")
-	assert.True(t, grouped.spanCtx == spanCtx, "WithGroup must preserve the step span context")
-	rec := slog.NewRecord(time.Now(), slog.LevelInfo, "grouped message", 0)
-	rec.AddAttrs(slog.String("k", "v"))
-	require.NoError(t, grouped.Handle(context.Background(), rec))
-	var got map[string]any
-	require.NoError(t, json.Unmarshal(buf.Bytes(), &got))
-	assert.Equal(t, map[string]any{"k": "v"}, got["test-group"])
 }

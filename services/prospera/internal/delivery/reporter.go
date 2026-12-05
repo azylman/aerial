@@ -132,6 +132,18 @@ func ResolveDiscordChannel(cfg *config.Config, channelID string) string {
 	return serviceName
 }
 
+type discordHTTPStatusError struct {
+	StatusCode int
+	Body       string
+}
+
+func (e *discordHTTPStatusError) Error() string {
+	if e.Body == "" {
+		return fmt.Sprintf("reporter: discord returned status %d", e.StatusCode)
+	}
+	return fmt.Sprintf("reporter: discord returned status %d: %s", e.StatusCode, e.Body)
+}
+
 func (r *Reporter) postDiscordMessage(ctx context.Context, cfg *config.Config, channelID, threadID, content string, attachments []discordAttachmentPayload) error {
 	if cfg == nil || strings.TrimSpace(cfg.BrainURL) == "" {
 		return oops.In(errDomain).Errorf("reporter: brain url is not configured")
@@ -164,10 +176,14 @@ func (r *Reporter) postDiscordMessage(ctx context.Context, cfg *config.Config, c
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		respBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		if readErr != nil {
-			return oops.In(errDomain).Errorf("reporter: discord returned status %d", resp.StatusCode)
+		body := ""
+		if readErr == nil {
+			body = string(respBytes)
 		}
-		return oops.In(errDomain).Errorf("reporter: discord returned status %d: %s", resp.StatusCode, string(respBytes))
+		return oops.In(errDomain).With("status", resp.StatusCode).Wrap(&discordHTTPStatusError{
+			StatusCode: resp.StatusCode,
+			Body:       body,
+		})
 	}
 
 	return nil
@@ -594,9 +610,13 @@ func (r *Reporter) ProcessVoicemailRecording(ctx context.Context, callID, record
 	return nil
 }
 
-// DeliverInboundSMS formats an inbound SMS/MMS and delivers it to Discord.
+// DeliverInboundSMS formats an inbound SMS/MMS and delivers it to Discord,
+// or routes allowlisted senders to ProsperaSMS for two-way brain replies.
 func (r *Reporter) DeliverInboundSMS(ctx context.Context, msg model.VoiceMessage) error {
 	cfg := r.cfgSrc.Current()
+	if IsSMSReplyAllowed(cfg, msg.FromNumber) {
+		return r.TriggerSMSReply(ctx, msg)
+	}
 	channel := ResolveDiscordChannel(cfg, "")
 
 	var sb strings.Builder

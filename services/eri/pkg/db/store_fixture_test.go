@@ -97,7 +97,6 @@ func assertStoreUnavailable(t *testing.T, s Store) {
 	requireErr(t, s.UpdateMessageStatus(ctx, "id", "", ""), "UpdateMessageStatus")
 	requireErr(t, s.UpdateMessageCompleted(ctx, "id", "", ""), "UpdateMessageCompleted")
 	requireErr(t, c1(s.GetMessage(ctx, "id")), "GetMessage")
-	requireErr(t, c1(s.MessageExists(ctx, "id")), "MessageExists")
 	requireErr(t, c1(s.ClaimPendingMessage(ctx, "id")), "ClaimPendingMessage")
 	requireErr(t, c1(s.ClaimPendingMessage(ctx, "id", "turn-1")), "ClaimPendingMessage with turnID")
 	requireErr(t, c1(s.GetRecentThreadMessages(ctx, "t", 10)), "GetRecentThreadMessages")
@@ -128,5 +127,4 @@ func assertStoreUnavailable(t *testing.T, s Store) {
 	requireErr(t, c1(s.FailDispatchesIfPending(ctx, []string{"id"}, "r")), "FailDispatchesIfPending")
 	requireErr(t, c1(s.SkipDispatchesIfActive(ctx, []string{"id"}, "r")), "SkipDispatchesIfActive")
 	requireErr(t, c1(s.BeginDispatchAttempt(ctx, "id", 1)), "BeginDispatchAttempt")
-	requireErr(t, c1(s.ListActiveDispatchSessionKeys(ctx, "d", "b")), "ListActiveDispatchSessionKeys")
 }
