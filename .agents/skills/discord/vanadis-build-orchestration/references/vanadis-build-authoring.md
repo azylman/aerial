@@ -6,14 +6,15 @@ Whenever a change requires **≥ 2 PRs**—whether across multiple repositories 
 - **Removal of Build-Level `"repo"` & Cross-Repo Ordering**: Vanadis builds do NOT define a build-level `"repo"`. Repository routing is determined strictly per-chunk on `'pr'` chunks (`"azylman/mirrormere"`, `"azylman/aerial-sidecars"`, `"azylman/aerial"`, `"azylman/aerial-config"`). Order chunks strictly by deployment dependency (e.g., upstream service endpoints in Chunks 1–2 -> shared package / collector changes in Chunk 3 -> `aerial-config` job specs in Chunk 4). Vanadis and `synapse` track all repositories on a single Discord status widget, suppress intermediate deployment wakes, and advance chunks automatically through final rollout.
 - **DAG Orchestration (`depends_on`) & Two-Milestone Unblocking Rules**:
   - **Mandatory Explicit `depends_on` & Parallel-First DAG Decomposition**: Implicit sequential fallback (`applySequentialDefaults`) is removed. Vanadis strictly rejects any build or appended chunk that omits `depends_on` (`400 Bad Request` / `ErrInvalidBuildInput`). Every chunk MUST explicitly declare `"depends_on": []` (for parallel root chunks) or `"depends_on": ["<upstream-id>"]` (only when a true compile, schema, or live-runtime prerequisite exists).
-    Parallel-First DAG authoring optimizes throughput across workers (`maxParallelChunks = 6`). Whenever chunks do not share a hard dependency, decompose them as parallel branches. The 3 canonical parallel DAG shapes are:
+    Parallel-First DAG authoring optimizes throughput across workers (`maxActiveChunks = 6` per build in `services/vanadis-restate/internal/build/reconcile.go`). Whenever chunks do not share a hard dependency, decompose them as parallel branches. The 3 canonical parallel DAG shapes are:
     1. **Cross-Repo Root Fan-Out**: Chunks targeting separate repositories (`azylman/aerial`, `azylman/aerial-sidecars`, `azylman/mirrormere`) start concurrently with `"depends_on": []`, joining downstream at a readiness or verification gate chunk (`mode: "action"` or final config PR).
     2. **Hub-and-Spoke Service Fan-Out**: A shared upstream contract/schema chunk finishes first, immediately fanning out to parallel consumer/service PR chunks with disjoint `target_files` (`depends_on: ["shared-contract-chunk"]`).
     3. **Disjoint Same-Repo Bugfix Fan-Out**: Multiple independent fixes or feature additions within the same repository run concurrently with `"depends_on": []`, declaring strictly non-overlapping, disjoint `target_files`.
   - **Static DAG Validation Invariants**: Kahn's topological sort rejects unknown chunk references, self-dependencies, and cycles with `400 Bad Request` (`ErrInvalidBuildInput`). Any two concurrent `"mode": "pr"` chunks targeting the same `repo` (where neither is an ancestor of the other in `depends_on`) MUST declare non-empty, disjoint `target_files` so parallel PR branches never collide or produce merge conflicts.
   - **Two-Milestone Unblocking Semantics**:
-    - `ReadyForCode` (`merged`): Satisfied when an upstream `"mode": "pr"` chunk merges (`aerial.pr.merged`), or when an upstream `"mode": "action"` chunk completes through its worker's explicit verdict (not from a dispatch outcome event). Unblocks downstream `"mode": "pr"` chunks immediately upon merge without waiting for image rollout or cluster deployment.
-    - `ReadyForRuntime` (`deployed` / `completed`): Satisfied when an upstream `"mode": "pr"` chunk completes cluster deployment (`aerial.pr.deploy_success` or no-deploy `aerial.pr.sync_success`), or when an upstream `"mode": "action"` chunk completes through its worker's explicit verdict. Required before unblocking downstream `"mode": "action"` verification chunks and final build completion.
+    Readiness is decided by `buildplan.CheckChunkDependenciesReady` in `pkg/buildplan/dag.go`, which picks the rule from the downstream chunk's mode:
+    - **Downstream `"mode": "pr"` chunks (code ready)**: each dependency must pass `buildplan.IsPRDependencyCodeReady`: the upstream chunk is `completed`, or it is a `"mode": "pr"` chunk in `merged` or `deploying` (merged on `aerial.pr.merged`). PR chunks unblock on merge without waiting for image rollout or cluster deployment. An upstream `"mode": "action"` chunk counts only once its worker's explicit verdict marks it `completed`.
+    - **Downstream `"mode": "action"` chunks (runtime ready)**: each dependency must be `completed`. An upstream `"mode": "pr"` chunk reaches `completed` only after cluster deployment (`aerial.pr.deploy_success` or no-deploy `aerial.pr.sync_success`). Final build completion also waits for this.
 - **4-Phase Cutover & Migration Sequencing Rule**: Whenever a build replaces an execution path, queue consumer, storage table, or service boundary, structure chunks up front into four distinct phases:
   1. **Additive / Dark-Launch (`"mode": "pr"`)**: Deploy the new workflow, consumer, or schema alongside the existing path without switching live entrypoints, verified via hermetic unit/integration tests (`httptest.Server` + in-memory mocks).
      - **Strict Seam Isolation in Phase 1 (Zero Half-Wired Callers)**: Phase 1 dark-launch chunks must register new components (`VirtualObject`, workflow, handler, or schema) and test them directly via hermetic unit tests with **zero changes to existing caller entrypoints**. Never wire a new component into *one* caller entrypoint (e.g. `CreateBuild`) behind an env/config toggle while leaving downstream lifecycle entrypoints (`merged`, `deploy_success`, `action_completed`) on the legacy path for Phase 3—partial caller wiring creates a broken half-migrated lifecycle that triggers `roborev` lifecycle defect failures and forces scope creep. All caller entrypoints must cut over atomically in **Phase 3 — Cutover & Legacy Purge (`mode: "pr"`)**.
@@ -62,8 +63,8 @@ Whenever a change requires **≥ 2 PRs**—whether across multiple repositories 
       "title": "Dark Launch New Workflow Service",
       "effort": "medium",
       "depends_on": [],
-      "target_files": ["services/vanadis/internal/workflow/service.go", "services/vanadis/internal/workflow/service_test.go"],
-      "target_symbols": ["WorkflowService", "TestWorkflowService_Execution"],
+      "target_files": ["services/vanadis-restate/internal/build/runner.go", "services/vanadis-restate/internal/build/runner_test.go"],
+      "target_symbols": ["NewWorkflowRunner", "TestNewWorkflowRunner"],
       "instructions": "Implement additive workflow service side-by-side with existing path without switching entrypoints. Verify via hermetic tests."
     },
     {
@@ -95,8 +96,8 @@ Whenever a change requires **≥ 2 PRs**—whether across multiple repositories 
       "title": "Cut Over Entrypoint and Purge",
       "effort": "medium",
       "depends_on": ["chunk-3-pre-cutover-readiness-gate"],
-      "target_files": ["services/vanadis/internal/api/handlers.go", "services/synapse/conflicts.go"],
-      "target_symbols": ["CreateBuildHandler", "PurgeLegacyHandler"],
+      "target_files": ["services/vanadis/internal/server/server.go", "services/synapse/internal/router/router.go"],
+      "target_symbols": ["handleCreateBuild", "SetupMux", "NewRouterServer"],
       "instructions": "Switch live entrypoint to the verified workflow and purge legacy code. Maintain in-flight control-plane continuity fallback."
     },
     {
