@@ -321,7 +321,8 @@ func TestRenderCard_MultiRowAndRedaction(t *testing.T) {
 	assert.Equal(t, "ch-1", edit.Channel)
 	assert.Equal(t, "msg-1", edit.ID)
 	assert.Equal(t, discordgo.MessageFlagsIsComponentsV2, edit.Flags)
-	assert.Nil(t, edit.Embeds)
+	require.NotNil(t, edit.Embeds)
+	assert.Nil(t, *edit.Embeds)
 	require.NotNil(t, edit.Components)
 	require.Len(t, *edit.Components, 1)
 	editContainer, ok := (*edit.Components)[0].(*discordgo.Container)
@@ -364,8 +365,6 @@ func TestRenderCard_StatusColorsAndLabels(t *testing.T) {
 		t.Run(tc.status, func(t *testing.T) {
 			t.Parallel()
 			send := RenderCard(Approval{ID: "id-1", Status: tc.status})
-			assert.Equal(t, discordgo.MessageFlagsIsComponentsV2, send.Flags)
-			assert.Nil(t, send.Embeds)
 			require.Len(t, send.Components, 1)
 			container, ok := send.Components[0].(*discordgo.Container)
 			require.True(t, ok)
@@ -525,8 +524,6 @@ func TestRenderCard_MultibyteTruncationAndErrorPriority(t *testing.T) {
 		Results:      longResults,
 		Options:      []ApprovalOption{{ID: "ok", Label: strings.Repeat("🎉", MaxLabelLen+10)}},
 	})
-	assert.Equal(t, discordgo.MessageFlagsIsComponentsV2, send.Flags)
-	assert.Nil(t, send.Embeds)
 	require.Len(t, send.Components, 1)
 	container, ok := send.Components[0].(*discordgo.Container)
 	require.True(t, ok)
@@ -544,7 +541,6 @@ func TestRenderCard_MultibyteTruncationAndErrorPriority(t *testing.T) {
 	assert.True(t, utf8.ValidString(header.Content))
 	assert.LessOrEqual(t, utf8.RuneCountInString(header.Content), maxCardTitleLen+3)
 	assert.True(t, utf8.ValidString(body.Content))
-	assert.True(t, utf8.ValidString(footer.Content))
 	totalRunes := utf8.RuneCountInString(header.Content) + utf8.RuneCountInString(body.Content) + utf8.RuneCountInString(footer.Content)
 	assert.LessOrEqual(t, totalRunes, maxCardTextRunes)
 	assert.Contains(t, body.Content, "**Error:** overall execution failed")

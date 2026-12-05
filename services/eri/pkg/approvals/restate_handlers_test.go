@@ -732,7 +732,9 @@ func TestApprovalExecutor_DiscordHTTPPayloads(t *testing.T) {
 
 	require.NoError(t, httpExec.editCard(t.Context(), Approval{ID: "a1", ChannelID: "c1", MessageID: msgID, Title: "T"}))
 	assert.Equal(t, float64(discordgo.MessageFlagsIsComponentsV2), gotPatchRaw["flags"])
-	assert.NotContains(t, gotPatchRaw, "embeds")
+	embedsVal, hasEmbeds := gotPatchRaw["embeds"]
+	assert.True(t, hasEmbeds)
+	assert.Nil(t, embedsVal)
 	assert.Contains(t, gotPatchRaw, "components")
 
 	// Exercise postCardDiscordHTTP JSON decode error and nil dg.Client fallback.

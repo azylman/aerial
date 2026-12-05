@@ -35,13 +35,17 @@ func RenderCard(a Approval) *discordgo.MessageSend {
 }
 
 // RenderCardEdit renders an Approval into a Discord Components V2 MessageEdit payload for updating an existing card.
+// Setting Embeds to a pointer to a nil slice marshals "embeds":null so Discord clears legacy embeds when
+// converting pre-migration approval cards to Components V2.
 func RenderCardEdit(a Approval) *discordgo.MessageEdit {
 	send := RenderCard(a)
+	var clearEmbeds []*discordgo.MessageEmbed
 	components := send.Components
 	return &discordgo.MessageEdit{
 		Channel:         a.ChannelID,
 		ID:              a.MessageID,
 		Flags:           send.Flags,
+		Embeds:          &clearEmbeds,
 		Components:      &components,
 		AllowedMentions: send.AllowedMentions,
 	}
