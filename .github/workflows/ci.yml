@@ -60,12 +60,28 @@ jobs:
           [ "$cov_rc" -eq 0 ] || { echo "::error::One or more test targets failed." >&2; exit 1; }
 
       - name: Run Real-Restate Integration Tests
-        run: bazel test --@rules_go//go/config:tags=restateintegration --test_arg=-test.v //services/eri/pkg/restatetest/... //services/eri/pkg/queue/...
+        run: |
+          set -euo pipefail
+          BASE_SHA=$(git merge-base origin/main HEAD 2>/dev/null || git rev-parse --verify HEAD^1 2>/dev/null || true)
+          OUT_FILE=$(mktemp)
+          trap 'rm -f "$OUT_FILE"' EXIT
+          ./scripts/affected-restate-tests.sh --base "$BASE_SHA" --head HEAD > "$OUT_FILE"
+          mapfile -t RESTATE_TARGETS < "$OUT_FILE"
+          if [ "${#RESTATE_TARGETS[@]}" -eq 0 ]; then
+            echo "Skipping Real-Restate integration tests (no affected Restate test targets)."
+            exit 0
+          fi
+          echo "Running Real-Restate integration tests: ${RESTATE_TARGETS[*]}"
+          bazel test --@rules_go//go/config:tags=restateintegration --test_arg=-test.v "${RESTATE_TARGETS[@]}"
 
       - name: Build Go Targets & Changed OCI/Site Targets
         run: |
           set -euo pipefail
-          CHANGED=$(git diff --name-only --no-renames origin/main...HEAD 2>/dev/null || git diff --name-only --no-renames HEAD^1 HEAD 2>/dev/null || true)
+          BASE_SHA=$(git merge-base origin/main HEAD 2>/dev/null || git rev-parse --verify HEAD^1 2>/dev/null || true)
+          CHANGED=""
+          if [ -n "$BASE_SHA" ]; then
+            CHANGED=$(git diff --name-only --no-renames "${BASE_SHA}..HEAD" 2>/dev/null || true)
+          fi
           if [ -n "$CHANGED" ] && ! printf '%s\n' "$CHANGED" | grep -Eqv '^(docs/|rules/|\.agents/|[^/]+\.md$)'; then
             echo "Skipping Go, image, and site builds (only docs/rules/.agents/top-level markdown changed)."
             exit 0
@@ -82,65 +98,25 @@ jobs:
             TARGETS+=("//web/site:dist")
           fi
 
-          GLOBAL_WIRING_RE='^(images/BUILD\.bazel|build/.*\.bzl|MODULE\.bazel(\.lock)?|go\.(mod|sum)|\.bazel(rc|version))$'
+          MODE_FILE=$(mktemp)
+          OUT_FILE=$(mktemp)
+          trap 'rm -f "$MODE_FILE" "$OUT_FILE"' EXIT
+          ./scripts/affected-oci-images.sh --base "$BASE_SHA" --head HEAD --mode-file "$MODE_FILE" > "$OUT_FILE"
+          mapfile -t AFFECTED_IMAGES < "$OUT_FILE"
+          MODE=$(cat "$MODE_FILE")
+          [ -n "$MODE" ] || { echo "::error::affected-oci-images.sh produced empty mode" >&2; exit 1; }
+
           BUILT_ALL_IMAGES=0
-          if [ -z "$CHANGED" ] || printf '%s\n' "$CHANGED" | grep -Eq "$GLOBAL_WIRING_RE"; then
-            echo "Building all OCI images (empty diff or global wiring changed)."
+          if [ "$MODE" = "full" ]; then
+            [ "${#AFFECTED_IMAGES[@]}" -gt 0 ] || { echo "::error::affected-oci-images.sh returned no images in full mode" >&2; exit 1; }
+            echo "Building all OCI images (full mode)."
             TARGETS+=("//images:all")
             BUILT_ALL_IMAGES=1
+          elif [ "${#AFFECTED_IMAGES[@]}" -gt 0 ]; then
+            echo "Affected OCI images (${MODE}): ${AFFECTED_IMAGES[*]}"
+            TARGETS+=("${AFFECTED_IMAGES[@]}")
           else
-            PKG_PATTERNS=()
-            ROOT_SRCS_LOADED=0
-            ROOT_SRCS=""
-            while IFS= read -r f; do
-              [ -n "$f" ] || continue
-              dir=$(dirname "$f")
-              matched=0
-              while [ "$dir" != "." ] && [ "$dir" != "/" ]; do
-                if [ -f "${dir}/BUILD.bazel" ] || [ -f "${dir}/BUILD" ]; then
-                  PKG_PATTERNS+=("//${dir}:*")
-                  matched=1
-                  break
-                fi
-                dir=$(dirname "$dir")
-              done
-              if [ "$matched" -eq 0 ] && { [ -f "BUILD.bazel" ] || [ -f "BUILD" ]; }; then
-                if [ "$f" = "BUILD.bazel" ] || [ "$f" = "BUILD" ]; then
-                  PKG_PATTERNS+=("//:*")
-                elif [ -f "$f" ]; then
-                  if [ "$ROOT_SRCS_LOADED" -eq 0 ]; then
-                    ROOT_SRCS=$(bazel query 'kind("source file", //:*)')
-                    ROOT_SRCS_LOADED=1
-                  fi
-                  if printf '%s\n' "$ROOT_SRCS" | grep -Fqx "//:${f}"; then
-                    PKG_PATTERNS+=("//:${f}")
-                  fi
-                elif ! printf '%s\n' "$f" | grep -Eq '^(docs/|rules/|\.agents/|\.github/|k8s/|[^/]+\.md$)'; then
-                  PKG_PATTERNS+=("//:*")
-                fi
-              fi
-            done <<< "$CHANGED"
-
-            if [ "${#PKG_PATTERNS[@]}" -gt 0 ]; then
-              mapfile -t UNIQ_PATTERNS < <(printf '%s\n' "${PKG_PATTERNS[@]}" | sort -u)
-              QUERY_EXPR="${UNIQ_PATTERNS[0]}"
-              for pat in "${UNIQ_PATTERNS[@]:1}"; do
-                QUERY_EXPR="${QUERY_EXPR} + ${pat}"
-              done
-              QUERY_OUT=$(bazel query "kind(oci_image, rdeps(//images:all, ${QUERY_EXPR}))")
-              AFFECTED_IMAGES=()
-              if [ -n "$QUERY_OUT" ]; then
-                mapfile -t AFFECTED_IMAGES < <(printf '%s\n' "$QUERY_OUT" | sort -u)
-              fi
-              if [ "${#AFFECTED_IMAGES[@]}" -gt 0 ]; then
-                echo "Affected OCI images via rdeps: ${AFFECTED_IMAGES[*]}"
-                TARGETS+=("${AFFECTED_IMAGES[@]}")
-              else
-                echo "No OCI images affected by changed packages."
-              fi
-            else
-              echo "No Bazel packages affected by changed files."
-            fi
+            echo "No OCI images affected (${MODE})."
           fi
 
           echo "Building targets: ${TARGETS[*]}"
