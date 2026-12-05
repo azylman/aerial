@@ -606,7 +606,8 @@ func connectDiscordFunnel(ctx context.Context, store db.Store, pool *queue.Worke
 	}
 	deps := interactions.InteractionDeps{
 		Store: store, Pool: pool, PoolProvider: funnelPool.Load, TurnCancellerProvider: activeTurnCanceller,
-		Config: currentFunnelConfig(), ConfigProvider: currentFunnelConfig, HaroURL: haroURL, MemoryURL: covenURL,
+		ApprovalChooserProvider: activeApprovalChooser,
+		Config:                  currentFunnelConfig(), ConfigProvider: currentFunnelConfig, HaroURL: haroURL, MemoryURL: covenURL,
 	}
 	if qp := currentFunnelQuotaProvider(); qp != nil {
 		deps.QuotaProvider = qp
@@ -628,6 +629,15 @@ func activeTurnCanceller() interactions.TurnCanceller {
 	return client
 }
 
+// activeApprovalChooser returns the Restate ingress client as an untyped nil interface when unset.
+func activeApprovalChooser() interactions.ApprovalChooser {
+	client := restateclient.ActiveRestateIngressClient()
+	if client == nil {
+		return nil
+	}
+	return client
+}
+
 func initFunnelInteractionRouter(store db.Store, pool *queue.WorkerPool) *interactions.Router {
 	router := activeInteractionRouter.Load()
 	if router != nil {
@@ -640,7 +650,8 @@ func initFunnelInteractionRouter(store db.Store, pool *queue.WorkerPool) *intera
 	}
 	deps := interactions.InteractionDeps{
 		Store: store, Pool: pool, PoolProvider: funnelPool.Load, TurnCancellerProvider: activeTurnCanceller,
-		Config: currentFunnelConfig(), ConfigProvider: currentFunnelConfig, HaroURL: haroURL, MemoryURL: covenURL,
+		ApprovalChooserProvider: activeApprovalChooser,
+		Config:                  currentFunnelConfig(), ConfigProvider: currentFunnelConfig, HaroURL: haroURL, MemoryURL: covenURL,
 	}
 	if qp := currentFunnelQuotaProvider(); qp != nil {
 		deps.QuotaProvider = qp

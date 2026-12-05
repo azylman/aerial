@@ -16,6 +16,7 @@ import (
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/services/eri/pkg/approvals"
 	"github.com/azylman/aerial/services/eri/pkg/cards"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
@@ -65,6 +66,15 @@ func resolveCardStore(store db.Store) cards.Store {
 	if p, ok := store.(sqlDBProvider); ok {
 		if sqlDB := p.SQLDB(); sqlDB != nil {
 			return cards.NewSQLStore(sqlDB)
+		}
+	}
+	return nil
+}
+
+func resolveApprovalStore(store db.Store) approvals.Store {
+	if p, ok := store.(sqlDBProvider); ok {
+		if sqlDB := p.SQLDB(); sqlDB != nil {
+			return approvals.NewSQLStore(sqlDB)
 		}
 	}
 	return nil

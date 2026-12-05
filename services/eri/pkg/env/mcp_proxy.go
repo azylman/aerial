@@ -20,6 +20,9 @@ const OTelLogsPathPrefix = "/internal/otel/v1/logs"
 // ChecklistMCPPath is the loopback route path of eri's progress checklist MCP endpoint.
 const ChecklistMCPPath = "/internal/checklist/mcp"
 
+// ApprovalsMCPPath is the route path of eri's action approval queue MCP endpoint.
+const ApprovalsMCPPath = "/internal/approvals/mcp"
+
 // DaemonHeader carries the calling daemon's ERI_DAEMON_ID on Claude Code MCP requests.
 const DaemonHeader = "X-Eri-Daemon"
 

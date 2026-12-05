@@ -577,9 +577,14 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 	activeTurns := runner.NewActiveTurnRegistry()
 	mcpRoutes := env.NewMCPProxyRoutes(cfg.HealthPort)
 
+	eriURL := strings.TrimSpace(os.Getenv("ERI_URL"))
+	if eriURL == "" {
+		eriURL = "http://eri.aerial"
+	}
+
 	provisioner, pErr := env.NewFromConfig(appCfg)
 	if pErr == nil && provisioner != nil {
-		provisioner.WithMCPProxy(mcpRoutes)
+		provisioner.WithMCPProxy(mcpRoutes).WithApprovalsURL(eriURL)
 		if err := provisioner.Sync(ctx, appCfg); err != nil {
 			log.Printf("[eri-restate] Warning: env sync error: %v", err)
 		}
