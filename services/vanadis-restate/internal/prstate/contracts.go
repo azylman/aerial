@@ -157,7 +157,6 @@ const (
 	SHAKindCheckRun    = "check_run"
 	SHAKindWorkflowRun = "workflow_run"
 	SHAKindPush        = "push"
-	SHAKindImageReady  = "image_ready"
 )
 
 // shaRouteHandlers is the per-kind allowlist of PRObject handlers a SHA-only
@@ -167,7 +166,6 @@ var shaRouteHandlers = map[string]map[string]bool{
 	SHAKindCheckRun:    {prwire.PRHandlerCheckFailed: true, prwire.PRHandlerCheckPassed: true, prwire.PRHandlerCheckRerunRequested: true, prwire.PRHandlerCollaboratorAlert: true},
 	SHAKindWorkflowRun: {prwire.PRHandlerCheckFailed: true, prwire.PRHandlerCheckPassed: true, prwire.PRHandlerCheckRerunRequested: true, prwire.PRHandlerCollaboratorAlert: true, prwire.PRHandlerDeployFailed: true},
 	SHAKindPush:        {prwire.PRHandlerMerged: true, prwire.PRHandlerRolloutProgress: true},
-	SHAKindImageReady:  {prwire.PRHandlerRolloutProgress: true},
 }
 
 // IsSHARouteAllowed reports whether a SHA-only event of kind may target the

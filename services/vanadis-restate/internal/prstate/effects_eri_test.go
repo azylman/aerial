@@ -11,7 +11,6 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/prwire"
 )
 
@@ -105,24 +104,16 @@ func TestPlanEriEffects(t *testing.T) {
 			want: []PlannedEriEffect{{Effect: dmEffect(), Key: dmKey("h1", 0, ""), Agent: "agent-alpha"}},
 		},
 		{
-			name: "prompt without channel lands in the stored target", state: effectPR(),
-			ev: PREvent{HeadSHA: "h1", JobName: "eri", EriEffects: []EriEffect{{Kind: prwire.EffectEriPrompt, Content: "wake"}}},
+			name: "DM without channel lands in the stored target", state: effectPR(),
+			ev: PREvent{HeadSHA: "h1", JobName: "eri", EriEffects: []EriEffect{{Kind: prwire.EffectEriDirectMessage, Content: "wake"}}},
 			want: []PlannedEriEffect{{
-				Effect: EriEffect{Kind: prwire.EffectEriPrompt, ChannelID: testTarget, Content: "wake"},
-				Key:    EffectKey{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Kind: prwire.EffectEriPrompt, JobName: "eri"},
+				Effect: EriEffect{Kind: prwire.EffectEriDirectMessage, ChannelID: testTarget, Content: "wake"},
+				Key:    EffectKey{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Kind: prwire.EffectEriDirectMessage, JobName: "eri"},
 				Agent:  "agent-alpha",
 			}},
 		},
-		{name: "prompt with no channel and no target is dropped", state: untargeted, ev: PREvent{HeadSHA: "h1", EriEffects: []EriEffect{{Kind: prwire.EffectEriPrompt, Content: "wake"}}}},
-		{
-			name: "headless background dispatch is kept", state: untargeted,
-			ev: PREvent{HeadSHA: "h1", EriEffects: []EriEffect{{Kind: prwire.EffectEriBackground, Content: "fix", Effort: " medium ", SkipIfActive: true}}},
-			want: []PlannedEriEffect{{
-				Effect: EriEffect{Kind: prwire.EffectEriBackground, Content: "fix", Effort: "medium", SkipIfActive: true},
-				Key:    EffectKey{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Kind: prwire.EffectEriBackground},
-				Agent:  "agent-alpha",
-			}},
-		},
+		{name: "DM with no channel and no target is dropped", state: untargeted, ev: PREvent{HeadSHA: "h1", EriEffects: []EriEffect{{Kind: prwire.EffectEriDirectMessage, Content: "wake"}}}},
+		{name: "retired prompt kind is dropped", state: effectPR(), ev: PREvent{HeadSHA: "h1", EriEffects: []EriEffect{{Kind: "eri_prompt", ChannelID: testChannel, Content: "wake"}}}},
 		{name: "unknown kind is dropped", state: effectPR(), ev: PREvent{HeadSHA: "h1", EriEffects: []EriEffect{{Kind: "discord_alert", ChannelID: testChannel, Content: "x"}}}},
 		{name: "empty content is dropped", state: effectPR(), ev: PREvent{HeadSHA: "h1", EriEffects: []EriEffect{{Kind: prwire.EffectEriDirectMessage, ChannelID: testChannel, Content: "  "}}}},
 		{
@@ -287,12 +278,10 @@ func TestPRObjectServiceRetryEriEffect(t *testing.T) {
 
 // sessionCall is one recorded EriSessionClient call.
 type sessionCall struct {
-	method   string
-	agent    string
-	channel  string
-	content  string
-	key      string
-	dispatch eriwire.BrainDispatchRequest
+	method  string
+	agent   string
+	channel string
+	content string
 }
 
 // fakeSessionClient is the hermetic EriSessionClient boundary.
@@ -309,26 +298,16 @@ func (f *fakeSessionClient) record(c sessionCall) error {
 	return f.err
 }
 
-func (f *fakeSessionClient) PromptAgent(_ context.Context, agent, threadID, prompt, idempotencyKey string) error {
-	return f.record(sessionCall{method: "prompt", agent: agent, channel: threadID, content: prompt, key: idempotencyKey})
-}
-
-func (f *fakeSessionClient) DispatchRestate(_ context.Context, req eriwire.BrainDispatchRequest) error {
-	return f.record(sessionCall{method: "dispatch", dispatch: req})
-}
-
 func (f *fakeSessionClient) MessageAgent(_ context.Context, agent, channelID, content string) error {
 	return f.record(sessionCall{method: "message", agent: agent, channel: channelID, content: content})
 }
 
-// TestSessionEriEffectorDeliverEri pins routing of each eri kind onto the
-// agent-scoped Restate session surface with the EffectKey-derived
-// idempotency key, busy skip-if-active dispatches counting as delivered,
-// and unknown kinds or a missing client failing.
+// TestSessionEriEffectorDeliverEri pins routing of a direct message onto
+// the agent-routed Discord sender, and unknown kinds or a missing client
+// failing.
 func TestSessionEriEffectorDeliverEri(t *testing.T) {
 	t.Parallel()
 	key := dmKey("h1", 0, "")
-	idem := "prstate-54d500d389704715f4c085c744f8e1c8"
 	tests := []struct {
 		name      string
 		nilClient bool
@@ -338,26 +317,15 @@ func TestSessionEriEffectorDeliverEri(t *testing.T) {
 		wantCalls []sessionCall
 	}{
 		{
-			name: "prompt enqueues the owner thread turn", eff: EriEffect{Kind: prwire.EffectEriPrompt, ChannelID: testTarget, Content: "wake"},
-			wantCalls: []sessionCall{{method: "prompt", agent: "agent-alpha", channel: testTarget, content: "wake", key: idem}},
-		},
-		{
-			name: "background dispatches on the owner session", eff: EriEffect{Kind: prwire.EffectEriBackground, ChannelID: testTarget, Content: "fix", Effort: "medium", SkipIfActive: true},
-			wantCalls: []sessionCall{{method: "dispatch", dispatch: eriwire.BrainDispatchRequest{ID: idem, Agent: "agent-alpha", Source: "prstate", TargetID: testTarget, Prompt: "fix", Effort: "medium", SkipIfActive: true}}},
-		},
-		{
-			name: "busy skip-if-active dispatch counts as delivered", clientErr: eriwire.ErrDispatchActive, eff: EriEffect{Kind: prwire.EffectEriBackground, Content: "fix", SkipIfActive: true},
-			wantCalls: []sessionCall{{method: "dispatch", dispatch: eriwire.BrainDispatchRequest{ID: idem, Agent: "agent-alpha", Source: "prstate", Prompt: "fix", SkipIfActive: true}}},
-		},
-		{
-			name: "dispatch failure surfaces", clientErr: errFakeEri, eff: EriEffect{Kind: prwire.EffectEriBackground, Content: "fix"}, wantErr: true,
-			wantCalls: []sessionCall{{method: "dispatch", dispatch: eriwire.BrainDispatchRequest{ID: idem, Agent: "agent-alpha", Source: "prstate", Prompt: "fix"}}},
-		},
-		{
 			name: "direct message uses the owner sender", eff: dmEffect(),
 			wantCalls: []sessionCall{{method: "message", agent: "agent-alpha", channel: testChannel, content: "hello"}},
 		},
+		{
+			name: "direct message failure surfaces", clientErr: errFakeEri, eff: dmEffect(), wantErr: true,
+			wantCalls: []sessionCall{{method: "message", agent: "agent-alpha", channel: testChannel, content: "hello"}},
+		},
 		{name: "unknown kind fails", eff: EriEffect{Kind: "discord_alert", Content: "x"}, wantErr: true},
+		{name: "retired background kind fails", eff: EriEffect{Kind: "eri_background", Content: "x"}, wantErr: true},
 		{name: "missing client fails", nilClient: true, eff: dmEffect(), wantErr: true},
 	}
 	for _, tc := range tests {
