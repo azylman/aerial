@@ -10,12 +10,14 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -216,6 +218,22 @@ type approvalRoundTripper struct {
 	shouldInjectAuth func(*url.URL) bool
 	bearerToken      func() string
 	now              func() time.Time
+	onToolCallSent   func()
+}
+
+func isToolsCallRequest(req *http.Request) bool {
+	if req.Method != http.MethodPost || req.Body == nil || req.Body == http.NoBody {
+		return false
+	}
+	body, err := io.ReadAll(req.Body)
+	if err != nil {
+		return false
+	}
+	req.Body = io.NopCloser(bytes.NewReader(body))
+	var rpc struct {
+		Method string `json:"method"`
+	}
+	return json.Unmarshal(body, &rpc) == nil && rpc.Method == "tools/call"
 }
 
 func (rt *approvalRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -226,6 +244,16 @@ func (rt *approvalRoundTripper) RoundTrip(req *http.Request) (*http.Response, er
 			clone.Header.Set("Authorization", "Bearer "+tok)
 			outReq = clone
 		}
+	}
+	if rt.onToolCallSent != nil && isToolsCallRequest(outReq) {
+		trace := &httptrace.ClientTrace{
+			WroteRequest: func(info httptrace.WroteRequestInfo) {
+				if info.Err == nil {
+					rt.onToolCallSent()
+				}
+			},
+		}
+		outReq = outReq.WithContext(httptrace.WithClientTrace(outReq.Context(), trace))
 	}
 	base := rt.base
 	if base == nil {
@@ -289,6 +317,10 @@ func clampRetryAfter(d time.Duration) time.Duration {
 }
 
 func (e *ApprovalExecutor) newMCPHTTPClient() *http.Client {
+	return e.newMCPHTTPClientWithHook(nil)
+}
+
+func (e *ApprovalExecutor) newMCPHTTPClientWithHook(onToolCallSent func()) *http.Client {
 	cloned := *e.baseHTTPClient
 	base := cloned.Transport
 	if base == nil {
@@ -299,6 +331,7 @@ func (e *ApprovalExecutor) newMCPHTTPClient() *http.Client {
 		shouldInjectAuth: e.shouldInjectBearer,
 		bearerToken:      e.bearerToken,
 		now:              e.now,
+		onToolCallSent:   onToolCallSent,
 	}
 	return &cloned
 }
@@ -327,24 +360,6 @@ func hasNonRejectedJSONRPCError(err error) bool {
 	return hasNonRejectedJSONRPCError(errors.Unwrap(err))
 }
 
-func isPostSendTimeout(err error) bool {
-	if errors.Is(err, context.DeadlineExceeded) {
-		var opErr *net.OpError
-		if errors.As(err, &opErr) && opErr.Op == "dial" {
-			return false
-		}
-		return true
-	}
-	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
-		var opErr *net.OpError
-		if errors.As(err, &opErr) && opErr.Op == "dial" {
-			return false
-		}
-		return true
-	}
-	return false
-}
-
 func isTerminalMCPError(err error) bool {
 	if err == nil {
 		return false
@@ -355,16 +370,74 @@ func isTerminalMCPError(err error) bool {
 	if hasNonRejectedJSONRPCError(err) {
 		return true
 	}
-	// A timeout after tools/call was sent leaves the remote tool outcome unknown;
-	// fail terminally rather than re-executing a potentially non-idempotent tool.
-	if isPostSendTimeout(err) {
-		return true
-	}
 	// mcpkit/client returns "tool returned error: ..." when res.IsError is true.
 	if strings.Contains(err.Error(), "tool returned error:") {
 		return true
 	}
 	return false
+}
+
+func (e *ApprovalExecutor) executeStep(ctx context.Context, act ApprovalAction) (execStepResult, error) {
+	start := e.now()
+	servers := e.resolveServers()
+	srv, ok := servers[act.Server]
+	if !ok {
+		return execStepResult{
+			TerminalErr: fmt.Sprintf("MCP server %q is not configured or not allowed", act.Server),
+			DurationMS:  e.now().Sub(start).Milliseconds(),
+		}, nil
+	}
+	if !srv.Policy.AllowsTool(act.Tool) {
+		return execStepResult{
+			TerminalErr: fmt.Sprintf("tool %q on server %q is blocked by policy", act.Tool, act.Server),
+			DurationMS:  e.now().Sub(start).Milliseconds(),
+		}, nil
+	}
+
+	var toolCallSent atomic.Bool
+	cli := mcpclient.NewClient(srv.ServerURL, "aerial-approvals", e.newMCPHTTPClientWithHook(func() {
+		toolCallSent.Store(true)
+	}), mcpclient.WithHeaders(srv.Headers))
+	defer func() {
+		if closeErr := cli.Close(); closeErr != nil {
+			_ = closeErr
+		}
+	}()
+
+	out, callErr := cli.CallTool(ctx, act.Tool, act.Arguments)
+	durMS := e.now().Sub(start).Milliseconds()
+	if callErr != nil {
+		if rl, ok := errors.AsType[*RateLimitError](callErr); ok {
+			return execStepResult{
+				RateLimited:  true,
+				RetryAfterMS: rl.RetryAfter.Milliseconds(),
+				DurationMS:   durMS,
+			}, nil
+		}
+		if isTerminalMCPError(callErr) {
+			return execStepResult{
+				TerminalErr: callErr.Error(),
+				DurationMS:  durMS,
+			}, nil
+		}
+		// Once tools/call was written to the wire, a lost response (timeout, reset,
+		// EOF, or terminated SSE stream) leaves the remote tool outcome unknown;
+		// fail terminally rather than re-executing a potentially non-idempotent tool.
+		if toolCallSent.Load() && !strings.Contains(callErr.Error(), "503") {
+			return execStepResult{
+				TerminalErr: fmt.Sprintf("tool call outcome unknown after send: %v", callErr),
+				DurationMS:  durMS,
+			}, nil
+		}
+		// Transient pre-send / 503 error: let Restate retry this step.
+		return execStepResult{}, callErr
+	}
+
+	return execStepResult{
+		OK:         true,
+		Output:     out,
+		DurationMS: durMS,
+	}, nil
 }
 
 // Execute runs the approved MCP actions sequentially starting at req.StartIndex.
@@ -379,54 +452,7 @@ func (e *ApprovalExecutor) Execute(ctx restate.Context, req ExecuteRequest) (res
 		stepName := fmt.Sprintf("exec-step-%d", i)
 
 		stepRes, err := restate.Run(ctx, func(runCtx restate.RunContext) (execStepResult, error) {
-			start := e.now()
-			servers := e.resolveServers()
-			srv, ok := servers[act.Server]
-			if !ok {
-				return execStepResult{
-					TerminalErr: fmt.Sprintf("MCP server %q is not configured or not allowed", act.Server),
-					DurationMS:  e.now().Sub(start).Milliseconds(),
-				}, nil
-			}
-			if !srv.Policy.AllowsTool(act.Tool) {
-				return execStepResult{
-					TerminalErr: fmt.Sprintf("tool %q on server %q is blocked by policy", act.Tool, act.Server),
-					DurationMS:  e.now().Sub(start).Milliseconds(),
-				}, nil
-			}
-
-			cli := mcpclient.NewClient(srv.ServerURL, "aerial-approvals", e.newMCPHTTPClient(), mcpclient.WithHeaders(srv.Headers))
-			defer func() {
-				if closeErr := cli.Close(); closeErr != nil {
-					_ = closeErr
-				}
-			}()
-
-			out, callErr := cli.CallTool(runCtx, act.Tool, act.Arguments)
-			durMS := e.now().Sub(start).Milliseconds()
-			if callErr != nil {
-				if rl, ok := errors.AsType[*RateLimitError](callErr); ok {
-					return execStepResult{
-						RateLimited:  true,
-						RetryAfterMS: rl.RetryAfter.Milliseconds(),
-						DurationMS:   durMS,
-					}, nil
-				}
-				if isTerminalMCPError(callErr) {
-					return execStepResult{
-						TerminalErr: callErr.Error(),
-						DurationMS:  durMS,
-					}, nil
-				}
-				// Transient 5xx / network error: let Restate retry this step.
-				return execStepResult{}, callErr
-			}
-
-			return execStepResult{
-				OK:         true,
-				Output:     out,
-				DurationMS: durMS,
-			}, nil
+			return e.executeStep(runCtx, act)
 		}, restate.WithName(stepName))
 		if err != nil {
 			return restate.Void{}, err
@@ -566,6 +592,17 @@ func (e *ApprovalExecutor) syncCardEdit(ctx restate.Context, req SyncCardRequest
 
 	if res.RateLimited {
 		e.rescheduleSyncCard(ctx, req, res.RetryAfterMS)
+		return restate.Void{}, nil
+	}
+
+	// Re-read generation after PATCH: if a newer state landed while this edit was in flight,
+	// enqueue a catch-up SyncCard so the final Discord card reflects the latest generation.
+	after, getErr := restate.Object[Approval](ctx, e.objectName, req.Approval.ID, "Get").Request(restate.Void{})
+	if getErr == nil && after.Generation > req.Generation && after.MessageID != "" {
+		restate.ServiceSend(ctx, e.serviceName, "SyncCard").Send(SyncCardRequest{
+			Approval:   after,
+			Generation: after.Generation,
+		})
 	}
 	return restate.Void{}, nil
 }

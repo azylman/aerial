@@ -4,19 +4,22 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	restate "github.com/restatedev/sdk-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/azylman/aerial/services/eri/pkg/env"
 )
 
 func TestApprovalServiceNames(t *testing.T) {
@@ -187,18 +190,91 @@ func TestApprovalRoundTripper_AuthAndStatusHandling(t *testing.T) {
 	})
 }
 
-type fakeTimeoutError struct{}
-
-func (fakeTimeoutError) Error() string   { return "i/o timeout" }
-func (fakeTimeoutError) Timeout() bool   { return true }
-func (fakeTimeoutError) Temporary() bool { return true }
-
-func TestIsPostSendTimeout(t *testing.T) {
+func TestExecute_PostSendStreamDropIsTerminal(t *testing.T) {
 	t.Parallel()
-	assert.True(t, isTerminalMCPError(context.DeadlineExceeded))
-	assert.False(t, isTerminalMCPError(&net.OpError{Op: "dial", Err: context.DeadlineExceeded}))
-	assert.True(t, isTerminalMCPError(&net.OpError{Op: "read", Err: fakeTimeoutError{}}))
-	assert.False(t, isTerminalMCPError(&net.OpError{Op: "dial", Err: fakeTimeoutError{}}))
+	mcpSrv := mcp.NewServer(&mcp.Implementation{Name: "drop-mcp", Version: "1.0"}, nil)
+	mcpHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return mcpSrv }, nil)
+
+	var toolCalls atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isToolsCallRequest(r) {
+			toolCalls.Add(1)
+			// Flush SSE headers and immediately terminate without a JSON-RPC response.
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			return
+		}
+		mcpHandler.ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+
+	exec := NewApprovalExecutor(ExecutorConfig{
+		AgentName: "aerial",
+		ServerResolver: func() map[string]env.ResolvedMCPServer {
+			return map[string]env.ResolvedMCPServer{
+				"demo": {Name: "demo", ServerURL: ts.URL, Policy: env.ServerPolicy{UpstreamURL: ts.URL}},
+			}
+		},
+	})
+
+	kv := &memApprovalKV{}
+	ctx := restate.WithMockContext(newApprovalMockCtx(t, "app-drop", kv, nil))
+	_, err := exec.Execute(ctx, ExecuteRequest{
+		ApprovalID: "app-drop",
+		Agent:      "aerial",
+		Generation: 2,
+		Actions:    []ApprovalAction{{Server: "demo", Tool: "non_idempotent"}},
+	})
+	require.NoError(t, err, "lost response after tools/call send must be terminal, not retryable")
+	assert.Equal(t, int32(1), toolCalls.Load())
+	sends := kv.takeSends()
+	require.Len(t, sends, 1)
+	assert.Equal(t, "OnExecutionOutcome", sends[0].handler)
+	outcome, ok := sends[0].payload.(ExecutionOutcomeRequest)
+	require.True(t, ok)
+	assert.Equal(t, StatusFailed, outcome.Status)
+	assert.Contains(t, outcome.ErrorMessage, "outcome unknown after send")
+}
+
+type advancingCardPoster struct {
+	edits int
+	state *Approval
+}
+
+func (*advancingCardPoster) PostCard(_ context.Context, _ Approval) (string, error) {
+	return "m1", nil
+}
+
+func (p *advancingCardPoster) EditCard(_ context.Context, _ Approval) error {
+	p.edits++
+	p.state.Generation = 3
+	p.state.Status = StatusCompleted
+	return nil
+}
+
+func TestSyncCardEdit_ReSyncsWhenGenerationAdvances(t *testing.T) {
+	t.Parallel()
+	kv := &memApprovalKV{}
+	live := &Approval{ID: "app-race", ChannelID: "c1", MessageID: "m1", Status: StatusExecuting, Generation: 2}
+	poster := &advancingCardPoster{state: live}
+	mc := newApprovalMockCtx(t, "app-race", kv, live)
+	exec := NewApprovalExecutor(ExecutorConfig{AgentName: "aerial", CardPoster: poster})
+	_, err := exec.SyncCard(restate.WithMockContext(mc), SyncCardRequest{
+		Approval:   Approval{ID: "app-race", ChannelID: "c1", MessageID: "m1", Status: StatusExecuting},
+		Generation: 2,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, poster.edits)
+	sends := kv.takeSends()
+	require.Len(t, sends, 1)
+	assert.Equal(t, "SyncCard", sends[0].handler)
+	syncReq, ok := sends[0].payload.(SyncCardRequest)
+	require.True(t, ok)
+	assert.Equal(t, 3, syncReq.Generation)
+	assert.Equal(t, StatusCompleted, syncReq.Approval.Status)
 }
 
 func TestSanitizePGTextAndOutcomeTerminalDBError(t *testing.T) {
