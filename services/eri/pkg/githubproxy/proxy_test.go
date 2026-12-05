@@ -494,7 +494,6 @@ func TestScanWrites(t *testing.T) {
 	upstream := newEchoUpstream(t)
 	t.Setenv("GITHUB_API_URL", upstream.URL)
 	t.Setenv("AERIAL_GITHUB_GIT_UPSTREAM", upstream.URL)
-	t.Setenv("AERIAL_GITHUB_MCP_UPSTREAM", upstream.URL+"/mcp")
 
 	cleanPush := string(receivePackBody("report-status side-band-64k", "hello\n"))
 	secretBlob := "key: " + proxySecret + "\n"
@@ -649,6 +648,93 @@ func TestScanMCPCalls(t *testing.T) {
 		{
 			name: "mcp bad gzip rejected", method: http.MethodPost, target: "/internal/github-mcp",
 			encoding: "gzip", body: "not gzip", wantStatus: http.StatusRequestEntityTooLarge, wantSubstrs: []string{"decode gzip body"},
+		},
+		{
+			name: "mcp batch destructive actions call blocked", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `[{"jsonrpc":"2.0","id":1,"method":"tools/list"},{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"actions_run_trigger","arguments":{"method":"cancel_workflow_run","run_id":42}}}]`,
+			wantStatus: http.StatusForbidden, wantSubstrs: []string{"actions_run_trigger method cancel_workflow_run is blocked"},
+		},
+		{
+			name: "mcp batch with secret rejected", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"add_issue_comment","arguments":{"body":"` + proxySecret + `"}}}]`,
+			wantStatus: http.StatusUnprocessableEntity, wantSubstrs: []string{"InfisicalSecret"},
+		},
+		{
+			name: "mcp case-variant envelope method key rejected", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `{"jsonrpc":"2.0","id":1,"method":"tools/call","Method":"ping","params":{"name":"cancel_workflow_run"}}`,
+			wantStatus: http.StatusBadRequest, wantSubstrs: []string{"duplicate or case-variant JSON key"},
+		},
+		{
+			name: "mcp case-variant actions_run_trigger method key rejected", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"actions_run_trigger","arguments":{"method":"cancel_workflow_run","Method":"run_workflow","run_id":42}}}`,
+			wantStatus: http.StatusBadRequest, wantSubstrs: []string{"duplicate or case-variant JSON key"},
+		},
+		{
+			name: "mcp malformed json rejected", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `not-json`,
+			wantStatus: http.StatusBadRequest, wantSubstrs: []string{"invalid JSON-RPC payload"},
+		},
+		{
+			name: "mcp empty body rejected", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `   `,
+			wantStatus: http.StatusBadRequest, wantSubstrs: []string{"empty JSON-RPC payload"},
+		},
+		{
+			name: "mcp empty batch rejected", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `[]`,
+			wantStatus: http.StatusBadRequest, wantSubstrs: []string{"invalid JSON-RPC batch"},
+		},
+		{
+			name: "mcp trailing json token rejected", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `{"jsonrpc":"2.0","id":1,"method":"tools/list"} {}`,
+			wantStatus: http.StatusBadRequest, wantSubstrs: []string{"unexpected trailing JSON token"},
+		},
+		{
+			name: "mcp non-object json rejected", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `123`,
+			wantStatus: http.StatusBadRequest, wantSubstrs: []string{"expected JSON object"},
+		},
+		{
+			name: "mcp response without method forwarded", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `{"jsonrpc":"2.0","id":1,"result":{}}`,
+			wantStatus: http.StatusOK, wantEcho: true,
+			wantBody: `{"jsonrpc":"2.0","id":1,"result":{}}`,
+		},
+		{
+			name: "mcp non-string method rejected", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `{"jsonrpc":"2.0","id":1,"method":123}`,
+			wantStatus: http.StatusBadRequest, wantSubstrs: []string{"invalid JSON-RPC method"},
+		},
+		{
+			name: "mcp tools/call missing params rejected", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `{"jsonrpc":"2.0","id":1,"method":"tools/call"}`,
+			wantStatus: http.StatusBadRequest, wantSubstrs: []string{"tools/call missing params"},
+		},
+		{
+			name: "mcp tools/call non-object params rejected", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":123}`,
+			wantStatus: http.StatusBadRequest, wantSubstrs: []string{"invalid tools/call params"},
+		},
+		{
+			name: "mcp tools/call non-string name rejected", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":123}}`,
+			wantStatus: http.StatusBadRequest, wantSubstrs: []string{"invalid tools/call name"},
+		},
+		{
+			name: "mcp actions_run_trigger non-object arguments rejected", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"actions_run_trigger","arguments":123}}`,
+			wantStatus: http.StatusBadRequest, wantSubstrs: []string{"invalid actions_run_trigger arguments"},
+		},
+		{
+			name: "mcp actions_run_trigger non-string method rejected", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"actions_run_trigger","arguments":{"method":123}}}`,
+			wantStatus: http.StatusBadRequest, wantSubstrs: []string{"invalid actions_run_trigger method"},
+		},
+		{
+			name: "mcp actions_run_trigger without method forwarded", method: http.MethodPost, target: "/internal/github-mcp",
+			body:       `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"actions_run_trigger","arguments":{"workflow_id":"deploy.yml"}}}`,
+			wantStatus: http.StatusOK, wantEcho: true,
+			wantBody: `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"actions_run_trigger","arguments":{"workflow_id":"deploy.yml"}}}`,
 		},
 	}
 
