@@ -186,7 +186,6 @@ func TestServiceNames(t *testing.T) {
 		wantThread   string
 		wantDispatch string
 		wantVoice    string
-		wantManager  string
 	}
 	tests := []row{
 		{
@@ -195,7 +194,6 @@ func TestServiceNames(t *testing.T) {
 			wantThread:   "ThreadSession",
 			wantDispatch: "DispatchSession",
 			wantVoice:    "VoiceSession",
-			wantManager:  "SessionManager",
 		},
 		{
 			name:         "default agent aerial",
@@ -203,7 +201,6 @@ func TestServiceNames(t *testing.T) {
 			wantThread:   "ThreadSession",
 			wantDispatch: "DispatchSession",
 			wantVoice:    "VoiceSession",
-			wantManager:  "SessionManager",
 		},
 		{
 			name:         "custom agent name",
@@ -211,7 +208,6 @@ func TestServiceNames(t *testing.T) {
 			wantThread:   "ThreadSession-sidecar",
 			wantDispatch: "DispatchSession-sidecar",
 			wantVoice:    "VoiceSession-sidecar",
-			wantManager:  "SessionManager-sidecar",
 		},
 	}
 	for _, tc := range tests {
@@ -220,7 +216,6 @@ func TestServiceNames(t *testing.T) {
 			assert.Equal(t, tc.wantThread, ThreadSessionServiceName(tc.agent))
 			assert.Equal(t, tc.wantDispatch, DispatchSessionServiceName(tc.agent))
 			assert.Equal(t, tc.wantVoice, VoiceSessionServiceName(tc.agent))
-			assert.Equal(t, tc.wantManager, SessionManagerServiceName(tc.agent))
 		})
 	}
 }

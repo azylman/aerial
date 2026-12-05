@@ -242,20 +242,6 @@ func (s *SQLStore) GetMessage(ctx context.Context, id string) (*Message, error) 
 	return &m, err
 }
 
-func (s *SQLStore) MessageExists(ctx context.Context, id string) (bool, error) {
-	if err := s.checkDB(); err != nil || id == "" {
-		return false, err
-	}
-	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
-	defer cancel()
-	var exists int
-	err := s.db.QueryRowContext(queryCtx, "SELECT 1 FROM messages WHERE agent = $1 AND id = $2 LIMIT 1", s.effectiveAgent(), id).Scan(&exists)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return err == nil, err
-}
-
 func (s *SQLStore) ClaimPendingMessage(ctx context.Context, id string, turnID ...string) (claimed bool, err error) {
 	defer recordTranscriptQuery("claim_message", time.Now(), &err)
 	if err = s.checkDB(); err != nil || id == "" {

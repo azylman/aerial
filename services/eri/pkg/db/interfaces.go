@@ -45,7 +45,6 @@ type MessageStore interface {
 	UpdateMessageStatus(ctx context.Context, id, status, errorMsg string, telemetry ...TurnTelemetry) error
 	UpdateMessageCompleted(ctx context.Context, id, responseText, conversationID string, telemetry ...TurnTelemetry) error
 	GetMessage(ctx context.Context, id string) (*Message, error)
-	MessageExists(ctx context.Context, id string) (bool, error)
 	ClaimPendingMessage(ctx context.Context, id string, turnID ...string) (bool, error)
 	GetRecentThreadMessages(ctx context.Context, threadID string, limit int) ([]Message, error)
 	GetActiveTasks(ctx context.Context, filter ...TasksFilter) ([]ActiveTask, error)
@@ -69,7 +68,6 @@ type DispatchStore interface {
 	FailDispatchesIfPending(ctx context.Context, ids []string, reason string) ([]string, error)
 	SkipDispatchesIfActive(ctx context.Context, ids []string, reason string) ([]string, error)
 	BeginDispatchAttempt(ctx context.Context, id string, ordinal int) (AttemptStart, error)
-	ListActiveDispatchSessionKeys(ctx context.Context, dispatchID, buildID string) ([]string, error)
 }
 
 // SessionStore handles thread turn counts and session rotations.
