@@ -18,14 +18,6 @@ on:
         options:
           - all
           - eri-restate
-          - eri-restate-agy
-          - eri-restate-claude
-          - eri-restate-codex
-          - eri-restate-muse
-          - eri-restate-agy-rust
-          - eri-restate-claude-rust
-          - eri-restate-codex-rust
-          - eri-restate-muse-rust
           - harness-agy
           - harness-claude
           - harness-codex
@@ -65,14 +57,6 @@ jobs:
           set -euo pipefail
           ERI_RESTATE_SERVICES=(
             "eri-restate"
-            "eri-restate-agy"
-            "eri-restate-claude"
-            "eri-restate-codex"
-            "eri-restate-muse"
-            "eri-restate-agy-rust"
-            "eri-restate-claude-rust"
-            "eri-restate-codex-rust"
-            "eri-restate-muse-rust"
           )
           OCI_VOLUME_SERVICES=(
             "harness-agy"
@@ -156,10 +140,6 @@ jobs:
               DOCKERFILE="images/base/toolchain.Dockerfile"
               TARGET="eri-restate"
               ;;
-            eri-restate-*)
-              DOCKERFILE="images/base/toolchain.Dockerfile"
-              TARGET="${SERVICE#eri-restate-}"
-              ;;
             harness-*|toolchain-*)
               IMAGE="ghcr.io/${OWNER_LC}/aerial-${SERVICE}"
               DOCKERFILE="images/base/toolchain.Dockerfile"
@@ -242,14 +222,6 @@ jobs:
           OWNER_LC="${OWNER,,}"
           ALL_SERVICES=(
             "eri-restate"
-            "eri-restate-agy"
-            "eri-restate-claude"
-            "eri-restate-codex"
-            "eri-restate-muse"
-            "eri-restate-agy-rust"
-            "eri-restate-claude-rust"
-            "eri-restate-codex-rust"
-            "eri-restate-muse-rust"
             "github-runner"
             "discord-mcp"
             "infisical-mcp"

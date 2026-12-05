@@ -127,8 +127,9 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
       'In-cluster Infisical and External Secrets Operator initialize automatically, sync credentials, and delete the temporary bootstrap secret.',
       <>
         Waits for the agent execution worker to become ready and launches interactive <code>agy</code> CLI
-        authentication. The default quickstart image ships with Google Antigravity (<code>aerial-eri-restate-agy</code>
-        ); to use <code>claude</code>, <code>codex</code>, or <code>muse</code>, add a JSON6902 image override for{' '}
+        authentication. The default quickstart runs the unified <code>aerial-eri-restate</code> image with the Google
+        Antigravity OCI <code>ImageVolume</code> (<code>aerial-harness-agy</code>); to use <code>claude</code>,{' '}
+        <code>codex</code>, or <code>muse</code>, patch the <code>harness</code> volume on{' '}
         <code>RestateDeployment/eri-restate</code> in <code>aerial-config/k8s/cluster-overrides.yaml</code> and update{' '}
         <code>engine</code> in <code>config.yaml</code>.
       </>,
