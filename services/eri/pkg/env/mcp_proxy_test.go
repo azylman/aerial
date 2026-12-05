@@ -531,7 +531,7 @@ func TestResolveDiscordMCPServers(t *testing.T) {
 		},
 	})
 
-	servers := ResolveDiscordMCPServers(cfg, t.TempDir())
+	servers := ResolveDiscordMCPServers(cfg)
 	assert.Contains(t, servers, "ha")
 	assert.Contains(t, servers, "docket")
 	assert.NotContains(t, servers, "stdio_srv")

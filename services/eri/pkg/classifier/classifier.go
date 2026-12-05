@@ -421,15 +421,6 @@ func (c *Classifier) resolveTitleModel() string {
 	if cur == nil {
 		return c.fallbackModel(cur)
 	}
-	if cur.ThreadTitleModel != "" {
-		return cur.ThreadTitleModel
-	}
-	if cur.ThreadTitleURL != "" {
-		if c.Model != "" && c.Model != DefaultAGYClassifierModel {
-			return c.Model
-		}
-		return DefaultAGYClassifierModel
-	}
 	if cur.ClassifierURL != "" && !strings.EqualFold(cur.ClassifierProtocol, "systemone") {
 		if cur.ClassifierModel != "" {
 			return cur.ClassifierModel

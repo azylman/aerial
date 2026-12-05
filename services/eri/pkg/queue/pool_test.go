@@ -189,18 +189,17 @@ func TestResolveDefaultAppConfig(t *testing.T) {
 	t.Parallel()
 	given := config.NewFromData(&config.ConfigData{Model: "given-model"})
 	tests := []struct {
-		name             string
-		appCfg           *config.Config
-		cfg              WorkerPoolConfig
-		wantExplicit     bool
-		wantModel        string
-		wantLowModel     string
-		wantMediumModel  string
-		wantSystemPrompt string
-		wantNATSURL      string
+		name            string
+		appCfg          *config.Config
+		cfg             WorkerPoolConfig
+		wantExplicit    bool
+		wantModel       string
+		wantLowModel    string
+		wantMediumModel string
+		wantNATSURL     string
 	}{
 		{name: "explicit config wins", appCfg: given, cfg: WorkerPoolConfig{Model: "ignored"}, wantExplicit: true, wantModel: "given-model"},
-		{name: "pool overrides fill defaults", cfg: WorkerPoolConfig{Model: "m-high", LowEffortModel: "m-low", MediumEffortModel: "m-med", SystemPrompt: "be brief", NATSURL: "nats://bus:4222"}, wantModel: "m-high", wantLowModel: "m-low", wantMediumModel: "m-med", wantSystemPrompt: "be brief", wantNATSURL: "nats://bus:4222"},
+		{name: "pool overrides fill defaults", cfg: WorkerPoolConfig{Model: "m-high", LowEffortModel: "m-low", MediumEffortModel: "m-med", NATSURL: "nats://bus:4222"}, wantModel: "m-high", wantLowModel: "m-low", wantMediumModel: "m-med", wantNATSURL: "nats://bus:4222"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -212,10 +211,9 @@ func TestResolveDefaultAppConfig(t *testing.T) {
 			if tc.wantExplicit {
 				return
 			}
-			assert.Equal(t, tc.wantLowModel, cur.LowEffortModel, "overrides = %q/%q/%q/%q, want %q/%q/%q/%q", cur.LowEffortModel, cur.MediumEffortModel, cur.SystemPrompt, cur.NATSURL, tc.wantLowModel, tc.wantMediumModel, tc.wantSystemPrompt, tc.wantNATSURL)
-			assert.Equal(t, tc.wantMediumModel, cur.MediumEffortModel, "overrides = %q/%q/%q/%q, want %q/%q/%q/%q", cur.LowEffortModel, cur.MediumEffortModel, cur.SystemPrompt, cur.NATSURL, tc.wantLowModel, tc.wantMediumModel, tc.wantSystemPrompt, tc.wantNATSURL)
-			assert.Equal(t, tc.wantSystemPrompt, cur.SystemPrompt, "overrides = %q/%q/%q/%q, want %q/%q/%q/%q", cur.LowEffortModel, cur.MediumEffortModel, cur.SystemPrompt, cur.NATSURL, tc.wantLowModel, tc.wantMediumModel, tc.wantSystemPrompt, tc.wantNATSURL)
-			assert.Equal(t, tc.wantNATSURL, cur.NATSURL, "overrides = %q/%q/%q/%q, want %q/%q/%q/%q", cur.LowEffortModel, cur.MediumEffortModel, cur.SystemPrompt, cur.NATSURL, tc.wantLowModel, tc.wantMediumModel, tc.wantSystemPrompt, tc.wantNATSURL)
+			assert.Equal(t, tc.wantLowModel, cur.LowEffortModel, "overrides = %q/%q/%q, want %q/%q/%q", cur.LowEffortModel, cur.MediumEffortModel, cur.NATSURL, tc.wantLowModel, tc.wantMediumModel, tc.wantNATSURL)
+			assert.Equal(t, tc.wantMediumModel, cur.MediumEffortModel, "overrides = %q/%q/%q, want %q/%q/%q", cur.LowEffortModel, cur.MediumEffortModel, cur.NATSURL, tc.wantLowModel, tc.wantMediumModel, tc.wantNATSURL)
+			assert.Equal(t, tc.wantNATSURL, cur.NATSURL, "overrides = %q/%q/%q, want %q/%q/%q", cur.LowEffortModel, cur.MediumEffortModel, cur.NATSURL, tc.wantLowModel, tc.wantMediumModel, tc.wantNATSURL)
 		})
 	}
 }
