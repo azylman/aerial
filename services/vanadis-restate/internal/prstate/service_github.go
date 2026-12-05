@@ -128,6 +128,13 @@ func (j journaledGitHub) RerunFailedJobs(_ context.Context, repo string, runID i
 	return gerr
 }
 
+func (j journaledGitHub) EnableAutoMerge(_ context.Context, nodeID string) *GitHubError {
+	_, gerr := journalGitHub(j.ctx, "github-enable-auto-merge", func(rc context.Context) (struct{}, *GitHubError) {
+		return struct{}{}, j.gh.EnableAutoMerge(rc, nodeID)
+	})
+	return gerr
+}
+
 // journaled wraps gh for ctx, or returns nil when no client is wired.
 func journaled(ctx restate.Context, gh GitHubEffector) GitHubEffector {
 	if gh == nil {

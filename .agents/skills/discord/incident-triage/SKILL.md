@@ -13,7 +13,7 @@ This skill defines the standardized operational protocol for diagnosing runtime 
 ## 1. Principles & Boundaries
 
 - **Zero-Guessing Invariant**: Never guess why an action occurred or failed. Every conclusion MUST be backed by immutable telemetry: TSDB metrics, structured log entries, or database records.
-- **Two-Repository Boundary**: This skill is strictly generic and core-contained. It relies exclusively on generic core stack components (`eri`, `synapse`, `nats`, `restate`, `victoriametrics`, `victorialogs`, `victoriatraces`, CloudNativePG `postgres`, `fluent-bit`, Kubernetes API, Discord API). Note that `synapse` ingests Discord Gateway events into NATS JetStream before dispatching to `eri`. It MUST NEVER hardcode non-core service names, user-config overlays (`ha-mcp`, `google`, `ubereats`), custom sidecars, or private channel IDs. Services outside the core stack are discovered dynamically at runtime.
+- **Two-Repository Boundary**: This skill is strictly generic and core-contained. It relies exclusively on generic core stack components (`eri`, `synapse`, `nats`, `restate`, `victoriametrics`, `victorialogs`, `victoriatraces`, CloudNativePG `postgres`, `fluent-bit`, Kubernetes API, Discord API). Note that `synapse` ingests Discord Gateway events into NATS JetStream before dispatching to `eri`. It MUST NEVER hardcode non-core service names, user-config MCP overlays, custom sidecars, or private channel IDs. Services outside the core stack are discovered dynamically at runtime.
 - **Metric-First Hierarchy**: Always query metrics first via VictoriaMetrics to pinpoint exact timestamps and duration boundaries before querying logs. Never jump directly to dumping raw container logs via Kubernetes MCP unless observability services are offline.
 - **Strictly Zero Host Memory Inspection**: Never inspect host memory (`/proc/meminfo`, system memory heuristics). Container memory is observed strictly through cAdvisor metrics (`container_memory_rss`) in VictoriaMetrics.
 - **Silent Multi-Step Execution**: Perform all diagnostic queries silently without intermediate play-by-play status chatter.
@@ -59,7 +59,7 @@ When an investigation involves non-core features, external clients, or user-spac
     ```
   - Check for fast-path short-circuits:
     - `error_message LIKE '[AMBIENT score=%]'`: Message scored below ambient wake threshold and was intentionally dropped.
-    - `error_message LIKE 'poison pill: exceeded restart limit%'`: Message repeatedly crashed runner.
+    - `error_message = 'crash loop'`: The turn's runner crashed and restarted past `CrashLoopCap` (3 restarts plus any auto-resumes), so the turn was failed.
     - `error_message LIKE '[EXHAUSTED_PRE_TURN_RETRIES]'`: Pre-turn webhook failed repeatedly.
     - `status = 'PENDING'` and `created_at < NOW() - INTERVAL '30 minutes'`: Queue starvation or deadlocked worker pool.
 
@@ -75,8 +75,8 @@ VictoriaMetrics is the cluster-wide time-series database (TSDB) collecting metri
   - Grafana dashboards and `vmalert` rules contain tested PromQL formulas, quantile bucket expressions, and rate windows. Note that Grafana uses PostgreSQL in Kubernetes (`GF_DATABASE_TYPE=postgres`).
   - Search dashboard definitions directly in mounted git repositories:
     - **Git Dashboard Definitions**: Provisioned dashboards live across both repositories:
-      - System core dashboards: `/share/aerial/services/grafana/dashboards/*.json` (`core-telemetry.json`, `token-usage.json`, `host-system-overview.json`, `postgres-overview.json`, `docker-overview.json`, `engine-comparison-hud.json`)
-      - Custom domain dashboards: `/share/aerial-config/services/grafana/dashboards/*.json` (`gpu-node-hud.json`, `home-assistant-telemetry.json`, `unifi-network-hud.json`, `voice-kiosk-hud.json`)
+      - System core dashboards: `/share/aerial/services/grafana/dashboards/*.json` (`core-telemetry.json`, `docker-overview.json`, `host-system-overview.json`, `postgres-overview.json`, `roborev-overview.json`, `token-usage.json`)
+      - User-config dashboards: `/share/aerial-config/services/grafana/dashboards/*.json` (list the directory; contents vary per deployment)
       - Search with:
         ```bash
         grep -i "<keyword>" /share/aerial/services/grafana/dashboards/*.json /share/aerial-config/services/grafana/dashboards/*.json
@@ -144,7 +144,7 @@ When the question is about latency or where time went in a request path, read sp
 
 Map findings to the **8-Point Core Failure Taxonomy**:
 
-1. **Classifier Misfire / Ambient Silence**: Message received by gateway but scored below ambient wake threshold (`Tier.SILENT`).
+1. **Classifier Misfire / Ambient Silence**: Message received by gateway but scored below ambient wake threshold (row `error_message` starts with `[AMBIENT score=`).
 2. **Gateway / Thread Routing Mismatch**: Discord API error `160004` caused thread creation retry failures, or turn was erroneously delivered to the root channel due to missing thread context.
 3. **Session Rotation / Ceiling Overflow**: Thread reached maximum turn count (e.g. 20 turns) or quota pause steps, causing session rotation.
 4. **Premature Turn Termination**: Active execution stopped early before background task or subagent completion wakeup arrived.

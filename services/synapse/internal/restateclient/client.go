@@ -53,6 +53,7 @@ var prHandlers = map[string]bool{
 	prwire.PRHandlerMerged:                 true,
 	prwire.PRHandlerClosed:                 true,
 	prwire.PRHandlerReopened:               true,
+	prwire.PRHandlerReadyForReview:         true,
 	prwire.PRHandlerOpened:                 true,
 	prwire.PRHandlerSelfRegistered:         true,
 	prwire.PRHandlerReadinessRetry:         true,

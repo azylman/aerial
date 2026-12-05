@@ -113,47 +113,18 @@ func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery str
 		}
 		res.TargetID = reg.TargetID
 	}
-	title := p.PullRequest.Title
-	// Reopened and synchronize carry the title (PRObject fills it only
-	// when empty); every other action
-	// leaves it to the self-registration.
 	ev := prwire.PREvent{
 		Repo: res.Repo, PRNumber: res.PRNumber, HeadSHA: res.HeadSHA, Branch: res.Branch,
 		Agent: meta.OwningAgent(),
 	}
-	var handler string
-	switch res.Action {
-	case ghActionOpened:
-		handler = prwire.PRHandlerOpened
-		fact := ownedFact(res, ghActionOpened, prOpen)
-		fact.Title = title
-		ev.Facts = facts(fact)
-	case ghActionReopened:
-		if strings.TrimSpace(res.HeadSHA) == "" {
+	handler, ok := ownedPullRequestAction(res, p.PullRequest, &ev)
+	if !ok {
+		if res.Action == "auto_merge_disabled" {
+			return res, s.processOwnedAutoMergeDisabled(ctx, res, p.PullRequest)
+		}
+		if res.Action == ghActionReopened {
 			return res, nil
 		}
-		handler = prwire.PRHandlerReopened
-		ev.Title = title
-	case ghActionSynchronize:
-		handler = prwire.PRHandlerSynchronized
-		ev.Title = title
-		ev.BeforeSHA = res.BeforeSHA
-		fact := ownedFact(res, ghActionSynchronize, prOpen)
-		fact.Title = title
-		fact.Quiet = false
-		ev.Facts = facts(fact)
-	case ghActionClosed:
-		if p.PullRequest.Merged {
-			handler = prwire.PRHandlerMerged
-			ev.MergeSHA = res.MergeSHA
-			ev.Facts = facts(ownedFact(res, prMerged, prMerged))
-		} else {
-			handler = prwire.PRHandlerClosed
-			ev.Facts = facts(ownedFact(res, prClosedUnmerged, prClosedUnmerged))
-		}
-	case "auto_merge_disabled":
-		return res, s.processOwnedAutoMergeDisabled(ctx, res, p.PullRequest)
-	default:
 		return res, s.syncPullRequestApproval(ctx, res, p.PullRequest)
 	}
 	if err := s.sendOwnedPR(ctx, handler, ev); err != nil {
@@ -163,6 +134,44 @@ func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery str
 		return nil, err
 	}
 	return res, nil
+}
+
+func ownedPullRequestAction(res *ResolvedGitHubEvent, pr GitHubPullRequest, ev *prwire.PREvent) (string, bool) {
+	title := pr.Title
+	switch res.Action {
+	case ghActionOpened:
+		fact := ownedFact(res, ghActionOpened, prOpen)
+		fact.Title = title
+		ev.Facts = facts(fact)
+		return prwire.PRHandlerOpened, true
+	case ghActionReopened:
+		if strings.TrimSpace(res.HeadSHA) == "" {
+			return "", false
+		}
+		ev.Title = title
+		return prwire.PRHandlerReopened, true
+	case "ready_for_review":
+		ev.Title = title
+		return prwire.PRHandlerReadyForReview, true
+	case ghActionSynchronize:
+		ev.Title = title
+		ev.BeforeSHA = res.BeforeSHA
+		fact := ownedFact(res, ghActionSynchronize, prOpen)
+		fact.Title = title
+		fact.Quiet = false
+		ev.Facts = facts(fact)
+		return prwire.PRHandlerSynchronized, true
+	case ghActionClosed:
+		if pr.Merged {
+			ev.MergeSHA = res.MergeSHA
+			ev.Facts = facts(ownedFact(res, prMerged, prMerged))
+			return prwire.PRHandlerMerged, true
+		}
+		ev.Facts = facts(ownedFact(res, prClosedUnmerged, prClosedUnmerged))
+		return prwire.PRHandlerClosed, true
+	default:
+		return "", false
+	}
 }
 
 func (s *RouterServer) processOwnedPullRequestReview(ctx context.Context, delivery string, body []byte, res *ResolvedGitHubEvent) (*ResolvedGitHubEvent, error) {
