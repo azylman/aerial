@@ -315,7 +315,6 @@ const (
 	GitHubIngressSignatureRejected  = "signature_rejected"
 	GitHubIngressMissingEventHeader = "missing_event_header"
 	GitHubIngressBodyReadFailed     = "body_read_failed"
-	GitHubIngressBusUnavailable     = "bus_unavailable"
 	GitHubIngressPublishFailed      = "publish_failed"
 )
 

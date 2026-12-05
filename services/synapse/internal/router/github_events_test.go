@@ -847,7 +847,6 @@ func TestHandleGitHubWebhookIngressOutcomes(t *testing.T) {
 		{name: "missing event header", body: pingBody, signature: "none", busMode: "ok", wantStatus: http.StatusBadRequest, wantEvent: "unknown", wantOutcome: "missing_event_header"},
 		{name: "body read failure", eventHeader: "ping", errBody: true, signature: "none", busMode: "ok", wantStatus: http.StatusBadRequest, wantEvent: "ping", wantOutcome: "body_read_failed"},
 		{name: "signature rejected", eventHeader: "ping", body: pingBody, signature: "invalid", busMode: "ok", wantStatus: http.StatusUnauthorized, wantEvent: "ping", wantOutcome: "signature_rejected"},
-		{name: "bus unavailable", eventHeader: "ping", body: pingBody, signature: "valid", busMode: "nil", wantStatus: http.StatusInternalServerError, wantEvent: "ping", wantOutcome: "bus_unavailable"},
 		{name: "publish failed", eventHeader: "ping", body: pingBody, signature: "valid", busMode: "err", wantStatus: http.StatusInternalServerError, wantEvent: "ping", wantOutcome: "publish_failed"},
 		{name: "accepted", eventHeader: "ping", body: pingBody, signature: "valid", busMode: "ok", wantStatus: http.StatusOK, wantEvent: "ping", wantOutcome: "accepted"},
 		{name: "unhandled event buckets to unknown", eventHeader: "issues", body: pingBody, signature: "valid", busMode: "ok", wantStatus: http.StatusOK, wantEvent: "unknown", wantOutcome: "accepted"},
