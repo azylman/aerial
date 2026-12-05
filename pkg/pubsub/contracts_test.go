@@ -168,18 +168,6 @@ func TestContracts_JSONWireFormat(t *testing.T) {
 		wantJSON string
 	}{
 		{
-			name: "TurnCompletedEvent_telemetry",
-			payload: TurnCompletedEvent{
-				SessionID: "s1", CompletedAt: fixedTime, Status: "ok", DurationMs: 10, TotalTokens: 100,
-			},
-			wantJSON: `{"session_id":"s1","source":"","completed_at":"2026-11-14T16:00:00Z","status":"ok","duration_ms":10,"total_tokens":100}`,
-		},
-		{
-			name:     "TurnCompletedEvent_minimal",
-			payload:  TurnCompletedEvent{SessionID: "s2", Source: "src", CompletedAt: fixedTime},
-			wantJSON: `{"session_id":"s2","source":"src","completed_at":"2026-11-14T16:00:00Z"}`,
-		},
-		{
 			name:     "TranscriptsIndexedEvent",
 			payload:  TranscriptsIndexedEvent{Stack: "aerial", SessionID: "s1", ThreadID: "t1", FileMtime: fixedTime, FirstStep: 0, LastStep: 9, StepsIndexed: 10, Final: true, IndexedAt: fixedTime},
 			wantJSON: `{"stack":"aerial","session_id":"s1","thread_id":"t1","file_mtime":"2026-11-14T16:00:00Z","first_step":0,"last_step":9,"steps_indexed":10,"final":true,"indexed_at":"2026-11-14T16:00:00Z"}`,

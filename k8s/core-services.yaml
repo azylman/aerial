@@ -530,6 +530,8 @@ spec:
               name: brain-data
             - mountPath: /data/cache
               name: ci-cache
+            - mountPath: /data/bazel-slots
+              name: bazel-slots
             - mountPath: /data/ssh
               name: ssh-state
             - mountPath: /data/runtimes
@@ -755,8 +757,14 @@ spec:
             path: /var/lib/aerial/codex-auth
             type: DirectoryOrCreate
           name: codex-auth-dir
-        - emptyDir: {}
+        - emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
           name: runtime-homes
+        - emptyDir:
+            medium: Memory
+            sizeLimit: 8Gi
+          name: bazel-slots
         - emptyDir:
             medium: Memory
             sizeLimit: 2Gi

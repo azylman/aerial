@@ -34,7 +34,6 @@ const (
 	SubjectAerialTranscriptsPrefix    = "aerial.transcripts."
 	SubjectTranscriptsStepsPrefix     = "aerial.transcripts.steps."
 	SubjectVoiceStreamPrefix          = "voice.stream."
-	SubjectAerialTurnCompleted        = "aerial.turn.completed"
 	SubjectProsperaReportJob          = "aerial.jobs.prospera.report"
 	SubjectProsperaVoicemailJob       = "aerial.jobs.prospera.voicemail"
 	SubjectProsperaSMSJob             = "aerial.jobs.prospera.sms"
@@ -160,19 +159,6 @@ type TranscriptsIndexedEvent struct {
 // EffectiveAgent returns the active agent identifier, falling back to Stack or "aerial".
 func (e TranscriptsIndexedEvent) EffectiveAgent() string {
 	return strutil.FirstNonEmpty(e.Agent, e.Stack, defaultAgent)
-}
-
-// TurnCompletedEvent represents an agent conversation turn completion on aerial.turn.completed.
-type TurnCompletedEvent struct {
-	SessionID      string    `json:"session_id"`
-	ConversationID string    `json:"conversation_id,omitempty"`
-	Source         string    `json:"source"`
-	CompletedAt    time.Time `json:"completed_at"`
-	Status         string    `json:"status,omitempty"`
-	DurationMs     int64     `json:"duration_ms,omitempty"`
-	InputTokens    int       `json:"input_tokens,omitempty"`
-	OutputTokens   int       `json:"output_tokens,omitempty"`
-	TotalTokens    int       `json:"total_tokens,omitempty"`
 }
 
 // HaroOneShotJobArgs contains arguments for durable one-shot scheduled execution jobs.
