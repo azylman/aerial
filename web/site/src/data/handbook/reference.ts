@@ -502,9 +502,9 @@ admin_users:
                   'Timeout in milliseconds for ambient context tool calls.',
                 ],
                 [
-                  '`ambient_context.template_path` / `template`',
+                  '`ambient_context.template`',
                   'string',
-                  'Path to a template file or inline template string used to format tool results.',
+                  'Inline template string used to format tool results.',
                 ],
                 [
                   '`ambient_context.tools`',

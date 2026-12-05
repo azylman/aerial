@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -375,63 +373,54 @@ func TestResolver_PrimeConfigured(t *testing.T) {
 	rNilCfg := NewResolver(nil)
 	rNilCfg.PrimeConfigured(context.Background())
 
-	writeTmpl := func(t *testing.T, name, content string) string {
-		t.Helper()
-		p := filepath.Join(t.TempDir(), name)
-		require.NoError(t, os.WriteFile(p, []byte(content), 0o644))
-		return p
+	// Priming is observed at the MCP boundary: a cached provider makes no further tool calls.
+	var calls atomic.Int32
+	srv := newMockMCPServer(t, &calls, "sess-prime")
+	servers := config.TargetMcpConfig{
+		Common: map[string]json.RawMessage{"srv-prime": []byte(fmt.Sprintf(`{"serverUrl":%q}`, srv.URL))},
+	}
+	ambient := func(tmpl string) *config.AmbientContextConfig {
+		return &config.AmbientContextConfig{
+			Template: tmpl,
+			CacheTTL: "1h",
+			Tools:    []config.AmbientToolConfig{{Name: "s", Tool: "ha_state"}},
+		}
 	}
 
-	// 2. Pre-cancelled context does not prime or cache providers
+	// 2. Pre-cancelled context does not prime or cache providers. A dedicated server keeps
+	// any wrongly started background prime from affecting the later counts.
+	var canceledCalls atomic.Int32
+	canceledSrv := newMockMCPServer(t, &canceledCalls, "sess-canceled")
 	canceledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
-	canceledVoicePath := writeTmpl(t, "canceled-voice.tmpl", "Voice Canceled")
 	cfgCanceled := config.NewFromData(&config.ConfigData{
-		Voice: config.VoiceConfig{
-			AmbientContext: &config.AmbientContextConfig{
-				TemplatePath: canceledVoicePath,
-			},
+		McpServers: config.TargetMcpConfig{
+			Common: map[string]json.RawMessage{"srv-canceled": []byte(fmt.Sprintf(`{"serverUrl":%q}`, canceledSrv.URL))},
 		},
+		Voice: config.VoiceConfig{AmbientContext: ambient("Voice Canceled")},
 	})
 	rCanceled := NewResolver(cfgCanceled)
+	t.Cleanup(func() { _ = rCanceled.Close() })
 	rCanceled.PrimeConfigured(canceledCtx)
-	require.NoError(t, os.Remove(canceledVoicePath))
-	_, err := rCanceled.ResolveVoice(context.Background(), cfgCanceled.Current().VoiceAmbientContext())
-	require.Error(t, err, "pre-canceled PrimeConfigured must not have cached the provider before template removal")
+	// Priming runs on a detached goroutine, so watch for a window rather than reading once.
+	require.Never(t, func() bool { return canceledCalls.Load() > 0 }, 500*time.Millisecond, 10*time.Millisecond,
+		"pre-canceled PrimeConfigured must not reach the MCP server")
 
 	// 3. Active context primes voice and sorted channel contexts into cache before Resolve
-	voicePath := writeTmpl(t, "voice.tmpl", "Voice Ambient Primed")
-	alphaPath := writeTmpl(t, "alpha.tmpl", "Alpha Ambient Primed")
-	betaPath := writeTmpl(t, "beta.tmpl", "Beta Ambient Primed")
 	cfg := config.NewFromData(&config.ConfigData{
-		Voice: config.VoiceConfig{
-			AmbientContext: &config.AmbientContextConfig{
-				TemplatePath: voicePath,
-			},
-		},
+		McpServers: servers,
+		Voice:      config.VoiceConfig{AmbientContext: ambient("Voice Ambient Primed")},
 		Channels: map[string]config.ChannelPolicy{
-			"beta": {
-				AmbientContext: &config.AmbientContextConfig{
-					TemplatePath: betaPath,
-				},
-			},
-			"alpha": {
-				AmbientContext: &config.AmbientContextConfig{
-					TemplatePath: alphaPath,
-				},
-			},
-			"gamma": {
-				AmbientContext: nil,
-			},
+			"beta":  {AmbientContext: ambient("Beta Ambient Primed")},
+			"alpha": {AmbientContext: ambient("Alpha Ambient Primed")},
+			"gamma": {AmbientContext: nil},
 		},
 	})
 	r := NewResolver(cfg)
+	t.Cleanup(func() { _ = r.Close() })
 	r.PrimeConfigured(context.Background())
-
-	// Delete the underlying template files so Resolve only succeeds if PrimeConfigured already cached them.
-	require.NoError(t, os.Remove(voicePath))
-	require.NoError(t, os.Remove(alphaPath))
-	require.NoError(t, os.Remove(betaPath))
+	primed := calls.Load()
+	require.Positive(t, primed, "PrimeConfigured must reach the MCP server")
 
 	vAmb := cfg.Current().VoiceAmbientContext()
 	require.NotNil(t, vAmb)
@@ -450,35 +439,27 @@ func TestResolver_PrimeConfigured(t *testing.T) {
 	outBeta, err := r.ResolveChannel(context.Background(), betaAmb)
 	require.NoError(t, err)
 	assert.Contains(t, outBeta, "Beta Ambient Primed")
+	require.Equal(t, primed, calls.Load(), "resolving primed contexts must hit the cache")
 
 	// 4. Config with invalid voice and alpha templates logs warnings and still primes later valid channel (beta)
-	validBetaPath := writeTmpl(t, "valid-beta.tmpl", "Beta Survived Invalid Peers")
 	cfgInvalid := config.NewFromData(&config.ConfigData{
-		Voice: config.VoiceConfig{
-			AmbientContext: &config.AmbientContextConfig{
-				Template: "{{ .Unclosed",
-			},
-		},
+		McpServers: servers,
+		Voice:      config.VoiceConfig{AmbientContext: ambient("{{ .Unclosed")},
 		Channels: map[string]config.ChannelPolicy{
-			"alpha": {
-				AmbientContext: &config.AmbientContextConfig{
-					Template: "{{ .Unclosed",
-				},
-			},
-			"beta": {
-				AmbientContext: &config.AmbientContextConfig{
-					TemplatePath: validBetaPath,
-				},
-			},
+			"alpha": {AmbientContext: ambient("{{ .Unclosed")},
+			"beta":  {AmbientContext: ambient("Beta Survived Invalid Peers")},
 		},
 	})
 	rInvalid := NewResolver(cfgInvalid)
+	t.Cleanup(func() { _ = rInvalid.Close() })
 	rInvalid.PrimeConfigured(context.Background())
-	require.NoError(t, os.Remove(validBetaPath))
+	afterInvalid := calls.Load()
+	require.Greater(t, afterInvalid, primed, "valid beta must be primed despite invalid peers")
 
 	survivedBeta, err := rInvalid.ResolveChannel(context.Background(), cfgInvalid.Current().Channels["beta"].AmbientContext)
 	require.NoError(t, err)
 	assert.Contains(t, survivedBeta, "Beta Survived Invalid Peers")
+	require.Equal(t, afterInvalid, calls.Load(), "resolving beta must hit the cache")
 }
 
 func TestResolver_PrimeProvider_Warnings(t *testing.T) {

@@ -17,14 +17,22 @@ import (
 	"github.com/azylman/aerial/pkg/tracing"
 )
 
-// Singleton tuned HTTP client for upstream vanadis communication. Every request carries the
-// console ServiceAccount token (vanadis authorizes reads via TokenReview + SubjectAccessReview).
-var vanadisHTTPClient = newVanadisHTTPClient(k8sauth.NewTokenSource("", time.Now))
+// upstreamClients are the console's ServiceAccount-authenticated clients for brain/haro and
+// vanadis, built once per mux from ConsoleConfig.TokenPath.
+type upstreamClients struct {
+	brain   *http.Client
+	vanadis *http.Client
+}
 
-// newVanadisHTTPClient builds the vanadis client around ts: the projected token is re-read
-// through ts (60s cache), so kubelet rotations are picked up without a restart.
-func newVanadisHTTPClient(ts *k8sauth.TokenSource) *http.Client {
-	base := &http.Transport{
+// brainBaseTransport and vanadisBaseTransport are the shared tuned transports under every
+// upstreamClients, so connections pool across muxes and one CloseIdleConnections drains them.
+var (
+	brainBaseTransport   = newTunedTransport()
+	vanadisBaseTransport = newTunedTransport()
+)
+
+func newTunedTransport() *http.Transport {
+	return &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: (&net.Dialer{
 			Timeout:   2 * time.Second,
@@ -36,6 +44,25 @@ func newVanadisHTTPClient(ts *k8sauth.TokenSource) *http.Client {
 		ResponseHeaderTimeout: 4 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
 	}
+}
+
+// newUpstreamClients reads the ServiceAccount token from tokenPath ("" means
+// k8sauth.DefaultTokenPath). Brain requests require the token; vanadis requests carry it when
+// present (vanadis authorizes reads via TokenReview + SubjectAccessReview).
+func newUpstreamClients(tokenPath string) upstreamClients {
+	ts := k8sauth.NewTokenSource(tokenPath, time.Now)
+	return upstreamClients{
+		brain: tracing.Client(&http.Client{
+			Timeout:   5 * time.Second,
+			Transport: k8sauth.NewServiceAccountTransportWithSource(brainBaseTransport, ts),
+		}),
+		vanadis: newVanadisHTTPClient(vanadisBaseTransport, ts),
+	}
+}
+
+// newVanadisHTTPClient builds the vanadis client around ts: the projected token is re-read
+// through ts (60s cache), so kubelet rotations are picked up without a restart.
+func newVanadisHTTPClient(base http.RoundTripper, ts *k8sauth.TokenSource) *http.Client {
 	return tracing.Client(&http.Client{
 		Timeout: 5 * time.Second,
 		Transport: &optionalServiceAccountTransport{
@@ -152,11 +179,11 @@ func serveUpstreamGET[T any](
 	writeJSON(w, r, http.StatusOK, data)
 }
 
-func factsHandler(brainBaseURL string) http.HandlerFunc {
+func factsHandler(client *http.Client, brainBaseURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		targetURL, limit, offset, err := BuildFactsUpstreamURL(brainBaseURL, r.URL.Query())
 		serveUpstreamGET(
-			w, r, brainHTTPClient, "brain", "Brain service unreachable. Retrying...", targetURL, err,
+			w, r, client, "brain", "Brain service unreachable. Retrying...", targetURL, err,
 			func(status, errMsg string) FactsAPIResponse {
 				return FactsAPIResponse{
 					Facts:  []FactItem{},
@@ -179,11 +206,11 @@ func factsHandler(brainBaseURL string) http.HandlerFunc {
 	}
 }
 
-func schedulesHandler(haroBaseURL string) http.HandlerFunc {
+func schedulesHandler(client *http.Client, haroBaseURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		targetURL, err := BuildSchedulesUpstreamURL(haroBaseURL, r.URL.Query())
 		serveUpstreamGET(
-			w, r, brainHTTPClient, "brain", "Brain service unreachable. Retrying...", targetURL, err,
+			w, r, client, "brain", "Brain service unreachable. Retrying...", targetURL, err,
 			func(status, errMsg string) SchedulesAPIResponse {
 				return SchedulesAPIResponse{
 					Status: status,
@@ -218,11 +245,11 @@ func schedulesHandler(haroBaseURL string) http.HandlerFunc {
 	}
 }
 
-func scheduleRunsHandler(haroBaseURL string) http.HandlerFunc {
+func scheduleRunsHandler(client *http.Client, haroBaseURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		targetURL, limit, offset, err := BuildScheduleRunsUpstreamURL(haroBaseURL, r.URL.Query())
 		serveUpstreamGET(
-			w, r, brainHTTPClient, "brain", "Brain service unreachable. Retrying...", targetURL, err,
+			w, r, client, "brain", "Brain service unreachable. Retrying...", targetURL, err,
 			func(status, errMsg string) ScheduleRunsAPIResponse {
 				return ScheduleRunsAPIResponse{
 					Status: status,
@@ -266,11 +293,11 @@ func normalizeBuildDetailChunks(data *BuildDetailAPIResponse) {
 	}
 }
 
-func buildsHandler(vanadisBaseURL string) http.HandlerFunc {
+func buildsHandler(client *http.Client, vanadisBaseURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		targetURL, _, err := BuildVanadisBuildsUpstreamURL(vanadisBaseURL, r.URL.Query())
 		serveUpstreamGET(
-			w, r, vanadisHTTPClient, "vanadis", "Vanadis service unreachable. Retrying...", targetURL, err,
+			w, r, client, "vanadis", "Vanadis service unreachable. Retrying...", targetURL, err,
 			func(status, errMsg string) BuildsAPIResponse {
 				return BuildsAPIResponse{
 					Status: status,
@@ -334,7 +361,7 @@ func handleBuildDetailFetchError(w http.ResponseWriter, r *http.Request, targetU
 	})
 }
 
-func buildDetailHandler(vanadisBaseURL string) http.HandlerFunc {
+func buildDetailHandler(client *http.Client, vanadisBaseURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -362,7 +389,7 @@ func buildDetailHandler(vanadisBaseURL string) http.HandlerFunc {
 		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 
 		var data BuildDetailAPIResponse
-		statusCode, upstreamErrMsg, fetchErr := fetchUpstreamJSON(r.Context(), vanadisHTTPClient, targetURL, &data)
+		statusCode, upstreamErrMsg, fetchErr := fetchUpstreamJSON(r.Context(), client, targetURL, &data)
 		if fetchErr != nil {
 			handleBuildDetailFetchError(w, r, targetURL, statusCode, upstreamErrMsg, fetchErr)
 			return

@@ -78,6 +78,9 @@ type ConsoleConfig struct {
 	VanadisURL    string
 	HaroURL       string
 	DocketURL     string
+	// TokenPath is the ServiceAccount token file for brain/haro/vanadis requests; empty means
+	// k8sauth.DefaultTokenPath.
+	TokenPath string
 }
 
 // ConsoleYAMLConfig defines the declarative file schema for console.yaml.

@@ -174,6 +174,7 @@ func TestApprovalsCrossBoundaryIntegration(t *testing.T) {
 	t.Cleanup(dg.Client.CloseIdleConnections)
 
 	router := interactions.NewRouter(interactions.InteractionDeps{
+		TokenPath:               testSATokenPath,
 		Config:                  appCfg,
 		ApprovalChooserProvider: func() interactions.ApprovalChooser { return ingressClient },
 	})

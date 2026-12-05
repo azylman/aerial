@@ -24,14 +24,11 @@ type TokenSource struct {
 	lastRead time.Time
 }
 
-// NewTokenSource creates a TokenSource for the token file at tokenPath with a 60s reload TTL.
+// NewTokenSource creates a TokenSource for the token file at tokenPath (empty means
+// DefaultTokenPath) with a 60s reload TTL.
 func NewTokenSource(tokenPath string, now func() time.Time) *TokenSource {
 	if tokenPath == "" {
-		if envPath := os.Getenv("AERIAL_SA_TOKEN_PATH"); envPath != "" {
-			tokenPath = envPath
-		} else {
-			tokenPath = DefaultTokenPath
-		}
+		tokenPath = DefaultTokenPath
 	}
 	if now == nil {
 		now = time.Now

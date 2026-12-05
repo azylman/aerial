@@ -29,7 +29,7 @@ func NewRouter(deps InteractionDeps) *Router {
 	if memClient == nil {
 		memClient = &http.Client{
 			Timeout:   2 * time.Second,
-			Transport: k8sauth.NewServiceAccountTransport(http.DefaultTransport, ""),
+			Transport: k8sauth.NewServiceAccountTransport(http.DefaultTransport, deps.TokenPath),
 		}
 	}
 	return &Router{

@@ -608,6 +608,7 @@ func connectDiscordFunnel(ctx context.Context, store db.Store, pool *queue.Worke
 		Store: store, Pool: pool, PoolProvider: funnelPool.Load, TurnCancellerProvider: activeTurnCanceller,
 		ApprovalChooserProvider: activeApprovalChooser,
 		Config:                  currentFunnelConfig(), ConfigProvider: currentFunnelConfig, HaroURL: haroURL, MemoryURL: covenURL,
+		TokenPath: pool.SATokenPath(),
 	}
 	if qp := currentFunnelQuotaProvider(); qp != nil {
 		deps.QuotaProvider = qp
@@ -652,6 +653,7 @@ func initFunnelInteractionRouter(store db.Store, pool *queue.WorkerPool) *intera
 		Store: store, Pool: pool, PoolProvider: funnelPool.Load, TurnCancellerProvider: activeTurnCanceller,
 		ApprovalChooserProvider: activeApprovalChooser,
 		Config:                  currentFunnelConfig(), ConfigProvider: currentFunnelConfig, HaroURL: haroURL, MemoryURL: covenURL,
+		TokenPath: pool.SATokenPath(),
 	}
 	if qp := currentFunnelQuotaProvider(); qp != nil {
 		deps.QuotaProvider = qp
