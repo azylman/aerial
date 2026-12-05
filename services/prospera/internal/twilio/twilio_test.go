@@ -695,14 +695,16 @@ func TestHTTPTwilioClient_IsCallActive(t *testing.T) {
 }
 
 type sendSMSTestCase struct {
-	name       string
-	to         string
-	from       string
-	body       string
-	statusCode int
-	respBody   string
-	wantSID    string
-	wantErr    bool
+	name               string
+	to                 string
+	from               string
+	body               string
+	statusCallback     string
+	wantStatusCallback string
+	statusCode         int
+	respBody           string
+	wantSID            string
+	wantErr            bool
 }
 
 func TestHTTPTwilioClient_SendSMS(t *testing.T) {
@@ -710,13 +712,34 @@ func TestHTTPTwilioClient_SendSMS(t *testing.T) {
 
 	tests := []sendSMSTestCase{
 		{
-			name:       "successful sms dispatch",
+			name:       "successful sms dispatch without status callback",
 			to:         "+15105550199",
 			from:       "+15105550100",
 			body:       "Hello test message",
 			statusCode: http.StatusOK,
 			respBody:   `{"sid":"SM12345"}`,
 			wantSID:    "SM12345",
+		},
+		{
+			name:               "successful sms dispatch with status callback",
+			to:                 "+15105550199",
+			from:               "+15105550100",
+			body:               "Hello test message",
+			statusCallback:     "  https://webhooks.example.com/api/webhooks/twilio/sms/status  ",
+			wantStatusCallback: "https://webhooks.example.com/api/webhooks/twilio/sms/status",
+			statusCode:         http.StatusOK,
+			respBody:           `{"sid":"SM12346"}`,
+			wantSID:            "SM12346",
+		},
+		{
+			name:           "whitespace status callback is omitted",
+			to:             "+15105550199",
+			from:           "+15105550100",
+			body:           "Hello test message",
+			statusCallback: "   ",
+			statusCode:     http.StatusOK,
+			respBody:       `{"sid":"SM12347"}`,
+			wantSID:        "SM12347",
 		},
 		{
 			name:    "empty fields validation error",
@@ -755,6 +778,8 @@ func TestHTTPTwilioClient_SendSMS(t *testing.T) {
 
 func runSendSMSCase(t *testing.T, tc sendSMSTestCase) {
 	t.Helper()
+	var hasStatusCallback bool
+	var gotStatusCallback string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/2010-04-01/Accounts/AC123/Messages.json" {
 			http.Error(w, "not found", http.StatusNotFound)
@@ -768,6 +793,8 @@ func runSendSMSCase(t *testing.T, tc sendSMSTestCase) {
 			http.Error(w, "bad form", http.StatusBadRequest)
 			return
 		}
+		hasStatusCallback = r.Form.Has("StatusCallback")
+		gotStatusCallback = r.FormValue("StatusCallback")
 		if tc.statusCode != 0 {
 			w.WriteHeader(tc.statusCode)
 		}
@@ -776,13 +803,19 @@ func runSendSMSCase(t *testing.T, tc sendSMSTestCase) {
 	t.Cleanup(server.Close)
 
 	client := twilio.NewHTTPTwilioClient("AC123", "token123", twilio.WithTwilioBaseURL(server.URL), twilio.WithTwilioHTTPClient(server.Client()))
-	sid, err := client.SendSMS(context.Background(), tc.to, tc.from, tc.body)
+	sid, err := client.SendSMS(context.Background(), tc.to, tc.from, tc.body, tc.statusCallback)
 	if tc.wantErr {
 		require.Error(t, err, "expected error, got nil")
 		return
 	}
 	require.NoError(t, err)
 	require.Equal(t, tc.wantSID, sid, "sid")
+	if tc.wantStatusCallback != "" {
+		require.True(t, hasStatusCallback, "expected StatusCallback form parameter")
+		require.Equal(t, tc.wantStatusCallback, gotStatusCallback, "StatusCallback")
+	} else {
+		require.False(t, hasStatusCallback, "expected StatusCallback form parameter to be omitted")
+	}
 }
 
 type ensurePhoneNumberTestCase struct {
@@ -1023,7 +1056,7 @@ func TestHTTPTwilioClient_NetworkErrors(t *testing.T) {
 	assert.Error(t, clientBad.HangupCall(ctx, "CA123"), "expected hangup network error")
 	_, err = clientBad.IsCallActive(ctx, "CA123")
 	assert.Error(t, err, "expected is call active network error")
-	_, err = clientBad.SendSMS(ctx, "+15105550199", "+15105550100", "test")
+	_, err = clientBad.SendSMS(ctx, "+15105550199", "+15105550100", "test", "")
 	assert.Error(t, err, "expected send sms network error")
 	_, err = clientBad.EnsurePhoneNumber(ctx, "510", "https://test")
 	assert.Error(t, err, "expected ensure phone number network error")

@@ -376,7 +376,12 @@ func (h *ToolHandler) SendSMS(ctx context.Context, args SendSMSArgs) (SendSMSOut
 		return SendSMSOutput{}, oops.In(errDomain).Errorf("send_sms: body cannot be empty")
 	}
 
-	msgSID, err := h.twilio.SendSMS(ctx, normTo, normFrom, body)
+	var statusCallback string
+	if cfg != nil && strings.TrimSpace(cfg.PublicWebhookBaseURL) != "" {
+		statusCallback = strings.TrimRight(strings.TrimSpace(cfg.PublicWebhookBaseURL), "/") + "/api/webhooks/twilio/sms/status"
+	}
+
+	msgSID, err := h.twilio.SendSMS(ctx, normTo, normFrom, body, statusCallback)
 	if err != nil {
 		return SendSMSOutput{}, oops.In(errDomain).Wrapf(err, "send_sms: twilio send error")
 	}
@@ -387,6 +392,7 @@ func (h *ToolHandler) SendSMS(ctx context.Context, args SendSMSArgs) (SendSMSOut
 		FromNumber:       normFrom,
 		ToNumber:         normTo,
 		Body:             body,
+		DeliveryStatus:   "queued",
 		RelatedCallID:    args.RelatedCallID,
 		DiscordDelivered: true,
 		CreatedAt:        time.Now().UTC(),
@@ -397,7 +403,7 @@ func (h *ToolHandler) SendSMS(ctx context.Context, args SendSMSArgs) (SendSMSOut
 
 	return SendSMSOutput{
 		MessageSID: msgSID,
-		Status:     "sent",
+		Status:     "queued",
 	}, nil
 }
 
