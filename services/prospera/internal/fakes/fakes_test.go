@@ -91,7 +91,7 @@ func fakesScript(s *FakeStore, tw *FakeTwilio, failTo []string) []string {
 	add("tw-hangup %s", fakesErrText(tw.HangupCall(ctx, "CA1")))
 	active, err := tw.IsCallActive(ctx, "CA1")
 	add("tw-active %t %s", active, fakesErrText(err))
-	sid, err = tw.SendSMS(ctx, "+15105550123", "+15105550100", "hi")
+	sid, err = tw.SendSMS(ctx, "+15105550123", "+15105550100", "hi", "")
 	add("tw-sms %s %s", sid, fakesErrText(err))
 	num, err := tw.EnsurePhoneNumber(ctx, "510", "https://hooks.example.com")
 	add("tw-phone %s %s", num, fakesErrText(err))

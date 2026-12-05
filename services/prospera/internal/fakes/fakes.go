@@ -521,21 +521,22 @@ func (*FakeStore) Close() error {
 // failures; Last* fields hold the latest request and HungUpCallSIDs,
 // CreatedCalls and SMSList ("to:body") record every call.
 type FakeTwilio struct {
-	mu                 sync.Mutex
-	AudioData          []byte
-	ContentType        string
-	DownloadErr        error
-	CreateCallErr      error
-	SendSMSErr         error
-	EnsurePhoneErr     error
-	HangupErr          error
-	LastWebhookBaseURL string
-	LastCreateCallReq  twilio.CreateCallRequest
-	LastSendSMSFrom    string
-	LastSendSMSTo      string
-	HungUpCallSIDs     []string
-	CreatedCalls       []twilio.CreateCallRequest
-	SMSList            []string
+	mu                        sync.Mutex
+	AudioData                 []byte
+	ContentType               string
+	DownloadErr               error
+	CreateCallErr             error
+	SendSMSErr                error
+	EnsurePhoneErr            error
+	HangupErr                 error
+	LastWebhookBaseURL        string
+	LastCreateCallReq         twilio.CreateCallRequest
+	LastSendSMSFrom           string
+	LastSendSMSTo             string
+	LastSendSMSStatusCallback string
+	HungUpCallSIDs            []string
+	CreatedCalls              []twilio.CreateCallRequest
+	SMSList                   []string
 }
 
 func (m *FakeTwilio) CreateCall(ctx context.Context, req twilio.CreateCallRequest) (string, error) {
@@ -560,11 +561,12 @@ func (*FakeTwilio) IsCallActive(ctx context.Context, providerCallSID string) (bo
 	return true, nil
 }
 
-func (m *FakeTwilio) SendSMS(ctx context.Context, to, from, body string) (string, error) {
+func (m *FakeTwilio) SendSMS(ctx context.Context, to, from, body, statusCallback string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.LastSendSMSTo = to
 	m.LastSendSMSFrom = from
+	m.LastSendSMSStatusCallback = statusCallback
 	m.SMSList = append(m.SMSList, to+":"+body)
 	if m.SendSMSErr != nil {
 		return "", m.SendSMSErr
