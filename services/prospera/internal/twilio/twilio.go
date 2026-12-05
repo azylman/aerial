@@ -46,7 +46,7 @@ type TwilioClient interface {
 	CreateCall(ctx context.Context, req CreateCallRequest) (string, error)
 	HangupCall(ctx context.Context, providerCallSID string) error
 	IsCallActive(ctx context.Context, providerCallSID string) (bool, error)
-	SendSMS(ctx context.Context, to, from, body string) (string, error)
+	SendSMS(ctx context.Context, to, from, body, statusCallback string) (string, error)
 	EnsurePhoneNumber(ctx context.Context, areaCode, webhookBaseURL string) (string, error)
 	DownloadRecording(ctx context.Context, recordingURL string) ([]byte, string, error)
 }
@@ -230,7 +230,7 @@ func (c *HTTPTwilioClient) IsCallActive(ctx context.Context, providerCallSID str
 }
 
 // SendSMS transmits an outbound SMS message via Twilio REST.
-func (c *HTTPTwilioClient) SendSMS(ctx context.Context, to, from, body string) (string, error) {
+func (c *HTTPTwilioClient) SendSMS(ctx context.Context, to, from, body, statusCallback string) (string, error) {
 	if to == "" || from == "" || body == "" {
 		return "", oops.In(errDomain).Errorf("twilio: to, from, and body are required")
 	}
@@ -239,6 +239,9 @@ func (c *HTTPTwilioClient) SendSMS(ctx context.Context, to, from, body string) (
 	vals.Set("To", to)
 	vals.Set("From", from)
 	vals.Set("Body", body)
+	if cb := strings.TrimSpace(statusCallback); cb != "" {
+		vals.Set("StatusCallback", cb)
+	}
 
 	var result struct {
 		SID string `json:"sid"`
