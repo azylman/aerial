@@ -493,7 +493,6 @@ spec:
                   - coven
                   - console
                   - prospera
-                  - victoriametrics
                   - vmsingle
                   - vision
                   - vision-restate
@@ -533,7 +532,6 @@ spec:
                   - eri-restate
                   - coven
                   - vmsingle
-                  - victoriametrics
                   - gatus
                   - coverage-ingest
       ports:
@@ -559,16 +557,9 @@ spec:
                 operator: In
                 values:
                   - restate-green
-                  - restate
         - podSelector:
             matchExpressions:
               - key: app
-                operator: In
-                values:
-                  - restate-operator
-        - podSelector:
-            matchExpressions:
-              - key: app.kubernetes.io/name
                 operator: In
                 values:
                   - restate-operator
@@ -587,7 +578,6 @@ spec:
                   - prospera
                   - gatus
                   - vmsingle
-                  - victoriametrics
                   - coverage-ingest
       ports:
         - port: 4008
@@ -614,7 +604,6 @@ spec:
                   - eri
                   - eri-restate
                   - vmsingle
-                  - victoriametrics
                   - gatus
       ports:
         - port: 8080
@@ -641,7 +630,6 @@ spec:
                   - eri
                   - eri-restate
                   - vmsingle
-                  - victoriametrics
                   - gatus
       ports:
         - port: 8080
@@ -695,16 +683,9 @@ spec:
                 operator: In
                 values:
                   - restate-green
-                  - restate
         - podSelector:
             matchExpressions:
               - key: app
-                operator: In
-                values:
-                  - restate-operator
-        - podSelector:
-            matchExpressions:
-              - key: app.kubernetes.io/name
                 operator: In
                 values:
                   - restate-operator
@@ -746,16 +727,9 @@ spec:
                 operator: In
                 values:
                   - restate-green
-                  - restate
         - podSelector:
             matchExpressions:
               - key: app
-                operator: In
-                values:
-                  - restate-operator
-        - podSelector:
-            matchExpressions:
-              - key: app.kubernetes.io/name
                 operator: In
                 values:
                   - restate-operator
@@ -796,16 +770,9 @@ spec:
                 operator: In
                 values:
                   - restate-green
-                  - restate
         - podSelector:
             matchExpressions:
               - key: app
-                operator: In
-                values:
-                  - restate-operator
-        - podSelector:
-            matchExpressions:
-              - key: app.kubernetes.io/name
                 operator: In
                 values:
                   - restate-operator
@@ -819,7 +786,6 @@ spec:
                 operator: In
                 values:
                   - eri
-                  - victoriametrics
                   - vmsingle
                   - gatus
                   - coverage-ingest
@@ -872,15 +838,6 @@ spec:
               - key: app.kubernetes.io/name
                 operator: In
                 values:
-                  - restate-operator
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: default
-          podSelector:
-            matchExpressions:
-              - key: app.kubernetes.io/name
-                operator: In
-                values:
                   - vanadis
                   - vanadis-nats
                   - vanadis-restate
@@ -893,7 +850,6 @@ spec:
                   - vision
                   - vision-restate
                   - vmsingle
-                  - victoriametrics
                   - gatus
                   - eri-restate
         - namespaceSelector: {}
@@ -928,7 +884,6 @@ spec:
                 operator: In
                 values:
                   - vmsingle
-                  - victoriametrics
       ports:
         - port: 5122
           protocol: TCP
@@ -986,7 +941,6 @@ spec:
                 operator: In
                 values:
                   - vmsingle
-                  - victoriametrics
                   - gatus
                   - coverage-ingest
       ports:
