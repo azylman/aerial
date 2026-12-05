@@ -345,7 +345,6 @@ func TestDispatchCoordinator_CancelRaceWithRescheduleBeforeClearPending(t *testi
 // Compile-time proof that *WorkerPool satisfies threadResolver and the SQL store satisfies
 // the coordinator store surfaces.
 var (
-	_ threadResolver           = (*WorkerPool)(nil)
-	_ coordinatorStore         = db.Store(nil)
-	_ dispatchSessionKeyLister = db.Store(nil)
+	_ threadResolver   = (*WorkerPool)(nil)
+	_ coordinatorStore = db.Store(nil)
 )

@@ -363,7 +363,7 @@ func (e *Executor) DispatchChunkSteer(ctx context.Context, build model.VanadisBu
 	return dispatchID, nil
 }
 
-// DispatchChunkRemediation delegates to Eri's POST /dispatch endpoint for PR failure remediation.
+// DispatchChunkRemediation enqueues a PR failure remediation dispatch on Eri's DispatchSession.
 func (e *Executor) DispatchChunkRemediation(ctx context.Context, req eriwire.BrainDispatchRequest) error {
 	if e == nil || e.EriClient == nil {
 		return oops.In(errDomain).New("executor or eri client is nil")
@@ -382,7 +382,7 @@ func (e *Executor) ChunkDispatchStatus(ctx context.Context, chunkID string) (Dis
 	return e.EriClient.DispatchStatus(ctx, chunkID)
 }
 
-// CancelChunkDispatch calls Eri's POST /dispatch/cancel for a chunk.
+// CancelChunkDispatch cancels a chunk's dispatch through Eri's DispatchSession.
 func (e *Executor) CancelChunkDispatch(ctx context.Context, chunkID string) error {
 	if e == nil || e.EriClient == nil {
 		return nil
@@ -407,7 +407,7 @@ func (e *Executor) DispatchWakePromptKeyed(ctx context.Context, threadID, wakePr
 	return e.EriClient.PromptKeyed(ctx, threadID, wakePrompt, idempotencyKey)
 }
 
-// DispatchSilentWakePrompt wakes a thread via Eri /dispatch so the turn runs
+// DispatchSilentWakePrompt wakes a thread via Eri's DispatchSession so the turn runs
 // as a background dispatch whose final text is not delivered to Discord.
 // The occurrence discriminator (e.g. the source event's OccurredAt) keeps
 // distinct failure occurrences on separate dispatch IDs while redeliveries

@@ -153,29 +153,6 @@ func isTrustedPRAuthor(login, association, owner string) bool {
 	return githubapi.IsTrustedPRAuthor(login, association, owner)
 }
 
-func hasDispatchedChunkAssociation(body string, build model.VanadisBuild, chunk model.VanadisChunk) bool {
-	_, rest, ok := strings.CutLast(body, "<!-- aerial-pr:")
-	if !ok {
-		return false
-	}
-	raw, _, ok := strings.Cut(rest, "-->")
-	if !ok {
-		return false
-	}
-	var trailer struct {
-		TargetID       string `json:"target_id"`
-		VanadisChunkID string `json:"vanadis_chunk_id"`
-	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(raw)), &trailer); err != nil {
-		return false
-	}
-	if strings.TrimSpace(trailer.VanadisChunkID) != chunk.ID {
-		return false
-	}
-	buildThread := model.NormalizeDiscordThreadID(build.ThreadID)
-	return buildThread == "" || model.NormalizeDiscordThreadID(trailer.TargetID) == buildThread
-}
-
 func validatePRRepoBinding(pr *gitHubPullRequest, fullRepo string) bool {
 	if pr.Head.Repo == nil || pr.Base.Repo == nil {
 		return false
@@ -198,7 +175,7 @@ func validatePRBranchBinding(pr *gitHubPullRequest, ev prwire.PRLifecycleEvent, 
 		buildThread := model.NormalizeDiscordThreadID(build.ThreadID)
 		return branchTargetID == "" || buildThread == "" || branchTargetID == buildThread
 	}
-	return hasDispatchedChunkAssociation(pr.Body, build, chunk)
+	return false
 }
 
 func (e *Executor) ValidateChunkPRAttachment(ctx context.Context, build model.VanadisBuild, chunk model.VanadisChunk, ev prwire.PRLifecycleEvent) error {
