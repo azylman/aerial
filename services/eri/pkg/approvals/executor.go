@@ -219,6 +219,7 @@ type approvalRoundTripper struct {
 	bearerToken      func() string
 	now              func() time.Time
 	onToolCallSent   func()
+	onToolCallStatus func(int)
 }
 
 func isToolsCallRequest(req *http.Request) bool {
@@ -236,7 +237,7 @@ func isToolsCallRequest(req *http.Request) bool {
 	return json.Unmarshal(body, &rpc) == nil && rpc.Method == "tools/call"
 }
 
-func (rt *approvalRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+func (rt *approvalRoundTripper) prepareRequest(req *http.Request) (*http.Request, bool) {
 	outReq := req
 	if rt.shouldInjectAuth != nil && rt.bearerToken != nil && req.Header.Get("Authorization") == "" && rt.shouldInjectAuth(req.URL) {
 		if tok := rt.bearerToken(); tok != "" {
@@ -245,7 +246,8 @@ func (rt *approvalRoundTripper) RoundTrip(req *http.Request) (*http.Response, er
 			outReq = clone
 		}
 	}
-	if rt.onToolCallSent != nil && isToolsCallRequest(outReq) {
+	isToolsCall := (rt.onToolCallSent != nil || rt.onToolCallStatus != nil) && isToolsCallRequest(outReq)
+	if isToolsCall && rt.onToolCallSent != nil {
 		trace := &httptrace.ClientTrace{
 			WroteRequest: func(info httptrace.WroteRequestInfo) {
 				if info.Err == nil {
@@ -255,6 +257,11 @@ func (rt *approvalRoundTripper) RoundTrip(req *http.Request) (*http.Response, er
 		}
 		outReq = outReq.WithContext(httptrace.WithClientTrace(outReq.Context(), trace))
 	}
+	return outReq, isToolsCall
+}
+
+func (rt *approvalRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	outReq, isToolsCall := rt.prepareRequest(req)
 	base := rt.base
 	if base == nil {
 		base = http.DefaultTransport
@@ -262,6 +269,9 @@ func (rt *approvalRoundTripper) RoundTrip(req *http.Request) (*http.Response, er
 	resp, err := base.RoundTrip(outReq)
 	if err != nil {
 		return nil, err
+	}
+	if isToolsCall && rt.onToolCallStatus != nil {
+		rt.onToolCallStatus(resp.StatusCode)
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
 		retryAfter := parseRetryAfter(resp.Header.Get("Retry-After"), rt.now())
@@ -317,10 +327,10 @@ func clampRetryAfter(d time.Duration) time.Duration {
 }
 
 func (e *ApprovalExecutor) newMCPHTTPClient() *http.Client {
-	return e.newMCPHTTPClientWithHook(nil)
+	return e.newMCPHTTPClientWithHooks(nil, nil)
 }
 
-func (e *ApprovalExecutor) newMCPHTTPClientWithHook(onToolCallSent func()) *http.Client {
+func (e *ApprovalExecutor) newMCPHTTPClientWithHooks(onToolCallSent func(), onToolCallStatus func(int)) *http.Client {
 	cloned := *e.baseHTTPClient
 	base := cloned.Transport
 	if base == nil {
@@ -332,6 +342,7 @@ func (e *ApprovalExecutor) newMCPHTTPClientWithHook(onToolCallSent func()) *http
 		bearerToken:      e.bearerToken,
 		now:              e.now,
 		onToolCallSent:   onToolCallSent,
+		onToolCallStatus: onToolCallStatus,
 	}
 	return &cloned
 }
@@ -395,9 +406,11 @@ func (e *ApprovalExecutor) executeStep(ctx context.Context, act ApprovalAction) 
 	}
 
 	var toolCallSent atomic.Bool
-	cli := mcpclient.NewClient(srv.ServerURL, "aerial-approvals", e.newMCPHTTPClientWithHook(func() {
-		toolCallSent.Store(true)
-	}), mcpclient.WithHeaders(srv.Headers))
+	var toolCallStatus atomic.Int32
+	cli := mcpclient.NewClient(srv.ServerURL, "aerial-approvals", e.newMCPHTTPClientWithHooks(
+		func() { toolCallSent.Store(true) },
+		func(code int) { toolCallStatus.Store(int32(code)) },
+	), mcpclient.WithHeaders(srv.Headers))
 	defer func() {
 		if closeErr := cli.Close(); closeErr != nil {
 			_ = closeErr
@@ -423,7 +436,8 @@ func (e *ApprovalExecutor) executeStep(ctx context.Context, act ApprovalAction) 
 		// Once tools/call was written to the wire, a lost response (timeout, reset,
 		// EOF, or terminated SSE stream) leaves the remote tool outcome unknown;
 		// fail terminally rather than re-executing a potentially non-idempotent tool.
-		if toolCallSent.Load() && !strings.Contains(callErr.Error(), "503") {
+		// An explicit HTTP 503 response stays retryable.
+		if toolCallSent.Load() && toolCallStatus.Load() != http.StatusServiceUnavailable {
 			return execStepResult{
 				TerminalErr: fmt.Sprintf("tool call outcome unknown after send: %v", callErr),
 				DurationMS:  durMS,

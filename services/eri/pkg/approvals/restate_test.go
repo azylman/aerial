@@ -237,6 +237,35 @@ func TestExecute_PostSendStreamDropIsTerminal(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, StatusFailed, outcome.Status)
 	assert.Contains(t, outcome.ErrorMessage, "outcome unknown after send")
+
+	// Explicit HTTP 503 on tools/call remains retryable (returns error instead of terminal outcome).
+	ts503 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isToolsCallRequest(r) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		mcpHandler.ServeHTTP(w, r)
+	}))
+	defer ts503.Close()
+
+	exec503 := NewApprovalExecutor(ExecutorConfig{
+		AgentName: "aerial",
+		ServerResolver: func() map[string]env.ResolvedMCPServer {
+			return map[string]env.ResolvedMCPServer{
+				"demo": {Name: "demo", ServerURL: ts503.URL, Policy: env.ServerPolicy{UpstreamURL: ts503.URL}},
+			}
+		},
+	})
+	kv503 := &memApprovalKV{}
+	ctx503 := restate.WithMockContext(newApprovalMockCtx(t, "app-503", kv503, nil))
+	_, err = exec503.Execute(ctx503, ExecuteRequest{
+		ApprovalID: "app-503",
+		Agent:      "aerial",
+		Generation: 2,
+		Actions:    []ApprovalAction{{Server: "demo", Tool: "non_idempotent"}},
+	})
+	require.Error(t, err, "HTTP 503 on tools/call must remain retryable")
+	assert.Empty(t, kv503.takeSends())
 }
 
 type advancingCardPoster struct {
