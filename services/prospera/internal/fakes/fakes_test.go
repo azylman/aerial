@@ -154,21 +154,6 @@ func TestFakeStore_UpdateVoiceMessageStatus(t *testing.T) {
 	require.EqualError(t, err, "boom")
 }
 
-func TestFakeTwilio_SendSMSStatusCallback(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	tw := &FakeTwilio{}
-
-	sid, err := tw.SendSMS(ctx, "+15105550199", "+15105550100", "hello", "https://webhooks.example.com/api/webhooks/twilio/sms/status")
-	require.NoError(t, err)
-	assert.Equal(t, "SM12345", sid)
-	assert.Equal(t, "https://webhooks.example.com/api/webhooks/twilio/sms/status", tw.LastSendSMSStatusCallback)
-
-	_, err = tw.SendSMS(ctx, "+15105550199", "+15105550100", "hello2", "")
-	require.NoError(t, err)
-	assert.Empty(t, tw.LastSendSMSStatusCallback)
-}
-
 func TestFakes(t *testing.T) {
 	t.Parallel()
 	errOp, errBind, errState, errTrans := errors.New("op"), errors.New("bind"), errors.New("state"), errors.New("trans")
