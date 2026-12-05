@@ -339,43 +339,6 @@ func TestPRObjectServiceRetryReadiness(t *testing.T) {
 	}
 }
 
-func TestPRObjectServiceHandleReadinessRetry(t *testing.T) {
-	t.Parallel()
-	merged := func() *PRState { return svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged) }
-	tests := []struct {
-		name       string
-		seed       *PRState
-		ev         PREvent
-		wantErr    bool
-		wantSet    bool
-		wantStatus string
-		wantCalls  []string
-		wantSends  int
-	}{
-		{name: "retry applies the gate and re-requests the reconcile", seed: deployedRollout(), ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1"}, wantSet: true, wantStatus: RegistryStatusDeploying, wantCalls: []string{"reconcile flux-system/core@t1"}, wantSends: 2},
-		{name: "stale merge sha drops", seed: deployedRollout(), ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m9"}},
-		{name: "merged pr without a rollout persists unchanged", seed: merged(), ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1"}, wantSet: true, wantStatus: RegistryStatusMerged},
-		{name: "missing merge sha does nothing", seed: deployedRollout(), ev: PREvent{Repo: "azylman/aerial", PRNumber: 101}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			mc, rec := newStateMock(t, tc.seed)
-			stubRun(mc, true)
-			kube := &fakeKube{}
-			err := NewPRObjectService().WithKube(kube).HandleReadinessRetry(restate.WithMockContext(mc), tc.ev)
-			require.Equal(t, tc.wantErr, restate.IsTerminalError(err), "err = %v", err)
-			require.Equal(t, tc.wantSet, rec.setCalled)
-			require.Equal(t, tc.wantCalls, kube.Calls())
-			require.Len(t, rec.sends.snapshot(), tc.wantSends)
-			if !tc.wantSet {
-				return
-			}
-			require.Equal(t, tc.wantStatus, rec.saved.Status)
-		})
-	}
-}
-
 func TestPRObjectServiceRetryFluxReconcile(t *testing.T) {
 	t.Parallel()
 	deploying := func() *PRState {

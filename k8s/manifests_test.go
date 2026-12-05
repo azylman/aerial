@@ -174,10 +174,15 @@ func TestK8sManifests(t *testing.T) {
 			kubectlBin = filepath.Join(wsRoot, kubectlBin)
 		}
 
-		cmd := exec.CommandContext(t.Context(), kubectlBin, "kustomize", "--load-restrictor=LoadRestrictionsNone", ".")
-		cmd.Dir = k8sDir
-		out, err := cmd.CombinedOutput()
-		require.NoError(t, err, "kubectl kustomize failed\n%s", string(out))
+		for _, layer := range []string{".", "infra"} {
+			t.Run(layer, func(t *testing.T) {
+				t.Parallel()
+				cmd := exec.CommandContext(t.Context(), kubectlBin, "kustomize", "--load-restrictor=LoadRestrictionsNone", ".")
+				cmd.Dir = filepath.Join(k8sDir, layer)
+				out, err := cmd.CombinedOutput()
+				require.NoError(t, err, "kubectl kustomize failed in %s\n%s", layer, string(out))
+			})
+		}
 	})
 
 	t.Run("flux_substitutions", func(t *testing.T) {
@@ -188,17 +193,23 @@ func TestK8sManifests(t *testing.T) {
 			k8sDir = filepath.Join(wsRoot, "k8s")
 		}
 
-		matches, err := filepath.Glob(filepath.Join(k8sDir, "*.yaml"))
-		require.NoError(t, err, "glob k8s yaml")
-		require.NotEmpty(t, matches, "no yaml files found in %s", k8sDir)
+		var matches []string
+		for _, pattern := range []string{"*.yaml", filepath.Join("infra", "*.yaml")} {
+			found, err := filepath.Glob(filepath.Join(k8sDir, pattern))
+			require.NoError(t, err, "glob %s", pattern)
+			require.NotEmpty(t, found, "no yaml files found for %s in %s", pattern, k8sDir)
+			matches = append(matches, found...)
+		}
 		sort.Strings(matches)
 
 		allErrs := make([]string, 0, len(matches))
 		for _, path := range matches {
 			data, err := os.ReadFile(path)
 			require.NoError(t, err, "read %s", path)
+			rel, err := filepath.Rel(k8sDir, path)
+			require.NoError(t, err, "rel %s", path)
 			base := filepath.Base(path)
-			allErrs = append(allErrs, validateFluxSubstitutions(filepath.Join("k8s", base), base, string(data))...)
+			allErrs = append(allErrs, validateFluxSubstitutions(filepath.Join("k8s", rel), base, string(data))...)
 		}
 		require.Empty(t, allErrs, "Kubernetes manifest validation errors:\n%s", strings.Join(allErrs, "\n"))
 	})
