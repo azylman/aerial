@@ -1,9 +1,6 @@
 {
   "name": "02-ci-fail-then-recovery",
   "description": "A lint failure moves the PR to ci_failed, publishes ci_failed and triggers the auto-update cascade; the recovering success reopens it, publishes the recovery synchronize and check_updated facts, and PRObject, which alone knows the check recovered, forwards the cascade trigger for the check to RepoObject.",
-  "github_routes": {
-    "GET /repos/azylman/aerial/pulls": "[]"
-  },
   "synapse": [
     {
       "kind": "register",

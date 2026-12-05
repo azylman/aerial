@@ -254,9 +254,9 @@ func TestLoadConfigFromEnv(t *testing.T) {
 			wantAgentName:   "aerial",
 		},
 		{
-			name:            "PORT fallback for restate port",
-			env:             map[string]string{"RESTATE_PORT": "", "PORT": "9081", "HEALTH_PORT": "4029", "AGENT_NAME": "agent-alpha"},
-			wantRestatePort: "9081",
+			name:            "PORT never selects the restate port",
+			env:             map[string]string{"RESTATE_PORT": "", "PORT": "4028", "HEALTH_PORT": "4029", "AGENT_NAME": "agent-alpha"},
+			wantRestatePort: "9080",
 			wantHealthPort:  "4029",
 			wantAgentName:   "agent-alpha",
 		},

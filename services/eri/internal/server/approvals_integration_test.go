@@ -113,7 +113,6 @@ func TestApprovalsCrossBoundaryIntegration(t *testing.T) {
 		AgentName:      "aerial",
 		Client:         ingressClient,
 		ConfigProvider: func() *config.Config { return appCfg },
-		DataDir:        t.TempDir(),
 	})
 
 	// Stage approval via eri's HTTP MCP endpoint.

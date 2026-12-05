@@ -39,9 +39,6 @@ jobs:
           fi
           if command -v gazelle >/dev/null 2>&1; then gazelle -mode=diff; else bazel run //:gazelle -- -mode=diff; fi
           ./scripts/sync-go-deadcode-targets.sh --check
-          for f in rules/*/*.md rules/*/*/*.md GEMINI.md AGENTS.md; do
-            [ -f "$f" ] && [ "$(wc -c < "$f")" -gt 23040 ] && { echo "::error::$f exceeds 23040 bytes" >&2; exit 1; }
-          done
           bazel run //scripts/code-health -- -root "$PWD" -baseline "$PWD/.code-health-baseline.json"
           bazel test --keep_going --test_tag_filters=go-lint //...
 

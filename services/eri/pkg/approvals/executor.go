@@ -142,11 +142,7 @@ func (e *ApprovalExecutor) resolveServers() map[string]env.ResolvedMCPServer {
 	if e.serverResolver != nil {
 		return e.serverResolver()
 	}
-	var dataDir string
-	if e.appConfig != nil {
-		dataDir = e.appConfig.DataDir()
-	}
-	return env.ResolveDiscordMCPServers(e.appConfig, dataDir)
+	return env.ResolveDiscordMCPServers(e.appConfig)
 }
 
 func (e *ApprovalExecutor) bearerToken() string {
