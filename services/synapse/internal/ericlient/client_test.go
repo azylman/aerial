@@ -64,8 +64,7 @@ func newDispatchClient(t *testing.T, tc dispatchCase) (*Client, context.Context,
 	if tc.noBrainURL {
 		brainURL = ""
 	}
-	c := NewClient(brainURL, nil)
-	c.SetRetryConfig(tc.retryDelay, tc.maxAttempts)
+	c := NewClient(brainURL, nil, WithRetry(tc.retryDelay, tc.maxAttempts))
 	if tc.ctxState == "cancelled" {
 		cancel()
 	}
@@ -157,21 +156,20 @@ func TestValidateBrainChannel(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name         string
-		channelID    string
-		endpointPath string
-		wantErr      bool
+		name      string
+		channelID string
+		wantErr   bool
 	}{
-		{name: "dispatch endpoint empty channel valid", channelID: "", endpointPath: "/dispatch", wantErr: false},
-		{name: "prompt endpoint valid snowflake", channelID: "123456789012345678", endpointPath: "/prompt", wantErr: false},
-		{name: "prompt endpoint invalid snowflake", channelID: "not a snowflake", endpointPath: "/prompt", wantErr: true},
+		{name: "empty channel invalid", channelID: "", wantErr: true},
+		{name: "valid snowflake", channelID: "123456789012345678", wantErr: false},
+		{name: "invalid snowflake", channelID: "not a snowflake", wantErr: true},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err := ValidateBrainChannel(tc.channelID, tc.endpointPath)
-			assert.Equal(t, tc.wantErr, (err != nil), "ValidateBrainChannel(%q, %q) err", tc.channelID, tc.endpointPath)
+			err := ValidateBrainChannel(tc.channelID)
+			assert.Equal(t, tc.wantErr, (err != nil), "ValidateBrainChannel(%q) err", tc.channelID)
 		})
 	}
 }

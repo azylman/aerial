@@ -30,8 +30,19 @@ type Client struct {
 	maxAttempts              int
 }
 
+// Option configures a Client at construction.
+type Option func(*Client)
+
+// WithRetry sets the backoff delay and attempt bound for retried eri posts.
+func WithRetry(delay time.Duration, maxAttempts int) Option {
+	return func(c *Client) {
+		c.retryDelay = delay
+		c.maxAttempts = maxAttempts
+	}
+}
+
 // NewClient constructs a Client configured for Eri dispatch.
-func NewClient(brainURL string, client *http.Client) *Client {
+func NewClient(brainURL string, client *http.Client, opts ...Option) *Client {
 	discordMsgClient := client
 	discordInteractionClient := client
 	if client == nil {
@@ -39,7 +50,7 @@ func NewClient(brainURL string, client *http.Client) *Client {
 		discordMsgClient = &http.Client{Timeout: 20 * time.Second}
 		discordInteractionClient = &http.Client{Timeout: 2500 * time.Millisecond}
 	}
-	return &Client{
+	c := &Client{
 		brainURL:                 strings.TrimRight(brainURL, "/"),
 		httpClient:               tracing.Client(client),
 		discordMsgClient:         tracing.Client(discordMsgClient),
@@ -47,20 +58,16 @@ func NewClient(brainURL string, client *http.Client) *Client {
 		retryDelay:               1500 * time.Millisecond,
 		maxAttempts:              6,
 	}
+	for _, opt := range opts {
+		opt(c)
+	}
+	return c
 }
 
-// SetRetryConfig overrides retry delay and attempt bounds for testing or low-latency environments.
-func (c *Client) SetRetryConfig(delay time.Duration, maxAttempts int) {
-	c.retryDelay = delay
-	c.maxAttempts = maxAttempts
-}
-
-// ValidateBrainChannel checks whether the channel identifier is valid for the target endpoint.
-func ValidateBrainChannel(channelID, endpointPath string) error {
-	if channelID != "" || endpointPath != "/dispatch" {
-		if !model.IsValidDiscordChannel(channelID) {
-			return oops.In(errDomain).With("channel_id", channelID).Errorf("invalid discord snowflake channel id: %q", channelID)
-		}
+// ValidateBrainChannel checks that the channel identifier is a valid Discord channel.
+func ValidateBrainChannel(channelID string) error {
+	if !model.IsValidDiscordChannel(channelID) {
+		return oops.In(errDomain).With("channel_id", channelID).Errorf("invalid discord snowflake channel id: %q", channelID)
 	}
 	return nil
 }
@@ -78,7 +85,7 @@ func (c *Client) PostBrainWithRetry(ctx context.Context, endpointPath, reqLabel,
 	if strings.TrimSpace(c.brainURL) == "" {
 		return oops.In(errDomain).New("brain URL is not configured")
 	}
-	if err := ValidateBrainChannel(channelID, endpointPath); err != nil {
+	if err := ValidateBrainChannel(channelID); err != nil {
 		return err
 	}
 	bodyBytes, err := json.Marshal(payload)
