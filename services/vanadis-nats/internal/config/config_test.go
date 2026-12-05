@@ -32,10 +32,10 @@ func TestLoadConfig(t *testing.T) {
 		wantRestate   string
 	}{
 		{
-			name:        "defaults when empty",
+			name:        "defaults when empty leave restate unset",
 			wantPort:    "4027",
 			wantNATS:    "",
-			wantRestate: "http://restate.restate.svc.cluster.local:8080",
+			wantRestate: "",
 		},
 		{
 			name:        "loaded from yaml file",
@@ -59,7 +59,7 @@ func TestLoadConfig(t *testing.T) {
 			configPath:  invalidYAML,
 			wantPort:    "4027",
 			wantNATS:    "",
-			wantRestate: "http://restate.restate.svc.cluster.local:8080",
+			wantRestate: "",
 		},
 		{
 			name:          "fallback config path matches",
@@ -67,7 +67,7 @@ func TestLoadConfig(t *testing.T) {
 			fallbackPaths: []string{filepath.Join(tmpDir, "nonexistent.yaml"), fallbackYAML},
 			wantPort:      "4033",
 			wantNATS:      "",
-			wantRestate:   "http://restate.restate.svc.cluster.local:8080",
+			wantRestate:   "",
 		},
 	}
 
@@ -115,6 +115,29 @@ func TestLoadConfigFromEnv(t *testing.T) {
 			cfg := LoadConfigFromEnv()
 			assert.Equal(t, tc.wantPort, cfg.Port)
 			assert.Equal(t, tc.configPath, cfg.ConfigPath)
+		})
+	}
+}
+
+func TestConfigValidate(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		cfg     Config
+		wantErr string
+	}{
+		{name: "restate ingress url set", cfg: Config{RestateIngressURL: "http://restate-env:8080"}, wantErr: ""},
+		{name: "restate ingress url missing", cfg: Config{}, wantErr: "restate ingress URL is required: set RESTATE_INGRESS_URL or restate_ingress_url"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := tc.cfg.Validate()
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.EqualError(t, err, tc.wantErr)
 		})
 	}
 }

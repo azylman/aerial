@@ -64,6 +64,13 @@ func (s *RouterServer) currentConfig() Config {
 	return Config{}
 }
 
+// ownsDefault reports whether the live config marks one of this instance's
+// bots default_owner, tolerating a nil server.
+func (s *RouterServer) ownsDefault() bool {
+	cfg := s.currentConfig()
+	return cfg.OwnsDefault()
+}
+
 // restateClient builds the Restate ingress client from the live config
 // snapshot, so a hot reload of restate_url or the service names takes
 // effect on the next request. restate_url is required at config load; an

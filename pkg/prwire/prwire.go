@@ -121,6 +121,7 @@ const (
 	PRHandlerConflictResolved = "HandleConflictResolved"
 	PRHandlerClosed           = "HandleClosed"
 	PRHandlerReopened         = "HandleReopened"
+	PRHandlerReadyForReview   = "HandleReadyForReview"
 	PRHandlerReadinessRetry   = "HandleReadinessRetry"
 	// PRHandlerRegister and PRHandlerRetryReadiness are the exclusive
 	// request-response calls; PRHandlerGetDeployView and

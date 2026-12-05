@@ -45,7 +45,7 @@ func (s *RouterServer) syncPullRequestApproval(ctx context.Context, res *Resolve
 func (s *RouterServer) syncMaintainerApprovalStatus(ctx context.Context, repo, action string, pr GitHubPullRequest) error {
 	cfg := s.currentConfig()
 	qualifiedRepo := githubapi.QualifyRepo(cfg.GitHubOwner, repo)
-	if !cfg.DefaultOwner || strings.TrimSpace(cfg.GitHubOwner) == "" || qualifiedRepo == "" ||
+	if !cfg.OwnsDefault() || strings.TrimSpace(cfg.GitHubOwner) == "" || qualifiedRepo == "" ||
 		pr.Number <= 0 || strings.TrimSpace(pr.Head.SHA) == "" || prwire.IsZeroSHA(pr.Head.SHA) ||
 		pr.Merged || (pr.State != "" && !strings.EqualFold(pr.State, prOpen)) {
 		return nil

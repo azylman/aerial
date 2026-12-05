@@ -1,4 +1,4 @@
-h1:5q3Bqq363RUPTOeRd02m6m33D+d1scAZrBUkRWbXspo=
+h1:TZezMGzV0AxVOg6N9+aWqcFnKahNsLMBFj0XtqAhFso=
 20261001221347_baseline.sql h1:uwrTrII8CWvC/4E6FLZx5vGvYuO48AxqjCh+Wi/43kg=
 20261002155428_add_pr_registry.sql h1:tfYt/SDhTn/o/uTIcpHMD+XnpPELqiYySBkrwS+imJQ=
 20261002164500_add_river_queue.sql h1:TOtzV6uJrR9mibPzmVN8RRQ7fVAS95WmFLTvMQ9vETk=
@@ -56,3 +56,5 @@ h1:5q3Bqq363RUPTOeRd02m6m33D+d1scAZrBUkRWbXspo=
 20261130120011_drop_obsolete_vanadis_card_columns.sql h1:ObrE0Uo6bS0uEwl9kHQLXD/OOkUPS/GMyXYakWz6G68=
 20261203191032_add_suppress_completion_wake.sql h1:gMdkH5Mig2Uu8fqa4HzbW+B+xhiSCvsg02uNNqttSc8=
 20261204084120_add_discord_cards_owner_source.sql h1:+jpjyfW1Y0bBIVqOita91QT6OyRGABKcP/voQRloJ/U=
+20261204215044_drop_orphan_cutover_tables.sql h1:2Xhm/J2vH9koU5PgCkYCytmThzdH7jADnvSi8k4wH54=
+20261204221153_add_voice_messages_delivery_status.sql h1:zHbaGlFZh0Fr7VRS2dsoAGt+J49Purbira3YqS97i2Y=

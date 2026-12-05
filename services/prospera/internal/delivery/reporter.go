@@ -639,3 +639,44 @@ func (r *Reporter) DeliverInboundSMS(ctx context.Context, msg model.VoiceMessage
 	}
 	return nil
 }
+
+const maxSMSAlertBodyRunes = 160
+
+// DeliverSMSFailureAlert formats an outbound SMS delivery failure and alerts Discord.
+func (r *Reporter) DeliverSMSFailureAlert(ctx context.Context, msg model.VoiceMessage) error {
+	cfg := r.cfgSrc.Current()
+	channelID := ""
+	threadID := ""
+	if msg.RelatedCallID != "" && r.store != nil {
+		if call, err := r.store.GetCall(ctx, msg.RelatedCallID); err == nil && call != nil {
+			channelID = call.DiscordChannelID
+			threadID = call.DiscordThreadID
+		}
+	}
+	channel := ResolveDiscordChannel(cfg, channelID)
+
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "⚠️ **SMS Delivery Failed**\n**To**: %s | **From**: %s | **Status**: %s",
+		msg.ToNumber, msg.FromNumber, msg.DeliveryStatus)
+	if msg.ErrorCode != "" || msg.ErrorMessage != "" {
+		sb.WriteString("\n**Error**: ")
+		if msg.ErrorCode != "" {
+			sb.WriteString(msg.ErrorCode)
+			if msg.ErrorMessage != "" {
+				sb.WriteString(" — ")
+			}
+		}
+		if msg.ErrorMessage != "" {
+			sb.WriteString(msg.ErrorMessage)
+		}
+	}
+	if body := strings.TrimSpace(msg.Body); body != "" {
+		runes := []rune(body)
+		if len(runes) > maxSMSAlertBodyRunes {
+			body = string(runes[:maxSMSAlertBodyRunes]) + "..."
+		}
+		fmt.Fprintf(&sb, "\n**Message**: %s", body)
+	}
+
+	return r.postDiscordMessage(ctx, cfg, channel, threadID, sb.String(), nil)
+}

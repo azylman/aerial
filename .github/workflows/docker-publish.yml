@@ -27,9 +27,13 @@ jobs:
       contents: read
       packages: write
       checks: write
+      actions: read
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - uses: $/.github/actions/setup-toolchain
 
@@ -81,8 +85,60 @@ jobs:
 
           if [ "$REUSED_MANIFEST" -eq 0 ]; then
             command -v crane >/dev/null 2>&1 || { echo "::error::crane binary is required" >&2; exit 1; }
-            bazel build --remote_download_toplevel //images:all
-            mapfile -t OCI_SVCS < <(bazel query "kind(oci_image, //images:all)" | sed 's#^//images:##' | sort -u)
+
+            BASE_SHA=""
+            SCOPE_ARGS=(--head "${SHA}")
+            if [ "${FORCE_ALL:-false}" = "true" ]; then
+              SCOPE_ARGS+=(--force-all)
+            else
+              # Diff against the last commit whose Publish Images workflow succeeded on main
+              # so changes from canceled or failed runs are never skipped.
+              LAST_SUCCESS_SHA=$(curl -fsSL \
+                -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+                -H "Accept: application/vnd.github+json" \
+                -H "X-GitHub-Api-Version: 2022-11-28" \
+                "${GITHUB_API_URL:-https://api.github.com}/repos/${GITHUB_REPOSITORY}/actions/workflows/docker-publish.yml/runs?branch=main&status=success&per_page=1" \
+                | jq -r '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)
+              if [ -n "$LAST_SUCCESS_SHA" ] && [ "$LAST_SUCCESS_SHA" != "$SHA" ] && git merge-base --is-ancestor "$LAST_SUCCESS_SHA" "$SHA" 2>/dev/null; then
+                echo "Diffing against last successful publish commit: ${LAST_SUCCESS_SHA}"
+                BASE_SHA="$LAST_SUCCESS_SHA"
+              else
+                echo "Cannot determine last successful publish base commit (${LAST_SUCCESS_SHA:-none}); falling back to //images:all."
+              fi
+            fi
+            SCOPE_ARGS+=(--base "${BASE_SHA}")
+
+            MODE_FILE=$(mktemp)
+            OUT_FILE=$(mktemp)
+            trap 'rm -f "$MODE_FILE" "$OUT_FILE"' EXIT
+            SCOPE_ARGS+=(--mode-file "${MODE_FILE}")
+
+            ./scripts/affected-oci-images.sh "${SCOPE_ARGS[@]}" > "$OUT_FILE"
+            mapfile -t AFFECTED_TARGETS < "$OUT_FILE"
+            MODE=$(cat "$MODE_FILE")
+            [ -n "$MODE" ] || { echo "::error::affected-oci-images.sh produced empty mode" >&2; exit 1; }
+
+            OCI_SVCS=()
+            for tgt in "${AFFECTED_TARGETS[@]}"; do
+              [ -n "$tgt" ] || continue
+              OCI_SVCS+=("${tgt#//images:}")
+            done
+
+            if [ "$MODE" = "full" ]; then
+              [ "${#OCI_SVCS[@]}" -gt 0 ] || { echo "::error::affected-oci-images.sh returned no images in full mode" >&2; exit 1; }
+              echo "Building all OCI images (full mode)."
+              bazel build --remote_download_toplevel //images:all
+            elif [ "${#OCI_SVCS[@]}" -gt 0 ]; then
+              BUILD_TARGETS=()
+              for svc in "${OCI_SVCS[@]}"; do
+                BUILD_TARGETS+=("//images:${svc}" "//images:push_${svc}")
+              done
+              echo "Building ${MODE}-scoped OCI targets: ${BUILD_TARGETS[*]}"
+              bazel build --remote_download_toplevel "${BUILD_TARGETS[@]}"
+            else
+              echo "No OCI images affected (${MODE})."
+            fi
+
             for svc in "${OCI_SVCS[@]}"; do
               ldig=$(jq -r '.manifests[0].digest // empty' "bazel-bin/images/${svc}/index.json" 2>/dev/null || true)
               [ -n "$ldig" ] || { echo "::error::Missing local digest for ${svc}" >&2; exit 1; }
@@ -138,7 +194,11 @@ jobs:
           command -v crane >/dev/null 2>&1 || { echo "::error::crane binary is required" >&2; exit 1; }
           mapfile -t CHANGED_SVCS < <(printf '%s' "$MATRIX_JSON" | jq -r '.[].service')
           if [ "${REUSED_MANIFEST:-0}" -eq 1 ]; then
-            bazel build --remote_download_toplevel //images:all
+            REBUILD_TARGETS=()
+            for svc in "${CHANGED_SVCS[@]}"; do
+              REBUILD_TARGETS+=("//images:${svc}" "//images:push_${svc}")
+            done
+            bazel build --remote_download_toplevel "${REBUILD_TARGETS[@]}"
           fi
 
           RESULTS_JSON='[]'

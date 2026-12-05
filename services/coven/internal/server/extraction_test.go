@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
 
@@ -275,7 +274,7 @@ const sabotageFactEmbedding = `ALTER TABLE facts DROP COLUMN embedding`
 // reconcile tier case provides neighborEmb.
 const reconcileNeighborID int64 = 10
 
-type reconcileCandidateFactTierTestCase struct {
+type applyCandidateTierTestCase struct {
 	name        string
 	nilStore    bool
 	nilClient   bool
@@ -290,7 +289,7 @@ type reconcileCandidateFactTierTestCase struct {
 	wantFacts   []extractFactRow
 }
 
-func TestReconcileCandidateFact_Tiers(t *testing.T) {
+func TestApplyCandidate_Tiers(t *testing.T) {
 	t.Parallel()
 	// The candidate embeds at 0°: a 0° neighbor has similarity 1 (tier 2,
 	// > 0.88) and a 41.41° neighbor cos(41.41°) = 0.75 (tier 3, 0.60..0.88).
@@ -306,7 +305,7 @@ func TestReconcileCandidateFact_Tiers(t *testing.T) {
 	insertedBeside := []extractFactRow{inserted, neighbor}
 	untouched := []extractFactRow{neighbor}
 
-	tests := []reconcileCandidateFactTierTestCase{
+	tests := []applyCandidateTierTestCase{
 		{name: "NilStoreSafe", nilStore: true, item: valid, wantErr: true},
 		{name: "NilClientSafe", nilClient: true, item: valid, wantErr: true},
 		{name: "UnadmittedTooShort", item: ExtractedFactItem{FactText: "short"}},
@@ -341,12 +340,12 @@ func TestReconcileCandidateFact_Tiers(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			runReconcileCandidateFactTierCase(t, tc)
+			runApplyCandidateTierCase(t, tc)
 		})
 	}
 }
 
-func runReconcileCandidateFactTierCase(t *testing.T, tc reconcileCandidateFactTierTestCase) {
+func runApplyCandidateTierCase(t *testing.T, tc applyCandidateTierTestCase) {
 	t.Helper()
 	ctx := context.Background()
 	db := newTestDB(t)
@@ -373,76 +372,11 @@ func runReconcileCandidateFactTierCase(t *testing.T, tc reconcileCandidateFactTi
 		}
 	}
 
-	err := reconcileCandidateFact(ctx, s, client, llm, tc.item, "")
+	err := applyCandidate(ctx, s, client, llm, tc.item, "")
 	if tc.wantErr {
-		require.Error(t, err, "reconcileCandidateFact()")
+		require.Error(t, err, "applyCandidate()")
 	} else {
-		require.NoError(t, err, "reconcileCandidateFact()")
+		require.NoError(t, err, "applyCandidate()")
 	}
 	assert.Equal(t, tc.wantFacts, readExtractFacts(t, db), "facts")
-}
-
-type extractThreadFactsTestCase struct {
-	name      string
-	threadID  string
-	agent     string
-	nilStore  bool
-	nilLLM    bool
-	wantErr   bool
-	wantAgent string
-}
-
-func TestExtractThreadFacts(t *testing.T) {
-	t.Parallel()
-
-	tests := []extractThreadFactsTestCase{
-		{name: "NilStoreFails", threadID: "th-1", nilStore: true, wantErr: true},
-		{name: "NilLLMFails", threadID: "th-1", nilLLM: true, wantErr: true},
-		{name: "EmptyThreadIDFails", threadID: "", wantErr: true},
-		{name: "WhitespaceThreadIDFails", threadID: "   ", wantErr: true},
-		{name: "ValidArgumentsSuccess", threadID: "th-valid", wantAgent: config.DefaultStack},
-		{name: "ValidArgumentsWithAgentPropagation", threadID: "th-valid-agent", agent: "agent-alpha", wantAgent: "agent-alpha"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			runExtractThreadFactsCase(t, tc)
-		})
-	}
-}
-
-func runExtractThreadFactsCase(t *testing.T, tc extractThreadFactsTestCase) {
-	t.Helper()
-	db := newTestDB(t)
-	// The thread's only message is a non-admin turn at row 10, so a valid
-	// extraction finds nothing to extract and advances the agent's watermark to 10.
-	if tc.wantAgent != "" {
-		seedTurns(t, db, testTurn{agent: tc.wantAgent, thread: tc.threadID, rowID: 10, content: "hello", response: "hi"})
-	}
-	var s store.Store
-	if !tc.nilStore {
-		s = store.NewSQLStore(db)
-	}
-	var llm LLMClientFunc
-	if !tc.nilLLM {
-		llm = func(c context.Context, prompt string) (string, error) {
-			return `{"facts":[]}`, nil
-		}
-	}
-
-	var err error
-	if tc.agent != "" {
-		err = ExtractThreadFacts(context.Background(), s, &MockOllamaClient{embedding: angleEmbedding(0)}, llm, tc.threadID, tc.agent)
-	} else {
-		err = ExtractThreadFacts(context.Background(), s, &MockOllamaClient{embedding: angleEmbedding(0)}, llm, tc.threadID)
-	}
-	if tc.wantErr {
-		require.Error(t, err, "ExtractThreadFacts()")
-	} else {
-		require.NoError(t, err, "ExtractThreadFacts()")
-	}
-	if tc.wantAgent != "" {
-		assert.Equal(t, int64(10), readExtractWatermark(t, db, tc.wantAgent, tc.threadID), "watermark for agent %q", tc.wantAgent)
-	}
 }

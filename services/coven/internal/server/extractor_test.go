@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/restatetest"
 	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
@@ -160,6 +161,24 @@ func readExtractWatermark(t *testing.T, db store.DBTX, agent, thread string) int
 	return wm
 }
 
+// runThreadExtract drives one CovenThread.Extract invocation for threadID (default agent) over
+// the given store, embedding client and LLM. Retryable step errors surface as the returned error.
+func runThreadExtract(t *testing.T, s store.Store, client store.OllamaClient, llm LLMClientFunc, threadID string) error {
+	t.Helper()
+	worker := NewWorker(WorkerConfig{Store: s, Ollama: client, LLMClient: llm})
+	h := restatetest.NewObjectHarness(t, threadID)
+	return NewCovenThread(worker).Extract(h.ObjCtx, ExtractJobRequest{})
+}
+
+// applyCandidate runs one fact candidate through CovenThread's plan-fact then write-fact steps.
+func applyCandidate(ctx context.Context, s store.Store, client store.OllamaClient, llm LLMClientFunc, item ExtractedFactItem, agent string) error {
+	plan, err := planCandidateReconcile(ctx, s, client, llm, item, agent)
+	if err != nil {
+		return err
+	}
+	return writeCandidateReconcile(ctx, s, item, plan, agent)
+}
+
 // adminTurnRange builds completed admin turns first..last of thread.
 func adminTurnRange(thread string, first, last int64) []testTurn {
 	var turns []testTurn
@@ -182,7 +201,6 @@ type extractBatchingTestCase struct {
 
 func runBatchingAndHalvingCase(t *testing.T, tc extractBatchingTestCase) {
 	t.Helper()
-	ctx := context.Background()
 	db := newTestDB(t)
 	const threadID = "th-batch-test"
 	seedTurns(t, db, adminTurnRange(threadID, 1, tc.totalTurns)...)
@@ -203,11 +221,11 @@ func runBatchingAndHalvingCase(t *testing.T, tc extractBatchingTestCase) {
 	}
 
 	client := &MockOllamaClient{embedding: testEmbedding(1.0)}
-	err := ExtractThreadFacts(ctx, store.NewSQLStore(db), client, llm, threadID)
+	err := runThreadExtract(t, store.NewSQLStore(db), client, llm, threadID)
 	if tc.wantErr {
-		require.Error(t, err, "ExtractThreadFacts()")
+		require.Error(t, err, "Extract()")
 	} else {
-		require.NoError(t, err, "ExtractThreadFacts()")
+		require.NoError(t, err, "Extract()")
 	}
 	if tc.wantErr && tc.errSubstr != "" {
 		assert.ErrorContains(t, err, tc.errSubstr)
@@ -216,7 +234,7 @@ func runBatchingAndHalvingCase(t *testing.T, tc extractBatchingTestCase) {
 	assert.Equal(t, tc.wantWatermark, readExtractWatermark(t, db, config.DefaultStack, threadID), "final watermark")
 }
 
-func TestExtractThreadFacts_BatchingAndHalving(t *testing.T) {
+func TestCovenThreadExtract_BatchingAndHalving(t *testing.T) {
 	t.Parallel()
 
 	tests := []extractBatchingTestCase{
@@ -399,7 +417,7 @@ func readExtractFacts(t *testing.T, db store.DBTX) []extractFactRow {
 	return got
 }
 
-func TestReconcileCandidateFact_Postgres(t *testing.T) {
+func TestApplyCandidate_Postgres(t *testing.T) {
 	t.Parallel()
 	const factText = "User loves dark mode strictly"
 
@@ -422,22 +440,22 @@ func TestReconcileCandidateFact_Postgres(t *testing.T) {
 			execSQL(t, db, tc.sabotage)
 
 			item := ExtractedFactItem{FactText: factText, Action: "ADD"}
-			err := reconcileCandidateFact(ctx, store.NewSQLStore(db), &MockOllamaClient{embedding: testEmbedding(1.0)}, nil, item, "")
+			err := applyCandidate(ctx, store.NewSQLStore(db), &MockOllamaClient{embedding: testEmbedding(1.0)}, nil, item, "")
 			if tc.wantErr {
-				require.Error(t, err, "reconcileCandidateFact()")
+				require.Error(t, err, "applyCandidate()")
 				if tc.errSubstr != "" {
-					require.ErrorContains(t, err, tc.errSubstr, "reconcileCandidateFact()")
+					require.ErrorContains(t, err, tc.errSubstr, "applyCandidate()")
 				}
 				return
 			}
-			require.NoError(t, err, "reconcileCandidateFact()")
+			require.NoError(t, err, "applyCandidate()")
 			// Read through the pool: only committed rows are visible.
 			assert.Equal(t, tc.wantFacts, readExtractFacts(t, db), "facts")
 		})
 	}
 }
 
-func TestProcessThreadFacts_WatermarkErrorPaths(t *testing.T) {
+func TestCovenThreadExtract_WatermarkErrorPaths(t *testing.T) {
 	t.Parallel()
 	const threadID = "th-wm-err"
 	nonAdmin42 := testTurn{thread: threadID, rowID: 42, content: "hi", response: "hello"}
@@ -453,7 +471,6 @@ func TestProcessThreadFacts_WatermarkErrorPaths(t *testing.T) {
 		errSubstr     string
 		wantWatermark int64
 	}{
-		{name: "WatermarkGetErrorFails", sabotage: sabotageWatermarks, errSubstr: "failed to get conversation fact watermark"},
 		{name: "GetUnextractedAdminTurnsErrorFails", seed: []testTurn{admin1}, sabotage: sabotageTurnReads, errSubstr: "failed to get unextracted turns for thread"},
 		// Non-admin and silent turns are never extractable: the watermark jumps
 		// to the thread's max row id without an LLM call (empty reply would fail).
@@ -461,7 +478,6 @@ func TestProcessThreadFacts_WatermarkErrorPaths(t *testing.T) {
 		{name: "SilentTurnAdvancesWatermark", seed: []testTurn{silent15}, wantWatermark: 15},
 		{name: "EmptyTurnsUpdateWatermarkFails", seed: []testTurn{nonAdmin42}, sabotage: sabotageWatermarkWrite, errSubstr: "failed to update conversation fact watermark for empty turns"},
 		{name: "ExtractedTurnAdvancesWatermark", seed: []testTurn{admin1}, llmResp: noFacts, wantWatermark: 1},
-		{name: "TurnUpdateWatermarkFails", seed: []testTurn{admin1}, sabotage: sabotageWatermarkWrite, llmResp: noFacts, errSubstr: "failed to update conversation fact watermark"},
 	}
 
 	for _, tc := range tests {
@@ -471,12 +487,12 @@ func TestProcessThreadFacts_WatermarkErrorPaths(t *testing.T) {
 			seedTurns(t, db, tc.seed...)
 			execSQL(t, db, tc.sabotage)
 
-			err := ExtractThreadFacts(context.Background(), store.NewSQLStore(db), &MockOllamaClient{embedding: testEmbedding(1.0)}, extractLLM(tc.llmResp), threadID)
+			err := runThreadExtract(t, store.NewSQLStore(db), &MockOllamaClient{embedding: testEmbedding(1.0)}, extractLLM(tc.llmResp), threadID)
 			if tc.errSubstr != "" {
 				require.ErrorContains(t, err, tc.errSubstr)
 				return
 			}
-			require.NoError(t, err, "ExtractThreadFacts()")
+			require.NoError(t, err, "Extract()")
 			assert.Equal(t, tc.wantWatermark, readExtractWatermark(t, db, config.DefaultStack, threadID), "watermark")
 		})
 	}
@@ -500,7 +516,7 @@ func (s *deadlineFetchStore) GetUnextractedAdminTurns(ctx context.Context, threa
 	return s.SQLStore.GetUnextractedAdminTurns(ctx, threadID, limit, agent...)
 }
 
-func TestProcessThreadFacts_FetchDeadlineHalving(t *testing.T) {
+func TestCovenThreadExtract_FetchDeadlineHalving(t *testing.T) {
 	t.Parallel()
 	const threadID = "th-fetch-halve"
 
@@ -535,11 +551,11 @@ func TestProcessThreadFacts_FetchDeadlineHalving(t *testing.T) {
 			seedTurns(t, db, adminTurnRange(threadID, 1, 10)...)
 			fetchStore := &deadlineFetchStore{SQLStore: store.NewSQLStore(db), maxLimit: tc.maxLimit}
 
-			err := ExtractThreadFacts(context.Background(), fetchStore, &MockOllamaClient{embedding: testEmbedding(1.0)}, extractLLM(`{"facts": []}`), threadID)
+			err := runThreadExtract(t, fetchStore, &MockOllamaClient{embedding: testEmbedding(1.0)}, extractLLM(`{"facts": []}`), threadID)
 			if tc.errSubstr == "" {
-				require.NoError(t, err, "ExtractThreadFacts()")
+				require.NoError(t, err, "Extract()")
 			} else {
-				require.ErrorContains(t, err, tc.errSubstr, "ExtractThreadFacts()")
+				require.ErrorContains(t, err, tc.errSubstr, "Extract()")
 			}
 			assert.Equal(t, tc.wantFetchSizes, fetchStore.fetchSizes, "fetchSizes")
 			assert.Equal(t, tc.wantWatermark, readExtractWatermark(t, db, config.DefaultStack, threadID), "final watermark")
@@ -695,13 +711,13 @@ func TestReconcileCandidateFact_ConcurrentWrites(t *testing.T) {
 				client := &MockOllamaClient{embedding: testEmbeddingAt(idx, 1)}
 				item := ExtractedFactItem{Action: actionAdd, FactText: text}
 				wg.Go(func() {
-					errCh <- reconcileCandidateFact(context.Background(), s, client, nil, item, "aerial")
+					errCh <- applyCandidate(context.Background(), s, client, nil, item, "aerial")
 				})
 			}
 			wg.Wait()
 			close(errCh)
 			for err := range errCh {
-				require.NoError(t, err, "reconcileCandidateFact error")
+				require.NoError(t, err, "applyCandidate error")
 			}
 
 			got := readExtractFacts(t, db)
