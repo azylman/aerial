@@ -32,7 +32,7 @@ R1="$TMP/r1" B1="$TMP/b1"; mkdir -p "$B1"; setup_repo "$R1"
 BASE1=$(git -C "$R1" rev-parse HEAD)
 printf '// c\n' >> "$R1/services/haro/main.go"
 git -C "$R1" commit -qam "haro"
-mk_stub "$B1/bazel" '[[ "$2" == *"set(//services/haro:main.go)"* ]] && exit 0 || exit 1'
+mk_stub "$B1/bazel" '[[ "$2" == *"//services/haro:main.go"* ]] && exit 0 || exit 1'
 OUT1=$(cd "$R1" && PATH="$B1:$PATH" "$SCRIPT" --base "$BASE1")
 assert_eq "" "$OUT1" "unrelated skips"
 
@@ -41,7 +41,7 @@ R2="$TMP/r2" B2="$TMP/b2"; mkdir -p "$B2"; setup_repo "$R2"
 BASE2=$(git -C "$R2" rev-parse HEAD)
 printf '// q\n' >> "$R2/services/eri/pkg/queue/queue.go"
 git -C "$R2" commit -qam "queue"
-mk_stub "$B2/bazel" '[[ "$2" == *"set(//services/eri/pkg/queue:queue.go)"* ]] && echo "//services/eri/pkg/queue:queue_test" || exit 1'
+mk_stub "$B2/bazel" '[[ "$2" == *"//services/eri/pkg/queue:queue.go"* ]] && echo "//services/eri/pkg/queue:queue_test" || exit 1'
 OUT2=$(cd "$R2" && PATH="$B2:$PATH" "$SCRIPT" --base "$BASE2")
 assert_eq "//services/eri/pkg/queue:queue_test" "$OUT2" "queue matched"
 
@@ -50,14 +50,24 @@ R3="$TMP/r3" B3="$TMP/b3"; mkdir -p "$B3"; setup_repo "$R3"
 BASE3=$(git -C "$R3" rev-parse HEAD)
 printf '# t\n' >> "$R3/.github/workflows/ci.yml"
 git -C "$R3" commit -qam "ci"
-mk_stub "$B3/bazel" 'echo "unexpected bazel" >&2; exit 99'
+mk_stub "$B3/bazel" "touch \"$TMP/b3_called\"; exit 0"
 OUT3=$(cd "$R3" && PATH="$B3:$PATH" "$SCRIPT" --base "$BASE3")
 assert_eq "$FALLBACK" "$OUT3" "ci.yml fallback"
+[ ! -e "$TMP/b3_called" ] || { echo "FAIL: bazel called on ci.yml change" >&2; exit 1; }
 
 # 4: bazel query error falls back safely
 B4="$TMP/b4"; mkdir -p "$B4"
 mk_stub "$B4/bazel" 'exit 1'
 OUT4=$(cd "$R2" && PATH="$B4:$PATH" "$SCRIPT" --base "$BASE2")
 assert_eq "$FALLBACK" "$OUT4" "query error fallback"
+
+# 5: BUILD.bazel edit maps to //pkg:* wildcard
+R5="$TMP/r5" B5="$TMP/b5"; mkdir -p "$B5"; setup_repo "$R5"
+BASE5=$(git -C "$R5" rev-parse HEAD)
+printf '# edit\n' >> "$R5/services/eri/pkg/queue/BUILD.bazel"
+git -C "$R5" commit -qam "build"
+mk_stub "$B5/bazel" '[[ "$2" == *"//services/eri/pkg/queue:*"* ]] && echo "//services/eri/pkg/queue:queue_test" || exit 1'
+OUT5=$(cd "$R5" && PATH="$B5:$PATH" "$SCRIPT" --base "$BASE5")
+assert_eq "//services/eri/pkg/queue:queue_test" "$OUT5" "BUILD.bazel maps to wildcard"
 
 echo "PASS"

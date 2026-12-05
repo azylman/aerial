@@ -109,11 +109,14 @@ jobs:
             SCOPE_ARGS+=(--base "${BASE_SHA}")
 
             MODE_FILE=$(mktemp)
-            trap 'rm -f "$MODE_FILE"' EXIT
+            OUT_FILE=$(mktemp)
+            trap 'rm -f "$MODE_FILE" "$OUT_FILE"' EXIT
             SCOPE_ARGS+=(--mode-file "${MODE_FILE}")
 
-            mapfile -t AFFECTED_TARGETS < <(./scripts/affected-oci-images.sh "${SCOPE_ARGS[@]}")
-            MODE=$(cat "$MODE_FILE" 2>/dev/null || echo "full")
+            ./scripts/affected-oci-images.sh "${SCOPE_ARGS[@]}" > "$OUT_FILE"
+            mapfile -t AFFECTED_TARGETS < "$OUT_FILE"
+            MODE=$(cat "$MODE_FILE")
+            [ -n "$MODE" ] || { echo "::error::affected-oci-images.sh produced empty mode" >&2; exit 1; }
 
             OCI_SVCS=()
             for tgt in "${AFFECTED_TARGETS[@]}"; do
@@ -122,6 +125,7 @@ jobs:
             done
 
             if [ "$MODE" = "full" ]; then
+              [ "${#OCI_SVCS[@]}" -gt 0 ] || { echo "::error::affected-oci-images.sh returned no images in full mode" >&2; exit 1; }
               echo "Building all OCI images (full mode)."
               bazel build --remote_download_toplevel //images:all
             elif [ "${#OCI_SVCS[@]}" -gt 0 ]; then

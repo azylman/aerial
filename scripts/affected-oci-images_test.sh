@@ -60,8 +60,10 @@ OUT4=$(cd "$R2" && PATH="$B4:$PATH" "$SCRIPT" --base "$BASE2" --mode-file "$TMP/
 assert_eq "$(printf '//images:eri\n//images:haro')" "$OUT4" "failed td fallback"
 assert_eq "full" "$(cat "$TMP/m4")" "failed td mode"
 
-# 5: --force-all
-OUT5=$(cd "$R1" && PATH="$B3:$PATH" "$SCRIPT" --base "$BASE1" --force-all --mode-file "$TMP/m5")
+# 5: --force-all (stub answers rdeps differently so ignoring --force-all fails)
+B5="$TMP/b5"; mkdir -p "$B5"
+mk_stub "$B5/bazel" 'if [[ "$2" == *"rdeps(//images:all,"* ]]; then echo "//images:eri"; elif [ "$2" = "kind(oci_image, //images:all)" ]; then printf "//images:eri\n//images:haro\n"; else exit 1; fi'
+OUT5=$(cd "$R1" && PATH="$B5:$PATH" "$SCRIPT" --base "$BASE1" --force-all --mode-file "$TMP/m5")
 assert_eq "$(printf '//images:eri\n//images:haro')" "$OUT5" "force-all output"
 assert_eq "full" "$(cat "$TMP/m5")" "force-all mode"
 

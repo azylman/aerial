@@ -63,7 +63,10 @@ jobs:
         run: |
           set -euo pipefail
           BASE_SHA=$(git merge-base origin/main HEAD 2>/dev/null || git rev-parse --verify HEAD^1 2>/dev/null || true)
-          mapfile -t RESTATE_TARGETS < <(./scripts/affected-restate-tests.sh --base "$BASE_SHA" --head HEAD)
+          OUT_FILE=$(mktemp)
+          trap 'rm -f "$OUT_FILE"' EXIT
+          ./scripts/affected-restate-tests.sh --base "$BASE_SHA" --head HEAD > "$OUT_FILE"
+          mapfile -t RESTATE_TARGETS < "$OUT_FILE"
           if [ "${#RESTATE_TARGETS[@]}" -eq 0 ]; then
             echo "Skipping Real-Restate integration tests (no affected Restate test targets)."
             exit 0
@@ -96,12 +99,16 @@ jobs:
           fi
 
           MODE_FILE=$(mktemp)
-          trap 'rm -f "$MODE_FILE"' EXIT
-          mapfile -t AFFECTED_IMAGES < <(./scripts/affected-oci-images.sh --base "$BASE_SHA" --head HEAD --mode-file "$MODE_FILE")
-          MODE=$(cat "$MODE_FILE" 2>/dev/null || echo "full")
+          OUT_FILE=$(mktemp)
+          trap 'rm -f "$MODE_FILE" "$OUT_FILE"' EXIT
+          ./scripts/affected-oci-images.sh --base "$BASE_SHA" --head HEAD --mode-file "$MODE_FILE" > "$OUT_FILE"
+          mapfile -t AFFECTED_IMAGES < "$OUT_FILE"
+          MODE=$(cat "$MODE_FILE")
+          [ -n "$MODE" ] || { echo "::error::affected-oci-images.sh produced empty mode" >&2; exit 1; }
 
           BUILT_ALL_IMAGES=0
           if [ "$MODE" = "full" ]; then
+            [ "${#AFFECTED_IMAGES[@]}" -gt 0 ] || { echo "::error::affected-oci-images.sh returned no images in full mode" >&2; exit 1; }
             echo "Building all OCI images (full mode)."
             TARGETS+=("//images:all")
             BUILT_ALL_IMAGES=1

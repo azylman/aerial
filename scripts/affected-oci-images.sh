@@ -15,8 +15,10 @@ done
 
 write_mode() { [ -z "$MODE_FILE" ] || printf '%s\n' "$1" > "$MODE_FILE"; }
 emit_all() {
+  local all_out
+  all_out=$(bazel query "kind(oci_image, //images:all)")
   write_mode "full"
-  bazel query "kind(oci_image, //images:all)" | grep -E '^//images:' | sort -u || true
+  printf '%s\n' "$all_out" | grep -E '^//images:' | sort -u || true
 }
 
 ZERO_SHA="0000000000000000000000000000000000000000"
