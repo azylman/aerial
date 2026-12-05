@@ -523,6 +523,135 @@ func TestGitHubClientEnableAutoMerge(t *testing.T) {
 	}
 }
 
+func TestGitHubClientMergePR(t *testing.T) {
+	t.Parallel()
+	const mergeRoute = "PUT /repos/azylman/aerial/pulls/7/merge"
+	tests := []struct {
+		name            string
+		repo            string
+		prNumber        int
+		headSHA         string
+		mergeMethod     string
+		routes          map[string][]apiResponse
+		wantOutcome     MergePROutcome
+		wantStatus      int
+		wantRetryable   bool
+		wantRateLimited bool
+		wantBody        string
+	}{
+		{
+			name:        "200 squash default",
+			repo:        "azylman/aerial",
+			prNumber:    7,
+			headSHA:     "abc123",
+			mergeMethod: "",
+			routes:      map[string][]apiResponse{mergeRoute: {{Status: http.StatusOK, Body: `{"merged":true}`}}},
+			wantOutcome: MergePRMerged,
+			wantBody:    `{"sha":"abc123","merge_method":"squash"}`,
+		},
+		{
+			name:        "200 rebase normalized",
+			repo:        "azylman/aerial",
+			prNumber:    7,
+			headSHA:     "abc123",
+			mergeMethod: " REBASE ",
+			routes:      map[string][]apiResponse{mergeRoute: {{Status: http.StatusOK, Body: `{"merged":true}`}}},
+			wantOutcome: MergePRMerged,
+			wantBody:    `{"sha":"abc123","merge_method":"rebase"}`,
+		},
+		{
+			name:        "200 merge normalized",
+			repo:        "azylman/aerial",
+			prNumber:    7,
+			headSHA:     "abc123",
+			mergeMethod: "MERGE",
+			routes:      map[string][]apiResponse{mergeRoute: {{Status: http.StatusOK, Body: `{"merged":true}`}}},
+			wantOutcome: MergePRMerged,
+			wantBody:    `{"sha":"abc123","merge_method":"merge"}`,
+		},
+		{
+			name:        "405 method not allowed is blocked",
+			repo:        "azylman/aerial",
+			prNumber:    7,
+			headSHA:     "abc123",
+			mergeMethod: "unknown",
+			routes:      map[string][]apiResponse{mergeRoute: {{Status: http.StatusMethodNotAllowed, Body: `{"message":"Pull Request is not mergeable"}`}}},
+			wantOutcome: MergePRBlocked,
+			wantBody:    `{"sha":"abc123","merge_method":"squash"}`,
+		},
+		{
+			name:        "409 conflict is blocked",
+			repo:        "azylman/aerial",
+			prNumber:    7,
+			headSHA:     "abc123",
+			routes:      map[string][]apiResponse{mergeRoute: {{Status: http.StatusConflict, Body: `{"message":"Head branch was modified"}`}}},
+			wantOutcome: MergePRBlocked,
+			wantBody:    `{"sha":"abc123","merge_method":"squash"}`,
+		},
+		{
+			name:        "422 unprocessable is blocked",
+			repo:        "azylman/aerial",
+			prNumber:    7,
+			headSHA:     "abc123",
+			routes:      map[string][]apiResponse{mergeRoute: {{Status: http.StatusUnprocessableEntity, Body: `{"message":"validation failed"}`}}},
+			wantOutcome: MergePRBlocked,
+			wantBody:    `{"sha":"abc123","merge_method":"squash"}`,
+		},
+		{
+			name:            "429 rate limited is retryable",
+			repo:            "azylman/aerial",
+			prNumber:        7,
+			headSHA:         "abc123",
+			routes:          map[string][]apiResponse{mergeRoute: {{Status: http.StatusTooManyRequests, RetryAfter: "120", Body: `{"message":"rate limit"}`}}},
+			wantStatus:      http.StatusTooManyRequests,
+			wantRetryable:   true,
+			wantRateLimited: true,
+		},
+		{
+			name:          "502 server error is retryable",
+			repo:          "azylman/aerial",
+			prNumber:      7,
+			headSHA:       "abc123",
+			routes:        map[string][]apiResponse{mergeRoute: {{Status: http.StatusBadGateway, Body: `{"message":"bad gateway"}`}}},
+			wantStatus:    http.StatusBadGateway,
+			wantRetryable: true,
+		},
+		{
+			name:       "404 not found is terminal",
+			repo:       "azylman/aerial",
+			prNumber:   7,
+			headSHA:    "abc123",
+			routes:     map[string][]apiResponse{mergeRoute: {{Status: http.StatusNotFound, Body: `{"message":"Not Found"}`}}},
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name:       "invalid args fail fast",
+			repo:       "",
+			prNumber:   7,
+			headSHA:    "abc123",
+			wantStatus: http.StatusBadRequest,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c, api := newFakeGitHub(t, tc.routes)
+			outcome, gerr := c.MergePR(context.Background(), tc.repo, tc.prNumber, tc.headSHA, tc.mergeMethod)
+			require.Equal(t, tc.wantOutcome, outcome)
+			if tc.wantStatus == 0 {
+				require.Nil(t, gerr)
+				require.Len(t, api.Requests(), 1)
+				require.Equal(t, tc.wantBody, api.Requests()[0].Body)
+				return
+			}
+			require.NotNil(t, gerr)
+			require.Equal(t, tc.wantStatus, gerr.Status)
+			require.Equal(t, tc.wantRetryable, gerr.Retryable())
+			require.Equal(t, tc.wantRateLimited, gerr.RateLimited)
+		})
+	}
+}
+
 func TestGitHubClientTransportFailure(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

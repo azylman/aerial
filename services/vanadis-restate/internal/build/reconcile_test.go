@@ -702,7 +702,7 @@ func TestWidgetStateEqual(t *testing.T) {
 	t.Parallel()
 
 	rollout := func(job string) *prwire.PRRolloutState {
-		return &prwire.PRRolloutState{ExpectedJobs: []string{job}, StartedJobs: []string{job}, DeployedJobs: []string{job}, JobStates: map[string]string{job: "deployed"}, KustomizationStatuses: map[string]string{"kust": "healthy"}}
+		return &prwire.PRRolloutState{ExpectedJobs: []string{job}, StartedJobs: []string{job}, DeployedJobs: []string{job}, JobStates: map[string]string{job: "deployed"}}
 	}
 	rolloutA := rollout("job-a")
 	b, c := wb("msg-123", "running", "T", 2, "th-1"), wc(0, "aerial", "")

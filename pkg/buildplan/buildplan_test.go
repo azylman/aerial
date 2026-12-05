@@ -24,7 +24,7 @@ const fullChunkJSON = `{"id":"c1","build_id":"build-1","chunk_index":2,"mode":"p
 	`"acceptance_criteria":["green"],"status":"merged","active_step":"running tests","pr_number":42,"stall_nudges":1,"depends_on":["c0"],` +
 	`"ci_fail_count":3,"ci_checks":{"test":"success"},"head_sha":"h1","remediated_sha":"r1","merge_sha":"m1",` +
 	`"rollout_state":{"expected_jobs":["eri"],"started_jobs":["eri"],"deployed_jobs":["eri"],` +
-	`"job_states":{"eri":"deployed"},"kustomization_statuses":{"core":"ready"}},"banner":"b",` +
+	`"job_states":{"eri":"deployed"}},"banner":"b",` +
 	`"started_at":"2026-11-21T10:00:00Z",` +
 	`"completed_at":"2026-11-21T11:30:00Z","created_at":"2026-11-21T10:00:00Z","updated_at":"2026-11-21T11:30:00Z"}`
 
@@ -60,7 +60,7 @@ func TestVanadisChunkJSON(t *testing.T) {
 				HeadSHA: "h1", RemediatedSHA: "r1", MergeSHA: "m1",
 				RolloutState: &prwire.PRRolloutState{
 					ExpectedJobs: []string{"eri"}, StartedJobs: []string{"eri"}, DeployedJobs: []string{"eri"},
-					JobStates: map[string]string{"eri": "deployed"}, KustomizationStatuses: map[string]string{"core": "ready"},
+					JobStates: map[string]string{"eri": "deployed"},
 				},
 				Banner:    "b",
 				StartedAt: jsonCreatedAt, CompletedAt: jsonUpdatedAt, CreatedAt: jsonCreatedAt, UpdatedAt: jsonUpdatedAt,
