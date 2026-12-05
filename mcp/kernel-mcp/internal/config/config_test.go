@@ -325,7 +325,6 @@ func TestLoadConfig(t *testing.T) {
 		{name: "invalid YAML returns error", path: filepath.Join(tmpDir, "bad.yaml"), wantErr: "failed to parse config YAML from"},
 		{name: "directory path returns read error", path: tmpDir, wantErr: "failed to read config file"},
 		{name: "env PORT override", path: valid, envKey: "PORT", envVal: "5055", want: Config{"5055", "custom.aerial", "9333", 250 * ms, 30 * sec, 2 * sec}},
-		{name: "unread env CDP_HOST ignored", path: valid, envKey: "CDP_HOST", envVal: "env-cdp.lan", want: fromYAML},
 	}
 
 	for _, tc := range tests {

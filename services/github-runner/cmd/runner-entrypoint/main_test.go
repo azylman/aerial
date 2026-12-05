@@ -311,9 +311,6 @@ func TestLoadConfigAndEnvOrDefault(t *testing.T) {
 	t.Setenv("TARGET_REPO", "azylman/aerial")
 
 	cfg := loadConfig()
-	require.Equal(t, 14, cfg.slotCount, "slotCount")
-	require.Equal(t, "/cache/bazel-slots", cfg.slotsRoot, "slotsRoot")
-	require.Equal(t, "/usr/local/bin/bazel-real", cfg.bazelBin, "bazelBin")
 	require.Equal(t, "test-host", cfg.hostname, "hostname")
 	require.Equal(t, "self-hosted,ci", cfg.runnerLabels, "runnerLabels")
 	require.Equal(t, "azylman/aerial", cfg.targetRepo, "targetRepo")

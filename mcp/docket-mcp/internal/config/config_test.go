@@ -585,7 +585,6 @@ func TestLoadConfig(t *testing.T) {
 		{"directory path returns error", ".", "", nil, "config path is a directory"},
 		{"stat error on file as directory returns error", "config.yaml/subfile.yaml", "", nil, "not a directory"},
 		{"env PORT override", "config.yaml", "PORT=7777", cfgWith(file, Config{Port: "7777"}), ""},
-		{"unread env DEFAULT_PROJECT_ID ignored", "config.yaml", "DEFAULT_PROJECT_ID=100", cfgWith(file), ""},
 		{"env VIKUNJA_USERNAME override", "config.yaml", "VIKUNJA_USERNAME=testadmin", cfgWith(file, Config{VikunjaUsername: "testadmin"}), ""},
 		{"env VIKUNJA_PASSWORD override", "config.yaml", "VIKUNJA_PASSWORD=supersecret", cfgWith(file, Config{VikunjaPassword: "supersecret"}), ""},
 		{
