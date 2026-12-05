@@ -73,7 +73,7 @@ func TestLoadConfigFile(t *testing.T) {
 	}{
 		{"valid config", validPath, "postgres://user:pass@host:5432/db", "", "", false, "4005", "America/Chicago", "postgres://user:pass@host:5432/db", 0, false},
 		{"valid config with extra_event_sources", extraPath, "postgres://user:pass@host:5432/db", "", "", false, "4005", "America/Chicago", "postgres://user:pass@host:5432/db", 1, false},
-		{"empty dbURL falls back to decomposed POSTGRES_PASSWORD", validPath, "", "secretpass", "", false, "4005", "America/Chicago", "postgres://aerial:secretpass@postgres:5432/aerial?sslmode=disable", 0, false},
+		{"empty dbURL ignores decomposed POSTGRES_PASSWORD", validPath, "", "secretpass", "", true, "", "", "", 0, false},
 		{"valid K8S_AUTH_ENABLED true overrides yaml", validPath, "postgres://user:pass@host:5432/db", "", "true", false, "4005", "America/Chicago", "postgres://user:pass@host:5432/db", 0, true},
 		{"invalid K8S_AUTH_ENABLED returns error", validPath, "postgres://user:pass@host:5432/db", "", "not-a-bool", true, "", "", "", 0, false},
 		{"missing file", filepath.Join(tmpDir, "missing.yaml"), "postgres://localhost/db", "", "", true, "", "", "", 0, false},
@@ -122,7 +122,7 @@ func writeTestConfigs(t *testing.T, tmpDir string) (pathWithBoth, pathWithoutEri
 		{pathWithBoth, "port: '4005'\ntimezone: 'UTC'\neri_url: 'http://yaml.eri:8088/'\nvanadis_url: 'http://yaml.vanadis:4025/'\n"},
 		{pathWithoutEri, "port: '4005'\ntimezone: 'UTC'\nvanadis_url: 'http://yaml.vanadis:8080'\n"},
 		{pathWithoutVanadis, "port: '4005'\ntimezone: 'UTC'\neri_url: 'http://yaml.eri:8080'\n"},
-		{pathWithRestate, "port: '4005'\ntimezone: 'UTC'\neri_url: 'http://yaml.eri:8088/'\nvanadis_url: 'http://yaml.vanadis:4025/'\nrestate_url: 'http://yaml.restate:8080/'\nagent_name: 'agent-alpha'\n"},
+		{pathWithRestate, "port: '4005'\ntimezone: 'UTC'\neri_url: 'http://yaml.eri:8088/'\nvanadis_url: 'http://yaml.vanadis:4025/'\nrestate_ingress_url: 'http://yaml.restate:8080/'\nrestate_advertise_url: 'http://yaml.haro:9080/'\nagent_name: 'agent-alpha'\n"},
 	} {
 		require.NoError(t, os.WriteFile(f.path, []byte(f.content), 0o644), "write %s", f.path)
 	}
@@ -182,18 +182,18 @@ func TestLoadConfig_URLResolution(t *testing.T) {
 			wantAgentName:    "aerial",
 		},
 		{
-			name:             "restate url and agent name loaded from yaml",
+			name:             "restate urls and agent name loaded from yaml",
 			path:             pathWithRestate,
 			wantEriURL:       "http://yaml.eri:8088",
 			wantVanadisURL:   "http://yaml.vanadis:4025",
 			wantRestateURL:   "http://yaml.restate:8080",
 			wantRestatePort:  "9080",
 			wantRestateAdmin: "http://restate.aerial:9070",
-			wantRestateAdv:   "http://haro.default.svc.cluster.local:9080",
+			wantRestateAdv:   "http://yaml.haro:9080",
 			wantAgentName:    "agent-alpha",
 		},
 		{
-			name: "env restate url and agent name take precedence over yaml",
+			name: "env restate urls override yaml; advertise and agent name env ignored",
 			path: pathWithRestate,
 			env: map[string]string{
 				"RESTATE_INGRESS_URL":   "http://env.restate:8080/",
@@ -207,8 +207,8 @@ func TestLoadConfig_URLResolution(t *testing.T) {
 			wantRestateURL:   "http://env.restate:8080",
 			wantRestatePort:  "9099",
 			wantRestateAdmin: "http://admin.restate:9070",
-			wantRestateAdv:   "http://adv.restate:9080",
-			wantAgentName:    "agent-beta",
+			wantRestateAdv:   "http://yaml.haro:9080",
+			wantAgentName:    "agent-alpha",
 		},
 		{
 			name:    "missing eri url returns error",
@@ -248,7 +248,7 @@ func TestLoadConfig_URLResolution(t *testing.T) {
 			if !tc.wantErr {
 				assert.Equal(t, tc.wantEriURL, cfg.EriURL, "cfg.EriURL")
 				assert.Equal(t, tc.wantVanadisURL, cfg.VanadisURL, "cfg.VanadisURL")
-				assert.Equal(t, tc.wantRestateURL, cfg.RestateURL, "cfg.RestateURL")
+				assert.Equal(t, tc.wantRestateURL, cfg.RestateIngressURL, "cfg.RestateIngressURL")
 				assert.Equal(t, tc.wantRestatePort, cfg.RestatePort, "cfg.RestatePort")
 				assert.Equal(t, tc.wantRestateAdmin, cfg.RestateAdminURL, "cfg.RestateAdminURL")
 				assert.Equal(t, tc.wantRestateAdv, cfg.RestateAdvertiseURL, "cfg.RestateAdvertiseURL")

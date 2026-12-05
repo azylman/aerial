@@ -42,7 +42,6 @@ type Config struct {
 	GeminiFallbackModel   string
 	GeminiVoiceName       string
 	BrainURL              string
-	EriURL                string
 	GoogleMCPURL          string
 	CovenURL              string
 	WhisperURL            string
@@ -139,7 +138,7 @@ func parseFromNumber(raw string) (string, error) {
 	}
 	normFrom, err := NormalizeE164(trimmed)
 	if err != nil {
-		return "", oops.In(errDomain).Wrapf(err, "config: invalid TWILIO_FROM_NUMBER")
+		return "", oops.In(errDomain).Wrapf(err, "config: invalid twilio_from_number")
 	}
 	return normFrom, nil
 }
@@ -247,10 +246,7 @@ func resolveRestateConfig(ycfg ProsperaYAMLConfig, getenv func(string) string) (
 		adminURL = "http://restate.aerial:9070"
 	}
 
-	advertiseURL = strings.TrimRight(strings.TrimSpace(getenv("RESTATE_ADVERTISE_URL")), "/")
-	if advertiseURL == "" {
-		advertiseURL = strings.TrimRight(strings.TrimSpace(ycfg.RestateAdvertiseURL), "/")
-	}
+	advertiseURL = strings.TrimRight(strings.TrimSpace(ycfg.RestateAdvertiseURL), "/")
 	if advertiseURL == "" {
 		advertiseURL = "http://prospera.default.svc.cluster.local:9080"
 	}
@@ -279,9 +275,6 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 	}
 
 	eriURL := strings.TrimSpace(ycfg.EriURL)
-	if eriURL == "" {
-		eriURL = strings.TrimSpace(getenv("ERI_URL"))
-	}
 
 	geminiKey := strings.TrimSpace(getenv("GEMINI_HARNESS_API_KEY"))
 
@@ -299,18 +292,9 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 		return nil, oops.In(errDomain).Errorf("config: DATABASE_URL is required")
 	}
 
-	rawFrom := strings.TrimSpace(getenv("TWILIO_FROM_NUMBER"))
-	if rawFrom == "" {
-		rawFrom = strings.TrimSpace(ycfg.TwilioFromNumber)
-	}
-	fromNum, err := parseFromNumber(rawFrom)
+	fromNum, err := parseFromNumber(ycfg.TwilioFromNumber)
 	if err != nil {
 		return nil, err
-	}
-
-	twilioAccountSID := strings.TrimSpace(getenv("TWILIO_ACCOUNT_SID"))
-	if twilioAccountSID == "" {
-		twilioAccountSID = strings.TrimSpace(ycfg.TwilioAccountSID)
 	}
 
 	allowList, err := parseAllowFrom(getenv("ALLOW_FROM"))
@@ -334,7 +318,7 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 		Port:                  strings.TrimSpace(ycfg.Port),
 		NATSURL:               natsURL,
 		DatabaseURL:           dbURL,
-		TwilioAccountSID:      twilioAccountSID,
+		TwilioAccountSID:      strings.TrimSpace(ycfg.TwilioAccountSID),
 		TwilioAuthToken:       strings.TrimSpace(getenv("TWILIO_AUTH_TOKEN")),
 		TwilioFromNumber:      fromNum,
 		PublicWebhookBaseURL:  publicWebhookBaseURL,
@@ -343,7 +327,6 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 		GeminiFallbackModel:   strings.TrimSpace(ycfg.GeminiFallbackModel),
 		GeminiVoiceName:       strings.TrimSpace(ycfg.GeminiVoiceName),
 		BrainURL:              eriURL,
-		EriURL:                eriURL,
 		GoogleMCPURL:          strings.TrimSpace(ycfg.GoogleMCPURL),
 		CovenURL:              strings.TrimSpace(ycfg.CovenURL),
 		WhisperURL:            strings.TrimSpace(ycfg.WhisperURL),

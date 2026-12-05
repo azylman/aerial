@@ -140,6 +140,8 @@ max_concurrent_calls: 2
 		"twilio": validYAML + `twilio_account_sid: "AC_from_yaml"
 twilio_from_number: "(510) 555-0999"
 `,
+		"bad_twilio": validYAML + `twilio_from_number: "not-a-number"
+`,
 		"nats": validYAML + `nats_url: "nats://nats.aerial:4222"
 `,
 		"restate": validYAML + `restate_port: "9081"
@@ -166,24 +168,19 @@ func loadConfigValidBaseCases(paths map[string]string) []loadConfigFileValidCase
 			env: map[string]string{
 				"DATABASE_URL":           "postgres://user:pass@localhost:5432/testdb",
 				"GEMINI_HARNESS_API_KEY": "key-123",
-				"TWILIO_ACCOUNT_SID":     "AC123",
 				"TWILIO_AUTH_TOKEN":      "tok-123",
-				"TWILIO_FROM_NUMBER":     "(510) 555-0100",
 				"ALLOW_FROM":             "+15105550101, +15105550102",
 			},
 			want: Config{
 				Port:                  "4019",
 				DatabaseURL:           "postgres://user:pass@localhost:5432/testdb",
-				TwilioAccountSID:      "AC123",
 				TwilioAuthToken:       "tok-123",
-				TwilioFromNumber:      "+15105550100",
 				PublicWebhookBaseURL:  "https://webhooks.example.com",
 				GeminiAPIKey:          "key-123",
 				GeminiLiveModel:       "gemini-3.8-live",
 				GeminiFallbackModel:   "gemini-3.1-flash-live-preview",
 				GeminiVoiceName:       "Kore",
 				BrainURL:              "http://eri.aerial",
-				EriURL:                "http://eri.aerial",
 				GoogleMCPURL:          "http://google-mcp.aerial/mcp",
 				CovenURL:              "http://coven.aerial",
 				WhisperURL:            "http://voice.aerial",
@@ -231,7 +228,6 @@ func loadConfigValidBaseCases(paths map[string]string) []loadConfigFileValidCase
 			want: Config{
 				Port:     "4019",
 				BrainURL: "http://eri-prospera.aerial",
-				EriURL:   "http://eri-prospera.aerial",
 			},
 		},
 		{
@@ -243,19 +239,6 @@ func loadConfigValidBaseCases(paths map[string]string) []loadConfigFileValidCase
 			want: Config{
 				Port:        "4019",
 				DatabaseURL: "postgres://aerial:secretpassword@postgres:5432/aerial?sslmode=disable",
-			},
-		},
-		{
-			name: "ERI_URL env fallback when absent from yaml",
-			path: paths["missing_brain"],
-			env: map[string]string{
-				"DATABASE_URL": "postgres://user:pass@localhost:5432/testdb",
-				"ERI_URL":      "http://env-eri.aerial:8088",
-			},
-			want: Config{
-				Port:     "4019",
-				BrainURL: "http://env-eri.aerial:8088",
-				EriURL:   "http://env-eri.aerial:8088",
 			},
 		},
 		{
@@ -306,7 +289,7 @@ func loadConfigValidOverrideCases(paths map[string]string) []loadConfigFileValid
 			},
 		},
 		{
-			name: "twilio fields in env override yaml",
+			name: "twilio fields in env are ignored",
 			path: paths["twilio"],
 			env: map[string]string{
 				"DATABASE_URL":       "postgres://user:pass@localhost:5432/testdb",
@@ -315,8 +298,8 @@ func loadConfigValidOverrideCases(paths map[string]string) []loadConfigFileValid
 			},
 			want: Config{
 				Port:             "4019",
-				TwilioAccountSID: "AC_override_env",
-				TwilioFromNumber: "+15105550111",
+				TwilioAccountSID: "AC_from_yaml",
+				TwilioFromNumber: "+15105550999",
 			},
 		},
 		{
@@ -357,7 +340,7 @@ func loadConfigValidOverrideCases(paths map[string]string) []loadConfigFileValid
 			},
 		},
 		{
-			name: "restate settings in env override yaml",
+			name: "restate settings in env override yaml except advertise url",
 			path: paths["restate"],
 			env: map[string]string{
 				"DATABASE_URL":          "postgres://user:pass@localhost:5432/testdb",
@@ -371,7 +354,7 @@ func loadConfigValidOverrideCases(paths map[string]string) []loadConfigFileValid
 				RestatePort:         "9082",
 				RestateIngressURL:   "http://restate-env.aerial:8080",
 				RestateAdminURL:     "http://restate-env.aerial:9070",
-				RestateAdvertiseURL: "http://prospera-env:9080",
+				RestateAdvertiseURL: "http://prospera-custom:9080",
 			},
 		},
 	}
@@ -411,6 +394,7 @@ func TestLoadConfigFile_Errors(t *testing.T) {
 		{
 			name:    "missing brain url error",
 			path:    paths["missing_brain"],
+			env:     map[string]string{"DATABASE_URL": "postgres://localhost/test", "ERI_URL": "http://env-eri.aerial:8088"},
 			wantErr: true,
 		},
 		{
@@ -476,10 +460,9 @@ func TestLoadConfigFile_Errors(t *testing.T) {
 		},
 		{
 			name: "invalid twilio from number error",
-			path: paths["valid"],
+			path: paths["bad_twilio"],
 			env: map[string]string{
-				"DATABASE_URL":       "postgres://localhost/test",
-				"TWILIO_FROM_NUMBER": "not-a-number",
+				"DATABASE_URL": "postgres://localhost/test",
 			},
 			wantErr: true,
 		},
@@ -569,7 +552,6 @@ func assertLoadedConfig(t *testing.T, want Config, cfg *Config) {
 	}
 	if want.BrainURL != "" {
 		assert.Equal(t, want.BrainURL, cfg.BrainURL, "cfg.BrainURL")
-		assert.Equal(t, want.BrainURL, cfg.EriURL, "cfg.EriURL")
 	}
 	if want.CallbackWindowMinutes != 0 {
 		assert.Equal(t, want.CallbackWindowMinutes, cfg.CallbackWindowMinutes, "cfg.CallbackWindowMinutes")

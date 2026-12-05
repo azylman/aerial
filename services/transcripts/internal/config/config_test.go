@@ -74,16 +74,16 @@ func TestLoadConfigFile(t *testing.T) {
 	}{
 		{
 			name: "full config", file: "full.yaml", dbArg: argDB,
-			yaml: "port: '4017'\nstack: 'aerial'\nnats_url: 'nats://nats:4222'\n",
-			want: configView{Port: "4017", Stack: "aerial", DB: argDB, NATS: "nats://nats:4222", Batch: 10, MaxSteps: 50},
+			yaml: "port: '4030'\nstack: 'aerial'\nnats_url: 'nats://nats:4222'\n",
+			want: configView{Port: "4030", Stack: "aerial", DB: argDB, NATS: "nats://nats:4222", Batch: 10, MaxSteps: 50},
 		},
 		{
-			name: "defaults fill port", file: "minimal.yaml", yaml: "stack: 'agent-alpha'\n", dbArg: argDB,
-			want: configView{Port: "4017", Stack: "agent-alpha", DB: argDB, Batch: 10, MaxSteps: 50},
+			name: "missing port fails", file: "minimal.yaml", yaml: "stack: 'agent-alpha'\n", dbArg: argDB,
+			wantErr: "config: port is required in ",
 		},
 		{
-			name: "default stack when omitted", file: "nostack.yaml", yaml: "port: '4017'\ndatabase_url: 'postgres://x'\n",
-			want: configView{Port: "4017", Stack: "aerial", DB: "postgres://x", Batch: 10, MaxSteps: 50},
+			name: "default stack when omitted", file: "nostack.yaml", yaml: "port: '4030'\ndatabase_url: 'postgres://x'\n",
+			want: configView{Port: "4030", Stack: "aerial", DB: "postgres://x", Batch: 10, MaxSteps: 50},
 		},
 		{
 			name: "deployed format with ollama", file: "deployed.yaml", dbArg: argDB,
@@ -94,53 +94,45 @@ func TestLoadConfigFile(t *testing.T) {
 			},
 		},
 		{
-			name: "embedder format wins over ollama", file: "embedder.yaml", dbArg: argDB,
-			yaml: "port: '4030'\nembedder:\n  base_url: 'http://embedder.example.com'\n  model: 'bge-custom'\nollama:\n  base_url: 'http://senses.example.com'\n",
-			want: configView{
-				Port: "4030", Stack: "aerial", DB: argDB, Batch: 10, MaxSteps: 50,
-				SensesURL: "http://embedder.example.com", SensesModel: "bge-custom",
-			},
+			name: "yaml database url used when arg and env empty", file: "db.yaml", yaml: "port: '4030'\ndatabase_url: 'postgres://yaml:pass@host:5432/db'\n",
+			want: configView{Port: "4030", Stack: "aerial", DB: "postgres://yaml:pass@host:5432/db", Batch: 10, MaxSteps: 50},
 		},
 		{
-			name: "yaml database url used when arg and env empty", file: "db.yaml", yaml: "database_url: 'postgres://yaml:pass@host:5432/db'\n",
-			want: configView{Port: "4017", Stack: "aerial", DB: "postgres://yaml:pass@host:5432/db", Batch: 10, MaxSteps: 50},
-		},
-		{
-			name: "env database url wins over yaml", file: "envdb.yaml", yaml: "database_url: 'postgres://yaml'\n",
+			name: "env database url is ignored without arg", file: "envdb.yaml", yaml: "port: '4030'\ndatabase_url: 'postgres://yaml'\n",
 			env:  map[string]string{"DATABASE_URL": "postgres://env:pass@host:5432/db"},
-			want: configView{Port: "4017", Stack: "aerial", DB: "postgres://env:pass@host:5432/db", Batch: 10, MaxSteps: 50},
+			want: configView{Port: "4030", Stack: "aerial", DB: "postgres://yaml", Batch: 10, MaxSteps: 50},
 		},
 		{
-			name: "arg database url and env nats win", file: "env.yaml", yaml: "database_url: 'postgres://yaml'\nnats_url: 'nats://yaml:4222'\n",
+			name: "arg database url and env nats win", file: "env.yaml", yaml: "port: '4030'\ndatabase_url: 'postgres://yaml'\nnats_url: 'nats://yaml:4222'\n",
 			dbArg: argDB, env: map[string]string{"DATABASE_URL": "postgres://env", "NATS_URL": "nats://env:4222"},
-			want: configView{Port: "4017", Stack: "aerial", DB: argDB, NATS: "nats://env:4222", Batch: 10, MaxSteps: 50},
+			want: configView{Port: "4030", Stack: "aerial", DB: argDB, NATS: "nats://env:4222", Batch: 10, MaxSteps: 50},
 		},
 		{
 			name: "summarizer keeps explicit bounds and urls", file: "sum.yaml", dbArg: argDB,
-			yaml: "summarizer:\n  enabled: true\n  batch_limit: 3\n  max_steps: 7\n  eri_llm_url: 'http://eri:8080/llm'\n  senses_url: 'http://senses:8880'\n",
+			yaml: "port: '4030'\nsummarizer:\n  enabled: true\n  batch_limit: 3\n  max_steps: 7\n  eri_llm_url: 'http://eri:8080/llm'\n  senses_url: 'http://senses:8880'\n",
 			want: configView{
-				Port: "4017", Stack: "aerial", DB: argDB, Summarize: true, Batch: 3, MaxSteps: 7,
+				Port: "4030", Stack: "aerial", DB: argDB, Summarize: true, Batch: 3, MaxSteps: 7,
 				EriLLM: "http://eri:8080/llm", SensesURL: "http://senses:8880",
 			},
 		},
 		{
-			name: "summarizer zero limits fill defaults", file: "sumzero.yaml", dbArg: argDB, yaml: "summarizer:\n  enabled: true\n",
-			want: configView{Port: "4017", Stack: "aerial", DB: argDB, Summarize: true, Batch: 10, MaxSteps: 50},
+			name: "summarizer zero limits fill defaults", file: "sumzero.yaml", dbArg: argDB, yaml: "port: '4030'\nsummarizer:\n  enabled: true\n",
+			want: configView{Port: "4030", Stack: "aerial", DB: argDB, Summarize: true, Batch: 10, MaxSteps: 50},
 		},
 		{
-			name: "auth enabled in yaml", file: "auth.yaml", dbArg: argDB, yaml: "auth:\n  enabled: true\n",
-			want: configView{Port: "4017", Stack: "aerial", DB: argDB, Auth: true, Batch: 10, MaxSteps: 50},
+			name: "auth enabled in yaml", file: "auth.yaml", dbArg: argDB, yaml: "port: '4030'\nauth:\n  enabled: true\n",
+			want: configView{Port: "4030", Stack: "aerial", DB: argDB, Auth: true, Batch: 10, MaxSteps: 50},
 		},
 		{
-			name: "auth enabled via env override", file: "authenv.yaml", dbArg: argDB, yaml: "stack: 'aerial'\n",
+			name: "auth enabled via env override", file: "authenv.yaml", dbArg: argDB, yaml: "port: '4030'\nstack: 'aerial'\n",
 			env:  map[string]string{"K8S_AUTH_ENABLED": "true"},
-			want: configView{Port: "4017", Stack: "aerial", DB: argDB, Auth: true, Batch: 10, MaxSteps: 50},
+			want: configView{Port: "4030", Stack: "aerial", DB: argDB, Auth: true, Batch: 10, MaxSteps: 50},
 		},
 		{
-			name: "invalid auth env fails", file: "authbad.yaml", dbArg: argDB, yaml: "stack: 'aerial'\n",
+			name: "invalid auth env fails", file: "authbad.yaml", dbArg: argDB, yaml: "port: '4030'\nstack: 'aerial'\n",
 			env: map[string]string{"K8S_AUTH_ENABLED": "maybe"}, wantErr: `invalid K8S_AUTH_ENABLED "maybe"`,
 		},
-		{name: "no database url anywhere fails", file: "nodb.yaml", yaml: "stack: 'aerial'\n", wantErr: "database connection string is required"},
+		{name: "no database url anywhere fails", file: "nodb.yaml", yaml: "port: '4030'\nstack: 'aerial'\n", wantErr: "database connection string is required"},
 		{name: "missing file", file: "missing.yaml", dbArg: argDB, wantErr: "failed to read"},
 		{name: "malformed yaml", file: "malformed.yaml", yaml: "port: [unclosed", dbArg: argDB, wantErr: "failed to parse YAML"},
 		{name: "empty path", dbArg: argDB, wantErr: "path cannot be empty"},
@@ -174,10 +166,10 @@ func TestLoadConfig(t *testing.T) {
 	ClearConfigEnv(t)
 	t.Setenv("DATABASE_URL", "postgres://env:pass@host:5432/db")
 	tmp := filepath.Join(t.TempDir(), "transcripts.yaml")
-	require.NoError(t, os.WriteFile(tmp, []byte("port: '4017'\n"), 0o644), "write fixture")
+	require.NoError(t, os.WriteFile(tmp, []byte("port: '4030'\n"), 0o644), "write fixture")
 	cfg, err := LoadConfig(tmp)
 	require.NoError(t, err, "LoadConfig()")
-	require.Equal(t, "4017", cfg.Port, "LoadConfig() cfg = %+v", cfg)
+	require.Equal(t, "4030", cfg.Port, "LoadConfig() cfg = %+v", cfg)
 	require.Equal(t, "postgres://env:pass@host:5432/db", cfg.DatabaseURL, "LoadConfig() cfg = %+v", cfg)
 }
 
