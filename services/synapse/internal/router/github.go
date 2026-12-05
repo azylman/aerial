@@ -375,13 +375,6 @@ func (s *RouterServer) handleGitHubWebhook(w http.ResponseWriter, r *http.Reques
 		httpkit.WriteJSON(w, http.StatusUnauthorized, map[string]string{fieldError: "invalid github webhook signature"})
 		return
 	}
-	if s.bus == nil {
-		metrics.RecordGitHubIngress(event, metrics.GitHubIngressBusUnavailable)
-		slog.ErrorContext(r.Context(), "[synapse] [github] event bus not initialized",
-			"event", event, "delivery", delivery, "outcome", metrics.GitHubIngressBusUnavailable)
-		httpkit.WriteJSON(w, http.StatusInternalServerError, map[string]string{fieldError: "event bus not initialized"})
-		return
-	}
 	if err := s.publishJetStreamJob(r.Context(), GitHubWebhookArgs{Event: event, Delivery: delivery, Body: body}); err != nil {
 		metrics.RecordGitHubIngress(event, metrics.GitHubIngressPublishFailed)
 		slog.ErrorContext(r.Context(), "[synapse] [github] failed to publish job to jetstream",
@@ -451,9 +444,6 @@ func (s *RouterServer) isForeignBotEvent(meta AerialPRMetadata) bool {
 }
 
 func (s *RouterServer) ProcessGitHubEvent(ctx context.Context, event, delivery string, body []byte) (res *ResolvedGitHubEvent, err error) {
-	if s.onProcessed != nil {
-		defer s.onProcessed(event, delivery)
-	}
 	res = &ResolvedGitHubEvent{Event: event, Delivery: delivery}
 	// Triggers are only evaluated after successful processing to prevent destructive trigger claiming during transient errors/JetStream retries.
 	defer func() {

@@ -27,23 +27,15 @@ import (
 )
 
 type testIngressServer struct {
-	cfg                   *config.Config
-	bus                   pubsub.Bus
-	publishErr            error
-	publishedJobs         []any
-	ingressErr            error
-	processedIngress      []model.DiscordIngressArgs
-	interactionErr        error
-	processedInteractions []model.DiscordInteractionArgs
-	latencyFn             func() time.Duration
+	cfg           *config.Config
+	bus           pubsub.Bus
+	publishErr    error
+	publishedJobs []any
+	latencyFn     func() time.Duration
 }
 
 func (s *testIngressServer) Config() *config.Config {
 	return s.cfg
-}
-
-func (s *testIngressServer) EventBus() pubsub.Bus {
-	return s.bus
 }
 
 func (s *testIngressServer) PublishJob(ctx context.Context, args any) error {
@@ -57,14 +49,26 @@ func (s *testIngressServer) PublishJob(ctx context.Context, args any) error {
 	return nil
 }
 
-func (s *testIngressServer) ProcessDiscordIngress(ctx context.Context, args model.DiscordIngressArgs) error {
-	s.processedIngress = append(s.processedIngress, args)
-	return s.ingressErr
+// ingressJobs returns the published Discord message jobs in publish order.
+func (s *testIngressServer) ingressJobs() []model.DiscordIngressArgs {
+	var out []model.DiscordIngressArgs
+	for _, job := range s.publishedJobs {
+		if args, ok := job.(model.DiscordIngressArgs); ok {
+			out = append(out, args)
+		}
+	}
+	return out
 }
 
-func (s *testIngressServer) ProcessDiscordInteraction(ctx context.Context, args model.DiscordInteractionArgs) error {
-	s.processedInteractions = append(s.processedInteractions, args)
-	return s.interactionErr
+// interactionJobs returns the published Discord interaction jobs in publish order.
+func (s *testIngressServer) interactionJobs() []model.DiscordInteractionArgs {
+	var out []model.DiscordInteractionArgs
+	for _, job := range s.publishedJobs {
+		if args, ok := job.(model.DiscordInteractionArgs); ok {
+			out = append(out, args)
+		}
+	}
+	return out
 }
 
 func (s *testIngressServer) SetGatewayLatencyFn(fn func() time.Duration) {
@@ -221,12 +225,11 @@ type gatewayMessageCreateCase struct {
 	msgGuildID      string
 	hasBus          bool
 	busErr          bool
-	directErr       bool
 	hasRolesInState bool
 	mentionRoles    []string
 	refRoles        []string
 	wantEnqueued    int
-	wantProcessed   int
+	wantPublished   int
 }
 
 func buildGatewayMessage(tc gatewayMessageCreateCase) *discordgo.MessageCreate {
@@ -263,9 +266,6 @@ func runGatewayMessageCreateCase(ctx context.Context, t *testing.T, tc gatewayMe
 
 	if !tc.nilServer {
 		testSrv = &testIngressServer{}
-		if tc.directErr {
-			testSrv.ingressErr = errors.New("dispatch direct error")
-		}
 		if tc.hasBus {
 			bus = &testEventBus{}
 			if tc.busErr {
@@ -300,7 +300,7 @@ func runGatewayMessageCreateCase(ctx context.Context, t *testing.T, tc gatewayMe
 			assertRootTraceparent(ctx, t, tp)
 		}
 	} else if !tc.nilServer {
-		assert.Len(t, testSrv.processedIngress, tc.wantProcessed, "processedIngress")
+		assert.Len(t, testSrv.ingressJobs(), tc.wantPublished, "ingressJobs")
 	}
 }
 
@@ -314,15 +314,14 @@ func TestHandleGatewayMessageCreate(t *testing.T) {
 		{name: "nil author ignored", nilAuthor: true},
 		{name: "author is bot self ignored", botUserID: "bot-id-123", authorID: "bot-id-123"},
 		{
-			name: "direct dispatch fallback when bus is nil", botUserID: "bot-id-123", authorID: "user-456", msgGuildID: "guild-1",
-			mentionRoles: []string{"role-a"}, wantProcessed: 1,
+			name: "publishes message job", botUserID: "bot-id-123", authorID: "user-456", msgGuildID: "guild-1",
+			mentionRoles: []string{"role-a"}, wantPublished: 1,
 		},
 		{name: "bus enqueue when bus is configured", botUserID: "bot-id-123", authorID: "user-456", hasBus: true, wantEnqueued: 1},
 		{name: "bus insert error handled cleanly", botUserID: "bot-id-123", authorID: "user-456", hasBus: true, busErr: true},
-		{name: "direct dispatch error handled cleanly", botUserID: "bot-id-123", authorID: "user-456", directErr: true, wantProcessed: 1},
 		{
 			name: "mention roles and referenced roles resolved via session state", botUserID: "bot-id-123", authorID: "user-456", msgGuildID: "guild-1",
-			mentionRoles: []string{"role-a"}, refRoles: []string{"role-b"}, hasRolesInState: true, wantProcessed: 1,
+			mentionRoles: []string{"role-a"}, refRoles: []string{"role-b"}, hasRolesInState: true, wantPublished: 1,
 		},
 	}
 
@@ -341,9 +340,8 @@ type gatewayInteractionCreateCase struct {
 	interactionType discordgo.InteractionType
 	hasBus          bool
 	busErr          bool
-	directErr       bool
 	wantEnqueued    int
-	wantProcessed   int
+	wantPublished   int
 }
 
 func runGatewayInteractionCreateCase(ctx context.Context, t *testing.T, tc gatewayInteractionCreateCase) {
@@ -354,9 +352,6 @@ func runGatewayInteractionCreateCase(ctx context.Context, t *testing.T, tc gatew
 
 	if !tc.nilServer {
 		testSrv = &testIngressServer{}
-		if tc.directErr {
-			testSrv.interactionErr = errors.New("dispatch direct error")
-		}
 		if tc.hasBus {
 			bus = &testEventBus{}
 			if tc.busErr {
@@ -385,7 +380,7 @@ func runGatewayInteractionCreateCase(ctx context.Context, t *testing.T, tc gatew
 			assertRootTraceparent(ctx, t, tp)
 		}
 	} else if !tc.nilServer {
-		assert.Len(t, testSrv.processedInteractions, tc.wantProcessed, "processedInteractions")
+		assert.Len(t, testSrv.interactionJobs(), tc.wantPublished, "interactionJobs")
 	}
 }
 
@@ -398,10 +393,9 @@ func TestHandleGatewayInteractionCreate(t *testing.T) {
 		{name: "nil server ignored", nilServer: true},
 		{name: "nil interaction ignored", nilInteraction: true},
 		{name: "non-command interaction ignored", interactionType: discordgo.InteractionMessageComponent},
-		{name: "direct dispatch fallback when bus is nil", interactionType: command, wantProcessed: 1},
+		{name: "publishes interaction job", interactionType: command, wantPublished: 1},
 		{name: "bus enqueue when bus is configured", interactionType: command, hasBus: true, wantEnqueued: 1},
 		{name: "bus insert error handled cleanly", interactionType: command, hasBus: true, busErr: true},
-		{name: "direct dispatch error handled cleanly", interactionType: command, directErr: true, wantProcessed: 1},
 	}
 
 	for _, tc := range tests {
