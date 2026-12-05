@@ -304,7 +304,7 @@ kubectl get externalsecrets -A`,
         {
           categoryId: 'security',
           pageId: 'github-push-proxy',
-          label: 'Loopback GitHub Egress & Git Push Proxy',
+          label: 'GitHub Egress & Git Push Proxy',
           relation: 'explanation',
         },
         {
