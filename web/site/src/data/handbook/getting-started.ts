@@ -360,6 +360,25 @@ kubectl get externalsecrets -A`,
           ],
         },
         {
+          id: 'synapse-bots-config',
+          title: 'Synapse Discord Bot Configuration',
+          lead: 'Define every Discord bot under a `bots:` block in `services/synapse/synapse.yaml`.',
+          paragraphs: [
+            'The `synapse` Discord gateway reads `services/synapse/synapse.yaml` from your private configuration repository. The file must set `restate_url` and list at least one bot under `bots:`.',
+            'A missing or empty `bots:` block stops `synapse` at startup with the error `synapse.yaml must define at least one bot under bots:`.',
+            'The `aerial` bot reads its token from `DISCORD_TOKEN`, which the base manifest fills from `DISCORD_BOT_TOKEN`. Any other bot reads `DISCORD_TOKEN_<AGENT>` unless you set `token_env`.',
+          ],
+          codeSnippets: [
+            {
+              language: 'yaml',
+              caption: 'Minimal aerial-config/services/synapse/synapse.yaml',
+              code: `restate_url: http://restate.aerial:8080
+bots:
+  aerial: {}`,
+            },
+          ],
+        },
+        {
           id: 'complete-config-reference',
           title: 'Complete config.yaml Reference',
           lead: 'Copy this baseline `config.yaml` into your private configuration repository and replace placeholder IDs.',
