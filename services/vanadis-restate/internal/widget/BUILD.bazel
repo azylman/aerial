@@ -29,7 +29,6 @@ go_test(
     name = "widget_test",
     srcs = [
         "discord_sender_components_test.go",
-        "discord_sender_recovery_test.go",
         "discord_sender_redirect_test.go",
         "discord_sender_test.go",
         "widget_batched_test.go",

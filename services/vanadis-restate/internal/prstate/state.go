@@ -83,6 +83,10 @@ type PRState struct {
 	// observed enabled) on this PR so a deliberate disable or draft hold is
 	// not re-armed on later synchronize or ready_for_review events.
 	AutoMergeArmed bool
+
+	// AutoMergeStallCheckSeq debounces delayed auto-merge stall checks so
+	// only the latest qualifying check/approval/arming timer hits GitHub.
+	AutoMergeStallCheckSeq uint64
 }
 
 // NewPRState returns an empty PR state for repo#prNumber.

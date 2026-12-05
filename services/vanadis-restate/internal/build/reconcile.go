@@ -24,27 +24,13 @@ import (
 )
 
 // Reconcile reconciles the build state on Restate.
-func (b *BuildObject) Reconcile(ctx restate.ObjectContext, req ReconcileBuildRequest) (ReconcileBuildResult, error) {
+func (b *BuildObject) Reconcile(ctx restate.ObjectContext, _ ReconcileBuildRequest) (ReconcileBuildResult, error) {
 	if b == nil || b.store == nil {
 		err := restate.TerminalErrorf("store not configured")
 		RecordReconcileError(labelReconcileBuild, err)
 		return ReconcileBuildResult{}, err
 	}
-	rt := b.getRuntime(ctx)
-	res, err := b.executeObjectTransition(rt, labelReconcileBuild, nil)
-	if err != nil || strings.TrimSpace(req.Reason) != ReconcileReasonWidgetSync || res.Status != statusFailed || b.executor == nil {
-		return res, err
-	}
-	// Failed builds return from reconciliation before its widget sync, so an
-	// explicit widget sync refreshes the failed card here.
-	buildID := strings.TrimSpace(rt.Key())
-	if _, wErr := RunJournaled(ctx, labelReconcileBuild, "widget-sync-failed-build", func(rc restate.RunContext) (bool, error) {
-		b.refreshFailedPRWidget(rc, buildID)
-		return true, nil
-	}); wErr != nil {
-		return res, wErr
-	}
-	return res, nil
+	return b.executeObjectTransition(b.getRuntime(ctx), labelReconcileBuild, nil)
 }
 
 // Mutate applies a mutation to the build and reconciles state.
@@ -317,22 +303,21 @@ func rolloutStateJobsEqual(a, b *prwire.PRRolloutState) bool {
 		return true
 	}
 	var aExp, aStart, aDep []string
-	var aStates, aKust map[string]string
+	var aStates map[string]string
 	if a != nil {
 		aExp, aStart, aDep = a.ExpectedJobs, a.StartedJobs, a.DeployedJobs
-		aStates, aKust = a.JobStates, a.KustomizationStatuses
+		aStates = a.JobStates
 	}
 	var bExp, bStart, bDep []string
-	var bStates, bKust map[string]string
+	var bStates map[string]string
 	if b != nil {
 		bExp, bStart, bDep = b.ExpectedJobs, b.StartedJobs, b.DeployedJobs
-		bStates, bKust = b.JobStates, b.KustomizationStatuses
+		bStates = b.JobStates
 	}
 	return slices.Equal(aExp, bExp) &&
 		slices.Equal(aStart, bStart) &&
 		slices.Equal(aDep, bDep) &&
-		maps.Equal(aStates, bStates) &&
-		maps.Equal(aKust, bKust)
+		maps.Equal(aStates, bStates)
 }
 
 func widgetStateEqual(prior *model.BuildObjectState, build model.VanadisBuild, chunks []model.VanadisChunk) bool {
