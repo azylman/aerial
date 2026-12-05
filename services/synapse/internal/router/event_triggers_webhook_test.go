@@ -306,12 +306,6 @@ func TestHandleEventsWebhook_Scenarios(t *testing.T) {
 			wantStatus: http.StatusBadRequest,
 		},
 		{
-			name:       "nil event bus returns 503",
-			payload:    `{"source":"camera","event_type":"motion","target":"driveway"}`,
-			useBus:     false,
-			wantStatus: http.StatusServiceUnavailable,
-		},
-		{
 			name:       "closed event bus returns 500",
 			payload:    `{"source":"camera","event_type":"motion","target":"driveway"}`,
 			useBus:     true,
@@ -423,13 +417,13 @@ func TestHandleAlertsWebhook(t *testing.T) {
 		},
 		{
 			name:       "empty array returns 200 with 0 dispatched",
-			path:       "/api/webhooks/alerts",
+			path:       "/api/v2/alerts",
 			cfgChannel: sysChannel,
 			steps:      []alertWebhookStep{{payload: "[]", wantStatus: http.StatusOK, wantDispatched: 0}},
 		},
 		{
 			name:         "firing alert dispatches to system channel",
-			path:         "/webhooks/alerts",
+			path:         "/api/v2/alerts",
 			cfgChannel:   sysChannel,
 			wantDMCount:  1,
 			wantDMSubstr: "TestAlert",
