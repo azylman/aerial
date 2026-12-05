@@ -32,28 +32,34 @@ release_bazel_slot() {
     fi
 }
 
+try_bazel_slot() {
+    local root="$1" i="$2"
+    { exec 9>"$root/slot-$i.lock"; } 2>/dev/null || return 1
+    if flock -n 9; then
+        printf '%s\n' "$REPO_ROOT" > "$root/slot-$i.last-ws" 2>/dev/null || true
+        export BAZEL_SLOT_DIR="$root/slot-$i"; BAZEL_SLOT_FD_OPEN=1; trap release_bazel_slot EXIT; return 0
+    fi
+    { exec 9>&-; } 2>/dev/null || true; return 1
+}
+
 acquire_bazel_slot() {
     [ "${BAZEL_SLOTS_DISABLE:-0}" = "1" ] && return 0
-    [ -d /data/cache ] && [ -w /data/cache ] || return 0
     command -v flock >/dev/null 2>&1 || return 0
-    if [ -n "${HOME:-}" ] && [ -f "${HOME}/.bazelrc" ] && grep -Eq '^[[:space:]]*([^#].*)?--output_base=' "${HOME}/.bazelrc"; then
-        return 0
+    if [ -n "${HOME:-}" ] && [ -f "${HOME}/.bazelrc" ] && grep -Eq '^[[:space:]]*([^#].*)?--output_base=' "${HOME}/.bazelrc"; then return 0; fi
+    local root="${BAZEL_SLOTS_ROOT:-}"
+    if [ -z "$root" ]; then
+        if [ -d /data/bazel-slots ] && [ -w /data/bazel-slots ]; then root="/data/bazel-slots/agent-aerial"
+        elif [ -d /data/cache ] && [ -w /data/cache ]; then root="/data/cache/bazel-slots/agent-aerial"
+        else return 0; fi
     fi
-    local slots_root="/data/cache/bazel-slots/agent-aerial"
-    mkdir -p "$slots_root" 2>/dev/null || return 0
-    local i lock_path
-    for i in 0 1 2 3; do
-        lock_path="$slots_root/slot-$i.lock"
-        if { exec 9>"$lock_path"; } 2>/dev/null; then
-            if flock -n 9; then
-                export BAZEL_SLOT_DIR="$slots_root/slot-$i"
-                BAZEL_SLOT_FD_OPEN=1
-                trap release_bazel_slot EXIT
-                return 0
-            fi
-            { exec 9>&-; } 2>/dev/null || true
-        fi
+    mkdir -p "$root" 2>/dev/null || return 0
+    local max="${BAZEL_SLOTS_MAX:-2}" i last_ws
+    case "$max" in ''|*[!0-9]*) max=2 ;; esac
+    for ((i = 0; i < max; i++)); do
+        last_ws=""; [ -f "$root/slot-$i.last-ws" ] && IFS= read -r last_ws < "$root/slot-$i.last-ws" 2>/dev/null || true
+        [ "$last_ws" = "$REPO_ROOT" ] && try_bazel_slot "$root" "$i" && return 0
     done
+    for ((i = 0; i < max; i++)); do try_bazel_slot "$root" "$i" && return 0; done
     return 0
 }
 
@@ -71,7 +77,6 @@ if command -v gazelle >/dev/null 2>&1; then gazelle -mode=diff; else run_bazel r
 run_bazel run //scripts/code-health -- -root "$REPO_ROOT" -baseline "$REPO_ROOT/.code-health-baseline.json"
 run_bazel test --keep_going --test_tag_filters=go-lint //...
 cov_rc=0
-rm -rf "$(run_bazel info bazel-testlogs)" bazel-testlogs 2>/dev/null || true
 cov_tag_filters="-go-lint"
 [ -x /usr/bin/google-chrome ] || cov_tag_filters="${cov_tag_filters},-requires-chrome"
 run_bazel coverage --combined_report=lcov --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|rrsi)[/:]" --test_tag_filters="$cov_tag_filters" //... || cov_rc=1
