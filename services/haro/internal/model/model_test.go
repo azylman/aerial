@@ -195,6 +195,16 @@ func TestPureHelpers_ValidateEventWatchSpec(t *testing.T) {
 		{"github empty branch rejected", "github", "aerial:", "ci_passed", nil, "", "", "", true},
 		{"github unmanaged repo rejected", "github", "unmanaged/repo:main", "ci_passed", nil, "", "", "", true},
 		{"github invalid event_type", "github", "aerial", "completed", nil, "", "", "", true},
+		// sms
+		{"sms valid E.164 received", "sms", "+14155551234", "received", nil, "sms", "+14155551234", "received", false},
+		{"sms uppercase normalized E.164", "SMS", " +442079460958 ", "RECEIVED", nil, "sms", "+442079460958", "received", false},
+		{"sms wildcard target", "sms", "*", "received", nil, "sms", "*", "received", false},
+		{"sms missing plus rejected", "sms", "14155551234", "received", nil, "", "", "", true},
+		{"sms leading zero rejected", "sms", "+0123456789", "received", nil, "", "", "", true},
+		{"sms too long rejected", "sms", "+1234567890123456", "received", nil, "", "", "", true},
+		{"sms formatted dashes rejected", "sms", "+1-415-555-1234", "received", nil, "", "", "", true},
+		{"sms invalid event_type", "sms", "+14155551234", "sent", nil, "", "", "", true},
+		{"sms empty event_type", "sms", "*", "", nil, "", "", "", true},
 		// unknown source vs configured extra_event_sources
 		{"unknown source without extraSources", "custom_iot", "device.washer", "idle", nil, "", "", "", true},
 		{"configured extra source valid", "Custom_IoT", "device.washer", "IDLE", []string{"custom_iot"}, "custom_iot", "device.washer", "idle", false},

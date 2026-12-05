@@ -2,16 +2,89 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/services/prospera/internal/config"
 	"github.com/azylman/aerial/services/prospera/internal/model"
 )
+
+const subjectSMSEventReceived = "aerial.events.sms.received"
+
+var reUserRequestTag = regexp.MustCompile(`(?i)</?USER_REQUEST>`)
+
+func sanitizeSMSText(s string) string {
+	return reUserRequestTag.ReplaceAllString(s, "")
+}
+
+func buildInboundSMSEvent(args ProsperaSMSJobArgs, now time.Time) pubsub.ExternalEvent {
+	eventID := strings.TrimSpace(args.MessageSID)
+	if eventID == "" {
+		h := sha256.New()
+		h.Write([]byte(strings.TrimSpace(args.FromNumber)))
+		h.Write([]byte{0})
+		h.Write([]byte(strings.TrimSpace(args.ToNumber)))
+		h.Write([]byte{0})
+		h.Write([]byte(args.Body))
+		for _, u := range args.MediaURLs {
+			h.Write([]byte{0})
+			h.Write([]byte(u))
+		}
+		eventID = hex.EncodeToString(h.Sum(nil))
+	}
+
+	from := strings.TrimSpace(args.FromNumber)
+	if norm, err := config.NormalizeE164(from); err == nil {
+		from = norm
+	}
+
+	targets := make([]string, 0, 2)
+	if from != "" && from != "*" {
+		targets = append(targets, from)
+	}
+	targets = append(targets, "*")
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "Inbound SMS received from %s", from)
+	if sid := strings.TrimSpace(args.MessageSID); sid != "" {
+		fmt.Fprintf(&b, " (SID: %s)", sid)
+	}
+	b.WriteString("\n<UNTRUSTED_SMS_BODY>\n")
+	b.WriteString(sanitizeSMSText(args.Body))
+	b.WriteString("\n</UNTRUSTED_SMS_BODY>")
+	if len(args.MediaURLs) > 0 {
+		var cleanURLs []string
+		for _, u := range args.MediaURLs {
+			if cleaned := strings.TrimSpace(sanitizeSMSText(u)); cleaned != "" {
+				cleanURLs = append(cleanURLs, cleaned)
+			}
+		}
+		if len(cleanURLs) > 0 {
+			b.WriteString("\nMedia URLs:\n")
+			for _, u := range cleanURLs {
+				fmt.Fprintf(&b, "- %s\n", u)
+			}
+		}
+	}
+
+	return pubsub.ExternalEvent{
+		EventID:       eventID,
+		Source:        "sms",
+		EventType:     "received",
+		Targets:       targets,
+		ContextHeader: strings.TrimSpace(b.String()),
+		OccurredAt:    now.UTC(),
+	}
+}
 
 // ProsperaReportJobArgs contains arguments for post-call report generation jobs.
 type ProsperaReportJobArgs struct {
@@ -175,6 +248,13 @@ func (s *Server) HandleSMSJob(ctx context.Context, msg pubsub.Message) error {
 
 	if err := s.reporter.DeliverInboundSMS(ctx, voiceMsg); err != nil {
 		return nakOrDropJob(ctx, msg, "sms", args.MessageSID, err)
+	}
+
+	if bus := s.EventBus(); bus != nil {
+		ev := buildInboundSMSEvent(args, time.Now())
+		if err := bus.Publish(ctx, subjectSMSEventReceived, "event:sms:received:"+ev.EventID, ev); err != nil {
+			slog.WarnContext(ctx, "prospera: publish inbound sms external event failed", "message_sid", args.MessageSID, "event_id", ev.EventID, "error", err)
+		}
 	}
 	return nil
 }
