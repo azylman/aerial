@@ -1,7 +1,10 @@
 package k8s_test
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 func resolveRunfilesRoot() string {
@@ -213,4 +217,81 @@ func TestK8sManifests(t *testing.T) {
 		}
 		require.Empty(t, allErrs, "Kubernetes manifest validation errors:\n%s", strings.Join(allErrs, "\n"))
 	})
+
+	t.Run("no_duplicate_resources_across_layers", testNoDuplicateResourcesAcrossLayers)
+}
+
+type k8sResourceKey struct {
+	apiVersion string
+	kind       string
+	namespace  string
+	name       string
+}
+
+func testNoDuplicateResourcesAcrossLayers(t *testing.T) {
+	t.Parallel()
+	wsRoot := resolveRunfilesRoot()
+	k8sDir := "."
+	if wsRoot != "" {
+		k8sDir = filepath.Join(wsRoot, "k8s")
+	}
+
+	kubectlBin := os.Getenv("KUBECTL_BIN")
+	if kubectlBin == "" {
+		kubectlBin = "kubectl"
+	} else if !filepath.IsAbs(kubectlBin) && wsRoot != "" {
+		kubectlBin = filepath.Join(wsRoot, kubectlBin)
+	}
+
+	seen := make(map[k8sResourceKey]string)
+	var duplicates []string
+
+	for _, layer := range []string{"operators", "infra", "."} {
+		cmd := exec.CommandContext(t.Context(), kubectlBin, "kustomize", "--load-restrictor=LoadRestrictionsNone", ".")
+		cmd.Dir = filepath.Join(k8sDir, layer)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "kubectl kustomize failed in %s\n%s", layer, string(out))
+
+		for _, key := range decodeResourceKeys(t, layer, out) {
+			if prev, exists := seen[key]; exists {
+				duplicates = append(duplicates, fmt.Sprintf("%s/%s %s/%s in both %q and %q", key.apiVersion, key.kind, key.namespace, key.name, prev, layer))
+			} else {
+				seen[key] = layer
+			}
+		}
+	}
+
+	require.Empty(t, duplicates, "duplicate Kubernetes resources across Flux layers:\n%s", strings.Join(duplicates, "\n"))
+}
+
+func decodeResourceKeys(t *testing.T, layer string, rendered []byte) []k8sResourceKey {
+	t.Helper()
+	type k8sDoc struct {
+		APIVersion string `yaml:"apiVersion"`
+		Kind       string `yaml:"kind"`
+		Metadata   struct {
+			Name      string `yaml:"name"`
+			Namespace string `yaml:"namespace"`
+		} `yaml:"metadata"`
+	}
+
+	var keys []k8sResourceKey
+	dec := yaml.NewDecoder(bytes.NewReader(rendered))
+	for {
+		var doc k8sDoc
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			return keys
+		}
+		require.NoError(t, err, "decode rendered YAML in layer %s", layer)
+		if doc.APIVersion == "" && doc.Kind == "" && doc.Metadata.Name == "" {
+			continue
+		}
+		keys = append(keys, k8sResourceKey{
+			apiVersion: doc.APIVersion,
+			kind:       doc.Kind,
+			namespace:  doc.Metadata.Namespace,
+			name:       doc.Metadata.Name,
+		})
+	}
 }
