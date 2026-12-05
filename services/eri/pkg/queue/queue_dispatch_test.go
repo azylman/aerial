@@ -210,33 +210,24 @@ func TestMakeSessionCallbacks(t *testing.T) {
 	}
 }
 
-type mockDaemonGetterPool struct {
+type mockSessionIDPool struct {
 	runner.AgentPool
 
-	daemons map[string]*runner.StreamingDaemon
+	sessionIDs map[string]string
 }
 
-func (m *mockDaemonGetterPool) Get(key string) (*runner.StreamingDaemon, bool) {
-	if m == nil || m.daemons == nil {
-		return nil, false
-	}
-	d, ok := m.daemons[key]
-	return d, ok
+func (m *mockSessionIDPool) SessionIDFor(key string) (string, bool) {
+	id, ok := m.sessionIDs[key]
+	return id, ok
 }
 
 func TestStreamingDaemonHelpers(t *testing.T) {
 	t.Parallel()
 
-	d1 := &runner.StreamingDaemon{}
-	d1.SetSessionID("sess-1")
-	dNorm := &runner.StreamingDaemon{}
-	dNorm.SetSessionID("sess-norm")
-	dTrimmed := &runner.StreamingDaemon{}
-	dTrimmed.SetSessionID("sess-trimmed")
-
-	poolDirect := &mockDaemonGetterPool{daemons: map[string]*runner.StreamingDaemon{"thread-1": d1}}
-	poolNorm := &mockDaemonGetterPool{daemons: map[string]*runner.StreamingDaemon{"discord-12345": dNorm}}
-	poolTrimmed := &mockDaemonGetterPool{daemons: map[string]*runner.StreamingDaemon{"12345": dTrimmed}}
+	poolDirect := &mockSessionIDPool{sessionIDs: map[string]string{"thread-1": "sess-1"}}
+	poolNorm := &mockSessionIDPool{sessionIDs: map[string]string{"discord-12345": "sess-norm"}}
+	poolTrimmed := &mockSessionIDPool{sessionIDs: map[string]string{"12345": "sess-trimmed"}}
+	poolNoLookup := &mockModelUpdatingPool{}
 
 	tests := []struct {
 		name       string
@@ -250,15 +241,17 @@ func TestStreamingDaemonHelpers(t *testing.T) {
 		{name: "pool direct match", pool: poolDirect, threadID: "thread-1", wantDaemon: true, wantSessID: "sess-1"},
 		{name: "pool normalized discord snowflake fallback", pool: poolNorm, threadID: "12345", wantDaemon: true, wantSessID: "sess-norm"},
 		{name: "pool trimmed discord prefix fallback", pool: poolTrimmed, threadID: "discord-12345", wantDaemon: true, wantSessID: "sess-trimmed"},
+		{name: "empty thread id", pool: poolDirect, threadID: "", wantDaemon: false, wantSessID: ""},
+		{name: "pool without session lookup", pool: poolNoLookup, threadID: "thread-1", wantDaemon: false, wantSessID: ""},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			d := getStreamingDaemon(tc.pool, tc.threadID)
-			assert.Equal(t, tc.wantDaemon, d != nil, "getStreamingDaemon() got %v", d)
-			s := daemonSessionID(tc.pool, tc.threadID)
-			assert.Equal(t, tc.wantSessID, s, "daemonSessionID()")
+			id, ok := liveDaemonSessionID(tc.pool, tc.threadID)
+			assert.Equal(t, tc.wantDaemon, ok, "liveDaemonSessionID() ok")
+			assert.Equal(t, tc.wantSessID, id, "liveDaemonSessionID() id")
+			assert.Equal(t, tc.wantSessID, daemonSessionID(tc.pool, tc.threadID), "daemonSessionID()")
 		})
 	}
 }
@@ -398,9 +391,7 @@ func TestFinalizeVoiceTurnOutcome(t *testing.T) {
 func TestProbeCandidateSessionID(t *testing.T) {
 	t.Parallel()
 
-	dNorm := &runner.StreamingDaemon{}
-	dNorm.SetSessionID("sess-norm-daemon")
-	poolNorm := &mockDaemonGetterPool{daemons: map[string]*runner.StreamingDaemon{"discord-12345": dNorm}}
+	poolNorm := &mockSessionIDPool{sessionIDs: map[string]string{"discord-12345": "sess-norm-daemon"}}
 
 	tests := []struct {
 		name             string

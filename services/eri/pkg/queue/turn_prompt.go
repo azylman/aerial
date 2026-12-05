@@ -215,10 +215,8 @@ func (te *turnExecution) resolveAttemptConfig(ctx context.Context, attempt int) 
 }
 
 func daemonSessionID(pool runner.AgentPool, threadID string) string {
-	if d := getStreamingDaemon(pool, threadID); d != nil {
-		return d.SessionID()
-	}
-	return ""
+	id, _ := liveDaemonSessionID(pool, threadID)
+	return id
 }
 
 func (te *turnExecution) extractVerifiedDiskSessionID(stdout, stderr string) string {

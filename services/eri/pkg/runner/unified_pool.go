@@ -739,6 +739,15 @@ func (p *UnifiedProcessPool) Get(targetKey string) (*StreamingDaemon, bool) {
 	return d, ok && d != nil && d.State() != StateClosed
 }
 
+// SessionIDFor returns the CLI session ID of the live daemon pinned to targetKey; false when none is live.
+func (p *UnifiedProcessPool) SessionIDFor(targetKey string) (string, bool) {
+	d, ok := p.Get(targetKey)
+	if !ok {
+		return "", false
+	}
+	return d.SessionID(), true
+}
+
 func (p *UnifiedProcessPool) UpdatePrewarmedTargets(targets []string) {
 	if p == nil {
 		return

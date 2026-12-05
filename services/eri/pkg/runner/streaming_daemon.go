@@ -363,12 +363,6 @@ func (d *StreamingDaemon) IsDirty() bool {
 	return d.dirty
 }
 
-func (d *StreamingDaemon) SetSessionID(id string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.sessionID = id
-}
-
 func (d *StreamingDaemon) MarkDirty() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
