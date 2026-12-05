@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -238,34 +237,6 @@ func TestSanitizeIntermediateStatus_ComplexCodeFences(t *testing.T) {
 	})
 }
 
-func TestAutoAttachNewMedia(t *testing.T) {
-	tempDir := t.TempDir()
-	scratchDir := filepath.Join(tempDir, "scratch")
-	err := os.MkdirAll(scratchDir, 0o755)
-	require.NoError(t, err, "failed to create scratch dir")
-
-	sinceTime := time.Now().Add(-time.Second)
-
-	// Create test images in baseDir and scratchDir
-	img1 := createTestPNG(t, tempDir, "gen_1.png")
-	img2 := createTestPNG(t, scratchDir, "gen_2.png")
-	_ = img2
-
-	// Pre-existing attachment from text
-	preExistingAtt, err := ResolveAndValidateLocalImage(img1, tempDir)
-	require.NoError(t, err, "failed to resolve pre-existing image")
-	existing := []*Attachment{preExistingAtt}
-
-	// Run AutoAttachNewMedia
-	result := AutoAttachNewMedia(tempDir, sinceTime, existing)
-
-	// Expect img2 to be auto-attached, while img1 is deduplicated
-	require.Len(t, result, 2, "Expected 2 attachments (1 existing + 1 auto-attached)")
-
-	assert.Equal(t, "gen_1.png", result[0].Filename, "Expected attachment 0 filename gen_1.png")
-	assert.Equal(t, "gen_2.png", result[1].Filename, "Expected attachment 1 filename gen_2.png")
-}
-
 func TestResolveAndValidateLocalImage_MIMETypesAndEdges(t *testing.T) {
 	tmpDir := t.TempDir()
 
@@ -397,56 +368,6 @@ func TestResolveAndValidateLocalImage_AudioAndHeaderSniffing(t *testing.T) {
 			assert.Equal(t, tc.wantMIME, att.ContentType, "got ContentType")
 		})
 	}
-}
-
-func TestAutoAttachNewMedia_NilGuardsAndStatFilters(t *testing.T) {
-	// 1. Empty args
-	assert.Nil(t, AutoAttachNewMedia("", time.Time{}, nil), "expected nil for empty baseDir")
-
-	// 2. Already at limit
-	maxAtts := make([]*Attachment, 0, MaxAttachmentsPerMessage)
-	for i := range MaxAttachmentsPerMessage {
-		maxAtts = append(maxAtts, &Attachment{Filename: fmt.Sprintf("file%d.png", i)})
-	}
-	res := AutoAttachNewMedia("/tmp", time.Now(), maxAtts)
-	assert.Len(t, res, MaxAttachmentsPerMessage, "expected existing attachments returned when at limit")
-
-	// 3. Scan directory with hidden file and non-image file
-	tmpDir := t.TempDir()
-	err := os.WriteFile(filepath.Join(tmpDir, ".hidden.png"), []byte("data"), 0o644)
-	require.NoError(t, err, "WriteFile")
-	err = os.WriteFile(filepath.Join(tmpDir, "notes.txt"), []byte("data"), 0o644)
-	require.NoError(t, err, "WriteFile")
-	err = os.WriteFile(filepath.Join(tmpDir, "zero.png"), []byte(""), 0o644)
-	require.NoError(t, err, "WriteFile")
-	res2 := AutoAttachNewMedia(tmpDir, time.Now().Add(-1*time.Minute), nil)
-	assert.Empty(t, res2, "expected 0 attachments for hidden, txt, and empty files")
-}
-
-func TestAutoAttachNewMedia_BreakLimitsAndErrors(t *testing.T) {
-	tmpDir := t.TempDir()
-	now := time.Now()
-
-	// 1. Create 12 valid images to trigger MaxAttachmentsPerMessage break
-	for i := range 12 {
-		createTestPNG(t, tmpDir, fmt.Sprintf("pic_%02d.png", i))
-	}
-
-	// 2. Old image with ModTime before cutoff
-	oldFile := filepath.Join(tmpDir, "old.png")
-	err := os.WriteFile(oldFile, []byte("pngdata"), 0o644)
-	require.NoError(t, err, "WriteFile")
-	oldTime := now.Add(-10 * time.Minute)
-	err = os.Chtimes(oldFile, oldTime, oldTime)
-	require.NoError(t, err, "Chtimes")
-
-	// 3. Corrupt image that fails ResolveAndValidateLocalImage
-	badImg := filepath.Join(tmpDir, "bad.png")
-	err = os.WriteFile(badImg, []byte("not really a png"), 0o644)
-	require.NoError(t, err, "WriteFile")
-
-	res := AutoAttachNewMedia(tmpDir, now.Add(-5*time.Second), nil)
-	assert.Len(t, res, MaxAttachmentsPerMessage, "expected")
 }
 
 func TestExtractAndSanitizeMedia_EdgePaths(t *testing.T) {
@@ -843,6 +764,48 @@ func TestInternalFetchStatusError(t *testing.T) {
 			}
 			got := errors.Is(err, ErrInvalidInternalAttachment)
 			assert.Equal(t, tc.wantTerminal, got, "internalFetchStatusError(%d) terminal = %v, want %v", tc.status, got, tc.wantTerminal)
+		})
+	}
+}
+
+func TestExtractAndSanitizeMedia_RelativeRefs(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		subDir      string
+		ref         string
+		absBaseDir  bool
+		wantFiles   []string
+		wantSnippet string
+	}{
+		{name: "relative ref resolves in session dir", ref: "chart.png", absBaseDir: true, wantFiles: []string{"chart.png"}, wantSnippet: "**Chart**"},
+		{name: "relative ref resolves in scratch subdir", subDir: "scratch", ref: "scratch/chart.png", absBaseDir: true, wantFiles: []string{"chart.png"}, wantSnippet: "**Chart**"},
+		{name: "dot-slash relative ref resolves", ref: "./chart.png", absBaseDir: true, wantFiles: []string{"chart.png"}, wantSnippet: "**Chart**"},
+		{name: "missing relative ref falls back", ref: "absent.png", absBaseDir: true, wantFiles: nil, wantSnippet: "*(Image attachment unavailable: Chart - absent.png)*"},
+		{name: "empty base dir rejects relative ref", ref: "chart.png", absBaseDir: false, wantFiles: nil, wantSnippet: "*(Image attachment unavailable: Chart - chart.png)*"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sessionDir := filepath.Join(t.TempDir(), "brain", "sess-1")
+			imgDir := filepath.Join(sessionDir, tc.subDir)
+			require.NoError(t, os.MkdirAll(imgDir, 0o755), "MkdirAll")
+			createTestPNG(t, imgDir, "chart.png")
+
+			baseDir := ""
+			if tc.absBaseDir {
+				baseDir = sessionDir
+			}
+			text, atts := ExtractAndSanitizeMedia("See ![Chart]("+tc.ref+")", baseDir)
+
+			var gotFiles []string
+			for _, a := range atts {
+				gotFiles = append(gotFiles, a.Filename)
+			}
+			assert.Equal(t, tc.wantFiles, gotFiles, "attachment filenames")
+			assert.Equal(t, "See "+tc.wantSnippet, text, "sanitized text")
 		})
 	}
 }

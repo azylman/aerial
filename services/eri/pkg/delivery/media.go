@@ -93,8 +93,6 @@ func isInternalAerialHTTPURL(rawURL string) bool {
 
 // AllowedAttachmentRoots defines the whitelisted root directories for local file attachments.
 var AllowedAttachmentRoots = []string{
-	"/root/.gemini/antigravity-cli/brain",
-	"/root/.gemini/antigravity-cli/scratch",
 	"/data/brain",
 	"/data/runtimes",
 	"/tmp",
@@ -202,6 +200,7 @@ func processMediaMarkdownMatch(match, baseDir string, attachments *[]*Attachment
 
 // ExtractAndSanitizeMedia parses markdown image references, resolves and validates local files,
 // extracts valid attachments up to MaxAttachmentsPerMessage, and returns sanitized text and attachments.
+// Relative refs resolve against baseDir, which must be absolute; otherwise they are reported unavailable.
 func ExtractAndSanitizeMedia(text string, baseDir string) (string, []*Attachment) {
 	if strings.TrimSpace(text) == "" {
 		return text, nil
@@ -246,106 +245,6 @@ func ExtractAndSanitizeMedia(text string, baseDir string) (string, []*Attachment
 	cleanedText = cleanDuplicateBlankLines(cleanedText)
 
 	return cleanedText, attachments
-}
-
-var validMediaExts = map[string]bool{
-	".png":  true,
-	".jpg":  true,
-	".jpeg": true,
-	".gif":  true,
-	".webp": true,
-	extWAV:  true,
-	".mp3":  true,
-	extOGG:  true,
-	extM4A:  true,
-	".flac": true,
-}
-
-func tryAutoAttachEntry(dir string, entry os.DirEntry, baseDir string, cutoff time.Time, existingCanonical map[string]bool) *Attachment {
-	if !entry.Type().IsRegular() || strings.HasPrefix(entry.Name(), ".") {
-		return nil
-	}
-
-	ext := strings.ToLower(filepath.Ext(entry.Name()))
-	if !validMediaExts[ext] {
-		return nil
-	}
-
-	fullPath := filepath.Join(dir, entry.Name())
-	info, err := entry.Info()
-	if err != nil || info.Size() <= 0 || info.Size() > MaxAttachmentSizeBytes {
-		return nil
-	}
-
-	if info.ModTime().Before(cutoff) {
-		return nil
-	}
-
-	canonicalPath, err := filepath.EvalSymlinks(fullPath)
-	if err != nil {
-		canonicalPath = fullPath
-	}
-	baseName := filepath.Base(canonicalPath)
-	if existingCanonical[baseName] || existingCanonical[entry.Name()] {
-		return nil
-	}
-
-	att, err := ResolveAndValidateLocalImage(fullPath, baseDir)
-	if err != nil {
-		return nil
-	}
-
-	existingCanonical[att.Filename] = true
-	existingCanonical[baseName] = true
-	existingCanonical[entry.Name()] = true
-	return att
-}
-
-// AutoAttachNewMedia scans top-level baseDir and baseDir/scratch for newly created/modified
-// image files since turnStartTime (with a 2-second safety buffer for OS timestamp truncation)
-// and appends resolved attachments up to MaxAttachmentsPerMessage.
-func AutoAttachNewMedia(baseDir string, sinceTime time.Time, existing []*Attachment) []*Attachment {
-	if baseDir == "" || sinceTime.IsZero() || len(existing) >= MaxAttachmentsPerMessage {
-		return existing
-	}
-
-	existingCanonical := make(map[string]bool)
-	for _, att := range existing {
-		if att != nil && att.Filename != "" {
-			existingCanonical[att.Filename] = true
-		}
-	}
-
-	cutoff := sinceTime.Add(-2 * time.Second)
-	dirsToScan := []string{
-		baseDir,
-		filepath.Join(baseDir, "scratch"),
-	}
-
-	result := append([]*Attachment(nil), existing...)
-
-	for _, dir := range dirsToScan {
-		if len(result) >= MaxAttachmentsPerMessage {
-			break
-		}
-
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-
-		for _, entry := range entries {
-			if len(result) >= MaxAttachmentsPerMessage {
-				break
-			}
-			att := tryAutoAttachEntry(dir, entry, baseDir, cutoff, existingCanonical)
-			if att != nil {
-				result = append(result, att)
-			}
-		}
-	}
-
-	return result
 }
 
 var intermediateStatusPhrases = []string{
@@ -507,10 +406,11 @@ func resolveSandboxedImagePath(rawPath, baseDir string) (string, error) {
 	switch {
 	case filepath.IsAbs(cleanRaw):
 		targetPath = filepath.Clean(cleanRaw)
-	case baseDir != "":
+	case filepath.IsAbs(baseDir):
 		targetPath = filepath.Clean(filepath.Join(baseDir, cleanRaw))
 	default:
-		targetPath = filepath.Clean(cleanRaw)
+		// Never resolve relative refs against the process working directory.
+		return "", oops.In(errDomain).Errorf("relative path %q requires an absolute base directory", rawPath)
 	}
 
 	// 1. Evaluate symlinks and get canonical path
