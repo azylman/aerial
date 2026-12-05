@@ -560,7 +560,14 @@ func TestPRObjectService_CheckFailedHeadRecovery_DropAndAbsorb(t *testing.T) {
 // does not confirm keeps the stored head.
 func TestPRObjectService_CheckPassedHeadRecovery(t *testing.T) {
 	t.Parallel()
-	activeH2 := []sentCall{prIndexSend(PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h2", Lifecycle: IndexActive})}
+	activeH2 := []sentCall{
+		prIndexSend(PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h2", Lifecycle: IndexActive}),
+		{
+			service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+			input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h2", Seq: 1},
+			delayed: true,
+		},
+	}
 	tests := []struct {
 		name         string
 		evHead       string

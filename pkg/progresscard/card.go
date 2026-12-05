@@ -484,12 +484,15 @@ func assembleRows(rows []renderedRow, keep []bool, emojis *EmojiSet) []discordgo
 			dropped[r.stage]++
 		}
 	}
-	out := make([]discordgo.MessageComponent, 0, len(rows))
+	out := make([]discordgo.MessageComponent, 0, len(rows)+1)
+	if dropped[StageDone] > 0 {
+		out = append(out, &discordgo.TextDisplay{Content: foldText(emojis, StageDone, dropped[StageDone])})
+	}
 	for i, r := range rows {
 		if keep[i] {
 			out = append(out, r.component)
 		}
-		if last[r.stage] == i && dropped[r.stage] > 0 {
+		if r.stage != StageDone && last[r.stage] == i && dropped[r.stage] > 0 {
 			out = append(out, &discordgo.TextDisplay{Content: foldText(emojis, r.stage, dropped[r.stage])})
 		}
 	}

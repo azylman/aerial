@@ -35,6 +35,21 @@ type ServerPolicy struct {
 	ResponseFilters map[string]*gojq.Code
 }
 
+// AllowsTool reports whether toolName is permitted by this server's EnabledTools/DisabledTools policy.
+func (p ServerPolicy) AllowsTool(toolName string) bool {
+	clean := strings.ToLower(strings.TrimSpace(toolName))
+	if clean == "" {
+		return false
+	}
+	if len(p.EnabledTools) > 0 && !p.EnabledTools[clean] {
+		return false
+	}
+	if p.DisabledTools[clean] {
+		return false
+	}
+	return true
+}
+
 // MCPProxyRoutes routes agents' HTTP MCP traffic through eri's loopback tracing proxy. When
 // attached to a Provisioner it rewrites each HTTP MCP entry's URL to
 // http://127.0.0.1:<port>/internal/mcp-proxy/<target>/<server> and remembers the original

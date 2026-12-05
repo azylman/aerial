@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log"
 	"net"
@@ -24,6 +25,7 @@ import (
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/eri/pkg/ambient"
+	"github.com/azylman/aerial/services/eri/pkg/approvals"
 	"github.com/azylman/aerial/services/eri/pkg/bootstrap"
 	"github.com/azylman/aerial/services/eri/pkg/classifier"
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -95,12 +97,25 @@ func LoadConfigFromEnv() (Config, error) {
 func eriRestateDefinitions(pool *queue.WorkerPool, agentName string, llmFn runner.LLMFunc) []restate.ServiceDefinition {
 	hour := []restate.ServiceDefinitionOption{restate.WithInactivityTimeout(time.Hour), restate.WithAbortTimeout(time.Hour)}
 	store := pool.Store()
+	var approvalStore approvals.Store
+	if sqlProvider, ok := store.(interface{ SQLDB() *sql.DB }); ok && sqlProvider.SQLDB() != nil {
+		approvalStore = approvals.NewSQLStore(sqlProvider.SQLDB())
+	}
+	execCfg := approvals.ExecutorConfig{
+		AgentName: agentName,
+	}
+	if pool != nil {
+		execCfg.AppConfig = pool.AppConfig()
+		execCfg.DiscordSession = pool.DiscordSession
+	}
 	return []restate.ServiceDefinition{
 		restate.Reflect(queue.NewThreadCoordinator(store, pool, agentName), hour...),
 		restate.Reflect(queue.NewDispatchCoordinator(store, agentName), hour...),
 		restate.Reflect(queue.NewVoiceSessionObject(pool, agentName), hour...),
 		queue.ReflectTurnRunner(queue.NewTurnRunnerService(pool, agentName)),
 		restate.Reflect(llmcall.NewService(llmFn, agentName), hour...),
+		restate.Reflect(approvals.NewApprovalObject(approvalStore, agentName), hour...),
+		restate.Reflect(approvals.NewApprovalExecutor(execCfg), hour...),
 	}
 }
 
