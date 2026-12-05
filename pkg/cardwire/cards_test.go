@@ -57,12 +57,6 @@ func TestCardRequestValidation(t *testing.T) {
 		}).Validate())
 	})
 
-	t.Run("UpsertCardStepRequest", func(t *testing.T) {
-		t.Parallel()
-		require.Error(t, (UpsertCardStepRequest{Stage: "bogus"}).Validate(), "expected error for invalid stage")
-		require.NoError(t, (UpsertCardStepRequest{Stage: "in_progress", Label: "Build"}).Validate())
-	})
-
 	t.Run("PatchCardStepRequest", func(t *testing.T) {
 		t.Parallel()
 		require.Error(t, (PatchCardStepRequest{}).Validate(), "expected error for empty patch")

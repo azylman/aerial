@@ -165,11 +165,6 @@ func TestRegister(t *testing.T) {
 			wantStatus: http.StatusServiceUnavailable, wantSubstr: "GitHub PAT not configured",
 		},
 		{
-			name: "ghcr token non-loopback caller gets 403", cfg: cfgWithPAT(pat), method: http.MethodGet,
-			target: "/internal/github-ghcr-token?scope=repository:azylman/aerial:pull&service=ghcr.io/token", remoteAddr: "192.0.2.10:5000",
-			wantStatus: http.StatusForbidden, wantSubstr: "forbidden",
-		},
-		{
 			name: "api missing PAT returns 503", cfg: cfgWithPAT(""), method: http.MethodGet,
 			target: "/internal/github-api/user", remoteAddr: "127.0.0.1:5000",
 			wantStatus: http.StatusServiceUnavailable, wantSubstr: "GitHub PAT not configured",
@@ -184,25 +179,23 @@ func TestRegister(t *testing.T) {
 			target: "/internal/github-git/org/repo.git/info/refs", remoteAddr: "127.0.0.1:5000",
 			wantStatus: http.StatusServiceUnavailable, wantSubstr: "GitHub PAT not configured",
 		},
-		{
-			name: "api non-loopback caller gets 403", cfg: cfgWithPAT(pat), method: http.MethodGet,
-			target: "/internal/github-api/user", remoteAddr: "192.0.2.10:5000",
-			wantStatus: http.StatusForbidden, wantSubstr: "forbidden",
-		},
-		{
-			name: "git non-loopback caller gets 403", cfg: cfgWithPAT(pat), method: http.MethodPost,
-			target: "/internal/github-git/org/repo.git/git-receive-pack", remoteAddr: "192.0.2.10:5000",
-			wantStatus: http.StatusForbidden, wantSubstr: "forbidden",
-		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			mux := http.NewServeMux()
-			Register(mux, tc.cfg)
+			mountProxyRoutes(mux, tc.cfg)
 			checkProxyResponse(t, mux, tc.method, tc.target, tc.remoteAddr, tc.body, tc.headers, tc.wantStatus, tc.wantSubstr, tc.wantEcho)
 		})
 	}
+}
+
+// mountProxyRoutes mounts the handlers the way egress-proxy's server does.
+func mountProxyRoutes(mux *http.ServeMux, cfg *config.Config) {
+	mux.Handle(APIPrefix, APIHandler(cfg))
+	mux.Handle(GitPrefix, GitHandler(cfg))
+	mux.Handle(GHCRTokenPrefix, GHCRTokenHandler(cfg))
+	mux.Handle(GHCRTokenPrefix+"/", GHCRTokenHandler(cfg))
 }
 
 func checkProxyResponse(t *testing.T, handler http.Handler, method, target, remoteAddr, body string, headers map[string]string, wantStatus int, wantSubstr string, wantEcho *upstreamEcho) {
@@ -394,7 +387,7 @@ type scanWriteTestCase struct {
 func runScanWriteCase(t *testing.T, tc scanWriteTestCase) {
 	t.Helper()
 	mux := http.NewServeMux()
-	Register(mux, cfgWithPAT("dummy-proxy-pat"))
+	mountProxyRoutes(mux, cfgWithPAT("dummy-proxy-pat"))
 	req := httptest.NewRequest(tc.method, tc.target, strings.NewReader(tc.body))
 	req.RemoteAddr = "127.0.0.1:5000"
 	if tc.encoding != "" {

@@ -51,11 +51,10 @@ const defaultChannelKey = "default"
 
 // Execution engines returned by GetEngine and VoiceEngine.
 const (
-	EngineAgy            = "agy"
-	EngineClaude         = "claude"
-	EngineCodex          = "codex"
-	EngineMuse           = "muse"
-	VoiceEngineGeminiAPI = "gemini_api"
+	EngineAgy    = "agy"
+	EngineClaude = "claude"
+	EngineCodex  = "codex"
+	EngineMuse   = "muse"
 )
 
 var ConfigSearchPaths = []string{
@@ -245,48 +244,6 @@ type TranscriptsConfig struct {
 	Stack         string `yaml:"stack,omitempty"           json:"stack,omitempty"`
 	IndexerURL    string `yaml:"indexer_url,omitempty"     json:"indexer_url,omitempty"`
 	MaxBatchBytes int    `yaml:"max_batch_bytes,omitempty" json:"max_batch_bytes,omitempty"`
-}
-
-// UnmarshalYAML rejects stale transcripts.database keys to avoid silent index fragmentation.
-func (c *TranscriptsConfig) UnmarshalYAML(value *yaml.Node) error {
-	type rawTranscripts struct {
-		Stack         string  `yaml:"stack"`
-		IndexerURL    string  `yaml:"indexer_url"`
-		MaxBatchBytes int     `yaml:"max_batch_bytes"`
-		Database      *string `yaml:"database"`
-	}
-	var raw rawTranscripts
-	if err := value.Decode(&raw); err != nil {
-		return err
-	}
-	if raw.Database != nil && strings.TrimSpace(*raw.Database) != "" {
-		return oops.In(errDomain).Errorf("transcripts: 'database' is deprecated and unsupported; transcripts are stored in the database configured by database_url")
-	}
-	c.Stack = strings.TrimSpace(raw.Stack)
-	c.IndexerURL = strings.TrimRight(strings.TrimSpace(raw.IndexerURL), "/")
-	c.MaxBatchBytes = raw.MaxBatchBytes
-	return nil
-}
-
-// UnmarshalJSON rejects stale transcripts.database keys to avoid silent index fragmentation.
-func (c *TranscriptsConfig) UnmarshalJSON(b []byte) error {
-	type rawTranscripts struct {
-		Stack         string  `json:"stack"`
-		IndexerURL    string  `json:"indexer_url"`
-		MaxBatchBytes int     `json:"max_batch_bytes"`
-		Database      *string `json:"database"`
-	}
-	var raw rawTranscripts
-	if err := json.Unmarshal(b, &raw); err != nil {
-		return err
-	}
-	if raw.Database != nil && strings.TrimSpace(*raw.Database) != "" {
-		return oops.In(errDomain).Errorf("transcripts: 'database' is deprecated and unsupported; transcripts are stored in the database configured by database_url")
-	}
-	c.Stack = strings.TrimSpace(raw.Stack)
-	c.IndexerURL = strings.TrimRight(strings.TrimSpace(raw.IndexerURL), "/")
-	c.MaxBatchBytes = raw.MaxBatchBytes
-	return nil
 }
 
 // CredentialSource selects an explicit credential file or disables provisioning.
@@ -1028,8 +985,6 @@ func (c *ConfigData) VoiceEngine() string {
 		return c.GetEngine()
 	}
 	switch engine {
-	case VoiceEngineGeminiAPI, "gemini", "direct_api":
-		return VoiceEngineGeminiAPI
 	case EngineClaude:
 		return EngineClaude
 	case EngineCodex:
