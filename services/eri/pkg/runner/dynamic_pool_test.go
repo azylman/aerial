@@ -491,13 +491,13 @@ func TestDynamicVoicePool_WiringAndPropagations(t *testing.T) {
 	dyn.SetSessionManager(sessMgr)
 	dyn.SetSessionCallbacks(getRec, onRot)
 	dyn.UpdateModel("gemini-3.8-flash-low")
-	dyn.UpdateEngine("gemini_api", "/bin/claude")
+	dyn.UpdateEngine("claude", "/bin/claude")
 
 	require.True(t, initialPool.rescuerSet, "initial pool rescuer set")
 	require.True(t, initialPool.managerSet, "initial pool manager set")
 	require.True(t, initialPool.callbacksSet, "initial pool callbacks set")
 	require.Equal(t, "gemini-3.8-flash-low", initialPool.modelUpdated, "initial pool modelUpdated")
-	require.Equal(t, "gemini_api", initialPool.engineUpdated, "initial pool engineUpdated")
+	require.Equal(t, "claude", initialPool.engineUpdated, "initial pool engineUpdated")
 
 	// Swap factory to return candidatePool with new fingerprint, then MarkDirty()
 	sf.set(candidatePool, "fp-2", nil)

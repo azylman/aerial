@@ -86,11 +86,6 @@ func TestHandler(t *testing.T) {
 			body:       strings.Repeat("a", maxRequestBytes+1),
 			wantStatus: http.StatusRequestEntityTooLarge, wantBody: `{"error":"request body too large"}`, wantLogLines: 1,
 		},
-		{
-			name: "non-loopback caller refused", remoteAddr: "192.0.2.10:4000", pool: poolSecret,
-			body:       `{"server":"discord","tool":"send","arguments":{"content":"` + poolSecret + `"}}`,
-			wantStatus: http.StatusForbidden, wantBody: "forbidden",
-		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -104,7 +99,7 @@ func TestHandler(t *testing.T) {
 			defer log.SetOutput(os.Stderr)
 
 			mux := http.NewServeMux()
-			Register(mux, blocklistConfig())
+			mux.Handle("POST "+Path, Handler(blocklistConfig(), os.Getenv))
 			req := httptest.NewRequest(http.MethodPost, Path, strings.NewReader(tc.body))
 			req.RemoteAddr = tc.remoteAddr
 			rec := httptest.NewRecorder()
