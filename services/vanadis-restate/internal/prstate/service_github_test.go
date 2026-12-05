@@ -221,78 +221,6 @@ func collaboratorPR() *PRState {
 	return svcRow("h1", "", RegistryStatusOpen, TerminalNone)
 }
 
-func TestPRObjectServiceHandleConflictCheck(t *testing.T) {
-	t.Parallel()
-	conflicted := false
-	dirty := fetchResult{pr: GitHubPR{Number: 101, State: "open", Mergeable: &conflicted, Head: GitHubPRRef{SHA: "h1"}}}
-	clean := fetchResult{pr: GitHubPR{Number: 101, State: "open", MergeableState: "clean", Head: GitHubPRRef{SHA: "h1"}}}
-	ev := func(head string) PREvent {
-		return PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: head, Branch: "feat", EriEffects: []EriEffect{dmEffect()}}
-	}
-	recheck := sentCall{service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerConflictCheck, input: ev("h1"), delayed: true}
-	tests := []struct {
-		name          string
-		state         *PRState
-		failGet       bool
-		ev            PREvent
-		gh            *fakeGitHub
-		wantErr       bool
-		wantSet       bool
-		wantGHCalls   []string
-		wantFacts     []string
-		wantDMs       int
-		wantSendCount int
-		wantFirstSend *sentCall
-	}{
-		{
-			name: "restate conflict on a registered pr publishes the conflict fact", state: registeredPR(), ev: ev("h1"), gh: &fakeGitHub{mergeability: dirty},
-			wantSet: true, wantGHCalls: []string{"mergeability 101"}, wantFacts: []string{"conflict"}, wantSendCount: 1, wantFirstSend: &recheck,
-		},
-		{
-			name: "restate conflict on a collaborator pr fires the carried dm", state: collaboratorPR(), ev: ev("h1"), gh: &fakeGitHub{mergeability: dirty},
-			wantSet: true, wantGHCalls: []string{"mergeability 101"}, wantDMs: 1, wantSendCount: 1, wantFirstSend: &recheck,
-		},
-		{name: "restate clean head records nothing more", state: registeredPR(), ev: ev("h1"), gh: &fakeGitHub{mergeability: clean}, wantSet: true, wantGHCalls: []string{"mergeability 101"}},
-		{
-			name: "restate retryable read schedules a recheck", state: registeredPR(), ev: ev("h1"), gh: &fakeGitHub{mergeability: fetchResult{err: errGHServer}},
-			wantGHCalls: []string{"mergeability 101"}, wantSendCount: 1, wantFirstSend: &recheck,
-		},
-		{name: "restate kv failure surfaces", failGet: true, ev: ev("h1"), gh: &fakeGitHub{}, wantErr: true},
-		{name: "missing head is ignored", state: registeredPR(), ev: ev(""), gh: &fakeGitHub{}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			mc, rec := prKV(t, tc.state, tc.failGet, false)
-			stubRun(mc, true)
-			facts := &fakeFactPublisher{}
-			eri := &fakeEriEffector{}
-			svc := NewPRObjectService().WithFactPublisher(facts).WithEriEffector(eri)
-			if tc.gh != nil {
-				svc = svc.WithGitHub(tc.gh)
-			}
-			err := svc.HandleConflictCheck(restate.WithMockContext(mc), tc.ev)
-			require.Equal(t, tc.wantErr, err != nil)
-			require.Equal(t, tc.wantSet, rec.setCalled)
-			if tc.failGet {
-				return
-			}
-			require.Equal(t, tc.wantGHCalls, tc.gh.Calls())
-			var gotFacts []string
-			for _, c := range facts.Calls() {
-				gotFacts = append(gotFacts, c.fact.Event)
-			}
-			require.Equal(t, tc.wantFacts, gotFacts)
-			require.Len(t, eri.Calls(), tc.wantDMs)
-			sends := rec.sends.snapshot()
-			require.Len(t, sends, tc.wantSendCount)
-			if tc.wantFirstSend != nil {
-				require.Equal(t, *tc.wantFirstSend, sends[0])
-			}
-		})
-	}
-}
-
 func TestPRObjectServiceHandleBranchConflict(t *testing.T) {
 	t.Parallel()
 	published := func() *PRState {
@@ -398,34 +326,6 @@ func TestPRObjectServiceHandleHeadRefMissing(t *testing.T) {
 				indexed = indexed || s.method == prwire.RepoHandlerPRIndex
 			}
 			require.Equal(t, tc.wantIndex, indexed)
-		})
-	}
-}
-
-func TestRestateConflictCheckerCheckConflict(t *testing.T) {
-	t.Parallel()
-	no := false
-	tests := []struct {
-		name     string
-		gh       GitHubEffector
-		want     bool
-		wantErr  bool
-		wantCall bool
-	}{
-		{name: "dirty open head conflicts", gh: &fakeGitHub{mergeability: fetchResult{pr: GitHubPR{State: "open", Mergeable: &no, Head: GitHubPRRef{SHA: "H1"}}}}, want: true},
-		{name: "merged is not a conflict", gh: &fakeGitHub{mergeability: fetchResult{pr: GitHubPR{Merged: true, Mergeable: &no}}}},
-		{name: "closed is not a conflict", gh: &fakeGitHub{mergeability: fetchResult{pr: GitHubPR{State: "closed", Mergeable: &no}}}},
-		{name: "moved head is not a conflict", gh: &fakeGitHub{mergeability: fetchResult{pr: GitHubPR{State: "open", Mergeable: &no, Head: GitHubPRRef{SHA: "h2"}}}}},
-		{name: "terminal read is not a conflict", gh: &fakeGitHub{mergeability: fetchResult{err: errGHNotFound}}},
-		{name: "retryable read fails", gh: &fakeGitHub{mergeability: fetchResult{err: errGHServer}}, wantErr: true},
-		{name: "missing client fails", wantErr: true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := restateConflictChecker{gh: tc.gh}.CheckConflict(context.Background(), "azylman/aerial", 101, "h1")
-			require.Equal(t, tc.want, got)
-			require.Equal(t, tc.wantErr, err != nil)
 		})
 	}
 }

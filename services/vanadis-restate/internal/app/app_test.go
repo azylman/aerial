@@ -199,20 +199,20 @@ type discoveryManifest struct {
 }
 
 // bindPRObjectHandlers and bindRepoObjectHandlers are the complete sorted
-// handler sets the default-agent runner registers (37 and 17).
+// handler sets the default-agent runner registers (35 and 15).
 var (
 	bindPRObjectHandlers = []string{
 		"GetBuildLifecycle", "GetDeployView", "HandleApprovalPassed", "HandleAutoMergeStallCheck", "HandleBranchConflict", "HandleBuildMetadata", "HandleCIRecovered",
 		"HandleCheckFailed", "HandleCheckPassed", "HandleCheckRerunRequested", "HandleCheckStatus", "HandleClosed", "HandleCollaboratorAlert", "HandleConflict",
-		"HandleConflictCheck", "HandleConflictResolved", "HandleDeployAttemptFailed",
+		"HandleDeployAttemptFailed",
 		"HandleDeployFailed", "HandleDeployFailureDeadline", "HandleDeployObserved", "HandleDeploySuccess", "HandleHeadRefMissing",
-		"HandleKustomizationRequested", "HandleMainAdvanced", "HandleMerged", "HandleOpened", "HandleReadinessRetry", "HandleReadyForReview", "HandleReconcileLost", "HandleReopened",
+		"HandleKustomizationRequested", "HandleMainAdvanced", "HandleMerged", "HandleOpened", "HandleReadyForReview", "HandleReconcileLost", "HandleReopened",
 		"HandleRolloutProgress", "HandleSelfRegistered", "HandleSynchronized", "Register", "RetryEriEffect", "RetryFactEffect", "RetryFluxReconcile",
 		"RetryReadiness",
 	}
 	bindRepoObjectHandlers = []string{
-		"HandleAutoUpdate", "HandleCheckRunBySHA", "HandleFanout", "HandleGitPush", "HandleHeldExpiry", "HandleHeldReplay", "HandleImagePromotion",
-		"HandleImageReadyBySHA", "HandleKustomizationStatus", "HandleMainPush", "HandlePRIndex", "HandlePushBySHA", "HandleRolloutIndex", "HandleUntrackedReconcile",
+		"HandleAutoUpdate", "HandleCheckRunBySHA", "HandleGitPush", "HandleHeldExpiry", "HandleHeldReplay", "HandleImagePromotion",
+		"HandleMainPush", "HandlePRIndex", "HandlePushBySHA", "HandleRolloutIndex", "HandleUntrackedReconcile",
 		"HandleWorkflowRerun",
 		"HandleWorkflowRunBySHA", "ListRollouts", "ResolvePRBySHA",
 	}
