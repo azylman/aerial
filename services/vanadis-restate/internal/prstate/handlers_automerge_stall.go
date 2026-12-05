@@ -1,0 +1,177 @@
+package prstate
+
+import (
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	restate "github.com/restatedev/sdk-go"
+
+	"github.com/azylman/aerial/pkg/prwire"
+)
+
+const (
+	// AutoMergeStallCheckDelay is the debounce window before PRObject
+	// inspects GitHub for a stalled auto-merge after a qualifying check,
+	// approval, or auto-merge arming event.
+	AutoMergeStallCheckDelay = 90 * time.Second
+
+	autoMergeStallUnknownRetryDelay = 60 * time.Second
+	maxAutoMergeStallUnknownRetries = 2
+	maxAutoMergeStallMergeRetries   = 3
+)
+
+var autoMergeStallRemediatedTotal = prometheus.NewCounter(prometheus.CounterOpts{
+	Name: "prstate_automerge_stall_remediated_total",
+	Help: "Stalled GitHub auto-merge pull requests remediated by PRObject via atomic SHA-fenced merge.",
+})
+
+func init() {
+	registerCollector(autoMergeStallRemediatedTotal)
+}
+
+// AutoMergeStallCheckRequest is the delayed self-send payload for
+// HandleAutoMergeStallCheck. Seq debounces bursts of passing checks so only
+// the final timer queries GitHub.
+type AutoMergeStallCheckRequest struct {
+	Repo        string `json:"repo"`
+	PRNumber    int    `json:"pr_number"`
+	HeadSHA     string `json:"head_sha"`
+	ReopenEpoch uint64 `json:"reopen_epoch"`
+	Seq         uint64 `json:"seq"`
+	Attempt     int    `json:"attempt"`
+}
+
+// scheduleAutoMergeStallCheck increments the debounce sequence, persists st,
+// and schedules a delayed HandleAutoMergeStallCheck self-send when auto-merge
+// is armed on an open PR with a usable head SHA.
+func (s *PRObjectService) scheduleAutoMergeStallCheck(ctx restate.ObjectContext, st *PRState) {
+	if s.github == nil || st == nil || st.Terminal.Absorbing() || !st.AutoMergeArmed || usableHeadSHA(st.HeadSHA) == "" {
+		return
+	}
+	st.AutoMergeStallCheckSeq++
+	restate.Set(ctx, s.stateKey, st)
+	restate.ObjectSend(ctx, prwire.PRObjectServiceName, prwire.PRObjectKey(st.Repo, st.PRNumber), prwire.PRHandlerAutoMergeStallCheck).Send(
+		AutoMergeStallCheckRequest{
+			Repo:        st.Repo,
+			PRNumber:    st.PRNumber,
+			HeadSHA:     st.HeadSHA,
+			ReopenEpoch: st.ReopenEpoch,
+			Seq:         st.AutoMergeStallCheckSeq,
+		},
+		restate.WithDelay(AutoMergeStallCheckDelay),
+	)
+}
+
+// HandleApprovalPassed schedules a debounced auto-merge stall check when a
+// maintainer approval succeeds on an open PR with auto-merge armed.
+func (s *PRObjectService) HandleApprovalPassed(ctx restate.ObjectContext, ev PREvent) error {
+	if strings.TrimSpace(ev.Repo) == "" || ev.PRNumber <= 0 {
+		return nil
+	}
+	st, err := s.loadOrCreatePRState(ctx, ev)
+	if err != nil {
+		return err
+	}
+	if st.ApplyEvent(ev) != DispositionApply {
+		return nil
+	}
+	s.scheduleAutoMergeStallCheck(ctx, st)
+	return nil
+}
+
+// HandleAutoMergeStallCheck checks whether an armed PR is clean and stalled on
+// GitHub auto-merge, and if so executes an atomic SHA-fenced merge. Superseded
+// sequence numbers, terminal PRs, moved heads, and disabled auto-merge drop
+// cleanly without mutating GitHub.
+func (s *PRObjectService) HandleAutoMergeStallCheck(ctx restate.ObjectContext, req AutoMergeStallCheckRequest) error {
+	if s.github == nil || strings.TrimSpace(req.Repo) == "" || req.PRNumber <= 0 || usableHeadSHA(req.HeadSHA) == "" {
+		return nil
+	}
+	st, err := restate.Get[*PRState](ctx, s.stateKey)
+	if err != nil {
+		return err
+	}
+	if !autoMergeStallCheckActive(st, req) {
+		return nil
+	}
+	gh := journaled(ctx, s.github)
+	pr, gerr := gh.FetchPRMergeability(ctx, req.Repo, req.PRNumber)
+	if gerr != nil {
+		if gerr.Retryable() && req.Attempt < maxAutoMergeStallMergeRetries {
+			rescheduleAutoMergeStallCheck(ctx, req, autoMergeStallRetryDelay(gerr))
+		}
+		return nil
+	}
+	if !isPRAutoMergeEligible(pr, req.HeadSHA) {
+		return nil
+	}
+	if IsMergeabilityUnknown(pr) {
+		if req.Attempt < maxAutoMergeStallUnknownRetries {
+			rescheduleAutoMergeStallCheck(ctx, req, autoMergeStallUnknownRetryDelay)
+		}
+		return nil
+	}
+	if !isPRCleanForMerge(pr) {
+		return nil
+	}
+	method := normalizeMergeMethod(pr.AutoMerge.MergeMethod)
+	outcome, gerr := gh.MergePR(ctx, req.Repo, req.PRNumber, req.HeadSHA, method)
+	if gerr != nil {
+		if gerr.Retryable() && req.Attempt < maxAutoMergeStallMergeRetries {
+			rescheduleAutoMergeStallCheck(ctx, req, autoMergeStallRetryDelay(gerr))
+		}
+		return nil
+	}
+	if outcome == MergePRMerged {
+		reportAutoMergeStallRemediated(ctx, req, method)
+	}
+	return nil
+}
+
+func autoMergeStallCheckActive(st *PRState, req AutoMergeStallCheckRequest) bool {
+	if st == nil || st.Terminal.Absorbing() || !st.AutoMergeArmed {
+		return false
+	}
+	return req.ReopenEpoch == st.ReopenEpoch &&
+		strings.EqualFold(strings.TrimSpace(req.HeadSHA), strings.TrimSpace(st.HeadSHA)) &&
+		req.Seq == st.AutoMergeStallCheckSeq
+}
+
+func isPRAutoMergeEligible(pr GitHubPR, headSHA string) bool {
+	return strings.EqualFold(strings.TrimSpace(pr.State), stateOpenGitHub) &&
+		!pr.Merged &&
+		!pr.Draft &&
+		strings.EqualFold(strings.TrimSpace(pr.Head.SHA), strings.TrimSpace(headSHA)) &&
+		pr.AutoMerge != nil
+}
+
+func isPRCleanForMerge(pr GitHubPR) bool {
+	return pr.Mergeable != nil && *pr.Mergeable && strings.EqualFold(strings.TrimSpace(pr.MergeableState), "clean")
+}
+
+func reportAutoMergeStallRemediated(ctx restate.ObjectContext, req AutoMergeStallCheckRequest, method string) {
+	_, _ = restate.Run(ctx, func(rc restate.RunContext) (restate.Void, error) {
+		autoMergeStallRemediatedTotal.Inc()
+		slog.InfoContext(rc, "[prstate] auto-merge stall remediated",
+			"pr", prwire.PRObjectKey(req.Repo, req.PRNumber),
+			"head_sha", req.HeadSHA,
+			"merge_method", method,
+		)
+		return restate.Void{}, nil
+	}, restate.WithName("report-automerge-stall-remediated"))
+}
+
+func rescheduleAutoMergeStallCheck(ctx restate.ObjectContext, req AutoMergeStallCheckRequest, delay time.Duration) {
+	next := req
+	next.Attempt++
+	restate.ObjectSend(ctx, prwire.PRObjectServiceName, prwire.PRObjectKey(req.Repo, req.PRNumber), prwire.PRHandlerAutoMergeStallCheck).Send(next, restate.WithDelay(delay))
+}
+
+func autoMergeStallRetryDelay(gerr *GitHubError) time.Duration {
+	if gerr != nil && gerr.RateLimited && gerr.RetryAfter > 0 {
+		return gerr.RetryAfter
+	}
+	return AutoMergeStallCheckDelay
+}

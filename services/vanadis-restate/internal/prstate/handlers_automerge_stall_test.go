@@ -1,0 +1,272 @@
+package prstate
+
+import (
+	"testing"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus/testutil"
+	restate "github.com/restatedev/sdk-go"
+	"github.com/stretchr/testify/require"
+
+	"github.com/azylman/aerial/pkg/prwire"
+)
+
+func stallTestCleanPR(method string) GitHubPR {
+	yes := true
+	return GitHubPR{
+		Number:         101,
+		State:          "open",
+		Head:           GitHubPRRef{SHA: "h1"},
+		Mergeable:      &yes,
+		MergeableState: "clean",
+		AutoMerge:      &GitHubAutoMerge{MergeMethod: method},
+	}
+}
+
+func stallTestBaseState() *PRState {
+	st := NewPRState("azylman/aerial", 101)
+	st.HeadSHA = "h1"
+	st.AutoMergeArmed = true
+	st.AutoMergeStallCheckSeq = 3
+	return st
+}
+
+func TestPRObjectService_HandleAutoMergeStallCheck_Guards(t *testing.T) {
+	t.Parallel()
+	yes, no := true, false
+	baseReq := AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3}
+
+	tests := []struct {
+		name      string
+		seed      *PRState
+		req       AutoMergeStallCheckRequest
+		gh        *fakeGitHub
+		wantCalls []string
+		wantSends []sentCall
+	}{
+		{
+			name: "superseded seq drops with zero github calls",
+			seed: stallTestBaseState(),
+			req:  AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 2},
+			gh:   &fakeGitHub{mergeability: fetchResult{pr: stallTestCleanPR("squash")}},
+		},
+		{
+			name: "terminal pr drops with zero github calls",
+			seed: func() *PRState { st := stallTestBaseState(); st.MarkTerminal(TerminalMerged); return st }(),
+			req:  baseReq,
+			gh:   &fakeGitHub{mergeability: fetchResult{pr: stallTestCleanPR("squash")}},
+		},
+		{
+			name: "head mismatch drops with zero github calls",
+			seed: func() *PRState { st := stallTestBaseState(); st.HeadSHA = "h2"; return st }(),
+			req:  baseReq,
+			gh:   &fakeGitHub{mergeability: fetchResult{pr: stallTestCleanPR("squash")}},
+		},
+		{
+			name: "reopen epoch mismatch drops with zero github calls",
+			seed: func() *PRState { st := stallTestBaseState(); st.ReopenEpoch = 1; return st }(),
+			req:  baseReq,
+			gh:   &fakeGitHub{mergeability: fetchResult{pr: stallTestCleanPR("squash")}},
+		},
+		{
+			name: "manual auto_merge disable respected",
+			seed: stallTestBaseState(),
+			req:  baseReq,
+			gh: &fakeGitHub{mergeability: fetchResult{pr: func() GitHubPR {
+				pr := stallTestCleanPR("squash")
+				pr.AutoMerge = nil
+				return pr
+			}()}},
+			wantCalls: []string{"mergeability 101"},
+		},
+		{
+			name: "non-clean mergeable state does not merge",
+			seed: stallTestBaseState(),
+			req:  baseReq,
+			gh: &fakeGitHub{mergeability: fetchResult{pr: GitHubPR{
+				Number: 101, State: "open", Head: GitHubPRRef{SHA: "h1"},
+				Mergeable: &yes, MergeableState: "blocked", AutoMerge: &GitHubAutoMerge{MergeMethod: "squash"},
+			}}},
+			wantCalls: []string{"mergeability 101"},
+		},
+		{
+			name: "unmergeable pr does not merge",
+			seed: stallTestBaseState(),
+			req:  baseReq,
+			gh: &fakeGitHub{mergeability: fetchResult{pr: GitHubPR{
+				Number: 101, State: "open", Head: GitHubPRRef{SHA: "h1"},
+				Mergeable: &no, MergeableState: "dirty", AutoMerge: &GitHubAutoMerge{MergeMethod: "squash"},
+			}}},
+			wantCalls: []string{"mergeability 101"},
+		},
+		{
+			name: "mergeability unknown reschedules bounded retry",
+			seed: stallTestBaseState(),
+			req:  baseReq,
+			gh: &fakeGitHub{mergeability: fetchResult{pr: GitHubPR{
+				Number: 101, State: "open", Head: GitHubPRRef{SHA: "h1"},
+				MergeableState: "unknown", AutoMerge: &GitHubAutoMerge{MergeMethod: "squash"},
+			}}},
+			wantCalls: []string{"mergeability 101"},
+			wantSends: []sentCall{{
+				service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+				input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, Attempt: 1},
+				delayed: true,
+			}},
+		},
+		{
+			name: "mergeability unknown stops at retry cap",
+			seed: stallTestBaseState(),
+			req:  AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, Attempt: maxAutoMergeStallUnknownRetries},
+			gh: &fakeGitHub{mergeability: fetchResult{pr: GitHubPR{
+				Number: 101, State: "open", Head: GitHubPRRef{SHA: "h1"},
+				MergeableState: "unknown", AutoMerge: &GitHubAutoMerge{MergeMethod: "squash"},
+			}}},
+			wantCalls: []string{"mergeability 101"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mc, rec := newStateMock(t, tc.seed)
+			stubRun(mc, true)
+			err := NewPRObjectService().WithGitHub(tc.gh).HandleAutoMergeStallCheck(restate.WithMockContext(mc), tc.req)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantCalls, tc.gh.Calls())
+			require.Equal(t, tc.wantSends, rec.sends.snapshot())
+		})
+	}
+}
+
+func TestPRObjectService_HandleAutoMergeStallCheck_Merge(t *testing.T) {
+	baseReq := AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3}
+
+	tests := []struct {
+		name               string
+		req                AutoMergeStallCheckRequest
+		gh                 *fakeGitHub
+		wantCalls          []string
+		wantSends          []sentCall
+		wantRemediatedIncr float64
+	}{
+		{
+			name: "clean stalled pr merges with normalized method and increments counter",
+			req:  baseReq,
+			gh: &fakeGitHub{
+				mergeability: fetchResult{pr: stallTestCleanPR("REBASE")},
+				mergePR:      mergePRResult{outcome: MergePRMerged},
+			},
+			wantCalls:          []string{"mergeability 101", "merge 101 h1 rebase"},
+			wantRemediatedIncr: 1,
+		},
+		{
+			name: "blocked 405/409/422 merge is terminal no-op",
+			req:  baseReq,
+			gh: &fakeGitHub{
+				mergeability: fetchResult{pr: stallTestCleanPR("squash")},
+				mergePR:      mergePRResult{outcome: MergePRBlocked},
+			},
+			wantCalls: []string{"mergeability 101", "merge 101 h1 squash"},
+		},
+		{
+			name: "429 rate limited merge reschedules delayed retry",
+			req:  baseReq,
+			gh: &fakeGitHub{
+				mergeability: fetchResult{pr: stallTestCleanPR("squash")},
+				mergePR:      mergePRResult{err: &GitHubError{Status: 429, RateLimited: true, RetryAfter: 120 * time.Second, Message: "rate limited"}},
+			},
+			wantCalls: []string{"mergeability 101", "merge 101 h1 squash"},
+			wantSends: []sentCall{{
+				service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+				input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, Attempt: 1},
+				delayed: true,
+			}},
+		},
+		{
+			name:      "retryable fetch error reschedules delayed retry",
+			req:       baseReq,
+			gh:        &fakeGitHub{mergeability: fetchResult{err: errGHServer}},
+			wantCalls: []string{"mergeability 101"},
+			wantSends: []sentCall{{
+				service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+				input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, Attempt: 1},
+				delayed: true,
+			}},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			mc, rec := newStateMock(t, stallTestBaseState())
+			stubRun(mc, true)
+			before := testutil.ToFloat64(autoMergeStallRemediatedTotal)
+			err := NewPRObjectService().WithGitHub(tc.gh).HandleAutoMergeStallCheck(restate.WithMockContext(mc), tc.req)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantCalls, tc.gh.Calls())
+			require.Equal(t, tc.wantSends, rec.sends.snapshot())
+			require.Equal(t, tc.wantRemediatedIncr, testutil.ToFloat64(autoMergeStallRemediatedTotal)-before)
+		})
+	}
+}
+
+func TestPRObjectService_HandleApprovalPassed(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		seed      *PRState
+		ev        PREvent
+		wantSeq   uint64
+		wantSends []sentCall
+	}{
+		{
+			name: "armed open pr schedules debounced stall check",
+			seed: func() *PRState {
+				st := NewPRState("azylman/aerial", 101)
+				st.HeadSHA = "h1"
+				st.AutoMergeArmed = true
+				return st
+			}(),
+			ev:      PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1"},
+			wantSeq: 1,
+			wantSends: []sentCall{{
+				service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+				input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 1},
+				delayed: true,
+			}},
+		},
+		{
+			name: "unarmed pr does not schedule stall check",
+			seed: func() *PRState {
+				st := NewPRState("azylman/aerial", 101)
+				st.HeadSHA = "h1"
+				return st
+			}(),
+			ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1"},
+		},
+		{
+			name: "stale head event is dropped",
+			seed: func() *PRState {
+				st := NewPRState("azylman/aerial", 101)
+				st.HeadSHA = "h2"
+				st.AutoMergeArmed = true
+				return st
+			}(),
+			ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mc, rec := newStateMock(t, tc.seed)
+			err := NewPRObjectService().WithGitHub(&fakeGitHub{}).HandleApprovalPassed(restate.WithMockContext(mc), tc.ev)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantSends, rec.sends.snapshot())
+			if tc.wantSeq > 0 {
+				require.NotNil(t, rec.saved)
+				require.Equal(t, tc.wantSeq, rec.saved.AutoMergeStallCheckSeq)
+			}
+		})
+	}
+}
