@@ -303,6 +303,13 @@ aerial_go_image(
     base = "@eri_restate_base",
     bin_path = "/app/eri-restate",
     binary = "//services/eri-restate/cmd/eri-restate:eri-restate",
+    env = {
+        "GOCACHE": "/data/cache/go-build",
+        "GOFLAGS": "-trimpath",
+        "GOLANGCI_LINT_CACHE": "/data/cache/golangci-lint",
+        "GOMODCACHE": "/data/cache/go/pkg/mod",
+        "GOPATH": "/data/cache/go",
+    },
     exposed_ports = [
         "4028/tcp",
         "9080/tcp",
