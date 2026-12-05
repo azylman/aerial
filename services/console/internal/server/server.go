@@ -622,6 +622,12 @@ func SetupConsoleMux(cfg ConsoleConfig, assetReg *AssetRegistry) http.Handler {
 
 // RunConsoleServer starts the GitHub poller, creates the asset registry, and listens on the configured port.
 func RunConsoleServer(ctx context.Context, cfg ConsoleConfig) error {
+	return runConsoleServer(ctx, cfg, "")
+}
+
+// runConsoleServer is RunConsoleServer with the GitHub API base URL injected;
+// an empty githubAPIBaseURL uses the public GitHub API.
+func runConsoleServer(ctx context.Context, cfg ConsoleConfig, githubAPIBaseURL string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -660,16 +666,10 @@ func RunConsoleServer(ctx context.Context, cfg ConsoleConfig) error {
 		}
 	}()
 
-	repos := cfg.GHRepos
-	if len(repos) == 0 && cfg.GHRepo != "" {
-		repos = []string{cfg.GHRepo}
-	}
-	if len(repos) > 0 {
-		globalGHPoller = NewMultiGitHubPoller(repos, cfg.GHToken)
+	if len(cfg.GHRepos) > 0 {
+		globalGHPoller = NewMultiGitHubPoller(cfg.GHRepos, cfg.GHToken)
 		globalGHPoller.configPath = cfg.ConfigPath
-		if cfg.APIBaseURL != "" {
-			globalGHPoller.apiBaseURL = cfg.APIBaseURL
-		}
+		globalGHPoller.apiBaseURL = githubAPIBaseURL
 		globalGHPoller.Start(ctx)
 	}
 
