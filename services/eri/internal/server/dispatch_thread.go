@@ -8,42 +8,12 @@ import (
 	"github.com/bwmarrin/discordgo"
 	"github.com/samber/oops"
 
-	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/services/eri/pkg/config"
-	"github.com/azylman/aerial/services/eri/pkg/queue"
-	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
 
 const discordErrCodeThreadAlreadyCreated = 160004
 
-var (
-	mentionAndEmojiRegex = regexp.MustCompile(`(?i)<(@!?|@&|#|a?:[a-z0-9_]+:)\d+>`)
-	reDispatchSource     = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
-)
-
-func validateDispatchRequest(req *DispatchRequest) error {
-	source := strings.ToLower(strings.TrimSpace(req.Source))
-	if !reDispatchSource.MatchString(source) {
-		return oops.In(errDomain).New("Invalid payload: 'source' must match ^[a-z0-9_-]{1,64}$")
-	}
-	if strings.TrimSpace(req.Prompt) == "" {
-		return oops.In(errDomain).New("Invalid payload: 'prompt' field is required and cannot be empty")
-	}
-	sessionID := strings.TrimSpace(req.SessionID)
-	if sessionID != "" {
-		if discordutil.IsSnowflake(sessionID) || strings.HasPrefix(strings.ToLower(sessionID), "discord-") || !queue.IsValidThreadKey(sessionID) {
-			return oops.In(errDomain).New("Invalid payload: 'session_id' cannot be a numeric snowflake, start with 'discord-', or contain invalid characters")
-		}
-	}
-	effort := strings.ToLower(strings.TrimSpace(req.Effort))
-	if effort != "" && effort != config.EffortLow && effort != config.EffortMedium && effort != config.EffortHigh {
-		return oops.In(errDomain).New("Invalid payload: 'effort' must be 'low', 'medium', or 'high'")
-	}
-	req.TargetID = runner.NormalizeEnvTargetID(req.TargetID)
-	req.VanadisChunkID = strings.TrimSpace(req.VanadisChunkID)
-	req.CardKey = strings.TrimSpace(req.CardKey)
-	return nil
-}
+var mentionAndEmojiRegex = regexp.MustCompile(`(?i)<(@!?|@&|#|a?:[a-z0-9_]+:)\d+>`)
 
 func validatePromptEffort(effort string) error {
 	effort = strings.ToLower(strings.TrimSpace(effort))

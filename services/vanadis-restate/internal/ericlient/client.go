@@ -131,10 +131,6 @@ type EriClient interface {
 	CancelDispatch(ctx context.Context, chunkID string) error
 	Prompt(ctx context.Context, threadID, prompt string) error
 	PromptKeyed(ctx context.Context, threadID, prompt, idempotencyKey string) error
-	Widget(ctx context.Context, req StatusWidgetRequest) (string, error)
-	// DeleteWidget removes a status widget message posted by agent. A message
-	// that is already gone is a success.
-	DeleteWidget(ctx context.Context, agent, channelID, messageID string) error
 	UpsertCard(ctx context.Context, cardKey string, req cardwire.UpsertCardRequest) (string, error)
 	SinkCard(ctx context.Context, cardKey string, req cardwire.SinkCardRequest) (string, error)
 	Message(ctx context.Context, channelID, content string) error

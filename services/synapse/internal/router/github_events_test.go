@@ -354,6 +354,56 @@ func TestRestateOwnedBuildMetadataPaths(t *testing.T) {
 	}
 }
 
+func TestProcessOwnedBuildMetadataCheck_MissingAndTransientErrors(t *testing.T) {
+	t.Parallel()
+	const runJSON = `{"id":7,"run_number":1,"run_attempt":1,"path":".github/workflows/ci.yml","event":"pull_request","head_sha":"` + ownedHead + `","head_branch":"feat","status":"completed","conclusion":"success","repository":{"full_name":"azylman/aerial"}}`
+	body := []byte(`{"action":"completed","check_run":{"name":"` + model.BuildMetadataCheckName + `","head_sha":"` + ownedHead + `","status":"completed","conclusion":"success","pull_requests":[{"number":42}]},"repository":{"full_name":"azylman/aerial"}}`)
+
+	tests := []struct {
+		name     string
+		ghStatus int
+		wantErr  bool
+	}{
+		{name: "missing build metadata warns and succeeds without retry", ghStatus: http.StatusOK, wantErr: false},
+		{name: "transient github api error returns error for retry", ghStatus: http.StatusBadGateway, wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ghSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.ghStatus != http.StatusOK {
+					w.WriteHeader(tc.ghStatus)
+					return
+				}
+				var writeErr error
+				switch r.URL.Path {
+				case "/repos/azylman/aerial/actions/runs":
+					_, writeErr = w.Write([]byte(`{"workflow_runs":[` + runJSON + `]}`))
+				case "/repos/azylman/aerial/actions/runs/7":
+					_, writeErr = w.Write([]byte(runJSON))
+				case "/repos/azylman/aerial/commits/" + ownedHead + "/check-runs":
+					_, writeErr = w.Write([]byte(`{"check_runs":[]}`))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+				assert.NoError(t, writeErr)
+			}))
+			defer ghSrv.Close()
+
+			h := newOwnedHarness(t, Config{GitHubAPIURL: ghSrv.URL}, &ownedIngress{
+				sendCode: http.StatusAccepted,
+				callCode: http.StatusOK,
+				callBody: `{"found":true,"status":"open","head_sha":"` + ownedHead + `"}`,
+			}, "")
+			_, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventCheckRun, "d1", body)
+			require.Equal(t, tc.wantErr, err != nil, "ProcessGitHubEvent() err = %v, wantErr %v", err, tc.wantErr)
+			paths, bodies := h.ingress.sends()
+			require.Empty(t, paths, "sends")
+			require.Empty(t, bodies, "send bodies")
+		})
+	}
+}
+
 func TestRefreshOwnedWorkflowRunBuildMetadata(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

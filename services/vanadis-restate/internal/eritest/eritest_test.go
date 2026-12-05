@@ -65,30 +65,6 @@ func TestClientDispatchAccepted(t *testing.T) {
 	}
 }
 
-func TestClientWidget(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name    string
-		client  Client
-		wantID  string
-		wantErr error
-	}{
-		{"default id", Client{}, "msg-123", nil},
-		{"configured id", Client{WidgetID: "widget-7"}, "widget-7", nil},
-		{"error returns empty id", Client{WidgetID: "widget-7", WidgetErr: errBoom}, "", errBoom},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			c := tc.client
-			id, err := c.Widget(context.Background(), ericlient.StatusWidgetRequest{Banner: "note"})
-			assert.Equal(t, tc.wantID, id)
-			assert.Equal(t, tc.wantErr, err)
-			assert.Equal(t, "note", c.LastWidget.Banner)
-		})
-	}
-}
-
 func TestClientNotifications(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -97,8 +73,8 @@ func TestClientNotifications(t *testing.T) {
 		want     Client
 		wantErrs []error
 	}{
-		{"records calls", Client{}, Client{LastCancel: "c1", CancelAgent: "alpha", LastThreadID: "th2", LastPrompt: "wake-keyed", LastPromptKey: "k1", PromptKeys: []string{"k1"}, LastMsgChan: "ch1", LastMsgCont: "hi", DeletedWidgets: []string{"m1"}}, []error{nil, nil, nil, nil, nil}},
-		{"returns configured errors", Client{CancelErr: errBoom, PromptErr: errBoom, MessageErr: errBoom, DeleteWidgetErr: errBoom}, Client{CancelErr: errBoom, PromptErr: errBoom, MessageErr: errBoom, DeleteWidgetErr: errBoom, LastCancel: "c1", CancelAgent: "alpha", LastThreadID: "th2", LastPrompt: "wake-keyed", LastPromptKey: "k1", PromptKeys: []string{"k1"}, LastMsgChan: "ch1", LastMsgCont: "hi", DeletedWidgets: []string{"m1"}}, []error{errBoom, errBoom, errBoom, errBoom, errBoom}},
+		{"records calls", Client{}, Client{LastCancel: "c1", CancelAgent: "alpha", LastThreadID: "th2", LastPrompt: "wake-keyed", LastPromptKey: "k1", PromptKeys: []string{"k1"}, LastMsgChan: "ch1", LastMsgCont: "hi"}, []error{nil, nil, nil, nil}},
+		{"returns configured errors", Client{CancelErr: errBoom, PromptErr: errBoom, MessageErr: errBoom}, Client{CancelErr: errBoom, PromptErr: errBoom, MessageErr: errBoom, LastCancel: "c1", CancelAgent: "alpha", LastThreadID: "th2", LastPrompt: "wake-keyed", LastPromptKey: "k1", PromptKeys: []string{"k1"}, LastMsgChan: "ch1", LastMsgCont: "hi"}, []error{errBoom, errBoom, errBoom, errBoom}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -113,7 +89,6 @@ func TestClientNotifications(t *testing.T) {
 				promptErr,
 				c.PromptKeyed(ctx, "th2", "wake-keyed", "k1"),
 				c.Message(ctx, "ch1", "hi"),
-				c.DeleteWidget(ctx, "alpha", "ch1", "m1"),
 			}
 			assert.Equal(t, tc.wantErrs, errs)
 			assert.Equal(t, tc.want, c)
