@@ -952,7 +952,7 @@ func (f *Flow) HandleDeployFailureEvent(ctx context.Context, buildID, chunkID st
 	return nil
 }
 
-func (f *Flow) ensureOpenedPRAutoMerge(ctx context.Context, buildID, chunkID string, prNumber int) {
+func (f *Flow) ensureOpenedPRBuildContext(ctx context.Context, buildID, chunkID string, prNumber int) {
 	bld, chunks, err := f.Store.GetBuild(ctx, buildID)
 	if err != nil || bld == nil {
 		return
@@ -961,8 +961,8 @@ func (f *Flow) ensureOpenedPRAutoMerge(ctx context.Context, buildID, chunkID str
 	if idx < 0 {
 		return
 	}
-	if aErr := f.Exec.EnsurePRAutoMergeAndContext(ctx, *bld, chunks, chunks[idx], prNumber); aErr != nil {
-		slog.WarnContext(ctx, "[vanadis-restate] ensure pr auto-merge warning", "error", aErr)
+	if aErr := f.Exec.EnsurePRBuildContext(ctx, *bld, chunks, chunks[idx], prNumber); aErr != nil {
+		slog.WarnContext(ctx, "[vanadis-restate] ensure pr build context warning", "error", aErr)
 	}
 }
 
@@ -979,7 +979,7 @@ func (f *Flow) HandlePREventType(ctx context.Context, buildID, chunkID, event st
 			return err
 		}
 		if f.Exec != nil && f.Store != nil {
-			f.ensureOpenedPRAutoMerge(ctx, buildID, chunkID, ev.PRNumber)
+			f.ensureOpenedPRBuildContext(ctx, buildID, chunkID, ev.PRNumber)
 		}
 		return nil
 	case "check_updated":
@@ -1221,8 +1221,8 @@ func (f *Flow) ResolveOrAttachPRChunk(ctx context.Context, buildID string, ev pr
 	}
 
 	if !strings.EqualFold(strings.TrimSpace(ev.Event), prEventOpened) && !strings.EqualFold(strings.TrimSpace(ev.Event), "synchronize") {
-		if eErr := f.Exec.EnsurePRAutoMergeAndContext(ctx, *build, chunks, *targetChunk, ev.PRNumber); eErr != nil {
-			slog.WarnContext(ctx, "[vanadis-restate] ensure pr auto-merge warning", "error", eErr)
+		if eErr := f.Exec.EnsurePRBuildContext(ctx, *build, chunks, *targetChunk, ev.PRNumber); eErr != nil {
+			slog.WarnContext(ctx, "[vanadis-restate] ensure pr build context warning", "error", eErr)
 		}
 	}
 
@@ -1276,8 +1276,8 @@ func (f *Flow) TryAttachOpenPRForChunk(ctx context.Context, build *model.Vanadis
 			}
 			return false, aErr
 		}
-		if eErr := f.Exec.EnsurePRAutoMergeAndContext(ctx, *build, chunks, chunk, pr.Number); eErr != nil {
-			slog.WarnContext(ctx, "[vanadis-restate] ensure pr auto-merge warning", "error", eErr)
+		if eErr := f.Exec.EnsurePRBuildContext(ctx, *build, chunks, chunk, pr.Number); eErr != nil {
+			slog.WarnContext(ctx, "[vanadis-restate] ensure pr build context warning", "error", eErr)
 		}
 		f.SyncAttachedPRWidget(ctx, build.ID)
 		return true, nil
