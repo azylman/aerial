@@ -147,7 +147,6 @@ func TestIsForeignBotEvent(t *testing.T) {
 		name        string
 		nilCfg      bool
 		cfgBots     map[string]BotConfig
-		cfgBotID    string
 		meta        AerialPRMetadata
 		wantForeign bool
 	}{
@@ -182,14 +181,14 @@ func TestIsForeignBotEvent(t *testing.T) {
 			wantForeign: true,
 		},
 		{
-			name:        "legacy single bot config matching is not foreign",
-			cfgBotID:    "aerial",
+			name:        "bot_id metadata naming a configured bot is not foreign",
+			cfgBots:     map[string]BotConfig{"aerial": {}},
 			meta:        AerialPRMetadata{BotID: "aerial"},
 			wantForeign: false,
 		},
 		{
-			name:        "legacy single bot config foreign",
-			cfgBotID:    "aerial",
+			name:        "bot_id metadata naming an unconfigured bot is foreign",
+			cfgBots:     map[string]BotConfig{"aerial": {}},
 			meta:        AerialPRMetadata{BotID: "agent-beta"},
 			wantForeign: true,
 		},
@@ -202,7 +201,7 @@ func TestIsForeignBotEvent(t *testing.T) {
 			if tc.nilCfg {
 				srv = &RouterServer{}
 			} else {
-				srv = newTestRouter(Config{Bots: tc.cfgBots, BotID: tc.cfgBotID}, nil, nil)
+				srv = newTestRouter(Config{Bots: tc.cfgBots}, nil, nil)
 			}
 			got := srv.isForeignBotEvent(tc.meta)
 			assert.Equal(t, tc.wantForeign, got)
@@ -684,7 +683,7 @@ func TestAutoUpdatePolicy(t *testing.T) {
 	}{
 		{
 			name: "authors, default owner, and the repo's collaborators sorted by author",
-			cfg: Config{AutoUpdatePRAuthors: []string{"bot"}, DefaultOwner: true, CollaboratorCIAlerts: []config.CollaboratorCIAlertRule{
+			cfg: Config{AutoUpdatePRAuthors: []string{"bot"}, Bots: defaultOwnerBots, CollaboratorCIAlerts: []config.CollaboratorCIAlertRule{
 				{Repo: "azylman/aerial", ChannelID: "111111111111111111", Authors: map[string]string{"zed": "<@2>", "amy": "<@1>", "blank": " "}},
 				{Repo: "azylman/mirrormere", ChannelID: "333333333333333333", Authors: map[string]string{"other": "<@3>"}},
 			}},
@@ -828,7 +827,7 @@ func TestDependabotCIHealRegistration(t *testing.T) {
 			t.Parallel()
 			var calls atomic.Int64
 			gh := githubBodyServer(t, tc.ghCode, tc.ghBody, &calls)
-			srv := newTestRouter(Config{DefaultOwner: true, SystemChannelID: sysChan, GitHubAPIURL: gh.URL}, gh.Client(), nil)
+			srv := newTestRouter(Config{Bots: defaultOwnerBots, SystemChannelID: sysChan, GitHubAPIURL: gh.URL}, gh.Client(), nil)
 			reg, ok, err := srv.dependabotCIHealRegistration(context.Background(), &tc.res, tc.prs)
 			require.Equal(t, tc.wantErr, err != nil, "dependabotCIHealRegistration() err = %v, wantErr %v", err, tc.wantErr)
 			require.Equal(t, tc.wantOK, ok, "dependabotCIHealRegistration() ok = %v, want %v (reg=%+v)", ok, tc.wantOK, reg)

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -148,15 +147,7 @@ func (r *mockRows) Scan(dest ...any) error {
 type mockDB struct {
 	queryRowFn func(ctx context.Context, query string, args ...any) pgx.Row
 	queryFn    func(ctx context.Context, query string, args ...any) (pgx.Rows, error)
-	execFn     func(ctx context.Context, query string, args ...any) (pgconn.CommandTag, error)
 	beginFn    func(ctx context.Context) (pgx.Tx, error)
-}
-
-func (db *mockDB) Exec(ctx context.Context, s string, a ...any) (pgconn.CommandTag, error) {
-	if db.execFn != nil {
-		return db.execFn(ctx, s, a...)
-	}
-	return pgconn.NewCommandTag("UPDATE 1"), nil
 }
 
 func (db *mockDB) Query(ctx context.Context, s string, a ...any) (pgx.Rows, error) {
@@ -318,11 +309,6 @@ var (
 	nilDB       = &bareStore{store: &PostgresVanadisStore{}}
 )
 
-type execCall struct {
-	query string
-	args  []any
-}
-
 type dbScript struct {
 	bare         *bareStore
 	buildVals    []any
@@ -335,8 +321,6 @@ type dbScript struct {
 	chunksErr    error
 	chunkScanErr error
 	chunkRowsErr error
-	execErr      error
-	recordedExec *[]execCall
 }
 
 func (s dbScript) open() *PostgresVanadisStore {
@@ -361,16 +345,7 @@ func (s dbScript) open() *PostgresVanadisStore {
 		}
 		return &mockRows{items: s.chunks, scanErr: s.chunkScanErr, rowsErr: s.chunkRowsErr}, nil
 	}
-	exec := func(_ context.Context, query string, args ...any) (pgconn.CommandTag, error) {
-		if s.recordedExec != nil {
-			*s.recordedExec = append(*s.recordedExec, execCall{query: query, args: args})
-		}
-		if s.execErr != nil {
-			return pgconn.CommandTag{}, s.execErr
-		}
-		return pgconn.NewCommandTag("UPDATE 1"), nil
-	}
-	return NewPostgresVanadisStore(&mockDB{queryRowFn: queryRow, queryFn: query, execFn: exec})
+	return NewPostgresVanadisStore(&mockDB{queryRowFn: queryRow, queryFn: query})
 }
 
 func buildVals(b model.VanadisBuild) []any {
@@ -671,58 +646,6 @@ func TestScanChunks(t *testing.T) {
 			require.Len(t, got, tc.wantTotal, "ScanChunks total")
 			if tc.wantTotal > 0 {
 				assertScannedChunk(t, tc, got[0], start, complete)
-			}
-		})
-	}
-}
-
-type preRecordChunkPRCase struct {
-	name       string
-	bare       *bareStore
-	chunkID    string
-	repo       string
-	prNumber   int
-	execErr    error
-	wantErr    bool
-	wantSubstr string
-	wantExecs  int
-}
-
-func assertPreRecordExec(t *testing.T, call execCall, prNumber int, chunkID, repo string) {
-	t.Helper()
-	assert.Contains(t, call.query, "UPDATE vanadis_chunks", "exec query")
-	assert.Equal(t, []any{prNumber, strings.TrimSpace(chunkID), strings.TrimSpace(repo)}, call.args, "exec args")
-}
-
-func TestPreRecordChunkPR(t *testing.T) {
-	t.Parallel()
-	tests := []preRecordChunkPRCase{
-		{name: "nil receiver errors", bare: nilReceiver, chunkID: "c1", repo: "aerial", prNumber: 42, wantErr: true, wantSubstr: "database connection is nil"},
-		{name: "nil db errors", bare: nilDB, chunkID: "c1", repo: "aerial", prNumber: 42, wantErr: true, wantSubstr: "database connection is nil"},
-		{name: "empty chunk id no-op", chunkID: "   ", repo: "aerial", prNumber: 42},
-		{name: "nonpositive pr number no-op", chunkID: "c1", repo: "aerial", prNumber: 0},
-		{name: "negative pr number no-op", chunkID: "c1", repo: "aerial", prNumber: -5},
-		{name: "exec error propagates", chunkID: "c1", repo: "aerial", prNumber: 42, execErr: errors.New("exec down"), wantErr: true, wantSubstr: "prerecord chunk pr c1 (#42)", wantExecs: 1},
-		{name: "success executes update", chunkID: "c1", repo: "aerial", prNumber: 42, wantExecs: 1},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			var calls []execCall
-			s := dbScript{bare: tc.bare, execErr: tc.execErr, recordedExec: &calls}.open()
-			err := s.PreRecordChunkPR(context.Background(), tc.chunkID, tc.repo, tc.prNumber)
-			if tc.wantErr {
-				require.Error(t, err)
-				if tc.wantSubstr != "" {
-					require.ErrorContains(t, err, tc.wantSubstr)
-				}
-			} else {
-				require.NoError(t, err)
-			}
-			require.Len(t, calls, tc.wantExecs, "exec calls")
-
-			if tc.wantExecs > 0 {
-				assertPreRecordExec(t, calls[0], tc.prNumber, tc.chunkID, tc.repo)
 			}
 		})
 	}
