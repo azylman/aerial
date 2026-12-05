@@ -497,33 +497,29 @@ func (te *turnExecution) resolveExecutionPool() (runner.AgentPool, PoolKey, erro
 	return te.pool.Pool(PoolKey{Ephemeral: false, Effort: config.EffortHigh}), k, nil
 }
 
-type daemonGetter interface {
-	Get(sessionID string) (*runner.StreamingDaemon, bool)
+// sessionIDLookup is the slice of a daemon-backed pool that reports a thread's live CLI session ID.
+type sessionIDLookup interface {
+	SessionIDFor(threadID string) (string, bool)
 }
 
-func lookupDaemon(dPool daemonGetter, threadID string) *runner.StreamingDaemon {
-	if d, ok := dPool.Get(threadID); ok && d != nil {
-		return d
+// liveDaemonSessionID returns the session ID of the live daemon for threadID, trying the raw ID,
+// its normalized Discord session form, and the ID without the "discord-" prefix.
+func liveDaemonSessionID(pool runner.AgentPool, threadID string) (string, bool) {
+	lookup, ok := pool.(sessionIDLookup)
+	if !ok || threadID == "" {
+		return "", false
 	}
+	keys := []string{threadID}
 	if norm := db.DiscordSessionID(threadID); norm != threadID {
-		if d, ok := dPool.Get(norm); ok && d != nil {
-			return d
-		}
+		keys = append(keys, norm)
 	}
 	if trimmed := strings.TrimPrefix(threadID, "discord-"); trimmed != threadID && trimmed != "" {
-		if d, ok := dPool.Get(trimmed); ok && d != nil {
-			return d
+		keys = append(keys, trimmed)
+	}
+	for _, k := range keys {
+		if id, ok := lookup.SessionIDFor(k); ok {
+			return id, true
 		}
 	}
-	return nil
-}
-
-func getStreamingDaemon(pool runner.AgentPool, threadID string) *runner.StreamingDaemon {
-	if pool == nil || threadID == "" {
-		return nil
-	}
-	if dPool, ok := pool.(daemonGetter); ok {
-		return lookupDaemon(dPool, threadID)
-	}
-	return nil
+	return "", false
 }
