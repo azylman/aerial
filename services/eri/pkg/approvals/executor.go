@@ -31,6 +31,7 @@ import (
 )
 
 const (
+	defaultHTTPTimeout   = 2 * time.Minute
 	defaultTokenCacheTTL = 60 * time.Second
 	defaultRetryAfter    = time.Second
 	minRetryAfter        = 100 * time.Millisecond
@@ -113,7 +114,7 @@ func NewApprovalExecutor(cfg ExecutorConfig) *ApprovalExecutor {
 	}
 	baseHTTP := cfg.HTTPClient
 	if baseHTTP == nil {
-		baseHTTP = &http.Client{Timeout: 30 * time.Second}
+		baseHTTP = &http.Client{Timeout: defaultHTTPTimeout}
 	}
 	return &ApprovalExecutor{
 		agentName:        norm,
@@ -184,9 +185,6 @@ func (e *ApprovalExecutor) shouldInjectBearer(u *url.URL) bool {
 
 func isClusterInternalHost(host string) bool {
 	h := strings.ToLower(strings.TrimSpace(host))
-	if h == "" {
-		return false
-	}
 	if h == "localhost" {
 		return true
 	}
@@ -329,6 +327,24 @@ func hasNonRejectedJSONRPCError(err error) bool {
 	return hasNonRejectedJSONRPCError(errors.Unwrap(err))
 }
 
+func isPostSendTimeout(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		var opErr *net.OpError
+		if errors.As(err, &opErr) && opErr.Op == "dial" {
+			return false
+		}
+		return true
+	}
+	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
+		var opErr *net.OpError
+		if errors.As(err, &opErr) && opErr.Op == "dial" {
+			return false
+		}
+		return true
+	}
+	return false
+}
+
 func isTerminalMCPError(err error) bool {
 	if err == nil {
 		return false
@@ -337,6 +353,11 @@ func isTerminalMCPError(err error) bool {
 		return true
 	}
 	if hasNonRejectedJSONRPCError(err) {
+		return true
+	}
+	// A timeout after tools/call was sent leaves the remote tool outcome unknown;
+	// fail terminally rather than re-executing a potentially non-idempotent tool.
+	if isPostSendTimeout(err) {
 		return true
 	}
 	// mcpkit/client returns "tool returned error: ..." when res.IsError is true.

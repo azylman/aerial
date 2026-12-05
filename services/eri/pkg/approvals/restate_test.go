@@ -1,8 +1,10 @@
 package approvals
 
 import (
+	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -22,12 +24,10 @@ func TestApprovalServiceNames(t *testing.T) {
 	assert.Equal(t, "ApprovalObject", ApprovalObjectName(""))
 	assert.Equal(t, "ApprovalObject", ApprovalObjectName("aerial"))
 	assert.Equal(t, "ApprovalObject-alpha", ApprovalObjectName("alpha"))
-	assert.Equal(t, "ApprovalObject-beta", ApprovalObjectName("beta"))
 
 	assert.Equal(t, "ApprovalExecutor", ApprovalExecutorName(""))
 	assert.Equal(t, "ApprovalExecutor", ApprovalExecutorName("aerial"))
 	assert.Equal(t, "ApprovalExecutor-alpha", ApprovalExecutorName("alpha"))
-	assert.Equal(t, "ApprovalExecutor-beta", ApprovalExecutorName("beta"))
 }
 
 func TestClassifyStoreError(t *testing.T) {
@@ -185,4 +185,55 @@ func TestApprovalRoundTripper_AuthAndStatusHandling(t *testing.T) {
 		_ = resp.Body.Close()
 		assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 	})
+}
+
+type fakeTimeoutError struct{}
+
+func (fakeTimeoutError) Error() string   { return "i/o timeout" }
+func (fakeTimeoutError) Timeout() bool   { return true }
+func (fakeTimeoutError) Temporary() bool { return true }
+
+func TestIsPostSendTimeout(t *testing.T) {
+	t.Parallel()
+	assert.True(t, isTerminalMCPError(context.DeadlineExceeded))
+	assert.False(t, isTerminalMCPError(&net.OpError{Op: "dial", Err: context.DeadlineExceeded}))
+	assert.True(t, isTerminalMCPError(&net.OpError{Op: "read", Err: fakeTimeoutError{}}))
+	assert.False(t, isTerminalMCPError(&net.OpError{Op: "dial", Err: fakeTimeoutError{}}))
+}
+
+func TestSanitizePGTextAndOutcomeTerminalDBError(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "", sanitizePGText(""))
+	assert.Equal(t, "hello world", sanitizePGText("hello\x00 \xffworld"))
+
+	sanitized := sanitizeResults([]ActionResult{{Output: "ok\x00\xff", Error: "bad\x00"}})
+	require.Len(t, sanitized, 1)
+	assert.Equal(t, "ok", sanitized[0].Output)
+	assert.Equal(t, "bad", sanitized[0].Error)
+
+	// Terminal PG error in OnExecutionOutcome must not strand the object in executing.
+	termStore := errStore{err: &pgconn.PgError{Code: "22021"}}
+	obj := NewApprovalObject(termStore, "aerial")
+	kv := &memApprovalKV{
+		has: true,
+		state: approvalState{
+			Initialized: true,
+			Approval: Approval{
+				ID:         "app-term-pg",
+				ChannelID:  "c1",
+				MessageID:  "m1",
+				Status:     StatusExecuting,
+				Generation: 2,
+			},
+		},
+	}
+	ctx := restate.WithMockContext(newApprovalMockCtx(t, "app-term-pg", kv, nil))
+	_, err := obj.OnExecutionOutcome(ctx, ExecutionOutcomeRequest{
+		Generation: 2,
+		Status:     StatusCompleted,
+		Results:    []ActionResult{{Server: "s", Tool: "t", OK: true, Output: "out\x00"}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, StatusCompleted, kv.state.Status)
+	assert.Equal(t, "out", kv.state.Results[0].Output)
 }

@@ -3,7 +3,10 @@
 package approvals
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -53,11 +56,28 @@ func (s *stubCardPoster) hasEdit(id, status string) bool {
 	return false
 }
 
-func startTestMCPServer(t *testing.T, rateLimitFirstStep2 *atomic.Bool) *httptest.Server {
+type testMCPStats struct {
+	step1Calls       atomic.Int32
+	step2RateLimits  atomic.Int32
+	rateLimitStep2On atomic.Bool
+}
+
+func isStep2ToolCall(body []byte) bool {
+	var rpc struct {
+		Method string `json:"method"`
+		Params struct {
+			Name string `json:"name"`
+		} `json:"params"`
+	}
+	return json.Unmarshal(body, &rpc) == nil && rpc.Method == "tools/call" && rpc.Params.Name == "step2"
+}
+
+func startTestMCPServer(t *testing.T, stats *testMCPStats) *httptest.Server {
 	t.Helper()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test-mcp", Version: "1.0"}, nil)
 	emptySchema := map[string]any{"type": "object"}
 	srv.AddTool(&mcp.Tool{Name: "step1", Description: "first step", InputSchema: emptySchema}, func(_ context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		stats.step1Calls.Add(1)
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "step1-ok"}}}, nil
 	})
 	srv.AddTool(&mcp.Tool{Name: "step2", Description: "second step", InputSchema: emptySchema}, func(_ context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -69,15 +89,17 @@ func startTestMCPServer(t *testing.T, rateLimitFirstStep2 *atomic.Bool) *httptes
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return srv }, nil)
 
-	var step2Calls atomic.Int32
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Inject a single 429 on the first tools/call to step2 when requested.
-		if rateLimitFirstStep2 != nil && rateLimitFirstStep2.Load() && r.Method == http.MethodPost {
-			if step2Calls.Add(1) == 3 {
-				// Call 1 = initialize, Call 2 = step1, Call 3 = step2 (first attempt).
-				w.Header().Set("Retry-After", "0.1")
-				w.WriteHeader(http.StatusTooManyRequests)
-				return
+		if stats.rateLimitStep2On.Load() && r.Method == http.MethodPost {
+			body, err := io.ReadAll(r.Body)
+			if err == nil {
+				r.Body = io.NopCloser(bytes.NewReader(body))
+				if isStep2ToolCall(body) && stats.step2RateLimits.CompareAndSwap(0, 1) {
+					w.Header().Set("Retry-After", "0.1")
+					w.WriteHeader(http.StatusTooManyRequests)
+					return
+				}
 			}
 		}
 		mcpHandler.ServeHTTP(w, r)
@@ -87,9 +109,9 @@ func startTestMCPServer(t *testing.T, rateLimitFirstStep2 *atomic.Bool) *httptes
 }
 
 func TestApprovalRestateAlwaysReplay(t *testing.T) {
-	var rateLimitStep2 atomic.Bool
-	rateLimitStep2.Store(true)
-	mcpSrv := startTestMCPServer(t, &rateLimitStep2)
+	stats := &testMCPStats{}
+	stats.rateLimitStep2On.Store(true)
+	mcpSrv := startTestMCPServer(t, stats)
 	poster := &stubCardPoster{}
 
 	obj := NewApprovalObject(nil, "aerial")
@@ -196,49 +218,56 @@ func TestApprovalRestateAlwaysReplay(t *testing.T) {
 		assert.True(t, final.Results[1].OK)
 		assert.Equal(t, "step2-ok", final.Results[1].Output)
 		assert.Empty(t, final.Options)
+		assert.Equal(t, int32(1), stats.step2RateLimits.Load(), "expected exactly one 429 injection on step2")
+		assert.Equal(t, int32(1), stats.step1Calls.Load(), "expected step1 to execute exactly once across 429 continuation")
 	})
 
 	t.Run("Terminal failure reports back and never strands executing", func(t *testing.T) {
-		rateLimitStep2.Store(false)
-		id := "app-fail-1"
-		var staged Approval
-		status := h.Call(objName, id, "Stage", StageRequest{
-			ChannelID: "chan-1",
-			Title:     "Fail test",
-			Options: []ApprovalOption{
-				{
-					ID:    "run",
-					Label: "Run",
-					Style: StyleDanger,
-					Actions: []ApprovalAction{
-						{Server: "demo", Tool: "step1"},
-						{Server: "demo", Tool: "fail_tool"},
-					},
-				},
-			},
-		}, &staged)
-		require.Equal(t, http.StatusOK, status)
-
-		status = h.Call(objName, id, "Choose", ChooseRequest{
-			ApprovalID: id,
-			OptionID:   "run",
-			DecidedBy:  "user-1",
-		}, nil)
-		require.Equal(t, http.StatusOK, status)
-
-		var final Approval
-		h.Eventually("failed outcome recorded", 15*time.Second, func() bool {
-			return h.Call(objName, id, "Get", nil, &final) == http.StatusOK && final.Status == StatusFailed
-		})
-		require.Len(t, final.Results, 2)
-		assert.True(t, final.Results[0].OK)
-		assert.False(t, final.Results[1].OK)
-		assert.Contains(t, final.ErrorMessage, "boom-tool-error")
+		testApprovalTerminalFailure(t, h, objName, stats)
 	})
 
 	t.Run("Cancel pending approval", func(t *testing.T) {
 		testApprovalCancelAndExpire(t, h, objName, poster)
 	})
+}
+
+func testApprovalTerminalFailure(t *testing.T, h *restatetest.Harness, objName string, stats *testMCPStats) {
+	t.Helper()
+	stats.rateLimitStep2On.Store(false)
+	id := "app-fail-1"
+	var staged Approval
+	status := h.Call(objName, id, "Stage", StageRequest{
+		ChannelID: "chan-1",
+		Title:     "Fail test",
+		Options: []ApprovalOption{
+			{
+				ID:    "run",
+				Label: "Run",
+				Style: StyleDanger,
+				Actions: []ApprovalAction{
+					{Server: "demo", Tool: "step1"},
+					{Server: "demo", Tool: "fail_tool"},
+				},
+			},
+		},
+	}, &staged)
+	require.Equal(t, http.StatusOK, status)
+
+	status = h.Call(objName, id, "Choose", ChooseRequest{
+		ApprovalID: id,
+		OptionID:   "run",
+		DecidedBy:  "user-1",
+	}, nil)
+	require.Equal(t, http.StatusOK, status)
+
+	var final Approval
+	h.Eventually("failed outcome recorded", 15*time.Second, func() bool {
+		return h.Call(objName, id, "Get", nil, &final) == http.StatusOK && final.Status == StatusFailed
+	})
+	require.Len(t, final.Results, 2)
+	assert.True(t, final.Results[0].OK)
+	assert.False(t, final.Results[1].OK)
+	assert.Contains(t, final.ErrorMessage, "boom-tool-error")
 }
 
 func testApprovalCancelAndExpire(t *testing.T, h *restatetest.Harness, objName string, poster *stubCardPoster) {

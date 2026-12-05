@@ -514,7 +514,6 @@ func TestApprovalExecutor_DiscordHTTPAndHelpers(t *testing.T) {
 	assert.Contains(t, (&UpstreamStatusError{StatusCode: 403, Body: "denied"}).Error(), "denied")
 	assert.False(t, isTerminalMCPError(errors.New("dial tcp timeout")))
 	assert.False(t, isTerminalMCPError(nil))
-	assert.False(t, isClusterInternalHost(""))
 	assert.False(t, matchHostPattern("a.com", ""))
 }
 

@@ -2,6 +2,7 @@ package approvals
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -433,8 +434,8 @@ func (o *ApprovalObject) OnExecutionOutcome(ctx restate.ObjectContext, req Execu
 
 	st.Generation++
 	st.Status = status
-	st.Results = redactResults(req.Results)
-	st.ErrorMessage = delivery.RedactOutbound(req.ErrorMessage)
+	st.Results = sanitizeResults(redactResults(req.Results))
+	st.ErrorMessage = sanitizePGText(delivery.RedactOutbound(req.ErrorMessage))
 	st.UpdatedAt = now
 	st.Options = nil // scrub raw options/actions on terminal state
 
@@ -442,7 +443,17 @@ func (o *ApprovalObject) OnExecutionOutcome(ctx restate.ObjectContext, req Execu
 		id, optID, optLabel, decidedBy, results, errMsg, gen := st.ID, st.ChosenOptionID, st.ChosenLabel, st.DecidedBy, st.Results, st.ErrorMessage, st.Generation
 		if _, err := restate.Run(ctx, func(runCtx restate.RunContext) (restate.Void, error) {
 			_, dbErr := o.store.RecordOutcome(runCtx, id, status, optID, optLabel, decidedBy, now, results, errMsg, gen)
-			return restate.Void{}, classifyStoreError(dbErr)
+			classified := classifyStoreError(dbErr)
+			if restate.IsTerminalError(classified) {
+				// Do not strand the Virtual Object in executing on a terminal Postgres audit write error.
+				slog.Error("approvals: terminal postgres audit write failure in OnExecutionOutcome",
+					"approval_id", id,
+					"status", status,
+					"error", dbErr,
+				)
+				return restate.Void{}, nil
+			}
+			return restate.Void{}, classified
 		}, restate.WithName("pg-record-outcome")); err != nil {
 			return restate.Void{}, err
 		}
@@ -470,6 +481,26 @@ func (*ApprovalObject) Get(ctx restate.ObjectSharedContext, _ restate.Void) (App
 		return Approval{}, terminalErr(ErrNotFound, http.StatusNotFound)
 	}
 	return st.toApproval(), nil
+}
+
+func sanitizePGText(s string) string {
+	if s == "" {
+		return ""
+	}
+	return strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), "")
+}
+
+func sanitizeResults(in []ActionResult) []ActionResult {
+	if len(in) == 0 {
+		return in
+	}
+	out := make([]ActionResult, len(in))
+	for i, r := range in {
+		r.Output = sanitizePGText(r.Output)
+		r.Error = sanitizePGText(r.Error)
+		out[i] = r
+	}
+	return out
 }
 
 // classifyStoreError tags deterministic Postgres errors terminal (code 500) and
