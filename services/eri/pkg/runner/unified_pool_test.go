@@ -685,6 +685,39 @@ func TestUnifiedProcessPool_GetAndMarkDirty(t *testing.T) {
 	assert.False(t, ok, "expected false for closed daemon")
 }
 
+func TestUnifiedProcessPool_SessionIDFor(t *testing.T) {
+	t.Parallel()
+
+	pool := &UnifiedProcessPool{daemons: map[string]*StreamingDaemon{
+		"live":       {sessionID: "sess-live", state: StateReady},
+		"closed":     {sessionID: "sess-closed", state: StateClosed},
+		"nil-daemon": nil,
+	}}
+
+	tests := []struct {
+		name      string
+		pool      *UnifiedProcessPool
+		targetKey string
+		wantID    string
+		wantOK    bool
+	}{
+		{name: "nil pool", pool: nil, targetKey: "live", wantID: "", wantOK: false},
+		{name: "live daemon", pool: pool, targetKey: "live", wantID: "sess-live", wantOK: true},
+		{name: "closed daemon", pool: pool, targetKey: "closed", wantID: "", wantOK: false},
+		{name: "nil daemon entry", pool: pool, targetKey: "nil-daemon", wantID: "", wantOK: false},
+		{name: "unknown target", pool: pool, targetKey: "missing", wantID: "", wantOK: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			id, ok := tc.pool.SessionIDFor(tc.targetKey)
+			assert.Equal(t, tc.wantOK, ok, "SessionIDFor() ok")
+			assert.Equal(t, tc.wantID, id, "SessionIDFor() id")
+		})
+	}
+}
+
 type executeEphemeralCase struct {
 	name, targetKey, prompt, spawnerOpt, echoRes, wantRes, wantErrSub string
 	poolCfg                                                           PoolConfig

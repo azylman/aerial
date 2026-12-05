@@ -66,13 +66,11 @@ func (p *testRunnerAgentPool) getTargetLock(targetKey string) *sync.Mutex {
 	return l
 }
 
-func (p *testRunnerAgentPool) Get(threadID string) (*runner.StreamingDaemon, bool) {
-	if tp, ok := p.trackerPool.(interface {
-		Get(sessionID string) (*runner.StreamingDaemon, bool)
-	}); ok {
-		return tp.Get(threadID)
+func (p *testRunnerAgentPool) SessionIDFor(threadID string) (string, bool) {
+	if tp, ok := p.trackerPool.(sessionIDLookup); ok {
+		return tp.SessionIDFor(threadID)
 	}
-	return nil, false
+	return "", false
 }
 
 func (p *testRunnerAgentPool) GetOrCreate(ctx context.Context, threadID, sessionID string) (*runner.StreamingDaemon, error) {

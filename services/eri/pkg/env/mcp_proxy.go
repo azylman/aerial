@@ -208,7 +208,7 @@ func extractResponseFilters(entry map[string]any, disabledTools map[string]bool)
 	for toolName, exprStr := range rawFilters {
 		query, err := gojq.Parse(exprStr)
 		if err != nil {
-			log.Printf("mcp proxy: invalid jq query for tool %q (%s): %v; tool blocked to prevent unshaped leaks", toolName, exprStr, err)
+			log.Printf("ERROR: mcp proxy: invalid jq query for tool %q (%s): %v; tool blocked to prevent unshaped leaks", toolName, exprStr, err)
 			if disabledTools != nil {
 				disabledTools[toolName] = true
 			}
@@ -216,7 +216,7 @@ func extractResponseFilters(entry map[string]any, disabledTools map[string]bool)
 		}
 		code, err := gojq.Compile(query, gojq.WithVariables([]string{"$args"}))
 		if err != nil {
-			log.Printf("mcp proxy: failed to compile jq query for tool %q (%s): %v; tool blocked to prevent unshaped leaks", toolName, exprStr, err)
+			log.Printf("ERROR: mcp proxy: failed to compile jq query for tool %q (%s): %v; tool blocked to prevent unshaped leaks", toolName, exprStr, err)
 			if disabledTools != nil {
 				disabledTools[toolName] = true
 			}

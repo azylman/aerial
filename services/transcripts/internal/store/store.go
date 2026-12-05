@@ -307,17 +307,13 @@ func insertBatchSteps(ctx context.Context, tx *sql.Tx, stack, sessionID string, 
 	}
 	indexed := 0
 	for _, st := range steps {
-		toolCallID := ""
-		if len(st.ToolCalls) > 0 {
-			toolCallID = strings.TrimSpace(st.ToolCalls[0].ID)
-		}
 		createdAt := parseStepCreatedAt(st.CreatedAt)
 		res, err := tx.ExecContext(ctx,
-			`INSERT INTO transcript_steps (agent, session_id, step_index, step_type, tool_name, tool_kind, tool_call_id, content, created_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			`INSERT INTO transcript_steps (agent, session_id, step_index, step_type, tool_name, tool_kind, content, created_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 			 ON CONFLICT (agent, session_id, step_index) DO NOTHING`,
 			stack, sessionID, st.StepIndex, strings.TrimSpace(st.Type), strings.TrimSpace(st.ToolName),
-			"", toolCallID, transcriptwire.SanitizeText(st.Content), createdAt)
+			"", transcriptwire.SanitizeText(st.Content), createdAt)
 		if err != nil {
 			return indexed, oops.In(errDomain).Wrapf(err, "insert transcript step %d", st.StepIndex)
 		}

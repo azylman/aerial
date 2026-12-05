@@ -230,6 +230,12 @@ RUN --mount=type=bind,from=repo,source=.bazelversion,target=/tmp/.bazelversion \
     ln -sfn "${BAZEL_REAL}" /usr/local/bin/bazel-real && \
     test -x /usr/local/bin/bazel-real
 
+ENV GOCACHE=/data/cache/go-build \
+    GOPATH=/data/cache/go \
+    GOMODCACHE=/data/cache/go/pkg/mod \
+    GOLANGCI_LINT_CACHE=/data/cache/golangci-lint \
+    GOFLAGS=-trimpath
+
 # --- Shared eri-restate runtime stage (no Rust, no agent CLIs) ------------
 FROM base-toolchain AS eri-common
 
@@ -277,7 +283,7 @@ COPY --link --from=1password/op:2 /usr/local/bin/op /usr/local/bin/op
 COPY --link --from=ghcr.io/fluxcd/flux-cli:v2.10.1 /usr/local/bin/flux /usr/local/bin/flux
 COPY --link --from=cli-tools /out-eri/usr/local/bin/ /usr/local/bin/
 
-ENV PATH="/opt/harness/bin:/opt/rust/cargo/bin:/opt/npm-global/bin:/usr/local/go/bin:/root/go/bin:${PATH}" \
+ENV PATH="/opt/harness/bin:/opt/rust/cargo/bin:/opt/npm-global/bin:/usr/local/go/bin:/data/cache/go/bin:/root/go/bin:${PATH}" \
     RUSTUP_HOME="/opt/rust/rustup" \
     CARGO_HOME="/data/cache/cargo" \
     AGY_CLI_DISABLE_AUTO_UPDATE=true \
@@ -372,11 +378,6 @@ RUN /usr/local/bin/target-determinator --version
 
 ENV RUSTUP_HOME="/usr/local/rustup" \
     CARGO_HOME="/usr/local/cargo" \
-    GOCACHE=/data/cache/go-build \
-    GOPATH=/data/cache/go \
-    GOMODCACHE=/data/cache/go/pkg/mod \
-    GOLANGCI_LINT_CACHE=/data/cache/golangci-lint \
-    GOFLAGS=-trimpath \
     PIP_CACHE_DIR=/cache/pip \
     CARGO_TARGET_DIR=/cache/cargo-target \
     NPM_CONFIG_CACHE=/cache/npm \

@@ -453,23 +453,6 @@ func TestDestroyConn(t *testing.T) {
 	}
 }
 
-func TestApplyBatchToolCallID(t *testing.T) {
-	t.Parallel()
-	epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	batch := testBatch("sess-tools", epoch, 0, 0, false, false)
-	batch.Steps[0].ToolCalls = []transcriptwire.TranscriptToolCall{{Name: "bash", ID: "call-9"}}
-	batch.Steps[0].ToolName = "bash"
-	store := newTestStore(t, "aerial")
-	_, err := store.ApplyBatch(context.Background(), batch)
-	require.NoError(t, err, "ApplyBatch")
-	steps, err := store.GetSteps(context.Background(), "aerial", "sess-tools", 0, 0)
-	require.NoError(t, err, "GetSteps")
-	require.Len(t, steps, 1, "steps")
-	var toolCallID string
-	require.NoError(t, store.db.QueryRowContext(context.Background(), `SELECT tool_call_id FROM transcript_steps WHERE agent = 'aerial' AND session_id = 'sess-tools' AND step_index = 0`).Scan(&toolCallID), "query tool_call_id")
-	require.Equal(t, "call-9", toolCallID, "tool_call_id")
-}
-
 func TestParseStepCreatedAt(t *testing.T) {
 	t.Parallel()
 	now := time.Now().UTC()
