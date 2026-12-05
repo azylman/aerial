@@ -6,8 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -117,14 +115,8 @@ func TestInitPostgresAndRunServer(t *testing.T) {
 	}
 	runCancel()
 	require.NoError(t, <-done, "runServer exit")
-	// RunApp resolves Restate config from CONFIG_PATH plus env overrides; pin
-	// both to hermetic values so the test never reads real config or pod env.
-	restateYAML := filepath.Join(t.TempDir(), "vanadis.yaml")
-	require.NoError(t, os.WriteFile(restateYAML, []byte("enabled: false\n"), 0o600), "write restate config")
-	t.Setenv("CONFIG_PATH", restateYAML)
-	for _, key := range []string{"RESTATE_INGRESS_URL", "VANADIS_RESTATE_ENABLED", "RESTATE_ENABLED", "AGENT_NAME"} {
-		t.Setenv(key, "")
-	}
+	// RunApp resolves Restate config from env; pin it so the test never reads pod env.
+	t.Setenv("RESTATE_INGRESS_URL", "")
 	appCtx, appCancel := context.WithCancel(context.Background())
 	appCancel()
 	if err := RunApp(appCtx, Config{Port: "0"}); err != nil {
@@ -206,21 +198,19 @@ func TestRoutes_ServerSpanPropagatesToRestate(t *testing.T) {
 }
 
 // TestMCPHandlerReceivers pins the observable wiring of the root MCP
-// delegation helpers: which store instance is propagated, the RestateEnabled
-// flag value, and that a nil server reports a missing store (it cannot
+// delegation helpers: which store instance and Restate ingress URL are
+// propagated, and that a nil server reports a missing store (it cannot
 // resolve the build's runner) instead of panicking.
 func TestMCPHandlerReceivers(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name         string
 		nilServer    bool
-		enabled      bool
 		wantStoreNil bool
-		wantEnabled  bool
+		wantIngress  string
 	}{
-		{name: "nil server wires unavailable handler", nilServer: true, wantStoreNil: true, wantEnabled: false},
-		{name: "live server propagates store and enabled flag", enabled: true, wantEnabled: true},
-		{name: "live server propagates disabled flag", wantEnabled: false},
+		{name: "nil server wires unavailable handler", nilServer: true, wantStoreNil: true},
+		{name: "live server propagates store and ingress", wantIngress: "http://restate.invalid"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -230,7 +220,7 @@ func TestMCPHandlerReceivers(t *testing.T) {
 			if !tc.nilServer {
 				mem = newMemoryVanadisStore()
 				srv = NewVanadisServer(Config{Port: "0"}, RestateConfig{}, mem, nil)
-				srv.restateCfg = RestateConfig{Enabled: tc.enabled, RestateIngressURL: "http://restate.invalid"}
+				srv.restateCfg = RestateConfig{RestateIngressURL: "http://restate.invalid"}
 			}
 			h := srv.mcpHandler()
 			require.NotNil(t, h, "MCP handler")
@@ -239,7 +229,7 @@ func TestMCPHandlerReceivers(t *testing.T) {
 			if !tc.wantStoreNil {
 				require.Same(t, mem, h.Store, "handler does not propagate the live server store")
 			}
-			require.Equal(t, tc.wantEnabled, h.RestateEnabled, "handler RestateEnabled")
+			require.Equal(t, tc.wantIngress, h.Restate.IngressURL(), "handler Restate ingress URL")
 			require.NotNil(t, srv.restateClient(), "Restate client")
 			if tc.nilServer {
 				reqBody := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"retry_action_chunk","arguments":{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"vanadis-c1-turn-0","reason":"retry"}}}`
@@ -275,7 +265,7 @@ func TestMCPHandlerLiveDependencies(t *testing.T) {
 	seeded := newMemoryVanadisStore()
 	require.NoError(t, seeded.CreateBuild(context.Background(), storetest.Build("build-live", "1234567890", "Live Title", "Live Objective", "running"), []VanadisChunk{storetest.Chunk("chunk-1", "build-live", 0, "Chunk 1", "Inst 1", "medium", "pending")}), "seed store")
 	srv.SetStore(seeded)
-	srv.restateCfg = RestateConfig{Enabled: true, RestateIngressURL: ingress.URL}
+	srv.restateCfg = RestateConfig{RestateIngressURL: ingress.URL}
 
 	tests := []struct {
 		name       string

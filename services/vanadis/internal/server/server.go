@@ -34,18 +34,14 @@ import (
 type (
 	// Config holds runtime configuration for the Vanadis orchestrator service.
 	Config = config.Config
-	// VanadisYAMLConfig defines the declarative file schema for /config/vanadis.yaml.
-	VanadisYAMLConfig = config.VanadisYAMLConfig
 	// RestateConfig holds Restate durable workflow runtime configuration for Vanadis.
 	RestateConfig = config.RestateConfig
 )
 
 var (
-	// LoadConfig loads configuration from an optional YAML file (CONFIG_PATH) with environment variable overrides.
-	LoadConfig = config.LoadConfig
-	// LoadConfigFromEnv initializes configuration from environment variables with optional CONFIG_PATH fallback.
+	// LoadConfigFromEnv initializes configuration from environment variables.
 	LoadConfigFromEnv = config.LoadConfigFromEnv
-	// LoadRestateConfig loads Restate configuration from an optional YAML file with environment variable overrides.
+	// LoadRestateConfig loads Restate configuration from RESTATE_INGRESS_URL.
 	LoadRestateConfig = config.LoadRestateConfig
 )
 
@@ -145,9 +141,9 @@ func (s *VanadisServer) authEnabled() bool {
 // mcpHandler builds the L2 MCP handler from live server dependencies.
 func (s *VanadisServer) mcpHandler() *vanadismcp.Handler {
 	if s == nil {
-		return vanadismcp.NewHandler(nil, NewClient(RestateConfig{}, nil), false)
+		return vanadismcp.NewHandler(nil, NewClient(RestateConfig{}, nil))
 	}
-	return vanadismcp.NewHandler(s.store, s.restateClient(), s.restateCfg.Enabled, s.auth)
+	return vanadismcp.NewHandler(s.store, s.restateClient(), s.auth)
 }
 
 // newMCPHandler constructs and returns the Streamable HTTP MCP server handler.
