@@ -272,7 +272,7 @@ type OutboundDispatcher interface {
 	DiscoverRepoKustomizations(ctx context.Context, repo string) ([]FluxKustomizationRef, error)
 	DispatchDirectMessage(ctx context.Context, req DirectMessageRequest) error
 	DispatchDiscordMessage(ctx context.Context, req DiscordMessageIngressRequest) error
-	DispatchDiscordInteraction(ctx context.Context, interaction *discordgo.Interaction) error
+	DispatchDiscordInteractionForAgent(ctx context.Context, agent string, interaction *discordgo.Interaction) error
 }
 
 type GitHubPRRepo struct {

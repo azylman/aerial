@@ -79,25 +79,34 @@ type Client struct {
 	maxAttempts   int
 }
 
+// Option configures a Client at construction.
+type Option func(*Client)
+
+// WithRetry sets the backoff delay and attempt bound for retried API calls.
+func WithRetry(delay time.Duration, maxAttempts int) Option {
+	return func(c *Client) {
+		c.retryDelay = delay
+		c.maxAttempts = maxAttempts
+	}
+}
+
 // NewClient constructs a new Client with optional custom http.Client.
-func NewClient(client *http.Client) *Client {
+func NewClient(client *http.Client, opts ...Option) *Client {
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
 	httpClient := tracing.Client(client)
-	return &Client{
+	c := &Client{
 		httpClient:  httpClient,
 		apiClient:   httpClient,
 		tokenSource: k8sauth.NewTokenSource(k8sauth.DefaultTokenPath, nil),
 		retryDelay:  1500 * time.Millisecond,
 		maxAttempts: 6,
 	}
-}
-
-// SetRetryConfig configures retry backoff delay and max attempts.
-func (c *Client) SetRetryConfig(delay time.Duration, maxAttempts int) {
-	c.retryDelay = delay
-	c.maxAttempts = maxAttempts
+	for _, opt := range opts {
+		opt(c)
+	}
+	return c
 }
 
 // RetryDelay returns the current retry backoff duration.
