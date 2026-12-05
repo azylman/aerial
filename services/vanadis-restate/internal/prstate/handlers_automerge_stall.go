@@ -44,10 +44,12 @@ type AutoMergeStallCheckRequest struct {
 }
 
 // scheduleAutoMergeStallCheck increments the debounce sequence, persists st,
-// and schedules a delayed HandleAutoMergeStallCheck self-send when auto-merge
-// is armed on an open PR with a usable head SHA.
+// and schedules a delayed HandleAutoMergeStallCheck self-send on an open PR
+// with a usable head SHA. Live GitHub auto-merge eligibility is verified in
+// HandleAutoMergeStallCheck so externally armed or pre-existing PRs are not
+// skipped when local AutoMergeArmed is false.
 func (s *PRObjectService) scheduleAutoMergeStallCheck(ctx restate.ObjectContext, st *PRState) {
-	if s.github == nil || st == nil || st.Terminal.Absorbing() || !st.AutoMergeArmed || usableHeadSHA(st.HeadSHA) == "" {
+	if s.github == nil || st == nil || st.Terminal.Absorbing() || usableHeadSHA(st.HeadSHA) == "" {
 		return
 	}
 	st.AutoMergeStallCheckSeq++
@@ -65,7 +67,7 @@ func (s *PRObjectService) scheduleAutoMergeStallCheck(ctx restate.ObjectContext,
 }
 
 // HandleApprovalPassed schedules a debounced auto-merge stall check when a
-// maintainer approval succeeds on an open PR with auto-merge armed.
+// maintainer approval succeeds on an open PR.
 func (s *PRObjectService) HandleApprovalPassed(ctx restate.ObjectContext, ev PREvent) error {
 	if strings.TrimSpace(ev.Repo) == "" || ev.PRNumber <= 0 {
 		return nil
@@ -81,10 +83,10 @@ func (s *PRObjectService) HandleApprovalPassed(ctx restate.ObjectContext, ev PRE
 	return nil
 }
 
-// HandleAutoMergeStallCheck checks whether an armed PR is clean and stalled on
+// HandleAutoMergeStallCheck checks whether an open PR is clean and stalled on
 // GitHub auto-merge, and if so executes an atomic SHA-fenced merge. Superseded
-// sequence numbers, terminal PRs, moved heads, and disabled auto-merge drop
-// cleanly without mutating GitHub.
+// sequence numbers, terminal PRs, moved heads, and PRs without GitHub
+// auto-merge enabled drop cleanly without mutating GitHub.
 func (s *PRObjectService) HandleAutoMergeStallCheck(ctx restate.ObjectContext, req AutoMergeStallCheckRequest) error {
 	if s.github == nil || strings.TrimSpace(req.Repo) == "" || req.PRNumber <= 0 || usableHeadSHA(req.HeadSHA) == "" {
 		return nil
@@ -141,7 +143,7 @@ func (s *PRObjectService) HandleAutoMergeStallCheck(ctx restate.ObjectContext, r
 }
 
 func autoMergeStallCheckActive(st *PRState, req AutoMergeStallCheckRequest) bool {
-	if st == nil || st.Terminal.Absorbing() || !st.AutoMergeArmed {
+	if st == nil || st.Terminal.Absorbing() {
 		return false
 	}
 	return req.ReopenEpoch == st.ReopenEpoch &&
