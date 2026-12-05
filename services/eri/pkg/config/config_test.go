@@ -112,6 +112,26 @@ func loadConfigIngestionCases() []loadConfigIngestionCase {
 			wantSystemChannel: "interpolated-channel",
 		},
 		{
+			name:              "bare dollar names survive verbatim",
+			content:           "model: \"m-$x-${TEST_EXPAND_MODEL}\"\nsystem_channel: \"$args.offset\"\nchannels:\n  default:\n    mode: \"threads\"\n",
+			envMap:            map[string]string{"x": "leaked", "args": "leaked", "TEST_EXPAND_MODEL": "braced"},
+			wantModel:         "m-$x-braced",
+			wantSystemChannel: "$args.offset",
+		},
+		{
+			name:              "dollar before non-identifier survives verbatim",
+			content:           "model: \"a$1-$ -${not-valid}-${unclosed\"\nsystem_channel: \"${}$\"\nchannels:\n  default:\n    mode: \"threads\"\n",
+			envMap:            map[string]string{"1": "leaked", "not-valid": "leaked", "unclosed": "leaked"},
+			wantModel:         "a$1-$ -${not-valid}-${unclosed",
+			wantSystemChannel: "${}$",
+		},
+		{
+			name:              "unset braced var expands to empty",
+			content:           "model: \"pre-${TEST_EXPAND_MISSING}-post\"\nsystem_channel: \"x${TEST_EXPAND_MISSING}y\"\nchannels:\n  default:\n    mode: \"threads\"\n",
+			wantModel:         "pre--post",
+			wantSystemChannel: "xy",
+		},
+		{
 			name:              "legacy and unknown keys unmarshal safely",
 			content:           "model: \"gemini-3.7-flash\"\ntimezone: \"America/Los_Angeles\"\nsystem_channel: \"aerial-dev\"\ngit_sync:\n  enabled: true\n  interval: \"30s\"\nclassifier_model: \"gemini-test-deprecated\"\nlow_effort_model: \"gemini-test-lem\"\nchannels:\n  default:\n    mode: \"threads\"\n",
 			wantModel:         "gemini-3.7-flash",
