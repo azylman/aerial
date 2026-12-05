@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -23,6 +25,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/env"
 )
 
@@ -266,8 +269,17 @@ func TestApprovalObject_EmptyChooseCancelExpire(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, StatusCompleted, done.Status)
 	// Late OnCardPosted after terminal state fires catch-up SyncCard.
+	kv1.takeSends()
 	_, err = obj.OnCardPosted(ctx1, CardPostedRequest{MessageID: "msg-late", Generation: 1})
 	require.NoError(t, err)
+	lateSends := kv1.takeSends()
+	require.Len(t, lateSends, 1)
+	assert.Equal(t, "SyncCard", lateSends[0].handler)
+	syncReq, ok := lateSends[0].payload.(SyncCardRequest)
+	require.True(t, ok)
+	assert.Equal(t, "msg-late", syncReq.Approval.MessageID)
+	assert.Equal(t, StatusCompleted, syncReq.Approval.Status)
+	assert.Equal(t, done.Generation, syncReq.Generation)
 
 	// Cancel pending approval.
 	kv2 := &memApprovalKV{}
@@ -520,15 +532,18 @@ func TestApprovalObject_EdgeAndErrorPaths(t *testing.T) {
 	})
 	require.Error(t, err)
 
-	// Uninitialized guards on Choose, Cancel, Expire, OnCardPosted, OnExecutionOutcome.
+	// Uninitialized guards and input validation codes on Choose, Cancel, Expire, OnCardPosted, OnExecutionOutcome.
 	kvEmpty := &memApprovalKV{}
 	ctxEmpty := restate.WithMockContext(newApprovalMockCtx(t, "app-none", kvEmpty, nil))
 	_, err = obj.Choose(ctxEmpty, ChooseRequest{OptionID: "BAD!", DecidedBy: "a"})
 	require.Error(t, err)
+	assert.Equal(t, restate.Code(http.StatusBadRequest), restate.AsTerminalError(err).Code())
 	_, err = obj.Choose(ctxEmpty, ChooseRequest{OptionID: "ok", DecidedBy: ""})
 	require.Error(t, err)
+	assert.Equal(t, restate.Code(http.StatusBadRequest), restate.AsTerminalError(err).Code())
 	_, err = obj.Choose(ctxEmpty, ChooseRequest{OptionID: "ok", DecidedBy: "a"})
 	require.Error(t, err)
+	assert.Equal(t, restate.Code(http.StatusNotFound), restate.AsTerminalError(err).Code())
 	_, err = obj.Cancel(ctxEmpty, CancelRequest{})
 	require.Error(t, err)
 	_, err = obj.Expire(ctxEmpty, ExpireRequest{Generation: 1})
@@ -583,17 +598,25 @@ func TestApprovalExecutor_RateLimitAnd5xx(t *testing.T) {
 	}))
 	defer err500Srv.Close()
 
+	tokFile := filepath.Join(t.TempDir(), "sa-token")
+	require.NoError(t, os.WriteFile(tokFile, []byte("tok-v1\n"), 0o600))
+	curTime := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+
 	exec := NewApprovalExecutor(ExecutorConfig{
 		AgentName: "aerial",
-		TokenPath: "/nonexistent/sa/token",
+		TokenPath: tokFile,
+		Clock:     func() time.Time { return curTime },
 		ServerResolver: func() map[string]env.ResolvedMCPServer {
 			return map[string]env.ResolvedMCPServer{
 				"rl": {Name: "rl", ServerURL: rlSrv.URL, Policy: env.ServerPolicy{UpstreamURL: rlSrv.URL}},
 			}
 		},
 	})
-	assert.Empty(t, exec.bearerToken())
-	assert.Empty(t, exec.bearerToken()) // hits cache
+	assert.Equal(t, "tok-v1", exec.bearerToken())
+	require.NoError(t, os.WriteFile(tokFile, []byte("tok-v2\n"), 0o600))
+	assert.Equal(t, "tok-v1", exec.bearerToken()) // cached within TTL
+	curTime = curTime.Add(defaultTokenCacheTTL + time.Second)
+	assert.Equal(t, "tok-v2", exec.bearerToken()) // refreshed after TTL
 
 	rlKV := &memApprovalKV{}
 	ctx := restate.WithMockContext(newApprovalMockCtx(t, "app-rl", rlKV, nil))
@@ -649,12 +672,22 @@ func TestApprovalExecutor_RateLimitAnd5xx(t *testing.T) {
 	})
 	require.Error(t, err503)
 
-	// Also exercise doDiscordRequest 500 error path and default resolveServers.
+	// Also exercise doDiscordRequest 500 error path and default resolveServers with AppConfig.
 	dg := &discordgo.Session{Token: "Bot tok", Client: err500Srv.Client()}
 	_, err = exec.doDiscordRequest(t.Context(), dg, http.MethodPost, err500Srv.URL, []byte(`{}`))
 	require.Error(t, err)
-	defaultExec := NewApprovalExecutor(ExecutorConfig{AgentName: "aerial"})
-	assert.NotNil(t, defaultExec.resolveServers())
+	appCfg := config.NewFromData(&config.ConfigData{
+		DataDir: t.TempDir(),
+		McpServers: config.TargetMcpConfig{
+			Common: map[string]json.RawMessage{
+				"ha": json.RawMessage(`{"serverUrl":"http://ha-mcp.aerial/mcp"}`),
+			},
+		},
+	})
+	defaultExec := NewApprovalExecutor(ExecutorConfig{AgentName: "aerial", AppConfig: appCfg})
+	resolved := defaultExec.resolveServers()
+	require.Contains(t, resolved, "ha")
+	assert.Equal(t, "http://ha-mcp.aerial/mcp", resolved["ha"].ServerURL)
 
 	// Exercise postCardDiscordHTTP & editCardDiscordHTTP via stubbed HTTP transport and verify nonce/headers/endpoint.
 	var gotMethod, gotURL, gotAuth string

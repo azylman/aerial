@@ -1,7 +1,6 @@
 package approvals
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -9,7 +8,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -17,9 +15,6 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/azylman/aerial/services/eri/pkg/config"
-	"github.com/azylman/aerial/services/eri/pkg/env"
 )
 
 func TestApprovalServiceNames(t *testing.T) {
@@ -190,39 +185,4 @@ func TestApprovalRoundTripper_AuthAndStatusHandling(t *testing.T) {
 		_ = resp.Body.Close()
 		assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 	})
-}
-
-func TestResolveDiscordMCPServers(t *testing.T) {
-	t.Parallel()
-
-	cfg := config.NewFromData(&config.ConfigData{
-		McpServers: config.TargetMcpConfig{
-			Common: map[string]json.RawMessage{
-				"ha":        json.RawMessage(`{"serverUrl":"http://ha-mcp.aerial/mcp","headers":{"X-Test":"1"},"enabledTools":["turn_on","turn_off"],"disabledTools":["turn_off"]}`),
-				"stdio_srv": json.RawMessage(`{"command":"/usr/bin/foo","args":["--bar"]}`),
-				"sse_srv":   json.RawMessage(`{"type":"sse","url":"http://sse.aerial/events"}`),
-				"approvals": json.RawMessage(`{"url":"http://127.0.0.1:8080/internal/approvals/mcp"}`),
-				"checklist": json.RawMessage(`{"url":"http://127.0.0.1:4028/internal/checklist/mcp"}`),
-			},
-			Discord: map[string]json.RawMessage{
-				"docket": json.RawMessage(`{"url":"http://docket-mcp.aerial/mcp"}`),
-			},
-		},
-	})
-
-	servers := env.ResolveDiscordMCPServers(cfg, t.TempDir())
-	assert.Contains(t, servers, "ha")
-	assert.Contains(t, servers, "docket")
-	assert.NotContains(t, servers, "stdio_srv")
-	assert.NotContains(t, servers, "sse_srv")
-	assert.NotContains(t, servers, "approvals")
-	assert.NotContains(t, servers, "checklist")
-
-	ha := servers["ha"]
-	assert.Equal(t, "http://ha-mcp.aerial/mcp", ha.ServerURL)
-	assert.Equal(t, "1", ha.Headers["X-Test"])
-	assert.True(t, ha.Policy.AllowsTool("turn_on"))
-	assert.False(t, ha.Policy.AllowsTool("turn_off"))
-	assert.False(t, ha.Policy.AllowsTool("other_tool"))
-	assert.False(t, strings.EqualFold(ha.ServerURL, ""))
 }

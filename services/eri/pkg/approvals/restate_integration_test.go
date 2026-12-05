@@ -42,16 +42,15 @@ func (s *stubCardPoster) EditCard(_ context.Context, a Approval) error {
 	return nil
 }
 
-func (s *stubCardPoster) postCount() int {
+func (s *stubCardPoster) hasEdit(id, status string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.posts)
-}
-
-func (s *stubCardPoster) editCount() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.edits)
+	for _, e := range s.edits {
+		if e.ID == id && e.Status == status {
+			return true
+		}
+	}
+	return false
 }
 
 func startTestMCPServer(t *testing.T, rateLimitFirstStep2 *atomic.Bool) *httptest.Server {
@@ -277,6 +276,10 @@ func testApprovalCancelAndExpire(t *testing.T, h *restatetest.Harness, objName s
 		return h.Call(objName, expID, "Get", nil, &expired) == http.StatusOK && expired.Status == StatusExpired
 	})
 	assert.Empty(t, expired.Options)
-	assert.GreaterOrEqual(t, poster.postCount(), 1)
-	assert.GreaterOrEqual(t, poster.editCount(), 1)
+	h.Eventually("cancelled card edited", 10*time.Second, func() bool {
+		return poster.hasEdit(id, StatusCancelled)
+	})
+	h.Eventually("expired card edited", 10*time.Second, func() bool {
+		return poster.hasEdit(expID, StatusExpired)
+	})
 }

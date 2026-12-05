@@ -488,6 +488,9 @@ func (e *ApprovalExecutor) syncCardPost(ctx restate.Context, req SyncCardRequest
 					RetryAfterMS: rl.RetryAfter.Milliseconds(),
 				}, nil
 			}
+			if statusErr, ok := errors.AsType[*UpstreamStatusError](postErr); ok && statusErr.StatusCode >= 400 && statusErr.StatusCode < 500 {
+				return syncCardResult{}, restate.ToTerminalError(postErr, restate.WithErrorCode(restate.Code(statusErr.StatusCode)))
+			}
 			return syncCardResult{}, postErr
 		}
 		return syncCardResult{MessageID: msgID}, nil
@@ -526,8 +529,11 @@ func (e *ApprovalExecutor) syncCardEdit(ctx restate.Context, req SyncCardRequest
 					RetryAfterMS: rl.RetryAfter.Milliseconds(),
 				}, nil
 			}
-			if statusErr, ok := errors.AsType[*UpstreamStatusError](editErr); ok && statusErr.StatusCode == http.StatusNotFound {
-				return syncCardResult{}, nil
+			if statusErr, ok := errors.AsType[*UpstreamStatusError](editErr); ok && statusErr.StatusCode >= 400 && statusErr.StatusCode < 500 {
+				if statusErr.StatusCode == http.StatusNotFound {
+					return syncCardResult{}, nil
+				}
+				return syncCardResult{}, restate.ToTerminalError(editErr, restate.WithErrorCode(restate.Code(statusErr.StatusCode)))
 			}
 			return syncCardResult{}, editErr
 		}
