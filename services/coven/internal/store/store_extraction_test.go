@@ -206,7 +206,7 @@ func TestSQLStore_GetThreadTrajectoryContext(t *testing.T) {
 				store = newTestStore(t)
 			}
 			if !tc.noIndexer {
-				store.SetIndexerClient(NewIndexerClient(srv.URL, "aerial", srv.Client()))
+				store.SetIndexerClient(NewIndexerClient(srv.URL, "aerial", "", srv.Client()))
 			}
 
 			facts, tools, err := store.GetThreadTrajectoryContext(context.Background(), tc.threadID, tc.agent)

@@ -117,6 +117,7 @@ func TestRouter_ApprovalComponentClick_Success(t *testing.T) {
 
 	cfg := config.NewFromData(&config.ConfigData{AdminUsers: []string{"admin-1"}})
 	r := NewRouter(InteractionDeps{
+		TokenPath:               testSATokenPath,
 		Config:                  cfg,
 		ApprovalChooserProvider: func() ApprovalChooser { return chooser },
 	})
@@ -145,7 +146,8 @@ func TestRouter_ApprovalComponentClick_NonAdminRejected(t *testing.T) {
 	called := false
 	cfg := config.NewFromData(&config.ConfigData{AdminUsers: []string{"admin-1"}})
 	r := NewRouter(InteractionDeps{
-		Config: cfg,
+		TokenPath: testSATokenPath,
+		Config:    cfg,
 		ApprovalChooserProvider: func() ApprovalChooser {
 			return &stubApprovalChooser{
 				chooseFn: func(_ context.Context, _ string, _ approvals.ChooseRequest, _ ...string) (approvals.Approval, error) {
@@ -173,7 +175,8 @@ func TestRouter_ApprovalComponentClick_ConflictFollowup(t *testing.T) {
 
 	cfg := config.NewFromData(&config.ConfigData{AdminUsers: []string{"admin-1"}})
 	r := NewRouter(InteractionDeps{
-		Config: cfg,
+		TokenPath: testSATokenPath,
+		Config:    cfg,
 		ApprovalChooserProvider: func() ApprovalChooser {
 			return &stubApprovalChooser{
 				chooseFn: func(_ context.Context, _ string, _ approvals.ChooseRequest, _ ...string) (approvals.Approval, error) {
@@ -202,7 +205,7 @@ func TestRouter_ApprovalComponentClick_Errors(t *testing.T) {
 		t.Parallel()
 		dg, calls, mu := newTestDiscordSession(t)
 		cfg := config.NewFromData(&config.ConfigData{AdminUsers: []string{"admin-1"}})
-		r := NewRouter(InteractionDeps{Config: cfg})
+		r := NewRouter(InteractionDeps{TokenPath: testSATokenPath, Config: cfg})
 		r.Handle(t.Context(), dg, newComponentInteraction("int-200", "admin-1", "alex", "other:button"))
 		r.bgWg.Wait()
 		mu.Lock()
@@ -214,7 +217,7 @@ func TestRouter_ApprovalComponentClick_Errors(t *testing.T) {
 		t.Parallel()
 		dg, calls, mu := newTestDiscordSession(t)
 		cfg := config.NewFromData(&config.ConfigData{AdminUsers: []string{"admin-1"}})
-		r := NewRouter(InteractionDeps{Config: cfg})
+		r := NewRouter(InteractionDeps{TokenPath: testSATokenPath, Config: cfg})
 		r.Handle(t.Context(), dg, newComponentInteraction("int-201", "admin-1", "alex", "act:choose:appr-1:approve"))
 		r.bgWg.Wait()
 		mu.Lock()
@@ -228,7 +231,8 @@ func TestRouter_ApprovalComponentClick_Errors(t *testing.T) {
 		dg, calls, mu := newTestDiscordSession(t)
 		cfg := config.NewFromData(&config.ConfigData{AdminUsers: []string{"admin-1"}})
 		r := NewRouter(InteractionDeps{
-			Config: cfg,
+			TokenPath: testSATokenPath,
+			Config:    cfg,
 			ApprovalChooserProvider: func() ApprovalChooser {
 				return &stubApprovalChooser{
 					chooseFn: func(_ context.Context, _ string, _ approvals.ChooseRequest, _ ...string) (approvals.Approval, error) {

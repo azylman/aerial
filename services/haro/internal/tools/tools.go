@@ -116,7 +116,8 @@ type ToolHandler struct {
 }
 
 // NewToolHandler builds a ToolHandler over database, propagating the
-// configured Vanadis URL to the store for live event-target validation.
+// configured Vanadis URL and ServiceAccount token path (cfg.Auth.TokenPath) to the store for
+// live event-target validation.
 func NewToolHandler(cfg *config.Config, database *sql.DB) *ToolHandler {
 	if cfg == nil {
 		panic("tool handler: config cannot be nil")
@@ -124,6 +125,7 @@ func NewToolHandler(cfg *config.Config, database *sql.DB) *ToolHandler {
 	if cfg.VanadisURL != "" {
 		store.SetVanadisURL(cfg.VanadisURL)
 	}
+	store.SetVanadisTokenPath(cfg.Auth.TokenPath)
 	return &ToolHandler{Cfg: cfg, DB: database, Timezone: cfg.Timezone, httpClient: http.DefaultClient}
 }
 

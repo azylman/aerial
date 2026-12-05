@@ -17,10 +17,3 @@ func GetVanadisTokenSource() *k8sauth.TokenSource {
 	defer vanadisMu.RUnlock()
 	return vanadisTokenSource
 }
-
-// SetVanadisTokenPath sets the path to the ServiceAccount token for Vanadis calls during tests.
-func SetVanadisTokenPath(path string) {
-	vanadisMu.Lock()
-	defer vanadisMu.Unlock()
-	vanadisTokenSource = k8sauth.NewTokenSource(path, nil)
-}

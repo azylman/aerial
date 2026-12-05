@@ -215,7 +215,7 @@ func RunApp(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config]) erro
 	tokenMgr := twilio.NewStreamTokenManager(time.Now, nil)
 	covenHTTPClient := tracing.Client(&http.Client{
 		Timeout:   10 * time.Second,
-		Transport: k8sauth.NewServiceAccountTransport(http.DefaultTransport, ""),
+		Transport: k8sauth.NewServiceAccountTransport(http.DefaultTransport, cfg.TokenPath),
 	})
 	consultClient := gemini.NewHTTPContextConsultClient(cfg.GoogleMCPURL, cfg.CovenURL, gemini.WithCovenHTTPClient(covenHTTPClient))
 	defer httpkit.CloseWarn(consultClient, "prospera consult client on shutdown")

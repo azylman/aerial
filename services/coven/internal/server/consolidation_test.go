@@ -67,7 +67,7 @@ func newIndexerServer(t testing.TB, status int, retrieved, toolCalls []string) *
 		_ = json.NewEncoder(w).Encode(store.TrajectoryContext{RetrievedFacts: retrieved, ToolCalls: toolCalls})
 	}))
 	t.Cleanup(srv.Close)
-	return store.NewIndexerClient(srv.URL, config.DefaultStack, srv.Client())
+	return store.NewIndexerClient(srv.URL, config.DefaultStack, "", srv.Client())
 }
 
 // sequenceOllamaClient returns a different one-hot embedding (dims 0, 1, 2, ...) per call.

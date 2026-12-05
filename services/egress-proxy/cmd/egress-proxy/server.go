@@ -111,6 +111,8 @@ func NewProxyMux(appCfg *config.Config, getenv func(string) string) *http.ServeM
 	mux.Handle(githubproxy.GitPrefix, githubproxy.GitHandler(appCfg))
 	mux.Handle(githubproxy.GHCRTokenPrefix, githubproxy.GHCRTokenHandler(appCfg))
 	mux.Handle(githubproxy.GHCRTokenPrefix+"/", githubproxy.GHCRTokenHandler(appCfg))
+	mux.Handle(githubproxy.MCPPrefix, githubproxy.MCPHandler(appCfg))
+	mux.Handle(githubproxy.MCPPrefix+"/", githubproxy.MCPHandler(appCfg))
 	mux.Handle("POST "+egressscan.Path, egressscan.Handler(appCfg, getenv))
 	mux.Handle("POST "+RedactPath, RedactHandler())
 	return mux

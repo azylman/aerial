@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 
-	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/pgtest"
 )
 
@@ -52,15 +51,16 @@ func wrapHermeticTransport() {
 	}
 }
 
+// testSATokenPath is a temp ServiceAccount token holding "test-sa-token"; tests inject it so
+// the pod's real token is never sent to a test server.
+var testSATokenPath string
+
 func init() {
 	wrapHermeticTransport()
-	// Always use a temp token: a pod-provided AERIAL_SA_TOKEN_PATH must never
-	// leak the real ServiceAccount token into test requests.
 	if f, err := os.CreateTemp("", "eri-test-sa-token-*"); err == nil {
 		_, _ = f.WriteString("test-sa-token")
 		_ = f.Close()
-		_ = os.Setenv("AERIAL_SA_TOKEN_PATH", f.Name())
-		transcriptsProxyHTTPClient.Transport = k8sauth.NewServiceAccountTransport(http.DefaultTransport, f.Name())
+		testSATokenPath = f.Name()
 	}
 }
 

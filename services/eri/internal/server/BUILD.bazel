@@ -75,7 +75,6 @@ go_test(
     deps = [
         "//pkg/cardwire",
         "//pkg/httpkit",
-        "//pkg/k8sauth",
         "//pkg/pgtest",
         "//pkg/pubsub",
         "//pkg/pubsubtest",

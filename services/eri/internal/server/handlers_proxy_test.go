@@ -46,9 +46,7 @@ func assertProxiedRequest(t *testing.T, tc proxyTestCase, captured []capturedPro
 		assert.Equal(t, tc.expectedUpstream, req.path, "expected upstream path %q", tc.expectedUpstream)
 		assert.Equal(t, tc.expectedQuery, req.query, "expected upstream query %q", tc.expectedQuery)
 		assert.Equal(t, "proxy-test-val", req.headers.Get("X-Custom-Header"), "expected X-Custom-Header to be forwarded")
-		gotAuth := req.headers.Get("Authorization")
-		assert.NotEqual(t, "Bearer secret-token", gotAuth, "expected caller Authorization header to be replaced with SA bearer token")
-		assert.NotEmpty(t, gotAuth, "expected caller Authorization header to be replaced with SA bearer token")
+		assert.Equal(t, "Bearer test-sa-token", req.headers.Get("Authorization"), "expected caller Authorization header to be replaced with SA bearer token")
 		for _, stripped := range []string{"Proxy-Authorization", "Cookie", "Set-Cookie", "X-Api-Key"} {
 			assert.Empty(t, req.headers.Get(stripped), "expected %s header to be stripped", stripped)
 		}
@@ -89,9 +87,10 @@ func executeProxyTest(t *testing.T, tc proxyTestCase) {
 
 	var pool *queue.WorkerPool
 	if targetIndexerURL != "" {
-		pool = &queue.WorkerPool{
+		pool = queue.New(nil, queue.WorkerPoolConfig{
 			TranscriptsIndexerURL: targetIndexerURL,
-		}
+			SATokenPath:           testSATokenPath,
+		})
 	}
 
 	store := newTestStore(t)

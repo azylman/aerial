@@ -56,6 +56,9 @@ type Config struct {
 	RestateIngressURL     string
 	RestateAdminURL       string
 	RestateAdvertiseURL   string
+	// TokenPath is the ServiceAccount token file sent to coven; empty means
+	// k8sauth.DefaultTokenPath.
+	TokenPath string
 }
 
 // ConfigSource yields the live configuration snapshot. Callers read Current()

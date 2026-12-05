@@ -9,7 +9,6 @@ import (
 	"io"
 	"log"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -23,7 +22,6 @@ import (
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/httpkit"
-	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/console/internal/config"
 )
@@ -143,23 +141,6 @@ func resolveStaticDir(candidates ...string) string {
 
 var startTime = time.Now().UTC()
 
-// Singleton tuned HTTP client for upstream brain communication
-var brainHTTPClient = tracing.Client(&http.Client{
-	Timeout: 5 * time.Second,
-	Transport: k8sauth.NewServiceAccountTransport(&http.Transport{
-		Proxy: http.ProxyFromEnvironment,
-		DialContext: (&net.Dialer{
-			Timeout:   2 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-		MaxIdleConns:          50,
-		MaxIdleConnsPerHost:   20,
-		IdleConnTimeout:       90 * time.Second,
-		ResponseHeaderTimeout: 4 * time.Second,
-		ExpectContinueTimeout: 1 * time.Second,
-	}, ""),
-})
-
 func drainAndClose(body io.ReadCloser, name string) {
 	if body == nil {
 		return
@@ -246,8 +227,8 @@ func fetchAgentsFromEndpoint(ctx context.Context, client *http.Client, endpointU
 	return extract(resp.Body)
 }
 
-func fetchAgentsFromSchedules(ctx context.Context, haroURL string) []string {
-	return fetchAgentsFromEndpoint(ctx, brainHTTPClient, strings.TrimRight(haroURL, "/")+"/schedules", func(r io.Reader) []string {
+func fetchAgentsFromSchedules(ctx context.Context, client *http.Client, haroURL string) []string {
+	return fetchAgentsFromEndpoint(ctx, client, strings.TrimRight(haroURL, "/")+"/schedules", func(r io.Reader) []string {
 		var data SchedulesAPIResponse
 		if err := json.NewDecoder(r).Decode(&data); err != nil {
 			return nil
@@ -267,8 +248,8 @@ func fetchAgentsFromSchedules(ctx context.Context, haroURL string) []string {
 	})
 }
 
-func fetchAgentsFromBuilds(ctx context.Context, vanadisURL string) []string {
-	return fetchAgentsFromEndpoint(ctx, vanadisHTTPClient, strings.TrimRight(vanadisURL, "/")+"/builds?limit=50", func(r io.Reader) []string {
+func fetchAgentsFromBuilds(ctx context.Context, client *http.Client, vanadisURL string) []string {
+	return fetchAgentsFromEndpoint(ctx, client, strings.TrimRight(vanadisURL, "/")+"/builds?limit=50", func(r io.Reader) []string {
 		var data BuildsAPIResponse
 		if err := json.NewDecoder(r).Decode(&data); err != nil {
 			return nil
@@ -283,7 +264,7 @@ func fetchAgentsFromBuilds(ctx context.Context, vanadisURL string) []string {
 	})
 }
 
-func fetchActiveTasksFromBrain(ctx context.Context, brainURL string, agent ...string) ([]ActiveTaskStatus, error) {
+func fetchActiveTasksFromBrain(ctx context.Context, client *http.Client, brainURL string, agent ...string) ([]ActiveTaskStatus, error) {
 	if brainURL == "" {
 		return []ActiveTaskStatus{}, nil
 	}
@@ -298,7 +279,7 @@ func fetchActiveTasksFromBrain(ctx context.Context, brainURL string, agent ...st
 	}
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := brainHTTPClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return []ActiveTaskStatus{}, err
 	}
@@ -363,7 +344,7 @@ func resolveClusterState(ctx context.Context, kubeAPIServer, gitCommit string, n
 	return services, synthesizeContainersFromServices(services, now), currentCommit
 }
 
-func fetchUpstreamDiscoveredAgentsWithCache(ctx context.Context, cache *cachedDiscoveredAgents, haroURL, vanadisURL string, now time.Time) []string {
+func fetchUpstreamDiscoveredAgentsWithCache(ctx context.Context, clients upstreamClients, cache *cachedDiscoveredAgents, haroURL, vanadisURL string, now time.Time) []string {
 	if cache != nil {
 		if cached, ok := cache.get(now); ok {
 			return cached
@@ -376,7 +357,7 @@ func fetchUpstreamDiscoveredAgentsWithCache(ctx context.Context, cache *cachedDi
 
 	if haroURL != "" {
 		wg.Go(func() {
-			ags := fetchAgentsFromSchedules(ctx, haroURL)
+			ags := fetchAgentsFromSchedules(ctx, clients.brain, haroURL)
 			if len(ags) > 0 {
 				mu.Lock()
 				upstreamAgents = append(upstreamAgents, ags...)
@@ -387,7 +368,7 @@ func fetchUpstreamDiscoveredAgentsWithCache(ctx context.Context, cache *cachedDi
 
 	if vanadisURL != "" {
 		wg.Go(func() {
-			ags := fetchAgentsFromBuilds(ctx, vanadisURL)
+			ags := fetchAgentsFromBuilds(ctx, clients.vanadis, vanadisURL)
 			if len(ags) > 0 {
 				mu.Lock()
 				upstreamAgents = append(upstreamAgents, ags...)
@@ -403,11 +384,11 @@ func fetchUpstreamDiscoveredAgentsWithCache(ctx context.Context, cache *cachedDi
 	return upstreamAgents
 }
 
-func fetchUpstreamDiscoveredAgents(ctx context.Context, haroURL, vanadisURL string, now time.Time) []string {
-	return fetchUpstreamDiscoveredAgentsWithCache(ctx, discoveredAgentsCache, haroURL, vanadisURL, now)
+func fetchUpstreamDiscoveredAgents(ctx context.Context, clients upstreamClients, haroURL, vanadisURL string, now time.Time) []string {
+	return fetchUpstreamDiscoveredAgentsWithCache(ctx, clients, discoveredAgentsCache, haroURL, vanadisURL, now)
 }
 
-func discoverConfiguredAgents(ctx context.Context, allTasks []ActiveTaskStatus, haroURL, vanadisURL string, now time.Time) []string {
+func discoverConfiguredAgents(ctx context.Context, clients upstreamClients, allTasks []ActiveTaskStatus, haroURL, vanadisURL string, now time.Time) []string {
 	var discovered []string
 	for _, t := range allTasks {
 		if t.Agent != "" {
@@ -415,7 +396,7 @@ func discoverConfiguredAgents(ctx context.Context, allTasks []ActiveTaskStatus, 
 		}
 	}
 	if haroURL != "" || vanadisURL != "" {
-		discovered = append(discovered, fetchUpstreamDiscoveredAgents(ctx, haroURL, vanadisURL, now)...)
+		discovered = append(discovered, fetchUpstreamDiscoveredAgents(ctx, clients, haroURL, vanadisURL, now)...)
 	}
 	return SortConfiguredAgents(discovered)
 }
@@ -424,12 +405,12 @@ func discoverConfiguredAgents(ctx context.Context, allTasks []ActiveTaskStatus, 
 // haro and vanadis concurrently, then fans out to every sibling stack's eri (derived by naming
 // convention) and merges the rows, each stamped with the agent that was queried. A failing eri
 // only drops that agent's rows.
-func fetchAllAgentsActiveTasks(ctx context.Context, brainURL, haroURL, vanadisURL string, now time.Time) ([]ActiveTaskStatus, []string) {
+func fetchAllAgentsActiveTasks(ctx context.Context, clients upstreamClients, brainURL, haroURL, vanadisURL string, now time.Time) ([]ActiveTaskStatus, []string) {
 	var defaultTasks []ActiveTaskStatus
 	var upstreamAgents []string
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		tasks, err := fetchActiveTasksFromBrain(ctx, brainURL)
+		tasks, err := fetchActiveTasksFromBrain(ctx, clients.brain, brainURL)
 		if err != nil {
 			slog.WarnContext(ctx, "[Console] failed to fetch active tasks from brain", "brain_url", brainURL, "error", err)
 			tasks = nil
@@ -437,13 +418,13 @@ func fetchAllAgentsActiveTasks(ctx context.Context, brainURL, haroURL, vanadisUR
 		defaultTasks = tasks
 	})
 	wg.Go(func() {
-		upstreamAgents = discoverConfiguredAgents(ctx, nil, haroURL, vanadisURL, now)
+		upstreamAgents = discoverConfiguredAgents(ctx, clients, nil, haroURL, vanadisURL, now)
 	})
 	wg.Wait()
 
 	defaultAgent := DefaultAgentFromTasks(defaultTasks)
 	allTasks := StampTaskAgent(defaultTasks, defaultAgent)
-	allTasks = append(allTasks, fetchActiveTasksFromAgents(ctx, SiblingBrainTargets(brainURL, defaultAgent, upstreamAgents))...)
+	allTasks = append(allTasks, fetchActiveTasksFromAgents(ctx, clients.brain, SiblingBrainTargets(brainURL, defaultAgent, upstreamAgents))...)
 
 	discovered := append([]string{}, upstreamAgents...)
 	for _, t := range allTasks {
@@ -455,12 +436,12 @@ func fetchAllAgentsActiveTasks(ctx context.Context, brainURL, haroURL, vanadisUR
 // fetchActiveTasksFromAgents fetches /tasks from each target concurrently and merges the rows
 // in target order, stamping rows without an agent with the queried agent. Unreachable targets
 // are logged and skipped.
-func fetchActiveTasksFromAgents(ctx context.Context, targets []AgentBrainTarget) []ActiveTaskStatus {
+func fetchActiveTasksFromAgents(ctx context.Context, client *http.Client, targets []AgentBrainTarget) []ActiveTaskStatus {
 	results := make([][]ActiveTaskStatus, len(targets))
 	var wg sync.WaitGroup
 	for i, target := range targets {
 		wg.Go(func() {
-			tasks, err := fetchActiveTasksFromBrain(ctx, target.URL)
+			tasks, err := fetchActiveTasksFromBrain(ctx, client, target.URL)
 			if err != nil {
 				slog.WarnContext(ctx, "[Console] failed to fetch active tasks from agent eri", "agent", target.Agent, "brain_url", target.URL, "error", err)
 				return
@@ -476,7 +457,7 @@ func fetchActiveTasksFromAgents(ctx context.Context, targets []AgentBrainTarget)
 	return out
 }
 
-func statusHandler(brainURL, gitCommit string, optionalAddrs ...string) http.HandlerFunc {
+func statusHandler(clients upstreamClients, brainURL, gitCommit string, optionalAddrs ...string) http.HandlerFunc {
 	kubeAPIServer := ""
 	if len(optionalAddrs) > 0 {
 		kubeAPIServer = strings.TrimSpace(optionalAddrs[0])
@@ -512,7 +493,7 @@ func statusHandler(brainURL, gitCommit string, optionalAddrs ...string) http.Han
 		}
 
 		agentParam := strings.TrimSpace(r.URL.Query().Get("agent"))
-		allTasks, configuredAgents := fetchAllAgentsActiveTasks(ctx, brainURL, haroURL, vanadisURL, now)
+		allTasks, configuredAgents := fetchAllAgentsActiveTasks(ctx, clients, brainURL, haroURL, vanadisURL, now)
 
 		activeTasks := allTasks
 		if agentParam != "" && !strings.EqualFold(agentParam, "all") {
@@ -588,20 +569,21 @@ func SetupConsoleMux(cfg ConsoleConfig, assetReg *AssetRegistry) http.Handler {
 		haroURL = cfg.BrainURL
 	}
 	vanadisURL := strings.TrimSpace(cfg.VanadisURL)
+	clients := newUpstreamClients(cfg.TokenPath)
 	mux.HandleFunc("/health", healthHandler)
 	mux.HandleFunc("/console/health", healthHandler)
-	mux.HandleFunc("/api/status", statusHandler(cfg.BrainURL, cfg.GitCommit, cfg.KubeAPIServer, haroURL, vanadisURL))
-	mux.HandleFunc("/console/api/status", statusHandler(cfg.BrainURL, cfg.GitCommit, cfg.KubeAPIServer, haroURL, vanadisURL))
-	mux.HandleFunc("/api/facts", factsHandler(memoryURL))
-	mux.HandleFunc("/console/api/facts", factsHandler(memoryURL))
-	mux.HandleFunc("/api/schedules", schedulesHandler(haroURL))
-	mux.HandleFunc("/console/api/schedules", schedulesHandler(haroURL))
-	mux.HandleFunc("/api/schedules/runs", scheduleRunsHandler(haroURL))
-	mux.HandleFunc("/console/api/schedules/runs", scheduleRunsHandler(haroURL))
-	mux.HandleFunc("/api/builds", buildsHandler(cfg.VanadisURL))
-	mux.HandleFunc("/console/api/builds", buildsHandler(cfg.VanadisURL))
-	mux.HandleFunc("/api/builds/", buildDetailHandler(cfg.VanadisURL))
-	mux.HandleFunc("/console/api/builds/", buildDetailHandler(cfg.VanadisURL))
+	mux.HandleFunc("/api/status", statusHandler(clients, cfg.BrainURL, cfg.GitCommit, cfg.KubeAPIServer, haroURL, vanadisURL))
+	mux.HandleFunc("/console/api/status", statusHandler(clients, cfg.BrainURL, cfg.GitCommit, cfg.KubeAPIServer, haroURL, vanadisURL))
+	mux.HandleFunc("/api/facts", factsHandler(clients.brain, memoryURL))
+	mux.HandleFunc("/console/api/facts", factsHandler(clients.brain, memoryURL))
+	mux.HandleFunc("/api/schedules", schedulesHandler(clients.brain, haroURL))
+	mux.HandleFunc("/console/api/schedules", schedulesHandler(clients.brain, haroURL))
+	mux.HandleFunc("/api/schedules/runs", scheduleRunsHandler(clients.brain, haroURL))
+	mux.HandleFunc("/console/api/schedules/runs", scheduleRunsHandler(clients.brain, haroURL))
+	mux.HandleFunc("/api/builds", buildsHandler(clients.vanadis, cfg.VanadisURL))
+	mux.HandleFunc("/console/api/builds", buildsHandler(clients.vanadis, cfg.VanadisURL))
+	mux.HandleFunc("/api/builds/", buildDetailHandler(clients.vanadis, cfg.VanadisURL))
+	mux.HandleFunc("/console/api/builds/", buildDetailHandler(clients.vanadis, cfg.VanadisURL))
 	mux.HandleFunc("/api/docket/tasks", docketTasksHandler(cfg.DocketURL))
 	mux.HandleFunc("/console/api/docket/tasks", docketTasksHandler(cfg.DocketURL))
 	mux.HandleFunc("/api/docket/tasks/", docketTaskDetailHandler(cfg.DocketURL))

@@ -57,5 +57,8 @@ type InteractionDeps struct {
 	GitOpsChannelUpdater    GitOpsChannelUpdater
 	MemoryURL               string
 	MemoryClient            *http.Client
-	HaroURL                 string
+	// TokenPath is the ServiceAccount token file the default memory client sends; empty means
+	// k8sauth.DefaultTokenPath.
+	TokenPath string
+	HaroURL   string
 }
