@@ -454,4 +454,32 @@ CREATE TABLE IF NOT EXISTS discord_card_steps (
 
 CREATE INDEX IF NOT EXISTS idx_discord_card_steps_card_pos ON discord_card_steps (card_key, position, step_key);
 
+-- Action Approval Queue Table (owned exclusively by services/eri and services/eri-restate)
+CREATE TABLE IF NOT EXISTS approvals (
+    id TEXT PRIMARY KEY,
+    agent TEXT NOT NULL DEFAULT 'aerial',
+    channel_id TEXT NOT NULL,
+    message_id TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    options_json JSONB NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    generation INTEGER NOT NULL DEFAULT 1,
+    ttl_seconds INTEGER NOT NULL DEFAULT 0,
+    expires_at TIMESTAMPTZ,
+    chosen_option_id TEXT NOT NULL DEFAULT '',
+    chosen_label TEXT NOT NULL DEFAULT '',
+    decided_by TEXT NOT NULL DEFAULT '',
+    decided_at TIMESTAMPTZ,
+    results_json JSONB,
+    error_message TEXT NOT NULL DEFAULT '',
+    turn_id TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_approvals_agent_status_created_at ON approvals (agent, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_approvals_agent_channel_created_at ON approvals (agent, channel_id, created_at DESC);
+
+
 
