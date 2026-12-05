@@ -1,0 +1,34 @@
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "approvals",
+    srcs = [
+        "card.go",
+        "model.go",
+        "store.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/approvals",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/agent",
+        "//pkg/strutil",
+        "//services/eri/pkg/delivery",
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+        "@com_github_google_uuid//:go_default_library",
+        "@com_github_samber_oops//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "approvals_test",
+    srcs = ["approvals_test.go"],
+    embed = [":approvals"],
+    deps = [
+        "//pkg/pgtest",
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+        "@com_github_jackc_pgx_v5//stdlib:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)
