@@ -103,30 +103,6 @@ func (r UpsertCardRequest) Validate() error {
 	return nil
 }
 
-// UpsertCardStepRequest is the payload for PUT /internal/cards/{card_key}/steps/{step_key}.
-type UpsertCardStepRequest struct {
-	Position    int        `json:"position"`
-	Stage       string     `json:"stage,omitempty"`
-	Badge       string     `json:"badge,omitempty"`
-	Tag         string     `json:"tag,omitempty"`
-	Label       string     `json:"label"`
-	ProseLine   string     `json:"prose_line,omitempty"`
-	ToolLine    string     `json:"tool_line,omitempty"`
-	LinkLabel   string     `json:"link_label,omitempty"`
-	LinkURL     string     `json:"link_url,omitempty"`
-	StartedAt   *time.Time `json:"started_at,omitempty"`
-	CompletedAt *time.Time `json:"completed_at,omitempty"`
-	Source      string     `json:"source,omitempty"`
-}
-
-// Validate checks that stage is valid if provided.
-func (r UpsertCardStepRequest) Validate() error {
-	if _, err := NormalizeCardStage(r.Stage); err != nil {
-		return err
-	}
-	return nil
-}
-
 // PatchCardStepRequest is the payload for PATCH /internal/cards/{card_key}/steps/{step_key}.
 // Nil pointer fields are left unchanged in Postgres so concurrent workers never clobber sibling fields.
 type PatchCardStepRequest struct {

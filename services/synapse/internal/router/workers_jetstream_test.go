@@ -598,7 +598,7 @@ func TestHandleGitHubJobDependabotVerificationFallback(t *testing.T) {
 			gh := githubBodyServer(t, http.StatusServiceUnavailable, `{}`, &calls)
 			ingress := &ownedIngress{sendCode: http.StatusAccepted, callCode: http.StatusOK, callBody: "{}"}
 			cfg := Config{
-				DefaultOwner:    true,
+				Bots:            defaultOwnerBots,
 				SystemChannelID: ownedSystem,
 				GitHubAPIURL:    gh.URL,
 				RestateURL:      ingress.serve(t),

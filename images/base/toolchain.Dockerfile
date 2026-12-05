@@ -107,7 +107,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     curl \
     tar \
     gzip && \
-    mkdir -p /out-shared/usr/local/bin /out-eri/usr/local/bin /out-agy/usr/local/bin /out-muse/usr/local/bin
+    mkdir -p /out-shared/usr/local/bin /out-eri/usr/local/bin /out-agy/usr/local/bin /out-muse/usr/local/bin /out-runner/usr/local/bin
 
 COPY --link --from=jdxcode/mise:2026.11.14 /usr/local/bin/mise /usr/local/bin/mise
 COPY mise.toml /tmp/mise/mise.toml
@@ -123,6 +123,7 @@ RUN MISE_DATA_DIR=/opt/mise \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which helm)" /out-eri/usr/local/bin/helm && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which link-cli)" /out-eri/usr/local/bin/link-cli && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which antigravity)" /out-agy/usr/local/bin/agy && \
+    install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which target-determinator)" /out-runner/usr/local/bin/target-determinator && \
     rm -rf /opt/mise /tmp/mise-cache /tmp/mise
 
 ARG MUSE_VERSION=1.4.23-R8977.1
@@ -358,7 +359,9 @@ COPY --link --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --link --from=docker:27-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
 COPY --link --from=npm-claude /opt/npm-global /opt/npm-global
 COPY --link --from=cli-tools /out-muse/usr/local/bin/ /usr/local/bin/
+COPY --link --from=cli-tools /out-runner/usr/local/bin/ /usr/local/bin/
 COPY --link --chown=1000:1000 --from=ghcr.io/actions/actions-runner:2.338.2 /home/runner /actions-runner
+RUN /usr/local/bin/target-determinator --version
 
 ENV RUSTUP_HOME="/usr/local/rustup" \
     CARGO_HOME="/usr/local/cargo" \
