@@ -625,11 +625,20 @@ func TestPRRolloutStatus(t *testing.T) {
 		{
 			name: "expected jobs awaits image tag when matching workload runs older ancestor tag",
 			workloads: []model.WorkloadRollout{
-				deployRollout("synapse", otherImage, 3, 3, 1, 1, 1, 1, false),
+				deployRollout("synapse", "ghcr.io/example/aerial-synapse:feedface", 3, 3, 1, 1, 1, 1, false),
 			},
 			commitSHA:    rolloutSHA,
 			expectedJobs: []string{"synapse"},
 			wantReason:   "Deployment default/synapse (awaiting image tag 0123abcd)",
+		},
+		{
+			name: "expected jobs ignores renamed-image workload whose name collides with expectedJobs",
+			workloads: []model.WorkloadRollout{
+				deployRollout("eri-restate", "ghcr.io/example/aerial-eri-restate-agy:old-sha", 3, 3, 1, 1, 1, 1, false),
+			},
+			commitSHA:    rolloutSHA,
+			expectedJobs: []string{"eri-restate"},
+			wantDone:     true,
 		},
 		{
 			name: "included commits completes when matching workload runs descendant commit tag",
@@ -924,6 +933,26 @@ func TestWorkloadMatchesJobs(t *testing.T) {
 			},
 			expectedJobs: []string{"synapse"},
 			want:         false,
+		},
+		{
+			name: "name match ignored when workload declares non-matching image",
+			workload: model.WorkloadRollout{
+				Kind:   "RestateDeployment",
+				Name:   "eri-restate",
+				Images: []string{"ghcr.io/example/aerial-eri-restate-agy:sha-1"},
+			},
+			expectedJobs: []string{"eri-restate"},
+			want:         false,
+		},
+		{
+			name: "renamed image workload matches its own image job",
+			workload: model.WorkloadRollout{
+				Kind:   "RestateDeployment",
+				Name:   "eri-restate",
+				Images: []string{"ghcr.io/example/aerial-eri-restate-agy:sha-1"},
+			},
+			expectedJobs: []string{"eri-restate-agy"},
+			want:         true,
 		},
 	}
 	for _, tc := range tests {

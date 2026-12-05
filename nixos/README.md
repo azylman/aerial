@@ -76,7 +76,7 @@ Each host configuration under `./hosts/<hostname>/default.nix` composes the modu
 - `stateVersion` (`str`, default `"26.05"`): NixOS state version.
 - `adminUser` (`str`, default `"aerial"`): Primary administrative username.
 - `extraGroups` (`listOf str`, default `[ ]`): Additional group memberships for `adminUser`.
-- `sshAuthorizedKeys` (`listOf str`, default `[ ]`): SSH public keys authorized for `adminUser` and `root`.
+- `sshAuthorizedKeys` (`listOf str`, default `lib.optional (sshKey != null) sshKey`): SSH public keys authorized for `adminUser` and `root`. The default holds the `sshKey` value that `flake.nix` passes through `specialArgs`, or `[ ]` when the module is imported without `sshKey`.
 - `bootloader` (`enum [ "grub" "systemd-boot" "none" ]`, default `"grub"`): Configures either GRUB on `aerial.diskDevice` or systemd-boot with EFI variable updates.
 
 ### `options.aerial.diskDevice` (`modules/base.nix`)
