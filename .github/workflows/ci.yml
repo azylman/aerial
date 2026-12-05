@@ -65,35 +65,89 @@ jobs:
       - name: Build Go Targets & Changed OCI/Site Targets
         run: |
           set -euo pipefail
-          CHANGED=$(git diff --name-only origin/main...HEAD 2>/dev/null || git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
-          TARGETS=()
-          BUILD_GO=false
-          BUILD_OCI=false
-          if [ -z "$CHANGED" ] || printf '%s\n' "$CHANGED" | grep -Eqv '^(docs/|rules/|\.agents/|[^/]+\.md$)'; then
-            BUILD_GO=true
-            TARGETS+=("//services/..." "//mcp/..." "//pkg/..." "//scripts/..." "//rrsi/...")
-            if [ -z "$CHANGED" ] || printf '%s\n' "$CHANGED" | grep -Eq '(^|/)BUILD(\.bazel)?$|^(images/|build/.*\.bzl$|MODULE\.bazel(\.lock)?$|go\.(mod|sum)$|\.bazelrc$|\.bazelversion$|services/github-runner/.*\.(sh|toml|json)$|web/theme/|services/docs-service/|services/console/(static|ui)/|mcp/infisical-mcp/.*\.js$)'; then
-              BUILD_OCI=true
-              TARGETS+=("//images:all")
-            fi
-          fi
-          if printf '%s\n' "$CHANGED" | grep -Eq '^web/'; then
-            TARGETS+=("//web/site:dist")
-          fi
-          if [ "${#TARGETS[@]}" -eq 0 ]; then
+          CHANGED=$(git diff --name-only --no-renames origin/main...HEAD 2>/dev/null || git diff --name-only --no-renames HEAD^1 HEAD 2>/dev/null || true)
+          if [ -n "$CHANGED" ] && ! printf '%s\n' "$CHANGED" | grep -Eqv '^(docs/|rules/|\.agents/|[^/]+\.md$)'; then
             echo "Skipping Go, image, and site builds (only docs/rules/.agents/top-level markdown changed)."
             exit 0
           fi
-          if [ "$BUILD_OCI" = true ]; then
-            echo "Building Go + OCI image targets: ${TARGETS[*]}"
-          elif [ "$BUILD_GO" = true ]; then
-            echo "Building Go targets only (no OCI/Bazel wiring changes): ${TARGETS[*]}"
-          else
-            echo "Building targets: ${TARGETS[*]}"
+
+          TARGETS=(
+            "//services/..."
+            "//mcp/..."
+            "//pkg/..."
+            "//scripts/..."
+            "//rrsi/..."
+          )
+          if printf '%s\n' "$CHANGED" | grep -Eq '^web/'; then
+            TARGETS+=("//web/site:dist")
           fi
+
+          GLOBAL_WIRING_RE='^(images/BUILD\.bazel|build/.*\.bzl|MODULE\.bazel(\.lock)?|go\.(mod|sum)|\.bazel(rc|version))$'
+          BUILT_ALL_IMAGES=0
+          if [ -z "$CHANGED" ] || printf '%s\n' "$CHANGED" | grep -Eq "$GLOBAL_WIRING_RE"; then
+            echo "Building all OCI images (empty diff or global wiring changed)."
+            TARGETS+=("//images:all")
+            BUILT_ALL_IMAGES=1
+          else
+            PKG_PATTERNS=()
+            ROOT_SRCS_LOADED=0
+            ROOT_SRCS=""
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              dir=$(dirname "$f")
+              matched=0
+              while [ "$dir" != "." ] && [ "$dir" != "/" ]; do
+                if [ -f "${dir}/BUILD.bazel" ] || [ -f "${dir}/BUILD" ]; then
+                  PKG_PATTERNS+=("//${dir}:*")
+                  matched=1
+                  break
+                fi
+                dir=$(dirname "$dir")
+              done
+              if [ "$matched" -eq 0 ] && { [ -f "BUILD.bazel" ] || [ -f "BUILD" ]; }; then
+                if [ "$f" = "BUILD.bazel" ] || [ "$f" = "BUILD" ]; then
+                  PKG_PATTERNS+=("//:*")
+                elif [ -f "$f" ]; then
+                  if [ "$ROOT_SRCS_LOADED" -eq 0 ]; then
+                    ROOT_SRCS=$(bazel query 'kind("source file", //:*)')
+                    ROOT_SRCS_LOADED=1
+                  fi
+                  if printf '%s\n' "$ROOT_SRCS" | grep -Fqx "//:${f}"; then
+                    PKG_PATTERNS+=("//:${f}")
+                  fi
+                elif ! printf '%s\n' "$f" | grep -Eq '^(docs/|rules/|\.agents/|\.github/|k8s/|[^/]+\.md$)'; then
+                  PKG_PATTERNS+=("//:*")
+                fi
+              fi
+            done <<< "$CHANGED"
+
+            if [ "${#PKG_PATTERNS[@]}" -gt 0 ]; then
+              mapfile -t UNIQ_PATTERNS < <(printf '%s\n' "${PKG_PATTERNS[@]}" | sort -u)
+              QUERY_EXPR="${UNIQ_PATTERNS[0]}"
+              for pat in "${UNIQ_PATTERNS[@]:1}"; do
+                QUERY_EXPR="${QUERY_EXPR} + ${pat}"
+              done
+              QUERY_OUT=$(bazel query "kind(oci_image, rdeps(//images:all, ${QUERY_EXPR}))")
+              AFFECTED_IMAGES=()
+              if [ -n "$QUERY_OUT" ]; then
+                mapfile -t AFFECTED_IMAGES < <(printf '%s\n' "$QUERY_OUT" | sort -u)
+              fi
+              if [ "${#AFFECTED_IMAGES[@]}" -gt 0 ]; then
+                echo "Affected OCI images via rdeps: ${AFFECTED_IMAGES[*]}"
+                TARGETS+=("${AFFECTED_IMAGES[@]}")
+              else
+                echo "No OCI images affected by changed packages."
+              fi
+            else
+              echo "No Bazel packages affected by changed files."
+            fi
+          fi
+
+          echo "Building targets: ${TARGETS[*]}"
           bazel build "${TARGETS[@]}"
-          if [ "$BUILD_GO" = true ] && [ "$BUILD_OCI" = false ]; then
-            echo "Running analysis-only check on //images:all (bazel build --nobuild)..."
+
+          if [ "$BUILT_ALL_IMAGES" -eq 0 ]; then
+            echo "Running analysis check on //images:all"
             bazel build --nobuild //images:all
           fi
 
