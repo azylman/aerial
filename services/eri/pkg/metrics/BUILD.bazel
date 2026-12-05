@@ -7,7 +7,6 @@ go_library(
         "metrics.go",
         "usage.go",
         "usage_posix.go",
-        "usage_windows.go",
     ],
     importpath = "github.com/azylman/aerial/services/eri/pkg/metrics",
     visibility = ["//visibility:public"],

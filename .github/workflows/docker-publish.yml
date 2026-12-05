@@ -86,11 +86,10 @@ jobs:
           if [ "$REUSED_MANIFEST" -eq 0 ]; then
             command -v crane >/dev/null 2>&1 || { echo "::error::crane binary is required" >&2; exit 1; }
 
-            GLOBAL_WIRING_RE='^(images/BUILD\.bazel|build/.*\.bzl|MODULE\.bazel(\.lock)?|go\.(mod|sum)|\.bazel(rc|version))$'
-            CHANGED=""
-            BUILD_ALL=0
+            BASE_SHA=""
+            SCOPE_ARGS=(--head "${SHA}")
             if [ "${FORCE_ALL:-false}" = "true" ]; then
-              BUILD_ALL=1
+              SCOPE_ARGS+=(--force-all)
             else
               # Diff against the last commit whose Publish Images workflow succeeded on main
               # so changes from canceled or failed runs are never skipped.
@@ -100,81 +99,44 @@ jobs:
                 -H "X-GitHub-Api-Version: 2022-11-28" \
                 "${GITHUB_API_URL:-https://api.github.com}/repos/${GITHUB_REPOSITORY}/actions/workflows/docker-publish.yml/runs?branch=main&status=success&per_page=1" \
                 | jq -r '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)
-              if [ -z "$LAST_SUCCESS_SHA" ] || [ "$LAST_SUCCESS_SHA" = "$SHA" ] || ! git merge-base --is-ancestor "$LAST_SUCCESS_SHA" "$SHA" 2>/dev/null; then
-                echo "Cannot determine last successful publish base commit (${LAST_SUCCESS_SHA:-none}); falling back to //images:all."
-                BUILD_ALL=1
-              else
+              if [ -n "$LAST_SUCCESS_SHA" ] && [ "$LAST_SUCCESS_SHA" != "$SHA" ] && git merge-base --is-ancestor "$LAST_SUCCESS_SHA" "$SHA" 2>/dev/null; then
                 echo "Diffing against last successful publish commit: ${LAST_SUCCESS_SHA}"
-                CHANGED=$(git diff --name-only --no-renames "${LAST_SUCCESS_SHA}..${SHA}" 2>/dev/null || true)
-                if [ -z "$CHANGED" ] || printf '%s\n' "$CHANGED" | grep -Eq "$GLOBAL_WIRING_RE"; then
-                  BUILD_ALL=1
-                fi
+                BASE_SHA="$LAST_SUCCESS_SHA"
+              else
+                echo "Cannot determine last successful publish base commit (${LAST_SUCCESS_SHA:-none}); falling back to //images:all."
               fi
             fi
+            SCOPE_ARGS+=(--base "${BASE_SHA}")
+
+            MODE_FILE=$(mktemp)
+            OUT_FILE=$(mktemp)
+            trap 'rm -f "$MODE_FILE" "$OUT_FILE"' EXIT
+            SCOPE_ARGS+=(--mode-file "${MODE_FILE}")
+
+            ./scripts/affected-oci-images.sh "${SCOPE_ARGS[@]}" > "$OUT_FILE"
+            mapfile -t AFFECTED_TARGETS < "$OUT_FILE"
+            MODE=$(cat "$MODE_FILE")
+            [ -n "$MODE" ] || { echo "::error::affected-oci-images.sh produced empty mode" >&2; exit 1; }
 
             OCI_SVCS=()
-            if [ "$BUILD_ALL" -eq 1 ]; then
-              echo "Building all OCI images (force_all, missing/empty diff, or global wiring changed)."
+            for tgt in "${AFFECTED_TARGETS[@]}"; do
+              [ -n "$tgt" ] || continue
+              OCI_SVCS+=("${tgt#//images:}")
+            done
+
+            if [ "$MODE" = "full" ]; then
+              [ "${#OCI_SVCS[@]}" -gt 0 ] || { echo "::error::affected-oci-images.sh returned no images in full mode" >&2; exit 1; }
+              echo "Building all OCI images (full mode)."
               bazel build --remote_download_toplevel //images:all
-              QUERY_OUT=$(bazel query "kind(oci_image, //images:all)")
-              if [ -n "$QUERY_OUT" ]; then
-                mapfile -t OCI_SVCS < <(printf '%s\n' "$QUERY_OUT" | sed 's#^//images:##' | sort -u)
-              fi
+            elif [ "${#OCI_SVCS[@]}" -gt 0 ]; then
+              BUILD_TARGETS=()
+              for svc in "${OCI_SVCS[@]}"; do
+                BUILD_TARGETS+=("//images:${svc}" "//images:push_${svc}")
+              done
+              echo "Building ${MODE}-scoped OCI targets: ${BUILD_TARGETS[*]}"
+              bazel build --remote_download_toplevel "${BUILD_TARGETS[@]}"
             else
-              PKG_PATTERNS=()
-              ROOT_SRCS_LOADED=0
-              ROOT_SRCS=""
-              while IFS= read -r f; do
-                [ -n "$f" ] || continue
-                dir=$(dirname "$f")
-                matched=0
-                while [ "$dir" != "." ] && [ "$dir" != "/" ]; do
-                  if [ -f "${dir}/BUILD.bazel" ] || [ -f "${dir}/BUILD" ]; then
-                    PKG_PATTERNS+=("//${dir}:*")
-                    matched=1
-                    break
-                  fi
-                  dir=$(dirname "$dir")
-                done
-                if [ "$matched" -eq 0 ] && { [ -f "BUILD.bazel" ] || [ -f "BUILD" ]; }; then
-                  if [ "$f" = "BUILD.bazel" ] || [ "$f" = "BUILD" ]; then
-                    PKG_PATTERNS+=("//:*")
-                  elif [ -f "$f" ]; then
-                    if [ "$ROOT_SRCS_LOADED" -eq 0 ]; then
-                      ROOT_SRCS=$(bazel query 'kind("source file", //:*)')
-                      ROOT_SRCS_LOADED=1
-                    fi
-                    if printf '%s\n' "$ROOT_SRCS" | grep -Fqx "//:${f}"; then
-                      PKG_PATTERNS+=("//:${f}")
-                    fi
-                  elif ! printf '%s\n' "$f" | grep -Eq '^(docs/|rules/|\.agents/|\.github/|k8s/|[^/]+\.md$)'; then
-                    PKG_PATTERNS+=("//:*")
-                  fi
-                fi
-              done <<< "$CHANGED"
-
-              if [ "${#PKG_PATTERNS[@]}" -gt 0 ]; then
-                mapfile -t UNIQ_PATTERNS < <(printf '%s\n' "${PKG_PATTERNS[@]}" | sort -u)
-                QUERY_EXPR="${UNIQ_PATTERNS[0]}"
-                for pat in "${UNIQ_PATTERNS[@]:1}"; do
-                  QUERY_EXPR="${QUERY_EXPR} + ${pat}"
-                done
-                QUERY_OUT=$(bazel query "kind(oci_image, rdeps(//images:all, ${QUERY_EXPR}))")
-                if [ -n "$QUERY_OUT" ]; then
-                  mapfile -t OCI_SVCS < <(printf '%s\n' "$QUERY_OUT" | sed 's#^//images:##' | sort -u)
-                fi
-              fi
-
-              if [ "${#OCI_SVCS[@]}" -gt 0 ]; then
-                BUILD_TARGETS=()
-                for svc in "${OCI_SVCS[@]}"; do
-                  BUILD_TARGETS+=("//images:${svc}" "//images:push_${svc}")
-                done
-                echo "Building rdeps-scoped OCI targets: ${BUILD_TARGETS[*]}"
-                bazel build --remote_download_toplevel "${BUILD_TARGETS[@]}"
-              else
-                echo "No OCI images affected by changed files."
-              fi
+              echo "No OCI images affected (${MODE})."
             fi
 
             for svc in "${OCI_SVCS[@]}"; do

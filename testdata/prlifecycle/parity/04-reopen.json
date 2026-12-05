@@ -1,6 +1,6 @@
 {
   "name": "04-reopen",
-  "description": "A closed-unmerged PR that is reopened starts a new reopen epoch; legacy publishes nothing on reopen and leaves the row closed.",
+  "description": "A closed-unmerged PR that is reopened starts a new reopen epoch and reopens the registry row to open.",
   "synapse": [
     {
       "kind": "register",
@@ -132,7 +132,7 @@
       "head_sha": "h104",
       "merge_sha": "",
       "target_id": "100000000000000001",
-      "status": "closed",
+      "status": "open",
       "title": "Reopen PR",
       "metadata": {
         "agent": "aerial"

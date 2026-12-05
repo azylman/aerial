@@ -277,6 +277,23 @@ func (s *PRState) ApplyRegistryClosed() {
 	s.Banner = ""
 }
 
+// ApplyRegistryReopened reopens a closed, unmerged PR row to open.
+// If the head moved while closed, head-scoped state is cleared.
+func (s *PRState) ApplyRegistryReopened(prevHead string) {
+	if s == nil || s.MergeSHA != "" || isPostMergeStatus(s.Status) {
+		return
+	}
+	if prevHead != "" && !strings.EqualFold(prevHead, s.HeadSHA) {
+		s.clearHeadScoped()
+		s.ClearFailedCISHA()
+		s.ClearConflictPublished()
+		s.DisarmDeployFailure()
+	} else {
+		s.Banner = ""
+	}
+	s.Status = RegistryStatusOpen
+}
+
 // ApplyRegistryCIFailed mirrors AtomicTransitionCIFailed. Returns true on
 // the transition.
 func (s *PRState) ApplyRegistryCIFailed() bool {

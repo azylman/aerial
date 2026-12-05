@@ -158,7 +158,7 @@ muse_bin: /usr/local/bin/muse`,
               language: 'yaml',
               caption: 'Voice pipeline configuration in config.yaml',
               code: `voice:
-  engine: gemini_api
+  engine: agy
   model: gemini-2.5-flash
   prewarmed_targets:
     - kiosk
