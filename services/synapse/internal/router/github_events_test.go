@@ -515,6 +515,22 @@ func restateOwnedPullRequestCases() []restateOwnedGitHubCase {
 			body: prPayload("azylman/aerial", "edited", false, "feat", "", ""),
 		},
 		{
+			name: "ready_for_review triggers repo auto-update cascade", wantPRNumber: 42, event: ghEventPullRequest,
+			cfg:        Config{AutoUpdatePRAuthors: []string{"dependabot[bot]"}},
+			body:       prPayload("azylman/aerial", "ready_for_review", false, "feat", "", ""),
+			wantPaths:  []string{ownedRepoK + "HandleAutoUpdate/send"},
+			wantBodies: []string{`"pr_number":42,"head_sha":"` + ownedHead + `","check_name":"ready_for_review","auto_update":{"authors":["dependabot[bot]"]}`},
+		},
+		{
+			name: "ready_for_review without a head sends nothing", wantPRNumber: 42, event: ghEventPullRequest,
+			body: []byte(`{"action":"ready_for_review","number":42,"pull_request":{"number":42,"head":{"ref":"feat","sha":""}},"repository":{"full_name":"azylman/aerial"}}`),
+		},
+		{
+			name: "ready_for_review send failure retries", event: ghEventPullRequest, sendCode: http.StatusServiceUnavailable, wantErr: true,
+			body:      prPayload("azylman/aerial", "ready_for_review", false, "feat", "", ""),
+			wantPaths: []string{ownedRepoK + "HandleAutoUpdate/send"},
+		},
+		{
 			name: "auto merge conflict sends the conflict fact", wantPRNumber: 42, event: ghEventPullRequest,
 			body:      prPayload("azylman/aerial", "auto_merge_disabled", false, "feat", "", "dirty"),
 			wantPaths: []string{ownedPRKey + "HandleConflict/send"}, wantBodies: []string{`"event":"conflict"`},
