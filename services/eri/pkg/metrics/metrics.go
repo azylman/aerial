@@ -72,27 +72,6 @@ var (
 		[]string{labelType, labelModel, "channel"},
 	)
 
-	ActiveWorkers = prometheus.NewGauge(
-		prometheus.GaugeOpts{
-			Name: "aerial_brain_active_workers",
-			Help: "Current number of concurrently executing worker goroutines.",
-		},
-	)
-
-	QueueDepth = prometheus.NewGauge(
-		prometheus.GaugeOpts{
-			Name: "aerial_brain_queue_depth",
-			Help: "Current number of pending CAS tasks/messages queued in memory.",
-		},
-	)
-
-	InterruptedTurnsRecovered = prometheus.NewCounter(
-		prometheus.CounterOpts{
-			Name: "aerial_brain_interrupted_turns_recovered_total",
-			Help: "Total count of orphaned processing turns recovered on startup.",
-		},
-	)
-
 	// RunnerExecutionsTotal and related metrics track subprocess runner execution.
 	RunnerExecutionsTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
@@ -126,37 +105,6 @@ var (
 			Help: "Total background task yield trap events intercepted by Aerial Brain.",
 		},
 		[]string{"action", labelSource, labelModel},
-	)
-
-	// DaemonsActive and related metrics track persistent daemon and background task telemetry.
-	DaemonsActive = prometheus.NewGauge(
-		prometheus.GaugeOpts{
-			Name: "aerial_brain_daemons_active",
-			Help: "Current count of active persistent agy daemons.",
-		},
-	)
-
-	DaemonSpawnsTotal = prometheus.NewCounterVec(
-		prometheus.CounterOpts{
-			Name: "aerial_brain_daemon_spawns_total",
-			Help: "Total number of agy daemon initializations.",
-		},
-		[]string{labelReason},
-	)
-
-	DaemonPrunesTotal = prometheus.NewCounterVec(
-		prometheus.CounterOpts{
-			Name: "aerial_brain_daemon_prunes_total",
-			Help: "Total number of agy daemon prunings.",
-		},
-		[]string{labelReason},
-	)
-
-	DaemonMemoryBytes = prometheus.NewGauge(
-		prometheus.GaugeOpts{
-			Name: "aerial_brain_daemon_memory_bytes",
-			Help: "Aggregate RSS memory consumed by agy daemons.",
-		},
 	)
 
 	// TurnTimeoutsTotal counts turn attempts stopped by a timeout, split by reason.
@@ -214,15 +162,7 @@ var (
 		[]string{labelStatus, labelModel},
 	)
 
-	// DiscordEventsTotal and related metrics track Discord funnel and gateway telemetry.
-	DiscordEventsTotal = prometheus.NewCounterVec(
-		prometheus.CounterOpts{
-			Name: "aerial_brain_discord_events_total",
-			Help: "Total incoming Discord gateway events received.",
-		},
-		[]string{"event_type"},
-	)
-
+	// DiscordMessagesProcessedTotal and related metrics track Discord funnel telemetry.
 	DiscordMessagesProcessedTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "aerial_brain_discord_messages_processed_total",
@@ -268,41 +208,6 @@ var (
 		prometheus.CounterOpts{
 			Name: "aerial_brain_discord_messages_chunked_total",
 			Help: "Total messages split into multiple chunks to respect Discord length limits.",
-		},
-	)
-
-	// SchedulerExecutionsTotal and related metrics track scheduler execution telemetry.
-	SchedulerExecutionsTotal = prometheus.NewCounterVec(
-		prometheus.CounterOpts{
-			Name: "aerial_brain_scheduler_executions_total",
-			Help: "Total executions of scheduled cron and one-shot routines.",
-		},
-		[]string{"schedule_type", labelStatus},
-	)
-
-	SchedulerExecutionDurationSeconds = prometheus.NewHistogramVec(
-		prometheus.HistogramOpts{
-			Name:    "aerial_brain_scheduler_execution_duration_seconds",
-			Help:    "Execution duration of scheduled routines in seconds.",
-			Buckets: []float64{0.1, 0.5, 1.0, 5.0, 15.0, 30.0, 60.0, 120.0, 300.0},
-		},
-		[]string{"schedule_type"},
-	)
-
-	// MemoryOperationsTotal and related metrics track semantic memory and embedding telemetry.
-	MemoryOperationsTotal = prometheus.NewCounterVec(
-		prometheus.CounterOpts{
-			Name: "aerial_brain_memory_operations_total",
-			Help: "Total count of semantic memory operations (extract vs search).",
-		},
-		[]string{"op", labelStatus},
-	)
-
-	MemorySearchDurationSeconds = prometheus.NewHistogram(
-		prometheus.HistogramOpts{
-			Name:    "aerial_brain_memory_search_duration_seconds",
-			Help:    "pgvector cosine similarity search duration in seconds.",
-			Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0},
 		},
 	)
 
@@ -460,9 +365,6 @@ func init() {
 		MCPTraceAnnouncementsTotal,
 		TurnDurationSeconds,
 		TokensTotal,
-		ActiveWorkers,
-		QueueDepth,
-		InterruptedTurnsRecovered,
 		RunnerExecutionsTotal,
 		RunnerDurationSeconds,
 		RunnerErrorsTotal,
@@ -470,17 +372,12 @@ func init() {
 		ClassifierDecisionsTotal,
 		ClassifierConfidenceScore,
 		ThreadTitleDurationSeconds,
-		DiscordEventsTotal,
 		DiscordMessagesProcessedTotal,
 		DiscordTypingSessionsActive,
 		DiscordThreadsCreatedTotal,
 		DiscordDeliveriesTotal,
 		DiscordDeliveryDurationSeconds,
 		DiscordMessagesChunkedTotal,
-		SchedulerExecutionsTotal,
-		SchedulerExecutionDurationSeconds,
-		MemoryOperationsTotal,
-		MemorySearchDurationSeconds,
 		DBQueryDurationSeconds,
 		HTTPRequestsTotal,
 		HTTPRequestDurationSeconds,
@@ -494,10 +391,6 @@ func init() {
 		SessionRotationsTotal,
 		UnrotatedSessionTurnsTotal,
 		YieldTrapEventsTotal,
-		DaemonsActive,
-		DaemonSpawnsTotal,
-		DaemonPrunesTotal,
-		DaemonMemoryBytes,
 		TurnTimeoutsTotal,
 		VoiceTTFRDurationSeconds,
 		BuildInfo,
