@@ -60,9 +60,6 @@ type FailChunkRequest = buildplan.FailChunkRequest
 // FailChunkResponse represents the result of failing a chunk.
 type FailChunkResponse = buildplan.FailChunkResponse
 
-// AttachChunkPRResponse represents the result of attaching a PR to a chunk or standalone build.
-type AttachChunkPRResponse = buildplan.AttachChunkPRResponse
-
 func (s *VanadisServer) restateClient() *Client {
 	if s == nil {
 		return NewClient(RestateConfig{}, nil)
