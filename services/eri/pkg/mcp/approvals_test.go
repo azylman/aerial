@@ -130,7 +130,6 @@ func TestApprovalsMCPHandler_StageApproval(t *testing.T) {
 		AgentName:      "aerial",
 		Client:         client,
 		ConfigProvider: func() *config.Config { return cfg },
-		DataDir:        t.TempDir(),
 	})
 
 	rec := postApprovalsRPC(t, h, map[string]any{
@@ -182,7 +181,6 @@ func TestApprovalsMCPHandler_StageApprovalPolicyRejection(t *testing.T) {
 		AgentName:      "aerial",
 		Client:         &stubApprovalClient{},
 		ConfigProvider: func() *config.Config { return cfg },
-		DataDir:        t.TempDir(),
 	})
 
 	tests := []struct {

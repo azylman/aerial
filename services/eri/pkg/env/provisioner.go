@@ -577,7 +577,7 @@ func (p *Provisioner) Sync(ctx context.Context, cfg *config.Config) error {
 		return oops.In(errDomain).Wrapf(err, "failed to provision muse auth state")
 	}
 
-	if err := p.SyncRules(cur.SystemPrompt); err != nil {
+	if err := p.SyncRules(); err != nil {
 		return oops.In(errDomain).Wrapf(err, "failed to sync rules")
 	}
 
