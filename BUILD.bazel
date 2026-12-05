@@ -27,24 +27,24 @@ filegroup(
 
 filegroup(
     name = "canonical_hooks",
-    srcs = ["scripts/hooks/hooks.json"],
+    srcs = ["//scripts:hooks/hooks.json"],
     visibility = ["//visibility:public"],
 )
 
 filegroup(
     name = "runtime_scripts",
     srcs = [
-        "scripts/aerial-pr.sh",
-        "scripts/atlas-diff.sh",
-        "scripts/lib/coverage-gate.awk",
+        "//scripts:aerial-pr.sh",
+        "//scripts:atlas-diff.sh",
+        "//scripts:lib/coverage-gate.awk",
     ],
     visibility = ["//visibility:public"],
 )
 
 sh_test(
     name = "coverage_gate_test",
-    srcs = ["scripts/lib/coverage-gate_test.sh"],
-    data = ["scripts/lib/coverage-gate.awk"],
+    srcs = ["//scripts:lib/coverage-gate_test.sh"],
+    data = ["//scripts:lib/coverage-gate.awk"],
 )
 
 exports_files(
