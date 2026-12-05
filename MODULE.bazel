@@ -70,6 +70,12 @@ oci.pull(
     platforms = ["linux/amd64"],
 )
 oci.pull(
+    name = "eri_restate_base",
+    digest = "sha256:d49672eefe5437a89254ef046dc75b24f8ded572ef44c1a2e5ed41f39d979eff",
+    image = "ghcr.io/azylman/aerial-eri-restate-base",
+    platforms = ["linux/amd64"],
+)
+oci.pull(
     name = "eri_restate_agy_base",
     digest = "sha256:b89cff20ebed9ed754f294e0c627bd803497bd48a9ec1a5f62fd46733e86e96b",
     image = "ghcr.io/azylman/aerial-eri-restate-agy-base",
@@ -147,6 +153,8 @@ use_repo(
     "eri_restate_agy_base_linux_amd64",
     "eri_restate_agy_rust_base",
     "eri_restate_agy_rust_base_linux_amd64",
+    "eri_restate_base",
+    "eri_restate_base_linux_amd64",
     "eri_restate_claude_base",
     "eri_restate_claude_base_linux_amd64",
     "eri_restate_claude_rust_base",
