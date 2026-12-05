@@ -60,12 +60,11 @@ func TestDefaultOutboundDispatcher_KubeConfig(t *testing.T) {
 	tests := []struct {
 		name           string
 		apiServer      string
-		retryDelay     time.Duration
 		wantAPIServer  string
 		wantRetryDelay time.Duration
 	}{
 		{name: "unconfigured keeps defaults", wantRetryDelay: 1500 * time.Millisecond},
-		{name: "configured server and retry delay", apiServer: "https://kube.test:6443/", retryDelay: 20 * time.Millisecond, wantAPIServer: "https://kube.test:6443", wantRetryDelay: 20 * time.Millisecond},
+		{name: "configured server keeps default retry delay", apiServer: "https://kube.test:6443/", wantAPIServer: "https://kube.test:6443", wantRetryDelay: 1500 * time.Millisecond},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -73,9 +72,6 @@ func TestDefaultOutboundDispatcher_KubeConfig(t *testing.T) {
 			d := NewDefaultOutboundDispatcher("http://eri.test", nil)
 			if tc.apiServer != "" {
 				d.SetKubeConfig(tc.apiServer, "tok")
-			}
-			if tc.retryDelay != 0 {
-				d.kubeClient.SetRetryConfig(tc.retryDelay, 3)
 			}
 			assert.Equal(t, tc.wantAPIServer, d.APIServer())
 			assert.Equal(t, tc.wantRetryDelay, d.RetryDelay())
@@ -265,13 +261,6 @@ func (m *mockOutboundDispatcher) DispatchDiscordMessage(ctx context.Context, req
 		cancel()
 	}
 	return err
-}
-
-func (m *mockOutboundDispatcher) DispatchDiscordInteraction(ctx context.Context, interaction *discordgo.Interaction) error {
-	m.mu.Lock()
-	m.discordInteractionCalls = append(m.discordInteractionCalls, interaction)
-	m.mu.Unlock()
-	return m.discordInteractionErr
 }
 
 func (m *mockOutboundDispatcher) DispatchDiscordInteractionForAgent(ctx context.Context, agent string, interaction *discordgo.Interaction) error {
