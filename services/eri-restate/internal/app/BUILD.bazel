@@ -18,6 +18,7 @@ go_library(
         "//pkg/strutil",
         "//pkg/tracing",
         "//services/eri/pkg/ambient",
+        "//services/eri/pkg/approvals",
         "//services/eri/pkg/bootstrap",
         "//services/eri/pkg/classifier",
         "//services/eri/pkg/config",

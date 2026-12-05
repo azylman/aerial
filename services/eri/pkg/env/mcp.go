@@ -110,6 +110,64 @@ func overlayConfigMCPServers(cfg *config.Config, target RuleTarget, mergedServer
 	}
 }
 
+// ResolvedMCPServer describes a resolved Streamable-HTTP MCP server and its tool policy.
+type ResolvedMCPServer struct {
+	Name      string
+	ServerURL string
+	Headers   map[string]string
+	Policy    ServerPolicy
+}
+
+// ResolveDiscordMCPServers returns the merged Discord Streamable-HTTP MCP servers
+// (from file-based mcp.config.json plus config.yaml McpServers.Common and McpServers.Discord)
+// with each server's ServerURL, Headers, and ServerPolicy (EnabledTools/DisabledTools),
+// excluding stdio/SSE entries and internal approvals/checklist servers.
+func ResolveDiscordMCPServers(cfg *config.Config, dataDir string) map[string]ResolvedMCPServer {
+	mergedServers := make(map[string]any)
+	fallbackConfig := ""
+	if cfg != nil && cfg.Current() != nil {
+		fallbackConfig = cfg.Current().MCPConfig
+	}
+	loadFileBasedMCPServers(dataDir, fallbackConfig, mergedServers)
+	overlayConfigMCPServers(cfg, TargetDiscord, mergedServers)
+
+	resolved := make(map[string]ResolvedMCPServer, len(mergedServers))
+	for name, v := range mergedServers {
+		if strings.EqualFold(name, "approvals") || strings.EqualFold(name, "checklist") {
+			continue
+		}
+		entry, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		if stringField(entry, mcpKeyCommand) != "" || strings.EqualFold(stringField(entry, mcpKeyType), "sse") {
+			continue
+		}
+		var serverURL string
+		for _, key := range mcpURLKeys {
+			if u := stringField(entry, key); u != "" {
+				serverURL = u
+				break
+			}
+		}
+		if serverURL == "" {
+			continue
+		}
+		policy := ServerPolicy{
+			UpstreamURL:   serverURL,
+			EnabledTools:  extractToolSet(entry, "enabledTools", "enabled_tools"),
+			DisabledTools: extractToolSet(entry, "disabledTools", "disabled_tools"),
+		}
+		resolved[name] = ResolvedMCPServer{
+			Name:      name,
+			ServerURL: serverURL,
+			Headers:   extractMCPHeaders(entry, serverURL, ""),
+			Policy:    policy,
+		}
+	}
+	return resolved
+}
+
 // StripProxyPolicyFields removes loopback proxy policy configuration fields from servers
 // so clients like agy do not receive unknown proxy-only keys.
 func StripProxyPolicyFields(servers map[string]any) {
