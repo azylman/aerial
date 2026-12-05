@@ -598,7 +598,7 @@ func TestOptionsFromEnv(t *testing.T) {
 		wantDaemonID string
 	}{
 		{"empty env uses defaults", nil, "/tmp/aerial-batch-guard", false, "", false, ""},
-		{"overrides carried through", map[string]string{"AERIAL_BATCH_GUARD_DIR": "/tmp/guard-test", "DATABASE_URL": "postgres://127.0.0.1:1/x", "SCRATCH_DIR": "/tmp/s"}, "/tmp/guard-test", true, "/tmp/s", false, ""},
+		{"overrides carried through", map[string]string{"AERIAL_BATCH_GUARD_DIR": "/tmp/guard-test", "PGHOST": "127.0.0.1", "PGPORT": "1", "SCRATCH_DIR": "/tmp/s"}, "/tmp/guard-test", true, "/tmp/s", false, ""},
 		{"daemon id sets steerer", map[string]string{"ERI_DAEMON_ID": "daemon-alpha"}, "/tmp/aerial-batch-guard", false, "", true, "daemon-alpha"},
 	}
 	for _, tc := range tests {

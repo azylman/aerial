@@ -435,7 +435,7 @@ func CreateScheduleRun(ctx context.Context, database *sql.DB, r model.ScheduleRu
 	if r.StartedAt.IsZero() {
 		r.StartedAt = time.Now().UTC()
 	}
-	query := `INSERT INTO schedule_runs (id, agent, schedule_id, schedule_type, message_id, target_id, thread_id, title, prompt, status, started_at, completed_at, duration_ms, error, effort, model) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) ON CONFLICT (id) DO UPDATE SET
+	query := `INSERT INTO schedule_runs (id, agent, schedule_id, schedule_type, message_id, target_id, thread_id, title, prompt, status, started_at, completed_at, duration_ms, error, effort) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) ON CONFLICT (id) DO UPDATE SET
 		agent = EXCLUDED.agent,
 		schedule_id = EXCLUDED.schedule_id,
 		schedule_type = EXCLUDED.schedule_type,
@@ -449,8 +449,7 @@ func CreateScheduleRun(ctx context.Context, database *sql.DB, r model.ScheduleRu
 		completed_at = EXCLUDED.completed_at,
 		duration_ms = EXCLUDED.duration_ms,
 		error = EXCLUDED.error,
-		effort = EXCLUDED.effort,
-		model = EXCLUDED.model`
+		effort = EXCLUDED.effort`
 	_, err = database.ExecContext(ctx, query,
 		r.ID,
 		model.NormalizeAgent(r.Agent),
@@ -467,7 +466,6 @@ func CreateScheduleRun(ctx context.Context, database *sql.DB, r model.ScheduleRu
 		r.DurationMs,
 		r.Error,
 		NormalizeScheduleEffort(r.Effort),
-		r.Model,
 	)
 	return err
 }
@@ -491,7 +489,7 @@ func HasRunningHeartbeatRun(ctx context.Context, database *sql.DB, scheduleID st
 	return count > 0, nil
 }
 
-const scheduleRunColumns = `id, agent, schedule_id, schedule_type, COALESCE(message_id, ''), COALESCE(target_id, ''), COALESCE(thread_id, ''), COALESCE(title, ''), COALESCE(prompt, ''), status, started_at, completed_at, COALESCE(duration_ms, 0), COALESCE(error, ''), COALESCE(effort, 'medium'), COALESCE(model, '')`
+const scheduleRunColumns = `id, agent, schedule_id, schedule_type, COALESCE(message_id, ''), COALESCE(target_id, ''), COALESCE(thread_id, ''), COALESCE(title, ''), COALESCE(prompt, ''), status, started_at, completed_at, COALESCE(duration_ms, 0), COALESCE(error, ''), COALESCE(effort, 'medium')`
 
 // GetScheduleRunByDispatchID fetches the newest schedule run whose stored
 // dispatch ID (message_id) matches the ID haro sent to eri, so a dispatch
@@ -512,7 +510,7 @@ func getScheduleRunWhere(ctx context.Context, database *sql.DB, label, key, quer
 	var r model.ScheduleRun
 	var completedAt sql.NullTime
 	row := database.QueryRowContext(ctx, query, key)
-	err = row.Scan(&r.ID, &r.Agent, &r.ScheduleID, &r.ScheduleType, &r.MessageID, &r.TargetID, &r.ThreadID, &r.Title, &r.Prompt, &r.Status, &r.StartedAt, &completedAt, &r.DurationMs, &r.Error, &r.Effort, &r.Model)
+	err = row.Scan(&r.ID, &r.Agent, &r.ScheduleID, &r.ScheduleType, &r.MessageID, &r.TargetID, &r.ThreadID, &r.Title, &r.Prompt, &r.Status, &r.StartedAt, &completedAt, &r.DurationMs, &r.Error, &r.Effort)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, oops.In(errDomain).Wrapf(sql.ErrNoRows, "schedule run %q not found", key)

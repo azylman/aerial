@@ -39,7 +39,6 @@ type ApprovalsMCPConfig struct {
 	Client         ApprovalClient
 	ClientProvider func() ApprovalClient
 	ConfigProvider func() *config.Config
-	DataDir        string
 }
 
 // ApprovalsMCPHandler serves the Streamable HTTP MCP endpoint for the deterministic Action Approval Queue.
@@ -49,7 +48,6 @@ type ApprovalsMCPHandler struct {
 	client         ApprovalClient
 	clientProvider func() ApprovalClient
 	configProvider func() *config.Config
-	dataDir        string
 }
 
 // NewApprovalsMCPHandler returns an ApprovalsMCPHandler configured by cfg.
@@ -60,7 +58,6 @@ func NewApprovalsMCPHandler(cfg ApprovalsMCPConfig) *ApprovalsMCPHandler {
 		client:         cfg.Client,
 		clientProvider: cfg.ClientProvider,
 		configProvider: cfg.ConfigProvider,
-		dataDir:        strings.TrimSpace(cfg.DataDir),
 	}
 }
 
@@ -182,11 +179,7 @@ func (h *ApprovalsMCPHandler) callStageApproval(r *http.Request, argsBytes []byt
 
 func (h *ApprovalsMCPHandler) validateOptionActions(options []approvals.ApprovalOption) error {
 	cfg := h.resolveConfig()
-	dataDir := h.dataDir
-	if dataDir == "" && cfg != nil && cfg.Current() != nil {
-		dataDir = cfg.Current().DataDir
-	}
-	resolved := env.ResolveDiscordMCPServers(cfg, dataDir)
+	resolved := env.ResolveDiscordMCPServers(cfg)
 
 	for i, opt := range options {
 		for j, act := range opt.Actions {

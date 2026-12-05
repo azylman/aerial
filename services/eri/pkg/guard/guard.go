@@ -157,7 +157,7 @@ type Options struct {
 }
 
 // OptionsFromEnv builds the production Options from getenv (os.Getenv in hook-guard's main): the batch directory from
-// AERIAL_BATCH_GUARD_DIR (default DefaultBatchDir), a describer from DATABASE_URL and the HTTP
+// AERIAL_BATCH_GUARD_DIR (default DefaultBatchDir), a describer from the PG* env and the HTTP
 // egress scanner targeting eri-restate's loopback egress scan endpoint.
 func OptionsFromEnv(getenv func(string) string) Options {
 	if getenv == nil {
