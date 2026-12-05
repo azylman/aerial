@@ -371,6 +371,8 @@ type GitHubEffector interface {
 	FetchPR(ctx context.Context, repo string, prNumber int) (GitHubPR, *GitHubError)
 	FetchPRMergeability(ctx context.Context, repo string, prNumber int) (GitHubPR, *GitHubError)
 	RerunFailedJobs(ctx context.Context, repo string, runID int64) *GitHubError
+	EnableAutoMerge(ctx context.Context, nodeID string) *GitHubError
+	MergePR(ctx context.Context, repo string, prNumber int, headSHA, mergeMethod string) (MergePROutcome, *GitHubError)
 }
 
 var _ GitHubEffector = (*GitHubClient)(nil)

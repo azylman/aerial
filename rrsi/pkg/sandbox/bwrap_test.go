@@ -55,6 +55,8 @@ func TestBuildBwrapArgs(t *testing.T) {
 				"--new-session",
 				"--ro-bind-try /usr /usr",
 				"--ro-bind-try /etc /etc",
+				"--ro-bind-try /opt/harness /opt/harness",
+				"--ro-bind-try /opt/rust /opt/rust",
 				"--dev /dev",
 				"--proc /proc",
 				"--tmpfs /run",
@@ -252,7 +254,7 @@ func TestBuildBwrapArgsEnvAllowlist(t *testing.T) {
 		require.FailNowf(t, "test failed", "did not expect --ro-bind for exact masked root /data in %v", rootArgs)
 	}
 
-	// Non-empty PATH missing /opt/npm-global/bin must append it.
+	// Non-empty PATH missing harness/rust/npm bin dirs must append them.
 	t.Setenv("PATH", "/usr/bin:/bin")
 	customPathArgs, customPathErr := BuildBwrapArgs(
 		SterilePaths{ShareDir: "/tmp/share", WorkspaceDir: "/tmp/ws"},
@@ -263,12 +265,14 @@ func TestBuildBwrapArgsEnvAllowlist(t *testing.T) {
 	if customPathErr != nil {
 		require.FailNowf(t, "test failed", "BuildBwrapArgs() custom PATH error = %v", customPathErr)
 	}
-	if findArgPair(customPathArgs, "PATH", "/usr/bin:/bin:"+npmGlobalBinDir) < 0 {
-		require.FailNowf(t, "test failed", "expected appended %s in %v", npmGlobalBinDir, customPathArgs)
+	wantCustomPath := "/usr/bin:/bin:" + harnessBinDir + ":" + rustCargoBinDir + ":" + npmGlobalBinDir
+	if findArgPair(customPathArgs, "PATH", wantCustomPath) < 0 {
+		require.FailNowf(t, "test failed", "expected appended %s in %v", wantCustomPath, customPathArgs)
 	}
 
-	// Non-empty PATH already containing /opt/npm-global/bin must not duplicate it.
-	t.Setenv("PATH", "/usr/bin:"+npmGlobalBinDir+":/bin")
+	// Non-empty PATH already containing harness/rust/npm bin dirs must not duplicate them.
+	existingPath := "/usr/bin:" + harnessBinDir + ":" + rustCargoBinDir + ":" + npmGlobalBinDir + ":/bin"
+	t.Setenv("PATH", existingPath)
 	existingPathArgs, existingPathErr := BuildBwrapArgs(
 		SterilePaths{ShareDir: "/tmp/share", WorkspaceDir: "/tmp/ws"},
 		TrialConfig{Engine: "codex"},
@@ -278,7 +282,7 @@ func TestBuildBwrapArgsEnvAllowlist(t *testing.T) {
 	if existingPathErr != nil {
 		require.FailNowf(t, "test failed", "BuildBwrapArgs() existing PATH error = %v", existingPathErr)
 	}
-	if findArgPair(existingPathArgs, "PATH", "/usr/bin:"+npmGlobalBinDir+":/bin") < 0 {
+	if findArgPair(existingPathArgs, "PATH", existingPath) < 0 {
 		require.FailNowf(t, "test failed", "expected unchanged PATH in %v", existingPathArgs)
 	}
 }

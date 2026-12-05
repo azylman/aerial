@@ -10,8 +10,10 @@ import (
 )
 
 const (
+	harnessBinDir      = "/opt/harness/bin"
+	rustCargoBinDir    = "/opt/rust/cargo/bin"
 	npmGlobalBinDir    = "/opt/npm-global/bin"
-	defaultBwrapPath   = "/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin:" + npmGlobalBinDir
+	defaultBwrapPath   = harnessBinDir + ":" + rustCargoBinDir + ":/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin:" + npmGlobalBinDir
 	bwrapHomeDir       = "/tmp/eval-home"
 	bwrapGoPath        = "/tmp/go"
 	bwrapGoModCache    = "/tmp/go/pkg/mod"
@@ -42,6 +44,8 @@ var systemROBindPrefixes = []string{
 	"/lib64",
 	"/etc",
 	"/opt",
+	"/opt/harness",
+	"/opt/rust",
 	"/nix",
 	"/var/lib",
 }
@@ -139,8 +143,14 @@ func BuildBwrapArgs(paths SterilePaths, cfg TrialConfig, selfBin string, innerAr
 	pathVal := strings.TrimSpace(os.Getenv("PATH"))
 	if pathVal == "" {
 		pathVal = defaultBwrapPath
-	} else if !slices.Contains(filepath.SplitList(pathVal), npmGlobalBinDir) {
-		pathVal += string(os.PathListSeparator) + npmGlobalBinDir
+	} else {
+		pathEntries := filepath.SplitList(pathVal)
+		for _, requiredDir := range []string{harnessBinDir, rustCargoBinDir, npmGlobalBinDir} {
+			if !slices.Contains(pathEntries, requiredDir) {
+				pathEntries = append(pathEntries, requiredDir)
+			}
+		}
+		pathVal = strings.Join(pathEntries, string(os.PathListSeparator))
 	}
 
 	args = append(args,

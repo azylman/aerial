@@ -4,10 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -478,25 +476,23 @@ func TestFormatVanadisBuildContext(t *testing.T) {
 }
 
 type autoMergeTestCase struct {
-	name          string
-	initialBody   string
-	nodeID        string
-	login         string
-	association   string
-	fork          bool
-	fetchStatus   int
-	patchStatus   int
-	graphqlStatus int
-	noToken       bool
-	build         model.VanadisBuild
-	chunks        []model.VanadisChunk
-	chunk         model.VanadisChunk
-	wantPatched   bool
-	wantAutomated bool
-	wantErr       bool
+	name        string
+	initialBody string
+	nodeID      string
+	login       string
+	association string
+	fork        bool
+	fetchStatus int
+	patchStatus int
+	noToken     bool
+	build       model.VanadisBuild
+	chunks      []model.VanadisChunk
+	chunk       model.VanadisChunk
+	wantPatched bool
+	wantErr     bool
 }
 
-func handleAutoMergeRequest(t *testing.T, w http.ResponseWriter, r *http.Request, tc autoMergeTestCase, patched, automerged *bool) {
+func handleAutoMergeRequest(t *testing.T, w http.ResponseWriter, r *http.Request, tc autoMergeTestCase, patched *bool) {
 	t.Helper()
 	login := "owner"
 	if tc.login != "" {
@@ -526,16 +522,6 @@ func handleAutoMergeRequest(t *testing.T, w http.ResponseWriter, r *http.Request
 		n, err := fmt.Fprintf(w, `{"state":"open"}`)
 		assert.NoError(t, err)
 		assert.Positive(t, n)
-	case r.Method == http.MethodPost && r.URL.Path == "/graphql":
-		if tc.graphqlStatus != 0 {
-			w.WriteHeader(tc.graphqlStatus)
-			return
-		}
-		*automerged = true
-		w.WriteHeader(http.StatusOK)
-		n, err := fmt.Fprintf(w, `{"data":{"enablePullRequestAutoMerge":{"pullRequest":{"autoMergeRequest":{"enabledAt":"2026-11-22T00:00:00Z","mergeMethod":"SQUASH"}}}}}`)
-		assert.NoError(t, err)
-		assert.Positive(t, n)
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -544,9 +530,8 @@ func handleAutoMergeRequest(t *testing.T, w http.ResponseWriter, r *http.Request
 func runAutoMergeTestCase(t *testing.T, tc autoMergeTestCase) {
 	t.Helper()
 	var patched bool
-	var automerged bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handleAutoMergeRequest(t, w, r, tc, &patched, &automerged)
+		handleAutoMergeRequest(t, w, r, tc, &patched)
 	}))
 	defer srv.Close()
 	tok := "test-token"
@@ -555,21 +540,20 @@ func runAutoMergeTestCase(t *testing.T, tc autoMergeTestCase) {
 	}
 	exec := NewExecutor("", nil, nil, tok, "example-owner", srv.Client())
 	exec.GitHubAPIURL = srv.URL
-	err := exec.EnsurePRAutoMergeAndContext(context.Background(), tc.build, tc.chunks, tc.chunk, 10)
+	err := exec.EnsurePRBuildContext(context.Background(), tc.build, tc.chunks, tc.chunk, 10)
 	if tc.wantErr {
 		assert.Error(t, err)
 		return
 	}
 	assert.NoError(t, err)
 	assert.Equal(t, tc.wantPatched, patched)
-	assert.Equal(t, tc.wantAutomated, automerged)
 }
 
-func TestEnsurePRAutoMergeAndContext(t *testing.T) {
+func TestEnsurePRBuildContext(t *testing.T) {
 	t.Parallel()
 	tests := []autoMergeTestCase{
 		{
-			name:        "multi-chunk build enriches context and automerges",
+			name:        "multi-chunk build enriches context",
 			initialBody: "Initial PR description",
 			nodeID:      "PR_kwDO12345",
 			build:       model.VanadisBuild{ID: "b-1", Title: "Multi Build"},
@@ -577,9 +561,8 @@ func TestEnsurePRAutoMergeAndContext(t *testing.T) {
 				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
 				{ID: "c-2", ChunkIndex: 1, Repo: "owner/repo"},
 			},
-			chunk:         model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
-			wantPatched:   true,
-			wantAutomated: true,
+			chunk:       model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
+			wantPatched: true,
 		},
 		{
 			name:        "fallback repo from sibling chunks",
@@ -589,12 +572,11 @@ func TestEnsurePRAutoMergeAndContext(t *testing.T) {
 			chunks: []model.VanadisChunk{
 				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
 			},
-			chunk:         model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: ""},
-			wantPatched:   true,
-			wantAutomated: true,
+			chunk:       model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: ""},
+			wantPatched: true,
 		},
 		{
-			name:        "context already present skips patch but enables automerge",
+			name:        "context already present skips patch",
 			initialBody: "Notes\n\n## Vanadis Build Context\n- details",
 			nodeID:      "PR_kwDO12345",
 			build:       model.VanadisBuild{ID: "b-1"},
@@ -602,9 +584,8 @@ func TestEnsurePRAutoMergeAndContext(t *testing.T) {
 				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
 				{ID: "c-2", ChunkIndex: 1, Repo: "owner/repo"},
 			},
-			chunk:         model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
-			wantPatched:   false,
-			wantAutomated: true,
+			chunk:       model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
+			wantPatched: false,
 		},
 		{
 			name:        "single chunk standalone build skips context",
@@ -614,9 +595,8 @@ func TestEnsurePRAutoMergeAndContext(t *testing.T) {
 			chunks: []model.VanadisChunk{
 				{ID: "b-stand-chunk-1", ChunkIndex: 0, Repo: "owner/repo"},
 			},
-			chunk:         model.VanadisChunk{ID: "b-stand-chunk-1", ChunkIndex: 0, Repo: "owner/repo"},
-			wantPatched:   false,
-			wantAutomated: true,
+			chunk:       model.VanadisChunk{ID: "b-stand-chunk-1", ChunkIndex: 0, Repo: "owner/repo"},
+			wantPatched: false,
 		},
 		{
 			name:        "pr fetch error propagates",
@@ -641,24 +621,7 @@ func TestEnsurePRAutoMergeAndContext(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:        "empty node id skips automerge",
-			initialBody: "Notes",
-			nodeID:      "",
-			build:       model.VanadisBuild{ID: "b-stand"},
-			chunks:      []model.VanadisChunk{{ID: "b-stand-chunk-1", Repo: "owner/repo"}},
-			chunk:       model.VanadisChunk{ID: "b-stand-chunk-1", Repo: "owner/repo"},
-		},
-		{
-			name:          "graphql error is swallowed with warning",
-			initialBody:   "Standalone description",
-			nodeID:        "PR_kwDO12345",
-			graphqlStatus: http.StatusInternalServerError,
-			build:         model.VanadisBuild{ID: "b-stand"},
-			chunks:        []model.VanadisChunk{{ID: "b-stand-chunk-1", Repo: "owner/repo"}},
-			chunk:         model.VanadisChunk{ID: "b-stand-chunk-1", Repo: "owner/repo"},
-		},
-		{
-			name:        "untrusted author skips context patch and automerge",
+			name:        "untrusted author skips context patch",
 			initialBody: "Initial PR description",
 			nodeID:      "PR_kwDO12345",
 			login:       "stranger",
@@ -668,12 +631,11 @@ func TestEnsurePRAutoMergeAndContext(t *testing.T) {
 				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
 				{ID: "c-2", ChunkIndex: 1, Repo: "owner/repo"},
 			},
-			chunk:         model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
-			wantPatched:   false,
-			wantAutomated: false,
+			chunk:       model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
+			wantPatched: false,
 		},
 		{
-			name:        "fork pr skips context patch and automerge",
+			name:        "fork pr skips context patch",
 			initialBody: "Initial PR description",
 			nodeID:      "PR_kwDO12345",
 			fork:        true,
@@ -682,12 +644,11 @@ func TestEnsurePRAutoMergeAndContext(t *testing.T) {
 				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
 				{ID: "c-2", ChunkIndex: 1, Repo: "owner/repo"},
 			},
-			chunk:         model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
-			wantPatched:   false,
-			wantAutomated: false,
+			chunk:       model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
+			wantPatched: false,
 		},
 		{
-			name:        "no token on local url skips auth header but automerges",
+			name:        "no token on local url skips auth header and patches",
 			initialBody: "Initial PR description",
 			nodeID:      "PR_kwDO12345",
 			noToken:     true,
@@ -696,9 +657,8 @@ func TestEnsurePRAutoMergeAndContext(t *testing.T) {
 				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
 				{ID: "c-2", ChunkIndex: 1, Repo: "owner/repo"},
 			},
-			chunk:         model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
-			wantPatched:   true,
-			wantAutomated: true,
+			chunk:       model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
+			wantPatched: true,
 		},
 	}
 	for _, tc := range tests {
@@ -709,175 +669,43 @@ func TestEnsurePRAutoMergeAndContext(t *testing.T) {
 	}
 }
 
-func TestEnsurePRAutoMergeAndContext_SynapseBot(t *testing.T) {
+func TestEnsurePRBuildContext_SynapseBot(t *testing.T) {
 	t.Parallel()
 	tests := []autoMergeTestCase{
 		{
-			name:        "same-repo pr enables automerge",
+			name:        "same-repo pr enriches context",
 			initialBody: "Renovate PR description",
 			nodeID:      "PR_kwDO12345",
 			login:       "aerial-synapse[bot]",
 			association: "NONE",
-			build:       model.VanadisBuild{ID: "b-stand"},
+			build:       model.VanadisBuild{ID: "b-1", Title: "Multi Build"},
 			chunks: []model.VanadisChunk{
-				{ID: "b-stand-chunk-1", ChunkIndex: 0, Repo: "owner/repo"},
+				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
+				{ID: "c-2", ChunkIndex: 1, Repo: "owner/repo"},
 			},
-			chunk:         model.VanadisChunk{ID: "b-stand-chunk-1", ChunkIndex: 0, Repo: "owner/repo"},
-			wantPatched:   false,
-			wantAutomated: true,
+			chunk:       model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
+			wantPatched: true,
 		},
 		{
-			name:        "fork pr skips context patch and automerge",
+			name:        "fork pr skips context patch",
 			initialBody: "Renovate fork PR description",
 			nodeID:      "PR_kwDO12345",
 			login:       "aerial-synapse[bot]",
 			association: "NONE",
 			fork:        true,
-			build:       model.VanadisBuild{ID: "b-stand"},
+			build:       model.VanadisBuild{ID: "b-1", Title: "Multi Build"},
 			chunks: []model.VanadisChunk{
-				{ID: "b-stand-chunk-1", ChunkIndex: 0, Repo: "owner/repo"},
+				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
+				{ID: "c-2", ChunkIndex: 1, Repo: "owner/repo"},
 			},
-			chunk:         model.VanadisChunk{ID: "b-stand-chunk-1", ChunkIndex: 0, Repo: "owner/repo"},
-			wantPatched:   false,
-			wantAutomated: false,
+			chunk:       model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
+			wantPatched: false,
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			runAutoMergeTestCase(t, tc)
-		})
-	}
-}
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
-func TestEnablePRAutoMerge(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name         string
-		nodeID       string
-		token        string
-		apiURL       string
-		nilClient    bool
-		respStatus   int
-		respBody     string
-		transportErr bool
-		wantRequests int
-		wantAuth     string
-		wantErr      bool
-	}{
-		{
-			name:         "empty node id returns early",
-			nodeID:       "",
-			token:        "tok",
-			apiURL:       "https://api.github.com",
-			wantRequests: 0,
-		},
-		{
-			name:         "nil http client returns early",
-			nodeID:       "PR_123",
-			token:        "tok",
-			apiURL:       "https://api.github.com",
-			nilClient:    true,
-			wantRequests: 0,
-		},
-		{
-			name:         "mutation request with empty token sends request without auth header",
-			nodeID:       "PR_123",
-			token:        "",
-			apiURL:       "https://api.github.com",
-			respStatus:   http.StatusOK,
-			respBody:     `{"data":{"enablePullRequestAutoMerge":{}}}`,
-			wantRequests: 1,
-			wantAuth:     "",
-		},
-		{
-			name:         "mutation request with explicit token sets bearer header",
-			nodeID:       "PR_123",
-			token:        "secret-token",
-			apiURL:       "https://api.github.com",
-			respStatus:   http.StatusOK,
-			respBody:     `{"data":{"enablePullRequestAutoMerge":{}}}`,
-			wantRequests: 1,
-			wantAuth:     "Bearer secret-token",
-		},
-		{
-			name:         "graphql response with error array handled",
-			nodeID:       "PR_123",
-			token:        "secret-token",
-			apiURL:       "https://api.github.com",
-			respStatus:   http.StatusOK,
-			respBody:     `{"errors":[{"message":"auto-merge is not allowed"}]}`,
-			wantRequests: 1,
-			wantAuth:     "Bearer secret-token",
-			wantErr:      true,
-		},
-		{
-			name:         "non-200 status code handled",
-			nodeID:       "PR_123",
-			token:        "secret-token",
-			apiURL:       "https://api.github.com",
-			respStatus:   http.StatusInternalServerError,
-			respBody:     `{}`,
-			wantRequests: 1,
-			wantAuth:     "Bearer secret-token",
-			wantErr:      true,
-		},
-		{
-			name:         "network transport error handled",
-			nodeID:       "PR_123",
-			token:        "secret-token",
-			apiURL:       "https://api.github.com",
-			transportErr: true,
-			wantRequests: 1,
-			wantAuth:     "Bearer secret-token",
-			wantErr:      true,
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			var reqCount int
-			var capturedAuth string
-			var capturedPath string
-			var client *http.Client
-			if !tc.nilClient {
-				client = &http.Client{
-					Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-						reqCount++
-						capturedAuth = r.Header.Get("Authorization")
-						capturedPath = r.URL.Path
-						if tc.transportErr {
-							return nil, fmt.Errorf("simulated network error")
-						}
-						status := tc.respStatus
-						if status == 0 {
-							status = http.StatusOK
-						}
-						return &http.Response{
-							StatusCode: status,
-							Header:     make(http.Header),
-							Body:       io.NopCloser(strings.NewReader(tc.respBody)),
-							Request:    r,
-						}, nil
-					}),
-				}
-			}
-			exec := NewExecutor("", nil, nil, tc.token, "example-owner", client)
-			if tc.nilClient {
-				exec.HTTPClient = nil
-			}
-			exec.GitHubAPIURL = tc.apiURL
-			err := exec.enablePRAutoMerge(context.Background(), tc.nodeID)
-			assert.Equal(t, tc.wantErr, err != nil)
-			assert.Equal(t, tc.wantRequests, reqCount)
-			if tc.wantRequests > 0 {
-				assert.Equal(t, "/graphql", capturedPath)
-				assert.Equal(t, tc.wantAuth, capturedAuth)
-			}
 		})
 	}
 }

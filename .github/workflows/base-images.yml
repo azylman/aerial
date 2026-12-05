@@ -17,14 +17,12 @@ on:
         default: 'all'
         options:
           - all
-          - eri-restate-agy
-          - eri-restate-claude
-          - eri-restate-codex
-          - eri-restate-muse
-          - eri-restate-agy-rust
-          - eri-restate-claude-rust
-          - eri-restate-codex-rust
-          - eri-restate-muse-rust
+          - eri-restate
+          - harness-agy
+          - harness-claude
+          - harness-codex
+          - harness-muse
+          - toolchain-rust
           - github-runner
           - discord-mcp
           - infisical-mcp
@@ -58,17 +56,17 @@ jobs:
         run: |
           set -euo pipefail
           ERI_RESTATE_SERVICES=(
-            "eri-restate-agy"
-            "eri-restate-claude"
-            "eri-restate-codex"
-            "eri-restate-muse"
-            "eri-restate-agy-rust"
-            "eri-restate-claude-rust"
-            "eri-restate-codex-rust"
-            "eri-restate-muse-rust"
+            "eri-restate"
+          )
+          OCI_VOLUME_SERVICES=(
+            "harness-agy"
+            "harness-claude"
+            "harness-codex"
+            "harness-muse"
+            "toolchain-rust"
           )
           OTHER_SERVICES=("github-runner" "discord-mcp" "infisical-mcp")
-          ALL_SERVICES=("${ERI_RESTATE_SERVICES[@]}" "${OTHER_SERVICES[@]}")
+          ALL_SERVICES=("${ERI_RESTATE_SERVICES[@]}" "${OCI_VOLUME_SERVICES[@]}" "${OTHER_SERVICES[@]}")
           SELECTED=()
 
           if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "push" ]; then
@@ -138,9 +136,14 @@ jobs:
           OWNER_LC="${OWNER,,}"
           IMAGE="ghcr.io/${OWNER_LC}/aerial-${SERVICE}-base"
           case "$SERVICE" in
-            eri-restate-*)
+            eri-restate)
               DOCKERFILE="images/base/toolchain.Dockerfile"
-              TARGET="${SERVICE#eri-restate-}"
+              TARGET="eri-restate"
+              ;;
+            harness-*|toolchain-*)
+              IMAGE="ghcr.io/${OWNER_LC}/aerial-${SERVICE}"
+              DOCKERFILE="images/base/toolchain.Dockerfile"
+              TARGET="${SERVICE}"
               ;;
             github-runner)
               DOCKERFILE="images/base/toolchain.Dockerfile"
@@ -218,14 +221,7 @@ jobs:
           set -euo pipefail
           OWNER_LC="${OWNER,,}"
           ALL_SERVICES=(
-            "eri-restate-agy"
-            "eri-restate-claude"
-            "eri-restate-codex"
-            "eri-restate-muse"
-            "eri-restate-agy-rust"
-            "eri-restate-claude-rust"
-            "eri-restate-codex-rust"
-            "eri-restate-muse-rust"
+            "eri-restate"
             "github-runner"
             "discord-mcp"
             "infisical-mcp"

@@ -17,7 +17,6 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/synapse/internal/config"
 	"github.com/azylman/aerial/services/synapse/internal/metrics"
@@ -31,10 +30,7 @@ const discordEpochMillis int64 = 1420070400000
 // IngressServer defines the server interface required by Discord Gateway handlers.
 type IngressServer interface {
 	Config() *config.Config
-	EventBus() pubsub.Bus
 	PublishJob(ctx context.Context, args any) error
-	ProcessDiscordIngress(ctx context.Context, args model.DiscordIngressArgs) error
-	ProcessDiscordInteraction(ctx context.Context, args model.DiscordInteractionArgs) error
 	SetGatewayLatencyFn(fn func() time.Duration)
 }
 
@@ -330,7 +326,7 @@ func HandleGatewayMessageCreateForAgent(ctx context.Context, server IngressServe
 	EnqueueDiscordMessageForAgent(ctx, server, s, m.Message, botUserID, agent)
 }
 
-// EnqueueDiscordMessageForAgent prepares and publishes or dispatches an inbound Discord message for an agent.
+// EnqueueDiscordMessageForAgent prepares and publishes an inbound Discord message for an agent.
 func EnqueueDiscordMessageForAgent(ctx context.Context, server IngressServer, s *discordgo.Session, m *discordgo.Message, botUserID, agent string) {
 	if isNilServer(server) || m == nil || m.Author == nil {
 		return
@@ -367,14 +363,8 @@ func EnqueueDiscordMessageForAgent(ctx context.Context, server IngressServer, s 
 		Agent:     agent,
 	}
 
-	if server.EventBus() != nil {
-		if err := server.PublishJob(enqueueCtx, args); err != nil {
-			slog.ErrorContext(enqueueCtx, "[synapse] [discord] failed to publish message to jetstream", "message_id", m.ID, "error", err)
-		}
-	} else {
-		if err := server.ProcessDiscordIngress(enqueueCtx, args); err != nil {
-			slog.ErrorContext(enqueueCtx, "[synapse] [discord] failed to process message directly", "message_id", m.ID, "error", err)
-		}
+	if err := server.PublishJob(enqueueCtx, args); err != nil {
+		slog.ErrorContext(enqueueCtx, "[synapse] [discord] failed to publish message to jetstream", "message_id", m.ID, "error", err)
 	}
 }
 
@@ -403,13 +393,7 @@ func HandleGatewayInteractionCreateForAgent(ctx context.Context, server IngressS
 		Agent:         agent,
 	}
 
-	if server.EventBus() != nil {
-		if err := server.PublishJob(enqueueCtx, args); err != nil {
-			slog.ErrorContext(enqueueCtx, "[synapse] [discord] failed to publish interaction to jetstream", "interaction_id", i.ID, "error", err)
-		}
-	} else {
-		if err := server.ProcessDiscordInteraction(enqueueCtx, args); err != nil {
-			slog.ErrorContext(enqueueCtx, "[synapse] [discord] failed to process interaction directly", "interaction_id", i.ID, "error", err)
-		}
+	if err := server.PublishJob(enqueueCtx, args); err != nil {
+		slog.ErrorContext(enqueueCtx, "[synapse] [discord] failed to publish interaction to jetstream", "interaction_id", i.ID, "error", err)
 	}
 }

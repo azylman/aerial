@@ -457,7 +457,7 @@ func (s *RouterServer) resolveOwnedMainPR(ctx context.Context, res *ResolvedGitH
 // successful build's image promotion. Only the default owner acts on
 // main-branch runs; synapse reads no PR owner.
 func (s *RouterServer) processOwnedMainWorkflowRun(ctx context.Context, p GitHubWorkflowRunPayload, res *ResolvedGitHubEvent, prBranch string) error {
-	if !s.cfgSrc.Current().DefaultOwner || p.Action != ghStatusCompleted {
+	if !s.ownsDefault() || p.Action != ghStatusCompleted {
 		return nil
 	}
 	switch res.Conclusion {

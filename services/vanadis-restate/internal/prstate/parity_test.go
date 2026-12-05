@@ -331,6 +331,10 @@ func (s *paritySim) UpdateBranch(context.Context, string, int) (UpdateBranchOutc
 }
 
 func (s *paritySim) FetchPR(context.Context, string, int) (GitHubPR, *GitHubError) {
+	switch s.current.handler {
+	case prwire.PRHandlerOpened, prwire.PRHandlerReopened, prwire.PRHandlerReadyForReview, prwire.PRHandlerSynchronized:
+		return GitHubPR{}, nil
+	}
 	s.record("unexpected_fetch_pr", s.current.key)
 	return GitHubPR{}, nil
 }
@@ -343,6 +347,14 @@ func (s *paritySim) FetchPRMergeability(context.Context, string, int) (GitHubPR,
 func (s *paritySim) RerunFailedJobs(context.Context, string, int64) *GitHubError {
 	s.record(prwire.EffectGitHubRerun, s.currentRepoKey(prwire.EffectGitHubRerun))
 	return nil
+}
+
+func (*paritySim) EnableAutoMerge(context.Context, string) *GitHubError {
+	return nil
+}
+
+func (*paritySim) MergePR(context.Context, string, int, string, string) (MergePROutcome, *GitHubError) {
+	return MergePRBlocked, nil
 }
 
 func (s *paritySim) DispatchGitPush(context.Context, GitPushRequest) *KubeError {

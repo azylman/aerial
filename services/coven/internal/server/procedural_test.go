@@ -191,7 +191,7 @@ func TestFormatProceduralCandidateEmbeddingText(t *testing.T) {
 	}
 }
 
-type processThreadFactsProceduralCase struct {
+type extractProceduralCase struct {
 	name                 string
 	llmResp              string
 	sabotage             string
@@ -216,10 +216,10 @@ func pendingProcCand(loadedSkill string) *store.ProceduralCandidate {
 	return &store.ProceduralCandidate{LoadedSkill: loadedSkill, Trigger: "turning on bedroom light when dark", Embedding: testEmbedding(1.0), Status: "pending"}
 }
 
-func processThreadFactsProceduralCases() []processThreadFactsProceduralCase {
+func extractProceduralCases() []extractProceduralCase {
 	const bedroomLight = `{"loaded_skill": "ha-operations", "trigger": "turning on bedroom light when dark", "steps": ["step 1"]}`
 	const validTask = `{"trigger": "valid procedural task step", "steps": ["s1"]}`
-	return []processThreadFactsProceduralCase{
+	return []extractProceduralCase{
 		{
 			name: "SuccessAdmitCandidate",
 			llmResp: proceduralResp(`{"domain": "discord", "loaded_skill": "ha-operations", "trigger": "turning on bedroom light when dark",
@@ -277,9 +277,8 @@ func processThreadFactsProceduralCases() []processThreadFactsProceduralCase {
 	}
 }
 
-func runProcessThreadFactsProceduralCase(t *testing.T, tc processThreadFactsProceduralCase) {
+func runExtractProceduralCase(t *testing.T, tc extractProceduralCase) {
 	t.Helper()
-	ctx := context.Background()
 	s := newTestStore(t)
 	db := s.DB()
 	seedTurns(t, db, adminTurn("th-proc", 1, "user prompt", "ok"))
@@ -299,11 +298,11 @@ func runProcessThreadFactsProceduralCase(t *testing.T, tc processThreadFactsProc
 		return tc.llmResp, nil
 	}
 
-	err := processThreadFacts(ctx, s, client, llm, "th-proc")
+	err := runThreadExtract(t, s, client, llm, "th-proc")
 	if tc.wantErr {
-		require.Error(t, err, "processThreadFacts()")
+		require.Error(t, err, "Extract()")
 	} else {
-		require.NoError(t, err, "processThreadFacts()")
+		require.NoError(t, err, "Extract()")
 	}
 	if tc.wantPromptContains != "" {
 		assert.Contains(t, capturedPrompt, tc.wantPromptContains, "prompt")
@@ -317,12 +316,12 @@ func runProcessThreadFactsProceduralCase(t *testing.T, tc processThreadFactsProc
 	assert.Equal(t, tc.wantWatermark, watermarkRow(t, db, "th-proc"), "watermark")
 }
 
-func TestProcessThreadFacts_ProceduralCandidates(t *testing.T) {
+func TestCovenThreadExtract_ProceduralCandidates(t *testing.T) {
 	t.Parallel()
-	for _, tc := range processThreadFactsProceduralCases() {
+	for _, tc := range extractProceduralCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			runProcessThreadFactsProceduralCase(t, tc)
+			runExtractProceduralCase(t, tc)
 		})
 	}
 }

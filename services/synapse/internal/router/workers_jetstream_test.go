@@ -281,14 +281,6 @@ func (w *wiringDispatcher) DispatchDiscordMessage(ctx context.Context, req Disco
 	return err
 }
 
-func (w *wiringDispatcher) DispatchDiscordInteraction(ctx context.Context, ix *discordgo.Interaction) error {
-	err := w.mockOutboundDispatcher.DispatchDiscordInteraction(ctx, ix)
-	if w.onInteraction != nil {
-		w.onInteraction()
-	}
-	return err
-}
-
 func (w *wiringDispatcher) DispatchDiscordInteractionForAgent(ctx context.Context, agent string, ix *discordgo.Interaction) error {
 	err := w.mockOutboundDispatcher.DispatchDiscordInteractionForAgent(ctx, agent, ix)
 	if w.onInteraction != nil {
@@ -297,12 +289,43 @@ func (w *wiringDispatcher) DispatchDiscordInteractionForAgent(ctx context.Contex
 	return err
 }
 
+// handledBus wraps a bus and reports each consumed subject after its handler returns.
+type handledBus struct {
+	pubsub.Bus
+
+	handled chan string
+}
+
+func (b *handledBus) ConsumeQueue(ctx context.Context, subject, queue string, handler pubsub.Handler) (pubsub.Subscription, error) {
+	return b.Bus.ConsumeQueue(ctx, subject, queue, func(ctx context.Context, msg pubsub.Message) error {
+		err := handler(ctx, msg)
+		b.handled <- msg.Subject()
+		return err
+	})
+}
+
+// waitHandled blocks until the bus reports subject as handled.
+func (b *handledBus) waitHandled(t *testing.T, subject string) {
+	t.Helper()
+	for {
+		select {
+		case got := <-b.handled:
+			if got == subject {
+				return
+			}
+		case <-time.After(2 * time.Second):
+			require.FailNow(t, "timed out waiting for job consumer", subject)
+		}
+	}
+}
+
 func TestStartJobConsumersAndPublishWiring(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
 	memBus := pubsub.NewMemoryBus()
 	defer memBus.Close()
+	bus := &handledBus{Bus: memBus, handled: make(chan string, 16)}
 
 	srv := &RouterServer{
 		cfgSrc: fixedConfig(Config{
@@ -312,29 +335,12 @@ func TestStartJobConsumersAndPublishWiring(t *testing.T) {
 	}
 	disp := &wiringDispatcher{}
 	srv.SetDispatcher(disp)
-	srv.SetEventBus(memBus)
+	srv.SetEventBus(bus)
 
 	require.NoError(t, srv.StartJobConsumers(ctx), "StartJobConsumers() error")
 
-	ghCh := make(chan struct{}, 1)
-	deployCh := make(chan struct{}, 1)
 	ingressCh := make(chan struct{}, 1)
 	interactionCh := make(chan struct{}, 1)
-
-	srv.onProcessed = func(event, delivery string) {
-		if delivery == "wire-gh" {
-			select {
-			case ghCh <- struct{}{}:
-			default:
-			}
-		}
-		if event == "deploy_failed" {
-			select {
-			case deployCh <- struct{}{}:
-			default:
-			}
-		}
-	}
 	disp.onMessage = func() {
 		select {
 		case ingressCh <- struct{}{}:
@@ -348,15 +354,15 @@ func TestStartJobConsumersAndPublishWiring(t *testing.T) {
 		}
 	}
 
-	cases := []struct {
-		name   string
-		args   any
-		signal <-chan struct{}
+	handledCases := []struct {
+		name    string
+		args    any
+		subject string
 	}{
 		{
-			name:   "github",
-			args:   GitHubWebhookArgs{Event: "ping", Delivery: "wire-gh", Body: []byte("{}")},
-			signal: ghCh,
+			name:    "github",
+			args:    GitHubWebhookArgs{Event: "ping", Delivery: "wire-gh", Body: []byte("{}")},
+			subject: "aerial.jobs.synapse.github",
 		},
 		{
 			name: "deploy",
@@ -368,8 +374,19 @@ func TestStartJobConsumersAndPublishWiring(t *testing.T) {
 					TargetID: "100000000000000001",
 				},
 			},
-			signal: deployCh,
+			subject: "aerial.jobs.synapse.deploy",
 		},
+	}
+	for _, tc := range handledCases {
+		require.NoError(t, srv.publishJetStreamJob(ctx, tc.args), "publish(%s) error", tc.name)
+		bus.waitHandled(t, tc.subject)
+	}
+
+	dispatchCases := []struct {
+		name   string
+		args   any
+		signal <-chan struct{}
+	}{
 		{
 			name:   "discord_ingress",
 			args:   DiscordIngressArgs{MessageID: "wire-ing", Message: &discordgo.Message{ID: "wire-ing"}},
@@ -377,7 +394,7 @@ func TestStartJobConsumersAndPublishWiring(t *testing.T) {
 		},
 		{
 			name:   "discord_interaction",
-			args:   DiscordInteractionArgs{InteractionID: "wire-ix"},
+			args:   DiscordInteractionArgs{InteractionID: "wire-ix", Agent: "alpha"},
 			signal: interactionCh,
 		},
 		{
@@ -391,8 +408,7 @@ func TestStartJobConsumersAndPublishWiring(t *testing.T) {
 			signal: interactionCh,
 		},
 	}
-
-	for _, tc := range cases {
+	for _, tc := range dispatchCases {
 		require.NoError(t, srv.publishJetStreamJob(ctx, tc.args), "publish(%s) error", tc.name)
 		select {
 		case <-tc.signal:
@@ -475,7 +491,6 @@ func TestInitSynapseJetStream(t *testing.T) {
 		wantErr       bool
 		wantBusCalled bool
 	}{
-		{name: "empty nats url returns noop without connecting", natsURL: ""},
 		{name: "connect error returns error", natsURL: natsURL, busErr: errors.New("connection refused"), wantBusCalled: true, wantErr: true},
 		{name: "ensure core streams error returns error", natsURL: natsURL, ensureErr: errStream, wantBusCalled: true, wantErr: true},
 		{name: "start job consumers error returns error", natsURL: natsURL, consumeErr: errSub, wantBusCalled: true, wantErr: true},
@@ -598,7 +613,7 @@ func TestHandleGitHubJobDependabotVerificationFallback(t *testing.T) {
 			gh := githubBodyServer(t, http.StatusServiceUnavailable, `{}`, &calls)
 			ingress := &ownedIngress{sendCode: http.StatusAccepted, callCode: http.StatusOK, callBody: "{}"}
 			cfg := Config{
-				DefaultOwner:    true,
+				Bots:            defaultOwnerBots,
 				SystemChannelID: ownedSystem,
 				GitHubAPIURL:    gh.URL,
 				RestateURL:      ingress.serve(t),

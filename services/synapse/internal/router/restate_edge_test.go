@@ -151,7 +151,7 @@ func newAcceptEdge(t *testing.T) *acceptEdge {
 		disp: &mockOutboundDispatcher{}, bus: &acceptBus{},
 	}
 	e.srv = NewRouterServer(fixedConfig(Config{
-		RestateURL: e.ingress.serve(t), DefaultOwner: true,
+		RestateURL: e.ingress.serve(t), Bots: defaultOwnerBots,
 		GitHubAPIURL: ownedGitHub(t, "[]"), GitHubToken: "token", AutoUpdatePRAuthors: []string{"azylman"},
 		GitHubWebhookSecret: testGitHubWebhookSecret,
 	}), nil)

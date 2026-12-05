@@ -211,14 +211,6 @@ func ResolveAerialPRMetadata(repo, branch, body string) AerialPRMetadata {
 	return meta
 }
 
-// isForeignBotPR reports whether meta specifies a non-empty BotID/Agent that differs
-// from the local synapse instance's configured BotID.
-func isForeignBotPR(meta AerialPRMetadata, cfgBotID string) bool {
-	metaBotID := strings.TrimSpace(meta.OwningAgent())
-	cfgBotID = strings.TrimSpace(cfgBotID)
-	return metaBotID != "" && cfgBotID != "" && !strings.EqualFold(metaBotID, cfgBotID)
-}
-
 type GitHubPingPayload struct {
 	Zen    string `json:"zen"`
 	HookID int64  `json:"hook_id"`
@@ -383,13 +375,6 @@ func (s *RouterServer) handleGitHubWebhook(w http.ResponseWriter, r *http.Reques
 		httpkit.WriteJSON(w, http.StatusUnauthorized, map[string]string{fieldError: "invalid github webhook signature"})
 		return
 	}
-	if s.bus == nil {
-		metrics.RecordGitHubIngress(event, metrics.GitHubIngressBusUnavailable)
-		slog.ErrorContext(r.Context(), "[synapse] [github] event bus not initialized",
-			"event", event, "delivery", delivery, "outcome", metrics.GitHubIngressBusUnavailable)
-		httpkit.WriteJSON(w, http.StatusInternalServerError, map[string]string{fieldError: "event bus not initialized"})
-		return
-	}
 	if err := s.publishJetStreamJob(r.Context(), GitHubWebhookArgs{Event: event, Delivery: delivery, Body: body}); err != nil {
 		metrics.RecordGitHubIngress(event, metrics.GitHubIngressPublishFailed)
 		slog.ErrorContext(r.Context(), "[synapse] [github] failed to publish job to jetstream",
@@ -450,21 +435,15 @@ func (s *RouterServer) isForeignBotEvent(meta AerialPRMetadata) bool {
 	if agent == "" {
 		return false
 	}
-	if len(cfg.Bots) > 0 {
-		for b := range cfg.Bots {
-			if strings.EqualFold(b, agent) {
-				return false
-			}
+	for b := range cfg.Bots {
+		if strings.EqualFold(b, agent) {
+			return false
 		}
-		return true
 	}
-	return isForeignBotPR(meta, cfg.BotID)
+	return true
 }
 
 func (s *RouterServer) ProcessGitHubEvent(ctx context.Context, event, delivery string, body []byte) (res *ResolvedGitHubEvent, err error) {
-	if s.onProcessed != nil {
-		defer s.onProcessed(event, delivery)
-	}
 	res = &ResolvedGitHubEvent{Event: event, Delivery: delivery}
 	// Triggers are only evaluated after successful processing to prevent destructive trigger claiming during transient errors/JetStream retries.
 	defer func() {
@@ -482,7 +461,7 @@ func (s *RouterServer) ProcessGitHubEvent(ctx context.Context, event, delivery s
 // and the repo's collaborator alert rules sorted by author.
 func (s *RouterServer) autoUpdatePolicy(repo string) *prwire.AutoUpdatePolicy {
 	cfg := s.currentConfig()
-	policy := &prwire.AutoUpdatePolicy{Authors: slices.Clone(cfg.AutoUpdatePRAuthors), DefaultOwner: cfg.DefaultOwner}
+	policy := &prwire.AutoUpdatePolicy{Authors: slices.Clone(cfg.AutoUpdatePRAuthors), DefaultOwner: cfg.OwnsDefault()}
 	for _, rule := range cfg.CollaboratorCIAlerts {
 		if !strings.EqualFold(rule.Repo, repo) {
 			continue

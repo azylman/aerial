@@ -124,7 +124,7 @@ func TestChecklistUpdater_ApplyAndDualLinePatch(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "ok", reply)
 	assert.True(t, activated.Load())
-	assert.Equal(t, "turn:t-1", u.CardKey())
+	assert.Equal(t, "turn:t-1", checklistCardKey(u))
 
 	req, ok := client.lastUpsert()
 	require.True(t, ok)
@@ -173,8 +173,8 @@ func TestChecklistUpdater_ToolLatchAndThinkingFallback(t *testing.T) {
 	u := NewChecklistUpdater("chan-latch", nil,
 		WithChecklistCardClient(client),
 		WithChecklistCardKey("turn:t-latch"),
-		WithChecklistToolLatchDuration(50*time.Millisecond),
 	)
+	u.toolLatchDuration = 50 * time.Millisecond
 	defer u.FlushAndStop(ChecklistOutcomeCompleted)
 
 	_, err := u.Apply(ChecklistInput{
@@ -237,8 +237,8 @@ func TestChecklistUpdater_ToolLatchAndThinkingFallback(t *testing.T) {
 	uZero := NewChecklistUpdater("chan-zero", nil,
 		WithChecklistCardClient(client),
 		WithChecklistCardKey("turn:t-zero"),
-		WithChecklistToolLatchDuration(0),
 	)
+	uZero.toolLatchDuration = 0
 	defer uZero.FlushAndStop(ChecklistOutcomeCompleted)
 	uZero.FinishToolActivity()
 	uZero.SetThinkingIfIdle()
@@ -463,7 +463,6 @@ func TestChecklistUpdater_LifecycleAndBounds(t *testing.T) {
 	nilU.SetStatusLine("x")
 	nilU.SetFallbackStatusLine("y")
 	assert.False(t, nilU.IsActive())
-	assert.Empty(t, nilU.CardKey())
 	assert.Nil(t, nilU.Snapshot())
 	assert.False(t, nilU.Detach())
 	assert.Nil(t, nilU.StopWithoutFinalize())
@@ -675,7 +674,7 @@ func TestChecklistUpdater_OutcomesAndPoolSyncOptions(t *testing.T) {
 		}),
 	)
 	assert.True(t, snapActivated.Load())
-	assert.Equal(t, "turn:restored-1", uSnap.CardKey())
+	assert.Equal(t, "turn:restored-1", checklistCardKey(uSnap))
 	uSnap.FlushAndStop(ChecklistOutcomeCompleted)
 
 	// Adding items before any checklist exists requires a title.
@@ -717,4 +716,10 @@ func (s *stallingCardClient) PatchCardStep(ctx context.Context, cardKey, _ strin
 	<-ctx.Done()
 	s.cancelled.Store(true)
 	return CardAPIResponse{}, ctx.Err()
+}
+
+func checklistCardKey(u *ChecklistUpdater) string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.cardKey
 }
