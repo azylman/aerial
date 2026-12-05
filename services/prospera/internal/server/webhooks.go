@@ -477,6 +477,81 @@ func (s *Server) handleTwilioSMS(w http.ResponseWriter, r *http.Request) {
 	writeXML(w, "<Response/>")
 }
 
+func (s *Server) handleTwilioSMSStatus(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form data", http.StatusBadRequest)
+		return
+	}
+	cfg := s.cfgSrc.Current()
+	if !validateTwilioRequest(cfg, w, r) {
+		return
+	}
+
+	msgSid := strings.TrimSpace(strutil.FirstNonEmpty(r.PostForm.Get("MessageSid"), r.PostForm.Get("SmsSid")))
+	status := strings.ToLower(strings.TrimSpace(strutil.FirstNonEmpty(r.PostForm.Get("MessageStatus"), r.PostForm.Get("SmsStatus"))))
+	errCode := strings.TrimSpace(r.PostForm.Get("ErrorCode"))
+	errMsg := strings.TrimSpace(r.PostForm.Get("ErrorMessage"))
+	to := strings.TrimSpace(r.PostForm.Get("To"))
+	from := strings.TrimSpace(r.PostForm.Get("From"))
+
+	var prevStatus string
+	var updatedMsg *model.VoiceMessage
+	if s.store != nil && msgSid != "" {
+		var updErr error
+		prevStatus, updatedMsg, updErr = s.store.UpdateVoiceMessageStatus(r.Context(), msgSid, status, errCode, errMsg)
+		if updErr != nil {
+			slog.ErrorContext(r.Context(), "server: update voice message status failed", "message_sid", msgSid, "status", status, "error", updErr)
+		}
+	}
+
+	isFailure := isSMSFailureStatus(status)
+	if isFailure {
+		slog.WarnContext(r.Context(), "server: twilio sms delivery failed",
+			"message_sid", msgSid,
+			"status", status,
+			"error_code", errCode,
+			"error_message", errMsg,
+		)
+	} else {
+		slog.InfoContext(r.Context(), "server: twilio sms status callback",
+			"message_sid", msgSid,
+			"status", status,
+			"error_code", errCode,
+			"error_message", errMsg,
+		)
+	}
+
+	if isFailure && !isSMSFailureStatus(prevStatus) && s.reporter != nil {
+		var alertMsg model.VoiceMessage
+		if updatedMsg != nil {
+			alertMsg = *updatedMsg
+		} else {
+			alertMsg = model.VoiceMessage{
+				MessageSID:     msgSid,
+				FromNumber:     from,
+				ToNumber:       to,
+				DeliveryStatus: status,
+				ErrorCode:      errCode,
+				ErrorMessage:   errMsg,
+			}
+		}
+		bgCtx := context.WithoutCancel(r.Context())
+		s.bgWg.Add(1)
+		go func(vMsg model.VoiceMessage) {
+			defer s.bgWg.Done()
+			if alertErr := s.reporter.DeliverSMSFailureAlert(bgCtx, vMsg); alertErr != nil {
+				slog.ErrorContext(bgCtx, "server: deliver sms failure alert failed", "message_sid", vMsg.MessageSID, "error", alertErr)
+			}
+		}(alertMsg)
+	}
+
+	writeXML(w, "<Response/>")
+}
+
+func isSMSFailureStatus(status string) bool {
+	return status == "undelivered" || status == "failed"
+}
+
 func toWSS(rawURL string) string {
 	trimmed := strings.TrimSpace(rawURL)
 	if after, ok := strings.CutPrefix(trimmed, "https://"); ok {

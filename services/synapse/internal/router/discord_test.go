@@ -147,7 +147,7 @@ func TestProcessDiscordInteraction(t *testing.T) {
 
 func TestStartDiscordGatewayWithoutTokenIsNoop(t *testing.T) {
 	t.Parallel()
-	stop, err := startDiscordGateway(context.Background(), newTestRouter(Config{}, nil, nil), "")
+	stop, err := startDiscordGateway(context.Background(), newTestRouter(Config{}, nil, nil))
 	require.NoError(t, err, "startDiscordGateway() err")
 	stop()
 }

@@ -15,7 +15,7 @@ This skill defines the standard operating procedure for running multi-round agen
 Multi-round `rrsi` sweeps **MUST** be dispatched as a chained `vanadis` MCP `create_build` using `mode: "action"`, `effort: "low"`, and sequential `depends_on` edges (`round-1` -> `round-2` -> ... -> `round-N`).
 
 Why:
-- Each round executes in an isolated `DispatchSession` with a fresh 1-hour `print_timeout`, preventing inline turn timeouts and output truncation.
+- Each round executes in its own Vanadis chunk turn with a fresh turn budget (`turn_timeout_minutes`, default 120), so no single Discord turn has to hold a whole sweep.
 - The primary Discord thread stays unblocked while rounds progress sequentially and report status on the Vanadis build card.
 - Failed rounds can be repaired and retried in place without re-running completed rounds.
 
@@ -26,7 +26,6 @@ Inline execution in a Discord turn is only acceptable for quick read-only inspec
 ```json
 {
   "title": "Evolve <skill-name> skill (rounds 1-3)",
-  "repo": "<owner>/<repo>",
   "tier": 1,
   "objective": "Run 3 sequential rrsi rounds for <skill-name> against fixed baseline artifacts and update the Pareto frontier ledger.",
   "chunks": [
@@ -63,7 +62,7 @@ Inline execution in a Discord turn is only acceptable for quick read-only inspec
 ## 2. Exact `rrsi run-round` Contract
 
 - **Binary**: `/usr/local/bin/rrsi`
-- **Launcher URL (`-evaluator-url`, required)**: `http://rrsi-evaluator.aerial.svc.cluster.local:8080`
+- **Evaluator URL (`-evaluator-url`, required)**: `http://rrsi-evaluator.aerial.svc.cluster.local:8080`
 - **Artifacts root (`-artifacts-dir`)**: `/data/eval-artifacts`
 - **Ledger path (`-ledger`, required)**: `/data/eval-artifacts/<suite>-evolve-ledger.jsonl`
 - **Eval domain (`-domain`, required)**: Domain identifier `<skill>/<domain>` (e.g., `system-design-resilience/pulse`) resolved from `aerial-rrsi-domains` (`rrsi.json` defines `spec`, `prompt_file`, `seed_dir`, `verifier`, and `critic_denylist`)

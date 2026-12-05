@@ -452,6 +452,77 @@ func TestGitHubClientRerunFailedJobs(t *testing.T) {
 	}
 }
 
+func TestGitHubClientEnableAutoMerge(t *testing.T) {
+	t.Parallel()
+	const graphqlRoute = "POST /graphql"
+	tests := []struct {
+		name            string
+		nodeID          string
+		routes          map[string][]apiResponse
+		wantNil         bool
+		wantStatus      int
+		wantRetryable   bool
+		wantRateLimited bool
+		wantSub         string
+	}{
+		{
+			name:    "enables auto-merge",
+			nodeID:  "PR_kwDO12345",
+			routes:  map[string][]apiResponse{graphqlRoute: {{Status: 200, Body: `{"data":{"enablePullRequestAutoMerge":{"pullRequest":{"autoMergeRequest":{"mergeMethod":"SQUASH"}}}}}`}}},
+			wantNil: true,
+		},
+		{
+			name:          "graphql error is terminal 422",
+			nodeID:        "PR_kwDO12345",
+			routes:        map[string][]apiResponse{graphqlRoute: {{Status: 200, Body: `{"errors":[{"message":"auto-merge not allowed"}]}`}}},
+			wantStatus:    422,
+			wantRetryable: false,
+			wantSub:       "auto-merge not allowed",
+		},
+		{
+			name:          "forbidden 403 is terminal",
+			nodeID:        "PR_kwDO12345",
+			routes:        map[string][]apiResponse{graphqlRoute: {{Status: 403, Body: `{"message":"forbidden"}`}}},
+			wantStatus:    403,
+			wantRetryable: false,
+			wantSub:       "forbidden",
+		},
+		{
+			name:            "rate limit 429 is retryable and rate-limited",
+			nodeID:          "PR_kwDO12345",
+			routes:          map[string][]apiResponse{graphqlRoute: {{Status: 429, Body: `{"message":"too many requests"}`}}},
+			wantStatus:      429,
+			wantRetryable:   true,
+			wantRateLimited: true,
+			wantSub:         "rate limit",
+		},
+		{
+			name:          "http 500 is retryable",
+			nodeID:        "PR_kwDO12345",
+			routes:        map[string][]apiResponse{graphqlRoute: {{Status: 500, Body: `{"message":"boom"}`}}},
+			wantStatus:    500,
+			wantRetryable: true,
+			wantSub:       "HTTP status 500",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := newFakeGitHubClient(t, tc.routes)
+			gerr := c.EnableAutoMerge(context.Background(), tc.nodeID)
+			if tc.wantNil {
+				require.Nil(t, gerr)
+				return
+			}
+			require.NotNil(t, gerr)
+			require.Equal(t, tc.wantStatus, gerr.Status)
+			require.Equal(t, tc.wantRetryable, gerr.Retryable())
+			require.Equal(t, tc.wantRateLimited, gerr.RateLimited)
+			require.Contains(t, gerr.Message, tc.wantSub)
+		})
+	}
+}
+
 func TestGitHubClientTransportFailure(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

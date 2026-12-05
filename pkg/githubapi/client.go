@@ -178,8 +178,14 @@ func EnablePRAutoMerge(ctx context.Context, client *http.Client, apiURL, token, 
 		return err
 	}
 	defer resp.Body.Close()
+	if forbiddenErr := classifyForbidden(ctx, resp, "/graphql"); forbiddenErr != nil {
+		return forbiddenErr
+	}
 	if resp.StatusCode >= http.StatusBadRequest {
-		return oops.In(errDomain).Errorf("enable auto-merge returned HTTP status %d", resp.StatusCode)
+		return &StatusError{
+			StatusCode: resp.StatusCode,
+			Message:    fmt.Sprintf("enable auto-merge returned HTTP status %d", resp.StatusCode),
+		}
 	}
 	var res struct {
 		Errors []struct {
@@ -187,7 +193,34 @@ func EnablePRAutoMerge(ctx context.Context, client *http.Client, apiURL, token, 
 		} `json:"errors"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&res); err == nil && len(res.Errors) > 0 {
-		return oops.In(errDomain).Errorf("enable auto-merge GraphQL error: %s", res.Errors[0].Message)
+		return &StatusError{
+			StatusCode: http.StatusUnprocessableEntity,
+			Message:    "enable auto-merge GraphQL error: " + res.Errors[0].Message,
+		}
 	}
 	return nil
+}
+
+// IsTrustedPRAuthor reports whether a PR author is trusted to trigger
+// privileged repository automation (auto-merge, Vanadis build attachment).
+func IsTrustedPRAuthor(login, association, owner string) bool {
+	if cleanLogin := strings.TrimSpace(login); cleanLogin != "" && (strings.EqualFold(cleanLogin, owner) || strings.EqualFold(cleanLogin, "aerial-synapse[bot]")) {
+		return true
+	}
+	switch strings.ToUpper(strings.TrimSpace(association)) {
+	case "OWNER", "MEMBER", "COLLABORATOR":
+		return true
+	default:
+		return false
+	}
+}
+
+// IsSameRepoPR reports whether a PR's head and base repositories both match
+// fullRepo and the head is not a fork.
+func IsSameRepoPR(headFullName, baseFullName, fullRepo string, headFork bool) bool {
+	if headFork {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(headFullName), fullRepo) &&
+		strings.EqualFold(strings.TrimSpace(baseFullName), fullRepo)
 }

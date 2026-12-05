@@ -36,6 +36,7 @@ type fakeGitHub struct {
 	fetches      map[int]fetchResult
 	mergeability fetchResult
 	rerunErr     *GitHubError
+	autoMergeErr *GitHubError
 	calls        []string
 }
 
@@ -87,6 +88,11 @@ func (f *fakeGitHub) FetchPRMergeability(_ context.Context, _ string, prNumber i
 func (f *fakeGitHub) RerunFailedJobs(_ context.Context, _ string, runID int64) *GitHubError {
 	f.record(fmt.Sprintf("rerun %d", runID))
 	return f.rerunErr
+}
+
+func (f *fakeGitHub) EnableAutoMerge(_ context.Context, nodeID string) *GitHubError {
+	f.record("automerge " + nodeID)
+	return f.autoMergeErr
 }
 
 // openGitHubPR is one open auto-merge PR by author on head sha.
