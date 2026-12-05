@@ -57,9 +57,8 @@ func newMockKubeServer(routes map[string]kubeRoute) *httptest.Server {
 
 func TestClientConfig(t *testing.T) {
 	t.Parallel()
-	c1 := NewClient(nil)
+	c1 := NewClient(nil, WithRetry(100*time.Millisecond, 3))
 	assert.NotNil(t, c1.httpClient, "expected default httpClient")
-	c1.SetRetryConfig(100*time.Millisecond, 3)
 	assert.Equal(t, 100*time.Millisecond, c1.RetryDelay(), "RetryDelay()")
 	c1.SetKubeConfig("http://localhost:8080/", "test-token")
 	assert.Equal(t, "http://localhost:8080", c1.APIServer(), "APIServer()")

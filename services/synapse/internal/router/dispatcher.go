@@ -75,7 +75,3 @@ func (d *DefaultOutboundDispatcher) DispatchDiscordMessage(ctx context.Context, 
 func (d *DefaultOutboundDispatcher) DispatchDiscordInteractionForAgent(ctx context.Context, agent string, interaction *discordgo.Interaction) error {
 	return d.DispatchDiscordInteractionToURL(ctx, d.resolveEriURL(agent), interaction)
 }
-
-func (d *DefaultOutboundDispatcher) DispatchDiscordInteraction(ctx context.Context, interaction *discordgo.Interaction) error {
-	return d.DispatchDiscordInteractionToURL(ctx, "", interaction)
-}

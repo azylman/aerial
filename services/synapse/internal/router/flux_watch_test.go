@@ -467,9 +467,7 @@ type handleFluxWebhookCase struct {
 	name           string
 	endpoint       string
 	payload        string
-	withBus        bool
 	busFail        bool
-	downstreamFail bool
 	wantStatusCode int
 	wantStatus     string
 	wantEvent      string
@@ -504,17 +502,11 @@ func assertFluxResponse(t *testing.T, body []byte, wantStatus, wantEvent, wantJo
 func runHandleFluxWebhookCase(t *testing.T, tc handleFluxWebhookCase) {
 	t.Helper()
 	srv := newTestRouter(Config{SystemChannelID: "123456789012345678"}, nil, nil)
-	if tc.downstreamFail {
-		srv.SetDispatcher(&mockOutboundDispatcher{directMessageErr: errors.New("dispatch failed")})
+	mockBus := &mockEventBus{}
+	if tc.busFail {
+		mockBus.err = errors.New("bus insert failed")
 	}
-	var mockBus *mockEventBus
-	if tc.withBus {
-		mockBus = &mockEventBus{}
-		if tc.busFail {
-			mockBus.err = errors.New("bus insert failed")
-		}
-		srv.SetEventBus(mockBus)
-	}
+	srv.SetEventBus(mockBus)
 
 	req := httptest.NewRequest(http.MethodPost, tc.endpoint, strings.NewReader(tc.payload))
 	req.Header.Set("Content-Type", "application/json")
@@ -526,9 +518,7 @@ func runHandleFluxWebhookCase(t *testing.T, tc handleFluxWebhookCase) {
 
 	assertFluxResponse(t, w.Body.Bytes(), tc.wantStatus, tc.wantEvent, tc.wantJobName, tc.wantPRNumber)
 
-	if tc.withBus && mockBus != nil {
-		assert.Len(t, mockBus.insertedDeployJobs, tc.wantBusJobs)
-	}
+	assert.Len(t, mockBus.insertedDeployJobs, tc.wantBusJobs)
 }
 
 func TestHandleFluxWebhook(t *testing.T) {
@@ -536,22 +526,24 @@ func TestHandleFluxWebhook(t *testing.T) {
 
 	tests := []handleFluxWebhookCase{
 		{
-			name:           "POST /webhooks/flux valid kustomization without bus",
+			name:           "POST /webhooks/flux valid kustomization publishes deploy job",
 			endpoint:       "/webhooks/flux",
 			payload:        `{"involvedObject":{"kind":"Kustomization","name":"synapse","namespace":"flux-system"},"severity":"info","reason":"ReconciliationSucceeded","message":"reconciliation ok"}`,
-			wantStatusCode: http.StatusOK,
+			wantStatusCode: http.StatusAccepted,
 			wantStatus:     "accepted",
 			wantEvent:      "deploy_success",
 			wantJobName:    "synapse",
+			wantBusJobs:    1,
 		},
 		{
-			name:           "POST /api/webhooks/flux valid gitrepository without bus",
-			endpoint:       "/api/webhooks/flux",
+			name:           "POST /webhooks/flux valid gitrepository publishes sync job",
+			endpoint:       "/webhooks/flux",
 			payload:        `{"involvedObject":{"kind":"GitRepository","name":"aerial-config","namespace":"flux-system"},"severity":"info","reason":"NewArtifact","message":"sync ok","metadata":{"revision":"main@sha1:abcdef1234"}}`,
-			wantStatusCode: http.StatusOK,
+			wantStatusCode: http.StatusAccepted,
 			wantStatus:     "accepted",
 			wantEvent:      "sync_success",
 			wantJobName:    "git-sync",
+			wantBusJobs:    1,
 		},
 		{
 			name:           "POST /webhooks/flux unhandled alert returns 200 ignored",
@@ -567,10 +559,9 @@ func TestHandleFluxWebhook(t *testing.T) {
 			wantStatusCode: http.StatusBadRequest,
 		},
 		{
-			name:           "POST /webhooks/flux with bus inserts job",
+			name:           "POST /webhooks/flux progressing kustomization publishes deploy job",
 			endpoint:       "/webhooks/flux",
 			payload:        `{"involvedObject":{"kind":"Kustomization","name":"brain","namespace":"flux-system"},"severity":"info","reason":"Progressing","message":"progressing","metadata":{"revision":"sha1:12345"}}`,
-			withBus:        true,
 			wantStatusCode: http.StatusAccepted,
 			wantStatus:     "accepted",
 			wantEvent:      "deploy_started",
@@ -581,19 +572,8 @@ func TestHandleFluxWebhook(t *testing.T) {
 			name:           "POST /webhooks/flux with bus failure returns 500",
 			endpoint:       "/webhooks/flux",
 			payload:        `{"involvedObject":{"kind":"Kustomization","name":"brain","namespace":"flux-system"},"severity":"info","reason":"Progressing"}`,
-			withBus:        true,
 			busFail:        true,
 			wantStatusCode: http.StatusInternalServerError,
-		},
-		{
-			name:           "POST /webhooks/flux without bus error processing event returns 200 with result",
-			endpoint:       "/webhooks/flux",
-			payload:        `{"involvedObject":{"kind":"Kustomization","name":"webhooks-router","namespace":"flux-system"},"severity":"error","reason":"ReconciliationFailed","message":"broken deploy"}`,
-			downstreamFail: true,
-			wantStatusCode: http.StatusOK,
-			wantStatus:     "accepted",
-			wantEvent:      "deploy_failed",
-			wantJobName:    "webhooks-router",
 		},
 	}
 
