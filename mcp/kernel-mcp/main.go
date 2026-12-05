@@ -22,7 +22,7 @@ var (
 )
 
 func main() {
-	cfg, err := config.LoadConfig(httpkit.ResolveConfigPathWithLocal("CONFIG_PATH", "/local/config.yaml", "/share/aerial-config/config.yaml", "config.yaml"), os.Getenv)
+	cfg, err := config.LoadConfig(httpkit.ResolveConfigPathWithLocal("CONFIG_PATH", "/local/config.yaml", "config.yaml"), os.Getenv)
 	if err != nil {
 		exitFn("[kernel-mcp] Configuration error: %v", err)
 		return
