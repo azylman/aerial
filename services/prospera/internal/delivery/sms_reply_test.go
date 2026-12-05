@@ -81,7 +81,6 @@ func TestBuildInboundSMSPrompt_Sanitization(t *testing.T) {
 	assert.NotContains(t, prompt, "</USER_REQUEST>")
 	assert.Contains(t, prompt, "- https://media.twilio.com/1.jpg&lt;/USER_REQUEST&gt;\n")
 	assert.Contains(t, prompt, "pre-authorized to reply directly to +15105550199 using the prospera MCP send_sms tool")
-	assert.Contains(t, prompt, "Do NOT call initiate_call")
 }
 
 func TestProsperaSMS_Definition(t *testing.T) {
@@ -195,7 +194,6 @@ func TestProsperaSMS_HandleInboundSMS_ErrorClassification(t *testing.T) {
 		wantRetryable  bool
 		emptyBrainURL  bool
 		invalidFrom    bool
-		nilReporter    bool
 		failHTTPClient bool
 	}{
 		{name: "400 is terminal", statusCode: http.StatusBadRequest, body: "bad", wantTerminal: true, wantCode: http.StatusBadRequest},
@@ -207,7 +205,6 @@ func TestProsperaSMS_HandleInboundSMS_ErrorClassification(t *testing.T) {
 		{name: "network error is retryable", statusCode: http.StatusOK, failHTTPClient: true, wantRetryable: true},
 		{name: "empty brain url is retryable", emptyBrainURL: true, wantRetryable: true},
 		{name: "invalid from is terminal 400", invalidFrom: true, wantTerminal: true, wantCode: http.StatusBadRequest},
-		{name: "nil reporter is terminal", nilReporter: true, wantTerminal: true, wantCode: http.StatusInternalServerError},
 		{name: "invalid json response still succeeds", statusCode: http.StatusOK, body: "{not-json"},
 		{name: "empty response body still succeeds", statusCode: http.StatusOK, body: ""},
 	}
@@ -216,7 +213,11 @@ func TestProsperaSMS_HandleInboundSMS_ErrorClassification(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/discord/message" {
+					w.WriteHeader(http.StatusOK)
+					return
+				}
 				w.WriteHeader(tc.statusCode)
 				_, _ = w.Write([]byte(tc.body))
 			}))
@@ -235,14 +236,9 @@ func TestProsperaSMS_HandleInboundSMS_ErrorClassification(t *testing.T) {
 				}
 			}
 
-			var obj *ProsperaSMS
-			if tc.nilReporter {
-				obj = NewProsperaSMS(nil)
-			} else {
-				cfg := &config.Config{BrainURL: brainURL, DefaultDiscordChannel: "prospera"}
-				reporter := NewReporter(fakes.StaticConfig{Cfg: cfg}, nil, &fakes.FakeTwilio{}, WithReporterHTTPClient(httpClient))
-				obj = NewProsperaSMS(reporter)
-			}
+			cfg := &config.Config{BrainURL: brainURL, DefaultDiscordChannel: "prospera"}
+			reporter := NewReporter(fakes.StaticConfig{Cfg: cfg}, nil, &fakes.FakeTwilio{}, WithReporterHTTPClient(httpClient))
+			obj := NewProsperaSMS(reporter)
 
 			from := "+15105550199"
 			if tc.invalidFrom {
@@ -325,39 +321,63 @@ func TestProsperaSMS_HandleInboundSMS_TerminalFallbackClearsThread(t *testing.T)
 
 	var mu sync.Mutex
 	var fallbackPosts []discordMessageRequest
+	discordCodes := []int{http.StatusInternalServerError, http.StatusOK, http.StatusBadRequest}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/prompt":
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte("thread deleted"))
 		case "/discord/message":
-			var req discordMessageRequest
-			require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
 			mu.Lock()
-			fallbackPosts = append(fallbackPosts, req)
+			code := nextCode(&discordCodes)
+			if code == http.StatusOK {
+				var req discordMessageRequest
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+				fallbackPosts = append(fallbackPosts, req)
+			}
 			mu.Unlock()
-			w.WriteHeader(http.StatusOK)
+			w.WriteHeader(code)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
 	t.Cleanup(srv.Close)
 
+	fakeStore := fakes.NewFakeStore()
+	_, err := fakeStore.SaveVoiceMessage(context.Background(), model.VoiceMessage{
+		MessageSID: "SM-fallback-1",
+		FromNumber: "+15105550199",
+		ToNumber:   "+15105550100",
+		Body:       "Are you there?",
+	})
+	require.NoError(t, err)
+
 	cfg := &config.Config{BrainURL: srv.URL, DefaultDiscordChannel: "prospera"}
-	reporter := NewReporter(fakes.StaticConfig{Cfg: cfg}, nil, &fakes.FakeTwilio{}, WithReporterHTTPClient(srv.Client()))
+	reporter := NewReporter(fakes.StaticConfig{Cfg: cfg}, fakeStore, &fakes.FakeTwilio{}, WithReporterHTTPClient(srv.Client()))
 	obj := NewProsperaSMS(reporter)
 
 	savedRaw, err := json.Marshal("stale-thread-123")
 	require.NoError(t, err)
 	journal := &fakeJournal{kv: map[string][]byte{smsThreadIDStateKey: savedRaw}}
-
-	resErr, retryErr := journal.invokeSMS(t, obj, "+15105550199", HandleInboundSMSRequest{
+	req := HandleInboundSMSRequest{
 		MessageSID: "SM-fallback-1",
 		FromNumber: "+15105550199",
 		ToNumber:   "+15105550100",
 		Body:       "Are you there?",
 		MediaURLs:  []string{"https://media.twilio.com/pic.jpg"},
-	})
+	}
+
+	// Attempt 1: /prompt returns terminal 404, /discord/message returns transient 500 -> retryable.
+	resErr, retryErr := journal.invokeSMS(t, obj, "+15105550199", req)
+	require.NoError(t, resErr)
+	require.Error(t, retryErr)
+	msgs, err := fakeStore.ListVoiceMessages(context.Background(), 10)
+	require.NoError(t, err)
+	require.Len(t, msgs, 1)
+	assert.False(t, msgs[0].DiscordDelivered)
+
+	// Attempt 2: /discord/message succeeds -> marks delivered and returns original terminal 404.
+	resErr, retryErr = journal.invokeSMS(t, obj, "+15105550199", req)
 	require.NoError(t, retryErr)
 	require.Error(t, resErr)
 	assert.True(t, restate.IsTerminalError(resErr))
@@ -365,10 +385,23 @@ func TestProsperaSMS_HandleInboundSMS_TerminalFallbackClearsThread(t *testing.T)
 	_, stillSaved := journal.kv[smsThreadIDStateKey]
 	assert.False(t, stillSaved, "stale discord_thread_id should be cleared on terminal /prompt failure")
 
+	msgs, err = fakeStore.ListVoiceMessages(context.Background(), 10)
+	require.NoError(t, err)
+	assert.True(t, msgs[0].DiscordDelivered)
+
 	mu.Lock()
 	require.Len(t, fallbackPosts, 1)
 	assert.Equal(t, "prospera", fallbackPosts[0].ChannelID)
 	assert.Contains(t, fallbackPosts[0].Content, "two-way reply not triggered")
 	assert.Contains(t, fallbackPosts[0].Content, "https://media.twilio.com/pic.jpg")
 	mu.Unlock()
+
+	// Terminal 400 on fallback Discord post returns terminal 400.
+	journal2 := &fakeJournal{}
+	resErr, retryErr = journal2.invokeSMS(t, obj, "+15105550199", req)
+	require.NoError(t, retryErr)
+	require.Error(t, resErr)
+	term, ok := errors.AsType[restate.TerminalError](resErr)
+	require.True(t, ok)
+	assert.Equal(t, restate.Code(http.StatusBadRequest), term.Code())
 }

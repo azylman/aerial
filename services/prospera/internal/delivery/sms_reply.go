@@ -210,10 +210,10 @@ func (p *ProsperaSMS) enqueuePrompt(rc restate.RunContext, normFrom, msgID, save
 	return strings.TrimSpace(parsed.ChannelID), nil
 }
 
-func (p *ProsperaSMS) postFallbackSMS(rc restate.RunContext, normFrom string, req HandleInboundSMSRequest) {
+func (p *ProsperaSMS) postFallbackSMS(rc restate.RunContext, normFrom string, req HandleInboundSMSRequest) error {
 	cfg := p.reporter.cfgSrc.Current()
 	if cfg == nil || strings.TrimSpace(cfg.BrainURL) == "" {
-		return
+		return oops.In(errDomain).Errorf("sms_reply: brain url is not configured")
 	}
 	channel := ResolveDiscordChannel(cfg, "")
 	var sb strings.Builder
@@ -226,9 +226,17 @@ func (p *ProsperaSMS) postFallbackSMS(rc restate.RunContext, normFrom string, re
 	}
 	tctx, cancel := context.WithTimeout(rc, smsPromptTimeout)
 	defer cancel()
-	if err := p.reporter.postDiscordMessage(tctx, cfg, channel, "", sb.String(), nil); err != nil {
-		slog.WarnContext(rc, "sms_reply: fallback discord notification failed", "from", normFrom, "error", err)
+	err := p.reporter.postDiscordMessage(tctx, cfg, channel, "", sb.String(), nil)
+	if err == nil {
+		return nil
 	}
+	if statusErr, ok := errors.AsType[*discordHTTPStatusError](err); ok {
+		switch statusErr.StatusCode {
+		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
+			return restate.ToTerminalError(err, restate.WithErrorCode(restate.Code(statusErr.StatusCode)))
+		}
+	}
+	return err
 }
 
 func (p *ProsperaSMS) markDelivered(rc restate.RunContext, msgID string) error {
@@ -249,6 +257,23 @@ func (p *ProsperaSMS) markDelivered(rc restate.RunContext, msgID string) error {
 	return classifyStoreError(err)
 }
 
+func (p *ProsperaSMS) handleTerminalPromptError(ctx restate.ObjectContext, normFrom, msgID, savedThreadID string, req HandleInboundSMSRequest, promptErr error) error {
+	if savedThreadID != "" {
+		restate.Clear(ctx, smsThreadIDStateKey)
+	}
+	if _, fbErr := restate.Run(ctx, func(rc restate.RunContext) (restate.Void, error) {
+		return restate.Void{}, p.postFallbackSMS(rc, normFrom, req)
+	}, restate.WithName("fallback-discord-sms")); fbErr != nil {
+		return fbErr
+	}
+	if _, markErr := restate.Run(ctx, func(rc restate.RunContext) (restate.Void, error) {
+		return restate.Void{}, p.markDelivered(rc, msgID)
+	}, restate.WithName("mark-sms-delivered")); markErr != nil {
+		return markErr
+	}
+	return promptErr
+}
+
 // HandleInboundSMS dispatches an allowlisted inbound SMS to eri's POST /prompt
 // endpoint, persists the returned Discord thread ID in Restate K/V, and marks
 // the voice message delivered in Postgres.
@@ -260,9 +285,6 @@ func (p *ProsperaSMS) HandleInboundSMS(ctx restate.ObjectContext, req HandleInbo
 	normFrom, err := config.NormalizeE164(rawFrom)
 	if err != nil {
 		return restate.ToTerminalError(oops.In(errDomain).Wrapf(err, "sms_reply: invalid from_number"), restate.WithErrorCode(http.StatusBadRequest))
-	}
-	if p.reporter == nil {
-		return restate.TerminalErrorf("sms_reply: reporter is nil")
 	}
 
 	msgID := resolveSMSMessageID(req.MessageSID, normFrom, req.ToNumber, req.Body, req.MediaURLs)
@@ -277,13 +299,7 @@ func (p *ProsperaSMS) HandleInboundSMS(ctx restate.ObjectContext, req HandleInbo
 	}, restate.WithName("enqueue-sms-prompt"))
 	if err != nil {
 		if restate.IsTerminalError(err) {
-			if savedThreadID != "" {
-				restate.Clear(ctx, smsThreadIDStateKey)
-			}
-			_, _ = restate.Run(ctx, func(rc restate.RunContext) (restate.Void, error) {
-				p.postFallbackSMS(rc, normFrom, req)
-				return restate.Void{}, nil
-			}, restate.WithName("fallback-discord-sms"))
+			return p.handleTerminalPromptError(ctx, normFrom, msgID, savedThreadID, req, err)
 		}
 		return err
 	}
