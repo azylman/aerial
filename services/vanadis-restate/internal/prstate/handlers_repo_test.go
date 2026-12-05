@@ -68,22 +68,22 @@ func (f *fakeSelfScheduler) ScheduleHeldExpiry(ctx context.Context, repo string,
 }
 
 var (
-	errFakeSend = errors.New("fake pr send failed")
-	errFakeLoad = errors.New("fake repo load failed")
+	errFakeSend     = errors.New("fake pr send failed")
+	errFakeLoad     = errors.New("fake repo load failed")
+	errFakeSchedule = errors.New("fake self schedule failed")
 )
 
 // repoSeed describes the RepoState a row starts from; the zero value means
 // no state was ever saved.
 type repoSeed struct {
-	index      []PRIndexEvent
-	mains      []string
-	held       []SHAEvent
-	tombstones map[string]uint64
-	fannedOut  string
+	index     []PRIndexEvent
+	mains     []string
+	held      []SHAEvent
+	fannedOut string
 }
 
 func (s repoSeed) empty() bool {
-	return len(s.index) == 0 && len(s.mains) == 0 && len(s.held) == 0 && len(s.tombstones) == 0
+	return len(s.index) == 0 && len(s.mains) == 0 && len(s.held) == 0
 }
 
 func seedRepoStore(seed repoSeed, loadErr bool) *MemRepoStore {
@@ -98,9 +98,6 @@ func seedRepoStore(seed repoSeed, loadErr bool) *MemRepoStore {
 		}
 		for _, ev := range seed.index {
 			st.ApplyPRIndex(ev)
-		}
-		for sha, gen := range seed.tombstones {
-			st.RecordTombstone(sha, gen)
 		}
 		st.FannedOutMainSHA = seed.fannedOut
 		store.SaveRepo(st)
@@ -120,10 +117,6 @@ func loadRepoForTest(t *testing.T, store *MemRepoStore) *RepoState {
 
 func mainAdvanced(pr int) sentPR {
 	return sentPR{handler: prwire.PRHandlerMainAdvanced, ev: PREvent{Event: "main_advanced", Repo: "azylman/aerial", PRNumber: pr}}
-}
-
-func rolloutStatus(pr int, branch string, gen uint64) sentPR {
-	return sentPR{handler: prwire.PRHandlerRolloutProgress, ev: PREvent{Event: "kustomization_status", Repo: "azylman/aerial", PRNumber: pr, Branch: branch, GateGeneration: gen, Kustomization: "eri"}}
 }
 
 func heldCheck(sha string) SHAEvent {
@@ -216,87 +209,6 @@ func TestRepoHandlers_HandleMainPush(t *testing.T) {
 	}
 }
 
-func TestRepoHandlers_HandleFanout(t *testing.T) {
-	t.Parallel()
-	openTwo := []PRIndexEvent{idxActive(101, "h1", "", 0), idxActive(102, "h2", "", 0)}
-	tests := []struct {
-		name        string
-		seed        repoSeed
-		loadErr     bool
-		failPR      int
-		ev          RepoEvent
-		wantErr     bool
-		wantInvalid bool
-		wantSent    []sentPR
-	}{
-		{name: "fans out latest main to open prs", seed: repoSeed{mains: []string{"mainsha1"}, index: openTwo}, ev: RepoEvent{Repo: "azylman/aerial"}, wantSent: []sentPR{mainAdvanced(101), mainAdvanced(102)}},
-		{name: "no main push sends nothing", seed: repoSeed{index: openTwo}, ev: RepoEvent{Repo: "azylman/aerial"}},
-		{name: "already fanned out main sha sends nothing", seed: repoSeed{mains: []string{"mainsha1"}, index: openTwo, fannedOut: "mainsha1"}, ev: RepoEvent{Repo: "azylman/aerial"}},
-		{name: "stale fanned out sha fans out the newer main", seed: repoSeed{mains: []string{"mainsha1", "mainsha2"}, index: openTwo, fannedOut: "mainsha1"}, ev: RepoEvent{Repo: "azylman/aerial"}, wantSent: []sentPR{mainAdvanced(101), mainAdvanced(102)}},
-		{name: "missing repo state sends nothing", ev: RepoEvent{Repo: "azylman/aerial"}},
-		{name: "failing pr never starves later prs", seed: repoSeed{mains: []string{"mainsha1"}, index: openTwo}, failPR: 101, ev: RepoEvent{Repo: "azylman/aerial"}, wantErr: true, wantSent: []sentPR{mainAdvanced(101), mainAdvanced(102)}},
-		{name: "load error surfaces", loadErr: true, ev: RepoEvent{Repo: "azylman/aerial"}, wantErr: true},
-		{name: "empty repo is invalid", ev: RepoEvent{}, wantErr: true, wantInvalid: true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			sender := &fakePRSender{failPR: tc.failPR}
-			err := testRepoHandlers(t, seedRepoStore(tc.seed, tc.loadErr), sender, nil).HandleFanout(context.Background(), tc.ev)
-			checkErr(t, err, tc.wantErr, tc.wantInvalid)
-			assertSent(t, sender.calls, tc.wantSent)
-		})
-	}
-}
-
-func TestRepoHandlers_HandleKustomizationStatus(t *testing.T) {
-	t.Parallel()
-	deployingTwo := []PRIndexEvent{
-		idxActive(101, "h1", "feat-a", 0), idxMerged(101, "h1", "m1"), idxDeploying(101, "m1", 2),
-		idxActive(102, "h2", "feat-b", 0), idxMerged(102, "h2", "m2"), idxDeploying(102, "m2", 1),
-		idxActive(103, "h3", "feat-c", 0), idxMerged(103, "h3", "m3"),
-	}
-	tests := []struct {
-		name           string
-		seed           repoSeed
-		loadErr        bool
-		failPR         int
-		ev             RepoEvent
-		wantErr        bool
-		wantInvalid    bool
-		wantSent       []sentPR
-		wantStored     bool
-		wantTombstones map[string]uint64
-	}{
-		{name: "records tombstone without deploying prs", ev: RepoEvent{Repo: "azylman/aerial", HeadSHA: "depsha1", Generation: 3}, wantStored: true, wantTombstones: map[string]uint64{"depsha1": 3}},
-		{name: "evicts older generations", seed: repoSeed{tombstones: map[string]uint64{"oldsha": 1, "peersha": 3}}, ev: RepoEvent{Repo: "azylman/aerial", HeadSHA: "depsha2", Generation: 3}, wantStored: true, wantTombstones: map[string]uint64{"peersha": 3, "depsha2": 3}},
-		{name: "forwards status to every deploying pr", seed: repoSeed{index: deployingTwo}, ev: RepoEvent{Repo: "azylman/aerial", Kustomization: " eri "}, wantSent: []sentPR{rolloutStatus(101, "feat-a", 2), rolloutStatus(102, "feat-b", 1)}, wantStored: true, wantTombstones: map[string]uint64{}},
-		{name: "status without sha persists nothing", ev: RepoEvent{Repo: "azylman/aerial", Generation: 3}},
-		{name: "zero sha persists nothing", ev: RepoEvent{Repo: "azylman/aerial", HeadSHA: "0000000", Generation: 3}},
-		{name: "failing pr never starves later prs", seed: repoSeed{index: deployingTwo}, failPR: 101, ev: RepoEvent{Repo: "azylman/aerial", Kustomization: "eri"}, wantErr: true, wantSent: []sentPR{rolloutStatus(101, "feat-a", 2), rolloutStatus(102, "feat-b", 1)}, wantStored: true, wantTombstones: map[string]uint64{}},
-		{name: "load error surfaces", loadErr: true, ev: RepoEvent{Repo: "azylman/aerial", HeadSHA: "depsha1"}, wantErr: true},
-		{name: "empty repo is invalid", ev: RepoEvent{HeadSHA: "depsha1", Generation: 3}, wantErr: true, wantInvalid: true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			store := seedRepoStore(tc.seed, tc.loadErr)
-			sender := &fakePRSender{failPR: tc.failPR}
-			err := testRepoHandlers(t, store, sender, nil).HandleKustomizationStatus(context.Background(), tc.ev)
-			checkErr(t, err, tc.wantErr, tc.wantInvalid)
-			assertSent(t, sender.calls, tc.wantSent)
-			if tc.loadErr {
-				return
-			}
-			st := loadRepoForTest(t, store)
-			require.Equal(t, tc.wantStored, st != nil, "stored")
-			if st != nil {
-				require.Equal(t, tc.wantTombstones, st.Tombstones, "tombstones")
-			}
-		})
-	}
-}
-
 func TestRepoHandlers_HandlePRIndex(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -373,13 +285,13 @@ func TestRepoHandlers_RouteBySHA(t *testing.T) {
 		{name: "check run hit forwards with pr branch and head", seed: repoSeed{index: indexed}, kind: SHAKindCheckRun, ev: SHAEvent{Repo: "azylman/aerial", SHA: "ABC123", Handler: prwire.PRHandlerCheckFailed, Event: PREvent{Event: "check_failed", CheckName: "ci"}}, wantForwarded: true, wantPR: 101, wantSent: []sentPR{{handler: prwire.PRHandlerCheckFailed, ev: PREvent{Event: "check_failed", Repo: "azylman/aerial", PRNumber: 101, Branch: "feat-a", HeadSHA: "abc123", CheckName: "ci"}}}},
 		{name: "workflow run hit keeps event branch and head", seed: repoSeed{index: indexed}, kind: SHAKindWorkflowRun, ev: SHAEvent{Repo: "azylman/aerial", SHA: "abc123", Handler: prwire.PRHandlerCheckPassed, Event: PREvent{Event: "check_passed", Branch: "own", HeadSHA: "abc123"}}, wantForwarded: true, wantPR: 101, wantSent: []sentPR{{handler: prwire.PRHandlerCheckPassed, ev: PREvent{Event: "check_passed", Repo: "azylman/aerial", PRNumber: 101, Branch: "own", HeadSHA: "abc123"}}}},
 		{name: "push hit fills merge sha", seed: repoSeed{index: []PRIndexEvent{idxActive(101, "h1", "feat-a", 0), idxMerged(101, "h1", "m1")}}, kind: SHAKindPush, ev: SHAEvent{Repo: "azylman/aerial", SHA: "m1", Handler: prwire.PRHandlerMerged, Event: PREvent{Event: "merged"}}, wantForwarded: true, wantPR: 101, wantSent: []sentPR{{handler: prwire.PRHandlerMerged, ev: PREvent{Event: "merged", Repo: "azylman/aerial", PRNumber: 101, Branch: "feat-a", MergeSHA: "m1"}}}},
-		{name: "miss holds and schedules expiry", kind: SHAKindImageReady, ev: SHAEvent{Repo: "azylman/aerial", SHA: "m2", Handler: prwire.PRHandlerRolloutProgress}, wantHeldID: 1, wantSelf: []selfCall{{kind: "expiry", repo: "azylman/aerial", id: 1, delay: 30 * time.Minute}}, wantHeld: []string{"m2"}},
+		{name: "miss holds and schedules expiry", kind: SHAKindPush, ev: SHAEvent{Repo: "azylman/aerial", SHA: "m2", Handler: prwire.PRHandlerRolloutProgress}, wantHeldID: 1, wantSelf: []selfCall{{kind: "expiry", repo: "azylman/aerial", id: 1, delay: 30 * time.Minute}}, wantHeld: []string{"m2"}},
 		{name: "miss at capacity evicts oldest held", seed: repoSeed{held: heldFill(64)}, kind: SHAKindPush, ev: SHAEvent{Repo: "azylman/aerial", SHA: "m2", Handler: prwire.PRHandlerMerged}, wantHeldID: 65, wantEvictedIDs: []uint64{1}, wantSelf: []selfCall{{kind: "expiry", repo: "azylman/aerial", id: 65, delay: 30 * time.Minute}}, wantHeld: append(numberedSHAs(64)[1:], "m2")},
 		{name: "expiry schedule failure persists nothing", failSched: true, kind: SHAKindCheckRun, ev: heldCheck("m2"), wantErr: true, wantSelf: []selfCall{{kind: "expiry", repo: "azylman/aerial", id: 1, delay: 30 * time.Minute}}},
 		{name: "forward failure surfaces", seed: repoSeed{index: indexed}, failPR: 101, kind: SHAKindCheckRun, ev: heldCheck("abc123"), wantErr: true, wantSent: []sentPR{{handler: prwire.PRHandlerCheckFailed, ev: PREvent{Event: "check_failed", Repo: "azylman/aerial", PRNumber: 101, Branch: "feat-a", HeadSHA: "abc123", CheckName: "ci"}}}},
 		{name: "load error surfaces", loadErr: true, kind: SHAKindCheckRun, ev: heldCheck("abc123"), wantErr: true},
 		{name: "verdict handler is not routable", kind: SHAKindCheckRun, ev: SHAEvent{Repo: "azylman/aerial", SHA: "abc123", Handler: prwire.PRHandlerCIRecovered}, wantErr: true, wantInvalid: true},
-		{name: "handler outside the kind allowlist is invalid", kind: SHAKindImageReady, ev: SHAEvent{Repo: "azylman/aerial", SHA: "abc123", Handler: prwire.PRHandlerCheckFailed}, wantErr: true, wantInvalid: true},
+		{name: "handler outside the kind allowlist is invalid", kind: SHAKindPush, ev: SHAEvent{Repo: "azylman/aerial", SHA: "abc123", Handler: prwire.PRHandlerCheckFailed}, wantErr: true, wantInvalid: true},
 		{name: "zero sha is invalid", kind: SHAKindCheckRun, ev: heldCheck("0000000"), wantErr: true, wantInvalid: true},
 		{name: "empty repo is invalid", kind: SHAKindCheckRun, ev: SHAEvent{SHA: "abc123", Handler: prwire.PRHandlerCheckFailed}, wantErr: true, wantInvalid: true},
 	}

@@ -1,8 +1,7 @@
 package prstate
 
-// Eri-bound effects executed by PRObject: the owning agent's prompt turn,
-// headless background dispatch, and plain direct message (synapse's
-// DispatchPrompt, DispatchBackground, and DispatchDirectMessage).
+// Eri-bound effects executed by PRObject: the plain direct message
+// (synapse's DispatchDirectMessage).
 //
 // Synapse renders each effect from stateless inputs and attaches it to the
 // PREvent it already routes (PREvent.EriEffects). PRObject applies the state
@@ -14,11 +13,9 @@ package prstate
 // delayed RetryEriEffect self-send instead of failing the invocation, so an
 // eri outage never blocks later transitions for the PR.
 //
-// Idempotency: prompts and background dispatches carry a deterministic
-// Idempotency-Key / dispatch ID derived from the EffectKey, so Restate
-// ingress deduplicates a resend. Discord direct messages accept no external
-// key: the journaled Run never re-sends after a recorded success, and only a
-// crash between the Discord send and the journal ack can duplicate one DM
+// Idempotency: Discord direct messages accept no external key: the
+// journaled Run never re-sends after a recorded success, and only a crash
+// between the Discord send and the journal ack can duplicate one DM
 // (accepted at-least-once tolerance).
 
 import (
@@ -34,7 +31,6 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	"github.com/samber/oops"
 
-	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/prwire"
 )
 
@@ -49,9 +45,6 @@ const (
 	maxEriEffectRetries        = 6
 	DefaultEriEffectRetryDelay = 2 * time.Minute
 )
-
-// eriEffectSource is the dispatch source eri records for prstate effects.
-const eriEffectSource = "prstate"
 
 // metricLabelResult is the outcome label on prstate counters.
 const metricLabelResult = "result"
@@ -94,24 +87,17 @@ type PlannedEriEffect struct {
 
 // isEriEffectKind reports whether kind is an eri-bound effect kind.
 func isEriEffectKind(kind string) bool {
-	switch kind {
-	case prwire.EffectEriPrompt, prwire.EffectEriBackground, prwire.EffectEriDirectMessage:
-		return true
-	default:
-		return false
-	}
+	return kind == prwire.EffectEriDirectMessage
 }
 
 // normalizeEriEffect trims eff, fills an empty channel from the PR target,
-// and rejects unknown kinds, empty content, and prompts or direct messages
-// with no channel to land in. Background dispatches may run headless.
+// and rejects unknown kinds, empty content, and direct messages with no
+// channel to land in.
 func normalizeEriEffect(st *PRState, eff EriEffect) (EriEffect, bool) {
 	out := EriEffect{
-		Kind:         strings.TrimSpace(eff.Kind),
-		ChannelID:    strings.TrimSpace(eff.ChannelID),
-		Content:      strings.TrimSpace(eff.Content),
-		Effort:       strings.TrimSpace(eff.Effort),
-		SkipIfActive: eff.SkipIfActive,
+		Kind:      strings.TrimSpace(eff.Kind),
+		ChannelID: strings.TrimSpace(eff.ChannelID),
+		Content:   strings.TrimSpace(eff.Content),
 	}
 	if !isEriEffectKind(out.Kind) || out.Content == "" {
 		return EriEffect{}, false
@@ -119,7 +105,7 @@ func normalizeEriEffect(st *PRState, eff EriEffect) (EriEffect, bool) {
 	if out.ChannelID == "" && st != nil {
 		out.ChannelID = strings.TrimSpace(st.TargetID)
 	}
-	if out.ChannelID == "" && out.Kind != prwire.EffectEriBackground {
+	if out.ChannelID == "" {
 		return EriEffect{}, false
 	}
 	return out, true
@@ -155,8 +141,8 @@ func PlanEriEffects(st *PRState, ev PREvent) []PlannedEriEffect {
 	return out
 }
 
-// EffectIdempotencyKey is the deterministic Restate Idempotency-Key and
-// dispatch ID for one effect: a bounded hash of the generation-scoped key.
+// EffectIdempotencyKey is the deterministic idempotency key for one
+// effect: a bounded hash of the generation-scoped key.
 func EffectIdempotencyKey(key EffectKey) string {
 	sum := sha256.Sum256([]byte(key.String()))
 	return "prstate-" + hex.EncodeToString(sum[:16])
@@ -249,12 +235,8 @@ func (s *PRObjectService) RetryEriEffect(ctx restate.ObjectContext, req EriEffec
 }
 
 // EriSessionClient is the Restate session surface SessionEriEffector drives:
-// agent-scoped ThreadSession prompts, DispatchSession background turns, and
-// the agent-routed Discord direct message. None of them fall back to eri
-// HTTP.
+// the agent-routed Discord direct message. It never falls back to eri HTTP.
 type EriSessionClient interface {
-	PromptAgent(ctx context.Context, agent, threadID, prompt, idempotencyKey string) error
-	DispatchRestate(ctx context.Context, req eriwire.BrainDispatchRequest) error
 	MessageAgent(ctx context.Context, agent, channelID, content string) error
 }
 
@@ -268,30 +250,12 @@ func NewSessionEriEffector(client EriSessionClient) *SessionEriEffector {
 	return &SessionEriEffector{client: client}
 }
 
-// DeliverEri routes one effect to agent's session path. A skip-if-active
-// background dispatch that finds the session busy counts as delivered,
-// matching eri's own skip semantics.
-func (e *SessionEriEffector) DeliverEri(ctx context.Context, agent string, key EffectKey, eff EriEffect) error {
+// DeliverEri routes one effect to agent's session path.
+func (e *SessionEriEffector) DeliverEri(ctx context.Context, agent string, _ EffectKey, eff EriEffect) error {
 	if e == nil || e.client == nil {
 		return errEriEffectorUnconfigured
 	}
 	switch eff.Kind {
-	case prwire.EffectEriPrompt:
-		return e.client.PromptAgent(ctx, agent, eff.ChannelID, eff.Content, EffectIdempotencyKey(key))
-	case prwire.EffectEriBackground:
-		err := e.client.DispatchRestate(ctx, eriwire.BrainDispatchRequest{
-			ID:           EffectIdempotencyKey(key),
-			Agent:        agent,
-			Source:       eriEffectSource,
-			TargetID:     eff.ChannelID,
-			Prompt:       eff.Content,
-			Effort:       eff.Effort,
-			SkipIfActive: eff.SkipIfActive,
-		})
-		if errors.Is(err, eriwire.ErrDispatchActive) {
-			return nil
-		}
-		return err
 	case prwire.EffectEriDirectMessage:
 		return e.client.MessageAgent(ctx, agent, eff.ChannelID, eff.Content)
 	default:
