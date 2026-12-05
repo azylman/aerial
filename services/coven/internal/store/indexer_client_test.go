@@ -87,7 +87,7 @@ func TestIndexerClient_GetTrajectoryContext(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			client := NewIndexerClient(srv.URL, "canary", srv.Client())
+			client := NewIndexerClient(srv.URL, "canary", "", srv.Client())
 			got, err := client.GetTrajectoryContext(context.Background(), tc.agent, tc.threadID)
 			if tc.wantErr {
 				require.Error(t, err, "GetTrajectoryContext()")
@@ -137,7 +137,7 @@ func TestIndexerClient_SetMaxSteps(t *testing.T) {
 				_, _ = w.Write([]byte(`{"retrieved_facts":[],"tool_calls":[]}`))
 			}))
 			defer srv.Close()
-			client := NewIndexerClient(srv.URL, "aerial", srv.Client())
+			client := NewIndexerClient(srv.URL, "aerial", "", srv.Client())
 			client.SetMaxSteps(tc.set)
 			_, err := client.GetTrajectoryContext(context.Background(), "aerial", "th-1")
 			require.NoError(t, err, "GetTrajectoryContext()")
@@ -149,7 +149,7 @@ func TestIndexerClient_SetMaxSteps(t *testing.T) {
 }
 
 func TestNewIndexerClient_EmptyBaseURL(t *testing.T) {
-	client := NewIndexerClient("  ", "aerial", nil)
+	client := NewIndexerClient("  ", "aerial", "", nil)
 	_, err := client.GetTrajectoryContext(context.Background(), "aerial", "th-1")
 	assert.Error(t, err, "GetTrajectoryContext() with empty base URL")
 }

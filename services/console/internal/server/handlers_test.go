@@ -34,7 +34,9 @@ type consoleRouteCase struct {
 func runConsoleRouteCase(t *testing.T, tc consoleRouteCase) {
 	t.Helper()
 	rr := httptest.NewRecorder()
-	SetupConsoleMux(tc.cfg, nil).ServeHTTP(rr, httptest.NewRequest(tc.method, tc.target, http.NoBody))
+	cfg := tc.cfg
+	cfg.TokenPath = testSATokenPath
+	SetupConsoleMux(cfg, nil).ServeHTTP(rr, httptest.NewRequest(tc.method, tc.target, http.NoBody))
 	body := strings.TrimSpace(rr.Body.String())
 	require.Equal(t, tc.wantStatus, rr.Code, "status (body: %s)", body)
 	if tc.wantBody != "" {
@@ -390,7 +392,7 @@ func TestDocketHandlers(t *testing.T) {
 
 func runDocketHandlerCase(t *testing.T, tc docketHandlerTestCase) {
 	t.Helper()
-	h := SetupConsoleMux(ConsoleConfig{DocketURL: tc.docketURL}, nil)
+	h := SetupConsoleMux(ConsoleConfig{DocketURL: tc.docketURL, TokenPath: testSATokenPath}, nil)
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, httptest.NewRequest(tc.method, tc.target, http.NoBody))
 	require.Equal(t, tc.wantStatus, rr.Code, "status (body: %s)", rr.Body.String())
@@ -428,7 +430,7 @@ func TestVanadisHTTPClientAuthorization(t *testing.T) {
 			if tc.writeFile {
 				require.NoError(t, os.WriteFile(tokenPath, []byte(tc.token), 0o600))
 			}
-			client := newVanadisHTTPClient(k8sauth.NewTokenSource(tokenPath, time.Now))
+			client := newVanadisHTTPClient(vanadisBaseTransport, k8sauth.NewTokenSource(tokenPath, time.Now))
 			defer client.CloseIdleConnections()
 
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, echo.URL, http.NoBody)

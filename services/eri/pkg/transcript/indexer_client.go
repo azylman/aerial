@@ -28,13 +28,14 @@ type IndexerClient struct {
 }
 
 // NewIndexerClient returns an IndexerClient for baseURL. A nil httpClient gets
-// a default client with a short timeout; constructor injection keeps tests
-// hermetic.
-func NewIndexerClient(baseURL string, httpClient *http.Client) *IndexerClient {
+// a default client with a short timeout that sends the ServiceAccount token
+// read from tokenPath (empty means k8sauth.DefaultTokenPath); constructor
+// injection keeps tests hermetic.
+func NewIndexerClient(baseURL, tokenPath string, httpClient *http.Client) *IndexerClient {
 	if httpClient == nil {
 		httpClient = &http.Client{
 			Timeout:   5 * time.Second,
-			Transport: k8sauth.NewServiceAccountTransport(http.DefaultTransport, ""),
+			Transport: k8sauth.NewServiceAccountTransport(http.DefaultTransport, tokenPath),
 		}
 	}
 	return &IndexerClient{baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"), httpClient: httpClient}

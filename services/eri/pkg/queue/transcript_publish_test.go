@@ -78,7 +78,7 @@ func newTranscriptFixture(t *testing.T, delay time.Duration, watermark int) *tra
 	if watermark >= 0 {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintf(w, `{"last_indexed_step":%d}`, watermark) }))
 		t.Cleanup(srv.Close)
-		f.pool.TranscriptIndexerClient = transcript.NewIndexerClient(srv.URL, srv.Client())
+		f.pool.TranscriptIndexerClient = transcript.NewIndexerClient(srv.URL, "", srv.Client())
 	}
 	return f
 }

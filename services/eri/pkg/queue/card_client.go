@@ -94,17 +94,22 @@ func (c *HTTPCardClient) PatchCardStep(ctx context.Context, cardKey, stepKey str
 	return c.doJSON(ctx, http.MethodPatch, targetURL, req)
 }
 
+// SATokenPath returns the ServiceAccount token file the pool's outbound clients send; empty
+// (including on a nil pool) means k8sauth.DefaultTokenPath.
+func (p *WorkerPool) SATokenPath() string {
+	if p == nil {
+		return ""
+	}
+	return p.cfg.SATokenPath
+}
+
 func (p *WorkerPool) eriHTTPClient() *http.Client {
 	if p != nil && p.cfg.EriHTTPClient != nil {
 		return p.cfg.EriHTTPClient
 	}
-	tokenPath := ""
-	if p != nil {
-		tokenPath = p.cfg.SATokenPath
-	}
 	return &http.Client{
 		Timeout:   10 * time.Second,
-		Transport: k8sauth.NewServiceAccountTransport(nil, tokenPath),
+		Transport: k8sauth.NewServiceAccountTransport(nil, p.SATokenPath()),
 	}
 }
 
