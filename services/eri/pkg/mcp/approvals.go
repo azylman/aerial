@@ -312,6 +312,7 @@ func approvalsToolDefinitions() []approvalToolDef {
 		schemaTypeString  = "string"
 		schemaTypeArray   = "array"
 		schemaTypeInteger = "integer"
+		schemaTypeBoolean = "boolean"
 		fieldTitle        = "title"
 		fieldChannelID    = "channel_id"
 		fieldApprovalID   = "approval_id"
@@ -337,10 +338,11 @@ func approvalsToolDefinitions() []approvalToolDef {
 							schemaKeyType: schemaTypeObject,
 							schemaKeyReq:  []string{"id", "label"},
 							schemaKeyProps: map[string]any{
-								"id":      map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Option ID matching ^[a-z0-9][a-z0-9_-]{0,23}$."},
-								"label":   map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Button label (1-80 chars)."},
-								"style":   map[string]any{schemaKeyType: schemaTypeString, "enum": []string{"primary", "secondary", "success", "danger"}},
-								"summary": map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Optional description of what this choice does."},
+								"id":          map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Option ID matching ^[a-z0-9][a-z0-9_-]{0,23}$."},
+								"label":       map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Button label (1-80 chars)."},
+								"style":       map[string]any{schemaKeyType: schemaTypeString, "enum": []string{"primary", "secondary", "success", "danger"}},
+								"summary":     map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Optional description of what this choice does."},
+								"post_output": map[string]any{schemaKeyType: schemaTypeBoolean, schemaKeyDesc: "Optional. When true, posts non-empty tool output as a separate Discord message on success. Omit or set false for pure side-effect actions."},
 								"actions": map[string]any{
 									schemaKeyType: schemaTypeArray,
 									schemaKeyDesc: "Zero or more MCP tool calls to execute deterministically when chosen.",

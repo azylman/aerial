@@ -7,6 +7,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
 )
 
@@ -27,9 +28,15 @@ const (
 // RenderCard renders an Approval into a Discord Components V2 MessageSend payload with
 // redacted fields, status accent color, optional expiry timestamp, and up to 2 ActionRows.
 func RenderCard(a Approval) *discordgo.MessageSend {
+	return RenderCardWithEmojis(a, nil)
+}
+
+// RenderCardWithEmojis renders an Approval into a Discord Components V2 MessageSend payload
+// using resolved checklist Application Emojis (falling back to Unicode glyphs when emojis is nil).
+func RenderCardWithEmojis(a Approval, emojis *progresscard.EmojiSet) *discordgo.MessageSend {
 	return &discordgo.MessageSend{
 		Flags:           discordgo.MessageFlagsIsComponentsV2,
-		Components:      []discordgo.MessageComponent{buildContainer(a)},
+		Components:      []discordgo.MessageComponent{buildContainer(a, emojis)},
 		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
 	}
 }
@@ -38,7 +45,13 @@ func RenderCard(a Approval) *discordgo.MessageSend {
 // Setting Embeds to a pointer to a nil slice marshals "embeds":null so Discord clears legacy embeds when
 // converting pre-migration approval cards to Components V2.
 func RenderCardEdit(a Approval) *discordgo.MessageEdit {
-	send := RenderCard(a)
+	return RenderCardEditWithEmojis(a, nil)
+}
+
+// RenderCardEditWithEmojis renders an Approval into a Discord Components V2 MessageEdit payload
+// using resolved checklist Application Emojis (falling back to Unicode glyphs when emojis is nil).
+func RenderCardEditWithEmojis(a Approval, emojis *progresscard.EmojiSet) *discordgo.MessageEdit {
+	send := RenderCardWithEmojis(a, emojis)
 	var clearEmbeds []*discordgo.MessageEmbed
 	components := send.Components
 	return &discordgo.MessageEdit{
@@ -51,7 +64,7 @@ func RenderCardEdit(a Approval) *discordgo.MessageEdit {
 	}
 }
 
-func buildContainer(a Approval) *discordgo.Container {
+func buildContainer(a Approval, emojis *progresscard.EmojiSet) *discordgo.Container {
 	title := truncate(strings.TrimSpace(delivery.RedactOutbound(a.Title)), maxCardTitleLen)
 	if title == "" {
 		title = "Action Approval"
@@ -87,17 +100,13 @@ func buildContainer(a Approval) *discordgo.Container {
 	if len(a.Results) > 0 {
 		lines := make([]string, 0, len(a.Results))
 		for _, res := range a.Results {
-			icon := "✅"
-			detail := strings.TrimSpace(delivery.RedactOutbound(res.Output))
-			if !res.OK {
-				icon = "❌"
-				if errText := strings.TrimSpace(delivery.RedactOutbound(res.Error)); errText != "" {
-					detail = errText
-				}
+			if res.OK {
+				lines = append(lines, fmt.Sprintf("%s `%s/%s`", emojis.Glyph(progresscard.BadgeDone), res.Server, res.Tool))
+				continue
 			}
-			line := fmt.Sprintf("%s `%s/%s`", icon, res.Server, res.Tool)
-			if detail != "" {
-				line += ": " + truncate(detail, maxStepOutputLen)
+			line := fmt.Sprintf("%s `%s/%s`", emojis.Glyph(progresscard.BadgeFailed), res.Server, res.Tool)
+			if errText := strings.TrimSpace(delivery.RedactOutbound(res.Error)); errText != "" {
+				line += ": " + truncate(errText, maxStepOutputLen)
 			}
 			lines = append(lines, line)
 		}

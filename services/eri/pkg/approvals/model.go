@@ -60,11 +60,12 @@ type ApprovalAction struct {
 
 // ApprovalOption describes a single clickable choice on an approval card.
 type ApprovalOption struct {
-	ID      string           `json:"id"`
-	Label   string           `json:"label"`
-	Style   string           `json:"style,omitempty"`
-	Summary string           `json:"summary,omitempty"`
-	Actions []ApprovalAction `json:"actions,omitempty"`
+	ID         string           `json:"id"`
+	Label      string           `json:"label"`
+	Style      string           `json:"style,omitempty"`
+	Summary    string           `json:"summary,omitempty"`
+	Actions    []ApprovalAction `json:"actions,omitempty"`
+	PostOutput bool             `json:"post_output,omitempty"`
 }
 
 // ActionResult captures the outcome of executing one ApprovalAction.

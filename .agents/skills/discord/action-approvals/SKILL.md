@@ -35,6 +35,7 @@ Stage side-effecting MCP calls as one-click Discord approval cards so an admin c
   - `label`: short button label (1–80 chars).
   - `style`: `success` (green) for safe/affirmative confirm, `primary` (blurple) for standard or alternative choices, `danger` (red) for destructive/irreversible actions, `secondary` (gray, default) for dismiss/ignore (`actions: []`).
   - `summary`: concise description of what selecting that option will do.
+  - `post_output`: optional boolean (defaults to `false`). Set `true` only when the user expects command or query output back as a separate Discord message upon success; omit or leave `false` for pure side-effect actions so the approval card stays clean and status-only.
 - **`ttl_seconds`**: optional expiration in seconds (`0` = no expiry, max `604800` / 7 days). Set a bounded TTL (for example `3600`–`86400`) on time-sensitive actions so stale cards auto-disable.
 - **No raw secrets**: Never put API keys, tokens, or credentials in `title`, `summary`, or `options`; outbound card text is redacted and cluster auth is injected host-side at execution time.
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"net"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -27,18 +29,22 @@ import (
 
 	"github.com/azylman/aerial/pkg/k8sauth"
 	mcpclient "github.com/azylman/aerial/pkg/mcpkit/client"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
 	"github.com/azylman/aerial/services/eri/pkg/env"
 )
 
 const (
-	defaultHTTPTimeout   = 2 * time.Minute
-	defaultTokenCacheTTL = 60 * time.Second
-	defaultRetryAfter    = time.Second
-	minRetryAfter        = 100 * time.Millisecond
-	maxRetryAfter        = 5 * time.Minute
-	maxErrorBodyBytes    = 2048
+	defaultHTTPTimeout     = 2 * time.Minute
+	defaultTokenCacheTTL   = 60 * time.Second
+	defaultRetryAfter      = time.Second
+	minRetryAfter          = 100 * time.Millisecond
+	maxRetryAfter          = 5 * time.Minute
+	maxErrorBodyBytes      = 2048
+	maxDiscordMessageRunes = 2000
+	maxOutputChunks        = 5
+	outputTruncatedSuffix  = "\n… (output truncated)"
 )
 
 // RateLimitError is returned by the approval HTTP RoundTripper when an upstream
@@ -77,6 +83,8 @@ type ExecutorConfig struct {
 	ServerResolver   func() map[string]env.ResolvedMCPServer
 	DiscordSession   func() *discordgo.Session
 	CardPoster       CardPoster
+	EmojiCache       *progresscard.EmojiCache
+	OutputPoster     func(ctx context.Context, channelID, content, nonce string) error
 	HTTPClient       *http.Client
 	TokenPath        string
 	AllowedAuthHosts []string
@@ -93,6 +101,8 @@ type ApprovalExecutor struct {
 	serverResolver   func() map[string]env.ResolvedMCPServer
 	discordSession   func() *discordgo.Session
 	cardPoster       CardPoster
+	emojiCache       *progresscard.EmojiCache
+	outputPoster     func(ctx context.Context, channelID, content, nonce string) error
 	baseHTTPClient   *http.Client
 	tokenPath        string
 	allowedAuthHosts []string
@@ -118,6 +128,10 @@ func NewApprovalExecutor(cfg ExecutorConfig) *ApprovalExecutor {
 	if baseHTTP == nil {
 		baseHTTP = &http.Client{Timeout: defaultHTTPTimeout}
 	}
+	emojiCache := cfg.EmojiCache
+	if emojiCache == nil {
+		emojiCache = progresscard.NewEmojiCache()
+	}
 	return &ApprovalExecutor{
 		agentName:        norm,
 		serviceName:      ApprovalExecutorName(norm),
@@ -126,6 +140,8 @@ func NewApprovalExecutor(cfg ExecutorConfig) *ApprovalExecutor {
 		serverResolver:   cfg.ServerResolver,
 		discordSession:   cfg.DiscordSession,
 		cardPoster:       cfg.CardPoster,
+		emojiCache:       emojiCache,
+		outputPoster:     cfg.OutputPoster,
 		baseHTTPClient:   baseHTTP,
 		tokenPath:        tokenPath,
 		allowedAuthHosts: cfg.AllowedAuthHosts,
@@ -445,7 +461,7 @@ func (e *ApprovalExecutor) executeStep(ctx context.Context, act ApprovalAction) 
 
 	return execStepResult{
 		OK:         true,
-		Output:     out,
+		Output:     delivery.RedactOutbound(out),
 		DurationMS: durMS,
 	}, nil
 }
@@ -474,8 +490,10 @@ func (e *ApprovalExecutor) Execute(ctx restate.Context, req ExecuteRequest) (res
 				ExecuteRequest{
 					ApprovalID:     req.ApprovalID,
 					Agent:          req.Agent,
+					ChannelID:      req.ChannelID,
 					Generation:     req.Generation,
 					Actions:        req.Actions,
+					PostOutput:     req.PostOutput,
 					StartIndex:     i,
 					PriorResults:   results,
 					AttemptOrdinal: req.AttemptOrdinal + 1,
@@ -507,7 +525,7 @@ func (e *ApprovalExecutor) Execute(ctx restate.Context, req ExecuteRequest) (res
 			Server:     act.Server,
 			Tool:       act.Tool,
 			OK:         true,
-			Output:     delivery.RedactOutbound(stepRes.Output),
+			Output:     stepRes.Output,
 			DurationMS: stepRes.DurationMS,
 		})
 	}
@@ -517,6 +535,96 @@ func (e *ApprovalExecutor) Execute(ctx restate.Context, req ExecuteRequest) (res
 		Status:     StatusCompleted,
 		Results:    results,
 	})
+
+	if req.PostOutput && req.ChannelID != "" {
+		if content := assembleOutputMessage(results); content != "" {
+			chunks := splitOutputChunks(content, maxDiscordMessageRunes, maxOutputChunks)
+			if _, err := e.postOutputChunks(ctx, PostOutputRequest{
+				ApprovalID: req.ApprovalID,
+				ChannelID:  req.ChannelID,
+				Generation: req.Generation,
+				Chunks:     chunks,
+			}); err != nil {
+				return restate.Void{}, err
+			}
+		}
+	}
+
+	return restate.Void{}, nil
+}
+
+// PostOutputRequest is sent on delayed 429 continuations to deliver remaining opt-in output chunks
+// without re-executing completed MCP actions or already-delivered chunks.
+type PostOutputRequest struct {
+	ApprovalID     string   `json:"approval_id"`
+	ChannelID      string   `json:"channel_id"`
+	Generation     int      `json:"generation"`
+	Chunks         []string `json:"chunks"`
+	StartIndex     int      `json:"start_index,omitempty"`
+	AttemptOrdinal int      `json:"attempt_ordinal,omitempty"`
+}
+
+type outputPostResult struct {
+	RateLimited  bool  `json:"rate_limited,omitempty"`
+	RetryAfterMS int64 `json:"retry_after_ms,omitempty"`
+	Terminal     bool  `json:"terminal,omitempty"`
+}
+
+// PostOutput resumes opt-in Discord output delivery from req.StartIndex after a rate-limit delay.
+func (e *ApprovalExecutor) PostOutput(ctx restate.Context, req PostOutputRequest) (restate.Void, error) {
+	return e.postOutputChunks(ctx, req)
+}
+
+func (e *ApprovalExecutor) postOutputChunks(ctx restate.Context, req PostOutputRequest) (restate.Void, error) {
+	for i := req.StartIndex; i < len(req.Chunks); i++ {
+		chunk := req.Chunks[i]
+		nonce := OutputNonce(req.ApprovalID, req.Generation, i)
+		stepName := fmt.Sprintf("discord-post-output-%d", i)
+
+		res, err := restate.Run(ctx, func(runCtx restate.RunContext) (outputPostResult, error) {
+			postErr := e.postOutput(runCtx, req.ChannelID, chunk, nonce)
+			if postErr == nil {
+				return outputPostResult{}, nil
+			}
+			if rl, ok := errors.AsType[*RateLimitError](postErr); ok {
+				return outputPostResult{
+					RateLimited:  true,
+					RetryAfterMS: rl.RetryAfter.Milliseconds(),
+				}, nil
+			}
+			if statusErr, ok := errors.AsType[*UpstreamStatusError](postErr); ok && statusErr.StatusCode >= 400 && statusErr.StatusCode < 500 {
+				slog.Warn("approvals: terminal discord error posting action output",
+					"approval_id", req.ApprovalID,
+					"channel_id", req.ChannelID,
+					"status_code", statusErr.StatusCode,
+					"error", postErr,
+				)
+				return outputPostResult{Terminal: true}, nil
+			}
+			return outputPostResult{}, postErr
+		}, restate.WithName(stepName))
+		if err != nil {
+			return restate.Void{}, err
+		}
+		if res.Terminal {
+			return restate.Void{}, nil
+		}
+		if res.RateLimited {
+			delay := clampRetryAfter(time.Duration(res.RetryAfterMS) * time.Millisecond)
+			restate.ServiceSend(ctx, e.serviceName, "PostOutput").Send(
+				PostOutputRequest{
+					ApprovalID:     req.ApprovalID,
+					ChannelID:      req.ChannelID,
+					Generation:     req.Generation,
+					Chunks:         req.Chunks,
+					StartIndex:     i,
+					AttemptOrdinal: req.AttemptOrdinal + 1,
+				},
+				restate.WithDelay(delay),
+			)
+			return restate.Void{}, nil
+		}
+	}
 	return restate.Void{}, nil
 }
 
@@ -666,8 +774,107 @@ type discordCardPostPayload struct {
 	EnforceNonce    bool                              `json:"enforce_nonce"`
 }
 
+type discordOutputPostPayload struct {
+	Content         string                            `json:"content"`
+	Flags           discordgo.MessageFlags            `json:"flags,omitempty"`
+	AllowedMentions *discordgo.MessageAllowedMentions `json:"allowed_mentions,omitempty"`
+	Nonce           string                            `json:"nonce"`
+	EnforceNonce    bool                              `json:"enforce_nonce"`
+}
+
+// OutputNonce returns a deterministic 24-char lowercase hex nonce for an opt-in output message chunk.
+func OutputNonce(approvalID string, generation, chunkIndex int) string {
+	return CardNonce(fmt.Sprintf("%s:out:%d:%d", approvalID, generation, chunkIndex))
+}
+
+func assembleOutputMessage(results []ActionResult) string {
+	var parts []string
+	for _, r := range results {
+		if out := strings.TrimSpace(r.Output); out != "" {
+			parts = append(parts, out)
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+func splitOutputChunks(content string, maxRunes, maxChunks int) []string {
+	if maxRunes <= 0 || utf8.RuneCountInString(content) <= maxRunes {
+		return []string{content}
+	}
+	runes := []rune(content)
+	var chunks []string
+	truncated := false
+	for len(runes) > 0 {
+		if maxChunks > 0 && len(chunks) >= maxChunks {
+			truncated = true
+			break
+		}
+		if len(runes) <= maxRunes {
+			chunks = append(chunks, string(runes))
+			break
+		}
+		cut := maxRunes
+		for i := maxRunes - 1; i > maxRunes/2; i-- {
+			if runes[i] == '\n' {
+				cut = i + 1
+				break
+			}
+		}
+		chunk := strings.TrimRight(string(runes[:cut]), "\n")
+		if chunk != "" {
+			chunks = append(chunks, chunk)
+		}
+		runes = runes[cut:]
+	}
+	if truncated && len(chunks) > 0 {
+		suffixRunes := utf8.RuneCountInString(outputTruncatedSuffix)
+		last := []rune(chunks[len(chunks)-1])
+		if budget := maxRunes - suffixRunes; budget > 0 && len(last) > budget {
+			last = last[:budget]
+		}
+		chunks[len(chunks)-1] = strings.TrimRight(string(last), "\n") + outputTruncatedSuffix
+	}
+	return chunks
+}
+
+func (e *ApprovalExecutor) postOutput(ctx context.Context, channelID, content, nonce string) error {
+	if e.outputPoster != nil {
+		return e.outputPoster(ctx, channelID, content, nonce)
+	}
+	s := e.getDiscordSession()
+	if s == nil {
+		return oops.In(errDomain).New("discord session not initialized")
+	}
+	return e.postOutputDiscordHTTP(ctx, s, channelID, content, nonce)
+}
+
+func (e *ApprovalExecutor) postOutputDiscordHTTP(ctx context.Context, s *discordgo.Session, channelID, content, nonce string) error {
+	payload := discordOutputPostPayload{
+		Content:         content,
+		Flags:           discordgo.MessageFlagsSuppressEmbeds,
+		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
+		Nonce:           nonce,
+		EnforceNonce:    true,
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	endpoint := discordgo.EndpointChannelMessages(channelID)
+	_, err = e.doDiscordRequest(ctx, s, http.MethodPost, endpoint, body)
+	return err
+}
+
+func (e *ApprovalExecutor) resolveEmojis(ctx context.Context, s *discordgo.Session) *progresscard.EmojiSet {
+	if e.emojiCache == nil || s == nil || s.Ratelimiter == nil {
+		return nil
+	}
+	return e.emojiCache.Resolve(ctx, e.agentName, s)
+}
+
 func (e *ApprovalExecutor) postCardDiscordHTTP(ctx context.Context, s *discordgo.Session, a Approval) (string, error) {
-	card := RenderCard(a)
+	emojis := e.resolveEmojis(ctx, s)
+	card := RenderCardWithEmojis(a, emojis)
 	payload := discordCardPostPayload{
 		Components:      card.Components,
 		Flags:           card.Flags,
@@ -694,7 +901,8 @@ func (e *ApprovalExecutor) postCardDiscordHTTP(ctx context.Context, s *discordgo
 }
 
 func (e *ApprovalExecutor) editCardDiscordHTTP(ctx context.Context, s *discordgo.Session, a Approval) error {
-	edit := RenderCardEdit(a)
+	emojis := e.resolveEmojis(ctx, s)
+	edit := RenderCardEditWithEmojis(a, emojis)
 	body, err := json.Marshal(edit)
 	if err != nil {
 		return err
