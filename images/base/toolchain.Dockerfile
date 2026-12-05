@@ -205,6 +205,31 @@ RUN --mount=type=bind,from=repo,source=.bazelversion,target=/tmp/.bazelversion \
     BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION="${BAZEL_VERSION}" /usr/local/bin/bazelisk version && \
     chmod -R a+rX /opt/bazel-cache
 
+# Pre-extract Bazel's embedded JDK and A-server.jar as UID/GID 1000:1000 and symlink bazel-real
+# so both eri-restate-* and github-runner can use startup --output_user_root=/opt/bazel-install.
+RUN --mount=type=bind,from=repo,source=.bazelversion,target=/tmp/.bazelversion \
+    BAZEL_VERSION="$(tr -d '[:space:]' < /tmp/.bazelversion)" && \
+    mkdir -p /opt/bazel-install /tmp/bazel-init-ws /tmp/bazel-init-out && \
+    touch /tmp/bazel-init-ws/MODULE.bazel && \
+    chown -R 1000:1000 /opt/bazel-install /tmp/bazel-init-ws /tmp/bazel-init-out && \
+    (cd /tmp/bazel-init-ws && \
+        setpriv --reuid=1000 --regid=1000 --init-groups env HOME=/tmp \
+            BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION="${BAZEL_VERSION}" \
+            /usr/local/bin/bazelisk --nosystem_rc --output_user_root=/opt/bazel-install --output_base=/tmp/bazel-init-out info release) && \
+    ls /opt/bazel-install/install/*/A-server.jar >/dev/null && \
+    (cd /tmp/bazel-init-ws && \
+        setpriv --reuid=1000 --regid=1000 --init-groups env HOME=/tmp \
+            BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION="${BAZEL_VERSION}" \
+            /usr/local/bin/bazelisk --nosystem_rc --output_user_root=/opt/bazel-install --output_base=/tmp/bazel-init-out shutdown) && \
+    rm -rf /tmp/bazel-init-ws /tmp/bazel-init-out && \
+    chmod -R go+rX /opt/bazel-install && \
+    set -- /opt/bazel-cache/downloads/metadata/bazelbuild/bazel-${BAZEL_VERSION}-* && \
+    test -f "$1" && \
+    BAZEL_REAL="/opt/bazel-cache/downloads/sha256/$(cat "$1")/bin/bazel" && \
+    test -x "${BAZEL_REAL}" && \
+    ln -sfn "${BAZEL_REAL}" /usr/local/bin/bazel-real && \
+    test -x /usr/local/bin/bazel-real
+
 # --- Shared eri-restate runtime stage (no Rust, no agent CLIs) ------------
 FROM base-toolchain AS eri-common
 
@@ -356,29 +381,6 @@ ENV RUSTUP_HOME="/usr/local/rustup" \
     CARGO_TARGET_DIR=/cache/cargo-target \
     NPM_CONFIG_CACHE=/cache/npm \
     PATH="/opt/npm-global/bin:/usr/local/cargo/bin:/usr/local/go/bin:/data/cache/go/bin:/home/ubuntu/go/bin:/root/go/bin:${PATH}"
-
-# /etc/bazel.bazelrc is mounted at runtime from the aerial-config `bazel-runner-rc` ConfigMap.
-RUN --mount=type=bind,from=repo,source=.bazelversion,target=/tmp/.bazelversion \
-    BAZEL_VERSION="$(tr -d '[:space:]' < /tmp/.bazelversion)" && \
-    mkdir -p /opt/bazel-install /tmp/bazel-init-ws /tmp/bazel-init-out && \
-    touch /tmp/bazel-init-ws/MODULE.bazel && \
-    chown -R 1000:1000 /opt/bazel-install /tmp/bazel-init-ws /tmp/bazel-init-out && \
-    (cd /tmp/bazel-init-ws && \
-        setpriv --reuid=1000 --regid=1000 --init-groups env HOME=/tmp \
-            BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION="${BAZEL_VERSION}" \
-            /usr/local/bin/bazelisk --nosystem_rc --output_user_root=/opt/bazel-install --output_base=/tmp/bazel-init-out info release) && \
-    ls /opt/bazel-install/install/*/A-server.jar >/dev/null && \
-    (cd /tmp/bazel-init-ws && \
-        setpriv --reuid=1000 --regid=1000 --init-groups env HOME=/tmp \
-            BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION="${BAZEL_VERSION}" \
-            /usr/local/bin/bazelisk --nosystem_rc --output_user_root=/opt/bazel-install --output_base=/tmp/bazel-init-out shutdown) && \
-    rm -rf /tmp/bazel-init-ws /tmp/bazel-init-out && \
-    set -- /opt/bazel-cache/downloads/metadata/bazelbuild/bazel-${BAZEL_VERSION}-* && \
-    test -f "$1" && \
-    BAZEL_REAL="/opt/bazel-cache/downloads/sha256/$(cat "$1")/bin/bazel" && \
-    test -x "${BAZEL_REAL}" && \
-    ln -sfn "${BAZEL_REAL}" /usr/local/bin/bazel-real && \
-    test -x /usr/local/bin/bazel-real
 
 RUN (useradd -m -u 1000 runner 2>/dev/null || true) && \
     mkdir -p /data /home/ubuntu/.roborev /home/ubuntu/.claude/projects /home/ubuntu/.config/muse/sessions /home/ubuntu/.local/share /home/ubuntu/.docker/buildx/instances && \
