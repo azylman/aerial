@@ -41,6 +41,9 @@ var listenFn = func(ctx context.Context, port string) (net.Listener, error) {
 
 // RunApp starts the health server and consumers until context cancellation.
 func RunApp(ctx context.Context, cfg config.Config) error {
+	if err := cfg.Validate(); err != nil {
+		return oops.In(errDomain).Wrapf(err, "invalid config")
+	}
 	healthMux := SetupHealthMux()
 	healthServer := &http.Server{
 		Handler:      healthMux,

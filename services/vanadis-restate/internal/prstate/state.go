@@ -78,6 +78,11 @@ type PRState struct {
 	// reordered older one.
 	RolloutIndexed  bool
 	RolloutIndexSeq uint64
+
+	// AutoMergeArmed records that auto-merge has already been enabled (or
+	// observed enabled) on this PR so a deliberate disable or draft hold is
+	// not re-armed on later synchronize or ready_for_review events.
+	AutoMergeArmed bool
 }
 
 // NewPRState returns an empty PR state for repo#prNumber.
@@ -551,6 +556,24 @@ func (s *PRState) MergeDisposition(ev PREvent) EventDisposition {
 		return s.ApplyEvent(ev)
 	}
 	return DispositionApply
+}
+
+// ReopenDisposition is the guard for a pull_request reopened event: a closed
+// (not merged) PR may reopen even when the webhook carries ReopenEpoch 0 or a
+// new head pushed while closed, while merged PRs stay absorbed and late
+// deliveries of prior heads still drop.
+func (s *PRState) ReopenDisposition(ev PREvent) EventDisposition {
+	if s == nil {
+		return DispositionDropStale
+	}
+	if s.Terminal == TerminalClosed {
+		head := strings.TrimSpace(ev.HeadSHA)
+		if head != "" && !IsMergeOnlyRef(head, ev.MergeSHA) && s.HasPriorHead(head) {
+			return DispositionDropStale
+		}
+		return DispositionApply
+	}
+	return s.ApplyEvent(ev)
 }
 
 // MergeEventHead prepares a merge event's head for a first merge. A real

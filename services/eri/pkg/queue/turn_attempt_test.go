@@ -271,9 +271,9 @@ func runBurstGuardCase(t *testing.T, tc burstGuardCase) {
 	notices := &noticeRecorder{}
 	sr := &scriptedAttemptRunner{scripts: tc.scripts, cancel: cancel}
 	pool := newAttemptPool(t, store, sr, notices, false)
-	sr.onStop = func() { pool.Turns().Stop("turn-1", "operator stop") }
+	sr.onStop = func() { pool.turns.Stop("turn-1", "operator stop") }
 	if tc.preStop {
-		pool.Turns().Stop("turn-1", "operator stop")
+		pool.turns.Stop("turn-1", "operator stop")
 	}
 	ids := make([]string, len(tc.rows))
 	for i, m := range tc.rows {
@@ -406,7 +406,7 @@ func runBurstAttemptCase(t *testing.T, tc burstAttemptCase) {
 	notices := &noticeRecorder{}
 	sr := &scriptedAttemptRunner{scripts: tc.scripts, cancel: cancel}
 	pool := newAttemptPool(t, store, sr, notices, false)
-	sr.onStop = func() { pool.Turns().Stop("turn-1", "operator stop") }
+	sr.onStop = func() { pool.turns.Stop("turn-1", "operator stop") }
 	ids := make([]string, len(tc.rows))
 	for i, m := range tc.rows {
 		ids[i] = m.ID
@@ -594,7 +594,7 @@ func runAttemptSequence(ctx context.Context, t *testing.T, pool *WorkerPool, sto
 // registration; the orphan records the rows COMPLETED before it releases.
 func runBehindOrphan(ctx context.Context, t *testing.T, pool *WorkerPool, store db.Store, in AttemptInput) (AttemptResult, error) {
 	t.Helper()
-	release, ok := pool.Turns().Begin(ctx, in.TurnID, &turnExecution{})
+	release, ok := pool.turns.Begin(ctx, in.TurnID, &turnExecution{})
 	require.True(t, ok, "orphan Begin refused")
 	type out struct {
 		res AttemptResult
@@ -729,10 +729,10 @@ func runDispatchAttemptCase(t *testing.T, tc dispatchAttemptCase) {
 	notices := &noticeRecorder{}
 	sr := &scriptedAttemptRunner{scripts: tc.scripts}
 	pool := newAttemptPool(t, store, sr, notices, false)
-	sr.onStop = func() { pool.Turns().Stop("turn-d", "operator stop") }
+	sr.onStop = func() { pool.turns.Stop("turn-d", "operator stop") }
 	ctx := context.Background()
 	if tc.heldTurn {
-		release, ok := pool.Turns().Begin(ctx, "turn-d", &turnExecution{})
+		release, ok := pool.turns.Begin(ctx, "turn-d", &turnExecution{})
 		require.True(t, ok, "expected turn begin to succeed")
 		defer release()
 		cctx, cancel := context.WithCancel(ctx)

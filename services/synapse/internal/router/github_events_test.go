@@ -121,6 +121,11 @@ type ownedHarness struct {
 func newOwnedHarness(t *testing.T, cfg Config, ingress *ownedIngress, ghBody string) *ownedHarness {
 	t.Helper()
 	cfg.RestateURL = ingress.serve(t)
+	if cfg.Bots == nil {
+		// Synapse always runs with a bots: block; rows without one get an
+		// aerial bot that does not own default work.
+		cfg.Bots = map[string]BotConfig{"aerial": {}}
+	}
 	if cfg.GitHubAPIURL == "" {
 		cfg.GitHubAPIURL = ownedGitHub(t, ghBody)
 	}
@@ -425,7 +430,7 @@ func restateOwnedPullRequestCases() []restateOwnedGitHubCase {
 			wantPaths: []string{ownedPRKey + "HandleSelfRegistered/send", ownedPRKey + "HandleOpened/send"}, wantBodies: []string{`"target_id":"` + ownedThread + `"`, `"event":"opened","repo":"azylman/aerial","pr_number":42,"branch":"feat","head_sha":"` + ownedHead + `","title":"Fix it","target_id":"` + ownedThread + `","status":"open"`},
 		},
 		{
-			name: "body-free pr with branch target self-registers and carries opened fact", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{DefaultOwner: true},
+			name: "body-free pr with branch target self-registers and carries opened fact", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{Bots: defaultOwnerBots},
 			body:      prPayload("azylman/aerial", ghActionOpened, false, "feat/aerial-pr-t111111111111111111-a1b2c3", "Body without trailer", ""),
 			wantPaths: []string{ownedPRKey + "HandleSelfRegistered/send", ownedPRKey + "HandleOpened/send"},
 			wantBodies: []string{
@@ -434,7 +439,7 @@ func restateOwnedPullRequestCases() []restateOwnedGitHubCase {
 			},
 		},
 		{
-			name: "body-free chunk pr without branch target falls back to system channel", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem},
+			name: "body-free chunk pr without branch target falls back to system channel", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{Bots: defaultOwnerBots, SystemChannelID: ownedSystem},
 			body:      prPayload("azylman/aerial", ghActionOpened, false, "feat/aerial-pr-"+("van"+"adis")+"-c1-a1b2c3", "Body without trailer", ""),
 			wantPaths: []string{ownedPRKey + "HandleSelfRegistered/send", ownedPRKey + "HandleOpened/send"},
 			wantBodies: []string{
@@ -443,13 +448,13 @@ func restateOwnedPullRequestCases() []restateOwnedGitHubCase {
 			},
 		},
 		{
-			name: "default-owned dependabot pr gets the system channel target", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem},
+			name: "default-owned dependabot pr gets the system channel target", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{Bots: defaultOwnerBots, SystemChannelID: ownedSystem},
 			body:       prPayload("azylman/aerial", "reopened", false, "dependabot/go/x", "", ""),
 			wantPaths:  []string{ownedPRKey + "HandleSelfRegistered/send", ownedPRKey + "HandleReopened/send"},
 			wantBodies: []string{`"title":"Fix it","gate_generation":0,"reopen_epoch":0,"unmanaged":false,"build_id":"","target_id":"` + ownedSystem + `"}`, `"title":"Fix it","gate_generation":0,"reopen_epoch":0,"unmanaged":false,"build_id":""}`},
 		},
 		{
-			name: "default-owned dependabot opened registers with the system channel and title", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem},
+			name: "default-owned dependabot opened registers with the system channel and title", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{Bots: defaultOwnerBots, SystemChannelID: ownedSystem},
 			body:      prPayload("azylman/aerial", ghActionOpened, false, "dependabot/go/x", "", ""),
 			wantPaths: []string{ownedPRKey + "HandleSelfRegistered/send", ownedPRKey + "HandleOpened/send"},
 			wantBodies: []string{
@@ -458,12 +463,12 @@ func restateOwnedPullRequestCases() []restateOwnedGitHubCase {
 			},
 		},
 		{
-			name: "self-registration send failure retries before the opened event", event: ghEventPullRequest, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem}, sendCode: http.StatusServiceUnavailable, wantErr: true,
+			name: "self-registration send failure retries before the opened event", event: ghEventPullRequest, cfg: Config{Bots: defaultOwnerBots, SystemChannelID: ownedSystem}, sendCode: http.StatusServiceUnavailable, wantErr: true,
 			body:      prPayload("azylman/aerial", ghActionOpened, false, "dependabot/go/x", "", ""),
 			wantPaths: []string{ownedPRKey + "HandleSelfRegistered/send"},
 		},
 		{
-			name: "default-owned dependabot merge does not register", wantPRNumber: 42, wantBusEvent: "github:pr_merged", event: ghEventPullRequest, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem},
+			name: "default-owned dependabot merge does not register", wantPRNumber: 42, wantBusEvent: "github:pr_merged", event: ghEventPullRequest, cfg: Config{Bots: defaultOwnerBots, SystemChannelID: ownedSystem},
 			body:      prPayload("azylman/aerial", ghActionClosed, true, "dependabot/go/x", "", ""),
 			wantPaths: []string{ownedPRKey + "HandleMerged/send"}, wantBodies: []string{`"title":"","gate_generation":0`},
 		},
@@ -486,6 +491,11 @@ func restateOwnedPullRequestCases() []restateOwnedGitHubCase {
 			name: "headless metadata without a system channel sends no target", wantPRNumber: 42, event: ghEventPullRequest,
 			body:      prPayload("azylman/aerial", "reopened", false, "feat", aerialBody("aerial", "headless:abc"), ""),
 			wantPaths: []string{ownedPRKey + "HandleReopened/send"}, wantBodies: []string{`"pr_number":42,"agent":"aerial","head_sha"`},
+		},
+		{
+			name: "ready_for_review routes to HandleReadyForReview", wantPRNumber: 42, event: ghEventPullRequest,
+			body:      prPayload("azylman/aerial", "ready_for_review", false, "feat", "", ""),
+			wantPaths: []string{ownedPRKey + "HandleReadyForReview/send"}, wantBodies: []string{`"pr_number":42,"head_sha":"` + ownedHead + `"`},
 		},
 		{
 			name: "synchronize carries the compare-and-set head and fact", wantPRNumber: 42, event: ghEventPullRequest,
@@ -542,31 +552,31 @@ func restateOwnedPullRequestCases() []restateOwnedGitHubCase {
 func restateOwnedPullRequestSecurityCases() []restateOwnedGitHubCase {
 	return []restateOwnedGitHubCase{
 		{
-			name: "fork pr with aerial metadata does not self-register", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{DefaultOwner: true, GitHubOwner: "azylman"},
+			name: "fork pr with aerial metadata does not self-register", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{Bots: defaultOwnerBots, GitHubOwner: "azylman"},
 			body:       []byte(`{"action":"opened","number":42,"pull_request":{"number":42,"title":"Fork PR","state":"open","body":` + fmt.Sprintf("%q", aerialBody("aerial", ownedThread)) + `,"user":{"login":"azylman"},"head":{"ref":"feat","sha":"` + ownedHead + `","repo":{"full_name":"evil/aerial","fork":true}}},"repository":{"full_name":"azylman/aerial"},"sender":{"login":"azylman"}}`),
 			wantPaths:  []string{ownedPRKey + "HandleOpened/send"},
 			wantBodies: []string{`"event":"opened"`},
 		},
 		{
-			name: "deleted fork pr with null head repo does not self-register", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{DefaultOwner: true, GitHubOwner: "azylman"},
+			name: "deleted fork pr with null head repo does not self-register", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{Bots: defaultOwnerBots, GitHubOwner: "azylman"},
 			body:       []byte(`{"action":"opened","number":42,"pull_request":{"number":42,"title":"Deleted fork","state":"open","body":` + fmt.Sprintf("%q", aerialBody("aerial", ownedThread)) + `,"user":{"login":"azylman"},"head":{"ref":"feat","sha":"` + ownedHead + `","repo":null}},"repository":{"full_name":"azylman/aerial"},"sender":{"login":"azylman"}}`),
 			wantPaths:  []string{ownedPRKey + "HandleOpened/send"},
 			wantBodies: []string{`"event":"opened"`},
 		},
 		{
-			name: "untrusted author on same-repo pr with aerial metadata does not self-register", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{DefaultOwner: true, GitHubOwner: "azylman"},
+			name: "untrusted author on same-repo pr with aerial metadata does not self-register", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{Bots: defaultOwnerBots, GitHubOwner: "azylman"},
 			body:       []byte(`{"action":"opened","number":42,"pull_request":{"number":42,"title":"Untrusted PR","state":"open","body":` + fmt.Sprintf("%q", aerialBody("aerial", ownedThread)) + `,"user":{"login":"evil-user"},"head":{"ref":"feat","sha":"` + ownedHead + `","repo":{"full_name":"azylman/aerial","fork":false}}},"repository":{"full_name":"azylman/aerial"},"sender":{"login":"evil-user"}}`),
 			wantPaths:  []string{ownedPRKey + "HandleOpened/send"},
 			wantBodies: []string{`"event":"opened"`},
 		},
 		{
-			name: "fork pr with dependabot branch does not self-register", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem},
+			name: "fork pr with dependabot branch does not self-register", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{Bots: defaultOwnerBots, SystemChannelID: ownedSystem},
 			body:       []byte(`{"action":"opened","number":42,"pull_request":{"number":42,"title":"Bump","state":"open","user":{"login":"dependabot[bot]"},"head":{"ref":"dependabot/go/x","sha":"` + ownedHead + `","repo":{"full_name":"evil/aerial","fork":true}}},"repository":{"full_name":"azylman/aerial"},"sender":{"login":"dependabot[bot]"}}`),
 			wantPaths:  []string{ownedPRKey + "HandleOpened/send"},
 			wantBodies: []string{`"event":"opened"`},
 		},
 		{
-			name: "same-repo pr in forked repository with matching full_name self-registers", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{DefaultOwner: true, GitHubOwner: "azylman"},
+			name: "same-repo pr in forked repository with matching full_name self-registers", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{Bots: defaultOwnerBots, GitHubOwner: "azylman"},
 			body:       []byte(`{"action":"opened","number":42,"pull_request":{"number":42,"title":"Forked repo PR","state":"open","body":` + fmt.Sprintf("%q", aerialBody("aerial", ownedThread)) + `,"user":{"login":"azylman"},"head":{"ref":"feat","sha":"` + ownedHead + `","repo":{"full_name":"azylman/aerial","fork":true}}},"repository":{"full_name":"azylman/aerial"},"sender":{"login":"azylman"}}`),
 			wantPaths:  []string{ownedPRKey + "HandleSelfRegistered/send", ownedPRKey + "HandleOpened/send"},
 			wantBodies: []string{`"target_id":"` + ownedThread + `"`, `"event":"opened"`},
@@ -678,34 +688,34 @@ func restateOwnedCheckCases() []restateOwnedGitHubCase {
 			wantBodies: []string{`Workflow \"CI\" concluded with failure`},
 		},
 		{
-			name: "dependabot failure self-registration send failure retries", event: ghEventWorkflowRun, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem}, sendCode: http.StatusServiceUnavailable, wantErr: true,
+			name: "dependabot failure self-registration send failure retries", event: ghEventWorkflowRun, cfg: Config{Bots: defaultOwnerBots, SystemChannelID: ownedSystem}, sendCode: http.StatusServiceUnavailable, wantErr: true,
 			ghBody:    `{"number":42,"user":{"login":"dependabot[bot]"},"head":{"ref":"dependabot/go/x","repo":{"full_name":"azylman/other-repo","fork":false}}}`,
 			body:      workflowRunPayload("dependabot/go/x", "failure", true),
 			wantPaths: []string{ownedOther + "HandleSelfRegistered/send"},
 		},
 		{
-			name: "default-owned dependabot failure self-registers first", wantPRNumber: 42, wantBusEvent: "github:ci_failed", event: ghEventWorkflowRun, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem},
+			name: "default-owned dependabot failure self-registers first", wantPRNumber: 42, wantBusEvent: "github:ci_failed", event: ghEventWorkflowRun, cfg: Config{Bots: defaultOwnerBots, SystemChannelID: ownedSystem},
 			ghBody:     `{"number":42,"user":{"login":"dependabot[bot]"},"head":{"ref":"dependabot/go/x","repo":{"full_name":"azylman/other-repo","fork":false}}}`,
 			body:       workflowRunPayload("dependabot/go/x", "failure", true),
 			wantPaths:  []string{ownedOther + "HandleSelfRegistered/send", ownedOther + "HandleCheckFailed/send", ownedOtherR + "HandleAutoUpdate/send"},
 			wantBodies: []string{`"branch":"dependabot/go/x","title":"","gate_generation":0,"reopen_epoch":0,"unmanaged":false,"build_id":"","target_id":"` + ownedSystem + `"}`, `Workflow \"CI\" concluded with failure`},
 		},
 		{
-			name: "fork check_run failure on dependabot branch does not self-register", wantPRNumber: 42, wantBusEvent: "github:ci_failed", event: ghEventCheckRun, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem},
+			name: "fork check_run failure on dependabot branch does not self-register", wantPRNumber: 42, wantBusEvent: "github:ci_failed", event: ghEventCheckRun, cfg: Config{Bots: defaultOwnerBots, SystemChannelID: ownedSystem},
 			ghBody:     `{"number":42,"user":{"login":"dependabot[bot]"},"head":{"ref":"dependabot/go/x","repo":{"full_name":"azylman/other-repo","fork":false}}}`,
 			body:       []byte(`{"action":"completed","check_run":{"name":"lint","head_sha":"` + ownedHead + `","status":"completed","conclusion":"failure","html_url":"https://ci/run","output":{"title":"boom"},"pull_requests":[{"number":42,"head":{"ref":"dependabot/go/x","sha":"` + ownedHead + `","repo":{"id":999,"fork":true}},"base":{"ref":"main","sha":"` + ownedBefore + `","repo":{"id":100,"fork":false}}}]},"repository":{"full_name":"azylman/other-repo"}}`),
 			wantPaths:  []string{ownedOther + "HandleCheckFailed/send", ownedOtherR + "HandleAutoUpdate/send"},
 			wantBodies: []string{`"event":"ci_failed"`, `"auto_update":`},
 		},
 		{
-			name: "dependabot workflow failure with untrusted api author does not self-register", wantPRNumber: 42, wantBusEvent: "github:ci_failed", event: ghEventWorkflowRun, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem},
+			name: "dependabot workflow failure with untrusted api author does not self-register", wantPRNumber: 42, wantBusEvent: "github:ci_failed", event: ghEventWorkflowRun, cfg: Config{Bots: defaultOwnerBots, SystemChannelID: ownedSystem},
 			ghBody:     `{"number":42,"user":{"login":"evil-user"},"head":{"ref":"dependabot/go/x","repo":{"full_name":"azylman/other-repo","fork":false}}}`,
 			body:       workflowRunPayload("dependabot/go/x", "failure", true),
 			wantPaths:  []string{ownedOther + "HandleCheckFailed/send", ownedOtherR + "HandleAutoUpdate/send"},
 			wantBodies: []string{`Workflow \"CI\" concluded with failure`},
 		},
 		{
-			name: "dependabot workflow failure with transient api error fails before sending check failed", event: ghEventWorkflowRun, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem, GitHubAPIURL: "http://127.0.0.1:1"},
+			name: "dependabot workflow failure with transient api error fails before sending check failed", event: ghEventWorkflowRun, cfg: Config{Bots: defaultOwnerBots, SystemChannelID: ownedSystem, GitHubAPIURL: "http://127.0.0.1:1"},
 			wantErr: true,
 			body:    workflowRunPayload("dependabot/go/x", "failure", true),
 		},
@@ -771,26 +781,26 @@ func restateOwnedPushCases() []restateOwnedGitHubCase {
 			wantBodies: []string{`"main_sha"`, `"handler":"HandleMerged"`},
 		},
 		{
-			name: "default owner direct commit dispatches the git push with no pr", event: "push", ghBody: "[]", cfg: Config{DefaultOwner: true},
+			name: "default owner direct commit dispatches the git push with no pr", event: "push", ghBody: "[]", cfg: Config{Bots: defaultOwnerBots},
 			body:       pushPayload("refs/heads/main", "Direct commit"),
 			wantPaths:  []string{ownedRepoK + "HandleMainPush/send", ownedRepoK + "HandlePushBySHA/send", ownedRepoK + "HandleAutoUpdate/send", ownedRepoK + "HandleGitPush/send"},
 			wantBodies: []string{`"main_sha"`, `"handler":"HandleMerged"`, `"auto_update":{"default_owner":true}`, `"main_sha":"` + ownedMerge + `","generation":0,"pr_number":0,"head_sha":"","ref":"refs/heads/main"`},
 		},
 		{
-			name: "default owner squash push dispatches the git push for the pr", wantPRNumber: 42, event: "push", ghBody: "[]", cfg: Config{DefaultOwner: true},
+			name: "default owner squash push dispatches the git push for the pr", wantPRNumber: 42, event: "push", ghBody: "[]", cfg: Config{Bots: defaultOwnerBots},
 			body:       pushPayload("refs/heads/main", "Fix it (#42)"),
 			wantPaths:  []string{ownedRepoK + "HandleMainPush/send", ownedPRKey + "HandleMerged/send", ownedRepoK + "HandleAutoUpdate/send", ownedRepoK + "HandleGitPush/send"},
 			wantBodies: []string{`"main_sha"`, `"pr_number":42`, `"auto_update":{"default_owner":true}`, `"pr_number":42,"head_sha":"","ref":"refs/heads/main"`},
 		},
 		{
-			name: "default owner push on non-cluster repo completes with git-merge", wantPRNumber: 42, event: "push", ghBody: "[]", cfg: Config{DefaultOwner: true},
+			name: "default owner push on non-cluster repo completes with git-merge", wantPRNumber: 42, event: "push", ghBody: "[]", cfg: Config{Bots: defaultOwnerBots},
 			body:       pushPayloadRepo("azylman/other-repo", "refs/heads/main", "Fix it (#42)"),
 			bodies:     map[string]string{"GetDeployView": deployViewBody("other-repo", prMerged, "")},
 			wantPaths:  []string{ownedOtherR + "HandleMainPush/send", ownedOther + "HandleMerged/send", ownedOtherR + "HandleAutoUpdate/send", ownedOtherR + "HandleGitPush/send", ownedOther + "HandleDeploySuccess/send"},
 			wantBodies: []string{`"main_sha":"` + ownedMerge + `"`, `"pr_number":42`, `"auto_update":{"default_owner":true}`, `"pr_number":42,"head_sha":"","ref":"refs/heads/main"`, `"job_name":"git-merge"`},
 		},
 		{
-			name: "default owner push on non-cluster repo with flux defers to watcher", wantPRNumber: 42, event: "push", ghBody: "[]", cfg: Config{DefaultOwner: true},
+			name: "default owner push on non-cluster repo with flux defers to watcher", wantPRNumber: 42, event: "push", ghBody: "[]", cfg: Config{Bots: defaultOwnerBots},
 			body:       pushPayloadRepo("azylman/other-repo", "refs/heads/main", "Fix it (#42)"),
 			bodies:     map[string]string{"GetDeployView": deployViewBody("other-repo", prMerged, "")},
 			repoRefs:   map[string][]fluxKustomizationRef{"azylman/other-repo": {{Namespace: "flux-system", Name: "other-repo"}}},
@@ -798,8 +808,8 @@ func restateOwnedPushCases() []restateOwnedGitHubCase {
 			wantBodies: []string{`"main_sha":"` + ownedMerge + `"`, `"pr_number":42`, `"auto_update":{"default_owner":true}`, `"pr_number":42,"head_sha":"","ref":"refs/heads/main"`, `"jobs":["other-repo"]`},
 		},
 		{name: "branch push sends nothing", event: "push", body: pushPayload("refs/heads/feat", "wip")},
-		{name: "maintenance branch push with pr commit sends nothing", event: "push", cfg: Config{DefaultOwner: true}, body: pushPayloadRepo("azylman/other-repo", "refs/heads/maintenance/v1", "Fix it (#42)")},
-		{name: "main-v2 branch push with pr commit sends nothing", event: "push", cfg: Config{DefaultOwner: true}, body: pushPayloadRepo("azylman/other-repo", "refs/heads/main-v2", "Fix it (#42)")},
+		{name: "maintenance branch push with pr commit sends nothing", event: "push", cfg: Config{Bots: defaultOwnerBots}, body: pushPayloadRepo("azylman/other-repo", "refs/heads/maintenance/v1", "Fix it (#42)")},
+		{name: "main-v2 branch push with pr commit sends nothing", event: "push", cfg: Config{Bots: defaultOwnerBots}, body: pushPayloadRepo("azylman/other-repo", "refs/heads/main-v2", "Fix it (#42)")},
 		{name: "tag push sends nothing", event: "push", body: pushPayload("refs/tags/v1", "tag")},
 		{name: "deleted branch sends nothing", event: "push", body: []byte(`{"ref":"refs/heads/main","deleted":true,"after":"0000000000000000000000000000000000000000","repository":{"full_name":"azylman/aerial"}}`)},
 		{name: "ping sends nothing", event: "ping", body: []byte(`{"zen":"hi","hook_id":1,"repository":{"full_name":"azylman/aerial"}}`)},
