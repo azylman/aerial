@@ -462,6 +462,7 @@ CREATE TABLE IF NOT EXISTS approvals (
     title TEXT NOT NULL,
     summary TEXT NOT NULL DEFAULT '',
     options_json JSONB NOT NULL,
+    output_mode TEXT NOT NULL DEFAULT 'none',
     status TEXT NOT NULL DEFAULT 'pending',
     generation INTEGER NOT NULL DEFAULT 1,
     ttl_seconds INTEGER NOT NULL DEFAULT 0,

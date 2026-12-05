@@ -35,7 +35,10 @@ Stage side-effecting MCP calls as one-click Discord approval cards so an admin c
   - `label`: short button label (1–80 chars).
   - `style`: `success` (green) for safe/affirmative confirm, `primary` (blurple) for standard or alternative choices, `danger` (red) for destructive/irreversible actions, `secondary` (gray, default) for dismiss/ignore (`actions: []`).
   - `summary`: concise description of what selecting that option will do.
-  - `post_output`: optional boolean (defaults to `false`). Set `true` only when the user expects command or query output back as a separate Discord message upon success; omit or leave `false` for pure side-effect actions so the approval card stays clean and status-only.
+- **`output_mode`**: optional approval-level output delivery mode (`none` | `raw` | `summarize`, defaults to `none`):
+  - `none` (default): keep the card quiet and status-only—use for pure side effects (sending emails, toggling devices, mutating tasks).
+  - `raw`: post redacted tool output verbatim (chunked, replying directly to the approval card) on success—use for logs or verbatim text queries.
+  - `summarize`: summarize structured MCP output concisely via the LLM service and reply directly to the approval card on success (falls back to redacted raw output if summarization fails)—use for structured queries meant for humans.
 - **`ttl_seconds`**: optional expiration in seconds (`0` = no expiry, max `604800` / 7 days). Set a bounded TTL (for example `3600`–`86400`) on time-sensitive actions so stale cards auto-disable.
 - **No raw secrets**: Never put API keys, tokens, or credentials in `title`, `summary`, or `options`; outbound card text is redacted and cluster auth is injected host-side at execution time.
 

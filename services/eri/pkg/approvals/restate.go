@@ -54,9 +54,12 @@ type ExecuteRequest struct {
 	ApprovalID     string           `json:"approval_id"`
 	Agent          string           `json:"agent"`
 	ChannelID      string           `json:"channel_id,omitempty"`
+	MessageID      string           `json:"message_id,omitempty"`
+	Title          string           `json:"title,omitempty"`
+	ChosenLabel    string           `json:"chosen_label,omitempty"`
+	OutputMode     string           `json:"output_mode,omitempty"`
 	Generation     int              `json:"generation"`
 	Actions        []ApprovalAction `json:"actions"`
-	PostOutput     bool             `json:"post_output,omitempty"`
 	StartIndex     int              `json:"start_index,omitempty"`
 	PriorResults   []ActionResult   `json:"prior_results,omitempty"`
 	AttemptOrdinal int              `json:"attempt_ordinal,omitempty"`
@@ -144,6 +147,7 @@ func (o *ApprovalObject) Stage(ctx restate.ObjectContext, req StageRequest) (App
 		Title:      req.Title,
 		Summary:    req.Summary,
 		Options:    req.Options,
+		OutputMode: NormalizeOutputMode(req.OutputMode),
 		Status:     StatusPending,
 		Generation: 1,
 		TTLSeconds: req.TTLSeconds,
@@ -314,12 +318,15 @@ func (o *ApprovalObject) Choose(ctx restate.ObjectContext, req ChooseRequest) (A
 	restate.Set(ctx, stateKey, st)
 
 	restate.ServiceSend(ctx, o.execName, "Execute").Send(ExecuteRequest{
-		ApprovalID: st.ID,
-		Agent:      st.Agent,
-		ChannelID:  st.ChannelID,
-		Generation: st.Generation,
-		Actions:    actions,
-		PostOutput: chosen.PostOutput,
+		ApprovalID:  st.ID,
+		Agent:       st.Agent,
+		ChannelID:   st.ChannelID,
+		MessageID:   st.MessageID,
+		Title:       st.Title,
+		ChosenLabel: st.ChosenLabel,
+		OutputMode:  st.OutputMode,
+		Generation:  st.Generation,
+		Actions:     actions,
 	})
 
 	if st.MessageID != "" {

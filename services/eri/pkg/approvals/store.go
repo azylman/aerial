@@ -54,7 +54,7 @@ func NewSQLStore(db *sql.DB) *SQLStore {
 }
 
 const approvalColumns = `id, agent, channel_id, message_id, title, summary, options_json,
-	status, generation, ttl_seconds, expires_at, chosen_option_id, chosen_label,
+	output_mode, status, generation, ttl_seconds, expires_at, chosen_option_id, chosen_label,
 	decided_by, decided_at, results_json, error_message, turn_id, created_at, updated_at`
 
 func withQueryTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -80,6 +80,7 @@ func scanApprovalRow(scanner interface{ Scan(dest ...any) error }) (Approval, er
 		&a.Title,
 		&a.Summary,
 		&optionsRaw,
+		&a.OutputMode,
 		&a.Status,
 		&a.Generation,
 		&a.TTLSeconds,
@@ -158,8 +159,8 @@ func (s *SQLStore) UpsertStaged(ctx context.Context, a Approval) (Approval, erro
 	_, err = s.db.ExecContext(qctx, `
 		INSERT INTO approvals (
 			id, agent, channel_id, message_id, title, summary, options_json,
-			status, generation, ttl_seconds, expires_at, turn_id
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+			output_mode, status, generation, ttl_seconds, expires_at, turn_id
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 		ON CONFLICT (id) DO NOTHING
 	`,
 		a.ID,
@@ -169,6 +170,7 @@ func (s *SQLStore) UpsertStaged(ctx context.Context, a Approval) (Approval, erro
 		delivery.RedactOutbound(a.Title),
 		delivery.RedactOutbound(a.Summary),
 		optionsJSON,
+		NormalizeOutputMode(a.OutputMode),
 		status,
 		gen,
 		a.TTLSeconds,
