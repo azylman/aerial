@@ -27,6 +27,7 @@ import (
 	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/synapse/internal/config"
+	"github.com/azylman/aerial/services/synapse/internal/ericlient"
 	"github.com/azylman/aerial/services/synapse/internal/metrics"
 )
 
@@ -389,6 +390,11 @@ func newTestReloadable(initial, next Config) *httpkit.Reloadable[Config] {
 const testRestateURL = "http://restate.test:8080"
 
 func TestRunServerLifecycle(t *testing.T) {
+	origNewBus := newBusFn
+	t.Cleanup(func() { newBusFn = origNewBus })
+	newBusFn = func(context.Context, string) (pubsub.Bus, error) {
+		return pubsub.NewMemoryBus(), nil
+	}
 	tests := []runServerLifecycleCase{
 		{
 			name:             "runServer start, loopback reload, and graceful cancel shutdown",
@@ -628,7 +634,7 @@ func runTraceparentDispatchCase(t *testing.T, target string, withParent bool, fa
 		client = nil
 	}
 	d := NewDefaultOutboundDispatcher(srv.URL, client)
-	d.eriClient.SetRetryConfig(time.Millisecond, 6)
+	d.eriClient = ericlient.NewClient(srv.URL, client, ericlient.WithRetry(time.Millisecond, 6))
 	switch target {
 	case "brain":
 		require.NoError(t, d.DispatchDirectMessage(ctx, DirectMessageRequest{ChannelID: "123456789012345678", Content: "webhook"}), "DispatchDirectMessage")
