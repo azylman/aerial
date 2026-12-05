@@ -31,8 +31,6 @@ pipeline used to run, so prstate is still proven against it.
   thread), written out by hand. Metadata leaves out empty values.
 - `restate`: the wire contract synapse sends. Every lifecycle fact rides the event that owns it, so PRObject
   decides whether the fact fires.
-- `github_routes`: canned GitHub API bodies (kept for reference; no test
-  reads them since the legacy synapse harness was deleted).
 
 ## Contract notes the goldens pin
 
