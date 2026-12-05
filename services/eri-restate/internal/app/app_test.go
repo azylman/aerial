@@ -1088,22 +1088,21 @@ func newPrewarmTestMCPServer(t *testing.T, toolCalled chan<- struct{}) *httptest
 	return srv
 }
 
-func setupPrewarmTestResolver(t *testing.T, hasAmbient bool) (*ambient.Resolver, *config.Config, string, <-chan struct{}) {
+func setupPrewarmTestResolver(t *testing.T, hasAmbient bool) (*ambient.Resolver, *config.Config, func(), <-chan struct{}) {
 	t.Helper()
 	var voiceAmb *config.AmbientContextConfig
 	var commonServers map[string]json.RawMessage
-	var tmplPath string
+	closeServer := func() {}
 	toolCalled := make(chan struct{}, 1)
 	if hasAmbient {
 		srv := newPrewarmTestMCPServer(t, toolCalled)
 		commonServers = map[string]json.RawMessage{
 			"srv-prewarm": []byte(fmt.Sprintf(`{"serverUrl":%q}`, srv.URL)),
 		}
-		tmplPath = filepath.Join(t.TempDir(), "voice-ambient.tmpl")
-		require.NoError(t, os.WriteFile(tmplPath, []byte("Prewarmed Voice Ambient: {{.pw.state}}"), 0o644))
+		closeServer = srv.Close
 		voiceAmb = &config.AmbientContextConfig{
-			TemplatePath: tmplPath,
-			Tools:        []config.AmbientToolConfig{{Name: "pw", Tool: "prewarm_tool"}},
+			Template: "Prewarmed Voice Ambient: {{.pw.state}}",
+			Tools:    []config.AmbientToolConfig{{Name: "pw", Tool: "prewarm_tool"}},
 		}
 	}
 	appCfg := config.NewFromData(&config.ConfigData{
@@ -1114,7 +1113,7 @@ func setupPrewarmTestResolver(t *testing.T, hasAmbient bool) (*ambient.Resolver,
 			AmbientContext: voiceAmb,
 		},
 	})
-	return ambient.NewResolver(appCfg), appCfg, tmplPath, toolCalled
+	return ambient.NewResolver(appCfg), appCfg, closeServer, toolCalled
 }
 
 func runPrewarmTestCase(t *testing.T, nilResolver, cancelCtx, hasAmbient bool) {
@@ -1127,10 +1126,10 @@ func runPrewarmTestCase(t *testing.T, nilResolver, cancelCtx, hasAmbient bool) {
 
 	var resolver *ambient.Resolver
 	var appCfg *config.Config
-	var tmplPath string
+	var closeServer func()
 	var toolCalled <-chan struct{}
 	if !nilResolver {
-		resolver, appCfg, tmplPath, toolCalled = setupPrewarmTestResolver(t, hasAmbient)
+		resolver, appCfg, closeServer, toolCalled = setupPrewarmTestResolver(t, hasAmbient)
 	}
 
 	stopPrewarm := PrewarmAmbientResolver(ctx, resolver)
@@ -1147,16 +1146,21 @@ func runPrewarmTestCase(t *testing.T, nilResolver, cancelCtx, hasAmbient bool) {
 		}
 	}
 	stopPrewarm()
-	// Remove the template file after prewarming finishes so ResolveVoice can only succeed
+	if cancelCtx {
+		// Priming runs on a detached goroutine, so watch for a window.
+		select {
+		case <-toolCalled:
+			require.FailNow(t, "canceled PrewarmAmbientResolver must not invoke ambient tools")
+		case <-time.After(500 * time.Millisecond):
+		}
+		return
+	}
+	// Stop the MCP server after prewarming so ResolveVoice can only return tool data
 	// if PrewarmAmbientResolver already cached the primed provider.
-	require.NoError(t, os.Remove(tmplPath))
+	closeServer()
 	vAmb := appCfg.Current().VoiceAmbientContext()
 	require.NotNil(t, vAmb)
 	out, err := resolver.ResolveVoice(context.Background(), vAmb)
-	if cancelCtx {
-		require.Error(t, err)
-		return
-	}
 	require.NoError(t, err)
 	assert.Contains(t, out, "Prewarmed Voice Ambient: ready")
 }

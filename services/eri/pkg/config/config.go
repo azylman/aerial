@@ -86,11 +86,10 @@ type AmbientToolConfig struct {
 }
 
 type AmbientContextConfig struct {
-	CacheTTL     string              `yaml:"cache_ttl,omitempty"     json:"cache_ttl,omitempty"`
-	TimeoutMs    int                 `yaml:"timeout_ms,omitempty"    json:"timeout_ms,omitempty"`
-	TemplatePath string              `yaml:"template_path,omitempty" json:"template_path,omitempty"`
-	Template     string              `yaml:"template,omitempty"      json:"template,omitempty"`
-	Tools        []AmbientToolConfig `yaml:"tools,omitempty"         json:"tools,omitempty"`
+	CacheTTL  string              `yaml:"cache_ttl,omitempty"  json:"cache_ttl,omitempty"`
+	TimeoutMs int                 `yaml:"timeout_ms,omitempty" json:"timeout_ms,omitempty"`
+	Template  string              `yaml:"template,omitempty"   json:"template,omitempty"`
+	Tools     []AmbientToolConfig `yaml:"tools,omitempty"      json:"tools,omitempty"`
 }
 
 type ChannelPolicy struct {

@@ -520,7 +520,7 @@ func TestAmbientContextConfig(t *testing.T) {
 		wantTemplate  string
 		wantToolName  string
 	}{
-		{"voice ambient", "channels: {default: {mode: threads}}\nvoice:\n  engine: agy\n  ambient_context:\n    cache_ttl: '45s'\n    timeout_ms: 300\n    template_path: '/path/tmpl'\n    template: 'Voice: {{.now}}'\n    tools: [{name: ha, server: ha-mcp, tool: get_state, arguments: {entity_id: 'light.living'}}]\n", "45s", 300, "Voice: {{.now}}", "ha"},
+		{"voice ambient", "channels: {default: {mode: threads}}\nvoice:\n  engine: agy\n  ambient_context:\n    cache_ttl: '45s'\n    timeout_ms: 300\n    template: 'Voice: {{.now}}'\n    tools: [{name: ha, server: ha-mcp, tool: get_state, arguments: {entity_id: 'light.living'}}]\n", "45s", 300, "Voice: {{.now}}", "ha"},
 		{"channel ambient", "channels:\n  default: {mode: threads}\n  home:\n    mode: thread\n    ambient_context:\n      cache_ttl: '1m'\n      timeout_ms: 500\n      template: 'Chan: {{.now}}'\n      tools: [{name: weather, tool: current_weather, arguments: {city: 'San Francisco'}}]\n", "1m", 500, "Chan: {{.now}}", "weather"},
 	}
 	for _, tc := range tests {

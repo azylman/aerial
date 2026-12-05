@@ -232,7 +232,7 @@ func (r *Resolver) resolveWithVoice(ctx context.Context, ambCfg *config.AmbientC
 	if err != nil {
 		log.Printf("[Ambient] Warning: failed to marshal ambient tools for cache key: %v", err)
 	}
-	key := fmt.Sprintf("%t:%s:%s:%s:%s:%d", isVoice, ambCfg.TemplatePath, ambCfg.Template, string(toolsJSON), ambCfg.CacheTTL, ambCfg.TimeoutMs)
+	key := fmt.Sprintf("%t:%s:%s:%s:%d", isVoice, ambCfg.Template, string(toolsJSON), ambCfg.CacheTTL, ambCfg.TimeoutMs)
 	if val, ok := r.providers.Load(key); ok {
 		if p, ok := val.(*Provider); ok {
 			return p.Retrieve(ctx)
