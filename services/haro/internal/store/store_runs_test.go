@@ -23,7 +23,6 @@ func verifyScheduleRun(ctx context.Context, t *testing.T, db *sql.DB, id, wantEf
 		assert.Equal(t, "m", got.MessageID, "getRunByID MessageID")
 		assert.Equal(t, "completed", got.Status, "getRunByID Status")
 		assert.EqualValues(t, 42, got.DurationMs, "getRunByID DurationMs")
-		assert.Equal(t, "m1", got.Model, "getRunByID Model")
 	}
 }
 
@@ -39,8 +38,8 @@ func TestCreateScheduleRun(t *testing.T) {
 		wantStatus string
 		wantEcho   bool
 	}{
-		{"full row round trips", model.ScheduleRun{}, model.ScheduleRun{ID: "r-1", ScheduleID: "c-1", ScheduleType: "cron", MessageID: "m", TargetID: "t", ThreadID: "th", Title: "title", Prompt: "p", Status: "completed", StartedAt: now, DurationMs: 42, Error: "", Effort: "HIGH", Model: "m1"}, false, "", "high", "completed", true},
-		{"idempotent retry updates row", model.ScheduleRun{ID: "r-dup", ScheduleID: "c-1", ScheduleType: "cron", Status: "running", StartedAt: now}, model.ScheduleRun{ID: "r-dup", ScheduleID: "c-1", ScheduleType: "cron", MessageID: "m", TargetID: "t", ThreadID: "th", Title: "title", Prompt: "p", Status: "completed", StartedAt: now, DurationMs: 42, Error: "", Effort: "HIGH", Model: "m1"}, false, "", "high", "completed", true},
+		{"full row round trips", model.ScheduleRun{}, model.ScheduleRun{ID: "r-1", ScheduleID: "c-1", ScheduleType: "cron", MessageID: "m", TargetID: "t", ThreadID: "th", Title: "title", Prompt: "p", Status: "completed", StartedAt: now, DurationMs: 42, Error: "", Effort: "HIGH"}, false, "", "high", "completed", true},
+		{"idempotent retry updates row", model.ScheduleRun{ID: "r-dup", ScheduleID: "c-1", ScheduleType: "cron", Status: "running", StartedAt: now}, model.ScheduleRun{ID: "r-dup", ScheduleID: "c-1", ScheduleType: "cron", MessageID: "m", TargetID: "t", ThreadID: "th", Title: "title", Prompt: "p", Status: "completed", StartedAt: now, DurationMs: 42, Error: "", Effort: "HIGH"}, false, "", "high", "completed", true},
 		{"defaults applied", model.ScheduleRun{}, model.ScheduleRun{ID: "r-2", ScheduleID: "c-1", ScheduleType: "cron", Status: "failed", Effort: "bogus"}, false, "", "medium", "failed", false},
 		{"empty id errors", model.ScheduleRun{}, model.ScheduleRun{}, false, "run id cannot be empty", "", "", false},
 		{"nil db errors", model.ScheduleRun{}, model.ScheduleRun{ID: "r-3"}, true, "database is nil", "", "", false},
