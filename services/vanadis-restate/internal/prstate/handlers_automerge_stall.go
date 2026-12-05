@@ -101,7 +101,10 @@ func (s *PRObjectService) HandleAutoMergeStallCheck(ctx restate.ObjectContext, r
 	if gerr != nil {
 		if gerr.Retryable() && req.Attempt < maxAutoMergeStallMergeRetries {
 			rescheduleAutoMergeStallCheck(ctx, req, autoMergeStallRetryDelay(gerr))
+			return nil
 		}
+		slog.WarnContext(ctx, "[prstate] auto-merge stall fetch failed",
+			"pr", prwire.PRObjectKey(req.Repo, req.PRNumber), "head_sha", req.HeadSHA, "attempt", req.Attempt, "error", gerr)
 		return nil
 	}
 	if !isPRAutoMergeEligible(pr, req.HeadSHA) {
@@ -121,11 +124,18 @@ func (s *PRObjectService) HandleAutoMergeStallCheck(ctx restate.ObjectContext, r
 	if gerr != nil {
 		if gerr.Retryable() && req.Attempt < maxAutoMergeStallMergeRetries {
 			rescheduleAutoMergeStallCheck(ctx, req, autoMergeStallRetryDelay(gerr))
+			return nil
 		}
+		slog.WarnContext(ctx, "[prstate] auto-merge stall merge failed",
+			"pr", prwire.PRObjectKey(req.Repo, req.PRNumber), "head_sha", req.HeadSHA, "attempt", req.Attempt, "error", gerr)
 		return nil
 	}
-	if outcome == MergePRMerged {
+	switch outcome {
+	case MergePRMerged:
 		reportAutoMergeStallRemediated(ctx, req, method)
+	case MergePRBlocked:
+		slog.InfoContext(ctx, "[prstate] auto-merge stall merge blocked",
+			"pr", prwire.PRObjectKey(req.Repo, req.PRNumber), "head_sha", req.HeadSHA, "merge_method", method)
 	}
 	return nil
 }

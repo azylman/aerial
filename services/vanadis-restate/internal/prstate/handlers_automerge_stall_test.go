@@ -95,7 +95,7 @@ func TestPRObjectService_HandleAutoMergeStallCheck_Guards(t *testing.T) {
 			req:  baseReq,
 			gh: &fakeGitHub{mergeability: fetchResult{pr: GitHubPR{
 				Number: 101, State: "open", Head: GitHubPRRef{SHA: "h1"},
-				Mergeable: &no, MergeableState: "dirty", AutoMerge: &GitHubAutoMerge{MergeMethod: "squash"},
+				Mergeable: &no, MergeableState: "clean", AutoMerge: &GitHubAutoMerge{MergeMethod: "squash"},
 			}}},
 			wantCalls: []string{"mergeability 101"},
 		},
@@ -267,6 +267,102 @@ func TestPRObjectService_HandleApprovalPassed(t *testing.T) {
 				require.NotNil(t, rec.saved)
 				require.Equal(t, tc.wantSeq, rec.saved.AutoMergeStallCheckSeq)
 			}
+		})
+	}
+}
+
+func TestPRObjectService_HandleCheckPassed_StallCheck(t *testing.T) {
+	t.Parallel()
+	wantSend := []sentCall{{
+		service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+		input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 1},
+		delayed: true,
+	}}
+	tests := []struct {
+		name      string
+		seedHead  string
+		ghHead    string
+		wantSeq   uint64
+		wantSends []sentCall
+	}{
+		{name: "armed pr schedules stall check", seedHead: "h1", ghHead: "h1", wantSeq: 1, wantSends: wantSend},
+		{name: "stale head drops without scheduling", seedHead: "h2", ghHead: "h2"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st := NewPRState("azylman/aerial", 101)
+			st.HeadSHA = tc.seedHead
+			st.AutoMergeArmed = true
+			mc, rec := newStateMock(t, st)
+			stubRun(mc, true)
+			gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: GitHubPR{State: "open", Head: GitHubPRRef{SHA: tc.ghHead}}}}}
+			err := NewPRObjectService().WithGitHub(gh).HandleCheckPassed(restate.WithMockContext(mc), PREvent{
+				Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", CheckName: "ci/unit",
+			})
+			require.NoError(t, err)
+			require.Equal(t, tc.wantSends, rec.sends.snapshot())
+			if tc.wantSeq > 0 {
+				require.NotNil(t, rec.saved)
+				require.Equal(t, tc.wantSeq, rec.saved.AutoMergeStallCheckSeq)
+			}
+		})
+	}
+}
+
+func TestPRObjectService_HandleCIRecovered_StallCheck(t *testing.T) {
+	t.Parallel()
+	st := NewPRState("azylman/aerial", 101)
+	st.HeadSHA = "h1"
+	st.AutoMergeArmed = true
+	st.RecordFailedCheckRunDetailed("h1", "ci/unit")
+	st.RecordFailedCISHA("h1")
+	mc, rec := newStateMock(t, st)
+	stubRun(mc, true)
+	_, err := NewPRObjectService().WithGitHub(&fakeGitHub{}).HandleCIRecovered(restate.WithMockContext(mc), PREvent{
+		Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", CheckName: "ci/unit",
+	})
+	require.NoError(t, err)
+	require.Equal(t, []sentCall{{
+		service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+		input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 1},
+		delayed: true,
+	}}, rec.sends.snapshot())
+	require.NotNil(t, rec.saved)
+	require.Equal(t, uint64(1), rec.saved.AutoMergeStallCheckSeq)
+}
+
+func TestPRObjectService_EnsureAutoMerge_StallCheck(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		pr   GitHubPR
+	}{
+		{
+			name: "already enabled schedules stall check",
+			pr:   autoMergeTestPR(func(p *GitHubPR) { p.AutoMerge = &GitHubAutoMerge{MergeMethod: "squash"} }),
+		},
+		{
+			name: "newly enabled schedules stall check",
+			pr:   autoMergeTestPR(nil),
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st := NewPRState("azylman/aerial", 101)
+			st.HeadSHA = "h1"
+			mc, rec := newStateMock(t, st)
+			stubRun(mc, true)
+			gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: tc.pr}}}
+			NewPRObjectService().WithGitHub(gh).ensurePRAutoMerge(restate.WithMockContext(mc), st)
+			require.Equal(t, []sentCall{{
+				service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+				input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 1},
+				delayed: true,
+			}}, rec.sends.snapshot())
+			require.NotNil(t, rec.saved)
+			require.Equal(t, uint64(1), rec.saved.AutoMergeStallCheckSeq)
 		})
 	}
 }
