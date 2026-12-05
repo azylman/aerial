@@ -53,8 +53,10 @@ type ExecutionOutcomeRequest struct {
 type ExecuteRequest struct {
 	ApprovalID     string           `json:"approval_id"`
 	Agent          string           `json:"agent"`
+	ChannelID      string           `json:"channel_id,omitempty"`
 	Generation     int              `json:"generation"`
 	Actions        []ApprovalAction `json:"actions"`
+	PostOutput     bool             `json:"post_output,omitempty"`
 	StartIndex     int              `json:"start_index,omitempty"`
 	PriorResults   []ActionResult   `json:"prior_results,omitempty"`
 	AttemptOrdinal int              `json:"attempt_ordinal,omitempty"`
@@ -314,8 +316,10 @@ func (o *ApprovalObject) Choose(ctx restate.ObjectContext, req ChooseRequest) (A
 	restate.ServiceSend(ctx, o.execName, "Execute").Send(ExecuteRequest{
 		ApprovalID: st.ID,
 		Agent:      st.Agent,
+		ChannelID:  st.ChannelID,
 		Generation: st.Generation,
 		Actions:    actions,
+		PostOutput: chosen.PostOutput,
 	})
 
 	if st.MessageID != "" {

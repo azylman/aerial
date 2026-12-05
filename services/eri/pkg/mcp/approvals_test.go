@@ -106,6 +106,7 @@ func TestApprovalsMCPHandler_ProtocolMethods(t *testing.T) {
 		assert.Contains(t, body, toolGetApproval)
 		assert.Contains(t, body, toolListApprovals)
 		assert.Contains(t, body, toolCancelApproval)
+		assert.Contains(t, body, `"post_output"`)
 	})
 }
 
@@ -145,9 +146,10 @@ func TestApprovalsMCPHandler_StageApproval(t *testing.T) {
 				"ttl_seconds":     300,
 				"options": []map[string]any{
 					{
-						"id":    "approve",
-						"label": "Approve",
-						"style": "success",
+						"id":          "approve",
+						"label":       "Approve",
+						"style":       "success",
+						"post_output": true,
 						"actions": []map[string]any{
 							{"server": "homeassistant", "tool": "turn_on", "arguments": map[string]any{"entity_id": "light.porch"}},
 						},
@@ -171,6 +173,9 @@ func TestApprovalsMCPHandler_StageApproval(t *testing.T) {
 	assert.Equal(t, "approval:"+wantID+":stage", gotIdemKey)
 	assert.Equal(t, "alpha", gotReq.Agent)
 	assert.Equal(t, "turn-42", gotReq.TurnID)
+	require.Len(t, gotReq.Options, 2)
+	assert.True(t, gotReq.Options[0].PostOutput)
+	assert.False(t, gotReq.Options[1].PostOutput)
 	assert.NotContains(t, rec.Body.String(), `"isError":true`)
 }
 

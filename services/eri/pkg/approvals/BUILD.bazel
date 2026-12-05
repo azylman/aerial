@@ -16,6 +16,7 @@ go_library(
         "//pkg/agent",
         "//pkg/k8sauth",
         "//pkg/mcpkit/client",
+        "//pkg/progresscard",
         "//pkg/strutil",
         "//services/eri/pkg/config",
         "//services/eri/pkg/delivery",
@@ -40,6 +41,7 @@ go_test(
     embed = [":approvals"],
     deps = [
         "//pkg/pgtest",
+        "//pkg/progresscard",
         "//services/eri/pkg/config",
         "//services/eri/pkg/env",
         "//services/eri/pkg/restatetest",

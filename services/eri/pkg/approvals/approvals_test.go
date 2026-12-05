@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pgtest"
+	"github.com/azylman/aerial/pkg/progresscard"
 )
 
 func TestMain(m *testing.M) {
@@ -334,9 +335,26 @@ func TestRenderCard_MultiRowAndRedaction(t *testing.T) {
 	editBody, ok := editContainer.Components[1].(*discordgo.TextDisplay)
 	require.True(t, ok)
 	assert.Contains(t, editBody.Content, "**Choice:** Option A (by admin-1)")
-	assert.Contains(t, editBody.Content, "✅ `ha/restart`: ok")
-	assert.Contains(t, editBody.Content, "❌ `ha/verify`:")
+	assert.Contains(t, editBody.Content, "✓ `ha/restart`")
+	assert.NotContains(t, editBody.Content, "`ha/restart`: ok")
+	assert.Contains(t, editBody.Content, "✕ `ha/verify`:")
 	assert.NotContains(t, editBody.Content, fakeToken)
+
+	// Custom progresscard Application Emojis override Unicode fallbacks.
+	customEmojis := progresscard.NewEmojiSet(map[string]string{
+		progresscard.BadgeDone:   "<:ae_done_v2:111>",
+		progresscard.BadgeFailed: "<:ae_failed_v2:222>",
+	})
+	customEdit := RenderCardEditWithEmojis(appr, customEmojis)
+	require.NotNil(t, customEdit.Components)
+	customContainer, ok := (*customEdit.Components)[0].(*discordgo.Container)
+	require.True(t, ok)
+	customBody, ok := customContainer.Components[1].(*discordgo.TextDisplay)
+	require.True(t, ok)
+	assert.Contains(t, customBody.Content, "<:ae_done_v2:111> `ha/restart`")
+	assert.NotContains(t, customBody.Content, "`ha/restart`: ok")
+	assert.Contains(t, customBody.Content, "<:ae_failed_v2:222> `ha/verify`:")
+	assert.NotContains(t, customBody.Content, fakeToken)
 
 	row1Edit, ok := editContainer.Components[2].(discordgo.ActionsRow)
 	require.True(t, ok)

@@ -191,7 +191,7 @@ func TestApprovalObject_LifecycleHandlers(t *testing.T) {
 		Title:      "Deploy?",
 		TTLSeconds: 60,
 		Options: []ApprovalOption{
-			{ID: "approve", Label: "Approve", Style: StyleSuccess, Actions: []ApprovalAction{{Server: "demo", Tool: "run"}}},
+			{ID: "approve", Label: "Approve", Style: StyleSuccess, PostOutput: true, Actions: []ApprovalAction{{Server: "demo", Tool: "run"}}},
 			{ID: "dismiss", Label: "Dismiss", Style: StyleSecondary},
 		},
 	})
@@ -220,11 +220,24 @@ func TestApprovalObject_LifecycleHandlers(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, restate.Code(http.StatusBadRequest), restate.AsTerminalError(err).Code())
 
-	// Choose action option -> executing.
+	// Choose action option -> executing and propagates ChannelID + PostOutput into ExecuteRequest.
+	kv.takeSends()
 	execState, err := obj.Choose(ctx, ChooseRequest{OptionID: "approve", DecidedBy: "admin"})
 	require.NoError(t, err)
 	assert.Equal(t, StatusExecuting, execState.Status)
 	assert.Equal(t, 2, execState.Generation)
+	chooseSends := kv.takeSends()
+	require.NotEmpty(t, chooseSends)
+	var execReq ExecuteRequest
+	foundExec := false
+	for _, s := range chooseSends {
+		if s.handler == "Execute" {
+			execReq, foundExec = s.payload.(ExecuteRequest)
+		}
+	}
+	require.True(t, foundExec)
+	assert.Equal(t, "chan-1", execReq.ChannelID)
+	assert.True(t, execReq.PostOutput)
 
 	// Choose while executing -> 412.
 	_, err = obj.Choose(ctx, ChooseRequest{OptionID: "dismiss", DecidedBy: "admin"})
@@ -478,6 +491,122 @@ func TestApprovalExecutor_ExecuteAndSyncCard(t *testing.T) {
 	_, err = exec.SyncCard(ctx, SyncCardRequest{Approval: Approval{ID: "app-1", ChannelID: "c1", MessageID: "m1"}, Generation: 2})
 	require.Error(t, err)
 	poster.editErr = nil
+}
+
+func TestApprovalExecutor_PostOutput(t *testing.T) {
+	t.Parallel()
+
+	mcpSrv := mcp.NewServer(&mcp.Implementation{Name: "unit-mcp", Version: "1.0"}, nil)
+	mcpSrv.AddTool(&mcp.Tool{Name: "ok_tool", InputSchema: map[string]any{"type": "object"}}, func(_ context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "ok-output"}}}, nil
+	})
+	ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return mcpSrv }, nil))
+	defer ts.Close()
+
+	type postedOutput struct {
+		channelID string
+		content   string
+		nonce     string
+	}
+	var postedOutputs []postedOutput
+	var outputPostErr error
+
+	exec := NewApprovalExecutor(ExecutorConfig{
+		AgentName:        "aerial",
+		AllowedAuthHosts: []string{"*.aerial", "127.0.0.1"},
+		OutputPoster: func(_ context.Context, channelID, content, nonce string) error {
+			postedOutputs = append(postedOutputs, postedOutput{channelID: channelID, content: content, nonce: nonce})
+			return outputPostErr
+		},
+		ServerResolver: func() map[string]env.ResolvedMCPServer {
+			return map[string]env.ResolvedMCPServer{
+				"demo": {
+					Name:      "demo",
+					ServerURL: ts.URL,
+					Policy:    env.ServerPolicy{UpstreamURL: ts.URL},
+				},
+			}
+		},
+	})
+
+	kv := &memApprovalKV{}
+	mc := newApprovalMockCtx(t, "app-1", kv, &Approval{ID: "app-1", Generation: 2})
+	ctx := restate.WithMockContext(mc)
+
+	// PostOutput=false posts no Discord output message.
+	_, err := exec.Execute(ctx, ExecuteRequest{
+		ApprovalID: "app-1",
+		ChannelID:  "chan-1",
+		Generation: 2,
+		Actions:    []ApprovalAction{{Server: "demo", Tool: "ok_tool"}},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, postedOutputs)
+	require.Len(t, kv.takeSends(), 1)
+
+	// PostOutput=true posts redacted output with deterministic nonce.
+	_, err = exec.Execute(ctx, ExecuteRequest{
+		ApprovalID: "app-1",
+		ChannelID:  "chan-1",
+		Generation: 2,
+		PostOutput: true,
+		Actions:    []ApprovalAction{{Server: "demo", Tool: "ok_tool"}},
+	})
+	require.NoError(t, err)
+	require.Len(t, postedOutputs, 1)
+	assert.Equal(t, "chan-1", postedOutputs[0].channelID)
+	assert.Equal(t, "ok-output", postedOutputs[0].content)
+	assert.Equal(t, OutputNonce("app-1", 2, 0), postedOutputs[0].nonce)
+	require.Len(t, kv.takeSends(), 1)
+	postedOutputs = nil
+
+	// Terminal 4xx error logs and still sends OnExecutionOutcome.
+	outputPostErr = &UpstreamStatusError{StatusCode: http.StatusForbidden, Body: "missing permissions"}
+	_, err = exec.Execute(ctx, ExecuteRequest{
+		ApprovalID: "app-1",
+		ChannelID:  "chan-1",
+		Generation: 2,
+		PostOutput: true,
+		Actions:    []ApprovalAction{{Server: "demo", Tool: "ok_tool"}},
+	})
+	require.NoError(t, err)
+	require.Len(t, postedOutputs, 1)
+	sends := kv.takeSends()
+	require.Len(t, sends, 1)
+	assert.Equal(t, "OnExecutionOutcome", sends[0].handler)
+
+	// splitOutputChunks splits safely on newlines and hard boundaries.
+	assert.Equal(t, []string{"short"}, splitOutputChunks("short", 10))
+	assert.Equal(t, []string{"aaaa", "bbbb"}, splitOutputChunks("aaaa\nbbbb", 6))
+	assert.Equal(t, []string{"abcdef", "ghij"}, splitOutputChunks("abcdefghij", 6))
+
+	// postOutput nil session error + Discord HTTP payload verification.
+	nilExec := NewApprovalExecutor(ExecutorConfig{AgentName: "aerial"})
+	require.Error(t, nilExec.postOutput(t.Context(), "chan-1", "hi", "nonce-1"))
+
+	var gotPayload discordOutputPostPayload
+	outTransport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		assert.NoError(t, json.NewDecoder(req.Body).Decode(&gotPayload))
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(`{"id":"msg-out-1"}`)),
+			Header:     make(http.Header),
+		}, nil
+	})
+	httpExec := NewApprovalExecutor(ExecutorConfig{
+		AgentName: "aerial",
+		DiscordSession: func() *discordgo.Session {
+			return &discordgo.Session{
+				Token:  "Bot test-token",
+				Client: &http.Client{Transport: outTransport},
+			}
+		},
+	})
+	require.NoError(t, httpExec.postOutput(t.Context(), "chan-1", "hello output", "nonce-abc"))
+	assert.Equal(t, "hello output", gotPayload.Content)
+	assert.Equal(t, discordgo.MessageFlagsSuppressEmbeds, gotPayload.Flags)
+	assert.Equal(t, "nonce-abc", gotPayload.Nonce)
+	assert.True(t, gotPayload.EnforceNonce)
 }
 
 func TestApprovalExecutor_DiscordHTTPAndHelpers(t *testing.T) {
