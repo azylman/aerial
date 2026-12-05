@@ -90,8 +90,7 @@ func MetadataWorkflowPath(repo string) string {
 
 // IsMetadataWorkflowPath reports whether path is an accepted metadata producer
 // workflow for repo and event. Pull request events accept ci.yml, while
-// main-branch events accept docker-publish.yml (with a temporary ci.yml fallback
-// for mirrormere until its split workflow deploys).
+// main-branch events accept docker-publish.yml.
 func IsMetadataWorkflowPath(repo, path, event string) bool {
 	primary := MetadataWorkflowPath(repo)
 	if primary == "" || path == "" {
@@ -99,9 +98,6 @@ func IsMetadataWorkflowPath(repo, path, event string) bool {
 	}
 	if event == model.GHEventPullRequest {
 		return path == ".github/workflows/ci.yml"
-	}
-	if repo[strings.LastIndex(repo, "/")+1:] == "mirrormere" && model.IsMainBuildEvent(event) && path == ".github/workflows/ci.yml" {
-		return true
 	}
 	return path == primary
 }

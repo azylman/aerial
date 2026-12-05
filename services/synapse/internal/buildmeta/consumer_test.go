@@ -366,8 +366,8 @@ func TestIsMetadataWorkflowPath(t *testing.T) {
 		{"mirrormere pr docker-publish rejected", "azylman/mirrormere", ".github/workflows/docker-publish.yml", model.GHEventPullRequest, false},
 		{"mirrormere main push docker-publish", "azylman/mirrormere", ".github/workflows/docker-publish.yml", model.BuildEventPush, true},
 		{"mirrormere main dispatch docker-publish", "azylman/mirrormere", ".github/workflows/docker-publish.yml", model.BuildEventDispatch, true},
-		{"mirrormere main push ci fallback", "azylman/mirrormere", ".github/workflows/ci.yml", model.BuildEventPush, true},
-		{"mirrormere main dispatch ci fallback", "azylman/mirrormere", ".github/workflows/ci.yml", model.BuildEventDispatch, true},
+		{"mirrormere main push ci rejected", "azylman/mirrormere", ".github/workflows/ci.yml", model.BuildEventPush, false},
+		{"mirrormere dispatch ci rejected", "azylman/mirrormere", ".github/workflows/ci.yml", model.BuildEventDispatch, false},
 		{"non-producer repo", "azylman/aerial-config", ".github/workflows/ci.yml", model.GHEventPullRequest, false},
 		{"empty path", "azylman/aerial", "", model.GHEventPullRequest, false},
 	}
