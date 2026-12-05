@@ -141,8 +141,3 @@ func (r *TurnRegistry) FindExecution(predicate func(te *turnExecution) bool) *tu
 	}
 	return nil
 }
-
-// Turns returns the pool's TurnRegistry.
-func (p *WorkerPool) Turns() *TurnRegistry {
-	return p.turns
-}

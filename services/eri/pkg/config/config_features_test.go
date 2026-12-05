@@ -307,15 +307,6 @@ func runVoiceEngineTests(t *testing.T) {
 		{"agy", "agy"},
 		{"AGY", "agy"},
 		{"  agy  ", "agy"},
-		{"gemini_api", "gemini_api"},
-		{"GEMINI_API", "gemini_api"},
-		{" gemini_api ", "gemini_api"},
-		{"gemini", "gemini_api"},
-		{"GEMINI", "gemini_api"},
-		{"  gemini  ", "gemini_api"},
-		{"direct_api", "gemini_api"},
-		{"DIRECT_API", "gemini_api"},
-		{" direct_api ", "gemini_api"},
 		{"custom", "agy"},
 		{"openai", "agy"},
 		{"12345", "agy"},
@@ -340,7 +331,7 @@ func runVoiceEngineTests(t *testing.T) {
 		{"claude inherits when voice whitespace", "claude", "   ", "claude"},
 		{"codex inherits when voice unset", "codex", "", "codex"},
 		{"muse inherits when voice unset", "muse", "", "muse"},
-		{"explicit gemini_api overrides global claude", "claude", "gemini_api", "gemini_api"},
+		{"unknown voice engine falls back to agy", "claude", "gemini_api", "agy"},
 		{"explicit agy overrides global claude", "claude", "agy", "agy"},
 		{"explicit claude overrides global agy", "agy", "claude", "claude"},
 	}
@@ -426,7 +417,7 @@ func runVoiceCloneTests(t *testing.T) {
 	require.Equal(t, "agy", (*ConfigData)(nil).VoiceEngine(), "nil voice accessors failed")
 	require.Empty(t, (*ConfigData)(nil).VoiceAllowedTools(), "nil voice accessors failed")
 
-	orig := &ConfigData{Voice: VoiceConfig{Engine: "gemini_api", Model: "gemini-2.5-flash", PrewarmedTargets: []string{"kiosk", "dock"}, AllowedTools: []string{"tool1", "tool2"}}}
+	orig := &ConfigData{Voice: VoiceConfig{Engine: "claude", Model: "gemini-2.5-flash", PrewarmedTargets: []string{"kiosk", "dock"}, AllowedTools: []string{"tool1", "tool2"}}}
 	cloned := cloneConfigData(orig)
 	cloned.Voice.PrewarmedTargets[0], cloned.Voice.AllowedTools[0] = "mutated", "mutated_tool"
 	cloned.Voice.PrewarmedTargets = append(cloned.Voice.PrewarmedTargets, "extra")
@@ -437,7 +428,7 @@ func runVoiceCloneTests(t *testing.T) {
 	require.Len(t, orig.Voice.PrewarmedTargets, 2, "Voice clone independence violated: %+v", orig.Voice)
 	require.Equal(t, "tool1", orig.Voice.AllowedTools[0], "Voice clone independence violated: %+v", orig.Voice)
 	require.Len(t, orig.Voice.AllowedTools, 2, "Voice clone independence violated: %+v", orig.Voice)
-	require.Equal(t, "gemini_api", orig.Voice.Engine, "Voice clone independence violated: %+v", orig.Voice)
+	require.Equal(t, "claude", orig.Voice.Engine, "Voice clone independence violated: %+v", orig.Voice)
 	require.Equal(t, "gemini-2.5-flash", orig.Voice.Model, "Voice clone independence violated: %+v", orig.Voice)
 
 	cfg := NewFromData(orig)
@@ -542,7 +533,7 @@ func TestAmbientContextConfig(t *testing.T) {
 		wantTemplate  string
 		wantToolName  string
 	}{
-		{"voice ambient", "channels: {default: {mode: threads}}\nvoice:\n  engine: gemini_api\n  ambient_context:\n    cache_ttl: '45s'\n    timeout_ms: 300\n    template_path: '/path/tmpl'\n    template: 'Voice: {{.now}}'\n    tools: [{name: ha, server: ha-mcp, tool: get_state, arguments: {entity_id: 'light.living'}}]\n", "45s", 300, "Voice: {{.now}}", "ha"},
+		{"voice ambient", "channels: {default: {mode: threads}}\nvoice:\n  engine: agy\n  ambient_context:\n    cache_ttl: '45s'\n    timeout_ms: 300\n    template_path: '/path/tmpl'\n    template: 'Voice: {{.now}}'\n    tools: [{name: ha, server: ha-mcp, tool: get_state, arguments: {entity_id: 'light.living'}}]\n", "45s", 300, "Voice: {{.now}}", "ha"},
 		{"channel ambient", "channels:\n  default: {mode: threads}\n  home:\n    mode: thread\n    ambient_context:\n      cache_ttl: '1m'\n      timeout_ms: 500\n      template: 'Chan: {{.now}}'\n      tools: [{name: weather, tool: current_weather, arguments: {city: 'San Francisco'}}]\n", "1m", 500, "Chan: {{.now}}", "weather"},
 	}
 	for _, tc := range tests {

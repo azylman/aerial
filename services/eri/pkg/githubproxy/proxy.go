@@ -15,7 +15,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
 
@@ -38,15 +37,6 @@ const (
 
 var httpClient = &http.Client{
 	Timeout: 0,
-}
-
-// Register mounts proxy routes on mux behind httpkit.LoopbackOnly, so the
-// PAT-bearing proxy is reachable only from inside the pod.
-func Register(mux *http.ServeMux, cfg *config.Config) {
-	mux.Handle(APIPrefix, httpkit.LoopbackOnly(APIHandler(cfg)))
-	mux.Handle(GitPrefix, httpkit.LoopbackOnly(GitHandler(cfg)))
-	mux.Handle(GHCRTokenPrefix, httpkit.LoopbackOnly(GHCRTokenHandler(cfg)))
-	mux.Handle(GHCRTokenPrefix+"/", httpkit.LoopbackOnly(GHCRTokenHandler(cfg)))
 }
 
 // APIHandler proxies APIPrefix requests to the GitHub REST API with

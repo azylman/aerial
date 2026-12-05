@@ -38,7 +38,8 @@ memory_store already dedupes: text at >= 0.85 cosine similarity to an existing f
 Never store secrets, tokens or credentials, including in supersedes_id updates (they skip the admission gate).`
 
 // NewServer creates and initializes the Server.
-func NewServer(handler *ToolHandler, extractFn ...func(ctx context.Context, threadID, requestID string) error) *Server {
+// extractFn runs one thread's extraction for POST /admin/extract (CovenThread via Restate ingress).
+func NewServer(handler *ToolHandler, extractFn func(ctx context.Context, threadID, requestID string) error) *Server {
 	if handler == nil {
 		panic("server: handler cannot be nil")
 	}
@@ -52,11 +53,6 @@ func NewServer(handler *ToolHandler, extractFn ...func(ctx context.Context, thre
 		Name:    "coven",
 		Version: "1.0.0",
 	}, &mcp.ServerOptions{Instructions: serverInstructions})
-
-	fn := func(ctx context.Context, threadID, _ string) error { return handler.Extract(ctx, threadID) }
-	if len(extractFn) > 0 {
-		fn = extractFn[0]
-	}
 
 	var auth *k8sauth.Authenticator
 	stack := config.DefaultStack
@@ -74,7 +70,7 @@ func NewServer(handler *ToolHandler, extractFn ...func(ctx context.Context, thre
 		role:      handler.Role(),
 		stack:     stack,
 		auth:      auth,
-		extractFn: fn,
+		extractFn: extractFn,
 	}
 	s.registerTools()
 

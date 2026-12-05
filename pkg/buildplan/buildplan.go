@@ -350,7 +350,7 @@ type FailChunkResponse struct {
 	Agent       string `json:"agent,omitempty"`
 }
 
-// AttachChunkPRRequest represents the payload for POST /chunks/attach-pr.
+// AttachChunkPRRequest is the BuildRouter RouteAttachPR payload that attaches a PR to a chunk or standalone build.
 type AttachChunkPRRequest struct {
 	ChunkID                string              `json:"chunk_id,omitempty"`
 	PRNumber               int                 `json:"pr_number"`
