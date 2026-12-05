@@ -64,24 +64,12 @@ func TestServiceNaming(t *testing.T) {
 	}
 }
 
-// mockDeliverer is a plain status-widget and direct-message deliverer that
-// records the last direct message.
+// mockDeliverer is a plain deliverer with no agent-routing capabilities; the
+// fakes that embed it add them and record the last direct message.
 type mockDeliverer struct {
-	msgID       string
 	err         error
 	lastChannel string
 	lastContent string
-	// deleted records each DeleteStatusWidget as "<agent> <channel> <message>".
-	deleted []string
-}
-
-func (m *mockDeliverer) DeleteStatusWidget(_ context.Context, agent, channelID, messageID string) error {
-	m.deleted = append(m.deleted, agent+" "+channelID+" "+messageID)
-	return m.err
-}
-
-func (m *mockDeliverer) DeliverStatusWidget(_ context.Context, _ StatusWidgetRequest) (string, error) {
-	return m.msgID, m.err
 }
 
 var errBoom = errors.New("boom")
@@ -343,90 +331,6 @@ func TestRestateEriClient_Prompt(t *testing.T) {
 // The widget and message tables set Discord auth with SetDiscordAuth, so the
 // DISCORD_TOKEN the constructor reads from the process env never matters.
 
-func TestRestateEriClient_Widget(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name      string
-		auth      bool
-		noRestate bool
-		noEri     bool
-		deliverer *mockDeliverer
-		wantID    string
-		wantErr   string
-		wantCalls []string
-	}{
-		{name: "direct deliverer with auth and restate", auth: true, deliverer: &mockDeliverer{msgID: "msg-direct-1"}, wantID: "msg-direct-1"},
-		{name: "missing auth errors", deliverer: &mockDeliverer{msgID: "unused"}, wantErr: "direct widget delivery is unconfigured"},
-		{name: "missing restate url errors", auth: true, noRestate: true, deliverer: &mockDeliverer{msgID: "unused"}, wantErr: "restate url not configured"},
-		{name: "unconfigured errors", auth: true, wantErr: "direct widget delivery is unconfigured"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			ingress, eri := restateClientFake(t, "/discord/widget", 0, `{"message_id":"msg-eri"}`)
-			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, tc.noEri, "")
-			var deliverer StatusWidgetDeliverer
-			if tc.deliverer != nil {
-				deliverer = tc.deliverer
-			}
-			client := NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil, deliverer)
-			client.SetDiscordAuth(tc.auth)
-			got, err := client.Widget(context.Background(), StatusWidgetRequest{ID: "w1"})
-			requireErrText(t, err, tc.wantErr)
-			assert.Equal(t, tc.wantID, got)
-			assert.Equal(t, tc.wantCalls, restateClientCalls(ingress, eri))
-		})
-	}
-}
-
-func TestRestateEriClient_DeleteWidget(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name        string
-		auth        bool
-		noRestate   bool
-		deliverer   *mockDeliverer
-		agent       string
-		channel     string
-		message     string
-		ctxAgent    string
-		wantErr     string
-		wantDeleted []string
-	}{
-		{name: "direct deliverer deletes with the explicit agent", auth: true, deliverer: &mockDeliverer{}, agent: "Beta", channel: " ch-1 ", message: " m1 ", wantDeleted: []string{"beta ch-1 m1"}},
-		{name: "empty agent resolves from context", auth: true, deliverer: &mockDeliverer{}, ctxAgent: "alpha", channel: "ch-1", message: "m1", wantDeleted: []string{"alpha ch-1 m1"}},
-		{name: "deliverer error propagates", auth: true, deliverer: &mockDeliverer{err: errBoom}, channel: "ch-1", message: "m1", wantErr: "boom", wantDeleted: []string{"aerial ch-1 m1"}},
-		{name: "missing auth is a fallback no-op", deliverer: &mockDeliverer{}, channel: "ch-1", message: "m1"},
-		{name: "missing restate url is a fallback no-op", auth: true, noRestate: true, deliverer: &mockDeliverer{}, channel: "ch-1", message: "m1"},
-		{name: "no deliverer is a fallback no-op", auth: true, channel: "ch-1", message: "m1"},
-		{name: "blank message is a no-op", auth: true, deliverer: &mockDeliverer{}, channel: "ch-1", message: " "},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			ingress, eri := restateClientFake(t, "/discord/widget", 0, `{}`)
-			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, false, "")
-			var deliverer StatusWidgetDeliverer
-			if tc.deliverer != nil {
-				deliverer = tc.deliverer
-			}
-			client := NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil, deliverer)
-			client.SetDiscordAuth(tc.auth)
-			ctx := context.Background()
-			if tc.ctxAgent != "" {
-				ctx = WithAgent(ctx, tc.ctxAgent)
-			}
-			requireErrText(t, client.DeleteWidget(ctx, tc.agent, tc.channel, tc.message), tc.wantErr)
-			var deleted []string
-			if tc.deliverer != nil {
-				deleted = tc.deliverer.deleted
-			}
-			assert.Equal(t, tc.wantDeleted, deleted)
-			assert.Empty(t, restateClientCalls(ingress, eri))
-		})
-	}
-}
-
 func TestRestateEriClient_DispatchStatus(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -544,10 +448,7 @@ func TestRestateEriClient_NilReceiver(t *testing.T) {
 	assert.Error(t, nilClient.CancelDispatch(ctx, "c1"), "expected error on nil client CancelDispatch")
 	assert.Error(t, nilClient.Prompt(ctx, "th1", "p"), "expected error on nil client Prompt")
 	assert.Error(t, nilClient.PromptKeyed(ctx, "th1", "p", "k"), "expected error on nil client PromptKeyed")
-	_, err := nilClient.Widget(ctx, StatusWidgetRequest{})
-	assert.Error(t, err, "expected error on nil client Widget")
 	assert.Error(t, nilClient.Message(ctx, "ch1", "m"), "expected error on nil client Message")
-	assert.Error(t, nilClient.DeleteWidget(ctx, "a", "ch1", "m1"), "expected error on nil client DeleteWidget")
 	assert.Error(t, nilClient.PromptAgent(ctx, "a", "th1", "p", "k"), "expected error on nil client PromptAgent")
 	assert.Error(t, nilClient.DispatchRestate(ctx, eriwire.BrainDispatchRequest{}), "expected error on nil client DispatchRestate")
 	assert.Error(t, nilClient.MessageAgent(ctx, "a", "ch1", "m"), "expected error on nil client MessageAgent")
@@ -658,8 +559,6 @@ func TestRestateEriClient_ClaimChecklistHandoff(t *testing.T) {
 }
 
 type threadResolvingDeliverer struct {
-	mockDeliverer
-
 	resolvedID  string
 	resolveErr  error
 	called      bool
