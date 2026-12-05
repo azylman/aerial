@@ -387,17 +387,24 @@ func TestResolver_PrimeConfigured(t *testing.T) {
 		}
 	}
 
-	// 2. Pre-cancelled context does not prime or cache providers
+	// 2. Pre-cancelled context does not prime or cache providers. A dedicated server keeps
+	// any wrongly started background prime from affecting the later counts.
+	var canceledCalls atomic.Int32
+	canceledSrv := newMockMCPServer(t, &canceledCalls, "sess-canceled")
 	canceledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
 	cfgCanceled := config.NewFromData(&config.ConfigData{
-		McpServers: servers,
-		Voice:      config.VoiceConfig{AmbientContext: ambient("Voice Canceled")},
+		McpServers: config.TargetMcpConfig{
+			Common: map[string]json.RawMessage{"srv-canceled": []byte(fmt.Sprintf(`{"serverUrl":%q}`, canceledSrv.URL))},
+		},
+		Voice: config.VoiceConfig{AmbientContext: ambient("Voice Canceled")},
 	})
 	rCanceled := NewResolver(cfgCanceled)
 	t.Cleanup(func() { _ = rCanceled.Close() })
 	rCanceled.PrimeConfigured(canceledCtx)
-	require.Equal(t, int32(0), calls.Load(), "pre-canceled PrimeConfigured must not call tools")
+	// Priming runs on a detached goroutine, so watch for a window rather than reading once.
+	require.Never(t, func() bool { return canceledCalls.Load() > 0 }, 500*time.Millisecond, 10*time.Millisecond,
+		"pre-canceled PrimeConfigured must not reach the MCP server")
 
 	// 3. Active context primes voice and sorted channel contexts into cache before Resolve
 	cfg := config.NewFromData(&config.ConfigData{

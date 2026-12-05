@@ -1146,6 +1146,15 @@ func runPrewarmTestCase(t *testing.T, nilResolver, cancelCtx, hasAmbient bool) {
 		}
 	}
 	stopPrewarm()
+	if cancelCtx {
+		// Priming runs on a detached goroutine, so watch for a window.
+		select {
+		case <-toolCalled:
+			require.FailNow(t, "canceled PrewarmAmbientResolver must not invoke ambient tools")
+		case <-time.After(500 * time.Millisecond):
+		}
+		return
+	}
 	// Stop the MCP server after prewarming so ResolveVoice can only return tool data
 	// if PrewarmAmbientResolver already cached the primed provider.
 	closeServer()
@@ -1153,10 +1162,6 @@ func runPrewarmTestCase(t *testing.T, nilResolver, cancelCtx, hasAmbient bool) {
 	require.NotNil(t, vAmb)
 	out, err := resolver.ResolveVoice(context.Background(), vAmb)
 	require.NoError(t, err)
-	if cancelCtx {
-		assert.NotContains(t, out, "Prewarmed Voice Ambient: ready")
-		return
-	}
 	assert.Contains(t, out, "Prewarmed Voice Ambient: ready")
 }
 
