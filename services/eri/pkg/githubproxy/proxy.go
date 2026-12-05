@@ -23,15 +23,18 @@ const (
 	APIPrefix       = "/internal/github-api/"
 	GitPrefix       = "/internal/github-git/"
 	GHCRTokenPrefix = "/internal/github-ghcr-token"
+	MCPPrefix       = "/internal/github-mcp"
 )
 
 const (
 	defaultAPIBase      = "https://api.github.com"
 	defaultGitBase      = "https://github.com"
 	defaultGHCRTokenURL = "https://ghcr.io/token"
+	defaultMCPURL       = "http://github-mcp.aerial/mcp"
 	apiBaseEnv          = "GITHUB_API_URL"
 	gitBaseEnv          = "AERIAL_GITHUB_GIT_UPSTREAM"
 	ghcrTokenURLEnv     = "AERIAL_GHCR_TOKEN_UPSTREAM"
+	mcpURLEnv           = "AERIAL_GITHUB_MCP_UPSTREAM"
 	patMissingBody      = `{"error":"GitHub PAT not configured"}`
 )
 
@@ -148,6 +151,52 @@ func GHCRTokenHandler(cfg *config.Config) http.HandlerFunc {
 
 		authVal := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + pat))
 		proxyReq.Header.Set("Authorization", "Basic "+authVal)
+
+		resp, err := httpClient.Do(proxyReq)
+		if err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":"Upstream proxy error: %v"}`, err), http.StatusBadGateway)
+			return
+		}
+		defer resp.Body.Close()
+
+		StreamResponse(w, resp)
+	}
+}
+
+// MCPHandler proxies MCPPrefix requests to github-mcp with Bearer PAT auth,
+// preserving SSE chunk streaming via StreamResponse.
+func MCPHandler(cfg *config.Config) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		pat, ok := resolvePAT(cfg)
+		if !ok {
+			http.Error(w, patMissingBody, http.StatusServiceUnavailable)
+			return
+		}
+		if r.URL.Path != MCPPrefix && r.URL.Path != MCPPrefix+"/" {
+			http.NotFound(w, r)
+			return
+		}
+
+		targetURL := upstreamBase(mcpURLEnv, defaultMCPURL)
+		if r.URL.RawQuery != "" {
+			targetURL += "?" + r.URL.RawQuery
+		}
+
+		proxyReq, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL, r.Body)
+		if err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":"Failed to create proxy request: %v"}`, err), http.StatusInternalServerError)
+			return
+		}
+
+		for k, vv := range r.Header {
+			if strings.EqualFold(k, "Authorization") || strings.EqualFold(k, "Connection") || strings.EqualFold(k, "Transfer-Encoding") {
+				continue
+			}
+			for _, v := range vv {
+				proxyReq.Header.Add(k, v)
+			}
+		}
+		proxyReq.Header.Set("Authorization", "Bearer "+pat)
 
 		resp, err := httpClient.Do(proxyReq)
 		if err != nil {

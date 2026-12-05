@@ -77,6 +77,7 @@ func TestRegister(t *testing.T) {
 	t.Setenv("GITHUB_API_URL", upstream.URL)
 	t.Setenv("AERIAL_GITHUB_GIT_UPSTREAM", upstream.URL+"/")
 	t.Setenv("AERIAL_GHCR_TOKEN_UPSTREAM", upstream.URL+"/token")
+	t.Setenv("AERIAL_GITHUB_MCP_UPSTREAM", upstream.URL+"/mcp")
 
 	const pat = "dummy-proxy-pat"
 	// base64("x-access-token:dummy-proxy-pat"), derived by hand.
@@ -179,6 +180,36 @@ func TestRegister(t *testing.T) {
 			target: "/internal/github-git/org/repo.git/info/refs", remoteAddr: "127.0.0.1:5000",
 			wantStatus: http.StatusServiceUnavailable, wantSubstr: "GitHub PAT not configured",
 		},
+		{
+			name: "mcp forwards post with bearer auth and strips client auth", cfg: cfgWithPAT(pat), method: http.MethodPost,
+			target: "/internal/github-mcp", remoteAddr: "127.0.0.1:5000",
+			headers:    map[string]string{"Authorization": "Bearer client-supplied", "X-Github-Api-Version": "2022-11-28"},
+			body:       `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
+			wantStatus: http.StatusOK,
+			wantEcho:   &upstreamEcho{Auth: "Bearer dummy-proxy-pat", Path: "/mcp", APIVersion: "2022-11-28", Method: http.MethodPost, Body: `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`},
+		},
+		{
+			name: "mcp forwards get with query and trailing slash", cfg: cfgWithPAT(pat), method: http.MethodGet,
+			target: "/internal/github-mcp/?session=abc", remoteAddr: "127.0.0.1:5000",
+			wantStatus: http.StatusOK,
+			wantEcho:   &upstreamEcho{Auth: "Bearer dummy-proxy-pat", Path: "/mcp", Query: "session=abc", Method: http.MethodGet},
+		},
+		{
+			name: "mcp forwards delete", cfg: cfgWithPAT(pat), method: http.MethodDelete,
+			target: "/internal/github-mcp", remoteAddr: "127.0.0.1:5000",
+			wantStatus: http.StatusOK,
+			wantEcho:   &upstreamEcho{Auth: "Bearer dummy-proxy-pat", Path: "/mcp", Method: http.MethodDelete},
+		},
+		{
+			name: "mcp rejects unexpected subpath with 404", cfg: cfgWithPAT(pat), method: http.MethodPost,
+			target: "/internal/github-mcp/extra", remoteAddr: "127.0.0.1:5000",
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name: "mcp missing PAT returns 503", cfg: cfgWithPAT(""), method: http.MethodPost,
+			target: "/internal/github-mcp", remoteAddr: "127.0.0.1:5000",
+			wantStatus: http.StatusServiceUnavailable, wantSubstr: "GitHub PAT not configured",
+		},
 	}
 
 	for _, tc := range tests {
@@ -196,6 +227,8 @@ func mountProxyRoutes(mux *http.ServeMux, cfg *config.Config) {
 	mux.Handle(GitPrefix, GitHandler(cfg))
 	mux.Handle(GHCRTokenPrefix, GHCRTokenHandler(cfg))
 	mux.Handle(GHCRTokenPrefix+"/", GHCRTokenHandler(cfg))
+	mux.Handle(MCPPrefix, MCPHandler(cfg))
+	mux.Handle(MCPPrefix+"/", MCPHandler(cfg))
 }
 
 func checkProxyResponse(t *testing.T, handler http.Handler, method, target, remoteAddr, body string, headers map[string]string, wantStatus int, wantSubstr string, wantEcho *upstreamEcho) {
@@ -227,6 +260,35 @@ func TestAPIHandler(t *testing.T) {
 
 func TestGHCRTokenHandler(t *testing.T) {
 	runProxyHandlerErrors(t, "AERIAL_GHCR_TOKEN_UPSTREAM", "/internal/github-ghcr-token?scope=repository:azylman/aerial:pull&service=ghcr.io/token", GHCRTokenHandler)
+}
+
+func TestMCPHandler(t *testing.T) {
+	runProxyHandlerErrors(t, "AERIAL_GITHUB_MCP_UPSTREAM", "/internal/github-mcp", MCPHandler)
+
+	t.Run("streams SSE chunks", func(t *testing.T) {
+		sseUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "Bearer dummy-proxy-pat", r.Header.Get("Authorization"))
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			flusher, ok := w.(http.Flusher)
+			require.True(t, ok)
+			_, _ = io.WriteString(w, "event: message\ndata: {\"id\":1}\n\n")
+			flusher.Flush()
+			_, _ = io.WriteString(w, "event: message\ndata: {\"id\":2}\n\n")
+			flusher.Flush()
+		}))
+		t.Cleanup(sseUpstream.Close)
+		t.Setenv("AERIAL_GITHUB_MCP_UPSTREAM", sseUpstream.URL+"/mcp")
+
+		req := httptest.NewRequest(http.MethodPost, MCPPrefix, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+		rec := httptest.NewRecorder()
+		MCPHandler(cfgWithPAT("dummy-proxy-pat"))(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, "text/event-stream", rec.Header().Get("Content-Type"))
+		assert.True(t, rec.Flushed)
+		assert.Equal(t, "event: message\ndata: {\"id\":1}\n\nevent: message\ndata: {\"id\":2}\n\n", rec.Body.String())
+	})
 }
 
 func runProxyHandlerErrors(t *testing.T, envVar, reqPath string, getHandler func(cfg *config.Config) http.HandlerFunc) {

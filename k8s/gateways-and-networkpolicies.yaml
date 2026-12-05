@@ -509,6 +509,14 @@ spec:
       ports:
         - port: 8080
           protocol: TCP
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: runner
+              actions.github.com/scale-set-name: deploy-runner-aerial-config
+      ports:
+        - port: 8080
+          protocol: TCP
   podSelector:
     matchLabels:
       app.kubernetes.io/name: eri
@@ -949,5 +957,25 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: egress-proxy
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: github-mcp-ingress-netpol
+  namespace: default
+spec:
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: egress-proxy
+      ports:
+        - port: 8080
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: github-mcp
   policyTypes:
     - Ingress
