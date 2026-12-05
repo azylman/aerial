@@ -166,12 +166,6 @@ func (*fakeEriClient) Prompt(context.Context, string, string) error { return nil
 
 func (*fakeEriClient) PromptKeyed(context.Context, string, string, string) error { return nil }
 
-func (*fakeEriClient) Widget(context.Context, executor.StatusWidgetRequest) (string, error) {
-	return "", nil
-}
-
-func (*fakeEriClient) DeleteWidget(context.Context, string, string, string) error { return nil }
-
 func (*fakeEriClient) UpsertCard(context.Context, string, cardwire.UpsertCardRequest) (string, error) {
 	return "", nil
 }

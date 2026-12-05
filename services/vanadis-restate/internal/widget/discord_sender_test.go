@@ -3,7 +3,6 @@ package widget
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -24,21 +23,12 @@ type mockWidgetSender struct {
 	sendMsg    *discordgo.Message
 	nilSendMsg bool
 	sendErr    error
-	editMsg    *discordgo.Message
-	editErr    error
-	deleteErr  error
-	msgs       []*discordgo.Message
-	msgsErr    error
 	channel    *discordgo.Channel
 	channelErr error
 
 	lastSendChannelID string
 	lastSendData      *discordgo.MessageSend
 	lastSendContext   context.Context
-	lastEditData      *discordgo.MessageEdit
-	lastEditContext   context.Context
-	lastDeleteID      string
-	lastDeleteChannel string
 }
 
 func extractTestComponentsText(components []discordgo.MessageComponent) string {
@@ -86,45 +76,6 @@ func (m *mockWidgetSender) ChannelMessageSendComplex(channelID string, data *dis
 	return &discordgo.Message{ID: "msg-default-new", ChannelID: channelID}, nil
 }
 
-func (m *mockWidgetSender) ChannelMessageEditComplex(edit *discordgo.MessageEdit, opts ...discordgo.RequestOption) (*discordgo.Message, error) {
-	m.lastEditData = edit
-	if len(opts) > 0 {
-		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/", http.NoBody)
-		if err != nil {
-			panic(err)
-		}
-		cfg := &discordgo.RequestConfig{Request: req}
-		for _, opt := range opts {
-			if opt != nil {
-				opt(cfg)
-			}
-		}
-		if cfg.Request != nil {
-			m.lastEditContext = cfg.Request.Context()
-		}
-	}
-	if m.editErr != nil {
-		return nil, m.editErr
-	}
-	if m.editMsg != nil {
-		return m.editMsg, nil
-	}
-	return &discordgo.Message{ID: edit.ID, ChannelID: edit.Channel}, nil
-}
-
-func (m *mockWidgetSender) ChannelMessages(_ string, _ int, _, _, _ string, _ ...discordgo.RequestOption) ([]*discordgo.Message, error) {
-	if m.msgsErr != nil {
-		return nil, m.msgsErr
-	}
-	return m.msgs, nil
-}
-
-func (m *mockWidgetSender) ChannelMessageDelete(channelID, messageID string, _ ...discordgo.RequestOption) error {
-	m.lastDeleteChannel = channelID
-	m.lastDeleteID = messageID
-	return m.deleteErr
-}
-
 func (m *mockWidgetSender) Channel(_ string, _ ...discordgo.RequestOption) (*discordgo.Channel, error) {
 	if m.channelErr != nil {
 		return nil, m.channelErr
@@ -142,27 +93,6 @@ func widgetReq(status string, chunkStatuses ...string) ericlient.StatusWidgetReq
 		req.Chunks = append(req.Chunks, ericlient.StatusWidgetChunk{Status: s})
 	}
 	return req
-}
-
-// timedWidgetReq stamps req and its chunks as started at start; non-running chunks complete at end.
-func timedWidgetReq(req ericlient.StatusWidgetRequest, start, end time.Time) ericlient.StatusWidgetRequest {
-	req.StartedAt = start
-	for i := range req.Chunks {
-		req.Chunks[i].StartedAt = start
-		if req.Chunks[i].Status != "running" {
-			req.Chunks[i].CompletedAt = end
-		}
-	}
-	return req
-}
-
-// msgs builds n channel messages m1..mn posted age before widgetSenderNow with the given flags.
-func msgs(n int, age time.Duration, flags discordgo.MessageFlags) []*discordgo.Message {
-	out := make([]*discordgo.Message, 0, n)
-	for i := 1; i <= n; i++ {
-		out = append(out, &discordgo.Message{ID: fmt.Sprintf("m%d", i), Timestamp: widgetSenderNow.Add(-age), Flags: flags})
-	}
-	return out
 }
 
 // newSenderDeliverer builds a deliverer whose default agent sends through sender (none when nil) and whose
@@ -188,457 +118,6 @@ func senderMock(d *DiscordWidgetDeliverer, agent string) *mockWidgetSender {
 	}
 	m, _ := d.agentSenders[normalizeRunnerAgent(agent)].(*mockWidgetSender)
 	return m
-}
-
-func TestShouldSinkWidget(t *testing.T) {
-	t.Parallel()
-	cv2 := discordgo.MessageFlagsIsComponentsV2
-	tests := []struct {
-		name    string
-		sender  *mockWidgetSender
-		channel string
-		msgID   string
-		want    bool
-	}{
-		{name: "nil sender returns false", channel: "chan-1", msgID: "msg-1"},
-		{name: "empty channel ID returns false", sender: &mockWidgetSender{}, msgID: "msg-1"},
-		{name: "empty message ID returns false", sender: &mockWidgetSender{}, channel: "chan-1"},
-		{name: "messages error returns false", sender: &mockWidgetSender{msgsErr: errors.New("fetch error")}, channel: "chan-1", msgID: "msg-1"},
-		{name: "empty messages returns false", sender: &mockWidgetSender{msgs: msgs(0, 0, 0)}, channel: "chan-1", msgID: "msg-1"},
-		{
-			name: "fewer than threshold and recent returns false", sender: &mockWidgetSender{msgs: msgs(2, 5*time.Minute, 0)}, channel: "chan-1",
-			msgID: "msg-1",
-		},
-		{
-			name: "exactly 4 regular messages triggers sink", sender: &mockWidgetSender{msgs: msgs(4, 5*time.Minute, 0)}, channel: "chan-1",
-			msgID: "msg-1", want: true,
-		},
-		{
-			name:   "Components V2 messages are ignored from count",
-			sender: &mockWidgetSender{msgs: append(msgs(2, 5*time.Minute, cv2), msgs(2, 5*time.Minute, 0)...)}, channel: "chan-1", msgID: "msg-1",
-		},
-		{name: "self message ID is ignored from count", sender: &mockWidgetSender{msgs: msgs(4, 5*time.Minute, 0)}, channel: "chan-1", msgID: "m1"},
-		{
-			name: "idle threshold exceeded triggers sink with fewer messages", sender: &mockWidgetSender{msgs: msgs(1, 20*time.Minute, 0)},
-			channel: "chan-1", msgID: "msg-1", want: true,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			var sender DiscordWidgetSender
-			if tc.sender != nil {
-				sender = tc.sender
-			}
-			assert.Equal(t, tc.want, shouldSinkWidget(sender, tc.channel, tc.msgID, widgetSenderNow))
-		})
-	}
-}
-
-func TestWidgetMessageHasHeader(t *testing.T) {
-	t.Parallel()
-	cv2 := discordgo.MessageFlagsIsComponentsV2
-	containerWithHeader := func(header string) []discordgo.MessageComponent {
-		return []discordgo.MessageComponent{
-			&discordgo.Container{
-				Components: []discordgo.MessageComponent{
-					&discordgo.TextDisplay{
-						Content: header,
-					},
-				},
-			},
-		}
-	}
-	sectionWithHeader := func(header string) []discordgo.MessageComponent {
-		return []discordgo.MessageComponent{
-			&discordgo.Section{
-				Components: []discordgo.MessageComponent{
-					&discordgo.TextDisplay{
-						Content: header,
-					},
-				},
-			},
-		}
-	}
-
-	tests := []struct {
-		name       string
-		msg        *discordgo.Message
-		wantHeader string
-		want       bool
-	}{
-		{name: "nil message returns false", wantHeader: "### Header", want: false},
-		{
-			name:       "message without Components V2 flag returns false",
-			msg:        &discordgo.Message{Components: containerWithHeader("### Header")},
-			wantHeader: "### Header",
-			want:       false,
-		},
-		{
-			name:       "empty wantHeader returns false",
-			msg:        &discordgo.Message{Flags: cv2, Components: containerWithHeader("### Header")},
-			wantHeader: "",
-			want:       false,
-		},
-		{
-			name:       "message with matching header in container returns true",
-			msg:        &discordgo.Message{Flags: cv2, Components: containerWithHeader("### 🛠️ Build 1")},
-			wantHeader: "### 🛠️ Build 1",
-			want:       true,
-		},
-		{
-			name:       "header comparison trims whitespace",
-			msg:        &discordgo.Message{Flags: cv2, Components: containerWithHeader("  ### 🛠️ Build 1 \n")},
-			wantHeader: "### 🛠️ Build 1",
-			want:       true,
-		},
-		{
-			name:       "message with matching header in section returns true",
-			msg:        &discordgo.Message{Flags: cv2, Components: sectionWithHeader("### 🛠️ Build 1")},
-			wantHeader: "### 🛠️ Build 1",
-			want:       true,
-		},
-		{
-			name:       "message with different header returns false",
-			msg:        &discordgo.Message{Flags: cv2, Components: containerWithHeader("### 🛠️ Other Build")},
-			wantHeader: "### 🛠️ Build 1",
-			want:       false,
-		},
-		{
-			name:       "message with empty components returns false",
-			msg:        &discordgo.Message{Flags: cv2, Components: nil},
-			wantHeader: "### 🛠️ Build 1",
-			want:       false,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got := widgetMessageHasHeader(tc.msg, tc.wantHeader)
-			assert.Equal(t, tc.want, got)
-		})
-	}
-}
-
-func TestDeliverStatusWidget(t *testing.T) {
-	t.Parallel()
-	notFoundErr := &discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusNotFound}}
-	forbidden := &http.Response{StatusCode: http.StatusForbidden}
-	foreignAuthor := &discordgo.APIErrorMessage{Code: 50005, Message: "Cannot edit a message authored by another user"}
-	foreignAuthorErr := &discordgo.RESTError{Response: forbidden, Message: foreignAuthor}
-	missingPermsErr := &discordgo.RESTError{Response: forbidden, Message: &discordgo.APIErrorMessage{Code: 50013, Message: "Missing Permissions"}}
-	missingAccessErr := &discordgo.RESTError{Response: forbidden, Message: &discordgo.APIErrorMessage{Code: 50001, Message: "Missing Access"}}
-	buried := msgs(1, 20*time.Minute, 0)
-	errBoom := errors.New("boom")
-	orphanCard := func(id, title string) *discordgo.Message {
-		return &discordgo.Message{
-			ID:    id,
-			Flags: discordgo.MessageFlagsIsComponentsV2,
-			Components: []discordgo.MessageComponent{
-				&discordgo.Container{
-					Components: []discordgo.MessageComponent{
-						&discordgo.TextDisplay{
-							Content: buildWidgetHeaderText(ericlient.StatusWidgetRequest{ChannelID: "chan-1", Title: title}),
-						},
-					},
-				},
-			},
-		}
-	}
-	orphanBuild1 := []*discordgo.Message{orphanCard("msg-orphan-1", "Build 1")}
-	orphanOtherBuild := []*discordgo.Message{orphanCard("msg-orphan-other", "Different Build")}
-
-	type dwCase struct {
-		name         string
-		sender       *mockWidgetSender
-		channel      string
-		msgID        string
-		skipSink     bool
-		wantID       string
-		wantErr      string
-		wantSent     bool
-		wantDeleteID string
-	}
-	row := func(name string, sender *mockWidgetSender, ch, msgID, wantID, wantErr string, wantSent bool, wantDel string, skipSink bool) dwCase {
-		return dwCase{name: name, sender: sender, channel: ch, msgID: msgID, wantID: wantID, wantErr: wantErr, wantSent: wantSent, wantDeleteID: wantDel, skipSink: skipSink}
-	}
-
-	tests := []dwCase{
-		row("nil sender returns error", nil, "chan-1", "", "", "discord widget sender is nil", false, "", false),
-		row("empty channel ID returns error", &mockWidgetSender{}, "", "", "", "channel_id is required", false, "", false),
-		row("new message success", &mockWidgetSender{sendMsg: &discordgo.Message{ID: "msg-new-123"}}, "chan-1", "", "msg-new-123", "", true, "", false),
-		row("new message send failure", &mockWidgetSender{sendErr: errors.New("network failure")}, "chan-1", "", "", "failed to send status widget message", true, "", false),
-		row("new message send nil message returns error", &mockWidgetSender{nilSendMsg: true}, "chan-1", "", "", "received nil message", true, "", false),
-		row("edit existing message success", &mockWidgetSender{editMsg: &discordgo.Message{ID: "msg-orig-1"}}, "chan-1", "msg-orig-1", "msg-orig-1", "", false, "", false),
-		row("edit existing message 404 recovers by creating new", &mockWidgetSender{editErr: notFoundErr, sendMsg: &discordgo.Message{ID: "msg-recreated-2"}}, "chan-1", "msg-deleted-1", "msg-recreated-2", "", true, "", false),
-		row("edit existing message 404 recreate error fails", &mockWidgetSender{editErr: notFoundErr, sendErr: errors.New("recreate error")}, "chan-1", "msg-deleted-1", "", "failed to send new status widget message after 404 edit", true, "", false),
-		row("edit existing message 404 recreate nil message fails", &mockWidgetSender{editErr: notFoundErr, nilSendMsg: true}, "chan-1", "msg-deleted-1", "", "received nil message", true, "", false),
-		row("edit existing non-404 error fails", &mockWidgetSender{editErr: errors.New("edit permission denied")}, "chan-1", "msg-err-1", "", "failed to edit status widget message", false, "", false),
-		row("edit foreign-authored message re-posts and deletes old", &mockWidgetSender{editErr: foreignAuthorErr, sendMsg: &discordgo.Message{ID: "msg-reposted-1"}}, "chan-1", "msg-foreign-1", "msg-reposted-1", "", true, "msg-foreign-1", false),
-		row("edit foreign-authored message delete missing permissions still returns new ID", &mockWidgetSender{editErr: foreignAuthorErr, sendMsg: &discordgo.Message{ID: "msg-reposted-2"}, deleteErr: missingPermsErr}, "chan-1", "msg-foreign-2", "msg-reposted-2", "", true, "msg-foreign-2", false),
-		row("edit foreign-authored message delete 404 still returns new ID", &mockWidgetSender{editErr: foreignAuthorErr, sendMsg: &discordgo.Message{ID: "msg-reposted-3"}, deleteErr: notFoundErr}, "chan-1", "msg-foreign-3", "msg-reposted-3", "", true, "msg-foreign-3", false),
-		row("edit foreign-authored message delete other error still returns new ID", &mockWidgetSender{editErr: foreignAuthorErr, sendMsg: &discordgo.Message{ID: "msg-reposted-4"}, deleteErr: errBoom}, "chan-1", "msg-foreign-4", "msg-reposted-4", "", true, "msg-foreign-4", false),
-		row("edit foreign-authored message re-post error fails", &mockWidgetSender{editErr: foreignAuthorErr, sendErr: errors.New("repost error")}, "chan-1", "msg-foreign-5", "", "failed to send new status widget message after foreign-author edit", true, "", false),
-		row("edit foreign-authored message re-post nil message fails", &mockWidgetSender{editErr: foreignAuthorErr, nilSendMsg: true}, "chan-1", "msg-foreign-6", "", "after foreign-author edit: received nil message", true, "", false),
-		row("edit missing access 403 fails without re-posting", &mockWidgetSender{editErr: missingAccessErr}, "chan-1", "msg-noaccess-1", "", "failed to edit status widget message msg-noaccess-1", false, "", false),
-		row("buried message sinks by creating new and deleting old", &mockWidgetSender{msgs: buried, sendMsg: &discordgo.Message{ID: "msg-sunk-new"}}, "chan-1", "msg-buried-1", "msg-sunk-new", "", true, "msg-buried-1", false),
-		row("buried message sink delete failure still succeeds", &mockWidgetSender{msgs: buried, sendMsg: &discordgo.Message{ID: "msg-sunk-new-2"}, deleteErr: errors.New("delete failed")}, "chan-1", "msg-buried-del-fail", "msg-sunk-new-2", "", true, "msg-buried-del-fail", false),
-		row("buried message sink send failure falls back to edit in place", &mockWidgetSender{msgs: buried, sendErr: errors.New("sink failed"), editMsg: &discordgo.Message{ID: "msg-sink-fail"}}, "chan-1", "msg-sink-fail", "msg-sink-fail", "", true, "", false),
-		row("buried message sink context deadline exceeded fails without fallback to edit", &mockWidgetSender{msgs: buried, sendErr: context.DeadlineExceeded, editMsg: &discordgo.Message{ID: "msg-sink-fail"}}, "chan-1", "msg-sink-fail", "", "failed to sink status widget message msg-sink-fail: context deadline exceeded", true, "", false),
-		row("buried message sink context canceled fails without fallback to edit", &mockWidgetSender{msgs: buried, sendErr: context.Canceled, editMsg: &discordgo.Message{ID: "msg-sink-fail"}}, "chan-1", "msg-sink-fail", "", "failed to sink status widget message msg-sink-fail: context canceled", true, "", false),
-		row("orphan card adoption edits newer matching card in place and deletes old", &mockWidgetSender{msgs: orphanBuild1, editMsg: &discordgo.Message{ID: "msg-orphan-1"}}, "chan-1", "msg-old-1", "msg-orphan-1", "", false, "msg-old-1", false),
-		row("orphan card non-context edit failure falls back to editing old in place", &mockWidgetSender{msgs: orphanBuild1, editErr: errors.New("edit failed")}, "chan-1", "msg-old-fallback", "", "failed to edit status widget message msg-old-fallback", false, "", false),
-		row("orphan card with different header does not adopt and edits old in place", &mockWidgetSender{msgs: orphanOtherBuild, editMsg: &discordgo.Message{ID: "msg-old-2"}}, "chan-1", "msg-old-2", "msg-old-2", "", false, "", false),
-		row("buried message with skip_sink edits in place", &mockWidgetSender{msgs: buried, editMsg: &discordgo.Message{ID: "msg-buried-2"}}, "chan-1", "msg-buried-2", "msg-buried-2", "", false, "", true),
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			var sender DiscordWidgetSender
-			if tc.sender != nil {
-				sender = tc.sender
-			}
-			req := ericlient.StatusWidgetRequest{ChannelID: tc.channel, MessageID: tc.msgID, Title: "Build 1", SkipSink: tc.skipSink}
-			id, err := DeliverStatusWidget(sender, "example-owner", req, widgetSenderNow)
-			if tc.wantErr != "" {
-				require.Error(t, err)
-				assert.Contains(t, err.Error(), tc.wantErr)
-			} else {
-				require.NoError(t, err)
-			}
-			assert.Equal(t, tc.wantID, id)
-			var mock mockWidgetSender
-			if tc.sender != nil {
-				mock = *tc.sender
-			}
-			assert.Equal(t, tc.wantSent, mock.lastSendData != nil)
-			assert.Equal(t, tc.wantDeleteID, mock.lastDeleteID)
-		})
-	}
-}
-
-func TestDeliverStatusWidget_ForceSink(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name         string
-		sender       *mockWidgetSender
-		skipSink     bool
-		wantID       string
-		wantErr      string
-		wantSent     bool
-		wantDeleteID string
-	}{
-		{
-			name:         "force sink with zero messages below card posts new and deletes old",
-			sender:       &mockWidgetSender{msgs: []*discordgo.Message{{ID: "msg-1"}}, sendMsg: &discordgo.Message{ID: "msg-sunk-1"}},
-			wantID:       "msg-sunk-1",
-			wantSent:     true,
-			wantDeleteID: "msg-1",
-		},
-		{
-			name:         "force sink bypasses skip_sink on quiet builds",
-			sender:       &mockWidgetSender{sendMsg: &discordgo.Message{ID: "msg-sunk-2"}},
-			skipSink:     true,
-			wantID:       "msg-sunk-2",
-			wantSent:     true,
-			wantDeleteID: "msg-1",
-		},
-		{
-			name:     "force sink context deadline exceeded fails without edit fallback",
-			sender:   &mockWidgetSender{sendErr: context.DeadlineExceeded, editMsg: &discordgo.Message{ID: "msg-1"}},
-			wantErr:  "failed to sink status widget message msg-1: context deadline exceeded",
-			wantSent: true,
-		},
-		{
-			name:     "force sink non-context send error falls back to edit in place",
-			sender:   &mockWidgetSender{sendErr: errors.New("send failed"), editMsg: &discordgo.Message{ID: "msg-1"}},
-			wantID:   "msg-1",
-			wantSent: true,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			req := ericlient.StatusWidgetRequest{
-				ChannelID: "chan-1",
-				MessageID: "msg-1",
-				Title:     "Build 1",
-				SkipSink:  tc.skipSink,
-				ForceSink: true,
-			}
-			id, err := DeliverStatusWidget(tc.sender, "example-owner", req, widgetSenderNow)
-			if tc.wantErr != "" {
-				require.Error(t, err)
-				assert.Contains(t, err.Error(), tc.wantErr)
-			} else {
-				require.NoError(t, err)
-			}
-			assert.Equal(t, tc.wantID, id)
-			assert.Equal(t, tc.wantSent, tc.sender.lastSendData != nil)
-			assert.Equal(t, tc.wantDeleteID, tc.sender.lastDeleteID)
-		})
-	}
-}
-
-func TestDelivererDeliverStatusWidget(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		d        *DiscordWidgetDeliverer
-		req      ericlient.StatusWidgetRequest
-		ctx      context.Context
-		wantID   string
-		wantErr  string
-		wantText []string
-	}{
-		{name: "nil deliverer returns error", req: ericlient.StatusWidgetRequest{ChannelID: "c1"}, wantErr: "discord widget deliverer is nil"},
-		{
-			name: "missing sender returns error", d: newSenderDeliverer(nil, ""), req: ericlient.StatusWidgetRequest{ChannelID: "c1"},
-			wantErr: `no discord sender configured for agent "aerial"`,
-		},
-		{name: "empty channel returns error", d: newSenderDeliverer(&mockWidgetSender{}, ""), wantErr: "channel_id is required"},
-		{
-			name: "send stamps the deliverer clock and suppresses mentions",
-			d:    newSenderDeliverer(&mockWidgetSender{sendMsg: &discordgo.Message{ID: "m-clock"}}, ""),
-			req:  ericlient.StatusWidgetRequest{ChannelID: "chan-1", Title: "Build Clock @everyone"}, wantID: "m-clock",
-			wantText: []string{"<t:1795089600:R>", "@everyone"},
-		},
-		{
-			name:   "post-lock widget timeout derives bounded context",
-			d:      newSenderDeliverer(&mockWidgetSender{sendMsg: &discordgo.Message{ID: "m-timeout"}}, ""),
-			req:    ericlient.StatusWidgetRequest{ChannelID: "chan-1", Title: "Build Timeout"},
-			ctx:    ericlient.WithWidgetTimeout(context.Background(), 10*time.Second),
-			wantID: "m-timeout",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			ctx := tc.ctx
-			if ctx == nil {
-				ctx = context.Background()
-			}
-			id, err := tc.d.DeliverStatusWidget(ctx, tc.req)
-			if tc.wantErr != "" {
-				require.Error(t, err)
-				assert.Contains(t, err.Error(), tc.wantErr)
-			} else {
-				require.NoError(t, err)
-			}
-			assert.Equal(t, tc.wantID, id)
-			mock := senderMock(tc.d, tc.req.Agent)
-			if tc.ctx != nil && mock != nil && mock.lastSendContext != nil {
-				deadline, ok := mock.lastSendContext.Deadline()
-				assert.True(t, ok)
-				assert.LessOrEqual(t, time.Until(deadline), 10*time.Second)
-				assert.Positive(t, time.Until(deadline))
-			}
-			if mock == nil || mock.lastSendData == nil {
-				assert.Empty(t, tc.wantText)
-				return
-			}
-			require.NotNil(t, mock.lastSendData.AllowedMentions)
-			assert.Empty(t, mock.lastSendData.AllowedMentions.Parse)
-			text := extractTestComponentsText(mock.lastSendData.Components)
-			for _, want := range tc.wantText {
-				assert.Contains(t, text, want)
-			}
-		})
-	}
-}
-
-func TestDelivererDeliverStatusWidget_ReplacedMessageIDTracking(t *testing.T) {
-	t.Parallel()
-	buried := msgs(1, 20*time.Minute, 0)
-	tests := []struct {
-		name         string
-		firstReq     ericlient.StatusWidgetRequest
-		secondReq    ericlient.StatusWidgetRequest
-		firstSender  *mockWidgetSender
-		secondSender *mockWidgetSender
-		wantFirstID  string
-		wantSecondID string
-		wantEditID   string
-	}{
-		{
-			name: "sunk message forwards stale id to new id on subsequent call",
-			firstReq: ericlient.StatusWidgetRequest{
-				ID: "b-sink", ChannelID: "chan-1", MessageID: "old-sunk", Title: "Build 1",
-			},
-			secondReq: ericlient.StatusWidgetRequest{
-				ID: "b-sink", ChannelID: "chan-1", MessageID: "old-sunk", Title: "Build 1",
-			},
-			firstSender: &mockWidgetSender{
-				msgs:    buried,
-				sendMsg: &discordgo.Message{ID: "new-sunk-msg", ChannelID: "chan-1"},
-			},
-			secondSender: &mockWidgetSender{
-				editMsg: &discordgo.Message{ID: "new-sunk-msg", ChannelID: "chan-1"},
-			},
-			wantFirstID:  "new-sunk-msg",
-			wantSecondID: "new-sunk-msg",
-			wantEditID:   "new-sunk-msg",
-		},
-		{
-			name: "404 recovered message forwards stale id on subsequent call",
-			firstReq: ericlient.StatusWidgetRequest{
-				ID: "b-404", ChannelID: "chan-1", MessageID: "old-404", Title: "Build 1",
-			},
-			secondReq: ericlient.StatusWidgetRequest{
-				ID: "b-404", ChannelID: "chan-1", MessageID: "old-404", Title: "Build 1",
-			},
-			firstSender: &mockWidgetSender{
-				editErr: &discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusNotFound}},
-				sendMsg: &discordgo.Message{ID: "new-404-msg", ChannelID: "chan-1"},
-			},
-			secondSender: &mockWidgetSender{
-				editMsg: &discordgo.Message{ID: "new-404-msg", ChannelID: "chan-1"},
-			},
-			wantFirstID:  "new-404-msg",
-			wantSecondID: "new-404-msg",
-			wantEditID:   "new-404-msg",
-		},
-		{
-			name: "build id forwards empty message id to newly created message",
-			firstReq: ericlient.StatusWidgetRequest{
-				ID: "b-new", ChannelID: "chan-1", MessageID: "", Title: "Build 1",
-			},
-			secondReq: ericlient.StatusWidgetRequest{
-				ID: "b-new", ChannelID: "chan-1", MessageID: "", Title: "Build 1",
-			},
-			firstSender: &mockWidgetSender{
-				sendMsg: &discordgo.Message{ID: "created-build-msg", ChannelID: "chan-1"},
-			},
-			secondSender: &mockWidgetSender{
-				editMsg: &discordgo.Message{ID: "created-build-msg", ChannelID: "chan-1"},
-			},
-			wantFirstID:  "created-build-msg",
-			wantSecondID: "created-build-msg",
-			wantEditID:   "created-build-msg",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			d := newSenderDeliverer(tc.firstSender, "")
-			id1, err1 := d.DeliverStatusWidget(context.Background(), tc.firstReq)
-			require.NoError(t, err1)
-			assert.Equal(t, tc.wantFirstID, id1)
-
-			d.agentSenders[defaultAgent] = tc.secondSender
-			id2, err2 := d.DeliverStatusWidget(context.Background(), tc.secondReq)
-			require.NoError(t, err2)
-			assert.Equal(t, tc.wantSecondID, id2)
-			require.NotNil(t, tc.secondSender.lastEditData)
-			assert.Equal(t, tc.wantEditID, tc.secondSender.lastEditData.ID)
-		})
-	}
 }
 
 func TestDeliverDirectMessageWithAgent(t *testing.T) {
@@ -697,48 +176,6 @@ func TestDeliverDirectMessageWithAgent(t *testing.T) {
 			assert.Equal(t, tc.wantContent, mock.lastSendData.Content)
 			require.NotNil(t, mock.lastSendData.AllowedMentions)
 			assert.Empty(t, mock.lastSendData.AllowedMentions.Parse)
-		})
-	}
-}
-
-func TestDeleteStatusWidget(t *testing.T) {
-	t.Parallel()
-	notFound := &discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusNotFound}}
-	missingPerms := &discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusForbidden}, Message: &discordgo.APIErrorMessage{Code: 50013}}
-	tests := []struct {
-		name        string
-		d           *DiscordWidgetDeliverer
-		channelID   string
-		messageID   string
-		wantErr     string
-		wantChannel string
-		wantDeleted string
-	}{
-		{name: "nil deliverer returns error", channelID: "123456", messageID: "m1", wantErr: "discord widget deliverer is nil"},
-		{name: "missing sender returns error", d: newSenderDeliverer(nil, ""), channelID: "123456", messageID: "m1", wantErr: `no discord sender configured for agent "aerial"`},
-		{name: "empty message id is a no-op", d: newSenderDeliverer(&mockWidgetSender{}, ""), channelID: "123456", messageID: " "},
-		{name: "empty channel is a no-op", d: newSenderDeliverer(&mockWidgetSender{}, ""), channelID: " ", messageID: "m1"},
-		{name: "deletes in the channel", d: newSenderDeliverer(&mockWidgetSender{}, ""), channelID: " 123456 ", messageID: " m1 ", wantChannel: "123456", wantDeleted: "m1"},
-		{name: "deletes in the redirected channel", d: newSenderDeliverer(&mockWidgetSender{}, "999888"), channelID: "123456", messageID: "m1", wantChannel: "999888", wantDeleted: "m1"},
-		{name: "already deleted message is a success", d: newSenderDeliverer(&mockWidgetSender{deleteErr: notFound}, ""), channelID: "123456", messageID: "m1", wantChannel: "123456", wantDeleted: "m1"},
-		{name: "missing permission is logged not returned", d: newSenderDeliverer(&mockWidgetSender{deleteErr: missingPerms}, ""), channelID: "123456", messageID: "m1", wantChannel: "123456", wantDeleted: "m1"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			err := tc.d.DeleteStatusWidget(context.Background(), "", tc.channelID, tc.messageID)
-			if tc.wantErr != "" {
-				require.Error(t, err)
-				assert.Contains(t, err.Error(), tc.wantErr)
-			} else {
-				require.NoError(t, err)
-			}
-			var mock mockWidgetSender
-			if m := senderMock(tc.d, ""); m != nil {
-				mock = *m
-			}
-			assert.Equal(t, tc.wantChannel, mock.lastDeleteChannel)
-			assert.Equal(t, tc.wantDeleted, mock.lastDeleteID)
 		})
 	}
 }
@@ -864,84 +301,6 @@ func TestBuildWidgetChunkStep_DeployRemediation(t *testing.T) {
 	assert.True(t, isChunkActiveForRuntime("deploy_failed"))
 }
 
-// collapseFixture builds total chunks whose first done entries carry doneStatus and the rest run.
-func collapseFixture(total, done int, doneStatus string) []ericlient.StatusWidgetChunk {
-	chunks := make([]ericlient.StatusWidgetChunk, 0, total)
-	for i := range total {
-		st := "running"
-		if i < done {
-			st = doneStatus
-		}
-		chunks = append(chunks, ericlient.StatusWidgetChunk{ID: fmt.Sprintf("c%02d", i), Title: fmt.Sprintf("Chunk %02d", i), Status: st})
-	}
-	return chunks
-}
-
-func TestCollapseCompletedWidgetChunks(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name          string
-		chunks        []ericlient.StatusWidgetChunk
-		wantIDs       []string
-		wantSummary   string
-		wantCollapsed int
-	}{
-		{
-			name: "ten or fewer chunks does not collapse",
-			chunks: []ericlient.StatusWidgetChunk{
-				{ID: "c1", Status: "merged"},
-				{ID: "c2", Status: "running"},
-			},
-			wantIDs: []string{"c1", "c2"},
-		},
-		{
-			name:          "twelve chunks with seven merged keeps last two done",
-			chunks:        collapseFixture(12, 7, "merged"),
-			wantIDs:       []string{"c05", "c06", "c07", "c08", "c09", "c10", "c11"},
-			wantSummary:   "***5/12** earlier chunks completed and merged*",
-			wantCollapsed: 5,
-		},
-		{
-			name:          "twenty two chunks with nineteen done collapses seventeen",
-			chunks:        collapseFixture(22, 19, "completed"),
-			wantIDs:       []string{"c17", "c18", "c19", "c20", "c21"},
-			wantSummary:   "***17/22** earlier chunks completed and merged*",
-			wantCollapsed: 17,
-		},
-		{
-			name:          "cancelled chunks count as done",
-			chunks:        collapseFixture(11, 4, "cancelled"),
-			wantIDs:       []string{"c02", "c03", "c04", "c05", "c06", "c07", "c08", "c09", "c10"},
-			wantSummary:   "***2/11** earlier chunks completed and merged*",
-			wantCollapsed: 2,
-		},
-		{
-			name:    "more than ten chunks with only two done does not collapse",
-			chunks:  collapseFixture(11, 2, "synced"),
-			wantIDs: []string{"c00", "c01", "c02", "c03", "c04", "c05", "c06", "c07", "c08", "c09", "c10"},
-		},
-		{
-			name:    "more than ten chunks with failed chunks keeps them visible",
-			chunks:  collapseFixture(11, 9, "failed"),
-			wantIDs: []string{"c00", "c01", "c02", "c03", "c04", "c05", "c06", "c07", "c08", "c09", "c10"},
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			active, summary, collapsed := collapseCompletedWidgetChunks(tc.chunks)
-			assert.Equal(t, tc.wantCollapsed, collapsed)
-			ids := make([]string, 0, len(active))
-			for _, c := range active {
-				ids = append(ids, c.ID)
-			}
-			assert.Equal(t, tc.wantIDs, ids)
-			assert.Equal(t, tc.wantSummary, summary)
-		})
-	}
-}
-
 func TestIsWidgetCompletedTable(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -971,67 +330,6 @@ func TestIsWidgetCompletedTable(t *testing.T) {
 	}
 }
 
-func TestBuildStatusWidgetComponents_FooterTable(t *testing.T) {
-	t.Parallel()
-	start := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
-	end := start.Add(45 * time.Minute)
-	now := start.Add(60 * time.Minute)
-	updatedSuffix := "Started <t:1795082400:R> · Updated <t:1795086000:R>"
-	durationSuffix := "Started <t:1795082400:R> · Duration 45m"
-
-	tests := []struct {
-		name   string
-		req    ericlient.StatusWidgetRequest
-		want   string
-		reject string
-	}{
-		{"zero started at with no chunks returns updated only", widgetReq("running"), "-# Updated <t:1795086000:R>", "done ·"},
-		{"running build shows started and updated without duplicate count", timedWidgetReq(widgetReq("running", "running"), start, end), "-# " + updatedSuffix, "Duration"},
-		{"completed build shows duration footer without duplicate count", timedWidgetReq(widgetReq("completed", "completed"), start, end), "-# " + durationSuffix, "Updated"},
-		{"failed build with terminal chunks shows duration footer", timedWidgetReq(widgetReq("failed", "failed"), start, end), "-# " + durationSuffix, "Updated"},
-		{
-			"failed build with running chunk shows started and updated", timedWidgetReq(widgetReq("failed", "failed", "running"), start, end),
-			"-# " + updatedSuffix, "Duration",
-		},
-		{
-			"partial progress build shows started and updated", timedWidgetReq(widgetReq("running", "completed", "running"), start, end),
-			"-# " + updatedSuffix, "Duration",
-		},
-		{
-			"prep steps included in header status summary and not duplicated in footer",
-			func() ericlient.StatusWidgetRequest {
-				r := timedWidgetReq(widgetReq("running", "completed", "running"), start, end)
-				r.PrepSteps = []progresscard.Step{
-					{Stage: progresscard.StageDone, Label: "Inspect schema"},
-					{Stage: progresscard.StageDone, Label: "Author plan"},
-				}
-				return r
-			}(),
-			"-# " + updatedSuffix, "done ·",
-		},
-		{
-			"collapsed build footer omits duplicate count",
-			func() ericlient.StatusWidgetRequest {
-				r := timedWidgetReq(widgetReq("running"), start, end)
-				r.Chunks = collapseFixture(12, 7, "merged")
-				return r
-			}(),
-			"-# " + updatedSuffix, "done ·",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			comps, err := BuildStatusWidgetComponents("example-owner", tc.req, now)
-			require.NoError(t, err)
-			text := extractTestComponentsText(comps)
-			assert.Contains(t, text, tc.want)
-			assert.NotContains(t, text, tc.reject)
-		})
-	}
-}
-
 func TestNewDiscordWidgetDelivererTokens(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -1056,7 +354,7 @@ func TestNewDiscordWidgetDelivererTokens(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			d, err := NewDiscordWidgetDeliverer(tc.agent, tc.token, "example-owner", tc.environ, tc.configPath)
+			d, err := NewDiscordWidgetDeliverer(tc.agent, tc.token, tc.environ, tc.configPath)
 			require.NoError(t, err)
 			assert.NotNil(t, d)
 			assert.Equal(t, tc.wantConfigPath, d.configPath)
@@ -1074,7 +372,7 @@ func TestNewDiscordWidgetDelivererTokens(t *testing.T) {
 	}
 }
 
-func TestDeliverStatusWidgetChannelSerialization(t *testing.T) {
+func TestDeliverDirectMessageChannelSerialization(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
 
@@ -1085,7 +383,7 @@ func TestDeliverStatusWidgetChannelSerialization(t *testing.T) {
 		expectOrder []string
 	}{
 		{
-			name:        "same channel deliveries are serialized sequentially",
+			name:        "same channel messages are serialized sequentially",
 			channelA:    "chan-shared",
 			channelB:    "chan-shared",
 			expectOrder: []string{"first-start", "first-end", "second-start", "second-end"},
@@ -1130,12 +428,7 @@ func TestDeliverStatusWidgetChannelSerialization(t *testing.T) {
 			doneFirst := make(chan struct{})
 			go func() {
 				defer close(doneFirst)
-				msgID, err := deliverer.DeliverStatusWidget(context.Background(), ericlient.StatusWidgetRequest{
-					ChannelID: tc.channelA,
-					Title:     "Build First",
-				})
-				assert.NoError(t, err, "DeliverStatusWidget first")
-				assert.NotEmpty(t, msgID, "DeliverStatusWidget first returned empty msgID")
+				assert.NoError(t, deliverer.DeliverDirectMessageWithAgent(context.Background(), "", tc.channelA, "first alert"))
 			}()
 
 			<-chStarted
@@ -1153,12 +446,7 @@ func TestDeliverStatusWidgetChannelSerialization(t *testing.T) {
 			doneSecond := make(chan struct{})
 			go func() {
 				defer close(doneSecond)
-				msgID, err := deliverer.DeliverStatusWidget(context.Background(), ericlient.StatusWidgetRequest{
-					ChannelID: tc.channelB,
-					Title:     "Build Second",
-				})
-				assert.NoError(t, err, "DeliverStatusWidget second")
-				assert.NotEmpty(t, msgID, "DeliverStatusWidget second returned empty msgID")
+				assert.NoError(t, deliverer.DeliverDirectMessageWithAgent(context.Background(), "", tc.channelB, "second alert"))
 			}()
 
 			close(chRelease)
@@ -1184,18 +472,6 @@ func (m *mockSerializedSender) ChannelMessageSendComplex(channelID string, data 
 		m.onSend()
 	}
 	return m.mock.ChannelMessageSendComplex(channelID, data, options...)
-}
-
-func (m *mockSerializedSender) ChannelMessageEditComplex(edit *discordgo.MessageEdit, options ...discordgo.RequestOption) (*discordgo.Message, error) {
-	return m.mock.ChannelMessageEditComplex(edit, options...)
-}
-
-func (m *mockSerializedSender) ChannelMessages(channelID string, limit int, beforeID, afterID, aroundID string, options ...discordgo.RequestOption) ([]*discordgo.Message, error) {
-	return m.mock.ChannelMessages(channelID, limit, beforeID, afterID, aroundID, options...)
-}
-
-func (m *mockSerializedSender) ChannelMessageDelete(channelID, messageID string, options ...discordgo.RequestOption) error {
-	return m.mock.ChannelMessageDelete(channelID, messageID, options...)
 }
 
 func TestDiscordWidgetDeliverer_AgentRouting(t *testing.T) {
@@ -1264,31 +540,6 @@ func newAlphaOnlyDeliverer(alpha DiscordWidgetSender, now time.Time) *DiscordWid
 		channelPolicyResolver: func(string) (bool, string) { return false, "" },
 		resolvedChannels:      make(map[string]cachedResolvedChannel),
 		channelMetaCache:      make(map[string]cachedChannelMeta),
-	}
-}
-
-func TestDeliverStatusWidget_NoCrossAgentSender(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
-	tests := []struct {
-		name  string
-		agent string
-	}{
-		{name: "unconfigured sibling agent", agent: "agent-beta"},
-		{name: "empty agent on sibling runner", agent: ""},
-		{name: "default agent on sibling runner", agent: "aerial"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			alpha := &mockWidgetSender{sendMsg: &discordgo.Message{ID: "msg-alpha"}}
-			d := newAlphaOnlyDeliverer(alpha, now)
-			_, err := d.DeliverStatusWidget(context.Background(), ericlient.StatusWidgetRequest{Agent: tc.agent, ChannelID: "123456", MessageID: "msg-old", Title: "Build"})
-			require.ErrorIs(t, err, ErrNoSenderForAgent)
-			assert.Nil(t, alpha.lastSendData)
-			assert.Nil(t, alpha.lastEditData)
-			assert.Empty(t, alpha.lastDeleteID)
-		})
 	}
 }
 
@@ -1371,7 +622,7 @@ func TestDiscordWidgetDeliverer_PerAgentConfigRedirection(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			d, err := NewDiscordWidgetDeliverer("", "", "example-owner", nil, rootCfgPath)
+			d, err := NewDiscordWidgetDeliverer("", "", nil, rootCfgPath)
 			require.NoError(t, err)
 			d.channelResolver = func(nameOrID string) (string, error) {
 				if id, ok := channelIDs[nameOrID]; ok {
@@ -1386,9 +637,6 @@ func TestDiscordWidgetDeliverer_PerAgentConfigRedirection(t *testing.T) {
 			}
 
 			assert.Equal(t, tc.wantChannelID, d.redirectChannelIfNoProgressCards(tc.agent, tc.channelID))
-			req := ericlient.StatusWidgetRequest{Agent: tc.agent, ChannelID: tc.channelID, Title: "Build"}
-			_, sErr := d.DeliverStatusWidget(context.Background(), req)
-			require.NoError(t, sErr)
 			require.NoError(t, d.DeliverDirectMessageWithAgent(context.Background(), tc.agent, tc.channelID, "alert"))
 			active := senderMock(d, tc.agent)
 			require.NotNil(t, active)

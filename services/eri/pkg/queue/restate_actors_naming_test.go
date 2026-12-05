@@ -17,14 +17,13 @@ func TestServiceNaming(t *testing.T) {
 		wantThreadSvc string
 		wantDispSvc   string
 		wantVoiceSvc  string
-		wantMgrSvc    string
 	}{
-		{name: "empty agent uses canonical names", agent: "", wantThreadSvc: "ThreadSession", wantDispSvc: "DispatchSession", wantVoiceSvc: "VoiceSession", wantMgrSvc: "SessionManager"},
-		{name: "aerial uses canonical names", agent: "aerial", wantThreadSvc: "ThreadSession", wantDispSvc: "DispatchSession", wantVoiceSvc: "VoiceSession", wantMgrSvc: "SessionManager"},
-		{name: "aerial with spaces and caps", agent: "  AERIAL  ", wantThreadSvc: "ThreadSession", wantDispSvc: "DispatchSession", wantVoiceSvc: "VoiceSession", wantMgrSvc: "SessionManager"},
-		{name: "agent-alpha namespaced", agent: "agent-alpha", wantThreadSvc: "ThreadSession-agent-alpha", wantDispSvc: "DispatchSession-agent-alpha", wantVoiceSvc: "VoiceSession-agent-alpha", wantMgrSvc: "SessionManager-agent-alpha"},
-		{name: "agent-beta namespaced with whitespace", agent: " Agent-Beta ", wantThreadSvc: "ThreadSession-agent-beta", wantDispSvc: "DispatchSession-agent-beta", wantVoiceSvc: "VoiceSession-agent-beta", wantMgrSvc: "SessionManager-agent-beta"},
-		{name: "unsafe characters route to canonical names", agent: "Foo Bar", wantThreadSvc: "ThreadSession", wantDispSvc: "DispatchSession", wantVoiceSvc: "VoiceSession", wantMgrSvc: "SessionManager"},
+		{name: "empty agent uses canonical names", agent: "", wantThreadSvc: "ThreadSession", wantDispSvc: "DispatchSession", wantVoiceSvc: "VoiceSession"},
+		{name: "aerial uses canonical names", agent: "aerial", wantThreadSvc: "ThreadSession", wantDispSvc: "DispatchSession", wantVoiceSvc: "VoiceSession"},
+		{name: "aerial with spaces and caps", agent: "  AERIAL  ", wantThreadSvc: "ThreadSession", wantDispSvc: "DispatchSession", wantVoiceSvc: "VoiceSession"},
+		{name: "agent-alpha namespaced", agent: "agent-alpha", wantThreadSvc: "ThreadSession-agent-alpha", wantDispSvc: "DispatchSession-agent-alpha", wantVoiceSvc: "VoiceSession-agent-alpha"},
+		{name: "agent-beta namespaced with whitespace", agent: " Agent-Beta ", wantThreadSvc: "ThreadSession-agent-beta", wantDispSvc: "DispatchSession-agent-beta", wantVoiceSvc: "VoiceSession-agent-beta"},
+		{name: "unsafe characters route to canonical names", agent: "Foo Bar", wantThreadSvc: "ThreadSession", wantDispSvc: "DispatchSession", wantVoiceSvc: "VoiceSession"},
 	}
 
 	for _, tc := range tests {
@@ -33,7 +32,6 @@ func TestServiceNaming(t *testing.T) {
 			assert.Equal(t, tc.wantThreadSvc, ThreadSessionServiceName(tc.agent))
 			assert.Equal(t, tc.wantDispSvc, DispatchSessionServiceName(tc.agent))
 			assert.Equal(t, tc.wantVoiceSvc, VoiceSessionServiceName(tc.agent))
-			assert.Equal(t, tc.wantMgrSvc, SessionManagerServiceName(tc.agent))
 			assert.Equal(t, tc.wantVoiceSvc, NewVoiceSessionObject(nil, tc.agent).ServiceName())
 		})
 	}
