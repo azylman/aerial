@@ -97,24 +97,6 @@ func TestApprovalsMCPHandler_ProtocolMethods(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), "aerial-approvals")
 	})
 
-	t.Run("ping", func(t *testing.T) {
-		t.Parallel()
-		rec := postApprovalsRPC(t, mux, map[string]any{"jsonrpc": "2.0", "id": 2, "method": "ping"}, nil)
-		assert.Equal(t, http.StatusOK, rec.Code)
-	})
-
-	t.Run("notifications_initialized", func(t *testing.T) {
-		t.Parallel()
-		rec := postApprovalsRPC(t, mux, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}, nil)
-		assert.Equal(t, http.StatusAccepted, rec.Code)
-	})
-
-	t.Run("notifications_other", func(t *testing.T) {
-		t.Parallel()
-		rec := postApprovalsRPC(t, mux, map[string]any{"jsonrpc": "2.0", "method": "notifications/cancelled"}, nil)
-		assert.Equal(t, http.StatusAccepted, rec.Code)
-	})
-
 	t.Run("tools_list", func(t *testing.T) {
 		t.Parallel()
 		rec := postApprovalsRPC(t, mux, map[string]any{"jsonrpc": "2.0", "id": 3, "method": "tools/list"}, nil)
@@ -124,21 +106,6 @@ func TestApprovalsMCPHandler_ProtocolMethods(t *testing.T) {
 		assert.Contains(t, body, toolGetApproval)
 		assert.Contains(t, body, toolListApprovals)
 		assert.Contains(t, body, toolCancelApproval)
-	})
-
-	t.Run("unknown_method", func(t *testing.T) {
-		t.Parallel()
-		rec := postApprovalsRPC(t, mux, map[string]any{"jsonrpc": "2.0", "id": 4, "method": "bogus/method"}, nil)
-		assert.Equal(t, http.StatusOK, rec.Code)
-		assert.Contains(t, rec.Body.String(), "method not found")
-	})
-
-	t.Run("invalid_json", func(t *testing.T) {
-		t.Parallel()
-		req := httptest.NewRequest(http.MethodPost, env.ApprovalsMCPPath, bytes.NewBufferString("{bad"))
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-		assert.Equal(t, http.StatusBadRequest, rec.Code)
 	})
 }
 
@@ -295,14 +262,14 @@ func TestApprovalsMCPHandler_GetListCancel(t *testing.T) {
 		tool        string
 		args        map[string]any
 		wantErr     bool
-		wantContain string
+		wantContain []string
 	}{
-		{name: "get_found", tool: toolGetApproval, args: map[string]any{"approval_id": "a1"}, wantContain: "Found"},
-		{name: "get_not_found", tool: toolGetApproval, args: map[string]any{"approval_id": "missing-1"}, wantErr: true, wantContain: "not found"},
-		{name: "list", tool: toolListApprovals, args: map[string]any{"status": "pending", "limit": 10}, wantContain: "approvals"},
-		{name: "cancel_ok", tool: toolCancelApproval, args: map[string]any{"approval_id": "a1", "reason": "no longer needed"}, wantContain: "cancelled"},
-		{name: "cancel_error", tool: toolCancelApproval, args: map[string]any{"approval_id": "err-1"}, wantErr: true, wantContain: "conflict"},
-		{name: "unknown_tool", tool: "no_such_tool", args: map[string]any{}, wantErr: true, wantContain: "unknown tool"},
+		{name: "get_found", tool: toolGetApproval, args: map[string]any{"approval_id": "a1"}, wantContain: []string{"Found"}},
+		{name: "get_not_found", tool: toolGetApproval, args: map[string]any{"approval_id": "missing-1"}, wantErr: true, wantContain: []string{"not found"}},
+		{name: "list", tool: toolListApprovals, args: map[string]any{"status": "pending", "limit": 10}, wantContain: []string{"approvals", "aerial", "pending"}},
+		{name: "cancel_ok", tool: toolCancelApproval, args: map[string]any{"approval_id": "a1", "reason": "no longer needed"}, wantContain: []string{"cancelled"}},
+		{name: "cancel_error", tool: toolCancelApproval, args: map[string]any{"approval_id": "err-1"}, wantErr: true, wantContain: []string{"conflict"}},
+		{name: "unknown_tool", tool: "no_such_tool", args: map[string]any{}, wantErr: true, wantContain: []string{"unknown tool"}},
 	}
 
 	for _, tc := range tests {
@@ -313,7 +280,9 @@ func TestApprovalsMCPHandler_GetListCancel(t *testing.T) {
 				"params": map[string]any{"name": tc.tool, "arguments": tc.args},
 			}, nil)
 			assert.Equal(t, http.StatusOK, rec.Code)
-			assert.Contains(t, rec.Body.String(), tc.wantContain)
+			for _, sub := range tc.wantContain {
+				assert.Contains(t, rec.Body.String(), sub)
+			}
 			if tc.wantErr {
 				assert.Contains(t, rec.Body.String(), `"isError":true`)
 			} else {

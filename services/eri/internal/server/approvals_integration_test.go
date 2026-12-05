@@ -16,7 +16,6 @@ import (
 	"github.com/bwmarrin/discordgo"
 	gomcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	restate "github.com/restatedev/sdk-go"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/internal/restateclient"
@@ -202,5 +201,4 @@ func TestApprovalsCrossBoundaryIntegration(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return toolCalls.Load() == 1 && poster.hasEdit(approvalID, approvals.StatusCompleted)
 	}, 15*time.Second, 50*time.Millisecond)
-	assert.Equal(t, int32(1), toolCalls.Load())
 }

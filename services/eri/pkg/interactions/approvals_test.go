@@ -62,7 +62,6 @@ func newTestDiscordSession(t *testing.T) (*discordgo.Session, *[]recordedDiscord
 
 	dg, err := discordgo.New("Bot test-token")
 	require.NoError(t, err)
-	dg.Client = srv.Client()
 	// Route discordgo REST requests to our test server via RoundTripper rewrite.
 	baseRT := srv.Client().Transport
 	dg.Client = &http.Client{
@@ -191,7 +190,9 @@ func TestRouter_ApprovalComponentClick_ConflictFollowup(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	require.Len(t, *calls, 2)
+	assert.Contains(t, (*calls)[1].Body, "This approval can no longer be updated")
 	assert.Contains(t, (*calls)[1].Body, "already completed")
+	assert.NotContains(t, (*calls)[1].Body, "Failed to process approval choice")
 }
 
 func TestRouter_ApprovalComponentClick_Errors(t *testing.T) {
