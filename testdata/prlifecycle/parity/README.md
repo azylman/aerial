@@ -60,8 +60,8 @@ pipeline used to run, so prstate is still proven against it.
   when the recovery applies, because only PRObject knows the PR was
   CI-failed.
 - `HandleSynchronized` resolves a stored conflict itself. The synapse edge
-  cannot know the row was in conflict, so it never sends a follow-up
-  `HandleConflictResolved`.
+  cannot know the row was in conflict, so there is no separate
+  conflict-resolved event.
 - Every send the synapse edge makes appears in `restate`, including
   state-only ones such as `HandleCheckPassed` and the `HandlePushBySHA`
   envelope for a push with no resolved PR. The synapse
