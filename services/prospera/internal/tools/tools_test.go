@@ -393,33 +393,49 @@ func TestToolHandler_ListCalls(t *testing.T) {
 }
 
 type toolHandlerSendSMSTestCase struct {
-	name         string
-	to           string
-	from         string
-	body         string
-	noConfigFrom bool
-	twilioErr    string
-	saveErr      string
-	wantErr      bool
-	wantStatus   string
+	name          string
+	to            string
+	from          string
+	body          string
+	noConfigFrom  bool
+	noWebhookBase bool
+	twilioErr     string
+	saveErr       string
+	wantErr       bool
+	wantStatus    string
+	wantCallback  string
 }
 
-func sendSMSCase(name, to, from, body string, noConfigFrom bool, twilioErr, saveErr string, wantErr bool, wantStatus string) toolHandlerSendSMSTestCase {
-	return toolHandlerSendSMSTestCase{name: name, to: to, from: from, body: body, noConfigFrom: noConfigFrom, twilioErr: twilioErr, saveErr: saveErr, wantErr: wantErr, wantStatus: wantStatus}
+func sendSMSCase(name, to, from, body string, noConfigFrom, noWebhookBase bool, twilioErr, saveErr string, wantErr bool, wantStatus, wantCallback string) toolHandlerSendSMSTestCase {
+	return toolHandlerSendSMSTestCase{
+		name:          name,
+		to:            to,
+		from:          from,
+		body:          body,
+		noConfigFrom:  noConfigFrom,
+		noWebhookBase: noWebhookBase,
+		twilioErr:     twilioErr,
+		saveErr:       saveErr,
+		wantErr:       wantErr,
+		wantStatus:    wantStatus,
+		wantCallback:  wantCallback,
+	}
 }
 
 func TestToolHandler_SendSMS(t *testing.T) {
 	t.Parallel()
 
+	const wantHook = "https://webhooks.example.com/api/webhooks/twilio/sms/status"
 	tests := []toolHandlerSendSMSTestCase{
-		sendSMSCase("valid send", "+15105550199", "", "Test SMS message", false, "", "", false, "sent"),
-		sendSMSCase("custom from number", "+15105550199", "+1 (510) 555-0188", "Test custom from", false, "", "", false, "sent"),
-		sendSMSCase("invalid phone number", "invalid", "", "Test", false, "", "", true, ""),
-		sendSMSCase("invalid source number", "+15105550199", "invalid-source-number", "Test", false, "", "", true, ""),
-		sendSMSCase("empty body", "+15105550199", "", "", false, "", "", true, ""),
-		sendSMSCase("missing from in config", "+15105550199", "", "hi", true, "", "", true, ""),
-		sendSMSCase("twilio sms error", "+15105550199", "", "test", false, "twilio sms fail", "", true, ""),
-		sendSMSCase("store save error fallback", "+15105550199", "", "Test SMS message", false, "", "save failure", false, "sent"),
+		sendSMSCase("valid send", "+15105550199", "", "Test SMS message", false, false, "", "", false, "queued", wantHook),
+		sendSMSCase("valid send without webhook base url", "+15105550199", "", "Test SMS no hook", false, true, "", "", false, "queued", ""),
+		sendSMSCase("custom from number", "+15105550199", "+1 (510) 555-0188", "Test custom from", false, false, "", "", false, "queued", wantHook),
+		sendSMSCase("invalid phone number", "invalid", "", "Test", false, false, "", "", true, "", ""),
+		sendSMSCase("invalid source number", "+15105550199", "invalid-source-number", "Test", false, false, "", "", true, "", ""),
+		sendSMSCase("empty body", "+15105550199", "", "", false, false, "", "", true, "", ""),
+		sendSMSCase("missing from in config", "+15105550199", "", "hi", true, false, "", "", true, "", ""),
+		sendSMSCase("twilio sms error", "+15105550199", "", "test", false, false, "twilio sms fail", "", true, "", ""),
+		sendSMSCase("store save error fallback", "+15105550199", "", "Test SMS message", false, false, "", "save failure", false, "queued", wantHook),
 	}
 
 	for _, tc := range tests {
@@ -428,6 +444,8 @@ func TestToolHandler_SendSMS(t *testing.T) {
 			env := setupTestToolEnv()
 			if tc.noConfigFrom {
 				env.handler = NewToolHandler(fakes.StaticConfig{Cfg: &config.Config{}}, nil, nil, nil, nil)
+			} else if tc.noWebhookBase {
+				env.handler = NewToolHandler(fakes.StaticConfig{Cfg: &config.Config{TwilioFromNumber: "+15105550100"}}, env.store, env.twilio, nil, nil)
 			}
 			if tc.twilioErr != "" {
 				env.twilio.SendSMSErr = errors.New(tc.twilioErr)
@@ -443,12 +461,17 @@ func TestToolHandler_SendSMS(t *testing.T) {
 			})
 			if tc.wantErr {
 				require.Error(t, err, "SendSMS()")
-			} else {
-				require.NoError(t, err, "SendSMS()")
+				return
 			}
-			if tc.wantStatus != "" {
-				require.Equal(t, tc.wantStatus, out.Status, "SendSMS() out.Status")
-				require.NotEmpty(t, out.MessageSID, "SendSMS() out.MessageSID")
+			require.NoError(t, err, "SendSMS()")
+			require.Equal(t, tc.wantStatus, out.Status, "SendSMS() out.Status")
+			require.NotEmpty(t, out.MessageSID, "SendSMS() out.MessageSID")
+			require.Equal(t, tc.wantCallback, env.twilio.LastSendSMSStatusCallback, "LastSendSMSStatusCallback")
+			if tc.saveErr == "" {
+				msgs, listErr := env.store.ListVoiceMessages(context.Background(), 10)
+				require.NoError(t, listErr, "ListVoiceMessages()")
+				require.Len(t, msgs, 1, "saved voice messages")
+				require.Equal(t, "queued", msgs[0].DeliveryStatus, "saved DeliveryStatus")
 			}
 		})
 	}
@@ -595,7 +618,7 @@ func TestMCPStreamableHTTPHandler(t *testing.T) {
 		{name: "tools call end_call", body: `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"end_call","arguments":{"call_id":"call-mcp-active"}}}`, wantCode: http.StatusOK, wantSub: `"ended"`},
 		{name: "tools call get_call_status", body: `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_call_status","arguments":{"call_id":"call-mcp-active"}}}`, wantCode: http.StatusOK, wantSub: `call-mcp-active`},
 		{name: "tools call list_calls", body: `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"list_calls","arguments":{"limit":5}}}`, wantCode: http.StatusOK, wantSub: `"calls"`},
-		{name: "tools call send_sms", body: `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"send_sms","arguments":{"to":"+15105550199","body":"test"}}}`, wantCode: http.StatusOK, wantSub: `"sent"`},
+		{name: "tools call send_sms", body: `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"send_sms","arguments":{"to":"+15105550199","body":"test"}}}`, wantCode: http.StatusOK, wantSub: `"queued"`},
 		{name: "tools call list_sms", body: `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"list_sms","arguments":{"limit":5}}}`, wantCode: http.StatusOK, wantSub: `"messages"`},
 		{name: "tools call ensure_phone_number", body: `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"ensure_phone_number","arguments":{"area_code":"510"}}}`, wantCode: http.StatusOK, wantSub: `"configured"`},
 	}
