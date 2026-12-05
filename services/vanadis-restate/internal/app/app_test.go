@@ -211,7 +211,7 @@ var (
 		"RetryReadiness",
 	}
 	bindRepoObjectHandlers = []string{
-		"HandleAutoUpdate", "HandleCheckRunBySHA", "HandleFanout", "HandleGitPush", "HandleHeldExpiry", "HandleHeldReplay", "HandleImagePromotion",
+		"HandleAutoMergeFallback", "HandleAutoUpdate", "HandleCheckRunBySHA", "HandleFanout", "HandleGitPush", "HandleHeldExpiry", "HandleHeldReplay", "HandleImagePromotion",
 		"HandleImageReadyBySHA", "HandleKustomizationStatus", "HandleMainPush", "HandlePRIndex", "HandlePushBySHA", "HandleRolloutIndex", "HandleUntrackedReconcile",
 		"HandleWorkflowRerun",
 		"HandleWorkflowRunBySHA", "ListRollouts", "ResolvePRBySHA",

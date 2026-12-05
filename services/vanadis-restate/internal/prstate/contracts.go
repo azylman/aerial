@@ -183,8 +183,9 @@ func IsSHARouteAllowed(kind, handler string) bool {
 // HeldReplayDelay. Both delays are data for Restate delayed sends, never
 // slept on.
 const (
-	HeldSHAEventMaxAge = 30 * time.Minute
-	HeldReplayDelay    = time.Second
+	HeldSHAEventMaxAge            = 30 * time.Minute
+	HeldReplayDelay               = time.Second
+	DefaultAutoMergeFallbackDelay = 90 * time.Second
 )
 
 // PR index lifecycle ops carried by PRIndexEvent.
@@ -222,6 +223,15 @@ type HeldReplayRequest struct {
 // event if it is still waiting.
 type HeldExpiryRequest struct {
 	ID uint64 `json:"id"`
+}
+
+// AutoMergeFallbackRequest is the delayed RepoObject self-send that merges a
+// clean, auto-merge-enabled active PR if GitHub's native auto-merge drops its
+// edge trigger.
+type AutoMergeFallbackRequest struct {
+	PRNumber int    `json:"pr_number"`
+	HeadSHA  string `json:"head_sha"`
+	Attempt  int    `json:"attempt,omitempty"`
 }
 
 // SHARouteOutcome reports what RepoObject did with one SHA-only event.

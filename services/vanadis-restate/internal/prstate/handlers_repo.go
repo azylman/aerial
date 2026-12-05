@@ -56,6 +56,7 @@ type PRSender interface {
 type RepoSelfScheduler interface {
 	ScheduleHeldReplay(ctx context.Context, repo, sha string, delay time.Duration) error
 	ScheduleHeldExpiry(ctx context.Context, repo string, id uint64, delay time.Duration) error
+	ScheduleAutoMergeFallback(ctx context.Context, repo string, prNumber int, headSHA string, delay time.Duration) error
 }
 
 // RepoHandlers implements the RepoObject logic surface.
@@ -372,6 +373,7 @@ type GitHubEffector interface {
 	FetchPRMergeability(ctx context.Context, repo string, prNumber int) (GitHubPR, *GitHubError)
 	RerunFailedJobs(ctx context.Context, repo string, runID int64) *GitHubError
 	EnableAutoMerge(ctx context.Context, nodeID string) *GitHubError
+	MergePullRequest(ctx context.Context, repo string, prNumber int, headSHA, mergeMethod string) (MergePROutcome, *GitHubError)
 }
 
 var _ GitHubEffector = (*GitHubClient)(nil)
@@ -537,10 +539,12 @@ func (h *RepoHandlers) runAutoUpdate(ctx context.Context, st *RepoState, ev Repo
 		return nil
 	}
 	var errs []error
-	if !hasActiveUpdatedPR(st, policy, prs) {
+	activePR, hasActive := hasActiveUpdatedPR(st, policy, prs)
+	if !hasActive {
 		errs = append(errs, h.updateFirstEligibleBranch(ctx, st, policy, prs, out)...)
 	}
 	if !out.Retry {
+		h.scheduleFallbackIfNeeded(ctx, st, ev, prs, activePR, hasActive, out.Updates)
 		if strings.TrimSpace(ev.CheckName) != "" && ev.PRNumber > 0 && st.IsPRHeadBlocked(ev.PRNumber, ev.HeadSHA) && h.github.HeadCheckStatus(ctx, st.Repo, ev.HeadSHA) == HeadCheckClear {
 			st.ClearPRHeadBlocked(ev.PRNumber)
 		}
@@ -551,7 +555,19 @@ func (h *RepoHandlers) runAutoUpdate(ctx context.Context, st *RepoState, ev Repo
 	return errors.Join(errs...)
 }
 
-func hasActiveUpdatedPR(st *RepoState, policy *AutoUpdatePolicy, prs []GitHubPR) bool {
+func (h *RepoHandlers) scheduleFallbackIfNeeded(ctx context.Context, st *RepoState, ev RepoEvent, prs []GitHubPR, activePR GitHubPR, hasActive bool, updates []BranchUpdate) {
+	if hasActive {
+		if prwire.IsGateAggregatorCheck(ev.CheckName) {
+			h.maybeScheduleAutoMergeFallback(ctx, st, activePR)
+		}
+		return
+	}
+	if upToDatePR, ok := upToDateAutoMergePR(prs, updates); ok {
+		h.maybeScheduleAutoMergeFallback(ctx, st, upToDatePR)
+	}
+}
+
+func hasActiveUpdatedPR(st *RepoState, policy *AutoUpdatePolicy, prs []GitHubPR) (GitHubPR, bool) {
 	for _, pr := range prs {
 		if !autoUpdateEligible(st, policy, pr) {
 			continue
@@ -561,10 +577,117 @@ func hasActiveUpdatedPR(st *RepoState, policy *AutoUpdatePolicy, prs []GitHubPR)
 				st.ClearPRUpdatedForMain(pr.Number)
 				continue
 			}
-			return true
+			return pr, true
 		}
 	}
-	return false
+	return GitHubPR{}, false
+}
+
+func upToDateAutoMergePR(prs []GitHubPR, updates []BranchUpdate) (GitHubPR, bool) {
+	for _, u := range updates {
+		if u.Outcome != UpdateBranchUpToDate {
+			continue
+		}
+		for _, pr := range prs {
+			if pr.Number == u.PRNumber && pr.AutoMerge != nil {
+				return pr, true
+			}
+		}
+	}
+	return GitHubPR{}, false
+}
+
+func (h *RepoHandlers) maybeScheduleAutoMergeFallback(ctx context.Context, st *RepoState, pr GitHubPR) {
+	if pr.AutoMerge == nil || pr.Number <= 0 {
+		return
+	}
+	sha := usableHeadSHA(pr.Head.SHA)
+	if sha == "" {
+		return
+	}
+	key := EffectKey{Repo: st.Repo, PRNumber: pr.Number, HeadSHA: sha, Kind: prwire.EffectGitHubAutoMergeFallback}
+	if st.WasRepoEffect(key) {
+		return
+	}
+	if err := h.self.ScheduleAutoMergeFallback(ctx, st.Repo, pr.Number, sha, DefaultAutoMergeFallbackDelay); err != nil {
+		// Best-effort fallback scheduling; do not block or fail HandleAutoUpdate.
+		return
+	}
+}
+
+func isAutoMergeFallbackReady(pr GitHubPR, headSHA string) bool {
+	if pr.Merged || pr.Draft || pr.AutoMerge == nil {
+		return false
+	}
+	if !strings.EqualFold(strings.TrimSpace(pr.State), "open") {
+		return false
+	}
+	if !strings.EqualFold(strings.TrimSpace(pr.Head.SHA), headSHA) {
+		return false
+	}
+	if pr.Mergeable != nil && !*pr.Mergeable {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(pr.MergeableState), "clean")
+}
+
+// HandleAutoMergeFallback merges a clean, auto-merge-enabled active PR fenced
+// to req.HeadSHA if GitHub's native auto-merge dropped its edge trigger.
+func (h *RepoHandlers) HandleAutoMergeFallback(ctx context.Context, repo string, req AutoMergeFallbackRequest) (RepoEffectOutcome, error) {
+	repo = strings.TrimSpace(repo)
+	headSHA := usableHeadSHA(req.HeadSHA)
+	if repo == "" || req.PRNumber <= 0 || headSHA == "" {
+		return RepoEffectOutcome{}, oops.In(errDomain).Errorf("%w: repo, pr number, and head sha are required for auto-merge fallback", ErrInvalidRepoEvent)
+	}
+	st, err := h.loadOrNew(repo)
+	if err != nil {
+		return RepoEffectOutcome{}, err
+	}
+	out := RepoEffectOutcome{Key: EffectKey{Repo: repo, PRNumber: req.PRNumber, HeadSHA: headSHA, Kind: prwire.EffectGitHubAutoMergeFallback}}
+	if st.WasRepoEffect(out.Key) {
+		out.Deduped = true
+		return out, nil
+	}
+	if h.github == nil {
+		out.Retry, out.Err = true, errGitHubUnconfigured
+		return out, nil
+	}
+	if !st.WasPRUpdatedForMain(req.PRNumber) {
+		out.Skipped = true
+		st.MarkRepoEffect(out.Key)
+		h.store.SaveRepo(st)
+		return out, nil
+	}
+	pr, gerr := h.github.FetchPRMergeability(ctx, repo, req.PRNumber)
+	if gerr != nil {
+		out.Err = gerr
+		if gerr.Retryable() {
+			out.Retry = true
+			return out, nil
+		}
+		st.MarkRepoEffect(out.Key)
+		h.store.SaveRepo(st)
+		return out, nil
+	}
+	if !isAutoMergeFallbackReady(pr, headSHA) || h.github.HeadCheckStatus(ctx, repo, headSHA) != HeadCheckClear {
+		out.Skipped = true
+		st.MarkRepoEffect(out.Key)
+		h.store.SaveRepo(st)
+		return out, nil
+	}
+	_, gerr = h.github.MergePullRequest(ctx, repo, req.PRNumber, headSHA, pr.AutoMerge.MergeMethod)
+	if gerr != nil {
+		out.Err = gerr
+		if gerr.Retryable() {
+			out.Retry = true
+			return out, nil
+		}
+	} else {
+		out.Executed = true
+	}
+	st.MarkRepoEffect(out.Key)
+	h.store.SaveRepo(st)
+	return out, nil
 }
 
 func (h *RepoHandlers) updateFirstEligibleBranch(ctx context.Context, st *RepoState, policy *AutoUpdatePolicy, prs []GitHubPR, out *RepoEffectOutcome) []error {

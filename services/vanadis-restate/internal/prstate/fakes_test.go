@@ -152,6 +152,10 @@ func (noopSelfScheduler) ScheduleHeldExpiry(context.Context, string, uint64, tim
 	return nil
 }
 
+func (noopSelfScheduler) ScheduleAutoMergeFallback(context.Context, string, int, string, time.Duration) error {
+	return nil
+}
+
 // testRepoHandlers builds RepoHandlers for a test, standing in a no-op for
 // each boundary the test passes as nil.
 func testRepoHandlers(t *testing.T, store RepoStateStore, prs PRSender, self RepoSelfScheduler) *RepoHandlers {

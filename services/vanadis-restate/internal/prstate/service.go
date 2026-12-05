@@ -1362,6 +1362,11 @@ func (s restateSelfScheduler) ScheduleHeldExpiry(_ context.Context, repo string,
 	return nil
 }
 
+func (s restateSelfScheduler) ScheduleAutoMergeFallback(_ context.Context, repo string, prNumber int, headSHA string, delay time.Duration) error {
+	restate.ObjectSend(s.ctx, prwire.RepoObjectServiceName, prwire.RepoObjectKey(repo), prwire.RepoHandlerAutoMergeFallback).Send(AutoMergeFallbackRequest{PRNumber: prNumber, HeadSHA: headSHA}, restate.WithDelay(delay))
+	return nil
+}
+
 // RegisterPRStateServices binds the dark PRObject and RepoObject services
 // beside Build and BuildRouter on srv. Nil services get dark defaults; a nil
 // server skips binding and returns the effective services for hermetic use.

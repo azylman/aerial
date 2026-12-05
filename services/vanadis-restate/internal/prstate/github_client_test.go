@@ -609,3 +609,81 @@ func TestGitHubMessage(t *testing.T) {
 		})
 	}
 }
+
+func TestGitHubClientMergePullRequest(t *testing.T) {
+	t.Parallel()
+	const mergeRoute = "PUT /repos/azylman/aerial/pulls/7/merge"
+	tests := []struct {
+		name          string
+		repo          string
+		prNumber      int
+		headSHA       string
+		mergeMethod   string
+		resp          apiResponse
+		wantOutcome   MergePROutcome
+		wantErr       bool
+		wantStatus    int
+		wantRetryable bool
+		wantBody      string
+	}{
+		{
+			name: "200 ok merges with default squash method", repo: "azylman/aerial", prNumber: 7, headSHA: "abc123", mergeMethod: "",
+			resp: apiResponse{Status: http.StatusOK, Body: `{"merged":true}`}, wantOutcome: MergePRMerged,
+			wantBody: `{"sha":"abc123","merge_method":"squash"}`,
+		},
+		{
+			name: "200 ok merges with rebase method", repo: "azylman/aerial", prNumber: 7, headSHA: "abc123", mergeMethod: "REBASE",
+			resp: apiResponse{Status: http.StatusOK, Body: `{"merged":true}`}, wantOutcome: MergePRMerged,
+			wantBody: `{"sha":"abc123","merge_method":"rebase"}`,
+		},
+		{
+			name: "405 method not allowed returns rejected", repo: "azylman/aerial", prNumber: 7, headSHA: "abc123", mergeMethod: "merge",
+			resp: apiResponse{Status: http.StatusMethodNotAllowed, Body: `{"message":"Pull Request is not mergeable"}`}, wantOutcome: MergePRRejected,
+			wantBody: `{"sha":"abc123","merge_method":"merge"}`,
+		},
+		{
+			name: "409 conflict returns rejected", repo: "azylman/aerial", prNumber: 7, headSHA: "abc123", mergeMethod: "squash",
+			resp: apiResponse{Status: http.StatusConflict, Body: `{"message":"Head branch was modified"}`}, wantOutcome: MergePRRejected,
+			wantBody: `{"sha":"abc123","merge_method":"squash"}`,
+		},
+		{
+			name: "429 rate limited is retryable", repo: "azylman/aerial", prNumber: 7, headSHA: "abc123", mergeMethod: "squash",
+			resp:    apiResponse{Status: http.StatusTooManyRequests, Body: `{"message":"rate limit"}`},
+			wantErr: true, wantStatus: http.StatusTooManyRequests, wantRetryable: true,
+		},
+		{
+			name: "500 server error is retryable", repo: "azylman/aerial", prNumber: 7, headSHA: "abc123", mergeMethod: "squash",
+			resp:    apiResponse{Status: http.StatusInternalServerError, Body: `{"message":"internal error"}`},
+			wantErr: true, wantStatus: http.StatusInternalServerError, wantRetryable: true,
+		},
+		{
+			name: "404 not found is terminal", repo: "azylman/aerial", prNumber: 7, headSHA: "abc123", mergeMethod: "squash",
+			resp:    apiResponse{Status: http.StatusNotFound, Body: `{"message":"Not Found"}`},
+			wantErr: true, wantStatus: http.StatusNotFound, wantRetryable: false,
+		},
+		{
+			name: "invalid input returns 400 terminal", repo: "", prNumber: 7, headSHA: "abc123",
+			wantErr: true, wantStatus: http.StatusBadRequest, wantRetryable: false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c, api := newFakeGitHub(t, map[string][]apiResponse{mergeRoute: {tc.resp}})
+			outcome, gerr := c.MergePullRequest(context.Background(), tc.repo, tc.prNumber, tc.headSHA, tc.mergeMethod)
+			require.Equal(t, tc.wantOutcome, outcome)
+			if tc.wantErr {
+				require.NotNil(t, gerr)
+				require.Equal(t, tc.wantStatus, gerr.Status)
+				require.Equal(t, tc.wantRetryable, gerr.Retryable())
+				return
+			}
+			require.Nil(t, gerr)
+			if tc.wantBody != "" {
+				reqs := api.Requests()
+				require.Len(t, reqs, 1)
+				require.Equal(t, tc.wantBody, reqs[0].Body)
+			}
+		})
+	}
+}

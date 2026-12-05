@@ -36,11 +36,12 @@ func (f *fakePRSender) SendPR(ctx context.Context, handler string, ev PREvent) e
 }
 
 type selfCall struct {
-	kind  string
-	repo  string
-	sha   string
-	id    uint64
-	delay time.Duration
+	kind     string
+	repo     string
+	prNumber int
+	sha      string
+	id       uint64
+	delay    time.Duration
 }
 
 // fakeSelfScheduler records every delayed self-send; fail makes each fail.
@@ -61,6 +62,15 @@ func (f *fakeSelfScheduler) ScheduleHeldReplay(ctx context.Context, repo, sha st
 func (f *fakeSelfScheduler) ScheduleHeldExpiry(ctx context.Context, repo string, id uint64, delay time.Duration) error {
 	_ = ctx
 	f.calls = append(f.calls, selfCall{kind: "expiry", repo: repo, id: id, delay: delay})
+	if f.fail {
+		return errFakeSchedule
+	}
+	return nil
+}
+
+func (f *fakeSelfScheduler) ScheduleAutoMergeFallback(ctx context.Context, repo string, prNumber int, headSHA string, delay time.Duration) error {
+	_ = ctx
+	f.calls = append(f.calls, selfCall{kind: "auto_merge_fallback", repo: repo, prNumber: prNumber, sha: headSHA, delay: delay})
 	if f.fail {
 		return errFakeSchedule
 	}

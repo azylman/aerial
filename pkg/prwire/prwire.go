@@ -38,8 +38,9 @@ const (
 // cascade is one repo-level effect per trigger; the conflict check is the
 // per-PR mergeability read.
 const (
-	EffectGitHubAutoUpdate    = "github_auto_update"
-	EffectGitHubConflictCheck = "github_conflict_check"
+	EffectGitHubAutoUpdate        = "github_auto_update"
+	EffectGitHubAutoMergeFallback = "github_auto_merge_fallback"
+	EffectGitHubConflictCheck     = "github_conflict_check"
 )
 
 // Flux effect kinds. Git-push dispatch and untracked reconciles (PR-less
@@ -137,11 +138,13 @@ const (
 	RepoHandlerPRIndex    = "HandlePRIndex"
 	RepoHandlerHeldReplay = "HandleHeldReplay"
 	RepoHandlerHeldExpiry = "HandleHeldExpiry"
-	// RepoHandlerAutoUpdate is the open-PR auto-update cascade and
-	// RepoHandlerWorkflowRerun the workflow rerun-failed-jobs call; both
-	// also receive their own delayed retries.
-	RepoHandlerAutoUpdate    = "HandleAutoUpdate"
-	RepoHandlerWorkflowRerun = "HandleWorkflowRerun"
+	// RepoHandlerAutoUpdate is the open-PR auto-update cascade,
+	// RepoHandlerAutoMergeFallback is the delayed stuck-auto-merge fallback,
+	// and RepoHandlerWorkflowRerun is the workflow rerun-failed-jobs call;
+	// all also receive their own delayed retries.
+	RepoHandlerAutoUpdate        = "HandleAutoUpdate"
+	RepoHandlerAutoMergeFallback = "HandleAutoMergeFallback"
+	RepoHandlerWorkflowRerun     = "HandleWorkflowRerun"
 
 	RepoHandlerGitPush        = "HandleGitPush"
 	RepoHandlerImagePromotion = "HandleImagePromotion"

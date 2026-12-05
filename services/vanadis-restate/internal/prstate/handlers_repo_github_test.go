@@ -24,6 +24,12 @@ type fetchResult struct {
 	err *GitHubError
 }
 
+// mergeResult is one canned merge-pull-request answer.
+type mergeResult struct {
+	outcome MergePROutcome
+	err     *GitHubError
+}
+
 // fakeGitHub is the hermetic GitHubEffector: canned answers per PR or SHA
 // and an ordered call log.
 type fakeGitHub struct {
@@ -35,6 +41,7 @@ type fakeGitHub struct {
 	updates      map[int]updateResult
 	fetches      map[int]fetchResult
 	mergeability fetchResult
+	merge        mergeResult
 	rerunErr     *GitHubError
 	autoMergeErr *GitHubError
 	calls        []string
@@ -93,6 +100,11 @@ func (f *fakeGitHub) RerunFailedJobs(_ context.Context, _ string, runID int64) *
 func (f *fakeGitHub) EnableAutoMerge(_ context.Context, nodeID string) *GitHubError {
 	f.record("automerge " + nodeID)
 	return f.autoMergeErr
+}
+
+func (f *fakeGitHub) MergePullRequest(_ context.Context, _ string, prNumber int, headSHA, mergeMethod string) (MergePROutcome, *GitHubError) {
+	f.record(fmt.Sprintf("merge %d %s %s", prNumber, headSHA, mergeMethod))
+	return f.merge.outcome, f.merge.err
 }
 
 // openGitHubPR is one open auto-merge PR by author on head sha.
@@ -770,4 +782,201 @@ func TestRepoHandlersHandleAutoUpdate_Fencing(t *testing.T) {
 		},
 	}
 	runFencingTests(t, tests)
+}
+
+func TestRepoHandlersAutoMergeFallbackScheduling(t *testing.T) {
+	t.Parallel()
+	policy := &AutoUpdatePolicy{Authors: []string{"bot"}, DefaultOwner: true}
+	tests := []struct {
+		name           string
+		updatedPRs     []int
+		markedFallback bool
+		ev             RepoEvent
+		gh             *fakeGitHub
+		wantCalls      []selfCall
+	}{
+		{
+			name:       "gate aggregator pass on active updated pr schedules fallback",
+			updatedPRs: []int{1},
+			ev:         RepoEvent{Repo: "azylman/aerial", PRNumber: 1, HeadSHA: "h1", CheckName: "CI Gate", AutoUpdate: policy},
+			gh:         &fakeGitHub{prs: []GitHubPR{openGitHubPR(1, "bot", "h1")}},
+			wantCalls:  []selfCall{{kind: "auto_merge_fallback", repo: "azylman/aerial", prNumber: 1, sha: "h1", delay: DefaultAutoMergeFallbackDelay}},
+		},
+		{
+			name:       "non-gate check on active updated pr does not schedule fallback",
+			updatedPRs: []int{1},
+			ev:         RepoEvent{Repo: "azylman/aerial", PRNumber: 1, HeadSHA: "h1", CheckName: "go-test", AutoUpdate: policy},
+			gh:         &fakeGitHub{prs: []GitHubPR{openGitHubPR(1, "bot", "h1")}},
+		},
+		{
+			name:           "already marked fallback effect does not reschedule",
+			updatedPRs:     []int{1},
+			markedFallback: true,
+			ev:             RepoEvent{Repo: "azylman/aerial", PRNumber: 1, HeadSHA: "h1", CheckName: "CI Gate", AutoUpdate: policy},
+			gh:             &fakeGitHub{prs: []GitHubPR{openGitHubPR(1, "bot", "h1")}},
+		},
+		{
+			name:      "up to date branch update on auto-merge pr schedules fallback",
+			ev:        RepoEvent{Repo: "azylman/aerial", MainSHA: "m2", AutoUpdate: policy},
+			gh:        &fakeGitHub{prs: []GitHubPR{openGitHubPR(1, "bot", "h1")}, updates: map[int]updateResult{1: {outcome: UpdateBranchUpToDate}}},
+			wantCalls: []selfCall{{kind: "auto_merge_fallback", repo: "azylman/aerial", prNumber: 1, sha: "h1", delay: DefaultAutoMergeFallbackDelay}},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := NewMemRepoStore()
+			st := NewRepoState("azylman/aerial")
+			for _, pr := range tc.updatedPRs {
+				st.MarkPRUpdatedForMain(pr)
+			}
+			if tc.markedFallback {
+				st.MarkRepoEffect(EffectKey{Repo: "azylman/aerial", PRNumber: 1, HeadSHA: "h1", Kind: prwire.EffectGitHubAutoMergeFallback})
+			}
+			store.SaveRepo(st)
+			self := &fakeSelfScheduler{}
+			h := testRepoHandlers(t, store, nil, self).WithGitHub(tc.gh)
+			_, err := h.HandleAutoUpdate(context.Background(), tc.ev)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantCalls, self.calls)
+		})
+	}
+}
+
+func TestRepoHandlersHandleAutoMergeFallback(t *testing.T) {
+	t.Parallel()
+	yes, no := true, false
+	cleanPR := func() GitHubPR {
+		pr := openGitHubPR(7, "bot", "h7")
+		pr.Mergeable = &yes
+		pr.MergeableState = "clean"
+		return pr
+	}
+	tests := []struct {
+		name         string
+		repo         string
+		req          AutoMergeFallbackRequest
+		updated      bool
+		deduped      bool
+		gh           GitHubEffector
+		wantErr      bool
+		wantExecuted bool
+		wantSkipped  bool
+		wantDeduped  bool
+		wantRetry    bool
+		wantMarked   bool
+		wantMerge    bool
+	}{
+		{
+			name: "merges clean active auto-merge pr", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			updated: true, gh: &fakeGitHub{mergeability: fetchResult{pr: cleanPR()}, merge: mergeResult{outcome: MergePRMerged}},
+			wantExecuted: true, wantMarked: true, wantMerge: true,
+		},
+		{
+			name: "rejected merge marks executed", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			updated: true, gh: &fakeGitHub{mergeability: fetchResult{pr: cleanPR()}, merge: mergeResult{outcome: MergePRRejected}},
+			wantExecuted: true, wantMarked: true, wantMerge: true,
+		},
+		{
+			name: "skips when not active updated pr", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			updated: false, gh: &fakeGitHub{mergeability: fetchResult{pr: cleanPR()}},
+			wantSkipped: true, wantMarked: true,
+		},
+		{
+			name: "skips merged pr", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			updated: true, gh: &fakeGitHub{mergeability: fetchResult{pr: func() GitHubPR { p := cleanPR(); p.Merged = true; return p }()}},
+			wantSkipped: true, wantMarked: true,
+		},
+		{
+			name: "skips closed pr", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			updated: true, gh: &fakeGitHub{mergeability: fetchResult{pr: func() GitHubPR { p := cleanPR(); p.State = "closed"; return p }()}},
+			wantSkipped: true, wantMarked: true,
+		},
+		{
+			name: "skips draft pr", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			updated: true, gh: &fakeGitHub{mergeability: fetchResult{pr: func() GitHubPR { p := cleanPR(); p.Draft = true; return p }()}},
+			wantSkipped: true, wantMarked: true,
+		},
+		{
+			name: "skips auto-merge nil pr", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			updated: true, gh: &fakeGitHub{mergeability: fetchResult{pr: func() GitHubPR { p := cleanPR(); p.AutoMerge = nil; return p }()}},
+			wantSkipped: true, wantMarked: true,
+		},
+		{
+			name: "skips moved head sha", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			updated: true, gh: &fakeGitHub{mergeability: fetchResult{pr: func() GitHubPR { p := cleanPR(); p.Head.SHA = "h8"; return p }()}},
+			wantSkipped: true, wantMarked: true,
+		},
+		{
+			name: "skips unmergeable pr", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			updated: true, gh: &fakeGitHub{mergeability: fetchResult{pr: func() GitHubPR { p := cleanPR(); p.Mergeable = &no; return p }()}},
+			wantSkipped: true, wantMarked: true,
+		},
+		{
+			name: "skips dirty mergeable state", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			updated: true, gh: &fakeGitHub{mergeability: fetchResult{pr: func() GitHubPR { p := cleanPR(); p.MergeableState = "dirty"; return p }()}},
+			wantSkipped: true, wantMarked: true,
+		},
+		{
+			name: "skips when head checks are blocked", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			updated: true, gh: &fakeGitHub{mergeability: fetchResult{pr: cleanPR()}, blocked: map[string]bool{"h7": true}},
+			wantSkipped: true, wantMarked: true,
+		},
+		{
+			name: "retries on transient fetch error without marking", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			updated: true, gh: &fakeGitHub{mergeability: fetchResult{err: errGHServer}},
+			wantRetry: true,
+		},
+		{
+			name: "retries on transient merge error without marking", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			updated: true, gh: &fakeGitHub{mergeability: fetchResult{pr: cleanPR()}, merge: mergeResult{err: errGHServer}},
+			wantRetry: true, wantMerge: true,
+		},
+		{
+			name: "dedupes already marked effect", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			updated: true, deduped: true, gh: &fakeGitHub{},
+			wantDeduped: true, wantMarked: true,
+		},
+		{
+			name: "invalid request returns error", repo: "azylman/aerial", req: AutoMergeFallbackRequest{PRNumber: 0, HeadSHA: "h7"},
+			gh: &fakeGitHub{}, wantErr: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := NewMemRepoStore()
+			st := NewRepoState("azylman/aerial")
+			if tc.updated {
+				st.MarkPRUpdatedForMain(7)
+			}
+			key := EffectKey{Repo: "azylman/aerial", PRNumber: 7, HeadSHA: "h7", Kind: prwire.EffectGitHubAutoMergeFallback}
+			if tc.deduped {
+				st.MarkRepoEffect(key)
+			}
+			store.SaveRepo(st)
+			h := testRepoHandlers(t, store, nil, nil).WithGitHub(tc.gh)
+			out, err := h.HandleAutoMergeFallback(context.Background(), tc.repo, tc.req)
+			if tc.wantErr {
+				require.ErrorIs(t, err, ErrInvalidRepoEvent)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.wantExecuted, out.Executed)
+			require.Equal(t, tc.wantSkipped, out.Skipped)
+			require.Equal(t, tc.wantDeduped, out.Deduped)
+			require.Equal(t, tc.wantRetry, out.Retry)
+			loaded := loadRepoForTest(t, store)
+			require.Equal(t, tc.wantMarked, loaded.WasRepoEffect(key))
+			if fg, ok := tc.gh.(*fakeGitHub); ok {
+				merged := false
+				for _, c := range fg.Calls() {
+					if c == "merge 7 h7 squash" {
+						merged = true
+					}
+				}
+				require.Equal(t, tc.wantMerge, merged)
+			}
+		})
+	}
 }

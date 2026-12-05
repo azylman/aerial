@@ -429,3 +429,69 @@ func TestRestateConflictCheckerCheckConflict(t *testing.T) {
 		})
 	}
 }
+
+func TestRepoObjectService_HandleAutoMergeFallback(t *testing.T) {
+	t.Parallel()
+	yes := true
+	cleanPR := openGitHubPR(7, "bot", "h7")
+	cleanPR.Mergeable = &yes
+	cleanPR.MergeableState = "clean"
+	activeState := func() *RepoState {
+		st := NewRepoState("azylman/aerial")
+		st.MarkPRUpdatedForMain(7)
+		return st
+	}
+	tests := []struct {
+		name      string
+		req       AutoMergeFallbackRequest
+		seed      *RepoState
+		gh        *fakeGitHub
+		wantErr   bool
+		wantSet   bool
+		wantSends []sentCall
+	}{
+		{
+			name:    "executes clean fallback merge",
+			req:     AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7"},
+			seed:    activeState(),
+			gh:      &fakeGitHub{mergeability: fetchResult{pr: cleanPR}, merge: mergeResult{outcome: MergePRMerged}},
+			wantSet: true,
+		},
+		{
+			name: "retryable error schedules delayed retry",
+			req:  AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7", Attempt: 1},
+			seed: activeState(),
+			gh:   &fakeGitHub{mergeability: fetchResult{err: errGHServer}},
+			wantSends: []sentCall{{
+				service: "RepoObject", key: "azylman/aerial", method: prwire.RepoHandlerAutoMergeFallback,
+				input: AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7", Attempt: 2}, delayed: true,
+			}},
+		},
+		{
+			name: "exhausted retry budget drops",
+			req:  AutoMergeFallbackRequest{PRNumber: 7, HeadSHA: "h7", Attempt: maxRepoEffectRetries},
+			seed: activeState(),
+			gh:   &fakeGitHub{mergeability: fetchResult{err: errGHServer}},
+		},
+		{
+			name:    "invalid request fails terminally",
+			req:     AutoMergeFallbackRequest{PRNumber: 0, HeadSHA: "h7"},
+			seed:    activeState(),
+			gh:      &fakeGitHub{},
+			wantErr: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mc, rec := repoKV(t, tc.seed, false)
+			mc.On("Key").Return("azylman/aerial").Maybe()
+			stubRun(mc, true)
+			svc := NewRepoObjectService().WithGitHub(tc.gh)
+			err := svc.HandleAutoMergeFallback(restate.WithMockContext(mc), tc.req)
+			require.Equal(t, tc.wantErr, err != nil)
+			require.Equal(t, tc.wantSet, rec.setCalled)
+			require.Equal(t, tc.wantSends, rec.sends.snapshot())
+		})
+	}
+}

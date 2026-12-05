@@ -135,6 +135,12 @@ func (j journaledGitHub) EnableAutoMerge(_ context.Context, nodeID string) *GitH
 	return gerr
 }
 
+func (j journaledGitHub) MergePullRequest(_ context.Context, repo string, prNumber int, headSHA, mergeMethod string) (MergePROutcome, *GitHubError) {
+	return journalGitHub(j.ctx, "github-merge-pull-request", func(rc context.Context) (MergePROutcome, *GitHubError) {
+		return j.gh.MergePullRequest(rc, repo, prNumber, headSHA, mergeMethod)
+	})
+}
+
 // journaled wraps gh for ctx, or returns nil when no client is wired.
 func journaled(ctx restate.Context, gh GitHubEffector) GitHubEffector {
 	if gh == nil {
@@ -154,6 +160,29 @@ func (s *RepoObjectService) WithGitHub(gh GitHubEffector) *RepoObjectService {
 func (s *RepoObjectService) HandleAutoUpdate(ctx restate.ObjectContext, ev RepoEvent) error {
 	out, err := s.handlers(ctx).HandleAutoUpdate(ctx, ev)
 	return s.reportRepoEffect(ctx, prwire.RepoHandlerAutoUpdate, ev, out, err)
+}
+
+// HandleAutoMergeFallback merges a clean, auto-merge-enabled active PR if
+// GitHub's native auto-merge dropped its edge trigger.
+func (s *RepoObjectService) HandleAutoMergeFallback(ctx restate.ObjectContext, req AutoMergeFallbackRequest) error {
+	repo := restate.Key(ctx)
+	out, err := s.handlers(ctx).HandleAutoMergeFallback(ctx, repo, req)
+	if errors.Is(err, ErrInvalidRepoEvent) {
+		return terminalOnInvalid(err)
+	}
+	if out.Key.Kind == "" {
+		return err
+	}
+	switch {
+	case out.Retry:
+		next := req
+		next.Attempt++
+		s.scheduleDelayedRepoRetry(ctx, repo, prwire.RepoHandlerAutoMergeFallback, req.Attempt, next, out)
+	case out.Deduped:
+	default:
+		logRepoEffect(ctx, out)
+	}
+	return err
 }
 
 // HandleWorkflowRerun reruns the failed jobs of one workflow run.
@@ -226,28 +255,32 @@ func logRepoEffect(ctx restate.ObjectContext, out RepoEffectOutcome) {
 // scheduleRepoEffectRetry sends a delayed self-send retrying the effect, or
 // drops it once maxRepoEffectRetries delayed retries failed.
 func (s *RepoObjectService) scheduleRepoEffectRetry(ctx restate.ObjectContext, handler string, ev RepoEvent, out RepoEffectOutcome) {
+	next := ev
+	next.Attempt++
+	s.scheduleDelayedRepoRetry(ctx, ev.Repo, handler, ev.Attempt, next, out)
+}
+
+func (s *RepoObjectService) scheduleDelayedRepoRetry(ctx restate.ObjectContext, repo, handler string, attempt int, payload any, out RepoEffectOutcome) {
 	kind := out.Key.Kind
 	msg := out.errText()
-	if ev.Attempt >= maxRepoEffectRetries {
+	if attempt >= maxRepoEffectRetries {
 		_, _ = restate.Run(ctx, func(rc restate.RunContext) (restate.Void, error) {
 			effectsTotal.WithLabelValues(kind, effectResultDropped).Inc()
-			slog.ErrorContext(rc, "[prstate] repo effect dropped after retries", "repo", out.Key.Repo, "kind", kind, "effect_key", out.Key.String(), "attempts", ev.Attempt, "error", msg)
+			slog.ErrorContext(rc, "[prstate] repo effect dropped after retries", "repo", out.Key.Repo, "kind", kind, "effect_key", out.Key.String(), "attempts", attempt, "error", msg)
 			return restate.Void{}, nil
 		}, restate.WithName("drop-"+kind))
 		return
 	}
 	_, _ = restate.Run(ctx, func(rc restate.RunContext) (restate.Void, error) {
 		effectsTotal.WithLabelValues(kind, effectResultRetry).Inc()
-		slog.WarnContext(rc, "[prstate] repo effect retry scheduled", "repo", out.Key.Repo, "kind", kind, "effect_key", out.Key.String(), "attempt", ev.Attempt+1, "error", msg)
+		slog.WarnContext(rc, "[prstate] repo effect retry scheduled", "repo", out.Key.Repo, "kind", kind, "effect_key", out.Key.String(), "attempt", attempt+1, "error", msg)
 		return restate.Void{}, nil
 	}, restate.WithName("retry-"+kind))
-	next := ev
-	next.Attempt++
 	delay := s.retryDelay
 	if out.Err != nil && out.Err.RateLimited && out.Err.RetryAfter > delay {
 		delay = out.Err.RetryAfter
 	}
-	restate.ObjectSend(ctx, prwire.RepoObjectServiceName, prwire.RepoObjectKey(ev.Repo), handler).Send(next, restate.WithDelay(delay))
+	restate.ObjectSend(ctx, prwire.RepoObjectServiceName, prwire.RepoObjectKey(repo), handler).Send(payload, restate.WithDelay(delay))
 }
 
 // WithGitHub injects the GitHub boundary and returns s. Without it

@@ -113,6 +113,17 @@ const (
 	UpdateBranchHeadMissing UpdateBranchOutcome = "head_missing"
 )
 
+// MergePROutcome is the classified pull-request merge result.
+type MergePROutcome string
+
+const (
+	// MergePRMerged means GitHub merged the pull request (200 OK).
+	MergePRMerged MergePROutcome = "merged"
+	// MergePRRejected means GitHub rejected the merge as a non-retryable no-op
+	// (405 or 409: head moved, already merged, or branch protection rejected).
+	MergePRRejected MergePROutcome = "rejected"
+)
+
 // GitHubClient is the production GitHub REST client.
 type GitHubClient struct {
 	http   *http.Client
@@ -436,6 +447,52 @@ func (c *GitHubClient) EnableAutoMerge(ctx context.Context, nodeID string) *GitH
 		}
 	}
 	return &GitHubError{Message: err.Error()}
+}
+
+// MergePullRequest merges a pull request fenced to headSHA via GitHub's REST
+// merge endpoint. 200 OK returns MergePRMerged; 405 and 409 return
+// MergePRRejected (non-retryable no-op).
+func (c *GitHubClient) MergePullRequest(ctx context.Context, repo string, prNumber int, headSHA, mergeMethod string) (MergePROutcome, *GitHubError) {
+	repo = strings.TrimSpace(repo)
+	headSHA = strings.TrimSpace(headSHA)
+	if repo == "" || prNumber <= 0 || headSHA == "" {
+		return "", &GitHubError{Status: http.StatusBadRequest, Message: "invalid repo, pr number, or head sha for merge"}
+	}
+	method := normalizeMergeMethod(mergeMethod)
+	payload, err := json.Marshal(struct {
+		SHA         string `json:"sha"`
+		MergeMethod string `json:"merge_method"`
+	}{
+		SHA:         headSHA,
+		MergeMethod: method,
+	})
+	if err != nil {
+		return "", &GitHubError{Message: fmt.Sprintf("marshal merge request: %v", err)}
+	}
+	path := fmt.Sprintf("/repos/%s/pulls/%d/merge", repo, prNumber)
+	status, raw, gerr := c.do(ctx, http.MethodPut, path, bytes.NewReader(payload), 64<<10)
+	if gerr != nil {
+		return "", gerr
+	}
+	switch status {
+	case http.StatusOK:
+		return MergePRMerged, nil
+	case http.StatusMethodNotAllowed, http.StatusConflict:
+		return MergePRRejected, nil
+	default:
+		return "", &GitHubError{Status: status, Message: fmt.Sprintf("merge pull request returned status %d: %s", status, gitHubMessage(raw))}
+	}
+}
+
+func normalizeMergeMethod(method string) string {
+	switch strings.ToLower(strings.TrimSpace(method)) {
+	case "merge":
+		return "merge"
+	case "rebase":
+		return "rebase"
+	default:
+		return "squash"
+	}
 }
 
 // IsMergeabilityUnknown reports whether GitHub has not computed
