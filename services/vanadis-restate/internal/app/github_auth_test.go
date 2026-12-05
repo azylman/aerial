@@ -95,22 +95,17 @@ func TestConfigWithServiceSettings(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name               string
-		envAppID           string
-		envInstallationID  string
 		settings           ServiceSettings
 		wantAppID          string
 		wantInstallationID string
 	}{
-		{name: "yaml wins over env", envAppID: "9991", envInstallationID: "9992", settings: ServiceSettings{GitHubOwner: "acme", GitHubAppID: "1111", GitHubAppInstallationID: "2222"}, wantAppID: "1111", wantInstallationID: "2222"},
-		{name: "empty yaml falls back to env", envAppID: "9991", envInstallationID: "9992", settings: ServiceSettings{GitHubOwner: "acme"}, wantAppID: "9991", wantInstallationID: "9992"},
-		{name: "mixed sources per key", envAppID: "9991", envInstallationID: "9992", settings: ServiceSettings{GitHubOwner: "acme", GitHubAppInstallationID: "2222"}, wantAppID: "9991", wantInstallationID: "2222"},
-		{name: "both empty stay empty", settings: ServiceSettings{GitHubOwner: "acme"}},
-		{name: "non-integer yaml wins verbatim", envAppID: "9991", settings: ServiceSettings{GitHubOwner: "acme", GitHubAppID: "not-a-number"}, wantAppID: "not-a-number"},
+		{name: "yaml ids applied", settings: ServiceSettings{GitHubOwner: "acme", GitHubAppID: "1111", GitHubAppInstallationID: "2222"}, wantAppID: "1111", wantInstallationID: "2222"},
+		{name: "empty yaml clears prior ids", settings: ServiceSettings{GitHubOwner: "acme"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			base := Config{GitHubAppID: tc.envAppID, GitHubAppInstallationID: tc.envInstallationID, GitHubAppPrivateKey: "pem-text", GitHubToken: "pat-x"}
+			base := Config{GitHubAppID: "9991", GitHubAppInstallationID: "9992", GitHubAppPrivateKey: "pem-text", GitHubToken: "pat-x"}
 			got := base.WithServiceSettings(tc.settings)
 			want := base
 			want.GitHubOwner = "acme"

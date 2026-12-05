@@ -558,6 +558,22 @@ spec:
               name: harness
               readOnly: true
       initContainers:
+        # emptyDir {medium: Memory} mounts with 1777 (sticky + world-writable), triggering fs.protected_symlinks=1 EACCES for uid=1000 following git-sync (uid=65533) symlinks unless o+w and +t are stripped.
+        - command: ["chmod", "2775", "/share"]
+          image: ghcr.io/azylman/aerial-eri-restate:${TAG_AERIAL_ERI_RESTATE:=latest}
+          name: share-perms
+          resources:
+            limits:
+              cpu: 100m
+              memory: 64Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - mountPath: /share
+              name: share
         - args:
             - --repo=${AERIAL_REPO_URL:=https://github.com/azylman/aerial.git}
             - --ref=main

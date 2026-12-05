@@ -270,8 +270,16 @@ func (p *Provisioner) LoadTargetMCPConfig(cfg *config.Config, target RuleTarget)
 	if target == TargetDiscord && p != nil && p.mcpProxy != nil && p.mcpProxy.port != "" {
 		if _, exists := mergedServers["checklist"]; !exists {
 			mergedServers["checklist"] = map[string]any{
-				mcpKeyType: "http",
+				mcpKeyType: mcpTypeHTTP,
 				mcpKeyURL:  "http://127.0.0.1:" + p.mcpProxy.port + ChecklistMCPPath,
+			}
+		}
+	}
+	if target == TargetDiscord && p != nil && p.approvalsURL != "" {
+		if _, exists := mergedServers["approvals"]; !exists {
+			mergedServers["approvals"] = map[string]any{
+				mcpKeyType: mcpTypeHTTP,
+				mcpKeyURL:  p.approvalsURL + ApprovalsMCPPath,
 			}
 		}
 	}
@@ -584,6 +592,7 @@ func extractTargetFromRawMCPConfig(rawConfig json.RawMessage) string {
 
 const (
 	mcpKeyType       = "type"
+	mcpTypeHTTP      = "http"
 	mcpKeyURL        = "url"
 	mcpKeyCommand    = "command"
 	mcpKeyHooks      = "hooks"

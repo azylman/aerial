@@ -52,7 +52,7 @@ func TestStatusHandler_TasksAndAgents(t *testing.T) {
 		},
 		{name: "ActiveTasks_Degraded", brainPath: "/brain/offline", wantCode: http.StatusOK, wantTasks: 0},
 		{
-			name: "EnrichedFields", yamlContent: "console:\n  repos:\n    - \"example/aerial\"\n",
+			name: "EnrichedFields", yamlContent: "github_repos:\n  - \"example/aerial\"\n",
 			wantCode: http.StatusOK,
 		},
 	}
@@ -397,12 +397,11 @@ func TestConsoleServerLifecycle(t *testing.T) {
 	defer ghMock.Close()
 
 	cfg := ConsoleConfig{
-		Port:       port,
-		BrainURL:   downServerURL(t),
-		GHRepo:     "azylman/aerial",
-		GHToken:    "dummy",
-		APIBaseURL: ghMock.URL,
-		GitCommit:  "testsha",
+		Port:      port,
+		BrainURL:  downServerURL(t),
+		GHRepos:   []string{"example/alpha"},
+		GHToken:   "dummy",
+		GitCommit: "testsha",
 	}
 
 	sighupReady := make(chan chan<- os.Signal, 1)
@@ -418,7 +417,7 @@ func TestConsoleServerLifecycle(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- RunConsoleServer(ctx, cfg)
+		done <- runConsoleServer(ctx, cfg, ghMock.URL)
 	}()
 
 	probeAddr := "127.0.0.1:" + port

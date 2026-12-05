@@ -3,7 +3,6 @@ package config
 import (
 	"os"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -154,14 +153,6 @@ func (c *Config) ExtractBatchLimit() int {
 	return c.ExtractMaxSteps
 }
 
-// resolvePositiveInt prefers a positive env override, falling back to the YAML value.
-func resolvePositiveInt(env string, yamlVal int) int {
-	if n, err := strconv.Atoi(strings.TrimSpace(env)); err == nil && n > 0 {
-		return n
-	}
-	return yamlVal
-}
-
 // LoadConfig loads configuration from path using the database DSN built from getenv.
 func LoadConfig(path string, getenv func(string) string) (*Config, error) {
 	dbURL, err := pgutil.BuildPostgresDSN(getenv, "aerial")
@@ -199,13 +190,11 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 		ConfigRepoOwner     string         `yaml:"config_repo_owner"`
 		ConfigRepoName      string         `yaml:"config_repo_name"`
 		PRRegisterURL       string         `yaml:"pr_register_url"`
-		EriPRRegisterURL    string         `yaml:"eri_pr_register_url"`
 		SystemChannelID     string         `yaml:"system_channel_id"`
 		NATSURL             string         `yaml:"nats_url"`
 		Stack               string         `yaml:"stack"`
 		Role                string         `yaml:"role"`
 		TranscriptsURL      string         `yaml:"transcripts_url"`
-		IndexerURL          string         `yaml:"indexer_url"`
 		ExtractTimeout      int            `yaml:"extract_timeout_seconds"`
 		ExtractMaxSteps     int            `yaml:"extract_max_steps"`
 		Auth                k8sauth.Config `yaml:"auth"`
@@ -218,18 +207,18 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 	if port == "" {
 		return nil, oops.In(errDomain).Errorf("config: port is required in %s", cleanPath)
 	}
-	eriURL := strutil.FirstNonEmpty(getenv("ERI_URL"), ycfg.EriURL)
+	eriURL := strings.TrimSpace(ycfg.EriURL)
 	if eriURL == "" {
 		return nil, oops.In(errDomain).Errorf("config: eri_url is required in %s", cleanPath)
 	}
-	eriLLMURL := strutil.FirstNonEmpty(getenv("ERI_LLM_URL"), ycfg.EriLLMURL)
+	eriLLMURL := strings.TrimSpace(ycfg.EriLLMURL)
 	if eriLLMURL == "" {
 		return nil, oops.In(errDomain).Errorf("config: eri_llm_url is required in %s", cleanPath)
 	}
-	role := strutil.FirstNonEmpty(getenv("COVEN_ROLE"), ycfg.Role)
-	stack := strutil.FirstNonEmpty(getenv("COVEN_STACK"), getenv("STACK"), ycfg.Stack)
+	role := strings.TrimSpace(ycfg.Role)
+	stack := strings.TrimSpace(ycfg.Stack)
 
-	prRegisterURL := strutil.FirstNonEmpty(getenv("PR_REGISTER_URL"), getenv("SYNAPSE_PR_REGISTER_URL"), ycfg.PRRegisterURL, ycfg.EriPRRegisterURL)
+	prRegisterURL := strings.TrimSpace(ycfg.PRRegisterURL)
 	customSkillsDir := strings.TrimSpace(ycfg.CustomSkillsDir)
 	configRepoOwner := strings.TrimSpace(ycfg.ConfigRepoOwner)
 	configRepoName := strings.TrimSpace(ycfg.ConfigRepoName)
@@ -259,12 +248,12 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 	}
 
 	gitHubPAT := strutil.FirstNonEmpty(getenv("GITHUB_PAT"), ycfg.GitHubPAT)
-	systemChannelID := strutil.FirstNonEmpty(getenv("SYSTEM_CHANNEL_ID"), ycfg.SystemChannelID)
+	systemChannelID := strings.TrimSpace(ycfg.SystemChannelID)
 	if !systemChannelIDRegex.MatchString(systemChannelID) {
 		systemChannelID = ""
 	}
 	natsURL := strutil.FirstNonEmpty(getenv("NATS_URL"), ycfg.NATSURL)
-	transcriptsURL := strutil.FirstNonEmpty(getenv("TRANSCRIPTS_URL"), ycfg.TranscriptsURL, ycfg.IndexerURL)
+	transcriptsURL := strings.TrimSpace(ycfg.TranscriptsURL)
 	if transcriptsURL == "" && NormalizeStack(stack) == DefaultStack {
 		transcriptsURL = "http://transcripts.aerial"
 	}
@@ -277,7 +266,7 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 	restatePort := strutil.FirstNonEmpty(getenv("RESTATE_PORT"), ycfg.RestatePort, DefaultRestatePort)
 	restateIngressURL := strutil.FirstNonEmpty(getenv("RESTATE_INGRESS_URL"), ycfg.RestateIngressURL, DefaultRestateIngressURL)
 	restateAdminURL := strutil.FirstNonEmpty(getenv("RESTATE_ADMIN_URL"), ycfg.RestateAdminURL, DefaultRestateAdminURL)
-	restateAdvertiseURL := strutil.FirstNonEmpty(getenv("RESTATE_ADVERTISE_URL"), ycfg.RestateAdvertiseURL, DefaultRestateAdvertiseURL)
+	restateAdvertiseURL := strutil.FirstNonEmpty(ycfg.RestateAdvertiseURL, DefaultRestateAdvertiseURL)
 
 	return &Config{
 		Port:                  port,
@@ -298,8 +287,8 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 		Stack:                 strings.TrimSpace(stack),
 		Role:                  strings.TrimSpace(role),
 		TranscriptsURL:        strings.TrimSpace(transcriptsURL),
-		ExtractTimeoutSeconds: resolvePositiveInt(getenv("EXTRACT_TIMEOUT_SECONDS"), ycfg.ExtractTimeout),
-		ExtractMaxSteps:       resolvePositiveInt(getenv("EXTRACT_MAX_STEPS"), ycfg.ExtractMaxSteps),
+		ExtractTimeoutSeconds: ycfg.ExtractTimeout,
+		ExtractMaxSteps:       ycfg.ExtractMaxSteps,
 		Ollama: OllamaConfig{
 			BaseURL:     ollamaBaseURL,
 			Model:       ollamaModel,

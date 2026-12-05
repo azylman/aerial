@@ -144,16 +144,15 @@ var covenLoadConfigCases = []struct {
 		yaml:  covenDarkBaseConfig + "restate_port: '9081'\nrestate_ingress_url: 'http://yaml.restate:8080'\nrestate_admin_url: 'http://yaml.restate:9070'\nrestate_advertise_url: 'http://yaml.coven:9080'\n",
 		dbArg: covenTestDSN,
 		env: map[string]string{
-			"RESTATE_PORT":          "9082",
-			"RESTATE_INGRESS_URL":   "http://env.restate:8080",
-			"RESTATE_ADMIN_URL":     "http://env.restate:9070",
-			"RESTATE_ADVERTISE_URL": "http://env.coven:9080",
+			"RESTATE_PORT":        "9082",
+			"RESTATE_INGRESS_URL": "http://env.restate:8080",
+			"RESTATE_ADMIN_URL":   "http://env.restate:9070",
 		},
 		want: map[string]string{
 			"RestatePort":         "9082",
 			"RestateIngressURL":   "http://env.restate:8080",
 			"RestateAdminURL":     "http://env.restate:9070",
-			"RestateAdvertiseURL": "http://env.coven:9080",
+			"RestateAdvertiseURL": "http://yaml.coven:9080",
 		},
 	},
 	{
@@ -170,18 +169,6 @@ var covenLoadConfigCases = []struct {
 		},
 	},
 	{
-		name:  "indexer_url acts as alias for transcripts_url",
-		yaml:  covenDarkBaseConfig + "stack: 'canary'\nindexer_url: 'http://indexer-alias:4020'\n",
-		dbArg: covenTestDSN,
-		want: map[string]string{
-			"EffectiveStack":    "canary",
-			"Role":              "",
-			"TranscriptsURL":    "http://indexer-alias:4020",
-			"ExtractTimeout":    "2m0s",
-			"ExtractBatchLimit": "50",
-		},
-	},
-	{
 		name:  "non-aerial stack with empty transcripts_url does not default",
 		yaml:  covenDarkBaseConfig + "stack: 'canary'\n",
 		dbArg: covenTestDSN,
@@ -192,20 +179,6 @@ var covenLoadConfigCases = []struct {
 			"ExtractTimeout":    "2m0s",
 			"ExtractBatchLimit": "50",
 		},
-	},
-	{
-		name:  "positive extract env overrides yaml",
-		yaml:  covenDarkBaseConfig + "extract_timeout_seconds: 30\nextract_max_steps: 25\n",
-		dbArg: covenTestDSN,
-		env:   map[string]string{"EXTRACT_TIMEOUT_SECONDS": "45", "EXTRACT_MAX_STEPS": "10"},
-		want:  map[string]string{"ExtractTimeout": "45s", "ExtractBatchLimit": "10"},
-	},
-	{
-		name:  "invalid extract env falls back to yaml",
-		yaml:  covenDarkBaseConfig + "extract_timeout_seconds: 30\nextract_max_steps: 25\n",
-		dbArg: covenTestDSN,
-		env:   map[string]string{"EXTRACT_TIMEOUT_SECONDS": "not-a-number", "EXTRACT_MAX_STEPS": "0"},
-		want:  map[string]string{"ExtractTimeout": "30s", "ExtractBatchLimit": "25"},
 	},
 	{
 		name:  "unset extract env keeps yaml values",
@@ -284,30 +257,6 @@ var covenLoadConfigCases = []struct {
 		want: map[string]string{"EriURL": "http://custom-eri:8000", "EriLLMURL": "http://custom-proxy:9000/v1/llm"},
 	},
 	{
-		name: "eri and pr register env override yaml",
-		yaml: covenDarkBaseConfig,
-		env: map[string]string{
-			"ERI_URL":         "http://env.eri:8088",
-			"ERI_LLM_URL":     "http://env.eri:8088/internal/llm",
-			"PR_REGISTER_URL": "http://env.synapse:4020/internal/pr/register",
-		},
-		want: map[string]string{
-			"EriURL":        "http://env.eri:8088",
-			"EriLLMURL":     "http://env.eri:8088/internal/llm",
-			"PRRegisterURL": "http://env.synapse:4020/internal/pr/register",
-		},
-	},
-	{
-		name: "synapse pr register url env fallback",
-		yaml: covenDarkBaseConfig,
-		env:  map[string]string{"SYNAPSE_PR_REGISTER_URL": "http://fallback.synapse:4020/internal/pr/register"},
-		want: map[string]string{
-			"EriURL":        "http://eri.aerial",
-			"EriLLMURL":     "http://eri.aerial/internal/llm",
-			"PRRegisterURL": "http://fallback.synapse:4020/internal/pr/register",
-		},
-	},
-	{
 		name: "decomposed POSTGRES_PASSWORD builds database url",
 		yaml: covenConfigSwap(covenDarkBaseConfig, "database_url: 'postgres://localhost/coven_test'", "database_url: ''"),
 		env:  map[string]string{"POSTGRES_PASSWORD": "secretpass"},
@@ -350,13 +299,12 @@ var covenLoadConfigCases = []struct {
 			"ConfigRepoOwner": "example-owner",
 			"ConfigRepoName":  "example-config",
 			"PRRegisterURL":   "http://synapse.aerial/internal/pr/register",
-			"SystemChannelID": "1562837549255495694",
+			"SystemChannelID": "1562837549255495693",
 		},
 	},
 	{
 		name: "non-numeric system channel id is cleared",
-		yaml: covenDarkBaseConfig + "github_pat: 'pat-from-yaml'\nsystem_channel_id: '1562837549255495693'\n",
-		env:  map[string]string{"SYSTEM_CHANNEL_ID": "general-channel-name"},
+		yaml: covenDarkBaseConfig + "github_pat: 'pat-from-yaml'\nsystem_channel_id: 'general-channel-name'\n",
 		want: map[string]string{"GitHubPAT": "pat-from-yaml", "SystemChannelID": ""},
 	},
 	{name: "empty path returns error", wantErr: "config: path cannot be empty"},

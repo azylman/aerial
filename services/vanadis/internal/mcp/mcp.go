@@ -331,20 +331,16 @@ func ToMCPChunkBriefs(chunks []model.VanadisChunk) []MCPChunkBrief {
 type Handler struct {
 	Store   store.VanadisStore
 	Restate *restate.Client
-	// RestateEnabled gates durable Restate mutations; when false every
-	// Restate-backed call reports ErrRetryIngressUnavailable-style failure
-	// through the same paths as a missing ingress URL.
-	RestateEnabled bool
-	Auth           *k8sauth.Authenticator
+	Auth    *k8sauth.Authenticator
 }
 
 // NewHandler constructs a Handler backed by the given store and Restate client.
-func NewHandler(st store.VanadisStore, rc *restate.Client, restateEnabled bool, auth ...*k8sauth.Authenticator) *Handler {
+func NewHandler(st store.VanadisStore, rc *restate.Client, auth ...*k8sauth.Authenticator) *Handler {
 	var a *k8sauth.Authenticator
 	if len(auth) > 0 {
 		a = auth[0]
 	}
-	return &Handler{Store: st, Restate: rc, RestateEnabled: restateEnabled, Auth: a}
+	return &Handler{Store: st, Restate: rc, Auth: a}
 }
 
 func (h *Handler) authEnabled() bool {

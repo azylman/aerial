@@ -32,8 +32,10 @@ import (
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
+	"github.com/azylman/aerial/services/eri/pkg/env"
 	"github.com/azylman/aerial/services/eri/pkg/githubproxy"
 	"github.com/azylman/aerial/services/eri/pkg/llmcall"
+	"github.com/azylman/aerial/services/eri/pkg/mcp"
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
 	"github.com/azylman/aerial/services/eri/pkg/queue"
 )
@@ -645,11 +647,11 @@ func handleInternalDiscordInteraction(store db.Store, pool *queue.WorkerPool) ht
 		}
 		var interaction discordgo.Interaction
 		if err := json.Unmarshal(body, &interaction); err != nil || interaction.ID == "" {
-			var env struct {
+			var envelope struct {
 				Interaction *discordgo.Interaction `json:"interaction"`
 			}
-			if err := json.Unmarshal(body, &env); err == nil && env.Interaction != nil {
-				interaction = *env.Interaction
+			if err := json.Unmarshal(body, &envelope); err == nil && envelope.Interaction != nil {
+				interaction = *envelope.Interaction
 			}
 		}
 		if interaction.ID == "" {
@@ -700,7 +702,8 @@ func (rec *statusRecorder) Flush() {
 func normalizeRoute(path string) string {
 	switch {
 	case path == "/prompt", path == "/metrics", path == "/internal/llm",
-		path == "/internal/discord/message", path == "/internal/discord/interaction":
+		path == "/internal/discord/message", path == "/internal/discord/interaction",
+		path == env.ApprovalsMCPPath:
 		return path
 	case path == "/health" || path == "/healthz":
 		return "/health"
@@ -773,6 +776,23 @@ func SetupBrainMux(store db.Store, pool *queue.WorkerPool, agentName string) *ht
 	mux.HandleFunc("/api/transcripts/steps", stepsHandler)
 	mux.HandleFunc("/tasks", handleTasks(store))
 	mux.HandleFunc("/internal/llm", handleInternalLLM(restateclient.ActiveRestateIngressClient()))
+	mcp.NewApprovalsMCPHandler(mcp.ApprovalsMCPConfig{
+		AgentName: agentName,
+		Store:     resolveApprovalStore(store),
+		ClientProvider: func() mcp.ApprovalClient {
+			c := restateclient.ActiveRestateIngressClient()
+			if c == nil {
+				return nil
+			}
+			return c
+		},
+		ConfigProvider: func() *config.Config {
+			if pool != nil && pool.AppConfig() != nil {
+				return pool.AppConfig()
+			}
+			return config.ActiveConfig()
+		},
+	}).Register(mux)
 	mux.HandleFunc("/debug/coverage/flush", httpkit.HandleCoverageFlush("eri"))
 	healthHandler := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
