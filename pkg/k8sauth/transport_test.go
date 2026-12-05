@@ -29,11 +29,10 @@ func tokenErrText(err error, path string) string {
 }
 
 func TestTokenSource(t *testing.T) {
-	// Not parallel: the env row sets AERIAL_SA_TOKEN_PATH.
+	t.Parallel()
 	tests := []struct {
 		name     string
 		initial  string
-		viaEnv   bool
 		nilClock bool
 		update   string
 		advance  time.Duration
@@ -43,13 +42,13 @@ func TestTokenSource(t *testing.T) {
 		{name: "initial read with nil clock", initial: "tok-1", nilClock: true, want: "tok-1"},
 		{name: "cached within reload ttl", initial: "tok-1", update: "tok-2", advance: 30 * time.Second, want: "tok-1"},
 		{name: "reloaded after reload ttl", initial: "tok-1", update: "tok-2", advance: 61 * time.Second, want: "tok-2"},
-		{name: "empty path reads AERIAL_SA_TOKEN_PATH", initial: "env-sa-token", viaEnv: true, want: "env-sa-token"},
 		{name: "missing file", wantErr: "read serviceaccount token from TOKEN: open TOKEN: no such file or directory"},
 		{name: "whitespace-only file", initial: "  \t\n  ", wantErr: "serviceaccount token at TOKEN is empty"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			path := filepath.Join(t.TempDir(), "token")
 			if tc.initial != "" {
 				writeTokenFile(t, path, tc.initial)
@@ -59,13 +58,7 @@ func TestTokenSource(t *testing.T) {
 			if tc.nilClock {
 				clock = nil
 			}
-			arg := path
-			if tc.viaEnv {
-				t.Setenv("AERIAL_SA_TOKEN_PATH", path)
-				arg = ""
-			}
-
-			ts := NewTokenSource(arg, clock)
+			ts := NewTokenSource(path, clock)
 			got, err := ts.Token()
 			if tc.update != "" {
 				require.NoError(t, err, "initial Token()")
@@ -76,6 +69,24 @@ func TestTokenSource(t *testing.T) {
 			}
 			require.Equal(t, tc.want, got, "Token() value")
 			require.Equal(t, tc.wantErr, tokenErrText(err, path), "Token() error")
+		})
+	}
+}
+
+func TestNewTokenSourcePath(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		path string
+		want string
+	}{
+		{name: "empty path uses projected token mount", path: "", want: "/var/run/secrets/kubernetes.io/serviceaccount/token"},
+		{name: "explicit path kept", path: "/tmp/sa/token", want: "/tmp/sa/token"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, NewTokenSource(tc.path, nil).tokenPath, "tokenPath")
 		})
 	}
 }

@@ -229,10 +229,11 @@ func runStatusTasksCase(t *testing.T, tc statusTasksTestCase, mockServerURL stri
 			GitCommit:  "testcommit",
 			HaroURL:    haroURL,
 			VanadisURL: vanadisURL,
+			TokenPath:  testSATokenPath,
 		}
 		h = SetupConsoleMux(cfg, nil)
 	} else {
-		h = statusHandler(brainURL, "testcommit", "", haroURL, vanadisURL)
+		h = statusHandler(testClients, brainURL, "testcommit", "", haroURL, vanadisURL)
 	}
 
 	target := tc.target
@@ -296,7 +297,7 @@ func runStatusClusterCase(t *testing.T, tc statusClusterTestCase, k8sURL string)
 	kubeAPIServer := statusMockURL(k8sURL, tc.k8sPath)
 	discoveredAgentsCache.reset()
 
-	h := statusHandler("", "testcommit", kubeAPIServer, "", "")
+	h := statusHandler(testClients, "", "testcommit", kubeAPIServer, "", "")
 
 	method := tc.method
 	if method == "" {
@@ -402,6 +403,7 @@ func TestConsoleServerLifecycle(t *testing.T) {
 		GHRepos:   []string{"example/alpha"},
 		GHToken:   "dummy",
 		GitCommit: "testsha",
+		TokenPath: testSATokenPath,
 	}
 
 	sighupReady := make(chan chan<- os.Signal, 1)
@@ -456,9 +458,6 @@ func TestConsoleServerLifecycle(t *testing.T) {
 }
 
 func TestFetchActiveTasksFromBrain_Extended(t *testing.T) {
-	origClient := brainHTTPClient
-	defer func() { brainHTTPClient = origClient }()
-
 	tests := []struct {
 		name        string
 		brainURL    string
@@ -494,8 +493,9 @@ func TestFetchActiveTasksFromBrain_Extended(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			client := testClients.brain
 			if tc.statusCode != 0 || tc.body != "" {
-				brainHTTPClient = &http.Client{
+				client = &http.Client{
 					Transport: &roundTripperFunc{
 						fn: func(req *http.Request) (*http.Response, error) {
 							return &http.Response{
@@ -507,7 +507,7 @@ func TestFetchActiveTasksFromBrain_Extended(t *testing.T) {
 					},
 				}
 			}
-			tasks, err := fetchActiveTasksFromBrain(context.Background(), tc.brainURL)
+			tasks, err := fetchActiveTasksFromBrain(context.Background(), client, tc.brainURL)
 			if tc.wantErr {
 				require.Error(t, err)
 				return
@@ -650,7 +650,7 @@ func TestSetupConsoleMux_Tracing(t *testing.T) {
 				_, _ = w.Write([]byte(`{}`))
 			}))
 			t.Cleanup(upstream.Close)
-			cfg := ConsoleConfig{BrainURL: upstream.URL, MemoryURL: upstream.URL, VanadisURL: upstream.URL, DocketURL: upstream.URL}
+			cfg := ConsoleConfig{BrainURL: upstream.URL, MemoryURL: upstream.URL, VanadisURL: upstream.URL, DocketURL: upstream.URL, TokenPath: testSATokenPath}
 			req := httptest.NewRequest(http.MethodGet, tc.target, http.NoBody)
 			req.Header.Set("Traceparent", "00-"+tc.traceID+"-00f067aa0ba902b7-01")
 			SetupConsoleMux(cfg, nil).ServeHTTP(httptest.NewRecorder(), req)
@@ -695,7 +695,7 @@ func TestSetupConsoleMux_StaticRouting(t *testing.T) {
 		"assets/index-Zz9.js": {Data: []byte(`export{}`)},
 	})
 	require.NoError(t, err, "NewAssetRegistry failed")
-	ts := httptest.NewServer(SetupConsoleMux(ConsoleConfig{}, reg))
+	ts := httptest.NewServer(SetupConsoleMux(ConsoleConfig{TokenPath: testSATokenPath}, reg))
 	defer ts.Close()
 	client := ts.Client()
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -740,7 +740,7 @@ func TestSetupConsoleMux_StaticRouting(t *testing.T) {
 
 func TestCoverageFlushEndpoint(t *testing.T) {
 	httpkittest.StubCoverageWriters(t, nil, nil)
-	h := SetupConsoleMux(ConsoleConfig{}, nil)
+	h := SetupConsoleMux(ConsoleConfig{TokenPath: testSATokenPath}, nil)
 
 	tests := []struct {
 		name string
@@ -842,14 +842,14 @@ func TestFetchUpstreamDiscoveredAgents_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			cache := &cachedDiscoveredAgents{ttl: 30 * time.Second}
-			got := fetchUpstreamDiscoveredAgentsWithCache(context.Background(), cache, tc.haroURL, tc.vanadisURL, now)
+			got := fetchUpstreamDiscoveredAgentsWithCache(context.Background(), testClients, cache, tc.haroURL, tc.vanadisURL, now)
 			require.Len(t, got, tc.wantCount)
 			for _, want := range tc.wantAgents {
 				assert.Contains(t, got, want, "agent results")
 			}
 
 			if tc.wantCount > 0 {
-				cachedGot := fetchUpstreamDiscoveredAgentsWithCache(context.Background(), cache, "http://invalid-server-that-should-not-be-called:9999", "http://invalid-server-that-should-not-be-called:9999", now.Add(5*time.Second))
+				cachedGot := fetchUpstreamDiscoveredAgentsWithCache(context.Background(), testClients, cache, "http://invalid-server-that-should-not-be-called:9999", "http://invalid-server-that-should-not-be-called:9999", now.Add(5*time.Second))
 				require.Len(t, cachedGot, tc.wantCount, "cached call count")
 			}
 		})
@@ -879,7 +879,7 @@ func TestDiscoverConfiguredAgents_TableDriven(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := discoverConfiguredAgents(context.Background(), tc.tasks, tc.haroURL, tc.vanadisURL, now)
+			got := discoverConfiguredAgents(context.Background(), testClients, tc.tasks, tc.haroURL, tc.vanadisURL, now)
 			require.Len(t, got, len(tc.want))
 			for i := range got {
 				assert.Equal(t, tc.want[i], got[i], "discoverConfiguredAgents()[%d]", i)
@@ -947,7 +947,7 @@ func TestFetchActiveTasksFromAgents_TableDriven(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := fetchActiveTasksFromAgents(context.Background(), tc.targets)
+			got := fetchActiveTasksFromAgents(context.Background(), testClients.brain, tc.targets)
 			require.NotNil(t, got, "expected non-nil slice")
 			ids := make([]string, 0, len(got))
 			agents := make([]string, 0, len(got))

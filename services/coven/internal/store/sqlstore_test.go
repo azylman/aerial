@@ -124,7 +124,7 @@ func TestSQLStore_ConstructorsAndSetters(t *testing.T) {
 				store = nil
 			}
 			store.SetStack(tc.setStack)
-			ic := NewIndexerClient("http://transcripts", "test", nil)
+			ic := NewIndexerClient("http://transcripts", "test", "", nil)
 			store.SetIndexerClient(ic)
 			assert.Equal(t, tc.wantStack, store.effectiveStack(), "effectiveStack()")
 			if tc.nilStore {

@@ -25,7 +25,7 @@ func TestIndexerClientWatermarkDisabled(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			c := NewIndexerClient(tc.baseURL, nil)
+			c := NewIndexerClient(tc.baseURL, "", nil)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			got, err := c.Watermark(ctx, "aerial", "s1")
@@ -62,7 +62,7 @@ func TestIndexerClientWatermarkRoundTrip(t *testing.T) {
 				_, _ = w.Write([]byte(tc.body))
 			}))
 			defer srv.Close()
-			c := NewIndexerClient(srv.URL, srv.Client())
+			c := NewIndexerClient(srv.URL, "", srv.Client())
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			got, err := c.Watermark(ctx, tc.stack, tc.session)
@@ -80,9 +80,9 @@ func TestIndexerClientWatermarkRoundTrip(t *testing.T) {
 }
 
 func TestNewIndexerClient_DefaultClientBearerAuth(t *testing.T) {
+	t.Parallel()
 	tokenFile := filepath.Join(t.TempDir(), "token")
 	require.NoError(t, os.WriteFile(tokenFile, []byte("sa-jwt-token-val"), 0o600), "write token file")
-	t.Setenv("AERIAL_SA_TOKEN_PATH", tokenFile)
 
 	var capturedAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +92,7 @@ func TestNewIndexerClient_DefaultClientBearerAuth(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := NewIndexerClient(srv.URL, nil)
+	c := NewIndexerClient(srv.URL, tokenFile, nil)
 	got, err := c.Watermark(context.Background(), "aerial", "s1")
 	require.NoError(t, err, "Watermark() err")
 	assert.Equal(t, 42, got, "Watermark()")

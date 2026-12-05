@@ -21,11 +21,20 @@ import (
 )
 
 var (
-	vanadisMu          sync.RWMutex
-	vanadisURL         string
-	vanadisClient      = tracing.Client(&http.Client{Timeout: 5 * time.Second})
-	vanadisTokenSource = k8sauth.NewTokenSource("", nil)
+	vanadisMu     sync.RWMutex
+	vanadisURL    string
+	vanadisClient = tracing.Client(&http.Client{Timeout: 5 * time.Second})
+	// vanadisTokenSource is nil (no Authorization header) until SetVanadisTokenPath wires it.
+	vanadisTokenSource *k8sauth.TokenSource
 )
+
+// SetVanadisTokenPath sets the ServiceAccount token file sent as the bearer token on Vanadis
+// calls; an empty path means k8sauth.DefaultTokenPath.
+func SetVanadisTokenPath(path string) {
+	vanadisMu.Lock()
+	defer vanadisMu.Unlock()
+	vanadisTokenSource = k8sauth.NewTokenSource(path, nil)
+}
 
 // SetVanadisURL sets the base URL for Vanadis HTTP API calls.
 func SetVanadisURL(u string) {

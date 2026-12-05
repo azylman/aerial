@@ -100,7 +100,7 @@ func setupTestRouter(adminID string, httpStatus int) (*Router, *config.Config, *
 		AdminUsers: []string{adminID},
 		Channels:   map[string]config.ChannelPolicy{"chan-1": {Mode: "thread"}, "chan-2": {Mode: "mention"}},
 	})
-	return NewRouter(InteractionDeps{Config: cfg, MemoryURL: "http://127.0.0.1:1"}), cfg, transport, newMockDiscordSession(transport)
+	return NewRouter(InteractionDeps{TokenPath: testSATokenPath, Config: cfg, MemoryURL: "http://127.0.0.1:1"}), cfg, transport, newMockDiscordSession(transport)
 }
 
 func mkOpt(name string, optType discordgo.ApplicationCommandOptionType, val any) *discordgo.ApplicationCommandInteractionDataOption {

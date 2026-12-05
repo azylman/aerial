@@ -363,7 +363,7 @@ func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Ser
 	sqlStore := store.NewSQLStore(database)
 	sqlStore.SetStack(cfg.EffectiveStack())
 	if cfg.TranscriptsURL != "" {
-		indexerClient := store.NewIndexerClient(cfg.TranscriptsURL, cfg.EffectiveStack(), nil)
+		indexerClient := store.NewIndexerClient(cfg.TranscriptsURL, cfg.EffectiveStack(), cfg.Auth.TokenPath, nil)
 		indexerClient.SetMaxSteps(cfg.ExtractBatchLimit())
 		sqlStore.SetIndexerClient(indexerClient)
 	}
