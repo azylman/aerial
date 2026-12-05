@@ -5,7 +5,7 @@ package app
 // credential is picked per request by the github_credential setting in
 // DefaultServiceConfigPath (vanadis_restate.github_credential: app|pat,
 // default app). The App private key stays env; the App IDs are non-secret
-// YAML (env fallback) read once at startup; the choice is non-secret YAML
+// YAML read once at startup; the choice is non-secret YAML
 // read JIT so an aerial-config PR moves traffic without a restart.
 
 import (
@@ -103,8 +103,7 @@ type ServiceSettings struct {
 // ReadServiceSettings reads the vanadis_restate startup settings from the
 // service config at path. A read or parse failure, or an unset or blank
 // github_owner, is an error: there is no code default, so vanadis-restate
-// refuses to start without it. The App IDs are optional (empty keeps the env
-// fallback in WithServiceSettings).
+// refuses to start without it. The App IDs are optional.
 func ReadServiceSettings(path string, readFile func(string) ([]byte, error)) (ServiceSettings, error) {
 	data, err := readFile(path)
 	if err != nil {
@@ -125,18 +124,12 @@ func ReadServiceSettings(path string, readFile func(string) ([]byte, error)) (Se
 	}, nil
 }
 
-// WithServiceSettings returns c with the service config applied: the owner
-// always, and each App ID only when the YAML value is non-empty, so an unset
-// key keeps the GITHUB_APP_ID / GITHUB_APP_INSTALLATION_ID env value
-// LoadConfig read (transitional fallback).
+// WithServiceSettings returns c with the service config's owner and App IDs
+// applied; the YAML is their only source.
 func (c Config) WithServiceSettings(s ServiceSettings) Config {
 	c.GitHubOwner = s.GitHubOwner
-	if s.GitHubAppID != "" {
-		c.GitHubAppID = s.GitHubAppID
-	}
-	if s.GitHubAppInstallationID != "" {
-		c.GitHubAppInstallationID = s.GitHubAppInstallationID
-	}
+	c.GitHubAppID = s.GitHubAppID
+	c.GitHubAppInstallationID = s.GitHubAppInstallationID
 	return c
 }
 

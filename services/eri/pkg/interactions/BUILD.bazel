@@ -4,6 +4,7 @@ load("//build:go_test.bzl", "go_test")
 go_library(
     name = "interactions",
     srcs = [
+        "approvals.go",
         "commands.go",
         "deps.go",
         "handlers.go",
@@ -14,12 +15,15 @@ go_library(
     visibility = ["//visibility:public"],
     deps = [
         "//pkg/k8sauth",
+        "//pkg/strutil",
+        "//services/eri/pkg/approvals",
         "//services/eri/pkg/config",
         "//services/eri/pkg/db",
         "//services/eri/pkg/delivery",
         "//services/eri/pkg/metrics",
         "//services/eri/pkg/queue",
         "@com_github_bwmarrin_discordgo//:go_default_library",
+        "@com_github_restatedev_sdk_go//ingress:go_default_library",
         "@com_github_samber_oops//:go_default_library",
     ],
 )
@@ -27,6 +31,7 @@ go_library(
 go_test(
     name = "interactions_test",
     srcs = [
+        "approvals_test.go",
         "goleak_test.go",
         "interactions_test.go",
         "store_fixture_test.go",
@@ -34,6 +39,7 @@ go_test(
     embed = [":interactions"],
     deps = [
         "//pkg/pgtest",
+        "//services/eri/pkg/approvals",
         "//services/eri/pkg/config",
         "//services/eri/pkg/db",
         "//services/eri/pkg/metrics",

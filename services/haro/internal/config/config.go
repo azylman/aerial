@@ -46,7 +46,6 @@ type Config struct {
 	EriURL              string         `yaml:"eri_url"`
 	VanadisURL          string         `yaml:"vanadis_url"`
 	NATSURL             string         `yaml:"nats_url"`
-	RestateURL          string         `yaml:"restate_url"`
 	RestatePort         string         `yaml:"restate_port"`
 	RestateIngressURL   string         `yaml:"restate_ingress_url"`
 	RestateAdminURL     string         `yaml:"restate_admin_url"`
@@ -83,7 +82,6 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 		EriURL              string         `yaml:"eri_url"`
 		VanadisURL          string         `yaml:"vanadis_url"`
 		NATSURL             string         `yaml:"nats_url"`
-		RestateURL          string         `yaml:"restate_url"`
 		RestatePort         string         `yaml:"restate_port"`
 		RestateIngressURL   string         `yaml:"restate_ingress_url"`
 		RestateAdminURL     string         `yaml:"restate_admin_url"`
@@ -107,13 +105,6 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 	}
 
 	cleanDB := strings.TrimSpace(dbURL)
-	if cleanDB == "" {
-		var dsnErr error
-		cleanDB, dsnErr = pgutil.BuildPostgresDSN(os.Getenv, "aerial")
-		if dsnErr != nil {
-			return nil, oops.In(errDomain).Wrapf(dsnErr, "config")
-		}
-	}
 	if cleanDB == "" {
 		return nil, oops.In(errDomain).Errorf("config: database connection string is required")
 	}
@@ -141,10 +132,10 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 	extraSources := resolveExtraSources(ycfg.ExtraEventSources)
 	natsURL := resolveEnvOrDefault("NATS_URL", ycfg.NATSURL, "nats://nats.aerial:4222")
 	restatePort := resolveEnvOrDefault("RESTATE_PORT", ycfg.RestatePort, "9080")
-	restateIngressURL := strings.TrimRight(resolveEnvOrDefault("RESTATE_INGRESS_URL", strutil.FirstNonEmpty(ycfg.RestateIngressURL, ycfg.RestateURL), "http://restate.aerial:8080"), "/")
+	restateIngressURL := strings.TrimRight(resolveEnvOrDefault("RESTATE_INGRESS_URL", ycfg.RestateIngressURL, "http://restate.aerial:8080"), "/")
 	restateAdminURL := strings.TrimRight(resolveEnvOrDefault("RESTATE_ADMIN_URL", ycfg.RestateAdminURL, "http://restate.aerial:9070"), "/")
-	restateAdvertiseURL := strings.TrimRight(resolveEnvOrDefault("RESTATE_ADVERTISE_URL", ycfg.RestateAdvertiseURL, "http://haro.default.svc.cluster.local:9080"), "/")
-	agentName := resolveEnvOrDefault("AGENT_NAME", ycfg.AgentName, "aerial")
+	restateAdvertiseURL := strings.TrimRight(strutil.FirstNonEmpty(ycfg.RestateAdvertiseURL, "http://haro.default.svc.cluster.local:9080"), "/")
+	agentName := strutil.FirstNonEmpty(ycfg.AgentName, "aerial")
 	authCfg := ycfg.Auth
 	if err := k8sauth.ApplyEnvOverride(&authCfg, os.Getenv); err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "config")
@@ -157,7 +148,6 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 		EriURL:              eriURL,
 		VanadisURL:          vanadisURL,
 		NATSURL:             natsURL,
-		RestateURL:          restateIngressURL,
 		RestatePort:         restatePort,
 		RestateIngressURL:   restateIngressURL,
 		RestateAdminURL:     restateAdminURL,

@@ -543,9 +543,8 @@ func TestGitHubPoller_ReloadsReposFromConfig(t *testing.T) {
 	cfgFile := filepath.Join(tempDir, "config.yaml")
 
 	initialYaml := `
-console:
-  github_repos:
-    - "acme/aerial"
+github_repos:
+  - "acme/aerial"
 `
 	require.NoError(t, os.WriteFile(cfgFile, []byte(initialYaml), 0o644))
 
@@ -579,10 +578,9 @@ console:
 	require.Equal(t, 0, callCountSidecars, "sidecars calls")
 
 	updatedYaml := `
-console:
-  github_repos:
-    - "acme/aerial"
-    - "acme/aerial-sidecars"
+github_repos:
+  - "acme/aerial"
+  - "acme/aerial-sidecars"
 `
 	require.NoError(t, os.WriteFile(cfgFile, []byte(updatedYaml), 0o644))
 
