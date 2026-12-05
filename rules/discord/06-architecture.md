@@ -14,11 +14,12 @@ Aerial runs on a 3-node NixOS 26.05 k3s Kubernetes cluster supervised by Flux CD
   - **`vanadis`**: Multi-chunk build queue orchestrator providing HTTP/MCP APIs (`:4025`) and JIT symbol line-slice resolution.
   - **`vanadis-nats`**: JetStream-to-Restate consumer bridge (`:4027`) forwarding events to `vanadis-restate`.
   - **`vanadis-restate`**: Build workflow engine (`RestateDeployment` on `:9080` Restate SDK and `:4026` health/metrics) executing durable Restate `Build`, `BuildRouter`, `PRObject`, and `RepoObject` DAG workflows, owning `FLUX_RECEIVER_URL`, updating `ConfigMap/aerial-image-tags`, publishing `aerial.pr.>` facts, and dispatching CI/RoboRev remediation wakes.
-  - **`nats`**: NATS 2 JetStream broker (`StatefulSet` on `:4222`, HTTP monitoring `:8222`) backing durable cluster streams (`AERIAL_EVENTS`, `AERIAL_JOBS`, `AERIAL_COALESCED`, `AERIAL_TRANSCRIPTS`, `VISION_JOBS`) reconciled programmatically on startup via `pkg/pubsub`.
+  - **`nats`**: NATS 2 JetStream broker (`StatefulSet` on `:4222`, HTTP monitoring `:8222`) backing durable cluster streams (`AERIAL_EVENTS`, `AERIAL_JOBS`, `AERIAL_COALESCED`, `AERIAL_TRANSCRIPTS`) reconciled programmatically on startup via `pkg/pubsub` `EnsureCoreStreams`.
   - **`restate`**: Official Kubernetes Restate Operator (`restate-operator`) managing `RestateCluster/restate-green` (Restate 1.8.1-hotfix.2 in namespace `restate-green` with RocksDB state/journal storage on storage nodes).
   - **`postgres`**: CloudNativePG PostgreSQL 19 + `pgvector` cluster (`Cluster/postgres-19`, `Service/postgres` with native `:9187` Prometheus metrics) for production persistence, hosting logical databases `aerial` (messages, sessions, dispatches, schedules, event triggers, vector embeddings), `grafana`, `docket` (Vikunja `docket-store` :3456 and `docket-mcp` :8080), and `infisical`.
-  - **`flux-system` / `git-sync`**: Flux CD (`flux-system`) reconciling `./k8s` Kustomizations and Kubernetes `git-sync` sidecar initContainers mounting `/share/aerial:ro` and `/share/aerial-config:ro` into `eri`.
+  - **`flux-system` / `git-sync`**: Flux CD (`flux-system`) reconciling `./k8s` Kustomizations and Kubernetes `git-sync` sidecar initContainers mounting `/share/aerial:ro` and `/share/aerial-config:ro` into `eri`, `eri-restate` (where agent turns run), and `vanadis-restate`.
   - **`coredns`**: Kubernetes CoreDNS daemon rewriting internal DNS records (`restate.aerial` and `restate-green.aerial` -> `restate.restate-green.svc.cluster.local.`, `*.aerial` -> `*.default.svc.cluster.local.`).
+  - **`egress-proxy`**: Secret-bearing outbound proxy (`:4029`, admin/health `:4031`) that attaches credentials to GitHub API, git, and GHCR token traffic (`/internal/github-api/`, `/internal/github-git/`, `/internal/github-ghcr-token`) used by `aerial-pr.sh` and CI remediation, plus `/internal/guard/egress-scan` and `/internal/guard/redact` secret scanning.
   - **`infisical`**: Centralized secret management and automated rotation backed by Valkey 9, synced via External Secrets Operator into scoped per-service Kubernetes Secrets and the `shared-secrets` redaction bundle.
 
 - **Outbound Model Context Protocol (MCP) Microservices**:
@@ -59,6 +60,7 @@ Aerial runs on a 3-node NixOS 26.05 k3s Kubernetes cluster supervised by Flux CD
   - **`pjev`**: Local CUDA GGUF LLM and embedding inference service serving System-1 ambient triage (`/v1/systemone`).
   - **`vision`**: Camera vision and multimodal event orchestration service.
   - **`prospera`**: Autonomous PSTN voice call and SMS interaction service (`:8080` HTTP/MCP + embedded `:9080` Restate server `ProsperaReport`).
+  - **`rrsi-evaluator`**: RRSI skill-evolution evaluator (`:8080`) that launches sandboxed RRSI trial Jobs for the `rrsi` CLI.
   - **`bazel-remote`**: LAN Bazel remote build cache (`:9090`/`:9092`) running on the storage node.
 
 - **Heterogeneous 3-Node Cluster Topology**:
@@ -74,7 +76,7 @@ Aerial operates on a strict **Multi-Repository Architecture & Separation of Conc
 
 ### 1. Core Engine Monorepo (`azylman/aerial` at `/share/aerial` — `scripts/aerial-pr.sh init aerial`)
 - **Purpose**: Generic, domain-agnostic open-source foundation.
-- **Contents**: Core Go services (`services/eri`, `services/eri-restate`, `services/transcripts`, `services/coverage-ingest`, `services/grafana`, `services/haro`, `services/coven`, `services/vanadis`, `services/vanadis-restate`, `services/vanadis-nats`, `services/synapse`, `services/console`, `services/homepage`, `services/docs-service`, `services/prospera`, `services/github-runner`), MCP servers (`mcp/discord-mcp`, `mcp/docket-mcp`, `mcp/infisical-mcp`, `mcp/kernel-mcp`), shared Go packages (`pkg/` including `pkg/pubsub` and `pkg/tracing`), base system rules (`rules/`), built-in skills (`.agents/skills/`), Kubernetes manifests (`k8s/*.yaml`), `MODULE.bazel`, `images/BUILD.bazel` (`rules_oci` image definitions), single root `go.mod`, retained Dockerfiles, and CI/verification scripts (`scripts/`).
+- **Contents**: Core Go services (`services/eri`, `services/eri-restate`, `services/transcripts`, `services/coverage-ingest`, `services/grafana`, `services/haro`, `services/coven`, `services/vanadis`, `services/vanadis-restate`, `services/vanadis-nats`, `services/synapse`, `services/console`, `services/homepage`, `services/docs-service`, `services/prospera`, `services/github-runner`, `services/egress-proxy`, `services/rrsi-evaluator`), the RRSI harness (`rrsi/`), MCP servers (`mcp/docket-mcp`, `mcp/infisical-mcp`, `mcp/kernel-mcp`; `discord-mcp` is an image built from `images/base/discord-mcp.Dockerfile`), shared Go packages (`pkg/` including `pkg/pubsub` and `pkg/tracing`), base system rules (`rules/`), built-in skills (`.agents/skills/`), Kubernetes manifests (`k8s/*.yaml`), `MODULE.bazel`, `images/BUILD.bazel` (`rules_oci` image definitions), single root `go.mod`, retained Dockerfiles, and CI/verification scripts (`scripts/`).
 - **Strict Invariants**:
   - **100% Generic & Domain-Agnostic**: All prompts, code, error handlers, and schemas must remain completely generic and reusable for any user.
   - **Zero Personal Data Invariant**: NEVER commit real names, Discord handles, usernames, family members, home addresses, private device/entity IDs, or user-specific business logic into this repository.
