@@ -578,8 +578,8 @@ func restateOwnedPullRequestSecurityCases() []restateOwnedGitHubCase {
 		{
 			name: "same-repo pr in forked repository with matching full_name self-registers", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{Bots: defaultOwnerBots, GitHubOwner: "azylman"},
 			body:       []byte(`{"action":"opened","number":42,"pull_request":{"number":42,"title":"Forked repo PR","state":"open","body":` + fmt.Sprintf("%q", aerialBody("aerial", ownedThread)) + `,"user":{"login":"azylman"},"head":{"ref":"feat","sha":"` + ownedHead + `","repo":{"full_name":"azylman/aerial","fork":true}}},"repository":{"full_name":"azylman/aerial"},"sender":{"login":"azylman"}}`),
-			wantPaths:  []string{ownedPRKey + "HandleSelfRegistered/send", ownedPRKey + "HandleOpened/send"},
-			wantBodies: []string{`"target_id":"` + ownedThread + `"`, `"event":"opened"`},
+			wantPaths:  []string{ownedPRKey + "HandleSelfRegistered/send", ownedPRKey + "HandleOpened/send", ownedPRKey + "HandleApprovalPassed/send"},
+			wantBodies: []string{`"target_id":"` + ownedThread + `"`, `"event":"opened"`, `"head_sha":"` + ownedHead + `"`},
 		},
 	}
 }
