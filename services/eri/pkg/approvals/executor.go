@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -313,6 +314,21 @@ type execStepResult struct {
 	DurationMS   int64  `json:"duration_ms,omitempty"`
 }
 
+const jsonrpcCodeRejected int64 = -32005
+
+func hasNonRejectedJSONRPCError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if rpcErr, ok := err.(*jsonrpc.Error); ok && rpcErr.Code != jsonrpcCodeRejected { //nolint:errorlint // intentional single-node check during manual unwrap walk
+		return true
+	}
+	if multi, ok := err.(interface{ Unwrap() []error }); ok {
+		return slices.ContainsFunc(multi.Unwrap(), hasNonRejectedJSONRPCError)
+	}
+	return hasNonRejectedJSONRPCError(errors.Unwrap(err))
+}
+
 func isTerminalMCPError(err error) bool {
 	if err == nil {
 		return false
@@ -320,7 +336,7 @@ func isTerminalMCPError(err error) bool {
 	if statusErr, ok := errors.AsType[*UpstreamStatusError](err); ok && statusErr.StatusCode >= 400 && statusErr.StatusCode < 500 {
 		return true
 	}
-	if _, ok := errors.AsType[*jsonrpc.Error](err); ok {
+	if hasNonRejectedJSONRPCError(err) {
 		return true
 	}
 	// mcpkit/client returns "tool returned error: ..." when res.IsError is true.

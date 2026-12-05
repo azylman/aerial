@@ -33,10 +33,26 @@ type mockRunCtx struct {
 func (mockRunCtx) Log() *slog.Logger         { return slog.Default() }
 func (mockRunCtx) Request() *restate.Request { return &restate.Request{ID: "req-1"} }
 
+type recordedSend struct {
+	service string
+	handler string
+	payload any
+	delayed bool
+}
+
 type memApprovalKV struct {
 	mu    sync.Mutex
 	state approvalState
 	has   bool
+	sends []recordedSend
+}
+
+func (k *memApprovalKV) takeSends() []recordedSend {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	out := append([]recordedSend(nil), k.sends...)
+	k.sends = nil
+	return out
 }
 
 func newApprovalMockCtx(t *testing.T, key string, kv *memApprovalKV, getResp *Approval) *mocks.MockContext {
@@ -85,12 +101,19 @@ func newApprovalMockCtx(t *testing.T, key string, kv *memApprovalKV, getResp *Ap
 	mc.On("Run", mock.Anything, mock.Anything).Return(runHandler).Maybe()
 	mc.On("Run", mock.Anything, mock.Anything, mock.Anything).Return(runHandler).Maybe()
 
+	var lastSvc, lastHandler string
 	mClient := mocks.NewMockClient(t)
 	mInv := mocks.NewMockInvocation(t)
-	mc.On("Service", mock.Anything, mock.Anything).Return(mClient).Maybe()
-	mc.On("Object", mock.Anything, mock.Anything, mock.Anything).Return(mClient).Maybe()
-	mClient.On("Send", mock.Anything).Return(mInv).Maybe()
-	mClient.On("Send", mock.Anything, mock.Anything).Return(mInv).Maybe()
+	mClient.On("Send", mock.Anything).Run(func(args mock.Arguments) {
+		kv.mu.Lock()
+		kv.sends = append(kv.sends, recordedSend{service: lastSvc, handler: lastHandler, payload: args.Get(0)})
+		kv.mu.Unlock()
+	}).Return(mInv).Maybe()
+	mClient.On("Send", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		kv.mu.Lock()
+		kv.sends = append(kv.sends, recordedSend{service: lastSvc, handler: lastHandler, payload: args.Get(0), delayed: true})
+		kv.mu.Unlock()
+	}).Return(mInv).Maybe()
 	if getResp != nil {
 		mClient.On("Request", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 			if outPtr, ok := args.Get(1).(*Approval); ok && outPtr != nil {
@@ -98,6 +121,16 @@ func newApprovalMockCtx(t *testing.T, key string, kv *memApprovalKV, getResp *Ap
 			}
 		}).Return(nil).Maybe()
 	}
+	mc.On("Service", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		kv.mu.Lock()
+		lastSvc, lastHandler = args.String(0), args.String(1)
+		kv.mu.Unlock()
+	}).Return(mClient).Maybe()
+	mc.On("Object", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		kv.mu.Lock()
+		lastSvc, lastHandler = args.String(0), args.String(2)
+		kv.mu.Unlock()
+	}).Return(mClient).Maybe()
 
 	return mc
 }
@@ -330,6 +363,14 @@ func TestApprovalExecutor_ExecuteAndSyncCard(t *testing.T) {
 		Actions:    []ApprovalAction{{Server: "demo", Tool: "ok_tool"}},
 	})
 	require.NoError(t, err)
+	sends := kv.takeSends()
+	require.Len(t, sends, 1)
+	assert.Equal(t, "OnExecutionOutcome", sends[0].handler)
+	okOutcome, ok := sends[0].payload.(ExecutionOutcomeRequest)
+	require.True(t, ok)
+	assert.Equal(t, StatusCompleted, okOutcome.Status)
+	require.Len(t, okOutcome.Results, 1)
+	assert.True(t, okOutcome.Results[0].OK)
 
 	_, err = exec.Execute(ctx, ExecuteRequest{
 		ApprovalID: "app-1",
@@ -337,6 +378,12 @@ func TestApprovalExecutor_ExecuteAndSyncCard(t *testing.T) {
 		Actions:    []ApprovalAction{{Server: "demo", Tool: "blocked"}},
 	})
 	require.NoError(t, err)
+	sends = kv.takeSends()
+	require.Len(t, sends, 1)
+	blockedOutcome, ok := sends[0].payload.(ExecutionOutcomeRequest)
+	require.True(t, ok)
+	assert.Equal(t, StatusFailed, blockedOutcome.Status)
+	assert.Contains(t, blockedOutcome.ErrorMessage, "blocked by policy")
 
 	_, err = exec.Execute(ctx, ExecuteRequest{
 		ApprovalID: "app-1",
@@ -344,6 +391,12 @@ func TestApprovalExecutor_ExecuteAndSyncCard(t *testing.T) {
 		Actions:    []ApprovalAction{{Server: "unknown", Tool: "ok_tool"}},
 	})
 	require.NoError(t, err)
+	sends = kv.takeSends()
+	require.Len(t, sends, 1)
+	unknownOutcome, ok := sends[0].payload.(ExecutionOutcomeRequest)
+	require.True(t, ok)
+	assert.Equal(t, StatusFailed, unknownOutcome.Status)
+	assert.Contains(t, unknownOutcome.ErrorMessage, "not configured")
 
 	_, err = exec.Execute(ctx, ExecuteRequest{
 		ApprovalID: "app-1",
@@ -351,35 +404,58 @@ func TestApprovalExecutor_ExecuteAndSyncCard(t *testing.T) {
 		Actions:    []ApprovalAction{{Server: "demo", Tool: "err_tool"}},
 	})
 	require.NoError(t, err)
+	sends = kv.takeSends()
+	require.Len(t, sends, 1)
+	errOutcome, ok := sends[0].payload.(ExecutionOutcomeRequest)
+	require.True(t, ok)
+	assert.Equal(t, StatusFailed, errOutcome.Status)
+	assert.Contains(t, errOutcome.ErrorMessage, "tool-failed")
 
 	// SyncCard initial POST + 429 reschedule.
 	_, err = exec.SyncCard(ctx, SyncCardRequest{Approval: Approval{ID: "app-1", ChannelID: "c1"}, Generation: 1})
 	require.NoError(t, err)
 	assert.Equal(t, 1, poster.posts)
+	sends = kv.takeSends()
+	require.Len(t, sends, 1)
+	assert.Equal(t, "OnCardPosted", sends[0].handler)
 
 	poster.postErr = &RateLimitError{RetryAfter: 200 * time.Millisecond}
 	_, err = exec.SyncCard(ctx, SyncCardRequest{Approval: Approval{ID: "app-1", ChannelID: "c1"}, Generation: 1})
 	require.NoError(t, err)
+	sends = kv.takeSends()
+	require.Len(t, sends, 1)
+	assert.True(t, sends[0].delayed)
+	assert.Equal(t, "SyncCard", sends[0].handler)
+	syncRetry, ok := sends[0].payload.(SyncCardRequest)
+	require.True(t, ok)
+	assert.Equal(t, 1, syncRetry.AttemptOrdinal)
 	poster.postErr = nil
 
 	// SyncCard stale edit (gen 1 < current 2) -> no-op.
 	_, err = exec.SyncCard(ctx, SyncCardRequest{Approval: Approval{ID: "app-1", ChannelID: "c1", MessageID: "m1"}, Generation: 1})
 	require.NoError(t, err)
 	assert.Equal(t, 0, poster.edits)
+	assert.Empty(t, kv.takeSends())
 
 	// SyncCard fresh edit (gen 2 >= current 2) -> edits.
 	_, err = exec.SyncCard(ctx, SyncCardRequest{Approval: Approval{ID: "app-1", ChannelID: "c1", MessageID: "m1"}, Generation: 2})
 	require.NoError(t, err)
 	assert.Equal(t, 1, poster.edits)
+	assert.Empty(t, kv.takeSends())
 
-	// SyncCard edit 404 -> no-op, edit 429 -> reschedule.
+	// SyncCard edit 404 -> no-op (nothing rescheduled), edit 429 -> delayed reschedule.
 	poster.editErr = &UpstreamStatusError{StatusCode: http.StatusNotFound}
 	_, err = exec.SyncCard(ctx, SyncCardRequest{Approval: Approval{ID: "app-1", ChannelID: "c1", MessageID: "m1"}, Generation: 2})
 	require.NoError(t, err)
+	assert.Empty(t, kv.takeSends())
 
 	poster.editErr = &RateLimitError{RetryAfter: 200 * time.Millisecond}
 	_, err = exec.SyncCard(ctx, SyncCardRequest{Approval: Approval{ID: "app-1", ChannelID: "c1", MessageID: "m1"}, Generation: 2})
 	require.NoError(t, err)
+	sends = kv.takeSends()
+	require.Len(t, sends, 1)
+	assert.True(t, sends[0].delayed)
+	assert.Equal(t, "SyncCard", sends[0].handler)
 
 	poster.postErr = errors.New("discord 500")
 	_, err = exec.SyncCard(ctx, SyncCardRequest{Approval: Approval{ID: "app-1", ChannelID: "c1"}, Generation: 1})
@@ -395,43 +471,13 @@ func TestApprovalExecutor_ExecuteAndSyncCard(t *testing.T) {
 func TestApprovalExecutor_DiscordHTTPAndHelpers(t *testing.T) {
 	t.Parallel()
 
-	var gotNonce string
-	var gotEnforce bool
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
-			var body discordCardPostPayload
-			if decErr := json.NewDecoder(r.Body).Decode(&body); decErr == nil {
-				gotNonce = body.Nonce
-				gotEnforce = body.EnforceNonce
-			}
-			w.WriteHeader(http.StatusOK)
-			if _, wErr := w.Write([]byte(`{"id":"discord-msg-99"}`)); wErr != nil {
-				assert.NoError(t, wErr)
-			}
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		if _, wErr := w.Write([]byte(`{}`)); wErr != nil {
-			assert.NoError(t, wErr)
-		}
-	}))
-	defer srv.Close()
-
-	dg := &discordgo.Session{Token: "Bot test-token", Client: srv.Client()}
 	exec := NewApprovalExecutor(ExecutorConfig{
 		AgentName:        "aerial",
 		AllowedAuthHosts: []string{"*.aerial"},
 	})
 
-	// Test doDiscordRequest directly against local test server.
-	raw, err := exec.doDiscordRequest(t.Context(), dg, http.MethodPost, srv.URL, []byte(`{"nonce":"abc","enforce_nonce":true}`))
-	require.NoError(t, err)
-	assert.Contains(t, string(raw), "discord-msg-99")
-	assert.Equal(t, "abc", gotNonce)
-	assert.True(t, gotEnforce)
-
 	// Test nil Discord session error path.
-	_, err = exec.postCard(t.Context(), Approval{ID: "a1"})
+	_, err := exec.postCard(t.Context(), Approval{ID: "a1"})
 	require.Error(t, err)
 	err = exec.editCard(t.Context(), Approval{ID: "a1"})
 	require.Error(t, err)
@@ -549,15 +595,24 @@ func TestApprovalExecutor_RateLimitAnd5xx(t *testing.T) {
 	assert.Empty(t, exec.bearerToken())
 	assert.Empty(t, exec.bearerToken()) // hits cache
 
-	ctx := restate.WithMockContext(newApprovalMockCtx(t, "app-rl", &memApprovalKV{}, nil))
+	rlKV := &memApprovalKV{}
+	ctx := restate.WithMockContext(newApprovalMockCtx(t, "app-rl", rlKV, nil))
 	_, err := exec.Execute(ctx, ExecuteRequest{
 		ApprovalID: "app-rl",
 		Generation: 2,
 		Actions:    []ApprovalAction{{Server: "rl", Tool: "t1"}},
 	})
 	require.NoError(t, err)
+	rlSends := rlKV.takeSends()
+	require.Len(t, rlSends, 1)
+	assert.True(t, rlSends[0].delayed)
+	assert.Equal(t, "Execute", rlSends[0].handler)
+	execRetry, ok := rlSends[0].payload.(ExecuteRequest)
+	require.True(t, ok)
+	assert.Equal(t, 0, execRetry.StartIndex)
+	assert.Equal(t, 1, execRetry.AttemptOrdinal)
 
-	// Exercise transient network error path via stub RoundTripper.
+	// Exercise transient network error and 503 error paths (both must return retryable error).
 	netExec := NewApprovalExecutor(ExecutorConfig{
 		AgentName:  "aerial",
 		HTTPClient: &http.Client{Transport: errRoundTripper{err: errors.New("network reset")}},
@@ -572,9 +627,27 @@ func TestApprovalExecutor_RateLimitAnd5xx(t *testing.T) {
 		Generation: 2,
 		Actions:    []ApprovalAction{{Server: "net", Tool: "t1"}},
 	})
-	if netErr != nil {
-		assert.Contains(t, netErr.Error(), "network reset")
-	}
+	require.Error(t, netErr)
+	assert.Contains(t, netErr.Error(), "network reset")
+
+	srv503 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv503.Close()
+	exec503 := NewApprovalExecutor(ExecutorConfig{
+		AgentName: "aerial",
+		ServerResolver: func() map[string]env.ResolvedMCPServer {
+			return map[string]env.ResolvedMCPServer{
+				"s503": {Name: "s503", ServerURL: srv503.URL, Policy: env.ServerPolicy{UpstreamURL: srv503.URL}},
+			}
+		},
+	})
+	_, err503 := exec503.Execute(ctx, ExecuteRequest{
+		ApprovalID: "app-rl",
+		Generation: 2,
+		Actions:    []ApprovalAction{{Server: "s503", Tool: "t1"}},
+	})
+	require.Error(t, err503)
 
 	// Also exercise doDiscordRequest 500 error path and default resolveServers.
 	dg := &discordgo.Session{Token: "Bot tok", Client: err500Srv.Client()}
@@ -583,10 +656,18 @@ func TestApprovalExecutor_RateLimitAnd5xx(t *testing.T) {
 	defaultExec := NewApprovalExecutor(ExecutorConfig{AgentName: "aerial"})
 	assert.NotNil(t, defaultExec.resolveServers())
 
-	// Exercise postCardDiscordHTTP & editCardDiscordHTTP via stubbed HTTP transport.
+	// Exercise postCardDiscordHTTP & editCardDiscordHTTP via stubbed HTTP transport and verify nonce/headers/endpoint.
+	var gotMethod, gotURL, gotAuth string
+	var gotPayload discordCardPostPayload
 	okTransport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		body := `{"id":"msg-http-1"}`
-		if req.Method == http.MethodPatch {
+		switch req.Method {
+		case http.MethodPost:
+			gotMethod = req.Method
+			gotURL = req.URL.String()
+			gotAuth = req.Header.Get("Authorization")
+			assert.NoError(t, json.NewDecoder(req.Body).Decode(&gotPayload))
+		case http.MethodPatch:
 			body = `{}`
 		}
 		return &http.Response{
@@ -603,6 +684,11 @@ func TestApprovalExecutor_RateLimitAnd5xx(t *testing.T) {
 	msgID, err := httpExec.postCard(t.Context(), Approval{ID: "a1", ChannelID: "c1", Title: "T"})
 	require.NoError(t, err)
 	assert.Equal(t, "msg-http-1", msgID)
+	assert.Equal(t, http.MethodPost, gotMethod)
+	assert.Contains(t, gotURL, "/channels/c1/messages")
+	assert.Equal(t, "Bot tok", gotAuth)
+	assert.Equal(t, CardNonce("a1"), gotPayload.Nonce)
+	assert.True(t, gotPayload.EnforceNonce)
 	require.NoError(t, httpExec.editCard(t.Context(), Approval{ID: "a1", ChannelID: "c1", MessageID: msgID, Title: "T"}))
 
 	// Exercise postCardDiscordHTTP JSON decode error and nil dg.Client fallback.
