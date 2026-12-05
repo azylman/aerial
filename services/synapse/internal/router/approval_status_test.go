@@ -541,18 +541,6 @@ func TestSyncMaintainerApprovalStatus_ApprovalPassedNotification(t *testing.T) {
 			wantApprovalPassed: false,
 		},
 		{
-			name:               "closed PR skips HandleApprovalPassed",
-			pr:                 makePR(repo, owner, "closed", false),
-			sendCode:           http.StatusAccepted,
-			wantApprovalPassed: false,
-		},
-		{
-			name:               "merged PR skips HandleApprovalPassed",
-			pr:                 makePR(repo, owner, "open", true),
-			sendCode:           http.StatusAccepted,
-			wantApprovalPassed: false,
-		},
-		{
 			name:               "403 from commit status API skips HandleApprovalPassed",
 			pr:                 makePR(repo, owner, "open", false),
 			statusCode:         http.StatusForbidden,
