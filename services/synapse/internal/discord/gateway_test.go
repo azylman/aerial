@@ -339,6 +339,7 @@ type gatewayInteractionCreateCase struct {
 	nilServer       bool
 	nilInteraction  bool
 	interactionType discordgo.InteractionType
+	agent           string
 	hasBus          bool
 	busErr          bool
 	directErr       bool
@@ -369,23 +370,41 @@ func runGatewayInteractionCreateCase(ctx context.Context, t *testing.T, tc gatew
 
 	var ic *discordgo.InteractionCreate
 	if !tc.nilInteraction {
-		ic = &discordgo.InteractionCreate{
-			Interaction: &discordgo.Interaction{
-				ID:   "inter-101",
-				Type: tc.interactionType,
-			},
+		interaction := &discordgo.Interaction{
+			ID:        "inter-101",
+			ChannelID: "chan-202",
+			Type:      tc.interactionType,
 		}
+		if tc.interactionType == discordgo.InteractionMessageComponent {
+			interaction.Data = discordgo.MessageComponentInteractionData{
+				CustomID:      "act:choose:ap-1:approve",
+				ComponentType: discordgo.ButtonComponent,
+			}
+		}
+		ic = &discordgo.InteractionCreate{Interaction: interaction}
 	}
 
-	NewDiscordGatewayInteractionCreateHandlerForAgent(ctx, srv, "")(nil, ic)
+	NewDiscordGatewayInteractionCreateHandlerForAgent(ctx, srv, tc.agent)(nil, ic)
 
 	if tc.hasBus {
-		assert.Len(t, bus.insertedJobs, tc.wantEnqueued, "insertedJobs")
+		require.Len(t, bus.insertedJobs, tc.wantEnqueued, "insertedJobs")
+		for _, job := range bus.insertedJobs {
+			got, ok := job.(model.DiscordInteractionArgs)
+			require.True(t, ok, "inserted job type = %T, want model.DiscordInteractionArgs", job)
+			assert.Equal(t, ic.ID, got.InteractionID, "InteractionID")
+			assert.Equal(t, ic.Interaction, got.Interaction, "Interaction")
+			assert.Equal(t, tc.agent, got.Agent, "Agent")
+		}
 		for _, tp := range bus.publishedTraceparents {
 			assertRootTraceparent(ctx, t, tp)
 		}
 	} else if !tc.nilServer {
-		assert.Len(t, testSrv.processedInteractions, tc.wantProcessed, "processedInteractions")
+		require.Len(t, testSrv.processedInteractions, tc.wantProcessed, "processedInteractions")
+		for _, got := range testSrv.processedInteractions {
+			assert.Equal(t, ic.ID, got.InteractionID, "InteractionID")
+			assert.Equal(t, ic.Interaction, got.Interaction, "Interaction")
+			assert.Equal(t, tc.agent, got.Agent, "Agent")
+		}
 	}
 }
 
@@ -393,13 +412,17 @@ func TestHandleGatewayInteractionCreate(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	const command = discordgo.InteractionApplicationCommand
+	const component = discordgo.InteractionMessageComponent
 
 	tests := []gatewayInteractionCreateCase{
 		{name: "nil server ignored", nilServer: true},
 		{name: "nil interaction ignored", nilInteraction: true},
-		{name: "non-command interaction ignored", interactionType: discordgo.InteractionMessageComponent},
-		{name: "direct dispatch fallback when bus is nil", interactionType: command, wantProcessed: 1},
-		{name: "bus enqueue when bus is configured", interactionType: command, hasBus: true, wantEnqueued: 1},
+		{name: "ping interaction ignored", interactionType: discordgo.InteractionPing},
+		{name: "autocomplete interaction ignored", interactionType: discordgo.InteractionApplicationCommandAutocomplete},
+		{name: "direct dispatch fallback for command when bus is nil", interactionType: command, wantProcessed: 1},
+		{name: "direct dispatch fallback for component when bus is nil", interactionType: component, agent: "beta", wantProcessed: 1},
+		{name: "bus enqueue for command when bus is configured", interactionType: command, hasBus: true, wantEnqueued: 1},
+		{name: "bus enqueue for component when bus is configured", interactionType: component, agent: "beta", hasBus: true, wantEnqueued: 1},
 		{name: "bus insert error handled cleanly", interactionType: command, hasBus: true, busErr: true},
 		{name: "direct dispatch error handled cleanly", interactionType: command, directErr: true, wantProcessed: 1},
 	}

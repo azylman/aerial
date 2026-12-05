@@ -378,9 +378,12 @@ func EnqueueDiscordMessageForAgent(ctx context.Context, server IngressServer, s 
 	}
 }
 
-// HandleGatewayInteractionCreateForAgent enqueues application command interactions for an agent.
+// HandleGatewayInteractionCreateForAgent enqueues application command and message component interactions for an agent.
 func HandleGatewayInteractionCreateForAgent(ctx context.Context, server IngressServer, i *discordgo.InteractionCreate, agent string) {
-	if isNilServer(server) || i == nil || i.Interaction == nil || i.Type != discordgo.InteractionApplicationCommand {
+	if isNilServer(server) || i == nil || i.Interaction == nil {
+		return
+	}
+	if i.Type != discordgo.InteractionApplicationCommand && i.Type != discordgo.InteractionMessageComponent {
 		return
 	}
 
