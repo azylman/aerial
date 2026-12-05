@@ -112,7 +112,7 @@ func TestRunApp(t *testing.T) {
 					if bus == nil {
 						bus = &pubsubtest.FaultBus{}
 					}
-					bus.Bus = pubsub.NewMemoryBus()
+					bus.Bus = pubsubtest.NewMemoryBus()
 					return bus, nil
 				}
 			}

@@ -188,7 +188,7 @@ func TestExecuteObjectTransition_GuardsAndErrors(t *testing.T) {
 			eri := &eritest.Client{DispatchErr: tc.dispatchErr}
 			bo := NewBuildObject("", nil)
 			if !tc.nilStore {
-				bo = bo.WithAuthority(st, executor.NewExecutor(t.TempDir(), eri, pubsub.NewMemoryBus(), "token", "example-owner", nil))
+				bo = bo.WithAuthority(st, executor.NewExecutor(t.TempDir(), eri, pubsubtest.NewMemoryBus(), "token", "example-owner", nil))
 			}
 			rt := newFakeObjectRuntime("b1")
 			res, err := bo.executeObjectTransition(rt, "reconcile", tc.mutation)
@@ -257,7 +257,7 @@ func TestExecuteObjectTransition(t *testing.T) {
 			raw := reconcileStore(t, tc.build, tc.chunks, false, false)
 			st := &faultStore{VanadisStore: raw}
 			eri := &eritest.Client{}
-			bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor(t.TempDir(), eri, pubsub.NewMemoryBus(), "token", "example-owner", nil))
+			bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor(t.TempDir(), eri, pubsubtest.NewMemoryBus(), "token", "example-owner", nil))
 			rt := newFakeObjectRuntime("b1")
 			rt.state = tc.prior
 			res, err := bo.executeObjectTransition(rt, "reconcile", tc.mutation)
@@ -328,7 +328,7 @@ func TestExecuteAuthoritativeTransition(t *testing.T) {
 			eri := &eritest.Client{}
 			bo := NewBuildObject("", nil)
 			if !tc.nilStore {
-				bo = bo.WithAuthority(st, executor.NewExecutor(t.TempDir(), eri, pubsub.NewMemoryBus(), "token", "example-owner", nil))
+				bo = bo.WithAuthority(st, executor.NewExecutor(t.TempDir(), eri, pubsubtest.NewMemoryBus(), "token", "example-owner", nil))
 			}
 			out, err := bo.executeAuthoritativeTransition(context.Background(), "b1", tc.mutation, nil, tc.prior, false)
 			if tc.wantErr != "" {
@@ -773,7 +773,7 @@ func TestBuildObject_EvaluateBuildTerminalStatus_SkipWidgetSync(t *testing.T) {
 					return "msg-123", nil
 				},
 			}
-			exec := executor.NewExecutor(t.TempDir(), eri, pubsub.NewMemoryBus(), "token", "example-owner", nil)
+			exec := executor.NewExecutor(t.TempDir(), eri, pubsubtest.NewMemoryBus(), "token", "example-owner", nil)
 			bo := NewBuildObject("", nil).WithAuthority(&fakeStore{}, exec)
 			bld := model.VanadisBuild{ID: "b-test", Status: "running", StatusMessageID: "msg-123", ThreadID: "th-1"}
 			chunks := []model.VanadisChunk{{ID: "c1", Status: "running"}}
@@ -860,7 +860,7 @@ func TestBuildObject_SinkWidget(t *testing.T) {
 			eri := &eritest.Client{WidgetID: "msg-sunk", WidgetErr: tc.widgetErr}
 			var exec *executor.Executor
 			if !tc.nilExec {
-				exec = executor.NewExecutor(t.TempDir(), eri, pubsub.NewMemoryBus(), "token", "example-owner", nil)
+				exec = executor.NewExecutor(t.TempDir(), eri, pubsubtest.NewMemoryBus(), "token", "example-owner", nil)
 			}
 			bo := NewBuildObject("", nil).WithAuthority(st, exec)
 

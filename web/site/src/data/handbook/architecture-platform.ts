@@ -289,7 +289,7 @@ rewrite stop {
         lead: 'NATS JetStream persists domain events and background jobs across four core streams.',
         paragraphs: [
           'Services publish and consume messages through the shared `pkg/pubsub` package. Startup reconciliation provisions four core streams: `AERIAL_EVENTS`, `AERIAL_JOBS`, `AERIAL_COALESCED`, and `AERIAL_TRANSCRIPTS`.',
-          'Publishers attach a `Nats-Msg-Id` header so JetStream deduplicates retried publishes. Consumers acknowledge, negatively acknowledge with delay, snooze, or terminate messages through the `pubsub.Message` interface.',
+          'Publishers attach a `Nats-Msg-Id` header so JetStream deduplicates retried publishes. Consumers acknowledge, negatively acknowledge with delay, report progress on, or terminate messages through the `pubsub.Message` interface.',
         ],
         tables: [
           {

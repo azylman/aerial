@@ -6,7 +6,6 @@ go_library(
     srcs = [
         "contracts.go",
         "jetstream_consumer.go",
-        "memory.go",
         "pubsub.go",
     ],
     importpath = "github.com/azylman/aerial/pkg/pubsub",

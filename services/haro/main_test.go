@@ -127,7 +127,7 @@ func TestRunApp_TickerFailurePropagated(t *testing.T) {
 	oldBus := newBusFn
 	t.Cleanup(func() { newBusFn = oldBus })
 	newBusFn = func(context.Context, string) (pubsub.Bus, error) {
-		return &pubsubtest.FaultBus{Bus: pubsub.NewMemoryBus(), CloseErr: errors.New("close boom")}, nil
+		return &pubsubtest.FaultBus{Bus: pubsubtest.NewMemoryBus(), CloseErr: errors.New("close boom")}, nil
 	}
 
 	err := RunApp(ctx, &config.Config{
@@ -184,7 +184,7 @@ func TestHaro_EventsConsumerIntegration_RestateIngress(t *testing.T) {
 	mockDisp := &mockDispatcher{response: dispatch.PromptDispatchResponse{Status: "ok", MessageID: "msg-ext-int"}}
 	s := server.NewServer(tools.NewToolHandler(&config.Config{DatabaseURL: ":memory:"}, db), mockDisp)
 
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	defer memBus.Close()
 
 	require.NoError(t, pubsub.EnsureCoreStreams(ctx, memBus), "EnsureCoreStreams")
@@ -256,7 +256,7 @@ func TestHaro_MemoryBusIntegration(t *testing.T) {
 	}
 	require.NoError(t, store.CreateScheduleRun(ctx, db, run), "CreateScheduleRun failed")
 
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	defer memBus.Close()
 
 	require.NoError(t, pubsub.EnsureCoreStreams(ctx, memBus), "EnsureCoreStreams")
@@ -325,7 +325,7 @@ func TestInitHaroJetStreamWithFactory(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			db := testutil.NewDB(t)
-			memBus := pubsub.NewMemoryBus()
+			memBus := pubsubtest.NewMemoryBus()
 			t.Cleanup(func() { _ = memBus.Close() })
 			fb := &pubsubtest.FaultBus{Bus: memBus, EnsureErr: tc.ensureErr, ConsumeErr: tc.queueErr, SubscribeErr: tc.subErr}
 			var srv *server.Server
@@ -345,7 +345,7 @@ func TestInitHaroJetStreamWithFactory(t *testing.T) {
 }
 
 func TestInitHaroJetStream_DeliveryGuards(t *testing.T) {
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = memBus.Close() })
 	closedDB := testutil.NewClosedDB(t)
 	serverClosed := server.NewServer(tools.NewToolHandler(&config.Config{DatabaseURL: ":memory:"}, closedDB))

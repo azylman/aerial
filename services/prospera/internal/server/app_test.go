@@ -71,15 +71,15 @@ func TestSetupProsperaBus(t *testing.T) {
 				}
 			case "memory":
 				newProsperaBusFn = func(context.Context, string) (pubsub.Bus, error) {
-					return pubsub.NewMemoryBus(), nil
+					return pubsubtest.NewMemoryBus(), nil
 				}
 			case "fail_consumer":
 				newProsperaBusFn = func(context.Context, string) (pubsub.Bus, error) {
-					return &pubsubtest.FaultBus{Bus: pubsub.NewMemoryBus(), ConsumeErr: errors.New("consume queue failed")}, nil
+					return &pubsubtest.FaultBus{Bus: pubsubtest.NewMemoryBus(), ConsumeErr: errors.New("consume queue failed")}, nil
 				}
 			case "fail_streams":
 				newProsperaBusFn = func(context.Context, string) (pubsub.Bus, error) {
-					return &pubsubtest.FaultBus{Bus: pubsub.NewMemoryBus(), EnsureErr: errors.New("ensure streams failed")}, nil
+					return &pubsubtest.FaultBus{Bus: pubsubtest.NewMemoryBus(), EnsureErr: errors.New("ensure streams failed")}, nil
 				}
 			default:
 				require.FailNow(t, "unknown busMode", "%q", tc.busMode)

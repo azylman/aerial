@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/eri/pkg/classifier"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -1019,7 +1020,7 @@ func (tr *turnCompletedTracker) waitForFirst(t *testing.T) turnCompletedDelivery
 func assertPublishTurnCompletedScenario(t *testing.T, tc publishTurnCompletedCase) {
 	t.Helper()
 	pool := &WorkerPool{}
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	defer memBus.Close()
 	pool.SetEventBus(memBus)
 	tracker := newTurnCompletedTracker(t, memBus, "aerial.turn.*", "test-sub")
@@ -1107,7 +1108,7 @@ func TestWorkerPool_PublishTurnCompleted_Scenarios(t *testing.T) {
 func TestWorkerPool_ProcessInteractiveTurn_PublishesTurnCompleted(t *testing.T) {
 	t.Parallel()
 	store := testStore(t)
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	defer memBus.Close()
 	tracker := newTurnCompletedTracker(t, memBus, "aerial.turn.*", "interactive-sub")
 
@@ -1153,7 +1154,7 @@ func TestWorkerPool_ProcessInteractiveTurn_PublishesTurnCompleted(t *testing.T) 
 func TestTurnExecution_CreateOneShotSchedule_JetStream(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	defer memBus.Close()
 	require.NoError(t, pubsub.EnsureCoreStreams(ctx, memBus), "EnsureCoreStreams")
 

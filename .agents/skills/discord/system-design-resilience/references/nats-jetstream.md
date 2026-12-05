@@ -52,9 +52,9 @@ Every delivery must settle explicitly:
 - **`Ack()`**: Processing succeeded (or duplicate safely absorbed).
 - **`NakWithDelay(backoff)`**: Transient failure; use capped exponential backoff (never tight-loop `Nak()` with zero delay, which storms downstream dependencies).
 - **`Term()`**: Permanent poison pill (unparseable JSON, invalid schema, permanently rejected domain error) that will never succeed on retry. Log and emit a metric before terminating.
-- **`InProgress()` heartbeats**: Run a background ticker at `AckWait / 3` (e.g., every 2–3s for a 5–10s `AckWait`) while the handler or a synchronous snooze runs, stopping and joining the ticker goroutine before settling.
+- **`InProgress()` heartbeats**: Run a background ticker at `AckWait / 3` (e.g., every 2–3s for a 5–10s `AckWait`) while the handler runs, stopping and joining the ticker goroutine before settling.
 - **No built-in DLQ**: NATS JetStream does not move failed messages to a dead-letter queue automatically. Setting `MaxDeliver` without a consumer watching `$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.<stream>.<consumer>` silently drops messages once attempts exhaust. Always pair `MaxDeliver` with an advisory watcher or explicit `Term()` + alert/sink handling.
-- **Snooze / continuation safety**: Never `Ack` the original message before publishing the delayed continuation (with a rotated `Nats-Msg-Id` so `DuplicateWindow` does not drop it). Hold the original with `InProgress()` heartbeats; if shutdown fires before publish succeeds, abort without acking so JetStream redelivers cleanly.
+- **Delayed continuation safety**: `pubsub.Message` has no snooze; a handler that defers work must never `Ack` the original message before publishing the delayed continuation (with a rotated `Nats-Msg-Id` so `DuplicateWindow` does not drop it). Hold the original with `InProgress()` heartbeats; if shutdown fires before publish succeeds, abort without acking so JetStream redelivers cleanly.
 - **Delivery context lifetime**: Detach per-message handler contexts from the subscription setup context via `context.WithoutCancel(subCtx)` so subscription-setup timeouts never cancel in-flight deliveries; propagate OTel trace context from message headers.
 
 ## 6. Connection Resilience

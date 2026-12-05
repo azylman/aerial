@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/eri/pkg/queue"
 )
 
@@ -21,7 +22,7 @@ func TestEriJetStreamInit(t *testing.T) {
 		return nil, errors.New("nats connect error")
 	}
 
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	defer memBus.Close()
 	successFactory := func(_ context.Context, _ string) (pubsub.Bus, error) {
 		return memBus, nil
@@ -51,7 +52,7 @@ func TestEriJetStreamInit(t *testing.T) {
 
 	// attachEriEventBusWithFactory cleanup still closes a bus whose Close errors
 	closeErrPool := queue.New(nil, queue.WorkerPoolConfig{NATSURL: "nats://close-err"})
-	closeBus := &closeErrBus{Bus: pubsub.NewMemoryBus()}
+	closeBus := &closeErrBus{Bus: pubsubtest.NewMemoryBus()}
 	closeErrCleanup := attachEriEventBusWithFactory(ctx, closeErrPool, func(_ context.Context, _ string) (pubsub.Bus, error) {
 		return closeBus, nil
 	})
@@ -141,7 +142,7 @@ func TestAttachEriEventBus_DefaultAndEnvURL(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var capturedURL string
-			memBus := pubsub.NewMemoryBus()
+			memBus := pubsubtest.NewMemoryBus()
 			defer memBus.Close()
 			capturingFactory := func(_ context.Context, u string) (pubsub.Bus, error) {
 				capturedURL = u

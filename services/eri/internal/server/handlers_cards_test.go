@@ -20,6 +20,7 @@ import (
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/eri/pkg/cards"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
@@ -61,7 +62,7 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 	t.Cleanup(func() { _ = database.Close() })
 
 	cardStore := cards.NewSQLStore(database)
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = memBus.Close() })
 
 	var activeBus pubsub.Bus = memBus
@@ -196,7 +197,7 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 
 	// startCardConsumer with a valid SQL-backed store and bus, but a nil *discordgo.Session,
 	// must NOT subscribe (guards against typed-nil DiscordClient interface).
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = memBus.Close() })
 	recBus := &recordingSubscribeBus{Bus: memBus}
 	dbStore := db.NewSQLStore(database)

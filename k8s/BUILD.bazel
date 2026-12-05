@@ -11,6 +11,7 @@ go_test(
     data = glob([
         "*.yaml",
         "infra/*.yaml",
+        "operators/*.yaml",
     ]) + [
         # keep
         "//services/homepage:configmap_sources",
@@ -18,5 +19,8 @@ go_test(
         "@kubectl_linux_amd64//file",
     ],
     env = {"KUBECTL_BIN": "$(rootpath @kubectl_linux_amd64//file)"},  # keep
-    deps = ["@com_github_stretchr_testify//require"],
+    deps = [
+        "@com_github_stretchr_testify//require",
+        "@in_gopkg_yaml_v3//:yaml_v3",
+    ],
 )

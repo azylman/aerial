@@ -267,7 +267,7 @@ func TestExecutePRAttachment(t *testing.T) {
 					return "msg-123", nil
 				},
 			}
-			var bus pubsub.Bus = pubsub.NewMemoryBus()
+			var bus pubsub.Bus = pubsubtest.NewMemoryBus()
 			if tc.busErr != nil {
 				bus = &pubsubtest.FaultBus{PublishErr: tc.busErr}
 			}
@@ -322,7 +322,7 @@ func TestBuildObject_RefreshFailedPRWidget(t *testing.T) {
 						return "", tc.syncErr
 					},
 				}
-				exec = executor.NewExecutor(t.TempDir(), eri, pubsub.NewMemoryBus(), "token", "example-owner", nil)
+				exec = executor.NewExecutor(t.TempDir(), eri, pubsubtest.NewMemoryBus(), "token", "example-owner", nil)
 			}
 			bo := NewBuildObject("", nil).WithAuthority(st, exec)
 			bo.refreshFailedPRWidget(context.Background(), "b1")
@@ -369,7 +369,7 @@ func TestBuildObject_ReconcileAttachedChunkState(t *testing.T) {
 			}
 			var exec *executor.Executor
 			if !tc.noExec {
-				exec = executor.NewExecutor(t.TempDir(), &mockEriClient{}, pubsub.NewMemoryBus(), "token", "example-owner", nil)
+				exec = executor.NewExecutor(t.TempDir(), &mockEriClient{}, pubsubtest.NewMemoryBus(), "token", "example-owner", nil)
 			}
 			boStore := st
 			if tc.nilStore {
@@ -474,7 +474,7 @@ func TestBuildObject_AttachPR_StandaloneChecklistHandoff(t *testing.T) {
 			eri := &mockEriClient{}
 			eri.ClaimChecklistResp = tc.claimResp
 			eri.ClaimChecklistErr = tc.claimErr
-			exec := executor.NewExecutor(t.TempDir(), eri, pubsub.NewMemoryBus(), "token", "example-owner", nil)
+			exec := executor.NewExecutor(t.TempDir(), eri, pubsubtest.NewMemoryBus(), "token", "example-owner", nil)
 			bo := NewBuildObject("", nil).WithAuthority(st, exec)
 
 			resp, err := bo.AttachPR(makeObjectMockContext(t, tc.buildKey), tc.req)

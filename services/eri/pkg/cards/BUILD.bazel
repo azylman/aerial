@@ -35,6 +35,7 @@ go_test(
         "//pkg/pgtest",
         "//pkg/progresscard",
         "//pkg/pubsub",
+        "//pkg/pubsubtest",
         "//services/eri/pkg/db",
         "@com_github_bwmarrin_discordgo//:go_default_library",
         "@com_github_nats_io_nats_go//:go_default_library",

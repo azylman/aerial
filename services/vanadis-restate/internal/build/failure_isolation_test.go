@@ -158,7 +158,7 @@ func TestEvaluateBuildTerminalStatus(t *testing.T) {
 			if tc.failStatus {
 				mustExec(t, pool, failStatement("vanadis_builds", "UPDATE"))
 			}
-			bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor("", wakes.client(), pubsub.NewMemoryBus(), "token", "example-owner", nil))
+			bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor("", wakes.client(), pubsubtest.NewMemoryBus(), "token", "example-owner", nil))
 			got, err := bo.evaluateBuildTerminalStatus(context.Background(), &bld, tc.chunks, tc.notified, true)
 			if tc.wantErr != "" {
 				assert.ErrorContains(t, err, tc.wantErr)
@@ -215,7 +215,7 @@ func TestExecuteAuthoritativeTransition_FailureIsolation(t *testing.T) {
 			wakes := &isolationWakes{}
 			bld := model.VanadisBuild{ID: "b1", Status: tc.buildStatus, ThreadID: "th-1"}
 			st := seededStoreOnly(t, []model.VanadisBuild{bld}, isolationSeed(tc.chunks))
-			bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor("", wakes.client(), pubsub.NewMemoryBus(), "token", "example-owner", nil))
+			bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor("", wakes.client(), pubsubtest.NewMemoryBus(), "token", "example-owner", nil))
 			out, err := bo.executeAuthoritativeTransition(context.Background(), "b1", nil, tc.prior, nil, false)
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantStatus, out.BuildStatus)
@@ -242,7 +242,7 @@ func TestFailureWakeKeysDistinctAcrossRetries(t *testing.T) {
 		eri := &mockEriClient{}
 		bld := model.VanadisBuild{ID: "b1", Status: "running", ThreadID: "th-1"}
 		st := seededStoreOnly(t, []model.VanadisBuild{bld}, nil)
-		bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor("", eri, pubsub.NewMemoryBus(), "token", "example-owner", nil))
+		bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor("", eri, pubsubtest.NewMemoryBus(), "token", "example-owner", nil))
 		notified := map[string]bool{}
 
 		c1First := model.VanadisChunk{ID: "c1", Status: "failed", Banner: "boom", CompletedAt: t1}
@@ -267,7 +267,7 @@ func TestFailureWakeKeysDistinctAcrossRetries(t *testing.T) {
 		eri := &mockEriClient{}
 		bld := model.VanadisBuild{ID: "b1", Status: "running", ThreadID: "th-1"}
 		st := seededStoreOnly(t, []model.VanadisBuild{bld}, nil)
-		bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor("", eri, pubsub.NewMemoryBus(), "token", "example-owner", nil))
+		bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor("", eri, pubsubtest.NewMemoryBus(), "token", "example-owner", nil))
 		notified := map[string]bool{}
 
 		c1First := model.VanadisChunk{ID: "c1", Status: "failed", Banner: "boom", CompletedAt: t1}

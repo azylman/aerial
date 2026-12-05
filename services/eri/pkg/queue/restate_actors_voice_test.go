@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
 
@@ -57,7 +57,7 @@ func runVoiceSessionAskCase(t *testing.T, tc voiceAskTestCase) {
 	}
 
 	if !tc.nilPool {
-		memBus := pubsub.NewMemoryBus()
+		memBus := pubsubtest.NewMemoryBus()
 		t.Cleanup(func() { _ = memBus.Close() })
 		cfg := WorkerPoolConfig{
 			Store:    store,

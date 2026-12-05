@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -87,7 +87,7 @@ func TestBuildObject_ChunkRemovalCancelsOnOwnerSessions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			eri := &mockEriClient{}
-			exec := executor.NewExecutor("", eri, pubsub.NewMemoryBus(), "test-token", "example-owner", nil)
+			exec := executor.NewExecutor("", eri, pubsubtest.NewMemoryBus(), "test-token", "example-owner", nil)
 			rt := newFakeObjectRuntime("b1")
 			rt.runStepErr = errors.New("stop after removal")
 			bo := NewBuildObject("", nil, func(restate.ObjectContext) objectRuntime { return rt }).WithAuthority(&fakeStore{builds: []model.VanadisBuild{{ID: "b1", Agent: tc.owner}}, chunks: []model.VanadisChunk{{ID: "c1", BuildID: "b1"}}}, exec)
