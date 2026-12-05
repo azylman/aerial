@@ -130,6 +130,11 @@ func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery str
 	if err := s.sendOwnedPR(ctx, handler, ev); err != nil {
 		return nil, err
 	}
+	if res.Action == ghActionReadyForReview {
+		if err := s.sendOwnedReadyForReviewAutoUpdate(ctx, delivery, res); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.syncPullRequestApproval(ctx, res, p.PullRequest); err != nil {
 		return nil, err
 	}
@@ -150,7 +155,7 @@ func ownedPullRequestAction(res *ResolvedGitHubEvent, pr GitHubPullRequest, ev *
 		}
 		ev.Title = title
 		return prwire.PRHandlerReopened, true
-	case "ready_for_review":
+	case ghActionReadyForReview:
 		ev.Title = title
 		return prwire.PRHandlerReadyForReview, true
 	case ghActionSynchronize:
@@ -221,6 +226,17 @@ func (s *RouterServer) processOwnedAutoMergeDisabled(ctx context.Context, res *R
 		Repo: res.Repo, PRNumber: res.PRNumber, HeadSHA: res.HeadSHA, Branch: res.Branch,
 		TargetID: res.TargetID, Facts: facts(ownedFact(res, prConflict, prConflict)),
 	})
+}
+
+func (s *RouterServer) sendOwnedReadyForReviewAutoUpdate(ctx context.Context, delivery string, res *ResolvedGitHubEvent) error {
+	if strings.TrimSpace(res.HeadSHA) == "" || prwire.IsZeroSHA(res.HeadSHA) {
+		return nil
+	}
+	checkName := ghActionReadyForReview
+	if id := strings.TrimSpace(delivery); id != "" {
+		checkName = ghActionReadyForReview + ":" + id
+	}
+	return s.sendOwnedAutoUpdateRequest(ctx, res.Repo, res.PRNumber, res.HeadSHA, "", checkName, false)
 }
 
 // resolveOwnedPayloadPR takes the PR from the webhook payload only; a

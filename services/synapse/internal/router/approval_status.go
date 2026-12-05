@@ -30,7 +30,7 @@ var errTruncatedReviews = errors.New("pull request reviews exceeded pagination c
 
 func isApprovalSyncAction(action string) bool {
 	switch action {
-	case ghActionOpened, ghActionReopened, ghActionSynchronize, "ready_for_review", "edited":
+	case ghActionOpened, ghActionReopened, ghActionSynchronize, ghActionReadyForReview, "edited":
 		return true
 	default:
 		return false
