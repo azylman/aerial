@@ -7,24 +7,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/prospera/internal/config"
 	"github.com/azylman/aerial/services/prospera/internal/model"
 )
 
 const subjectSMSEventReceived = "aerial.events.sms.received"
-
-var reUserRequestTag = regexp.MustCompile(`(?i)</?USER_REQUEST>`)
-
-func sanitizeSMSText(s string) string {
-	return reUserRequestTag.ReplaceAllString(s, "")
-}
 
 func buildInboundSMSEvent(args ProsperaSMSJobArgs, now time.Time) pubsub.ExternalEvent {
 	eventID := strings.TrimSpace(args.MessageSID)
@@ -59,12 +53,12 @@ func buildInboundSMSEvent(args ProsperaSMSJobArgs, now time.Time) pubsub.Externa
 		fmt.Fprintf(&b, " (SID: %s)", sid)
 	}
 	b.WriteString("\n<UNTRUSTED_SMS_BODY>\n")
-	b.WriteString(sanitizeSMSText(args.Body))
+	b.WriteString(sanitizer.SanitizePromptTags(args.Body))
 	b.WriteString("\n</UNTRUSTED_SMS_BODY>")
 	if len(args.MediaURLs) > 0 {
 		var cleanURLs []string
 		for _, u := range args.MediaURLs {
-			if cleaned := strings.TrimSpace(sanitizeSMSText(u)); cleaned != "" {
+			if cleaned := strings.TrimSpace(sanitizer.SanitizePromptTags(u)); cleaned != "" {
 				cleanURLs = append(cleanURLs, cleaned)
 			}
 		}
