@@ -139,8 +139,6 @@ func (h *coordHarness) sharedCtx() restate.ObjectSharedContext {
 	return restate.WithMockContext(h.mc)
 }
 
-func (h *coordHarness) plainCtx() restate.Context { return restate.WithMockContext(h.mc) }
-
 // snapshot decodes the harness state.
 func (h *coordHarness) snapshot(t *testing.T) coordinatorState {
 	t.Helper()
@@ -350,8 +348,6 @@ func TestCoordinatorServiceNames(t *testing.T) {
 		{name: "ThreadDefault", service: NewThreadCoordinator(nil, nil, ""), want: "ThreadSession"},
 		{name: "ThreadAgentAlpha", service: NewThreadCoordinator(nil, nil, "agent-alpha"), want: "ThreadSession-agent-alpha"},
 		{name: "DispatchAgentAlpha", service: NewDispatchCoordinator(nil, "agent-alpha"), want: "DispatchSession-agent-alpha"},
-		{name: "RouterAgentAlpha", service: NewDispatchCancelRouter(nil, "agent-alpha"), want: "SessionManager-agent-alpha"},
-		{name: "RouterDefault", service: NewDispatchCancelRouter(nil, " "), want: "SessionManager"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

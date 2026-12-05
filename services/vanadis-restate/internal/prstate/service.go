@@ -540,7 +540,8 @@ func (s *PRObjectService) HandleCheckFailed(ctx restate.ObjectContext, ev PREven
 // head GitHub confirms as the live open head adopts it first
 // (mutateCheckEvent), so a lost synchronize never wedges ci_failed.
 func (s *PRObjectService) HandleCheckPassed(ctx restate.ObjectContext, ev PREvent) error {
-	return s.mutateCheckEvent(ctx, ev, func(st *PRState) {
+	var committed *PRState
+	if err := s.mutateCheckEvent(ctx, ev, func(st *PRState) {
 		if strings.TrimSpace(ev.CheckName) != "" {
 			st.ClearFailedCheckRun(ev.HeadSHA, ev.CheckName)
 		}
@@ -550,7 +551,12 @@ func (s *PRObjectService) HandleCheckPassed(ctx restate.ObjectContext, ev PREven
 		if !st.IsCIFailedForSHA(st.HeadSHA) {
 			st.ApplyRegistryRecovered(RegistryStatusCIFailed)
 		}
-	})
+		committed = st
+	}); err != nil {
+		return err
+	}
+	s.scheduleAutoMergeStallCheck(ctx, committed)
+	return nil
 }
 
 // HandleCheckRerunRequested applies one check-rerun request dark.
@@ -627,6 +633,7 @@ func (s *PRObjectService) HandleCIRecovered(ctx restate.ObjectContext, ev PREven
 			applyCIRecovered(st, ev)
 			restate.Set(ctx, s.stateKey, st)
 			forwardRecoveredAutoUpdate(ctx, st, ev)
+			s.scheduleAutoMergeStallCheck(ctx, st)
 			return nil
 		})
 }
@@ -858,6 +865,7 @@ func (s *PRObjectService) ensurePRAutoMerge(ctx restate.ObjectContext, st *PRSta
 	if pr.AutoMerge != nil {
 		st.AutoMergeArmed = true
 		restate.Set(ctx, s.stateKey, st)
+		s.scheduleAutoMergeStallCheck(ctx, st)
 		return
 	}
 	if !shouldEnablePRAutoMerge(pr, st.Repo) {
@@ -869,6 +877,7 @@ func (s *PRObjectService) ensurePRAutoMerge(ctx restate.ObjectContext, st *PRSta
 	}
 	st.AutoMergeArmed = true
 	restate.Set(ctx, s.stateKey, st)
+	s.scheduleAutoMergeStallCheck(ctx, st)
 }
 
 func shouldEnablePRAutoMerge(pr GitHubPR, repo string) bool {

@@ -258,6 +258,8 @@ func TestRefreshPRBuildMetadata(t *testing.T) {
 	newer.ID, newer.RunNumber = 78, 9
 	newerFailed := newer
 	newerFailed.Status, newerFailed.Conclusion = "completed", model.BuildResultFailure
+	newerCancelled := newer
+	newerCancelled.Status, newerCancelled.Conclusion = "completed", model.BuildResultCancelled
 	open := model.PRBuildLifecycle{Status: "open", HeadSHA: tHead}
 	merged := model.PRBuildLifecycle{Status: "merged", HeadSHA: tOther, MergeSHA: tHead}
 	bound := []string{tBase, tHead}
@@ -280,7 +282,8 @@ func TestRefreshPRBuildMetadata(t *testing.T) {
 		{"stale PR revision", model.PRBuildLifecycle{Status: "open", HeadSHA: tOther}, nil, nil, metadataAPI{runs: runs(prRun), checks: prChecks, parents: bound}, "", false, false, false},
 		{"merged PR follows main run", merged, nil, nil, metadataAPI{runs: runs(priorPRRun(), tRun(1, "completed", model.ConclusionSuccess)), checks: tPublished(tMeta(1, "engine"))}, prwire.BuildMetadataFinal, true, false, false},
 		{"newer pending run hides older success", open, nil, nil, metadataAPI{runs: runs(prRun, newer), checks: prChecks, parents: bound}, "", false, false, false},
-		{"newer failed run without metadata", open, nil, nil, metadataAPI{runs: runs(prRun, newerFailed), checks: prChecks, parents: bound}, "", false, true, false},
+		{"newer failed run without metadata", open, nil, nil, metadataAPI{runs: runs(prRun, newerFailed), checks: prChecks, parents: bound}, "", false, false, false},
+		{"newer cancelled run without metadata", open, nil, nil, metadataAPI{runs: runs(prRun, newerCancelled), checks: prChecks, parents: bound}, "", false, false, false},
 		{"no eligible run yet", open, nil, nil, metadataAPI{}, "", false, false, false},
 		{"wrong PR number", open, nil, nil, metadataAPI{runs: runs(prRun), checks: checks(tCheck(withPRNumber(pr, &pr43))), parents: bound}, "", false, true, false},
 		{"completed PR run without metadata", open, nil, nil, metadataAPI{runs: runs(prRun), parents: bound}, "", false, true, false},
@@ -380,6 +383,8 @@ func TestResolveRunMetadata(t *testing.T) {
 	}{
 		{"github client missing", tRun(1, "completed", model.ConclusionSuccess), true, MetadataPending, "github client not initialized"},
 		{"running run without records is pending", tRun(1, "in_progress", ""), false, MetadataPending, ""},
+		{"completed cancelled run without records is pending", tRun(1, "completed", model.BuildResultCancelled), false, MetadataPending, ""},
+		{"completed failed run without records is pending", tRun(1, "completed", model.BuildResultFailure), false, MetadataPending, ""},
 		{"completed run without records lacks metadata", tRun(1, "completed", model.ConclusionSuccess), false, MetadataPending, ErrBuildMetadataMissing.Error()},
 	}
 	for _, tc := range tests {

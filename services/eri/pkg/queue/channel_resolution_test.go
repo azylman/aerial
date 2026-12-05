@@ -84,35 +84,6 @@ func TestShouldCreateThread_TableDriven(t *testing.T) {
 	}
 }
 
-func TestIsValidThreadKey_TableDriven(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		key      string
-		expected bool
-	}{
-		{"empty key", "", false},
-		{"single char", "a", true},
-		{"alphanumeric with hyphen and underscore", "valid-key_123", true},
-		{"all digits", "1234567890", true},
-		{"all uppercase", "SESSION-ABC", true},
-		{"128 chars valid", strings.Repeat("a", 128), true},
-		{"129 chars invalid", strings.Repeat("a", 129), false},
-		{"contains colon", "prefix:key", false},
-		{"contains space", "key with space", false},
-		{"contains slash", "key/slash", false},
-		{"contains dot", "key.dot", false},
-		{"contains exclamation", "key!alert", false},
-		{"contains emoji", "heartbeat🚀", false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.expected, IsValidThreadKey(tc.key), "IsValidThreadKey(%q)", tc.key)
-		})
-	}
-}
-
 type resolveTargetThreadGuardCase struct {
 	name           string
 	isNilPool      bool

@@ -45,10 +45,11 @@ const (
 	EffortHigh   = eriwire.EffortHigh
 )
 
-// Event-watch sources emitted by vanadis.
+// Event-watch sources emitted by vanadis and prospera.
 const (
 	SourceVanadisBuild = "vanadis_build"
 	SourceVanadisChunk = "vanadis_chunk"
+	SourceSMS          = "sms"
 )
 
 // Shared field keys for tool responses and HTTP error bodies.
@@ -249,6 +250,7 @@ func NormalizeEffort(effort string) (string, error) {
 var (
 	reVanadisBuild    = regexp.MustCompile(`^build-[a-z0-9-]+$`)
 	reVanadisChunk    = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,120}$`)
+	reSMSE164         = regexp.MustCompile(`^\+[1-9]\d{1,14}$`)
 	reAllDigits       = regexp.MustCompile(`^\d+$`)
 	reHexSHA          = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
 	managedEventRepos = map[string]bool{
@@ -322,6 +324,20 @@ func validateGithub(target, eventType, normEventType string) (string, error) {
 	return repoPart + ":" + branchPart, nil
 }
 
+func validateSMS(target, rawEventType, normEventType string) (string, error) {
+	if normEventType != "received" {
+		return "", oops.In(errDomain).Errorf("invalid event_type %q for sms: expected 'received'", rawEventType)
+	}
+	trimmed := strings.TrimSpace(target)
+	if trimmed == "*" {
+		return "*", nil
+	}
+	if !reSMSE164.MatchString(trimmed) {
+		return "", oops.In(errDomain).Errorf("invalid target %q for sms: expected E.164 phone number (e.g. +14155551234) or '*'", target)
+	}
+	return trimmed, nil
+}
+
 // FormatEventTriggerPrompt combines an optional context header with an event trigger prompt.
 func FormatEventTriggerPrompt(contextHeader, prompt string) string {
 	header := strings.TrimSpace(contextHeader)
@@ -354,6 +370,8 @@ func ValidateEventWatchSpec(source, target, eventType string, extraSources ...st
 		normTarget, err = validateFlux(normTarget, eventType, normEventType)
 	case "github":
 		normTarget, err = validateGithub(normTarget, eventType, normEventType)
+	case SourceSMS:
+		normTarget, err = validateSMS(normTarget, eventType, normEventType)
 	default:
 		allowedExtra := false
 		for _, extra := range extraSources {
@@ -363,7 +381,7 @@ func ValidateEventWatchSpec(source, target, eventType string, extraSources ...st
 			}
 		}
 		if !allowedExtra {
-			return "", "", "", oops.In(errDomain).Errorf("invalid source %q: expected 'vanadis_build', 'vanadis_chunk', 'flux', or 'github'", source)
+			return "", "", "", oops.In(errDomain).Errorf("invalid source %q: expected 'vanadis_build', 'vanadis_chunk', 'flux', 'github', or 'sms'", source)
 		}
 		if normEventType == "" {
 			return "", "", "", oops.In(errDomain).Errorf("event_type cannot be empty for source %q", normSource)

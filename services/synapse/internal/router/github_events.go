@@ -622,6 +622,10 @@ func (s *RouterServer) processOwnedBuildMetadataCheck(ctx context.Context, p Git
 	}
 	fact := ownedFact(res, "check_updated", "")
 	if _, err := s.ownedBuildConsumer(&fact).RefreshPRBuildMetadata(ctx, res.Repo, res.PRNumber, res.HeadSHA); err != nil {
+		if errors.Is(err, buildmeta.ErrBuildMetadataMissing) {
+			logBuildMetadataWarning(ctx, "refreshing build metadata on check run", res.Repo, res.PRNumber, err)
+			return nil
+		}
 		return oops.In(errDomain).Wrapf(err, "refresh build metadata")
 	}
 	return nil

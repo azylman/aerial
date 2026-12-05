@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
-	"log/slog"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,22 +22,14 @@ import (
 
 const errDomain = "vanadis-restate.widget"
 
-// Widget sink constants controlling when a buried widget is re-posted at the bottom of a thread.
 const (
-	WidgetSinkMessageThreshold = 4
-	WidgetSinkQueryLimit       = 20
-	WidgetSinkIdleThreshold    = 15 * time.Minute
-
 	configCacheTTL         = 1 * time.Minute
 	channelResolveCacheTTL = 5 * time.Minute
 )
 
-// DiscordWidgetSender defines the interface required by DeliverStatusWidget to send, edit, query, and delete Discord messages.
+// DiscordWidgetSender is the Discord REST surface DeliverDirectMessageWithAgent sends through.
 type DiscordWidgetSender interface {
 	ChannelMessageSendComplex(channelID string, data *discordgo.MessageSend, options ...discordgo.RequestOption) (*discordgo.Message, error)
-	ChannelMessageEditComplex(m *discordgo.MessageEdit, options ...discordgo.RequestOption) (*discordgo.Message, error)
-	ChannelMessages(channelID string, limit int, beforeID, afterID, aroundID string, options ...discordgo.RequestOption) ([]*discordgo.Message, error)
-	ChannelMessageDelete(channelID, messageID string, options ...discordgo.RequestOption) error
 }
 
 type cachedResolvedChannel struct {
@@ -58,12 +47,11 @@ type cachedConfigEntry struct {
 	readAt time.Time
 }
 
-// DiscordWidgetDeliverer delivers Components V2 status widgets directly to Discord REST.
+// DiscordWidgetDeliverer sends agent direct messages and resolves build threads directly via Discord REST.
 type DiscordWidgetDeliverer struct {
 	session               *discordgo.Session
 	agentSenders          map[string]DiscordWidgetSender
 	configPath            string
-	gitHubOwner           string
 	nowFn                 func() time.Time
 	channelPolicyResolver func(channelID string) (noBuildUpdates bool, systemChannel string)
 	channelResolver       func(nameOrID string) (string, error)
@@ -77,10 +65,7 @@ type DiscordWidgetDeliverer struct {
 	channelMetaMu    sync.RWMutex
 	channelMetaCache map[string]cachedChannelMeta
 
-	channelLocks       sync.Map
-	replacedMessageIDs sync.Map
-	buildMessageIDs    sync.Map
-	emojiCache         *progresscard.EmojiCache
+	channelLocks sync.Map
 }
 
 // normalizeRunnerAgent lowercases and trims a runner's AGENT_NAME, mapping "" to the default agent.
@@ -122,8 +107,7 @@ func discoverAgentTokens(runnerAgent string, environ []string) map[string]string
 // The explicit token (or DISCORD_TOKEN in environ) is keyed under the normalized agentName and
 // becomes the deliverer's default session; DISCORD_TOKEN_<AGENT> entries in environ stay available
 // per agent. configPath is the channel-policy config.yaml; empty disables channel policy lookups.
-// gitHubOwner qualifies bare chunk repos in PR links.
-func NewDiscordWidgetDeliverer(agentName, token, gitHubOwner string, environ []string, configPath string) (*DiscordWidgetDeliverer, error) {
+func NewDiscordWidgetDeliverer(agentName, token string, environ []string, configPath string) (*DiscordWidgetDeliverer, error) {
 	owner := normalizeRunnerAgent(agentName)
 	tokens := discoverAgentTokens(owner, environ)
 	cleanToken := strings.TrimSpace(token)
@@ -154,10 +138,8 @@ func NewDiscordWidgetDeliverer(agentName, token, gitHubOwner string, environ []s
 		agentSenders:     agentSenders,
 		configPath:       cfgPath,
 		cachedConfigs:    make(map[string]cachedConfigEntry),
-		gitHubOwner:      gitHubOwner,
 		resolvedChannels: make(map[string]cachedResolvedChannel),
 		channelMetaCache: make(map[string]cachedChannelMeta),
-		emojiCache:       progresscard.NewEmojiCache(),
 	}, nil
 }
 
@@ -219,112 +201,6 @@ func (d *DiscordWidgetDeliverer) senderForAgent(agent string) (DiscordWidgetSend
 		return nil, oops.In(errDomain).Errorf("%w %q", ErrNoSenderForAgent, clean)
 	}
 	return s, nil
-}
-
-func firstTextDisplayContent(components []discordgo.MessageComponent) string {
-	for _, comp := range components {
-		switch c := comp.(type) {
-		case *discordgo.TextDisplay:
-			if trimmed := strings.TrimSpace(c.Content); trimmed != "" {
-				return trimmed
-			}
-		case *discordgo.Section:
-			if c != nil {
-				if found := firstTextDisplayContent(c.Components); found != "" {
-					return found
-				}
-			}
-		case *discordgo.Container:
-			if c != nil {
-				if found := firstTextDisplayContent(c.Components); found != "" {
-					return found
-				}
-			}
-		}
-	}
-	return ""
-}
-
-// widgetMessageHasHeader reports whether m is a Components V2 message whose first non-empty
-// TextDisplay component content matches wantHeader after legacy emoji normalization.
-func widgetMessageHasHeader(m *discordgo.Message, wantHeader string) bool {
-	if m == nil || m.Flags&discordgo.MessageFlagsIsComponentsV2 == 0 {
-		return false
-	}
-	cleanHeader := progresscard.NormalizeHeader(wantHeader)
-	if cleanHeader == "" {
-		return false
-	}
-	return progresscard.NormalizeHeader(firstTextDisplayContent(m.Components)) == cleanHeader
-}
-
-// shouldSinkWidget reports whether the status widget messageID is buried enough to re-post: either
-// WidgetSinkMessageThreshold regular messages sit below it, or at least one does and the newest of
-// them is at least WidgetSinkIdleThreshold older than now. Other Components V2 widgets never count.
-func shouldSinkWidget(s DiscordWidgetSender, channelID, messageID string, now time.Time, opts ...discordgo.RequestOption) bool {
-	if s == nil || strings.TrimSpace(channelID) == "" || strings.TrimSpace(messageID) == "" {
-		return false
-	}
-	msgs, err := s.ChannelMessages(channelID, WidgetSinkQueryLimit, "", messageID, "", opts...)
-	if err != nil {
-		return false
-	}
-	nonWidgetCount := 0
-	var newest time.Time
-	for _, m := range msgs {
-		if m == nil || m.ID == messageID || m.Flags&discordgo.MessageFlagsIsComponentsV2 != 0 {
-			continue
-		}
-		nonWidgetCount++
-		if nonWidgetCount >= WidgetSinkMessageThreshold {
-			return true
-		}
-		if m.Timestamp.After(newest) {
-			newest = m.Timestamp
-		}
-	}
-	return !newest.IsZero() && now.Sub(newest) >= WidgetSinkIdleThreshold
-}
-
-// inspectWidgetSink queries messages after messageID, inspecting for any newer message that shares
-// wantHeader (as adoptedID) and determining if messageID should sink.
-func inspectWidgetSink(s DiscordWidgetSender, channelID, messageID, wantHeader string, now time.Time, opts ...discordgo.RequestOption) (string, bool) {
-	if s == nil || strings.TrimSpace(channelID) == "" || strings.TrimSpace(messageID) == "" {
-		return "", false
-	}
-	trimmedHeader := strings.TrimSpace(wantHeader)
-	if trimmedHeader == "" {
-		return "", shouldSinkWidget(s, channelID, messageID, now, opts...)
-	}
-	msgs, err := s.ChannelMessages(channelID, WidgetSinkQueryLimit, "", messageID, "", opts...)
-	if err != nil {
-		return "", false
-	}
-	nonWidgetCount := 0
-	var newest time.Time
-	var adoptedID string
-	var newestAdopted time.Time
-
-	for _, m := range msgs {
-		if m == nil || m.ID == messageID {
-			continue
-		}
-		if widgetMessageHasHeader(m, trimmedHeader) {
-			if adoptedID == "" || m.Timestamp.After(newestAdopted) || (m.Timestamp.Equal(newestAdopted) && m.ID > adoptedID) {
-				adoptedID = m.ID
-				newestAdopted = m.Timestamp
-			}
-		}
-		if m.Flags&discordgo.MessageFlagsIsComponentsV2 != 0 {
-			continue
-		}
-		nonWidgetCount++
-		if m.Timestamp.After(newest) {
-			newest = m.Timestamp
-		}
-	}
-	shouldSink := nonWidgetCount >= WidgetSinkMessageThreshold || (!newest.IsZero() && now.Sub(newest) >= WidgetSinkIdleThreshold)
-	return adoptedID, shouldSink
 }
 
 const (
@@ -612,141 +488,6 @@ func isNilSender(s DiscordWidgetSender) bool {
 	return false
 }
 
-func (d *DiscordWidgetDeliverer) resolveLatestMessageID(buildID, msgID string) string {
-	if d == nil {
-		return msgID
-	}
-	curr := strings.TrimSpace(msgID)
-	if curr != "" {
-		visited := make(map[string]bool)
-		for {
-			val, ok := d.replacedMessageIDs.Load(curr)
-			if !ok {
-				break
-			}
-			next, ok := val.(string)
-			if !ok {
-				break
-			}
-			next = strings.TrimSpace(next)
-			if next == "" || next == curr || visited[next] {
-				break
-			}
-			visited[curr] = true
-			curr = next
-		}
-		if curr != strings.TrimSpace(msgID) {
-			return curr
-		}
-	}
-	cleanBuildID := strings.TrimSpace(buildID)
-	if cleanBuildID == "" {
-		return curr
-	}
-	val, ok := d.buildMessageIDs.Load(cleanBuildID)
-	if !ok {
-		return curr
-	}
-	latest, ok := val.(string)
-	if ok && latest != "" && curr == "" {
-		return latest
-	}
-	return curr
-}
-
-func (d *DiscordWidgetDeliverer) recordMessageIDAdvance(buildID, oldMsgID, newMsgID string) {
-	if d == nil {
-		return
-	}
-	cleanNew := strings.TrimSpace(newMsgID)
-	if cleanNew == "" {
-		return
-	}
-	cleanOld := strings.TrimSpace(oldMsgID)
-	if cleanOld != "" && cleanOld != cleanNew {
-		d.replacedMessageIDs.Store(cleanOld, cleanNew)
-	}
-	cleanBuildID := strings.TrimSpace(buildID)
-	if cleanBuildID != "" {
-		d.buildMessageIDs.Store(cleanBuildID, cleanNew)
-	}
-}
-
-// DeliverStatusWidget delivers or updates a status widget via Discord Components V2.
-func (d *DiscordWidgetDeliverer) DeliverStatusWidget(ctx context.Context, req ericlient.StatusWidgetRequest) (string, error) {
-	if d == nil {
-		return "", oops.In(errDomain).New("discord widget deliverer is nil")
-	}
-	sender, err := d.senderForAgent(req.Agent)
-	if err != nil {
-		return "", err
-	}
-
-	var emojis *progresscard.EmojiSet
-	if d.emojiCache != nil {
-		if sess := d.sessionForAgent(req.Agent); sess != nil {
-			emojis = d.emojiCache.Resolve(ctx, normalizeRunnerAgent(req.Agent), sess)
-		}
-	}
-
-	now := d.now()
-	req.ChannelID = d.redirectChannelIfNoProgressCards(req.Agent, req.ChannelID, now)
-
-	lockVal, _ := d.channelLocks.LoadOrStore(req.ChannelID, &sync.Mutex{})
-	if chLock, ok := lockVal.(*sync.Mutex); ok && chLock != nil {
-		chLock.Lock()
-		defer chLock.Unlock()
-	}
-
-	var opts []discordgo.RequestOption
-	if baseCtx, timeout := ericlient.WidgetTimeoutFromContext(ctx); timeout > 0 {
-		callCtx, cancel := context.WithTimeout(baseCtx, timeout)
-		defer cancel()
-		opts = append(opts, discordgo.WithContext(callCtx))
-	} else if ctx != nil {
-		opts = append(opts, discordgo.WithContext(ctx))
-	}
-
-	origMsgID := strings.TrimSpace(req.MessageID)
-	if latestMsgID := d.resolveLatestMessageID(req.ID, origMsgID); latestMsgID != "" && latestMsgID != origMsgID {
-		req.MessageID = latestMsgID
-	}
-
-	newID, err := deliverStatusWidgetWithEmojis(sender, d.gitHubOwner, req, now, emojis, opts...)
-	if err == nil && newID != "" && (newID != origMsgID || newID != req.MessageID) {
-		d.recordMessageIDAdvance(req.ID, origMsgID, newID)
-		if req.MessageID != origMsgID {
-			d.recordMessageIDAdvance(req.ID, req.MessageID, newID)
-		}
-	}
-	return newID, err
-}
-
-// DeleteStatusWidget removes a status widget message with agent's own sender,
-// resolving the channel the same way DeliverStatusWidget does. Deletion is
-// best effort: a missing message is a success and Discord failures are only
-// logged; only a missing sender for agent is returned.
-func (d *DiscordWidgetDeliverer) DeleteStatusWidget(ctx context.Context, agent, channelID, messageID string) error {
-	if d == nil {
-		return oops.In(errDomain).New("discord widget deliverer is nil")
-	}
-	sender, err := d.senderForAgent(agent)
-	if err != nil {
-		return err
-	}
-	cleanChannelID, cleanMessageID := strings.TrimSpace(channelID), strings.TrimSpace(messageID)
-	if cleanChannelID == "" || cleanMessageID == "" {
-		return nil
-	}
-	targetChannelID := d.redirectChannelIfNoProgressCards(agent, cleanChannelID, d.now())
-	var opts []discordgo.RequestOption
-	if ctx != nil {
-		opts = append(opts, discordgo.WithContext(ctx))
-	}
-	deleteOldWidgetBestEffort(sender, targetChannelID, cleanMessageID, opts...)
-	return nil
-}
-
 // DeliverDirectMessageWithAgent delivers a direct plain-text channel alert message using the specified agent sender.
 func (d *DiscordWidgetDeliverer) DeliverDirectMessageWithAgent(ctx context.Context, agent, channelID, content string) error {
 	if d == nil {
@@ -785,209 +526,6 @@ func (d *DiscordWidgetDeliverer) DeliverDirectMessageWithAgent(ctx context.Conte
 		return oops.In(errDomain).Wrapf(err, "failed to send direct discord message")
 	}
 	return nil
-}
-
-func isNotFoundError(err error) bool {
-	if err == nil {
-		return false
-	}
-	if restErr, ok := errors.AsType[*discordgo.RESTError](err); ok {
-		if restErr.Response != nil && restErr.Response.StatusCode == http.StatusNotFound {
-			return true
-		}
-		if restErr.Message != nil && restErr.Message.Code == 10008 {
-			return true
-		}
-	}
-	return false
-}
-
-// Discord JSON error codes for widget edit/delete recovery.
-const (
-	discordCodeCannotEditForeignAuthor = 50005
-	discordCodeMissingPermissions      = 50013
-)
-
-// discordErrorCode returns the Discord JSON error code carried by a RESTError, or 0.
-func discordErrorCode(err error) int {
-	if restErr, ok := errors.AsType[*discordgo.RESTError](err); ok && restErr.Message != nil {
-		return restErr.Message.Code
-	}
-	return 0
-}
-
-// isForeignAuthorError reports whether an edit failed because the message was authored by
-// a different bot (403 code 50005), e.g. after a per-agent token rotation.
-func isForeignAuthorError(err error) bool {
-	return discordErrorCode(err) == discordCodeCannotEditForeignAuthor
-}
-
-// deleteOldWidgetBestEffort removes a replaced widget message with the owner's own sender.
-// Failures never propagate: the replacement card is already posted, and the owner's bot may
-// lack permission to delete another bot's message (403 code 50013). No other agent's sender
-// is ever used to touch the message.
-func deleteOldWidgetBestEffort(s DiscordWidgetSender, channelID, msgID string, opts ...discordgo.RequestOption) {
-	delErr := s.ChannelMessageDelete(channelID, msgID, opts...)
-	switch {
-	case delErr == nil, isNotFoundError(delErr):
-		return
-	case discordErrorCode(delErr) == discordCodeMissingPermissions:
-		log.Printf("[Widget] Old status widget message %s left in place: missing permission to delete it: %v", msgID, delErr)
-	default:
-		log.Printf("[Widget] Warning: failed to delete old status widget message %s: %v", msgID, delErr)
-	}
-}
-
-func newWidgetMessageSend(components []discordgo.MessageComponent) *discordgo.MessageSend {
-	return &discordgo.MessageSend{
-		Flags:           discordgo.MessageFlagsIsComponentsV2 | discordgo.MessageFlagsSuppressNotifications,
-		Components:      components,
-		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
-	}
-}
-
-func trySinkStatusWidget(s DiscordWidgetSender, channelID, trimmedMsgID string, components []discordgo.MessageComponent, opts ...discordgo.RequestOption) (string, error) {
-	send := newWidgetMessageSend(components)
-	created, sendErr := s.ChannelMessageSendComplex(channelID, send, opts...)
-	if sendErr != nil {
-		return "", sendErr
-	}
-	if created == nil {
-		return "", oops.In(errDomain).New("received nil message on sink send")
-	}
-	deleteOldWidgetBestEffort(s, channelID, trimmedMsgID, opts...)
-	return created.ID, nil
-}
-
-func sinkWidgetWithContextCheck(s DiscordWidgetSender, channelID, trimmedMsgID string, components []discordgo.MessageComponent, opts ...discordgo.RequestOption) (string, bool, error) {
-	sunkID, sendErr := trySinkStatusWidget(s, channelID, trimmedMsgID, components, opts...)
-	if sendErr == nil && sunkID != "" {
-		return sunkID, true, nil
-	}
-	if errors.Is(sendErr, context.DeadlineExceeded) || errors.Is(sendErr, context.Canceled) {
-		return "", false, oops.In(errDomain).With("message_id", trimmedMsgID).Wrapf(sendErr, "failed to sink status widget message %s", trimmedMsgID)
-	}
-	return "", false, nil
-}
-
-func tryAdoptOrSinkWidget(s DiscordWidgetSender, req ericlient.StatusWidgetRequest, trimmedMsgID string, components []discordgo.MessageComponent, now time.Time, opts ...discordgo.RequestOption) (string, bool, error) {
-	if req.ForceSink {
-		return sinkWidgetWithContextCheck(s, req.ChannelID, trimmedMsgID, components, opts...)
-	}
-	if req.SkipSink {
-		return "", false, nil
-	}
-	adoptedID, shouldSink := inspectWidgetSink(s, req.ChannelID, trimmedMsgID, buildWidgetHeaderText(req), now, opts...)
-	if adoptedID != "" {
-		edit := &discordgo.MessageEdit{
-			Channel:         req.ChannelID,
-			ID:              adoptedID,
-			Content:         nil,
-			Embeds:          nil,
-			Flags:           discordgo.MessageFlagsIsComponentsV2,
-			Components:      &components,
-			AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
-		}
-		msg, editErr := s.ChannelMessageEditComplex(edit, opts...)
-		if editErr == nil && msg != nil {
-			deleteOldWidgetBestEffort(s, req.ChannelID, trimmedMsgID, opts...)
-			return adoptedID, true, nil
-		}
-		if errors.Is(editErr, context.DeadlineExceeded) || errors.Is(editErr, context.Canceled) {
-			return "", false, oops.In(errDomain).With("adopted_id", adoptedID).Wrapf(editErr, "failed to edit adopted status widget message %s", adoptedID)
-		}
-		slog.Warn("[Widget] failed to edit adopted status widget message; falling back to in-place edit",
-			"adopted_id", adoptedID, "channel_id", req.ChannelID, "error", editErr)
-	}
-	if shouldSink {
-		return sinkWidgetWithContextCheck(s, req.ChannelID, trimmedMsgID, components, opts...)
-	}
-	return "", false, nil
-}
-
-func updateExistingStatusWidget(s DiscordWidgetSender, req ericlient.StatusWidgetRequest, trimmedMsgID string, components []discordgo.MessageComponent, now time.Time, opts ...discordgo.RequestOption) (string, error) {
-	if handledID, ok, err := tryAdoptOrSinkWidget(s, req, trimmedMsgID, components, now, opts...); err != nil {
-		return "", err
-	} else if ok {
-		return handledID, nil
-	}
-
-	edit := &discordgo.MessageEdit{
-		Channel:         req.ChannelID,
-		ID:              trimmedMsgID,
-		Content:         nil,
-		Embeds:          nil,
-		Flags:           discordgo.MessageFlagsIsComponentsV2,
-		Components:      &components,
-		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
-	}
-	msg, editErr := s.ChannelMessageEditComplex(edit, opts...)
-	if editErr == nil && msg != nil {
-		return msg.ID, nil
-	}
-
-	if isNotFoundError(editErr) {
-		send := newWidgetMessageSend(components)
-		created, sendErr := s.ChannelMessageSendComplex(req.ChannelID, send, opts...)
-		if sendErr != nil {
-			return "", oops.In(errDomain).Wrapf(sendErr, "failed to send new status widget message after 404 edit")
-		}
-		if created == nil {
-			return "", oops.In(errDomain).New("failed to send new status widget message after 404 edit: received nil message")
-		}
-		return created.ID, nil
-	}
-
-	if isForeignAuthorError(editErr) {
-		slog.Warn("[Widget] status widget authored by another bot; re-posting with the owner's sender",
-			"build_id", req.ID, "agent", req.Agent, "channel_id", req.ChannelID, "message_id", trimmedMsgID)
-		send := newWidgetMessageSend(components)
-		created, sendErr := s.ChannelMessageSendComplex(req.ChannelID, send, opts...)
-		if sendErr != nil {
-			return "", oops.In(errDomain).Wrapf(sendErr, "failed to send new status widget message after foreign-author edit")
-		}
-		if created == nil {
-			return "", oops.In(errDomain).New("failed to send new status widget message after foreign-author edit: received nil message")
-		}
-		deleteOldWidgetBestEffort(s, req.ChannelID, trimmedMsgID, opts...)
-		return created.ID, nil
-	}
-
-	return "", oops.In(errDomain).With("message_id", trimmedMsgID).Wrapf(editErr, "failed to edit status widget message %s", trimmedMsgID)
-}
-
-// DeliverStatusWidget delivers or updates a status widget via Discord Components V2 using only s.
-func DeliverStatusWidget(s DiscordWidgetSender, owner string, req ericlient.StatusWidgetRequest, now time.Time, opts ...discordgo.RequestOption) (string, error) {
-	return deliverStatusWidgetWithEmojis(s, owner, req, now, nil, opts...)
-}
-
-func deliverStatusWidgetWithEmojis(s DiscordWidgetSender, owner string, req ericlient.StatusWidgetRequest, now time.Time, emojis *progresscard.EmojiSet, opts ...discordgo.RequestOption) (string, error) {
-	if isNilSender(s) {
-		return "", oops.In(errDomain).New("discord widget sender is nil")
-	}
-	if strings.TrimSpace(req.ChannelID) == "" {
-		return "", oops.In(errDomain).New("channel_id is required")
-	}
-
-	components, err := BuildStatusWidgetComponents(owner, req, now, emojis)
-	if err != nil {
-		return "", oops.In(errDomain).Wrapf(err, "failed to build status widget components")
-	}
-
-	trimmedMsgID := strings.TrimSpace(req.MessageID)
-	if trimmedMsgID != "" {
-		return updateExistingStatusWidget(s, req, trimmedMsgID, components, now, opts...)
-	}
-
-	send := newWidgetMessageSend(components)
-	created, sendErr := s.ChannelMessageSendComplex(req.ChannelID, send, opts...)
-	if sendErr != nil {
-		return "", oops.In(errDomain).Wrapf(sendErr, "failed to send status widget message")
-	}
-	if created == nil {
-		return "", oops.In(errDomain).New("failed to send status widget message: received nil message")
-	}
-	return created.ID, nil
 }
 
 // AccentColor returns the hex color integer for the given status string.
@@ -1036,39 +574,6 @@ func buildWidgetHeaderText(req ericlient.StatusWidgetRequest) string {
 		return fmt.Sprintf("## Pull Request #%d · `%s`\n%s", prNum, repoTag, strings.TrimSpace(req.Title))
 	}
 	return fmt.Sprintf("## Pull Request · `%s`\n%s", repoTag, strings.TrimSpace(req.Title))
-}
-
-// collapseCompletedWidgetChunks folds all but the 2 most recently completed done
-// chunks into a summary line. Input must already be ordered by orderWidgetChunks.
-func collapseCompletedWidgetChunks(chunks []ericlient.StatusWidgetChunk) ([]ericlient.StatusWidgetChunk, string, int) {
-	const visibleDone = 2
-	if len(chunks) <= 10 {
-		return chunks, "", 0
-	}
-
-	doneTotal := 0
-	for _, c := range chunks {
-		if isWidgetChunkDone(c.Status) {
-			doneTotal++
-		}
-	}
-	collapseCount := doneTotal - visibleDone
-	if collapseCount <= 0 {
-		return chunks, "", 0
-	}
-
-	activeChunks := make([]ericlient.StatusWidgetChunk, 0, len(chunks)-collapseCount)
-	collapsed := 0
-	for _, c := range chunks {
-		if collapsed < collapseCount && isWidgetChunkDone(c.Status) {
-			collapsed++
-			continue
-		}
-		activeChunks = append(activeChunks, c)
-	}
-
-	summaryText := fmt.Sprintf("***%d/%d** earlier chunks completed and merged*", collapsed, len(chunks))
-	return activeChunks, summaryText, collapsed
 }
 
 func isChunkTerminal(status string) bool {
@@ -1194,42 +699,4 @@ func resolveWidgetCompletedAt(req ericlient.StatusWidgetRequest, now time.Time) 
 		return latest
 	}
 	return now
-}
-
-// BuildStatusWidgetComponents constructs a Components V2 Container message
-// component; owner qualifies bare chunk repos in PR links.
-func BuildStatusWidgetComponents(owner string, req ericlient.StatusWidgetRequest, now time.Time, emojis ...*progresscard.EmojiSet) ([]discordgo.MessageComponent, error) {
-	chunks, summaryText, collapsed := collapseCompletedWidgetChunks(req.Chunks)
-	steps := make([]progresscard.Step, 0, len(req.PrepSteps)+len(chunks))
-	for _, ps := range req.PrepSteps {
-		if label := strings.TrimSpace(ps.Label); label != "" {
-			ps.Label = label
-			steps = append(steps, ps)
-		}
-	}
-	for _, c := range chunks {
-		steps = append(steps, buildWidgetChunkStep(owner, c))
-	}
-	finalized := isWidgetCompleted(req)
-	var completedAt time.Time
-	if finalized {
-		completedAt = resolveWidgetCompletedAt(req, now)
-	}
-	var emojiSet *progresscard.EmojiSet
-	if len(emojis) > 0 {
-		emojiSet = emojis[0]
-	}
-	return progresscard.Render(progresscard.Card{
-		AccentColor:        AccentColor(req.Status),
-		Header:             buildWidgetHeaderText(req),
-		Banner:             "",
-		Summary:            summaryText,
-		Steps:              steps,
-		CollapsedDoneCount: collapsed,
-		StartedAt:          resolveWidgetStartedAt(req),
-		CompletedAt:        completedAt,
-		Now:                now,
-		Finalized:          finalized,
-		Emojis:             emojiSet,
-	}), nil
 }

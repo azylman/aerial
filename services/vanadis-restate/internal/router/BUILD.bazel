@@ -31,7 +31,6 @@ go_test(
         "//pkg/pgutil",
         "//pkg/prwire",
         "//pkg/pubsub",
-        "//services/vanadis-restate/internal/build",
         "//services/vanadis-restate/internal/model",
         "//services/vanadis-restate/internal/restatetest",
         "//services/vanadis-restate/internal/store",
