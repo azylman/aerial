@@ -481,9 +481,8 @@ func TestKubeWatcherRun(t *testing.T) {
 			ts := httptest.NewServer(fixture)
 			defer ts.Close()
 
-			client := kube.NewClient(ts.Client())
+			client := kube.NewClient(ts.Client(), kube.WithRetry(time.Millisecond, 6))
 			client.SetKubeConfig(ts.URL, "test-token")
-			client.SetRetryConfig(time.Millisecond, 6)
 			sink := &recordingSink{failList: tc.failList, failStatus: tc.failStatus, pending: tc.pending, pendingErr: tc.pendingErr}
 
 			NewKubeWatcher(client, sink, tc.source, time.Millisecond).Run(ctx)
