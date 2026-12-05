@@ -11,7 +11,6 @@ go_test(
     data = glob([
         "*.yaml",
         "infra/*.yaml",
-        "operators/*.yaml",
     ]) + [
         # keep
         "//services/homepage:configmap_sources",
