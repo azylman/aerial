@@ -211,13 +211,11 @@ func SetupMux(server *VanadisServer) http.Handler {
 	}
 	for p, h := range map[string]http.HandlerFunc{
 		"GET /health": server.handleHealth, "GET /healthz": server.handleHealth,
-		"GET /builds": server.handleListBuilds, "GET /runs": server.handleListBuilds,
-		"POST /builds": server.handleCreateBuild, "POST /runs": server.handleCreateBuild,
-		"/builds/": server.handleBuildByID, "/runs/": server.handleBuildByID,
-		"POST /chunks/steer": server.handleSteerChunk,
-		"/chunks/attach-pr":  server.handleAttachChunkPR,
-		"/chunks/":           server.handleChunkByID,
-		"/mcp":               mcpHandler, "/sse": mcpHandler,
+		"GET /builds":  server.handleListBuilds,
+		"POST /builds": server.handleCreateBuild,
+		"/builds/":     server.handleBuildByID,
+		"/chunks/":     server.handleChunkByID,
+		"/mcp":         mcpHandler, "/sse": mcpHandler,
 		"POST /debug/coverage/flush": coverageFlush, "GET /debug/coverage/flush": coverageFlush,
 	} {
 		mux.HandleFunc(p, h)
@@ -369,7 +367,7 @@ func (s *VanadisServer) handleBuildByID(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, "vanadis store not configured")
 		return
 	}
-	raw := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/runs/"), "/builds/")
+	raw := strings.TrimPrefix(r.URL.Path, "/builds/")
 	clean := strings.TrimSuffix(raw, "/")
 	if clean == "" {
 		writeErr(w, http.StatusBadRequest, "build id is required")
@@ -391,12 +389,6 @@ func (s *VanadisServer) handleBuildByID(w http.ResponseWriter, r *http.Request) 
 		default:
 			writeErr(w, http.StatusNotFound, "not found")
 		}
-	case 4:
-		if parts[1] == "chunks" && parts[3] == "steer" {
-			s.handleBuildChunkSteer(w, r, parts[0], parts[2])
-			return
-		}
-		writeErr(w, http.StatusNotFound, "not found")
 	default:
 		writeErr(w, http.StatusNotFound, "not found")
 	}

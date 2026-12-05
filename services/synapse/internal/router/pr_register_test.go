@@ -45,6 +45,7 @@ func TestHandlePRRegister(t *testing.T) {
 		sysTarget = "100000000000000009"
 	)
 	alpha := prRegisterGrant("prs", "agent-alpha")
+	knownBots := map[string]BotConfig{"aerial": {}, "agent-alpha": {}, "agent-beta": {}}
 	tests := []struct {
 		name        string
 		auth        *k8sauthtest.RoundTripper // non-nil enables k8s auth
@@ -102,15 +103,15 @@ func TestHandlePRRegister(t *testing.T) {
 			body: prRegisterBody(`,"agent":"aerial","bot_id":"agent-alpha"`), wantStatus: http.StatusForbidden,
 		},
 		{
-			name: "k8s mismatched bot_id with prs/all succeeds", auth: prRegisterCaller("eri-aerial", prRegisterGrant("prs/all", ""), prRegisterGrant("prs", "aerial")), token: "valid-token",
+			name: "k8s mismatched bot_id with prs/all succeeds", bots: knownBots, auth: prRegisterCaller("eri-aerial", prRegisterGrant("prs/all", ""), prRegisterGrant("prs", "aerial")), token: "valid-token",
 			body: prRegisterBody(`,"agent":"aerial","bot_id":"agent-alpha"`), callCode: 200, callBody: okBody, wantStatus: http.StatusOK, wantRespSub: `"agent":"aerial"`, wantCalls: 1,
 		},
 		{
-			name: "k8s caller forbidden for another agent", auth: prRegisterCaller("eri-agent-alpha", alpha), token: "valid-token", body: prRegisterBody(`,"agent":"agent-beta"`),
+			name: "k8s caller forbidden for another agent", bots: knownBots, auth: prRegisterCaller("eri-agent-alpha", alpha), token: "valid-token", body: prRegisterBody(`,"agent":"agent-beta"`),
 			wantStatus: http.StatusForbidden,
 		},
 		{
-			name: "k8s caller allowed for its own agent", auth: prRegisterCaller("eri-agent-alpha", alpha), token: "valid-token", body: prRegisterBody(`,"agent":"agent-alpha"`),
+			name: "k8s caller allowed for its own agent", bots: knownBots, auth: prRegisterCaller("eri-agent-alpha", alpha), token: "valid-token", body: prRegisterBody(`,"agent":"agent-alpha"`),
 			callCode: 200, callBody: okBody, wantStatus: http.StatusOK, wantRespSub: `"agent":"agent-alpha"`, wantCallSub: `"expected_owner":"agent-alpha"`, wantCalls: 1,
 		},
 		{
@@ -118,7 +119,7 @@ func TestHandlePRRegister(t *testing.T) {
 			callCode: 200, callBody: okBody, wantStatus: http.StatusOK, wantRespSub: `"agent":"agent-alpha"`, wantCalls: 1,
 		},
 		{
-			name: "k8s service caller with prs/all for the target succeeds", auth: prRegisterCaller("ci-runner", prRegisterGrant("prs/all", "agent-alpha")), token: "valid-token",
+			name: "k8s service caller with prs/all for the target succeeds", bots: knownBots, auth: prRegisterCaller("ci-runner", prRegisterGrant("prs/all", "agent-alpha")), token: "valid-token",
 			body: prRegisterBody(`,"agent":"agent-alpha"`), callCode: 200, callBody: okBody, wantStatus: http.StatusOK, wantRespSub: `"agent":"agent-alpha"`, wantCalls: 1,
 		},
 		{name: "k8s service caller without a target agent is a bad request", auth: prRegisterCaller("ci-runner"), token: "valid-token", body: prRegisterBody(""), wantStatus: http.StatusBadRequest},
@@ -159,18 +160,15 @@ func TestHandlePRRegister(t *testing.T) {
 func TestIsKnownBot(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name     string
-		nilCfg   bool
-		cfgBotID string
-		cfgBots  map[string]BotConfig
-		botID    string
-		want     bool
+		name    string
+		nilCfg  bool
+		cfgBots map[string]BotConfig
+		botID   string
+		want    bool
 	}{
 		{name: "nil cfgSrc returns false", nilCfg: true, botID: "aerial", want: false},
 		{name: "empty botID returns false", botID: "", want: false},
-		{name: "no bots configured returns true for any botID", botID: "anyone", want: true},
-		{name: "matching cfg.BotID returns true", cfgBotID: "aerial", botID: "aerial", want: true},
-		{name: "mismatched cfg.BotID returns false", cfgBotID: "aerial", botID: "agent-beta", want: false},
+		{name: "no bots configured returns false", botID: "anyone", want: false},
 		{name: "matching cfg.Bots returns true", cfgBots: map[string]BotConfig{"agent-beta": {}}, botID: "agent-beta", want: true},
 		{name: "case-insensitive matching cfg.Bots returns true", cfgBots: map[string]BotConfig{"agent-beta": {}}, botID: "AGENT-BETA", want: true},
 		{name: "unknown bot in cfg.Bots returns false", cfgBots: map[string]BotConfig{"agent-beta": {}}, botID: "other", want: false},
@@ -182,7 +180,7 @@ func TestIsKnownBot(t *testing.T) {
 			if tc.nilCfg {
 				srv = &RouterServer{}
 			} else {
-				srv = newTestRouter(Config{BotID: tc.cfgBotID, Bots: tc.cfgBots}, nil, nil)
+				srv = newTestRouter(Config{Bots: tc.cfgBots}, nil, nil)
 			}
 			got := srv.isKnownBot(tc.botID)
 			assert.Equal(t, tc.want, got, "isKnownBot(%q) = %v, want %v", tc.botID, got, tc.want)
@@ -323,7 +321,7 @@ func selfRegPayload(t *testing.T, action string, merged bool, branch, body, user
 // registrations without a stored target, and with one both sides keep it.
 func TestPullRequestSelfRegistration(t *testing.T) {
 	t.Parallel()
-	dependabotCfg := Config{DefaultOwner: true, GitHubOwner: "azylman", SystemChannelID: selfRegSystem}
+	dependabotCfg := Config{Bots: defaultOwnerBots, GitHubOwner: "azylman", SystemChannelID: selfRegSystem}
 	botsCfg := Config{GitHubOwner: "azylman", SystemChannelID: selfRegSystem, Bots: map[string]BotConfig{"aerial": {}, "agent-alpha": {}}}
 	tests := []struct {
 		name         string
@@ -357,7 +355,7 @@ func TestPullRequestSelfRegistration(t *testing.T) {
 		{name: "dependabot merge does not register", cfg: dependabotCfg, action: ghActionClosed, merged: true, branch: "dependabot/go/x", user: "dependabot[bot]"},
 		{name: "dependabot without default owner does not register", cfg: Config{SystemChannelID: selfRegSystem}, action: ghActionOpened, branch: "dependabot/go/x", user: "dependabot[bot]"},
 		{name: "dependabot branch by a human does not register", cfg: dependabotCfg, action: ghActionOpened, branch: "dependabot/go/x", user: "octocat"},
-		{name: "dependabot without a system channel does not register", cfg: Config{DefaultOwner: true}, action: ghActionOpened, branch: "dependabot/go/x", user: "dependabot[bot]"},
+		{name: "dependabot without a system channel does not register", cfg: Config{Bots: defaultOwnerBots}, action: ghActionOpened, branch: "dependabot/go/x", user: "dependabot[bot]"},
 		{
 			name: "bot metadata registers under the body target and owner", cfg: botsCfg, action: ghActionOpened, branch: "feat", body: aerialBody("Agent-Alpha", selfRegThread), user: "azylman",
 			want: prSelfRegistration{TargetID: selfRegThread, Title: "Fix it", Agent: "agent-alpha"}, wantOK: true,
@@ -380,7 +378,7 @@ func TestPullRequestSelfRegistration(t *testing.T) {
 		{name: "invalid body target does not register", cfg: botsCfg, action: ghActionOpened, branch: "feat", body: aerialBody("aerial", "not-a-target"), user: "azylman"},
 		{name: "target-only body needs a default owner", cfg: Config{GitHubOwner: "azylman"}, action: ghActionOpened, branch: "feat", body: `<!-- aerial-pr: {"target_id":"` + selfRegThread + `"} -->`, user: "azylman"},
 		{
-			name: "target-only body on a default owner registers without an owner", cfg: Config{DefaultOwner: true, GitHubOwner: "azylman"}, action: ghActionOpened, branch: "feat", body: `<!-- aerial-pr: {"target_id":"` + selfRegThread + `"} -->`, user: "azylman",
+			name: "target-only body on a default owner registers without an owner", cfg: Config{Bots: defaultOwnerBots, GitHubOwner: "azylman"}, action: ghActionOpened, branch: "feat", body: `<!-- aerial-pr: {"target_id":"` + selfRegThread + `"} -->`, user: "azylman",
 			want: prSelfRegistration{TargetID: selfRegThread, Title: "Fix it"}, wantOK: true,
 		},
 		{name: "plain PR does not register", cfg: dependabotCfg, action: ghActionOpened, branch: "feat", body: "Plain PR", user: "azylman"},

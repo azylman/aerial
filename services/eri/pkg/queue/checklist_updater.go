@@ -171,14 +171,6 @@ func WithChecklistSnapshot(snap *ChecklistSnapshot) ChecklistUpdaterOption {
 	}
 }
 
-// WithChecklistToolLatchDuration configures how long a completed tool label stays visible
-// before transitioning to the thinking indicator.
-func WithChecklistToolLatchDuration(d time.Duration) ChecklistUpdaterOption {
-	return func(u *ChecklistUpdater) {
-		u.toolLatchDuration = d
-	}
-}
-
 // NewChecklistUpdater constructs a per-turn checklist updater backed by eri's normalized card API.
 func NewChecklistUpdater(channelID string, onActivate func(), opts ...ChecklistUpdaterOption) *ChecklistUpdater {
 	u := &ChecklistUpdater{
@@ -821,16 +813,6 @@ func (u *ChecklistUpdater) IsActive() bool {
 	active := u.active
 	u.mu.Unlock()
 	return active
-}
-
-// CardKey returns the canonical card_key for this checklist.
-func (u *ChecklistUpdater) CardKey() string {
-	if u == nil {
-		return ""
-	}
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	return u.cardKey
 }
 
 // Snapshot returns a copy of the active checklist state for carrying across attempt retries/resumes.

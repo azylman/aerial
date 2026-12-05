@@ -70,7 +70,6 @@ type CardWithSteps struct {
 // Store defines the persistence contract for normalized Discord cards.
 type Store interface {
 	UpsertCard(ctx context.Context, cardKey string, req cardwire.UpsertCardRequest) (CardRecord, error)
-	UpsertStep(ctx context.Context, cardKey, stepKey string, req cardwire.UpsertCardStepRequest) (CardRecord, error)
 	PatchStep(ctx context.Context, cardKey, stepKey string, req cardwire.PatchCardStepRequest) (CardRecord, error)
 	RequestSink(ctx context.Context, cardKey string) (CardRecord, error)
 	RequestSinkIfSeq(ctx context.Context, cardKey string, expectedSeq int64) (CardRecord, bool, error)
@@ -320,52 +319,6 @@ func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req cardwire.
 			if txErr = upsertStepRow(ctx, tx, cardKey, step); txErr != nil {
 				return oops.In(errDomain).With("card_key", cardKey).Wrapf(txErr, "cards: upsert step %s/%s", cardKey, step.StepKey)
 			}
-		}
-		return nil
-	})
-	return rec, err
-}
-
-// UpsertStep inserts or updates one normalized step row without touching sibling steps.
-func (s *SQLStore) UpsertStep(ctx context.Context, cardKey, stepKey string, req cardwire.UpsertCardStepRequest) (CardRecord, error) {
-	cardKey = strings.TrimSpace(cardKey)
-	stepKey = strings.TrimSpace(stepKey)
-	if cardKey == "" || stepKey == "" {
-		return CardRecord{}, oops.In(errDomain).New("cards: card_key and step_key are required")
-	}
-	if err := req.Validate(); err != nil {
-		return CardRecord{}, err
-	}
-
-	var rec CardRecord
-	err := s.withTx(ctx, func(tx *sql.Tx) error {
-		var txErr error
-		rec, txErr = scanCardRow(tx.QueryRowContext(ctx, `SELECT `+cardColumns+` FROM discord_cards WHERE card_key = $1 FOR NO KEY UPDATE`, cardKey))
-		if errors.Is(txErr, sql.ErrNoRows) {
-			return ErrCardNotFound
-		}
-		if txErr != nil {
-			return oops.In(errDomain).With("card_key", cardKey).Wrapf(txErr, "cards: lookup card %s", cardKey)
-		}
-		if isStaleChecklistWrite(rec.OwnerSource, req.Source) {
-			return nil
-		}
-		step := cardwire.UpsertCardStep{
-			StepKey:     stepKey,
-			Position:    req.Position,
-			Stage:       req.Stage,
-			Badge:       req.Badge,
-			Tag:         req.Tag,
-			Label:       req.Label,
-			ProseLine:   req.ProseLine,
-			ToolLine:    req.ToolLine,
-			LinkLabel:   req.LinkLabel,
-			LinkURL:     req.LinkURL,
-			StartedAt:   req.StartedAt,
-			CompletedAt: req.CompletedAt,
-		}
-		if txErr = upsertStepRow(ctx, tx, cardKey, step); txErr != nil {
-			return oops.In(errDomain).With("card_key", cardKey).Wrapf(txErr, "cards: upsert step %s/%s", cardKey, stepKey)
 		}
 		return nil
 	})
