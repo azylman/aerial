@@ -33,9 +33,9 @@ release_bazel_slot() {
 }
 
 try_bazel_slot() {
-    local root="$1" i="$2"
+    local root="$1" i="$2" mode="${3:--n}"
     { exec 9>"$root/slot-$i.lock"; } 2>/dev/null || return 1
-    if flock -n 9; then
+    if flock ${mode:+$mode} 9; then
         printf '%s\n' "$REPO_ROOT" > "$root/slot-$i.last-ws" 2>/dev/null || true
         export BAZEL_SLOT_DIR="$root/slot-$i"; BAZEL_SLOT_FD_OPEN=1; trap release_bazel_slot EXIT; return 0
     fi
@@ -54,12 +54,13 @@ acquire_bazel_slot() {
     fi
     mkdir -p "$root" 2>/dev/null || return 0
     local max="${BAZEL_SLOTS_MAX:-2}" i last_ws
-    case "$max" in ''|*[!0-9]*) max=2 ;; esac
+    case "$max" in ''|0|*[!0-9]*) max=2 ;; esac
     for ((i = 0; i < max; i++)); do
         last_ws=""; [ -f "$root/slot-$i.last-ws" ] && IFS= read -r last_ws < "$root/slot-$i.last-ws" 2>/dev/null || true
         [ "$last_ws" = "$REPO_ROOT" ] && try_bazel_slot "$root" "$i" && return 0
     done
     for ((i = 0; i < max; i++)); do try_bazel_slot "$root" "$i" && return 0; done
+    try_bazel_slot "$root" "$(($$ % max))" "" || true
     return 0
 }
 
