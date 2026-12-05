@@ -606,7 +606,7 @@ func TestRestartRequired(t *testing.T) {
 		want bool
 	}{
 		{"identical", Config{}, false},
-		{"live fields change", Config{GeminiLiveModel: "live-2", DefaultDiscordChannel: "chan", MaxConcurrentCalls: 9}, false},
+		{"live fields change", Config{GeminiLiveModel: "live-2", DefaultDiscordChannel: "chan", MaxConcurrentCalls: 9, SMSReplyAllowlist: []string{"+15105550199"}, SMSReplyChannel: "prospera-sms"}, false},
 		{"port change", Config{Port: "9090"}, true},
 		{"restate port change", Config{RestatePort: "9081"}, true},
 		{"database change", Config{DatabaseURL: "postgres://db2/app"}, true},
@@ -620,6 +620,60 @@ func TestRestartRequired(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			require.Equal(t, tc.want, RestartRequired(&Config{}, &tc.next), "RestartRequired()")
+		})
+	}
+}
+
+func TestLoadConfigFile_SMSReplyConfig(t *testing.T) {
+	t.Parallel()
+
+	baseYAML := "port: \"8080\"\neri_url: \"http://eri:8080\"\ngoogle_mcp_url: \"http://google-mcp:8080\"\ncoven_url: \"http://coven:4008\"\ndefault_discord_channel: \"prospera\"\ncallback_window_minutes: 30\nmax_concurrent_calls: 2\n"
+	getenv := func(key string) string {
+		if key == "DATABASE_URL" {
+			return "postgres://user:pass@localhost:5432/testdb"
+		}
+		return ""
+	}
+
+	tests := []struct {
+		name            string
+		extraYAML       string
+		wantAllowlist   []string
+		wantChannel     string
+		wantErrContains string
+	}{
+		{
+			name:          "unset defaults to empty slice",
+			extraYAML:     "",
+			wantAllowlist: []string{},
+			wantChannel:   "",
+		},
+		{
+			name:          "normalizes deduplicates and trims channel",
+			extraYAML:     "sms_reply_channel: \" prospera-sms \"\nsms_reply_allowlist:\n  - \"(510) 555-0199\"\n  - \"\"\n  - \"+15105550199\"\n  - \"1-415-555-0100\"\n  - \"415.555.0100\"\n",
+			wantAllowlist: []string{"+15105550199", "+14155550100"},
+			wantChannel:   "prospera-sms",
+		},
+		{
+			name:            "rejects invalid e164 entry",
+			extraYAML:       "sms_reply_allowlist:\n  - \"not-a-phone\"\n",
+			wantErrContains: "sms_reply_allowlist",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "prospera.yaml")
+			require.NoError(t, os.WriteFile(path, []byte(baseYAML+tc.extraYAML), 0o600))
+			cfg, err := LoadConfigFile(path, getenv)
+			if tc.wantErrContains != "" {
+				require.ErrorContains(t, err, tc.wantErrContains)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantAllowlist, cfg.SMSReplyAllowlist)
+			assert.Equal(t, tc.wantChannel, cfg.SMSReplyChannel)
 		})
 	}
 }

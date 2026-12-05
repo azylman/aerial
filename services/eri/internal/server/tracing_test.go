@@ -17,7 +17,6 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/eri/pkg/queue"
 )
@@ -155,55 +154,6 @@ channels:
 			var got queue.ThreadEnqueueRequest
 			capture.decodeLast(t, &got)
 			assert.Equal(t, tc.want, got.Traceparent, "enqueued prompt traceparent")
-		})
-	}
-}
-
-// TestDispatch_ForwardsTraceparent serves /dispatch through tracing middleware,
-// proving inbound trace context rides on BrainDispatchRequest.
-func TestDispatch_ForwardsTraceparent(t *testing.T) {
-	setupTestConfig(t, `
-model: "gemini-2.5-flash"
-channels:
-  default:
-    mode: "threads"
-`)
-	shutdown, err := tracing.Setup(context.Background(), "eri", tracing.Config{})
-	require.NoError(t, err, "tracing.Setup")
-	t.Cleanup(func() { _ = shutdown(context.Background()) })
-
-	const inbound = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
-	tests := []struct {
-		name        string
-		body        string
-		traceparent string
-		want        string
-	}{
-		{
-			name: "with trace context", traceparent: inbound, want: inbound,
-			body: `{"source":"vanadis","prompt":"execute chunk","id":"disp-tp-1"}`,
-		},
-		{
-			name: "without trace context", want: "",
-			body: `{"source":"vanadis","prompt":"execute chunk","id":"disp-tp-2"}`,
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			capture := installRestateCapture(t, http.StatusOK, `{"status":"accepted"}`)
-			mux := http.NewServeMux()
-			mux.HandleFunc("/dispatch", handleDispatch(newTestStore(t)))
-
-			req := httptest.NewRequest(http.MethodPost, "/dispatch", strings.NewReader(tc.body))
-			if tc.traceparent != "" {
-				req.Header.Set("Traceparent", tc.traceparent)
-			}
-			rec := httptest.NewRecorder()
-			tracing.Middleware("eri", metricsMiddleware(mux)).ServeHTTP(rec, req)
-			require.Less(t, rec.Code, http.StatusBadRequest, "status (body: %s)", rec.Body.String())
-			var got eriwire.BrainDispatchRequest
-			capture.decodeLast(t, &got)
-			assert.Equal(t, tc.want, got.Traceparent, "enqueued dispatch traceparent")
 		})
 	}
 }

@@ -10,11 +10,6 @@ import (
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
 )
 
-// ReconcileReasonWidgetSync asks a Build object to reconcile and re-sync its
-// status widget, including the failed-build widget that normal
-// reconciliation skips.
-const ReconcileReasonWidgetSync = "widget_sync"
-
 // withBuildOwner scopes ctx to the build owner's agent so eri calls for the
 // build reach the owner's sessions rather than this runner's AGENT_NAME.
 func withBuildOwner(ctx context.Context, bld *model.VanadisBuild) context.Context {

@@ -96,12 +96,12 @@ func TestStore_MultiAgentIsolation_Messages(t *testing.T) {
 				Status:    StatusPending,
 				CreatedAt: time.Now().UTC(),
 			}), "storeAlpha.InsertMessage alpha-only")
-			existsAlpha, err := storeAlpha.MessageExists(ctx, tc.alphaOnlyID)
-			require.NoError(t, err, "storeAlpha.MessageExists alpha-only")
-			require.True(t, existsAlpha, "storeAlpha.MessageExists alpha-only")
-			existsBeta, err := storeBeta.MessageExists(ctx, tc.alphaOnlyID)
-			require.NoError(t, err, "storeBeta.MessageExists alpha-only")
-			require.False(t, existsBeta, "storeBeta.MessageExists alpha-only")
+			gotAlpha, err := storeAlpha.GetMessage(ctx, tc.alphaOnlyID)
+			require.NoError(t, err, "storeAlpha.GetMessage alpha-only")
+			require.NotNil(t, gotAlpha, "storeAlpha.GetMessage alpha-only")
+			gotBeta, err := storeBeta.GetMessage(ctx, tc.alphaOnlyID)
+			require.NoError(t, err, "storeBeta.GetMessage alpha-only")
+			require.Nil(t, gotBeta, "storeBeta.GetMessage alpha-only")
 
 			require.NoError(t, storeBeta.InsertMessage(ctx, Message{
 				ID:        tc.sharedMsgID,

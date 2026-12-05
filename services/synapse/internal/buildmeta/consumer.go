@@ -502,8 +502,8 @@ func (c *Consumer) ValidateMetadataExecution(ctx context.Context, repo string, r
 	return nil
 }
 
-// ResolveRunMetadata returns the run's current-attempt snapshot. A completed
-// run without structured records lacks required metadata.
+// ResolveRunMetadata returns the run's current-attempt snapshot. Only a
+// completed successful run without structured records lacks required metadata.
 func (c *Consumer) ResolveRunMetadata(ctx context.Context, repo string, r MetadataWorkflowRun) (prwire.BuildMetadata, MetadataSource, error) {
 	checks, err := c.listCommitCheckRuns(ctx, repo, r.HeadSHA)
 	if err != nil {
@@ -523,7 +523,7 @@ func (c *Consumer) ResolveRunMetadata(ctx context.Context, repo string, r Metada
 		}
 		return m, MetadataStructured, nil
 	}
-	if r.Status != statusCompleted {
+	if r.Status != statusCompleted || r.Conclusion != model.ConclusionSuccess {
 		return m, MetadataPending, nil
 	}
 	return m, MetadataPending, ErrBuildMetadataMissing

@@ -32,20 +32,6 @@ func VoiceSessionServiceName(name string) string {
 	return eriwire.VoiceSessionServiceName(name)
 }
 
-// SessionManagerServiceName returns the Restate service name for SessionManager.
-func SessionManagerServiceName(name string) string {
-	return eriwire.SessionManagerServiceName(name)
-}
-
-// CancelDispatchControlRequest defines the request to cancel dispatches from the unkeyed session manager.
-type CancelDispatchControlRequest struct {
-	SessionKey string `json:"session_key,omitempty"`
-	DispatchID string `json:"dispatch_id,omitempty"`
-	ChunkID    string `json:"chunk_id,omitempty"`
-	BuildID    string `json:"build_id,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-}
-
 // ThreadEnqueueRequest defines the payload for enqueuing a thread message or prompt.
 type ThreadEnqueueRequest struct {
 	Message      *db.Message `json:"message,omitempty"`

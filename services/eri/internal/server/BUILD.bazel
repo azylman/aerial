@@ -58,7 +58,6 @@ go_test(
         "funnel_test.go",
         "goleak_test.go",
         "handlers_cards_test.go",
-        "handlers_dispatch_idempotency_test.go",
         "handlers_proxy_test.go",
         "handlers_test.go",
         "handlers_voice_internal_test.go",
@@ -71,7 +70,6 @@ go_test(
     embed = [":server"],
     deps = [
         "//pkg/cardwire",
-        "//pkg/eriwire",
         "//pkg/httpkit",
         "//pkg/k8sauth",
         "//pkg/pgtest",
