@@ -37,6 +37,29 @@ func TestSanitizeSlotScope(t *testing.T) {
 	}
 }
 
+func TestBazelSlotScope(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		repo   string
+		labels string
+		want   string
+	}{
+		{name: "ci runner uses base scope", repo: "azylman/aerial", labels: "self-hosted,ci", want: "azylman-aerial"},
+		{name: "deploy runner appends deploy suffix", repo: "azylman/aerial", labels: "self-hosted,deploy", want: "azylman-aerial-deploy"},
+		{name: "deploy label with spaces", repo: "azylman/aerial", labels: "self-hosted, deploy", want: "azylman-aerial-deploy"},
+		{name: "empty repo defaults with deploy suffix", repo: "", labels: "self-hosted,deploy", want: "default-deploy"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, bazelSlotScope(tc.repo, tc.labels), "bazelSlotScope(%q, %q)", tc.repo, tc.labels)
+		})
+	}
+}
+
 func TestBuildRunnerEnv(t *testing.T) {
 	t.Parallel()
 
@@ -152,6 +175,43 @@ func TestAcquireBazelSlot(t *testing.T) {
 		require.Nil(t, slot3, "expected nil slot when all slots busy")
 		require.Contains(t, out3.String(), "All 2 Bazel slots busy", "expected busy fallback log")
 	})
+
+	t.Run("deploy and ci runners use isolated slot scopes", func(t *testing.T) {
+		t.Parallel()
+		tmp := t.TempDir()
+		slotsRoot := filepath.Join(tmp, "bazel-slots")
+		var deployOut, ciOut bytes.Buffer
+
+		deploySlot := acquireBazelSlot(config{
+			runnerLabels: "self-hosted,deploy",
+			targetRepo:   "azylman/aerial",
+			hostname:     "deploy-runner-1",
+			cacheRoot:    tmp,
+			slotsRoot:    slotsRoot,
+			slotCount:    1,
+			ubuntuHome:   filepath.Join(tmp, "deploy-home"),
+			stdout:       &deployOut,
+			stderr:       &deployOut,
+		})
+		require.NotNil(t, deploySlot, "expected deploy slot to be acquired, output: %s", deployOut.String())
+		defer deploySlot.lockFile.Close()
+		require.Equal(t, filepath.Join(slotsRoot, "azylman-aerial-deploy", "slot-0"), deploySlot.dir, "deploySlot.dir")
+
+		ciSlot := acquireBazelSlot(config{
+			runnerLabels: "self-hosted,ci",
+			targetRepo:   "azylman/aerial",
+			hostname:     "ci-runner-1",
+			cacheRoot:    tmp,
+			slotsRoot:    slotsRoot,
+			slotCount:    1,
+			ubuntuHome:   filepath.Join(tmp, "ci-home"),
+			stdout:       &ciOut,
+			stderr:       &ciOut,
+		})
+		require.NotNil(t, ciSlot, "expected ci slot to be acquired without colliding, output: %s", ciOut.String())
+		defer ciSlot.lockFile.Close()
+		require.Equal(t, filepath.Join(slotsRoot, "azylman-aerial", "slot-0"), ciSlot.dir, "ciSlot.dir")
+	})
 }
 
 func TestSlotLockCloexecNoLeakToChild(t *testing.T) {
@@ -204,10 +264,10 @@ func TestSlotLockCloexecNoLeakToChild(t *testing.T) {
 }
 
 func TestReleaseBazelSlot(t *testing.T) {
-	t.Parallel()
+	// Not parallel: concurrent exec.Command forks in other tests can briefly
+	// hold O_CLOEXEC FDs between fork() and execve(), racing with the flock probe.
 
 	t.Run("invokes bazel shutdown only when server.pid.txt exists and releases flock", func(t *testing.T) {
-		t.Parallel()
 		tmp := t.TempDir()
 		slotsRoot := filepath.Join(tmp, "bazel-slots")
 		marker := filepath.Join(tmp, "shutdown-args.txt")
@@ -255,7 +315,6 @@ func TestReleaseBazelSlot(t *testing.T) {
 	})
 
 	t.Run("skips bazel shutdown when server.pid.txt is absent", func(t *testing.T) {
-		t.Parallel()
 		tmp := t.TempDir()
 		slotsRoot := filepath.Join(tmp, "bazel-slots")
 		marker := filepath.Join(tmp, "shutdown-args.txt")
