@@ -86,7 +86,7 @@ func TestNewEriRestateServer(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	assert.Equal(t, http.StatusOK, rec.Code)
-	for _, svc := range []string{`"ThreadSession"`, `"DispatchSession"`, `"VoiceSession"`, `"TurnRunner"`, `"LLM"`} {
+	for _, svc := range []string{`"ThreadSession"`, `"DispatchSession"`, `"VoiceSession"`, `"TurnRunner"`, `"LLM"`, `"ApprovalObject"`, `"ApprovalExecutor"`} {
 		assert.Contains(t, rec.Body.String(), svc)
 	}
 }
@@ -127,6 +127,12 @@ func TestEriRestateDefinitions(t *testing.T) {
 			"VoiceSession" + suffix + " VIRTUAL_OBJECT": {"Ask": "EXCLUSIVE"},
 			"TurnRunner" + suffix + " SERVICE":          {"RunBurst": "-", "RunDispatch": "-"},
 			"LLM" + suffix + " SERVICE":                 {"Complete": "-"},
+			"ApprovalObject" + suffix + " VIRTUAL_OBJECT": {
+				"Stage": "EXCLUSIVE", "OnCardPosted": "EXCLUSIVE", "Choose": "EXCLUSIVE",
+				"Cancel": "EXCLUSIVE", "Expire": "EXCLUSIVE", "OnExecutionOutcome": "EXCLUSIVE",
+				"Get": "SHARED",
+			},
+			"ApprovalExecutor" + suffix + " SERVICE": {"Execute": "-", "SyncCard": "-"},
 		}
 	}
 
@@ -202,11 +208,13 @@ func TestDiscoveryManifestTimeoutsAndH2C(t *testing.T) {
 	wantHourMs := time.Hour.Milliseconds()
 
 	wantTimeouts := map[string]timeouts{
-		"ThreadSession":   {inactivity: wantHourMs, abort: wantHourMs},
-		"DispatchSession": {inactivity: wantHourMs, abort: wantHourMs},
-		"VoiceSession":    {inactivity: wantHourMs, abort: wantHourMs},
-		"TurnRunner":      {inactivity: wantTurnHoldMs, abort: wantTurnHoldMs},
-		"LLM":             {inactivity: wantHourMs, abort: wantHourMs},
+		"ThreadSession":    {inactivity: wantHourMs, abort: wantHourMs},
+		"DispatchSession":  {inactivity: wantHourMs, abort: wantHourMs},
+		"VoiceSession":     {inactivity: wantHourMs, abort: wantHourMs},
+		"TurnRunner":       {inactivity: wantTurnHoldMs, abort: wantTurnHoldMs},
+		"LLM":              {inactivity: wantHourMs, abort: wantHourMs},
+		"ApprovalObject":   {inactivity: wantHourMs, abort: wantHourMs},
+		"ApprovalExecutor": {inactivity: wantHourMs, abort: wantHourMs},
 	}
 	assert.Equal(t, wantTimeouts, got)
 }
