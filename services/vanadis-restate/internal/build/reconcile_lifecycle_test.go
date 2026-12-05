@@ -125,7 +125,7 @@ func TestBuildObject_LifecycleTransitionsAndFailures(t *testing.T) {
 			return nil
 		},
 	}
-	execFlaky := executor.NewExecutor(t.TempDir(), flakyEri, pubsub.NewMemoryBus(), "token", "example-owner", nil)
+	execFlaky := executor.NewExecutor(t.TempDir(), flakyEri, pubsubtest.NewMemoryBus(), "token", "example-owner", nil)
 	spyStore := &fakeStore{}
 	boRetry := NewBuildObject("", nil).WithAuthority(spyStore, execFlaky)
 
@@ -213,7 +213,7 @@ func TestBuildObject_QuietWidgetSync(t *testing.T) {
 			}
 			chunks := []model.VanadisChunk{{ID: "c1", BuildID: "b-quiet", Mode: "pr", Repo: "azylman/aerial", PRNumber: 42, Status: "pr_opened"}}
 			st := &fakeStore{builds: []model.VanadisBuild{bld}, chunks: chunks}
-			exec := executor.NewExecutor(t.TempDir(), eri, pubsub.NewMemoryBus(), "token", "example-owner", nil)
+			exec := executor.NewExecutor(t.TempDir(), eri, pubsubtest.NewMemoryBus(), "token", "example-owner", nil)
 			bo := NewBuildObject("", nil).WithAuthority(st, exec)
 
 			synced := bo.syncWidgetIfNeeded(context.Background(), bld, chunks, false)
@@ -295,7 +295,7 @@ func TestDeploymentMutationPersistence(t *testing.T) {
 			chunk := model.VanadisChunk{ID: "c1", Mode: tc.mode, Repo: repo, Status: tc.chunkStatus, PRNumber: tc.prNumber, RolloutState: &prwire.PRRolloutState{ExpectedJobs: []string{"existing"}}}
 			st, pool := seededStore(t, []model.VanadisBuild{{ID: "b1", Status: tc.buildStatus}}, lifecycleChunks("b1", chunk, model.VanadisChunk{ID: "sibling", Mode: "pr", Status: "completed"}))
 			mustExec(t, pool, tc.sabotageSQL)
-			bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor("", &mockEriClient{}, pubsub.NewMemoryBus(), "token", "example-owner", nil))
+			bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor("", &mockEriClient{}, pubsubtest.NewMemoryBus(), "token", "example-owner", nil))
 			evidence := &prwire.PRRolloutState{ExpectedJobs: []string{"service"}}
 			if tc.nilEvidence {
 				evidence = nil
@@ -982,7 +982,7 @@ func TestEvaluateBuildTerminalStatus_SuppressCompletionWake(t *testing.T) {
 
 	t.Run("completion skips wake prompt but publishes event and syncs widget", func(t *testing.T) {
 		t.Parallel()
-		bus := &mockBusExecutor{Bus: pubsub.NewMemoryBus()}
+		bus := &mockBusExecutor{Bus: pubsubtest.NewMemoryBus()}
 		var prompts []string
 		var widgetSyncs int
 		eri := &mockEriClient{
@@ -1021,7 +1021,7 @@ func TestEvaluateBuildTerminalStatus_SuppressCompletionWake(t *testing.T) {
 
 	t.Run("failure still emits wake prompt when SuppressCompletionWake is true", func(t *testing.T) {
 		t.Parallel()
-		bus := &mockBusExecutor{Bus: pubsub.NewMemoryBus()}
+		bus := &mockBusExecutor{Bus: pubsubtest.NewMemoryBus()}
 		var prompts []string
 		eri := &mockEriClient{
 			promptFn: func(_ context.Context, _ string, prompt string) error {

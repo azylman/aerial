@@ -370,7 +370,7 @@ func TestConsumerStatsQuerier(t *testing.T) {
 	assert.Nil(t, nilSrv.consumerStatsQuerier(), "expected nil for nil server")
 	srv := NewRouterServer(fixedConfig(Config{}), nil)
 	assert.Nil(t, srv.consumerStatsQuerier(), "expected nil when no stats or bus configured")
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	srv.SetEventBus(memBus)
 	assert.NotNil(t, srv.consumerStatsQuerier(), "expected bus stats querier when bus implements consumerStatsQuerier")
 	mockQ := &pubsubtest.ConsumerStats{}
@@ -393,7 +393,7 @@ func TestRunServerLifecycle(t *testing.T) {
 	origNewBus := newBusFn
 	t.Cleanup(func() { newBusFn = origNewBus })
 	newBusFn = func(context.Context, string) (pubsub.Bus, error) {
-		return pubsub.NewMemoryBus(), nil
+		return pubsubtest.NewMemoryBus(), nil
 	}
 	tests := []runServerLifecycleCase{
 		{

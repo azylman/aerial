@@ -33,8 +33,6 @@ func TestMessage(t *testing.T) {
 		wantTermed     bool
 		wantNak        time.Duration
 		wantNakOK      bool
-		wantSnooze     time.Duration
-		wantSnoozeOK   bool
 		wantInProgress int
 	}{
 		{name: "no calls", msg: &pubsubtest.Message{}},
@@ -43,11 +41,11 @@ func TestMessage(t *testing.T) {
 			name: "progress then last nak wins", msg: &pubsubtest.Message{}, ops: []settle{{op: "in_progress"}, {op: "nak", delay: time.Second}, {op: "in_progress"}, {op: "nak", delay: 5 * time.Second}},
 			wantCalls: []string{"in_progress", "nak 1s", "in_progress", "nak 5s"}, wantErrs: []string{"", "", "", ""}, wantNak: 5 * time.Second, wantNakOK: true, wantInProgress: 2,
 		},
-		{name: "term and snooze", msg: &pubsubtest.Message{}, ops: []settle{{op: "snooze", delay: time.Minute}, {op: "term"}}, wantCalls: []string{"snooze 1m0s", "term"}, wantErrs: []string{"", ""}, wantTermed: true, wantSnooze: time.Minute, wantSnoozeOK: true},
+		{name: "term", msg: &pubsubtest.Message{}, ops: []settle{{op: "term"}}, wantCalls: []string{"term"}, wantErrs: []string{""}, wantTermed: true},
 		{
-			name: "errors returned after recording", msg: &pubsubtest.Message{AckErr: errBoom, NakErr: errBoom, TermErr: errBoom, SnoozeErr: errBoom, InProgressErr: errBoom},
-			ops: []settle{{op: "ack"}, {op: "nak"}, {op: "term"}, {op: "snooze"}, {op: "in_progress"}}, wantCalls: []string{"ack", "nak 0s", "term", "snooze 0s", "in_progress"},
-			wantErrs: []string{"boom", "boom", "boom", "boom", "boom"}, wantAcked: true, wantTermed: true, wantNakOK: true, wantSnoozeOK: true, wantInProgress: 1,
+			name: "errors returned after recording", msg: &pubsubtest.Message{AckErr: errBoom, NakErr: errBoom, TermErr: errBoom, InProgressErr: errBoom},
+			ops: []settle{{op: "ack"}, {op: "nak"}, {op: "term"}, {op: "in_progress"}}, wantCalls: []string{"ack", "nak 0s", "term", "in_progress"},
+			wantErrs: []string{"boom", "boom", "boom", "boom"}, wantAcked: true, wantTermed: true, wantNakOK: true, wantInProgress: 1,
 		},
 	}
 	for _, tc := range tests {
@@ -60,10 +58,9 @@ func TestMessage(t *testing.T) {
 			assert.Equal(t, tc.wantErrs, errs, "errors")
 			assert.Equal(t, tc.wantCalls, tc.msg.Calls(), "Calls()")
 			nak, nakOK := tc.msg.NakDelay()
-			snooze, snoozeOK := tc.msg.SnoozeDelay()
-			got := []any{tc.msg.Acked(), tc.msg.Termed(), nak, nakOK, snooze, snoozeOK, tc.msg.InProgressCount()}
-			want := []any{tc.wantAcked, tc.wantTermed, tc.wantNak, tc.wantNakOK, tc.wantSnooze, tc.wantSnoozeOK, tc.wantInProgress}
-			assert.Equal(t, want, got, "accessors (acked, termed, nak, nakOK, snooze, snoozeOK, inProgress)")
+			got := []any{tc.msg.Acked(), tc.msg.Termed(), nak, nakOK, tc.msg.InProgressCount()}
+			want := []any{tc.wantAcked, tc.wantTermed, tc.wantNak, tc.wantNakOK, tc.wantInProgress}
+			assert.Equal(t, want, got, "accessors (acked, termed, nak, nakOK, inProgress)")
 		})
 	}
 }
@@ -76,8 +73,6 @@ func applySettle(m *pubsubtest.Message, s settle) error {
 		return m.NakWithDelay(s.delay)
 	case "term":
 		return m.Term()
-	case "snooze":
-		return m.Snooze(s.delay)
 	default:
 		return m.InProgress()
 	}
@@ -115,7 +110,7 @@ func TestFaultBus(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			mem := pubsub.NewMemoryBus()
+			mem := pubsubtest.NewMemoryBus()
 			t.Cleanup(func() { _ = mem.Close() })
 			bus := tc.bus
 			bus.Bus = mem
@@ -141,7 +136,7 @@ func TestFaultBus(t *testing.T) {
 func TestFaultBusNilHandled(t *testing.T) {
 	t.Parallel()
 	got := make(chan string, 1)
-	bus := &pubsubtest.FaultBus{Bus: pubsub.NewMemoryBus()}
+	bus := &pubsubtest.FaultBus{Bus: pubsubtest.NewMemoryBus()}
 	t.Cleanup(func() { _ = bus.Close() })
 	_, err := bus.Subscribe(context.Background(), "aerial.events.c", "dur", func(_ context.Context, m pubsub.Message) error {
 		got <- string(m.Data())

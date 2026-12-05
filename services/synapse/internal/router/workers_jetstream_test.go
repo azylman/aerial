@@ -21,7 +21,7 @@ import (
 
 func initTestJobBus(ctx context.Context, t *testing.T, busErr error, busReceived chan struct{}) pubsub.Bus {
 	t.Helper()
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	if busErr != nil {
 		_ = memBus.Close()
 		return memBus
@@ -323,7 +323,7 @@ func TestStartJobConsumersAndPublishWiring(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	defer memBus.Close()
 	bus := &handledBus{Bus: memBus, handled: make(chan string, 16)}
 
@@ -508,7 +508,7 @@ func TestInitSynapseJetStream(t *testing.T) {
 				if tc.busErr != nil {
 					return nil, tc.busErr
 				}
-				return &pubsubtest.FaultBus{Bus: pubsub.NewMemoryBus(), EnsureErr: tc.ensureErr, ConsumeErr: tc.consumeErr, CloseErr: tc.closeErr}, nil
+				return &pubsubtest.FaultBus{Bus: pubsubtest.NewMemoryBus(), EnsureErr: tc.ensureErr, ConsumeErr: tc.consumeErr, CloseErr: tc.closeErr}, nil
 			}
 			srv := &RouterServer{}
 			stop, err := initSynapseJetStream(context.Background(), srv, tc.natsURL)

@@ -54,7 +54,7 @@ func TestCoven_InitJetStreamFaults(t *testing.T) {
 	}
 	assert.Nil(t, initCovenJetStreamWithFactory(ctx, nil, "nats://mock", errFactory), "expected nil bus when factory returns error")
 
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	defer memBus.Close()
 
 	// Ensure stream failure logs warning but returns bus
@@ -87,7 +87,7 @@ func TestCoven_RetrySubscribeCovenTurns(t *testing.T) {
 	restore := setSubscribeRetryIntervalForTest(5 * time.Millisecond)
 	defer restore()
 
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	defer memBus.Close()
 
 	consumers := &covenConsumers{}
@@ -218,7 +218,7 @@ func TestCoven_TranscriptsIndexedToCoalescedExtractIntegration(t *testing.T) {
 	defer srv.Close()
 	worker := NewWorker(WorkerConfig{RestateIngressURL: srv.URL, HTTPClient: srv.Client()})
 
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	defer memBus.Close()
 
 	require.NoError(t, pubsub.EnsureCoreStreams(ctx, memBus), "EnsureCoreStreams")
@@ -252,7 +252,7 @@ func TestCoven_SubscriptionFaults(t *testing.T) {
 	ctx := t.Context()
 
 	worker := NewWorker(WorkerConfig{})
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	defer memBus.Close()
 
 	// Nil bus or nil worker returns nil safely

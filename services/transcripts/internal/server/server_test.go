@@ -25,6 +25,7 @@ import (
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/pkg/transcriptwire"
 	"github.com/azylman/aerial/services/transcripts/internal/config"
 	"github.com/azylman/aerial/services/transcripts/internal/store"
@@ -429,7 +430,7 @@ func TestServerAuth_RBAC(t *testing.T) {
 func TestNewBusIngester(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t, "aerial")
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	defer bus.Close()
 
 	withBus := NewBusIngester(st, bus)
@@ -482,13 +483,13 @@ func stubNewBus(t *testing.T, kind busKind) {
 		case busDialErr:
 			return nil, errDialTest
 		case busEnsureFail:
-			return ensureFailBus{Bus: pubsub.NewMemoryBus()}, nil
+			return ensureFailBus{Bus: pubsubtest.NewMemoryBus()}, nil
 		case busConsumeFail:
-			return consumeFailBus{Bus: pubsub.NewMemoryBus()}, nil
+			return consumeFailBus{Bus: pubsubtest.NewMemoryBus()}, nil
 		case busCloseFail:
-			return closeFailBus{Bus: pubsub.NewMemoryBus()}, nil
+			return closeFailBus{Bus: pubsubtest.NewMemoryBus()}, nil
 		default:
-			return pubsub.NewMemoryBus(), nil
+			return pubsubtest.NewMemoryBus(), nil
 		}
 	}
 	t.Cleanup(func() { newBusFn = old })
@@ -595,7 +596,7 @@ func TestNewBusFnDials(t *testing.T) {
 func TestInitJetStreamDeliversBatch(t *testing.T) {
 	st := newTestStore(t, "aerial")
 	ingester := NewIngester(st, nil)
-	wrapped := &signalBus{Bus: pubsub.NewMemoryBus(), handled: make(chan struct{})}
+	wrapped := &signalBus{Bus: pubsubtest.NewMemoryBus(), handled: make(chan struct{})}
 	bus := initTranscriptsJetStreamWithFactory(context.Background(), ingester, "nats://nats:4222", func(context.Context, string) (pubsub.Bus, error) {
 		return wrapped, nil
 	})

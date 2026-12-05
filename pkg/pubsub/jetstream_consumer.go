@@ -3,11 +3,8 @@ package pubsub
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -16,7 +13,6 @@ import (
 	"github.com/samber/oops"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/tracing"
 )
@@ -57,10 +53,10 @@ func (*JetStreamBus) dispatchCore(subCtx context.Context, m *nats.Msg, handler H
 	if h := msg.Header(); len(h) > 0 {
 		ctx = otel.GetTextMapPropagator().Extract(ctx, propagation.HeaderCarrier(http.Header(h)))
 	}
-	ctx, span := tracing.Tracer().Start(ctx, SpanSubject(msg.Subject())+" process", processSpanOptions(msg.Subject(), "", 1, msg.Header().Get(HeaderMsgID))...)
+	ctx, span := tracing.Tracer().Start(ctx, SpanSubject(msg.Subject())+" process", ProcessSpanOptions(msg.Subject(), "", 1, msg.Header().Get(HeaderMsgID))...)
 	var err error
 	defer func() {
-		failSpan(span, err)
+		FailSpan(span, err)
 		span.End()
 	}()
 	err = handler(ctx, msg)
@@ -84,7 +80,6 @@ func (*coreMessage) NumDelivered() uint64             { return 1 }
 func (*coreMessage) Ack() error                       { return nil }
 func (*coreMessage) NakWithDelay(time.Duration) error { return nil }
 func (*coreMessage) Term() error                      { return nil }
-func (*coreMessage) Snooze(time.Duration) error       { return nil }
 func (*coreMessage) InProgress() error                { return nil }
 
 // ConsumeQueue establishes a competing-consumer work queue subscription bound
@@ -176,38 +171,31 @@ func isConsumerExists(err error) bool {
 			apiErr.ErrorCode == jetstream.JSErrCodeConsumerExists)
 }
 
-// readConsumer returns the info of durable on stream whatever its type, plus
-// a handle to it when it is a pull consumer.
+// readConsumer returns the info of the pull consumer durable on stream plus a
+// handle to it.
 func readConsumer(ctx context.Context, stream jetstream.Stream, durable string) (*jetstream.ConsumerInfo, jetstream.Consumer, error) {
 	cons, err := stream.Consumer(ctx, durable)
-	if err == nil {
-		return cons.CachedInfo(), cons, nil
-	}
-	if !errors.Is(err, jetstream.ErrNotPullConsumer) {
-		return nil, nil, err
-	}
-	push, err := stream.PushConsumer(ctx, durable)
 	if err != nil {
 		return nil, nil, err
 	}
-	return push.CachedInfo(), nil, nil
+	return cons.CachedInfo(), cons, nil
 }
 
 // ensureDurableConsumer makes sure a durable pull consumer filtering subject
-// exists and returns its stream and a handle to it. Compatible consumers are
-// left untouched. Incompatible ones (push consumers from earlier releases, or
-// a different filter) are deleted and recreated as pull consumers starting
-// right after their ack floor: pull and push consumers cannot be updated into
-// each other in place. Nothing at or below the floor is redelivered and no
-// unacked message is skipped. On WorkQueue streams acked messages are already
-// gone; on limits streams messages acked out of order above the floor may be
-// redelivered, so delivery stays at-least-once and handlers must be idempotent.
+// exists and returns its stream and a handle to it. A compatible consumer is
+// left untouched. One with a different filter is deleted and recreated
+// starting right after its ack floor: a consumer's filter cannot be changed in
+// place. Nothing at or below the floor is redelivered and no unacked message is
+// skipped. On WorkQueue streams acked messages are already gone; on limits
+// streams messages acked out of order above the floor may be redelivered, so
+// delivery stays at-least-once and handlers must be idempotent. A durable held
+// by a push consumer fails with the server's not-a-pull-consumer error.
 //
-// This startup migration is the only place the bus ever deletes a push
+// This startup filter change is the only place the bus ever deletes a
 // consumer; subscription recovery never does (see jsSubscription.recover).
 //
-// Concurrent migrations are tolerated but not serialized: JetStream has no
-// conditional delete, so two pods that both read the legacy consumer may each
+// Concurrent recreations are tolerated but not serialized: JetStream has no
+// conditional delete, so two pods that both read the old consumer may each
 // delete and recreate it. On a lost creation race the winner is re-read and
 // bound only if compatible; the cost is redelivery of messages acked in that
 // window, which the at-least-once contract above already requires handlers to
@@ -229,8 +217,8 @@ func (b *JetStreamBus) ensureDurableConsumer(ctx context.Context, subject, durab
 		return stream, cons, nil
 	case err == nil:
 		resumeAt(&desired, stream, info.AckFloor.Stream+1)
-		log.Printf("[pubsub] migrating consumer %s/%s (filter %q, deliver subject %q) to pull, resuming at stream seq %d",
-			name, durable, info.Config.FilterSubject, info.Config.DeliverSubject, desired.OptStartSeq)
+		log.Printf("[pubsub] recreating consumer %s/%s (filter %q) for filter %q, resuming at stream seq %d",
+			name, durable, info.Config.FilterSubject, subject, desired.OptStartSeq)
 		if deleteErr := stream.DeleteConsumer(ctx, durable); deleteErr != nil && !errors.Is(deleteErr, jetstream.ErrConsumerNotFound) {
 			return nil, nil, oops.In(errDomain).With("stream", name).With("durable", durable).Wrapf(deleteErr, "delete incompatible consumer %s/%s", name, durable)
 		}
@@ -381,8 +369,6 @@ func (s *jsSubscription) currentIter() jetstream.MessagesContext {
 // subscriber's context; deliveries keep its values but not its cancellation.
 func (s *jsSubscription) run(ctx context.Context) {
 	defer close(s.done)
-	// A stopped subscription no longer counts against Healthy().
-	defer s.bus.blocked.set(s.durable, false)
 	for {
 		iter := s.currentIter()
 		msg, err := iter.Next()
@@ -411,9 +397,9 @@ const recoveryBackoffCap = 30 * time.Second
 //   - a pull consumer with our filter: open a new iterator;
 //   - not found twice in a row (one backoff step apart): recreate it as a pull
 //     consumer at the resume cursor, never DeliverAll;
-//   - a push consumer or a different filter (an old or reverted pod owns it):
-//     never delete it; keep backing off and report Healthy() errors until this
-//     subscription consumes again, so a revert converges instead of fighting.
+//   - a different filter (an old or reverted pod owns it): never delete it;
+//     keep backing off until this subscription consumes again, so a revert
+//     converges instead of fighting.
 //
 // It returns false when the subscription was stopped.
 func (s *jsSubscription) recover(subCtx context.Context, cause error) bool {
@@ -426,14 +412,12 @@ func (s *jsSubscription) recover(subCtx context.Context, cause error) bool {
 		switch {
 		case err == nil && durableCompatible(info.Config, s.subject):
 			if s.restart(cons) {
-				s.bus.blocked.set(s.durable, false)
 				log.Printf("[pubsub] consumer %s/%s consuming again", name, s.durable)
 				return true
 			}
 		case err == nil:
-			s.bus.blocked.set(s.durable, true)
-			log.Printf("[pubsub] ERROR: consumer %s/%s is held by an incompatible consumer (filter %q, deliver subject %q); not deleting it, retrying",
-				name, s.durable, info.Config.FilterSubject, info.Config.DeliverSubject)
+			log.Printf("[pubsub] ERROR: consumer %s/%s is held by a consumer with filter %q; not deleting it, retrying",
+				name, s.durable, info.Config.FilterSubject)
 			missing = false
 		case errors.Is(err, jetstream.ErrConsumerNotFound) && missing:
 			s.recreate(ctx, name)
@@ -505,19 +489,17 @@ func (b *JetStreamBus) dispatch(subCtx context.Context, m jetstream.Msg, group s
 
 	meta, err := m.Metadata()
 	wrapped := &jsMessage{
-		raw:  m,
-		bus:  b,
-		done: subCtx.Done(),
+		raw: m,
+		bus: b,
 	}
 	if err == nil {
 		wrapped.meta = meta
 	}
 
-	ctx, span := tracing.Tracer().Start(ctx, SpanSubject(m.Subject())+" process", processSpanOptions(m.Subject(), group, wrapped.NumDelivered(), m.Headers().Get(HeaderMsgID))...)
-	wrapped.spanCtx = span.SpanContext()
+	ctx, span := tracing.Tracer().Start(ctx, SpanSubject(m.Subject())+" process", ProcessSpanOptions(m.Subject(), group, wrapped.NumDelivered(), m.Headers().Get(HeaderMsgID))...)
 	var handlerErr error
 	defer func() {
-		failSpan(span, handlerErr)
+		FailSpan(span, handlerErr)
 		span.End()
 	}()
 
@@ -570,8 +552,6 @@ func (b *JetStreamBus) dispatch(subCtx context.Context, m jetstream.Msg, group s
 type jsMessage struct {
 	raw     jetstream.Msg
 	bus     Bus
-	done    <-chan struct{}
-	spanCtx trace.SpanContext // process span; Snooze republishes as its child
 	mu      sync.Mutex
 	settled bool
 	naked   bool
@@ -674,105 +654,6 @@ func (m *jsMessage) Term() error {
 	m.mu.Unlock()
 
 	err := m.raw.Term()
-	if isMessageNotFoundError(err) {
-		return nil
-	}
-	return err
-}
-
-// waitSnoozeDelay synchronously holds the message delivery for delay, heartbeating via
-// InProgress on each hbInterval tick so JetStream AckWait does not expire. Synchronous
-// waiting ensures the original message is acknowledged only after publishContinuation
-// succeeds, maintaining at-least-once delivery without premature acknowledgment.
-// The wait aborts immediately when m.done receives, returning context.Canceled so the
-// caller leaves the delivery unacknowledged for clean redelivery on shutdown.
-func (m *jsMessage) waitSnoozeDelay(delay time.Duration) error {
-	if delay <= 0 {
-		return nil
-	}
-	hbInterval := 10 * time.Second
-	if jsb, ok := m.bus.(*JetStreamBus); ok && jsb != nil && jsb.heartbeatInterval > 0 {
-		hbInterval = jsb.heartbeatInterval
-	}
-	if hbInterval > durableAckWait/2 {
-		hbInterval = durableAckWait / 2
-	}
-
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-
-	ticker := time.NewTicker(hbInterval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-m.done:
-			return context.Canceled
-		case <-timer.C:
-			return nil
-		case <-ticker.C:
-			if inProgErr := m.InProgress(); inProgErr != nil {
-				log.Printf("[pubsub] warning: snooze heartbeat failed: %v", inProgErr)
-			}
-		}
-	}
-}
-
-func (m *jsMessage) Snooze(delay time.Duration) error {
-	m.mu.Lock()
-	if m.settled {
-		m.mu.Unlock()
-		return nil
-	}
-	m.mu.Unlock()
-
-	seq := 0
-	if seqStr := m.Header().Get(HeaderSnoozeSeq); seqStr != "" {
-		if s, err := strconv.Atoi(seqStr); err == nil {
-			seq = s
-		}
-	}
-	nextSeq := seq + 1
-
-	msgID := m.Header().Get(HeaderMsgID)
-	if idx := strings.Index(msgID, ":snooze:"); idx != -1 {
-		msgID = msgID[:idx]
-	}
-	if msgID == "" {
-		msgID = fmt.Sprintf("msg-%d", time.Now().UnixNano())
-	}
-	rotatedMsgID := fmt.Sprintf("%s:snooze:%d", msgID, nextSeq)
-
-	newHeader := nats.Header{}
-	for k, vv := range m.Header() {
-		for _, v := range vv {
-			newHeader.Add(k, v)
-		}
-	}
-	newHeader.Set(HeaderMsgID, rotatedMsgID)
-	newHeader.Set(HeaderSnoozeSeq, strconv.Itoa(nextSeq))
-
-	publishContinuation := func() error {
-		ctx := trace.ContextWithSpanContext(context.Background(), m.spanCtx)
-		if hp, ok := m.bus.(HeaderPublisher); ok {
-			return hp.PublishWithHeader(ctx, m.Subject(), rotatedMsgID, m.Data(), newHeader)
-		}
-		return m.bus.Publish(ctx, m.Subject(), rotatedMsgID, m.Data())
-	}
-
-	if err := m.waitSnoozeDelay(delay); err != nil {
-		return oops.In(errDomain).Wrapf(err, "snooze delay")
-	}
-
-	if err := publishContinuation(); err != nil {
-		return oops.In(errDomain).Wrapf(err, "snooze publish continuation")
-	}
-
-	m.mu.Lock()
-	m.settled = true
-	m.mu.Unlock()
-
-	err := m.raw.Ack()
 	if isMessageNotFoundError(err) {
 		return nil
 	}
