@@ -613,3 +613,57 @@ func TestRender_OverflowFolding(t *testing.T) {
 		})
 	}
 }
+
+func TestRender_CompletedFoldOrderedToTop(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(1795082400, 0).UTC()
+	interleaved := make([]Step, 0, 56)
+	interleaved = append(interleaved, makeTestSteps(StageDone, 3, "EarlyDone")...)
+	interleaved = append(interleaved, makeTestSteps(StageInProgress, 10, "Active")...)
+	interleaved = append(interleaved, makeTestSteps(StageDone, 25, "LateDone")...)
+	interleaved = append(interleaved, makeTestSteps(StagePending, 18, "Pend")...)
+
+	allDoneFolded := make([]Step, 0, 56)
+	allDoneFolded = append(allDoneFolded, makeTestSteps(StageInProgress, 40, "Active")...)
+	allDoneFolded = append(allDoneFolded, makeTestSteps(StageDone, 6, "Done")...)
+	allDoneFolded = append(allDoneFolded, makeTestSteps(StagePending, 10, "Pend")...)
+
+	tests := []struct {
+		name          string
+		steps         []Step
+		wantFirstBody string
+		wantLastBody  string
+	}{
+		{
+			name:          "interleaved done steps place completed fold at top and pending fold at bottom",
+			steps:         interleaved,
+			wantFirstBody: "✓ *+6 more completed chunks*",
+			wantLastBody:  "○ *+18 more pending chunks*",
+		},
+		{
+			name:          "fully folded done steps still place completed fold at top",
+			steps:         allDoneFolded,
+			wantFirstBody: "✓ *+6 more completed chunks*",
+			wantLastBody:  "○ *+10 more pending chunks*",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			comps := Render(Card{
+				AccentColor: ColorActive,
+				Header:      "### Ordered Fold",
+				Steps:       tc.steps,
+				Now:         now,
+			})
+			texts := extractTestTexts(comps)
+			require.GreaterOrEqual(t, len(texts), 5)
+			// texts[0] = header, texts[1] = status summary, texts[2] = first body row,
+			// texts[len-2] = last body row, texts[len-1] = footer.
+			assert.Equal(t, tc.wantFirstBody, texts[2])
+			assert.Equal(t, tc.wantLastBody, texts[len(texts)-2])
+		})
+	}
+}
