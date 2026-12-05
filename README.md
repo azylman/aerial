@@ -75,24 +75,17 @@ For clusters that run local `cargo` builds or tests inside agent turns, also mou
 
 To switch `eri-restate` to `claude`, `codex`, or `muse` instead of the default `agy`:
 
-1. **Patch the `harness` `ImageVolume` on `RestateDeployment/eri-restate` under `spec.patches` in `aerial-config/k8s/cluster-overrides.yaml`** (`Kustomization` `aerial-core`, `namespace: flux-system`) to reference `ghcr.io/azylman/aerial-harness-<engine>:latest` (example switching to `claude`):
+1. **Add a JSON6902 patch for `RestateDeployment/eri-restate` under `spec.patches` in `aerial-config/k8s/cluster-overrides.yaml`** (`Kustomization` `aerial-core`, `namespace: flux-system`) to replace only the `harness` `ImageVolume` reference (`volumes/13`) without overwriting the other volumes (example switching to `claude`):
 
    ```yaml
    # Under spec.patches on Kustomization/aerial-core in aerial-config/k8s/cluster-overrides.yaml
    - patch: |-
-       apiVersion: restate.dev/v1beta1
-       kind: RestateDeployment
-       metadata:
-         name: eri-restate
-         namespace: default
-       spec:
-         template:
-           spec:
-             volumes:
-               - name: harness
-                 image:
-                   reference: ghcr.io/azylman/aerial-harness-claude:latest
-                   pullPolicy: IfNotPresent
+       - op: test
+         path: /spec/template/spec/volumes/13/name
+         value: harness
+       - op: replace
+         path: /spec/template/spec/volumes/13/image/reference
+         value: ghcr.io/azylman/aerial-harness-claude:latest
      target:
        kind: RestateDeployment
        name: eri-restate
