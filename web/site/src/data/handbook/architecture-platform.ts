@@ -330,7 +330,7 @@ rewrite stop {
         title: 'Decoupled Event-Driven Communication',
         lead: 'Subject hierarchies isolate producers from downstream subscribers.',
         paragraphs: [
-          'Producers emit structured facts on hierarchical subjects such as `aerial.turn.completed`, `aerial.pr.*`, and `aerial.transcripts.steps.*`. Downstream services subscribe only to the subject prefixes they own.',
+          'Producers emit structured facts on hierarchical subjects such as `aerial.turn.transcripts_indexed`, `aerial.pr.*`, and `aerial.transcripts.steps.*`. Downstream services subscribe only to the subject prefixes they own.',
           'JetStream buffers messages when a subscriber restarts or scales. This buffer keeps the stateless ingress service fast while background workers process transcripts, memory updates, and pull request events asynchronously.',
         ],
         callout: {
