@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -478,6 +479,15 @@ func newParamHeaderServer(t *testing.T) *paramHeaderServer {
 					"type":         "string",
 					"x-mcp-header": "optional",
 				},
+				"target": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"name": map[string]any{
+							"type":         "string",
+							"x-mcp-header": "repo.name",
+						},
+					},
+				},
 			},
 			"required": []string{"owner", "repo"},
 		},
@@ -664,19 +674,23 @@ func TestClientParamHeaders(t *testing.T) {
 			},
 		},
 		{
-			name: "CRLF value is skipped for header-injection safety",
+			name: "CRLF, non-ASCII, whitespace, and sentinel values are base64-encoded per SEP-2243",
 			args: map[string]any{
 				"owner":    "octocat",
 				"repo":     "safe-repo",
 				"optional": "bad\r\nInjected: yes",
+				"target": map[string]any{
+					"name": " café ",
+				},
 			},
 			wantText:      "octocat/safe-repo",
 			wantListCalls: 1,
 			wantHeaders: map[string]string{
-				"Mcp-Param-owner": "octocat",
-				"Mcp-Param-repo":  "safe-repo",
+				"Mcp-Param-owner":     "octocat",
+				"Mcp-Param-repo":      "safe-repo",
+				"Mcp-Param-optional":  "=?base64?" + base64.StdEncoding.EncodeToString([]byte("bad\r\nInjected: yes")) + "?=",
+				"Mcp-Param-repo.name": "=?base64?" + base64.StdEncoding.EncodeToString([]byte(" café ")) + "?=",
 			},
-			wantAbsent: []string{"Mcp-Param-optional"},
 		},
 	}
 
@@ -790,67 +804,38 @@ func TestClientParamHeaders_ConcurrentNoBleed(t *testing.T) {
 func TestExtractToolParamHeadersAndFormatValue(t *testing.T) {
 	t.Parallel()
 
-	type customSchema struct {
-		Type       string         `json:"type"`
-		Properties map[string]any `json:"properties"`
-	}
 	tools := []*mcp.Tool{
-		nil,
 		{Name: "", InputSchema: map[string]any{}},
 		{Name: "no_schema"},
-		{
-			Name: "raw_schema",
-			InputSchema: json.RawMessage(`{
-				"type": "object",
-				"properties": {
-					"owner": {"type": "string", "x-mcp-header": "owner"},
-					"invalid": {"type": "string", "x-mcp-header": "bad/name"}
-				}
-			}`),
-		},
-		{
-			Name: "bytes_schema",
-			InputSchema: []byte(`{
-				"type": "object",
-				"properties": {
-					"org": {"type": "string", "x-mcp-header": "org"}
-				}
-			}`),
-		},
-		{
-			Name:        "invalid_raw_schema",
-			InputSchema: json.RawMessage(`{invalid`),
-		},
-		{
-			Name:        "invalid_bytes_schema",
-			InputSchema: []byte(`{invalid`),
-		},
-		{
-			Name:        "unmarshalable_schema",
-			InputSchema: make(chan int),
-		},
 		{
 			Name:        "non_object_schema",
 			InputSchema: "not-an-object",
 		},
 		{
-			Name: "struct_schema",
-			InputSchema: customSchema{
-				Type: "object",
-				Properties: map[string]any{
-					"repo":     map[string]any{"type": "string", "x-mcp-header": "repo_name"},
+			Name: "annotated_tool",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"owner":    map[string]any{"type": "string", "x-mcp-header": "owner"},
+					"invalid":  map[string]any{"type": "string", "x-mcp-header": "bad/name"},
 					"bad_prop": "not-a-map",
+					"nested": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"repo": map[string]any{"type": "string", "x-mcp-header": "repo.name"},
+						},
+					},
 				},
 			},
 		},
 	}
 
 	got := extractToolParamHeaders(tools)
-	assert.Equal(t, map[string]map[string]string{
-		"raw_schema":    {"owner": "owner"},
-		"bytes_schema":  {"org": "org"},
-		"struct_schema": {"repo": "repo_name"},
-	}, got)
+	require.Len(t, got, 1)
+	assert.ElementsMatch(t, []paramHeaderBinding{
+		{path: []string{"owner"}, header: "owner"},
+		{path: []string{"nested", "repo"}, header: "repo.name"},
+	}, got["annotated_tool"])
 
 	valTests := []struct {
 		name   string
@@ -859,7 +844,11 @@ func TestExtractToolParamHeadersAndFormatValue(t *testing.T) {
 		wantOK bool
 	}{
 		{name: "string", in: "abc", want: "abc", wantOK: true},
-		{name: "string with CRLF rejected", in: "a\r\nb", wantOK: false},
+		{name: "empty string", in: "", want: "", wantOK: true},
+		{name: "string with CRLF base64-encoded", in: "a\r\nb", want: "=?base64?YQ0KYg==?=", wantOK: true},
+		{name: "string with surrounding space base64-encoded", in: " hi ", want: "=?base64?IGhpIA==?=", wantOK: true},
+		{name: "non-ASCII string base64-encoded", in: "café", want: "=?base64?Y2Fmw6k=?=", wantOK: true},
+		{name: "literal sentinel string base64-encoded", in: "=?base64?abc?=", want: "=?base64?PT9iYXNlNjQ/YWJjPz0=?=", wantOK: true},
 		{name: "bool", in: true, want: "true", wantOK: true},
 		{name: "int", in: -7, want: "-7", wantOK: true},
 		{name: "int8", in: int8(-8), want: "-8", wantOK: true},
@@ -876,7 +865,6 @@ func TestExtractToolParamHeadersAndFormatValue(t *testing.T) {
 		{name: "float64 NaN skipped", in: math.NaN(), wantOK: false},
 		{name: "float64 Inf skipped", in: math.Inf(1), wantOK: false},
 		{name: "json.Number", in: json.Number("8080"), want: "8080", wantOK: true},
-		{name: "json.Number with newline skipped", in: json.Number("80\n80"), wantOK: false},
 		{name: "nil skipped", in: nil, wantOK: false},
 		{name: "slice skipped", in: []string{"a"}, wantOK: false},
 		{name: "map skipped", in: map[string]any{"k": "v"}, wantOK: false},

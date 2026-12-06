@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -21,7 +22,14 @@ import (
 const (
 	errDomain           = "pkg.client"
 	mcpParamHeaderPrefx = "Mcp-Param-"
+	base64HeaderPrefix  = "=?base64?"
+	base64HeaderSuffix  = "?="
 )
+
+type paramHeaderBinding struct {
+	path   []string
+	header string
+}
 
 type callHeadersContextKey struct{}
 
@@ -103,7 +111,7 @@ type Client struct {
 	headers           map[string]string
 	mu                sync.Mutex
 	cached            *mcp.ClientSession
-	toolParamHeaders  map[string]map[string]string
+	toolParamHeaders  map[string][]paramHeaderBinding
 	toolHeadersLoaded bool
 }
 
@@ -145,7 +153,14 @@ func (c *Client) session(ctx context.Context) (*mcp.ClientSession, error) {
 	if c.cached != nil {
 		return c.cached, nil
 	}
-	client := mcp.NewClient(&mcp.Implementation{Name: c.name, Version: "1.0"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: c.name, Version: "1.0"}, &mcp.ClientOptions{
+		ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) {
+			c.mu.Lock()
+			c.toolParamHeaders = nil
+			c.toolHeadersLoaded = false
+			c.mu.Unlock()
+		},
+	})
 	transport := &mcp.StreamableClientTransport{Endpoint: c.endpoint, HTTPClient: c.httpClient, MaxRetries: -1, DisableStandaloneSSE: true}
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
@@ -296,91 +311,97 @@ func (c *Client) callTool(ctx context.Context, tool string, args map[string]any)
 	return text, nil
 }
 
-func extractToolParamHeaders(tools []*mcp.Tool) map[string]map[string]string {
-	var result map[string]map[string]string
+func extractToolParamHeaders(tools []*mcp.Tool) map[string][]paramHeaderBinding {
+	var result map[string][]paramHeaderBinding
 	for _, tool := range tools {
-		if tool == nil || tool.Name == "" || tool.InputSchema == nil {
+		if tool.Name == "" {
 			continue
 		}
-		schema := schemaToMap(tool.InputSchema)
-		if len(schema) == 0 {
+		schema, ok := tool.InputSchema.(map[string]any)
+		if !ok || len(schema) == 0 {
 			continue
 		}
 		props, ok := schema["properties"].(map[string]any)
 		if !ok || len(props) == 0 {
 			continue
 		}
-		for paramName, rawProp := range props {
-			propMap, ok := rawProp.(map[string]any)
-			if !ok {
-				continue
-			}
-			suffix, ok := propMap["x-mcp-header"].(string)
-			if !ok || !isValidHeaderSuffix(suffix) {
-				continue
-			}
-			if result == nil {
-				result = make(map[string]map[string]string)
-			}
-			if result[tool.Name] == nil {
-				result[tool.Name] = make(map[string]string)
-			}
-			result[tool.Name][paramName] = suffix
+		bindings := collectToolParamHeaders(props, nil, nil)
+		if len(bindings) == 0 {
+			continue
 		}
+		if result == nil {
+			result = make(map[string][]paramHeaderBinding)
+		}
+		result[tool.Name] = bindings
 	}
 	return result
 }
 
-func schemaToMap(schema any) map[string]any {
-	switch s := schema.(type) {
-	case map[string]any:
-		return s
-	case json.RawMessage:
-		var m map[string]any
-		if err := json.Unmarshal(s, &m); err == nil {
-			return m
+func collectToolParamHeaders(props map[string]any, prefix []string, out []paramHeaderBinding) []paramHeaderBinding {
+	for paramName, rawProp := range props {
+		propMap, ok := rawProp.(map[string]any)
+		if !ok {
+			continue
 		}
-		return nil
-	case []byte:
-		var m map[string]any
-		if err := json.Unmarshal(s, &m); err == nil {
-			return m
+		path := make([]string, len(prefix)+1)
+		copy(path, prefix)
+		path[len(prefix)] = paramName
+
+		if suffix, ok := propMap["x-mcp-header"].(string); ok && isValidHeaderSuffix(suffix) {
+			out = append(out, paramHeaderBinding{path: path, header: suffix})
 		}
-		return nil
-	default:
-		data, err := json.Marshal(schema)
-		if err != nil {
-			return nil
+		if nested, ok := propMap["properties"].(map[string]any); ok && len(nested) > 0 {
+			out = collectToolParamHeaders(nested, path, out)
 		}
-		var m map[string]any
-		if err := json.Unmarshal(data, &m); err != nil {
-			return nil
-		}
-		return m
 	}
+	return out
 }
 
 func isValidHeaderSuffix(s string) bool {
 	if s == "" {
 		return false
 	}
-	for i := range len(s) {
-		b := s[i]
-		isAlphaNum := (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
-		if !isAlphaNum && b != '_' && b != '-' {
+	for _, c := range s {
+		if !isHTTPTokenChar(c) {
 			return false
 		}
 	}
 	return true
 }
 
-func buildParamHeaders(paramMap map[string]string, args map[string]any) map[string]string {
-	if len(paramMap) == 0 || len(args) == 0 {
+func isHTTPTokenChar(c rune) bool {
+	if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+		return true
+	}
+	switch c {
+	case '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~':
+		return true
+	}
+	return false
+}
+
+func lookupParamArg(args map[string]any, path []string) (any, bool) {
+	var cur any = args
+	for _, part := range path {
+		m, ok := cur.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		cur, ok = m[part]
+		if !ok {
+			return nil, false
+		}
+	}
+	return cur, true
+}
+
+func buildParamHeaders(bindings []paramHeaderBinding, args map[string]any) map[string]string {
+	if len(bindings) == 0 || len(args) == 0 {
 		return nil
 	}
 	var headers map[string]string
-	for paramName, suffix := range paramMap {
-		val, ok := args[paramName]
+	for _, b := range bindings {
+		val, ok := lookupParamArg(args, b.path)
 		if !ok {
 			continue
 		}
@@ -389,28 +410,43 @@ func buildParamHeaders(paramMap map[string]string, args map[string]any) map[stri
 			continue
 		}
 		if headers == nil {
-			headers = make(map[string]string, len(paramMap))
+			headers = make(map[string]string, len(bindings))
 		}
-		headers[mcpParamHeaderPrefx+suffix] = formatted
+		headers[mcpParamHeaderPrefx+b.header] = formatted
 	}
 	return headers
+}
+
+func encodeParamHeaderValue(s string) string {
+	if requiresBase64Encoding(s) {
+		return base64HeaderPrefix + base64.StdEncoding.EncodeToString([]byte(s)) + base64HeaderSuffix
+	}
+	return s
+}
+
+func requiresBase64Encoding(s string) bool {
+	if s == "" {
+		return false
+	}
+	if s[0] == ' ' || s[0] == '\t' || s[len(s)-1] == ' ' || s[len(s)-1] == '\t' {
+		return true
+	}
+	for _, c := range s {
+		if c < 0x20 || c > 0x7E {
+			return true
+		}
+	}
+	return strings.HasPrefix(s, base64HeaderPrefix) && strings.HasSuffix(s, base64HeaderSuffix)
 }
 
 func formatParamHeaderValue(v any) (string, bool) {
 	switch val := v.(type) {
 	case string:
-		if strings.ContainsAny(val, "\r\n") {
-			return "", false
-		}
-		return val, true
+		return encodeParamHeaderValue(val), true
 	case bool:
 		return strconv.FormatBool(val), true
 	case json.Number:
-		s := val.String()
-		if strings.ContainsAny(s, "\r\n") {
-			return "", false
-		}
-		return s, true
+		return encodeParamHeaderValue(val.String()), true
 	case float32:
 		return formatFloatHeaderValue(float64(val), 32)
 	case float64:
