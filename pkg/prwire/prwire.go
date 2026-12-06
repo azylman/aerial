@@ -108,9 +108,10 @@ const (
 	PRHandlerReconcileLost  = "HandleReconcileLost"
 	// PRHandlerClosed, PRHandlerReopened and PRHandlerReadyForReview are
 	// the remaining one-way lifecycle events synapse sends.
-	PRHandlerClosed         = "HandleClosed"
-	PRHandlerReopened       = "HandleReopened"
-	PRHandlerReadyForReview = "HandleReadyForReview"
+	PRHandlerClosed            = "HandleClosed"
+	PRHandlerReopened          = "HandleReopened"
+	PRHandlerReadyForReview    = "HandleReadyForReview"
+	PRHandlerAutoMergeDisarmed = "HandleAutoMergeDisarmed"
 	// PRHandlerRegister and PRHandlerRetryReadiness are the exclusive
 	// request-response calls; PRHandlerGetDeployView and
 	// PRHandlerGetBuildLifecycle are the shared read-only queries.

@@ -257,7 +257,7 @@ func TestRegisterPRStateServices(t *testing.T) {
 	require.NotNil(t, gotRepo)
 	assert.Equal(t, "PRObject", gotPR.ServiceName())
 	assert.Equal(t, "RepoObject", gotRepo.ServiceName())
-	assert.Equal(t, "GetBuildLifecycle,GetDeployView,HandleApprovalPassed,HandleAutoMergeStallCheck,HandleBranchConflict,HandleBuildMetadata,HandleCIRecovered,HandleCheckFailed,HandleCheckPassed,HandleCheckRerunRequested,HandleCheckStatus,HandleClosed,HandleCollaboratorAlert,HandleConflict,HandleDeployAttemptFailed,HandleDeployFailed,HandleDeployFailureDeadline,HandleDeployObserved,HandleDeploySuccess,HandleHeadRefMissing,HandleKustomizationRequested,HandleMainAdvanced,HandleMerged,HandleOpened,HandleReadyForReview,HandleReconcileLost,HandleReopened,HandleRolloutProgress,HandleSelfRegistered,HandleSynchronized,Register,RetryEriEffect,RetryFactEffect,RetryFluxReconcile,RetryReadiness", sortedHandlerNames(restate.Reflect(gotPR)))
+	assert.Equal(t, "GetBuildLifecycle,GetDeployView,HandleApprovalPassed,HandleAutoMergeDisarmed,HandleAutoMergeStallCheck,HandleBranchConflict,HandleBuildMetadata,HandleCIRecovered,HandleCheckFailed,HandleCheckPassed,HandleCheckRerunRequested,HandleCheckStatus,HandleClosed,HandleCollaboratorAlert,HandleConflict,HandleDeployAttemptFailed,HandleDeployFailed,HandleDeployFailureDeadline,HandleDeployObserved,HandleDeploySuccess,HandleHeadRefMissing,HandleKustomizationRequested,HandleMainAdvanced,HandleMerged,HandleOpened,HandleReadyForReview,HandleReconcileLost,HandleReopened,HandleRolloutProgress,HandleSelfRegistered,HandleSynchronized,Register,RetryEriEffect,RetryFactEffect,RetryFluxReconcile,RetryReadiness", sortedHandlerNames(restate.Reflect(gotPR)))
 	assert.Equal(t, "HandleAutoUpdate,HandleCheckRunBySHA,HandleGitPush,HandleHeldExpiry,HandleHeldReplay,HandleImagePromotion,HandleMainPush,HandlePRIndex,HandlePushBySHA,HandleRolloutIndex,HandleUntrackedReconcile,HandleWorkflowRerun,HandleWorkflowRunBySHA,ListRollouts,ResolvePRBySHA", sortedHandlerNames(restate.Reflect(gotRepo)))
 }
 
@@ -989,4 +989,194 @@ func TestPRObjectService_ReadyForReviewAndSynchronizeAutoMerge(t *testing.T) {
 		require.True(t, rec.setCalled)
 		require.Empty(t, gh.Calls())
 	})
+}
+
+func TestPRObjectService_HandleAutoMergeDisarmed(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		existing  *PRState
+		ev        PREvent
+		kvFail    bool
+		noKV      bool
+		wantErr   bool
+		wantSet   bool
+		wantArmed bool
+	}{
+		{
+			name:    "malformed event drops before K/V",
+			ev:      PREvent{Repo: "", PRNumber: 101, HeadSHA: "h0"},
+			noKV:    true,
+			wantSet: false,
+		},
+		{
+			name:    "K/V get error surfaces",
+			ev:      PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0"},
+			kvFail:  true,
+			wantErr: true,
+		},
+		{
+			name:    "nil state is a no-op",
+			ev:      PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0"},
+			wantSet: false,
+		},
+		{
+			name:      "terminal absorbing state is a no-op",
+			existing:  &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0", Terminal: TerminalMerged, AutoMergeArmed: true},
+			ev:        PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0"},
+			wantSet:   false,
+			wantArmed: true,
+		},
+		{
+			name:      "stale head drops without clearing AutoMergeArmed",
+			existing:  &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", PriorHeads: []string{"h0"}, AutoMergeArmed: true},
+			ev:        PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0"},
+			wantSet:   false,
+			wantArmed: true,
+		},
+		{
+			name:      "active PR clears AutoMergeArmed and persists state",
+			existing:  &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0", AutoMergeArmed: true},
+			ev:        PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0"},
+			wantSet:   true,
+			wantArmed: false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mc, rec := stateKV(t, tc.existing, tc.kvFail, tc.noKV)
+			err := NewPRObjectService().HandleAutoMergeDisarmed(restate.WithMockContext(mc), tc.ev)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.wantSet, rec.setCalled)
+			if tc.wantSet {
+				require.NotNil(t, rec.saved)
+				require.Equal(t, tc.wantArmed, rec.saved.AutoMergeArmed)
+			}
+		})
+	}
+}
+
+func TestPRObjectService_AutoMergeResetAndRearmOnSynchronize(t *testing.T) {
+	t.Parallel()
+	t.Run("HandleConflict clears AutoMergeArmed and HandleSynchronized re-arms auto-merge", func(t *testing.T) {
+		t.Parallel()
+		svc := NewPRObjectService()
+		seed := &PRState{
+			Repo:           "azylman/aerial",
+			PRNumber:       101,
+			HeadSHA:        "h0",
+			Status:         RegistryStatusOpen,
+			AutoMergeArmed: true,
+		}
+		mc1, rec1 := newStateMock(t, seed)
+		stubRun(mc1, true)
+		dec, err := svc.HandleConflict(restate.WithMockContext(mc1), PREvent{
+			Repo:     "azylman/aerial",
+			PRNumber: 101,
+			HeadSHA:  "h0",
+		})
+		require.NoError(t, err)
+		require.True(t, dec.ShouldPublish)
+		require.True(t, rec1.setCalled)
+		require.False(t, rec1.saved.AutoMergeArmed)
+		require.Equal(t, RegistryStatusConflict, rec1.saved.Status)
+
+		gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: autoMergeTestPR(nil)}}}
+		svcGH := NewPRObjectService().WithGitHub(gh)
+		mc2, rec2 := newStateMock(t, rec1.saved)
+		stubRun(mc2, true)
+		require.NoError(t, svcGH.HandleSynchronized(restate.WithMockContext(mc2), PREvent{
+			Repo:      "azylman/aerial",
+			PRNumber:  101,
+			BeforeSHA: "h0",
+			HeadSHA:   "h1",
+			Branch:    "feat-1",
+		}))
+		require.True(t, rec2.setCalled)
+		require.True(t, rec2.saved.AutoMergeArmed)
+		require.Equal(t, []string{"fetch 101", "automerge PR_kwDO12345"}, gh.Calls())
+	})
+
+	t.Run("HandleAutoMergeDisarmed clears AutoMergeArmed and HandleSynchronized re-arms auto-merge", func(t *testing.T) {
+		t.Parallel()
+		svc := NewPRObjectService()
+		seed := &PRState{
+			Repo:           "azylman/aerial",
+			PRNumber:       101,
+			HeadSHA:        "h0",
+			Status:         RegistryStatusOpen,
+			AutoMergeArmed: true,
+		}
+		mc1, rec1 := newStateMock(t, seed)
+		require.NoError(t, svc.HandleAutoMergeDisarmed(restate.WithMockContext(mc1), PREvent{
+			Repo:     "azylman/aerial",
+			PRNumber: 101,
+			HeadSHA:  "h0",
+		}))
+		require.True(t, rec1.setCalled)
+		require.False(t, rec1.saved.AutoMergeArmed)
+
+		gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: autoMergeTestPR(nil)}}}
+		svcGH := NewPRObjectService().WithGitHub(gh)
+		mc2, rec2 := newStateMock(t, rec1.saved)
+		stubRun(mc2, true)
+		require.NoError(t, svcGH.HandleSynchronized(restate.WithMockContext(mc2), PREvent{
+			Repo:      "azylman/aerial",
+			PRNumber:  101,
+			BeforeSHA: "h0",
+			HeadSHA:   "h1",
+			Branch:    "feat-1",
+		}))
+		require.True(t, rec2.setCalled)
+		require.True(t, rec2.saved.AutoMergeArmed)
+		require.Equal(t, []string{"fetch 101", "automerge PR_kwDO12345"}, gh.Calls())
+	})
+}
+
+func TestPRObjectService_SynchronizeAutoMergePreservesHumanDisable(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		seed      *PRState
+		wantCalls []string
+		wantArmed bool
+	}{
+		{
+			name:      "armed PR without conflict or disarm skips ensurePRAutoMerge",
+			seed:      &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0", Status: RegistryStatusOpen, AutoMergeArmed: true},
+			wantCalls: nil,
+			wantArmed: true,
+		},
+		{
+			name:      "conflict status PR resets AutoMergeArmed and re-arms on synchronize",
+			seed:      &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0", Status: RegistryStatusConflict, AutoMergeArmed: true},
+			wantCalls: []string{"fetch 101", "automerge PR_kwDO12345"},
+			wantArmed: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: autoMergeTestPR(nil)}}}
+			svc := NewPRObjectService().WithGitHub(gh)
+			clone := *tc.seed
+			mc, rec := newStateMock(t, &clone)
+			stubRun(mc, true)
+			require.NoError(t, svc.HandleSynchronized(restate.WithMockContext(mc), PREvent{
+				Repo:      "azylman/aerial",
+				PRNumber:  101,
+				BeforeSHA: "h0",
+				HeadSHA:   "h1",
+				Branch:    "feat-1",
+			}))
+			require.True(t, rec.setCalled)
+			require.Equal(t, tc.wantArmed, rec.saved.AutoMergeArmed)
+			require.Equal(t, tc.wantCalls, gh.Calls())
+		})
+	}
 }
