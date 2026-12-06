@@ -845,6 +845,16 @@ spec:
             severity: warning
           annotations:
             summary: "{{ $labels.job }}: a turn hit the turn_timeout_minutes cap and was retried"
+    - name: restate_invocation_health
+      interval: 30s
+      rules:
+        - alert: RestateInvocationPaused
+          expr: aerial_restate_paused_invocations > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Restate service {{ $labels.target_service }} has {{ $value }} paused invocation(s) requiring manual resume or kill"
 ---
 apiVersion: v1
 kind: ServiceAccount
