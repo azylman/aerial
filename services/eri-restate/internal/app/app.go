@@ -93,6 +93,11 @@ func LoadConfigFromEnv() (Config, error) {
 // queue.TurnHoldTimeout; every other service keeps 1h.
 func eriRestateDefinitions(pool *queue.WorkerPool, agentName string, llmFn runner.LLMFunc) []restate.ServiceDefinition {
 	hour := []restate.ServiceDefinitionOption{restate.WithInactivityTimeout(time.Hour), restate.WithAbortTimeout(time.Hour)}
+	hourKill := []restate.ServiceDefinitionOption{
+		restate.WithInactivityTimeout(time.Hour),
+		restate.WithAbortTimeout(time.Hour),
+		restate.WithInvocationRetryPolicy(restate.KillOnMaxAttempts()),
+	}
 	store := pool.Store()
 	var approvalStore approvals.Store
 	if sqlProvider, ok := store.(interface{ SQLDB() *sql.DB }); ok && sqlProvider.SQLDB() != nil {
@@ -108,9 +113,9 @@ func eriRestateDefinitions(pool *queue.WorkerPool, agentName string, llmFn runne
 	return []restate.ServiceDefinition{
 		restate.Reflect(queue.NewThreadCoordinator(store, pool, agentName), hour...),
 		restate.Reflect(queue.NewDispatchCoordinator(store, agentName), hour...),
-		restate.Reflect(queue.NewVoiceSessionObject(pool, agentName), hour...),
+		restate.Reflect(queue.NewVoiceSessionObject(pool, agentName), hourKill...),
 		queue.ReflectTurnRunner(queue.NewTurnRunnerService(pool, agentName)),
-		restate.Reflect(llmcall.NewService(llmFn, agentName), hour...),
+		restate.Reflect(llmcall.NewService(llmFn, agentName), hourKill...),
 		restate.Reflect(approvals.NewApprovalObject(approvalStore, agentName), hour...),
 		restate.Reflect(approvals.NewApprovalExecutor(execCfg), hour...),
 	}
