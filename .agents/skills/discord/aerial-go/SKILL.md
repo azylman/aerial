@@ -1,11 +1,11 @@
 ---
 name: aerial-go
-description: TRIGGER — load whenever authoring, reviewing, refactoring, or testing Go (.go), go.mod, Bazel go_test, pkg/pgtest, Restate Go SDK, or PostgreSQL schema.sql / Atlas migrations across Aerial repositories.
+description: TRIGGER — read FIRST when authoring, refactoring, hardening, reviewing, or testing any Go (.go) service, module, go.mod, HTTP/PostgreSQL backend, pkg/pgtest, Bazel go_test, Restate Go SDK, or schema.sql / Atlas migration — load this skill before writing or editing Go code even if you have already started exploring the workspace.
 ---
 
 # Aerial Go Service Architecture, Hermetic Testing & Durable Execution Invariants
 
-Load this skill alongside the pinned community Go skills (`golang-code-style`, `golang-safety`, `golang-security`, `golang-concurrency`, `golang-context`, `golang-database`, `golang-error-handling`, `golang-testing`, `golang-troubleshooting`, `golang-modernize`, `golang-performance`, `golang-structs-interfaces`) whenever authoring, reviewing, refactoring, or testing Go (`.go`) code across Aerial repositories. For declarative PostgreSQL `schema.sql` / Ariga Atlas migrations, read [`references/atlas-migrations.md`](references/atlas-migrations.md).
+Load this skill alongside the pinned community Go skills (`golang-code-style`, `golang-safety`, `golang-security`, `golang-concurrency`, `golang-context`, `golang-database`, `golang-error-handling`, `golang-testing`, `golang-troubleshooting`, `golang-modernize`, `golang-performance`, `golang-structs-interfaces`) whenever authoring, reviewing, refactoring, or testing Go (`.go`) code in any repository. For declarative PostgreSQL `schema.sql` / Ariga Atlas migrations, read [`references/atlas-migrations.md`](references/atlas-migrations.md).
 
 ## Completion Gate (Run Before Reporting Any Go Work Done)
 
