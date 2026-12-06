@@ -1851,9 +1851,9 @@ spec:
                 agentsview pg push --no-vectors &
                 child=$!
                 if ! wait "$child"; then
-                  echo "agentsview pg push failed; retrying after 30m" >&2
+                  echo "agentsview pg push failed; retrying after 10m" >&2
                 fi
-                sleep 1800 &
+                sleep 600 &
                 child=$!
                 wait "$child" || true
               done
