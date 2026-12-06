@@ -1793,7 +1793,7 @@ spec:
                   name: postgres-aerial-role
             - name: AGENTSVIEW_PG_URL
               value: postgres://aerial:$(POSTGRES_PASSWORD)@postgres:5432/aerial?sslmode=disable
-          image: ghcr.io/azylman/agentsview:latest
+          image: ghcr.io/azylman/agentsview:${TAG_AGENTSVIEW:=latest}
           imagePullPolicy: Always
           name: agentsview
           ports:
@@ -1883,7 +1883,7 @@ spec:
                   name: postgres-aerial-role
             - name: AGENTSVIEW_PG_URL
               value: postgres://aerial:$(POSTGRES_PASSWORD)@postgres:5432/aerial?sslmode=disable
-          image: ghcr.io/azylman/agentsview:latest
+          image: ghcr.io/azylman/agentsview:${TAG_AGENTSVIEW:=latest}
           imagePullPolicy: Always
           name: agentsview-sync
           resources:

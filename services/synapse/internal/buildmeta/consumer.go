@@ -77,11 +77,15 @@ const (
 	MetadataStructured                       // validated structured metadata
 )
 
+func repoBase(repo string) string {
+	return repo[strings.LastIndex(repo, "/")+1:]
+}
+
 // MetadataWorkflowPath returns the primary main-branch image producer workflow
 // for a repository, or "" when the repository publishes no images.
 func MetadataWorkflowPath(repo string) string {
-	switch repo[strings.LastIndex(repo, "/")+1:] {
-	case "aerial", "aerial-sidecars", "mirrormere":
+	switch repoBase(repo) {
+	case "aerial", "aerial-sidecars", "mirrormere", "agentsview":
 		return ".github/workflows/docker-publish.yml"
 	default:
 		return ""
@@ -89,15 +93,15 @@ func MetadataWorkflowPath(repo string) string {
 }
 
 // IsMetadataWorkflowPath reports whether path is an accepted metadata producer
-// workflow for repo and event. Pull request events accept ci.yml, while
-// main-branch events accept docker-publish.yml.
+// workflow for repo and event. Pull request events accept ci.yml for repos
+// whose PR CI emits build-metadata, while main-branch events accept docker-publish.yml.
 func IsMetadataWorkflowPath(repo, path, event string) bool {
 	primary := MetadataWorkflowPath(repo)
 	if primary == "" || path == "" {
 		return false
 	}
 	if event == model.GHEventPullRequest {
-		return path == ".github/workflows/ci.yml"
+		return repoBase(repo) != "agentsview" && path == ".github/workflows/ci.yml"
 	}
 	return path == primary
 }
