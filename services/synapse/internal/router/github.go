@@ -230,6 +230,7 @@ type GitHubPullRequestPayload struct {
 	} `json:"repository"`
 	Sender struct {
 		Login string `json:"login"`
+		Type  string `json:"type,omitempty"`
 	} `json:"sender"`
 }
 
