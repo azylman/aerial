@@ -1,6 +1,7 @@
 package router
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -58,6 +59,88 @@ func (s *RouterServer) ghClient() *github.Client {
 	// Empty token: s.githubClient's githubauth.Transport is the only place
 	// a credential is attached.
 	return github.NewClient(s.githubClient, s.cfgSrc.Current().GitHubAPIURL, "")
+}
+
+const autoMergeDisabledReasonQuery = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      timelineItems(last: 1, itemTypes: [AUTO_MERGE_DISABLED_EVENT]) {
+        nodes {
+          ... on AutoMergeDisabledEvent {
+            reasonCode
+          }
+        }
+      }
+    }
+  }
+}`
+
+// isAutoMergeDisabledByRuleViolation queries GitHub GraphQL for the latest
+// AutoMergeDisabledEvent on the PR and returns true only when its reasonCode
+// is repository_rule_violation. Any invalid input, transport/API error, or
+// other reason fails closed so deliberate human disables are never overridden.
+func (s *RouterServer) isAutoMergeDisabledByRuleViolation(ctx context.Context, repo string, prNumber int) bool {
+	owner, name, ok := strings.Cut(strings.TrimSpace(repo), "/")
+	if !ok || owner == "" || name == "" || strings.Contains(name, "/") || prNumber <= 0 {
+		slog.WarnContext(ctx, "[synapse] [github] invalid repo or PR for auto_merge_disabled reason lookup", "repo", repo, "pr", prNumber)
+		return false
+	}
+	gh := s.ghClient()
+	if gh == nil {
+		slog.WarnContext(ctx, "[synapse] [github] unavailable github client for auto_merge_disabled reason lookup", "repo", repo, "pr", prNumber)
+		return false
+	}
+	rawBody, err := json.Marshal(struct {
+		Query     string         `json:"query"`
+		Variables map[string]any `json:"variables"`
+	}{
+		Query: autoMergeDisabledReasonQuery,
+		Variables: map[string]any{
+			"owner":  owner,
+			"name":   name,
+			"number": prNumber,
+		},
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "[synapse] [github] failed encoding auto_merge_disabled reason query", "repo", repo, "pr", prNumber, "error", err)
+		return false
+	}
+	req, err := gh.NewRequest(ctx, http.MethodPost, "/graphql", bytes.NewReader(rawBody))
+	if err != nil {
+		slog.WarnContext(ctx, "[synapse] [github] failed creating auto_merge_disabled reason request", "repo", repo, "pr", prNumber, "error", err)
+		return false
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	var resp struct {
+		Data struct {
+			Repository struct {
+				PullRequest struct {
+					TimelineItems struct {
+						Nodes []struct {
+							ReasonCode string `json:"reasonCode"`
+						} `json:"nodes"`
+					} `json:"timelineItems"`
+				} `json:"pullRequest"`
+			} `json:"repository"`
+		} `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := githubapi.GetJSON(ctx, gh.HTTPClient, req, 1<<20, &resp); err != nil {
+		slog.WarnContext(ctx, "[synapse] [github] failed querying auto_merge_disabled reason", "repo", repo, "pr", prNumber, "error", err)
+		return false
+	}
+	if len(resp.Errors) > 0 {
+		slog.WarnContext(ctx, "[synapse] [github] graphql error querying auto_merge_disabled reason", "repo", repo, "pr", prNumber, "error", resp.Errors[0].Message)
+		return false
+	}
+	nodes := resp.Data.Repository.PullRequest.TimelineItems.Nodes
+	if len(nodes) == 0 {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(nodes[len(nodes)-1].ReasonCode), "repository_rule_violation")
 }
 
 // newGitHubRequest builds a GitHub REST request against the live config

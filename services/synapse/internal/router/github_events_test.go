@@ -619,6 +619,28 @@ func restateOwnedAutoMergeCases() []restateOwnedGitHubCase {
 			body: prPayloadWithSender("azylman/aerial", "auto_merge_disabled", false, "feat", "", "clean", "azylman", "User"),
 		},
 		{
+			name: "human auto merge disabled by rule violation forwards disarm", wantPRNumber: 42, event: ghEventPullRequest,
+			ghBody:     `{"data":{"repository":{"pullRequest":{"timelineItems":{"nodes":[{"reasonCode":"repository_rule_violation"}]}}}}}`,
+			body:       prPayloadWithSender("azylman/aerial", "auto_merge_disabled", false, "feat", "", "clean", "azylman", "User"),
+			wantPaths:  []string{ownedPRKey + "HandleAutoMergeDisarmed/send"},
+			wantBodies: []string{`"repo":"azylman/aerial","pr_number":42,"head_sha":"` + ownedHead + `"`},
+		},
+		{
+			name: "human auto merge disabled by user sends nothing", wantPRNumber: 42, event: ghEventPullRequest,
+			ghBody: `{"data":{"repository":{"pullRequest":{"timelineItems":{"nodes":[{"reasonCode":"disabled_by_user"}]}}}}}`,
+			body:   prPayloadWithSender("azylman/aerial", "auto_merge_disabled", false, "feat", "", "clean", "azylman", "User"),
+		},
+		{
+			name: "human auto merge graphql api error fails closed", wantPRNumber: 42, event: ghEventPullRequest,
+			ghBody: `{"errors":[{"message":"forbidden"}]}`,
+			body:   prPayloadWithSender("azylman/aerial", "auto_merge_disabled", false, "feat", "", "clean", "azylman", "User"),
+		},
+		{
+			name: "human auto merge graphql http error fails closed", wantPRNumber: 42, event: ghEventPullRequest,
+			cfg:  Config{GitHubAPIURL: "http://127.0.0.1:1"},
+			body: prPayloadWithSender("azylman/aerial", "auto_merge_disabled", false, "feat", "", "clean", "azylman", "User"),
+		},
+		{
 			name: "bot auto merge without a conflict forwards disarm by type", wantPRNumber: 42, event: ghEventPullRequest,
 			body:       prPayloadWithSender("azylman/aerial", "auto_merge_disabled", false, "feat", "", "clean", "github-actions", "Bot"),
 			wantPaths:  []string{ownedPRKey + "HandleAutoMergeDisarmed/send"},
