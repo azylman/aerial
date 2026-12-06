@@ -71,13 +71,13 @@ oci.pull(
 )
 oci.pull(
     name = "eri_restate_base",
-    digest = "sha256:6ae05c182f27822892d99a933b89bc97807373385f3f94870689bcb2f7f2a172",
+    digest = "sha256:c515f74bb5dd07b09e59b706c4f6a2e3f1cd5d7dd3782e007e4dd67f907ff6c5",
     image = "ghcr.io/azylman/aerial-eri-restate-base",
     platforms = ["linux/amd64"],
 )
 oci.pull(
     name = "github_runner_base",
-    digest = "sha256:ad12763a0c6ec1fc68b0243e3a2af254b5ea90219ff9c80255bf4ac26b0b0255",
+    digest = "sha256:5d4572913b943196b18accfe643952378f6f6f1fe4f4f83c088d6bf840449f8f",
     image = "ghcr.io/azylman/aerial-github-runner-base",
     platforms = ["linux/amd64"],
 )
