@@ -15,7 +15,7 @@ type poolDrainCase struct {
 	seedIdle           bool
 	holdLease          bool
 	acquireDuringDrain bool
-	wantEphemeralErr   bool
+	wantEphemeralOK    bool
 	wantIdleEvicted    bool
 	wantReleaseEvicts  bool
 	wantRotatedSkipped bool
@@ -31,9 +31,10 @@ func seedDrainIdleDaemon(ctx context.Context, t *testing.T, pool *UnifiedProcess
 
 func checkDrainRefusals(ctx context.Context, t *testing.T, pool *UnifiedProcessPool, sessID string, tc poolDrainCase) {
 	t.Helper()
-	if tc.wantEphemeralErr {
-		_, err := pool.ExecuteEphemeral(ctx, "drain-ephemeral-target", "hi")
-		assert.ErrorIs(t, err, ErrPoolDraining, "expected ErrPoolDraining from ExecuteEphemeral during drain")
+	if tc.wantEphemeralOK {
+		res, err := pool.ExecuteEphemeral(ctx, "drain-ephemeral-target", "hi")
+		require.NoError(t, err, "expected ExecuteEphemeral to succeed during drain")
+		assert.Equal(t, "ok", res)
 	}
 	if tc.wantGetOrCreateOK {
 		_, err := pool.GetOrCreate(ctx, "drain-held-target", sessID, 5)
@@ -109,8 +110,8 @@ func runPoolDrainCase(t *testing.T, tc poolDrainCase) {
 func TestUnifiedProcessPool_BeginDrain_Suite(t *testing.T) {
 	tests := []poolDrainCase{
 		{
-			name:     "drain evicts idle and refuses ephemeral spawns",
-			seedIdle: true, wantEphemeralErr: true, wantIdleEvicted: true,
+			name:     "drain evicts idle and allows ephemeral spawns",
+			seedIdle: true, wantEphemeralOK: true, wantIdleEvicted: true,
 		},
 		{
 			name:      "drain release evicts without rotation callback",

@@ -284,6 +284,8 @@ func TestServiceComplete(t *testing.T) {
 		{name: "duplicate filenames are terminal 400 without a step", req: Request{Prompt: "hi", Attachments: []Attachment{{URL: pic, Filename: "a.png"}, {URL: pic, Filename: "A.png"}}}, wantCode: 400},
 		{name: "unkeyed llm error stays retryable", req: Request{Prompt: "hi"}, llmErr: "engine exploded", wantRan: true, wantRetryable: "engine exploded"},
 		{name: "keyed llm error stays retryable", req: Request{Prompt: "hi", CallerKey: "vision:caption:event:1:init"}, llmErr: "engine exploded", wantRan: true, wantRetryable: "engine exploded"},
+		{name: "rate_limit weekly limit is terminal 429", req: Request{Prompt: "hi", CallerKey: "k"}, llmErr: "rate_limit: weekly usage limit reached", wantRan: true, wantCode: 429},
+		{name: "quota resets error is terminal 429", req: Request{Prompt: "hi"}, llmErr: "quota exceeded, resets in 2h", wantRan: true, wantCode: 429},
 		{name: "cancelled step is terminal 412", req: Request{Prompt: "hi", CallerKey: "k"}, llmErr: "context canceled", cancelled: true, wantRan: true, wantCode: 412},
 		{name: "keyed attachment 404 is terminal 400", req: Request{Prompt: "hi", CallerKey: "k", Attachments: []Attachment{{URL: attachmentBase + "/media/missing.png", Filename: "m.png"}}}, wantRan: true, wantCode: 400},
 		{name: "non-internal attachment url is terminal 400", req: Request{Prompt: "hi", Attachments: []Attachment{{URL: "https://example.com/a.png", Filename: "a.png"}}}, wantRan: true, wantCode: 400},

@@ -199,11 +199,15 @@ func (s *Service) complete(ctx context.Context, req Request) (Response, error) {
 	return Response{Response: out}, nil
 }
 
-// stepError classifies a step failure: invalid attachments are terminal 400, a
-// failure after cancellation is terminal 412, anything else stays retryable.
+// stepError classifies a step failure: invalid attachments are terminal 400,
+// provider quota/rate-limit errors are terminal 429, a failure after
+// cancellation is terminal 412, anything else stays retryable.
 func stepError(ctx context.Context, err error) error {
 	if errors.Is(err, delivery.ErrInvalidInternalAttachment) {
 		return restate.ToTerminalError(err, restate.WithErrorCode(400))
+	}
+	if runner.IsQuotaPause(err.Error(), "") {
+		return restate.ToTerminalError(err, restate.WithErrorCode(429))
 	}
 	if ctx.Err() != nil {
 		return restate.ToTerminalError(oops.In(errDomain).Errorf("%w: %w", errCancelled, err), restate.WithErrorCode(412))

@@ -83,7 +83,7 @@ var (
 // DefaultMaxIdle is the default maximum idle duration for unleased pre-warmed daemons before eviction.
 const DefaultMaxIdle = 15 * time.Minute
 
-// ErrPoolDraining is returned by ExecuteEphemeral once BeginDrain has latched.
+// ErrPoolDraining indicates the unified process pool is draining.
 // AcquireLease remains open so Restate-pinned in-flight turns can finish and
 // evict on Release. It is retryable by design: never wrap it with
 // restate.ToTerminalError and never map it to 409/412 (see
@@ -982,9 +982,6 @@ func (p *UnifiedProcessPool) ExecuteEphemeral(ctx context.Context, targetKey, pr
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
-	}
-	if p.Draining() {
-		return "", oops.In(errDomain).With("target", targetKey).Wrapf(ErrPoolDraining, "refusing ephemeral spawn for %q while draining", strings.TrimSpace(targetKey))
 	}
 	daemon, err := p.GetOrCreate(ctx, targetKey, "")
 	if err != nil {
