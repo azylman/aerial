@@ -387,32 +387,38 @@ func TestNewRestateServer(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name        string
-		thread      *CovenThread
-		dreamer     *CovenDreamer
-		wantThread  bool
-		wantDreamer bool
+		name                  string
+		thread                *CovenThread
+		dreamer               *CovenDreamer
+		wantThread            bool
+		wantDreamer           bool
+		wantThreadOnMaxRetry  string
+		wantDreamerOnMaxRetry string
 	}{
 		{
-			name:        "both bound",
-			thread:      NewCovenThread(nil),
-			dreamer:     NewCovenDreamer(nil),
-			wantThread:  true,
-			wantDreamer: true,
+			name:                  "both bound",
+			thread:                NewCovenThread(nil),
+			dreamer:               NewCovenDreamer(nil),
+			wantThread:            true,
+			wantDreamer:           true,
+			wantThreadOnMaxRetry:  "KILL",
+			wantDreamerOnMaxRetry: "",
 		},
 		{
-			name:        "only thread bound",
-			thread:      NewCovenThread(nil),
-			dreamer:     nil,
-			wantThread:  true,
-			wantDreamer: false,
+			name:                 "only thread bound",
+			thread:               NewCovenThread(nil),
+			dreamer:              nil,
+			wantThread:           true,
+			wantDreamer:          false,
+			wantThreadOnMaxRetry: "KILL",
 		},
 		{
-			name:        "only dreamer bound",
-			thread:      nil,
-			dreamer:     NewCovenDreamer(nil),
-			wantThread:  false,
-			wantDreamer: true,
+			name:                  "only dreamer bound",
+			thread:                nil,
+			dreamer:               NewCovenDreamer(nil),
+			wantThread:            false,
+			wantDreamer:           true,
+			wantDreamerOnMaxRetry: "",
 		},
 	}
 
@@ -426,29 +432,37 @@ func TestNewRestateServer(t *testing.T) {
 			require.NoError(t, err)
 
 			req := httptest.NewRequest(http.MethodGet, "/discover", http.NoBody)
-			req.Header.Set("Accept", "application/vnd.restate.endpointmanifest.v3+json")
+			req.Header.Set("Accept", "application/vnd.restate.endpointmanifest.v4+json")
 			rr := httptest.NewRecorder()
 			h.ServeHTTP(rr, req)
+			require.Equal(t, http.StatusOK, rr.Code, "discover response: %s", rr.Body.String())
 
 			var manifest struct {
 				Services []struct {
-					Name string `json:"name"`
+					Name                     string `json:"name"`
+					RetryPolicyOnMaxAttempts string `json:"retryPolicyOnMaxAttempts"`
 				} `json:"services"`
 			}
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &manifest))
 
 			hasThread := false
 			hasDreamer := false
+			var threadOnMaxRetry string
+			var dreamerOnMaxRetry string
 			for _, s := range manifest.Services {
 				if s.Name == "CovenThread" {
 					hasThread = true
+					threadOnMaxRetry = s.RetryPolicyOnMaxAttempts
 				}
 				if s.Name == "CovenDreamer" {
 					hasDreamer = true
+					dreamerOnMaxRetry = s.RetryPolicyOnMaxAttempts
 				}
 			}
 			require.Equal(t, tc.wantThread, hasThread, "CovenThread binding mismatch")
 			require.Equal(t, tc.wantDreamer, hasDreamer, "CovenDreamer binding mismatch")
+			require.Equal(t, tc.wantThreadOnMaxRetry, threadOnMaxRetry, "CovenThread retryPolicyOnMaxAttempts mismatch")
+			require.Equal(t, tc.wantDreamerOnMaxRetry, dreamerOnMaxRetry, "CovenDreamer retryPolicyOnMaxAttempts mismatch")
 		})
 	}
 }
