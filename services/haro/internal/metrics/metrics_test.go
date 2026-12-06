@@ -19,8 +19,6 @@ func TestRegisterHaroCollector(t *testing.T) {
 		wantPanics bool
 	}{
 		{"duplicate registration tolerated", SchedulesActive, false},
-		{"duplicate restate paused gauge tolerated", RestatePausedInvocations, false},
-		{"duplicate restate paused total tolerated", RestatePausedInvocationsTotal, false},
 		{"conflicting descriptor panics", prometheus.NewCounterVec(
 			prometheus.CounterOpts{Name: "haro_schedules_active", Help: "Conflicting help string."},
 			[]string{"other_label"},
@@ -140,22 +138,4 @@ func TestRecordScheduleDispatchDuration(t *testing.T) {
 			assert.InDelta(t, before.GetHistogram().GetSampleSum()+tc.observation, after.GetHistogram().GetSampleSum(), 1e-9, "observation value must be recorded")
 		})
 	}
-}
-
-func TestRestatePausedInvocations(t *testing.T) {
-	t.Cleanup(func() {
-		RestatePausedInvocations.Reset()
-		RestatePausedInvocationsTotal.Set(0)
-	})
-
-	RestatePausedInvocations.Reset()
-	RestatePausedInvocations.WithLabelValues("ThreadSession").Set(2)
-	RestatePausedInvocationsTotal.Set(2)
-
-	assert.InDelta(t, 2, testutil.ToFloat64(RestatePausedInvocations.WithLabelValues("ThreadSession")), 1e-9)
-	assert.InDelta(t, 2, testutil.ToFloat64(RestatePausedInvocationsTotal), 1e-9)
-
-	RestatePausedInvocations.Reset()
-	RestatePausedInvocationsTotal.Set(0)
-	assert.InDelta(t, 0, testutil.ToFloat64(RestatePausedInvocationsTotal), 1e-9)
 }

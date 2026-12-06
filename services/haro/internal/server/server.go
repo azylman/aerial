@@ -741,12 +741,7 @@ func (s *Server) refreshRestatePausedMetrics(ctx context.Context) {
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
 
-	client := s.adminClient
-	if client == nil {
-		client = &http.Client{Timeout: 3 * time.Second}
-	}
-
-	resp, err := client.Do(req)
+	resp, err := s.adminClient.Do(req)
 	if err != nil {
 		log.Printf("[Haro] warning: failed to query restate admin paused invocations: %v", err)
 		return

@@ -1043,10 +1043,6 @@ func TestServer_HandleMetrics_RestatePausedInvocations(t *testing.T) {
 	body = scrapeMetrics()
 	assert.Contains(t, body, `aerial_restate_paused_invocations_total 3`)
 
-	// Nil adminClient falls back to a bounded HTTP client and still fails open cleanly.
-	nilClientSrv := &Server{handler: &tools.ToolHandler{Cfg: &config.Config{RestateAdminURL: closedURL}}}
-	nilClientSrv.refreshRestatePausedMetrics(t.Context())
-
 	// (b) Subsequent empty rows scrape clears stale per-service gauges and resets total to 0.
 	cfg.RestateAdminURL = adminStub.URL
 	adminStatus = http.StatusOK
