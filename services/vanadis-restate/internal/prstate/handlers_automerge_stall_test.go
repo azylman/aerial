@@ -398,3 +398,84 @@ func TestPRObjectService_EnsureAutoMerge_StallCheck(t *testing.T) {
 		})
 	}
 }
+
+func TestPRObjectService_HandleAutoMergeStallCheck_Rearm(t *testing.T) {
+	t.Parallel()
+	rearmReq := AutoMergeStallCheckRequest{
+		Repo:     "azylman/aerial",
+		PRNumber: 101,
+		HeadSHA:  "h1",
+		Seq:      3,
+		Rearm:    true,
+	}
+
+	t.Run("re-arms open non-draft PR and schedules non-rearm stall check", func(t *testing.T) {
+		t.Parallel()
+		st := stallTestBaseState()
+		st.AutoMergeArmed = false
+		mc, rec := newStateMock(t, st)
+		stubRun(mc, true)
+		gh := &fakeGitHub{
+			mergeability: fetchResult{pr: GitHubPR{
+				Number: 101,
+				State:  "open",
+				Head:   GitHubPRRef{SHA: "h1"},
+			}},
+			fetches: map[int]fetchResult{101: {pr: autoMergeTestPR(nil)}},
+		}
+		err := NewPRObjectService().WithGitHub(gh).HandleAutoMergeStallCheck(restate.WithMockContext(mc), rearmReq)
+		require.NoError(t, err)
+		require.Equal(t, []string{"mergeability 101", "fetch 101", "automerge PR_kwDO12345"}, gh.Calls())
+		require.NotNil(t, rec.saved)
+		require.True(t, rec.saved.AutoMergeArmed)
+		require.Equal(t, uint64(4), rec.saved.AutoMergeStallCheckSeq)
+		require.Equal(t, []sentCall{{
+			service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+			input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 4},
+			delayed: true,
+		}}, rec.sends.snapshot())
+	})
+
+	t.Run("draft PR no-ops leaving AutoMergeArmed false", func(t *testing.T) {
+		t.Parallel()
+		st := stallTestBaseState()
+		st.AutoMergeArmed = false
+		mc, rec := newStateMock(t, st)
+		stubRun(mc, true)
+		gh := &fakeGitHub{
+			mergeability: fetchResult{pr: GitHubPR{
+				Number: 101,
+				State:  "open",
+				Draft:  true,
+				Head:   GitHubPRRef{SHA: "h1"},
+			}},
+		}
+		err := NewPRObjectService().WithGitHub(gh).HandleAutoMergeStallCheck(restate.WithMockContext(mc), rearmReq)
+		require.NoError(t, err)
+		require.Equal(t, []string{"mergeability 101"}, gh.Calls())
+		require.False(t, rec.setCalled)
+		require.False(t, st.AutoMergeArmed)
+		require.Empty(t, rec.sends.snapshot())
+	})
+
+	t.Run("moved head SHA no-ops leaving AutoMergeArmed false", func(t *testing.T) {
+		t.Parallel()
+		st := stallTestBaseState()
+		st.AutoMergeArmed = false
+		mc, rec := newStateMock(t, st)
+		stubRun(mc, true)
+		gh := &fakeGitHub{
+			mergeability: fetchResult{pr: GitHubPR{
+				Number: 101,
+				State:  "open",
+				Head:   GitHubPRRef{SHA: "h2"},
+			}},
+		}
+		err := NewPRObjectService().WithGitHub(gh).HandleAutoMergeStallCheck(restate.WithMockContext(mc), rearmReq)
+		require.NoError(t, err)
+		require.Equal(t, []string{"mergeability 101"}, gh.Calls())
+		require.False(t, rec.setCalled)
+		require.False(t, st.AutoMergeArmed)
+		require.Empty(t, rec.sends.snapshot())
+	})
+}
