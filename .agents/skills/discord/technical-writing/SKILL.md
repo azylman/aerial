@@ -1,6 +1,6 @@
 ---
 name: technical-writing
-description: TRIGGER — read FIRST when authoring, refactoring, splitting, formatting, or auditing READMEs, multi-page docs/, tutorials, how-to guides, API/CLI/config references, architecture explanations, inline SVG diagrams, or web documentation portals (HTML/CSS/WCAG 2.2 AA) — load this skill before writing or editing docs even if you have already started exploring the repository.
+description: TRIGGER — read FIRST when authoring, refactoring, splitting, formatting, or auditing READMEs, multi-page docs/, static HTML/CSS documentation portals or sites (index.html, docs/*.html, styles.css, WCAG 2.2 AA), tutorials, how-to guides, API/CLI/config references, architecture explanations, or inline SVG diagrams — load this skill before writing or editing any Markdown, HTML, or CSS doc file even if you have already started exploring the workspace.
 ---
 
 # Technical writing
@@ -10,7 +10,7 @@ description: TRIGGER — read FIRST when authoring, refactoring, splitting, form
 - **Sentence-case headings everywhere**: Exactly one `<h1>`/`#` per page, sequential levels (no skips), and strict sentence case (`Quick start`, `Configuration reference`, `Architecture overview` — never Title Case; capitalize only the first word, proper nouns, acronyms, and first word after a colon/number).
 - **Clean 4-quadrant split (Diátaxis)**: Never dump all doc types into one `README.md`. Keep `README.md` as a concise landing page with working relative links to dedicated pages:
   - **Tutorial**: Numbered steps, expected output/checkpoints, and cleanup.
-  - **How-to guide**: Prerequisites, pre-action warning/caution *immediately before* every destructive command, verification step, and rollback/recovery guidance.
+  - **How-to guide**: Dedicated **Prerequisites** (or **Before you begin**) heading/section, pre-action warning/caution *immediately before* every destructive command, a verification step, and an explicit rollback/recovery section.
   - **Reference**: Dense Markdown specification tables, exact types/defaults/constraints, minimal config example (e.g. YAML), and **100% of real CLI flags, config keys, defaults, env vars, and HTTP routes** verified directly against source code (purge all stale values).
   - **Explanation / Architecture**: Design rationale, trade-offs, and accessible inline `<svg>` (`role="img"`, `aria-label`, child `<title>`) — zero procedural command walkthroughs or config dumps.
 - **Prose & links**: Concise sentences (procedural ≤20 words, prose ≤25 words), zero dismissive/filler words (`simply`, `just`, `easily`, `obviously`, `clearly`, `merely`, `straightforward`, `basically`, `trivial`), `<UPPER_SNAKE_CASE>` placeholders, descriptive link text (never `click here` / `read more` / raw URLs).
