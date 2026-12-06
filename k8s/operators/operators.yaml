@@ -292,7 +292,7 @@ spec:
         kind: HelmRepository
         name: restate-operator
         namespace: flux-system
-      version: 2.8.2
+      version: 3.2.2
   install:
     crds: CreateReplace
     remediation:
