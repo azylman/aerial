@@ -1,5 +1,5 @@
 ---
-name: aerial-go
+name: writing-go
 description: TRIGGER — read FIRST when authoring, refactoring, hardening, reviewing, or testing any Go (.go) service, module, go.mod, HTTP/PostgreSQL backend, pkg/pgtest, Bazel go_test, Restate Go SDK, or schema.sql / Atlas migration — load this skill before writing or editing Go code even if you have already started exploring the workspace.
 ---
 

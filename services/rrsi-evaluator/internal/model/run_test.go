@@ -57,7 +57,7 @@ func TestValidateDomain(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "valid sdr pulse", domain: "system-design-resilience/pulse"},
-		{name: "valid aerial-go anvil", domain: "aerial-go/anvil"},
+		{name: "valid writing-go anvil", domain: "writing-go/anvil"},
 		{name: "empty", domain: "", wantErr: true},
 		{name: "missing slash", domain: "pulse", wantErr: true},
 		{name: "traversal", domain: "system-design-resilience/../pulse", wantErr: true},
@@ -169,9 +169,9 @@ func TestRunRequest_Validate(t *testing.T) {
 				Engine:         "agy",
 				Mode:           "control",
 				Model:          "gemini-2.5-pro",
-				Domain:         "aerial-go/anvil",
+				Domain:         "writing-go/anvil",
 				DomainsRef:     "main",
-				DomainImage:    "ghcr.io/azylman/rrsi-domain-aerial-go-anvil:latest",
+				DomainImage:    "ghcr.io/azylman/rrsi-domain-writing-go-anvil:latest",
 				RunnerImage:    "ghcr.io/azylman/aerial-rrsi-domains-trial:latest",
 				GitRef:         "rrsi/cand-1",
 				TimeoutSeconds: 1800,

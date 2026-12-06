@@ -50,7 +50,7 @@ func TestLoadDomainManifest_ValidationErrors(t *testing.T) {
 	}{
 		{
 			name:         "bad_schema_version",
-			manifestJSON: `{"schema_version": 2, "skill": "aerial-go", "spec": "requirements.md"}`,
+			manifestJSON: `{"schema_version": 2, "skill": "writing-go", "spec": "requirements.md"}`,
 			wantErr:      "unsupported schema_version",
 		},
 		{
@@ -65,28 +65,28 @@ func TestLoadDomainManifest_ValidationErrors(t *testing.T) {
 		},
 		{
 			name:         "missing_spec",
-			manifestJSON: `{"schema_version": 1, "skill": "aerial-go"}`,
+			manifestJSON: `{"schema_version": 1, "skill": "writing-go"}`,
 			wantErr:      "manifest spec is required",
 		},
 		{
 			name:         "invalid_verifier_uppercase",
-			manifestJSON: `{"schema_version": 1, "skill": "aerial-go", "spec": "requirements.md", "verifier": "Bad_Bin"}`,
+			manifestJSON: `{"schema_version": 1, "skill": "writing-go", "spec": "requirements.md", "verifier": "Bad_Bin"}`,
 			wantErr:      "invalid manifest verifier",
 		},
 		{
 			name:         "invalid_verifier_traversal",
-			manifestJSON: `{"schema_version": 1, "skill": "aerial-go", "spec": "requirements.md", "verifier": "../bin"}`,
+			manifestJSON: `{"schema_version": 1, "skill": "writing-go", "spec": "requirements.md", "verifier": "../bin"}`,
 			wantErr:      "invalid manifest verifier",
 		},
 		{
 			name:         "retired_disallowed",
-			manifestJSON: `{"schema_version": 1, "skill": "aerial-go", "spec": "requirements.md", "retired": true}`,
+			manifestJSON: `{"schema_version": 1, "skill": "writing-go", "spec": "requirements.md", "retired": true}`,
 			allowRetired: false,
 			wantErr:      "domain is retired",
 		},
 		{
 			name:         "absolute_spec_path",
-			manifestJSON: `{"schema_version": 1, "skill": "aerial-go", "spec": "/etc/passwd"}`,
+			manifestJSON: `{"schema_version": 1, "skill": "writing-go", "spec": "/etc/passwd"}`,
 			wantErr:      "must be relative",
 		},
 		{
@@ -100,7 +100,7 @@ func TestLoadDomainManifest_ValidationErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
-			domainDir := filepath.Join(root, "domains", "aerial-go", "anvil")
+			domainDir := filepath.Join(root, "domains", "writing-go", "anvil")
 			require.NoError(t, os.MkdirAll(domainDir, 0o755))
 			require.NoError(t, os.WriteFile(filepath.Join(domainDir, "requirements.md"), []byte("# spec\n"), 0o644))
 			require.NoError(t, os.WriteFile(filepath.Join(domainDir, "rrsi.json"), []byte(tc.manifestJSON), 0o644))
@@ -139,12 +139,12 @@ func TestLoadDomainManifest_SymlinkEscapeBlocked(t *testing.T) {
 	require.NoError(t, os.WriteFile(secretFile, []byte("secret"), 0o644))
 
 	root := t.TempDir()
-	domainDir := filepath.Join(root, "domains", "aerial-go", "anvil")
+	domainDir := filepath.Join(root, "domains", "writing-go", "anvil")
 	require.NoError(t, os.MkdirAll(domainDir, 0o755))
 	require.NoError(t, os.Symlink(secretFile, filepath.Join(domainDir, "requirements.md")))
 	require.NoError(t, os.WriteFile(filepath.Join(domainDir, "rrsi.json"), []byte(`{
 		"schema_version": 1,
-		"skill": "aerial-go",
+		"skill": "writing-go",
 		"spec": "requirements.md"
 	}`), 0o644))
 
@@ -176,27 +176,27 @@ func TestLoadDomainManifest_PathTypeErrors(t *testing.T) {
 	}{
 		{
 			name:         "spec_is_dir",
-			manifestJSON: `{"schema_version": 1, "skill": "aerial-go", "spec": "asdir"}`,
+			manifestJSON: `{"schema_version": 1, "skill": "writing-go", "spec": "asdir"}`,
 			wantErr:      "is a directory",
 		},
 		{
 			name:         "prompt_is_dir",
-			manifestJSON: `{"schema_version": 1, "skill": "aerial-go", "spec": "requirements.md", "prompt_file": "asdir"}`,
+			manifestJSON: `{"schema_version": 1, "skill": "writing-go", "spec": "requirements.md", "prompt_file": "asdir"}`,
 			wantErr:      "is a directory",
 		},
 		{
 			name:         "prompt_abs",
-			manifestJSON: `{"schema_version": 1, "skill": "aerial-go", "spec": "requirements.md", "prompt_file": "/etc/passwd"}`,
+			manifestJSON: `{"schema_version": 1, "skill": "writing-go", "spec": "requirements.md", "prompt_file": "/etc/passwd"}`,
 			wantErr:      "must be relative",
 		},
 		{
 			name:         "seed_not_dir",
-			manifestJSON: `{"schema_version": 1, "skill": "aerial-go", "spec": "requirements.md", "seed_dir": "notadir"}`,
+			manifestJSON: `{"schema_version": 1, "skill": "writing-go", "spec": "requirements.md", "seed_dir": "notadir"}`,
 			wantErr:      "is not a directory",
 		},
 		{
 			name:         "seed_abs",
-			manifestJSON: `{"schema_version": 1, "skill": "aerial-go", "spec": "requirements.md", "seed_dir": "/tmp"}`,
+			manifestJSON: `{"schema_version": 1, "skill": "writing-go", "spec": "requirements.md", "seed_dir": "/tmp"}`,
 			wantErr:      "must be relative",
 		},
 	}
@@ -204,7 +204,7 @@ func TestLoadDomainManifest_PathTypeErrors(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			d := filepath.Join(t.TempDir(), "domains", "aerial-go", "anvil")
+			d := filepath.Join(t.TempDir(), "domains", "writing-go", "anvil")
 			require.NoError(t, os.MkdirAll(filepath.Join(d, "asdir"), 0o755))
 			require.NoError(t, os.WriteFile(filepath.Join(d, "requirements.md"), []byte("# spec\n"), 0o644))
 			require.NoError(t, os.WriteFile(filepath.Join(d, "notadir"), []byte("file"), 0o644))
