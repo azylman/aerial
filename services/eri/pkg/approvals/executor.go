@@ -20,6 +20,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -36,12 +37,15 @@ import (
 )
 
 const (
-	defaultHTTPTimeout   = 2 * time.Minute
-	defaultTokenCacheTTL = 60 * time.Second
-	defaultRetryAfter    = time.Second
-	minRetryAfter        = 100 * time.Millisecond
-	maxRetryAfter        = 5 * time.Minute
-	maxErrorBodyBytes    = 2048
+	defaultHTTPTimeout      = 2 * time.Minute
+	defaultTokenCacheTTL    = 60 * time.Second
+	defaultRetryAfter       = time.Second
+	minRetryAfter           = 100 * time.Millisecond
+	maxRetryAfter           = 5 * time.Minute
+	maxErrorBodyBytes       = 2048
+	maxOutputChunks         = 5
+	maxSummarizeOutputRunes = 32 * 1024
+	outputTruncatedSuffix   = "\n… (output truncated)"
 )
 
 // RateLimitError is returned by the approval HTTP RoundTripper when an upstream
@@ -560,7 +564,7 @@ func (e *ApprovalExecutor) deliverOutput(ctx restate.Context, req ExecuteRequest
 		}
 		content = summarized
 	}
-	chunks := delivery.SplitMessage(content, delivery.MaxDiscordMessageLength)
+	chunks := capOutputChunks(delivery.SplitMessage(content, delivery.MaxDiscordMessageLength), maxOutputChunks, delivery.MaxDiscordMessageLength)
 	_, err := e.postOutputChunks(ctx, PostOutputRequest{
 		ApprovalID: req.ApprovalID,
 		ChannelID:  req.ChannelID,
@@ -619,14 +623,47 @@ func buildSummarizePrompt(title, chosenLabel, timezone string, results []ActionR
 		fmt.Fprintf(&b, "Chosen Option: %s\n", l)
 	}
 	b.WriteString("\nAction Outputs:\n")
+	remaining := maxSummarizeOutputRunes
 	for _, r := range results {
 		out := strings.TrimSpace(delivery.RedactOutbound(r.Output))
 		if out == "" {
 			continue
 		}
+		if runes := []rune(out); len(runes) > remaining {
+			out = strings.TrimRight(string(runes[:remaining]), "\n") + outputTruncatedSuffix
+			fmt.Fprintf(&b, "\n### %s/%s\n%s\n", r.Server, r.Tool, out)
+			break
+		}
+		remaining -= utf8.RuneCountInString(out)
 		fmt.Fprintf(&b, "\n### %s/%s\n%s\n", r.Server, r.Tool, out)
 	}
 	return b.String()
+}
+
+func capOutputChunks(chunks []string, maxChunks, maxRunes int) []string {
+	if maxChunks <= 0 || len(chunks) <= maxChunks {
+		return chunks
+	}
+	capped := append([]string(nil), chunks[:maxChunks]...)
+	last := capped[maxChunks-1]
+	suffixRunes := utf8.RuneCountInString(outputTruncatedSuffix)
+	const fenceClose = "\n```"
+	fenceCloseRunes := utf8.RuneCountInString(fenceClose)
+
+	budget := max(maxRunes-suffixRunes, 0)
+	runes := []rune(last)
+	if len(runes) > budget {
+		runes = runes[:budget]
+	}
+	trimmed := strings.TrimRight(string(runes), "\n")
+	if strings.Count(trimmed, "```")%2 == 1 {
+		if fenceBudget := maxRunes - suffixRunes - fenceCloseRunes; fenceBudget >= 0 && utf8.RuneCountInString(trimmed) > fenceBudget {
+			trimmed = strings.TrimRight(string([]rune(trimmed)[:fenceBudget]), "\n")
+		}
+		trimmed += fenceClose
+	}
+	capped[maxChunks-1] = trimmed + outputTruncatedSuffix
+	return capped
 }
 
 // PostOutputRequest is sent on delayed 429 continuations to deliver remaining opt-in output chunks

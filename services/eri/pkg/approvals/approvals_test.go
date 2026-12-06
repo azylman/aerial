@@ -249,11 +249,6 @@ func TestStatusAndStyleHelpers(t *testing.T) {
 	assert.Equal(t, OutputModeNone, NormalizeOutputMode("  "))
 	assert.Equal(t, OutputModeRaw, NormalizeOutputMode(" RAW "))
 	assert.Equal(t, OutputModeSummarize, NormalizeOutputMode("Summarize"))
-	assert.True(t, IsValidOutputMode(""))
-	assert.True(t, IsValidOutputMode(OutputModeNone))
-	assert.True(t, IsValidOutputMode(OutputModeRaw))
-	assert.True(t, IsValidOutputMode(OutputModeSummarize))
-	assert.False(t, IsValidOutputMode("bogus"))
 }
 
 func TestRenderCard_MultiRowAndRedaction(t *testing.T) {

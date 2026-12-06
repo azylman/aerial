@@ -811,6 +811,33 @@ func TestApprovalExecutor_SummarizeAndDiscordHTTP(t *testing.T) {
 	assert.Nil(t, gotPayload.MessageReference)
 }
 
+func TestApprovalExecutor_OutputTruncation(t *testing.T) {
+	t.Parallel()
+
+	// Huge output is capped at maxOutputChunks with truncation marker and closed code fence.
+	chunks := make([]string, maxOutputChunks+3)
+	for i := range chunks {
+		chunks[i] = "```log\n" + strings.Repeat("x", 100)
+	}
+	capped := capOutputChunks(chunks, maxOutputChunks, 120)
+	require.Len(t, capped, maxOutputChunks)
+	last := capped[maxOutputChunks-1]
+	assert.True(t, strings.HasSuffix(last, outputTruncatedSuffix))
+	assert.Equal(t, 0, strings.Count(last, "```")%2)
+	assert.LessOrEqual(t, len([]rune(last)), 120)
+
+	// Output within limit is untouched.
+	small := []string{"chunk-1", "chunk-2"}
+	assert.Equal(t, small, capOutputChunks(small, maxOutputChunks, 120))
+
+	// buildSummarizePrompt bounds huge tool output and appends truncation marker.
+	hugePrompt := buildSummarizePrompt("Logs", "Fetch", "UTC", []ActionResult{
+		{Server: "k8s", Tool: "pods_log", OK: true, Output: strings.Repeat("a", maxSummarizeOutputRunes+5000)},
+	})
+	assert.Contains(t, hugePrompt, outputTruncatedSuffix)
+	assert.Less(t, len([]rune(hugePrompt)), maxSummarizeOutputRunes+1000)
+}
+
 func TestApprovalExecutor_DiscordHTTPAndHelpers(t *testing.T) {
 	t.Parallel()
 

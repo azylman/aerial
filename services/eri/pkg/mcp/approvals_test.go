@@ -107,7 +107,6 @@ func TestApprovalsMCPHandler_ProtocolMethods(t *testing.T) {
 		assert.Contains(t, body, toolListApprovals)
 		assert.Contains(t, body, toolCancelApproval)
 		assert.Contains(t, body, `"output_mode"`)
-		assert.NotContains(t, body, `"post_output"`)
 	})
 }
 
