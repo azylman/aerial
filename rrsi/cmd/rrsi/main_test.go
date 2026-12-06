@@ -663,7 +663,7 @@ func TestRun_RunMatrix(t *testing.T) {
 			"-evaluator-url", srv.URL,
 			"-domain", "demo/pulse",
 			"-run-prefix", "My_Suite",
-			"-engines", "agy",
+			"-engines", "agy,claude",
 			"-artifacts-dir", rootDir,
 		}, strings.NewReader(""), &stdout, &stderr)
 		require.Equal(t, 0, code, "stderr=%q", stderr.String())
@@ -671,6 +671,7 @@ func TestRun_RunMatrix(t *testing.T) {
 		var out runMatrixOutput
 		require.NoError(t, json.Unmarshal(stdout.Bytes(), &out))
 		require.NotNil(t, out.Summary)
+		require.Len(t, out.Matrix.Statuses, 2)
 		require.Len(t, out.Summary.Trials, 1)
 		require.Equal(t, "agy", out.Summary.Trials[0].Engine)
 		require.Equal(t, 2, out.Summary.Trials[0].Score.PassedCount)

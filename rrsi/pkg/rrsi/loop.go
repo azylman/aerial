@@ -591,6 +591,9 @@ func LoadMatrixSummary(artifactsRoot string, res MatrixResult, maxTranscriptByte
 			continue
 		}
 		if err := appendTrialsFromDir(dir, 1, maxTranscriptBytes, &summary, seenArms); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 			return RunGroupSummary{}, err
 		}
 	}
