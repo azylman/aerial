@@ -67,7 +67,7 @@ func TestServer_CreateRun(t *testing.T) {
 		},
 		{
 			name:       "valid create with arbitrary runner_image returns 201",
-			body:       `{"run_id":"run-02","engine":"claude","mode":"treatment","domain":"aerial-go/anvil","runner_image":"localhost:5000/custom/trial:v1","timeout_seconds":600}`,
+			body:       `{"run_id":"run-02","engine":"claude","mode":"treatment","domain":"writing-go/anvil","runner_image":"localhost:5000/custom/trial:v1","timeout_seconds":600}`,
 			wantStatus: http.StatusCreated,
 		},
 		{

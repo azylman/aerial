@@ -44,7 +44,7 @@ var excludedDiscordSkills = map[string]bool{
 }
 
 var crossEvalExcludedSkills = map[string]bool{
-	"aerial-go": true,
+	"writing-go": true,
 }
 
 var allowlistedRuleFiles = []string{

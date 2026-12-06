@@ -29,7 +29,7 @@ func createFakeAerialSource(t *testing.T) string {
 		"rules/discord/codex/01-codex.md":                             "codex-rule",
 		"rules/discord/muse/01-muse.md":                               "muse-rule",
 		".agents/skills/discord/alpha/SKILL.md":                       "# alpha",
-		".agents/skills/discord/aerial-go/SKILL.md":                   "# aerial-go",
+		".agents/skills/discord/writing-go/SKILL.md":                  "# writing-go",
 		".agents/skills/discord/ci-remediation/SKILL.md":              "# ci-remediation",
 		".agents/skills/discord/self-improvement/SKILL.md":            "# self-improvement",
 		".agents/skills/discord/vanadis-build-orchestration/SKILL.md": "# vanadis",
@@ -797,8 +797,8 @@ func TestPrepareSterileTreeCrossEvalExcludedSkill(t *testing.T) {
 		require.FailNowf(t, "test failed", "write prompt: %v", err)
 	}
 
-	aerialGoSum := sha256.Sum256([]byte("# aerial-go"))
-	wantAerialGoSHA := hex.EncodeToString(aerialGoSum[:])
+	writingGoSum := sha256.Sum256([]byte("# writing-go"))
+	wantWritingGoSHA := hex.EncodeToString(writingGoSum[:])
 
 	cases := []struct {
 		name       string
@@ -807,16 +807,16 @@ func TestPrepareSterileTreeCrossEvalExcludedSkill(t *testing.T) {
 		wantSHA    string
 	}{
 		{
-			name:       "control omits aerial-go",
+			name:       "control omits writing-go",
 			mode:       ModeControl,
 			wantSkills: []string{"alpha", "system-design-resilience"},
 			wantSHA:    "",
 		},
 		{
-			name:       "treatment includes and hashes aerial-go",
+			name:       "treatment includes and hashes writing-go",
 			mode:       ModeTreatment,
-			wantSkills: []string{"aerial-go", "alpha", "system-design-resilience"},
-			wantSHA:    wantAerialGoSHA,
+			wantSkills: []string{"alpha", "system-design-resilience", "writing-go"},
+			wantSHA:    wantWritingGoSHA,
 		},
 	}
 
@@ -826,7 +826,7 @@ func TestPrepareSterileTreeCrossEvalExcludedSkill(t *testing.T) {
 			paths, err := PrepareSterileTree(TrialConfig{
 				Engine:          "agy",
 				Mode:            tc.mode,
-				SkillName:       "aerial-go",
+				SkillName:       "writing-go",
 				PromptFilePath:  promptFile,
 				OutputDir:       filepath.Join(t.TempDir(), tc.mode),
 				SourceAerialDir: srcAerial,

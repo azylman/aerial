@@ -8,7 +8,7 @@ description: Complexity Tiers 0-3, multi-agent review panel orchestration, user-
 Universal coding, testing, scratch workspace (`scripts/aerial-pr.sh init/submit`), and repository topology invariants are always loaded via `rules/discord/04-engineering.md` and `rules/discord/06-architecture.md`. This skill defines the **Complexity Tiers (0–3)**, **Multi-Agent Review Panel**, **User-Visible Plan Contracts**, and **Dynamic Scope Re-Tiering**.
 
 ## Companion Skills (Load Only When Needed)
-- **Go & Declarative SQL/Atlas Migrations**: [`../aerial-go/SKILL.md`](../aerial-go/SKILL.md)
+- **Go & Declarative SQL/Atlas Migrations**: [`../writing-go/SKILL.md`](../writing-go/SKILL.md)
 - **Vanadis Multi-Chunk Build Orchestration & DAG Authoring**: [`../vanadis-build-orchestration/SKILL.md`](../vanadis-build-orchestration/SKILL.md)
 - **Event-Driven CI & RoboRev Remediation**: [`../ci-remediation/SKILL.md`](../ci-remediation/SKILL.md)
 - **Resilient System Design (Restate & NATS JetStream)**: [`../system-design-resilience/SKILL.md`](../system-design-resilience/SKILL.md)

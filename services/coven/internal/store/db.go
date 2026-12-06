@@ -75,7 +75,7 @@ type ProceduralCandidate struct {
 var BlockedCoreSkills = map[string]struct{}{
 	"self-improvement":               {},
 	"vanadis-build-orchestration":    {},
-	"aerial-go":                      {},
+	"writing-go":                     {},
 	"ci-remediation":                 {},
 	"incident-triage":                {},
 	"transcript-search":              {},

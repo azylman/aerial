@@ -145,12 +145,12 @@ func TestRun_VerifierError(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	domainDir := filepath.Join(root, "domains", "aerial-go", "anvil")
+	domainDir := filepath.Join(root, "domains", "writing-go", "anvil")
 	require.NoError(t, os.MkdirAll(domainDir, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(domainDir, "requirements.md"), []byte("# anvil\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(domainDir, "rrsi.json"), []byte(`{
 		"schema_version": 1,
-		"skill": "aerial-go",
+		"skill": "writing-go",
 		"spec": "requirements.md",
 		"verifier": "anvil-grader"
 	}`), 0o644))
