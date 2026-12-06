@@ -343,6 +343,25 @@ func TestValidateMetadataRunIdentity(t *testing.T) {
 	}
 }
 
+func TestMetadataWorkflowPath(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, repo, want string
+	}{
+		{"aerial", "azylman/aerial", ".github/workflows/docker-publish.yml"},
+		{"aerial-sidecars", "azylman/aerial-sidecars", ".github/workflows/docker-publish.yml"},
+		{"mirrormere", "azylman/mirrormere", ".github/workflows/docker-publish.yml"},
+		{"agentsview", "azylman/agentsview", ".github/workflows/docker-publish.yml"},
+		{"non-producer", "azylman/aerial-config", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, MetadataWorkflowPath(tc.repo))
+		})
+	}
+}
+
 func TestIsMetadataWorkflowPath(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -368,6 +387,11 @@ func TestIsMetadataWorkflowPath(t *testing.T) {
 		{"mirrormere main dispatch docker-publish", "azylman/mirrormere", ".github/workflows/docker-publish.yml", model.BuildEventDispatch, true},
 		{"mirrormere main push ci rejected", "azylman/mirrormere", ".github/workflows/ci.yml", model.BuildEventPush, false},
 		{"mirrormere dispatch ci rejected", "azylman/mirrormere", ".github/workflows/ci.yml", model.BuildEventDispatch, false},
+		{"agentsview pr ci rejected", "azylman/agentsview", ".github/workflows/ci.yml", model.GHEventPullRequest, false},
+		{"agentsview pr docker-publish rejected", "azylman/agentsview", ".github/workflows/docker-publish.yml", model.GHEventPullRequest, false},
+		{"agentsview main push docker-publish", "azylman/agentsview", ".github/workflows/docker-publish.yml", model.BuildEventPush, true},
+		{"agentsview main dispatch docker-publish", "azylman/agentsview", ".github/workflows/docker-publish.yml", model.BuildEventDispatch, true},
+		{"agentsview main push ci rejected", "azylman/agentsview", ".github/workflows/ci.yml", model.BuildEventPush, false},
 		{"non-producer repo", "azylman/aerial-config", ".github/workflows/ci.yml", model.GHEventPullRequest, false},
 		{"empty path", "azylman/aerial", "", model.GHEventPullRequest, false},
 	}

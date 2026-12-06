@@ -185,7 +185,16 @@ func TestResolveStructuredWorkflowImages(t *testing.T) {
 	t.Parallel()
 	ok := tRun(1, "completed", model.ConclusionSuccess)
 	engine := tMeta(1, "engine")
-	sidecars, display := "example/aerial-sidecars", "example/mirrormere"
+	sidecars, display, agentsview := "example/aerial-sidecars", "example/mirrormere", "azylman/agentsview"
+	agentsviewChecks := checks(tCheck(tFinalOf(tRepoMeta(agentsview, 1, "agentsview", "agentsview"), prwire.BuildResult{
+		Service:       "agentsview",
+		ImageName:     "agentsview",
+		State:         model.ConclusionSuccess,
+		Pushed:        true,
+		SourceAttempt: 1,
+		ImageRefs:     []string{"ghcr.io/azylman/agentsview:" + tHead},
+		Digest:        tDigest,
+	})))
 	tests := []struct {
 		name     string
 		repo     string
@@ -201,6 +210,7 @@ func TestResolveStructuredWorkflowImages(t *testing.T) {
 		{"aerial service mapping", tRepo, metadataAPI{runs: runs(ok), checks: tPublished(engine)}, WorkflowRunEvent{tRunID, 1, tHead}, []string{"ghcr.io/example/engine:latest"}, nil, false, nil, false, false},
 		{"sidecar service mapping", sidecars, metadataAPI{runs: runs(tRepoRun(sidecars, 1, model.BuildEventPush, "completed", model.ConclusionSuccess)), checks: tPublished(tRepoMeta(sidecars, 1, "engine", "aerial-sidecar-engine"))}, WorkflowRunEvent{tRunID, 1, tHead}, []string{"ghcr.io/example/engine:latest"}, nil, false, nil, false, false},
 		{"display service mapping", display, metadataAPI{runs: runs(tRepoRun(display, 1, model.BuildEventPush, "completed", model.ConclusionSuccess)), checks: tPublished(tRepoMeta(display, 1, "engine", "mirrormere-engine"))}, WorkflowRunEvent{tRunID, 1, tHead}, []string{"ghcr.io/example/engine:latest"}, nil, false, nil, false, false},
+		{"agentsview single-job final", agentsview, metadataAPI{runs: runs(tRepoRun(agentsview, 1, model.BuildEventPush, "completed", model.ConclusionSuccess)), checks: agentsviewChecks}, WorkflowRunEvent{tRunID, 1, tHead}, []string{"ghcr.io/azylman/agentsview:latest"}, nil, false, nil, false, false},
 		{"manual dispatch", tRepo, metadataAPI{runs: runs(withEvent(ok, model.BuildEventDispatch)), checks: tPublished(withMetaEvent(engine, model.BuildEventDispatch))}, WorkflowRunEvent{tRunID, 1, tHead}, []string{"ghcr.io/example/engine:latest"}, nil, false, nil, false, false},
 		{"paginated transport", tRepo, metadataAPI{runs: runs(ok), checks: tPublished(engine), paginate: true}, WorkflowRunEvent{tRunID, 1, tHead}, []string{"ghcr.io/example/engine:latest"}, nil, false, nil, false, false},
 		{"explicit empty selection", tRepo, metadataAPI{runs: runs(ok), checks: tPublished(tMeta(1))}, WorkflowRunEvent{tRunID, 1, tHead}, []string{}, nil, false, nil, false, false},
