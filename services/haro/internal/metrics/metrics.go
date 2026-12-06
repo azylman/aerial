@@ -8,7 +8,8 @@ import (
 )
 
 const (
-	labelScheduleType = "schedule_type"
+	labelScheduleType  = "schedule_type"
+	labelTargetService = "target_service"
 )
 
 var (
@@ -36,6 +37,21 @@ var (
 		},
 		[]string{labelScheduleType},
 	)
+
+	RestatePausedInvocations = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "aerial_restate_paused_invocations",
+			Help: "Number of paused Restate invocations by target service.",
+		},
+		[]string{labelTargetService},
+	)
+
+	RestatePausedInvocationsTotal = prometheus.NewGauge(
+		prometheus.GaugeOpts{
+			Name: "aerial_restate_paused_invocations_total",
+			Help: "Total number of paused Restate invocations across all services.",
+		},
+	)
 )
 
 var (
@@ -52,6 +68,9 @@ func init() {
 	RegisterHaroCollector(SchedulesActive)
 	RegisterHaroCollector(ScheduleRunsTotal)
 	RegisterHaroCollector(ScheduleDispatchDurationSeconds)
+	RegisterHaroCollector(RestatePausedInvocations)
+	RegisterHaroCollector(RestatePausedInvocationsTotal)
+	RestatePausedInvocationsTotal.Set(0)
 
 	for _, st := range knownScheduleTypes {
 		SchedulesActive.WithLabelValues(st).Set(0)
