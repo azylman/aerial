@@ -2,6 +2,7 @@ package approvals
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/agent"
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
 )
@@ -57,12 +59,62 @@ type ExecuteRequest struct {
 	MessageID      string           `json:"message_id,omitempty"`
 	Title          string           `json:"title,omitempty"`
 	ChosenLabel    string           `json:"chosen_label,omitempty"`
+	DecidedBy      string           `json:"decided_by,omitempty"`
+	WakePrompt     string           `json:"wake_prompt,omitempty"`
 	OutputMode     string           `json:"output_mode,omitempty"`
 	Generation     int              `json:"generation"`
 	Actions        []ApprovalAction `json:"actions"`
 	StartIndex     int              `json:"start_index,omitempty"`
 	PriorResults   []ActionResult   `json:"prior_results,omitempty"`
 	AttemptOrdinal int              `json:"attempt_ordinal,omitempty"`
+}
+
+// threadWakeEnqueueRequest matches queue.ThreadEnqueueRequest's JSON wire contract
+// for one-way ObjectSend calls to ThreadSession/<channel_id>/Enqueue.
+type threadWakeEnqueueRequest struct {
+	Prompt    string `json:"prompt,omitempty"`
+	ChannelID string `json:"channel_id,omitempty"`
+	MessageID string `json:"message_id,omitempty"`
+}
+
+func approvalWakeMessageID(approvalID string) string {
+	return "approval-wake-" + strings.TrimSpace(approvalID)
+}
+
+func buildApprovalWakePrompt(title, chosenLabel, decidedBy, wakePrompt string, results []ActionResult) string {
+	var b strings.Builder
+	b.WriteString("[APPROVAL SELECTED]\n")
+	if t := strings.TrimSpace(delivery.RedactOutbound(title)); t != "" {
+		fmt.Fprintf(&b, "Approval: %s\n", t)
+	}
+	if l := strings.TrimSpace(delivery.RedactOutbound(chosenLabel)); l != "" {
+		fmt.Fprintf(&b, "Choice: %s\n", l)
+	}
+	if d := strings.TrimSpace(delivery.RedactOutbound(decidedBy)); d != "" {
+		fmt.Fprintf(&b, "Decided by: %s\n", d)
+	}
+	if len(results) > 0 {
+		b.WriteString("Action results:\n")
+		for _, r := range results {
+			status := "ok"
+			if !r.OK {
+				status = "error"
+			}
+			line := fmt.Sprintf("- %s.%s (%s)", r.Server, r.Tool, status)
+			if out := strings.TrimSpace(delivery.RedactOutbound(r.Output)); out != "" {
+				line += ": " + strutil.TruncateRunes(out, 500)
+			} else if errMsg := strings.TrimSpace(delivery.RedactOutbound(r.Error)); errMsg != "" {
+				line += ": " + strutil.TruncateRunes(errMsg, 500)
+			}
+			b.WriteString(line)
+			b.WriteByte('\n')
+		}
+	}
+	if wp := strings.TrimSpace(delivery.RedactOutbound(wakePrompt)); wp != "" {
+		b.WriteByte('\n')
+		b.WriteString(wp)
+	}
+	return strings.TrimSpace(b.String())
 }
 
 // SyncCardRequest is sent by ApprovalObject to ApprovalExecutor.SyncCard to post or edit a Discord card.
@@ -278,28 +330,10 @@ func (o *ApprovalObject) Choose(ctx restate.ObjectContext, req ChooseRequest) (A
 	st.DecidedAt = &now
 	st.UpdatedAt = now
 
+	wakePrompt := strings.TrimSpace(chosen.WakePrompt)
+
 	if len(chosen.Actions) == 0 {
-		st.Status = StatusCompleted
-		st.Options = nil // scrub raw options/actions on terminal state
-
-		if o.store != nil {
-			id, optID, optLabel, decidedBy, gen := st.ID, st.ChosenOptionID, st.ChosenLabel, st.DecidedBy, st.Generation
-			if _, err := restate.Run(ctx, func(runCtx restate.RunContext) (restate.Void, error) {
-				_, dbErr := o.store.RecordOutcome(runCtx, id, StatusCompleted, optID, optLabel, decidedBy, now, nil, "", gen)
-				return restate.Void{}, classifyStoreError(dbErr)
-			}, restate.WithName("pg-record-outcome")); err != nil {
-				return Approval{}, err
-			}
-		}
-
-		restate.Set(ctx, stateKey, st)
-		if st.MessageID != "" {
-			restate.ServiceSend(ctx, o.execName, "SyncCard").Send(SyncCardRequest{
-				Approval:   st.toApproval(),
-				Generation: st.Generation,
-			})
-		}
-		return st.toApproval(), nil
+		return o.completeWithoutActions(ctx, st, now, wakePrompt)
 	}
 
 	st.Status = StatusExecuting
@@ -324,6 +358,8 @@ func (o *ApprovalObject) Choose(ctx restate.ObjectContext, req ChooseRequest) (A
 		MessageID:   st.MessageID,
 		Title:       st.Title,
 		ChosenLabel: st.ChosenLabel,
+		DecidedBy:   st.DecidedBy,
+		WakePrompt:  wakePrompt,
 		OutputMode:  st.OutputMode,
 		Generation:  st.Generation,
 		Actions:     actions,
@@ -336,6 +372,37 @@ func (o *ApprovalObject) Choose(ctx restate.ObjectContext, req ChooseRequest) (A
 		})
 	}
 
+	return st.toApproval(), nil
+}
+
+func (o *ApprovalObject) completeWithoutActions(ctx restate.ObjectContext, st approvalState, now time.Time, wakePrompt string) (Approval, error) {
+	st.Status = StatusCompleted
+	st.Options = nil // scrub raw options/actions on terminal state
+
+	if o.store != nil {
+		id, optID, optLabel, decidedBy, gen := st.ID, st.ChosenOptionID, st.ChosenLabel, st.DecidedBy, st.Generation
+		if _, err := restate.Run(ctx, func(runCtx restate.RunContext) (restate.Void, error) {
+			_, dbErr := o.store.RecordOutcome(runCtx, id, StatusCompleted, optID, optLabel, decidedBy, now, nil, "", gen)
+			return restate.Void{}, classifyStoreError(dbErr)
+		}, restate.WithName("pg-record-outcome")); err != nil {
+			return Approval{}, err
+		}
+	}
+
+	restate.Set(ctx, stateKey, st)
+	if st.MessageID != "" {
+		restate.ServiceSend(ctx, o.execName, "SyncCard").Send(SyncCardRequest{
+			Approval:   st.toApproval(),
+			Generation: st.Generation,
+		})
+	}
+	if wakePrompt != "" && strings.TrimSpace(st.ChannelID) != "" {
+		restate.ObjectSend(ctx, eriwire.ThreadSessionServiceName(st.Agent), st.ChannelID, "Enqueue").Send(threadWakeEnqueueRequest{
+			Prompt:    buildApprovalWakePrompt(st.Title, st.ChosenLabel, st.DecidedBy, wakePrompt, nil),
+			ChannelID: st.ChannelID,
+			MessageID: approvalWakeMessageID(st.ID),
+		})
+	}
 	return st.toApproval(), nil
 }
 

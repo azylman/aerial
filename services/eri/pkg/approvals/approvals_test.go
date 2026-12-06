@@ -133,6 +133,7 @@ func TestStageRequest_Validate_OptionsAndActions(t *testing.T) {
 	for i := range tooManyActions {
 		tooManyActions[i] = ApprovalAction{Server: "ha", Tool: "ping"}
 	}
+	largeValidArgs := map[string]any{"blob": strings.Repeat("x", 40*1024)}
 	hugeArgs := map[string]any{"blob": strings.Repeat("x", MaxActionArgsBytes+10)}
 
 	tests := []struct {
@@ -149,9 +150,12 @@ func TestStageRequest_Validate_OptionsAndActions(t *testing.T) {
 		{name: "invalid option style", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", Style: "rainbow"}}), wantErr: "invalid style"},
 		{name: "empty style defaults valid", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", Style: ""}})},
 		{name: "valid multibyte label within rune limit", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: strings.Repeat("漢", 30)}})},
+		{name: "valid wake_prompt within rune limit", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", WakePrompt: strings.Repeat("漢", MaxWakePromptLen)}})},
+		{name: "wake_prompt exceeds max runes", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", WakePrompt: strings.Repeat("a", MaxWakePromptLen+1)}}), wantErr: "wake_prompt must be at most"},
 		{name: "too many actions", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", Actions: tooManyActions}}), wantErr: "actions must contain at most"},
 		{name: "missing action server", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", Actions: []ApprovalAction{{Server: "", Tool: "t"}}}}), wantErr: "action server is required"},
 		{name: "missing action tool", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", Actions: []ApprovalAction{{Server: "s", Tool: ""}}}}), wantErr: "action tool is required"},
+		{name: "action arguments 40KB allowed within 64KB cap", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", Actions: []ApprovalAction{{Server: "s", Tool: "t", Arguments: largeValidArgs}}}})},
 		{name: "action arguments exceed max bytes", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", Actions: []ApprovalAction{{Server: "s", Tool: "t", Arguments: hugeArgs}}}}), wantErr: "action arguments exceed"},
 	}
 

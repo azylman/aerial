@@ -322,7 +322,7 @@ func approvalsToolDefinitions() []approvalToolDef {
 	return []approvalToolDef{
 		{
 			Name:        toolStageApproval,
-			Description: "Stage a deterministic multi-choice action approval card in Discord. Each button is an entry in options; options with empty actions complete immediately (e.g. Reject/Dismiss).",
+			Description: "Stage a deterministic multi-choice action approval card in Discord. Each button is an entry in options; options with empty actions and no wake_prompt complete quietly (e.g. Reject/Dismiss), while options with wake_prompt wake the thread with an agent turn.",
 			InputSchema: map[string]any{
 				schemaKeyType: schemaTypeObject,
 				schemaKeyReq:  []string{fieldTitle, fieldChannelID, "options"},
@@ -340,10 +340,11 @@ func approvalsToolDefinitions() []approvalToolDef {
 							schemaKeyType: schemaTypeObject,
 							schemaKeyReq:  []string{"id", "label"},
 							schemaKeyProps: map[string]any{
-								"id":      map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Option ID matching ^[a-z0-9][a-z0-9_-]{0,23}$."},
-								"label":   map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Button label (1-80 chars)."},
-								"style":   map[string]any{schemaKeyType: schemaTypeString, "enum": []string{"primary", "secondary", "success", "danger"}},
-								"summary": map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Optional description of what this choice does."},
+								"id":          map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Option ID matching ^[a-z0-9][a-z0-9_-]{0,23}$."},
+								"label":       map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Button label (1-80 chars)."},
+								"style":       map[string]any{schemaKeyType: schemaTypeString, "enum": []string{"primary", "secondary", "success", "danger"}},
+								"summary":     map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Optional description of what this choice does."},
+								"wake_prompt": map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Optional prompt that wakes the Discord thread with an agent turn when this option is selected (either standalone when actions is empty, or after actions succeed; max 4000 chars)."},
 								"actions": map[string]any{
 									schemaKeyType: schemaTypeArray,
 									schemaKeyDesc: "Zero or more MCP tool calls to execute deterministically when chosen.",

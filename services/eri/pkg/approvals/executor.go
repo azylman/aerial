@@ -27,6 +27,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	mcpclient "github.com/azylman/aerial/pkg/mcpkit/client"
 	"github.com/azylman/aerial/pkg/progresscard"
@@ -495,6 +496,8 @@ func (e *ApprovalExecutor) Execute(ctx restate.Context, req ExecuteRequest) (res
 					MessageID:      req.MessageID,
 					Title:          req.Title,
 					ChosenLabel:    req.ChosenLabel,
+					DecidedBy:      req.DecidedBy,
+					WakePrompt:     req.WakePrompt,
 					OutputMode:     req.OutputMode,
 					Generation:     req.Generation,
 					Actions:        req.Actions,
@@ -542,6 +545,14 @@ func (e *ApprovalExecutor) Execute(ctx restate.Context, req ExecuteRequest) (res
 
 	if err := e.deliverOutput(ctx, req, results); err != nil {
 		return restate.Void{}, err
+	}
+
+	if wakePrompt := strings.TrimSpace(req.WakePrompt); wakePrompt != "" && strings.TrimSpace(req.ChannelID) != "" {
+		restate.ObjectSend(ctx, eriwire.ThreadSessionServiceName(req.Agent), req.ChannelID, "Enqueue").Send(threadWakeEnqueueRequest{
+			Prompt:    buildApprovalWakePrompt(req.Title, req.ChosenLabel, req.DecidedBy, wakePrompt, results),
+			ChannelID: req.ChannelID,
+			MessageID: approvalWakeMessageID(req.ApprovalID),
+		})
 	}
 
 	return restate.Void{}, nil
