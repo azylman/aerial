@@ -17,6 +17,7 @@ description: >-
 Verify every item before considering any frontend build, dashboard, media panel, or refactor complete:
 
 - **Build & React Compiler**: Configure `babel-plugin-react-compiler` in `vite.config.ts` (`plugins: [react(), babel({ presets: [reactCompilerPreset()] })]` with `@vitejs/plugin-react` v6 + `@rolldown/plugin-babel`, or `plugins: [react({ babel: { plugins: ['babel-plugin-react-compiler'] } })]`) and verify `npx tsc --noEmit && npm run build` passes cleanly.
+- **TypeScript & Vite Hygiene**: Enforce strict `tsconfig.json` (`noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`), zero `any` or unsafe boundary casts (`unknown` + type guards/Zod), discriminated async view states, parallel `Promise.all` + `React.lazy` code splitting, and zero secrets in `VITE_*` — see [references/typescript-vite.md](references/typescript-vite.md).
 - **Zero-Cascade Render Isolation**: Store push-driven or shared state in Zustand v5 (`create<Store>()(...)`) and subscribe with atomic per-key selectors (`useStore((s) => s.items[id] ?? EMPTY_ITEM)` or `useShallow` for multi-field slices). Never call bare `useStore()`, never put live-updating state in React `Context`, and colocate fast-ticking hooks (1Hz clocks, playback progress, drag/hover state) in leaf components so untouched siblings commit **0 times** during bursts or ticks.
 - **PWA, Touch & CSS Ergonomics**:
   - Include `<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">` and `<meta name="theme-color" content="...">` in `index.html`.
@@ -89,4 +90,5 @@ Runs each server in an isolated `os.setsid` process group, polls HTTP readiness 
 - Do not allow unrelated components to re-render when a single widget's SSE data or 1Hz timer updates.
 - Do not use `transition: all` / `transition-all`, `<div onClick>`, or astral emoji icons in UI chrome.
 - Do not read or mutate `ref.current` during render or use `useRef` to store state that belongs in `useState`/Zustand.
+- Do not use `any`, unsafe `res.json() as T` / `JSON.parse(...) as T` boundary casts, independent `isLoading`/`error`/`data` booleans, sequential fetch waterfalls, or secrets in `VITE_*` env vars.
 - Do not port, wrap, or leave behind legacy imperative OOP controller classes (`document.getElementById`, `document.createElement`, `.innerHTML`, manual `addEventListener`), or let single modules exceed `400–500` LOC (hard ceiling `1,500` LOC).
