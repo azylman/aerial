@@ -199,10 +199,10 @@ type discoveryManifest struct {
 }
 
 // bindPRObjectHandlers and bindRepoObjectHandlers are the complete sorted
-// handler sets the default-agent runner registers (35 and 15).
+// handler sets the default-agent runner registers (36 and 15).
 var (
 	bindPRObjectHandlers = []string{
-		"GetBuildLifecycle", "GetDeployView", "HandleApprovalPassed", "HandleAutoMergeStallCheck", "HandleBranchConflict", "HandleBuildMetadata", "HandleCIRecovered",
+		"GetBuildLifecycle", "GetDeployView", "HandleApprovalPassed", "HandleAutoMergeDisarmed", "HandleAutoMergeStallCheck", "HandleBranchConflict", "HandleBuildMetadata", "HandleCIRecovered",
 		"HandleCheckFailed", "HandleCheckPassed", "HandleCheckRerunRequested", "HandleCheckStatus", "HandleClosed", "HandleCollaboratorAlert", "HandleConflict",
 		"HandleDeployAttemptFailed",
 		"HandleDeployFailed", "HandleDeployFailureDeadline", "HandleDeployObserved", "HandleDeploySuccess", "HandleHeadRefMissing",

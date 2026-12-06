@@ -610,13 +610,15 @@ func runVerdict[D any](s *PRObjectService, ctx restate.ObjectContext, ev PREvent
 }
 
 // commitConflictPublished records the published conflict SHA and the
-// conflict row status, and persists them on apply.
+// conflict row status, clears AutoMergeArmed so a subsequent synchronize can
+// re-arm auto-merge, and persists them on apply.
 func (s *PRObjectService) commitConflictPublished(ctx restate.ObjectContext, st *PRState, ev PREvent) error {
 	out, err := RecordConflictPublished(st, ev)
 	if err != nil || out.Disposition != DispositionApply {
 		return err
 	}
 	st.ApplyRegistryConflict()
+	st.AutoMergeArmed = false
 	restate.Set(ctx, s.stateKey, st)
 	return nil
 }
@@ -815,6 +817,30 @@ func (s *PRObjectService) HandleReadyForReview(ctx restate.ObjectContext, ev PRE
 	if s.github != nil && !st.Terminal.Absorbing() {
 		s.ensurePRAutoMerge(ctx, st)
 	}
+	return nil
+}
+
+// HandleAutoMergeDisarmed clears AutoMergeArmed when GitHub reports a
+// bot-attributed auto-merge disable so a subsequent synchronize or
+// ready_for_review event re-arms squash auto-merge. Synapse caller wiring
+// is intentionally deferred to a follow-up rollout chunk after this handler
+// is registered and live in Restate.
+func (s *PRObjectService) HandleAutoMergeDisarmed(ctx restate.ObjectContext, ev PREvent) error {
+	if strings.TrimSpace(ev.Repo) == "" || ev.PRNumber <= 0 {
+		return nil
+	}
+	st, err := restate.Get[*PRState](ctx, s.stateKey)
+	if err != nil {
+		return err
+	}
+	if st == nil || st.Terminal.Absorbing() {
+		return nil
+	}
+	if st.ApplyEvent(ev) != DispositionApply {
+		return nil
+	}
+	st.AutoMergeArmed = false
+	restate.Set(ctx, s.stateKey, st)
 	return nil
 }
 
@@ -1020,6 +1046,7 @@ func (s *PRObjectService) HandleSynchronized(ctx restate.ObjectContext, ev PREve
 		// knows the row was in conflict, so the synapse edge never sends a
 		// follow-up HandleConflictResolved.
 		resolveConflict(st)
+		st.AutoMergeArmed = false
 	}
 	st.DisarmDeployFailure()
 	st.ApplyIdentity(ev.Branch, ev.Title)
