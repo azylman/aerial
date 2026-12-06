@@ -38,7 +38,6 @@ type GitHubPullRequest struct {
 		SHA  string `json:"sha"`
 		Ref  string `json:"ref"`
 		Repo *struct {
-			Fork     bool   `json:"fork"`
 			FullName string `json:"full_name"`
 		} `json:"repo"`
 	} `json:"head"`
@@ -157,7 +156,7 @@ func validatePRRepoBinding(pr *gitHubPullRequest, fullRepo string) bool {
 	if pr.Head.Repo == nil || pr.Base.Repo == nil {
 		return false
 	}
-	return githubapi.IsSameRepoPR(pr.Head.Repo.FullName, pr.Base.Repo.FullName, fullRepo, pr.Head.Repo.Fork)
+	return githubapi.IsSameRepoPR(pr.Head.Repo.FullName, pr.Base.Repo.FullName, fullRepo)
 }
 
 func validatePRBranchBinding(pr *gitHubPullRequest, ev prwire.PRLifecycleEvent, build model.VanadisBuild, chunk model.VanadisChunk, fullRepo string) bool {

@@ -697,8 +697,13 @@ func TestReflectTurnRunner(t *testing.T) {
 			require.NotNil(t, opts.AbortTimeout)
 			assert.Equal(t, 255*time.Minute, *opts.InactivityTimeout)
 			assert.Equal(t, 255*time.Minute, *opts.AbortTimeout)
-			// No retry policy: the server default retries, then PAUSES; nothing configures KILL.
-			assert.Nil(t, opts.InvocationRetryPolicy)
+			require.NotNil(t, opts.InvocationRetryPolicy)
+			assert.Nil(t, opts.InvocationRetryPolicy.InitialInterval)
+			assert.Nil(t, opts.InvocationRetryPolicy.ExponentiationFactor)
+			assert.Nil(t, opts.InvocationRetryPolicy.MaxInterval)
+			assert.Nil(t, opts.InvocationRetryPolicy.MaxAttempts)
+			require.NotNil(t, opts.InvocationRetryPolicy.OnMaxAttempts)
+			assert.Equal(t, "KILL", string(*opts.InvocationRetryPolicy.OnMaxAttempts))
 		})
 	}
 }

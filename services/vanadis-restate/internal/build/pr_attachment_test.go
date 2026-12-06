@@ -108,17 +108,14 @@ func stubGitHubOpenPR() *executor.GitHubPullRequest {
 			SHA  string `json:"sha"`
 			Ref  string `json:"ref"`
 			Repo *struct {
-				Fork     bool   `json:"fork"`
 				FullName string `json:"full_name"`
 			} `json:"repo"`
 		}{
 			SHA: "head-sha-123",
 			Ref: "feat/branch",
 			Repo: &struct {
-				Fork     bool   `json:"fork"`
 				FullName string `json:"full_name"`
 			}{
-				Fork:     false,
 				FullName: "example-owner/aerial",
 			},
 		},
@@ -148,7 +145,6 @@ func stubGitHubMergedPR() *executor.GitHubPullRequest {
 			SHA  string `json:"sha"`
 			Ref  string `json:"ref"`
 			Repo *struct {
-				Fork     bool   `json:"fork"`
 				FullName string `json:"full_name"`
 			} `json:"repo"`
 		}{

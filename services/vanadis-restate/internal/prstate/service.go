@@ -880,7 +880,7 @@ func shouldEnablePRAutoMerge(pr GitHubPR, repo string) bool {
 	if strings.TrimSpace(pr.NodeID) == "" {
 		return false
 	}
-	if pr.Head.Repo == nil || pr.Base.Repo == nil || !githubapi.IsSameRepoPR(pr.Head.Repo.FullName, pr.Base.Repo.FullName, repo, pr.Head.Repo.Fork) {
+	if pr.Head.Repo == nil || pr.Base.Repo == nil || !githubapi.IsSameRepoPR(pr.Head.Repo.FullName, pr.Base.Repo.FullName, repo) {
 		return false
 	}
 	owner, _, _ := strings.Cut(repo, "/")

@@ -33,8 +33,8 @@ import (
 // plus the attempt context's +1 minute pad, plus a 14 minute margin.
 const TurnHoldTimeout = time.Duration(config.MaxTurnTimeoutMinutes+1+14) * time.Minute
 
-// Turn runner timeouts. No retry policy is declared: the server default applies, which pauses an
-// invocation once exhausted and never kills it.
+// Turn runner timeouts. Only on-max-attempts is overridden to kill; backoff intervals and max
+// attempts stay unset so Restate's server-default 1h retry policy applies before killing.
 const (
 	TurnRunnerInactivityTimeout   = TurnHoldTimeout
 	TurnRunnerAbortTimeout        = TurnHoldTimeout
@@ -86,18 +86,31 @@ func (s *TurnRunnerService) ServiceName() string {
 type TurnRunnerOptions struct {
 	InactivityTimeout time.Duration
 	AbortTimeout      time.Duration
+	KillOnMaxAttempts bool
 }
 
-// TurnRunnerReflectOptions returns the TurnRunner's inactivity and abort timeouts, and nothing
-// else: no retry policy, so Restate's server default applies.
+// TurnRunnerReflectOptions returns the TurnRunner's inactivity and abort timeouts plus
+// KillOnMaxAttempts so exhausted invocations are killed instead of paused under Restate's
+// server-default 1h retry policy.
 func TurnRunnerReflectOptions() TurnRunnerOptions {
-	return TurnRunnerOptions{InactivityTimeout: TurnRunnerInactivityTimeout, AbortTimeout: TurnRunnerAbortTimeout}
+	return TurnRunnerOptions{
+		InactivityTimeout: TurnRunnerInactivityTimeout,
+		AbortTimeout:      TurnRunnerAbortTimeout,
+		KillOnMaxAttempts: true,
+	}
 }
 
 // ReflectTurnRunner reflects svc into a Restate service definition with TurnRunnerReflectOptions.
 func ReflectTurnRunner(svc *TurnRunnerService) restate.ServiceDefinition {
 	o := TurnRunnerReflectOptions()
-	return restate.Reflect(svc, restate.WithInactivityTimeout(o.InactivityTimeout), restate.WithAbortTimeout(o.AbortTimeout))
+	opts := []restate.ServiceDefinitionOption{
+		restate.WithInactivityTimeout(o.InactivityTimeout),
+		restate.WithAbortTimeout(o.AbortTimeout),
+	}
+	if o.KillOnMaxAttempts {
+		opts = append(opts, restate.WithInvocationRetryPolicy(restate.KillOnMaxAttempts()))
+	}
+	return restate.Reflect(svc, opts...)
 }
 
 // RunBurst runs one burst turn of a ThreadSession key.

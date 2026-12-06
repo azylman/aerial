@@ -2,6 +2,7 @@ package prstate
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"reflect"
@@ -809,6 +810,22 @@ func autoMergeTestPR(mod func(*GitHubPR)) GitHubPR {
 	return p
 }
 
+func forkedRepoSameRepoPR(t *testing.T) GitHubPR {
+	t.Helper()
+	var pr GitHubPR
+	err := json.Unmarshal([]byte(`{
+		"node_id": "PR_kwDO12345",
+		"number": 101,
+		"state": "open",
+		"author_association": "OWNER",
+		"user": {"login": "azylman"},
+		"head": {"ref": "feat-1", "sha": "h1", "repo": {"fork": true, "full_name": "azylman/aerial"}},
+		"base": {"ref": "main", "repo": {"fork": true, "full_name": "azylman/aerial"}}
+	}`), &pr)
+	require.NoError(t, err)
+	return pr
+}
+
 func TestPRObjectService_HandleOpenedAndReopenedAutoMerge(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -832,7 +849,8 @@ func TestPRObjectService_HandleOpenedAndReopenedAutoMerge(t *testing.T) {
 		{name: "draft pr skips auto-merge", pr: autoMergeTestPR(func(p *GitHubPR) { p.Draft = true }), wantSet: true, wantCalls: []string{"fetch 101"}},
 		{name: "closed or merged pr skips auto-merge", pr: autoMergeTestPR(func(p *GitHubPR) { p.State = "closed" }), wantSet: true, wantCalls: []string{"fetch 101"}},
 		{name: "empty node id skips", pr: autoMergeTestPR(func(p *GitHubPR) { p.NodeID = "" }), wantSet: true, wantCalls: []string{"fetch 101"}},
-		{name: "fork pr skips", pr: autoMergeTestPR(func(p *GitHubPR) { p.Head.Repo.Fork = true }), wantSet: true, wantCalls: []string{"fetch 101"}},
+		{name: "same-repo pr on forked repo enables auto-merge", pr: forkedRepoSameRepoPR(t), wantSet: true, wantCalls: []string{"fetch 101", "automerge PR_kwDO12345"}},
+		{name: "fork pr skips", pr: autoMergeTestPR(func(p *GitHubPR) { p.Head.Repo.FullName = "contributor/aerial" }), wantSet: true, wantCalls: []string{"fetch 101"}},
 		{name: "cross-repo pr skips", pr: autoMergeTestPR(func(p *GitHubPR) { p.Head.Repo.FullName = "other/aerial" }), wantSet: true, wantCalls: []string{"fetch 101"}},
 		{name: "untrusted author skips", pr: autoMergeTestPR(func(p *GitHubPR) { p.User.Login = "stranger"; p.AuthorAssociation = "NONE" }), wantSet: true, wantCalls: []string{"fetch 101"}},
 		{name: "fetch error does not fail handler", fetchErr: errGHServer, wantSet: true, wantCalls: []string{"fetch 101"}},
