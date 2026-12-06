@@ -72,6 +72,7 @@ func TestSeededSeries(t *testing.T) {
 		{"histogram event watch", "haro_schedule_dispatch_duration_seconds", map[string]string{"schedule_type": model.ScheduleTypeEventWatch}},
 		{"histogram heartbeat", "haro_schedule_dispatch_duration_seconds", map[string]string{"schedule_type": model.ScheduleTypeHeartbeat}},
 		{"histogram one shot", "haro_schedule_dispatch_duration_seconds", map[string]string{"schedule_type": model.ScheduleTypeOneShot}},
+		{"gauge restate paused total", "aerial_restate_paused_invocations_total", map[string]string{}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
