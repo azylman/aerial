@@ -855,6 +855,24 @@ spec:
             severity: warning
           annotations:
             summary: "Restate service {{ $labels.target_service }} has {{ $value }} paused invocation(s) requiring manual resume or kill"
+        - alert: RestateDeploymentDrainingStale
+          expr: |
+            count by (namespace, deployment) (
+              count by (namespace, deployment, replicaset) (
+                label_replace(
+                  label_replace(
+                    container_last_seen{pod=~".*-restate-.*", container!=""},
+                    "replicaset", "$1", "pod", "^(.+)-[^-]+$"
+                  ),
+                  "deployment", "$1", "pod", "^(.+)-[^-]+-[^-]+$"
+                )
+              )
+            ) > 1
+          for: 2h
+          labels:
+            severity: warning
+          annotations:
+            summary: "RestateDeployment {{ $labels.deployment }} has {{ $value }} active ReplicaSets for over 2h (stale draining pod)"
 ---
 apiVersion: v1
 kind: ServiceAccount
