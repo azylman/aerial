@@ -1046,7 +1046,7 @@ func TestPRObjectService_HandleAutoMergeDisarmed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			mc, rec := stateKV(t, tc.existing, tc.kvFail, tc.noKV)
-			err := NewPRObjectService().HandleAutoMergeDisarmed(restate.WithMockContext(mc), tc.ev)
+			err := NewPRObjectService().WithGitHub(&fakeGitHub{}).HandleAutoMergeDisarmed(restate.WithMockContext(mc), tc.ev)
 			if tc.wantErr {
 				require.Error(t, err)
 				return
@@ -1056,6 +1056,14 @@ func TestPRObjectService_HandleAutoMergeDisarmed(t *testing.T) {
 			if tc.wantSet {
 				require.NotNil(t, rec.saved)
 				require.Equal(t, tc.wantArmed, rec.saved.AutoMergeArmed)
+				require.Equal(t, uint64(1), rec.saved.AutoMergeStallCheckSeq)
+				require.Equal(t, []sentCall{{
+					service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+					input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0", Seq: 1, Rearm: true},
+					delayed: true,
+				}}, rec.sends.snapshot())
+			} else {
+				require.Empty(t, rec.sends.snapshot())
 			}
 		})
 	}

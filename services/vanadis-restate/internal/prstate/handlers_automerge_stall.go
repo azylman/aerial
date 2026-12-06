@@ -17,6 +17,10 @@ const (
 	// approval, or auto-merge arming event.
 	AutoMergeStallCheckDelay = 90 * time.Second
 
+	// AutoMergeRearmDelay is the short backoff before PRObject attempts to
+	// re-arm squash auto-merge after GitHub disarms it on a transient ruleset race.
+	AutoMergeRearmDelay = 20 * time.Second
+
 	autoMergeStallUnknownRetryDelay = 60 * time.Second
 	maxAutoMergeStallUnknownRetries = 2
 	maxAutoMergeStallMergeRetries   = 3
@@ -41,6 +45,7 @@ type AutoMergeStallCheckRequest struct {
 	ReopenEpoch uint64 `json:"reopen_epoch"`
 	Seq         uint64 `json:"seq"`
 	Attempt     int    `json:"attempt"`
+	Rearm       bool   `json:"rearm,omitempty"`
 }
 
 // scheduleAutoMergeStallCheck increments the debounce sequence, persists st,
@@ -63,6 +68,29 @@ func (s *PRObjectService) scheduleAutoMergeStallCheck(ctx restate.ObjectContext,
 			Seq:         st.AutoMergeStallCheckSeq,
 		},
 		restate.WithDelay(AutoMergeStallCheckDelay),
+	)
+}
+
+// scheduleAutoMergeRearm increments the debounce sequence, persists st, and
+// schedules a delayed HandleAutoMergeStallCheck self-send with Rearm enabled
+// so a transient auto-merge disarm on a solo non-draft PR re-arms without
+// waiting for a future synchronize event.
+func (s *PRObjectService) scheduleAutoMergeRearm(ctx restate.ObjectContext, st *PRState) {
+	if s.github == nil || st == nil || st.Terminal.Absorbing() || usableHeadSHA(st.HeadSHA) == "" {
+		return
+	}
+	st.AutoMergeStallCheckSeq++
+	restate.Set(ctx, s.stateKey, st)
+	restate.ObjectSend(ctx, prwire.PRObjectServiceName, prwire.PRObjectKey(st.Repo, st.PRNumber), prwire.PRHandlerAutoMergeStallCheck).Send(
+		AutoMergeStallCheckRequest{
+			Repo:        st.Repo,
+			PRNumber:    st.PRNumber,
+			HeadSHA:     st.HeadSHA,
+			ReopenEpoch: st.ReopenEpoch,
+			Seq:         st.AutoMergeStallCheckSeq,
+			Rearm:       true,
+		},
+		restate.WithDelay(AutoMergeRearmDelay),
 	)
 }
 
@@ -109,6 +137,12 @@ func (s *PRObjectService) HandleAutoMergeStallCheck(ctx restate.ObjectContext, r
 			"pr", prwire.PRObjectKey(req.Repo, req.PRNumber), "head_sha", req.HeadSHA, "attempt", req.Attempt, "error", gerr)
 		return nil
 	}
+	if req.Rearm && pr.AutoMerge == nil {
+		if isPROpenAtHead(pr, req.HeadSHA) && !st.AutoMergeArmed {
+			s.ensurePRAutoMerge(ctx, st)
+		}
+		return nil
+	}
 	if !isPRAutoMergeEligible(pr, req.HeadSHA) {
 		return nil
 	}
@@ -121,16 +155,20 @@ func (s *PRObjectService) HandleAutoMergeStallCheck(ctx restate.ObjectContext, r
 	if !isPRCleanForMerge(pr) {
 		return nil
 	}
-	method := normalizeMergeMethod(pr.AutoMerge.MergeMethod)
+	executeAutoMergeStallMerge(ctx, gh, req, normalizeMergeMethod(pr.AutoMerge.MergeMethod))
+	return nil
+}
+
+func executeAutoMergeStallMerge(ctx restate.ObjectContext, gh GitHubEffector, req AutoMergeStallCheckRequest, method string) {
 	outcome, gerr := gh.MergePR(ctx, req.Repo, req.PRNumber, req.HeadSHA, method)
 	if gerr != nil {
 		if gerr.Retryable() && req.Attempt < maxAutoMergeStallMergeRetries {
 			rescheduleAutoMergeStallCheck(ctx, req, autoMergeStallRetryDelay(gerr))
-			return nil
+			return
 		}
 		slog.WarnContext(ctx, "[prstate] auto-merge stall merge failed",
 			"pr", prwire.PRObjectKey(req.Repo, req.PRNumber), "head_sha", req.HeadSHA, "attempt", req.Attempt, "error", gerr)
-		return nil
+		return
 	}
 	switch outcome {
 	case MergePRMerged:
@@ -139,7 +177,6 @@ func (s *PRObjectService) HandleAutoMergeStallCheck(ctx restate.ObjectContext, r
 		slog.InfoContext(ctx, "[prstate] auto-merge stall merge blocked",
 			"pr", prwire.PRObjectKey(req.Repo, req.PRNumber), "head_sha", req.HeadSHA, "merge_method", method)
 	}
-	return nil
 }
 
 func autoMergeStallCheckActive(st *PRState, req AutoMergeStallCheckRequest) bool {
@@ -151,12 +188,15 @@ func autoMergeStallCheckActive(st *PRState, req AutoMergeStallCheckRequest) bool
 		req.Seq == st.AutoMergeStallCheckSeq
 }
 
-func isPRAutoMergeEligible(pr GitHubPR, headSHA string) bool {
+func isPROpenAtHead(pr GitHubPR, headSHA string) bool {
 	return strings.EqualFold(strings.TrimSpace(pr.State), stateOpenGitHub) &&
 		!pr.Merged &&
 		!pr.Draft &&
-		strings.EqualFold(strings.TrimSpace(pr.Head.SHA), strings.TrimSpace(headSHA)) &&
-		pr.AutoMerge != nil
+		strings.EqualFold(strings.TrimSpace(pr.Head.SHA), strings.TrimSpace(headSHA))
+}
+
+func isPRAutoMergeEligible(pr GitHubPR, headSHA string) bool {
+	return isPROpenAtHead(pr, headSHA) && pr.AutoMerge != nil
 }
 
 func isPRCleanForMerge(pr GitHubPR) bool {

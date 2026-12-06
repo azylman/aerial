@@ -821,10 +821,9 @@ func (s *PRObjectService) HandleReadyForReview(ctx restate.ObjectContext, ev PRE
 }
 
 // HandleAutoMergeDisarmed clears AutoMergeArmed when GitHub reports a
-// bot-attributed auto-merge disable so a subsequent synchronize or
-// ready_for_review event re-arms squash auto-merge. Synapse caller wiring
-// is intentionally deferred to a follow-up rollout chunk after this handler
-// is registered and live in Restate.
+// bot-attributed or rule-violation auto-merge disable and schedules a delayed
+// re-arm check so solo non-draft PRs do not stay stranded until a future
+// synchronize event.
 func (s *PRObjectService) HandleAutoMergeDisarmed(ctx restate.ObjectContext, ev PREvent) error {
 	if strings.TrimSpace(ev.Repo) == "" || ev.PRNumber <= 0 {
 		return nil
@@ -841,6 +840,7 @@ func (s *PRObjectService) HandleAutoMergeDisarmed(ctx restate.ObjectContext, ev 
 	}
 	st.AutoMergeArmed = false
 	restate.Set(ctx, s.stateKey, st)
+	s.scheduleAutoMergeRearm(ctx, st)
 	return nil
 }
 
