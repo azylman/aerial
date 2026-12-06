@@ -399,7 +399,7 @@ func quotaRetryPrompt(burst []db.Message, turnPrompt string) string {
 
 func (te *turnExecution) handleQuotaPause(errDetail, stderr, currentModel, burstEffort string, attempt, maxAttempts int) bool {
 	resetDur, _ := runner.ExtractQuotaResetDuration(errDetail, stderr)
-	if runner.IsCapacityBlip(errDetail, stderr) || resetDur <= 5*time.Second {
+	if runner.IsShortCapacityBlip(errDetail, stderr) {
 		return te.handleCapacityBlip(errDetail, resetDur, currentModel)
 	}
 	te.isQuotaPaused = true

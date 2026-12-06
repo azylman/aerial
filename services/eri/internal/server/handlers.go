@@ -476,8 +476,13 @@ func handleInternalLLM(client *restateclient.RestateIngressClient) http.HandlerF
 		resp, err := client.CompleteLLM(r.Context(), req)
 		if err != nil {
 			status := http.StatusBadGateway
-			if ie, ok := errors.AsType[ingress.Error](err); ok && int(ie.Code()) == http.StatusBadRequest {
-				status = http.StatusBadRequest
+			if ie, ok := errors.AsType[ingress.Error](err); ok {
+				switch int(ie.Code()) {
+				case http.StatusBadRequest:
+					status = http.StatusBadRequest
+				case http.StatusTooManyRequests:
+					status = http.StatusTooManyRequests
+				}
 			}
 			writeErr(w, status, err.Error())
 			return

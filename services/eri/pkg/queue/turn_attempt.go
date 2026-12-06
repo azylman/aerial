@@ -101,7 +101,7 @@ const (
 func classifyFailure(errDetail, stderr string, transient, sessionCorruption bool) failureKind {
 	switch {
 	case runner.IsQuotaPause(errDetail, stderr):
-		if isCapacityBlip(errDetail, stderr) {
+		if runner.IsShortCapacityBlip(errDetail, stderr) {
 			return failureCapacityBlip
 		}
 		return failureQuotaPause
@@ -114,12 +114,6 @@ func classifyFailure(errDetail, stderr string, transient, sessionCorruption bool
 	default:
 		return failureNonTransient
 	}
-}
-
-// isCapacityBlip mirrors handleQuotaPause's split between a short capacity blip and a quota pause.
-func isCapacityBlip(errDetail, stderr string) bool {
-	resetDur, _ := runner.ExtractQuotaResetDuration(errDetail, stderr)
-	return runner.IsCapacityBlip(errDetail, stderr) || resetDur <= 5*time.Second
 }
 
 // attemptClass is what the TurnRunner attempt step does with an attempt's outcome.

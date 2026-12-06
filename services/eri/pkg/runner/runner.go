@@ -483,6 +483,13 @@ func IsCapacityBlip(errDetail, stderr string) bool {
 	return exact && dur <= 5*time.Second
 }
 
+// IsShortCapacityBlip reports whether an error is a brief capacity blip
+// (matching IsCapacityBlip or having a reset duration of at most 5 seconds).
+func IsShortCapacityBlip(errDetail, stderr string) bool {
+	resetDur, _ := ExtractQuotaResetDuration(errDetail, stderr)
+	return IsCapacityBlip(errDetail, stderr) || resetDur <= 5*time.Second
+}
+
 func parseWallClockResetDuration(clockStr, tzName string, now time.Time) (time.Duration, bool) {
 	loc := now.Location()
 	if loc == nil {
