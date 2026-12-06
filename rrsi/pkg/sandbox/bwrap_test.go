@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -27,7 +28,7 @@ func countFlag(args []string, flag string) int {
 }
 
 func TestBuildBwrapArgs(t *testing.T) {
-	t.Parallel()
+	t.Setenv("GOMODCACHE", "")
 
 	paths := SterilePaths{
 		ShareDir:     "/tmp/trial/sterile-share",
@@ -149,7 +150,6 @@ func TestBuildBwrapArgs(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
 			args, err := BuildBwrapArgs(tc.paths, tc.cfg, tc.selfBin, tc.innerArgs)
 			if (err != nil) != tc.wantErr {
 				require.FailNowf(t, "test failed", "BuildBwrapArgs() error = %v, wantErr = %v", err, tc.wantErr)
@@ -191,8 +191,9 @@ func assertBwrapArgs(t *testing.T, args []string, cfg TrialConfig, wantContain [
 }
 
 func TestBuildBwrapArgsEnvAllowlist(t *testing.T) {
+	modCache := t.TempDir()
 	t.Setenv("PATH", "")
-	t.Setenv("GOMODCACHE", "/tmp/gomodcache")
+	t.Setenv("GOMODCACHE", modCache)
 	t.Setenv("SSL_CERT_FILE", "/tmp/ssl/cert.pem")
 	t.Setenv("SSL_CERT_DIR", "/etc/ssl/certs")
 	t.Setenv("GEMINI_API_KEY", "fake-gemini-key")
@@ -209,7 +210,7 @@ func TestBuildBwrapArgsEnvAllowlist(t *testing.T) {
 	joined := strings.Join(args, " ")
 	for _, want := range []string{
 		"--ro-bind /tmp/eval-runner /run/eval-runner",
-		"--ro-bind /tmp/gomodcache /run/host-gomodcache",
+		"--ro-bind " + modCache + " /run/host-gomodcache",
 		"--ro-bind /tmp/ssl/cert.pem /tmp/ssl/cert.pem",
 		"--setenv PATH " + defaultBwrapPath,
 		"--setenv GOMODCACHE " + bwrapGoModCache,
@@ -221,6 +222,22 @@ func TestBuildBwrapArgsEnvAllowlist(t *testing.T) {
 		if !strings.Contains(joined, want) {
 			require.FailNowf(t, "test failed", "expected %q in %s", want, joined)
 		}
+	}
+	// Nonexistent GOMODCACHE must be skipped so bwrap does not fail on missing source path.
+	missingModCache := filepath.Join(t.TempDir(), "missing-gomodcache")
+	t.Setenv("GOMODCACHE", missingModCache)
+	missingModArgs, missingModErr := BuildBwrapArgs(
+		SterilePaths{ShareDir: "/tmp/share", WorkspaceDir: "/tmp/ws"},
+		TrialConfig{Engine: "agy"},
+		"/tmp/eval-runner",
+		[]string{"--inner"},
+	)
+	if missingModErr != nil {
+		require.FailNowf(t, "test failed", "BuildBwrapArgs() missing GOMODCACHE error = %v", missingModErr)
+	}
+	missingJoined := strings.Join(missingModArgs, " ")
+	if strings.Contains(missingJoined, missingModCache) || strings.Contains(missingJoined, "GOPROXY") {
+		require.FailNowf(t, "test failed", "did not expect missing GOMODCACHE bind or GOPROXY in %s", missingJoined)
 	}
 	if strings.Contains(joined, "--ro-bind /etc/ssl/certs") {
 		require.FailNowf(t, "test failed", "did not expect --ro-bind for unmasked SSL_CERT_DIR in %s", joined)
