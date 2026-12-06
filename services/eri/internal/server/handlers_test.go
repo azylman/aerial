@@ -663,6 +663,11 @@ func TestHandleInternalLLM(t *testing.T) {
 			wantStatus: http.StatusBadRequest, wantPath: "/LLM/Complete", wantReq: &llmcall.Request{Prompt: "extract"}, wantBody: "attachment fetch returned 404",
 		},
 		{
+			name: "restate 429 stays 429", method: http.MethodPost, agent: "aerial", body: `{"prompt":"extract"}`,
+			stubStatus: http.StatusTooManyRequests, stubBody: `{"message":"quota exhausted"}`,
+			wantStatus: http.StatusTooManyRequests, wantPath: "/LLM/Complete", wantReq: &llmcall.Request{Prompt: "extract"}, wantBody: "quota exhausted",
+		},
+		{
 			name: "restate 500 maps to 502", method: http.MethodPost, agent: "aerial", body: `{"prompt":"extract"}`,
 			stubStatus: http.StatusInternalServerError, stubBody: `{"message":"engine down"}`,
 			wantStatus: http.StatusBadGateway, wantPath: "/LLM/Complete", wantReq: &llmcall.Request{Prompt: "extract"}, wantBody: "engine down",

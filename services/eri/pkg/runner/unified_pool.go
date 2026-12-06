@@ -97,7 +97,7 @@ func (p *UnifiedProcessPool) Draining() bool {
 }
 
 // BeginDrain irreversibly (CompareAndSwap) moves the pool into drain mode:
-// ephemeral spawns are refused, pre-warming stops, and every daemon with zero
+// ephemeral execution stays allowed, pre-warming stops, and every daemon with zero
 // in-flight turns that is not holding a target lock is evicted after unlocking,
 // reusing the reapIdlePrewarmedDaemons eligibility via closeEvictedEntries.
 // AcquireLease remains open for Restate-pinned in-flight turns, and leased

@@ -388,6 +388,7 @@ func TestWorkerCallExtractStep(t *testing.T) {
 		{name: "TransportErrorRetries", llmErr: errors.New("connection reset"), turns: 2, wantErr: true},
 		{name: "TimeoutOnMultiTurnBatchAsksToHalve", llmErr: context.DeadlineExceeded, turns: 2, want: extractAnswer{TimedOut: true}},
 		{name: "TimeoutOnSingleTurnRetries", llmErr: context.DeadlineExceeded, turns: 1, wantErr: true},
+		{name: "RateLimit429Defers", llmErr: eriwire.ErrRateLimited, turns: 1, want: extractAnswer{RateLimited: true}},
 		{name: "InvalidAnswerIsRejected", resp: "nope", turns: 1, want: extractAnswer{Rejected: "no json object found in raw output"}},
 		{name: "ValidAnswerParses", resp: `{"facts":[{"fact_text":"User likes tea"}]}`, turns: 1, want: extractAnswer{Payload: ExtractedFactsPayload{Facts: []ExtractedFactItem{{FactText: "User likes tea"}}}}},
 	}
@@ -404,4 +405,32 @@ func TestWorkerCallExtractStep(t *testing.T) {
 			require.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestCovenThread_Extract_RateLimitDefers(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	seedTurns(t, db, adminTurn("th-rl", 1, "hi", "hello"))
+	var llmKeys []string
+	worker := NewWorker(WorkerConfig{
+		Store:          store.NewSQLStore(db),
+		Ollama:         &MockOllamaClient{embedding: testEmbeddingAt(5, 1)},
+		RateLimitDelay: 5 * time.Minute,
+		LLMClient: func(ctx context.Context, prompt string) (string, error) {
+			llmKeys = append(llmKeys, eriwire.LLMKeyFrom(ctx))
+			return "", fmt.Errorf("quota: %w", eriwire.ErrRateLimited)
+		},
+	})
+	h := restatetest.NewObjectHarness(t, "aerial/th-rl", restatetest.WithKeepTerminalOnly())
+	require.NoError(t, NewCovenThread(worker).Extract(h.ObjCtx, ExtractJobRequest{}))
+	require.Equal(t, []string{"coven:extract:aerial:th-rl:0"}, llmKeys)
+	gotStateVal, ok := h.State(extractAttemptStateKey)
+	require.True(t, ok)
+	require.Equal(t, extractAttemptState{Watermark: 0, Attempt: 0, RateLimitAttempt: 1}, gotStateVal)
+	sends := h.Sends()
+	require.Len(t, sends, 1)
+	require.Equal(t, "CovenThread", sends[0].Service)
+	require.Equal(t, "Extract", sends[0].Method)
+	require.True(t, sends[0].Delayed)
+	require.Equal(t, int64(0), readExtractWatermark(t, db, "aerial", "th-rl"))
 }

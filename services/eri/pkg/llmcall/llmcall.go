@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	restate "github.com/restatedev/sdk-go"
 	"github.com/samber/oops"
@@ -199,14 +200,21 @@ func (s *Service) complete(ctx context.Context, req Request) (Response, error) {
 	return Response{Response: out}, nil
 }
 
+// isCapacityBlip mirrors queue.isCapacityBlip so brief throttles stay retryable.
+func isCapacityBlip(err error) bool {
+	msg := err.Error()
+	resetDur, _ := runner.ExtractQuotaResetDuration(msg, "")
+	return runner.IsCapacityBlip(msg, "") || resetDur <= 5*time.Second
+}
+
 // stepError classifies a step failure: invalid attachments are terminal 400,
-// provider quota/rate-limit errors are terminal 429, a failure after
+// multi-hour provider quota/rate-limit errors are terminal 429, a failure after
 // cancellation is terminal 412, anything else stays retryable.
 func stepError(ctx context.Context, err error) error {
 	if errors.Is(err, delivery.ErrInvalidInternalAttachment) {
 		return restate.ToTerminalError(err, restate.WithErrorCode(400))
 	}
-	if runner.IsQuotaPause(err.Error(), "") {
+	if runner.IsQuotaPause(err.Error(), "") && !isCapacityBlip(err) {
 		return restate.ToTerminalError(err, restate.WithErrorCode(429))
 	}
 	if ctx.Err() != nil {

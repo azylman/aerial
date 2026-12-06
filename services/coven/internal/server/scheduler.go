@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/coven/internal/config"
@@ -26,6 +27,9 @@ import (
 
 // dreamDBTimeout bounds each Postgres call inside a CovenDreamer restate.Run step.
 const dreamDBTimeout = 5 * time.Second
+
+// defaultExtractRateLimitDelay is the durable ObjectSend delay after a 429 quota error.
+const defaultExtractRateLimitDelay = 15 * time.Minute
 
 // WorkerConfig defines the parameters for the background memory maintenance worker.
 type WorkerConfig struct {
@@ -42,6 +46,7 @@ type WorkerConfig struct {
 	RestateAdvertiseURL string
 	HTTPClient          *http.Client
 	ArmRetryInterval    time.Duration
+	RateLimitDelay      time.Duration
 }
 
 // Worker coordinates periodic embedding backfills, fact extraction, and importance decay/pruning.
@@ -59,6 +64,7 @@ type Worker struct {
 	restateAdvertiseURL string
 	httpClient          *http.Client
 	armRetryInterval    time.Duration
+	rateLimitDelay      time.Duration
 }
 
 // NewWorker initializes a new background Worker instance.
@@ -76,6 +82,10 @@ func NewWorker(cfg WorkerConfig) *Worker {
 		httpClient = &http.Client{Timeout: 30 * time.Second}
 	}
 	httpClient = tracing.Client(httpClient)
+	rateLimitDelay := cfg.RateLimitDelay
+	if rateLimitDelay <= 0 {
+		rateLimitDelay = defaultExtractRateLimitDelay
+	}
 	return &Worker{
 		store:               cfg.Store,
 		ollama:              cfg.Ollama,
@@ -90,6 +100,7 @@ func NewWorker(cfg WorkerConfig) *Worker {
 		restateAdvertiseURL: strings.TrimSpace(cfg.RestateAdvertiseURL),
 		httpClient:          httpClient,
 		armRetryInterval:    cfg.ArmRetryInterval,
+		rateLimitDelay:      rateLimitDelay,
 	}
 }
 
@@ -212,10 +223,12 @@ const (
 	maxExtractAttempts = 3
 )
 
-// extractAttemptState counts rejected LLM answers for the batch that starts after Watermark.
+// extractAttemptState counts rejected LLM answers and rate-limit deferrals for the batch
+// that starts after Watermark.
 type extractAttemptState struct {
-	Watermark int64 `json:"watermark"`
-	Attempt   int   `json:"attempt"`
+	Watermark        int64 `json:"watermark"`
+	Attempt          int   `json:"attempt"`
+	RateLimitAttempt int   `json:"rate_limit_attempt,omitempty"`
 }
 
 // classifyExtractError marks deterministic failures terminal (runbook 3.4): Postgres SQLSTATE
@@ -277,58 +290,67 @@ func (c *CovenThread) Extract(ctx restate.ObjectContext, req ExtractJobRequest) 
 			restate.Clear(ctx, extractAttemptStateKey)
 			return nil
 		}
-		next, procErr := c.processBatch(ctx, threadID, agent, batch)
+		next, deferred, procErr := c.processBatch(ctx, req, threadID, agent, batch)
 		if procErr != nil {
 			return procErr
+		}
+		if deferred {
+			return nil
 		}
 		batchSize = next
 	}
 }
 
 // processBatch runs one loaded batch through the LLM and applies the answer, returning the
-// next batch size. A rejected answer is retried under a fresh LLM key (CallerKey + ":a<N>")
-// up to maxExtractAttempts; then the batch is recorded as failed and the watermark moves past it.
-func (c *CovenThread) processBatch(ctx restate.ObjectContext, threadID, agent string, batch extractBatch) (int, error) {
+// next batch size and whether the batch was deferred for a rate limit. Rejected answers and
+// 429 rate limits advance the LLM key ordinal so retries never replay a cached failure.
+func (c *CovenThread) processBatch(ctx restate.ObjectContext, req ExtractJobRequest, threadID, agent string, batch extractBatch) (int, bool, error) {
 	state, err := restate.Get[extractAttemptState](ctx, extractAttemptStateKey)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	attempt := 0
+	attempt, rlAttempt := 0, 0
 	if state.Watermark == batch.Watermark {
-		attempt = state.Attempt
+		attempt, rlAttempt = state.Attempt, state.RateLimitAttempt
 	}
 
-	llmKey := extractLLMKey(agent, threadID, batch.Watermark, attempt)
+	llmKey := extractLLMKey(agent, threadID, batch.Watermark, attempt+rlAttempt)
 	ans, err := restatekit.RunInSpan(ctx, "coven.extract.llm", func(stepCtx context.Context, rc restate.RunContext) (extractAnswer, error) {
 		return c.worker.callExtractStep(stepCtx, llmKey, agent, batch)
 	}, restate.WithName("extract-llm"))
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if ans.TimedOut {
-		return max(1, batch.Turns/2), nil
+		return max(1, batch.Turns/2), false, nil
+	}
+	if ans.RateLimited {
+		rlAttempt++
+		restate.Set(ctx, extractAttemptStateKey, extractAttemptState{Watermark: batch.Watermark, Attempt: attempt, RateLimitAttempt: rlAttempt})
+		restate.ObjectSend(ctx, "CovenThread", restate.Key(ctx), "Extract").Send(req, restate.WithDelay(c.worker.rateLimitDelay))
+		return 0, true, nil
 	}
 
 	if ans.Rejected != "" {
 		attempt++
 		if attempt < maxExtractAttempts {
-			restate.Set(ctx, extractAttemptStateKey, extractAttemptState{Watermark: batch.Watermark, Attempt: attempt})
-			return config.DefaultExtractMaxSteps, nil
+			restate.Set(ctx, extractAttemptStateKey, extractAttemptState{Watermark: batch.Watermark, Attempt: attempt, RateLimitAttempt: rlAttempt})
+			return config.DefaultExtractMaxSteps, false, nil
 		}
 		if _, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
 			return struct{}{}, classifyExtractError(skipRejectedBatch(stepCtx, c.worker.store, threadID, agent, batch, ans.Rejected))
 		}, restate.WithName("skip-rejected-batch")); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		restate.Clear(ctx, extractAttemptStateKey)
-		return config.DefaultExtractMaxSteps, nil
+		return config.DefaultExtractMaxSteps, false, nil
 	}
 
 	if err := c.applyBatch(ctx, threadID, agent, batch.MaxRowID, ans.Payload); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	restate.Clear(ctx, extractAttemptStateKey)
-	return config.DefaultExtractMaxSteps, nil
+	return config.DefaultExtractMaxSteps, false, nil
 }
 
 // callExtractStep is the body of the extract-llm step: one keyed LLM call bounded by the
@@ -344,6 +366,10 @@ func (w *Worker) callExtractStep(ctx context.Context, llmKey, agent string, batc
 	defer cancel()
 
 	ans, err := callExtractLLM(withLLMKey(callCtx, llmKey), w.llmClient, batch.Prompt)
+	if errors.Is(err, eriwire.ErrRateLimited) {
+		slog.WarnContext(ctx, "[Memory] extraction LLM rate-limited (429), deferring batch", "llm_key", llmKey)
+		return extractAnswer{RateLimited: true}, nil
+	}
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil && batch.Turns > 1 {
 		slog.WarnContext(ctx, "[Memory] extraction timed out, halving batch size", "llm_key", llmKey, "new_batch_size", max(1, batch.Turns/2))
 		return extractAnswer{TimedOut: true}, nil

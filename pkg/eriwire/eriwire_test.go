@@ -113,6 +113,9 @@ func TestInternalLLMClient_Complete(t *testing.T) {
 		case "/bad-json":
 			w.WriteHeader(http.StatusOK)
 			io.WriteString(w, `{not valid json`)
+		case "/429":
+			w.WriteHeader(http.StatusTooManyRequests)
+			io.WriteString(w, `quota exhausted`)
 		case "/500":
 			w.WriteHeader(http.StatusInternalServerError)
 			io.WriteString(w, `internal server error`)
@@ -143,6 +146,7 @@ func TestInternalLLMClient_Complete(t *testing.T) {
 		tc("success response without effort", NewInternalLLMClient(ts.URL+"/ok", ts.Client()), "hello", "", "reply-ok", ""),
 		tc("success response with effort", NewInternalLLMClient(ts.URL+"/ok", ts.Client(), EffortMedium), "hello", "", "reply-effort-medium", ""),
 		tc("with idempotency key", NewInternalLLMClient(ts.URL+"/ok", ts.Client()), "hello", "test-key", "reply-with-key", ""),
+		tc("server 429 error", NewInternalLLMClient(ts.URL+"/429", ts.Client()), "hello", "", "", "internal llm rate limited"),
 		tc("server 500 error", NewInternalLLMClient(ts.URL+"/500", ts.Client()), "hello", "", "", "status 500"),
 		tc("bad json response", NewInternalLLMClient(ts.URL+"/bad-json", ts.Client()), "hello", "", "", "decode internal llm response"),
 	}

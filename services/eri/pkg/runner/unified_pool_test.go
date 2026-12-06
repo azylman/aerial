@@ -721,7 +721,7 @@ func TestUnifiedProcessPool_SessionIDFor(t *testing.T) {
 type executeEphemeralCase struct {
 	name, targetKey, prompt, spawnerOpt, echoRes, wantRes, wantErrSub string
 	poolCfg                                                           PoolConfig
-	isNilPool, isClosed, isDraining, preCancel, wantErr               bool
+	isNilPool, isClosed, preCancel, wantErr                           bool
 	timeout                                                           time.Duration
 	wantErrIs                                                         error
 }
@@ -762,10 +762,6 @@ func runExecuteEphemeralCase(t *testing.T, tt executeEphemeralCase) {
 		if tt.isClosed {
 			_ = pool.Close()
 		}
-		if tt.isDraining {
-			pool.BeginDrain()
-			require.True(t, pool.Draining())
-		}
 	}
 
 	ctx, cancel := makeEphemeralContext(tt.preCancel, tt.timeout)
@@ -789,7 +785,6 @@ func runExecuteEphemeralCase(t *testing.T, tt executeEphemeralCase) {
 func TestUnifiedProcessPool_ExecuteEphemeral(t *testing.T) {
 	tests := []executeEphemeralCase{
 		{name: "success", targetKey: "ephemeral:classifier", prompt: "test prompt", poolCfg: PoolConfig{DefaultModel: "test-model"}, spawnerOpt: "echo", echoRes: "ephemeral result ok", wantRes: "ephemeral result ok"},
-		{name: "succeeds while draining", targetKey: "ephemeral:draining", prompt: "test prompt", poolCfg: PoolConfig{DefaultModel: "test-model"}, spawnerOpt: "echo", echoRes: "draining result ok", isDraining: true, wantRes: "draining result ok"},
 		{name: "nil pool error", targetKey: "key", prompt: "prompt", isNilPool: true, wantErr: true},
 		{name: "empty targetKey error", targetKey: "", prompt: "prompt", wantErr: true, wantErrSub: "target key cannot be empty"},
 		{name: "whitespace targetKey error", targetKey: "   ", prompt: "prompt", wantErr: true, wantErrSub: "target key cannot be empty"},

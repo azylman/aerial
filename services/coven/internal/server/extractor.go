@@ -462,11 +462,13 @@ type extractBatch struct {
 }
 
 // extractAnswer is one extraction LLM answer. Rejected carries the validation failure
-// reason when the answer is not a valid facts payload; TimedOut asks for a smaller batch.
+// reason when the answer is not a valid facts payload; TimedOut asks for a smaller batch;
+// RateLimited asks CovenThread to defer and retry under a fresh attempt key.
 type extractAnswer struct {
-	Payload  ExtractedFactsPayload `json:"payload"`
-	Rejected string                `json:"rejected,omitempty"`
-	TimedOut bool                  `json:"timed_out,omitempty"`
+	Payload     ExtractedFactsPayload `json:"payload"`
+	Rejected    string                `json:"rejected,omitempty"`
+	TimedOut    bool                  `json:"timed_out,omitempty"`
+	RateLimited bool                  `json:"rate_limited,omitempty"`
 }
 
 // extractLLMKey names one extraction LLM call: the batch starting after watermark, plus the
