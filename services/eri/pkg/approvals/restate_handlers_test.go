@@ -248,6 +248,7 @@ func TestApprovalObject_LifecycleHandlers(t *testing.T) {
 	assert.Equal(t, "msg-1", execReq.MessageID)
 	assert.Equal(t, "Deploy?", execReq.Title)
 	assert.Equal(t, "Approve", execReq.ChosenLabel)
+	assert.Equal(t, "admin", execReq.DecidedBy)
 	assert.Equal(t, OutputModeSummarize, execReq.OutputMode)
 
 	// Choose while executing -> 412.
@@ -275,6 +276,126 @@ func TestApprovalObject_LifecycleHandlers(t *testing.T) {
 	assert.Empty(t, got.Options)
 }
 
+func TestApprovalObject_ChooseWakePrompt(t *testing.T) {
+	t.Parallel()
+	obj := NewApprovalObject(noopStore{}, "aerial")
+	fakeToken := "ghp_" + strings.Repeat("b", 36)
+
+	kv := &memApprovalKV{}
+	mc := newApprovalMockCtx(t, "app-wake", kv, nil)
+	ctx := restate.WithMockContext(mc)
+
+	_, err := obj.Stage(ctx, StageRequest{
+		ChannelID: "chan-wake-1",
+		Title:     "Pick architecture",
+		Options: []ApprovalOption{
+			{
+				ID:         "option-a",
+				Label:      "Option A",
+				Style:      StylePrimary,
+				WakePrompt: "Proceed with Option A using " + fakeToken,
+			},
+			{
+				ID:    "dismiss",
+				Label: "Dismiss",
+				Style: StyleSecondary,
+			},
+		},
+	})
+	require.NoError(t, err)
+	kv.takeSends()
+
+	done, err := obj.Choose(ctx, ChooseRequest{OptionID: "option-a", DecidedBy: "admin"})
+	require.NoError(t, err)
+	assert.Equal(t, StatusCompleted, done.Status)
+	assert.Empty(t, done.Options)
+
+	sends := kv.takeSends()
+	require.Len(t, sends, 1)
+	assert.Equal(t, "ThreadSession", sends[0].service)
+	assert.Equal(t, "Enqueue", sends[0].handler)
+	wakeReq, ok := sends[0].payload.(threadWakeEnqueueRequest)
+	require.True(t, ok)
+	assert.Equal(t, "chan-wake-1", wakeReq.ChannelID)
+	assert.Equal(t, "approval-wake-app-wake", wakeReq.MessageID)
+	assert.Contains(t, wakeReq.Prompt, "Pick architecture")
+	assert.Contains(t, wakeReq.Prompt, "Option A")
+	assert.Contains(t, wakeReq.Prompt, "Proceed with Option A using")
+	assert.NotContains(t, wakeReq.Prompt, fakeToken)
+}
+
+func TestApprovalExecutor_ExecuteWakePrompt(t *testing.T) {
+	t.Parallel()
+
+	fakeToken := "ghp_" + strings.Repeat("c", 36)
+	mcpSrv := mcp.NewServer(&mcp.Implementation{Name: "unit-mcp", Version: "1.0"}, nil)
+	mcpSrv.AddTool(&mcp.Tool{Name: "ok_tool", InputSchema: map[string]any{"type": "object"}}, func(_ context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "ok-output " + fakeToken}}}, nil
+	})
+	mcpSrv.AddTool(&mcp.Tool{Name: "err_tool", InputSchema: map[string]any{"type": "object"}}, func(_ context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "boom"}}}, nil
+	})
+	ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return mcpSrv }, nil))
+	defer ts.Close()
+
+	exec := NewApprovalExecutor(ExecutorConfig{
+		AgentName:        "aerial",
+		AllowedAuthHosts: []string{"*.aerial", "127.0.0.1"},
+		ServerResolver: func() map[string]env.ResolvedMCPServer {
+			return map[string]env.ResolvedMCPServer{
+				"demo": {Name: "demo", ServerURL: ts.URL, Policy: env.ServerPolicy{UpstreamURL: ts.URL}},
+			}
+		},
+	})
+
+	kv := &memApprovalKV{}
+	mc := newApprovalMockCtx(t, "app-wake-exec", kv, &Approval{ID: "app-wake-exec", Generation: 2})
+	ctx := restate.WithMockContext(mc)
+
+	// Actions + WakePrompt sends ThreadSession/Enqueue on success with redacted output and deterministic MessageID.
+	_, err := exec.Execute(ctx, ExecuteRequest{
+		ApprovalID:  "app-wake-exec",
+		Agent:       "aerial",
+		ChannelID:   "chan-1",
+		MessageID:   "msg-card-1",
+		Title:       "Deploy service",
+		ChosenLabel: "Deploy",
+		DecidedBy:   "admin",
+		WakePrompt:  "Verify rollout with " + fakeToken,
+		Generation:  2,
+		Actions:     []ApprovalAction{{Server: "demo", Tool: "ok_tool"}},
+	})
+	require.NoError(t, err)
+	wakeSends := kv.takeSends()
+	require.Len(t, wakeSends, 2)
+	assert.Equal(t, "OnExecutionOutcome", wakeSends[0].handler)
+	assert.Equal(t, "ThreadSession", wakeSends[1].service)
+	assert.Equal(t, "Enqueue", wakeSends[1].handler)
+	wakeReq, ok := wakeSends[1].payload.(threadWakeEnqueueRequest)
+	require.True(t, ok)
+	assert.Equal(t, "chan-1", wakeReq.ChannelID)
+	assert.Equal(t, "approval-wake-app-wake-exec", wakeReq.MessageID)
+	assert.Contains(t, wakeReq.Prompt, "Deploy service")
+	assert.Contains(t, wakeReq.Prompt, "demo.ok_tool (ok)")
+	assert.Contains(t, wakeReq.Prompt, "Verify rollout with")
+	assert.NotContains(t, wakeReq.Prompt, fakeToken)
+
+	// Action failure must NOT send ThreadSession/Enqueue.
+	_, err = exec.Execute(ctx, ExecuteRequest{
+		ApprovalID: "app-wake-exec",
+		Agent:      "aerial",
+		ChannelID:  "chan-1",
+		MessageID:  "msg-card-1",
+		WakePrompt: "Follow up after action",
+		Generation: 2,
+		Actions:    []ApprovalAction{{Server: "demo", Tool: "err_tool"}},
+	})
+	require.NoError(t, err)
+	failSends := kv.takeSends()
+	require.Len(t, failSends, 1)
+	assert.Equal(t, "OnExecutionOutcome", failSends[0].handler)
+}
+
 func TestApprovalObject_EmptyChooseCancelExpire(t *testing.T) {
 	t.Parallel()
 	obj := NewApprovalObject(noopStore{}, "aerial")
@@ -289,9 +410,13 @@ func TestApprovalObject_EmptyChooseCancelExpire(t *testing.T) {
 		Options:   []ApprovalOption{{ID: "dismiss", Label: "Dismiss"}},
 	})
 	require.NoError(t, err)
+	kv1.takeSends()
 	done, err := obj.Choose(ctx1, ChooseRequest{OptionID: "dismiss", DecidedBy: "admin"})
 	require.NoError(t, err)
 	assert.Equal(t, StatusCompleted, done.Status)
+	for _, s := range kv1.takeSends() {
+		assert.NotEqual(t, "Enqueue", s.handler, "dismiss without wake_prompt must not wake ThreadSession")
+	}
 	// Late OnCardPosted after terminal state fires catch-up SyncCard.
 	kv1.takeSends()
 	_, err = obj.OnCardPosted(ctx1, CardPostedRequest{MessageID: "msg-late", Generation: 1})

@@ -42,9 +42,10 @@ const (
 	MaxLabelLen         = 80
 	MaxActionsPerOption = 10
 	MaxTTLSeconds       = 604800 // 7 days
-	MaxActionArgsBytes  = 32 * 1024
+	MaxActionArgsBytes  = 64 * 1024
 	MaxTitleLen         = 200
 	MaxSummaryLen       = 2000
+	MaxWakePromptLen    = 4000
 
 	customIDPrefix = "act:choose:"
 )
@@ -64,11 +65,12 @@ type ApprovalAction struct {
 
 // ApprovalOption describes a single clickable choice on an approval card.
 type ApprovalOption struct {
-	ID      string           `json:"id"`
-	Label   string           `json:"label"`
-	Style   string           `json:"style,omitempty"`
-	Summary string           `json:"summary,omitempty"`
-	Actions []ApprovalAction `json:"actions,omitempty"`
+	ID         string           `json:"id"`
+	Label      string           `json:"label"`
+	Style      string           `json:"style,omitempty"`
+	Summary    string           `json:"summary,omitempty"`
+	Actions    []ApprovalAction `json:"actions,omitempty"`
+	WakePrompt string           `json:"wake_prompt,omitempty"`
 }
 
 // ActionResult captures the outcome of executing one ApprovalAction.
@@ -256,6 +258,9 @@ func validateOption(opt ApprovalOption, seenIDs map[string]struct{}) error {
 	}
 	if !IsValidStyle(style) {
 		return oops.In(errDomain).Errorf("invalid style %q", opt.Style)
+	}
+	if utf8.RuneCountInString(opt.WakePrompt) > MaxWakePromptLen {
+		return oops.In(errDomain).Errorf("wake_prompt must be at most %d characters", MaxWakePromptLen)
 	}
 	if len(opt.Actions) > MaxActionsPerOption {
 		return oops.In(errDomain).Errorf("actions must contain at most %d items", MaxActionsPerOption)
