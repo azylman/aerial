@@ -2,10 +2,13 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,7 +18,29 @@ import (
 	"github.com/samber/oops"
 )
 
-const errDomain = "pkg.client"
+const (
+	errDomain           = "pkg.client"
+	mcpParamHeaderPrefx = "Mcp-Param-"
+)
+
+type callHeadersContextKey struct{}
+
+func withCallHeaders(ctx context.Context, headers map[string]string) context.Context {
+	if len(headers) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, callHeadersContextKey{}, headers)
+}
+
+func callHeadersFromContext(ctx context.Context) map[string]string {
+	if ctx == nil {
+		return nil
+	}
+	if headers, ok := ctx.Value(callHeadersContextKey{}).(map[string]string); ok {
+		return headers
+	}
+	return nil
+}
 
 // ClientOption configures a Client constructed by NewClient.
 type ClientOption func(*Client)
@@ -41,9 +66,15 @@ type clientRoundTripper struct {
 
 func (h *clientRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	outReq := req
-	if len(h.headers) > 0 && req.URL != nil && strings.EqualFold(req.URL.Scheme, h.originScheme) && strings.EqualFold(req.URL.Host, h.originHost) {
+	callHeaders := callHeadersFromContext(req.Context())
+	if (len(h.headers) > 0 || len(callHeaders) > 0) && req.URL != nil && strings.EqualFold(req.URL.Scheme, h.originScheme) && strings.EqualFold(req.URL.Host, h.originHost) {
 		clone := req.Clone(req.Context())
 		for k, v := range h.headers {
+			if clone.Header.Get(k) == "" {
+				clone.Header.Set(k, v)
+			}
+		}
+		for k, v := range callHeaders {
 			if clone.Header.Get(k) == "" {
 				clone.Header.Set(k, v)
 			}
@@ -66,12 +97,14 @@ func (h *clientRoundTripper) RoundTrip(req *http.Request) (*http.Response, error
 // Client calls tools on a Streamable-HTTP MCP server through one go-sdk
 // client session, created lazily and reused across calls.
 type Client struct {
-	endpoint   string
-	name       string
-	httpClient *http.Client
-	headers    map[string]string
-	mu         sync.Mutex
-	cached     *mcp.ClientSession
+	endpoint          string
+	name              string
+	httpClient        *http.Client
+	headers           map[string]string
+	mu                sync.Mutex
+	cached            *mcp.ClientSession
+	toolParamHeaders  map[string]map[string]string
+	toolHeadersLoaded bool
 }
 
 // NewClient returns a Client for endpoint that identifies itself as clientName.
@@ -128,6 +161,8 @@ func (c *Client) dropSession(session *mcp.ClientSession) error {
 	c.mu.Lock()
 	if c.cached == session {
 		c.cached = nil
+		c.toolParamHeaders = nil
+		c.toolHeadersLoaded = false
 	}
 	c.mu.Unlock()
 	return session.Close()
@@ -138,6 +173,8 @@ func (c *Client) Close() error {
 	c.mu.Lock()
 	session := c.cached
 	c.cached = nil
+	c.toolParamHeaders = nil
+	c.toolHeadersLoaded = false
 	c.mu.Unlock()
 	if session == nil {
 		return nil
@@ -177,6 +214,13 @@ func (c *Client) listTools(ctx context.Context) ([]*mcp.Tool, error) {
 		}
 		tools = append(tools, tool)
 	}
+	paramHeaders := extractToolParamHeaders(tools)
+	c.mu.Lock()
+	if c.cached == session {
+		c.toolParamHeaders = paramHeaders
+		c.toolHeadersLoaded = true
+	}
+	c.mu.Unlock()
 	return tools, nil
 }
 
@@ -207,11 +251,25 @@ func (c *Client) CallTool(ctx context.Context, tool string, args map[string]any)
 }
 
 func (c *Client) callTool(ctx context.Context, tool string, args map[string]any) (string, error) {
+	c.mu.Lock()
+	loaded := c.toolHeadersLoaded
+	c.mu.Unlock()
+	if !loaded {
+		if _, err := c.listTools(ctx); err != nil {
+			if isCallerCancel(ctx, err) || isSessionMissing(err) {
+				return "", err
+			}
+		}
+	}
 	session, err := c.session(ctx)
 	if err != nil {
 		return "", err
 	}
-	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+	c.mu.Lock()
+	paramMap := c.toolParamHeaders[tool]
+	c.mu.Unlock()
+	callCtx := withCallHeaders(ctx, buildParamHeaders(paramMap, args))
+	res, err := session.CallTool(callCtx, &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
 		callErr := oops.In(errDomain).With("tool", tool).Wrapf(err, "failed to call tool %s", tool)
 		if isCallerCancel(ctx, err) {
@@ -236,4 +294,162 @@ func (c *Client) callTool(ctx context.Context, tool string, args map[string]any)
 		return "", oops.In(errDomain).Errorf("tool returned error: %s", text)
 	}
 	return text, nil
+}
+
+func extractToolParamHeaders(tools []*mcp.Tool) map[string]map[string]string {
+	var result map[string]map[string]string
+	for _, tool := range tools {
+		if tool == nil || tool.Name == "" || tool.InputSchema == nil {
+			continue
+		}
+		schema := schemaToMap(tool.InputSchema)
+		if len(schema) == 0 {
+			continue
+		}
+		props, ok := schema["properties"].(map[string]any)
+		if !ok || len(props) == 0 {
+			continue
+		}
+		for paramName, rawProp := range props {
+			propMap, ok := rawProp.(map[string]any)
+			if !ok {
+				continue
+			}
+			suffix, ok := propMap["x-mcp-header"].(string)
+			if !ok || !isValidHeaderSuffix(suffix) {
+				continue
+			}
+			if result == nil {
+				result = make(map[string]map[string]string)
+			}
+			if result[tool.Name] == nil {
+				result[tool.Name] = make(map[string]string)
+			}
+			result[tool.Name][paramName] = suffix
+		}
+	}
+	return result
+}
+
+func schemaToMap(schema any) map[string]any {
+	switch s := schema.(type) {
+	case map[string]any:
+		return s
+	case json.RawMessage:
+		var m map[string]any
+		if err := json.Unmarshal(s, &m); err == nil {
+			return m
+		}
+		return nil
+	case []byte:
+		var m map[string]any
+		if err := json.Unmarshal(s, &m); err == nil {
+			return m
+		}
+		return nil
+	default:
+		data, err := json.Marshal(schema)
+		if err != nil {
+			return nil
+		}
+		var m map[string]any
+		if err := json.Unmarshal(data, &m); err != nil {
+			return nil
+		}
+		return m
+	}
+}
+
+func isValidHeaderSuffix(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		b := s[i]
+		isAlphaNum := (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+		if !isAlphaNum && b != '_' && b != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func buildParamHeaders(paramMap map[string]string, args map[string]any) map[string]string {
+	if len(paramMap) == 0 || len(args) == 0 {
+		return nil
+	}
+	var headers map[string]string
+	for paramName, suffix := range paramMap {
+		val, ok := args[paramName]
+		if !ok {
+			continue
+		}
+		formatted, ok := formatParamHeaderValue(val)
+		if !ok {
+			continue
+		}
+		if headers == nil {
+			headers = make(map[string]string, len(paramMap))
+		}
+		headers[mcpParamHeaderPrefx+suffix] = formatted
+	}
+	return headers
+}
+
+func formatParamHeaderValue(v any) (string, bool) {
+	switch val := v.(type) {
+	case string:
+		if strings.ContainsAny(val, "\r\n") {
+			return "", false
+		}
+		return val, true
+	case bool:
+		return strconv.FormatBool(val), true
+	case json.Number:
+		s := val.String()
+		if strings.ContainsAny(s, "\r\n") {
+			return "", false
+		}
+		return s, true
+	case float32:
+		return formatFloatHeaderValue(float64(val), 32)
+	case float64:
+		return formatFloatHeaderValue(val, 64)
+	default:
+		return formatIntHeaderValue(v)
+	}
+}
+
+func formatFloatHeaderValue(v float64, bitSize int) (string, bool) {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return "", false
+	}
+	return strconv.FormatFloat(v, 'f', -1, bitSize), true
+}
+
+func formatIntHeaderValue(v any) (string, bool) {
+	switch val := v.(type) {
+	case int:
+		return strconv.Itoa(val), true
+	case int8:
+		return strconv.FormatInt(int64(val), 10), true
+	case int16:
+		return strconv.FormatInt(int64(val), 10), true
+	case int32:
+		return strconv.FormatInt(int64(val), 10), true
+	case int64:
+		return strconv.FormatInt(val, 10), true
+	case uint:
+		return strconv.FormatUint(uint64(val), 10), true
+	case uint8:
+		return strconv.FormatUint(uint64(val), 10), true
+	case uint16:
+		return strconv.FormatUint(uint64(val), 10), true
+	case uint32:
+		return strconv.FormatUint(uint64(val), 10), true
+	case uint64:
+		return strconv.FormatUint(val, 10), true
+	default:
+		return "", false
+	}
 }

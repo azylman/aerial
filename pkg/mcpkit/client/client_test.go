@@ -2,9 +2,13 @@ package client
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -430,6 +434,459 @@ func TestClient_StaleSessionJSONRPCErrorBodyReconnects(t *testing.T) {
 				assertToolsResult(t, tools, err, []string{"echo"}, "")
 			}
 			assert.Equal(t, int32(2), inits.Load(), "initialize count")
+		})
+	}
+}
+
+type paramHeaderServer struct {
+	*httptest.Server
+
+	srv        *mcp.Server
+	inits      atomic.Int32
+	listCalls  atomic.Int32
+	mu         sync.Mutex
+	lastHeader http.Header
+}
+
+func newParamHeaderServer(t *testing.T) *paramHeaderServer {
+	t.Helper()
+	ps := &paramHeaderServer{
+		srv: mcp.NewServer(&mcp.Implementation{Name: "param-hdr-mcp", Version: "1.0"}, nil),
+	}
+	ps.srv.AddTool(&mcp.Tool{
+		Name: "repo_action",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"owner": map[string]any{
+					"type":         "string",
+					"x-mcp-header": "owner",
+				},
+				"repo": map[string]any{
+					"type":         "string",
+					"x-mcp-header": "repo",
+				},
+				"issue_number": map[string]any{
+					"type":         "integer",
+					"x-mcp-header": "issue-number",
+				},
+				"draft": map[string]any{
+					"type":         "boolean",
+					"x-mcp-header": "draft",
+				},
+				"optional": map[string]any{
+					"type":         "string",
+					"x-mcp-header": "optional",
+				},
+			},
+			"required": []string{"owner", "repo"},
+		},
+	}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var args map[string]any
+		if len(req.Params.Arguments) > 0 {
+			if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
+				return nil, err
+			}
+		}
+		text := fmt.Sprintf("%v/%v", args["owner"], args["repo"])
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil
+	})
+	ps.srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			switch method {
+			case "initialize":
+				ps.inits.Add(1)
+			case "tools/list":
+				ps.listCalls.Add(1)
+			}
+			return next(ctx, method, req)
+		}
+	})
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return ps.srv }, nil)
+	ps.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, isToolCall := parseToolCallRequest(r); isToolCall {
+			ps.mu.Lock()
+			ps.lastHeader = r.Header.Clone()
+			ps.mu.Unlock()
+			if r.Header.Get("Mcp-Param-Owner") == "" || r.Header.Get("Mcp-Param-Repo") == "" {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"error":{"code":-32020,"message":"header mismatch: missing Mcp-Param-owner header"}}`))
+				return
+			}
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(ps.Close)
+	return ps
+}
+
+func parseToolCallRequest(r *http.Request) (map[string]any, bool) {
+	if r.Method != http.MethodPost || r.Body == nil {
+		return nil, false
+	}
+	body, err := readAllAndRestore(r)
+	if err != nil {
+		return nil, false
+	}
+	var rpc struct {
+		Method string `json:"method"`
+		Params struct {
+			Arguments map[string]any `json:"arguments"`
+		} `json:"params"`
+	}
+	if json.Unmarshal(body, &rpc) != nil || rpc.Method != "tools/call" {
+		return nil, false
+	}
+	return rpc.Params.Arguments, true
+}
+
+func readAllAndRestore(r *http.Request) ([]byte, error) {
+	var buf strings.Builder
+	tmp := make([]byte, 1024)
+	for {
+		n, err := r.Body.Read(tmp)
+		if n > 0 {
+			buf.Write(tmp[:n])
+		}
+		if err != nil {
+			if err.Error() == "EOF" {
+				break
+			}
+			return nil, err
+		}
+	}
+	_ = r.Body.Close()
+	data := []byte(buf.String())
+	r.Body = http.NoBody
+	if len(data) > 0 {
+		r.Body = ioNopCloser(strings.NewReader(string(data)))
+	}
+	return data, nil
+}
+
+type nopCloser struct {
+	*strings.Reader
+}
+
+func (nopCloser) Close() error { return nil }
+
+func ioNopCloser(r *strings.Reader) nopCloser { return nopCloser{r} }
+
+func (ps *paramHeaderServer) forgetSessions() {
+	for ss := range ps.srv.Sessions() {
+		_ = ss.Close()
+	}
+}
+
+func (ps *paramHeaderServer) headerValue(key string) string {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	if ps.lastHeader == nil {
+		return ""
+	}
+	return ps.lastHeader.Get(key)
+}
+
+func TestClientParamHeaders(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		primeList     bool
+		secondCall    bool
+		forgetSession bool
+		args          map[string]any
+		wantText      string
+		wantListCalls int32
+		wantHeaders   map[string]string
+		wantAbsent    []string
+	}{
+		{
+			name: "fresh CallTool lazily discovers and mirrors x-mcp-header params",
+			args: map[string]any{
+				"owner":        "octocat",
+				"repo":         "hello-world",
+				"issue_number": 42,
+				"draft":        true,
+			},
+			wantText:      "octocat/hello-world",
+			wantListCalls: 1,
+			wantHeaders: map[string]string{
+				"Mcp-Param-owner":        "octocat",
+				"Mcp-Param-repo":         "hello-world",
+				"Mcp-Param-issue-number": "42",
+				"Mcp-Param-draft":        "true",
+			},
+			wantAbsent: []string{"Mcp-Param-optional"},
+		},
+		{
+			name:       "subsequent CallTool reuses cached schema without extra tools/list",
+			secondCall: true,
+			args: map[string]any{
+				"owner": "octocat",
+				"repo":  "second-repo",
+			},
+			wantText:      "octocat/second-repo",
+			wantListCalls: 1,
+			wantHeaders: map[string]string{
+				"Mcp-Param-owner": "octocat",
+				"Mcp-Param-repo":  "second-repo",
+			},
+		},
+		{
+			name:      "ListTools populates cache so following CallTool issues zero extra tools/list",
+			primeList: true,
+			args: map[string]any{
+				"owner": "octocat",
+				"repo":  "primed-repo",
+			},
+			wantText:      "octocat/primed-repo",
+			wantListCalls: 1,
+			wantHeaders: map[string]string{
+				"Mcp-Param-owner": "octocat",
+				"Mcp-Param-repo":  "primed-repo",
+			},
+		},
+		{
+			name:          "reconnect after session loss refreshes cached tool headers",
+			primeList:     true,
+			forgetSession: true,
+			args: map[string]any{
+				"owner": "octocat",
+				"repo":  "reconnected-repo",
+			},
+			wantText:      "octocat/reconnected-repo",
+			wantListCalls: 2,
+			wantHeaders: map[string]string{
+				"Mcp-Param-owner": "octocat",
+				"Mcp-Param-repo":  "reconnected-repo",
+			},
+		},
+		{
+			name: "CRLF value is skipped for header-injection safety",
+			args: map[string]any{
+				"owner":    "octocat",
+				"repo":     "safe-repo",
+				"optional": "bad\r\nInjected: yes",
+			},
+			wantText:      "octocat/safe-repo",
+			wantListCalls: 1,
+			wantHeaders: map[string]string{
+				"Mcp-Param-owner": "octocat",
+				"Mcp-Param-repo":  "safe-repo",
+			},
+			wantAbsent: []string{"Mcp-Param-optional"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ps := newParamHeaderServer(t)
+			c := NewClient(ps.URL, "test-client", ps.Client())
+			t.Cleanup(func() { _ = c.Close() })
+			ctx := context.Background()
+
+			if tc.primeList {
+				_, err := c.ListTools(ctx)
+				require.NoError(t, err, "prime ListTools()")
+			}
+			if tc.secondCall {
+				_, err := c.CallTool(ctx, "repo_action", map[string]any{"owner": "first", "repo": "one"})
+				require.NoError(t, err, "first CallTool()")
+			}
+			if tc.forgetSession {
+				ps.forgetSessions()
+			}
+
+			got, err := c.CallTool(ctx, "repo_action", tc.args)
+			require.NoError(t, err, "CallTool()")
+			assert.Equal(t, tc.wantText, got, "CallTool() text")
+			assert.Equal(t, tc.wantListCalls, ps.listCalls.Load(), "tools/list count")
+			for k, want := range tc.wantHeaders {
+				assert.Equal(t, want, ps.headerValue(k), "header %s", k)
+			}
+			for _, absent := range tc.wantAbsent {
+				assert.Empty(t, ps.headerValue(absent), "header %s should be absent", absent)
+			}
+		})
+	}
+}
+
+func TestClientParamHeaders_ConcurrentNoBleed(t *testing.T) {
+	t.Parallel()
+
+	srv := mcp.NewServer(&mcp.Implementation{Name: "concurrent-hdr-mcp", Version: "1.0"}, nil)
+	srv.AddTool(&mcp.Tool{
+		Name: "repo_action",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"owner": map[string]any{"type": "string", "x-mcp-header": "owner"},
+				"repo":  map[string]any{"type": "string", "x-mcp-header": "repo"},
+			},
+		},
+	}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var args map[string]any
+		if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
+			return nil, err
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{
+			Text: fmt.Sprintf("%v/%v", args["owner"], args["repo"]),
+		}}}, nil
+	})
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
+
+	var mismatch atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if args, isToolCall := parseToolCallRequest(r); isToolCall {
+			wantOwner, _ := args["owner"].(string)
+			wantRepo, _ := args["repo"].(string)
+			if r.Header.Get("Mcp-Param-Owner") != wantOwner || r.Header.Get("Mcp-Param-Repo") != wantRepo {
+				mismatch.Add(1)
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"error":{"code":-32020,"message":"header mismatch"}}`))
+				return
+			}
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+
+	c := NewClient(ts.URL, "test-client", ts.Client())
+	t.Cleanup(func() { _ = c.Close() })
+
+	const workers = 16
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for i := range workers {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			owner := fmt.Sprintf("owner-%d", idx)
+			repo := fmt.Sprintf("repo-%d", idx)
+			got, err := c.CallTool(context.Background(), "repo_action", map[string]any{
+				"owner": owner,
+				"repo":  repo,
+			})
+			if err != nil {
+				errs <- err
+				return
+			}
+			if got != owner+"/"+repo {
+				errs <- fmt.Errorf("got %q, want %q", got, owner+"/"+repo)
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		require.NoError(t, err)
+	}
+	assert.Zero(t, mismatch.Load(), "concurrent header bleed detected")
+}
+
+func TestExtractToolParamHeadersAndFormatValue(t *testing.T) {
+	t.Parallel()
+
+	type customSchema struct {
+		Type       string         `json:"type"`
+		Properties map[string]any `json:"properties"`
+	}
+	tools := []*mcp.Tool{
+		nil,
+		{Name: "", InputSchema: map[string]any{}},
+		{Name: "no_schema"},
+		{
+			Name: "raw_schema",
+			InputSchema: json.RawMessage(`{
+				"type": "object",
+				"properties": {
+					"owner": {"type": "string", "x-mcp-header": "owner"},
+					"invalid": {"type": "string", "x-mcp-header": "bad/name"}
+				}
+			}`),
+		},
+		{
+			Name: "bytes_schema",
+			InputSchema: []byte(`{
+				"type": "object",
+				"properties": {
+					"org": {"type": "string", "x-mcp-header": "org"}
+				}
+			}`),
+		},
+		{
+			Name:        "invalid_raw_schema",
+			InputSchema: json.RawMessage(`{invalid`),
+		},
+		{
+			Name:        "invalid_bytes_schema",
+			InputSchema: []byte(`{invalid`),
+		},
+		{
+			Name:        "unmarshalable_schema",
+			InputSchema: make(chan int),
+		},
+		{
+			Name:        "non_object_schema",
+			InputSchema: "not-an-object",
+		},
+		{
+			Name: "struct_schema",
+			InputSchema: customSchema{
+				Type: "object",
+				Properties: map[string]any{
+					"repo":     map[string]any{"type": "string", "x-mcp-header": "repo_name"},
+					"bad_prop": "not-a-map",
+				},
+			},
+		},
+	}
+
+	got := extractToolParamHeaders(tools)
+	assert.Equal(t, map[string]map[string]string{
+		"raw_schema":    {"owner": "owner"},
+		"bytes_schema":  {"org": "org"},
+		"struct_schema": {"repo": "repo_name"},
+	}, got)
+
+	valTests := []struct {
+		name   string
+		in     any
+		want   string
+		wantOK bool
+	}{
+		{name: "string", in: "abc", want: "abc", wantOK: true},
+		{name: "string with CRLF rejected", in: "a\r\nb", wantOK: false},
+		{name: "bool", in: true, want: "true", wantOK: true},
+		{name: "int", in: -7, want: "-7", wantOK: true},
+		{name: "int8", in: int8(-8), want: "-8", wantOK: true},
+		{name: "int16", in: int16(-16), want: "-16", wantOK: true},
+		{name: "int32", in: int32(-32), want: "-32", wantOK: true},
+		{name: "int64", in: int64(42), want: "42", wantOK: true},
+		{name: "uint", in: uint(1), want: "1", wantOK: true},
+		{name: "uint8", in: uint8(8), want: "8", wantOK: true},
+		{name: "uint16", in: uint16(16), want: "16", wantOK: true},
+		{name: "uint32", in: uint32(32), want: "32", wantOK: true},
+		{name: "uint64", in: uint64(99), want: "99", wantOK: true},
+		{name: "float32", in: float32(1.5), want: "1.5", wantOK: true},
+		{name: "float64", in: float64(1234567), want: "1234567", wantOK: true},
+		{name: "float64 NaN skipped", in: math.NaN(), wantOK: false},
+		{name: "float64 Inf skipped", in: math.Inf(1), wantOK: false},
+		{name: "json.Number", in: json.Number("8080"), want: "8080", wantOK: true},
+		{name: "json.Number with newline skipped", in: json.Number("80\n80"), wantOK: false},
+		{name: "nil skipped", in: nil, wantOK: false},
+		{name: "slice skipped", in: []string{"a"}, wantOK: false},
+		{name: "map skipped", in: map[string]any{"k": "v"}, wantOK: false},
+	}
+	for _, tc := range valTests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gotVal, ok := formatParamHeaderValue(tc.in)
+			assert.Equal(t, tc.wantOK, ok)
+			assert.Equal(t, tc.want, gotVal)
 		})
 	}
 }
