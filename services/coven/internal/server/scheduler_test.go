@@ -541,3 +541,40 @@ func TestCovenDreamer_Dream_RateLimitAdvancesKeys(t *testing.T) {
 	require.Equal(t, llmKeys[0]+":a2", llmKeys[2])
 	require.Equal(t, llmKeys[1]+":a2", llmKeys[3])
 }
+
+func TestConsolidateProceduralSkills_PublishesPriorBatchesOnRateLimit(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	sqlStore := store.NewSQLStore(db)
+	emb1 := testEmbeddingAt(1, 1)
+	emb2 := testEmbeddingAt(5, 1)
+	for _, cand := range []store.ProceduralCandidate{
+		{ThreadID: "th-s1", Domain: "discord", Trigger: "summarize weekly notes", Steps: []string{"collect", "group", "summarize"}, Embedding: emb1, Status: "pending", Agent: "aerial"},
+		{ThreadID: "th-s2", Domain: "discord", Trigger: "summarize weekly notes cleanly", Steps: []string{"gather", "cluster", "summarize"}, Embedding: emb1, Status: "pending", Agent: "aerial"},
+		{ThreadID: "th-s3", Domain: "discord", Trigger: "triage cluster alerts", Steps: []string{"inspect", "check", "report"}, Embedding: emb2, Status: "pending", Agent: "aerial"},
+		{ThreadID: "th-s4", Domain: "discord", Trigger: "triage cluster alerts fast", Steps: []string{"read", "verify", "report"}, Embedding: emb2, Status: "pending", Agent: "aerial"},
+	} {
+		_, err := sqlStore.InsertProceduralCandidate(t.Context(), cand)
+		require.NoError(t, err)
+	}
+
+	var calls int
+	pub := &mockSkillPublisher{prNum: 101}
+	llm := func(_ context.Context, _ string) (string, error) {
+		calls++
+		if calls == 1 {
+			return `{"action":"CREATE","domain":"discord","name":"alpha-notes","commit_summary":"create alpha-notes","markdown":"---\nname: alpha-notes\ndescription: Summarize weekly notes concisely.\n---\n\n# Alpha Notes\n\n## Steps\n- Collect notes\n- Group by topic\n- Summarize concisely\n"}`, nil
+		}
+		return "", fmt.Errorf("quota: %w", eriwire.ErrRateLimited)
+	}
+
+	prNum, err := ConsolidateProceduralSkills(t.Context(), sqlStore, &MockOllamaClient{embedding: emb1}, llm, pub, t.TempDir())
+	require.ErrorIs(t, err, eriwire.ErrRateLimited)
+	require.Equal(t, 101, prNum)
+	require.Len(t, pub.changes, 1)
+	require.Equal(t, "alpha-notes", pub.changes[0].SkillName)
+
+	remaining, err := sqlStore.GetPendingProceduralCandidates(t.Context())
+	require.NoError(t, err)
+	require.Len(t, remaining, 2)
+}

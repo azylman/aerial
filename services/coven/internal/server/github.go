@@ -813,14 +813,16 @@ func ConsolidateProceduralSkills(ctx context.Context, s store.Store, ollama stor
 		seenNames:  make(map[string]bool),
 	}
 
+	var rateLimitErr error
 	for _, batch := range batches {
 		if batchErr := compileSkillBatch(ctx, s, llmFunc, publisher, batch, state); batchErr != nil {
-			return 0, batchErr
+			rateLimitErr = batchErr
+			break
 		}
 	}
 
 	if len(state.changes) == 0 {
-		return 0, nil
+		return 0, rateLimitErr
 	}
 
 	prNum, err := publisher.PublishSkillChanges(ctx, state.changes)
@@ -834,5 +836,5 @@ func ConsolidateProceduralSkills(ctx context.Context, s store.Store, ollama stor
 		}
 	}
 
-	return prNum, nil
+	return prNum, rateLimitErr
 }
