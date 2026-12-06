@@ -1,6 +1,13 @@
 ---
 name: frontend-design
-description: Use whenever building, refactoring, migrating, styling, optimizing, or verifying any web frontend, React or Vite application, TypeScript UI, legacy imperative DOM/OOP JavaScript UI rewrite, media/HUD control panel, kiosk display, live telemetry dashboard, analytics workbench, or SVG/data visualization chart.
+description: >-
+  TRIGGER — read FIRST when building, implementing, refactoring, migrating,
+  styling, optimizing, or verifying any web frontend, React or Vite application,
+  TypeScript UI, real-time operations or live telemetry dashboard, SSE/WebSocket
+  streaming UI, legacy imperative DOM/OOP JavaScript UI rewrite, media/HUD
+  control panel, kiosk display, analytics workbench, or SVG/data visualization
+  chart — load this skill before writing code even if you have already started
+  exploring the workspace.
 ---
 
 # React-First Frontend Design, Preview Server & Visual Verification
