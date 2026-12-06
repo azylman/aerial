@@ -1,11 +1,11 @@
 ---
 name: writing-go
-description: MANDATORY — read FIRST before writing, refactoring, hardening, fixing, reviewing, or testing any Go (.go) code, HTTP service, CLI, go.mod module, PostgreSQL backend, or Go test suite. Defines non-negotiable Go architecture, library overrides, and verification standards that supersede default Go habits and community golang-* skills — load before editing any .go file even if you already explored the workspace.
+description: MANDATORY — read FIRST before writing, refactoring, hardening, fixing, reviewing, or testing any Go (.go) code, HTTP service, CLI, go.mod module, PostgreSQL backend, or Go test suite. Defines non-negotiable Go architecture, library overrides, and verification standards that supersede default Go habits — load before editing any .go file even if you already explored the workspace.
 ---
 
 # Writing Go: Service Architecture & Hermetic Testing
 
-Load this skill alongside the pinned community Go skills (`golang-code-style`, `golang-safety`, `golang-security`, `golang-concurrency`, `golang-context`, `golang-database`, `golang-error-handling`, `golang-testing`, `golang-troubleshooting`, `golang-modernize`, `golang-performance`, `golang-structs-interfaces`) whenever authoring, reviewing, refactoring, or testing Go (`.go`) code in any repository.
+`writing-go` is the single Go skill for all repositories; its invariants supersede any conflicting reference defaults.
 
 ## Non-Negotiable Checklist
 
@@ -87,3 +87,7 @@ t.Cleanup(client.CloseIdleConnections)
 - **No DDL in Go Source**: `schema.sql` is the only place tables are defined. Never write `CREATE`/`ALTER`/`DROP TABLE|INDEX` in non-test Go files, including `IF NOT EXISTS` startup bootstrap. If a standalone service requires self-initialization, `//go:embed schema.sql` in `package main` and pass its contents to the store.
 - **Hermetic Fixtures, Zero Sleeps & Signal Safety**: Postgres tests use `pkg/pgtest` (`os.Exit(pgtest.Main(m))` + `pgtest.NewDSN(t)`) against the real `schema.sql`; never use SQLite or scripted fake drivers, and force driver errors with a closed handle, cancelled context, constraint violation, or DDL sabotage on the test's own clone. File-backed tests use `t.TempDir()` — never write outside `t.TempDir()`. Never spawn live external CLI binaries or shell subprocesses in unit tests. Arbitrary `time.Sleep` is prohibited in tests and production plumbing (use channels, `require.Eventually`, or `testing/synctest`). Never use `http.DefaultClient`, `http.Get`/`http.Post`, or `http.Client{}` without an explicit `Transport`. Call `t.Parallel()` at the top level and in each subtest of every DB-touching test (inject `getenv func(string) string` instead of `t.Setenv`). Never send raw POSIX signal broadcasts (`syscall.Kill` with negative or arbitrary PIDs) in tests; inject signal-delivery functions instead.
 - **Per-Package Coverage & In-Process `main`**: Give every package with statements its own `_test.go` covering both happy paths and error branches (invalid config, closed pool, cancelled context, constraint violations, outbound failures). Keep `main` to a few lines calling `run(ctx, getenv, ...) error` and test `run` in-process by cancelling `ctx`; never build and launch the binary from a test.
+
+## Topic References (Load On Demand)
+
+For deep-dive guidance on specific Go topics, read `/opt/skill-references/writing-go/<topic>/SKILL.md` on demand: `golang-concurrency`, `golang-context`, `golang-database`, `golang-modernize`, `golang-performance`, `golang-safety`, `golang-security`, `golang-structs-interfaces`, `golang-troubleshooting`, `golang-code-style`, `golang-error-handling`, and `golang-testing`. `writing-go` invariants (`testify`, `samber/oops`, zero `ultracode`/subagent fan-out) always take precedence over any conflicting reference guidance.

@@ -196,7 +196,7 @@ pkg_tar(
         ],
         exclude = ["**/evals/**"],
     ),
-    package_dir = "/opt/skills",
+    package_dir = "/opt/skill-references/writing-go",
     strip_prefix = "/external/+http_archive+cc_skills_golang/skills",
     visibility = ["//visibility:public"],
 )
