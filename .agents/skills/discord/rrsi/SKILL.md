@@ -1,7 +1,7 @@
 ---
 name: rrsi
 description: >-
-  Use when running RRSI (Recursive Self-Improvement) skill evolution sweeps, benchmarking or iterating on agent skills across engines, launching multi-round rrsi-evaluator matrices, resuming a failed evolution round, or promoting a Pareto frontier skill candidate.
+  Use when running RRSI (Recursive Self-Improvement) skill evolution sweeps, benchmarking or iterating on agent skills across engines, launching multi-round rrsi-evaluator matrices, resuming a failed evolution round, promoting a Pareto frontier skill candidate, or authoring, reviewing, auditing, and refactoring RRSI benchmark specs (requirements.md), chaos graders, or rrsi.json domain definitions.
 ---
 
 # RRSI Skill Evolution Loop (`rrsi` + Vanadis Action Builds)
@@ -163,6 +163,7 @@ When a round fails, do not cancel and restart the entire build. Repair and resum
 
 ## 5. Clean-Room Eval & Promotion Hygiene
 
+- **Author black-box benchmark specs**: When authoring, reviewing, or refactoring `requirements.md`, chaos graders, or `rrsi.json` domain definitions, follow [`references/spec-authoring.md`](references/spec-authoring.md) so specs never leak failure modes, retry policies, or backing-service hints.
 - **Protect unseen holdouts**: Keep unseen holdout specs strictly untouched during all evolution rounds. Never feed holdout tasks or holdout failure logs into the proposer.
 - **Do not overfit to harness artifacts**: Never teach a skill to work around chaos-harness timeouts or artificial fault counts when engines are already implementing sane production policies—fix the chaos harness instead.
 - **1-pass evolution, multi-pass promotion**: Run 1 pass per candidate during evolution against the fixed baseline to maximize exploration throughput. Once evolution finishes, validate the winning Pareto frontier branch with repeat runs plus the unseen holdout suite before opening a promotion PR to `main`.
