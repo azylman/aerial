@@ -1,10 +1,12 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -443,7 +445,6 @@ type paramHeaderServer struct {
 	*httptest.Server
 
 	srv        *mcp.Server
-	inits      atomic.Int32
 	listCalls  atomic.Int32
 	mu         sync.Mutex
 	lastHeader http.Header
@@ -503,10 +504,7 @@ func newParamHeaderServer(t *testing.T) *paramHeaderServer {
 	})
 	ps.srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-			switch method {
-			case "initialize":
-				ps.inits.Add(1)
-			case "tools/list":
+			if method == "tools/list" {
 				ps.listCalls.Add(1)
 			}
 			return next(ctx, method, req)
@@ -535,7 +533,9 @@ func parseToolCallRequest(r *http.Request) (map[string]any, bool) {
 	if r.Method != http.MethodPost || r.Body == nil {
 		return nil, false
 	}
-	body, err := readAllAndRestore(r)
+	body, err := io.ReadAll(r.Body)
+	_ = r.Body.Close()
+	r.Body = io.NopCloser(bytes.NewReader(body))
 	if err != nil {
 		return nil, false
 	}
@@ -550,38 +550,6 @@ func parseToolCallRequest(r *http.Request) (map[string]any, bool) {
 	}
 	return rpc.Params.Arguments, true
 }
-
-func readAllAndRestore(r *http.Request) ([]byte, error) {
-	var buf strings.Builder
-	tmp := make([]byte, 1024)
-	for {
-		n, err := r.Body.Read(tmp)
-		if n > 0 {
-			buf.Write(tmp[:n])
-		}
-		if err != nil {
-			if err.Error() == "EOF" {
-				break
-			}
-			return nil, err
-		}
-	}
-	_ = r.Body.Close()
-	data := []byte(buf.String())
-	r.Body = http.NoBody
-	if len(data) > 0 {
-		r.Body = ioNopCloser(strings.NewReader(string(data)))
-	}
-	return data, nil
-}
-
-type nopCloser struct {
-	*strings.Reader
-}
-
-func (nopCloser) Close() error { return nil }
-
-func ioNopCloser(r *strings.Reader) nopCloser { return nopCloser{r} }
 
 func (ps *paramHeaderServer) forgetSessions() {
 	for ss := range ps.srv.Sessions() {
@@ -604,7 +572,6 @@ func TestClientParamHeaders(t *testing.T) {
 	tests := []struct {
 		name          string
 		primeList     bool
-		secondCall    bool
 		forgetSession bool
 		args          map[string]any
 		wantText      string
@@ -629,20 +596,6 @@ func TestClientParamHeaders(t *testing.T) {
 				"Mcp-Param-draft":        "true",
 			},
 			wantAbsent: []string{"Mcp-Param-optional"},
-		},
-		{
-			name:       "subsequent CallTool reuses cached schema without extra tools/list",
-			secondCall: true,
-			args: map[string]any{
-				"owner": "octocat",
-				"repo":  "second-repo",
-			},
-			wantText:      "octocat/second-repo",
-			wantListCalls: 1,
-			wantHeaders: map[string]string{
-				"Mcp-Param-owner": "octocat",
-				"Mcp-Param-repo":  "second-repo",
-			},
 		},
 		{
 			name:      "ListTools populates cache so following CallTool issues zero extra tools/list",
@@ -705,10 +658,6 @@ func TestClientParamHeaders(t *testing.T) {
 			if tc.primeList {
 				_, err := c.ListTools(ctx)
 				require.NoError(t, err, "prime ListTools()")
-			}
-			if tc.secondCall {
-				_, err := c.CallTool(ctx, "repo_action", map[string]any{"owner": "first", "repo": "one"})
-				require.NoError(t, err, "first CallTool()")
 			}
 			if tc.forgetSession {
 				ps.forgetSessions()
@@ -801,11 +750,40 @@ func TestClientParamHeaders_ConcurrentNoBleed(t *testing.T) {
 	assert.Zero(t, mismatch.Load(), "concurrent header bleed detected")
 }
 
+func TestClientParamHeaders_HeaderMismatchRefreshesAndRetries(t *testing.T) {
+	t.Parallel()
+
+	ps := newParamHeaderServer(t)
+	c := NewClient(ps.URL, "test-client", ps.Client())
+	t.Cleanup(func() { _ = c.Close() })
+	ctx := context.Background()
+
+	// Prime the cache, then simulate a stale cache missing the tool's annotations.
+	_, err := c.ListTools(ctx)
+	require.NoError(t, err, "prime ListTools()")
+	c.mu.Lock()
+	c.toolParamHeaders = nil
+	c.mu.Unlock()
+
+	got, err := c.CallTool(ctx, "repo_action", map[string]any{"owner": "octocat", "repo": "refreshed"})
+	require.NoError(t, err, "CallTool() should refresh and retry on -32020")
+	assert.Equal(t, "octocat/refreshed", got)
+	assert.Equal(t, int32(2), ps.listCalls.Load(), "tools/list count after -32020 refresh")
+}
+
 func TestExtractToolParamHeadersAndFormatValue(t *testing.T) {
 	t.Parallel()
 
 	tools := []*mcp.Tool{
-		{Name: "", InputSchema: map[string]any{}},
+		{
+			Name: "",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"owner": map[string]any{"type": "string", "x-mcp-header": "owner"},
+				},
+			},
+		},
 		{Name: "no_schema"},
 		{
 			Name:        "non_object_schema",

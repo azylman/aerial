@@ -20,10 +20,11 @@ import (
 )
 
 const (
-	errDomain           = "pkg.client"
-	mcpParamHeaderPrefx = "Mcp-Param-"
-	base64HeaderPrefix  = "=?base64?"
-	base64HeaderSuffix  = "?="
+	errDomain                 = "pkg.client"
+	mcpParamHeaderPrefx       = "Mcp-Param-"
+	base64HeaderPrefix        = "=?base64?"
+	base64HeaderSuffix        = "?="
+	jsonrpcCodeHeaderMismatch = -32020
 )
 
 type paramHeaderBinding struct {
@@ -254,12 +255,18 @@ func isSessionMissing(err error) bool {
 	return false
 }
 
+func isHeaderMismatch(err error) bool {
+	rpcErr, ok := errors.AsType[*jsonrpc.Error](err)
+	return ok && rpcErr.Code == jsonrpcCodeHeaderMismatch
+}
+
 // CallTool runs a tool and returns its newline-joined text content. A session
-// the server no longer knows is recreated once; an isError result is an error
-// carrying the tool's text.
+// the server no longer knows is recreated once, and a SEP-2243 header-mismatch
+// (-32020) refreshes the cached tool schemas and retries once; an isError
+// result is an error carrying the tool's text.
 func (c *Client) CallTool(ctx context.Context, tool string, args map[string]any) (string, error) {
 	text, err := c.callTool(ctx, tool, args)
-	if isSessionMissing(err) {
+	if isSessionMissing(err) || isHeaderMismatch(err) {
 		text, err = c.callTool(ctx, tool, args)
 	}
 	return text, err
@@ -293,6 +300,10 @@ func (c *Client) callTool(ctx context.Context, tool string, args map[string]any)
 		if isSessionMissing(err) {
 			return "", errors.Join(callErr, c.dropSession(session))
 		}
+		if isHeaderMismatch(err) {
+			c.clearToolParamHeaders(session)
+			return "", callErr
+		}
 		if _, isWire := errors.AsType[*jsonrpc.Error](err); isWire {
 			return "", callErr
 		}
@@ -309,6 +320,15 @@ func (c *Client) callTool(ctx context.Context, tool string, args map[string]any)
 		return "", oops.In(errDomain).Errorf("tool returned error: %s", text)
 	}
 	return text, nil
+}
+
+func (c *Client) clearToolParamHeaders(session *mcp.ClientSession) {
+	c.mu.Lock()
+	if c.cached == session {
+		c.toolParamHeaders = nil
+		c.toolHeadersLoaded = false
+	}
+	c.mu.Unlock()
 }
 
 func extractToolParamHeaders(tools []*mcp.Tool) map[string][]paramHeaderBinding {
