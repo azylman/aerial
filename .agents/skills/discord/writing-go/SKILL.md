@@ -37,7 +37,7 @@ for p in $(awk '/\[no test files\]/{print $2}' "$log"); do
 done
 total=$(go tool cover -func="$prof" | awk 'END{print $3+0}')
 awk -v t="$total" 'BEGIN{exit !(t>=95)}' || bad "total ${total}% below 95%"
-awk -v t="$total" 'BEGIN{exit (t>=95)}' || go tool cover -func="$prof" | awk '$NF+0 < 95 {print}'
+awk -v t="$total" 'BEGIN{exit !(t>=95)}' || go tool cover -func="$prof" | awk '$NF+0 < 95 {print}'
 none "raw t.Fatal/t.Error in tests (use testify)" grep -rnE '\bt\.(Fatal|Fatalf|Error|Errorf)\(' --include='*_test.go' --exclude-dir=.git --exclude-dir=pgtest "$target"
 none "fmt.Errorf in production Go (use samber/oops)" grep -rnE '\bfmt\.Errorf\(' --include='*.go' --exclude='*_test.go' --exclude-dir=.git --exclude-dir=pgtest "$target"
 if [ "$(go list -f '{{.Name}}' "$target" 2>/dev/null)" = "main" ]; then
