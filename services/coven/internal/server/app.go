@@ -260,7 +260,10 @@ func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer) *restateserver
 	}
 	srv := restateserver.NewRestate()
 	if thread != nil {
-		srv = srv.Bind(restate.Reflect(thread, tenMin...))
+		threadOpts := append(append([]restate.ServiceDefinitionOption(nil), tenMin...),
+			restate.WithInvocationRetryPolicy(restate.KillOnMaxAttempts()),
+		)
+		srv = srv.Bind(restate.Reflect(thread, threadOpts...))
 	}
 	if dreamer != nil {
 		srv = srv.Bind(restate.Reflect(dreamer, tenMin...))
