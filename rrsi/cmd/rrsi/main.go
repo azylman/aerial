@@ -464,12 +464,9 @@ func runMatrix(args []string, stdout, stderr io.Writer) int {
 
 	out := runMatrixOutput{Matrix: res}
 	if strings.TrimSpace(*artifactsDir) != "" {
-		effectivePrefix := strings.TrimSpace(*runPrefix)
-		if effectivePrefix == "" {
-			effectivePrefix = "rrsi"
-		}
-		summary, err := rrsi.LoadRunGroupByPrefix(*artifactsDir, effectivePrefix, rrsi.DefaultMaxTranscriptBytes)
+		summary, err := rrsi.LoadMatrixSummary(*artifactsDir, res, rrsi.DefaultMaxTranscriptBytes)
 		if err != nil {
+			_ = writeJSON(stdout, stderr, out)
 			writeErrf(stderr, "run-matrix summarize failed: %v\n", err)
 			return 1
 		}

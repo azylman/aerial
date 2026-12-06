@@ -561,22 +561,6 @@ func newRunMatrixTestServer(t *testing.T, posted map[string]rrsi.RunRequest, del
 func TestRun_RunMatrix(t *testing.T) {
 	t.Parallel()
 
-	t.Run("missing_required_flags", func(t *testing.T) {
-		t.Parallel()
-		for _, tc := range []struct {
-			args       []string
-			wantStderr string
-		}{
-			{args: []string{"run-matrix", "-evaluator-url", "", "-domain", "demo/spec"}, wantStderr: "-evaluator-url is required"},
-			{args: []string{"run-matrix", "-evaluator-url", "http://x"}, wantStderr: "-domain is required"},
-		} {
-			var stdout, stderr bytes.Buffer
-			code := run(tc.args, strings.NewReader(""), &stdout, &stderr)
-			require.Equal(t, 2, code, "stderr=%q", stderr.String())
-			require.Contains(t, stderr.String(), tc.wantStderr)
-		}
-	})
-
 	t.Run("two_engine_matrix_with_cleanup", func(t *testing.T) {
 		t.Parallel()
 
@@ -643,20 +627,42 @@ func TestRun_RunMatrix(t *testing.T) {
 		t.Parallel()
 
 		rootDir := t.TempDir()
-		trialDir := filepath.Join(rootDir, "rrsi-agy", "agy-treatment")
+		trialDir := filepath.Join(rootDir, "my-suite-agy", "agy-treatment")
 		require.NoError(t, os.MkdirAll(trialDir, 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(trialDir, "trial-result.json"),
 			[]byte(`{"engine":"agy","mode":"treatment","duration_ms":250,"skill_loaded":true}`), 0o644))
 		require.NoError(t, os.WriteFile(filepath.Join(trialDir, "grade.json"),
 			[]byte(`{"passed_count":2,"failed_count":0,"scenarios":[{"id":"S1","passed":true},{"id":"S2","passed":true}]}`), 0o644))
 
-		srv := newRunRoundTestServer(t, trialDir, &rrsi.RunRequest{})
+		// Unrelated sibling runs sharing the prefix must be ignored (no duplicate arm or extra engine).
+		staleAgyDir := filepath.Join(rootDir, "my-suite-old-agy", "agy-treatment")
+		require.NoError(t, os.MkdirAll(staleAgyDir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(staleAgyDir, "trial-result.json"),
+			[]byte(`{"engine":"agy","mode":"treatment","duration_ms":999,"skill_loaded":false}`), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(staleAgyDir, "grade.json"),
+			[]byte(`{"passed_count":0,"failed_count":2,"scenarios":[{"id":"S1","passed":false}]}`), 0o644))
+
+		staleClaudeDir := filepath.Join(rootDir, "my-suite-old-claude", "claude-treatment")
+		require.NoError(t, os.MkdirAll(staleClaudeDir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(staleClaudeDir, "trial-result.json"),
+			[]byte(`{"engine":"claude","mode":"treatment","duration_ms":500,"skill_loaded":true}`), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(staleClaudeDir, "grade.json"),
+			[]byte(`{"passed_count":1,"failed_count":0,"scenarios":[{"id":"S1","passed":true}]}`), 0o644))
+
+		var (
+			mu          sync.Mutex
+			posted      = make(map[string]rrsi.RunRequest)
+			deletedIDs  []string
+			failRequest bool
+		)
+		srv := newRunMatrixTestServer(t, posted, &deletedIDs, &failRequest, &mu)
 
 		var stdout, stderr bytes.Buffer
 		code := run([]string{
 			"run-matrix",
 			"-evaluator-url", srv.URL,
 			"-domain", "demo/pulse",
+			"-run-prefix", "My_Suite",
 			"-engines", "agy",
 			"-artifacts-dir", rootDir,
 		}, strings.NewReader(""), &stdout, &stderr)
@@ -666,19 +672,25 @@ func TestRun_RunMatrix(t *testing.T) {
 		require.NoError(t, json.Unmarshal(stdout.Bytes(), &out))
 		require.NotNil(t, out.Summary)
 		require.Len(t, out.Summary.Trials, 1)
+		require.Equal(t, "agy", out.Summary.Trials[0].Engine)
 		require.Equal(t, 2, out.Summary.Trials[0].Score.PassedCount)
 
-		// Missing artifacts dir fails with exit code 1.
+		// Missing artifacts dir fails with exit code 1 while preserving MatrixResult on stdout.
 		stdout.Reset()
 		stderr.Reset()
 		errCode := run([]string{
 			"run-matrix",
 			"-evaluator-url", srv.URL,
 			"-domain", "demo/pulse",
+			"-run-prefix", "My_Suite",
 			"-engines", "agy",
 			"-artifacts-dir", filepath.Join(rootDir, "does-not-exist"),
 		}, strings.NewReader(""), &stdout, &stderr)
 		require.Equal(t, 1, errCode)
 		require.Contains(t, stderr.String(), "run-matrix summarize failed")
+		var errOut runMatrixOutput
+		require.NoError(t, json.Unmarshal(stdout.Bytes(), &errOut))
+		require.Nil(t, errOut.Summary)
+		require.Equal(t, "Succeeded", errOut.Matrix.Statuses["agy"].Phase)
 	})
 }

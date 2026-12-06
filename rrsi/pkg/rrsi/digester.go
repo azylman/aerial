@@ -211,15 +211,22 @@ func appendTrialsFromDir(dir string, depth, maxTranscriptBytes int, summary *Run
 		if err != nil {
 			return err
 		}
-		armKey := trial.Engine + "-" + trial.Mode
-		if _, dup := seenArms[armKey]; dup {
-			return oops.In(errDomain).Errorf("duplicate trial arm %q in %q", armKey, dir)
+		if err := appendUniqueTrial(summary, seenArms, trial, dir); err != nil {
+			return err
 		}
-		seenArms[armKey] = struct{}{}
-		summary.Trials = append(summary.Trials, trial)
-		if strings.EqualFold(trial.Mode, "treatment") {
-			summary.EngineScores[trial.Engine] = trial.Score
-		}
+	}
+	return nil
+}
+
+func appendUniqueTrial(summary *RunGroupSummary, seenArms map[string]struct{}, trial TrialSummary, sourceDir string) error {
+	armKey := trial.Engine + "-" + trial.Mode
+	if _, dup := seenArms[armKey]; dup {
+		return oops.In(errDomain).Errorf("duplicate trial arm %q in %q", armKey, sourceDir)
+	}
+	seenArms[armKey] = struct{}{}
+	summary.Trials = append(summary.Trials, trial)
+	if strings.EqualFold(trial.Mode, "treatment") {
+		summary.EngineScores[trial.Engine] = trial.Score
 	}
 	return nil
 }

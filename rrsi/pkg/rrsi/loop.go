@@ -544,6 +544,61 @@ func mergeRetryResults(retryEngines []string, engineScores, retryScores map[stri
 	}
 }
 
+// LoadMatrixSummary loads trial summaries exclusively from the artifact directories
+// returned by RunMatrix, mapping evaluator /artifacts paths onto artifactsRoot.
+func LoadMatrixSummary(artifactsRoot string, res MatrixResult, maxTranscriptBytes int) (RunGroupSummary, error) {
+	trimmedRoot := strings.TrimSpace(artifactsRoot)
+	if trimmedRoot == "" {
+		return RunGroupSummary{}, oops.In(errDomain).New("artifacts root directory is required")
+	}
+	if _, err := os.Stat(trimmedRoot); err != nil {
+		return RunGroupSummary{}, oops.In(errDomain).Errorf("stat artifacts dir %q: %w", trimmedRoot, err)
+	}
+	if maxTranscriptBytes <= 0 {
+		maxTranscriptBytes = DefaultMaxTranscriptBytes
+	}
+
+	summary := RunGroupSummary{
+		Dir:          trimmedRoot,
+		EngineScores: make(map[string]EngineScore, len(res.ArtifactDirs)),
+	}
+	seenArms := make(map[string]struct{}, len(res.ArtifactDirs))
+
+	engines := make([]string, 0, len(res.ArtifactDirs))
+	for eng := range res.ArtifactDirs {
+		engines = append(engines, eng)
+	}
+	slices.Sort(engines)
+
+	for _, eng := range engines {
+		rawDir := strings.TrimSpace(res.ArtifactDirs[eng])
+		if rawDir == "" {
+			continue
+		}
+		dir := resolveEngineArtifactDir(trimmedRoot, rawDir)
+		if hasTrialArtifacts(dir) {
+			dirEngine, dirMode, _ := splitTrialDirName(filepath.Base(dir))
+			if dirEngine == "" {
+				dirEngine = eng
+			}
+			trial, err := loadTrialDir(dir, filepath.Base(dir), dirEngine, dirMode, maxTranscriptBytes)
+			if err != nil {
+				return RunGroupSummary{}, err
+			}
+			if err := appendUniqueTrial(&summary, seenArms, trial, dir); err != nil {
+				return RunGroupSummary{}, err
+			}
+			continue
+		}
+		if err := appendTrialsFromDir(dir, 1, maxTranscriptBytes, &summary, seenArms); err != nil {
+			return RunGroupSummary{}, err
+		}
+	}
+
+	sortTrials(summary.Trials)
+	return summary, nil
+}
+
 func resolveEngineArtifactDir(artifactsRoot, returnedDir string) string {
 	if artifactsRoot == "" || returnedDir == "" {
 		return returnedDir
