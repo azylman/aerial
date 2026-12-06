@@ -195,7 +195,6 @@ func (s *Summarizer) summarizeSession(ctx context.Context, cand store.SummaryCan
 		}
 		return 0, oops.In(errDomain).Wrapf(err, "summarize session with llm")
 	}
-	s.clearRateLimitCount(rlKey)
 	if strings.TrimSpace(summary) == "" {
 		return 0, s.rejectSummary(ctx, cand, "empty summary")
 	}
@@ -205,6 +204,7 @@ func (s *Summarizer) summarizeSession(ctx context.Context, cand store.SummaryCan
 	if err := s.storeSummary(ctx, cand, summary); err != nil {
 		return 0, err
 	}
+	s.clearRateLimitCount(rlKey)
 	return 1, nil
 }
 

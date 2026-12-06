@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
@@ -687,14 +689,14 @@ type skillCompilationState struct {
 	seenNames       map[string]bool
 }
 
-func compileSkillBatch(ctx context.Context, s store.Store, llmFunc LLMClientFunc, publisher SkillPublisher, batch SkillConsolidationBatch, state *skillCompilationState) {
+func compileSkillBatch(ctx context.Context, s store.Store, llmFunc LLMClientFunc, publisher SkillPublisher, batch SkillConsolidationBatch, state *skillCompilationState) error {
 	batchIDs := make([]int64, len(batch.Candidates))
 	for i, c := range batch.Candidates {
 		batchIDs[i] = c.ID
 	}
 
 	if handleAlertBatch(ctx, s, publisher, batch, batchIDs) {
-		return
+		return nil
 	}
 
 	prompt := buildSkillDesignerPrompt(batch)
@@ -704,16 +706,20 @@ func compileSkillBatch(ctx context.Context, s store.Store, llmFunc LLMClientFunc
 		idParts[i] = strconv.FormatInt(id, 10)
 	}
 	// Skill synthesis runs across all agents, so the agent segment is "all".
-	rawResp, err := llmFunc(withLLMKey(ctx, "coven:skill:all:"+hash16(strings.Join(idParts, ","))), prompt)
+	llmKey := dreamLLMKey("coven:skill:all:"+hash16(strings.Join(idParts, ",")), dreamKeyAttemptFrom(ctx))
+	rawResp, err := llmFunc(withLLMKey(ctx, llmKey), prompt)
 	if err != nil {
+		if errors.Is(err, eriwire.ErrRateLimited) {
+			return err
+		}
 		log.Printf("[coven-skills] error invoking skill designer LLM: %v", err)
-		return
+		return nil
 	}
 
 	designerResp, err := parseDesignerResponse(rawResp)
 	if err != nil {
 		log.Printf("[coven-skills] error parsing designer response: %v", err)
-		return
+		return nil
 	}
 
 	action := strings.ToUpper(strings.TrimSpace(designerResp.Action))
@@ -721,12 +727,12 @@ func compileSkillBatch(ctx context.Context, s store.Store, llmFunc LLMClientFunc
 		if err = s.MarkProceduralCandidatesSkipped(ctx, batchIDs); err != nil {
 			log.Printf("[coven-skills] warning marking NOOP candidates skipped: %v", err)
 		}
-		return
+		return nil
 	}
 
 	if action != actionEdit && action != "CREATE" {
 		log.Printf("[coven-skills] unknown designer action %q, skipping batch", designerResp.Action)
-		return
+		return nil
 	}
 
 	domain := batch.Domain
@@ -740,12 +746,12 @@ func compileSkillBatch(ctx context.Context, s store.Store, llmFunc LLMClientFunc
 	name, relPath, cleanedMD, err := ValidateCompiledSkillMarkdown(action, domain, designerResp.Markdown, batch.TargetSkill, state.diskSkills)
 	if err != nil {
 		log.Printf("[coven-skills] validation failed for %s %s: %v", action, designerResp.Name, err)
-		return
+		return nil
 	}
 
 	if state.seenPaths[relPath] || state.seenNames[name] {
 		log.Printf("[coven-skills] colliding skill name %q or path %q already staged in current pass, deferring batch", name, relPath)
-		return
+		return nil
 	}
 
 	state.seenPaths[relPath] = true
@@ -768,6 +774,7 @@ func compileSkillBatch(ctx context.Context, s store.Store, llmFunc LLMClientFunc
 		RequireReview: batch.RequireReview,
 	})
 	state.allPublishedIDs = append(state.allPublishedIDs, batchIDs...)
+	return nil
 }
 
 // ConsolidateProceduralSkills scans pending procedural friction candidates, clusters and compiles
@@ -807,7 +814,9 @@ func ConsolidateProceduralSkills(ctx context.Context, s store.Store, ollama stor
 	}
 
 	for _, batch := range batches {
-		compileSkillBatch(ctx, s, llmFunc, publisher, batch, state)
+		if batchErr := compileSkillBatch(ctx, s, llmFunc, publisher, batch, state); batchErr != nil {
+			return 0, batchErr
+		}
 	}
 
 	if len(state.changes) == 0 {

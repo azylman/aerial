@@ -43,6 +43,33 @@ func withLLMKey(ctx context.Context, key string) context.Context {
 	return eriwire.WithLLMKey(ctx, key)
 }
 
+type dreamKeyAttemptKey struct{}
+
+// withDreamKeyAttempt records the durable rate-limit retry ordinal for dream-cycle LLM calls.
+func withDreamKeyAttempt(ctx context.Context, attempt int) context.Context {
+	if attempt <= 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, dreamKeyAttemptKey{}, attempt)
+}
+
+func dreamKeyAttemptFrom(ctx context.Context) int {
+	if ctx == nil {
+		return 0
+	}
+	if v, ok := ctx.Value(dreamKeyAttemptKey{}).(int); ok {
+		return v
+	}
+	return 0
+}
+
+func dreamLLMKey(base string, attempt int) string {
+	if attempt > 0 {
+		return fmt.Sprintf("%s:a%d", base, attempt+1)
+	}
+	return base
+}
+
 // hash16 returns the first 16 hex chars of sha256(s) for bounded key parts.
 func hash16(s string) string {
 	sum := sha256.Sum256([]byte(s))
@@ -1043,24 +1070,28 @@ func deleteConsolidatedSources(ctx context.Context, txStore store.Store, clique 
 	return failed
 }
 
-func consolidateSingleFactClique(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc, clique []store.ScoredFactWithEmbedding) (consolidated bool, cliqueFailed bool) {
+func consolidateSingleFactClique(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc, clique []store.ScoredFactWithEmbedding) (consolidated bool, cliqueFailed bool, err error) {
 	prompt := buildConsolidationPrompt(clique)
 	// Consolidation runs across all agents, so the agent segment is "all".
-	resp, err := llmFunc(withLLMKey(ctx, "coven:consolidate:all:"+hash16(cliqueSignature(clique))), prompt)
+	llmKey := dreamLLMKey("coven:consolidate:all:"+hash16(cliqueSignature(clique)), dreamKeyAttemptFrom(ctx))
+	resp, err := llmFunc(withLLMKey(ctx, llmKey), prompt)
 	if err != nil {
+		if errors.Is(err, eriwire.ErrRateLimited) {
+			return false, true, err
+		}
 		log.Printf("[Memory] Warning: Fact consolidation LLM synthesis failed for cluster: %v", err)
-		return false, true
+		return false, true, nil
 	}
 
 	payload, err := parseFactsJSON(resp)
 	if err != nil {
 		log.Printf("[Memory] Warning: Fact consolidation payload parse failed: %v", err)
-		return false, true
+		return false, true, nil
 	}
 
 	candidates := extractConsolidatedTexts(payload.Facts)
 	if len(candidates) == 0 || len(candidates) >= len(clique) {
-		return false, false
+		return false, false, nil
 	}
 
 	maxReinforce := 1
@@ -1072,7 +1103,7 @@ func consolidateSingleFactClique(ctx context.Context, s store.Store, client stor
 
 	prepared := prepareConsolidatedFacts(ctx, client, candidates)
 	if len(prepared) == 0 {
-		return false, true
+		return false, true, nil
 	}
 
 	txErr := withFactWriteTx(ctx, s, func(wCtx context.Context, txStore store.Store) error {
@@ -1094,9 +1125,9 @@ func consolidateSingleFactClique(ctx context.Context, s store.Store, client stor
 		return nil
 	})
 	if txErr != nil {
-		return false, true
+		consolidated, cliqueFailed = false, true
 	}
-	return consolidated, cliqueFailed
+	return consolidated, cliqueFailed, nil
 }
 
 func consolidateCliqueBatch(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc, cliques [][]store.ScoredFactWithEmbedding) (int, bool, error) {
@@ -1111,12 +1142,15 @@ func consolidateCliqueBatch(ctx context.Context, s store.Store, client store.Oll
 		default:
 		}
 
-		consolidated, cliqueFailed := consolidateSingleFactClique(ctx, s, client, llmFunc, clique)
+		consolidated, cliqueFailed, err := consolidateSingleFactClique(ctx, s, client, llmFunc, clique)
 		if cliqueFailed {
 			batchFailed = true
 		}
 		if consolidated {
 			consolidatedCount++
+		}
+		if err != nil {
+			return consolidatedCount, batchFailed, err
 		}
 	}
 

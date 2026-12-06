@@ -745,3 +745,36 @@ func TestSummarizer_RateLimit429RetriesWithFreshKey(t *testing.T) {
 	assert.Equal(t, 2, gotWatermark)
 	assert.False(t, gotSettled)
 }
+
+func TestSummarizer_RateLimitThenEmptyThenGoodSummary(t *testing.T) {
+	t.Parallel()
+	st, db := newTestStoreWithDB(t, "aerial")
+	seedSummarizerSession(t, st, "sess-rl-empty", "thread-rl-empty", 0, 2, false)
+	llm := &fakeSummaryLLM{err: fmt.Errorf("quota: %w", eriwire.ErrRateLimited)}
+	cfg := config.SummarizerConfig{Enabled: true}.WithDefaults()
+	sum := NewSummarizer(st, llm, &fakeSummaryEmbedder{vector: []float32{0.1}}, cfg)
+	sum.now = func() time.Time { return time.Date(2026, 11, 18, 13, 0, 0, 0, time.UTC) }
+
+	// Pass 1: 429 on bare key.
+	_, err := sum.RunOnce(context.Background())
+	require.ErrorIs(t, err, eriwire.ErrRateLimited)
+	assert.Equal(t, "transcripts:summary:aerial:sess-rl-empty:0", llm.lastKey)
+
+	// Pass 2: empty summary on :a2 rejects without clearing rate-limit offset.
+	llm.err = nil
+	llm.response = "   "
+	_, err = sum.RunOnce(context.Background())
+	require.Error(t, err)
+	assert.Equal(t, "transcripts:summary:aerial:sess-rl-empty:0:a2", llm.lastKey)
+
+	// Pass 3: good summary must advance to :a3 (never moving backwards to :a2).
+	llm.response = "final good summary"
+	n, err := sum.RunOnce(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	assert.Equal(t, "transcripts:summary:aerial:sess-rl-empty:0:a3", llm.lastKey)
+	gotSummary, gotWatermark, gotSettled := readSummaryRow(t, db, "sess-rl-empty")
+	assert.Equal(t, "final good summary", gotSummary)
+	assert.Equal(t, 2, gotWatermark)
+	assert.False(t, gotSettled)
+}

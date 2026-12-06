@@ -497,7 +497,28 @@ func NewCovenDreamer(worker *Worker) *CovenDreamer {
 const (
 	// dreamDueStateKey holds the due token (unix millis) of the one live scheduled Dream.
 	dreamDueStateKey = "next_dream_due"
+	// dreamAttemptStateKey holds monotonic per-phase rate-limit retry ordinals so a Dream
+	// running after a 429 never replays the recorded failure from Restate's 24h cache.
+	dreamAttemptStateKey = "dream_attempt"
 )
+
+type dreamAttemptState struct {
+	FactsRLAttempt  int `json:"facts_rl_attempt,omitempty"`
+	SkillsRLAttempt int `json:"skills_rl_attempt,omitempty"`
+}
+
+func isRateLimitTerminalError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, eriwire.ErrRateLimited) {
+		return true
+	}
+	if term := restate.AsTerminalError(err); term != nil {
+		return term.Code() == http.StatusTooManyRequests
+	}
+	return false
+}
 
 // DreamRequest is the Dream payload. Due is the token the scheduling handler stored; a legacy
 // empty payload decodes to Due 0, which matches an object that never stored a token.
@@ -630,12 +651,27 @@ func (d *CovenDreamer) Dream(ctx restate.ObjectContext, req DreamRequest) error 
 		return nil
 	}
 
+	attemptState, err := restate.Get[dreamAttemptState](ctx, dreamAttemptStateKey)
+	if err != nil {
+		return err
+	}
+
 	_, factsErr := restatekit.RunInSpan(ctx, "coven.dreamer.consolidate_facts", func(stepCtx context.Context, _ restate.RunContext) (int, error) {
-		return d.runConsolidateFacts(stepCtx)
+		return d.runConsolidateFacts(withDreamKeyAttempt(stepCtx, attemptState.FactsRLAttempt))
 	}, restate.WithName("consolidate-facts"))
 	_, skillsErr := restatekit.RunInSpan(ctx, "coven.dreamer.consolidate_skills", func(stepCtx context.Context, _ restate.RunContext) (int, error) {
-		return d.runConsolidateSkills(stepCtx)
+		return d.runConsolidateSkills(withDreamKeyAttempt(stepCtx, attemptState.SkillsRLAttempt))
 	}, restate.WithName("consolidate-skills"))
+	nextAttemptState := attemptState
+	if isRateLimitTerminalError(factsErr) {
+		nextAttemptState.FactsRLAttempt++
+	}
+	if isRateLimitTerminalError(skillsErr) {
+		nextAttemptState.SkillsRLAttempt++
+	}
+	if nextAttemptState != attemptState {
+		restate.Set(ctx, dreamAttemptStateKey, nextAttemptState)
+	}
 	runErr := errors.Join(factsErr, skillsErr)
 	if runErr != nil {
 		RecordOperation("consolidate", "error", 0)
