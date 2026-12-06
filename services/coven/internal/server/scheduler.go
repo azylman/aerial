@@ -199,8 +199,9 @@ func (w *Worker) Start(ctx context.Context) error {
 
 // ExtractJobRequest defines the request payload for extracting facts for a thread.
 type ExtractJobRequest struct {
-	ThreadID string `json:"thread_id"`
-	Agent    string `json:"agent,omitempty"`
+	ThreadID         string `json:"thread_id"`
+	Agent            string `json:"agent,omitempty"`
+	IsRateLimitRetry bool   `json:"is_rate_limit_retry,omitempty"`
 }
 
 // CovenThread is a Restate Virtual Object executing fact extraction serially per thread.
@@ -229,14 +230,19 @@ type extractAttemptState struct {
 	Watermark        int64 `json:"watermark"`
 	Attempt          int   `json:"attempt"`
 	RateLimitAttempt int   `json:"rate_limit_attempt,omitempty"`
+	RateLimitPending bool  `json:"rate_limit_pending,omitempty"`
 }
 
 // classifyExtractError marks deterministic failures terminal (runbook 3.4): Postgres SQLSTATE
-// classes 22/23/42/0A/2B/2D/25 -> 400 and a missing fact -> 404. Connection, timeout,
+// classes 22/23/42/0A/2B/2D/25 -> 400, missing fact -> 404, and 429 rate-limit -> 429 so
+// CovenDreamer never burns 70 retries and pauses on quota exhaustion. Connection, timeout,
 // serialization and deadlock errors stay retryable.
 func classifyExtractError(err error) error {
 	if err == nil || restate.IsTerminalError(err) {
 		return err
+	}
+	if errors.Is(err, eriwire.ErrRateLimited) {
+		return restate.ToTerminalError(err, restate.WithErrorCode(http.StatusTooManyRequests))
 	}
 	if errors.Is(err, store.ErrFactNotFound) {
 		return restate.ToTerminalError(err, restate.WithErrorCode(http.StatusNotFound))
@@ -265,6 +271,17 @@ func (c *CovenThread) Extract(ctx restate.ObjectContext, req ExtractJobRequest) 
 	agent = strings.TrimSpace(agent)
 	if threadID == "" {
 		return nil
+	}
+	state, err := restate.Get[extractAttemptState](ctx, extractAttemptStateKey)
+	if err != nil {
+		return err
+	}
+	if state.RateLimitPending {
+		if !req.IsRateLimitRetry {
+			return nil
+		}
+		state.RateLimitPending = false
+		restate.Set(ctx, extractAttemptStateKey, state)
 	}
 
 	batchSize := config.DefaultExtractMaxSteps
@@ -326,8 +343,10 @@ func (c *CovenThread) processBatch(ctx restate.ObjectContext, req ExtractJobRequ
 	}
 	if ans.RateLimited {
 		rlAttempt++
-		restate.Set(ctx, extractAttemptStateKey, extractAttemptState{Watermark: batch.Watermark, Attempt: attempt, RateLimitAttempt: rlAttempt})
-		restate.ObjectSend(ctx, "CovenThread", restate.Key(ctx), "Extract").Send(req, restate.WithDelay(c.worker.rateLimitDelay))
+		restate.Set(ctx, extractAttemptStateKey, extractAttemptState{Watermark: batch.Watermark, Attempt: attempt, RateLimitAttempt: rlAttempt, RateLimitPending: true})
+		retryReq := req
+		retryReq.IsRateLimitRetry = true
+		restate.ObjectSend(ctx, "CovenThread", restate.Key(ctx), "Extract").Send(retryReq, restate.WithDelay(c.worker.rateLimitDelay))
 		return 0, true, nil
 	}
 

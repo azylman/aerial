@@ -718,3 +718,30 @@ func TestSummarizerRejectedAnswerAttempts(t *testing.T) {
 		})
 	}
 }
+
+func TestSummarizer_RateLimit429RetriesWithFreshKey(t *testing.T) {
+	t.Parallel()
+	st, db := newTestStoreWithDB(t, "aerial")
+	seedSummarizerSession(t, st, "sess-rl", "thread-rl", 0, 2, false)
+	llm := &fakeSummaryLLM{err: fmt.Errorf("quota: %w", eriwire.ErrRateLimited), response: "recovered summary"}
+	cfg := config.SummarizerConfig{Enabled: true}.WithDefaults()
+	sum := NewSummarizer(st, llm, &fakeSummaryEmbedder{vector: []float32{0.1}}, cfg)
+	sum.now = func() time.Time { return time.Date(2026, 11, 18, 13, 0, 0, 0, time.UTC) }
+
+	// First pass hits 429 on bare key without incrementing DB summary_attempts.
+	n, err := sum.RunOnce(context.Background())
+	require.ErrorIs(t, err, eriwire.ErrRateLimited)
+	assert.Equal(t, 0, n)
+	assert.Equal(t, "transcripts:summary:aerial:sess-rl:0", llm.lastKey)
+
+	// Second pass after quota recovers advances to :a2 and saves the summary.
+	llm.err = nil
+	n, err = sum.RunOnce(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	assert.Equal(t, "transcripts:summary:aerial:sess-rl:0:a2", llm.lastKey)
+	gotSummary, gotWatermark, gotSettled := readSummaryRow(t, db, "sess-rl")
+	assert.Equal(t, "recovered summary", gotSummary)
+	assert.Equal(t, 2, gotWatermark)
+	assert.False(t, gotSettled)
+}

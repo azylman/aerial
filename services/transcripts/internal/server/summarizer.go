@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/services/transcripts/internal/config"
 	"github.com/azylman/aerial/services/transcripts/internal/store"
 )
@@ -29,12 +31,35 @@ var ErrSummaryAttemptsExhausted = errors.New("transcripts summary attempts exhau
 // It never marks a session settled and never advances the summary watermark on
 // any failure; failures leave the row untouched for a later retry.
 type Summarizer struct {
-	store    *store.Store
-	llm      LLMClient
-	embedder Embedder
-	cfg      config.SummarizerConfig
-	now      func() time.Time
-	acquire  func(ctx context.Context, threadID string) (func(), error)
+	store         *store.Store
+	llm           LLMClient
+	embedder      Embedder
+	cfg           config.SummarizerConfig
+	now           func() time.Time
+	acquire       func(ctx context.Context, threadID string) (func(), error)
+	rlMu          sync.Mutex
+	rateLimitHits map[string]int
+}
+
+func (s *Summarizer) rateLimitCount(key string) int {
+	s.rlMu.Lock()
+	defer s.rlMu.Unlock()
+	return s.rateLimitHits[key]
+}
+
+func (s *Summarizer) bumpRateLimitCount(key string) {
+	s.rlMu.Lock()
+	defer s.rlMu.Unlock()
+	if s.rateLimitHits == nil {
+		s.rateLimitHits = make(map[string]int)
+	}
+	s.rateLimitHits[key]++
+}
+
+func (s *Summarizer) clearRateLimitCount(key string) {
+	s.rlMu.Lock()
+	defer s.rlMu.Unlock()
+	delete(s.rateLimitHits, key)
 }
 
 // NewSummarizer binds a per-stack idle summarizer with constructor injection.
@@ -161,11 +186,16 @@ func (s *Summarizer) summarizeSession(ctx context.Context, cand store.SummaryCan
 	if len(steps) == 0 {
 		return 0, nil
 	}
-	llmCtx := withLLMKey(ctx, summaryCallerKey(cand.Agent, cand.SessionID, fromStep, cand.Attempts+1))
+	rlKey := fmt.Sprintf("%s/%s/%d", cand.Agent, cand.SessionID, fromStep)
+	llmCtx := withLLMKey(ctx, summaryCallerKey(cand.Agent, cand.SessionID, fromStep, cand.Attempts+1+s.rateLimitCount(rlKey)))
 	summary, err := s.llm.Complete(llmCtx, buildSummaryPrompt(cand.SessionID, cand.Summary, steps))
 	if err != nil {
+		if errors.Is(err, eriwire.ErrRateLimited) {
+			s.bumpRateLimitCount(rlKey)
+		}
 		return 0, oops.In(errDomain).Wrapf(err, "summarize session with llm")
 	}
+	s.clearRateLimitCount(rlKey)
 	if strings.TrimSpace(summary) == "" {
 		return 0, s.rejectSummary(ctx, cand, "empty summary")
 	}

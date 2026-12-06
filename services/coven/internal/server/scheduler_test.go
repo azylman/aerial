@@ -6,8 +6,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -346,6 +348,7 @@ func TestClassifyExtractError(t *testing.T) {
 		wantCode     restate.Code
 	}{
 		{name: "NilStaysNil", wantNil: true},
+		{name: "RateLimit429IsTerminal", err: fmt.Errorf("quota: %w", eriwire.ErrRateLimited), wantTerminal: true, wantCode: http.StatusTooManyRequests},
 		{name: "TerminalPassesThrough", err: restate.ToTerminalError(errors.New("bad"), restate.WithErrorCode(412)), wantTerminal: true, wantCode: 412},
 		{name: "MissingFactIs404", err: fmt.Errorf("reinforce: %w", store.ErrFactNotFound), wantTerminal: true, wantCode: 404},
 		{name: "UniqueViolationIs400", err: &pgconn.PgError{Code: "23505"}, wantTerminal: true, wantCode: 400},
@@ -412,25 +415,50 @@ func TestCovenThread_Extract_RateLimitDefers(t *testing.T) {
 	db := newTestDB(t)
 	seedTurns(t, db, adminTurn("th-rl", 1, "hi", "hello"))
 	var llmKeys []string
+	var failRL atomic.Bool
+	failRL.Store(true)
 	worker := NewWorker(WorkerConfig{
 		Store:          store.NewSQLStore(db),
 		Ollama:         &MockOllamaClient{embedding: testEmbeddingAt(5, 1)},
 		RateLimitDelay: 5 * time.Minute,
 		LLMClient: func(ctx context.Context, prompt string) (string, error) {
 			llmKeys = append(llmKeys, eriwire.LLMKeyFrom(ctx))
-			return "", fmt.Errorf("quota: %w", eriwire.ErrRateLimited)
+			if failRL.Load() {
+				return "", fmt.Errorf("quota: %w", eriwire.ErrRateLimited)
+			}
+			return `{"facts":[]}`, nil
 		},
 	})
-	h := restatetest.NewObjectHarness(t, "aerial/th-rl", restatetest.WithKeepTerminalOnly())
-	require.NoError(t, NewCovenThread(worker).Extract(h.ObjCtx, ExtractJobRequest{}))
+	h1 := restatetest.NewObjectHarness(t, "aerial/th-rl", restatetest.WithKeepTerminalOnly())
+	require.NoError(t, NewCovenThread(worker).Extract(h1.ObjCtx, ExtractJobRequest{}))
 	require.Equal(t, []string{"coven:extract:aerial:th-rl:0"}, llmKeys)
-	gotStateVal, ok := h.State(extractAttemptStateKey)
+	pendingState := extractAttemptState{Watermark: 0, Attempt: 0, RateLimitAttempt: 1, RateLimitPending: true}
+	gotStateVal, ok := h1.State(extractAttemptStateKey)
 	require.True(t, ok)
-	require.Equal(t, extractAttemptState{Watermark: 0, Attempt: 0, RateLimitAttempt: 1}, gotStateVal)
-	sends := h.Sends()
-	require.Len(t, sends, 1)
-	require.Equal(t, "CovenThread", sends[0].Service)
-	require.Equal(t, "Extract", sends[0].Method)
-	require.True(t, sends[0].Delayed)
+	require.Equal(t, pendingState, gotStateVal)
+	sends1 := h1.Sends()
+	require.Len(t, sends1, 1)
+	require.Equal(t, "CovenThread", sends1[0].Service)
+	require.Equal(t, "Extract", sends1[0].Method)
+	require.True(t, sends1[0].Delayed)
 	require.Equal(t, int64(0), readExtractWatermark(t, db, "aerial", "th-rl"))
+
+	// A second non-retry Extract while RateLimitPending is true must not call the LLM or stack another delayed send.
+	h2 := restatetest.NewObjectHarness(t, "aerial/th-rl",
+		restatetest.WithKeepTerminalOnly(),
+		restatetest.WithInitialState(extractAttemptStateKey, pendingState),
+	)
+	require.NoError(t, NewCovenThread(worker).Extract(h2.ObjCtx, ExtractJobRequest{}))
+	require.Len(t, llmKeys, 1)
+	require.Empty(t, h2.Sends())
+
+	// The delayed retry clears RateLimitPending, advances to :a1, and finishes once quota recovers.
+	failRL.Store(false)
+	h3 := restatetest.NewObjectHarness(t, "aerial/th-rl",
+		restatetest.WithKeepTerminalOnly(),
+		restatetest.WithInitialState(extractAttemptStateKey, pendingState),
+	)
+	require.NoError(t, NewCovenThread(worker).Extract(h3.ObjCtx, ExtractJobRequest{IsRateLimitRetry: true}))
+	require.Equal(t, []string{"coven:extract:aerial:th-rl:0", "coven:extract:aerial:th-rl:0:a1"}, llmKeys)
+	require.Equal(t, int64(1), readExtractWatermark(t, db, "aerial", "th-rl"))
 }
