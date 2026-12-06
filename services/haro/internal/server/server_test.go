@@ -961,3 +961,94 @@ func TestServer_ValidateTargetAgent_MCPTools(t *testing.T) {
 		})
 	}
 }
+
+func TestServer_HandleMetrics_RestatePausedInvocations(t *testing.T) {
+	t.Parallel()
+
+	var (
+		adminStatus int
+		adminBody   string
+	)
+	adminStub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/query", r.URL.Path)
+		assert.Equal(t, "application/json", r.Header.Get("Accept"))
+		assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
+		bodyBytes, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"query":"SELECT target_service_name, COUNT(*) AS paused FROM sys_invocation WHERE status = 'paused' GROUP BY target_service_name"}`, string(bodyBytes))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(adminStatus)
+		_, _ = w.Write([]byte(adminBody))
+	}))
+	t.Cleanup(adminStub.Close)
+
+	cfg := &config.Config{
+		DatabaseURL:     ":memory:",
+		Timezone:        config.DefaultTimezone,
+		Port:            "8080",
+		RestateAdminURL: adminStub.URL,
+	}
+	db := testutil.NewDB(t)
+	srv := NewServer(tools.NewToolHandler(cfg, db))
+	ts := httptest.NewServer(srv.Routes())
+	t.Cleanup(ts.Close)
+
+	scrapeMetrics := func() string {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, ts.URL+"/metrics", http.NoBody)
+		require.NoError(t, err)
+		resp, err := ts.Client().Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		raw, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return string(raw)
+	}
+
+	// (a) Non-empty paused rows export per-service and total gauges (skipping zero-count rows).
+	adminStatus = http.StatusOK
+	adminBody = `{"rows":[{"target_service_name":"ThreadSession","paused":2},{"target_service_name":"Build","paused":1},{"target_service_name":"Idle","paused":0}]}`
+	body := scrapeMetrics()
+	assert.Contains(t, body, `aerial_restate_paused_invocations{target_service="ThreadSession"} 2`)
+	assert.Contains(t, body, `aerial_restate_paused_invocations{target_service="Build"} 1`)
+	assert.NotContains(t, body, `aerial_restate_paused_invocations{target_service="Idle"}`)
+	assert.Contains(t, body, `aerial_restate_paused_invocations_total 3`)
+
+	// (c) Upstream 500 fails open and /metrics still returns 200 without resetting gauges.
+	adminStatus = http.StatusInternalServerError
+	adminBody = `{"error":"internal error"}`
+	body = scrapeMetrics()
+	assert.Contains(t, body, `aerial_restate_paused_invocations{target_service="ThreadSession"} 2`)
+	assert.Contains(t, body, `aerial_restate_paused_invocations{target_service="Build"} 1`)
+	assert.Contains(t, body, `aerial_restate_paused_invocations_total 3`)
+
+	// Invalid JSON also fails open without resetting gauges.
+	adminStatus = http.StatusOK
+	adminBody = `{not-json`
+	body = scrapeMetrics()
+	assert.Contains(t, body, `aerial_restate_paused_invocations{target_service="ThreadSession"} 2`)
+	assert.Contains(t, body, `aerial_restate_paused_invocations_total 3`)
+
+	// Unreachable upstream and malformed URL fail open without resetting gauges.
+	closedStub := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closedURL := closedStub.URL
+	closedStub.Close()
+	cfg.RestateAdminURL = closedURL
+	body = scrapeMetrics()
+	assert.Contains(t, body, `aerial_restate_paused_invocations_total 3`)
+
+	cfg.RestateAdminURL = "://bad-url"
+	body = scrapeMetrics()
+	assert.Contains(t, body, `aerial_restate_paused_invocations_total 3`)
+
+	// (b) Subsequent empty rows scrape clears stale per-service gauges and resets total to 0.
+	cfg.RestateAdminURL = adminStub.URL
+	adminStatus = http.StatusOK
+	adminBody = `{"rows":[]}`
+	body = scrapeMetrics()
+	assert.NotContains(t, body, `aerial_restate_paused_invocations{target_service="ThreadSession"}`)
+	assert.NotContains(t, body, `aerial_restate_paused_invocations{target_service="Build"}`)
+	assert.Contains(t, body, `aerial_restate_paused_invocations_total 0`)
+}

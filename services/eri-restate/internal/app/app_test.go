@@ -82,13 +82,46 @@ func TestNewEriRestateServer(t *testing.T) {
 	require.NoError(t, err)
 
 	req := httptest.NewRequest(http.MethodGet, "/discover", http.NoBody)
-	req.Header.Set("Accept", "application/vnd.restate.endpointmanifest.v3+json")
+	req.Header.Set("Accept", "application/vnd.restate.endpointmanifest.v4+json")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	assert.Equal(t, http.StatusOK, rec.Code)
-	for _, svc := range []string{`"ThreadSession"`, `"DispatchSession"`, `"VoiceSession"`, `"TurnRunner"`, `"LLM"`, `"ApprovalObject"`, `"ApprovalExecutor"`} {
-		assert.Contains(t, rec.Body.String(), svc)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var manifest struct {
+		Services []struct {
+			Name                       string   `json:"name"`
+			RetryPolicyInitialInterval *int     `json:"retryPolicyInitialInterval"`
+			RetryPolicyMaxInterval     *int     `json:"retryPolicyMaxInterval"`
+			RetryPolicyMaxAttempts     *int     `json:"retryPolicyMaxAttempts"`
+			RetryPolicyFactor          *float64 `json:"retryPolicyExponentiationFactor"`
+			RetryPolicyOnMaxAttempts   *string  `json:"retryPolicyOnMaxAttempts"`
+		} `json:"services"`
 	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &manifest))
+
+	gotPolicy := make(map[string]string, len(manifest.Services))
+	for _, svc := range manifest.Services {
+		assert.Nil(t, svc.RetryPolicyInitialInterval, "service %s", svc.Name)
+		assert.Nil(t, svc.RetryPolicyMaxInterval, "service %s", svc.Name)
+		assert.Nil(t, svc.RetryPolicyMaxAttempts, "service %s", svc.Name)
+		assert.Nil(t, svc.RetryPolicyFactor, "service %s", svc.Name)
+		if svc.RetryPolicyOnMaxAttempts != nil {
+			gotPolicy[svc.Name] = *svc.RetryPolicyOnMaxAttempts
+		} else {
+			gotPolicy[svc.Name] = ""
+		}
+	}
+
+	wantPolicy := map[string]string{
+		"ThreadSession":    "",
+		"DispatchSession":  "",
+		"VoiceSession":     "KILL",
+		"TurnRunner":       "KILL",
+		"LLM":              "KILL",
+		"ApprovalObject":   "",
+		"ApprovalExecutor": "",
+	}
+	assert.Equal(t, wantPolicy, gotPolicy)
 }
 
 // boundHandlers maps "<service> <service type>" to each handler name and kind of defs.
@@ -177,7 +210,7 @@ func TestDiscoveryManifestTimeoutsAndH2C(t *testing.T) {
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/discover", http.NoBody)
 	require.NoError(t, err)
-	req.Header.Set("Accept", "application/vnd.restate.endpointmanifest.v3+json")
+	req.Header.Set("Accept", "application/vnd.restate.endpointmanifest.v4+json")
 
 	resp, err := h2cClient.Do(req)
 	require.NoError(t, err)
