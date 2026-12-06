@@ -1,11 +1,20 @@
 ---
 name: writing-go
-description: TRIGGER — read FIRST when authoring, refactoring, hardening, reviewing, or testing any Go (.go) service, module, go.mod, HTTP/PostgreSQL backend, pkg/pgtest, Bazel go_test, Restate Go SDK, or schema.sql / Atlas migration — load this skill before writing or editing Go code even if you have already started exploring the workspace.
+description: TRIGGER — read FIRST when building, implementing, authoring, refactoring, hardening, fixing, reviewing, or testing any Go (.go) service, HTTP API, CLI, library, module (go.mod), PostgreSQL/pgx backend, schema.sql, or Go test suite — load this skill before writing or editing any .go file even if you have already started exploring the workspace.
 ---
 
-# Aerial Go Service Architecture, Hermetic Testing & Durable Execution Invariants
+# Writing Go: Service Architecture, Hermetic Testing & Durable Execution
 
 Load this skill alongside the pinned community Go skills (`golang-code-style`, `golang-safety`, `golang-security`, `golang-concurrency`, `golang-context`, `golang-database`, `golang-error-handling`, `golang-testing`, `golang-troubleshooting`, `golang-modernize`, `golang-performance`, `golang-structs-interfaces`) whenever authoring, reviewing, refactoring, or testing Go (`.go`) code in any repository. For declarative PostgreSQL `schema.sql` / Ariga Atlas migrations, read [`references/atlas-migrations.md`](references/atlas-migrations.md).
+
+## Non-Negotiable Checklist
+
+- **Canonical L0 -> L3 layout (greenfield AND brownfield refactors)**: Root `package main` has `<= 3` `.go` files (`main.go`, `main_test.go`, `goleak_test.go`) for bootstrap/wiring only; move all domain, config, store, client, service, and HTTP handler code into `internal/{model,config,store,clients,service,ticker,server,router}` with strictly downward imports (never sideways) and delete legacy grab-bag files (`helpers.go`, `utils.go`, `common.go`, `types.go`).
+- **`testify` mandatory**: Use `github.com/stretchr/testify/require` and `assert` across all `*_test.go` files — zero raw `t.Fatal`/`t.Fatalf`/`t.Error`/`t.Errorf` calls.
+- **`samber/oops` mandatory**: Every production package declares `const errDomain = "<svc>.<pkg>"` and wraps/creates errors via `oops.In(errDomain)` — zero `fmt.Errorf` and zero in-function `errors.New` in non-test `.go` files (package-level `var ErrX = errors.New(...)` sentinels stay stdlib).
+- **Declarative `schema.sql` only**: Zero `CREATE`/`ALTER`/`DROP TABLE|INDEX` DDL strings in non-test `.go` files (use `//go:embed schema.sql` in `main.go` if standalone self-initialization is needed).
+- **Hermetic parallel tests**: Use `pkg/pgtest` (`pgtest.Main` + `pgtest.NewDSN(t)`), `t.Parallel()` in every DB-touching `Test*` function and subtest, zero `time.Sleep`, zero `http.DefaultClient`/`http.Get`/`http.Post`/`http.Client{}` without explicit `Transport`, and zero binary subprocess tests.
+- **Homogeneous table tests**: `<= 16` struct fields, zero `func(...)` closure fields, zero mode-discriminator switches.
 
 ## Completion Gate (Run Before Reporting Any Go Work Done)
 
@@ -17,6 +26,7 @@ target=.  # set to ./services/<svc> (or ./mcp/<srv>) when working in the monorep
 fail=0; log=$(mktemp); prof=$(mktemp)
 bad() { echo "GATE FAIL: $1"; fail=1; }
 none() { m=$1; shift; out=$("$@"); [ -z "$out" ] || { echo "$out"; bad "$m"; }; }
+go vet "$target/..." || bad "go vet failed"
 pkgs=$(go list "$target/..." | grep -v '/pkg/pgtest$')
 go test -race -count=1 -coverprofile="$prof" $pkgs >"$log" 2>&1 || bad "tests or build"
 cat "$log"
@@ -27,6 +37,12 @@ for p in $(awk '/\[no test files\]/{print $2}' "$log"); do
 done
 total=$(go tool cover -func="$prof" | awk 'END{print $3+0}')
 awk -v t="$total" 'BEGIN{exit !(t>=95)}' || bad "total ${total}% below 95%"
+none "raw t.Fatal/t.Error in tests (use testify)" grep -rnE '\bt\.(Fatal|Fatalf|Error|Errorf)\(' --include='*_test.go' --exclude-dir=.git --exclude-dir=pgtest "$target"
+none "fmt.Errorf in production Go (use samber/oops)" grep -rnE '\bfmt\.Errorf\(' --include='*.go' --exclude='*_test.go' --exclude-dir=.git --exclude-dir=pgtest "$target"
+root_go=$(find "$target" -maxdepth 1 -name '*.go' | wc -l)
+[ "$root_go" -le 3 ] || bad "root package main has ${root_go} .go files (max 3: main.go, main_test.go, goleak_test.go)"
+internal_go=$(find "$target/internal" -name '*.go' 2>/dev/null | wc -l)
+[ "$internal_go" -ge 1 ] || bad "no .go files under internal/ (use canonical L0 -> L3 layout)"
 none "sleep or shared HTTP client in tests" grep -rnE 'time\.Sleep|http\.DefaultClient|http\.(Get|Head|Post|PostForm)\(|new\(http\.Client\)' --include='*_test.go' --exclude-dir=.git "$target"
 none "http.Client without Transport" sh -c 'grep -rlE "http\.Client\{" --include="*_test.go" --exclude-dir=.git "$1" | xargs -r awk '\''/http\.Client\{/{in_c=1;start=FNR;line=$0;has_t=0;d=0} in_c{if(/Transport:/)has_t=1;t=$0;d+=gsub(/\{/,"{",t)-gsub(/\}/,"}",t);if(d<=0){if(!has_t)print FILENAME":"start":"line;in_c=0}}'\''' _ "$target"
 none "DDL in Go source" grep -rniE '(create|alter|drop) +(unique +)?(table|index)' --include='*.go' --exclude='*_test.go' --exclude-dir=.git --exclude-dir=pgtest --exclude-dir=scripts "$target"
@@ -37,7 +53,7 @@ go list -f '{{.ImportPath}} -> {{join .Imports " "}}' "$target/..."
 EOF
 ```
 
-- **Pass bar**: `GATE PASS` (total and every package >= 95%) and every import strictly downward. `0.0%`, `[setup failed]` (often a test importing a package not yet written) or `FAIL` means not done. Fix it by adding code or tests, never by only describing the gap. Report the gate's last line with your result.
+- **Pass bar**: `GATE PASS` (total and every package >= 95%) and every import strictly downward. NEVER stop or report work done if any `GATE FAIL` line appears (including coverage slightly below 95%, `0.0%`, `[setup failed]`, or `FAIL`). Fix every failure by adding code or tests—never by only describing the gap—and rerun until the gate prints `GATE PASS`. Report the gate's last line with your result.
 - **Where the missing coverage usually is**: `model`/`config` (table tests of every validation branch), `store` (its own `_test.go` with `pgtest`: each method's success, not-found, conflict, and closed-pool error), `service`/`ticker`/`server` (each error return, driven through the consumer interface or a closed store), and `package main` (`run` with a bad env, an unreachable DB, an occupied port, and a clean cancel).
 - **Store test starting point** (`internal/store/store_test.go`; adapt names, and use the same `TestMain` in every package that touches the DB):
 
