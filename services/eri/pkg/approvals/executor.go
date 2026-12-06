@@ -33,18 +33,19 @@ import (
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
 	"github.com/azylman/aerial/services/eri/pkg/env"
+	"github.com/azylman/aerial/services/eri/pkg/llmcall"
 )
 
 const (
-	defaultHTTPTimeout     = 2 * time.Minute
-	defaultTokenCacheTTL   = 60 * time.Second
-	defaultRetryAfter      = time.Second
-	minRetryAfter          = 100 * time.Millisecond
-	maxRetryAfter          = 5 * time.Minute
-	maxErrorBodyBytes      = 2048
-	maxDiscordMessageRunes = 2000
-	maxOutputChunks        = 5
-	outputTruncatedSuffix  = "\n… (output truncated)"
+	defaultHTTPTimeout      = 2 * time.Minute
+	defaultTokenCacheTTL    = 60 * time.Second
+	defaultRetryAfter       = time.Second
+	minRetryAfter           = 100 * time.Millisecond
+	maxRetryAfter           = 5 * time.Minute
+	maxErrorBodyBytes       = 2048
+	maxOutputChunks         = 5
+	maxSummarizeOutputRunes = 32 * 1024
+	outputTruncatedSuffix   = "\n… (output truncated)"
 )
 
 // RateLimitError is returned by the approval HTTP RoundTripper when an upstream
@@ -84,7 +85,7 @@ type ExecutorConfig struct {
 	DiscordSession   func() *discordgo.Session
 	CardPoster       CardPoster
 	EmojiCache       *progresscard.EmojiCache
-	OutputPoster     func(ctx context.Context, channelID, content, nonce string) error
+	OutputPoster     func(ctx context.Context, channelID, content, nonce, replyToMessageID string) error
 	HTTPClient       *http.Client
 	TokenPath        string
 	AllowedAuthHosts []string
@@ -102,7 +103,7 @@ type ApprovalExecutor struct {
 	discordSession   func() *discordgo.Session
 	cardPoster       CardPoster
 	emojiCache       *progresscard.EmojiCache
-	outputPoster     func(ctx context.Context, channelID, content, nonce string) error
+	outputPoster     func(ctx context.Context, channelID, content, nonce, replyToMessageID string) error
 	baseHTTPClient   *http.Client
 	tokenPath        string
 	allowedAuthHosts []string
@@ -491,9 +492,12 @@ func (e *ApprovalExecutor) Execute(ctx restate.Context, req ExecuteRequest) (res
 					ApprovalID:     req.ApprovalID,
 					Agent:          req.Agent,
 					ChannelID:      req.ChannelID,
+					MessageID:      req.MessageID,
+					Title:          req.Title,
+					ChosenLabel:    req.ChosenLabel,
+					OutputMode:     req.OutputMode,
 					Generation:     req.Generation,
 					Actions:        req.Actions,
-					PostOutput:     req.PostOutput,
 					StartIndex:     i,
 					PriorResults:   results,
 					AttemptOrdinal: req.AttemptOrdinal + 1,
@@ -536,21 +540,130 @@ func (e *ApprovalExecutor) Execute(ctx restate.Context, req ExecuteRequest) (res
 		Results:    results,
 	})
 
-	if req.PostOutput && req.ChannelID != "" {
-		if content := assembleOutputMessage(results); content != "" {
-			chunks := splitOutputChunks(content, maxDiscordMessageRunes, maxOutputChunks)
-			if _, err := e.postOutputChunks(ctx, PostOutputRequest{
-				ApprovalID: req.ApprovalID,
-				ChannelID:  req.ChannelID,
-				Generation: req.Generation,
-				Chunks:     chunks,
-			}); err != nil {
-				return restate.Void{}, err
-			}
-		}
+	if err := e.deliverOutput(ctx, req, results); err != nil {
+		return restate.Void{}, err
 	}
 
 	return restate.Void{}, nil
+}
+
+func (e *ApprovalExecutor) deliverOutput(ctx restate.Context, req ExecuteRequest, results []ActionResult) error {
+	mode := NormalizeOutputMode(req.OutputMode)
+	if mode == OutputModeNone || req.ChannelID == "" {
+		return nil
+	}
+	rawContent := assembleOutputMessage(results)
+	if rawContent == "" {
+		return nil
+	}
+	content := rawContent
+	if mode == OutputModeSummarize {
+		summarized, err := e.summarizeOutput(ctx, req, results, rawContent)
+		if err != nil {
+			return err
+		}
+		content = summarized
+	}
+	chunks := capOutputChunks(delivery.SplitMessage(content, delivery.MaxDiscordMessageLength), maxOutputChunks, delivery.MaxDiscordMessageLength)
+	_, err := e.postOutputChunks(ctx, PostOutputRequest{
+		ApprovalID: req.ApprovalID,
+		ChannelID:  req.ChannelID,
+		MessageID:  req.MessageID,
+		Generation: req.Generation,
+		Chunks:     chunks,
+	})
+	return err
+}
+
+func (e *ApprovalExecutor) summarizeOutput(ctx restate.Context, req ExecuteRequest, results []ActionResult, rawFallback string) (string, error) {
+	tz := "UTC"
+	if e.appConfig != nil {
+		if cur := e.appConfig.Current(); cur != nil && strings.TrimSpace(cur.Timezone) != "" {
+			tz = strings.TrimSpace(cur.Timezone)
+		}
+	}
+	prompt := buildSummarizePrompt(req.Title, req.ChosenLabel, tz, results)
+	resp, err := restate.Service[llmcall.Response](ctx, llmcall.ServiceName(req.Agent), "Complete").Request(llmcall.Request{
+		Prompt:    prompt,
+		Effort:    config.EffortLow,
+		CallerKey: "approval:" + req.ApprovalID + ":summarize",
+	})
+	if err != nil {
+		if restate.IsTerminalError(err) {
+			slog.Warn("approvals: terminal LLM error summarizing output, falling back to raw output",
+				"approval_id", req.ApprovalID,
+				"error", err,
+			)
+			return rawFallback, nil
+		}
+		return "", err
+	}
+	trimmed := strings.TrimSpace(resp.Response)
+	if trimmed == "" {
+		slog.Warn("approvals: empty LLM summary response, falling back to raw output",
+			"approval_id", req.ApprovalID,
+		)
+		return rawFallback, nil
+	}
+	return delivery.RedactOutbound(trimmed), nil
+}
+
+func buildSummarizePrompt(title, chosenLabel, timezone string, results []ActionResult) string {
+	var b strings.Builder
+	b.WriteString("Summarize the following approved action output concisely in Discord markdown.\n")
+	b.WriteString("Rules:\n")
+	b.WriteString("- Do not use markdown tables.\n")
+	fmt.Fprintf(&b, "- Localize any timestamps to %s.\n", timezone)
+	b.WriteString("- Omit internal UUIDs, snowflakes, or raw IDs unless directly relevant.\n")
+	b.WriteString("- Keep the response under 1,800 characters.\n\n")
+	if t := strings.TrimSpace(delivery.RedactOutbound(title)); t != "" {
+		fmt.Fprintf(&b, "Approval Title: %s\n", t)
+	}
+	if l := strings.TrimSpace(delivery.RedactOutbound(chosenLabel)); l != "" {
+		fmt.Fprintf(&b, "Chosen Option: %s\n", l)
+	}
+	b.WriteString("\nAction Outputs:\n")
+	remaining := maxSummarizeOutputRunes
+	for _, r := range results {
+		out := strings.TrimSpace(delivery.RedactOutbound(r.Output))
+		if out == "" {
+			continue
+		}
+		if runes := []rune(out); len(runes) > remaining {
+			out = strings.TrimRight(string(runes[:remaining]), "\n") + outputTruncatedSuffix
+			fmt.Fprintf(&b, "\n### %s/%s\n%s\n", r.Server, r.Tool, out)
+			break
+		}
+		remaining -= utf8.RuneCountInString(out)
+		fmt.Fprintf(&b, "\n### %s/%s\n%s\n", r.Server, r.Tool, out)
+	}
+	return b.String()
+}
+
+func capOutputChunks(chunks []string, maxChunks, maxRunes int) []string {
+	if maxChunks <= 0 || len(chunks) <= maxChunks {
+		return chunks
+	}
+	capped := append([]string(nil), chunks[:maxChunks]...)
+	last := capped[maxChunks-1]
+	suffixRunes := utf8.RuneCountInString(outputTruncatedSuffix)
+	const fenceClose = "\n```"
+	fenceCloseRunes := utf8.RuneCountInString(fenceClose)
+
+	budget := max(maxRunes-suffixRunes, 0)
+	runes := []rune(last)
+	if len(runes) > budget {
+		runes = runes[:budget]
+	}
+	trimmed := strings.TrimRight(string(runes), "\n")
+	if strings.Count(trimmed, "```")%2 == 1 {
+		if fenceBudget := maxRunes - suffixRunes - fenceCloseRunes; fenceBudget >= 0 && utf8.RuneCountInString(trimmed) > fenceBudget {
+			trimmed = strings.TrimRight(string([]rune(trimmed)[:fenceBudget]), "\n")
+		}
+		trimmed += fenceClose
+	}
+	capped[maxChunks-1] = trimmed + outputTruncatedSuffix
+	return capped
 }
 
 // PostOutputRequest is sent on delayed 429 continuations to deliver remaining opt-in output chunks
@@ -558,6 +671,7 @@ func (e *ApprovalExecutor) Execute(ctx restate.Context, req ExecuteRequest) (res
 type PostOutputRequest struct {
 	ApprovalID     string   `json:"approval_id"`
 	ChannelID      string   `json:"channel_id"`
+	MessageID      string   `json:"message_id,omitempty"`
 	Generation     int      `json:"generation"`
 	Chunks         []string `json:"chunks"`
 	StartIndex     int      `json:"start_index,omitempty"`
@@ -580,9 +694,13 @@ func (e *ApprovalExecutor) postOutputChunks(ctx restate.Context, req PostOutputR
 		chunk := req.Chunks[i]
 		nonce := OutputNonce(req.ApprovalID, req.Generation, i)
 		stepName := fmt.Sprintf("discord-post-output-%d", i)
+		replyTo := ""
+		if i == 0 && req.MessageID != "" {
+			replyTo = req.MessageID
+		}
 
 		res, err := restate.Run(ctx, func(runCtx restate.RunContext) (outputPostResult, error) {
-			postErr := e.postOutput(runCtx, req.ChannelID, chunk, nonce)
+			postErr := e.postOutput(runCtx, req.ChannelID, chunk, nonce, replyTo)
 			if postErr == nil {
 				return outputPostResult{}, nil
 			}
@@ -615,6 +733,7 @@ func (e *ApprovalExecutor) postOutputChunks(ctx restate.Context, req PostOutputR
 				PostOutputRequest{
 					ApprovalID:     req.ApprovalID,
 					ChannelID:      req.ChannelID,
+					MessageID:      req.MessageID,
 					Generation:     req.Generation,
 					Chunks:         req.Chunks,
 					StartIndex:     i,
@@ -774,12 +893,18 @@ type discordCardPostPayload struct {
 	EnforceNonce    bool                              `json:"enforce_nonce"`
 }
 
+type discordMessageReference struct {
+	MessageID       string `json:"message_id"`
+	FailIfNotExists bool   `json:"fail_if_not_exists"`
+}
+
 type discordOutputPostPayload struct {
-	Content         string                            `json:"content"`
-	Flags           discordgo.MessageFlags            `json:"flags,omitempty"`
-	AllowedMentions *discordgo.MessageAllowedMentions `json:"allowed_mentions,omitempty"`
-	Nonce           string                            `json:"nonce"`
-	EnforceNonce    bool                              `json:"enforce_nonce"`
+	Content          string                            `json:"content"`
+	Flags            discordgo.MessageFlags            `json:"flags,omitempty"`
+	AllowedMentions  *discordgo.MessageAllowedMentions `json:"allowed_mentions,omitempty"`
+	MessageReference *discordMessageReference          `json:"message_reference,omitempty"`
+	Nonce            string                            `json:"nonce"`
+	EnforceNonce     bool                              `json:"enforce_nonce"`
 }
 
 // OutputNonce returns a deterministic 24-char lowercase hex nonce for an opt-in output message chunk.
@@ -790,71 +915,37 @@ func OutputNonce(approvalID string, generation, chunkIndex int) string {
 func assembleOutputMessage(results []ActionResult) string {
 	var parts []string
 	for _, r := range results {
-		if out := strings.TrimSpace(r.Output); out != "" {
+		if out := strings.TrimSpace(delivery.RedactOutbound(r.Output)); out != "" {
 			parts = append(parts, out)
 		}
 	}
 	return strings.Join(parts, "\n\n")
 }
 
-func splitOutputChunks(content string, maxRunes, maxChunks int) []string {
-	if maxRunes <= 0 || utf8.RuneCountInString(content) <= maxRunes {
-		return []string{content}
-	}
-	runes := []rune(content)
-	var chunks []string
-	truncated := false
-	for len(runes) > 0 {
-		if maxChunks > 0 && len(chunks) >= maxChunks {
-			truncated = true
-			break
-		}
-		if len(runes) <= maxRunes {
-			chunks = append(chunks, string(runes))
-			break
-		}
-		cut := maxRunes
-		for i := maxRunes - 1; i > maxRunes/2; i-- {
-			if runes[i] == '\n' {
-				cut = i + 1
-				break
-			}
-		}
-		chunk := strings.TrimRight(string(runes[:cut]), "\n")
-		if chunk != "" {
-			chunks = append(chunks, chunk)
-		}
-		runes = runes[cut:]
-	}
-	if truncated && len(chunks) > 0 {
-		suffixRunes := utf8.RuneCountInString(outputTruncatedSuffix)
-		last := []rune(chunks[len(chunks)-1])
-		if budget := maxRunes - suffixRunes; budget > 0 && len(last) > budget {
-			last = last[:budget]
-		}
-		chunks[len(chunks)-1] = strings.TrimRight(string(last), "\n") + outputTruncatedSuffix
-	}
-	return chunks
-}
-
-func (e *ApprovalExecutor) postOutput(ctx context.Context, channelID, content, nonce string) error {
+func (e *ApprovalExecutor) postOutput(ctx context.Context, channelID, content, nonce, replyToMessageID string) error {
 	if e.outputPoster != nil {
-		return e.outputPoster(ctx, channelID, content, nonce)
+		return e.outputPoster(ctx, channelID, content, nonce, replyToMessageID)
 	}
 	s := e.getDiscordSession()
 	if s == nil {
 		return oops.In(errDomain).New("discord session not initialized")
 	}
-	return e.postOutputDiscordHTTP(ctx, s, channelID, content, nonce)
+	return e.postOutputDiscordHTTP(ctx, s, channelID, content, nonce, replyToMessageID)
 }
 
-func (e *ApprovalExecutor) postOutputDiscordHTTP(ctx context.Context, s *discordgo.Session, channelID, content, nonce string) error {
+func (e *ApprovalExecutor) postOutputDiscordHTTP(ctx context.Context, s *discordgo.Session, channelID, content, nonce, replyToMessageID string) error {
 	payload := discordOutputPostPayload{
 		Content:         content,
 		Flags:           discordgo.MessageFlagsSuppressEmbeds,
 		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
 		Nonce:           nonce,
 		EnforceNonce:    true,
+	}
+	if replyToMessageID != "" {
+		payload.MessageReference = &discordMessageReference{
+			MessageID:       replyToMessageID,
+			FailIfNotExists: false,
+		}
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {

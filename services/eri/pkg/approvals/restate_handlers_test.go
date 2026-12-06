@@ -27,6 +27,7 @@ import (
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/env"
+	"github.com/azylman/aerial/services/eri/pkg/llmcall"
 )
 
 type mockRunCtx struct {
@@ -58,6 +59,27 @@ func (k *memApprovalKV) takeSends() []recordedSend {
 	return out
 }
 
+func makeMockRunHandler(t *testing.T) func(func(restate.RunContext) (any, error), any, ...restate.RunOption) restate.TerminalError {
+	t.Helper()
+	return func(fn func(restate.RunContext) (any, error), output any, _ ...restate.RunOption) restate.TerminalError {
+		res, err := fn(mockRunCtx{Context: t.Context()})
+		if err != nil {
+			if restate.IsTerminalError(err) {
+				return restate.AsTerminalError(err)
+			}
+			return restate.ToTerminalError(err, restate.WithErrorCode(599))
+		}
+		if output != nil && res != nil {
+			outVal := reflect.ValueOf(output)
+			resVal := reflect.ValueOf(res)
+			if outVal.Kind() == reflect.Pointer && !outVal.IsNil() && outVal.Elem().Type() == resVal.Type() {
+				outVal.Elem().Set(resVal)
+			}
+		}
+		return nil
+	}
+}
+
 func newApprovalMockCtx(t *testing.T, key string, kv *memApprovalKV, getResp *Approval) *mocks.MockContext {
 	t.Helper()
 	mc := mocks.NewMockContext(t)
@@ -84,23 +106,7 @@ func newApprovalMockCtx(t *testing.T, key string, kv *memApprovalKV, getResp *Ap
 		}
 	}).Return().Maybe()
 
-	runHandler := func(fn func(restate.RunContext) (any, error), output any, _ ...restate.RunOption) restate.TerminalError {
-		res, err := fn(mockRunCtx{Context: t.Context()})
-		if err != nil {
-			if restate.IsTerminalError(err) {
-				return restate.AsTerminalError(err)
-			}
-			return restate.ToTerminalError(err, restate.WithErrorCode(599))
-		}
-		if output != nil && res != nil {
-			outVal := reflect.ValueOf(output)
-			resVal := reflect.ValueOf(res)
-			if outVal.Kind() == reflect.Pointer && !outVal.IsNil() && outVal.Elem().Type() == resVal.Type() {
-				outVal.Elem().Set(resVal)
-			}
-		}
-		return nil
-	}
+	runHandler := makeMockRunHandler(t)
 	mc.On("Run", mock.Anything, mock.Anything).Return(runHandler).Maybe()
 	mc.On("Run", mock.Anything, mock.Anything, mock.Anything).Return(runHandler).Maybe()
 
@@ -189,14 +195,16 @@ func TestApprovalObject_LifecycleHandlers(t *testing.T) {
 	staged, err := obj.Stage(ctx, StageRequest{
 		ChannelID:  "chan-1",
 		Title:      "Deploy?",
+		OutputMode: OutputModeSummarize,
 		TTLSeconds: 60,
 		Options: []ApprovalOption{
-			{ID: "approve", Label: "Approve", Style: StyleSuccess, PostOutput: true, Actions: []ApprovalAction{{Server: "demo", Tool: "run"}}},
+			{ID: "approve", Label: "Approve", Style: StyleSuccess, Actions: []ApprovalAction{{Server: "demo", Tool: "run"}}},
 			{ID: "dismiss", Label: "Dismiss", Style: StyleSecondary},
 		},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, StatusPending, staged.Status)
+	assert.Equal(t, OutputModeSummarize, staged.OutputMode)
 	assert.NotNil(t, staged.ExpiresAt)
 
 	// Idempotent re-Stage returns existing state.
@@ -220,7 +228,7 @@ func TestApprovalObject_LifecycleHandlers(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, restate.Code(http.StatusBadRequest), restate.AsTerminalError(err).Code())
 
-	// Choose action option -> executing and propagates ChannelID + PostOutput into ExecuteRequest.
+	// Choose action option -> executing and propagates ChannelID, MessageID, Title, ChosenLabel, OutputMode into ExecuteRequest.
 	kv.takeSends()
 	execState, err := obj.Choose(ctx, ChooseRequest{OptionID: "approve", DecidedBy: "admin"})
 	require.NoError(t, err)
@@ -237,7 +245,10 @@ func TestApprovalObject_LifecycleHandlers(t *testing.T) {
 	}
 	require.True(t, foundExec)
 	assert.Equal(t, "chan-1", execReq.ChannelID)
-	assert.True(t, execReq.PostOutput)
+	assert.Equal(t, "msg-1", execReq.MessageID)
+	assert.Equal(t, "Deploy?", execReq.Title)
+	assert.Equal(t, "Approve", execReq.ChosenLabel)
+	assert.Equal(t, OutputModeSummarize, execReq.OutputMode)
 
 	// Choose while executing -> 412.
 	_, err = obj.Choose(ctx, ChooseRequest{OptionID: "dismiss", DecidedBy: "admin"})
@@ -501,6 +512,12 @@ func TestApprovalExecutor_PostOutput(t *testing.T) {
 	mcpSrv.AddTool(&mcp.Tool{Name: "ok_tool", InputSchema: map[string]any{"type": "object"}}, func(_ context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "ok-output " + fakeToken}}}, nil
 	})
+	mcpSrv.AddTool(&mcp.Tool{Name: "long_tool", InputSchema: map[string]any{"type": "object"}}, func(_ context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: strings.Repeat("line of output\n", 200)}}}, nil
+	})
+	mcpSrv.AddTool(&mcp.Tool{Name: "err_tool", InputSchema: map[string]any{"type": "object"}}, func(_ context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "boom"}}}, nil
+	})
 	ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return mcpSrv }, nil))
 	defer ts.Close()
 
@@ -508,15 +525,18 @@ func TestApprovalExecutor_PostOutput(t *testing.T) {
 		channelID string
 		content   string
 		nonce     string
+		replyTo   string
 	}
 	var postedOutputs []postedOutput
 	var outputPostErr error
 
+	appCfg := config.NewFromData(&config.ConfigData{Timezone: "America/Los_Angeles"})
 	exec := NewApprovalExecutor(ExecutorConfig{
 		AgentName:        "aerial",
+		AppConfig:        appCfg,
 		AllowedAuthHosts: []string{"*.aerial", "127.0.0.1"},
-		OutputPoster: func(_ context.Context, channelID, content, nonce string) error {
-			postedOutputs = append(postedOutputs, postedOutput{channelID: channelID, content: content, nonce: nonce})
+		OutputPoster: func(_ context.Context, channelID, content, nonce, replyTo string) error {
+			postedOutputs = append(postedOutputs, postedOutput{channelID: channelID, content: content, nonce: nonce, replyTo: replyTo})
 			return outputPostErr
 		},
 		ServerResolver: func() map[string]env.ResolvedMCPServer {
@@ -534,10 +554,11 @@ func TestApprovalExecutor_PostOutput(t *testing.T) {
 	mc := newApprovalMockCtx(t, "app-1", kv, &Approval{ID: "app-1", Generation: 2})
 	ctx := restate.WithMockContext(mc)
 
-	// PostOutput=false posts no Discord output message.
+	// OutputMode="" / OutputModeNone posts no Discord output message.
 	_, err := exec.Execute(ctx, ExecuteRequest{
 		ApprovalID: "app-1",
 		ChannelID:  "chan-1",
+		MessageID:  "msg-card-1",
 		Generation: 2,
 		Actions:    []ApprovalAction{{Server: "demo", Tool: "ok_tool"}},
 	})
@@ -545,30 +566,61 @@ func TestApprovalExecutor_PostOutput(t *testing.T) {
 	assert.Empty(t, postedOutputs)
 	require.Len(t, kv.takeSends(), 1)
 
-	// PostOutput=true posts redacted output with deterministic nonce.
+	// OutputModeRaw posts redacted output replying to card with deterministic nonce.
 	_, err = exec.Execute(ctx, ExecuteRequest{
 		ApprovalID: "app-1",
 		ChannelID:  "chan-1",
+		MessageID:  "msg-card-1",
+		OutputMode: OutputModeRaw,
 		Generation: 2,
-		PostOutput: true,
 		Actions:    []ApprovalAction{{Server: "demo", Tool: "ok_tool"}},
 	})
 	require.NoError(t, err)
 	require.Len(t, postedOutputs, 1)
 	assert.Equal(t, "chan-1", postedOutputs[0].channelID)
+	assert.Equal(t, "msg-card-1", postedOutputs[0].replyTo)
 	assert.Contains(t, postedOutputs[0].content, "ok-output")
 	assert.NotContains(t, postedOutputs[0].content, fakeToken)
 	assert.Equal(t, OutputNonce("app-1", 2, 0), postedOutputs[0].nonce)
 	require.Len(t, kv.takeSends(), 1)
 	postedOutputs = nil
 
+	// OutputModeRaw with multi-chunk output replies to card on chunk 0 only.
+	_, err = exec.Execute(ctx, ExecuteRequest{
+		ApprovalID: "app-1",
+		ChannelID:  "chan-1",
+		MessageID:  "msg-card-1",
+		OutputMode: OutputModeRaw,
+		Generation: 2,
+		Actions:    []ApprovalAction{{Server: "demo", Tool: "long_tool"}},
+	})
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(postedOutputs), 2)
+	assert.Equal(t, "msg-card-1", postedOutputs[0].replyTo)
+	assert.Empty(t, postedOutputs[1].replyTo)
+	require.Len(t, kv.takeSends(), 1)
+	postedOutputs = nil
+
+	// Step failure skips output posting even when OutputModeRaw is set.
+	_, err = exec.Execute(ctx, ExecuteRequest{
+		ApprovalID: "app-1",
+		ChannelID:  "chan-1",
+		MessageID:  "msg-card-1",
+		OutputMode: OutputModeRaw,
+		Generation: 2,
+		Actions:    []ApprovalAction{{Server: "demo", Tool: "err_tool"}},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, postedOutputs)
+	require.Len(t, kv.takeSends(), 1)
+
 	// Terminal 4xx error logs and still sends OnExecutionOutcome.
 	outputPostErr = &UpstreamStatusError{StatusCode: http.StatusForbidden, Body: "missing permissions"}
 	_, err = exec.Execute(ctx, ExecuteRequest{
 		ApprovalID: "app-1",
 		ChannelID:  "chan-1",
+		OutputMode: OutputModeRaw,
 		Generation: 2,
-		PostOutput: true,
 		Actions:    []ApprovalAction{{Server: "demo", Tool: "ok_tool"}},
 	})
 	require.NoError(t, err)
@@ -583,9 +635,9 @@ func TestApprovalExecutor_PostOutput(t *testing.T) {
 	rlCall := 0
 	rlExec := NewApprovalExecutor(ExecutorConfig{
 		AgentName: "aerial",
-		OutputPoster: func(_ context.Context, channelID, content, nonce string) error {
+		OutputPoster: func(_ context.Context, channelID, content, nonce, replyTo string) error {
 			rlCall++
-			postedOutputs = append(postedOutputs, postedOutput{channelID: channelID, content: content, nonce: nonce})
+			postedOutputs = append(postedOutputs, postedOutput{channelID: channelID, content: content, nonce: nonce, replyTo: replyTo})
 			if rlCall == 2 {
 				return &RateLimitError{RetryAfter: 250 * time.Millisecond}
 			}
@@ -593,13 +645,12 @@ func TestApprovalExecutor_PostOutput(t *testing.T) {
 		},
 	})
 	_, err = rlExec.PostOutput(ctx, PostOutputRequest{
-		ApprovalID: "app-1",
-		ChannelID:  "chan-1",
-		Generation: 2,
-		Chunks:     []string{"chunk-0", "chunk-1"},
+		ApprovalID: "app-1", ChannelID: "chan-1", MessageID: "msg-card-1", Generation: 2, Chunks: []string{"chunk-0", "chunk-1"},
 	})
 	require.NoError(t, err)
 	require.Len(t, postedOutputs, 2)
+	assert.Equal(t, "msg-card-1", postedOutputs[0].replyTo)
+	assert.Empty(t, postedOutputs[1].replyTo)
 	sends = kv.takeSends()
 	require.Len(t, sends, 1)
 	assert.True(t, sends[0].delayed)
@@ -608,22 +659,129 @@ func TestApprovalExecutor_PostOutput(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, 1, contReq.StartIndex)
 	assert.Equal(t, 1, contReq.AttemptOrdinal)
+	assert.Equal(t, "msg-card-1", contReq.MessageID)
+}
 
-	// splitOutputChunks splits safely on newlines, hard boundaries, and caps maxChunks with truncation marker.
-	assert.Equal(t, []string{"short"}, splitOutputChunks("short", 10, 5))
-	assert.Equal(t, []string{"aaaa", "bbbb"}, splitOutputChunks("aaaa\nbbbb", 6, 5))
-	assert.Equal(t, []string{"abcdef", "ghij"}, splitOutputChunks("abcdefghij", 6, 5))
-	capped := splitOutputChunks(strings.Repeat("x", 100), 30, 2)
-	require.Len(t, capped, 2)
-	assert.True(t, strings.HasSuffix(capped[1], outputTruncatedSuffix))
-	assert.LessOrEqual(t, len([]rune(capped[1])), 30)
+func TestApprovalExecutor_SummarizeAndDiscordHTTP(t *testing.T) {
+	t.Parallel()
 
-	// postOutput nil session error + Discord HTTP payload verification.
+	fakeToken := "ghp_" + strings.Repeat("a", 36)
+	mcpSrv := mcp.NewServer(&mcp.Implementation{Name: "unit-mcp", Version: "1.0"}, nil)
+	mcpSrv.AddTool(&mcp.Tool{Name: "ok_tool", InputSchema: map[string]any{"type": "object"}}, func(_ context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "ok-output " + fakeToken}}}, nil
+	})
+	ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return mcpSrv }, nil))
+	defer ts.Close()
+
+	type postedOutput struct {
+		content string
+		replyTo string
+	}
+	var postedOutputs []postedOutput
+	exec := NewApprovalExecutor(ExecutorConfig{
+		AgentName:        "aerial",
+		AppConfig:        config.NewFromData(&config.ConfigData{Timezone: "America/Los_Angeles"}),
+		AllowedAuthHosts: []string{"*.aerial", "127.0.0.1"},
+		OutputPoster: func(_ context.Context, _, content, _, replyTo string) error {
+			postedOutputs = append(postedOutputs, postedOutput{content: content, replyTo: replyTo})
+			return nil
+		},
+		ServerResolver: func() map[string]env.ResolvedMCPServer {
+			return map[string]env.ResolvedMCPServer{
+				"demo": {Name: "demo", ServerURL: ts.URL, Policy: env.ServerPolicy{UpstreamURL: ts.URL}},
+			}
+		},
+	})
+
+	var gotLLMReq llmcall.Request
+	llmResp := llmcall.Response{Response: "Summary ok " + fakeToken}
+	var llmErr restate.TerminalError
+	mcSum := mocks.NewMockContext(t)
+	mcSum.On("Key").Return("app-1").Maybe()
+	mcSum.On("Request").Return(&restate.Request{ID: "inv-sum"}).Maybe()
+	mcSum.On("Value", mock.Anything).Return(nil).Maybe()
+	runHandler := makeMockRunHandler(t)
+	mcSum.On("Run", mock.Anything, mock.Anything).Return(runHandler).Maybe()
+	mcSum.On("Run", mock.Anything, mock.Anything, mock.Anything).Return(runHandler).Maybe()
+	mSumClient := mocks.NewMockClient(t)
+	mSumInv := mocks.NewMockInvocation(t)
+	mSumClient.On("Send", mock.Anything).Return(mSumInv).Maybe()
+	mSumClient.On("Request", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		if reqArg, ok := args.Get(0).(llmcall.Request); ok {
+			gotLLMReq = reqArg
+		}
+		if outPtr, ok := args.Get(1).(*llmcall.Response); ok && outPtr != nil && llmErr == nil {
+			*outPtr = llmResp
+		}
+	}).Return(func(any, any, ...restate.RequestOption) restate.TerminalError { return llmErr }).Maybe()
+	mcSum.On("Service", mock.Anything, mock.Anything).Return(mSumClient).Maybe()
+	mcSum.On("Object", mock.Anything, mock.Anything, mock.Anything).Return(mSumClient).Maybe()
+	ctxSum := restate.WithMockContext(mcSum)
+
+	// OutputModeSummarize calls LLM.Complete and posts redacted summary replying to card.
+	_, err := exec.Execute(ctxSum, ExecuteRequest{
+		ApprovalID:  "app-1",
+		Agent:       "aerial",
+		ChannelID:   "chan-1",
+		MessageID:   "msg-card-1",
+		Title:       "Check Status",
+		ChosenLabel: "Run Check",
+		OutputMode:  OutputModeSummarize,
+		Generation:  2,
+		Actions:     []ApprovalAction{{Server: "demo", Tool: "ok_tool"}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, config.EffortLow, gotLLMReq.Effort)
+	assert.Equal(t, "approval:app-1:summarize", gotLLMReq.CallerKey)
+	assert.Contains(t, gotLLMReq.Prompt, "America/Los_Angeles")
+	assert.Contains(t, gotLLMReq.Prompt, "Check Status")
+	assert.Contains(t, gotLLMReq.Prompt, "Run Check")
+	assert.Contains(t, gotLLMReq.Prompt, "demo/ok_tool")
+	require.Len(t, postedOutputs, 1)
+	assert.Equal(t, "msg-card-1", postedOutputs[0].replyTo)
+	assert.Contains(t, postedOutputs[0].content, "Summary ok")
+	assert.NotContains(t, postedOutputs[0].content, fakeToken)
+	postedOutputs = nil
+
+	// OutputModeSummarize falls back to raw output on terminal LLM error and empty response.
+	llmErr = restate.ToTerminalError(errors.New("llm unavailable"), restate.WithErrorCode(http.StatusInternalServerError))
+	_, err = exec.Execute(ctxSum, ExecuteRequest{
+		ApprovalID: "app-1",
+		Agent:      "aerial",
+		ChannelID:  "chan-1",
+		MessageID:  "msg-card-1",
+		OutputMode: OutputModeSummarize,
+		Generation: 2,
+		Actions:    []ApprovalAction{{Server: "demo", Tool: "ok_tool"}},
+	})
+	require.NoError(t, err)
+	require.Len(t, postedOutputs, 1)
+	assert.Contains(t, postedOutputs[0].content, "ok-output")
+	assert.NotContains(t, postedOutputs[0].content, fakeToken)
+	postedOutputs = nil
+
+	llmErr = nil
+	llmResp = llmcall.Response{Response: "   "}
+	_, err = exec.Execute(ctxSum, ExecuteRequest{
+		ApprovalID: "app-1",
+		Agent:      "aerial",
+		ChannelID:  "chan-1",
+		MessageID:  "msg-card-1",
+		OutputMode: OutputModeSummarize,
+		Generation: 2,
+		Actions:    []ApprovalAction{{Server: "demo", Tool: "ok_tool"}},
+	})
+	require.NoError(t, err)
+	require.Len(t, postedOutputs, 1)
+	assert.Contains(t, postedOutputs[0].content, "ok-output")
+
+	// postOutput nil session error + Discord HTTP payload verification (with and without message_reference).
 	nilExec := NewApprovalExecutor(ExecutorConfig{AgentName: "aerial"})
-	require.Error(t, nilExec.postOutput(t.Context(), "chan-1", "hi", "nonce-1"))
+	require.Error(t, nilExec.postOutput(t.Context(), "chan-1", "hi", "nonce-1", ""))
 
 	var gotPayload discordOutputPostPayload
 	outTransport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		gotPayload = discordOutputPostPayload{}
 		assert.NoError(t, json.NewDecoder(req.Body).Decode(&gotPayload))
 		return &http.Response{
 			StatusCode: http.StatusOK,
@@ -640,11 +798,44 @@ func TestApprovalExecutor_PostOutput(t *testing.T) {
 			}
 		},
 	})
-	require.NoError(t, httpExec.postOutput(t.Context(), "chan-1", "hello output", "nonce-abc"))
+	require.NoError(t, httpExec.postOutput(t.Context(), "chan-1", "hello output", "nonce-abc", "msg-card-99"))
 	assert.Equal(t, "hello output", gotPayload.Content)
 	assert.Equal(t, discordgo.MessageFlagsSuppressEmbeds, gotPayload.Flags)
 	assert.Equal(t, "nonce-abc", gotPayload.Nonce)
 	assert.True(t, gotPayload.EnforceNonce)
+	require.NotNil(t, gotPayload.MessageReference)
+	assert.Equal(t, "msg-card-99", gotPayload.MessageReference.MessageID)
+	assert.False(t, gotPayload.MessageReference.FailIfNotExists)
+
+	require.NoError(t, httpExec.postOutput(t.Context(), "chan-1", "chunk 2", "nonce-def", ""))
+	assert.Nil(t, gotPayload.MessageReference)
+}
+
+func TestApprovalExecutor_OutputTruncation(t *testing.T) {
+	t.Parallel()
+
+	// Huge output is capped at maxOutputChunks with truncation marker and closed code fence.
+	chunks := make([]string, maxOutputChunks+3)
+	for i := range chunks {
+		chunks[i] = "```log\n" + strings.Repeat("x", 100)
+	}
+	capped := capOutputChunks(chunks, maxOutputChunks, 120)
+	require.Len(t, capped, maxOutputChunks)
+	last := capped[maxOutputChunks-1]
+	assert.True(t, strings.HasSuffix(last, outputTruncatedSuffix))
+	assert.Equal(t, 0, strings.Count(last, "```")%2)
+	assert.LessOrEqual(t, len([]rune(last)), 120)
+
+	// Output within limit is untouched.
+	small := []string{"chunk-1", "chunk-2"}
+	assert.Equal(t, small, capOutputChunks(small, maxOutputChunks, 120))
+
+	// buildSummarizePrompt bounds huge tool output and appends truncation marker.
+	hugePrompt := buildSummarizePrompt("Logs", "Fetch", "UTC", []ActionResult{
+		{Server: "k8s", Tool: "pods_log", OK: true, Output: strings.Repeat("a", maxSummarizeOutputRunes+5000)},
+	})
+	assert.Contains(t, hugePrompt, outputTruncatedSuffix)
+	assert.Less(t, len([]rune(hugePrompt)), maxSummarizeOutputRunes+1000)
 }
 
 func TestApprovalExecutor_DiscordHTTPAndHelpers(t *testing.T) {

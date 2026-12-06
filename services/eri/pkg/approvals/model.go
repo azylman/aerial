@@ -32,6 +32,10 @@ const (
 	StyleSuccess   = "success"
 	StyleDanger    = "danger"
 
+	OutputModeNone      = "none"
+	OutputModeRaw       = "raw"
+	OutputModeSummarize = "summarize"
+
 	MinOptions          = 1
 	MaxOptions          = 10
 	MaxOptionIDLen      = 24
@@ -60,12 +64,11 @@ type ApprovalAction struct {
 
 // ApprovalOption describes a single clickable choice on an approval card.
 type ApprovalOption struct {
-	ID         string           `json:"id"`
-	Label      string           `json:"label"`
-	Style      string           `json:"style,omitempty"`
-	Summary    string           `json:"summary,omitempty"`
-	Actions    []ApprovalAction `json:"actions,omitempty"`
-	PostOutput bool             `json:"post_output,omitempty"`
+	ID      string           `json:"id"`
+	Label   string           `json:"label"`
+	Style   string           `json:"style,omitempty"`
+	Summary string           `json:"summary,omitempty"`
+	Actions []ApprovalAction `json:"actions,omitempty"`
 }
 
 // ActionResult captures the outcome of executing one ApprovalAction.
@@ -87,6 +90,7 @@ type Approval struct {
 	Title          string           `json:"title"`
 	Summary        string           `json:"summary,omitempty"`
 	Options        []ApprovalOption `json:"options"`
+	OutputMode     string           `json:"output_mode,omitempty"`
 	Status         string           `json:"status"`
 	Generation     int              `json:"generation"`
 	TTLSeconds     int              `json:"ttl_seconds,omitempty"`
@@ -111,6 +115,7 @@ type StageRequest struct {
 	Title          string           `json:"title"`
 	Summary        string           `json:"summary,omitempty"`
 	Options        []ApprovalOption `json:"options"`
+	OutputMode     string           `json:"output_mode,omitempty"`
 	TTLSeconds     int              `json:"ttl_seconds,omitempty"`
 	TurnID         string           `json:"turn_id,omitempty"`
 }
@@ -148,6 +153,25 @@ func IsTerminalStatus(status string) bool {
 func IsValidStyle(style string) bool {
 	switch style {
 	case StylePrimary, StyleSecondary, StyleSuccess, StyleDanger:
+		return true
+	default:
+		return false
+	}
+}
+
+// NormalizeOutputMode trims and lowercases mode, mapping empty string to OutputModeNone.
+func NormalizeOutputMode(mode string) string {
+	norm := strings.ToLower(strings.TrimSpace(mode))
+	if norm == "" {
+		return OutputModeNone
+	}
+	return norm
+}
+
+// IsValidOutputMode reports whether mode is empty or one of the supported output modes.
+func IsValidOutputMode(mode string) bool {
+	switch NormalizeOutputMode(mode) {
+	case OutputModeNone, OutputModeRaw, OutputModeSummarize:
 		return true
 	default:
 		return false
@@ -192,6 +216,9 @@ func (r StageRequest) Validate() error {
 	}
 	if r.TTLSeconds < 0 || r.TTLSeconds > MaxTTLSeconds {
 		return oops.In(errDomain).Errorf("ttl_seconds must be between 0 and %d", MaxTTLSeconds)
+	}
+	if !IsValidOutputMode(r.OutputMode) {
+		return oops.In(errDomain).Errorf("invalid output_mode %q", r.OutputMode)
 	}
 	if r.ID != "" {
 		if err := ValidateApprovalID(r.ID); err != nil {

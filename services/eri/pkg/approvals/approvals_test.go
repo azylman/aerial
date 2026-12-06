@@ -102,6 +102,10 @@ func TestStageRequest_Validate_Fields(t *testing.T) {
 		{name: "summary too long", req: stageReqWith("", "-", "-", strings.Repeat("a", MaxSummaryLen+1), -999, nil), wantErr: "summary must be at most"},
 		{name: "negative ttl", req: stageReqWith("", "-", "-", "-", -1, nil), wantErr: "ttl_seconds must be between"},
 		{name: "ttl exceeds max", req: stageReqWith("", "-", "-", "-", MaxTTLSeconds+1, nil), wantErr: "ttl_seconds must be between"},
+		{name: "valid output_mode none", req: func() StageRequest { r := validStageRequest(); r.OutputMode = OutputModeNone; return r }()},
+		{name: "valid output_mode raw", req: func() StageRequest { r := validStageRequest(); r.OutputMode = OutputModeRaw; return r }()},
+		{name: "valid output_mode summarize", req: func() StageRequest { r := validStageRequest(); r.OutputMode = OutputModeSummarize; return r }()},
+		{name: "invalid output_mode", req: func() StageRequest { r := validStageRequest(); r.OutputMode = "verbose"; return r }(), wantErr: "invalid output_mode"},
 	}
 
 	for _, tc := range tests {
@@ -240,6 +244,11 @@ func TestStatusAndStyleHelpers(t *testing.T) {
 
 	assert.Equal(t, "aerial", NormalizeAgent(""))
 	assert.Equal(t, "alpha", NormalizeAgent("ALPHA"))
+
+	assert.Equal(t, OutputModeNone, NormalizeOutputMode(""))
+	assert.Equal(t, OutputModeNone, NormalizeOutputMode("  "))
+	assert.Equal(t, OutputModeRaw, NormalizeOutputMode(" RAW "))
+	assert.Equal(t, OutputModeSummarize, NormalizeOutputMode("Summarize"))
 }
 
 func TestRenderCard_MultiRowAndRedaction(t *testing.T) {
@@ -412,12 +421,14 @@ func TestSQLStore_LifecycleAndGenerationGuards(t *testing.T) {
 		Title:      "Restart Service",
 		Summary:    "Restart summary",
 		Options:    validStageRequest().Options,
+		OutputMode: OutputModeSummarize,
 		TTLSeconds: 300,
 		ExpiresAt:  &expires,
 		TurnID:     "turn-1",
 	})
 	require.NoError(t, err)
 	assert.Equal(t, StatusPending, staged.Status)
+	assert.Equal(t, OutputModeSummarize, staged.OutputMode)
 	assert.Equal(t, 1, staged.Generation)
 	assert.Len(t, staged.Options, 2)
 
@@ -461,6 +472,7 @@ func TestSQLStore_LifecycleAndGenerationGuards(t *testing.T) {
 	got, err := store.Get(ctx, "appr-life-1")
 	require.NoError(t, err)
 	assert.Equal(t, StatusCompleted, got.Status)
+	assert.Equal(t, OutputModeSummarize, got.OutputMode)
 	assert.Equal(t, 3, got.Generation)
 	assert.Equal(t, "msg-100", got.MessageID)
 	assert.Equal(t, "approve", got.ChosenOptionID)

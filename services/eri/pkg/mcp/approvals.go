@@ -127,6 +127,7 @@ type stageApprovalArgs struct {
 	Summary        string                     `json:"summary,omitempty"`
 	ChannelID      string                     `json:"channel_id"`
 	Options        []approvals.ApprovalOption `json:"options"`
+	OutputMode     string                     `json:"output_mode,omitempty"`
 	TTLSeconds     int                        `json:"ttl_seconds,omitempty"`
 	IdempotencyKey string                     `json:"idempotency_key,omitempty"`
 }
@@ -153,6 +154,7 @@ func (h *ApprovalsMCPHandler) callStageApproval(r *http.Request, argsBytes []byt
 		Title:          args.Title,
 		Summary:        args.Summary,
 		Options:        args.Options,
+		OutputMode:     args.OutputMode,
 		TTLSeconds:     args.TTLSeconds,
 		TurnID:         turnID,
 	}
@@ -312,7 +314,6 @@ func approvalsToolDefinitions() []approvalToolDef {
 		schemaTypeString  = "string"
 		schemaTypeArray   = "array"
 		schemaTypeInteger = "integer"
-		schemaTypeBoolean = "boolean"
 		fieldTitle        = "title"
 		fieldChannelID    = "channel_id"
 		fieldApprovalID   = "approval_id"
@@ -331,6 +332,7 @@ func approvalsToolDefinitions() []approvalToolDef {
 					fieldChannelID:    map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Discord channel or thread ID where the approval card will be posted."},
 					"ttl_seconds":     map[string]any{schemaKeyType: schemaTypeInteger, schemaKeyDesc: "Optional expiration TTL in seconds (0 = no expiry, max 604800)."},
 					"idempotency_key": map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Optional idempotency key to derive a deterministic approval_id and deduplicate retries."},
+					"output_mode":     map[string]any{schemaKeyType: schemaTypeString, "enum": []string{"none", "raw", "summarize"}, schemaKeyDesc: "Optional. Controls how non-empty tool output is delivered on success: 'none' (default, quiet for side effects), 'raw' (post redacted output as a reply to the card), or 'summarize' (concise human summary replied to the card)."},
 					"options": map[string]any{
 						schemaKeyType: schemaTypeArray,
 						schemaKeyDesc: "1 to 10 clickable button options.",
@@ -338,11 +340,10 @@ func approvalsToolDefinitions() []approvalToolDef {
 							schemaKeyType: schemaTypeObject,
 							schemaKeyReq:  []string{"id", "label"},
 							schemaKeyProps: map[string]any{
-								"id":          map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Option ID matching ^[a-z0-9][a-z0-9_-]{0,23}$."},
-								"label":       map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Button label (1-80 chars)."},
-								"style":       map[string]any{schemaKeyType: schemaTypeString, "enum": []string{"primary", "secondary", "success", "danger"}},
-								"summary":     map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Optional description of what this choice does."},
-								"post_output": map[string]any{schemaKeyType: schemaTypeBoolean, schemaKeyDesc: "Optional. When true, posts non-empty tool output as a separate Discord message on success. Omit or set false for pure side-effect actions."},
+								"id":      map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Option ID matching ^[a-z0-9][a-z0-9_-]{0,23}$."},
+								"label":   map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Button label (1-80 chars)."},
+								"style":   map[string]any{schemaKeyType: schemaTypeString, "enum": []string{"primary", "secondary", "success", "danger"}},
+								"summary": map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Optional description of what this choice does."},
 								"actions": map[string]any{
 									schemaKeyType: schemaTypeArray,
 									schemaKeyDesc: "Zero or more MCP tool calls to execute deterministically when chosen.",
