@@ -44,9 +44,10 @@ func TestTarLayers(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name            string
-		tarRelPath      string
-		requiredEntries []string
+		name              string
+		tarRelPath        string
+		requiredEntries   []string
+		forbiddenPrefixes []string
 	}{
 		{
 			name:            "coverage ingest tools layer",
@@ -69,14 +70,17 @@ func TestTarLayers(t *testing.T) {
 				"opt/skills/wear-widgets/SKILL.md",
 				"opt/skills/wear-widgets/references/remote-compose-layouts.md",
 				"opt/skills/jetpack-compose-performance/SKILL.md",
-				"opt/skills/golang-safety/SKILL.md",
-				"opt/skills/golang-concurrency/references/channels-and-select.md",
+				"opt/skill-references/writing-go/golang-safety/SKILL.md",
+				"opt/skill-references/writing-go/golang-concurrency/references/channels-and-select.md",
 				"opt/skills/rust-best-practices/SKILL.md",
 				"opt/skills/rust-best-practices/references/effective-rust.md",
 				"opt/skills/state-and-background-footguns/SKILL.md",
 				"opt/skills/kotlin-tooling-kotlin-toolchain/SKILL.md",
 				"opt/skills/docker-build-strategies/SKILL.md",
 				"opt/skills/docker-project-foundations/SKILL.md",
+			},
+			forbiddenPrefixes: []string{
+				"opt/skills/golang-",
 			},
 		},
 		{
@@ -126,6 +130,11 @@ func TestTarLayers(t *testing.T) {
 
 			for _, required := range tc.requiredEntries {
 				require.Contains(t, tarEntries, required, "expected %s to package %q", tc.tarRelPath, required)
+			}
+			for entry := range tarEntries {
+				for _, prefix := range tc.forbiddenPrefixes {
+					require.False(t, strings.HasPrefix(entry, prefix), "expected %s not to package %q", tc.tarRelPath, entry)
+				}
 			}
 		})
 	}
