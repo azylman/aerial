@@ -169,15 +169,15 @@ func TestServer_StartJobConsumers(t *testing.T) {
 			case "", "nil":
 				bus = nil
 			case "memory":
-				bus = pubsub.NewMemoryBus()
+				bus = pubsubtest.NewMemoryBus()
 			case "capture":
 				bus = &captureConsumerBus{handlers: make(map[string]pubsub.Handler)}
 			case "fail_report":
-				bus = &pubsubtest.FaultBus{Bus: pubsub.NewMemoryBus(), ConsumeErr: errors.New("consume queue failed")}
+				bus = &pubsubtest.FaultBus{Bus: pubsubtest.NewMemoryBus(), ConsumeErr: errors.New("consume queue failed")}
 			case "fail_voicemail":
-				bus = &failConsumeQueueBus{Bus: pubsub.NewMemoryBus(), failSubject: pubsub.SubjectProsperaVoicemailJob}
+				bus = &failConsumeQueueBus{Bus: pubsubtest.NewMemoryBus(), failSubject: pubsub.SubjectProsperaVoicemailJob}
 			case "fail_sms":
-				bus = &failConsumeQueueBus{Bus: pubsub.NewMemoryBus(), failSubject: pubsub.SubjectProsperaSMSJob}
+				bus = &failConsumeQueueBus{Bus: pubsubtest.NewMemoryBus(), failSubject: pubsub.SubjectProsperaSMSJob}
 			default:
 				require.FailNow(t, "unknown busKind", "%q", tc.busKind)
 			}
@@ -567,7 +567,7 @@ type recordPublishBus struct {
 
 func newRecordPublishBus() *recordPublishBus {
 	return &recordPublishBus{
-		Bus:       pubsub.NewMemoryBus(),
+		Bus:       pubsubtest.NewMemoryBus(),
 		published: make(map[string][]any),
 	}
 }
@@ -701,7 +701,7 @@ func TestServer_Webhooks_FallbackToBackgroundGoroutine(t *testing.T) {
 		TwilioFromNumber:      cfg.TwilioFromNumber,
 		PublicWebhookBaseURL:  cfg.PublicWebhookBaseURL,
 	}}, store, twilioMock)
-	server.SetEventBus(&pubsubtest.FaultBus{Bus: pubsub.NewMemoryBus(), PublishErr: errors.New("simulated publish failure")})
+	server.SetEventBus(&pubsubtest.FaultBus{Bus: pubsubtest.NewMemoryBus(), PublishErr: errors.New("simulated publish failure")})
 
 	callID, vmCallID, smsID := triggerTwilioWebhooks(t, server, store, cfg, "fallback")
 
@@ -855,7 +855,7 @@ func TestRunApp_Lifecycle(t *testing.T) {
 	origBusFn := newProsperaBusFn
 	newProsperaBusFn = func(context.Context, string) (pubsub.Bus, error) {
 		cancel()
-		return pubsub.NewMemoryBus(), nil
+		return pubsubtest.NewMemoryBus(), nil
 	}
 	defer func() { newProsperaBusFn = origBusFn }()
 
@@ -1183,7 +1183,7 @@ func TestServer_HandleSMSJob_ExternalEventEmission(t *testing.T) {
 			defer srv.Close()
 
 			bus := &smsEventCaptureBus{
-				Bus:        pubsub.NewMemoryBus(),
+				Bus:        pubsubtest.NewMemoryBus(),
 				publishErr: tc.publishErr,
 			}
 			server.SetEventBus(bus)

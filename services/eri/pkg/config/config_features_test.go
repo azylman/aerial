@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -169,10 +168,8 @@ type daemonClassifierCase struct {
 	env          map[string]string
 	wantProtocol string
 	wantClassURL string
-	wantTitleURL string
 	wantModel    string
 	wantChannel  string
-	wantIdle     time.Duration
 	wantErr      bool
 }
 
@@ -210,24 +207,16 @@ func assertDaemonClassifierCase(t *testing.T, tc daemonClassifierCase) {
 	if tc.wantClassURL != "" {
 		require.Equal(t, tc.wantClassURL, data.ClassifierURL, "field expectation failed for %s: %+v", tc.name, data)
 	}
-	if tc.wantTitleURL != "" {
-		require.Equal(t, tc.wantTitleURL, data.ThreadTitleURL, "field expectation failed for %s: %+v", tc.name, data)
-	}
 	if tc.wantModel != "" {
 		require.Equal(t, tc.wantModel, data.Model, "field expectation failed for %s: %+v", tc.name, data)
 	}
 	if tc.wantChannel != "" {
 		require.Equal(t, tc.wantChannel, data.SystemChannel, "field expectation failed for %s: %+v", tc.name, data)
 	}
-	if tc.wantIdle != 0 {
-		require.Equal(t, tc.wantIdle, data.DaemonIdleTimeout, "field expectation failed for %s: %+v", tc.name, data)
-	}
 }
 
 func daemonClassifierCases() []daemonClassifierCase {
 	return []daemonClassifierCase{
-		{name: "daemon explicit", yaml: "channels: {default: {mode: threads}}\ndaemon_idle_timeout: 12h\nmax_concurrent_daemons: 25\nmax_background_task_duration: 90m\n", wantIdle: 12 * time.Hour},
-		{name: "daemon defaults", yaml: "channels: {default: {mode: threads}}\n", wantIdle: 24 * time.Hour},
 		{name: "classifier yaml", yaml: "channels: {default: {mode: threads}}\nclassifier_url: http://systemone.test:11434\nclassifier_model: qwen2.5:3b\nclassifier_protocol: systemone\n", wantProtocol: "systemone", wantClassURL: "http://systemone.test:11434"},
 		{name: "classifier sysone valid", yaml: "channels: {default: {mode: threads}}\nclassifier_protocol: systemone\nclassifier_url: http://systemone.test:8000/v1/systemone\n", wantProtocol: "systemone", wantClassURL: "http://systemone.test:8000/v1/systemone"},
 		{name: "classifier ollama with url", yaml: "channels: {default: {mode: threads}}\nclassifier_protocol: ollama\nclassifier_url: http://systemone.test:11434\n", wantProtocol: "ollama", wantClassURL: "http://systemone.test:11434"},
@@ -235,13 +224,11 @@ func daemonClassifierCases() []daemonClassifierCase {
 		{name: "classifier sysone missing url", yaml: "channels: {default: {mode: threads}}\nclassifier_protocol: systemone\n", wantErr: true},
 		{name: "classifier invalid protocol", yaml: "channels: {default: {mode: threads}}\nclassifier_protocol: unsupported\n", wantErr: true},
 		{name: "classifier env", env: map[string]string{"CLASSIFIER_PROTOCOL": "SYSTEMONE"}, wantProtocol: "systemone"},
-		{name: "thread title yaml", yaml: "channels: {default: {mode: threads}}\nthread_title_url: http://systemone.test:11434\nthread_title_model: qwen2.5:3b\n", wantTitleURL: "http://systemone.test:11434"},
-		{name: "thread title env", env: map[string]string{"THREAD_TITLE_URL": "http://edge.lan:11434", "THREAD_TITLE_MODEL": "llama3.2:1b"}, wantTitleURL: "http://edge.lan:11434"},
-		{name: "example config", yaml: "model: gemini-2.5-flash\nsystem_channel: aerial-dev\nchannels: {default: {mode: threads}}\n", wantModel: "gemini-2.5-flash", wantChannel: "aerial-dev", wantIdle: 24 * time.Hour},
+		{name: "example config", yaml: "model: gemini-2.5-flash\nsystem_channel: aerial-dev\nchannels: {default: {mode: threads}}\n", wantModel: "gemini-2.5-flash", wantChannel: "aerial-dev"},
 	}
 }
 
-func TestConfig_DaemonClassifierAndThreadTitle(t *testing.T) {
+func TestConfig_Classifier(t *testing.T) {
 	tests := daemonClassifierCases()
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -533,7 +520,7 @@ func TestAmbientContextConfig(t *testing.T) {
 		wantTemplate  string
 		wantToolName  string
 	}{
-		{"voice ambient", "channels: {default: {mode: threads}}\nvoice:\n  engine: agy\n  ambient_context:\n    cache_ttl: '45s'\n    timeout_ms: 300\n    template_path: '/path/tmpl'\n    template: 'Voice: {{.now}}'\n    tools: [{name: ha, server: ha-mcp, tool: get_state, arguments: {entity_id: 'light.living'}}]\n", "45s", 300, "Voice: {{.now}}", "ha"},
+		{"voice ambient", "channels: {default: {mode: threads}}\nvoice:\n  engine: agy\n  ambient_context:\n    cache_ttl: '45s'\n    timeout_ms: 300\n    template: 'Voice: {{.now}}'\n    tools: [{name: ha, server: ha-mcp, tool: get_state, arguments: {entity_id: 'light.living'}}]\n", "45s", 300, "Voice: {{.now}}", "ha"},
 		{"channel ambient", "channels:\n  default: {mode: threads}\n  home:\n    mode: thread\n    ambient_context:\n      cache_ttl: '1m'\n      timeout_ms: 500\n      template: 'Chan: {{.now}}'\n      tools: [{name: weather, tool: current_weather, arguments: {city: 'San Francisco'}}]\n", "1m", 500, "Chan: {{.now}}", "weather"},
 	}
 	for _, tc := range tests {
@@ -585,45 +572,14 @@ func TestRegisterConfigTokens(t *testing.T) {
 			wantResult: "text with unredacted token discord_secret_token_12345",
 		},
 		{
-			name: "populated discord token and mcp servers",
-			cfg: NewFromData(&ConfigData{
-				DiscordToken: "secret_discord_token_12345",
-				MCPServers: MCPServersConfig{
-					Common: map[string]MCPServerConfig{
-						"common-srv": {
-							Env:     map[string]string{"COMMON_ENV": "secret_common_env_1111"},
-							Headers: map[string]string{"X-Common": "secret_common_hdr_2222"},
-						},
-					},
-					Eri: map[string]MCPServerConfig{
-						"eri-srv": {
-							Env:     map[string]string{"ERI_ENV": "secret_eri_env_3333"},
-							Headers: map[string]string{"X-Eri": "secret_eri_hdr_4444"},
-						},
-					},
-					Voice: map[string]MCPServerConfig{
-						"voice-srv": {
-							Env:     map[string]string{"VOICE_ENV": "secret_voice_env_5555"},
-							Headers: map[string]string{"X-Voice": "secret_voice_hdr_6666"},
-						},
-					},
-					Ephemeral: map[string]MCPServerConfig{
-						"eph-srv": {
-							Env:     map[string]string{"EPH_ENV": "secret_eph_env_7777"},
-							Headers: map[string]string{"X-Eph": "secret_eph_hdr_8888"},
-						},
-					},
-				},
-			}),
-			input:      "discord: secret_discord_token_12345, c-env: secret_common_env_1111, c-hdr: secret_common_hdr_2222, e-env: secret_eri_env_3333, e-hdr: secret_eri_hdr_4444, v-env: secret_voice_env_5555, v-hdr: secret_voice_hdr_6666, eph-env: secret_eph_env_7777, eph-hdr: secret_eph_hdr_8888",
-			wantResult: "discord: [REDACTED], c-env: [REDACTED], c-hdr: [REDACTED], e-env: [REDACTED], e-hdr: [REDACTED], v-env: [REDACTED], v-hdr: [REDACTED], eph-env: [REDACTED], eph-hdr: [REDACTED]",
+			name:       "populated discord token",
+			cfg:        NewFromData(&ConfigData{DiscordToken: "secret_discord_token_12345"}),
+			input:      "discord: secret_discord_token_12345",
+			wantResult: "discord: [REDACTED]",
 		},
 		{
-			name: "populated secrets discord token and core credentials",
+			name: "populated core credentials",
 			cfg: NewFromData(&ConfigData{
-				Secrets: SecretsConfig{
-					DiscordToken: "secret_secrets_token_9999",
-				},
 				APIKey:        "secret_api_key_888888",
 				HarnessAPIKey: "secret_harness_key_77777",
 				GitHubPAT:     "ghp_" + "testpersonalaccesstoken6666666",
@@ -634,8 +590,8 @@ func TestRegisterConfigTokens(t *testing.T) {
 					},
 				},
 			}),
-			input:      "sec: secret_secrets_token_9999, api: secret_api_key_888888, harn: secret_harness_key_77777, pat: " + "ghp_" + "testpersonalaccesstoken6666666, db: secret_db_pass_55555, raw-env: secret_raw_env_44444, raw-hdr: secret_raw_hdr_33333",
-			wantResult: "sec: [REDACTED], api: [REDACTED], harn: [REDACTED], pat: [REDACTED], db: [REDACTED], raw-env: [REDACTED], raw-hdr: [REDACTED]",
+			input:      "api: secret_api_key_888888, harn: secret_harness_key_77777, pat: " + "ghp_" + "testpersonalaccesstoken6666666, db: secret_db_pass_55555, raw-env: secret_raw_env_44444, raw-hdr: secret_raw_hdr_33333",
+			wantResult: "api: [REDACTED], harn: [REDACTED], pat: [REDACTED], db: [REDACTED], raw-env: [REDACTED], raw-hdr: [REDACTED]",
 		},
 		{
 			name: "purges removed config secrets on reload",
@@ -674,7 +630,6 @@ func TestWithSharedSecretsLookup_TableDriven(t *testing.T) {
 	sharedFile := writeSecrets("shared.json", `{"SECRET_ONLY": "secret-val", "OVERRIDDEN": "shared-val", "POSTGRES_PASSWORD": "secret-pg-pass", "FOO": "  bar  ",
 		"DISCORD_BOT_TOKEN": "bot-tok-123", "1PASSWORD_SERVICE_ACCOUNT_TOKEN": "op-tok-789", "GEMINI_HARNESS_API_KEY": "harness-key-abc", "UNIFI_PASS": "unifi-pass-def"}`)
 	customHostFile := writeSecrets("custom-host.json", `{"POSTGRES_HOST": "shared-db.internal", "POSTGRES_PASSWORD": "secret-pg-pass"}`)
-	noPassFile := writeSecrets("no-pass.json", `{"OTHER": "val"}`)
 	stalePrimaryFile := writeSecrets("stale-primary.json", `{"DISCORD_TOKEN": "primary-tok", "DISCORD_BOT_TOKEN": "fallback-tok"}`)
 	invalidFile := writeSecrets("invalid.json", `{not valid json`)
 
@@ -700,10 +655,8 @@ func TestWithSharedSecretsLookup_TableDriven(t *testing.T) {
 		{name: "primary wins over shared secret", primary: map[string]string{"OVERRIDDEN": "primary-val"}, path: sharedFile, key: "OVERRIDDEN", want: "primary-val"},
 		{name: "fallback to shared secret when unset in primary", primary: map[string]string{}, path: sharedFile, key: "SECRET_ONLY", want: "secret-val"},
 		{name: "nil primary handled safely", path: sharedFile, key: "SECRET_ONLY", want: "secret-val"},
-		{name: "postgres host defaulted when password present in shared secrets", path: sharedFile, key: "POSTGRES_HOST", want: "postgres"},
 		{name: "postgres host preserved from primary", primary: map[string]string{"POSTGRES_HOST": "primary-db.internal"}, path: sharedFile, key: "POSTGRES_HOST", want: "primary-db.internal"},
 		{name: "postgres host preserved from shared secrets if specified", path: customHostFile, key: "POSTGRES_HOST", want: "shared-db.internal"},
-		{name: "postgres host empty when password unset", path: noPassFile, key: "POSTGRES_HOST", want: ""},
 		{name: "missing key returns empty", path: sharedFile, key: "NONEXISTENT", want: ""},
 		{name: "shared values are trimmed", path: sharedFile, key: "FOO", want: "bar"},
 		{name: "discord bot token alias fallback", path: sharedFile, key: "DISCORD_TOKEN", want: "bot-tok-123"},

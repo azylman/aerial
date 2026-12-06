@@ -200,8 +200,6 @@ func computeDaemonReloadFingerprint(cfg *config.Config) string {
 	b.WriteString(cur.APIKey)
 	b.WriteString("\nharnessApiKey:")
 	b.WriteString(cur.HarnessAPIKey)
-	b.WriteString("\nsystemPrompt:")
-	b.WriteString(cur.SystemPrompt)
 	b.WriteString("\nvoice.engine:")
 	b.WriteString(cur.Voice.Engine)
 	b.WriteString("\nvoice.model:")
@@ -222,12 +220,6 @@ func computeDaemonReloadFingerprint(cfg *config.Config) string {
 	if mcpServersJSON, err := json.Marshal(cur.McpServers); err == nil {
 		b.Write(mcpServersJSON)
 	}
-	b.WriteString("\nmcps:")
-	if mcpsJSON, err := json.Marshal(cur.MCPServers); err == nil {
-		b.Write(mcpsJSON)
-	}
-	b.WriteString("\nmcpConfig:")
-	b.WriteString(cur.MCPConfig)
 	b.WriteString("\ncredentialSources:")
 	if credJSON, err := json.Marshal(cur.CredentialSources); err == nil {
 		b.Write(credJSON)

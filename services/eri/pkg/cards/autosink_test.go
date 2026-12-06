@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/cardwire"
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 )
 
 func TestShouldSinkCardMessages(t *testing.T) {
@@ -123,7 +123,7 @@ func TestConsumer_AutoSinkDelivery(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
 			store := newTestCardStore(t)
-			bus := pubsub.NewMemoryBus()
+			bus := pubsubtest.NewMemoryBus()
 			t.Cleanup(func() { _ = bus.Close() })
 			disc := &fakeDiscord{messages: tc.messages, messagesErr: tc.messagesErr}
 
@@ -179,7 +179,7 @@ func TestConsumer_AutoSinkThrottle(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store := newTestCardStore(t)
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = bus.Close() })
 
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
@@ -280,7 +280,7 @@ func TestConsumer_AutoSinkCASConflictSkipsDeleteAndSend(t *testing.T) {
 	}
 
 	store := newTestCardStore(t)
-	bus := pubsub.NewMemoryBus()
+	bus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = bus.Close() })
 	disc := &fakeDiscord{
 		messages: []*discordgo.Message{reg("m1", recent), reg("m2", recent), reg("m3", recent), reg("m4", recent)},

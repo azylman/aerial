@@ -234,128 +234,6 @@ func TestJetStreamBus_PublishWithHeader(t *testing.T) {
 	}
 }
 
-// plainBus hides JetStreamBus's HeaderPublisher implementation so Snooze takes
-// its plain Publish fallback.
-type plainBus struct {
-	Bus
-}
-
-func countInProgressTokens(tokens []string) int {
-	var count int
-	for _, tok := range tokens {
-		if tok == "+WPI" {
-			count++
-		}
-	}
-	return count
-}
-
-// snoozeContinuation returns the msg id (generated ids as "msg-N") and snooze sequence headers
-// of the one continuation mjs received, or empty strings when none was published.
-func snoozeContinuation(t *testing.T, mjs *mockJetStream) (msgID, seq string) {
-	t.Helper()
-	mjs.mu.Lock()
-	defer mjs.mu.Unlock()
-	switch len(mjs.publishedMsgs) {
-	case 0:
-		return "", ""
-	case 1:
-		h := mjs.publishedMsgs[0].Header
-		return memGeneratedMsgID.ReplaceAllString(h.Get(HeaderMsgID), "msg-N"), h.Get(HeaderSnoozeSeq)
-	}
-	assert.Fail(t, "published too many continuations", "published %d continuations, want at most 1", len(mjs.publishedMsgs))
-	return "", ""
-}
-
-func TestJSMessage_Snooze(t *testing.T) {
-	t.Parallel()
-
-	errContinuation := errors.New("continuation pub failed")
-	tests := []struct {
-		name              string
-		delay             time.Duration
-		hbInterval        time.Duration
-		header            nats.Header
-		publishErr        error
-		plainBus          bool
-		settleErr         error
-		countInProgress   bool
-		cancelCtx         bool
-		wantErr           error
-		wantSettled       bool
-		wantMinInProgress int
-		wantMaxInProgress int
-		wantMsgID         string
-		wantSeq           string
-	}{
-		{
-			name:      "message without msg id publishes a generated id then fails to ack",
-			settleErr: jetstream.ErrMsgNotBound, wantErr: jetstream.ErrMsgNotBound, wantSettled: true, wantMsgID: "msg-N:snooze:1", wantSeq: "1",
-		},
-		{name: "continuation publish failure is returned", publishErr: errContinuation, wantErr: errContinuation},
-		{
-			name:   "existing snooze suffix on a non-header publisher bus publishes without headers",
-			header: nats.Header{HeaderMsgID: []string{"task-1:snooze:2"}}, plainBus: true,
-			settleErr: jetstream.ErrMsgNotBound, wantErr: jetstream.ErrMsgNotBound, wantSettled: true, wantMsgID: "task-1:snooze:1",
-		},
-		{name: "delayed continuation publish failure does not settle", delay: 5 * time.Millisecond, publishErr: errContinuation, wantErr: errContinuation},
-		{
-			name:   "delay rotates an existing snooze sequence after waiting",
-			header: nats.Header{HeaderMsgID: []string{"msg-1"}, HeaderSnoozeSeq: []string{"4"}}, delay: 10 * time.Millisecond,
-			wantSettled: true, wantMsgID: "msg-1:snooze:5", wantSeq: "5",
-		},
-		{
-			name:  "message with delay exceeding heartbeat interval triggers in progress and settles",
-			delay: 15 * time.Millisecond, hbInterval: 3 * time.Millisecond, countInProgress: true,
-			wantSettled: true, wantMinInProgress: 1, wantMaxInProgress: 100, wantMsgID: "msg-N:snooze:1", wantSeq: "1",
-		},
-		{
-			name:  "message with delay below heartbeat interval settles without in progress",
-			delay: 5 * time.Millisecond, hbInterval: 50 * time.Millisecond, countInProgress: true,
-			wantSettled: true, wantMsgID: "msg-N:snooze:1", wantSeq: "1",
-		},
-		{name: "canceled context aborts snooze delay and leaves message unsettled", delay: time.Hour, cancelCtx: true, wantErr: context.Canceled},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			mjs := &mockJetStream{publishErr: tc.publishErr}
-			jsBus := newJetStreamBusWithContext(nil, mjs)
-			if tc.hbInterval > 0 {
-				jsBus.heartbeatInterval = tc.hbInterval
-			}
-			var bus Bus = jsBus
-			if tc.plainBus {
-				bus = plainBus{bus}
-			}
-
-			raw := &fakeMsg{subject: "aerial.jobs.snooze", data: []byte("s"), header: tc.header, settleErr: tc.settleErr}
-
-			var doneCh <-chan struct{}
-			if tc.cancelCtx {
-				c, cancel := context.WithCancel(context.Background())
-				cancel()
-				doneCh = c.Done()
-			}
-			msg := &jsMessage{raw: raw, bus: bus, done: doneCh}
-			err := msg.Snooze(tc.delay)
-			assert.ErrorIs(t, err, tc.wantErr, "Snooze(%v)", tc.delay)
-			msg.mu.Lock()
-			settled := msg.settled
-			msg.mu.Unlock()
-			assert.Equal(t, tc.wantSettled, settled, "settled")
-			if tc.countInProgress {
-				gotIP := countInProgressTokens(raw.recorded())
-				assert.GreaterOrEqual(t, gotIP, tc.wantMinInProgress, "inProgress tokens")
-				assert.LessOrEqual(t, gotIP, tc.wantMaxInProgress, "inProgress tokens")
-			}
-			gotMsgID, gotSeq := snoozeContinuation(t, mjs)
-			assert.Equal(t, []string{tc.wantMsgID, tc.wantSeq}, []string{gotMsgID, gotSeq}, "continuation msg id, seq")
-		})
-	}
-}
-
 func TestJSMessage_NumDelivered(t *testing.T) {
 	t.Parallel()
 
@@ -623,7 +501,6 @@ func TestEnsureCoreStreamsBus(t *testing.T) {
 	}{
 		{name: "nil bus", bus: nil, wantErr: "pubsub: bus is nil"},
 		{name: "bus error propagated", bus: newJetStreamBusWithContext(nil, &mockJetStream{streamInfoErr: errors.New("ensure failed")}), wantErr: "ensure stream AERIAL_EVENTS: ensure failed"},
-		{name: "memory bus ok", bus: NewMemoryBus()},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

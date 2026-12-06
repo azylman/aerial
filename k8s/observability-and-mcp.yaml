@@ -122,7 +122,6 @@ data:
     port: "8080"
     upstream_port: "4025"
   docket-mcp.yaml: |
-    port: "8080"
     vikunja_url: "http://docket-store.default.svc.cluster.local:3456"
     default_project_id: 1
     ollama:
@@ -150,7 +149,6 @@ data:
   kernel-mcp.yaml: |
     cdp_host: "browser.aerial"
     cdp_port: "9222"
-    port: "8080"
 kind: ConfigMap
 metadata:
   name: mcp-configs
@@ -185,6 +183,16 @@ data:
         Tag               node.journal
         Path              /var/log/journal
         DB                /var/log/flb_journal.db
+        Read_From_Tail    On
+        Strip_Underscores On
+        Mem_Buf_Limit     50MB
+        storage.type      filesystem
+
+    [INPUT]
+        Name              systemd
+        Tag               node.journal
+        Path              /run/log/journal
+        DB                /var/log/flb_journal_run.db
         Read_From_Tail    On
         Strip_Underscores On
         Mem_Buf_Limit     50MB
@@ -484,6 +492,9 @@ spec:
           volumeMounts:
             - mountPath: /var/log
               name: varlog
+            - mountPath: /run/log/journal
+              name: runlogjournal
+              readOnly: true
             - mountPath: /var/lib/docker/containers
               name: varlibdockercontainers
               readOnly: true
@@ -503,6 +514,10 @@ spec:
             path: /var/log
             type: ""
           name: varlog
+        - hostPath:
+            path: /run/log/journal
+            type: DirectoryOrCreate
+          name: runlogjournal
         - hostPath:
             path: /var/lib/docker/containers
             type: ""
@@ -830,6 +845,34 @@ spec:
             severity: warning
           annotations:
             summary: "{{ $labels.job }}: a turn hit the turn_timeout_minutes cap and was retried"
+    - name: restate_invocation_health
+      interval: 30s
+      rules:
+        - alert: RestateInvocationPaused
+          expr: aerial_restate_paused_invocations > 0
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Restate service {{ $labels.target_service }} has {{ $value }} paused invocation(s) requiring manual resume or kill"
+        - alert: RestateDeploymentDrainingStale
+          expr: |
+            count by (namespace, deployment) (
+              count by (namespace, deployment, replicaset) (
+                label_replace(
+                  label_replace(
+                    container_last_seen{pod=~".*-restate-.*", container!=""},
+                    "replicaset", "$1", "pod", "^(.+)-[^-]+$"
+                  ),
+                  "deployment", "$1", "pod", "^(.+)-[^-]+-[^-]+$"
+                )
+              )
+            ) > 1
+          for: 2h
+          labels:
+            severity: warning
+          annotations:
+            summary: "RestateDeployment {{ $labels.deployment }} has {{ $value }} active ReplicaSets for over 2h (stale draining pod)"
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -2296,17 +2339,12 @@ spec:
             - http
             - --port
             - "8080"
+            - --toolsets
+            - default,actions
             - --exclude-tools
-            - create_pull_request,merge_pull_request,push_files,create_or_update_file,delete_file
+            - create_pull_request,merge_pull_request,push_files,create_or_update_file,delete_file,cancel_workflow_run,delete_workflow_run_logs,rerun_workflow_run,rerun_failed_jobs
           command:
             - /server/github-mcp-server
-          env:
-            - name: GITHUB_PERSONAL_ACCESS_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  key: GITHUB_PAT
-                  name: eri-secret
-                  optional: true
           image: ghcr.io/github/github-mcp-server@sha256:ffced0d76e77428532a2ced185516992d77fd146d69eec2f244e6237d1a97796
           imagePullPolicy: IfNotPresent
           name: github-mcp
@@ -2372,8 +2410,6 @@ spec:
     spec:
       containers:
         - env:
-            - name: PORT
-              value: "8080"
             - name: INFISICAL_UNIVERSAL_AUTH_CLIENT_ID
               valueFrom:
                 secretKeyRef:

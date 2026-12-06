@@ -1,9 +1,6 @@
 {
   "name": "06-merge-watcher-multi-kustomization",
   "description": "A merged PR whose image promotion requests two Kustomizations publishes deploy_started, reconciles both, publishes rollout_updated for the first completion and deploy_success exactly once, when the last Kustomization completes.",
-  "github_routes": {
-    "GET /repos/azylman/aerial/git/commits/m106": "{\"sha\":\"m106\",\"committer\":{\"date\":\"2026-11-20T09:59:00Z\"}}"
-  },
   "synapse": [
     {
       "kind": "register",

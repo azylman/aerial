@@ -343,7 +343,8 @@ func TestValidateChunkPRAttachment(t *testing.T) {
 	}{
 		{name: "valid attachment", prBody: valid, status: 200, branch: ref, headSHA: "deadbee"},
 		{name: "empty event sha accepted", prBody: valid, status: 200, branch: ref, headSHA: ""},
-		{name: "forked head skipped", prBody: prBody("plain notes", "owner", "MEMBER", "deadbee", ref, true, "owner/repo", "owner/repo"), status: 200, branch: ref, headSHA: "deadbee", wantErr: true, wantSkipped: true},
+		{name: "same-repo pr on forked repo accepted", prBody: prBody("plain notes", "owner", "MEMBER", "deadbee", ref, true, "owner/repo", "owner/repo"), status: 200, branch: ref, headSHA: "deadbee"},
+		{name: "cross-repo fork head skipped", prBody: prBody("plain notes", "owner", "MEMBER", "deadbee", ref, true, "fork/repo", "owner/repo"), status: 200, branch: ref, headSHA: "deadbee", wantErr: true, wantSkipped: true},
 		{name: "head repo mismatch skipped", prBody: prBody("plain notes", "owner", "MEMBER", "deadbee", ref, false, "fork/repo", "owner/repo"), status: 200, branch: ref, headSHA: "deadbee", wantErr: true, wantSkipped: true},
 		{name: "untrusted author skipped", prBody: prBody("plain notes", "stranger", "NONE", "deadbee", ref, false, "owner/repo", "owner/repo"), status: 200, branch: ref, headSHA: "deadbee", wantErr: true, wantSkipped: true},
 		{name: "branch mismatch skipped", prBody: valid, status: 200, branch: "other", headSHA: "deadbee", wantErr: true, wantSkipped: true},
@@ -446,20 +447,21 @@ func TestFormatVanadisBuildContext(t *testing.T) {
 }
 
 type autoMergeTestCase struct {
-	name        string
-	initialBody string
-	nodeID      string
-	login       string
-	association string
-	fork        bool
-	fetchStatus int
-	patchStatus int
-	noToken     bool
-	build       model.VanadisBuild
-	chunks      []model.VanadisChunk
-	chunk       model.VanadisChunk
-	wantPatched bool
-	wantErr     bool
+	name         string
+	initialBody  string
+	nodeID       string
+	login        string
+	association  string
+	fork         bool
+	headFullName string
+	fetchStatus  int
+	patchStatus  int
+	noToken      bool
+	build        model.VanadisBuild
+	chunks       []model.VanadisChunk
+	chunk        model.VanadisChunk
+	wantPatched  bool
+	wantErr      bool
 }
 
 func handleAutoMergeRequest(t *testing.T, w http.ResponseWriter, r *http.Request, tc autoMergeTestCase, patched *bool) {
@@ -472,6 +474,10 @@ func handleAutoMergeRequest(t *testing.T, w http.ResponseWriter, r *http.Request
 	if tc.association != "" {
 		association = tc.association
 	}
+	headFullName := "owner/repo"
+	if tc.headFullName != "" {
+		headFullName = tc.headFullName
+	}
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/owner/repo/pulls/10":
 		if tc.fetchStatus != 0 {
@@ -479,7 +485,7 @@ func handleAutoMergeRequest(t *testing.T, w http.ResponseWriter, r *http.Request
 			return
 		}
 		w.WriteHeader(http.StatusOK)
-		n, err := fmt.Fprintf(w, `{"state":"open","merged":false,"body":%q,"node_id":%q,"user":{"login":%q},"author_association":%q,"head":{"sha":"abc","ref":"feat/branch","repo":{"fork":%v,"full_name":"owner/repo"}},"base":{"repo":{"full_name":"owner/repo"}}}`, tc.initialBody, tc.nodeID, login, association, tc.fork)
+		n, err := fmt.Fprintf(w, `{"state":"open","merged":false,"body":%q,"node_id":%q,"user":{"login":%q},"author_association":%q,"head":{"sha":"abc","ref":"feat/branch","repo":{"fork":%v,"full_name":%q}},"base":{"repo":{"full_name":"owner/repo"}}}`, tc.initialBody, tc.nodeID, login, association, tc.fork, headFullName)
 		assert.NoError(t, err)
 		assert.Positive(t, n)
 	case r.Method == http.MethodPatch && r.URL.Path == "/repos/owner/repo/pulls/10":
@@ -605,17 +611,32 @@ func TestEnsurePRBuildContext(t *testing.T) {
 			wantPatched: false,
 		},
 		{
-			name:        "fork pr skips context patch",
-			initialBody: "Initial PR description",
-			nodeID:      "PR_kwDO12345",
-			fork:        true,
-			build:       model.VanadisBuild{ID: "b-1", Title: "Multi Build"},
+			name:         "cross-repo fork pr skips context patch",
+			initialBody:  "Initial PR description",
+			nodeID:       "PR_kwDO12345",
+			fork:         true,
+			headFullName: "fork/repo",
+			build:        model.VanadisBuild{ID: "b-1", Title: "Multi Build"},
 			chunks: []model.VanadisChunk{
 				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
 				{ID: "c-2", ChunkIndex: 1, Repo: "owner/repo"},
 			},
 			chunk:       model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
 			wantPatched: false,
+		},
+		{
+			name:         "same-repo pr on forked repo enriches context",
+			initialBody:  "Initial PR description",
+			nodeID:       "PR_kwDO12345",
+			fork:         true,
+			headFullName: "owner/repo",
+			build:        model.VanadisBuild{ID: "b-1", Title: "Multi Build"},
+			chunks: []model.VanadisChunk{
+				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
+				{ID: "c-2", ChunkIndex: 1, Repo: "owner/repo"},
+			},
+			chunk:       model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
+			wantPatched: true,
 		},
 		{
 			name:        "no token on local url skips auth header and patches",
@@ -657,19 +678,36 @@ func TestEnsurePRBuildContext_SynapseBot(t *testing.T) {
 			wantPatched: true,
 		},
 		{
-			name:        "fork pr skips context patch",
-			initialBody: "Renovate fork PR description",
-			nodeID:      "PR_kwDO12345",
-			login:       "aerial-synapse[bot]",
-			association: "NONE",
-			fork:        true,
-			build:       model.VanadisBuild{ID: "b-1", Title: "Multi Build"},
+			name:         "cross-repo fork pr skips context patch",
+			initialBody:  "Renovate fork PR description",
+			nodeID:       "PR_kwDO12345",
+			login:        "aerial-synapse[bot]",
+			association:  "NONE",
+			fork:         true,
+			headFullName: "fork/repo",
+			build:        model.VanadisBuild{ID: "b-1", Title: "Multi Build"},
 			chunks: []model.VanadisChunk{
 				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
 				{ID: "c-2", ChunkIndex: 1, Repo: "owner/repo"},
 			},
 			chunk:       model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
 			wantPatched: false,
+		},
+		{
+			name:         "same-repo pr on forked repo enriches context",
+			initialBody:  "Renovate same-repo PR on forked repo",
+			nodeID:       "PR_kwDO12345",
+			login:        "aerial-synapse[bot]",
+			association:  "NONE",
+			fork:         true,
+			headFullName: "owner/repo",
+			build:        model.VanadisBuild{ID: "b-1", Title: "Multi Build"},
+			chunks: []model.VanadisChunk{
+				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
+				{ID: "c-2", ChunkIndex: 1, Repo: "owner/repo"},
+			},
+			chunk:       model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
+			wantPatched: true,
 		},
 	}
 	for _, tc := range tests {

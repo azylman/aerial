@@ -53,7 +53,7 @@ func TestWireKeyOrder(t *testing.T) {
 		{name: "zero repo event has no agent key", v: RepoEvent{}, want: "repo,main_sha,generation,pr_number,head_sha"},
 		{name: "full repo event", v: RepoEvent{Kustomization: "k", CheckName: "c", RunID: 1, Attempt: 1, AutoUpdate: policy, Ref: "r", TargetID: "t", Branch: "b", Images: []string{"i"}, Jobs: []string{"j"}, KustomizationRequests: kreq, Facts: fact, DeployFailedFacts: fact}, want: "repo,main_sha,generation,pr_number,head_sha,kustomization,check_name,run_id,attempt,auto_update,ref,target_id,branch,images,jobs,kustomization_requests,facts,deploy_failed_facts"},
 		{name: "sha event", v: SHAEvent{}, want: "repo,sha,handler,event"},
-		{name: "full eri effect", v: EriEffect{Kind: EffectEriPrompt, ChannelID: "c", Content: "x", Effort: "low", SkipIfActive: true}, want: "kind,channel_id,content,effort,skip_if_active"},
+		{name: "full eri effect", v: EriEffect{Kind: EffectEriDirectMessage, ChannelID: "c", Content: "x"}, want: "kind,channel_id,content"},
 		{name: "zero eri effect", v: EriEffect{}, want: "kind,content"},
 		{name: "full auto update policy", v: *policy, want: "authors,default_owner,collaborators"},
 		{name: "collaborator alert", v: CollaboratorAlert{}, want: "author,channel_id,mention"},

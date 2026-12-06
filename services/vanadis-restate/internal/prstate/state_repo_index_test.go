@@ -2,6 +2,7 @@ package prstate
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -105,7 +106,7 @@ func TestRepoState_ApplyPRIndex(t *testing.T) {
 			require.Equal(t, tc.wantChanged, changed, "changed")
 			require.Equal(t, tc.wantReplay, replay, "replay")
 			require.Equal(t, tc.wantOpen, st.OpenPRNumbers(), "open")
-			require.Equal(t, tc.wantDeploying, st.DeployingPRNumbers(), "deploying")
+			require.Equal(t, tc.wantDeploying, deployingPRs(st), "deploying")
 			entry, ok := st.ResolveSHA(tc.probeSHA)
 			require.Equal(t, ok, entry.PRNumber != 0, "ResolveSHA(%q) ok = %v, entry = %+v", tc.probeSHA, ok, entry)
 			require.Equal(t, tc.wantPR, entry.PRNumber, "ResolveSHA(%q) PR", tc.probeSHA)
@@ -205,10 +206,9 @@ func TestRepoState_PRStatus(t *testing.T) {
 func TestRepoState_RoutingSetsNilSafe(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name          string
-		nilState      bool
-		wantOpen      []int
-		wantDeploying []int
+		name     string
+		nilState bool
+		wantOpen []int
 	}{
 		{name: "nil state reports empty sets", nilState: true},
 		{name: "fresh state reports empty sets"},
@@ -221,7 +221,6 @@ func TestRepoState_RoutingSetsNilSafe(t *testing.T) {
 				st = nil
 			}
 			require.Equal(t, tc.wantOpen, st.OpenPRNumbers(), "open")
-			require.Equal(t, tc.wantDeploying, st.DeployingPRNumbers(), "deploying")
 			changed, replay := st.ApplyPRIndex(idxActive(101, "h1", "", 0))
 			require.Equal(t, !tc.nilState, changed, "ApplyPRIndex changed")
 			require.Empty(t, replay, "ApplyPRIndex replay")
@@ -682,4 +681,16 @@ func TestRepoState_EvictClosedPRsProtectsUndeployedMerged(t *testing.T) {
 	require.True(t, ok, "PRStatus(1) ok")
 	require.True(t, got.Merged, "PRStatus(1) want merged PR preserved: %+v", got)
 	require.False(t, got.Deployed, "PRStatus(1) want undeployed PR preserved: %+v", got)
+}
+
+// deployingPRs lists the PRs whose routing status is deploying, ascending.
+func deployingPRs(st *RepoState) []int {
+	var out []int
+	for pr, status := range st.PRs {
+		if status != nil && status.Deploying {
+			out = append(out, pr)
+		}
+	}
+	slices.Sort(out)
+	return out
 }

@@ -6,8 +6,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -346,6 +349,7 @@ func TestClassifyExtractError(t *testing.T) {
 		wantCode     restate.Code
 	}{
 		{name: "NilStaysNil", wantNil: true},
+		{name: "RateLimit429IsTerminal", err: fmt.Errorf("quota: %w", eriwire.ErrRateLimited), wantTerminal: true, wantCode: http.StatusTooManyRequests},
 		{name: "TerminalPassesThrough", err: restate.ToTerminalError(errors.New("bad"), restate.WithErrorCode(412)), wantTerminal: true, wantCode: 412},
 		{name: "MissingFactIs404", err: fmt.Errorf("reinforce: %w", store.ErrFactNotFound), wantTerminal: true, wantCode: 404},
 		{name: "UniqueViolationIs400", err: &pgconn.PgError{Code: "23505"}, wantTerminal: true, wantCode: 400},
@@ -388,6 +392,7 @@ func TestWorkerCallExtractStep(t *testing.T) {
 		{name: "TransportErrorRetries", llmErr: errors.New("connection reset"), turns: 2, wantErr: true},
 		{name: "TimeoutOnMultiTurnBatchAsksToHalve", llmErr: context.DeadlineExceeded, turns: 2, want: extractAnswer{TimedOut: true}},
 		{name: "TimeoutOnSingleTurnRetries", llmErr: context.DeadlineExceeded, turns: 1, wantErr: true},
+		{name: "RateLimit429Defers", llmErr: eriwire.ErrRateLimited, turns: 1, want: extractAnswer{RateLimited: true}},
 		{name: "InvalidAnswerIsRejected", resp: "nope", turns: 1, want: extractAnswer{Rejected: "no json object found in raw output"}},
 		{name: "ValidAnswerParses", resp: `{"facts":[{"fact_text":"User likes tea"}]}`, turns: 1, want: extractAnswer{Payload: ExtractedFactsPayload{Facts: []ExtractedFactItem{{FactText: "User likes tea"}}}}},
 	}
@@ -404,4 +409,172 @@ func TestWorkerCallExtractStep(t *testing.T) {
 			require.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestCovenThread_Extract_RateLimitDefers(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	seedTurns(t, db, adminTurn("th-rl", 1, "hi", "hello"))
+	var llmKeys []string
+	var failRL atomic.Bool
+	failRL.Store(true)
+	worker := NewWorker(WorkerConfig{
+		Store:          store.NewSQLStore(db),
+		Ollama:         &MockOllamaClient{embedding: testEmbeddingAt(5, 1)},
+		RateLimitDelay: 5 * time.Minute,
+		LLMClient: func(ctx context.Context, prompt string) (string, error) {
+			llmKeys = append(llmKeys, eriwire.LLMKeyFrom(ctx))
+			if failRL.Load() {
+				return "", fmt.Errorf("quota: %w", eriwire.ErrRateLimited)
+			}
+			return `{"facts":[]}`, nil
+		},
+	})
+	h1 := restatetest.NewObjectHarness(t, "aerial/th-rl", restatetest.WithKeepTerminalOnly())
+	require.NoError(t, NewCovenThread(worker).Extract(h1.ObjCtx, ExtractJobRequest{}))
+	require.Equal(t, []string{"coven:extract:aerial:th-rl:0"}, llmKeys)
+	pendingState := extractAttemptState{Watermark: 0, Attempt: 0, RateLimitAttempt: 1, RateLimitPending: true}
+	gotStateVal, ok := h1.State(extractAttemptStateKey)
+	require.True(t, ok)
+	require.Equal(t, pendingState, gotStateVal)
+	sends1 := h1.Sends()
+	require.Len(t, sends1, 1)
+	require.Equal(t, "CovenThread", sends1[0].Service)
+	require.Equal(t, "Extract", sends1[0].Method)
+	require.True(t, sends1[0].Delayed)
+	require.Equal(t, int64(0), readExtractWatermark(t, db, "aerial", "th-rl"))
+
+	// A second non-retry Extract while RateLimitPending is true must not call the LLM or stack another delayed send.
+	h2 := restatetest.NewObjectHarness(t, "aerial/th-rl",
+		restatetest.WithKeepTerminalOnly(),
+		restatetest.WithInitialState(extractAttemptStateKey, pendingState),
+	)
+	require.NoError(t, NewCovenThread(worker).Extract(h2.ObjCtx, ExtractJobRequest{}))
+	require.Len(t, llmKeys, 1)
+	require.Empty(t, h2.Sends())
+
+	// The delayed retry clears RateLimitPending, advances to :a1, and finishes once quota recovers.
+	failRL.Store(false)
+	h3 := restatetest.NewObjectHarness(t, "aerial/th-rl",
+		restatetest.WithKeepTerminalOnly(),
+		restatetest.WithInitialState(extractAttemptStateKey, pendingState),
+	)
+	require.NoError(t, NewCovenThread(worker).Extract(h3.ObjCtx, ExtractJobRequest{IsRateLimitRetry: true}))
+	require.Equal(t, []string{"coven:extract:aerial:th-rl:0", "coven:extract:aerial:th-rl:0:a1"}, llmKeys)
+	require.Equal(t, int64(1), readExtractWatermark(t, db, "aerial", "th-rl"))
+}
+
+func TestCovenDreamer_Dream_RateLimitAdvancesKeys(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	sqlStore := store.NewSQLStore(db)
+	emb := testEmbeddingAt(1, 1)
+	_, err := sqlStore.InsertFact(t.Context(), "User drinks green tea daily", emb, "aerial")
+	require.NoError(t, err)
+	_, err = sqlStore.InsertFact(t.Context(), "User prefers green tea every morning", emb, "aerial")
+	require.NoError(t, err)
+	_, err = sqlStore.InsertProceduralCandidate(t.Context(), store.ProceduralCandidate{
+		ThreadID:  "th-d1",
+		Domain:    "discord",
+		Trigger:   "when summarizing weekly notes",
+		Steps:     []string{"collect notes", "group by topic", "summarize concisely"},
+		Embedding: emb,
+		Status:    "pending",
+		Agent:     "aerial",
+	})
+	require.NoError(t, err)
+	_, err = sqlStore.InsertProceduralCandidate(t.Context(), store.ProceduralCandidate{
+		ThreadID:  "th-d2",
+		Domain:    "discord",
+		Trigger:   "when writing weekly note summaries",
+		Steps:     []string{"gather notes", "group themes", "write concise summary"},
+		Embedding: emb,
+		Status:    "pending",
+		Agent:     "aerial",
+	})
+	require.NoError(t, err)
+
+	var llmKeys []string
+	var failRL atomic.Bool
+	failRL.Store(true)
+	worker := NewWorker(WorkerConfig{
+		Store:           sqlStore,
+		Ollama:          &MockOllamaClient{embedding: emb},
+		Publisher:       &mockSkillPublisher{prNum: 101},
+		CustomSkillsDir: t.TempDir(),
+		LLMClient: func(ctx context.Context, _ string) (string, error) {
+			key := eriwire.LLMKeyFrom(ctx)
+			llmKeys = append(llmKeys, key)
+			if failRL.Load() {
+				return "", fmt.Errorf("quota: %w", eriwire.ErrRateLimited)
+			}
+			if strings.HasPrefix(key, "coven:skill:") {
+				return `{"action":"NOOP"}`, nil
+			}
+			return `{"facts":[]}`, nil
+		},
+	})
+	dreamer := NewCovenDreamer(worker)
+
+	// Cycle 1: 429 on both phases advances per-phase rate-limit ordinals without failing Dream.
+	h1 := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+	require.NoError(t, dreamer.Dream(h1.ObjCtx, DreamRequest{}))
+	require.Len(t, llmKeys, 2)
+	require.True(t, strings.HasPrefix(llmKeys[0], "coven:consolidate:all:"))
+	require.False(t, strings.HasSuffix(llmKeys[0], ":a2"))
+	require.True(t, strings.HasPrefix(llmKeys[1], "coven:skill:all:"))
+	require.False(t, strings.HasSuffix(llmKeys[1], ":a2"))
+
+	wantState := dreamAttemptState{FactsRLAttempt: 1, SkillsRLAttempt: 1}
+	gotStateVal, ok := h1.State(dreamAttemptStateKey)
+	require.True(t, ok)
+	require.Equal(t, wantState, gotStateVal)
+
+	// Cycle 2 (20h later): both phases use :a2 keys so Restate's 24h cache never replays the 429.
+	failRL.Store(false)
+	h2 := restatetest.NewObjectHarness(t, "aerial",
+		restatetest.WithKeepTerminalOnly(),
+		restatetest.WithInitialState(dreamAttemptStateKey, wantState),
+	)
+	require.NoError(t, dreamer.Dream(h2.ObjCtx, DreamRequest{}))
+	require.Len(t, llmKeys, 4)
+	require.Equal(t, llmKeys[0]+":a2", llmKeys[2])
+	require.Equal(t, llmKeys[1]+":a2", llmKeys[3])
+}
+
+func TestConsolidateProceduralSkills_PublishesPriorBatchesOnRateLimit(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	sqlStore := store.NewSQLStore(db)
+	emb1 := testEmbeddingAt(1, 1)
+	emb2 := testEmbeddingAt(5, 1)
+	for _, cand := range []store.ProceduralCandidate{
+		{ThreadID: "th-s1", Domain: "discord", Trigger: "summarize weekly notes", Steps: []string{"collect", "group", "summarize"}, Embedding: emb1, Status: "pending", Agent: "aerial"},
+		{ThreadID: "th-s2", Domain: "discord", Trigger: "summarize weekly notes cleanly", Steps: []string{"gather", "cluster", "summarize"}, Embedding: emb1, Status: "pending", Agent: "aerial"},
+		{ThreadID: "th-s3", Domain: "discord", Trigger: "triage cluster alerts", Steps: []string{"inspect", "check", "report"}, Embedding: emb2, Status: "pending", Agent: "aerial"},
+		{ThreadID: "th-s4", Domain: "discord", Trigger: "triage cluster alerts fast", Steps: []string{"read", "verify", "report"}, Embedding: emb2, Status: "pending", Agent: "aerial"},
+	} {
+		_, err := sqlStore.InsertProceduralCandidate(t.Context(), cand)
+		require.NoError(t, err)
+	}
+
+	var calls int
+	pub := &mockSkillPublisher{prNum: 101}
+	llm := func(_ context.Context, _ string) (string, error) {
+		calls++
+		if calls == 1 {
+			return `{"action":"CREATE","domain":"discord","name":"alpha-notes","commit_summary":"create alpha-notes","markdown":"---\nname: alpha-notes\ndescription: Summarize weekly notes concisely.\n---\n\n# Alpha Notes\n\n## Steps\n- Collect notes\n- Group by topic\n- Summarize concisely\n"}`, nil
+		}
+		return "", fmt.Errorf("quota: %w", eriwire.ErrRateLimited)
+	}
+
+	prNum, err := ConsolidateProceduralSkills(t.Context(), sqlStore, &MockOllamaClient{embedding: emb1}, llm, pub, t.TempDir())
+	require.ErrorIs(t, err, eriwire.ErrRateLimited)
+	require.Equal(t, 101, prNum)
+	require.Len(t, pub.changes, 1)
+	require.Equal(t, "alpha-notes", pub.changes[0].SkillName)
+
+	remaining, err := sqlStore.GetPendingProceduralCandidates(t.Context())
+	require.NoError(t, err)
+	require.Len(t, remaining, 2)
 }

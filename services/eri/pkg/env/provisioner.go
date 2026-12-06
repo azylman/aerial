@@ -40,6 +40,7 @@ type Provisioner struct {
 	codexAuthSourcePath  string
 	museAuthSourcePath   string
 	mcpProxy             *MCPProxyRoutes
+	approvalsURL         string
 
 	mu sync.Mutex
 }
@@ -164,6 +165,15 @@ func ValidateCredentialSources(sources config.CredentialSources) error {
 func (p *Provisioner) WithMCPProxy(routes *MCPProxyRoutes) *Provisioner {
 	if p != nil {
 		p.mcpProxy = routes
+	}
+	return p
+}
+
+// WithApprovalsURL configures the eri base URL used to inject the built-in approvals MCP server
+// into Discord target MCP configs.
+func (p *Provisioner) WithApprovalsURL(eriURL string) *Provisioner {
+	if p != nil {
+		p.approvalsURL = strings.TrimRight(strings.TrimSpace(eriURL), "/")
 	}
 	return p
 }
@@ -567,7 +577,7 @@ func (p *Provisioner) Sync(ctx context.Context, cfg *config.Config) error {
 		return oops.In(errDomain).Wrapf(err, "failed to provision muse auth state")
 	}
 
-	if err := p.SyncRules(cur.SystemPrompt); err != nil {
+	if err := p.SyncRules(); err != nil {
 		return oops.In(errDomain).Wrapf(err, "failed to sync rules")
 	}
 

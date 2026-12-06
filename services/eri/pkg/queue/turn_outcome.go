@@ -131,13 +131,23 @@ func (te *turnExecution) resolveTurnOutcome(runCtx context.Context, turnRes *run
 	return outcome, stderr
 }
 
-func (te *turnExecution) deliverSuccessAndFinalize(resp *runner.AgyResponse, accumulatedUsage runner.TokenUsage, currentModel string, attempt, maxAttempts int) (bool, string) {
-	baseDir := "/root/.gemini/antigravity-cli/brain"
-	if te.currentSessionID != "" {
-		baseDir = filepath.Join(baseDir, te.currentSessionID)
+// brainSessionDir returns the agy brain directory for sessionID under dataDir
+// (<data_dir>/brain/<session>), against which relative markdown image refs in
+// the final response resolve. It returns "" when dataDir is not absolute, which
+// makes delivery reject relative refs rather than guess a directory.
+func brainSessionDir(dataDir, sessionID string) string {
+	if !filepath.IsAbs(dataDir) {
+		return ""
 	}
-	cleanText, attachments := delivery.ExtractAndSanitizeMedia(resp.Response, baseDir)
-	attachments = delivery.AutoAttachNewMedia(baseDir, te.execStart, attachments)
+	return filepath.Join(dataDir, "brain", sessionID)
+}
+
+func (te *turnExecution) deliverSuccessAndFinalize(resp *runner.AgyResponse, accumulatedUsage runner.TokenUsage, currentModel string, attempt, maxAttempts int) (bool, string) {
+	var dataDir string
+	if te.pool != nil {
+		dataDir = te.pool.appCfg.DataDir()
+	}
+	cleanText, attachments := delivery.ExtractAndSanitizeMedia(resp.Response, brainSessionDir(dataDir, te.currentSessionID))
 
 	resp.Usage.InputTokens += accumulatedUsage.InputTokens
 	resp.Usage.OutputTokens += accumulatedUsage.OutputTokens
@@ -174,7 +184,6 @@ func (te *turnExecution) deliverSuccessAndFinalize(resp *runner.AgyResponse, acc
 		te.logf("[WorkerPool] Dispatch %s (session: %s) completed successfully on attempt %d/%d", te.dispatch.ID, te.threadID, attempt, maxAttempts)
 	} else {
 		te.logf("[WorkerPool] %d message(s) in thread %s completed successfully on attempt %d/%d", len(te.burst), te.threadID, attempt, maxAttempts)
-		te.publishTurnCompleted(outcomeSuccess)
 	}
 	return true, ""
 }
@@ -390,7 +399,7 @@ func quotaRetryPrompt(burst []db.Message, turnPrompt string) string {
 
 func (te *turnExecution) handleQuotaPause(errDetail, stderr, currentModel, burstEffort string, attempt, maxAttempts int) bool {
 	resetDur, _ := runner.ExtractQuotaResetDuration(errDetail, stderr)
-	if runner.IsCapacityBlip(errDetail, stderr) || resetDur <= 5*time.Second {
+	if runner.IsShortCapacityBlip(errDetail, stderr) {
 		return te.handleCapacityBlip(errDetail, resetDur, currentModel)
 	}
 	te.isQuotaPaused = true

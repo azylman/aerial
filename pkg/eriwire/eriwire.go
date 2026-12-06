@@ -93,6 +93,9 @@ func NewInternalLLMClient(endpointURL string, httpClient *http.Client, effort ..
 	}
 }
 
+// ErrRateLimited reports that the internal LLM proxy returned HTTP 429.
+var ErrRateLimited = errors.New("internal llm rate limited")
+
 // Complete sends prompt to the LLM endpoint and returns the completion response.
 func (c *InternalLLMClient) Complete(ctx context.Context, prompt string) (string, error) {
 	if c == nil || c.httpClient == nil {
@@ -128,6 +131,9 @@ func (c *InternalLLMClient) Complete(ctx context.Context, prompt string) (string
 	respBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return "", oops.In(errDomain).Wrapf(err, "read internal llm response")
+	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return "", oops.In(errDomain).Wrapf(ErrRateLimited, "internal llm returned status %d: %s", resp.StatusCode, string(respBytes))
 	}
 	if resp.StatusCode != http.StatusOK {
 		return "", oops.In(errDomain).Errorf("internal llm returned status %d: %s", resp.StatusCode, string(respBytes))

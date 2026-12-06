@@ -37,7 +37,6 @@ const mergeabilityRefetches = 3
 
 // GitHubPRRepo is the repository metadata on a pull request head or base ref.
 type GitHubPRRepo struct {
-	Fork     bool   `json:"fork"`
 	FullName string `json:"full_name"`
 }
 
@@ -504,11 +503,4 @@ func IsMergeabilityUnknown(pr GitHubPR) bool {
 	}
 	state := strings.TrimSpace(pr.MergeableState)
 	return state == "" || strings.EqualFold(state, "unknown")
-}
-
-// IsMergeConflict reports whether the PR's mergeability is an actionable
-// auto-merge block (conflict or behind base), matching synapse
-// isPRMergeConflict.
-func IsMergeConflict(pr GitHubPR) bool {
-	return prwire.IsActionableAutoMergeBlock(prwire.AutoMergeBlockReason(pr.MergeableState, pr.Mergeable))
 }

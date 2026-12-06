@@ -233,3 +233,29 @@ func TestRateLimitDelay(t *testing.T) {
 		})
 	}
 }
+
+func TestIsSameRepoPR(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		headFullName string
+		baseFullName string
+		fullRepo     string
+		want         bool
+	}{
+		{name: "exact match", headFullName: "owner/repo", baseFullName: "owner/repo", fullRepo: "owner/repo", want: true},
+		{name: "case-insensitive and trimmed match", headFullName: "  Owner/Repo ", baseFullName: " OWNER/repo\t", fullRepo: " owner/Repo ", want: true},
+		{name: "empty fullRepo rejected", headFullName: "owner/repo", baseFullName: "owner/repo", fullRepo: "", want: false},
+		{name: "whitespace fullRepo rejected even when head and base empty", headFullName: "", baseFullName: "", fullRepo: "   ", want: false},
+		{name: "cross-repo fork head rejected", headFullName: "contributor/repo", baseFullName: "owner/repo", fullRepo: "owner/repo", want: false},
+		{name: "base mismatch rejected", headFullName: "owner/repo", baseFullName: "other/repo", fullRepo: "owner/repo", want: false},
+		{name: "empty head rejected", headFullName: "", baseFullName: "owner/repo", fullRepo: "owner/repo", want: false},
+		{name: "empty base rejected", headFullName: "owner/repo", baseFullName: "", fullRepo: "owner/repo", want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, IsSameRepoPR(tc.headFullName, tc.baseFullName, tc.fullRepo), "IsSameRepoPR")
+		})
+	}
+}

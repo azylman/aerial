@@ -114,7 +114,7 @@ func NewServer(handler *tools.ToolHandler, dispatcher ...dispatch.PromptDispatch
 	if len(dispatcher) > 0 && dispatcher[0] != nil {
 		disp = dispatcher[0]
 	} else if handler.Cfg != nil && strings.TrimSpace(handler.Cfg.EriURL) != "" {
-		disp = dispatch.NewHTTPPromptDispatcher(handler.Cfg.EriURL, handler.Cfg.RestateURL, handler.Cfg.AgentName)
+		disp = dispatch.NewHTTPPromptDispatcher(handler.Cfg.EriURL, handler.Cfg.RestateIngressURL, handler.Cfg.AgentName)
 	}
 
 	opts := &mcp.StreamableHTTPOptions{
@@ -721,7 +721,59 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 			metrics.SchedulesActive.WithLabelValues(model.ScheduleTypeEventWatch).Set(float64(len(triggers)))
 		}
 	}
+	if s.handler != nil && s.handler.Cfg != nil && strings.TrimSpace(s.handler.Cfg.RestateAdminURL) != "" {
+		s.refreshRestatePausedMetrics(r.Context())
+	}
 	promhttp.Handler().ServeHTTP(w, r)
+}
+
+func (s *Server) refreshRestatePausedMetrics(ctx context.Context) {
+	adminURL := strings.TrimRight(strings.TrimSpace(s.handler.Cfg.RestateAdminURL), "/")
+	queryCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	body := strings.NewReader(`{"query":"SELECT target_service_name, COUNT(*) AS paused FROM sys_invocation WHERE status = 'paused' GROUP BY target_service_name"}`)
+	req, err := http.NewRequestWithContext(queryCtx, http.MethodPost, adminURL+"/query", body)
+	if err != nil {
+		log.Printf("[Haro] warning: failed to build restate paused query request: %v", err)
+		return
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := s.adminClient.Do(req)
+	if err != nil {
+		log.Printf("[Haro] warning: failed to query restate admin paused invocations: %v", err)
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		log.Printf("[Haro] warning: restate admin /query returned HTTP %d; skipping paused metrics refresh", resp.StatusCode)
+		return
+	}
+
+	var parsed struct {
+		Rows []struct {
+			TargetServiceName string `json:"target_service_name"`
+			Paused            int64  `json:"paused"`
+		} `json:"rows"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		log.Printf("[Haro] warning: failed to decode restate admin /query response: %v", err)
+		return
+	}
+
+	metrics.RestatePausedInvocations.Reset()
+	var total int64
+	for _, row := range parsed.Rows {
+		if row.Paused <= 0 {
+			continue
+		}
+		total += row.Paused
+		metrics.RestatePausedInvocations.WithLabelValues(row.TargetServiceName).Set(float64(row.Paused))
+	}
+	metrics.RestatePausedInvocationsTotal.Set(float64(total))
 }
 
 // HandleOneShotJob ingests a durable HaroOneShotJobArgs and inserts it idempotently into the database.

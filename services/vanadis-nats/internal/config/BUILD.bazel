@@ -8,7 +8,6 @@ go_library(
     visibility = ["//services/vanadis-nats:__subpackages__"],
     deps = [
         "//pkg/strutil",
-        "@in_gopkg_yaml_v3//:go_default_library",
     ],
 )
 

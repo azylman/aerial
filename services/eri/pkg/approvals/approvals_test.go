@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pgtest"
+	"github.com/azylman/aerial/pkg/progresscard"
 )
 
 func TestMain(m *testing.M) {
@@ -101,6 +102,10 @@ func TestStageRequest_Validate_Fields(t *testing.T) {
 		{name: "summary too long", req: stageReqWith("", "-", "-", strings.Repeat("a", MaxSummaryLen+1), -999, nil), wantErr: "summary must be at most"},
 		{name: "negative ttl", req: stageReqWith("", "-", "-", "-", -1, nil), wantErr: "ttl_seconds must be between"},
 		{name: "ttl exceeds max", req: stageReqWith("", "-", "-", "-", MaxTTLSeconds+1, nil), wantErr: "ttl_seconds must be between"},
+		{name: "valid output_mode none", req: func() StageRequest { r := validStageRequest(); r.OutputMode = OutputModeNone; return r }()},
+		{name: "valid output_mode raw", req: func() StageRequest { r := validStageRequest(); r.OutputMode = OutputModeRaw; return r }()},
+		{name: "valid output_mode summarize", req: func() StageRequest { r := validStageRequest(); r.OutputMode = OutputModeSummarize; return r }()},
+		{name: "invalid output_mode", req: func() StageRequest { r := validStageRequest(); r.OutputMode = "verbose"; return r }(), wantErr: "invalid output_mode"},
 	}
 
 	for _, tc := range tests {
@@ -239,6 +244,11 @@ func TestStatusAndStyleHelpers(t *testing.T) {
 
 	assert.Equal(t, "aerial", NormalizeAgent(""))
 	assert.Equal(t, "alpha", NormalizeAgent("ALPHA"))
+
+	assert.Equal(t, OutputModeNone, NormalizeOutputMode(""))
+	assert.Equal(t, OutputModeNone, NormalizeOutputMode("  "))
+	assert.Equal(t, OutputModeRaw, NormalizeOutputMode(" RAW "))
+	assert.Equal(t, OutputModeSummarize, NormalizeOutputMode("Summarize"))
 }
 
 func TestRenderCard_MultiRowAndRedaction(t *testing.T) {
@@ -269,20 +279,36 @@ func TestRenderCard_MultiRowAndRedaction(t *testing.T) {
 	}
 
 	send := RenderCard(appr)
-	require.Len(t, send.Embeds, 1)
-	assert.NotContains(t, send.Embeds[0].Title, fakeToken)
-	assert.NotContains(t, send.Embeds[0].Description, fakeToken)
-	assert.Contains(t, send.Embeds[0].Description, "Expires <t:")
-	assert.Equal(t, colorPending, send.Embeds[0].Color)
-	assert.Equal(t, "Pending • appr-multi-1", send.Embeds[0].Footer.Text)
+	assert.Equal(t, discordgo.MessageFlagsIsComponentsV2, send.Flags)
+	assert.Nil(t, send.Embeds)
+	require.Len(t, send.Components, 1)
+	container, ok := send.Components[0].(*discordgo.Container)
+	require.True(t, ok)
+	require.NotNil(t, container.AccentColor)
+	assert.Equal(t, colorPending, *container.AccentColor)
 
-	require.Len(t, send.Components, 2)
-	row1, ok := send.Components[0].(discordgo.ActionsRow)
+	// Container layout: header, body, row1, row2, footer.
+	require.Len(t, container.Components, 5)
+	header, ok := container.Components[0].(*discordgo.TextDisplay)
+	require.True(t, ok)
+	assert.True(t, strings.HasPrefix(header.Content, "## "))
+	assert.NotContains(t, header.Content, fakeToken)
+
+	body, ok := container.Components[1].(*discordgo.TextDisplay)
+	require.True(t, ok)
+	assert.NotContains(t, body.Content, fakeToken)
+	assert.Contains(t, body.Content, "Expires <t:")
+
+	row1, ok := container.Components[2].(discordgo.ActionsRow)
 	require.True(t, ok)
 	assert.Len(t, row1.Components, 5)
-	row2, ok := send.Components[1].(discordgo.ActionsRow)
+	row2, ok := container.Components[3].(discordgo.ActionsRow)
 	require.True(t, ok)
 	assert.Len(t, row2.Components, 2)
+
+	footer, ok := container.Components[4].(*discordgo.TextDisplay)
+	require.True(t, ok)
+	assert.Equal(t, "-# Pending • appr-multi-1", footer.Content)
 
 	btn0, ok := row1.Components[0].(discordgo.Button)
 	require.True(t, ok)
@@ -304,16 +330,42 @@ func TestRenderCard_MultiRowAndRedaction(t *testing.T) {
 	edit := RenderCardEdit(appr)
 	assert.Equal(t, "ch-1", edit.Channel)
 	assert.Equal(t, "msg-1", edit.ID)
+	assert.Equal(t, discordgo.MessageFlagsIsComponentsV2, edit.Flags)
 	require.NotNil(t, edit.Embeds)
-	require.Len(t, *edit.Embeds, 1)
-	assert.Equal(t, colorFailed, (*edit.Embeds)[0].Color)
-	assert.Contains(t, (*edit.Embeds)[0].Description, "**Choice:** Option A (by admin-1)")
-	assert.Contains(t, (*edit.Embeds)[0].Description, "✅ `ha/restart`: ok")
-	assert.Contains(t, (*edit.Embeds)[0].Description, "❌ `ha/verify`:")
-	assert.NotContains(t, (*edit.Embeds)[0].Description, fakeToken)
-
+	assert.Nil(t, *edit.Embeds)
 	require.NotNil(t, edit.Components)
-	row1Edit, ok := (*edit.Components)[0].(discordgo.ActionsRow)
+	require.Len(t, *edit.Components, 1)
+	editContainer, ok := (*edit.Components)[0].(*discordgo.Container)
+	require.True(t, ok)
+	require.NotNil(t, editContainer.AccentColor)
+	assert.Equal(t, colorFailed, *editContainer.AccentColor)
+	require.Len(t, editContainer.Components, 5)
+
+	editBody, ok := editContainer.Components[1].(*discordgo.TextDisplay)
+	require.True(t, ok)
+	assert.Contains(t, editBody.Content, "**Choice:** Option A (by admin-1)")
+	assert.Contains(t, editBody.Content, "✓ `ha/restart`")
+	assert.NotContains(t, editBody.Content, "`ha/restart`: ok")
+	assert.Contains(t, editBody.Content, "✕ `ha/verify`:")
+	assert.NotContains(t, editBody.Content, fakeToken)
+
+	// Custom progresscard Application Emojis override Unicode fallbacks.
+	customEmojis := progresscard.NewEmojiSet(map[string]string{
+		progresscard.BadgeDone:   "<:ae_done_v2:111>",
+		progresscard.BadgeFailed: "<:ae_failed_v2:222>",
+	})
+	customEdit := RenderCardEditWithEmojis(appr, customEmojis)
+	require.NotNil(t, customEdit.Components)
+	customContainer, ok := (*customEdit.Components)[0].(*discordgo.Container)
+	require.True(t, ok)
+	customBody, ok := customContainer.Components[1].(*discordgo.TextDisplay)
+	require.True(t, ok)
+	assert.Contains(t, customBody.Content, "<:ae_done_v2:111> `ha/restart`")
+	assert.NotContains(t, customBody.Content, "`ha/restart`: ok")
+	assert.Contains(t, customBody.Content, "<:ae_failed_v2:222> `ha/verify`:")
+	assert.NotContains(t, customBody.Content, fakeToken)
+
+	row1Edit, ok := editContainer.Components[2].(discordgo.ActionsRow)
 	require.True(t, ok)
 	btn0Edit, ok := row1Edit.Components[0].(discordgo.Button)
 	require.True(t, ok)
@@ -340,10 +392,18 @@ func TestRenderCard_StatusColorsAndLabels(t *testing.T) {
 		t.Run(tc.status, func(t *testing.T) {
 			t.Parallel()
 			send := RenderCard(Approval{ID: "id-1", Status: tc.status})
-			require.Len(t, send.Embeds, 1)
-			assert.Equal(t, tc.color, send.Embeds[0].Color)
-			assert.Equal(t, tc.label+" • id-1", send.Embeds[0].Footer.Text)
-			assert.Equal(t, "Action Approval", send.Embeds[0].Title)
+			require.Len(t, send.Components, 1)
+			container, ok := send.Components[0].(*discordgo.Container)
+			require.True(t, ok)
+			require.NotNil(t, container.AccentColor)
+			assert.Equal(t, tc.color, *container.AccentColor)
+			require.Len(t, container.Components, 2)
+			header, ok := container.Components[0].(*discordgo.TextDisplay)
+			require.True(t, ok)
+			assert.Equal(t, "## Action Approval", header.Content)
+			footer, ok := container.Components[1].(*discordgo.TextDisplay)
+			require.True(t, ok)
+			assert.Equal(t, "-# "+tc.label+" • id-1", footer.Content)
 		})
 	}
 }
@@ -361,12 +421,14 @@ func TestSQLStore_LifecycleAndGenerationGuards(t *testing.T) {
 		Title:      "Restart Service",
 		Summary:    "Restart summary",
 		Options:    validStageRequest().Options,
+		OutputMode: OutputModeSummarize,
 		TTLSeconds: 300,
 		ExpiresAt:  &expires,
 		TurnID:     "turn-1",
 	})
 	require.NoError(t, err)
 	assert.Equal(t, StatusPending, staged.Status)
+	assert.Equal(t, OutputModeSummarize, staged.OutputMode)
 	assert.Equal(t, 1, staged.Generation)
 	assert.Len(t, staged.Options, 2)
 
@@ -410,6 +472,7 @@ func TestSQLStore_LifecycleAndGenerationGuards(t *testing.T) {
 	got, err := store.Get(ctx, "appr-life-1")
 	require.NoError(t, err)
 	assert.Equal(t, StatusCompleted, got.Status)
+	assert.Equal(t, OutputModeSummarize, got.OutputMode)
 	assert.Equal(t, 3, got.Generation)
 	assert.Equal(t, "msg-100", got.MessageID)
 	assert.Equal(t, "approve", got.ChosenOptionID)
@@ -491,16 +554,27 @@ func TestRenderCard_MultibyteTruncationAndErrorPriority(t *testing.T) {
 		Results:      longResults,
 		Options:      []ApprovalOption{{ID: "ok", Label: strings.Repeat("🎉", MaxLabelLen+10)}},
 	})
-	require.Len(t, send.Embeds, 1)
-	embed := send.Embeds[0]
-	assert.True(t, utf8.ValidString(embed.Title))
-	assert.LessOrEqual(t, utf8.RuneCountInString(embed.Title), maxEmbedTitleLen)
-	assert.True(t, utf8.ValidString(embed.Description))
-	assert.LessOrEqual(t, utf8.RuneCountInString(embed.Description), maxEmbedDescriptionLen)
-	assert.Contains(t, embed.Description, "**Error:** overall execution failed")
-
-	row, ok := send.Components[0].(discordgo.ActionsRow)
+	require.Len(t, send.Components, 1)
+	container, ok := send.Components[0].(*discordgo.Container)
 	require.True(t, ok)
+	require.Len(t, container.Components, 4)
+
+	header, ok := container.Components[0].(*discordgo.TextDisplay)
+	require.True(t, ok)
+	body, ok := container.Components[1].(*discordgo.TextDisplay)
+	require.True(t, ok)
+	row, ok := container.Components[2].(discordgo.ActionsRow)
+	require.True(t, ok)
+	footer, ok := container.Components[3].(*discordgo.TextDisplay)
+	require.True(t, ok)
+
+	assert.True(t, utf8.ValidString(header.Content))
+	assert.LessOrEqual(t, utf8.RuneCountInString(header.Content), maxCardTitleLen+3)
+	assert.True(t, utf8.ValidString(body.Content))
+	totalRunes := utf8.RuneCountInString(header.Content) + utf8.RuneCountInString(body.Content) + utf8.RuneCountInString(footer.Content)
+	assert.LessOrEqual(t, totalRunes, maxCardTextRunes)
+	assert.Contains(t, body.Content, "**Error:** overall execution failed")
+
 	btn, ok := row.Components[0].(discordgo.Button)
 	require.True(t, ok)
 	assert.True(t, utf8.ValidString(btn.Label))

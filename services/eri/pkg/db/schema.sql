@@ -180,7 +180,6 @@ CREATE TABLE IF NOT EXISTS schedule_runs (
     completed_at TIMESTAMPTZ,
     duration_ms BIGINT DEFAULT 0,
     effort TEXT NOT NULL DEFAULT 'low',
-    model TEXT NOT NULL DEFAULT '',
     error TEXT NOT NULL DEFAULT ''
 );
 
@@ -188,7 +187,6 @@ CREATE INDEX IF NOT EXISTS idx_schedule_runs_started_at ON schedule_runs(started
 CREATE INDEX IF NOT EXISTS idx_schedule_runs_schedule_started ON schedule_runs(schedule_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_schedule_runs_status_started ON schedule_runs(status, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_schedule_runs_message_id ON schedule_runs(message_id);
-CREATE INDEX IF NOT EXISTS idx_schedule_runs_schedule_id ON schedule_runs(schedule_id);
 CREATE INDEX IF NOT EXISTS idx_schedule_runs_agent_schedule_started ON schedule_runs(agent, schedule_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_schedule_runs_agent_status_started ON schedule_runs(agent, status, started_at DESC);
 
@@ -241,7 +239,6 @@ CREATE TABLE IF NOT EXISTS transcript_steps (
     step_type TEXT NOT NULL DEFAULT '',
     tool_name TEXT NOT NULL DEFAULT '',
     tool_kind TEXT NOT NULL DEFAULT '',
-    tool_call_id TEXT NOT NULL DEFAULT '',
     content TEXT NOT NULL DEFAULT '',
     fts_tokens tsvector GENERATED ALWAYS AS (to_tsvector('simple', LEFT(content, 50000))) STORED,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -424,7 +421,6 @@ CREATE TABLE IF NOT EXISTS discord_cards (
     message_id TEXT NOT NULL DEFAULT '',
     header TEXT NOT NULL DEFAULT '',
     banner TEXT NOT NULL DEFAULT '',
-    summary TEXT NOT NULL DEFAULT '',
     accent_color INTEGER NOT NULL DEFAULT 0,
     sink_requested_seq BIGINT NOT NULL DEFAULT 0,
     sink_applied_seq BIGINT NOT NULL DEFAULT 0,
@@ -466,6 +462,7 @@ CREATE TABLE IF NOT EXISTS approvals (
     title TEXT NOT NULL,
     summary TEXT NOT NULL DEFAULT '',
     options_json JSONB NOT NULL,
+    output_mode TEXT NOT NULL DEFAULT 'none',
     status TEXT NOT NULL DEFAULT 'pending',
     generation INTEGER NOT NULL DEFAULT 1,
     ttl_seconds INTEGER NOT NULL DEFAULT 0,

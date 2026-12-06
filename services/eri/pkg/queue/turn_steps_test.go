@@ -23,6 +23,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -800,7 +801,7 @@ func TestPublishDispatchOutcome(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			memBus := pubsub.NewMemoryBus()
+			memBus := pubsubtest.NewMemoryBus()
 			defer memBus.Close()
 			bus := &trackingBus{Bus: memBus}
 			cfg := WorkerPoolConfig{EventBus: bus}
@@ -985,7 +986,7 @@ func TestFailDispatchTurn(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			memBus := pubsub.NewMemoryBus()
+			memBus := pubsubtest.NewMemoryBus()
 			defer memBus.Close()
 			bus := &trackingBus{Bus: memBus}
 			pool, store := stepPool(t, stepFixture{noStore: tc.noStore, disps: []db.Dispatch{{ID: "d1", Source: "vanadis", Prompt: "p", Status: tc.status}}, sabotageSQL: tc.sabotageSQL}, WorkerPoolConfig{EventBus: bus})

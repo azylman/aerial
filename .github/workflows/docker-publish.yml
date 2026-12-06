@@ -206,8 +206,8 @@ jobs:
           push_sha() {
             local svc="$1"
             local img="aerial-${svc}"
+            # rules_oci names the script push_<label>.sh and every push label is push_<svc>.
             local push_bin="bazel-bin/images/push_push_${svc}.sh"
-            [ -x "$push_bin" ] || push_bin="bazel-bin/images/push_${svc}.sh"
             [ -x "$push_bin" ] || { echo "::error::Missing executable oci_push script for ${svc}" >&2; return 1; }
             echo "Pushing ghcr.io/${OWNER}/${img}:${SHA}"
             "$push_bin" --repository "ghcr.io/${OWNER}/${img}" --tag "${SHA}"

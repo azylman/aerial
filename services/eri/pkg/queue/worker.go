@@ -21,7 +21,6 @@ import (
 
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -389,73 +388,6 @@ func (te *turnExecution) acquireTurnLease() (poolErr, leaseErr error) {
 		te.saveSessionID(te.turnCtxValue(), te.threadID, currSess)
 	}
 	return nil, nil
-}
-
-// publishTurnCompleted publishes a pubsub.TurnCompletedEvent to aerial.turn.completed on AERIAL_EVENTS.
-func (p *WorkerPool) publishTurnCompleted(ctx context.Context, sessionID, conversationID, source, status string, durationMs int64, usage *runner.TokenUsage) error {
-	if p == nil {
-		return oops.In(errDomain).New("worker pool is nil")
-	}
-	bus := p.EventBus()
-	if bus == nil {
-		return oops.In(errDomain).New("event bus is nil")
-	}
-
-	sessionID = strings.TrimSpace(sessionID)
-	if sessionID == "" {
-		return oops.In(errDomain).New("empty session id")
-	}
-
-	source = strings.TrimSpace(source)
-	if source == "" {
-		source = triggerSourceDiscord
-	}
-
-	ev := pubsub.TurnCompletedEvent{
-		SessionID:      sessionID,
-		ConversationID: strings.TrimSpace(conversationID),
-		Source:         source,
-		CompletedAt:    time.Now().UTC(),
-		Status:         status,
-		DurationMs:     durationMs,
-	}
-	if usage != nil {
-		ev.InputTokens = usage.InputTokens
-		ev.OutputTokens = usage.OutputTokens
-		ev.TotalTokens = usage.TotalTokens
-	}
-
-	msgID := fmt.Sprintf("turn:%s:%d", sessionID, time.Now().UnixNano())
-	return bus.Publish(ctx, pubsub.SubjectAerialTurnCompleted, msgID, ev)
-}
-
-func (te *turnExecution) publishTurnCompleted(status string) {
-	if te == nil || te.pool == nil {
-		return
-	}
-	if te.pool.EventBus() == nil {
-		return
-	}
-	sessionID := strings.TrimSpace(te.currentSessionID)
-	if sessionID == "" {
-		sessionID = strings.TrimSpace(te.activeSessionID)
-	}
-	if sessionID == "" && te.lease != nil {
-		sessionID = strings.TrimSpace(te.lease.SessionID())
-	}
-	if sessionID == "" {
-		sessionID = strings.TrimSpace(te.threadID)
-	}
-	conversationID := strings.TrimSpace(te.threadID)
-	source := strings.TrimSpace(te.triggerType)
-	if source == "" || strings.HasPrefix(source, "dispatch:") {
-		source = triggerSourceDiscord
-	}
-	pubCtx, cancel := context.WithTimeout(context.WithoutCancel(te.turnCtxValue()), 5*time.Second)
-	defer cancel()
-	if err := te.pool.publishTurnCompleted(pubCtx, sessionID, conversationID, source, status, te.turnDurationMs, &te.turnTokenUsage); err != nil {
-		te.logf("[WorkerPool] Warning publishing turn completed for %s: %v", sessionID, err)
-	}
 }
 
 func isHTTPClientBurst(burst []db.Message) bool {

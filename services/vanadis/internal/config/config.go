@@ -2,121 +2,46 @@
 package config
 
 import (
-	"log"
 	"os"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/strutil"
 )
 
-// FallbackConfigPath is the default YAML config path when CONFIG_PATH is unset.
-var FallbackConfigPath = "/config/vanadis.yaml"
-
 // Config holds runtime configuration for the Vanadis orchestrator service.
 type Config struct {
-	Port         string
-	PostgresURL  string
-	BrainURL     string
-	EriURL       string
-	NATSURL      string
-	GitHubAPIURL string
-	GitHubToken  string
-	ConfigPath   string
-	DeployUIURL  string
-	Auth         k8sauth.Config
-}
-
-// VanadisYAMLConfig defines the declarative file schema for /config/vanadis.yaml.
-type VanadisYAMLConfig struct {
-	Port         string         `yaml:"port"`
-	PostgresURL  string         `yaml:"postgres_url"`
-	EriURL       string         `yaml:"eri_url"`
-	NATSURL      string         `yaml:"nats_url"`
-	GitHubAPIURL string         `yaml:"github_api_url"`
-	GitHubToken  string         `yaml:"github_token"`
-	DeployUIURL  string         `yaml:"deploy_ui_url"`
-	Auth         k8sauth.Config `yaml:"auth"`
+	Port        string
+	PostgresURL string
+	BrainURL    string
+	NATSURL     string
+	Auth        k8sauth.Config
 }
 
 // RestateConfig holds Restate durable workflow runtime configuration for Vanadis.
 type RestateConfig struct {
-	Enabled           bool   `yaml:"enabled"`
-	RestateIngressURL string `yaml:"restate_ingress_url"`
-	AgentName         string `yaml:"agent_name"`
+	RestateIngressURL string
 }
 
-// LoadConfig loads configuration from an optional YAML file (CONFIG_PATH) with environment variable overrides.
-func LoadConfig(configPath string) (Config, error) {
-	var fileCfg VanadisYAMLConfig
-	target := strings.TrimSpace(configPath)
-	if fi, err := os.Stat(target); err != nil || fi.Size() == 0 {
-		target = ""
-		if fi, err := os.Stat(FallbackConfigPath); err == nil && fi.Size() > 0 {
-			target = FallbackConfigPath
-		}
-	}
-	if target != "" {
-		if data, err := os.ReadFile(target); err == nil {
-			if err := yaml.Unmarshal(data, &fileCfg); err != nil {
-				log.Printf("[vanadis] Warning: failed to parse yaml config at %s: %v", target, err)
-			}
-		}
-	}
-	envDSN, err := pgutil.BuildPostgresDSN(os.Getenv, "aerial")
+// LoadConfigFromEnv initializes configuration from environment variables.
+func LoadConfigFromEnv() (Config, error) {
+	pgURL, err := pgutil.BuildPostgresDSN(os.Getenv, "aerial")
 	if err != nil {
 		return Config{}, err
 	}
-	pgURL := strutil.FirstNonEmpty(envDSN, strings.TrimSpace(fileCfg.PostgresURL))
-	eriURL := strings.TrimRight(strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("ERI_URL"), fileCfg.EriURL)), "/")
-	authEnabled := fileCfg.Auth.Enabled || strings.EqualFold(os.Getenv("K8S_AUTH_ENABLED"), "true") || strings.EqualFold(os.Getenv("AUTH_ENABLED"), "true")
-	authCfg := fileCfg.Auth
-	authCfg.Enabled = authEnabled
 	return Config{
-		Port:         strutil.FirstNonEmpty(os.Getenv("PORT"), fileCfg.Port, "4025"),
-		PostgresURL:  pgURL,
-		BrainURL:     eriURL,
-		EriURL:       eriURL,
-		NATSURL:      strutil.FirstNonEmpty(os.Getenv("NATS_URL"), strings.TrimSpace(fileCfg.NATSURL)),
-		GitHubAPIURL: strings.TrimRight(strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("GITHUB_API_URL"), fileCfg.GitHubAPIURL, "https://api.github.com")), "/"),
-		GitHubToken:  strutil.FirstNonEmpty(os.Getenv("GITHUB_TOKEN"), os.Getenv("GITHUB_PAT"), fileCfg.GitHubToken),
-		ConfigPath:   strings.TrimSpace(configPath),
-		DeployUIURL:  strings.TrimRight(strings.TrimSpace(fileCfg.DeployUIURL), "/"),
-		Auth:         authCfg,
+		Port:        strutil.FirstNonEmpty(os.Getenv("PORT"), "4025"),
+		PostgresURL: pgURL,
+		BrainURL:    strings.TrimRight(strings.TrimSpace(os.Getenv("ERI_URL")), "/"),
+		NATSURL:     os.Getenv("NATS_URL"),
+		Auth:        k8sauth.Config{Enabled: strings.EqualFold(os.Getenv("K8S_AUTH_ENABLED"), "true")},
 	}, nil
 }
 
-// LoadConfigFromEnv initializes configuration from environment variables with optional CONFIG_PATH fallback.
-func LoadConfigFromEnv() (Config, error) { return LoadConfig(os.Getenv("CONFIG_PATH")) }
-
-// LoadRestateConfig loads Restate configuration from an optional YAML file with environment variable overrides.
-func LoadRestateConfig(configPath string) RestateConfig {
-	var fileCfg RestateConfig
-	target := strings.TrimSpace(configPath)
-	if fi, err := os.Stat(target); err != nil || fi.Size() == 0 {
-		target = ""
-		if fi, err := os.Stat(FallbackConfigPath); err == nil && fi.Size() > 0 {
-			target = FallbackConfigPath
-		}
-	}
-	if target != "" {
-		if data, err := os.ReadFile(target); err == nil {
-			if err := yaml.Unmarshal(data, &fileCfg); err != nil {
-				log.Printf("[vanadis] Warning: failed to parse restate yaml config at %s: %v", target, err)
-			}
-		}
-	}
-	enabled := fileCfg.Enabled || strings.EqualFold(os.Getenv("VANADIS_RESTATE_ENABLED"), "true") || strings.EqualFold(os.Getenv("RESTATE_ENABLED"), "true")
-	ingressURL := strings.TrimRight(strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("RESTATE_INGRESS_URL"), fileCfg.RestateIngressURL)), "/")
-	if ingressURL != "" && !strings.EqualFold(os.Getenv("VANADIS_RESTATE_ENABLED"), "false") && !strings.EqualFold(os.Getenv("RESTATE_ENABLED"), "false") {
-		enabled = true
-	}
+// LoadRestateConfig loads Restate configuration from RESTATE_INGRESS_URL.
+func LoadRestateConfig() RestateConfig {
 	return RestateConfig{
-		Enabled:           enabled,
-		RestateIngressURL: ingressURL,
-		AgentName:         strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("AGENT_NAME"), fileCfg.AgentName, "aerial")),
+		RestateIngressURL: strings.TrimRight(strings.TrimSpace(os.Getenv("RESTATE_INGRESS_URL")), "/"),
 	}
 }

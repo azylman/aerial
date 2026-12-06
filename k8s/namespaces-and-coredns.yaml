@@ -29,10 +29,6 @@ data:
         answer name (.*)\.restate-green\.svc\.cluster\.local\.?$ restate.aerial.
     }
     rewrite stop {
-        name regex restate-green\.aerial\.?$ restate.restate-green.svc.cluster.local.
-        answer name (.*)\.restate-green\.svc\.cluster\.local\.?$ restate-green.aerial.
-    }
-    rewrite stop {
         name regex (.*)\.aerial\.?$ {1}.default.svc.cluster.local.
         answer name (.*)\.default\.svc\.cluster\.local\.?$ {1}.aerial.
     }

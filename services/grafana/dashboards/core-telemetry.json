@@ -38,131 +38,6 @@
               {
                 "color": "green",
                 "value": null
-              },
-              {
-                "color": "yellow",
-                "value": 5
-              },
-              {
-                "color": "red",
-                "value": 10
-              }
-            ]
-          },
-          "unit": "none"
-        }
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 3,
-        "x": 0,
-        "y": 1
-      },
-      "id": 2,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "pluginVersion": "11.1.0",
-      "targets": [
-        {
-          "expr": "sum(aerial_brain_active_workers)",
-          "refId": "A"
-        }
-      ],
-      "title": "Active Workers",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "VictoriaMetrics"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "yellow",
-                "value": 10
-              },
-              {
-                "color": "red",
-                "value": 25
-              }
-            ]
-          },
-          "unit": "none"
-        }
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 3,
-        "x": 3,
-        "y": 1
-      },
-      "id": 3,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "pluginVersion": "11.1.0",
-      "targets": [
-        {
-          "expr": "max(aerial_brain_queue_depth)",
-          "refId": "A"
-        }
-      ],
-      "title": "Queue Depth",
-      "type": "stat",
-      "description": "Aerial execution engine task queue depth. Anomaly target: eri_queue_backlog (aerial_brain_queue_depth)."
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "VictoriaMetrics"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
               }
             ]
           },
@@ -321,123 +196,6 @@
       "title": "Discord Ping",
       "type": "stat",
       "description": "Discord gateway WebSocket latency and active typing sessions. Anomaly target: eri_discord_gateway_lag (synapse_discord_gateway_latency_seconds * 1000)."
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "VictoriaMetrics"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "yellow",
-                "value": 8
-              },
-              {
-                "color": "red",
-                "value": 16
-              }
-            ]
-          },
-          "unit": "none"
-        }
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 3,
-        "x": 15,
-        "y": 1
-      },
-      "id": 7,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "pluginVersion": "11.1.0",
-      "targets": [
-        {
-          "expr": "sum(aerial_brain_daemons_active)",
-          "refId": "A",
-          "legendFormat": null
-        }
-      ],
-      "title": "Active AGY Daemons",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "VictoriaMetrics"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "none"
-        }
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 3,
-        "x": 21,
-        "y": 1
-      },
-      "id": 9,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "textMode": "auto"
-      },
-      "pluginVersion": "11.1.0",
-      "targets": [
-        {
-          "expr": "sum(aerial_brain_interrupted_turns_recovered_total)",
-          "refId": "A"
-        }
-      ],
-      "title": "Recovered Turns",
-      "type": "stat"
     },
     {
       "collapsed": false,
@@ -1219,102 +977,8 @@
         "y": 39
       },
       "id": 20,
-      "title": "🧠 Vector Memory, Embeddings & Semantic Search",
+      "title": "🧠 Context History Fetch",
       "type": "row"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "VictoriaMetrics"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "custom": {
-            "axisBorderShow": false,
-            "axisCenteredZero": false,
-            "axisColorMode": "text",
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "barAlignment": 0,
-            "drawStyle": "line",
-            "fillOpacity": 15,
-            "gradientMode": "opacity",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "lineInterpolation": "smooth",
-            "lineWidth": 2,
-            "pointSize": 5,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "showPoints": "never",
-            "spanNulls": true,
-            "stacking": {
-              "group": "A",
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "s"
-        }
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 40
-      },
-      "id": 21,
-      "options": {
-        "legend": {
-          "calcs": [
-            "mean",
-            "lastNotNull",
-            "max"
-          ],
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "pluginVersion": "11.1.0",
-      "targets": [
-        {
-          "expr": "histogram_quantile(0.90, sum by (le, model, type) (rate(aerial_brain_embedding_duration_seconds_bucket[5m])))",
-          "legendFormat": "{{model}} {{type}} (p90)",
-          "refId": "A"
-        },
-        {
-          "expr": "histogram_quantile(0.50, sum by (le, model, type) (rate(aerial_brain_embedding_duration_seconds_bucket[5m])))",
-          "legendFormat": "{{model}} {{type}} (p50)",
-          "refId": "B"
-        }
-      ],
-      "title": "Senses Embedding Generation Latency (p90 / p50)",
-      "type": "timeseries",
-      "description": "Vector embedding generation latency (aerial_brain_embedding_duration_seconds_bucket) by model and type via senses."
     },
     {
       "datasource": {
@@ -1396,11 +1060,6 @@
       "pluginVersion": "11.1.0",
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(aerial_brain_memory_search_duration_seconds_bucket[5m])))",
-          "legendFormat": "Vector Search Latency p95 (s)",
-          "refId": "A"
-        },
-        {
           "datasource": {
             "type": "prometheus",
             "uid": "VictoriaMetrics"
@@ -1410,20 +1069,9 @@
           "legendFormat": "Channel History Fetch p95 ({{source}})",
           "range": true,
           "refId": "B"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "VictoriaMetrics"
-          },
-          "editorMode": "code",
-          "expr": "sum by (model, type, status) (rate(aerial_brain_embeddings_generated_total[5m]))",
-          "legendFormat": "Embeddings: {{model}} {{type}} ({{status}})",
-          "range": true,
-          "refId": "C"
         }
       ],
-      "title": "Memory Operations & Search Latencies",
+      "title": "Channel History Fetch Latency (p95)",
       "type": "timeseries"
     },
     {
@@ -1435,7 +1083,7 @@
         "y": 48
       },
       "id": 23,
-      "title": "🗄️ Persistent Daemons, Session Lifecycle & DB Query Latency",
+      "title": "🗄️ Session Lifecycle & DB Query Latency",
       "type": "row"
     },
     {
@@ -1523,28 +1171,6 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "aerial_brain_daemons_active",
-          "legendFormat": "{{job}}: Active AGY Daemons",
-          "range": true,
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "VictoriaMetrics"
-          },
-          "editorMode": "code",
-          "expr": "aerial_brain_daemon_memory_bytes / 1048576",
-          "legendFormat": "{{job}}: Daemon RSS Memory (MiB)",
-          "range": true,
-          "refId": "B"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "VictoriaMetrics"
-          },
-          "editorMode": "code",
           "expr": "sum by (job, reason) (rate(aerial_brain_session_rotations_total[5m])) * 60",
           "legendFormat": "{{job}}: Rotations/min ({{reason}})",
           "range": true,
@@ -1562,7 +1188,7 @@
           "refId": "D"
         }
       ],
-      "title": "Persistent AGY Daemons & Session Rotations",
+      "title": "Session Rotations & Turn Timeouts",
       "type": "timeseries"
     },
     {
@@ -1885,18 +1511,6 @@
       ],
       "title": "Lifecycle Webhooks & Channel History Bootstrapping",
       "type": "timeseries"
-    },
-    {
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 66
-      },
-      "id": 29,
-      "title": "🔄 Hangar GitOps (Repo Sync, Nomad Reconcile & OCI Registry)",
-      "type": "row"
     },
     {
       "collapsed": false,
@@ -3287,7 +2901,7 @@
       },
       "id": 60,
       "panels": [],
-      "title": "🌊 Webhooks Router & JetStream Queue Telemetry",
+      "title": "🌊 Synapse JetStream Queue Telemetry",
       "type": "row"
     },
     {
@@ -3471,17 +3085,6 @@
             "uid": "VictoriaMetrics"
           },
           "editorMode": "code",
-          "expr": "sum by (kind, status) (rate(synapse_jobs_processed_total[5m])) * 60",
-          "legendFormat": "Processed/min: {{kind}} ({{status}})",
-          "range": true,
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "VictoriaMetrics"
-          },
-          "editorMode": "code",
           "expr": "sum by (kind, reason) (rate(synapse_job_retries_total[5m])) * 60",
           "legendFormat": "Retries/min: {{kind}} ({{reason}})",
           "range": true,
@@ -3497,17 +3100,6 @@
           "legendFormat": "Dropped/min: {{kind}} ({{reason}})",
           "range": true,
           "refId": "C"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "VictoriaMetrics"
-          },
-          "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (le, kind) (rate(synapse_job_duration_seconds_bucket[5m])))",
-          "legendFormat": "Job Duration p95 (s): {{kind}}",
-          "range": true,
-          "refId": "D"
         }
       ],
       "title": "JetStream Worker Throughput & Retries",
@@ -3883,27 +3475,6 @@
           "legendFormat": "Queue: {{state}}",
           "range": true,
           "refId": "C"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "VictoriaMetrics"
-          },
-          "editorMode": "code",
-          "expr": "sum by (status) (rate(vanadis_chunks_total[5m])) * 60",
-          "legendFormat": "Chunks/min: {{status}}",
-          "range": true,
-          "refId": "D"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "VictoriaMetrics"
-          },
-          "expr": "max(vanadis_queue_oldest_age_seconds) or vector(0)",
-          "legendFormat": "Oldest Pending Age (s)",
-          "range": true,
-          "refId": "E"
         }
       ],
       "title": "Vanadis Orchestration & Queue Depth",
@@ -3941,7 +3512,7 @@
     ]
   },
   "timezone": "browser",
-  "title": "⚡ Aerial Brain, Webhooks Router & Hangar Operations",
+  "title": "⚡ Aerial Brain & Platform Operations",
   "uid": "aerial-core-telemetry",
   "version": 7,
   "weekStart": ""

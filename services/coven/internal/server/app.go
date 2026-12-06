@@ -260,7 +260,10 @@ func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer) *restateserver
 	}
 	srv := restateserver.NewRestate()
 	if thread != nil {
-		srv = srv.Bind(restate.Reflect(thread, tenMin...))
+		threadOpts := append(append([]restate.ServiceDefinitionOption(nil), tenMin...),
+			restate.WithInvocationRetryPolicy(restate.KillOnMaxAttempts()),
+		)
+		srv = srv.Bind(restate.Reflect(thread, threadOpts...))
 	}
 	if dreamer != nil {
 		srv = srv.Bind(restate.Reflect(dreamer, tenMin...))
@@ -363,7 +366,7 @@ func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Ser
 	sqlStore := store.NewSQLStore(database)
 	sqlStore.SetStack(cfg.EffectiveStack())
 	if cfg.TranscriptsURL != "" {
-		indexerClient := store.NewIndexerClient(cfg.TranscriptsURL, cfg.EffectiveStack(), nil)
+		indexerClient := store.NewIndexerClient(cfg.TranscriptsURL, cfg.EffectiveStack(), cfg.Auth.TokenPath, nil)
 		indexerClient.SetMaxSteps(cfg.ExtractBatchLimit())
 		sqlStore.SetIndexerClient(indexerClient)
 	}

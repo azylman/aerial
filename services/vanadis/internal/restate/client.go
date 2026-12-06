@@ -43,7 +43,7 @@ func (*Client) BuildRouterServiceName() string {
 
 // IngressURL returns the configured Restate ingress base URL, or "" when
 // none is configured. It never consults the process environment: app wiring
-// resolves env overrides once via config.LoadRestateConfig.
+// resolves RESTATE_INGRESS_URL once via config.LoadRestateConfig.
 func (c *Client) IngressURL() string {
 	return strings.TrimRight(strings.TrimSpace(c.cfg.RestateIngressURL), "/")
 }

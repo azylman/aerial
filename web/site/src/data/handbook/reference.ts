@@ -327,24 +327,6 @@ bazel build //web/site:dist`,
                   'Per-attempt turn duration cap in minutes. Maximum allowed value is `240`.',
                 ],
                 [
-                  '`daemon_idle_timeout`',
-                  'duration',
-                  '`24h`',
-                  'Idle duration before a worker daemon shuts down.',
-                ],
-                [
-                  '`max_concurrent_daemons`',
-                  'integer',
-                  '`40`',
-                  'Maximum concurrent worker daemons.',
-                ],
-                [
-                  '`max_background_task_duration`',
-                  'duration',
-                  '`2h`',
-                  'Maximum duration for background tasks.',
-                ],
-                [
                   '`classifier_protocol`',
                   'string',
                   'None',
@@ -520,9 +502,9 @@ admin_users:
                   'Timeout in milliseconds for ambient context tool calls.',
                 ],
                 [
-                  '`ambient_context.template_path` / `template`',
+                  '`ambient_context.template`',
                   'string',
-                  'Path to a template file or inline template string used to format tool results.',
+                  'Inline template string used to format tool results.',
                 ],
                 [
                   '`ambient_context.tools`',

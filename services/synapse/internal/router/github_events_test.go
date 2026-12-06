@@ -42,6 +42,7 @@ type ownedIngress struct {
 	paths         []string
 	bodies        []string
 	sendCode      int
+	sendCodes     map[string]int
 	callCode      int
 	callBody      string
 	handlerBodies map[string]string
@@ -73,8 +74,12 @@ func (in *ownedIngress) serve(t *testing.T) string {
 		}
 		in.paths = append(in.paths, path)
 		in.bodies = append(in.bodies, string(raw))
-		w.WriteHeader(in.sendCode)
-		if in.sendCode >= 200 && in.sendCode < 300 {
+		code := in.sendCode
+		if c, ok := in.sendCodes[path]; ok {
+			code = c
+		}
+		w.WriteHeader(code)
+		if code >= 200 && code < 300 {
 			_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
 		}
 	}))
@@ -177,13 +182,17 @@ func ownedCtx() context.Context {
 	return restateclient.WithEventIdentity(context.Background(), "github:d1")
 }
 
-func prPayload(repo, action string, merged bool, branch, body, mergeableState string) []byte {
+func prPayloadWithSender(repo, action string, merged bool, branch, body, mergeableState, senderLogin, senderType string) []byte {
 	mergeable := "null"
 	if mergeableState == "dirty" {
 		mergeable = "false"
 	}
-	return fmt.Appendf(nil, `{"action":%q,"number":42,"before":%q,"pull_request":{"number":42,"title":"Fix it","state":"open","merged":%t,"merge_commit_sha":%q,"mergeable":%s,"mergeable_state":%q,"body":%q,"user":{"login":"dependabot[bot]"},"head":{"ref":%q,"sha":%q,"repo":{"full_name":%q,"fork":false}}},"repository":{"full_name":%q},"sender":{"login":"dependabot[bot]"}}`,
-		action, ownedBefore, merged, ownedMerge, mergeable, mergeableState, body, branch, ownedHead, repo, repo)
+	return fmt.Appendf(nil, `{"action":%q,"number":42,"before":%q,"pull_request":{"number":42,"title":"Fix it","state":"open","merged":%t,"merge_commit_sha":%q,"mergeable":%s,"mergeable_state":%q,"body":%q,"user":{"login":"dependabot[bot]"},"head":{"ref":%q,"sha":%q,"repo":{"full_name":%q,"fork":false}}},"repository":{"full_name":%q},"sender":{"login":%q,"type":%q}}`,
+		action, ownedBefore, merged, ownedMerge, mergeable, mergeableState, body, branch, ownedHead, repo, repo, senderLogin, senderType)
+}
+
+func prPayload(repo, action string, merged bool, branch, body, mergeableState string) []byte {
+	return prPayloadWithSender(repo, action, merged, branch, body, mergeableState, "dependabot[bot]", "Bot")
 }
 
 func checkRunPayload(name, status, conclusion string, withPR bool) []byte {
@@ -458,7 +467,8 @@ type restateOwnedGitHubCase struct {
 }
 
 func restateOwnedGitHubCases() []restateOwnedGitHubCase {
-	cases := append(restateOwnedPullRequestCases(), restateOwnedPullRequestSecurityCases()...)
+	cases := append(restateOwnedPullRequestCases(), restateOwnedAutoMergeCases()...)
+	cases = append(cases, restateOwnedPullRequestSecurityCases()...)
 	return append(cases, restateOwnedCheckAndPushCases()...)
 }
 
@@ -543,9 +553,16 @@ func restateOwnedPullRequestCases() []restateOwnedGitHubCase {
 			wantPaths: []string{ownedPRKey + "HandleReopened/send"}, wantBodies: []string{`"pr_number":42,"agent":"aerial","head_sha"`},
 		},
 		{
-			name: "ready_for_review routes to HandleReadyForReview", wantPRNumber: 42, event: ghEventPullRequest,
-			body:      prPayload("azylman/aerial", "ready_for_review", false, "feat", "", ""),
-			wantPaths: []string{ownedPRKey + "HandleReadyForReview/send"}, wantBodies: []string{`"pr_number":42,"head_sha":"` + ownedHead + `"`},
+			name: "ready_for_review triggers repo auto-update cascade", wantPRNumber: 42, event: ghEventPullRequest,
+			cfg:        Config{AutoUpdatePRAuthors: []string{"dependabot[bot]"}},
+			body:       prPayload("azylman/aerial", "ready_for_review", false, "feat", "", ""),
+			wantPaths:  []string{ownedPRKey + "HandleReadyForReview/send", ownedRepoK + "HandleAutoUpdate/send"},
+			wantBodies: []string{`"pr_number":42,"head_sha":"` + ownedHead + `"`, `"pr_number":42,"head_sha":"` + ownedHead + `","check_name":"ready_for_review:d1","auto_update":{"authors":["dependabot[bot]"]}}`},
+		},
+		{
+			name: "ready_for_review without a head skips auto-update", wantPRNumber: 42, event: ghEventPullRequest,
+			body:      []byte(`{"action":"ready_for_review","number":42,"pull_request":{"number":42,"head":{"ref":"feat","sha":""}},"repository":{"full_name":"azylman/aerial"}}`),
+			wantPaths: []string{ownedPRKey + "HandleReadyForReview/send"},
 		},
 		{
 			name: "synchronize carries the compare-and-set head and fact", wantPRNumber: 42, event: ghEventPullRequest,
@@ -575,6 +592,18 @@ func restateOwnedPullRequestCases() []restateOwnedGitHubCase {
 			body: prPayload("azylman/aerial", "edited", false, "feat", "", ""),
 		},
 		{
+			name: "collaborator failure sends the failure and the rendered dm", wantPRNumber: 42, wantBusEvent: "github:ci_failed", event: ghEventCheckRun,
+			cfg:       Config{CollaboratorCIAlerts: []CollaboratorCIAlertRule{{Repo: "azylman/other-repo", ChannelID: "555555555555555555", Authors: map[string]string{"alice": "<@1>"}}}},
+			ghBody:    `{"number":42,"state":"open","title":"T","user":{"login":"alice"},"head":{"ref":"feat","sha":"` + ownedHead + `"}}`,
+			body:      checkRunPayload("lint", "completed", "failure", true),
+			wantPaths: []string{ownedOther + "HandleCheckFailed/send", ownedOtherR + "HandleAutoUpdate/send", ownedOther + "HandleCollaboratorAlert/send"}, wantBodies: []string{`"event":"ci_failed"`, `"auto_update":`, `"unmanaged":true`},
+		},
+	}
+}
+
+func restateOwnedAutoMergeCases() []restateOwnedGitHubCase {
+	return []restateOwnedGitHubCase{
+		{
 			name: "auto merge conflict sends the conflict fact", wantPRNumber: 42, event: ghEventPullRequest,
 			body:      prPayload("azylman/aerial", "auto_merge_disabled", false, "feat", "", "dirty"),
 			wantPaths: []string{ownedPRKey + "HandleConflict/send"}, wantBodies: []string{`"event":"conflict"`},
@@ -586,15 +615,42 @@ func restateOwnedPullRequestCases() []restateOwnedGitHubCase {
 			wantPaths: []string{ownedPRKey + "HandleCollaboratorAlert/send"}, wantBodies: []string{`"kind":"eri_direct_message","channel_id":"555555555555555555"`},
 		},
 		{
-			name: "collaborator failure sends the failure and the rendered dm", wantPRNumber: 42, wantBusEvent: "github:ci_failed", event: ghEventCheckRun,
-			cfg:       Config{CollaboratorCIAlerts: []CollaboratorCIAlertRule{{Repo: "azylman/other-repo", ChannelID: "555555555555555555", Authors: map[string]string{"alice": "<@1>"}}}},
-			ghBody:    `{"number":42,"state":"open","title":"T","user":{"login":"alice"},"head":{"ref":"feat","sha":"` + ownedHead + `"}}`,
-			body:      checkRunPayload("lint", "completed", "failure", true),
-			wantPaths: []string{ownedOther + "HandleCheckFailed/send", ownedOtherR + "HandleAutoUpdate/send", ownedOther + "HandleCollaboratorAlert/send"}, wantBodies: []string{`"event":"ci_failed"`, `"auto_update":`, `"unmanaged":true`},
+			name: "human auto merge without a conflict sends nothing", wantPRNumber: 42, event: ghEventPullRequest,
+			body: prPayloadWithSender("azylman/aerial", "auto_merge_disabled", false, "feat", "", "clean", "azylman", "User"),
 		},
 		{
-			name: "auto merge without a conflict sends nothing", wantPRNumber: 42, event: ghEventPullRequest,
-			body: prPayload("azylman/aerial", "auto_merge_disabled", false, "feat", "", "clean"),
+			name: "human auto merge disabled by rule violation forwards disarm", wantPRNumber: 42, event: ghEventPullRequest,
+			ghBody:     `{"data":{"repository":{"pullRequest":{"timelineItems":{"nodes":[{"reasonCode":"repository_rule_violation"}]}}}}}`,
+			body:       prPayloadWithSender("azylman/aerial", "auto_merge_disabled", false, "feat", "", "clean", "azylman", "User"),
+			wantPaths:  []string{ownedPRKey + "HandleAutoMergeDisarmed/send"},
+			wantBodies: []string{`"repo":"azylman/aerial","pr_number":42,"head_sha":"` + ownedHead + `"`},
+		},
+		{
+			name: "human auto merge disabled by user sends nothing", wantPRNumber: 42, event: ghEventPullRequest,
+			ghBody: `{"data":{"repository":{"pullRequest":{"timelineItems":{"nodes":[{"reasonCode":"disabled_by_user"}]}}}}}`,
+			body:   prPayloadWithSender("azylman/aerial", "auto_merge_disabled", false, "feat", "", "clean", "azylman", "User"),
+		},
+		{
+			name: "human auto merge graphql api error fails closed", wantPRNumber: 42, event: ghEventPullRequest,
+			ghBody: `{"errors":[{"message":"forbidden"}]}`,
+			body:   prPayloadWithSender("azylman/aerial", "auto_merge_disabled", false, "feat", "", "clean", "azylman", "User"),
+		},
+		{
+			name: "human auto merge graphql http error fails closed", wantPRNumber: 42, event: ghEventPullRequest,
+			cfg:  Config{GitHubAPIURL: "http://127.0.0.1:1"},
+			body: prPayloadWithSender("azylman/aerial", "auto_merge_disabled", false, "feat", "", "clean", "azylman", "User"),
+		},
+		{
+			name: "bot auto merge without a conflict forwards disarm by type", wantPRNumber: 42, event: ghEventPullRequest,
+			body:       prPayloadWithSender("azylman/aerial", "auto_merge_disabled", false, "feat", "", "clean", "github-actions", "Bot"),
+			wantPaths:  []string{ownedPRKey + "HandleAutoMergeDisarmed/send"},
+			wantBodies: []string{`"repo":"azylman/aerial","pr_number":42,"head_sha":"` + ownedHead + `"`},
+		},
+		{
+			name: "bot auto merge without a conflict forwards disarm by login suffix", wantPRNumber: 42, event: ghEventPullRequest,
+			body:       prPayloadWithSender("azylman/aerial", "auto_merge_disabled", false, "feat", "", "clean", "dependabot[bot]", ""),
+			wantPaths:  []string{ownedPRKey + "HandleAutoMergeDisarmed/send"},
+			wantBodies: []string{`"repo":"azylman/aerial","pr_number":42,"head_sha":"` + ownedHead + `"`},
 		},
 	}
 }
@@ -628,8 +684,8 @@ func restateOwnedPullRequestSecurityCases() []restateOwnedGitHubCase {
 		{
 			name: "same-repo pr in forked repository with matching full_name self-registers", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{Bots: defaultOwnerBots, GitHubOwner: "azylman"},
 			body:       []byte(`{"action":"opened","number":42,"pull_request":{"number":42,"title":"Forked repo PR","state":"open","body":` + fmt.Sprintf("%q", aerialBody("aerial", ownedThread)) + `,"user":{"login":"azylman"},"head":{"ref":"feat","sha":"` + ownedHead + `","repo":{"full_name":"azylman/aerial","fork":true}}},"repository":{"full_name":"azylman/aerial"},"sender":{"login":"azylman"}}`),
-			wantPaths:  []string{ownedPRKey + "HandleSelfRegistered/send", ownedPRKey + "HandleOpened/send"},
-			wantBodies: []string{`"target_id":"` + ownedThread + `"`, `"event":"opened"`},
+			wantPaths:  []string{ownedPRKey + "HandleSelfRegistered/send", ownedPRKey + "HandleOpened/send", ownedPRKey + "HandleApprovalPassed/send"},
+			wantBodies: []string{`"target_id":"` + ownedThread + `"`, `"event":"opened"`, `"head_sha":"` + ownedHead + `"`},
 		},
 	}
 }
@@ -1004,4 +1060,64 @@ func TestProcessOwnedWorkflowRun_RoboRevOverrideMetric(t *testing.T) {
 			assert.Equal(t, before+tc.wantDelta, testutil.ToFloat64(counter), "aerial_roborev_overrides_total{repo=%q}", tc.repo)
 		})
 	}
+}
+
+func TestReadyForReviewAutoUpdateDeliveryKey(t *testing.T) {
+	t.Parallel()
+	h := newOwnedHarness(t, Config{AutoUpdatePRAuthors: []string{"dependabot[bot]"}}, &ownedIngress{sendCode: http.StatusAccepted, callCode: http.StatusOK, callBody: "{}"}, "{}")
+	payload := prPayload("azylman/aerial", "ready_for_review", false, "feat", "", "")
+
+	for _, delivery := range []string{"d1", "d1", "d2", ""} {
+		_, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventPullRequest, delivery, payload)
+		require.NoError(t, err)
+	}
+
+	h.assertEdgeOnly(t,
+		[]string{
+			ownedPRKey + "HandleReadyForReview/send",
+			ownedRepoK + "HandleAutoUpdate/send",
+			ownedPRKey + "HandleReadyForReview/send",
+			ownedRepoK + "HandleAutoUpdate/send",
+			ownedPRKey + "HandleReadyForReview/send",
+			ownedRepoK + "HandleAutoUpdate/send",
+			ownedPRKey + "HandleReadyForReview/send",
+			ownedRepoK + "HandleAutoUpdate/send",
+		},
+		[]string{
+			`"pr_number":42,"head_sha":"` + ownedHead + `"`,
+			`"check_name":"ready_for_review:d1","auto_update":{"authors":["dependabot[bot]"]}}`,
+			`"pr_number":42,"head_sha":"` + ownedHead + `"`,
+			`"check_name":"ready_for_review:d1","auto_update":{"authors":["dependabot[bot]"]}}`,
+			`"pr_number":42,"head_sha":"` + ownedHead + `"`,
+			`"check_name":"ready_for_review:d2","auto_update":{"authors":["dependabot[bot]"]}}`,
+			`"pr_number":42,"head_sha":"` + ownedHead + `"`,
+			`"check_name":"ready_for_review","auto_update":{"authors":["dependabot[bot]"]}}`,
+		},
+	)
+}
+
+func TestReadyForReviewAutoUpdateSendFailureRetries(t *testing.T) {
+	t.Parallel()
+	h := newOwnedHarness(t, Config{AutoUpdatePRAuthors: []string{"dependabot[bot]"}}, &ownedIngress{
+		sendCode: http.StatusAccepted,
+		sendCodes: map[string]int{
+			ownedRepoK + "HandleAutoUpdate/send": http.StatusServiceUnavailable,
+		},
+		callCode: http.StatusOK,
+		callBody: "{}",
+	}, "{}")
+	payload := prPayload("azylman/aerial", "ready_for_review", false, "feat", "", "")
+
+	_, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventPullRequest, "d1", payload)
+	require.Error(t, err)
+	failed, terminal := restateSendFailure(err)
+	require.True(t, failed, "restateSendFailure() failed, want retryable")
+	require.False(t, terminal, "restateSendFailure() terminal, want retryable")
+	h.assertEdgeOnly(t,
+		[]string{ownedPRKey + "HandleReadyForReview/send", ownedRepoK + "HandleAutoUpdate/send"},
+		[]string{
+			`"pr_number":42,"head_sha":"` + ownedHead + `"`,
+			`"check_name":"ready_for_review:d1","auto_update":{"authors":["dependabot[bot]"]}}`,
+		},
+	)
 }

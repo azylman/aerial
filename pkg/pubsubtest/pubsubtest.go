@@ -1,5 +1,6 @@
-// Package pubsubtest holds declarative fakes for pkg/pubsub: a recording
-// Message, a fault-injecting Bus wrapper and a ConsumerStatsProvider.
+// Package pubsubtest holds declarative fakes for pkg/pubsub: a hermetic
+// in-memory MemoryBus, a recording Message, a fault-injecting Bus wrapper and
+// a ConsumerStatsProvider.
 package pubsubtest
 
 import (
@@ -25,7 +26,7 @@ type Message struct {
 	Hdr       nats.Header
 	Delivered uint64
 
-	AckErr, NakErr, TermErr, SnoozeErr, InProgressErr error
+	AckErr, NakErr, TermErr, InProgressErr error
 
 	mu    sync.Mutex
 	calls []string
@@ -56,11 +57,6 @@ func (m *Message) NakWithDelay(delay time.Duration) error {
 // Term records "term".
 func (m *Message) Term() error { return m.record("term", m.TermErr) }
 
-// Snooze records "snooze <delay>".
-func (m *Message) Snooze(delay time.Duration) error {
-	return m.record(fmt.Sprintf("snooze %s", delay), m.SnoozeErr)
-}
-
 // InProgress records "in_progress".
 func (m *Message) InProgress() error { return m.record("in_progress", m.InProgressErr) }
 
@@ -88,9 +84,6 @@ func (m *Message) Termed() bool { return m.has("term") }
 // NakDelay returns the delay of the last NakWithDelay call, and whether one happened.
 func (m *Message) NakDelay() (time.Duration, bool) { return m.lastDelay("nak ") }
 
-// SnoozeDelay returns the delay of the last Snooze call, and whether one happened.
-func (m *Message) SnoozeDelay() (time.Duration, bool) { return m.lastDelay("snooze ") }
-
 // InProgressCount returns how many times InProgress was called.
 func (m *Message) InProgressCount() int {
 	n := 0
@@ -114,7 +107,7 @@ func (m *Message) lastDelay(prefix string) (time.Duration, bool) {
 	return 0, false
 }
 
-// FaultBus wraps a pubsub.Bus (normally pubsub.NewMemoryBus()). A non-nil
+// FaultBus wraps a pubsub.Bus (normally NewMemoryBus()). A non-nil
 // error field is returned by its method without calling the embedded Bus;
 // otherwise the embedded Bus handles the call. When Handled is non-nil, each
 // subscribed handler's return value is sent to it after the handler returns.

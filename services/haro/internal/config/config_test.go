@@ -62,7 +62,6 @@ func TestLoadConfigFile(t *testing.T) {
 		name        string
 		path        string
 		dbURL       string
-		envPassword string
 		envAuth     string
 		wantErr     bool
 		wantPort    string
@@ -71,17 +70,16 @@ func TestLoadConfigFile(t *testing.T) {
 		wantSources int
 		wantAuth    bool
 	}{
-		{"valid config", validPath, "postgres://user:pass@host:5432/db", "", "", false, "4005", "America/Chicago", "postgres://user:pass@host:5432/db", 0, false},
-		{"valid config with extra_event_sources", extraPath, "postgres://user:pass@host:5432/db", "", "", false, "4005", "America/Chicago", "postgres://user:pass@host:5432/db", 1, false},
-		{"empty dbURL falls back to decomposed POSTGRES_PASSWORD", validPath, "", "secretpass", "", false, "4005", "America/Chicago", "postgres://aerial:secretpass@postgres:5432/aerial?sslmode=disable", 0, false},
-		{"valid K8S_AUTH_ENABLED true overrides yaml", validPath, "postgres://user:pass@host:5432/db", "", "true", false, "4005", "America/Chicago", "postgres://user:pass@host:5432/db", 0, true},
-		{"invalid K8S_AUTH_ENABLED returns error", validPath, "postgres://user:pass@host:5432/db", "", "not-a-bool", true, "", "", "", 0, false},
-		{"missing file", filepath.Join(tmpDir, "missing.yaml"), "postgres://localhost/db", "", "", true, "", "", "", 0, false},
-		{"malformed yaml", malformedPath, "postgres://localhost/db", "", "", true, "", "", "", 0, false},
-		{"missing port", noPortPath, "postgres://localhost/db", "", "", true, "", "", "", 0, false},
-		{"missing timezone", noTZPath, "postgres://localhost/db", "", "", true, "", "", "", 0, false},
-		{"empty dbURL", validPath, "", "", "", true, "", "", "", 0, false},
-		{"empty path", "", "postgres://localhost/db", "", "", true, "", "", "", 0, false},
+		{"valid config", validPath, "postgres://user:pass@host:5432/db", "", false, "4005", "America/Chicago", "postgres://user:pass@host:5432/db", 0, false},
+		{"valid config with extra_event_sources", extraPath, "postgres://user:pass@host:5432/db", "", false, "4005", "America/Chicago", "postgres://user:pass@host:5432/db", 1, false},
+		{"valid K8S_AUTH_ENABLED true overrides yaml", validPath, "postgres://user:pass@host:5432/db", "true", false, "4005", "America/Chicago", "postgres://user:pass@host:5432/db", 0, true},
+		{"invalid K8S_AUTH_ENABLED returns error", validPath, "postgres://user:pass@host:5432/db", "not-a-bool", true, "", "", "", 0, false},
+		{"missing file", filepath.Join(tmpDir, "missing.yaml"), "postgres://localhost/db", "", true, "", "", "", 0, false},
+		{"malformed yaml", malformedPath, "postgres://localhost/db", "", true, "", "", "", 0, false},
+		{"missing port", noPortPath, "postgres://localhost/db", "", true, "", "", "", 0, false},
+		{"missing timezone", noTZPath, "postgres://localhost/db", "", true, "", "", "", 0, false},
+		{"empty dbURL", validPath, "", "", true, "", "", "", 0, false},
+		{"empty path", "", "postgres://localhost/db", "", true, "", "", "", 0, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -92,7 +90,7 @@ func TestLoadConfigFile(t *testing.T) {
 			t.Setenv("POSTGRES_HOST", "")
 			t.Setenv("POSTGRES_PORT", "")
 			t.Setenv("POSTGRES_USER", "")
-			t.Setenv("POSTGRES_PASSWORD", tc.envPassword)
+			t.Setenv("POSTGRES_PASSWORD", "")
 			t.Setenv("POSTGRES_DB", "")
 			t.Setenv("K8S_AUTH_ENABLED", tc.envAuth)
 
@@ -122,7 +120,7 @@ func writeTestConfigs(t *testing.T, tmpDir string) (pathWithBoth, pathWithoutEri
 		{pathWithBoth, "port: '4005'\ntimezone: 'UTC'\neri_url: 'http://yaml.eri:8088/'\nvanadis_url: 'http://yaml.vanadis:4025/'\n"},
 		{pathWithoutEri, "port: '4005'\ntimezone: 'UTC'\nvanadis_url: 'http://yaml.vanadis:8080'\n"},
 		{pathWithoutVanadis, "port: '4005'\ntimezone: 'UTC'\neri_url: 'http://yaml.eri:8080'\n"},
-		{pathWithRestate, "port: '4005'\ntimezone: 'UTC'\neri_url: 'http://yaml.eri:8088/'\nvanadis_url: 'http://yaml.vanadis:4025/'\nrestate_url: 'http://yaml.restate:8080/'\nagent_name: 'agent-alpha'\n"},
+		{pathWithRestate, "port: '4005'\ntimezone: 'UTC'\neri_url: 'http://yaml.eri:8088/'\nvanadis_url: 'http://yaml.vanadis:4025/'\nrestate_ingress_url: 'http://yaml.restate:8080/'\nrestate_advertise_url: 'http://yaml.haro:9080/'\nagent_name: 'agent-alpha'\n"},
 	} {
 		require.NoError(t, os.WriteFile(f.path, []byte(f.content), 0o644), "write %s", f.path)
 	}
@@ -182,33 +180,31 @@ func TestLoadConfig_URLResolution(t *testing.T) {
 			wantAgentName:    "aerial",
 		},
 		{
-			name:             "restate url and agent name loaded from yaml",
+			name:             "restate urls and agent name loaded from yaml",
 			path:             pathWithRestate,
 			wantEriURL:       "http://yaml.eri:8088",
 			wantVanadisURL:   "http://yaml.vanadis:4025",
 			wantRestateURL:   "http://yaml.restate:8080",
 			wantRestatePort:  "9080",
 			wantRestateAdmin: "http://restate.aerial:9070",
-			wantRestateAdv:   "http://haro.default.svc.cluster.local:9080",
+			wantRestateAdv:   "http://yaml.haro:9080",
 			wantAgentName:    "agent-alpha",
 		},
 		{
-			name: "env restate url and agent name take precedence over yaml",
+			name: "env restate port and urls override yaml",
 			path: pathWithRestate,
 			env: map[string]string{
-				"RESTATE_INGRESS_URL":   "http://env.restate:8080/",
-				"RESTATE_PORT":          "9099",
-				"RESTATE_ADMIN_URL":     "http://admin.restate:9070/",
-				"RESTATE_ADVERTISE_URL": "http://adv.restate:9080/",
-				"AGENT_NAME":            "agent-beta",
+				"RESTATE_INGRESS_URL": "http://env.restate:8080/",
+				"RESTATE_PORT":        "9099",
+				"RESTATE_ADMIN_URL":   "http://admin.restate:9070/",
 			},
 			wantEriURL:       "http://yaml.eri:8088",
 			wantVanadisURL:   "http://yaml.vanadis:4025",
 			wantRestateURL:   "http://env.restate:8080",
 			wantRestatePort:  "9099",
 			wantRestateAdmin: "http://admin.restate:9070",
-			wantRestateAdv:   "http://adv.restate:9080",
-			wantAgentName:    "agent-beta",
+			wantRestateAdv:   "http://yaml.haro:9080",
+			wantAgentName:    "agent-alpha",
 		},
 		{
 			name:    "missing eri url returns error",
@@ -229,8 +225,6 @@ func TestLoadConfig_URLResolution(t *testing.T) {
 			t.Setenv("RESTATE_INGRESS_URL", tc.env["RESTATE_INGRESS_URL"])
 			t.Setenv("RESTATE_PORT", tc.env["RESTATE_PORT"])
 			t.Setenv("RESTATE_ADMIN_URL", tc.env["RESTATE_ADMIN_URL"])
-			t.Setenv("RESTATE_ADVERTISE_URL", tc.env["RESTATE_ADVERTISE_URL"])
-			t.Setenv("AGENT_NAME", tc.env["AGENT_NAME"])
 			dbURL := "postgres://localhost/db"
 			if val, ok := tc.env["DATABASE_URL"]; ok {
 				dbURL = val
@@ -248,7 +242,7 @@ func TestLoadConfig_URLResolution(t *testing.T) {
 			if !tc.wantErr {
 				assert.Equal(t, tc.wantEriURL, cfg.EriURL, "cfg.EriURL")
 				assert.Equal(t, tc.wantVanadisURL, cfg.VanadisURL, "cfg.VanadisURL")
-				assert.Equal(t, tc.wantRestateURL, cfg.RestateURL, "cfg.RestateURL")
+				assert.Equal(t, tc.wantRestateURL, cfg.RestateIngressURL, "cfg.RestateIngressURL")
 				assert.Equal(t, tc.wantRestatePort, cfg.RestatePort, "cfg.RestatePort")
 				assert.Equal(t, tc.wantRestateAdmin, cfg.RestateAdminURL, "cfg.RestateAdminURL")
 				assert.Equal(t, tc.wantRestateAdv, cfg.RestateAdvertiseURL, "cfg.RestateAdvertiseURL")

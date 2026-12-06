@@ -261,7 +261,7 @@ func TestBuildObject_TransitionErrorPropagation(t *testing.T) {
 			c2 := model.VanadisChunk{ID: "c2", BuildID: "b-trans", ChunkIndex: 1, Title: "Chunk 2", Instructions: "Inst 2", Status: "pending", Mode: "pr", Repo: "aerial", DependsOn: []string{"c1"}, TargetFiles: []string{"pkg/b.go"}}
 			st := seededStoreOnly(t, []model.VanadisBuild{b1}, []model.VanadisChunk{c1, c2})
 
-			bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor(t.TempDir(), &mockEriClient{}, pubsub.NewMemoryBus(), "token", "example-owner", nil))
+			bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor(t.TempDir(), &mockEriClient{}, pubsubtest.NewMemoryBus(), "token", "example-owner", nil))
 			bo.runtimeFactory = func(restate.ObjectContext) objectRuntime {
 				rt := newFakeObjectRuntime("b-trans")
 				rt.runStepErr = errors.New("transition failed")
@@ -336,7 +336,7 @@ func TestBuildObject_AuthoritativeFailureContinuation(t *testing.T) {
 	// error only after the failure is durable. The sibling keeps the build
 	// running, and ClearState is never called on a running build.
 	eriFail := &mockEriClient{promptFn: func(context.Context, string, string) error { return errors.New("prompt unavailable") }}
-	execFail := executor.NewExecutor(t.TempDir(), eriFail, pubsub.NewMemoryBus(), "token", "example-owner", nil)
+	execFail := executor.NewExecutor(t.TempDir(), eriFail, pubsubtest.NewMemoryBus(), "token", "example-owner", nil)
 	bRunning := model.VanadisBuild{ID: "b-running", Status: "running", ThreadID: "th-1"}
 	cAction := model.VanadisChunk{ID: "c1", BuildID: "b-running", Status: "running", Mode: chunkModeAction}
 	cSibling := model.VanadisChunk{ID: "c2", BuildID: "b-running", ChunkIndex: 1, Status: "running", Mode: chunkModeAction}
@@ -355,7 +355,7 @@ func TestBuildObject_AuthoritativeFailureContinuation(t *testing.T) {
 
 	// 4. FailChunk success on failed build leaves fakeRT.cleared false (non-terminal failed state)
 	eriSuccess := &mockEriClient{}
-	execSuccess := executor.NewExecutor(t.TempDir(), eriSuccess, pubsub.NewMemoryBus(), "token", "example-owner", nil)
+	execSuccess := executor.NewExecutor(t.TempDir(), eriSuccess, pubsubtest.NewMemoryBus(), "token", "example-owner", nil)
 	cRunningPR := model.VanadisChunk{ID: "c1", BuildID: "b-failed", Mode: "pr", Repo: "aerial", Status: "running"}
 	cRunningPR.PRNumber = 101
 	storeFailChunkOk := seededStoreOnly(t, []model.VanadisBuild{bFailed}, []model.VanadisChunk{cRunningPR})

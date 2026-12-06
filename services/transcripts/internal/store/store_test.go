@@ -312,6 +312,13 @@ func TestAcquireThreadSummaryLockExclusion(t *testing.T) {
 	defer cancel()
 	_, waitErr := store.AcquireThreadSummaryLock(waitCtx, "thread-1")
 	require.ErrorContains(t, waitErr, "acquire summary lock", "contended AcquireThreadSummaryLock()")
+	// The client gave up at its deadline, but the server backend may still be
+	// queued on the lock until the async cancel lands; it would grab thread-1
+	// on release and make the count below race. Terminate it and wait (up to
+	// 5 s) for it to exit before releasing.
+	_, killErr := store.db.ExecContext(ctx,
+		`SELECT pg_terminate_backend(pid, 5000) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`)
+	require.NoError(t, killErr, "terminate abandoned lock waiter")
 	other, err := store.AcquireThreadSummaryLock(ctx, "thread-2")
 	require.NoError(t, err, "other thread AcquireThreadSummaryLock()")
 	other()
@@ -444,23 +451,6 @@ func TestDestroyConn(t *testing.T) {
 			runDestroyConnCase(context.Background(), t, store, tc.name, tc.holdLock, tc.closeBefore)
 		})
 	}
-}
-
-func TestApplyBatchToolCallID(t *testing.T) {
-	t.Parallel()
-	epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	batch := testBatch("sess-tools", epoch, 0, 0, false, false)
-	batch.Steps[0].ToolCalls = []transcriptwire.TranscriptToolCall{{Name: "bash", ID: "call-9"}}
-	batch.Steps[0].ToolName = "bash"
-	store := newTestStore(t, "aerial")
-	_, err := store.ApplyBatch(context.Background(), batch)
-	require.NoError(t, err, "ApplyBatch")
-	steps, err := store.GetSteps(context.Background(), "aerial", "sess-tools", 0, 0)
-	require.NoError(t, err, "GetSteps")
-	require.Len(t, steps, 1, "steps")
-	var toolCallID string
-	require.NoError(t, store.db.QueryRowContext(context.Background(), `SELECT tool_call_id FROM transcript_steps WHERE agent = 'aerial' AND session_id = 'sess-tools' AND step_index = 0`).Scan(&toolCallID), "query tool_call_id")
-	require.Equal(t, "call-9", toolCallID, "tool_call_id")
 }
 
 func TestParseStepCreatedAt(t *testing.T) {

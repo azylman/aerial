@@ -3,9 +3,11 @@ package approvals
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/bwmarrin/discordgo"
 
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
 )
 
@@ -17,43 +19,58 @@ const (
 	colorCancelled = 0x6c7086
 	colorExpired   = 0x9399b2
 
-	maxEmbedTitleLen       = 256
-	maxEmbedDescriptionLen = 4096
-	maxStepOutputLen       = 200
-	buttonsPerRow          = 5
+	maxCardTitleLen  = 256
+	maxCardTextRunes = 4000
+	maxStepOutputLen = 200
+	buttonsPerRow    = 5
 )
 
-// RenderCard renders an Approval into a Discord MessageSend payload with redacted fields,
-// status styling, optional expiry timestamp, and up to 2 ActionRows (5 buttons per row).
+// RenderCard renders an Approval into a Discord Components V2 MessageSend payload with
+// redacted fields, status accent color, optional expiry timestamp, and up to 2 ActionRows.
 func RenderCard(a Approval) *discordgo.MessageSend {
-	embed := buildEmbed(a)
-	components := buildActionRows(a)
+	return RenderCardWithEmojis(a, nil)
+}
+
+// RenderCardWithEmojis renders an Approval into a Discord Components V2 MessageSend payload
+// using resolved checklist Application Emojis (falling back to Unicode glyphs when emojis is nil).
+func RenderCardWithEmojis(a Approval, emojis *progresscard.EmojiSet) *discordgo.MessageSend {
 	return &discordgo.MessageSend{
-		Embeds:          []*discordgo.MessageEmbed{embed},
-		Components:      components,
+		Flags:           discordgo.MessageFlagsIsComponentsV2,
+		Components:      []discordgo.MessageComponent{buildContainer(a, emojis)},
 		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
 	}
 }
 
-// RenderCardEdit renders an Approval into a Discord MessageEdit payload for updating an existing card.
+// RenderCardEdit renders an Approval into a Discord Components V2 MessageEdit payload for updating an existing card.
+// Setting Embeds to a pointer to a nil slice marshals "embeds":null so Discord clears legacy embeds when
+// converting pre-migration approval cards to Components V2.
 func RenderCardEdit(a Approval) *discordgo.MessageEdit {
-	send := RenderCard(a)
-	embeds := send.Embeds
+	return RenderCardEditWithEmojis(a, nil)
+}
+
+// RenderCardEditWithEmojis renders an Approval into a Discord Components V2 MessageEdit payload
+// using resolved checklist Application Emojis (falling back to Unicode glyphs when emojis is nil).
+func RenderCardEditWithEmojis(a Approval, emojis *progresscard.EmojiSet) *discordgo.MessageEdit {
+	send := RenderCardWithEmojis(a, emojis)
+	var clearEmbeds []*discordgo.MessageEmbed
 	components := send.Components
 	return &discordgo.MessageEdit{
 		Channel:         a.ChannelID,
 		ID:              a.MessageID,
-		Embeds:          &embeds,
+		Flags:           send.Flags,
+		Embeds:          &clearEmbeds,
 		Components:      &components,
 		AllowedMentions: send.AllowedMentions,
 	}
 }
 
-func buildEmbed(a Approval) *discordgo.MessageEmbed {
-	title := truncate(strings.TrimSpace(delivery.RedactOutbound(a.Title)), maxEmbedTitleLen)
+func buildContainer(a Approval, emojis *progresscard.EmojiSet) *discordgo.Container {
+	title := truncate(strings.TrimSpace(delivery.RedactOutbound(a.Title)), maxCardTitleLen)
 	if title == "" {
 		title = "Action Approval"
 	}
+	headerText := "## " + title
+	footerText := "-# " + statusLabel(a.Status) + " • " + a.ID
 
 	var sections []string
 	if summary := strings.TrimSpace(delivery.RedactOutbound(a.Summary)); summary != "" {
@@ -83,31 +100,37 @@ func buildEmbed(a Approval) *discordgo.MessageEmbed {
 	if len(a.Results) > 0 {
 		lines := make([]string, 0, len(a.Results))
 		for _, res := range a.Results {
-			icon := "✅"
-			detail := strings.TrimSpace(delivery.RedactOutbound(res.Output))
-			if !res.OK {
-				icon = "❌"
-				if errText := strings.TrimSpace(delivery.RedactOutbound(res.Error)); errText != "" {
-					detail = errText
-				}
+			if res.OK {
+				lines = append(lines, fmt.Sprintf("%s `%s/%s`", emojis.Glyph(progresscard.BadgeDone), res.Server, res.Tool))
+				continue
 			}
-			line := fmt.Sprintf("%s `%s/%s`", icon, res.Server, res.Tool)
-			if detail != "" {
-				line += ": " + truncate(detail, maxStepOutputLen)
+			line := fmt.Sprintf("%s `%s/%s`", emojis.Glyph(progresscard.BadgeFailed), res.Server, res.Tool)
+			if errText := strings.TrimSpace(delivery.RedactOutbound(res.Error)); errText != "" {
+				line += ": " + truncate(errText, maxStepOutputLen)
 			}
 			lines = append(lines, line)
 		}
 		sections = append(sections, strings.Join(lines, "\n"))
 	}
 
-	desc := truncate(strings.Join(sections, "\n\n"), maxEmbedDescriptionLen)
-	return &discordgo.MessageEmbed{
-		Title:       title,
-		Description: desc,
-		Color:       statusColor(a.Status),
-		Footer: &discordgo.MessageEmbedFooter{
-			Text: statusLabel(a.Status) + " • " + a.ID,
-		},
+	rows := buildActionRows(a)
+	components := make([]discordgo.MessageComponent, 0, 2+len(rows)+1)
+	components = append(components, &discordgo.TextDisplay{Content: headerText})
+
+	if len(sections) > 0 {
+		bodyBudget := max(0, maxCardTextRunes-utf8.RuneCountInString(headerText)-utf8.RuneCountInString(footerText))
+		if bodyText := truncate(strings.Join(sections, "\n\n"), bodyBudget); bodyText != "" {
+			components = append(components, &discordgo.TextDisplay{Content: bodyText})
+		}
+	}
+
+	components = append(components, rows...)
+	components = append(components, &discordgo.TextDisplay{Content: footerText})
+
+	color := statusColor(a.Status)
+	return &discordgo.Container{
+		AccentColor: &color,
+		Components:  components,
 	}
 }
 

@@ -29,7 +29,7 @@ func NewRouter(deps InteractionDeps) *Router {
 	if memClient == nil {
 		memClient = &http.Client{
 			Timeout:   2 * time.Second,
-			Transport: k8sauth.NewServiceAccountTransport(http.DefaultTransport, ""),
+			Transport: k8sauth.NewServiceAccountTransport(http.DefaultTransport, deps.TokenPath),
 		}
 	}
 	return &Router{
@@ -99,7 +99,7 @@ func (r *Router) Handle(ctx context.Context, s *discordgo.Session, i *discordgo.
 		return
 	}
 
-	if i.Type != discordgo.InteractionApplicationCommand {
+	if i.Type != discordgo.InteractionApplicationCommand && i.Type != discordgo.InteractionMessageComponent {
 		return
 	}
 
@@ -118,12 +118,17 @@ func (r *Router) Handle(ctx context.Context, s *discordgo.Session, i *discordgo.
 		if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 			Type: discordgo.InteractionResponseChannelMessageWithSource,
 			Data: &discordgo.InteractionResponseData{
-				Content: "⛔ Unauthorized: Slash commands require administrator privileges.",
+				Content: "⛔ Unauthorized: This action requires administrator privileges.",
 				Flags:   discordgo.MessageFlagsEphemeral,
 			},
 		}); err != nil {
 			log.Printf("[Interactions] Failed to respond unauthorized: %v", err)
 		}
+		return
+	}
+
+	if i.Type == discordgo.InteractionMessageComponent {
+		r.handleComponent(context.WithoutCancel(ctx), s, i, user)
 		return
 	}
 

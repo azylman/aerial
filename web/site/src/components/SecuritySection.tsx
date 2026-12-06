@@ -12,10 +12,10 @@ export const SECURITY_PILLARS: readonly SecurityPillar[] = [
   {
     id: 'github-push-proxy',
     title: 'GitHub & Git Push Proxy',
-    badge: 'Loopback Egress Proxy',
+    badge: 'Egress Proxy Service',
     summary: 'Agents never hold a GitHub token in their environment or git config.',
     bullets: [
-      'A pod-local loopback proxy injects GitHub credentials in memory on outbound API and smart-HTTP requests.',
+      'A standalone egress-proxy Service, reachable only from labelled client pods, injects GitHub credentials in memory on outbound API and smart-HTTP requests.',
       'Fail-closed packfile scanning unpacks blobs and deltas on every git push and inspects API writes for secrets before egress.',
       'Container registry token requests are restricted to pull-only repository scopes.',
     ],

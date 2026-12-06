@@ -34,12 +34,13 @@ type IndexerClient struct {
 	httpClient *http.Client
 }
 
-// NewIndexerClient builds an IndexerClient for stack against baseURL.
-func NewIndexerClient(baseURL, stack string, httpClient *http.Client) *IndexerClient {
+// NewIndexerClient builds an IndexerClient for stack against baseURL. A nil httpClient sends the
+// ServiceAccount token read from tokenPath (empty means k8sauth.DefaultTokenPath).
+func NewIndexerClient(baseURL, stack, tokenPath string, httpClient *http.Client) *IndexerClient {
 	if httpClient == nil {
 		httpClient = &http.Client{
 			Timeout:   15 * time.Second,
-			Transport: k8sauth.NewServiceAccountTransport(http.DefaultTransport, ""),
+			Transport: k8sauth.NewServiceAccountTransport(http.DefaultTransport, tokenPath),
 		}
 	}
 	return &IndexerClient{

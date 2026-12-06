@@ -26,6 +26,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/eri/pkg/classifier"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -825,7 +826,7 @@ func TestTurnExecution_StoreDelegates(t *testing.T) {
 	fake := testStore(t)
 	closedFake, closedDB := newTestStore(t)
 	_ = closedDB.Close()
-	memBus := pubsub.NewMemoryBus()
+	memBus := pubsubtest.NewMemoryBus()
 	t.Cleanup(func() { _ = memBus.Close() })
 	require.NoError(t, pubsub.EnsureCoreStreams(context.Background(), memBus), "EnsureCoreStreams")
 

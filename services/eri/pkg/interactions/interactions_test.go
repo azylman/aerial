@@ -100,7 +100,7 @@ func setupTestRouter(adminID string, httpStatus int) (*Router, *config.Config, *
 		AdminUsers: []string{adminID},
 		Channels:   map[string]config.ChannelPolicy{"chan-1": {Mode: "thread"}, "chan-2": {Mode: "mention"}},
 	})
-	return NewRouter(InteractionDeps{Config: cfg, MemoryURL: "http://127.0.0.1:1"}), cfg, transport, newMockDiscordSession(transport)
+	return NewRouter(InteractionDeps{TokenPath: testSATokenPath, Config: cfg, MemoryURL: "http://127.0.0.1:1"}), cfg, transport, newMockDiscordSession(transport)
 }
 
 func mkOpt(name string, optType discordgo.ApplicationCommandOptionType, val any) *discordgo.ApplicationCommandInteractionDataOption {
@@ -387,7 +387,6 @@ func TestRouter_AuthAndDispatch(t *testing.T) {
 
 type statusTestCase struct {
 	name          string
-	gitCommitEnv  string
 	deployStatus  string
 	hasDeployFn   bool
 	seedFacts     bool
@@ -462,10 +461,6 @@ func setupStatusRouter(t *testing.T, tc statusTestCase, memSrvURL string, haroSr
 
 func runHandleStatusCase(t *testing.T, tc statusTestCase, memSrvURL string) {
 	t.Helper()
-	if tc.gitCommitEnv != "" {
-		t.Setenv("GIT_COMMIT", tc.gitCommitEnv)
-	}
-
 	haroSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		crons, oneShots := buildStatusHaroFixtures(tc, time.Now().UTC())
@@ -500,7 +495,7 @@ func TestRouter_HandleStatus(t *testing.T) {
 
 	tests := []statusTestCase{
 		{name: "StandardWithFactsAndCron", deployStatus: "`aerial@bfed897` (Live, healthy)", hasDeployFn: true, seedFacts: true, seedCrons: true, wantSubstrs: []string{"**Runtime**:", "`aerial@bfed897`", "1 facts recorded", "Morning briefing"}},
-		{name: "FallbackEnvAndIdle", gitCommitEnv: "abcdef123456", wantSubstrs: []string{"`aerial@abcdef1`", "`Idle`"}},
+		{name: "FallbackLiveAndIdle", wantSubstrs: []string{"Live, healthy", "`Idle`"}},
 		{name: "AdvancedBranchesAndSchedules", hasDeployFn: true, seedCrons: true, seedOneShots: true, seedActive: true, wantSubstrs: []string{"Follow up on PR deployment"}},
 		{name: "HaroConfigFallback", seedFacts: true, seedCrons: true, haroInConfig: true, wantSubstrs: []string{"Morning briefing"}},
 		{name: "CovenConfigFallback", seedCrons: true, covenInConfig: true, wantSubstrs: []string{"Hourly health check", "1 facts recorded"}},

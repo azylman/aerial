@@ -493,7 +493,6 @@ spec:
                   - coven
                   - console
                   - prospera
-                  - victoriametrics
                   - vmsingle
                   - vision
                   - vision-restate
@@ -507,6 +506,14 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: coverage-ingest
+      ports:
+        - port: 8080
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: runner
+              actions.github.com/scale-set-name: deploy-runner-aerial-config
       ports:
         - port: 8080
           protocol: TCP
@@ -533,7 +540,6 @@ spec:
                   - eri-restate
                   - coven
                   - vmsingle
-                  - victoriametrics
                   - gatus
                   - coverage-ingest
       ports:
@@ -559,16 +565,9 @@ spec:
                 operator: In
                 values:
                   - restate-green
-                  - restate
         - podSelector:
             matchExpressions:
               - key: app
-                operator: In
-                values:
-                  - restate-operator
-        - podSelector:
-            matchExpressions:
-              - key: app.kubernetes.io/name
                 operator: In
                 values:
                   - restate-operator
@@ -587,7 +586,6 @@ spec:
                   - prospera
                   - gatus
                   - vmsingle
-                  - victoriametrics
                   - coverage-ingest
       ports:
         - port: 4008
@@ -614,7 +612,6 @@ spec:
                   - eri
                   - eri-restate
                   - vmsingle
-                  - victoriametrics
                   - gatus
       ports:
         - port: 8080
@@ -641,7 +638,6 @@ spec:
                   - eri
                   - eri-restate
                   - vmsingle
-                  - victoriametrics
                   - gatus
       ports:
         - port: 8080
@@ -695,16 +691,9 @@ spec:
                 operator: In
                 values:
                   - restate-green
-                  - restate
         - podSelector:
             matchExpressions:
               - key: app
-                operator: In
-                values:
-                  - restate-operator
-        - podSelector:
-            matchExpressions:
-              - key: app.kubernetes.io/name
                 operator: In
                 values:
                   - restate-operator
@@ -746,16 +735,9 @@ spec:
                 operator: In
                 values:
                   - restate-green
-                  - restate
         - podSelector:
             matchExpressions:
               - key: app
-                operator: In
-                values:
-                  - restate-operator
-        - podSelector:
-            matchExpressions:
-              - key: app.kubernetes.io/name
                 operator: In
                 values:
                   - restate-operator
@@ -796,16 +778,9 @@ spec:
                 operator: In
                 values:
                   - restate-green
-                  - restate
         - podSelector:
             matchExpressions:
               - key: app
-                operator: In
-                values:
-                  - restate-operator
-        - podSelector:
-            matchExpressions:
-              - key: app.kubernetes.io/name
                 operator: In
                 values:
                   - restate-operator
@@ -819,7 +794,6 @@ spec:
                 operator: In
                 values:
                   - eri
-                  - victoriametrics
                   - vmsingle
                   - gatus
                   - coverage-ingest
@@ -872,15 +846,6 @@ spec:
               - key: app.kubernetes.io/name
                 operator: In
                 values:
-                  - restate-operator
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: default
-          podSelector:
-            matchExpressions:
-              - key: app.kubernetes.io/name
-                operator: In
-                values:
                   - vanadis
                   - vanadis-nats
                   - vanadis-restate
@@ -893,7 +858,6 @@ spec:
                   - vision
                   - vision-restate
                   - vmsingle
-                  - victoriametrics
                   - gatus
                   - eri-restate
         - namespaceSelector: {}
@@ -928,7 +892,6 @@ spec:
                 operator: In
                 values:
                   - vmsingle
-                  - victoriametrics
       ports:
         - port: 5122
           protocol: TCP
@@ -986,7 +949,6 @@ spec:
                 operator: In
                 values:
                   - vmsingle
-                  - victoriametrics
                   - gatus
                   - coverage-ingest
       ports:
@@ -995,5 +957,25 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: egress-proxy
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: github-mcp-ingress-netpol
+  namespace: default
+spec:
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: egress-proxy
+      ports:
+        - port: 8080
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: github-mcp
   policyTypes:
     - Ingress

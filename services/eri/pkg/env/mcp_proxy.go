@@ -20,6 +20,9 @@ const OTelLogsPathPrefix = "/internal/otel/v1/logs"
 // ChecklistMCPPath is the loopback route path of eri's progress checklist MCP endpoint.
 const ChecklistMCPPath = "/internal/checklist/mcp"
 
+// ApprovalsMCPPath is the route path of eri's action approval queue MCP endpoint.
+const ApprovalsMCPPath = "/internal/approvals/mcp"
+
 // DaemonHeader carries the calling daemon's ERI_DAEMON_ID on Claude Code MCP requests.
 const DaemonHeader = "X-Eri-Daemon"
 
@@ -33,6 +36,21 @@ type ServerPolicy struct {
 	EnabledTools    map[string]bool
 	DisabledTools   map[string]bool
 	ResponseFilters map[string]*gojq.Code
+}
+
+// AllowsTool reports whether toolName is permitted by this server's EnabledTools/DisabledTools policy.
+func (p ServerPolicy) AllowsTool(toolName string) bool {
+	clean := strings.ToLower(strings.TrimSpace(toolName))
+	if clean == "" {
+		return false
+	}
+	if len(p.EnabledTools) > 0 && !p.EnabledTools[clean] {
+		return false
+	}
+	if p.DisabledTools[clean] {
+		return false
+	}
+	return true
 }
 
 // MCPProxyRoutes routes agents' HTTP MCP traffic through eri's loopback tracing proxy. When
@@ -190,7 +208,7 @@ func extractResponseFilters(entry map[string]any, disabledTools map[string]bool)
 	for toolName, exprStr := range rawFilters {
 		query, err := gojq.Parse(exprStr)
 		if err != nil {
-			log.Printf("mcp proxy: invalid jq query for tool %q (%s): %v; tool blocked to prevent unshaped leaks", toolName, exprStr, err)
+			log.Printf("ERROR: mcp proxy: invalid jq query for tool %q (%s): %v; tool blocked to prevent unshaped leaks", toolName, exprStr, err)
 			if disabledTools != nil {
 				disabledTools[toolName] = true
 			}
@@ -198,7 +216,7 @@ func extractResponseFilters(entry map[string]any, disabledTools map[string]bool)
 		}
 		code, err := gojq.Compile(query, gojq.WithVariables([]string{"$args"}))
 		if err != nil {
-			log.Printf("mcp proxy: failed to compile jq query for tool %q (%s): %v; tool blocked to prevent unshaped leaks", toolName, exprStr, err)
+			log.Printf("ERROR: mcp proxy: failed to compile jq query for tool %q (%s): %v; tool blocked to prevent unshaped leaks", toolName, exprStr, err)
 			if disabledTools != nil {
 				disabledTools[toolName] = true
 			}

@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/eri/internal/restateclient"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
@@ -451,7 +452,7 @@ type syncVoiceBus struct {
 
 func newSyncVoiceBus() *syncVoiceBus {
 	return &syncVoiceBus{
-		Bus:      pubsub.NewMemoryBus(),
+		Bus:      pubsubtest.NewMemoryBus(),
 		handlers: make(map[string]pubsub.Handler),
 	}
 }

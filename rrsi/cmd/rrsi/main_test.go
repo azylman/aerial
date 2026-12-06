@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -42,6 +43,9 @@ func TestRun_UsageAndUnknownSubcommand(t *testing.T) {
 		{name: "run_round_missing_spec", args: []string{"run-round", "-evaluator-url", "http://x", "-ledger", "l"}, wantCode: 2, wantStderr: "-domain is required"},
 		{name: "run_round_missing_skill", args: []string{"run-round", "-evaluator-url", "http://x", "-ledger", "l", "-domain", "s"}, wantCode: 2, wantStderr: "-skill is required"},
 		{name: "run_round_missing_proposer", args: []string{"run-round", "-evaluator-url", "http://x", "-ledger", "l", "-domain", "s", "-skill", "k"}, wantCode: 2, wantStderr: "-proposer-cmd is required"},
+		{name: "run_matrix_bad_flag", args: []string{"run-matrix", "-nope"}, wantCode: 2, wantStderr: "-nope"},
+		{name: "run_matrix_missing_evaluator", args: []string{"run-matrix", "-evaluator-url", ""}, wantCode: 2, wantStderr: "-evaluator-url is required"},
+		{name: "run_matrix_missing_domain", args: []string{"run-matrix", "-evaluator-url", "http://x"}, wantCode: 2, wantStderr: "-domain is required"},
 	}
 
 	for _, tc := range tests {
@@ -510,4 +514,184 @@ func writeForbiddenFile(t *testing.T) string {
 		require.FailNowf(t, "test failed", "write forbidden file: %v", err)
 	}
 	return p
+}
+
+func newRunMatrixTestServer(t *testing.T, posted map[string]rrsi.RunRequest, deletedIDs *[]string, failRequest *bool, mu *sync.Mutex) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if *failRequest {
+			http.Error(w, "evaluator boom", http.StatusInternalServerError)
+			return
+		}
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/runs":
+			var req rrsi.RunRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			posted[req.Engine] = req
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(rrsi.RunStatus{
+				ID:           req.ID,
+				Phase:        "Succeeded",
+				ArtifactsDir: "/artifacts/" + req.ID,
+			})
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/runs/"):
+			id := strings.TrimPrefix(r.URL.Path, "/runs/")
+			w.WriteHeader(http.StatusOK)
+			_ = json.NewEncoder(w).Encode(rrsi.RunStatus{
+				ID:           id,
+				Phase:        "Succeeded",
+				ArtifactsDir: "/artifacts/" + id,
+			})
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/runs/"):
+			*deletedIDs = append(*deletedIDs, strings.TrimPrefix(r.URL.Path, "/runs/"))
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestRun_RunMatrix(t *testing.T) {
+	t.Parallel()
+
+	t.Run("two_engine_matrix_with_cleanup", func(t *testing.T) {
+		t.Parallel()
+
+		var (
+			mu          sync.Mutex
+			posted      = make(map[string]rrsi.RunRequest)
+			deletedIDs  []string
+			failRequest bool
+		)
+		srv := newRunMatrixTestServer(t, posted, &deletedIDs, &failRequest, &mu)
+
+		var stdout, stderr bytes.Buffer
+		code := run([]string{
+			"run-matrix",
+			"-evaluator-url", srv.URL,
+			"-domain", "demo/pulse",
+			"-run-prefix", "bench",
+			"-engines", "agy,claude",
+			"-mode", "control",
+			"-model", "sonnet-4",
+			"-git-ref", "feat/test",
+			"-domains-ref", "main",
+			"-runner-image", "ghcr.io/example/runner:v1",
+			"-timeout", "900",
+			"-max-concurrency", "2",
+			"-cleanup=true",
+		}, strings.NewReader(""), &stdout, &stderr)
+		require.Equal(t, 0, code, "stderr=%q", stderr.String())
+
+		var out runMatrixOutput
+		require.NoError(t, json.Unmarshal(stdout.Bytes(), &out))
+		require.Nil(t, out.Summary)
+		require.Len(t, out.Matrix.Statuses, 2)
+		require.Equal(t, "Succeeded", out.Matrix.Statuses["agy"].Phase)
+		require.Equal(t, "Succeeded", out.Matrix.Statuses["claude"].Phase)
+		require.Len(t, out.Matrix.ArtifactDirs, 2)
+
+		mu.Lock()
+		require.Len(t, posted, 2)
+		require.Equal(t, "control", posted["agy"].Mode)
+		require.Equal(t, "sonnet-4", posted["agy"].Model)
+		require.Equal(t, "feat/test", posted["agy"].GitRef)
+		require.Equal(t, "main", posted["agy"].DomainsRef)
+		require.Equal(t, "ghcr.io/example/runner:v1", posted["agy"].RunnerImage)
+		require.Equal(t, 900, posted["agy"].TimeoutSec)
+		require.Len(t, deletedIDs, 2)
+		failRequest = true
+		mu.Unlock()
+
+		// Evaluator error propagates as exit code 1.
+		stdout.Reset()
+		stderr.Reset()
+		errCode := run([]string{
+			"run-matrix",
+			"-evaluator-url", srv.URL,
+			"-domain", "demo/pulse",
+			"-engines", "agy",
+		}, strings.NewReader(""), &stdout, &stderr)
+		require.Equal(t, 1, errCode)
+		require.Contains(t, stderr.String(), "run-matrix failed")
+	})
+
+	t.Run("artifacts_dir_summary_attachment", func(t *testing.T) {
+		t.Parallel()
+
+		rootDir := t.TempDir()
+		trialDir := filepath.Join(rootDir, "my-suite-agy", "agy-treatment")
+		require.NoError(t, os.MkdirAll(trialDir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(trialDir, "trial-result.json"),
+			[]byte(`{"engine":"agy","mode":"treatment","duration_ms":250,"skill_loaded":true}`), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(trialDir, "grade.json"),
+			[]byte(`{"passed_count":2,"failed_count":0,"scenarios":[{"id":"S1","passed":true},{"id":"S2","passed":true}]}`), 0o644))
+
+		// Unrelated sibling runs sharing the prefix must be ignored (no duplicate arm or extra engine).
+		staleAgyDir := filepath.Join(rootDir, "my-suite-old-agy", "agy-treatment")
+		require.NoError(t, os.MkdirAll(staleAgyDir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(staleAgyDir, "trial-result.json"),
+			[]byte(`{"engine":"agy","mode":"treatment","duration_ms":999,"skill_loaded":false}`), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(staleAgyDir, "grade.json"),
+			[]byte(`{"passed_count":0,"failed_count":2,"scenarios":[{"id":"S1","passed":false}]}`), 0o644))
+
+		staleClaudeDir := filepath.Join(rootDir, "my-suite-old-claude", "claude-treatment")
+		require.NoError(t, os.MkdirAll(staleClaudeDir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(staleClaudeDir, "trial-result.json"),
+			[]byte(`{"engine":"claude","mode":"treatment","duration_ms":500,"skill_loaded":true}`), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(staleClaudeDir, "grade.json"),
+			[]byte(`{"passed_count":1,"failed_count":0,"scenarios":[{"id":"S1","passed":true}]}`), 0o644))
+
+		var (
+			mu          sync.Mutex
+			posted      = make(map[string]rrsi.RunRequest)
+			deletedIDs  []string
+			failRequest bool
+		)
+		srv := newRunMatrixTestServer(t, posted, &deletedIDs, &failRequest, &mu)
+
+		var stdout, stderr bytes.Buffer
+		code := run([]string{
+			"run-matrix",
+			"-evaluator-url", srv.URL,
+			"-domain", "demo/pulse",
+			"-run-prefix", "My_Suite",
+			"-engines", "agy,claude",
+			"-artifacts-dir", rootDir,
+		}, strings.NewReader(""), &stdout, &stderr)
+		require.Equal(t, 0, code, "stderr=%q", stderr.String())
+
+		var out runMatrixOutput
+		require.NoError(t, json.Unmarshal(stdout.Bytes(), &out))
+		require.NotNil(t, out.Summary)
+		require.Len(t, out.Matrix.Statuses, 2)
+		require.Len(t, out.Summary.Trials, 1)
+		require.Equal(t, "agy", out.Summary.Trials[0].Engine)
+		require.Equal(t, 2, out.Summary.Trials[0].Score.PassedCount)
+
+		// Missing artifacts dir fails with exit code 1 while preserving MatrixResult on stdout.
+		stdout.Reset()
+		stderr.Reset()
+		errCode := run([]string{
+			"run-matrix",
+			"-evaluator-url", srv.URL,
+			"-domain", "demo/pulse",
+			"-run-prefix", "My_Suite",
+			"-engines", "agy",
+			"-artifacts-dir", filepath.Join(rootDir, "does-not-exist"),
+		}, strings.NewReader(""), &stdout, &stderr)
+		require.Equal(t, 1, errCode)
+		require.Contains(t, stderr.String(), "run-matrix summarize failed")
+		var errOut runMatrixOutput
+		require.NoError(t, json.Unmarshal(stdout.Bytes(), &errOut))
+		require.Nil(t, errOut.Summary)
+		require.Equal(t, "Succeeded", errOut.Matrix.Statuses["agy"].Phase)
+	})
 }

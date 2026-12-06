@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -236,35 +234,6 @@ func TestProvider_SingleflightDeduplication(t *testing.T) {
 
 	// Singleflight should collapse all concurrent requests to 1 tool invocation
 	assert.Equal(t, int32(1), toolInvocations, "expected singleflight to collapse calls into 1 tool invocation, got %d", toolInvocations)
-}
-
-func TestProvider_TemplatePathLoading(t *testing.T) {
-	t.Parallel()
-
-	tmpDir := t.TempDir()
-	tmplFile := filepath.Join(tmpDir, "ambient.tmpl")
-	content := "From file: {{.now}}"
-	require.NoError(t, os.WriteFile(tmplFile, []byte(content), 0o644), "failed to write tmpl file")
-
-	// Successful file loading
-	cfg := config.AmbientContextConfig{
-		TemplatePath: tmplFile,
-	}
-	p, err := NewProvider(cfg, nil)
-	require.NoError(t, err, "NewProvider failed to load template from path")
-
-	fixedTime := time.Date(2026, 10, 1, 9, 15, 0, 0, time.UTC)
-	p.SetNowFunc(func() time.Time { return fixedTime })
-	res, err := p.Retrieve(context.Background())
-	require.NoError(t, err, "Retrieve failed")
-	assert.Contains(t, res, "From file: 09:15:00", "expected 'From file: 09:15:00', got: %q", res)
-
-	// Non-existent template path error
-	cfgBadPath := config.AmbientContextConfig{
-		TemplatePath: filepath.Join(tmpDir, "does_not_exist.tmpl"),
-	}
-	_, errBad := NewProvider(cfgBadPath, nil)
-	require.NotNil(t, errBad, "expected error for non-existent TemplatePath, got nil")
 }
 
 func TestProvider_TemplateHelpers(t *testing.T) {

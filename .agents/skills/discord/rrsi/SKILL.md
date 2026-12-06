@@ -1,7 +1,7 @@
 ---
 name: rrsi
 description: >-
-  Use when running RRSI (Recursive Self-Improvement) skill evolution sweeps, benchmarking or iterating on agent skills across engines, launching multi-round rrsi-evaluator matrices, resuming a failed evolution round, or promoting a Pareto frontier skill candidate.
+  Use when running RRSI (Recursive Self-Improvement) skill evolution sweeps, benchmarking or iterating on agent skills across engines, launching multi-round rrsi-evaluator matrices, resuming a failed evolution round, promoting a Pareto frontier skill candidate, or authoring, reviewing, auditing, and refactoring RRSI benchmark specs (requirements.md), chaos graders, or rrsi.json domain definitions.
 ---
 
 # RRSI Skill Evolution Loop (`rrsi` + Vanadis Action Builds)
@@ -116,7 +116,37 @@ Always redirect stdout to `/data/eval-artifacts/<run-prefix>-result.json`, stder
 
 ---
 
-## 3. In-Place Recovery for Failed Rounds
+## 3. Standalone Multi-Engine Benchmark Matrices (`rrsi run-matrix`)
+
+For standalone multi-engine benchmark or verification runs (without a proposer or evolution ledger), **always** use `/usr/local/bin/rrsi run-matrix`.
+
+**Prohibited in Vanadis action chunks**: Never write hand-rolled `curl` + shell `sleep` polling loops or `kubectl get jobs -w | python3` pipes. Those patterns are fragile and can hang on `SIGPIPE` or watch drops. `rrsi run-matrix` handles parallel `POST /runs` submission, Go-native bounded-backoff polling, `DELETE /runs/{id}` Job cleanup, and optional grade summarization in one process.
+
+### Flag Contract & Standard Invocation
+
+- **Required**: `-domain <skill>/<domain>`
+- **Evaluator URL**: `-evaluator-url` (default `http://rrsi-evaluator.aerial.svc.cluster.local:8080`)
+- **Matrix & Run Selectors**: `-run-prefix <prefix>` (default `rrsi`), `-engines <csv>` (default `agy,claude,codex,muse`), `-mode <control|treatment>` (default `treatment`), `-model <model>`, `-git-ref <ref>` (default `main`), `-domains-ref <ref>`, `-runner-image <image>`
+- **Execution & Output**: `-timeout 1800`, `-max-concurrency 0` (all engines in parallel), `-cleanup=true`, `-artifacts-dir /data/eval-artifacts` (when set, attaches `RunGroupSummary` under `"summary"` alongside `"matrix"`)
+
+```bash
+/usr/local/bin/rrsi run-matrix \
+  -evaluator-url http://rrsi-evaluator.aerial.svc.cluster.local:8080 \
+  -domain <skill>/<domain> \
+  -run-prefix <suite>-bench \
+  -engines agy,claude,codex,muse \
+  -mode treatment \
+  -git-ref main \
+  -artifacts-dir /data/eval-artifacts \
+  -cleanup=true \
+  -timeout 1800 \
+  > /data/eval-artifacts/<suite>-bench-result.json \
+  2> /data/eval-artifacts/<suite>-bench.stderr.log
+```
+
+---
+
+## 4. In-Place Recovery for Failed Rounds
 
 When a round fails, do not cancel and restart the entire build. Repair and resume in place while preserving completed rounds:
 
@@ -131,8 +161,9 @@ When a round fails, do not cancel and restart the entire build. Repair and resum
 
 ---
 
-## 4. Clean-Room Eval & Promotion Hygiene
+## 5. Clean-Room Eval & Promotion Hygiene
 
+- **Author black-box benchmark specs**: When authoring, reviewing, or refactoring `requirements.md`, chaos graders, or `rrsi.json` domain definitions, follow [`references/spec-authoring.md`](references/spec-authoring.md) so specs never leak failure modes, retry policies, or backing-service hints.
 - **Protect unseen holdouts**: Keep unseen holdout specs strictly untouched during all evolution rounds. Never feed holdout tasks or holdout failure logs into the proposer.
 - **Do not overfit to harness artifacts**: Never teach a skill to work around chaos-harness timeouts or artificial fault counts when engines are already implementing sane production policies—fix the chaos harness instead.
 - **1-pass evolution, multi-pass promotion**: Run 1 pass per candidate during evolution against the fixed baseline to maximize exploration throughput. Once evolution finishes, validate the winning Pareto frontier branch with repeat runs plus the unseen holdout suite before opening a promotion PR to `main`.

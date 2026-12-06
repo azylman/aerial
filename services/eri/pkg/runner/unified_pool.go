@@ -83,7 +83,7 @@ var (
 // DefaultMaxIdle is the default maximum idle duration for unleased pre-warmed daemons before eviction.
 const DefaultMaxIdle = 15 * time.Minute
 
-// ErrPoolDraining is returned by ExecuteEphemeral once BeginDrain has latched.
+// ErrPoolDraining indicates the unified process pool is draining.
 // AcquireLease remains open so Restate-pinned in-flight turns can finish and
 // evict on Release. It is retryable by design: never wrap it with
 // restate.ToTerminalError and never map it to 409/412 (see
@@ -97,7 +97,7 @@ func (p *UnifiedProcessPool) Draining() bool {
 }
 
 // BeginDrain irreversibly (CompareAndSwap) moves the pool into drain mode:
-// ephemeral spawns are refused, pre-warming stops, and every daemon with zero
+// ephemeral execution stays allowed, pre-warming stops, and every daemon with zero
 // in-flight turns that is not holding a target lock is evicted after unlocking,
 // reusing the reapIdlePrewarmedDaemons eligibility via closeEvictedEntries.
 // AcquireLease remains open for Restate-pinned in-flight turns, and leased
@@ -739,6 +739,15 @@ func (p *UnifiedProcessPool) Get(targetKey string) (*StreamingDaemon, bool) {
 	return d, ok && d != nil && d.State() != StateClosed
 }
 
+// SessionIDFor returns the CLI session ID of the live daemon pinned to targetKey; false when none is live.
+func (p *UnifiedProcessPool) SessionIDFor(targetKey string) (string, bool) {
+	d, ok := p.Get(targetKey)
+	if !ok {
+		return "", false
+	}
+	return d.SessionID(), true
+}
+
 func (p *UnifiedProcessPool) UpdatePrewarmedTargets(targets []string) {
 	if p == nil {
 		return
@@ -973,9 +982,6 @@ func (p *UnifiedProcessPool) ExecuteEphemeral(ctx context.Context, targetKey, pr
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
-	}
-	if p.Draining() {
-		return "", oops.In(errDomain).With("target", targetKey).Wrapf(ErrPoolDraining, "refusing ephemeral spawn for %q while draining", strings.TrimSpace(targetKey))
 	}
 	daemon, err := p.GetOrCreate(ctx, targetKey, "")
 	if err != nil {

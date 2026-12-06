@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log"
 	"net"
@@ -24,6 +25,7 @@ import (
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/eri/pkg/ambient"
+	"github.com/azylman/aerial/services/eri/pkg/approvals"
 	"github.com/azylman/aerial/services/eri/pkg/bootstrap"
 	"github.com/azylman/aerial/services/eri/pkg/classifier"
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -62,9 +64,6 @@ func postgresEnv(key string) string {
 func LoadConfigFromEnv() (Config, error) {
 	restatePort := strings.TrimSpace(os.Getenv("RESTATE_PORT"))
 	if restatePort == "" {
-		restatePort = strings.TrimSpace(os.Getenv("PORT"))
-	}
-	if restatePort == "" {
 		restatePort = "9080"
 	}
 
@@ -94,13 +93,31 @@ func LoadConfigFromEnv() (Config, error) {
 // queue.TurnHoldTimeout; every other service keeps 1h.
 func eriRestateDefinitions(pool *queue.WorkerPool, agentName string, llmFn runner.LLMFunc) []restate.ServiceDefinition {
 	hour := []restate.ServiceDefinitionOption{restate.WithInactivityTimeout(time.Hour), restate.WithAbortTimeout(time.Hour)}
+	hourKill := []restate.ServiceDefinitionOption{
+		restate.WithInactivityTimeout(time.Hour),
+		restate.WithAbortTimeout(time.Hour),
+		restate.WithInvocationRetryPolicy(restate.KillOnMaxAttempts()),
+	}
 	store := pool.Store()
+	var approvalStore approvals.Store
+	if sqlProvider, ok := store.(interface{ SQLDB() *sql.DB }); ok && sqlProvider.SQLDB() != nil {
+		approvalStore = approvals.NewSQLStore(sqlProvider.SQLDB())
+	}
+	execCfg := approvals.ExecutorConfig{
+		AgentName: agentName,
+	}
+	if pool != nil {
+		execCfg.AppConfig = pool.AppConfig()
+		execCfg.DiscordSession = pool.DiscordSession
+	}
 	return []restate.ServiceDefinition{
 		restate.Reflect(queue.NewThreadCoordinator(store, pool, agentName), hour...),
 		restate.Reflect(queue.NewDispatchCoordinator(store, agentName), hour...),
-		restate.Reflect(queue.NewVoiceSessionObject(pool, agentName), hour...),
+		restate.Reflect(queue.NewVoiceSessionObject(pool, agentName), hourKill...),
 		queue.ReflectTurnRunner(queue.NewTurnRunnerService(pool, agentName)),
-		restate.Reflect(llmcall.NewService(llmFn, agentName), hour...),
+		restate.Reflect(llmcall.NewService(llmFn, agentName), hourKill...),
+		restate.Reflect(approvals.NewApprovalObject(approvalStore, agentName), hour...),
+		restate.Reflect(approvals.NewApprovalExecutor(execCfg), hour...),
 	}
 }
 
@@ -565,9 +582,14 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 	activeTurns := runner.NewActiveTurnRegistry()
 	mcpRoutes := env.NewMCPProxyRoutes(cfg.HealthPort)
 
+	eriURL := strings.TrimSpace(os.Getenv("ERI_URL"))
+	if eriURL == "" {
+		eriURL = "http://eri.aerial"
+	}
+
 	provisioner, pErr := env.NewFromConfig(appCfg)
 	if pErr == nil && provisioner != nil {
-		provisioner.WithMCPProxy(mcpRoutes)
+		provisioner.WithMCPProxy(mcpRoutes).WithApprovalsURL(eriURL)
 		if err := provisioner.Sync(ctx, appCfg); err != nil {
 			log.Printf("[eri-restate] Warning: env sync error: %v", err)
 		}

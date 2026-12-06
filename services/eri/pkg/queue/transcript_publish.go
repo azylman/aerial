@@ -46,7 +46,7 @@ func (p *WorkerPool) initTranscriptPublisher() (*transcript.Publisher, *transcri
 		})
 	}
 	if p.TranscriptIndexerClient == nil && p.TranscriptsIndexerURL != "" {
-		p.TranscriptIndexerClient = transcript.NewIndexerClient(p.TranscriptsIndexerURL, nil)
+		p.TranscriptIndexerClient = transcript.NewIndexerClient(p.TranscriptsIndexerURL, p.cfg.SATokenPath, nil)
 	}
 	return p.TranscriptPublisher, p.TranscriptIndexerClient
 }

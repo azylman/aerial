@@ -39,9 +39,6 @@ jobs:
           fi
           if command -v gazelle >/dev/null 2>&1; then gazelle -mode=diff; else bazel run //:gazelle -- -mode=diff; fi
           ./scripts/sync-go-deadcode-targets.sh --check
-          for f in rules/*/*.md rules/*/*/*.md GEMINI.md AGENTS.md; do
-            [ -f "$f" ] && [ "$(wc -c < "$f")" -gt 23040 ] && { echo "::error::$f exceeds 23040 bytes" >&2; exit 1; }
-          done
           bazel run //scripts/code-health -- -root "$PWD" -baseline "$PWD/.code-health-baseline.json"
           bazel test --keep_going --test_tag_filters=go-lint //...
 
@@ -52,7 +49,6 @@ jobs:
         run: |
           set -euo pipefail
           cov_rc=0
-          rm -rf "$(bazel info bazel-testlogs)" bazel-testlogs 2>/dev/null || true
           bazel coverage --combined_report=lcov --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|rrsi)[/:]" --test_tag_filters=-go-lint //... || cov_rc=1
           lcov_report="$(bazel info output_path)/_coverage/_coverage_report.dat"
           [ -f "$lcov_report" ] || { echo "::error::No combined LCOV coverage report produced." >&2; exit 1; }

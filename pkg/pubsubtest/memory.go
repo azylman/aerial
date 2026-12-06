@@ -1,26 +1,28 @@
-package pubsub
+package pubsubtest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/nats-io/nats.go"
-	"github.com/samber/oops"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
-	"go.opentelemetry.io/otel/trace"
 
+	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/tracing"
 )
 
-// MemoryBus provides a hermetic, in-memory implementation of Bus for zero-socket unit tests.
+// errMemoryBusClosed is returned by every MemoryBus call after Close.
+var errMemoryBusClosed = errors.New("pubsub: memory bus closed")
+
+// MemoryBus is a hermetic, in-memory pubsub.Bus for zero-socket unit tests.
 type MemoryBus struct {
 	mu           sync.RWMutex
 	subscribers  []*memSubscription
@@ -50,16 +52,16 @@ func (b *MemoryBus) Publish(ctx context.Context, subject string, msgID string, d
 // PublishWithHeader publishes a message with custom headers and trace context.
 // Like JetStreamBus, the send is wrapped in a messaging producer span.
 func (b *MemoryBus) PublishWithHeader(ctx context.Context, subject string, msgID string, data any, header nats.Header) (err error) {
-	ctx, span := tracing.Tracer().Start(ctx, SpanSubject(subject)+" publish", publishSpanOptions(subject, msgID)...)
+	ctx, span := tracing.Tracer().Start(ctx, pubsub.SpanSubject(subject)+" publish", pubsub.PublishSpanOptions(subject, msgID)...)
 	defer func() {
-		failSpan(span, err)
+		pubsub.FailSpan(span, err)
 		span.End()
 	}()
 
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
-		return oops.In(errDomain).New("pubsub: memory bus closed")
+		return errMemoryBusClosed
 	}
 
 	// 1. Deduplication window check (30 minutes)
@@ -73,13 +75,13 @@ func (b *MemoryBus) PublishWithHeader(ctx context.Context, subject string, msgID
 
 	// 2. Coalescing tracking for aerial.coalesced.>
 	var currentSeq uint64
-	if strings.HasPrefix(subject, SubjectAerialCoalescedPrefix) {
+	if strings.HasPrefix(subject, pubsub.SubjectAerialCoalescedPrefix) {
 		b.coalescedSeq[subject]++
 		currentSeq = b.coalescedSeq[subject]
 	}
 
 	// 3. Serialize payload
-	payload, err := serializePayload(data)
+	payload, err := pubsub.SerializePayload(data)
 	if err != nil {
 		b.mu.Unlock()
 		return err
@@ -93,7 +95,7 @@ func (b *MemoryBus) PublishWithHeader(ctx context.Context, subject string, msgID
 		}
 	}
 	if msgID != "" {
-		mergedHeader.Set(HeaderMsgID, msgID)
+		mergedHeader.Set(pubsub.HeaderMsgID, msgID)
 	}
 
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(http.Header(mergedHeader)))
@@ -165,15 +167,14 @@ func (b *MemoryBus) dispatchToSub(sub *memSubscription, subject string, data []b
 	if sub.queue != "" {
 		group = sub.queue
 	}
-	ctx, span := tracing.Tracer().Start(ctx, SpanSubject(subject)+" process", processSpanOptions(subject, group, delivered, header.Get(HeaderMsgID))...)
+	ctx, span := tracing.Tracer().Start(ctx, pubsub.SpanSubject(subject)+" process", pubsub.ProcessSpanOptions(subject, group, delivered, header.Get(pubsub.HeaderMsgID))...)
 	var err error
 	defer func() {
-		failSpan(span, err)
+		pubsub.FailSpan(span, err)
 		span.End()
 	}()
 
 	msg := &memMessage{
-		spanCtx:      span.SpanContext(),
 		bus:          b,
 		sub:          sub,
 		data:         data,
@@ -208,16 +209,16 @@ func (b *MemoryBus) dispatchToSub(sub *memSubscription, subject string, data []b
 }
 
 // Subscribe registers a pub/sub subscription.
-func (b *MemoryBus) Subscribe(ctx context.Context, subject string, durable string, handler Handler) (Subscription, error) {
+func (b *MemoryBus) Subscribe(ctx context.Context, subject string, durable string, handler pubsub.Handler) (pubsub.Subscription, error) {
 	return b.register("sub", &memSubscription{bus: b, subject: subject, durable: durable, handler: handler})
 }
 
 // register assigns sub an ID with the given prefix and adds it to the bus.
-func (b *MemoryBus) register(idPrefix string, sub *memSubscription) (Subscription, error) {
+func (b *MemoryBus) register(idPrefix string, sub *memSubscription) (pubsub.Subscription, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
-		return nil, oops.In(errDomain).New("pubsub: memory bus closed")
+		return nil, errMemoryBusClosed
 	}
 	b.subCounter++
 	sub.id = fmt.Sprintf("%s-%d", idPrefix, b.subCounter)
@@ -226,7 +227,7 @@ func (b *MemoryBus) register(idPrefix string, sub *memSubscription) (Subscriptio
 }
 
 // ConsumeQueue registers a competing-consumer work queue subscription.
-func (b *MemoryBus) ConsumeQueue(ctx context.Context, subject string, queue string, handler Handler) (Subscription, error) {
+func (b *MemoryBus) ConsumeQueue(ctx context.Context, subject string, queue string, handler pubsub.Handler) (pubsub.Subscription, error) {
 	return b.register("queue-sub", &memSubscription{bus: b, subject: subject, queue: queue, handler: handler})
 }
 
@@ -234,10 +235,10 @@ func (b *MemoryBus) ConsumeQueue(ctx context.Context, subject string, queue stri
 func (b *MemoryBus) EnsureCoreStreams(ctx context.Context) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.streams[StreamAerialEvents] = true
-	b.streams[StreamAerialJobs] = true
-	b.streams[StreamAerialCoalesced] = true
-	b.streams[StreamAerialTranscripts] = true
+	b.streams[pubsub.StreamAerialEvents] = true
+	b.streams[pubsub.StreamAerialJobs] = true
+	b.streams[pubsub.StreamAerialCoalesced] = true
+	b.streams[pubsub.StreamAerialTranscripts] = true
 	return nil
 }
 
@@ -273,7 +274,7 @@ type memSubscription struct {
 	subject   string
 	durable   string
 	queue     string
-	handler   Handler
+	handler   pubsub.Handler
 	unsubOnce sync.Once
 }
 
@@ -285,7 +286,6 @@ func (s *memSubscription) Unsubscribe() error {
 }
 
 type memMessage struct {
-	spanCtx      trace.SpanContext // process span; Snooze republishes as its child
 	bus          *MemoryBus
 	sub          *memSubscription
 	data         []byte
@@ -380,74 +380,6 @@ func (m *memMessage) Term() error {
 	}
 	m.settled = true
 	m.mu.Unlock()
-	return nil
-}
-
-func (m *memMessage) Snooze(delay time.Duration) error {
-	m.mu.Lock()
-	if m.settled {
-		m.mu.Unlock()
-		return nil
-	}
-	m.mu.Unlock()
-
-	// 1. Calculate next snooze sequence
-	seq := 0
-	if seqStr := m.Header().Get(HeaderSnoozeSeq); seqStr != "" {
-		if s, err := strconv.Atoi(seqStr); err == nil {
-			seq = s
-		}
-	}
-	nextSeq := seq + 1
-
-	// 2. Derive base msg ID and rotate suffix
-	msgID := m.Header().Get(HeaderMsgID)
-	if idx := strings.Index(msgID, ":snooze:"); idx != -1 {
-		msgID = msgID[:idx]
-	}
-	if msgID == "" {
-		msgID = fmt.Sprintf("msg-%d", time.Now().UnixNano())
-	}
-	rotatedMsgID := fmt.Sprintf("%s:snooze:%d", msgID, nextSeq)
-
-	// 3. Clone headers and set rotated values
-	newHeader := cloneHeader(m.Header())
-	newHeader.Set(HeaderMsgID, rotatedMsgID)
-	newHeader.Set(HeaderSnoozeSeq, strconv.Itoa(nextSeq))
-
-	publishContinuation := func() error {
-		ctx := trace.ContextWithSpanContext(context.Background(), m.spanCtx)
-		return m.bus.PublishWithHeader(ctx, m.Subject(), rotatedMsgID, m.Data(), newHeader)
-	}
-
-	if delay > 0 {
-		m.mu.Lock()
-		m.settled = true
-		m.mu.Unlock()
-
-		time.AfterFunc(delay, func() {
-			if pubErr := publishContinuation(); pubErr != nil {
-				log.Printf("[pubsub/memory] warning: background snooze publish failed: %v", pubErr)
-			}
-		})
-	} else {
-		if err := publishContinuation(); err != nil {
-			return oops.In(errDomain).Wrapf(err, "snooze publish continuation")
-		}
-		m.mu.Lock()
-		m.settled = true
-		m.mu.Unlock()
-	}
-
-	// 5. Ack current delivery with coalesced check
-	if m.coalescedSeq > 0 {
-		m.bus.mu.RLock()
-		activeSeq := m.bus.coalescedSeq[m.subject]
-		m.bus.mu.RUnlock()
-		if activeSeq > m.coalescedSeq {
-			return nil // Benign no-op on superseded sequence
-		}
-	}
 	return nil
 }
 

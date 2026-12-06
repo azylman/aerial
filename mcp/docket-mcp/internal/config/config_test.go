@@ -585,14 +585,8 @@ func TestLoadConfig(t *testing.T) {
 		{"directory path returns error", ".", "", nil, "config path is a directory"},
 		{"stat error on file as directory returns error", "config.yaml/subfile.yaml", "", nil, "not a directory"},
 		{"env PORT override", "config.yaml", "PORT=7777", cfgWith(file, Config{Port: "7777"}), ""},
-		{"env DEFAULT_PROJECT_ID override", "config.yaml", "DEFAULT_PROJECT_ID=100", cfgWith(file, Config{DefaultProjectID: 100}), ""},
-		{"env DEFAULT_PROJECT_ID non-positive ignored", "config.yaml", "DEFAULT_PROJECT_ID=-1", cfgWith(file), ""},
 		{"env VIKUNJA_USERNAME override", "config.yaml", "VIKUNJA_USERNAME=testadmin", cfgWith(file, Config{VikunjaUsername: "testadmin"}), ""},
 		{"env VIKUNJA_PASSWORD override", "config.yaml", "VIKUNJA_PASSWORD=supersecret", cfgWith(file, Config{VikunjaPassword: "supersecret"}), ""},
-		{
-			name: "env VIKUNJA_URL override", path: "config.yaml", env: "VIKUNJA_URL=http://remote-vikunja:8080",
-			want: cfgWith(file, Config{VikunjaURL: "http://remote-vikunja:8080"}),
-		},
 		{
 			name: "env POSTGRES_URL override", path: "config.yaml", env: "POSTGRES_URL=postgres://pguser:pgpass@pghost:5432/docket",
 			want: cfgWith(file, Config{DatabaseURL: "postgres://pguser:pgpass@pghost:5432/docket"}),
@@ -604,14 +598,6 @@ func TestLoadConfig(t *testing.T) {
 		{
 			name: "env POSTGRES_PASSWORD override", path: "config.yaml", env: "POSTGRES_PASSWORD=secretpass",
 			want: cfgWith(file, Config{DatabaseURL: "postgres://aerial:secretpass@postgres:5432/docket?sslmode=disable"}),
-		},
-		{
-			name: "env OLLAMA_BASE_URL override", path: "config.yaml", env: "OLLAMA_BASE_URL=http://ollama-remote:11434",
-			want: cfgWith(file, Config{Ollama: ollama.Config{BaseURL: "http://ollama-remote:11434"}}),
-		},
-		{
-			name: "env OLLAMA_MODEL override", path: "config.yaml", env: "OLLAMA_MODEL=nomic-embed-text",
-			want: cfgWith(file, Config{Ollama: ollama.Config{Model: "nomic-embed-text"}}),
 		},
 	}
 

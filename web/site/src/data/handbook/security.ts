@@ -5,7 +5,7 @@ export const SECURITY_CATEGORY: HandbookCategory = {
   number: 4,
   title: 'Security & Guardrails',
   summary:
-    'Protected repository mounts, loopback GitHub push proxy, multi-layer secret redaction, pre-tool hooks, and RBAC.',
+    'Protected repository mounts, GitHub egress push proxy, multi-layer secret redaction, pre-tool hooks, and RBAC.',
   pages: [
     {
       id: 'read-only-workspaces',
@@ -41,7 +41,7 @@ export const SECURITY_CATEGORY: HandbookCategory = {
           title: 'Initialize an Ephemeral Scratch Clone',
           lead: 'Use `./scripts/aerial-pr.sh init` to create an isolated writable clone for every change.',
           paragraphs: [
-            'The `./scripts/aerial-pr.sh init` command clones the target repository over the loopback Git proxy into `/data/scratch/`. The script sets `chmod 700` permissions on the scratch directory and checks out a fresh feature branch.',
+            'The `./scripts/aerial-pr.sh init` command clones the target repository through the `egress-proxy` Git route into `/data/scratch/`. The script sets `chmod 700` permissions on the scratch directory and checks out a fresh feature branch.',
             'The script also prunes stale scratch directories older than 24 hours on startup. Agents perform all edits, builds, and tests inside the scratch directory.',
           ],
           steps: [
@@ -106,35 +106,37 @@ export const SECURITY_CATEGORY: HandbookCategory = {
     },
     {
       id: 'github-push-proxy',
-      title: 'Loopback GitHub Egress & Git Push Proxy',
+      title: 'GitHub Egress & Git Push Proxy',
       summary:
-        'Scan outbound git pushes for leaked credentials and mediate GitHub API access over loopback.',
+        'Scan outbound git pushes for leaked credentials and mediate GitHub API access through the egress-proxy Service.',
       sections: [
         {
           id: 'loopback-egress-routes',
-          title: 'Loopback-Only Proxy Endpoints',
-          lead: 'The execution engine exposes GitHub proxy routes exclusively on pod loopback.',
+          title: 'Egress Proxy Endpoints',
+          lead: 'The standalone `egress-proxy` Service exposes GitHub proxy routes on port `4029` to labelled client pods only.',
           paragraphs: [
-            'The proxy registers three internal routes behind `httpkit.LoopbackOnly`: `/internal/github-api/`, `/internal/github-git/`, and `/internal/github-ghcr-token`. External pods and network clients cannot reach these endpoints.',
-            'Agent subprocesses never receive a raw GitHub Personal Access Token (PAT) in their environment. All git operations and Pull Request API calls route through the local loopback proxy.',
+            '`NewProxyMux` in `services/egress-proxy` registers four GitHub routes on port `4029`: `/internal/github-api/`, `/internal/github-git/`, `/internal/github-ghcr-token`, and `/internal/github-mcp`. The `egress-proxy-ingress-netpol` NetworkPolicy admits port `4029` traffic only from pods labelled `aerial.io/egress-proxy-client: "true"`; other pods cannot reach these routes.',
+            'Health, metrics, and coverage routes listen on a separate admin port (`4031`). The `/-/reload` admin route is `httpkit.LoopbackOnly`.',
+            'Agent subprocesses never receive a raw GitHub Personal Access Token (PAT) in their environment. Client pods find the proxy through `AERIAL_EGRESS_PROXY_URL`, and all git operations and Pull Request API calls route through it.',
           ],
           tables: [
             {
-              caption: 'Loopback-only GitHub egress routes',
+              caption: 'GitHub egress routes on egress-proxy port 4029',
               headers: ['Route', 'Upstream Target', 'Scope'],
               rows: [
                 ['`/internal/github-git/`', '`https://github.com`', 'Git smart-HTTP clone, fetch, and scanned push traffic.'],
                 ['`/internal/github-api/`', '`https://api.github.com`', 'GitHub REST API requests with write-body scanning.'],
                 ['`/internal/github-ghcr-token`', '`ghcr.io`', '`GET` requests restricted to `pull` scope.'],
+                ['`/internal/github-mcp`', '`http://github-mcp.aerial/mcp`', 'Streamable HTTP MCP requests with Bearer PAT injection, secret scanning, and destructive Actions method blocking.'],
               ],
             },
           ],
           codeSnippets: [
             {
               language: 'bash',
-              caption: 'Inspect the loopback remote URL configured by scripts/aerial-pr.sh init',
+              caption: 'Inspect the proxy remote URL configured by scripts/aerial-pr.sh init',
               code: `git -C "$SCRATCH_DIR" remote get-url origin
-# http://127.0.0.1:<LOOPBACK_PORT>/internal/github-git/<OWNER>/<REPO>.git`,
+# http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/<OWNER>/<REPO>.git`,
             },
           ],
         },
@@ -163,7 +165,7 @@ export const SECURITY_CATEGORY: HandbookCategory = {
           lead: 'The proxy injects authentication headers in memory and never writes tokens to disk.',
           paragraphs: [
             'On each allowed request, the proxy reads the GitHub PAT from the live configuration snapshot in process memory. The proxy attaches a `Basic` header with `x-access-token` for Git smart-HTTP or a `token` header for REST API calls.',
-            'The `.git/config` file inside every scratch clone contains only the plain loopback URL. No credential helper or plaintext token exists on disk.',
+            'The `.git/config` file inside every scratch clone contains only the plain proxy URL. No credential helper or plaintext token exists on disk.',
           ],
           bullets: [
             'Read the GitHub PAT on demand from the live configuration snapshot.',
@@ -353,15 +355,15 @@ export const SECURITY_CATEGORY: HandbookCategory = {
         },
         {
           id: 'mcp-egress-scan',
-          title: 'Loopback MCP Egress Scanning',
+          title: 'MCP Egress Scanning',
           lead: 'Pre-tool hooks scan outbound MCP arguments against the loaded secret pool.',
           paragraphs: [
-            'Agent turns cannot read registered secret values directly. When an agent invokes a blocklisted MCP server, `hook-guard` posts the tool arguments to `/internal/guard/egress-scan` on pod loopback.',
-            'The loopback handler checks the payload against the active sanitizer pool and custom regex patterns. If a secret appears or the pool is empty, the handler blocks the tool call.',
+            'Agent turns cannot read registered secret values directly. When an agent invokes a blocklisted MCP server, `hook-guard` posts the tool arguments to `/internal/guard/egress-scan` on the `egress-proxy` Service (`AERIAL_EGRESS_PROXY_URL`, default `http://egress-proxy.default.svc.cluster.local:4029`).',
+            'The handler checks the payload against the active sanitizer pool and custom regex patterns. If a secret appears or the pool is empty, the handler blocks the tool call.',
           ],
           bullets: [
             'List sensitive external MCP destinations under `egress_scan.blocked_mcp` in `config.yaml`.',
-            'Inspect MCP tool arguments over loopback before the tool call executes.',
+            'Inspect MCP tool arguments through `egress-proxy` before the tool call executes.',
             'Fail closed with HTTP 503 if no registered secret values exist in memory.',
           ],
         },

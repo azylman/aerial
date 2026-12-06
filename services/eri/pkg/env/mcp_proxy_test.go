@@ -214,6 +214,37 @@ func assertPolicyExpectations(t *testing.T, routes *MCPProxyRoutes) {
 	assert.True(t, ok && slicePolicy.EnabledTools["slice_tool"] && slicePolicy.DisabledTools["bad_slice"] && slicePolicy.ResponseFilters["slice_tool"] != nil, "slice_server policy not extracted properly: %+v", slicePolicy)
 }
 
+func TestExtractResponseFilters_AfterConfigLoad(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		filter       string
+		wantCompiled bool
+	}{
+		{name: "jq variables survive config load and compile", filter: `(.items // []) as $m | ([($args.offset // 0), 0] | max) as $o | {total: ($m | length), offset: $o}`, wantCompiled: true},
+		{name: "invalid filter blocks the tool", filter: `[invalid jq`, wantCompiled: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			filterJSON, err := json.Marshal(tc.filter)
+			require.NoError(t, err, "marshal filter")
+			yamlPath := filepath.Join(t.TempDir(), "config.yaml")
+			content := "channels:\n  default:\n    mode: \"threads\"\nmcp_servers:\n  discord:\n    search:\n      url: \"http://search.aerial/mcp\"\n      responseFilters:\n        search_messages: " + string(filterJSON) + "\n"
+			require.NoError(t, os.WriteFile(yamlPath, []byte(content), 0o600), "write config")
+			cfg, err := config.LoadConfigFromLookup(func(string) string { return "leaked" }, yamlPath)
+			require.NoError(t, err, "LoadConfigFromLookup")
+
+			var entry map[string]any
+			require.NoError(t, json.Unmarshal(cfg.Current().McpServers.Discord["search"], &entry), "unmarshal server entry")
+			disabled := make(map[string]bool)
+			filters := extractResponseFilters(entry, disabled)
+			assert.Equal(t, tc.wantCompiled, filters["search_messages"] != nil, "search_messages compiled")
+			assert.Equal(t, !tc.wantCompiled, disabled["search_messages"], "search_messages disabled")
+		})
+	}
+}
+
 func TestEnsureTargetCodexConfigTOML_MCPProxy(t *testing.T) {
 	t.Parallel()
 	servers := map[string]json.RawMessage{
@@ -510,4 +541,41 @@ func assertJSONEqual(t *testing.T, what string, got []byte, want string) {
 	require.NoError(t, json.Unmarshal(got, &g), "%s: invalid JSON %s", what, got)
 	require.NoError(t, json.Unmarshal([]byte(want), &w), "%s: invalid expectation", what)
 	assert.Equal(t, w, g, "%s = %s, want %s", what, got, want)
+}
+
+func TestResolveDiscordMCPServers(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.NewFromData(&config.ConfigData{
+		McpServers: config.TargetMcpConfig{
+			Common: map[string]json.RawMessage{
+				"ha":        json.RawMessage(`{"serverUrl":"http://ha-mcp.aerial/mcp","headers":{"X-Test":"1"},"enabledTools":["turn_on","turn_off"],"disabledTools":["turn_off"]}`),
+				"stdio_srv": json.RawMessage(`{"command":"/usr/bin/foo","args":["--bar"]}`),
+				"sse_srv":   json.RawMessage(`{"type":"sse","url":"http://sse.aerial/events"}`),
+				"approvals": json.RawMessage(`{"url":"http://127.0.0.1:8080/internal/approvals/mcp"}`),
+				"checklist": json.RawMessage(`{"url":"http://127.0.0.1:4028/internal/checklist/mcp"}`),
+				"no_url":    json.RawMessage(`{"type":"http"}`),
+			},
+			Discord: map[string]json.RawMessage{
+				"docket": json.RawMessage(`{"url":"http://docket-mcp.aerial/mcp"}`),
+			},
+		},
+	})
+
+	servers := ResolveDiscordMCPServers(cfg)
+	assert.Contains(t, servers, "ha")
+	assert.Contains(t, servers, "docket")
+	assert.NotContains(t, servers, "stdio_srv")
+	assert.NotContains(t, servers, "sse_srv")
+	assert.NotContains(t, servers, "approvals")
+	assert.NotContains(t, servers, "checklist")
+	assert.NotContains(t, servers, "no_url")
+
+	ha := servers["ha"]
+	assert.Equal(t, "http://ha-mcp.aerial/mcp", ha.ServerURL)
+	assert.Equal(t, "1", ha.Headers["X-Test"])
+	assert.True(t, ha.Policy.AllowsTool("turn_on"))
+	assert.False(t, ha.Policy.AllowsTool("turn_off"))
+	assert.False(t, ha.Policy.AllowsTool("other_tool"))
+	assert.False(t, ha.Policy.AllowsTool(""))
 }

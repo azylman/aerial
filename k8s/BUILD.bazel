@@ -8,12 +8,19 @@ load("//build:go_test.bzl", "go_test")
 go_test(
     name = "manifests_test",
     srcs = ["manifests_test.go"],
-    data = glob(["*.yaml"]) + [
+    data = glob([
+        "*.yaml",
+        "infra/*.yaml",
+        "operators/*.yaml",
+    ]) + [
         # keep
         "//services/homepage:configmap_sources",
         "//web/theme",
         "@kubectl_linux_amd64//file",
     ],
     env = {"KUBECTL_BIN": "$(rootpath @kubectl_linux_amd64//file)"},  # keep
-    deps = ["@com_github_stretchr_testify//require"],
+    deps = [
+        "@com_github_stretchr_testify//require",
+        "@in_gopkg_yaml_v3//:yaml_v3",
+    ],
 )
