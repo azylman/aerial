@@ -165,10 +165,12 @@ func BuildBwrapArgs(paths SterilePaths, cfg TrialConfig, selfBin string, innerAr
 
 	if hostModCache := strings.TrimSpace(os.Getenv("GOMODCACHE")); hostModCache != "" && !isMaskedRoot(hostModCache) {
 		cleanMod := filepath.Clean(hostModCache)
-		args = append(args,
-			"--ro-bind", cleanMod, bwrapHostModCache,
-			"--setenv", "GOPROXY", "file://"+bwrapHostModCache+"/cache/download,https://proxy.golang.org,direct",
-		)
+		if info, err := os.Stat(cleanMod); err == nil && info.IsDir() {
+			args = append(args,
+				"--ro-bind", cleanMod, bwrapHostModCache,
+				"--setenv", "GOPROXY", "file://"+bwrapHostModCache+"/cache/download,https://proxy.golang.org,direct",
+			)
+		}
 	}
 
 	for _, key := range toolchainEnvAllowlist {
