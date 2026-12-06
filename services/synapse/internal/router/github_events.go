@@ -208,9 +208,9 @@ func isGitHubBotSender(senderType, login string) bool {
 // a GitHub mergeability read, then routes it: collaborator PRs (no Aerial
 // metadata, a configured collaborator author) get the rendered DM on
 // HandleCollaboratorAlert, every other conflict gets HandleConflict with the
-// conflict fact, and bot-attributed non-conflict disables forward
-// HandleAutoMergeDisarmed so PRObject can re-arm auto-merge while human
-// disables remain ignored.
+// conflict fact, and bot-attributed or repository_rule_violation non-conflict
+// disables forward HandleAutoMergeDisarmed so PRObject can re-arm auto-merge
+// while deliberate human disables remain ignored.
 func (s *RouterServer) processOwnedAutoMergeDisabled(ctx context.Context, res *ResolvedGitHubEvent, pr GitHubPullRequest, botSender bool) error {
 	pr = syncPRFallbackFields(res, pr)
 	resolved, ok, err := s.resolveAutoMergeDisabledPR(ctx, res, pr)
@@ -218,7 +218,7 @@ func (s *RouterServer) processOwnedAutoMergeDisabled(ctx context.Context, res *R
 		return err
 	}
 	if !isPRMergeConflict(resolved) {
-		if botSender {
+		if botSender || s.isAutoMergeDisabledByRuleViolation(ctx, res.Repo, res.PRNumber) {
 			return s.sendOwnedPR(ctx, prwire.PRHandlerAutoMergeDisarmed, prwire.PREvent{
 				Repo: res.Repo, PRNumber: res.PRNumber, HeadSHA: res.HeadSHA, Branch: res.Branch,
 				TargetID: res.TargetID,
