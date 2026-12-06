@@ -39,6 +39,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return runPropose(args[1:], stdin, stdout, stderr)
 	case "run-round":
 		return runRound(args[1:], stdout, stderr)
+	case "run-matrix":
+		return runMatrix(args[1:], stdout, stderr)
 	default:
 		writeErrf(stderr, "unknown subcommand %q\n", args[0])
 		writeUsage(stderr)
@@ -47,7 +49,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 func writeUsage(w io.Writer) {
-	writeErrf(w, "usage: rrsi <summarize|check-diff|frontier|record|propose|run-round> [flags]\n")
+	writeErrf(w, "usage: rrsi <summarize|check-diff|frontier|record|propose|run-round|run-matrix> [flags]\n")
 }
 
 func writeErrf(w io.Writer, format string, args ...any) {
@@ -401,6 +403,80 @@ func runRoundWith(
 	}
 
 	return writeJSON(stdout, stderr, res)
+}
+
+type runMatrixOutput struct {
+	Matrix  rrsi.MatrixResult     `json:"matrix"`
+	Summary *rrsi.RunGroupSummary `json:"summary,omitempty"`
+}
+
+func runMatrix(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("run-matrix", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	evaluatorURL := fs.String("evaluator-url", rrsi.DefaultEvaluatorURL, "Base URL of rrsi-evaluator HTTP API")
+	domain := fs.String("domain", "", "Target domain (<skill>/<domain>)")
+	runPrefix := fs.String("run-prefix", "", "Optional run ID prefix for rrsi-evaluator jobs")
+	enginesCSV := fs.String("engines", strings.Join(rrsi.DefaultEngines, ","), "Comma-separated engine list")
+	mode := fs.String("mode", "treatment", "Trial mode (control or treatment)")
+	model := fs.String("model", "", "Optional model override")
+	gitRef := fs.String("git-ref", "main", "Git ref for target skill repository")
+	domainsRef := fs.String("domains-ref", "", "Optional git ref for aerial-rrsi-domains")
+	runnerImage := fs.String("runner-image", "", "Optional OCI image override for trial runner container")
+	timeoutSec := fs.Int("timeout", 1800, "Per-engine trial timeout in seconds")
+	maxConcurrency := fs.Int("max-concurrency", 0, "Maximum concurrent engine trials (0 = all engines)")
+	cleanup := fs.Bool("cleanup", true, "Delete rrsi-evaluator jobs after completion")
+	artifactsDir := fs.String("artifacts-dir", "", "Optional local root directory to summarize matching run artifacts")
+
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if strings.TrimSpace(*evaluatorURL) == "" {
+		writeErrf(stderr, "run-matrix: -evaluator-url is required\n")
+		return 2
+	}
+	if strings.TrimSpace(*domain) == "" {
+		writeErrf(stderr, "run-matrix: -domain is required\n")
+		return 2
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	evaluator := rrsi.NewEvaluatorClient(*evaluatorURL, nil)
+	res, err := rrsi.RunMatrix(ctx, evaluator, rrsi.MatrixConfig{
+		RunPrefix:      *runPrefix,
+		Engines:        splitCSV(*enginesCSV),
+		Mode:           *mode,
+		Model:          *model,
+		Domain:         *domain,
+		DomainsRef:     *domainsRef,
+		RunnerImage:    *runnerImage,
+		GitRef:         *gitRef,
+		TimeoutSeconds: *timeoutSec,
+		MaxConcurrency: *maxConcurrency,
+		Cleanup:        *cleanup,
+	})
+	if err != nil {
+		writeErrf(stderr, "run-matrix failed: %v\n", err)
+		return 1
+	}
+
+	out := runMatrixOutput{Matrix: res}
+	if strings.TrimSpace(*artifactsDir) != "" {
+		effectivePrefix := strings.TrimSpace(*runPrefix)
+		if effectivePrefix == "" {
+			effectivePrefix = "rrsi"
+		}
+		summary, err := rrsi.LoadRunGroupByPrefix(*artifactsDir, effectivePrefix, rrsi.DefaultMaxTranscriptBytes)
+		if err != nil {
+			writeErrf(stderr, "run-matrix summarize failed: %v\n", err)
+			return 1
+		}
+		out.Summary = &summary
+	}
+
+	return writeJSON(stdout, stderr, out)
 }
 
 func readInputBytes(path string, stdin io.Reader) ([]byte, error) {
