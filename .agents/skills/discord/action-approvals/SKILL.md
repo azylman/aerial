@@ -9,7 +9,10 @@ Stage side-effecting MCP calls as one-click Discord approval cards so an admin c
 
 ## 1. When to Stage vs. Ask in Plain Text
 
-- **Stage an approval card** when proposing an irreversible, external, or user-visible side effect via Streamable HTTP MCP tools (for example: sending emails or SMS, mutating calendar events or tasks, changing smart-home state, or enqueueing builds) where one-click confirmation avoids another LLM turn and guarantees exact frozen parameters.
+- **Default to staging a `stage_approval` card** whenever proposing a concrete ready-to-run Vanadis build, side-effecting Streamable HTTP MCP call (for example: sending emails or SMS, mutating calendar events or tasks, changing smart-home state, or enqueueing builds), or multi-option next-step decision that needs an admin's go-ahead in Discord, so the action item on the admin is immediately visible and one-click actionable rather than asking in plain text.
+  - Use `actions` (with optional `wake_prompt`) for concrete, ready-to-run MCP calls (including pre-authored `vanadis` `create_build` payloads) so clicking executes deterministically with zero extra LLM turn.
+  - Use `actions: []` + `wake_prompt` for open-ended forks or multi-option decisions that need Aerial to inspect, plan, or author work after the admin clicks (waking `ThreadSession` in the active thread with the chosen direction).
+  - Keep `actions: []` with no `wake_prompt` for pure Dismiss/Reject buttons.
 - **Do not stage an approval card** for:
   - Read-only lookups or routine actions the user explicitly instructed you to run immediately.
   - Live browser automation (`kernel-mcp`), where DOM, session, or checkout state can drift between staging and click.
@@ -29,12 +32,16 @@ Stage side-effecting MCP calls as one-click Discord approval cards so an admin c
 
 - **`channel_id` (required)**: Pass the active `thread_id` when inside a Discord thread so the card posts inline; otherwise pass the channel's `channel_id`.
 - **`idempotency_key` (required on scheduled/heartbeat/event-watch turns; set on the first call whenever retries are possible)**: Pass a deterministic key (for example, `daily-digest-2026-12-05`) on the initial `stage_approval` call and reuse it unchanged on same-payload retries so duplicate wakes or retries map to the same `approval_id` instead of posting duplicate cards (omitting it on the first call generates a random UUID, so adding a key only on retry will not deduplicate). A reused key never posts a replacement card and ignores the new payload; within Restate's idempotency retention window, it may also return a cached copy of the original `pending` response even after the approval was `cancelled`, `expired`, or `completed`, so the returned `status` does not guarantee current state. Always use a new key (for example, with a revision suffix like `-v2`) for any corrected or replacement card, and if a key may have been used before, call `get_approval` once on the returned `approval_id` to confirm its live status.
-- **`options` (1–10 items, 5 buttons per Discord `ActionRow`, max 10 `actions` per option, max 32 KB per `arguments` object)**:
-  - Every button on the card is an entry in `options`—there is no hardcoded Reject button. Always include a safe dismiss/reject option with `actions: []` (clicking an empty-`actions` option transitions `pending` -> `completed` immediately and disables all buttons).
+- **`options` (1–10 items, 5 buttons per Discord `ActionRow`, max 10 `actions` per option, max 64 KB per `arguments` object)**:
+  - Every button on the card is an entry in `options`—there is no hardcoded Reject button. Always include a safe dismiss/reject option with `actions: []` and no `wake_prompt` (clicking an empty-`actions` option without `wake_prompt` transitions `pending` -> `completed` quietly and disables all buttons).
   - `id`: unique lowercase slug matching `^[a-z0-9][a-z0-9_-]{0,23}$`.
   - `label`: short button label (1–80 chars).
   - `style`: `success` (green) for safe/affirmative confirm, `primary` (blurple) for standard or alternative choices, `danger` (red) for destructive/irreversible actions, `secondary` (gray, default) for dismiss/ignore (`actions: []`).
   - `summary`: concise description of what selecting that option will do.
+  - `wake_prompt`: optional follow-up prompt (up to 4,000 chars) that wakes `ThreadSession` in the active thread after the option is clicked:
+    - Pair with `actions` when a deterministic MCP call should also trigger a follow-up agent turn after execution.
+    - Pair with `actions: []` for open-ended forks or multi-option decisions where clicking should wake Aerial to inspect, plan, or author work in the chosen direction.
+    - Omit on pure Dismiss/Reject options (`actions: []`).
 - **`output_mode`**: optional approval-level output delivery mode (`none` | `raw` | `summarize`, defaults to `none`):
   - `none` (default): keep the card quiet and status-only—use for pure side effects (sending emails, toggling devices, mutating tasks).
   - `raw`: post redacted tool output verbatim (chunked, replying directly to the approval card) on success—use for logs or verbatim text queries.
