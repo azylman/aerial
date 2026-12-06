@@ -216,11 +216,13 @@ func IsTrustedPRAuthor(login, association, owner string) bool {
 }
 
 // IsSameRepoPR reports whether a PR's head and base repositories both match
-// fullRepo and the head is not a fork.
-func IsSameRepoPR(headFullName, baseFullName, fullRepo string, headFork bool) bool {
-	if headFork {
+// fullRepo (case-insensitively after trimming whitespace), returning false if
+// fullRepo is empty.
+func IsSameRepoPR(headFullName, baseFullName, fullRepo string) bool {
+	cleanRepo := strings.TrimSpace(fullRepo)
+	if cleanRepo == "" {
 		return false
 	}
-	return strings.EqualFold(strings.TrimSpace(headFullName), fullRepo) &&
-		strings.EqualFold(strings.TrimSpace(baseFullName), fullRepo)
+	return strings.EqualFold(strings.TrimSpace(headFullName), cleanRepo) &&
+		strings.EqualFold(strings.TrimSpace(baseFullName), cleanRepo)
 }

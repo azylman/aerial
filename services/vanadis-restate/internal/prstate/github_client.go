@@ -37,7 +37,6 @@ const mergeabilityRefetches = 3
 
 // GitHubPRRepo is the repository metadata on a pull request head or base ref.
 type GitHubPRRepo struct {
-	Fork     bool   `json:"fork"`
 	FullName string `json:"full_name"`
 }
 
