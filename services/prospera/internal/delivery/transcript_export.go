@@ -9,6 +9,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/transcriptwire"
+	"github.com/azylman/aerial/services/prospera/internal/config"
 	"github.com/azylman/aerial/services/prospera/internal/model"
 )
 
@@ -126,6 +127,13 @@ func (r *Reporter) PublishCallTranscript(ctx context.Context, call *model.VoiceC
 		}
 	}
 
+	var numberInstructions string
+	if r.cfgSrc != nil {
+		if cfg := r.cfgSrc.Current(); cfg != nil {
+			numberInstructions = config.LoadNumberInstructions(cfg.NumberInstructionsDir, model.RemotePartyNumber(call))
+		}
+	}
+
 	base := transcriptwire.TranscriptStepBatch{
 		Agent:       transcriptAgentName,
 		Stack:       transcriptAgentName,
@@ -135,7 +143,7 @@ func (r *Reporter) PublishCallTranscript(ctx context.Context, call *model.VoiceC
 		Source:      transcriptSource,
 		FileMtime:   fileMtime,
 		Reset:       true,
-		Step0Prompt: model.BuildSystemPrompt(call.Brief, mode, ownerInstructions),
+		Step0Prompt: model.BuildSystemPrompt(call.Brief, mode, ownerInstructions, numberInstructions),
 	}
 
 	steps := BuildTranscriptSteps(call)

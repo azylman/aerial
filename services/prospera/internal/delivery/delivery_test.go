@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -1171,4 +1172,52 @@ func TestReporter_PublishCallTranscript_Fallbacks(t *testing.T) {
 	require.Len(t, bus.calls, 1, "inbound batches")
 	require.True(t, bus.calls[0].batch.FileMtime.Equal(updated), "inbound batch FileMtime = %v, want %v", bus.calls[0].batch.FileMtime, updated)
 	require.Equal(t, "Fallback thought text", bus.calls[0].batch.Steps[0].Thinking, "Thinking")
+}
+
+func TestReporter_PublishCallTranscript_NumberInstructions(t *testing.T) {
+	t.Parallel()
+
+	instrDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(instrDir, "+15551112222.md"), []byte("Inbound caller preference."), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(instrDir, "+15553334444.md"), []byte("Outbound recipient preference."), 0o600))
+
+	tests := []struct {
+		name      string
+		direction string
+		wantText  string
+	}{
+		{
+			name:      "inbound uses FromNumber",
+			direction: "inbound",
+			wantText:  "Inbound caller preference.",
+		},
+		{
+			name:      "outbound uses ToNumber",
+			direction: "outbound",
+			wantText:  "Outbound recipient preference.",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			bus := &recordingBus{}
+			r := NewReporter(
+				fakes.StaticConfig{Cfg: &config.Config{NumberInstructionsDir: instrDir}},
+				nil,
+				&fakes.FakeTwilio{},
+				WithReporterEventBus(bus),
+			)
+			call := &model.VoiceCall{
+				CallID:     "call-instr-" + tc.direction,
+				Direction:  tc.direction,
+				FromNumber: "+15551112222",
+				ToNumber:   "+15553334444",
+				Brief:      model.CallBrief{Task: "Check status"},
+			}
+			require.NoError(t, r.PublishCallTranscript(context.Background(), call))
+			require.Len(t, bus.calls, 1)
+			assert.Contains(t, bus.calls[0].batch.Step0Prompt, "NUMBER-SPECIFIC INSTRUCTIONS:\n"+tc.wantText)
+		})
+	}
 }

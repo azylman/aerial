@@ -3,7 +3,10 @@ load("//build:go_test.bzl", "go_test")
 
 go_library(
     name = "config",
-    srcs = ["config.go"],
+    srcs = [
+        "config.go",
+        "number_instructions.go",
+    ],
     importpath = "github.com/azylman/aerial/services/prospera/internal/config",
     visibility = ["//services/prospera:__subpackages__"],
     deps = [
@@ -16,7 +19,10 @@ go_library(
 
 go_test(
     name = "config_test",
-    srcs = ["config_test.go"],
+    srcs = [
+        "config_test.go",
+        "number_instructions_test.go",
+    ],
     embed = [":config"],
     deps = [
         "@com_github_stretchr_testify//assert:go_default_library",
