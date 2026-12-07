@@ -16,7 +16,7 @@ Guidelines and procedures for driving headless or containerized Chromium session
 
 - **Native Browser Signals**: Rely on native Chromium feature toggles rather than runtime prototype patching whenever possible. Kernel-browser (onkernel/chromium-headful) owns browser identity, User-Agent, client hints, and runtime stealth flags natively without CDP overrides or runtime prototype patching.
 - **Trusted Event Dispatch**: Drive UI actions through CDP input dispatchers to guarantee `event.isTrusted === true`.
-- **Strict Serialization**: Enforce serialized tab execution without overlapping navigations or concurrent script evaluations.
+- **Per-Tab Serialization**: Enforce serialized navigation and interaction within a single tab (`tab_id`), while separate turns or subagents may safely operate on independent tabs concurrently.
 - **Autonomous-First Execution**: Complete logins, form fills, and multi-step flows autonomously using the 1Password CLI (`op`) without enforced human-in-the-loop (HITL) gates; reserve live user handoff strictly for when automation is genuinely stuck (e.g., CAPTCHAs, interactive 2FA challenges, or unrecoverable UI blockers).
 
 ## Automation Procedure
@@ -27,17 +27,18 @@ Guidelines and procedures for driving headless or containerized Chromium session
    ```bash
    --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist --disable-blink-features=AutomationControlled
    ```
-3. Attach directly to the active page target via `Target.attachToTarget` without calling `Emulation.setUserAgentOverride`, `Page.addScriptToEvaluateOnNewDocument`, or `Page.enable`.
+3. Connect to Chromium's browser-level CDP WebSocket (`/json/version`) and attach per-tab flattened sessions via `Target.attachToTarget` (`flatten: true`) without calling `Emulation.setUserAgentOverride`, `Emulation.setFocusEmulationEnabled`, `Page.addScriptToEvaluateOnNewDocument`, or `Page.enable`.
 4. Avoid invoking `Runtime.enable` on bot-protected domains to avoid triggering anti-bot console and stack trace introspection traps.
 
 ### 2. Navigation, Tabs & Page Readiness
-1. Use top-level page navigation APIs (`browser_navigate`) rather than invoking in-page `fetch` or `XMLHttpRequest` loops.
-2. Prefer `browser_back` for in-page history navigation (or in-page `browser_click`) over repeated cold `browser_navigate` calls.
-3. Use `browser_list_tabs` and `browser_switch_tab` (with `target_id`) when links or checkout flows open popups or new tabs.
-4. Serialize all navigation and tool actions on the active CDP tab to avoid race conditions and abort signals.
-5. Await `document.readyState === 'complete'` and verify the presence of explicit target selectors via `browser_get_content` or `browser_snapshot` before proceeding, pacing interactions naturally.
-6. **Homepage vs. Explicit / Search-Discovered Links**: For general browsing, shopping, or account/order tasks on bot-protected sites (e.g. Amazon), start from the main landing page (e.g. `https://www.amazon.com`) and navigate via on-page search and clicks rather than guessing or constructing deep-links. When following an explicit user-provided link or a URL discovered via `search_web` (including grounding redirect URLs and Reddit `/s/` shortlinks, which is often faster for search and product/thread analysis), call `browser_navigate` directly with that URL, let redirects resolve, extract text with `browser_get_content` (respecting the 15,000-char truncation / `maxLength` / `selector` rule below), and confirm the resolved URL and title match the target before replying. If a direct deep-link hits a cold-session bot gate on a strict site like Amazon, fall back to loading its homepage first and searching on-page.
-7. **Extracting Full Page Content (`browser_get_content`)**:
+1. **Tab Lifecycle**: Always open an isolated tab with `browser_open_tab(url?)` -> `{tab_id, url, title}`, pass that mandatory `tab_id` to every tab-scoped tool, and call `browser_close_tab(tab_id)` when finished (idle tabs auto-close). Use `browser_list_tabs` to inspect managed tabs.
+2. Use top-level page navigation APIs (`browser_navigate`) rather than invoking in-page `fetch` or `XMLHttpRequest` loops.
+3. Prefer `browser_back` for in-page history navigation (or in-page `browser_click`) over repeated cold `browser_navigate` calls.
+4. When `browser_click` opens a popup or new tab, it returns `opened_tab_id` and `opened_url` automatically—continue interacting with that `opened_tab_id` directly (or inspect managed tabs with `browser_list_tabs`).
+5. Serialize navigation and tool actions within a single `tab_id` to avoid race conditions and abort signals; separate turns/subagents can use distinct `tab_id` handles in parallel.
+6. Await `document.readyState === 'complete'` and verify the presence of explicit target selectors via `browser_get_content` or `browser_snapshot` before proceeding, pacing interactions naturally.
+7. **Homepage vs. Explicit / Search-Discovered Links**: For general browsing, shopping, or account/order tasks on bot-protected sites (e.g. Amazon), start from the main landing page (e.g. `https://www.amazon.com`) and navigate via on-page search and clicks rather than guessing or constructing deep-links. When following an explicit user-provided link or a URL discovered via `search_web` (including grounding redirect URLs and Reddit `/s/` shortlinks, which is often faster for search and product/thread analysis), call `browser_navigate` directly with that URL, let redirects resolve, extract text with `browser_get_content` (respecting the 15,000-char truncation / `maxLength` / `selector` rule below), and confirm the resolved URL and title match the target before replying. If a direct deep-link hits a cold-session bot gate on a strict site like Amazon, fall back to loading its homepage first and searching on-page.
+8. **Extracting Full Page Content (`browser_get_content`)**:
    - `browser_get_content` defaults to 15,000 characters and appends `...[truncated]` when the page exceeds `maxLength`.
    - After calling `browser_scroll` to load additional content or whenever `...[truncated]` appears, call `browser_get_content` again with a larger `maxLength` or a narrower `selector` targeting the relevant container so newly loaded content is not cut off.
    - If the extracted text is still truncated or incomplete, explicitly state in your reply that the summary is partial.
@@ -66,7 +67,7 @@ Guidelines and procedures for driving headless or containerized Chromium session
    - Interactive CAPTCHA, Cloudflare Turnstile, or anti-bot human verification screen.
    - Out-of-band MFA/2FA challenge that cannot be satisfied automatically.
    - Unrecoverable UI state after exhausting standard DOM inspection and CDP interaction.
-3. When stuck, immediately pause automated actions. Check if a public browser stream URL is configured in the cluster (such as an external `HTTPRoute` / `Ingress` hostname for `kernel-browser` in Kubernetes or the browser service entry in `/share/aerial-config/homepage/services.yaml`). Notify the user with that public URL if configured alongside the LAN fallback `http://browser.aerial/`, and wait for confirmation before resuming.
+3. When stuck, immediately pause automated actions and call `browser_focus_tab(tab_id)` to bring the tab to the foreground in Neko (suspending its idle reaper during handoff). Check if a public browser stream URL is configured in the cluster (such as an external `HTTPRoute` / `Ingress` hostname for `kernel-browser` in Kubernetes or the browser service entry in `/share/aerial-config/homepage/services.yaml`). Notify the user with that public URL if configured alongside the LAN fallback `http://browser.aerial/`, and wait for confirmation before resuming.
 
 ## Avoid / Friction Rules
 

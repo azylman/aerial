@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/mcp/kernel-mcp/internal/config"
@@ -24,14 +24,11 @@ var testUpgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool { return true },
 }
 
-// fakeCDPFault is a CDP error reply.
 type fakeCDPFault struct {
 	code int
 	msg  string
 }
 
-// fakeCDPEval scripts the Runtime.evaluate reply for expressions containing match
-// ("" matches every expression): a CDP error, an exception or a value.
 type fakeCDPEval struct {
 	match     string
 	err       string
@@ -49,50 +46,33 @@ type fakeNavHistory struct {
 	Entries      []fakeNavEntry `json:"entries"`
 }
 
-// fakeCDPOptions configures one fake CDP endpoint. Every failure is keyed on the
-// request (CDP method, mouse event type, evaluated expression), never on call order.
 type fakeCDPOptions struct {
 	emptyHost      bool
-	failList       bool
-	corruptList    bool
-	emptyTargets   bool
-	includeChrome  bool
-	onlyChrome     bool
-	extraTargets   []TargetInfo
-	openTabOnClick *TargetInfo
+	failVersion    bool
+	corruptVersion bool
+	missingWSURL   bool
+	openTabOnClick *cdpTargetInfo
 	navHistory     *fakeNavHistory
-	detachOnMethod string
 	withholdMethod string
-	// faults maps "Method" or "Input.dispatchMouseEvent/<type>" to an error reply.
-	faults map[string]fakeCDPFault
-	// evals are checked before fakeCDPPageEvals.
+	faults         map[string]fakeCDPFault
 	evals          []fakeCDPEval
 	screenshotData string
 	staleContextID int
-	idleTimeout    time.Duration
+	maxTabs        int
+	tabIdleTimeout time.Duration
 	minNavInterval time.Duration
-	gateMethod     string
+	settleDelay    time.Duration
 }
 
-// fakeCDPFailOn fails requests matching key with a -32000 "<key> failed" error.
 func fakeCDPFailOn(key string) fakeCDPOptions {
 	return fakeCDPOptions{faults: map[string]fakeCDPFault{key: {-32000, key + " failed"}}}
 }
 
-// fakeCDPPageEvals answer the page scripts the tools build, keyed on markers in
-// each script (selectors "#missing" and "throw new Error" are input keys).
 var fakeCDPPageEvals = []fakeCDPEval{
 	{match: "throw new Error", exception: "Uncaught Error: boom"},
-	{match: "#sc-subtotal-amount-activecart", value: map[string]any{
-		"subtotal": "$49.99", "count": "1 item",
-		"items": []map[string]any{{"asin": "B08N5WRWNW", "title": "Echo Dot 4111-2222-3333-4444", "price": "$49.99", "quantity": "1"}},
-	}},
-	{match: "#add-to-cart-button", value: map[string]any{"found": true, "hasRect": true, "x": 200, "y": 150, "productTitle": "Echo Dot Gen 4"}},
-	{match: "s-search-result", value: []map[string]any{{"asin": "B08N5WRWNW", "title": "Echo Dot with card 4111-2222-3333-4444", "price": "$49.99"}}},
 	{match: "cloneNode(true)", value: map[string]any{
 		"title": "Store", "url": "https://www.example.com", "text": "Product details with card 4111-2222-3333-4444 here",
 	}},
-	{match: "#nav-cart-count", value: "1"},
 	{match: `"#missing"`, value: map[string]any{"found": false}},
 	{match: `a.name.startsWith("data-")`, value: map[string]any{
 		"title": "Checkout", "url": "https://example.com/checkout",
@@ -116,23 +96,17 @@ type fakeCDPServer struct {
 	opts              fakeCDPOptions
 	wsMu              sync.Mutex
 	activeWS          *websocket.Conn
-	attachedTarget    string
-	detachedCh        chan string
-	closedCh          chan struct{}
-	gatedCh           chan struct{}
-	releaseCh         chan struct{}
+	nextTargetSeq     int
+	nextSessionSeq    int
 	nextContextID     int
 	lastEvalContextID int
-	lastNavEntryID    int
 	lastMouseEvent    fakeCDPParams
-	keyEvents         []fakeCDPParams
-	dynamicTargets    []TargetInfo
-}
-
-func (s *fakeCDPServer) getKeyEvents() []fakeCDPParams {
-	s.wsMu.Lock()
-	defer s.wsMu.Unlock()
-	return slices.Clone(s.keyEvents)
+	activatedTargets  []string
+	closedTargets     []string
+	closedTargetCh    chan string
+	targets           map[string]cdpTargetInfo
+	sessions          map[string]string // sessionId -> targetId
+	createBackground  []bool
 }
 
 func (s *fakeCDPServer) getLastMouseEvent() fakeCDPParams {
@@ -141,16 +115,22 @@ func (s *fakeCDPServer) getLastMouseEvent() fakeCDPParams {
 	return s.lastMouseEvent
 }
 
-func (s *fakeCDPServer) getLastNavEntryID() int {
+func (s *fakeCDPServer) getActivatedTargets() []string {
 	s.wsMu.Lock()
 	defer s.wsMu.Unlock()
-	return s.lastNavEntryID
+	return slices.Clone(s.activatedTargets)
 }
 
-func (s *fakeCDPServer) getAttachedTarget() string {
+func (s *fakeCDPServer) getClosedTargets() []string {
 	s.wsMu.Lock()
 	defer s.wsMu.Unlock()
-	return s.attachedTarget
+	return slices.Clone(s.closedTargets)
+}
+
+func (s *fakeCDPServer) getCreateBackground() []bool {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	return slices.Clone(s.createBackground)
 }
 
 func (s *fakeCDPServer) getLastEvalContextID() int {
@@ -159,78 +139,75 @@ func (s *fakeCDPServer) getLastEvalContextID() int {
 	return s.lastEvalContextID
 }
 
-func (s *fakeCDPServer) handleList(w http.ResponseWriter, r *http.Request) {
+func (s *fakeCDPServer) pushEvent(method string, params map[string]any) {
+	s.wsMu.Lock()
+	ws := s.activeWS
+	s.wsMu.Unlock()
+	if ws != nil {
+		s.write(ws, map[string]any{"method": method, "params": params})
+	}
+}
+
+func (s *fakeCDPServer) removeTarget(targetID string) {
+	s.wsMu.Lock()
+	delete(s.targets, targetID)
+	s.wsMu.Unlock()
+}
+
+func (s *fakeCDPServer) addTarget(t cdpTargetInfo) {
+	s.wsMu.Lock()
+	s.targets[t.TargetID] = t
+	s.wsMu.Unlock()
+}
+
+func (s *fakeCDPServer) handleVersion(w http.ResponseWriter, r *http.Request) {
 	switch {
-	case s.opts.failList:
+	case s.opts.failVersion:
 		http.Error(w, "server error", http.StatusInternalServerError)
 		return
-	case s.opts.corruptList:
+	case s.opts.corruptVersion:
 		_, _ = w.Write([]byte("not valid json"))
 		return
+	case s.opts.missingWSURL:
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"Browser":"Chrome/130"}`))
+		return
 	}
-	targets := []TargetInfo{}
-	if s.opts.includeChrome || s.opts.onlyChrome {
-		targets = append(targets, TargetInfo{
-			ID: "chrome-target", Type: "page", URL: "chrome://newtab", WebSocketDebuggerURL: "ws://" + r.Host + "/devtools/page/chrome-target",
-		})
-	}
-	if !s.opts.onlyChrome && !s.opts.emptyTargets {
-		targets = append(targets, TargetInfo{
-			ID: "page-target-1", Type: "page", Title: "Example Home", URL: "https://example.com", WebSocketDebuggerURL: "ws://" + r.Host + "/devtools/page/page-target-1",
-		})
-	}
-	for _, extra := range s.opts.extraTargets {
-		tCopy := extra
-		if tCopy.WebSocketDebuggerURL == "" {
-			tCopy.WebSocketDebuggerURL = "ws://" + r.Host + "/devtools/page/" + tCopy.ID
-		}
-		targets = append(targets, tCopy)
-	}
-	s.wsMu.Lock()
-	for _, dyn := range s.dynamicTargets {
-		tCopy := dyn
-		if tCopy.WebSocketDebuggerURL == "" {
-			tCopy.WebSocketDebuggerURL = "ws://" + r.Host + "/devtools/page/" + tCopy.ID
-		}
-		targets = append(targets, tCopy)
-	}
-	s.wsMu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(targets)
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"Browser":              "Chrome/130",
+		"webSocketDebuggerUrl": "ws://" + r.Host + "/devtools/browser/test-browser",
+	})
 }
 
 type fakeCDPReq struct {
-	ID     int64           `json:"id"`
-	Method string          `json:"method"`
-	Params json.RawMessage `json:"params"`
+	ID        int64           `json:"id"`
+	Method    string          `json:"method"`
+	SessionID string          `json:"sessionId"`
+	Params    json.RawMessage `json:"params"`
 }
 
-// fakeCDPParams is the union of the request params the fake keys on.
 type fakeCDPParams struct {
-	TargetID              string `json:"targetId"`
-	SessionID             string `json:"sessionId"`
-	Type                  string `json:"type"`
-	Expression            string `json:"expression"`
-	Format                string `json:"format"`
-	ContextID             int    `json:"contextId"`
-	EntryID               int    `json:"entryId"`
-	X                     int    `json:"x"`
-	Y                     int    `json:"y"`
-	DeltaX                int    `json:"deltaX"`
-	DeltaY                int    `json:"deltaY"`
-	Key                   string `json:"key"`
-	Code                  string `json:"code"`
-	Text                  string `json:"text"`
-	Modifiers             int    `json:"modifiers"`
-	WindowsVirtualKeyCode int    `json:"windowsVirtualKeyCode"`
+	TargetID   string `json:"targetId"`
+	URL        string `json:"url"`
+	Background bool   `json:"background"`
+	Type       string `json:"type"`
+	Expression string `json:"expression"`
+	Format     string `json:"format"`
+	ContextID  int    `json:"contextId"`
+	EntryID    int    `json:"entryId"`
+	X          int    `json:"x"`
+	Y          int    `json:"y"`
+	DeltaX     int    `json:"deltaX"`
+	DeltaY     int    `json:"deltaY"`
+	Key        string `json:"key"`
+	Modifiers  int    `json:"modifiers"`
 }
 
 func (s *fakeCDPServer) write(ws *websocket.Conn, msg any) {
 	s.wsMu.Lock()
 	defer s.wsMu.Unlock()
 	if err := ws.WriteJSON(msg); err != nil {
-		// Write errors occur when a test closes or detaches the client connection early;
-		// connection closure is expected during teardown and safely ignored.
 		return
 	}
 }
@@ -243,37 +220,82 @@ func (s *fakeCDPServer) lookupFault(method, typ string) (fakeCDPFault, bool) {
 	return fault, ok
 }
 
-// reply returns the reply for req, or nil when the request gets no reply.
+func (s *fakeCDPServer) replyTarget(req fakeCDPReq, p fakeCDPParams) (any, bool) {
+	switch req.Method {
+	case "Target.createTarget":
+		s.wsMu.Lock()
+		s.nextTargetSeq++
+		tid := "tab-" + strconv.Itoa(s.nextTargetSeq)
+		s.createBackground = append(s.createBackground, p.Background)
+		s.targets[tid] = cdpTargetInfo{
+			TargetID: tid,
+			Type:     targetTypePage,
+			Title:    "Title " + tid,
+			URL:      p.URL,
+		}
+		s.wsMu.Unlock()
+		return map[string]any{"id": req.ID, "result": map[string]any{"targetId": tid}}, true
+
+	case "Target.attachToTarget":
+		s.wsMu.Lock()
+		s.nextSessionSeq++
+		sid := "sess-" + strconv.Itoa(s.nextSessionSeq)
+		s.sessions[sid] = p.TargetID
+		s.wsMu.Unlock()
+		return map[string]any{"id": req.ID, "result": map[string]any{"sessionId": sid}}, true
+
+	case "Target.closeTarget":
+		s.wsMu.Lock()
+		delete(s.targets, p.TargetID)
+		s.closedTargets = append(s.closedTargets, p.TargetID)
+		s.wsMu.Unlock()
+		select {
+		case s.closedTargetCh <- p.TargetID:
+		default:
+		}
+		return map[string]any{"id": req.ID, "result": map[string]any{"success": true}}, true
+
+	case "Target.activateTarget":
+		s.wsMu.Lock()
+		s.activatedTargets = append(s.activatedTargets, p.TargetID)
+		s.wsMu.Unlock()
+		return map[string]any{"id": req.ID, "result": map[string]any{}}, true
+
+	case "Target.getTargets":
+		s.wsMu.Lock()
+		list := make([]cdpTargetInfo, 0, len(s.targets))
+		for _, t := range s.targets {
+			list = append(list, t)
+		}
+		s.wsMu.Unlock()
+		return map[string]any{"id": req.ID, "result": map[string]any{"targetInfos": list}}, true
+	}
+	return nil, false
+}
+
 func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 	var p fakeCDPParams
 	if len(req.Params) > 0 {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
-			// Malformed or non-object params are safely ignored by omitting the reply.
 			return nil
 		}
 	}
 	if req.Method == s.opts.withholdMethod {
 		return nil
 	}
-	if req.Method == "Target.detachFromTarget" {
-		select {
-		case s.detachedCh <- p.SessionID:
-		default:
-		}
-	}
 	if fault, ok := s.lookupFault(req.Method, p.Type); ok {
 		return map[string]any{"id": req.ID, "error": map[string]any{"code": fault.code, "message": fault.msg}}
 	}
+	if resp, handled := s.replyTarget(req, p); handled {
+		return resp
+	}
+
 	switch req.Method {
-	case "Target.attachToTarget":
-		s.wsMu.Lock()
-		s.attachedTarget = p.TargetID
-		s.wsMu.Unlock()
-		return map[string]any{"id": req.ID, "result": map[string]any{"sessionId": "test-session-1"}}
 	case "Page.getFrameTree":
 		return map[string]any{"id": req.ID, "result": map[string]any{
 			"frameTree": map[string]any{"frame": map[string]any{"id": "main-frame-1"}},
 		}}
+
 	case "Page.createIsolatedWorld":
 		s.wsMu.Lock()
 		if s.nextContextID == 0 {
@@ -284,6 +306,7 @@ func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 		ctxID := s.nextContextID
 		s.wsMu.Unlock()
 		return map[string]any{"id": req.ID, "result": map[string]any{"executionContextId": ctxID}}
+
 	case "Runtime.evaluate":
 		s.wsMu.Lock()
 		s.lastEvalContextID = p.ContextID
@@ -292,20 +315,15 @@ func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 			return map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": "Cannot find context with specified id"}}
 		}
 		return s.evalReply(req.ID, p.Expression)
+
 	case "Page.captureScreenshot":
 		return s.screenshotReply(req.ID, p.Format)
+
 	case "Page.getNavigationHistory":
 		return s.navHistoryReply(req.ID)
-	case "Page.navigateToHistoryEntry":
-		s.wsMu.Lock()
-		s.lastNavEntryID = p.EntryID
-		s.wsMu.Unlock()
+
 	case "Input.dispatchMouseEvent":
-		s.handleFakeMouseEvent(p)
-	case "Input.dispatchKeyEvent":
-		s.wsMu.Lock()
-		s.keyEvents = append(s.keyEvents, p)
-		s.wsMu.Unlock()
+		s.handleFakeMouseEvent(req.SessionID, p)
 	}
 	return map[string]any{"id": req.ID, "result": map[string]any{}}
 }
@@ -335,11 +353,15 @@ func (s *fakeCDPServer) navHistoryReply(id int64) any {
 	return map[string]any{"id": id, "result": hist}
 }
 
-func (s *fakeCDPServer) handleFakeMouseEvent(p fakeCDPParams) {
+func (s *fakeCDPServer) handleFakeMouseEvent(sessionID string, p fakeCDPParams) {
 	s.wsMu.Lock()
 	s.lastMouseEvent = p
 	if p.Type == "mouseReleased" && s.opts.openTabOnClick != nil {
-		s.dynamicTargets = append(s.dynamicTargets, *s.opts.openTabOnClick)
+		popup := *s.opts.openTabOnClick
+		if popup.OpenerID == "" {
+			popup.OpenerID = s.sessions[sessionID]
+		}
+		s.targets[popup.TargetID] = popup
 	}
 	s.wsMu.Unlock()
 }
@@ -364,14 +386,11 @@ func (s *fakeCDPServer) evalReply(id int64, expr string) any {
 }
 
 func (s *fakeCDPServer) serveWS(ws *websocket.Conn) {
+	s.wsMu.Lock()
+	s.activeWS = ws
+	s.wsMu.Unlock()
 	defer func() {
 		_ = ws.Close()
-		if s.closedCh != nil {
-			select {
-			case s.closedCh <- struct{}{}:
-			default:
-			}
-		}
 	}()
 	for {
 		_, data, err := ws.ReadMessage()
@@ -382,17 +401,6 @@ func (s *fakeCDPServer) serveWS(ws *websocket.Conn) {
 		if err := json.Unmarshal(data, &req); err != nil {
 			continue
 		}
-		if req.Method == s.opts.detachOnMethod {
-			s.write(ws, map[string]any{"method": "Target.detachedFromTarget", "params": map[string]any{"sessionId": "test-session-1"}})
-			return
-		}
-		if s.opts.gateMethod != "" && req.Method == s.opts.gateMethod {
-			select {
-			case s.gatedCh <- struct{}{}:
-			default:
-			}
-			<-s.releaseCh
-		}
 		if msg := s.reply(req); msg != nil {
 			s.write(ws, msg)
 		}
@@ -401,892 +409,746 @@ func (s *fakeCDPServer) serveWS(ws *websocket.Conn) {
 
 func startFakeCDPServer(t *testing.T, opts fakeCDPOptions) (*fakeCDPServer, *config.Config) {
 	t.Helper()
-	fakeSrv := &fakeCDPServer{
-		opts:       opts,
-		detachedCh: make(chan string, 1),
-		closedCh:   make(chan struct{}, 2),
-		gatedCh:    make(chan struct{}, 1),
-		releaseCh:  make(chan struct{}),
+	fake := &fakeCDPServer{
+		opts:           opts,
+		closedTargetCh: make(chan string, 16),
+		targets:        make(map[string]cdpTargetInfo),
+		sessions:       make(map[string]string),
 	}
-	fakeSrv.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/json/list":
-			fakeSrv.handleList(w, r)
-		case strings.HasPrefix(r.URL.Path, "/devtools/page/"):
-			ws, err := testUpgrader.Upgrade(w, r, nil)
-			if err != nil {
-				return
-			}
-			fakeSrv.wsMu.Lock()
-			fakeSrv.activeWS = ws
-			fakeSrv.wsMu.Unlock()
-			go fakeSrv.serveWS(ws)
-		default:
-			http.NotFound(w, r)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/json/version", fake.handleVersion)
+	mux.HandleFunc("/devtools/browser/", func(w http.ResponseWriter, r *http.Request) {
+		ws, err := testUpgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
 		}
-	}))
-	t.Cleanup(func() {
-		fakeSrv.wsMu.Lock()
-		if fakeSrv.activeWS != nil {
-			_ = fakeSrv.activeWS.Close()
-		}
-		fakeSrv.wsMu.Unlock()
-		fakeSrv.Close()
+		fake.serveWS(ws)
 	})
+	fake.Server = httptest.NewServer(mux)
+	t.Cleanup(fake.Close)
 
-	u, err := url.Parse(fakeSrv.URL)
-	require.NoError(t, err, "parse fake cdp url")
-	cfg := &config.Config{
-		Port:           "4018",
-		CDPHost:        u.Hostname(),
-		CDPPort:        u.Port(),
-		SettleDelay:    time.Millisecond,
-		IdleTimeout:    opts.idleTimeout,
-		MinNavInterval: opts.minNavInterval,
-	}
+	u, err := url.Parse(fake.URL)
+	require.NoError(t, err)
+	host := u.Hostname()
 	if opts.emptyHost {
-		cfg.CDPHost = ""
+		host = ""
 	}
-	return fakeSrv, cfg
+	maxTabs := opts.maxTabs
+	if maxTabs == 0 {
+		maxTabs = 8
+	}
+	cfg := &config.Config{
+		Port:           "0",
+		CDPHost:        host,
+		CDPPort:        u.Port(),
+		SettleDelay:    opts.settleDelay,
+		MinNavInterval: opts.minNavInterval,
+		MaxTabs:        maxTabs,
+		TabIdleTimeout: opts.tabIdleTimeout,
+	}
+	return fake, cfg
+}
+
+func checkCDPErr(t *testing.T, label string, err error, wantErr string) {
+	t.Helper()
+	if wantErr == "" {
+		require.NoError(t, err, label)
+		return
+	}
+	require.ErrorContains(t, err, wantErr, label)
 }
 
 func TestCDPClient_EnsureConnectionTable(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
-		name               string
-		opts               fakeCDPOptions
-		wantErr            string
-		wantAttachedTarget string
+		name    string
+		opts    fakeCDPOptions
+		wantErr string
 	}{
-		{"unconfigured cdp host fails fast", fakeCDPOptions{emptyHost: true}, "cdp host is not configured", ""},
-		{"successful connection and stealth init", fakeCDPOptions{}, "", "page-target-1"},
-		{"target selection skips chrome:// url", fakeCDPOptions{includeChrome: true}, "", "page-target-1"},
-		{"target selection falls back to chrome:// when only chrome target exists", fakeCDPOptions{onlyChrome: true}, "", "chrome-target"},
-		{"fail list query returns error", fakeCDPOptions{failList: true}, "cdp target query returned status 500", ""},
-		{"empty targets returns error", fakeCDPOptions{emptyTargets: true}, "no open page target found", ""},
-		{"corrupt targets returns error", fakeCDPOptions{corruptList: true}, "parse cdp target response", ""},
+		{"success", fakeCDPOptions{}, ""},
+		{"empty cdp host", fakeCDPOptions{emptyHost: true}, "cdp host is not configured"},
+		{"version 500 error", fakeCDPOptions{failVersion: true}, "cdp version query returned status 500"},
+		{"corrupt version json", fakeCDPOptions{corruptVersion: true}, "parse cdp version response"},
+		{"missing ws url", fakeCDPOptions{missingWSURL: true}, "missing webSocketDebuggerUrl"},
 	}
-
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			server, client, ctx := startCDPClient(t, tc.opts)
-			checkCDPErr(t, "EnsureConnection", client.EnsureConnection(ctx), tc.wantErr)
-			if tc.wantErr != "" {
-				return
-			}
-			require.Equal(t, tc.wantAttachedTarget, server.getAttachedTarget(), "attached target")
-			checkCDPErr(t, "EnsureConnection fast path", client.EnsureConnection(ctx), "")
+			t.Parallel()
+			_, cfg := startFakeCDPServer(t, tc.opts)
+			client := NewCDPClient(cfg)
+			t.Cleanup(func() { _ = client.Close() })
+			checkCDPErr(t, "EnsureConnection", client.EnsureConnection(t.Context()), tc.wantErr)
 		})
 	}
 }
 
-// startCDPClient starts a fake CDP server with opts and returns it with a
-// client and a bounded context, all torn down via t.Cleanup.
-func startCDPClient(t *testing.T, opts fakeCDPOptions) (*fakeCDPServer, *CDPClient, context.Context) {
-	t.Helper()
-	server, cfg := startFakeCDPServer(t, opts)
+func TestCDPClient_TabLifecycle(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{maxTabs: 2})
 	client := NewCDPClient(cfg)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	t.Cleanup(func() {
-		cancel()
-		_ = client.Close()
-	})
-	return server, client, ctx
+	t.Cleanup(func() { _ = client.Close() })
+
+	t1, err := client.OpenTab(t.Context(), "https://example.com/1")
+	require.NoError(t, err)
+	require.Equal(t, "tab-1", t1.TabID)
+	require.Equal(t, "https://example.com/1", t1.URL)
+	require.Equal(t, []bool{true}, fake.getCreateBackground())
+	require.Empty(t, fake.getActivatedTargets(), "OpenTab must not activate target")
+
+	t2, err := client.OpenTab(t.Context(), "")
+	require.NoError(t, err)
+	require.Equal(t, "tab-2", t2.TabID)
+	require.Equal(t, "about:blank", t2.URL)
+
+	// Cap enforced at MaxTabs=2
+	_, err = client.OpenTab(t.Context(), "https://example.com/3")
+	require.ErrorContains(t, err, "maximum open tabs (2) reached")
+
+	// ListTabs returns both managed tabs
+	tabs, err := client.ListTabs(t.Context())
+	require.NoError(t, err)
+	require.Len(t, tabs, 2)
+
+	// FocusTab activates target
+	focused, err := client.FocusTab(t.Context(), t1.TabID)
+	require.NoError(t, err)
+	require.Equal(t, t1.TabID, focused.TabID)
+	require.Equal(t, []string{t1.TabID}, fake.getActivatedTargets())
+
+	// CloseTab removes tab and frees slot
+	require.NoError(t, client.CloseTab(t.Context(), t1.TabID))
+	require.Contains(t, fake.getClosedTargets(), t1.TabID)
+
+	// Operations on closed tab return ErrTabNotFound
+	require.ErrorIs(t, client.Navigate(t.Context(), t1.TabID, "https://example.com"), ErrTabNotFound)
+	require.ErrorIs(t, client.CloseTab(t.Context(), t1.TabID), ErrTabNotFound)
+	_, err = client.FocusTab(t.Context(), t1.TabID)
+	require.ErrorIs(t, err, ErrTabNotFound)
+
+	// Opening a 3rd tab now succeeds
+	t3, err := client.OpenTab(t.Context(), "https://example.com/3")
+	require.NoError(t, err)
+	require.Equal(t, "tab-3", t3.TabID)
 }
 
-// checkCDPErr fails the test unless err matches wantErr ("" means no error).
-func checkCDPErr(t *testing.T, call string, err error, wantErr string) {
-	t.Helper()
-	if wantErr == "" {
-		require.NoError(t, err, "%s", call)
-		return
-	}
-	require.ErrorContains(t, err, wantErr, "%s", call)
+func TestCDPClient_BackgroundReadsVsForegroundInput(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+
+	// Background-safe operations must NOT activate the target
+	require.NoError(t, client.Navigate(t.Context(), tab.TabID, "https://example.com/2"))
+	_, err = client.GoBack(t.Context(), tab.TabID)
+	require.NoError(t, err)
+	_, err = client.EvaluateJS(t.Context(), tab.TabID, "1+1", true, true)
+	require.NoError(t, err)
+	require.Empty(t, fake.getActivatedTargets(), "reads/navigations must not activate target")
+
+	// Foreground-locked operations MUST activate the target
+	require.NoError(t, client.DispatchTrustedClick(t.Context(), tab.TabID, 10, 20))
+	require.NoError(t, client.Scroll(t.Context(), tab.TabID, 10, 20, 0, 100))
+	require.NoError(t, client.InsertText(t.Context(), tab.TabID, "hi"))
+	require.NoError(t, client.PressKey(t.Context(), tab.TabID, "Enter", nil, 1))
+	require.NoError(t, client.ClearFocusedInput(t.Context(), tab.TabID))
+	_, err = client.CaptureScreenshot(t.Context(), tab.TabID, "png")
+	require.NoError(t, err)
+
+	require.Len(t, fake.getActivatedTargets(), 6)
 }
 
-func TestCDPClient_DispatchTrustedClick(t *testing.T) {
-	tests := []struct {
-		name    string
-		opts    fakeCDPOptions
-		wantErr string
-	}{
-		{"three step click succeeds", fakeCDPOptions{}, ""},
-		{"mouseMoved error", fakeCDPFailOn("Input.dispatchMouseEvent/mouseMoved"), "mouseMoved: cdp error -32000"},
-		{"mousePressed error", fakeCDPFailOn("Input.dispatchMouseEvent/mousePressed"), "mousePressed: cdp error -32000"},
-		{"mouseReleased error", fakeCDPFailOn("Input.dispatchMouseEvent/mouseReleased"), "mouseReleased: cdp error -32000"},
-	}
+func TestCDPClient_TabDetachedAndDestroyedKeepBrowserWS(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			_, client, ctx := startCDPClient(t, tc.opts)
-			checkCDPErr(t, "DispatchTrustedClick", client.DispatchTrustedClick(ctx, 100, 200), tc.wantErr)
-		})
-	}
+	t1, err := client.OpenTab(t.Context(), "https://example.com/1")
+	require.NoError(t, err)
+	t2, err := client.OpenTab(t.Context(), "https://example.com/2")
+	require.NoError(t, err)
+
+	// Detach t1's session -> only t1 evicted, t2 stays usable over same WS
+	client.stateMu.Lock()
+	t1Sess := client.tabs[t1.TabID].sessionID
+	client.stateMu.Unlock()
+	fake.pushEvent("Target.detachedFromTarget", map[string]any{"sessionId": t1Sess})
+
+	require.Eventually(t, func() bool {
+		_, evalErr := client.EvaluateJS(t.Context(), t1.TabID, "1", true, true)
+		return evalErr != nil
+	}, 2*time.Second, 10*time.Millisecond)
+
+	// t2 still works
+	_, err = client.EvaluateJS(t.Context(), t2.TabID, "1", true, true)
+	require.NoError(t, err)
+
+	// Destroy t2 -> t2 evicted
+	fake.pushEvent("Target.targetDestroyed", map[string]any{"targetId": t2.TabID})
+	require.Eventually(t, func() bool {
+		_, evalErr := client.EvaluateJS(t.Context(), t2.TabID, "1", true, true)
+		return evalErr != nil
+	}, 2*time.Second, 10*time.Millisecond)
 }
 
-func TestCDPClient_InsertText(t *testing.T) {
-	tests := []struct {
-		name    string
-		opts    fakeCDPOptions
-		wantErr string
-	}{
-		{"insert text succeeds", fakeCDPOptions{}, ""},
-		{"target detach closes connection", fakeCDPOptions{detachOnMethod: "Input.insertText"}, "cdp connection closed"},
-		{
-			"cdp error response",
-			fakeCDPOptions{faults: map[string]fakeCDPFault{"Input.insertText": {-32603, "Internal error executing command"}}},
-			"cdp error -32603: Internal error executing command",
-		},
+func TestCDPClient_IdleTabReaper(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{tabIdleTimeout: 30 * time.Millisecond})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+
+	select {
+	case closedID := <-fake.closedTargetCh:
+		require.Equal(t, tab.TabID, closedID)
+	case <-time.After(2 * time.Second):
+		require.Fail(t, "timed out waiting for idle tab reaper")
 	}
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			_, client, ctx := startCDPClient(t, tc.opts)
-			checkCDPErr(t, "InsertText", client.InsertText(ctx, "hello there"), tc.wantErr)
-		})
-	}
+	_, err = client.EvaluateJS(t.Context(), tab.TabID, "1", true, true)
+	require.ErrorIs(t, err, ErrTabNotFound)
 }
 
-func TestCDPClient_ClearFocusedInput(t *testing.T) {
-	tests := []struct {
-		name    string
-		opts    fakeCDPOptions
-		wantErr string
-	}{
-		{"select all and backspace succeeds", fakeCDPOptions{}, ""},
-		{"keyDown error", fakeCDPFailOn("Input.dispatchKeyEvent/keyDown"), "selectAll keyDown: cdp error -32000"},
-		{"keyUp error", fakeCDPFailOn("Input.dispatchKeyEvent/keyUp"), "selectAll keyUp: cdp error -32000"},
-	}
+func TestCDPClient_ConcurrentMultiTabUnderRace(t *testing.T) {
+	t.Parallel()
+	_, cfg := startFakeCDPServer(t, fakeCDPOptions{maxTabs: 8})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			server, client, ctx := startCDPClient(t, tc.opts)
-			checkCDPErr(t, "ClearFocusedInput", client.ClearFocusedInput(ctx), tc.wantErr)
-			if tc.wantErr != "" {
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	for i := range 4 {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			tab, err := client.OpenTab(t.Context(), "https://example.com/"+strconv.Itoa(idx))
+			if err != nil {
+				errs <- err
 				return
 			}
-			events := server.getKeyEvents()
-			require.Len(t, events, 4, "key events count")
-			require.Equal(t, "keyDown", events[0].Type)
-			require.Equal(t, "a", events[0].Key)
-			require.Equal(t, 2, events[0].Modifiers)
-			require.Equal(t, "Backspace", events[2].Key)
-			require.Equal(t, "keyUp", events[3].Type)
-		})
+			if err := client.Navigate(t.Context(), tab.TabID, "https://example.com/page/"+strconv.Itoa(idx)); err != nil {
+				errs <- err
+				return
+			}
+			if _, err := client.EvaluateJS(t.Context(), tab.TabID, "1+1", true, true); err != nil {
+				errs <- err
+				return
+			}
+			if err := client.DispatchTrustedClick(t.Context(), tab.TabID, 50+idx, 60+idx); err != nil {
+				errs <- err
+				return
+			}
+			if err := client.CloseTab(t.Context(), tab.TabID); err != nil {
+				errs <- err
+				return
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		assert.NoError(t, err)
 	}
 }
 
-func TestResolveKeySpec(t *testing.T) {
+func TestCDPClient_FindAndAttachPopupOpenerScoping(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{maxTabs: 4})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	t1, err := client.OpenTab(t.Context(), "https://example.com/1")
+	require.NoError(t, err)
+	t2, err := client.OpenTab(t.Context(), "https://example.com/2")
+	require.NoError(t, err)
+
+	before := client.SnapshotPageTargetIDs(t.Context())
+	// Add a popup opened by t2 first and verify t1 does not match it.
+	fake.addTarget(cdpTargetInfo{TargetID: "popup-from-t2", Type: targetTypePage, URL: "https://example.com/p2", OpenerID: t2.TabID})
+	_, ok, err := client.FindAndAttachPopup(t.Context(), t1.TabID, before)
+	require.NoError(t, err)
+	require.False(t, ok, "popup opened by t2 must not match t1")
+
+	// Add a popup opened by t1 and verify it is matched and attached.
+	fake.addTarget(cdpTargetInfo{TargetID: "popup-from-t1", Type: targetTypePage, URL: "https://example.com/p1", Title: "P1", OpenerID: t1.TabID})
+	popup, ok, err := client.FindAndAttachPopup(t.Context(), t1.TabID, before)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, "popup-from-t1", popup.TabID)
+	require.Equal(t, "https://example.com/p1", popup.URL)
+}
+
+func TestCDPClient_EvaluateJSStaleContextRetry(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{staleContextID: 42})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+
+	raw, err := client.EvaluateJS(t.Context(), tab.TabID, "1+1", true, true)
+	require.NoError(t, err)
+	require.Equal(t, `"eval-success"`, string(raw))
+	require.Equal(t, 43, fake.getLastEvalContextID())
+}
+
+func TestCDPClient_ResolveKeySpecTable(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name      string
 		key       string
 		modifiers []string
-		want      keySpec
+		wantKey   string
+		wantCode  string
+		wantMods  int
 		wantErr   string
 	}{
-		{
-			name: "named key case-insensitive arrowdown",
-			key:  "arrowdown",
-			want: keySpec{key: "ArrowDown", code: "ArrowDown", vk: 40},
-		},
-		{
-			name: "named key enter sets carriage return text",
-			key:  "Enter",
-			want: keySpec{key: "Enter", code: "Enter", vk: 13, text: "\r"},
-		},
-		{
-			name: "named key space sets space text",
-			key:  "space",
-			want: keySpec{key: " ", code: "Space", vk: 32, text: " "},
-		},
-		{
-			name: "named key tab and escape",
-			key:  "Tab",
-			want: keySpec{key: "Tab", code: "Tab", vk: 9},
-		},
-		{
-			name: "named key escape",
-			key:  "Escape",
-			want: keySpec{key: "Escape", code: "Escape", vk: 27},
-		},
-		{
-			name: "lowercase ascii letter",
-			key:  "a",
-			want: keySpec{key: "a", code: "KeyA", vk: 65, text: "a"},
-		},
-		{
-			name: "uppercase ascii letter",
-			key:  "Z",
-			want: keySpec{key: "Z", code: "KeyZ", vk: 90, text: "Z"},
-		},
-		{
-			name: "ascii digit",
-			key:  "7",
-			want: keySpec{key: "7", code: "Digit7", vk: 55, text: "7"},
-		},
-		{
-			name: "ascii punctuation",
-			key:  "/",
-			want: keySpec{key: "/", text: "/"},
-		},
-		{
-			name:      "shift uppercases ascii letter in key and text",
-			key:       "a",
-			modifiers: []string{"Shift"},
-			want:      keySpec{key: "A", code: "KeyA", vk: 65, text: "A", modifiers: 8},
-		},
-		{
-			name:      "ctrl suppresses text",
-			key:       "Enter",
-			modifiers: []string{"Ctrl"},
-			want:      keySpec{key: "Enter", code: "Enter", vk: 13, modifiers: 2},
-		},
-		{
-			name:      "alt and cmd combine bitmask",
-			key:       "c",
-			modifiers: []string{"Alt", "Cmd"},
-			want:      keySpec{key: "c", code: "KeyC", vk: 67, modifiers: 5},
-		},
-		{
-			name:    "empty key rejected",
-			key:     "   ",
-			wantErr: "key is required",
-		},
-		{
-			name:    "unsupported multi-char key rejected",
-			key:     "F13",
-			wantErr: "unsupported key",
-		},
-		{
-			name:      "unknown modifier rejected",
-			key:       "a",
-			modifiers: []string{"Hyper"},
-			wantErr:   "unknown modifier",
-		},
+		{"blank key", " ", nil, "", "", 0, "key is required"},
+		{"unknown modifier", "a", []string{"Super"}, "", "", 0, "unknown modifier"},
+		{"unsupported key", "F5", nil, "", "", 0, "unsupported key"},
+		{"named enter", "Enter", nil, "Enter", "Enter", 0, ""},
+		{"lowercase with shift", "a", []string{"Shift"}, "A", "KeyA", 8, ""},
+		{"uppercase", "Z", nil, "Z", "KeyZ", 0, ""},
+		{"digit", "7", nil, "7", "Digit7", 0, ""},
+		{"ctrl+alt+meta", "k", []string{"Ctrl", "Alt", "Cmd"}, "k", "KeyK", 7, ""},
 	}
-
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := resolveKeySpec(tc.key, tc.modifiers)
-			checkCDPErr(t, "resolveKeySpec", err, tc.wantErr)
-			if tc.wantErr != "" {
-				return
+			spec, err := resolveKeySpec(tc.key, tc.modifiers)
+			checkCDPErr(t, tc.name, err, tc.wantErr)
+			if tc.wantErr == "" {
+				require.Equal(t, tc.wantKey, spec.key)
+				require.Equal(t, tc.wantCode, spec.code)
+				require.Equal(t, tc.wantMods, spec.modifiers)
 			}
-			require.Equal(t, tc.want, got)
 		})
 	}
 }
 
-func TestCDPClient_PressKey(t *testing.T) {
+func TestCDPClient_OpenTabAttachFailureClosesTarget(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name       string
-		key        string
-		modifiers  []string
-		repeat     int
-		opts       fakeCDPOptions
-		wantErr    string
-		wantEvents int
-		wantKey    string
-		wantText   string
-		wantMods   int
-	}{
-		{
-			name:       "named key defaults repeat to 1",
-			key:        "ArrowDown",
-			repeat:     0,
-			wantEvents: 2,
-			wantKey:    "ArrowDown",
-		},
-		{
-			name:       "printable char sets text only on keyDown",
-			key:        "a",
-			repeat:     1,
-			wantEvents: 2,
-			wantKey:    "a",
-			wantText:   "a",
-		},
-		{
-			name:       "repeat dispatches multiple pairs",
-			key:        "ArrowDown",
-			repeat:     3,
-			wantEvents: 6,
-			wantKey:    "ArrowDown",
-		},
-		{
-			name:       "ctrl modifier suppresses text",
-			key:        "a",
-			modifiers:  []string{"Control"},
-			repeat:     1,
-			wantEvents: 2,
-			wantKey:    "a",
-			wantMods:   2,
-		},
-		{
-			name:    "unsupported key fails before dialing",
-			key:     "unknown",
-			repeat:  1,
-			wantErr: "unsupported key",
-		},
-		{
-			name:    "repeat over max fails before dialing",
-			key:     "Tab",
-			repeat:  51,
-			wantErr: "repeat must be <= 50",
-		},
-		{
-			name:    "keyUp CDP error",
-			key:     "Enter",
-			repeat:  1,
-			opts:    fakeCDPFailOn("Input.dispatchKeyEvent/keyUp"),
-			wantErr: "Input.dispatchKeyEvent keyUp: cdp error -32000",
-		},
-	}
+	fake, cfg := startFakeCDPServer(t, fakeCDPFailOn("Target.attachToTarget"))
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	_, err := client.OpenTab(t.Context(), "https://example.com")
+	require.ErrorContains(t, err, "Target.attachToTarget")
+	require.Contains(t, fake.getClosedTargets(), "tab-1")
+}
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			server, client, ctx := startCDPClient(t, tc.opts)
-			checkCDPErr(t, "PressKey", client.PressKey(ctx, tc.key, tc.modifiers, tc.repeat), tc.wantErr)
-			if tc.wantErr != "" {
-				if len(tc.opts.faults) == 0 {
-					require.Empty(t, server.getAttachedTarget(), "attached target")
-					require.Empty(t, server.getKeyEvents(), "key events")
-				}
-				return
-			}
-			events := server.getKeyEvents()
-			require.Len(t, events, tc.wantEvents, "key events count")
-			require.Equal(t, "keyDown", events[0].Type)
-			require.Equal(t, tc.wantKey, events[0].Key)
-			require.Equal(t, tc.wantText, events[0].Text)
-			require.Equal(t, tc.wantMods, events[0].Modifiers)
-			require.Equal(t, "keyUp", events[1].Type)
-			require.Empty(t, events[1].Text)
-		})
+func TestCDPClient_ListTabsEvictsClosedTarget(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+	fake.removeTarget(tab.TabID)
+	tabs, err := client.ListTabs(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, tabs)
+}
+
+func TestCDPClient_EvaluateJSExceptionAndMainWorldFallback(t *testing.T) {
+	t.Parallel()
+	_, cfg := startFakeCDPServer(t, fakeCDPFailOn("Page.createIsolatedWorld"))
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+	_, err = client.EvaluateJS(t.Context(), tab.TabID, "throw new Error('boom')", true, true)
+	require.ErrorContains(t, err, "javascript evaluation error")
+}
+
+func TestCDPClient_NavigatePacingAndSettleDelay(t *testing.T) {
+	t.Parallel()
+	const minInterval = 40 * time.Millisecond
+	_, cfg := startFakeCDPServer(t, fakeCDPOptions{minNavInterval: minInterval, settleDelay: 2 * time.Millisecond})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	tab, err := client.OpenTab(t.Context(), "about:blank")
+	require.NoError(t, err)
+	start := time.Now()
+	require.NoError(t, client.Navigate(t.Context(), tab.TabID, "https://a.example.com/1"))
+	require.NoError(t, client.Navigate(t.Context(), tab.TabID, "https://b.example.com/2"))
+	require.GreaterOrEqual(t, time.Since(start), minInterval, "second navigation must respect minNavInterval pacing")
+	// Same-host navigation also succeeds with settle delay.
+	require.NoError(t, client.Navigate(t.Context(), tab.TabID, "https://b.example.com/3"))
+}
+
+func TestCDPClient_ScreenshotUnmarshalAndPressKeyLimit(t *testing.T) {
+	t.Parallel()
+	_, cfg := startFakeCDPServer(t, fakeCDPOptions{})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+	_, err = client.CaptureScreenshot(t.Context(), tab.TabID, "fail-unmarshal")
+	require.ErrorContains(t, err, "unmarshal screenshot result")
+	require.ErrorContains(t, client.PressKey(t.Context(), tab.TabID, "Enter", nil, 51), "repeat must be <= 50")
+}
+
+func TestCDPClient_FindPopupNilAndMaxTabsCap(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{maxTabs: 1})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+	_, ok, err := client.FindAndAttachPopup(t.Context(), tab.TabID, nil)
+	require.NoError(t, err)
+	require.False(t, ok)
+
+	before := client.SnapshotPageTargetIDs(t.Context())
+	fake.addTarget(cdpTargetInfo{TargetID: "popup-cap", Type: targetTypePage, URL: "https://example.com/p", OpenerID: tab.TabID})
+	_, _, err = client.FindAndAttachPopup(t.Context(), tab.TabID, before)
+	require.ErrorContains(t, err, "maximum open tabs (1) reached")
+}
+
+func TestCDPClient_ClickMousePressedAndReleasedErrors(t *testing.T) {
+	t.Parallel()
+	for _, typ := range []string{"mousePressed", "mouseReleased"} {
+		_, cfg := startFakeCDPServer(t, fakeCDPFailOn("Input.dispatchMouseEvent/"+typ))
+		client := NewCDPClient(cfg)
+		t.Cleanup(func() { _ = client.Close() })
+		tab, err := client.OpenTab(t.Context(), "https://example.com")
+		require.NoError(t, err)
+		require.ErrorContains(t, client.DispatchTrustedClick(t.Context(), tab.TabID, 10, 20), typ)
 	}
 }
 
-func TestCDPClient_Navigate(t *testing.T) {
-	tests := []struct {
-		name        string
-		lastNavHost string
-		url         string
-	}{
-		{"first navigation", "", "https://www.example.com"},
-		{"navigate same host paced", "www.example.com", "https://www.example.com/next"},
-	}
+func TestCDPClient_GoBackCloseTabFocusTabErrors(t *testing.T) {
+	t.Parallel()
+	_, cfg1 := startFakeCDPServer(t, fakeCDPFailOn("Page.getNavigationHistory"))
+	c1 := NewCDPClient(cfg1)
+	t.Cleanup(func() { _ = c1.Close() })
+	tab1, err := c1.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+	_, err = c1.GoBack(t.Context(), tab1.TabID)
+	require.ErrorContains(t, err, "Page.getNavigationHistory")
+	_, err = c1.GoBack(t.Context(), "missing")
+	require.ErrorIs(t, err, ErrTabNotFound)
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			_, client, ctx := startCDPClient(t, fakeCDPOptions{})
-			client.lastNavHost = tc.lastNavHost
-			checkCDPErr(t, "Navigate", client.Navigate(ctx, tc.url), "")
-			client.stateMu.Lock()
-			got := client.lastNavHost
-			client.stateMu.Unlock()
-			require.Equal(t, "www.example.com", got, "lastNavHost")
-		})
-	}
+	_, cfg2 := startFakeCDPServer(t, fakeCDPFailOn("Page.navigateToHistoryEntry"))
+	c2 := NewCDPClient(cfg2)
+	t.Cleanup(func() { _ = c2.Close() })
+	tab2, err := c2.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+	_, err = c2.GoBack(t.Context(), tab2.TabID)
+	require.ErrorContains(t, err, "Page.navigateToHistoryEntry")
+
+	_, cfg3 := startFakeCDPServer(t, fakeCDPFailOn("Target.closeTarget"))
+	c3 := NewCDPClient(cfg3)
+	t.Cleanup(func() { _ = c3.Close() })
+	tab3, err := c3.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+	require.ErrorContains(t, c3.CloseTab(t.Context(), tab3.TabID), "Target.closeTarget")
+
+	_, cfg4 := startFakeCDPServer(t, fakeCDPFailOn("Target.activateTarget"))
+	c4 := NewCDPClient(cfg4)
+	t.Cleanup(func() { _ = c4.Close() })
+	tab4, err := c4.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+	_, err = c4.FocusTab(t.Context(), tab4.TabID)
+	require.ErrorContains(t, err, "Target.activateTarget")
 }
 
-func TestCDPClient_CaptureScreenshot(t *testing.T) {
-	tests := []struct {
-		name    string
-		format  string
-		want    string
-		wantErr string
-	}{
-		{"png", "png", "dGVzdC1zY3JlZW5zaG90", ""},
-		{"empty format defaults png", "", "dGVzdC1zY3JlZW5zaG90", ""},
-		{"unmarshal failure", "fail-unmarshal", "", "unmarshal screenshot result"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			_, client, ctx := startCDPClient(t, fakeCDPOptions{})
-			got, err := client.CaptureScreenshot(ctx, tc.format)
-			checkCDPErr(t, "CaptureScreenshot", err, tc.wantErr)
-			require.Equal(t, tc.want, got, "CaptureScreenshot(%q)", tc.format)
-		})
-	}
-}
-
-func TestCDPClient_EvaluateJS(t *testing.T) {
-	tests := []struct {
-		name          string
-		opts          fakeCDPOptions
-		want          string
-		wantErr       string
-		wantContextID int
-	}{
-		{"returns value in isolated world", fakeCDPOptions{}, `"eval-success"`, "", 42},
-		{
-			"falls back to main world when getFrameTree fails",
-			fakeCDPFailOn("Page.getFrameTree"),
-			`"eval-success"`,
-			"",
-			0,
-		},
-		{
-			"falls back to main world when createIsolatedWorld fails",
-			fakeCDPFailOn("Page.createIsolatedWorld"),
-			`"eval-success"`,
-			"",
-			0,
-		},
-		{
-			"retries once with fresh isolated world on stale context",
-			fakeCDPOptions{staleContextID: 42},
-			`"eval-success"`,
-			"",
-			43,
-		},
-		{
-			"does not retry when execution context was destroyed",
-			fakeCDPOptions{evals: []fakeCDPEval{{err: "Execution context was destroyed"}}},
-			"",
-			"Execution context was destroyed",
-			42,
-		},
-		{
-			"exception details",
-			fakeCDPOptions{evals: []fakeCDPEval{{exception: "SyntaxError: bad token"}}},
-			"",
-			"javascript evaluation error: SyntaxError: bad token",
-			42,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			server, client, ctx := startCDPClient(t, tc.opts)
-			got, err := client.EvaluateJS(ctx, "window.location.href", true, true)
-			checkCDPErr(t, "EvaluateJS", err, tc.wantErr)
-			require.Equal(t, tc.want, string(got), "EvaluateJS")
-			require.Equal(t, tc.wantContextID, server.getLastEvalContextID(), "Runtime.evaluate contextId")
-		})
-	}
-}
-
-func TestCDPClient_NavigateInvalidatesIsolatedContext(t *testing.T) {
-	server, client, ctx := startCDPClient(t, fakeCDPOptions{})
-	_, err := client.EvaluateJS(ctx, "1+1", true, true)
-	require.NoError(t, err, "first EvaluateJS")
-	require.Equal(t, 42, server.getLastEvalContextID(), "first contextId")
-	_, err = client.EvaluateJS(ctx, "1+2", true, true)
-	require.NoError(t, err, "cached EvaluateJS")
-	require.Equal(t, 42, server.getLastEvalContextID(), "cached contextId")
-	require.NoError(t, client.Navigate(ctx, "https://www.example.com/next"), "Navigate")
-	_, err = client.EvaluateJS(ctx, "2+2", true, true)
-	require.NoError(t, err, "second EvaluateJS")
-	require.Equal(t, 43, server.getLastEvalContextID(), "post-navigate contextId")
-}
-
-func TestCDPClient_IdleTimeoutDetachesAndReconnects(t *testing.T) {
-	tests := []struct {
-		name string
-		opts fakeCDPOptions
-	}{
-		{"clean detach and reconnect", fakeCDPOptions{idleTimeout: 30 * time.Millisecond}},
-		{
-			"detach error still closes and reconnects",
-			fakeCDPOptions{
-				idleTimeout: 30 * time.Millisecond,
-				faults:      map[string]fakeCDPFault{"Target.detachFromTarget": {-32000, "detach failed"}},
-			},
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			server, client, ctx := startCDPClient(t, tc.opts)
-			_, err := client.SendCDP(ctx, "Page.enable", nil)
-			require.NoError(t, err, "initial SendCDP")
-
-			select {
-			case got := <-server.detachedCh:
-				require.Equal(t, "test-session-1", got, "detached session")
-			case <-ctx.Done():
-				require.FailNow(t, "timed out waiting for idle Target.detachFromTarget")
-			}
-
-			select {
-			case <-server.closedCh:
-			case <-ctx.Done():
-				require.FailNow(t, "timed out waiting for server-side WebSocket close after idle timeout")
-			}
-
-			// Next command transparently reconnects.
-			_, err = client.SendCDP(ctx, "Page.enable", nil)
-			require.NoError(t, err, "reconnect SendCDP")
-		})
-	}
-}
-
-func TestCDPClient_IdleTimeoutWaitsForInFlightCommand(t *testing.T) {
-	server, client, ctx := startCDPClient(t, fakeCDPOptions{
-		idleTimeout: 20 * time.Millisecond,
-		gateMethod:  "Page.enable",
+func TestCDPClient_EvaluateJSDestroyedContextAndFrameTreeFallback(t *testing.T) {
+	t.Parallel()
+	fake1, cfg1 := startFakeCDPServer(t, fakeCDPOptions{
+		evals: []fakeCDPEval{{match: "boom", err: "Execution context was destroyed"}},
 	})
+	c1 := NewCDPClient(cfg1)
+	t.Cleanup(func() { _ = c1.Close() })
+	tab1, err := c1.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+	_, err = c1.EvaluateJS(t.Context(), tab1.TabID, "boom", true, true)
+	require.ErrorContains(t, err, "Execution context was destroyed")
+	// Destroyed context must have been cleared so the next evaluation creates a fresh isolated world (43, not 42).
+	_, err = c1.EvaluateJS(t.Context(), tab1.TabID, "1+1", true, true)
+	require.NoError(t, err)
+	require.Equal(t, 43, fake1.getLastEvalContextID())
+
+	_, cfg2 := startFakeCDPServer(t, fakeCDPFailOn("Page.getFrameTree"))
+	c2 := NewCDPClient(cfg2)
+	t.Cleanup(func() { _ = c2.Close() })
+	tab2, err := c2.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+	raw, err := c2.EvaluateJS(t.Context(), tab2.TabID, "1+1", true, true)
+	require.NoError(t, err)
+	require.Equal(t, `"eval-success"`, string(raw))
+}
+
+func TestCDPClient_ContextCanceledDuringWaitSettleAndSendCDP(t *testing.T) {
+	t.Parallel()
+	_, cfg := startFakeCDPServer(t, fakeCDPOptions{settleDelay: 5 * time.Second, withholdMethod: "Target.getTargets"})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	require.NoError(t, client.EnsureConnection(t.Context()))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, client.WaitSettle(ctx), context.Canceled)
+	_, err := client.SendCDP(ctx, "Target.getTargets", nil)
+	require.ErrorIs(t, err, context.Canceled)
+
+	ctx2, cancel2 := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel2()
+	_, err = client.SendCDP(ctx2, "Target.getTargets", nil)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestCDPClient_DisconnectFailsInFlightAndMarshalError(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{withholdMethod: "Target.getTargets"})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	require.NoError(t, client.EnsureConnection(t.Context()))
+
+	_, err := client.SendCDP(t.Context(), "Target.getTargets", make(chan int))
+	require.ErrorContains(t, err, "marshal cdp payload")
 
 	errCh := make(chan error, 1)
 	go func() {
-		_, err := client.SendCDP(ctx, "Page.enable", nil)
-		errCh <- err
+		_, sendErr := client.SendCDP(t.Context(), "Target.getTargets", nil)
+		errCh <- sendErr
 	}()
-
-	select {
-	case <-server.gatedCh:
-	case <-ctx.Done():
-		require.FailNow(t, "timed out waiting for gated Page.enable request")
-	}
-
-	// Calling detachIdle while a command is in flight must be a no-op.
-	client.stateMu.Lock()
-	inFlightConn := client.activeConn
-	client.stateMu.Unlock()
-	client.detachIdle(ctx, inFlightConn)
-
-	close(server.releaseCh)
-	require.NoError(t, <-errCh, "in-flight SendCDP")
-
-	// Once the command finishes, idle detach fires and closes the socket.
-	select {
-	case got := <-server.detachedCh:
-		require.Equal(t, "test-session-1", got, "detached session")
-	case <-ctx.Done():
-		require.FailNow(t, "timed out waiting for post-command idle Target.detachFromTarget")
-	}
-
-	select {
-	case <-server.closedCh:
-	case <-ctx.Done():
-		require.FailNow(t, "timed out waiting for post-command server-side WebSocket close")
-	}
-}
-
-func TestCDPClient_WaitSettle(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		delay    time.Duration
-		canceled bool
-		wantErr  string
-	}{
-		{"zero delay returns immediately", 0, false, ""},
-		{"positive delay elapses", time.Millisecond, false, ""},
-		{"canceled context aborts", 500 * time.Millisecond, true, "context canceled"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			client := NewCDPClient(&config.Config{SettleDelay: tc.delay})
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			if tc.canceled {
-				cancel()
-			}
-			client.waitSettleBestEffort(ctx)
-			checkCDPErr(t, "WaitSettle", client.WaitSettle(ctx), tc.wantErr)
-		})
-	}
-}
-
-func TestCDPClient_SendCDP(t *testing.T) {
-	tests := []struct {
-		name         string
-		closedServer bool
-		want         string
-		wantErr      string
-	}{
-		{"returns result", false, "{}", ""},
-		{"dead cdp host", true, "", "cdp target query failed"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			server, client, ctx := startCDPClient(t, fakeCDPOptions{})
-			if tc.closedServer {
-				server.Close()
-			}
-			got, err := client.SendCDP(ctx, "Page.enable", nil)
-			checkCDPErr(t, "SendCDP", err, tc.wantErr)
-			require.Equal(t, tc.want, string(got), "SendCDP")
-		})
-	}
-}
-
-// TestCDPClient_SendCDPDirectCancel covers both cancellation points of a
-// withheld command: before the request is registered and while awaiting the
-// reply.
-func TestCDPClient_SendCDPDirectCancel(t *testing.T) {
-	tests := []struct {
-		name      string
-		preCancel bool
-	}{
-		{"pre-canceled context", true},
-		{"cancel while awaiting reply", false},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			_, client, ctx := startCDPClient(t, fakeCDPOptions{withholdMethod: "Test.withheld"})
-			checkCDPErr(t, "EnsureConnection", client.EnsureConnection(ctx), "")
-			client.stateMu.Lock()
-			conn := client.activeConn
-			client.stateMu.Unlock()
-			sendCtx, cancel := context.WithCancel(ctx)
-			defer cancel()
-			if tc.preCancel {
-				cancel()
-			}
-			errCh := make(chan error, 1)
-			go func() {
-				_, err := client.sendCDPDirect(sendCtx, conn, "Test.withheld", nil, "")
-				errCh <- err
-			}()
-			if !tc.preCancel {
-				waitCDPPending(client)
-				cancel()
-			}
-			checkCDPErr(t, "sendCDPDirect", <-errCh, "context canceled")
-		})
-	}
-}
-
-// waitCDPPending yields until client has a registered in-flight request.
-func waitCDPPending(client *CDPClient) {
-	for {
+	require.Eventually(t, func() bool {
 		client.stateMu.Lock()
 		n := len(client.pending)
 		client.stateMu.Unlock()
-		if n > 0 {
-			return
-		}
-		runtime.Gosched()
+		return n > 0
+	}, 2*time.Second, 5*time.Millisecond)
+
+	fake.wsMu.Lock()
+	ws := fake.activeWS
+	fake.wsMu.Unlock()
+	if ws != nil {
+		_ = ws.Close()
 	}
+	require.Error(t, <-errCh)
 }
 
-func TestCDPClient_SendCDPDirectWriteError(t *testing.T) {
-	_, client, ctx := startCDPClient(t, fakeCDPOptions{})
-	checkCDPErr(t, "EnsureConnection", client.EnsureConnection(ctx), "")
+func TestCDPClient_SnapshotErrorAndDefaultMaxTabs(t *testing.T) {
+	t.Parallel()
+	_, failCfg := startFakeCDPServer(t, fakeCDPFailOn("Target.getTargets"))
+	failClient := NewCDPClient(failCfg)
+	t.Cleanup(func() { _ = failClient.Close() })
+	require.Nil(t, failClient.SnapshotPageTargetIDs(t.Context()))
+
+	_, cfg := startFakeCDPServer(t, fakeCDPOptions{})
+	cfg.MaxTabs = 0
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	for range defaultMaxTabs {
+		_, err := client.OpenTab(t.Context(), "https://example.com")
+		require.NoError(t, err)
+	}
+	_, err := client.OpenTab(t.Context(), "https://example.com/overflow")
+	require.ErrorContains(t, err, "maximum open tabs (8) reached")
+}
+
+func TestCDPClient_DisconnectClosesOrphanedTabsOnReconnect(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	tab, err := client.OpenTab(t.Context(), "https://example.com/orphan")
+	require.NoError(t, err)
+
+	fake.wsMu.Lock()
+	ws := fake.activeWS
+	fake.wsMu.Unlock()
+	require.NotNil(t, ws)
+	require.NoError(t, ws.Close())
+
+	require.Eventually(t, func() bool {
+		client.stateMu.Lock()
+		n := len(client.orphanedTabIDs)
+		client.stateMu.Unlock()
+		return n == 1
+	}, 2*time.Second, 5*time.Millisecond)
+
+	require.NoError(t, client.EnsureConnection(t.Context()))
+	require.Contains(t, fake.getClosedTargets(), tab.TabID)
+}
+
+func TestCDPClient_CloseTabFailureRetainsTracking(t *testing.T) {
+	t.Parallel()
+	_, cfg := startFakeCDPServer(t, fakeCDPFailOn("Target.closeTarget"))
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+
+	require.ErrorContains(t, client.CloseTab(t.Context(), tab.TabID), "Target.closeTarget")
+	tabs, err := client.ListTabs(t.Context())
+	require.NoError(t, err)
+	require.Len(t, tabs, 1)
+	require.Equal(t, tab.TabID, tabs[0].TabID)
+}
+
+func TestCDPClient_ListTabsAdoptsLatePopup(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	opener, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+
+	fake.addTarget(cdpTargetInfo{TargetID: "late-popup-1", Type: targetTypePage, URL: "https://example.com/popup", Title: "Popup", OpenerID: opener.TabID})
+	fake.addTarget(cdpTargetInfo{TargetID: "unrelated-popup", Type: targetTypePage, URL: "https://example.com/other", Title: "Other", OpenerID: "unmanaged-tab"})
+
+	// A tab registered concurrently after the getTargets snapshot must not be evicted.
 	client.stateMu.Lock()
-	conn := client.activeConn
+	client.tabs["concurrent-tab"] = &managedTab{
+		targetID:  "concurrent-tab",
+		sessionID: "sess-concurrent",
+		createdAt: time.Now().Add(time.Minute),
+	}
 	client.stateMu.Unlock()
-	_ = conn.UnderlyingConn().Close()
-	_, err := client.sendCDPDirect(ctx, conn, "Page.enable", nil, "")
-	checkCDPErr(t, "sendCDPDirect", err, "write cdp payload")
+
+	tabs, err := client.ListTabs(t.Context())
+	require.NoError(t, err)
+	require.Len(t, tabs, 3)
+	ids := []string{tabs[0].TabID, tabs[1].TabID, tabs[2].TabID}
+	require.ElementsMatch(t, []string{opener.TabID, "late-popup-1", "concurrent-tab"}, ids)
+
+	// When maxTabs is reached, ListTabs leaves an over-cap late popup open,
+	// whereas FindAndAttachPopup closes an over-cap click/key popup.
+	cfg.MaxTabs = 3
+	fake.addTarget(cdpTargetInfo{TargetID: "late-over-cap", Type: targetTypePage, URL: "https://example.com/late", OpenerID: opener.TabID})
+	tabs, err = client.ListTabs(t.Context())
+	require.NoError(t, err)
+	require.Len(t, tabs, 3)
+	require.NotContains(t, fake.getClosedTargets(), "late-over-cap")
+
+	before := client.SnapshotPageTargetIDs(t.Context())
+	fake.addTarget(cdpTargetInfo{TargetID: "overflow-popup", Type: targetTypePage, URL: "https://example.com/overflow", OpenerID: opener.TabID})
+	_, ok, err := client.FindAndAttachPopup(t.Context(), opener.TabID, before)
+	require.False(t, ok)
+	require.ErrorContains(t, err, "maximum open tabs")
+	require.Contains(t, fake.getClosedTargets(), "overflow-popup")
 }
 
-func TestCDPClient_ListPageTargets(t *testing.T) {
+func TestCDPClient_IdleTimerCleanupOnEvictAndClose(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name    string
-		opts    fakeCDPOptions
-		wantIDs []string
-		wantErr string
-	}{
-		{
-			name:    "prefers non-chrome pages",
-			opts:    fakeCDPOptions{includeChrome: true, extraTargets: []TargetInfo{{ID: "bg-1", Type: "background_page", URL: "https://bg"}}},
-			wantIDs: []string{"page-target-1"},
-		},
-		{
-			name:    "falls back to chrome pages when only chrome exists",
-			opts:    fakeCDPOptions{onlyChrome: true},
-			wantIDs: []string{"chrome-target"},
-		},
-		{
-			name:    "returns multiple page tabs",
-			opts:    fakeCDPOptions{extraTargets: []TargetInfo{{ID: "page-target-2", Type: "page", Title: "Popup", URL: "https://example.com/popup"}}},
-			wantIDs: []string{"page-target-1", "page-target-2"},
-		},
-		{
-			name:    "returns error on list failure",
-			opts:    fakeCDPOptions{failList: true},
-			wantErr: "cdp target query returned status 500",
-		},
-	}
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{tabIdleTimeout: time.Hour})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			_, client, ctx := startCDPClient(t, tc.opts)
-			got, err := client.ListPageTargets(ctx)
-			checkCDPErr(t, "ListPageTargets", err, tc.wantErr)
-			if tc.wantErr != "" {
-				return
-			}
-			gotIDs := make([]string, 0, len(got))
-			for _, target := range got {
-				gotIDs = append(gotIDs, target.ID)
-			}
-			require.Equal(t, tc.wantIDs, gotIDs, "ListPageTargets IDs")
-		})
-	}
+	t1, err := client.OpenTab(t.Context(), "https://example.com/1")
+	require.NoError(t, err)
+	t2, err := client.OpenTab(t.Context(), "https://example.com/2")
+	require.NoError(t, err)
+	t3, err := client.OpenTab(t.Context(), "https://example.com/3")
+	require.NoError(t, err)
+
+	// Re-arm idle timer on use
+	_, err = client.EvaluateJS(t.Context(), t1.TabID, "1", true, true)
+	require.NoError(t, err)
+
+	// Evict empty IDs (no-op) and verify all 3 tabs remain tracked.
+	client.evictTabBySession("")
+	client.evictTabByID("")
+	client.stateMu.Lock()
+	require.Len(t, client.tabs, 3)
+	client.stateMu.Unlock()
+
+	client.evictTabByID(t1.TabID)
+	fake.removeTarget(t2.TabID)
+	tabs, err := client.ListTabs(t.Context())
+	require.NoError(t, err)
+	require.Len(t, tabs, 1)
+	require.Equal(t, t3.TabID, tabs[0].TabID)
+
+	// CloseTab stops timer; reapIdleTab on missing/closed is a no-op (no extra Target.closeTarget).
+	require.NoError(t, client.CloseTab(t.Context(), t3.TabID))
+	closedBefore := len(fake.getClosedTargets())
+	client.reapIdleTab(t.Context(), "missing", "missing")
+	require.Len(t, fake.getClosedTargets(), closedBefore)
+	require.NoError(t, client.Close())
+	client.reapIdleTab(t.Context(), t3.TabID, "sess")
+	require.Len(t, fake.getClosedTargets(), closedBefore)
 }
 
-func TestCDPClient_SwitchTarget(t *testing.T) {
+func TestCDPClient_PopupAndConnectionErrors(t *testing.T) {
 	t.Parallel()
-	opts := fakeCDPOptions{
-		extraTargets: []TargetInfo{
-			{ID: "page-target-2", Type: "page", Title: "Second Tab", URL: "https://example.com/two"},
-			{ID: "worker-1", Type: "service_worker", URL: "https://example.com/sw.js"},
-		},
-	}
-	tests := []struct {
-		name     string
-		opts     fakeCDPOptions
-		targetID string
-		wantURL  string
-		wantErr  string
-		sameConn bool
-	}{
-		{"switches to valid page target", opts, "page-target-2", "https://example.com/two", "", false},
-		{"no-op switch when already on target", opts, "page-target-1", "https://example.com", "", true},
-		{
-			"best-effort bringToFront ignores error",
-			fakeCDPOptions{
-				extraTargets: opts.extraTargets,
-				faults:       map[string]fakeCDPFault{"Page.bringToFront": {-32000, "bring failed"}},
-			},
-			"page-target-2", "https://example.com/two", "", false,
-		},
-		{"rejects unknown target", opts, "missing-tab", "", `page target "missing-tab" not found`, false},
-		{"rejects non-page target", opts, "worker-1", "", `page target "worker-1" not found`, false},
-		{"returns error on list failure", fakeCDPOptions{failList: true}, "page-target-2", "", "cdp target query returned status 500", false},
-	}
+	_, emptyCfg := startFakeCDPServer(t, fakeCDPOptions{emptyHost: true})
+	emptyClient := NewCDPClient(emptyCfg)
+	t.Cleanup(func() { _ = emptyClient.Close() })
+	_, err := emptyClient.OpenTab(t.Context(), "https://example.com")
+	require.ErrorContains(t, err, "cdp host is not configured")
+	_, err = emptyClient.SendCDP(t.Context(), "Target.getTargets", nil)
+	require.ErrorContains(t, err, "cdp host is not configured")
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			srv, client, ctx := startCDPClient(t, tc.opts)
-			if !tc.opts.failList {
-				checkCDPErr(t, "EnsureConnection", client.EnsureConnection(ctx), "")
-			}
-			client.stateMu.Lock()
-			beforeConn := client.activeConn
-			client.stateMu.Unlock()
+	fake, cfg := startFakeCDPServer(t, fakeCDPFailOn("Page.bringToFront"))
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+	_, err = client.FocusTab(t.Context(), tab.TabID)
+	require.NoError(t, err)
 
-			got, err := client.SwitchTarget(ctx, tc.targetID)
-			checkCDPErr(t, "SwitchTarget", err, tc.wantErr)
-			if tc.wantErr != "" {
-				return
-			}
-			require.Equal(t, tc.wantURL, got.URL, "SwitchTarget URL")
-			require.Equal(t, tc.targetID, client.ActiveTargetID(), "active target")
-			require.Equal(t, tc.targetID, srv.getAttachedTarget(), "attached target")
-			client.stateMu.Lock()
-			afterConn := client.activeConn
-			client.stateMu.Unlock()
-			if tc.sameConn {
-				require.Same(t, beforeConn, afterConn, "expected SwitchTarget no-op to reuse existing WebSocket connection")
-			}
-		})
-	}
+	// Screenshot default format and PressKey repeat=0 / invalid key
+	_, err = client.CaptureScreenshot(t.Context(), tab.TabID, "")
+	require.NoError(t, err)
+	require.NoError(t, client.PressKey(t.Context(), tab.TabID, "Enter", nil, 0))
+	require.ErrorContains(t, client.PressKey(t.Context(), tab.TabID, "F5", nil, 1), "unsupported key")
+
+	// Popup already tracked returns existing TabInfo without re-attaching.
+	client.stateMu.Lock()
+	origSess := client.tabs[tab.TabID].sessionID
+	client.stateMu.Unlock()
+
+	before := client.SnapshotPageTargetIDs(t.Context())
+	delete(before, tab.TabID)
+	fake.wsMu.Lock()
+	tInfo := fake.targets[tab.TabID]
+	tInfo.OpenerID = "opener-x"
+	fake.targets[tab.TabID] = tInfo
+	fake.wsMu.Unlock()
+	got, ok, err := client.FindAndAttachPopup(t.Context(), "opener-x", before)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, tab.TabID, got.TabID)
+	client.stateMu.Lock()
+	require.Equal(t, origSess, client.tabs[tab.TabID].sessionID, "already-tracked popup must reuse existing session")
+	client.stateMu.Unlock()
 }
 
-func TestCDPClient_ActiveTargetPersistsAcrossIdleDetach(t *testing.T) {
+func TestCDPClient_NavigateCanceledWaitAndCloseTargetErr(t *testing.T) {
 	t.Parallel()
-	opts := fakeCDPOptions{
-		idleTimeout:  20 * time.Millisecond,
-		extraTargets: []TargetInfo{{ID: "page-target-2", Type: "page", Title: "Second Tab", URL: "https://example.com/two"}},
-	}
-	srv, client, ctx := startCDPClient(t, opts)
-	_, err := client.SwitchTarget(ctx, "page-target-2")
-	require.NoError(t, err, "SwitchTarget")
-	<-srv.detachedCh
-	require.Equal(t, "page-target-2", client.ActiveTargetID(), "ActiveTargetID after idle detach")
-	_, err = client.SendCDP(ctx, "Page.enable", nil)
-	require.NoError(t, err, "SendCDP after idle detach")
-	require.Equal(t, "page-target-2", srv.getAttachedTarget(), "attached target after reconnect")
-}
+	_, cfg := startFakeCDPServer(t, fakeCDPOptions{minNavInterval: 5 * time.Second, settleDelay: 5 * time.Second})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	tab, err := client.OpenTab(t.Context(), "about:blank")
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	start := time.Now()
+	client.waitSettleBestEffort(ctx)
+	require.Less(t, time.Since(start), 200*time.Millisecond, "canceled waitSettleBestEffort must return immediately")
+	require.NoError(t, client.Navigate(t.Context(), tab.TabID, "https://a.example.com"))
+	require.ErrorIs(t, client.Navigate(ctx, tab.TabID, "https://b.example.com"), context.Canceled)
 
-func TestCDPClient_GoBack(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name        string
-		opts        fakeCDPOptions
-		wantURL     string
-		wantEntryID int
-		wantErr     string
-	}{
-		{
-			name:        "navigates to previous history entry",
-			opts:        fakeCDPOptions{},
-			wantURL:     "https://example.com/prev",
-			wantEntryID: 1,
+	_, cfg2 := startFakeCDPServer(t, fakeCDPOptions{
+		faults: map[string]fakeCDPFault{
+			"Target.attachToTarget": {-32000, "attach failed"},
+			"Target.closeTarget":    {-32000, "close failed"},
 		},
-		{
-			name: "returns error at index 0",
-			opts: fakeCDPOptions{navHistory: &fakeNavHistory{
-				CurrentIndex: 0,
-				Entries:      []fakeNavEntry{{ID: 1, URL: "https://example.com/start"}},
-			}},
-			wantErr: "no previous history entry",
-		},
-		{
-			name:    "returns error when getNavigationHistory fails",
-			opts:    fakeCDPFailOn("Page.getNavigationHistory"),
-			wantErr: "Page.getNavigationHistory",
-		},
-		{
-			name:    "returns error when navigateToHistoryEntry fails",
-			opts:    fakeCDPFailOn("Page.navigateToHistoryEntry"),
-			wantErr: "Page.navigateToHistoryEntry",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			srv, client, ctx := startCDPClient(t, tc.opts)
-			got, err := client.GoBack(ctx)
-			checkCDPErr(t, "GoBack", err, tc.wantErr)
-			require.Equal(t, tc.wantURL, got, "GoBack")
-			if tc.wantEntryID != 0 {
-				require.Equal(t, tc.wantEntryID, srv.getLastNavEntryID(), "navigateToHistoryEntry entryId")
-			}
-		})
-	}
-}
-
-func TestCDPClient_NavigatePacing(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name      string
-		interval  time.Duration
-		cancelCtx bool
-		wantErr   string
-	}{
-		{"enforces minimum navigation interval", 25 * time.Millisecond, false, ""},
-		{"honors context cancellation during pacing wait", 500 * time.Millisecond, true, context.Canceled.Error()},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			_, client, ctx := startCDPClient(t, fakeCDPOptions{minNavInterval: tc.interval})
-			firstStart := time.Now()
-			checkCDPErr(t, "first Navigate", client.Navigate(ctx, "https://example.com/1"), "")
-
-			navCtx, cancel := context.WithCancel(ctx)
-			defer cancel()
-			if tc.cancelCtx {
-				cancel()
-			}
-			secondStart := time.Now()
-			err := client.Navigate(navCtx, "https://other.example/2")
-			if tc.cancelCtx {
-				require.EqualError(t, err, context.Canceled.Error(), "second Navigate error must be exact and unwrapped")
-				require.Less(t, time.Since(secondStart), tc.interval/2, "canceled Navigate should return immediately")
-				return
-			}
-			checkCDPErr(t, "second Navigate", err, tc.wantErr)
-			require.GreaterOrEqual(t, time.Since(firstStart), tc.interval, "total elapsed across two Navigations")
-		})
-	}
+	})
+	c2 := NewCDPClient(cfg2)
+	t.Cleanup(func() { _ = c2.Close() })
+	_, err = c2.OpenTab(t.Context(), "https://example.com")
+	require.ErrorContains(t, err, "Target.attachToTarget")
 }
