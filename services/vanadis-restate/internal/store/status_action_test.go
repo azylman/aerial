@@ -458,3 +458,100 @@ func TestActionFailureAllowed(t *testing.T) {
 		})
 	}
 }
+
+func TestPostgresVanadisStore_UpdatePRLifecycleStatus_ActionRepairGuard(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name               string
+		mode               string
+		initialStatus      string
+		prNumber           int
+		markRepairDeployed bool
+		targetStatus       string
+		wantErrIs          error
+		wantStatus         string
+	}{
+		{
+			name:               "action chunk returned to running by MarkActionRepairDeployed rejects late merged",
+			mode:               "action",
+			initialStatus:      "merged",
+			prNumber:           42,
+			markRepairDeployed: true,
+			targetStatus:       "merged",
+			wantErrIs:          ErrPRTransitionSkipped,
+			wantStatus:         "running",
+		},
+		{
+			name:          "action chunk in pr_opened transitions to merged",
+			mode:          "action",
+			initialStatus: "pr_opened",
+			prNumber:      42,
+			targetStatus:  "merged",
+			wantStatus:    "merged",
+		},
+		{
+			name:          "action chunk in pending rejects merged",
+			mode:          "action",
+			initialStatus: "pending",
+			prNumber:      42,
+			targetStatus:  "merged",
+			wantErrIs:     ErrPRTransitionSkipped,
+			wantStatus:    "pending",
+		},
+		{
+			name:          "action chunk in queued rejects merged",
+			mode:          "action",
+			initialStatus: "queued",
+			prNumber:      42,
+			targetStatus:  "merged",
+			wantErrIs:     ErrPRTransitionSkipped,
+			wantStatus:    "queued",
+		},
+		{
+			name:          "action chunk in failed rejects merged",
+			mode:          "action",
+			initialStatus: "failed",
+			prNumber:      42,
+			targetStatus:  "merged",
+			wantErrIs:     ErrPRTransitionSkipped,
+			wantStatus:    "failed",
+		},
+		{
+			name:          "pr chunk in running transitions to merged",
+			mode:          "pr",
+			initialStatus: "running",
+			prNumber:      42,
+			targetStatus:  "merged",
+			wantStatus:    "merged",
+		},
+		{
+			name:          "pr chunk in failed reopens on merged",
+			mode:          "pr",
+			initialStatus: "failed",
+			prNumber:      42,
+			targetStatus:  "merged",
+			wantStatus:    "merged",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fx := paFixture{
+				builds: saActionBuild("running"),
+				chunks: []model.VanadisChunk{saChunk("c1", 0, tc.mode, tc.initialStatus, 0, tc.prNumber)},
+			}
+			st, pool := fx.open(t)
+			if tc.markRepairDeployed {
+				require.NoError(t, st.MarkActionRepairDeployed(context.Background(), "c1", nil))
+				require.Equal(t, "running", loadChunk(t, pool, "c1").Status)
+			}
+			err := st.UpdatePRLifecycleStatus(context.Background(), "c1", tc.targetStatus)
+			if tc.wantErrIs != nil {
+				require.ErrorIs(t, err, tc.wantErrIs)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tc.wantStatus, loadChunk(t, pool, "c1").Status)
+		})
+	}
+}
