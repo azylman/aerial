@@ -3,12 +3,14 @@ name: data-visualization
 description: >-
   TRIGGER — read FIRST when generating static charts, graphs, plots, data
   visualizations, metrics charts, or architecture, topology, flow, sequence,
-  and ER diagrams, OR whenever a Discord reply would otherwise reach for a
-  Markdown table or report benchmarks, RRSI matrices, latency/memory
-  comparisons, metric trends, feature grids, or multi-service topologies — load
-  this skill before writing specs, rendering images, or flattening structured
-  data into bullet walls, even if you have already started exploring the
-  workspace.
+  and ER diagrams, when authoring data or telemetry briefings,
+  operational/reliability reviews, or multi-dataset reports from raw CSV, JSON,
+  or notes (even when charts or diagrams are not explicitly requested), OR
+  whenever a Discord reply would otherwise reach for a Markdown table or report
+  benchmarks, RRSI matrices, latency/memory comparisons, metric trends, feature
+  grids, or multi-service topologies — load this skill before writing specs,
+  rendering images, or flattening structured data into bullet walls, even if
+  you have already started exploring the workspace.
 ---
 
 # Headless Data Visualization & Diagram Generation
@@ -21,23 +23,26 @@ Pick the tool from the artifact type:
 
 - **Standard data charts (Vega-Lite)** — line, area, bar, stacked bar/area, scatter, boxplot, histogram, heatmap, waterfall, small multiples:
   ```bash
-  vl-convert vl2png -i chart.vl.json -o /tmp/chart.png --scale 2
+  vl-convert vl2png -i chart.vl.json -o chart.png --scale 2
   ```
 - **Hierarchical, flow, or custom-layout charts (Full Vega)** — treemap, sunburst, Sankey, chord, force-directed, geo:
   ```bash
-  vl-convert vg2png -i chart.vg.json -o /tmp/chart.png --scale 2
+  vl-convert vg2png -i chart.vg.json -o chart.png --scale 2
   ```
 - **Custom SVG to PNG**:
   ```bash
-  vl-convert svg2png -i diagram.svg -o /tmp/diagram.png --scale 2
+  vl-convert svg2png -i diagram.svg -o diagram.png --scale 2
   ```
 - **Architecture, topology, sequence, and ER diagrams (D2)**:
   ```bash
   d2 validate diagram.d2
-  d2 --layout elk --pad 32 diagram.d2 /tmp/diagram.svg
-  vl-convert svg2png -i /tmp/diagram.svg -o /tmp/diagram.png --scale 2
+  d2 --layout elk --pad 32 diagram.d2 diagram.svg
+  vl-convert svg2png -i diagram.svg -o diagram.png --scale 2
   ```
   Use `--layout dagre` for clean hierarchical trees/flows and `--layout elk` for dense multi-container architectures with cross-boundary edges.
+
+- **Co-located workspace specs**: When producing a report, briefing, or multi-chart deliverable in a workspace, save declarative source specs (`.vl.json`, `.vg.json`, `.d2`) alongside their rendered `.png` outputs in the workspace directory (never hide specs in `/tmp/` or delete them after rendering). Reserve `/tmp/` strictly for ephemeral one-off Discord reply attachments.
+- **No HTML report wrappers**: Deliver static briefs and reports as Markdown referencing standalone 2x `.png` visuals and their co-located declarative specs — never wrap static charts or reports in `.html` files.
 
 ## 2. Charts vs. Styled PNG Tables vs. Brief Text
 
@@ -272,11 +277,13 @@ classes: {
 - **No raw unformatted numbers or epochs**: Format large values (`~s`, `,.0f`, `$.2s`, `.1%`) and timestamps (`%b %d`, `%H:%M`, `%Y-%m`) explicitly; never leave raw Unix epochs or `1400000` ticks.
 - **No default unstyled Vega-Lite or bright full-bleed tiles**: Never ship default white backgrounds, default steelblue (`#4c78a8`) marks, or `100%`-opacity pastel treemap fills that turn a dark canvas light.
 - **No clipped or overlapping text**: Give horizontal bars enough `labelLimit`, rotate or thin dense x-axis ticks, and avoid colliding annotations.
+- **No specs hidden in `/tmp/` or deleted after rendering**: For workspace reports, briefings, or multi-chart deliverables, keep declarative specs (`.vl.json`, `.vg.json`, `.d2`) co-located alongside their rendered `.png` outputs in the workspace directory; reserve `/tmp/` strictly for ephemeral one-off Discord reply attachments.
+- **No HTML report wrappers**: Deliver static briefs and reports as Markdown referencing standalone 2x `.png` visuals and their co-located declarative specs — never wrap static charts or reports in `.html` files.
 
 ## 6. Mandatory Verification Gate
 
 Before delivering any chart or diagram:
 
 1. **Verify spec contract before rendering**: Confirm `> 5` chronological series use native Vega-Lite `facet` / `row` / `column` / `repeat` (not a single axis, `rect` heatmap, or `concat`/`vconcat`/`hconcat`), ranked long-label bars use `y` nominal/ordinal + `x` quantitative from `0`, 2D matrices use `rect` with `x`/`y`/`color`, and D2 files pass `d2 validate <file>.d2` exiting `0` with **zero errors and zero warnings** (`theme: 200`, never `theme-id`).
-2. **Render at 2x DPI**: Produce a PNG via `vl-convert` with `--scale 2` saved under `/tmp/` or `scratch/`.
-3. **Vision Self-Inspection**: Always call `read_file` on the rendered PNG to inspect it visually. Check for clipped titles/labels, overlapping text, illegible contrast, unformatted ticks, or broken layout—fix and re-render until clean before delivering to Discord.
+2. **Render at 2x DPI with co-located specs**: Produce a PNG via `vl-convert` with `--scale 2`. For workspace reports, briefings, or multi-chart deliverables, save both the declarative spec (`.vl.json`, `.vg.json`, `.d2`) and rendered `.png` co-located in the workspace directory and deliver the report as Markdown (never wrapped in `.html`); reserve `/tmp/` strictly for ephemeral one-off Discord reply attachments.
+3. **Vision Self-Inspection**: Always call `read_file` on the rendered PNG to inspect it visually. Check for clipped titles/labels, overlapping text, illegible contrast, unformatted ticks, or broken layout—fix and re-render until clean before delivering.
