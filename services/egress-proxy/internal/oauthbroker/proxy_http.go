@@ -125,12 +125,18 @@ func readAndScanProxyBody(w http.ResponseWriter, r *http.Request, pc ProviderCon
 		return body, true
 	}
 
-	decodedBody, ok := decodeScanBody(w, r.Header.Get("Content-Encoding"), body)
+	decodedBody, ok := decodeScanBody(w, r.Header.Values("Content-Encoding"), body)
 	if !ok {
 		return nil, false
 	}
 
-	texts := collectEgressScanTexts(decodedBody, subpath, r.URL.RawQuery, r.URL.Query())
+	parsedQuery, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid query string for egress scan")
+		return nil, false
+	}
+
+	texts := collectEgressScanTexts(decodedBody, subpath, r.URL.RawQuery, parsedQuery)
 	if cats := scanEgressTexts(texts); len(cats) > 0 {
 		httpkit.WriteJSON(w, http.StatusForbidden, map[string]any{
 			jsonErrorKey: "egress secret scan blocked request",
@@ -141,8 +147,19 @@ func readAndScanProxyBody(w http.ResponseWriter, r *http.Request, pc ProviderCon
 	return body, true
 }
 
-func decodeScanBody(w http.ResponseWriter, contentEncoding string, body []byte) ([]byte, bool) {
-	enc := strings.ToLower(strings.TrimSpace(contentEncoding))
+func decodeScanBody(w http.ResponseWriter, contentEncodings []string, body []byte) ([]byte, bool) {
+	var enc string
+	for _, raw := range contentEncodings {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		if strings.Contains(trimmed, ",") || enc != "" {
+			writeJSONError(w, http.StatusUnsupportedMediaType, "multiple content-encoding values not supported for egress scan")
+			return nil, false
+		}
+		enc = strings.ToLower(trimmed)
+	}
 	if enc == "" || enc == "identity" || len(body) == 0 {
 		return body, true
 	}
@@ -231,7 +248,10 @@ func scanEgressTexts(texts []string) []string {
 		if text == "" {
 			continue
 		}
-		for _, v := range guard.ScanPayload([]byte(text), "", guard.PushScanPolicy{PublicRepo: true}) {
+		// Replace NUL bytes so crafted "\u0000<secret>" payloads cannot evade
+		// guard.ScanPayload's binary-payload check.
+		sanitized := strings.ReplaceAll(text, "\x00", " ")
+		for _, v := range guard.ScanPayload([]byte(sanitized), "", guard.PushScanPolicy{PublicRepo: true}) {
 			if _, exists := seen[v.Category]; !exists {
 				seen[v.Category] = struct{}{}
 				cats = append(cats, v.Category)

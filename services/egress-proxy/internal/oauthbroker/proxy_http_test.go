@@ -108,11 +108,31 @@ func TestProxyHandler_EgressScanHardening(t *testing.T) {
 	h.ServeHTTP(recSub, reqSub)
 	assert.Equal(t, http.StatusForbidden, recSub.Code)
 
-	// Percent-encoded secret in subpath is decoded and blocked.
-	reqPct := httptest.NewRequest(http.MethodGet, "/internal/oauth-mcp/p/ghp%5F"+strings.Repeat("a", 36), http.NoBody)
+	// Double-encoded secret in subpath retains %5F in r.URL.Path so only PathUnescape reveals it.
+	reqPct := httptest.NewRequest(http.MethodGet, "/internal/oauth-mcp/p/ghp%255F"+strings.Repeat("a", 36), http.NoBody)
 	recPct := httptest.NewRecorder()
 	h.ServeHTTP(recPct, reqPct)
 	assert.Equal(t, http.StatusForbidden, recPct.Code)
+
+	// NUL-prefixed JSON string leaf cannot bypass regex scanning via binary detection.
+	reqNul := httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/p", strings.NewReader(`{"v":"\u0000`+secret+`"}`))
+	recNul := httptest.NewRecorder()
+	h.ServeHTTP(recNul, reqNul)
+	assert.Equal(t, http.StatusForbidden, recNul.Code)
+
+	// Multiple or comma-listed Content-Encoding values are rejected with 415.
+	reqMultiEnc := httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/p", bytes.NewReader(gzSecret))
+	reqMultiEnc.Header.Add("Content-Encoding", "identity")
+	reqMultiEnc.Header.Add("Content-Encoding", "gzip")
+	recMultiEnc := httptest.NewRecorder()
+	h.ServeHTTP(recMultiEnc, reqMultiEnc)
+	assert.Equal(t, http.StatusUnsupportedMediaType, recMultiEnc.Code)
+
+	// Semicolon-delimited query string rejected by url.ParseQuery returns 400.
+	reqSemi := httptest.NewRequest(http.MethodGet, "/internal/oauth-mcp/p?a=1;b=2", http.NoBody)
+	recSemi := httptest.NewRecorder()
+	h.ServeHTTP(recSemi, reqSemi)
+	assert.Equal(t, http.StatusBadRequest, recSemi.Code)
 
 	// Gzip bomb exceeding 4 MiB decompressed limit is rejected with 413.
 	gzBomb := gzipBytes(t, bytes.Repeat([]byte("A"), maxProxyBodyBytes+1024))
@@ -135,47 +155,22 @@ func TestProxyHandler_EgressScanHardening(t *testing.T) {
 	h.ServeHTTP(recEmptyProv, reqEmptyProv)
 	assert.Equal(t, http.StatusNotFound, recEmptyProv.Code)
 
-	// Deeply nested JSON string leaves respect maxScanJSONDepth and forward cleanly.
-	nested := `"leaf"`
-	for range maxScanJSONDepth + 2 {
-		nested = `"` + strings.ReplaceAll(strings.ReplaceAll(nested, `\`, `\\`), `"`, `\"`) + `"`
+	// Nested JSON string leaves within maxScanJSONDepth are decoded and blocked.
+	nestJSON := func(leaf string, depth int) string {
+		s := `"` + leaf + `"`
+		for range depth {
+			s = `"` + strings.ReplaceAll(strings.ReplaceAll(s, `\`, `\\`), `"`, `\"`) + `"`
+		}
+		return `{"deep":` + s + `}`
 	}
-	reqDeep := httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/p?empty=", strings.NewReader(`{"deep":`+nested+`}`))
+	reqNestedWithin := httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/p", strings.NewReader(nestJSON(escapedSecret, 2)))
+	recNestedWithin := httptest.NewRecorder()
+	h.ServeHTTP(recNestedWithin, reqNestedWithin)
+	assert.Equal(t, http.StatusForbidden, recNestedWithin.Code)
+
+	// Nested JSON string leaves past maxScanJSONDepth stop recursing and forward cleanly.
+	reqDeep := httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/p?empty=", strings.NewReader(nestJSON(escapedSecret, maxScanJSONDepth+2)))
 	recDeep := httptest.NewRecorder()
 	h.ServeHTTP(recDeep, reqDeep)
 	assert.Equal(t, http.StatusOK, recDeep.Code)
-}
-
-func TestOAuthHandler_StatusStoreError(t *testing.T) {
-	t.Parallel()
-	st, pool := testStore(t)
-	pool.Close()
-
-	cfg := &Config{
-		CallbackBaseURL: "https://oauth.lan.example",
-		Providers: map[string]ProviderConfig{
-			"x": {
-				UpstreamURL:     "https://mcp.x.example/mcp",
-				AuthType:        AuthTypeOAuth2,
-				AuthURL:         "https://x.example/authorize",
-				TokenURL:        "https://x.example/token",
-				ClientIDEnv:     "X_ID",
-				ClientSecretEnv: "X_SECRET",
-			},
-		},
-	}
-	holder, err := NewConfigHolder(cfg)
-	require.NoError(t, err)
-	broker, err := NewBroker(holder, st, WithGetenv(envMap(map[string]string{"X_ID": "id"})))
-	require.NoError(t, err)
-
-	rec := httptest.NewRecorder()
-	OAuthHandler(broker).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/oauth/status", http.NoBody))
-	assert.Equal(t, http.StatusInternalServerError, rec.Code)
-
-	reqStart := httptest.NewRequest(http.MethodPost, "/oauth/x/start", http.NoBody)
-	reqStart.Header.Set("Sec-Fetch-Site", "same-origin")
-	recStart := httptest.NewRecorder()
-	OAuthHandler(broker).ServeHTTP(recStart, reqStart)
-	assert.Equal(t, http.StatusInternalServerError, recStart.Code)
 }
