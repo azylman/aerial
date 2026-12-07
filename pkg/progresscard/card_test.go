@@ -452,7 +452,7 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			assert.Equal(t, tc.wantColor, *container.AccentColor)
 			assert.Equal(t, tc.wantTexts, extractTestTexts(comps))
 
-			assertHeaderThumbnail(t, container, DefaultBrandThumbnailURL)
+			assertHeaderThumbnail(t, container, "https://azylman.github.io/aerial/icon-192.png?v=2")
 
 			sepCount := 0
 			for _, c := range container.Components {

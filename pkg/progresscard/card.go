@@ -25,7 +25,7 @@ const (
 	MaxComponents = 40
 	MaxTextRunes  = 4000
 
-	DefaultBrandThumbnailURL = "https://azylman.github.io/aerial/icon-192.png"
+	DefaultBrandThumbnailURL = "https://azylman.github.io/aerial/icon-192.png?v=2"
 )
 
 // Canonical semantic badge keys.
