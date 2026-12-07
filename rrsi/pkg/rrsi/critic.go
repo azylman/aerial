@@ -316,13 +316,17 @@ func checkAddedLine(content, currentFile string, lineNum int, skillName string, 
 			})
 		}
 	}
-	if match := scenarioIDPattern.FindString(content); match != "" && !isAllowedToolToken(match, skillName) {
+	for _, match := range scenarioIDPattern.FindAllString(content, -1) {
+		if isAllowedToolToken(match, skillName) {
+			continue
+		}
 		violations = append(violations, DiffViolation{
 			Rule:    "scenario_id_leak",
 			File:    currentFile,
 			Line:    lineNum,
 			Message: fmt.Sprintf("added line references scenario ID %q", match),
 		})
+		break
 	}
 	return violations
 }
@@ -472,12 +476,18 @@ func buildAgyCriticPrompt(input CriticInput, maxBytes int) (string, error) {
 	if len(basePrompt) > maxBytes {
 		return "", oops.In(errDomain).Errorf("agy critic prompt exceeds %d byte argv limit (%d bytes without ledger)", maxBytes, len(basePrompt))
 	}
-	lo, hi := 1, len(input.Ledger)
+	return fitAgyPromptLedger(len(input.Ledger), maxBytes, basePrompt, func(keep int) string {
+		trimmed.Ledger = input.Ledger[len(input.Ledger)-keep:]
+		return BuildCriticPrompt(trimmed)
+	}), nil
+}
+
+func fitAgyPromptLedger(ledgerLen, maxBytes int, basePrompt string, render func(keep int) string) string {
+	lo, hi := 1, ledgerLen
 	best := basePrompt
 	for lo <= hi {
 		mid := lo + (hi-lo)/2
-		trimmed.Ledger = input.Ledger[len(input.Ledger)-mid:]
-		candidate := BuildCriticPrompt(trimmed)
+		candidate := render(mid)
 		if len(candidate) <= maxBytes {
 			best = candidate
 			lo = mid + 1
@@ -485,7 +495,7 @@ func buildAgyCriticPrompt(input CriticInput, maxBytes int) (string, error) {
 			hi = mid - 1
 		}
 	}
-	return best, nil
+	return best
 }
 
 func buildCriticCommand(engine, model, prompt string) (string, []string, []byte, error) {

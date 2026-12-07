@@ -203,8 +203,7 @@ func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out P
 		return ProposalOutput{}, oops.In(errDomain).Errorf("create candidate branch %s: %w", branch, err)
 	}
 
-	prompt := BuildProposalPrompt(input, proposalMetaFile)
-	agentBin, agentArgs, agentStdin, err := buildAgentCommand(cfg.Engine, cfg.Model, prompt)
+	agentBin, agentArgs, agentStdin, err := buildProposalCommand(cfg.Engine, cfg.Model, input, proposalMetaFile)
 	if err != nil {
 		return ProposalOutput{}, err
 	}
@@ -570,8 +569,47 @@ func resolvePromptParent(input ProposalInput) (CandidateRecord, bool) {
 	return SelectFrontierParent(input.Ledger, input.Frontier)
 }
 
+func buildProposalCommand(engine, model string, input ProposalInput, metaFilename string) (string, []string, []byte, error) {
+	var (
+		prompt string
+		err    error
+	)
+	if strings.EqualFold(engine, engineAgy) {
+		prompt, err = buildAgyProposalPrompt(input, metaFilename, maxAgyPromptArgBytes)
+		if err != nil {
+			return "", nil, nil, err
+		}
+	} else {
+		prompt = BuildProposalPrompt(input, metaFilename)
+	}
+	return buildAgentCommand(engine, model, prompt)
+}
+
+func buildAgyProposalPrompt(input ProposalInput, metaFilename string, maxBytes int) (string, error) {
+	parent, hasParent := resolvePromptParent(input)
+	prompt := buildProposalPromptWithParent(input, metaFilename, parent, hasParent)
+	if len(prompt) <= maxBytes {
+		return prompt, nil
+	}
+	trimmed := input
+	trimmed.Ledger = nil
+	basePrompt := buildProposalPromptWithParent(trimmed, metaFilename, parent, hasParent)
+	if len(basePrompt) > maxBytes {
+		return "", oops.In(errDomain).Errorf("agy proposal prompt exceeds %d byte argv limit (%d bytes without ledger)", maxBytes, len(basePrompt))
+	}
+	return fitAgyPromptLedger(len(input.Ledger), maxBytes, basePrompt, func(keep int) string {
+		trimmed.Ledger = input.Ledger[len(input.Ledger)-keep:]
+		return buildProposalPromptWithParent(trimmed, metaFilename, parent, hasParent)
+	}), nil
+}
+
 // BuildProposalPrompt constructs a concise, structured prompt for the coding agent proposer.
 func BuildProposalPrompt(input ProposalInput, metaFilename string) string {
+	parent, hasParent := resolvePromptParent(input)
+	return buildProposalPromptWithParent(input, metaFilename, parent, hasParent)
+}
+
+func buildProposalPromptWithParent(input ProposalInput, metaFilename string, parent CandidateRecord, hasParent bool) string {
 	var b strings.Builder
 	allowedPrefix := ".agents/skills/discord/" + input.SkillName + "/"
 
@@ -583,7 +621,7 @@ func BuildProposalPrompt(input ProposalInput, metaFilename string) string {
 	fmt.Fprintf(&b, "- Write a JSON metadata file `%s` in the repository root with fields: `hypothesis` (required string), `target_failures` (string array), `diff_summary` (string), and optional `parent_id` (string).\n\n", metaFilename)
 
 	var parentBytes int
-	if parent, ok := resolvePromptParent(input); ok {
+	if hasParent {
 		parentBytes = parent.SkillBytes
 		writePromptActiveParent(&b, parent)
 	}

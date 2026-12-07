@@ -920,3 +920,114 @@ func TestMeasureSkillDirBytes(t *testing.T) {
 		require.FailNowf(t, "test failed", "missing dir = (%d, %v), want (0, nil)", missing, err)
 	}
 }
+
+func TestAgentProposer_AgyPromptBudget(t *testing.T) {
+	t.Parallel()
+
+	cleanDiff := "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Clean rule.\n"
+
+	t.Run("trims_old_ledger_keeping_newest_and_active_parent", func(t *testing.T) {
+		t.Parallel()
+		ledger := make([]CandidateRecord, 0, 200)
+		for i := range 200 {
+			rec := CandidateRecord{
+				ID:              "cand-old",
+				GitRef:          "eval/cand-old",
+				SkillName:       "demo",
+				Hypothesis:      strings.Repeat("h", 800),
+				RejectionReason: strings.Repeat("r", 200),
+			}
+			if i == 0 {
+				rec.ID = "cand-parent"
+				rec.GitRef = "eval/cand-parent"
+				rec.Accepted = true
+				rec.SkillBytes = 1500
+				rec.Hypothesis = "oldest frontier parent"
+				rec.EngineScores = map[string]EngineScore{"agy": {Engine: "agy", PassedCount: 9, TotalScenarios: 10}}
+			}
+			if i == 199 {
+				rec.ID = "cand-latest"
+				rec.Hypothesis = "most recent ledger hypothesis"
+			}
+			ledger = append(ledger, rec)
+		}
+
+		git := &fakeGitRunner{
+			statusOut: " M .agents/skills/discord/demo/SKILL.md\n",
+			diffOut:   cleanDiff,
+		}
+		agent := &fakeAgentRunner{
+			writeMeta: true,
+			metaJSON:  `{"hypothesis":"keep prompt bounded"}`,
+		}
+		p := NewAgentProposerWithRunners(ProposerConfig{Engine: "agy"}, git, agent)
+		_, err := p.Propose(context.Background(), ProposalInput{
+			SkillName: "demo",
+			Frontier:  ParetoResult{FrontierIDs: []string{"cand-parent"}},
+			Ledger:    ledger,
+		})
+		require.NoError(t, err)
+		require.NotEmpty(t, agent.calledArgs)
+		promptArg := agent.calledArgs[len(agent.calledArgs)-1]
+		assert.LessOrEqual(t, len(promptArg), maxAgyPromptArgBytes)
+		assert.Contains(t, promptArg, "most recent ledger hypothesis")
+		assert.Contains(t, promptArg, "Parent ID: `cand-parent`")
+		assert.Empty(t, agent.calledIn)
+	})
+
+	t.Run("rejects_oversized_prompt_without_ledger", func(t *testing.T) {
+		t.Parallel()
+		trials := make([]TrialSummary, 0, 40)
+		for range 40 {
+			trials = append(trials, TrialSummary{
+				Engine:            "agy",
+				Mode:              "treatment",
+				TranscriptExcerpt: strings.Repeat("x", maxPromptExcerptLen),
+			})
+		}
+		p := NewAgentProposerWithRunners(ProposerConfig{Engine: "agy"}, &fakeGitRunner{}, &fakeAgentRunner{})
+		_, err := p.Propose(context.Background(), ProposalInput{
+			SkillName:       "demo",
+			BaselineSummary: RunGroupSummary{Trials: trials},
+		})
+		require.ErrorContains(t, err, "argv limit")
+	})
+
+	t.Run("claude_receives_full_prompt_on_stdin", func(t *testing.T) {
+		t.Parallel()
+		ledger := make([]CandidateRecord, 0, 200)
+		for i := range 200 {
+			rec := CandidateRecord{
+				ID:         "cand-old",
+				SkillName:  "demo",
+				Hypothesis: strings.Repeat("h", 800),
+			}
+			if i == 0 {
+				rec.ID = "cand-oldest"
+				rec.Hypothesis = "very oldest hypothesis"
+			}
+			if i == 199 {
+				rec.ID = "cand-latest"
+				rec.Hypothesis = "very latest hypothesis"
+			}
+			ledger = append(ledger, rec)
+		}
+		git := &fakeGitRunner{
+			statusOut: " M .agents/skills/discord/demo/SKILL.md\n",
+			diffOut:   cleanDiff,
+		}
+		agent := &fakeAgentRunner{
+			writeMeta: true,
+			metaJSON:  `{"hypothesis":"claude full stdin"}`,
+		}
+		p := NewAgentProposerWithRunners(ProposerConfig{Engine: "claude"}, git, agent)
+		_, err := p.Propose(context.Background(), ProposalInput{
+			SkillName: "demo",
+			Ledger:    ledger,
+		})
+		require.NoError(t, err)
+		assert.Greater(t, len(agent.calledIn), maxAgyPromptArgBytes)
+		assert.Contains(t, agent.calledIn, "very oldest hypothesis")
+		assert.Contains(t, agent.calledIn, "very latest hypothesis")
+	})
+}

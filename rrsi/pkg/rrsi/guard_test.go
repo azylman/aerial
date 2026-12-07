@@ -126,6 +126,17 @@ func TestValidateSkillDiff_Rules(t *testing.T) {
 		"+Use D2 for architecture diagrams.\n"
 	assert.Empty(t, ValidateSkillDiff(d2Diff, DiffGuardConfig{SkillName: "data-visualization"}))
 
+	mixedD2LeakDiff := "" +
+		"--- a/.agents/skills/discord/data-visualization/SKILL.md\n" +
+		"+++ b/.agents/skills/discord/data-visualization/SKILL.md\n" +
+		"@@ -1,1 +1,2 @@\n" +
+		" context\n" +
+		"+Use D2 here, as scenario B3 expects.\n"
+	mixedV := ValidateSkillDiff(mixedD2LeakDiff, DiffGuardConfig{SkillName: "data-visualization"})
+	require.Len(t, mixedV, 1)
+	assert.Equal(t, "scenario_id_leak", mixedV[0].Rule)
+	assert.Contains(t, mixedV[0].Message, `"B3"`)
+
 	otherD2Diff := "" +
 		"--- a/.agents/skills/discord/demo/SKILL.md\n" +
 		"+++ b/.agents/skills/discord/demo/SKILL.md\n" +
