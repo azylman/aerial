@@ -1,7 +1,7 @@
 ---
 name: codebase-sweep
 description: >-
-  Use when planning or running a repo-wide cleanup sweep (dead code removal, test-suite compaction, or consolidating duplicated logic across services and repos), or when asked how much code can come out, why the codebase grew, or to repeat a previous sweep.
+  TRIGGER — read FIRST when auditing, inventorying, planning, or running any codebase cleanup sweep (dead code removal, production coverage audit, test-suite compaction, or consolidating duplicated logic across services and repos), or when asked how much code can come out, why the codebase grew, or to repeat a previous sweep — load this skill before inspecting files or writing inventory.md, even if you have already started exploring the workspace.
 ---
 
 # Codebase Cleanup Sweep
@@ -99,3 +99,9 @@ When the last build completes, write `inventory/RESULTS.md` and report:
 - Incidents and regressions traced to sweep PRs (VictoriaLogs error patterns, reverted PRs, CI or RoboRev remediation rounds per chunk).
 - Blind spots closed, and which remain.
 - Lessons: update this skill with any new false-positive class, blind spot or tooling that worked.
+
+## 6. Completion Gate (Verify Before Finishing)
+- **Literal Taxonomy & Format**: Tag every inventory item bullet at the start of the line with literal `[delete]`, `[review-recovery]`, or `[review-feature]` (`- [class] path: Symbol (~N LOC, +M test LOC) — evidence: ... — note`)—never paraphrase tags into prose (e.g. "Delete candidate") and **never** emit Markdown tables. Keep inventory runs strictly read-only.
+- **Dead Code & False-Positive Hygiene**: Call out deadcode-gate anchors (`_ = ...`, `var _ = []any{...}`, `keepLive(...)`), group stopped-running `last_executed_at` switch-over clusters, and never classify HTTP/MCP/Restate routes, `init()`, implicit interfaces, CLI blind spots, or cross-repo callers (`k8s/*.yaml`, config keys) as `[delete]` without live-state verification.
+- **Duplication, Drift & Test Compaction**: Record behavioral drift across duplicated helpers as bugs, extract shared code from `internal/` to `pkg/` landed with its first adopter, run Go commands under `env -i`, preserve concurrency/ordering/idempotency/drain tests, and flag test anti-patterns (`*_extra_test.go`, `*Coverage*`, closure fields, mode-switch or >16-field union tables, test-only prod hooks).
+- **Staging & Governance**: Order test compaction **LAST** (after cutovers, dead-code purge, and shared helpers), place a live-check deploy gate between code merge and config-key removal, ratchet `.code-health-baseline.json` down, list coverage blind spots, preserve the 93.0% coverage floor, and record user decisions in `DECISIONS.md` and final net-LOC/coverage outcomes in `RESULTS.md`.
