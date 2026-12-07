@@ -802,3 +802,44 @@ func TestRetryEligibility(t *testing.T) {
 		})
 	}
 }
+
+func TestHandleMCPCreateBuild_SendsScopedChunkIDsToRestate(t *testing.T) {
+	t.Parallel()
+	var forwarded model.CreateBuildRequest
+	restateSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&forwarded); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(model.VanadisBuild{
+			ID:       forwarded.ID,
+			ThreadID: forwarded.ThreadID,
+			Tier:     forwarded.Tier,
+			Status:   "running",
+		}); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+	}))
+	t.Cleanup(restateSrv.Close)
+
+	h := NewHandler(storetest.New(), restate.NewClient(config.RestateConfig{RestateIngressURL: restateSrv.URL}, restateSrv.Client()))
+	out, err := h.handleMCPCreateBuild(t.Context(), MCPCreateBuildArgs{
+		ID:        "build-custom-1",
+		ThreadID:  "1234567890",
+		Objective: "test obj",
+		Chunks: []MCPCreateChunkItem{
+			{ID: "c1", Repo: "aerial", Title: "c1", Instructions: "i1", TargetFiles: []string{"a.go"}, DependsOn: []string{}},
+			{ID: "c2", Repo: "aerial", Title: "c2", Instructions: "i2", TargetFiles: []string{"b.go"}, DependsOn: []string{"c1"}},
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "build-custom-1-c1", out.FirstChunkID)
+	require.Equal(t, []string{"build-custom-1-c1", "build-custom-1-c2"}, out.ChunkIDs)
+
+	require.Len(t, forwarded.Chunks, 2)
+	require.Equal(t, "build-custom-1-c1", forwarded.Chunks[0].ID)
+	require.Empty(t, forwarded.Chunks[0].DependsOn)
+	require.Equal(t, "build-custom-1-c2", forwarded.Chunks[1].ID)
+	require.Equal(t, []string{"build-custom-1-c1"}, forwarded.Chunks[1].DependsOn)
+}

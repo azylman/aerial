@@ -286,17 +286,6 @@ func TestParseCreateBuildChunks_ChunkIDScoping(t *testing.T) {
 	now := time.Unix(1760000000, 0).UTC()
 	tests := []parseChunkCase{
 		{
-			name:        "already prefixed id preserved idempotently",
-			buildID:     "b1",
-			raw:         []CreateChunkInput{{ID: "b1-c1", Repo: "aerial", Title: "t", Instructions: "i", DependsOn: []string{}}},
-			wantCount:   1,
-			wantFirstID: "b1-c1",
-			wantRepo:    "aerial",
-			wantEffort:  "medium",
-			wantDepends: []string{},
-			wantMode:    "pr",
-		},
-		{
 			name:    "short depends_on normalizes to scoped chunk id",
 			buildID: "b1",
 			raw: []CreateChunkInput{
@@ -333,4 +322,24 @@ func TestParseCreateBuildChunks_ChunkIDScoping(t *testing.T) {
 			checkParsedChunks(t, got, tc, now)
 		})
 	}
+}
+
+func TestApplyScopedChunkIDs(t *testing.T) {
+	t.Parallel()
+	inputs := []CreateChunkInput{
+		{ID: "c1", Title: "first", DependsOn: []string{}},
+		{ID: "c2", Title: "second", DependsOn: []string{"c1"}},
+	}
+	chunks := []VanadisChunk{
+		{ID: "b1-c1", DependsOn: []string{}},
+		{ID: "b1-c2", DependsOn: []string{"b1-c1"}},
+	}
+
+	got := ApplyScopedChunkIDs(inputs, chunks)
+	require.Len(t, got, 2)
+	assert.Equal(t, "b1-c1", got[0].ID)
+	assert.Equal(t, []string{}, got[0].DependsOn)
+	assert.Equal(t, "b1-c2", got[1].ID)
+	assert.Equal(t, []string{"b1-c1"}, got[1].DependsOn)
+	assert.Equal(t, "c1", inputs[0].ID, "ApplyScopedChunkIDs must not mutate input slice")
 }

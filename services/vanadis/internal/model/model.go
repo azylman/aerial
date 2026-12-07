@@ -163,3 +163,17 @@ func ParseCreateBuildChunks(buildID string, now time.Time, rawChunks []CreateChu
 	}
 	return buildplan.NormalizeAndValidateBuildDAG(chunks)
 }
+
+// ApplyScopedChunkIDs returns a copy of inputs with each chunk's ID and
+// DependsOn updated to the canonical build-scoped values in chunks.
+func ApplyScopedChunkIDs(inputs []CreateChunkInput, chunks []VanadisChunk) []CreateChunkInput {
+	out := make([]CreateChunkInput, len(inputs))
+	copy(out, inputs)
+	for i := range out {
+		if i < len(chunks) {
+			out[i].ID = chunks[i].ID
+			out[i].DependsOn = chunks[i].DependsOn
+		}
+	}
+	return out
+}

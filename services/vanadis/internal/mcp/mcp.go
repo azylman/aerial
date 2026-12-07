@@ -960,7 +960,7 @@ func (h *Handler) handleMCPCreateBuild(ctx context.Context, args MCPCreateBuildA
 		Title:         title,
 		Objective:     objective,
 		SharedContext: args.SharedContext,
-		Chunks:        inputs,
+		Chunks:        model.ApplyScopedChunkIDs(inputs, chunks),
 	}
 
 	created, err := restate.CallObject[model.CreateBuildRequest, model.VanadisBuild](ctx, h.Restate, buildplan.BuildServiceName(), buildID, "Create", req)
