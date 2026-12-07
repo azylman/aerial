@@ -111,6 +111,53 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
       'Order #4819 is placed for $42.50 using a single-use virtual card, and the tracking link is saved for delivery updates.',
   },
   {
+    id: 'proactive-email-restock',
+    pill: 'Catch Backorder Restock',
+    kind: 'errand',
+    channel: '#errands · Backordered Item Restocked',
+    cardTitle: 'Backorder Restock Checkout',
+    duration: '1m 04s',
+    category: 'Everyday AI Agent',
+    proactive: {
+      badge: 'PROACTIVE',
+      meta: 'Detected via Gmail Watch',
+      options: [
+        { id: 'buy-now', label: 'Order Now with Virtual Card ($149) (Rec)', selected: true },
+        { id: 'add-to-cart', label: 'Add to Cart & Hold for Review' },
+        { id: 'snooze-watch', label: 'Skip This Batch & Keep Watching' },
+      ],
+      userChoice: 'Order Now with Virtual Card ($149) — grab it before it sells out again.',
+    },
+    prompt:
+      'A restock email just landed in Gmail: the ergonomic monitor arm you have been watching came off backorder — 4 units are live at $149.00 with free shipping. Verified the product page is actually in stock. How do you want to handle it?',
+    steps: [
+      {
+        text: 'Open the product link from the Gmail restock alert in a headless browser session and verify stock.',
+        duration: '8s',
+      },
+      {
+        text: 'Sign in to the merchant account with scoped vault credentials and add 1 unit to the cart.',
+        duration: '12s',
+      },
+      {
+        text: 'Confirm the $149.00 checkout total matches your approved limit with zero extra fees.',
+        tag: 'verified',
+        duration: '6s',
+      },
+      {
+        text: 'Issue a single-use Stripe virtual card locked to $149.00 and submit the order.',
+        duration: '24s',
+      },
+      {
+        text: 'Archive the restock alert, disable the Gmail watch, and save the order confirmation to memory.',
+        duration: '14s',
+      },
+    ],
+    stackBadges: ['Gmail MCP', 'Kernel', '1Password', 'Stripe Virtual Card'],
+    reply:
+      'Ordered the ergonomic monitor arm for $149.00 on a single-use virtual card (Order #7312, arriving Thursday). Archived the restock email, turned off the inbox watch, and saved the receipt.',
+  },
+  {
     id: 'self-modify-agent',
     pill: 'Quiet a Noisy Channel',
     kind: 'platform',
@@ -348,7 +395,7 @@ export function UseCaseGallery() {
           autonomous code delivery, cross-repository releases, and incident triage.
         </p>
 
-        {/* Compact 6-pill scenario selector */}
+        {/* Compact scenario selector */}
         <div className="usecase-tabs" role="tablist" aria-label="Use cases navigation">
           {USE_CASE_SCENARIOS.map((scenario) => {
             const isSelected = activeScenario.id === scenario.id;
