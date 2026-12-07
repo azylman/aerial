@@ -129,7 +129,8 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
                 ['`AERIAL_CONFIG_REPO`', 'No', '`aerial-config`', 'Name of the private configuration repository to create or reuse'],
                 ['`AERIAL_TEMPLATE_REPO`', 'No', '`azylman/aerial-config-example`', 'Starter template repository cloned when creating the config repo'],
                 ['`KUBECONFIG`', 'No', '`$HOME/.kube/config`', 'Target kubeconfig path written after k3s installation'],
-                ['`AERIAL_WAIT_TIMEOUT`', 'No', '`15m`', 'Maximum wait time for core pods to reach Ready state'],
+                ['`AERIAL_WAIT_TIMEOUT`', 'No', '`15m`', 'Maximum wait time for `RestateDeployment/eri-restate` to reach Ready state'],
+                ['`AERIAL_POD_CREATE_TIMEOUT_SECONDS`', 'No', '`1500`', 'Maximum wait time in seconds for Flux to create `RestateDeployment/eri-restate`'],
               ],
             },
           ],
@@ -145,7 +146,8 @@ export GITHUB_OWNER=""                               # Resolved from GitHub API 
 export AERIAL_CONFIG_REPO="aerial-config"
 export AERIAL_TEMPLATE_REPO="azylman/aerial-config-example"
 export KUBECONFIG="$HOME/.kube/config"
-export AERIAL_WAIT_TIMEOUT="15m"`,
+export AERIAL_WAIT_TIMEOUT="15m"
+export AERIAL_POD_CREATE_TIMEOUT_SECONDS="1500"`,
             },
           ],
           callout: {
@@ -167,7 +169,7 @@ export AERIAL_WAIT_TIMEOUT="15m"`,
             'Run the quickstart script command shown below.',
             'Verify that the script creates your private `aerial-config` repository from `azylman/aerial-config-example` if the repository does not exist.',
             'Wait for the script to install `k3s` and the `flux` CLI if either binary is missing from `PATH`.',
-            'Wait for the script to seed `Secret/aerial-bootstrap-secrets` and run `flux bootstrap github` against the `k8s` directory.',
+            'Wait for the script to seed `Secret/aerial-bootstrap-secrets` and run `flux bootstrap github` against the `clusters/default` directory.',
             'Complete the interactive CLI authentication prompt when the durable execution worker pod reaches Ready state.',
           ],
           codeSnippets: [
