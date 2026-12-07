@@ -3,11 +3,11 @@ name: frontend-design
 description: >-
   TRIGGER — read FIRST when building, implementing, refactoring, migrating,
   styling, optimizing, or verifying any web frontend, React or Vite application,
-  TypeScript UI, real-time operations or live telemetry dashboard, SSE/WebSocket
-  streaming UI, legacy imperative DOM/OOP JavaScript UI rewrite, media/HUD
-  control panel, kiosk display, analytics workbench, or SVG/data visualization
-  chart — load this skill before writing code even if you have already started
-  exploring the workspace.
+  TypeScript UI, console, operations feed, management UI, real-time operations
+  or live telemetry dashboard, SSE/WebSocket streaming UI, legacy imperative
+  DOM/OOP JavaScript UI rewrite, media/HUD control panel, kiosk display,
+  analytics workbench, or SVG/data visualization chart — load this skill before
+  writing code even if you have already started exploring the workspace.
 ---
 
 # React-First Frontend Design, Preview Server & Visual Verification
@@ -81,6 +81,16 @@ Runs each server in an isolated `os.setsid` process group, polls HTTP readiness 
   python3 scripts/preview_server.py contrast "#c2410c" "#f6f5f1" --min 3.0
   ```
 - **Shared Tokens**: Lock stroke widths, label sizes, gridlines, legends, and hover/focus/tooltip rules once across all panels.
+
+## 6. Completion Gate (Verify Before Finishing)
+
+Before finishing any Vite + React + TypeScript build, verify all five invariants:
+
+1. **`tsconfig.json`**: Enables `strict: true`, `noUncheckedIndexedAccess: true`, `exactOptionalPropertyTypes: true`, `verbatimModuleSyntax: true`, and `moduleResolution: "bundler"`.
+2. **`vite.config.ts`**: Configures `babel-plugin-react-compiler`.
+3. **Type & Boundary Safety**: Zero explicit `any` (`: any`, `any[]`, `Record<string, any>`), zero unsafe `.json()`/`JSON.parse()` `as` casts or typed direct assignments (narrow `unknown` via runtime type guards or Zod), zero `VITE_*` client secrets, and discriminated union view states instead of separate `isLoading`/`error`/`data` booleans.
+4. **Code Splitting**: Heavy secondary views, tabs, drawers, and inspectors use `React.lazy(() => import(...))` + `<Suspense>`, producing `>= 2` JS chunks in `dist/assets/`.
+5. **Checks**: `npx tsc --noEmit`, `npm run build`, and `npm test` all pass cleanly.
 
 ## Avoid
 
