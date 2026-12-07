@@ -371,17 +371,21 @@ func clonedBranchFromCalls(calls []fakeGitCall) string {
 func TestBuildAgentCommand(t *testing.T) {
 	t.Parallel()
 
-	bin, args, err := buildAgentCommand("claude", "claude-sonnet-4-5")
-	if err != nil {
-		require.FailNowf(t, "test failed", "unexpected error: %v", err)
-	}
-	if bin != "claude" || !slices.Contains(args, "--model") || !slices.Contains(args, "claude-sonnet-4-5") {
-		require.FailNowf(t, "test failed", "expected --model pass-through, got (%q, %v)", bin, args)
-	}
+	bin, args, stdin, err := buildAgentCommand("claude", "claude-sonnet-4-5", "improve skill")
+	require.NoError(t, err)
+	assert.Equal(t, "claude", bin)
+	assert.Contains(t, args, "--model")
+	assert.Contains(t, args, "claude-sonnet-4-5")
+	assert.Equal(t, []byte("improve skill"), stdin)
 
-	if _, _, err := buildAgentCommand("codex", ""); err == nil {
-		require.FailNow(t, "expected error for unsupported engine codex")
-	}
+	agyBin, agyArgs, agyStdin, err := buildAgentCommand("agy", "gemini-2.5-pro", "improve skill")
+	require.NoError(t, err)
+	assert.Equal(t, "agy", agyBin)
+	assert.Equal(t, []string{"--dangerously-skip-permissions", "--model", "gemini-2.5-pro", "-p", "improve skill"}, agyArgs)
+	assert.Nil(t, agyStdin)
+
+	_, _, _, err = buildAgentCommand("codex", "", "improve skill")
+	require.Error(t, err)
 }
 
 func TestAgentProposer_SuccessAndAuthHeader(t *testing.T) {

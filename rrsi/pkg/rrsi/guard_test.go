@@ -117,4 +117,22 @@ func TestValidateSkillDiff_Rules(t *testing.T) {
 
 	assert.False(t, isAllowedSkillPath("/abs/path", ".agents/skills/discord/demo/"))
 	assert.False(t, isAllowedSkillPath(".agents/skills/discord/demo/../other", ".agents/skills/discord/demo/"))
+
+	d2Diff := "" +
+		"--- a/.agents/skills/discord/data-visualization/SKILL.md\n" +
+		"+++ b/.agents/skills/discord/data-visualization/SKILL.md\n" +
+		"@@ -1,1 +1,2 @@\n" +
+		" context\n" +
+		"+Use D2 for architecture diagrams.\n"
+	assert.Empty(t, ValidateSkillDiff(d2Diff, DiffGuardConfig{SkillName: "data-visualization"}))
+
+	otherD2Diff := "" +
+		"--- a/.agents/skills/discord/demo/SKILL.md\n" +
+		"+++ b/.agents/skills/discord/demo/SKILL.md\n" +
+		"@@ -1,1 +1,2 @@\n" +
+		" context\n" +
+		"+Mentions D2 scenario.\n"
+	otherV := ValidateSkillDiff(otherD2Diff, DiffGuardConfig{SkillName: "demo"})
+	require.Len(t, otherV, 1)
+	assert.Equal(t, "scenario_id_leak", otherV[0].Rule)
 }

@@ -159,7 +159,7 @@ func ValidateSkillDiff(diffText string, cfg DiffGuardConfig) []DiffViolation {
 			case strings.HasPrefix(line, "+"):
 				newRem--
 				addedLines++
-				violations = append(violations, checkAddedLine(line[1:], currentFile, lineNum, forbidden)...)
+				violations = append(violations, checkAddedLine(line[1:], currentFile, lineNum, cfg.SkillName, forbidden)...)
 				continue
 			case strings.HasPrefix(line, "-"):
 				oldRem--
@@ -193,7 +193,7 @@ func ValidateSkillDiff(diffText string, cfg DiffGuardConfig) []DiffViolation {
 
 		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
 			addedLines++
-			violations = append(violations, checkAddedLine(line[1:], currentFile, lineNum, forbidden)...)
+			violations = append(violations, checkAddedLine(line[1:], currentFile, lineNum, cfg.SkillName, forbidden)...)
 		}
 	}
 
@@ -300,7 +300,7 @@ func parseHeaderPaths(line string) ([]string, bool) {
 	}
 }
 
-func checkAddedLine(content, currentFile string, lineNum int, forbidden []string) []DiffViolation {
+func checkAddedLine(content, currentFile string, lineNum int, skillName string, forbidden []string) []DiffViolation {
 	var violations []DiffViolation
 	lowerContent := strings.ToLower(content)
 	for _, tok := range forbidden {
@@ -316,7 +316,7 @@ func checkAddedLine(content, currentFile string, lineNum int, forbidden []string
 			})
 		}
 	}
-	if match := scenarioIDPattern.FindString(content); match != "" {
+	if match := scenarioIDPattern.FindString(content); match != "" && !isAllowedToolToken(match, skillName) {
 		violations = append(violations, DiffViolation{
 			Rule:    "scenario_id_leak",
 			File:    currentFile,
@@ -325,6 +325,10 @@ func checkAddedLine(content, currentFile string, lineNum int, forbidden []string
 		})
 	}
 	return violations
+}
+
+func isAllowedToolToken(token, skillName string) bool {
+	return skillName == "data-visualization" && token == "D2"
 }
 
 func mergeForbiddenTokens(tokens []string) []string {

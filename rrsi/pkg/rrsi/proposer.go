@@ -180,10 +180,6 @@ func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out P
 	}
 
 	cfg := p.resolvedConfig()
-	agentBin, agentArgs, err := buildAgentCommand(cfg.Engine, cfg.Model)
-	if err != nil {
-		return ProposalOutput{}, err
-	}
 
 	candID := fmt.Sprintf("cand-%d", p.now().UnixNano())
 	branch := "eval/" + candID
@@ -208,7 +204,11 @@ func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out P
 	}
 
 	prompt := BuildProposalPrompt(input, proposalMetaFile)
-	if _, err = p.agent.Run(ctx, scratchDir, agentBin, agentArgs, []byte(prompt)); err != nil {
+	agentBin, agentArgs, agentStdin, err := buildAgentCommand(cfg.Engine, cfg.Model, prompt)
+	if err != nil {
+		return ProposalOutput{}, err
+	}
+	if _, err = p.agent.Run(ctx, scratchDir, agentBin, agentArgs, agentStdin); err != nil {
 		return ProposalOutput{}, oops.In(errDomain).Errorf("run %s proposer agent: %w", cfg.Engine, err)
 	}
 
@@ -354,8 +354,15 @@ func (p *AgentProposer) resolvedConfig() ProposerConfig {
 	return cfg
 }
 
-func buildAgentCommand(engine, model string) (string, []string, error) {
-	return buildCLICommand(engine, model, []string{"-p", "--dangerously-skip-permissions"}, []string{"-p"})
+func buildAgentCommand(engine, model, prompt string) (string, []string, []byte, error) {
+	bin, args, err := buildCLICommand(engine, model, []string{"-p", "--dangerously-skip-permissions"}, []string{"--dangerously-skip-permissions"})
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if bin == engineAgy {
+		return bin, append(args, "-p", prompt), nil, nil
+	}
+	return bin, args, []byte(prompt), nil
 }
 
 func buildCLICommand(engine, model string, claudeBaseArgs, agyBaseArgs []string) (string, []string, error) {
