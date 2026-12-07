@@ -57,6 +57,9 @@ func TestNormalizeBadge(t *testing.T) {
 		{name: "legacy refresh", raw: "🔄", stage: StagePending, want: BadgeDeploy},
 		{name: "legacy rocket", raw: "🚀", stage: StagePending, want: BadgeDeploy},
 		{name: "legacy cross", raw: "❌", stage: StagePending, want: BadgeFailed},
+		{name: "canonical cancelled", raw: "cancelled", stage: StagePending, want: BadgeCancelled},
+		{name: "us spelling canceled", raw: "canceled", stage: StagePending, want: BadgeCancelled},
+		{name: "unicode dash", raw: "−", stage: StagePending, want: BadgeCancelled},
 		{name: "legacy hourglass", raw: "⏳", stage: StageDone, want: BadgeQueued},
 		{name: "empty defaults to done", raw: "", stage: StageDone, want: BadgeDone},
 		{name: "empty defaults to active", raw: "", stage: StageInProgress, want: BadgeActive},
@@ -97,7 +100,8 @@ func TestBadgeAndAccentColorForStatus(t *testing.T) {
 		{name: "cancelled_error", status: "cancelled_error", wantBadge: BadgeFailed, wantColor: ColorError},
 		{name: "paused", status: "paused", wantBadge: BadgeQueued, wantColor: ColorWarning},
 		{name: "stalled", status: "stalled", wantBadge: BadgeQueued, wantColor: ColorWarning},
-		{name: "cancelled", status: "cancelled", wantBadge: BadgeQueued, wantColor: ColorWarning},
+		{name: "cancelled", status: "cancelled", wantBadge: BadgeCancelled, wantColor: ColorCancelled},
+		{name: "canceled", status: "canceled", wantBadge: BadgeCancelled, wantColor: ColorCancelled},
 		{name: "running", status: "running", wantBadge: BadgeActive, wantColor: ColorActive},
 		{name: "unknown", status: "queued", wantBadge: BadgeQueued, wantColor: ColorActive},
 	}
@@ -130,6 +134,7 @@ func TestNormalizeHeader(t *testing.T) {
 		{name: "heading with unicode fallback glyph", in: "### ▸ Build Title", want: "### Build Title"},
 		{name: "heading with deploy down arrow", in: "### ↓ Deploying", want: "### Deploying"},
 		{name: "heading with check glyph", in: "### ✓ Completed", want: "### Completed"},
+		{name: "heading with cancelled dash", in: "### − Cancelled", want: "### Cancelled"},
 		{name: "plain text with wrench", in: "🛠️ Build", want: "Build"},
 		{name: "already clean", in: "### Option E Build", want: "### Option E Build"},
 	}
