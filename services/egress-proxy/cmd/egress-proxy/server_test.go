@@ -251,13 +251,20 @@ func TestNewProxyMuxRoutes(t *testing.T) {
 func TestNewOAuthMuxIsolation(t *testing.T) {
 	t.Parallel()
 
-	t.Run("nil broker returns 404", func(t *testing.T) {
+	t.Run("nil broker returns empty providers on status and 404 elsewhere", func(t *testing.T) {
 		t.Parallel()
 		mux := NewOAuthMux(nil)
+
 		req := httptest.NewRequest(http.MethodGet, "/oauth/status", http.NoBody)
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
-		assert.Equal(t, http.StatusNotFound, rec.Code)
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.JSONEq(t, `{"providers":[]}`, rec.Body.String())
+
+		startReq := httptest.NewRequest(http.MethodGet, "/oauth/x/start", http.NoBody)
+		startRec := httptest.NewRecorder()
+		mux.ServeHTTP(startRec, startReq)
+		assert.Equal(t, http.StatusNotFound, startRec.Code)
 	})
 
 	t.Run("serves oauth routes only and blocks proxy and admin paths", func(t *testing.T) {

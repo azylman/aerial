@@ -142,7 +142,11 @@ func NewOAuthMux(broker *oauthbroker.Broker) *http.ServeMux {
 	mux := http.NewServeMux()
 	if broker != nil {
 		mux.Handle("/oauth/", oauthbroker.OAuthHandler(broker))
+		return mux
 	}
+	mux.HandleFunc("GET /oauth/status", func(w http.ResponseWriter, _ *http.Request) {
+		httpkit.WriteJSON(w, http.StatusOK, map[string]any{"providers": []oauthbroker.ProviderStatus{}})
+	})
 	return mux
 }
 
