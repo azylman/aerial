@@ -44,9 +44,9 @@ Select the visual form directly from the data structure and question—never wai
 - **Part-of-a-whole over time**: Stacked area (continuous/dense time) or stacked bar (discrete periods, `<= 5` segments).
 - **Two-variable correlation**: Scatter plot with color/shape grouping and optional regression/reference line.
 - **Distribution & outliers**: Boxplot, layered strip/jitter + summary, or faceted histograms.
-- **2D category/time grid** (e.g., hour-of-day vs. day-of-week, latency matrix): Use a `rect` heatmap with explicit **`x`**, **`y`**, and quantitative **`color`** encodings (never substitute `fill` for `color`, never use bubble-size-only punchcards, and never replace a 2D matrix with separate line charts). When layering `text` cell annotations over `rect`, place `x`, `y`, and quantitative `color` in top-level `encoding` and override text color in the `text` layer with a static/conditional `"value"` so color scales do not conflict.
+- **2D discrete/periodic matrix** (e.g., hour-of-day vs. day-of-week, category × bucket): Use a `rect` heatmap with explicit **`x`**, **`y`**, and quantitative **`color`** encodings (never substitute `fill` for `color`, never use bubble-size-only punchcards, and never replace a 2D matrix with separate line charts). When layering `text` cell annotations over `rect`, place `x`, `y`, and quantitative `color` in top-level `encoding` and override text color in the `text` layer with a static/conditional `"value"` so color scales do not conflict. For continuous chronological trends across `> 5` entities, use faceted small multiples instead of a heatmap.
 - **Sequential positive/negative bridge** (e.g., revenue/budget/latency delta): Waterfall chart using floating `y` and `y2` bars, distinct positive (`#a6e3a1`), negative (`#f38ba8`), and total (`#89b4fa`) fills, and value labels.
-- **>5 series over time**: Always use faceted small multiples (`facet` with `columns`, `row`/`column` encoding, or `repeat`) with shared axis scales—never plot `> 5` series on a single un-faceted axis. When combining `layer` with faceting in Vega-Lite, use top-level `"facet": {"field": "...", "type": "nominal"}`, `"columns": 3`, and `"spec": {"layer": [...]}` (Vega-Lite rejects `encoding.facet` inside a `layer`).
+- **`> 5` series over chronological time** (e.g., 6+ hosts, services, regions, or metrics tracked across dates/timestamps): Always use native Vega-Lite faceted small multiples (top-level `facet` with `columns` + `spec`, `row`/`column` encoding, or `repeat`) with shared `x`/`y` axis scales. Never plot `> 5` series on a single un-faceted axis (even with muted highlight styling), never substitute a `rect` heatmap or stacked area chart, and never hand-roll a grid with `concat`/`vconcat`/`hconcat` of filtered sub-views.
 - **Hierarchical proportions**: Full Vega treemap or partition (`vl-convert vg2png --scale 2`), or a faceted/grouped Vega-Lite breakdown when exact leaf comparison matters more than nested area.
 - **Service topology, request flow, sequence, or ER schema**: D2 (`d2 --layout dagre|elk`) rendered to SVG and rasterized with `vl-convert svg2png --scale 2`.
 
@@ -56,7 +56,7 @@ Matches `web/theme/aerial-tokens.css` (`#181825` canvas, `#1e1e2e` surface, `#31
 
 ### Vega-Lite `config` Block
 
-Include this `config` block in every Vega-Lite spec (always set explicit `width`, `height`, and a clear `title` + `subtitle` with units/timeframe):
+Include this `config` block in every Vega-Lite spec (always set explicit `width`, `height`—inside `spec` for top-level `facet` specs—and a clear `title` + `subtitle` with units/timeframe):
 
 ```json
 {
@@ -112,14 +112,7 @@ Include this `config` block in every Vega-Lite spec (always set explicit `width`
       "labelFontWeight": "bold"
     },
     "range": {
-      "category": [
-        "#cba6f7",
-        "#89b4fa",
-        "#a6e3a1",
-        "#fab387",
-        "#f38ba8",
-        "#94e2d5"
-      ],
+      "category": ["#cba6f7", "#89b4fa", "#a6e3a1", "#fab387", "#f38ba8", "#94e2d5"],
       "ramp": ["#313244", "#585b70", "#89b4fa", "#cba6f7"],
       "heatmap": ["#1e1e2e", "#313244", "#585b70", "#89b4fa", "#cba6f7"],
       "diverging": ["#f38ba8", "#313244", "#a6e3a1"]
@@ -143,6 +136,41 @@ Include this `config` block in every Vega-Lite spec (always set explicit `width`
       "fontSize": 11
     }
   }
+}
+```
+
+### Faceted Small Multiples Pattern (Vega-Lite)
+
+For `> 5` time series, always use native Vega-Lite faceting rather than `concat`/`vconcat`/`hconcat` (do not abandon `facet` just to draw unfiltered background ghost lines across panels—add a shared threshold `rule` or reference line inside `spec.layer` instead). Place panel `width`, `height`, and `encoding` **inside `spec`** (top-level `encoding` alongside top-level `facet` crashes `vl-convert`):
+
+```json
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+  "background": "#1e1e2e",
+  "padding": 20,
+  "title": {"text": "Metric Trend by Entity", "subtitle": "30-day window · shared scale"},
+  "data": {"values": []},
+  "facet": {"field": "series", "type": "nominal", "title": null},
+  "columns": 3,
+  "spec": {
+    "width": 200,
+    "height": 110,
+    "layer": [
+      {
+        "mark": {"type": "line", "color": "#89b4fa", "strokeWidth": 2},
+        "encoding": {
+          "x": {"field": "date", "type": "temporal", "title": null, "axis": {"format": "%b %d", "tickCount": 4}},
+          "y": {"field": "value", "type": "quantitative", "title": "Unit", "scale": {"zero": true}}
+        }
+      },
+      {
+        "mark": {"type": "rule", "color": "#f38ba8", "strokeDash": [4, 3], "strokeWidth": 1.2},
+        "encoding": {"y": {"datum": 80}}
+      }
+    ]
+  },
+  "resolve": {"scale": {"x": "shared", "y": "shared"}},
+  "config": {}
 }
 ```
 
@@ -227,7 +255,7 @@ classes: {
 ## 4. Anti-Patterns & Formatting Hygiene
 
 - **No pie/donut charts with `> 5` slices**: Use a sorted horizontal bar chart instead.
-- **No spaghetti charts (`> 5` lines on one axis)**: Always use faceted small multiples (`facet`, `row`/`column`, or `repeat`) rather than plotting `> 5` series on a single un-faceted axis (even with muted gray highlight styling).
+- **No spaghetti charts or fake small multiples (`> 5` time series)**: Always use native Vega-Lite `facet`, `row`/`column`, or `repeat`—never plot `> 5` series on one un-faceted axis (even with muted highlight styling), never substitute a `rect` heatmap for multi-entity time trends, and never manually assemble a grid with `concat`/`vconcat`/`hconcat`.
 - **No truncated non-zero bar baselines**: Bar and area charts MUST start at `0` (`"scale": {"zero": true}`).
 - **No raw unformatted numbers or epochs**: Format large values (`~s`, `,.0f`, `$.2s`, `.1%`) and timestamps (`%b %d`, `%H:%M`, `%Y-%m`) explicitly; never leave raw Unix epochs or `1400000` ticks.
 - **No default unstyled Vega-Lite or bright full-bleed tiles**: Never ship default white backgrounds, default steelblue (`#4c78a8`) marks, or `100%`-opacity pastel treemap fills that turn a dark canvas light.
@@ -237,6 +265,6 @@ classes: {
 
 Before delivering any chart or diagram:
 
-1. **Validate D2 syntax cleanly**: Run `d2 validate <file>.d2` and resolve **both errors and warnings** (such as deprecated config keys) until validation exits `0` with zero warnings before rendering.
+1. **Verify spec contract before rendering**: Confirm `> 5` chronological series use native Vega-Lite `facet` / `row` / `column` / `repeat` (not a single axis, `rect` heatmap, or `concat`/`vconcat`/`hconcat`), ranked long-label bars use `y` nominal/ordinal + `x` quantitative from `0`, 2D matrices use `rect` with `x`/`y`/`color`, and D2 files pass `d2 validate <file>.d2` exiting `0` with **zero errors and zero warnings** (`theme: 200`, never `theme-id`).
 2. **Render at 2x DPI**: Produce a PNG via `vl-convert` with `--scale 2` saved under `/tmp/` or `scratch/`.
 3. **Vision Self-Inspection**: Always call `read_file` on the rendered PNG to inspect it visually. Check for clipped titles/labels, overlapping text, illegible contrast, unformatted ticks, or broken layout—fix and re-render until clean before delivering to Discord.
