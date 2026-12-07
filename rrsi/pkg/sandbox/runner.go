@@ -27,7 +27,18 @@ const (
 	trialResultFilename       = "trial-result.json"
 	designFilename            = "DESIGN.md"
 	defaultInnerWorkspacePath = "/workspace"
+	defaultMuseModel          = "muse-spark-1.3-contributor"
 )
+
+func resolveEngineModel(engine, model string) string {
+	if trimmed := strings.TrimSpace(model); trimmed != "" {
+		return trimmed
+	}
+	if strings.EqualFold(strings.TrimSpace(engine), config.EngineMuse) {
+		return defaultMuseModel
+	}
+	return ""
+}
 
 // Syncer abstracts env.Provisioner.Sync for hermetic testing.
 type Syncer interface {
@@ -192,7 +203,7 @@ func BuildInnerConfigData(cfg InnerConfig) *config.ConfigData {
 	return &config.ConfigData{
 		CredentialSources: creds,
 		Engine:            engine,
-		Model:             strings.TrimSpace(cfg.Model),
+		Model:             resolveEngineModel(engine, cfg.Model),
 		Timezone:          "UTC",
 		GeminiHomeDir:     cfg.HomeDir,
 		DataDir:           cfg.DataDir,
@@ -220,6 +231,7 @@ func RunTrial(ctx context.Context, cfg TrialConfig, deps RunnerDeps) (TrialResul
 	if timeout <= 0 {
 		timeout = defaultTrialTimeout
 	}
+	cfg.Model = resolveEngineModel(cfg.Engine, cfg.Model)
 
 	innerArgs := buildInnerArgs(cfg, timeout, paths.SkillSHA)
 
@@ -416,6 +428,7 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 	if !validEngines[engine] {
 		return TrialResult{}, oops.In(errDomain).Errorf("unsupported engine %q", cfg.Engine)
 	}
+	cfg.Model = resolveEngineModel(engine, cfg.Model)
 
 	workspaceDir := strings.TrimSpace(cfg.WorkspaceDir)
 	if workspaceDir == "" {
