@@ -23,6 +23,8 @@ const (
 
 	MaxComponents = 40
 	MaxTextRunes  = 4000
+
+	DefaultBrandThumbnailURL = "https://azylman.github.io/aerial/icon-192.png"
 )
 
 // Canonical semantic badge keys.
@@ -646,18 +648,18 @@ func buildPrefix(card Card) []discordgo.MessageComponent {
 		headerComps = append(headerComps, &discordgo.TextDisplay{Content: st})
 	}
 	if len(headerComps) > 0 {
-		if thumbURL := strings.TrimSpace(card.ThumbnailURL); thumbURL != "" {
-			desc := "Aerial"
-			prefix = append(prefix, &discordgo.Section{
-				Components: headerComps,
-				Accessory: &discordgo.Thumbnail{
-					Media:       discordgo.UnfurledMediaItem{URL: thumbURL},
-					Description: &desc,
-				},
-			})
-		} else {
-			prefix = append(prefix, headerComps...)
+		thumbURL := strings.TrimSpace(card.ThumbnailURL)
+		if thumbURL == "" {
+			thumbURL = DefaultBrandThumbnailURL
 		}
+		desc := "Aerial"
+		prefix = append(prefix, &discordgo.Section{
+			Components: headerComps,
+			Accessory: &discordgo.Thumbnail{
+				Media:       discordgo.UnfurledMediaItem{URL: thumbURL},
+				Description: &desc,
+			},
+		})
 	}
 	if s := strings.TrimSpace(card.Summary); s != "" {
 		prefix = append(prefix, &discordgo.TextDisplay{Content: s})

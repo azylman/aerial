@@ -404,7 +404,7 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 				"<:ae_queued:106> Third step",
 				fmt.Sprintf("-# Started <t:%d:R> · Updated <t:%d:R>", started.Unix(), now.Unix()),
 			},
-			wantSectionIdx: 6,
+			wantSectionIdx: 5,
 			wantLinkLabel:  "PR #42 ↗",
 			wantLinkURL:    "https://github.com/azylman/aerial/pull/42",
 		},
@@ -447,8 +447,7 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			assert.Equal(t, tc.wantColor, *container.AccentColor)
 			assert.Equal(t, tc.wantTexts, extractTestTexts(comps))
 
-			_, isTextHeader := container.Components[0].(*discordgo.TextDisplay)
-			assert.True(t, isTextHeader, "default header without ThumbnailURL must render as top-level TextDisplay")
+			assertHeaderThumbnail(t, container, DefaultBrandThumbnailURL)
 
 			sepCount := 0
 			for _, c := range container.Components {
@@ -535,7 +534,7 @@ func TestRender_OverflowFolding(t *testing.T) {
 			},
 			wantComponents: 40,
 			maxRunes:       MaxTextRunes,
-			wantFolds:      []string{"○ *+27 more pending chunks*"},
+			wantFolds:      []string{"○ *+29 more pending chunks*"},
 		},
 		{
 			name: "unknown stage steps normalize to pending on overflow",
@@ -547,7 +546,7 @@ func TestRender_OverflowFolding(t *testing.T) {
 			},
 			wantComponents: 40,
 			maxRunes:       MaxTextRunes,
-			wantFolds:      []string{"○ *+12 more pending chunks*"},
+			wantFolds:      []string{"○ *+14 more pending chunks*"},
 		},
 		{
 			name: "mixed stage overflow folds active failed done and pending",
@@ -559,7 +558,7 @@ func TestRender_OverflowFolding(t *testing.T) {
 			},
 			wantComponents: 40,
 			maxRunes:       MaxTextRunes,
-			wantFolds:      []string{"▸ *+15 more active chunks*", "✕ *+3 more failed chunks*", "✓ *+3 more completed chunks*", "○ *+5 more pending chunks*"},
+			wantFolds:      []string{"▸ *+17 more active chunks*", "✕ *+3 more failed chunks*", "✓ *+3 more completed chunks*", "○ *+5 more pending chunks*"},
 		},
 		{
 			name: "rune overflow drops done before failed",
@@ -569,7 +568,7 @@ func TestRender_OverflowFolding(t *testing.T) {
 				Steps:       runePrioritySteps,
 				Now:         now,
 			},
-			wantComponents: 9,
+			wantComponents: 11,
 			maxRunes:       MaxTextRunes,
 			wantFolds:      []string{"✓ *+1 more completed chunks*"},
 		},
@@ -581,7 +580,7 @@ func TestRender_OverflowFolding(t *testing.T) {
 				Steps:       makeTestSteps(StagePending, 20, "Pend"),
 				Now:         now,
 			},
-			wantComponents: 26,
+			wantComponents: 28,
 			maxRunes:       MaxTextRunes,
 		},
 		{
@@ -592,7 +591,7 @@ func TestRender_OverflowFolding(t *testing.T) {
 				Steps:       makeTestSteps(StagePending, 1, "Pend"),
 				Now:         now,
 			},
-			wantComponents: 7,
+			wantComponents: 9,
 			maxRunes:       4650,
 			wantFolds:      []string{"○ *+1 more pending chunks*"},
 		},
@@ -638,7 +637,7 @@ func TestRender_CompletedFoldOrderedToTop(t *testing.T) {
 		{
 			name:          "interleaved done steps place completed fold at top and pending fold at bottom",
 			steps:         interleaved,
-			wantFirstBody: "✓ *+6 more completed chunks*",
+			wantFirstBody: "✓ *+8 more completed chunks*",
 			wantLastBody:  "○ *+18 more pending chunks*",
 		},
 		{
