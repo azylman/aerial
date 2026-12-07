@@ -299,26 +299,28 @@ func TestNewOAuthMuxIsolation(t *testing.T) {
 
 func TestInitOAuthBroker(t *testing.T) {
 	t.Run("unset path disables broker", func(t *testing.T) {
-		broker, holder, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{}, func(string) string { return "" })
+		broker, holder, hasStore, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{}, func(string) string { return "" })
 		require.NoError(t, err)
 		defer cleanup()
 		assert.Nil(t, broker)
 		assert.Nil(t, holder)
+		assert.False(t, hasStore)
 	})
 
 	t.Run("missing file disables broker cleanly", func(t *testing.T) {
 		missing := filepath.Join(t.TempDir(), "missing-oauth.yaml")
-		broker, holder, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{OAuthConfigPath: missing}, func(string) string { return "" })
+		broker, holder, hasStore, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{OAuthConfigPath: missing}, func(string) string { return "" })
 		require.NoError(t, err)
 		defer cleanup()
 		assert.Nil(t, broker)
 		assert.Nil(t, holder)
+		assert.False(t, hasStore)
 	})
 
 	t.Run("invalid yaml returns error", func(t *testing.T) {
 		badPath := filepath.Join(t.TempDir(), "oauth.yaml")
 		require.NoError(t, os.WriteFile(badPath, []byte("providers:\n  bad:\n    auth_type: bogus\n"), 0o600))
-		_, _, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{OAuthConfigPath: badPath}, func(string) string { return "" })
+		_, _, _, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{OAuthConfigPath: badPath}, func(string) string { return "" })
 		defer cleanup()
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "load oauth config")
@@ -338,7 +340,7 @@ func TestInitOAuthBroker(t *testing.T) {
 			}
 			return ""
 		}
-		broker, holder, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{
+		broker, holder, hasStore, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{
 			OAuthConfigPath: cfgPath,
 			EriURL:          "http://eri.aerial",
 		}, getenv)
@@ -346,6 +348,7 @@ func TestInitOAuthBroker(t *testing.T) {
 		defer cleanup()
 		require.NotNil(t, broker)
 		require.NotNil(t, holder)
+		assert.False(t, hasStore)
 		assert.Equal(t, "http://eri.aerial/discord/message", holder.Current().AlertURL)
 		assert.Equal(t, "[REDACTED]", sanitizer.SanitizeString("cf_secret_static_token_12345"))
 	})
@@ -355,7 +358,7 @@ func TestInitOAuthBroker(t *testing.T) {
 		yamlBody := "callback_base_url: https://oauth.aerial.local\nproviders:\n  x:\n    upstream_url: https://mcp.x.example/mcp\n    auth_type: oauth2\n    auth_url: https://x.example/authorize\n    token_url: https://x.example/token\n    client_id_env: X_CLIENT_ID\n    client_secret_env: X_CLIENT_SECRET\n"
 		require.NoError(t, os.WriteFile(cfgPath, []byte(yamlBody), 0o600))
 
-		_, _, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{OAuthConfigPath: cfgPath}, func(string) string { return "" })
+		_, _, _, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{OAuthConfigPath: cfgPath}, func(string) string { return "" })
 		defer cleanup()
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "POSTGRES_URL")
@@ -366,7 +369,7 @@ func TestInitOAuthBroker(t *testing.T) {
 		yamlBody := "callback_base_url: https://oauth.aerial.local\nproviders:\n  x:\n    upstream_url: https://mcp.x.example/mcp\n    auth_type: oauth2\n    auth_url: https://x.example/authorize\n    token_url: https://x.example/token\n    client_id_env: X_CLIENT_ID\n    client_secret_env: X_CLIENT_SECRET\n"
 		require.NoError(t, os.WriteFile(cfgPath, []byte(yamlBody), 0o600))
 
-		_, _, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{
+		_, _, _, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{
 			OAuthConfigPath: cfgPath,
 			PostgresURL:     "postgres://egress_proxy@localhost:5432/aerial",
 		}, func(string) string { return "" })
@@ -386,7 +389,7 @@ func TestInitOAuthBroker(t *testing.T) {
 			}
 			return ""
 		}
-		_, _, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{
+		_, _, _, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{
 			OAuthConfigPath: cfgPath,
 			PostgresURL:     "://bad-url",
 		}, getenv)
@@ -413,7 +416,7 @@ func TestInitOAuthBroker(t *testing.T) {
 				return ""
 			}
 		}
-		broker, holder, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{
+		broker, holder, hasStore, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{
 			OAuthConfigPath: cfgPath,
 			PostgresURL:     "postgres://egress_proxy@127.0.0.1:5432/aerial",
 			EriURL:          "http://eri.aerial",
@@ -422,6 +425,7 @@ func TestInitOAuthBroker(t *testing.T) {
 		defer cleanup()
 		require.NotNil(t, broker)
 		require.NotNil(t, holder)
+		assert.True(t, hasStore)
 		assert.Equal(t, "https://custom.alert/hook", holder.Current().AlertURL)
 		assert.Equal(t, "[REDACTED]", sanitizer.SanitizeString("x_oauth_client_secret_999"))
 	})
@@ -453,7 +457,7 @@ func TestMakeReloadFunc(t *testing.T) {
 		return ""
 	}
 	appCfg := config.NewFromData(&config.ConfigData{})
-	reloadFn := makeReloadFunc(appCfg, holder, ServerConfig{
+	reloadFn := makeReloadFunc(appCfg, holder, false, ServerConfig{
 		OAuthConfigPath: cfgPath,
 		EriURL:          "http://eri.aerial",
 	}, getenv)
@@ -465,6 +469,14 @@ func TestMakeReloadFunc(t *testing.T) {
 	require.NoError(t, os.WriteFile(cfgPath, []byte("providers:\n  bad:\n    auth_type: bogus\n"), 0o600))
 	reloadFn("test-invalid")
 	assert.Contains(t, holder.Current().Providers, "cloudflare")
+
+	// Adding an oauth2 provider when store was not initialized at boot is rejected, preserving LKG config.
+	require.NoError(t, os.WriteFile(cfgPath, []byte("callback_base_url: https://oauth.aerial.local\nproviders:\n  x:\n    upstream_url: https://mcp.x.example/mcp\n    auth_type: oauth2\n    auth_url: https://x.example/authorize\n    token_url: https://x.example/token\n    client_id_env: X_CLIENT_ID\n    client_secret_env: X_CLIENT_SECRET\n"), 0o600))
+	reloadFn("test-oauth2-without-store")
+	assert.Contains(t, holder.Current().Providers, "cloudflare")
+	assert.NotContains(t, holder.Current().Providers, "x")
+
+	reloadOAuthConfig("test-nil", nil, false, ServerConfig{}, nil)
 }
 
 func TestNewAdminMuxRoutes(t *testing.T) {
@@ -590,18 +602,24 @@ func TestRunGracefulShutdown(t *testing.T) {
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
 	assert.Equal(t, "pat=[REDACTED] cf=[REDACTED]", out.Text)
 
-	// Verify /-/reload reloads oauth.yaml.
+	// Rewrite oauth.yaml with a second static provider and verify /-/reload publishes it to /oauth/status.
+	updatedYAML := "providers:\n  cloudflare:\n    upstream_url: https://mcp.cloudflare.example/sse\n    auth_type: static\n    static_token_env: CF_TEST_TOKEN\n  ubereats:\n    upstream_url: https://mcp.ubereats.example/mcp\n    auth_type: static\n    static_token_env: CF_TEST_TOKEN\n"
+	require.NoError(t, os.WriteFile(oauthPath, []byte(updatedYAML), 0o600))
+
 	reloadResp, err := http.Post("http://"+adminLn.Addr().String()+"/-/reload", "application/json", http.NoBody)
 	require.NoError(t, err)
 	_ = reloadResp.Body.Close()
 	assert.Equal(t, http.StatusOK, reloadResp.StatusCode)
 
-	// Verify /-/reload handles invalid oauth.yaml gracefully without crashing.
-	require.NoError(t, os.WriteFile(oauthPath, []byte("providers:\n  bad:\n    auth_type: bogus\n"), 0o600))
-	reloadErrResp, err := http.Post("http://"+adminLn.Addr().String()+"/-/reload", "application/json", http.NoBody)
-	require.NoError(t, err)
-	_ = reloadErrResp.Body.Close()
-	assert.Equal(t, http.StatusOK, reloadErrResp.StatusCode)
+	require.Eventually(t, func() bool {
+		statusResp, getErr := http.Get("http://" + oauthLn.Addr().String() + "/oauth/status")
+		if getErr != nil {
+			return false
+		}
+		defer statusResp.Body.Close()
+		body, readErr := io.ReadAll(statusResp.Body)
+		return readErr == nil && strings.Contains(string(body), "ubereats")
+	}, 2*time.Second, 20*time.Millisecond)
 
 	cancel()
 	select {

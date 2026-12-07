@@ -955,6 +955,7 @@ spec:
       ports:
         - port: 4031
           protocol: TCP
+    # Allow LAN-only HTTPS HTTPRoute (defined in user aerial-config overlay) to reach OAuth2 browser callbacks.
     - from:
         - podSelector:
             matchLabels:
