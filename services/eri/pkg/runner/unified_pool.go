@@ -153,9 +153,7 @@ func NewUnifiedProcessPool(cfg PoolConfig, spawner DaemonSpawner) *UnifiedProces
 		cancel:         cancel,
 		daemonIDPrefix: fmt.Sprintf("p%d", poolSeq.Add(1)),
 	}
-	if len(cfg.PrewarmedTargets) > 0 {
-		pool.startWatchdogLoop()
-	}
+	pool.startWatchdogLoop()
 	return pool
 }
 

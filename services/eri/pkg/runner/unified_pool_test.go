@@ -1360,3 +1360,31 @@ func TestUnifiedProcessPool_ReapIdlePrewarmedDaemons(t *testing.T) {
 		})
 	}
 }
+
+func TestUnifiedProcessPool_IdleWatchdogWithoutPrewarmedTargets(t *testing.T) {
+	t.Parallel()
+	pool := NewUnifiedProcessPool(PoolConfig{
+		WatchdogInterval:    10 * time.Millisecond,
+		MaxIdle:             20 * time.Millisecond,
+		DisableIdleEviction: false,
+	}, &MockDaemonSpawner{})
+	defer func() {
+		assert.NoError(t, pool.Close())
+	}()
+
+	d := &StreamingDaemon{
+		state:    StateReady,
+		lastUsed: time.Now().Add(-30 * time.Millisecond),
+	}
+	target := "idle-target"
+	pool.mu.Lock()
+	pool.daemons[target] = d
+	pool.mu.Unlock()
+
+	require.Eventually(t, func() bool {
+		pool.mu.RLock()
+		_, exists := pool.daemons[target]
+		pool.mu.RUnlock()
+		return !exists && d.State() == StateClosed
+	}, 2*time.Second, 10*time.Millisecond, "expected background watchdog to evict and close idle unleased daemon")
+}
