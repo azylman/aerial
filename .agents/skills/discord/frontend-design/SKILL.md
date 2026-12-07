@@ -6,8 +6,9 @@ description: >-
   TypeScript UI, console, operations feed, management UI, real-time operations
   or live telemetry dashboard, SSE/WebSocket streaming UI, legacy imperative
   DOM/OOP JavaScript UI rewrite, media/HUD control panel, kiosk display,
-  analytics workbench, or SVG/data visualization chart — load this skill before
-  writing code even if you have already started exploring the workspace.
+  analytics workbench, or interactive web UI or live React/SVG dashboard — load
+  this skill before writing code even if you have already started exploring the
+  workspace.
 ---
 
 # React-First Frontend Design, Preview Server & Visual Verification
