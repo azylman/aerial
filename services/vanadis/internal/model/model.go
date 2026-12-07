@@ -4,7 +4,6 @@ package model
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -12,7 +11,6 @@ import (
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/progresscard"
-	"github.com/azylman/aerial/pkg/strutil"
 )
 
 const errDomain = "vanadis.model"
@@ -137,7 +135,7 @@ func ParseCreateBuildChunks(buildID string, now time.Time, rawChunks []CreateChu
 		if title == "" || instructions == "" {
 			return nil, oops.In(errDomain).Errorf("chunk[%d] title and instructions are required", i)
 		}
-		chunkID := strutil.FirstNonEmpty(c.ID, fmt.Sprintf("%s-chunk-%d", buildID, i+1))
+		chunkID := buildplan.ScopeChunkID(buildID, c.ID, i)
 		if !buildplan.IsValidVanadisChunkID(chunkID) {
 			return nil, oops.In(errDomain).Errorf("chunks[%d].id must be 1..120 characters of [a-zA-Z0-9_-]", i)
 		}
@@ -164,4 +162,18 @@ func ParseCreateBuildChunks(buildID string, now time.Time, rawChunks []CreateChu
 		}
 	}
 	return buildplan.NormalizeAndValidateBuildDAG(chunks)
+}
+
+// ApplyScopedChunkIDs returns a copy of inputs with each chunk's ID and
+// DependsOn updated to the canonical build-scoped values in chunks.
+func ApplyScopedChunkIDs(inputs []CreateChunkInput, chunks []VanadisChunk) []CreateChunkInput {
+	out := make([]CreateChunkInput, len(inputs))
+	copy(out, inputs)
+	for i := range out {
+		if i < len(chunks) {
+			out[i].ID = chunks[i].ID
+			out[i].DependsOn = chunks[i].DependsOn
+		}
+	}
+	return out
 }
