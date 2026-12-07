@@ -489,12 +489,13 @@ describe('UseCaseGallery Component', () => {
     cleanup();
   });
 
-  it('renders all 6 scenario tabs and updates thread card, 5 checklist steps, tags, badges, and reply on click', () => {
+  it('renders all 7 scenario tabs and updates thread card, 5 checklist steps, tags, badges, and reply on click', () => {
     render(<UseCaseGallery />);
 
     expect(USE_CASE_SCENARIOS.map((s) => s.id)).toEqual([
       'portal-watch-phone',
       'web-checkout',
+      'proactive-email-restock',
       'self-modify-agent',
       'ship-homelab-app',
       'proactive-cluster-triage',
