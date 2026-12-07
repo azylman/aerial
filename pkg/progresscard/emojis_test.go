@@ -54,12 +54,35 @@ func TestEmojiSet_GlyphFallback(t *testing.T) {
 	assert.Equal(t, "⑂", nilSet.Glyph(BadgePR))
 	assert.Equal(t, "↓", nilSet.Glyph(BadgeDeploy))
 	assert.Equal(t, "✕", nilSet.Glyph(BadgeFailed))
+	assert.Equal(t, "−", nilSet.Glyph(BadgeCancelled))
 	assert.Equal(t, "○", nilSet.Glyph(BadgeQueued))
 	assert.Equal(t, "○", nilSet.Glyph("unknown"))
 
-	partial := NewEmojiSet(map[string]string{BadgeDone: "<:ae_done:999>"})
-	assert.Equal(t, "<:ae_done:999>", partial.Glyph(BadgeDone))
+	partial := NewEmojiSet(map[string]string{BadgeDone: "<:ae_done_v4:999>"})
+	assert.Equal(t, "<:ae_done_v4:999>", partial.Glyph(BadgeDone))
 	assert.Equal(t, "▸", partial.Glyph(BadgeActive))
+}
+
+func TestEmojiSet_ComponentEmoji(t *testing.T) {
+	t.Parallel()
+
+	var nilSet *EmojiSet
+	assert.Nil(t, nilSet.ComponentEmoji(BadgeDone))
+
+	set := NewEmojiSet(map[string]string{
+		BadgeDone:      "<:ae_done_v4:101>",
+		BadgeActive:    "<a:ae_active_v4:102>",
+		BadgeCancelled: "<:ae_cancelled_v4:106>",
+		BadgeFailed:    "not-an-emoji",
+		BadgePR:        "<:bad_id:abc>",
+	})
+
+	assert.Equal(t, &discordgo.ComponentEmoji{Name: "ae_done_v4", ID: "101"}, set.ComponentEmoji(BadgeDone))
+	assert.Equal(t, &discordgo.ComponentEmoji{Name: "ae_active_v4", ID: "102", Animated: true}, set.ComponentEmoji(BadgeActive))
+	assert.Equal(t, &discordgo.ComponentEmoji{Name: "ae_cancelled_v4", ID: "106"}, set.ComponentEmoji(BadgeCancelled))
+	assert.Nil(t, set.ComponentEmoji(BadgeFailed))
+	assert.Nil(t, set.ComponentEmoji(BadgePR))
+	assert.Nil(t, set.ComponentEmoji(BadgeQueued))
 }
 
 func TestEmojiCache_ProvisioningAndCaching(t *testing.T) {
@@ -79,7 +102,7 @@ func TestEmojiCache_ProvisioningAndCaching(t *testing.T) {
 			listCalls.Add(1)
 			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
 				"items": []map[string]string{
-					{"id": "1001", "name": "ae_done_v2"},
+					{"id": "1001", "name": "ae_done_v4"},
 				},
 			}))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/applications/1234567890/emojis"):
@@ -105,22 +128,23 @@ func TestEmojiCache_ProvisioningAndCaching(t *testing.T) {
 
 	set := cache.Resolve(context.Background(), "aerial", sess)
 	require.NotNil(t, set)
-	assert.Equal(t, "<:ae_done_v2:1001>", set.Glyph(BadgeDone))
-	assert.True(t, strings.HasPrefix(set.Glyph(BadgeActive), "<:ae_active_v2:"))
-	assert.True(t, strings.HasPrefix(set.Glyph(BadgePR), "<:ae_pr_v2:"))
-	assert.True(t, strings.HasPrefix(set.Glyph(BadgeDeploy), "<:ae_deploy_v3:"))
-	assert.True(t, strings.HasPrefix(set.Glyph(BadgeFailed), "<:ae_failed_v2:"))
-	assert.True(t, strings.HasPrefix(set.Glyph(BadgeQueued), "<:ae_queued_v3:"))
+	assert.Equal(t, "<:ae_done_v4:1001>", set.Glyph(BadgeDone))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeActive), "<:ae_active_v4:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgePR), "<:ae_pr_v4:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeDeploy), "<:ae_deploy_v4:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeFailed), "<:ae_failed_v4:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeCancelled), "<:ae_cancelled_v4:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeQueued), "<:ae_queued_v4:"))
 	assert.Equal(t, int32(1), appCalls.Load())
 	assert.Equal(t, int32(1), listCalls.Load())
-	assert.Equal(t, int32(5), createCalls.Load())
+	assert.Equal(t, int32(6), createCalls.Load())
 
 	// Second call hits cache without any REST calls.
 	set2 := cache.Resolve(context.Background(), "aerial", sess)
 	assert.Equal(t, set, set2)
 	assert.Equal(t, int32(1), appCalls.Load())
 	assert.Equal(t, int32(1), listCalls.Load())
-	assert.Equal(t, int32(5), createCalls.Load())
+	assert.Equal(t, int32(6), createCalls.Load())
 }
 
 func TestEmojiCache_MultiPodCreateRaceRelistsOnce(t *testing.T) {
@@ -137,15 +161,16 @@ func TestEmojiCache_MultiPodCreateRaceRelistsOnce(t *testing.T) {
 				assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"items": []any{}}))
 				return
 			}
-			// Second list returns all 6 emojis created by a racing pod.
+			// Second list returns all 7 emojis created by a racing pod.
 			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
 				"items": []map[string]string{
-					{"id": "1", "name": "ae_done_v2"},
-					{"id": "2", "name": "ae_active_v2"},
-					{"id": "3", "name": "ae_pr_v2"},
-					{"id": "4", "name": "ae_deploy_v3"},
-					{"id": "5", "name": "ae_failed_v2"},
-					{"id": "6", "name": "ae_queued_v3"},
+					{"id": "1", "name": "ae_done_v4"},
+					{"id": "2", "name": "ae_active_v4"},
+					{"id": "3", "name": "ae_pr_v4"},
+					{"id": "4", "name": "ae_deploy_v4"},
+					{"id": "5", "name": "ae_failed_v4"},
+					{"id": "6", "name": "ae_cancelled_v4"},
+					{"id": "7", "name": "ae_queued_v4"},
 				},
 			}))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/applications/555/emojis"):
@@ -162,8 +187,9 @@ func TestEmojiCache_MultiPodCreateRaceRelistsOnce(t *testing.T) {
 
 	set := cache.Resolve(context.Background(), "bot-race", sess)
 	require.NotNil(t, set)
-	assert.Equal(t, "<:ae_done_v2:1>", set.Glyph(BadgeDone))
-	assert.Equal(t, "<:ae_queued_v3:6>", set.Glyph(BadgeQueued))
+	assert.Equal(t, "<:ae_done_v4:1>", set.Glyph(BadgeDone))
+	assert.Equal(t, "<:ae_cancelled_v4:6>", set.Glyph(BadgeCancelled))
+	assert.Equal(t, "<:ae_queued_v4:7>", set.Glyph(BadgeQueued))
 	assert.Equal(t, int32(2), listCalls.Load())
 }
 

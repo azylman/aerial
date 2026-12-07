@@ -36,7 +36,7 @@ Stage side-effecting MCP calls as one-click Discord approval cards so an admin c
   - Every button on the card is an entry in `options`—there is no hardcoded Reject button. Always include a safe dismiss/reject option with `actions: []` and no `wake_prompt` (clicking an empty-`actions` option without `wake_prompt` transitions `pending` -> `completed` quietly and disables all buttons).
   - `id`: unique lowercase slug matching `^[a-z0-9][a-z0-9_-]{0,23}$`.
   - `label`: short button label (1–80 chars).
-  - `style`: `success` (green) for safe/affirmative confirm, `primary` (blurple) for standard or alternative choices, `danger` (red) for destructive/irreversible actions, `secondary` (gray, default) for dismiss/ignore (`actions: []`).
+  - `style`: `primary` (blurple + emerald checkmark) for the **single recommended affirmative option** (use on at most one button per card so the recommended pick stands out cleanly), `success` (neutral gray + emerald checkmark) for alternate/secondary affirmative choices, `danger` (neutral gray + ruby X) for destructive/irreversible actions, `secondary` (neutral gray, default; dismiss/cancel options with `actions: []` receive a charcoal dash) for dismiss/ignore or neutral choices.
   - `summary`: concise description of what selecting that option will do.
   - `wake_prompt`: optional follow-up prompt (up to 4,000 chars) that wakes `ThreadSession` in the active thread after the option is clicked:
     - Pair with `actions` when a deterministic MCP call should also trigger a follow-up agent turn after execution.
@@ -62,7 +62,7 @@ Stage side-effecting MCP calls as one-click Discord approval cards so an admin c
     {
       "id": "send",
       "label": "Send Email",
-      "style": "success",
+      "style": "primary",
       "summary": "Send via google send_gmail_message",
       "actions": [
         {
