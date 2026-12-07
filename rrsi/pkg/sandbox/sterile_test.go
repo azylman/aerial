@@ -870,6 +870,11 @@ func TestPrepareSterileTreeCrossEvalSkillIsolation(t *testing.T) {
 			skillContent: "# codebase-sweep",
 			treatSkills:  []string{"alpha", "codebase-sweep", "system-design-resilience"},
 		},
+		{
+			name:         "incident-triage",
+			skillContent: "# triage",
+			treatSkills:  []string{"alpha", "incident-triage", "system-design-resilience"},
+		},
 	}
 
 	for _, sk := range skills {
@@ -1021,7 +1026,7 @@ func TestPrepareSterileTreeGeneralizedErrors(t *testing.T) {
 			cfg: TrialConfig{
 				Engine:          "agy",
 				Mode:            ModeTreatment,
-				SkillName:       "incident-triage",
+				SkillName:       "self-improvement",
 				PromptFilePath:  promptFile,
 				OutputDir:       filepath.Join(t.TempDir(), "excluded-skill"),
 				SourceAerialDir: srcAerial,
