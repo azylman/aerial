@@ -33,6 +33,7 @@ func createFakeAerialSource(t *testing.T) string {
 		".agents/skills/discord/ci-remediation/SKILL.md":              "# ci-remediation",
 		".agents/skills/discord/self-improvement/SKILL.md":            "# self-improvement",
 		".agents/skills/discord/vanadis-build-orchestration/SKILL.md": "# vanadis",
+		".agents/skills/discord/codebase-sweep/SKILL.md":              "# codebase-sweep",
 		".agents/skills/discord/incident-triage/SKILL.md":             "# triage",
 		".agents/skills/discord/system-design-resilience/SKILL.md":    "# resilience v1",
 	}
@@ -844,65 +845,87 @@ func TestPrepareSterileTreeCrossEvalExcludedSkill(t *testing.T) {
 	}
 }
 
-func TestPrepareSterileTreeVanadisBuildOrchestrationIsolation(t *testing.T) {
+func TestPrepareSterileTreeCrossEvalSkillIsolation(t *testing.T) {
 	t.Parallel()
 
 	srcAerial := createFakeAerialSource(t)
 	promptFile := filepath.Join(t.TempDir(), "prompt.txt")
-	require.NoError(t, os.WriteFile(promptFile, []byte("Author a build plan\n"), 0o644))
+	require.NoError(t, os.WriteFile(promptFile, []byte("Evaluate isolated skill\n"), 0o644))
 
-	vanadisSum := sha256.Sum256([]byte("# vanadis"))
-	wantVanadisSHA := hex.EncodeToString(vanadisSum[:])
+	resilienceSum := sha256.Sum256([]byte("# resilience v1"))
+	wantResilienceSHA := hex.EncodeToString(resilienceSum[:])
 
-	cases := []struct {
-		name       string
-		skillName  string
-		mode       string
-		wantSkills []string
-		wantSHA    string
+	skills := []struct {
+		name         string
+		skillContent string
+		treatSkills  []string
 	}{
 		{
-			name:       "other skill eval excludes vanadis-build-orchestration",
-			skillName:  "system-design-resilience",
-			mode:       ModeTreatment,
-			wantSkills: []string{"alpha", "system-design-resilience"},
-			wantSHA:    hex.EncodeToString(func() []byte { s := sha256.Sum256([]byte("# resilience v1")); return s[:] }()),
+			name:         "vanadis-build-orchestration",
+			skillContent: "# vanadis",
+			treatSkills:  []string{"alpha", "system-design-resilience", "vanadis-build-orchestration"},
 		},
 		{
-			name:       "vanadis control omits vanadis-build-orchestration",
-			skillName:  "vanadis-build-orchestration",
-			mode:       ModeControl,
-			wantSkills: []string{"alpha", "system-design-resilience"},
-			wantSHA:    "",
-		},
-		{
-			name:       "vanadis treatment includes and hashes vanadis-build-orchestration",
-			skillName:  "vanadis-build-orchestration",
-			mode:       ModeTreatment,
-			wantSkills: []string{"alpha", "system-design-resilience", "vanadis-build-orchestration"},
-			wantSHA:    wantVanadisSHA,
+			name:         "codebase-sweep",
+			skillContent: "# codebase-sweep",
+			treatSkills:  []string{"alpha", "codebase-sweep", "system-design-resilience"},
 		},
 	}
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			paths, err := PrepareSterileTree(TrialConfig{
-				Engine:          "agy",
-				Mode:            tc.mode,
-				SkillName:       tc.skillName,
-				PromptFilePath:  promptFile,
-				OutputDir:       filepath.Join(t.TempDir(), tc.mode),
-				SourceAerialDir: srcAerial,
+	for _, sk := range skills {
+		sum := sha256.Sum256([]byte(sk.skillContent))
+		wantSkillSHA := hex.EncodeToString(sum[:])
+
+		cases := []struct {
+			name       string
+			skillName  string
+			mode       string
+			wantSkills []string
+			wantSHA    string
+		}{
+			{
+				name:       "other skill eval excludes " + sk.name,
+				skillName:  "system-design-resilience",
+				mode:       ModeTreatment,
+				wantSkills: []string{"alpha", "system-design-resilience"},
+				wantSHA:    wantResilienceSHA,
+			},
+			{
+				name:       sk.name + " control omits " + sk.name,
+				skillName:  sk.name,
+				mode:       ModeControl,
+				wantSkills: []string{"alpha", "system-design-resilience"},
+				wantSHA:    "",
+			},
+			{
+				name:       sk.name + " treatment includes and hashes " + sk.name,
+				skillName:  sk.name,
+				mode:       ModeTreatment,
+				wantSkills: sk.treatSkills,
+				wantSHA:    wantSkillSHA,
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				paths, err := PrepareSterileTree(TrialConfig{
+					Engine:          "agy",
+					Mode:            tc.mode,
+					SkillName:       tc.skillName,
+					PromptFilePath:  promptFile,
+					OutputDir:       filepath.Join(t.TempDir(), tc.mode),
+					SourceAerialDir: srcAerial,
+				})
+				require.NoError(t, err)
+				require.Equal(t, tc.wantSHA, paths.SkillSHA)
+				require.Equal(t, tc.wantSkills, paths.SymlinkedSkills)
+				if tc.skillName == "system-design-resilience" {
+					_, statErr := os.Stat(filepath.Join(paths.ShareDir, "aerial", ".agents", "skills", "discord", sk.name))
+					require.ErrorIs(t, statErr, os.ErrNotExist)
+				}
 			})
-			require.NoError(t, err)
-			require.Equal(t, tc.wantSHA, paths.SkillSHA)
-			require.Equal(t, tc.wantSkills, paths.SymlinkedSkills)
-			if tc.skillName == "system-design-resilience" {
-				_, statErr := os.Stat(filepath.Join(paths.ShareDir, "aerial", ".agents", "skills", "discord", "vanadis-build-orchestration"))
-				require.ErrorIs(t, statErr, os.ErrNotExist)
-			}
-		})
+		}
 	}
 }
 
