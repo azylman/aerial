@@ -421,6 +421,8 @@ func TestMCP_Tools(t *testing.T) {
 		{"create_build", "valid create", `{"thread_id":"1234567890","objective":"test obj","chunks":[{"repo":"aerial","title":"c1","instructions":"i1","depends_on":[]}]}`, false, `"status":"accepted"`, fxSeeded},
 		{"create_build", "valid create returns end_turn", `{"thread_id":"1234567890","objective":"test obj","chunks":[{"repo":"aerial","title":"c1","instructions":"i1","depends_on":[]}]}`, false, `"turn_action":"end_turn"`, fxSeeded},
 		{"create_build", "custom id and tier", `{"id":"build-custom-1","thread_id":"1234567890","tier":3,"objective":"test obj","chunks":[{"repo":"aerial","title":"c1","instructions":"i1","depends_on":[]}]}`, false, `"build_id":"build-custom-1"`, fxSeeded},
+		{"create_build", "returns scoped chunk_ids", `{"id":"build-custom-1","thread_id":"1234567890","objective":"test obj","chunks":[{"id":"c1","repo":"aerial","title":"c1","instructions":"i1","target_files":["a.go"],"depends_on":[]},{"id":"build-custom-1-c2","repo":"aerial","title":"c2","instructions":"i2","target_files":["b.go"],"depends_on":["c1"]}]}`, false, `"chunk_ids":["build-custom-1-c1","build-custom-1-c2"]`, fxSeeded},
+		{"create_build", "returns scoped first_chunk_id", `{"id":"build-custom-1","thread_id":"1234567890","objective":"test obj","chunks":[{"id":"c1","repo":"aerial","title":"c1","instructions":"i1","depends_on":[]}]}`, false, `"first_chunk_id":"build-custom-1-c1"`, fxSeeded},
 
 		{"cancel_build", "nil store", `{"build_id":"build-mcp-1"}`, true, "vanadis store not configured", fxNilStore},
 		{"cancel_build", "empty build_id", `{"build_id":""}`, true, "build_id is required", fxSeeded},
@@ -799,4 +801,45 @@ func TestRetryEligibility(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHandleMCPCreateBuild_SendsScopedChunkIDsToRestate(t *testing.T) {
+	t.Parallel()
+	var forwarded model.CreateBuildRequest
+	restateSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&forwarded); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(model.VanadisBuild{
+			ID:       forwarded.ID,
+			ThreadID: forwarded.ThreadID,
+			Tier:     forwarded.Tier,
+			Status:   "running",
+		}); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+	}))
+	t.Cleanup(restateSrv.Close)
+
+	h := NewHandler(storetest.New(), restate.NewClient(config.RestateConfig{RestateIngressURL: restateSrv.URL}, restateSrv.Client()))
+	out, err := h.handleMCPCreateBuild(t.Context(), MCPCreateBuildArgs{
+		ID:        "build-custom-1",
+		ThreadID:  "1234567890",
+		Objective: "test obj",
+		Chunks: []MCPCreateChunkItem{
+			{ID: "c1", Repo: "aerial", Title: "c1", Instructions: "i1", TargetFiles: []string{"a.go"}, DependsOn: []string{}},
+			{ID: "c2", Repo: "aerial", Title: "c2", Instructions: "i2", TargetFiles: []string{"b.go"}, DependsOn: []string{"c1"}},
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "build-custom-1-c1", out.FirstChunkID)
+	require.Equal(t, []string{"build-custom-1-c1", "build-custom-1-c2"}, out.ChunkIDs)
+
+	require.Len(t, forwarded.Chunks, 2)
+	require.Equal(t, "build-custom-1-c1", forwarded.Chunks[0].ID)
+	require.Empty(t, forwarded.Chunks[0].DependsOn)
+	require.Equal(t, "build-custom-1-c2", forwarded.Chunks[1].ID)
+	require.Equal(t, []string{"build-custom-1-c1"}, forwarded.Chunks[1].DependsOn)
 }

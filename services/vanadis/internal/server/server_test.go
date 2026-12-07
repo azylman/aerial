@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -519,4 +520,37 @@ func TestRoutes(t *testing.T) {
 			require.Contains(t, rec.Body.String(), tc.wantSubstr)
 		})
 	}
+}
+
+func TestHandleCreateBuild_SendsScopedChunkIDsToRestate(t *testing.T) {
+	t.Parallel()
+	var forwarded CreateBuildRequest
+	restateSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&forwarded); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(VanadisBuild{
+			ID:       forwarded.ID,
+			ThreadID: forwarded.ThreadID,
+			Tier:     forwarded.Tier,
+			Status:   "running",
+		}); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+	}))
+	t.Cleanup(restateSrv.Close)
+
+	srv := NewVanadisServer(Config{}, RestateConfig{RestateIngressURL: restateSrv.URL}, newMemoryVanadisStore(), restateSrv.Client())
+	body := `{"id":"b1","thread_id":"1234567890","objective":"obj","chunks":[{"id":"c1","repo":"aerial","title":"t1","instructions":"i1","target_files":["a.go"],"depends_on":[]},{"id":"c2","repo":"aerial","title":"t2","instructions":"i2","target_files":["b.go"],"depends_on":["c1"]}]}`
+	rec := httptest.NewRecorder()
+	srv.handleCreateBuild(rec, httptest.NewRequest(http.MethodPost, "/builds", strings.NewReader(body)))
+	require.Equal(t, http.StatusAccepted, rec.Code, "body: %s", rec.Body.String())
+
+	require.Len(t, forwarded.Chunks, 2)
+	assert.Equal(t, "b1-c1", forwarded.Chunks[0].ID)
+	assert.Empty(t, forwarded.Chunks[0].DependsOn)
+	assert.Equal(t, "b1-c2", forwarded.Chunks[1].ID)
+	assert.Equal(t, []string{"b1-c1"}, forwarded.Chunks[1].DependsOn)
 }
