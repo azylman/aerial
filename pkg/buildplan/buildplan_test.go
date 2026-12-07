@@ -140,6 +140,33 @@ func TestIsValidVanadisChunkID(t *testing.T) {
 	}
 }
 
+func TestScopeChunkID(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		buildID    string
+		rawID      string
+		chunkIndex int
+		want       string
+	}{
+		{name: "omitted_id_with_build", buildID: "build-1", rawID: "", chunkIndex: 0, want: "build-1-chunk-1"},
+		{name: "omitted_id_nonzero_index", buildID: "build-1", rawID: "", chunkIndex: 2, want: "build-1-chunk-3"},
+		{name: "omitted_id_empty_build", buildID: "", rawID: "", chunkIndex: 0, want: "chunk-1"},
+		{name: "short_id_scoped", buildID: "build-1", rawID: "step-a", chunkIndex: 0, want: "build-1-step-a"},
+		{name: "already_prefixed_idempotent", buildID: "build-1", rawID: "build-1-step-a", chunkIndex: 0, want: "build-1-step-a"},
+		{name: "empty_build_preserves_raw", buildID: "", rawID: "step-a", chunkIndex: 0, want: "step-a"},
+		{name: "whitespace_trimmed_short_id", buildID: "  build-1  ", rawID: "  step-a  ", chunkIndex: 0, want: "build-1-step-a"},
+		{name: "whitespace_trimmed_omitted_id", buildID: "  build-1  ", rawID: "   ", chunkIndex: 1, want: "build-1-chunk-2"},
+		{name: "whitespace_trimmed_already_prefixed", buildID: "  build-1  ", rawID: "  build-1-step-a  ", chunkIndex: 0, want: "build-1-step-a"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, ScopeChunkID(tc.buildID, tc.rawID, tc.chunkIndex), "ScopeChunkID(%q, %q, %d)", tc.buildID, tc.rawID, tc.chunkIndex)
+		})
+	}
+}
+
 func TestGenerateBuildID(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -291,6 +318,10 @@ func TestResolveChunkRef(t *testing.T) {
 		{ID: "chunk-a", ChunkIndex: 0},
 		{ID: "chunk-b", ChunkIndex: 1},
 		{ID: "10", ChunkIndex: 2},
+		{ID: "build-1-scoped", BuildID: "build-1", ChunkIndex: 3},
+		{ID: "build-1-ambig", BuildID: "build-1", ChunkIndex: 4},
+		{ID: "ambig", BuildID: "build-1", ChunkIndex: 5},
+		{ID: "-no-build", BuildID: "", ChunkIndex: 6},
 	}
 	tests := []struct {
 		name     string
@@ -305,6 +336,10 @@ func TestResolveChunkRef(t *testing.T) {
 		{"match_index_string", chunks, "0", 0},
 		{"match_index_second", chunks, "1", 1},
 		{"match_id_takes_precedence_over_index", chunks, "10", 2},
+		{"match_short_id_fallback", chunks, "scoped", 3},
+		{"match_short_id_fallback_trimmed", chunks, "  scoped  ", 3},
+		{"exact_wins_over_short_id_fallback", chunks, "ambig", 5},
+		{"empty_build_id_does_not_match_dash_prefix", chunks, "no-build", -1},
 		{"no_match_index_out_of_bounds", chunks, "99", -1},
 		{"no_match_unknown_id", chunks, "unknown", -1},
 		{"empty_slice", nil, "chunk-a", -1},
