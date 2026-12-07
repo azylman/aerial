@@ -119,6 +119,10 @@ RUN MISE_DATA_DIR=/opt/mise \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which bazelisk)" /out-shared/usr/local/bin/bazelisk && \
     ln -s bazelisk /out-shared/usr/local/bin/bazel && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which buildifier)" /out-shared/usr/local/bin/buildifier && \
+    install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which vl-convert)" /out-shared/usr/local/bin/vl-convert && \
+    install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which d2)" /out-shared/usr/local/bin/d2 && \
+    /out-shared/usr/local/bin/vl-convert --version && \
+    /out-shared/usr/local/bin/d2 --version && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which helm)" /out-eri/usr/local/bin/helm && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which link-cli)" /out-eri/usr/local/bin/link-cli && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which antigravity)" /out-agy/usr/local/bin/agy && \
