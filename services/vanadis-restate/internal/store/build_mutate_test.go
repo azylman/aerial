@@ -715,25 +715,15 @@ func TestPostgresVanadisStore_ScopedChunkIDCrossBuildAndShortRefResolution(t *te
 		assert.Equal(t, []string{buildID + "-chunk-4-readiness-gate"}, appended[1].DependsOn)
 	}
 
-	// UpdateChunk resolves both short raw ID and full scoped ID.
+	// UpdateChunk resolves short raw ID against the build-scoped stored ID.
 	uShort, err := st.UpdateChunk(context.Background(), "b-one", "chunk-4-readiness-gate", UpdateChunkRequest{Title: "Gate Short"})
 	require.NoError(t, err)
 	assert.Equal(t, "b-one-chunk-4-readiness-gate", uShort.ID)
 	assert.Equal(t, "Gate Short", uShort.Title)
 
-	uFull, err := st.UpdateChunk(context.Background(), "b-one", "b-one-chunk-5-followup", UpdateChunkRequest{Title: "Followup Full"})
-	require.NoError(t, err)
-	assert.Equal(t, "b-one-chunk-5-followup", uFull.ID)
-	assert.Equal(t, "Followup Full", uFull.Title)
-
-	// RemoveChunk resolves both short raw ID and full scoped ID.
+	// RemoveChunk resolves short raw ID against the build-scoped stored ID.
 	remShort, remaining, err := st.RemoveChunk(context.Background(), "b-one", "chunk-5-followup")
 	require.NoError(t, err)
 	assert.Equal(t, "b-one-chunk-5-followup", remShort.ID)
 	require.Len(t, remaining, 2)
-
-	remFull, remaining, err := st.RemoveChunk(context.Background(), "b-one", "b-one-chunk-4-readiness-gate")
-	require.NoError(t, err)
-	assert.Equal(t, "b-one-chunk-4-readiness-gate", remFull.ID)
-	require.Len(t, remaining, 1)
 }

@@ -49,7 +49,6 @@ go_test(
     ],
     embed = [":store"],
     deps = [
-        "//pkg/buildplan",
         "//pkg/pgtest",
         "//pkg/pgutil",
         "//pkg/progresscard",
