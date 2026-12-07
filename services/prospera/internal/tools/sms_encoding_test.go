@@ -55,6 +55,16 @@ func TestNormalizeSMSBody(t *testing.T) {
 			in:   "  Dinner at 7 \U0001F35C こんにちは  ",
 			want: "Dinner at 7 \U0001F35C こんにちは",
 		},
+		{
+			name: "zwj emoji sequence preserved",
+			in:   "  On it \U0001F469\u200D\U0001F4BB  ",
+			want: "On it \U0001F469\u200D\U0001F4BB",
+		},
+		{
+			name: "zwnj persian word preserved",
+			in:   "می\u200Cخواهم",
+			want: "می\u200Cخواهم",
+		},
 	}
 
 	for _, tc := range tests {
@@ -139,14 +149,19 @@ func TestAnalyzeSMSBody(t *testing.T) {
 			want: SMSEncodingInfo{Encoding: "ucs-2", Units: 135, Segments: 3, FirstNonGSM7: '\u2014'},
 		},
 		{
-			name: "759-char em-dash regression raw requires 12 ucs-2 segments",
-			body: strings.Repeat("a", 758) + "\u2014",
-			want: SMSEncodingInfo{Encoding: "ucs-2", Units: 759, Segments: 12, FirstNonGSM7: '\u2014'},
+			name: "gsm-7 escape pair not split across multipart boundary",
+			body: strings.Repeat("a", 152) + "€" + strings.Repeat("a", 152),
+			want: SMSEncodingInfo{Encoding: "gsm-7", Units: 306, Segments: 3, FirstNonGSM7: 0},
 		},
 		{
-			name: "759-char em-dash regression normalized fits in 5 gsm-7 segments",
-			body: NormalizeSMSBody(strings.Repeat("a", 758) + "\u2014"),
-			want: SMSEncodingInfo{Encoding: "gsm-7", Units: 759, Segments: 5, FirstNonGSM7: 0},
+			name: "ucs-2 surrogate pairs not split across multipart boundary",
+			body: strings.Repeat("\U0001F600", 201),
+			want: SMSEncodingInfo{Encoding: "ucs-2", Units: 402, Segments: 7, FirstNonGSM7: '\U0001F600'},
+		},
+		{
+			name: "nul rune triggers ucs-2 and counts full body",
+			body: "abc\x00def",
+			want: SMSEncodingInfo{Encoding: "ucs-2", Units: 7, Segments: 1, FirstNonGSM7: 0},
 		},
 	}
 
