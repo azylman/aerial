@@ -101,7 +101,7 @@ VictoriaMetrics is the cluster-wide time-series database (TSDB) collecting metri
   - Query container resource metrics for `eri` or dynamically discovered `<target_services>`:
     - Memory RSS: `container_memory_rss{pod=~"<pod_name>.*"}` or `container_memory_rss{name="<container_name>"}`
     - CPU Rate: `rate(container_cpu_usage_seconds_total{pod=~"<pod_name>.*"}[1m])`
-    - OOM Events: `container_oom_events_total{pod=~"<pod_name>.*"}`
+    - OOM Events: `increase(container_oom_events_total{pod=~"<pod_name>.*"}[5m])`
 - **Establish Event Time Window**:
   - Use metric spikes, latency jumps, or error increments to pinpoint the event timestamp `t_event`.
   - Center a 2 to 5 minute time window around `t_event` for log correlation: `t_start = t_event - 2m` and `t_end = t_event + 3m`.
@@ -185,7 +185,7 @@ Deliver the post-mortem directly to the user in clean Markdown (strictly < 1,800
 Before finalizing any diagnostic query plan or incident post-mortem, verify every item:
 
 - [ ] **Metric-first order**: VictoriaMetrics queries precede VictoriaLogs and VictoriaTraces queries.
-- [ ] **`pods_log` restraint**: `kubernetes-mcp:pods_log` is omitted completely when VictoriaLogs is healthy; when VictoriaLogs is offline or unhealthy, `pods_log` is used only after VictoriaMetrics with `tail <= 100`.
+- [ ] **`pods_log` restraint**: `kubernetes-mcp:pods_log` is omitted completely when VictoriaLogs and Fluent Bit are healthy; when VictoriaLogs or Fluent Bit is unreachable, crashed, or experiencing ingestion delays, `pods_log` is used only after VictoriaMetrics with `tail <= 100`.
 - [ ] **PromQL hygiene**: All `*_total` counters are wrapped in `rate(...)` or `increase(...)`; histograms are queried via `_bucket`, `_sum`, or `_count` (never bare names); container memory uses cAdvisor `container_memory_rss` (never `/proc/meminfo`).
-- [ ] **LogsQL hygiene**: Every query specifies an explicit bounded window (`<= 7 days`), ends with `| limit N` (`N <= 100`) or `| stats`, and never places `kubernetes.pod_name` inside `_stream:{...}`.
-- [ ] **Post-mortem hygiene**: Leads with the root cause and exact 8-Point Core Failure Taxonomy label(s) in the first paragraph (`< 350` chars), stays under `1,800` characters with zero markdown tables, leaks zero ephemeral IDs (snowflakes, UUIDs, pod hashes, trace IDs, raw log lines), and cites `systematic-debugging` / `self-improvement` when code fixes are needed.
+- [ ] **LogsQL hygiene**: Every query specifies an explicit bounded window (`<= 7 days`), raw-row `query` calls end with `| limit N` (`N <= 100`) or `| stats`, and never places `kubernetes.pod_name` inside `_stream:{...}`.
+- [ ] **Post-mortem hygiene**: Leads with the root cause (and exact 8-Point Core Failure Taxonomy label(s) when a matching failure occurred) in the first paragraph (`< 350` chars), stays under `1,800` characters with zero markdown tables, leaks zero unrequested ephemeral IDs (snowflakes, UUIDs, pod hashes, trace IDs, raw log lines, unless explicitly requested by the user), and cites `systematic-debugging` / `self-improvement` when code fixes are needed.
