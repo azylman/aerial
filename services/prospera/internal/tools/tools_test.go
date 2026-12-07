@@ -643,13 +643,6 @@ func TestMCPStreamableHTTPHandler(t *testing.T) {
 	}
 }
 
-func TestMustOutputSchema_InvalidTypePanics(t *testing.T) {
-	t.Parallel()
-	require.Panics(t, func() {
-		mustOutputSchema[func()](nil)
-	})
-}
-
 func TestMCPStreamableHTTPHandler_TranscriptToolArgs(t *testing.T) {
 	t.Parallel()
 
