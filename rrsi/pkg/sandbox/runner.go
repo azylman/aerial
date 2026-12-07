@@ -300,7 +300,7 @@ func buildInnerArgs(cfg TrialConfig, timeout time.Duration, skillSHA string) []s
 		"--out-dir", defaultInnerWorkspacePath,
 		"--timeout", timeout.String(),
 	}
-	if m := resolveEngineModel(cfg.Engine, cfg.Model); m != "" {
+	if m := strings.TrimSpace(cfg.Model); m != "" {
 		innerArgs = append(innerArgs, "--model", m)
 	}
 	if s := strings.TrimSpace(cfg.SkillName); s != "" {

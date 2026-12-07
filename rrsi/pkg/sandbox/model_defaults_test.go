@@ -1,6 +1,10 @@
 package sandbox
 
 import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,8 +90,32 @@ func TestRunInner_MuseDefaultModel(t *testing.T) {
 	assert.Equal(t, "muse-spark-1.3-contributor", res.Model)
 	assert.Equal(t, "muse-spark-1.3-contributor", gotPoolCfg.Model)
 	assert.Equal(t, "muse-spark-1.3-contributor", gotPoolCfg.DefaultModel)
+}
 
-	innerArgs := buildInnerArgs(TrialConfig{Engine: "muse", Mode: ModeTreatment}, 10*time.Minute, "")
-	assert.Contains(t, innerArgs, "--model")
-	assert.Contains(t, innerArgs, "muse-spark-1.3-contributor")
+func TestRunTrial_MuseDefaultModel(t *testing.T) {
+	t.Parallel()
+
+	srcAerial := createFakeAerialSource(t)
+	specFile := filepath.Join(t.TempDir(), "requirements.md")
+	require.NoError(t, os.WriteFile(specFile, []byte("# Spec"), 0o644))
+
+	outDir := filepath.Join(t.TempDir(), "trial-out")
+	var capturedBwrap []string
+	res, err := RunTrial(t.Context(), TrialConfig{
+		Engine:          "muse",
+		Mode:            ModeTreatment,
+		SpecPath:        specFile,
+		OutputDir:       outDir,
+		SourceAerialDir: srcAerial,
+	}, RunnerDeps{
+		SelfBin: func() (string, error) { return "/usr/local/bin/eval-runner", nil },
+		ExecBwrap: func(_ context.Context, args []string) (int, error) {
+			capturedBwrap = args
+			return 0, nil
+		},
+		Now: func() time.Time { return time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC) },
+	})
+	require.NoError(t, err)
+	assert.Contains(t, strings.Join(capturedBwrap, " "), "--model muse-spark-1.3-contributor")
+	assert.Equal(t, "muse-spark-1.3-contributor", res.Model)
 }
