@@ -78,12 +78,8 @@ func ResolveChunkDependencies(out []VanadisChunk, idMap map[string]int) error {
 			if dep == "" {
 				return oops.In(errDomain).With("chunk_id", out[i].ID).Errorf("%w: chunk %q has empty dependency reference", ErrInvalidBuildInput, out[i].ID)
 			}
-			var targetID string
-			if idx, ok := idMap[dep]; ok {
-				targetID = out[idx].ID
-			} else if idx, err := strconv.Atoi(dep); err == nil && idx >= 0 && idx < len(out) {
-				targetID = out[idx].ID
-			} else {
+			targetID, ok := resolveDepTargetID(out, idMap, out[i].BuildID, dep)
+			if !ok {
 				return oops.In(errDomain).With("chunk_id", out[i].ID).Errorf("%w: chunk %q references unknown dependency %q", ErrInvalidBuildInput, out[i].ID, dep)
 			}
 			if targetID == out[i].ID {
@@ -97,6 +93,21 @@ func ResolveChunkDependencies(out []VanadisChunk, idMap map[string]int) error {
 		out[i].DependsOn = normalizedDeps
 	}
 	return nil
+}
+
+func resolveDepTargetID(out []VanadisChunk, idMap map[string]int, buildID, dep string) (string, bool) {
+	if idx, ok := idMap[dep]; ok {
+		return out[idx].ID, true
+	}
+	if buildID != "" {
+		if idx, ok := idMap[buildID+"-"+dep]; ok {
+			return out[idx].ID, true
+		}
+	}
+	if idx, err := strconv.Atoi(dep); err == nil && idx >= 0 && idx < len(out) {
+		return out[idx].ID, true
+	}
+	return "", false
 }
 
 // CheckKahnDAGCycles rejects dependency graphs that contain a cycle.

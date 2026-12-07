@@ -38,6 +38,11 @@ func withStatus(c VanadisChunk, status string) VanadisChunk {
 	return c
 }
 
+func withBuildID(c VanadisChunk, buildID string) VanadisChunk {
+	c.BuildID = buildID
+	return c
+}
+
 type dagTestCase struct {
 	name       string
 	wantSubstr string
@@ -101,6 +106,35 @@ func TestNormalizeAndValidateBuildDAG_Dependencies(t *testing.T) {
 			dagChunks(pr("c1", "aerial", none("c3"), "a.go"), pr("c2", "aerial", none(), "b.go"), pr("c3", "aerial", none(), "a.go")),
 		},
 		{"cycle_detected", "cycle detected", nil, dagChunks(pr("c1", "aerial", none("c2")), pr("c2", "aerial", none("c1")))},
+		{
+			"short_id_fallback_resolved_to_canonical", "",
+			[][]string{nil, {"build-1-c1"}},
+			dagChunks(
+				withBuildID(pr("build-1-c1", "aerial", none()), "build-1"),
+				withBuildID(pr("build-1-c2", "aerial", none("c1")), "build-1"),
+			),
+		},
+		{
+			"short_id_deduplicated_with_canonical", "",
+			[][]string{nil, {"build-1-c1"}},
+			dagChunks(
+				withBuildID(pr("build-1-c1", "aerial", none()), "build-1"),
+				withBuildID(pr("build-1-c2", "aerial", none("c1", "build-1-c1")), "build-1"),
+			),
+		},
+		{
+			"short_id_self_dependency_rejected", "cannot depend on itself", nil,
+			dagChunks(withBuildID(pr("build-1-c1", "aerial", none("c1")), "build-1")),
+		},
+		{
+			"exact_id_wins_over_short_id_fallback", "",
+			[][]string{nil, nil, {"c1"}},
+			dagChunks(
+				withBuildID(pr("build-1-c1", "aerial", none(), "a.go"), "build-1"),
+				withBuildID(pr("c1", "aerial", none(), "b.go"), "build-1"),
+				withBuildID(pr("build-1-c2", "aerial", none("c1"), "b.go"), "build-1"),
+			),
+		},
 	}
 	runDAGTestCases(t, tests)
 }
@@ -373,6 +407,13 @@ func TestValidateUpdateChunkDAG(t *testing.T) {
 			name: "index dependency normalized", existing: dagChunks(action("c1"), action("c3", "c1")), updatedIdx: 1, updated: action("c3", "0", "c1"),
 			wantDeps: []string{"c1"},
 		},
+		{
+			name:       "short id dependency resolved",
+			existing:   dagChunks(withBuildID(action("build-1-c1"), "build-1"), withBuildID(action("build-1-c2"), "build-1")),
+			updatedIdx: 1,
+			updated:    withBuildID(action("build-1-c2", "c1"), "build-1"),
+			wantDeps:   []string{"build-1-c1"},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -405,6 +446,12 @@ func TestValidateAppendChunksDAG(t *testing.T) {
 		{
 			name: "sequential chain normalized", existing: dagChunks(action("c1")), appended: dagChunks(action("c2", "0"), action("c3", "c2", "c2")),
 			wantDeps: [][]string{{"c1"}, {"c2"}},
+		},
+		{
+			name:     "short id dependency resolved",
+			existing: dagChunks(withBuildID(action("build-1-c1"), "build-1")),
+			appended: dagChunks(withBuildID(action("build-1-c2", "c1"), "build-1")),
+			wantDeps: [][]string{{"build-1-c1"}},
 		},
 	}
 	for _, tc := range tests {
