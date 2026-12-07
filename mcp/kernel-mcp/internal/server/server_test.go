@@ -142,7 +142,6 @@ func TestServer_ToolsList(t *testing.T) {
 		"browser_screenshot", "browser_scroll", "browser_snapshot",
 		"browser_type",
 	}
-	require.Len(t, got, 13)
 	require.Equal(t, want, got, "tools")
 }
 

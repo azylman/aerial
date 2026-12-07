@@ -937,12 +937,100 @@ func TestCDPClient_DisconnectFailsInFlightAndMarshalError(t *testing.T) {
 
 func TestCDPClient_SnapshotErrorAndDefaultMaxTabs(t *testing.T) {
 	t.Parallel()
-	_, cfg := startFakeCDPServer(t, fakeCDPFailOn("Target.getTargets"))
+	_, failCfg := startFakeCDPServer(t, fakeCDPFailOn("Target.getTargets"))
+	failClient := NewCDPClient(failCfg)
+	t.Cleanup(func() { _ = failClient.Close() })
+	require.Nil(t, failClient.SnapshotPageTargetIDs(t.Context()))
+
+	_, cfg := startFakeCDPServer(t, fakeCDPOptions{})
 	cfg.MaxTabs = 0
 	client := NewCDPClient(cfg)
 	t.Cleanup(func() { _ = client.Close() })
-	require.Equal(t, defaultMaxTabs, client.maxTabs())
-	require.Nil(t, client.SnapshotPageTargetIDs(t.Context()))
+	for range defaultMaxTabs {
+		_, err := client.OpenTab(t.Context(), "https://example.com")
+		require.NoError(t, err)
+	}
+	_, err := client.OpenTab(t.Context(), "https://example.com/overflow")
+	require.ErrorContains(t, err, "maximum open tabs (8) reached")
+}
+
+func TestCDPClient_DisconnectClosesOrphanedTabsOnReconnect(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	tab, err := client.OpenTab(t.Context(), "https://example.com/orphan")
+	require.NoError(t, err)
+
+	fake.wsMu.Lock()
+	ws := fake.activeWS
+	fake.wsMu.Unlock()
+	require.NotNil(t, ws)
+	require.NoError(t, ws.Close())
+
+	require.Eventually(t, func() bool {
+		client.stateMu.Lock()
+		n := len(client.orphanedTabIDs)
+		client.stateMu.Unlock()
+		return n == 1
+	}, 2*time.Second, 5*time.Millisecond)
+
+	require.NoError(t, client.EnsureConnection(t.Context()))
+	require.Contains(t, fake.getClosedTargets(), tab.TabID)
+}
+
+func TestCDPClient_CloseTabFailureRetainsTracking(t *testing.T) {
+	t.Parallel()
+	_, cfg := startFakeCDPServer(t, fakeCDPFailOn("Target.closeTarget"))
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+
+	require.ErrorContains(t, client.CloseTab(t.Context(), tab.TabID), "Target.closeTarget")
+	tabs, err := client.ListTabs(t.Context())
+	require.NoError(t, err)
+	require.Len(t, tabs, 1)
+	require.Equal(t, tab.TabID, tabs[0].TabID)
+}
+
+func TestCDPClient_ListTabsAdoptsLatePopup(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	opener, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+
+	fake.addTarget(cdpTargetInfo{TargetID: "late-popup-1", Type: targetTypePage, URL: "https://example.com/popup", Title: "Popup", OpenerID: opener.TabID})
+	fake.addTarget(cdpTargetInfo{TargetID: "unrelated-popup", Type: targetTypePage, URL: "https://example.com/other", Title: "Other", OpenerID: "unmanaged-tab"})
+
+	// A tab registered concurrently after the getTargets snapshot must not be evicted.
+	client.stateMu.Lock()
+	client.tabs["concurrent-tab"] = &managedTab{
+		targetID:  "concurrent-tab",
+		sessionID: "sess-concurrent",
+		createdAt: time.Now().Add(time.Minute),
+	}
+	client.stateMu.Unlock()
+
+	tabs, err := client.ListTabs(t.Context())
+	require.NoError(t, err)
+	require.Len(t, tabs, 3)
+	ids := []string{tabs[0].TabID, tabs[1].TabID, tabs[2].TabID}
+	require.ElementsMatch(t, []string{opener.TabID, "late-popup-1", "concurrent-tab"}, ids)
+
+	// When maxTabs is reached, FindAndAttachPopup closes the unmanaged popup.
+	cfg.MaxTabs = 3
+	before := client.SnapshotPageTargetIDs(t.Context())
+	fake.addTarget(cdpTargetInfo{TargetID: "overflow-popup", Type: targetTypePage, URL: "https://example.com/overflow", OpenerID: opener.TabID})
+	_, ok, err := client.FindAndAttachPopup(t.Context(), opener.TabID, before)
+	require.False(t, ok)
+	require.ErrorContains(t, err, "maximum open tabs")
+	require.Contains(t, fake.getClosedTargets(), "overflow-popup")
 }
 
 func TestCDPClient_IdleTimerCleanupOnEvictAndClose(t *testing.T) {

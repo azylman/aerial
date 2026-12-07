@@ -316,7 +316,6 @@ type Config struct {
 	CDPHost        string        `yaml:"cdp_host"`
 	CDPPort        string        `yaml:"cdp_port"`
 	SettleDelay    time.Duration `yaml:"settle_delay"`
-	IdleTimeout    time.Duration `yaml:"idle_timeout"`
 	MinNavInterval time.Duration `yaml:"min_nav_interval"`
 	MaxTabs        int           `yaml:"max_tabs"`
 	TabIdleTimeout time.Duration `yaml:"tab_idle_timeout"`
@@ -328,7 +327,6 @@ type ConfigYAML struct {
 	CDPHost        string `yaml:"cdp_host"`
 	CDPPort        string `yaml:"cdp_port"`
 	SettleDelay    string `yaml:"settle_delay"`
-	IdleTimeout    string `yaml:"idle_timeout"`
 	MinNavInterval string `yaml:"min_nav_interval"`
 	MaxTabs        int    `yaml:"max_tabs"`
 	TabIdleTimeout string `yaml:"tab_idle_timeout"`
@@ -360,7 +358,6 @@ func LoadConfig(path string, getenv func(string) string) (*Config, error) {
 		CDPHost:        "",
 		CDPPort:        "9222",
 		SettleDelay:    500 * time.Millisecond,
-		IdleTimeout:    15 * time.Second,
 		MinNavInterval: 1 * time.Second,
 		MaxTabs:        8,
 		TabIdleTimeout: 15 * time.Minute,
@@ -408,11 +405,6 @@ func applyYAMLFile(cfg *Config, configPath string) error {
 	if v := strings.TrimSpace(ycfg.SettleDelay); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			cfg.SettleDelay = d
-		}
-	}
-	if v := strings.TrimSpace(ycfg.IdleTimeout); v != "" {
-		if d, err := time.ParseDuration(v); err == nil {
-			cfg.IdleTimeout = d
 		}
 	}
 	if v := strings.TrimSpace(ycfg.MinNavInterval); v != "" {

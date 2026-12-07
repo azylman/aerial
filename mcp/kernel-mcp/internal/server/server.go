@@ -568,6 +568,7 @@ func (s *Server) toolBrowserPressKey(ctx context.Context, args PressKeyArgs) (st
 		"key":     args.Key,
 		"repeat":  repeat,
 	}
+	beforeIDs := s.client.SnapshotPageTargetIDs(ctx)
 	if args.X != nil && args.Y != nil {
 		if err := s.client.DispatchTrustedClick(ctx, tabID, *args.X, *args.Y); err != nil {
 			return fmt.Sprintf("Dispatch trusted click failed: %v", err), true
@@ -578,11 +579,7 @@ func (s *Server) toolBrowserPressKey(ctx context.Context, args PressKeyArgs) (st
 	if err := s.client.PressKey(ctx, tabID, args.Key, args.Modifiers, repeat); err != nil {
 		return fmt.Sprintf("Key press failed: %v", err), true
 	}
-	out, err := json.Marshal(resp)
-	if err != nil {
-		return fmt.Sprintf("Failed to encode press key result: %v", err), true
-	}
-	return string(out), false
+	return s.finishClick(ctx, tabID, beforeIDs, resp)
 }
 
 // toolBrowserScreenshot returns the capture as an image item plus a caption,

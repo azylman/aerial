@@ -267,7 +267,7 @@ func TestLoadConfig(t *testing.T) {
 	)
 	tmpDir := t.TempDir()
 	files := map[string]string{
-		"config.yaml": "port: \"4099\"\ncdp_host: \"custom.aerial\"\ncdp_port: \"9333\"\nsettle_delay: \"250ms\"\nidle_timeout: \"30s\"\nmin_nav_interval: \"2s\"\nmax_tabs: 12\ntab_idle_timeout: \"5m\"\n",
+		"config.yaml": "port: \"4099\"\ncdp_host: \"custom.aerial\"\ncdp_port: \"9333\"\nsettle_delay: \"250ms\"\nmin_nav_interval: \"2s\"\nmax_tabs: 12\ntab_idle_timeout: \"5m\"\n",
 		"empty.yaml":  "",
 		"bad.yaml":    "port: [invalid",
 	}
@@ -275,8 +275,8 @@ func TestLoadConfig(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(tmpDir, name), []byte(body), 0o600))
 	}
 	valid := filepath.Join(tmpDir, "config.yaml")
-	defaults := Config{"4018", "", "9222", 500 * ms, 15 * sec, 1 * sec, 8, 15 * time.Minute}
-	fromYAML := Config{"4099", "custom.aerial", "9333", 250 * ms, 30 * sec, 2 * sec, 12, 5 * time.Minute}
+	defaults := Config{"4018", "", "9222", 500 * ms, 1 * sec, 8, 15 * time.Minute}
+	fromYAML := Config{"4099", "custom.aerial", "9333", 250 * ms, 2 * sec, 12, 5 * time.Minute}
 
 	tests := []struct {
 		name           string
@@ -291,7 +291,7 @@ func TestLoadConfig(t *testing.T) {
 		{name: "valid YAML loaded successfully", path: valid, want: fromYAML},
 		{name: "invalid YAML returns error", path: filepath.Join(tmpDir, "bad.yaml"), wantErr: "failed to parse config YAML from"},
 		{name: "directory path returns read error", path: tmpDir, wantErr: "failed to read config file"},
-		{name: "env PORT override", path: valid, envKey: "PORT", envVal: "5055", want: Config{"5055", "custom.aerial", "9333", 250 * ms, 30 * sec, 2 * sec, 12, 5 * time.Minute}},
+		{name: "env PORT override", path: valid, envKey: "PORT", envVal: "5055", want: Config{"5055", "custom.aerial", "9333", 250 * ms, 2 * sec, 12, 5 * time.Minute}},
 	}
 
 	for _, tc := range tests {

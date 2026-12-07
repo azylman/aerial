@@ -56,6 +56,7 @@ type managedTab struct {
 	isolatedContextID int
 	lastNavHost       string
 	nextNavAt         time.Time
+	createdAt         time.Time
 	lastUsed          time.Time
 	idleTimer         *time.Timer
 }
@@ -88,11 +89,12 @@ type CDPClient struct {
 	fgMu    sync.Mutex
 	stateMu sync.Mutex
 
-	activeConn *websocket.Conn
-	tabs       map[string]*managedTab
-	pending    map[int64]pendingReq
-	closed     bool
-	msgID      atomic.Int64
+	activeConn     *websocket.Conn
+	tabs           map[string]*managedTab
+	orphanedTabIDs []string
+	pending        map[int64]pendingReq
+	closed         bool
+	msgID          atomic.Int64
 }
 
 // NewCDPClient creates a new browser-level CDP client.
@@ -310,6 +312,11 @@ func (c *CDPClient) handleDisconnect(conn *websocket.Conn, err error) {
 	c.stateMu.Lock()
 	if c.activeConn == conn {
 		c.activeConn = nil
+		if !c.closed {
+			for id := range c.tabs {
+				c.orphanedTabIDs = append(c.orphanedTabIDs, id)
+			}
+		}
 		c.clearAllTabsLocked()
 	}
 	for id, req := range c.pending {
@@ -356,9 +363,21 @@ func (c *CDPClient) EnsureConnection(ctx context.Context) error {
 	c.stateMu.Lock()
 	c.activeConn = newConn
 	c.closed = false
+	orphans := c.orphanedTabIDs
+	c.orphanedTabIDs = nil
 	c.stateMu.Unlock()
 
 	go c.readLoop(newConn)
+
+	if len(orphans) > 0 {
+		cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		for _, id := range orphans {
+			if _, closeErr := c.sendCDPDirect(cleanCtx, newConn, "Target.closeTarget", map[string]any{cdpParamTargetID: id}, ""); closeErr != nil {
+				_ = closeErr
+			}
+		}
+	}
 	return nil
 }
 
@@ -504,8 +523,10 @@ func (c *CDPClient) lookupTargetInfo(ctx context.Context, targetID, fallbackURL 
 }
 
 func (c *CDPClient) closeTargetBestEffort(ctx context.Context, targetID string) {
-	if _, err := c.SendCDP(ctx, "Target.closeTarget", map[string]any{cdpParamTargetID: targetID}); err != nil {
-		// Best-effort cleanup of newly created target.
+	cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	if _, err := c.SendCDP(cleanCtx, "Target.closeTarget", map[string]any{cdpParamTargetID: targetID}); err != nil {
+		// Best-effort cleanup of newly created or orphaned target.
 		_ = err
 	}
 }
@@ -561,11 +582,13 @@ func (c *CDPClient) OpenTab(ctx context.Context, destURL string) (*TabInfo, erro
 	}
 
 	host, _ := config.ParseURLHostPort(targetURL)
+	now := time.Now()
 	tab := &managedTab{
 		targetID:    created.TargetID,
 		sessionID:   attached.SessionID,
 		lastNavHost: host,
-		lastUsed:    time.Now(),
+		createdAt:   now,
+		lastUsed:    now,
 	}
 
 	c.stateMu.Lock()
@@ -590,23 +613,27 @@ func (c *CDPClient) OpenTab(ctx context.Context, destURL string) (*TabInfo, erro
 // CloseTab closes a managed tab, stops its idle timer, and removes it from tracking.
 func (c *CDPClient) CloseTab(ctx context.Context, tabID string) error {
 	c.stateMu.Lock()
-	tab, ok := c.tabs[tabID]
+	_, ok := c.tabs[tabID]
+	c.stateMu.Unlock()
 	if !ok {
-		c.stateMu.Unlock()
 		return tabNotFoundErr(tabID)
 	}
-	if tab.idleTimer != nil {
-		tab.idleTimer.Stop()
-		tab.idleTimer = nil
-	}
-	delete(c.tabs, tabID)
-	c.stateMu.Unlock()
 
 	if _, err := c.SendCDP(ctx, "Target.closeTarget", map[string]any{
 		cdpParamTargetID: tabID,
 	}); err != nil {
 		return oops.In(errDomain).With("tab_id", tabID).Wrapf(err, "Target.closeTarget")
 	}
+
+	c.stateMu.Lock()
+	if tab, exists := c.tabs[tabID]; exists {
+		if tab.idleTimer != nil {
+			tab.idleTimer.Stop()
+			tab.idleTimer = nil
+		}
+		delete(c.tabs, tabID)
+	}
+	c.stateMu.Unlock()
 	return nil
 }
 
@@ -634,6 +661,7 @@ func (c *CDPClient) FocusTab(ctx context.Context, tabID string) (*TabInfo, error
 
 // ListTabs returns all managed tabs reconciled against Chromium's live page targets.
 func (c *CDPClient) ListTabs(ctx context.Context) ([]TabInfo, error) {
+	snapshotTime := time.Now()
 	targets, err := c.getTargets(ctx)
 	if err != nil {
 		return nil, err
@@ -650,6 +678,10 @@ func (c *CDPClient) ListTabs(ctx context.Context) ([]TabInfo, error) {
 	for id, tab := range c.tabs {
 		t, ok := live[id]
 		if !ok {
+			if !tab.createdAt.Before(snapshotTime) {
+				tabs = append(tabs, TabInfo{TabID: id})
+				continue
+			}
 			if tab.idleTimer != nil {
 				tab.idleTimer.Stop()
 				tab.idleTimer = nil
@@ -663,7 +695,25 @@ func (c *CDPClient) ListTabs(ctx context.Context) ([]TabInfo, error) {
 			Title: t.Title,
 		})
 	}
+	var latePopups []cdpTargetInfo
+	for _, t := range live {
+		if t.OpenerID == "" {
+			continue
+		}
+		if _, openerManaged := c.tabs[t.OpenerID]; !openerManaged {
+			continue
+		}
+		if _, alreadyTracked := c.tabs[t.TargetID]; !alreadyTracked {
+			latePopups = append(latePopups, t)
+		}
+	}
 	c.stateMu.Unlock()
+
+	for i := range latePopups {
+		if info, attachErr := c.attachPopupTarget(ctx, &latePopups[i]); attachErr == nil {
+			tabs = append(tabs, info)
+		}
+	}
 
 	sort.Slice(tabs, func(i, j int) bool {
 		return tabs[i].TabID < tabs[j].TabID
@@ -714,15 +764,24 @@ func (c *CDPClient) FindAndAttachPopup(ctx context.Context, openerTabID string, 
 		return TabInfo{}, false, nil
 	}
 
+	info, err := c.attachPopupTarget(ctx, popup)
+	if err != nil {
+		return TabInfo{}, false, err
+	}
+	return info, true, nil
+}
+
+func (c *CDPClient) attachPopupTarget(ctx context.Context, popup *cdpTargetInfo) (TabInfo, error) {
 	c.stateMu.Lock()
 	if _, already := c.tabs[popup.TargetID]; already {
 		c.stateMu.Unlock()
-		return TabInfo{TabID: popup.TargetID, URL: popup.URL, Title: popup.Title}, true, nil
+		return TabInfo{TabID: popup.TargetID, URL: popup.URL, Title: popup.Title}, nil
 	}
 	if len(c.tabs) >= c.maxTabs() {
 		capLimit := c.maxTabs()
 		c.stateMu.Unlock()
-		return TabInfo{}, false, oops.In(errDomain).Errorf("maximum open tabs (%d) reached; cannot attach popup %s", capLimit, popup.TargetID)
+		c.closeTargetBestEffort(ctx, popup.TargetID)
+		return TabInfo{}, oops.In(errDomain).Errorf("maximum open tabs (%d) reached; cannot attach popup %s", capLimit, popup.TargetID)
 	}
 	c.stateMu.Unlock()
 
@@ -731,21 +790,25 @@ func (c *CDPClient) FindAndAttachPopup(ctx context.Context, openerTabID string, 
 		"flatten":        true,
 	})
 	if err != nil {
-		return TabInfo{}, false, oops.In(errDomain).Wrapf(err, "Target.attachToTarget popup")
+		c.closeTargetBestEffort(ctx, popup.TargetID)
+		return TabInfo{}, oops.In(errDomain).Wrapf(err, "Target.attachToTarget popup")
 	}
 	var attached struct {
 		SessionID string `json:"sessionId"`
 	}
 	if unmarshalErr := json.Unmarshal(attachRaw, &attached); unmarshalErr != nil || attached.SessionID == "" {
-		return TabInfo{}, false, oops.In(errDomain).Wrapf(unmarshalErr, "parse Target.attachToTarget popup response")
+		c.closeTargetBestEffort(ctx, popup.TargetID)
+		return TabInfo{}, oops.In(errDomain).Wrapf(unmarshalErr, "parse Target.attachToTarget popup response")
 	}
 
 	host, _ := config.ParseURLHostPort(popup.URL)
+	now := time.Now()
 	tab := &managedTab{
 		targetID:    popup.TargetID,
 		sessionID:   attached.SessionID,
 		lastNavHost: host,
-		lastUsed:    time.Now(),
+		createdAt:   now,
+		lastUsed:    now,
 	}
 
 	c.stateMu.Lock()
@@ -753,7 +816,7 @@ func (c *CDPClient) FindAndAttachPopup(ctx context.Context, openerTabID string, 
 	c.armTabIdleTimerLocked(ctx, tab)
 	c.stateMu.Unlock()
 
-	return TabInfo{TabID: popup.TargetID, URL: popup.URL, Title: popup.Title}, true, nil
+	return TabInfo{TabID: popup.TargetID, URL: popup.URL, Title: popup.Title}, nil
 }
 
 // withForeground acquires the foreground lock, activates tabID so Chromium reports
