@@ -313,6 +313,20 @@ export function SkillEvalSection() {
       <div className="skill-eval-loop-block">
         <div className="skill-eval-loop-header">
           <span className="skill-eval-suites-eyebrow">How RRSI Hardens Every Skill</span>
+          <p className="skill-eval-catalog-lead">
+            Aerial also ships a built-in{' '}
+            <a
+              href="https://github.com/azylman/aerial/tree/main/rrsi"
+              className="skill-eval-rrsi-link"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="skill-eval-harness-link"
+            >
+              RRSI harness ↗
+            </a>{' '}
+            so you can run this same sandboxed A/B loop to evolve your own custom skills against your own benchmark
+            suites.
+          </p>
         </div>
 
         <div className="skill-eval-stages-grid">

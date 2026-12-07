@@ -2489,7 +2489,9 @@ summary:focus-visible,
 
 .skill-eval-loop-header {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-width: 46rem;
 }
 
 .skill-eval-suites-eyebrow {
