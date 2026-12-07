@@ -8,10 +8,17 @@ export interface UseCaseStep {
   duration?: string;
 }
 
-export interface UseCaseTrigger {
-  name: string;
+export interface ProactiveOption {
+  id: string;
+  label: string;
+  selected?: boolean;
+}
+
+export interface ProactiveAlert {
   badge: string;
-  meta?: string;
+  meta: string;
+  options: readonly ProactiveOption[];
+  userChoice: string;
 }
 
 export interface UseCaseScenario {
@@ -22,7 +29,7 @@ export interface UseCaseScenario {
   cardTitle: string;
   duration: string;
   category: string;
-  trigger?: UseCaseTrigger;
+  proactive?: ProactiveAlert;
   prompt: string;
   steps: readonly UseCaseStep[];
   stackBadges: readonly string[];
@@ -192,46 +199,55 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
   },
   {
     id: 'proactive-cluster-triage',
-    pill: 'Catch Cluster Contention',
+    pill: 'Catch Disk I/O Stall',
     kind: 'platform',
-    channel: '#heartbeats · Control-Plane Contention',
-    cardTitle: 'Control-Plane Contention',
-    duration: '1m 24s',
+    channel: '#ops · Storage Node Disk I/O Stall',
+    cardTitle: 'Disk I/O Remediation',
+    duration: '2m 08s',
     category: 'Cross-Pillar · Platform + Factory',
-    trigger: {
-      name: 'Cluster Health Heartbeat',
+    proactive: {
       badge: 'PROACTIVE',
-      meta: 'Every 30m',
+      meta: 'Detected via Telemetry',
+      options: [
+        { id: 'throttle-stagger', label: 'Throttle Cache & Stagger Compaction (Rec)', selected: true },
+        { id: 'move-volume', label: 'Move Cache to Secondary Volume' },
+        { id: 'inspect-io', label: 'Pull Live Per-Pod I/O First' },
+      ],
+      userChoice: 'Throttle Cache & Stagger Compaction — ship the GitOps PR.',
     },
     prompt:
-      'Scheduled cluster health check: inspect node pressure, control-plane logs, and controller status since the last watermark — stay silent unless a net-new issue needs attention.',
+      'Caught a sustained NVMe write stall on the storage node — disk utilization hit 98% and p99 fsync latency spiked to 140 ms. Correlated VictoriaMetrics, node logs, and pod I/O: nightly Postgres compaction and log merges collided with build-cache writes on the same NVMe volume, delaying Restate journal commits. Pick how you want me to remediate:',
     steps: [
       {
-        text: 'Query node metrics and pod usage over MCP — flag control-plane at 92% CPU and 63% RAM.',
-        duration: '11s',
+        text: 'Cap build-cache write IOPS and stagger nightly Postgres maintenance windows in the cluster manifests.',
+        repo: 'aerial-config',
+        duration: '18s',
       },
       {
-        text: 'Identify top consumers: parallel worker pods colliding with 10 concurrent CI runners.',
-        duration: '16s',
+        text: 'Validate Kubernetes manifests locally and open a pull request with the I/O isolation patch.',
+        repo: 'aerial-config',
+        prLabel: 'PR #426 ↗',
+        duration: '26s',
       },
       {
-        text: 'Correlate Kubernetes API timeouts with leader-election restarts on Flux and vm-operator.',
+        text: 'Merge the pull request once CI checks and RoboRev review approval turn green.',
+        repo: 'aerial-config',
+        prLabel: 'PR #426 ↗',
+        duration: '44s',
+      },
+      {
+        text: 'Reconcile the updated manifests onto the storage node via Flux CD.',
         duration: '21s',
       },
       {
-        text: 'Filter out benign Postgres exporter log noise and confirm 0 firing VictoriaMetrics alerts.',
-        tag: 'filtered',
-        duration: '14s',
-      },
-      {
-        text: 'Post the blast-radius summary to #heartbeats with ready-to-approve GitOps PR fixes.',
-        repo: 'aerial-config',
-        duration: '22s',
+        text: 'Verify VictoriaMetrics post-deploy: NVMe utilization dropped to 28% and p99 fsync latency is under 6 ms.',
+        tag: 'verified',
+        duration: '19s',
       },
     ],
-    stackBadges: ['Durable Heartbeat', 'Victoria Stack + MCP', 'Kubernetes MCP', 'GitOps PR'],
+    stackBadges: ['Proactive Triage', 'Victoria Stack + MCP', 'Action Approval', 'Flux CD'],
     reply:
-      'Control-plane CPU contention (92%) from parallel workers colliding with 10 CI runners caused API timeouts and leader-election restarts across Flux and vm-operator (filtered benign Postgres exporter noise). Say the word and I can check live recovery, open a PR lowering CI runner concurrency and CPU limits, or cap worker CPU limits.',
+      'PR #426 is merged and reconciled via Flux CD. Storage node NVMe utilization dropped from 98% to 28%, p99 fsync latency is back under 6 ms, and Restate journal commits are healthy.',
   },
   {
     id: 'refine-skill-evals',
@@ -274,24 +290,6 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
       'Completed the 3-round RRSI eval sweep across all 4 engines. The updated system design skill advanced the Pareto frontier without regressing peer engines, and the pull request is ready for your review.',
   },
 ];
-
-function HeartbeatIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M22 12h-4l-3 7-6-14-3 7H2" />
-    </svg>
-  );
-}
 
 function CircleCheckIcon({
   className,
@@ -398,43 +396,80 @@ export function UseCaseGallery() {
         </div>
 
         <div className="usecase-thread-body">
-          {/* (b) User prompt or proactive trigger row */}
-          <div className="usecase-msg-row">
-            <div
-              className={`usecase-avatar ${
-                activeScenario.trigger ? 'usecase-avatar-trigger' : 'usecase-avatar-user'
-              }`}
-              aria-hidden="true"
-            >
-              {activeScenario.trigger ? <HeartbeatIcon /> : 'Y'}
-            </div>
-            <div className="usecase-msg-content">
-              <div className="usecase-msg-author">
-                {activeScenario.trigger ? (
-                  <>
-                    <span className="usecase-author-name">{activeScenario.trigger.name}</span>
-                    <span className="usecase-trigger-badge">{activeScenario.trigger.badge}</span>
-                    {activeScenario.trigger.meta ? (
-                      <span className="usecase-author-meta">{activeScenario.trigger.meta}</span>
-                    ) : null}
-                  </>
-                ) : (
-                  <>
+          {/* (b) Opening message: Aerial proactive alert with options OR user prompt */}
+          {activeScenario.proactive ? (
+            <>
+              <div className="usecase-msg-row">
+                <div className="usecase-avatar usecase-avatar-agent" aria-hidden="true">
+                  A
+                </div>
+                <div className="usecase-msg-content">
+                  <div className="usecase-msg-author">
+                    <span className="usecase-author-name">Aerial</span>
+                    <span className="usecase-agent-badge">AGENT</span>
+                    <span className="usecase-trigger-badge">{activeScenario.proactive.badge}</span>
+                    <span className="usecase-author-meta">{activeScenario.proactive.meta}</span>
+                  </div>
+                  <div
+                    className="usecase-prompt-bubble usecase-proactive-bubble"
+                    data-testid="usecase-prompt"
+                  >
+                    <p className="usecase-proactive-text">{activeScenario.prompt}</p>
+                    <div
+                      className="usecase-approval-options"
+                      data-testid="usecase-approval-options"
+                      aria-label="Remediation options"
+                    >
+                      {activeScenario.proactive.options.map((opt) => (
+                        <span
+                          key={opt.id}
+                          className={`usecase-approval-pill ${opt.selected ? 'selected' : ''}`}
+                          data-testid={`usecase-option-${opt.id}`}
+                        >
+                          {opt.selected ? (
+                            <span className="usecase-approval-check" aria-hidden="true">
+                              ✓
+                            </span>
+                          ) : null}
+                          <span>{opt.label}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="usecase-msg-row">
+                <div className="usecase-avatar usecase-avatar-user" aria-hidden="true">
+                  Y
+                </div>
+                <div className="usecase-msg-content">
+                  <div className="usecase-msg-author">
                     <span className="usecase-author-name">You</span>
-                    <span className="usecase-author-meta">Discord</span>
-                  </>
-                )}
+                    <span className="usecase-author-meta">Selected Option</span>
+                  </div>
+                  <div className="usecase-prompt-bubble" data-testid="usecase-user-choice">
+                    {activeScenario.proactive.userChoice}
+                  </div>
+                </div>
               </div>
-              <div
-                className={`usecase-prompt-bubble ${
-                  activeScenario.trigger ? 'usecase-trigger-bubble' : ''
-                }`.trim()}
-                data-testid="usecase-prompt"
-              >
-                {activeScenario.prompt}
+            </>
+          ) : (
+            <div className="usecase-msg-row">
+              <div className="usecase-avatar usecase-avatar-user" aria-hidden="true">
+                Y
+              </div>
+              <div className="usecase-msg-content">
+                <div className="usecase-msg-author">
+                  <span className="usecase-author-name">You</span>
+                  <span className="usecase-author-meta">Discord</span>
+                </div>
+                <div className="usecase-prompt-bubble" data-testid="usecase-prompt">
+                  {activeScenario.prompt}
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* (c) Aerial progress-checklist embed row */}
           <div className="usecase-msg-row">
