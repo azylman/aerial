@@ -34,7 +34,7 @@ func main() {
 	slog.SetDefault(slog.New(tracing.SlogHandler(slog.NewJSONHandler(os.Stdout, nil))))
 
 	cfg := LoadServerConfig(os.Getenv)
-	if err := runFn(ctx, cfg, appCfg, nil, nil); err != nil {
+	if err := runFn(ctx, cfg, appCfg, nil, nil, nil); err != nil {
 		exitFn("[egress-proxy] server error: %v", err)
 	}
 }
