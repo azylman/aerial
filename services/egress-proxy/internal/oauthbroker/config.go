@@ -82,9 +82,6 @@ func (p ProviderConfig) ShouldScanEgress() bool {
 
 // HasOAuth2Providers reports whether any configured provider uses OAuth2.
 func (c *Config) HasOAuth2Providers() bool {
-	if c == nil {
-		return false
-	}
 	for _, p := range c.Providers {
 		if p.AuthType == AuthTypeOAuth2 {
 			return true
@@ -224,9 +221,6 @@ func NewConfigHolder(cfg *Config) (*ConfigHolder, error) {
 
 // Current returns the active Config snapshot.
 func (h *ConfigHolder) Current() *Config {
-	if h == nil {
-		return nil
-	}
 	return h.current.Load()
 }
 

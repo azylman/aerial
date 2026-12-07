@@ -27,7 +27,10 @@ go_library(
 
 go_test(
     name = "oauthbroker_test",
-    srcs = ["broker_test.go"],
+    srcs = [
+        "broker_test.go",
+        "proxy_http_test.go",
+    ],
     data = ["//services/eri/pkg/db:schema.sql"],
     embed = [":oauthbroker"],
     deps = [

@@ -25,9 +25,6 @@ type Cipher struct {
 
 // NewCipherFromEnv constructs a Cipher from OAUTH_TOKEN_ENCRYPTION_KEY via getenv.
 func NewCipherFromEnv(getenv func(string) string) (*Cipher, error) {
-	if getenv == nil {
-		return nil, oops.In(errDomain).New("getenv function is nil")
-	}
 	return NewCipher(getenv(EncryptionKeyEnv))
 }
 
@@ -73,9 +70,6 @@ func decodeKey(raw string) ([]byte, error) {
 
 // Encrypt seals plaintext with a fresh random nonce and returns nonce || ciphertext.
 func (c *Cipher) Encrypt(plaintext string) ([]byte, error) {
-	if c == nil || c.aead == nil {
-		return nil, oops.In(errDomain).New("cipher is not initialized")
-	}
 	nonce := make([]byte, c.aead.NonceSize())
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "generate gcm nonce")
@@ -85,9 +79,6 @@ func (c *Cipher) Encrypt(plaintext string) ([]byte, error) {
 
 // Decrypt opens nonce || ciphertext and returns the plaintext string.
 func (c *Cipher) Decrypt(ciphertext []byte) (string, error) {
-	if c == nil || c.aead == nil {
-		return "", oops.In(errDomain).New("cipher is not initialized")
-	}
 	nonceSize := c.aead.NonceSize()
 	if len(ciphertext) < nonceSize {
 		return "", oops.In(errDomain).New("ciphertext shorter than gcm nonce")

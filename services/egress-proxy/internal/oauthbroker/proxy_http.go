@@ -2,6 +2,8 @@ package oauthbroker
 
 import (
 	"bytes"
+	"compress/gzip"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -20,6 +22,7 @@ const (
 	ProxyPrefix = "/internal/oauth-mcp/"
 
 	maxProxyBodyBytes = 4 << 20 // 4 MiB
+	maxScanJSONDepth  = 8
 	jsonErrorKey      = "error"
 )
 
@@ -45,7 +48,7 @@ func ProxyHandler(broker *Broker) http.Handler {
 			return
 		}
 
-		body, ok := readAndScanProxyBody(w, r, pc)
+		body, ok := readAndScanProxyBody(w, r, pc, subpath)
 		if !ok {
 			return
 		}
@@ -104,38 +107,138 @@ func parseProxyPath(p string) (provider, subpath string, ok bool) {
 	return provider, subpath, true
 }
 
-func readAndScanProxyBody(w http.ResponseWriter, r *http.Request, pc ProviderConfig) ([]byte, bool) {
-	if r.Body == nil {
-		return nil, true
-	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxProxyBodyBytes))
-	if err != nil {
-		if _, isMax := errors.AsType[*http.MaxBytesError](err); isMax {
-			writeJSONError(w, http.StatusRequestEntityTooLarge, "request body exceeds 4Mi limit")
+func readAndScanProxyBody(w http.ResponseWriter, r *http.Request, pc ProviderConfig, subpath string) ([]byte, bool) {
+	var body []byte
+	if r.Body != nil {
+		var err error
+		body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, maxProxyBodyBytes))
+		if err != nil {
+			if _, isMax := errors.AsType[*http.MaxBytesError](err); isMax {
+				writeJSONError(w, http.StatusRequestEntityTooLarge, "request body exceeds 4Mi limit")
+				return nil, false
+			}
+			writeJSONError(w, http.StatusBadRequest, "failed to read request body")
 			return nil, false
 		}
-		writeJSONError(w, http.StatusBadRequest, "failed to read request body")
+	}
+	if !pc.ShouldScanEgress() {
+		return body, true
+	}
+
+	decodedBody, ok := decodeScanBody(w, r.Header.Get("Content-Encoding"), body)
+	if !ok {
 		return nil, false
 	}
-	if pc.ShouldScanEgress() && len(body) > 0 {
-		violations := guard.ScanPayload(body, "", guard.PushScanPolicy{PublicRepo: true})
-		if len(violations) > 0 {
-			cats := make([]string, 0, len(violations))
-			seen := make(map[string]struct{}, len(violations))
-			for _, v := range violations {
-				if _, exists := seen[v.Category]; !exists {
-					seen[v.Category] = struct{}{}
-					cats = append(cats, v.Category)
-				}
-			}
-			httpkit.WriteJSON(w, http.StatusForbidden, map[string]any{
-				jsonErrorKey: "egress secret scan blocked request",
-				"categories": cats,
-			})
-			return nil, false
-		}
+
+	texts := collectEgressScanTexts(decodedBody, subpath, r.URL.RawQuery, r.URL.Query())
+	if cats := scanEgressTexts(texts); len(cats) > 0 {
+		httpkit.WriteJSON(w, http.StatusForbidden, map[string]any{
+			jsonErrorKey: "egress secret scan blocked request",
+			"categories": cats,
+		})
+		return nil, false
 	}
 	return body, true
+}
+
+func decodeScanBody(w http.ResponseWriter, contentEncoding string, body []byte) ([]byte, bool) {
+	enc := strings.ToLower(strings.TrimSpace(contentEncoding))
+	if enc == "" || enc == "identity" || len(body) == 0 {
+		return body, true
+	}
+	if enc != "gzip" {
+		writeJSONError(w, http.StatusUnsupportedMediaType, "unsupported content-encoding for egress scan")
+		return nil, false
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "failed to decode gzip request body")
+		return nil, false
+	}
+	decoded, err := io.ReadAll(io.LimitReader(zr, maxProxyBodyBytes+1))
+	if closeErr := zr.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "failed to decode gzip request body")
+		return nil, false
+	}
+	if len(decoded) > maxProxyBodyBytes {
+		writeJSONError(w, http.StatusRequestEntityTooLarge, "decoded request body exceeds 4Mi limit")
+		return nil, false
+	}
+	return decoded, true
+}
+
+func collectEgressScanTexts(decodedBody []byte, subpath, rawQuery string, parsedQuery url.Values) []string {
+	var texts []string
+	if subpath != "" {
+		texts = append(texts, subpath)
+		if unescaped, err := url.PathUnescape(subpath); err == nil && unescaped != subpath {
+			texts = append(texts, unescaped)
+		}
+	}
+	if rawQuery != "" {
+		texts = append(texts, rawQuery)
+		for k, vv := range parsedQuery {
+			texts = append(texts, k)
+			texts = append(texts, vv...)
+		}
+	}
+	trimmed := bytes.TrimSpace(decodedBody)
+	if len(trimmed) > 0 {
+		texts = append(texts, string(trimmed))
+		var decoded any
+		if json.Unmarshal(trimmed, &decoded) == nil {
+			texts = collectJSONScanStrings(decoded, texts, 0)
+		}
+	}
+	return texts
+}
+
+func collectJSONScanStrings(v any, out []string, depth int) []string {
+	switch val := v.(type) {
+	case string:
+		out = append(out, val)
+		if depth >= maxScanJSONDepth {
+			return out
+		}
+		inner := strings.TrimSpace(val)
+		if inner == "" || (inner[0] != '{' && inner[0] != '[' && inner[0] != '"') {
+			return out
+		}
+		var nested any
+		if json.Unmarshal([]byte(inner), &nested) == nil {
+			out = collectJSONScanStrings(nested, out, depth+1)
+		}
+	case map[string]any:
+		for k, child := range val {
+			out = append(out, k)
+			out = collectJSONScanStrings(child, out, depth)
+		}
+	case []any:
+		for _, child := range val {
+			out = collectJSONScanStrings(child, out, depth)
+		}
+	}
+	return out
+}
+
+func scanEgressTexts(texts []string) []string {
+	var cats []string
+	seen := make(map[string]struct{})
+	for _, text := range texts {
+		if text == "" {
+			continue
+		}
+		for _, v := range guard.ScanPayload([]byte(text), "", guard.PushScanPolicy{PublicRepo: true}) {
+			if _, exists := seen[v.Category]; !exists {
+				seen[v.Category] = struct{}{}
+				cats = append(cats, v.Category)
+			}
+		}
+	}
+	return cats
 }
 
 func buildUpstreamURL(baseURL, subpath, rawQuery string) (string, error) {

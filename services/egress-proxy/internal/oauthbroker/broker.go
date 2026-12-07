@@ -147,9 +147,6 @@ func cloneDefaultTransport() *http.Transport {
 
 func (b *Broker) lookupProvider(provider string) (*Config, ProviderConfig, error) {
 	cfg := b.cfg.Current()
-	if cfg == nil {
-		return nil, ProviderConfig{}, ErrUnknownProvider
-	}
 	pc, ok := cfg.Providers[provider]
 	if !ok {
 		return nil, ProviderConfig{}, ErrUnknownProvider
@@ -186,7 +183,15 @@ func (b *Broker) GetAccessToken(ctx context.Context, provider string) (string, e
 	if !needsRefresh(conn, pc.EffectiveRefreshLeeway(), b.now()) {
 		return conn.AccessToken, nil
 	}
-	return b.refreshLocked(ctx, cfg, provider, pc, "")
+	tok, refreshErr := b.refreshLocked(ctx, cfg, provider, pc, "")
+	if refreshErr != nil {
+		if !errors.Is(refreshErr, ErrNeedsReauth) && (conn.ExpiresAt == nil || conn.ExpiresAt.After(b.now())) {
+			slog.Warn("oauthbroker: proactive refresh failed transiently; serving unexpired token", "provider", provider, "error", refreshErr)
+			return conn.AccessToken, nil
+		}
+		return "", refreshErr
+	}
+	return tok, nil
 }
 
 // RefreshIfTokenMatches performs a compare-and-swap refresh inside a Postgres
@@ -313,9 +318,6 @@ func (b *Broker) ExchangeAuthCode(ctx context.Context, provider, code, codeVerif
 // Status returns non-secret connection status for all configured providers.
 func (b *Broker) Status(ctx context.Context) ([]ProviderStatus, error) {
 	cfg := b.cfg.Current()
-	if cfg == nil {
-		return []ProviderStatus{}, nil
-	}
 
 	var dbStatuses map[string]ConnectionStatus
 	if b.store != nil && cfg.HasOAuth2Providers() {

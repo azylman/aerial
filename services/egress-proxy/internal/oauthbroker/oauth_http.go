@@ -6,7 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
-	"html"
+	"html/template"
 	"io"
 	"log/slog"
 	"net/http"
@@ -24,9 +24,18 @@ const (
 	oauthStatusPath          = "/oauth/status"
 	oauthPathPrefix          = "/oauth/"
 	errUnknownOAuth2Provider = "unknown oauth2 provider"
-	startConfirmationT       = `<!doctype html><html><head><meta charset="utf-8"><title>Authorize %s</title></head><body><h1>Authorize %s</h1><form method="POST" action="/oauth/%s/start"><button type="submit">Continue to %s</button></form></body></html>`
-	callbackSuccessT         = `<!doctype html><html><head><meta charset="utf-8"><title>Connected</title></head><body><h1>%s connected</h1><p>Authorization complete. You may close this window.</p></body></html>`
-	callbackErrorT           = `<!doctype html><html><head><meta charset="utf-8"><title>Authorization Failed</title></head><body><h1>Authorization failed</h1><p>%s</p></body></html>`
+)
+
+var (
+	startConfirmationTmpl = template.Must(template.New("start").Parse(
+		`<!doctype html><html><head><meta charset="utf-8"><title>Authorize {{.Name}}</title></head><body><h1>Authorize {{.Name}}</h1><form method="POST" action="/oauth/{{.Path}}/start"><button type="submit">Continue to {{.Name}}</button></form></body></html>`,
+	))
+	callbackSuccessTmpl = template.Must(template.New("success").Parse(
+		`<!doctype html><html><head><meta charset="utf-8"><title>Connected</title></head><body><h1>{{.}} connected</h1><p>Authorization complete. You may close this window.</p></body></html>`,
+	))
+	callbackErrorTmpl = template.Must(template.New("error").Parse(
+		`<!doctype html><html><head><meta charset="utf-8"><title>Authorization Failed</title></head><body><h1>Authorization failed</h1><p>{{.}}</p></body></html>`,
+	))
 )
 
 // OAuthHandler serves the LAN-only OAuth2 browser routes:
@@ -98,21 +107,16 @@ func handleOAuthStartConfirm(w http.ResponseWriter, broker *Broker, provider str
 		writeJSONError(w, http.StatusNotFound, errUnknownOAuth2Provider)
 		return
 	}
-	escaped := html.EscapeString(provider)
-	pathEscaped := url.PathEscape(provider)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	page := strings.ReplaceAll(
-		strings.Replace(
-			strings.Replace(
-				strings.Replace(startConfirmationT, "%s", escaped, 1),
-				"%s", escaped, 1,
-			),
-			"%s", pathEscaped, 1,
-		),
-		"%s", escaped,
-	)
-	if _, writeErr := io.WriteString(w, page); writeErr != nil {
+	data := struct {
+		Name string
+		Path string
+	}{
+		Name: provider,
+		Path: url.PathEscape(provider),
+	}
+	if writeErr := startConfirmationTmpl.Execute(w, data); writeErr != nil {
 		slog.Debug("oauthbroker: write start confirmation failed", "error", writeErr)
 	}
 }
@@ -204,14 +208,14 @@ func handleOAuthCallback(w http.ResponseWriter, r *http.Request, broker *Broker,
 	}
 
 	if errCode := strings.TrimSpace(r.URL.Query().Get("error")); errCode != "" {
-		writeCallbackHTML(w, http.StatusBadRequest, callbackErrorT, html.EscapeString(sanitizeErrorText(errCode)))
+		writeCallbackHTML(w, http.StatusBadRequest, callbackErrorTmpl, sanitizeErrorText(errCode))
 		return
 	}
 
 	state := r.URL.Query().Get("state")
 	code := r.URL.Query().Get("code")
 	if state == "" || code == "" {
-		writeCallbackHTML(w, http.StatusBadRequest, callbackErrorT, "Missing state or authorization code.")
+		writeCallbackHTML(w, http.StatusBadRequest, callbackErrorTmpl, "Missing state or authorization code.")
 		return
 	}
 
@@ -235,25 +239,25 @@ func handleOAuthCallback(w http.ResponseWriter, r *http.Request, broker *Broker,
 	verifier, err := broker.store.ConsumePKCEState(r.Context(), provider, state)
 	if err != nil {
 		if errors.Is(err, ErrInvalidPKCEState) {
-			writeCallbackHTML(w, http.StatusBadRequest, callbackErrorT, "Authorization state expired or already used.")
+			writeCallbackHTML(w, http.StatusBadRequest, callbackErrorTmpl, "Authorization state expired or already used.")
 			return
 		}
-		writeCallbackHTML(w, http.StatusInternalServerError, callbackErrorT, "Failed to verify authorization state.")
+		writeCallbackHTML(w, http.StatusInternalServerError, callbackErrorTmpl, "Failed to verify authorization state.")
 		return
 	}
 
 	if _, err := broker.ExchangeAuthCode(r.Context(), provider, code, verifier); err != nil {
-		writeCallbackHTML(w, http.StatusBadGateway, callbackErrorT, "Token exchange failed.")
+		writeCallbackHTML(w, http.StatusBadGateway, callbackErrorTmpl, "Token exchange failed.")
 		return
 	}
 
-	writeCallbackHTML(w, http.StatusOK, callbackSuccessT, html.EscapeString(provider))
+	writeCallbackHTML(w, http.StatusOK, callbackSuccessTmpl, provider)
 }
 
-func writeCallbackHTML(w http.ResponseWriter, status int, tmpl, escapedArg string) {
+func writeCallbackHTML(w http.ResponseWriter, status int, tmpl *template.Template, arg string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if _, err := io.WriteString(w, strings.Replace(tmpl, "%s", escapedArg, 1)); err != nil {
+	if err := tmpl.Execute(w, arg); err != nil {
 		slog.Debug("oauthbroker: write callback html failed", "error", err)
 	}
 }

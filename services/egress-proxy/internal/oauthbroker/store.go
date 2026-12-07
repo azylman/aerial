@@ -266,12 +266,13 @@ func (s *Store) WithLockedConnection(
 	if err != nil {
 		return nil, oops.In(errDomain).With("provider", provider).Wrapf(err, "begin refresh tx")
 	}
-	// Wait for the row lock using the caller's context, then detach from caller
-	// cancellation so an in-flight single-use refresh token rotation cannot be
-	// lost if the caller disconnects mid-refresh.
-	opCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
-	defer cancel()
-	defer rollbackTx(opCtx, tx)
+	// Roll back with a fresh detached timeout context so early-return paths
+	// (including caller cancellation during lock wait) can still clean up.
+	defer func() {
+		rbCtx, rbCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer rbCancel()
+		rollbackTx(rbCtx, tx)
+	}()
 
 	var (
 		accessEnc  []byte
@@ -298,6 +299,11 @@ func (s *Store) WithLockedConnection(
 	if err = s.decryptTokens(&conn, accessEnc, refreshEnc); err != nil {
 		return nil, err
 	}
+
+	// Start the 25s detached budget only after acquiring the row lock so lock
+	// wait time does not eat into the token refresh and commit deadline.
+	opCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
+	defer cancel()
 
 	upd, err := fn(opCtx, &conn)
 	if err != nil {
