@@ -920,10 +920,6 @@ func TestBroker_TokenErrorClassification(t *testing.T) {
 	holder, err := NewConfigHolder(oauthCfg)
 	require.NoError(t, err)
 
-	// OAuth2 config requires non-nil store.
-	_, err = NewBroker(holder, nil)
-	assert.Error(t, err)
-
 	broker, err := NewBroker(holder, st, WithGetenv(envMap(map[string]string{})))
 	require.NoError(t, err)
 

@@ -201,6 +201,27 @@ func registerOAuthConfigTokens(oauthCfg *oauthbroker.Config, getenv func(string)
 	}
 }
 
+func initOAuthStore(ctx context.Context, cfg ServerConfig, getenv func(string) string) (*oauthbroker.Store, func(), error) {
+	noop := func() {}
+	if cfg.PostgresURL == "" {
+		return nil, noop, oops.In(errDomain).New("POSTGRES_URL is required when oauth2 providers are configured")
+	}
+	cipher, cipherErr := oauthbroker.NewCipherFromEnv(getenv)
+	if cipherErr != nil {
+		return nil, noop, oops.In(errDomain).Wrapf(cipherErr, "init oauth token cipher")
+	}
+	pool, poolErr := pgxpool.New(ctx, cfg.PostgresURL)
+	if poolErr != nil {
+		return nil, noop, oops.In(errDomain).Wrapf(poolErr, "connect postgres for oauth broker")
+	}
+	store, storeErr := oauthbroker.NewStore(pool, cipher)
+	if storeErr != nil {
+		pool.Close()
+		return nil, noop, oops.In(errDomain).Wrapf(storeErr, "init oauth store")
+	}
+	return store, pool.Close, nil
+}
+
 func initOAuthBroker(ctx context.Context, cfg ServerConfig, getenv func(string) string) (*oauthbroker.Broker, *oauthbroker.ConfigHolder, bool, func(), error) {
 	noop := func() {}
 	if cfg.OAuthConfigPath == "" {
@@ -222,28 +243,12 @@ func initOAuthBroker(ctx context.Context, cfg ServerConfig, getenv func(string) 
 	}
 
 	var (
-		store   *oauthbroker.Store
-		cleanup = noop
+		store        *oauthbroker.Store
+		cleanup      = noop
+		storeInitErr error
 	)
 	if oauthCfg.HasOAuth2Providers() {
-		if cfg.PostgresURL == "" {
-			return nil, nil, false, noop, oops.In(errDomain).New("POSTGRES_URL is required when oauth2 providers are configured")
-		}
-		cipher, cipherErr := oauthbroker.NewCipherFromEnv(getenv)
-		if cipherErr != nil {
-			return nil, nil, false, noop, oops.In(errDomain).Wrapf(cipherErr, "init oauth token cipher")
-		}
-		pool, poolErr := pgxpool.New(ctx, cfg.PostgresURL)
-		if poolErr != nil {
-			return nil, nil, false, noop, oops.In(errDomain).Wrapf(poolErr, "connect postgres for oauth broker")
-		}
-		var storeErr error
-		store, storeErr = oauthbroker.NewStore(pool, cipher)
-		if storeErr != nil {
-			pool.Close()
-			return nil, nil, false, noop, oops.In(errDomain).Wrapf(storeErr, "init oauth store")
-		}
-		cleanup = pool.Close
+		store, cleanup, storeInitErr = initOAuthStore(ctx, cfg, getenv)
 	}
 
 	broker, err := oauthbroker.NewBroker(holder, store, oauthbroker.WithGetenv(getenv))
@@ -252,7 +257,7 @@ func initOAuthBroker(ctx context.Context, cfg ServerConfig, getenv func(string) 
 		return nil, nil, false, noop, oops.In(errDomain).Wrapf(err, "init oauth broker")
 	}
 	registerOAuthConfigTokens(oauthCfg, getenv)
-	return broker, holder, store != nil, cleanup, nil
+	return broker, holder, store != nil, cleanup, storeInitErr
 }
 
 func closeListeners(lns ...net.Listener) {
@@ -312,8 +317,7 @@ func reloadOAuthConfig(source string, oauthHolder *oauthbroker.ConfigHolder, has
 		return
 	}
 	if reloaded.HasOAuth2Providers() && !hasStore {
-		log.Printf("[egress-proxy] reload oauth config (%s) rejected: oauth2 providers require pod restart to initialize Postgres store", source)
-		return
+		log.Printf("[egress-proxy] reload oauth config (%s): oauth2 providers remain unavailable until pod restart with Postgres store initialized", source)
 	}
 	applyDefaultAlertURL(reloaded, cfg.EriURL)
 	if storeErr := oauthHolder.Store(reloaded); storeErr != nil {
@@ -339,7 +343,11 @@ func Run(ctx context.Context, cfg ServerConfig, appCfg *config.Config, proxyLn, 
 
 	broker, oauthHolder, hasStore, cleanupBroker, oauthInitErr := initOAuthBroker(runCtx, cfg, os.Getenv)
 	if oauthInitErr != nil {
-		log.Printf("[egress-proxy] oauth broker disabled after init error (proxy and admin routes remain active): %v", oauthInitErr)
+		if broker != nil {
+			log.Printf("[egress-proxy] oauth2 store unavailable (static providers remain active; oauth2 providers will return 503): %v", oauthInitErr)
+		} else {
+			log.Printf("[egress-proxy] oauth broker disabled after init error (proxy and admin routes remain active): %v", oauthInitErr)
+		}
 	}
 	defer cleanupBroker()
 

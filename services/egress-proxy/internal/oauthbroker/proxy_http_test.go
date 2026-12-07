@@ -174,3 +174,71 @@ func TestProxyHandler_EgressScanHardening(t *testing.T) {
 	h.ServeHTTP(recDeep, reqDeep)
 	assert.Equal(t, http.StatusOK, recDeep.Code)
 }
+
+func TestBroker_DegradedNilStore(t *testing.T) {
+	t.Parallel()
+
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer static-live-token", r.Header.Get("Authorization"))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	holder, err := NewConfigHolder(&Config{
+		CallbackBaseURL: "https://oauth.lan.example",
+		Providers: map[string]ProviderConfig{
+			"x": {
+				UpstreamURL:     "https://mcp.x.example/mcp",
+				AuthType:        AuthTypeOAuth2,
+				AuthURL:         "https://x.example/authorize",
+				TokenURL:        "https://x.example/token",
+				ClientIDEnv:     "X_ID",
+				ClientSecretEnv: "X_SECRET",
+			},
+			"static_p": {
+				UpstreamURL:    upstream.URL,
+				AuthType:       AuthTypeStatic,
+				StaticTokenEnv: "STATIC_TOK",
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	degraded, err := NewBroker(holder, nil,
+		WithGetenv(envMap(map[string]string{"STATIC_TOK": "static-live-token"})),
+		WithProxyClient(upstream.Client()),
+	)
+	require.NoError(t, err)
+
+	gotStatic, err := degraded.GetAccessToken(t.Context(), "static_p")
+	require.NoError(t, err)
+	assert.Equal(t, "static-live-token", gotStatic)
+	_, err = degraded.GetAccessToken(t.Context(), "x")
+	assert.ErrorIs(t, err, ErrStoreUnavailable)
+	_, err = degraded.RefreshIfTokenMatches(t.Context(), "x", "old")
+	assert.ErrorIs(t, err, ErrStoreUnavailable)
+	_, err = degraded.ExchangeAuthCode(t.Context(), "x", "code", "verifier")
+	assert.ErrorIs(t, err, ErrStoreUnavailable)
+
+	statuses, err := degraded.Status(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []ProviderStatus{
+		{Provider: "static_p", AuthType: AuthTypeStatic, Connected: true, Status: "configured"},
+		{Provider: "x", AuthType: AuthTypeOAuth2, Connected: false, Status: "store_unavailable"},
+	}, statuses)
+
+	proxyH := ProxyHandler(degraded)
+	staticRec := httptest.NewRecorder()
+	proxyH.ServeHTTP(staticRec, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/static_p/", strings.NewReader(`{}`)))
+	assert.Equal(t, http.StatusOK, staticRec.Code)
+	assert.JSONEq(t, `{"ok":true}`, staticRec.Body.String())
+
+	oauthProxyRec := httptest.NewRecorder()
+	proxyH.ServeHTTP(oauthProxyRec, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/x/", strings.NewReader(`{}`)))
+	assert.Equal(t, http.StatusServiceUnavailable, oauthProxyRec.Code)
+
+	oauthStartRec := httptest.NewRecorder()
+	OAuthHandler(degraded).ServeHTTP(oauthStartRec, httptest.NewRequest(http.MethodGet, "/oauth/x/start", http.NoBody))
+	assert.Equal(t, http.StatusServiceUnavailable, oauthStartRec.Code)
+}

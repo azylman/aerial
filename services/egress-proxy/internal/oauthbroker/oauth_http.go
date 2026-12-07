@@ -107,6 +107,10 @@ func handleOAuthStartConfirm(w http.ResponseWriter, broker *Broker, provider str
 		writeJSONError(w, http.StatusNotFound, errUnknownOAuth2Provider)
 		return
 	}
+	if broker.store == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "oauth store unavailable")
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	data := struct {

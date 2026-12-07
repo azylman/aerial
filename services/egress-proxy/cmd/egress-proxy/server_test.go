@@ -376,51 +376,6 @@ func TestInitOAuthBroker(t *testing.T) {
 		assert.Equal(t, "[REDACTED]", sanitizer.SanitizeString("cf_secret_static_token_12345"))
 	})
 
-	t.Run("oauth2 config requires postgres url", func(t *testing.T) {
-		cfgPath := filepath.Join(t.TempDir(), "oauth.yaml")
-		yamlBody := "callback_base_url: https://oauth.aerial.local\nproviders:\n  x:\n    upstream_url: https://mcp.x.example/mcp\n    auth_type: oauth2\n    auth_url: https://x.example/authorize\n    token_url: https://x.example/token\n    client_id_env: X_CLIENT_ID\n    client_secret_env: X_CLIENT_SECRET\n"
-		require.NoError(t, os.WriteFile(cfgPath, []byte(yamlBody), 0o600))
-
-		_, _, _, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{OAuthConfigPath: cfgPath}, func(string) string { return "" })
-		defer cleanup()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "POSTGRES_URL")
-	})
-
-	t.Run("oauth2 config requires encryption key", func(t *testing.T) {
-		cfgPath := filepath.Join(t.TempDir(), "oauth.yaml")
-		yamlBody := "callback_base_url: https://oauth.aerial.local\nproviders:\n  x:\n    upstream_url: https://mcp.x.example/mcp\n    auth_type: oauth2\n    auth_url: https://x.example/authorize\n    token_url: https://x.example/token\n    client_id_env: X_CLIENT_ID\n    client_secret_env: X_CLIENT_SECRET\n"
-		require.NoError(t, os.WriteFile(cfgPath, []byte(yamlBody), 0o600))
-
-		_, _, _, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{
-			OAuthConfigPath: cfgPath,
-			PostgresURL:     "postgres://egress_proxy@localhost:5432/aerial",
-		}, func(string) string { return "" })
-		defer cleanup()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "init oauth token cipher")
-	})
-
-	t.Run("oauth2 config rejects invalid postgres url", func(t *testing.T) {
-		cfgPath := filepath.Join(t.TempDir(), "oauth.yaml")
-		yamlBody := "callback_base_url: https://oauth.aerial.local\nproviders:\n  x:\n    upstream_url: https://mcp.x.example/mcp\n    auth_type: oauth2\n    auth_url: https://x.example/authorize\n    token_url: https://x.example/token\n    client_id_env: X_CLIENT_ID\n    client_secret_env: X_CLIENT_SECRET\n"
-		require.NoError(t, os.WriteFile(cfgPath, []byte(yamlBody), 0o600))
-
-		getenv := func(k string) string {
-			if k == oauthbroker.EncryptionKeyEnv {
-				return strings.Repeat("a", 64)
-			}
-			return ""
-		}
-		_, _, _, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{
-			OAuthConfigPath: cfgPath,
-			PostgresURL:     "://bad-url",
-		}, getenv)
-		defer cleanup()
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "connect postgres")
-	})
-
 	t.Run("oauth2 config initializes store and registers client secret", func(t *testing.T) {
 		sanitizer.ResetSensitiveTokensForTest()
 		t.Cleanup(sanitizer.ResetSensitiveTokensForTest)
@@ -454,6 +409,95 @@ func TestInitOAuthBroker(t *testing.T) {
 	})
 }
 
+func TestInitOAuthBroker_DegradedFallback(t *testing.T) {
+	t.Run("oauth2 config without postgres url degrades oauth2 and keeps static active", func(t *testing.T) {
+		cfgPath := filepath.Join(t.TempDir(), "oauth.yaml")
+		yamlBody := "callback_base_url: https://oauth.aerial.local\nproviders:\n  x:\n    upstream_url: https://mcp.x.example/mcp\n    auth_type: oauth2\n    auth_url: https://x.example/authorize\n    token_url: https://x.example/token\n    client_id_env: X_CLIENT_ID\n    client_secret_env: X_CLIENT_SECRET\n  cloudflare:\n    upstream_url: https://mcp.cloudflare.example/mcp\n    auth_type: static\n    static_token_env: CF_STATIC_TOKEN\n"
+		require.NoError(t, os.WriteFile(cfgPath, []byte(yamlBody), 0o600))
+
+		getenv := func(k string) string {
+			if k == "CF_STATIC_TOKEN" {
+				return "cf-static-token"
+			}
+			return ""
+		}
+		broker, holder, hasStore, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{OAuthConfigPath: cfgPath}, getenv)
+		defer cleanup()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "POSTGRES_URL")
+		require.NotNil(t, broker)
+		require.NotNil(t, holder)
+		assert.False(t, hasStore)
+		tok, tokErr := broker.GetAccessToken(t.Context(), "cloudflare")
+		require.NoError(t, tokErr)
+		assert.Equal(t, "cf-static-token", tok)
+		_, oauthErr := broker.GetAccessToken(t.Context(), "x")
+		assert.ErrorIs(t, oauthErr, oauthbroker.ErrStoreUnavailable)
+	})
+
+	t.Run("mixed config without encryption key keeps static providers active and degrades oauth2 to 503", func(t *testing.T) {
+		cfgPath := filepath.Join(t.TempDir(), "oauth.yaml")
+		yamlBody := "callback_base_url: https://oauth.aerial.local\nproviders:\n  x:\n    upstream_url: https://mcp.x.example/mcp\n    auth_type: oauth2\n    auth_url: https://x.example/authorize\n    token_url: https://x.example/token\n    client_id_env: X_CLIENT_ID\n    client_secret_env: X_CLIENT_SECRET\n  cloudflare:\n    upstream_url: https://mcp.cloudflare.example/mcp\n    auth_type: static\n    static_token_env: CF_STATIC_TOKEN\n"
+		require.NoError(t, os.WriteFile(cfgPath, []byte(yamlBody), 0o600))
+
+		getenv := func(k string) string {
+			if k == "CF_STATIC_TOKEN" {
+				return "cf-live-static"
+			}
+			return ""
+		}
+		broker, holder, hasStore, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{
+			OAuthConfigPath: cfgPath,
+			PostgresURL:     "postgres://egress_proxy@localhost:5432/aerial",
+		}, getenv)
+		defer cleanup()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "init oauth token cipher")
+		require.NotNil(t, broker)
+		require.NotNil(t, holder)
+		assert.False(t, hasStore)
+
+		tok, tokErr := broker.GetAccessToken(t.Context(), "cloudflare")
+		require.NoError(t, tokErr)
+		assert.Equal(t, "cf-live-static", tok)
+
+		proxyMux := NewProxyMux(config.NewFromData(&config.ConfigData{}), getenv, broker)
+		oauthRec := httptest.NewRecorder()
+		proxyMux.ServeHTTP(oauthRec, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/x/", strings.NewReader(`{}`)))
+		assert.Equal(t, http.StatusServiceUnavailable, oauthRec.Code)
+
+		oauthMux := NewOAuthMux(broker, err)
+		statusRec := httptest.NewRecorder()
+		oauthMux.ServeHTTP(statusRec, httptest.NewRequest(http.MethodGet, "/oauth/status", http.NoBody))
+		assert.Equal(t, http.StatusOK, statusRec.Code)
+		assert.Contains(t, statusRec.Body.String(), `"status":"configured"`)
+		assert.Contains(t, statusRec.Body.String(), `"status":"store_unavailable"`)
+	})
+
+	t.Run("oauth2 config with invalid postgres url degrades oauth2 cleanly", func(t *testing.T) {
+		cfgPath := filepath.Join(t.TempDir(), "oauth.yaml")
+		yamlBody := "callback_base_url: https://oauth.aerial.local\nproviders:\n  x:\n    upstream_url: https://mcp.x.example/mcp\n    auth_type: oauth2\n    auth_url: https://x.example/authorize\n    token_url: https://x.example/token\n    client_id_env: X_CLIENT_ID\n    client_secret_env: X_CLIENT_SECRET\n"
+		require.NoError(t, os.WriteFile(cfgPath, []byte(yamlBody), 0o600))
+
+		getenv := func(k string) string {
+			if k == oauthbroker.EncryptionKeyEnv {
+				return strings.Repeat("a", 64)
+			}
+			return ""
+		}
+		broker, holder, hasStore, cleanup, err := initOAuthBroker(t.Context(), ServerConfig{
+			OAuthConfigPath: cfgPath,
+			PostgresURL:     "://bad-url",
+		}, getenv)
+		defer cleanup()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "connect postgres")
+		require.NotNil(t, broker)
+		require.NotNil(t, holder)
+		assert.False(t, hasStore)
+	})
+}
+
 func TestMakeReloadFunc(t *testing.T) {
 	sanitizer.ResetSensitiveTokensForTest()
 	t.Cleanup(sanitizer.ResetSensitiveTokensForTest)
@@ -484,11 +528,11 @@ func TestMakeReloadFunc(t *testing.T) {
 	reloadFn("test-invalid")
 	assert.Contains(t, holder.Current().Providers, "cloudflare")
 
-	// Adding an oauth2 provider when store was not initialized at boot is rejected, preserving LKG config.
-	require.NoError(t, os.WriteFile(cfgPath, []byte("callback_base_url: https://oauth.aerial.local\nproviders:\n  x:\n    upstream_url: https://mcp.x.example/mcp\n    auth_type: oauth2\n    auth_url: https://x.example/authorize\n    token_url: https://x.example/token\n    client_id_env: X_CLIENT_ID\n    client_secret_env: X_CLIENT_SECRET\n"), 0o600))
+	// Reloading a mixed config when store was not initialized at boot keeps static updates live while OAuth2 stays degraded.
+	require.NoError(t, os.WriteFile(cfgPath, []byte("callback_base_url: https://oauth.aerial.local\nproviders:\n  cloudflare:\n    upstream_url: https://mcp.cloudflare.example/sse\n    auth_type: static\n    static_token_env: CF_RELOAD_TOKEN\n  x:\n    upstream_url: https://mcp.x.example/mcp\n    auth_type: oauth2\n    auth_url: https://x.example/authorize\n    token_url: https://x.example/token\n    client_id_env: X_CLIENT_ID\n    client_secret_env: X_CLIENT_SECRET\n"), 0o600))
 	reloadFn("test-oauth2-without-store")
 	assert.Contains(t, holder.Current().Providers, "cloudflare")
-	assert.NotContains(t, holder.Current().Providers, "x")
+	assert.Contains(t, holder.Current().Providers, "x")
 
 	reloadOAuthConfig("test-empty-path", nil, false, ServerConfig{}, nil)
 	reloadOAuthConfig("test-file-appeared-after-boot", nil, false, ServerConfig{OAuthConfigPath: cfgPath}, nil)
