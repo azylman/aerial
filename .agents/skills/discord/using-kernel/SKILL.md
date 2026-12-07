@@ -1,0 +1,82 @@
+---
+name: using-kernel
+description: >-
+  Use whenever browsing or automating websites with kernel / kernel-mcp browser
+  tools (including Amazon shopping, form fills, 1Password logins, CDP session
+  hygiene, and human verification handoff), and whenever asked to read,
+  summarize, discuss, or resolve bot-protected URLs such as Reddit (/s/ share
+  links, comments, or subreddit posts) instead of curl or search_web.
+---
+
+# Using Kernel
+
+Guidelines and procedures for driving headless or containerized Chromium sessions via Chrome DevTools Protocol (CDP) on web properties with active anti-bot fingerprinting and human verification systems.
+
+## Core Principles
+
+- **Native Browser Signals**: Rely on native Chromium feature toggles rather than runtime prototype patching whenever possible. Kernel-browser (onkernel/chromium-headful) owns browser identity, User-Agent, client hints, and runtime stealth flags natively without CDP overrides or runtime prototype patching.
+- **Trusted Event Dispatch**: Drive UI actions through CDP input dispatchers to guarantee `event.isTrusted === true`.
+- **Strict Serialization**: Enforce serialized tab execution without overlapping navigations or concurrent script evaluations.
+- **Autonomous-First Execution**: Complete logins, form fills, and multi-step flows autonomously using the 1Password CLI (`op`) without enforced human-in-the-loop (HITL) gates; reserve live user handoff strictly for when automation is genuinely stuck (e.g., CAPTCHAs, interactive 2FA challenges, or unrecoverable UI blockers).
+
+## Automation Procedure
+
+### 1. Browser Instance & CDP Initialization
+1. Launch Chromium without `--enable-automation` so that `navigator.webdriver` defaults naturally to `false`.
+2. Configure software WebGL rendering flags when running headless or containerized without dedicated GPUs:
+   ```bash
+   --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist --disable-blink-features=AutomationControlled
+   ```
+3. Attach directly to the active page target via `Target.attachToTarget` without calling `Emulation.setUserAgentOverride`, `Page.addScriptToEvaluateOnNewDocument`, or `Page.enable`.
+4. Avoid invoking `Runtime.enable` on bot-protected domains to avoid triggering anti-bot console and stack trace introspection traps.
+
+### 2. Navigation, Tabs & Page Readiness
+1. Use top-level page navigation APIs (`browser_navigate`) rather than invoking in-page `fetch` or `XMLHttpRequest` loops.
+2. Prefer `browser_back` for in-page history navigation (or in-page `browser_click`) over repeated cold `browser_navigate` calls.
+3. Use `browser_list_tabs` and `browser_switch_tab` (with `target_id`) when links or checkout flows open popups or new tabs.
+4. Serialize all navigation and tool actions on the active CDP tab to avoid race conditions and abort signals.
+5. Await `document.readyState === 'complete'` and verify the presence of explicit target selectors via `browser_get_content` or `browser_snapshot` before proceeding, pacing interactions naturally.
+6. **Homepage vs. Explicit Links**: For general browsing, searching, shopping, or account/order tasks on bot-protected sites (e.g. Amazon), always start from the main landing page (e.g. `https://www.amazon.com`) and navigate via on-page search and clicks rather than constructing cold deep-links to product, search, or cart URLs. When following an explicit user-provided link (e.g. a Reddit URL, `/s/` share shortlink, or direct link), call `browser_navigate` directly with that exact URL (letting redirects resolve, such as `/s/...` -> `/comments/...`), extract text with `browser_get_content` (respecting the 15,000-char truncation / `maxLength` / `selector` rule below), and confirm the resolved URL and title match the target before replying.
+7. **Extracting Full Page Content (`browser_get_content`)**:
+   - `browser_get_content` defaults to 15,000 characters and appends `...[truncated]` when the page exceeds `maxLength`.
+   - After calling `browser_scroll` to load additional content or whenever `...[truncated]` appears, call `browser_get_content` again with a larger `maxLength` or a narrower `selector` targeting the relevant container so newly loaded content is not cut off.
+   - If the extracted text is still truncated or incomplete, explicitly state in your reply that the summary is partial.
+
+### 3. User Interaction, Scrolling & Form Submission
+1. Use `browser_snapshot` only for read-only interactive element, attribute, and viewport coordinate discovery (such as controls that expand more content) or verification-gate detection without mutating the DOM—not as a substitute for reading full page text.
+2. Dispatch mouse interactions via CDP `Input.dispatchMouseEvent` sequence (`mouseMoved`, `mousePressed`, `mouseReleased`) or `kernel-mcp` (`browser_click`), passing either a CSS `selector` (with optional `text` substring and `index`) or direct viewport `x`/`y` coordinates.
+3. Scroll pages via `browser_scroll` for native CDP wheel scrolling rather than injecting JS scroll scripts.
+4. Type text into input fields using CDP `Input.insertText` or `kernel-mcp` (`browser_type`) rather than assigning DOM node `value` directly.
+5. Handle intermediate UI overlays (e.g., warranty add-ons or side-sheets) by inspecting them via `browser_snapshot` and dismissing them explicitly before continuing.
+
+### 4. Autonomous Credential Fill via 1Password CLI (`op`)
+1. When a site requires authentication, handle login autonomously via `/usr/local/bin/op` rather than prompting the user for credentials or handoff.
+2. Resolve the Infisical project slug first via `infisical-mcp` (`list-projects`), then fetch `1PASSWORD_SERVICE_ACCOUNT_TOKEN` via `get-secret` (`projectSlug: "<resolved-slug>"`, `environmentSlug: "default"`, `secretPath: "/"`, `secretName: "1PASSWORD_SERVICE_ACCOUNT_TOKEN"`) and export it as `OP_SERVICE_ACCOUNT_TOKEN` when invoking `op` (do not read `/secrets/1PASSWORD_SERVICE_ACCOUNT_TOKEN` directly, as `/secrets` is `0440` root-only, and never invoke `op` without `OP_SERVICE_ACCOUNT_TOKEN` or it will block on an interactive `[Y/n]` prompt).
+3. Discover and retrieve credentials from the `Aerial` vault into a `0600` temp file so plaintext passwords never print to stdout or transcripts:
+   ```bash
+   umask 077
+   OP_SERVICE_ACCOUNT_TOKEN="<token>" op item list --vault Aerial --format json
+   OP_SERVICE_ACCOUNT_TOKEN="<token>" op item get "<item>" --vault Aerial --fields label=username,label=password --reveal --format json > /tmp/op-cred.json
+   ```
+4. Inject credentials into the page via CDP `Input.insertText` or `browser_type`, then immediately remove `/tmp/op-cred.json` (`rm -f /tmp/op-cred.json`).
+
+### 5. Last-Resort Live Browser Handoff
+1. Require human intervention as little as possible—never pause for routine logins, navigation, or enforced HITL confirmation steps that can be completed autonomously.
+2. Escalate to live handoff **only when genuinely stuck**:
+   - Interactive CAPTCHA, Cloudflare Turnstile, or anti-bot human verification screen.
+   - Out-of-band MFA/2FA challenge that cannot be satisfied automatically.
+   - Unrecoverable UI state after exhausting standard DOM inspection and CDP interaction.
+3. When stuck, immediately pause automated actions. Check if a public browser stream URL is configured in the cluster (such as an external `HTTPRoute` / `Ingress` hostname for `kernel-browser` in Kubernetes or the browser service entry in `/share/aerial-config/homepage/services.yaml`). Notify the user with that public URL if configured alongside the LAN fallback `http://browser.aerial/`, and wait for confirmation before resuming.
+
+## Avoid / Friction Rules
+
+- **Never use CDP `Emulation.setUserAgentOverride` or JavaScript prototype-patching init scripts** (such as `Page.addScriptToEvaluateOnNewDocument` patching `Function.prototype.toString`, `navigator.webdriver`, or WebGL/WebGPU proxies), because they desynchronize main-thread and WebWorker fingerprints and introduce detectable prototype leaks.
+- **Never subscribe to CDP `Runtime.enable` on anti-bot targets**, because modern anti-bot scripts install getter traps on console/stack trace methods that detect active Runtime domain listeners.
+- **Never use synthetic `element.click()` or programmatic value assignment**, because anti-bot event handlers inspect `event.isTrusted` and reject synthetic DOM events.
+- **Never stamp temporary `data-*` attributes or mutate third-party DOM nodes to tag click targets**, because DOM mutations can be detected by anti-bot `MutationObserver` hooks; use `browser_snapshot` for read-only discovery and `browser_click` with `selector`+`text`/`index` or direct `x`/`y` coordinates instead.
+- **Never issue parallel page navigations or bulk fetch requests on a single CDP tab**, because concurrent requests abort in-flight requests and trigger WAF rate-limiting signatures.
+- **Never deep-link directly into Amazon product, search, or cart URLs on a cold session**, because entering Amazon without first loading the main landing page (`https://www.amazon.com`) is more likely to trigger bot challenges and missing session state.
+- **Never navigate to legacy or undocumented integration endpoints (e.g., `/gp/aws/cart/add.html`)**, because bot-detection heuristics flag legacy endpoints as crawler honeypots.
+- **Never use `curl`, `wget`, or HTTP client scripts against `reddit.com` or `redd.it`**.
+- **Never guess or fabricate thread contents from `search_web` when a fetch fails**—report that the link could not be opened instead of speculating.
+- **Never attempt programmatic CAPTCHA solving**, because automated challenge solving violates access control guardrails and triggers account security flags.
