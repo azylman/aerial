@@ -14,13 +14,15 @@ import (
 const errDomain = "pkg.progresscard"
 
 // Shared Discord Components V2 Style A jewel-tone accent palette and per-message limits.
+// Active, Deploying, and Error use lifted foreground-tier hexes (>= 3:1 WCAG 1.4.11
+// non-text contrast against Discord's #2B2D31 container surface).
 const (
-	ColorActive    = 0x2B6CB0 // Sapphire
-	ColorDeploying = 0x6B46C1 // Royal Violet
-	ColorDone      = 0x2D8A5A // Emerald
-	ColorWarning   = 0xD9942A // Amber-Gold
-	ColorError     = 0xC53048 // Ruby
-	ColorCancelled = 0x4A4D5A // Charcoal-Slate
+	ColorActive    = 0x3B82F6 // Lifted Sapphire (3.75:1 vs #2B2D31)
+	ColorDeploying = 0x9061F9 // Lifted Royal Violet (3.46:1 vs #2B2D31)
+	ColorDone      = 0x2D8A5A // Emerald (3.22:1 vs #2B2D31)
+	ColorWarning   = 0xD9942A // Amber-Gold (5.40:1 vs #2B2D31)
+	ColorError     = 0xE0485E // Lifted Ruby (3.45:1 vs #2B2D31)
+	ColorCancelled = 0x4A4D5A // Charcoal-Slate (muted inactive)
 
 	MaxComponents = 40
 	MaxTextRunes  = 4000
