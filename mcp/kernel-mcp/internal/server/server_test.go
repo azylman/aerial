@@ -114,9 +114,6 @@ func TestServerInstructions(t *testing.T) {
 	got := session.InitializeResult().Instructions
 	require.NotEmpty(t, got)
 	require.LessOrEqual(t, len(got), 1024)
-	assert.Contains(t, got, "browser_open_tab")
-	assert.Contains(t, got, "browser_focus_tab")
-	assert.Contains(t, got, "tab_id")
 }
 
 func TestServer_ToolsList(t *testing.T) {

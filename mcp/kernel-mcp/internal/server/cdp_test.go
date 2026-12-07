@@ -1023,8 +1023,15 @@ func TestCDPClient_ListTabsAdoptsLatePopup(t *testing.T) {
 	ids := []string{tabs[0].TabID, tabs[1].TabID, tabs[2].TabID}
 	require.ElementsMatch(t, []string{opener.TabID, "late-popup-1", "concurrent-tab"}, ids)
 
-	// When maxTabs is reached, FindAndAttachPopup closes the unmanaged popup.
+	// When maxTabs is reached, ListTabs leaves an over-cap late popup open,
+	// whereas FindAndAttachPopup closes an over-cap click/key popup.
 	cfg.MaxTabs = 3
+	fake.addTarget(cdpTargetInfo{TargetID: "late-over-cap", Type: targetTypePage, URL: "https://example.com/late", OpenerID: opener.TabID})
+	tabs, err = client.ListTabs(t.Context())
+	require.NoError(t, err)
+	require.Len(t, tabs, 3)
+	require.NotContains(t, fake.getClosedTargets(), "late-over-cap")
+
 	before := client.SnapshotPageTargetIDs(t.Context())
 	fake.addTarget(cdpTargetInfo{TargetID: "overflow-popup", Type: targetTypePage, URL: "https://example.com/overflow", OpenerID: opener.TabID})
 	_, ok, err := client.FindAndAttachPopup(t.Context(), opener.TabID, before)

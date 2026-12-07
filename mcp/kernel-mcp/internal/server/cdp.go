@@ -710,7 +710,7 @@ func (c *CDPClient) ListTabs(ctx context.Context) ([]TabInfo, error) {
 	c.stateMu.Unlock()
 
 	for i := range latePopups {
-		if info, attachErr := c.attachPopupTarget(ctx, &latePopups[i]); attachErr == nil {
+		if info, attachErr := c.attachPopupTarget(ctx, &latePopups[i], false); attachErr == nil {
 			tabs = append(tabs, info)
 		}
 	}
@@ -764,14 +764,14 @@ func (c *CDPClient) FindAndAttachPopup(ctx context.Context, openerTabID string, 
 		return TabInfo{}, false, nil
 	}
 
-	info, err := c.attachPopupTarget(ctx, popup)
+	info, err := c.attachPopupTarget(ctx, popup, true)
 	if err != nil {
 		return TabInfo{}, false, err
 	}
 	return info, true, nil
 }
 
-func (c *CDPClient) attachPopupTarget(ctx context.Context, popup *cdpTargetInfo) (TabInfo, error) {
+func (c *CDPClient) attachPopupTarget(ctx context.Context, popup *cdpTargetInfo, closeOnFailure bool) (TabInfo, error) {
 	c.stateMu.Lock()
 	if _, already := c.tabs[popup.TargetID]; already {
 		c.stateMu.Unlock()
@@ -780,7 +780,9 @@ func (c *CDPClient) attachPopupTarget(ctx context.Context, popup *cdpTargetInfo)
 	if len(c.tabs) >= c.maxTabs() {
 		capLimit := c.maxTabs()
 		c.stateMu.Unlock()
-		c.closeTargetBestEffort(ctx, popup.TargetID)
+		if closeOnFailure {
+			c.closeTargetBestEffort(ctx, popup.TargetID)
+		}
 		return TabInfo{}, oops.In(errDomain).Errorf("maximum open tabs (%d) reached; cannot attach popup %s", capLimit, popup.TargetID)
 	}
 	c.stateMu.Unlock()
@@ -790,14 +792,18 @@ func (c *CDPClient) attachPopupTarget(ctx context.Context, popup *cdpTargetInfo)
 		"flatten":        true,
 	})
 	if err != nil {
-		c.closeTargetBestEffort(ctx, popup.TargetID)
+		if closeOnFailure {
+			c.closeTargetBestEffort(ctx, popup.TargetID)
+		}
 		return TabInfo{}, oops.In(errDomain).Wrapf(err, "Target.attachToTarget popup")
 	}
 	var attached struct {
 		SessionID string `json:"sessionId"`
 	}
 	if unmarshalErr := json.Unmarshal(attachRaw, &attached); unmarshalErr != nil || attached.SessionID == "" {
-		c.closeTargetBestEffort(ctx, popup.TargetID)
+		if closeOnFailure {
+			c.closeTargetBestEffort(ctx, popup.TargetID)
+		}
 		return TabInfo{}, oops.In(errDomain).Wrapf(unmarshalErr, "parse Target.attachToTarget popup response")
 	}
 
