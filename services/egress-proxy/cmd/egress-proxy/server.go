@@ -163,7 +163,7 @@ func NewAdminMux(trigger *bootstrap.ReloadTrigger) *http.ServeMux {
 }
 
 func applyDefaultAlertURL(oauthCfg *oauthbroker.Config, eriURL string) {
-	if oauthCfg == nil || strings.TrimSpace(oauthCfg.AlertURL) != "" {
+	if strings.TrimSpace(oauthCfg.AlertURL) != "" {
 		return
 	}
 	trimmed := strings.TrimRight(strings.TrimSpace(eriURL), "/")
@@ -173,9 +173,6 @@ func applyDefaultAlertURL(oauthCfg *oauthbroker.Config, eriURL string) {
 }
 
 func registerOAuthConfigTokens(oauthCfg *oauthbroker.Config, getenv func(string) string) {
-	if oauthCfg == nil || getenv == nil {
-		return
-	}
 	var tokens []string
 	for _, p := range oauthCfg.Providers {
 		if p.StaticTokenEnv != "" {
@@ -250,10 +247,8 @@ func initOAuthBroker(ctx context.Context, cfg ServerConfig, getenv func(string) 
 
 func closeListeners(lns ...net.Listener) {
 	for _, ln := range lns {
-		if ln != nil {
-			if err := ln.Close(); err != nil {
-				log.Printf("[egress-proxy] close listener: %v", err)
-			}
+		if err := ln.Close(); err != nil {
+			log.Printf("[egress-proxy] close listener: %v", err)
 		}
 	}
 }
@@ -289,7 +284,13 @@ func bindListeners(ctx context.Context, cfg ServerConfig, proxyLn, adminLn, oaut
 }
 
 func reloadOAuthConfig(source string, oauthHolder *oauthbroker.ConfigHolder, hasStore bool, cfg ServerConfig, getenv func(string) string) {
-	if oauthHolder == nil || cfg.OAuthConfigPath == "" {
+	if cfg.OAuthConfigPath == "" {
+		return
+	}
+	if oauthHolder == nil {
+		if _, err := os.Stat(cfg.OAuthConfigPath); err == nil {
+			log.Printf("[egress-proxy] reload oauth config (%s): %q now exists; restart pod to enable oauth broker", source, cfg.OAuthConfigPath)
+		}
 		return
 	}
 	defer func() {
@@ -328,8 +329,7 @@ func Run(ctx context.Context, cfg ServerConfig, appCfg *config.Config, proxyLn, 
 
 	broker, oauthHolder, hasStore, cleanupBroker, err := initOAuthBroker(runCtx, cfg, os.Getenv)
 	if err != nil {
-		cancelRun()
-		return err
+		log.Printf("[egress-proxy] oauth broker disabled after init error (proxy and admin routes remain active): %v", err)
 	}
 	defer cleanupBroker()
 

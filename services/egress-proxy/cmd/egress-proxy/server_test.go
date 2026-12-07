@@ -429,15 +429,6 @@ func TestInitOAuthBroker(t *testing.T) {
 		assert.Equal(t, "https://custom.alert/hook", holder.Current().AlertURL)
 		assert.Equal(t, "[REDACTED]", sanitizer.SanitizeString("x_oauth_client_secret_999"))
 	})
-
-	t.Run("helpers handle nil inputs safely", func(t *testing.T) {
-		applyDefaultAlertURL(nil, "http://eri.aerial")
-		registerOAuthConfigTokens(nil, nil)
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		require.NoError(t, err)
-		require.NoError(t, ln.Close())
-		closeListeners(nil, ln)
-	})
 }
 
 func TestMakeReloadFunc(t *testing.T) {
@@ -476,7 +467,8 @@ func TestMakeReloadFunc(t *testing.T) {
 	assert.Contains(t, holder.Current().Providers, "cloudflare")
 	assert.NotContains(t, holder.Current().Providers, "x")
 
-	reloadOAuthConfig("test-nil", nil, false, ServerConfig{}, nil)
+	reloadOAuthConfig("test-empty-path", nil, false, ServerConfig{}, nil)
+	reloadOAuthConfig("test-file-appeared-after-boot", nil, false, ServerConfig{OAuthConfigPath: cfgPath}, nil)
 }
 
 func TestNewAdminMuxRoutes(t *testing.T) {
@@ -640,6 +632,13 @@ func TestRunListenPaths(t *testing.T) {
 		assert.NoError(t, err)
 	})
 
+	t.Run("defaults oauth port when unset", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		err := Run(ctx, ServerConfig{ProxyPort: "0", AdminPort: "0"}, appCfg, nil, nil, nil)
+		assert.NoError(t, err)
+	})
+
 	t.Run("returns error on invalid proxy port", func(t *testing.T) {
 		err := Run(context.Background(), ServerConfig{ProxyPort: "invalid-port", AdminPort: "0", OAuthPort: "0"}, appCfg, nil, nil, nil)
 		require.Error(t, err)
@@ -658,12 +657,13 @@ func TestRunListenPaths(t *testing.T) {
 		assert.Contains(t, err.Error(), "listen oauth")
 	})
 
-	t.Run("returns error on malformed oauth config", func(t *testing.T) {
+	t.Run("starts cleanly with oauth disabled on malformed oauth config", func(t *testing.T) {
 		badPath := filepath.Join(t.TempDir(), "oauth.yaml")
 		require.NoError(t, os.WriteFile(badPath, []byte("providers:\n  bad:\n    auth_type: bogus\n"), 0o600))
-		err := Run(context.Background(), ServerConfig{ProxyPort: "0", AdminPort: "0", OAuthPort: "0", OAuthConfigPath: badPath}, appCfg, nil, nil, nil)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "load oauth config")
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		err := Run(ctx, ServerConfig{ProxyPort: "0", AdminPort: "0", OAuthPort: "0", OAuthConfigPath: badPath}, appCfg, nil, nil, nil)
+		assert.NoError(t, err)
 	})
 }
 

@@ -873,6 +873,9 @@ spec:
                   key: GITHUB_PAT
                   name: eri-secret
                   optional: true
+          # Provisioned in user aerial-config overlay (via ExternalSecret from Infisical) with
+          # OAUTH_TOKEN_ENCRYPTION_KEY, OAuth2 client credentials, and static provider tokens.
+          # Optional so clusters without OAuth providers start cleanly.
           envFrom:
             - secretRef:
                 name: egress-proxy-secret
