@@ -287,6 +287,11 @@ func (m *CallSessionManager) HandleMediaWebSocket(w http.ResponseWriter, r *http
 		}
 	}
 
+	cfg := m.cfgSrc.Current()
+	var numberInstructionsDir string
+	if cfg != nil {
+		numberInstructionsDir = cfg.NumberInstructionsDir
+	}
 	var openingGreeting, voicemailMsg, systemPrompt, language string
 	if call != nil {
 		openingGreeting = call.Brief.Task
@@ -301,7 +306,8 @@ func (m *CallSessionManager) HandleMediaWebSocket(w http.ResponseWriter, r *http
 			mode = model.ModeCallback
 		}
 		language = call.Brief.Language
-		systemPrompt = model.BuildSystemPrompt(call.Brief, mode, nil)
+		numberInstructions := config.LoadNumberInstructions(numberInstructionsDir, model.RemotePartyNumber(call))
+		systemPrompt = model.BuildSystemPrompt(call.Brief, mode, nil, numberInstructions)
 	} else {
 		openingGreeting = "Hello, I am calling to help with an inquiry."
 		voicemailMsg = openingGreeting
@@ -311,7 +317,7 @@ func (m *CallSessionManager) HandleMediaWebSocket(w http.ResponseWriter, r *http
 	sess := m.newSession(SessionConfig{
 		CallID:           callID,
 		Conn:             conn,
-		Config:           m.cfgSrc.Current(),
+		Config:           cfg,
 		Store:            m.store,
 		TwilioClient:     m.twilioClient,
 		ConsultClient:    m.consultClient,

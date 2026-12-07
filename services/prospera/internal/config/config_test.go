@@ -643,3 +643,48 @@ func TestLoadConfigFile_SMSReplyConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadConfigFile_NumberInstructionsDir(t *testing.T) {
+	t.Parallel()
+
+	baseYAML := "port: \"8080\"\neri_url: \"http://eri:8080\"\ngoogle_mcp_url: \"http://google-mcp:8080\"\ncoven_url: \"http://coven:4008\"\ndefault_discord_channel: \"prospera\"\ncallback_window_minutes: 30\nmax_concurrent_calls: 2\n"
+	getenv := func(key string) string {
+		if key == "DATABASE_URL" {
+			return "postgres://user:pass@localhost:5432/testdb"
+		}
+		return ""
+	}
+
+	tests := []struct {
+		name      string
+		extraYAML string
+		wantDir   string
+	}{
+		{
+			name:      "defaults to sibling numbers directory",
+			extraYAML: "",
+			wantDir:   "",
+		},
+		{
+			name:      "uses cleaned explicit override",
+			extraYAML: "number_instructions_dir: \" /custom/prospera//numbers/ \"\n",
+			wantDir:   "/custom/prospera/numbers",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			path := filepath.Join(dir, "prospera.yaml")
+			require.NoError(t, os.WriteFile(path, []byte(baseYAML+tc.extraYAML), 0o600))
+			cfg, err := LoadConfigFile(path, getenv)
+			require.NoError(t, err)
+			want := tc.wantDir
+			if want == "" {
+				want = filepath.Join(dir, "numbers")
+			}
+			assert.Equal(t, want, cfg.NumberInstructionsDir)
+		})
+	}
+}

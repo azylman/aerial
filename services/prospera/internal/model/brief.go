@@ -130,8 +130,20 @@ func normalizeBriefDefaults(b *CallBrief) {
 	}
 }
 
+// RemotePartyNumber returns the external party's phone number for a call:
+// FromNumber for inbound calls and ToNumber for outbound calls.
+func RemotePartyNumber(call *VoiceCall) string {
+	if call == nil {
+		return ""
+	}
+	if strings.EqualFold(strings.TrimSpace(call.Direction), "inbound") {
+		return call.FromNumber
+	}
+	return call.ToNumber
+}
+
 // BuildSystemPrompt constructs the system prompt for the Gemini Live session.
-func BuildSystemPrompt(brief CallBrief, mode CallMode, ownerInstructions []string) string {
+func BuildSystemPrompt(brief CallBrief, mode CallMode, ownerInstructions []string, numberInstructions ...string) string {
 	var sb strings.Builder
 
 	sb.WriteString("You are Aerial, an assistant making or handling a phone call.\n")
@@ -192,6 +204,12 @@ func BuildSystemPrompt(brief CallBrief, mode CallMode, ownerInstructions []strin
 		sb.WriteString("NOTIFY MODE: Deliver the intended notification message clearly, confirm receipt if possible, and conclude the call.\n\n")
 	case ModeConversation:
 		// Default conversational mode uses the base system prompt instructions.
+	}
+
+	if len(numberInstructions) > 0 {
+		if trimmed := strings.TrimSpace(numberInstructions[0]); trimmed != "" {
+			fmt.Fprintf(&sb, "NUMBER-SPECIFIC INSTRUCTIONS:\n%s\n\n", trimmed)
+		}
 	}
 
 	if len(ownerInstructions) > 0 {

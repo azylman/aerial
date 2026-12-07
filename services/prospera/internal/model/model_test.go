@@ -323,6 +323,56 @@ func TestBuildSystemPrompt(t *testing.T) {
 	}
 }
 
+func TestBuildSystemPrompt_NumberInstructions(t *testing.T) {
+	t.Parallel()
+
+	brief := CallBrief{Task: "Check appointment"}
+	withInstr := BuildSystemPrompt(brief, ModeConversation, []string{"Ask for morning"}, "Prefer concise answers.")
+	assert.Contains(t, withInstr, "NUMBER-SPECIFIC INSTRUCTIONS:\nPrefer concise answers.\n\n")
+	assert.Less(t, strings.Index(withInstr, "NUMBER-SPECIFIC INSTRUCTIONS:"), strings.Index(withInstr, "LIVE OWNER GUIDANCE:"))
+
+	withoutInstr := BuildSystemPrompt(brief, ModeConversation, nil, "   ")
+	assert.NotContains(t, withoutInstr, "NUMBER-SPECIFIC INSTRUCTIONS:")
+}
+
+func TestRemotePartyNumber(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		call *VoiceCall
+		want string
+	}{
+		{
+			name: "nil call",
+			call: nil,
+			want: "",
+		},
+		{
+			name: "inbound returns FromNumber",
+			call: &VoiceCall{Direction: "inbound", FromNumber: "+15551112222", ToNumber: "+15553334444"},
+			want: "+15551112222",
+		},
+		{
+			name: "inbound case-insensitive",
+			call: &VoiceCall{Direction: " Inbound ", FromNumber: "+15551112222", ToNumber: "+15553334444"},
+			want: "+15551112222",
+		},
+		{
+			name: "outbound returns ToNumber",
+			call: &VoiceCall{Direction: "outbound", FromNumber: "+15551112222", ToNumber: "+15553334444"},
+			want: "+15553334444",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, RemotePartyNumber(tc.call))
+		})
+	}
+}
+
 func TestResolveVoicemailMessage(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

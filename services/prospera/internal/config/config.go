@@ -3,6 +3,7 @@ package config
 import (
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -48,6 +49,7 @@ type Config struct {
 	DefaultDiscordChannel string
 	SMSReplyAllowlist     []string
 	SMSReplyChannel       string
+	NumberInstructionsDir string
 	CallbackWindowMinutes int
 	MaxConcurrentCalls    int
 	AllowFrom             []string
@@ -85,6 +87,7 @@ type ProsperaYAMLConfig struct {
 	DefaultDiscordChannel string   `yaml:"default_discord_channel"`
 	SMSReplyAllowlist     []string `yaml:"sms_reply_allowlist"`
 	SMSReplyChannel       string   `yaml:"sms_reply_channel"`
+	NumberInstructionsDir string   `yaml:"number_instructions_dir"`
 	PublicWebhookBaseURL  string   `yaml:"public_webhook_base_url"`
 	GeminiLiveModel       string   `yaml:"gemini_live_model"`
 	GeminiFallbackModel   string   `yaml:"gemini_fallback_model"`
@@ -317,6 +320,13 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 
 	restatePort, restateIngressURL, restateAdminURL, restateAdvertiseURL := resolveRestateConfig(ycfg, getenv)
 
+	numberInstructionsDir := strings.TrimSpace(ycfg.NumberInstructionsDir)
+	if numberInstructionsDir != "" {
+		numberInstructionsDir = filepath.Clean(numberInstructionsDir)
+	} else {
+		numberInstructionsDir = filepath.Join(filepath.Dir(cleanPath), "numbers")
+	}
+
 	return &Config{
 		Port:                  strings.TrimSpace(ycfg.Port),
 		NATSURL:               natsURL,
@@ -336,6 +346,7 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 		DefaultDiscordChannel: strings.TrimSpace(ycfg.DefaultDiscordChannel),
 		SMSReplyAllowlist:     smsReplyAllowlist,
 		SMSReplyChannel:       strings.TrimSpace(ycfg.SMSReplyChannel),
+		NumberInstructionsDir: numberInstructionsDir,
 		CallbackWindowMinutes: ycfg.CallbackWindowMinutes,
 		MaxConcurrentCalls:    ycfg.MaxConcurrentCalls,
 		AllowFrom:             allowList,
