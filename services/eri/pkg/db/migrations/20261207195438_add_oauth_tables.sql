@@ -25,11 +25,25 @@ CREATE TABLE "oauth_pkce_states" (
 );
 -- Create index "idx_oauth_pkce_states_expires_at" to table: "oauth_pkce_states"
 CREATE INDEX "idx_oauth_pkce_states_expires_at" ON "oauth_pkce_states" ("expires_at");
--- Grant least-privilege DML on OAuth tables to egress_proxy when the CNPG role exists
+-- Ensure egress_proxy role exists before granting DML (idempotent; CNPG DatabaseRole adopts it and adds LOGIN/mTLS)
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'egress_proxy') THEN
-    GRANT SELECT, INSERT, UPDATE, DELETE ON oauth_connections, oauth_pkce_states TO egress_proxy;
-  END IF;
+  CREATE ROLE egress_proxy WITH NOLOGIN;
+EXCEPTION
+  WHEN duplicate_object THEN
+    RAISE NOTICE 'role egress_proxy already exists, skipping';
+  WHEN insufficient_privilege THEN
+    RAISE NOTICE 'insufficient privilege to create role egress_proxy, skipping';
+END
+$$;
+
+DO $$
+BEGIN
+  GRANT SELECT, INSERT, UPDATE, DELETE ON public.oauth_connections, public.oauth_pkce_states TO egress_proxy;
+EXCEPTION
+  WHEN insufficient_privilege THEN
+    RAISE NOTICE 'insufficient privilege to grant DML on oauth tables, skipping';
+  WHEN undefined_object THEN
+    RAISE NOTICE 'egress_proxy role or oauth tables missing, skipping DML grant';
 END
 $$;
