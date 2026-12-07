@@ -138,10 +138,16 @@ func NewProxyMux(appCfg *config.Config, getenv func(string) string, broker *oaut
 }
 
 // NewOAuthMux builds the isolated HTTP mux for LAN-only OAuth2 browser routes on port 4032.
-func NewOAuthMux(broker *oauthbroker.Broker) *http.ServeMux {
+func NewOAuthMux(broker *oauthbroker.Broker, initErr error) *http.ServeMux {
 	mux := http.NewServeMux()
 	if broker != nil {
 		mux.Handle("/oauth/", oauthbroker.OAuthHandler(broker))
+		return mux
+	}
+	if initErr != nil {
+		mux.HandleFunc("GET /oauth/status", func(w http.ResponseWriter, _ *http.Request) {
+			writeError(w, http.StatusServiceUnavailable, "oauth broker initialization failed")
+		})
 		return mux
 	}
 	mux.HandleFunc("GET /oauth/status", func(w http.ResponseWriter, _ *http.Request) {
@@ -331,9 +337,9 @@ func Run(ctx context.Context, cfg ServerConfig, appCfg *config.Config, proxyLn, 
 
 	runCtx, cancelRun := context.WithCancel(ctx)
 
-	broker, oauthHolder, hasStore, cleanupBroker, err := initOAuthBroker(runCtx, cfg, os.Getenv)
-	if err != nil {
-		log.Printf("[egress-proxy] oauth broker disabled after init error (proxy and admin routes remain active): %v", err)
+	broker, oauthHolder, hasStore, cleanupBroker, oauthInitErr := initOAuthBroker(runCtx, cfg, os.Getenv)
+	if oauthInitErr != nil {
+		log.Printf("[egress-proxy] oauth broker disabled after init error (proxy and admin routes remain active): %v", oauthInitErr)
 	}
 	defer cleanupBroker()
 
@@ -342,6 +348,7 @@ func Run(ctx context.Context, cfg ServerConfig, appCfg *config.Config, proxyLn, 
 	defer func() { <-reloadTrigger.Done() }()
 	defer cancelRun()
 
+	var err error
 	proxyLn, adminLn, oauthLn, err = bindListeners(runCtx, cfg, proxyLn, adminLn, oauthLn)
 	if err != nil {
 		return err
@@ -356,7 +363,7 @@ func Run(ctx context.Context, cfg ServerConfig, appCfg *config.Config, proxyLn, 
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 	oauthSrv := &http.Server{
-		Handler:           NewOAuthMux(broker),
+		Handler:           NewOAuthMux(broker, oauthInitErr),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 

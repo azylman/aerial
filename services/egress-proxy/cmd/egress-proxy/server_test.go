@@ -253,13 +253,29 @@ func TestNewOAuthMuxIsolation(t *testing.T) {
 
 	t.Run("nil broker returns empty providers on status and 404 elsewhere", func(t *testing.T) {
 		t.Parallel()
-		mux := NewOAuthMux(nil)
+		mux := NewOAuthMux(nil, nil)
 
 		req := httptest.NewRequest(http.MethodGet, "/oauth/status", http.NoBody)
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 		assert.Equal(t, http.StatusOK, rec.Code)
 		assert.JSONEq(t, `{"providers":[]}`, rec.Body.String())
+
+		startReq := httptest.NewRequest(http.MethodGet, "/oauth/x/start", http.NoBody)
+		startRec := httptest.NewRecorder()
+		mux.ServeHTTP(startRec, startReq)
+		assert.Equal(t, http.StatusNotFound, startRec.Code)
+	})
+
+	t.Run("init error returns 503 on status and 404 elsewhere", func(t *testing.T) {
+		t.Parallel()
+		mux := NewOAuthMux(nil, errors.New("bad oauth config"))
+
+		req := httptest.NewRequest(http.MethodGet, "/oauth/status", http.NoBody)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		assert.JSONEq(t, `{"error":"oauth broker initialization failed"}`, rec.Body.String())
 
 		startReq := httptest.NewRequest(http.MethodGet, "/oauth/x/start", http.NoBody)
 		startRec := httptest.NewRecorder()
@@ -287,7 +303,7 @@ func TestNewOAuthMuxIsolation(t *testing.T) {
 		}))
 		require.NoError(t, err)
 
-		mux := NewOAuthMux(broker)
+		mux := NewOAuthMux(broker, nil)
 
 		statusReq := httptest.NewRequest(http.MethodGet, "/oauth/status", http.NoBody)
 		statusRec := httptest.NewRecorder()
@@ -671,6 +687,54 @@ func TestRunListenPaths(t *testing.T) {
 		cancel()
 		err := Run(ctx, ServerConfig{ProxyPort: "0", AdminPort: "0", OAuthPort: "0", OAuthConfigPath: badPath}, appCfg, nil, nil, nil)
 		assert.NoError(t, err)
+	})
+
+	t.Run("serves 503 on oauth status and keeps admin active on malformed oauth config", func(t *testing.T) {
+		badPath := filepath.Join(t.TempDir(), "oauth.yaml")
+		require.NoError(t, os.WriteFile(badPath, []byte("providers:\n  bad:\n    auth_type: bogus\n"), 0o600))
+
+		proxyLn, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		adminLn, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		oauthLn, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		errCh := make(chan error, 1)
+		go func() {
+			errCh <- Run(ctx, ServerConfig{OAuthConfigPath: badPath}, appCfg, proxyLn, adminLn, oauthLn)
+		}()
+
+		require.Eventually(t, func() bool {
+			resp, getErr := http.Get("http://" + adminLn.Addr().String() + "/healthz")
+			if getErr != nil {
+				return false
+			}
+			_ = resp.Body.Close()
+			return resp.StatusCode == http.StatusOK
+		}, 2*time.Second, 20*time.Millisecond)
+
+		statusResp, err := http.Get("http://" + oauthLn.Addr().String() + "/oauth/status")
+		require.NoError(t, err)
+		defer statusResp.Body.Close()
+		assert.Equal(t, http.StatusServiceUnavailable, statusResp.StatusCode)
+		statusBody, err := io.ReadAll(statusResp.Body)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"error":"oauth broker initialization failed"}`, string(statusBody))
+
+		startResp, err := http.Get("http://" + oauthLn.Addr().String() + "/oauth/x/start")
+		require.NoError(t, err)
+		defer startResp.Body.Close()
+		assert.Equal(t, http.StatusNotFound, startResp.StatusCode)
+
+		cancel()
+		select {
+		case runErr := <-errCh:
+			assert.NoError(t, runErr)
+		case <-time.After(3 * time.Second):
+			require.FailNow(t, "Run did not shut down cleanly")
+		}
 	})
 }
 
