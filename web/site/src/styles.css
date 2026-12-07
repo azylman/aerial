@@ -1764,14 +1764,6 @@ summary:focus-visible,
   margin-top: 0.175rem;
 }
 
-.usecase-step-check.check-ok {
-  color: var(--ae-ok);
-}
-
-.usecase-step-check.check-warn {
-  color: var(--ae-warn);
-}
-
 .usecase-step-text {
   flex: 1;
   min-width: 0;
