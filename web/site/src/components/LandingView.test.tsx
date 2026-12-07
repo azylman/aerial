@@ -519,13 +519,20 @@ describe('UseCaseGallery Component', () => {
       expect(panel.textContent).toContain(scenario.channel);
       expect(panel.textContent).toContain(scenario.cardTitle);
       expect(panel.textContent).toContain(scenario.category);
-      if (scenario.trigger) {
-        expect(panel.textContent).toContain(scenario.trigger.name);
-        expect(panel.textContent).toContain(scenario.trigger.badge);
+      if (scenario.proactive) {
+        expect(panel.textContent).toContain(scenario.proactive.badge);
+        expect(panel.textContent).toContain(scenario.proactive.meta);
+        expect(screen.getByTestId('usecase-prompt').textContent).toContain(scenario.prompt);
+        const optionsBox = screen.getByTestId('usecase-approval-options');
+        for (const opt of scenario.proactive.options) {
+          const optEl = within(optionsBox).getByTestId(`usecase-option-${opt.id}`);
+          expect(optEl.textContent).toContain(opt.label);
+        }
+        expect(screen.getByTestId('usecase-user-choice').textContent).toBe(scenario.proactive.userChoice);
       } else {
         expect(panel.textContent).toContain('You');
+        expect(screen.getByTestId('usecase-prompt').textContent).toBe(scenario.prompt);
       }
-      expect(screen.getByTestId('usecase-prompt').textContent).toBe(scenario.prompt);
 
       expect(panel.textContent).toContain('Done · 5 of 5 completed');
       expect(scenario.steps).toHaveLength(5);
