@@ -13,13 +13,14 @@ import (
 
 const errDomain = "pkg.progresscard"
 
-// Shared Discord Components V2 Catppuccin Mocha accent palette and per-message limits.
+// Shared Discord Components V2 Style A jewel-tone accent palette and per-message limits.
 const (
-	ColorActive    = 0xCBA6F7
-	ColorDeploying = 0x89B4FA
-	ColorDone      = 0xA6E3A1
-	ColorWarning   = 0xF9E2AF
-	ColorError     = 0xF38BA8
+	ColorActive    = 0x2B6CB0 // Sapphire
+	ColorDeploying = 0x6B46C1 // Royal Violet
+	ColorDone      = 0x2D8A5A // Emerald
+	ColorWarning   = 0xD9942A // Amber-Gold
+	ColorError     = 0xC53048 // Ruby
+	ColorCancelled = 0x4A4D5A // Charcoal-Slate
 
 	MaxComponents = 40
 	MaxTextRunes  = 4000
@@ -29,12 +30,15 @@ const (
 
 // Canonical semantic badge keys.
 const (
-	BadgeDone   = "done"
-	BadgeActive = "active"
-	BadgePR     = "pr"
-	BadgeDeploy = "deploy"
-	BadgeFailed = "failed"
-	BadgeQueued = "queued"
+	BadgeDone      = "done"
+	BadgeActive    = "active"
+	BadgePR        = "pr"
+	BadgeDeploy    = "deploy"
+	BadgeFailed    = "failed"
+	BadgeCancelled = "cancelled"
+	BadgeQueued    = "queued"
+
+	statusCanceled = "canceled"
 )
 
 // Stage ranks a step for priority-based overflow folding when a card exceeds
@@ -134,7 +138,7 @@ type Card struct {
 	Emojis             *EmojiSet
 }
 
-// NormalizeBadge maps canonical badge keys and legacy cartoon emojis to one of the 6 canonical badge constants.
+// NormalizeBadge maps canonical badge keys and legacy cartoon emojis to one of the 7 canonical badge constants.
 func NormalizeBadge(raw string, stage Stage) string {
 	trimmed := strings.TrimSpace(raw)
 	switch strings.ToLower(trimmed) {
@@ -148,6 +152,8 @@ func NormalizeBadge(raw string, stage Stage) string {
 		return BadgeDeploy
 	case BadgeFailed, "❌":
 		return BadgeFailed
+	case BadgeCancelled, statusCanceled, "−", "🚫":
+		return BadgeCancelled
 	case BadgeQueued, "⏳":
 		return BadgeQueued
 	default:
@@ -164,7 +170,7 @@ func NormalizeBadge(raw string, stage Stage) string {
 	}
 }
 
-// BadgeForStatus maps a Vanadis or checklist status string to a canonical 6-state badge key.
+// BadgeForStatus maps a Vanadis or checklist status string to a canonical 7-state badge key.
 func BadgeForStatus(status string) string {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "done", "deployed", "completed", "success", "green":
@@ -175,6 +181,8 @@ func BadgeForStatus(status string) string {
 		return BadgePR
 	case "failed", "ci_failed", "deploy_failed", "conflict", "closed", "error", "cancelled_error":
 		return BadgeFailed
+	case "cancelled", statusCanceled:
+		return BadgeCancelled
 	case "active", "running", "in_progress", "remediating", "working":
 		return BadgeActive
 	default:
@@ -182,7 +190,7 @@ func BadgeForStatus(status string) string {
 	}
 }
 
-// AccentColorForStatus maps a Vanadis or checklist status string to a Catppuccin Mocha accent color.
+// AccentColorForStatus maps a Vanadis or checklist status string to a Style A jewel-tone accent color.
 func AccentColorForStatus(status string) int {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "deploying", "synced":
@@ -191,14 +199,16 @@ func AccentColorForStatus(status string) int {
 		return ColorDone
 	case "failed", "ci_failed", "deploy_failed", "conflict", "closed", "error", "cancelled_error":
 		return ColorError
-	case "paused", "stalled", "cancelled":
+	case "cancelled", statusCanceled:
+		return ColorCancelled
+	case "paused", "stalled":
 		return ColorWarning
 	default:
 		return ColorActive
 	}
 }
 
-var legacyHeaderPrefixes = []string{"🛠️", "🛠", "⚡", "✅", "❌", "🏁", "✓", "▸", "⑂", "↓", "↑", "✕", "○"}
+var legacyHeaderPrefixes = []string{"🛠️", "🛠", "⚡", "✅", "❌", "🏁", "✓", "▸", "⑂", "↓", "↑", "✕", "−", "○"}
 
 func stripCustomDiscordEmojiPrefix(s string) (string, bool) {
 	var bodyStart int

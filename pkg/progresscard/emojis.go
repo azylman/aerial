@@ -29,12 +29,13 @@ type emojiSpec struct {
 }
 
 var emojiSpecs = []emojiSpec{
-	{badge: BadgeDone, name: "ae_done_v2", assetPath: "assets/ae_done.png", unicodeGlyph: "✓"},
-	{badge: BadgeActive, name: "ae_active_v2", assetPath: "assets/ae_active.png", unicodeGlyph: "▸"},
-	{badge: BadgePR, name: "ae_pr_v2", assetPath: "assets/ae_pr.png", unicodeGlyph: "⑂"},
-	{badge: BadgeDeploy, name: "ae_deploy_v3", assetPath: "assets/ae_deploy.png", unicodeGlyph: "↓"},
-	{badge: BadgeFailed, name: "ae_failed_v2", assetPath: "assets/ae_failed.png", unicodeGlyph: "✕"},
-	{badge: BadgeQueued, name: "ae_queued_v3", assetPath: "assets/ae_queued.png", unicodeGlyph: "○"},
+	{badge: BadgeDone, name: "ae_done_v4", assetPath: "assets/ae_done.png", unicodeGlyph: "✓"},
+	{badge: BadgeActive, name: "ae_active_v4", assetPath: "assets/ae_active.png", unicodeGlyph: "▸"},
+	{badge: BadgePR, name: "ae_pr_v4", assetPath: "assets/ae_pr.png", unicodeGlyph: "⑂"},
+	{badge: BadgeDeploy, name: "ae_deploy_v4", assetPath: "assets/ae_deploy.png", unicodeGlyph: "↓"},
+	{badge: BadgeFailed, name: "ae_failed_v4", assetPath: "assets/ae_failed.png", unicodeGlyph: "✕"},
+	{badge: BadgeCancelled, name: "ae_cancelled_v4", assetPath: "assets/ae_cancelled.png", unicodeGlyph: "−"},
+	{badge: BadgeQueued, name: "ae_queued_v4", assetPath: "assets/ae_queued.png", unicodeGlyph: "○"},
 }
 
 // DefaultGlyph returns the clean Unicode fallback glyph for a canonical badge key.
@@ -50,6 +51,8 @@ func DefaultGlyph(badge string) string {
 		return "↓"
 	case BadgeFailed:
 		return "✕"
+	case BadgeCancelled:
+		return "−"
 	default:
 		return "○"
 	}
@@ -86,6 +89,52 @@ func (s *EmojiSet) Glyph(badge string) string {
 		}
 	}
 	return DefaultGlyph(key)
+}
+
+// ComponentEmoji returns a *discordgo.ComponentEmoji for badge when a custom Discord Application Emoji
+// is resolved in the set, or nil when unavailable.
+func (s *EmojiSet) ComponentEmoji(badge string) *discordgo.ComponentEmoji {
+	if s == nil {
+		return nil
+	}
+	key := strings.ToLower(strings.TrimSpace(badge))
+	raw, ok := s.glyphs[key]
+	if !ok || raw == "" {
+		return nil
+	}
+	name, id, animated, valid := parseCustomEmoji(raw)
+	if !valid {
+		return nil
+	}
+	return &discordgo.ComponentEmoji{
+		Name:     name,
+		ID:       id,
+		Animated: animated,
+	}
+}
+
+func parseCustomEmoji(raw string) (name, id string, animated, ok bool) {
+	s := strings.TrimSpace(raw)
+	var body string
+	switch {
+	case strings.HasPrefix(s, "<a:") && strings.HasSuffix(s, ">"):
+		animated = true
+		body = s[3 : len(s)-1]
+	case strings.HasPrefix(s, "<:") && strings.HasSuffix(s, ">"):
+		body = s[2 : len(s)-1]
+	default:
+		return "", "", false, false
+	}
+	name, id, found := strings.Cut(body, ":")
+	if !found || name == "" || id == "" {
+		return "", "", false, false
+	}
+	for i := range len(id) {
+		if id[i] < '0' || id[i] > '9' {
+			return "", "", false, false
+		}
+	}
+	return name, id, animated, true
 }
 
 // ApplicationEmojiClient is the minimal Discord REST interface required for Application Emoji provisioning.

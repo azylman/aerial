@@ -16,19 +16,19 @@ func TestAccentColorAndStatusBadgeTable(t *testing.T) {
 		expectHex  int
 		expectIcon string
 	}{
-		{"completed", 0xA6E3A1, progresscard.BadgeDone},
-		{"deployed", 0xA6E3A1, progresscard.BadgeDone},
-		{"failed", 0xF38BA8, progresscard.BadgeFailed},
-		{"ci_failed", 0xF38BA8, progresscard.BadgeFailed},
-		{"cancelled", 0xF9E2AF, progresscard.BadgeQueued},
-		{"running", 0xCBA6F7, progresscard.BadgeActive},
-		{"coding", 0xCBA6F7, progresscard.BadgeActive},
-		{"pr_opened", 0xCBA6F7, progresscard.BadgePR},
-		{"open", 0xCBA6F7, progresscard.BadgePR},
-		{"merged", 0xCBA6F7, progresscard.BadgeDeploy},
-		{"synced", 0x89B4FA, progresscard.BadgeDeploy},
-		{"deploying", 0x89B4FA, progresscard.BadgeDeploy},
-		{"pending", 0xCBA6F7, progresscard.BadgeQueued},
+		{"completed", 0x2D8A5A, progresscard.BadgeDone},
+		{"deployed", 0x2D8A5A, progresscard.BadgeDone},
+		{"failed", 0xC53048, progresscard.BadgeFailed},
+		{"ci_failed", 0xC53048, progresscard.BadgeFailed},
+		{"cancelled", 0x4A4D5A, progresscard.BadgeCancelled},
+		{"running", 0x2B6CB0, progresscard.BadgeActive},
+		{"coding", 0x2B6CB0, progresscard.BadgeActive},
+		{"pr_opened", 0x2B6CB0, progresscard.BadgePR},
+		{"open", 0x2B6CB0, progresscard.BadgePR},
+		{"merged", 0x2B6CB0, progresscard.BadgeDeploy},
+		{"synced", 0x6B46C1, progresscard.BadgeDeploy},
+		{"deploying", 0x6B46C1, progresscard.BadgeDeploy},
+		{"pending", 0x2B6CB0, progresscard.BadgeQueued},
 	}
 
 	for _, tc := range tests {

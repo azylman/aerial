@@ -12,12 +12,12 @@ import (
 )
 
 const (
-	colorPending   = 0x89b4fa
-	colorExecuting = 0xf9e2af
-	colorCompleted = 0xa6e3a1
-	colorFailed    = 0xf38ba8
-	colorCancelled = 0x6c7086
-	colorExpired   = 0x9399b2
+	colorPending   = progresscard.ColorActive
+	colorExecuting = progresscard.ColorWarning
+	colorCompleted = progresscard.ColorDone
+	colorFailed    = progresscard.ColorError
+	colorCancelled = progresscard.ColorCancelled
+	colorExpired   = 0x646D80
 
 	maxCardTitleLen  = 256
 	maxCardTextRunes = 4000
@@ -113,7 +113,7 @@ func buildContainer(a Approval, emojis *progresscard.EmojiSet) *discordgo.Contai
 		sections = append(sections, strings.Join(lines, "\n"))
 	}
 
-	rows := buildActionRows(a)
+	rows := buildActionRows(a, emojis)
 	components := make([]discordgo.MessageComponent, 0, 2+len(rows)+1)
 	components = append(components, &discordgo.TextDisplay{Content: headerText})
 
@@ -134,7 +134,7 @@ func buildContainer(a Approval, emojis *progresscard.EmojiSet) *discordgo.Contai
 	}
 }
 
-func buildActionRows(a Approval) []discordgo.MessageComponent {
+func buildActionRows(a Approval, emojis *progresscard.EmojiSet) []discordgo.MessageComponent {
 	if len(a.Options) == 0 {
 		return nil
 	}
@@ -154,6 +154,7 @@ func buildActionRows(a Approval) []discordgo.MessageComponent {
 			row.Components = append(row.Components, discordgo.Button{
 				Label:    label,
 				Style:    buttonStyle(opt.Style),
+				Emoji:    buttonEmoji(opt, emojis),
 				CustomID: customID,
 				Disabled: disabled,
 			})
@@ -164,16 +165,42 @@ func buildActionRows(a Approval) []discordgo.MessageComponent {
 }
 
 func buttonStyle(style string) discordgo.ButtonStyle {
-	switch style {
-	case StylePrimary:
+	if style == StylePrimary {
 		return discordgo.PrimaryButton
-	case StyleSuccess:
-		return discordgo.SuccessButton
-	case StyleDanger:
-		return discordgo.DangerButton
-	default:
-		return discordgo.SecondaryButton
 	}
+	return discordgo.SecondaryButton
+}
+
+func buttonEmoji(opt ApprovalOption, emojis *progresscard.EmojiSet) *discordgo.ComponentEmoji {
+	if emojis == nil {
+		return nil
+	}
+	switch opt.Style {
+	case StylePrimary, StyleSuccess:
+		return emojis.ComponentEmoji(progresscard.BadgeDone)
+	case StyleDanger:
+		return emojis.ComponentEmoji(progresscard.BadgeFailed)
+	default:
+		if isDismissOption(opt) {
+			return emojis.ComponentEmoji(progresscard.BadgeCancelled)
+		}
+		return nil
+	}
+}
+
+func isDismissOption(opt ApprovalOption) bool {
+	if len(opt.Actions) > 0 || strings.TrimSpace(opt.WakePrompt) != "" {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(opt.ID)) {
+	case "dismiss", "cancel", "cancelled", "reject", "skip", "abort", "no", "none":
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(opt.Label)) {
+	case "dismiss", "cancel", "reject", "skip", "abort", "no", "nevermind", "never mind":
+		return true
+	}
+	return false
 }
 
 func statusColor(status string) int {
