@@ -1678,7 +1678,8 @@ summary:focus-visible,
   width: 100%;
   background-color: var(--ae-canvas);
   border: 1px solid var(--ae-border);
-  border-left: 4px solid var(--ae-ok);
+  /* Style A Emerald (matches progresscard.ColorDone) */
+  border-left: 4px solid #2D8A5A;
   border-radius: 0.625rem;
   padding: 1.1rem 1.25rem;
   display: flex;
@@ -1761,14 +1762,6 @@ summary:focus-visible,
   height: 1rem;
   flex-shrink: 0;
   margin-top: 0.175rem;
-}
-
-.usecase-step-check.check-ok {
-  color: var(--ae-ok);
-}
-
-.usecase-step-check.check-warn {
-  color: var(--ae-warn);
 }
 
 .usecase-step-text {

@@ -1,20 +1,116 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none" role="img" aria-label="Aerial XVX">
   <defs>
-    <linearGradient id="aerial-tile-bg" x1="0" y1="0" x2="0" y2="128" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#181825"/>
-      <stop offset="100%" stop-color="#1e1e2e"/>
+    <clipPath id="aerial-tile-clip">
+      <rect x="2" y="2" width="124" height="124" rx="24"/>
+    </clipPath>
+
+    <!-- Satin obsidian dome base -->
+    <linearGradient id="aerial-tile-bg" x1="64" y1="2" x2="64" y2="126" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#252438"/>
+      <stop offset="48%" stop-color="#181826"/>
+      <stop offset="100%" stop-color="#0f0f19"/>
     </linearGradient>
+
+    <!-- Smooth top specular dome sheen (no hard clip edges) -->
+    <radialGradient id="aerial-tile-top-sheen" cx="64" cy="10" r="78" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#c4b5fd" stop-opacity="0.16"/>
+      <stop offset="50%" stop-color="#8b5cf6" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Rich ambient jewel backlight behind the XVX V-fin -->
+    <radialGradient id="aerial-jewel-glow" cx="64" cy="66" r="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.52"/>
+      <stop offset="45%" stop-color="#6346e8" stop-opacity="0.22"/>
+      <stop offset="80%" stop-color="#3b2c85" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#181826" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Subtle glow around the top pill bar -->
+    <radialGradient id="aerial-pill-glow" cx="64" cy="15" r="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9b8cff" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#7c6eff" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#7c6eff" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Violet-tinted satin tile rim -->
+    <linearGradient id="aerial-tile-rim" x1="64" y1="2" x2="64" y2="126" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9e7ce8" stop-opacity="0.82"/>
+      <stop offset="48%" stop-color="#584688" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#2c2446" stop-opacity="0.9"/>
+    </linearGradient>
+
+    <!-- Vibrant jewel-tone royal-violet to sapphire crest gradient -->
     <linearGradient id="aerial-tile-accent" x1="8" y1="0" x2="120" y2="0" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#cba6f7"/>
-      <stop offset="100%" stop-color="#89b4fa"/>
+      <stop offset="0%" stop-color="#b85cff"/>
+      <stop offset="48%" stop-color="#7466ff"/>
+      <stop offset="100%" stop-color="#369eff"/>
     </linearGradient>
+
+    <!-- Pill bar jewel gradient -->
+    <linearGradient id="aerial-pill-accent" x1="42" y1="12" x2="86" y2="15.8" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#c26eff"/>
+      <stop offset="50%" stop-color="#8276ff"/>
+      <stop offset="100%" stop-color="#44a8ff"/>
+    </linearGradient>
+
+    <!-- Top-lit satin bevel shading across crest polygons -->
+    <linearGradient id="aerial-crest-sheen" x1="64" y1="16" x2="64" y2="84" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="48%" stop-color="#ffffff" stop-opacity="0.02"/>
+      <stop offset="100%" stop-color="#08051a" stop-opacity="0.26"/>
+    </linearGradient>
+
+    <!-- Directional bevel rim stroke: lit on top edges, shaded on bottom edges -->
+    <linearGradient id="aerial-crest-bevel" x1="64" y1="17" x2="64" y2="83" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.44"/>
+      <stop offset="45%" stop-color="#ffffff" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#0b0820" stop-opacity="0.38"/>
+    </linearGradient>
+
+    <!-- Tactile raised drop shadow for crest -->
+    <filter id="aerial-crest-shadow" x="-15%" y="-15%" width="130%" height="145%">
+      <feDropShadow dx="0" dy="2.8" stdDeviation="2.6" flood-color="#050310" flood-opacity="0.86"/>
+    </filter>
+
+    <!-- Crisp drop shadow for top pill -->
+    <filter id="aerial-pill-shadow" x="-20%" y="-80%" width="140%" height="320%">
+      <feDropShadow dx="0" dy="1.4" stdDeviation="1.3" flood-color="#050310" flood-opacity="0.78"/>
+    </filter>
   </defs>
-  <rect x="2" y="2" width="124" height="124" rx="24" fill="url(#aerial-tile-bg)" stroke="#313244" stroke-width="1.5"/>
-  <rect x="42" y="12" width="44" height="3.5" rx="1.75" fill="url(#aerial-tile-accent)"/>
-  <g transform="translate(6, 24) scale(0.90625)" fill="url(#aerial-tile-accent)">
-    <polygon points="8,17.5 32.5,30.5 39,41.5 39,48 56,74.5 42,67 39,62.5 32,72.5 8,82.5 30.5,50"/>
-    <polygon points="120,17.5 95.5,30.5 89,41.5 89,48 72,74.5 86,67 89,62.5 96,72.5 120,82.5 97.5,50"/>
-    <polygon points="42.5,25.5 64,62 85.5,25.5 85.5,45.5 64,80.5 42.5,45.5"/>
-    <polygon points="49.5,31.5 64,41 78.5,31.5 64,55.5"/>
+
+  <!-- Tile body with clipped satin lighting and ambient jewel aura -->
+  <g clip-path="url(#aerial-tile-clip)">
+    <rect x="2" y="2" width="124" height="124" rx="24" fill="url(#aerial-tile-bg)"/>
+    <rect x="2" y="2" width="124" height="124" rx="24" fill="url(#aerial-tile-top-sheen)"/>
+    <rect x="2" y="2" width="124" height="124" rx="24" fill="url(#aerial-pill-glow)"/>
+    <rect x="2" y="2" width="124" height="124" rx="24" fill="url(#aerial-jewel-glow)"/>
+    <!-- Subtle inner bottom bevel shadow -->
+    <rect x="3" y="3" width="122" height="122" rx="23" stroke="#070712" stroke-opacity="0.52" stroke-width="2"/>
+  </g>
+
+  <!-- Outer satin rim -->
+  <rect x="2" y="2" width="124" height="124" rx="24" stroke="url(#aerial-tile-rim)" stroke-width="1.5"/>
+
+  <!-- Top pill bar -->
+  <g filter="url(#aerial-pill-shadow)">
+    <rect x="42" y="12" width="44" height="3.8" rx="1.9" fill="url(#aerial-pill-accent)"/>
+    <rect x="42.6" y="12.4" width="42.8" height="1.1" rx="0.55" fill="#ffffff" fill-opacity="0.34"/>
+  </g>
+
+  <!-- Raised XVX V-fin crest (canonical geometry) -->
+  <g transform="translate(6, 24) scale(0.90625)" filter="url(#aerial-crest-shadow)">
+    <g fill="url(#aerial-tile-accent)">
+      <polygon points="8,17.5 32.5,30.5 39,41.5 39,48 56,74.5 42,67 39,62.5 32,72.5 8,82.5 30.5,50"/>
+      <polygon points="120,17.5 95.5,30.5 89,41.5 89,48 72,74.5 86,67 89,62.5 96,72.5 120,82.5 97.5,50"/>
+      <polygon points="42.5,25.5 64,62 85.5,25.5 85.5,45.5 64,80.5 42.5,45.5"/>
+      <polygon points="49.5,31.5 64,41 78.5,31.5 64,55.5"/>
+    </g>
+    <g fill="url(#aerial-crest-sheen)" stroke="url(#aerial-crest-bevel)" stroke-width="0.9" stroke-linejoin="round">
+      <polygon points="8,17.5 32.5,30.5 39,41.5 39,48 56,74.5 42,67 39,62.5 32,72.5 8,82.5 30.5,50"/>
+      <polygon points="120,17.5 95.5,30.5 89,41.5 89,48 72,74.5 86,67 89,62.5 96,72.5 120,82.5 97.5,50"/>
+      <polygon points="42.5,25.5 64,62 85.5,25.5 85.5,45.5 64,80.5 42.5,45.5"/>
+      <polygon points="49.5,31.5 64,41 78.5,31.5 64,55.5"/>
+    </g>
   </g>
 </svg>
