@@ -287,6 +287,7 @@ func (s *VanadisServer) handleCreateBuild(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	req.Chunks = model.ApplyScopedChunkIDs(req.Chunks, chunks)
 
 	var targetAgent string
 	if s.authEnabled() {

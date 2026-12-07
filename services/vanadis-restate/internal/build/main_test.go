@@ -263,7 +263,7 @@ func TestBuildObject_AuthoritativeHandlers(t *testing.T) {
 	// 4. UpdateChunk: Create launched c1, so edit the still-pending dependent.
 	cUp, err := bo.UpdateChunk(ctx, store.UpdateChunkRequest{ChunkRef: "c2", Title: "Updated Title"})
 	assert.NoError(t, err)
-	assert.Equal(t, "c2", cUp.ID)
+	assert.Equal(t, "b1-c2", cUp.ID)
 
 	// 5. AppendChunks
 	appReq := AppendChunksRequest{Chunks: []store.CreateChunkInput{{Title: "Chunk 3", Repo: "aerial", Instructions: "Do 3", DependsOn: []string{"c2"}, TargetFiles: []string{"pkg/c.go"}}}}
@@ -271,24 +271,24 @@ func TestBuildObject_AuthoritativeHandlers(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, appended, 1)
 	assert.Equal(t, "b1-chunk-3", appended[0].ID)
-	assert.Equal(t, []string{"b1-chunk-3", "c1", "c2"}, slices.Sorted(maps.Keys(chunkStatuses(t, st, "b1"))))
+	assert.Equal(t, []string{"b1-c1", "b1-c2", "b1-chunk-3"}, slices.Sorted(maps.Keys(chunkStatuses(t, st, "b1"))))
 
 	// 6. AttachPR
-	attReq := store.AttachChunkPRRequest{ChunkID: "c1", PRNumber: 101, Repo: "aerial"}
+	attReq := store.AttachChunkPRRequest{ChunkID: "b1-c1", PRNumber: 101, Repo: "aerial"}
 	attResp, err := bo.AttachPR(ctx, attReq)
 	assert.NoError(t, err)
 	assert.Equal(t, "attached", attResp.Status)
 
 	// 7. FailChunk
-	failReq := model.FailChunkRequest{ChunkID: "c1", Reason: "unrecoverable error"}
+	failReq := model.FailChunkRequest{ChunkID: "b1-c1", Reason: "unrecoverable error"}
 	failResp, err := bo.FailChunk(ctx, failReq)
 	assert.NoError(t, err)
-	assert.Equal(t, "c1", failResp.ChunkID)
+	assert.Equal(t, "b1-c1", failResp.ChunkID)
 
 	// 8. RemoveChunk: only pending chunks are removable, so drop the appended one.
 	remErr := bo.RemoveChunk(ctx, RemoveChunkRequest{ChunkRef: appended[0].ID})
 	assert.NoError(t, remErr)
-	assert.Equal(t, map[string]string{"c1": "failed", "c2": "pending"}, chunkStatuses(t, st, "b1"))
+	assert.Equal(t, map[string]string{"b1-c1": "failed", "b1-c2": "pending"}, chunkStatuses(t, st, "b1"))
 	stored, chunks := loadBuild(t, st, "b1")
 	assert.Equal(t, "New Title", stored.Title)
 	assert.Equal(t, "New Obj", stored.Objective)
@@ -302,8 +302,8 @@ func TestBuildObject_AuthoritativeHandlers(t *testing.T) {
 	assert.NoError(t, bo.OnPREvent(ctx, prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "closed", Status: "closed"}))
 
 	// 10. OnDispatchOutcome
-	assert.NoError(t, bo.OnDispatchOutcome(ctx, pubsub.DispatchOutcomeEvent{VanadisChunkID: "c1", Status: "completed"}))
-	assert.NoError(t, bo.OnDispatchOutcome(ctx, pubsub.DispatchOutcomeEvent{VanadisChunkID: "c1", Status: "failed", Error: "crashed"}))
+	assert.NoError(t, bo.OnDispatchOutcome(ctx, pubsub.DispatchOutcomeEvent{VanadisChunkID: "b1-c1", Status: "completed"}))
+	assert.NoError(t, bo.OnDispatchOutcome(ctx, pubsub.DispatchOutcomeEvent{VanadisChunkID: "b1-c1", Status: "failed", Error: "crashed"}))
 	assert.NoError(t, bo.OnDispatchOutcome(ctx, pubsub.DispatchOutcomeEvent{}))
 
 	boNil := NewBuildObject("", nil)

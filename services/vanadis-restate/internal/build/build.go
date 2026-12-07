@@ -373,10 +373,7 @@ func ToTerminalErr(err error) error {
 func planInputsToChunks(buildID string, inputs []store.CreateChunkInput, now time.Time) []model.VanadisChunk {
 	chunks := make([]model.VanadisChunk, len(inputs))
 	for i, in := range inputs {
-		cid := strings.TrimSpace(in.ID)
-		if cid == "" {
-			cid = fmt.Sprintf("%s-chunk-%d", buildID, i+1)
-		}
+		cid := buildplan.ScopeChunkID(buildID, in.ID, i)
 		mode := strings.TrimSpace(in.Mode)
 		if mode == "" {
 			mode = "pr"
