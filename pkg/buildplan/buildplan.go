@@ -189,6 +189,23 @@ func IsValidVanadisChunkID(id string) bool {
 	return true
 }
 
+// ScopeChunkID deterministically scopes a chunk ID to buildID while
+// remaining idempotent for already-scoped or empty build IDs.
+func ScopeChunkID(buildID, rawID string, chunkIndex int) string {
+	buildID = strings.TrimSpace(buildID)
+	rawID = strings.TrimSpace(rawID)
+	if rawID == "" {
+		if buildID == "" {
+			return fmt.Sprintf("chunk-%d", chunkIndex+1)
+		}
+		return fmt.Sprintf("%s-chunk-%d", buildID, chunkIndex+1)
+	}
+	if buildID == "" || strings.HasPrefix(rawID, buildID+"-") {
+		return rawID
+	}
+	return buildID + "-" + rawID
+}
+
 // GenerateBuildID mints a new build identifier.
 func GenerateBuildID() string {
 	b := make([]byte, 4)
@@ -271,6 +288,11 @@ func ResolveChunkRef(chunks []VanadisChunk, chunkRef string) int {
 	}
 	for i, c := range chunks {
 		if c.ID == clean {
+			return i
+		}
+	}
+	for i, c := range chunks {
+		if c.BuildID != "" && c.ID == c.BuildID+"-"+clean {
 			return i
 		}
 	}
