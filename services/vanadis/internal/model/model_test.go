@@ -233,7 +233,7 @@ func TestParseCreateBuildChunks(t *testing.T) {
 			buildID:     "b1",
 			raw:         []CreateChunkInput{{ID: "c1", Repo: "aerial", Title: "t", Instructions: "i", Effort: "high", DependsOn: []string{}}},
 			wantCount:   1,
-			wantFirstID: "c1",
+			wantFirstID: "b1-c1",
 			wantRepo:    "aerial",
 			wantEffort:  "medium",
 			wantDepends: []string{},
@@ -247,23 +247,77 @@ func TestParseCreateBuildChunks(t *testing.T) {
 				{ID: "c2", Repo: "aerial", Title: "t", Instructions: "i", TargetFiles: []string{"a.go"}, DependsOn: []string{"0"}},
 			},
 			wantCount:   2,
-			wantFirstID: "c1",
+			wantFirstID: "b1-c1",
 			wantRepo:    "aerial",
 			wantEffort:  "low",
 			wantDepends: []string{},
 			wantMode:    "pr",
-			wantLastDep: []string{"c1"},
+			wantLastDep: []string{"b1-c1"},
 		},
 		{
 			name:        "action chunk repo forced empty",
 			buildID:     "b1",
 			raw:         []CreateChunkInput{{ID: "c1", Mode: "action", Repo: "   ", Title: "t", Instructions: "i", DependsOn: []string{}}},
 			wantCount:   1,
-			wantFirstID: "c1",
+			wantFirstID: "b1-c1",
 			wantRepo:    "",
 			wantEffort:  "medium",
 			wantDepends: []string{},
 			wantMode:    "action",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := ParseCreateBuildChunks(tc.buildID, now, tc.raw)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr, "ParseCreateBuildChunks()")
+				return
+			}
+			require.NoError(t, err, "ParseCreateBuildChunks()")
+
+			checkParsedChunks(t, got, tc, now)
+		})
+	}
+}
+
+func TestParseCreateBuildChunks_ChunkIDScoping(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1760000000, 0).UTC()
+	tests := []parseChunkCase{
+		{
+			name:        "already prefixed id preserved idempotently",
+			buildID:     "b1",
+			raw:         []CreateChunkInput{{ID: "b1-c1", Repo: "aerial", Title: "t", Instructions: "i", DependsOn: []string{}}},
+			wantCount:   1,
+			wantFirstID: "b1-c1",
+			wantRepo:    "aerial",
+			wantEffort:  "medium",
+			wantDepends: []string{},
+			wantMode:    "pr",
+		},
+		{
+			name:    "short depends_on normalizes to scoped chunk id",
+			buildID: "b1",
+			raw: []CreateChunkInput{
+				{ID: "c1", Repo: "aerial", Title: "t", Instructions: "i", TargetFiles: []string{"a.go"}, DependsOn: []string{}},
+				{ID: "c2", Repo: "aerial", Title: "t", Instructions: "i", TargetFiles: []string{"b.go"}, DependsOn: []string{"c1"}},
+			},
+			wantCount:   2,
+			wantFirstID: "b1-c1",
+			wantRepo:    "aerial",
+			wantEffort:  "medium",
+			wantDepends: []string{},
+			wantMode:    "pr",
+			wantLastDep: []string{"b1-c1"},
+		},
+		{
+			name:    "scoped id exceeding 120 characters rejected",
+			buildID: "build-1234567890-abcdef12",
+			raw: []CreateChunkInput{
+				{ID: strings.Repeat("a", 97), Repo: "aerial", Title: "t", Instructions: "i", DependsOn: []string{}},
+			},
+			wantErr: "must be 1..120 characters",
 		},
 	}
 	for _, tc := range tests {

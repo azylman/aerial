@@ -9,7 +9,6 @@ go_library(
     deps = [
         "//pkg/buildplan",
         "//pkg/progresscard",
-        "//pkg/strutil",
         "@com_github_samber_oops//:go_default_library",
     ],
 )

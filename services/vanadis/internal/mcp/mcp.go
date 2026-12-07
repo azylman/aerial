@@ -70,13 +70,14 @@ type MCPCreateBuildArgs struct {
 
 // MCPCreateBuildOutput defines output for create_build tool.
 type MCPCreateBuildOutput struct {
-	Status       string `json:"status"`
-	BuildID      string `json:"build_id"`
-	ThreadID     string `json:"thread_id"`
-	Tier         int    `json:"tier"`
-	ChunkCount   int    `json:"chunk_count"`
-	FirstChunkID string `json:"first_chunk_id"`
-	TurnAction   string `json:"turn_action"`
+	Status       string   `json:"status"`
+	BuildID      string   `json:"build_id"`
+	ThreadID     string   `json:"thread_id"`
+	Tier         int      `json:"tier"`
+	ChunkCount   int      `json:"chunk_count"`
+	FirstChunkID string   `json:"first_chunk_id"`
+	ChunkIDs     []string `json:"chunk_ids,omitempty"`
+	TurnAction   string   `json:"turn_action"`
 }
 
 // MCPSinkBuildCardArgs defines arguments for sink_build_card tool.
@@ -972,6 +973,11 @@ func (h *Handler) handleMCPCreateBuild(ctx context.Context, args MCPCreateBuildA
 		outTier = created.Tier
 	}
 
+	chunkIDs := make([]string, len(chunks))
+	for i, c := range chunks {
+		chunkIDs[i] = c.ID
+	}
+
 	return MCPCreateBuildOutput{
 		Status:       "accepted",
 		BuildID:      strutil.FirstNonEmpty(created.ID, buildID),
@@ -979,6 +985,7 @@ func (h *Handler) handleMCPCreateBuild(ctx context.Context, args MCPCreateBuildA
 		Tier:         outTier,
 		ChunkCount:   len(chunks),
 		FirstChunkID: chunks[0].ID,
+		ChunkIDs:     chunkIDs,
 		TurnAction:   "end_turn",
 	}, nil
 }
