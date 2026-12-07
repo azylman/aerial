@@ -5,12 +5,15 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/url"
+	"reflect"
 	"strings"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/samber/oops"
@@ -460,8 +463,23 @@ The brief's approvals default to zero spend; widen them only on explicit instruc
 Lifecycle: initiate_call returns a call_id -> get_call_status (live transcript, summary) or list_calls -> steer_call to redirect the live assistant -> end_call (hangs up and triggers the summary report).
 ensure_phone_number is one-time provisioning, not a per-call step: it rewires webhooks on the account's first existing Twilio number (which may differ from the configured from-number) or, if none exists, purchases a new one (billing).`
 
+func mustOutputSchema[T any](opts *jsonschema.ForOptions) *jsonschema.Schema {
+	schema, err := jsonschema.For[T](opts)
+	if err != nil {
+		panic(oops.In(errDomain).Wrapf(err, "build output schema"))
+	}
+	return schema
+}
+
 // RegisterProsperaMCPTools registers all 8 Prospera control tools onto the given MCP server.
 func RegisterProsperaMCPTools(s *mcp.Server, h *ToolHandler) {
+	rawJSONSchemaOpts := &jsonschema.ForOptions{
+		TypeSchemas: map[reflect.Type]*jsonschema.Schema{
+			reflect.TypeFor[json.RawMessage](): {},
+		},
+	}
+	getCallStatusOutputSchema := mustOutputSchema[GetCallStatusOutput](rawJSONSchemaOpts)
+	listCallsOutputSchema := mustOutputSchema[ListCallsOutput](rawJSONSchemaOpts)
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "initiate_call",
 		Description: "Initiate an outbound voice call governed by a CallBrief approval firewall and bridged to Gemini Live.",
@@ -487,16 +505,18 @@ func RegisterProsperaMCPTools(s *mcp.Server, h *ToolHandler) {
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
-		Name:        "get_call_status",
-		Description: "Retrieve current state, live transcript, and summary report for a call by ID.",
+		Name:         "get_call_status",
+		Description:  "Retrieve current state, live transcript, and summary report for a call by ID.",
+		OutputSchema: getCallStatusOutputSchema,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args GetCallStatusArgs) (*mcp.CallToolResult, GetCallStatusOutput, error) {
 		out, err := h.GetCallStatus(ctx, args)
 		return nil, out, err
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
-		Name:        "list_calls",
-		Description: "List recent voice calls and their current execution state.",
+		Name:         "list_calls",
+		Description:  "List recent voice calls and their current execution state.",
+		OutputSchema: listCallsOutputSchema,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args ListCallsArgs) (*mcp.CallToolResult, ListCallsOutput, error) {
 		out, err := h.ListCalls(ctx, args)
 		return nil, out, err

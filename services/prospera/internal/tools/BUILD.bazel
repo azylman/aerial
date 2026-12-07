@@ -14,6 +14,7 @@ go_library(
         "//services/prospera/internal/model",
         "//services/prospera/internal/store",
         "//services/prospera/internal/twilio",
+        "@com_github_google_jsonschema_go//jsonschema:go_default_library",
         "@com_github_google_uuid//:go_default_library",
         "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
         "@com_github_samber_oops//:go_default_library",

@@ -142,7 +142,6 @@ func observeCreateCallback(t *testing.T, mc *mocks.MockContext, code restate.Cod
 
 func TestCreateBuildJournalCallback(t *testing.T) {
 	t.Parallel()
-	conflict := fmt.Sprintf("%s: chunk %q in build %q already exists", store.ErrBuildConflict, "c1", "b1")
 	tests := []struct {
 		name     string
 		setup    string
@@ -151,8 +150,8 @@ func TestCreateBuildJournalCallback(t *testing.T) {
 		sqlState string
 		wantErr  string
 	}{
-		{name: "chunk ID", setup: createConflictSetupSQL, terminal: 409, wantErr: conflict},
-		{name: "chunk index", setup: createGhostChunkSQL, terminal: 409, wantErr: conflict},
+		{name: "chunk ID", setup: createConflictSetupSQL, terminal: 409, wantErr: `vanadis build state conflict: chunk id "c1" already exists`},
+		{name: "chunk index", setup: createGhostChunkSQL, terminal: 409, wantErr: `vanadis build state conflict: chunk index 0 in build "b1" already exists`},
 		{name: "unknown unique", setup: createConflictSetupSQL + ` UPDATE vanadis_chunks SET id = 'c0'; CREATE UNIQUE INDEX pgtest_unique_title ON vanadis_chunks (title);`, sqlState: "23505", wantErr: "pgtest_unique_title"},
 		{name: "serialization", setup: raiseOnChunkInsertSQL("40001"), sqlState: "40001", wantErr: "injected failure"},
 		{name: "deadlock", setup: raiseOnChunkInsertSQL("40P01"), sqlState: "40P01", wantErr: "injected failure"},

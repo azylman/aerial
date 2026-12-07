@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -51,6 +52,7 @@ func TestValidateAppendChunksInputs(t *testing.T) {
 		{name: "invalid chunk effort", buildID: "b1", inputs: []CreateChunkInput{{Title: "T", Instructions: "I", Repo: "aerial", Effort: "gigantic"}}, wantErr: "invalid chunk effort"},
 		{name: "empty chunk title", buildID: "b1", inputs: []CreateChunkInput{{Instructions: "I", Repo: "aerial"}}, wantErr: "title and instructions cannot be empty"},
 		{name: "empty chunk instructions", buildID: "b1", inputs: []CreateChunkInput{{Title: "T", Repo: "aerial"}}, wantErr: "title and instructions cannot be empty"},
+		{name: "scoped id exceeds 120 chars", buildID: "build-1796673827-0ebf750b", inputs: []CreateChunkInput{{ID: strings.Repeat("a", 100), Title: "T", Instructions: "I", Repo: "aerial"}}, wantErr: "invalid id"},
 		{name: "valid inputs", buildID: "b1", inputs: []CreateChunkInput{{Title: "T", Instructions: "I", Repo: "aerial"}}},
 	}
 	for _, tc := range tests {
@@ -337,7 +339,7 @@ func TestPostgresVanadisStore_AppendChunks(t *testing.T) {
 		{name: "lock query error", db: bmFixture{builds: running, sabotage: bmBreakChunkSelect}, in: in, wantErr: "lock chunks for append"},
 		{name: "lock scan error", db: bmFixture{builds: running, chunks: pending, sabotage: breakChunkScanSQL}, in: in, wantErr: "failed to scan vanadis chunk"},
 		{
-			name: "duplicate id", db: bmFixture{builds: running, chunks: mutateChunks(ch("c-dup", "action", "running"))},
+			name: "duplicate id", db: bmFixture{builds: running, chunks: mutateChunks(ch("b1-c-dup", "action", "running"))},
 			in: []CreateChunkInput{{ID: "c-dup", Mode: "action", Title: "New Chunk", Instructions: "Inst", DependsOn: []string{}}}, wantErrIs: ErrBuildConflict,
 		},
 		{name: "dag cycle", db: bmFixture{builds: running, chunks: pending}, in: cycle, wantErr: "cycle"},
@@ -686,4 +688,42 @@ func TestCreateGetBuild_CardFields(t *testing.T) {
 	if assert.Len(t, gotC, 1, "GetBuild chunks") {
 		assert.Equal(t, "c-card-1", gotC[0].ID, "GetBuild chunks")
 	}
+}
+
+func TestPostgresVanadisStore_ScopedChunkIDCrossBuildAndShortRefResolution(t *testing.T) {
+	t.Parallel()
+	st, pool := openStore(t)
+	seed(t, pool, []model.VanadisBuild{
+		{ID: "b-one", ThreadID: "th-1", Title: "One", Objective: "Obj 1", Status: "running"},
+		{ID: "b-two", ThreadID: "th-2", Title: "Two", Objective: "Obj 2", Status: "running"},
+	}, []model.VanadisChunk{
+		{ID: "b-one-chunk-1-base", BuildID: "b-one", ChunkIndex: 0, Mode: "action", Title: "Base 1", Instructions: "Run", Status: "running", DependsOn: []string{}},
+		{ID: "b-two-chunk-1-base", BuildID: "b-two", ChunkIndex: 0, Mode: "action", Title: "Base 2", Instructions: "Run", Status: "running", DependsOn: []string{}},
+	})
+
+	// Both builds append identical raw chunk IDs with short-ID depends_on without pkey collision.
+	for _, buildID := range []string{"b-one", "b-two"} {
+		appended, err := st.AppendChunks(context.Background(), buildID, []CreateChunkInput{
+			{ID: "chunk-4-readiness-gate", Mode: "action", Title: "Gate", Instructions: "Check", DependsOn: []string{"chunk-1-base"}},
+			{ID: "chunk-5-followup", Mode: "action", Title: "Followup", Instructions: "Follow", DependsOn: []string{buildID + "-chunk-4-readiness-gate"}},
+		})
+		require.NoError(t, err)
+		require.Len(t, appended, 2)
+		assert.Equal(t, buildID+"-chunk-4-readiness-gate", appended[0].ID)
+		assert.Equal(t, []string{buildID + "-chunk-1-base"}, appended[0].DependsOn)
+		assert.Equal(t, buildID+"-chunk-5-followup", appended[1].ID)
+		assert.Equal(t, []string{buildID + "-chunk-4-readiness-gate"}, appended[1].DependsOn)
+	}
+
+	// UpdateChunk resolves short raw ID against the build-scoped stored ID.
+	uShort, err := st.UpdateChunk(context.Background(), "b-one", "chunk-4-readiness-gate", UpdateChunkRequest{Title: "Gate Short"})
+	require.NoError(t, err)
+	assert.Equal(t, "b-one-chunk-4-readiness-gate", uShort.ID)
+	assert.Equal(t, "Gate Short", uShort.Title)
+
+	// RemoveChunk resolves short raw ID against the build-scoped stored ID.
+	remShort, remaining, err := st.RemoveChunk(context.Background(), "b-one", "chunk-5-followup")
+	require.NoError(t, err)
+	assert.Equal(t, "b-one-chunk-5-followup", remShort.ID)
+	require.Len(t, remaining, 2)
 }

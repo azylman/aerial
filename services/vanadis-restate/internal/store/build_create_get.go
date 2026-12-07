@@ -246,8 +246,11 @@ func InsertBuildChunk(ctx context.Context, tx pgx.Tx, buildID string, c model.Va
 		buildplan.NonNilSlice(c.DependsOn), c.CIFailCount, ciChecksJSON, rolloutStateJSON,
 		strings.TrimSpace(c.Banner), startedAt, completedAt,
 	); err != nil {
-		if knownCreationConflict(err, "vanadis_chunks_pkey", "uq_vanadis_chunks_build_index") {
-			return oops.In(errDomain).With("chunk_id", c.ID, "build_id", buildID).Errorf("%w: chunk %q in build %q already exists", ErrBuildConflict, c.ID, buildID)
+		if knownCreationConflict(err, "vanadis_chunks_pkey") {
+			return oops.In(errDomain).With("chunk_id", c.ID, "build_id", buildID).Errorf("%w: chunk id %q already exists", ErrBuildConflict, c.ID)
+		}
+		if knownCreationConflict(err, "uq_vanadis_chunks_build_index") {
+			return oops.In(errDomain).With("chunk_id", c.ID, "build_id", buildID, "chunk_index", c.ChunkIndex).Errorf("%w: chunk index %d in build %q already exists", ErrBuildConflict, c.ChunkIndex, buildID)
 		}
 		return oops.In(errDomain).With("chunk_id", c.ID).Wrapf(err, "failed to insert vanadis chunk %s", c.ID)
 	}
