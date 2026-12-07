@@ -1,0 +1,42 @@
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "oauthbroker",
+    srcs = [
+        "broker.go",
+        "config.go",
+        "crypto.go",
+        "oauth_http.go",
+        "proxy_http.go",
+        "store.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/egress-proxy/internal/oauthbroker",
+    visibility = ["//services/egress-proxy:__subpackages__"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/sanitizer",
+        "//services/eri/pkg/githubproxy",
+        "//services/eri/pkg/guard",
+        "@com_github_jackc_pgx_v5//:go_default_library",
+        "@com_github_jackc_pgx_v5//pgxpool:go_default_library",
+        "@com_github_samber_oops//:go_default_library",
+        "@in_gopkg_yaml_v3//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "oauthbroker_test",
+    srcs = [
+        "broker_test.go",
+        "proxy_http_test.go",
+    ],
+    data = ["//services/eri/pkg/db:schema.sql"],
+    embed = [":oauthbroker"],
+    deps = [
+        "//pkg/pgtest",
+        "@com_github_jackc_pgx_v5//pgxpool:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

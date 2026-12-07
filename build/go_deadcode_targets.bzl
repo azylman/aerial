@@ -115,6 +115,8 @@ GO_DEADCODE_TARGETS = [
     "//services/coverage-ingest:coverage-ingest_test",
     "//services/egress-proxy/cmd/egress-proxy:egress-proxy_lib",
     "//services/egress-proxy/cmd/egress-proxy:egress-proxy_test",
+    "//services/egress-proxy/internal/oauthbroker:oauthbroker",
+    "//services/egress-proxy/internal/oauthbroker:oauthbroker_test",
     "//services/eri-restate/cmd/eri-restate:eri-restate_lib",
     "//services/eri-restate/cmd/eri-restate:eri-restate_test",
     "//services/eri-restate/internal/app:app",
