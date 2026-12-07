@@ -38,7 +38,6 @@ var validEngines = map[string]bool{
 
 var excludedDiscordSkills = map[string]bool{
 	"self-improvement": true,
-	"incident-triage":  true,
 	"ci-remediation":   true,
 }
 
@@ -46,6 +45,7 @@ var crossEvalExcludedSkills = map[string]bool{
 	"writing-go":                  true,
 	"vanadis-build-orchestration": true,
 	"codebase-sweep":              true,
+	"incident-triage":             true,
 }
 
 var allowlistedRuleFiles = []string{
