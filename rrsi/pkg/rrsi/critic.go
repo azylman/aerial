@@ -159,7 +159,7 @@ func ValidateSkillDiff(diffText string, cfg DiffGuardConfig) []DiffViolation {
 			case strings.HasPrefix(line, "+"):
 				newRem--
 				addedLines++
-				violations = append(violations, checkAddedLine(line[1:], currentFile, lineNum, forbidden)...)
+				violations = append(violations, checkAddedLine(line[1:], currentFile, lineNum, cfg.SkillName, forbidden)...)
 				continue
 			case strings.HasPrefix(line, "-"):
 				oldRem--
@@ -193,7 +193,7 @@ func ValidateSkillDiff(diffText string, cfg DiffGuardConfig) []DiffViolation {
 
 		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
 			addedLines++
-			violations = append(violations, checkAddedLine(line[1:], currentFile, lineNum, forbidden)...)
+			violations = append(violations, checkAddedLine(line[1:], currentFile, lineNum, cfg.SkillName, forbidden)...)
 		}
 	}
 
@@ -300,7 +300,7 @@ func parseHeaderPaths(line string) ([]string, bool) {
 	}
 }
 
-func checkAddedLine(content, currentFile string, lineNum int, forbidden []string) []DiffViolation {
+func checkAddedLine(content, currentFile string, lineNum int, skillName string, forbidden []string) []DiffViolation {
 	var violations []DiffViolation
 	lowerContent := strings.ToLower(content)
 	for _, tok := range forbidden {
@@ -316,15 +316,23 @@ func checkAddedLine(content, currentFile string, lineNum int, forbidden []string
 			})
 		}
 	}
-	if match := scenarioIDPattern.FindString(content); match != "" {
+	for _, match := range scenarioIDPattern.FindAllString(content, -1) {
+		if isAllowedToolToken(match, skillName) {
+			continue
+		}
 		violations = append(violations, DiffViolation{
 			Rule:    "scenario_id_leak",
 			File:    currentFile,
 			Line:    lineNum,
 			Message: fmt.Sprintf("added line references scenario ID %q", match),
 		})
+		break
 	}
 	return violations
+}
+
+func isAllowedToolToken(token, skillName string) bool {
+	return skillName == "data-visualization" && token == "D2"
 }
 
 func mergeForbiddenTokens(tokens []string) []string {
@@ -468,12 +476,18 @@ func buildAgyCriticPrompt(input CriticInput, maxBytes int) (string, error) {
 	if len(basePrompt) > maxBytes {
 		return "", oops.In(errDomain).Errorf("agy critic prompt exceeds %d byte argv limit (%d bytes without ledger)", maxBytes, len(basePrompt))
 	}
-	lo, hi := 1, len(input.Ledger)
+	return fitAgyPromptLedger(len(input.Ledger), maxBytes, basePrompt, func(keep int) string {
+		trimmed.Ledger = input.Ledger[len(input.Ledger)-keep:]
+		return BuildCriticPrompt(trimmed)
+	}), nil
+}
+
+func fitAgyPromptLedger(ledgerLen, maxBytes int, basePrompt string, render func(keep int) string) string {
+	lo, hi := 1, ledgerLen
 	best := basePrompt
 	for lo <= hi {
 		mid := lo + (hi-lo)/2
-		trimmed.Ledger = input.Ledger[len(input.Ledger)-mid:]
-		candidate := BuildCriticPrompt(trimmed)
+		candidate := render(mid)
 		if len(candidate) <= maxBytes {
 			best = candidate
 			lo = mid + 1
@@ -481,7 +495,7 @@ func buildAgyCriticPrompt(input CriticInput, maxBytes int) (string, error) {
 			hi = mid - 1
 		}
 	}
-	return best, nil
+	return best
 }
 
 func buildCriticCommand(engine, model, prompt string) (string, []string, []byte, error) {
