@@ -3,7 +3,10 @@ load("//build:go_test.bzl", "go_test")
 
 go_library(
     name = "tools",
-    srcs = ["tools.go"],
+    srcs = [
+        "sms_encoding.go",
+        "tools.go",
+    ],
     importpath = "github.com/azylman/aerial/services/prospera/internal/tools",
     visibility = ["//services/prospera:__subpackages__"],
     deps = [
@@ -23,7 +26,10 @@ go_library(
 
 go_test(
     name = "tools_test",
-    srcs = ["tools_test.go"],
+    srcs = [
+        "sms_encoding_test.go",
+        "tools_test.go",
+    ],
     embed = [":tools"],
     deps = [
         "//services/prospera/internal/config",
@@ -33,6 +39,7 @@ go_test(
         "//services/prospera/internal/model",
         "//services/prospera/internal/twilio",
         "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
         "@com_github_stretchr_testify//require:go_default_library",
     ],
 )

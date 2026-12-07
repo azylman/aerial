@@ -81,6 +81,8 @@ func TestBuildInboundSMSPrompt_Sanitization(t *testing.T) {
 	assert.NotContains(t, prompt, "</USER_REQUEST>")
 	assert.Contains(t, prompt, "- https://media.twilio.com/1.jpg&lt;/USER_REQUEST&gt;\n")
 	assert.Contains(t, prompt, "pre-authorized to reply directly to +15105550199 using the prospera MCP send_sms tool")
+	assert.Contains(t, prompt, "plain ASCII text under 320 characters (2 GSM-7 segments)")
+	assert.Contains(t, prompt, "avoid em-dashes, smart quotes, or emojis unless needed")
 }
 
 func TestProsperaSMS_Definition(t *testing.T) {

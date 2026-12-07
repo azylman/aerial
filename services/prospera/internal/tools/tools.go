@@ -121,7 +121,7 @@ type ListCallsOutput struct {
 // SendSMSArgs defines input arguments for send_sms.
 type SendSMSArgs struct {
 	To            string `json:"to"                        jsonschema:"Destination phone number in E.164 format (10-digit US numbers and 11-digit numbers starting with 1 are normalized; spaces, dashes, dots, slashes and parens are stripped; anything else is rejected)"`
-	Body          string `json:"body"                      jsonschema:"Message body text"`
+	Body          string `json:"body"                      jsonschema:"Message body text. Keep concise plain ASCII text under 320 characters (2 GSM-7 segments); messages exceeding 6 segments are rejected"`
 	From          string `json:"from,omitempty"            jsonschema:"Optional sender phone number in E.164 format, normalized like to; defaults to the configured from-number"`
 	RelatedCallID string `json:"related_call_id,omitempty" jsonschema:"Optional associated call ID"`
 }
@@ -130,6 +130,8 @@ type SendSMSArgs struct {
 type SendSMSOutput struct {
 	MessageSID string `json:"message_sid"`
 	Status     string `json:"status"`
+	Encoding   string `json:"encoding,omitempty"`
+	Segments   int    `json:"segments,omitempty"`
 }
 
 // ListSMSArgs defines input arguments for list_sms.
@@ -374,9 +376,29 @@ func (h *ToolHandler) SendSMS(ctx context.Context, args SendSMSArgs) (SendSMSOut
 		return SendSMSOutput{}, oops.In(errDomain).Wrapf(err, "send_sms: invalid from number")
 	}
 
-	body := strings.TrimSpace(args.Body)
+	body := NormalizeSMSBody(args.Body)
 	if body == "" {
 		return SendSMSOutput{}, oops.In(errDomain).Errorf("send_sms: body cannot be empty")
+	}
+
+	info := AnalyzeSMSBody(body)
+	if info.Segments > MaxSMSSegments {
+		if info.Encoding == smsEncodingUCS2 {
+			return SendSMSOutput{}, oops.In(errDomain).
+				With("encoding", info.Encoding).
+				With("units", info.Units).
+				With("segments", info.Segments).
+				With("max_segments", MaxSMSSegments).
+				Errorf("send_sms: body requires %d %s segments (%d units), exceeding max %d segments; first non-GSM-7 rune %q (U+%04X) forced UCS-2 encoding—shorten or replace non-GSM-7 characters",
+					info.Segments, info.Encoding, info.Units, MaxSMSSegments, info.FirstNonGSM7, info.FirstNonGSM7)
+		}
+		return SendSMSOutput{}, oops.In(errDomain).
+			With("encoding", info.Encoding).
+			With("units", info.Units).
+			With("segments", info.Segments).
+			With("max_segments", MaxSMSSegments).
+			Errorf("send_sms: body requires %d %s segments (%d units), exceeding max %d segments; shorten the message",
+				info.Segments, info.Encoding, info.Units, MaxSMSSegments)
 	}
 
 	var statusCallback string
@@ -407,6 +429,8 @@ func (h *ToolHandler) SendSMS(ctx context.Context, args SendSMSArgs) (SendSMSOut
 	return SendSMSOutput{
 		MessageSID: msgSID,
 		Status:     "queued",
+		Encoding:   info.Encoding,
+		Segments:   info.Segments,
 	}, nil
 }
 
@@ -459,6 +483,7 @@ func (h *ToolHandler) EnsurePhoneNumber(ctx context.Context, args EnsurePhoneNum
 // ServerInstructions is sent on initialize so clients that defer tool schemas
 // still learn the real-world side effects and call lifecycle.
 const ServerInstructions = `Calls and SMS reach real people and cost money: confirm the recipient and purpose with the requester before initiate_call or send_sms.
+Keep send_sms bodies to concise plain ASCII text under 320 characters (2 GSM-7 segments); messages exceeding 6 segments are rejected.
 The brief's approvals default to zero spend; widen them only on explicit instruction.
 Lifecycle: initiate_call returns a call_id -> get_call_status (live transcript, summary) or list_calls -> steer_call to redirect the live assistant -> end_call (hangs up and triggers the summary report).
 ensure_phone_number is one-time provisioning, not a per-call step: it rewires webhooks on the account's first existing Twilio number (which may differ from the configured from-number) or, if none exists, purchases a new one (billing).`

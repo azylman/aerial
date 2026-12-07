@@ -394,17 +394,21 @@ func TestToolHandler_ListCalls(t *testing.T) {
 }
 
 type toolHandlerSendSMSTestCase struct {
-	name          string
-	to            string
-	from          string
-	body          string
-	noConfigFrom  bool
-	noWebhookBase bool
-	twilioErr     string
-	saveErr       string
-	wantErr       bool
-	wantStatus    string
-	wantCallback  string
+	name            string
+	to              string
+	from            string
+	body            string
+	noConfigFrom    bool
+	noWebhookBase   bool
+	twilioErr       string
+	saveErr         string
+	wantErr         bool
+	wantErrContains string
+	wantStatus      string
+	wantCallback    string
+	wantBody        string
+	wantEncoding    string
+	wantSegments    int
 }
 
 func sendSMSCase(name, to, from, body string, noConfigFrom, noWebhookBase bool, twilioErr, saveErr string, wantErr bool, wantStatus, wantCallback string) toolHandlerSendSMSTestCase {
@@ -420,6 +424,9 @@ func sendSMSCase(name, to, from, body string, noConfigFrom, noWebhookBase bool, 
 		wantErr:       wantErr,
 		wantStatus:    wantStatus,
 		wantCallback:  wantCallback,
+		wantBody:      body,
+		wantEncoding:  "gsm-7",
+		wantSegments:  1,
 	}
 }
 
@@ -431,9 +438,50 @@ func TestToolHandler_SendSMS(t *testing.T) {
 		sendSMSCase("valid send", "+15105550199", "", "Test SMS message", false, false, "", "", false, "queued", wantHook),
 		sendSMSCase("valid send without webhook base url", "+15105550199", "", "Test SMS no hook", false, true, "", "", false, "queued", ""),
 		sendSMSCase("custom from number", "+15105550199", "+1 (510) 555-0188", "Test custom from", false, false, "", "", false, "queued", wantHook),
+		{
+			name:         "normalizes smart typography to gsm-7 before dispatch",
+			to:           "+15105550199",
+			body:         "  \u201CHello\u201D \u2014 it\u2019s ready\u2026\u200B  ",
+			wantStatus:   "queued",
+			wantCallback: wantHook,
+			wantBody:     `"Hello" - it's ready...`,
+			wantEncoding: "gsm-7",
+			wantSegments: 1,
+		},
+		{
+			name:         "ucs-2 emoji within segment limit succeeds",
+			to:           "+15105550199",
+			body:         "Dinner at 7 \U0001F35C",
+			wantStatus:   "queued",
+			wantCallback: wantHook,
+			wantBody:     "Dinner at 7 \U0001F35C",
+			wantEncoding: "ucs-2",
+			wantSegments: 1,
+		},
 		sendSMSCase("invalid phone number", "invalid", "", "Test", false, false, "", "", true, "", ""),
 		sendSMSCase("invalid source number", "+15105550199", "invalid-source-number", "Test", false, false, "", "", true, "", ""),
 		sendSMSCase("empty body", "+15105550199", "", "", false, false, "", "", true, "", ""),
+		{
+			name:            "zero-width only body rejected as empty",
+			to:              "+15105550199",
+			body:            "\u200B\u200C\u200D\uFEFF \u00A0",
+			wantErr:         true,
+			wantErrContains: "body cannot be empty",
+		},
+		{
+			name:            "gsm-7 over max segments rejected before twilio",
+			to:              "+15105550199",
+			body:            strings.Repeat("a", 919),
+			wantErr:         true,
+			wantErrContains: "7 gsm-7 segments",
+		},
+		{
+			name:            "ucs-2 over max segments rejected with offending rune",
+			to:              "+15105550199",
+			body:            strings.Repeat("a", 402) + "\U0001F600",
+			wantErr:         true,
+			wantErrContains: "U+1F600",
+		},
 		sendSMSCase("missing from in config", "+15105550199", "", "hi", true, false, "", "", true, "", ""),
 		sendSMSCase("twilio sms error", "+15105550199", "", "test", false, false, "twilio sms fail", "", true, "", ""),
 		sendSMSCase("store save error fallback", "+15105550199", "", "Test SMS message", false, false, "", "save failure", false, "queued", wantHook),
@@ -462,17 +510,30 @@ func TestToolHandler_SendSMS(t *testing.T) {
 			})
 			if tc.wantErr {
 				require.Error(t, err, "SendSMS()")
+				if tc.wantErrContains != "" {
+					require.ErrorContains(t, err, tc.wantErrContains, "SendSMS()")
+				}
+				if tc.twilioErr == "" {
+					require.Empty(t, env.twilio.SMSList, "twilio should not be called on preflight rejection")
+					msgs, listErr := env.store.ListVoiceMessages(context.Background(), 10)
+					require.NoError(t, listErr, "ListVoiceMessages()")
+					require.Empty(t, msgs, "store should not save message on preflight rejection")
+				}
 				return
 			}
 			require.NoError(t, err, "SendSMS()")
 			require.Equal(t, tc.wantStatus, out.Status, "SendSMS() out.Status")
+			require.Equal(t, tc.wantEncoding, out.Encoding, "SendSMS() out.Encoding")
+			require.Equal(t, tc.wantSegments, out.Segments, "SendSMS() out.Segments")
 			require.NotEmpty(t, out.MessageSID, "SendSMS() out.MessageSID")
 			require.Equal(t, tc.wantCallback, env.twilio.LastSendSMSStatusCallback, "LastSendSMSStatusCallback")
+			require.Equal(t, []string{tc.to + ":" + tc.wantBody}, env.twilio.SMSList, "twilio SMSList")
 			if tc.saveErr == "" {
 				msgs, listErr := env.store.ListVoiceMessages(context.Background(), 10)
 				require.NoError(t, listErr, "ListVoiceMessages()")
 				require.Len(t, msgs, 1, "saved voice messages")
 				require.Equal(t, "queued", msgs[0].DeliveryStatus, "saved DeliveryStatus")
+				require.Equal(t, tc.wantBody, msgs[0].Body, "saved Body")
 			}
 		})
 	}
