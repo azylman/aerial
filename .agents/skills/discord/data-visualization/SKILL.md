@@ -3,8 +3,12 @@ name: data-visualization
 description: >-
   TRIGGER — read FIRST when generating static charts, graphs, plots, data
   visualizations, metrics charts, or architecture, topology, flow, sequence,
-  and ER diagrams — load this skill before writing specs or rendering images
-  even if you have already started exploring the workspace.
+  and ER diagrams, OR whenever a Discord reply would otherwise reach for a
+  Markdown table or report benchmarks, RRSI matrices, latency/memory
+  comparisons, metric trends, feature grids, or multi-service topologies — load
+  this skill before writing specs, rendering images, or flattening structured
+  data into bullet walls, even if you have already started exploring the
+  workspace.
 ---
 
 # Headless Data Visualization & Diagram Generation
@@ -35,7 +39,15 @@ Pick the tool from the artifact type:
   ```
   Use `--layout dagre` for clean hierarchical trees/flows and `--layout elk` for dense multi-container architectures with cross-boundary edges.
 
-## 2. Data-Driven Chart Selection
+## 2. Charts vs. Styled PNG Tables vs. Brief Text
+
+Pick the lightest representation that preserves clarity without dumping bullet soup in Discord:
+
+- **Render a chart** (`vl-convert vl2png` / `vg2png`) when visual patterns, rankings, distributions, correlations, or time trends carry the insight.
+- **Render a styled PNG table** (`vl-convert svg2png --scale 2`) when exact multi-column scorecards, sparse feature matrices, or categorical comparisons read cleaner as a table than a chart. Build a clean SVG using the locked Catppuccin Mocha palette (`#181825` canvas, `#1e1e2e` row/card surface, `#252538` header/zebra surface, `#313244` 1px borders, `#cdd6f4` ink, `#a6adc8` muted ink, `#cba6f7`/`#a6e3a1`/`#f38ba8`/`#89b4fa` status accents, `Liberation Sans` font, tabular numerals) and rasterize at 2x DPI.
+- **Keep brief plain text** for 1–3 scalar values or simple pass/fail checks where an image would add friction.
+
+## 3. Data-Driven Chart Selection
 
 Select the visual form directly from the data structure and question—never wait for the user to name a chart type:
 
@@ -50,7 +62,7 @@ Select the visual form directly from the data structure and question—never wai
 - **Hierarchical proportions**: Full Vega treemap or partition (`vl-convert vg2png --scale 2`), or a faceted/grouped Vega-Lite breakdown when exact leaf comparison matters more than nested area.
 - **Service topology, request flow, sequence, or ER schema**: D2 (`d2 --layout dagre|elk`) rendered to SVG and rasterized with `vl-convert svg2png --scale 2`.
 
-## 3. Locked Aerial Theme Preset (Catppuccin Mocha Dark)
+## 4. Locked Aerial Theme Preset (Catppuccin Mocha Dark)
 
 Matches `web/theme/aerial-tokens.css` (`#181825` canvas, `#1e1e2e` surface, `#313244` border/grid, `#cdd6f4` ink, `#a6adc8` muted ink, `#cba6f7` / `#a6e3a1` / `#f38ba8` / `#fab387` / `#89b4fa` / `#94e2d5` accents).
 
@@ -252,7 +264,7 @@ classes: {
 }
 ```
 
-## 4. Anti-Patterns & Formatting Hygiene
+## 5. Anti-Patterns & Formatting Hygiene
 
 - **No pie/donut charts with `> 5` slices**: Use a sorted horizontal bar chart instead.
 - **No spaghetti charts or fake small multiples (`> 5` time series)**: Always use native Vega-Lite `facet`, `row`/`column`, or `repeat`—never plot `> 5` series on one un-faceted axis (even with muted highlight styling), never substitute a `rect` heatmap for multi-entity time trends, and never manually assemble a grid with `concat`/`vconcat`/`hconcat`.
@@ -261,7 +273,7 @@ classes: {
 - **No default unstyled Vega-Lite or bright full-bleed tiles**: Never ship default white backgrounds, default steelblue (`#4c78a8`) marks, or `100%`-opacity pastel treemap fills that turn a dark canvas light.
 - **No clipped or overlapping text**: Give horizontal bars enough `labelLimit`, rotate or thin dense x-axis ticks, and avoid colliding annotations.
 
-## 5. Mandatory Verification Gate
+## 6. Mandatory Verification Gate
 
 Before delivering any chart or diagram:
 

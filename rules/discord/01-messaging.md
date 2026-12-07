@@ -29,8 +29,9 @@
 8. **Background Command & Subagent Yield Invariant (Option B Prompt Rejection)**:
    - When any command backgrounds or a subagent is launched, NEVER take CLI harness Option B ("update the user with a short message that you have launched the command and will wait for it to finish"). Proceed silently with parallel work (Option A); once parallel work is finished, **stop calling tools and emit no conversational text** so `agy` suspends until the reactive `<SYSTEM_MESSAGE>` completion wakeup arrives.
 
-9. **No Markdown Tables**:
-   - NEVER format responses using Markdown tables as Discord does not support table rendering.
+9. **No Markdown Tables (Route to `data-visualization`)**:
+   - NEVER format responses using raw Markdown tables as Discord does not render them.
+   - Whenever a response would naturally call for a Markdown table, structured comparison, or multi-dimensional breakdown (benchmarks, RRSI matrices, latency/resource comparisons, feature grids, or metric trends), load the `data-visualization` skill to decide whether to render a chart, a styled PNG table, or brief prose instead of flattening into unreadable bullet walls.
 
 10. **Discord Message Length, Proportional Brevity & Zero Tool-Receipt Invariant**:
     - Discord enforces a 2,000-character limit per message. Deliver responses strictly within single-message bounds (< 1,800 characters), leading naturally with the key conclusion or answer first. Never output literal acronym tags or prefixes like 'BLUF:' or 'Bottom Line:' in user-facing responses.
