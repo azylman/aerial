@@ -151,10 +151,11 @@ func buildActionRows(a Approval, emojis *progresscard.EmojiSet) []discordgo.Mess
 			if label == "" {
 				label = opt.ID
 			}
+			emoji := buttonEmoji(opt, emojis)
 			row.Components = append(row.Components, discordgo.Button{
 				Label:    label,
-				Style:    buttonStyle(opt.Style),
-				Emoji:    buttonEmoji(opt, emojis),
+				Style:    buttonStyle(opt.Style, emoji != nil),
+				Emoji:    emoji,
 				CustomID: customID,
 				Disabled: disabled,
 			})
@@ -164,11 +165,23 @@ func buildActionRows(a Approval, emojis *progresscard.EmojiSet) []discordgo.Mess
 	return rows
 }
 
-func buttonStyle(style string) discordgo.ButtonStyle {
-	if style == StylePrimary {
+func buttonStyle(style string, hasEmoji bool) discordgo.ButtonStyle {
+	switch style {
+	case StylePrimary:
 		return discordgo.PrimaryButton
+	case StyleDanger:
+		if !hasEmoji {
+			return discordgo.DangerButton
+		}
+		return discordgo.SecondaryButton
+	case StyleSuccess:
+		if !hasEmoji {
+			return discordgo.SuccessButton
+		}
+		return discordgo.SecondaryButton
+	default:
+		return discordgo.SecondaryButton
 	}
-	return discordgo.SecondaryButton
 }
 
 func buttonEmoji(opt ApprovalOption, emojis *progresscard.EmojiSet) *discordgo.ComponentEmoji {
@@ -189,18 +202,7 @@ func buttonEmoji(opt ApprovalOption, emojis *progresscard.EmojiSet) *discordgo.C
 }
 
 func isDismissOption(opt ApprovalOption) bool {
-	if len(opt.Actions) > 0 || strings.TrimSpace(opt.WakePrompt) != "" {
-		return false
-	}
-	switch strings.ToLower(strings.TrimSpace(opt.ID)) {
-	case "dismiss", "cancel", "cancelled", "reject", "skip", "abort", "no", "none":
-		return true
-	}
-	switch strings.ToLower(strings.TrimSpace(opt.Label)) {
-	case "dismiss", "cancel", "reject", "skip", "abort", "no", "nevermind", "never mind":
-		return true
-	}
-	return false
+	return len(opt.Actions) == 0 && strings.TrimSpace(opt.WakePrompt) == ""
 }
 
 func statusColor(status string) int {

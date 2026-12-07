@@ -395,7 +395,7 @@ func TestRenderCardWithEmojis_NeutralButtonsAndStyleAEmojis(t *testing.T) {
 			{ID: "approve", Label: "Approve", Style: StyleSuccess, WakePrompt: "ship it"},
 			{ID: "reject", Label: "Reject", Style: StyleDanger, WakePrompt: "stop"},
 			{ID: "proceed", Label: "Proceed", Style: StylePrimary, WakePrompt: "go"},
-			{ID: "dismiss", Label: "Dismiss", Style: StyleSecondary},
+			{ID: "ignore", Label: "Ignore", Style: StyleSecondary},
 			{ID: "edit", Label: "Edit Plan", Style: StyleSecondary, WakePrompt: "edit"},
 		},
 	}
@@ -421,10 +421,33 @@ func TestRenderCardWithEmojis_NeutralButtonsAndStyleAEmojis(t *testing.T) {
 		{style: discordgo.SecondaryButton, emoji: nil},
 	}
 	for i, want := range wantButtons {
-		btn, ok := row.Components[i].(discordgo.Button)
-		require.True(t, ok)
+		btn, btnOK := row.Components[i].(discordgo.Button)
+		require.True(t, btnOK)
 		assert.Equal(t, want.style, btn.Style, "button[%d] style mismatch", i)
 		assert.Equal(t, want.emoji, btn.Emoji, "button[%d] emoji mismatch", i)
+	}
+
+	// Without custom emojis, danger and success fall back to native Discord button styles.
+	fallbackSend := RenderCardWithEmojis(appr, nil)
+	require.Len(t, fallbackSend.Components, 1)
+	fallbackContainer, ok := fallbackSend.Components[0].(*discordgo.Container)
+	require.True(t, ok)
+	fallbackRow, ok := fallbackContainer.Components[1].(discordgo.ActionsRow)
+	require.True(t, ok)
+	require.Len(t, fallbackRow.Components, 5)
+
+	wantFallbackStyles := []discordgo.ButtonStyle{
+		discordgo.SuccessButton,
+		discordgo.DangerButton,
+		discordgo.PrimaryButton,
+		discordgo.SecondaryButton,
+		discordgo.SecondaryButton,
+	}
+	for i, wantStyle := range wantFallbackStyles {
+		btn, btnOK := fallbackRow.Components[i].(discordgo.Button)
+		require.True(t, btnOK)
+		assert.Equal(t, wantStyle, btn.Style, "fallback button[%d] style mismatch", i)
+		assert.Nil(t, btn.Emoji, "fallback button[%d] emoji should be nil", i)
 	}
 }
 
