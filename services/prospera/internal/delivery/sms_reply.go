@@ -94,7 +94,7 @@ func buildInboundSMSPrompt(normFrom, msgID, body string, mediaURLs []string) str
 
 	fmt.Fprintf(&sb, "\nInstructions:\n"+
 		"- You are pre-authorized to reply directly to %s using the prospera MCP send_sms tool (no additional Discord confirmation is required for this reply).\n"+
-		"- Keep the SMS reply concise and plain-text only (no markdown tables or Discord formatting).\n"+
+		"- Keep the SMS reply concise, plain ASCII text under 320 characters (2 GSM-7 segments), with no markdown tables or Discord formatting; avoid em-dashes, smart quotes, or emojis unless needed.\n"+
 		"- Do NOT call initiate_call, do NOT call send_sms to any number other than %s, and do NOT perform destructive infrastructure mutations from SMS alone without explicit Discord confirmation.\n"+
 		"- After replying (or if no SMS reply is needed), post a brief confirmation/summary in this Discord thread.",
 		normFrom, normFrom)
