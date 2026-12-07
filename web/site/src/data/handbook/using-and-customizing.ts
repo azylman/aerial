@@ -192,9 +192,10 @@ muse_bin: /opt/harness/bin/muse`,
             'For authenticated workflows and user-approved purchases, pair browser sessions with scoped 1Password vault lookups and one-time Stripe virtual payment credentials.',
           ],
           steps: [
-            'Call `browser_navigate` to open a target URL in the isolated browser.',
-            'Call `browser_snapshot` to inspect interactive elements before clicking or typing.',
-            'Call `browser_click` and `browser_type` to complete form fields and navigation steps.',
+            'Call `browser_open_tab` (optionally with a target URL) to open an isolated tab and obtain a `tab_id`.',
+            'Call `browser_snapshot` with `tab_id` to inspect interactive elements before clicking or typing.',
+            'Call `browser_click` and `browser_type` with `tab_id` to complete form fields and navigation steps.',
+            'Call `browser_close_tab` with `tab_id` when finished to release the tab.',
             'Stop and ask the user whenever a site displays a CAPTCHA or anti-bot gate.',
           ],
           callout: {
