@@ -238,6 +238,11 @@ describe('SkillEvalSection Component', () => {
     expect(domainsLink.getAttribute('href')).toBe('https://github.com/azylman/aerial-rrsi-domains');
     expect(domainsLink.getAttribute('rel')).toBe('noopener noreferrer');
 
+    const harnessLink = screen.getByTestId('skill-eval-harness-link');
+    expect(harnessLink.getAttribute('href')).toBe('https://github.com/azylman/aerial/tree/main/rrsi');
+    expect(harnessLink.getAttribute('target')).toBe('_blank');
+    expect(harnessLink.getAttribute('rel')).toBe('noopener noreferrer');
+
     const docsLinks = Array.from(document.querySelectorAll('a[href^="#/docs"]'));
     expect(docsLinks).toHaveLength(0);
   });
