@@ -133,10 +133,7 @@ func normalizeBriefDefaults(b *CallBrief) {
 // RemotePartyNumber returns the external party's phone number for a call:
 // FromNumber for inbound calls and ToNumber for outbound calls.
 func RemotePartyNumber(call *VoiceCall) string {
-	if call == nil {
-		return ""
-	}
-	if strings.EqualFold(strings.TrimSpace(call.Direction), "inbound") {
+	if call.Direction == "inbound" {
 		return call.FromNumber
 	}
 	return call.ToNumber

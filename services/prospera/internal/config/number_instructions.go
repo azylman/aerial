@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -44,7 +45,6 @@ func LoadNumberInstructions(dir, rawNumber string) string {
 	}
 
 	dirPrefix := cleanDir + string(filepath.Separator)
-	foundRegular := false
 	for _, name := range candidates {
 		cleanTarget := filepath.Clean(filepath.Join(cleanDir, name))
 		if !strings.HasPrefix(cleanTarget, dirPrefix) {
@@ -56,16 +56,17 @@ func LoadNumberInstructions(dir, rawNumber string) string {
 			if errors.Is(statErr, os.ErrNotExist) {
 				continue
 			}
-			continue
+			slog.Warn("prospera: failed to stat number instructions", "dir", cleanDir, "file", cleanTarget, "error", statErr)
+			return cachedNumberInstructions(cacheKey)
 		}
 		if !info.Mode().IsRegular() {
 			continue
 		}
-		foundRegular = true
 
 		content, readErr := readNumberInstructionsFile(cleanTarget)
 		if readErr != nil {
-			continue
+			slog.Warn("prospera: failed to read number instructions", "dir", cleanDir, "file", cleanTarget, "error", readErr)
+			return cachedNumberInstructions(cacheKey)
 		}
 		if content != "" {
 			escaped := numberInstructionsCloseTagRe.ReplaceAllString(content, "&lt;/number_instructions&gt;")
@@ -76,18 +77,19 @@ func LoadNumberInstructions(dir, rawNumber string) string {
 		}
 
 		// File exists but is empty (e.g. git-sync torn read): return cached content if available.
-		numberInstructionsCache.mu.Lock()
-		cached := numberInstructionsCache.entries[cacheKey]
-		numberInstructionsCache.mu.Unlock()
-		return cached
+		return cachedNumberInstructions(cacheKey)
 	}
 
-	if !foundRegular {
-		numberInstructionsCache.mu.Lock()
-		delete(numberInstructionsCache.entries, cacheKey)
-		numberInstructionsCache.mu.Unlock()
-	}
+	numberInstructionsCache.mu.Lock()
+	delete(numberInstructionsCache.entries, cacheKey)
+	numberInstructionsCache.mu.Unlock()
 	return ""
+}
+
+func cachedNumberInstructions(key string) string {
+	numberInstructionsCache.mu.Lock()
+	defer numberInstructionsCache.mu.Unlock()
+	return numberInstructionsCache.entries[key]
 }
 
 func readNumberInstructionsFile(path string) (content string, retErr error) {

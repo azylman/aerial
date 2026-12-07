@@ -119,3 +119,17 @@ func TestLoadNumberInstructions_TornReadFallbackAndDeletionEviction(t *testing.T
 	require.NoError(t, os.Remove(path))
 	assert.Equal(t, "", LoadNumberInstructions(dir, "+15557778888"))
 }
+
+func TestLoadNumberInstructions_ReadErrorFallsBackToCache(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "+15558889999.md")
+	require.NoError(t, os.WriteFile(path, []byte("Cached before unreadable."), 0o600))
+	assert.Equal(t, "Cached before unreadable.", LoadNumberInstructions(dir, "+15558889999"))
+
+	require.NoError(t, os.Chmod(path, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+
+	assert.Equal(t, "Cached before unreadable.", LoadNumberInstructions(dir, "+15558889999"))
+}

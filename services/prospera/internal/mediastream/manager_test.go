@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -521,6 +523,81 @@ func TestCallSessionManager_HandleMediaWebSocketRequiresFactory(t *testing.T) {
 	require.Equal(t, 0, mgr.ActiveCount(), "ActiveCount()")
 	_, ok := tokenMgr.Consume(validTok)
 	require.True(t, ok, "stream token was consumed by the factory-less rejection, want it preserved for retry")
+}
+
+func TestCallSessionManager_HandleMediaWebSocket_NumberInstructions(t *testing.T) {
+	t.Parallel()
+
+	instrDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(instrDir, "+15551112222.md"), []byte("Inbound caller guidance."), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(instrDir, "+15553334444.md"), []byte("Outbound recipient guidance."), 0o600))
+
+	tests := []struct {
+		name      string
+		direction string
+		wantText  string
+	}{
+		{
+			name:      "inbound uses FromNumber",
+			direction: "inbound",
+			wantText:  "Inbound caller guidance.",
+		},
+		{
+			name:      "outbound uses ToNumber",
+			direction: "outbound",
+			wantText:  "Outbound recipient guidance.",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fakeStore := fakes.NewFakeStore()
+			callID := "call-ws-instr-" + tc.direction
+			require.NoError(t, fakeStore.CreateOutboundCall(context.Background(), model.VoiceCall{
+				CallID:     callID,
+				Direction:  tc.direction,
+				FromNumber: "+15551112222",
+				ToNumber:   "+15553334444",
+				Brief:      model.CallBrief{Task: "Check appointment"},
+			}, 5))
+
+			sess := newFakeManagedSession("", nil)
+			capFac := &captureFactory{sess: sess}
+			tokenMgr := twilio.NewStreamTokenManager(time.Now, nil)
+			tok, err := tokenMgr.Issue(callID, 10*time.Second)
+			require.NoError(t, err)
+
+			mgr := NewCallSessionManager(
+				fakes.StaticConfig{Cfg: &config.Config{NumberInstructionsDir: instrDir}},
+				fakeStore,
+				nil,
+				nil,
+				tokenMgr,
+				WithSessionFactory(capFac.factory),
+			)
+			srv := httptest.NewServer(http.HandlerFunc(mgr.HandleMediaWebSocket))
+			t.Cleanup(srv.Close)
+
+			wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "?token=" + tok
+			conn, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+			if resp != nil && resp.Body != nil {
+				t.Cleanup(func() { _ = resp.Body.Close() })
+			}
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = conn.Close() })
+
+			select {
+			case <-sess.ran:
+			case <-time.After(3 * time.Second):
+				require.FailNow(t, "timed out waiting for session.Run")
+			}
+
+			gotCfg, ok := capFac.last()
+			require.True(t, ok)
+			require.Contains(t, gotCfg.SystemPrompt, "NUMBER-SPECIFIC INSTRUCTIONS:\n"+tc.wantText)
+		})
+	}
 }
 
 type streamServeCase struct {

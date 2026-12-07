@@ -344,18 +344,8 @@ func TestRemotePartyNumber(t *testing.T) {
 		want string
 	}{
 		{
-			name: "nil call",
-			call: nil,
-			want: "",
-		},
-		{
 			name: "inbound returns FromNumber",
 			call: &VoiceCall{Direction: "inbound", FromNumber: "+15551112222", ToNumber: "+15553334444"},
-			want: "+15551112222",
-		},
-		{
-			name: "inbound case-insensitive",
-			call: &VoiceCall{Direction: " Inbound ", FromNumber: "+15551112222", ToNumber: "+15553334444"},
 			want: "+15551112222",
 		},
 		{
