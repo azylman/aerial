@@ -414,7 +414,9 @@ func (s *Server) toolBrowserClick(ctx context.Context, args ClickArgs) (string, 
 }
 
 func (s *Server) finishClick(ctx context.Context, openerTabID string, beforeIDs map[string]struct{}, resp map[string]any) (string, bool) {
-	if popup, ok, err := s.client.FindAndAttachPopup(ctx, openerTabID, beforeIDs); err == nil && ok {
+	if popup, ok, err := s.client.FindAndAttachPopup(ctx, openerTabID, beforeIDs); err != nil {
+		resp["popup_error"] = err.Error()
+	} else if ok {
 		resp["opened_tab_id"] = popup.TabID
 		resp["opened_url"] = config.SanitizePII(popup.URL)
 	}
@@ -627,7 +629,7 @@ func NewHTTPMux(srv *Server) *http.ServeMux {
 func RunServer(ctx context.Context, cfg *config.Config) error {
 	client := NewCDPClient(cfg)
 	defer func() {
-		if err := client.Close(); err != nil {
+		if err := client.CloseContext(context.WithoutCancel(ctx)); err != nil {
 			return
 		}
 	}()

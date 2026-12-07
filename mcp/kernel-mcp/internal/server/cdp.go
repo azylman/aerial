@@ -610,7 +610,8 @@ func (c *CDPClient) CloseTab(ctx context.Context, tabID string) error {
 	return nil
 }
 
-// FocusTab brings a managed tab to the foreground in Chromium (e.g. for Neko handoff).
+// FocusTab brings a managed tab to the foreground in Chromium (e.g. for Neko handoff)
+// and suspends its idle reaper until the next tool call on the tab.
 func (c *CDPClient) FocusTab(ctx context.Context, tabID string) (*TabInfo, error) {
 	if err := c.withForeground(ctx, tabID, func() error {
 		if _, err := c.sendTabCDP(ctx, tabID, "Page.bringToFront", nil); err != nil {
@@ -621,6 +622,12 @@ func (c *CDPClient) FocusTab(ctx context.Context, tabID string) (*TabInfo, error
 	}); err != nil {
 		return nil, err
 	}
+	c.stateMu.Lock()
+	if tab, ok := c.tabs[tabID]; ok && tab.idleTimer != nil {
+		tab.idleTimer.Stop()
+		tab.idleTimer = nil
+	}
+	c.stateMu.Unlock()
 	info := c.lookupTargetInfo(ctx, tabID, "")
 	return &info, nil
 }
@@ -1268,16 +1275,36 @@ func (c *CDPClient) CaptureScreenshot(ctx context.Context, tabID, format string)
 	return data, err
 }
 
-// Close stops all per-tab idle timers and closes the browser WebSocket cleanly.
+// Close stops all per-tab idle timers, best-effort closes managed targets, and closes the browser WebSocket cleanly.
 func (c *CDPClient) Close() error {
+	return c.CloseContext(context.Background())
+}
+
+// CloseContext stops all per-tab idle timers, best-effort closes managed targets using ctx, and closes the browser WebSocket cleanly.
+func (c *CDPClient) CloseContext(ctx context.Context) error {
 	c.stateMu.Lock()
 	c.closed = true
 	conn := c.activeConn
 	c.activeConn = nil
+	tabIDs := make([]string, 0, len(c.tabs))
+	for id := range c.tabs {
+		tabIDs = append(tabIDs, id)
+	}
 	c.clearAllTabsLocked()
 	c.stateMu.Unlock()
 
 	if conn != nil {
+		if len(tabIDs) > 0 {
+			closeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			for _, id := range tabIDs {
+				if _, err := c.sendCDPDirect(closeCtx, conn, "Target.closeTarget", map[string]any{
+					cdpParamTargetID: id,
+				}, ""); err != nil {
+					_ = err
+				}
+			}
+			cancel()
+		}
 		return conn.Close()
 	}
 	return nil

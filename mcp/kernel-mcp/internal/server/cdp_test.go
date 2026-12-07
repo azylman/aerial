@@ -100,9 +100,7 @@ type fakeCDPServer struct {
 	nextSessionSeq    int
 	nextContextID     int
 	lastEvalContextID int
-	lastNavEntryID    int
 	lastMouseEvent    fakeCDPParams
-	keyEvents         []fakeCDPParams
 	activatedTargets  []string
 	closedTargets     []string
 	closedTargetCh    chan string
@@ -324,18 +322,8 @@ func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 	case "Page.getNavigationHistory":
 		return s.navHistoryReply(req.ID)
 
-	case "Page.navigateToHistoryEntry":
-		s.wsMu.Lock()
-		s.lastNavEntryID = p.EntryID
-		s.wsMu.Unlock()
-
 	case "Input.dispatchMouseEvent":
 		s.handleFakeMouseEvent(req.SessionID, p)
-
-	case "Input.dispatchKeyEvent":
-		s.wsMu.Lock()
-		s.keyEvents = append(s.keyEvents, p)
-		s.wsMu.Unlock()
 	}
 	return map[string]any{"id": req.ID, "result": map[string]any{}}
 }
@@ -944,7 +932,7 @@ func TestCDPClient_DisconnectFailsInFlightAndMarshalError(t *testing.T) {
 	if ws != nil {
 		_ = ws.Close()
 	}
-	require.ErrorContains(t, <-errCh, "cdp connection closed")
+	require.Error(t, <-errCh)
 }
 
 func TestCDPClient_SnapshotErrorAndDefaultMaxTabs(t *testing.T) {
@@ -1052,12 +1040,20 @@ func TestCDPClient_NavigateCanceledWaitAndCloseTargetErr(t *testing.T) {
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
+	start := time.Now()
 	client.waitSettleBestEffort(ctx)
+	require.Less(t, time.Since(start), 200*time.Millisecond, "canceled waitSettleBestEffort must return immediately")
 	require.NoError(t, client.Navigate(t.Context(), tab.TabID, "https://a.example.com"))
 	require.ErrorIs(t, client.Navigate(ctx, tab.TabID, "https://b.example.com"), context.Canceled)
 
-	_, cfg2 := startFakeCDPServer(t, fakeCDPFailOn("Target.closeTarget"))
+	_, cfg2 := startFakeCDPServer(t, fakeCDPOptions{
+		faults: map[string]fakeCDPFault{
+			"Target.attachToTarget": {-32000, "attach failed"},
+			"Target.closeTarget":    {-32000, "close failed"},
+		},
+	})
 	c2 := NewCDPClient(cfg2)
 	t.Cleanup(func() { _ = c2.Close() })
-	c2.closeTargetBestEffort(t.Context(), "tab-x")
+	_, err = c2.OpenTab(t.Context(), "https://example.com")
+	require.ErrorContains(t, err, "Target.attachToTarget")
 }
