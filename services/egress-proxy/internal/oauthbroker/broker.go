@@ -106,13 +106,11 @@ type Broker struct {
 	now         func() time.Time
 }
 
-// NewBroker constructs a Broker. Static-only configs do not require a Store.
+// NewBroker constructs a Broker. When store is nil, static Bearer providers
+// remain active while OAuth2 operations return ErrStoreUnavailable.
 func NewBroker(cfg *ConfigHolder, store *Store, opts ...Option) (*Broker, error) {
 	if cfg == nil || cfg.Current() == nil {
 		return nil, oops.In(errDomain).New("config holder is nil or empty")
-	}
-	if cfg.Current().HasOAuth2Providers() && store == nil {
-		return nil, oops.In(errDomain).New("store is required when oauth2 providers are configured")
 	}
 	b := &Broker{
 		cfg:    cfg,
@@ -348,6 +346,15 @@ func (b *Broker) Status(ctx context.Context) ([]ProviderStatus, error) {
 				AuthType:  pc.AuthType,
 				Connected: configured,
 				Status:    status,
+			})
+			continue
+		}
+		if b.store == nil {
+			out = append(out, ProviderStatus{
+				Provider:  name,
+				AuthType:  pc.AuthType,
+				Connected: false,
+				Status:    "store_unavailable",
 			})
 			continue
 		}
