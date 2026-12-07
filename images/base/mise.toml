@@ -7,3 +7,5 @@ buildifier = "10.2.0"
 "github:stripe/link-cli" = { version = "1.7.1", version_prefix = "@stripe/link-cli@", asset_pattern = "link-cli-linux-x64", rename_exe = "link-cli" }
 "github:google-antigravity/antigravity-cli" = { version = "1.5.25", asset_pattern = "agy_cli_linux_x64.tar.gz", bin = "antigravity" }
 "github:bazel-contrib/target-determinator" = { version = "0.34.1", asset_pattern = "target-determinator.linux.amd64", rename_exe = "target-determinator" }
+"github:vega/vl-convert" = { version = "1.9.0", asset_pattern = "vl-convert_linux-64.zip", bin = "vl-convert" }
+"github:terrastruct/d2" = { version = "0.10.1", asset_pattern = "d2-v*-linux-amd64.tar.gz", bin = "d2" }
