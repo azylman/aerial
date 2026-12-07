@@ -680,11 +680,14 @@ func TestCDPClient_FindAndAttachPopupOpenerScoping(t *testing.T) {
 	require.NoError(t, err)
 
 	before := client.SnapshotPageTargetIDs(t.Context())
-	// Add a popup opened by t2 (should NOT match t1)
+	// Add a popup opened by t2 first and verify t1 does not match it.
 	fake.addTarget(cdpTargetInfo{TargetID: "popup-from-t2", Type: targetTypePage, URL: "https://example.com/p2", OpenerID: t2.TabID})
-	// Add a popup opened by t1 (SHOULD match t1)
-	fake.addTarget(cdpTargetInfo{TargetID: "popup-from-t1", Type: targetTypePage, URL: "https://example.com/p1", Title: "P1", OpenerID: t1.TabID})
+	_, ok, err := client.FindAndAttachPopup(t.Context(), t1.TabID, before)
+	require.NoError(t, err)
+	require.False(t, ok, "popup opened by t2 must not match t1")
 
+	// Add a popup opened by t1 and verify it is matched and attached.
+	fake.addTarget(cdpTargetInfo{TargetID: "popup-from-t1", Type: targetTypePage, URL: "https://example.com/p1", Title: "P1", OpenerID: t1.TabID})
 	popup, ok, err := client.FindAndAttachPopup(t.Context(), t1.TabID, before)
 	require.NoError(t, err)
 	require.True(t, ok)
@@ -777,13 +780,18 @@ func TestCDPClient_EvaluateJSExceptionAndMainWorldFallback(t *testing.T) {
 
 func TestCDPClient_NavigatePacingAndSettleDelay(t *testing.T) {
 	t.Parallel()
-	_, cfg := startFakeCDPServer(t, fakeCDPOptions{minNavInterval: 10 * time.Millisecond, settleDelay: 5 * time.Millisecond})
+	const minInterval = 40 * time.Millisecond
+	_, cfg := startFakeCDPServer(t, fakeCDPOptions{minNavInterval: minInterval, settleDelay: 2 * time.Millisecond})
 	client := NewCDPClient(cfg)
 	t.Cleanup(func() { _ = client.Close() })
-	tab, err := client.OpenTab(t.Context(), "https://example.com/1")
+	tab, err := client.OpenTab(t.Context(), "about:blank")
 	require.NoError(t, err)
-	require.NoError(t, client.Navigate(t.Context(), tab.TabID, "https://example.com/2"))
-	require.NoError(t, client.Navigate(t.Context(), tab.TabID, "https://example.com/3"))
+	start := time.Now()
+	require.NoError(t, client.Navigate(t.Context(), tab.TabID, "https://a.example.com/1"))
+	require.NoError(t, client.Navigate(t.Context(), tab.TabID, "https://b.example.com/2"))
+	require.GreaterOrEqual(t, time.Since(start), minInterval, "second navigation must respect minNavInterval pacing")
+	// Same-host navigation also succeeds with settle delay.
+	require.NoError(t, client.Navigate(t.Context(), tab.TabID, "https://b.example.com/3"))
 }
 
 func TestCDPClient_ScreenshotUnmarshalAndPressKeyLimit(t *testing.T) {
@@ -865,7 +873,7 @@ func TestCDPClient_GoBackCloseTabFocusTabErrors(t *testing.T) {
 
 func TestCDPClient_EvaluateJSDestroyedContextAndFrameTreeFallback(t *testing.T) {
 	t.Parallel()
-	_, cfg1 := startFakeCDPServer(t, fakeCDPOptions{
+	fake1, cfg1 := startFakeCDPServer(t, fakeCDPOptions{
 		evals: []fakeCDPEval{{match: "boom", err: "Execution context was destroyed"}},
 	})
 	c1 := NewCDPClient(cfg1)
@@ -874,6 +882,10 @@ func TestCDPClient_EvaluateJSDestroyedContextAndFrameTreeFallback(t *testing.T) 
 	require.NoError(t, err)
 	_, err = c1.EvaluateJS(t.Context(), tab1.TabID, "boom", true, true)
 	require.ErrorContains(t, err, "Execution context was destroyed")
+	// Destroyed context must have been cleared so the next evaluation creates a fresh isolated world (43, not 42).
+	_, err = c1.EvaluateJS(t.Context(), tab1.TabID, "1+1", true, true)
+	require.NoError(t, err)
+	require.Equal(t, 43, fake1.getLastEvalContextID())
 
 	_, cfg2 := startFakeCDPServer(t, fakeCDPFailOn("Page.getFrameTree"))
 	c2 := NewCDPClient(cfg2)
@@ -962,9 +974,13 @@ func TestCDPClient_IdleTimerCleanupOnEvictAndClose(t *testing.T) {
 	_, err = client.EvaluateJS(t.Context(), t1.TabID, "1", true, true)
 	require.NoError(t, err)
 
-	// Evict empty IDs (no-op) and real tabs with active timers
+	// Evict empty IDs (no-op) and verify all 3 tabs remain tracked.
 	client.evictTabBySession("")
 	client.evictTabByID("")
+	client.stateMu.Lock()
+	require.Len(t, client.tabs, 3)
+	client.stateMu.Unlock()
+
 	client.evictTabByID(t1.TabID)
 	fake.removeTarget(t2.TabID)
 	tabs, err := client.ListTabs(t.Context())
@@ -972,11 +988,14 @@ func TestCDPClient_IdleTimerCleanupOnEvictAndClose(t *testing.T) {
 	require.Len(t, tabs, 1)
 	require.Equal(t, t3.TabID, tabs[0].TabID)
 
-	// CloseTab stops timer; reapIdleTab on missing/closed is a no-op
+	// CloseTab stops timer; reapIdleTab on missing/closed is a no-op (no extra Target.closeTarget).
 	require.NoError(t, client.CloseTab(t.Context(), t3.TabID))
+	closedBefore := len(fake.getClosedTargets())
 	client.reapIdleTab(t.Context(), "missing", "missing")
+	require.Len(t, fake.getClosedTargets(), closedBefore)
 	require.NoError(t, client.Close())
 	client.reapIdleTab(t.Context(), t3.TabID, "sess")
+	require.Len(t, fake.getClosedTargets(), closedBefore)
 }
 
 func TestCDPClient_PopupAndConnectionErrors(t *testing.T) {
@@ -1003,7 +1022,11 @@ func TestCDPClient_PopupAndConnectionErrors(t *testing.T) {
 	require.NoError(t, client.PressKey(t.Context(), tab.TabID, "Enter", nil, 0))
 	require.ErrorContains(t, client.PressKey(t.Context(), tab.TabID, "F5", nil, 1), "unsupported key")
 
-	// Popup already tracked returns existing TabInfo
+	// Popup already tracked returns existing TabInfo without re-attaching.
+	client.stateMu.Lock()
+	origSess := client.tabs[tab.TabID].sessionID
+	client.stateMu.Unlock()
+
 	before := client.SnapshotPageTargetIDs(t.Context())
 	delete(before, tab.TabID)
 	fake.wsMu.Lock()
@@ -1015,6 +1038,9 @@ func TestCDPClient_PopupAndConnectionErrors(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Equal(t, tab.TabID, got.TabID)
+	client.stateMu.Lock()
+	require.Equal(t, origSess, client.tabs[tab.TabID].sessionID, "already-tracked popup must reuse existing session")
+	client.stateMu.Unlock()
 }
 
 func TestCDPClient_NavigateCanceledWaitAndCloseTargetErr(t *testing.T) {
