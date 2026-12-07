@@ -71,33 +71,6 @@ func TestSanitizePII(t *testing.T) {
 	}
 }
 
-func TestValidateASIN(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		asin     string
-		expected bool
-	}{
-		{"valid alphanumeric 10 chars", "B08N5WRWNW", true},
-		{"valid numeric 10 chars", "1234567890", true},
-		{"valid alpha 10 chars", "ABCDEFGHIJ", true},
-		{"too short 9 chars", "B08N5WRWN", false},
-		{"too long 11 chars", "B08N5WRWNWX", false},
-		{"contains dash", "B08N5-RWNW", false},
-		{"contains space", "B08N5 WRNW", false},
-		{"empty string", "", false},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got := ValidateASIN(tc.asin)
-			require.Equal(t, tc.expected, got, "ValidateASIN(%q)", tc.asin)
-		})
-	}
-}
-
 func TestTruncateContent(t *testing.T) {
 	t.Parallel()
 
@@ -227,12 +200,6 @@ func TestScriptBuilders(t *testing.T) {
 		{"build focus and clear true", BuildFocusAndClearScript("input#search", true), `el.value = ""`},
 		{"build focus and clear false", BuildFocusAndClearScript("input#search", false), `false`},
 		{"build dispatch input events", BuildDispatchInputEventsScript("input#name"), `Event("input"`},
-		{"build amazon search script limit", BuildAmazonSearchScript(7), "Math.min(nodes.length, 7)"},
-		{"build amazon search script default limit", BuildAmazonSearchScript(0), "Math.min(nodes.length, 5)"},
-		{"build amazon search script delivery recipe", BuildAmazonSearchScript(5), `delivery-recipe`},
-		{"build amazon cart script", BuildAmazonCartScript(), ".a-truncate-full"},
-		{"build amazon add to cart script", BuildAmazonAddToCartScript(), "#newAccordionRow_0"},
-		{"build amazon cart count script", BuildAmazonCartCountScript(), "#attachSiNoCoverage"},
 	}
 
 	for _, tc := range tests {
@@ -300,7 +267,7 @@ func TestLoadConfig(t *testing.T) {
 	)
 	tmpDir := t.TempDir()
 	files := map[string]string{
-		"config.yaml": "port: \"4099\"\ncdp_host: \"custom.aerial\"\ncdp_port: \"9333\"\nsettle_delay: \"250ms\"\nidle_timeout: \"30s\"\nmin_nav_interval: \"2s\"\n",
+		"config.yaml": "port: \"4099\"\ncdp_host: \"custom.aerial\"\ncdp_port: \"9333\"\nsettle_delay: \"250ms\"\nidle_timeout: \"30s\"\nmin_nav_interval: \"2s\"\nmax_tabs: 12\ntab_idle_timeout: \"5m\"\n",
 		"empty.yaml":  "",
 		"bad.yaml":    "port: [invalid",
 	}
@@ -308,8 +275,8 @@ func TestLoadConfig(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(tmpDir, name), []byte(body), 0o600))
 	}
 	valid := filepath.Join(tmpDir, "config.yaml")
-	defaults := Config{"4018", "", "9222", 500 * ms, 15 * sec, 1 * sec}
-	fromYAML := Config{"4099", "custom.aerial", "9333", 250 * ms, 30 * sec, 2 * sec}
+	defaults := Config{"4018", "", "9222", 500 * ms, 15 * sec, 1 * sec, 8, 15 * time.Minute}
+	fromYAML := Config{"4099", "custom.aerial", "9333", 250 * ms, 30 * sec, 2 * sec, 12, 5 * time.Minute}
 
 	tests := []struct {
 		name           string
@@ -324,7 +291,7 @@ func TestLoadConfig(t *testing.T) {
 		{name: "valid YAML loaded successfully", path: valid, want: fromYAML},
 		{name: "invalid YAML returns error", path: filepath.Join(tmpDir, "bad.yaml"), wantErr: "failed to parse config YAML from"},
 		{name: "directory path returns read error", path: tmpDir, wantErr: "failed to read config file"},
-		{name: "env PORT override", path: valid, envKey: "PORT", envVal: "5055", want: Config{"5055", "custom.aerial", "9333", 250 * ms, 30 * sec, 2 * sec}},
+		{name: "env PORT override", path: valid, envKey: "PORT", envVal: "5055", want: Config{"5055", "custom.aerial", "9333", 250 * ms, 30 * sec, 2 * sec, 12, 5 * time.Minute}},
 	}
 
 	for _, tc := range tests {

@@ -18,10 +18,7 @@ import (
 
 const errDomain = "kernel-mcp.config"
 
-var (
-	cardPattern = regexp.MustCompile(`\b(?:\d[ -]*?){13,16}\b`)
-	asinPattern = regexp.MustCompile(`^[A-Za-z0-9]{10}$`)
-)
+var cardPattern = regexp.MustCompile(`\b(?:\d[ -]*?){13,16}\b`)
 
 // UnmarshalOptional decodes raw into dst when present, leaving dst untouched on empty or invalid input.
 func UnmarshalOptional(raw []byte, dst any) {
@@ -59,11 +56,6 @@ func SanitizePII(text string) string {
 		}
 		return m
 	})
-}
-
-// ValidateASIN checks if the input is a valid 10-character alphanumeric Amazon ASIN.
-func ValidateASIN(asin string) bool {
-	return asinPattern.MatchString(asin)
 }
 
 // TruncateContent caps text to maxLength (defaulting to 15000 if <= 0), appending "\n...[truncated]" when truncated.
@@ -318,105 +310,6 @@ func BuildDispatchInputEventsScript(selector string) string {
 })()`, selJSON)
 }
 
-// BuildAmazonSearchScript builds a JS expression extracting up to maxResults search results.
-func BuildAmazonSearchScript(maxResults int) string {
-	if maxResults <= 0 {
-		maxResults = 5
-	}
-	return fmt.Sprintf(`(() => {
-  const items = [];
-  const nodes = document.querySelectorAll('[data-component-type="s-search-result"]');
-  const limit = Math.min(nodes.length, %d);
-  for (let i = 0; i < limit; i++) {
-    const el = nodes[i];
-    const asin = el.getAttribute('data-asin') || '';
-    const spans = Array.from(el.querySelectorAll('h2 span')).map(s => (s.innerText || s.textContent || '').trim()).filter((v, idx, a) => v && a.indexOf(v) === idx);
-    const titleEl = el.querySelector('h2 a span') || el.querySelector('h2');
-    const title = spans.length ? spans.join(' ') : (titleEl ? titleEl.innerText.trim() : '');
-    const priceEl = el.querySelector('.a-price .a-offscreen') || el.querySelector('.a-price');
-    const price = priceEl ? priceEl.innerText.trim() : '';
-    const ratingEl = el.querySelector('.a-icon-alt');
-    const rating = ratingEl ? ratingEl.innerText.trim() : '';
-    const reviewsEl = el.querySelector('.a-size-small .a-link-normal span') || el.querySelector('[aria-label*="ratings"]');
-    const reviews = reviewsEl ? reviewsEl.innerText.trim() : '';
-    const prime = !!(el.querySelector('.a-icon-prime') || el.querySelector('[aria-label="Amazon Prime"]'));
-    const delivEl = el.querySelector('[data-cy="delivery-recipe"]');
-    const delivery = delivEl ? (delivEl.innerText || delivEl.textContent || '').replace(/\s+/g, ' ').trim() : '';
-    const linkEl = el.querySelector('h2 a') || (el.querySelector('h2') && el.querySelector('h2').closest('a')) || el.querySelector('a[href*="/dp/"]');
-    let itemUrl = linkEl ? linkEl.getAttribute('href') : '';
-    if (itemUrl && itemUrl.startsWith('/')) {
-      itemUrl = 'https://www.amazon.com' + itemUrl;
-    }
-    items.push({ asin, title, price, rating, reviews, prime, delivery, url: itemUrl });
-  }
-  return items;
-})()`, maxResults)
-}
-
-// BuildAmazonCartScript builds a JS expression extracting Amazon cart subtotal, count, and items.
-func BuildAmazonCartScript() string {
-	return `(() => {
-  const subtotalEl = document.querySelector('#sc-subtotal-amount-activecart') || document.querySelector('#sc-subtotal-amount-buybox') || document.querySelector('.sc-price');
-  const subtotal = subtotalEl ? subtotalEl.innerText.trim() : '';
-  const countEl = document.querySelector('#sc-subtotal-label-activecart') || document.querySelector('#nav-cart-count');
-  const countText = countEl ? countEl.innerText.trim() : '';
-
-  const items = [];
-  const itemNodes = document.querySelectorAll('[data-asin][data-bundle-asins], .sc-list-item, [data-asin]');
-  itemNodes.forEach(el => {
-    const asin = el.getAttribute('data-asin') || '';
-    if (!asin || items.some(it => it.asin === asin)) return;
-    const titleEl = el.querySelector('.a-truncate-full') || el.querySelector('.sc-product-title') || el.querySelector('.a-truncate-cut');
-    const title = titleEl ? (titleEl.textContent || titleEl.innerText || '').trim() : '';
-    const priceEl = el.querySelector('.sc-product-price') || el.querySelector('.a-price .a-offscreen');
-    const price = priceEl ? priceEl.innerText.trim() : '';
-    const qtyEl = el.querySelector('input[name="quantity"]') || el.querySelector('select[name="quantity"]') || el.querySelector('.a-dropdown-prompt') || el.querySelector('[data-quantity]');
-    const quantity = qtyEl ? (qtyEl.value || qtyEl.innerText || qtyEl.getAttribute('data-quantity') || '1').trim() : '1';
-    if (title || price) {
-      items.push({ asin, title, price, quantity });
-    }
-  });
-
-  return { subtotal, count: countText, items };
-})()`
-}
-
-// BuildAmazonAddToCartScript builds a JS expression locating the add to cart button, expanding collapsed New buybox accordions if needed.
-func BuildAmazonAddToCartScript() string {
-	return `(() => {
-  const sel = '#add-to-cart-button, input[name="submit.add-to-cart"], #buy-now-button';
-  let btn = document.querySelector(sel);
-  if (!btn) {
-    const acc = document.querySelector('#newAccordionRow_0 a, #newAccordionRow_1 a, [data-csa-c-slot-id="newAccordionRow"] a');
-    if (acc) { try { acc.click(); } catch (_) {} btn = document.querySelector(sel); }
-  }
-  const titleEl = document.querySelector('#productTitle');
-  const productTitle = titleEl ? titleEl.innerText.trim() : '';
-  if (!btn) return { found: false, hasRect: false, x: 0, y: 0, width: 0, height: 0, productTitle };
-  btn.scrollIntoView({ behavior: 'instant', block: 'center' });
-  const rect = btn.getBoundingClientRect();
-  const hasRect = !!(rect && rect.width > 0 && rect.height > 0);
-  const x = hasRect ? Math.round(rect.left + rect.width / 2) : 0;
-  const y = hasRect ? Math.round(rect.top + rect.height / 2) : 0;
-  const width = hasRect ? Math.round(rect.width) : 0;
-  const height = hasRect ? Math.round(rect.height) : 0;
-  if (!hasRect) {
-    try { btn.click(); } catch (_) {}
-  }
-  return { found: true, hasRect, x, y, width, height, productTitle };
-})()`
-}
-
-// BuildAmazonCartCountScript dismisses any post-add warranty drawer and extracts the active nav cart count.
-func BuildAmazonCartCountScript() string {
-	return `(() => {
-  const noThanks = document.querySelector('#attachSiNoCoverage input, #attachSiNoCoverage-announce, button[id*="SiNoCoverage"]');
-  if (noThanks) { try { noThanks.click(); } catch (_) {} }
-  const el = document.querySelector('#nav-cart-count');
-  return el ? el.innerText.trim() : '';
-})()`
-}
-
 // Config represents service runtime configuration.
 type Config struct {
 	Port           string        `yaml:"port"`
@@ -425,6 +318,8 @@ type Config struct {
 	SettleDelay    time.Duration `yaml:"settle_delay"`
 	IdleTimeout    time.Duration `yaml:"idle_timeout"`
 	MinNavInterval time.Duration `yaml:"min_nav_interval"`
+	MaxTabs        int           `yaml:"max_tabs"`
+	TabIdleTimeout time.Duration `yaml:"tab_idle_timeout"`
 }
 
 // ConfigYAML is the file format for YAML configs.
@@ -435,6 +330,8 @@ type ConfigYAML struct {
 	SettleDelay    string `yaml:"settle_delay"`
 	IdleTimeout    string `yaml:"idle_timeout"`
 	MinNavInterval string `yaml:"min_nav_interval"`
+	MaxTabs        int    `yaml:"max_tabs"`
+	TabIdleTimeout string `yaml:"tab_idle_timeout"`
 }
 
 // ParseURLHostPort extracts host and port from a URL string if valid.
@@ -465,6 +362,8 @@ func LoadConfig(path string, getenv func(string) string) (*Config, error) {
 		SettleDelay:    500 * time.Millisecond,
 		IdleTimeout:    15 * time.Second,
 		MinNavInterval: 1 * time.Second,
+		MaxTabs:        8,
+		TabIdleTimeout: 15 * time.Minute,
 	}
 
 	if err := applyYAMLFile(cfg, strings.TrimSpace(path)); err != nil {
@@ -519,6 +418,14 @@ func applyYAMLFile(cfg *Config, configPath string) error {
 	if v := strings.TrimSpace(ycfg.MinNavInterval); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			cfg.MinNavInterval = d
+		}
+	}
+	if ycfg.MaxTabs > 0 {
+		cfg.MaxTabs = ycfg.MaxTabs
+	}
+	if v := strings.TrimSpace(ycfg.TabIdleTimeout); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.TabIdleTimeout = d
 		}
 	}
 	return nil

@@ -3,10 +3,12 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,19 +23,41 @@ import (
 const errDomain = "kernel-mcp.server"
 
 const (
-	cdpParamType   = "type"
-	cdpParamButton = "button"
-	targetTypePage = "page"
-	keyBackspace   = "Backspace"
+	cdpParamType     = "type"
+	cdpParamButton   = "button"
+	cdpParamTargetID = "targetId"
+	cdpParamURL      = "url"
+	targetTypePage   = "page"
+	keyBackspace     = "Backspace"
+	defaultMaxTabs   = 8
 )
 
-// TargetInfo represents a CDP target returned from /json/list.
-type TargetInfo struct {
-	ID                   string `json:"id"`
-	Type                 string `json:"type"`
-	Title                string `json:"title"`
-	URL                  string `json:"url"`
-	WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
+// ErrTabNotFound is returned when an operation references an unknown or expired tab_id.
+var ErrTabNotFound = errors.New("tab not found")
+
+// TabInfo describes an open browser tab managed by CDPClient.
+type TabInfo struct {
+	TabID string `json:"tab_id"`
+	URL   string `json:"url"`
+	Title string `json:"title"`
+}
+
+type cdpTargetInfo struct {
+	TargetID string `json:"targetId"`
+	Type     string `json:"type"`
+	Title    string `json:"title"`
+	URL      string `json:"url"`
+	OpenerID string `json:"openerId"`
+}
+
+type managedTab struct {
+	targetID          string
+	sessionID         string
+	isolatedContextID int
+	lastNavHost       string
+	nextNavAt         time.Time
+	lastUsed          time.Time
+	idleTimer         *time.Timer
 }
 
 // cdpResponse encapsulates the result or error of a CDP command.
@@ -53,7 +77,7 @@ type pendingReq struct {
 	ch   chan cdpResponse
 }
 
-// CDPClient manages a WebSocket connection to Chromium CDP.
+// CDPClient multiplexes isolated browser tabs over Chromium's browser-level CDP WebSocket.
 type CDPClient struct {
 	cfg        *config.Config
 	httpClient *http.Client
@@ -61,21 +85,17 @@ type CDPClient struct {
 
 	initMu  sync.Mutex
 	writeMu sync.Mutex
+	fgMu    sync.Mutex
 	stateMu sync.Mutex
 
-	activeConn        *websocket.Conn
-	activeTargetID    string
-	activeSessionID   string
-	lastNavHost       string
-	nextNavAt         time.Time
-	isolatedContextID int
-	inFlight          int
-	idleTimer         *time.Timer
-	pending           map[int64]pendingReq
-	msgID             atomic.Int64
+	activeConn *websocket.Conn
+	tabs       map[string]*managedTab
+	pending    map[int64]pendingReq
+	closed     bool
+	msgID      atomic.Int64
 }
 
-// NewCDPClient creates a new CDP client.
+// NewCDPClient creates a new browser-level CDP client.
 func NewCDPClient(cfg *config.Config) *CDPClient {
 	return &CDPClient{
 		cfg: cfg,
@@ -85,123 +105,64 @@ func NewCDPClient(cfg *config.Config) *CDPClient {
 		dialer: &websocket.Dialer{
 			HandshakeTimeout: 5 * time.Second,
 		},
+		tabs:    make(map[string]*managedTab),
 		pending: make(map[int64]pendingReq),
 	}
 }
 
-// ActiveTargetID returns the currently tracked CDP page target ID.
-func (c *CDPClient) ActiveTargetID() string {
-	c.stateMu.Lock()
-	defer c.stateMu.Unlock()
-	return c.activeTargetID
+func (c *CDPClient) maxTabs() int {
+	if c.cfg != nil && c.cfg.MaxTabs > 0 {
+		return c.cfg.MaxTabs
+	}
+	return defaultMaxTabs
 }
 
-// listTargets queries /json/list on the CDP host and returns all raw targets and the resolved host.
-func (c *CDPClient) listTargets(ctx context.Context) ([]TargetInfo, string, error) {
+func tabNotFoundErr(tabID string) error {
+	return oops.In(errDomain).With("tab_id", tabID).Wrapf(ErrTabNotFound, "tab %q not found; call browser_open_tab to open a new tab", tabID)
+}
+
+// getBrowserWSURL queries /json/version on the CDP host and returns the rewritten browser WebSocket URL.
+func (c *CDPClient) getBrowserWSURL(ctx context.Context) (string, error) {
 	if c.cfg == nil || strings.TrimSpace(c.cfg.CDPHost) == "" {
-		return nil, "", oops.In(errDomain).New("cdp host is not configured")
+		return "", oops.In(errDomain).New("cdp host is not configured")
 	}
 	resolvedHost := config.ResolveCDPHost(ctx, c.cfg.CDPHost, net.DefaultResolver.LookupHost)
-	listURL := fmt.Sprintf("http://%s/json/list", net.JoinHostPort(resolvedHost, c.cfg.CDPPort))
+	versionURL := fmt.Sprintf("http://%s/json/version", net.JoinHostPort(resolvedHost, c.cfg.CDPPort))
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, listURL, http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, versionURL, http.NoBody)
 	if err != nil {
-		return nil, "", oops.In(errDomain).Wrapf(err, "create cdp list request error")
+		return "", oops.In(errDomain).Wrapf(err, "create cdp version request")
 	}
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, "", oops.In(errDomain).Wrapf(err, "cdp target query failed for %s", listURL)
+		return "", oops.In(errDomain).Wrapf(err, "cdp version query failed for %s", versionURL)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", oops.In(errDomain).Errorf("cdp target query returned status %d", resp.StatusCode)
+		return "", oops.In(errDomain).Errorf("cdp version query returned status %d", resp.StatusCode)
 	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, "", oops.In(errDomain).Wrapf(err, "read cdp target body")
+		return "", oops.In(errDomain).Wrapf(err, "read cdp version body")
 	}
 
-	var targets []TargetInfo
-	if err := json.Unmarshal(body, &targets); err != nil {
-		return nil, "", oops.In(errDomain).Wrapf(err, "parse cdp target response")
+	var ver struct {
+		WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
 	}
-	return targets, resolvedHost, nil
+	if err := json.Unmarshal(body, &ver); err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "parse cdp version response")
+	}
+	if strings.TrimSpace(ver.WebSocketDebuggerURL) == "" {
+		return "", oops.In(errDomain).New("cdp version response missing webSocketDebuggerUrl")
+	}
+
+	return config.RewriteWSUrl(ver.WebSocketDebuggerURL, resolvedHost, c.cfg.CDPPort), nil
 }
 
-// ListPageTargets queries /json/list and returns page targets, preferring non-chrome:// pages when present.
-func (c *CDPClient) ListPageTargets(ctx context.Context) ([]TargetInfo, error) {
-	targets, _, err := c.listTargets(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var nonChrome, allPages []TargetInfo
-	for _, t := range targets {
-		if t.Type != targetTypePage {
-			continue
-		}
-		allPages = append(allPages, t)
-		if t.URL != "" && !strings.HasPrefix(t.URL, "chrome://") {
-			nonChrome = append(nonChrome, t)
-		}
-	}
-	if len(nonChrome) > 0 {
-		return nonChrome, nil
-	}
-	return allPages, nil
-}
-
-// getActivePageTarget queries /json/list on the CDP host and returns target ID and WS URL.
-func (c *CDPClient) getActivePageTarget(ctx context.Context) (string, string, error) {
-	targets, resolvedHost, err := c.listTargets(ctx)
-	if err != nil {
-		return "", "", err
-	}
-
-	c.stateMu.Lock()
-	preferredID := c.activeTargetID
-	c.stateMu.Unlock()
-
-	var selected *TargetInfo
-	if preferredID != "" {
-		for i := range targets {
-			if targets[i].Type == targetTypePage && targets[i].ID == preferredID {
-				selected = &targets[i]
-				break
-			}
-		}
-	}
-	if selected == nil {
-		for i := range targets {
-			if targets[i].Type == targetTypePage && targets[i].URL != "" && !strings.HasPrefix(targets[i].URL, "chrome://") {
-				selected = &targets[i]
-				break
-			}
-		}
-	}
-	if selected == nil {
-		for i := range targets {
-			if targets[i].Type == targetTypePage {
-				selected = &targets[i]
-				break
-			}
-		}
-	}
-	if selected == nil {
-		return "", "", oops.In(errDomain).New("no open page target found in browser")
-	}
-
-	c.stateMu.Lock()
-	c.activeTargetID = selected.ID
-	c.stateMu.Unlock()
-
-	wsURL := config.RewriteWSUrl(selected.WebSocketDebuggerURL, resolvedHost, c.cfg.CDPPort)
-	return selected.ID, wsURL, nil
-}
-
-// readLoop listens for incoming CDP messages and routes them to pending channels.
+// readLoop listens for incoming CDP messages and routes them to pending channels or tab eviction handlers.
 func (c *CDPClient) readLoop(conn *websocket.Conn) {
 	for {
 		_, data, err := conn.ReadMessage()
@@ -217,6 +178,7 @@ func (c *CDPClient) readLoop(conn *websocket.Conn) {
 			Method string          `json:"method"`
 			Params struct {
 				SessionID string `json:"sessionId"`
+				TargetID  string `json:"targetId"`
 			} `json:"params"`
 		}
 
@@ -224,9 +186,13 @@ func (c *CDPClient) readLoop(conn *websocket.Conn) {
 			continue
 		}
 
-		if msg.Method == "Target.detachedFromTarget" {
-			c.handleDisconnect(conn, oops.In(errDomain).New("target detached"))
-			return
+		switch msg.Method {
+		case "Target.detachedFromTarget":
+			c.evictTabBySession(msg.Params.SessionID)
+			continue
+		case "Target.targetDestroyed":
+			c.evictTabByID(msg.Params.TargetID)
+			continue
 		}
 
 		if msg.ID != 0 {
@@ -247,69 +213,104 @@ func (c *CDPClient) readLoop(conn *websocket.Conn) {
 	}
 }
 
-// stopIdleTimerLocked stops and clears the idle timer. Caller must hold stateMu.
-func (c *CDPClient) stopIdleTimerLocked() {
-	if c.idleTimer != nil {
-		c.idleTimer.Stop()
-		c.idleTimer = nil
+func (c *CDPClient) evictTabBySession(sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	for id, tab := range c.tabs {
+		if tab.sessionID == sessionID {
+			if tab.idleTimer != nil {
+				tab.idleTimer.Stop()
+				tab.idleTimer = nil
+			}
+			delete(c.tabs, id)
+			return
+		}
 	}
 }
 
-// resetIdleTimerLocked arms or resets the idle timer for the active connection.
-// Caller must hold stateMu.
-func (c *CDPClient) resetIdleTimerLocked(ctx context.Context) {
-	if c.cfg == nil || c.cfg.IdleTimeout <= 0 || c.activeConn == nil || c.inFlight > 0 {
+func (c *CDPClient) evictTabByID(targetID string) {
+	if targetID == "" {
 		return
 	}
-	if c.idleTimer != nil {
-		c.idleTimer.Stop()
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	if tab, ok := c.tabs[targetID]; ok {
+		if tab.idleTimer != nil {
+			tab.idleTimer.Stop()
+			tab.idleTimer = nil
+		}
+		delete(c.tabs, targetID)
 	}
-	conn := c.activeConn
-	detachBase := context.WithoutCancel(ctx)
-	c.idleTimer = time.AfterFunc(c.cfg.IdleTimeout, func() {
-		c.detachIdle(detachBase, conn)
+}
+
+// armTabIdleTimerLocked arms or resets the per-tab idle reaper. Caller must hold stateMu.
+func (c *CDPClient) armTabIdleTimerLocked(ctx context.Context, tab *managedTab) {
+	if tab.idleTimer != nil {
+		tab.idleTimer.Stop()
+		tab.idleTimer = nil
+	}
+	if c.closed || c.cfg == nil || c.cfg.TabIdleTimeout <= 0 {
+		return
+	}
+	tabID := tab.targetID
+	sessID := tab.sessionID
+	baseCtx := context.WithoutCancel(ctx)
+	tab.idleTimer = time.AfterFunc(c.cfg.TabIdleTimeout, func() {
+		c.reapIdleTab(baseCtx, tabID, sessID)
 	})
 }
 
-// detachIdle cleanly detaches and closes an idle CDP connection.
-func (c *CDPClient) detachIdle(ctx context.Context, conn *websocket.Conn) {
+func (c *CDPClient) reapIdleTab(ctx context.Context, tabID, sessionID string) {
 	c.stateMu.Lock()
-	if c.activeConn != conn || c.inFlight > 0 {
+	if c.closed {
 		c.stateMu.Unlock()
 		return
 	}
-	sessID := c.activeSessionID
-	c.activeConn = nil
-	c.activeSessionID = ""
-	c.lastNavHost = ""
-	c.isolatedContextID = 0
-	c.stopIdleTimerLocked()
+	tab, ok := c.tabs[tabID]
+	if !ok || tab.sessionID != sessionID {
+		c.stateMu.Unlock()
+		return
+	}
+	if tab.idleTimer != nil {
+		tab.idleTimer.Stop()
+		tab.idleTimer = nil
+	}
+	delete(c.tabs, tabID)
+	conn := c.activeConn
 	c.stateMu.Unlock()
 
-	if sessID != "" {
-		detachCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		if _, err := c.sendCDPDirect(detachCtx, conn, "Target.detachFromTarget", map[string]any{
-			"sessionId": sessID,
+	if conn != nil {
+		reapCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		if _, err := c.sendCDPDirect(reapCtx, conn, "Target.closeTarget", map[string]any{
+			cdpParamTargetID: tabID,
 		}, ""); err != nil {
-			// Best-effort detach before closing the idle WebSocket.
+			// Best-effort close of idle target.
 			_ = err
 		}
-		cancel()
-	}
-	if cErr := conn.Close(); cErr != nil {
-		return
 	}
 }
 
-// handleDisconnect resets active connection state and fails fast all in-flight requests.
+// clearAllTabsLocked stops all per-tab idle timers and clears the tabs map. Caller must hold stateMu.
+func (c *CDPClient) clearAllTabsLocked() {
+	for id, tab := range c.tabs {
+		if tab.idleTimer != nil {
+			tab.idleTimer.Stop()
+			tab.idleTimer = nil
+		}
+		delete(c.tabs, id)
+	}
+}
+
+// handleDisconnect resets active connection state, evicts stale tab sessions, and fails fast all in-flight requests.
 func (c *CDPClient) handleDisconnect(conn *websocket.Conn, err error) {
 	c.stateMu.Lock()
 	if c.activeConn == conn {
 		c.activeConn = nil
-		c.activeSessionID = ""
-		c.lastNavHost = ""
-		c.isolatedContextID = 0
-		c.stopIdleTimerLocked()
+		c.clearAllTabsLocked()
 	}
 	for id, req := range c.pending {
 		if req.conn != conn {
@@ -326,7 +327,7 @@ func (c *CDPClient) handleDisconnect(conn *websocket.Conn, err error) {
 	}
 }
 
-// EnsureConnection verifies or establishes the active CDP connection.
+// EnsureConnection verifies or establishes the browser-level CDP WebSocket connection.
 func (c *CDPClient) EnsureConnection(ctx context.Context) error {
 	c.initMu.Lock()
 	defer c.initMu.Unlock()
@@ -339,7 +340,7 @@ func (c *CDPClient) EnsureConnection(ctx context.Context) error {
 		return nil
 	}
 
-	targetID, wsURL, err := c.getActivePageTarget(ctx)
+	wsURL, err := c.getBrowserWSURL(ctx)
 	if err != nil {
 		return err
 	}
@@ -354,33 +355,10 @@ func (c *CDPClient) EnsureConnection(ctx context.Context) error {
 
 	c.stateMu.Lock()
 	c.activeConn = newConn
+	c.closed = false
 	c.stateMu.Unlock()
 
 	go c.readLoop(newConn)
-
-	// Optionally try Target.attachToTarget; ignore if already attached or direct page ws
-	attachCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	attachResp, attachErr := c.sendCDPDirect(attachCtx, newConn, "Target.attachToTarget", map[string]any{
-		"targetId": targetID,
-		"flatten":  true,
-	}, "")
-	cancel()
-
-	if attachErr == nil {
-		var attachResult struct {
-			SessionID string `json:"sessionId"`
-		}
-		if json.Unmarshal(attachResp, &attachResult) == nil && attachResult.SessionID != "" {
-			c.stateMu.Lock()
-			c.activeSessionID = attachResult.SessionID
-			c.stateMu.Unlock()
-		}
-	}
-
-	c.stateMu.Lock()
-	c.resetIdleTimerLocked(ctx)
-	c.stateMu.Unlock()
-
 	return nil
 }
 
@@ -444,107 +422,422 @@ func (c *CDPClient) sendCDPDirect(ctx context.Context, conn *websocket.Conn, met
 	}
 }
 
-// acquireConn ensures a live CDP connection, marks an operation in flight,
-// and stops the idle timer atomically under stateMu so the connection cannot
-// be detached while the command is running.
-func (c *CDPClient) acquireConn(ctx context.Context) (*websocket.Conn, string, error) {
+func (c *CDPClient) acquireBrowserConn(ctx context.Context) (*websocket.Conn, error) {
 	for {
 		if err := c.EnsureConnection(ctx); err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		c.stateMu.Lock()
-		conn, sessID := c.activeConn, c.activeSessionID
-		if conn != nil {
-			c.inFlight++
-			c.stopIdleTimerLocked()
-			c.stateMu.Unlock()
-			return conn, sessID, nil
-		}
+		conn := c.activeConn
 		c.stateMu.Unlock()
+		if conn != nil {
+			return conn, nil
+		}
 	}
 }
 
-// SendCDP executes a CDP command on the active connection.
+// SendCDP executes a browser-level CDP command (without a tab sessionId).
 func (c *CDPClient) SendCDP(ctx context.Context, method string, params any) (json.RawMessage, error) {
-	conn, sessID, err := c.acquireConn(ctx)
+	conn, err := c.acquireBrowserConn(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		c.stateMu.Lock()
-		c.inFlight--
-		if c.activeConn == conn && c.inFlight == 0 {
-			c.resetIdleTimerLocked(ctx)
-		}
-		c.stateMu.Unlock()
-	}()
+	return c.sendCDPDirect(ctx, conn, method, params, "")
+}
 
+func (c *CDPClient) acquireTabSession(ctx context.Context, tabID string) (*websocket.Conn, string, error) {
+	conn, err := c.acquireBrowserConn(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	c.stateMu.Lock()
+	tab, ok := c.tabs[tabID]
+	if !ok {
+		c.stateMu.Unlock()
+		return nil, "", tabNotFoundErr(tabID)
+	}
+	tab.lastUsed = time.Now()
+	c.armTabIdleTimerLocked(ctx, tab)
+	sessID := tab.sessionID
+	c.stateMu.Unlock()
+	return conn, sessID, nil
+}
+
+func (c *CDPClient) sendTabCDP(ctx context.Context, tabID, method string, params any) (json.RawMessage, error) {
+	conn, sessID, err := c.acquireTabSession(ctx, tabID)
+	if err != nil {
+		return nil, err
+	}
 	return c.sendCDPDirect(ctx, conn, method, params, sessID)
 }
 
-// DispatchTrustedClick performs a realistic 3-step mouse click sequence via CDP.
-func (c *CDPClient) DispatchTrustedClick(ctx context.Context, x, y int) error {
-	if _, err := c.SendCDP(ctx, "Input.dispatchMouseEvent", map[string]any{
-		cdpParamType:   "mouseMoved",
-		"x":            x,
-		"y":            y,
-		cdpParamButton: "none",
-	}); err != nil {
-		return oops.In(errDomain).Wrapf(err, "mouseMoved")
+func (c *CDPClient) getTargets(ctx context.Context) ([]cdpTargetInfo, error) {
+	raw, err := c.SendCDP(ctx, "Target.getTargets", nil)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "Target.getTargets")
+	}
+	var res struct {
+		TargetInfos []cdpTargetInfo `json:"targetInfos"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "unmarshal Target.getTargets")
+	}
+	return res.TargetInfos, nil
+}
+
+func (c *CDPClient) lookupTargetInfo(ctx context.Context, targetID, fallbackURL string) TabInfo {
+	info := TabInfo{TabID: targetID, URL: fallbackURL}
+	targets, err := c.getTargets(ctx)
+	if err != nil {
+		return info
+	}
+	for _, t := range targets {
+		if t.TargetID == targetID {
+			if t.URL != "" {
+				info.URL = t.URL
+			}
+			info.Title = t.Title
+			return info
+		}
+	}
+	return info
+}
+
+func (c *CDPClient) closeTargetBestEffort(ctx context.Context, targetID string) {
+	if _, err := c.SendCDP(ctx, "Target.closeTarget", map[string]any{cdpParamTargetID: targetID}); err != nil {
+		// Best-effort cleanup of newly created target.
+		_ = err
+	}
+}
+
+// OpenTab opens a new background browser tab, attaches a flattened CDP session,
+// enforces MaxTabs, and arms its idle reaper.
+func (c *CDPClient) OpenTab(ctx context.Context, destURL string) (*TabInfo, error) {
+	if err := c.EnsureConnection(ctx); err != nil {
+		return nil, err
 	}
 
-	if _, err := c.SendCDP(ctx, "Input.dispatchMouseEvent", map[string]any{
-		cdpParamType:   "mousePressed",
-		"x":            x,
-		"y":            y,
-		cdpParamButton: "left",
-		"buttons":      1,
-		"clickCount":   1,
-	}); err != nil {
-		return oops.In(errDomain).Wrapf(err, "mousePressed")
+	c.stateMu.Lock()
+	if len(c.tabs) >= c.maxTabs() {
+		capLimit := c.maxTabs()
+		c.stateMu.Unlock()
+		return nil, oops.In(errDomain).Errorf("maximum open tabs (%d) reached; close an existing tab with browser_close_tab first", capLimit)
+	}
+	c.stateMu.Unlock()
+
+	targetURL := strings.TrimSpace(destURL)
+	if targetURL == "" {
+		targetURL = "about:blank"
 	}
 
-	c.waitSettleBestEffort(ctx)
-
-	if _, err := c.SendCDP(ctx, "Input.dispatchMouseEvent", map[string]any{
-		cdpParamType:   "mouseReleased",
-		"x":            x,
-		"y":            y,
-		cdpParamButton: "left",
-		"buttons":      0,
-		"clickCount":   1,
-	}); err != nil {
-		return oops.In(errDomain).Wrapf(err, "mouseReleased")
+	createRaw, err := c.SendCDP(ctx, "Target.createTarget", map[string]any{
+		cdpParamURL:  targetURL,
+		"background": true,
+	})
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "Target.createTarget")
+	}
+	var created struct {
+		TargetID string `json:"targetId"`
+	}
+	if unmarshalErr := json.Unmarshal(createRaw, &created); unmarshalErr != nil || created.TargetID == "" {
+		return nil, oops.In(errDomain).Wrapf(unmarshalErr, "parse Target.createTarget response")
 	}
 
+	attachRaw, err := c.SendCDP(ctx, "Target.attachToTarget", map[string]any{
+		cdpParamTargetID: created.TargetID,
+		"flatten":        true,
+	})
+	if err != nil {
+		c.closeTargetBestEffort(ctx, created.TargetID)
+		return nil, oops.In(errDomain).Wrapf(err, "Target.attachToTarget")
+	}
+	var attached struct {
+		SessionID string `json:"sessionId"`
+	}
+	if unmarshalErr := json.Unmarshal(attachRaw, &attached); unmarshalErr != nil || attached.SessionID == "" {
+		c.closeTargetBestEffort(ctx, created.TargetID)
+		return nil, oops.In(errDomain).Wrapf(unmarshalErr, "parse Target.attachToTarget response")
+	}
+
+	host, _ := config.ParseURLHostPort(targetURL)
+	tab := &managedTab{
+		targetID:    created.TargetID,
+		sessionID:   attached.SessionID,
+		lastNavHost: host,
+		lastUsed:    time.Now(),
+	}
+
+	c.stateMu.Lock()
+	if len(c.tabs) >= c.maxTabs() {
+		capLimit := c.maxTabs()
+		c.stateMu.Unlock()
+		c.closeTargetBestEffort(ctx, created.TargetID)
+		return nil, oops.In(errDomain).Errorf("maximum open tabs (%d) reached; close an existing tab with browser_close_tab first", capLimit)
+	}
+	c.tabs[created.TargetID] = tab
+	c.armTabIdleTimerLocked(ctx, tab)
+	c.stateMu.Unlock()
+
+	if targetURL != "about:blank" {
+		c.waitSettleBestEffort(ctx)
+	}
+
+	info := c.lookupTargetInfo(ctx, created.TargetID, targetURL)
+	return &info, nil
+}
+
+// CloseTab closes a managed tab, stops its idle timer, and removes it from tracking.
+func (c *CDPClient) CloseTab(ctx context.Context, tabID string) error {
+	c.stateMu.Lock()
+	tab, ok := c.tabs[tabID]
+	if !ok {
+		c.stateMu.Unlock()
+		return tabNotFoundErr(tabID)
+	}
+	if tab.idleTimer != nil {
+		tab.idleTimer.Stop()
+		tab.idleTimer = nil
+	}
+	delete(c.tabs, tabID)
+	c.stateMu.Unlock()
+
+	if _, err := c.SendCDP(ctx, "Target.closeTarget", map[string]any{
+		cdpParamTargetID: tabID,
+	}); err != nil {
+		return oops.In(errDomain).With("tab_id", tabID).Wrapf(err, "Target.closeTarget")
+	}
 	return nil
 }
 
-// Scroll dispatches a native CDP mouseWheel event at (x, y) and waits for settle delay.
-func (c *CDPClient) Scroll(ctx context.Context, x, y, deltaX, deltaY int) error {
-	if _, err := c.SendCDP(ctx, "Input.dispatchMouseEvent", map[string]any{
-		cdpParamType: "mouseWheel",
-		"x":          x,
-		"y":          y,
-		"deltaX":     deltaX,
-		"deltaY":     deltaY,
+// FocusTab brings a managed tab to the foreground in Chromium (e.g. for Neko handoff).
+func (c *CDPClient) FocusTab(ctx context.Context, tabID string) (*TabInfo, error) {
+	if err := c.withForeground(ctx, tabID, func() error {
+		if _, err := c.sendTabCDP(ctx, tabID, "Page.bringToFront", nil); err != nil {
+			// Best-effort Page.bringToFront after Target.activateTarget.
+			_ = err
+		}
+		return nil
 	}); err != nil {
-		return oops.In(errDomain).Wrapf(err, "mouseWheel")
+		return nil, err
 	}
-	return c.WaitSettle(ctx)
+	info := c.lookupTargetInfo(ctx, tabID, "")
+	return &info, nil
 }
 
-// getIsolatedContextID returns a cached isolated execution context ID or creates one
-// on the main frame so page scripts cannot observe CDP evaluations in the main world.
-func (c *CDPClient) getIsolatedContextID(ctx context.Context) (int, error) {
+// ListTabs returns all managed tabs reconciled against Chromium's live page targets.
+func (c *CDPClient) ListTabs(ctx context.Context) ([]TabInfo, error) {
+	targets, err := c.getTargets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	live := make(map[string]cdpTargetInfo, len(targets))
+	for _, t := range targets {
+		if t.Type == targetTypePage {
+			live[t.TargetID] = t
+		}
+	}
+
 	c.stateMu.Lock()
-	ctxID := c.isolatedContextID
+	tabs := make([]TabInfo, 0, len(c.tabs))
+	for id, tab := range c.tabs {
+		t, ok := live[id]
+		if !ok {
+			if tab.idleTimer != nil {
+				tab.idleTimer.Stop()
+				tab.idleTimer = nil
+			}
+			delete(c.tabs, id)
+			continue
+		}
+		tabs = append(tabs, TabInfo{
+			TabID: id,
+			URL:   t.URL,
+			Title: t.Title,
+		})
+	}
+	c.stateMu.Unlock()
+
+	sort.Slice(tabs, func(i, j int) bool {
+		return tabs[i].TabID < tabs[j].TabID
+	})
+	return tabs, nil
+}
+
+// SnapshotPageTargetIDs returns the set of currently open page target IDs.
+func (c *CDPClient) SnapshotPageTargetIDs(ctx context.Context) map[string]struct{} {
+	targets, err := c.getTargets(ctx)
+	if err != nil {
+		return nil
+	}
+	ids := make(map[string]struct{}, len(targets))
+	for _, t := range targets {
+		if t.Type == targetTypePage {
+			ids[t.TargetID] = struct{}{}
+		}
+	}
+	return ids
+}
+
+// FindAndAttachPopup checks for a newly opened page target whose openerId matches openerTabID,
+// attaches a flattened session, registers it as a managed tab, and returns its TabInfo.
+func (c *CDPClient) FindAndAttachPopup(ctx context.Context, openerTabID string, beforeIDs map[string]struct{}) (TabInfo, bool, error) {
+	if beforeIDs == nil {
+		return TabInfo{}, false, nil
+	}
+	c.waitSettleBestEffort(ctx)
+	targets, err := c.getTargets(ctx)
+	if err != nil {
+		return TabInfo{}, false, err
+	}
+
+	var popup *cdpTargetInfo
+	for i := range targets {
+		t := &targets[i]
+		if t.Type != targetTypePage || t.OpenerID != openerTabID {
+			continue
+		}
+		if _, existed := beforeIDs[t.TargetID]; existed {
+			continue
+		}
+		popup = t
+		break
+	}
+	if popup == nil {
+		return TabInfo{}, false, nil
+	}
+
+	c.stateMu.Lock()
+	if _, already := c.tabs[popup.TargetID]; already {
+		c.stateMu.Unlock()
+		return TabInfo{TabID: popup.TargetID, URL: popup.URL, Title: popup.Title}, true, nil
+	}
+	if len(c.tabs) >= c.maxTabs() {
+		capLimit := c.maxTabs()
+		c.stateMu.Unlock()
+		return TabInfo{}, false, oops.In(errDomain).Errorf("maximum open tabs (%d) reached; cannot attach popup %s", capLimit, popup.TargetID)
+	}
+	c.stateMu.Unlock()
+
+	attachRaw, err := c.SendCDP(ctx, "Target.attachToTarget", map[string]any{
+		cdpParamTargetID: popup.TargetID,
+		"flatten":        true,
+	})
+	if err != nil {
+		return TabInfo{}, false, oops.In(errDomain).Wrapf(err, "Target.attachToTarget popup")
+	}
+	var attached struct {
+		SessionID string `json:"sessionId"`
+	}
+	if unmarshalErr := json.Unmarshal(attachRaw, &attached); unmarshalErr != nil || attached.SessionID == "" {
+		return TabInfo{}, false, oops.In(errDomain).Wrapf(unmarshalErr, "parse Target.attachToTarget popup response")
+	}
+
+	host, _ := config.ParseURLHostPort(popup.URL)
+	tab := &managedTab{
+		targetID:    popup.TargetID,
+		sessionID:   attached.SessionID,
+		lastNavHost: host,
+		lastUsed:    time.Now(),
+	}
+
+	c.stateMu.Lock()
+	c.tabs[popup.TargetID] = tab
+	c.armTabIdleTimerLocked(ctx, tab)
+	c.stateMu.Unlock()
+
+	return TabInfo{TabID: popup.TargetID, URL: popup.URL, Title: popup.Title}, true, nil
+}
+
+// withForeground acquires the foreground lock, activates tabID so Chromium reports
+// genuine visibility/focus, and executes fn while holding fgMu.
+func (c *CDPClient) withForeground(ctx context.Context, tabID string, fn func() error) error {
+	if _, _, err := c.acquireTabSession(ctx, tabID); err != nil {
+		return err
+	}
+	c.fgMu.Lock()
+	defer c.fgMu.Unlock()
+
+	if _, err := c.SendCDP(ctx, "Target.activateTarget", map[string]any{
+		cdpParamTargetID: tabID,
+	}); err != nil {
+		return oops.In(errDomain).With("tab_id", tabID).Wrapf(err, "Target.activateTarget")
+	}
+	return fn()
+}
+
+// DispatchTrustedClick performs a foreground-locked 3-step mouse click sequence via CDP.
+func (c *CDPClient) DispatchTrustedClick(ctx context.Context, tabID string, x, y int) error {
+	return c.withForeground(ctx, tabID, func() error {
+		if _, err := c.sendTabCDP(ctx, tabID, "Input.dispatchMouseEvent", map[string]any{
+			cdpParamType:   "mouseMoved",
+			"x":            x,
+			"y":            y,
+			cdpParamButton: "none",
+		}); err != nil {
+			return oops.In(errDomain).Wrapf(err, "mouseMoved")
+		}
+
+		if _, err := c.sendTabCDP(ctx, tabID, "Input.dispatchMouseEvent", map[string]any{
+			cdpParamType:   "mousePressed",
+			"x":            x,
+			"y":            y,
+			cdpParamButton: "left",
+			"buttons":      1,
+			"clickCount":   1,
+		}); err != nil {
+			return oops.In(errDomain).Wrapf(err, "mousePressed")
+		}
+
+		c.waitSettleBestEffort(ctx)
+
+		if _, err := c.sendTabCDP(ctx, tabID, "Input.dispatchMouseEvent", map[string]any{
+			cdpParamType:   "mouseReleased",
+			"x":            x,
+			"y":            y,
+			cdpParamButton: "left",
+			"buttons":      0,
+			"clickCount":   1,
+		}); err != nil {
+			return oops.In(errDomain).Wrapf(err, "mouseReleased")
+		}
+
+		return nil
+	})
+}
+
+// Scroll dispatches a foreground-locked native CDP mouseWheel event at (x, y) and waits for settle delay.
+func (c *CDPClient) Scroll(ctx context.Context, tabID string, x, y, deltaX, deltaY int) error {
+	return c.withForeground(ctx, tabID, func() error {
+		if _, err := c.sendTabCDP(ctx, tabID, "Input.dispatchMouseEvent", map[string]any{
+			cdpParamType: "mouseWheel",
+			"x":          x,
+			"y":          y,
+			"deltaX":     deltaX,
+			"deltaY":     deltaY,
+		}); err != nil {
+			return oops.In(errDomain).Wrapf(err, "mouseWheel")
+		}
+		return c.WaitSettle(ctx)
+	})
+}
+
+// getIsolatedContextID returns a cached isolated execution context ID for tabID or creates one
+// on the main frame so page scripts cannot observe CDP evaluations in the main world.
+func (c *CDPClient) getIsolatedContextID(ctx context.Context, tabID string) (int, error) {
+	c.stateMu.Lock()
+	tab, ok := c.tabs[tabID]
+	if !ok {
+		c.stateMu.Unlock()
+		return 0, tabNotFoundErr(tabID)
+	}
+	ctxID := tab.isolatedContextID
 	c.stateMu.Unlock()
 	if ctxID > 0 {
 		return ctxID, nil
 	}
 
-	treeBytes, err := c.SendCDP(ctx, "Page.getFrameTree", nil)
+	treeBytes, err := c.sendTabCDP(ctx, tabID, "Page.getFrameTree", nil)
 	if err != nil {
 		return 0, oops.In(errDomain).Wrapf(err, "Page.getFrameTree")
 	}
@@ -559,7 +852,7 @@ func (c *CDPClient) getIsolatedContextID(ctx context.Context) (int, error) {
 		return 0, oops.In(errDomain).Wrapf(unmarshalErr, "resolve main frame id")
 	}
 
-	worldBytes, err := c.SendCDP(ctx, "Page.createIsolatedWorld", map[string]any{
+	worldBytes, err := c.sendTabCDP(ctx, tabID, "Page.createIsolatedWorld", map[string]any{
 		"frameId":             tree.FrameTree.Frame.ID,
 		"worldName":           "",
 		"grantUniveralAccess": false,
@@ -575,9 +868,19 @@ func (c *CDPClient) getIsolatedContextID(ctx context.Context) (int, error) {
 	}
 
 	c.stateMu.Lock()
-	c.isolatedContextID = world.ExecutionContextID
+	if t, exists := c.tabs[tabID]; exists {
+		t.isolatedContextID = world.ExecutionContextID
+	}
 	c.stateMu.Unlock()
 	return world.ExecutionContextID, nil
+}
+
+func (c *CDPClient) clearIsolatedContextID(tabID string) {
+	c.stateMu.Lock()
+	if t, exists := c.tabs[tabID]; exists {
+		t.isolatedContextID = 0
+	}
+	c.stateMu.Unlock()
 }
 
 func isStaleContextErr(err error) bool {
@@ -590,9 +893,9 @@ func isDestroyedContextErr(err error) bool {
 	return strings.Contains(strings.ToLower(err.Error()), "execution context was destroyed")
 }
 
-// EvaluateJS evaluates a JS expression in an isolated world on the active page,
+// EvaluateJS evaluates a JS expression in an isolated world on tabID (background-safe),
 // falling back to the main world if isolated world creation fails.
-func (c *CDPClient) EvaluateJS(ctx context.Context, expr string, awaitPromise, returnByValue bool) (json.RawMessage, error) {
+func (c *CDPClient) EvaluateJS(ctx context.Context, tabID, expr string, awaitPromise, returnByValue bool) (json.RawMessage, error) {
 	buildParams := func(contextID int) map[string]any {
 		params := map[string]any{
 			"expression":    expr,
@@ -605,26 +908,25 @@ func (c *CDPClient) EvaluateJS(ctx context.Context, expr string, awaitPromise, r
 		return params
 	}
 
-	contextID, isoErr := c.getIsolatedContextID(ctx)
+	contextID, isoErr := c.getIsolatedContextID(ctx, tabID)
 	if isoErr != nil {
+		if errors.Is(isoErr, ErrTabNotFound) {
+			return nil, isoErr
+		}
 		contextID = 0
 	}
-	resBytes, err := c.SendCDP(ctx, "Runtime.evaluate", buildParams(contextID))
+	resBytes, err := c.sendTabCDP(ctx, tabID, "Runtime.evaluate", buildParams(contextID))
 	if err != nil && contextID > 0 {
 		switch {
 		case isStaleContextErr(err):
-			c.stateMu.Lock()
-			c.isolatedContextID = 0
-			c.stateMu.Unlock()
-			contextID, isoErr = c.getIsolatedContextID(ctx)
+			c.clearIsolatedContextID(tabID)
+			contextID, isoErr = c.getIsolatedContextID(ctx, tabID)
 			if isoErr != nil {
 				contextID = 0
 			}
-			resBytes, err = c.SendCDP(ctx, "Runtime.evaluate", buildParams(contextID))
+			resBytes, err = c.sendTabCDP(ctx, tabID, "Runtime.evaluate", buildParams(contextID))
 		case isDestroyedContextErr(err):
-			c.stateMu.Lock()
-			c.isolatedContextID = 0
-			c.stateMu.Unlock()
+			c.clearIsolatedContextID(tabID)
 		}
 	}
 	if err != nil {
@@ -659,53 +961,13 @@ func (c *CDPClient) EvaluateJS(ctx context.Context, expr string, awaitPromise, r
 	return evalRes.Result.Value, nil
 }
 
-// SwitchTarget switches the active CDP connection to targetID if it exists as a page target.
-func (c *CDPClient) SwitchTarget(ctx context.Context, targetID string) (*TargetInfo, error) {
-	targets, _, err := c.listTargets(ctx)
+// GoBack navigates tabID back one entry in session history (background-safe) and returns the target URL.
+func (c *CDPClient) GoBack(ctx context.Context, tabID string) (string, error) {
+	raw, err := c.sendTabCDP(ctx, tabID, "Page.getNavigationHistory", nil)
 	if err != nil {
-		return nil, err
-	}
-	var found *TargetInfo
-	for i := range targets {
-		if targets[i].ID == targetID && targets[i].Type == targetTypePage {
-			found = &targets[i]
-			break
+		if errors.Is(err, ErrTabNotFound) {
+			return "", err
 		}
-	}
-	if found == nil {
-		return nil, oops.In(errDomain).With("target_id", targetID).Errorf("page target %q not found", targetID)
-	}
-
-	c.stateMu.Lock()
-	sameActive := c.activeConn != nil && c.activeTargetID == targetID
-	c.stateMu.Unlock()
-
-	if !sameActive {
-		if closeErr := c.Close(); closeErr != nil {
-			// Best-effort close of the previous target WebSocket before reconnecting.
-			_ = closeErr
-		}
-		c.stateMu.Lock()
-		c.activeTargetID = targetID
-		c.isolatedContextID = 0
-		c.stateMu.Unlock()
-
-		if err := c.EnsureConnection(ctx); err != nil {
-			return nil, err
-		}
-	}
-
-	if _, err := c.SendCDP(ctx, "Page.bringToFront", nil); err != nil {
-		// Best-effort bringToFront.
-		_ = err
-	}
-	return found, nil
-}
-
-// GoBack navigates the active page back one entry in session history and returns the target URL.
-func (c *CDPClient) GoBack(ctx context.Context) (string, error) {
-	raw, err := c.SendCDP(ctx, "Page.getNavigationHistory", nil)
-	if err != nil {
 		return "", oops.In(errDomain).Wrapf(err, "Page.getNavigationHistory")
 	}
 	var hist struct {
@@ -723,15 +985,13 @@ func (c *CDPClient) GoBack(ctx context.Context) (string, error) {
 	}
 
 	target := hist.Entries[hist.CurrentIndex-1]
-	if _, err := c.SendCDP(ctx, "Page.navigateToHistoryEntry", map[string]any{
+	if _, err := c.sendTabCDP(ctx, tabID, "Page.navigateToHistoryEntry", map[string]any{
 		"entryId": target.ID,
 	}); err != nil {
 		return "", oops.In(errDomain).Wrapf(err, "Page.navigateToHistoryEntry")
 	}
 
-	c.stateMu.Lock()
-	c.isolatedContextID = 0
-	c.stateMu.Unlock()
+	c.clearIsolatedContextID(tabID)
 
 	if err := c.WaitSettle(ctx); err != nil {
 		return "", err
@@ -739,19 +999,25 @@ func (c *CDPClient) GoBack(ctx context.Context) (string, error) {
 	return target.URL, nil
 }
 
-// Navigate tells CDP to navigate to url with pacing and waits for settle delay.
-func (c *CDPClient) Navigate(ctx context.Context, destURL string) error {
+// Navigate navigates tabID to destURL with per-tab pacing (background-safe) and waits for settle delay.
+func (c *CDPClient) Navigate(ctx context.Context, tabID, destURL string) error {
 	host, _ := config.ParseURLHostPort(destURL)
 	var waitDur time.Duration
+
 	c.stateMu.Lock()
-	sameHost := host != "" && c.lastNavHost == host
+	tab, ok := c.tabs[tabID]
+	if !ok {
+		c.stateMu.Unlock()
+		return tabNotFoundErr(tabID)
+	}
+	sameHost := host != "" && tab.lastNavHost == host
 	if c.cfg != nil && c.cfg.MinNavInterval > 0 {
 		now := time.Now()
-		if now.Before(c.nextNavAt) {
-			waitDur = c.nextNavAt.Sub(now)
-			c.nextNavAt = c.nextNavAt.Add(c.cfg.MinNavInterval)
+		if now.Before(tab.nextNavAt) {
+			waitDur = tab.nextNavAt.Sub(now)
+			tab.nextNavAt = tab.nextNavAt.Add(c.cfg.MinNavInterval)
 		} else {
-			c.nextNavAt = now.Add(c.cfg.MinNavInterval)
+			tab.nextNavAt = now.Add(c.cfg.MinNavInterval)
 		}
 	}
 	c.stateMu.Unlock()
@@ -767,27 +1033,32 @@ func (c *CDPClient) Navigate(ctx context.Context, destURL string) error {
 		c.waitSettleBestEffort(ctx)
 	}
 
-	if _, err := c.SendCDP(ctx, "Page.navigate", map[string]any{
-		"url": destURL,
+	if _, err := c.sendTabCDP(ctx, tabID, "Page.navigate", map[string]any{
+		cdpParamURL: destURL,
 	}); err != nil {
+		if errors.Is(err, ErrTabNotFound) {
+			return err
+		}
 		return oops.In(errDomain).Wrapf(err, "Page.navigate")
 	}
 
 	c.stateMu.Lock()
-	c.lastNavHost = host
-	c.isolatedContextID = 0
+	if t, exists := c.tabs[tabID]; exists {
+		t.lastNavHost = host
+		t.isolatedContextID = 0
+	}
 	c.stateMu.Unlock()
 
 	return c.WaitSettle(ctx)
 }
 
-// WaitSettle waits for SettleDelay without using arbitrary sleeps.
 func (c *CDPClient) waitSettleBestEffort(ctx context.Context) {
 	if err := c.WaitSettle(ctx); err != nil {
 		return
 	}
 }
 
+// WaitSettle waits for SettleDelay without using arbitrary sleeps.
 func (c *CDPClient) WaitSettle(ctx context.Context) error {
 	delay := c.cfg.SettleDelay
 	if delay <= 0 {
@@ -801,12 +1072,14 @@ func (c *CDPClient) WaitSettle(ctx context.Context) error {
 	}
 }
 
-// InsertText sends Input.insertText via CDP.
-func (c *CDPClient) InsertText(ctx context.Context, text string) error {
-	_, err := c.SendCDP(ctx, "Input.insertText", map[string]any{
-		"text": text,
+// InsertText sends foreground-locked Input.insertText via CDP.
+func (c *CDPClient) InsertText(ctx context.Context, tabID, text string) error {
+	return c.withForeground(ctx, tabID, func() error {
+		_, err := c.sendTabCDP(ctx, tabID, "Input.insertText", map[string]any{
+			"text": text,
+		})
+		return err
 	})
-	return err
 }
 
 type keySpec struct {
@@ -899,7 +1172,7 @@ func resolveKeySpec(key string, modifiers []string) (keySpec, error) {
 	return spec, nil
 }
 
-func (c *CDPClient) dispatchKeyPress(ctx context.Context, spec keySpec, label string) error {
+func (c *CDPClient) dispatchKeyPress(ctx context.Context, tabID string, spec keySpec, label string) error {
 	for _, typ := range []string{"keyDown", "keyUp"} {
 		params := map[string]any{
 			cdpParamType: typ,
@@ -917,7 +1190,7 @@ func (c *CDPClient) dispatchKeyPress(ctx context.Context, spec keySpec, label st
 		if typ == "keyDown" && spec.text != "" {
 			params["text"] = spec.text
 		}
-		if _, err := c.SendCDP(ctx, "Input.dispatchKeyEvent", params); err != nil {
+		if _, err := c.sendTabCDP(ctx, tabID, "Input.dispatchKeyEvent", params); err != nil {
 			if label != "" {
 				return oops.In(errDomain).Wrapf(err, "%s %s", label, typ)
 			}
@@ -927,8 +1200,8 @@ func (c *CDPClient) dispatchKeyPress(ctx context.Context, spec keySpec, label st
 	return nil
 }
 
-// PressKey dispatches native CDP keyDown/keyUp events to the currently focused element.
-func (c *CDPClient) PressKey(ctx context.Context, key string, modifiers []string, repeat int) error {
+// PressKey dispatches foreground-locked native CDP keyDown/keyUp events to the currently focused element in tabID.
+func (c *CDPClient) PressKey(ctx context.Context, tabID, key string, modifiers []string, repeat int) error {
 	if repeat > 50 {
 		return oops.In(errDomain).Errorf("repeat must be <= 50, got %d", repeat)
 	}
@@ -939,17 +1212,19 @@ func (c *CDPClient) PressKey(ctx context.Context, key string, modifiers []string
 	if err != nil {
 		return err
 	}
-	for range repeat {
-		if err := c.dispatchKeyPress(ctx, spec, ""); err != nil {
-			return err
+	return c.withForeground(ctx, tabID, func() error {
+		for range repeat {
+			if err := c.dispatchKeyPress(ctx, tabID, spec, ""); err != nil {
+				return err
+			}
 		}
-	}
-	c.waitSettleBestEffort(ctx)
-	return nil
+		c.waitSettleBestEffort(ctx)
+		return nil
+	})
 }
 
-// ClearFocusedInput selects all text in the currently focused element and deletes it via CDP key events.
-func (c *CDPClient) ClearFocusedInput(ctx context.Context) error {
+// ClearFocusedInput selects all text in the currently focused element and deletes it via foreground-locked CDP key events.
+func (c *CDPClient) ClearFocusedInput(ctx context.Context, tabID string) error {
 	keys := []struct {
 		label string
 		spec  keySpec
@@ -957,45 +1232,49 @@ func (c *CDPClient) ClearFocusedInput(ctx context.Context) error {
 		{label: "selectAll", spec: keySpec{key: "a", code: "KeyA", vk: 65, modifiers: 2}},
 		{label: "backspace", spec: namedKeySpecs["backspace"]},
 	}
-	for _, k := range keys {
-		if err := c.dispatchKeyPress(ctx, k.spec, k.label); err != nil {
-			return err
+	return c.withForeground(ctx, tabID, func() error {
+		for _, k := range keys {
+			if err := c.dispatchKeyPress(ctx, tabID, k.spec, k.label); err != nil {
+				return err
+			}
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
-// CaptureScreenshot captures screenshot in format (png, jpeg, webp) returning base64 bytes.
-func (c *CDPClient) CaptureScreenshot(ctx context.Context, format string) (string, error) {
+// CaptureScreenshot captures a foreground-locked screenshot in format (png, jpeg, webp) returning base64 bytes.
+func (c *CDPClient) CaptureScreenshot(ctx context.Context, tabID, format string) (string, error) {
 	if format == "" {
 		format = "png"
 	}
-	resBytes, err := c.SendCDP(ctx, "Page.captureScreenshot", map[string]any{
-		"format": format,
-	})
-	if err != nil {
-		return "", err
-	}
+	var data string
+	err := c.withForeground(ctx, tabID, func() error {
+		resBytes, err := c.sendTabCDP(ctx, tabID, "Page.captureScreenshot", map[string]any{
+			"format": format,
+		})
+		if err != nil {
+			return err
+		}
 
-	var res struct {
-		Data string `json:"data"`
-	}
-	if err := json.Unmarshal(resBytes, &res); err != nil {
-		return "", oops.In(errDomain).Wrapf(err, "unmarshal screenshot result")
-	}
-	return res.Data, nil
+		var res struct {
+			Data string `json:"data"`
+		}
+		if err := json.Unmarshal(resBytes, &res); err != nil {
+			return oops.In(errDomain).Wrapf(err, "unmarshal screenshot result")
+		}
+		data = res.Data
+		return nil
+	})
+	return data, err
 }
 
-// Close closes the active connection cleanly.
+// Close stops all per-tab idle timers and closes the browser WebSocket cleanly.
 func (c *CDPClient) Close() error {
 	c.stateMu.Lock()
+	c.closed = true
 	conn := c.activeConn
 	c.activeConn = nil
-	c.activeTargetID = ""
-	c.activeSessionID = ""
-	c.lastNavHost = ""
-	c.isolatedContextID = 0
-	c.stopIdleTimerLocked()
+	c.clearAllTabsLocked()
 	c.stateMu.Unlock()
 
 	if conn != nil {
