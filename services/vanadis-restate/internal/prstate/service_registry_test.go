@@ -609,3 +609,79 @@ func TestPRObjectService_CheckPassedHeadRecovery(t *testing.T) {
 		})
 	}
 }
+
+// TestPRObjectService_HandleMerged_SameMergeAfterDeploy pins that once a PR is
+// deployed, a late pull_request.closed webhook on the same MergeSHA still
+// recovers a stale HeadSHA when present, but never re-publishes a stale
+// pr_fact_merged fact.
+func TestPRObjectService_HandleMerged_SameMergeAfterDeploy(t *testing.T) {
+	t.Parallel()
+	mergedFact := prwire.PRLifecycleEvent{
+		Event:    "merged",
+		Repo:     "azylman/aerial",
+		PRNumber: 101,
+		HeadSHA:  "h2",
+		MergeSHA: "m1",
+	}
+	tests := []struct {
+		name          string
+		initialStatus string
+		storedHead    string
+		evHead        string
+		wantSet       bool
+		wantHead      string
+		wantFactCount int
+	}{
+		{
+			name:          "deployed PR recovers stale head without republishing merged fact",
+			initialStatus: RegistryStatusDeployed,
+			storedHead:    "h1",
+			evHead:        "h2",
+			wantSet:       true,
+			wantHead:      "h2",
+			wantFactCount: 0,
+		},
+		{
+			name:          "deployed PR with current head skips persist and merged fact",
+			initialStatus: RegistryStatusDeployed,
+			storedHead:    "h2",
+			evHead:        "h2",
+			wantSet:       false,
+			wantHead:      "h2",
+			wantFactCount: 0,
+		},
+		{
+			name:          "merged PR not yet deployed still publishes carried merged fact",
+			initialStatus: RegistryStatusMerged,
+			storedHead:    "h1",
+			evHead:        "h2",
+			wantSet:       true,
+			wantHead:      "h2",
+			wantFactCount: 1,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			seed := svcRow(tc.storedHead, "m1", tc.initialStatus, TerminalMerged)
+			mc, rec := newStateMock(t, seed)
+			stubRun(mc, false)
+			pub := &fakeFactPublisher{}
+			svc := NewPRObjectService().WithFactPublisher(pub)
+			err := svc.HandleMerged(restate.WithMockContext(mc), PREvent{
+				Repo:     "azylman/aerial",
+				PRNumber: 101,
+				HeadSHA:  tc.evHead,
+				MergeSHA: "m1",
+				Facts:    []prwire.PRLifecycleEvent{mergedFact},
+			})
+			require.NoError(t, err)
+			require.Equal(t, tc.wantSet, rec.setCalled)
+			if tc.wantSet {
+				require.NotNil(t, rec.saved)
+				require.Equal(t, tc.wantHead, rec.saved.HeadSHA)
+			}
+			require.Len(t, pub.Calls(), tc.wantFactCount)
+		})
+	}
+}

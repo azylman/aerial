@@ -711,7 +711,8 @@ func (s *PRObjectService) HandleMerged(ctx restate.ObjectContext, ev PREvent) er
 
 // handleSameMerge handles a merge event for the merge SHA the PR already
 // merged on: it repairs a stale head the event corrects (persisted and
-// indexed for RepoObject SHA routing) and runs the facts it carries.
+// indexed for RepoObject SHA routing) and runs the facts it carries unless the
+// PR is already deployed.
 func (s *PRObjectService) handleSameMerge(ctx restate.ObjectContext, st *PRState, ev PREvent) {
 	before := snapshotIndexView(st)
 	recovered := recoverMergedHead(ctx, st, ev)
@@ -719,10 +720,11 @@ func (s *PRObjectService) handleSameMerge(ctx restate.ObjectContext, st *PRState
 		restate.Set(ctx, s.stateKey, st)
 		sendPRIndex(ctx, st, ev, indexLifecycle(before, snapshotIndexView(st)))
 	}
-	if len(ev.Facts) > 0 {
+	runFacts := len(ev.Facts) > 0 && st.Status != RegistryStatusDeployed
+	if runFacts {
 		s.runFacts(ctx, st, ev.Facts)
 	}
-	if recovered || len(ev.Facts) > 0 {
+	if recovered || runFacts {
 		s.afterCommit(ctx, st)
 	}
 }
