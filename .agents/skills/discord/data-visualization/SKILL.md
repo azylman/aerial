@@ -120,7 +120,8 @@ Include this `config` block in every Vega-Lite spec (always set explicit `width`
         "#f38ba8",
         "#94e2d5"
       ],
-      "ramp": ["#1e1e2e", "#313244", "#89b4fa", "#cba6f7"],
+      "ramp": ["#313244", "#585b70", "#89b4fa", "#cba6f7"],
+      "heatmap": ["#1e1e2e", "#313244", "#585b70", "#89b4fa", "#cba6f7"],
       "diverging": ["#f38ba8", "#313244", "#a6e3a1"]
     },
     "mark": {
