@@ -147,7 +147,7 @@ func widgetStatus(c *eritest.Client) string {
 		return statusCompleted
 	case progresscard.ColorError:
 		return statusFailed
-	case progresscard.ColorWarning:
+	case progresscard.ColorCancelled:
 		return statusCancelled
 	default:
 		return statusRunning

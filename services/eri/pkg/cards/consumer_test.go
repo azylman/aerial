@@ -1141,12 +1141,13 @@ func newEmojiTestTransport(t *testing.T, emojiRateLimit bool, mu *sync.Mutex, se
 			return jsonTestResponse(r, http.StatusOK, "", `{"id":"app-123","name":"aerial"}`), nil
 		case strings.HasSuffix(path, "/applications/app-123/emojis"):
 			return jsonTestResponse(r, http.StatusOK, "", `{"items":[
-				{"id":"e1","name":"ae_done_v2"},
-				{"id":"e2","name":"ae_active_v2"},
-				{"id":"e3","name":"ae_pr_v2"},
-				{"id":"e4","name":"ae_deploy_v3"},
-				{"id":"e5","name":"ae_failed_v2"},
-				{"id":"e6","name":"ae_queued_v3"}
+				{"id":"e1","name":"ae_done_v4"},
+				{"id":"e2","name":"ae_active_v4"},
+				{"id":"e3","name":"ae_pr_v4"},
+				{"id":"e4","name":"ae_deploy_v4"},
+				{"id":"e5","name":"ae_failed_v4"},
+				{"id":"e6","name":"ae_cancelled_v4"},
+				{"id":"e7","name":"ae_queued_v4"}
 			]}`), nil
 		case (r.Method == http.MethodPost || r.Method == http.MethodPatch) && strings.Contains(path, "/messages"):
 			bodyBytes, readErr := io.ReadAll(r.Body)
@@ -1172,7 +1173,7 @@ func TestConsumer_ApplicationEmojiInjectionAnd429Fallback(t *testing.T) {
 		{
 			name:           "CustomEmojisResolved",
 			emojiRateLimit: false,
-			wantSubstrings: []string{"## Emoji Card", "<:ae_done_v2:e1> Step 1", "<:ae_active_v2:e2> **Step 2**"},
+			wantSubstrings: []string{"## Emoji Card", "<:ae_done_v4:e1> Step 1", "<:ae_active_v4:e2> **Step 2**"},
 		},
 		{
 			name:           "Emoji429FastUnicodeFallback",
