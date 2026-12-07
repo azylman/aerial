@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
@@ -432,6 +433,60 @@ func TestPostgresVanadisStore_ApplyChecklistHandoff(t *testing.T) {
 			assert.Equal(t, tc.wantCardKey, got.CardKey)
 			assert.Equal(t, tc.wantPrepSteps, got.PrepSteps)
 			assert.True(t, got.CreatedAt.UTC().Equal(tc.wantCreatedAt), "CreatedAt = %v, want %v", got.CreatedAt.UTC(), tc.wantCreatedAt)
+		})
+	}
+}
+
+func TestPostgresVanadisStore_CrossBuildScopedChunkIDReuse(t *testing.T) {
+	t.Parallel()
+	st, pool := openStore(t)
+	rawID := "chunk-4-readiness-gate"
+	for _, buildID := range []string{"build-alpha", "build-beta"} {
+		scopedID := buildplan.ScopeChunkID(buildID, rawID, 0)
+		err := st.CreateBuild(context.Background(),
+			model.VanadisBuild{ID: buildID, ThreadID: "th-" + buildID, Title: "Build " + buildID, Objective: "Obj"},
+			[]model.VanadisChunk{{
+				ID:           scopedID,
+				BuildID:      buildID,
+				ChunkIndex:   0,
+				Mode:         "pr",
+				Repo:         "aerial",
+				Title:        "Readiness Gate",
+				Instructions: "Verify readiness",
+				DependsOn:    []string{},
+			}},
+		)
+		require.NoError(t, err)
+	}
+	assert.Equal(t, []string{"build-alpha-chunk-4-readiness-gate"}, cgStoredChunkIDs(t, pool, "build-alpha"))
+	assert.Equal(t, []string{"build-beta-chunk-4-readiness-gate"}, cgStoredChunkIDs(t, pool, "build-beta"))
+}
+
+func TestPostgresVanadisStore_InsertBuildChunkConflictDiagnostics(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		collide     bool
+		setup       string
+		wantContain string
+	}{
+		{name: "pkey conflict names chunk id", collide: true, wantContain: `chunk id "c1" already exists`},
+		{name: "build index conflict names chunk index", setup: cgIndexSquatterSQL, wantContain: `chunk index 0 in build "b1" already exists`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st, pool := openStore(t)
+			if tc.collide {
+				seed(t, pool, []model.VanadisBuild{cgOtherBuild}, []model.VanadisChunk{{ID: "c1", BuildID: "b0"}})
+			}
+			mustExec(t, pool, tc.setup)
+			err := st.CreateBuild(context.Background(),
+				model.VanadisBuild{ID: "b1", ThreadID: "th1", Objective: "Obj"},
+				[]model.VanadisChunk{{ID: "c1", BuildID: "b1", Title: "Chunk", Instructions: "Work", Repo: "aerial", DependsOn: []string{}}},
+			)
+			require.ErrorIs(t, err, ErrBuildConflict)
+			assert.ErrorContains(t, err, tc.wantContain)
 		})
 	}
 }

@@ -13,7 +13,6 @@ package store
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -230,8 +229,11 @@ func validateAppendChunksInputs(buildID string, inputs []CreateChunkInput) error
 		if strings.TrimSpace(inp.Title) == "" || strings.TrimSpace(inp.Instructions) == "" {
 			return oops.In(errDomain).Errorf("%w: chunk[%d] title and instructions cannot be empty", ErrInvalidBuildInput, i)
 		}
-		if id := strings.TrimSpace(inp.ID); id != "" && !buildplan.IsValidVanadisChunkID(id) {
-			return oops.In(errDomain).With("chunk_id", id).Errorf("%w: chunk[%d] invalid id %q", ErrInvalidBuildInput, i, id)
+		if strings.TrimSpace(inp.ID) != "" {
+			scopedID := buildplan.ScopeChunkID(buildID, inp.ID, i)
+			if !buildplan.IsValidVanadisChunkID(scopedID) {
+				return oops.In(errDomain).With("chunk_id", scopedID).Errorf("%w: chunk[%d] invalid id %q", ErrInvalidBuildInput, i, scopedID)
+			}
 		}
 		if err := buildplan.ValidateChunkModeAndRepo(i, inp.Mode, inp.Repo, inp.TargetFiles, inp.TargetSymbols); err != nil {
 			return oops.In(errDomain).Errorf("%w: %w", ErrInvalidBuildInput, err)
@@ -246,10 +248,7 @@ func validateAppendChunksInputs(buildID string, inputs []CreateChunkInput) error
 func buildAppendedChunks(buildID string, existingIDs map[string]bool, startIndex int, inputs []CreateChunkInput, now time.Time) ([]model.VanadisChunk, error) {
 	newChunks := make([]model.VanadisChunk, len(inputs))
 	for i, inp := range inputs {
-		cid := strings.TrimSpace(inp.ID)
-		if cid == "" {
-			cid = fmt.Sprintf("%s-chunk-%d", buildID, startIndex+i+1)
-		}
+		cid := buildplan.ScopeChunkID(buildID, inp.ID, startIndex+i)
 		if existingIDs[cid] {
 			return nil, oops.In(errDomain).With("chunk_id", cid, "build_id", buildID).Errorf("%w: duplicate chunk id %q in build %s", ErrBuildConflict, cid, buildID)
 		}
