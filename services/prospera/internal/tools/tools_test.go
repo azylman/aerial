@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -638,6 +639,85 @@ func TestMCPStreamableHTTPHandler(t *testing.T) {
 			require.NoError(t, err, "ReadAll")
 			require.Equal(t, tc.wantCode, resp.StatusCode, "status code, body: %s", string(respBytes))
 			require.Contains(t, string(respBytes), tc.wantSub, "response body")
+		})
+	}
+}
+
+func TestMCPStreamableHTTPHandler_TranscriptToolArgs(t *testing.T) {
+	t.Parallel()
+
+	env := setupTestToolEnv()
+	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "prospera", Version: "1.0.0"}, nil)
+	RegisterProsperaMCPTools(mcpServer, env.handler)
+
+	streamHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
+		return mcpServer
+	}, &mcp.StreamableHTTPOptions{
+		Stateless:    true,
+		JSONResponse: true,
+	})
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("Accept", "application/json, text/event-stream")
+		streamHandler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	client := srv.Client()
+
+	require.NoError(t, env.store.CreateOutboundCall(context.Background(), model.VoiceCall{
+		CallID:          "call-tool-args",
+		ProviderCallSID: "CA-tool-args-1",
+		State:           "completed",
+		FromNumber:      "+15105550100",
+		ToNumber:        "+15105550199",
+	}, 5), "CreateOutboundCall")
+	require.NoError(t, env.store.AppendTranscriptTurn(context.Background(), "call-tool-args", model.TranscriptTurn{
+		Role:       model.RoleToolCall,
+		ToolCallID: "tc-1",
+		ToolName:   "consult_memory",
+		ToolArgs:   json.RawMessage(`{"query":"hours"}`),
+	}), "AppendTranscriptTurn")
+
+	tests := []struct {
+		name string
+		body string
+	}{
+		{
+			name: "get_call_status",
+			body: `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_call_status","arguments":{"call_id":"call-tool-args"}}}`,
+		},
+		{
+			name: "list_calls",
+			body: `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_calls","arguments":{"limit":5}}}`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req, err := http.NewRequest(http.MethodPost, srv.URL, strings.NewReader(tc.body))
+			require.NoError(t, err, "new request")
+			req.Header.Set("Content-Type", "application/json")
+
+			resp, err := client.Do(req)
+			require.NoError(t, err, "client.Do")
+			defer resp.Body.Close()
+
+			respBytes, err := io.ReadAll(resp.Body)
+			require.NoError(t, err, "ReadAll")
+			require.Equal(t, http.StatusOK, resp.StatusCode, "status code, body: %s", string(respBytes))
+
+			var rpcResp struct {
+				Error  any `json:"error"`
+				Result struct {
+					IsError bool `json:"isError"`
+				} `json:"result"`
+			}
+			require.NoError(t, json.Unmarshal(respBytes, &rpcResp), "unmarshal response: %s", string(respBytes))
+			require.Nil(t, rpcResp.Error, "jsonrpc error, body: %s", string(respBytes))
+			require.False(t, rpcResp.Result.IsError, "isError should be false, body: %s", string(respBytes))
+			require.Contains(t, string(respBytes), `"query":"hours"`, "tool_args object missing in response")
 		})
 	}
 }
