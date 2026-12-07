@@ -45,6 +45,7 @@ var excludedDiscordSkills = map[string]bool{
 var crossEvalExcludedSkills = map[string]bool{
 	"writing-go":                  true,
 	"vanadis-build-orchestration": true,
+	"codebase-sweep":              true,
 }
 
 var allowlistedRuleFiles = []string{
