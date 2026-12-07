@@ -1,7 +1,7 @@
 ---
 name: incident-triage
 description: >-
-  Forensic runbook and telemetry triage workflow whenever asked to investigate why an Aerial turn, task, service, or workflow failed, duplicated, timed out, misrouted, or was unexpectedly silenced (e.g. "what happened here", "why did you reply there", "why didn't you respond"), or when asked about system performance, latency, durations, voice TTFR, or timings (e.g. "how long did this take", "investigate latency", "why was voice slow"). Strictly relies on generic core stack telemetry (VictoriaMetrics MCP, VictoriaLogs MCP, VictoriaTraces MCP, PostgreSQL, Kubernetes MCP, Discord API).
+  TRIGGER — read FIRST when investigating any service incident, failed, dropped, duplicated, timed-out, or misrouted turn, latency or voice TTFR regression, container crash/OOM, or when authoring a diagnostic query plan (queries.json) or incident postmortem (postmortem.md) — load this skill before inspecting telemetry files or writing queries/postmortems, even if you have already started exploring the workspace. Forensic runbook and telemetry triage workflow whenever asked to investigate why an Aerial turn, task, service, or workflow failed, duplicated, timed out, misrouted, or was unexpectedly silenced (e.g. "what happened here", "why did you reply there", "why didn't you respond"), or when asked about system performance, latency, durations, voice TTFR, or timings (e.g. "how long did this take", "investigate latency", "why was voice slow"). Strictly relies on generic core stack telemetry (VictoriaMetrics MCP, VictoriaLogs MCP, VictoriaTraces MCP, PostgreSQL, Kubernetes MCP, Discord API).
 ---
 
 # Aerial Incident Triage & Forensic Runbook
@@ -101,7 +101,7 @@ VictoriaMetrics is the cluster-wide time-series database (TSDB) collecting metri
   - Query container resource metrics for `eri` or dynamically discovered `<target_services>`:
     - Memory RSS: `container_memory_rss{pod=~"<pod_name>.*"}` or `container_memory_rss{name="<container_name>"}`
     - CPU Rate: `rate(container_cpu_usage_seconds_total{pod=~"<pod_name>.*"}[1m])`
-    - OOM Events: `container_oom_events_total{pod=~"<pod_name>.*"}`
+    - OOM Events: `increase(container_oom_events_total{pod=~"<pod_name>.*"}[5m])`
 - **Establish Event Time Window**:
   - Use metric spikes, latency jumps, or error increments to pinpoint the event timestamp `t_event`.
   - Center a 2 to 5 minute time window around `t_event` for log correlation: `t_start = t_event - 2m` and `t_end = t_event + 3m`.
@@ -174,5 +174,18 @@ Deliver the post-mortem directly to the user in clean Markdown (strictly < 1,800
 - **NEVER** run a LogsQL query without a bounded time range (<= 7 days) or pull raw rows without `| limit N` (N <= 100).
 - **NEVER** put `kubernetes.pod_name` in `_stream:{...}` filters (pod names are not stream fields; filter them as regular fields).
 - **NEVER** query a Prometheus histogram by its bare metric name (histograms only exist as `_bucket`, `_sum`, and `_count`; bare names return empty vectors `[]`).
+- **NEVER** query a Prometheus `*_total` counter as a bare counter series (`*_total` counters MUST be wrapped in `rate(..._total[...])` or `increase(..._total[...])`).
 - **NEVER** guess PromQL formulas without checking Grafana dashboards (`/share/aerial/services/grafana/dashboards/*.json`, `/share/aerial-config/services/grafana/dashboards/*.json`) or running `victoriametrics:series` first.
 - **NEVER** touch production code without reproducing the failure via a failing unit test in `services/eri/pkg/...` first.
+
+---
+
+## 6. Pre-Finish Completion Gate
+
+Before finalizing any diagnostic query plan or incident post-mortem, verify every item:
+
+- [ ] **Metric-first order**: VictoriaMetrics queries precede VictoriaLogs and VictoriaTraces queries.
+- [ ] **`pods_log` restraint**: `kubernetes-mcp:pods_log` is omitted completely when VictoriaLogs and Fluent Bit are healthy; when VictoriaLogs or Fluent Bit is unreachable, crashed, or experiencing ingestion delays, `pods_log` is used only after VictoriaMetrics with `tail <= 100`.
+- [ ] **PromQL hygiene**: All `*_total` counters are wrapped in `rate(...)` or `increase(...)`; histograms are queried via `_bucket`, `_sum`, or `_count` (never bare names); container memory uses cAdvisor `container_memory_rss` (never `/proc/meminfo`).
+- [ ] **LogsQL hygiene**: Every query specifies an explicit bounded window (`<= 7 days`), raw-row `query` calls end with `| limit N` (`N <= 100`) or `| stats`, and never places `kubernetes.pod_name` inside `_stream:{...}`.
+- [ ] **Post-mortem hygiene**: Leads with the root cause (and exact 8-Point Core Failure Taxonomy label(s) when a matching failure occurred) in the first paragraph (`< 350` chars), stays under `1,800` characters with zero markdown tables, leaks zero unrequested ephemeral IDs (snowflakes, UUIDs, pod hashes, trace IDs, raw log lines, unless explicitly requested by the user), and cites `systematic-debugging` / `self-improvement` when code fixes are needed.

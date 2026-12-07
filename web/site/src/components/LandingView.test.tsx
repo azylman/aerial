@@ -522,6 +522,37 @@ describe('UseCaseGallery Component', () => {
       expect(screen.getByTestId('usecase-outcome').textContent).toBe(scenario.reply);
     }
   });
+
+  it('renders satin gradient check badges with distinct tones for tagged steps', () => {
+    render(<UseCaseGallery />);
+    fireEvent.click(screen.getByTestId('usecase-tab-web-checkout'));
+
+    const panel = screen.getByTestId('usecase-active-panel');
+    const okBadges = Array.from(panel.querySelectorAll('.usecase-step-check.check-ok'));
+    const warnBadges = Array.from(panel.querySelectorAll('.usecase-step-check.check-warn'));
+
+    expect(okBadges.length).toBeGreaterThan(0);
+    expect(warnBadges.length).toBeGreaterThan(0);
+
+    for (const badge of [...okBadges, ...warnBadges]) {
+      const gradient = badge.querySelector('linearGradient');
+      const gradientId = gradient?.getAttribute('id');
+      expect(gradientId).toBeTruthy();
+
+      const circle = badge.querySelector('circle');
+      expect(circle?.getAttribute('fill')).toBe(`url(#${gradientId})`);
+    }
+
+    const getStops = (badge: Element) =>
+      Array.from(badge.querySelectorAll('stop')).map((el) => el.getAttribute('stop-color'));
+
+    const okStops = getStops(okBadges[0]!);
+    const warnStops = getStops(warnBadges[0]!);
+
+    expect(okStops.length).toBeGreaterThanOrEqual(2);
+    expect(warnStops.length).toBeGreaterThanOrEqual(2);
+    expect(warnStops).not.toEqual(okStops);
+  });
 });
 
 describe('FaqSection Component', () => {

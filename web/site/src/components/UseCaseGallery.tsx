@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 export interface UseCaseStep {
   text: string;
@@ -293,7 +293,17 @@ function HeartbeatIcon() {
   );
 }
 
-function CircleCheckIcon({ className }: { className?: string }) {
+function CircleCheckIcon({
+  className,
+  tone = 'ok',
+}: {
+  className?: string;
+  tone?: 'ok' | 'warn';
+}) {
+  const gradId = useId();
+  const topStop = tone === 'warn' ? '#E59D2C' : '#33A46B';
+  const bottomStop = tone === 'warn' ? '#995A0E' : '#1A5C3A';
+
   return (
     <svg
       className={className}
@@ -303,10 +313,17 @@ function CircleCheckIcon({ className }: { className?: string }) {
       fill="none"
       aria-hidden="true"
     >
-      <circle cx="8" cy="8" r="7" fill="currentColor" />
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={topStop} />
+          <stop offset="100%" stopColor={bottomStop} />
+        </linearGradient>
+      </defs>
+      <circle cx="8" cy="8" r="7" fill={`url(#${gradId})`} />
+      <circle cx="8" cy="8" r="6.5" stroke="rgba(255, 255, 255, 0.22)" strokeWidth="0.75" />
       <path
         d="M5 8.2L7 10.2L11.2 6"
-        stroke="var(--ae-canvas)"
+        stroke="#F7FAFC"
         strokeWidth="1.75"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -452,6 +469,7 @@ export function UseCaseGallery() {
                           className={`usecase-step-check ${
                             step.tag ? 'check-warn' : 'check-ok'
                           }`}
+                          tone={step.tag ? 'warn' : 'ok'}
                         />
                         <span className="usecase-step-text">
                           {step.text}
