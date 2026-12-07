@@ -202,7 +202,7 @@ bazel build //web/site:dist`,
                   'Set before running `./scripts/quickstart.sh`, or enter both tokens at the interactive prompt.',
                 ],
                 [
-                  '`GITHUB_OWNER`, `AERIAL_CONFIG_REPO`, `KUBECONFIG`, `AERIAL_WAIT_TIMEOUT`',
+                  '`GITHUB_OWNER`, `AERIAL_CONFIG_REPO`, `AERIAL_TEMPLATE_REPO`, `KUBECONFIG`, `AERIAL_WAIT_TIMEOUT`, `AERIAL_POD_CREATE_TIMEOUT_SECONDS`',
                   'Optional quickstart env vars',
                   'Customize cluster bootstrap repository, kubeconfig path, and readiness timeout.',
                 ],
