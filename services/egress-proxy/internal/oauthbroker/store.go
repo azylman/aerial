@@ -266,7 +266,12 @@ func (s *Store) WithLockedConnection(
 	if err != nil {
 		return nil, oops.In(errDomain).With("provider", provider).Wrapf(err, "begin refresh tx")
 	}
-	defer rollbackTx(ctx, tx)
+	// Wait for the row lock using the caller's context, then detach from caller
+	// cancellation so an in-flight single-use refresh token rotation cannot be
+	// lost if the caller disconnects mid-refresh.
+	opCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
+	defer cancel()
+	defer rollbackTx(opCtx, tx)
 
 	var (
 		accessEnc  []byte
@@ -294,13 +299,13 @@ func (s *Store) WithLockedConnection(
 		return nil, err
 	}
 
-	upd, err := fn(ctx, &conn)
+	upd, err := fn(opCtx, &conn)
 	if err != nil {
 		return nil, err
 	}
 
 	if upd.NoChange {
-		if err = tx.Commit(ctx); err != nil {
+		if err = tx.Commit(opCtx); err != nil {
 			return nil, oops.In(errDomain).With("provider", provider).Wrapf(err, "commit unchanged refresh tx")
 		}
 		return &LockedResult{Connection: &conn}, nil
@@ -308,7 +313,7 @@ func (s *Store) WithLockedConnection(
 
 	if upd.PermanentErr != "" {
 		shouldAlert := conn.AlertedAt == nil
-		_, err = tx.Exec(ctx, `
+		_, err = tx.Exec(opCtx, `
 			UPDATE oauth_connections
 			SET status     = 'needs_reauth',
 			    last_error = $2,
@@ -319,7 +324,7 @@ func (s *Store) WithLockedConnection(
 		if err != nil {
 			return nil, oops.In(errDomain).With("provider", provider).Wrapf(err, "mark oauth connection needs_reauth")
 		}
-		if err = tx.Commit(ctx); err != nil {
+		if err = tx.Commit(opCtx); err != nil {
 			return nil, oops.In(errDomain).With("provider", provider).Wrapf(err, "commit needs_reauth tx")
 		}
 		conn.Status = StatusNeedsReauth
@@ -351,7 +356,7 @@ func (s *Store) WithLockedConnection(
 		scope = conn.Scope
 	}
 
-	_, err = tx.Exec(ctx, `
+	_, err = tx.Exec(opCtx, `
 		UPDATE oauth_connections
 		SET access_token_enc  = $2,
 		    refresh_token_enc = $3,
@@ -368,7 +373,7 @@ func (s *Store) WithLockedConnection(
 	if err != nil {
 		return nil, oops.In(errDomain).With("provider", provider).Wrapf(err, "update refreshed oauth connection")
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err = tx.Commit(opCtx); err != nil {
 		return nil, oops.In(errDomain).With("provider", provider).Wrapf(err, "commit refreshed oauth connection")
 	}
 

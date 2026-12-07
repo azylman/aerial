@@ -5,7 +5,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/services/eri/pkg/githubproxy"
@@ -53,7 +56,11 @@ func ProxyHandler(broker *Broker) http.Handler {
 			return
 		}
 
-		targetURL := buildUpstreamURL(pc.UpstreamURL, subpath, r.URL.RawQuery)
+		targetURL, err := buildUpstreamURL(pc.UpstreamURL, subpath, r.URL.RawQuery)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid proxy subpath")
+			return
+		}
 		resp, err := broker.doUpstreamRequest(r, targetURL, body, token)
 		if err != nil {
 			writeJSONError(w, http.StatusBadGateway, "upstream request failed")
@@ -131,21 +138,28 @@ func readAndScanProxyBody(w http.ResponseWriter, r *http.Request, pc ProviderCon
 	return body, true
 }
 
-func buildUpstreamURL(baseURL, subpath, rawQuery string) string {
-	base, baseQuery, hasBaseQuery := strings.Cut(baseURL, "?")
-	target := strings.TrimRight(base, "/")
+func buildUpstreamURL(baseURL, subpath, rawQuery string) (string, error) {
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return "", err
+	}
 	if subpath != "" {
-		target += "/" + strings.TrimLeft(subpath, "/")
+		trimmed := strings.TrimLeft(subpath, "/")
+		for seg := range strings.SplitSeq(trimmed, "/") {
+			if seg == "." || seg == ".." {
+				return "", oops.In(errDomain).New("path traversal segment rejected")
+			}
+		}
+		u.Path = strings.TrimRight(u.Path, "/") + "/" + trimmed
+		u.RawPath = ""
 	}
 	switch {
-	case hasBaseQuery && rawQuery != "":
-		target += "?" + baseQuery + "&" + rawQuery
-	case hasBaseQuery:
-		target += "?" + baseQuery
+	case u.RawQuery != "" && rawQuery != "":
+		u.RawQuery = u.RawQuery + "&" + rawQuery
 	case rawQuery != "":
-		target += "?" + rawQuery
+		u.RawQuery = rawQuery
 	}
-	return target
+	return u.String(), nil
 }
 
 func (b *Broker) doUpstreamRequest(orig *http.Request, targetURL string, body []byte, token string) (*http.Response, error) {

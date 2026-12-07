@@ -255,7 +255,9 @@ func (b *Broker) refreshLocked(ctx context.Context, cfg *Config, provider string
 	}
 	if res.Permanent {
 		if res.ShouldAlert {
-			b.sendReauthAlert(ctx, cfg, provider, res.Connection.LastError)
+			alertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultAlertTimeout)
+			defer cancel()
+			b.sendReauthAlert(alertCtx, cfg, provider, res.Connection.LastError)
 		}
 		return "", ErrNeedsReauth
 	}
@@ -510,8 +512,8 @@ func (b *Broker) sendReauthAlert(ctx context.Context, cfg *Config, provider, rea
 		return
 	}
 	payload, err := json.Marshal(map[string]string{
-		"channel": cfg.EffectiveSystemChannel(),
-		"content": "OAuth2 provider " + provider + " requires re-authorization (" + sanitizeErrorText(reason) + ").",
+		"channel_id": cfg.EffectiveSystemChannel(),
+		"content":    "OAuth2 provider " + provider + " requires re-authorization (" + sanitizeErrorText(reason) + ").",
 	})
 	if err != nil {
 		return
@@ -528,6 +530,9 @@ func (b *Broker) sendReauthAlert(ctx context.Context, cfg *Config, provider, rea
 		return
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		slog.Warn("oauthbroker: reauth alert rejected by alert endpoint", "provider", provider, "status", resp.StatusCode)
+	}
 	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 4096)); err != nil {
 		slog.Warn("oauthbroker: failed to drain alert response", "provider", provider, "error", err)
 	}

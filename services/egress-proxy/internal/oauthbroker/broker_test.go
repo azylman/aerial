@@ -354,6 +354,63 @@ func TestBroker_ConcurrentRefreshSerializationAndRotation(t *testing.T) {
 	assert.Equal(t, "rotated-refresh-2", conn.RefreshToken)
 }
 
+func TestBroker_CallerCancelPreservesRotatedRefreshToken(t *testing.T) {
+	t.Parallel()
+	st := testStoreOnly(t)
+
+	inTokenEndpoint := make(chan struct{})
+	releaseTokenEndpoint := make(chan struct{})
+	tokenSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(inTokenEndpoint)
+		<-releaseTokenEndpoint
+		w.Header().Set("Content-Type", "application/json")
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+			"access_token":  "detached-access-2",
+			"refresh_token": "detached-refresh-2",
+			"expires_in":    3600,
+		}))
+	}))
+	t.Cleanup(tokenSrv.Close)
+
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	expired := now.Add(-time.Minute)
+	require.NoError(t, st.UpsertConnection(t.Context(), &Connection{
+		Provider:     "x",
+		AccessToken:  "old-access",
+		RefreshToken: "single-use-refresh-1",
+		ExpiresAt:    &expired,
+	}))
+
+	cfg := &Config{
+		CallbackBaseURL: "https://oauth.lan.example",
+		Providers: map[string]ProviderConfig{"x": {
+			UpstreamURL: tokenSrv.URL + "/mcp", AuthType: AuthTypeOAuth2,
+			AuthURL: tokenSrv.URL + "/authorize", TokenURL: tokenSrv.URL + "/token",
+			ClientIDEnv: "X_ID", ClientSecretEnv: "X_SECRET",
+		}},
+	}
+	holder, err := NewConfigHolder(cfg)
+	require.NoError(t, err)
+	broker, err := NewBroker(holder, st, WithGetenv(envMap(map[string]string{"X_ID": "cid", "X_SECRET": "csec"})), WithTokenClient(tokenSrv.Client()), WithClock(func() time.Time { return now }))
+	require.NoError(t, err)
+
+	callerCtx, cancelCaller := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, callErr := broker.GetAccessToken(callerCtx, "x")
+		done <- callErr
+	}()
+	<-inTokenEndpoint
+	cancelCaller()
+	close(releaseTokenEndpoint)
+
+	require.NoError(t, <-done)
+	conn, err := st.GetConnection(t.Context(), "x")
+	require.NoError(t, err)
+	assert.Equal(t, "detached-access-2", conn.AccessToken)
+	assert.Equal(t, "detached-refresh-2", conn.RefreshToken)
+}
+
 func TestBroker_RefreshRetainsExistingRefreshTokenWhenOmitted(t *testing.T) {
 	t.Parallel()
 	st := testStoreOnly(t)
@@ -512,7 +569,7 @@ func TestBroker_PermanentErrorSingleAlertAndTransientRollback(t *testing.T) {
 			alertCalls.Add(1)
 			var payload map[string]string
 			assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
-			alertChannel = payload["channel"]
+			alertChannel = payload["channel_id"]
 			w.WriteHeader(http.StatusOK)
 		}
 	}))
@@ -790,8 +847,19 @@ func TestProxyHandler_BodyLimitAndEgressScan(t *testing.T) {
 	handler.ServeHTTP(recEmpty, reqEmpty)
 	assert.Equal(t, http.StatusNotFound, recEmpty.Code)
 
-	// 6. Upstream URL with existing query string appends with &.
-	assert.Equal(t, "https://mcp.example/v1/tools?a=1&b=2", buildUpstreamURL("https://mcp.example/v1?a=1", "tools", "b=2"))
+	// 6. Upstream URL with existing query string appends with &, escapes ?/# in subpath, and rejects dot segments.
+	gotURL, err := buildUpstreamURL("https://mcp.example/v1?a=1", "tools", "b=2")
+	require.NoError(t, err)
+	assert.Equal(t, "https://mcp.example/v1/tools?a=1&b=2", gotURL)
+
+	escapedURL, err := buildUpstreamURL("https://mcp.example/v1", "items?foo#bar", "")
+	require.NoError(t, err)
+	assert.Equal(t, "https://mcp.example/v1/items%3Ffoo%23bar", escapedURL)
+
+	reqTraversal := httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/scan_off/%2e%2e/admin", http.NoBody)
+	recTraversal := httptest.NewRecorder()
+	handler.ServeHTTP(recTraversal, reqTraversal)
+	assert.Equal(t, http.StatusBadRequest, recTraversal.Code)
 }
 
 func TestStore_ClosedPoolAndConstructors(t *testing.T) {
@@ -1166,13 +1234,11 @@ func TestProxyHandler_UpstreamFailureAndBadTokenResponse(t *testing.T) {
 	ProxyHandler(brokerLive).ServeHTTP(recRetryFail, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/x", strings.NewReader(`{}`)))
 	assert.Equal(t, http.StatusBadGateway, recRetryFail.Code)
 
-	// needsRefresh with nil ExpiresAt is false; sendReauthAlert with unreachable URL does not panic.
+	// needsRefresh with nil ExpiresAt is false; buildUpstreamURL with base query only & parseProxyPath without prefix.
 	assert.False(t, needsRefresh(&Connection{ExpiresAt: nil}, DefaultRefreshLeeway, time.Now()))
-	brokerLive.sendReauthAlert(t.Context(), cfg, "x", "invalid_grant")
-	brokerLive.sendReauthAlert(t.Context(), &Config{}, "x", "invalid_grant")
-
-	// buildUpstreamURL with base query only & parseProxyPath without prefix.
-	assert.Equal(t, "https://mcp.example/v1?a=1", buildUpstreamURL("https://mcp.example/v1?a=1", "", ""))
+	baseOnlyURL, err := buildUpstreamURL("https://mcp.example/v1?a=1", "", "")
+	require.NoError(t, err)
+	assert.Equal(t, "https://mcp.example/v1?a=1", baseOnlyURL)
 	_, _, ok := parseProxyPath("/other/path")
 	assert.False(t, ok)
 	_, _, ok = parseOAuthPath("/other/path")
@@ -1337,10 +1403,8 @@ func TestBroker_InvalidURLAndNeedsReauthGuards(t *testing.T) {
 	_, err = brokerWithStore.RefreshIfTokenMatches(t.Context(), "x", "a")
 	assert.ErrorIs(t, err, ErrNeedsReauth)
 
-	// exchangeToken with invalid TokenURL and sendReauthAlert with invalid AlertURL.
+	// exchangeToken with invalid TokenURL returns an error.
 	badURLCfg := &Config{
-		CallbackBaseURL: "https://oauth.lan.example",
-		AlertURL:        "://bad-alert-url",
 		Providers: map[string]ProviderConfig{
 			"x": {
 				UpstreamURL:     "https://mcp.x.example/mcp",
@@ -1359,9 +1423,50 @@ func TestBroker_InvalidURLAndNeedsReauthGuards(t *testing.T) {
 	}
 	_, err = badURLBroker.exchangeToken(t.Context(), "x", badURLCfg.Providers["x"], url.Values{"grant_type": {"refresh_token"}})
 	assert.Error(t, err)
-	badURLBroker.sendReauthAlert(t.Context(), badURLCfg, "x", "invalid_grant")
 
-	// Unreachable TokenURL triggers tokenClient.Do network error.
+	// Permanent invalid_grant with unreachable AlertURL still returns ErrNeedsReauth and persists status.
+	alertFailSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/token":
+			w.WriteHeader(http.StatusBadRequest)
+			_, writeErr := io.WriteString(w, `{"error":"invalid_grant"}`)
+			assert.NoError(t, writeErr)
+		case "/alert":
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	t.Cleanup(alertFailSrv.Close)
+
+	expired := time.Now().Add(-time.Minute)
+	require.NoError(t, st.UpsertConnection(t.Context(), &Connection{Provider: "x", AccessToken: "old", RefreshToken: "ref", ExpiresAt: &expired}))
+	alertFailCfg := &Config{
+		CallbackBaseURL: "https://oauth.lan.example",
+		AlertURL:        alertFailSrv.URL + "/alert",
+		Providers: map[string]ProviderConfig{"x": {
+			UpstreamURL: alertFailSrv.URL + "/mcp", AuthType: AuthTypeOAuth2,
+			AuthURL: "https://x.example/authorize", TokenURL: alertFailSrv.URL + "/token",
+			ClientIDEnv: "X_ID", ClientSecretEnv: "X_SECRET",
+		}},
+	}
+	alertFailHolder, err := NewConfigHolder(alertFailCfg)
+	require.NoError(t, err)
+	alertFailBroker, err := NewBroker(alertFailHolder, st, WithGetenv(envMap(map[string]string{"X_ID": "id", "X_SECRET": "sec"})), WithTokenClient(alertFailSrv.Client()), WithAlertClient(alertFailSrv.Client()))
+	require.NoError(t, err)
+	_, err = alertFailBroker.GetAccessToken(t.Context(), "x")
+	assert.ErrorIs(t, err, ErrNeedsReauth)
+	conn, err := st.GetConnection(t.Context(), "x")
+	require.NoError(t, err)
+	assert.Equal(t, StatusNeedsReauth, conn.Status)
+
+	// Unreachable AlertURL and invalid base URL in buildUpstreamURL.
+	_, err = buildUpstreamURL("://bad-base", "", "")
+	assert.Error(t, err)
+	require.NoError(t, st.UpsertConnection(t.Context(), &Connection{Provider: "x", AccessToken: "old", RefreshToken: "ref", ExpiresAt: &expired}))
+	alertFailCfg.AlertURL = "://bad-alert-url"
+	_, err = alertFailBroker.GetAccessToken(t.Context(), "x")
+	assert.ErrorIs(t, err, ErrNeedsReauth)
+
+	// Unreachable TokenURL and unreachable AlertURL trigger network errors.
 	deadSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	deadURL := deadSrv.URL
 	deadClient := deadSrv.Client()
@@ -1371,28 +1476,22 @@ func TestBroker_InvalidURLAndNeedsReauthGuards(t *testing.T) {
 	deadPC.TokenURL = deadURL + "/token"
 	_, err = badURLBroker.exchangeToken(t.Context(), "x", deadPC, url.Values{"grant_type": {"refresh_token"}})
 	assert.Error(t, err)
+	require.NoError(t, st.UpsertConnection(t.Context(), &Connection{Provider: "x", AccessToken: "old", RefreshToken: "ref", ExpiresAt: &expired}))
+	alertFailCfg.AlertURL = deadURL + "/alert"
+	_, err = alertFailBroker.GetAccessToken(t.Context(), "x")
+	assert.ErrorIs(t, err, ErrNeedsReauth)
 
 	// Invalid AuthURL on POST /start returns 500.
 	badAuthHolder := &ConfigHolder{}
 	badAuthHolder.current.Store(&Config{
 		CallbackBaseURL: "https://oauth.lan.example",
-		Providers: map[string]ProviderConfig{
-			"x": {
-				UpstreamURL: "https://mcp.x.example/mcp",
-				AuthType:    AuthTypeOAuth2,
-				AuthURL:     "://bad-auth-url",
-				TokenURL:    "https://x.example/token",
-				ClientIDEnv: "X_ID",
-				AuthStyle:   AuthStylePKCEPublic,
-			},
-		},
+		Providers: map[string]ProviderConfig{"x": {
+			UpstreamURL: "https://mcp.x.example/mcp", AuthType: AuthTypeOAuth2,
+			AuthURL: "://bad-auth-url", TokenURL: "https://x.example/token",
+			ClientIDEnv: "X_ID", AuthStyle: AuthStylePKCEPublic,
+		}},
 	})
-	badAuthBroker := &Broker{
-		cfg:    badAuthHolder,
-		store:  st,
-		getenv: envMap(map[string]string{"X_ID": "id"}),
-		now:    time.Now,
-	}
+	badAuthBroker := &Broker{cfg: badAuthHolder, store: st, getenv: envMap(map[string]string{"X_ID": "id"}), now: time.Now}
 	badAuthRec := httptest.NewRecorder()
 	badAuthReq := httptest.NewRequest(http.MethodPost, "/oauth/x/start", http.NoBody)
 	badAuthReq.Header.Set("Sec-Fetch-Site", "same-origin")
