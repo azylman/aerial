@@ -522,6 +522,24 @@ describe('UseCaseGallery Component', () => {
       expect(screen.getByTestId('usecase-outcome').textContent).toBe(scenario.reply);
     }
   });
+
+  it('renders Style A satin gradient check badges on the Discord progress card', () => {
+    render(<UseCaseGallery />);
+    fireEvent.click(screen.getByTestId('usecase-tab-web-checkout'));
+
+    const panel = screen.getByTestId('usecase-active-panel');
+    const okStops = Array.from(panel.querySelectorAll('.usecase-step-check.check-ok stop')).map((el) =>
+      el.getAttribute('stop-color'),
+    );
+    const warnStops = Array.from(panel.querySelectorAll('.usecase-step-check.check-warn stop')).map((el) =>
+      el.getAttribute('stop-color'),
+    );
+
+    expect(okStops).toContain('#33A46B');
+    expect(okStops).toContain('#1A5C3A');
+    expect(warnStops).toContain('#E59D2C');
+    expect(warnStops).toContain('#995A0E');
+  });
 });
 
 describe('FaqSection Component', () => {
