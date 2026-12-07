@@ -12,11 +12,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/samber/oops"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/sanitizer"
+	"github.com/azylman/aerial/services/egress-proxy/internal/oauthbroker"
 	"github.com/azylman/aerial/services/eri/pkg/bootstrap"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/egressscan"
@@ -31,6 +33,8 @@ const (
 	DefaultProxyPort = "4029"
 	// DefaultAdminPort is the default listening port for health, metrics, coverage, and reload routes.
 	DefaultAdminPort = "4031"
+	// DefaultOAuthPort is the default listening port for LAN-only OAuth2 browser routes.
+	DefaultOAuthPort = "4032"
 	// RedactPath is the HTTP path for outbound text secret redaction.
 	RedactPath = "/internal/guard/redact"
 
@@ -39,13 +43,17 @@ const (
 	shutdownTimeout       = 5 * time.Second
 )
 
-// ServerConfig holds listening ports for the egress-proxy service.
+// ServerConfig holds listening ports and runtime paths for the egress-proxy service.
 type ServerConfig struct {
-	ProxyPort string
-	AdminPort string
+	ProxyPort       string
+	AdminPort       string
+	OAuthPort       string
+	OAuthConfigPath string
+	PostgresURL     string
+	EriURL          string
 }
 
-// LoadServerConfig resolves egress-proxy listening ports from getenv with defaults.
+// LoadServerConfig resolves egress-proxy configuration from getenv with defaults.
 func LoadServerConfig(getenv func(string) string) ServerConfig {
 	proxyPort := strings.TrimSpace(getenv("PROXY_PORT"))
 	if proxyPort == "" {
@@ -55,9 +63,17 @@ func LoadServerConfig(getenv func(string) string) ServerConfig {
 	if adminPort == "" {
 		adminPort = DefaultAdminPort
 	}
+	oauthPort := strings.TrimSpace(getenv("OAUTH_PORT"))
+	if oauthPort == "" {
+		oauthPort = DefaultOAuthPort
+	}
 	return ServerConfig{
-		ProxyPort: proxyPort,
-		AdminPort: adminPort,
+		ProxyPort:       proxyPort,
+		AdminPort:       adminPort,
+		OAuthPort:       oauthPort,
+		OAuthConfigPath: strings.TrimSpace(getenv("OAUTH_CONFIG_PATH")),
+		PostgresURL:     strings.TrimSpace(getenv("POSTGRES_URL")),
+		EriURL:          strings.TrimSpace(getenv("ERI_URL")),
 	}
 }
 
@@ -102,7 +118,7 @@ func RedactHandler() http.Handler {
 }
 
 // NewProxyMux builds the HTTP mux for the secret-bearing egress proxy listener.
-func NewProxyMux(appCfg *config.Config, getenv func(string) string) *http.ServeMux {
+func NewProxyMux(appCfg *config.Config, getenv func(string) string, broker *oauthbroker.Broker) *http.ServeMux {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
@@ -115,6 +131,18 @@ func NewProxyMux(appCfg *config.Config, getenv func(string) string) *http.ServeM
 	mux.Handle(githubproxy.MCPPrefix+"/", githubproxy.MCPHandler(appCfg))
 	mux.Handle("POST "+egressscan.Path, egressscan.Handler(appCfg, getenv))
 	mux.Handle("POST "+RedactPath, RedactHandler())
+	if broker != nil {
+		mux.Handle(oauthbroker.ProxyPrefix, oauthbroker.ProxyHandler(broker))
+	}
+	return mux
+}
+
+// NewOAuthMux builds the isolated HTTP mux for LAN-only OAuth2 browser routes on port 4032.
+func NewOAuthMux(broker *oauthbroker.Broker) *http.ServeMux {
+	mux := http.NewServeMux()
+	if broker != nil {
+		mux.Handle("/oauth/", oauthbroker.OAuthHandler(broker))
+	}
 	return mux
 }
 
@@ -134,42 +162,182 @@ func NewAdminMux(trigger *bootstrap.ReloadTrigger) *http.ServeMux {
 	return mux
 }
 
-// Run starts the proxy and admin HTTP servers and blocks until ctx is cancelled or a server fails.
+func applyDefaultAlertURL(oauthCfg *oauthbroker.Config, eriURL string) {
+	if oauthCfg == nil || strings.TrimSpace(oauthCfg.AlertURL) != "" {
+		return
+	}
+	trimmed := strings.TrimRight(strings.TrimSpace(eriURL), "/")
+	if trimmed != "" {
+		oauthCfg.AlertURL = trimmed + "/discord/message"
+	}
+}
+
+func registerOAuthConfigTokens(oauthCfg *oauthbroker.Config, getenv func(string) string) {
+	if oauthCfg == nil || getenv == nil {
+		return
+	}
+	var tokens []string
+	for _, p := range oauthCfg.Providers {
+		if p.StaticTokenEnv != "" {
+			if v := strings.TrimSpace(getenv(p.StaticTokenEnv)); v != "" {
+				tokens = append(tokens, v)
+			}
+		}
+		if p.ClientSecretEnv != "" {
+			if v := strings.TrimSpace(getenv(p.ClientSecretEnv)); v != "" {
+				tokens = append(tokens, v)
+			}
+		}
+	}
+	if len(tokens) > 0 {
+		sanitizer.RegisterSensitiveTokens(tokens...)
+	}
+}
+
+func initOAuthBroker(ctx context.Context, cfg ServerConfig, getenv func(string) string) (*oauthbroker.Broker, *oauthbroker.ConfigHolder, func(), error) {
+	noop := func() {}
+	if cfg.OAuthConfigPath == "" {
+		return nil, nil, noop, nil
+	}
+	oauthCfg, err := oauthbroker.LoadConfig(cfg.OAuthConfigPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			log.Printf("[egress-proxy] oauth config %q not found; oauth broker disabled", cfg.OAuthConfigPath)
+			return nil, nil, noop, nil
+		}
+		return nil, nil, noop, oops.In(errDomain).Wrapf(err, "load oauth config")
+	}
+	applyDefaultAlertURL(oauthCfg, cfg.EriURL)
+
+	holder, err := oauthbroker.NewConfigHolder(oauthCfg)
+	if err != nil {
+		return nil, nil, noop, oops.In(errDomain).Wrapf(err, "init oauth config holder")
+	}
+
+	var (
+		store   *oauthbroker.Store
+		cleanup = noop
+	)
+	if oauthCfg.HasOAuth2Providers() {
+		if cfg.PostgresURL == "" {
+			return nil, nil, noop, oops.In(errDomain).New("POSTGRES_URL is required when oauth2 providers are configured")
+		}
+		cipher, cipherErr := oauthbroker.NewCipherFromEnv(getenv)
+		if cipherErr != nil {
+			return nil, nil, noop, oops.In(errDomain).Wrapf(cipherErr, "init oauth token cipher")
+		}
+		pool, poolErr := pgxpool.New(ctx, cfg.PostgresURL)
+		if poolErr != nil {
+			return nil, nil, noop, oops.In(errDomain).Wrapf(poolErr, "connect postgres for oauth broker")
+		}
+		var storeErr error
+		store, storeErr = oauthbroker.NewStore(pool, cipher)
+		if storeErr != nil {
+			pool.Close()
+			return nil, nil, noop, oops.In(errDomain).Wrapf(storeErr, "init oauth store")
+		}
+		cleanup = pool.Close
+	}
+
+	broker, err := oauthbroker.NewBroker(holder, store, oauthbroker.WithGetenv(getenv))
+	if err != nil {
+		cleanup()
+		return nil, nil, noop, oops.In(errDomain).Wrapf(err, "init oauth broker")
+	}
+	registerOAuthConfigTokens(oauthCfg, getenv)
+	return broker, holder, cleanup, nil
+}
+
+func closeListeners(lns ...net.Listener) {
+	for _, ln := range lns {
+		if ln != nil {
+			if err := ln.Close(); err != nil {
+				log.Printf("[egress-proxy] close listener: %v", err)
+			}
+		}
+	}
+}
+
+func bindListeners(ctx context.Context, cfg ServerConfig, proxyLn, adminLn, oauthLn net.Listener) (net.Listener, net.Listener, net.Listener, error) {
+	var lc net.ListenConfig
+	var err error
+	if proxyLn == nil {
+		proxyLn, err = lc.Listen(ctx, "tcp", ":"+cfg.ProxyPort)
+		if err != nil {
+			return nil, nil, nil, oops.In(errDomain).Wrapf(err, "listen proxy :%s", cfg.ProxyPort)
+		}
+	}
+	if adminLn == nil {
+		adminLn, err = lc.Listen(ctx, "tcp", ":"+cfg.AdminPort)
+		if err != nil {
+			closeListeners(proxyLn)
+			return nil, nil, nil, oops.In(errDomain).Wrapf(err, "listen admin :%s", cfg.AdminPort)
+		}
+	}
+	if oauthLn == nil {
+		oauthPort := cfg.OAuthPort
+		if oauthPort == "" {
+			oauthPort = DefaultOAuthPort
+		}
+		oauthLn, err = lc.Listen(ctx, "tcp", ":"+oauthPort)
+		if err != nil {
+			closeListeners(proxyLn, adminLn)
+			return nil, nil, nil, oops.In(errDomain).Wrapf(err, "listen oauth :%s", oauthPort)
+		}
+	}
+	return proxyLn, adminLn, oauthLn, nil
+}
+
+func makeReloadFunc(appCfg *config.Config, oauthHolder *oauthbroker.ConfigHolder, cfg ServerConfig, getenv func(string) string) func(string) {
+	baseReloadFn := bootstrap.CreateReloadConfigFunc(appCfg)
+	return func(source string) {
+		baseReloadFn(source)
+		config.RegisterConfigTokens(appCfg)
+		if oauthHolder != nil && cfg.OAuthConfigPath != "" {
+			if reloadErr := oauthHolder.ReloadFile(cfg.OAuthConfigPath); reloadErr != nil {
+				log.Printf("[egress-proxy] reload oauth config (%s): %v", source, reloadErr)
+			} else {
+				applyDefaultAlertURL(oauthHolder.Current(), cfg.EriURL)
+			}
+			registerOAuthConfigTokens(oauthHolder.Current(), getenv)
+		}
+	}
+}
+
+// Run starts the proxy, admin, and OAuth HTTP servers and blocks until ctx is cancelled or a server fails.
 // Callers may supply pre-bound listeners for testing; nil listeners bind to ServerConfig ports.
-func Run(ctx context.Context, cfg ServerConfig, appCfg *config.Config, proxyLn, adminLn net.Listener) error {
+func Run(ctx context.Context, cfg ServerConfig, appCfg *config.Config, proxyLn, adminLn, oauthLn net.Listener) error {
 	config.RegisterConfigTokens(appCfg)
 
 	runCtx, cancelRun := context.WithCancel(ctx)
-	reloadFn := bootstrap.CreateReloadConfigFunc(appCfg)
+
+	broker, oauthHolder, cleanupBroker, err := initOAuthBroker(runCtx, cfg, os.Getenv)
+	if err != nil {
+		cancelRun()
+		return err
+	}
+	defer cleanupBroker()
+
+	reloadFn := makeReloadFunc(appCfg, oauthHolder, cfg, os.Getenv)
 	reloadTrigger := bootstrap.NewReloadTrigger(runCtx, reloadFn)
 	defer func() { <-reloadTrigger.Done() }()
 	defer cancelRun()
 
-	var lc net.ListenConfig
-	if proxyLn == nil {
-		var err error
-		proxyLn, err = lc.Listen(runCtx, "tcp", ":"+cfg.ProxyPort)
-		if err != nil {
-			return oops.In(errDomain).Wrapf(err, "listen proxy :%s", cfg.ProxyPort)
-		}
-	}
-	if adminLn == nil {
-		var err error
-		adminLn, err = lc.Listen(runCtx, "tcp", ":"+cfg.AdminPort)
-		if err != nil {
-			if closeErr := proxyLn.Close(); closeErr != nil {
-				log.Printf("[egress-proxy] close proxy listener: %v", closeErr)
-			}
-			return oops.In(errDomain).Wrapf(err, "listen admin :%s", cfg.AdminPort)
-		}
+	proxyLn, adminLn, oauthLn, err = bindListeners(runCtx, cfg, proxyLn, adminLn, oauthLn)
+	if err != nil {
+		return err
 	}
 
 	proxySrv := &http.Server{
-		Handler:           NewProxyMux(appCfg, os.Getenv),
+		Handler:           NewProxyMux(appCfg, os.Getenv, broker),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 	adminSrv := &http.Server{
 		Handler:           NewAdminMux(reloadTrigger),
+		ReadHeaderTimeout: readHeaderTimeout,
+	}
+	oauthSrv := &http.Server{
+		Handler:           NewOAuthMux(broker),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 
@@ -189,10 +357,21 @@ func Run(ctx context.Context, cfg ServerConfig, appCfg *config.Config, proxyLn, 
 		return nil
 	})
 	g.Go(func() error {
+		log.Printf("[egress-proxy] oauth listening on %s", oauthLn.Addr())
+		if err := oauthSrv.Serve(oauthLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return oops.In(errDomain).Wrapf(err, "oauth server")
+		}
+		return nil
+	})
+	g.Go(func() error {
 		<-gCtx.Done()
 		shutCtx, cancel := context.WithTimeout(context.WithoutCancel(gCtx), shutdownTimeout)
 		defer cancel()
-		return errors.Join(proxySrv.Shutdown(shutCtx), adminSrv.Shutdown(shutCtx))
+		return errors.Join(
+			proxySrv.Shutdown(shutCtx),
+			adminSrv.Shutdown(shutCtx),
+			oauthSrv.Shutdown(shutCtx),
+		)
 	})
 
 	return g.Wait()

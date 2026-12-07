@@ -502,6 +502,7 @@ spec:
                   - transcripts
                   - vanadis
                   - vanadis-restate
+                  - egress-proxy
     - from:
         - podSelector:
             matchLabels:
@@ -953,6 +954,13 @@ spec:
                   - coverage-ingest
       ports:
         - port: 4031
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: lan-gateway
+      ports:
+        - port: 4032
           protocol: TCP
   podSelector:
     matchLabels:

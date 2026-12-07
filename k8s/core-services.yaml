@@ -857,14 +857,26 @@ spec:
               value: "4029"
             - name: ADMIN_PORT
               value: "4031"
+            - name: OAUTH_PORT
+              value: "4032"
             - name: CONFIG_PATH
               value: /share/aerial-config/config.yaml
+            - name: OAUTH_CONFIG_PATH
+              value: /share/aerial-config/services/egress-proxy/oauth.yaml
+            - name: POSTGRES_URL
+              value: postgres://egress_proxy@postgres-19-rw:5432/aerial?sslmode=verify-full&sslcert=/var/run/secrets/pg-tls/tls.crt&sslkey=/var/run/secrets/pg-tls/tls.key&sslrootcert=/var/run/secrets/pg-tls/ca.crt
+            - name: ERI_URL
+              value: http://eri.aerial
             - name: GITHUB_PAT
               valueFrom:
                 secretKeyRef:
                   key: GITHUB_PAT
                   name: eri-secret
                   optional: true
+          envFrom:
+            - secretRef:
+                name: egress-proxy-secret
+                optional: true
           image: ghcr.io/azylman/aerial-egress-proxy:${TAG_AERIAL_EGRESS_PROXY:=latest}
           imagePullPolicy: Always
           livenessProbe:
@@ -880,6 +892,9 @@ spec:
               protocol: TCP
             - containerPort: 4031
               name: admin
+              protocol: TCP
+            - containerPort: 4032
+              name: oauth
               protocol: TCP
           readinessProbe:
             httpGet:
@@ -902,6 +917,9 @@ spec:
               readOnly: true
             - mountPath: /secrets
               name: shared-secrets
+              readOnly: true
+            - mountPath: /var/run/secrets/pg-tls
+              name: pg-tls
               readOnly: true
             - mountPath: /config/tracing
               name: tracing-config
@@ -964,6 +982,22 @@ spec:
             defaultMode: 288
             optional: true
             secretName: shared-secrets
+        - name: pg-tls
+          projected:
+            defaultMode: 292
+            sources:
+              - secret:
+                  items:
+                    - key: tls.crt
+                      path: tls.crt
+                    - key: tls.key
+                      path: tls.key
+                  name: postgres-19-egress-proxy-client-cert
+              - secret:
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+                  name: postgres-19-ca
         - configMap:
             name: tracing-config
             optional: true
@@ -989,6 +1023,10 @@ spec:
       port: 4031
       protocol: TCP
       targetPort: 4031
+    - name: oauth
+      port: 4032
+      protocol: TCP
+      targetPort: 4032
   selector:
     app.kubernetes.io/name: egress-proxy
   type: ClusterIP
