@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 export interface SkillEvalStage {
   id: string;
@@ -8,13 +8,113 @@ export interface SkillEvalStage {
   bullets: readonly string[];
 }
 
-export interface ChaosSuite {
+export type SkillCategoryId = 'all' | 'code-arch' | 'delivery-ops' | 'ui-docs';
+
+export interface SkillCategoryFilter {
+  id: SkillCategoryId;
+  label: string;
+}
+
+export interface BattleTestedSkill {
   id: string;
   name: string;
-  subtitle: string;
-  scenarios: string;
-  description: string;
+  category: Exclude<SkillCategoryId, 'all'>;
+  categoryLabel: string;
+  suites: string;
+  summary: string;
+  skillUrl: string;
+  benchmarksUrl: string;
 }
+
+export const SKILL_CATEGORIES: readonly SkillCategoryFilter[] = [
+  { id: 'all', label: 'All Skills' },
+  { id: 'code-arch', label: 'Code & Architecture' },
+  { id: 'delivery-ops', label: 'Delivery & Ops' },
+  { id: 'ui-docs', label: 'UI & Docs' },
+] as const;
+
+export const BATTLE_TESTED_SKILLS: readonly BattleTestedSkill[] = [
+  {
+    id: 'system-design-resilience',
+    name: 'System Design & Resilience',
+    category: 'code-arch',
+    categoryLabel: 'Architecture',
+    suites: '7 active suites',
+    summary: 'Durable workflows, idempotent APIs, crash recovery, and multi-replica state invariants.',
+    skillUrl: 'https://github.com/azylman/aerial/blob/main/.agents/skills/discord/system-design-resilience/SKILL.md',
+    benchmarksUrl: 'https://github.com/azylman/aerial-rrsi-domains/tree/main/domains/system-design-resilience',
+  },
+  {
+    id: 'writing-go',
+    name: 'Go Service Architecture',
+    category: 'code-arch',
+    categoryLabel: 'Backend',
+    suites: '3 suites',
+    summary: 'Idiomatic Go services, declarative PostgreSQL schemas, constructor injection, and hermetic tests.',
+    skillUrl: 'https://github.com/azylman/aerial/blob/main/.agents/skills/discord/writing-go/SKILL.md',
+    benchmarksUrl: 'https://github.com/azylman/aerial-rrsi-domains/tree/main/domains/writing-go',
+  },
+  {
+    id: 'mcp-builder',
+    name: 'MCP Server Design',
+    category: 'code-arch',
+    categoryLabel: 'Protocol',
+    suites: '3 suites',
+    summary: 'Streamable HTTP MCP servers with typed tool schemas, pagination contracts, and input guards.',
+    skillUrl: 'https://github.com/azylman/aerial/blob/main/.agents/skills/discord/mcp-builder/SKILL.md',
+    benchmarksUrl: 'https://github.com/azylman/aerial-rrsi-domains/tree/main/domains/mcp-builder',
+  },
+  {
+    id: 'vanadis-build-orchestration',
+    name: 'Multi-PR Build Orchestration',
+    category: 'delivery-ops',
+    categoryLabel: 'Delivery',
+    suites: '3 suites',
+    summary: 'Cross-repo DAG build plans, four-phase cutovers, and safe chunk dependency sequencing.',
+    skillUrl: 'https://github.com/azylman/aerial/blob/main/.agents/skills/discord/vanadis-build-orchestration/SKILL.md',
+    benchmarksUrl: 'https://github.com/azylman/aerial-rrsi-domains/tree/main/domains/vanadis-build-orchestration',
+  },
+  {
+    id: 'incident-triage',
+    name: 'Forensic Incident Triage',
+    category: 'delivery-ops',
+    categoryLabel: 'Operations',
+    suites: '4 suites',
+    summary: 'Metrics, logs, and trace correlation across the Victoria stack and Kubernetes for root-cause analysis.',
+    skillUrl: 'https://github.com/azylman/aerial/blob/main/.agents/skills/discord/incident-triage/SKILL.md',
+    benchmarksUrl: 'https://github.com/azylman/aerial-rrsi-domains/tree/main/domains/incident-triage',
+  },
+  {
+    id: 'codebase-sweep',
+    name: 'Codebase Cleanup Sweeps',
+    category: 'delivery-ops',
+    categoryLabel: 'Maintenance',
+    suites: '3 suites',
+    summary: 'Dead-code removal, test compaction, and cross-service deduplication with strict coverage floors.',
+    skillUrl: 'https://github.com/azylman/aerial/blob/main/.agents/skills/discord/codebase-sweep/SKILL.md',
+    benchmarksUrl: 'https://github.com/azylman/aerial-rrsi-domains/tree/main/domains/codebase-sweep',
+  },
+  {
+    id: 'frontend-design',
+    name: 'React Frontend Design',
+    category: 'ui-docs',
+    categoryLabel: 'Frontend',
+    suites: '5 suites',
+    summary: 'React 19 and Vite UIs with render isolation, WCAG AA contrast, and vision-checked screenshots.',
+    skillUrl: 'https://github.com/azylman/aerial/blob/main/.agents/skills/discord/frontend-design/SKILL.md',
+    benchmarksUrl: 'https://github.com/azylman/aerial-rrsi-domains/tree/main/domains/frontend-design',
+  },
+  {
+    id: 'technical-writing',
+    name: 'Technical Documentation',
+    category: 'ui-docs',
+    categoryLabel: 'Docs',
+    suites: '3 suites',
+    summary: 'Diátaxis docs-as-code, WCAG 2.2 AA web portals, concise prose, and source-verified references.',
+    skillUrl: 'https://github.com/azylman/aerial/blob/main/.agents/skills/discord/technical-writing/SKILL.md',
+    benchmarksUrl: 'https://github.com/azylman/aerial-rrsi-domains/tree/main/domains/technical-writing',
+  },
+] as const;
 
 export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
   {
@@ -63,30 +163,6 @@ export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
   },
 ];
 
-export const SKILL_EVAL_SUITES: readonly ChaosSuite[] = [
-  {
-    id: 'pulse-chaos',
-    name: 'Pulse',
-    subtitle: 'Durable Job Scheduler',
-    scenarios: '9 chaos tests',
-    description: 'Tested under mid-flight restarts, duplicate deliveries, and clock skew.',
-  },
-  {
-    id: 'forge-chaos',
-    name: 'Forge',
-    subtitle: 'Build & DAG Orchestrator',
-    scenarios: '11 chaos tests',
-    description: 'Tested under event replay, parallel fan-out contention, and worker crashes.',
-  },
-  {
-    id: 'crucible-chaos',
-    name: 'Crucible',
-    subtitle: 'Multi-Repo Release Train',
-    scenarios: '10 chaos tests',
-    description: 'Tested under bursty webhooks, rate-limited status cards, and concurrent locks.',
-  },
-];
-
 const SKILL_EVAL_ICONS: Readonly<Record<string, ReactNode>> = {
   'sterile-sandbox': (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -118,13 +194,21 @@ const SKILL_EVAL_ICONS: Readonly<Record<string, ReactNode>> = {
 };
 
 export function SkillEvalSection() {
+  const [activeCategory, setActiveCategory] = useState<SkillCategoryId>('all');
+
+  const visibleSkills =
+    activeCategory === 'all'
+      ? BATTLE_TESTED_SKILLS
+      : BATTLE_TESTED_SKILLS.filter((skill) => skill.category === activeCategory);
+
   return (
     <div className="skill-eval-section-container" data-testid="skill-eval-section">
       <div className="skill-eval-section-header">
-        <div className="section-eyebrow">Regularized Recursive Self-Improvement (RRSI)</div>
-        <h2 className="section-title">Self-Improving Skills via RRSI</h2>
+        <div className="section-eyebrow">Battle-Tested Skills &amp; RRSI</div>
+        <h2 className="section-title">Battle-Tested Engineering Skills, Hardened via RRSI</h2>
         <p className="section-subtitle">
-          Most AI tools ship static prompt files and hope they generalize. Based on{' '}
+          Aerial ships eight engineering skills for coding, system design, frontend UI, MCP servers, docs, and
+          operations. Built on{' '}
           <a
             href="https://github.com/google-research/rrsi"
             className="skill-eval-rrsi-link"
@@ -134,61 +218,124 @@ export function SkillEvalSection() {
           >
             Google&apos;s RRSI process ↗
           </a>
-          , Aerial evolves skills through clean-room A/B evals and bounded failure-driven edits. Only changes that
-          generalize across engines ship — the same loop used to harden built-in skills like system design.
+          , each skill is hardened through clean-room A/B trials and bounded edits that generalize across engines.
         </p>
       </div>
 
-      <div className="skill-eval-stages-grid">
-        {SKILL_EVAL_STAGES.map((stage) => (
-          <article key={stage.id} className="skill-eval-stage-card" data-testid={`skill-eval-stage-${stage.id}`}>
-            <div className="skill-eval-card-top">
-              <span className="skill-eval-icon-box" aria-hidden="true">
-                {SKILL_EVAL_ICONS[stage.id]}
-              </span>
-              <div className="skill-eval-card-headings">
-                <span className="skill-eval-card-badge">{stage.badge}</span>
-                <h3 className="skill-eval-card-title">{stage.title}</h3>
+      {/* Featured Battle-Tested Skills Catalog */}
+      <div className="skill-eval-catalog" data-testid="skill-eval-catalog">
+        <div className="skill-eval-catalog-header">
+          <div className="skill-eval-catalog-headings">
+            <span className="skill-eval-suites-eyebrow">
+              Built-in Skills · 31 Active Benchmark Suites in{' '}
+              <a
+                href="https://github.com/azylman/aerial-rrsi-domains"
+                className="skill-eval-rrsi-link"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="skill-eval-domains-link"
+              >
+                aerial-rrsi-domains ↗
+              </a>
+            </span>
+            <p className="skill-eval-catalog-lead">
+              Every worker loads these skills on demand via progressive disclosure — inspect any{' '}
+              <code>SKILL.md</code> or its benchmark suites directly on GitHub.
+            </p>
+          </div>
+
+          <div className="skill-eval-filter-bar" role="tablist" aria-label="Filter battle-tested skills by discipline">
+            {SKILL_CATEGORIES.map((category) => {
+              const isActive = activeCategory === category.id;
+              const count =
+                category.id === 'all'
+                  ? BATTLE_TESTED_SKILLS.length
+                  : BATTLE_TESTED_SKILLS.filter((s) => s.category === category.id).length;
+
+              return (
+                <button
+                  key={category.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`skill-eval-filter-btn ${isActive ? 'active' : ''}`}
+                  onClick={() => setActiveCategory(category.id)}
+                  data-testid={`skill-filter-${category.id}`}
+                >
+                  <span>{category.label}</span>
+                  <span className="skill-eval-filter-count">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="skill-eval-catalog-grid" data-testid="skill-eval-catalog-grid">
+          {visibleSkills.map((skill) => (
+            <article key={skill.id} className="skill-eval-skill-card" data-testid={`skill-card-${skill.id}`}>
+              <div className="skill-eval-skill-top">
+                <div className="skill-eval-skill-titles">
+                  <span className="skill-eval-skill-category">{skill.categoryLabel}</span>
+                  <h3 className="skill-eval-skill-name">{skill.name}</h3>
+                  <code className="skill-eval-skill-slug">{skill.id}</code>
+                </div>
+                <span className="skill-eval-suite-scenarios">{skill.suites}</span>
               </div>
-            </div>
 
-            <p className="skill-eval-card-summary">{stage.summary}</p>
+              <p className="skill-eval-suite-desc">{skill.summary}</p>
 
-            <ul className="stage-item-list">
-              {stage.bullets.map((bullet) => (
-                <li key={bullet}>{bullet}</li>
-              ))}
-            </ul>
-          </article>
-        ))}
+              <div className="skill-eval-skill-links">
+                <a
+                  href={skill.skillUrl}
+                  className="skill-eval-action-link"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid={`skill-doc-link-${skill.id}`}
+                >
+                  Read SKILL.md ↗
+                </a>
+                <a
+                  href={skill.benchmarksUrl}
+                  className="skill-eval-action-link"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid={`skill-bench-link-${skill.id}`}
+                >
+                  Benchmark suites ↗
+                </a>
+              </div>
+            </article>
+          ))}
+        </div>
       </div>
 
-      <div className="skill-eval-suites-strip" data-testid="skill-eval-suites">
-        <div className="skill-eval-suites-header">
-          <span className="skill-eval-suites-eyebrow">
-            In Practice · Pluggable External RRSI Domains (
-            <a
-              href="https://github.com/azylman/aerial-rrsi-domains"
-              className="skill-eval-rrsi-link"
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid="skill-eval-domains-link"
-            >
-              aerial-rrsi-domains ↗
-            </a>
-            )
-          </span>
+      {/* How the RRSI Refinement Loop Works */}
+      <div className="skill-eval-loop-block">
+        <div className="skill-eval-loop-header">
+          <span className="skill-eval-suites-eyebrow">How RRSI Hardens Every Skill</span>
         </div>
-        <div className="skill-eval-suites-grid">
-          {SKILL_EVAL_SUITES.map((suite) => (
-            <div key={suite.id} className="skill-eval-suite-card" data-testid={`skill-eval-suite-${suite.id}`}>
-              <div className="skill-eval-suite-top">
-                <span className="skill-eval-suite-spec">{suite.name}</span>
-                <span className="skill-eval-suite-scenarios">{suite.scenarios}</span>
+
+        <div className="skill-eval-stages-grid">
+          {SKILL_EVAL_STAGES.map((stage) => (
+            <article key={stage.id} className="skill-eval-stage-card" data-testid={`skill-eval-stage-${stage.id}`}>
+              <div className="skill-eval-card-top">
+                <span className="skill-eval-icon-box" aria-hidden="true">
+                  {SKILL_EVAL_ICONS[stage.id]}
+                </span>
+                <div className="skill-eval-card-headings">
+                  <span className="skill-eval-card-badge">{stage.badge}</span>
+                  <h3 className="skill-eval-card-title">{stage.title}</h3>
+                </div>
               </div>
-              <div className="skill-eval-suite-runner">{suite.subtitle}</div>
-              <p className="skill-eval-suite-desc">{suite.description}</p>
-            </div>
+
+              <p className="skill-eval-card-summary">{stage.summary}</p>
+
+              <ul className="stage-item-list">
+                {stage.bullets.map((bullet) => (
+                  <li key={bullet}>{bullet}</li>
+                ))}
+              </ul>
+            </article>
           ))}
         </div>
       </div>

@@ -3,13 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AERIAL_LOOP_STAGES, CATEGORY_BOUNDARIES, ComparisonMatrix } from './ComparisonMatrix';
 import { FACTORY_STAGES, FactoryStepper } from './FactoryStepper';
 import {
+  BATTLE_TESTED_SKILLS,
   FAQ_ITEMS,
   FaqSection,
   LandingView,
   PILLAR_CARDS,
   SecuritySection,
+  SKILL_CATEGORIES,
   SKILL_EVAL_STAGES,
-  SKILL_EVAL_SUITES,
   SkillEvalSection,
   WORKS_WITH_GROUPS,
 } from './LandingView';
@@ -163,6 +164,9 @@ describe('FactoryStepper Component', () => {
 
     fireEvent.click(toggleBtn);
     expect(screen.queryByTestId('remediation-banner')).toBeNull();
+
+    const skillsLink = screen.getByTestId('factory-skills-link');
+    expect(skillsLink.getAttribute('href')).toBe('#skill-refinement');
   });
 });
 
@@ -171,8 +175,48 @@ describe('SkillEvalSection Component', () => {
     cleanup();
   });
 
-  it('renders all 4 refinement stages, 3 chaos suites, and zero handbook links', () => {
+  it('renders all 8 battle-tested skills with links, filters by category, shows all 4 RRSI stages, and zero handbook links', () => {
     render(<SkillEvalSection />);
+
+    expect(BATTLE_TESTED_SKILLS).toHaveLength(8);
+    expect(SKILL_CATEGORIES).toHaveLength(4);
+
+    const catalog = screen.getByTestId('skill-eval-catalog');
+    for (const skill of BATTLE_TESTED_SKILLS) {
+      const card = within(catalog).getByTestId(`skill-card-${skill.id}`);
+      expect(within(card).getByRole('heading', { level: 3, name: skill.name })).toBeTruthy();
+      expect(card.textContent).toContain(skill.id);
+      expect(card.textContent).toContain(skill.suites);
+      expect(card.textContent).toContain(skill.summary);
+
+      const docLink = within(card).getByTestId(`skill-doc-link-${skill.id}`);
+      expect(docLink.getAttribute('href')).toBe(
+        `https://github.com/azylman/aerial/blob/main/.agents/skills/discord/${skill.id}/SKILL.md`,
+      );
+      expect(docLink.getAttribute('rel')).toBe('noopener noreferrer');
+
+      const benchLink = within(card).getByTestId(`skill-bench-link-${skill.id}`);
+      expect(benchLink.getAttribute('href')).toBe(
+        `https://github.com/azylman/aerial-rrsi-domains/tree/main/domains/${skill.id}`,
+      );
+      expect(benchLink.getAttribute('rel')).toBe('noopener noreferrer');
+    }
+
+    // Category filter tabs narrow visible skills cleanly
+    fireEvent.click(screen.getByTestId('skill-filter-code-arch'));
+    expect(screen.getByTestId('skill-filter-code-arch').getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByTestId('skill-card-system-design-resilience')).toBeTruthy();
+    expect(screen.queryByTestId('skill-card-writing-go')).toBeTruthy();
+    expect(screen.queryByTestId('skill-card-mcp-builder')).toBeTruthy();
+    expect(screen.queryByTestId('skill-card-frontend-design')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('skill-filter-ui-docs'));
+    expect(screen.queryByTestId('skill-card-frontend-design')).toBeTruthy();
+    expect(screen.queryByTestId('skill-card-technical-writing')).toBeTruthy();
+    expect(screen.queryByTestId('skill-card-writing-go')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('skill-filter-all'));
+    expect(within(screen.getByTestId('skill-eval-catalog-grid')).getAllByRole('article')).toHaveLength(8);
 
     expect(SKILL_EVAL_STAGES).toHaveLength(4);
     for (const stage of SKILL_EVAL_STAGES) {
@@ -185,22 +229,13 @@ describe('SkillEvalSection Component', () => {
       }
     }
 
-    const suitesStrip = screen.getByTestId('skill-eval-suites');
-    expect(SKILL_EVAL_SUITES).toHaveLength(3);
-    for (const suite of SKILL_EVAL_SUITES) {
-      const card = within(suitesStrip).getByTestId(`skill-eval-suite-${suite.id}`);
-      expect(card.textContent).toContain(suite.name);
-      expect(card.textContent).toContain(suite.subtitle);
-      expect(card.textContent).toContain(suite.scenarios);
-      expect(card.textContent).toContain(suite.description);
-    }
-
     const rrsiLink = screen.getByTestId('skill-eval-rrsi-link');
     expect(rrsiLink.getAttribute('href')).toBe('https://github.com/google-research/rrsi');
     expect(rrsiLink.getAttribute('target')).toBe('_blank');
     expect(rrsiLink.getAttribute('rel')).toBe('noopener noreferrer');
 
     const domainsLink = screen.getByTestId('skill-eval-domains-link');
+    expect(domainsLink.getAttribute('href')).toBe('https://github.com/azylman/aerial-rrsi-domains');
     expect(domainsLink.getAttribute('rel')).toBe('noopener noreferrer');
 
     const docsLinks = Array.from(document.querySelectorAll('a[href^="#/docs"]'));

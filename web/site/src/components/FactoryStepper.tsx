@@ -28,10 +28,10 @@ export const FACTORY_STAGES: readonly FactoryStage[] = [
   {
     id: 2,
     title: 'Isolated Branch & Pre-PR Review',
-    subtitle: 'Disposable worktrees and parallel pre-PR audits',
-    component: 'Ephemeral Worktrees + Subagent Panel',
+    subtitle: 'Disposable worktrees, battle-tested skills, and parallel pre-PR audits',
+    component: 'Worktrees + Battle-Tested Skills + Review Panel',
     whatHappens: [
-      'Each worker codes, writes tests, and updates declarative SQL schemas in a disposable clone.',
+      'Workers load domain skills for Go, system design, React UI, MCP, and docs in a disposable clone.',
       'A parallel subagent panel audits architecture, security, and test coverage before any push.',
       'Local lint, build, and test checks must pass before the worker opens a pull request.',
     ],
@@ -46,7 +46,7 @@ export const FACTORY_STAGES: readonly FactoryStage[] = [
     subtitle: 'Durable cross-repo orchestration with live steering',
     component: 'Restate + NATS JetStream',
     whatHappens: [
-      'Large features fan out into dependency-ordered pull requests across multiple repositories.',
+      'Build orchestration skills fan large features into dependency-ordered pull requests across repositories.',
       'Restate virtual objects coordinate parallel worker agents and allow live steering mid-build.',
       'Pull request events automatically start downstream chunks as soon as upstream PRs merge.',
     ],
@@ -152,8 +152,8 @@ export function FactoryStepper() {
         <div className="section-eyebrow">Under the Hood · Software Factory</div>
         <h2 className="section-title">The Autonomous Software Factory</h2>
         <p className="section-subtitle">
-          Every code change from the workflows above moves through the same five-stage pipeline — from a shared task
-          list to live Flux CD deployment, with automatic branch repair when CI or review fails.
+          Every code change moves through the same five-stage pipeline — powered by battle-tested engineering skills
+          from a shared task list to live Flux CD deployment, with automatic branch repair when CI or review fails.
         </p>
 
         <div className="stepper-mode-controls">
@@ -167,6 +167,13 @@ export function FactoryStepper() {
             {LOOP_ICON}
             <span>{remediationMode ? 'Hide Self-Healing Loop' : 'Show Self-Healing Loop'}</span>
           </button>
+          <a
+            href="#skill-refinement"
+            className="btn-secondary mode-toggle-btn"
+            data-testid="factory-skills-link"
+          >
+            <span>Explore 8 Battle-Tested Skills ↓</span>
+          </a>
         </div>
       </div>
 
