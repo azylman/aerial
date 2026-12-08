@@ -47,6 +47,7 @@ go_test(
         "@com_github_bwmarrin_discordgo//:go_default_library",
         "@com_github_stretchr_testify//assert:go_default_library",
         "@com_github_stretchr_testify//require:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
         "@org_uber_go_goleak//:go_default_library",
     ],
 )

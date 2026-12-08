@@ -71,7 +71,7 @@ func (r *Router) dispatchCommand(ctx context.Context, s *discordgo.Session, i *d
 	case "status":
 		r.handleStatus(ctx, s, i)
 	case "quota":
-		r.handleQuota(s, i)
+		r.handleQuota(ctx, s, i)
 	case "interrupt":
 		r.handleInterrupt(ctx, s, i, data)
 	case optionMode:
@@ -85,7 +85,7 @@ func (r *Router) dispatchCommand(ctx context.Context, s *discordgo.Session, i *d
 				Content: fmt.Sprintf("⚠️ Unrecognized command: `/%s`", data.Name),
 				Flags:   discordgo.MessageFlagsEphemeral,
 			},
-		}); err != nil {
+		}, discordgo.WithContext(ctx)); err != nil {
 			log.Printf("[Interactions] Failed to respond unrecognized command: %v", err)
 		}
 	}
@@ -121,7 +121,7 @@ func (r *Router) Handle(ctx context.Context, s *discordgo.Session, i *discordgo.
 				Content: "⛔ Unauthorized: This action requires administrator privileges.",
 				Flags:   discordgo.MessageFlagsEphemeral,
 			},
-		}); err != nil {
+		}, discordgo.WithContext(context.WithoutCancel(ctx))); err != nil {
 			log.Printf("[Interactions] Failed to respond unauthorized: %v", err)
 		}
 		return

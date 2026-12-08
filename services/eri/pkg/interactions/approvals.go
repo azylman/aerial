@@ -45,7 +45,7 @@ func (r *Router) handleComponent(ctx context.Context, s *discordgo.Session, i *d
 
 	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseDeferredMessageUpdate,
-	}); err != nil {
+	}, discordgo.WithContext(ctx)); err != nil {
 		log.Printf("[Interactions] Failed to defer approval component interaction %s: %v", i.ID, err)
 		return
 	}
@@ -57,7 +57,7 @@ func (r *Router) handleComponent(ctx context.Context, s *discordgo.Session, i *d
 	r.bgWg.Go(func() {
 		chooser := r.getApprovalChooser()
 		if chooser == nil {
-			sendEphemeralFollowup(s, i, "⚠️ Approval service is currently unavailable.")
+			sendEphemeralFollowup(bgCtx, s, i, "⚠️ Approval service is currently unavailable.")
 			return
 		}
 		_, err := chooser.ChooseApproval(bgCtx, approvalID, approvals.ChooseRequest{
@@ -67,20 +67,20 @@ func (r *Router) handleComponent(ctx context.Context, s *discordgo.Session, i *d
 		}, idempotencyKey)
 		if err != nil {
 			if isPreconditionConflict(err) {
-				sendEphemeralFollowup(s, i, "ℹ️ This approval can no longer be updated: "+err.Error())
+				sendEphemeralFollowup(bgCtx, s, i, "ℹ️ This approval can no longer be updated: "+err.Error())
 				return
 			}
 			log.Printf("[Interactions] ChooseApproval failed for %s (%s): %v", approvalID, optionID, err)
-			sendEphemeralFollowup(s, i, "⚠️ Failed to process approval choice: "+err.Error())
+			sendEphemeralFollowup(bgCtx, s, i, "⚠️ Failed to process approval choice: "+err.Error())
 		}
 	})
 }
 
-func sendEphemeralFollowup(s *discordgo.Session, i *discordgo.InteractionCreate, content string) {
+func sendEphemeralFollowup(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate, content string) {
 	if _, err := s.FollowupMessageCreate(i.Interaction, true, &discordgo.WebhookParams{
 		Content: content,
 		Flags:   discordgo.MessageFlagsEphemeral,
-	}); err != nil {
+	}, discordgo.WithContext(ctx)); err != nil {
 		log.Printf("[Interactions] Failed to send ephemeral followup for interaction %s: %v", i.ID, err)
 	}
 }
