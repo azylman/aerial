@@ -3,6 +3,7 @@ package oauthbroker
 import (
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -13,6 +14,9 @@ import (
 
 const (
 	errDomain = "egress-proxy.oauthbroker"
+
+	// DefaultAccount is the implicit account key for single-account providers and legacy rows.
+	DefaultAccount = "default"
 
 	// AuthTypeOAuth2 configures a provider that uses OAuth2 authorization code + PKCE and refresh tokens.
 	AuthTypeOAuth2 = "oauth2"
@@ -40,20 +44,68 @@ type Config struct {
 	Providers       map[string]ProviderConfig `yaml:"providers"         json:"providers"`
 }
 
+// AccountConfig defines optional per-account overrides for a multi-account OAuth2 provider.
+type AccountConfig struct {
+	Scopes []string `yaml:"scopes" json:"scopes"`
+}
+
 // ProviderConfig defines one upstream MCP provider served by the broker.
 type ProviderConfig struct {
-	UpstreamURL     string        `yaml:"upstream_url"      json:"upstream_url"`
-	AuthType        string        `yaml:"auth_type"         json:"auth_type"`
-	StaticTokenEnv  string        `yaml:"static_token_env"  json:"static_token_env"`
-	AuthURL         string        `yaml:"auth_url"          json:"auth_url"`
-	TokenURL        string        `yaml:"token_url"         json:"token_url"`
-	ClientID        string        `yaml:"client_id"         json:"client_id"`
-	ClientIDEnv     string        `yaml:"client_id_env"     json:"client_id_env"`
-	ClientSecretEnv string        `yaml:"client_secret_env" json:"client_secret_env"`
-	Scopes          []string      `yaml:"scopes"            json:"scopes"`
-	AuthStyle       string        `yaml:"auth_style"        json:"auth_style"`
-	RefreshLeeway   time.Duration `yaml:"refresh_leeway"    json:"refresh_leeway"`
-	ScanEgress      *bool         `yaml:"scan_egress"       json:"scan_egress"`
+	UpstreamURL     string                   `yaml:"upstream_url"      json:"upstream_url"`
+	AuthType        string                   `yaml:"auth_type"         json:"auth_type"`
+	StaticTokenEnv  string                   `yaml:"static_token_env"  json:"static_token_env"`
+	AuthURL         string                   `yaml:"auth_url"          json:"auth_url"`
+	TokenURL        string                   `yaml:"token_url"         json:"token_url"`
+	ClientID        string                   `yaml:"client_id"         json:"client_id"`
+	ClientIDEnv     string                   `yaml:"client_id_env"     json:"client_id_env"`
+	ClientSecretEnv string                   `yaml:"client_secret_env" json:"client_secret_env"`
+	Scopes          []string                 `yaml:"scopes"            json:"scopes"`
+	Accounts        map[string]AccountConfig `yaml:"accounts"          json:"accounts"`
+	AuthStyle       string                   `yaml:"auth_style"        json:"auth_style"`
+	RefreshLeeway   time.Duration            `yaml:"refresh_leeway"    json:"refresh_leeway"`
+	ScanEgress      *bool                    `yaml:"scan_egress"       json:"scan_egress"`
+}
+
+func normalizeAccount(account string) string {
+	if account == "" {
+		return DefaultAccount
+	}
+	return account
+}
+
+// EffectiveAccounts returns the sorted list of configured account names,
+// or []string{DefaultAccount} when Accounts is empty.
+func (p ProviderConfig) EffectiveAccounts() []string {
+	if len(p.Accounts) == 0 {
+		return []string{DefaultAccount}
+	}
+	names := make([]string, 0, len(p.Accounts))
+	for name := range p.Accounts {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// EffectiveScopes returns account-specific scopes when configured, falling back to provider Scopes.
+func (p ProviderConfig) EffectiveScopes(account string) []string {
+	acc := normalizeAccount(account)
+	if ac, ok := p.Accounts[acc]; ok && len(ac.Scopes) > 0 {
+		return ac.Scopes
+	}
+	return p.Scopes
+}
+
+// HasAccount reports whether account is valid for this provider.
+// When Accounts is empty, only DefaultAccount is valid.
+// When Accounts is non-empty, only declared account keys are valid.
+func (p ProviderConfig) HasAccount(account string) bool {
+	acc := normalizeAccount(account)
+	if len(p.Accounts) == 0 {
+		return acc == DefaultAccount
+	}
+	_, ok := p.Accounts[acc]
+	return ok
 }
 
 // EffectiveRefreshLeeway returns RefreshLeeway or DefaultRefreshLeeway when unset.
@@ -138,6 +190,13 @@ func validateProviderName(name string) error {
 	return nil
 }
 
+func validateAccountName(name string) error {
+	if name == "" || strings.ContainsAny(name, "/@ \t\r\n") {
+		return oops.In(errDomain).With("account", name).Errorf("invalid account name %q", name)
+	}
+	return nil
+}
+
 func (p ProviderConfig) validate(name string) error {
 	if err := validateHTTPSURL("upstream_url", p.UpstreamURL); err != nil {
 		return oops.In(errDomain).With("provider", name).Wrapf(err, "provider %q", name)
@@ -150,8 +209,16 @@ func (p ProviderConfig) validate(name string) error {
 		if strings.TrimSpace(p.StaticTokenEnv) == "" {
 			return oops.In(errDomain).With("provider", name).Errorf("provider %q: static_token_env is required for static auth_type", name)
 		}
+		if len(p.Accounts) > 0 {
+			return oops.In(errDomain).With("provider", name).Errorf("provider %q: accounts is not supported for static auth_type", name)
+		}
 		return nil
 	case AuthTypeOAuth2:
+		for accName := range p.Accounts {
+			if err := validateAccountName(accName); err != nil {
+				return oops.In(errDomain).With("provider", name).Wrapf(err, "provider %q", name)
+			}
+		}
 		if err := validateHTTPSURL("auth_url", p.AuthURL); err != nil {
 			return oops.In(errDomain).With("provider", name).Wrapf(err, "provider %q", name)
 		}

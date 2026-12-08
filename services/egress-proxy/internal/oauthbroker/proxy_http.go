@@ -30,20 +30,25 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	httpkit.WriteJSON(w, status, map[string]string{jsonErrorKey: msg})
 }
 
-// ProxyHandler serves /internal/oauth-mcp/{provider} and /internal/oauth-mcp/{provider}/...
+// ProxyHandler serves /internal/oauth-mcp/{provider}/..., and
+// /internal/oauth-mcp/{provider}/@{account}/... for explicit multi-account routing.
 // It injects Bearer credentials, optionally scans outbound bodies for secrets,
 // retries at most once on 401 via RefreshIfTokenMatches, and streams the final
 // response using githubproxy.StreamResponse.
 func ProxyHandler(broker *Broker) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		provider, subpath, ok := parseProxyPath(r.URL.Path)
+		provider, account, subpath, ok := parseProxyPath(r.URL.Path)
 		if !ok {
 			writeJSONError(w, http.StatusNotFound, "provider not specified")
 			return
 		}
 
-		_, pc, err := broker.lookupProvider(provider)
+		_, pc, acc, err := broker.lookupProviderAccount(provider, account)
 		if err != nil {
+			if errors.Is(err, ErrUnknownAccount) {
+				writeJSONError(w, http.StatusNotFound, "unknown account")
+				return
+			}
 			writeJSONError(w, http.StatusNotFound, "unknown provider")
 			return
 		}
@@ -53,7 +58,7 @@ func ProxyHandler(broker *Broker) http.Handler {
 			return
 		}
 
-		token, err := broker.GetAccessToken(r.Context(), provider)
+		token, err := broker.GetAccessToken(r.Context(), provider, acc)
 		if err != nil {
 			writeTokenError(w, err)
 			return
@@ -72,7 +77,7 @@ func ProxyHandler(broker *Broker) http.Handler {
 
 		if resp.StatusCode == http.StatusUnauthorized && pc.AuthType == AuthTypeOAuth2 {
 			_ = resp.Body.Close()
-			refreshedToken, refreshErr := broker.RefreshIfTokenMatches(r.Context(), provider, token)
+			refreshedToken, refreshErr := broker.RefreshIfTokenMatches(r.Context(), provider, acc, token)
 			if refreshErr != nil {
 				writeTokenError(w, refreshErr)
 				return
@@ -89,22 +94,32 @@ func ProxyHandler(broker *Broker) http.Handler {
 	})
 }
 
-func parseProxyPath(p string) (provider, subpath string, ok bool) {
+func parseProxyPath(p string) (provider, account, subpath string, ok bool) {
 	if !strings.HasPrefix(p, ProxyPrefix) {
-		return "", "", false
+		return "", "", "", false
 	}
 	rest := strings.TrimPrefix(p, ProxyPrefix)
 	if rest == "" {
-		return "", "", false
+		return "", "", "", false
 	}
-	provider, subpath, hasSlash := strings.Cut(rest, "/")
+	provider, afterProvider, hasSlash := strings.Cut(rest, "/")
 	if provider == "" {
-		return "", "", false
+		return "", "", "", false
 	}
 	if !hasSlash {
-		return provider, "", true
+		return provider, DefaultAccount, "", true
 	}
-	return provider, subpath, true
+	if strings.HasPrefix(afterProvider, "@") {
+		accSeg, sub, hasSub := strings.Cut(afterProvider[1:], "/")
+		if accSeg == "" {
+			return "", "", "", false
+		}
+		if !hasSub {
+			return provider, accSeg, "", true
+		}
+		return provider, accSeg, sub, true
+	}
+	return provider, DefaultAccount, afterProvider, true
 }
 
 func readAndScanProxyBody(w http.ResponseWriter, r *http.Request, pc ProviderConfig, subpath string) ([]byte, bool) {
@@ -308,6 +323,8 @@ func (b *Broker) doUpstreamRequest(orig *http.Request, targetURL string, body []
 
 func writeTokenError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, ErrUnknownAccount):
+		writeJSONError(w, http.StatusNotFound, "unknown account")
 	case errors.Is(err, ErrNeedsReauth):
 		writeJSONError(w, http.StatusServiceUnavailable, "oauth provider requires re-authorization")
 	case errors.Is(err, ErrNotFound):
