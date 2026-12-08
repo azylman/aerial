@@ -68,7 +68,8 @@ if gh_get "services/vanadis/vanadis.yaml" && printf '%s' "$gh_content" | grep -q
   gh_put "services/vanadis/vanadis.yaml" "chore: configure vanadis github_owner" "$vanadis_updated"
 fi
 if gh_get "k8s/cluster-overrides.yaml" && printf '%s' "$gh_content" | grep -q 'your-github-username'; then
-  gh_put "k8s/cluster-overrides.yaml" "chore: configure cluster-overrides config repo URL" "$(printf '%s\n' "$gh_content" | sed "s|https://github.com/your-github-username/aerial-config\.git|https://github.com/$GITHUB_OWNER/$AERIAL_CONFIG_REPO.git|g; s|your-github-username|$GITHUB_OWNER|g")"
+  overrides_updated=$(printf '%s\n' "$gh_content" | sed "s|https://github.com/your-github-username/aerial-config\.git|https://github.com/$GITHUB_OWNER/$AERIAL_CONFIG_REPO.git|g; s|your-github-username|$GITHUB_OWNER|g")
+  printf '%s\n' "$overrides_updated" | grep -q 'GITSYNC_PAT_KEY:' || overrides_updated=$(printf '%s\n' "$overrides_updated" | awk '/^[[:space:]]*AERIAL_CONFIG_REPO_URL:/{print; match($0, /^[[:space:]]*/); indent=substr($0, 1, RLENGTH); print indent "GITSYNC_USERNAME: \"x-access-token\"\n" indent "GITSYNC_PAT_KEY: \"GITHUB_PAT\""; next}1'); gh_put "k8s/cluster-overrides.yaml" "chore: configure cluster-overrides config repo URL" "$overrides_updated"
 fi
 ensure_kubeconfig_readable() { if [ "$(id -u)" -ne 0 ] && [ -e "$KUBECONFIG" ] && [ ! -r "$KUBECONFIG" ] && command -v sudo >/dev/null 2>&1; then sudo chown "$(id -u):$(id -g)" "$KUBECONFIG"; fi; }
 if ! command -v k3s >/dev/null 2>&1; then

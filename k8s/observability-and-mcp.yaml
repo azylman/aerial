@@ -1741,11 +1741,19 @@ spec:
             - name: GIT_CONFIG_VALUE_0
               value: '*'
             - name: GITSYNC_GITHUB_APP_APPLICATION_ID
-              value: "${GITHUB_APP_ID:=}"
+              value: '"${GITHUB_APP_ID:=}"'
             - name: GITSYNC_GITHUB_APP_INSTALLATION_ID
-              value: "${GITHUB_APP_INSTALLATION_ID:=}"
+              value: '"${GITHUB_APP_INSTALLATION_ID:=}"'
             - name: GITSYNC_GITHUB_APP_PRIVATE_KEY_FILE
               value: "/etc/git-sync-secret/GITHUB_APP_PRIVATE_KEY"
+            - name: GITSYNC_USERNAME
+              value: '"${GITSYNC_USERNAME:=}"'
+            - name: GITSYNC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: ${GITSYNC_PAT_KEY:=disabled}
+                  name: git-sync-secret
+                  optional: true
           image: registry.k8s.io/git-sync/git-sync:v4.8.0
           name: git-sync-aerial
           resources:
@@ -1786,11 +1794,19 @@ spec:
             - name: GIT_CONFIG_VALUE_0
               value: '*'
             - name: GITSYNC_GITHUB_APP_APPLICATION_ID
-              value: "${GITHUB_APP_ID:=}"
+              value: '"${GITHUB_APP_ID:=}"'
             - name: GITSYNC_GITHUB_APP_INSTALLATION_ID
-              value: "${GITHUB_APP_INSTALLATION_ID:=}"
+              value: '"${GITHUB_APP_INSTALLATION_ID:=}"'
             - name: GITSYNC_GITHUB_APP_PRIVATE_KEY_FILE
               value: "/etc/git-sync-secret/GITHUB_APP_PRIVATE_KEY"
+            - name: GITSYNC_USERNAME
+              value: '"${GITSYNC_USERNAME:=}"'
+            - name: GITSYNC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: ${GITSYNC_PAT_KEY:=disabled}
+                  name: git-sync-secret
+                  optional: true
           image: registry.k8s.io/git-sync/git-sync:v4.8.0
           name: git-sync-aerial-config
           resources:
@@ -1826,6 +1842,7 @@ spec:
             items:
               - key: GITHUB_APP_PRIVATE_KEY
                 path: GITHUB_APP_PRIVATE_KEY
+            optional: true
             secretName: git-sync-secret
         - configMap:
             defaultMode: 420
@@ -2891,11 +2908,19 @@ spec:
             - name: GIT_CONFIG_VALUE_0
               value: '*'
             - name: GITSYNC_GITHUB_APP_APPLICATION_ID
-              value: "${GITHUB_APP_ID:=}"
+              value: '"${GITHUB_APP_ID:=}"'
             - name: GITSYNC_GITHUB_APP_INSTALLATION_ID
-              value: "${GITHUB_APP_INSTALLATION_ID:=}"
+              value: '"${GITHUB_APP_INSTALLATION_ID:=}"'
             - name: GITSYNC_GITHUB_APP_PRIVATE_KEY_FILE
               value: "/etc/git-sync-secret/GITHUB_APP_PRIVATE_KEY"
+            - name: GITSYNC_USERNAME
+              value: '"${GITSYNC_USERNAME:=}"'
+            - name: GITSYNC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: ${GITSYNC_PAT_KEY:=disabled}
+                  name: git-sync-secret
+                  optional: true
           image: registry.k8s.io/git-sync/git-sync:v4.8.0
           name: git-sync-aerial-config
           resources:
@@ -2931,6 +2956,7 @@ spec:
             items:
               - key: GITHUB_APP_PRIVATE_KEY
                 path: GITHUB_APP_PRIVATE_KEY
+            optional: true
             secretName: git-sync-secret
         - name: pg-tls
           projected:
