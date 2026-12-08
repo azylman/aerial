@@ -136,12 +136,6 @@ spec:
                   key: GITHUB_PAT
                   name: eri-secret
                   optional: true
-            - name: GITHUB_APP_PRIVATE_KEY
-              valueFrom:
-                secretKeyRef:
-                  key: GITHUB_APP_PRIVATE_KEY
-                  name: git-sync-secret
-                  optional: true
           image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-eri:${TAG_AERIAL_ERI:=latest}
           imagePullPolicy: Always
           name: eri
@@ -3341,6 +3335,8 @@ spec:
             - --namespace=aerial
             - --trial-harness-image=${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-rrsi-trial:${TAG_AERIAL_RRSI_TRIAL:=latest}
             - --harness-image-prefix=${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-harness-
+            - --rust-toolchain-image=${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-toolchain-rust:latest
+            - --domain-image-prefix=${IMAGE_REGISTRY:=ghcr.io/azylman}/rrsi-domain-
           ports:
             - containerPort: 8080
               name: http
