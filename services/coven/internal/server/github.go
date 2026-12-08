@@ -19,6 +19,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/githubapi"
+	"github.com/azylman/aerial/pkg/githubauth"
 	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
@@ -38,6 +39,7 @@ type FrictionAlertNotifier interface {
 // GitHubSkillPublisherConfig configures GitHubSkillPublisher.
 type GitHubSkillPublisherConfig struct {
 	Token           string
+	TokenSource     githubauth.TokenSource
 	Owner           string
 	Repo            string
 	PRRegisterURL   string
@@ -50,7 +52,7 @@ type GitHubSkillPublisherConfig struct {
 
 // GitHubSkillPublisher publishes procedural skill changes directly via GitHub HTTP API without git subprocesses.
 type GitHubSkillPublisher struct {
-	token           string
+	tokenSource     githubauth.TokenSource
 	owner           string
 	repo            string
 	prRegisterURL   string
@@ -84,8 +86,12 @@ func NewGitHubSkillPublisher(cfg GitHubSkillPublisherConfig) *GitHubSkillPublish
 		repo = config.DefaultConfigRepoName
 	}
 	prRegisterURL := strings.TrimSpace(cfg.PRRegisterURL)
+	tokenSource := cfg.TokenSource
+	if tokenSource == nil {
+		tokenSource = githubauth.NewStaticTokenSource(cfg.Token)
+	}
 	return &GitHubSkillPublisher{
-		token:           strings.TrimSpace(cfg.Token),
+		tokenSource:     tokenSource,
 		owner:           owner,
 		repo:            repo,
 		prRegisterURL:   prRegisterURL,
@@ -168,6 +174,20 @@ type ghCreatePRResponse struct {
 	NodeID string `json:"node_id"`
 }
 
+func (p *GitHubSkillPublisher) resolveToken(ctx context.Context) (string, string, error) {
+	if p.tokenSource == nil {
+		return "", "", oops.In(errDomain).Errorf("github: missing GitHub credentials (no App config or GITHUB_PAT)")
+	}
+	token, source, err := p.tokenSource.Token(ctx)
+	if err != nil {
+		return "", "", oops.In(errDomain).Wrapf(err, "github: failed to resolve token")
+	}
+	if strings.TrimSpace(token) == "" {
+		return "", "", oops.In(errDomain).Errorf("github: missing GitHub credentials (no App config or GITHUB_PAT)")
+	}
+	return token, source, nil
+}
+
 func (p *GitHubSkillPublisher) doRequest(ctx context.Context, method, endpoint string, payload any) ([]byte, error) {
 	var bodyReader io.Reader
 	if payload != nil {
@@ -178,12 +198,17 @@ func (p *GitHubSkillPublisher) doRequest(ctx context.Context, method, endpoint s
 		bodyReader = bytes.NewReader(data)
 	}
 
+	token, source, err := p.resolveToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	apiURL, path := p.baseURL, endpoint
 	if strings.HasPrefix(endpoint, "http://") || strings.HasPrefix(endpoint, "https://") {
 		apiURL, path = endpoint, ""
 	}
 
-	req, err := githubapi.NewRequest(ctx, apiURL, p.token, method, path, bodyReader)
+	req, err := githubapi.NewRequest(ctx, apiURL, token, method, path, bodyReader)
 	if err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "failed to create http request")
 	}
@@ -203,6 +228,10 @@ func (p *GitHubSkillPublisher) doRequest(ctx context.Context, method, endpoint s
 	respBytes, err := io.ReadAll(limited)
 	if err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "failed to read response body")
+	}
+
+	if resp.StatusCode == http.StatusUnauthorized && source == githubauth.SourceApp {
+		p.tokenSource.Invalidate(token)
 	}
 
 	if resp.StatusCode >= 400 {
@@ -327,8 +356,8 @@ func (p *GitHubSkillPublisher) createSkillCommitAndBranch(ctx context.Context, m
 
 // PublishSkillChanges publishes compiled skill changes to the configuration repository as an auto-merging PR.
 func (p *GitHubSkillPublisher) PublishSkillChanges(ctx context.Context, changes []SkillFileChange) (int, error) {
-	if p.token == "" {
-		return 0, oops.In(errDomain).Errorf("github: missing GITHUB_PAT")
+	if _, _, err := p.resolveToken(ctx); err != nil {
+		return 0, err
 	}
 	if p.repo == config.DefaultStack {
 		return 0, oops.In(errDomain).Errorf("github: publishing directly to aerial repository is forbidden")
@@ -410,7 +439,16 @@ func (p *GitHubSkillPublisher) finalizePublishedSkillPR(ctx context.Context, prN
 }
 
 func (p *GitHubSkillPublisher) enableAutoMerge(ctx context.Context, nodeID string) error {
-	return githubapi.EnablePRAutoMerge(ctx, p.httpClient, p.baseURL, p.token, nodeID)
+	token, source, err := p.resolveToken(ctx)
+	if err != nil {
+		return err
+	}
+	err = githubapi.EnablePRAutoMerge(ctx, p.httpClient, p.baseURL, token, nodeID)
+	var statusErr *githubapi.StatusError
+	if errors.As(err, &statusErr) && statusErr.StatusCode == http.StatusUnauthorized && source == githubauth.SourceApp {
+		p.tokenSource.Invalidate(token)
+	}
+	return err
 }
 
 func (p *GitHubSkillPublisher) postJSON(ctx context.Context, targetURL, operationName string, payload any) error {

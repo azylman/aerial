@@ -11,7 +11,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -19,7 +21,9 @@ import (
 	ingress "github.com/restatedev/sdk-go/ingress"
 	restateserver "github.com/restatedev/sdk-go/server"
 	"github.com/samber/oops"
+	"gopkg.in/yaml.v3"
 
+	"github.com/azylman/aerial/pkg/githubauth"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -362,6 +366,165 @@ func newExtractFn(cfg *config.Config, worker *Worker) func(context.Context, stri
 	}
 }
 
+const githubCredentialReloadInterval = 30 * time.Second
+
+type covenGitHubYAML struct {
+	GitHubAppID             string  `yaml:"github_app_id"`
+	GitHubAppInstallationID string  `yaml:"github_app_installation_id"`
+	GitHubCredential        *string `yaml:"github_credential"`
+}
+
+func normalizeGitHubCredential(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case githubauth.SourcePAT:
+		return githubauth.SourcePAT
+	default:
+		return githubauth.SourceApp
+	}
+}
+
+// reloadableGitHubTokenSource wraps githubauth.TokenSource and periodically
+// re-reads coven.yaml (at most every githubCredentialReloadInterval) so updates
+// to github_app_id, github_app_installation_id, or github_credential take
+// effect without a pod restart. On read/parse errors it keeps the last good
+// configuration.
+type reloadableGitHubTokenSource struct {
+	configPath    string
+	privateKeyPEM string
+	pat           string
+	apiURL        string
+	mintClient    *http.Client
+	readFile      func(string) ([]byte, error)
+	now           func() time.Time
+	logger        *slog.Logger
+
+	mu             sync.Mutex
+	appID          string
+	installationID string
+	credential     string
+	appSrc         githubauth.TokenSource
+	patSrc         githubauth.TokenSource
+	readAt         time.Time
+	loaded         bool
+}
+
+type reloadableGitHubTokenSourceOptions struct {
+	APIURL     string
+	MintClient *http.Client
+	ReadFile   func(string) ([]byte, error)
+	Now        func() time.Time
+	Logger     *slog.Logger
+}
+
+func newReloadableGitHubTokenSource(cfg *config.Config, opts reloadableGitHubTokenSourceOptions) *reloadableGitHubTokenSource {
+	readFile := opts.ReadFile
+	if readFile == nil {
+		readFile = os.ReadFile
+	}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	logger := opts.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	appID := strings.TrimSpace(cfg.GitHubAppID)
+	instID := strings.TrimSpace(cfg.GitHubAppInstallationID)
+	cred := normalizeGitHubCredential(cfg.GitHubCredential)
+	r := &reloadableGitHubTokenSource{
+		configPath:     strings.TrimSpace(cfg.ConfigPath),
+		privateKeyPEM:  strings.TrimSpace(cfg.GitHubAppPrivateKey),
+		pat:            strings.TrimSpace(cfg.GitHubPAT),
+		apiURL:         strings.TrimSpace(opts.APIURL),
+		mintClient:     opts.MintClient,
+		readFile:       readFile,
+		now:            now,
+		logger:         logger,
+		appID:          appID,
+		installationID: instID,
+		credential:     cred,
+		patSrc:         githubauth.NewStaticTokenSource(cfg.GitHubPAT),
+	}
+	r.appSrc = r.buildAppSource(appID, instID)
+	return r
+}
+
+func (r *reloadableGitHubTokenSource) buildAppSource(appID, installationID string) githubauth.TokenSource {
+	return githubauth.NewTokenSourceFromValues(appID, installationID, r.privateKeyPEM, r.pat, githubauth.FromValuesOptions{
+		APIURL: r.apiURL,
+		Client: r.mintClient,
+		Now:    r.now,
+		Logger: r.logger,
+	})
+}
+
+func (r *reloadableGitHubTokenSource) refresh() (githubauth.TokenSource, githubauth.TokenSource, string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.configPath == "" {
+		return r.appSrc, r.patSrc, r.credential
+	}
+	now := r.now()
+	if r.loaded && now.Sub(r.readAt) < githubCredentialReloadInterval {
+		return r.appSrc, r.patSrc, r.credential
+	}
+	r.readAt = now
+	r.loaded = true
+
+	data, err := r.readFile(r.configPath)
+	if err != nil {
+		r.logger.Error("[coven] github config reload read failed; keeping last good config", "path", r.configPath, "error", err)
+		return r.appSrc, r.patSrc, r.credential
+	}
+	var ycfg covenGitHubYAML
+	if err := yaml.Unmarshal(data, &ycfg); err != nil {
+		r.logger.Error("[coven] github config reload parse failed; keeping last good config", "path", r.configPath, "error", err)
+		return r.appSrc, r.patSrc, r.credential
+	}
+
+	nextCred := githubauth.SourceApp
+	if ycfg.GitHubCredential != nil {
+		switch v := strings.ToLower(strings.TrimSpace(*ycfg.GitHubCredential)); v {
+		case "":
+			nextCred = githubauth.SourceApp
+		case githubauth.SourceApp, githubauth.SourcePAT:
+			nextCred = v
+		default:
+			r.logger.Error("[coven] invalid github_credential in config; keeping last good value", "path", r.configPath, "value", v, "credential", r.credential)
+			nextCred = r.credential
+		}
+	}
+	r.credential = nextCred
+
+	nextAppID := strings.TrimSpace(ycfg.GitHubAppID)
+	nextInstID := strings.TrimSpace(ycfg.GitHubAppInstallationID)
+	if nextAppID != r.appID || nextInstID != r.installationID {
+		r.appID = nextAppID
+		r.installationID = nextInstID
+		r.appSrc = r.buildAppSource(nextAppID, nextInstID)
+		r.logger.Info("[coven] reloaded GitHub App config from YAML", "path", r.configPath, "has_app_id", nextAppID != "", "has_installation_id", nextInstID != "")
+	}
+	return r.appSrc, r.patSrc, r.credential
+}
+
+func (r *reloadableGitHubTokenSource) Token(ctx context.Context) (string, string, error) {
+	appSrc, patSrc, cred := r.refresh()
+	if cred == githubauth.SourcePAT {
+		return patSrc.Token(ctx)
+	}
+	return appSrc.Token(ctx)
+}
+
+func (r *reloadableGitHubTokenSource) Invalidate(value string) {
+	r.mu.Lock()
+	appSrc, patSrc := r.appSrc, r.patSrc
+	r.mu.Unlock()
+	appSrc.Invalidate(value)
+	patSrc.Invalidate(value)
+}
+
 func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Server) {
 	sqlStore := store.NewSQLStore(database)
 	sqlStore.SetStack(cfg.EffectiveStack())
@@ -371,8 +534,10 @@ func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Ser
 		sqlStore.SetIndexerClient(indexerClient)
 	}
 	ollama := store.NewOllamaClient(&cfg.Ollama)
+	tokenSource := newReloadableGitHubTokenSource(cfg, reloadableGitHubTokenSourceOptions{})
 	publisher := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
 		Token:           cfg.GitHubPAT,
+		TokenSource:     tokenSource,
 		Owner:           cfg.ConfigRepoOwner,
 		Repo:            cfg.ConfigRepoName,
 		PRRegisterURL:   cfg.PRRegisterURL,

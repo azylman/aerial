@@ -22,6 +22,7 @@ go_library(
     deps = [
         "//pkg/eriwire",
         "//pkg/githubapi",
+        "//pkg/githubauth",
         "//pkg/httpkit",
         "//pkg/k8sauth",
         "//pkg/mcpkit/server",
@@ -68,6 +69,7 @@ go_test(
     embed = [":server"],
     deps = [
         "//pkg/eriwire",
+        "//pkg/githubauth",
         "//pkg/hermetictest",
         "//pkg/httpkit",
         "//pkg/k8sauth",
