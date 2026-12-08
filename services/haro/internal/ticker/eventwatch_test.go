@@ -3,8 +3,10 @@ package ticker
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -23,6 +25,7 @@ import (
 
 type eventWatchTestCase struct {
 	name           string
+	title          string
 	seedTrigger    bool
 	persistent     bool
 	preConsume     bool
@@ -43,7 +46,8 @@ func verifyEventWatchOutcome(ctx context.Context, t *testing.T, db *sql.DB, tc e
 		fDisp, ok := disp.(*fakeDispatcher)
 		require.True(t, ok, "expected *fakeDispatcher")
 		if tc.wantDispatched {
-			assert.NotEmpty(t, fDisp.dispatched, "expected prompt dispatch, got none")
+			require.NotEmpty(t, fDisp.dispatched, "expected prompt dispatch, got none")
+			assert.Equal(t, tc.title, fDisp.dispatched[0].Title, "dispatched title")
 		} else {
 			assert.Empty(t, fDisp.dispatched, "expected no prompt dispatch")
 		}
@@ -126,6 +130,14 @@ func TestHaroEventWatch_Fire(t *testing.T) {
 			wantCleared:    true,
 		},
 		{
+			name:           "forwards explicit title into prompt dispatch",
+			title:          "Custom thread title",
+			seedTrigger:    true,
+			persistent:     true,
+			wantDispatched: true,
+			wantDeleted:    false,
+		},
+		{
 			name:           "persistent trigger fires on the default clock",
 			seedTrigger:    true,
 			persistent:     true,
@@ -184,6 +196,7 @@ func TestHaroEventWatch_Fire(t *testing.T) {
 			}
 			_, err := w.Fire(h.ObjCtx, EventWatchFireRequest{
 				TriggerID:     triggerID,
+				Title:         tc.title,
 				ContextHeader: "Flux sync",
 				EventID:       "ev-1",
 			})
@@ -205,6 +218,7 @@ type externalEventTestCase struct {
 	name         string
 	source       string
 	targets      []string
+	title        string
 	nilDB        bool
 	noIngress    bool
 	seedTrigger  bool
@@ -263,6 +277,16 @@ func TestHandleExternalEvent(t *testing.T) {
 			wantRequest: "/HaroEventWatch/trig-ext-matching trigger success/Fire/send key=haro:event:trig-ext-matching trigger success:ev-123",
 		},
 		{
+			name:        "matching trigger forwards title",
+			source:      "flux",
+			targets:     []string{"aerial"},
+			title:       "Custom event title",
+			seedTrigger: true,
+			statusCode:  http.StatusAccepted,
+			wantErr:     false,
+			wantRequest: "/HaroEventWatch/trig-ext-matching trigger forwards title/Fire/send key=haro:event:trig-ext-matching trigger forwards title:ev-123",
+		},
+		{
 			name:        "matching trigger post failure",
 			source:      "flux",
 			targets:     []string{"aerial"},
@@ -293,9 +317,13 @@ func TestHandleExternalEvent(t *testing.T) {
 
 			called := 0
 			var lastRequest string
+			var lastBody []byte
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				called++
 				lastRequest = r.URL.Path + " key=" + r.Header.Get("Idempotency-Key")
+				body, readErr := io.ReadAll(r.Body)
+				assert.NoError(t, readErr, "read request body")
+				lastBody = body
 				w.WriteHeader(tc.statusCode)
 				if tc.statusCode >= 200 && tc.statusCode < 300 {
 					_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
@@ -307,6 +335,7 @@ func TestHandleExternalEvent(t *testing.T) {
 				EventID:       "ev-123",
 				Source:        tc.source,
 				Targets:       tc.targets,
+				Title:         tc.title,
 				EventType:     "sync_success",
 				ContextHeader: "Sync",
 			}
@@ -326,6 +355,14 @@ func TestHandleExternalEvent(t *testing.T) {
 			}
 			if tc.wantRequest != "" {
 				assert.Equal(t, tc.wantRequest, lastRequest, "ingress request")
+				var payload map[string]any
+				require.NoError(t, json.Unmarshal(lastBody, &payload), "unmarshal fire request")
+				if tc.title != "" {
+					assert.Equal(t, tc.title, payload["title"], "fire request title")
+				} else {
+					_, hasTitle := payload["title"]
+					assert.False(t, hasTitle, "expected omitted title when empty")
+				}
 			}
 		})
 	}
