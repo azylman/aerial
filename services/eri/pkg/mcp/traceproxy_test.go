@@ -922,6 +922,7 @@ func runTraceProxyShapingCase(t *testing.T, filterCode *gojq.Code, tc traceProxy
 	proxyRoutes := upstreamPolicyMap{
 		upstreams: map[string]string{
 			"discord/serverA": resolveShapingTarget(upstream.URL, tc.body, tc.name),
+			"voice/serverA":   resolveShapingTarget(upstream.URL, tc.body, tc.name),
 		},
 		policies: map[string]env.ServerPolicy{
 			"discord/serverA": {
@@ -934,6 +935,9 @@ func runTraceProxyShapingCase(t *testing.T, filterCode *gojq.Code, tc traceProxy
 					"fail_tool":   failFilter,
 					"gzip_tool":   filterCode,
 				},
+			},
+			"voice/serverA": {
+				ApprovalRequiredTools: map[string]bool{"approval_tool": true},
 			},
 		},
 	}
@@ -984,7 +988,16 @@ func TestTraceProxy_ShapingAndPolicy(t *testing.T) {
 			wantStatusCode:  http.StatusOK,
 			wantContentType: "application/json",
 			wantSub:         `"code":-32005`,
-			dontWantSub:     `item1`,
+			wantUpstream:    false,
+		},
+		{
+			name:            "approval-required tool call on voice target returns -32005 unavailable error without stage_approval",
+			path:            "/internal/mcp-proxy/voice/serverA",
+			body:            `{"jsonrpc":"2.0","id":101,"method":"tools/call","params":{"name":"approval_tool","arguments":{}}}`,
+			wantStatusCode:  http.StatusOK,
+			wantContentType: "application/json",
+			wantSub:         `unavailable in this session`,
+			dontWantSub:     `stage_approval`,
 			wantUpstream:    false,
 		},
 		{

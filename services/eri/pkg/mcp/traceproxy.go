@@ -397,7 +397,7 @@ func (p *TraceProxy) clientSpanParent(ctx context.Context, server, daemonID stri
 	return parent, attrs, true
 }
 
-func handleBlockedTool(w http.ResponseWriter, server string, body []byte, policy env.ServerPolicy) bool {
+func handleBlockedTool(w http.ResponseWriter, target, server string, body []byte, policy env.ServerPolicy) bool {
 	reason, reqID, toolName := BlockedToolCallReason(body, policy)
 	if reason == ToolBlockNone {
 		return false
@@ -406,7 +406,11 @@ func handleBlockedTool(w http.ResponseWriter, server string, body []byte, policy
 	msg := fmt.Sprintf("Tool %q is disabled.", toolName)
 	if reason == ToolBlockApprovalRequired {
 		code = -32005
-		msg = fmt.Sprintf("Tool %q on server %q requires user approval before execution. Stage it via approvals/stage_approval.", toolName, server)
+		if target == string(env.TargetDiscord) {
+			msg = fmt.Sprintf("Tool %q on server %q requires user approval before execution. Stage it via approvals/stage_approval.", toolName, server)
+		} else {
+			msg = fmt.Sprintf("Tool %q on server %q requires user approval and is unavailable in this session.", toolName, server)
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -482,7 +486,7 @@ func (p *TraceProxy) serveProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if hasPolicy && r.Method == http.MethodPost {
-		if handleBlockedTool(w, server, body, policy) {
+		if handleBlockedTool(w, target, server, body, policy) {
 			return
 		}
 	}

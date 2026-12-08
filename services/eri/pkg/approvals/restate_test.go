@@ -121,16 +121,23 @@ func TestApprovalRoundTripper_AuthAndStatusHandling(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, exec.shouldInjectBearer(u))
 
+		var gotAuth, gotApproved string
 		rt := &approvalRoundTripper{
+			base: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				gotAuth = r.Header.Get("Authorization")
+				gotApproved = r.Header.Get(env.HeaderAerialApproved)
+				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+			}),
 			shouldInjectAuth: exec.shouldInjectBearer,
 			bearerToken:      func() string { return "sa-secret-token" },
 		}
 		extReq, err := http.NewRequestWithContext(t.Context(), http.MethodPost, u.String(), http.NoBody)
 		require.NoError(t, err)
-		prepared, isToolsCall := rt.prepareRequest(extReq)
-		assert.False(t, isToolsCall)
-		assert.Empty(t, prepared.Header.Get("Authorization"))
-		assert.Empty(t, prepared.Header.Get(env.HeaderAerialApproved))
+		resp, err := rt.RoundTrip(extReq)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+		assert.Empty(t, gotAuth)
+		assert.Empty(t, gotApproved)
 
 		for _, internal := range []string{
 			"http://ha-mcp.aerial/mcp",

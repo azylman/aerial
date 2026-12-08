@@ -83,7 +83,7 @@ func evalBlockedCall(method string, paramsRaw json.RawMessage, reqID any, policy
 	if policy.DisabledTools[clean] || (len(policy.EnabledTools) > 0 && !policy.EnabledTools[clean]) {
 		return ToolBlockDisabled, reqID, params.Name
 	}
-	if policy.ApprovalRequiredTools[clean] {
+	if policy.RequiresApproval(params.Name) {
 		return ToolBlockApprovalRequired, reqID, params.Name
 	}
 	return ToolBlockNone, nil, ""
@@ -250,7 +250,7 @@ func FilterToolsResponse(rawResp []byte, policy env.ServerPolicy) ([]byte, error
 			if len(policy.EnabledTools) > 0 && !policy.EnabledTools[clean] {
 				continue
 			}
-			if policy.ApprovalRequiredTools[clean] {
+			if policy.RequiresApproval(name) {
 				annotateApprovalRequired(toolMap)
 			}
 			filtered = append(filtered, toolMap)
