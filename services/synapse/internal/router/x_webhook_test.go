@@ -418,7 +418,7 @@ func TestHandleXWebhook_SanitizesAndTruncatesUntrustedText(t *testing.T) {
 		srv := NewRouterServer(fixedConfig(Config{XWebhookSecret: secret}), nil)
 		srv.SetEventBus(memBus)
 
-		longText := strings.Repeat("🔥", 260)
+		longText := "a" + strings.Repeat("🔥", 260)
 		body := `{"data":{"event_type":"post.mention.create","event_uuid":"evt-utf8-1","filter":{"user_id":"111111"},"payload":{"id":"p10","author_id":"222222","text":"` + longText + `"}}}`
 		req := httptest.NewRequest(http.MethodPost, "/webhooks/x", strings.NewReader(body))
 		req.Header.Set(xWebhookSignatureOAuth2Header, computeXWebhookSignature(secret, []byte(body)))
@@ -429,6 +429,7 @@ func TestHandleXWebhook_SanitizesAndTruncatesUntrustedText(t *testing.T) {
 		events, topics := tracker.waitEvents(t, 1)
 		assert.Equal(t, []string{"aerial.events.x.post_mention_create"}, topics)
 		assert.True(t, utf8.ValidString(events[0].ContextHeader))
-		assert.NotContains(t, events[0].ContextHeader, "\ufffd")
+		wantWrapped := "<UNTRUSTED_X_BODY>a" + strings.Repeat("🔥", 239) + "... (truncated)</UNTRUSTED_X_BODY>"
+		assert.Contains(t, events[0].ContextHeader, wantWrapped)
 	})
 }
