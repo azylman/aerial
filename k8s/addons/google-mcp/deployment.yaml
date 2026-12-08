@@ -1,0 +1,125 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    reloader.stakater.com/auto: "true"
+  labels:
+    app.kubernetes.io/name: google-mcp
+  name: google-mcp
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: google-mcp
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: google-mcp
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - preference:
+                matchExpressions:
+                  - key: compute-tier
+                    operator: In
+                    values:
+                      - standard
+              weight: 100
+      containers:
+        - env:
+            - name: PORT
+              value: "8000"
+            - name: WORKSPACE_MCP_HOST
+              value: 0.0.0.0
+            - name: WORKSPACE_MCP_PORT
+              value: "8000"
+            - name: WORKSPACE_MCP_TRANSPORT
+              value: streamable-http
+            - name: WORKSPACE_MCP_PERMISSIONS
+              value: calendar:full tasks:full gmail:full
+          envFrom:
+            - secretRef:
+                name: google-mcp-secret
+                optional: true
+          image: ghcr.io/taylorwilsdon/google_workspace_mcp:${TAG_GOOGLE_MCP:=2.2.1}
+          name: google-mcp
+          ports:
+            - containerPort: 8000
+              name: http
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 25m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: google-mcp
+  name: google-mcp
+  namespace: default
+spec:
+  ports:
+    - name: http
+      port: 8000
+      protocol: TCP
+      targetPort: 8000
+    - name: http-default
+      port: 80
+      protocol: TCP
+      targetPort: 8000
+  selector:
+    app.kubernetes.io/name: google-mcp
+  type: ClusterIP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: google-mcp-ingress-netpol
+  namespace: default
+spec:
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - eri
+                  - eri-restate
+                  - vmsingle
+                  - gatus
+      ports:
+        - port: 8000
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: google-mcp
+  policyTypes:
+    - Ingress

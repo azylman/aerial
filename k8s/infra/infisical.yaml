@@ -524,8 +524,15 @@ spec:
                 try {
                   const param = projectId ? ('workspaceId=' + encodeURIComponent(projectId)) : ('projectSlug=' + encodeURIComponent(projectSlug));
                   const dRes = await infisicalRequest('GET', '/api/v3/secrets/raw/DISCORD_BOT_TOKEN?' + param + '&environment=default&secretPath=/', null, token);
+                  if (dRes.statusCode !== 200) {
+                    return false;
+                  }
                   const gRes = await infisicalRequest('GET', '/api/v3/secrets/raw/GITHUB_PAT?' + param + '&environment=default&secretPath=/', null, token);
-                  return (dRes.statusCode === 200 && gRes.statusCode === 200);
+                  if (gRes.statusCode === 200) {
+                    return true;
+                  }
+                  const appRes = await infisicalRequest('GET', '/api/v3/secrets/raw/GITHUB_APP_PRIVATE_KEY?' + param + '&environment=default&secretPath=/', null, token);
+                  return appRes.statusCode === 200;
                 } catch (e) {
                   return false;
                 }
@@ -791,7 +798,7 @@ spec:
                 } else if (secRes.statusCode === 404) {
                   const alreadySeeded = await checkRequiredSecrets(infisicalToken, projectSlug, projectId);
                   if (alreadySeeded) {
-                    console.log('Required secrets (DISCORD_BOT_TOKEN, GITHUB_PAT) already present in Infisical project ' + projectSlug + '. Done.');
+                    console.log('Required secrets (DISCORD_BOT_TOKEN, and GITHUB_PAT or GITHUB_APP_PRIVATE_KEY) already present in Infisical project ' + projectSlug + '. Done.');
                     await wakePushSecrets();
                     process.exit(0);
                   }
@@ -830,7 +837,7 @@ spec:
                   }
 
                   if (!seeded) {
-                    throw new Error('Timed out waiting for Secret/aerial-bootstrap-secrets or DISCORD_BOT_TOKEN/GITHUB_PAT in Infisical after 180 attempts (15m)');
+                    throw new Error('Timed out waiting for Secret/aerial-bootstrap-secrets or DISCORD_BOT_TOKEN with GITHUB_PAT/GITHUB_APP_PRIVATE_KEY in Infisical after 180 attempts (15m)');
                   }
                   await wakePushSecrets();
                 } else {
