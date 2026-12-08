@@ -56,9 +56,6 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, oops.In(errDomain).New("config path is required")
 	}
-	if getenv == nil {
-		getenv = os.Getenv
-	}
 
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -70,10 +67,6 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 
 // Parse unmarshals and validates YAML configuration bytes.
 func Parse(data []byte, getenv func(string) string) (*Config, error) {
-	if getenv == nil {
-		getenv = os.Getenv
-	}
-
 	var raw rawConfig
 	if err := yaml.Unmarshal(data, &raw); err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "parse config yaml")

@@ -23,6 +23,7 @@ import (
 	"github.com/azylman/aerial/mcp/bsky-mcp/internal/config"
 	"github.com/azylman/aerial/mcp/bsky-mcp/internal/mcpserver"
 	"github.com/azylman/aerial/mcp/bsky-mcp/internal/poller"
+	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/pubsub"
 )
 
@@ -93,6 +94,7 @@ func buildMux(cfg *config.Config, clients map[string]*atproto.Client, isReady fu
 		}
 		writeJSON(w, http.StatusOK, `{"status":"ready"}`)
 	})
+	mux.HandleFunc("/debug/coverage/flush", httpkit.HandleCoverageFlush("bsky-mcp"))
 
 	keys := make([]string, 0, len(cfg.Accounts))
 	for k := range cfg.Accounts {

@@ -239,12 +239,3 @@ func TestLoad_Errors(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "read config")
 }
-
-func TestParse_NilGetenv(t *testing.T) {
-	t.Parallel()
-
-	yamlData := []byte("accounts:\n  a:\n    handle: a.example.com\n    password_env: UNLIKELY_BSKY_TEST_ENV_VAR_999\n")
-	_, err := config.Parse(yamlData, nil)
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "UNLIKELY_BSKY_TEST_ENV_VAR_999 is not set")
-}

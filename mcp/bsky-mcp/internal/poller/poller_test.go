@@ -116,7 +116,7 @@ func (f *fakePollClient) GetLog(_ context.Context, cursor string) (*atproto.Conv
 		return nil, f.logErr
 	}
 	if f.logs == nil {
-		return nil, nil
+		return &atproto.ConvoLogResponse{}, nil
 	}
 	if cursor == "" {
 		return f.logs, nil
@@ -485,7 +485,6 @@ func TestPoller_CancelledContextAndSeedFailure(t *testing.T) {
 			IndexedAt: t0.Format(time.RFC3339),
 		}},
 	}
-	fc.logs = nil
 	p.PollOnce(t.Context())
 	assert.Empty(t, pub.snapshot())
 

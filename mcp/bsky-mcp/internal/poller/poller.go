@@ -45,7 +45,7 @@ type accountState struct {
 	client        PollClient
 	notifsSeeded  bool
 	dmSeeded      bool
-	seenNotifs    map[string]struct{}
+	seenNotifs    map[string]time.Time
 	lastNotifTime time.Time
 	lastDMRev     string
 }
@@ -73,7 +73,7 @@ func New(accounts []AccountTarget, pub EventPublisher, interval time.Duration, l
 		states = append(states, &accountState{
 			alias:      a.Alias,
 			client:     a.Client,
-			seenNotifs: make(map[string]struct{}),
+			seenNotifs: make(map[string]time.Time),
 		})
 	}
 	return &Poller{
@@ -140,13 +140,18 @@ func (p *Poller) seedNotifications(ctx context.Context, st *accountState) {
 		return
 	}
 	for _, n := range notifs.Notifications {
-		if n.URI != "" {
-			st.seenNotifs[n.URI] = struct{}{}
+		ts, parseErr := time.Parse(time.RFC3339Nano, n.IndexedAt)
+		if parseErr != nil {
+			ts = time.Time{}
 		}
-		if ts, parseErr := time.Parse(time.RFC3339Nano, n.IndexedAt); parseErr == nil && ts.After(st.lastNotifTime) {
+		if ts.After(st.lastNotifTime) {
 			st.lastNotifTime = ts
 		}
+		if n.URI != "" {
+			st.seenNotifs[n.URI] = ts
+		}
 	}
+	pruneSeenNotifs(st)
 	st.notifsSeeded = true
 }
 
@@ -217,17 +222,16 @@ func (p *Poller) pollNotifications(ctx context.Context, st *accountState, accoun
 			continue
 		}
 		if !st.lastNotifTime.IsZero() && !ts.IsZero() && !ts.After(st.lastNotifTime) {
-			st.seenNotifs[n.URI] = struct{}{}
 			continue
 		}
 		if n.Author.DID == accountDID {
-			st.seenNotifs[n.URI] = struct{}{}
+			st.seenNotifs[n.URI] = ts
 			continue
 		}
 
 		eventType, ok := mapNotificationReason(n.Reason)
 		if !ok {
-			st.seenNotifs[n.URI] = struct{}{}
+			st.seenNotifs[n.URI] = ts
 			continue
 		}
 
@@ -260,11 +264,23 @@ func (p *Poller) pollNotifications(ctx context.Context, st *accountState, accoun
 			p.logger.Warn("bsky poller publish notification failed", "alias", st.alias, "event_id", msgID, "error", pubErr)
 			continue
 		}
-		st.seenNotifs[n.URI] = struct{}{}
+		st.seenNotifs[n.URI] = ts
 	}
 
 	if allPublished && maxTime.After(st.lastNotifTime) {
 		st.lastNotifTime = maxTime
+		pruneSeenNotifs(st)
+	}
+}
+
+func pruneSeenNotifs(st *accountState) {
+	if st.lastNotifTime.IsZero() {
+		return
+	}
+	for uri, ts := range st.seenNotifs {
+		if !ts.IsZero() && !ts.After(st.lastNotifTime) {
+			delete(st.seenNotifs, uri)
+		}
 	}
 }
 
@@ -272,9 +288,6 @@ func (p *Poller) pollDMLogs(ctx context.Context, st *accountState, accountDID st
 	logs, err := st.client.GetLog(ctx, st.lastDMRev)
 	if err != nil {
 		p.logger.Warn("bsky poller getLog failed", "alias", st.alias, "error", err)
-		return
-	}
-	if logs == nil {
 		return
 	}
 
@@ -348,9 +361,6 @@ func mapNotificationReason(reason string) (string, bool) {
 }
 
 func latestLogRev(resp *atproto.ConvoLogResponse) string {
-	if resp == nil {
-		return ""
-	}
 	if resp.Cursor != "" {
 		return resp.Cursor
 	}

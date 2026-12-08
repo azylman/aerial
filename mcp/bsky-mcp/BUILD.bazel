@@ -12,6 +12,7 @@ go_library(
         "//mcp/bsky-mcp/internal/config",
         "//mcp/bsky-mcp/internal/mcpserver",
         "//mcp/bsky-mcp/internal/poller",
+        "//pkg/httpkit",
         "//pkg/pubsub",
         "@com_github_nats_io_nats_go//:go_default_library",
         "@com_github_samber_oops//:go_default_library",
