@@ -6,6 +6,7 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -131,6 +132,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/debug/coverage/flush", httpkit.HandleCoverageFlush("prospera"))
 
 	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
+		if strings.EqualFold(strings.TrimSpace(r.Header.Get(tools.HeaderAerialApproved)), "true") {
+			r = r.WithContext(tools.WithApprovedCall(r.Context(), true))
+		}
 		mcpserver.ServeMCPStream(w, r, s.streamHandler, "Prospera Voice Subsystem MCP Server Ready\n", "", "")
 	})
 
