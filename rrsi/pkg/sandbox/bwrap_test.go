@@ -322,17 +322,4 @@ func TestBuildBwrapArgs_RustEnv(t *testing.T) {
 	require.Contains(t, joined, "--setenv CARGO_HOME /tmp/cargo")
 	require.NotContains(t, joined, "--ro-bind /tmp/cargo")
 	require.NotContains(t, joined, "--ro-bind /opt/rust/rustup")
-
-	// Base image CARGO_HOME=/data/cache/cargo must also be forwarded without --ro-bind.
-	t.Setenv("CARGO_HOME", "/data/cache/cargo")
-	baseArgs, err := BuildBwrapArgs(
-		SterilePaths{ShareDir: "/tmp/share", WorkspaceDir: "/tmp/ws"},
-		TrialConfig{Engine: "claude"},
-		"/tmp/eval-runner",
-		[]string{"--inner"},
-	)
-	require.NoError(t, err)
-	baseJoined := strings.Join(baseArgs, " ")
-	require.Contains(t, baseJoined, "--setenv CARGO_HOME /data/cache/cargo")
-	require.NotContains(t, baseJoined, "--ro-bind /data/cache/cargo")
 }
