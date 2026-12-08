@@ -26,6 +26,7 @@ go_library(
         "//pkg/k8sauth",
         "//pkg/prwire",
         "//pkg/pubsub",
+        "//pkg/sanitizer",
         "//pkg/strutil",
         "//pkg/tracing",
         "//services/synapse/internal/alerts",

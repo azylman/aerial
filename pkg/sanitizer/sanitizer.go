@@ -18,7 +18,7 @@ var (
 	reDiscordMention = regexp.MustCompile(`<@[!&]?\d+>|<#\d+>|@everyone|@here`)
 
 	// Prompt Delimiter Tags (case-insensitive opening, closing, and self-closing system prompt tags)
-	rePromptTag = regexp.MustCompile(`(?i)<\s*(/)?\s*(channel_history|user_request|channel_instructions|raw_thread_transcript|thread_summary|previous_session|previous_turn_actions|target_message|target_burst|coordination_context|retrieved_memory|heartbeat_instructions|untrusted_sms_body)\s*(/)?\s*>`)
+	rePromptTag = regexp.MustCompile(`(?i)<\s*(/)?\s*(channel_history|user_request|channel_instructions|raw_thread_transcript|thread_summary|previous_session|previous_turn_actions|target_message|target_burst|coordination_context|retrieved_memory|heartbeat_instructions|untrusted_sms_body|untrusted_x_body)\s*(/)?\s*>`)
 
 	// GitHub Tokens (classic, fine-grained, OAuth, user/server tokens)
 	reGitHub = regexp.MustCompile(`(?i)\b(?:gh[pousr]_[a-zA-Z0-9_]+|github_pat_[a-zA-Z0-9_]+)`)

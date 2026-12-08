@@ -16,6 +16,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/pkg/strutil"
 )
 
@@ -202,7 +203,7 @@ func parseXWebhookEvent(raw []byte) (parsedXWebhookEvent, error) {
 	}
 
 	eventType = strutil.FirstNonEmpty(eventType, strings.TrimSpace(env.EventType))
-	eventUUID = strutil.FirstNonEmpty(eventUUID, strings.TrimSpace(env.EventUUID), strings.TrimSpace(env.SubscriptionID))
+	eventUUID = strutil.FirstNonEmpty(eventUUID, strings.TrimSpace(env.EventUUID))
 	targetUserID = strutil.FirstNonEmpty(targetUserID, strings.TrimSpace(env.ForUserID))
 	createdAt = strutil.FirstNonEmpty(createdAt, strings.TrimSpace(env.CreatedAt))
 	if len(payloadRaw) == 0 {
@@ -308,11 +309,8 @@ func formatXWebhookContextHeader(ev parsedXWebhookEvent, targets []string) strin
 		b.WriteByte(')')
 	}
 	if ev.Text != "" {
-		text := ev.Text
-		if len(text) > xWebhookContextTextLimit {
-			text = text[:xWebhookContextTextLimit] + "..."
-		}
-		fmt.Fprintf(&b, ": %s", text)
+		text := sanitizer.SanitizePromptTags(strutil.TruncateRunes(ev.Text, xWebhookContextTextLimit))
+		fmt.Fprintf(&b, ": <UNTRUSTED_X_BODY>%s</UNTRUSTED_X_BODY>", text)
 	}
 	return b.String()
 }
