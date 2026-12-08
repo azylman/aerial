@@ -72,20 +72,17 @@ ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     PATH=/usr/local/cargo/bin:${PATH}
 
-ARG CARGO_LLVM_COV_VERSION=0.9.4
-ARG CARGO_LLVM_COV_SHA256=d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482
-
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
     --default-toolchain stable \
     --profile minimal \
     --component rustfmt,clippy,llvm-tools-preview && \
-    curl -fsSL "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v${CARGO_LLVM_COV_VERSION}/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz" -o /tmp/cargo-llvm-cov.tar.gz && \
-    echo "${CARGO_LLVM_COV_SHA256}  /tmp/cargo-llvm-cov.tar.gz" | sha256sum -c - && \
-    tar -xz -C /usr/local/cargo/bin -f /tmp/cargo-llvm-cov.tar.gz && \
-    rm -f /tmp/cargo-llvm-cov.tar.gz && \
     find /usr/local/rustup/toolchains/*/lib/rustlib/*/bin -mindepth 1 -maxdepth 1 \
         ! -name 'llvm-cov' ! -name 'llvm-profdata' ! -name 'rust-lld' ! -name 'gcc-ld' \
         -exec rm -rf {} + && \
+    for bin_dir in /usr/local/rustup/toolchains/*/lib/rustlib/*/bin; do \
+        "${bin_dir}/llvm-cov" --version && \
+        "${bin_dir}/llvm-profdata" --version; \
+    done && \
     rm -rf /usr/local/rustup/toolchains/*/share/doc && \
     chmod -R a+rX /usr/local/rustup /usr/local/cargo
 
@@ -116,7 +113,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     curl \
     tar \
     gzip && \
-    mkdir -p /out-shared/usr/local/bin /out-eri/usr/local/bin /out-agy/usr/local/bin /out-muse/usr/local/bin /out-runner/usr/local/bin
+    mkdir -p /out-shared/usr/local/bin /out-eri/usr/local/bin /out-agy/usr/local/bin /out-muse/usr/local/bin /out-runner/usr/local/bin /out-rust/usr/local/bin
 
 COPY --link --from=jdxcode/mise:2026.12.1 /usr/local/bin/mise /usr/local/bin/mise
 COPY mise.toml /tmp/mise/mise.toml
@@ -137,6 +134,8 @@ RUN MISE_DATA_DIR=/opt/mise \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which link-cli)" /out-eri/usr/local/bin/link-cli && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which antigravity)" /out-agy/usr/local/bin/agy && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which target-determinator)" /out-runner/usr/local/bin/target-determinator && \
+    install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which cargo-llvm-cov)" /out-rust/usr/local/bin/cargo-llvm-cov && \
+    /out-rust/usr/local/bin/cargo-llvm-cov llvm-cov --version && \
     rm -rf /opt/mise /tmp/mise-cache /tmp/mise
 
 ARG MUSE_VERSION=1.4.23-R8977.1
@@ -343,6 +342,7 @@ COPY --link --from=npm-codex /opt/npm-global/ /
 FROM scratch AS toolchain-rust
 COPY --link --from=rust-builder /usr/local/rustup /rustup
 COPY --link --from=rust-builder /usr/local/cargo /cargo
+COPY --link --from=cli-tools /out-rust/usr/local/bin/cargo-llvm-cov /cargo/bin/cargo-llvm-cov
 
 # --- GitHub Actions runner target ----------------------------------------
 FROM base-toolchain AS github-runner
@@ -381,6 +381,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # Runner-specific toolchain & CLIs: Rust stable, roborev, Docker CLI + plugins, claude, muse, actions-runner
 COPY --link --from=rust-builder /usr/local/rustup /usr/local/rustup
 COPY --link --chown=1000:1000 --from=rust-builder /usr/local/cargo /usr/local/cargo
+COPY --link --chown=1000:1000 --from=cli-tools /out-rust/usr/local/bin/cargo-llvm-cov /usr/local/cargo/bin/cargo-llvm-cov
 COPY --link --from=roborev-builder /out/bin/ /usr/local/bin/
 COPY --link --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --link --from=docker:27-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
