@@ -330,7 +330,7 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 					InitContainers: []corev1.Container{
 						buildArtifactsInitContainer(cfg.TrialHarnessImage),
 						buildRRSIBinInitContainer(cfg.TrialHarnessImage),
-						buildGitSyncInitContainer("git-sync-aerial", cfg.AerialRepoURL, req.GitRef, "/share/.sync/aerial", "/share/aerial", cfg.AuthSecretName),
+						buildGitSyncInitContainer("git-sync-aerial", cfg.AerialRepoURL, req.GitRef, "/share/.sync/aerial", "/share/aerial"),
 						buildDomainSpecInitContainer(domainImage),
 						buildPostgresSidecar(),
 						buildNATSSidecar(),
@@ -440,13 +440,6 @@ func secretEnvVar(envName, secretName, key string) corev1.EnvVar {
 	}
 }
 
-func optionalSecretEnvVar(envName, secretName, key string) corev1.EnvVar {
-	optional := true
-	ev := secretEnvVar(envName, secretName, key)
-	ev.ValueFrom.SecretKeyRef.Optional = &optional
-	return ev
-}
-
 func shCommand(script string) []string {
 	return []string{"/bin/sh", "-eu", "-c", script}
 }
@@ -527,7 +520,7 @@ func buildRRSIBinInitContainer(trialHarnessImage string) corev1.Container {
 	}
 }
 
-func buildGitSyncInitContainer(name, repoURL, gitRef, syncRoot, linkPath, authSecretName string) corev1.Container {
+func buildGitSyncInitContainer(name, repoURL, gitRef, syncRoot, linkPath string) corev1.Container {
 	ref := gitRef
 	if ref == "" {
 		ref = "main"
@@ -546,8 +539,6 @@ func buildGitSyncInitContainer(name, repoURL, gitRef, syncRoot, linkPath, authSe
 			{Name: "GIT_CONFIG_COUNT", Value: "1"},
 			{Name: "GIT_CONFIG_KEY_0", Value: "safe.directory"},
 			{Name: "GIT_CONFIG_VALUE_0", Value: "*"},
-			{Name: "GITSYNC_USERNAME", Value: "x-access-token"},
-			optionalSecretEnvVar("GITSYNC_PASSWORD", authSecretName, "GITHUB_PAT"),
 		},
 		VolumeMounts: []corev1.VolumeMount{
 			{Name: volumeShare, MountPath: shareMountDir},
