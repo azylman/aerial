@@ -12,6 +12,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/services/eri/pkg/approvals"
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -248,4 +249,61 @@ func TestRouter_ApprovalComponentClick_Errors(t *testing.T) {
 		require.Len(t, *calls, 2)
 		assert.Contains(t, (*calls)[1].Body, "Failed to process approval choice")
 	})
+}
+
+type testTraceCtxKey struct{}
+
+func TestRouter_ApprovalComponentClick_PropagatesRequestContext(t *testing.T) {
+	t.Parallel()
+	dg, calls, mu := newTestDiscordSession(t)
+
+	var ctxMu sync.Mutex
+	var seenTraceIDs []trace.TraceID
+	var seenValues []any
+
+	baseTransport := dg.Client.Transport
+	dg.Client.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		ctxMu.Lock()
+		seenTraceIDs = append(seenTraceIDs, trace.SpanContextFromContext(req.Context()).TraceID())
+		seenValues = append(seenValues, req.Context().Value(testTraceCtxKey{}))
+		ctxMu.Unlock()
+		return baseTransport.RoundTrip(req)
+	})
+
+	cfg := config.NewFromData(&config.ConfigData{AdminUsers: []string{"admin-1"}})
+	r := NewRouter(InteractionDeps{
+		TokenPath: testSATokenPath,
+		Config:    cfg,
+		ApprovalChooserProvider: func() ApprovalChooser {
+			return &stubApprovalChooser{
+				chooseFn: func(_ context.Context, _ string, _ approvals.ChooseRequest, _ ...string) (approvals.Approval, error) {
+					return approvals.Approval{}, conflictStatusError{code: http.StatusPreconditionFailed, msg: "already completed"}
+				},
+			}
+		},
+	})
+
+	wantTraceID := trace.TraceID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
+	wantSpanID := trace.SpanID{1, 2, 3, 4, 5, 6, 7, 8}
+	sc := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID:    wantTraceID,
+		SpanID:     wantSpanID,
+		TraceFlags: trace.FlagsSampled,
+	})
+	ctx := trace.ContextWithSpanContext(t.Context(), sc)
+	ctx = context.WithValue(ctx, testTraceCtxKey{}, "trace-val-1")
+
+	ic := newComponentInteraction("int-300", "admin-1", "alex", "act:choose:appr-1:approve")
+	r.Handle(ctx, dg, ic)
+	r.bgWg.Wait()
+
+	mu.Lock()
+	require.Len(t, *calls, 2)
+	mu.Unlock()
+
+	ctxMu.Lock()
+	defer ctxMu.Unlock()
+	require.Len(t, seenTraceIDs, 2)
+	assert.Equal(t, []trace.TraceID{wantTraceID, wantTraceID}, seenTraceIDs)
+	assert.Equal(t, []any{"trace-val-1", "trace-val-1"}, seenValues)
 }

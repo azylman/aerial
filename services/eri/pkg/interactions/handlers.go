@@ -27,7 +27,7 @@ var (
 	pollerTimeout       = 14*time.Minute + 30*time.Second
 )
 
-func (r *Router) handleQuota(s *discordgo.Session, i *discordgo.InteractionCreate) {
+func (r *Router) handleQuota(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
 	var snapshot metrics.QuotaSnapshot
 	if r.deps.QuotaProvider != nil {
 		snapshot = r.deps.QuotaProvider()
@@ -63,18 +63,18 @@ func (r *Router) handleQuota(s *discordgo.Session, i *discordgo.InteractionCreat
 	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{Content: delivery.RedactOutbound(content), Flags: discordgo.MessageFlagsEphemeral},
-	}); err != nil {
+	}, discordgo.WithContext(ctx)); err != nil {
 		log.Printf("[Interactions] Failed to respond to /quota: %v", err)
 	}
 }
 
 func (r *Router) handleStatus(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	fetchCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 
-	factCount, latestFactStr := r.fetchMemoryFactStatus(ctx)
-	nextActionStr := r.resolveNextScheduleAction(ctx)
-	runtimeStr := r.resolveRuntimeStatus(ctx, i.ChannelID)
+	factCount, latestFactStr := r.fetchMemoryFactStatus(fetchCtx)
+	nextActionStr := r.resolveNextScheduleAction(fetchCtx)
+	runtimeStr := r.resolveRuntimeStatus(fetchCtx, i.ChannelID)
 	deployStr := r.resolveDeployStatus()
 
 	content := fmt.Sprintf(
@@ -89,7 +89,7 @@ func (r *Router) handleStatus(ctx context.Context, s *discordgo.Session, i *disc
 			Content: content,
 			Flags:   discordgo.MessageFlagsEphemeral,
 		},
-	}); err != nil {
+	}, discordgo.WithContext(ctx)); err != nil {
 		log.Printf("[Interactions] Failed to respond to /status: %v", err)
 	}
 }
@@ -246,16 +246,16 @@ func (r *Router) handleInterrupt(ctx context.Context, s *discordgo.Session, i *d
 		Data: &discordgo.InteractionResponseData{
 			Flags: discordgo.MessageFlagsEphemeral,
 		},
-	}); err != nil {
+	}, discordgo.WithContext(ctx)); err != nil {
 		log.Printf("[Interactions] Failed to defer /interrupt: %v", err)
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	cancelCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	reply := r.cancelThreadTurn(ctx, targetThreadID)
-	if _, err := s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &reply}); err != nil {
+	reply := r.cancelThreadTurn(cancelCtx, targetThreadID)
+	if _, err := s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &reply}, discordgo.WithContext(ctx)); err != nil {
 		log.Printf("[Interactions] Failed to edit /interrupt response: %v", err)
 	}
 }
@@ -309,7 +309,7 @@ func (r *Router) handleMode(ctx context.Context, s *discordgo.Session, i *discor
 				Content: content,
 				Flags:   discordgo.MessageFlagsEphemeral,
 			},
-		}); err != nil {
+		}, discordgo.WithContext(ctx)); err != nil {
 			log.Printf("[Interactions] Failed to respond to bare /mode: %v", err)
 		}
 		return
@@ -321,7 +321,7 @@ func (r *Router) handleMode(ctx context.Context, s *discordgo.Session, i *discor
 		Data: &discordgo.InteractionResponseData{
 			Flags: discordgo.MessageFlagsEphemeral,
 		},
-	}); err != nil {
+	}, discordgo.WithContext(ctx)); err != nil {
 		log.Printf("[Interactions] Failed to defer /mode: %v", err)
 		return
 	}
@@ -349,7 +349,7 @@ func (r *Router) handleIgnoreBots(ctx context.Context, s *discordgo.Session, i *
 				Content: content,
 				Flags:   discordgo.MessageFlagsEphemeral,
 			},
-		}); err != nil {
+		}, discordgo.WithContext(ctx)); err != nil {
 			log.Printf("[Interactions] Failed to respond to bare /ignore_bots: %v", err)
 		}
 		return
@@ -361,7 +361,7 @@ func (r *Router) handleIgnoreBots(ctx context.Context, s *discordgo.Session, i *
 		Data: &discordgo.InteractionResponseData{
 			Flags: discordgo.MessageFlagsEphemeral,
 		},
-	}); err != nil {
+	}, discordgo.WithContext(ctx)); err != nil {
 		log.Printf("[Interactions] Failed to defer /ignore_bots: %v", err)
 		return
 	}
@@ -389,13 +389,13 @@ func (r *Router) trackDeployProgress(ctx context.Context, s *discordgo.Session, 
 	initialMsg := fmt.Sprintf("⚙️ Applying channel policy change for <#%s> (`%s: %s`)... `[1/5: Commit Trigger]` (elapsed: 1s)", channelID, key, val)
 	if _, err := s.InteractionResponseEdit(interaction, &discordgo.WebhookEdit{
 		Content: &initialMsg,
-	}); err != nil {
+	}, discordgo.WithContext(ctx)); err != nil {
 		log.Printf("[Interactions] Failed to edit initial deploy progress: %v", err)
 	}
 
 	if err := r.applyChannelPolicyUpdate(pollerCtx, channelID, key, val); err != nil {
 		errMsg := delivery.RedactOutbound(fmt.Sprintf("🚨 Failed to apply GitOps update for <#%s>: %v", channelID, err))
-		if _, editErr := s.InteractionResponseEdit(interaction, &discordgo.WebhookEdit{Content: &errMsg}); editErr != nil {
+		if _, editErr := s.InteractionResponseEdit(interaction, &discordgo.WebhookEdit{Content: &errMsg}, discordgo.WithContext(ctx)); editErr != nil {
 			log.Printf("[Interactions] Failed to edit deploy progress error: %v", editErr)
 		}
 		return
@@ -413,7 +413,7 @@ func (r *Router) trackDeployProgress(ctx context.Context, s *discordgo.Session, 
 		select {
 		case <-pollerCtx.Done():
 			timeoutMsg := fmt.Sprintf("⚠️ Deployment tracking timed out for <#%s>. Changes are continuing in background.", channelID)
-			if _, err := s.InteractionResponseEdit(interaction, &discordgo.WebhookEdit{Content: &timeoutMsg}); err != nil {
+			if _, err := s.InteractionResponseEdit(interaction, &discordgo.WebhookEdit{Content: &timeoutMsg}, discordgo.WithContext(ctx)); err != nil {
 				log.Printf("[Interactions] Failed to edit deploy timeout: %v", err)
 			}
 			return
@@ -421,7 +421,7 @@ func (r *Router) trackDeployProgress(ctx context.Context, s *discordgo.Session, 
 			content := st
 			if _, err := s.InteractionResponseEdit(interaction, &discordgo.WebhookEdit{
 				Content: &content,
-			}); err != nil {
+			}, discordgo.WithContext(ctx)); err != nil {
 				log.Printf("[Interactions] Failed to edit deploy stage: %v", err)
 			}
 		}
