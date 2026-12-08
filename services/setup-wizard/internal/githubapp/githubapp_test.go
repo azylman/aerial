@@ -500,3 +500,42 @@ func TestCreateConfigPR_APIFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateConfigPR_ExistingBranchListPRFailureDoesNotForceReset(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/99/access_tokens":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"token":"ghs_test_token","expires_at":"2099-01-01T00:00:00Z"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/git/ref/heads/main":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"object":{"sha":"base-sha-123"}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/git/refs":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/pulls":
+			w.WriteHeader(http.StatusInternalServerError)
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/acme/aerial-config/git/refs/heads/setup/addons":
+			assert.Fail(t, "must not force-reset branch when open PR lookup fails")
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	_, err := githubapp.CreateConfigPR(t.Context(), githubapp.ConfigPROptions{
+		AppID:          12,
+		InstallationID: 99,
+		PrivateKeyPEM:  generateTestPEM(t),
+		Owner:          "acme",
+		Repo:           "aerial-config",
+		Branch:         "setup/addons",
+		Title:          "feat: enable addons",
+		Files:          map[string]string{"config.yaml": "ok: true\n"},
+		APIBaseURL:     srv.URL,
+		HTTPClient:     srv.Client(),
+	})
+	assert.ErrorContains(t, err, "list pull requests failed with status 500")
+}

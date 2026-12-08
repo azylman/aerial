@@ -1,6 +1,7 @@
 package addons_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -52,7 +53,13 @@ func TestRenderBlueskyAddon_MultiAccount(t *testing.T) {
 	assert.Equal(t, "work-bot", parsed.Accounts["work-bot"].Alias)
 	assert.Equal(t, "BSKY_WORK_BOT_APP_PASSWORD", parsed.Accounts["work-bot"].PasswordEnv)
 
-	assert.Equal(t, []string{"bsky_create_post", "bsky_delete_post", "bsky_send_dm"}, got.RequireApprovalTools["bsky-work-bot"])
+	assert.Equal(t, []string{
+		"bsky_accept_convo",
+		"bsky_create_post",
+		"bsky_delete_post",
+		"bsky_send_dm",
+		"bsky_upload_blob",
+	}, got.RequireApprovalTools["bsky-work-bot"])
 	assert.NotContains(t, got.RequireApprovalTools, "bsky-personal")
 }
 
@@ -228,4 +235,36 @@ func TestMergeOAuthYAML_PreservesExistingAndMergesXAndCloudflare(t *testing.T) {
 	assert.Error(t, err)
 	_, err = addons.MergeOAuthYAML("", ":::bad fragment")
 	assert.Error(t, err)
+}
+
+func TestMergeOAuthYAML_CallbackBaseURLConflict(t *testing.T) {
+	t.Parallel()
+
+	existing := strings.Join([]string{
+		"callback_base_url: https://existing.example.com",
+		"providers:",
+		"  github:",
+		"    upstream_url: https://api.github.com/mcp",
+		"    auth_type: oauth2",
+		"",
+	}, "\n")
+
+	xSame, err := addons.RenderXAddon(addons.XAddonConfig{
+		ClientID:        "x-cid",
+		CallbackBaseURL: "https://existing.example.com/",
+		Accounts:        []addons.XAccount{{Alias: "primary"}},
+	})
+	require.NoError(t, err)
+	merged, err := addons.MergeOAuthYAML(existing, xSame.Files["services/egress-proxy/oauth.yaml"])
+	require.NoError(t, err)
+	assert.Contains(t, merged, "callback_base_url: https://existing.example.com")
+
+	xConflict, err := addons.RenderXAddon(addons.XAddonConfig{
+		ClientID:        "x-cid",
+		CallbackBaseURL: "https://different.example.com",
+		Accounts:        []addons.XAccount{{Alias: "primary"}},
+	})
+	require.NoError(t, err)
+	_, err = addons.MergeOAuthYAML(existing, xConflict.Files["services/egress-proxy/oauth.yaml"])
+	assert.ErrorContains(t, err, "conflicts with existing")
 }

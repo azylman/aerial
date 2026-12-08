@@ -344,7 +344,11 @@ func (c *ghClient) ensureBranch(ctx context.Context, branch, baseBranch, sha str
 	}
 
 	// Keep the branch intact when an open PR already exists so earlier commits are preserved.
-	if _, found, findErr := c.findOpenPR(ctx, branch, baseBranch); findErr == nil && found {
+	_, found, findErr := c.findOpenPR(ctx, branch, baseBranch)
+	if findErr != nil {
+		return findErr
+	}
+	if found {
 		return nil
 	}
 

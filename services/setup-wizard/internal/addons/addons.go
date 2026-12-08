@@ -123,7 +123,13 @@ func RenderBlueskyAddon(accounts []BlueskyAccount) (RenderedAddon, error) {
 			if approvalTools == nil {
 				approvalTools = make(map[string][]string)
 			}
-			approvalTools[serverName] = []string{"bsky_create_post", "bsky_delete_post", "bsky_send_dm"}
+			approvalTools[serverName] = []string{
+				"bsky_accept_convo",
+				"bsky_create_post",
+				"bsky_delete_post",
+				"bsky_send_dm",
+				"bsky_upload_blob",
+			}
 		}
 	}
 
@@ -275,8 +281,10 @@ func RenderCloudflareAddon() RenderedAddon {
 
 // MergeOAuthYAML merges one or more rendered oauth.yaml fragments into an
 // existing services/egress-proxy/oauth.yaml document, preserving existing
-// top-level fields (callback_base_url, alert_url, system_channel) and any
-// previously configured providers.
+// top-level fields (alert_url, system_channel) and previously configured
+// providers. It sets callback_base_url when unset, allows identical values,
+// and returns an error if a fragment changes callback_base_url while another
+// oauth2 provider is already configured.
 func MergeOAuthYAML(existingYAML string, fragments ...string) (string, error) {
 	merged := map[string]any{}
 	if strings.TrimSpace(existingYAML) != "" {
@@ -301,10 +309,11 @@ func MergeOAuthYAML(existingYAML string, fragments ...string) (string, error) {
 		if err := yaml.Unmarshal([]byte(frag), &doc); err != nil {
 			return "", oops.In(errDomain).Wrapf(err, "unmarshal oauth.yaml fragment")
 		}
-		if cb, ok := doc["callback_base_url"].(string); ok && strings.TrimSpace(cb) != "" {
-			merged["callback_base_url"] = cb
+		fragProviders, hasFragProviders := doc["providers"].(map[string]any)
+		if err := mergeCallbackBaseURL(merged, providers, fragProviders, doc["callback_base_url"]); err != nil {
+			return "", err
 		}
-		if fragProviders, ok := doc["providers"].(map[string]any); ok {
+		if hasFragProviders {
 			maps.Copy(providers, fragProviders)
 		}
 	}
@@ -315,6 +324,44 @@ func MergeOAuthYAML(existingYAML string, fragments ...string) (string, error) {
 		return "", oops.In(errDomain).Wrapf(err, "marshal merged oauth.yaml")
 	}
 	return string(raw), nil
+}
+
+func mergeCallbackBaseURL(merged, providers, fragProviders map[string]any, rawCB any) error {
+	cb, ok := rawCB.(string)
+	if !ok {
+		return nil
+	}
+	newCB := strings.TrimRight(strings.TrimSpace(cb), "/")
+	if newCB == "" {
+		return nil
+	}
+	existingCB := ""
+	if prev, ok := merged["callback_base_url"].(string); ok {
+		existingCB = strings.TrimRight(strings.TrimSpace(prev), "/")
+	}
+	if existingCB != "" && existingCB != newCB {
+		if conflict := conflictingOAuth2Provider(providers, fragProviders); conflict != "" {
+			return oops.In(errDomain).
+				With("existing_callback_base_url", existingCB).
+				With("new_callback_base_url", newCB).
+				With("provider", conflict).
+				Errorf("callback_base_url %q conflicts with existing %q used by oauth2 provider %q", newCB, existingCB, conflict)
+		}
+	}
+	merged["callback_base_url"] = newCB
+	return nil
+}
+
+func conflictingOAuth2Provider(providers, fragProviders map[string]any) string {
+	for name, raw := range providers {
+		if _, replacing := fragProviders[name]; replacing {
+			continue
+		}
+		if p, ok := raw.(map[string]any); ok && p["auth_type"] == "oauth2" {
+			return name
+		}
+	}
+	return ""
 }
 
 func renderFluxKustomization(name, path string) string {
