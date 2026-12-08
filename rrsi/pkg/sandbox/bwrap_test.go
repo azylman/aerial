@@ -303,3 +303,23 @@ func TestBuildBwrapArgsEnvAllowlist(t *testing.T) {
 		require.FailNowf(t, "test failed", "expected unchanged PATH in %v", existingPathArgs)
 	}
 }
+
+func TestBuildBwrapArgs_RustEnv(t *testing.T) {
+	t.Setenv("GOMODCACHE", "")
+	t.Setenv("RUSTUP_HOME", "/opt/rust/rustup")
+	t.Setenv("CARGO_HOME", "/tmp/cargo")
+
+	args, err := BuildBwrapArgs(
+		SterilePaths{ShareDir: "/tmp/share", WorkspaceDir: "/tmp/ws"},
+		TrialConfig{Engine: "claude"},
+		"/tmp/eval-runner",
+		[]string{"--inner"},
+	)
+	require.NoError(t, err)
+
+	joined := strings.Join(args, " ")
+	require.Contains(t, joined, "--setenv RUSTUP_HOME /opt/rust/rustup")
+	require.Contains(t, joined, "--setenv CARGO_HOME /tmp/cargo")
+	require.NotContains(t, joined, "--ro-bind /tmp/cargo")
+	require.NotContains(t, joined, "--ro-bind /opt/rust/rustup")
+}

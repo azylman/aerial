@@ -60,6 +60,7 @@ func parseFlags(args []string) (string, kube.JobTemplateConfig, error) {
 	runnerImageMuse := fs.String("runner-image-muse", "", "Prebuilt aerial-rrsi-trial OCI image for muse engine")
 	allowedRunnerImages := fs.String("allowed-runner-images", "", "Optional comma-separated list of additional operator-authorized OCI image references for POST /runs runner_image overrides")
 	harnessImagePrefix := fs.String("harness-image-prefix", "ghcr.io/azylman/aerial-harness-", "OCI image repository prefix for per-engine harness ImageVolumes (e.g. ghcr.io/azylman/aerial-harness-)")
+	rustToolchainImage := fs.String("rust-toolchain-image", "ghcr.io/azylman/aerial-toolchain-rust:latest", "OCI image reference for the Rust toolchain ImageVolume mounted on writing-rust/* trials")
 	domainImagePrefix := fs.String("domain-image-prefix", "ghcr.io/azylman/rrsi-domain-", "OCI image repository prefix for per-domain verifier images")
 	domainImageTag := fs.String("domain-image-tag", "latest", "Default OCI image tag for per-domain verifier images")
 	allowedDomainImages := fs.String("allowed-domain-images", "", "Optional comma-separated list of additional operator-authorized OCI image references for POST /runs domain_image overrides")
@@ -94,6 +95,7 @@ func parseFlags(args []string) (string, kube.JobTemplateConfig, error) {
 		RunnerImages:        runnerImages,
 		AllowedRunnerImages: parseCSV(*allowedRunnerImages),
 		HarnessImagePrefix:  *harnessImagePrefix,
+		RustToolchainImage:  *rustToolchainImage,
 		DomainImagePrefix:   *domainImagePrefix,
 		DomainImageTag:      *domainImageTag,
 		AllowedDomainImages: parseCSV(*allowedDomainImages),
