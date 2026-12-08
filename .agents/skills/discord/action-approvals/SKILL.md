@@ -31,6 +31,7 @@ Stage side-effecting MCP calls as one-click Discord approval cards so an admin c
 ## 3. Authoring `stage_approval` Payloads
 
 - **`channel_id` (required)**: Pass the active `thread_id` when inside a Discord thread so the card posts inline; otherwise pass the channel's `channel_id`.
+- **`summary` (required for clear card review; up to 2,000 chars)**: Discord approval cards render only the top-level `title`, top-level `summary`, and button `label`s — `options[].summary` is metadata-only and is NOT rendered on Discord. Whenever options represent concrete proposals, drafts, outbound messages, or distinct actions, the top-level `summary` MUST include the exact proposed text or concrete action details for every non-dismiss option, keyed by its button `label`, so the admin can read every proposal directly on the card before clicking.
 - **`idempotency_key` (required on scheduled/heartbeat/event-watch turns; set on the first call whenever retries are possible)**: Pass a deterministic key (for example, `daily-digest-2026-12-05`) on the initial `stage_approval` call and reuse it unchanged on same-payload retries so duplicate wakes or retries map to the same `approval_id` instead of posting duplicate cards (omitting it on the first call generates a random UUID, so adding a key only on retry will not deduplicate). A reused key never posts a replacement card and ignores the new payload; within Restate's idempotency retention window, it may also return a cached copy of the original `pending` response even after the approval was `cancelled`, `expired`, or `completed`, so the returned `status` does not guarantee current state. Always use a new key (for example, with a revision suffix like `-v2`) for any corrected or replacement card, and if a key may have been used before, call `get_approval` once on the returned `approval_id` to confirm its live status.
 - **`options` (1–10 items, 5 buttons per Discord `ActionRow`, max 10 `actions` per option, max 64 KB per `arguments` object)**:
   - Every button on the card is an entry in `options`—there is no hardcoded Reject button. Always include a safe dismiss/reject option with `actions: []` and no `wake_prompt` (clicking an empty-`actions` option without `wake_prompt` transitions `pending` -> `completed` quietly and disables all buttons).
@@ -38,7 +39,7 @@ Stage side-effecting MCP calls as one-click Discord approval cards so an admin c
   - `id`: unique lowercase slug matching `^[a-z0-9][a-z0-9_-]{0,23}$`.
   - `label`: short button label (1–80 chars).
   - `style`: `primary` (blurple + emerald checkmark) for the **single recommended affirmative option** (use on at most one button per card so the recommended pick stands out cleanly), `success` (neutral gray + emerald checkmark) for alternate/secondary affirmative choices, `danger` (neutral gray + ruby X) for destructive/irreversible actions, `secondary` (neutral gray, default; dismiss/cancel options with `actions: []` receive a charcoal dash) for dismiss/ignore or neutral choices.
-  - `summary`: concise description of what selecting that option will do.
+  - `summary`: metadata-only description of what selecting that option will do (stored for audit/inspection, not rendered on Discord, and never a substitute for the top-level `summary`).
   - `wake_prompt`: optional follow-up prompt (up to 4,000 chars) that wakes `ThreadSession` in the active thread after the option is clicked:
     - Pair with `actions` when a deterministic MCP call should also trigger a follow-up agent turn after execution.
     - Pair with `actions: []` for open-ended forks or multi-option decisions where clicking should wake Aerial to inspect, plan, or author work in the chosen direction.
@@ -55,7 +56,7 @@ Stage side-effecting MCP calls as one-click Discord approval cards so an admin c
 ```json
 {
   "title": "Send Weekly Schedule Reminder",
-  "summary": "Send the finalized reminder email to the household calendar contact.",
+  "summary": "**Send Email**\n- **To:** `recipient@example.com`\n- **Subject:** Weekly Schedule\n- **Body:** Here is this week's schedule.",
   "channel_id": "1234567890123456789",
   "idempotency_key": "weekly-reminder-2026-12-05",
   "ttl_seconds": 86400,
@@ -90,6 +91,6 @@ Stage side-effecting MCP calls as one-click Discord approval cards so an admin c
 
 ## 4. Post-Stage Lifecycle & Zero-Polling
 
-- **End the turn after staging**: Once `stage_approval` succeeds, reply briefly (without duplicating the full card text) and end the turn. **Never poll `get_approval`** waiting for a click.
+- **End the turn after staging**: Once `stage_approval` succeeds, reply briefly (without duplicating the full card text, which relies on the card's top-level `summary` already displaying the full concrete proposals) and end the turn. **Never poll `get_approval`** waiting for a click.
 - **Inspecting state**: Use `get_approval` or `list_approvals` only to check past outcomes, audit results, avoid duplicating an existing pending approval, or perform a one-off live-status check on a returned `approval_id` when a reused `idempotency_key` may have returned a cached `stage_approval` response.
 - **Retracting stale cards**: Call `cancel_approval` with a short `reason` if a pending approval is superseded or no longer valid before an admin clicks it.
