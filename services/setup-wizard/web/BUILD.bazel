@@ -1,0 +1,10 @@
+filegroup(
+    name = "web",
+    srcs = [
+        "app.js",
+        "index.html",
+        "manifest.webmanifest",
+        "styles.css",
+    ],
+    visibility = ["//visibility:public"],
+)

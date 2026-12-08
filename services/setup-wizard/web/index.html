@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#181825" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Aerial Setup Wizard</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./aerial-tokens.css" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./aerial-theme.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">A</div>
+        <div>
+          <h1>Aerial Setup Wizard</h1>
+          <p class="brand-sub">LAN-only bootstrap, identity, engines &amp; connectors</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="mode-badge" class="badge badge-info">Detecting mode…</span>
+        <span id="cluster-badge" class="badge">Cluster: —</span>
+        <button id="theme-toggle" class="btn btn-sm" type="button" aria-label="Toggle color theme">Theme</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Setup steps">
+      <button class="tab-btn active" role="tab" aria-selected="true" data-tab="bootstrap">1. Cluster &amp; Discord</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="engines">2. LLM Engine</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="addons">3. Connectors</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="finish">4. Get Started</button>
+    </nav>
+
+    <!-- Tab 1: Cluster, Discord & GitHub App -->
+    <section id="tab-bootstrap" class="panel active" role="tabpanel">
+      <div class="card">
+        <div class="card-header">
+          <h2>Discord Bot &amp; Assistant Identity</h2>
+          <span id="badge-DISCORD_BOT_TOKEN" class="badge hidden">Configured</span>
+        </div>
+        <p class="muted">Verify your Discord bot token, invite the bot to your server, and choose your assistant's name.</p>
+        <div class="field">
+          <label for="discord-token">Discord Bot Token (write-only)</label>
+          <input id="discord-token" type="password" autocomplete="off" placeholder="Paste Discord bot token" />
+        </div>
+        <div class="btn-row">
+          <button id="btn-verify-discord" class="btn" type="button">Verify Token</button>
+          <a id="btn-invite-bot" class="btn btn-primary hidden" href="#" target="_blank" rel="noopener noreferrer">Invite Bot to Server</a>
+          <span id="discord-verified-badge" class="badge badge-ok hidden"></span>
+        </div>
+        <div id="discord-verify-status" class="status-banner hidden"></div>
+
+        <hr style="border: 0; border-top: 1px solid var(--ae-border); margin: 16px 0;" />
+
+        <div class="field">
+          <label for="assistant-name">Assistant Name</label>
+          <input id="assistant-name" type="text" value="Aerial" placeholder="Aerial" />
+          <p class="muted" style="margin: 4px 0 0 0;">
+            Saving writes <code>rules/common/01-identity.md</code> in <code>aerial-config</code> to override the default identity.
+          </p>
+        </div>
+        <div class="btn-row">
+          <button id="btn-save-identity" class="btn" type="button">Save Assistant Name</button>
+        </div>
+        <div id="identity-status" class="status-banner hidden"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>GitHub App &amp; Cluster Bootstrap</h2>
+          <span id="badge-GITHUB_APP_PRIVATE_KEY" class="badge hidden">Configured</span>
+        </div>
+        <p class="muted">Create a zero-PAT GitHub App via manifest flow, wire your private <code>aerial-config</code> repository, and bootstrap Flux.</p>
+        <div class="btn-row" style="margin-bottom: 14px;">
+          <button id="btn-github-manifest" class="btn" type="button">Create GitHub App (Manifest Flow)</button>
+        </div>
+        <div id="github-manifest-status" class="status-banner hidden"></div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="config-repo-url">Config Repo URL</label>
+            <input id="config-repo-url" type="url" placeholder="https://github.com/you/aerial-config.git" />
+          </div>
+          <div class="field">
+            <label for="github-installation-id">GitHub App Installation ID</label>
+            <input id="github-installation-id" type="number" placeholder="12345678" />
+          </div>
+          <div class="field">
+            <label for="config-repo-owner">Config Repo Owner</label>
+            <input id="config-repo-owner" type="text" placeholder="your-github-username" />
+          </div>
+          <div class="field">
+            <label for="config-repo-name">Config Repo Name</label>
+            <input id="config-repo-name" type="text" value="aerial-config" placeholder="aerial-config" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="system-channel-id">System Alerts Discord Channel ID (optional)</label>
+            <input id="system-channel-id" type="text" placeholder="123456789012345678" />
+          </div>
+          <div class="field">
+            <label for="cluster-timezone">Timezone (optional)</label>
+            <input id="cluster-timezone" type="text" placeholder="America/Los_Angeles" />
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="provision-cluster-hb" type="checkbox" checked />
+          <span>Auto-provision 2h Cluster &amp; Telemetry Alert heartbeat</span>
+        </label>
+
+        <div class="btn-row">
+          <button id="btn-bootstrap" class="btn btn-primary" type="button">Bootstrap Cluster</button>
+        </div>
+        <div id="bootstrap-status" class="status-banner hidden"></div>
+      </div>
+    </section>
+
+    <!-- Tab 2: LLM Engine & Auth -->
+    <section id="tab-engines" class="panel" role="tabpanel">
+      <div class="card">
+        <div class="card-header">
+          <h2>LLM Engine &amp; Authentication</h2>
+        </div>
+        <p class="muted">Select your default CLI harness engine and store its API key or OAuth credentials write-only in Infisical.</p>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="engine-select">Engine</label>
+            <select id="engine-select"></select>
+          </div>
+          <div class="field">
+            <label for="engine-model">Default Model</label>
+            <input id="engine-model" type="text" placeholder="Model identifier" />
+          </div>
+        </div>
+
+        <div id="engine-secrets-container"></div>
+
+        <label class="checkbox-row">
+          <input id="engine-set-default" type="checkbox" checked />
+          <span>Set as default engine in <code>config.yaml</code></span>
+        </label>
+
+        <div class="btn-row">
+          <button id="btn-save-engine" class="btn btn-primary" type="button">Save Engine Credentials</button>
+        </div>
+        <div id="engine-status" class="status-banner hidden"></div>
+      </div>
+    </section>
+
+    <!-- Tab 3: Connectors & Addons -->
+    <section id="tab-addons" class="panel" role="tabpanel">
+      <!-- Google Workspace -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Google Workspace</h2>
+          <span id="badge-GOOGLE_OAUTH_CLIENT_ID" class="badge hidden">Configured</span>
+        </div>
+        <p class="muted">Connect Gmail and Google Calendar with optional 30-minute inbox &amp; calendar heartbeat alerts.</p>
+        <div class="grid-2">
+          <div class="field">
+            <label for="google-client-id">OAuth Client ID (write-only)</label>
+            <input id="google-client-id" type="password" autocomplete="off" placeholder="Google OAuth Client ID" />
+          </div>
+          <div class="field">
+            <label for="google-client-secret">OAuth Client Secret (write-only)</label>
+            <input id="google-client-secret" type="password" autocomplete="off" placeholder="Google OAuth Client Secret" />
+          </div>
+          <div class="field">
+            <label for="google-primary-email">Primary Email</label>
+            <input id="google-primary-email" type="email" placeholder="you@example.com" />
+          </div>
+          <div class="field">
+            <label for="google-assistant-email">Assistant Email (optional)</label>
+            <input id="google-assistant-email" type="email" placeholder="assistant@example.com" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="google-channel-id">Discord Alert Channel ID</label>
+          <input id="google-channel-id" type="text" placeholder="123456789012345678" />
+        </div>
+        <label class="checkbox-row">
+          <input id="google-enable-gmail" type="checkbox" checked />
+          <span>Enable Gmail</span>
+        </label>
+        <label class="checkbox-row">
+          <input id="google-enable-calendar" type="checkbox" checked />
+          <span>Enable Google Calendar</span>
+        </label>
+        <label class="checkbox-row">
+          <input id="google-provision-hb" type="checkbox" checked />
+          <span>Auto-provision 30m Inbox &amp; Calendar Heartbeat</span>
+        </label>
+        <div class="btn-row">
+          <button id="btn-save-google" class="btn btn-primary" type="button">Save Google Workspace</button>
+        </div>
+        <div id="google-status" class="status-banner hidden"></div>
+      </div>
+
+      <!-- Home Assistant & Cloudflare -->
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h2>Home Assistant</h2>
+            <span id="badge-HA_TOKEN" class="badge hidden">Configured</span>
+          </div>
+          <div class="field">
+            <label for="ha-url">Home Assistant URL</label>
+            <input id="ha-url" type="url" placeholder="http://homeassistant.local:8123" />
+          </div>
+          <div class="field">
+            <label for="ha-token">Long-Lived Access Token (write-only)</label>
+            <input id="ha-token" type="password" autocomplete="off" placeholder="Paste HA token" />
+          </div>
+          <div class="btn-row">
+            <button id="btn-save-ha" class="btn btn-primary" type="button">Save Home Assistant</button>
+          </div>
+          <div id="ha-status" class="status-banner hidden"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Cloudflare</h2>
+            <span id="badge-CLOUDFLARE_MCP_TOKEN" class="badge hidden">Configured</span>
+          </div>
+          <div class="field">
+            <label for="cf-token">Cloudflare API Token (write-only)</label>
+            <input id="cf-token" type="password" autocomplete="off" placeholder="Paste Cloudflare token" />
+          </div>
+          <div class="btn-row">
+            <button id="btn-save-cf" class="btn btn-primary" type="button">Save Cloudflare</button>
+          </div>
+          <div id="cf-status" class="status-banner hidden"></div>
+        </div>
+      </div>
+
+      <!-- Bluesky -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Bluesky (Multi-Account)</h2>
+          <button id="btn-add-bsky" class="btn btn-sm" type="button">+ Add account</button>
+        </div>
+        <p class="muted">Configure one or more Bluesky accounts with per-account write approval gates and reply/mention/DM watches.</p>
+        <div id="bsky-accounts"></div>
+        <div class="btn-row">
+          <button id="btn-save-bsky" class="btn btn-primary" type="button">Save Bluesky Accounts</button>
+        </div>
+        <div id="bsky-status" class="status-banner hidden"></div>
+      </div>
+
+      <!-- X (Twitter) -->
+      <div class="card">
+        <div class="card-header">
+          <h2>X / Twitter (Multi-Account)</h2>
+          <span id="badge-X_OAUTH_CLIENT_SECRET" class="badge hidden">Configured</span>
+        </div>
+        <p class="muted">Register a single OAuth 2.0 callback URL in the X Developer Portal, then connect as many accounts as you need.</p>
+        <div class="field">
+          <label>Callback URL (register once in X Developer Portal)</label>
+          <div class="copy-box">
+            <code id="x-callback-url">/oauth/x/callback</code>
+            <button id="btn-copy-x-cb" class="btn btn-sm" type="button">Copy</button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="x-client-id">Shared X Client ID</label>
+            <input id="x-client-id" type="text" placeholder="X OAuth 2.0 Client ID" />
+          </div>
+          <div class="field">
+            <label for="x-client-secret">Shared X Client Secret (write-only)</label>
+            <input id="x-client-secret" type="password" autocomplete="off" placeholder="X OAuth 2.0 Client Secret" />
+          </div>
+        </div>
+        <div class="card-header" style="margin-top: 8px;">
+          <h3>Accounts</h3>
+          <button id="btn-add-x" class="btn btn-sm" type="button">+ Add account</button>
+        </div>
+        <div id="x-accounts"></div>
+        <div class="btn-row">
+          <button id="btn-save-x" class="btn btn-primary" type="button">Save X Configuration</button>
+        </div>
+        <div id="x-status" class="status-banner hidden"></div>
+      </div>
+
+      <!-- Add Your Own -->
+      <div class="card">
+        <div class="card-header">
+          <h2>Add Your Own Connector</h2>
+          <span class="badge badge-info">Self-Extensible</span>
+        </div>
+        <p class="muted">
+          You are not limited to the built-in presets. Once your assistant is online in Discord, simply ask it to connect any MCP server, SaaS API, or custom integration—it will author the secrets, Kubernetes manifests, and config PRs for you automatically.
+        </p>
+        <div class="example-pills">
+          <span class="example-pill">"Connect my Notion workspace"</span>
+          <span class="example-pill">"Add a Linear MCP server"</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 4: Finish / Get Started in Discord -->
+    <section id="tab-finish" class="panel" role="tabpanel">
+      <div class="card">
+        <div class="card-header">
+          <h2>Send Your First Message</h2>
+          <span class="badge badge-ok">Ready</span>
+        </div>
+        <p class="muted">Paste this starter prompt into your Discord channel to kick off personalization and daily routines.</p>
+        <div id="starter-prompt" class="prompt-box"></div>
+        <div class="btn-row">
+          <button id="btn-copy-prompt" class="btn btn-primary" type="button">Copy Prompt</button>
+          <a id="btn-finish-invite-bot" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Invite Bot to Server</a>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
