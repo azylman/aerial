@@ -292,7 +292,7 @@ spec:
         - name: ghcr-creds
       containers:
         - name: infisical-bootstrap
-          image: ghcr.io/azylman/aerial-infisical-mcp:${TAG_AERIAL_INFISICAL_MCP:=latest}
+          image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-infisical-mcp:${TAG_AERIAL_INFISICAL_MCP:=latest}
           imagePullPolicy: Always
           env:
             - name: ADMIN_PASSWORD

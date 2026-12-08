@@ -82,28 +82,33 @@ const DefaultExtractMaxSteps = 50
 
 // Config represents runtime configuration for the memory MCP server.
 type Config struct {
-	Port                  string         `yaml:"port"`
-	RestatePort           string         `yaml:"restate_port"`
-	RestateIngressURL     string         `yaml:"restate_ingress_url"`
-	RestateAdminURL       string         `yaml:"restate_admin_url"`
-	RestateAdvertiseURL   string         `yaml:"restate_advertise_url"`
-	DatabaseURL           string         `yaml:"database_url"`
-	EriURL                string         `yaml:"eri_url"`
-	EriLLMURL             string         `yaml:"eri_llm_url"`
-	Ollama                OllamaConfig   `yaml:"ollama"`
-	CustomSkillsDir       string         `yaml:"custom_skills_dir"`
-	GitHubPAT             string         `yaml:"github_pat"`
-	ConfigRepoOwner       string         `yaml:"config_repo_owner"`
-	ConfigRepoName        string         `yaml:"config_repo_name"`
-	PRRegisterURL         string         `yaml:"pr_register_url"`
-	SystemChannelID       string         `yaml:"system_channel_id"`
-	NATSURL               string         `yaml:"nats_url"`
-	Stack                 string         `yaml:"stack"`
-	Role                  string         `yaml:"role"`
-	TranscriptsURL        string         `yaml:"transcripts_url"`
-	ExtractTimeoutSeconds int            `yaml:"extract_timeout_seconds"`
-	ExtractMaxSteps       int            `yaml:"extract_max_steps"`
-	Auth                  k8sauth.Config `yaml:"auth"`
+	Port                    string         `yaml:"port"`
+	RestatePort             string         `yaml:"restate_port"`
+	RestateIngressURL       string         `yaml:"restate_ingress_url"`
+	RestateAdminURL         string         `yaml:"restate_admin_url"`
+	RestateAdvertiseURL     string         `yaml:"restate_advertise_url"`
+	DatabaseURL             string         `yaml:"database_url"`
+	EriURL                  string         `yaml:"eri_url"`
+	EriLLMURL               string         `yaml:"eri_llm_url"`
+	Ollama                  OllamaConfig   `yaml:"ollama"`
+	CustomSkillsDir         string         `yaml:"custom_skills_dir"`
+	ConfigPath              string         `yaml:"-"`
+	GitHubPAT               string         `yaml:"github_pat"`
+	GitHubAppID             string         `yaml:"github_app_id"`
+	GitHubAppInstallationID string         `yaml:"github_app_installation_id"`
+	GitHubAppPrivateKey     string         `yaml:"-"`
+	GitHubCredential        string         `yaml:"github_credential"`
+	ConfigRepoOwner         string         `yaml:"config_repo_owner"`
+	ConfigRepoName          string         `yaml:"config_repo_name"`
+	PRRegisterURL           string         `yaml:"pr_register_url"`
+	SystemChannelID         string         `yaml:"system_channel_id"`
+	NATSURL                 string         `yaml:"nats_url"`
+	Stack                   string         `yaml:"stack"`
+	Role                    string         `yaml:"role"`
+	TranscriptsURL          string         `yaml:"transcripts_url"`
+	ExtractTimeoutSeconds   int            `yaml:"extract_timeout_seconds"`
+	ExtractMaxSteps         int            `yaml:"extract_max_steps"`
+	Auth                    k8sauth.Config `yaml:"auth"`
 }
 
 // NormalizeStack trims s and defaults empty stacks to DefaultStack.
@@ -176,28 +181,31 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 	}
 
 	var ycfg struct {
-		Port                string         `yaml:"port"`
-		RestatePort         string         `yaml:"restate_port"`
-		RestateIngressURL   string         `yaml:"restate_ingress_url"`
-		RestateAdminURL     string         `yaml:"restate_admin_url"`
-		RestateAdvertiseURL string         `yaml:"restate_advertise_url"`
-		DatabaseURL         string         `yaml:"database_url"`
-		EriURL              string         `yaml:"eri_url"`
-		EriLLMURL           string         `yaml:"eri_llm_url"`
-		Ollama              OllamaConfig   `yaml:"ollama"`
-		CustomSkillsDir     string         `yaml:"custom_skills_dir"`
-		GitHubPAT           string         `yaml:"github_pat"`
-		ConfigRepoOwner     string         `yaml:"config_repo_owner"`
-		ConfigRepoName      string         `yaml:"config_repo_name"`
-		PRRegisterURL       string         `yaml:"pr_register_url"`
-		SystemChannelID     string         `yaml:"system_channel_id"`
-		NATSURL             string         `yaml:"nats_url"`
-		Stack               string         `yaml:"stack"`
-		Role                string         `yaml:"role"`
-		TranscriptsURL      string         `yaml:"transcripts_url"`
-		ExtractTimeout      int            `yaml:"extract_timeout_seconds"`
-		ExtractMaxSteps     int            `yaml:"extract_max_steps"`
-		Auth                k8sauth.Config `yaml:"auth"`
+		Port                    string         `yaml:"port"`
+		RestatePort             string         `yaml:"restate_port"`
+		RestateIngressURL       string         `yaml:"restate_ingress_url"`
+		RestateAdminURL         string         `yaml:"restate_admin_url"`
+		RestateAdvertiseURL     string         `yaml:"restate_advertise_url"`
+		DatabaseURL             string         `yaml:"database_url"`
+		EriURL                  string         `yaml:"eri_url"`
+		EriLLMURL               string         `yaml:"eri_llm_url"`
+		Ollama                  OllamaConfig   `yaml:"ollama"`
+		CustomSkillsDir         string         `yaml:"custom_skills_dir"`
+		GitHubPAT               string         `yaml:"github_pat"`
+		GitHubAppID             string         `yaml:"github_app_id"`
+		GitHubAppInstallationID string         `yaml:"github_app_installation_id"`
+		GitHubCredential        string         `yaml:"github_credential"`
+		ConfigRepoOwner         string         `yaml:"config_repo_owner"`
+		ConfigRepoName          string         `yaml:"config_repo_name"`
+		PRRegisterURL           string         `yaml:"pr_register_url"`
+		SystemChannelID         string         `yaml:"system_channel_id"`
+		NATSURL                 string         `yaml:"nats_url"`
+		Stack                   string         `yaml:"stack"`
+		Role                    string         `yaml:"role"`
+		TranscriptsURL          string         `yaml:"transcripts_url"`
+		ExtractTimeout          int            `yaml:"extract_timeout_seconds"`
+		ExtractMaxSteps         int            `yaml:"extract_max_steps"`
+		Auth                    k8sauth.Config `yaml:"auth"`
 	}
 	if err = yaml.Unmarshal(data, &ycfg); err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "config: failed to parse YAML from %s", cleanPath)
@@ -248,6 +256,13 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 	}
 
 	gitHubPAT := strutil.FirstNonEmpty(getenv("GITHUB_PAT"), ycfg.GitHubPAT)
+	gitHubAppID := strings.TrimSpace(ycfg.GitHubAppID)
+	gitHubAppInstallationID := strings.TrimSpace(ycfg.GitHubAppInstallationID)
+	gitHubAppPrivateKey := strings.TrimSpace(getenv("GITHUB_APP_PRIVATE_KEY"))
+	gitHubCredential := strings.ToLower(strings.TrimSpace(ycfg.GitHubCredential))
+	if gitHubCredential == "" {
+		gitHubCredential = "app"
+	}
 	systemChannelID := strings.TrimSpace(ycfg.SystemChannelID)
 	if !systemChannelIDRegex.MatchString(systemChannelID) {
 		systemChannelID = ""
@@ -269,26 +284,31 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 	restateAdvertiseURL := strutil.FirstNonEmpty(ycfg.RestateAdvertiseURL, DefaultRestateAdvertiseURL)
 
 	return &Config{
-		Port:                  port,
-		RestatePort:           strings.TrimSpace(restatePort),
-		RestateIngressURL:     strings.TrimSpace(restateIngressURL),
-		RestateAdminURL:       strings.TrimSpace(restateAdminURL),
-		RestateAdvertiseURL:   strings.TrimSpace(restateAdvertiseURL),
-		DatabaseURL:           databaseURL,
-		EriURL:                eriURL,
-		EriLLMURL:             eriLLMURL,
-		CustomSkillsDir:       customSkillsDir,
-		GitHubPAT:             gitHubPAT,
-		ConfigRepoOwner:       configRepoOwner,
-		ConfigRepoName:        configRepoName,
-		PRRegisterURL:         prRegisterURL,
-		SystemChannelID:       systemChannelID,
-		NATSURL:               natsURL,
-		Stack:                 strings.TrimSpace(stack),
-		Role:                  strings.TrimSpace(role),
-		TranscriptsURL:        strings.TrimSpace(transcriptsURL),
-		ExtractTimeoutSeconds: ycfg.ExtractTimeout,
-		ExtractMaxSteps:       ycfg.ExtractMaxSteps,
+		Port:                    port,
+		RestatePort:             strings.TrimSpace(restatePort),
+		RestateIngressURL:       strings.TrimSpace(restateIngressURL),
+		RestateAdminURL:         strings.TrimSpace(restateAdminURL),
+		RestateAdvertiseURL:     strings.TrimSpace(restateAdvertiseURL),
+		DatabaseURL:             databaseURL,
+		EriURL:                  eriURL,
+		EriLLMURL:               eriLLMURL,
+		ConfigPath:              cleanPath,
+		CustomSkillsDir:         customSkillsDir,
+		GitHubPAT:               gitHubPAT,
+		GitHubAppID:             gitHubAppID,
+		GitHubAppInstallationID: gitHubAppInstallationID,
+		GitHubAppPrivateKey:     gitHubAppPrivateKey,
+		GitHubCredential:        gitHubCredential,
+		ConfigRepoOwner:         configRepoOwner,
+		ConfigRepoName:          configRepoName,
+		PRRegisterURL:           prRegisterURL,
+		SystemChannelID:         systemChannelID,
+		NATSURL:                 natsURL,
+		Stack:                   strings.TrimSpace(stack),
+		Role:                    strings.TrimSpace(role),
+		TranscriptsURL:          strings.TrimSpace(transcriptsURL),
+		ExtractTimeoutSeconds:   ycfg.ExtractTimeout,
+		ExtractMaxSteps:         ycfg.ExtractMaxSteps,
 		Ollama: OllamaConfig{
 			BaseURL:     ollamaBaseURL,
 			Model:       ollamaModel,
