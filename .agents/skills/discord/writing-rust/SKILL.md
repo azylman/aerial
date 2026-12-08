@@ -3,99 +3,74 @@ name: writing-rust
 description: MANDATORY — read FIRST before writing, refactoring, hardening, fixing, reviewing, or testing any Rust (.rs, Cargo.toml, Cargo.lock) service, crate, or test suite. Defines Aerial's non-negotiable Rust stack, layout, Docker hygiene, and Completion Gate — load before editing any .rs or Cargo.toml file even if you already explored the workspace.
 ---
 
-# Writing Rust: Service Architecture & Hermetic Testing
+# Writing Rust
 
-`writing-rust` owns Aerial's Rust service contract and Completion Gate. Defer general Rust idioms, ownership, lifetimes, error-handling ergonomics, and style to the pinned community skills (`rust-best-practices`, `rust-review`, `rust-port`).
+Aerial's Rust service contract and Completion Gate. Defer general idioms, ownership, lifetimes, and style to `rust-best-practices`, `rust-review`, and `rust-port`.
 
-## Non-Negotiable Checklist
+## Service Contract
 
-- **2026 standard stack**: `tokio` + `axum` + `reqwest` (`0.13+` `rustls` — zero `native-tls` or OpenSSL) + `tracing` / `tracing-subscriber` + `sqlx` (`postgres` + `runtime-tokio` + `tls-rustls` when Postgres is needed) + `thiserror` for typed domain errors + `anyhow` strictly at the binary/bootstrap boundary + `zeroize` / `subtle` for secrets and constant-time HMAC verification.
-- **2026 standard layout**: Thin `src/main.rs` (startup, tracing, wiring, and `SIGTERM`/`SIGINT` graceful shutdown only) + `src/lib.rs` exposing `router()`/`run()` and strictly downward modules (`model`/`config` -> `clients`/`store` -> `service` -> `routes`/`mcp`/`webhook`) so `tests/*.rs` integration tests import the crate directly. Use a Cargo workspace (`crates/*` with `[workspace.dependencies]`) when a service spans multiple binaries.
-- **Zero panics in production**: Zero `.unwrap()` or `.expect()` in non-test production code; enforce in `src/lib.rs` and `src/main.rs` with `#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]`.
-- **Declarative `schema.sql` only**: Zero `CREATE`/`ALTER`/`DROP TABLE|INDEX` DDL strings in `.rs` source files; schema lives in `schema.sql` and Atlas migrations.
-- **Hermetic testing**: Test Axum routes via `tower::ServiceExt::oneshot` without binding TCP ports; use `tempfile::TempDir` for filesystem tests, `tokio::time::pause()` + `advance()` or channels instead of `tokio::time::sleep` in tests, and zero live external network calls.
-- **Docker & CI hygiene**: Commit `Cargo.lock`; build images with multi-stage `cargo-chef` + BuildKit cache mounts (`--mount=type=cache`) and copy the release binary into a non-root runtime image (`debian:bookworm-slim`, distroless, or CUDA runtime as needed).
+- **Stack & TLS**: `tokio` + `axum` + `reqwest` (`default-features = false`, `"rustls"` on `0.13+` / `"rustls-tls"` on `0.12`, plus `"json"` if needed — zero `native-tls`/`openssl-sys`; `FFI_ALLOW_OPENSSL=1` only for C FFI) + `sqlx` (`postgres`, `runtime-tokio`, `tls-rustls`) + `tracing` / `tracing-subscriber`.
+- **Errors, Secrets & Observability**: Lib modules return `thiserror::Error` enums (propagate fallible builders like `reqwest::Client::builder()...build()?` with `?`); reserve `anyhow::Result` for `src/main.rs`/CLIs. Wrap secrets in `zeroize::Zeroizing`; check HMAC/webhooks with `subtle::ConstantTimeEq`. Init `tracing_subscriber` once with `EnvFilter` + structured fields; `#[tracing::instrument(skip(state, secret))]`, redacting secrets/URLs from logs and `Debug`.
+- **Layout & Shutdown**: Keep `src/main.rs` ultra-thin (`<= 40` target, `80` max; no tests: tracing init, config load, bind, delegate to `lib::run`/`serve`). `src/lib.rs` exposes `router()`, `serve(listener, state, shutdown)` (`axum::serve(...).with_graceful_shutdown(shutdown)` with bounded drain), `shutdown_signal()` (`SIGINT` `ctrl_c` + `SIGTERM` `SignalKind::terminate()`), and downward modules (`model`/`config` -> `clients`/`store` -> `service` -> `routes`/`mcp`/`webhook`). Keep unit tests inline in `#[cfg(test)] mod tests`, integration tests in `tests/*.rs` (no separate test-only `.rs` under `src/`). Multi-binary: Cargo workspace (`crates/*`, `[workspace.dependencies]`).
+- **Zero Production Panics**: Zero `.unwrap()`/`.expect()` outside tests; add `#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]` to `src/lib.rs` and `src/main.rs`. Recover `std::sync` locks via `.unwrap_or_else(std::sync::PoisonError::into_inner)` (or `parking_lot`/`tokio::sync`); build listen addrs via `SocketAddr::from(([0, 0, 0, 0], port))`, never `.parse().unwrap()`.
+- **Declarative Schema Only**: Zero `CREATE`/`ALTER`/`DROP TABLE|INDEX` DDL in any `.rs` file (including `tests/`); schema lives in `schema.sql` / Atlas migrations. Apply `include_str!("../schema.sql")` and isolate DB tests via per-test schemas (`CREATE`/`DROP SCHEMA`) or `TRUNCATE`.
+- **Hermetic Testing (`>= 95%` Lines)**: Tests ship with every change; build/test bottom-up (`model`/`config` -> `store`/`clients` -> `service` -> `routes`/`lib`). Test Axum routes via `tower::ServiceExt::oneshot` without binding ports; bind `127.0.0.1:0` only for outbound HTTP client tests (timeout/transport/non-2xx) or `serve(listener, state, shutdown_rx)` via `tokio::sync::oneshot` (no `libc`/signal crates). Inject env lookup (`Config::from_env_with(|k| std::env::var(k))`) for parallel, `unsafe`-free config tests; use `tempfile::TempDir`, `tokio::time::pause()` + `advance()` or channels/`Notify` (never `tokio::time::sleep` / `std::thread::sleep`), and zero live network calls. Avoid untestable dead branches (`LockPoisoned` variants, redundant checks); cover validation, status mappings, client errors, and store conflict/not-found/concurrency paths.
+- **Docker & CI**: Commit `Cargo.lock`; build with multi-stage `cargo-chef` + `--mount=type=cache` and copy the release binary into a non-root image (`debian:bookworm-slim`, distroless, or CUDA).
 
-## Completion Gate (Run Before Reporting Any Rust Work Done)
+## Completion Gate
 
-Applies to every new or changed Rust service or crate. Tests are part of the deliverable even when the request only describes runtime behavior. Run this gate from the crate/workspace root after your last edit; fix every `GATE FAIL` and rerun until it prints `GATE PASS`:
+Run from the crate/workspace root after your final edit; fix every `GATE FAIL` and rerun until `GATE PASS`:
 
 ```bash
 bash <<'EOF'
 set -u
 fail=0
 bad() { echo "GATE FAIL: $1"; fail=1; }
-none() { m=$1; shift; out=$("$@" 2>/dev/null || true); [ -z "$out" ] || { echo "$out"; bad "$m"; }; }
 
 cargo fmt --check || bad "cargo fmt --check failed"
 cargo clippy --all-targets -- -D warnings || bad "cargo clippy failed"
 if ! cargo llvm-cov --version >/dev/null 2>&1; then
-  bad "cargo-llvm-cov missing from toolchain"
+  bad "cargo-llvm-cov missing"
 else
-  cargo llvm-cov --all-targets --fail-under-lines 95 || bad "coverage below 95% or tests failed"
+  cargo llvm-cov --all-targets --show-missing-lines --fail-under-lines 95 || bad "coverage < 95% or tests failed"
 fi
 
-for crate in native-tls openssl-sys; do
-  [ "$crate" = "openssl-sys" ] && [ "${FFI_ALLOW_OPENSSL:-0}" = "1" ] && continue
-  tree_out=$(cargo tree --workspace -e normal,build,dev -i "$crate" 2>/dev/null || true)
-  [ -z "$tree_out" ] || { echo "$tree_out"; bad "$crate in dependency graph (use reqwest rustls)"; }
+for m in src/main.rs crates/*/src/main.rs; do
+  [ -f "$m" ] || continue
+  [ -f "${m%main.rs}lib.rs" ] || bad "$m missing sibling lib.rs"
+  n=$(wc -l < "$m")
+  [ "$n" -le 80 ] || bad "$m has $n lines (max 80)"
 done
 
-sleep_hits=$(find . -maxdepth 6 -path './target' -prune -o -type f -name '*.rs' -print | awk '
-  {
-    is_integ = ($0 ~ /(^|\/)tests\//)
-    in_cfg_test = 0; brace = 0; has_import = 0; pending_cfg = 0; n = 0
-    while ((getline line < $0) > 0) {
-      n++
-      if (line ~ /use[[:space:]]+tokio::time::(\{[^}]*sleep|sleep)/) has_import = 1
-      if (!is_integ) {
-        if (line ~ /#\[cfg\(test\)\]/) pending_cfg = 1
-        if (pending_cfg && line ~ /\{/) { in_cfg_test = 1; pending_cfg = 0; brace = 0 }
-      }
-      if (in_cfg_test) {
-        t = line; brace += gsub(/\{/, "{", t) - gsub(/\}/, "}", t)
-        if (brace <= 0) in_cfg_test = 0
-      }
-      if (is_integ || in_cfg_test) {
-        if (line ~ /tokio::time::sleep/ || (has_import && line ~ /(^|[^[:alnum:]_])sleep[[:space:]]*\(/)) {
-          print $0 ":" n ":" line
-        }
-      }
-    }
-    close($0)
-  }
-')
-[ -z "$sleep_hits" ] || { echo "$sleep_hits"; bad "tokio::time::sleep in tests"; }
+for r in src/lib.rs src/main.rs crates/*/src/lib.rs crates/*/src/main.rs; do
+  [ -f "$r" ] || continue
+  grep -q 'clippy::unwrap_used' "$r" && grep -q 'clippy::expect_used' "$r" \
+    || bad "$r missing #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]"
+done
 
-none "DDL in Rust source" grep -rniE '(create|alter|drop) +(unique +)?(table|index)' --include='*.rs' --exclude-dir=target src/ crates/*/src/
+for c in native-tls openssl-sys; do
+  [ "$c" = openssl-sys ] && [ "${FFI_ALLOW_OPENSSL:-0}" = 1 ] && continue
+  out=$(cargo tree --workspace -e normal,build,dev -i "$c" 2>/dev/null || true)
+  [ -z "$out" ] || { echo "$out"; bad "$c in dep graph (use reqwest rustls)"; }
+done
+
+sleep_hits=$(find . -maxdepth 5 -path ./target -prune -o -type f -name '*.rs' -print | awk '{
+  i=($0~/(^|\/)tests\//); t=b=imp=p=n=0
+  while((getline l<$0)>0){
+    n++; if(l~/^[ \t]*\/\//) continue
+    if(l~/use[ \t]+(tokio::time|std::thread)::(\{[^}]*sleep|sleep)/) imp=1
+    if(!i && !t){ if(l~/#\[(cfg\(test\)|test|tokio::test)/) p=1; if(p&&l~/\{/){t=1;p=b=0} else if(p&&l~/;/) p=0 }
+    if((i||t)&&(l~/(time|thread)::sleep/||(imp&&l~/(^|[^[:alnum:]_])sleep[ \t]*\(/))) print $0":"n":"l
+    if(t){ s=l; b+=gsub(/\{/,"{",s)-gsub(/\}/,"}",s); if(b<=0) t=0 }
+  }
+  close($0)
+}')
+[ -z "$sleep_hits" ] || { echo "$sleep_hits"; bad "sleep in tests (use tokio::time::pause/advance or channels)"; }
+
+ddl=$(grep -rniE '(create|alter|drop) +(unique +|temp(orary)? +)?(table|index)' --include='*.rs' --exclude-dir=target . 2>/dev/null || true)
+[ -z "$ddl" ] || { echo "$ddl"; bad "inline DDL in .rs (use schema.sql)"; }
 
 [ "$fail" = 0 ] && echo "GATE PASS"
 exit "$fail"
 EOF
 ```
-
-- **Pass bar**: `GATE PASS` with `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo llvm-cov --all-targets --fail-under-lines 95`, and all static checks green.
-- **Where missing coverage usually is**: `config`/`model` validation branches, `routes` error responses and status codes, `clients` HTTP/decode failure paths, `store` error handling, and `lib`/`main` bootstrap wiring.
-- **Hermetic Axum route test pattern (`tower::ServiceExt::oneshot`)**:
-
-```rust
-use axum::{body::Body, http::{Request, StatusCode}};
-use tower::ServiceExt;
-
-#[tokio::test]
-async fn healthz_returns_ok() {
-    let app = my_svc::router(my_svc::test_state());
-    let res = app
-        .oneshot(Request::builder().uri("/healthz").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-}
-```
-
-## Invariants
-
-- **Error Boundaries (`thiserror` + `anyhow`)**: Library/domain modules return typed enums via `thiserror::Error` with explicit `#[from]` or context variants; only `src/main.rs` (and CLI entrypoints) uses `anyhow::Result` to format top-level startup failures.
-- **TLS & Cryptography**: Configure `reqwest` (`0.13+`) with `default-features = false` and `features = ["rustls", "json"]` (never `native-tls` or `openssl-sys` unless a C FFI dependency strictly requires it, in which case set `FFI_ALLOW_OPENSSL=1` when running the gate). Wrap secrets in `zeroize::Zeroizing` and compare webhook/HMAC signatures with `subtle::ConstantTimeEq`.
-- **Observability**: Initialize `tracing_subscriber` once in `src/main.rs` with `EnvFilter` and structured fields; instrument async spans with `#[tracing::instrument(skip(state, secret))]` so secrets never reach logs.
-- **Graceful Shutdown**: Bind `tokio::net::TcpListener`, pass `axum::serve(listener, app).with_graceful_shutdown(shutdown_signal())`, and listen for both `Ctrl+C` (`SIGINT`) and `SIGTERM` via `tokio::signal::unix`.
