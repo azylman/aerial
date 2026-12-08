@@ -9,3 +9,4 @@ buildifier = "10.2.0"
 "github:bazel-contrib/target-determinator" = { version = "0.34.1", asset_pattern = "target-determinator.linux.amd64", rename_exe = "target-determinator" }
 "github:vega/vl-convert" = { version = "1.9.0", asset_pattern = "vl-convert_linux-64.zip", bin = "vl-convert" }
 "github:d2lang/d2" = { version = "0.10.1", asset_pattern = "d2-v*-linux-amd64.tar.gz", bin = "d2" }
+"github:taiki-e/cargo-llvm-cov" = { version = "0.9.4", asset_pattern = "cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz", bin = "cargo-llvm-cov" }
