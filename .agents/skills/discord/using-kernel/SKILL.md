@@ -80,5 +80,6 @@ Guidelines and procedures for driving headless or containerized Chromium session
 - **Never guess or construct Amazon product, search, or cart deep-links from scratch**, because fabricated or cold-session search/cart URLs are more likely to trigger bot challenges and missing session state; use URLs explicitly provided by the user or discovered via `search_web` (falling back to `https://www.amazon.com` if a cold session is challenged).
 - **Never navigate to legacy or undocumented integration endpoints (e.g., `/gp/aws/cart/add.html`)**, because bot-detection heuristics flag legacy endpoints as crawler honeypots.
 - **Never use `curl`, `wget`, or HTTP client scripts against `reddit.com` or `redd.it`**.
+- **Never rewrite Reddit URLs to `old.reddit.com`**—always use regular `www.reddit.com` (legacy `old.reddit.com` triggers Reddit's network security anti-bot block even when `www.reddit.com` loads normally).
 - **Never guess or fabricate thread contents from `search_web` when a fetch fails**—report that the link could not be opened instead of speculating.
 - **Never attempt programmatic CAPTCHA solving**, because automated challenge solving violates access control guardrails and triggers account security flags.
