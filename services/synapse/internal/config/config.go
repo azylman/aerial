@@ -40,6 +40,7 @@ type Config struct {
 	GitHubWebhookSecret string
 	XWebhookSecret      string
 	XAccounts           map[string]string
+	XChatDecryptURL     string
 	// GitHubOwner qualifies bare repo names ("aerial" -> "<owner>/aerial")
 	// before they address a Restate PRObject/RepoObject. Bound at startup.
 	GitHubOwner string
@@ -106,6 +107,7 @@ type RouterYAMLConfig struct {
 	GitHubAppID             string            `yaml:"github_app_id"`
 	GitHubAppInstallationID string            `yaml:"github_app_installation_id"`
 	XAccounts               map[string]string `yaml:"x_accounts"`
+	XChatDecryptURL         string            `yaml:"x_chat_decrypt_url"`
 }
 
 // GitHub credential choices for github_credential.
@@ -485,6 +487,7 @@ func buildConfig(fileCfg RouterYAMLConfig) Config {
 		GitHubWebhookSecret:     strings.TrimSpace(os.Getenv("GITHUB_WEBHOOK_SECRET")),
 		XWebhookSecret:          strutil.FirstNonEmpty(strings.TrimSpace(os.Getenv("X_WEBHOOK_SECRET")), strings.TrimSpace(os.Getenv("X_CLIENT_SECRET"))),
 		XAccounts:               normalizeXAccounts(fileCfg.XAccounts),
+		XChatDecryptURL:         strings.TrimSpace(fileCfg.XChatDecryptURL),
 		GitHubOwner:             owner,
 		GitHubAppID:             strings.TrimSpace(fileCfg.GitHubAppID),
 		GitHubAppInstallationID: strings.TrimSpace(fileCfg.GitHubAppInstallationID),

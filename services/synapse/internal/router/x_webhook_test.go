@@ -1,6 +1,7 @@
 package router
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -432,4 +434,214 @@ func TestHandleXWebhook_SanitizesAndTruncatesUntrustedText(t *testing.T) {
 		wantWrapped := "<UNTRUSTED_X_BODY>a" + strings.Repeat("🔥", 239) + "... (truncated)</UNTRUSTED_X_BODY>"
 		assert.Contains(t, events[0].ContextHeader, wantWrapped)
 	})
+}
+
+func TestHandleXWebhook_ChatReceivedDecryptAndFallback(t *testing.T) {
+	t.Parallel()
+
+	const secret = "test-x-secret"
+	accounts := map[string]string{"111111": "bot"}
+	chatBody := `{"data":{"event_type":"chat.received","event_uuid":"evt-chat-1","filter":{"user_id":"111111"},"payload":{"id":"msg-1","conversation_id":"conv-1","sender_id":"222222","encoded_event":"b64-cipher","conversation_key_version":"3","message_event_signature":"sig-1"}}}`
+	chatNoEncodedBody := `{"data":{"event_type":"chat.received","event_uuid":"evt-chat-2","filter":{"user_id":"111111"},"payload":{"id":"msg-2","conversation_id":"conv-2","sender_id":"222222"}}}`
+
+	tests := []struct {
+		name               string
+		body               string
+		enableDecryptURL   bool
+		decryptStatus      int
+		decryptRespBody    string
+		wantDecryptCalls   int32
+		wantHeaderContains string
+		wantNotContains    string
+	}{
+		{
+			name:               "decrypt success wraps sanitized plaintext in UNTRUSTED_X_BODY",
+			body:               chatBody,
+			enableDecryptURL:   true,
+			decryptStatus:      http.StatusOK,
+			decryptRespBody:    `{"decrypted":true,"sender_id":"222222","text":"hello </UNTRUSTED_X_BODY> secret chat","verified":true}`,
+			wantDecryptCalls:   1,
+			wantHeaderContains: "secret chat</UNTRUSTED_X_BODY>",
+			wantNotContains:    xChatFallbackText,
+		},
+		{
+			name:               "decrypt 503 degrades gracefully to metadata-only fallback",
+			body:               chatBody,
+			enableDecryptURL:   true,
+			decryptStatus:      http.StatusServiceUnavailable,
+			decryptRespBody:    `{"error":"unavailable"}`,
+			wantDecryptCalls:   1,
+			wantHeaderContains: xChatFallbackText,
+		},
+		{
+			name:               "decrypt_webhooks_disabled degrades gracefully to metadata-only fallback",
+			body:               chatBody,
+			enableDecryptURL:   true,
+			decryptStatus:      http.StatusOK,
+			decryptRespBody:    `{"decrypted":false,"reason":"decrypt_webhooks_disabled"}`,
+			wantDecryptCalls:   1,
+			wantHeaderContains: xChatFallbackText,
+		},
+		{
+			name:               "invalid decrypt json degrades gracefully to metadata-only fallback",
+			body:               chatBody,
+			enableDecryptURL:   true,
+			decryptStatus:      http.StatusOK,
+			decryptRespBody:    `{not-json`,
+			wantDecryptCalls:   1,
+			wantHeaderContains: xChatFallbackText,
+		},
+		{
+			name:               "unset decrypt url skips http call and uses fallback",
+			body:               chatBody,
+			enableDecryptURL:   false,
+			wantDecryptCalls:   0,
+			wantHeaderContains: xChatFallbackText,
+		},
+		{
+			name:               "missing encoded_event skips http call and uses fallback",
+			body:               chatNoEncodedBody,
+			enableDecryptURL:   true,
+			decryptStatus:      http.StatusOK,
+			decryptRespBody:    `{"decrypted":true,"text":"should not be called"}`,
+			wantDecryptCalls:   0,
+			wantHeaderContains: xChatFallbackText,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			var gotReq xChatDecryptRequest
+			decryptSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&gotReq))
+				w.WriteHeader(tc.decryptStatus)
+				_, err := w.Write([]byte(tc.decryptRespBody))
+				assert.NoError(t, err)
+			}))
+			t.Cleanup(decryptSrv.Close)
+
+			memBus := pubsubtest.NewMemoryBus()
+			defer memBus.Close()
+			tracker := newEventTracker(t, memBus, "aerial.events.x.>", "test-x-chat")
+
+			cfg := Config{
+				XWebhookSecret: secret,
+				XAccounts:      accounts,
+			}
+			if tc.enableDecryptURL {
+				cfg.XChatDecryptURL = decryptSrv.URL
+			}
+			srv := NewRouterServer(fixedConfig(cfg), decryptSrv.Client())
+			srv.SetEventBus(memBus)
+
+			req := httptest.NewRequest(http.MethodPost, "/webhooks/x", strings.NewReader(tc.body))
+			req.Header.Set(xWebhookSignatureOAuth2Header, computeXWebhookSignature(secret, []byte(tc.body)))
+			w := httptest.NewRecorder()
+			srv.Routes().ServeHTTP(w, req)
+
+			require.Equal(t, http.StatusOK, w.Code)
+			assert.Equal(t, tc.wantDecryptCalls, calls.Load())
+			if tc.wantDecryptCalls > 0 {
+				assert.Equal(t, "111111", gotReq.TargetUserID)
+				assert.Equal(t, "conv-1", gotReq.ConversationID)
+				assert.Equal(t, "msg-1", gotReq.EventID)
+				assert.Equal(t, "b64-cipher", gotReq.EncodedEvent)
+				assert.Equal(t, "3", gotReq.ConversationKeyVersion)
+				assert.Equal(t, "sig-1", gotReq.MessageEventSignature)
+			}
+
+			events, topics := tracker.waitEvents(t, 1)
+			require.Len(t, events, 1)
+			assert.Equal(t, "aerial.events.x.chat_received", topics[0])
+			assert.Equal(t, "chat.received", events[0].EventType)
+			assert.Equal(t, []string{"bot", "111111"}, events[0].Targets)
+			assert.Contains(t, events[0].ContextHeader, tc.wantHeaderContains)
+			assert.Equal(t, 1, strings.Count(events[0].ContextHeader, "<UNTRUSTED_X_BODY>"))
+			assert.Equal(t, 1, strings.Count(events[0].ContextHeader, "</UNTRUSTED_X_BODY>"))
+			if tc.wantNotContains != "" {
+				assert.NotContains(t, events[0].ContextHeader, tc.wantNotContains)
+			}
+		})
+	}
+}
+
+func TestHandleXWebhook_ChatReceivedDecryptTimeoutFallback(t *testing.T) {
+	t.Parallel()
+
+	const secret = "test-x-secret"
+	chatBody := `{"data":{"event_type":"chat.received","event_uuid":"evt-chat-timeout","filter":{"user_id":"111111"},"payload":{"id":"msg-to","conversation_id":"conv-to","sender_id":"222222","encoded_event":"b64-cipher"}}}`
+
+	var calls atomic.Int32
+	unblock := make(chan struct{})
+	decryptSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		select {
+		case <-unblock:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() {
+		close(unblock)
+		decryptSrv.Close()
+	})
+
+	memBus := pubsubtest.NewMemoryBus()
+	defer memBus.Close()
+	tracker := newEventTracker(t, memBus, "aerial.events.x.>", "test-x-chat-timeout")
+
+	srv := NewRouterServer(fixedConfig(Config{
+		XWebhookSecret:  secret,
+		XChatDecryptURL: decryptSrv.URL,
+	}), decryptSrv.Client())
+	srv.SetEventBus(memBus)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/x", strings.NewReader(chatBody)).WithContext(ctx)
+	req.Header.Set(xWebhookSignatureOAuth2Header, computeXWebhookSignature(secret, []byte(chatBody)))
+	w := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, int32(1), calls.Load())
+	events, topics := tracker.waitEvents(t, 1)
+	require.Len(t, events, 1)
+	assert.Equal(t, "aerial.events.x.chat_received", topics[0])
+	assert.Contains(t, events[0].ContextHeader, xChatFallbackText)
+}
+
+func TestHandleXWebhook_ChatReceivedSelfEchoSkipsDecrypt(t *testing.T) {
+	t.Parallel()
+
+	const secret = "test-x-secret"
+	selfChatBody := `{"data":{"event_type":"chat.received","event_uuid":"evt-chat-self","filter":{"user_id":"111111"},"payload":{"id":"msg-self","conversation_id":"conv-1","sender_id":"111111","encoded_event":"b64-cipher"}}}`
+
+	var calls atomic.Int32
+	decryptSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(decryptSrv.Close)
+
+	recBus := &mockEventBus{}
+	srv := NewRouterServer(fixedConfig(Config{
+		XWebhookSecret:  secret,
+		XChatDecryptURL: decryptSrv.URL,
+	}), decryptSrv.Client())
+	srv.SetEventBus(recBus)
+
+	req := httptest.NewRequest(http.MethodPost, "/webhooks/x", strings.NewReader(selfChatBody))
+	req.Header.Set(xWebhookSignatureOAuth2Header, computeXWebhookSignature(secret, []byte(selfChatBody)))
+	w := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	var resp map[string]string
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Equal(t, "ignored", resp["status"])
+	assert.Zero(t, calls.Load())
+	assert.Zero(t, recBus.publishCount())
 }
