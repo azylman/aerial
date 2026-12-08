@@ -47,6 +47,7 @@ type ProviderConfig struct {
 	StaticTokenEnv  string        `yaml:"static_token_env"  json:"static_token_env"`
 	AuthURL         string        `yaml:"auth_url"          json:"auth_url"`
 	TokenURL        string        `yaml:"token_url"         json:"token_url"`
+	ClientID        string        `yaml:"client_id"         json:"client_id"`
 	ClientIDEnv     string        `yaml:"client_id_env"     json:"client_id_env"`
 	ClientSecretEnv string        `yaml:"client_secret_env" json:"client_secret_env"`
 	Scopes          []string      `yaml:"scopes"            json:"scopes"`
@@ -78,6 +79,17 @@ func (p ProviderConfig) ShouldScanEgress() bool {
 		return true
 	}
 	return *p.ScanEgress
+}
+
+// ResolveClientID returns the inline ClientID if non-empty, otherwise resolves ClientIDEnv via getenv.
+func (p ProviderConfig) ResolveClientID(getenv func(string) string) string {
+	if id := strings.TrimSpace(p.ClientID); id != "" {
+		return id
+	}
+	if getenv == nil || strings.TrimSpace(p.ClientIDEnv) == "" {
+		return ""
+	}
+	return strings.TrimSpace(getenv(p.ClientIDEnv))
 }
 
 // HasOAuth2Providers reports whether any configured provider uses OAuth2.
@@ -146,8 +158,13 @@ func (p ProviderConfig) validate(name string) error {
 		if err := validateHTTPSURL("token_url", p.TokenURL); err != nil {
 			return oops.In(errDomain).With("provider", name).Wrapf(err, "provider %q", name)
 		}
-		if strings.TrimSpace(p.ClientIDEnv) == "" {
-			return oops.In(errDomain).With("provider", name).Errorf("provider %q: client_id_env is required for oauth2 auth_type", name)
+		hasClientID := strings.TrimSpace(p.ClientID) != ""
+		hasClientIDEnv := strings.TrimSpace(p.ClientIDEnv) != ""
+		if !hasClientID && !hasClientIDEnv {
+			return oops.In(errDomain).With("provider", name).Errorf("provider %q: either client_id or client_id_env is required for oauth2 auth_type", name)
+		}
+		if hasClientID && hasClientIDEnv {
+			return oops.In(errDomain).With("provider", name).Errorf("provider %q: client_id and client_id_env are mutually exclusive", name)
 		}
 		switch p.EffectiveAuthStyle() {
 		case AuthStyleBasic, AuthStyleParams:

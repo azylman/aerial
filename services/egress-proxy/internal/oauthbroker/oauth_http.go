@@ -140,7 +140,7 @@ func handleOAuthStartPost(w http.ResponseWriter, r *http.Request, broker *Broker
 		return
 	}
 
-	clientID := strings.TrimSpace(broker.getenv(pc.ClientIDEnv))
+	clientID := pc.ResolveClientID(broker.getenv)
 	if clientID == "" {
 		writeJSONError(w, http.StatusServiceUnavailable, "provider client_id not configured")
 		return
