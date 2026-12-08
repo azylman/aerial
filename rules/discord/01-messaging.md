@@ -18,8 +18,10 @@
 5. **Subagent Offloading Threshold & Tool Budget Ceiling**:
    - When a task involves deep exploration (>10 files viewed), repetitive test/coverage cycles, or approaches 30 internal tool steps without completing, stop and delegate the work to an isolated subagent (`invoke_subagent`). Subagents execute in fresh, minimal context windows and return only their final findings.
 
-6. **GitHub Web Links Only (No `file:///` Links)**:
-   - Link files exclusively via public GitHub URLs (e.g. `https://github.com/azylman/aerial/blob/main/...`) or clean inline backticks (e.g. `GEMINI.md`). NEVER emit `file://` or `file:///` URIs or masked local file links, as local paths are inaccessible in Discord. Masked links (`[label](url)`) are strictly restricted to valid `http://` or `https://` URLs.
+6. **Clickable Web Links Only (No Backticked URLs or `file:///` Links)**:
+   - **Always Render Clickable Links**: Whenever asking a user to open, click, sign in, or approve a URL (such as OAuth, settings, or dashboards), or when referencing PRs, issues, docs, repositories, or external web resources, always render a clickable Markdown link (e.g., [repository docs](https://github.com/example/repo/blob/main/README.md)) or a bare https:// URL. NEVER wrap URLs in inline backticks, as that breaks clickability in Discord.
+   - **No Local File URIs**: NEVER emit `file://` or `file:///` URIs or masked local file links, as local paths are inaccessible in Discord. Masked links are strictly restricted to valid http:// or https:// URLs.
+   - **Unlinked File Paths**: Inline backticks for file paths (e.g., `GEMINI.md`) are strictly for local or unlinked code paths when not linking to GitHub—never use backticked paths or backticked URLs as a substitute for clickable web links.
 
 7. **Action-Output Synchronicity Invariant (No False Starts / Future-Tense Promises)**:
    - NEVER end a turn stating in prose that you are "starting", "running", or "kicking off" a task right now (e.g. *"Kicking off Task 1 right now!"*). In a turn-based system, final text is delivered to Discord only after your execution process has completely stopped.
