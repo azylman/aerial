@@ -505,7 +505,7 @@
         '<div class="grid-2">' +
         '<div class="field"><label>Alias</label><input type="text" data-bsky-field="alias" data-idx="' + idx + '" value="' + escapeAttr(acct.alias) + '" placeholder="main" /></div>' +
         '<div class="field"><label>Handle</label><input type="text" data-bsky-field="handle" data-idx="' + idx + '" value="' + escapeAttr(acct.handle) + '" placeholder="user.bsky.social" /></div>' +
-        '<div class="field"><label>App Password (write-only)</label><input type="password" autocomplete="off" data-bsky-field="appPassword" data-idx="' + idx + '" placeholder="xxxx-xxxx-xxxx-xxxx" /></div>' +
+        '<div class="field"><label>App Password (write-only)</label><input type="password" autocomplete="off" data-bsky-field="appPassword" data-idx="' + idx + '" value="' + escapeAttr(acct.appPassword) + '" placeholder="xxxx-xxxx-xxxx-xxxx" /></div>' +
         '<div class="field"><label>Discord Alert Channel ID</label><input type="text" data-bsky-field="channelId" data-idx="' + idx + '" value="' + escapeAttr(acct.channelId) + '" placeholder="123456789012345678" /></div>' +
         '</div>' +
         '<label class="checkbox-row"><input type="checkbox" data-bsky-check="requireApproval" data-idx="' + idx + '"' + (acct.requireApproval ? ' checked' : '') + ' /><span>Require approval on writes</span></label>' +

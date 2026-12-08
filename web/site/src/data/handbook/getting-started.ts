@@ -115,7 +115,7 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
           title: 'Quickstart Environment Variables',
           lead: 'Configure `./scripts/quickstart.sh` with environment variables or enter required tokens at the interactive prompt.',
           paragraphs: [
-            'The quickstart script reads `GITHUB_PAT` and `DISCORD_BOT_TOKEN` from your environment. If either variable is unset on an interactive terminal, the script prompts for the hidden value.',
+            'By default (when `GITHUB_PAT` is unset), the quickstart script deploys the web-first Setup Wizard. Export `GITHUB_PAT` to run headless CLI bootstrap (if `DISCORD_BOT_TOKEN` is unset on an interactive terminal, the script prompts for the hidden value).',
             'Optional variables override the GitHub owner, private configuration repository name, starter template, kubeconfig path, and pod readiness timeout.',
           ],
           tables: [
@@ -123,8 +123,8 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
               caption: 'Environment variables accepted by scripts/quickstart.sh',
               headers: ['Variable', 'Required', 'Default', 'Purpose'],
               rows: [
-                ['`GITHUB_PAT`', 'Yes', 'Prompted if unset', 'GitHub token for repository creation and Flux bootstrap'],
-                ['`DISCORD_BOT_TOKEN`', 'Yes', 'Prompted if unset', 'Discord bot token seeded into the cluster bootstrap secret'],
+                ['`GITHUB_PAT`', 'Headless only', 'Web wizard if unset', 'GitHub token for headless repository creation and Flux bootstrap'],
+                ['`DISCORD_BOT_TOKEN`', 'Headless only', 'Prompted if unset', 'Discord bot token seeded into the cluster bootstrap secret'],
                 ['`GITHUB_OWNER`', 'No', 'Resolved from GitHub API', 'GitHub user or organization that owns the private config repo'],
                 ['`AERIAL_CONFIG_REPO`', 'No', '`aerial-config`', 'Name of the private configuration repository to create or reuse'],
                 ['`AERIAL_TEMPLATE_REPO`', 'No', '`azylman/aerial-config-example`', 'Starter template repository cloned when creating the config repo'],

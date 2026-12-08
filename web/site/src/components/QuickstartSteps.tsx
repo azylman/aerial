@@ -105,7 +105,7 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
     title: 'Run the Quickstart Bootstrap Script',
     badge: 'Automated Bootstrap',
     summary:
-      'Run the single bootstrap command on a fresh Linux host. The script prompts securely for your GitHub PAT and Discord Bot Token if they are not already exported in your shell.',
+      'Run the single bootstrap command on a fresh Linux host. By default (when GITHUB_PAT is unset), it deploys the web Setup Wizard; export GITHUB_PAT to run headless CLI bootstrap.',
     command: QUICKSTART_COMMAND,
     notes: [
       <>

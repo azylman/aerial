@@ -3683,6 +3683,26 @@ subjects:
     name: setup-wizard
     namespace: default
 ---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  labels:
+    app.kubernetes.io/name: setup-wizard
+  name: setup-wizard-github-app
+  namespace: default
+spec:
+  dataFrom:
+    - find:
+        name:
+          regexp: '^(GITHUB_APP_ID|GITHUB_APP_INSTALLATION_ID|GITHUB_APP_PRIVATE_KEY)$'
+  refreshInterval: 1m
+  secretStoreRef:
+    kind: SecretStore
+    name: infisical
+  target:
+    creationPolicy: Owner
+    name: setup-wizard-github-app
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -3716,6 +3736,8 @@ spec:
               value: "8090"
             - name: STATIC_DIR
               value: /app/web
+            - name: INFISICAL_ENV
+              value: default
             - name: INFISICAL_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -3725,19 +3747,19 @@ spec:
             - name: GITHUB_APP_ID
               valueFrom:
                 secretKeyRef:
-                  name: aerial-bootstrap-secrets
+                  name: setup-wizard-github-app
                   key: GITHUB_APP_ID
                   optional: true
             - name: GITHUB_APP_INSTALLATION_ID
               valueFrom:
                 secretKeyRef:
-                  name: aerial-bootstrap-secrets
+                  name: setup-wizard-github-app
                   key: GITHUB_APP_INSTALLATION_ID
                   optional: true
             - name: GITHUB_APP_PRIVATE_KEY
               valueFrom:
                 secretKeyRef:
-                  name: aerial-bootstrap-secrets
+                  name: setup-wizard-github-app
                   key: GITHUB_APP_PRIVATE_KEY
                   optional: true
           ports:

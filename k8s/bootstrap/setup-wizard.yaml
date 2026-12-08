@@ -151,6 +151,8 @@ spec:
               value: "8090"
             - name: STATIC_DIR
               value: /app/web
+            - name: INFISICAL_ENV
+              value: default
             - name: INFISICAL_TOKEN
               valueFrom:
                 secretKeyRef:

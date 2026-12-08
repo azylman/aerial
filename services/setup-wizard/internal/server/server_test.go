@@ -69,11 +69,15 @@ type fakeK8s struct {
 	secrets    map[string][]byte
 	fluxRepo   string
 	err        error
+	detectErr  error
 	clusterErr error
 	fluxErr    error
 }
 
 func (f *fakeK8s) DetectMode(_ context.Context) (k8sboot.ModeInfo, error) {
+	if f.detectErr != nil {
+		return k8sboot.ModeInfo{}, f.detectErr
+	}
 	return f.modeInfo, f.err
 }
 
@@ -642,9 +646,12 @@ func TestServer_UpstreamFailuresAndStaticFiles(t *testing.T) {
 	noHaro := NewServer(Deps{K8s: &fakeK8s{}})
 	rec = httptest.NewRecorder()
 	noHaro.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
-		"discord_bot_token": "tok",
-		"config_repo_url":   "https://github.com/o/r",
-		"system_channel_id": "123",
+		"discord_bot_token":      "tok",
+		"config_repo_url":        "https://github.com/o/r",
+		"system_channel_id":      "123",
+		"github_app_id":          1,
+		"github_installation_id": 2,
+		"github_private_key_pem": "PEM",
 	}))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"cluster_heartbeat_status":"deferred"`)
@@ -747,9 +754,12 @@ func TestServer_PRFailuresAndOptOut(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	infErrSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
-		"discord_bot_token": "tok",
-		"config_repo_url":   "https://github.com/o/r",
-		"system_channel_id": "123",
+		"discord_bot_token":      "tok",
+		"config_repo_url":        "https://github.com/o/r",
+		"system_channel_id":      "123",
+		"github_app_id":          1,
+		"github_installation_id": 2,
+		"github_private_key_pem": "PEM",
 	}))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"cluster_heartbeat_status":"provisioned"`)
@@ -1061,8 +1071,11 @@ func TestServer_CallbackAndStorageEdgeGuards(t *testing.T) {
 
 	rec = httptest.NewRecorder()
 	k8sPartialErr.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
-		"discord_bot_token": "tok",
-		"config_repo_url":   "https://github.com/o/r",
+		"discord_bot_token":      "tok",
+		"config_repo_url":        "https://github.com/o/r",
+		"github_app_id":          1,
+		"github_installation_id": 2,
+		"github_private_key_pem": "PEM",
 	}))
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 
@@ -1077,8 +1090,9 @@ func TestServer_Day2Refusals(t *testing.T) {
 	k8s := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2}}
 	inf := &fakeInfisical{projectID: "proj-1"}
 	s := NewServer(Deps{
-		K8s:       k8s,
-		Infisical: inf,
+		K8s:                k8s,
+		Infisical:          inf,
+		InfisicalProjectID: "proj-1",
 		GitHubApp: &fakeGitHubApp{
 			creds: githubapp.AppCredentials{AppID: 99, PEM: "PEM"},
 		},
@@ -1116,11 +1130,12 @@ func TestServer_Day2Refusals(t *testing.T) {
 func TestServer_DetectModeErrorFailsClosed(t *testing.T) {
 	t.Parallel()
 
-	k8s := &fakeK8s{err: errors.New("apiserver unreachable")}
+	k8s := &fakeK8s{detectErr: errors.New("apiserver unreachable")}
 	inf := &fakeInfisical{projectID: "proj-1"}
 	s := NewServer(Deps{
-		K8s:       k8s,
-		Infisical: inf,
+		K8s:                k8s,
+		Infisical:          inf,
+		InfisicalProjectID: "proj-1",
 		GitHubApp: &fakeGitHubApp{
 			creds: githubapp.AppCredentials{AppID: 99, PEM: "PEM"},
 		},
@@ -1129,8 +1144,11 @@ func TestServer_DetectModeErrorFailsClosed(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
-		"discord_bot_token": "tok",
-		"config_repo_url":   "https://github.com/o/r",
+		"discord_bot_token":      "tok",
+		"config_repo_url":        "https://github.com/o/r",
+		"github_app_id":          1,
+		"github_installation_id": 2,
+		"github_private_key_pem": "PEM",
 	}))
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 	assert.Empty(t, k8s.secrets)
@@ -1229,4 +1247,55 @@ func TestServer_ClusterHeartbeatDay2(t *testing.T) {
 		"system_channel_id": "1234567890",
 	}))
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+}
+
+func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
+	t.Parallel()
+
+	k8s := &fakeK8s{}
+	gh := &fakeGitHubApp{
+		pr: githubapp.PRResult{Number: 55, HTMLURL: "https://github.com/o/r/pull/55"},
+		existingFiles: map[string]string{
+			clusterOverridesPath: "spec:\n  postBuild:\n    substitute:\n      AERIAL_CONFIG_REPO_URL: https://github.com/o/r.git\n",
+		},
+	}
+	s := NewServer(Deps{K8s: k8s, GitHubApp: gh})
+	h := s.Handler()
+
+	// Missing GitHub App credentials -> 400 with field names, no secret/Flux writes.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token": "tok",
+		"config_repo_url":   "https://github.com/o/r.git",
+	}))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "github_app_id")
+	assert.Contains(t, rec.Body.String(), "github_installation_id")
+	assert.Contains(t, rec.Body.String(), "github_private_key_pem")
+	assert.Empty(t, k8s.secrets)
+	assert.Empty(t, k8s.fluxRepo)
+
+	// Complete credentials -> patches k8s/cluster-overrides.yaml in PR.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token":      "tok",
+		"config_repo_url":        "https://github.com/o/r.git",
+		"github_app_id":          42,
+		"github_installation_id": 77,
+		"github_private_key_pem": "PEM",
+		"config_repo_owner":      "o",
+		"config_repo_name":       "r",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, gh.lastPROpts.Files[clusterOverridesPath], `GITHUB_APP_ID: "42"`)
+	assert.Contains(t, gh.lastPROpts.Files[clusterOverridesPath], `GITHUB_APP_INSTALLATION_ID: "77"`)
+
+	// Existing keys are updated in place.
+	updated, changed := patchClusterOverridesGitHubApp(
+		"    substitute:\n      GITHUB_APP_ID: \"1\"\n      GITHUB_APP_INSTALLATION_ID: \"2\"\n",
+		42, 77,
+	)
+	assert.True(t, changed)
+	assert.Contains(t, updated, `GITHUB_APP_ID: "42"`)
+	assert.Contains(t, updated, `GITHUB_APP_INSTALLATION_ID: "77"`)
 }
