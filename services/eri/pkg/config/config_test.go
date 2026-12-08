@@ -1193,3 +1193,20 @@ func TestEgressScanConfig_Blocks(t *testing.T) {
 		})
 	}
 }
+
+func TestGitHubAppConfigFields(t *testing.T) {
+	t.Parallel()
+	var cd ConfigData
+	rawYAML := "github_app_id: \" 12345 \"\ngithub_app_installation_id: \" 67890 \"\ngithub_credential: \" PAT \"\ngit_author_email: \" dev@example.com \"\n"
+	require.NoError(t, yaml.Unmarshal([]byte(rawYAML), &cd))
+	require.NoError(t, applyEnvironmentOverrides(&cd, mapLookup(map[string]string{
+		"GITHUB_APP_PRIVATE_KEY": "dummy-test-app-private-key-material",
+	})))
+	cloned := cloneConfigData(&cd)
+	assert.Equal(t, "12345", cloned.GitHubAppID)
+	assert.Equal(t, "67890", cloned.GitHubAppInstallationID)
+	assert.Equal(t, "pat", cloned.GitHubCredential)
+	assert.Equal(t, "dev@example.com", cloned.GitAuthorEmail)
+	assert.Equal(t, "dummy-test-app-private-key-material", cloned.GitHubAppPrivateKey)
+	assert.Contains(t, collectCoreTokens(cloned), "dummy-test-app-private-key-material")
+}

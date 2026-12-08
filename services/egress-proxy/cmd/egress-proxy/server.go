@@ -10,12 +10,15 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/samber/oops"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/azylman/aerial/pkg/githubauth"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/egress-proxy/internal/oauthbroker"
@@ -117,18 +120,152 @@ func RedactHandler() http.Handler {
 	})
 }
 
+var (
+	githubRequestsBySource = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "github_requests_by_source_total",
+		Help: "GitHub egress proxy requests sent, by credential source (app or pat).",
+	}, []string{"source"})
+	githubTokenMints = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "github_token_mint_total",
+		Help: "GitHub App installation token mints, by result.",
+	}, []string{"result"})
+	githubCredentialConfigured = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "github_credential_configured",
+		Help: "1 for the github_credential choice currently configured (app or pat), 0 otherwise.",
+	}, []string{"credential"})
+)
+
+func init() {
+	metrics.Registry.MustRegister(githubRequestsBySource, githubTokenMints, githubCredentialConfigured)
+}
+
+type promGitHubMetrics struct{}
+
+func (promGitHubMetrics) IncRequest(source string) {
+	githubRequestsBySource.WithLabelValues(source).Inc()
+}
+
+func (promGitHubMetrics) SetRateLimitRemaining(string, float64) {}
+
+func (promGitHubMetrics) IncTokenMint(result string) {
+	githubTokenMints.WithLabelValues(result).Inc()
+}
+
+func setGitHubCredentialConfigured(cred string) {
+	active := githubauth.SourceApp
+	if strings.EqualFold(strings.TrimSpace(cred), githubauth.SourcePAT) {
+		active = githubauth.SourcePAT
+	}
+	for _, c := range []string{githubauth.SourceApp, githubauth.SourcePAT} {
+		v := 0.0
+		if c == active {
+			v = 1
+		}
+		githubCredentialConfigured.WithLabelValues(c).Set(v)
+	}
+}
+
+// reloadableTokenSource wraps a githubauth.TokenSource and rebuilds it whenever
+// GitHub App IDs, PAT, or private key change on config reload.
+type reloadableTokenSource struct {
+	mu     sync.RWMutex
+	src    githubauth.TokenSource
+	appID  string
+	instID string
+	pat    string
+	keyPEM string
+	apiURL string
+	client *http.Client
+}
+
+func resolveAppPrivateKey(cur *config.ConfigData, getenv func(string) string) string {
+	if strings.TrimSpace(cur.GitHubAppPrivateKey) != "" {
+		return cur.GitHubAppPrivateKey
+	}
+	return getenv("GITHUB_APP_PRIVATE_KEY")
+}
+
+func buildSelectingTokenSource(appCfg *config.Config, appID, instID, keyPEM, pat, apiURL string, mintClient *http.Client) githubauth.TokenSource {
+	appSrc := githubauth.NewTokenSourceFromValues(appID, instID, keyPEM, pat, githubauth.FromValuesOptions{
+		APIURL:  apiURL,
+		Client:  mintClient,
+		Metrics: promGitHubMetrics{},
+	})
+	choose := func() string {
+		return appCfg.Current().GitHubCredential
+	}
+	return githubauth.NewSelectingTokenSource(appSrc, githubauth.NewStaticTokenSource(pat), choose)
+}
+
+func newReloadableTokenSource(appCfg *config.Config, getenv func(string) string, mintClient *http.Client) *reloadableTokenSource {
+	cur := appCfg.Current()
+	keyPEM := resolveAppPrivateKey(cur, getenv)
+	if strings.TrimSpace(keyPEM) != "" {
+		sanitizer.RegisterSensitiveTokens(keyPEM)
+	}
+	setGitHubCredentialConfigured(cur.GitHubCredential)
+	apiURL := strings.TrimSpace(getenv("GITHUB_API_URL"))
+	return &reloadableTokenSource{
+		src:    buildSelectingTokenSource(appCfg, cur.GitHubAppID, cur.GitHubAppInstallationID, keyPEM, cur.GitHubPAT, apiURL, mintClient),
+		appID:  cur.GitHubAppID,
+		instID: cur.GitHubAppInstallationID,
+		pat:    cur.GitHubPAT,
+		keyPEM: keyPEM,
+		apiURL: apiURL,
+		client: mintClient,
+	}
+}
+
+// Reload rebuilds the underlying TokenSource if App IDs, PAT, or private key changed.
+func (r *reloadableTokenSource) Reload(appCfg *config.Config, getenv func(string) string) {
+	cur := appCfg.Current()
+	setGitHubCredentialConfigured(cur.GitHubCredential)
+	keyPEM := resolveAppPrivateKey(cur, getenv)
+	if strings.TrimSpace(keyPEM) != "" {
+		sanitizer.RegisterSensitiveTokens(keyPEM)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if cur.GitHubAppID == r.appID && cur.GitHubAppInstallationID == r.instID && cur.GitHubPAT == r.pat && keyPEM == r.keyPEM {
+		return
+	}
+	r.src = buildSelectingTokenSource(appCfg, cur.GitHubAppID, cur.GitHubAppInstallationID, keyPEM, cur.GitHubPAT, r.apiURL, r.client)
+	r.appID = cur.GitHubAppID
+	r.instID = cur.GitHubAppInstallationID
+	r.pat = cur.GitHubPAT
+	r.keyPEM = keyPEM
+}
+
+func (r *reloadableTokenSource) Token(ctx context.Context) (string, string, error) {
+	r.mu.RLock()
+	src := r.src
+	r.mu.RUnlock()
+	tok, source, err := src.Token(ctx)
+	if err == nil && tok != "" {
+		promGitHubMetrics{}.IncRequest(source)
+	}
+	return tok, source, err
+}
+
+func (r *reloadableTokenSource) Invalidate(value string) {
+	r.mu.RLock()
+	src := r.src
+	r.mu.RUnlock()
+	src.Invalidate(value)
+}
+
 // NewProxyMux builds the HTTP mux for the secret-bearing egress proxy listener.
-func NewProxyMux(appCfg *config.Config, getenv func(string) string, broker *oauthbroker.Broker) *http.ServeMux {
+func NewProxyMux(appCfg *config.Config, getenv func(string) string, broker *oauthbroker.Broker, tokenSrc githubauth.TokenSource) *http.ServeMux {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
 	mux := http.NewServeMux()
-	mux.Handle(githubproxy.APIPrefix, githubproxy.APIHandler(appCfg))
-	mux.Handle(githubproxy.GitPrefix, githubproxy.GitHandler(appCfg))
+	mux.Handle(githubproxy.APIPrefix, githubproxy.APIHandlerWithTokenSource(appCfg, tokenSrc))
+	mux.Handle(githubproxy.GitPrefix, githubproxy.GitHandlerWithTokenSource(appCfg, tokenSrc))
 	mux.Handle(githubproxy.GHCRTokenPrefix, githubproxy.GHCRTokenHandler(appCfg))
 	mux.Handle(githubproxy.GHCRTokenPrefix+"/", githubproxy.GHCRTokenHandler(appCfg))
-	mux.Handle(githubproxy.MCPPrefix, githubproxy.MCPHandler(appCfg))
-	mux.Handle(githubproxy.MCPPrefix+"/", githubproxy.MCPHandler(appCfg))
+	mux.Handle(githubproxy.MCPPrefix, githubproxy.MCPHandlerWithTokenSource(appCfg, tokenSrc))
+	mux.Handle(githubproxy.MCPPrefix+"/", githubproxy.MCPHandlerWithTokenSource(appCfg, tokenSrc))
 	mux.Handle("POST "+egressscan.Path, egressscan.Handler(appCfg, getenv))
 	mux.Handle("POST "+RedactPath, RedactHandler())
 	if broker != nil {
@@ -325,11 +462,12 @@ func reloadOAuthConfig(source string, oauthHolder *oauthbroker.ConfigHolder, has
 	}
 }
 
-func makeReloadFunc(appCfg *config.Config, oauthHolder *oauthbroker.ConfigHolder, hasStore bool, cfg ServerConfig, getenv func(string) string) func(string) {
+func makeReloadFunc(appCfg *config.Config, oauthHolder *oauthbroker.ConfigHolder, hasStore bool, cfg ServerConfig, getenv func(string) string, tokenSrc *reloadableTokenSource) func(string) {
 	baseReloadFn := bootstrap.CreateReloadConfigFunc(appCfg)
 	return func(source string) {
 		baseReloadFn(source)
 		config.RegisterConfigTokens(appCfg)
+		tokenSrc.Reload(appCfg, getenv)
 		reloadOAuthConfig(source, oauthHolder, hasStore, cfg, getenv)
 	}
 }
@@ -338,6 +476,7 @@ func makeReloadFunc(appCfg *config.Config, oauthHolder *oauthbroker.ConfigHolder
 // Callers may supply pre-bound listeners for testing; nil listeners bind to ServerConfig ports.
 func Run(ctx context.Context, cfg ServerConfig, appCfg *config.Config, proxyLn, adminLn, oauthLn net.Listener) error {
 	config.RegisterConfigTokens(appCfg)
+	tokenSrc := newReloadableTokenSource(appCfg, os.Getenv, nil)
 
 	runCtx, cancelRun := context.WithCancel(ctx)
 
@@ -351,7 +490,7 @@ func Run(ctx context.Context, cfg ServerConfig, appCfg *config.Config, proxyLn, 
 	}
 	defer cleanupBroker()
 
-	reloadFn := makeReloadFunc(appCfg, oauthHolder, hasStore, cfg, os.Getenv)
+	reloadFn := makeReloadFunc(appCfg, oauthHolder, hasStore, cfg, os.Getenv, tokenSrc)
 	reloadTrigger := bootstrap.NewReloadTrigger(runCtx, reloadFn)
 	defer func() { <-reloadTrigger.Done() }()
 	defer cancelRun()
@@ -363,7 +502,7 @@ func Run(ctx context.Context, cfg ServerConfig, appCfg *config.Config, proxyLn, 
 	}
 
 	proxySrv := &http.Server{
-		Handler:           NewProxyMux(appCfg, os.Getenv, broker),
+		Handler:           NewProxyMux(appCfg, os.Getenv, broker, tokenSrc),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 	adminSrv := &http.Server{

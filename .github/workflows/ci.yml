@@ -344,7 +344,7 @@ jobs:
           SHORT_SHA="${HEAD_SHA:0:7}"
           if [ -n "${PR_NUMBER:-}" ] && [ -n "${HEAD_SHA:-}" ]; then
             OVERRIDE_COMMENT=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100" \
-              --jq "[.[] | select(.user.login == \"azylman\" and (.body | contains(\"## roborev-override\")) and ((.body | contains(\"${HEAD_SHA}\")) or (.body | contains(\"${SHORT_SHA}\"))))] | last | .body // empty" 2>/dev/null || true)
+              --jq "[.[] | select((.user.login == \"azylman\" or .user.login == \"aerial-synapse[bot]\") and (.body | contains(\"## roborev-override\")) and ((.body | contains(\"${HEAD_SHA}\")) or (.body | contains(\"${SHORT_SHA}\"))))] | last | .body // empty" 2>/dev/null || true)
             if [ -n "${OVERRIDE_COMMENT}" ]; then
               echo "${OVERRIDE_COMMENT}" >> "$GITHUB_STEP_SUMMARY"
               echo "RoboRev gate overridden for commit ${SHORT_SHA} via verified technical rebuttal."

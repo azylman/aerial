@@ -430,6 +430,9 @@ func collectCoreTokens(cur *ConfigData) []string {
 	if cur.GitHubPAT != "" {
 		tokens = append(tokens, cur.GitHubPAT)
 	}
+	if cur.GitHubAppPrivateKey != "" {
+		tokens = append(tokens, cur.GitHubAppPrivateKey)
+	}
 	if cur.DatabaseURL != "" {
 		if u, err := url.Parse(cur.DatabaseURL); err == nil && u.User != nil {
 			if pass, ok := u.User.Password(); ok && pass != "" {

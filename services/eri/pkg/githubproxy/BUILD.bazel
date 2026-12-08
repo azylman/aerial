@@ -10,6 +10,7 @@ go_library(
     importpath = "github.com/azylman/aerial/services/eri/pkg/githubproxy",
     visibility = ["//visibility:public"],
     deps = [
+        "//pkg/githubauth",
         "//pkg/httpkit",
         "//pkg/sanitizer",
         "//services/eri/pkg/config",
@@ -23,6 +24,7 @@ go_test(
     srcs = ["proxy_test.go"],
     embed = [":githubproxy"],
     deps = [
+        "//pkg/githubauth",
         "//pkg/sanitizer",
         "//services/eri/pkg/config",
         "@com_github_stretchr_testify//assert:go_default_library",

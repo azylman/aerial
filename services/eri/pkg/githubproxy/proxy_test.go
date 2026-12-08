@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"compress/zlib"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -13,11 +14,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/githubauth"
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
@@ -848,5 +851,125 @@ func TestVisibilityCacheIsPublic(t *testing.T) {
 	cache := &visibilityCache{entries: map[string]visibilityEntry{}}
 	for _, tc := range tests {
 		assert.Equal(t, tc.want, cache.isPublic(t.Context(), srv.URL, "acme", tc.repo, "p"), "%s: isPublic", tc.name)
+	}
+}
+
+type stubTokenSource struct {
+	mu          sync.Mutex
+	tok         string
+	src         string
+	err         error
+	invalidated []string
+}
+
+func (s *stubTokenSource) Token(context.Context) (string, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.tok, s.src, s.err
+}
+
+func (s *stubTokenSource) Invalidate(v string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.invalidated = append(s.invalidated, v)
+}
+
+func TestTokenSourceHandlers(t *testing.T) {
+	var upstreamStatus int
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if upstreamStatus != 0 {
+			w.WriteHeader(upstreamStatus)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(upstreamEcho{
+			Auth: r.Header.Get("Authorization"),
+			Path: r.URL.Path,
+		})
+	}))
+	t.Cleanup(upstream.Close)
+
+	t.Setenv("GITHUB_API_URL", upstream.URL)
+	t.Setenv("AERIAL_GITHUB_GIT_UPSTREAM", upstream.URL)
+	t.Setenv("AERIAL_GITHUB_MCP_UPSTREAM", upstream.URL+"/mcp")
+
+	// base64("x-access-token:ghs_app_tok") = eC1hY2Nlc3MtdG9rZW46Z2hzX2FwcF90b2s=
+	tests := []struct {
+		name           string
+		target         string
+		method         string
+		tok            string
+		src            string
+		upstreamStatus int
+		wantStatus     int
+		wantAuth       string
+		wantInvalidate bool
+	}{
+		{
+			name: "api uses app token", target: "/internal/github-api/user", method: http.MethodGet,
+			tok: "ghs_app_tok", src: githubauth.SourceApp, wantStatus: http.StatusOK, wantAuth: "token ghs_app_tok",
+		},
+		{
+			name: "git uses app token", target: "/internal/github-git/org/repo.git/info/refs", method: http.MethodGet,
+			tok: "ghs_app_tok", src: githubauth.SourceApp, wantStatus: http.StatusOK, wantAuth: "Basic eC1hY2Nlc3MtdG9rZW46Z2hzX2FwcF90b2s=",
+		},
+		{
+			name: "mcp uses app token", target: "/internal/github-mcp", method: http.MethodPost,
+			tok: "ghs_app_tok", src: githubauth.SourceApp, wantStatus: http.StatusOK, wantAuth: "Bearer ghs_app_tok",
+		},
+		{
+			name: "api 401 invalidates app token", target: "/internal/github-api/user", method: http.MethodGet,
+			tok: "ghs_app_tok", src: githubauth.SourceApp, upstreamStatus: http.StatusUnauthorized,
+			wantStatus: http.StatusUnauthorized, wantInvalidate: true,
+		},
+		{
+			name: "mcp 401 invalidates app token", target: "/internal/github-mcp", method: http.MethodPost,
+			tok: "ghs_app_tok", src: githubauth.SourceApp, upstreamStatus: http.StatusUnauthorized,
+			wantStatus: http.StatusUnauthorized, wantInvalidate: true,
+		},
+		{
+			name: "api 401 does not invalidate PAT", target: "/internal/github-api/user", method: http.MethodGet,
+			tok: "ghp_static_pat", src: githubauth.SourcePAT, upstreamStatus: http.StatusUnauthorized,
+			wantStatus: http.StatusUnauthorized, wantInvalidate: false,
+		},
+		{
+			name: "empty token returns 503", target: "/internal/github-api/user", method: http.MethodGet,
+			tok: "", src: githubauth.SourcePAT, wantStatus: http.StatusServiceUnavailable,
+		},
+	}
+
+	cfg := cfgWithPAT("ghp_static_pat")
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			upstreamStatus = tc.upstreamStatus
+			stub := &stubTokenSource{tok: tc.tok, src: tc.src}
+			mux := http.NewServeMux()
+			mux.Handle(APIPrefix, APIHandlerWithTokenSource(cfg, stub))
+			mux.Handle(GitPrefix, GitHandlerWithTokenSource(cfg, stub))
+			mux.Handle(MCPPrefix, MCPHandlerWithTokenSource(cfg, stub))
+
+			rec := httptest.NewRecorder()
+			var reqBody io.Reader = http.NoBody
+			if tc.method == http.MethodPost {
+				reqBody = strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+			}
+			req := httptest.NewRequest(tc.method, tc.target, reqBody)
+			mux.ServeHTTP(rec, req)
+
+			require.Equal(t, tc.wantStatus, rec.Code)
+			if tc.wantStatus == http.StatusServiceUnavailable {
+				assert.Contains(t, rec.Body.String(), "GitHub credential unavailable")
+			}
+			if tc.wantAuth != "" {
+				var echo upstreamEcho
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &echo))
+				assert.Equal(t, tc.wantAuth, echo.Auth)
+			}
+			if tc.wantInvalidate {
+				assert.Equal(t, []string{tc.tok}, stub.invalidated)
+			} else {
+				assert.Empty(t, stub.invalidated)
+			}
+		})
 	}
 }

@@ -3,8 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -12,12 +17,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/githubauth"
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/egress-proxy/internal/oauthbroker"
@@ -151,7 +158,7 @@ func TestNewProxyMuxRoutes(t *testing.T) {
 	sanitizer.RegisterSensitiveTokens("proxy-secret-value-999")
 
 	appCfg := config.NewFromData(&config.ConfigData{})
-	mux := NewProxyMux(appCfg, nil, nil)
+	mux := NewProxyMux(appCfg, nil, nil, nil)
 
 	tests := []struct {
 		name       string
@@ -218,7 +225,7 @@ func TestNewProxyMuxRoutes(t *testing.T) {
 		t.Cleanup(upstream.Close)
 		t.Setenv("AERIAL_GITHUB_MCP_UPSTREAM", upstream.URL+"/mcp")
 
-		authedMux := NewProxyMux(config.NewFromData(&config.ConfigData{GitHubPAT: "ghp_proxy_test"}), nil, nil)
+		authedMux := NewProxyMux(config.NewFromData(&config.ConfigData{GitHubPAT: "ghp_proxy_test"}), nil, nil, nil)
 		req := httptest.NewRequest(http.MethodPost, githubproxy.MCPPrefix, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
 		rec := httptest.NewRecorder()
 		authedMux.ServeHTTP(rec, req)
@@ -239,7 +246,7 @@ func TestNewProxyMuxRoutes(t *testing.T) {
 		broker, err := oauthbroker.NewBroker(holder, nil, oauthbroker.WithGetenv(func(string) string { return "" }))
 		require.NoError(t, err)
 
-		brokerMux := NewProxyMux(config.NewFromData(&config.ConfigData{}), nil, broker)
+		brokerMux := NewProxyMux(config.NewFromData(&config.ConfigData{}), nil, broker, nil)
 		req := httptest.NewRequest(http.MethodPost, oauthbroker.ProxyPrefix+"unknown", strings.NewReader(`{}`))
 		rec := httptest.NewRecorder()
 		brokerMux.ServeHTTP(rec, req)
@@ -461,7 +468,7 @@ func TestInitOAuthBroker_DegradedFallback(t *testing.T) {
 		require.NoError(t, tokErr)
 		assert.Equal(t, "cf-live-static", tok)
 
-		proxyMux := NewProxyMux(config.NewFromData(&config.ConfigData{}), getenv, broker)
+		proxyMux := NewProxyMux(config.NewFromData(&config.ConfigData{}), getenv, broker, nil)
 		oauthRec := httptest.NewRecorder()
 		proxyMux.ServeHTTP(oauthRec, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/x/", strings.NewReader(`{}`)))
 		assert.Equal(t, http.StatusServiceUnavailable, oauthRec.Code)
@@ -515,10 +522,11 @@ func TestMakeReloadFunc(t *testing.T) {
 		return ""
 	}
 	appCfg := config.NewFromData(&config.ConfigData{})
+	tokenSrc := newReloadableTokenSource(appCfg, getenv, nil)
 	reloadFn := makeReloadFunc(appCfg, holder, false, ServerConfig{
 		OAuthConfigPath: cfgPath,
 		EriURL:          "http://eri.aerial",
-	}, getenv)
+	}, getenv, tokenSrc)
 
 	reloadFn("test-valid")
 	assert.Equal(t, "http://eri.aerial/discord/message", holder.Current().AlertURL)
@@ -813,4 +821,120 @@ func TestMainFlow(t *testing.T) {
 		main()
 		assert.True(t, exited)
 	})
+}
+
+func generateTestRSAPEM(t *testing.T) string {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	return string(pem.EncodeToMemory(&pem.Block{
+		Type:  "RSA PRIVATE KEY",
+		Bytes: x509.MarshalPKCS1PrivateKey(key),
+	}))
+}
+
+func TestReloadableTokenSource(t *testing.T) {
+	t.Parallel()
+	keyPEM := generateTestRSAPEM(t)
+
+	var mintCount atomic.Int32
+	mintSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/app/installations/99/access_tokens", r.URL.Path)
+		n := mintCount.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, err := fmt.Fprintf(w, `{"token":"ghs_minted_app_token_%d","expires_at":"2099-01-01T00:00:00Z"}`, n)
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(mintSrv.Close)
+
+	getenv := func(k string) string {
+		switch k {
+		case "GITHUB_APP_PRIVATE_KEY":
+			return keyPEM
+		case "GITHUB_API_URL":
+			return mintSrv.URL
+		default:
+			return ""
+		}
+	}
+
+	// Start with only PAT configured (Phase 1 before App IDs are added to config.yaml).
+	appCfg := config.NewFromData(&config.ConfigData{
+		GitHubPAT: "ghp_fallback_pat",
+	})
+	src := newReloadableTokenSource(appCfg, getenv, mintSrv.Client())
+
+	tok, source, err := src.Token(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "ghp_fallback_pat", tok)
+	assert.Equal(t, githubauth.SourcePAT, source)
+
+	// Hot-reload adds App IDs; Reload rebuilds the underlying TokenSource and switches to App.
+	appCfg.Update(&config.ConfigData{
+		GitHubPAT:               "ghp_fallback_pat",
+		GitHubAppID:             "42",
+		GitHubAppInstallationID: "99",
+		GitHubCredential:        githubauth.SourceApp,
+	})
+	src.Reload(appCfg, getenv)
+
+	tok, source, err = src.Token(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "ghs_minted_app_token_1", tok)
+	assert.Equal(t, githubauth.SourceApp, source)
+	assert.Equal(t, int32(1), mintCount.Load())
+
+	// Toggle github_credential to pat without rebuilding.
+	appCfg.Update(&config.ConfigData{
+		GitHubPAT:               "ghp_fallback_pat",
+		GitHubAppID:             "42",
+		GitHubAppInstallationID: "99",
+		GitHubCredential:        githubauth.SourcePAT,
+	})
+	src.Reload(appCfg, getenv)
+	tok, source, err = src.Token(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "ghp_fallback_pat", tok)
+	assert.Equal(t, githubauth.SourcePAT, source)
+
+	// Toggle back to app, invalidate cached token, and confirm a fresh token is minted.
+	appCfg.Update(&config.ConfigData{
+		GitHubPAT:               "ghp_fallback_pat",
+		GitHubAppID:             "42",
+		GitHubAppInstallationID: "99",
+		GitHubCredential:        githubauth.SourceApp,
+	})
+	src.Invalidate("ghs_minted_app_token_1")
+	tok, source, err = src.Token(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "ghs_minted_app_token_2", tok)
+	assert.Equal(t, githubauth.SourceApp, source)
+	assert.Equal(t, int32(2), mintCount.Load())
+
+	// Unchanged Reload preserves the cached token without re-minting.
+	src.Reload(appCfg, getenv)
+	tok, source, err = src.Token(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "ghs_minted_app_token_2", tok)
+	assert.Equal(t, githubauth.SourceApp, source)
+	assert.Equal(t, int32(2), mintCount.Load())
+
+	// Private key supplied only through ConfigData.GitHubAppPrivateKey mints an App token.
+	cfgKeyOnly := config.NewFromData(&config.ConfigData{
+		GitHubAppID:             "42",
+		GitHubAppInstallationID: "99",
+		GitHubAppPrivateKey:     keyPEM,
+	})
+	envURLOnly := func(k string) string {
+		if k == "GITHUB_API_URL" {
+			return mintSrv.URL
+		}
+		return ""
+	}
+	srcFromCfg := newReloadableTokenSource(cfgKeyOnly, envURLOnly, mintSrv.Client())
+	tok, source, err = srcFromCfg.Token(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "ghs_minted_app_token_3", tok)
+	assert.Equal(t, githubauth.SourceApp, source)
 }

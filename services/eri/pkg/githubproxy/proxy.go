@@ -8,15 +8,18 @@
 package githubproxy
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"regexp"
 	"strings"
 
+	"github.com/azylman/aerial/pkg/githubauth"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
 
@@ -38,6 +41,7 @@ const (
 	ghcrTokenURLEnv     = "AERIAL_GHCR_TOKEN_UPSTREAM"
 	mcpURLEnv           = "AERIAL_GITHUB_MCP_UPSTREAM"
 	patMissingBody      = `{"error":"GitHub PAT not configured"}`
+	credUnavailableBody = `{"error":"GitHub credential unavailable"}`
 )
 
 var httpClient = &http.Client{
@@ -47,35 +51,49 @@ var httpClient = &http.Client{
 // APIHandler proxies APIPrefix requests to the GitHub REST API with
 // "token <PAT>" auth. It applies no caller restriction of its own.
 func APIHandler(cfg *config.Config) http.HandlerFunc {
+	return APIHandlerWithTokenSource(cfg, nil)
+}
+
+// APIHandlerWithTokenSource proxies APIPrefix requests to the GitHub REST API
+// using tokenSrc when non-nil (falling back to resolvePAT(cfg) when nil).
+// On HTTP 401 from upstream for a GitHub App token, it invalidates the token.
+func APIHandlerWithTokenSource(cfg *config.Config, tokenSrc githubauth.TokenSource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		pat, ok := resolvePAT(cfg)
-		if !ok {
-			http.Error(w, patMissingBody, http.StatusServiceUnavailable)
+		tok, source, errBody := resolveToken(r.Context(), cfg, tokenSrc)
+		if errBody != "" {
+			http.Error(w, errBody, http.StatusServiceUnavailable)
 			return
 		}
-		body, ok := scanAPIWrite(w, r, cfg, pat)
+		body, ok := scanAPIWrite(w, r, cfg, tok)
 		if !ok {
 			return
 		}
-		forward(w, r, body, APIPrefix, defaultAPIBase, apiBaseEnv, "token "+pat)
+		forward(w, r, body, APIPrefix, defaultAPIBase, apiBaseEnv, "token "+tok, tokenSrc, tok, source)
 	}
 }
 
 // GitHandler proxies GitPrefix requests to GitHub smart HTTP with
 // x-access-token basic auth. It applies no caller restriction of its own.
 func GitHandler(cfg *config.Config) http.HandlerFunc {
+	return GitHandlerWithTokenSource(cfg, nil)
+}
+
+// GitHandlerWithTokenSource proxies GitPrefix requests to GitHub smart HTTP
+// using tokenSrc when non-nil (falling back to resolvePAT(cfg) when nil).
+// On HTTP 401 from upstream for a GitHub App token, it invalidates the token.
+func GitHandlerWithTokenSource(cfg *config.Config, tokenSrc githubauth.TokenSource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		pat, ok := resolvePAT(cfg)
-		if !ok {
-			http.Error(w, patMissingBody, http.StatusServiceUnavailable)
+		tok, source, errBody := resolveToken(r.Context(), cfg, tokenSrc)
+		if errBody != "" {
+			http.Error(w, errBody, http.StatusServiceUnavailable)
 			return
 		}
-		authVal := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + pat))
-		body, ok := scanGitPush(w, r, cfg, pat)
+		authVal := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + tok))
+		body, ok := scanGitPush(w, r, cfg, tok)
 		if !ok {
 			return
 		}
-		forward(w, r, body, GitPrefix, defaultGitBase, gitBaseEnv, "Basic "+authVal)
+		forward(w, r, body, GitPrefix, defaultGitBase, gitBaseEnv, "Basic "+authVal, tokenSrc, tok, source)
 	}
 }
 
@@ -168,10 +186,18 @@ func GHCRTokenHandler(cfg *config.Config) http.HandlerFunc {
 // MCPHandler proxies MCPPrefix requests to github-mcp with Bearer PAT auth,
 // preserving SSE chunk streaming via StreamResponse.
 func MCPHandler(cfg *config.Config) http.HandlerFunc {
+	return MCPHandlerWithTokenSource(cfg, nil)
+}
+
+// MCPHandlerWithTokenSource proxies MCPPrefix requests to github-mcp using
+// tokenSrc when non-nil (falling back to resolvePAT(cfg) when nil),
+// preserving SSE chunk streaming via StreamResponse. On HTTP 401 from upstream
+// for a GitHub App token, it invalidates the token.
+func MCPHandlerWithTokenSource(cfg *config.Config, tokenSrc githubauth.TokenSource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		pat, ok := resolvePAT(cfg)
-		if !ok {
-			http.Error(w, patMissingBody, http.StatusServiceUnavailable)
+		tok, source, errBody := resolveToken(r.Context(), cfg, tokenSrc)
+		if errBody != "" {
+			http.Error(w, errBody, http.StatusServiceUnavailable)
 			return
 		}
 		if r.URL.Path != MCPPrefix && r.URL.Path != MCPPrefix+"/" {
@@ -202,7 +228,7 @@ func MCPHandler(cfg *config.Config) http.HandlerFunc {
 				proxyReq.Header.Add(k, v)
 			}
 		}
-		proxyReq.Header.Set("Authorization", "Bearer "+pat)
+		proxyReq.Header.Set("Authorization", "Bearer "+tok)
 
 		resp, err := httpClient.Do(proxyReq)
 		if err != nil {
@@ -210,6 +236,10 @@ func MCPHandler(cfg *config.Config) http.HandlerFunc {
 			return
 		}
 		defer resp.Body.Close()
+
+		if resp.StatusCode == http.StatusUnauthorized && tokenSrc != nil && source == githubauth.SourceApp {
+			tokenSrc.Invalidate(tok)
+		}
 
 		StreamResponse(w, resp)
 	}
@@ -253,6 +283,25 @@ func copyAndFlush(w http.ResponseWriter, f http.Flusher, r io.Reader) {
 	}
 }
 
+func resolveToken(ctx context.Context, cfg *config.Config, tokenSrc githubauth.TokenSource) (tok, source, errBody string) {
+	if tokenSrc != nil {
+		t, src, err := tokenSrc.Token(ctx)
+		if err != nil {
+			log.Printf("[githubproxy] resolve GitHub credential failed: %v", err)
+			return "", "", credUnavailableBody
+		}
+		if t == "" {
+			return "", "", credUnavailableBody
+		}
+		return t, src, ""
+	}
+	pat, ok := resolvePAT(cfg)
+	if !ok {
+		return "", "", patMissingBody
+	}
+	return pat, githubauth.SourcePAT, ""
+}
+
 func resolvePAT(cfg *config.Config) (string, bool) {
 	if cfg == nil {
 		return "", false
@@ -272,7 +321,7 @@ func upstreamBase(envBaseVar, defaultBase string) string {
 }
 
 // forward relays r upstream with body (r.Body when the request was not scanned).
-func forward(w http.ResponseWriter, r *http.Request, body io.Reader, pathPrefix, defaultBase, envBaseVar, authHeader string) {
+func forward(w http.ResponseWriter, r *http.Request, body io.Reader, pathPrefix, defaultBase, envBaseVar, authHeader string, tokenSrc githubauth.TokenSource, tok, source string) {
 	subpath := strings.TrimPrefix(r.URL.Path, pathPrefix)
 	subpath = strings.TrimPrefix(subpath, "/")
 
@@ -303,6 +352,10 @@ func forward(w http.ResponseWriter, r *http.Request, body io.Reader, pathPrefix,
 		return
 	}
 	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusUnauthorized && tokenSrc != nil && source == githubauth.SourceApp {
+		tokenSrc.Invalidate(tok)
+	}
 
 	StreamResponse(w, resp)
 }
