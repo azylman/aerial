@@ -483,7 +483,8 @@ CREATE INDEX IF NOT EXISTS idx_approvals_agent_channel_created_at ON approvals (
 
 -- OAuth2 MCP Broker Tables (owned exclusively by services/egress-proxy)
 CREATE TABLE IF NOT EXISTS oauth_connections (
-    provider TEXT PRIMARY KEY,
+    provider TEXT NOT NULL,
+    account TEXT NOT NULL DEFAULT 'default',
     access_token_enc BYTEA NOT NULL,
     refresh_token_enc BYTEA,
     token_type TEXT NOT NULL DEFAULT 'Bearer',
@@ -494,12 +495,14 @@ CREATE TABLE IF NOT EXISTS oauth_connections (
     alerted_at TIMESTAMPTZ,
     last_refreshed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (provider, account)
 );
 
 CREATE TABLE IF NOT EXISTS oauth_pkce_states (
     state TEXT PRIMARY KEY,
     provider TEXT NOT NULL,
+    account TEXT NOT NULL DEFAULT 'default',
     code_verifier_enc BYTEA NOT NULL,
     expires_at TIMESTAMPTZ NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP

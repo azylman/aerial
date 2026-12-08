@@ -49,6 +49,13 @@ aerial_go_image(
 )
 
 aerial_go_image(
+    name = "bsky-mcp",
+    bin_path = "/app/bsky-mcp",
+    binary = "//mcp/bsky-mcp:bsky-mcp",
+    exposed_ports = ["8080/tcp"],
+)
+
+aerial_go_image(
     name = "docket-mcp",
     bin_path = "/app/docket-mcp",
     binary = "//mcp/docket-mcp:docket-mcp",
@@ -515,6 +522,7 @@ multirun(
         ":push_coverage-ingest",
         ":push_discord-mcp",
         ":push_docs",
+        ":push_bsky-mcp",
         ":push_docket-mcp",
         ":push_egress-proxy",
         ":push_eri",
@@ -545,6 +553,7 @@ multirun(
         ":load_coverage-ingest",
         ":load_discord-mcp",
         ":load_docs",
+        ":load_bsky-mcp",
         ":load_docket-mcp",
         ":load_egress-proxy",
         ":load_eri",

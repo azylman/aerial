@@ -1,0 +1,37 @@
+load("@rules_go//go:def.bzl", "go_binary")
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "bsky-mcp_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/mcp/bsky-mcp",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//mcp/bsky-mcp/internal/atproto",
+        "//mcp/bsky-mcp/internal/config",
+        "//mcp/bsky-mcp/internal/mcpserver",
+        "//mcp/bsky-mcp/internal/poller",
+        "//pkg/httpkit",
+        "//pkg/pubsub",
+        "@com_github_nats_io_nats_go//:go_default_library",
+        "@com_github_samber_oops//:go_default_library",
+    ],
+)
+
+go_binary(
+    name = "bsky-mcp",
+    embed = [":bsky-mcp_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "bsky-mcp_test",
+    srcs = ["main_test.go"],
+    embed = [":bsky-mcp_lib"],
+    deps = [
+        "@com_github_nats_io_nats_go//:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)
