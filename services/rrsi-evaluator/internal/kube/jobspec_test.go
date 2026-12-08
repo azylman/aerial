@@ -328,3 +328,100 @@ func TestBuildEvalJob_PerEngineRunnerImage(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildEvalJob_RustToolchainImageVolume(t *testing.T) {
+	t.Parallel()
+
+	t.Run("rust domain mounts toolchain-rust and sets env", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := testConfig()
+		cfg.RustToolchainImage = "ghcr.io/azylman/aerial-toolchain-rust:latest"
+		req := testReq()
+		req.Domain = "writing-rust/foundry"
+
+		job, err := kube.BuildEvalJob(cfg, req)
+		require.NoError(t, err)
+
+		var foundVol *corev1.Volume
+		for i := range job.Spec.Template.Spec.Volumes {
+			if job.Spec.Template.Spec.Volumes[i].Name == "toolchain-rust" {
+				foundVol = &job.Spec.Template.Spec.Volumes[i]
+				break
+			}
+		}
+		require.NotNil(t, foundVol, "expected toolchain-rust volume")
+		require.NotNil(t, foundVol.Image, "expected OCI ImageVolumeSource")
+		require.Equal(t, "ghcr.io/azylman/aerial-toolchain-rust:latest", foundVol.Image.Reference)
+		require.Equal(t, corev1.PullAlways, foundVol.Image.PullPolicy)
+
+		trial := findInitContainer(t, job.Spec.Template.Spec.InitContainers, "trial")
+		var foundMount *corev1.VolumeMount
+		for i := range trial.VolumeMounts {
+			if trial.VolumeMounts[i].Name == "toolchain-rust" {
+				foundMount = &trial.VolumeMounts[i]
+				break
+			}
+		}
+		require.NotNil(t, foundMount, "expected toolchain-rust volumeMount on trial container")
+		require.Equal(t, "/opt/rust", foundMount.MountPath)
+		require.True(t, foundMount.ReadOnly)
+
+		envMap := make(map[string]string, len(trial.Env))
+		for _, e := range trial.Env {
+			envMap[e.Name] = e.Value
+		}
+		require.Equal(t, "/opt/rust/rustup", envMap["RUSTUP_HOME"])
+		require.Equal(t, "/tmp/cargo", envMap["CARGO_HOME"])
+		require.Contains(t, envMap["PATH"], "/opt/rust/cargo/bin")
+	})
+
+	omittedCases := []struct {
+		name               string
+		domain             string
+		rustToolchainImage string
+	}{
+		{
+			name:               "non-rust go domain omits toolchain-rust",
+			domain:             "writing-go/anvil",
+			rustToolchainImage: "ghcr.io/azylman/aerial-toolchain-rust:latest",
+		},
+		{
+			name:               "non-rust resilience domain omits toolchain-rust",
+			domain:             "system-design-resilience/pulse",
+			rustToolchainImage: "ghcr.io/azylman/aerial-toolchain-rust:latest",
+		},
+		{
+			name:               "empty rust toolchain image omits toolchain-rust",
+			domain:             "writing-rust/foundry",
+			rustToolchainImage: "",
+		},
+	}
+
+	for _, tc := range omittedCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := testConfig()
+			cfg.RustToolchainImage = tc.rustToolchainImage
+			req := testReq()
+			req.Domain = tc.domain
+
+			job, err := kube.BuildEvalJob(cfg, req)
+			require.NoError(t, err)
+
+			for _, v := range job.Spec.Template.Spec.Volumes {
+				require.NotEqual(t, "toolchain-rust", v.Name)
+			}
+			trial := findInitContainer(t, job.Spec.Template.Spec.InitContainers, "trial")
+			for _, vm := range trial.VolumeMounts {
+				require.NotEqual(t, "toolchain-rust", vm.Name)
+			}
+			for _, e := range trial.Env {
+				require.NotEqual(t, "RUSTUP_HOME", e.Name)
+				require.NotEqual(t, "CARGO_HOME", e.Name)
+				require.NotEqual(t, "PATH", e.Name)
+			}
+		})
+	}
+}
