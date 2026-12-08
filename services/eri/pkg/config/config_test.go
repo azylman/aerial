@@ -1193,3 +1193,50 @@ func TestEgressScanConfig_Blocks(t *testing.T) {
 		})
 	}
 }
+
+func TestGitHubAppConfigFields(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name           string
+		yaml           string
+		env            map[string]string
+		wantAppID      string
+		wantInstID     string
+		wantCredential string
+		wantEmail      string
+		wantPrivKey    string
+	}{
+		{
+			name: "unset fields default empty",
+			yaml: "model: m\n",
+		},
+		{
+			name:           "trimmed yaml fields and env private key",
+			yaml:           "github_app_id: \" 12345 \"\ngithub_app_installation_id: \" 67890 \"\ngithub_credential: \" PAT \"\ngit_author_email: \" dev@example.com \"\n",
+			env:            map[string]string{"GITHUB_APP_PRIVATE_KEY": "dummy-test-app-private-key-material"},
+			wantAppID:      "12345",
+			wantInstID:     "67890",
+			wantCredential: "pat",
+			wantEmail:      "dev@example.com",
+			wantPrivKey:    "dummy-test-app-private-key-material",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var cd ConfigData
+			require.NoError(t, yaml.Unmarshal([]byte(tc.yaml), &cd))
+			require.NoError(t, applyEnvironmentOverrides(&cd, mapLookup(tc.env)))
+			cloned := cloneConfigData(&cd)
+			assert.Equal(t, tc.wantAppID, cloned.GitHubAppID)
+			assert.Equal(t, tc.wantInstID, cloned.GitHubAppInstallationID)
+			assert.Equal(t, tc.wantCredential, cloned.GitHubCredential)
+			assert.Equal(t, tc.wantEmail, cloned.GitAuthorEmail)
+			assert.Equal(t, tc.wantPrivKey, cloned.GitHubAppPrivateKey)
+			if tc.wantPrivKey != "" {
+				tokens := collectCoreTokens(cloned)
+				assert.Contains(t, tokens, tc.wantPrivKey)
+			}
+		})
+	}
+}

@@ -10,9 +10,9 @@ resolve_owner() {
   [ "$OWNER_EXP" = "1" ] && [ -n "$REPO_OWNER" ] && return 0; [ -n "${AERIAL_REPO_OWNER:-}" ] && { REPO_OWNER="$AERIAL_REPO_OWNER"; return 0; }
   local o="" u; [ -r /share/aerial-config/services/vanadis/vanadis.yaml ] && o=$(sed -n 's/^[[:space:]]*github_owner:[[:space:]]*\([^#[:space:]]*\).*/\1/p' /share/aerial-config/services/vanadis/vanadis.yaml | head -n 1 | tr -d "\"'") || o=""
   [ -n "$o" ] && [ "$o" != "your-github-username" ] && { REPO_OWNER="$o"; return 0; }
-  u=$(git -c safe.directory='*' -C /share/aerial-config remote get-url origin 2>/dev/null || true); u="${u%.git}"
-  [[ "$u" =~ (github\.com|/internal/github-git)[:/]([^/]+)/([^/]+)$ ]] && REPO_OWNER="${BASH_REMATCH[2]}" || REPO_OWNER="azylman"
+  u=$(git -c safe.directory='*' -C /share/aerial-config remote get-url origin 2>/dev/null || true); u="${u%.git}"; [[ "$u" =~ (github\.com|/internal/github-git)[:/]([^/]+)/([^/]+)$ ]] && REPO_OWNER="${BASH_REMATCH[2]}" || REPO_OWNER="azylman"
 }
+resolve_author_email() { [ -n "${AERIAL_GIT_AUTHOR_EMAIL:-}" ] && { echo "$AERIAL_GIT_AUTHOR_EMAIL"; return 0; }; local f="${AERIAL_CONFIG_PATH:-/share/aerial-config/config.yaml}" e=""; [ -r "$f" ] && e=$(sed -n 's/^[[:space:]]*git_author_email:[[:space:]]*\([^#[:space:]]*\).*/\1/p' "$f" | head -n 1 | tr -d "\"'") || e=""; echo "${e:-aerial@noreply.github.com}"; }
 parse_remote() { local u; u=$(git remote get-url origin 2>/dev/null || true); u="${u%.git}"; if [[ "$u" =~ (github\.com|/internal/github-git)[:/]([^/]+)/([^/]+)$ ]]; then [ "$OWNER_EXP" = "0" ] && REPO_OWNER="${BASH_REMATCH[2]}" || true; [ "$REPO_EXP" = "0" ] && REPO_NAME="$(norm_repo "${BASH_REMATCH[3]}")" || true; fi; }
 gh_call() { curl -s --connect-timeout 3 -m 15 -w "\n%{http_code}" -H "Accept: application/vnd.github.v3+json" "$@"; }
 get_v() { if [ "$1" = "$2" ]; then [ "$3" -ge 2 ] || die "$1 requires value"; echo "$4"; else echo "${1#*=}"; fi; }
@@ -47,7 +47,7 @@ if [ "$CMD" = "init" ]; then
   fi
   [ -n "$s_dir" ] && rm -rf "$s_dir" || s_dir=$(mktemp -d "${base}/${REPO_NAME}-scratch.XXXXXX")
   git clone --depth 20 --single-branch -b "${BR:-$DEFAULT_BRANCH}" "$r_url" "$s_dir" >&2 || { rm -rf "$s_dir"; die "clone failed"; }
-  chmod 700 "$s_dir"; git -C "$s_dir" config user.name "Aerial"; git -C "$s_dir" config user.email "aerial@noreply.github.com"
+  chmod 700 "$s_dir"; git -C "$s_dir" config user.name "Aerial"; git -C "$s_dir" config user.email "$(resolve_author_email)"
   if [ -z "$BR" ]; then git -C "$s_dir" checkout -b "$b_name" >/dev/null 2>&1; elif [ "$BR" != "$DEFAULT_BRANCH" ]; then git -C "$s_dir" fetch --depth 20 origin "$DEFAULT_BRANCH" >/dev/null 2>&1 || true; fi
   jq -n --arg s initialized --arg sd "$s_dir" --arg b "$b_name" --arg r "$REPO_NAME" '{status:$s,scratch_dir:$sd,branch:$b,repo:$r}'
 elif [ "$CMD" = "submit" ]; then
@@ -57,7 +57,7 @@ elif [ "$CMD" = "submit" ]; then
   if [ -n "$BFILE" ]; then r_file="$BFILE"; [ ! -f "$r_file" ] && [ -f "$s_dir/$r_file" ] && r_file="$s_dir/$r_file"; [ -r "$r_file" ] || die "body file not found: $BFILE"; BODY="$(cat "$r_file")"
   elif [ -s "$s_dir/PR_DESCRIPTION.md" ]; then BODY="$(cat "$s_dir/PR_DESCRIPTION.md")"; fi
   trap 'if [ $? -eq 0 ]; then [ -f "$s_dir/MODULE.bazel" ] && command -v bazel >/dev/null 2>&1 && (cd "$s_dir" && bazel shutdown >/dev/null 2>&1 || true); rm -rf "$s_dir"; fi' EXIT INT TERM
-  cd "$s_dir"; git config user.name "Aerial"; git config user.email "aerial@noreply.github.com"; resolve_owner; parse_remote
+  cd "$s_dir"; git config user.name "Aerial"; git config user.email "$(resolve_author_email)"; resolve_owner; parse_remote
   cur_b=$(git rev-parse --abbrev-ref HEAD); enc_b=$(jq -rn --arg b "$cur_b" '$b|@uri'); ex_pr="" b_from_ex=0
   [ -n "$cur_b" ] && [ "$cur_b" != "$DEFAULT_BRANCH" ] && ex_pr=$(gh_call -X GET "$GITHUB_API/repos/$REPO_OWNER/$REPO_NAME/pulls?state=open&head=$REPO_OWNER:$enc_b" | sed '$d' | jq -c '.[0] // empty' 2>/dev/null || true)
   [ -n "$ex_pr" ] && { [ -z "$BODY" ] && { BODY=$(echo "$ex_pr" | jq -r 'if ((.body // "") | test("\\S")) then .body else (.title // "Automated update") end'); b_from_ex=1; }; [ -z "$msg" ] && msg=$(echo "$ex_pr" | jq -r '.title // empty'); }

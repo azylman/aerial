@@ -11,6 +11,7 @@ go_library(
     importpath = "github.com/azylman/aerial/services/egress-proxy/cmd/egress-proxy",
     visibility = ["//visibility:private"],
     deps = [
+        "//pkg/githubauth",
         "//pkg/httpkit",
         "//pkg/sanitizer",
         "//pkg/tracing",
@@ -37,6 +38,7 @@ go_test(
     srcs = ["server_test.go"],
     embed = [":egress-proxy_lib"],
     deps = [
+        "//pkg/githubauth",
         "//pkg/sanitizer",
         "//pkg/tracing",
         "//services/egress-proxy/internal/oauthbroker",

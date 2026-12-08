@@ -3,7 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"net"
@@ -18,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/githubauth"
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/egress-proxy/internal/oauthbroker"
@@ -151,7 +156,7 @@ func TestNewProxyMuxRoutes(t *testing.T) {
 	sanitizer.RegisterSensitiveTokens("proxy-secret-value-999")
 
 	appCfg := config.NewFromData(&config.ConfigData{})
-	mux := NewProxyMux(appCfg, nil, nil)
+	mux := NewProxyMux(appCfg, nil, nil, nil)
 
 	tests := []struct {
 		name       string
@@ -218,7 +223,7 @@ func TestNewProxyMuxRoutes(t *testing.T) {
 		t.Cleanup(upstream.Close)
 		t.Setenv("AERIAL_GITHUB_MCP_UPSTREAM", upstream.URL+"/mcp")
 
-		authedMux := NewProxyMux(config.NewFromData(&config.ConfigData{GitHubPAT: "ghp_proxy_test"}), nil, nil)
+		authedMux := NewProxyMux(config.NewFromData(&config.ConfigData{GitHubPAT: "ghp_proxy_test"}), nil, nil, nil)
 		req := httptest.NewRequest(http.MethodPost, githubproxy.MCPPrefix, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
 		rec := httptest.NewRecorder()
 		authedMux.ServeHTTP(rec, req)
@@ -239,7 +244,7 @@ func TestNewProxyMuxRoutes(t *testing.T) {
 		broker, err := oauthbroker.NewBroker(holder, nil, oauthbroker.WithGetenv(func(string) string { return "" }))
 		require.NoError(t, err)
 
-		brokerMux := NewProxyMux(config.NewFromData(&config.ConfigData{}), nil, broker)
+		brokerMux := NewProxyMux(config.NewFromData(&config.ConfigData{}), nil, broker, nil)
 		req := httptest.NewRequest(http.MethodPost, oauthbroker.ProxyPrefix+"unknown", strings.NewReader(`{}`))
 		rec := httptest.NewRecorder()
 		brokerMux.ServeHTTP(rec, req)
@@ -461,7 +466,7 @@ func TestInitOAuthBroker_DegradedFallback(t *testing.T) {
 		require.NoError(t, tokErr)
 		assert.Equal(t, "cf-live-static", tok)
 
-		proxyMux := NewProxyMux(config.NewFromData(&config.ConfigData{}), getenv, broker)
+		proxyMux := NewProxyMux(config.NewFromData(&config.ConfigData{}), getenv, broker, nil)
 		oauthRec := httptest.NewRecorder()
 		proxyMux.ServeHTTP(oauthRec, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/x/", strings.NewReader(`{}`)))
 		assert.Equal(t, http.StatusServiceUnavailable, oauthRec.Code)
@@ -518,7 +523,7 @@ func TestMakeReloadFunc(t *testing.T) {
 	reloadFn := makeReloadFunc(appCfg, holder, false, ServerConfig{
 		OAuthConfigPath: cfgPath,
 		EriURL:          "http://eri.aerial",
-	}, getenv)
+	}, getenv, nil)
 
 	reloadFn("test-valid")
 	assert.Equal(t, "http://eri.aerial/discord/message", holder.Current().AlertURL)
@@ -813,4 +818,99 @@ func TestMainFlow(t *testing.T) {
 		main()
 		assert.True(t, exited)
 	})
+}
+
+func generateTestRSAPEM(t *testing.T) string {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	return string(pem.EncodeToMemory(&pem.Block{
+		Type:  "RSA PRIVATE KEY",
+		Bytes: x509.MarshalPKCS1PrivateKey(key),
+	}))
+}
+
+func TestReloadableTokenSource(t *testing.T) {
+	t.Parallel()
+	keyPEM := generateTestRSAPEM(t)
+
+	mintSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/app/installations/99/access_tokens", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"token":"ghs_minted_app_token","expires_at":"2099-01-01T00:00:00Z"}`)
+	}))
+	t.Cleanup(mintSrv.Close)
+
+	getenv := func(k string) string {
+		switch k {
+		case "GITHUB_APP_PRIVATE_KEY":
+			return keyPEM
+		case "GITHUB_API_URL":
+			return mintSrv.URL
+		default:
+			return ""
+		}
+	}
+
+	// Start with only PAT configured (Phase 1 before App IDs are added to config.yaml).
+	appCfg := config.NewFromData(&config.ConfigData{
+		GitHubPAT: "ghp_fallback_pat",
+	})
+	src := newReloadableTokenSource(appCfg, getenv, mintSrv.Client())
+
+	tok, source, err := src.Token(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "ghp_fallback_pat", tok)
+	assert.Equal(t, githubauth.SourcePAT, source)
+
+	// Hot-reload adds App IDs; Reload rebuilds the underlying TokenSource and switches to App.
+	appCfg.Update(&config.ConfigData{
+		GitHubPAT:               "ghp_fallback_pat",
+		GitHubAppID:             "42",
+		GitHubAppInstallationID: "99",
+		GitHubCredential:        githubauth.SourceApp,
+	})
+	src.Reload(appCfg, getenv)
+
+	tok, source, err = src.Token(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "ghs_minted_app_token", tok)
+	assert.Equal(t, githubauth.SourceApp, source)
+
+	// Toggle github_credential to pat without rebuilding.
+	appCfg.Update(&config.ConfigData{
+		GitHubPAT:               "ghp_fallback_pat",
+		GitHubAppID:             "42",
+		GitHubAppInstallationID: "99",
+		GitHubCredential:        githubauth.SourcePAT,
+	})
+	tok, source, err = src.Token(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "ghp_fallback_pat", tok)
+	assert.Equal(t, githubauth.SourcePAT, source)
+
+	// Toggle back to app and invalidate cached token.
+	appCfg.Update(&config.ConfigData{
+		GitHubPAT:               "ghp_fallback_pat",
+		GitHubAppID:             "42",
+		GitHubAppInstallationID: "99",
+		GitHubCredential:        githubauth.SourceApp,
+	})
+	src.Invalidate("ghs_minted_app_token")
+	tok, source, err = src.Token(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "ghs_minted_app_token", tok)
+	assert.Equal(t, githubauth.SourceApp, source)
+
+	// Reload with unchanged values is a no-op; nil receiver and nil config/getenv are safe.
+	src.Reload(appCfg, getenv)
+	var nilSrc *reloadableTokenSource
+	nilSrc.Reload(appCfg, nil)
+	assert.Equal(t, "from-cfg", resolveAppPrivateKey(&config.ConfigData{GitHubAppPrivateKey: "from-cfg"}, nil))
+	assert.Equal(t, "", resolveAppPrivateKey(nil, nil))
+	emptySrc := newReloadableTokenSource(nil, nil, nil)
+	emptySrc.Reload(nil, nil)
+	_, _, err = emptySrc.Token(t.Context())
+	require.NoError(t, err)
 }
