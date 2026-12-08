@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -520,10 +522,11 @@ func TestMakeReloadFunc(t *testing.T) {
 		return ""
 	}
 	appCfg := config.NewFromData(&config.ConfigData{})
+	tokenSrc := newReloadableTokenSource(appCfg, getenv, nil)
 	reloadFn := makeReloadFunc(appCfg, holder, false, ServerConfig{
 		OAuthConfigPath: cfgPath,
 		EriURL:          "http://eri.aerial",
-	}, getenv, nil)
+	}, getenv, tokenSrc)
 
 	reloadFn("test-valid")
 	assert.Equal(t, "http://eri.aerial/discord/message", holder.Current().AlertURL)
@@ -834,11 +837,14 @@ func TestReloadableTokenSource(t *testing.T) {
 	t.Parallel()
 	keyPEM := generateTestRSAPEM(t)
 
+	var mintCount atomic.Int32
 	mintSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/app/installations/99/access_tokens", r.URL.Path)
+		n := mintCount.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		_, _ = io.WriteString(w, `{"token":"ghs_minted_app_token","expires_at":"2099-01-01T00:00:00Z"}`)
+		_, err := fmt.Fprintf(w, `{"token":"ghs_minted_app_token_%d","expires_at":"2099-01-01T00:00:00Z"}`, n)
+		assert.NoError(t, err)
 	}))
 	t.Cleanup(mintSrv.Close)
 
@@ -875,8 +881,9 @@ func TestReloadableTokenSource(t *testing.T) {
 
 	tok, source, err = src.Token(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, "ghs_minted_app_token", tok)
+	assert.Equal(t, "ghs_minted_app_token_1", tok)
 	assert.Equal(t, githubauth.SourceApp, source)
+	assert.Equal(t, int32(1), mintCount.Load())
 
 	// Toggle github_credential to pat without rebuilding.
 	appCfg.Update(&config.ConfigData{
@@ -885,32 +892,49 @@ func TestReloadableTokenSource(t *testing.T) {
 		GitHubAppInstallationID: "99",
 		GitHubCredential:        githubauth.SourcePAT,
 	})
+	src.Reload(appCfg, getenv)
 	tok, source, err = src.Token(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, "ghp_fallback_pat", tok)
 	assert.Equal(t, githubauth.SourcePAT, source)
 
-	// Toggle back to app and invalidate cached token.
+	// Toggle back to app, invalidate cached token, and confirm a fresh token is minted.
 	appCfg.Update(&config.ConfigData{
 		GitHubPAT:               "ghp_fallback_pat",
 		GitHubAppID:             "42",
 		GitHubAppInstallationID: "99",
 		GitHubCredential:        githubauth.SourceApp,
 	})
-	src.Invalidate("ghs_minted_app_token")
+	src.Invalidate("ghs_minted_app_token_1")
 	tok, source, err = src.Token(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, "ghs_minted_app_token", tok)
+	assert.Equal(t, "ghs_minted_app_token_2", tok)
 	assert.Equal(t, githubauth.SourceApp, source)
+	assert.Equal(t, int32(2), mintCount.Load())
 
-	// Reload with unchanged values is a no-op; nil receiver and nil config/getenv are safe.
+	// Unchanged Reload preserves the cached token without re-minting.
 	src.Reload(appCfg, getenv)
-	var nilSrc *reloadableTokenSource
-	nilSrc.Reload(appCfg, nil)
-	assert.Equal(t, "from-cfg", resolveAppPrivateKey(&config.ConfigData{GitHubAppPrivateKey: "from-cfg"}, nil))
-	assert.Equal(t, "", resolveAppPrivateKey(nil, nil))
-	emptySrc := newReloadableTokenSource(nil, nil, nil)
-	emptySrc.Reload(nil, nil)
-	_, _, err = emptySrc.Token(t.Context())
+	tok, source, err = src.Token(t.Context())
 	require.NoError(t, err)
+	assert.Equal(t, "ghs_minted_app_token_2", tok)
+	assert.Equal(t, githubauth.SourceApp, source)
+	assert.Equal(t, int32(2), mintCount.Load())
+
+	// Private key supplied only through ConfigData.GitHubAppPrivateKey mints an App token.
+	cfgKeyOnly := config.NewFromData(&config.ConfigData{
+		GitHubAppID:             "42",
+		GitHubAppInstallationID: "99",
+		GitHubAppPrivateKey:     keyPEM,
+	})
+	envURLOnly := func(k string) string {
+		if k == "GITHUB_API_URL" {
+			return mintSrv.URL
+		}
+		return ""
+	}
+	srcFromCfg := newReloadableTokenSource(cfgKeyOnly, envURLOnly, mintSrv.Client())
+	tok, source, err = srcFromCfg.Token(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "ghs_minted_app_token_3", tok)
+	assert.Equal(t, githubauth.SourceApp, source)
 }

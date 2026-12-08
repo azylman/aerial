@@ -22,6 +22,7 @@ go_library(
         "//services/eri/pkg/githubproxy",
         "//services/eri/pkg/metrics",
         "@com_github_jackc_pgx_v5//pgxpool:go_default_library",
+        "@com_github_prometheus_client_golang//prometheus:go_default_library",
         "@com_github_samber_oops//:go_default_library",
         "@org_golang_x_sync//errgroup:go_default_library",
     ],

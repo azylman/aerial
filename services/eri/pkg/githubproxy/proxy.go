@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -40,6 +41,7 @@ const (
 	ghcrTokenURLEnv     = "AERIAL_GHCR_TOKEN_UPSTREAM"
 	mcpURLEnv           = "AERIAL_GITHUB_MCP_UPSTREAM"
 	patMissingBody      = `{"error":"GitHub PAT not configured"}`
+	credUnavailableBody = `{"error":"GitHub credential unavailable"}`
 )
 
 var httpClient = &http.Client{
@@ -57,9 +59,9 @@ func APIHandler(cfg *config.Config) http.HandlerFunc {
 // On HTTP 401 from upstream for a GitHub App token, it invalidates the token.
 func APIHandlerWithTokenSource(cfg *config.Config, tokenSrc githubauth.TokenSource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		tok, source, ok := resolveToken(r.Context(), cfg, tokenSrc)
-		if !ok {
-			http.Error(w, patMissingBody, http.StatusServiceUnavailable)
+		tok, source, errBody := resolveToken(r.Context(), cfg, tokenSrc)
+		if errBody != "" {
+			http.Error(w, errBody, http.StatusServiceUnavailable)
 			return
 		}
 		body, ok := scanAPIWrite(w, r, cfg, tok)
@@ -81,9 +83,9 @@ func GitHandler(cfg *config.Config) http.HandlerFunc {
 // On HTTP 401 from upstream for a GitHub App token, it invalidates the token.
 func GitHandlerWithTokenSource(cfg *config.Config, tokenSrc githubauth.TokenSource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		tok, source, ok := resolveToken(r.Context(), cfg, tokenSrc)
-		if !ok {
-			http.Error(w, patMissingBody, http.StatusServiceUnavailable)
+		tok, source, errBody := resolveToken(r.Context(), cfg, tokenSrc)
+		if errBody != "" {
+			http.Error(w, errBody, http.StatusServiceUnavailable)
 			return
 		}
 		authVal := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + tok))
@@ -193,9 +195,9 @@ func MCPHandler(cfg *config.Config) http.HandlerFunc {
 // for a GitHub App token, it invalidates the token.
 func MCPHandlerWithTokenSource(cfg *config.Config, tokenSrc githubauth.TokenSource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		tok, source, ok := resolveToken(r.Context(), cfg, tokenSrc)
-		if !ok {
-			http.Error(w, patMissingBody, http.StatusServiceUnavailable)
+		tok, source, errBody := resolveToken(r.Context(), cfg, tokenSrc)
+		if errBody != "" {
+			http.Error(w, errBody, http.StatusServiceUnavailable)
 			return
 		}
 		if r.URL.Path != MCPPrefix && r.URL.Path != MCPPrefix+"/" {
@@ -281,19 +283,23 @@ func copyAndFlush(w http.ResponseWriter, f http.Flusher, r io.Reader) {
 	}
 }
 
-func resolveToken(ctx context.Context, cfg *config.Config, tokenSrc githubauth.TokenSource) (string, string, bool) {
+func resolveToken(ctx context.Context, cfg *config.Config, tokenSrc githubauth.TokenSource) (tok, source, errBody string) {
 	if tokenSrc != nil {
-		tok, src, err := tokenSrc.Token(ctx)
-		if err == nil && tok != "" {
-			return tok, src, true
+		t, src, err := tokenSrc.Token(ctx)
+		if err != nil {
+			log.Printf("[githubproxy] resolve GitHub credential failed: %v", err)
+			return "", "", credUnavailableBody
 		}
-		return "", "", false
+		if t == "" {
+			return "", "", credUnavailableBody
+		}
+		return t, src, ""
 	}
 	pat, ok := resolvePAT(cfg)
 	if !ok {
-		return "", "", false
+		return "", "", patMissingBody
 	}
-	return pat, githubauth.SourcePAT, true
+	return pat, githubauth.SourcePAT, ""
 }
 
 func resolvePAT(cfg *config.Config) (string, bool) {

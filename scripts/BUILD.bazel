@@ -24,3 +24,9 @@ sh_test(
     srcs = ["affected-restate-tests_test.sh"],
     data = ["affected-restate-tests.sh"],
 )
+
+sh_test(
+    name = "aerial_pr_test",
+    srcs = ["aerial-pr_test.sh"],
+    data = ["aerial-pr.sh"],
+)

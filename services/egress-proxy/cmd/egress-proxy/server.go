@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/samber/oops"
 	"golang.org/x/sync/errgroup"
 
@@ -119,6 +120,51 @@ func RedactHandler() http.Handler {
 	})
 }
 
+var (
+	githubRequestsBySource = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "github_requests_by_source_total",
+		Help: "GitHub egress proxy requests sent, by credential source (app or pat).",
+	}, []string{"source"})
+	githubTokenMints = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "github_token_mint_total",
+		Help: "GitHub App installation token mints, by result.",
+	}, []string{"result"})
+	githubCredentialConfigured = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "github_credential_configured",
+		Help: "1 for the github_credential choice currently configured (app or pat), 0 otherwise.",
+	}, []string{"credential"})
+)
+
+func init() {
+	metrics.Registry.MustRegister(githubRequestsBySource, githubTokenMints, githubCredentialConfigured)
+}
+
+type promGitHubMetrics struct{}
+
+func (promGitHubMetrics) IncRequest(source string) {
+	githubRequestsBySource.WithLabelValues(source).Inc()
+}
+
+func (promGitHubMetrics) SetRateLimitRemaining(string, float64) {}
+
+func (promGitHubMetrics) IncTokenMint(result string) {
+	githubTokenMints.WithLabelValues(result).Inc()
+}
+
+func setGitHubCredentialConfigured(cred string) {
+	active := githubauth.SourceApp
+	if strings.EqualFold(strings.TrimSpace(cred), githubauth.SourcePAT) {
+		active = githubauth.SourcePAT
+	}
+	for _, c := range []string{githubauth.SourceApp, githubauth.SourcePAT} {
+		v := 0.0
+		if c == active {
+			v = 1
+		}
+		githubCredentialConfigured.WithLabelValues(c).Set(v)
+	}
+}
+
 // reloadableTokenSource wraps a githubauth.TokenSource and rebuilds it whenever
 // GitHub App IDs, PAT, or private key change on config reload.
 type reloadableTokenSource struct {
@@ -133,51 +179,37 @@ type reloadableTokenSource struct {
 }
 
 func resolveAppPrivateKey(cur *config.ConfigData, getenv func(string) string) string {
-	if cur != nil && strings.TrimSpace(cur.GitHubAppPrivateKey) != "" {
+	if strings.TrimSpace(cur.GitHubAppPrivateKey) != "" {
 		return cur.GitHubAppPrivateKey
 	}
-	if getenv != nil {
-		return getenv("GITHUB_APP_PRIVATE_KEY")
-	}
-	return ""
+	return getenv("GITHUB_APP_PRIVATE_KEY")
 }
 
 func buildSelectingTokenSource(appCfg *config.Config, appID, instID, keyPEM, pat, apiURL string, mintClient *http.Client) githubauth.TokenSource {
 	appSrc := githubauth.NewTokenSourceFromValues(appID, instID, keyPEM, pat, githubauth.FromValuesOptions{
-		APIURL: apiURL,
-		Client: mintClient,
+		APIURL:  apiURL,
+		Client:  mintClient,
+		Metrics: promGitHubMetrics{},
 	})
 	choose := func() string {
-		if appCfg == nil {
-			return githubauth.SourceApp
-		}
 		return appCfg.Current().GitHubCredential
 	}
 	return githubauth.NewSelectingTokenSource(appSrc, githubauth.NewStaticTokenSource(pat), choose)
 }
 
 func newReloadableTokenSource(appCfg *config.Config, getenv func(string) string, mintClient *http.Client) *reloadableTokenSource {
-	if getenv == nil {
-		getenv = os.Getenv
-	}
-	var appID, instID, pat string
-	var cur *config.ConfigData
-	if appCfg != nil {
-		cur = appCfg.Current()
-		appID = cur.GitHubAppID
-		instID = cur.GitHubAppInstallationID
-		pat = cur.GitHubPAT
-	}
+	cur := appCfg.Current()
 	keyPEM := resolveAppPrivateKey(cur, getenv)
 	if strings.TrimSpace(keyPEM) != "" {
 		sanitizer.RegisterSensitiveTokens(keyPEM)
 	}
+	setGitHubCredentialConfigured(cur.GitHubCredential)
 	apiURL := strings.TrimSpace(getenv("GITHUB_API_URL"))
 	return &reloadableTokenSource{
-		src:    buildSelectingTokenSource(appCfg, appID, instID, keyPEM, pat, apiURL, mintClient),
-		appID:  appID,
-		instID: instID,
-		pat:    pat,
+		src:    buildSelectingTokenSource(appCfg, cur.GitHubAppID, cur.GitHubAppInstallationID, keyPEM, cur.GitHubPAT, apiURL, mintClient),
+		appID:  cur.GitHubAppID,
+		instID: cur.GitHubAppInstallationID,
+		pat:    cur.GitHubPAT,
 		keyPEM: keyPEM,
 		apiURL: apiURL,
 		client: mintClient,
@@ -186,33 +218,21 @@ func newReloadableTokenSource(appCfg *config.Config, getenv func(string) string,
 
 // Reload rebuilds the underlying TokenSource if App IDs, PAT, or private key changed.
 func (r *reloadableTokenSource) Reload(appCfg *config.Config, getenv func(string) string) {
-	if r == nil {
-		return
-	}
-	if getenv == nil {
-		getenv = os.Getenv
-	}
-	var appID, instID, pat string
-	var cur *config.ConfigData
-	if appCfg != nil {
-		cur = appCfg.Current()
-		appID = cur.GitHubAppID
-		instID = cur.GitHubAppInstallationID
-		pat = cur.GitHubPAT
-	}
+	cur := appCfg.Current()
+	setGitHubCredentialConfigured(cur.GitHubCredential)
 	keyPEM := resolveAppPrivateKey(cur, getenv)
 	if strings.TrimSpace(keyPEM) != "" {
 		sanitizer.RegisterSensitiveTokens(keyPEM)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if appID == r.appID && instID == r.instID && pat == r.pat && keyPEM == r.keyPEM {
+	if cur.GitHubAppID == r.appID && cur.GitHubAppInstallationID == r.instID && cur.GitHubPAT == r.pat && keyPEM == r.keyPEM {
 		return
 	}
-	r.src = buildSelectingTokenSource(appCfg, appID, instID, keyPEM, pat, r.apiURL, r.client)
-	r.appID = appID
-	r.instID = instID
-	r.pat = pat
+	r.src = buildSelectingTokenSource(appCfg, cur.GitHubAppID, cur.GitHubAppInstallationID, keyPEM, cur.GitHubPAT, r.apiURL, r.client)
+	r.appID = cur.GitHubAppID
+	r.instID = cur.GitHubAppInstallationID
+	r.pat = cur.GitHubPAT
 	r.keyPEM = keyPEM
 }
 
@@ -220,7 +240,11 @@ func (r *reloadableTokenSource) Token(ctx context.Context) (string, string, erro
 	r.mu.RLock()
 	src := r.src
 	r.mu.RUnlock()
-	return src.Token(ctx)
+	tok, source, err := src.Token(ctx)
+	if err == nil && tok != "" {
+		promGitHubMetrics{}.IncRequest(source)
+	}
+	return tok, source, err
 }
 
 func (r *reloadableTokenSource) Invalidate(value string) {

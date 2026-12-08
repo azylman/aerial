@@ -891,11 +891,9 @@ func TestTokenSourceHandlers(t *testing.T) {
 
 	t.Setenv("GITHUB_API_URL", upstream.URL)
 	t.Setenv("AERIAL_GITHUB_GIT_UPSTREAM", upstream.URL)
-	t.Setenv("AERIAL_GHCR_TOKEN_UPSTREAM", upstream.URL+"/token")
 	t.Setenv("AERIAL_GITHUB_MCP_UPSTREAM", upstream.URL+"/mcp")
 
 	// base64("x-access-token:ghs_app_tok") = eC1hY2Nlc3MtdG9rZW46Z2hzX2FwcF90b2s=
-	// base64("x-access-token:ghp_static_pat") = eC1hY2Nlc3MtdG9rZW46Z2hwX3N0YXRpY19wYXQ=
 	tests := []struct {
 		name           string
 		target         string
@@ -918,10 +916,6 @@ func TestTokenSourceHandlers(t *testing.T) {
 		{
 			name: "mcp uses app token", target: "/internal/github-mcp", method: http.MethodPost,
 			tok: "ghs_app_tok", src: githubauth.SourceApp, wantStatus: http.StatusOK, wantAuth: "Bearer ghs_app_tok",
-		},
-		{
-			name: "ghcr stays strictly on PAT", target: "/internal/github-ghcr-token?service=ghcr.io&scope=repository:org/app:pull", method: http.MethodGet,
-			tok: "ghs_app_tok", src: githubauth.SourceApp, wantStatus: http.StatusOK, wantAuth: "Basic eC1hY2Nlc3MtdG9rZW46Z2hwX3N0YXRpY19wYXQ=",
 		},
 		{
 			name: "api 401 invalidates app token", target: "/internal/github-api/user", method: http.MethodGet,
@@ -952,7 +946,6 @@ func TestTokenSourceHandlers(t *testing.T) {
 			mux := http.NewServeMux()
 			mux.Handle(APIPrefix, APIHandlerWithTokenSource(cfg, stub))
 			mux.Handle(GitPrefix, GitHandlerWithTokenSource(cfg, stub))
-			mux.Handle(GHCRTokenPrefix, GHCRTokenHandler(cfg))
 			mux.Handle(MCPPrefix, MCPHandlerWithTokenSource(cfg, stub))
 
 			rec := httptest.NewRecorder()
@@ -964,6 +957,9 @@ func TestTokenSourceHandlers(t *testing.T) {
 			mux.ServeHTTP(rec, req)
 
 			require.Equal(t, tc.wantStatus, rec.Code)
+			if tc.wantStatus == http.StatusServiceUnavailable {
+				assert.Contains(t, rec.Body.String(), "GitHub credential unavailable")
+			}
 			if tc.wantAuth != "" {
 				var echo upstreamEcho
 				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &echo))
