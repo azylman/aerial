@@ -1,0 +1,25 @@
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "poller",
+    srcs = ["poller.go"],
+    importpath = "github.com/azylman/aerial/mcp/bsky-mcp/internal/poller",
+    visibility = ["//mcp/bsky-mcp:__subpackages__"],
+    deps = [
+        "//mcp/bsky-mcp/internal/atproto",
+        "//pkg/pubsub",
+    ],
+)
+
+go_test(
+    name = "poller_test",
+    srcs = ["poller_test.go"],
+    deps = [
+        ":poller",
+        "//mcp/bsky-mcp/internal/atproto",
+        "//pkg/pubsub",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

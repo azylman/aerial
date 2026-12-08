@@ -1,0 +1,25 @@
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "mcpserver",
+    srcs = ["server.go"],
+    importpath = "github.com/azylman/aerial/mcp/bsky-mcp/internal/mcpserver",
+    visibility = ["//mcp/bsky-mcp:__subpackages__"],
+    deps = [
+        "//mcp/bsky-mcp/internal/atproto",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+    ],
+)
+
+go_test(
+    name = "mcpserver_test",
+    srcs = ["server_test.go"],
+    deps = [
+        ":mcpserver",
+        "//mcp/bsky-mcp/internal/atproto",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)
