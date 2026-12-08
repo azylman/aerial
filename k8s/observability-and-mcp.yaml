@@ -1741,13 +1741,13 @@ spec:
             - name: GIT_CONFIG_VALUE_0
               value: '*'
             - name: GITSYNC_GITHUB_APP_APPLICATION_ID
-              value: '"${GITHUB_APP_ID:=}"'
+              value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
             - name: GITSYNC_GITHUB_APP_INSTALLATION_ID
-              value: '"${GITHUB_APP_INSTALLATION_ID:=}"'
+              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
             - name: GITSYNC_GITHUB_APP_PRIVATE_KEY_FILE
               value: "/etc/git-sync-secret/GITHUB_APP_PRIVATE_KEY"
             - name: GITSYNC_USERNAME
-              value: '"${GITSYNC_USERNAME:=}"'
+              value: ${quote:="}${GITSYNC_USERNAME:=}${quote:="}
             - name: GITSYNC_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -1794,13 +1794,13 @@ spec:
             - name: GIT_CONFIG_VALUE_0
               value: '*'
             - name: GITSYNC_GITHUB_APP_APPLICATION_ID
-              value: '"${GITHUB_APP_ID:=}"'
+              value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
             - name: GITSYNC_GITHUB_APP_INSTALLATION_ID
-              value: '"${GITHUB_APP_INSTALLATION_ID:=}"'
+              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
             - name: GITSYNC_GITHUB_APP_PRIVATE_KEY_FILE
               value: "/etc/git-sync-secret/GITHUB_APP_PRIVATE_KEY"
             - name: GITSYNC_USERNAME
-              value: '"${GITSYNC_USERNAME:=}"'
+              value: ${quote:="}${GITSYNC_USERNAME:=}${quote:="}
             - name: GITSYNC_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -2908,13 +2908,13 @@ spec:
             - name: GIT_CONFIG_VALUE_0
               value: '*'
             - name: GITSYNC_GITHUB_APP_APPLICATION_ID
-              value: '"${GITHUB_APP_ID:=}"'
+              value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
             - name: GITSYNC_GITHUB_APP_INSTALLATION_ID
-              value: '"${GITHUB_APP_INSTALLATION_ID:=}"'
+              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
             - name: GITSYNC_GITHUB_APP_PRIVATE_KEY_FILE
               value: "/etc/git-sync-secret/GITHUB_APP_PRIVATE_KEY"
             - name: GITSYNC_USERNAME
-              value: '"${GITSYNC_USERNAME:=}"'
+              value: ${quote:="}${GITSYNC_USERNAME:=}${quote:="}
             - name: GITSYNC_PASSWORD
               valueFrom:
                 secretKeyRef:
