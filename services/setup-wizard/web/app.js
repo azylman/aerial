@@ -569,7 +569,18 @@
     if (!raw && window.location.protocol === 'https:') {
       return window.location.origin;
     }
-    return raw;
+    if (!raw) {
+      return '';
+    }
+    try {
+      var parsed = new URL(raw);
+      if (parsed.protocol !== 'https:') {
+        return '';
+      }
+      return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+    } catch (_) {
+      return '';
+    }
   }
 
   function updateXCallbackDisplay() {
@@ -583,7 +594,10 @@
 
   function buildXConnectURL(alias) {
     var oauthBase = getXOAuthBaseURL();
-    return oauthBase ? (oauthBase + '/oauth/x/' + encodeURIComponent(alias) + '/start') : '#';
+    if (!oauthBase || !/^https:\/\//i.test(oauthBase)) {
+      return '#';
+    }
+    return oauthBase + '/oauth/x/' + encodeURIComponent(alias) + '/start';
   }
 
   function renderXAccounts() {
