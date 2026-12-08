@@ -17,8 +17,8 @@ func TestLoadTargetMCPConfig_MCPProxy(t *testing.T) {
 	servers := map[string]json.RawMessage{
 		"docket":  json.RawMessage(`{"serverUrl":"http://docket.aerial/mcp?team=1","headers":{"Authorization":"Bearer tok"}}`),
 		"kernel":  json.RawMessage(`{"url":"http://kernel.aerial/mcp","type":"http"}`),
-		"github":  json.RawMessage(`{"url":"http://github.aerial/mcp","type":"http","instructions":"Use github sparingly","enabled_tools":["issue_read","search_code"],"disabled_tools":["delete_repo"],"response_filters":{"search_code":".items[] | {name: .name, path: .path}","bad_filter":"[invalid jq"}}`),
-		"discord": json.RawMessage(`{"url":"http://discord.aerial/mcp","type":"http","instructions":"Use discord carefully","enabledTools":["send_message"],"disabledTools":["kick_member"],"responseFilters":{"send_message":"."}}`),
+		"github":  json.RawMessage(`{"url":"http://github.aerial/mcp","type":"http","instructions":"Use github sparingly","enabled_tools":["issue_read","search_code"],"disabled_tools":["delete_repo"],"require_approval_tools":["create_issue"],"response_filters":{"search_code":".items[] | {name: .name, path: .path}","bad_filter":"[invalid jq"}}`),
+		"discord": json.RawMessage(`{"url":"http://discord.aerial/mcp","type":"http","instructions":"Use discord carefully","enabledTools":["send_message"],"disabledTools":["kick_member"],"requireApprovalTools":["delete_message"],"responseFilters":{"send_message":"."}}`),
 		"legacy":  json.RawMessage(`{"url":"http://legacy.aerial/sse","type":"sse"}`),
 		"browser": json.RawMessage(`{"command":"npx","args":["browser-mcp"]}`),
 	}
@@ -187,6 +187,7 @@ func assertPolicyExpectations(t *testing.T, routes *MCPProxyRoutes) {
 	assert.Equal(t, "Use github sparingly", ghPolicy.Instructions, "github instructions")
 	assert.True(t, ghPolicy.EnabledTools["issue_read"] && ghPolicy.EnabledTools["search_code"], "github enabled tools = %+v, want issue_read and search_code", ghPolicy.EnabledTools)
 	assert.True(t, ghPolicy.DisabledTools["delete_repo"], "github disabled tools = %+v, want delete_repo", ghPolicy.DisabledTools)
+	assert.True(t, ghPolicy.RequiresApproval("create_issue"), "github approval required tools = %+v, want create_issue", ghPolicy.ApprovalRequiredTools)
 	assert.True(t, ghPolicy.DisabledTools["bad_filter"], "github disabled tools = %+v, want bad_filter disabled due to invalid filter", ghPolicy.DisabledTools)
 	assert.NotNil(t, ghPolicy.ResponseFilters["search_code"], "github search_code filter missing")
 	assert.Nil(t, ghPolicy.ResponseFilters["bad_filter"], "github bad_filter unexpectedly compiled")
@@ -196,22 +197,27 @@ func assertPolicyExpectations(t *testing.T, routes *MCPProxyRoutes) {
 	assert.Equal(t, "Use discord carefully", dcPolicy.Instructions, "discord instructions")
 	assert.True(t, dcPolicy.EnabledTools["send_message"], "discord enabled tools = %+v, want send_message", dcPolicy.EnabledTools)
 	assert.True(t, dcPolicy.DisabledTools["kick_member"], "discord disabled tools = %+v, want kick_member", dcPolicy.DisabledTools)
+	assert.True(t, dcPolicy.RequiresApproval("DELETE_MESSAGE"), "discord approval required tools = %+v, want delete_message", dcPolicy.ApprovalRequiredTools)
 	assert.NotNil(t, dcPolicy.ResponseFilters["send_message"], "discord send_message filter missing")
 
 	rawMap := map[string]any{
 		"slice_server": map[string]any{
-			"url":              "http://slice.aerial/mcp",
-			"enabled_tools":    []string{"slice_tool", " "},
-			"disabled_tools":   []string{"bad_slice"},
-			"response_filters": map[string]string{"slice_tool": "."},
+			"url":                    "http://slice.aerial/mcp",
+			"enabled_tools":          []string{"slice_tool", " "},
+			"disabled_tools":         []string{"bad_slice"},
+			"require_approval_tools": []string{"slice_tool"},
+			"response_filters":       map[string]string{"slice_tool": "."},
 		},
 		"invalid_entry": "not_map",
 		"empty_url":     map[string]any{"name": "no_url"},
 	}
 	routes.rewrite(TargetVoice, rawMap)
 	StripProxyPolicyFields(rawMap)
+	sliceEntry, ok := rawMap["slice_server"].(map[string]any)
+	require.True(t, ok)
+	assert.NotContains(t, sliceEntry, "require_approval_tools")
 	slicePolicy, ok := routes.Policy(string(TargetVoice), "slice_server")
-	assert.True(t, ok && slicePolicy.EnabledTools["slice_tool"] && slicePolicy.DisabledTools["bad_slice"] && slicePolicy.ResponseFilters["slice_tool"] != nil, "slice_server policy not extracted properly: %+v", slicePolicy)
+	assert.True(t, ok && slicePolicy.EnabledTools["slice_tool"] && slicePolicy.DisabledTools["bad_slice"] && slicePolicy.RequiresApproval("slice_tool") && slicePolicy.ResponseFilters["slice_tool"] != nil, "slice_server policy not extracted properly: %+v", slicePolicy)
 }
 
 func TestExtractResponseFilters_AfterConfigLoad(t *testing.T) {
@@ -549,7 +555,7 @@ func TestResolveDiscordMCPServers(t *testing.T) {
 	cfg := config.NewFromData(&config.ConfigData{
 		McpServers: config.TargetMcpConfig{
 			Common: map[string]json.RawMessage{
-				"ha":        json.RawMessage(`{"serverUrl":"http://ha-mcp.aerial/mcp","headers":{"X-Test":"1"},"enabledTools":["turn_on","turn_off"],"disabledTools":["turn_off"]}`),
+				"ha":        json.RawMessage(`{"serverUrl":"http://ha-mcp.aerial/mcp","headers":{"X-Test":"1"},"enabledTools":["turn_on","turn_off"],"disabledTools":["turn_off"],"requireApprovalTools":["turn_on"]}`),
 				"stdio_srv": json.RawMessage(`{"command":"/usr/bin/foo","args":["--bar"]}`),
 				"sse_srv":   json.RawMessage(`{"type":"sse","url":"http://sse.aerial/events"}`),
 				"approvals": json.RawMessage(`{"url":"http://127.0.0.1:8080/internal/approvals/mcp"}`),
@@ -578,4 +584,8 @@ func TestResolveDiscordMCPServers(t *testing.T) {
 	assert.False(t, ha.Policy.AllowsTool("turn_off"))
 	assert.False(t, ha.Policy.AllowsTool("other_tool"))
 	assert.False(t, ha.Policy.AllowsTool(""))
+	assert.True(t, ha.Policy.RequiresApproval("turn_on"))
+	assert.True(t, ha.Policy.RequiresApproval(" TURN_ON "))
+	assert.False(t, ha.Policy.RequiresApproval("turn_off"))
+	assert.False(t, ha.Policy.RequiresApproval(""))
 }

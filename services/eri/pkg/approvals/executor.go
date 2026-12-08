@@ -253,12 +253,15 @@ func isToolsCallRequest(req *http.Request) bool {
 
 func (rt *approvalRoundTripper) prepareRequest(req *http.Request) (*http.Request, bool) {
 	outReq := req
-	if rt.shouldInjectAuth != nil && rt.bearerToken != nil && req.Header.Get("Authorization") == "" && rt.shouldInjectAuth(req.URL) {
-		if tok := rt.bearerToken(); tok != "" {
-			clone := req.Clone(req.Context())
-			clone.Header.Set("Authorization", "Bearer "+tok)
-			outReq = clone
+	if rt.shouldInjectAuth != nil && rt.shouldInjectAuth(req.URL) {
+		clone := req.Clone(req.Context())
+		clone.Header.Set(env.HeaderAerialApproved, "true")
+		if rt.bearerToken != nil && clone.Header.Get("Authorization") == "" {
+			if tok := rt.bearerToken(); tok != "" {
+				clone.Header.Set("Authorization", "Bearer "+tok)
+			}
 		}
+		outReq = clone
 	}
 	isToolsCall := (rt.onToolCallSent != nil || rt.onToolCallStatus != nil) && isToolsCallRequest(outReq)
 	if isToolsCall && rt.onToolCallSent != nil {

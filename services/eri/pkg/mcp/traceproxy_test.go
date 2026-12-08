@@ -778,6 +778,72 @@ func TestIsBlockedToolCall(t *testing.T) {
 	}
 }
 
+func TestBlockedToolCallReason(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		policy     env.ServerPolicy
+		rawReq     string
+		wantReason mcp.ToolBlockReason
+		wantReqID  any
+		wantTool   string
+	}{
+		{
+			name:       "single approval-required tool returns approval reason",
+			policy:     env.ServerPolicy{ApprovalRequiredTools: map[string]bool{"send_email": true}},
+			rawReq:     `{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"send_email","arguments":{}}}`,
+			wantReason: mcp.ToolBlockApprovalRequired,
+			wantReqID:  float64(11),
+			wantTool:   "send_email",
+		},
+		{
+			name: "disabled wins over approval-required on same tool",
+			policy: env.ServerPolicy{
+				DisabledTools:         map[string]bool{"send_email": true},
+				ApprovalRequiredTools: map[string]bool{"send_email": true},
+			},
+			rawReq:     `{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"send_email","arguments":{}}}`,
+			wantReason: mcp.ToolBlockDisabled,
+			wantReqID:  float64(12),
+			wantTool:   "send_email",
+		},
+		{
+			name: "batch with approval first and disabled second returns disabled",
+			policy: env.ServerPolicy{
+				DisabledTools:         map[string]bool{"delete_repo": true},
+				ApprovalRequiredTools: map[string]bool{"send_email": true},
+			},
+			rawReq:     `[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send_email"}},{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"delete_repo"}}]`,
+			wantReason: mcp.ToolBlockDisabled,
+			wantReqID:  float64(2),
+			wantTool:   "delete_repo",
+		},
+		{
+			name:       "batch with allowed and approval returns approval",
+			policy:     env.ServerPolicy{ApprovalRequiredTools: map[string]bool{"send_email": true}},
+			rawReq:     `[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_email"}},{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"send_email"}}]`,
+			wantReason: mcp.ToolBlockApprovalRequired,
+			wantReqID:  float64(2),
+			wantTool:   "send_email",
+		},
+		{
+			name:       "allowed tool returns none",
+			policy:     env.ServerPolicy{ApprovalRequiredTools: map[string]bool{"send_email": true}},
+			rawReq:     `{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"read_email"}}`,
+			wantReason: mcp.ToolBlockNone,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reason, reqID, tool := mcp.BlockedToolCallReason([]byte(tc.rawReq), tc.policy)
+			assert.Equal(t, tc.wantReason, reason)
+			assert.Equal(t, tc.wantReqID, reqID)
+			assert.Equal(t, tc.wantTool, tool)
+		})
+	}
+}
+
 type traceProxyShapingCase struct {
 	name            string
 	path            string
@@ -793,7 +859,7 @@ func handleShapingUpstream(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/list":
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"allowed_tool"},{"name":"blocked_tool"}]}}`))
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"allowed_tool"},{"name":"blocked_tool"},{"name":"approval_tool","description":"Needs approval."}]}}`))
 	case "/init":
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2024-11-05"}}`))
@@ -859,8 +925,9 @@ func runTraceProxyShapingCase(t *testing.T, filterCode *gojq.Code, tc traceProxy
 		},
 		policies: map[string]env.ServerPolicy{
 			"discord/serverA": {
-				Instructions:  "Server instructions",
-				DisabledTools: map[string]bool{"blocked_tool": true},
+				Instructions:          "Server instructions",
+				DisabledTools:         map[string]bool{"blocked_tool": true},
+				ApprovalRequiredTools: map[string]bool{"approval_tool": true},
 				ResponseFilters: map[string]*gojq.Code{
 					"error_tool":  filterCode,
 					"filter_tool": filterCode,
@@ -911,11 +978,21 @@ func TestTraceProxy_ShapingAndPolicy(t *testing.T) {
 			wantUpstream:    false,
 		},
 		{
-			name:           "tools/list response filtered",
+			name:            "approval-required tool call returns 200 -32005 error directing to stage_approval without calling upstream",
+			path:            "/internal/mcp-proxy/discord/serverA",
+			body:            `{"jsonrpc":"2.0","id":100,"method":"tools/call","params":{"name":"approval_tool","arguments":{}}}`,
+			wantStatusCode:  http.StatusOK,
+			wantContentType: "application/json",
+			wantSub:         `"code":-32005`,
+			dontWantSub:     `item1`,
+			wantUpstream:    false,
+		},
+		{
+			name:           "tools/list response filtered and annotates approval-required tools",
 			path:           "/internal/mcp-proxy/discord/serverA",
 			body:           `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
 			wantStatusCode: http.StatusOK,
-			wantSub:        `"name":"allowed_tool"`,
+			wantSub:        `[Requires user approval: stage via approvals/stage_approval.]`,
 			dontWantSub:    `"name":"blocked_tool"`,
 			wantUpstream:   true,
 		},
@@ -977,6 +1054,36 @@ func TestTraceProxy_ShapingAndPolicy(t *testing.T) {
 			runTraceProxyShapingCase(t, filterCode, tc)
 		})
 	}
+}
+
+func TestTraceProxy_StripsAerialApprovedHeader(t *testing.T) {
+	t.Parallel()
+	var gotApproved string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotApproved = r.Header.Get(env.HeaderAerialApproved)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
+	}))
+	defer upstream.Close()
+
+	mux := http.NewServeMux()
+	mcp.NewTraceProxy(mcp.TraceProxyConfig{
+		Upstreams: upstreamMap{"discord/prospera": upstream.URL},
+		Turns:     runner.NewActiveTurnRegistry(),
+	}).Register(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/internal/mcp-proxy/discord/prospera", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(env.HeaderAerialApproved, "true")
+
+	resp, err := srv.Client().Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Empty(t, gotApproved, "TraceProxy must strip X-Aerial-Approved from agent-proxied requests")
 }
 
 type bearerAuthCase struct {

@@ -17,8 +17,21 @@ import (
 )
 
 const (
-	mcpMethodToolsList  = "tools/list"
-	mcpMethodInitialize = "initialize"
+	mcpMethodToolsList     = "tools/list"
+	mcpMethodInitialize    = "initialize"
+	approvalRequiredNotice = "[Requires user approval: stage via approvals/stage_approval.]"
+)
+
+// ToolBlockReason describes why a tools/call request was blocked by ServerPolicy.
+type ToolBlockReason int
+
+const (
+	// ToolBlockNone indicates the tool call is permitted to proceed to upstream.
+	ToolBlockNone ToolBlockReason = iota
+	// ToolBlockDisabled indicates the tool is disabled or not in EnabledTools.
+	ToolBlockDisabled
+	// ToolBlockApprovalRequired indicates the tool requires explicit user approval via approvals/stage_approval.
+	ToolBlockApprovalRequired
 )
 
 // PolicyResolver resolves the ServerPolicy for a target's MCP server.
@@ -27,7 +40,7 @@ type PolicyResolver interface {
 }
 
 func hasActivePolicy(policy env.ServerPolicy) bool {
-	return len(policy.EnabledTools) > 0 || len(policy.DisabledTools) > 0 || policy.Instructions != "" || len(policy.ResponseFilters) > 0
+	return len(policy.EnabledTools) > 0 || len(policy.DisabledTools) > 0 || len(policy.ApprovalRequiredTools) > 0 || policy.Instructions != "" || len(policy.ResponseFilters) > 0
 }
 
 func needsResponseShaping(httpMethod, rpcMethod, tool string, policy env.ServerPolicy) bool {
@@ -36,7 +49,7 @@ func needsResponseShaping(httpMethod, rpcMethod, tool string, policy env.ServerP
 	}
 	switch rpcMethod {
 	case mcpMethodToolsList:
-		return len(policy.EnabledTools) > 0 || len(policy.DisabledTools) > 0
+		return len(policy.EnabledTools) > 0 || len(policy.DisabledTools) > 0 || len(policy.ApprovalRequiredTools) > 0
 	case mcpMethodInitialize:
 		return policy.Instructions != ""
 	case mcpMethodToolsCall:
@@ -52,57 +65,78 @@ type ToolCallParams struct {
 	Arguments json.RawMessage `json:"arguments"`
 }
 
-func isBlockedCall(method string, paramsRaw json.RawMessage, reqID any, policy env.ServerPolicy) (bool, any, string) {
+func evalBlockedCall(method string, paramsRaw json.RawMessage, reqID any, policy env.ServerPolicy) (ToolBlockReason, any, string) {
 	if strings.TrimSpace(method) != mcpMethodToolsCall {
-		return false, nil, ""
+		return ToolBlockNone, nil, ""
 	}
 	if len(bytes.TrimSpace(paramsRaw)) == 0 {
-		return false, nil, ""
+		return ToolBlockNone, nil, ""
 	}
 	var params ToolCallParams
 	if err := json.Unmarshal(paramsRaw, &params); err != nil {
-		return false, nil, ""
+		return ToolBlockNone, nil, ""
 	}
 	clean := strings.ToLower(strings.TrimSpace(params.Name))
 	if clean == "" {
-		return false, nil, ""
+		return ToolBlockNone, nil, ""
 	}
 	if policy.DisabledTools[clean] || (len(policy.EnabledTools) > 0 && !policy.EnabledTools[clean]) {
-		return true, reqID, params.Name
+		return ToolBlockDisabled, reqID, params.Name
 	}
-	return false, nil, ""
+	if policy.ApprovalRequiredTools[clean] {
+		return ToolBlockApprovalRequired, reqID, params.Name
+	}
+	return ToolBlockNone, nil, ""
 }
 
-// IsBlockedToolCall returns whether a JSON-RPC request tries to call a blocked tool.
-// It returns true ONLY when the request is positively identified as tools/call to a disallowed tool.
-// Non-tools/call methods, notifications, and unparseable bodies return false so upstream handles them.
-func IsBlockedToolCall(rawReq []byte, policy env.ServerPolicy) (blocked bool, reqID any, toolName string) {
-	if len(policy.DisabledTools) == 0 && len(policy.EnabledTools) == 0 {
-		return false, nil, ""
+func blockedBatchToolCallReason(trimmed []byte, policy env.ServerPolicy) (ToolBlockReason, any, string) {
+	var batch []json.RawMessage
+	if err := json.Unmarshal(trimmed, &batch); err != nil {
+		return ToolBlockNone, nil, ""
+	}
+	var (
+		approvalBlocked bool
+		approvalReqID   any
+		approvalTool    string
+	)
+	for _, rawItem := range batch {
+		var req struct {
+			ID     any             `json:"id"`
+			Method string          `json:"method"`
+			Params json.RawMessage `json:"params"`
+		}
+		if err := json.Unmarshal(rawItem, &req); err != nil {
+			continue
+		}
+		r, id, name := evalBlockedCall(req.Method, req.Params, req.ID, policy)
+		if r == ToolBlockDisabled {
+			return ToolBlockDisabled, id, name
+		}
+		if r == ToolBlockApprovalRequired && !approvalBlocked {
+			approvalBlocked = true
+			approvalReqID = id
+			approvalTool = name
+		}
+	}
+	if approvalBlocked {
+		return ToolBlockApprovalRequired, approvalReqID, approvalTool
+	}
+	return ToolBlockNone, nil, ""
+}
+
+// BlockedToolCallReason returns why a JSON-RPC request is blocked by policy.
+// Disabled/whitelist denials always take precedence over approval-required denials,
+// including across items in a JSON-RPC batch request.
+func BlockedToolCallReason(rawReq []byte, policy env.ServerPolicy) (reason ToolBlockReason, reqID any, toolName string) {
+	if len(policy.DisabledTools) == 0 && len(policy.EnabledTools) == 0 && len(policy.ApprovalRequiredTools) == 0 {
+		return ToolBlockNone, nil, ""
 	}
 	trimmed := bytes.TrimSpace(rawReq)
 	if len(trimmed) == 0 {
-		return false, nil, ""
+		return ToolBlockNone, nil, ""
 	}
 	if trimmed[0] == '[' {
-		var batch []json.RawMessage
-		if err := json.Unmarshal(trimmed, &batch); err != nil {
-			return false, nil, ""
-		}
-		for _, rawItem := range batch {
-			var req struct {
-				ID     any             `json:"id"`
-				Method string          `json:"method"`
-				Params json.RawMessage `json:"params"`
-			}
-			if err := json.Unmarshal(rawItem, &req); err != nil {
-				continue
-			}
-			if b, id, name := isBlockedCall(req.Method, req.Params, req.ID, policy); b {
-				return true, id, name
-			}
-		}
-		return false, nil, ""
+		return blockedBatchToolCallReason(trimmed, policy)
 	}
 	if trimmed[0] == '{' {
 		var req struct {
@@ -111,11 +145,20 @@ func IsBlockedToolCall(rawReq []byte, policy env.ServerPolicy) (blocked bool, re
 			Params json.RawMessage `json:"params"`
 		}
 		if err := json.Unmarshal(trimmed, &req); err != nil {
-			return false, nil, ""
+			return ToolBlockNone, nil, ""
 		}
-		return isBlockedCall(req.Method, req.Params, req.ID, policy)
+		return evalBlockedCall(req.Method, req.Params, req.ID, policy)
 	}
-	return false, nil, ""
+	return ToolBlockNone, nil, ""
+}
+
+// IsBlockedToolCall returns whether a JSON-RPC request tries to call a blocked tool.
+// It returns true ONLY when the request is positively identified as tools/call to a disallowed
+// or approval-required tool. Non-tools/call methods, notifications, and unparseable bodies return
+// false so upstream handles them.
+func IsBlockedToolCall(rawReq []byte, policy env.ServerPolicy) (blocked bool, reqID any, toolName string) {
+	reason, id, name := BlockedToolCallReason(rawReq, policy)
+	return reason != ToolBlockNone, id, name
 }
 
 // BuildJSONRPCErrorResponse constructs a JSON-RPC 2.0 error response payload.
@@ -162,9 +205,27 @@ func modifyJSONRPCResult(rawResp []byte, mutate func(result map[string]any)) ([]
 	return json.Marshal(root)
 }
 
-// FilterToolsResponse filters tools from a tools/list JSON-RPC response based on policy.
+func annotateApprovalRequired(toolMap map[string]any) {
+	desc, ok := toolMap["description"].(string)
+	if !ok {
+		toolMap["description"] = approvalRequiredNotice
+		return
+	}
+	trimmedDesc := strings.TrimSpace(desc)
+	if strings.Contains(trimmedDesc, approvalRequiredNotice) {
+		return
+	}
+	if trimmedDesc == "" {
+		toolMap["description"] = approvalRequiredNotice
+		return
+	}
+	toolMap["description"] = trimmedDesc + " " + approvalRequiredNotice
+}
+
+// FilterToolsResponse filters tools from a tools/list JSON-RPC response based on policy
+// and annotates tools that require user approval.
 func FilterToolsResponse(rawResp []byte, policy env.ServerPolicy) ([]byte, error) {
-	if len(policy.EnabledTools) == 0 && len(policy.DisabledTools) == 0 {
+	if len(policy.EnabledTools) == 0 && len(policy.DisabledTools) == 0 && len(policy.ApprovalRequiredTools) == 0 {
 		return rawResp, nil
 	}
 	return modifyJSONRPCResult(rawResp, func(result map[string]any) {
@@ -188,6 +249,9 @@ func FilterToolsResponse(rawResp []byte, policy env.ServerPolicy) ([]byte, error
 			}
 			if len(policy.EnabledTools) > 0 && !policy.EnabledTools[clean] {
 				continue
+			}
+			if policy.ApprovalRequiredTools[clean] {
+				annotateApprovalRequired(toolMap)
 			}
 			filtered = append(filtered, toolMap)
 		}
