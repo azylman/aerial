@@ -178,7 +178,9 @@ func TestK8sManifests(t *testing.T) {
 			kubectlBin = filepath.Join(wsRoot, kubectlBin)
 		}
 
-		for _, layer := range []string{".", "infra"} {
+		layers := append([]string{".", "infra"}, discoverAddonLayers(t, k8sDir)...)
+
+		for _, layer := range layers {
 			t.Run(layer, func(t *testing.T) {
 				t.Parallel()
 				cmd := exec.CommandContext(t.Context(), kubectlBin, "kustomize", "--load-restrictor=LoadRestrictionsNone", ".")
@@ -198,7 +200,7 @@ func TestK8sManifests(t *testing.T) {
 		}
 
 		var matches []string
-		for _, pattern := range []string{"*.yaml", filepath.Join("infra", "*.yaml")} {
+		for _, pattern := range []string{"*.yaml", filepath.Join("infra", "*.yaml"), filepath.Join("addons", "*", "*.yaml")} {
 			found, err := filepath.Glob(filepath.Join(k8sDir, pattern))
 			require.NoError(t, err, "glob %s", pattern)
 			require.NotEmpty(t, found, "no yaml files found for %s in %s", pattern, k8sDir)
@@ -246,7 +248,9 @@ func testNoDuplicateResourcesAcrossLayers(t *testing.T) {
 	seen := make(map[k8sResourceKey]string)
 	var duplicates []string
 
-	for _, layer := range []string{"operators", "infra", "."} {
+	layers := append([]string{"operators", "infra", "."}, discoverAddonLayers(t, k8sDir)...)
+
+	for _, layer := range layers {
 		cmd := exec.CommandContext(t.Context(), kubectlBin, "kustomize", "--load-restrictor=LoadRestrictionsNone", ".")
 		cmd.Dir = filepath.Join(k8sDir, layer)
 		out, err := cmd.CombinedOutput()
@@ -262,6 +266,26 @@ func testNoDuplicateResourcesAcrossLayers(t *testing.T) {
 	}
 
 	require.Empty(t, duplicates, "duplicate Kubernetes resources across Flux layers:\n%s", strings.Join(duplicates, "\n"))
+}
+
+// discoverAddonLayers returns relative paths for each addon directory under k8s/addons/.
+func discoverAddonLayers(t *testing.T, k8sDir string) []string {
+	t.Helper()
+	addonDirs, err := filepath.Glob(filepath.Join(k8sDir, "addons", "*"))
+	require.NoError(t, err, "glob addons/*")
+	sort.Strings(addonDirs)
+	var layers []string
+	for _, dir := range addonDirs {
+		info, statErr := os.Stat(dir)
+		require.NoError(t, statErr, "stat %s", dir)
+		if !info.IsDir() {
+			continue
+		}
+		rel, relErr := filepath.Rel(k8sDir, dir)
+		require.NoError(t, relErr, "rel %s", dir)
+		layers = append(layers, rel)
+	}
+	return layers
 }
 
 func decodeResourceKeys(t *testing.T, layer string, rendered []byte) []k8sResourceKey {

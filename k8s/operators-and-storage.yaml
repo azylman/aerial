@@ -52,14 +52,10 @@ metadata:
   name: git-sync-secret
   namespace: default
 spec:
-  data:
-    - remoteRef:
-        key: GITHUB_PAT
-      secretKey: GITHUB_PAT
   dataFrom:
     - find:
         name:
-          regexp: '^GITHUB_APP_PRIVATE_KEY$'
+          regexp: '^(GITHUB_PAT|GITHUB_APP_PRIVATE_KEY)$'
   refreshInterval: 1m
   secretStoreRef:
     kind: SecretStore
@@ -73,14 +69,10 @@ metadata:
   name: coven-secret
   namespace: default
 spec:
-  data:
-    - remoteRef:
-        key: GITHUB_PAT
-      secretKey: GITHUB_PAT
   dataFrom:
     - find:
         name:
-          regexp: '^GITHUB_APP_PRIVATE_KEY$'
+          regexp: '^(GITHUB_PAT|GITHUB_APP_PRIVATE_KEY)$'
   refreshInterval: 1m
   secretStoreRef:
     kind: SecretStore
@@ -111,14 +103,10 @@ metadata:
   name: vanadis-secret
   namespace: default
 spec:
-  data:
-    - remoteRef:
-        key: GITHUB_PAT
-      secretKey: GITHUB_PAT
   dataFrom:
     - find:
         name:
-          regexp: '^GITHUB_APP_PRIVATE_KEY$'
+          regexp: '^(GITHUB_PAT|GITHUB_APP_PRIVATE_KEY)$'
   refreshInterval: 1m
   secretStoreRef:
     kind: SecretStore
@@ -136,13 +124,10 @@ spec:
     - remoteRef:
         key: DISCORD_BOT_TOKEN
       secretKey: DISCORD_BOT_TOKEN
-    - remoteRef:
-        key: GITHUB_PAT
-      secretKey: GITHUB_PAT
   dataFrom:
     - find:
         name:
-          regexp: '^(GITHUB_APP_PRIVATE_KEY|GITHUB_WEBHOOK_SECRET)$'
+          regexp: '^(GITHUB_PAT|GITHUB_APP_PRIVATE_KEY|GITHUB_WEBHOOK_SECRET)$'
   refreshInterval: 1m
   secretStoreRef:
     kind: SecretStore
@@ -160,13 +145,10 @@ spec:
     - remoteRef:
         key: DISCORD_BOT_TOKEN
       secretKey: DISCORD_BOT_TOKEN
-    - remoteRef:
-        key: GITHUB_PAT
-      secretKey: GITHUB_PAT
   dataFrom:
     - find:
         name:
-          regexp: '^(GEMINI_HARNESS_API_KEY|ANTIGRAVITY_OAUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|CODEX_AUTH_JSON|MUSE_AUTH_JSON|1PASSWORD_SERVICE_ACCOUNT_TOKEN)$'
+          regexp: '^(GITHUB_PAT|GEMINI_HARNESS_API_KEY|ANTIGRAVITY_OAUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|CODEX_AUTH_JSON|MUSE_AUTH_JSON|1PASSWORD_SERVICE_ACCOUNT_TOKEN)$'
   refreshInterval: 1m
   secretStoreRef:
     kind: SecretStore
@@ -333,14 +315,10 @@ metadata:
   name: rrsi-trial-auth
   namespace: aerial
 spec:
-  data:
-    - remoteRef:
-        key: GITHUB_PAT
-      secretKey: GITHUB_PAT
   dataFrom:
     - find:
         name:
-          regexp: '^(GEMINI_API_KEY|ANTIGRAVITY_OAUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|MUSE_API_KEY|MUSE_AUTH_JSON)$'
+          regexp: '^(GITHUB_PAT|GEMINI_API_KEY|ANTIGRAVITY_OAUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|MUSE_API_KEY|MUSE_AUTH_JSON)$'
   refreshInterval: 1m
   secretStoreRef:
     kind: ClusterSecretStore
@@ -355,10 +333,10 @@ metadata:
   name: ghcr-creds
   namespace: aerial
 spec:
-  data:
-    - remoteRef:
-        key: GITHUB_PAT
-      secretKey: GITHUB_PAT
+  dataFrom:
+    - find:
+        name:
+          regexp: '^GITHUB_PAT$'
   refreshInterval: 1m
   secretStoreRef:
     kind: ClusterSecretStore
@@ -370,4 +348,8 @@ spec:
       type: kubernetes.io/dockerconfigjson
       data:
         .dockerconfigjson: |
+          {{- if .GITHUB_PAT }}
           {"auths":{"ghcr.io":{"username":"x-access-token","password":"{{ .GITHUB_PAT }}","auth":"{{ printf "x-access-token:%s" .GITHUB_PAT | b64enc }}"}}}
+          {{- else }}
+          {"auths":{}}
+          {{- end }}

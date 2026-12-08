@@ -2707,6 +2707,7 @@ spec:
                 secretKeyRef:
                   key: GITHUB_PAT
                   name: git-sync-secret
+                  optional: true
           image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-console:${TAG_AERIAL_CONSOLE:=latest}
           imagePullPolicy: Always
           name: console
@@ -3291,6 +3292,7 @@ spec:
                 secretKeyRef:
                   key: GITHUB_PAT
                   name: vanadis-secret
+                  optional: true
             - name: FLUX_RECEIVER_URL
               valueFrom:
                 secretKeyRef:
