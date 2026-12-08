@@ -1,0 +1,24 @@
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "k8sboot",
+    srcs = ["k8sboot.go"],
+    importpath = "github.com/azylman/aerial/services/setup-wizard/internal/k8sboot",
+    visibility = ["//services/setup-wizard:__subpackages__"],
+    deps = [
+        "//pkg/sanitizer",
+        "@com_github_samber_oops//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "k8sboot_test",
+    srcs = ["k8sboot_test.go"],
+    embed = [":k8sboot"],
+    deps = [
+        "//pkg/sanitizer",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

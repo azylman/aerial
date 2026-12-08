@@ -29,6 +29,8 @@ const (
 var (
 	// ErrUnknownProvider is returned when a requested provider is not in the active config.
 	ErrUnknownProvider = errors.New("unknown oauth broker provider")
+	// ErrUnknownAccount is returned when a requested account is not declared for the provider.
+	ErrUnknownAccount = errors.New("unknown oauth broker account")
 	// ErrMissingCredential is returned when a required env var (static token or client ID/secret) is unset.
 	ErrMissingCredential = errors.New("missing provider credential in environment")
 	// ErrStoreUnavailable is returned when an OAuth2 operation is attempted without a configured Store.
@@ -38,6 +40,7 @@ var (
 // ProviderStatus is the non-secret status summary returned by GET /oauth/status.
 type ProviderStatus struct {
 	Provider        string     `json:"provider"`
+	Account         string     `json:"account"`
 	AuthType        string     `json:"auth_type"`
 	Connected       bool       `json:"connected"`
 	Status          string     `json:"status"`
@@ -152,11 +155,24 @@ func (b *Broker) lookupProvider(provider string) (*Config, ProviderConfig, error
 	return cfg, pc, nil
 }
 
-// GetAccessToken returns a valid Bearer token for provider.
+func (b *Broker) lookupProviderAccount(provider, account string) (*Config, ProviderConfig, string, error) {
+	cfg, pc, err := b.lookupProvider(provider)
+	if err != nil {
+		return nil, ProviderConfig{}, "", err
+	}
+	acc := normalizeAccount(account)
+	if !pc.HasAccount(acc) {
+		return nil, ProviderConfig{}, "", ErrUnknownAccount
+	}
+	return cfg, pc, acc, nil
+}
+
+// GetAccessToken returns a valid Bearer token for (provider, account).
+// Empty account defaults to DefaultAccount.
 // Static providers resolve directly from env with zero DB access.
 // OAuth2 providers read from Postgres and proactively refresh within refresh_leeway.
-func (b *Broker) GetAccessToken(ctx context.Context, provider string) (string, error) {
-	cfg, pc, err := b.lookupProvider(provider)
+func (b *Broker) GetAccessToken(ctx context.Context, provider, account string) (string, error) {
+	cfg, pc, acc, err := b.lookupProviderAccount(provider, account)
 	if err != nil {
 		return "", err
 	}
@@ -171,7 +187,7 @@ func (b *Broker) GetAccessToken(ctx context.Context, provider string) (string, e
 		return "", ErrStoreUnavailable
 	}
 
-	conn, err := b.store.GetConnection(ctx, provider)
+	conn, err := b.store.GetConnection(ctx, provider, acc)
 	if err != nil {
 		return "", err
 	}
@@ -181,10 +197,10 @@ func (b *Broker) GetAccessToken(ctx context.Context, provider string) (string, e
 	if !needsRefresh(conn, pc.EffectiveRefreshLeeway(), b.now()) {
 		return conn.AccessToken, nil
 	}
-	tok, refreshErr := b.refreshLocked(ctx, cfg, provider, pc, "")
+	tok, refreshErr := b.refreshLocked(ctx, cfg, provider, acc, pc, "")
 	if refreshErr != nil {
 		if !errors.Is(refreshErr, ErrNeedsReauth) && (conn.ExpiresAt == nil || conn.ExpiresAt.After(b.now())) {
-			slog.Warn("oauthbroker: proactive refresh failed transiently; serving unexpired token", "provider", provider, "error", refreshErr)
+			slog.Warn("oauthbroker: proactive refresh failed transiently; serving unexpired token", "provider", provider, "account", acc, "error", refreshErr)
 			return conn.AccessToken, nil
 		}
 		return "", refreshErr
@@ -196,8 +212,8 @@ func (b *Broker) GetAccessToken(ctx context.Context, provider string) (string, e
 // FOR UPDATE transaction when an upstream returns 401 for usedAccessToken.
 // If another caller or pod already refreshed the token, it returns the fresh token
 // without calling the upstream token endpoint again.
-func (b *Broker) RefreshIfTokenMatches(ctx context.Context, provider, usedAccessToken string) (string, error) {
-	cfg, pc, err := b.lookupProvider(provider)
+func (b *Broker) RefreshIfTokenMatches(ctx context.Context, provider, account, usedAccessToken string) (string, error) {
+	cfg, pc, acc, err := b.lookupProviderAccount(provider, account)
 	if err != nil {
 		return "", err
 	}
@@ -207,11 +223,11 @@ func (b *Broker) RefreshIfTokenMatches(ctx context.Context, provider, usedAccess
 	if b.store == nil {
 		return "", ErrStoreUnavailable
 	}
-	return b.refreshLocked(ctx, cfg, provider, pc, usedAccessToken)
+	return b.refreshLocked(ctx, cfg, provider, acc, pc, usedAccessToken)
 }
 
-func (b *Broker) refreshLocked(ctx context.Context, cfg *Config, provider string, pc ProviderConfig, usedAccessToken string) (string, error) {
-	res, err := b.store.WithLockedConnection(ctx, provider, func(txCtx context.Context, conn *Connection) (*RefreshUpdate, error) {
+func (b *Broker) refreshLocked(ctx context.Context, cfg *Config, provider, account string, pc ProviderConfig, usedAccessToken string) (string, error) {
+	res, err := b.store.WithLockedConnection(ctx, provider, account, func(txCtx context.Context, conn *Connection) (*RefreshUpdate, error) {
 		if conn.Status == StatusNeedsReauth {
 			return nil, ErrNeedsReauth
 		}
@@ -260,7 +276,7 @@ func (b *Broker) refreshLocked(ctx context.Context, cfg *Config, provider string
 		if res.ShouldAlert {
 			alertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultAlertTimeout)
 			defer cancel()
-			b.sendReauthAlert(alertCtx, cfg, provider, res.Connection.LastError)
+			b.sendReauthAlert(alertCtx, cfg, provider, account, res.Connection.LastError)
 		}
 		return "", ErrNeedsReauth
 	}
@@ -268,9 +284,9 @@ func (b *Broker) refreshLocked(ctx context.Context, cfg *Config, provider string
 }
 
 // ExchangeAuthCode exchanges an authorization code and PKCE verifier for tokens
-// and upserts an active connection in Postgres.
-func (b *Broker) ExchangeAuthCode(ctx context.Context, provider, code, codeVerifier string) (*Connection, error) {
-	cfg, pc, err := b.lookupProvider(provider)
+// and upserts an active connection in Postgres for (provider, account).
+func (b *Broker) ExchangeAuthCode(ctx context.Context, provider, account, code, codeVerifier string) (*Connection, error) {
+	cfg, pc, acc, err := b.lookupProviderAccount(provider, account)
 	if err != nil {
 		return nil, err
 	}
@@ -300,6 +316,7 @@ func (b *Broker) ExchangeAuthCode(ctx context.Context, provider, code, codeVerif
 	}
 	conn := &Connection{
 		Provider:     provider,
+		Account:      acc,
 		AccessToken:  tok.AccessToken,
 		RefreshToken: tok.RefreshToken,
 		TokenType:    tok.TokenType,
@@ -313,11 +330,11 @@ func (b *Broker) ExchangeAuthCode(ctx context.Context, provider, code, codeVerif
 	return conn, nil
 }
 
-// Status returns non-secret connection status for all configured providers.
+// Status returns non-secret connection status for all configured (provider, account) pairs.
 func (b *Broker) Status(ctx context.Context) ([]ProviderStatus, error) {
 	cfg := b.cfg.Current()
 
-	var dbStatuses map[string]ConnectionStatus
+	var dbStatuses map[ConnectionKey]ConnectionStatus
 	if b.store != nil && cfg.HasOAuth2Providers() {
 		var err error
 		dbStatuses, err = b.store.ListConnectionStatuses(ctx)
@@ -343,40 +360,46 @@ func (b *Broker) Status(ctx context.Context) ([]ProviderStatus, error) {
 			}
 			out = append(out, ProviderStatus{
 				Provider:  name,
+				Account:   DefaultAccount,
 				AuthType:  pc.AuthType,
 				Connected: configured,
 				Status:    status,
 			})
 			continue
 		}
-		if b.store == nil {
+		for _, acc := range pc.EffectiveAccounts() {
+			if b.store == nil {
+				out = append(out, ProviderStatus{
+					Provider:  name,
+					Account:   acc,
+					AuthType:  pc.AuthType,
+					Connected: false,
+					Status:    "store_unavailable",
+				})
+				continue
+			}
+			if cs, ok := dbStatuses[ConnectionKey{Provider: name, Account: acc}]; ok {
+				out = append(out, ProviderStatus{
+					Provider:        name,
+					Account:         acc,
+					AuthType:        pc.AuthType,
+					Connected:       cs.Status == StatusActive,
+					Status:          cs.Status,
+					Scope:           cs.Scope,
+					ExpiresAt:       cs.ExpiresAt,
+					LastError:       cs.LastError,
+					LastRefreshedAt: cs.LastRefreshedAt,
+				})
+				continue
+			}
 			out = append(out, ProviderStatus{
 				Provider:  name,
+				Account:   acc,
 				AuthType:  pc.AuthType,
 				Connected: false,
-				Status:    "store_unavailable",
+				Status:    "disconnected",
 			})
-			continue
 		}
-		if cs, ok := dbStatuses[name]; ok {
-			out = append(out, ProviderStatus{
-				Provider:        name,
-				AuthType:        pc.AuthType,
-				Connected:       cs.Status == StatusActive,
-				Status:          cs.Status,
-				Scope:           cs.Scope,
-				ExpiresAt:       cs.ExpiresAt,
-				LastError:       cs.LastError,
-				LastRefreshedAt: cs.LastRefreshedAt,
-			})
-			continue
-		}
-		out = append(out, ProviderStatus{
-			Provider:  name,
-			AuthType:  pc.AuthType,
-			Connected: false,
-			Status:    "disconnected",
-		})
 	}
 	return out, nil
 }
@@ -519,13 +542,17 @@ func needsRefresh(conn *Connection, leeway time.Duration, now time.Time) bool {
 	return !now.Add(leeway).Before(*conn.ExpiresAt)
 }
 
-func (b *Broker) sendReauthAlert(ctx context.Context, cfg *Config, provider, reason string) {
+func (b *Broker) sendReauthAlert(ctx context.Context, cfg *Config, provider, account, reason string) {
 	if cfg == nil || strings.TrimSpace(cfg.AlertURL) == "" {
 		return
 	}
+	label := provider
+	if acc := normalizeAccount(account); acc != DefaultAccount {
+		label = provider + " (" + acc + ")"
+	}
 	payload, err := json.Marshal(map[string]string{
 		"channel_id": cfg.EffectiveSystemChannel(),
-		"content":    "OAuth2 provider " + provider + " requires re-authorization (" + sanitizeErrorText(reason) + ").",
+		"content":    "OAuth2 provider " + label + " requires re-authorization (" + sanitizeErrorText(reason) + ").",
 	})
 	if err != nil {
 		return

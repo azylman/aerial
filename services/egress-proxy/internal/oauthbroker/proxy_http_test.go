@@ -211,21 +211,21 @@ func TestBroker_DegradedNilStore(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	gotStatic, err := degraded.GetAccessToken(t.Context(), "static_p")
+	gotStatic, err := degraded.GetAccessToken(t.Context(), "static_p", "")
 	require.NoError(t, err)
 	assert.Equal(t, "static-live-token", gotStatic)
-	_, err = degraded.GetAccessToken(t.Context(), "x")
+	_, err = degraded.GetAccessToken(t.Context(), "x", "")
 	assert.ErrorIs(t, err, ErrStoreUnavailable)
-	_, err = degraded.RefreshIfTokenMatches(t.Context(), "x", "old")
+	_, err = degraded.RefreshIfTokenMatches(t.Context(), "x", "", "old")
 	assert.ErrorIs(t, err, ErrStoreUnavailable)
-	_, err = degraded.ExchangeAuthCode(t.Context(), "x", "code", "verifier")
+	_, err = degraded.ExchangeAuthCode(t.Context(), "x", "", "code", "verifier")
 	assert.ErrorIs(t, err, ErrStoreUnavailable)
 
 	statuses, err := degraded.Status(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []ProviderStatus{
-		{Provider: "static_p", AuthType: AuthTypeStatic, Connected: true, Status: "configured"},
-		{Provider: "x", AuthType: AuthTypeOAuth2, Connected: false, Status: "store_unavailable"},
+		{Provider: "static_p", Account: DefaultAccount, AuthType: AuthTypeStatic, Connected: true, Status: "configured"},
+		{Provider: "x", Account: DefaultAccount, AuthType: AuthTypeOAuth2, Connected: false, Status: "store_unavailable"},
 	}, statuses)
 
 	proxyH := ProxyHandler(degraded)
@@ -241,4 +241,164 @@ func TestBroker_DegradedNilStore(t *testing.T) {
 	oauthStartRec := httptest.NewRecorder()
 	OAuthHandler(degraded).ServeHTTP(oauthStartRec, httptest.NewRequest(http.MethodGet, "/oauth/x/start", http.NoBody))
 	assert.Equal(t, http.StatusServiceUnavailable, oauthStartRec.Code)
+}
+
+func TestParseProxyPath_MultiAccount(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		path        string
+		wantProv    string
+		wantAccount string
+		wantSubpath string
+		wantOK      bool
+	}{
+		{
+			name:        "provider_only_defaults_account",
+			path:        "/internal/oauth-mcp/x",
+			wantProv:    "x",
+			wantAccount: DefaultAccount,
+			wantSubpath: "",
+			wantOK:      true,
+		},
+		{
+			name:        "provider_and_subpath_defaults_account",
+			path:        "/internal/oauth-mcp/x/mcp",
+			wantProv:    "x",
+			wantAccount: DefaultAccount,
+			wantSubpath: "mcp",
+			wantOK:      true,
+		},
+		{
+			name:        "explicit_account_no_subpath",
+			path:        "/internal/oauth-mcp/google/@work",
+			wantProv:    "google",
+			wantAccount: "work",
+			wantSubpath: "",
+			wantOK:      true,
+		},
+		{
+			name:        "explicit_account_with_subpath",
+			path:        "/internal/oauth-mcp/google/@personal/v1/mcp",
+			wantProv:    "google",
+			wantAccount: "personal",
+			wantSubpath: "v1/mcp",
+			wantOK:      true,
+		},
+		{
+			name:   "empty_account_after_at_rejected",
+			path:   "/internal/oauth-mcp/google/@/mcp",
+			wantOK: false,
+		},
+		{
+			name:   "bare_at_rejected",
+			path:   "/internal/oauth-mcp/google/@",
+			wantOK: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			prov, acc, sub, ok := parseProxyPath(tc.path)
+			assert.Equal(t, tc.wantOK, ok)
+			assert.Equal(t, tc.wantProv, prov)
+			assert.Equal(t, tc.wantAccount, acc)
+			assert.Equal(t, tc.wantSubpath, sub)
+		})
+	}
+}
+
+func TestProxyHandler_MultiAccountRouting(t *testing.T) {
+	t.Parallel()
+
+	st := testStoreOnly(t)
+	var gotAuth, gotPath string
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotPath = r.URL.Path
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	require.NoError(t, st.UpsertConnection(t.Context(), &Connection{
+		Provider:    "google",
+		Account:     "personal",
+		AccessToken: "tok-personal",
+	}))
+	require.NoError(t, st.UpsertConnection(t.Context(), &Connection{
+		Provider:    "google",
+		Account:     "work",
+		AccessToken: "tok-work",
+	}))
+	require.NoError(t, st.UpsertConnection(t.Context(), &Connection{
+		Provider:    "x",
+		Account:     DefaultAccount,
+		AccessToken: "tok-x-default",
+	}))
+
+	holder, err := NewConfigHolder(&Config{
+		CallbackBaseURL: "https://oauth.lan.example",
+		Providers: map[string]ProviderConfig{
+			"google": {
+				UpstreamURL:     upstream.URL,
+				AuthType:        AuthTypeOAuth2,
+				AuthURL:         "https://accounts.google.example/auth",
+				TokenURL:        "https://accounts.google.example/token",
+				ClientIDEnv:     "G_ID",
+				ClientSecretEnv: "G_SECRET",
+				Accounts: map[string]AccountConfig{
+					"personal": {},
+					"work":     {},
+				},
+			},
+			"x": {
+				UpstreamURL:     upstream.URL,
+				AuthType:        AuthTypeOAuth2,
+				AuthURL:         "https://x.example/auth",
+				TokenURL:        "https://x.example/token",
+				ClientIDEnv:     "X_ID",
+				ClientSecretEnv: "X_SECRET",
+			},
+		},
+	})
+	require.NoError(t, err)
+	broker, err := NewBroker(holder, st, WithProxyClient(upstream.Client()))
+	require.NoError(t, err)
+	h := ProxyHandler(broker)
+
+	// Explicit @personal account routes with tok-personal and strips /@personal from upstream path.
+	rec1 := httptest.NewRecorder()
+	h.ServeHTTP(rec1, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/google/@personal/mcp", strings.NewReader(`{}`)))
+	require.Equal(t, http.StatusOK, rec1.Code)
+	assert.Equal(t, "Bearer tok-personal", gotAuth)
+	assert.Equal(t, "/mcp", gotPath)
+
+	// Explicit @work account routes with tok-work.
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/google/@work/mcp", strings.NewReader(`{}`)))
+	require.Equal(t, http.StatusOK, rec2.Code)
+	assert.Equal(t, "Bearer tok-work", gotAuth)
+	assert.Equal(t, "/mcp", gotPath)
+
+	// Backward-compatible single-account path without /@account routes to default.
+	rec3 := httptest.NewRecorder()
+	h.ServeHTTP(rec3, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/x/mcp", strings.NewReader(`{}`)))
+	require.Equal(t, http.StatusOK, rec3.Code)
+	assert.Equal(t, "Bearer tok-x-default", gotAuth)
+	assert.Equal(t, "/mcp", gotPath)
+
+	// Unknown account returns 404.
+	rec4 := httptest.NewRecorder()
+	h.ServeHTTP(rec4, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/google/@unknown/mcp", strings.NewReader(`{}`)))
+	assert.Equal(t, http.StatusNotFound, rec4.Code)
+	assert.Contains(t, rec4.Body.String(), "unknown account")
+
+	// Omitting /@account on a multi-account provider without "default" returns 404.
+	rec5 := httptest.NewRecorder()
+	h.ServeHTTP(rec5, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/google/mcp", strings.NewReader(`{}`)))
+	assert.Equal(t, http.StatusNotFound, rec5.Code)
+	assert.Contains(t, rec5.Body.String(), "unknown account")
 }
