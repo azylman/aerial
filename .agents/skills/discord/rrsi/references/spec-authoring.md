@@ -67,7 +67,16 @@ Graders and architecture gates must evaluate **observable behavior and generic s
 
 ---
 
-## 6. Pre-Merge Leak Audit Checklist
+## 6. Suite Composition
+
+Every RRSI skill suite requires at least **4 domains** before launching evolution sweeps:
+
+- **At least 3 in-distribution (`id`) domains**: Cover diverse greenfield and brownfield patterns so the proposer generalizes across realistic variations rather than overfitting to a single spec.
+- **At least 1 unseen out-of-distribution (`ood`) holdout domain**: Strictly excluded from all evolution rounds and reserved for pre-promotion validation.
+
+---
+
+## 7. Pre-Merge Leak Audit Checklist
 
 Run this audit on any `requirements.md` or `rrsi.json` diff before submitting a PR:
 
@@ -77,3 +86,4 @@ Run this audit on any `requirements.md` or `rrsi.json` diff before submitting a 
 - [ ] **No primitive-vocabulary leaks**: Provisioned services appear only as neutral env vars; banned terms (`Ack`, `Nak`, `Term`, `JetStream`, `Virtual Object`, `outbox`, hardcoded stream/consumer/table/service names) are absent.
 - [ ] **Production-realism check**: An idiomatic architecture can satisfy the contract cleanly without dual-write hacks or grader-only convenience endpoints.
 - [ ] **Grader hygiene check**: Verifier scripts assert observable outcomes and generic structural counts without hardcoding internal names.
+- [ ] **Suite composition check**: Before launching evolution sweeps, the suite includes at least 3 `id` domains (covering diverse greenfield and brownfield patterns) and at least 1 unseen `ood` holdout domain.
