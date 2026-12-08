@@ -134,7 +134,7 @@ spec:
   dataFrom:
     - find:
         name:
-          regexp: '^(GITHUB_APP_PRIVATE_KEY|GITHUB_WEBHOOK_SECRET)$'
+          regexp: '^(GITHUB_APP_PRIVATE_KEY|GITHUB_WEBHOOK_SECRET|X_CLIENT_SECRET|X_WEBHOOK_SECRET)$'
   refreshInterval: 1m
   secretStoreRef:
     kind: SecretStore
