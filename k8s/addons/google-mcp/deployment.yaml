@@ -13,10 +13,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: google-mcp
   strategy:
-    rollingUpdate:
-      maxSurge: 25%
-      maxUnavailable: 25%
-    type: RollingUpdate
+    type: Recreate
   template:
     metadata:
       labels:
@@ -49,6 +46,8 @@ spec:
               value: streamable-http
             - name: WORKSPACE_MCP_PERMISSIONS
               value: calendar:full tasks:full gmail:full
+            - name: WORKSPACE_MCP_CREDENTIALS_DIR
+              value: /local/credentials
           envFrom:
             - secretRef:
                 name: google-mcp-secret
@@ -76,6 +75,26 @@ spec:
             requests:
               cpu: 25m
               memory: 128Mi
+          volumeMounts:
+            - mountPath: /local/credentials
+              name: google-mcp-creds
+      volumes:
+        - name: google-mcp-creds
+          persistentVolumeClaim:
+            claimName: google-mcp-creds
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: google-mcp-creds
+  namespace: default
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: local-path
 ---
 apiVersion: v1
 kind: Service
@@ -113,6 +132,7 @@ spec:
                 values:
                   - eri
                   - eri-restate
+                  - prospera
                   - vmsingle
                   - gatus
       ports:
