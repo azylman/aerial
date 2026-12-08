@@ -440,6 +440,13 @@ func secretEnvVar(envName, secretName, key string) corev1.EnvVar {
 	}
 }
 
+func optionalSecretEnvVar(envName, secretName, key string) corev1.EnvVar {
+	optional := true
+	ev := secretEnvVar(envName, secretName, key)
+	ev.ValueFrom.SecretKeyRef.Optional = &optional
+	return ev
+}
+
 func shCommand(script string) []string {
 	return []string{"/bin/sh", "-eu", "-c", script}
 }
@@ -540,7 +547,7 @@ func buildGitSyncInitContainer(name, repoURL, gitRef, syncRoot, linkPath, authSe
 			{Name: "GIT_CONFIG_KEY_0", Value: "safe.directory"},
 			{Name: "GIT_CONFIG_VALUE_0", Value: "*"},
 			{Name: "GITSYNC_USERNAME", Value: "x-access-token"},
-			secretEnvVar("GITSYNC_PASSWORD", authSecretName, "GITHUB_PAT"),
+			optionalSecretEnvVar("GITSYNC_PASSWORD", authSecretName, "GITHUB_PAT"),
 		},
 		VolumeMounts: []corev1.VolumeMount{
 			{Name: volumeShare, MountPath: shareMountDir},
