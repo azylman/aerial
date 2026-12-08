@@ -23,6 +23,7 @@ const (
 	stateCookiePrefix        = "oauth_state_"
 	oauthStatusPath          = "/oauth/status"
 	oauthPathPrefix          = "/oauth/"
+	oauthActionStart         = "start"
 	errUnknownOAuth2Provider = "unknown oauth2 provider"
 )
 
@@ -39,8 +40,8 @@ var (
 )
 
 // OAuthHandler serves the LAN-only OAuth2 browser routes:
-// GET /oauth/status, GET /oauth/{provider}/start, POST /oauth/{provider}/start,
-// and GET /oauth/{provider}/callback.
+// GET /oauth/status, GET/POST /oauth/{provider}/start,
+// GET/POST /oauth/{provider}/{account}/start, and GET /oauth/{provider}/callback.
 func OAuthHandler(broker *Broker) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == oauthStatusPath {
@@ -52,19 +53,19 @@ func OAuthHandler(broker *Broker) http.Handler {
 			return
 		}
 
-		provider, action, ok := parseOAuthPath(r.URL.Path)
+		provider, account, action, ok := parseOAuthPath(r.URL.Path)
 		if !ok {
 			writeJSONError(w, http.StatusNotFound, "not found")
 			return
 		}
 
 		switch action {
-		case "start":
+		case oauthActionStart:
 			switch r.Method {
 			case http.MethodGet:
-				handleOAuthStartConfirm(w, broker, provider)
+				handleOAuthStartConfirm(w, broker, provider, account)
 			case http.MethodPost:
-				handleOAuthStartPost(w, r, broker, provider)
+				handleOAuthStartPost(w, r, broker, provider, account)
 			default:
 				writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 			}
@@ -80,16 +81,29 @@ func OAuthHandler(broker *Broker) http.Handler {
 	})
 }
 
-func parseOAuthPath(p string) (provider, action string, ok bool) {
+func parseOAuthPath(p string) (provider, account, action string, ok bool) {
 	if !strings.HasPrefix(p, oauthPathPrefix) {
-		return "", "", false
+		return "", "", "", false
 	}
 	rest := strings.TrimPrefix(p, oauthPathPrefix)
 	parts := strings.Split(rest, "/")
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return "", "", false
+	switch len(parts) {
+	case 2:
+		if parts[0] == "" || parts[1] == "" {
+			return "", "", "", false
+		}
+		if parts[1] == oauthActionStart {
+			return parts[0], DefaultAccount, oauthActionStart, true
+		}
+		return parts[0], "", parts[1], true
+	case 3:
+		if parts[0] == "" || parts[1] == "" || parts[2] != oauthActionStart {
+			return "", "", "", false
+		}
+		return parts[0], parts[1], oauthActionStart, true
+	default:
+		return "", "", "", false
 	}
-	return parts[0], parts[1], true
 }
 
 func handleOAuthStatus(w http.ResponseWriter, r *http.Request, broker *Broker) {
@@ -101,8 +115,8 @@ func handleOAuthStatus(w http.ResponseWriter, r *http.Request, broker *Broker) {
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"providers": statuses})
 }
 
-func handleOAuthStartConfirm(w http.ResponseWriter, broker *Broker, provider string) {
-	_, pc, err := broker.lookupProvider(provider)
+func handleOAuthStartConfirm(w http.ResponseWriter, broker *Broker, provider, account string) {
+	_, pc, acc, err := broker.lookupProviderAccount(provider, account)
 	if err != nil || pc.AuthType != AuthTypeOAuth2 {
 		writeJSONError(w, http.StatusNotFound, errUnknownOAuth2Provider)
 		return
@@ -113,20 +127,26 @@ func handleOAuthStartConfirm(w http.ResponseWriter, broker *Broker, provider str
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
+	displayName := provider
+	actionPath := url.PathEscape(provider)
+	if acc != DefaultAccount {
+		displayName = provider + " (" + acc + ")"
+		actionPath = url.PathEscape(provider) + "/" + url.PathEscape(acc)
+	}
 	data := struct {
 		Name string
 		Path string
 	}{
-		Name: provider,
-		Path: url.PathEscape(provider),
+		Name: displayName,
+		Path: actionPath,
 	}
 	if writeErr := startConfirmationTmpl.Execute(w, data); writeErr != nil {
 		slog.Debug("oauthbroker: write start confirmation failed", "error", writeErr)
 	}
 }
 
-func handleOAuthStartPost(w http.ResponseWriter, r *http.Request, broker *Broker, provider string) {
-	cfg, pc, err := broker.lookupProvider(provider)
+func handleOAuthStartPost(w http.ResponseWriter, r *http.Request, broker *Broker, provider, account string) {
+	cfg, pc, acc, err := broker.lookupProviderAccount(provider, account)
 	if err != nil || pc.AuthType != AuthTypeOAuth2 {
 		writeJSONError(w, http.StatusNotFound, errUnknownOAuth2Provider)
 		return
@@ -158,7 +178,7 @@ func handleOAuthStartPost(w http.ResponseWriter, r *http.Request, broker *Broker
 	}
 
 	expiresAt := broker.now().Add(pkceStateTTL)
-	if err = broker.store.CreatePKCEState(r.Context(), provider, state, verifier, expiresAt, MaxPendingPKCEStates); err != nil {
+	if err = broker.store.CreatePKCEState(r.Context(), provider, acc, state, verifier, expiresAt, MaxPendingPKCEStates); err != nil {
 		if errors.Is(err, ErrTooManyPKCEStates) {
 			writeJSONError(w, http.StatusTooManyRequests, "too many pending authorization flows")
 			return
@@ -189,8 +209,8 @@ func handleOAuthStartPost(w http.ResponseWriter, r *http.Request, broker *Broker
 	q.Set("response_type", "code")
 	q.Set("client_id", clientID)
 	q.Set("redirect_uri", redirectURI)
-	if len(pc.Scopes) > 0 {
-		q.Set("scope", strings.Join(pc.Scopes, " "))
+	if scopes := pc.EffectiveScopes(acc); len(scopes) > 0 {
+		q.Set("scope", strings.Join(scopes, " "))
 	}
 	q.Set("state", state)
 	q.Set("code_challenge", challenge)
@@ -240,7 +260,7 @@ func handleOAuthCallback(w http.ResponseWriter, r *http.Request, broker *Broker,
 		SameSite: http.SameSiteLaxMode,
 	})
 
-	verifier, err := broker.store.ConsumePKCEState(r.Context(), provider, state)
+	account, verifier, err := broker.store.ConsumePKCEState(r.Context(), provider, state)
 	if err != nil {
 		if errors.Is(err, ErrInvalidPKCEState) {
 			writeCallbackHTML(w, http.StatusBadRequest, callbackErrorTmpl, "Authorization state expired or already used.")
@@ -250,12 +270,16 @@ func handleOAuthCallback(w http.ResponseWriter, r *http.Request, broker *Broker,
 		return
 	}
 
-	if _, err := broker.ExchangeAuthCode(r.Context(), provider, code, verifier); err != nil {
+	if _, err := broker.ExchangeAuthCode(r.Context(), provider, account, code, verifier); err != nil {
 		writeCallbackHTML(w, http.StatusBadGateway, callbackErrorTmpl, "Token exchange failed.")
 		return
 	}
 
-	writeCallbackHTML(w, http.StatusOK, callbackSuccessTmpl, provider)
+	label := provider
+	if account != DefaultAccount {
+		label = provider + " (" + account + ")"
+	}
+	writeCallbackHTML(w, http.StatusOK, callbackSuccessTmpl, label)
 }
 
 func writeCallbackHTML(w http.ResponseWriter, status int, tmpl *template.Template, arg string) {
