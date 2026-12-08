@@ -29,6 +29,7 @@ go_test(
     name = "oauthbroker_test",
     srcs = [
         "broker_test.go",
+        "config_test.go",
         "proxy_http_test.go",
     ],
     data = ["//services/eri/pkg/db:schema.sql"],

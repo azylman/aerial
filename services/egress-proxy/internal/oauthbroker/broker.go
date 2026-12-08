@@ -406,9 +406,12 @@ func (e *oauthTokenError) Error() string {
 }
 
 func (b *Broker) exchangeToken(ctx context.Context, provider string, pc ProviderConfig, form url.Values) (*tokenResponse, error) {
-	clientID := strings.TrimSpace(b.getenv(pc.ClientIDEnv))
+	clientID := pc.ResolveClientID(b.getenv)
 	if clientID == "" {
-		return nil, oops.In(errDomain).With("provider", provider).Wrapf(ErrMissingCredential, "client_id env %q is empty", pc.ClientIDEnv)
+		if strings.TrimSpace(pc.ClientIDEnv) != "" {
+			return nil, oops.In(errDomain).With("provider", provider).Wrapf(ErrMissingCredential, "client_id env %q is empty", pc.ClientIDEnv)
+		}
+		return nil, oops.In(errDomain).With("provider", provider).Wrapf(ErrMissingCredential, "client_id is empty")
 	}
 	var clientSecret string
 	style := pc.EffectiveAuthStyle()
