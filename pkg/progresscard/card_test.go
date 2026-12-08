@@ -469,6 +469,63 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 	}
 }
 
+func TestFormatStatusSummary_Cancelled(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		card Card
+		want string
+	}{
+		{
+			name: "finalized cancelled without failed steps",
+			card: Card{
+				AccentColor: ColorCancelled,
+				Finalized:   true,
+				Steps: []Step{
+					{Stage: StageDone, Label: "First chunk"},
+					{Stage: StagePending, Label: "Second chunk"},
+					{Stage: StagePending, Label: "Third chunk"},
+				},
+			},
+			want: "-# Cancelled · 1 of 3 completed",
+		},
+		{
+			name: "finalized cancelled with failed steps",
+			card: Card{
+				AccentColor: ColorCancelled,
+				Finalized:   true,
+				Steps: []Step{
+					{Stage: StageDone, Label: "First chunk"},
+					{Stage: StageFailed, Label: "Second chunk"},
+					{Stage: StagePending, Label: "Third chunk"},
+				},
+			},
+			want: "-# Cancelled · 1 of 3 completed · 1 failed",
+		},
+		{
+			name: "unfinalized cancelled accent stays in progress",
+			card: Card{
+				AccentColor: ColorCancelled,
+				Finalized:   false,
+				Steps: []Step{
+					{Stage: StageDone, Label: "First chunk"},
+					{Stage: StagePending, Label: "Second chunk"},
+					{Stage: StagePending, Label: "Third chunk"},
+				},
+			},
+			want: "-# In progress · 1 of 3 done",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, formatStatusSummary(tc.card))
+		})
+	}
+}
+
 func assertStepLinkButton(t *testing.T, container *discordgo.Container, idx int, wantLabel, wantURL string) {
 	t.Helper()
 	sec, ok := container.Components[idx].(*discordgo.Section)

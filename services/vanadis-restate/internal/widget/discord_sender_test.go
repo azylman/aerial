@@ -319,6 +319,9 @@ func TestIsWidgetCompletedTable(t *testing.T) {
 		{"stalled build returns false", widgetReq("stalled", "completed"), false},
 		{"failed build with running chunk returns false", widgetReq("failed", "failed", "running"), false},
 		{"completed build with running chunk returns false", widgetReq("completed", "running"), false},
+		{"cancelled build with pending chunk returns true", widgetReq("cancelled", "completed", "pending"), true},
+		{"cancelled build with running chunk returns true", widgetReq("cancelled", "completed", "running"), true},
+		{"cancelled build with failed and pending chunks returns true", widgetReq("cancelled", "failed", "pending"), true},
 		{"empty status and chunks returns false", widgetReq(""), false},
 	}
 

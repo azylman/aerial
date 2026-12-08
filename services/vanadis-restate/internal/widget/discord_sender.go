@@ -672,6 +672,8 @@ func resolveWidgetStartedAt(req ericlient.StatusWidgetRequest) time.Time {
 func isWidgetCompleted(req ericlient.StatusWidgetRequest) bool {
 	status := strings.ToLower(strings.TrimSpace(req.Status))
 	switch status {
+	case statusCancelled:
+		return true
 	case statusRunning, statusCoding, statusPROpened, statusOpen, statusDeploying, statusPending, statusPaused, statusStalled, "":
 		return false
 	}
