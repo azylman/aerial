@@ -34,6 +34,7 @@ func setupTestToolEnv() testToolEnv {
 		PublicWebhookBaseURL:  "https://webhooks.example.com",
 		DefaultDiscordChannel: "prospera",
 		MaxConcurrentCalls:    5,
+		SMSReplyAllowlist:     []string{"+15105550199"},
 	}
 	store := fakes.NewFakeStore()
 	twilioMock := &fakes.FakeTwilio{}
@@ -492,9 +493,9 @@ func TestToolHandler_SendSMS(t *testing.T) {
 			t.Parallel()
 			env := setupTestToolEnv()
 			if tc.noConfigFrom {
-				env.handler = NewToolHandler(fakes.StaticConfig{Cfg: &config.Config{}}, nil, nil, nil, nil)
+				env.handler = NewToolHandler(fakes.StaticConfig{Cfg: &config.Config{SMSReplyAllowlist: []string{"+15105550199"}}}, nil, nil, nil, nil)
 			} else if tc.noWebhookBase {
-				env.handler = NewToolHandler(fakes.StaticConfig{Cfg: &config.Config{TwilioFromNumber: "+15105550100"}}, env.store, env.twilio, nil, nil)
+				env.handler = NewToolHandler(fakes.StaticConfig{Cfg: &config.Config{TwilioFromNumber: "+15105550100", SMSReplyAllowlist: []string{"+15105550199"}}}, env.store, env.twilio, nil, nil)
 			}
 			if tc.twilioErr != "" {
 				env.twilio.SendSMSErr = errors.New(tc.twilioErr)
@@ -702,6 +703,166 @@ func TestMCPStreamableHTTPHandler(t *testing.T) {
 			require.Contains(t, string(respBytes), tc.wantSub, "response body")
 		})
 	}
+}
+
+func TestToolHandler_InitiateCall_ApprovalGate(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		allowlist []string
+		approved  bool
+		to        string
+		wantErr   bool
+	}{
+		{
+			name:      "non-allowlisted unapproved blocked",
+			allowlist: []string{"+15105550199"},
+			approved:  false,
+			to:        "+14155550199",
+			wantErr:   true,
+		},
+		{
+			name:      "allowlisted unapproved allowed",
+			allowlist: []string{"+15105550199"},
+			approved:  false,
+			to:        "+15105550199",
+			wantErr:   false,
+		},
+		{
+			name:      "non-allowlisted approved allowed",
+			allowlist: []string{"+15105550199"},
+			approved:  true,
+			to:        "+14155550199",
+			wantErr:   false,
+		},
+		{
+			name:      "empty allowlist unapproved blocked",
+			allowlist: nil,
+			approved:  false,
+			to:        "+15105550199",
+			wantErr:   true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := &config.Config{
+				TwilioFromNumber:      "+15105550100",
+				PublicWebhookBaseURL:  "https://webhooks.example.com",
+				DefaultDiscordChannel: "prospera",
+				MaxConcurrentCalls:    5,
+				SMSReplyAllowlist:     tc.allowlist,
+			}
+			st := fakes.NewFakeStore()
+			tw := &fakes.FakeTwilio{}
+			h := NewToolHandler(fakes.StaticConfig{Cfg: cfg}, st, tw, nil, nil)
+
+			ctx := context.Background()
+			if tc.approved {
+				ctx = WithApprovedCall(ctx, true)
+			}
+			out, err := h.InitiateCall(ctx, InitiateCallArgs{
+				To:      tc.to,
+				Message: "Hello, checking in.",
+			})
+			if tc.wantErr {
+				require.Error(t, err, "InitiateCall()")
+				require.ErrorContains(t, err, "approvals/stage_approval", "InitiateCall()")
+				require.Empty(t, tw.LastCreateCallReq.To, "twilio should not be called when blocked")
+				calls, listErr := st.ListCalls(context.Background(), 10)
+				require.NoError(t, listErr, "ListCalls()")
+				require.Empty(t, calls, "store should not create call when blocked")
+				return
+			}
+			require.NoError(t, err, "InitiateCall()")
+			require.Equal(t, "initiated", out.Status, "InitiateCall() status")
+			require.Equal(t, tc.to, tw.LastCreateCallReq.To, "twilio CreateCall To")
+		})
+	}
+}
+
+func TestToolHandler_SendSMS_ApprovalGate(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		allowlist []string
+		approved  bool
+		to        string
+		wantErr   bool
+	}{
+		{
+			name:      "non-allowlisted unapproved blocked",
+			allowlist: []string{"+15105550199"},
+			approved:  false,
+			to:        "+14155550199",
+			wantErr:   true,
+		},
+		{
+			name:      "allowlisted unapproved allowed",
+			allowlist: []string{"+15105550199"},
+			approved:  false,
+			to:        "+15105550199",
+			wantErr:   false,
+		},
+		{
+			name:      "non-allowlisted approved allowed",
+			allowlist: []string{"+15105550199"},
+			approved:  true,
+			to:        "+14155550199",
+			wantErr:   false,
+		},
+		{
+			name:      "empty allowlist unapproved blocked",
+			allowlist: nil,
+			approved:  false,
+			to:        "+15105550199",
+			wantErr:   true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := &config.Config{
+				TwilioFromNumber:     "+15105550100",
+				PublicWebhookBaseURL: "https://webhooks.example.com",
+				SMSReplyAllowlist:    tc.allowlist,
+			}
+			st := fakes.NewFakeStore()
+			tw := &fakes.FakeTwilio{}
+			h := NewToolHandler(fakes.StaticConfig{Cfg: cfg}, st, tw, nil, nil)
+
+			ctx := context.Background()
+			if tc.approved {
+				ctx = WithApprovedCall(ctx, true)
+			}
+			out, err := h.SendSMS(ctx, SendSMSArgs{
+				To:   tc.to,
+				Body: "Hello there",
+			})
+			if tc.wantErr {
+				require.Error(t, err, "SendSMS()")
+				require.ErrorContains(t, err, "approvals/stage_approval", "SendSMS()")
+				require.Empty(t, tw.SMSList, "twilio should not be called when blocked")
+				msgs, listErr := st.ListVoiceMessages(context.Background(), 10)
+				require.NoError(t, listErr, "ListVoiceMessages()")
+				require.Empty(t, msgs, "store should not save message when blocked")
+				return
+			}
+			require.NoError(t, err, "SendSMS()")
+			require.Equal(t, "queued", out.Status, "SendSMS() status")
+			require.Len(t, tw.SMSList, 1, "twilio SMSList")
+		})
+	}
+}
+
+func TestIsApprovedCall_NilContext(t *testing.T) {
+	t.Parallel()
+	var nilCtx context.Context
+	require.False(t, IsApprovedCall(nilCtx), "IsApprovedCall(nil)")
 }
 
 func TestMCPStreamableHTTPHandler_TranscriptToolArgs(t *testing.T) {
