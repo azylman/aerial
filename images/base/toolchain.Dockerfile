@@ -72,10 +72,20 @@ ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     PATH=/usr/local/cargo/bin:${PATH}
 
+ARG CARGO_LLVM_COV_VERSION=0.9.4
+ARG CARGO_LLVM_COV_SHA256=d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482
+
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
     --default-toolchain stable \
     --profile minimal \
-    --component rustfmt,clippy && \
+    --component rustfmt,clippy,llvm-tools-preview && \
+    curl -fsSL "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v${CARGO_LLVM_COV_VERSION}/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz" -o /tmp/cargo-llvm-cov.tar.gz && \
+    echo "${CARGO_LLVM_COV_SHA256}  /tmp/cargo-llvm-cov.tar.gz" | sha256sum -c - && \
+    tar -xz -C /usr/local/cargo/bin -f /tmp/cargo-llvm-cov.tar.gz && \
+    rm -f /tmp/cargo-llvm-cov.tar.gz && \
+    find /usr/local/rustup/toolchains/*/lib/rustlib/*/bin -mindepth 1 -maxdepth 1 \
+        ! -name 'llvm-cov' ! -name 'llvm-profdata' ! -name 'rust-lld' ! -name 'gcc-ld' \
+        -exec rm -rf {} + && \
     rm -rf /usr/local/rustup/toolchains/*/share/doc && \
     chmod -R a+rX /usr/local/rustup /usr/local/cargo
 
