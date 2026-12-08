@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -194,6 +195,7 @@ func TestHandleXWebhook_EventsPublished(t *testing.T) {
 		wantEventID      string
 		wantEventType    string
 		wantTargets      []string
+		wantTitle        string
 		wantHeaderSubstr string
 		wantOccurredAt   time.Time
 	}{
@@ -201,11 +203,12 @@ func TestHandleXWebhook_EventsPublished(t *testing.T) {
 			name:             "post.reply.create via oauth2 signature and ActivityStreamResponse shape",
 			path:             "/webhooks/x",
 			sigHeader:        xWebhookSignatureOAuth2Header,
-			body:             `{"data":{"event_type":"post.reply.create","event_uuid":"evt-reply-1","created_at":"2026-12-07T18:00:00Z","filter":{"user_id":"111111"},"payload":{"id":"p1","author_id":"222222","conversation_id":"c1","text":"nice thread"}}}`,
+			body:             `{"data":{"event_type":"post.reply.create","event_uuid":"evt-reply-1","created_at":"2026-12-07T18:00:00Z","filter":{"user_id":"111111"},"payload":{"id":"p1","author_id":"222222","author_username":"StephanEwen","conversation_id":"c1","text":"nice thread"}}}`,
 			wantTopic:        "aerial.events.x.post_reply_create",
 			wantEventID:      "evt-reply-1",
 			wantEventType:    "post.reply.create",
 			wantTargets:      []string{"bot", "111111"},
+			wantTitle:        "@StephanEwen reply to @bot",
 			wantHeaderSubstr: "conversation_id=c1",
 			wantOccurredAt:   time.Date(2026, 12, 7, 18, 0, 0, 0, time.UTC),
 		},
@@ -213,11 +216,12 @@ func TestHandleXWebhook_EventsPublished(t *testing.T) {
 			name:             "post.quote.create via legacy signature on /api/webhooks/x",
 			path:             "/api/webhooks/x",
 			sigHeader:        xWebhookSignatureLegacyHeader,
-			body:             `{"data":{"event_type":"post.quote.create","event_uuid":"evt-quote-1","filter":{"user_id":"111111"},"payload":{"id":"p2","author_id":"222222","text":"quoting this"}}}`,
+			body:             `{"data":{"event_type":"post.quote.create","event_uuid":"evt-quote-1","filter":{"user_id":"111111"},"payload":{"id":"p2","author_id":"222222","text":"quoting this"},"includes":{"users":[{"id":"222222","username":"Quoter"}]}}}`,
 			wantTopic:        "aerial.events.x.post_quote_create",
 			wantEventID:      "evt-quote-1",
 			wantEventType:    "post.quote.create",
 			wantTargets:      []string{"bot", "111111"},
+			wantTitle:        "@Quoter quote of @bot",
 			wantHeaderSubstr: "quoting this",
 		},
 		{
@@ -229,17 +233,19 @@ func TestHandleXWebhook_EventsPublished(t *testing.T) {
 			wantEventID:      noUUIDID,
 			wantEventType:    "post.mention.create",
 			wantTargets:      []string{"333333"},
+			wantTitle:        "X mention of 333333",
 			wantHeaderSubstr: "hey @someone",
 		},
 		{
 			name:             "dm.received with top-level event_data and message_create shape",
 			path:             "/webhooks/x",
 			sigHeader:        xWebhookSignatureOAuth2Header,
-			body:             `{"event_type":"dm.received","event_uuid":"evt-dm-1","for_user_id":"111111","event_data":{"id":"dm1","message_create":{"sender_id":"222222","message_data":{"text":"hello dm"}}}}`,
+			body:             `{"event_type":"dm.received","event_uuid":"evt-dm-1","for_user_id":"111111","event_data":{"id":"dm1","message_create":{"sender_id":"222222","sender_username":"dm_sender","message_data":{"text":"hello dm"}}}}`,
 			wantTopic:        "aerial.events.x.dm_received",
 			wantEventID:      "evt-dm-1",
 			wantEventType:    "dm.received",
 			wantTargets:      []string{"bot", "111111"},
+			wantTitle:        "@dm_sender DM to @bot",
 			wantHeaderSubstr: "hello dm",
 		},
 	}
@@ -270,6 +276,7 @@ func TestHandleXWebhook_EventsPublished(t *testing.T) {
 			assert.Equal(t, tc.wantEventID, events[0].EventID)
 			assert.Equal(t, tc.wantEventType, events[0].EventType)
 			assert.Equal(t, tc.wantTargets, events[0].Targets)
+			assert.Equal(t, tc.wantTitle, events[0].Title)
 			assert.Contains(t, events[0].ContextHeader, tc.wantHeaderSubstr)
 			if !tc.wantOccurredAt.IsZero() {
 				assert.Equal(t, tc.wantOccurredAt, events[0].OccurredAt)
@@ -431,5 +438,226 @@ func TestHandleXWebhook_SanitizesAndTruncatesUntrustedText(t *testing.T) {
 		assert.True(t, utf8.ValidString(events[0].ContextHeader))
 		wantWrapped := "<UNTRUSTED_X_BODY>a" + strings.Repeat("🔥", 239) + "... (truncated)</UNTRUSTED_X_BODY>"
 		assert.Contains(t, events[0].ContextHeader, wantWrapped)
+	})
+}
+
+func TestFormatXWebhookTitle(t *testing.T) {
+	t.Parallel()
+
+	handles := map[string]string{
+		"alex":   "@amzylman",
+		"111111": "@AerialAgent",
+	}
+
+	tests := []struct {
+		name    string
+		ev      parsedXWebhookEvent
+		targets []string
+		handles map[string]string
+		want    string
+	}{
+		{
+			name: "post reply with actor handle and configured target handle",
+			ev: parsedXWebhookEvent{
+				EventType:     "post.reply.create",
+				TargetUserID:  "999999",
+				ActorID:       "222222",
+				ActorUsername: "@StephanEwen",
+				Text:          "message text must not appear in title",
+			},
+			targets: []string{"alex", "999999"},
+			handles: handles,
+			want:    "@StephanEwen reply to @amzylman",
+		},
+		{
+			name: "post reply without actor username omits numeric id",
+			ev: parsedXWebhookEvent{
+				EventType:    "post.reply.create",
+				TargetUserID: "999999",
+				ActorID:      "222222",
+				Text:         "secret body text",
+			},
+			targets: []string{"alex", "999999"},
+			handles: handles,
+			want:    "X reply to @amzylman",
+		},
+		{
+			name: "post quote resolves target by user id handle",
+			ev: parsedXWebhookEvent{
+				EventType:     "post.quote.create",
+				TargetUserID:  "111111",
+				ActorUsername: "Quoter",
+				Text:          "quoted body",
+			},
+			targets: []string{"aerial", "111111"},
+			handles: handles,
+			want:    "@Quoter quote of @AerialAgent",
+		},
+		{
+			name: "post mention falls back to @alias when x_handles omits target",
+			ev: parsedXWebhookEvent{
+				EventType:     "post.mention.create",
+				TargetUserID:  "555555",
+				ActorUsername: "@someone",
+			},
+			targets: []string{"aerial", "555555"},
+			want:    "@someone mention of @aerial",
+		},
+		{
+			name: "dm received with unknown actor",
+			ev: parsedXWebhookEvent{
+				EventType:    "dm.received",
+				TargetUserID: "111111",
+				Text:         "private dm text",
+			},
+			targets: []string{"aerial", "111111"},
+			handles: handles,
+			want:    "X DM to @AerialAgent",
+		},
+		{
+			name: "unknown event type uses fallback verb",
+			ev: parsedXWebhookEvent{
+				EventType:     "post.like.create",
+				TargetUserID:  "111111",
+				ActorUsername: "@fan",
+			},
+			targets: []string{"aerial", "111111"},
+			handles: handles,
+			want:    "@fan post.like.create for @AerialAgent",
+		},
+		{
+			name: "unmapped target falls back to raw target id",
+			ev: parsedXWebhookEvent{
+				EventType:    "post.mention.create",
+				TargetUserID: "333333",
+			},
+			targets: []string{"333333"},
+			want:    "X mention of 333333",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := formatXWebhookTitle(tc.ev, tc.targets, tc.handles)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestHandleXWebhook_ActorHandleLookupAndCache(t *testing.T) {
+	t.Parallel()
+
+	const secret = "test-x-secret"
+
+	t.Run("looks up missing actor handle via XAPIURL and caches result", func(t *testing.T) {
+		t.Parallel()
+		var calls atomic.Int32
+		apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			assert.Equal(t, "/2/users/222222", r.URL.Path)
+			assert.Equal(t, "username", r.URL.Query().Get("user.fields"))
+			w.Header().Set("Content-Type", "application/json")
+			_, err := w.Write([]byte(`{"data":{"id":"222222","username":"StephanEwen"}}`))
+			assert.NoError(t, err)
+		}))
+		defer apiSrv.Close()
+
+		memBus := pubsubtest.NewMemoryBus()
+		defer memBus.Close()
+		tracker := newEventTracker(t, memBus, "aerial.events.x.>", "test-x-lookup-cache")
+
+		srv := NewRouterServer(fixedConfig(Config{
+			XWebhookSecret: secret,
+			XAccounts:      map[string]string{"111111": "alex"},
+			XHandles:       map[string]string{"alex": "@amzylman"},
+			XAPIURL:        apiSrv.URL,
+		}), apiSrv.Client())
+		srv.SetEventBus(memBus)
+
+		for i, evtID := range []string{"evt-lookup-1", "evt-lookup-2"} {
+			body := `{"data":{"event_type":"post.reply.create","event_uuid":"` + evtID + `","filter":{"user_id":"111111"},"payload":{"id":"p` + string(rune('1'+i)) + `","author_id":"222222","text":"do not leak body"}}}`
+			req := httptest.NewRequest(http.MethodPost, "/webhooks/x", strings.NewReader(body))
+			req.Header.Set(xWebhookSignatureOAuth2Header, computeXWebhookSignature(secret, []byte(body)))
+			w := httptest.NewRecorder()
+			srv.Routes().ServeHTTP(w, req)
+			require.Equal(t, http.StatusOK, w.Code)
+		}
+
+		events, topics := tracker.waitEvents(t, 2)
+		require.Len(t, events, 2)
+		assert.Equal(t, []string{"aerial.events.x.post_reply_create", "aerial.events.x.post_reply_create"}, topics)
+		assert.Equal(t, "@StephanEwen reply to @amzylman", events[0].Title)
+		assert.Equal(t, "@StephanEwen reply to @amzylman", events[1].Title)
+		assert.NotContains(t, events[0].Title, "do not leak body")
+		assert.Equal(t, int32(1), calls.Load())
+	})
+
+	t.Run("lookup error falls back to X prefix without numeric actor id", func(t *testing.T) {
+		t.Parallel()
+		apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer apiSrv.Close()
+
+		memBus := pubsubtest.NewMemoryBus()
+		defer memBus.Close()
+		tracker := newEventTracker(t, memBus, "aerial.events.x.>", "test-x-lookup-err")
+
+		srv := NewRouterServer(fixedConfig(Config{
+			XWebhookSecret: secret,
+			XAccounts:      map[string]string{"111111": "alex"},
+			XHandles:       map[string]string{"alex": "@amzylman"},
+			XAPIURL:        apiSrv.URL,
+		}), apiSrv.Client())
+		srv.SetEventBus(memBus)
+
+		body := `{"data":{"event_type":"post.reply.create","event_uuid":"evt-err-1","filter":{"user_id":"111111"},"payload":{"id":"p1","author_id":"222222","text":"hello"}}}`
+		req := httptest.NewRequest(http.MethodPost, "/webhooks/x", strings.NewReader(body))
+		req.Header.Set(xWebhookSignatureOAuth2Header, computeXWebhookSignature(secret, []byte(body)))
+		w := httptest.NewRecorder()
+		srv.Routes().ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+
+		events, topics := tracker.waitEvents(t, 1)
+		require.Len(t, events, 1)
+		assert.Equal(t, []string{"aerial.events.x.post_reply_create"}, topics)
+		assert.Equal(t, "X reply to @amzylman", events[0].Title)
+		assert.NotContains(t, events[0].Title, "222222")
+	})
+
+	t.Run("payload author_username skips XAPIURL lookup", func(t *testing.T) {
+		t.Parallel()
+		var calls atomic.Int32
+		apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer apiSrv.Close()
+
+		memBus := pubsubtest.NewMemoryBus()
+		defer memBus.Close()
+		tracker := newEventTracker(t, memBus, "aerial.events.x.>", "test-x-payload-user")
+
+		srv := NewRouterServer(fixedConfig(Config{
+			XWebhookSecret: secret,
+			XAccounts:      map[string]string{"111111": "alex"},
+			XHandles:       map[string]string{"alex": "@amzylman"},
+			XAPIURL:        apiSrv.URL,
+		}), apiSrv.Client())
+		srv.SetEventBus(memBus)
+
+		body := `{"data":{"event_type":"post.reply.create","event_uuid":"evt-payload-1","filter":{"user_id":"111111"},"payload":{"id":"p1","author_id":"222222","author_username":"StephanEwen","text":"hello"}}}`
+		req := httptest.NewRequest(http.MethodPost, "/webhooks/x", strings.NewReader(body))
+		req.Header.Set(xWebhookSignatureOAuth2Header, computeXWebhookSignature(secret, []byte(body)))
+		w := httptest.NewRecorder()
+		srv.Routes().ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+
+		events, topics := tracker.waitEvents(t, 1)
+		require.Len(t, events, 1)
+		assert.Equal(t, []string{"aerial.events.x.post_reply_create"}, topics)
+		assert.Equal(t, "@StephanEwen reply to @amzylman", events[0].Title)
+		assert.Equal(t, int32(0), calls.Load())
 	})
 }

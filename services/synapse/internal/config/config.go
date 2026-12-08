@@ -40,6 +40,8 @@ type Config struct {
 	GitHubWebhookSecret string
 	XWebhookSecret      string
 	XAccounts           map[string]string
+	XHandles            map[string]string
+	XAPIURL             string
 	// GitHubOwner qualifies bare repo names ("aerial" -> "<owner>/aerial")
 	// before they address a Restate PRObject/RepoObject. Bound at startup.
 	GitHubOwner string
@@ -106,6 +108,8 @@ type RouterYAMLConfig struct {
 	GitHubAppID             string            `yaml:"github_app_id"`
 	GitHubAppInstallationID string            `yaml:"github_app_installation_id"`
 	XAccounts               map[string]string `yaml:"x_accounts"`
+	XHandles                map[string]string `yaml:"x_handles"`
+	XAPIURL                 string            `yaml:"x_api_url"`
 }
 
 // GitHub credential choices for github_credential.
@@ -455,6 +459,25 @@ func normalizeXAccounts(raw map[string]string) map[string]string {
 	return out
 }
 
+func normalizeXHandles(raw map[string]string) map[string]string {
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(raw))
+	for k, v := range raw {
+		cleanKey := strings.ToLower(strings.TrimSpace(k))
+		cleanHandle := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(v), "@"))
+		if cleanKey == "" || cleanHandle == "" {
+			continue
+		}
+		out[cleanKey] = "@" + cleanHandle
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func buildConfig(fileCfg RouterYAMLConfig) Config {
 	autoUpdateAuthors := model.DedupeTrimmedStrings(fileCfg.AutoUpdatePRAuthors)
 	owner := strings.TrimSpace(fileCfg.GitHubOwner)
@@ -485,6 +508,8 @@ func buildConfig(fileCfg RouterYAMLConfig) Config {
 		GitHubWebhookSecret:     strings.TrimSpace(os.Getenv("GITHUB_WEBHOOK_SECRET")),
 		XWebhookSecret:          strutil.FirstNonEmpty(strings.TrimSpace(os.Getenv("X_WEBHOOK_SECRET")), strings.TrimSpace(os.Getenv("X_CLIENT_SECRET"))),
 		XAccounts:               normalizeXAccounts(fileCfg.XAccounts),
+		XHandles:                normalizeXHandles(fileCfg.XHandles),
+		XAPIURL:                 strings.TrimRight(strings.TrimSpace(fileCfg.XAPIURL), "/"),
 		GitHubOwner:             owner,
 		GitHubAppID:             strings.TrimSpace(fileCfg.GitHubAppID),
 		GitHubAppInstallationID: strings.TrimSpace(fileCfg.GitHubAppInstallationID),

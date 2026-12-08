@@ -143,6 +143,7 @@ type RouterServer struct {
 	discordIngressRetryDelay time.Duration
 	discordIngressMaxAge     time.Duration
 	alertTracker             alerts.Tracker
+	xHandles                 *xHandleCache
 	authMu                   sync.Mutex
 	authenticator            *k8sauth.Authenticator
 }

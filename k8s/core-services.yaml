@@ -2327,6 +2327,7 @@ spec:
   template:
     metadata:
       labels:
+        aerial.io/egress-proxy-client: "true"
         app.kubernetes.io/name: synapse
     spec:
       serviceAccountName: synapse-sa

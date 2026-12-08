@@ -136,6 +136,7 @@ type ExternalEvent struct {
 	Source        string    `json:"source"`
 	EventType     string    `json:"event_type"`
 	Targets       []string  `json:"targets"`
+	Title         string    `json:"title,omitempty"`
 	ContextHeader string    `json:"context_header,omitempty"`
 	OccurredAt    time.Time `json:"occurred_at"`
 }
