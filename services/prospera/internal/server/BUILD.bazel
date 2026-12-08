@@ -43,6 +43,7 @@ go_test(
         "app_test.go",
         "goleak_test.go",
         "jobs_test.go",
+        "mcp_approval_test.go",
         "server_test.go",
     ],
     embed = [":server"],

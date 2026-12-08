@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,6 +29,31 @@ import (
 )
 
 const errDomain = "prospera.tools"
+
+// HeaderAerialApproved is the internal trust header injected by eri's
+// ApprovalExecutor when dispatching a user-approved MCP tool call.
+const HeaderAerialApproved = "X-Aerial-Approved"
+
+type approvedCallCtxKey struct{}
+
+// WithApprovedCall returns a derived context carrying whether the current MCP
+// tool invocation has already been approved by the user.
+func WithApprovedCall(ctx context.Context, approved bool) context.Context {
+	return context.WithValue(ctx, approvedCallCtxKey{}, approved)
+}
+
+// IsApprovedCall reports whether ctx carries an explicit user approval marker.
+func IsApprovedCall(ctx context.Context) bool {
+	approved, ok := ctx.Value(approvedCallCtxKey{}).(bool)
+	return ok && approved
+}
+
+func isOutboundNumberAllowed(ctx context.Context, normTo string, cfg *config.Config) bool {
+	if IsApprovedCall(ctx) {
+		return true
+	}
+	return cfg != nil && slices.Contains(cfg.SMSReplyAllowlist, normTo)
+}
 
 const (
 	serviceName         = "prospera"
@@ -170,6 +196,11 @@ func (h *ToolHandler) InitiateCall(ctx context.Context, args InitiateCallArgs) (
 	normTo, sanitizedBrief, err := model.ValidateInitiateCallArgs(args.To, fromNumber, args.Message, args.Brief)
 	if err != nil {
 		return InitiateCallOutput{}, oops.In(errDomain).Wrapf(err, "initiate_call: validation error")
+	}
+	if !isOutboundNumberAllowed(ctx, normTo, cfg) {
+		return InitiateCallOutput{}, oops.In(errDomain).
+			With("to", normTo).
+			Errorf("initiate_call: calling %s requires user approval; stage prospera/initiate_call via approvals/stage_approval", normTo)
 	}
 
 	channelID := args.DiscordChannelID
@@ -362,6 +393,11 @@ func (h *ToolHandler) SendSMS(ctx context.Context, args SendSMSArgs) (SendSMSOut
 	normTo, err := config.NormalizeE164(args.To)
 	if err != nil {
 		return SendSMSOutput{}, oops.In(errDomain).Wrapf(err, "send_sms: invalid to number")
+	}
+	if !isOutboundNumberAllowed(ctx, normTo, cfg) {
+		return SendSMSOutput{}, oops.In(errDomain).
+			With("to", normTo).
+			Errorf("send_sms: texting %s requires user approval; stage prospera/send_sms via approvals/stage_approval", normTo)
 	}
 
 	from := strings.TrimSpace(args.From)

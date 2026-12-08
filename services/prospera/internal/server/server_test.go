@@ -1212,7 +1212,7 @@ func TestServer_ReloadEndpointSwapsLiveConfig(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code, "reload status (body %s)", rec.Body.String())
 			require.Contains(t, rec.Body.String(), tc.wantStatus, "reload body")
 
-			_, err := server.toolHandler.SendSMS(context.Background(), tools.SendSMSArgs{To: "+15105550199", Body: "hi"})
+			_, err := server.toolHandler.SendSMS(tools.WithApprovedCall(context.Background(), true), tools.SendSMSArgs{To: "+15105550199", Body: "hi"})
 			require.NoError(t, err, "SendSMS()")
 			assert.Equal(t, tc.wantSMSFrom, twilioMock.LastSendSMSFrom, "SMS from")
 			select {
