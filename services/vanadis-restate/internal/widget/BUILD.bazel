@@ -36,6 +36,7 @@ go_test(
     ],
     embed = [":widget"],
     deps = [
+        "//pkg/cardwire",
         "//pkg/progresscard",
         "//pkg/prwire",
         "//services/vanadis-restate/internal/ericlient",

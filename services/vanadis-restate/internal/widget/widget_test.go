@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -445,6 +446,63 @@ func TestBuildUpsertCardRequest(t *testing.T) {
 	deployBuild.Status = "deploying"
 	deployReq := BuildUpsertCardRequest("azylman", deployBuild, chunks, "", now)
 	assert.Equal(t, progresscard.ColorDeploying, deployReq.AccentColor)
+}
+
+func TestBuildUpsertCardRequest_CancelledBuild(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	c1Start := now.Add(-2 * time.Minute)
+	c1End := now.Add(-time.Minute)
+	c2Start := now.Add(-30 * time.Second)
+	c3Start := now.Add(-15 * time.Second)
+
+	build := model.VanadisBuild{
+		ID:        "b-cancel",
+		Agent:     "aerial",
+		ThreadID:  "th-cancel",
+		Title:     "Cancelled Build",
+		Status:    "cancelled",
+		CreatedAt: now.Add(-3 * time.Minute),
+	}
+	chunks := []model.VanadisChunk{
+		{ID: "c1", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Title: "Completed Chunk", Status: "completed", PRNumber: 201, StartedAt: c1Start, CompletedAt: c1End},
+		{ID: "c2", ChunkIndex: 1, Mode: "pr", Repo: "aerial", Title: "Running Chunk", Status: "running", ActiveStep: "Editing widget.go", StartedAt: c2Start},
+		{ID: "c3", ChunkIndex: 2, Mode: "pr", Repo: "aerial", Title: "Open Chunk", Status: "open", PRNumber: 202, ActiveStep: "Waiting on CI", StartedAt: c3Start},
+		{ID: "c4", ChunkIndex: 3, Mode: "pr", Repo: "aerial", Title: "Failed Chunk", Status: "failed", Banner: "CI check failed"},
+		{ID: "c5", ChunkIndex: 4, Mode: "action", Title: "Pending Chunk", Status: "pending"},
+	}
+
+	req := BuildUpsertCardRequest("azylman", build, chunks, "", now)
+	assert.Equal(t, progresscard.ColorCancelled, req.AccentColor)
+	require.Len(t, req.Steps, 5)
+
+	byKey := make(map[string]cardwire.UpsertCardStep, len(req.Steps))
+	for _, s := range req.Steps {
+		byKey[s.StepKey] = s
+	}
+
+	doneStep := byKey["chunk:c1"]
+	assert.Equal(t, cardwire.CardStageDone, doneStep.Stage)
+	assert.Equal(t, progresscard.BadgeDone, doneStep.Badge)
+	require.NotNil(t, doneStep.StartedAt)
+	require.NotNil(t, doneStep.CompletedAt)
+	assert.Equal(t, c1Start, *doneStep.StartedAt)
+	assert.Equal(t, c1End, *doneStep.CompletedAt)
+
+	failedStep := byKey["chunk:c4"]
+	assert.Equal(t, cardwire.CardStageFailed, failedStep.Stage)
+	assert.Equal(t, progresscard.BadgeFailed, failedStep.Badge)
+	assert.Equal(t, "CI check failed", failedStep.ProseLine)
+
+	for _, key := range []string{"chunk:c2", "chunk:c3", "chunk:c5"} {
+		s := byKey[key]
+		assert.Equal(t, cardwire.CardStagePending, s.Stage, "key=%s", key)
+		assert.Equal(t, progresscard.BadgeCancelled, s.Badge, "key=%s", key)
+		assert.Empty(t, s.ProseLine, "key=%s", key)
+		assert.True(t, s.ClearLines, "key=%s", key)
+		assert.Nil(t, s.StartedAt, "key=%s", key)
+		assert.Nil(t, s.CompletedAt, "key=%s", key)
+	}
 }
 
 func TestBuildUpsertCardRequestTiming(t *testing.T) {
