@@ -135,7 +135,7 @@ RUN MISE_DATA_DIR=/opt/mise \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which antigravity)" /out-agy/usr/local/bin/agy && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which target-determinator)" /out-runner/usr/local/bin/target-determinator && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which cargo-llvm-cov)" /out-rust/usr/local/bin/cargo-llvm-cov && \
-    /out-rust/usr/local/bin/cargo-llvm-cov --version && \
+    /out-rust/usr/local/bin/cargo-llvm-cov llvm-cov --version && \
     rm -rf /opt/mise /tmp/mise-cache /tmp/mise
 
 ARG MUSE_VERSION=1.4.23-R8977.1
