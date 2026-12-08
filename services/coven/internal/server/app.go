@@ -447,15 +447,17 @@ func newReloadableGitHubTokenSource(cfg *config.Config, opts reloadableGitHubTok
 		patSrc:         githubauth.NewStaticTokenSource(cfg.GitHubPAT),
 	}
 	r.appSrc = r.buildAppSource(appID, instID)
+	setGitHubCredentialConfigured(cred)
 	return r
 }
 
 func (r *reloadableGitHubTokenSource) buildAppSource(appID, installationID string) githubauth.TokenSource {
 	return githubauth.NewTokenSourceFromValues(appID, installationID, r.privateKeyPEM, r.pat, githubauth.FromValuesOptions{
-		APIURL: r.apiURL,
-		Client: r.mintClient,
-		Now:    r.now,
-		Logger: r.logger,
+		APIURL:  r.apiURL,
+		Client:  r.mintClient,
+		Now:     r.now,
+		Logger:  r.logger,
+		Metrics: promGitHubMetrics{},
 	})
 }
 
@@ -497,6 +499,7 @@ func (r *reloadableGitHubTokenSource) refresh() (githubauth.TokenSource, githuba
 		}
 	}
 	r.credential = nextCred
+	setGitHubCredentialConfigured(nextCred)
 
 	nextAppID := strings.TrimSpace(ycfg.GitHubAppID)
 	nextInstID := strings.TrimSpace(ycfg.GitHubAppInstallationID)

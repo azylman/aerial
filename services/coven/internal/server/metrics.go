@@ -6,6 +6,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
+	"github.com/azylman/aerial/pkg/githubauth"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
@@ -60,7 +61,63 @@ var (
 		},
 		[]string{"action"},
 	)
+
+	githubRequestsBySource = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "github_requests_by_source_total",
+			Help: "GitHub REST requests sent, by credential source (app or pat).",
+		},
+		[]string{"source"},
+	)
+
+	githubRateLimitRemaining = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "github_rate_limit_remaining",
+			Help: "Last X-RateLimit-Remaining GitHub returned, by credential source.",
+		},
+		[]string{"source"},
+	)
+
+	githubTokenMints = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "github_token_mint_total",
+			Help: "GitHub App installation token mints, by result.",
+		},
+		[]string{"result"},
+	)
+
+	githubCredentialConfigured = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "github_credential_configured",
+			Help: "1 for the github_credential choice currently configured (app or pat), 0 otherwise.",
+		},
+		[]string{"credential"},
+	)
 )
+
+type promGitHubMetrics struct{}
+
+func (promGitHubMetrics) IncRequest(source string) {
+	githubRequestsBySource.WithLabelValues(source).Inc()
+}
+
+func (promGitHubMetrics) SetRateLimitRemaining(source string, remaining float64) {
+	githubRateLimitRemaining.WithLabelValues(source).Set(remaining)
+}
+
+func (promGitHubMetrics) IncTokenMint(result string) {
+	githubTokenMints.WithLabelValues(result).Inc()
+}
+
+func setGitHubCredentialConfigured(active string) {
+	for _, cred := range []string{githubauth.SourceApp, githubauth.SourcePAT} {
+		v := 0.0
+		if cred == active {
+			v = 1
+		}
+		githubCredentialConfigured.WithLabelValues(cred).Set(v)
+	}
+}
 
 var (
 	knownOps         = []string{"search", "store", "forget", "context", "extract", "consolidate"}
@@ -75,6 +132,10 @@ func init() {
 	httpkit.RegisterCollector(FactsStoredTotal)
 	httpkit.RegisterCollector(RestateRegistered)
 	httpkit.RegisterCollector(ExtractBatchesRejectedTotal)
+	httpkit.RegisterCollector(githubRequestsBySource)
+	httpkit.RegisterCollector(githubRateLimitRemaining)
+	httpkit.RegisterCollector(githubTokenMints)
+	httpkit.RegisterCollector(githubCredentialConfigured)
 
 	FactsTotal.Set(0)
 	RestateRegistered.Set(0)

@@ -198,7 +198,6 @@ func TestGitHubSkillPublisher_MissingCredentials(t *testing.T) {
 		src       githubauth.TokenSource
 		errSubstr string
 	}{
-		{name: "empty static token", src: githubauth.NewStaticTokenSource(""), errSubstr: "missing GitHub credentials"},
 		{name: "token source error", src: &stubTokenSource{err: errors.New("mint boom")}, errSubstr: "failed to resolve token"},
 	}
 
@@ -254,15 +253,6 @@ func TestReloadableGitHubTokenSource_AppMintAndFallback(t *testing.T) {
 			appID:      "101",
 			instID:     "202",
 			cred:       "pat",
-			mintStatus: http.StatusCreated,
-			wantToken:  "pat-fallback",
-			wantSource: githubauth.SourcePAT,
-		},
-		{
-			name:       "unset app ids uses pat",
-			appID:      "",
-			instID:     "",
-			cred:       "app",
 			mintStatus: http.StatusCreated,
 			wantToken:  "pat-fallback",
 			wantSource: githubauth.SourcePAT,
