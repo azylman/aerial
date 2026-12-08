@@ -31,9 +31,16 @@ var (
 	ErrNeedsReauth = errors.New("oauth provider requires re-authorization")
 )
 
+// ConnectionKey uniquely identifies an OAuth2 connection by (provider, account).
+type ConnectionKey struct {
+	Provider string
+	Account  string
+}
+
 // Connection represents a decrypted oauth_connections row.
 type Connection struct {
 	Provider        string
+	Account         string
 	AccessToken     string
 	RefreshToken    string
 	TokenType       string
@@ -49,6 +56,7 @@ type Connection struct {
 // ConnectionStatus holds non-secret metadata from oauth_connections.
 type ConnectionStatus struct {
 	Provider        string     `json:"provider"`
+	Account         string     `json:"account"`
 	Status          string     `json:"status"`
 	Scope           string     `json:"scope,omitempty"`
 	ExpiresAt       *time.Time `json:"expires_at,omitempty"`
@@ -94,18 +102,19 @@ func NewStore(pool *pgxpool.Pool, cipher *Cipher) (*Store, error) {
 }
 
 // GetConnection reads and decrypts a single oauth_connections row.
-func (s *Store) GetConnection(ctx context.Context, provider string) (*Connection, error) {
+func (s *Store) GetConnection(ctx context.Context, provider, account string) (*Connection, error) {
+	acc := normalizeAccount(account)
 	var (
 		accessEnc  []byte
 		refreshEnc []byte
-		conn       = Connection{Provider: provider}
+		conn       = Connection{Provider: provider, Account: acc}
 	)
 	err := s.pool.QueryRow(ctx, `
 		SELECT access_token_enc, refresh_token_enc, token_type, scope,
 		       expires_at, status, last_error, alerted_at, last_refreshed_at, updated_at
 		FROM oauth_connections
-		WHERE provider = $1
-	`, provider).Scan(
+		WHERE provider = $1 AND account = $2
+	`, provider, acc).Scan(
 		&accessEnc, &refreshEnc, &conn.TokenType, &conn.Scope,
 		&conn.ExpiresAt, &conn.Status, &conn.LastError,
 		&conn.AlertedAt, &conn.LastRefreshedAt, &conn.UpdatedAt,
@@ -114,7 +123,7 @@ func (s *Store) GetConnection(ctx context.Context, provider string) (*Connection
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
-		return nil, oops.In(errDomain).With("provider", provider).Wrapf(err, "query oauth connection")
+		return nil, oops.In(errDomain).With("provider", provider).With("account", acc).Wrapf(err, "query oauth connection")
 	}
 	if err := s.decryptTokens(&conn, accessEnc, refreshEnc); err != nil {
 		return nil, err
@@ -123,27 +132,28 @@ func (s *Store) GetConnection(ctx context.Context, provider string) (*Connection
 }
 
 // ListConnectionStatuses returns non-secret metadata for all stored OAuth2 connections.
-func (s *Store) ListConnectionStatuses(ctx context.Context) (map[string]ConnectionStatus, error) {
+func (s *Store) ListConnectionStatuses(ctx context.Context) (map[ConnectionKey]ConnectionStatus, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT provider, status, scope, expires_at, last_error, alerted_at, last_refreshed_at, updated_at
+		SELECT provider, account, status, scope, expires_at, last_error, alerted_at, last_refreshed_at, updated_at
 		FROM oauth_connections
-		ORDER BY provider
+		ORDER BY provider, account
 	`)
 	if err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "list oauth connections")
 	}
 	defer rows.Close()
 
-	out := make(map[string]ConnectionStatus)
+	out := make(map[ConnectionKey]ConnectionStatus)
 	for rows.Next() {
 		var cs ConnectionStatus
 		if err := rows.Scan(
-			&cs.Provider, &cs.Status, &cs.Scope, &cs.ExpiresAt,
+			&cs.Provider, &cs.Account, &cs.Status, &cs.Scope, &cs.ExpiresAt,
 			&cs.LastError, &cs.AlertedAt, &cs.LastRefreshedAt, &cs.UpdatedAt,
 		); err != nil {
 			return nil, oops.In(errDomain).Wrapf(err, "scan oauth connection status")
 		}
-		out[cs.Provider] = cs
+		cs.Account = normalizeAccount(cs.Account)
+		out[ConnectionKey{Provider: cs.Provider, Account: cs.Account}] = cs
 	}
 	if err := rows.Err(); err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "iterate oauth connection statuses")
@@ -153,15 +163,16 @@ func (s *Store) ListConnectionStatuses(ctx context.Context) (map[string]Connecti
 
 // UpsertConnection encrypts tokens and inserts or replaces an active oauth_connections row.
 func (s *Store) UpsertConnection(ctx context.Context, conn *Connection) error {
+	acc := normalizeAccount(conn.Account)
 	accessEnc, err := s.cipher.Encrypt(conn.AccessToken)
 	if err != nil {
-		return oops.In(errDomain).With("provider", conn.Provider).Wrapf(err, "encrypt access token")
+		return oops.In(errDomain).With("provider", conn.Provider).With("account", acc).Wrapf(err, "encrypt access token")
 	}
 	var refreshEnc []byte
 	if conn.RefreshToken != "" {
 		refreshEnc, err = s.cipher.Encrypt(conn.RefreshToken)
 		if err != nil {
-			return oops.In(errDomain).With("provider", conn.Provider).Wrapf(err, "encrypt refresh token")
+			return oops.In(errDomain).With("provider", conn.Provider).With("account", acc).Wrapf(err, "encrypt refresh token")
 		}
 	}
 	tokenType := conn.TokenType
@@ -170,10 +181,10 @@ func (s *Store) UpsertConnection(ctx context.Context, conn *Connection) error {
 	}
 	_, err = s.pool.Exec(ctx, `
 		INSERT INTO oauth_connections (
-			provider, access_token_enc, refresh_token_enc, token_type, scope,
+			provider, account, access_token_enc, refresh_token_enc, token_type, scope,
 			expires_at, status, last_error, alerted_at, last_refreshed_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, 'active', '', NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-		ON CONFLICT (provider) DO UPDATE SET
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', '', NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		ON CONFLICT (provider, account) DO UPDATE SET
 			access_token_enc  = EXCLUDED.access_token_enc,
 			refresh_token_enc = COALESCE(EXCLUDED.refresh_token_enc, oauth_connections.refresh_token_enc),
 			token_type        = EXCLUDED.token_type,
@@ -184,87 +195,93 @@ func (s *Store) UpsertConnection(ctx context.Context, conn *Connection) error {
 			alerted_at        = NULL,
 			last_refreshed_at = CURRENT_TIMESTAMP,
 			updated_at        = CURRENT_TIMESTAMP
-	`, conn.Provider, accessEnc, refreshEnc, tokenType, conn.Scope, conn.ExpiresAt)
+	`, conn.Provider, acc, accessEnc, refreshEnc, tokenType, conn.Scope, conn.ExpiresAt)
 	if err != nil {
-		return oops.In(errDomain).With("provider", conn.Provider).Wrapf(err, "upsert oauth connection")
+		return oops.In(errDomain).With("provider", conn.Provider).With("account", acc).Wrapf(err, "upsert oauth connection")
 	}
 	return nil
 }
 
 // CreatePKCEState prunes expired PKCE states, enforces maxPending per provider,
 // and stores an encrypted code_verifier for state.
-func (s *Store) CreatePKCEState(ctx context.Context, provider, state, verifier string, expiresAt time.Time, maxPending int) error {
+func (s *Store) CreatePKCEState(ctx context.Context, provider, account, state, verifier string, expiresAt time.Time, maxPending int) error {
+	acc := normalizeAccount(account)
 	if maxPending <= 0 {
 		maxPending = MaxPendingPKCEStates
 	}
 	verifierEnc, err := s.cipher.Encrypt(verifier)
 	if err != nil {
-		return oops.In(errDomain).With("provider", provider).Wrapf(err, "encrypt pkce verifier")
+		return oops.In(errDomain).With("provider", provider).With("account", acc).Wrapf(err, "encrypt pkce verifier")
 	}
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return oops.In(errDomain).With("provider", provider).Wrapf(err, "begin pkce state tx")
+		return oops.In(errDomain).With("provider", provider).With("account", acc).Wrapf(err, "begin pkce state tx")
 	}
 	defer rollbackTx(ctx, tx)
 
 	if _, err := tx.Exec(ctx, `DELETE FROM oauth_pkce_states WHERE expires_at <= CURRENT_TIMESTAMP`); err != nil {
-		return oops.In(errDomain).With("provider", provider).Wrapf(err, "prune expired pkce states")
+		return oops.In(errDomain).With("provider", provider).With("account", acc).Wrapf(err, "prune expired pkce states")
 	}
 
 	var count int
 	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM oauth_pkce_states WHERE provider = $1`, provider).Scan(&count); err != nil {
-		return oops.In(errDomain).With("provider", provider).Wrapf(err, "count pending pkce states")
+		return oops.In(errDomain).With("provider", provider).With("account", acc).Wrapf(err, "count pending pkce states")
 	}
 	if count >= maxPending {
 		return ErrTooManyPKCEStates
 	}
 
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO oauth_pkce_states (state, provider, code_verifier_enc, expires_at)
-		VALUES ($1, $2, $3, $4)
-	`, state, provider, verifierEnc, expiresAt); err != nil {
-		return oops.In(errDomain).With("provider", provider).Wrapf(err, "insert pkce state")
+		INSERT INTO oauth_pkce_states (state, provider, account, code_verifier_enc, expires_at)
+		VALUES ($1, $2, $3, $4, $5)
+	`, state, provider, acc, verifierEnc, expiresAt); err != nil {
+		return oops.In(errDomain).With("provider", provider).With("account", acc).Wrapf(err, "insert pkce state")
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return oops.In(errDomain).With("provider", provider).Wrapf(err, "commit pkce state tx")
+		return oops.In(errDomain).With("provider", provider).With("account", acc).Wrapf(err, "commit pkce state tx")
 	}
 	return nil
 }
 
-// ConsumePKCEState atomically deletes an unexpired PKCE state and returns its decrypted code_verifier.
-func (s *Store) ConsumePKCEState(ctx context.Context, provider, state string) (string, error) {
-	var verifierEnc []byte
+// ConsumePKCEState atomically deletes an unexpired PKCE state and returns its account and decrypted code_verifier.
+func (s *Store) ConsumePKCEState(ctx context.Context, provider, state string) (string, string, error) {
+	var (
+		account     string
+		verifierEnc []byte
+	)
 	err := s.pool.QueryRow(ctx, `
 		DELETE FROM oauth_pkce_states
 		WHERE state = $1 AND provider = $2 AND expires_at > CURRENT_TIMESTAMP
-		RETURNING code_verifier_enc
-	`, state, provider).Scan(&verifierEnc)
+		RETURNING account, code_verifier_enc
+	`, state, provider).Scan(&account, &verifierEnc)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return "", ErrInvalidPKCEState
+			return "", "", ErrInvalidPKCEState
 		}
-		return "", oops.In(errDomain).With("provider", provider).Wrapf(err, "consume pkce state")
+		return "", "", oops.In(errDomain).With("provider", provider).Wrapf(err, "consume pkce state")
 	}
 	verifier, err := s.cipher.Decrypt(verifierEnc)
 	if err != nil {
-		return "", oops.In(errDomain).With("provider", provider).Wrapf(err, "decrypt pkce verifier")
+		return "", "", oops.In(errDomain).With("provider", provider).With("account", account).Wrapf(err, "decrypt pkce verifier")
 	}
-	return verifier, nil
+	return normalizeAccount(account), verifier, nil
 }
 
-// WithLockedConnection serializes refresh operations for provider using a single
+// WithLockedConnection serializes refresh operations for (provider, account) using a single
 // Postgres transaction with SELECT ... FOR UPDATE. Transient errors returned by fn
 // roll back the transaction without mutating refresh_token_enc or status.
 func (s *Store) WithLockedConnection(
 	ctx context.Context,
 	provider string,
+	account string,
 	fn func(ctx context.Context, conn *Connection) (*RefreshUpdate, error),
 ) (*LockedResult, error) {
+	acc := normalizeAccount(account)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return nil, oops.In(errDomain).With("provider", provider).Wrapf(err, "begin refresh tx")
+		return nil, oops.In(errDomain).With("provider", provider).With("account", acc).Wrapf(err, "begin refresh tx")
 	}
 	// Roll back with a fresh detached timeout context so early-return paths
 	// (including caller cancellation during lock wait) can still clean up.
@@ -277,15 +294,15 @@ func (s *Store) WithLockedConnection(
 	var (
 		accessEnc  []byte
 		refreshEnc []byte
-		conn       = Connection{Provider: provider}
+		conn       = Connection{Provider: provider, Account: acc}
 	)
 	err = tx.QueryRow(ctx, `
 		SELECT access_token_enc, refresh_token_enc, token_type, scope,
 		       expires_at, status, last_error, alerted_at, last_refreshed_at, updated_at
 		FROM oauth_connections
-		WHERE provider = $1
+		WHERE provider = $1 AND account = $2
 		FOR UPDATE
-	`, provider).Scan(
+	`, provider, acc).Scan(
 		&accessEnc, &refreshEnc, &conn.TokenType, &conn.Scope,
 		&conn.ExpiresAt, &conn.Status, &conn.LastError,
 		&conn.AlertedAt, &conn.LastRefreshedAt, &conn.UpdatedAt,
@@ -294,7 +311,7 @@ func (s *Store) WithLockedConnection(
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
-		return nil, oops.In(errDomain).With("provider", provider).Wrapf(err, "lock oauth connection")
+		return nil, oops.In(errDomain).With("provider", provider).With("account", acc).Wrapf(err, "lock oauth connection")
 	}
 	if err = s.decryptTokens(&conn, accessEnc, refreshEnc); err != nil {
 		return nil, err
@@ -312,7 +329,7 @@ func (s *Store) WithLockedConnection(
 
 	if upd.NoChange {
 		if err = tx.Commit(opCtx); err != nil {
-			return nil, oops.In(errDomain).With("provider", provider).Wrapf(err, "commit unchanged refresh tx")
+			return nil, oops.In(errDomain).With("provider", provider).With("account", acc).Wrapf(err, "commit unchanged refresh tx")
 		}
 		return &LockedResult{Connection: &conn}, nil
 	}
@@ -322,16 +339,16 @@ func (s *Store) WithLockedConnection(
 		_, err = tx.Exec(opCtx, `
 			UPDATE oauth_connections
 			SET status     = 'needs_reauth',
-			    last_error = $2,
+			    last_error = $3,
 			    alerted_at = COALESCE(alerted_at, CURRENT_TIMESTAMP),
 			    updated_at = CURRENT_TIMESTAMP
-			WHERE provider = $1
-		`, provider, upd.PermanentErr)
+			WHERE provider = $1 AND account = $2
+		`, provider, acc, upd.PermanentErr)
 		if err != nil {
-			return nil, oops.In(errDomain).With("provider", provider).Wrapf(err, "mark oauth connection needs_reauth")
+			return nil, oops.In(errDomain).With("provider", provider).With("account", acc).Wrapf(err, "mark oauth connection needs_reauth")
 		}
 		if err = tx.Commit(opCtx); err != nil {
-			return nil, oops.In(errDomain).With("provider", provider).Wrapf(err, "commit needs_reauth tx")
+			return nil, oops.In(errDomain).With("provider", provider).With("account", acc).Wrapf(err, "commit needs_reauth tx")
 		}
 		conn.Status = StatusNeedsReauth
 		conn.LastError = upd.PermanentErr
@@ -340,13 +357,13 @@ func (s *Store) WithLockedConnection(
 
 	newAccessEnc, err := s.cipher.Encrypt(upd.AccessToken)
 	if err != nil {
-		return nil, oops.In(errDomain).With("provider", provider).Wrapf(err, "encrypt refreshed access token")
+		return nil, oops.In(errDomain).With("provider", provider).With("account", acc).Wrapf(err, "encrypt refreshed access token")
 	}
 	newRefreshEnc := refreshEnc
 	if upd.RefreshToken != "" {
 		newRefreshEnc, err = s.cipher.Encrypt(upd.RefreshToken)
 		if err != nil {
-			return nil, oops.In(errDomain).With("provider", provider).Wrapf(err, "encrypt rotated refresh token")
+			return nil, oops.In(errDomain).With("provider", provider).With("account", acc).Wrapf(err, "encrypt rotated refresh token")
 		}
 		conn.RefreshToken = upd.RefreshToken
 	}
@@ -364,23 +381,23 @@ func (s *Store) WithLockedConnection(
 
 	_, err = tx.Exec(opCtx, `
 		UPDATE oauth_connections
-		SET access_token_enc  = $2,
-		    refresh_token_enc = $3,
-		    token_type        = $4,
-		    scope             = $5,
-		    expires_at        = $6,
+		SET access_token_enc  = $3,
+		    refresh_token_enc = $4,
+		    token_type        = $5,
+		    scope             = $6,
+		    expires_at        = $7,
 		    status            = 'active',
 		    last_error        = '',
 		    alerted_at        = NULL,
 		    last_refreshed_at = CURRENT_TIMESTAMP,
 		    updated_at        = CURRENT_TIMESTAMP
-		WHERE provider = $1
-	`, provider, newAccessEnc, newRefreshEnc, tokenType, scope, upd.ExpiresAt)
+		WHERE provider = $1 AND account = $2
+	`, provider, acc, newAccessEnc, newRefreshEnc, tokenType, scope, upd.ExpiresAt)
 	if err != nil {
-		return nil, oops.In(errDomain).With("provider", provider).Wrapf(err, "update refreshed oauth connection")
+		return nil, oops.In(errDomain).With("provider", provider).With("account", acc).Wrapf(err, "update refreshed oauth connection")
 	}
 	if err = tx.Commit(opCtx); err != nil {
-		return nil, oops.In(errDomain).With("provider", provider).Wrapf(err, "commit refreshed oauth connection")
+		return nil, oops.In(errDomain).With("provider", provider).With("account", acc).Wrapf(err, "commit refreshed oauth connection")
 	}
 
 	conn.AccessToken = upd.AccessToken
