@@ -226,6 +226,7 @@ func TestCreateConfigPR_ExistingBranchFileAndPR(t *testing.T) {
 		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/git/refs":
 			w.WriteHeader(http.StatusUnprocessableEntity)
 		case r.Method == http.MethodPatch && r.URL.Path == "/repos/acme/aerial-config/git/refs/heads/setup/addons":
+			assert.Fail(t, "expected existing branch with open PR not to be force-reset")
 			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/contents/config.yaml":
 			w.WriteHeader(http.StatusOK)

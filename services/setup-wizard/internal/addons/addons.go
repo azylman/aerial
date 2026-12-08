@@ -26,6 +26,8 @@ type RenderedAddon struct {
 	SecretKeys []string `json:"secret_keys"`
 	// MCPServers maps logical MCP server names to their cluster-internal URLs.
 	MCPServers map[string]string `json:"mcp_servers"`
+	// RequireApprovalTools maps logical MCP server names to tool names that require user approval.
+	RequireApprovalTools map[string][]string `json:"require_approval_tools,omitempty"`
 	// CallbackURLs lists any OAuth callback URLs the user must register upstream.
 	CallbackURLs []string `json:"callback_urls,omitempty"`
 }
@@ -62,7 +64,7 @@ func RenderGoogleAddon() RenderedAddon {
 			"GOOGLE_OAUTH_CLIENT_SECRET",
 		},
 		MCPServers: map[string]string{
-			"google": "http://google-mcp.aerial:8080/mcp",
+			"google": "http://google-mcp.aerial:8000/mcp",
 		},
 	}
 }
@@ -82,9 +84,9 @@ func RenderBlueskyAddon(accounts []BlueskyAccount) (RenderedAddon, error) {
 	})
 
 	type bskyYAMLAccount struct {
-		Handle                  string `yaml:"handle"`
-		AppPasswordEnv          string `yaml:"app_password_env"`
-		RequireApprovalOnWrites bool   `yaml:"require_approval_on_writes"`
+		Handle      string `yaml:"handle"`
+		Alias       string `yaml:"alias"`
+		PasswordEnv string `yaml:"password_env"`
 	}
 	type bskyYAMLConfig struct {
 		Accounts map[string]bskyYAMLAccount `yaml:"accounts"`
@@ -93,6 +95,7 @@ func RenderBlueskyAddon(accounts []BlueskyAccount) (RenderedAddon, error) {
 	cfg := bskyYAMLConfig{Accounts: make(map[string]bskyYAMLAccount, len(sorted))}
 	secrets := make([]string, 0, len(sorted))
 	mcpServers := make(map[string]string, len(sorted))
+	var approvalTools map[string][]string
 
 	for _, acct := range sorted {
 		alias := strings.TrimSpace(acct.Alias)
@@ -109,12 +112,19 @@ func RenderBlueskyAddon(accounts []BlueskyAccount) (RenderedAddon, error) {
 
 		secretKey := "BSKY_" + envUpper(alias) + "_APP_PASSWORD"
 		cfg.Accounts[alias] = bskyYAMLAccount{
-			Handle:                  handle,
-			AppPasswordEnv:          secretKey,
-			RequireApprovalOnWrites: acct.RequireApprovalOnWrites,
+			Handle:      handle,
+			Alias:       alias,
+			PasswordEnv: secretKey,
 		}
 		secrets = append(secrets, secretKey)
-		mcpServers["bsky-"+alias] = "http://bsky-mcp.aerial:8080/mcp/" + alias
+		serverName := "bsky-" + alias
+		mcpServers[serverName] = "http://bsky-mcp.aerial:8080/mcp/" + alias
+		if acct.RequireApprovalOnWrites {
+			if approvalTools == nil {
+				approvalTools = make(map[string][]string)
+			}
+			approvalTools[serverName] = []string{"bsky_create_post", "bsky_delete_post", "bsky_send_dm"}
+		}
 	}
 
 	slices.Sort(secrets)
@@ -128,8 +138,9 @@ func RenderBlueskyAddon(accounts []BlueskyAccount) (RenderedAddon, error) {
 			"k8s/addons/bsky-mcp.yaml":      renderFluxKustomization("addon-bsky-mcp", "./k8s/addons/bsky-mcp"),
 			"services/bsky-mcp/config.yaml": string(rawYAML),
 		},
-		SecretKeys: secrets,
-		MCPServers: mcpServers,
+		SecretKeys:           secrets,
+		MCPServers:           mcpServers,
+		RequireApprovalTools: approvalTools,
 	}, nil
 }
 
@@ -225,13 +236,11 @@ func RenderXAddon(cfg XAddonConfig) (RenderedAddon, error) {
 	}, nil
 }
 
-// RenderHomeAssistantAddon renders the Flux Kustomization, MCP server entry,
-// and required Infisical secret keys for Home Assistant (ha-mcp).
+// RenderHomeAssistantAddon renders the MCP server entry and required Infisical
+// secret keys for Home Assistant (ha-mcp).
 func RenderHomeAssistantAddon() RenderedAddon {
 	return RenderedAddon{
-		Files: map[string]string{
-			"k8s/addons/ha-mcp.yaml": renderFluxKustomization("addon-ha-mcp", "./k8s/addons/ha-mcp"),
-		},
+		Files: map[string]string{},
 		SecretKeys: []string{
 			"HA_TOKEN",
 			"HA_URL",
@@ -274,6 +283,9 @@ func MergeOAuthYAML(existingYAML string, fragments ...string) (string, error) {
 		if err := yaml.Unmarshal([]byte(existingYAML), &merged); err != nil {
 			return "", oops.In(errDomain).Wrapf(err, "unmarshal existing oauth.yaml")
 		}
+	}
+	if merged == nil {
+		merged = map[string]any{}
 	}
 
 	providers, ok := merged["providers"].(map[string]any)

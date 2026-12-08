@@ -16,7 +16,7 @@ func TestRenderGoogleAddon(t *testing.T) {
 	got := addons.RenderGoogleAddon()
 	assert.Contains(t, got.Files["k8s/addons/google-mcp.yaml"], "path: ./k8s/addons/google-mcp")
 	assert.Equal(t, []string{"GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"}, got.SecretKeys)
-	assert.Equal(t, map[string]string{"google": "http://google-mcp.aerial:8080/mcp"}, got.MCPServers)
+	assert.Equal(t, map[string]string{"google": "http://google-mcp.aerial:8000/mcp"}, got.MCPServers)
 }
 
 func TestRenderBlueskyAddon_MultiAccount(t *testing.T) {
@@ -39,18 +39,21 @@ func TestRenderBlueskyAddon_MultiAccount(t *testing.T) {
 
 	var parsed struct {
 		Accounts map[string]struct {
-			Handle                  string `yaml:"handle"`
-			AppPasswordEnv          string `yaml:"app_password_env"`
-			RequireApprovalOnWrites bool   `yaml:"require_approval_on_writes"`
+			Handle      string `yaml:"handle"`
+			Alias       string `yaml:"alias"`
+			PasswordEnv string `yaml:"password_env"`
 		} `yaml:"accounts"`
 	}
 	require.NoError(t, yaml.Unmarshal([]byte(got.Files["services/bsky-mcp/config.yaml"]), &parsed))
 	assert.Equal(t, "me.bsky.social", parsed.Accounts["personal"].Handle)
-	assert.Equal(t, "BSKY_PERSONAL_APP_PASSWORD", parsed.Accounts["personal"].AppPasswordEnv)
-	assert.False(t, parsed.Accounts["personal"].RequireApprovalOnWrites)
+	assert.Equal(t, "personal", parsed.Accounts["personal"].Alias)
+	assert.Equal(t, "BSKY_PERSONAL_APP_PASSWORD", parsed.Accounts["personal"].PasswordEnv)
 	assert.Equal(t, "work.bsky.social", parsed.Accounts["work-bot"].Handle)
-	assert.Equal(t, "BSKY_WORK_BOT_APP_PASSWORD", parsed.Accounts["work-bot"].AppPasswordEnv)
-	assert.True(t, parsed.Accounts["work-bot"].RequireApprovalOnWrites)
+	assert.Equal(t, "work-bot", parsed.Accounts["work-bot"].Alias)
+	assert.Equal(t, "BSKY_WORK_BOT_APP_PASSWORD", parsed.Accounts["work-bot"].PasswordEnv)
+
+	assert.Equal(t, []string{"bsky_create_post", "bsky_delete_post", "bsky_send_dm"}, got.RequireApprovalTools["bsky-work-bot"])
+	assert.NotContains(t, got.RequireApprovalTools, "bsky-personal")
 }
 
 func TestRenderBlueskyAddon_ValidationErrors(t *testing.T) {
@@ -170,7 +173,7 @@ func TestRenderHomeAssistantAddon(t *testing.T) {
 	t.Parallel()
 
 	got := addons.RenderHomeAssistantAddon()
-	assert.Contains(t, got.Files["k8s/addons/ha-mcp.yaml"], "path: ./k8s/addons/ha-mcp")
+	assert.Empty(t, got.Files)
 	assert.Equal(t, []string{"HA_TOKEN", "HA_URL"}, got.SecretKeys)
 	assert.Equal(t, map[string]string{"ha": "http://ha-mcp.aerial:8080/mcp"}, got.MCPServers)
 }
@@ -216,6 +219,10 @@ func TestMergeOAuthYAML_PreservesExistingAndMergesXAndCloudflare(t *testing.T) {
 	assert.Contains(t, parsed.Providers, "custom")
 	assert.Contains(t, parsed.Providers, "x")
 	assert.Contains(t, parsed.Providers, "cloudflare")
+
+	nullMerged, err := addons.MergeOAuthYAML("---\n", cfRendered.Files["services/egress-proxy/oauth.yaml"])
+	require.NoError(t, err)
+	assert.Contains(t, nullMerged, "CLOUDFLARE_MCP_TOKEN")
 
 	_, err = addons.MergeOAuthYAML(":::bad yaml")
 	assert.Error(t, err)

@@ -227,7 +227,7 @@ func CreateConfigPR(ctx context.Context, opts ConfigPROptions) (PRResult, error)
 	if err != nil {
 		return PRResult{}, err
 	}
-	if err := gh.ensureBranch(ctx, opts.Branch, baseSHA); err != nil {
+	if err := gh.ensureBranch(ctx, opts.Branch, baseBranch, baseSHA); err != nil {
 		return PRResult{}, err
 	}
 
@@ -327,7 +327,7 @@ func (c *ghClient) getBranchSHA(ctx context.Context, branch string) (string, err
 	return ref.Object.SHA, nil
 }
 
-func (c *ghClient) ensureBranch(ctx context.Context, branch, sha string) error {
+func (c *ghClient) ensureBranch(ctx context.Context, branch, baseBranch, sha string) error {
 	createPath := "/repos/" + url.PathEscape(c.owner) + "/" + url.PathEscape(c.repo) + "/git/refs"
 	status, _, err := c.doJSON(ctx, http.MethodPost, createPath, map[string]any{
 		"ref": "refs/heads/" + branch,
@@ -341,6 +341,11 @@ func (c *ghClient) ensureBranch(ctx context.Context, branch, sha string) error {
 	}
 	if status != http.StatusUnprocessableEntity {
 		return oops.In(errDomain).With("status_code", status).With("branch", branch).Errorf("create branch failed with status %d", status)
+	}
+
+	// Keep the branch intact when an open PR already exists so earlier commits are preserved.
+	if _, found, findErr := c.findOpenPR(ctx, branch, baseBranch); findErr == nil && found {
+		return nil
 	}
 
 	updatePath := "/repos/" + url.PathEscape(c.owner) + "/" + url.PathEscape(c.repo) + "/git/refs/heads/" + escapePathSegments(branch)
@@ -424,22 +429,37 @@ func (c *ghClient) ensurePR(ctx context.Context, branch, baseBranch, title, body
 		return PRResult{}, oops.In(errDomain).With("status_code", status).Errorf("create pull request failed with status %d", status)
 	}
 
-	listPath := pullsPath + "?state=open&head=" + url.QueryEscape(c.owner+":"+branch) + "&base=" + url.QueryEscape(baseBranch)
-	status, respBody, err = c.doJSON(ctx, http.MethodGet, listPath, nil)
+	pr, found, err := c.findOpenPR(ctx, branch, baseBranch)
 	if err != nil {
 		return PRResult{}, err
 	}
+	if !found {
+		return PRResult{}, oops.In(errDomain).New("pull request already exists but could not be located")
+	}
+	return pr, nil
+}
+
+func (c *ghClient) findOpenPR(ctx context.Context, branch, baseBranch string) (PRResult, bool, error) {
+	pullsPath := "/repos/" + url.PathEscape(c.owner) + "/" + url.PathEscape(c.repo) + "/pulls"
+	listPath := pullsPath + "?state=open&head=" + url.QueryEscape(c.owner+":"+branch) + "&base=" + url.QueryEscape(baseBranch)
+	status, respBody, err := c.doJSON(ctx, http.MethodGet, listPath, nil)
+	if err != nil {
+		return PRResult{}, false, err
+	}
 	if status != http.StatusOK {
-		return PRResult{}, oops.In(errDomain).With("status_code", status).Errorf("list pull requests failed with status %d", status)
+		return PRResult{}, false, oops.In(errDomain).With("status_code", status).Errorf("list pull requests failed with status %d", status)
 	}
 	var prs []struct {
 		Number  int    `json:"number"`
 		HTMLURL string `json:"html_url"`
 	}
-	if err := json.Unmarshal(respBody, &prs); err != nil || len(prs) == 0 {
-		return PRResult{}, oops.In(errDomain).New("pull request already exists but could not be located")
+	if unmarshalErr := json.Unmarshal(respBody, &prs); unmarshalErr != nil {
+		return PRResult{}, false, oops.In(errDomain).Wrapf(unmarshalErr, "decode pull requests response")
 	}
-	return PRResult{Number: prs[0].Number, HTMLURL: prs[0].HTMLURL, Branch: branch}, nil
+	if len(prs) == 0 {
+		return PRResult{}, false, nil
+	}
+	return PRResult{Number: prs[0].Number, HTMLURL: prs[0].HTMLURL, Branch: branch}, true, nil
 }
 
 func validateHTTPURL(field, raw string) (*url.URL, error) {
