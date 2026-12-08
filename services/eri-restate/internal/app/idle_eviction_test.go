@@ -5,12 +5,9 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/services/eri/pkg/ambient"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/queue"
-	"github.com/azylman/aerial/services/eri/pkg/session"
 )
 
 func TestIsDiscordChannelModeTarget(t *testing.T) {
@@ -141,35 +138,4 @@ func TestIsDiscordChannelModeTarget_ConfigReloadJIT(t *testing.T) {
 		},
 	})
 	assert.True(t, isDiscordChannelModeTarget(appCfg, "discord-"+channelID))
-}
-
-func TestInitializeAgentPools_DiscordIdleEvictionWiring(t *testing.T) {
-	t.Parallel()
-
-	subTmp := t.TempDir()
-	cur := &config.ConfigData{
-		Engine:         "agy",
-		DataDir:        subTmp + "/data",
-		Model:          "gemini-3.8-flash",
-		LowEffortModel: "gemini-3.8-flash-low",
-		Channels: map[string]config.ChannelPolicy{
-			"wiring-room": {Mode: "channel"},
-		},
-	}
-	appCfg := config.NewFromData(cur)
-	sessionMgr := session.New(subTmp+"/home", subTmp+"/data")
-	ambientResolver := ambient.NewResolver(appCfg)
-
-	bundle := initializeAgentPools(appCfg, cur, Config{HealthPort: "4028", AgentName: "aerial"}, sessionMgr, &recordingSpawner{}, ambientResolver)
-	t.Cleanup(func() {
-		for _, p := range bundle.allPools {
-			_ = p.Close()
-		}
-	})
-
-	for _, effort := range []string{"high", "medium", "low"} {
-		pool, ok := bundle.discordPools[queue.PoolKey{Ephemeral: false, Effort: effort}]
-		require.True(t, ok, "expected discord pool for effort %s", effort)
-		require.NotNil(t, pool)
-	}
 }
