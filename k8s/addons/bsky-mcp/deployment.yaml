@@ -1,0 +1,126 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    reloader.stakater.com/auto: "true"
+  labels:
+    app.kubernetes.io/name: bsky-mcp
+  name: bsky-mcp
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bsky-mcp
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bsky-mcp
+    spec:
+      containers:
+        - env:
+            - name: NATS_AERIAL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: NATS_AERIAL_PASSWORD
+                  name: nats-aerial-client
+                  optional: true
+            - name: NATS_URL
+              value: nats://aerial:$(NATS_AERIAL_PASSWORD)@nats.aerial:4222
+          envFrom:
+            - secretRef:
+                name: bsky-mcp-secret
+                optional: true
+          image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-bsky-mcp:${TAG_AERIAL_BSKY_MCP:=latest}
+          livenessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /healthz
+              port: 8080
+              scheme: HTTP
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 3
+          name: bsky-mcp
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /readyz
+              port: 8080
+              scheme: HTTP
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 3
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          volumeMounts:
+            - mountPath: /etc/bsky-mcp
+              name: config
+              readOnly: true
+      volumes:
+        - configMap:
+            name: bsky-mcp-config
+          name: config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: bsky-mcp
+  name: bsky-mcp
+  namespace: default
+spec:
+  ports:
+    - name: http-default
+      port: 80
+      protocol: TCP
+      targetPort: 8080
+    - name: http
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    app.kubernetes.io/name: bsky-mcp
+  type: ClusterIP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: bsky-mcp-ingress-netpol
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: bsky-mcp
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - eri
+                  - eri-restate
+                  - gatus
+                  - vmsingle
+      ports:
+        - port: 8080
+          protocol: TCP
