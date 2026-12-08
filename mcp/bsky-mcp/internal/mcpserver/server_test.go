@@ -1,11 +1,14 @@
 package mcpserver_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"sync"
 	"testing"
 
@@ -249,6 +252,285 @@ func TestAccountHandler_AllToolsInBandError(t *testing.T) {
 			require.NoError(t, err)
 			assert.True(t, res.IsError)
 			require.NotEmpty(t, res.Content)
+			tcText, ok := res.Content[0].(*mcp.TextContent)
+			require.True(t, ok)
+			assert.Contains(t, tcText.Text, tc.wantErr)
+		})
+	}
+}
+
+func connectTestMCPWithFetcher(t *testing.T, client mcpserver.BlueskyClient, fetcher mcpserver.ImageFetcher) *mcp.ClientSession {
+	t.Helper()
+	srv := httptest.NewServer(mcpserver.NewAccountHandlerWithFetcher("test", client, fetcher))
+	t.Cleanup(srv.Close)
+
+	mc := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1.0.0"}, nil)
+	sess, err := mc.Connect(t.Context(), &mcp.StreamableClientTransport{
+		Endpoint:   srv.URL,
+		HTTPClient: srv.Client(),
+	}, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sess.Close() })
+	return sess
+}
+
+func TestValidatePublicIP(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		addr    netip.Addr
+		wantErr bool
+	}{
+		{name: "public_ipv4", addr: netip.AddrFrom4([4]byte{1, 1, 1, 1}), wantErr: false},
+		{name: "public_ipv6", addr: netip.MustParseAddr("2606:4700:4700::1111"), wantErr: false},
+		{name: "loopback_v4", addr: netip.AddrFrom4([4]byte{127, 0, 0, 1}), wantErr: true},
+		{name: "loopback_v6", addr: netip.MustParseAddr("::1"), wantErr: true},
+		{name: "mapped_loopback", addr: netip.AddrFrom16([16]byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 127, 0, 0, 1}), wantErr: true},
+		{name: "private_10", addr: netip.AddrFrom4([4]byte{10, 0, 0, 1}), wantErr: true},
+		{name: "private_172", addr: netip.AddrFrom4([4]byte{172, 16, 0, 1}), wantErr: true},
+		{name: "private_192", addr: netip.AddrFrom4([4]byte{192, 168, 1, 1}), wantErr: true},
+		{name: "link_local_v4", addr: netip.AddrFrom4([4]byte{169, 254, 169, 254}), wantErr: true},
+		{name: "link_local_v6", addr: netip.MustParseAddr("fe80::1"), wantErr: true},
+		{name: "link_local_multicast_v4", addr: netip.AddrFrom4([4]byte{224, 0, 0, 1}), wantErr: true},
+		{name: "link_local_multicast_v6", addr: netip.MustParseAddr("ff02::1"), wantErr: true},
+		{name: "unspecified_v4", addr: netip.AddrFrom4([4]byte{0, 0, 0, 0}), wantErr: true},
+		{name: "unspecified_v6", addr: netip.MustParseAddr("::"), wantErr: true},
+		{name: "multicast_v4", addr: netip.AddrFrom4([4]byte{224, 0, 1, 1}), wantErr: true},
+		{name: "cgnat_start", addr: netip.AddrFrom4([4]byte{100, 64, 0, 1}), wantErr: true},
+		{name: "cgnat_end", addr: netip.AddrFrom4([4]byte{100, 127, 255, 254}), wantErr: true},
+		{name: "ula_fc00", addr: netip.MustParseAddr("fc00::1"), wantErr: true},
+		{name: "ula_fd00", addr: netip.MustParseAddr("fd12:3456::1"), wantErr: true},
+		{name: "invalid_zero_addr", addr: netip.Addr{}, wantErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := mcpserver.ValidatePublicIP(tc.addr)
+			if tc.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestUploadBlob_ValidationErrors(t *testing.T) {
+	t.Parallel()
+
+	sess := connectTestMCPWithFetcher(t, &stubClient{}, nil)
+	b64 := base64.StdEncoding.EncodeToString([]byte("abc"))
+
+	tests := []struct {
+		name    string
+		args    map[string]any
+		wantErr string
+	}{
+		{
+			name:    "neither_set",
+			args:    map[string]any{"mime_type": "image/png"},
+			wantErr: "requires exactly one of data_base64 or image_url",
+		},
+		{
+			name:    "both_set",
+			args:    map[string]any{"data_base64": b64, "image_url": "https://example.com/a.png"},
+			wantErr: "requires exactly one of data_base64 or image_url",
+		},
+		{
+			name:    "http_scheme_rejected",
+			args:    map[string]any{"image_url": "http://example.com/a.png"},
+			wantErr: "must use https scheme",
+		},
+		{
+			name:    "file_scheme_rejected",
+			args:    map[string]any{"image_url": "file:///etc/passwd"},
+			wantErr: "must use https scheme",
+		},
+		{
+			name:    "empty_host_rejected",
+			args:    map[string]any{"image_url": "https:///a.png"},
+			wantErr: "must include a host",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			res, err := sess.CallTool(t.Context(), &mcp.CallToolParams{
+				Name:      "bsky_upload_blob",
+				Arguments: tc.args,
+			})
+			require.NoError(t, err)
+			assert.True(t, res.IsError)
+			require.NotEmpty(t, res.Content)
+			tcText, ok := res.Content[0].(*mcp.TextContent)
+			require.True(t, ok)
+			assert.Contains(t, tcText.Text, tc.wantErr)
+		})
+	}
+}
+
+func TestUploadBlob_ImageURL_Success(t *testing.T) {
+	t.Parallel()
+
+	pngBytes := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01")
+	var gotUA string
+	var uaMu sync.Mutex
+
+	imgSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		uaMu.Lock()
+		gotUA = r.Header.Get("User-Agent")
+		uaMu.Unlock()
+
+		switch r.URL.Path {
+		case "/header.png":
+			w.Header().Set("Content-Type", "image/png; charset=binary")
+			_, _ = w.Write(pngBytes)
+		case "/override.bin":
+			w.Header().Set("Content-Type", "application/octet-stream")
+			_, _ = w.Write(pngBytes)
+		case "/sniff":
+			w.Header()["Content-Type"] = nil
+			_, _ = w.Write(pngBytes)
+		case "/r1":
+			http.Redirect(w, r, "/r2", http.StatusFound)
+		case "/r2":
+			http.Redirect(w, r, "/r3", http.StatusFound)
+		case "/r3":
+			http.Redirect(w, r, "/header.png", http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(imgSrv.Close)
+
+	tlsTr, ok := imgSrv.Client().Transport.(*http.Transport)
+	require.True(t, ok)
+	fetcher := mcpserver.NewImageFetcher(tlsTr, nil)
+
+	tests := []struct {
+		name     string
+		path     string
+		mimeArg  string
+		wantMIME string
+	}{
+		{name: "from_header", path: "/header.png", wantMIME: "image/png"},
+		{name: "from_override", path: "/override.bin", mimeArg: "image/webp", wantMIME: "image/webp"},
+		{name: "from_sniff", path: "/sniff", wantMIME: "image/png"},
+		{name: "three_redirects", path: "/r1", wantMIME: "image/png"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stub := &stubClient{}
+			sess := connectTestMCPWithFetcher(t, stub, fetcher)
+
+			args := map[string]any{"image_url": imgSrv.URL + tc.path}
+			if tc.mimeArg != "" {
+				args["mime_type"] = tc.mimeArg
+			}
+			res, err := sess.CallTool(t.Context(), &mcp.CallToolParams{
+				Name:      "bsky_upload_blob",
+				Arguments: args,
+			})
+			require.NoError(t, err)
+			assert.False(t, res.IsError)
+			assert.Equal(t, pngBytes, stub.blobData)
+			assert.Equal(t, tc.wantMIME, stub.blobMime)
+		})
+	}
+
+	t.Cleanup(func() {
+		uaMu.Lock()
+		defer uaMu.Unlock()
+		assert.Equal(t, "bsky-mcp/1.0", gotUA)
+	})
+}
+
+func TestUploadBlob_ImageURL_SSRFAndErrors(t *testing.T) {
+	t.Parallel()
+
+	pngBytes := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01")
+	oversized := bytes.Repeat([]byte("a"), 1_000_001)
+
+	imgSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ok.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(pngBytes)
+		case "/not-found":
+			http.Error(w, "nope", http.StatusNotFound)
+		case "/empty":
+			w.Header().Set("Content-Type", "image/png")
+			w.WriteHeader(http.StatusOK)
+		case "/too-big":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(oversized)
+		case "/html":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte("<html>hi</html>"))
+		case "/to-http":
+			http.Redirect(w, r, "http://example.com/a.png", http.StatusFound)
+		case "/r1":
+			http.Redirect(w, r, "/r2", http.StatusFound)
+		case "/r2":
+			http.Redirect(w, r, "/r3", http.StatusFound)
+		case "/r3":
+			http.Redirect(w, r, "/r4", http.StatusFound)
+		case "/r4":
+			http.Redirect(w, r, "/ok.png", http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(imgSrv.Close)
+
+	tlsTr, ok := imgSrv.Client().Transport.(*http.Transport)
+	require.True(t, ok)
+
+	t.Run("ssrf_blocks_loopback", func(t *testing.T) {
+		t.Parallel()
+		ssrfFetcher := mcpserver.NewImageFetcher(tlsTr, mcpserver.ValidatePublicIP)
+		sess := connectTestMCPWithFetcher(t, &stubClient{}, ssrfFetcher)
+
+		res, err := sess.CallTool(t.Context(), &mcp.CallToolParams{
+			Name:      "bsky_upload_blob",
+			Arguments: map[string]any{"image_url": imgSrv.URL + "/ok.png"},
+		})
+		require.NoError(t, err)
+		assert.True(t, res.IsError)
+		tcText, ok := res.Content[0].(*mcp.TextContent)
+		require.True(t, ok)
+		assert.Contains(t, tcText.Text, "blocked non-public IP address")
+	})
+
+	fetcher := mcpserver.NewImageFetcher(tlsTr, nil)
+	tests := []struct {
+		name    string
+		path    string
+		wantErr string
+	}{
+		{name: "non_200_status", path: "/not-found", wantErr: "returned HTTP 404"},
+		{name: "empty_body", path: "/empty", wantErr: "empty response body"},
+		{name: "oversized_body", path: "/too-big", wantErr: "exceeds maximum size"},
+		{name: "non_image_mime", path: "/html", wantErr: "image/* MIME type"},
+		{name: "redirect_to_http", path: "/to-http", wantErr: "must use https scheme"},
+		{name: "too_many_redirects", path: "/r1", wantErr: "exceeded maximum redirects"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sess := connectTestMCPWithFetcher(t, &stubClient{}, fetcher)
+			res, err := sess.CallTool(t.Context(), &mcp.CallToolParams{
+				Name:      "bsky_upload_blob",
+				Arguments: map[string]any{"image_url": imgSrv.URL + tc.path},
+			})
+			require.NoError(t, err)
+			assert.True(t, res.IsError)
 			tcText, ok := res.Content[0].(*mcp.TextContent)
 			require.True(t, ok)
 			assert.Contains(t, tcText.Text, tc.wantErr)

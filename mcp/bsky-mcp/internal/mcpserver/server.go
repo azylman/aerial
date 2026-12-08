@@ -5,16 +5,35 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"mime"
+	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
+	"strings"
+	"syscall"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/mcp/bsky-mcp/internal/atproto"
 )
 
 const (
-	defaultListLimit = 25
-	maxListLimit     = 100
+	errDomain         = "bsky-mcp.mcpserver"
+	defaultListLimit  = 25
+	maxListLimit      = 100
+	maxImageBytes     = 1_000_000
+	maxImageRedirects = 3
+	imageFetchTimeout = 15 * time.Second
+	imageUserAgent    = "bsky-mcp/1.0"
+)
+
+var (
+	cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
+	ulaPrefix   = netip.MustParsePrefix("fc00::/7")
 )
 
 // BlueskyClient defines the ATProto operations exposed by the MCP server.
@@ -98,8 +117,9 @@ type DeletePostArgs struct {
 
 // UploadBlobArgs are the arguments for bsky_upload_blob.
 type UploadBlobArgs struct {
-	DataBase64 string `json:"data_base64" jsonschema:"Base64-encoded binary payload (max 1,000,000 decoded bytes)."`
-	MimeType   string `json:"mime_type"   jsonschema:"MIME type of the payload (e.g. image/png, image/jpeg)."`
+	DataBase64 string `json:"data_base64,omitempty" jsonschema:"Base64-encoded binary payload (max 1,000,000 decoded bytes). Supply either data_base64 or image_url, not both."`
+	ImageURL   string `json:"image_url,omitempty"   jsonschema:"HTTPS URL of an image to fetch server-side and upload (max 1,000,000 bytes). Supply either image_url or data_base64, not both."`
+	MimeType   string `json:"mime_type,omitempty"   jsonschema:"MIME type of the payload (e.g. image/png, image/jpeg). Required for data_base64; optional override for image_url."`
 }
 
 // SendDMArgs are the arguments for bsky_send_dm.
@@ -160,14 +180,173 @@ type GetMessagesArgs struct {
 	Cursor  string `json:"cursor,omitempty" jsonschema:"Pagination cursor from a previous response."`
 }
 
+// ImageFetcher downloads an image from a remote HTTPS URL and returns its bytes and MIME type.
+type ImageFetcher func(ctx context.Context, rawURL, mimeOverride string) ([]byte, string, error)
+
+// ValidatePublicIP rejects any IP that is not a global unicast public address
+// (blocking loopback, private, link-local unicast/multicast, unspecified,
+// multicast, CGNAT 100.64.0.0/10, and IPv6 ULA fc00::/7).
+func ValidatePublicIP(addr netip.Addr) error {
+	addr = addr.Unmap()
+	if !addr.IsValid() {
+		return oops.In(errDomain).New("invalid IP address")
+	}
+	if addr.IsLoopback() ||
+		addr.IsPrivate() ||
+		addr.IsLinkLocalUnicast() ||
+		addr.IsLinkLocalMulticast() ||
+		addr.IsUnspecified() ||
+		addr.IsMulticast() ||
+		addr.IsInterfaceLocalMulticast() ||
+		!addr.IsGlobalUnicast() ||
+		cgnatPrefix.Contains(addr) ||
+		ulaPrefix.Contains(addr) {
+		return oops.In(errDomain).With("ip", addr.String()).Errorf("blocked non-public IP address: %s", addr.String())
+	}
+	return nil
+}
+
+func validateImageURL(rawURL string) (*url.URL, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "invalid image_url")
+	}
+	if !strings.EqualFold(u.Scheme, "https") {
+		return nil, oops.In(errDomain).With("scheme", u.Scheme).Errorf("image_url must use https scheme, got %q", u.Scheme)
+	}
+	if strings.TrimSpace(u.Hostname()) == "" {
+		return nil, oops.In(errDomain).New("image_url must include a host")
+	}
+	return u, nil
+}
+
+func safeDialControl(validateIP func(netip.Addr) error) func(network, address string, c syscall.RawConn) error {
+	return func(_, address string, _ syscall.RawConn) error {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return oops.In(errDomain).Wrapf(err, "invalid dial address %q", address)
+		}
+		addr, err := netip.ParseAddr(host)
+		if err != nil {
+			return oops.In(errDomain).Wrapf(err, "invalid resolved IP %q", host)
+		}
+		return validateIP(addr)
+	}
+}
+
+func resolveImageMIME(mimeOverride, headerCT string, data []byte) (string, error) {
+	candidate := strings.TrimSpace(mimeOverride)
+	if candidate == "" {
+		candidate = strings.TrimSpace(headerCT)
+	}
+	if candidate != "" {
+		if mediaType, _, err := mime.ParseMediaType(candidate); err == nil && mediaType != "" {
+			candidate = mediaType
+		}
+	}
+	if candidate == "" {
+		detected := http.DetectContentType(data)
+		if mediaType, _, err := mime.ParseMediaType(detected); err == nil && mediaType != "" {
+			candidate = mediaType
+		} else {
+			candidate = detected
+		}
+	}
+	if !strings.HasPrefix(strings.ToLower(candidate), "image/") {
+		return "", oops.In(errDomain).With("mime_type", candidate).Errorf("image_url must resolve to an image/* MIME type, got %q", candidate)
+	}
+	return candidate, nil
+}
+
+// NewImageFetcher builds an SSRF-safe HTTPS image fetcher using an optional base transport and IP validator.
+func NewImageFetcher(baseTransport *http.Transport, validateIP func(netip.Addr) error) ImageFetcher {
+	var tr *http.Transport
+	if baseTransport != nil {
+		tr = baseTransport.Clone()
+	} else {
+		tr = &http.Transport{}
+	}
+	if validateIP != nil {
+		tr.DialContext = (&net.Dialer{
+			Timeout:   imageFetchTimeout,
+			KeepAlive: 30 * time.Second,
+			Control:   safeDialControl(validateIP),
+		}).DialContext
+	}
+	client := &http.Client{
+		Transport: tr,
+		Timeout:   imageFetchTimeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) > maxImageRedirects {
+				return oops.In(errDomain).Errorf("image_url exceeded maximum redirects (%d)", maxImageRedirects)
+			}
+			if _, err := validateImageURL(req.URL.String()); err != nil {
+				return err
+			}
+			return nil
+		},
+	}
+
+	return func(ctx context.Context, rawURL, mimeOverride string) ([]byte, string, error) {
+		u, err := validateImageURL(rawURL)
+		if err != nil {
+			return nil, "", err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+		if err != nil {
+			return nil, "", oops.In(errDomain).Wrapf(err, "failed to build image_url request")
+		}
+		req.Header.Set("User-Agent", imageUserAgent)
+
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, "", oops.In(errDomain).Wrapf(err, "failed to fetch image_url")
+		}
+		defer func() { _ = resp.Body.Close() }()
+
+		if resp.StatusCode != http.StatusOK {
+			return nil, "", oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("image_url returned HTTP %d", resp.StatusCode)
+		}
+
+		data, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes+1))
+		if err != nil {
+			return nil, "", oops.In(errDomain).Wrapf(err, "failed to read image_url response body")
+		}
+		if len(data) == 0 {
+			return nil, "", oops.In(errDomain).New("image_url returned empty response body")
+		}
+		if len(data) > maxImageBytes {
+			return nil, "", oops.In(errDomain).With("max_bytes", maxImageBytes).Errorf("image_url response exceeds maximum size of %d bytes", maxImageBytes)
+		}
+
+		resolvedMIME, err := resolveImageMIME(mimeOverride, resp.Header.Get("Content-Type"), data)
+		if err != nil {
+			return nil, "", err
+		}
+		return data, resolvedMIME, nil
+	}
+}
+
+func defaultImageFetcher() ImageFetcher {
+	return NewImageFetcher(nil, ValidatePublicIP)
+}
+
 // NewAccountHandler builds a stateless Streamable HTTP MCP handler bound to one Bluesky account.
 func NewAccountHandler(alias string, client BlueskyClient) http.Handler {
+	return NewAccountHandlerWithFetcher(alias, client, defaultImageFetcher())
+}
+
+// NewAccountHandlerWithFetcher builds an account handler with a custom image fetcher.
+func NewAccountHandlerWithFetcher(alias string, client BlueskyClient, fetcher ImageFetcher) http.Handler {
+	if fetcher == nil {
+		fetcher = defaultImageFetcher()
+	}
 	srv := mcp.NewServer(&mcp.Implementation{
 		Name:    "bsky-mcp-" + alias,
 		Version: "1.0.0",
 	}, nil)
 
-	registerWriteTools(srv, client)
+	registerWriteTools(srv, client, fetcher)
 	registerReadTools(srv, client)
 
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
@@ -175,7 +354,7 @@ func NewAccountHandler(alias string, client BlueskyClient) http.Handler {
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
 }
 
-func registerWriteTools(srv *mcp.Server, client BlueskyClient) {
+func registerWriteTools(srv *mcp.Server, client BlueskyClient, fetchImage ImageFetcher) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "bsky_create_post",
 		Description: "Publish a Bluesky post (or reply/quote/image post) from this bound account. Use bsky_upload_blob first when attaching images.",
@@ -207,14 +386,34 @@ func registerWriteTools(srv *mcp.Server, client BlueskyClient) {
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "bsky_upload_blob",
-		Description: "Upload a base64-encoded image or media blob (max 1,000,000 bytes) to attach in bsky_create_post.",
+		Description: "Upload an image or media blob (max 1,000,000 bytes) from either data_base64 or an HTTPS image_url to attach in bsky_create_post.",
 		Annotations: writeAnnotations(false, false),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args UploadBlobArgs) (*mcp.CallToolResult, any, error) {
-		raw, err := base64.StdEncoding.DecodeString(args.DataBase64)
-		if err != nil {
-			return errResult(fmt.Sprintf("invalid data_base64: %v (provide standard base64-encoded bytes)", err)), nil, nil
+		hasData := strings.TrimSpace(args.DataBase64) != ""
+		hasURL := strings.TrimSpace(args.ImageURL) != ""
+		if hasData == hasURL {
+			return errResult("bsky_upload_blob requires exactly one of data_base64 or image_url"), nil, nil
 		}
-		blob, err := client.UploadBlob(ctx, raw, args.MimeType)
+
+		var (
+			raw      []byte
+			mimeType string
+			err      error
+		)
+		if hasData {
+			raw, err = base64.StdEncoding.DecodeString(args.DataBase64)
+			if err != nil {
+				return errResult(fmt.Sprintf("invalid data_base64: %v (provide standard base64-encoded bytes)", err)), nil, nil
+			}
+			mimeType = args.MimeType
+		} else {
+			raw, mimeType, err = fetchImage(ctx, strings.TrimSpace(args.ImageURL), strings.TrimSpace(args.MimeType))
+			if err != nil {
+				return errResult(fmt.Sprintf("failed to fetch image_url: %v", err)), nil, nil
+			}
+		}
+
+		blob, err := client.UploadBlob(ctx, raw, mimeType)
 		if err != nil {
 			return errResult(fmt.Sprintf("bsky_upload_blob failed: %v", err)), nil, nil
 		}
