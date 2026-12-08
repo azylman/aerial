@@ -305,6 +305,25 @@ func makeVoiceAmbientContextRetriever(appCfg *config.Config, ambientResolver *am
 	}
 }
 
+// isDiscordChannelModeTarget reports whether targetKey refers to a cached non-thread
+// Discord channel whose current policy mode is "channel". Policy is resolved JIT from
+// appCfg so config reloads take effect immediately without restarting pools.
+func isDiscordChannelModeTarget(appCfg *config.Config, targetKey string) bool {
+	if appCfg == nil {
+		return false
+	}
+	id := strings.TrimPrefix(db.DiscordSessionID(targetKey), "discord-")
+	if id == "" {
+		return false
+	}
+	snap, ok := queue.GetCachedChannel(id)
+	if !ok || snap.IsThread {
+		return false
+	}
+	policy := appCfg.ResolveChannelPolicy(snap.ID, snap.Name)
+	return strings.EqualFold(strings.TrimSpace(policy.Mode), "channel")
+}
+
 func initializeAgentPools(appCfg *config.Config, cur *config.ConfigData, cfg Config, sessionMgr *session.Manager, spawner runner.DaemonSpawner, ambientResolver *ambient.Resolver) agentPoolsBundle {
 	runtimeBase := cur.DataDir
 	discordHome := filepath.Join(runtimeBase, "runtimes", "discord")
@@ -352,10 +371,19 @@ func initializeAgentPools(appCfg *config.Config, cur *config.ConfigData, cfg Con
 		mediumEffortModel = "gemini-3.8-flash-medium"
 	}
 
+	discordExempt := func(targetKey string) bool {
+		return isDiscordChannelModeTarget(appCfg, targetKey)
+	}
+	discordPoolCfg := func(model string) runner.PoolConfig {
+		pc := basePoolCfg(discordHome, model, nil)
+		pc.IsIdleEvictionExempt = discordExempt
+		return pc
+	}
+
 	discordPools := make(map[queue.PoolKey]runner.AgentPool)
-	dHigh := runner.NewUnifiedProcessPool(basePoolCfg(discordHome, cur.Model, nil), spawner)
-	dMedium := runner.NewUnifiedProcessPool(basePoolCfg(discordHome, mediumEffortModel, nil), spawner)
-	dLow := runner.NewUnifiedProcessPool(basePoolCfg(discordHome, lowEffortModel, nil), spawner)
+	dHigh := runner.NewUnifiedProcessPool(discordPoolCfg(cur.Model), spawner)
+	dMedium := runner.NewUnifiedProcessPool(discordPoolCfg(mediumEffortModel), spawner)
+	dLow := runner.NewUnifiedProcessPool(discordPoolCfg(lowEffortModel), spawner)
 
 	discordPools[queue.PoolKey{Ephemeral: false, Effort: "high"}] = dHigh
 	discordPools[queue.PoolKey{Ephemeral: false, Effort: "medium"}] = dMedium
