@@ -38,8 +38,6 @@ type Config struct {
 	GitHubAPIURL        string
 	GitHubCredential    string
 	GitHubWebhookSecret string
-	XWebhookSecret      string
-	XAccounts           map[string]string
 	// GitHubOwner qualifies bare repo names ("aerial" -> "<owner>/aerial")
 	// before they address a Restate PRObject/RepoObject. Bound at startup.
 	GitHubOwner string
@@ -103,9 +101,8 @@ type RouterYAMLConfig struct {
 	GitHubOwner string `yaml:"github_owner"`
 	// GitHubAppID and GitHubAppInstallationID are the GitHub App's numeric
 	// IDs (not secrets; the private key stays env). Empty means PAT auth.
-	GitHubAppID             string            `yaml:"github_app_id"`
-	GitHubAppInstallationID string            `yaml:"github_app_installation_id"`
-	XAccounts               map[string]string `yaml:"x_accounts"`
+	GitHubAppID             string `yaml:"github_app_id"`
+	GitHubAppInstallationID string `yaml:"github_app_installation_id"`
 }
 
 // GitHub credential choices for github_credential.
@@ -436,25 +433,6 @@ func resolveK8sAuthConfig(fileCfg RouterYAMLConfig, kubeServer string) (bool, k8
 	return k8sCfg.Enabled, k8sCfg
 }
 
-func normalizeXAccounts(raw map[string]string) map[string]string {
-	if len(raw) == 0 {
-		return nil
-	}
-	out := make(map[string]string, len(raw))
-	for id, alias := range raw {
-		cleanID := strings.TrimSpace(id)
-		cleanAlias := strings.ToLower(strings.TrimSpace(alias))
-		if cleanID == "" || cleanAlias == "" {
-			continue
-		}
-		out[cleanID] = cleanAlias
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
-
 func buildConfig(fileCfg RouterYAMLConfig) Config {
 	autoUpdateAuthors := model.DedupeTrimmedStrings(fileCfg.AutoUpdatePRAuthors)
 	owner := strings.TrimSpace(fileCfg.GitHubOwner)
@@ -483,8 +461,6 @@ func buildConfig(fileCfg RouterYAMLConfig) Config {
 		GitHubAPIURL:            defaultGitHubAPIURL,
 		GitHubCredential:        ghCredential,
 		GitHubWebhookSecret:     strings.TrimSpace(os.Getenv("GITHUB_WEBHOOK_SECRET")),
-		XWebhookSecret:          strutil.FirstNonEmpty(strings.TrimSpace(os.Getenv("X_WEBHOOK_SECRET")), strings.TrimSpace(os.Getenv("X_CLIENT_SECRET"))),
-		XAccounts:               normalizeXAccounts(fileCfg.XAccounts),
 		GitHubOwner:             owner,
 		GitHubAppID:             strings.TrimSpace(fileCfg.GitHubAppID),
 		GitHubAppInstallationID: strings.TrimSpace(fileCfg.GitHubAppInstallationID),
