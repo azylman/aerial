@@ -610,7 +610,7 @@ func publishSkillChangesCases() []publishSkillChangesCase {
 	deployCreate := SkillFileChange{RelPath: "custom-skills/common/deploy/SKILL.md", Content: "bar", CommitSummary: "add deploy", Action: "CREATE"}
 
 	return []publishSkillChangesCase{
-		{name: "MissingToken", repo: cfgRepo, changes: ha, wantErr: true, errSubstr: "missing GITHUB_PAT"},
+		{name: "MissingToken", repo: cfgRepo, changes: ha, wantErr: true, errSubstr: "missing GitHub credentials"},
 		{name: "ForbiddenAerialRepo", token: pat, repo: "aerial", changes: ha, wantErr: true, errSubstr: "publishing directly to aerial repository is forbidden"},
 		{name: "EmptyChangesReturnsZero", token: pat, repo: cfgRepo},
 		{name: "InvalidRelPathRoot", token: pat, repo: cfgRepo, changes: []SkillFileChange{{RelPath: "SKILL.md", Content: "foo"}}, wantErr: true, errSubstr: "invalid skill relative path"},
