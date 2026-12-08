@@ -40,6 +40,8 @@ var (
 type BlueskyClient interface {
 	CreatePost(ctx context.Context, in atproto.CreatePostInput) (*atproto.CreatePostOutput, error)
 	DeletePost(ctx context.Context, rawURI string) error
+	Follow(ctx context.Context, actor string) (*atproto.FollowOutput, error)
+	Unfollow(ctx context.Context, actor string) (*atproto.UnfollowOutput, error)
 	UploadBlob(ctx context.Context, data []byte, mimeType string) (*atproto.BlobRef, error)
 	GetProfile(ctx context.Context, actor string) (json.RawMessage, error)
 	GetAuthorFeed(ctx context.Context, actor string, limit int, cursor string) (json.RawMessage, error)
@@ -113,6 +115,16 @@ type CreatePostArgs struct {
 // DeletePostArgs are the arguments for bsky_delete_post.
 type DeletePostArgs struct {
 	URI string `json:"uri" jsonschema:"AT-URI or bsky.app post URL of the post to permanently delete."`
+}
+
+// FollowArgs are the arguments for bsky_follow.
+type FollowArgs struct {
+	Actor string `json:"actor" jsonschema:"Handle (with or without leading @) or DID of the Bluesky account to follow."`
+}
+
+// UnfollowArgs are the arguments for bsky_unfollow.
+type UnfollowArgs struct {
+	Actor string `json:"actor" jsonschema:"Handle (with or without leading @) or DID of the Bluesky account to unfollow."`
 }
 
 // UploadBlobArgs are the arguments for bsky_upload_blob.
@@ -447,6 +459,30 @@ func registerWriteTools(srv *mcp.Server, client BlueskyClient, fetchImage ImageF
 			return errResult(fmt.Sprintf("bsky_accept_convo failed: %v", err)), nil, nil
 		}
 		return textResult(string(raw)), nil, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bsky_follow",
+		Description: "Follow a Bluesky account by handle or DID (idempotent; returns the existing follow URI if already following). Use bsky_unfollow to unfollow, or bsky_get_profile to inspect an account first.",
+		Annotations: writeAnnotations(false, true),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args FollowArgs) (*mcp.CallToolResult, any, error) {
+		out, err := client.Follow(ctx, args.Actor)
+		if err != nil {
+			return errResult(fmt.Sprintf("bsky_follow failed: %v", err)), nil, nil
+		}
+		return jsonResult(out), nil, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bsky_unfollow",
+		Description: "Unfollow a Bluesky account by handle or DID (idempotent; no-op if not currently following). Use bsky_follow to follow an account.",
+		Annotations: writeAnnotations(true, true),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args UnfollowArgs) (*mcp.CallToolResult, any, error) {
+		out, err := client.Unfollow(ctx, args.Actor)
+		if err != nil {
+			return errResult(fmt.Sprintf("bsky_unfollow failed: %v", err)), nil, nil
+		}
+		return jsonResult(out), nil, nil
 	})
 }
 

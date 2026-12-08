@@ -21,23 +21,26 @@ import (
 )
 
 const (
-	errDomain       = "bsky-mcp.atproto"
-	chatProxyHeader = "did:web:api.bsky.chat#bsky_chat"
-	postCollection  = "app.bsky.feed.post"
-	maxPostLength   = 300
-	maxBlobBytes    = 1_000_000
-	maxPostImages   = 4
-	maxResponseSize = 10 << 20 // 10 MiB
-	refreshSkew     = 2 * time.Minute
-	defaultSessTTL  = 90 * time.Minute
+	errDomain        = "bsky-mcp.atproto"
+	chatProxyHeader  = "did:web:api.bsky.chat#bsky_chat"
+	postCollection   = "app.bsky.feed.post"
+	followCollection = "app.bsky.graph.follow"
+	maxPostLength    = 300
+	maxBlobBytes     = 1_000_000
+	maxPostImages    = 4
+	maxResponseSize  = 10 << 20 // 10 MiB
+	refreshSkew      = 2 * time.Minute
+	defaultSessTTL   = 90 * time.Minute
 
-	fieldType      = "$type"
-	fieldRecord    = "record"
-	fieldIndex     = "index"
-	fieldByteStart = "byteStart"
-	fieldByteEnd   = "byteEnd"
-	fieldFeatures  = "features"
-	fieldConvoID   = "convoId"
+	fieldType       = "$type"
+	fieldRecord     = "record"
+	fieldRepo       = "repo"
+	fieldCollection = "collection"
+	fieldIndex      = "index"
+	fieldByteStart  = "byteStart"
+	fieldByteEnd    = "byteEnd"
+	fieldFeatures   = "features"
+	fieldConvoID    = "convoId"
 )
 
 var (
@@ -140,6 +143,22 @@ type CreatePostOutput struct {
 	URI string `json:"uri"`
 	CID string `json:"cid"`
 	URL string `json:"url"`
+}
+
+// FollowOutput is returned by Follow.
+type FollowOutput struct {
+	URI              string `json:"uri"`
+	CID              string `json:"cid,omitempty"`
+	SubjectDID       string `json:"subject_did"`
+	AlreadyFollowing bool   `json:"already_following,omitempty"`
+}
+
+// UnfollowOutput is returned by Unfollow.
+type UnfollowOutput struct {
+	Unfollowed   bool   `json:"unfollowed"`
+	URI          string `json:"uri,omitempty"`
+	SubjectDID   string `json:"subject_did"`
+	NotFollowing bool   `json:"not_following,omitempty"`
 }
 
 // SendMessageInput holds parameters for SendMessage.
@@ -555,9 +574,9 @@ func (c *Client) CreatePost(ctx context.Context, in CreatePostInput) (*CreatePos
 	}
 
 	payload, err := json.Marshal(map[string]any{
-		"repo":       sess.did,
-		"collection": postCollection,
-		fieldRecord:  record,
+		fieldRepo:       sess.did,
+		fieldCollection: postCollection,
+		fieldRecord:     record,
 	})
 	if err != nil {
 		return nil, oops.In(errDomain).Errorf("marshal createRecord: %w", err)
@@ -720,25 +739,36 @@ func (c *Client) detectFacets(ctx context.Context, text string) []map[string]any
 	return facets
 }
 
+func parseATURI(atURI string) (repo, collection, rkey string, err error) {
+	if !strings.HasPrefix(atURI, "at://") {
+		return "", "", "", oops.In(errDomain).Errorf("invalid at-uri %q", atURI)
+	}
+	trimmed := strings.TrimPrefix(atURI, "at://")
+	parts := strings.Split(trimmed, "/")
+	if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+		return "", "", "", oops.In(errDomain).Errorf("invalid at-uri %q", atURI)
+	}
+	return parts[0], parts[1], parts[2], nil
+}
+
 // DeletePost deletes a post belonging to the authenticated account.
 func (c *Client) DeletePost(ctx context.Context, rawURI string) error {
 	atURI, err := c.NormalizePostURI(ctx, rawURI)
 	if err != nil {
 		return err
 	}
-	trimmed := strings.TrimPrefix(atURI, "at://")
-	parts := strings.Split(trimmed, "/")
-	if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
-		return oops.In(errDomain).Errorf("invalid at-uri %q", atURI)
+	repo, collection, rkey, err := parseATURI(atURI)
+	if err != nil {
+		return err
 	}
-	if parts[1] != postCollection {
-		return oops.In(errDomain).Errorf("cannot delete non-post collection %q", parts[1])
+	if collection != postCollection {
+		return oops.In(errDomain).Errorf("cannot delete non-post collection %q", collection)
 	}
 
 	payload, err := json.Marshal(map[string]string{
-		"repo":       parts[0],
-		"collection": parts[1],
-		"rkey":       parts[2],
+		fieldRepo:       repo,
+		fieldCollection: collection,
+		"rkey":          rkey,
 	})
 	if err != nil {
 		return oops.In(errDomain).Errorf("marshal deleteRecord: %w", err)
@@ -748,6 +778,125 @@ func (c *Client) DeletePost(ctx context.Context, rawURI string) error {
 		return oops.In(errDomain).Errorf("deleteRecord: %w", err)
 	}
 	return nil
+}
+
+type actorFollowProfile struct {
+	DID    string `json:"did"`
+	Viewer struct {
+		Following string `json:"following"`
+	} `json:"viewer"`
+}
+
+func (c *Client) resolveFollowProfile(ctx context.Context, actor string) (actorFollowProfile, error) {
+	a := strings.TrimPrefix(strings.TrimSpace(actor), "@")
+	if a == "" {
+		return actorFollowProfile{}, oops.In(errDomain).New("actor is required")
+	}
+	raw, err := c.GetProfile(ctx, a)
+	if err != nil {
+		return actorFollowProfile{}, err
+	}
+	var profile actorFollowProfile
+	if err := json.Unmarshal(raw, &profile); err != nil {
+		return actorFollowProfile{}, oops.In(errDomain).Errorf("decode getProfile: %w", err)
+	}
+	if profile.DID == "" {
+		return actorFollowProfile{}, oops.In(errDomain).Errorf("getProfile %q: missing did", a)
+	}
+	return profile, nil
+}
+
+// Follow idempotently follows a Bluesky actor by handle or DID.
+func (c *Client) Follow(ctx context.Context, actor string) (*FollowOutput, error) {
+	profile, err := c.resolveFollowProfile(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	sess, err := c.ensureSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if profile.DID == sess.did {
+		return nil, oops.In(errDomain).New("cannot follow self")
+	}
+	if followingURI := strings.TrimSpace(profile.Viewer.Following); followingURI != "" {
+		return &FollowOutput{
+			URI:              followingURI,
+			SubjectDID:       profile.DID,
+			AlreadyFollowing: true,
+		}, nil
+	}
+
+	payload, err := json.Marshal(map[string]any{
+		fieldRepo:       sess.did,
+		fieldCollection: followCollection,
+		fieldRecord: map[string]any{
+			fieldType:   followCollection,
+			"subject":   profile.DID,
+			"createdAt": c.now().UTC().Format(time.RFC3339Nano),
+		},
+	})
+	if err != nil {
+		return nil, oops.In(errDomain).Errorf("marshal createRecord: %w", err)
+	}
+
+	body, _, err := c.doAuthed(ctx, http.MethodPost, "com.atproto.repo.createRecord", nil, payload, "application/json", false)
+	if err != nil {
+		return nil, oops.In(errDomain).Errorf("createRecord: %w", err)
+	}
+	var out struct {
+		URI string `json:"uri"`
+		CID string `json:"cid"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, oops.In(errDomain).Errorf("decode createRecord: %w", err)
+	}
+	return &FollowOutput{
+		URI:        out.URI,
+		CID:        out.CID,
+		SubjectDID: profile.DID,
+	}, nil
+}
+
+// Unfollow idempotently unfollows a Bluesky actor by handle or DID.
+func (c *Client) Unfollow(ctx context.Context, actor string) (*UnfollowOutput, error) {
+	profile, err := c.resolveFollowProfile(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	followingURI := strings.TrimSpace(profile.Viewer.Following)
+	if followingURI == "" {
+		return &UnfollowOutput{
+			Unfollowed:   false,
+			SubjectDID:   profile.DID,
+			NotFollowing: true,
+		}, nil
+	}
+
+	repo, collection, rkey, err := parseATURI(followingURI)
+	if err != nil {
+		return nil, err
+	}
+	if collection != followCollection {
+		return nil, oops.In(errDomain).Errorf("cannot unfollow non-follow collection %q", collection)
+	}
+
+	payload, err := json.Marshal(map[string]string{
+		fieldRepo:       repo,
+		fieldCollection: collection,
+		"rkey":          rkey,
+	})
+	if err != nil {
+		return nil, oops.In(errDomain).Errorf("marshal deleteRecord: %w", err)
+	}
+	if _, _, err := c.doAuthed(ctx, http.MethodPost, "com.atproto.repo.deleteRecord", nil, payload, "application/json", false); err != nil {
+		return nil, oops.In(errDomain).Errorf("deleteRecord: %w", err)
+	}
+	return &UnfollowOutput{
+		Unfollowed: true,
+		URI:        followingURI,
+		SubjectDID: profile.DID,
+	}, nil
 }
 
 // UploadBlob uploads raw bytes (max 1,000,000 bytes) to the account PDS.
