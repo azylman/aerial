@@ -94,6 +94,13 @@ To switch `eri-restate` to `claude`, `codex`, or `muse` instead of the default `
 
 2. **Update `aerial-config/config.yaml` and provision auth**: Set `engine: <engine>` (with a matching `model:` and `credential_sources:`) in `aerial-config/config.yaml`, then store the engine's secret in Infisical (`ANTIGRAVITY_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `CODEX_AUTH_JSON`, or `MUSE_AUTH_JSON`) or authenticate interactively inside the `eri-restate` pod (`agy`, `claude login`, or `codex login`).
 
+### Git-Sync Authentication (PAT vs. GitHub App)
+
+Core `git-sync` initContainers default `GITSYNC_USERNAME` to empty and `GITSYNC_PAT_KEY` to `disabled` so GitHub App authentication works without PAT conflicts:
+
+- **Existing PAT-only installs upgrading**: Before or during upgrade, add `GITSYNC_USERNAME: "x-access-token"` and `GITSYNC_PAT_KEY: "GITHUB_PAT"` under `spec.postBuild.substitute` on `Kustomization/aerial-core` in `aerial-config/k8s/cluster-overrides.yaml`, or re-run `scripts/quickstart.sh` (which inserts both keys automatically if neither `GITHUB_APP_ID` nor `GITSYNC_PAT_KEY` is present).
+- **Switching to GitHub App auth**: Store `GITHUB_APP_PRIVATE_KEY` (RSA PEM) in Infisical so External Secrets Operator syncs it into `git-sync-secret`, set `GITHUB_APP_ID` and `GITHUB_APP_INSTALLATION_ID` under `spec.postBuild.substitute` on `Kustomization/aerial-core`, and remove `GITSYNC_USERNAME` and `GITSYNC_PAT_KEY`.
+
 ---
 
 ## Two-Repository GitOps Layout

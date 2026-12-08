@@ -1740,13 +1740,20 @@ spec:
               value: safe.directory
             - name: GIT_CONFIG_VALUE_0
               value: '*'
+            - name: GITSYNC_GITHUB_APP_APPLICATION_ID
+              value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
+            - name: GITSYNC_GITHUB_APP_INSTALLATION_ID
+              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
+            - name: GITSYNC_GITHUB_APP_PRIVATE_KEY_FILE
+              value: "/etc/git-sync-secret/GITHUB_APP_PRIVATE_KEY"
             - name: GITSYNC_USERNAME
-              value: x-access-token
+              value: ${quote:="}${GITSYNC_USERNAME:=}${quote:="}
             - name: GITSYNC_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  key: GITHUB_PAT
+                  key: ${GITSYNC_PAT_KEY:=disabled}
                   name: git-sync-secret
+                  optional: true
           image: registry.k8s.io/git-sync/git-sync:v4.8.0
           name: git-sync-aerial
           resources:
@@ -1770,6 +1777,9 @@ spec:
           volumeMounts:
             - mountPath: /share
               name: share
+            - mountPath: /etc/git-sync-secret
+              name: git-sync-app-key
+              readOnly: true
         - args:
             - --repo=${AERIAL_CONFIG_REPO_URL}
             - --ref=main
@@ -1783,13 +1793,20 @@ spec:
               value: safe.directory
             - name: GIT_CONFIG_VALUE_0
               value: '*'
+            - name: GITSYNC_GITHUB_APP_APPLICATION_ID
+              value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
+            - name: GITSYNC_GITHUB_APP_INSTALLATION_ID
+              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
+            - name: GITSYNC_GITHUB_APP_PRIVATE_KEY_FILE
+              value: "/etc/git-sync-secret/GITHUB_APP_PRIVATE_KEY"
             - name: GITSYNC_USERNAME
-              value: x-access-token
+              value: ${quote:="}${GITSYNC_USERNAME:=}${quote:="}
             - name: GITSYNC_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  key: GITHUB_PAT
+                  key: ${GITSYNC_PAT_KEY:=disabled}
                   name: git-sync-secret
+                  optional: true
           image: registry.k8s.io/git-sync/git-sync:v4.8.0
           name: git-sync-aerial-config
           resources:
@@ -1813,9 +1830,20 @@ spec:
           volumeMounts:
             - mountPath: /share
               name: share
+            - mountPath: /etc/git-sync-secret
+              name: git-sync-app-key
+              readOnly: true
       securityContext:
         fsGroup: 65533
       volumes:
+        - name: git-sync-app-key
+          secret:
+            defaultMode: 288
+            items:
+              - key: GITHUB_APP_PRIVATE_KEY
+                path: GITHUB_APP_PRIVATE_KEY
+            optional: true
+            secretName: git-sync-secret
         - configMap:
             defaultMode: 420
             name: grafana-provisioning
@@ -2879,13 +2907,20 @@ spec:
               value: safe.directory
             - name: GIT_CONFIG_VALUE_0
               value: '*'
+            - name: GITSYNC_GITHUB_APP_APPLICATION_ID
+              value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
+            - name: GITSYNC_GITHUB_APP_INSTALLATION_ID
+              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
+            - name: GITSYNC_GITHUB_APP_PRIVATE_KEY_FILE
+              value: "/etc/git-sync-secret/GITHUB_APP_PRIVATE_KEY"
             - name: GITSYNC_USERNAME
-              value: x-access-token
+              value: ${quote:="}${GITSYNC_USERNAME:=}${quote:="}
             - name: GITSYNC_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  key: GITHUB_PAT
+                  key: ${GITSYNC_PAT_KEY:=disabled}
                   name: git-sync-secret
+                  optional: true
           image: registry.k8s.io/git-sync/git-sync:v4.8.0
           name: git-sync-aerial-config
           resources:
@@ -2909,9 +2944,20 @@ spec:
           volumeMounts:
             - mountPath: /share
               name: share
+            - mountPath: /etc/git-sync-secret
+              name: git-sync-app-key
+              readOnly: true
       securityContext:
         fsGroup: 65533
       volumes:
+        - name: git-sync-app-key
+          secret:
+            defaultMode: 288
+            items:
+              - key: GITHUB_APP_PRIVATE_KEY
+                path: GITHUB_APP_PRIVATE_KEY
+            optional: true
+            secretName: git-sync-secret
         - name: pg-tls
           projected:
             defaultMode: 292
