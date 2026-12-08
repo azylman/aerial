@@ -36,12 +36,13 @@ install_flux_and_dirs() {
   if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then sudo install -d -o 1000 -g 1000 -m 0755 /var/lib/aerial/brain-data /var/lib/aerial/ci-cache /var/lib/aerial/codex-auth; else install -d -o 1000 -g 1000 -m 0755 /var/lib/aerial/brain-data /var/lib/aerial/ci-cache /var/lib/aerial/codex-auth; fi
 }
 if [ "$WEB_MODE" -eq 1 ] || [ -z "${GITHUB_PAT:-}" ]; then
-  SCRIPT_SRC="${BASH_SOURCE[0]:-}"
-  BOOTSTRAP_REF="${AERIAL_BOOTSTRAP_MANIFESTS:-https://github.com/azylman/aerial//k8s/bootstrap?ref=main}"
-  if [ -n "$SCRIPT_SRC" ] && [ -d "$(cd "$(dirname "$SCRIPT_SRC")" && pwd)/../k8s/bootstrap" ]; then BOOTSTRAP_REF="${AERIAL_BOOTSTRAP_MANIFESTS:-$(cd "$(dirname "$SCRIPT_SRC")" && pwd)/../k8s/bootstrap}"; fi
+  SCRIPT_SRC="${BASH_SOURCE[0]:-}"; LOCAL_BOOTSTRAP_DIR=""
+  [ -n "$SCRIPT_SRC" ] && [ -d "$(cd "$(dirname "$SCRIPT_SRC")" && pwd)/../k8s/bootstrap" ] && LOCAL_BOOTSTRAP_DIR="$(cd "$(dirname "$SCRIPT_SRC")" && pwd)/../k8s/bootstrap"
+  BOOTSTRAP_REF="${AERIAL_BOOTSTRAP_MANIFESTS:-${LOCAL_BOOTSTRAP_DIR:-https://raw.githubusercontent.com/azylman/aerial/main/k8s/bootstrap/setup-wizard.yaml}}"
   install_k3s_if_missing; install_flux_and_dirs; flux install
   echo "Deploying First-Boot Setup Wizard from $BOOTSTRAP_REF..."
-  kubectl apply -k "$BOOTSTRAP_REF"; kubectl rollout status deployment/setup-wizard -n default --timeout="${AERIAL_WAIT_TIMEOUT:-5m}"
+  if [ -d "$BOOTSTRAP_REF" ]; then kubectl apply -k "$BOOTSTRAP_REF"; else kubectl apply -f "$BOOTSTRAP_REF"; fi
+  kubectl rollout status deployment/setup-wizard -n default --timeout="${AERIAL_WAIT_TIMEOUT:-5m}"
   echo "Setup Wizard is ready. Open http://localhost:8090 after forwarding:"; echo "  kubectl port-forward -n default svc/setup-wizard 8090:8090"; exit 0
 fi
 if [ -z "${DISCORD_BOT_TOKEN:-}" ] && (: </dev/tty) 2>/dev/null; then read -rsp "Discord Bot Token (DISCORD_BOT_TOKEN): " DISCORD_BOT_TOKEN </dev/tty || true; echo >&2; fi

@@ -149,7 +149,7 @@
       if (data.configured_keys) {
         state.configuredKeys = data.configured_keys;
         updateConfiguredBadges();
-        renderEngineSecrets();
+        updateEngineConfiguredBadges();
       }
     } catch (_) {
       var mb = $('mode-badge');
@@ -214,8 +214,8 @@
       });
       var msg = res.pr && res.pr.html_url
         ? 'Opened identity PR: ' + res.pr.html_url
-        : 'Rendered rules/common/01-identity.md for ' + name + '.';
-      showStatus('identity-status', msg, false);
+        : 'Rendered rules/common/01-identity.md for ' + name + ', but no config PR was opened (missing GitHub App or repo parameters).';
+      showStatus('identity-status', msg, !!res.pr_skipped);
     } catch (err) {
       showStatus('identity-status', err.message, true);
     }
@@ -271,9 +271,31 @@
       }
       if (res.identity_pr && res.identity_pr.html_url) {
         details.push('Identity PR: ' + res.identity_pr.html_url);
+      } else if (res.pr_skipped) {
+        details.push('Warning: no identity config PR was opened (missing GitHub App or repo parameters).');
       }
-      showStatus('bootstrap-status', details.join(' '), false);
+      showStatus('bootstrap-status', details.join(' '), !!res.pr_skipped);
       loadStatus();
+    } catch (err) {
+      showStatus('bootstrap-status', err.message, true);
+    }
+  }
+
+  async function provisionClusterHeartbeat() {
+    var channelID = ($('system-channel-id').value || '').trim();
+    if (!channelID) {
+      showStatus('bootstrap-status', 'Enter a System Alerts Discord Channel ID first.', true);
+      return;
+    }
+    try {
+      var res = await apiFetch('api/heartbeat/cluster', {
+        method: 'POST',
+        body: {
+          system_channel_id: channelID,
+          timezone: ($('cluster-timezone').value || '').trim(),
+        },
+      });
+      showStatus('bootstrap-status', 'Cluster telemetry heartbeat: ' + (res.cluster_heartbeat_status || 'provisioned') + '.', false);
     } catch (err) {
       showStatus('bootstrap-status', err.message, true);
     }
@@ -344,6 +366,26 @@
     });
   }
 
+  function updateEngineConfiguredBadges() {
+    var container = $('engine-secrets-container');
+    if (!container) return;
+    container.querySelectorAll('input[data-secret-key]').forEach(function (inp) {
+      var key = inp.dataset.secretKey;
+      var row = inp.previousElementSibling;
+      if (!row) return;
+      var existing = row.querySelector('.badge-ok');
+      var configured = !!(state.configuredKeys && state.configuredKeys[key]);
+      if (configured && !existing) {
+        var b = document.createElement('span');
+        b.className = 'badge badge-ok';
+        b.textContent = 'Configured';
+        row.appendChild(b);
+      } else if (!configured && existing) {
+        existing.remove();
+      }
+    });
+  }
+
   async function saveEngine() {
     var spec = currentEngineSpec();
     if (!spec) return;
@@ -363,8 +405,12 @@
         }, getPRParams()),
       });
       var msg = 'Saved credentials for ' + res.engine + '.';
-      if (res.pr && res.pr.html_url) msg += ' PR: ' + res.pr.html_url;
-      showStatus('engine-status', msg, false);
+      if (res.pr && res.pr.html_url) {
+        msg += ' PR: ' + res.pr.html_url;
+      } else if (res.pr_skipped) {
+        msg += ' Warning: no config PR was opened (missing GitHub App or repo parameters).';
+      }
+      showStatus('engine-status', msg, !!res.pr_skipped);
       loadStatus();
     } catch (err) {
       showStatus('engine-status', err.message, true);
@@ -391,10 +437,14 @@
           provision_heartbeat: $('google-provision-hb').checked,
         }, getPRParams()),
       });
-      var msg = 'Google Workspace saved.';
+      var msg = 'Google Workspace secrets saved.';
       if (res.heartbeat_status) msg += ' Inbox & Calendar heartbeat: ' + res.heartbeat_status + '.';
-      if (res.pr && res.pr.html_url) msg += ' PR: ' + res.pr.html_url;
-      showStatus('google-status', msg, false);
+      if (res.pr && res.pr.html_url) {
+        msg += ' PR: ' + res.pr.html_url;
+      } else if (res.pr_skipped) {
+        msg += ' Warning: no config PR was opened (missing GitHub App or repo parameters).';
+      }
+      showStatus('google-status', msg, !!res.pr_skipped);
       loadStatus();
     } catch (err) {
       showStatus('google-status', err.message, true);
@@ -412,7 +462,10 @@
         method: 'POST',
         body: Object.assign({ secrets: secrets }, getPRParams()),
       });
-      showStatus('ha-status', res.pr && res.pr.html_url ? 'Saved. PR: ' + res.pr.html_url : 'Home Assistant saved.', false);
+      var haMsg = res.pr && res.pr.html_url
+        ? 'Saved. PR: ' + res.pr.html_url
+        : (res.pr_skipped ? 'Home Assistant secrets saved, but no config PR was opened (missing GitHub App or repo parameters).' : 'Home Assistant saved.');
+      showStatus('ha-status', haMsg, !!res.pr_skipped);
       loadStatus();
     } catch (err) {
       showStatus('ha-status', err.message, true);
@@ -428,7 +481,10 @@
         method: 'POST',
         body: Object.assign({ secrets: secrets }, getPRParams()),
       });
-      showStatus('cf-status', res.pr && res.pr.html_url ? 'Saved. PR: ' + res.pr.html_url : 'Cloudflare saved.', false);
+      var cfMsg = res.pr && res.pr.html_url
+        ? 'Saved. PR: ' + res.pr.html_url
+        : (res.pr_skipped ? 'Cloudflare secrets saved, but no config PR was opened (missing GitHub App or repo parameters).' : 'Cloudflare saved.');
+      showStatus('cf-status', cfMsg, !!res.pr_skipped);
       loadStatus();
     } catch (err) {
       showStatus('cf-status', err.message, true);
@@ -478,7 +534,7 @@
     var secrets = {};
     var accounts = state.bskyAccounts.map(function (a) {
       var alias = (a.alias || '').trim();
-      var envKey = 'BSKY_' + alias.toUpperCase().replace(/[^A-Z0-9]+/g, '_') + '_APP_PASSWORD';
+      var envKey = 'BSKY_' + alias.toUpperCase().replace(/-/g, '_') + '_APP_PASSWORD';
       if ((a.appPassword || '').trim()) {
         secrets[envKey] = a.appPassword.trim();
       }
@@ -495,10 +551,14 @@
         method: 'POST',
         body: Object.assign({ secrets: secrets, accounts: accounts }, getPRParams()),
       });
-      var msg = 'Bluesky accounts saved.';
+      var msg = 'Bluesky secrets saved.';
       if (res.watches_status) msg += ' Event watches: ' + res.watches_status + '.';
-      if (res.pr && res.pr.html_url) msg += ' PR: ' + res.pr.html_url;
-      showStatus('bsky-status', msg, false);
+      if (res.pr && res.pr.html_url) {
+        msg += ' PR: ' + res.pr.html_url;
+      } else if (res.pr_skipped) {
+        msg += ' Warning: no config PR was opened (missing GitHub App or repo parameters).';
+      }
+      showStatus('bsky-status', msg, !!res.pr_skipped);
     } catch (err) {
       showStatus('bsky-status', err.message, true);
     }
@@ -521,6 +581,11 @@
     renderXAccounts();
   }
 
+  function buildXConnectURL(alias) {
+    var oauthBase = getXOAuthBaseURL();
+    return oauthBase ? (oauthBase + '/oauth/x/' + encodeURIComponent(alias) + '/start') : '#';
+  }
+
   function renderXAccounts() {
     var container = $('x-accounts');
     if (!container) return;
@@ -528,7 +593,7 @@
     var oauthBase = getXOAuthBaseURL();
     state.xAccounts.forEach(function (acct, idx) {
       var alias = (acct.alias || 'main').trim() || 'main';
-      var connectURL = oauthBase ? (oauthBase + '/oauth/x/' + encodeURIComponent(alias) + '/start') : '#';
+      var connectURL = buildXConnectURL(alias);
       var row = document.createElement('div');
       row.className = 'account-row';
       row.innerHTML =
@@ -561,7 +626,7 @@
           var title = row && row.querySelector('.account-row-header strong');
           var a = (el.value || 'main').trim() || 'main';
           if (link) {
-            link.href = '/oauth/x/' + encodeURIComponent(a) + '/start';
+            link.href = buildXConnectURL(a);
             link.textContent = 'Connect @' + a;
           }
           if (title) title.textContent = 'Account @' + a;
@@ -608,10 +673,14 @@
           accounts: accounts,
         }, getPRParams()),
       });
-      var msg = 'X configuration saved.';
+      var msg = 'X secrets saved.';
       if (res.watches_status) msg += ' Event watches: ' + res.watches_status + '.';
-      if (res.pr && res.pr.html_url) msg += ' PR: ' + res.pr.html_url;
-      showStatus('x-status', msg, false);
+      if (res.pr && res.pr.html_url) {
+        msg += ' PR: ' + res.pr.html_url;
+      } else if (res.pr_skipped) {
+        msg += ' Warning: no config PR was opened (missing GitHub App or repo parameters).';
+      }
+      showStatus('x-status', msg, !!res.pr_skipped);
       loadStatus();
     } catch (err) {
       showStatus('x-status', err.message, true);
@@ -681,6 +750,9 @@
     $('btn-save-identity').addEventListener('click', saveIdentity);
     $('btn-github-manifest').addEventListener('click', startGitHubManifest);
     $('btn-bootstrap').addEventListener('click', bootstrapCluster);
+    if ($('btn-provision-cluster-hb')) {
+      $('btn-provision-cluster-hb').addEventListener('click', provisionClusterHeartbeat);
+    }
     $('btn-save-engine').addEventListener('click', saveEngine);
     $('btn-save-google').addEventListener('click', saveGoogle);
     $('btn-save-ha').addEventListener('click', saveHA);

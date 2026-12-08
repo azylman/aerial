@@ -168,29 +168,33 @@ func (d defaultGitHubAppClient) ReadFile(ctx context.Context, opts githubapp.Con
 
 // Deps holds all explicit dependencies for Server.
 type Deps struct {
-	GuardOptions       guard.Options
-	Infisical          InfisicalClient
-	K8s                K8sClient
-	Discord            DiscordClient
-	Haro               HaroClient
-	GitHubApp          GitHubAppClient
-	StaticFS           fs.FS
-	EgressOAuthBaseURL string
-	InfisicalProjectID string
-	InfisicalEnv       string
-	HTTPClient         *http.Client
+	GuardOptions            guard.Options
+	Infisical               InfisicalClient
+	K8s                     K8sClient
+	Discord                 DiscordClient
+	Haro                    HaroClient
+	GitHubApp               GitHubAppClient
+	StaticFS                fs.FS
+	EgressOAuthBaseURL      string
+	InfisicalProjectID      string
+	InfisicalEnv            string
+	GitHubAppID             int64
+	GitHubAppInstallationID int64
+	GitHubAppPrivateKeyPEM  string
+	HTTPClient              *http.Client
 }
 
 // Server serves the setup-wizard HTTP API and static UI.
 type Server struct {
-	deps           Deps
-	httpClient     *http.Client
-	guardMW        func(http.Handler) http.Handler
-	ghApp          GitHubAppClient
-	mu             sync.Mutex
-	manifestStates map[string]time.Time
-	storedAppID    int64
-	storedAppPEM   string
+	deps                 Deps
+	httpClient           *http.Client
+	guardMW              func(http.Handler) http.Handler
+	ghApp                GitHubAppClient
+	mu                   sync.Mutex
+	manifestStates       map[string]time.Time
+	storedAppID          int64
+	storedInstallationID int64
+	storedAppPEM         string
 }
 
 // NewServer constructs a Server with explicit dependency injection.
@@ -212,11 +216,14 @@ func NewServer(deps Deps) *Server {
 	}
 	deps.InfisicalEnv = env
 	return &Server{
-		deps:           deps,
-		httpClient:     hc,
-		guardMW:        guard.NewMiddleware(deps.GuardOptions),
-		ghApp:          gh,
-		manifestStates: make(map[string]time.Time),
+		deps:                 deps,
+		httpClient:           hc,
+		guardMW:              guard.NewMiddleware(deps.GuardOptions),
+		ghApp:                gh,
+		manifestStates:       make(map[string]time.Time),
+		storedAppID:          deps.GitHubAppID,
+		storedInstallationID: deps.GitHubAppInstallationID,
+		storedAppPEM:         deps.GitHubAppPrivateKeyPEM,
 	}
 }
 
@@ -228,6 +235,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("POST /api/github/manifest", s.handleGitHubManifest)
 	apiMux.HandleFunc("GET /api/github/callback", s.handleGitHubCallback)
 	apiMux.HandleFunc("POST /api/bootstrap", s.handleBootstrap)
+	apiMux.HandleFunc("POST /api/heartbeat/cluster", s.handleClusterHeartbeat)
 	apiMux.HandleFunc("POST /api/identity", s.handleIdentity)
 	apiMux.HandleFunc("GET /api/engines", s.handleListEngines)
 	apiMux.HandleFunc("POST /api/engines/auth", s.handleEnginesAuth)
@@ -350,6 +358,9 @@ func (s *Server) handleDiscordVerify(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGitHubManifest(w http.ResponseWriter, r *http.Request) {
+	if !s.requireFirstBootMode(w, r, "github app manifest creation") {
+		return
+	}
 	var req struct {
 		Name        string `json:"name"`
 		URL         string `json:"url"`
@@ -426,8 +437,7 @@ func appendQueryParam(rawURL, key, val string) string {
 }
 
 func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
-	if s.isDay2Mode(r.Context()) {
-		writeError(w, http.StatusForbidden, oops.In(errDomain).New("github app manifest callback is disabled in day-2 mode"))
+	if !s.requireFirstBootMode(w, r, "github app manifest callback") {
 		return
 	}
 	if !s.consumeManifestState(r.URL.Query().Get("state")) {
@@ -507,6 +517,9 @@ func (s *Server) resolvePRParams(p configPRParams) configPRParams {
 	if p.AppID <= 0 {
 		p.AppID = s.storedAppID
 	}
+	if p.InstallationID <= 0 {
+		p.InstallationID = s.storedInstallationID
+	}
 	if strings.TrimSpace(p.PrivateKeyPEM) == "" {
 		p.PrivateKeyPEM = s.storedAppPEM
 	}
@@ -527,12 +540,20 @@ func (p configPRParams) isConfigured() bool {
 		strings.TrimSpace(p.Owner) != "" && strings.TrimSpace(p.Repo) != ""
 }
 
-func (s *Server) isDay2Mode(ctx context.Context) bool {
+func (s *Server) requireFirstBootMode(w http.ResponseWriter, r *http.Request, action string) bool {
 	if s.deps.K8s == nil {
+		return true
+	}
+	info, err := s.deps.K8s.DetectMode(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
 		return false
 	}
-	info, err := s.deps.K8s.DetectMode(ctx)
-	return err == nil && info.Mode == k8sboot.ModeDay2
+	if info.Mode == k8sboot.ModeDay2 {
+		writeError(w, http.StatusForbidden, oops.In(errDomain).Errorf("%s is disabled in day-2 mode", action))
+		return false
+	}
+	return true
 }
 
 func buildBootstrapSecretData(discordBotToken string, prParams configPRParams) map[string][]byte {
@@ -556,8 +577,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("kubernetes client not configured"))
 		return
 	}
-	if s.isDay2Mode(r.Context()) {
-		writeError(w, http.StatusForbidden, oops.In(errDomain).New("bootstrap is disabled once the cluster is in day-2 mode"))
+	if !s.requireFirstBootMode(w, r, "bootstrap") {
 		return
 	}
 	var req struct {
@@ -661,6 +681,35 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))
+}
+
+func (s *Server) handleClusterHeartbeat(w http.ResponseWriter, r *http.Request) {
+	if s.deps.Haro == nil {
+		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("haro client not configured"))
+		return
+	}
+	var req struct {
+		SystemChannelID string `json:"system_channel_id"`
+		Timezone        string `json:"timezone,omitempty"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(req.SystemChannelID) == "" {
+		writeError(w, http.StatusBadRequest, oops.In(errDomain).New("system_channel_id is required"))
+		return
+	}
+	if err := s.deps.Haro.ProvisionClusterTelemetryHeartbeat(r.Context(), haroclient.ClusterHeartbeatOptions{
+		ChannelID: req.SystemChannelID,
+		Timezone:  req.Timezone,
+	}); err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"cluster_heartbeat_status": statusProvisioned,
+	})
 }
 
 func (s *Server) handleIdentity(w http.ResponseWriter, r *http.Request) {

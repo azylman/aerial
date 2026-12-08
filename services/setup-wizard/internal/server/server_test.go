@@ -1070,3 +1070,163 @@ func TestServer_CallbackAndStorageEdgeGuards(t *testing.T) {
 	_, _, err = (defaultGitHubAppClient{}).ReadFile(t.Context(), githubapp.ConfigPROptions{PrivateKeyPEM: "bad"}, "config.yaml")
 	assert.Error(t, err)
 }
+
+func TestServer_Day2Refusals(t *testing.T) {
+	t.Parallel()
+
+	k8s := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2}}
+	inf := &fakeInfisical{projectID: "proj-1"}
+	s := NewServer(Deps{
+		K8s:       k8s,
+		Infisical: inf,
+		GitHubApp: &fakeGitHubApp{
+			creds: githubapp.AppCredentials{AppID: 99, PEM: "PEM"},
+		},
+	})
+	h := s.Handler()
+
+	// POST /api/bootstrap -> 403, no secret or Flux writes.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token": "tok",
+		"config_repo_url":   "https://github.com/o/r",
+	}))
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+	assert.Empty(t, k8s.secrets)
+	assert.Empty(t, k8s.fluxRepo)
+
+	// POST /api/github/manifest -> 403.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/github/manifest", map[string]any{
+		"name":         "aerial-setup",
+		"redirect_url": "http://setup.lan:8090/api/github/callback",
+	}))
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	// GET /api/github/callback -> 403, no secret or Infisical writes.
+	state, err := s.issueManifestState()
+	require.NoError(t, err)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback?code=abc&state="+state, nil))
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+	assert.Empty(t, k8s.secrets)
+	assert.Empty(t, inf.stored)
+}
+
+func TestServer_DetectModeErrorFailsClosed(t *testing.T) {
+	t.Parallel()
+
+	k8s := &fakeK8s{err: errors.New("apiserver unreachable")}
+	inf := &fakeInfisical{projectID: "proj-1"}
+	s := NewServer(Deps{
+		K8s:       k8s,
+		Infisical: inf,
+		GitHubApp: &fakeGitHubApp{
+			creds: githubapp.AppCredentials{AppID: 99, PEM: "PEM"},
+		},
+	})
+	h := s.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token": "tok",
+		"config_repo_url":   "https://github.com/o/r",
+	}))
+	assert.Equal(t, http.StatusBadGateway, rec.Code)
+	assert.Empty(t, k8s.secrets)
+	assert.Empty(t, k8s.fluxRepo)
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/github/manifest", map[string]any{
+		"name":         "aerial-setup",
+		"redirect_url": "http://setup.lan:8090/api/github/callback",
+	}))
+	assert.Equal(t, http.StatusBadGateway, rec.Code)
+
+	state, err := s.issueManifestState()
+	require.NoError(t, err)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback?code=abc&state="+state, nil))
+	assert.Equal(t, http.StatusBadGateway, rec.Code)
+	assert.Empty(t, k8s.secrets)
+	assert.Empty(t, inf.stored)
+}
+
+func TestServer_DurableGitHubAppCredsInDay2(t *testing.T) {
+	t.Parallel()
+
+	gh := &fakeGitHubApp{
+		pr: githubapp.PRResult{Number: 12, HTMLURL: "https://github.com/o/r/pull/12"},
+	}
+	s := NewServer(Deps{
+		K8s:                     &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2}},
+		GitHubApp:               gh,
+		GitHubAppID:             42,
+		GitHubAppInstallationID: 77,
+		GitHubAppPrivateKeyPEM:  "DURABLE-PEM",
+	})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/identity", map[string]any{
+		"assistant_name":    "Nova",
+		"config_repo_owner": "o",
+		"config_repo_name":  "r",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"https://github.com/o/r/pull/12"`)
+	assert.NotContains(t, rec.Body.String(), `"pr_skipped"`)
+	assert.Equal(t, int64(42), gh.lastPROpts.AppID)
+	assert.Equal(t, int64(77), gh.lastPROpts.InstallationID)
+	assert.Equal(t, "DURABLE-PEM", gh.lastPROpts.PrivateKeyPEM)
+}
+
+func TestServer_ClusterHeartbeatDay2(t *testing.T) {
+	t.Parallel()
+
+	haro := &fakeHaro{}
+	k8s := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2}}
+	s := NewServer(Deps{K8s: k8s, Haro: haro})
+	h := s.Handler()
+
+	// Day-2 safe provisioning succeeds without touching secrets or Flux.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/heartbeat/cluster", map[string]any{
+		"system_channel_id": "1234567890",
+		"timezone":          "America/Los_Angeles",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"provisioned"`)
+	assert.Equal(t, 1, haro.clusterCalls)
+	assert.Empty(t, k8s.secrets)
+	assert.Empty(t, k8s.fluxRepo)
+
+	// Missing channel ID -> 400.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/heartbeat/cluster", map[string]any{}))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	// Malformed JSON -> 400.
+	badReq := httptest.NewRequest(http.MethodPost, "/api/heartbeat/cluster", bytes.NewBufferString("{"))
+	badReq.Host = "setup.lan:8090"
+	badReq.Header.Set("Origin", "http://setup.lan:8090")
+	badReq.Header.Set(guard.SetupHeader, guard.SetupHeaderValue)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, badReq)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	// Haro error -> 502.
+	haroErrSrv := NewServer(Deps{Haro: &fakeHaro{err: errors.New("haro down")}})
+	rec = httptest.NewRecorder()
+	haroErrSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/heartbeat/cluster", map[string]any{
+		"system_channel_id": "1234567890",
+	}))
+	assert.Equal(t, http.StatusBadGateway, rec.Code)
+
+	// Nil Haro -> 503.
+	noHaroSrv := NewServer(Deps{})
+	rec = httptest.NewRecorder()
+	noHaroSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/heartbeat/cluster", map[string]any{
+		"system_channel_id": "1234567890",
+	}))
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+}

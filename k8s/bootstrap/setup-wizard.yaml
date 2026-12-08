@@ -157,6 +157,24 @@ spec:
                   name: infisical-universal-auth
                   key: INFISICAL_TOKEN
                   optional: true
+            - name: GITHUB_APP_ID
+              valueFrom:
+                secretKeyRef:
+                  name: aerial-bootstrap-secrets
+                  key: GITHUB_APP_ID
+                  optional: true
+            - name: GITHUB_APP_INSTALLATION_ID
+              valueFrom:
+                secretKeyRef:
+                  name: aerial-bootstrap-secrets
+                  key: GITHUB_APP_INSTALLATION_ID
+                  optional: true
+            - name: GITHUB_APP_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: aerial-bootstrap-secrets
+                  key: GITHUB_APP_PRIVATE_KEY
+                  optional: true
           ports:
             - containerPort: 8090
               name: http
