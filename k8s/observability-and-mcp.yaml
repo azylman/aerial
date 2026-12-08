@@ -1487,7 +1487,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: redact-pattern
-          image: ghcr.io/azylman/aerial-redact-pattern:${TAG_AERIAL_REDACT_PATTERN:=latest}
+          image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-redact-pattern:${TAG_AERIAL_REDACT_PATTERN:=latest}
           imagePullPolicy: IfNotPresent
           args:
             - -secrets-dir=/secrets
@@ -2257,7 +2257,7 @@ spec:
           envFrom:
             - secretRef:
                 name: discord-mcp-secret
-          image: ghcr.io/azylman/aerial-discord-mcp:${TAG_AERIAL_DISCORD_MCP:=latest}
+          image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-discord-mcp:${TAG_AERIAL_DISCORD_MCP:=latest}
           imagePullPolicy: Always
           name: discord-mcp
           ports:
@@ -2425,7 +2425,7 @@ spec:
           envFrom:
             - secretRef:
                 name: infisical-universal-auth
-          image: ghcr.io/azylman/aerial-infisical-mcp:${TAG_AERIAL_INFISICAL_MCP:=latest}
+          image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-infisical-mcp:${TAG_AERIAL_INFISICAL_MCP:=latest}
           imagePullPolicy: Always
           livenessProbe:
             failureThreshold: 3
@@ -2716,7 +2716,7 @@ spec:
               value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_KERNEL_MCP:=latest}
             - name: PORT
               value: "8080"
-          image: ghcr.io/azylman/aerial-kernel-mcp:${TAG_AERIAL_KERNEL_MCP:=latest}
+          image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-kernel-mcp:${TAG_AERIAL_KERNEL_MCP:=latest}
           imagePullPolicy: Always
           name: kernel-mcp
           ports:
@@ -2831,7 +2831,7 @@ spec:
             - secretRef:
                 name: prospera-secret
                 optional: true
-          image: ghcr.io/azylman/aerial-prospera:${TAG_AERIAL_PROSPERA:=latest}
+          image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-prospera:${TAG_AERIAL_PROSPERA:=latest}
           imagePullPolicy: Always
           name: prospera
           ports:
@@ -3143,7 +3143,7 @@ spec:
                 secretKeyRef:
                   key: VIKUNJA_PASSWORD
                   name: docket-mcp-secret
-          image: ghcr.io/azylman/aerial-docket-mcp:${TAG_AERIAL_DOCKET_MCP:=latest}
+          image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-docket-mcp:${TAG_AERIAL_DOCKET_MCP:=latest}
           name: docket-mcp
           ports:
             - containerPort: 8080

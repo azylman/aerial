@@ -56,6 +56,10 @@ spec:
     - remoteRef:
         key: GITHUB_PAT
       secretKey: GITHUB_PAT
+  dataFrom:
+    - find:
+        name:
+          regexp: '^GITHUB_APP_PRIVATE_KEY$'
   refreshInterval: 1m
   secretStoreRef:
     kind: SecretStore
