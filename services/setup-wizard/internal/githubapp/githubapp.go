@@ -1,0 +1,462 @@
+// Package githubapp implements the GitHub App Manifest Flow and least-privilege
+// Pull Request creation against a user's aerial-config repository.
+package githubapp
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/samber/oops"
+
+	"github.com/azylman/aerial/pkg/githubauth"
+)
+
+const (
+	errDomain = "setup-wizard.githubapp"
+
+	githubAPIVersion = "2022-11-28"
+	maxResponseBytes = 1 << 20
+	defaultTimeout   = 15 * time.Second
+)
+
+// ManifestOptions configures the GitHub App manifest generated for zero-PAT onboarding.
+type ManifestOptions struct {
+	Name        string
+	URL         string
+	RedirectURL string
+	SetupURL    string
+	Public      bool
+}
+
+// Manifest is the JSON payload submitted to GitHub's App Manifest creation endpoint.
+type Manifest struct {
+	Name               string            `json:"name"`
+	URL                string            `json:"url"`
+	RedirectURL        string            `json:"redirect_url"`
+	SetupURL           string            `json:"setup_url,omitempty"`
+	Public             bool              `json:"public"`
+	DefaultPermissions map[string]string `json:"default_permissions"`
+	DefaultEvents      []string          `json:"default_events"`
+	HookAttributes     map[string]any    `json:"hook_attributes"`
+}
+
+// BuildManifest constructs a minimal, least-privilege GitHub App manifest
+// scoped to managing branches and Pull Requests in the user's config repository.
+func BuildManifest(opts ManifestOptions) (Manifest, error) {
+	redirectURL := strings.TrimSpace(opts.RedirectURL)
+	parsedRedirect, err := validateHTTPURL("redirect_url", redirectURL)
+	if err != nil {
+		return Manifest{}, err
+	}
+
+	appURL := strings.TrimSpace(opts.URL)
+	if appURL == "" {
+		appURL = parsedRedirect.Scheme + "://" + parsedRedirect.Host
+	} else if _, err := validateHTTPURL("url", appURL); err != nil {
+		return Manifest{}, err
+	}
+
+	setupURL := strings.TrimSpace(opts.SetupURL)
+	if setupURL != "" {
+		if _, err := validateHTTPURL("setup_url", setupURL); err != nil {
+			return Manifest{}, err
+		}
+	}
+
+	name := strings.TrimSpace(opts.Name)
+	if name == "" {
+		name = "aerial-setup"
+	}
+
+	return Manifest{
+		Name:        name,
+		URL:         appURL,
+		RedirectURL: redirectURL,
+		SetupURL:    setupURL,
+		Public:      opts.Public,
+		DefaultPermissions: map[string]string{
+			"contents":      "write",
+			"pull_requests": "write",
+			"metadata":      "read",
+		},
+		DefaultEvents: []string{},
+		HookAttributes: map[string]any{
+			"active": false,
+		},
+	}, nil
+}
+
+// AppCredentials holds the credentials returned by GitHub's manifest conversion API.
+type AppCredentials struct {
+	AppID         int64  `json:"id"`
+	PEM           string `json:"pem"`
+	ClientID      string `json:"client_id"`
+	WebhookSecret string `json:"webhook_secret"`
+	Slug          string `json:"slug"`
+	HTMLURL       string `json:"html_url"`
+}
+
+// ExchangeManifestCode converts a temporary GitHub App manifest code into
+// durable App credentials via POST /app-manifests/{code}/conversions.
+func ExchangeManifestCode(ctx context.Context, client *http.Client, apiBaseURL, code string) (AppCredentials, error) {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return AppCredentials{}, oops.In(errDomain).New("manifest code is required")
+	}
+
+	base := strings.TrimRight(strings.TrimSpace(apiBaseURL), "/")
+	if base == "" {
+		base = githubauth.DefaultAPIURL
+	}
+	if client == nil {
+		client = &http.Client{Transport: http.DefaultTransport, Timeout: defaultTimeout}
+	}
+
+	endpoint := base + "/app-manifests/" + url.PathEscape(code) + "/conversions"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, http.NoBody)
+	if err != nil {
+		return AppCredentials{}, oops.In(errDomain).Wrapf(err, "build manifest conversion request")
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-Github-Api-Version", githubAPIVersion)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return AppCredentials{}, oops.In(errDomain).Wrapf(err, "exchange manifest code")
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return AppCredentials{}, oops.In(errDomain).Wrapf(err, "read manifest conversion response")
+	}
+	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
+		return AppCredentials{}, oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("manifest conversion failed with status %d", resp.StatusCode)
+	}
+
+	var creds AppCredentials
+	if err := json.Unmarshal(body, &creds); err != nil {
+		return AppCredentials{}, oops.In(errDomain).Wrapf(err, "decode manifest conversion response")
+	}
+	if creds.AppID <= 0 || strings.TrimSpace(creds.PEM) == "" {
+		return AppCredentials{}, oops.In(errDomain).New("manifest conversion response missing app id or private key")
+	}
+	return creds, nil
+}
+
+// ConfigPROptions configures opening or updating a configuration Pull Request.
+type ConfigPROptions struct {
+	AppID          int64
+	InstallationID int64
+	PrivateKeyPEM  string
+	Owner          string
+	Repo           string
+	BaseBranch     string
+	Branch         string
+	Title          string
+	Body           string
+	CommitMessage  string
+	Files          map[string]string
+	APIBaseURL     string
+	HTTPClient     *http.Client
+}
+
+// PRResult describes the created or updated Pull Request.
+type PRResult struct {
+	Number  int    `json:"number"`
+	HTMLURL string `json:"html_url"`
+	Branch  string `json:"branch"`
+}
+
+// CreateConfigPR mints a short-lived GitHub App installation token, writes all
+// Files to opts.Branch, and opens (or reuses) a Pull Request against opts.BaseBranch.
+func CreateConfigPR(ctx context.Context, opts ConfigPROptions) (PRResult, error) {
+	if err := validateConfigPROptions(opts); err != nil {
+		return PRResult{}, err
+	}
+
+	baseURL := strings.TrimRight(strings.TrimSpace(opts.APIBaseURL), "/")
+	if baseURL == "" {
+		baseURL = githubauth.DefaultAPIURL
+	}
+	client := opts.HTTPClient
+	if client == nil {
+		client = &http.Client{Transport: http.DefaultTransport, Timeout: defaultTimeout}
+	}
+
+	tokenSrc, err := githubauth.NewAppTokenSource(githubauth.AppConfig{
+		AppID:          opts.AppID,
+		InstallationID: opts.InstallationID,
+		PrivateKeyPEM:  opts.PrivateKeyPEM,
+		APIURL:         baseURL,
+	}, client, nil, "")
+	if err != nil {
+		return PRResult{}, oops.In(errDomain).Wrapf(err, "init github app token source")
+	}
+	token, _, err := tokenSrc.Token(ctx)
+	if err != nil {
+		return PRResult{}, oops.In(errDomain).Wrapf(err, "mint installation token")
+	}
+
+	baseBranch := strings.TrimSpace(opts.BaseBranch)
+	if baseBranch == "" {
+		baseBranch = "main"
+	}
+	commitMsg := strings.TrimSpace(opts.CommitMessage)
+	if commitMsg == "" {
+		commitMsg = opts.Title
+	}
+
+	gh := &ghClient{
+		httpClient: client,
+		baseURL:    baseURL,
+		token:      token,
+		owner:      opts.Owner,
+		repo:       opts.Repo,
+	}
+
+	baseSHA, err := gh.getBranchSHA(ctx, baseBranch)
+	if err != nil {
+		return PRResult{}, err
+	}
+	if err := gh.ensureBranch(ctx, opts.Branch, baseSHA); err != nil {
+		return PRResult{}, err
+	}
+
+	paths := make([]string, 0, len(opts.Files))
+	for p := range opts.Files {
+		paths = append(paths, p)
+	}
+	slices.Sort(paths)
+
+	for _, p := range paths {
+		if err := gh.upsertFile(ctx, opts.Branch, p, opts.Files[p], commitMsg); err != nil {
+			return PRResult{}, err
+		}
+	}
+
+	return gh.ensurePR(ctx, opts.Branch, baseBranch, opts.Title, opts.Body)
+}
+
+func validateConfigPROptions(opts ConfigPROptions) error {
+	if strings.TrimSpace(opts.Owner) == "" {
+		return oops.In(errDomain).New("owner is required")
+	}
+	if strings.TrimSpace(opts.Repo) == "" {
+		return oops.In(errDomain).New("repo is required")
+	}
+	if strings.TrimSpace(opts.Branch) == "" {
+		return oops.In(errDomain).New("branch is required")
+	}
+	if strings.TrimSpace(opts.Title) == "" {
+		return oops.In(errDomain).New("title is required")
+	}
+	if len(opts.Files) == 0 {
+		return oops.In(errDomain).New("at least one file is required")
+	}
+	return nil
+}
+
+type ghClient struct {
+	httpClient *http.Client
+	baseURL    string
+	token      string
+	owner      string
+	repo       string
+}
+
+func (c *ghClient) doJSON(ctx context.Context, method, path string, payload any) (int, []byte, error) {
+	var body io.Reader
+	if payload != nil {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return 0, nil, oops.In(errDomain).Wrapf(err, "marshal github request")
+		}
+		body = bytes.NewReader(raw)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
+	if err != nil {
+		return 0, nil, oops.In(errDomain).Wrapf(err, "build github request")
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-Github-Api-Version", githubAPIVersion)
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return 0, nil, oops.In(errDomain).Wrapf(err, "github api %s %s", method, path)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return resp.StatusCode, nil, oops.In(errDomain).Wrapf(err, "read github response")
+	}
+	return resp.StatusCode, respBody, nil
+}
+
+func (c *ghClient) getBranchSHA(ctx context.Context, branch string) (string, error) {
+	path := "/repos/" + url.PathEscape(c.owner) + "/" + url.PathEscape(c.repo) + "/git/ref/heads/" + escapePathSegments(branch)
+	status, body, err := c.doJSON(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return "", err
+	}
+	if status != http.StatusOK {
+		return "", oops.In(errDomain).With("status_code", status).With("branch", branch).Errorf("get base branch ref failed with status %d", status)
+	}
+	var ref struct {
+		Object struct {
+			SHA string `json:"sha"`
+		} `json:"object"`
+	}
+	if err := json.Unmarshal(body, &ref); err != nil || ref.Object.SHA == "" {
+		return "", oops.In(errDomain).New("invalid git ref response")
+	}
+	return ref.Object.SHA, nil
+}
+
+func (c *ghClient) ensureBranch(ctx context.Context, branch, sha string) error {
+	createPath := "/repos/" + url.PathEscape(c.owner) + "/" + url.PathEscape(c.repo) + "/git/refs"
+	status, _, err := c.doJSON(ctx, http.MethodPost, createPath, map[string]any{
+		"ref": "refs/heads/" + branch,
+		"sha": sha,
+	})
+	if err != nil {
+		return err
+	}
+	if status == http.StatusCreated {
+		return nil
+	}
+	if status != http.StatusUnprocessableEntity {
+		return oops.In(errDomain).With("status_code", status).With("branch", branch).Errorf("create branch failed with status %d", status)
+	}
+
+	updatePath := "/repos/" + url.PathEscape(c.owner) + "/" + url.PathEscape(c.repo) + "/git/refs/heads/" + escapePathSegments(branch)
+	status, _, err = c.doJSON(ctx, http.MethodPatch, updatePath, map[string]any{
+		"sha":   sha,
+		"force": true,
+	})
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return oops.In(errDomain).With("status_code", status).With("branch", branch).Errorf("update branch failed with status %d", status)
+	}
+	return nil
+}
+
+func (c *ghClient) upsertFile(ctx context.Context, branch, filePath, content, commitMsg string) error {
+	base := "/repos/" + url.PathEscape(c.owner) + "/" + url.PathEscape(c.repo) + "/contents/" + escapePathSegments(filePath)
+	status, body, err := c.doJSON(ctx, http.MethodGet, base+"?ref="+url.QueryEscape(branch), nil)
+	if err != nil {
+		return err
+	}
+
+	var existingSHA string
+	switch status {
+	case http.StatusOK:
+		var existing struct {
+			SHA string `json:"sha"`
+		}
+		if unmarshalErr := json.Unmarshal(body, &existing); unmarshalErr != nil {
+			return oops.In(errDomain).Wrapf(unmarshalErr, "decode existing file metadata")
+		}
+		existingSHA = existing.SHA
+	case http.StatusNotFound:
+		// New file.
+	default:
+		return oops.In(errDomain).With("status_code", status).With("path", filePath).Errorf("get file metadata failed with status %d", status)
+	}
+
+	payload := map[string]any{
+		"message": commitMsg,
+		"content": base64.StdEncoding.EncodeToString([]byte(content)),
+		"branch":  branch,
+	}
+	if existingSHA != "" {
+		payload["sha"] = existingSHA
+	}
+
+	status, _, err = c.doJSON(ctx, http.MethodPut, base, payload)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK && status != http.StatusCreated {
+		return oops.In(errDomain).With("status_code", status).With("path", filePath).Errorf("put file failed with status %d", status)
+	}
+	return nil
+}
+
+func (c *ghClient) ensurePR(ctx context.Context, branch, baseBranch, title, body string) (PRResult, error) {
+	pullsPath := "/repos/" + url.PathEscape(c.owner) + "/" + url.PathEscape(c.repo) + "/pulls"
+	status, respBody, err := c.doJSON(ctx, http.MethodPost, pullsPath, map[string]any{
+		"title": title,
+		"body":  body,
+		"head":  branch,
+		"base":  baseBranch,
+	})
+	if err != nil {
+		return PRResult{}, err
+	}
+	if status == http.StatusCreated {
+		var pr struct {
+			Number  int    `json:"number"`
+			HTMLURL string `json:"html_url"`
+		}
+		if unmarshalErr := json.Unmarshal(respBody, &pr); unmarshalErr != nil || pr.Number <= 0 {
+			return PRResult{}, oops.In(errDomain).New("invalid pull request response")
+		}
+		return PRResult{Number: pr.Number, HTMLURL: pr.HTMLURL, Branch: branch}, nil
+	}
+	if status != http.StatusUnprocessableEntity {
+		return PRResult{}, oops.In(errDomain).With("status_code", status).Errorf("create pull request failed with status %d", status)
+	}
+
+	listPath := pullsPath + "?state=open&head=" + url.QueryEscape(c.owner+":"+branch) + "&base=" + url.QueryEscape(baseBranch)
+	status, respBody, err = c.doJSON(ctx, http.MethodGet, listPath, nil)
+	if err != nil {
+		return PRResult{}, err
+	}
+	if status != http.StatusOK {
+		return PRResult{}, oops.In(errDomain).With("status_code", status).Errorf("list pull requests failed with status %d", status)
+	}
+	var prs []struct {
+		Number  int    `json:"number"`
+		HTMLURL string `json:"html_url"`
+	}
+	if err := json.Unmarshal(respBody, &prs); err != nil || len(prs) == 0 {
+		return PRResult{}, oops.In(errDomain).New("pull request already exists but could not be located")
+	}
+	return PRResult{Number: prs[0].Number, HTMLURL: prs[0].HTMLURL, Branch: branch}, nil
+}
+
+func validateHTTPURL(field, raw string) (*url.URL, error) {
+	if raw == "" {
+		return nil, oops.In(errDomain).With("field", field).Errorf("%s is required", field)
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, oops.In(errDomain).With("field", field).Errorf("%s must be a valid http or https URL", field)
+	}
+	return u, nil
+}
+
+func escapePathSegments(p string) string {
+	parts := strings.Split(strings.TrimPrefix(p, "/"), "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+	return strings.Join(parts, "/")
+}

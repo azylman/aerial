@@ -1,0 +1,181 @@
+package addons_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
+
+	"github.com/azylman/aerial/services/setup-wizard/internal/addons"
+)
+
+func TestRenderGoogleAddon(t *testing.T) {
+	t.Parallel()
+
+	got := addons.RenderGoogleAddon()
+	assert.Contains(t, got.Files["k8s/addons/google-mcp.yaml"], "path: ./k8s/addons/google-mcp")
+	assert.Equal(t, []string{"GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"}, got.SecretKeys)
+	assert.Equal(t, map[string]string{"google": "http://google-mcp.aerial:8080/mcp"}, got.MCPServers)
+}
+
+func TestRenderBlueskyAddon_MultiAccount(t *testing.T) {
+	t.Parallel()
+
+	got, err := addons.RenderBlueskyAddon([]addons.BlueskyAccount{
+		{Alias: "work-bot", Handle: "work.bsky.social", RequireApprovalOnWrites: true},
+		{Alias: "personal", Handle: "me.bsky.social", RequireApprovalOnWrites: false},
+	})
+	require.NoError(t, err)
+	assert.Contains(t, got.Files["k8s/addons/bsky-mcp.yaml"], "path: ./k8s/addons/bsky-mcp")
+	assert.Equal(t, []string{
+		"BSKY_PERSONAL_APP_PASSWORD",
+		"BSKY_WORK_BOT_APP_PASSWORD",
+	}, got.SecretKeys)
+	assert.Equal(t, map[string]string{
+		"bsky-personal": "http://bsky-mcp.aerial:8080/mcp/personal",
+		"bsky-work-bot": "http://bsky-mcp.aerial:8080/mcp/work-bot",
+	}, got.MCPServers)
+
+	var parsed struct {
+		Accounts map[string]struct {
+			Handle                  string `yaml:"handle"`
+			AppPasswordEnv          string `yaml:"app_password_env"`
+			RequireApprovalOnWrites bool   `yaml:"require_approval_on_writes"`
+		} `yaml:"accounts"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(got.Files["services/bsky-mcp/config.yaml"]), &parsed))
+	assert.Equal(t, "me.bsky.social", parsed.Accounts["personal"].Handle)
+	assert.Equal(t, "BSKY_PERSONAL_APP_PASSWORD", parsed.Accounts["personal"].AppPasswordEnv)
+	assert.False(t, parsed.Accounts["personal"].RequireApprovalOnWrites)
+	assert.Equal(t, "work.bsky.social", parsed.Accounts["work-bot"].Handle)
+	assert.Equal(t, "BSKY_WORK_BOT_APP_PASSWORD", parsed.Accounts["work-bot"].AppPasswordEnv)
+	assert.True(t, parsed.Accounts["work-bot"].RequireApprovalOnWrites)
+}
+
+func TestRenderBlueskyAddon_ValidationErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		accounts []addons.BlueskyAccount
+	}{
+		{name: "empty accounts", accounts: nil},
+		{name: "invalid alias", accounts: []addons.BlueskyAccount{{Alias: "Bad Alias", Handle: "a.bsky.social"}}},
+		{
+			name: "duplicate alias",
+			accounts: []addons.BlueskyAccount{
+				{Alias: "main", Handle: "a.bsky.social"},
+				{Alias: "main", Handle: "b.bsky.social"},
+			},
+		},
+		{name: "missing handle", accounts: []addons.BlueskyAccount{{Alias: "main", Handle: ""}}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := addons.RenderBlueskyAddon(tc.accounts)
+			assert.Error(t, err)
+		})
+	}
+}
+
+func TestRenderXAddon_MultiAccount(t *testing.T) {
+	t.Parallel()
+
+	got, err := addons.RenderXAddon(addons.XAddonConfig{
+		ClientID:        "x-client-123",
+		CallbackBaseURL: "https://oauth.example.com/",
+		Accounts: []addons.XAccount{
+			{Alias: "bot", Scopes: []string{"tweet.read", "tweet.write"}},
+			{Alias: "primary"},
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"X_OAUTH_CLIENT_SECRET"}, got.SecretKeys)
+	assert.Equal(t, []string{"https://oauth.example.com/oauth/x/callback"}, got.CallbackURLs)
+	assert.Equal(t, map[string]string{
+		"x-bot":     "http://egress-proxy.aerial:4029/internal/oauth-mcp/x/@bot/mcp",
+		"x-primary": "http://egress-proxy.aerial:4029/internal/oauth-mcp/x/@primary/mcp",
+	}, got.MCPServers)
+
+	var parsed struct {
+		CallbackBaseURL string `yaml:"callback_base_url"`
+		Providers       map[string]struct {
+			AuthType        string `yaml:"auth_type"`
+			ClientID        string `yaml:"client_id"`
+			ClientSecretEnv string `yaml:"client_secret_env"`
+			Accounts        map[string]struct {
+				Scopes []string `yaml:"scopes"`
+			} `yaml:"accounts"`
+		} `yaml:"providers"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(got.Files["services/egress-proxy/oauth.yaml"]), &parsed))
+	assert.Equal(t, "https://oauth.example.com", parsed.CallbackBaseURL)
+	require.Contains(t, parsed.Providers, "x")
+	assert.Equal(t, "oauth2", parsed.Providers["x"].AuthType)
+	assert.Equal(t, "x-client-123", parsed.Providers["x"].ClientID)
+	assert.Equal(t, []string{"tweet.read", "tweet.write"}, parsed.Providers["x"].Accounts["bot"].Scopes)
+	assert.NotEmpty(t, parsed.Providers["x"].Accounts["primary"].Scopes)
+}
+
+func TestRenderXAddon_ValidationErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		cfg  addons.XAddonConfig
+	}{
+		{
+			name: "missing client id",
+			cfg:  addons.XAddonConfig{CallbackBaseURL: "https://oauth.example.com", Accounts: []addons.XAccount{{Alias: "main"}}},
+		},
+		{
+			name: "invalid callback url",
+			cfg:  addons.XAddonConfig{ClientID: "cid", CallbackBaseURL: "ftp://bad", Accounts: []addons.XAccount{{Alias: "main"}}},
+		},
+		{
+			name: "empty accounts",
+			cfg:  addons.XAddonConfig{ClientID: "cid", CallbackBaseURL: "https://oauth.example.com"},
+		},
+		{
+			name: "invalid alias",
+			cfg:  addons.XAddonConfig{ClientID: "cid", CallbackBaseURL: "https://oauth.example.com", Accounts: []addons.XAccount{{Alias: "BAD!"}}},
+		},
+		{
+			name: "duplicate alias",
+			cfg: addons.XAddonConfig{
+				ClientID:        "cid",
+				CallbackBaseURL: "https://oauth.example.com",
+				Accounts:        []addons.XAccount{{Alias: "main"}, {Alias: "main"}},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := addons.RenderXAddon(tc.cfg)
+			assert.Error(t, err)
+		})
+	}
+}
+
+func TestRenderHomeAssistantAddon(t *testing.T) {
+	t.Parallel()
+
+	got := addons.RenderHomeAssistantAddon()
+	assert.Contains(t, got.Files["k8s/addons/ha-mcp.yaml"], "path: ./k8s/addons/ha-mcp")
+	assert.Equal(t, []string{"HA_TOKEN", "HA_URL"}, got.SecretKeys)
+	assert.Equal(t, map[string]string{"ha": "http://ha-mcp.aerial:8080/mcp"}, got.MCPServers)
+}
+
+func TestRenderCloudflareAddon(t *testing.T) {
+	t.Parallel()
+
+	got := addons.RenderCloudflareAddon()
+	assert.Contains(t, got.Files["services/egress-proxy/oauth.yaml"], "static_token_env: CLOUDFLARE_MCP_TOKEN")
+	assert.Equal(t, []string{"CLOUDFLARE_MCP_TOKEN"}, got.SecretKeys)
+	assert.Equal(t, map[string]string{"cloudflare": "http://egress-proxy.aerial:4029/internal/oauth-mcp/cloudflare/mcp"}, got.MCPServers)
+}

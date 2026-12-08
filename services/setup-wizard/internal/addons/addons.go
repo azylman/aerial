@@ -1,0 +1,286 @@
+// Package addons provides declarative presets and pure YAML/manifest renderers
+// for Aerial's opt-in core addons (Google Workspace, Bluesky, X, Home Assistant,
+// and Cloudflare).
+package addons
+
+import (
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/samber/oops"
+	"gopkg.in/yaml.v3"
+)
+
+const errDomain = "setup-wizard.addons"
+
+var aliasPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+
+// RenderedAddon is the deterministic output of an addon renderer.
+type RenderedAddon struct {
+	// Files maps repo-relative file paths to rendered YAML content.
+	Files map[string]string `json:"files"`
+	// SecretKeys lists the Infisical secret key names required by this addon.
+	SecretKeys []string `json:"secret_keys"`
+	// MCPServers maps logical MCP server names to their cluster-internal URLs.
+	MCPServers map[string]string `json:"mcp_servers"`
+	// CallbackURLs lists any OAuth callback URLs the user must register upstream.
+	CallbackURLs []string `json:"callback_urls,omitempty"`
+}
+
+// BlueskyAccount configures a single Bluesky account served by bsky-mcp.
+type BlueskyAccount struct {
+	Alias                   string `json:"alias"                      yaml:"alias"`
+	Handle                  string `json:"handle"                     yaml:"handle"`
+	RequireApprovalOnWrites bool   `json:"require_approval_on_writes" yaml:"require_approval_on_writes"`
+}
+
+// XAccount configures a single X account under egress-proxy's multi-account OAuth provider.
+type XAccount struct {
+	Alias  string   `json:"alias"            yaml:"alias"`
+	Scopes []string `json:"scopes,omitempty" yaml:"scopes,omitempty"`
+}
+
+// XAddonConfig configures the multi-account X OAuth addon.
+type XAddonConfig struct {
+	ClientID        string     `json:"client_id"`
+	CallbackBaseURL string     `json:"callback_base_url"`
+	Accounts        []XAccount `json:"accounts"`
+}
+
+// RenderGoogleAddon renders the Flux Kustomization, MCP server entry, and
+// required Infisical secret keys for the Google Workspace addon (google-mcp).
+func RenderGoogleAddon() RenderedAddon {
+	return RenderedAddon{
+		Files: map[string]string{
+			"k8s/addons/google-mcp.yaml": renderFluxKustomization("addon-google-mcp", "./k8s/addons/google-mcp"),
+		},
+		SecretKeys: []string{
+			"GOOGLE_OAUTH_CLIENT_ID",
+			"GOOGLE_OAUTH_CLIENT_SECRET",
+		},
+		MCPServers: map[string]string{
+			"google": "http://google-mcp.aerial:8080/mcp",
+		},
+	}
+}
+
+// RenderBlueskyAddon renders the Flux Kustomization, multi-account
+// services/bsky-mcp/config.yaml, per-account secret keys, and per-account
+// MCP server entries for the Bluesky addon (bsky-mcp).
+func RenderBlueskyAddon(accounts []BlueskyAccount) (RenderedAddon, error) {
+	if len(accounts) == 0 {
+		return RenderedAddon{}, oops.In(errDomain).New("at least one bluesky account is required")
+	}
+
+	sorted := make([]BlueskyAccount, len(accounts))
+	copy(sorted, accounts)
+	slices.SortFunc(sorted, func(a, b BlueskyAccount) int {
+		return strings.Compare(strings.TrimSpace(a.Alias), strings.TrimSpace(b.Alias))
+	})
+
+	type bskyYAMLAccount struct {
+		Handle                  string `yaml:"handle"`
+		AppPasswordEnv          string `yaml:"app_password_env"`
+		RequireApprovalOnWrites bool   `yaml:"require_approval_on_writes"`
+	}
+	type bskyYAMLConfig struct {
+		Accounts map[string]bskyYAMLAccount `yaml:"accounts"`
+	}
+
+	cfg := bskyYAMLConfig{Accounts: make(map[string]bskyYAMLAccount, len(sorted))}
+	secrets := make([]string, 0, len(sorted))
+	mcpServers := make(map[string]string, len(sorted))
+
+	for _, acct := range sorted {
+		alias := strings.TrimSpace(acct.Alias)
+		if !aliasPattern.MatchString(alias) {
+			return RenderedAddon{}, oops.In(errDomain).With("alias", alias).Errorf("invalid bluesky account alias %q", alias)
+		}
+		if _, dup := cfg.Accounts[alias]; dup {
+			return RenderedAddon{}, oops.In(errDomain).With("alias", alias).Errorf("duplicate bluesky account alias %q", alias)
+		}
+		handle := strings.TrimSpace(acct.Handle)
+		if handle == "" {
+			return RenderedAddon{}, oops.In(errDomain).With("alias", alias).Errorf("bluesky handle is required for alias %q", alias)
+		}
+
+		secretKey := "BSKY_" + envUpper(alias) + "_APP_PASSWORD"
+		cfg.Accounts[alias] = bskyYAMLAccount{
+			Handle:                  handle,
+			AppPasswordEnv:          secretKey,
+			RequireApprovalOnWrites: acct.RequireApprovalOnWrites,
+		}
+		secrets = append(secrets, secretKey)
+		mcpServers["bsky-"+alias] = "http://bsky-mcp.aerial:8080/mcp/" + alias
+	}
+
+	slices.Sort(secrets)
+	rawYAML, err := yaml.Marshal(cfg)
+	if err != nil {
+		return RenderedAddon{}, oops.In(errDomain).Wrapf(err, "marshal bluesky config")
+	}
+
+	return RenderedAddon{
+		Files: map[string]string{
+			"k8s/addons/bsky-mcp.yaml":      renderFluxKustomization("addon-bsky-mcp", "./k8s/addons/bsky-mcp"),
+			"services/bsky-mcp/config.yaml": string(rawYAML),
+		},
+		SecretKeys: secrets,
+		MCPServers: mcpServers,
+	}, nil
+}
+
+// RenderXAddon renders a single multi-account providers.x block in
+// services/egress-proxy/oauth.yaml, computes the single OAuth callback URL,
+// and emits per-account MCP server entries.
+func RenderXAddon(cfg XAddonConfig) (RenderedAddon, error) {
+	clientID := strings.TrimSpace(cfg.ClientID)
+	if clientID == "" {
+		return RenderedAddon{}, oops.In(errDomain).New("x client_id is required")
+	}
+	baseURL := strings.TrimRight(strings.TrimSpace(cfg.CallbackBaseURL), "/")
+	u, err := url.Parse(baseURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return RenderedAddon{}, oops.In(errDomain).With("callback_base_url", cfg.CallbackBaseURL).New("callback_base_url must be a valid http or https URL")
+	}
+	if len(cfg.Accounts) == 0 {
+		return RenderedAddon{}, oops.In(errDomain).New("at least one x account is required")
+	}
+
+	sorted := make([]XAccount, len(cfg.Accounts))
+	copy(sorted, cfg.Accounts)
+	slices.SortFunc(sorted, func(a, b XAccount) int {
+		return strings.Compare(strings.TrimSpace(a.Alias), strings.TrimSpace(b.Alias))
+	})
+
+	type xYAMLAccount struct {
+		Scopes []string `yaml:"scopes,omitempty"`
+	}
+	type xYAMLProvider struct {
+		UpstreamURL     string                  `yaml:"upstream_url"`
+		AuthType        string                  `yaml:"auth_type"`
+		AuthURL         string                  `yaml:"auth_url"`
+		TokenURL        string                  `yaml:"token_url"`
+		ClientID        string                  `yaml:"client_id"`
+		ClientSecretEnv string                  `yaml:"client_secret_env"`
+		AuthStyle       string                  `yaml:"auth_style"`
+		Accounts        map[string]xYAMLAccount `yaml:"accounts"`
+	}
+	type oauthYAML struct {
+		CallbackBaseURL string                   `yaml:"callback_base_url"`
+		Providers       map[string]xYAMLProvider `yaml:"providers"`
+	}
+
+	defaultScopes := []string{"tweet.read", "tweet.write", "users.read", "offline.access"}
+	acctMap := make(map[string]xYAMLAccount, len(sorted))
+	mcpServers := make(map[string]string, len(sorted))
+
+	for _, acct := range sorted {
+		alias := strings.TrimSpace(acct.Alias)
+		if !aliasPattern.MatchString(alias) {
+			return RenderedAddon{}, oops.In(errDomain).With("alias", alias).Errorf("invalid x account alias %q", alias)
+		}
+		if _, dup := acctMap[alias]; dup {
+			return RenderedAddon{}, oops.In(errDomain).With("alias", alias).Errorf("duplicate x account alias %q", alias)
+		}
+		scopes := acct.Scopes
+		if len(scopes) == 0 {
+			scopes = defaultScopes
+		}
+		acctMap[alias] = xYAMLAccount{Scopes: scopes}
+		mcpServers["x-"+alias] = "http://egress-proxy.aerial:4029/internal/oauth-mcp/x/@" + alias + "/mcp"
+	}
+
+	doc := oauthYAML{
+		CallbackBaseURL: baseURL,
+		Providers: map[string]xYAMLProvider{
+			"x": {
+				UpstreamURL:     "https://api.x.com/2/mcp",
+				AuthType:        "oauth2",
+				AuthURL:         "https://x.com/i/oauth2/authorize",
+				TokenURL:        "https://api.x.com/2/oauth2/token",
+				ClientID:        clientID,
+				ClientSecretEnv: "X_OAUTH_CLIENT_SECRET",
+				AuthStyle:       "basic",
+				Accounts:        acctMap,
+			},
+		},
+	}
+
+	rawYAML, err := yaml.Marshal(doc)
+	if err != nil {
+		return RenderedAddon{}, oops.In(errDomain).Wrapf(err, "marshal x oauth config")
+	}
+
+	return RenderedAddon{
+		Files: map[string]string{
+			"services/egress-proxy/oauth.yaml": string(rawYAML),
+		},
+		SecretKeys:   []string{"X_OAUTH_CLIENT_SECRET"},
+		MCPServers:   mcpServers,
+		CallbackURLs: []string{baseURL + "/oauth/x/callback"},
+	}, nil
+}
+
+// RenderHomeAssistantAddon renders the Flux Kustomization, MCP server entry,
+// and required Infisical secret keys for Home Assistant (ha-mcp).
+func RenderHomeAssistantAddon() RenderedAddon {
+	return RenderedAddon{
+		Files: map[string]string{
+			"k8s/addons/ha-mcp.yaml": renderFluxKustomization("addon-ha-mcp", "./k8s/addons/ha-mcp"),
+		},
+		SecretKeys: []string{
+			"HA_TOKEN",
+			"HA_URL",
+		},
+		MCPServers: map[string]string{
+			"ha": "http://ha-mcp.aerial:8080/mcp",
+		},
+	}
+}
+
+// RenderCloudflareAddon renders the static Bearer providers.cloudflare block
+// in services/egress-proxy/oauth.yaml, required secret key, and MCP server entry.
+func RenderCloudflareAddon() RenderedAddon {
+	content := strings.Join([]string{
+		"providers:",
+		"  cloudflare:",
+		"    upstream_url: https://mcp.cloudflare.com/mcp",
+		"    auth_type: static",
+		"    static_token_env: CLOUDFLARE_MCP_TOKEN",
+		"",
+	}, "\n")
+	return RenderedAddon{
+		Files: map[string]string{
+			"services/egress-proxy/oauth.yaml": content,
+		},
+		SecretKeys: []string{"CLOUDFLARE_MCP_TOKEN"},
+		MCPServers: map[string]string{
+			"cloudflare": "http://egress-proxy.aerial:4029/internal/oauth-mcp/cloudflare/mcp",
+		},
+	}
+}
+
+func renderFluxKustomization(name, path string) string {
+	return strings.Join([]string{
+		"apiVersion: kustomize.toolkit.fluxcd.io/v1",
+		"kind: Kustomization",
+		"metadata:",
+		"  name: " + name,
+		"  namespace: flux-system",
+		"spec:",
+		"  interval: 5m",
+		"  path: " + path,
+		"  prune: true",
+		"  sourceRef:",
+		"    kind: GitRepository",
+		"    name: aerial",
+		"",
+	}, "\n")
+}
+
+func envUpper(alias string) string {
+	return strings.ToUpper(strings.ReplaceAll(alias, "-", "_"))
+}
