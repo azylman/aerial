@@ -223,7 +223,12 @@ func (p *GitHubSkillPublisher) doRequest(ctx context.Context, method, endpoint s
 		return nil, oops.In(errDomain).Wrapf(err, "http request %s %s failed", method, url)
 	}
 	defer resp.Body.Close()
-	githubRequestsBySource.WithLabelValues(source).Inc()
+	promGitHubMetrics{}.IncRequest(source)
+	if rem := strings.TrimSpace(resp.Header.Get("X-Ratelimit-Remaining")); rem != "" {
+		if v, parseErr := strconv.ParseFloat(rem, 64); parseErr == nil {
+			promGitHubMetrics{}.SetRateLimitRemaining(source, v)
+		}
+	}
 
 	limited := io.LimitReader(resp.Body, 2<<20)
 	respBytes, err := io.ReadAll(limited)
@@ -444,7 +449,7 @@ func (p *GitHubSkillPublisher) enableAutoMerge(ctx context.Context, nodeID strin
 	if err != nil {
 		return err
 	}
-	githubRequestsBySource.WithLabelValues(source).Inc()
+	promGitHubMetrics{}.IncRequest(source)
 	err = githubapi.EnablePRAutoMerge(ctx, p.httpClient, p.baseURL, token, nodeID)
 	var statusErr *githubapi.StatusError
 	if errors.As(err, &statusErr) && statusErr.StatusCode == http.StatusUnauthorized && source == githubauth.SourceApp {

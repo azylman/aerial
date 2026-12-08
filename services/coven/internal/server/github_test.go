@@ -371,7 +371,23 @@ func TestReloadableGitHubTokenSource_HotReloadAndErrorRetention(t *testing.T) {
 	assert.Equal(t, githubauth.SourceApp, source)
 	assert.Equal(t, 2, mintCount)
 
-	// 5. Switch github_credential to pat -> uses PAT after 30s.
+	// 5. Malformed YAML keeps last good config (app with App IDs 101/202).
+	require.NoError(t, os.WriteFile(cfgPath, []byte(":::invalid-yaml\n"), 0o644))
+	advance(31 * time.Second)
+	tok, source, err = src.Token(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "ghs_reloaded_token", tok)
+	assert.Equal(t, githubauth.SourceApp, source)
+
+	// 6. Missing file keeps last good config (app with App IDs 101/202).
+	require.NoError(t, os.Remove(cfgPath))
+	advance(31 * time.Second)
+	tok, source, err = src.Token(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "ghs_reloaded_token", tok)
+	assert.Equal(t, githubauth.SourceApp, source)
+
+	// 7. Rewrite file to switch github_credential to pat -> uses PAT after 30s.
 	require.NoError(t, os.WriteFile(cfgPath, []byte("github_app_id: '101'\ngithub_app_installation_id: '202'\ngithub_credential: pat\n"), 0o644))
 	advance(31 * time.Second)
 	tok, source, err = src.Token(t.Context())
@@ -379,24 +395,8 @@ func TestReloadableGitHubTokenSource_HotReloadAndErrorRetention(t *testing.T) {
 	assert.Equal(t, "pat-initial", tok)
 	assert.Equal(t, githubauth.SourcePAT, source)
 
-	// 6. Malformed YAML keeps last good config (pat).
-	require.NoError(t, os.WriteFile(cfgPath, []byte(":::invalid-yaml\n"), 0o644))
-	advance(31 * time.Second)
-	tok, source, err = src.Token(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, "pat-initial", tok)
-	assert.Equal(t, githubauth.SourcePAT, source)
-
-	// 7. Invalid github_credential value keeps last good credential (pat).
+	// 8. Invalid github_credential value keeps last good credential (pat).
 	require.NoError(t, os.WriteFile(cfgPath, []byte("github_app_id: '101'\ngithub_app_installation_id: '202'\ngithub_credential: bogus\n"), 0o644))
-	advance(31 * time.Second)
-	tok, source, err = src.Token(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, "pat-initial", tok)
-	assert.Equal(t, githubauth.SourcePAT, source)
-
-	// 8. Missing file keeps last good config (pat).
-	require.NoError(t, os.Remove(cfgPath))
 	advance(31 * time.Second)
 	tok, source, err = src.Token(t.Context())
 	require.NoError(t, err)
