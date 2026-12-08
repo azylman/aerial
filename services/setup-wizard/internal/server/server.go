@@ -712,6 +712,9 @@ func (s *Server) handleEnginesAuth(w http.ResponseWriter, r *http.Request) {
 	if projectID == "" {
 		projectID = s.resolveProjectID(r.Context(), "")
 	}
+	if strings.TrimSpace(req.Environment) == "" {
+		req.Environment = s.deps.InfisicalEnv
+	}
 	result, err := harness.SaveEngineCredentials(r.Context(), s.deps.Infisical, projectID, req.SaveCredentialsRequest)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)

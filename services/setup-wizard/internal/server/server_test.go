@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -31,6 +32,7 @@ import (
 type fakeInfisical struct {
 	projectID string
 	stored    map[string]string
+	lastEnv   string
 	err       error
 }
 
@@ -41,13 +43,14 @@ func (f *fakeInfisical) ResolveProjectID(_ context.Context, _ string) (string, e
 	return f.projectID, nil
 }
 
-func (f *fakeInfisical) UpsertSecret(_ context.Context, _, _, key, value string) error {
+func (f *fakeInfisical) UpsertSecret(_ context.Context, _, environment, key, value string) error {
 	if f.err != nil {
 		return f.err
 	}
 	if f.stored == nil {
 		f.stored = make(map[string]string)
 	}
+	f.lastEnv = environment
 	f.stored[key] = value
 	return nil
 }
@@ -137,6 +140,8 @@ type fakeGitHubApp struct {
 	existingFiles map[string]string
 	lastPROpts    githubapp.ConfigPROptions
 	err           error
+	readErr       error
+	prErr         error
 }
 
 func (f *fakeGitHubApp) ExchangeManifestCode(_ context.Context, _ string) (githubapp.AppCredentials, error) {
@@ -145,10 +150,16 @@ func (f *fakeGitHubApp) ExchangeManifestCode(_ context.Context, _ string) (githu
 
 func (f *fakeGitHubApp) CreateConfigPR(_ context.Context, opts githubapp.ConfigPROptions) (githubapp.PRResult, error) {
 	f.lastPROpts = opts
+	if f.prErr != nil {
+		return githubapp.PRResult{}, f.prErr
+	}
 	return f.pr, f.err
 }
 
 func (f *fakeGitHubApp) ReadFile(_ context.Context, _ githubapp.ConfigPROptions, filePath string) (string, bool, error) {
+	if f.readErr != nil {
+		return "", false, f.readErr
+	}
 	if f.err != nil {
 		return "", false, f.err
 	}
@@ -365,6 +376,7 @@ func TestServer_EnginesAndAddons(t *testing.T) {
 	s := NewServer(Deps{
 		Infisical:          inf,
 		InfisicalProjectID: "proj-1",
+		InfisicalEnv:       "staging",
 		Haro:               haro,
 		GitHubApp: &fakeGitHubApp{
 			pr: githubapp.PRResult{Number: 12},
@@ -384,7 +396,18 @@ func TestServer_EnginesAndAddons(t *testing.T) {
 	}))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "gem-secret", inf.stored["GEMINI_HARNESS_API_KEY"])
+	assert.Equal(t, "staging", inf.lastEnv)
 	assert.NotContains(t, rec.Body.String(), "gem-secret")
+
+	// Explicit environment in request overrides InfisicalEnv.
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/engines/auth", map[string]any{
+		"engine":      "agy",
+		"environment": "dev",
+		"secrets":     map[string]string{"GEMINI_HARNESS_API_KEY": "gem-dev"},
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "dev", inf.lastEnv)
 
 	rec = httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/addons", nil))
@@ -716,7 +739,7 @@ func TestServer_PRFailuresAndOptOut(t *testing.T) {
 		Haro:               &fakeHaro{},
 		GitHubApp: &fakeGitHubApp{
 			creds: githubapp.AppCredentials{AppID: 1, PEM: "PEM"},
-			err:   errors.New("pr fail"),
+			prErr: errors.New("pr fail"),
 		},
 	})
 	err := infErrSrv.storeGitHubAppCreds(t.Context(), githubapp.AppCredentials{AppID: 1, PEM: "PEM"})
@@ -746,7 +769,7 @@ func TestServer_PRFailuresAndOptOut(t *testing.T) {
 		K8s:                &fakeK8s{},
 		Infisical:          &fakeInfisical{projectID: "p1"},
 		InfisicalProjectID: "p1",
-		GitHubApp:          &fakeGitHubApp{err: errors.New("pr fail")},
+		GitHubApp:          &fakeGitHubApp{prErr: errors.New("pr fail")},
 	})
 	rec = httptest.NewRecorder()
 	okInfFailPR.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/engines/auth", map[string]any{
@@ -844,7 +867,9 @@ func TestDefaultGitHubAppClient_ReadFile(t *testing.T) {
 		Bytes: x509.MarshalPKCS1PrivateKey(key),
 	})
 
+	var stubHits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		stubHits.Add(1)
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/2/access_tokens":
 			w.WriteHeader(http.StatusCreated)
@@ -864,7 +889,15 @@ func TestDefaultGitHubAppClient_ReadFile(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	client := defaultGitHubAppClient{apiBaseURL: srv.URL, httpClient: srv.Client()}
+	stubURL, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	localOnlyClient := &http.Client{
+		Transport: hostRestrictedTransport{
+			allowedHost: stubURL.Host,
+			base:        srv.Client().Transport,
+		},
+	}
+	client := defaultGitHubAppClient{apiBaseURL: srv.URL, httpClient: localOnlyClient}
 	opts := githubapp.ConfigPROptions{
 		AppID:          1,
 		InstallationID: 2,
@@ -890,11 +923,25 @@ func TestDefaultGitHubAppClient_ReadFile(t *testing.T) {
 	assert.Error(t, err)
 
 	// CreateConfigPR forwards apiBaseURL and httpClient to the stub server.
+	stubHits.Store(0)
 	opts.Branch = "setup/test"
 	opts.Title = "test"
 	opts.Files = map[string]string{"a.txt": "hi"}
 	_, err = client.CreateConfigPR(t.Context(), opts)
 	assert.Error(t, err)
+	assert.Positive(t, stubHits.Load())
+}
+
+type hostRestrictedTransport struct {
+	allowedHost string
+	base        http.RoundTripper
+}
+
+func (h hostRestrictedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Host != h.allowedHost {
+		return nil, errors.New("unexpected external host: " + req.URL.Host)
+	}
+	return h.base.RoundTrip(req)
 }
 
 func TestServer_CallbackAndStorageEdgeGuards(t *testing.T) {
@@ -949,14 +996,23 @@ func TestServer_CallbackAndStorageEdgeGuards(t *testing.T) {
 	// appendQueryParam preserves invalid URL unchanged.
 	assert.Equal(t, "not-a-url", appendQueryParam("not-a-url", "k", "v"))
 
-	// Expired manifest state is rejected and pruned.
+	// Expired manifest state is rejected on direct consumption.
 	empty.mu.Lock()
-	empty.manifestStates["expired-state"] = time.Now().Add(-time.Minute)
+	empty.manifestStates["expired-consume"] = time.Now().Add(-time.Minute)
+	empty.mu.Unlock()
+	assert.False(t, empty.consumeManifestState("expired-consume"))
+	assert.False(t, empty.consumeManifestState(""))
+
+	// Expired manifest state is pruned when issuing a new state.
+	empty.mu.Lock()
+	empty.manifestStates["expired-prune"] = time.Now().Add(-time.Minute)
 	empty.mu.Unlock()
 	_, err = empty.issueManifestState()
 	require.NoError(t, err)
-	assert.False(t, empty.consumeManifestState("expired-state"))
-	assert.False(t, empty.consumeManifestState(""))
+	empty.mu.Lock()
+	_, stillPresent := empty.manifestStates["expired-prune"]
+	empty.mu.Unlock()
+	assert.False(t, stillPresent)
 
 	// handleEnginesAuth returns 502 when existing config.yaml is malformed.
 	badCfgSrv := NewServer(Deps{
@@ -979,15 +1035,17 @@ func TestServer_CallbackAndStorageEdgeGuards(t *testing.T) {
 	}))
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 
-	// createAddonPR returns 502 when ReadFile fails.
+	// createAddonPR returns 502 when ReadFile fails without calling CreateConfigPR.
+	readFailGH := &fakeGitHubApp{readErr: errors.New("read fail")}
 	readFailSrv := NewServer(Deps{
-		GitHubApp: &fakeGitHubApp{err: errors.New("read fail")},
+		GitHubApp: readFailGH,
 	})
 	_, status, err := readFailSrv.createAddonPR(t.Context(), "cloudflare", configPRParams{
 		AppID: 1, InstallationID: 2, PrivateKeyPEM: "P", Owner: "o", Repo: "r",
 	}, map[string]string{oauthYAMLPath: "providers:\n  cloudflare:\n    auth_type: static\n"})
 	assert.Error(t, err)
 	assert.Equal(t, http.StatusBadGateway, status)
+	assert.Empty(t, readFailGH.lastPROpts.Branch)
 
 	// Infisical-only hasCredentialStore returns true when project resolves.
 	infOnly := NewServer(Deps{Infisical: &fakeInfisical{projectID: "p1"}, InfisicalProjectID: "p1"})

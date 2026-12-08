@@ -205,6 +205,10 @@ func TestPureHelpers_ValidateEventWatchSpec(t *testing.T) {
 		{"sms formatted dashes rejected", "sms", "+1-415-555-1234", "received", nil, "", "", "", true},
 		{"sms invalid event_type", "sms", "+14155551234", "sent", nil, "", "", "", true},
 		{"sms empty event_type", "sms", "*", "", nil, "", "", "", true},
+		// bsky & x
+		{"bsky valid reply", "bsky", "main", "post.reply.create", nil, "bsky", "main", "post.reply.create", false},
+		{"x valid dm uppercase", "X", "main", "DM.RECEIVED", nil, "x", "main", "dm.received", false},
+		{"bsky empty event_type rejected", "bsky", "main", "   ", nil, "", "", "", true},
 		// unknown source vs configured extra_event_sources
 		{"unknown source without extraSources", "custom_iot", "device.washer", "idle", nil, "", "", "", true},
 		{"configured extra source valid", "Custom_IoT", "device.washer", "IDLE", []string{"custom_iot"}, "custom_iot", "device.washer", "idle", false},
