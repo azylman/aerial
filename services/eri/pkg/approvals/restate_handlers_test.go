@@ -1314,3 +1314,40 @@ func TestApprovalObject_StoreErrorsPropagate(t *testing.T) {
 	_, err = badObj.OnExecutionOutcome(ctx, ExecutionOutcomeRequest{Generation: 1, Status: StatusCompleted})
 	require.Error(t, err)
 }
+
+func TestApprovalObject_RefreshCard(t *testing.T) {
+	t.Parallel()
+
+	obj := NewApprovalObject(noopStore{}, "aerial")
+	kv := &memApprovalKV{}
+	mc := newApprovalMockCtx(t, "appr-refresh-1", kv, nil)
+	ctx := restate.WithMockContext(mc)
+
+	// Uninitialized object is a no-op.
+	_, err := obj.RefreshCard(ctx, restate.Void{})
+	require.NoError(t, err)
+	assert.Empty(t, kv.takeSends())
+
+	// Staged and card posted -> dispatches SyncCard with current state.
+	_, err = obj.Stage(ctx, StageRequest{
+		ChannelID: "ch-1",
+		Title:     "Refresh Test",
+		Options:   []ApprovalOption{{ID: "ok", Label: "OK"}},
+	})
+	require.NoError(t, err)
+	_, err = obj.OnCardPosted(ctx, CardPostedRequest{MessageID: "msg-1", Generation: 1})
+	require.NoError(t, err)
+	_, err = obj.Choose(ctx, ChooseRequest{OptionID: "ok", DecidedBy: "admin"})
+	require.NoError(t, err)
+	kv.takeSends()
+
+	_, err = obj.RefreshCard(ctx, restate.Void{})
+	require.NoError(t, err)
+	sends := kv.takeSends()
+	require.Len(t, sends, 1)
+	assert.Equal(t, "SyncCard", sends[0].handler)
+	syncReq, ok := sends[0].payload.(SyncCardRequest)
+	require.True(t, ok)
+	assert.Equal(t, StatusCompleted, syncReq.Approval.Status)
+	assert.Equal(t, 2, syncReq.Generation)
+}

@@ -375,6 +375,23 @@ func (o *ApprovalObject) Choose(ctx restate.ObjectContext, req ChooseRequest) (A
 	return st.toApproval(), nil
 }
 
+// RefreshCard dispatches an ApprovalExecutor.SyncCard using the latest durable object state
+// so post-ack card syncs always render the newest status and custom emojis.
+func (o *ApprovalObject) RefreshCard(ctx restate.ObjectSharedContext, _ restate.Void) (restate.Void, error) {
+	st, err := restate.Get[approvalState](ctx, stateKey)
+	if err != nil {
+		return restate.Void{}, err
+	}
+	if !st.Initialized || st.MessageID == "" {
+		return restate.Void{}, nil
+	}
+	restate.ServiceSend(ctx, o.execName, "SyncCard").Send(SyncCardRequest{
+		Approval:   st.toApproval(),
+		Generation: st.Generation,
+	})
+	return restate.Void{}, nil
+}
+
 func (o *ApprovalObject) completeWithoutActions(ctx restate.ObjectContext, st approvalState, now time.Time, wakePrompt string) (Approval, error) {
 	st.Status = StatusCompleted
 	st.Options = nil // scrub raw options/actions on terminal state

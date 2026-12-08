@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/stretchr/testify/assert"
@@ -19,7 +20,8 @@ import (
 )
 
 type stubApprovalChooser struct {
-	chooseFn func(ctx context.Context, approvalID string, req approvals.ChooseRequest, idempotencyKey ...string) (approvals.Approval, error)
+	chooseFn  func(ctx context.Context, approvalID string, req approvals.ChooseRequest, idempotencyKey ...string) (approvals.Approval, error)
+	refreshFn func(ctx context.Context, approvalID string) error
 }
 
 func (s *stubApprovalChooser) ChooseApproval(ctx context.Context, approvalID string, req approvals.ChooseRequest, idempotencyKey ...string) (approvals.Approval, error) {
@@ -27,6 +29,13 @@ func (s *stubApprovalChooser) ChooseApproval(ctx context.Context, approvalID str
 		return s.chooseFn(ctx, approvalID, req, idempotencyKey...)
 	}
 	return approvals.Approval{ID: approvalID, Status: approvals.StatusExecuting}, nil
+}
+
+func (s *stubApprovalChooser) RefreshApprovalCard(ctx context.Context, approvalID string) error {
+	if s.refreshFn != nil {
+		return s.refreshFn(ctx, approvalID)
+	}
+	return nil
 }
 
 type conflictStatusError struct {
@@ -335,4 +344,144 @@ func TestRouter_ApprovalComponentClick_PropagatesRequestContext(t *testing.T) {
 	require.Len(t, seenTraceIDs, 1)
 	assert.Equal(t, []trace.TraceID{wantTraceID}, seenTraceIDs)
 	assert.Equal(t, []any{"trace-val-1"}, seenValues)
+}
+
+func TestRouter_ApprovalComponentClick_SlowFallbackDeferAndFollowup(t *testing.T) {
+	t.Parallel()
+	dg, calls, mu := newTestDiscordSession(t)
+
+	releaseChoose := make(chan struct{})
+	chooser := &stubApprovalChooser{
+		chooseFn: func(_ context.Context, _ string, _ approvals.ChooseRequest, _ ...string) (approvals.Approval, error) {
+			<-releaseChoose
+			return approvals.Approval{}, conflictStatusError{code: http.StatusPreconditionFailed, msg: "already expired"}
+		},
+	}
+
+	cfg := config.NewFromData(&config.ConfigData{AdminUsers: []string{"admin-1"}})
+	r := NewRouter(InteractionDeps{
+		TokenPath:               testSATokenPath,
+		Config:                  cfg,
+		ApprovalChooserProvider: func() ApprovalChooser { return chooser },
+	})
+	r.approvalSyncWait = 10 * time.Millisecond
+
+	ic := newComponentInteraction("int-400", "admin-1", "alex", "act:choose:appr-1:approve")
+	r.Handle(t.Context(), dg, ic)
+
+	// Handle must return with DEFERRED_UPDATE_MESSAGE while ChooseApproval is still blocked.
+	mu.Lock()
+	require.Len(t, *calls, 1)
+	var deferResp discordgo.InteractionResponse
+	require.NoError(t, json.Unmarshal([]byte((*calls)[0].Body), &deferResp))
+	assert.Equal(t, discordgo.InteractionResponseDeferredMessageUpdate, deferResp.Type)
+	mu.Unlock()
+
+	close(releaseChoose)
+	r.bgWg.Wait()
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, *calls, 2)
+	assert.Contains(t, (*calls)[1].Body, "This approval can no longer be updated")
+	assert.Contains(t, (*calls)[1].Body, "already expired")
+}
+
+func TestRouter_ApprovalComponentClick_TriggersPostAckRefresh(t *testing.T) {
+	t.Parallel()
+	dg, calls, mu := newTestDiscordSession(t)
+
+	var refreshMu sync.Mutex
+	var refreshedID string
+	var callsAtRefresh int
+	chooser := &stubApprovalChooser{
+		chooseFn: func(_ context.Context, approvalID string, _ approvals.ChooseRequest, _ ...string) (approvals.Approval, error) {
+			return approvals.Approval{ID: approvalID, Status: approvals.StatusExecuting}, nil
+		},
+		refreshFn: func(_ context.Context, approvalID string) error {
+			mu.Lock()
+			n := len(*calls)
+			mu.Unlock()
+			refreshMu.Lock()
+			refreshedID = approvalID
+			callsAtRefresh = n
+			refreshMu.Unlock()
+			return nil
+		},
+	}
+
+	cfg := config.NewFromData(&config.ConfigData{AdminUsers: []string{"admin-1"}})
+	r := NewRouter(InteractionDeps{
+		TokenPath:               testSATokenPath,
+		Config:                  cfg,
+		ApprovalChooserProvider: func() ApprovalChooser { return chooser },
+	})
+
+	ic := newComponentInteraction("int-401", "admin-1", "alex", "act:choose:appr-refresh-1:approve")
+	r.Handle(t.Context(), dg, ic)
+	r.bgWg.Wait()
+
+	refreshMu.Lock()
+	defer refreshMu.Unlock()
+	assert.Equal(t, "appr-refresh-1", refreshedID)
+	assert.Equal(t, 1, callsAtRefresh)
+}
+
+func TestRouter_ApprovalComponentClick_SlowFallbackGenericError(t *testing.T) {
+	t.Parallel()
+	dg, calls, mu := newTestDiscordSession(t)
+
+	releaseChoose := make(chan struct{})
+	chooser := &stubApprovalChooser{
+		chooseFn: func(_ context.Context, _ string, _ approvals.ChooseRequest, _ ...string) (approvals.Approval, error) {
+			<-releaseChoose
+			return approvals.Approval{}, conflictStatusError{code: http.StatusInternalServerError, msg: "backend down"}
+		},
+	}
+
+	cfg := config.NewFromData(&config.ConfigData{AdminUsers: []string{"admin-1"}})
+	r := NewRouter(InteractionDeps{
+		TokenPath:               testSATokenPath,
+		Config:                  cfg,
+		ApprovalChooserProvider: func() ApprovalChooser { return chooser },
+	})
+	r.approvalSyncWait = 10 * time.Millisecond
+
+	r.Handle(t.Context(), dg, newComponentInteraction("int-402", "admin-1", "alex", "act:choose:appr-1:approve"))
+	close(releaseChoose)
+	r.bgWg.Wait()
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, *calls, 2)
+	assert.Contains(t, (*calls)[1].Body, "Failed to process approval choice")
+	assert.Contains(t, (*calls)[1].Body, "backend down")
+}
+
+func TestRouter_ApprovalComponentClick_RefreshErrorLogged(t *testing.T) {
+	t.Parallel()
+	dg, calls, mu := newTestDiscordSession(t)
+
+	chooser := &stubApprovalChooser{
+		chooseFn: func(_ context.Context, approvalID string, _ approvals.ChooseRequest, _ ...string) (approvals.Approval, error) {
+			return approvals.Approval{ID: approvalID, Status: approvals.StatusExecuting}, nil
+		},
+		refreshFn: func(_ context.Context, _ string) error {
+			return conflictStatusError{code: http.StatusBadGateway, msg: "restate unavailable"}
+		},
+	}
+
+	cfg := config.NewFromData(&config.ConfigData{AdminUsers: []string{"admin-1"}})
+	r := NewRouter(InteractionDeps{
+		TokenPath:               testSATokenPath,
+		Config:                  cfg,
+		ApprovalChooserProvider: func() ApprovalChooser { return chooser },
+	})
+
+	r.Handle(t.Context(), dg, newComponentInteraction("int-403", "admin-1", "alex", "act:choose:appr-1:approve"))
+	r.bgWg.Wait()
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, *calls, 1)
 }

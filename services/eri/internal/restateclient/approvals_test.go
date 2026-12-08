@@ -69,4 +69,7 @@ func TestRestateIngressClient_ApprovalMethodsAnd412Conflict(t *testing.T) {
 	ie, ok := errors.AsType[ingress.Error](err)
 	require.True(t, ok)
 	assert.Equal(t, http.StatusPreconditionFailed, int(ie.Code()))
+
+	require.NoError(t, client.RefreshApprovalCard(t.Context(), "appr-1"))
+	assert.Equal(t, "/ApprovalObject/appr-1/RefreshCard", lastPath)
 }

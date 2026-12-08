@@ -341,3 +341,11 @@ func (c *RestateIngressClient) CancelApproval(ctx context.Context, approvalID st
 		ctx, c, approvals.ApprovalObjectName(c.agentName), approvalID, "Cancel", req, idempotencyKey...,
 	)
 }
+
+// RefreshApprovalCard dispatches a post-ack card sync on ApprovalObject/<approvalID> via Restate Ingress.
+func (c *RestateIngressClient) RefreshApprovalCard(ctx context.Context, approvalID string) error {
+	_, err := callObject[restate.Void, restate.Void](
+		ctx, c, approvals.ApprovalObjectName(c.agentName), approvalID, "RefreshCard", restate.Void{},
+	)
+	return err
+}
