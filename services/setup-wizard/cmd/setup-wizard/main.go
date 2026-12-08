@@ -1,0 +1,147 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/samber/oops"
+
+	"github.com/azylman/aerial/services/setup-wizard/internal/discordbot"
+	"github.com/azylman/aerial/services/setup-wizard/internal/guard"
+	"github.com/azylman/aerial/services/setup-wizard/internal/haroclient"
+	"github.com/azylman/aerial/services/setup-wizard/internal/infisical"
+	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
+	"github.com/azylman/aerial/services/setup-wizard/internal/server"
+)
+
+const (
+	errDomain           = "setup-wizard.main"
+	defaultPort         = "8090"
+	defaultHaroURL      = "http://haro.default.svc.cluster.local:4005"
+	defaultDiscordURL   = "https://discord.com/api/v10"
+	defaultEgressOAuth  = "http://egress-proxy.default.svc.cluster.local:4032"
+	defaultInfisicalURL = "http://infisical.default.svc.cluster.local:8080"
+)
+
+func exitOnErr(err error, exit func(int)) {
+	if err != nil {
+		slog.Error("setup-wizard exited with error", "error", err)
+		exit(1)
+	}
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	err := run(ctx, os.Getenv, nil, func() (server.K8sClient, error) { return k8sboot.NewInClusterClient() })
+	stop()
+	exitOnErr(err, os.Exit)
+}
+
+func envOrDefault(getenv func(string) string, key, fallback string) string {
+	if v := strings.TrimSpace(getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server.K8sClient, error)) server.Deps {
+	var k8sClient server.K8sClient
+	if newK8s != nil {
+		if kc, err := newK8s(); err == nil {
+			k8sClient = kc
+		}
+	}
+
+	var infClient server.InfisicalClient
+	if tok := strings.TrimSpace(getenv("INFISICAL_TOKEN")); tok != "" {
+		infURL := envOrDefault(getenv, "INFISICAL_URL", defaultInfisicalURL)
+		if ic, err := infisical.NewClient(infURL, tok, nil); err == nil {
+			infClient = ic
+		}
+	}
+
+	var allowedHosts []string
+	if raw := strings.TrimSpace(getenv("ALLOWED_HOSTS")); raw != "" {
+		for h := range strings.SplitSeq(raw, ",") {
+			if trimmed := strings.TrimSpace(h); trimmed != "" {
+				allowedHosts = append(allowedHosts, trimmed)
+			}
+		}
+	}
+
+	if staticFS == nil {
+		if dir := strings.TrimSpace(getenv("STATIC_DIR")); dir != "" {
+			staticFS = os.DirFS(dir)
+		}
+	}
+
+	return server.Deps{
+		GuardOptions:       guard.Options{AllowedHosts: allowedHosts},
+		Infisical:          infClient,
+		K8s:                k8sClient,
+		Discord:            discordbot.NewClient(envOrDefault(getenv, "DISCORD_API_URL", defaultDiscordURL), nil),
+		Haro:               haroclient.NewClient(envOrDefault(getenv, "HARO_URL", defaultHaroURL), "", nil),
+		StaticFS:           staticFS,
+		EgressOAuthBaseURL: envOrDefault(getenv, "EGRESS_OAUTH_URL", defaultEgressOAuth),
+		InfisicalProjectID: strings.TrimSpace(getenv("INFISICAL_PROJECT_ID")),
+		InfisicalEnv:       strings.TrimSpace(getenv("INFISICAL_ENV")),
+	}
+}
+
+func resolveAddr(getenv func(string) string) string {
+	port := envOrDefault(getenv, "PORT", defaultPort)
+	if strings.Contains(port, ":") {
+		return port
+	}
+	return ":" + port
+}
+
+func filterServeErr(err error) error {
+	if err == nil || errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return oops.In(errDomain).Wrapf(err, "serve http")
+}
+
+func serveUntilDone(ctx context.Context, ln net.Listener, handler http.Handler) error {
+	httpSrv := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- httpSrv.Serve(ln)
+	}()
+
+	select {
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		shutErr := httpSrv.Shutdown(shutdownCtx)
+		return errors.Join(shutErr, filterServeErr(<-errCh))
+	case serveErr := <-errCh:
+		return filterServeErr(serveErr)
+	}
+}
+
+func run(ctx context.Context, getenv func(string) string, staticFS fs.FS, newK8s func() (server.K8sClient, error)) error {
+	addr := resolveAddr(getenv)
+	srv := server.NewServer(buildDeps(getenv, staticFS, newK8s))
+
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", addr)
+	if err != nil {
+		return oops.In(errDomain).With("addr", addr).Wrapf(err, "listen on %s", addr)
+	}
+	return serveUntilDone(ctx, ln, srv.Handler())
+}

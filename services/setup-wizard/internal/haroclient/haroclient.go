@@ -1,0 +1,428 @@
+// Package haroclient renders generic heartbeat and social event-watch prompts
+// and idempotently provisions them against Haro via its HTTP and MCP APIs.
+package haroclient
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/samber/oops"
+
+	"github.com/azylman/aerial/pkg/sanitizer"
+)
+
+const (
+	errDomain                   = "setup-wizard.haroclient"
+	defaultSATokenPath          = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+	inboxHeartbeatTitlePrefix   = "Inbox Heartbeat"
+	inboxHeartbeatCron          = "*/30 * * * *"
+	clusterHeartbeatTitlePrefix = "Cluster & Telemetry Alert"
+	clusterHeartbeatCron        = "0 */2 * * *"
+	maxResponseBytes            = 2 << 20
+	socialEventReply            = "post.reply.create"
+	socialEventQuote            = "post.quote.create"
+	socialEventMention          = "post.mention.create"
+	socialEventDM               = "dm.received"
+	argChannelID                = "channel_id"
+	argEffort                   = "effort"
+	argPrompt                   = "prompt"
+	effortLow                   = "low"
+)
+
+var socialEventTypes = []string{
+	socialEventReply,
+	socialEventQuote,
+	socialEventMention,
+	socialEventDM,
+}
+
+// GoogleHeartbeatOptions configures the generic inbox & calendar heartbeat prompt and schedule.
+type GoogleHeartbeatOptions struct {
+	ChannelID      string `json:"channel_id"`
+	Timezone       string `json:"timezone,omitempty"`
+	PrimaryEmail   string `json:"primary_email"`
+	AssistantEmail string `json:"assistant_email,omitempty"`
+	EnableGmail    bool   `json:"enable_gmail"`
+	EnableCalendar bool   `json:"enable_calendar"`
+}
+
+// ClusterHeartbeatOptions configures the generic cluster & telemetry heartbeat schedule.
+type ClusterHeartbeatOptions struct {
+	ChannelID string `json:"channel_id"`
+	Timezone  string `json:"timezone,omitempty"`
+}
+
+// SocialWatchOptions configures persistent social event watches for a single account.
+type SocialWatchOptions struct {
+	ChannelID string `json:"channel_id"`
+	Source    string `json:"source"`
+	Alias     string `json:"alias"`
+	Handle    string `json:"handle,omitempty"`
+}
+
+// BuildInboxCalendarHeartbeatPrompt renders a zero-PII heartbeat prompt for
+// Gmail and Google Calendar monitoring.
+func BuildInboxCalendarHeartbeatPrompt(opts GoogleHeartbeatOptions) string {
+	var b strings.Builder
+	b.WriteString("Run a silent periodic check for actionable inbox and calendar updates. Stay completely silent if nothing requires attention.\n")
+
+	if opts.EnableGmail {
+		primary := strings.TrimSpace(opts.PrimaryEmail)
+		assistant := strings.TrimSpace(opts.AssistantEmail)
+		b.WriteString("\n## Gmail Check\n")
+		b.WriteString("- Use <HEARTBEAT_WATERMARK> to query unread mail with `is:unread after:<last_successful_check_unix>` (fallback `is:unread newer_than:2h` if no watermark is present).\n")
+		if primary != "" {
+			fmt.Fprintf(&b, "- Check primary inbox `%s`, ignoring automated noise, receipts, marketing, newsletters, and routine alerts.\n", primary)
+		} else {
+			b.WriteString("- Check the primary inbox, ignoring automated noise, receipts, marketing, newsletters, and routine alerts.\n")
+		}
+		b.WriteString("- Batch-fetch human or actionable messages via `get_gmail_messages_content_batch`.\n")
+		if assistant != "" {
+			fmt.Fprintf(&b, "- In parallel, check assistant inbox `%s` with a pro-notification bias (ignoring only obvious spam/junk).\n", assistant)
+		}
+	}
+
+	if opts.EnableCalendar {
+		b.WriteString("\n## Calendar Check\n")
+		b.WriteString("- Run a 48h lookahead via `get_events` across configured calendars in parallel.\n")
+		b.WriteString("- Stay silent on routine events; surface only edge-triggered actionable items: overlapping events or tight travel transitions, flights/trains within 24h, missing location/link or travel/delivery conflicts, and duplicate bookings.\n")
+	}
+
+	b.WriteString("\n## Actionability & Approval Policy\n")
+	b.WriteString("- For future time-sensitive follow-ups, autonomously schedule a one-shot reminder via `scheduler/schedule_once` (always checking `scheduler/list_schedules` first to avoid duplicates).\n")
+	b.WriteString("- For any side-effecting resolution (sending external comms, modifying events, replying to emails), stage a concrete `approvals/stage_approval` card with specific concrete buttons plus Dismiss, a deterministic `idempotency_key`, bounded `ttl_seconds`, and the verbatim proposed message body.\n")
+
+	return b.String()
+}
+
+// BuildClusterTelemetryHeartbeatPrompt renders a generic, zero-PII cluster
+// health and telemetry heartbeat prompt using VictoriaMetrics and VictoriaLogs.
+func BuildClusterTelemetryHeartbeatPrompt() string {
+	return strings.TrimSpace(`
+Run a silent periodic cluster health and telemetry check. Stay completely silent if everything is healthy.
+
+## VictoriaMetrics Alerts
+- Check active firing alerts via the `+"`alerts`"+` tool (or `+"`ALERTS{alertstate=\"firing\"}`"+`).
+- Ignore resolved blips or already-acknowledged benign noise.
+
+## VictoriaLogs Container Error Spikes
+- Query container error counts since <HEARTBEAT_WATERMARK> using `+"`stats_query`"+` with query `+"`_time:2h level:error | stats by (kubernetes.container_name) count() as err_count`"+` and `+"`time: <Current Check Started At RFC3339>`"+`.
+- Sample detailed log lines via `+"`query`"+` only on net-new error spikes or crash loops.
+- Ignore benign background noise and transient resolved blips.
+
+## Reporting
+- When an alert is firing or a net-new error spike is detected, report the affected service, alert or error count, and concise supporting evidence.
+`) + "\n"
+}
+
+// BuildSocialWatchPrompts returns deterministic event-watch prompts for
+// reply, quote, mention, and DM events on a social account.
+func BuildSocialWatchPrompts(source, alias, handle string) map[string]string {
+	src := strings.ToLower(strings.TrimSpace(source))
+	acct := strings.TrimSpace(alias)
+	display := strings.TrimSpace(handle)
+	if display == "" {
+		display = acct
+	}
+
+	interactivePrompt := func(eventLabel string) string {
+		return fmt.Sprintf(
+			"An incoming %s %s arrived for account %q (%s). Quote the incoming post verbatim, draft a concise suggested reply, and stage an `approvals/stage_approval` card with a Send Reply button plus Dismiss. Never auto-post without explicit user approval.",
+			src, eventLabel, acct, display,
+		)
+	}
+
+	return map[string]string{
+		socialEventReply:   interactivePrompt("reply"),
+		socialEventQuote:   interactivePrompt("quote post"),
+		socialEventMention: interactivePrompt("mention"),
+		socialEventDM: fmt.Sprintf(
+			"An incoming %s direct message arrived for account %q (%s). Summarize the sender and message clearly for the user. Never auto-reply to direct messages.",
+			src, acct, display,
+		),
+	}
+}
+
+// Client provisions schedules and event watches against Haro.
+type Client struct {
+	baseURL     string
+	saTokenPath string
+	httpClient  *http.Client
+}
+
+// NewClient constructs a Haro client with explicit dependencies.
+func NewClient(baseURL, saTokenPath string, httpClient *http.Client) *Client {
+	tokenPath := strings.TrimSpace(saTokenPath)
+	if tokenPath == "" {
+		tokenPath = defaultSATokenPath
+	}
+	client := httpClient
+	if client == nil {
+		client = &http.Client{
+			Transport: &http.Transport{},
+			Timeout:   15 * time.Second,
+		}
+	}
+	return &Client{
+		baseURL:     strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		saTokenPath: tokenPath,
+		httpClient:  client,
+	}
+}
+
+type scheduleSummary struct {
+	ID          string `json:"id"`
+	TitlePrefix string `json:"title_prefix"`
+}
+
+// ProvisionInboxHeartbeat idempotently creates or updates the "Inbox Heartbeat" schedule in Haro.
+func (c *Client) ProvisionInboxHeartbeat(ctx context.Context, opts GoogleHeartbeatOptions) error {
+	channelID := strings.TrimSpace(opts.ChannelID)
+	if channelID == "" {
+		return oops.In(errDomain).New("channel_id is required for inbox heartbeat")
+	}
+	if !opts.EnableGmail && !opts.EnableCalendar {
+		return oops.In(errDomain).New("at least one of enable_gmail or enable_calendar must be true")
+	}
+	prompt := BuildInboxCalendarHeartbeatPrompt(opts)
+	return c.upsertHeartbeat(ctx, inboxHeartbeatTitlePrefix, inboxHeartbeatCron, channelID, strings.TrimSpace(opts.Timezone), prompt)
+}
+
+// ProvisionClusterTelemetryHeartbeat idempotently creates or updates the
+// "Cluster & Telemetry Alert" schedule in Haro.
+func (c *Client) ProvisionClusterTelemetryHeartbeat(ctx context.Context, opts ClusterHeartbeatOptions) error {
+	channelID := strings.TrimSpace(opts.ChannelID)
+	if channelID == "" {
+		return oops.In(errDomain).New("channel_id is required for cluster telemetry heartbeat")
+	}
+	prompt := BuildClusterTelemetryHeartbeatPrompt()
+	return c.upsertHeartbeat(ctx, clusterHeartbeatTitlePrefix, clusterHeartbeatCron, channelID, strings.TrimSpace(opts.Timezone), prompt)
+}
+
+func (c *Client) upsertHeartbeat(ctx context.Context, titlePrefix, cronExpr, channelID, timezone, prompt string) error {
+	schedules, err := c.listSchedules(ctx)
+	if err != nil {
+		return err
+	}
+	for _, s := range schedules {
+		if strings.TrimSpace(s.TitlePrefix) == titlePrefix && strings.TrimSpace(s.ID) != "" {
+			args := map[string]any{
+				"id":              s.ID,
+				argChannelID:      channelID,
+				"cron_expression": cronExpr,
+				argEffort:         effortLow,
+				"title_prefix":    titlePrefix,
+				argPrompt:         prompt,
+			}
+			if timezone != "" {
+				args["timezone"] = timezone
+			}
+			_, callErr := c.callMCPTool(ctx, "update_heartbeat", args)
+			return callErr
+		}
+	}
+
+	args := map[string]any{
+		argChannelID:      channelID,
+		"cron_expression": cronExpr,
+		argEffort:         effortLow,
+		"title_prefix":    titlePrefix,
+		argPrompt:         prompt,
+	}
+	if timezone != "" {
+		args["timezone"] = timezone
+	}
+	_, err = c.callMCPTool(ctx, "schedule_heartbeat", args)
+	return err
+}
+
+// ProvisionSocialEventWatches idempotently registers persistent social event watches
+// for reply, quote, mention, and DM events on a single account.
+func (c *Client) ProvisionSocialEventWatches(ctx context.Context, opts SocialWatchOptions) error {
+	channelID := strings.TrimSpace(opts.ChannelID)
+	if channelID == "" {
+		return oops.In(errDomain).New("channel_id is required for social event watches")
+	}
+	source := strings.ToLower(strings.TrimSpace(opts.Source))
+	if source != "bsky" && source != "x" {
+		return oops.In(errDomain).With("source", opts.Source).Errorf("unsupported social watch source %q", opts.Source)
+	}
+	alias := strings.TrimSpace(opts.Alias)
+	if alias == "" {
+		return oops.In(errDomain).New("alias is required for social event watches")
+	}
+
+	existingText, err := c.callMCPTool(ctx, "list_event_watches", map[string]any{
+		argChannelID: channelID,
+	})
+	if err != nil {
+		return err
+	}
+
+	prompts := BuildSocialWatchPrompts(source, alias, opts.Handle)
+	for _, eventType := range socialEventTypes {
+		if watchAlreadyExists(existingText, source, alias, eventType) {
+			continue
+		}
+		_, err := c.callMCPTool(ctx, "watch_event", map[string]any{
+			argChannelID: channelID,
+			"source":     source,
+			"target":     alias,
+			"event_type": eventType,
+			"persistent": true,
+			argEffort:    effortLow,
+			argPrompt:    prompts[eventType],
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type eventWatchEntry struct {
+	Source    string `json:"source"`
+	Target    string `json:"target"`
+	EventType string `json:"event_type"`
+}
+
+func watchAlreadyExists(rawText, source, target, eventType string) bool {
+	trimmed := strings.TrimSpace(rawText)
+	if trimmed == "" {
+		return false
+	}
+	var env struct {
+		EventWatches []eventWatchEntry `json:"event_watches"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &env); err == nil {
+		return slices.ContainsFunc(env.EventWatches, func(e eventWatchEntry) bool {
+			return strings.EqualFold(e.Source, source) && e.Target == target && e.EventType == eventType
+		})
+	}
+	return false
+}
+
+func (c *Client) listSchedules(ctx context.Context) ([]scheduleSummary, error) {
+	req, err := c.newRequest(ctx, http.MethodGet, "/schedules", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "list haro schedules")
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "read haro schedules response")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("list haro schedules failed with status %d", resp.StatusCode)
+	}
+
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return nil, nil
+	}
+	var env struct {
+		Heartbeats []scheduleSummary `json:"heartbeats"`
+	}
+	if err := json.Unmarshal(trimmed, &env); err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "decode haro schedules response")
+	}
+	return env.Heartbeats, nil
+}
+
+func (c *Client) callMCPTool(ctx context.Context, toolName string, arguments map[string]any) (string, error) {
+	payload, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name":      toolName,
+			"arguments": arguments,
+		},
+	})
+	if err != nil {
+		return "", oops.In(errDomain).With("tool", toolName).Wrapf(err, "marshal haro mcp request")
+	}
+
+	req, err := c.newRequest(ctx, http.MethodPost, "/mcp", payload)
+	if err != nil {
+		return "", err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", oops.In(errDomain).With("tool", toolName).Wrapf(err, "call haro mcp tool %s", toolName)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return "", oops.In(errDomain).With("tool", toolName).Wrapf(err, "read haro mcp response")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", oops.In(errDomain).With("tool", toolName).With("status_code", resp.StatusCode).Errorf("haro mcp tool %s failed with status %d", toolName, resp.StatusCode)
+	}
+
+	var rpcResp struct {
+		Error *struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(body, &rpcResp); err != nil {
+		return "", oops.In(errDomain).With("tool", toolName).Wrapf(err, "decode haro mcp response")
+	}
+	if rpcResp.Error != nil {
+		return "", oops.In(errDomain).With("tool", toolName).Errorf("haro mcp rpc error: %s", rpcResp.Error.Message)
+	}
+	var texts []string
+	for _, item := range rpcResp.Result.Content {
+		if item.Text != "" {
+			texts = append(texts, item.Text)
+		}
+	}
+	joined := strings.Join(texts, "\n")
+	if rpcResp.Result.IsError {
+		return "", oops.In(errDomain).With("tool", toolName).Errorf("haro mcp tool %s returned error: %s", toolName, joined)
+	}
+	return joined, nil
+}
+
+func (c *Client) newRequest(ctx context.Context, method, path string, body []byte) (*http.Request, error) {
+	var bodyReader io.Reader
+	if body != nil {
+		bodyReader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bodyReader)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "build haro request")
+	}
+	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if tokenBytes, err := os.ReadFile(c.saTokenPath); err == nil {
+		if tok := strings.TrimSpace(string(tokenBytes)); tok != "" {
+			sanitizer.RegisterSensitiveTokens(tok)
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+	}
+	return req, nil
+}

@@ -45,11 +45,13 @@ const (
 	EffortHigh   = eriwire.EffortHigh
 )
 
-// Event-watch sources emitted by vanadis and prospera.
+// Event-watch sources emitted by vanadis, prospera, and social sidecars.
 const (
 	SourceVanadisBuild = "vanadis_build"
 	SourceVanadisChunk = "vanadis_chunk"
 	SourceSMS          = "sms"
+	SourceBsky         = "bsky"
+	SourceX            = "x"
 )
 
 // Shared field keys for tool responses and HTTP error bodies.
@@ -371,6 +373,10 @@ func ValidateEventWatchSpec(source, target, eventType string, extraSources ...st
 		normTarget, err = validateGithub(normTarget, eventType, normEventType)
 	case SourceSMS:
 		normTarget, err = validateSMS(normTarget, eventType, normEventType)
+	case SourceBsky, SourceX:
+		if normEventType == "" {
+			return "", "", "", oops.In(errDomain).Errorf("event_type cannot be empty for source %q", normSource)
+		}
 	default:
 		allowedExtra := false
 		for _, extra := range extraSources {
@@ -380,7 +386,7 @@ func ValidateEventWatchSpec(source, target, eventType string, extraSources ...st
 			}
 		}
 		if !allowedExtra {
-			return "", "", "", oops.In(errDomain).Errorf("invalid source %q: expected 'vanadis_build', 'vanadis_chunk', 'flux', 'github', or 'sms'", source)
+			return "", "", "", oops.In(errDomain).Errorf("invalid source %q: expected 'vanadis_build', 'vanadis_chunk', 'flux', 'github', 'sms', 'bsky', or 'x'", source)
 		}
 		if normEventType == "" {
 			return "", "", "", oops.In(errDomain).Errorf("event_type cannot be empty for source %q", normSource)
