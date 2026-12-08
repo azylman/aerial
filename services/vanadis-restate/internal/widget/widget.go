@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/azylman/aerial/pkg/cardwire"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
@@ -95,6 +96,7 @@ func BuildUpsertCardRequest(owner string, build model.VanadisBuild, chunks []mod
 			CompletedAt: completedAt,
 		})
 	}
+	buildCancelled := widgetReq.Status == statusCancelled
 	for _, c := range widgetReq.Chunks {
 		step := buildWidgetChunkStep(owner, c)
 		var startedAt, completedAt *time.Time
@@ -110,12 +112,22 @@ func BuildUpsertCardRequest(owner string, build model.VanadisBuild, chunks []mod
 		if len(step.SubLines) > 0 {
 			proseLine = step.SubLines[0]
 		}
+		stage := cardStepStage(c.Status)
+		badge := step.Badge
 		clearLines := proseLine == "" && (c.Status == statusOpen || c.Status == statusPROpened || c.Status == statusPending)
+		if buildCancelled && !isChunkTerminal(c.Status) {
+			stage = cardwire.CardStagePending
+			badge = progresscard.BadgeCancelled
+			proseLine = ""
+			clearLines = true
+			startedAt = nil
+			completedAt = nil
+		}
 		steps = append(steps, cardwire.UpsertCardStep{
 			StepKey:     "chunk:" + strings.TrimSpace(c.ID),
 			Position:    1000 + c.Index,
-			Stage:       cardStepStage(c.Status),
-			Badge:       step.Badge,
+			Stage:       stage,
+			Badge:       badge,
 			Tag:         step.Tag,
 			Label:       step.Label,
 			ProseLine:   proseLine,
