@@ -1,0 +1,23 @@
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "discordbot",
+    srcs = ["discordbot.go"],
+    importpath = "github.com/azylman/aerial/services/setup-wizard/internal/discordbot",
+    visibility = ["//services/setup-wizard:__subpackages__"],
+    deps = [
+        "//pkg/sanitizer",
+        "@com_github_samber_oops//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "discordbot_test",
+    srcs = ["discordbot_test.go"],
+    embed = [":discordbot"],
+    deps = [
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

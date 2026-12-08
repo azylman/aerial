@@ -1,0 +1,36 @@
+load("@rules_go//go:def.bzl", "go_binary")
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "setup-wizard_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/services/setup-wizard/cmd/setup-wizard",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//services/setup-wizard/internal/discordbot",
+        "//services/setup-wizard/internal/guard",
+        "//services/setup-wizard/internal/haroclient",
+        "//services/setup-wizard/internal/infisical",
+        "//services/setup-wizard/internal/k8sboot",
+        "//services/setup-wizard/internal/server",
+        "@com_github_samber_oops//:go_default_library",
+    ],
+)
+
+go_binary(
+    name = "setup-wizard",
+    embed = [":setup-wizard_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "setup-wizard_test",
+    srcs = ["main_test.go"],
+    embed = [":setup-wizard_lib"],
+    deps = [
+        "//services/setup-wizard/internal/server",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

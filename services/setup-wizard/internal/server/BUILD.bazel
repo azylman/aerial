@@ -1,0 +1,34 @@
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "server",
+    srcs = ["server.go"],
+    importpath = "github.com/azylman/aerial/services/setup-wizard/internal/server",
+    visibility = ["//services/setup-wizard:__subpackages__"],
+    deps = [
+        "//services/setup-wizard/internal/addons",
+        "//services/setup-wizard/internal/discordbot",
+        "//services/setup-wizard/internal/githubapp",
+        "//services/setup-wizard/internal/guard",
+        "//services/setup-wizard/internal/harness",
+        "//services/setup-wizard/internal/haroclient",
+        "//services/setup-wizard/internal/k8sboot",
+        "@com_github_samber_oops//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "server_test",
+    srcs = ["server_test.go"],
+    embed = [":server"],
+    deps = [
+        "//services/setup-wizard/internal/discordbot",
+        "//services/setup-wizard/internal/githubapp",
+        "//services/setup-wizard/internal/guard",
+        "//services/setup-wizard/internal/haroclient",
+        "//services/setup-wizard/internal/k8sboot",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)
