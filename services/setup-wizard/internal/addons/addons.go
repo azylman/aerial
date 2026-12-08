@@ -4,6 +4,7 @@
 package addons
 
 import (
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -142,8 +143,8 @@ func RenderXAddon(cfg XAddonConfig) (RenderedAddon, error) {
 	}
 	baseURL := strings.TrimRight(strings.TrimSpace(cfg.CallbackBaseURL), "/")
 	u, err := url.Parse(baseURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return RenderedAddon{}, oops.In(errDomain).With("callback_base_url", cfg.CallbackBaseURL).New("callback_base_url must be a valid http or https URL")
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return RenderedAddon{}, oops.In(errDomain).With("callback_base_url", cfg.CallbackBaseURL).New("callback_base_url must be a valid https URL")
 	}
 	if len(cfg.Accounts) == 0 {
 		return RenderedAddon{}, oops.In(errDomain).New("at least one x account is required")
@@ -261,6 +262,47 @@ func RenderCloudflareAddon() RenderedAddon {
 			"cloudflare": "http://egress-proxy.aerial:4029/internal/oauth-mcp/cloudflare/mcp",
 		},
 	}
+}
+
+// MergeOAuthYAML merges one or more rendered oauth.yaml fragments into an
+// existing services/egress-proxy/oauth.yaml document, preserving existing
+// top-level fields (callback_base_url, alert_url, system_channel) and any
+// previously configured providers.
+func MergeOAuthYAML(existingYAML string, fragments ...string) (string, error) {
+	merged := map[string]any{}
+	if strings.TrimSpace(existingYAML) != "" {
+		if err := yaml.Unmarshal([]byte(existingYAML), &merged); err != nil {
+			return "", oops.In(errDomain).Wrapf(err, "unmarshal existing oauth.yaml")
+		}
+	}
+
+	providers, ok := merged["providers"].(map[string]any)
+	if !ok || providers == nil {
+		providers = map[string]any{}
+	}
+
+	for _, frag := range fragments {
+		if strings.TrimSpace(frag) == "" {
+			continue
+		}
+		var doc map[string]any
+		if err := yaml.Unmarshal([]byte(frag), &doc); err != nil {
+			return "", oops.In(errDomain).Wrapf(err, "unmarshal oauth.yaml fragment")
+		}
+		if cb, ok := doc["callback_base_url"].(string); ok && strings.TrimSpace(cb) != "" {
+			merged["callback_base_url"] = cb
+		}
+		if fragProviders, ok := doc["providers"].(map[string]any); ok {
+			maps.Copy(providers, fragProviders)
+		}
+	}
+
+	merged["providers"] = providers
+	raw, err := yaml.Marshal(merged)
+	if err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "marshal merged oauth.yaml")
+	}
+	return string(raw), nil
 }
 
 func renderFluxKustomization(name, path string) string {

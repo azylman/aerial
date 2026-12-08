@@ -132,8 +132,12 @@ func TestRenderXAddon_ValidationErrors(t *testing.T) {
 			cfg:  addons.XAddonConfig{CallbackBaseURL: "https://oauth.example.com", Accounts: []addons.XAccount{{Alias: "main"}}},
 		},
 		{
-			name: "invalid callback url",
+			name: "invalid callback url scheme ftp",
 			cfg:  addons.XAddonConfig{ClientID: "cid", CallbackBaseURL: "ftp://bad", Accounts: []addons.XAccount{{Alias: "main"}}},
+		},
+		{
+			name: "http callback url rejected",
+			cfg:  addons.XAddonConfig{ClientID: "cid", CallbackBaseURL: "http://aerial.lan", Accounts: []addons.XAccount{{Alias: "main"}}},
 		},
 		{
 			name: "empty accounts",
@@ -178,4 +182,43 @@ func TestRenderCloudflareAddon(t *testing.T) {
 	assert.Contains(t, got.Files["services/egress-proxy/oauth.yaml"], "static_token_env: CLOUDFLARE_MCP_TOKEN")
 	assert.Equal(t, []string{"CLOUDFLARE_MCP_TOKEN"}, got.SecretKeys)
 	assert.Equal(t, map[string]string{"cloudflare": "http://egress-proxy.aerial:4029/internal/oauth-mcp/cloudflare/mcp"}, got.MCPServers)
+}
+
+func TestMergeOAuthYAML_PreservesExistingAndMergesXAndCloudflare(t *testing.T) {
+	t.Parallel()
+
+	existing := "alert_url: http://eri.aerial:8080/discord/message\nsystem_channel: '#ops'\nproviders:\n  custom:\n    upstream_url: https://custom.example.com/mcp\n    auth_type: static\n    static_token_env: CUSTOM_TOKEN\n"
+	xRendered, err := addons.RenderXAddon(addons.XAddonConfig{
+		ClientID:        "x-cid",
+		CallbackBaseURL: "https://oauth.example.com",
+		Accounts:        []addons.XAccount{{Alias: "primary"}},
+	})
+	require.NoError(t, err)
+	cfRendered := addons.RenderCloudflareAddon()
+
+	merged, err := addons.MergeOAuthYAML(
+		existing,
+		xRendered.Files["services/egress-proxy/oauth.yaml"],
+		cfRendered.Files["services/egress-proxy/oauth.yaml"],
+	)
+	require.NoError(t, err)
+
+	var parsed struct {
+		CallbackBaseURL string         `yaml:"callback_base_url"`
+		AlertURL        string         `yaml:"alert_url"`
+		SystemChannel   string         `yaml:"system_channel"`
+		Providers       map[string]any `yaml:"providers"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(merged), &parsed))
+	assert.Equal(t, "https://oauth.example.com", parsed.CallbackBaseURL)
+	assert.Equal(t, "http://eri.aerial:8080/discord/message", parsed.AlertURL)
+	assert.Equal(t, "#ops", parsed.SystemChannel)
+	assert.Contains(t, parsed.Providers, "custom")
+	assert.Contains(t, parsed.Providers, "x")
+	assert.Contains(t, parsed.Providers, "cloudflare")
+
+	_, err = addons.MergeOAuthYAML(":::bad yaml")
+	assert.Error(t, err)
+	_, err = addons.MergeOAuthYAML("", ":::bad fragment")
+	assert.Error(t, err)
 }

@@ -119,13 +119,11 @@ func TestExchangeManifestCode_Success(t *testing.T) {
 func TestExchangeManifestCode_Errors(t *testing.T) {
 	t.Parallel()
 
-	_, err := githubapp.ExchangeManifestCode(t.Context(), nil, "", "")
-	assert.Error(t, err)
-
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/app-manifests/bad-status/conversions":
 			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"id":42,"pem":"pem-fixture-body"}`))
 		case "/app-manifests/bad-json/conversions":
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte("{invalid"))
@@ -136,17 +134,20 @@ func TestExchangeManifestCode_Errors(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
+	_, err := githubapp.ExchangeManifestCode(t.Context(), srv.Client(), srv.URL, "")
+	assert.ErrorContains(t, err, "manifest code is required")
+
 	_, err = githubapp.ExchangeManifestCode(t.Context(), srv.Client(), srv.URL, "bad-status")
-	assert.Error(t, err)
+	assert.ErrorContains(t, err, "status 404")
 	_, err = githubapp.ExchangeManifestCode(t.Context(), srv.Client(), srv.URL, "bad-json")
-	assert.Error(t, err)
+	assert.ErrorContains(t, err, "decode manifest conversion response")
 	_, err = githubapp.ExchangeManifestCode(t.Context(), srv.Client(), srv.URL, "missing-fields")
-	assert.Error(t, err)
+	assert.ErrorContains(t, err, "missing app id or private key")
 
 	closedSrv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	closedSrv.Close()
 	_, err = githubapp.ExchangeManifestCode(t.Context(), closedSrv.Client(), closedSrv.URL, "unreachable")
-	assert.Error(t, err)
+	assert.ErrorContains(t, err, "exchange manifest code")
 }
 
 func TestCreateConfigPR_NewBranchAndNewPR(t *testing.T) {
@@ -267,23 +268,54 @@ func TestCreateConfigPR_ExistingBranchFileAndPR(t *testing.T) {
 func TestCreateConfigPR_ValidationErrors(t *testing.T) {
 	t.Parallel()
 
+	pemKey := generateTestPEM(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+
 	tests := []struct {
-		name string
-		opts githubapp.ConfigPROptions
+		name    string
+		opts    githubapp.ConfigPROptions
+		wantErr string
 	}{
-		{name: "missing owner", opts: githubapp.ConfigPROptions{Repo: "r", Branch: "b", Title: "t", Files: map[string]string{"a": "b"}}},
-		{name: "missing repo", opts: githubapp.ConfigPROptions{Owner: "o", Branch: "b", Title: "t", Files: map[string]string{"a": "b"}}},
-		{name: "missing branch", opts: githubapp.ConfigPROptions{Owner: "o", Repo: "r", Title: "t", Files: map[string]string{"a": "b"}}},
-		{name: "missing title", opts: githubapp.ConfigPROptions{Owner: "o", Repo: "r", Branch: "b", Files: map[string]string{"a": "b"}}},
-		{name: "missing files", opts: githubapp.ConfigPROptions{Owner: "o", Repo: "r", Branch: "b", Title: "t"}},
-		{name: "invalid app config", opts: githubapp.ConfigPROptions{Owner: "o", Repo: "r", Branch: "b", Title: "t", Files: map[string]string{"a": "b"}}},
+		{
+			name:    "missing owner",
+			opts:    githubapp.ConfigPROptions{AppID: 12, InstallationID: 99, PrivateKeyPEM: pemKey, APIBaseURL: srv.URL, HTTPClient: srv.Client(), Repo: "r", Branch: "b", Title: "t", Files: map[string]string{"a": "b"}},
+			wantErr: "owner is required",
+		},
+		{
+			name:    "missing repo",
+			opts:    githubapp.ConfigPROptions{AppID: 12, InstallationID: 99, PrivateKeyPEM: pemKey, APIBaseURL: srv.URL, HTTPClient: srv.Client(), Owner: "o", Branch: "b", Title: "t", Files: map[string]string{"a": "b"}},
+			wantErr: "repo is required",
+		},
+		{
+			name:    "missing branch",
+			opts:    githubapp.ConfigPROptions{AppID: 12, InstallationID: 99, PrivateKeyPEM: pemKey, APIBaseURL: srv.URL, HTTPClient: srv.Client(), Owner: "o", Repo: "r", Title: "t", Files: map[string]string{"a": "b"}},
+			wantErr: "branch is required",
+		},
+		{
+			name:    "missing title",
+			opts:    githubapp.ConfigPROptions{AppID: 12, InstallationID: 99, PrivateKeyPEM: pemKey, APIBaseURL: srv.URL, HTTPClient: srv.Client(), Owner: "o", Repo: "r", Branch: "b", Files: map[string]string{"a": "b"}},
+			wantErr: "title is required",
+		},
+		{
+			name:    "missing files",
+			opts:    githubapp.ConfigPROptions{AppID: 12, InstallationID: 99, PrivateKeyPEM: pemKey, APIBaseURL: srv.URL, HTTPClient: srv.Client(), Owner: "o", Repo: "r", Branch: "b", Title: "t"},
+			wantErr: "at least one file is required",
+		},
+		{
+			name:    "invalid app config",
+			opts:    githubapp.ConfigPROptions{Owner: "o", Repo: "r", Branch: "b", Title: "t", Files: map[string]string{"a": "b"}},
+			wantErr: "init github app token source",
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, err := githubapp.CreateConfigPR(t.Context(), tc.opts)
-			assert.Error(t, err)
+			assert.ErrorContains(t, err, tc.wantErr)
 		})
 	}
 }
@@ -409,8 +441,11 @@ func handleCreatePRFailure(w http.ResponseWriter, failStep string) {
 	case "create_pr_json":
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(`{}`))
-	default:
+	case "list_pr_eof", "list_pr", "list_pr_empty":
 		w.WriteHeader(http.StatusUnprocessableEntity)
+	default:
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"number":7,"html_url":"https://github.com/acme/aerial-config/pull/7"}`))
 	}
 }
 
@@ -422,25 +457,26 @@ func TestCreateConfigPR_APIFailures(t *testing.T) {
 	tests := []struct {
 		name     string
 		failStep string
+		wantErr  string
 	}{
-		{name: "mint token fails", failStep: "mint"},
-		{name: "get base ref transport error", failStep: "base_ref_eof"},
-		{name: "get base ref fails", failStep: "base_ref"},
-		{name: "get base ref bad json", failStep: "base_ref_json"},
-		{name: "create branch transport error", failStep: "create_branch_eof"},
-		{name: "create branch fails", failStep: "create_branch"},
-		{name: "update branch fails", failStep: "update_branch"},
-		{name: "get file transport error", failStep: "get_file_eof"},
-		{name: "get file fails", failStep: "get_file"},
-		{name: "get file bad json", failStep: "get_file_json"},
-		{name: "put file transport error", failStep: "put_file_eof"},
-		{name: "put file fails", failStep: "put_file"},
-		{name: "create pr transport error", failStep: "create_pr_eof"},
-		{name: "create pr fails", failStep: "create_pr"},
-		{name: "create pr bad json", failStep: "create_pr_json"},
-		{name: "list pr transport error", failStep: "list_pr_eof"},
-		{name: "list pr fails", failStep: "list_pr"},
-		{name: "list pr empty", failStep: "list_pr_empty"},
+		{name: "mint token fails", failStep: "mint", wantErr: "mint installation token"},
+		{name: "get base ref transport error", failStep: "base_ref_eof", wantErr: "git/ref/heads/main"},
+		{name: "get base ref fails", failStep: "base_ref", wantErr: "get base branch ref failed with status 500"},
+		{name: "get base ref bad json", failStep: "base_ref_json", wantErr: "invalid git ref response"},
+		{name: "create branch transport error", failStep: "create_branch_eof", wantErr: "git/refs"},
+		{name: "create branch fails", failStep: "create_branch", wantErr: "create branch failed with status 500"},
+		{name: "update branch fails", failStep: "update_branch", wantErr: "update branch failed with status 500"},
+		{name: "get file transport error", failStep: "get_file_eof", wantErr: "contents/a.yaml"},
+		{name: "get file fails", failStep: "get_file", wantErr: "get file metadata failed with status 500"},
+		{name: "get file bad json", failStep: "get_file_json", wantErr: "decode existing file metadata"},
+		{name: "put file transport error", failStep: "put_file_eof", wantErr: "contents/a.yaml"},
+		{name: "put file fails", failStep: "put_file", wantErr: "put file failed with status 500"},
+		{name: "create pr transport error", failStep: "create_pr_eof", wantErr: "pulls"},
+		{name: "create pr fails", failStep: "create_pr", wantErr: "create pull request failed with status 500"},
+		{name: "create pr bad json", failStep: "create_pr_json", wantErr: "invalid pull request response"},
+		{name: "list pr transport error", failStep: "list_pr_eof", wantErr: "pulls"},
+		{name: "list pr fails", failStep: "list_pr", wantErr: "list pull requests failed with status 500"},
+		{name: "list pr empty", failStep: "list_pr_empty", wantErr: "could not be located"},
 	}
 
 	for _, tc := range tests {
@@ -459,7 +495,7 @@ func TestCreateConfigPR_APIFailures(t *testing.T) {
 				APIBaseURL:     srv.URL,
 				HTTPClient:     srv.Client(),
 			})
-			assert.Error(t, err)
+			assert.ErrorContains(t, err, tc.wantErr)
 		})
 	}
 }
