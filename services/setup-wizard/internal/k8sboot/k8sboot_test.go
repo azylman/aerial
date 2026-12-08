@@ -96,16 +96,28 @@ func TestNewInClusterClientFromDir(t *testing.T) {
 		require.ErrorContains(t, err, "read serviceaccount ca.crt")
 	})
 
-	t.Run("default in-cluster path", func(t *testing.T) {
+	t.Run("invalid ca pem", func(t *testing.T) {
 		t.Parallel()
-		c, err := NewInClusterClient()
-		if _, statErr := os.Stat(filepath.Join(defaultServiceAccDir, "token")); statErr == nil {
-			require.NoError(t, err)
-			assert.NotNil(t, c)
-		} else {
-			require.Error(t, err)
-		}
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "token"), []byte("tok"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "ca.crt"), []byte("not-a-cert"), 0o600))
+		_, err := NewInClusterClientFromDir("https://kubernetes.default.svc", dir)
+		require.ErrorContains(t, err, "no valid certificates")
 	})
+}
+
+func TestNewInClusterClient_Hermetic(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "token"), []byte("in-cluster-hermetic-tok\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ca.crt"), generateTestCAPEM(t), 0o600))
+
+	origDir := defaultServiceAccDir
+	defaultServiceAccDir = dir
+	t.Cleanup(func() { defaultServiceAccDir = origDir })
+
+	c, err := NewInClusterClient()
+	require.NoError(t, err)
+	assert.Equal(t, defaultInClusterURL, c.baseURL)
 }
 
 func TestDetectMode_Day2WithDynamicSlug(t *testing.T) {
@@ -137,6 +149,32 @@ func TestDetectMode_Day2WithDynamicSlug(t *testing.T) {
 	assert.True(t, info.HasSecretStore)
 	assert.True(t, info.HasGitRepository)
 	assert.Equal(t, "custom-homelab", info.InfisicalProjectSlug)
+}
+
+func TestDetectMode_Day2WithFluxSystemFallback(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/apis/external-secrets.io/v1/namespaces/default/secretstores/infisical":
+			_, _ = w.Write([]byte(`{"spec":{"provider":{"infisical":{"secretsScope":{"projectSlug":"aerial"}}}}}`))
+		case "/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/flux-system":
+			_, _ = w.Write([]byte(`{"metadata":{"name":"flux-system"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	c, err := NewClient(srv.URL, "k8s-tok-flux-fallback", srv.Client())
+	require.NoError(t, err)
+
+	info, err := c.DetectMode(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, ModeDay2, info.Mode)
+	assert.True(t, info.HasSecretStore)
+	assert.True(t, info.HasGitRepository)
+	assert.Equal(t, "aerial", info.InfisicalProjectSlug)
 }
 
 func TestDetectMode_FirstBoot(t *testing.T) {
@@ -264,8 +302,10 @@ func TestApplyBootstrapSecrets_CreateAndPatch(t *testing.T) {
 	assert.Equal(t, base64.StdEncoding.EncodeToString([]byte("discord-secret-9876")), calls[1].data["DISCORD_BOT_TOKEN"])
 
 	assert.Equal(t, http.MethodPost, calls[2].method)
-	assert.Equal(t, "/api/v1/namespaces/default/secrets", calls[2].path)
-	assert.Equal(t, base64.StdEncoding.EncodeToString([]byte("123456")), calls[2].data["GITHUB_APP_ID"])
+	assert.Equal(t, "/api/v1/namespaces/flux-system/secrets", calls[2].path)
+	assert.Equal(t, base64.StdEncoding.EncodeToString([]byte("123456")), calls[2].data["githubAppID"])
+	assert.Equal(t, base64.StdEncoding.EncodeToString([]byte("pem-key-material-xyz")), calls[2].data["githubAppPrivateKey"])
+	assert.Equal(t, base64.StdEncoding.EncodeToString([]byte("pem-key-material-xyz")), calls[1].data["GITHUB_APP_PRIVATE_KEY"])
 	assert.Equal(t, "[REDACTED]", sanitizer.SanitizeString("discord-secret-9876"))
 	assert.Equal(t, "[REDACTED]", sanitizer.SanitizeString("pem-key-material-xyz"))
 }
@@ -291,8 +331,14 @@ func TestApplyFluxGitRepository(t *testing.T) {
 	t.Parallel()
 
 	var paths []string
+	var gitRepoBody gitRepoManifest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.Method+" "+r.URL.Path)
+		if r.URL.Path == "/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories" {
+			body, err := io.ReadAll(r.Body)
+			assert.NoError(t, err)
+			assert.NoError(t, json.Unmarshal(body, &gitRepoBody))
+		}
 		w.WriteHeader(http.StatusCreated)
 	}))
 	t.Cleanup(srv.Close)
@@ -306,6 +352,9 @@ func TestApplyFluxGitRepository(t *testing.T) {
 		"POST /apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories",
 		"POST /apis/kustomize.toolkit.fluxcd.io/v1/namespaces/flux-system/kustomizations",
 	}, paths)
+	assert.Equal(t, "github", gitRepoBody.Spec.Provider)
+	require.NotNil(t, gitRepoBody.Spec.SecretRef)
+	assert.Equal(t, "github-app-auth", gitRepoBody.Spec.SecretRef.Name)
 }
 
 func TestApplyFluxGitRepository_Errors(t *testing.T) {
@@ -352,7 +401,13 @@ func TestClusterStatus(t *testing.T) {
 
 	t.Run("all ready", func(t *testing.T) {
 		t.Parallel()
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		var seenRestate bool
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/apis/restate.dev/v1beta1/namespaces/default/restatedeployments/eri-restate" {
+				seenRestate = true
+				_, _ = w.Write([]byte(`{"spec":{"replicas":1},"status":{"readyReplicas":1,"conditions":[{"type":"Ready","status":"True"}]}}`))
+				return
+			}
 			_, _ = w.Write([]byte(`{"spec":{"replicas":1},"status":{"readyReplicas":1}}`))
 		}))
 		t.Cleanup(srv.Close)
@@ -362,11 +417,14 @@ func TestClusterStatus(t *testing.T) {
 
 		summary, err := c.ClusterStatus(t.Context())
 		require.NoError(t, err)
+		assert.True(t, seenRestate)
 		assert.True(t, summary.AllReady)
 		require.Len(t, summary.Components, 5)
 		assert.Equal(t, "eri", summary.Components[0].Name)
 		assert.True(t, summary.Components[0].Present)
 		assert.True(t, summary.Components[0].Ready)
+		assert.Equal(t, "eri-restate", summary.Components[1].Name)
+		assert.True(t, summary.Components[1].Ready)
 	})
 
 	t.Run("missing and unready components", func(t *testing.T) {

@@ -21,13 +21,14 @@ import (
 )
 
 const (
-	errDomain            = "setup-wizard.k8sboot"
-	defaultInClusterURL  = "https://kubernetes.default.svc"
-	defaultServiceAccDir = "/var/run/secrets/kubernetes.io/serviceaccount"
-	nsDefault            = "default"
-	nsFluxSystem         = "flux-system"
-	fluxConfigName       = "aerial-config"
+	errDomain           = "setup-wizard.k8sboot"
+	defaultInClusterURL = "https://kubernetes.default.svc"
+	nsDefault           = "default"
+	nsFluxSystem        = "flux-system"
+	fluxConfigName      = "aerial-config"
 )
+
+var defaultServiceAccDir = "/var/run/secrets/kubernetes.io/serviceaccount"
 
 // Mode represents whether the cluster is in initial First-Boot setup or Day-2 steady state.
 type Mode string
@@ -178,12 +179,20 @@ func (c *Client) DetectMode(ctx context.Context) (ModeInfo, error) {
 		}
 	}
 
-	gitRepoPath := "/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/aerial-config"
-	_, hasGitRepo, err := c.getOptional(ctx, gitRepoPath)
-	if err != nil {
-		return ModeInfo{}, oops.In(errDomain).With("path", gitRepoPath).Wrapf(err, "inspect flux gitrepository")
+	gitRepoPaths := []string{
+		"/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/aerial-config",
+		"/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/flux-system",
 	}
-	info.HasGitRepository = hasGitRepo
+	for _, gitRepoPath := range gitRepoPaths {
+		_, hasGitRepo, err := c.getOptional(ctx, gitRepoPath)
+		if err != nil {
+			return ModeInfo{}, oops.In(errDomain).With("path", gitRepoPath).Wrapf(err, "inspect flux gitrepository")
+		}
+		if hasGitRepo {
+			info.HasGitRepository = true
+			break
+		}
+	}
 
 	if info.HasSecretStore && info.HasGitRepository {
 		info.Mode = ModeDay2
@@ -191,19 +200,23 @@ func (c *Client) DetectMode(ctx context.Context) (ModeInfo, error) {
 	return info, nil
 }
 
-// isGitHubAppKey reports whether a bootstrap key belongs in Secret/github-app-auth.
-func isGitHubAppKey(k string) bool {
+// fluxGitHubAppKey maps a bootstrap key to the key name expected by Flux source-controller
+// in Secret/github-app-auth, or returns "" if the key is not a GitHub App credential.
+func fluxGitHubAppKey(k string) string {
 	switch k {
-	case "GITHUB_APP_ID", "GITHUB_APP_INSTALLATION_ID", "GITHUB_APP_PRIVATE_KEY",
-		"githubAppID", "githubAppInstallationID", "githubAppPrivateKey":
-		return true
+	case "GITHUB_APP_ID", "githubAppID":
+		return "githubAppID"
+	case "GITHUB_APP_INSTALLATION_ID", "githubAppInstallationID":
+		return "githubAppInstallationID"
+	case "GITHUB_APP_PRIVATE_KEY", "githubAppPrivateKey":
+		return "githubAppPrivateKey"
 	default:
-		return false
+		return ""
 	}
 }
 
-// ApplyBootstrapSecrets creates or patches Secret/aerial-bootstrap-secrets and Secret/github-app-auth
-// in namespace default using explicit create-or-patch semantics matching split RBAC.
+// ApplyBootstrapSecrets creates or patches Secret/aerial-bootstrap-secrets in namespace default
+// and Secret/github-app-auth in namespace flux-system using explicit create-or-patch semantics.
 func (c *Client) ApplyBootstrapSecrets(ctx context.Context, data map[string][]byte) error {
 	if len(data) == 0 {
 		return oops.In(errDomain).New("bootstrap secret data is empty")
@@ -220,24 +233,21 @@ func (c *Client) ApplyBootstrapSecrets(ctx context.Context, data map[string][]by
 			sanitizer.RegisterSensitiveTokens(string(v))
 		}
 		encoded := base64.StdEncoding.EncodeToString(v)
-		if isGitHubAppKey(key) {
-			githubAppData[key] = encoded
-		} else {
-			bootstrapData[key] = encoded
+		bootstrapData[key] = encoded
+		if fluxKey := fluxGitHubAppKey(key); fluxKey != "" {
+			githubAppData[fluxKey] = encoded
 		}
 	}
 
-	if len(bootstrapData) == 0 && len(githubAppData) == 0 {
+	if len(bootstrapData) == 0 {
 		return oops.In(errDomain).New("bootstrap secret data has no valid keys")
 	}
 
-	if len(bootstrapData) > 0 {
-		if err := c.upsertSecret(ctx, nsDefault, "aerial-bootstrap-secrets", bootstrapData); err != nil {
-			return err
-		}
+	if err := c.upsertSecret(ctx, nsDefault, "aerial-bootstrap-secrets", bootstrapData); err != nil {
+		return err
 	}
 	if len(githubAppData) > 0 {
-		if err := c.upsertSecret(ctx, nsDefault, "github-app-auth", githubAppData); err != nil {
+		if err := c.upsertSecret(ctx, nsFluxSystem, "github-app-auth", githubAppData); err != nil {
 			return err
 		}
 	}
@@ -281,6 +291,7 @@ type gitRepoRef struct {
 type gitRepoSpec struct {
 	Interval  string     `json:"interval"`
 	URL       string     `json:"url"`
+	Provider  string     `json:"provider,omitempty"`
 	Ref       gitRepoRef `json:"ref"`
 	SecretRef *namedRef  `json:"secretRef,omitempty"`
 }
@@ -326,6 +337,9 @@ func (c *Client) ApplyFluxGitRepository(ctx context.Context, repoURL, secretRef 
 	}
 	if ref := strings.TrimSpace(secretRef); ref != "" {
 		gitSpec.SecretRef = &namedRef{Name: ref}
+		if ref == "github-app-auth" {
+			gitSpec.Provider = "github"
+		}
 	}
 	gitRepoObj := gitRepoManifest{
 		APIVersion: "source.toolkit.fluxcd.io/v1",
@@ -365,14 +379,20 @@ type deploymentTarget struct {
 	label      string
 	namespace  string
 	deployment string
+	isRestate  bool
 }
 
 var coreDeploymentTargets = []deploymentTarget{
 	{label: "eri", namespace: nsDefault, deployment: "eri"},
-	{label: "eri-restate", namespace: nsDefault, deployment: "eri-restate"},
+	{label: "eri-restate", namespace: nsDefault, deployment: "eri-restate", isRestate: true},
 	{label: "egress-proxy", namespace: nsDefault, deployment: "egress-proxy"},
 	{label: "infisical", namespace: nsDefault, deployment: "infisical"},
 	{label: "flux", namespace: nsFluxSystem, deployment: "kustomize-controller"},
+}
+
+type statusCondition struct {
+	Type   string `json:"type"`
+	Status string `json:"status"`
 }
 
 type deploymentResource struct {
@@ -380,8 +400,16 @@ type deploymentResource struct {
 		Replicas *int32 `json:"replicas"`
 	} `json:"spec"`
 	Status struct {
-		ReadyReplicas int32 `json:"readyReplicas"`
+		ReadyReplicas int32             `json:"readyReplicas"`
+		Conditions    []statusCondition `json:"conditions"`
 	} `json:"status"`
+}
+
+func (t deploymentTarget) resourcePath() string {
+	if t.isRestate {
+		return "/apis/restate.dev/v1beta1/namespaces/" + t.namespace + "/restatedeployments/" + t.deployment
+	}
+	return "/apis/apps/v1/namespaces/" + t.namespace + "/deployments/" + t.deployment
 }
 
 // ClusterStatus returns a non-secret readiness summary of core cluster deployments.
@@ -391,8 +419,7 @@ func (c *Client) ClusterStatus(ctx context.Context) (ClusterSummary, error) {
 		AllReady:   true,
 	}
 	for _, target := range coreDeploymentTargets {
-		path := "/apis/apps/v1/namespaces/" + target.namespace + "/deployments/" + target.deployment
-		body, found, err := c.getOptional(ctx, path)
+		body, found, err := c.getOptional(ctx, target.resourcePath())
 		if err != nil {
 			return ClusterSummary{}, oops.In(errDomain).With("component", target.label).Wrapf(err, "query deployment %s", target.label)
 		}
@@ -416,6 +443,15 @@ func (c *Client) ClusterStatus(ctx context.Context) (ClusterSummary, error) {
 			desired = *dep.Spec.Replicas
 		}
 		ready := desired > 0 && dep.Status.ReadyReplicas >= desired
+		if target.isRestate && len(dep.Status.Conditions) > 0 {
+			ready = false
+			for _, cond := range dep.Status.Conditions {
+				if cond.Type == "Ready" && cond.Status == "True" {
+					ready = true
+					break
+				}
+			}
+		}
 		summary.Components = append(summary.Components, ComponentStatus{
 			Name:            target.label,
 			Namespace:       target.namespace,

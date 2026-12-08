@@ -363,10 +363,20 @@ func TestSecretExists_Validation(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestClient_InvalidRequest(t *testing.T) {
+func TestClient_TruncatedResponseBody(t *testing.T) {
 	t.Parallel()
-	c, err := NewClient("http://infisical.local:8080", "tok-invalid-req", nil)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	c, err := NewClient(srv.URL, "tok-trunc-1", srv.Client())
 	require.NoError(t, err)
-	_, err = c.doStatus(t.Context(), "BAD\nMETHOD", "/", nil)
-	require.ErrorContains(t, err, "build request")
+
+	_, err = c.ResolveProjectID(t.Context(), "aerial")
+	require.ErrorContains(t, err, "read projects response")
+
+	_, err = c.SecretExists(t.Context(), "proj-1", "default", "KEY")
+	require.ErrorContains(t, err, "check secret")
 }
