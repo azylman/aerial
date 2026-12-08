@@ -46,6 +46,13 @@ const (
 	volumeRRSIBin            = "rrsi-bin"
 	rrsiBinMountDir          = "/opt/rrsi"
 	rrsiTrialBinPath         = rrsiBinMountDir + "/rrsi-trial"
+	volumeRustToolchain      = "toolchain-rust"
+	rustToolchainMountDir    = "/opt/rust"
+	rustDomainPrefix         = "writing-rust/"
+	rustupHomeValue          = "/opt/rust/rustup"
+	cargoHomeValue           = "/tmp/cargo"
+	rustCargoBinDir          = "/opt/rust/cargo/bin"
+	defaultTrialPath         = rustCargoBinDir + ":/opt/harness/bin:/opt/npm-global/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 	postgresDBName           = "pulse"
 	restateDataDir           = "/restate-data"
 
@@ -100,6 +107,7 @@ type JobTemplateConfig struct {
 	RunnerImages        map[string]string
 	AllowedRunnerImages []string
 	HarnessImagePrefix  string
+	RustToolchainImage  string
 	DomainImagePrefix   string
 	DomainImageTag      string
 	AllowedDomainImages []string
@@ -254,6 +262,14 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 		runnerMounts = append(runnerMounts, corev1.VolumeMount{Name: "harness", MountPath: "/opt/harness", ReadOnly: true})
 		volumes = append(volumes, imageVolume("harness", cfg.HarnessImagePrefix+req.Engine+":latest"))
 	}
+	if wantsRustToolchain(cfg, req) {
+		runnerMounts = append(runnerMounts, corev1.VolumeMount{
+			Name:      volumeRustToolchain,
+			MountPath: rustToolchainMountDir,
+			ReadOnly:  true,
+		})
+		volumes = append(volumes, imageVolume(volumeRustToolchain, cfg.RustToolchainImage))
+	}
 	if req.Engine == engineCodex {
 		runnerMounts = append(runnerMounts, corev1.VolumeMount{
 			Name:      "codex-auth",
@@ -399,7 +415,18 @@ func buildRunnerEnv(cfg JobTemplateConfig, req model.RunRequest) []corev1.EnvVar
 	if secretKey, ok := engineSecretKey[req.Engine]; ok {
 		env = append(env, secretEnvVar(secretKey, cfg.AuthSecretName, secretKey))
 	}
+	if wantsRustToolchain(cfg, req) {
+		env = append(env,
+			corev1.EnvVar{Name: "RUSTUP_HOME", Value: rustupHomeValue},
+			corev1.EnvVar{Name: "CARGO_HOME", Value: cargoHomeValue},
+			corev1.EnvVar{Name: "PATH", Value: defaultTrialPath},
+		)
+	}
 	return env
+}
+
+func wantsRustToolchain(cfg JobTemplateConfig, req model.RunRequest) bool {
+	return cfg.RustToolchainImage != "" && strings.HasPrefix(req.Domain, rustDomainPrefix)
 }
 
 func secretEnvVar(envName, secretName, key string) corev1.EnvVar {

@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"k8s.io/client-go/kubernetes/fake"
@@ -35,8 +38,13 @@ func TestRun_HealthzAndGracefulShutdown(t *testing.T) {
 	}()
 
 	addr := <-addrCh
-	resp, err := http.Get("http://" + addr + "/healthz")
-	require.NoError(t, err, "GET /healthz")
+	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", addr)
+	require.NoError(t, err, "dial /healthz")
+	defer func() { _ = conn.Close() }()
+	_, err = fmt.Fprintf(conn, "GET /healthz HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", addr)
+	require.NoError(t, err, "write /healthz request")
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	require.NoError(t, err, "read /healthz response")
 	_ = resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode, "GET /healthz status")
 
@@ -105,4 +113,39 @@ func TestRun_ErrorPaths(t *testing.T) {
 	require.NoError(t, err)
 	_ = ln.Close()
 	require.Error(t, serveHTTP(context.Background(), ln, http.NewServeMux(), logger, "aerial"))
+}
+
+func TestParseFlags_RustToolchainImage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		args      []string
+		wantImage string
+	}{
+		{
+			name:      "default",
+			args:      nil,
+			wantImage: "ghcr.io/azylman/aerial-toolchain-rust:latest",
+		},
+		{
+			name:      "override",
+			args:      []string{"--rust-toolchain-image=ghcr.io/example/rust:v2"},
+			wantImage: "ghcr.io/example/rust:v2",
+		},
+		{
+			name:      "disabled",
+			args:      []string{"--rust-toolchain-image="},
+			wantImage: "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, cfg, err := parseFlags(tc.args)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantImage, cfg.RustToolchainImage)
+		})
+	}
 }
