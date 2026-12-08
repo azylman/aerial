@@ -1,0 +1,421 @@
+package k8sboot
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"io"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/azylman/aerial/pkg/sanitizer"
+)
+
+func generateTestCAPEM(t *testing.T) []byte {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "test-ca"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	require.NoError(t, err)
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+func TestNewClient_Validation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		baseURL string
+		token   string
+		wantErr string
+	}{
+		{name: "empty baseURL", baseURL: "", token: "sa-token-123456", wantErr: "baseURL is required"},
+		{name: "invalid baseURL", baseURL: "://bad", token: "sa-token-123456", wantErr: "invalid baseURL"},
+		{name: "empty token", baseURL: "https://kubernetes.default.svc", token: " ", wantErr: "token is required"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c, err := NewClient(tc.baseURL, tc.token, nil)
+			assert.Nil(t, c)
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
+func TestNewInClusterClientFromDir(t *testing.T) {
+	t.Parallel()
+
+	t.Run("valid token and ca", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "token"), []byte("k8s-sa-token-xyz\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "ca.crt"), generateTestCAPEM(t), 0o600))
+
+		c, err := NewInClusterClientFromDir("https://kubernetes.default.svc", dir)
+		require.NoError(t, err)
+		assert.Equal(t, "https://kubernetes.default.svc", c.baseURL)
+		assert.Equal(t, "[REDACTED]", sanitizer.SanitizeString("k8s-sa-token-xyz"))
+	})
+
+	t.Run("missing token", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		_, err := NewInClusterClientFromDir("https://kubernetes.default.svc", dir)
+		require.ErrorContains(t, err, "read serviceaccount token")
+	})
+
+	t.Run("missing ca", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "token"), []byte("tok"), 0o600))
+		_, err := NewInClusterClientFromDir("https://kubernetes.default.svc", dir)
+		require.ErrorContains(t, err, "read serviceaccount ca.crt")
+	})
+
+	t.Run("default in-cluster path", func(t *testing.T) {
+		t.Parallel()
+		c, err := NewInClusterClient()
+		if _, statErr := os.Stat(filepath.Join(defaultServiceAccDir, "token")); statErr == nil {
+			require.NoError(t, err)
+			assert.NotNil(t, c)
+		} else {
+			require.Error(t, err)
+		}
+	})
+}
+
+func TestDetectMode_Day2WithDynamicSlug(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer k8s-tok-day2", r.Header.Get("Authorization"))
+		switch r.URL.Path {
+		case "/apis/external-secrets.io/v1/clustersecretstores/infisical":
+			w.WriteHeader(http.StatusNotFound)
+		case "/apis/external-secrets.io/v1/clustersecretstores/infisical-cluster":
+			_, _ = w.Write([]byte(`{"spec":{"provider":{"infisical":{"secretsScope":{"projectSlug":"custom-homelab"}}}}}`))
+		case "/apis/external-secrets.io/v1/namespaces/default/secretstores/infisical":
+			_, _ = w.Write([]byte(`{"spec":{"provider":{"infisical":{"secretsScope":{"projectSlug":"fallback-slug"}}}}}`))
+		case "/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/aerial-config":
+			_, _ = w.Write([]byte(`{"metadata":{"name":"aerial-config"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	c, err := NewClient(srv.URL, "k8s-tok-day2", srv.Client())
+	require.NoError(t, err)
+
+	info, err := c.DetectMode(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, ModeDay2, info.Mode)
+	assert.True(t, info.HasSecretStore)
+	assert.True(t, info.HasGitRepository)
+	assert.Equal(t, "custom-homelab", info.InfisicalProjectSlug)
+}
+
+func TestDetectMode_FirstBoot(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+
+	c, err := NewClient(srv.URL, "k8s-tok-firstboot", srv.Client())
+	require.NoError(t, err)
+
+	info, err := c.DetectMode(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, ModeFirstBoot, info.Mode)
+	assert.False(t, info.HasSecretStore)
+	assert.False(t, info.HasGitRepository)
+	assert.Empty(t, info.InfisicalProjectSlug)
+}
+
+func TestDetectMode_Errors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("secret store 500", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		t.Cleanup(srv.Close)
+
+		c, err := NewClient(srv.URL, "k8s-tok-err", srv.Client())
+		require.NoError(t, err)
+		_, err = c.DetectMode(t.Context())
+		require.ErrorContains(t, err, "status 500")
+	})
+
+	t.Run("malformed secret store json", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/apis/external-secrets.io/v1/clustersecretstores/infisical" {
+				_, _ = w.Write([]byte(`{bad`))
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		}))
+		t.Cleanup(srv.Close)
+
+		c, err := NewClient(srv.URL, "k8s-tok-err2", srv.Client())
+		require.NoError(t, err)
+		_, err = c.DetectMode(t.Context())
+		require.ErrorContains(t, err, "decode secret store")
+	})
+
+	t.Run("gitrepository 500", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/aerial-config" {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		}))
+		t.Cleanup(srv.Close)
+
+		c, err := NewClient(srv.URL, "k8s-tok-err3", srv.Client())
+		require.NoError(t, err)
+		_, err = c.DetectMode(t.Context())
+		require.ErrorContains(t, err, "inspect flux gitrepository")
+	})
+}
+
+func TestApplyBootstrapSecrets_CreateAndPatch(t *testing.T) {
+	t.Parallel()
+
+	type callRecord struct {
+		method      string
+		path        string
+		contentType string
+		data        map[string]string
+	}
+	var calls []callRecord
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		var obj struct {
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+			Data map[string]string `json:"data"`
+		}
+		assert.NoError(t, json.Unmarshal(body, &obj))
+		calls = append(calls, callRecord{
+			method:      r.Method,
+			path:        r.URL.Path,
+			contentType: r.Header.Get("Content-Type"),
+			data:        obj.Data,
+		})
+		// Simulate aerial-bootstrap-secrets already existing (409 -> PATCH), github-app-auth created (201).
+		if r.Method == http.MethodPost && obj.Metadata.Name == "aerial-bootstrap-secrets" {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	c, err := NewClient(srv.URL, "k8s-tok-boot", srv.Client())
+	require.NoError(t, err)
+
+	err = c.ApplyBootstrapSecrets(t.Context(), map[string][]byte{
+		"DISCORD_BOT_TOKEN":      []byte("discord-secret-9876"),
+		"GITHUB_APP_ID":          []byte("123456"),
+		"GITHUB_APP_PRIVATE_KEY": []byte("pem-key-material-xyz"),
+	})
+	require.NoError(t, err)
+	require.Len(t, calls, 3)
+
+	assert.Equal(t, http.MethodPost, calls[0].method)
+	assert.Equal(t, "/api/v1/namespaces/default/secrets", calls[0].path)
+	assert.Equal(t, http.MethodPatch, calls[1].method)
+	assert.Equal(t, "/api/v1/namespaces/default/secrets/aerial-bootstrap-secrets", calls[1].path)
+	assert.Equal(t, "application/merge-patch+json", calls[1].contentType)
+	assert.Equal(t, base64.StdEncoding.EncodeToString([]byte("discord-secret-9876")), calls[1].data["DISCORD_BOT_TOKEN"])
+
+	assert.Equal(t, http.MethodPost, calls[2].method)
+	assert.Equal(t, "/api/v1/namespaces/default/secrets", calls[2].path)
+	assert.Equal(t, base64.StdEncoding.EncodeToString([]byte("123456")), calls[2].data["GITHUB_APP_ID"])
+	assert.Equal(t, "[REDACTED]", sanitizer.SanitizeString("discord-secret-9876"))
+	assert.Equal(t, "[REDACTED]", sanitizer.SanitizeString("pem-key-material-xyz"))
+}
+
+func TestApplyBootstrapSecrets_Errors(t *testing.T) {
+	t.Parallel()
+
+	c, err := NewClient("http://k8s.local", "k8s-tok-boot-err", nil)
+	require.NoError(t, err)
+
+	require.ErrorContains(t, c.ApplyBootstrapSecrets(t.Context(), nil), "empty")
+	require.ErrorContains(t, c.ApplyBootstrapSecrets(t.Context(), map[string][]byte{"  ": []byte("x")}), "no valid keys")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.Error(t, c.ApplyBootstrapSecrets(ctx, map[string][]byte{"DISCORD_BOT_TOKEN": []byte("tok")}))
+	require.Error(t, c.ApplyBootstrapSecrets(ctx, map[string][]byte{"GITHUB_APP_ID": []byte("123")}))
+	_, err = c.DetectMode(ctx)
+	require.Error(t, err)
+}
+
+func TestApplyFluxGitRepository(t *testing.T) {
+	t.Parallel()
+
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		w.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(srv.Close)
+
+	c, err := NewClient(srv.URL, "k8s-tok-flux", srv.Client())
+	require.NoError(t, err)
+
+	err = c.ApplyFluxGitRepository(t.Context(), "https://github.com/example/aerial-config.git", "github-app-auth")
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"POST /apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories",
+		"POST /apis/kustomize.toolkit.fluxcd.io/v1/namespaces/flux-system/kustomizations",
+	}, paths)
+}
+
+func TestApplyFluxGitRepository_Errors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("empty repoURL", func(t *testing.T) {
+		t.Parallel()
+		c, err := NewClient("http://k8s.local", "k8s-tok-flux-err", nil)
+		require.NoError(t, err)
+		require.ErrorContains(t, c.ApplyFluxGitRepository(t.Context(), "  ", ""), "repoURL is required")
+	})
+
+	t.Run("create forbidden", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+		}))
+		t.Cleanup(srv.Close)
+
+		c, err := NewClient(srv.URL, "k8s-tok-flux-403", srv.Client())
+		require.NoError(t, err)
+		require.ErrorContains(t, c.ApplyFluxGitRepository(t.Context(), "https://github.com/example/aerial-config.git", ""), "status 403")
+	})
+
+	t.Run("patch failure after 409", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		t.Cleanup(srv.Close)
+
+		c, err := NewClient(srv.URL, "k8s-tok-flux-500", srv.Client())
+		require.NoError(t, err)
+		require.ErrorContains(t, c.ApplyFluxGitRepository(t.Context(), "https://github.com/example/aerial-config.git", ""), "status 500")
+	})
+}
+
+func TestClusterStatus(t *testing.T) {
+	t.Parallel()
+
+	t.Run("all ready", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"spec":{"replicas":1},"status":{"readyReplicas":1}}`))
+		}))
+		t.Cleanup(srv.Close)
+
+		c, err := NewClient(srv.URL, "k8s-tok-status", srv.Client())
+		require.NoError(t, err)
+
+		summary, err := c.ClusterStatus(t.Context())
+		require.NoError(t, err)
+		assert.True(t, summary.AllReady)
+		require.Len(t, summary.Components, 5)
+		assert.Equal(t, "eri", summary.Components[0].Name)
+		assert.True(t, summary.Components[0].Present)
+		assert.True(t, summary.Components[0].Ready)
+	})
+
+	t.Run("missing and unready components", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/apis/apps/v1/namespaces/default/deployments/infisical" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write([]byte(`{"spec":{"replicas":2},"status":{"readyReplicas":1}}`))
+		}))
+		t.Cleanup(srv.Close)
+
+		c, err := NewClient(srv.URL, "k8s-tok-status2", srv.Client())
+		require.NoError(t, err)
+
+		summary, err := c.ClusterStatus(t.Context())
+		require.NoError(t, err)
+		assert.False(t, summary.AllReady)
+		assert.False(t, summary.Components[3].Present)
+		assert.False(t, summary.Components[0].Ready)
+	})
+
+	t.Run("api error", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+		}))
+		t.Cleanup(srv.Close)
+
+		c, err := NewClient(srv.URL, "k8s-tok-status3", srv.Client())
+		require.NoError(t, err)
+
+		summary, err := c.ClusterStatus(t.Context())
+		require.ErrorContains(t, err, "query deployment eri")
+		assert.Empty(t, summary.Components)
+	})
+
+	t.Run("invalid json", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{invalid`))
+		}))
+		t.Cleanup(srv.Close)
+
+		c, err := NewClient(srv.URL, "k8s-tok-status4", srv.Client())
+		require.NoError(t, err)
+
+		_, err = c.ClusterStatus(t.Context())
+		require.ErrorContains(t, err, "decode deployment eri")
+	})
+}

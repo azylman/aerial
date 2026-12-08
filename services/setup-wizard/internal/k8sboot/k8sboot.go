@@ -1,0 +1,516 @@
+package k8sboot
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/samber/oops"
+
+	"github.com/azylman/aerial/pkg/sanitizer"
+)
+
+const (
+	errDomain            = "setup-wizard.k8sboot"
+	defaultInClusterURL  = "https://kubernetes.default.svc"
+	defaultServiceAccDir = "/var/run/secrets/kubernetes.io/serviceaccount"
+	nsDefault            = "default"
+	nsFluxSystem         = "flux-system"
+	fluxConfigName       = "aerial-config"
+)
+
+// Mode represents whether the cluster is in initial First-Boot setup or Day-2 steady state.
+type Mode string
+
+const (
+	ModeFirstBoot Mode = "first_boot"
+	ModeDay2      Mode = "day2"
+)
+
+// ModeInfo summarizes cluster boot state and dynamically discovered Infisical project slug.
+type ModeInfo struct {
+	Mode                 Mode   `json:"mode"`
+	HasSecretStore       bool   `json:"has_secret_store"`
+	HasGitRepository     bool   `json:"has_git_repository"`
+	InfisicalProjectSlug string `json:"infisical_project_slug"`
+}
+
+// ComponentStatus reports non-secret readiness for a single core deployment.
+type ComponentStatus struct {
+	Name            string `json:"name"`
+	Namespace       string `json:"namespace"`
+	Present         bool   `json:"present"`
+	Ready           bool   `json:"ready"`
+	ReadyReplicas   int32  `json:"ready_replicas"`
+	DesiredReplicas int32  `json:"desired_replicas"`
+}
+
+// ClusterSummary aggregates readiness across core cluster components.
+type ClusterSummary struct {
+	Components []ComponentStatus `json:"components"`
+	AllReady   bool              `json:"all_ready"`
+}
+
+// Client is a lightweight Kubernetes REST API client using stdlib net/http.
+type Client struct {
+	baseURL    string
+	token      string
+	httpClient *http.Client
+}
+
+// NewClient constructs a Kubernetes REST client with explicit dependencies.
+func NewClient(baseURL, token string, httpClient *http.Client) (*Client, error) {
+	if httpClient == nil {
+		httpClient = &http.Client{
+			Transport: &http.Transport{},
+			Timeout:   15 * time.Second,
+		}
+	}
+	endpoint, err := validateEndpoint(baseURL)
+	if err != nil {
+		return nil, err
+	}
+	bearer := strings.TrimSpace(token)
+	if bearer == "" {
+		return nil, oops.In(errDomain).New("token is required")
+	}
+	sanitizer.RegisterSensitiveTokens(bearer)
+	return &Client{
+		baseURL:    endpoint,
+		token:      bearer,
+		httpClient: httpClient,
+	}, nil
+}
+
+func validateEndpoint(raw string) (string, error) {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if trimmed == "" {
+		return "", oops.In(errDomain).New("baseURL is required")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", oops.In(errDomain).With("base_url", trimmed).New("invalid baseURL")
+	}
+	return trimmed, nil
+}
+
+// NewInClusterClient builds a Client using the pod's mounted ServiceAccount token and CA bundle.
+func NewInClusterClient() (*Client, error) {
+	return NewInClusterClientFromDir(defaultInClusterURL, defaultServiceAccDir)
+}
+
+// NewInClusterClientFromDir builds a Client from a ServiceAccount directory containing token and ca.crt.
+func NewInClusterClientFromDir(baseURL, saDir string) (*Client, error) {
+	tokenBytes, err := os.ReadFile(filepath.Join(saDir, "token"))
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "read serviceaccount token")
+	}
+	caBytes, err := os.ReadFile(filepath.Join(saDir, "ca.crt"))
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "read serviceaccount ca.crt")
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(caBytes) {
+		return nil, oops.In(errDomain).New("parse serviceaccount ca.crt: no valid certificates")
+	}
+	httpClient := &http.Client{
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{
+				MinVersion: tls.VersionTLS12,
+				RootCAs:    pool,
+			},
+		},
+		Timeout: 15 * time.Second,
+	}
+	return NewClient(baseURL, string(tokenBytes), httpClient)
+}
+
+type secretStoreResource struct {
+	Spec struct {
+		Provider struct {
+			Infisical struct {
+				SecretsScope struct {
+					ProjectSlug string `json:"projectSlug"`
+				} `json:"secretsScope"`
+			} `json:"infisical"`
+		} `json:"provider"`
+	} `json:"spec"`
+}
+
+// DetectMode inspects SecretStore/ClusterSecretStore and Flux GitRepository/aerial-config
+// to determine FirstBoot vs Day2 mode and discover the Infisical projectSlug dynamically.
+func (c *Client) DetectMode(ctx context.Context) (ModeInfo, error) {
+	info := ModeInfo{Mode: ModeFirstBoot}
+
+	// Probe ClusterSecretStore/infisical, ClusterSecretStore/infisical-cluster, and SecretStore/infisical.
+	storePaths := []string{
+		"/apis/external-secrets.io/v1/clustersecretstores/infisical",
+		"/apis/external-secrets.io/v1/clustersecretstores/infisical-cluster",
+		"/apis/external-secrets.io/v1/namespaces/default/secretstores/infisical",
+	}
+	for _, p := range storePaths {
+		body, found, err := c.getOptional(ctx, p)
+		if err != nil {
+			return ModeInfo{}, oops.In(errDomain).With("path", p).Wrapf(err, "inspect secret store")
+		}
+		if !found {
+			continue
+		}
+		info.HasSecretStore = true
+		if info.InfisicalProjectSlug == "" {
+			var store secretStoreResource
+			if err := json.Unmarshal(body, &store); err != nil {
+				return ModeInfo{}, oops.In(errDomain).With("path", p).Wrapf(err, "decode secret store")
+			}
+			if slug := strings.TrimSpace(store.Spec.Provider.Infisical.SecretsScope.ProjectSlug); slug != "" {
+				info.InfisicalProjectSlug = slug
+			}
+		}
+	}
+
+	gitRepoPath := "/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/aerial-config"
+	_, hasGitRepo, err := c.getOptional(ctx, gitRepoPath)
+	if err != nil {
+		return ModeInfo{}, oops.In(errDomain).With("path", gitRepoPath).Wrapf(err, "inspect flux gitrepository")
+	}
+	info.HasGitRepository = hasGitRepo
+
+	if info.HasSecretStore && info.HasGitRepository {
+		info.Mode = ModeDay2
+	}
+	return info, nil
+}
+
+// isGitHubAppKey reports whether a bootstrap key belongs in Secret/github-app-auth.
+func isGitHubAppKey(k string) bool {
+	switch k {
+	case "GITHUB_APP_ID", "GITHUB_APP_INSTALLATION_ID", "GITHUB_APP_PRIVATE_KEY",
+		"githubAppID", "githubAppInstallationID", "githubAppPrivateKey":
+		return true
+	default:
+		return false
+	}
+}
+
+// ApplyBootstrapSecrets creates or patches Secret/aerial-bootstrap-secrets and Secret/github-app-auth
+// in namespace default using explicit create-or-patch semantics matching split RBAC.
+func (c *Client) ApplyBootstrapSecrets(ctx context.Context, data map[string][]byte) error {
+	if len(data) == 0 {
+		return oops.In(errDomain).New("bootstrap secret data is empty")
+	}
+
+	bootstrapData := make(map[string]string)
+	githubAppData := make(map[string]string)
+	for k, v := range data {
+		key := strings.TrimSpace(k)
+		if key == "" {
+			continue
+		}
+		if len(v) > 0 {
+			sanitizer.RegisterSensitiveTokens(string(v))
+		}
+		encoded := base64.StdEncoding.EncodeToString(v)
+		if isGitHubAppKey(key) {
+			githubAppData[key] = encoded
+		} else {
+			bootstrapData[key] = encoded
+		}
+	}
+
+	if len(bootstrapData) == 0 && len(githubAppData) == 0 {
+		return oops.In(errDomain).New("bootstrap secret data has no valid keys")
+	}
+
+	if len(bootstrapData) > 0 {
+		if err := c.upsertSecret(ctx, nsDefault, "aerial-bootstrap-secrets", bootstrapData); err != nil {
+			return err
+		}
+	}
+	if len(githubAppData) > 0 {
+		if err := c.upsertSecret(ctx, nsDefault, "github-app-auth", githubAppData); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type objectMeta struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+}
+
+type secretManifest struct {
+	APIVersion string            `json:"apiVersion"`
+	Kind       string            `json:"kind"`
+	Metadata   objectMeta        `json:"metadata"`
+	Type       string            `json:"type"`
+	Data       map[string]string `json:"data"`
+}
+
+func (c *Client) upsertSecret(ctx context.Context, namespace, name string, b64Data map[string]string) error {
+	obj := secretManifest{
+		APIVersion: "v1",
+		Kind:       "Secret",
+		Metadata:   objectMeta{Name: name, Namespace: namespace},
+		Type:       "Opaque",
+		Data:       b64Data,
+	}
+	createPath := "/api/v1/namespaces/" + namespace + "/secrets"
+	patchPath := createPath + "/" + name
+	return c.createOrPatch(ctx, createPath, patchPath, obj)
+}
+
+type namedRef struct {
+	Name string `json:"name"`
+}
+
+type gitRepoRef struct {
+	Branch string `json:"branch"`
+}
+
+type gitRepoSpec struct {
+	Interval  string     `json:"interval"`
+	URL       string     `json:"url"`
+	Ref       gitRepoRef `json:"ref"`
+	SecretRef *namedRef  `json:"secretRef,omitempty"`
+}
+
+type gitRepoManifest struct {
+	APIVersion string      `json:"apiVersion"`
+	Kind       string      `json:"kind"`
+	Metadata   objectMeta  `json:"metadata"`
+	Spec       gitRepoSpec `json:"spec"`
+}
+
+type sourceRef struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+type kustomizationSpec struct {
+	Interval  string    `json:"interval"`
+	Path      string    `json:"path"`
+	Prune     bool      `json:"prune"`
+	SourceRef sourceRef `json:"sourceRef"`
+}
+
+type kustomizationManifest struct {
+	APIVersion string            `json:"apiVersion"`
+	Kind       string            `json:"kind"`
+	Metadata   objectMeta        `json:"metadata"`
+	Spec       kustomizationSpec `json:"spec"`
+}
+
+// ApplyFluxGitRepository creates or patches Flux GitRepository/aerial-config and
+// Kustomization/aerial-config in namespace flux-system during First-Boot.
+func (c *Client) ApplyFluxGitRepository(ctx context.Context, repoURL, secretRef string) error {
+	trimmedURL := strings.TrimSpace(repoURL)
+	if trimmedURL == "" {
+		return oops.In(errDomain).New("repoURL is required")
+	}
+
+	gitSpec := gitRepoSpec{
+		Interval: "1m",
+		URL:      trimmedURL,
+		Ref:      gitRepoRef{Branch: "main"},
+	}
+	if ref := strings.TrimSpace(secretRef); ref != "" {
+		gitSpec.SecretRef = &namedRef{Name: ref}
+	}
+	gitRepoObj := gitRepoManifest{
+		APIVersion: "source.toolkit.fluxcd.io/v1",
+		Kind:       "GitRepository",
+		Metadata:   objectMeta{Name: fluxConfigName, Namespace: nsFluxSystem},
+		Spec:       gitSpec,
+	}
+	if err := c.createOrPatch(
+		ctx,
+		"/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories",
+		"/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/aerial-config",
+		gitRepoObj,
+	); err != nil {
+		return err
+	}
+
+	kustomizationObj := kustomizationManifest{
+		APIVersion: "kustomize.toolkit.fluxcd.io/v1",
+		Kind:       "Kustomization",
+		Metadata:   objectMeta{Name: fluxConfigName, Namespace: nsFluxSystem},
+		Spec: kustomizationSpec{
+			Interval:  "5m",
+			Path:      "./k8s",
+			Prune:     true,
+			SourceRef: sourceRef{Kind: "GitRepository", Name: fluxConfigName},
+		},
+	}
+	return c.createOrPatch(
+		ctx,
+		"/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/flux-system/kustomizations",
+		"/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/flux-system/kustomizations/aerial-config",
+		kustomizationObj,
+	)
+}
+
+type deploymentTarget struct {
+	label      string
+	namespace  string
+	deployment string
+}
+
+var coreDeploymentTargets = []deploymentTarget{
+	{label: "eri", namespace: nsDefault, deployment: "eri"},
+	{label: "eri-restate", namespace: nsDefault, deployment: "eri-restate"},
+	{label: "egress-proxy", namespace: nsDefault, deployment: "egress-proxy"},
+	{label: "infisical", namespace: nsDefault, deployment: "infisical"},
+	{label: "flux", namespace: nsFluxSystem, deployment: "kustomize-controller"},
+}
+
+type deploymentResource struct {
+	Spec struct {
+		Replicas *int32 `json:"replicas"`
+	} `json:"spec"`
+	Status struct {
+		ReadyReplicas int32 `json:"readyReplicas"`
+	} `json:"status"`
+}
+
+// ClusterStatus returns a non-secret readiness summary of core cluster deployments.
+func (c *Client) ClusterStatus(ctx context.Context) (ClusterSummary, error) {
+	summary := ClusterSummary{
+		Components: make([]ComponentStatus, 0, len(coreDeploymentTargets)),
+		AllReady:   true,
+	}
+	for _, target := range coreDeploymentTargets {
+		path := "/apis/apps/v1/namespaces/" + target.namespace + "/deployments/" + target.deployment
+		body, found, err := c.getOptional(ctx, path)
+		if err != nil {
+			return ClusterSummary{}, oops.In(errDomain).With("component", target.label).Wrapf(err, "query deployment %s", target.label)
+		}
+		if !found {
+			summary.Components = append(summary.Components, ComponentStatus{
+				Name:      target.label,
+				Namespace: target.namespace,
+				Present:   false,
+				Ready:     false,
+			})
+			summary.AllReady = false
+			continue
+		}
+
+		var dep deploymentResource
+		if err := json.Unmarshal(body, &dep); err != nil {
+			return ClusterSummary{}, oops.In(errDomain).With("component", target.label).Wrapf(err, "decode deployment %s", target.label)
+		}
+		desired := int32(1)
+		if dep.Spec.Replicas != nil {
+			desired = *dep.Spec.Replicas
+		}
+		ready := desired > 0 && dep.Status.ReadyReplicas >= desired
+		summary.Components = append(summary.Components, ComponentStatus{
+			Name:            target.label,
+			Namespace:       target.namespace,
+			Present:         true,
+			Ready:           ready,
+			ReadyReplicas:   dep.Status.ReadyReplicas,
+			DesiredReplicas: desired,
+		})
+		if !ready {
+			summary.AllReady = false
+		}
+	}
+	return summary, nil
+}
+
+func (c *Client) createOrPatch(ctx context.Context, createPath, patchPath string, obj any) error {
+	payload, err := json.Marshal(obj)
+	if err != nil {
+		return oops.In(errDomain).With("path", createPath).Wrapf(err, "marshal kubernetes resource")
+	}
+
+	status, err := c.doWrite(ctx, http.MethodPost, createPath, "application/json", payload)
+	if err != nil {
+		return oops.In(errDomain).With("path", createPath).Wrapf(err, "create kubernetes resource")
+	}
+	if status >= 200 && status < 300 {
+		return nil
+	}
+	if status != http.StatusConflict {
+		return oops.In(errDomain).With("path", createPath).With("status_code", status).Errorf("create resource %s failed with status %d", createPath, status)
+	}
+
+	status, err = c.doWrite(ctx, http.MethodPatch, patchPath, "application/merge-patch+json", payload)
+	if err != nil {
+		return oops.In(errDomain).With("path", patchPath).Wrapf(err, "patch kubernetes resource")
+	}
+	if status >= 200 && status < 300 {
+		return nil
+	}
+	return oops.In(errDomain).With("path", patchPath).With("status_code", status).Errorf("patch resource %s failed with status %d", patchPath, status)
+}
+
+func (c *Client) getOptional(ctx context.Context, path string) ([]byte, bool, error) {
+	req, err := c.newRequest(ctx, http.MethodGet, path, "", nil)
+	if err != nil {
+		return nil, false, err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return nil, false, err
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, false, nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, false, oops.In(errDomain).With("path", path).With("status_code", resp.StatusCode).Errorf("GET %s failed with status %d", path, resp.StatusCode)
+	}
+	return body, true, nil
+}
+
+func (c *Client) doWrite(ctx context.Context, method, path, contentType string, body []byte) (int, error) {
+	req, err := c.newRequest(ctx, method, path, contentType, body)
+	if err != nil {
+		return 0, err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20)); err != nil {
+		return 0, err
+	}
+	return resp.StatusCode, nil
+}
+
+func (c *Client) newRequest(ctx context.Context, method, path, contentType string, body []byte) (*http.Request, error) {
+	var bodyReader io.Reader
+	if body != nil {
+		bodyReader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bodyReader)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "build request %s %s", method, path)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Accept", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	return req, nil
+}
