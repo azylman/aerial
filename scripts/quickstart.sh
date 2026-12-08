@@ -39,7 +39,7 @@ if [ "$WEB_MODE" -eq 1 ] || [ -z "${GITHUB_PAT:-}" ]; then
   SCRIPT_SRC="${BASH_SOURCE[0]:-}"
   BOOTSTRAP_REF="${AERIAL_BOOTSTRAP_MANIFESTS:-https://github.com/azylman/aerial//k8s/bootstrap?ref=main}"
   if [ -n "$SCRIPT_SRC" ] && [ -d "$(cd "$(dirname "$SCRIPT_SRC")" && pwd)/../k8s/bootstrap" ]; then BOOTSTRAP_REF="${AERIAL_BOOTSTRAP_MANIFESTS:-$(cd "$(dirname "$SCRIPT_SRC")" && pwd)/../k8s/bootstrap}"; fi
-  install_k3s_if_missing; install_flux_and_dirs; flux install --components=source-controller,kustomize-controller
+  install_k3s_if_missing; install_flux_and_dirs; flux install
   echo "Deploying First-Boot Setup Wizard from $BOOTSTRAP_REF..."
   kubectl apply -k "$BOOTSTRAP_REF"; kubectl rollout status deployment/setup-wizard -n default --timeout="${AERIAL_WAIT_TIMEOUT:-5m}"
   echo "Setup Wizard is ready. Open http://localhost:8090 after forwarding:"; echo "  kubectl port-forward -n default svc/setup-wizard 8090:8090"; exit 0

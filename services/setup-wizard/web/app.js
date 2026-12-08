@@ -504,19 +504,39 @@
     }
   }
 
+  function getXOAuthBaseURL() {
+    var raw = ($('x-callback-base-url') && $('x-callback-base-url').value || '').trim().replace(/\/+$/, '');
+    if (!raw && window.location.protocol === 'https:') {
+      return window.location.origin;
+    }
+    return raw;
+  }
+
+  function updateXCallbackDisplay() {
+    var base = getXOAuthBaseURL();
+    var cbEl = $('x-callback-url');
+    if (cbEl) {
+      cbEl.textContent = (base || 'https://oauth.your-domain.example') + '/oauth/x/callback';
+    }
+    renderXAccounts();
+  }
+
   function renderXAccounts() {
     var container = $('x-accounts');
     if (!container) return;
     container.innerHTML = '';
+    var oauthBase = getXOAuthBaseURL();
     state.xAccounts.forEach(function (acct, idx) {
       var alias = (acct.alias || 'main').trim() || 'main';
-      var connectURL = '/oauth/x/' + encodeURIComponent(alias) + '/start';
+      var connectURL = oauthBase ? (oauthBase + '/oauth/x/' + encodeURIComponent(alias) + '/start') : '#';
       var row = document.createElement('div');
       row.className = 'account-row';
       row.innerHTML =
         '<div class="account-row-header"><strong>Account @' + escapeHTML(alias) + '</strong>' +
         '<div class="btn-row" style="margin:0;">' +
-        '<a class="btn btn-sm" href="' + escapeAttr(connectURL) + '" target="_blank" rel="noopener noreferrer">Connect @' + escapeHTML(alias) + '</a>' +
+        (oauthBase
+          ? '<a class="btn btn-sm" href="' + escapeAttr(connectURL) + '" target="_blank" rel="noopener noreferrer">Connect @' + escapeHTML(alias) + '</a>'
+          : '<span class="badge badge-warn">Set HTTPS OAuth URL first</span>') +
         (state.xAccounts.length > 1 ? '<button type="button" class="btn btn-sm" data-remove-x="' + idx + '">Remove</button>' : '') +
         '</div></div>' +
         '<div class="grid-2">' +
@@ -562,6 +582,11 @@
   }
 
   async function saveX() {
+    var callbackBase = getXOAuthBaseURL();
+    if (!/^https:\/\//i.test(callbackBase)) {
+      showStatus('x-status', 'Enter an https:// OAuth Callback Base URL routed to egress-proxy:4032 before saving X.', true);
+      return;
+    }
     var secrets = {};
     var csec = ($('x-client-secret').value || '').trim();
     if (csec) secrets.X_OAUTH_CLIENT_SECRET = csec;
@@ -578,7 +603,7 @@
         method: 'POST',
         body: Object.assign({
           client_id: ($('x-client-id').value || '').trim(),
-          callback_base_url: window.location.origin,
+          callback_base_url: callbackBase,
           secrets: secrets,
           accounts: accounts,
         }, getPRParams()),
@@ -631,10 +656,14 @@
     initTheme();
     initTabs();
 
-    var cbEl = $('x-callback-url');
-    if (cbEl) {
-      cbEl.textContent = window.location.origin + '/oauth/x/callback';
+    var cbInput = $('x-callback-base-url');
+    if (cbInput) {
+      if (window.location.protocol === 'https:') {
+        cbInput.value = window.location.origin;
+      }
+      cbInput.addEventListener('input', updateXCallbackDisplay);
     }
+    updateXCallbackDisplay();
 
     $('btn-verify-discord').addEventListener('click', verifyDiscordToken);
     $('discord-token').addEventListener('blur', function () {

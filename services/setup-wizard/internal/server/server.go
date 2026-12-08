@@ -426,6 +426,10 @@ func appendQueryParam(rawURL, key, val string) string {
 }
 
 func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
+	if s.isDay2Mode(r.Context()) {
+		writeError(w, http.StatusForbidden, oops.In(errDomain).New("github app manifest callback is disabled in day-2 mode"))
+		return
+	}
 	if !s.consumeManifestState(r.URL.Query().Get("state")) {
 		writeError(w, http.StatusForbidden, oops.In(errDomain).New("invalid or expired manifest state"))
 		return
@@ -523,9 +527,37 @@ func (p configPRParams) isConfigured() bool {
 		strings.TrimSpace(p.Owner) != "" && strings.TrimSpace(p.Repo) != ""
 }
 
+func (s *Server) isDay2Mode(ctx context.Context) bool {
+	if s.deps.K8s == nil {
+		return false
+	}
+	info, err := s.deps.K8s.DetectMode(ctx)
+	return err == nil && info.Mode == k8sboot.ModeDay2
+}
+
+func buildBootstrapSecretData(discordBotToken string, prParams configPRParams) map[string][]byte {
+	secretData := map[string][]byte{
+		"DISCORD_BOT_TOKEN": []byte(strings.TrimSpace(discordBotToken)),
+	}
+	if prParams.AppID > 0 {
+		secretData["GITHUB_APP_ID"] = []byte(strconv.FormatInt(prParams.AppID, 10))
+	}
+	if prParams.InstallationID > 0 {
+		secretData["GITHUB_APP_INSTALLATION_ID"] = []byte(strconv.FormatInt(prParams.InstallationID, 10))
+	}
+	if strings.TrimSpace(prParams.PrivateKeyPEM) != "" {
+		secretData["GITHUB_APP_PRIVATE_KEY"] = []byte(prParams.PrivateKeyPEM)
+	}
+	return secretData
+}
+
 func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	if s.deps.K8s == nil {
 		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("kubernetes client not configured"))
+		return
+	}
+	if s.isDay2Mode(r.Context()) {
+		writeError(w, http.StatusForbidden, oops.In(errDomain).New("bootstrap is disabled once the cluster is in day-2 mode"))
 		return
 	}
 	var req struct {
@@ -572,18 +604,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		Repo:           req.ConfigRepoName,
 	})
 
-	secretData := map[string][]byte{
-		"DISCORD_BOT_TOKEN": []byte(strings.TrimSpace(req.DiscordBotToken)),
-	}
-	if prParams.AppID > 0 {
-		secretData["GITHUB_APP_ID"] = []byte(strconv.FormatInt(prParams.AppID, 10))
-	}
-	if prParams.InstallationID > 0 {
-		secretData["GITHUB_APP_INSTALLATION_ID"] = []byte(strconv.FormatInt(prParams.InstallationID, 10))
-	}
-	if strings.TrimSpace(prParams.PrivateKeyPEM) != "" {
-		secretData["GITHUB_APP_PRIVATE_KEY"] = []byte(prParams.PrivateKeyPEM)
-	}
+	secretData := buildBootstrapSecretData(req.DiscordBotToken, prParams)
 
 	if err := s.deps.K8s.ApplyBootstrapSecrets(r.Context(), secretData); err != nil {
 		writeError(w, http.StatusBadGateway, err)

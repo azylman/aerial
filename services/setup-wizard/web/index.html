@@ -263,9 +263,14 @@
         </div>
         <p class="muted">Register a single OAuth 2.0 callback URL in the X Developer Portal, then connect as many accounts as you need.</p>
         <div class="field">
+          <label for="x-callback-base-url">OAuth Callback Base URL (HTTPS)</label>
+          <input id="x-callback-base-url" type="url" placeholder="https://oauth.your-domain.example" />
+          <p class="muted" style="margin: 4px 0 0 0;">Enter the HTTPS base URL routed to <code>egress-proxy:4032</code> in your cluster.</p>
+        </div>
+        <div class="field">
           <label>Callback URL (register once in X Developer Portal)</label>
           <div class="copy-box">
-            <code id="x-callback-url">/oauth/x/callback</code>
+            <code id="x-callback-url">https://oauth.your-domain.example/oauth/x/callback</code>
             <button id="btn-copy-x-cb" class="btn btn-sm" type="button">Copy</button>
           </div>
         </div>
