@@ -135,9 +135,15 @@ func TestRouter_ApprovalComponentClick_Success(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	require.Len(t, *calls, 1)
-	var resp discordgo.InteractionResponse
+	var resp struct {
+		Type discordgo.InteractionResponseType `json:"type"`
+		Data struct {
+			Flags discordgo.MessageFlags `json:"flags"`
+		} `json:"data"`
+	}
 	require.NoError(t, json.Unmarshal([]byte((*calls)[0].Body), &resp))
-	assert.Equal(t, discordgo.InteractionResponseDeferredMessageUpdate, resp.Type)
+	assert.Equal(t, discordgo.InteractionResponseUpdateMessage, resp.Type)
+	assert.Equal(t, discordgo.MessageFlagsIsComponentsV2, resp.Data.Flags)
 }
 
 func TestRouter_ApprovalComponentClick_NonAdminRejected(t *testing.T) {
@@ -193,10 +199,15 @@ func TestRouter_ApprovalComponentClick_ConflictFollowup(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	require.Len(t, *calls, 2)
-	assert.Contains(t, (*calls)[1].Body, "This approval can no longer be updated")
-	assert.Contains(t, (*calls)[1].Body, "already completed")
-	assert.NotContains(t, (*calls)[1].Body, "Failed to process approval choice")
+	require.Len(t, *calls, 1)
+	var resp discordgo.InteractionResponse
+	require.NoError(t, json.Unmarshal([]byte((*calls)[0].Body), &resp))
+	assert.Equal(t, discordgo.InteractionResponseChannelMessageWithSource, resp.Type)
+	require.NotNil(t, resp.Data)
+	assert.Equal(t, discordgo.MessageFlagsEphemeral, resp.Data.Flags)
+	assert.Contains(t, resp.Data.Content, "This approval can no longer be updated")
+	assert.Contains(t, resp.Data.Content, "already completed")
+	assert.NotContains(t, resp.Data.Content, "Failed to process approval choice")
 }
 
 func TestRouter_ApprovalComponentClick_Errors(t *testing.T) {
@@ -214,7 +225,7 @@ func TestRouter_ApprovalComponentClick_Errors(t *testing.T) {
 		assert.Empty(t, *calls)
 	})
 
-	t.Run("nil_chooser_sends_unavailable_followup", func(t *testing.T) {
+	t.Run("nil_chooser_sends_unavailable_response", func(t *testing.T) {
 		t.Parallel()
 		dg, calls, mu := newTestDiscordSession(t)
 		cfg := config.NewFromData(&config.ConfigData{AdminUsers: []string{"admin-1"}})
@@ -223,11 +234,16 @@ func TestRouter_ApprovalComponentClick_Errors(t *testing.T) {
 		r.bgWg.Wait()
 		mu.Lock()
 		defer mu.Unlock()
-		require.Len(t, *calls, 2)
-		assert.Contains(t, (*calls)[1].Body, "unavailable")
+		require.Len(t, *calls, 1)
+		var resp discordgo.InteractionResponse
+		require.NoError(t, json.Unmarshal([]byte((*calls)[0].Body), &resp))
+		assert.Equal(t, discordgo.InteractionResponseChannelMessageWithSource, resp.Type)
+		require.NotNil(t, resp.Data)
+		assert.Equal(t, discordgo.MessageFlagsEphemeral, resp.Data.Flags)
+		assert.Contains(t, resp.Data.Content, "unavailable")
 	})
 
-	t.Run("generic_error_sends_failure_followup", func(t *testing.T) {
+	t.Run("generic_error_sends_failure_response", func(t *testing.T) {
 		t.Parallel()
 		dg, calls, mu := newTestDiscordSession(t)
 		cfg := config.NewFromData(&config.ConfigData{AdminUsers: []string{"admin-1"}})
@@ -246,8 +262,13 @@ func TestRouter_ApprovalComponentClick_Errors(t *testing.T) {
 		r.bgWg.Wait()
 		mu.Lock()
 		defer mu.Unlock()
-		require.Len(t, *calls, 2)
-		assert.Contains(t, (*calls)[1].Body, "Failed to process approval choice")
+		require.Len(t, *calls, 1)
+		var resp discordgo.InteractionResponse
+		require.NoError(t, json.Unmarshal([]byte((*calls)[0].Body), &resp))
+		assert.Equal(t, discordgo.InteractionResponseChannelMessageWithSource, resp.Type)
+		require.NotNil(t, resp.Data)
+		assert.Equal(t, discordgo.MessageFlagsEphemeral, resp.Data.Flags)
+		assert.Contains(t, resp.Data.Content, "Failed to process approval choice")
 	})
 }
 
@@ -258,6 +279,8 @@ func TestRouter_ApprovalComponentClick_PropagatesRequestContext(t *testing.T) {
 	dg, calls, mu := newTestDiscordSession(t)
 
 	var ctxMu sync.Mutex
+	var chooseTraceID trace.TraceID
+	var chooseValue any
 	var seenTraceIDs []trace.TraceID
 	var seenValues []any
 
@@ -276,8 +299,12 @@ func TestRouter_ApprovalComponentClick_PropagatesRequestContext(t *testing.T) {
 		Config:    cfg,
 		ApprovalChooserProvider: func() ApprovalChooser {
 			return &stubApprovalChooser{
-				chooseFn: func(_ context.Context, _ string, _ approvals.ChooseRequest, _ ...string) (approvals.Approval, error) {
-					return approvals.Approval{}, conflictStatusError{code: http.StatusPreconditionFailed, msg: "already completed"}
+				chooseFn: func(ctx context.Context, approvalID string, _ approvals.ChooseRequest, _ ...string) (approvals.Approval, error) {
+					ctxMu.Lock()
+					chooseTraceID = trace.SpanContextFromContext(ctx).TraceID()
+					chooseValue = ctx.Value(testTraceCtxKey{})
+					ctxMu.Unlock()
+					return approvals.Approval{ID: approvalID, Status: approvals.StatusExecuting}, nil
 				},
 			}
 		},
@@ -298,12 +325,14 @@ func TestRouter_ApprovalComponentClick_PropagatesRequestContext(t *testing.T) {
 	r.bgWg.Wait()
 
 	mu.Lock()
-	require.Len(t, *calls, 2)
+	require.Len(t, *calls, 1)
 	mu.Unlock()
 
 	ctxMu.Lock()
 	defer ctxMu.Unlock()
-	require.Len(t, seenTraceIDs, 2)
-	assert.Equal(t, []trace.TraceID{wantTraceID, wantTraceID}, seenTraceIDs)
-	assert.Equal(t, []any{"trace-val-1", "trace-val-1"}, seenValues)
+	assert.Equal(t, wantTraceID, chooseTraceID)
+	assert.Equal(t, "trace-val-1", chooseValue)
+	require.Len(t, seenTraceIDs, 1)
+	assert.Equal(t, []trace.TraceID{wantTraceID}, seenTraceIDs)
+	assert.Equal(t, []any{"trace-val-1"}, seenValues)
 }

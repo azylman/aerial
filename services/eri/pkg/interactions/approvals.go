@@ -43,44 +43,43 @@ func (r *Router) handleComponent(ctx context.Context, s *discordgo.Session, i *d
 		return
 	}
 
-	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseDeferredMessageUpdate,
-	}, discordgo.WithContext(ctx)); err != nil {
-		log.Printf("[Interactions] Failed to defer approval component interaction %s: %v", i.ID, err)
+	chooser := r.getApprovalChooser()
+	if chooser == nil {
+		respondEphemeral(ctx, s, i, "⚠️ Approval service is currently unavailable.")
 		return
 	}
 
 	decidedBy := strutil.FirstNonEmpty(strings.TrimSpace(user.Username), strings.TrimSpace(user.ID))
 	idempotencyKey := "approval:" + approvalID + ":choose:" + i.ID
-	bgCtx := context.WithoutCancel(ctx)
 
-	r.bgWg.Go(func() {
-		chooser := r.getApprovalChooser()
-		if chooser == nil {
-			sendEphemeralFollowup(bgCtx, s, i, "⚠️ Approval service is currently unavailable.")
+	chosen, err := chooser.ChooseApproval(ctx, approvalID, approvals.ChooseRequest{
+		ApprovalID: approvalID,
+		OptionID:   optionID,
+		DecidedBy:  decidedBy,
+	}, idempotencyKey)
+	if err != nil {
+		if isPreconditionConflict(err) {
+			respondEphemeral(ctx, s, i, "ℹ️ This approval can no longer be updated: "+err.Error())
 			return
 		}
-		_, err := chooser.ChooseApproval(bgCtx, approvalID, approvals.ChooseRequest{
-			ApprovalID: approvalID,
-			OptionID:   optionID,
-			DecidedBy:  decidedBy,
-		}, idempotencyKey)
-		if err != nil {
-			if isPreconditionConflict(err) {
-				sendEphemeralFollowup(bgCtx, s, i, "ℹ️ This approval can no longer be updated: "+err.Error())
-				return
-			}
-			log.Printf("[Interactions] ChooseApproval failed for %s (%s): %v", approvalID, optionID, err)
-			sendEphemeralFollowup(bgCtx, s, i, "⚠️ Failed to process approval choice: "+err.Error())
-		}
-	})
+		log.Printf("[Interactions] ChooseApproval failed for %s (%s): %v", approvalID, optionID, err)
+		respondEphemeral(ctx, s, i, "⚠️ Failed to process approval choice: "+err.Error())
+		return
+	}
+
+	if err := s.InteractionRespond(i.Interaction, approvals.RenderCardInteractionUpdate(chosen), discordgo.WithContext(ctx)); err != nil {
+		log.Printf("[Interactions] Failed to update approval card for interaction %s: %v", i.ID, err)
+	}
 }
 
-func sendEphemeralFollowup(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate, content string) {
-	if _, err := s.FollowupMessageCreate(i.Interaction, true, &discordgo.WebhookParams{
-		Content: content,
-		Flags:   discordgo.MessageFlagsEphemeral,
+func respondEphemeral(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate, content string) {
+	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{
+			Content: content,
+			Flags:   discordgo.MessageFlagsEphemeral,
+		},
 	}, discordgo.WithContext(ctx)); err != nil {
-		log.Printf("[Interactions] Failed to send ephemeral followup for interaction %s: %v", i.ID, err)
+		log.Printf("[Interactions] Failed to send ephemeral response for interaction %s: %v", i.ID, err)
 	}
 }

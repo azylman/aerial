@@ -451,6 +451,37 @@ func TestRenderCardWithEmojis_NeutralButtonsAndStyleAEmojis(t *testing.T) {
 	}
 }
 
+func TestRenderCardInteractionUpdate(t *testing.T) {
+	t.Parallel()
+
+	appr := Approval{
+		ID:             "appr-update-1",
+		Title:          "Deploy Service",
+		Summary:        "Roll out latest build",
+		Status:         StatusExecuting,
+		ChosenOptionID: "approve",
+		ChosenLabel:    "Approve",
+		DecidedBy:      "alex",
+		Options: []ApprovalOption{
+			{ID: "approve", Label: "Approve", Style: StyleSuccess},
+			{ID: "cancel", Label: "Cancel", Style: StyleDanger},
+		},
+	}
+
+	resp := RenderCardInteractionUpdate(appr)
+	require.NotNil(t, resp)
+	assert.Equal(t, discordgo.InteractionResponseUpdateMessage, resp.Type)
+	require.NotNil(t, resp.Data)
+	assert.Equal(t, discordgo.MessageFlagsIsComponentsV2, resp.Data.Flags)
+	assert.Equal(t, &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}, resp.Data.AllowedMentions)
+	require.Len(t, resp.Data.Components, 1)
+
+	container, ok := resp.Data.Components[0].(*discordgo.Container)
+	require.True(t, ok)
+	require.NotNil(t, container.AccentColor)
+	assert.Equal(t, colorExecuting, *container.AccentColor)
+}
+
 func TestRenderCard_StatusColorsAndLabels(t *testing.T) {
 	t.Parallel()
 

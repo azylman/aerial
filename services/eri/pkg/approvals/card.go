@@ -64,6 +64,21 @@ func RenderCardEditWithEmojis(a Approval, emojis *progresscard.EmojiSet) *discor
 	}
 }
 
+// RenderCardInteractionUpdate renders an Approval into a Discord UPDATE_MESSAGE (type 7)
+// interaction response using Unicode emoji fallbacks (avoiding extra emoji API calls on the
+// 3-second interaction acknowledgment critical path).
+func RenderCardInteractionUpdate(a Approval) *discordgo.InteractionResponse {
+	send := RenderCardWithEmojis(a, nil)
+	return &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseUpdateMessage,
+		Data: &discordgo.InteractionResponseData{
+			Flags:           send.Flags,
+			Components:      send.Components,
+			AllowedMentions: send.AllowedMentions,
+		},
+	}
+}
+
 func buildContainer(a Approval, emojis *progresscard.EmojiSet) *discordgo.Container {
 	title := truncate(strings.TrimSpace(delivery.RedactOutbound(a.Title)), maxCardTitleLen)
 	if title == "" {
