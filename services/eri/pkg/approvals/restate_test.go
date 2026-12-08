@@ -74,11 +74,12 @@ func TestApprovalRoundTripper_AuthAndStatusHandling(t *testing.T) {
 		TokenPath: tokFile,
 	})
 
-	t.Run("injects bearer on internal host when Authorization empty", func(t *testing.T) {
+	t.Run("injects bearer and X-Aerial-Approved on internal host when Authorization empty", func(t *testing.T) {
 		t.Parallel()
-		var gotAuth string
+		var gotAuth, gotApproved string
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotAuth = r.Header.Get("Authorization")
+			gotApproved = r.Header.Get(env.HeaderAerialApproved)
 			w.WriteHeader(http.StatusOK)
 		}))
 		defer srv.Close()
@@ -90,13 +91,15 @@ func TestApprovalRoundTripper_AuthAndStatusHandling(t *testing.T) {
 		require.NoError(t, err)
 		_ = resp.Body.Close()
 		assert.Equal(t, "Bearer sa-secret-token", gotAuth)
+		assert.Equal(t, "true", gotApproved)
 	})
 
-	t.Run("preserves existing Authorization header", func(t *testing.T) {
+	t.Run("preserves existing Authorization header and still injects X-Aerial-Approved on internal host", func(t *testing.T) {
 		t.Parallel()
-		var gotAuth string
+		var gotAuth, gotApproved string
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotAuth = r.Header.Get("Authorization")
+			gotApproved = r.Header.Get(env.HeaderAerialApproved)
 			w.WriteHeader(http.StatusOK)
 		}))
 		defer srv.Close()
@@ -109,13 +112,32 @@ func TestApprovalRoundTripper_AuthAndStatusHandling(t *testing.T) {
 		require.NoError(t, err)
 		_ = resp.Body.Close()
 		assert.Equal(t, "Bearer caller-token", gotAuth)
+		assert.Equal(t, "true", gotApproved)
 	})
 
-	t.Run("never injects bearer on external host", func(t *testing.T) {
+	t.Run("never injects bearer or X-Aerial-Approved on external host", func(t *testing.T) {
 		t.Parallel()
 		u, err := url.Parse("https://api.example.com/mcp")
 		require.NoError(t, err)
 		assert.False(t, exec.shouldInjectBearer(u))
+
+		var gotAuth, gotApproved string
+		rt := &approvalRoundTripper{
+			base: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				gotAuth = r.Header.Get("Authorization")
+				gotApproved = r.Header.Get(env.HeaderAerialApproved)
+				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+			}),
+			shouldInjectAuth: exec.shouldInjectBearer,
+			bearerToken:      func() string { return "sa-secret-token" },
+		}
+		extReq, err := http.NewRequestWithContext(t.Context(), http.MethodPost, u.String(), http.NoBody)
+		require.NoError(t, err)
+		resp, err := rt.RoundTrip(extReq)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+		assert.Empty(t, gotAuth)
+		assert.Empty(t, gotApproved)
 
 		for _, internal := range []string{
 			"http://ha-mcp.aerial/mcp",

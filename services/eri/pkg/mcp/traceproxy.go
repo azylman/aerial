@@ -397,14 +397,24 @@ func (p *TraceProxy) clientSpanParent(ctx context.Context, server, daemonID stri
 	return parent, attrs, true
 }
 
-func handleBlockedTool(w http.ResponseWriter, body []byte, policy env.ServerPolicy) bool {
-	blocked, reqID, toolName := IsBlockedToolCall(body, policy)
-	if !blocked {
+func handleBlockedTool(w http.ResponseWriter, target, server string, body []byte, policy env.ServerPolicy) bool {
+	reason, reqID, toolName := BlockedToolCallReason(body, policy)
+	if reason == ToolBlockNone {
 		return false
+	}
+	code := -32601
+	msg := fmt.Sprintf("Tool %q is disabled.", toolName)
+	if reason == ToolBlockApprovalRequired {
+		code = -32005
+		if target == string(env.TargetDiscord) {
+			msg = fmt.Sprintf("Tool %q on server %q requires user approval before execution. Stage it via approvals/stage_approval.", toolName, server)
+		} else {
+			msg = fmt.Sprintf("Tool %q on server %q requires user approval and is unavailable in this session.", toolName, server)
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(BuildJSONRPCErrorResponse(reqID, -32601, fmt.Sprintf("Tool %q is disabled.", toolName))); err != nil {
+	if _, err := w.Write(BuildJSONRPCErrorResponse(reqID, code, msg)); err != nil {
 		return true
 	}
 	return true
@@ -415,6 +425,7 @@ func (p *TraceProxy) rewriteRequest(pr *httputil.ProxyRequest, upstream *url.URL
 	pr.Out.URL = &u
 	pr.Out.Host = ""
 	pr.Out.Header.Del(env.DaemonHeader)
+	pr.Out.Header.Del(env.HeaderAerialApproved)
 	pr.Out.Header.Del(HeaderAerialAgent)
 	pr.Out.Header.Del(HeaderAerialTurnID)
 	if turn.Agent != "" {
@@ -475,7 +486,7 @@ func (p *TraceProxy) serveProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if hasPolicy && r.Method == http.MethodPost {
-		if handleBlockedTool(w, body, policy) {
+		if handleBlockedTool(w, target, server, body, policy) {
 			return
 		}
 	}

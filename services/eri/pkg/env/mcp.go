@@ -101,9 +101,10 @@ func ResolveDiscordMCPServers(cfg *config.Config) map[string]ResolvedMCPServer {
 			continue
 		}
 		policy := ServerPolicy{
-			UpstreamURL:   serverURL,
-			EnabledTools:  extractToolSet(entry, "enabledTools", "enabled_tools"),
-			DisabledTools: extractToolSet(entry, "disabledTools", "disabled_tools"),
+			UpstreamURL:           serverURL,
+			EnabledTools:          extractToolSet(entry, "enabledTools", "enabled_tools"),
+			DisabledTools:         extractToolSet(entry, "disabledTools", "disabled_tools"),
+			ApprovalRequiredTools: extractToolSet(entry, "requireApprovalTools", "require_approval_tools"),
 		}
 		resolved[name] = ResolvedMCPServer{
 			Name:      name,
@@ -128,6 +129,8 @@ func StripProxyPolicyFields(servers map[string]any) {
 		delete(entry, "enabled_tools")
 		delete(entry, "disabledTools")
 		delete(entry, "disabled_tools")
+		delete(entry, "requireApprovalTools")
+		delete(entry, "require_approval_tools")
 		delete(entry, "responseFilters")
 		delete(entry, "response_filters")
 		servers[name] = entry
@@ -272,6 +275,8 @@ func ConvertMCPConfigForClaude(rawConfig json.RawMessage) json.RawMessage {
 		delete(newMap, "disabled_tools")
 		delete(newMap, "enabledTools")
 		delete(newMap, "enabled_tools")
+		delete(newMap, "requireApprovalTools")
+		delete(newMap, "require_approval_tools")
 		delete(newMap, "instructions")
 		delete(newMap, "responseFilters")
 		delete(newMap, "response_filters")

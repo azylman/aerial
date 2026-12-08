@@ -26,16 +26,20 @@ const ApprovalsMCPPath = "/internal/approvals/mcp"
 // DaemonHeader carries the calling daemon's ERI_DAEMON_ID on Claude Code MCP requests.
 const DaemonHeader = "X-Eri-Daemon"
 
+// HeaderAerialApproved marks an outbound MCP request as explicitly approved by a user via ApprovalExecutor.
+const HeaderAerialApproved = "X-Aerial-Approved"
+
 // mcpURLKeys are the MCP config fields naming an HTTP server's URL.
 var mcpURLKeys = []string{"serverUrl", "server_url", "url"}
 
 // ServerPolicy configures eri proxy behavior for an upstream MCP server.
 type ServerPolicy struct {
-	UpstreamURL     string
-	Instructions    string
-	EnabledTools    map[string]bool
-	DisabledTools   map[string]bool
-	ResponseFilters map[string]*gojq.Code
+	UpstreamURL           string
+	Instructions          string
+	EnabledTools          map[string]bool
+	DisabledTools         map[string]bool
+	ApprovalRequiredTools map[string]bool
+	ResponseFilters       map[string]*gojq.Code
 }
 
 // AllowsTool reports whether toolName is permitted by this server's EnabledTools/DisabledTools policy.
@@ -51,6 +55,15 @@ func (p ServerPolicy) AllowsTool(toolName string) bool {
 		return false
 	}
 	return true
+}
+
+// RequiresApproval reports whether toolName requires user approval before direct agent execution.
+func (p ServerPolicy) RequiresApproval(toolName string) bool {
+	clean := strings.ToLower(strings.TrimSpace(toolName))
+	if clean == "" {
+		return false
+	}
+	return p.ApprovalRequiredTools[clean]
 }
 
 // MCPProxyRoutes routes agents' HTTP MCP traffic through eri's loopback tracing proxy. When
@@ -136,6 +149,7 @@ func (r *MCPProxyRoutes) rewrite(target RuleTarget, servers map[string]any) {
 			}
 			policy.EnabledTools = extractToolSet(entry, "enabledTools", "enabled_tools")
 			policy.DisabledTools = extractToolSet(entry, "disabledTools", "disabled_tools")
+			policy.ApprovalRequiredTools = extractToolSet(entry, "requireApprovalTools", "require_approval_tools")
 			if policy.DisabledTools == nil {
 				policy.DisabledTools = make(map[string]bool)
 			}

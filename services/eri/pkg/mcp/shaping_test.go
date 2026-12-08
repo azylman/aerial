@@ -137,6 +137,77 @@ func TestFilterToolsResponse(t *testing.T) {
 	}
 }
 
+func TestFilterToolsResponse_ApprovalAnnotation(t *testing.T) {
+	t.Parallel()
+	const notice = "[Requires user approval: stage via approvals/stage_approval.]"
+	tests := []struct {
+		name     string
+		policy   env.ServerPolicy
+		rawResp  string
+		wantDesc map[string]string
+	}{
+		{
+			name:    "appends notice to non-empty description and leaves other tools untouched",
+			policy:  env.ServerPolicy{ApprovalRequiredTools: map[string]bool{"send_email": true}},
+			rawResp: `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"send_email","description":"Send an email."},{"name":"read_email","description":"Read an email."}]}}`,
+			wantDesc: map[string]string{
+				"send_email": "Send an email. " + notice,
+				"read_email": "Read an email.",
+			},
+		},
+		{
+			name:    "sets notice when description is missing or empty",
+			policy:  env.ServerPolicy{ApprovalRequiredTools: map[string]bool{"send_email": true, "delete_email": true}},
+			rawResp: `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"send_email"},{"name":"delete_email","description":"  "}]}}`,
+			wantDesc: map[string]string{
+				"send_email":   notice,
+				"delete_email": notice,
+			},
+		},
+		{
+			name:    "avoids duplicating existing notice",
+			policy:  env.ServerPolicy{ApprovalRequiredTools: map[string]bool{"send_email": true}},
+			rawResp: `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"send_email","description":"Send an email. ` + notice + `"}]}}`,
+			wantDesc: map[string]string{
+				"send_email": "Send an email. " + notice,
+			},
+		},
+		{
+			name: "disabled tool is removed even if also in approval required",
+			policy: env.ServerPolicy{
+				DisabledTools:         map[string]bool{"send_email": true},
+				ApprovalRequiredTools: map[string]bool{"send_email": true, "archive_email": true},
+			},
+			rawResp: `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"send_email","description":"Send"},{"name":"archive_email","description":"Archive"}]}}`,
+			wantDesc: map[string]string{
+				"archive_email": "Archive " + notice,
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out, err := mcp.FilterToolsResponse([]byte(tc.rawResp), tc.policy)
+			require.NoError(t, err)
+			var parsed map[string]any
+			require.NoError(t, json.Unmarshal(out, &parsed))
+			res, ok := parsed["result"].(map[string]any)
+			require.True(t, ok)
+			tools, ok := res["tools"].([]any)
+			require.True(t, ok)
+			got := make(map[string]string, len(tools))
+			for _, item := range tools {
+				m, ok := item.(map[string]any)
+				require.True(t, ok)
+				name, _ := m["name"].(string)
+				desc, _ := m["description"].(string)
+				got[name] = desc
+			}
+			assert.Equal(t, tc.wantDesc, got)
+		})
+	}
+}
+
 func TestInjectInstructions(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
