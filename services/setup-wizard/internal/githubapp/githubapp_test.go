@@ -1,0 +1,541 @@
+package githubapp_test
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
+)
+
+func generateTestPEM(t *testing.T) string {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	block := &pem.Block{
+		Type:  "RSA PRIVATE KEY",
+		Bytes: x509.MarshalPKCS1PrivateKey(key),
+	}
+	return string(pem.EncodeToMemory(block))
+}
+
+func TestBuildManifest_Success(t *testing.T) {
+	t.Parallel()
+
+	m, err := githubapp.BuildManifest(githubapp.ManifestOptions{
+		RedirectURL: "https://aerial.lan/setup/github/callback",
+		SetupURL:    "https://aerial.lan/setup/github/installed",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "aerial-setup", m.Name)
+	assert.Equal(t, "https://aerial.lan", m.URL)
+	assert.Equal(t, "https://aerial.lan/setup/github/callback", m.RedirectURL)
+	assert.Equal(t, "https://aerial.lan/setup/github/installed", m.SetupURL)
+	assert.False(t, m.Public)
+	assert.Equal(t, map[string]string{
+		"contents":      "write",
+		"pull_requests": "write",
+		"metadata":      "read",
+	}, m.DefaultPermissions)
+	assert.Equal(t, map[string]any{"active": false}, m.HookAttributes)
+}
+
+func TestBuildManifest_ValidationErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		opts githubapp.ManifestOptions
+	}{
+		{
+			name: "missing redirect url",
+			opts: githubapp.ManifestOptions{},
+		},
+		{
+			name: "invalid redirect url scheme",
+			opts: githubapp.ManifestOptions{RedirectURL: "ftp://aerial.lan/cb"},
+		},
+		{
+			name: "invalid app url",
+			opts: githubapp.ManifestOptions{
+				RedirectURL: "https://aerial.lan/cb",
+				URL:         "not-a-url",
+			},
+		},
+		{
+			name: "invalid setup url",
+			opts: githubapp.ManifestOptions{
+				RedirectURL: "https://aerial.lan/cb",
+				SetupURL:    "://bad",
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := githubapp.BuildManifest(tc.opts)
+			assert.Error(t, err)
+		})
+	}
+}
+
+func TestExchangeManifestCode_Success(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/app-manifests/code-123/conversions", r.URL.Path)
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(githubapp.AppCredentials{
+			AppID:         42,
+			PEM:           "pem-fixture-body",
+			ClientID:      "Iv1.abc",
+			WebhookSecret: "whsec",
+			Slug:          "aerial-setup",
+			HTMLURL:       "https://github.com/apps/aerial-setup",
+		})
+	}))
+	t.Cleanup(srv.Close)
+
+	creds, err := githubapp.ExchangeManifestCode(t.Context(), srv.Client(), srv.URL, "code-123")
+	require.NoError(t, err)
+	assert.Equal(t, int64(42), creds.AppID)
+	assert.Equal(t, "Iv1.abc", creds.ClientID)
+	assert.Equal(t, "aerial-setup", creds.Slug)
+	assert.Equal(t, "https://github.com/apps/aerial-setup", creds.HTMLURL)
+}
+
+func TestExchangeManifestCode_Errors(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/app-manifests/bad-status/conversions":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"id":42,"pem":"pem-fixture-body"}`))
+		case "/app-manifests/bad-json/conversions":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte("{invalid"))
+		case "/app-manifests/missing-fields/conversions":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":0}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	_, err := githubapp.ExchangeManifestCode(t.Context(), srv.Client(), srv.URL, "")
+	assert.ErrorContains(t, err, "manifest code is required")
+
+	_, err = githubapp.ExchangeManifestCode(t.Context(), srv.Client(), srv.URL, "bad-status")
+	assert.ErrorContains(t, err, "status 404")
+	_, err = githubapp.ExchangeManifestCode(t.Context(), srv.Client(), srv.URL, "bad-json")
+	assert.ErrorContains(t, err, "decode manifest conversion response")
+	_, err = githubapp.ExchangeManifestCode(t.Context(), srv.Client(), srv.URL, "missing-fields")
+	assert.ErrorContains(t, err, "missing app id or private key")
+
+	closedSrv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closedSrv.Close()
+	_, err = githubapp.ExchangeManifestCode(t.Context(), closedSrv.Client(), closedSrv.URL, "unreachable")
+	assert.ErrorContains(t, err, "exchange manifest code")
+}
+
+func TestCreateConfigPR_NewBranchAndNewPR(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	written := map[string]string{}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/99/access_tokens":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"token":"ghs_test_token","expires_at":"2099-01-01T00:00:00Z"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/git/ref/heads/main":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"object":{"sha":"base-sha-123"}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/git/refs":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"ref":"refs/heads/setup/addons"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/contents/k8s/addon.yaml":
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodPut && r.URL.Path == "/repos/acme/aerial-config/contents/k8s/addon.yaml":
+			var body struct {
+				Content string `json:"content"`
+			}
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			decoded, err := base64.StdEncoding.DecodeString(body.Content)
+			require.NoError(t, err)
+			mu.Lock()
+			written["k8s/addon.yaml"] = string(decoded)
+			mu.Unlock()
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"content":{"sha":"file-sha"}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/pulls":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"number":7,"html_url":"https://github.com/acme/aerial-config/pull/7"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	res, err := githubapp.CreateConfigPR(t.Context(), githubapp.ConfigPROptions{
+		AppID:          12,
+		InstallationID: 99,
+		PrivateKeyPEM:  generateTestPEM(t),
+		Owner:          "acme",
+		Repo:           "aerial-config",
+		Branch:         "setup/addons",
+		Title:          "feat: enable addons",
+		Body:           "Configured by Setup Wizard",
+		Files: map[string]string{
+			"k8s/addon.yaml": "apiVersion: v1\n",
+		},
+		APIBaseURL: srv.URL,
+		HTTPClient: srv.Client(),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 7, res.Number)
+	assert.Equal(t, "https://github.com/acme/aerial-config/pull/7", res.HTMLURL)
+	assert.Equal(t, "setup/addons", res.Branch)
+	assert.Equal(t, "apiVersion: v1\n", written["k8s/addon.yaml"])
+}
+
+func TestCreateConfigPR_ExistingBranchFileAndPR(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/99/access_tokens":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"token":"ghs_test_token","expires_at":"2099-01-01T00:00:00Z"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/git/ref/heads/main":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"object":{"sha":"base-sha-123"}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/git/refs":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/acme/aerial-config/git/refs/heads/setup/addons":
+			assert.Fail(t, "expected existing branch with open PR not to be force-reset")
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/contents/config.yaml":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"sha":"old-file-sha"}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/repos/acme/aerial-config/contents/config.yaml":
+			var body struct {
+				SHA string `json:"sha"`
+			}
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			assert.Equal(t, "old-file-sha", body.SHA)
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/pulls":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/pulls":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`[{"number":11,"html_url":"https://github.com/acme/aerial-config/pull/11"}]`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	res, err := githubapp.CreateConfigPR(t.Context(), githubapp.ConfigPROptions{
+		AppID:          12,
+		InstallationID: 99,
+		PrivateKeyPEM:  generateTestPEM(t),
+		Owner:          "acme",
+		Repo:           "aerial-config",
+		Branch:         "setup/addons",
+		Title:          "feat: update config",
+		Files:          map[string]string{"config.yaml": "timezone: UTC\n"},
+		APIBaseURL:     srv.URL,
+		HTTPClient:     srv.Client(),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 11, res.Number)
+	assert.Equal(t, "https://github.com/acme/aerial-config/pull/11", res.HTMLURL)
+}
+
+func TestCreateConfigPR_ValidationErrors(t *testing.T) {
+	t.Parallel()
+
+	pemKey := generateTestPEM(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+
+	tests := []struct {
+		name    string
+		opts    githubapp.ConfigPROptions
+		wantErr string
+	}{
+		{
+			name:    "missing owner",
+			opts:    githubapp.ConfigPROptions{AppID: 12, InstallationID: 99, PrivateKeyPEM: pemKey, APIBaseURL: srv.URL, HTTPClient: srv.Client(), Repo: "r", Branch: "b", Title: "t", Files: map[string]string{"a": "b"}},
+			wantErr: "owner is required",
+		},
+		{
+			name:    "missing repo",
+			opts:    githubapp.ConfigPROptions{AppID: 12, InstallationID: 99, PrivateKeyPEM: pemKey, APIBaseURL: srv.URL, HTTPClient: srv.Client(), Owner: "o", Branch: "b", Title: "t", Files: map[string]string{"a": "b"}},
+			wantErr: "repo is required",
+		},
+		{
+			name:    "missing branch",
+			opts:    githubapp.ConfigPROptions{AppID: 12, InstallationID: 99, PrivateKeyPEM: pemKey, APIBaseURL: srv.URL, HTTPClient: srv.Client(), Owner: "o", Repo: "r", Title: "t", Files: map[string]string{"a": "b"}},
+			wantErr: "branch is required",
+		},
+		{
+			name:    "missing title",
+			opts:    githubapp.ConfigPROptions{AppID: 12, InstallationID: 99, PrivateKeyPEM: pemKey, APIBaseURL: srv.URL, HTTPClient: srv.Client(), Owner: "o", Repo: "r", Branch: "b", Files: map[string]string{"a": "b"}},
+			wantErr: "title is required",
+		},
+		{
+			name:    "missing files",
+			opts:    githubapp.ConfigPROptions{AppID: 12, InstallationID: 99, PrivateKeyPEM: pemKey, APIBaseURL: srv.URL, HTTPClient: srv.Client(), Owner: "o", Repo: "r", Branch: "b", Title: "t"},
+			wantErr: "at least one file is required",
+		},
+		{
+			name:    "invalid app config",
+			opts:    githubapp.ConfigPROptions{Owner: "o", Repo: "r", Branch: "b", Title: "t", Files: map[string]string{"a": "b"}},
+			wantErr: "init github app token source",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := githubapp.CreateConfigPR(t.Context(), tc.opts)
+			assert.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
+func newFailureTestServer(t *testing.T, failStep string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handleFailureStep(w, r, failStep)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func handleFailureStep(w http.ResponseWriter, r *http.Request, failStep string) {
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/app/installations/99/access_tokens":
+		if failStep == "mint" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"token":"ghs_test_token","expires_at":"2099-01-01T00:00:00Z"}`))
+	case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/git/ref/heads/main":
+		handleBaseRefFailure(w, failStep)
+	case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/git/refs":
+		handleCreateBranchFailure(w, failStep)
+	case r.Method == http.MethodPatch && r.URL.Path == "/repos/acme/aerial-config/git/refs/heads/setup/addons":
+		w.WriteHeader(http.StatusInternalServerError)
+	case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/contents/a.yaml":
+		handleGetFileFailure(w, failStep)
+	case r.Method == http.MethodPut && r.URL.Path == "/repos/acme/aerial-config/contents/a.yaml":
+		handlePutFileFailure(w, failStep)
+	case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/pulls":
+		handleCreatePRFailure(w, failStep)
+	case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/pulls":
+		handleListPRFailure(w, failStep)
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func closeConn(w http.ResponseWriter) {
+	if hj, ok := w.(http.Hijacker); ok {
+		if conn, _, err := hj.Hijack(); err == nil {
+			if closeErr := conn.Close(); closeErr != nil {
+				return
+			}
+		}
+	}
+}
+
+func handleCreateBranchFailure(w http.ResponseWriter, failStep string) {
+	switch failStep {
+	case "create_branch_eof":
+		closeConn(w)
+	case "create_branch":
+		w.WriteHeader(http.StatusInternalServerError)
+	case "update_branch":
+		w.WriteHeader(http.StatusUnprocessableEntity)
+	default:
+		w.WriteHeader(http.StatusCreated)
+	}
+}
+
+func handlePutFileFailure(w http.ResponseWriter, failStep string) {
+	switch failStep {
+	case "put_file_eof":
+		closeConn(w)
+	case "put_file":
+		w.WriteHeader(http.StatusInternalServerError)
+	default:
+		w.WriteHeader(http.StatusCreated)
+	}
+}
+
+func handleListPRFailure(w http.ResponseWriter, failStep string) {
+	switch failStep {
+	case "list_pr_eof":
+		closeConn(w)
+	case "list_pr":
+		w.WriteHeader(http.StatusInternalServerError)
+	default:
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`[]`))
+	}
+}
+
+func handleBaseRefFailure(w http.ResponseWriter, failStep string) {
+	switch failStep {
+	case "base_ref_eof":
+		closeConn(w)
+	case "base_ref":
+		w.WriteHeader(http.StatusInternalServerError)
+	case "base_ref_json":
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	default:
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"object":{"sha":"base-sha-123"}}`))
+	}
+}
+
+func handleGetFileFailure(w http.ResponseWriter, failStep string) {
+	switch failStep {
+	case "get_file_eof":
+		closeConn(w)
+	case "get_file":
+		w.WriteHeader(http.StatusInternalServerError)
+	case "get_file_json":
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{invalid`))
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func handleCreatePRFailure(w http.ResponseWriter, failStep string) {
+	switch failStep {
+	case "create_pr_eof":
+		closeConn(w)
+	case "create_pr":
+		w.WriteHeader(http.StatusInternalServerError)
+	case "create_pr_json":
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{}`))
+	case "list_pr_eof", "list_pr", "list_pr_empty":
+		w.WriteHeader(http.StatusUnprocessableEntity)
+	default:
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"number":7,"html_url":"https://github.com/acme/aerial-config/pull/7"}`))
+	}
+}
+
+func TestCreateConfigPR_APIFailures(t *testing.T) {
+	t.Parallel()
+
+	pemKey := generateTestPEM(t)
+
+	tests := []struct {
+		name     string
+		failStep string
+		wantErr  string
+	}{
+		{name: "mint token fails", failStep: "mint", wantErr: "mint installation token"},
+		{name: "get base ref transport error", failStep: "base_ref_eof", wantErr: "git/ref/heads/main"},
+		{name: "get base ref fails", failStep: "base_ref", wantErr: "get base branch ref failed with status 500"},
+		{name: "get base ref bad json", failStep: "base_ref_json", wantErr: "invalid git ref response"},
+		{name: "create branch transport error", failStep: "create_branch_eof", wantErr: "git/refs"},
+		{name: "create branch fails", failStep: "create_branch", wantErr: "create branch failed with status 500"},
+		{name: "update branch fails", failStep: "update_branch", wantErr: "update branch failed with status 500"},
+		{name: "get file transport error", failStep: "get_file_eof", wantErr: "contents/a.yaml"},
+		{name: "get file fails", failStep: "get_file", wantErr: "get file metadata failed with status 500"},
+		{name: "get file bad json", failStep: "get_file_json", wantErr: "decode existing file metadata"},
+		{name: "put file transport error", failStep: "put_file_eof", wantErr: "contents/a.yaml"},
+		{name: "put file fails", failStep: "put_file", wantErr: "put file failed with status 500"},
+		{name: "create pr transport error", failStep: "create_pr_eof", wantErr: "pulls"},
+		{name: "create pr fails", failStep: "create_pr", wantErr: "create pull request failed with status 500"},
+		{name: "create pr bad json", failStep: "create_pr_json", wantErr: "invalid pull request response"},
+		{name: "list pr transport error", failStep: "list_pr_eof", wantErr: "pulls"},
+		{name: "list pr fails", failStep: "list_pr", wantErr: "list pull requests failed with status 500"},
+		{name: "list pr empty", failStep: "list_pr_empty", wantErr: "could not be located"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := newFailureTestServer(t, tc.failStep)
+			_, err := githubapp.CreateConfigPR(t.Context(), githubapp.ConfigPROptions{
+				AppID:          12,
+				InstallationID: 99,
+				PrivateKeyPEM:  pemKey,
+				Owner:          "acme",
+				Repo:           "aerial-config",
+				Branch:         "setup/addons",
+				Title:          "feat: test",
+				Files:          map[string]string{"a.yaml": "k: v\n"},
+				APIBaseURL:     srv.URL,
+				HTTPClient:     srv.Client(),
+			})
+			assert.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
+func TestCreateConfigPR_ExistingBranchListPRFailureDoesNotForceReset(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/99/access_tokens":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"token":"ghs_test_token","expires_at":"2099-01-01T00:00:00Z"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/git/ref/heads/main":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"object":{"sha":"base-sha-123"}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/git/refs":
+			w.WriteHeader(http.StatusUnprocessableEntity)
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/pulls":
+			w.WriteHeader(http.StatusInternalServerError)
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/acme/aerial-config/git/refs/heads/setup/addons":
+			assert.Fail(t, "must not force-reset branch when open PR lookup fails")
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	_, err := githubapp.CreateConfigPR(t.Context(), githubapp.ConfigPROptions{
+		AppID:          12,
+		InstallationID: 99,
+		PrivateKeyPEM:  generateTestPEM(t),
+		Owner:          "acme",
+		Repo:           "aerial-config",
+		Branch:         "setup/addons",
+		Title:          "feat: enable addons",
+		Files:          map[string]string{"config.yaml": "ok: true\n"},
+		APIBaseURL:     srv.URL,
+		HTTPClient:     srv.Client(),
+	})
+	assert.ErrorContains(t, err, "list pull requests failed with status 500")
+}

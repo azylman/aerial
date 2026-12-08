@@ -1,0 +1,19 @@
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "guard",
+    srcs = ["guard.go"],
+    importpath = "github.com/azylman/aerial/services/setup-wizard/internal/guard",
+    visibility = ["//services/setup-wizard:__subpackages__"],
+)
+
+go_test(
+    name = "guard_test",
+    srcs = ["guard_test.go"],
+    deps = [
+        ":guard",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)
