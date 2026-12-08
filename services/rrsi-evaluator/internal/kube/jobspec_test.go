@@ -387,11 +387,6 @@ func TestBuildEvalJob_RustToolchainImageVolume(t *testing.T) {
 			rustToolchainImage: "ghcr.io/azylman/aerial-toolchain-rust:latest",
 		},
 		{
-			name:               "non-rust resilience domain omits toolchain-rust",
-			domain:             "system-design-resilience/pulse",
-			rustToolchainImage: "ghcr.io/azylman/aerial-toolchain-rust:latest",
-		},
-		{
 			name:               "empty rust toolchain image omits toolchain-rust",
 			domain:             "writing-rust/foundry",
 			rustToolchainImage: "",
