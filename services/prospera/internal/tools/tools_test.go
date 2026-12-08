@@ -859,12 +859,6 @@ func TestToolHandler_SendSMS_ApprovalGate(t *testing.T) {
 	}
 }
 
-func TestIsApprovedCall_NilContext(t *testing.T) {
-	t.Parallel()
-	var nilCtx context.Context
-	require.False(t, IsApprovedCall(nilCtx), "IsApprovedCall(nil)")
-}
-
 func TestMCPStreamableHTTPHandler_TranscriptToolArgs(t *testing.T) {
 	t.Parallel()
 

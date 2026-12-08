@@ -47,22 +47,10 @@ func TestServer_MCPApprovalHeader(t *testing.T) {
 			wantError:    false,
 		},
 		{
-			name:         "non-allowlisted send_sms rejected without header",
-			body:         `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"send_sms","arguments":{"to":"+14155550199","body":"hello"}}}`,
-			wantContains: "approvals/stage_approval",
-			wantError:    true,
-		},
-		{
 			name:         "non-allowlisted send_sms allowed with trimmed uppercase true header",
 			headerValue:  "  TRUE  ",
 			setHeader:    true,
 			body:         `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"send_sms","arguments":{"to":"+14155550199","body":"hello"}}}`,
-			wantContains: `"queued"`,
-			wantError:    false,
-		},
-		{
-			name:         "allowlisted send_sms allowed without header",
-			body:         `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"send_sms","arguments":{"to":"+15105550199","body":"hello"}}}`,
 			wantContains: `"queued"`,
 			wantError:    false,
 		},

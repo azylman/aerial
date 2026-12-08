@@ -44,9 +44,6 @@ func WithApprovedCall(ctx context.Context, approved bool) context.Context {
 
 // IsApprovedCall reports whether ctx carries an explicit user approval marker.
 func IsApprovedCall(ctx context.Context) bool {
-	if ctx == nil {
-		return false
-	}
 	approved, ok := ctx.Value(approvedCallCtxKey{}).(bool)
 	return ok && approved
 }
