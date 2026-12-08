@@ -597,9 +597,12 @@ func formatStatusSummary(card Card) string {
 	}
 	failedCount := countStageSteps(card.Steps, StageFailed)
 	var line string
-	if card.Finalized {
+	switch {
+	case card.Finalized && card.AccentColor == ColorCancelled:
+		line = fmt.Sprintf("-# Cancelled · %d of %d completed", doneCount, totalCount)
+	case card.Finalized:
 		line = fmt.Sprintf("-# Done · %d of %d completed", doneCount, totalCount)
-	} else {
+	default:
 		line = fmt.Sprintf("-# In progress · %d of %d done", doneCount, totalCount)
 	}
 	if failedCount > 0 {
