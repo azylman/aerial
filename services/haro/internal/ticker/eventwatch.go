@@ -28,6 +28,7 @@ import (
 // EventWatchFireRequest is the input payload for HaroEventWatch.Fire.
 type EventWatchFireRequest struct {
 	TriggerID     string `json:"trigger_id,omitempty"`
+	Title         string `json:"title,omitempty"`
 	ContextHeader string `json:"context_header,omitempty"`
 	EventID       string `json:"event_id"`
 }
@@ -117,6 +118,7 @@ func (w *HaroEventWatch) Fire(ctx restate.ObjectContext, req EventWatchFireReque
 		_, dispErr := dispatch.TraceFire(stepCtx, model.ScheduleTypeEventWatch, loaded.ID, func(dispCtx context.Context) (dispatch.PromptDispatchResponse, error) {
 			return w.dispatcher.DispatchPrompt(dispCtx, dispatch.PromptDispatchRequest{
 				ChannelID: loaded.ChannelID,
+				Title:     req.Title,
 				MessageID: msgID,
 				Prompt:    prompt,
 				Effort:    loaded.Effort,
@@ -186,6 +188,7 @@ func HandleExternalEvent(ctx context.Context, db *sql.DB, restateIngressURL stri
 		}
 		payload := EventWatchFireRequest{
 			TriggerID:     trig.ID,
+			Title:         ev.Title,
 			ContextHeader: ev.ContextHeader,
 			EventID:       ev.EventID,
 		}
