@@ -21,7 +21,6 @@ import (
 
 const (
 	errDomain                   = "setup-wizard.haroclient"
-	defaultBaseURL              = "http://haro.default.svc.cluster.local:4005"
 	defaultSATokenPath          = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 	inboxHeartbeatTitlePrefix   = "Inbox Heartbeat"
 	inboxHeartbeatCron          = "*/30 * * * *"
@@ -161,10 +160,6 @@ type Client struct {
 
 // NewClient constructs a Haro client with explicit dependencies.
 func NewClient(baseURL, saTokenPath string, httpClient *http.Client) *Client {
-	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if base == "" {
-		base = defaultBaseURL
-	}
 	tokenPath := strings.TrimSpace(saTokenPath)
 	if tokenPath == "" {
 		tokenPath = defaultSATokenPath
@@ -177,7 +172,7 @@ func NewClient(baseURL, saTokenPath string, httpClient *http.Client) *Client {
 		}
 	}
 	return &Client{
-		baseURL:     base,
+		baseURL:     strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 		saTokenPath: tokenPath,
 		httpClient:  client,
 	}
@@ -304,22 +299,15 @@ func watchAlreadyExists(rawText, source, target, eventType string) bool {
 	if trimmed == "" {
 		return false
 	}
-	var list []eventWatchEntry
-	if err := json.Unmarshal([]byte(trimmed), &list); err == nil {
-		return slices.ContainsFunc(list, func(e eventWatchEntry) bool {
-			return strings.EqualFold(e.Source, source) && e.Target == target && e.EventType == eventType
-		})
-	}
 	var env struct {
-		Watches []eventWatchEntry `json:"watches"`
+		EventWatches []eventWatchEntry `json:"event_watches"`
 	}
-	if err := json.Unmarshal([]byte(trimmed), &env); err == nil && len(env.Watches) > 0 {
-		return slices.ContainsFunc(env.Watches, func(e eventWatchEntry) bool {
+	if err := json.Unmarshal([]byte(trimmed), &env); err == nil {
+		return slices.ContainsFunc(env.EventWatches, func(e eventWatchEntry) bool {
 			return strings.EqualFold(e.Source, source) && e.Target == target && e.EventType == eventType
 		})
 	}
-	// Fallback for human-readable MCP text output.
-	return strings.Contains(trimmed, source) && strings.Contains(trimmed, target) && strings.Contains(trimmed, eventType)
+	return false
 }
 
 func (c *Client) listSchedules(ctx context.Context) ([]scheduleSummary, error) {
@@ -345,20 +333,13 @@ func (c *Client) listSchedules(ctx context.Context) ([]scheduleSummary, error) {
 	if len(trimmed) == 0 {
 		return nil, nil
 	}
-	if trimmed[0] == '[' {
-		var list []scheduleSummary
-		if err := json.Unmarshal(trimmed, &list); err != nil {
-			return nil, oops.In(errDomain).Wrapf(err, "decode haro schedules")
-		}
-		return list, nil
-	}
 	var env struct {
-		Schedules []scheduleSummary `json:"schedules"`
+		Heartbeats []scheduleSummary `json:"heartbeats"`
 	}
 	if err := json.Unmarshal(trimmed, &env); err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "decode haro schedules envelope")
+		return nil, oops.In(errDomain).Wrapf(err, "decode haro schedules response")
 	}
-	return env.Schedules, nil
+	return env.Heartbeats, nil
 }
 
 func (c *Client) callMCPTool(ctx context.Context, toolName string, arguments map[string]any) (string, error) {

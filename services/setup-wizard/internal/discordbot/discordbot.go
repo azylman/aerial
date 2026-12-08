@@ -20,7 +20,6 @@ import (
 
 const (
 	errDomain            = "setup-wizard.discordbot"
-	defaultBaseURL       = "https://discord.com/api/v10"
 	defaultAssistantName = "Aerial"
 	invitePermissions    = "377957239872"
 	maxResponseBytes     = 1 << 20
@@ -44,10 +43,6 @@ type Client struct {
 
 // NewClient constructs a Discord API client with explicit dependencies.
 func NewClient(baseURL string, httpClient *http.Client) *Client {
-	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if base == "" {
-		base = defaultBaseURL
-	}
 	client := httpClient
 	if client == nil {
 		client = &http.Client{
@@ -56,7 +51,7 @@ func NewClient(baseURL string, httpClient *http.Client) *Client {
 		}
 	}
 	return &Client{
-		baseURL:    base,
+		baseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 		httpClient: client,
 	}
 }

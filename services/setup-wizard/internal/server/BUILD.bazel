@@ -7,6 +7,7 @@ go_library(
     importpath = "github.com/azylman/aerial/services/setup-wizard/internal/server",
     visibility = ["//services/setup-wizard:__subpackages__"],
     deps = [
+        "//pkg/githubauth",
         "//services/setup-wizard/internal/addons",
         "//services/setup-wizard/internal/discordbot",
         "//services/setup-wizard/internal/githubapp",

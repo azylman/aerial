@@ -3,13 +3,20 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -54,11 +61,13 @@ func (f *fakeInfisical) SecretExists(_ context.Context, _, _, key string) (bool,
 }
 
 type fakeK8s struct {
-	modeInfo k8sboot.ModeInfo
-	cluster  k8sboot.ClusterSummary
-	secrets  map[string][]byte
-	fluxRepo string
-	err      error
+	modeInfo   k8sboot.ModeInfo
+	cluster    k8sboot.ClusterSummary
+	secrets    map[string][]byte
+	fluxRepo   string
+	err        error
+	clusterErr error
+	fluxErr    error
 }
 
 func (f *fakeK8s) DetectMode(_ context.Context) (k8sboot.ModeInfo, error) {
@@ -66,6 +75,9 @@ func (f *fakeK8s) DetectMode(_ context.Context) (k8sboot.ModeInfo, error) {
 }
 
 func (f *fakeK8s) ClusterStatus(_ context.Context) (k8sboot.ClusterSummary, error) {
+	if f.clusterErr != nil {
+		return k8sboot.ClusterSummary{}, f.clusterErr
+	}
 	return f.cluster, f.err
 }
 
@@ -78,6 +90,9 @@ func (f *fakeK8s) ApplyBootstrapSecrets(_ context.Context, data map[string][]byt
 }
 
 func (f *fakeK8s) ApplyFluxGitRepository(_ context.Context, repoURL, _ string) error {
+	if f.fluxErr != nil {
+		return f.fluxErr
+	}
 	if f.err != nil {
 		return f.err
 	}
@@ -117,17 +132,28 @@ func (f *fakeHaro) ProvisionSocialEventWatches(_ context.Context, _ haroclient.S
 }
 
 type fakeGitHubApp struct {
-	creds githubapp.AppCredentials
-	pr    githubapp.PRResult
-	err   error
+	creds         githubapp.AppCredentials
+	pr            githubapp.PRResult
+	existingFiles map[string]string
+	lastPROpts    githubapp.ConfigPROptions
+	err           error
 }
 
 func (f *fakeGitHubApp) ExchangeManifestCode(_ context.Context, _ string) (githubapp.AppCredentials, error) {
 	return f.creds, f.err
 }
 
-func (f *fakeGitHubApp) CreateConfigPR(_ context.Context, _ githubapp.ConfigPROptions) (githubapp.PRResult, error) {
+func (f *fakeGitHubApp) CreateConfigPR(_ context.Context, opts githubapp.ConfigPROptions) (githubapp.PRResult, error) {
+	f.lastPROpts = opts
 	return f.pr, f.err
+}
+
+func (f *fakeGitHubApp) ReadFile(_ context.Context, _ githubapp.ConfigPROptions, filePath string) (string, bool, error) {
+	if f.err != nil {
+		return "", false, f.err
+	}
+	content, ok := f.existingFiles[filePath]
+	return content, ok, nil
 }
 
 func newLocalReq(method, target string, body any) *http.Request {
@@ -252,14 +278,45 @@ func TestServer_GitHubManifestAndCallback(t *testing.T) {
 		"redirect_url": "http://setup.lan:8090/api/github/callback",
 	}))
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), `"aerial-setup"`)
+	var manifest struct {
+		Name        string `json:"name"`
+		RedirectURL string `json:"redirect_url"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &manifest))
+	assert.Equal(t, "aerial-setup", manifest.Name)
+	u, err := url.Parse(manifest.RedirectURL)
+	require.NoError(t, err)
+	state := u.Query().Get("state")
+	require.NotEmpty(t, state)
 
+	// Missing or invalid state must be rejected with 403.
 	rec = httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback?code=temp-code", nil))
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	// Valid state succeeds and stores credentials without echoing PEM.
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback?code=temp-code&state="+url.QueryEscape(state), nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"app_id":42`)
 	assert.NotContains(t, rec.Body.String(), "PRIVATE-KEY-PEM-SECRET")
 	assert.Equal(t, []byte("PRIVATE-KEY-PEM-SECRET"), k8s.secrets["GITHUB_APP_PRIVATE_KEY"])
+
+	// Replay of the same state must be rejected.
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback?code=temp-code&state="+url.QueryEscape(state), nil))
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	// Subsequent identity PR reuses stored AppID + PEM without passing private key in request.
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/identity", map[string]any{
+		"assistant_name":         "Nova",
+		"github_installation_id": 99,
+		"config_repo_owner":      "org",
+		"config_repo_name":       "aerial-config",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"pr"`)
 }
 
 func TestServer_BootstrapAndIdentity(t *testing.T) {
@@ -407,18 +464,25 @@ func TestServer_ErrorPathsAndPRCreation(t *testing.T) {
 
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback", nil))
-	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Equal(t, http.StatusForbidden, rec.Code)
 
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", http.NoBody))
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 
 	// Bad JSON & validation errors.
+	ghFake := &fakeGitHubApp{
+		pr: githubapp.PRResult{Number: 9, HTMLURL: "https://github.com/o/r/pull/9"},
+		existingFiles: map[string]string{
+			"config.yaml": "timezone: America/Los_Angeles\nengine: claude\nmodel: old\n",
+			oauthYAMLPath: "alert_url: http://alert\nproviders:\n  x:\n    auth_type: oauth2\n",
+		},
+	}
 	s := NewServer(Deps{
 		K8s:       &fakeK8s{},
 		Infisical: &fakeInfisical{projectID: "p1"},
 		Discord:   &fakeDiscord{err: errors.New("invalid")},
-		GitHubApp: &fakeGitHubApp{pr: githubapp.PRResult{Number: 9, HTMLURL: "https://github.com/o/r/pull/9"}},
+		GitHubApp: ghFake,
 	})
 	sh := s.Handler()
 
@@ -469,6 +533,8 @@ func TestServer_ErrorPathsAndPRCreation(t *testing.T) {
 	sh.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/engines/auth", engPayload))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"number":9`)
+	assert.Contains(t, ghFake.lastPROpts.Files["config.yaml"], "timezone: America/Los_Angeles")
+	assert.Contains(t, ghFake.lastPROpts.Files["config.yaml"], "engine: agy")
 
 	addonPayload := map[string]any{}
 	maps.Copy(addonPayload, prFields)
@@ -476,6 +542,16 @@ func TestServer_ErrorPathsAndPRCreation(t *testing.T) {
 	sh.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/cloudflare", addonPayload))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"number":9`)
+	assert.Contains(t, ghFake.lastPROpts.Files[oauthYAMLPath], "alert_url: http://alert")
+	assert.Contains(t, ghFake.lastPROpts.Files[oauthYAMLPath], "cloudflare:")
+	assert.Contains(t, ghFake.lastPROpts.Files[oauthYAMLPath], "x:")
+
+	// Disallowed secret key on addon must return 400 without writing.
+	rec = httptest.NewRecorder()
+	sh.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/cloudflare", map[string]any{
+		"secrets": map[string]string{"DISCORD_BOT_TOKEN": "hijack"},
+	}))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
 }
 
 func TestServer_UpstreamFailuresAndStaticFiles(t *testing.T) {
@@ -509,8 +585,10 @@ func TestServer_UpstreamFailuresAndStaticFiles(t *testing.T) {
 	fh.ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/status", nil))
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 
+	cbState, err := failSrv.issueManifestState()
+	require.NoError(t, err)
 	rec = httptest.NewRecorder()
-	fh.ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback?code=c", nil))
+	fh.ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback?code=c&state="+cbState, nil))
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 
 	rec = httptest.NewRecorder()
@@ -572,12 +650,23 @@ func TestServer_UpstreamFailuresAndStaticFiles(t *testing.T) {
 	noHaro.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/identity", map[string]any{"assistant_name": "bad\nname"}))
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 
-	// Default GitHubApp client error paths (no network).
-	defGH := defaultGitHubAppClient{}
-	_, err := defGH.ExchangeManifestCode(t.Context(), "")
-	assert.Error(t, err)
-	_, err = defGH.CreateConfigPR(t.Context(), githubapp.ConfigPROptions{})
-	assert.Error(t, err)
+	// Default GitHubApp client forwards requests to the configured apiBaseURL.
+	var hitExchange bool
+	ghStub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/app-manifests/my-code/conversions" {
+			hitExchange = true
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":7,"pem":"PEM-VAL","slug":"s"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(ghStub.Close)
+	defGH := defaultGitHubAppClient{apiBaseURL: ghStub.URL, httpClient: ghStub.Client()}
+	creds, err := defGH.ExchangeManifestCode(t.Context(), "my-code")
+	require.NoError(t, err)
+	assert.True(t, hitExchange)
+	assert.Equal(t, int64(7), creds.AppID)
 
 	// fetchOAuthStatus non-200 and invalid JSON.
 	badOAuth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -596,15 +685,23 @@ func TestServer_UpstreamFailuresAndStaticFiles(t *testing.T) {
 	_, err = noHaro.fetchOAuthStatus(t.Context(), badJSONOAuth.URL)
 	assert.Error(t, err)
 
-	// Bad JSON across POST handlers.
+	// Bad JSON across POST handlers against a fully configured healthy server.
+	healthySrv := NewServer(Deps{
+		K8s:                &fakeK8s{},
+		Infisical:          &fakeInfisical{projectID: "p1"},
+		InfisicalProjectID: "p1",
+		Discord:            &fakeDiscord{},
+		Haro:               &fakeHaro{},
+	})
 	for _, ep := range []string{"/api/discord/verify", "/api/github/manifest", "/api/bootstrap", "/api/engines/auth", "/api/addons/google"} {
 		badReq := httptest.NewRequest(http.MethodPost, ep, bytes.NewBufferString("{bad"))
 		badReq.Host = "setup.lan:8090"
 		badReq.Header.Set("Origin", "http://setup.lan:8090")
 		badReq.Header.Set(guard.SetupHeader, guard.SetupHeaderValue)
 		r := httptest.NewRecorder()
-		failSrv.Handler().ServeHTTP(r, badReq)
-		assert.GreaterOrEqual(t, r.Code, http.StatusBadRequest)
+		healthySrv.Handler().ServeHTTP(r, badReq)
+		assert.Equal(t, http.StatusBadRequest, r.Code, "endpoint %s", ep)
+		assert.Contains(t, r.Body.String(), "decode json request", "endpoint %s", ep)
 	}
 }
 
@@ -701,10 +798,21 @@ func TestServer_PRFailuresAndOptOut(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.NotContains(t, rec.Body.String(), "heartbeat_status")
 
+	// Opt-out watch_events=false WITH channel_id must NOT trigger deferred watch.
+	rec = httptest.NewRecorder()
+	okInfFailPR.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/bluesky", map[string]any{
+		"channel_id": "123456789012345678",
+		"accounts": []map[string]any{
+			{"alias": "a", "handle": "a.bsky.social", "watch_events": false},
+		},
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "watches_status")
+
+	// Missing channel_id separately skips watch provisioning.
 	rec = httptest.NewRecorder()
 	okInfFailPR.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/bluesky", map[string]any{
 		"accounts": []map[string]any{
-			{"alias": "a", "handle": "a.bsky.social", "watch_events": false},
 			{"alias": "b", "handle": "b.bsky.social"},
 		},
 	}))
@@ -724,4 +832,183 @@ func TestServer_PRFailuresAndOptOut(t *testing.T) {
 	slugSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/status", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"oauth_status_error":"unreachable"`)
+}
+
+func TestDefaultGitHubAppClient_ReadFile(t *testing.T) {
+	t.Parallel()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	pemBytes := pem.EncodeToMemory(&pem.Block{
+		Type:  "RSA PRIVATE KEY",
+		Bytes: x509.MarshalPKCS1PrivateKey(key),
+	})
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/2/access_tokens":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"token":"inst-tok","expires_at":"2099-01-01T00:00:00Z"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/org/cfg/contents/config.yaml":
+			encoded := base64.StdEncoding.EncodeToString([]byte("timezone: UTC\n"))
+			_ = json.NewEncoder(w).Encode(map[string]string{"content": encoded, "encoding": "base64"})
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/org/cfg/contents/err.yaml":
+			w.WriteHeader(http.StatusInternalServerError)
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/org/cfg/contents/badjson.yaml":
+			_, _ = w.Write([]byte("{bad"))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/org/cfg/contents/badb64.yaml":
+			_ = json.NewEncoder(w).Encode(map[string]string{"content": "!!!not-base64!!!", "encoding": "base64"})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	client := defaultGitHubAppClient{apiBaseURL: srv.URL, httpClient: srv.Client()}
+	opts := githubapp.ConfigPROptions{
+		AppID:          1,
+		InstallationID: 2,
+		PrivateKeyPEM:  string(pemBytes),
+		Owner:          "org",
+		Repo:           "cfg",
+	}
+
+	got, found, err := client.ReadFile(t.Context(), opts, "config.yaml")
+	require.NoError(t, err)
+	assert.True(t, found)
+	assert.Equal(t, "timezone: UTC\n", got)
+
+	_, found, err = client.ReadFile(t.Context(), opts, "missing.yaml")
+	require.NoError(t, err)
+	assert.False(t, found)
+
+	_, _, err = client.ReadFile(t.Context(), opts, "err.yaml")
+	assert.Error(t, err)
+	_, _, err = client.ReadFile(t.Context(), opts, "badjson.yaml")
+	assert.Error(t, err)
+	_, _, err = client.ReadFile(t.Context(), opts, "badb64.yaml")
+	assert.Error(t, err)
+
+	// CreateConfigPR forwards apiBaseURL and httpClient to the stub server.
+	opts.Branch = "setup/test"
+	opts.Title = "test"
+	opts.Files = map[string]string{"a.txt": "hi"}
+	_, err = client.CreateConfigPR(t.Context(), opts)
+	assert.Error(t, err)
+}
+
+func TestServer_CallbackAndStorageEdgeGuards(t *testing.T) {
+	t.Parallel()
+
+	// Callback with valid state but missing code -> 400.
+	empty := NewServer(Deps{})
+	st, err := empty.issueManifestState()
+	require.NoError(t, err)
+	rec := httptest.NewRecorder()
+	empty.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback?state="+st, nil))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	// Callback with valid state and code but no credential store -> 503.
+	st, err = empty.issueManifestState()
+	require.NoError(t, err)
+	rec = httptest.NewRecorder()
+	empty.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback?code=c&state="+st, nil))
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+
+	// storeGitHubAppCreds returns error when no store is configured.
+	assert.Error(t, empty.storeGitHubAppCreds(t.Context(), githubapp.AppCredentials{AppID: 1, PEM: "P"}))
+
+	// Addon secrets submitted without Infisical configured -> 502.
+	rec = httptest.NewRecorder()
+	empty.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/cloudflare", map[string]any{
+		"secrets": map[string]string{"CLOUDFLARE_MCP_TOKEN": "tok"},
+	}))
+	assert.Equal(t, http.StatusBadGateway, rec.Code)
+
+	// Addon PR with conflicting oauth2 callback_base_url -> 400.
+	conflictSrv := NewServer(Deps{
+		GitHubApp: &fakeGitHubApp{
+			existingFiles: map[string]string{
+				oauthYAMLPath: "callback_base_url: https://old.example.com\nproviders:\n  other:\n    auth_type: oauth2\n",
+			},
+		},
+	})
+	rec = httptest.NewRecorder()
+	conflictSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/x", map[string]any{
+		"client_id":              "cid",
+		"callback_base_url":      "https://new.example.com",
+		"accounts":               []map[string]any{{"alias": "main"}},
+		"github_app_id":          1,
+		"github_installation_id": 2,
+		"github_private_key_pem": "PEM",
+		"config_repo_owner":      "o",
+		"config_repo_name":       "r",
+	}))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	// appendQueryParam preserves invalid URL unchanged.
+	assert.Equal(t, "not-a-url", appendQueryParam("not-a-url", "k", "v"))
+
+	// Expired manifest state is rejected and pruned.
+	empty.mu.Lock()
+	empty.manifestStates["expired-state"] = time.Now().Add(-time.Minute)
+	empty.mu.Unlock()
+	_, err = empty.issueManifestState()
+	require.NoError(t, err)
+	assert.False(t, empty.consumeManifestState("expired-state"))
+	assert.False(t, empty.consumeManifestState(""))
+
+	// handleEnginesAuth returns 502 when existing config.yaml is malformed.
+	badCfgSrv := NewServer(Deps{
+		Infisical:          &fakeInfisical{projectID: "p1"},
+		InfisicalProjectID: "p1",
+		GitHubApp: &fakeGitHubApp{
+			existingFiles: map[string]string{"config.yaml": ":\tinvalid"},
+		},
+	})
+	rec = httptest.NewRecorder()
+	badCfgSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/engines/auth", map[string]any{
+		"engine":                 "agy",
+		"set_default":            true,
+		"secrets":                map[string]string{"GEMINI_HARNESS_API_KEY": "k"},
+		"github_app_id":          1,
+		"github_installation_id": 2,
+		"github_private_key_pem": "PEM",
+		"config_repo_owner":      "o",
+		"config_repo_name":       "r",
+	}))
+	assert.Equal(t, http.StatusBadGateway, rec.Code)
+
+	// createAddonPR returns 502 when ReadFile fails.
+	readFailSrv := NewServer(Deps{
+		GitHubApp: &fakeGitHubApp{err: errors.New("read fail")},
+	})
+	_, status, err := readFailSrv.createAddonPR(t.Context(), "cloudflare", configPRParams{
+		AppID: 1, InstallationID: 2, PrivateKeyPEM: "P", Owner: "o", Repo: "r",
+	}, map[string]string{oauthYAMLPath: "providers:\n  cloudflare:\n    auth_type: static\n"})
+	assert.Error(t, err)
+	assert.Equal(t, http.StatusBadGateway, status)
+
+	// Infisical-only hasCredentialStore returns true when project resolves.
+	infOnly := NewServer(Deps{Infisical: &fakeInfisical{projectID: "p1"}, InfisicalProjectID: "p1"})
+	assert.True(t, infOnly.hasCredentialStore(t.Context()))
+
+	// ClusterStatus error -> 502; ApplyFluxGitRepository error -> 502.
+	k8sPartialErr := NewServer(Deps{
+		K8s: &fakeK8s{clusterErr: errors.New("cluster fail"), fluxErr: errors.New("flux fail")},
+	})
+	rec = httptest.NewRecorder()
+	k8sPartialErr.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/status", nil))
+	assert.Equal(t, http.StatusBadGateway, rec.Code)
+
+	rec = httptest.NewRecorder()
+	k8sPartialErr.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token": "tok",
+		"config_repo_url":   "https://github.com/o/r",
+	}))
+	assert.Equal(t, http.StatusBadGateway, rec.Code)
+
+	// defaultGitHubAppClient.ReadFile rejects invalid PEM.
+	_, _, err = (defaultGitHubAppClient{}).ReadFile(t.Context(), githubapp.ConfigPROptions{PrivateKeyPEM: "bad"}, "config.yaml")
+	assert.Error(t, err)
 }

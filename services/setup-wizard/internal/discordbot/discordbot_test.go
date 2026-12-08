@@ -196,10 +196,16 @@ func TestVerifyBotToken_ErrorsAndNoTokenEcho(t *testing.T) {
 	}
 }
 
-func TestNewClient_Defaults(t *testing.T) {
+func TestNewClient_NilHTTPClient(t *testing.T) {
 	t.Parallel()
 
-	c := NewClient("", nil)
-	assert.Equal(t, defaultBaseURL, c.baseURL)
-	assert.NotNil(t, c.httpClient)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"555","username":"bot"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	c := NewClient(srv.URL, nil)
+	id, err := c.VerifyBotToken(t.Context(), "tok-123")
+	require.NoError(t, err)
+	assert.Equal(t, "555", id.ID)
 }

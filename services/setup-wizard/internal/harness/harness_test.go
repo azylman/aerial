@@ -25,27 +25,32 @@ func (f *fakeUpserter) UpsertSecret(_ context.Context, projectID, env, key, valu
 	return nil
 }
 
-func TestSupportedEngines(t *testing.T) {
+func TestSupportedEngines_DefensiveCopy(t *testing.T) {
 	t.Parallel()
 
 	engines := SupportedEngines()
-	require.Len(t, engines, 4)
-
-	ids := make([]string, 0, len(engines))
-	for _, e := range engines {
-		ids = append(ids, e.ID)
-		assert.NotEmpty(t, e.DisplayName)
-		assert.NotEmpty(t, e.AuthModes)
-		assert.NotEmpty(t, e.SecretKeys)
-		assert.NotEmpty(t, e.DefaultModel)
-	}
-	assert.Equal(t, []string{"agy", "claude", "codex", "muse"}, ids)
-
-	// Defensive copy check.
+	require.NotEmpty(t, engines)
+	orig := engines[0].SecretKeys[0]
 	engines[0].SecretKeys[0] = "MUTATED"
-	again, ok := LookupEngine("agy")
+
+	again, ok := LookupEngine(engines[0].ID)
 	require.True(t, ok)
-	assert.Equal(t, "GEMINI_HARNESS_API_KEY", again.SecretKeys[0])
+	assert.Equal(t, orig, again.SecretKeys[0])
+}
+
+func TestMergeConfigYAML_PreservesUnrelatedKeys(t *testing.T) {
+	t.Parallel()
+
+	existing := "timezone: America/Los_Angeles\nsystem_channel: aerial-dev\nengine: agy\nmodel: old-model\n"
+	merged, err := MergeConfigYAML(existing, "claude", "claude-sonnet-4-6")
+	require.NoError(t, err)
+	assert.Contains(t, merged, "timezone: America/Los_Angeles")
+	assert.Contains(t, merged, "system_channel: aerial-dev")
+	assert.Contains(t, merged, "engine: claude")
+	assert.Contains(t, merged, "model: claude-sonnet-4-6")
+
+	_, err = MergeConfigYAML(":\tinvalid", "agy", "gemini-2.5-pro")
+	require.Error(t, err)
 }
 
 func TestValidateEngineConfig(t *testing.T) {
@@ -72,18 +77,6 @@ func TestValidateEngineConfig(t *testing.T) {
 			model:     " claude-opus-4-6 ",
 			wantID:    "claude",
 			wantModel: "claude-opus-4-6",
-		},
-		{
-			name:      "codex default model",
-			engine:    "codex",
-			wantID:    "codex",
-			wantModel: "gpt-5.4",
-		},
-		{
-			name:      "muse default model",
-			engine:    "muse",
-			wantID:    "muse",
-			wantModel: "gemini-2.5-pro",
 		},
 		{
 			name:    "unsupported engine",

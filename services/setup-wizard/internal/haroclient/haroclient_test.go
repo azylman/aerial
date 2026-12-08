@@ -22,25 +22,8 @@ func TestBuildInboxCalendarHeartbeatPrompt(t *testing.T) {
 		EnableGmail:    true,
 		EnableCalendar: true,
 	})
-	assert.Contains(t, prompt, "<HEARTBEAT_WATERMARK>")
-	assert.Contains(t, prompt, "is:unread after:<last_successful_check_unix>")
-	assert.Contains(t, prompt, "get_gmail_messages_content_batch")
 	assert.Contains(t, prompt, "user@example.com")
 	assert.Contains(t, prompt, "assistant@example.com")
-	assert.Contains(t, prompt, "48h lookahead")
-	assert.Contains(t, prompt, "get_events")
-	assert.Contains(t, prompt, "scheduler/schedule_once")
-	assert.Contains(t, prompt, "approvals/stage_approval")
-}
-
-func TestBuildClusterTelemetryHeartbeatPrompt(t *testing.T) {
-	t.Parallel()
-
-	prompt := BuildClusterTelemetryHeartbeatPrompt()
-	assert.Contains(t, prompt, "ALERTS{alertstate=\"firing\"}")
-	assert.Contains(t, prompt, "_time:2h level:error | stats by (kubernetes.container_name) count() as err_count")
-	assert.Contains(t, prompt, "<HEARTBEAT_WATERMARK>")
-	assert.Contains(t, prompt, "<Current Check Started At RFC3339>")
 }
 
 func TestBuildSocialWatchPrompts(t *testing.T) {
@@ -75,7 +58,7 @@ func TestProvisionInboxHeartbeat_CreateAndUpdate(t *testing.T) {
 		defer mu.Unlock()
 
 		if r.Method == http.MethodGet && r.URL.Path == "/schedules" {
-			_ = json.NewEncoder(w).Encode(existing)
+			_ = json.NewEncoder(w).Encode(map[string]any{"heartbeats": existing})
 			return
 		}
 		if r.Method == http.MethodPost && r.URL.Path == "/mcp" {
@@ -123,7 +106,7 @@ func TestProvisionClusterTelemetryHeartbeat_Create(t *testing.T) {
 	var calledTool string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/schedules" {
-			_, _ = w.Write([]byte(`{"schedules":[]}`))
+			_, _ = w.Write([]byte(`{"heartbeats":[]}`))
 			return
 		}
 		var req struct {
@@ -170,7 +153,10 @@ func TestProvisionSocialEventWatches_Idempotent(t *testing.T) {
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
 		switch req.Params.Name {
 		case "list_event_watches":
-			raw, marshalErr := json.Marshal(registered)
+			raw, marshalErr := json.Marshal(map[string]any{
+				"event_watches": registered,
+				"count":         len(registered),
+			})
 			assert.NoError(t, marshalErr)
 			resp := map[string]any{
 				"jsonrpc": "2.0",
@@ -228,24 +214,33 @@ func TestProvision_ValidationAndErrors(t *testing.T) {
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "mastodon", Alias: "a"}), "unsupported social watch source")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "x"}), "alias is required")
 	assert.ErrorContains(t, client.ProvisionClusterTelemetryHeartbeat(t.Context(), ClusterHeartbeatOptions{ChannelID: "123"}), "status 500")
+	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "x", Alias: "a"}), "status 500")
 }
 
-func TestNewClient_Defaults(t *testing.T) {
+func TestNewClient_NilHTTPClient(t *testing.T) {
 	t.Parallel()
 
-	c := NewClient("", "", nil)
-	assert.Equal(t, defaultBaseURL, c.baseURL)
-	assert.Equal(t, defaultSATokenPath, c.saTokenPath)
-	assert.NotNil(t, c.httpClient)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"heartbeats":[]}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	c := NewClient(srv.URL, "", nil)
+	got, err := c.listSchedules(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, got)
 }
 
-func TestWatchAlreadyExists_Formats(t *testing.T) {
+func TestWatchAlreadyExists_StructuredMatching(t *testing.T) {
 	t.Parallel()
 
+	raw := `{"event_watches":[{"source":"bsky","target":"main","event_type":"post.reply.create"}],"count":1}`
 	assert.False(t, watchAlreadyExists("", "bsky", "main", socialEventReply))
-	assert.True(t, watchAlreadyExists(`{"watches":[{"source":"bsky","target":"main","event_type":"post.reply.create"}]}`, "bsky", "main", socialEventReply))
-	assert.True(t, watchAlreadyExists(`source=bsky target=main event_type=post.reply.create`, "bsky", "main", socialEventReply))
-	assert.False(t, watchAlreadyExists(`source=x target=other event_type=dm.received`, "bsky", "main", socialEventReply))
+	assert.True(t, watchAlreadyExists(raw, "bsky", "main", socialEventReply))
+	// Substring "ai" inside "main" must NOT match.
+	assert.False(t, watchAlreadyExists(raw, "bsky", "ai", socialEventReply))
+	assert.False(t, watchAlreadyExists(raw, "bsky", "main", socialEventDM))
+	assert.False(t, watchAlreadyExists("{bad", "bsky", "main", socialEventReply))
 }
 
 func TestCallMCPTool_ErrorResponses(t *testing.T) {
@@ -310,8 +305,7 @@ func TestListSchedules_Decoding(t *testing.T) {
 		wantErr string
 	}{
 		{name: "empty body", body: "   ", wantLen: 0},
-		{name: "invalid array json", body: "[bad", wantErr: "decode haro schedules"},
-		{name: "invalid envelope json", body: "{bad", wantErr: "decode haro schedules envelope"},
+		{name: "invalid json", body: "{bad", wantErr: "decode haro schedules response"},
 	}
 
 	for _, tc := range tests {

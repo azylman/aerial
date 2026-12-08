@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"testing"
 	"testing/fstest"
@@ -47,26 +48,35 @@ func TestRun_InvalidAddr(t *testing.T) {
 	assert.ErrorContains(t, err, "listen on")
 }
 
-func TestBuildDeps_Defaults(t *testing.T) {
+func TestBuildDeps_EnvParsing(t *testing.T) {
 	t.Parallel()
 
-	deps := buildDeps(func(k string) string {
-		if k == "STATIC_DIR" {
-			return t.TempDir()
-		}
-		return ""
-	}, nil, func() (server.K8sClient, error) { return nil, nil })
-	assert.NotNil(t, deps.Discord)
-	assert.NotNil(t, deps.Haro)
+	env := map[string]string{
+		"STATIC_DIR":      t.TempDir(),
+		"INFISICAL_TOKEN": "tok-test",
+		"ALLOWED_HOSTS":   " setup.example.lan , , other.lan ",
+	}
+	deps := buildDeps(func(k string) string { return env[k] }, nil, func() (server.K8sClient, error) { return nil, nil })
+	assert.NotNil(t, deps.Infisical)
 	assert.NotNil(t, deps.StaticFS)
-	assert.Equal(t, defaultEgressOAuth, deps.EgressOAuthBaseURL)
+	assert.Equal(t, []string{"setup.example.lan", "other.lan"}, deps.GuardOptions.AllowedHosts)
 	assert.Equal(t, ":8090", resolveAddr(func(string) string { return "" }))
 	assert.Equal(t, "127.0.0.1:9000", resolveAddr(func(string) string { return "127.0.0.1:9000" }))
 	assert.NoError(t, filterServeErr(nil))
 	assert.NoError(t, filterServeErr(http.ErrServerClosed))
 	assert.ErrorContains(t, filterServeErr(errors.New("boom")), "serve http")
-	kc, k8sErr := defaultK8sClient()
-	if k8sErr == nil {
-		assert.NotNil(t, kc)
-	}
+
+	// Closed listener exercises immediate serve-error return path.
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	require.NoError(t, ln.Close())
+	err = serveUntilDone(t.Context(), ln, http.NewServeMux())
+	assert.ErrorContains(t, err, "serve http")
+
+	var exitCode int
+	exitOnErr(nil, func(code int) { exitCode = code })
+	assert.Equal(t, 0, exitCode)
+	exitOnErr(errors.New("fatal"), func(code int) { exitCode = code })
+	assert.Equal(t, 1, exitCode)
 }

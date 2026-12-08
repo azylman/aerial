@@ -4,17 +4,25 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
+	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/githubauth"
 	"github.com/azylman/aerial/services/setup-wizard/internal/addons"
 	"github.com/azylman/aerial/services/setup-wizard/internal/discordbot"
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
@@ -35,6 +43,8 @@ const (
 	addonBluesky        = "bluesky"
 	addonGoogle         = "google"
 	addonX              = "x"
+	oauthYAMLPath       = "services/egress-proxy/oauth.yaml"
+	manifestStateTTL    = 15 * time.Minute
 )
 
 // InfisicalClient is the narrow write-only Infisical interface required by Server.
@@ -64,10 +74,11 @@ type HaroClient interface {
 	ProvisionSocialEventWatches(ctx context.Context, opts haroclient.SocialWatchOptions) error
 }
 
-// GitHubAppClient exchanges manifest codes and opens configuration Pull Requests.
+// GitHubAppClient exchanges manifest codes, reads existing config files, and opens configuration Pull Requests.
 type GitHubAppClient interface {
 	ExchangeManifestCode(ctx context.Context, code string) (githubapp.AppCredentials, error)
 	CreateConfigPR(ctx context.Context, opts githubapp.ConfigPROptions) (githubapp.PRResult, error)
+	ReadFile(ctx context.Context, opts githubapp.ConfigPROptions, filePath string) (string, bool, error)
 }
 
 type defaultGitHubAppClient struct {
@@ -89,6 +100,72 @@ func (d defaultGitHubAppClient) CreateConfigPR(ctx context.Context, opts githuba
 	return githubapp.CreateConfigPR(ctx, opts)
 }
 
+func (d defaultGitHubAppClient) ReadFile(ctx context.Context, opts githubapp.ConfigPROptions, filePath string) (string, bool, error) {
+	baseURL := strings.TrimRight(strings.TrimSpace(opts.APIBaseURL), "/")
+	if baseURL == "" {
+		baseURL = strings.TrimRight(strings.TrimSpace(d.apiBaseURL), "/")
+	}
+	if baseURL == "" {
+		baseURL = githubauth.DefaultAPIURL
+	}
+	hc := opts.HTTPClient
+	if hc == nil {
+		hc = d.httpClient
+	}
+	tokenSrc, err := githubauth.NewAppTokenSource(githubauth.AppConfig{
+		AppID:          opts.AppID,
+		InstallationID: opts.InstallationID,
+		PrivateKeyPEM:  opts.PrivateKeyPEM,
+		APIURL:         baseURL,
+	}, hc, nil, "")
+	if err != nil {
+		return "", false, oops.In(errDomain).Wrapf(err, "init github token source for read")
+	}
+	token, _, err := tokenSrc.Token(ctx)
+	if err != nil {
+		return "", false, oops.In(errDomain).Wrapf(err, "mint github token for read")
+	}
+	ref := strings.TrimSpace(opts.BaseBranch)
+	if ref == "" {
+		ref = "main"
+	}
+	endpoint := baseURL + "/repos/" + url.PathEscape(opts.Owner) + "/" + url.PathEscape(opts.Repo) +
+		"/contents/" + strings.TrimPrefix(filePath, "/") + "?ref=" + url.QueryEscape(ref)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, http.NoBody)
+	if err != nil {
+		return "", false, oops.In(errDomain).Wrapf(err, "build github read request")
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	resp, err := hc.Do(req)
+	if err != nil {
+		return "", false, oops.In(errDomain).Wrapf(err, "read github file %s", filePath)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotFound {
+		return "", false, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", false, oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("read github file %s failed with status %d", filePath, resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONBodyBytes))
+	if err != nil {
+		return "", false, oops.In(errDomain).Wrapf(err, "read github file body")
+	}
+	var fileResp struct {
+		Content  string `json:"content"`
+		Encoding string `json:"encoding"`
+	}
+	if unmarshalErr := json.Unmarshal(body, &fileResp); unmarshalErr != nil {
+		return "", false, oops.In(errDomain).Wrapf(unmarshalErr, "decode github file response")
+	}
+	decoded, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(fileResp.Content, "\n", ""))
+	if err != nil {
+		return "", false, oops.In(errDomain).Wrapf(err, "decode base64 file content")
+	}
+	return string(decoded), true, nil
+}
+
 // Deps holds all explicit dependencies for Server.
 type Deps struct {
 	GuardOptions       guard.Options
@@ -106,10 +183,14 @@ type Deps struct {
 
 // Server serves the setup-wizard HTTP API and static UI.
 type Server struct {
-	deps       Deps
-	httpClient *http.Client
-	guardMW    func(http.Handler) http.Handler
-	ghApp      GitHubAppClient
+	deps           Deps
+	httpClient     *http.Client
+	guardMW        func(http.Handler) http.Handler
+	ghApp          GitHubAppClient
+	mu             sync.Mutex
+	manifestStates map[string]time.Time
+	storedAppID    int64
+	storedAppPEM   string
 }
 
 // NewServer constructs a Server with explicit dependency injection.
@@ -131,10 +212,11 @@ func NewServer(deps Deps) *Server {
 	}
 	deps.InfisicalEnv = env
 	return &Server{
-		deps:       deps,
-		httpClient: hc,
-		guardMW:    guard.NewMiddleware(deps.GuardOptions),
-		ghApp:      gh,
+		deps:           deps,
+		httpClient:     hc,
+		guardMW:        guard.NewMiddleware(deps.GuardOptions),
+		ghApp:          gh,
+		manifestStates: make(map[string]time.Time),
 	}
 }
 
@@ -267,7 +349,7 @@ func (s *Server) handleDiscordVerify(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, identity)
 }
 
-func (*Server) handleGitHubManifest(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGitHubManifest(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name        string `json:"name"`
 		URL         string `json:"url"`
@@ -279,10 +361,16 @@ func (*Server) handleGitHubManifest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	state, err := s.issueManifestState()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	redirectURL := appendQueryParam(req.RedirectURL, "state", state)
 	manifest, err := githubapp.BuildManifest(githubapp.ManifestOptions{
 		Name:        req.Name,
 		URL:         req.URL,
-		RedirectURL: req.RedirectURL,
+		RedirectURL: redirectURL,
 		SetupURL:    req.SetupURL,
 		Public:      req.Public,
 	})
@@ -293,10 +381,62 @@ func (*Server) handleGitHubManifest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, manifest)
 }
 
+func (s *Server) issueManifestState() (string, error) {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "generate manifest state")
+	}
+	state := hex.EncodeToString(buf)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	for k, exp := range s.manifestStates {
+		if now.After(exp) {
+			delete(s.manifestStates, k)
+		}
+	}
+	s.manifestStates[state] = now.Add(manifestStateTTL)
+	return state, nil
+}
+
+func (s *Server) consumeManifestState(state string) bool {
+	state = strings.TrimSpace(state)
+	if state == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	exp, ok := s.manifestStates[state]
+	if !ok {
+		return false
+	}
+	delete(s.manifestStates, state)
+	return time.Now().Before(exp)
+}
+
+func appendQueryParam(rawURL, key, val string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return rawURL
+	}
+	q := u.Query()
+	q.Set(key, val)
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
 func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
+	if !s.consumeManifestState(r.URL.Query().Get("state")) {
+		writeError(w, http.StatusForbidden, oops.In(errDomain).New("invalid or expired manifest state"))
+		return
+	}
 	code := strings.TrimSpace(r.URL.Query().Get("code"))
 	if code == "" {
 		writeError(w, http.StatusBadRequest, oops.In(errDomain).New("code query parameter is required"))
+		return
+	}
+	if !s.hasCredentialStore(r.Context()) {
+		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("no credential store (kubernetes or infisical) is configured"))
 		return
 	}
 	creds, err := s.ghApp.ExchangeManifestCode(r.Context(), code)
@@ -309,6 +449,10 @@ func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
+	s.mu.Lock()
+	s.storedAppID = creds.AppID
+	s.storedAppPEM = creds.PEM
+	s.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, guard.SanitizeResponse(map[string]any{
 		"app_id":   creds.AppID,
@@ -318,8 +462,16 @@ func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	}))
 }
 
+func (s *Server) hasCredentialStore(ctx context.Context) bool {
+	if s.deps.K8s != nil {
+		return true
+	}
+	return s.deps.Infisical != nil && s.resolveProjectID(ctx, "") != ""
+}
+
 func (s *Server) storeGitHubAppCreds(ctx context.Context, creds githubapp.AppCredentials) error {
 	appIDStr := strconv.FormatInt(creds.AppID, 10)
+	var stored bool
 	if s.deps.K8s != nil {
 		secretData := map[string][]byte{
 			"GITHUB_APP_ID":          []byte(appIDStr),
@@ -328,18 +480,33 @@ func (s *Server) storeGitHubAppCreds(ctx context.Context, creds githubapp.AppCre
 		if err := s.deps.K8s.ApplyBootstrapSecrets(ctx, secretData); err != nil {
 			return err
 		}
+		stored = true
 	}
-	if s.deps.Infisical == nil {
-		return nil
+	if projectID := s.resolveProjectID(ctx, ""); s.deps.Infisical != nil && projectID != "" {
+		if err := s.deps.Infisical.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_APP_ID", appIDStr); err != nil {
+			return err
+		}
+		if err := s.deps.Infisical.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_APP_PRIVATE_KEY", creds.PEM); err != nil {
+			return err
+		}
+		stored = true
 	}
-	projectID := s.resolveProjectID(ctx, "")
-	if projectID == "" {
-		return nil
+	if !stored {
+		return oops.In(errDomain).New("no credential store accepted github app credentials")
 	}
-	if err := s.deps.Infisical.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_APP_ID", appIDStr); err != nil {
-		return err
+	return nil
+}
+
+func (s *Server) resolvePRParams(p configPRParams) configPRParams {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p.AppID <= 0 {
+		p.AppID = s.storedAppID
 	}
-	return s.deps.Infisical.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_APP_PRIVATE_KEY", creds.PEM)
+	if strings.TrimSpace(p.PrivateKeyPEM) == "" {
+		p.PrivateKeyPEM = s.storedAppPEM
+	}
+	return p
 }
 
 type configPRParams struct {
@@ -387,17 +554,35 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var ruleContent string
+	if strings.TrimSpace(req.AssistantName) != "" {
+		var err error
+		ruleContent, err = discordbot.RenderIdentityRule(req.AssistantName)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+	}
+
+	prParams := s.resolvePRParams(configPRParams{
+		AppID:          req.GitHubAppID,
+		InstallationID: req.GitHubInstallationID,
+		PrivateKeyPEM:  req.GitHubPrivateKeyPEM,
+		Owner:          req.ConfigRepoOwner,
+		Repo:           req.ConfigRepoName,
+	})
+
 	secretData := map[string][]byte{
 		"DISCORD_BOT_TOKEN": []byte(strings.TrimSpace(req.DiscordBotToken)),
 	}
-	if req.GitHubAppID > 0 {
-		secretData["GITHUB_APP_ID"] = []byte(strconv.FormatInt(req.GitHubAppID, 10))
+	if prParams.AppID > 0 {
+		secretData["GITHUB_APP_ID"] = []byte(strconv.FormatInt(prParams.AppID, 10))
 	}
-	if req.GitHubInstallationID > 0 {
-		secretData["GITHUB_APP_INSTALLATION_ID"] = []byte(strconv.FormatInt(req.GitHubInstallationID, 10))
+	if prParams.InstallationID > 0 {
+		secretData["GITHUB_APP_INSTALLATION_ID"] = []byte(strconv.FormatInt(prParams.InstallationID, 10))
 	}
-	if strings.TrimSpace(req.GitHubPrivateKeyPEM) != "" {
-		secretData["GITHUB_APP_PRIVATE_KEY"] = []byte(req.GitHubPrivateKeyPEM)
+	if strings.TrimSpace(prParams.PrivateKeyPEM) != "" {
+		secretData["GITHUB_APP_PRIVATE_KEY"] = []byte(prParams.PrivateKeyPEM)
 	}
 
 	if err := s.deps.K8s.ApplyBootstrapSecrets(r.Context(), secretData); err != nil {
@@ -413,19 +598,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		"bootstrapped": true,
 	}
 
-	if strings.TrimSpace(req.AssistantName) != "" {
-		ruleContent, err := discordbot.RenderIdentityRule(req.AssistantName)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, err)
-			return
-		}
-		prParams := configPRParams{
-			AppID:          req.GitHubAppID,
-			InstallationID: req.GitHubInstallationID,
-			PrivateKeyPEM:  req.GitHubPrivateKeyPEM,
-			Owner:          req.ConfigRepoOwner,
-			Repo:           req.ConfigRepoName,
-		}
+	if ruleContent != "" {
 		if prParams.isConfigured() {
 			pr, err := s.ghApp.CreateConfigPR(r.Context(), githubapp.ConfigPROptions{
 				AppID:          prParams.AppID,
@@ -443,6 +616,8 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			resp["identity_pr"] = pr
+		} else {
+			resp["pr_skipped"] = true
 		}
 		resp["identity_rule_rendered"] = true
 	}
@@ -487,14 +662,15 @@ func (s *Server) handleIdentity(w http.ResponseWriter, r *http.Request) {
 		"path":    identityRulePath,
 		"content": ruleContent,
 	}
-	if req.isConfigured() {
+	prParams := s.resolvePRParams(req.configPRParams)
+	if prParams.isConfigured() {
 		pr, err := s.ghApp.CreateConfigPR(r.Context(), githubapp.ConfigPROptions{
-			AppID:          req.AppID,
-			InstallationID: req.InstallationID,
-			PrivateKeyPEM:  req.PrivateKeyPEM,
-			Owner:          req.Owner,
-			Repo:           req.Repo,
-			BaseBranch:     req.BaseBranch,
+			AppID:          prParams.AppID,
+			InstallationID: prParams.InstallationID,
+			PrivateKeyPEM:  prParams.PrivateKeyPEM,
+			Owner:          prParams.Owner,
+			Repo:           prParams.Repo,
+			BaseBranch:     prParams.BaseBranch,
 			Branch:         "setup/identity",
 			Title:          "Update assistant identity rule",
 			Body:           "Update rules/common/01-identity.md via Setup Wizard.",
@@ -505,6 +681,8 @@ func (s *Server) handleIdentity(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		resp["pr"] = pr
+	} else {
+		resp["pr_skipped"] = true
 	}
 	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))
 }
@@ -546,24 +724,38 @@ func (s *Server) handleEnginesAuth(w http.ResponseWriter, r *http.Request) {
 		"stored_keys":  result.StoredKeys,
 		"patch_needed": result.PatchNeeded,
 	}
-	if result.PatchNeeded && req.isConfigured() {
-		pr, err := s.ghApp.CreateConfigPR(r.Context(), githubapp.ConfigPROptions{
-			AppID:          req.AppID,
-			InstallationID: req.InstallationID,
-			PrivateKeyPEM:  req.PrivateKeyPEM,
-			Owner:          req.Owner,
-			Repo:           req.Repo,
-			BaseBranch:     req.BaseBranch,
+	prParams := s.resolvePRParams(req.configPRParams)
+	if result.PatchNeeded && prParams.isConfigured() {
+		prOpts := githubapp.ConfigPROptions{
+			AppID:          prParams.AppID,
+			InstallationID: prParams.InstallationID,
+			PrivateKeyPEM:  prParams.PrivateKeyPEM,
+			Owner:          prParams.Owner,
+			Repo:           prParams.Repo,
+			BaseBranch:     prParams.BaseBranch,
 			Branch:         "setup/engine-" + result.Engine,
 			Title:          "Set default LLM engine to " + result.Engine,
 			Body:           "Update default engine/model in config.yaml via Setup Wizard.",
-			Files:          result.ConfigPatch,
-		})
+		}
+		existingCfg, _, err := s.ghApp.ReadFile(r.Context(), prOpts, "config.yaml")
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err)
+			return
+		}
+		mergedCfg, err := harness.MergeConfigYAML(existingCfg, result.Engine, result.Model)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err)
+			return
+		}
+		prOpts.Files = map[string]string{"config.yaml": mergedCfg}
+		pr, err := s.ghApp.CreateConfigPR(r.Context(), prOpts)
 		if err != nil {
 			writeError(w, http.StatusBadGateway, err)
 			return
 		}
 		resp["pr"] = pr
+	} else if result.PatchNeeded {
+		resp["pr_skipped"] = true
 	}
 	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))
 }
@@ -626,6 +818,11 @@ func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := validateAddonSecretKeys(req.Secrets, rendered.SecretKeys); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
 	if err := s.upsertAddonSecrets(r.Context(), req.ProjectID, req.Secrets); err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
@@ -638,24 +835,16 @@ func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
 		"require_approval_tools": rendered.RequireApprovalTools,
 	}
 
-	if req.isConfigured() && len(rendered.Files) > 0 {
-		pr, err := s.ghApp.CreateConfigPR(r.Context(), githubapp.ConfigPROptions{
-			AppID:          req.AppID,
-			InstallationID: req.InstallationID,
-			PrivateKeyPEM:  req.PrivateKeyPEM,
-			Owner:          req.Owner,
-			Repo:           req.Repo,
-			BaseBranch:     req.BaseBranch,
-			Branch:         "setup/addon-" + name,
-			Title:          "Enable " + name + " addon",
-			Body:           "Configure " + name + " addon via Setup Wizard.",
-			Files:          rendered.Files,
-		})
+	prParams := s.resolvePRParams(req.configPRParams)
+	if prParams.isConfigured() && len(rendered.Files) > 0 {
+		pr, status, err := s.createAddonPR(r.Context(), name, prParams, rendered.Files)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, err)
+			writeError(w, status, err)
 			return
 		}
 		resp["pr"] = pr
+	} else if len(rendered.Files) > 0 {
+		resp["pr_skipped"] = true
 	}
 
 	if hbStatus := s.maybeProvisionGoogleHeartbeat(r.Context(), name, req); hbStatus != "" {
@@ -706,13 +895,59 @@ func renderAddonPayload(name string, req configureAddonRequest) (addons.Rendered
 	}
 }
 
+func (s *Server) createAddonPR(ctx context.Context, name string, prParams configPRParams, files map[string]string) (githubapp.PRResult, int, error) {
+	prOpts := githubapp.ConfigPROptions{
+		AppID:          prParams.AppID,
+		InstallationID: prParams.InstallationID,
+		PrivateKeyPEM:  prParams.PrivateKeyPEM,
+		Owner:          prParams.Owner,
+		Repo:           prParams.Repo,
+		BaseBranch:     prParams.BaseBranch,
+		Branch:         "setup/addon-" + name,
+		Title:          "Enable " + name + " addon",
+		Body:           "Configure " + name + " addon via Setup Wizard.",
+		Files:          maps.Clone(files),
+	}
+	if frag, hasOAuth := prOpts.Files[oauthYAMLPath]; hasOAuth {
+		existingOAuth, _, err := s.ghApp.ReadFile(ctx, prOpts, oauthYAMLPath)
+		if err != nil {
+			return githubapp.PRResult{}, http.StatusBadGateway, err
+		}
+		mergedOAuth, err := addons.MergeOAuthYAML(existingOAuth, frag)
+		if err != nil {
+			return githubapp.PRResult{}, http.StatusBadRequest, err
+		}
+		prOpts.Files[oauthYAMLPath] = mergedOAuth
+	}
+	pr, err := s.ghApp.CreateConfigPR(ctx, prOpts)
+	if err != nil {
+		return githubapp.PRResult{}, http.StatusBadGateway, err
+	}
+	return pr, http.StatusOK, nil
+}
+
+func validateAddonSecretKeys(submitted map[string]string, allowed []string) error {
+	for k := range submitted {
+		if !slices.Contains(allowed, k) {
+			return oops.In(errDomain).With("secret_key", k).Errorf("secret key %q is not allowed for this addon", k)
+		}
+	}
+	return nil
+}
+
 func (s *Server) upsertAddonSecrets(ctx context.Context, projectID string, secrets map[string]string) error {
-	if len(secrets) == 0 || s.deps.Infisical == nil {
+	if len(secrets) == 0 {
 		return nil
+	}
+	if s.deps.Infisical == nil {
+		return oops.In(errDomain).New("infisical client is required to store addon secrets")
 	}
 	pid := strings.TrimSpace(projectID)
 	if pid == "" {
 		pid = s.resolveProjectID(ctx, "")
+	}
+	if pid == "" {
+		return oops.In(errDomain).New("infisical project_id could not be resolved")
 	}
 	for k, v := range secrets {
 		if strings.TrimSpace(v) == "" {

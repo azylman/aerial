@@ -32,16 +32,18 @@ const (
 	defaultInfisicalURL = "http://infisical.default.svc.cluster.local:8080"
 )
 
-func defaultK8sClient() (server.K8sClient, error) {
-	return k8sboot.NewInClusterClient()
+func exitOnErr(err error, exit func(int)) {
+	if err != nil {
+		slog.Error("setup-wizard exited with error", "error", err)
+		exit(1)
+	}
 }
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-	if err := run(ctx, os.Getenv, nil, defaultK8sClient); err != nil {
-		slog.Error("setup-wizard exited with error", "error", err)
-	}
+	err := run(ctx, os.Getenv, nil, func() (server.K8sClient, error) { return k8sboot.NewInClusterClient() })
+	stop()
+	exitOnErr(err, os.Exit)
 }
 
 func envOrDefault(getenv func(string) string, key, fallback string) string {
@@ -110,6 +112,28 @@ func filterServeErr(err error) error {
 	return oops.In(errDomain).Wrapf(err, "serve http")
 }
 
+func serveUntilDone(ctx context.Context, ln net.Listener, handler http.Handler) error {
+	httpSrv := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- httpSrv.Serve(ln)
+	}()
+
+	select {
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		shutErr := httpSrv.Shutdown(shutdownCtx)
+		return errors.Join(shutErr, filterServeErr(<-errCh))
+	case serveErr := <-errCh:
+		return filterServeErr(serveErr)
+	}
+}
+
 func run(ctx context.Context, getenv func(string) string, staticFS fs.FS, newK8s func() (server.K8sClient, error)) error {
 	addr := resolveAddr(getenv)
 	srv := server.NewServer(buildDeps(getenv, staticFS, newK8s))
@@ -119,20 +143,5 @@ func run(ctx context.Context, getenv func(string) string, staticFS fs.FS, newK8s
 	if err != nil {
 		return oops.In(errDomain).With("addr", addr).Wrapf(err, "listen on %s", addr)
 	}
-
-	httpSrv := &http.Server{
-		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- httpSrv.Serve(ln)
-	}()
-
-	<-ctx.Done()
-	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	shutErr := httpSrv.Shutdown(shutdownCtx)
-	return errors.Join(shutErr, filterServeErr(<-errCh))
+	return serveUntilDone(ctx, ln, srv.Handler())
 }

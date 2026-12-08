@@ -180,17 +180,34 @@ func SaveEngineCredentials(ctx context.Context, client SecretUpserter, projectID
 		PatchNeeded: req.SetDefault,
 	}
 	if req.SetDefault {
-		patchDoc := map[string]any{
-			"engine": spec.ID,
-			"model":  resolvedModel,
-		}
-		raw, err := yaml.Marshal(patchDoc)
+		merged, err := MergeConfigYAML("", spec.ID, resolvedModel)
 		if err != nil {
-			return SaveCredentialsResult{}, oops.In(errDomain).Wrapf(err, "marshal engine config patch")
+			return SaveCredentialsResult{}, err
 		}
 		res.ConfigPatch = map[string]string{
-			"config.yaml": string(raw),
+			"config.yaml": merged,
 		}
 	}
 	return res, nil
+}
+
+// MergeConfigYAML updates only the top-level engine and model keys in an
+// existing aerial-config/config.yaml document, preserving all unrelated settings.
+func MergeConfigYAML(existingYAML, engine, model string) (string, error) {
+	doc := map[string]any{}
+	if strings.TrimSpace(existingYAML) != "" {
+		if err := yaml.Unmarshal([]byte(existingYAML), &doc); err != nil {
+			return "", oops.In(errDomain).Wrapf(err, "unmarshal existing config.yaml")
+		}
+	}
+	if doc == nil {
+		doc = map[string]any{}
+	}
+	doc["engine"] = engine
+	doc["model"] = model
+	raw, err := yaml.Marshal(doc)
+	if err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "marshal merged config.yaml")
+	}
+	return string(raw), nil
 }
