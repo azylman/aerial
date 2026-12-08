@@ -45,6 +45,7 @@ go_test(
         "app_test.go",
         "bazel_downloader_test.go",
         "drain_poller_test.go",
+        "idle_eviction_test.go",
         "store_fixture_test.go",
     ],
     embed = [":app"],

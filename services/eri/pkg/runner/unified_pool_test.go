@@ -1388,3 +1388,43 @@ func TestUnifiedProcessPool_IdleWatchdogWithoutPrewarmedTargets(t *testing.T) {
 		return !exists && d.State() == StateClosed
 	}, 2*time.Second, 10*time.Millisecond, "expected background watchdog to evict and close idle unleased daemon")
 }
+
+func TestUnifiedProcessPool_ReapIdleMixedExemptAndNonExempt(t *testing.T) {
+	t.Parallel()
+
+	pool := NewUnifiedProcessPool(PoolConfig{
+		MaxIdle:          15 * time.Minute,
+		PrewarmedTargets: []string{" voice:kiosk-kitchen "},
+		IsIdleEvictionExempt: func(targetKey string) bool {
+			return targetKey == "discord:channel-room"
+		},
+	}, &MockDaemonSpawner{})
+	defer func() {
+		assert.NoError(t, pool.Close())
+	}()
+
+	staleTime := time.Now().Add(-20 * time.Minute)
+	prewarmedDaemon := &StreamingDaemon{state: StateReady, lastUsed: staleTime}
+	exemptDaemon := &StreamingDaemon{state: StateReady, lastUsed: staleTime}
+	evictableDaemon := &StreamingDaemon{state: StateReady, lastUsed: staleTime}
+
+	pool.mu.Lock()
+	pool.daemons["voice:kiosk-kitchen"] = prewarmedDaemon
+	pool.daemons["discord:channel-room"] = exemptDaemon
+	pool.daemons["discord:thread-ephemeral"] = evictableDaemon
+	pool.mu.Unlock()
+
+	pool.reapIdlePrewarmedDaemons()
+	waitPoolBackground(pool)
+
+	pool.mu.RLock()
+	_, prewarmedExists := pool.daemons["voice:kiosk-kitchen"]
+	_, exemptExists := pool.daemons["discord:channel-room"]
+	_, evictableExists := pool.daemons["discord:thread-ephemeral"]
+	pool.mu.RUnlock()
+
+	assert.True(t, prewarmedExists, "prewarmed target should remain in pool past MaxIdle")
+	assert.True(t, exemptExists, "exempt target should remain in pool past MaxIdle")
+	assert.False(t, evictableExists, "non-exempt target should be evicted past MaxIdle")
+	assert.Equal(t, StateClosed, evictableDaemon.State(), "evicted daemon should be closed")
+}

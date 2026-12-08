@@ -48,6 +48,8 @@ type PoolConfig struct {
 	// reaping them after MaxIdle. Use for fixed-size pools (e.g. ephemeral workers)
 	// where the target set is bounded; leave false for per-thread pools.
 	DisableIdleEviction bool
+	// IsIdleEvictionExempt exempts individual targets from MaxIdle reaping without affecting BeginDrain, MarkDirty, or Close.
+	IsIdleEvictionExempt func(targetKey string) bool
 }
 
 // poolSeq numbers pools so daemon IDs stay unique across pools sharing a runtime home and key.
@@ -189,9 +191,21 @@ func (p *UnifiedProcessPool) reapIdlePrewarmedDaemons() {
 		return
 	}
 	maxIdle := p.cfg.MaxIdle
+	prewarmed := make(map[string]struct{}, len(p.cfg.PrewarmedTargets))
+	for _, t := range p.cfg.PrewarmedTargets {
+		if trimmed := strings.TrimSpace(t); trimmed != "" {
+			prewarmed[trimmed] = struct{}{}
+		}
+	}
 	now := time.Now()
 	var toEvict []evictedEntry
 	for target, d := range p.daemons {
+		if _, isPrewarmed := prewarmed[strings.TrimSpace(target)]; isPrewarmed {
+			continue
+		}
+		if p.cfg.IsIdleEvictionExempt != nil && p.cfg.IsIdleEvictionExempt(target) {
+			continue
+		}
 		// A daemon is eligible for idle eviction only if it has zero in-flight turns,
 		// is not locked by an active session lease, and its last used time exceeds maxIdle.
 		if d != nil && d.InflightCount() == 0 && !p.isTargetLocked(target) {
