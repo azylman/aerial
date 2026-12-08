@@ -1,4 +1,4 @@
-h1:D3OU4nzu/EYfFYuqi9x3rtRqZUImO/wNJgYTU0G19wY=
+h1:T8ScDWYhKVRRWlp5AASk0n3sH3tmR2zRasAPMEFwswg=
 20261001221347_baseline.sql h1:uwrTrII8CWvC/4E6FLZx5vGvYuO48AxqjCh+Wi/43kg=
 20261002155428_add_pr_registry.sql h1:tfYt/SDhTn/o/uTIcpHMD+XnpPELqiYySBkrwS+imJQ=
 20261002164500_add_river_queue.sql h1:TOtzV6uJrR9mibPzmVN8RRQ7fVAS95WmFLTvMQ9vETk=
@@ -63,3 +63,4 @@ h1:D3OU4nzu/EYfFYuqi9x3rtRqZUImO/wNJgYTU0G19wY=
 20261205220216_drop_tool_call_id_and_envelope_backup.sql h1:JJplkzsRtyr8PiiFwHkNtBu5jKXke++5yrbVjMylBic=
 20261205234958_add_approvals_output_mode.sql h1:LMDuj+1m2hQQmPQqkV6KcDoURXaveaX9KWN0/mSBPLo=
 20261207195438_add_oauth_tables.sql h1:UUFwBQsQ96j2sQ3DrFFbPopbRqNy24wfor6HTtW4T/Q=
+20261208220103_oauth_multi_account.sql h1:Adb9ljUmLoXg4jByBHX0g8V4snrPCJxFBQURz2fgUU4=

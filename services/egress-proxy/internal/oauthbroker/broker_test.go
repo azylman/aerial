@@ -332,7 +332,7 @@ func TestBroker_ConcurrentRefreshSerializationAndRotation(t *testing.T) {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			tokens[idx], errs[idx] = broker.GetAccessToken(t.Context(), "x")
+			tokens[idx], errs[idx] = broker.GetAccessToken(t.Context(), "x", "")
 		}(i)
 	}
 	wg.Wait()
@@ -344,7 +344,7 @@ func TestBroker_ConcurrentRefreshSerializationAndRotation(t *testing.T) {
 	// FOR UPDATE serialization guarantees the upstream token endpoint was hit exactly once.
 	assert.Equal(t, int32(1), tokenCalls.Load())
 
-	conn, err := st.GetConnection(t.Context(), "x")
+	conn, err := st.GetConnection(t.Context(), "x", "")
 	require.NoError(t, err)
 	assert.Equal(t, "rotated-refresh-2", conn.RefreshToken)
 }
@@ -392,7 +392,7 @@ func TestBroker_CallerCancelPreservesRotatedRefreshToken(t *testing.T) {
 	callerCtx, cancelCaller := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		_, callErr := broker.GetAccessToken(callerCtx, "x")
+		_, callErr := broker.GetAccessToken(callerCtx, "x", "")
 		done <- callErr
 	}()
 	<-inTokenEndpoint
@@ -400,7 +400,7 @@ func TestBroker_CallerCancelPreservesRotatedRefreshToken(t *testing.T) {
 	close(releaseTokenEndpoint)
 
 	require.NoError(t, <-done)
-	conn, err := st.GetConnection(t.Context(), "x")
+	conn, err := st.GetConnection(t.Context(), "x", "")
 	require.NoError(t, err)
 	assert.Equal(t, "detached-access-2", conn.AccessToken)
 	assert.Equal(t, "detached-refresh-2", conn.RefreshToken)
@@ -452,11 +452,11 @@ func TestBroker_RefreshRetainsExistingRefreshTokenWhenOmitted(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	tok, err := broker.GetAccessToken(t.Context(), "x")
+	tok, err := broker.GetAccessToken(t.Context(), "x", "")
 	require.NoError(t, err)
 	assert.Equal(t, "new-access-no-rot", tok)
 
-	conn, err := st.GetConnection(t.Context(), "x")
+	conn, err := st.GetConnection(t.Context(), "x", "")
 	require.NoError(t, err)
 	assert.Equal(t, "keep-this-refresh", conn.RefreshToken)
 }
@@ -534,7 +534,7 @@ func TestBroker_401CASReplayAndProxyRetry(t *testing.T) {
 	assert.Equal(t, int32(1), tokenCalls.Load())
 
 	// Second caller presenting the old stale token gets the fresh token via CAS without another refresh.
-	tok, err := broker.RefreshIfTokenMatches(t.Context(), "x", "stale-access-token")
+	tok, err := broker.RefreshIfTokenMatches(t.Context(), "x", "", "stale-access-token")
 	require.NoError(t, err)
 	assert.Equal(t, "cas-fresh-token", tok)
 	assert.Equal(t, int32(1), tokenCalls.Load())
@@ -605,11 +605,11 @@ func TestBroker_PermanentErrorSingleAlertAndTransientRollback(t *testing.T) {
 	require.NoError(t, err)
 
 	// 1. Transient 503 rolls back without mutating refresh_token or status.
-	_, err = broker.GetAccessToken(t.Context(), "x")
+	_, err = broker.GetAccessToken(t.Context(), "x", "")
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, ErrNeedsReauth)
 
-	conn, err := st.GetConnection(t.Context(), "x")
+	conn, err := st.GetConnection(t.Context(), "x", "")
 	require.NoError(t, err)
 	assert.Equal(t, StatusActive, conn.Status)
 	assert.Equal(t, "orig-refresh", conn.RefreshToken)
@@ -617,19 +617,19 @@ func TestBroker_PermanentErrorSingleAlertAndTransientRollback(t *testing.T) {
 
 	// 2. Permanent invalid_grant sets status=needs_reauth and fires exactly one alert.
 	mode.Store(1)
-	_, err = broker.GetAccessToken(t.Context(), "x")
+	_, err = broker.GetAccessToken(t.Context(), "x", "")
 	require.ErrorIs(t, err, ErrNeedsReauth)
 	assert.Equal(t, int32(1), alertCalls.Load())
 	assert.Equal(t, "#aerial-dev", alertChannel)
 
-	conn, err = st.GetConnection(t.Context(), "x")
+	conn, err = st.GetConnection(t.Context(), "x", "")
 	require.NoError(t, err)
 	assert.Equal(t, StatusNeedsReauth, conn.Status)
 	assert.Contains(t, conn.LastError, "invalid_grant")
 	assert.NotNil(t, conn.AlertedAt)
 
 	// Subsequent calls return ErrNeedsReauth without firing a second alert.
-	_, err = broker.GetAccessToken(t.Context(), "x")
+	_, err = broker.GetAccessToken(t.Context(), "x", "")
 	require.ErrorIs(t, err, ErrNeedsReauth)
 	assert.Equal(t, int32(1), alertCalls.Load())
 }
@@ -763,17 +763,17 @@ func TestStore_PKCEStateCapAt20(t *testing.T) {
 	st := testStoreOnly(t)
 
 	// Insert an expired state first to verify pruning.
-	require.NoError(t, st.CreatePKCEState(t.Context(), "x", "expired-state", "v0", time.Now().Add(-1*time.Minute), MaxPendingPKCEStates))
+	require.NoError(t, st.CreatePKCEState(t.Context(), "x", "", "expired-state", "v0", time.Now().Add(-1*time.Minute), MaxPendingPKCEStates))
 
 	future := time.Now().Add(10 * time.Minute)
 	for i := range MaxPendingPKCEStates {
 		state, err := randomBase64URL(16)
 		require.NoError(t, err)
-		require.NoError(t, st.CreatePKCEState(t.Context(), "x", state, "verifier", future, MaxPendingPKCEStates), "iteration %d", i)
+		require.NoError(t, st.CreatePKCEState(t.Context(), "x", "", state, "verifier", future, MaxPendingPKCEStates), "iteration %d", i)
 	}
 
 	// 21st pending state must fail with ErrTooManyPKCEStates.
-	err := st.CreatePKCEState(t.Context(), "x", "state-21", "verifier", future, MaxPendingPKCEStates)
+	err := st.CreatePKCEState(t.Context(), "x", "", "state-21", "verifier", future, MaxPendingPKCEStates)
 	assert.ErrorIs(t, err, ErrTooManyPKCEStates)
 }
 
@@ -866,30 +866,30 @@ func TestStore_ClosedPoolAndConstructors(t *testing.T) {
 	_, err = NewStore(pool, nil)
 	assert.Error(t, err)
 
-	_, err = st.GetConnection(t.Context(), "missing")
+	_, err = st.GetConnection(t.Context(), "missing", "")
 	assert.ErrorIs(t, err, ErrNotFound)
 
-	_, err = st.ConsumePKCEState(t.Context(), "x", "nonexistent")
+	_, _, err = st.ConsumePKCEState(t.Context(), "x", "nonexistent")
 	assert.ErrorIs(t, err, ErrInvalidPKCEState)
 
-	_, err = st.WithLockedConnection(t.Context(), "missing", func(_ context.Context, _ *Connection) (*RefreshUpdate, error) {
+	_, err = st.WithLockedConnection(t.Context(), "missing", "", func(_ context.Context, _ *Connection) (*RefreshUpdate, error) {
 		return &RefreshUpdate{NoChange: true}, nil
 	})
 	assert.ErrorIs(t, err, ErrNotFound)
 
 	// Close pool to exercise DB error branches.
 	pool.Close()
-	_, err = st.GetConnection(t.Context(), "x")
+	_, err = st.GetConnection(t.Context(), "x", "")
 	assert.Error(t, err)
 	_, err = st.ListConnectionStatuses(t.Context())
 	assert.Error(t, err)
 	err = st.UpsertConnection(t.Context(), &Connection{Provider: "x", AccessToken: "tok"})
 	assert.Error(t, err)
-	err = st.CreatePKCEState(t.Context(), "x", "s1", "v1", time.Now().Add(time.Minute), 20)
+	err = st.CreatePKCEState(t.Context(), "x", "", "s1", "v1", time.Now().Add(time.Minute), 20)
 	assert.Error(t, err)
-	_, err = st.ConsumePKCEState(t.Context(), "x", "s1")
+	_, _, err = st.ConsumePKCEState(t.Context(), "x", "s1")
 	assert.Error(t, err)
-	_, err = st.WithLockedConnection(t.Context(), "x", func(_ context.Context, _ *Connection) (*RefreshUpdate, error) {
+	_, err = st.WithLockedConnection(t.Context(), "x", "", func(_ context.Context, _ *Connection) (*RefreshUpdate, error) {
 		return &RefreshUpdate{NoChange: true}, nil
 	})
 	assert.Error(t, err)
@@ -926,22 +926,22 @@ func TestBroker_TokenErrorClassification(t *testing.T) {
 	broker, err := NewBroker(holder, st, WithGetenv(envMap(map[string]string{})))
 	require.NoError(t, err)
 
-	_, err = broker.GetAccessToken(t.Context(), "unknown")
+	_, err = broker.GetAccessToken(t.Context(), "unknown", "")
 	assert.ErrorIs(t, err, ErrUnknownProvider)
 
-	_, err = broker.RefreshIfTokenMatches(t.Context(), "static_p", "tok")
+	_, err = broker.RefreshIfTokenMatches(t.Context(), "static_p", "", "tok")
 	assert.Error(t, err)
 
-	_, err = broker.ExchangeAuthCode(t.Context(), "static_p", "code", "verifier")
+	_, err = broker.ExchangeAuthCode(t.Context(), "static_p", "", "code", "verifier")
 	assert.Error(t, err)
 
 	// Missing client_id / client_secret during exchange.
-	_, err = broker.ExchangeAuthCode(t.Context(), "x", "code", "verifier")
+	_, err = broker.ExchangeAuthCode(t.Context(), "x", "", "code", "verifier")
 	assert.ErrorIs(t, err, ErrMissingCredential)
 
 	brokerWithID, err := NewBroker(holder, st, WithGetenv(envMap(map[string]string{"X_ID": "cid"})))
 	require.NoError(t, err)
-	_, err = brokerWithID.ExchangeAuthCode(t.Context(), "x", "code", "verifier")
+	_, err = brokerWithID.ExchangeAuthCode(t.Context(), "x", "", "code", "verifier")
 	assert.ErrorIs(t, err, ErrMissingCredential)
 
 	// Permanent vs transient error classification.
@@ -968,7 +968,7 @@ func TestBroker_TokenErrorClassification(t *testing.T) {
 		AccessToken: "old",
 		ExpiresAt:   &past,
 	}))
-	_, err = broker.GetAccessToken(t.Context(), "x")
+	_, err = broker.GetAccessToken(t.Context(), "x", "")
 	assert.ErrorIs(t, err, ErrNeedsReauth)
 
 	// writeTokenError status mapping.
@@ -1100,7 +1100,7 @@ func TestOAuthHandler_RateLimitAndExchangeFailure(t *testing.T) {
 	for range MaxPendingPKCEStates {
 		s, err := randomBase64URL(16)
 		require.NoError(t, err)
-		require.NoError(t, st.CreatePKCEState(t.Context(), "x", s, "v", future, MaxPendingPKCEStates))
+		require.NoError(t, st.CreatePKCEState(t.Context(), "x", "", s, "v", future, MaxPendingPKCEStates))
 	}
 	overReq := httptest.NewRequest(http.MethodPost, "/oauth/x/start", http.NoBody)
 	overReq.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -1196,12 +1196,12 @@ func TestProxyHandler_UpstreamFailureAndBadTokenResponse(t *testing.T) {
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 
 	// Invalid JSON from token endpoint.
-	_, err = broker.ExchangeAuthCode(t.Context(), "x", "c", "v")
+	_, err = broker.ExchangeAuthCode(t.Context(), "x", "", "c", "v")
 	assert.Error(t, err)
 
 	// Empty access_token from token endpoint.
 	badMode.Store(1)
-	_, err = broker.ExchangeAuthCode(t.Context(), "x", "c", "v")
+	_, err = broker.ExchangeAuthCode(t.Context(), "x", "", "c", "v")
 	assert.Error(t, err)
 
 	// 401 retry when refresh fails -> 502.
@@ -1225,9 +1225,9 @@ func TestProxyHandler_UpstreamFailureAndBadTokenResponse(t *testing.T) {
 	baseOnlyURL, err := buildUpstreamURL("https://mcp.example/v1?a=1", "", "")
 	require.NoError(t, err)
 	assert.Equal(t, "https://mcp.example/v1?a=1", baseOnlyURL)
-	_, _, ok := parseProxyPath("/other/path")
+	_, _, _, ok := parseProxyPath("/other/path")
 	assert.False(t, ok)
-	_, _, ok = parseOAuthPath("/other/path")
+	_, _, _, ok = parseOAuthPath("/other/path")
 	assert.False(t, ok)
 }
 
@@ -1241,18 +1241,18 @@ func TestStore_DecryptMismatchAndNilStoreGuards(t *testing.T) {
 		AccessToken:  "a",
 		RefreshToken: "r",
 	}))
-	require.NoError(t, st.CreatePKCEState(t.Context(), "x", "s-wrong-key", "v", time.Now().Add(time.Minute), 0))
+	require.NoError(t, st.CreatePKCEState(t.Context(), "x", "", "s-wrong-key", "v", time.Now().Add(time.Minute), 0))
 
 	wrongCipher, err := NewCipher(testKeyBase64(t))
 	require.NoError(t, err)
 	wrongStore, err := NewStore(pool, wrongCipher)
 	require.NoError(t, err)
 
-	_, err = wrongStore.GetConnection(t.Context(), "x")
+	_, err = wrongStore.GetConnection(t.Context(), "x", "")
 	assert.Error(t, err)
-	_, err = wrongStore.ConsumePKCEState(t.Context(), "x", "s-wrong-key")
+	_, _, err = wrongStore.ConsumePKCEState(t.Context(), "x", "s-wrong-key")
 	assert.Error(t, err)
-	_, err = wrongStore.WithLockedConnection(t.Context(), "x", func(_ context.Context, _ *Connection) (*RefreshUpdate, error) {
+	_, err = wrongStore.WithLockedConnection(t.Context(), "x", "", func(_ context.Context, _ *Connection) (*RefreshUpdate, error) {
 		return &RefreshUpdate{NoChange: true}, nil
 	})
 	assert.Error(t, err)
@@ -1275,15 +1275,15 @@ func TestStore_DecryptMismatchAndNilStoreGuards(t *testing.T) {
 	require.NoError(t, err)
 	noStoreBroker := &Broker{cfg: holder, getenv: envMap(map[string]string{})}
 
-	_, err = noStoreBroker.GetAccessToken(t.Context(), "x")
+	_, err = noStoreBroker.GetAccessToken(t.Context(), "x", "")
 	assert.ErrorIs(t, err, ErrStoreUnavailable)
-	_, err = noStoreBroker.RefreshIfTokenMatches(t.Context(), "x", "tok")
+	_, err = noStoreBroker.RefreshIfTokenMatches(t.Context(), "x", "", "tok")
 	assert.ErrorIs(t, err, ErrStoreUnavailable)
-	_, err = noStoreBroker.RefreshIfTokenMatches(t.Context(), "missing", "tok")
+	_, err = noStoreBroker.RefreshIfTokenMatches(t.Context(), "missing", "", "tok")
 	assert.ErrorIs(t, err, ErrUnknownProvider)
-	_, err = noStoreBroker.ExchangeAuthCode(t.Context(), "x", "c", "v")
+	_, err = noStoreBroker.ExchangeAuthCode(t.Context(), "x", "", "c", "v")
 	assert.ErrorIs(t, err, ErrStoreUnavailable)
-	_, err = noStoreBroker.ExchangeAuthCode(t.Context(), "missing", "c", "v")
+	_, err = noStoreBroker.ExchangeAuthCode(t.Context(), "missing", "", "c", "v")
 	assert.ErrorIs(t, err, ErrUnknownProvider)
 
 	recStart := httptest.NewRecorder()
@@ -1328,7 +1328,7 @@ func TestStore_DecryptMismatchAndNilStoreGuards(t *testing.T) {
 	}))
 	_, err = pool.Exec(t.Context(), `UPDATE oauth_connections SET refresh_token_enc = $1 WHERE provider = 'x'`, []byte("corrupt"))
 	require.NoError(t, err)
-	_, err = st.GetConnection(t.Context(), "x")
+	_, err = st.GetConnection(t.Context(), "x", "")
 	assert.Error(t, err)
 
 	assert.False(t, originMatchesExpected("://bad-origin", "https://oauth.lan.example", "local.lan"))
@@ -1337,7 +1337,7 @@ func TestStore_DecryptMismatchAndNilStoreGuards(t *testing.T) {
 	// GetAccessToken on unconnected provider returns ErrNotFound.
 	_, err = pool.Exec(t.Context(), `DELETE FROM oauth_connections WHERE provider = 'x'`)
 	require.NoError(t, err)
-	_, err = brokerWithStore.GetAccessToken(t.Context(), "x")
+	_, err = brokerWithStore.GetAccessToken(t.Context(), "x", "")
 	assert.ErrorIs(t, err, ErrNotFound)
 }
 
@@ -1371,7 +1371,7 @@ func TestBroker_InvalidURLAndNeedsReauthGuards(t *testing.T) {
 	}))
 	_, err = pool.Exec(t.Context(), `UPDATE oauth_connections SET status = 'needs_reauth' WHERE provider = 'x'`)
 	require.NoError(t, err)
-	_, err = brokerWithStore.RefreshIfTokenMatches(t.Context(), "x", "a")
+	_, err = brokerWithStore.RefreshIfTokenMatches(t.Context(), "x", "", "a")
 	assert.ErrorIs(t, err, ErrNeedsReauth)
 
 	// Permanent invalid_grant with unreachable AlertURL still returns ErrNeedsReauth and persists status.
@@ -1402,9 +1402,9 @@ func TestBroker_InvalidURLAndNeedsReauthGuards(t *testing.T) {
 	require.NoError(t, err)
 	alertFailBroker, err := NewBroker(alertFailHolder, st, WithGetenv(envMap(map[string]string{"X_ID": "id", "X_SECRET": "sec"})), WithTokenClient(alertFailSrv.Client()), WithAlertClient(alertFailSrv.Client()))
 	require.NoError(t, err)
-	_, err = alertFailBroker.GetAccessToken(t.Context(), "x")
+	_, err = alertFailBroker.GetAccessToken(t.Context(), "x", "")
 	assert.ErrorIs(t, err, ErrNeedsReauth)
-	conn, err := st.GetConnection(t.Context(), "x")
+	conn, err := st.GetConnection(t.Context(), "x", "")
 	require.NoError(t, err)
 	assert.Equal(t, StatusNeedsReauth, conn.Status)
 
@@ -1424,7 +1424,7 @@ func TestBroker_InvalidURLAndNeedsReauthGuards(t *testing.T) {
 	assert.Error(t, err)
 	require.NoError(t, st.UpsertConnection(t.Context(), &Connection{Provider: "x", AccessToken: "old", RefreshToken: "ref", ExpiresAt: &expired}))
 	alertFailCfg.AlertURL = deadURL + "/alert"
-	_, err = alertFailBroker.GetAccessToken(t.Context(), "x")
+	_, err = alertFailBroker.GetAccessToken(t.Context(), "x", "")
 	assert.ErrorIs(t, err, ErrNeedsReauth)
 }
 
@@ -1467,7 +1467,7 @@ func TestBroker_ProactiveRefreshTransientFallback(t *testing.T) {
 		RefreshToken: "ref-tok",
 		ExpiresAt:    &expSoon,
 	}))
-	tok, err := broker.GetAccessToken(t.Context(), "x")
+	tok, err := broker.GetAccessToken(t.Context(), "x", "")
 	require.NoError(t, err)
 	assert.Equal(t, "still-valid-tok", tok)
 
@@ -1479,6 +1479,6 @@ func TestBroker_ProactiveRefreshTransientFallback(t *testing.T) {
 		RefreshToken: "ref-tok",
 		ExpiresAt:    &expPast,
 	}))
-	_, err = broker.GetAccessToken(t.Context(), "x")
+	_, err = broker.GetAccessToken(t.Context(), "x", "")
 	assert.Error(t, err)
 }

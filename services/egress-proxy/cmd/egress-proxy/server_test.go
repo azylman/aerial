@@ -435,10 +435,10 @@ func TestInitOAuthBroker_DegradedFallback(t *testing.T) {
 		require.NotNil(t, broker)
 		require.NotNil(t, holder)
 		assert.False(t, hasStore)
-		tok, tokErr := broker.GetAccessToken(t.Context(), "cloudflare")
+		tok, tokErr := broker.GetAccessToken(t.Context(), "cloudflare", "")
 		require.NoError(t, tokErr)
 		assert.Equal(t, "cf-static-token", tok)
-		_, oauthErr := broker.GetAccessToken(t.Context(), "x")
+		_, oauthErr := broker.GetAccessToken(t.Context(), "x", "")
 		assert.ErrorIs(t, oauthErr, oauthbroker.ErrStoreUnavailable)
 	})
 
@@ -464,7 +464,7 @@ func TestInitOAuthBroker_DegradedFallback(t *testing.T) {
 		require.NotNil(t, holder)
 		assert.False(t, hasStore)
 
-		tok, tokErr := broker.GetAccessToken(t.Context(), "cloudflare")
+		tok, tokErr := broker.GetAccessToken(t.Context(), "cloudflare", "")
 		require.NoError(t, tokErr)
 		assert.Equal(t, "cf-live-static", tok)
 
