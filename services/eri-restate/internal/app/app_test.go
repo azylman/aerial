@@ -163,7 +163,7 @@ func TestEriRestateDefinitions(t *testing.T) {
 			"ApprovalObject" + suffix + " VIRTUAL_OBJECT": {
 				"Stage": "EXCLUSIVE", "OnCardPosted": "EXCLUSIVE", "Choose": "EXCLUSIVE",
 				"Cancel": "EXCLUSIVE", "Expire": "EXCLUSIVE", "OnExecutionOutcome": "EXCLUSIVE",
-				"Get": "SHARED",
+				"Get": "SHARED", "RefreshCard": "SHARED",
 			},
 			"ApprovalExecutor" + suffix + " SERVICE": {"Execute": "-", "PostOutput": "-", "SyncCard": "-"},
 		}

@@ -17,10 +17,11 @@ import (
 
 // Router routes incoming Discord application command interactions to their respective handlers.
 type Router struct {
-	deps           InteractionDeps
-	configCommitMu sync.Mutex
-	bgWg           sync.WaitGroup
-	memoryClient   *http.Client
+	deps             InteractionDeps
+	configCommitMu   sync.Mutex
+	bgWg             sync.WaitGroup
+	memoryClient     *http.Client
+	approvalSyncWait time.Duration
 }
 
 // NewRouter creates a new interaction Router with injected dependencies.
