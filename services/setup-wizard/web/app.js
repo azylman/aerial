@@ -140,11 +140,11 @@
         modeBadge.textContent = data.mode === 'day2' ? 'Day-2 Mode' : 'First-Boot Mode';
       }
       var clusterBadge = $('cluster-badge');
-      if (clusterBadge && data.cluster) {
-        var ready = data.cluster.ready_pods || 0;
-        var total = data.cluster.total_pods || 0;
-        clusterBadge.textContent = 'Pods: ' + ready + '/' + total;
-        clusterBadge.classList.toggle('badge-ok', total > 0 && ready === total);
+      if (clusterBadge && data.cluster && Array.isArray(data.cluster.components)) {
+        var ready = data.cluster.components.filter(function (c) { return c.ready; }).length;
+        var total = data.cluster.components.length;
+        clusterBadge.textContent = 'Ready: ' + ready + '/' + total;
+        clusterBadge.classList.toggle('badge-ok', !!data.cluster.all_ready);
       }
       if (data.configured_keys) {
         state.configuredKeys = data.configured_keys;

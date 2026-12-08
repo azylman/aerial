@@ -23,12 +23,15 @@ rules:
       - aerial-bootstrap-secrets
       - github-app-auth
     verbs: ["get", "patch", "update"]
-  - apiGroups: [""]
-    resources: ["pods"]
-    verbs: ["get", "list"]
-  - apiGroups: ["source.toolkit.fluxcd.io"]
-    resources: ["gitrepositories"]
-    verbs: ["get", "create", "patch", "update"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get"]
+  - apiGroups: ["restate.dev"]
+    resources: ["restatedeployments"]
+    verbs: ["get"]
+  - apiGroups: ["external-secrets.io"]
+    resources: ["secretstores"]
+    verbs: ["get"]
   - apiGroups: ["aerial.io"]
     resources: ["schedules"]
     verbs: ["list", "create", "update"]
@@ -44,6 +47,74 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: setup-wizard
+subjects:
+  - kind: ServiceAccount
+    name: setup-wizard
+    namespace: default
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/name: setup-wizard
+  name: setup-wizard-flux
+  namespace: flux-system
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - github-app-auth
+    verbs: ["get", "patch", "update"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get"]
+  - apiGroups: ["source.toolkit.fluxcd.io"]
+    resources: ["gitrepositories"]
+    verbs: ["get", "create", "patch", "update"]
+  - apiGroups: ["kustomize.toolkit.fluxcd.io"]
+    resources: ["kustomizations"]
+    verbs: ["get", "create", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/name: setup-wizard
+  name: setup-wizard-flux
+  namespace: flux-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: setup-wizard-flux
+subjects:
+  - kind: ServiceAccount
+    name: setup-wizard
+    namespace: default
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/name: setup-wizard
+  name: setup-wizard-read-secretstores
+rules:
+  - apiGroups: ["external-secrets.io"]
+    resources: ["clustersecretstores"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/name: setup-wizard
+  name: setup-wizard-read-secretstores
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: setup-wizard-read-secretstores
 subjects:
   - kind: ServiceAccount
     name: setup-wizard
@@ -80,6 +151,12 @@ spec:
               value: "8090"
             - name: STATIC_DIR
               value: /app/web
+            - name: INFISICAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: infisical-universal-auth
+                  key: INFISICAL_TOKEN
+                  optional: true
           ports:
             - containerPort: 8090
               name: http

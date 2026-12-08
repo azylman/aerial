@@ -28,10 +28,20 @@ install_k3s_if_missing() {
   fi
   ensure_kubeconfig_readable
 }
+install_flux_and_dirs() {
+  if ! command -v flux >/dev/null 2>&1; then
+    echo "Flux CLI not found. Installing flux..."
+    if command -v sudo >/dev/null 2>&1 && [ "$(id -u)" -ne 0 ]; then curl -fsSL "https://fluxcd.io/install.sh" | sudo bash; else curl -fsSL "https://fluxcd.io/install.sh" | bash; fi
+  fi
+  if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then sudo install -d -o 1000 -g 1000 -m 0755 /var/lib/aerial/brain-data /var/lib/aerial/ci-cache /var/lib/aerial/codex-auth; else install -d -o 1000 -g 1000 -m 0755 /var/lib/aerial/brain-data /var/lib/aerial/ci-cache /var/lib/aerial/codex-auth; fi
+}
 if [ "$WEB_MODE" -eq 1 ] || [ -z "${GITHUB_PAT:-}" ]; then
-  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; BOOTSTRAP_DIR="${AERIAL_BOOTSTRAP_MANIFESTS:-$SCRIPT_DIR/../k8s/bootstrap}"
-  install_k3s_if_missing; echo "Deploying First-Boot Setup Wizard from $BOOTSTRAP_DIR..."
-  kubectl apply -k "$BOOTSTRAP_DIR"; kubectl rollout status deployment/setup-wizard -n default --timeout="${AERIAL_WAIT_TIMEOUT:-5m}"
+  SCRIPT_SRC="${BASH_SOURCE[0]:-}"
+  BOOTSTRAP_REF="${AERIAL_BOOTSTRAP_MANIFESTS:-https://github.com/azylman/aerial//k8s/bootstrap?ref=main}"
+  if [ -n "$SCRIPT_SRC" ] && [ -d "$(cd "$(dirname "$SCRIPT_SRC")" && pwd)/../k8s/bootstrap" ]; then BOOTSTRAP_REF="${AERIAL_BOOTSTRAP_MANIFESTS:-$(cd "$(dirname "$SCRIPT_SRC")" && pwd)/../k8s/bootstrap}"; fi
+  install_k3s_if_missing; install_flux_and_dirs; flux install --components=source-controller,kustomize-controller
+  echo "Deploying First-Boot Setup Wizard from $BOOTSTRAP_REF..."
+  kubectl apply -k "$BOOTSTRAP_REF"; kubectl rollout status deployment/setup-wizard -n default --timeout="${AERIAL_WAIT_TIMEOUT:-5m}"
   echo "Setup Wizard is ready. Open http://localhost:8090 after forwarding:"; echo "  kubectl port-forward -n default svc/setup-wizard 8090:8090"; exit 0
 fi
 if [ -z "${DISCORD_BOT_TOKEN:-}" ] && (: </dev/tty) 2>/dev/null; then read -rsp "Discord Bot Token (DISCORD_BOT_TOKEN): " DISCORD_BOT_TOKEN </dev/tty || true; echo >&2; fi
@@ -77,12 +87,7 @@ if gh_get "k8s/cluster-overrides.yaml"; then
   overrides_updated=$(printf '%s\n' "$gh_content" | sed "s|https://github.com/your-github-username/aerial-config\.git|https://github.com/$GITHUB_OWNER/$AERIAL_CONFIG_REPO.git|g; s|your-github-username|$GITHUB_OWNER|g")
   printf '%s\n' "$overrides_updated" | grep -qE 'GITHUB_APP_ID:|GITSYNC_PAT_KEY:' || overrides_updated=$(printf '%s\n' "$overrides_updated" | awk '/^[[:space:]]*AERIAL_CONFIG_REPO_URL:/{found=1; print; match($0, /^[[:space:]]*/); indent=substr($0, 1, RLENGTH); print indent "GITSYNC_USERNAME: \"x-access-token\"\n" indent "GITSYNC_PAT_KEY: \"GITHUB_PAT\""; next}1; END{if(!found) exit 1}') || { echo "ERROR: Failed to insert GITSYNC_PAT_KEY" >&2; exit 1; }; [ "$overrides_updated" = "$gh_content" ] || gh_put "k8s/cluster-overrides.yaml" "chore: configure cluster-overrides git-sync auth" "$overrides_updated"
 fi
-install_k3s_if_missing
-if ! command -v flux >/dev/null 2>&1; then
-  echo "Flux CLI not found. Installing flux..."
-  if command -v sudo >/dev/null 2>&1 && [ "$(id -u)" -ne 0 ]; then curl -fsSL "https://fluxcd.io/install.sh" | sudo bash; else curl -fsSL "https://fluxcd.io/install.sh" | bash; fi
-fi
-if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then sudo install -d -o 1000 -g 1000 -m 0755 /var/lib/aerial/brain-data /var/lib/aerial/ci-cache /var/lib/aerial/codex-auth; else install -d -o 1000 -g 1000 -m 0755 /var/lib/aerial/brain-data /var/lib/aerial/ci-cache /var/lib/aerial/codex-auth; fi
+install_k3s_if_missing; install_flux_and_dirs
 kubectl create secret generic aerial-bootstrap-secrets --from-literal=DISCORD_BOT_TOKEN="$DISCORD_BOT_TOKEN" --from-literal=GITHUB_PAT="$GITHUB_PAT" --dry-run=client -o yaml | kubectl apply -f -
 GITHUB_TOKEN="$GITHUB_PAT" flux bootstrap github --owner="$GITHUB_OWNER" --repository="$AERIAL_CONFIG_REPO" --branch=main --path=clusters/default --personal
 deadline=$(( $(date +%s) + AERIAL_POD_CREATE_TIMEOUT_SECONDS ))
