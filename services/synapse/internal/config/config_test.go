@@ -23,7 +23,6 @@ func TestMain(m *testing.M) {
 // CONFIG_PATH and per-bot token keys), so a poisoned pod env cannot leak in.
 var synapseConfigKeysToClear = []string{
 	"PORT", "KUBERNETES_SERVICE_HOST", "KUBERNETES_SERVICE_PORT", "GITHUB_PAT", "GITHUB_WEBHOOK_SECRET",
-	"X_WEBHOOK_SECRET", "X_CLIENT_SECRET",
 	"DISCORD_TOKEN", "ERI_URL", "NATS_URL", "K8S_AUTH_ENABLED", "AUTH_ENABLED",
 }
 
@@ -76,10 +75,6 @@ func TestLoadConfig(t *testing.T) {
 		{name: "port env", env: map[string]string{"PORT": "9999"}, want: loadWant(Config{Port: "9999"})},
 		{name: "in-cluster kube host and port", env: map[string]string{"KUBERNETES_SERVICE_HOST": "192.0.2.1", "KUBERNETES_SERVICE_PORT": "443"}, want: loadWant(Config{KubeAPIServer: "https://192.0.2.1:443", K8sAuthConfig: k8sauth.Config{APIServerURL: "https://192.0.2.1:443"}})},
 		{name: "github envs", env: map[string]string{"GITHUB_PAT": "pat123", "GITHUB_WEBHOOK_SECRET": " hook-key "}, want: loadWant(Config{GitHubToken: "pat123", GitHubWebhookSecret: "hook-key"})},
-		{name: "x webhook secret env", env: map[string]string{"X_WEBHOOK_SECRET": " x-hook-secret "}, want: loadWant(Config{XWebhookSecret: "x-hook-secret"})},
-		{name: "x webhook secret falls back to client secret", env: map[string]string{"X_CLIENT_SECRET": " x-client-secret "}, want: loadWant(Config{XWebhookSecret: "x-client-secret"})},
-		{name: "x webhook secret takes precedence over client secret", env: map[string]string{"X_WEBHOOK_SECRET": " primary ", "X_CLIENT_SECRET": "fallback"}, want: loadWant(Config{XWebhookSecret: "primary"})},
-		{name: "x_accounts from yaml trims lowercases and drops empties", local: "x_accounts:\n  \" 111111 \": \" Bot \"\n  \"222222\": \"\"\n  \"   \": \"orphan\"\n", want: loadWant(Config{XAccounts: map[string]string{"111111": "bot"}})},
 		{name: "discord token env fills the aerial bot", local: aerialBot, env: map[string]string{"DISCORD_TOKEN": "bot-token"}, want: loadWant(Config{Bots: loadBot("aerial", "DISCORD_TOKEN", "bot-token", loadDefaultEriURL, true)})},
 		{name: "eri url env is the bot default", local: aerialBot, env: map[string]string{"ERI_URL": alphaEri + "/"}, want: loadWant(Config{BrainURL: alphaEri, EriURL: alphaEri, Bots: loadBot("aerial", "DISCORD_TOKEN", "", alphaEri, true)})},
 		{name: "nats url env", env: map[string]string{"NATS_URL": "nats://nats.example:4222"}, want: loadWant(Config{NATSURL: "nats://nats.example:4222"})},

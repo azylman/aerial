@@ -163,6 +163,14 @@ func BuildBwrapArgs(paths SterilePaths, cfg TrialConfig, selfBin string, innerAr
 		"--setenv", "TERM", "xterm-256color",
 	)
 
+	args = appendBwrapEnv(args, engine)
+
+	args = append(args, "--", bwrapSelfBinPath)
+	args = append(args, innerArgs...)
+	return args, nil
+}
+
+func appendBwrapEnv(args []string, engine string) []string {
 	if hostModCache := strings.TrimSpace(os.Getenv("GOMODCACHE")); hostModCache != "" && !isMaskedRoot(hostModCache) {
 		cleanMod := filepath.Clean(hostModCache)
 		if info, err := os.Stat(cleanMod); err == nil && info.IsDir() {
@@ -173,6 +181,11 @@ func BuildBwrapArgs(paths SterilePaths, cfg TrialConfig, selfBin string, innerAr
 		}
 	}
 
+	for _, key := range []string{"RUSTUP_HOME", "CARGO_HOME"} {
+		if val := strings.TrimSpace(os.Getenv(key)); val != "" {
+			args = append(args, "--setenv", key, val)
+		}
+	}
 	for _, key := range toolchainEnvAllowlist {
 		if val := strings.TrimSpace(os.Getenv(key)); val != "" {
 			if key != "GOTOOLCHAIN" {
@@ -189,8 +202,5 @@ func BuildBwrapArgs(paths SterilePaths, cfg TrialConfig, selfBin string, innerAr
 			args = append(args, "--setenv", key, val)
 		}
 	}
-
-	args = append(args, "--", bwrapSelfBinPath)
-	args = append(args, innerArgs...)
-	return args, nil
+	return args
 }
