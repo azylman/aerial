@@ -25,13 +25,14 @@ source "googlecompute" "aerial_k3s" {
   disk_size               = var.disk_size
   disk_type               = var.disk_type
 
-  use_iap                     = var.use_iap
-  use_internal_ip             = var.use_internal_ip
-  omit_external_ip            = var.use_internal_ip
-  use_os_login                = true
-  enable_secure_boot          = true
-  enable_vtpm                 = true
-  enable_integrity_monitoring = true
+  use_iap                         = var.use_iap
+  use_internal_ip                 = var.use_internal_ip
+  omit_external_ip                = var.use_internal_ip
+  disable_default_service_account = true
+  use_os_login                    = true
+  enable_secure_boot              = true
+  enable_vtpm                     = true
+  enable_integrity_monitoring     = true
 
   ssh_username = var.ssh_username
 

@@ -9,12 +9,7 @@ provision_k3s_image() {
 
   echo "[aerial-packer] Installing base packages..."
   apt-get update -y
-  apt-get install -y --no-install-recommends \
-    apt-transport-https \
-    ca-certificates \
-    curl \
-    gnupg \
-    jq
+  apt-get install -y --no-install-recommends apt-transport-https ca-certificates curl gnupg jq
 
   echo "[aerial-packer] Pre-installing k3s binary (skipping start and enable)..."
   curl -fsSL https://get.k3s.io | \
@@ -41,13 +36,18 @@ EOF
   cat <<'EOF' > /var/lib/rancher/credentialprovider/bin/auth-provider-gcp
 #!/usr/bin/env bash
 set -euo pipefail
-token="$(curl -fsSL -H 'Metadata-Flavor: Google' \
-  'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token' | jq -r '.access_token')"
-jq -n --arg token "${token}" '{
+resp="$(curl -fsSL -H 'Metadata-Flavor: Google' \
+  'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token')"
+token="$(printf '%s' "${resp}" | jq -r '.access_token')"
+expires_in="$(printf '%s' "${resp}" | jq -r '.expires_in // 0 | floor')"
+cache_secs=$(( expires_in - 60 ))
+if (( cache_secs < 0 )); then cache_secs=0; fi
+if (( cache_secs > 1800 )); then cache_secs=1800; fi
+jq -n --arg token "${token}" --arg dur "${cache_secs}s" '{
   kind: "CredentialProviderResponse",
   apiVersion: "credentialprovider.kubelet.k8s.io/v1",
   cacheKeyType: "Registry",
-  cacheDuration: "30m",
+  cacheDuration: $dur,
   auth: {
     "*.pkg.dev": {username: "oauth2accesstoken", password: $token},
     "*.gcr.io":  {username: "oauth2accesstoken", password: $token},

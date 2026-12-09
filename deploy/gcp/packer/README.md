@@ -28,7 +28,7 @@ Then add the printed repository variables under **Settings → Secrets and varia
 - `GCP_IMAGE_PROJECT`: Target GCP project ID storing the golden images.
 - `GCP_IMAGE_PUBLIC` *(optional, default unset/private)*: Set to `true` to automatically grant `roles/compute.imageUser` to `allAuthenticatedUsers` on every scheduled and manual build (requires granting `compute.images.setIamPolicy` to `GCP_PACKER_SA`).
 
-If `GCP_WIF_PROVIDER` is unset (for example on community forks), the `.github/workflows/gcp-packer-image.yml` build job skips gracefully while `packer fmt` and `packer validate` still run.
+If `GCP_WIF_PROVIDER` is unset (for example on community forks), the `.github/workflows/gcp-packer-image.yml` build job skips gracefully while `packer fmt -check` and `packer validate -syntax-only` still run on PRs (full `packer validate` runs in the authenticated build job).
 
 ## Local Validation & Build
 

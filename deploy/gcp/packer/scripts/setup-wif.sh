@@ -40,6 +40,7 @@ setup_gcp_wif() {
       --project="${project_id}" --location="global" --display-name="GitHub Actions"
   fi
 
+  local expected_cond="assertion.repository == '${github_repo}' && assertion.ref == 'refs/heads/main'"
   if ! gcloud iam workload-identity-pools providers describe "${provider_id}" \
     --project="${project_id}" --location="global" \
     --workload-identity-pool="${pool_id}" >/dev/null 2>&1; then
@@ -48,7 +49,16 @@ setup_gcp_wif() {
       --workload-identity-pool="${pool_id}" --display-name="GitHub OIDC" \
       --issuer-uri="https://token.actions.githubusercontent.com" \
       --attribute-mapping="google.subject=assertion.sub,attribute.actor=assertion.actor,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
-      --attribute-condition="assertion.repository == '${github_repo}' && assertion.ref == 'refs/heads/main'"
+      --attribute-condition="${expected_cond}"
+  else
+    local existing_cond
+    existing_cond="$(gcloud iam workload-identity-pools providers describe "${provider_id}" \
+      --project="${project_id}" --location="global" \
+      --workload-identity-pool="${pool_id}" --format='value(attributeCondition)')"
+    if [[ "${existing_cond}" != "${expected_cond}" ]]; then
+      echo "Error: existing WIF provider '${provider_id}' has attributeCondition '${existing_cond}', expected '${expected_cond}'." >&2
+      exit 1
+    fi
   fi
 
   if ! gcloud iam service-accounts describe "${sa_email}" --project="${project_id}" >/dev/null 2>&1; then

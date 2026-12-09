@@ -74,9 +74,3 @@ variable "ssh_username" {
   default     = "packer"
   description = "Fallback SSH username when OS Login is not active."
 }
-
-variable "make_public" {
-  type        = bool
-  default     = false
-  description = "When true, document/signal that the published image should grant roles/compute.imageUser to allAuthenticatedUsers."
-}

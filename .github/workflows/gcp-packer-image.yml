@@ -85,7 +85,6 @@ jobs:
       - name: Initialize & Build Golden Image
         env:
           PKR_VAR_project_id: ${{ vars.GCP_IMAGE_PROJECT }}
-          PKR_VAR_make_public: ${{ inputs.make_public || vars.GCP_IMAGE_PUBLIC == 'true' }}
         run: |
           packer init deploy/gcp/packer
           packer validate deploy/gcp/packer
