@@ -118,7 +118,7 @@ async function installApiMocks(page: Page): Promise<void> {
 
 async function unlockWithToken(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Enter Setup Token' })).toBeVisible();
-  await page.getByLabel('Setup token').fill(E2E_SETUP_TOKEN);
+  await page.getByLabel('Setup token', { exact: true }).fill(E2E_SETUP_TOKEN);
   await page.getByRole('button', { name: 'Unlock Setup' }).click();
   await expect(page.locator('.status-pill')).toHaveText('Connected');
 }
@@ -145,7 +145,7 @@ test('unauthenticated 401 renders AuthGate without native prompt, unlocks, and n
   expect(diag.dialogs).toEqual([]);
 
   // Step 3 (Day-2 connected state) renders connected card with working Continue button and zero 403 calls.
-  await page.getByRole('button', { name: /Repo/ }).click();
+  await page.locator('.step-nav').getByRole('button', { name: /Repo/ }).click();
   await expect(page.getByRole('heading', { name: 'Config Repository' })).toBeVisible();
   await expect(page.getByText('Configuration Repository Connected')).toBeVisible();
   await expect(page.getByText('https://github.com/example/aerial-config.git')).toBeVisible();
