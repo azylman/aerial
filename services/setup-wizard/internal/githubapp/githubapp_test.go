@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -866,4 +867,166 @@ func TestListInstallationRepos_Pagination(t *testing.T) {
 		{FullName: "acme/aerial-config", CloneURL: "https://github.com/acme/aerial-config.git", Private: true, DefaultBranch: "main"},
 		{FullName: "acme/z-repo", CloneURL: "https://github.com/acme/z-repo.git", Private: false, DefaultBranch: "main"},
 	}, got)
+}
+
+func TestCreateConfigPR_DirectCommitSuccess(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	writtenBranch := map[string]string{}
+	prCreated := false
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/99/access_tokens":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"token":"ghs_test_token","expires_at":"2099-01-01T00:00:00Z"}`))
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/repos/acme/aerial-config/contents/"):
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/repos/acme/aerial-config/contents/"):
+			var body struct {
+				Branch string `json:"branch"`
+			}
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			mu.Lock()
+			writtenBranch[strings.TrimPrefix(r.URL.Path, "/repos/acme/aerial-config/contents/")] = body.Branch
+			mu.Unlock()
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"content":{"sha":"file-sha"}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/pulls":
+			mu.Lock()
+			prCreated = true
+			mu.Unlock()
+			w.WriteHeader(http.StatusCreated)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	res, err := githubapp.CreateConfigPR(t.Context(), githubapp.ConfigPROptions{
+		AppID:          12,
+		InstallationID: 99,
+		PrivateKeyPEM:  generateTestPEM(t),
+		Owner:          "acme",
+		Repo:           "aerial-config",
+		Branch:         "setup/bootstrap",
+		Title:          "feat: bootstrap config",
+		DirectCommit:   true,
+		Files: map[string]string{
+			"config.yaml":                "timezone: UTC\n",
+			"k8s/cluster-overrides.yaml": "kind: Kustomization\n",
+		},
+		APIBaseURL: srv.URL,
+		HTTPClient: srv.Client(),
+	})
+	require.NoError(t, err)
+	assert.True(t, res.DirectCommit)
+	assert.Equal(t, "main", res.Branch)
+	assert.Empty(t, res.HTMLURL)
+	assert.Equal(t, 0, res.Number)
+	assert.False(t, prCreated)
+	assert.Equal(t, map[string]string{
+		"config.yaml":                "main",
+		"k8s/cluster-overrides.yaml": "main",
+	}, writtenBranch)
+}
+
+func TestCreateConfigPR_DirectCommitFallsBackToPR(t *testing.T) {
+	t.Parallel()
+
+	for _, rejectStatus := range []int{http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity} {
+		t.Run(http.StatusText(rejectStatus), func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodPost && r.URL.Path == "/app/installations/99/access_tokens":
+					w.WriteHeader(http.StatusCreated)
+					_, _ = w.Write([]byte(`{"token":"ghs_test_token","expires_at":"2099-01-01T00:00:00Z"}`))
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/git/ref/heads/main":
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(`{"object":{"sha":"base-sha-123"}}`))
+				case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/git/refs":
+					w.WriteHeader(http.StatusCreated)
+					_, _ = w.Write([]byte(`{"ref":"refs/heads/setup/bootstrap"}`))
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/contents/config.yaml":
+					w.WriteHeader(http.StatusNotFound)
+				case r.Method == http.MethodPut && r.URL.Path == "/repos/acme/aerial-config/contents/config.yaml":
+					var body struct {
+						Branch string `json:"branch"`
+					}
+					require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+					if body.Branch == "main" {
+						w.WriteHeader(rejectStatus)
+						_, _ = w.Write([]byte(`{"message":"branch protection"}`))
+						return
+					}
+					assert.Equal(t, "setup/bootstrap", body.Branch)
+					w.WriteHeader(http.StatusCreated)
+					_, _ = w.Write([]byte(`{"content":{"sha":"file-sha"}}`))
+				case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/pulls":
+					w.WriteHeader(http.StatusCreated)
+					_, _ = w.Write([]byte(`{"number":42,"html_url":"https://github.com/acme/aerial-config/pull/42"}`))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			res, err := githubapp.CreateConfigPR(t.Context(), githubapp.ConfigPROptions{
+				AppID:          12,
+				InstallationID: 99,
+				PrivateKeyPEM:  generateTestPEM(t),
+				Owner:          "acme",
+				Repo:           "aerial-config",
+				Branch:         "setup/bootstrap",
+				Title:          "feat: bootstrap config",
+				DirectCommit:   true,
+				Files:          map[string]string{"config.yaml": "timezone: UTC\n"},
+				APIBaseURL:     srv.URL,
+				HTTPClient:     srv.Client(),
+			})
+			require.NoError(t, err)
+			assert.False(t, res.DirectCommit)
+			assert.Equal(t, 42, res.Number)
+			assert.Equal(t, "https://github.com/acme/aerial-config/pull/42", res.HTMLURL)
+			assert.Equal(t, "setup/bootstrap", res.Branch)
+		})
+	}
+}
+
+func TestCreateConfigPR_DirectCommitReturnsUnexpectedError(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/99/access_tokens":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"token":"ghs_test_token","expires_at":"2099-01-01T00:00:00Z"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/contents/config.yaml":
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodPut && r.URL.Path == "/repos/acme/aerial-config/contents/config.yaml":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	_, err := githubapp.CreateConfigPR(t.Context(), githubapp.ConfigPROptions{
+		AppID:          12,
+		InstallationID: 99,
+		PrivateKeyPEM:  generateTestPEM(t),
+		Owner:          "acme",
+		Repo:           "aerial-config",
+		Branch:         "setup/bootstrap",
+		Title:          "feat: bootstrap config",
+		DirectCommit:   true,
+		Files:          map[string]string{"config.yaml": "timezone: UTC\n"},
+		APIBaseURL:     srv.URL,
+		HTTPClient:     srv.Client(),
+	})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "put file failed with status 500")
 }

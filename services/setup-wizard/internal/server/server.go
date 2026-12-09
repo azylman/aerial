@@ -508,6 +508,17 @@ func (p configPRParams) isConfigured() bool {
 		strings.TrimSpace(p.Owner) != "" && strings.TrimSpace(p.Repo) != ""
 }
 
+func (s *Server) isFirstBoot(ctx context.Context) bool {
+	if s.deps.K8s == nil {
+		return true
+	}
+	info, err := s.deps.K8s.DetectMode(ctx)
+	if err != nil {
+		return false
+	}
+	return info.Mode != k8sboot.ModeDay2
+}
+
 func (s *Server) requireFirstBootMode(w http.ResponseWriter, r *http.Request, action string) bool {
 	if s.deps.K8s == nil {
 		return true
@@ -844,19 +855,21 @@ func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRPar
 		Branch:         "setup/bootstrap",
 		Title:          "Configure GitHub App git-sync auth and bootstrap settings",
 		Body:           "Configure GITHUB_APP_ID / GITHUB_APP_INSTALLATION_ID in k8s/cluster-overrides.yaml via Setup Wizard.",
+		DirectCommit:   true,
 	}
 	existingOverrides, exists, err := s.ghApp.ReadFile(ctx, prOpts, clusterOverridesPath)
 	if err != nil {
 		return err
 	}
 	overridesPlaced := false
+	overridesChanged := false
 	if exists {
 		withRepo := replaceTemplatePlaceholders(existingOverrides, prParams.Owner, prParams.Repo)
 		patched, changed, placed := patchClusterOverridesGitHubApp(withRepo, prParams.AppID, prParams.InstallationID)
 		overridesPlaced = placed
 		if changed || withRepo != existingOverrides {
 			files[clusterOverridesPath] = patched
-			resp["overrides_pr_included"] = true
+			overridesChanged = true
 		}
 	}
 	existingVanadis, vanadisExists, err := s.ghApp.ReadFile(ctx, prOpts, vanadisConfigPath)
@@ -888,6 +901,11 @@ func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRPar
 	pr, err := s.ghApp.CreateConfigPR(ctx, prOpts)
 	if err != nil {
 		return err
+	}
+	if pr.DirectCommit {
+		resp["direct_commit"] = true
+	} else if overridesChanged {
+		resp["overrides_pr_included"] = true
 	}
 	resp["identity_pr"] = pr
 	return nil
@@ -955,6 +973,7 @@ func (s *Server) handleIdentity(w http.ResponseWriter, r *http.Request) {
 			Title:          "Update assistant identity rule",
 			Body:           "Update rules/common/01-identity.md via Setup Wizard.",
 			Files:          map[string]string{identityRulePath: ruleContent},
+			DirectCommit:   s.isFirstBoot(r.Context()),
 		})
 		if err != nil {
 			writeError(w, http.StatusBadGateway, err)
@@ -1114,6 +1133,7 @@ func (s *Server) createAddonPR(ctx context.Context, name string, prParams config
 		Title:          "Enable " + name + " addon",
 		Body:           "Configure " + name + " addon via Setup Wizard.",
 		Files:          maps.Clone(files),
+		DirectCommit:   s.isFirstBoot(ctx),
 	}
 	if frag, hasOAuth := prOpts.Files[oauthYAMLPath]; hasOAuth {
 		existingOAuth, _, err := s.ghApp.ReadFile(ctx, prOpts, oauthYAMLPath)

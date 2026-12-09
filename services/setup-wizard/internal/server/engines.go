@@ -106,6 +106,7 @@ func (s *Server) handleEnginesAuth(w http.ResponseWriter, r *http.Request) {
 			Branch:         "setup/engine-" + result.Engine,
 			Title:          "Set default LLM engine to " + result.Engine,
 			Body:           "Update default engine/model in config.yaml via Setup Wizard.",
+			DirectCommit:   s.isFirstBoot(r.Context()),
 		}
 		existingCfg, _, err := s.ghApp.ReadFile(r.Context(), prOpts, configYAMLPath)
 		if err != nil {
