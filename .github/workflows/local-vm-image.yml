@@ -73,8 +73,8 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            runs_on: macos-15
-            accelerator: hvf
+            runs_on: ubuntu-24.04-arm
+            accelerator: kvm
           - arch: amd64
             runs_on: ubuntu-latest
             accelerator: kvm
@@ -90,31 +90,34 @@ jobs:
       - name: Setup Packer
         uses: hashicorp/setup-packer@ce93c3c08a6c2ff2275bf4b54ff0d9a75f6c9789 # v3.4.0
 
-      - name: Install QEMU (macOS)
-        if: runner.os == 'macOS'
-        run: brew install qemu
-
       - name: Install QEMU (Linux)
-        if: runner.os == 'Linux'
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils xorriso
+          if [[ "${ARCH}" == "arm64" ]]; then
+            sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-efi-aarch64 qemu-utils xorriso
+          else
+            sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils xorriso
+          fi
 
       - name: Build Local VM Image
         env:
           ARCH: ${{ matrix.arch }}
           ACCELERATOR: ${{ matrix.accelerator }}
+          PACKER_LOG: "1"
         run: |
           accel="${ACCELERATOR}"
           if [[ "${accel}" == "kvm" && ! -r /dev/kvm ]]; then
             accel="none"
           fi
           extra_vars=()
-          if [[ "${ARCH}" == "arm64" && "${RUNNER_OS:-}" == "macOS" ]]; then
-            qemu_share="$(brew --prefix qemu)/share/qemu"
+          if [[ "${ARCH}" == "arm64" ]]; then
+            cp /usr/share/AAVMF/AAVMF_VARS.fd "${RUNNER_TEMP}/AAVMF_VARS.fd"
+            chmod u+w "${RUNNER_TEMP}/AAVMF_VARS.fd"
             extra_vars+=(
-              -var "efi_firmware_code=${qemu_share}/edk2-aarch64-code.fd"
-              -var "efi_firmware_vars=${qemu_share}/edk2-arm-vars.fd"
+              -var "efi_firmware_code=/usr/share/AAVMF/AAVMF_CODE.fd"
+              -var "efi_firmware_vars=${RUNNER_TEMP}/AAVMF_VARS.fd"
             )
           fi
           packer init deploy/local/packer
