@@ -11,9 +11,10 @@ TAILSCALE_SECRET_ID="${tailscale_secret_id}"
 TAILSCALE_ACCEPT_ROUTES="${tailscale_accept_routes}"
 CLOUDFLARE_SECRET_ID="${cloudflare_secret_id}"
 CNPG_BACKUP_SECRET_ID="${cnpg_backup_secret_id}"
+SETUP_WIZARD_ALLOWED_HOSTS="${setup_wizard_allowed_hosts}"
 
 KUBELET_CONF_DIR="/var/lib/rancher/k3s/agent/etc/kubelet.conf.d"
-CRED_PROVIDER_DIR="/var/lib/rancher/k3s/agent/credential-provider"
+CRED_PROVIDER_DIR="/var/lib/rancher/credentialprovider"
 CRED_PROVIDER_BIN_DIR="$${CRED_PROVIDER_DIR}/bin"
 CRED_PROVIDER_CONFIG="$${CRED_PROVIDER_DIR}/config.yaml"
 BOOTSTRAP_MANIFEST="/opt/aerial/bootstrap/setup-wizard.yaml"
@@ -58,14 +59,16 @@ EOF
 systemctl daemon-reload
 systemctl enable --now aerial-block-pod-imds.service
 
-log "Configuring Kubelet parallel image pulls"
+log "Ensuring Kubelet parallel image pulls configuration"
 install -d -m 0755 "$${KUBELET_CONF_DIR}"
-cat > "$${KUBELET_CONF_DIR}/10-parallel-pulls.conf" <<'EOF'
+if [[ ! -f "$${KUBELET_CONF_DIR}/10-parallel-pulls.conf" ]]; then
+  cat > "$${KUBELET_CONF_DIR}/10-parallel-pulls.conf" <<'EOF'
 apiVersion: kubelet.config.k8s.io/v1beta1
 kind: KubeletConfiguration
 serializeImagePulls: false
-maxParallelImagePulls: 4
+maxParallelImagePulls: 5
 EOF
+fi
 
 log "Configuring Kubelet GCP Artifact Registry credential provider (*.pkg.dev)"
 install -d -m 0755 "$${CRED_PROVIDER_BIN_DIR}"
@@ -102,7 +105,8 @@ EOF
   chmod 0755 "$${CRED_PROVIDER_BIN_DIR}/auth-provider-gcp"
 fi
 
-cat > "$${CRED_PROVIDER_CONFIG}" <<'EOF'
+if [[ ! -f "$${CRED_PROVIDER_CONFIG}" ]]; then
+  cat > "$${CRED_PROVIDER_CONFIG}" <<'EOF'
 apiVersion: kubelet.config.k8s.io/v1
 kind: CredentialProviderConfig
 providers:
@@ -114,6 +118,7 @@ providers:
     defaultCacheDuration: "30m"
     apiVersion: credentialprovider.kubelet.k8s.io/v1
 EOF
+fi
 
 log "Writing k3s configuration with Traefik disabled and Kubelet credential provider flags"
 install -d -m 0755 /etc/rancher/k3s
@@ -163,6 +168,13 @@ fi
 log "Writing Setup Wizard URL to /var/lib/aerial/setup-wizard-url.txt"
 (umask 0177; printf 'http://127.0.0.1:8080/setup?token=%s\n' "$${SETUP_TOKEN}" > /var/lib/aerial/setup-wizard-url.txt)
 chmod 0600 /var/lib/aerial/setup-wizard-url.txt
+
+if [[ -n "$${SETUP_WIZARD_ALLOWED_HOSTS}" ]]; then
+  log "Pre-seeding ConfigMap/setup-wizard-env ALLOWED_HOSTS"
+  /usr/local/bin/kubectl -n default create configmap setup-wizard-env \
+    --from-literal="ALLOWED_HOSTS=$${SETUP_WIZARD_ALLOWED_HOSTS}" \
+    --dry-run=client -o yaml | /usr/local/bin/kubectl apply -f -
+fi
 
 log "Applying Setup Wizard bootstrap manifest"
 TMP_MANIFEST="$(mktemp)"
@@ -240,6 +252,34 @@ fi
 log "Waiting for deployment/setup-wizard rollout on NodePort 30090"
 if ! /usr/local/bin/kubectl -n default rollout status deployment/setup-wizard --timeout=180s; then
   log "WARNING: setup-wizard rollout did not complete within 180s; check 'kubectl -n default get pods'"
+fi
+
+if [[ ! -f /var/lib/aerial/.harnesses-imported ]] && compgen -G "/opt/aerial/images/*.tar.zst" >/dev/null; then
+  log "Scheduling background import of pre-baked CLI harness images"
+  cat > /usr/local/bin/aerial-import-harnesses.sh <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+shopt -s nullglob
+for f in /opt/aerial/images/*.tar.zst; do
+  zstd -dc "$f" | /usr/local/bin/k3s ctr -n k8s.io images import -
+done
+touch /var/lib/aerial/.harnesses-imported
+EOF
+  chmod 0755 /usr/local/bin/aerial-import-harnesses.sh
+  cat > /etc/systemd/system/aerial-import-harnesses.service <<'EOF'
+[Unit]
+Description=Import pre-baked Aerial CLI harness OCI images into k3s containerd
+After=k3s.service
+ConditionPathExists=!/var/lib/aerial/.harnesses-imported
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/usr/local/bin/aerial-import-harnesses.sh
+EOF
+  systemctl daemon-reload
+  systemctl start --no-block aerial-import-harnesses.service
 fi
 
 log "Aerial GCP node bootstrap complete"
