@@ -548,19 +548,21 @@ func attachInnerTranscript(engine, dataDir, runtimeHome, outDir, skillName strin
 	}
 }
 
+const cleanRoomExecutionNote = "Clean-room evaluation note: Implement and verify all changes directly inside /workspace. " +
+	"Do not run aerial-pr.sh, vanadis create_build, or git push; all other engineering invariants and skill-routing rules remain in effect."
+
 func resolveEvalPrompt(shareDir string) string {
 	base := strings.TrimSpace(shareDir)
 	if base == "" {
 		base = sterileShareMount
 	}
-	data, err := os.ReadFile(filepath.Join(base, evalPromptFilename))
-	if err != nil {
-		return CanonicalEvalPrompt()
+	prompt := CanonicalEvalPrompt()
+	if data, err := os.ReadFile(filepath.Join(base, evalPromptFilename)); err == nil {
+		if trimmed := strings.TrimSpace(string(data)); trimmed != "" {
+			prompt = trimmed
+		}
 	}
-	if trimmed := strings.TrimSpace(string(data)); trimmed != "" {
-		return trimmed
-	}
-	return CanonicalEvalPrompt()
+	return prompt + "\n\n" + cleanRoomExecutionNote
 }
 
 func resolveTrialTimeout(d time.Duration) (trialTimeout, poolTimeout time.Duration) {
