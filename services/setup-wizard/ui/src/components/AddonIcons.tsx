@@ -30,9 +30,20 @@ export const ADDON_LOGOS: Readonly<Record<string, ReactElement>> = {
     </svg>
   ),
   x: (
-    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+      <rect
+        x="0.5"
+        y="0.5"
+        width="23"
+        height="23"
+        rx="5.5"
+        fill="#000000"
+        stroke="rgba(255,255,255,0.16)"
+        strokeWidth="0.75"
+      />
       <path
-        fill="currentColor"
+        fill="#FFFFFF"
+        transform="translate(4.08 4.08) scale(0.66)"
         d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"
       />
     </svg>

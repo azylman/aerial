@@ -289,6 +289,11 @@ export default function EnginesStep() {
   const isSelectedSignedIn = Boolean(
     selectedEngine && !isLoginInProgress && signedInEngines[selectedEngine.id],
   );
+  const hasConfiguredEngine = engines.some(
+    (engine) =>
+      Boolean(signedInEngines[engine.id]) ||
+      engine.secret_keys.some((k) => Boolean(status?.configured_keys?.[k])),
+  );
 
   return (
     <section className="screen-card" aria-labelledby="step-engines-heading">
@@ -572,11 +577,8 @@ export default function EnginesStep() {
           ← Back
         </button>
         <div className="footer-right">
-          <button type="button" className="btn btn-ghost" onClick={() => setStep(5)}>
-            Skip for now
-          </button>
           <button type="button" className="btn btn-primary" onClick={() => setStep(5)}>
-            Continue →
+            {hasConfiguredEngine ? 'Continue →' : 'Skip for now'}
           </button>
         </div>
       </div>

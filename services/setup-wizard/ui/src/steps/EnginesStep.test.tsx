@@ -114,10 +114,30 @@ describe('EnginesStep', () => {
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
     expect(useWizardStore.getState().currentStep).toBe(3);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
-    expect(useWizardStore.getState().currentStep).toBe(5);
-
+    expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+    expect(useWizardStore.getState().currentStep).toBe(5);
+  });
+
+  it('shows Skip for now when no engines are configured yet', async () => {
+    useWizardStore.setState({
+      status: { mode: 'first_boot', configured_keys: {} },
+    });
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(JSON.stringify(SAMPLE_ENGINES), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<EnginesStep />);
+    await waitFor(() => {
+      expect(screen.getByText('Antigravity')).toBeTruthy();
+    });
+
+    expect(screen.queryByRole('button', { name: 'Continue →' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
     expect(useWizardStore.getState().currentStep).toBe(5);
   });
 

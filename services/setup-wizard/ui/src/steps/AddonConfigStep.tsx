@@ -157,7 +157,8 @@ export default function AddonConfigStep() {
   const heroIcon = ADDON_LOGOS[currentAddon] ?? DEFAULT_ADDON_LOGO;
   const configuredKeys = status?.configured_keys ?? {};
   const isLastInQueue = safeIndex >= selectedAddons.length - 1;
-  const customPrompt = `@${assistantName} Connect my Notion workspace as an MCP server so you can search my notes and create pages.`;
+  const botMentionName = status?.discord_bot?.username?.trim() || assistantName;
+  const customPrompt = `@${botMentionName} Connect my Notion workspace as an MCP server so you can search my notes and create pages.`;
 
   async function handleCopyCustomPrompt(): Promise<void> {
     try {
@@ -813,6 +814,15 @@ export default function AddonConfigStep() {
               <button type="button" className="btn btn-primary" onClick={moveNext}>
                 {isLastInQueue ? 'Finish Setup →' : 'Continue →'}
               </button>
+            ) : submitState.kind === 'success' ? (
+              <>
+                <button type="submit" className="btn btn-secondary">
+                  Save {displayName}
+                </button>
+                <button type="button" className="btn btn-primary" onClick={moveNext}>
+                  {isLastInQueue ? 'Finish Setup →' : 'Next App →'}
+                </button>
+              </>
             ) : (
               <>
                 <button type="button" className="btn btn-ghost" onClick={moveNext}>
@@ -825,11 +835,6 @@ export default function AddonConfigStep() {
                 >
                   {submitState.kind === 'submitting' ? 'Saving...' : `Save ${displayName}`}
                 </button>
-                {submitState.kind === 'success' ? (
-                  <button type="button" className="btn btn-primary" onClick={moveNext}>
-                    {isLastInQueue ? 'Finish Setup →' : 'Next App →'}
-                  </button>
-                ) : null}
               </>
             )}
           </div>
