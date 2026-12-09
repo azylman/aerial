@@ -161,6 +161,8 @@
     mode: 'first_boot',
     currentScreen: 1,
     maxVisitedScreen: 1,
+    hasAutoNavigated: false,
+    tokenPromptPromise: null,
     configuredKeys: {},
     engines: [],
     selectedEngineId: 'agy',
@@ -210,10 +212,67 @@
         window.sessionStorage.setItem('aerial_setup_token', token);
       } else {
         window.sessionStorage.removeItem('aerial_setup_token');
+        window.localStorage.removeItem('aerial_setup_token');
       }
     } catch (_) {
       // Ignore storage errors in restricted contexts.
     }
+  }
+
+  function promptForSetupToken() {
+    if (state.tokenPromptPromise) {
+      return state.tokenPromptPromise;
+    }
+    var modal = $('token-unlock-modal');
+    var input = $('token-unlock-input');
+    var submitBtn = $('btn-token-unlock-submit');
+    var cancelBtn = $('btn-token-unlock-cancel');
+    var errEl = $('token-unlock-err');
+    if (!modal || !input || !submitBtn || !cancelBtn) {
+      return Promise.resolve('');
+    }
+    state.tokenPromptPromise = new Promise(function (resolve) {
+      function close(val) {
+        modal.classList.add('hidden');
+        submitBtn.removeEventListener('click', onSubmit);
+        cancelBtn.removeEventListener('click', onCancel);
+        input.removeEventListener('keydown', onKeyDown);
+        state.tokenPromptPromise = null;
+        resolve(val);
+      }
+      function onSubmit() {
+        var val = (input.value || '').trim();
+        if (!val) {
+          if (errEl) {
+            errEl.textContent = 'Paste a setup token to continue.';
+            errEl.classList.remove('hidden');
+          }
+          input.focus();
+          return;
+        }
+        close(val);
+      }
+      function onCancel() {
+        close('');
+      }
+      function onKeyDown(ev) {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          onSubmit();
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          onCancel();
+        }
+      }
+      if (errEl) errEl.classList.add('hidden');
+      input.value = '';
+      modal.classList.remove('hidden');
+      submitBtn.addEventListener('click', onSubmit);
+      cancelBtn.addEventListener('click', onCancel);
+      input.addEventListener('keydown', onKeyDown);
+      window.setTimeout(function () { input.focus(); }, 0);
+    });
+    return state.tokenPromptPromise;
   }
 
   function captureSetupTokenFromURL() {
@@ -253,11 +312,14 @@
       body: opts.body ? JSON.stringify(opts.body) : undefined,
       credentials: 'same-origin',
     });
-    if (resp.status === 401 && !opts._retriedAuth) {
-      var entered = window.prompt('Enter the setup token from quickstart.sh output (or run: kubectl get secret setup-wizard-token -n default -o jsonpath="{.data.SETUP_TOKEN}" | base64 -d):');
-      if (entered && entered.trim()) {
-        setSetupToken(entered.trim());
-        return apiFetch(path, Object.assign({}, opts, { _retriedAuth: true }));
+    if (resp.status === 401) {
+      setSetupToken('');
+      if (!opts._retriedAuth) {
+        var entered = await promptForSetupToken();
+        if (entered && entered.trim()) {
+          setSetupToken(entered.trim());
+          return apiFetch(path, Object.assign({}, opts, { _retriedAuth: true }));
+        }
       }
     }
     var data = {};
@@ -344,6 +406,55 @@
     }
   }
 
+  function anyEngineConfigured() {
+    var keys = state.configuredKeys || {};
+    return !!(
+      keys.GEMINI_HARNESS_API_KEY ||
+      keys.ANTIGRAVITY_OAUTH_TOKEN ||
+      keys.CLAUDE_CODE_OAUTH_TOKEN ||
+      keys.CODEX_AUTH_JSON ||
+      keys.MUSE_AUTH_JSON
+    );
+  }
+
+  function isStepCompleted(step) {
+    var keys = state.configuredKeys || {};
+    if (step === 1) return state.mode === 'day2' || !!keys.DISCORD_BOT_TOKEN;
+    if (step === 2) return !!keys.DISCORD_BOT_TOKEN;
+    if (step === 3) return state.mode === 'day2';
+    if (step === 4) return anyEngineConfigured();
+    return false;
+  }
+
+  function nextUnfinishedStep() {
+    var keys = state.configuredKeys || {};
+    var hasDiscord = !!keys.DISCORD_BOT_TOKEN;
+    var hasRepo = state.mode === 'day2';
+    var hasEngine = anyEngineConfigured();
+    if (!hasDiscord && !hasRepo && !hasEngine) {
+      return 1;
+    }
+    if (!hasDiscord) return 2;
+    if (!hasRepo) return 3;
+    if (!hasEngine) return 4;
+    return 7;
+  }
+
+  function syncStepDots() {
+    document.querySelectorAll('.step-dot').forEach(function (dot) {
+      var dotStep = parseInt(dot.dataset.step, 10);
+      var isActive = dotStep === state.currentScreen;
+      var isCompleted = dotStep < state.currentScreen || isStepCompleted(dotStep);
+      dot.classList.toggle('active', isActive);
+      dot.classList.toggle('completed', isCompleted);
+      if (isActive) {
+        dot.setAttribute('aria-current', 'step');
+      } else {
+        dot.removeAttribute('aria-current');
+      }
+    });
+  }
+
   /* Navigation & Step Dots */
   function goToScreen(step) {
     var target = Math.max(1, Math.min(7, step));
@@ -362,18 +473,7 @@
       sec.classList.toggle('active', parseInt(sec.dataset.screen, 10) === target);
     });
 
-    document.querySelectorAll('.step-dot').forEach(function (dot) {
-      var dotStep = parseInt(dot.dataset.step, 10);
-      var isActive = dotStep === target;
-      var isCompleted = dotStep < target;
-      dot.classList.toggle('active', isActive);
-      dot.classList.toggle('completed', isCompleted);
-      if (isActive) {
-        dot.setAttribute('aria-current', 'step');
-      } else {
-        dot.removeAttribute('aria-current');
-      }
-    });
+    syncStepDots();
 
     if (target === 3) {
       var idVal = ($('github-installation-id') && $('github-installation-id').value || '').trim();
@@ -511,6 +611,46 @@
     return false;
   }
 
+  function setStepBadgeState(numEl, cardEl, stepNum, done) {
+    if (numEl) {
+      numEl.textContent = done ? '\u2713' : String(stepNum);
+      numEl.classList.toggle('done', !!done);
+    }
+    if (cardEl) {
+      cardEl.classList.toggle('done', !!done);
+    }
+  }
+
+  function updateStepCheckmarks() {
+    var keys = state.configuredKeys || {};
+    var isDay2 = state.mode === 'day2';
+    var discordDone = !!keys.DISCORD_BOT_TOKEN;
+    var ghConnected = !!keys.GITHUB_APP_PRIVATE_KEY || isDay2;
+    var repoURL = ($('config-repo-url') && $('config-repo-url').value || '').trim();
+
+    var s2Badge = $('screen-2-hero-badge');
+    var s2Chat = $('screen-2-icon-chat');
+    var s2Check = $('screen-2-icon-check');
+    if (s2Badge) {
+      s2Badge.classList.toggle('hero-badge-ok', discordDone);
+      s2Badge.classList.toggle('hero-badge-info', !discordDone);
+    }
+    if (s2Chat) s2Chat.classList.toggle('hidden', discordDone);
+    if (s2Check) s2Check.classList.toggle('hidden', !discordDone);
+
+    setStepBadgeState($('gh-step-1-num'), $('gh-step-1-card'), 1, isDay2 || !!repoURL);
+    setStepBadgeState($('gh-step-2-num'), $('gh-step-2-card'), 2, ghConnected);
+    setStepBadgeState($('gh-step-3-num'), $('gh-step-3-card'), 3, isDay2);
+
+    if ($('gh-step-1-required')) $('gh-step-1-required').classList.toggle('hidden', isDay2);
+    if ($('gh-step-1-sub')) $('gh-step-1-sub').classList.toggle('hidden', isDay2);
+    if ($('gh-step-1-actions')) $('gh-step-1-actions').classList.toggle('hidden', isDay2);
+    if ($('gh-step-2-actions')) $('gh-step-2-actions').classList.toggle('hidden', isDay2);
+    if ($('btn-refresh-repos')) $('btn-refresh-repos').classList.toggle('hidden', isDay2);
+
+    syncStepDots();
+  }
+
   function updateConfiguredBadges() {
     Object.keys(state.configuredKeys || {}).forEach(function (key) {
       var badge = $('badge-' + key);
@@ -533,6 +673,7 @@
     updateScreen3Disclosure();
     updateScreen4Disclosure();
     updateScreen6Disclosures();
+    updateStepCheckmarks();
   }
 
   function updateEngineConfiguredBadge() {
@@ -595,6 +736,8 @@
     updateScreen3Disclosure();
     updateScreen4Disclosure();
     updateScreen6Disclosures();
+    updateBox3FieldsVisibility();
+    updateStepCheckmarks();
   }
 
   function applyDiscordIdentity(identity) {
@@ -661,6 +804,14 @@
         var existingRepo = ($('config-repo-url') && $('config-repo-url').value || '').trim();
         if (!existingRepo) {
           applySelectedRepo(data.mode_info.config_repo_url, '');
+        }
+      }
+      updateStepCheckmarks();
+      if (!state.hasAutoNavigated) {
+        state.hasAutoNavigated = true;
+        var nextStep = nextUnfinishedStep();
+        if (nextStep !== state.currentScreen) {
+          goToScreen(nextStep);
         }
       }
     } catch (_) {
@@ -876,18 +1027,20 @@
     var wrap = $('config-repo-select-wrap');
     var manualFields = $('gh-repo-manual-fields');
     var changeBtn = $('btn-change-repo');
+    var isLocked = state.mode === 'day2';
     var count = state.ghRepoCount || 0;
-    var expanded = !!state.repoChangeExpanded;
+    var expanded = !isLocked && !!state.repoChangeExpanded;
 
     if (wrap) {
-      var showSelect = count > 1 || (count === 1 && expanded);
+      var showSelect = !isLocked && (count > 1 || (count === 1 && expanded));
       wrap.classList.toggle('hidden', !showSelect);
     }
     if (manualFields) {
-      var showManual = count === 0 || expanded;
+      var showManual = !isLocked && (count === 0 || expanded);
       manualFields.classList.toggle('hidden', !showManual);
     }
     if (changeBtn) {
+      changeBtn.classList.toggle('hidden', isLocked);
       changeBtn.textContent = expanded ? 'Done' : 'Change';
     }
   }
@@ -1510,6 +1663,14 @@
       desc.className = 'cli-login-desc';
       desc.textContent = 'Authenticate in your browser. Credentials are captured server-side and stored write-only.';
       panel.appendChild(desc);
+
+      if (session && session.status === 'failed' && session.error) {
+        var errBanner = document.createElement('div');
+        errBanner.className = 'status-banner err';
+        errBanner.setAttribute('role', 'alert');
+        errBanner.textContent = session.error;
+        panel.appendChild(errBanner);
+      }
 
       var actions = document.createElement('div');
       actions.className = 'cli-login-actions';
@@ -2587,6 +2748,13 @@
     loadEngines();
     loadStatus();
 
+    if ($('btn-copy-token-cmd')) {
+      $('btn-copy-token-cmd').addEventListener('click', function () {
+        var cmdEl = $('token-kubectl-cmd');
+        if (cmdEl) copyText(cmdEl.textContent, $('btn-copy-token-cmd'), 'Copy');
+      });
+    }
+
     var params = new URLSearchParams(window.location.search);
     var stepParam = parseInt(params.get('step') || '', 10);
     var ghInstalled = params.get('github_installed') === '1';
@@ -2602,12 +2770,16 @@
     updateScreen4Disclosure();
     updateScreen6Disclosures();
     if (stepParam === 3 || ghInstalled || ghCreated) {
+      state.hasAutoNavigated = true;
       goToScreen(3);
       if (ghInstalled) {
         showStatus('github-manifest-status', 'GitHub App installed (Installation ID ' + (installIDParam || 'detected') + ').', false);
       } else if (ghCreated) {
         showStatus('github-manifest-status', 'GitHub App created. Install it on your config repo or select it below.', false);
       }
+    } else if (stepParam >= 1 && stepParam <= 7) {
+      state.hasAutoNavigated = true;
+      goToScreen(stepParam);
     }
   }
 
