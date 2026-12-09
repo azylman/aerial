@@ -419,7 +419,7 @@ func TestToolHandler_UpdateCronSchedule(t *testing.T) {
 	}
 
 	// Rows run sequentially and share the seeded schedules: later c-tokyo rows depend on the timezone stored by earlier ones.
-	eff, expr, prompt, prefix, tzUTC := "high", "0 12 * * *", "updated", "NewPrefix", "UTC"
+	eff, expr, prompt, prefix, tzUTC, chanNew := "high", "0 12 * * *", "updated", "NewPrefix", "UTC", "t2"
 	cron9, cron1730, tzNY, badExpr := "0 9 * * *", "30 17 * * *", "America/New_York", "not-a-cron"
 	tests := []struct {
 		name       string
@@ -430,7 +430,7 @@ func TestToolHandler_UpdateCronSchedule(t *testing.T) {
 		wantClock  string
 		closedDB   bool
 	}{
-		{"full update recomputes next run", UpdateCronScheduleArgs{ScheduleID: "c1", Effort: &eff, CronExpression: &expr, Prompt: &prompt, TitlePrefix: &prefix, Timezone: &tzUTC}, "", "high", "UTC", "12:00", false},
+		{"full update recomputes next run", UpdateCronScheduleArgs{ScheduleID: "c1", ChannelID: &chanNew, Effort: &eff, CronExpression: &expr, Prompt: &prompt, TitlePrefix: &prefix, Timezone: &tzUTC}, "", "high", "UTC", "12:00", false},
 		{"cron-only update uses stored timezone", UpdateCronScheduleArgs{ScheduleID: "c-tokyo", CronExpression: &cron9}, "", "", "Asia/Tokyo", "09:00", false},
 		{"timezone-only update recomputes with stored cron", UpdateCronScheduleArgs{ScheduleID: "c-tokyo", Timezone: &tzNY}, "", "", "America/New_York", "09:00", false},
 		{"cron-only update after timezone change uses new stored timezone", UpdateCronScheduleArgs{ScheduleID: "c-tokyo", CronExpression: &cron1730}, "", "", "America/New_York", "17:30", false},

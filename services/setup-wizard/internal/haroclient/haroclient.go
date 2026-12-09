@@ -385,14 +385,6 @@ type schedulesEnvelope struct {
 	Crons      []scheduleSummary `json:"crons"`
 }
 
-func (c *Client) listSchedules(ctx context.Context) ([]scheduleSummary, error) {
-	env, err := c.fetchSchedules(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return env.Heartbeats, nil
-}
-
 func (c *Client) fetchSchedules(ctx context.Context) (schedulesEnvelope, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, "/schedules", nil)
 	if err != nil {

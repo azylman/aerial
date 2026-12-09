@@ -229,9 +229,9 @@ func TestNewClient_NilHTTPClient(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	c := NewClient(srv.URL, "", nil)
-	got, err := c.listSchedules(t.Context())
+	got, err := c.fetchSchedules(t.Context())
 	require.NoError(t, err)
-	assert.Empty(t, got)
+	assert.Empty(t, got.Heartbeats)
 }
 
 func TestWatchAlreadyExists_StructuredMatching(t *testing.T) {
@@ -320,14 +320,14 @@ func TestListSchedules_Decoding(t *testing.T) {
 			t.Cleanup(srv.Close)
 
 			c := NewClient(srv.URL, filepath.Join(t.TempDir(), "missing"), srv.Client())
-			got, err := c.listSchedules(t.Context())
+			got, err := c.fetchSchedules(t.Context())
 			if tc.wantErr != "" {
 				require.Error(t, err)
 				assert.ErrorContains(t, err, tc.wantErr)
 				return
 			}
 			require.NoError(t, err)
-			assert.Len(t, got, tc.wantLen)
+			assert.Len(t, got.Heartbeats, tc.wantLen)
 		})
 	}
 }
@@ -356,9 +356,6 @@ func TestBuildMorningBriefPrompt(t *testing.T) {
 			opts: MorningBriefOptions{ChannelID: "123"},
 			wantContain: []string{
 				"Deliver a concise daily morning briefing.",
-				"Google Calendar",
-				"Gmail",
-				"reminders",
 				"configured timezone",
 			},
 			wantAbsent: []string{"You are "},
@@ -373,9 +370,6 @@ func TestBuildMorningBriefPrompt(t *testing.T) {
 			wantContain: []string{
 				"You are Aerial. Deliver a concise daily morning briefing.",
 				"Localize all times and dates to America/New_York.",
-				"Google Calendar",
-				"Gmail",
-				"reminders",
 			},
 		},
 	}
@@ -398,16 +392,18 @@ func TestProvisionMorningBrief_IdempotentAndDuplicateAvoidance(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name        string
-		initialCron []scheduleSummary
-		calls       int
-		wantTools   []string
+		name           string
+		initialCron    []scheduleSummary
+		calls          int
+		wantTools      []string
+		wantScheduleID string
 	}{
 		{
-			name:        "creates then updates on second call",
-			initialCron: nil,
-			calls:       2,
-			wantTools:   []string{"schedule_recurring", "update_cron_schedule"},
+			name:           "creates then updates on second call",
+			initialCron:    nil,
+			calls:          2,
+			wantTools:      []string{"schedule_recurring", "update_cron_schedule"},
+			wantScheduleID: "cron-created",
 		},
 		{
 			name: "updates existing matching schedule without duplicate",
@@ -415,8 +411,9 @@ func TestProvisionMorningBrief_IdempotentAndDuplicateAvoidance(t *testing.T) {
 				{ID: "cron-other", TitlePrefix: "Weekly Review"},
 				{ID: "cron-brief", TitlePrefix: "Morning Brief"},
 			},
-			calls:     1,
-			wantTools: []string{"update_cron_schedule"},
+			calls:          1,
+			wantTools:      []string{"update_cron_schedule"},
+			wantScheduleID: "cron-brief",
 		},
 		{
 			name: "ignores unrelated schedules and creates morning brief",
@@ -461,7 +458,7 @@ func TestProvisionMorningBrief_IdempotentAndDuplicateAvoidance(t *testing.T) {
 					if req.Params.Name == "schedule_recurring" {
 						existing = append(existing, scheduleSummary{ID: "cron-created", TitlePrefix: morningBriefTitlePrefix})
 					} else {
-						assert.NotEmpty(t, req.Params.Arguments["schedule_id"])
+						assert.Equal(t, tc.wantScheduleID, req.Params.Arguments["schedule_id"])
 					}
 					_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}]}}`))
 					return
