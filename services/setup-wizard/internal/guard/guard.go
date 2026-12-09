@@ -29,7 +29,9 @@ type Options struct {
 	AllowedHosts []string
 	// SetupToken, when non-empty, must be presented via X-Aerial-Setup-Token
 	// or Authorization: Bearer <token> on all guarded requests (except GET
-	// /api/github/callback, which is gated by its single-use manifest state).
+	// /api/github/callback, which is gated by its single-use manifest state,
+	// and GET /api/github/setup-callback, which is gated by App JWT
+	// installation ownership verification).
 	SetupToken string
 }
 
@@ -92,7 +94,8 @@ func validateCSRFHeaders(r *http.Request, reqHost, reqPort string) string {
 }
 
 func isTokenExemptRequest(r *http.Request) bool {
-	return r.Method == http.MethodGet && r.URL.Path == "/api/github/callback"
+	return r.Method == http.MethodGet &&
+		(r.URL.Path == "/api/github/callback" || r.URL.Path == "/api/github/setup-callback")
 }
 
 func hasValidSetupToken(r *http.Request, expected string) bool {

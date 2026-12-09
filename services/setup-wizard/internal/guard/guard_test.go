@@ -292,6 +292,18 @@ func TestNewMiddleware_SetupTokenAuth(t *testing.T) {
 			path:       "/api/github/callback?code=abc&state=xyz",
 			wantStatus: http.StatusOK,
 		},
+		{
+			name:       "github setup callback GET exempt from setup token",
+			method:     http.MethodGet,
+			path:       "/api/github/setup-callback?installation_id=123&setup_action=install",
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "github setup callback POST still requires setup token",
+			method:     http.MethodPost,
+			path:       "/api/github/setup-callback",
+			wantStatus: http.StatusUnauthorized,
+		},
 	}
 
 	for _, tc := range tests {
