@@ -477,6 +477,53 @@ code {
   border-color: var(--ae-accent);
 }
 
+.form-surface input.form-input-ok,
+.form-input.form-input-ok {
+  border-color: rgb(var(--ae-ok-rgb) / 0.55);
+  background: rgb(var(--ae-ok-rgb) / 0.1);
+}
+
+.form-surface input.form-input-ok:focus,
+.form-input.form-input-ok:focus {
+  outline: 2px solid rgb(var(--ae-ok-rgb) / 0.4);
+  border-color: var(--ae-ok);
+}
+
+.form-surface input.form-input-danger,
+.form-input.form-input-danger {
+  border-color: rgb(var(--ae-danger-rgb) / 0.55);
+  background: rgb(var(--ae-danger-rgb) / 0.08);
+}
+
+.form-surface input.form-input-danger:focus,
+.form-input.form-input-danger:focus {
+  outline: 2px solid rgb(var(--ae-danger-rgb) / 0.4);
+  border-color: var(--ae-danger);
+}
+
+.field-inline-ok {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--ae-ok);
+  line-height: 1.4;
+}
+
+.field-inline-ok svg {
+  flex-shrink: 0;
+}
+
+.field-inline-error {
+  margin: 4px 0 0;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--ae-danger);
+  line-height: 1.4;
+}
+
 .input-action-row {
   display: flex;
   gap: 8px;
