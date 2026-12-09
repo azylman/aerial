@@ -308,10 +308,16 @@ func TestArgs_ToMap_Table(t *testing.T) {
 		{"update heartbeat empty", UpdateHeartbeatArgs{}.ToMap(), map[string]any{}},
 		{
 			"watch event full",
-			WatchEventArgs{ChannelID: "ch", TargetID: "t", ThreadID: "th", Source: "flux", Target: "aerial", EventType: "sync_success", Prompt: "p", Effort: "high", Persistent: &persistent}.ToMap(),
-			map[string]any{"channel_id": "ch", "target_id": "t", "thread_id": "th", "source": "flux", "target": "aerial", "event_type": "sync_success", "prompt": "p", "effort": "high", "persistent": true},
+			WatchEventArgs{ChannelID: "ch", TargetID: "t", ThreadID: "th", Source: "flux", Target: "aerial", EventType: "sync_success", Matchers: []model.EventMatcher{{Source: "bsky", Target: "main", EventType: "mention"}}, Prompt: "p", Effort: "high", Persistent: &persistent}.ToMap(),
+			map[string]any{"channel_id": "ch", "target_id": "t", "thread_id": "th", "source": "flux", "target": "aerial", "event_type": "sync_success", "matchers": []model.EventMatcher{{Source: "bsky", Target: "main", EventType: "mention"}}, "prompt": "p", "effort": "high", "persistent": true},
 		},
 		{"watch event empty", WatchEventArgs{}.ToMap(), map[string]any{}},
+		{
+			"update event watch full",
+			UpdateEventWatchArgs{WatchID: "w", ID: "i", ScheduleID: "s", ChannelID: "ch", TargetID: "t", ThreadID: "th", Source: "flux", Target: "aerial", EventType: "sync_success", Matchers: []model.EventMatcher{{Source: "x", Target: "main", EventType: "dm"}}, Prompt: "p", Effort: "low", Persistent: &persistent}.ToMap(),
+			map[string]any{"watch_id": "w", "id": "i", "schedule_id": "s", "channel_id": "ch", "target_id": "t", "thread_id": "th", "source": "flux", "target": "aerial", "event_type": "sync_success", "matchers": []model.EventMatcher{{Source: "x", Target: "main", EventType: "dm"}}, "prompt": "p", "effort": "low", "persistent": true},
+		},
+		{"update event watch empty", UpdateEventWatchArgs{}.ToMap(), map[string]any{}},
 		{
 			"list watches channel filter",
 			ListEventWatchesArgs{ChannelID: "ch", TargetID: "t"}.ToMap(),
@@ -334,6 +340,88 @@ func TestArgs_ToMap_Table(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestEventWatchTools_MultiMatchersAndUpdate(t *testing.T) {
+	t.Parallel()
+	db := openToolsTestDB(t)
+	ctx := t.Context()
+
+	// Reject ambiguous combination of matchers and scalar fields.
+	_, err := HandleWatchEvent(ctx, db, map[string]any{
+		"channel_id": "1562847268833337377",
+		"source":     "bsky",
+		"target":     "main",
+		"event_type": "mention",
+		"matchers": []any{
+			map[string]any{"source": "x", "target": "main", "event_type": "reply"},
+		},
+		"prompt": "Ambiguous",
+	})
+	require.ErrorContains(t, err, "not both")
+
+	// Register multi-matcher watch_event with deduplication.
+	res, err := HandleWatchEvent(ctx, db, map[string]any{
+		"channel_id": "1562847268833337377",
+		"matchers": []any{
+			map[string]any{"source": "bsky", "target": "main", "event_type": "mention"},
+			map[string]any{"source": "X", "target": "main", "event_type": "REPLY"},
+			map[string]any{"source": "BSKY", "target": "main", "event_type": "MENTION"},
+		},
+		"prompt":     "Social watch",
+		"persistent": true,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, res)
+	var created map[string]any
+	createdText, ok := res.Content[0].(*mcp.TextContent)
+	require.True(t, ok)
+	require.NoError(t, json.Unmarshal([]byte(createdText.Text), &created))
+	watchID, _ := created["watch_id"].(string)
+	require.NotEmpty(t, watchID)
+	assert.Equal(t, "bsky", created["source"])
+	assert.Equal(t, "main", created["target"])
+	assert.Equal(t, "mention", created["event_type"])
+
+	// Update in-place: prompt, effort, channel_id, persistent, and matchers.
+	updRes, err := HandleUpdateEventWatch(ctx, db, map[string]any{
+		"watch_id":   watchID,
+		"channel_id": "1562847268833337378",
+		"prompt":     "Updated social watch",
+		"effort":     "high",
+		"persistent": false,
+		"matchers": []model.EventMatcher{
+			{Source: "x", Target: "main", EventType: "dm"},
+			{Source: "bsky", Target: "main", EventType: "dm"},
+		},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, updRes)
+
+	stored, err := store.GetEventTrigger(ctx, db, watchID)
+	require.NoError(t, err)
+	assert.Equal(t, "1562847268833337378", stored.ChannelID)
+	assert.Equal(t, "Updated social watch", stored.Prompt)
+	assert.Equal(t, "high", stored.Effort)
+	assert.False(t, stored.Persistent)
+	assert.Equal(t, "x", stored.Source)
+	assert.Equal(t, []model.EventMatcher{
+		{Source: "x", Target: "main", EventType: "dm"},
+		{Source: "bsky", Target: "main", EventType: "dm"},
+	}, stored.Matchers)
+
+	// Validation errors on update_event_watch.
+	_, err = HandleUpdateEventWatch(ctx, db, map[string]any{})
+	require.ErrorContains(t, err, "'watch_id' is required")
+
+	_, err = HandleUpdateEventWatch(ctx, db, map[string]any{"watch_id": watchID, "channel_id": "not-a-snowflake"})
+	require.ErrorContains(t, err, "numeric snowflake")
+
+	_, err = HandleUpdateEventWatch(ctx, db, map[string]any{"watch_id": watchID, "effort": "invalid"})
+	require.Error(t, err)
+
+	_, err = HandleUpdateEventWatch(ctx, db, map[string]any{"watch_id": "non-existent", "prompt": "x"})
+	require.Error(t, err)
 }
 
 func TestHeartbeatTools_HandleScheduleHeartbeat(t *testing.T) {

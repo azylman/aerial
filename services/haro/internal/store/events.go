@@ -132,6 +132,43 @@ func validateVanadisTarget(ctx context.Context, baseURL, source, target string) 
 	return nil
 }
 
+func normalizeEventTriggerMatchers(t *model.EventTrigger) ([]byte, error) {
+	matchers := t.Matchers
+	if len(matchers) == 0 {
+		matchers = []model.EventMatcher{{
+			Source:    t.Source,
+			Target:    t.Target,
+			EventType: t.EventType,
+		}}
+	} else {
+		t.Source = matchers[0].Source
+		t.Target = matchers[0].Target
+		t.EventType = matchers[0].EventType
+	}
+	t.Matchers = matchers
+	raw, err := json.Marshal(matchers)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "marshal event trigger matchers")
+	}
+	return raw, nil
+}
+
+func decodeEventTriggerMatchers(raw []byte, t *model.EventTrigger) error {
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &t.Matchers); err != nil {
+			return oops.In(errDomain).With("watch_id", t.ID).Wrapf(err, "unmarshal event trigger matchers")
+		}
+	}
+	if len(t.Matchers) == 0 && (t.Source != "" || t.Target != "" || t.EventType != "") {
+		t.Matchers = []model.EventMatcher{{
+			Source:    t.Source,
+			Target:    t.Target,
+			EventType: t.EventType,
+		}}
+	}
+	return nil
+}
+
 // InsertEventTrigger persists a new event trigger in the database.
 func InsertEventTrigger(ctx context.Context, database *sql.DB, t model.EventTrigger) error {
 	ctx, err := normCtxAndDB(ctx, database)
@@ -146,9 +183,46 @@ func InsertEventTrigger(ctx context.Context, database *sql.DB, t model.EventTrig
 		effort = model.EffortMedium
 	}
 	t.Agent = model.NormalizeAgent(t.Agent)
-	query := `INSERT INTO event_triggers (id, agent, channel_id, source, target, event_type, prompt, effort, created_at, persistent) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
-	_, err = database.ExecContext(ctx, query, t.ID, t.Agent, t.ChannelID, t.Source, t.Target, t.EventType, t.Prompt, effort, t.CreatedAt, t.Persistent)
+	matchersJSON, err := normalizeEventTriggerMatchers(&t)
+	if err != nil {
+		return err
+	}
+	query := `INSERT INTO event_triggers (id, agent, channel_id, source, target, event_type, matchers, prompt, effort, created_at, persistent) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
+	_, err = database.ExecContext(ctx, query, t.ID, t.Agent, t.ChannelID, t.Source, t.Target, t.EventType, matchersJSON, t.Prompt, effort, t.CreatedAt, t.Persistent)
 	return err
+}
+
+// UpdateEventTrigger updates mutable fields of an existing event trigger by id.
+func UpdateEventTrigger(ctx context.Context, database *sql.DB, t model.EventTrigger) error {
+	ctx, err := normCtxAndDB(ctx, database)
+	if err != nil {
+		return err
+	}
+	id := strings.TrimSpace(t.ID)
+	if id == "" {
+		return oops.In(errDomain).Errorf("id cannot be empty")
+	}
+	effort, err := model.NormalizeEffort(t.Effort)
+	if err != nil {
+		effort = model.EffortMedium
+	}
+	matchersJSON, err := normalizeEventTriggerMatchers(&t)
+	if err != nil {
+		return err
+	}
+	const query = `UPDATE event_triggers SET channel_id = $1, source = $2, target = $3, event_type = $4, matchers = $5, prompt = $6, effort = $7, persistent = $8, updated_at = NOW() WHERE id = $9`
+	res, err := database.ExecContext(ctx, query, t.ChannelID, t.Source, t.Target, t.EventType, matchersJSON, t.Prompt, effort, t.Persistent, id)
+	if err != nil {
+		return err
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return oops.In(errDomain).With("watch_id", id).Wrapf(sql.ErrNoRows, "event watch %q not found", id)
+	}
+	return nil
 }
 
 // ListEventTriggers retrieves event triggers, optionally filtered by channel_id and agent.
@@ -166,7 +240,7 @@ func ListEventTriggers(ctx context.Context, database *sql.DB, channelID string, 
 	var query string
 	var rows *sql.Rows
 	var args []any
-	base := `SELECT id, agent, channel_id, source, target, event_type, prompt, COALESCE(NULLIF(effort, ''), 'medium'), created_at, persistent FROM event_triggers`
+	base := `SELECT id, agent, channel_id, source, target, event_type, matchers, prompt, COALESCE(NULLIF(effort, ''), 'medium'), created_at, persistent FROM event_triggers`
 	whereParts := make([]string, 0, 2)
 	if channelID != "" {
 		args = append(args, channelID)
@@ -194,7 +268,11 @@ func scanEventTriggerRows(rows *sql.Rows) ([]model.EventTrigger, error) {
 	results := []model.EventTrigger{}
 	for rows.Next() {
 		var t model.EventTrigger
-		if err := rows.Scan(&t.ID, &t.Agent, &t.ChannelID, &t.Source, &t.Target, &t.EventType, &t.Prompt, &t.Effort, &t.CreatedAt, &t.Persistent); err != nil {
+		var rawMatchers []byte
+		if err := rows.Scan(&t.ID, &t.Agent, &t.ChannelID, &t.Source, &t.Target, &t.EventType, &rawMatchers, &t.Prompt, &t.Effort, &t.CreatedAt, &t.Persistent); err != nil {
+			return nil, err
+		}
+		if err := decodeEventTriggerMatchers(rawMatchers, &t); err != nil {
 			return nil, err
 		}
 		t.Agent = model.NormalizeAgent(t.Agent)
@@ -232,7 +310,7 @@ func BuildEventTriggerFilterArgs(source string, targets []string, eventType stri
 	return strings.Join(placeholders, ", "), args, true
 }
 
-// GetEventTrigger fetches an event trigger by id, including its updated_at cooldown timestamp when present.
+// GetEventTrigger fetches an event trigger by id.
 func GetEventTrigger(ctx context.Context, database *sql.DB, id string) (*model.EventTrigger, error) {
 	ctx, err := normCtxAndDB(ctx, database)
 	if err != nil {
@@ -242,14 +320,18 @@ func GetEventTrigger(ctx context.Context, database *sql.DB, id string) (*model.E
 	if id == "" {
 		return nil, oops.In(errDomain).Errorf("id cannot be empty")
 	}
-	const query = `SELECT id, agent, channel_id, source, target, event_type, prompt, COALESCE(NULLIF(effort, ''), 'medium'), created_at, updated_at, persistent FROM event_triggers WHERE id = $1`
+	const query = `SELECT id, agent, channel_id, source, target, event_type, matchers, prompt, COALESCE(NULLIF(effort, ''), 'medium'), created_at, updated_at, persistent FROM event_triggers WHERE id = $1`
 	var trig model.EventTrigger
+	var rawMatchers []byte
 	var updatedAt sql.NullTime
-	if scanErr := database.QueryRowContext(ctx, query, id).Scan(&trig.ID, &trig.Agent, &trig.ChannelID, &trig.Source, &trig.Target, &trig.EventType, &trig.Prompt, &trig.Effort, &trig.CreatedAt, &updatedAt, &trig.Persistent); scanErr != nil {
+	if scanErr := database.QueryRowContext(ctx, query, id).Scan(&trig.ID, &trig.Agent, &trig.ChannelID, &trig.Source, &trig.Target, &trig.EventType, &rawMatchers, &trig.Prompt, &trig.Effort, &trig.CreatedAt, &updatedAt, &trig.Persistent); scanErr != nil {
 		if errors.Is(scanErr, sql.ErrNoRows) {
 			return nil, oops.In(errDomain).With("watch_id", id).Wrapf(sql.ErrNoRows, "event watch %q not found", id)
 		}
 		return nil, scanErr
+	}
+	if err := decodeEventTriggerMatchers(rawMatchers, &trig); err != nil {
+		return nil, err
 	}
 	if updatedAt.Valid {
 		ts := updatedAt.Time.UTC()
@@ -267,11 +349,7 @@ func DeleteEventTrigger(ctx context.Context, database *sql.DB, id string) (bool,
 // QueryMatchingEventTriggers queries matching event triggers without claiming or deleting them.
 // It is intentionally read-only so that a transient dispatch error in HaroEventWatch.Fire Step 1
 // does not mutate or delete the trigger before eri accepts the turn. Duplicate deliveries of the
-// same event are deduplicated via a per-(trigger_id, event_id) Restate Idempotency-Key, and
-// concurrent distinct events matching the same persistent trigger within the 5-second cooldown
-// window are strictly serialized by the HaroEventWatch Virtual Object key (trigger_id), where
-// Step 1 re-verifies trig.UpdatedAt against the 5-second cooldown after Step 2 of the prior
-// invocation calls ConsumeEventTrigger.
+// same event are deduplicated via a per-(trigger_id, event_id) Restate Idempotency-Key.
 func QueryMatchingEventTriggers(ctx context.Context, database *sql.DB, source string, targets []string, eventType string) ([]model.EventTrigger, error) {
 	ctx, err := normCtxAndDB(ctx, database)
 	if err != nil {
@@ -282,9 +360,7 @@ func QueryMatchingEventTriggers(ctx context.Context, database *sql.DB, source st
 		return nil, nil
 	}
 
-	cutoffPlaceholder := fmt.Sprintf("$%d", len(args)+1)
-	args = append(args, time.Now().UTC().Add(-5*time.Second))
-	selectQuery := fmt.Sprintf(`SELECT id, agent, channel_id, source, target, event_type, prompt, COALESCE(NULLIF(effort, ''), 'medium') AS effort, created_at, persistent FROM event_triggers WHERE source = $1 AND event_type = $2 AND target IN (%s) AND (persistent = FALSE OR (updated_at IS NULL OR updated_at < %s)) ORDER BY created_at ASC`, placeholders, cutoffPlaceholder)
+	selectQuery := fmt.Sprintf(`SELECT id, agent, channel_id, source, target, event_type, matchers, prompt, COALESCE(NULLIF(effort, ''), 'medium') AS effort, created_at, persistent FROM event_triggers WHERE (jsonb_array_length(matchers) = 0 AND source = $1 AND event_type = $2 AND target IN (%s)) OR EXISTS (SELECT 1 FROM jsonb_array_elements(matchers) AS m WHERE m->>'source' = $1 AND m->>'event_type' = $2 AND m->>'target' IN (%s)) ORDER BY created_at ASC`, placeholders, placeholders)
 
 	rows, qErr := database.QueryContext(ctx, selectQuery, args...)
 	if qErr != nil {
@@ -293,11 +369,9 @@ func QueryMatchingEventTriggers(ctx context.Context, database *sql.DB, source st
 	return scanEventTriggerRows(rows)
 }
 
-// ConsumeEventTrigger deletes a non-persistent trigger or updates updated_at on a persistent trigger.
-// It is executed in Step 2 of HaroEventWatch.Fire (serialized per trigger_id) after Step 1 dispatch succeeds.
-// When now is provided, updated_at is set to the provided timestamp to maintain a consistent clock source;
-// otherwise it defaults to time.Now().UTC().
-func ConsumeEventTrigger(ctx context.Context, database *sql.DB, id string, now ...time.Time) (bool, error) {
+// ConsumeEventTrigger deletes a non-persistent trigger. Persistent triggers are
+// left untouched so updated_at reflects only explicit edits.
+func ConsumeEventTrigger(ctx context.Context, database *sql.DB, id string, _ ...time.Time) (bool, error) {
 	ctx, err := normCtxAndDB(ctx, database)
 	if err != nil {
 		return false, err
@@ -312,21 +386,6 @@ func ConsumeEventTrigger(ctx context.Context, database *sql.DB, id string, now .
 		return false, dErr
 	}
 	rows, err := res.RowsAffected()
-	if err != nil {
-		return false, err
-	}
-	if rows > 0 {
-		return true, nil
-	}
-	ts := time.Now().UTC()
-	if len(now) > 0 && !now[0].IsZero() {
-		ts = now[0].UTC()
-	}
-	uRes, uErr := database.ExecContext(ctx, "UPDATE event_triggers SET updated_at = $1 WHERE id = $2 AND persistent = TRUE", ts, id)
-	if uErr != nil {
-		return false, uErr
-	}
-	rows, err = uRes.RowsAffected()
 	if err != nil {
 		return false, err
 	}

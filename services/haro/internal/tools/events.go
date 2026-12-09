@@ -132,50 +132,97 @@ func (a UpdateHeartbeatArgs) ToMap() map[string]any {
 
 // WatchEventArgs defines arguments for the watch_event MCP tool.
 type WatchEventArgs struct {
-	ChannelID  string `json:"channel_id,omitempty" jsonschema:"Target Discord channel ID or thread ID."`
-	TargetID   string `json:"target_id,omitempty"  jsonschema:"Alias for channel_id."`
-	ThreadID   string `json:"thread_id,omitempty"  jsonschema:"Alias for channel_id."`
-	Source     string `json:"source"               jsonschema:"Event source: 'vanadis_build', 'vanadis_chunk', 'flux', 'github', 'sms', 'bsky', 'x', or configured extra sources (e.g. 'camera')."`
-	Target     string `json:"target"               jsonschema:"Identifier of the target entity being watched: build/chunk ID for Vanadis, 'owner/repo' for flux, 'owner/repo[:branch]', 'owner/repo:workflow:<filename>' (preferred for workflow_dispatch), or 'owner/repo:run:<id>' for github, or E.164 phone number / '*' for sms."`
-	EventType  string `json:"event_type"           jsonschema:"Type of event to watch: 'completed' or 'failed' (vanadis_build); 'merged', 'completed', or 'failed' (vanadis_chunk); 'sync_success' or 'sync_failed' (flux); 'pr_merged', 'ci_passed', or 'ci_failed' (github); 'received' (sms); or source-specific type for bsky/x/extra sources."`
-	Prompt     string `json:"prompt"               jsonschema:"Instructions to execute when the event triggers."`
-	Effort     string `json:"effort,omitempty"     jsonschema:"Effort tier: 'low', 'medium', or 'high'. Defaults to 'medium'."`
-	Persistent *bool  `json:"persistent,omitempty" jsonschema:"Whether the event watch trigger remains active after firing (default false)."`
-	Agent      string `json:"agent,omitempty"      jsonschema:"Target agent namespace (defaults to caller agent)."`
+	ChannelID  string               `json:"channel_id,omitempty" jsonschema:"Target Discord channel ID or thread ID."`
+	TargetID   string               `json:"target_id,omitempty"  jsonschema:"Alias for channel_id."`
+	ThreadID   string               `json:"thread_id,omitempty"  jsonschema:"Alias for channel_id."`
+	Source     string               `json:"source,omitempty"     jsonschema:"Event source (single-matcher shorthand): 'vanadis_build', 'vanadis_chunk', 'flux', 'github', 'sms', 'bsky', 'x', or configured extra sources (e.g. 'camera')."`
+	Target     string               `json:"target,omitempty"     jsonschema:"Identifier of the target entity being watched (single-matcher shorthand): build/chunk ID for Vanadis, 'owner/repo' for flux, 'owner/repo[:branch]', 'owner/repo:workflow:<filename>' (preferred for workflow_dispatch), or 'owner/repo:run:<id>' for github, or E.164 phone number / '*' for sms."`
+	EventType  string               `json:"event_type,omitempty" jsonschema:"Type of event to watch (single-matcher shorthand): 'completed' or 'failed' (vanadis_build); 'merged', 'completed', or 'failed' (vanadis_chunk); 'sync_success' or 'sync_failed' (flux); 'pr_merged', 'ci_passed', or 'ci_failed' (github); 'received' (sms); or source-specific type for bsky/x/extra sources."`
+	Matchers   []model.EventMatcher `json:"matchers,omitempty"   jsonschema:"Optional list of {source, target, event_type} matchers attached to this trigger (alternative to scalar source/target/event_type)."`
+	Prompt     string               `json:"prompt"               jsonschema:"Instructions to execute when the event triggers."`
+	Effort     string               `json:"effort,omitempty"     jsonschema:"Effort tier: 'low', 'medium', or 'high'. Defaults to 'medium'."`
+	Persistent *bool                `json:"persistent,omitempty" jsonschema:"Whether the event watch trigger remains active after firing (default false)."`
+	Agent      string               `json:"agent,omitempty"      jsonschema:"Target agent namespace (defaults to caller agent)."`
+}
+
+const (
+	keyChannelID  = "channel_id"
+	keySource     = "source"
+	keyTarget     = "target"
+	keyEventType  = "event_type"
+	keyWatchID    = "watch_id"
+	keyScheduleID = "schedule_id"
+)
+
+func putNonEmptyStrings(m map[string]any, pairs ...[2]string) {
+	for _, p := range pairs {
+		if p[1] != "" {
+			m[p[0]] = p[1]
+		}
+	}
 }
 
 // ToMap converts typed watch args to the untyped map the handler accepts.
 func (a WatchEventArgs) ToMap() map[string]any {
 	m := make(map[string]any)
-	if a.ChannelID != "" {
-		m["channel_id"] = a.ChannelID
-	}
-	if a.TargetID != "" {
-		m["target_id"] = a.TargetID
-	}
-	if a.ThreadID != "" {
-		m["thread_id"] = a.ThreadID
-	}
-	if a.Source != "" {
-		m["source"] = a.Source
-	}
-	if a.Target != "" {
-		m["target"] = a.Target
-	}
-	if a.EventType != "" {
-		m["event_type"] = a.EventType
-	}
-	if a.Prompt != "" {
-		m["prompt"] = a.Prompt
-	}
-	if a.Effort != "" {
-		m[model.FieldEffort] = a.Effort
+	putNonEmptyStrings(m,
+		[2]string{keyChannelID, a.ChannelID},
+		[2]string{"target_id", a.TargetID},
+		[2]string{"thread_id", a.ThreadID},
+		[2]string{keySource, a.Source},
+		[2]string{keyTarget, a.Target},
+		[2]string{keyEventType, a.EventType},
+		[2]string{"prompt", a.Prompt},
+		[2]string{model.FieldEffort, a.Effort},
+		[2]string{"agent", a.Agent},
+	)
+	if len(a.Matchers) > 0 {
+		m["matchers"] = a.Matchers
 	}
 	if a.Persistent != nil {
 		m["persistent"] = *a.Persistent
 	}
-	if a.Agent != "" {
-		m["agent"] = a.Agent
+	return m
+}
+
+// UpdateEventWatchArgs defines arguments for the update_event_watch MCP tool.
+type UpdateEventWatchArgs struct {
+	WatchID    string               `json:"watch_id,omitempty"    jsonschema:"The ID of the event watch trigger to update."`
+	ID         string               `json:"id,omitempty"          jsonschema:"Alias for watch_id."`
+	ScheduleID string               `json:"schedule_id,omitempty" jsonschema:"Alias for watch_id."`
+	ChannelID  string               `json:"channel_id,omitempty"  jsonschema:"New target Discord channel ID or thread ID."`
+	TargetID   string               `json:"target_id,omitempty"   jsonschema:"Alias for channel_id."`
+	ThreadID   string               `json:"thread_id,omitempty"   jsonschema:"Alias for channel_id."`
+	Source     string               `json:"source,omitempty"      jsonschema:"New event source (single-matcher shorthand)."`
+	Target     string               `json:"target,omitempty"      jsonschema:"New target entity identifier (single-matcher shorthand)."`
+	EventType  string               `json:"event_type,omitempty"  jsonschema:"New event type (single-matcher shorthand)."`
+	Matchers   []model.EventMatcher `json:"matchers,omitempty"    jsonschema:"Replacement list of {source, target, event_type} matchers."`
+	Prompt     string               `json:"prompt,omitempty"      jsonschema:"New prompt instructions."`
+	Effort     string               `json:"effort,omitempty"      jsonschema:"New effort tier: 'low', 'medium', or 'high'."`
+	Persistent *bool                `json:"persistent,omitempty"  jsonschema:"Whether the event watch trigger remains active after firing."`
+}
+
+// ToMap converts typed event-watch update args to the untyped map the handler accepts.
+func (a UpdateEventWatchArgs) ToMap() map[string]any {
+	m := make(map[string]any)
+	putNonEmptyStrings(m,
+		[2]string{keyWatchID, a.WatchID},
+		[2]string{"id", a.ID},
+		[2]string{keyScheduleID, a.ScheduleID},
+		[2]string{keyChannelID, a.ChannelID},
+		[2]string{"target_id", a.TargetID},
+		[2]string{"thread_id", a.ThreadID},
+		[2]string{keySource, a.Source},
+		[2]string{keyTarget, a.Target},
+		[2]string{keyEventType, a.EventType},
+		[2]string{"prompt", a.Prompt},
+		[2]string{model.FieldEffort, a.Effort},
+	)
+	if len(a.Matchers) > 0 {
+		m["matchers"] = a.Matchers
+	}
+	if a.Persistent != nil {
+		m["persistent"] = *a.Persistent
 	}
 	return m
 }
@@ -320,7 +367,7 @@ func HandleScheduleHeartbeat(ctx context.Context, db *sql.DB, defaultTZ string, 
 		"schedule_id":      id,
 		"cron_expression":  cronExpr,
 		"next_run_at":      nextRun.Format(time.RFC3339),
-		"channel_id":       channelID,
+		keyChannelID:       channelID,
 		model.FieldEffort:  effort,
 		model.FieldMessage: "Heartbeat schedule created successfully.",
 	}
@@ -443,7 +490,73 @@ func HandleUpdateHeartbeat(ctx context.Context, db *sql.DB, args map[string]any,
 	}, nil
 }
 
-// HandleWatchEvent registers a deterministic one-shot event watch trigger.
+func extractEventMatchers(args map[string]any) ([]model.EventMatcher, bool, error) {
+	raw, exists := args["matchers"]
+	if !exists || raw == nil {
+		return nil, false, nil
+	}
+	switch v := raw.(type) {
+	case []model.EventMatcher:
+		return v, true, nil
+	default:
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil, true, oops.In(errDomain).Wrapf(err, "invalid 'matchers' argument")
+		}
+		var out []model.EventMatcher
+		if err := json.Unmarshal(b, &out); err != nil {
+			return nil, true, oops.In(errDomain).Wrapf(err, "invalid 'matchers' argument: expected array of {source, target, event_type}")
+		}
+		return out, true, nil
+	}
+}
+
+func resolveWatchMatchers(args map[string]any, fallback *model.EventTrigger, extraSources ...string) ([]model.EventMatcher, bool, error) {
+	rawMatchers, hasMatchers, err := extractEventMatchers(args)
+	if err != nil {
+		return nil, false, err
+	}
+	source := getMapString(args, "source")
+	target := getMapString(args, "target")
+	eventType := getMapString(args, "event_type")
+	hasScalar := source != "" || target != "" || eventType != ""
+
+	if hasMatchers && hasScalar {
+		return nil, false, oops.In(errDomain).Errorf("specify either 'matchers' or scalar 'source'/'target'/'event_type', not both")
+	}
+	if hasMatchers {
+		norm, valErr := model.ValidateEventWatchMatchers(rawMatchers, extraSources...)
+		if valErr != nil {
+			return nil, false, valErr
+		}
+		return norm, true, nil
+	}
+	if !hasScalar && fallback != nil {
+		return nil, false, nil
+	}
+	if fallback != nil {
+		if source == "" {
+			source = fallback.Source
+		}
+		if target == "" {
+			target = fallback.Target
+		}
+		if eventType == "" {
+			eventType = fallback.EventType
+		}
+	}
+	norm, valErr := model.ValidateEventWatchMatchers([]model.EventMatcher{{
+		Source:    source,
+		Target:    target,
+		EventType: eventType,
+	}}, extraSources...)
+	if valErr != nil {
+		return nil, false, valErr
+	}
+	return norm, true, nil
+}
+
+// HandleWatchEvent registers a deterministic event watch trigger.
 func HandleWatchEvent(ctx context.Context, db *sql.DB, args map[string]any, extraSources ...string) (*mcp.CallToolResult, error) {
 	channelID := getMapString(args, "channel_id", "target_id", "thread_id")
 	if !discordutil.IsSnowflake(strings.TrimSpace(channelID)) {
@@ -464,23 +577,21 @@ func HandleWatchEvent(ctx context.Context, db *sql.DB, args map[string]any, extr
 		return nil, err
 	}
 
-	source := getMapString(args, "source")
-	target := getMapString(args, "target")
-	eventType := getMapString(args, "event_type")
-
 	persistentPtr, _ := getMapBool(args, "persistent")
 	persistent := false
 	if persistentPtr != nil {
 		persistent = *persistentPtr
 	}
 
-	normSource, normTarget, normEventType, err := model.ValidateEventWatchSpec(source, target, eventType, extraSources...)
+	normMatchers, _, err := resolveWatchMatchers(args, nil, extraSources...)
 	if err != nil {
 		return nil, err
 	}
 
-	if err = store.ValidateLiveEventTarget(ctx, db, normSource, normTarget); err != nil {
-		return nil, err
+	for _, m := range normMatchers {
+		if err = store.ValidateLiveEventTarget(ctx, db, m.Source, m.Target); err != nil {
+			return nil, err
+		}
 	}
 
 	id := uuid.New().String()
@@ -488,9 +599,10 @@ func HandleWatchEvent(ctx context.Context, db *sql.DB, args map[string]any, extr
 	trigger := model.EventTrigger{
 		ID:         id,
 		ChannelID:  channelID,
-		Source:     normSource,
-		Target:     normTarget,
-		EventType:  normEventType,
+		Source:     normMatchers[0].Source,
+		Target:     normMatchers[0].Target,
+		EventType:  normMatchers[0].EventType,
+		Matchers:   normMatchers,
 		Prompt:     prompt,
 		Effort:     effort,
 		CreatedAt:  time.Now().UTC(),
@@ -502,23 +614,26 @@ func HandleWatchEvent(ctx context.Context, db *sql.DB, args map[string]any, extr
 		return nil, oops.In(errDomain).Wrapf(err, "failed to persist event trigger")
 	}
 
-	// TOCTOU guard: re-verify target state after insertion.
-	if normSource == model.SourceVanadisBuild || normSource == model.SourceVanadisChunk {
-		if liveErr := store.ValidateLiveEventTarget(ctx, db, normSource, normTarget); liveErr != nil {
-			if _, delErr := store.DeleteEventTrigger(ctx, db, id); delErr != nil {
-				log.Printf("[Haro] failed to rollback event trigger %s: %v", id, delErr)
+	// TOCTOU guard: re-verify Vanadis target state after insertion.
+	for _, m := range normMatchers {
+		if m.Source == model.SourceVanadisBuild || m.Source == model.SourceVanadisChunk {
+			if liveErr := store.ValidateLiveEventTarget(ctx, db, m.Source, m.Target); liveErr != nil {
+				if _, delErr := store.DeleteEventTrigger(ctx, db, id); delErr != nil {
+					log.Printf("[Haro] failed to rollback event trigger %s: %v", id, delErr)
+				}
+				return nil, oops.In(errDomain).Wrapf(liveErr, "target entered terminal state during registration")
 			}
-			return nil, oops.In(errDomain).Wrapf(liveErr, "target entered terminal state during registration")
 		}
 	}
 
 	out := map[string]any{
 		model.FieldStatus:  model.StatusSuccess,
-		"watch_id":         id,
-		"channel_id":       channelID,
-		"source":           normSource,
-		"target":           normTarget,
-		"event_type":       normEventType,
+		keyWatchID:         id,
+		keyChannelID:       channelID,
+		"source":           trigger.Source,
+		"target":           trigger.Target,
+		"event_type":       trigger.EventType,
+		"matchers":         normMatchers,
 		model.FieldEffort:  effort,
 		"persistent":       trigger.Persistent,
 		model.FieldMessage: "Event watch registered successfully.",
@@ -526,6 +641,82 @@ func HandleWatchEvent(ctx context.Context, db *sql.DB, args map[string]any, extr
 	jsonBytes, err := json.Marshal(out)
 	if err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "failed to marshal watch event output")
+	}
+
+	return &mcp.CallToolResult{
+		Content: []mcp.Content{
+			&mcp.TextContent{Text: string(jsonBytes)},
+		},
+	}, nil
+}
+
+// HandleUpdateEventWatch updates mutable fields of an existing event watch trigger in-place.
+func HandleUpdateEventWatch(ctx context.Context, db *sql.DB, args map[string]any, extraSources ...string) (*mcp.CallToolResult, error) {
+	id := getMapString(args, "watch_id", "id", "schedule_id")
+	if id == "" {
+		return nil, oops.In(errDomain).Errorf("'watch_id' is required")
+	}
+
+	trig, err := store.GetEventTrigger(ctx, db, id)
+	if err != nil {
+		return nil, err
+	}
+
+	if channelID := getMapString(args, "channel_id", "target_id", "thread_id"); channelID != "" {
+		if !discordutil.IsSnowflake(strings.TrimSpace(channelID)) {
+			return nil, oops.In(errDomain).Errorf("'channel_id' must be a valid numeric snowflake")
+		}
+		trig.ChannelID = channelID
+	}
+	if prompt := getMapString(args, "prompt"); prompt != "" {
+		trig.Prompt = prompt
+	}
+	if effortTier := getMapString(args, "effort"); effortTier != "" {
+		effort, normErr := model.NormalizeEffort(effortTier)
+		if normErr != nil {
+			return nil, normErr
+		}
+		trig.Effort = effort
+	}
+	if persistentPtr, ok := getMapBool(args, "persistent"); ok && persistentPtr != nil {
+		trig.Persistent = *persistentPtr
+	}
+
+	normMatchers, matchersChanged, err := resolveWatchMatchers(args, trig, extraSources...)
+	if err != nil {
+		return nil, err
+	}
+	if matchersChanged {
+		for _, m := range normMatchers {
+			if err = store.ValidateLiveEventTarget(ctx, db, m.Source, m.Target); err != nil {
+				return nil, err
+			}
+		}
+		trig.Matchers = normMatchers
+		trig.Source = normMatchers[0].Source
+		trig.Target = normMatchers[0].Target
+		trig.EventType = normMatchers[0].EventType
+	}
+
+	if err = store.UpdateEventTrigger(ctx, db, *trig); err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "failed to update event watch")
+	}
+
+	out := map[string]any{
+		model.FieldStatus:  model.StatusSuccess,
+		keyWatchID:         id,
+		keyChannelID:       trig.ChannelID,
+		"source":           trig.Source,
+		"target":           trig.Target,
+		"event_type":       trig.EventType,
+		"matchers":         trig.Matchers,
+		model.FieldEffort:  trig.Effort,
+		"persistent":       trig.Persistent,
+		model.FieldMessage: "Event watch updated successfully.",
+	}
+	jsonBytes, err := json.Marshal(out)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "failed to marshal update event watch output")
 	}
 
 	return &mcp.CallToolResult{
@@ -577,7 +768,7 @@ func HandleCancelEventWatch(ctx context.Context, db *sql.DB, args map[string]any
 
 	out := map[string]any{
 		model.FieldStatus:  model.StatusSuccess,
-		"watch_id":         id,
+		keyWatchID:         id,
 		model.FieldMessage: "Event watch cancelled successfully.",
 	}
 	jsonBytes, err := json.Marshal(out)

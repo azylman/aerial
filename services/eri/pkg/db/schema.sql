@@ -351,6 +351,7 @@ CREATE TABLE IF NOT EXISTS event_triggers (
     source TEXT NOT NULL,
     target TEXT NOT NULL,
     event_type TEXT NOT NULL,
+    matchers JSONB NOT NULL DEFAULT '[]'::jsonb,
     prompt TEXT NOT NULL,
     effort TEXT NOT NULL DEFAULT 'medium',
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -360,6 +361,7 @@ CREATE TABLE IF NOT EXISTS event_triggers (
 
 CREATE INDEX IF NOT EXISTS idx_event_triggers_agent_lookup ON event_triggers (agent, source, target, event_type);
 CREATE INDEX IF NOT EXISTS idx_event_triggers_agent_channel ON event_triggers (agent, channel_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_event_triggers_matchers ON event_triggers USING GIN (matchers jsonb_path_ops);
 
 -- Prospera Voice Subsystem Tables (owned exclusively by services/prospera)
 CREATE TABLE IF NOT EXISTS voice_calls (

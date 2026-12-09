@@ -901,3 +901,99 @@ func TestMultiAgentScheduleFiltering(t *testing.T) {
 		})
 	}
 }
+
+func TestEventTriggers_MultiMatchersAndUpdate(t *testing.T) {
+	t.Parallel()
+	db := openStoreTestDB(t)
+	ctx := t.Context()
+
+	multi := model.EventTrigger{
+		ID:        "ev-multi-1",
+		Agent:     "aerial",
+		ChannelID: "123456789012345678",
+		Matchers: []model.EventMatcher{
+			{Source: "bsky", Target: "main", EventType: "mention"},
+			{Source: "x", Target: "main", EventType: "reply"},
+		},
+		Prompt:     "Handle social mention or reply",
+		Effort:     "medium",
+		Persistent: true,
+	}
+	require.NoError(t, InsertEventTrigger(ctx, db, multi))
+
+	// GetEventTrigger returns matchers and scalar fields populated from matchers[0].
+	got, err := GetEventTrigger(ctx, db, "ev-multi-1")
+	require.NoError(t, err)
+	assert.Equal(t, "bsky", got.Source)
+	assert.Equal(t, "main", got.Target)
+	assert.Equal(t, "mention", got.EventType)
+	assert.Equal(t, multi.Matchers, got.Matchers)
+	assert.Nil(t, got.UpdatedAt)
+
+	// QueryMatchingEventTriggers matches both the first and second matcher.
+	m1, err := QueryMatchingEventTriggers(ctx, db, "bsky", []string{"main"}, "mention")
+	require.NoError(t, err)
+	require.Len(t, m1, 1)
+	assert.Equal(t, "ev-multi-1", m1[0].ID)
+
+	m2, err := QueryMatchingEventTriggers(ctx, db, "x", []string{"main"}, "reply")
+	require.NoError(t, err)
+	require.Len(t, m2, 1)
+	assert.Equal(t, "ev-multi-1", m2[0].ID)
+	assert.Equal(t, multi.Matchers, m2[0].Matchers)
+
+	// ConsumeEventTrigger leaves persistent triggers untouched (no updated_at write).
+	consumed, err := ConsumeEventTrigger(ctx, db, "ev-multi-1")
+	require.NoError(t, err)
+	assert.False(t, consumed)
+	gotAfterConsume, err := GetEventTrigger(ctx, db, "ev-multi-1")
+	require.NoError(t, err)
+	assert.Nil(t, gotAfterConsume.UpdatedAt)
+
+	// UpdateEventTrigger updates fields in-place and sets updated_at.
+	got.ChannelID = "223456789012345678"
+	got.Prompt = "Updated social prompt"
+	got.Effort = "high"
+	got.Matchers = []model.EventMatcher{
+		{Source: "x", Target: "main", EventType: "dm"},
+	}
+	require.NoError(t, UpdateEventTrigger(ctx, db, *got))
+
+	updated, err := GetEventTrigger(ctx, db, "ev-multi-1")
+	require.NoError(t, err)
+	assert.Equal(t, "223456789012345678", updated.ChannelID)
+	assert.Equal(t, "x", updated.Source)
+	assert.Equal(t, "main", updated.Target)
+	assert.Equal(t, "dm", updated.EventType)
+	assert.Equal(t, got.Matchers, updated.Matchers)
+	assert.Equal(t, "Updated social prompt", updated.Prompt)
+	assert.Equal(t, "high", updated.Effort)
+	assert.NotNil(t, updated.UpdatedAt)
+
+	// No 5-second debounce: QueryMatchingEventTriggers immediately matches after updated_at = NOW().
+	m3, err := QueryMatchingEventTriggers(ctx, db, "x", []string{"main"}, "dm")
+	require.NoError(t, err)
+	require.Len(t, m3, 1)
+	assert.Equal(t, "ev-multi-1", m3[0].ID)
+
+	// UpdateEventTrigger returns ErrNoRows when id does not exist.
+	err = UpdateEventTrigger(ctx, db, model.EventTrigger{ID: "missing-id", ChannelID: "123", Source: "x", Target: "main", EventType: "dm", Prompt: "p"})
+	require.ErrorIs(t, err, sql.ErrNoRows)
+
+	// Legacy row with empty matchers JSONB array still matches QueryMatchingEventTriggers.
+	_, err = db.ExecContext(ctx, `INSERT INTO event_triggers (id, agent, channel_id, source, target, event_type, matchers, prompt, effort, persistent) VALUES ('ev-legacy-1', 'aerial', '123456789012345678', 'flux', 'azylman/aerial', 'sync_success', '[]'::jsonb, 'Legacy prompt', 'low', FALSE)`)
+	require.NoError(t, err)
+
+	legacyMatches, err := QueryMatchingEventTriggers(ctx, db, "flux", []string{"azylman/aerial"}, "sync_success")
+	require.NoError(t, err)
+	require.Len(t, legacyMatches, 1)
+	assert.Equal(t, "ev-legacy-1", legacyMatches[0].ID)
+	assert.Equal(t, []model.EventMatcher{{Source: "flux", Target: "azylman/aerial", EventType: "sync_success"}}, legacyMatches[0].Matchers)
+
+	// ConsumeEventTrigger deletes non-persistent rows.
+	consumed, err = ConsumeEventTrigger(ctx, db, "ev-legacy-1")
+	require.NoError(t, err)
+	assert.True(t, consumed)
+	_, err = GetEventTrigger(ctx, db, "ev-legacy-1")
+	require.ErrorIs(t, err, sql.ErrNoRows)
+}

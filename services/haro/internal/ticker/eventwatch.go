@@ -37,14 +37,6 @@ type EventWatchFireRequest struct {
 type HaroEventWatch struct {
 	db         *sql.DB
 	dispatcher dispatch.PromptDispatcher
-	nowFn      func() time.Time
-}
-
-func (w *HaroEventWatch) now() time.Time {
-	if w.nowFn != nil {
-		return w.nowFn()
-	}
-	return time.Now().UTC()
 }
 
 // NewHaroEventWatch constructs a HaroEventWatch Virtual Object handler.
@@ -56,9 +48,8 @@ func NewHaroEventWatch(db *sql.DB, dispatcher dispatch.PromptDispatcher) *HaroEv
 }
 
 // eventWatchLoad is the load-trigger step result: the trigger fields the
-// dispatch needs, or Suppressed when a persistent watch is inside its cooldown.
+// dispatch needs.
 type eventWatchLoad struct {
-	Suppressed bool   `json:"suppressed"`
 	ID         string `json:"id"`
 	ChannelID  string `json:"channel_id"`
 	Prompt     string `json:"prompt"`
@@ -83,12 +74,6 @@ func (w *HaroEventWatch) Fire(ctx restate.ObjectContext, req EventWatchFireReque
 		if getErr != nil {
 			return eventWatchLoad{}, getErr
 		}
-		now := w.now()
-		if trig.Persistent && trig.UpdatedAt != nil && now.Sub(*trig.UpdatedAt) < 5*time.Second {
-			log.Printf("[Haro EventWatch] Suppressing persistent event watch %s (%s:%s) within 5s cooldown (elapsed: %v)", triggerID, trig.Source, trig.Target, now.Sub(*trig.UpdatedAt))
-			metrics.RecordScheduleRun(model.ScheduleTypeEventWatch, model.StatusSkippedActive)
-			return eventWatchLoad{Suppressed: true}, nil
-		}
 		return eventWatchLoad{
 			ID:         trig.ID,
 			ChannelID:  trig.ChannelID,
@@ -103,7 +88,7 @@ func (w *HaroEventWatch) Fire(ctx restate.ObjectContext, req EventWatchFireReque
 		restate.ClearAll(ctx)
 		return restate.Void{}, err
 	}
-	if err != nil || loaded.Suppressed {
+	if err != nil {
 		return restate.Void{}, err
 	}
 
@@ -136,17 +121,17 @@ func (w *HaroEventWatch) Fire(ctx restate.ObjectContext, req EventWatchFireReque
 		return restate.Void{}, err
 	}
 
-	// Step 3: consume-trigger
-	_, err = restate.Run(ctx, func(rc restate.RunContext) (restate.Void, error) {
-		_, consumeErr := withStoreTimeout(rc, func(c context.Context) (bool, error) {
-			return store.ConsumeEventTrigger(c, w.db, triggerID, w.now())
-		})
-		return restate.Void{}, consumeErr
-	}, restate.WithName("consume-trigger"))
-	if err != nil {
-		return restate.Void{}, err
-	}
+	// Step 3: consume-trigger (one-shot triggers only).
 	if !loaded.Persistent {
+		_, err = restate.Run(ctx, func(rc restate.RunContext) (restate.Void, error) {
+			_, consumeErr := withStoreTimeout(rc, func(c context.Context) (bool, error) {
+				return store.ConsumeEventTrigger(c, w.db, triggerID)
+			})
+			return restate.Void{}, consumeErr
+		}, restate.WithName("consume-trigger"))
+		if err != nil {
+			return restate.Void{}, err
+		}
 		// A one-shot watch is deleted once consumed; its object is done.
 		restate.ClearAll(ctx)
 	}
