@@ -36,27 +36,42 @@ EOF
   echo "[aerial-packer] Pre-installing Flux CLI..."
   curl -fsSL https://fluxcd.io/install.sh | bash
 
-  echo "[aerial-packer] Installing Kubelet GCP credential provider (auth-provider-gcp)..."
-  install -d -m 0755 /var/lib/rancher/k3s/agent/bin
-  local auth_provider_version="${AUTH_PROVIDER_GCP_VERSION:-v1.31.0}"
-  curl -fsSL \
-    "https://github.com/kubernetes/cloud-provider-gcp/releases/download/${auth_provider_version}/auth-provider-gcp-linux-amd64" \
-    -o /var/lib/rancher/k3s/agent/bin/auth-provider-gcp
-  chmod 0755 /var/lib/rancher/k3s/agent/bin/auth-provider-gcp
+  echo "[aerial-packer] Installing Kubelet GCP credential provider at k3s default paths..."
+  install -d -m 0755 /var/lib/rancher/credentialprovider/bin
+  cat <<'EOF' > /var/lib/rancher/credentialprovider/bin/auth-provider-gcp
+#!/usr/bin/env bash
+set -euo pipefail
+token="$(curl -fsSL -H 'Metadata-Flavor: Google' \
+  'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token' | jq -r '.access_token')"
+jq -n --arg token "${token}" '{
+  kind: "CredentialProviderResponse",
+  apiVersion: "credentialprovider.kubelet.k8s.io/v1",
+  cacheKeyType: "Registry",
+  cacheDuration: "30m",
+  auth: {
+    "*.pkg.dev": {username: "oauth2accesstoken", password: $token},
+    "*.gcr.io":  {username: "oauth2accesstoken", password: $token},
+    "gcr.io":    {username: "oauth2accesstoken", password: $token}
+  }
+}'
+EOF
+  chmod 0755 /var/lib/rancher/credentialprovider/bin/auth-provider-gcp
 
-  cat <<'EOF' > /var/lib/rancher/k3s/agent/etc/credential-provider-config.yaml
+  cat <<'EOF' > /var/lib/rancher/credentialprovider/config.yaml
 apiVersion: kubelet.config.k8s.io/v1
 kind: CredentialProviderConfig
 providers:
   - name: auth-provider-gcp
+    args:
+      - get-credentials
     matchImages:
       - "*.pkg.dev"
       - "*.gcr.io"
       - "gcr.io"
-    defaultCacheDuration: "12h"
+    defaultCacheDuration: "30m"
     apiVersion: credentialprovider.kubelet.k8s.io/v1
 EOF
-  chmod 0644 /var/lib/rancher/k3s/agent/etc/credential-provider-config.yaml
+  chmod 0644 /var/lib/rancher/credentialprovider/config.yaml
 
   echo "[aerial-packer] Installing setup-wizard bootstrap manifest and persistent directories..."
   install -D -m 0644 /tmp/setup-wizard.yaml /opt/aerial/bootstrap/setup-wizard.yaml

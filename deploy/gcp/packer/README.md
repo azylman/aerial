@@ -7,13 +7,13 @@ This directory builds a pre-baked Ubuntu 26.04 LTS Compute Engine golden image (
 - **k3s binary** (`INSTALL_K3S_SKIP_START=true`, `INSTALL_K3S_SKIP_ENABLE=true`, `--disable traefik`) — ready to start cleanly on first boot without baking node-specific certificates or cluster tokens.
 - **Kubelet parallel image pulls** (`/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-parallel-pulls.conf`).
 - **Flux CLI** (`/usr/local/bin/flux`).
-- **GCP Artifact Registry Kubelet credential provider** (`/var/lib/rancher/k3s/agent/bin/auth-provider-gcp` and `/var/lib/rancher/k3s/agent/etc/credential-provider-config.yaml` matching `*.pkg.dev` and `*.gcr.io`).
+- **GCP Artifact Registry Kubelet credential provider** at k3s default paths (`/var/lib/rancher/credentialprovider/bin/auth-provider-gcp` and `/var/lib/rancher/credentialprovider/config.yaml` matching `*.pkg.dev` and `*.gcr.io` using the GCE metadata server).
 - **Setup Wizard bootstrap manifest** (`/opt/aerial/bootstrap/setup-wizard.yaml`).
 - **Persistent host directories** (`/var/lib/aerial/{brain-data,ci-cache,codex-auth}` owned by `1000:1000`).
 
 ## One-Time GitHub Actions WIF Setup
 
-Run the generic bootstrap script once against your GCP project and GitHub repository:
+Run the generic bootstrap script once against your GCP project and GitHub repository (trust is scoped to `refs/heads/main`):
 
 ```bash
 ./deploy/gcp/packer/scripts/setup-wif.sh \
@@ -26,19 +26,9 @@ Then add the printed repository variables under **Settings → Secrets and varia
 - `GCP_WIF_PROVIDER`: Full Workload Identity Provider resource name.
 - `GCP_PACKER_SA`: Packer builder Service Account email.
 - `GCP_IMAGE_PROJECT`: Target GCP project ID storing the golden images.
+- `GCP_IMAGE_PUBLIC` *(optional, default unset/private)*: Set to `true` to automatically grant `roles/compute.imageUser` to `allAuthenticatedUsers` on every scheduled and manual build (requires granting `compute.images.setIamPolicy` to `GCP_PACKER_SA`).
 
 If `GCP_WIF_PROVIDER` is unset (for example on community forks), the `.github/workflows/gcp-packer-image.yml` build job skips gracefully while `packer fmt` and `packer validate` still run.
-
-## Optional: Publish Publicly
-
-To allow any authenticated GCP user to launch VMs from your golden image family, grant `roles/compute.imageUser` to `allAuthenticatedUsers` on the built image (or pass `make_public=true` in `workflow_dispatch`):
-
-```bash
-gcloud compute images add-iam-policy-binding <image-name> \
-  --project=<your-gcp-project-id> \
-  --member=allAuthenticatedUsers \
-  --role=roles/compute.imageUser
-```
 
 ## Local Validation & Build
 

@@ -48,7 +48,7 @@ setup_gcp_wif() {
       --workload-identity-pool="${pool_id}" --display-name="GitHub OIDC" \
       --issuer-uri="https://token.actions.githubusercontent.com" \
       --attribute-mapping="google.subject=assertion.sub,attribute.actor=assertion.actor,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
-      --attribute-condition="assertion.repository == '${github_repo}'"
+      --attribute-condition="assertion.repository == '${github_repo}' && assertion.ref == 'refs/heads/main'"
   fi
 
   if ! gcloud iam service-accounts describe "${sa_email}" --project="${project_id}" >/dev/null 2>&1; then
@@ -56,10 +56,14 @@ setup_gcp_wif() {
       --project="${project_id}" --display-name="Aerial Packer Image Builder"
   fi
 
-  for role in roles/compute.instanceAdmin.v1 roles/iam.serviceAccountUser roles/iap.tunnelResourceAccessor; do
+  for role in roles/compute.instanceAdmin.v1 roles/compute.osLogin roles/iap.tunnelResourceAccessor; do
     gcloud projects add-iam-policy-binding "${project_id}" \
       --member="serviceAccount:${sa_email}" --role="${role}" --condition=None --quiet >/dev/null
   done
+
+  gcloud iam service-accounts add-iam-policy-binding "${sa_email}" \
+    --project="${project_id}" --role="roles/iam.serviceAccountUser" \
+    --member="serviceAccount:${sa_email}" --quiet >/dev/null
 
   gcloud iam service-accounts add-iam-policy-binding "${sa_email}" \
     --project="${project_id}" --role="roles/iam.workloadIdentityUser" \
