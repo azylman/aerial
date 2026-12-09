@@ -36,7 +36,9 @@ launch_aerial_gcp() {
   printf 'terraform {\n  backend "gcs" {}\n}\n' > "${tf_dir}/backend_override.tf"
   terraform -chdir="${tf_dir}" init -reconfigure -backend-config="bucket=${state_bucket}" -backend-config="prefix=aerial/terraform.tfstate"
 
-  if terraform -chdir="${tf_dir}" state list 2>/dev/null | grep -qx 'google_compute_instance.aerial_vm'; then
+  local state_list
+  state_list="$(terraform -chdir="${tf_dir}" state list)"
+  if grep -qx 'google_compute_instance.aerial_vm' <<<"${state_list}"; then
     existing_vm="$(terraform -chdir="${tf_dir}" output -raw vm_name 2>/dev/null || echo "aerial-node")"
     read -rp "Existing VM '${existing_vm}' found. Reconnect tunnel without modifying VM? [Y/n]: " choice
     if [[ -z "${choice}" || "${choice}" =~ ^[Yy]$ ]]; then
@@ -57,7 +59,7 @@ launch_aerial_gcp() {
     unset TF_VAR_tailscale_auth_key TF_VAR_cloudflare_tunnel_token tailscale_auth_key cloudflare_tunnel_token
   fi
 
-  local vm_name vm_zone oauth_consent_url oauth_creds_url setup_url="" setup_path preview_url
+  local vm_name vm_zone oauth_consent_url oauth_creds_url probe_out="" svc_ip="" setup_url="" setup_path preview_url
   vm_name="$(terraform -chdir="${tf_dir}" output -raw vm_name)"
   vm_zone="$(terraform -chdir="${tf_dir}" output -raw vm_zone)"
   oauth_consent_url="$(terraform -chdir="${tf_dir}" output -raw google_oauth_consent_url)"
@@ -65,12 +67,16 @@ launch_aerial_gcp() {
 
   echo "Waiting for ${vm_name} Setup Wizard (/healthz) over IAP SSH..."
   for _ in $(seq 1 60); do
-    setup_url="$(gcloud compute ssh "${vm_name}" --zone="${vm_zone}" --project="${project_id}" --tunnel-through-iap --quiet \
-      --command="sudo test -s /var/lib/aerial/setup-wizard-url.txt && curl -fsS http://127.0.0.1:30090/healthz >/dev/null && sudo cat /var/lib/aerial/setup-wizard-url.txt" 2>/dev/null || true)"
-    [[ -n "${setup_url}" ]] && break
+    probe_out="$(gcloud compute ssh "${vm_name}" --zone="${vm_zone}" --project="${project_id}" --tunnel-through-iap --quiet \
+      --command="ip=\$(sudo k3s kubectl -n default get svc setup-wizard -o jsonpath='{.spec.clusterIP}' 2>/dev/null) && [ -n \"\${ip}\" ] && sudo test -s /var/lib/aerial/setup-wizard-url.txt && curl -fsS \"http://\${ip}:8090/healthz\" >/dev/null && printf '%s|%s\n' \"\${ip}\" \"\$(sudo cat /var/lib/aerial/setup-wizard-url.txt)\"" 2>/dev/null || true)"
+    if [[ "${probe_out}" == *"|"* ]]; then
+      svc_ip="${probe_out%%|*}"
+      setup_url="${probe_out#*|}"
+      break
+    fi
     sleep 5
   done
-  [[ -n "${setup_url}" ]] || { echo "Timed out waiting for Setup Wizard on ${vm_name}." >&2; return 1; }
+  [[ -n "${setup_url}" && -n "${svc_ip}" ]] || { echo "Timed out waiting for Setup Wizard on ${vm_name}." >&2; return 1; }
 
   setup_path="${setup_url#http://127.0.0.1:8080}"
   preview_url="http://127.0.0.1:8080${setup_path}"
@@ -84,8 +90,8 @@ launch_aerial_gcp() {
   echo "Cloud Shell Web Preview (port 8080): ${preview_url}"
   echo "Google OAuth Consent:     ${oauth_consent_url}"
   echo "Google OAuth Credentials: ${oauth_creds_url}"
-  echo "Opening IAP tunnel to NodePort 30090 on localhost:8080 (Ctrl+C to close)..."
-  exec gcloud compute ssh "${vm_name}" --zone="${vm_zone}" --project="${project_id}" --tunnel-through-iap -- -N -L 8080:127.0.0.1:30090
+  echo "Opening IAP tunnel to setup-wizard (${svc_ip}:8090) on localhost:8080 (Ctrl+C to close)..."
+  exec gcloud compute ssh "${vm_name}" --zone="${vm_zone}" --project="${project_id}" --tunnel-through-iap -- -N -L "8080:${svc_ip}:8090"
 }
 
 launch_aerial_gcp "$@"
