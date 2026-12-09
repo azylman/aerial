@@ -90,9 +90,12 @@
       <section id="screen-2" class="screen" data-screen="2" aria-labelledby="screen-2-title">
         <div class="screen-card">
           <div class="screen-hero">
-            <div class="hero-badge hero-badge-info" aria-hidden="true">
-              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <div id="screen-2-hero-badge" class="hero-badge hero-badge-info" aria-hidden="true">
+              <svg id="screen-2-icon-chat" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+              </svg>
+              <svg id="screen-2-icon-check" class="hidden" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 6L9 17l-5-5"></path>
               </svg>
             </div>
             <h1 id="screen-2-title" class="screen-title">Connect Discord</h1>
@@ -168,24 +171,24 @@
           </div>
 
           <div class="form-surface">
-            <div class="gh-step-card">
+            <div id="gh-step-1-card" class="gh-step-card">
               <div class="gh-step-header">
                 <div class="gh-step-title-group">
-                  <span class="gh-step-num" aria-hidden="true">1</span>
+                  <span id="gh-step-1-num" class="gh-step-num" aria-hidden="true">1</span>
                   <h2 class="gh-step-title">Create your private config repo</h2>
-                  <span class="badge">Required</span>
+                  <span id="gh-step-1-required" class="badge">Required</span>
                 </div>
               </div>
-              <p class="gh-step-sub">Your assistant's settings, persona, and schedules live here. Already have one? Skip to step 2.</p>
-              <div class="gh-step-actions">
+              <p id="gh-step-1-sub" class="gh-step-sub">Your assistant's settings, persona, and schedules live here. Already have one? Skip to step 2.</p>
+              <div id="gh-step-1-actions" class="gh-step-actions">
                 <a id="btn-create-template-repo" class="btn btn-secondary btn-sm" href="https://github.com/azylman/aerial-config-example/generate" target="_blank" rel="noopener noreferrer">Create Repo from Template &#8599;</a>
               </div>
             </div>
 
-            <div class="gh-step-card">
+            <div id="gh-step-2-card" class="gh-step-card">
               <div class="gh-step-header">
                 <div class="gh-step-title-group">
-                  <span class="gh-step-num" aria-hidden="true">2</span>
+                  <span id="gh-step-2-num" class="gh-step-num" aria-hidden="true">2</span>
                   <h2 class="gh-step-title">Connect &amp; install GitHub App</h2>
                 </div>
               </div>
@@ -197,7 +200,7 @@
                     <div class="gh-app-sub">Zero-PAT manifest flow for config PRs &amp; Flux sync</div>
                   </div>
                 </div>
-                <div class="gh-step-actions">
+                <div id="gh-step-2-actions" class="gh-step-actions">
                   <button id="btn-github-manifest" class="btn btn-secondary btn-sm" type="button">Connect GitHub App</button>
                   <a id="btn-github-install-app" class="btn btn-ok btn-sm hidden" href="#" target="_blank" rel="noopener noreferrer">Install App on Repo &#8599;</a>
                 </div>
@@ -208,7 +211,7 @@
             <div id="gh-step-3-card" class="gh-step-card hidden">
               <div class="gh-step-header">
                 <div class="gh-step-title-group">
-                  <span class="gh-step-num" aria-hidden="true">3</span>
+                  <span id="gh-step-3-num" class="gh-step-num" aria-hidden="true">3</span>
                   <h2 class="gh-step-title">Select your config repo</h2>
                 </div>
                 <button id="btn-refresh-repos" class="btn btn-secondary btn-sm" type="button">Refresh Repos</button>
@@ -648,6 +651,27 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- In-page Token Unlock Modal -->
+  <div id="token-unlock-modal" class="token-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="token-unlock-title">
+    <div class="token-modal-card">
+      <h2 id="token-unlock-title" class="token-modal-title">Enter Setup Token</h2>
+      <p class="token-modal-sub">Paste the setup token from your quickstart output, or fetch it from your cluster:</p>
+      <div class="token-cmd-box">
+        <code id="token-kubectl-cmd">kubectl get secret setup-wizard-token -n default -o jsonpath="{.data.SETUP_TOKEN}" | base64 -d</code>
+        <button id="btn-copy-token-cmd" class="btn btn-secondary btn-sm" type="button">Copy</button>
+      </div>
+      <div class="field">
+        <label for="token-unlock-input" class="sr-only">Setup Token</label>
+        <input id="token-unlock-input" type="password" autocomplete="off" placeholder="Paste setup token" />
+      </div>
+      <div id="token-unlock-err" class="status-banner err hidden" role="alert"></div>
+      <div class="token-modal-actions">
+        <button id="btn-token-unlock-cancel" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+        <button id="btn-token-unlock-submit" class="btn btn-primary" type="button">Unlock</button>
+      </div>
+    </div>
   </div>
 
   <script src="./app.js"></script>

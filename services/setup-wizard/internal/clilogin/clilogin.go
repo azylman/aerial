@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/samber/oops"
@@ -81,6 +82,7 @@ type CommandSpec struct {
 	Args      []string
 	Env       []string
 	NeedsCode bool
+	UsePTY    bool
 	SecretKey string
 	TokenFile string
 }
@@ -100,18 +102,51 @@ type ProcessRunner interface {
 	Start(ctx context.Context, spec CommandSpec) (Process, error)
 }
 
-type execProcessRunner struct{}
-
-type execProcess struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	stdout io.ReadCloser
-	stderr io.ReadCloser
+type execProcessRunner struct {
+	openPTYFn func() (*os.File, *os.File, error)
 }
 
-func (execProcessRunner) Start(ctx context.Context, spec CommandSpec) (Process, error) {
+type execProcess struct {
+	cmd       *exec.Cmd
+	stdin     io.WriteCloser
+	stdout    io.ReadCloser
+	stderr    io.ReadCloser
+	ptyMaster *os.File
+	closeOnce sync.Once
+}
+
+func (r execProcessRunner) Start(ctx context.Context, spec CommandSpec) (Process, error) {
 	cmd := exec.CommandContext(ctx, spec.Path, spec.Args...)
 	cmd.Env = spec.Env
+
+	if spec.UsePTY {
+		opener := r.openPTYFn
+		if opener == nil {
+			opener = openPTY
+		}
+		master, slave, err := opener()
+		if err != nil {
+			return nil, err
+		}
+		cmd.Stdin = slave
+		cmd.Stdout = slave
+		cmd.Stderr = slave
+		cmd.SysProcAttr = &syscall.SysProcAttr{
+			Setsid:  true,
+			Setctty: true,
+			Ctty:    0,
+		}
+		if startErr := cmd.Start(); startErr != nil {
+			closeFile(slave)
+			closeFile(master)
+			return nil, oops.In(errDomain).With("path", spec.Path).Wrapf(startErr, "start cli process in pty")
+		}
+		closeFile(slave)
+		return &execProcess{
+			cmd:       cmd,
+			ptyMaster: master,
+		}, nil
+	}
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -142,11 +177,21 @@ func (execProcessRunner) Start(ctx context.Context, spec CommandSpec) (Process, 
 	}, nil
 }
 
-func (p *execProcess) Stdout() io.Reader { return p.stdout }
+func (p *execProcess) Stdout() io.Reader {
+	if p.ptyMaster != nil {
+		return p.ptyMaster
+	}
+	return p.stdout
+}
+
 func (p *execProcess) Stderr() io.Reader { return p.stderr }
 
 func (p *execProcess) WriteStdin(data []byte) error {
-	_, err := p.stdin.Write(data)
+	var w io.Writer = p.stdin
+	if p.ptyMaster != nil {
+		w = p.ptyMaster
+	}
+	_, err := w.Write(data)
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "write process stdin")
 	}
@@ -154,14 +199,28 @@ func (p *execProcess) WriteStdin(data []byte) error {
 }
 
 func (p *execProcess) CloseStdin() error {
+	if p.ptyMaster != nil {
+		return nil
+	}
 	return p.stdin.Close()
 }
 
+func (p *execProcess) closePTY() {
+	if p.ptyMaster != nil {
+		p.closeOnce.Do(func() {
+			closeFile(p.ptyMaster)
+		})
+	}
+}
+
 func (p *execProcess) Wait() error {
-	return p.cmd.Wait()
+	err := p.cmd.Wait()
+	p.closePTY()
+	return err
 }
 
 func (p *execProcess) Kill() error {
+	p.closePTY()
 	if p.cmd.Process == nil {
 		return nil
 	}
@@ -181,6 +240,9 @@ func EngineCommand(engine, tempHome string) (CommandSpec, error) {
 		"HOME=" + home,
 		"PATH=" + defaultEnvPATH,
 	}
+	if certFile := strings.TrimSpace(os.Getenv("SSL_CERT_FILE")); certFile != "" {
+		baseEnv = append(baseEnv, "SSL_CERT_FILE="+certFile)
+	}
 
 	switch norm {
 	case engineAgy:
@@ -188,8 +250,9 @@ func EngineCommand(engine, tempHome string) (CommandSpec, error) {
 			Engine:    engineAgy,
 			Path:      "/opt/harness-agy/bin/agy",
 			Args:      []string{"-p", "ping"},
-			Env:       baseEnv,
+			Env:       append(baseEnv, "TERM=xterm-256color"),
 			NeedsCode: true,
+			UsePTY:    true,
 			SecretKey: "ANTIGRAVITY_OAUTH_TOKEN",
 			TokenFile: filepath.Join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"),
 		}, nil
@@ -198,8 +261,9 @@ func EngineCommand(engine, tempHome string) (CommandSpec, error) {
 			Engine:    engineClaude,
 			Path:      "/opt/harness-claude/bin/claude",
 			Args:      []string{"setup-token"},
-			Env:       append(baseEnv, "BROWSER=false", "NO_COLOR=1"),
+			Env:       append(baseEnv, "BROWSER=false", "NO_COLOR=1", "TERM=xterm-256color"),
 			NeedsCode: true,
+			UsePTY:    true,
 			SecretKey: "CLAUDE_CODE_OAUTH_TOKEN",
 		}, nil
 	case engineCodex:
@@ -721,7 +785,8 @@ func (m *Manager) markFailed(sess *session, msg string) {
 }
 
 var (
-	ansiPattern        = regexp.MustCompile(`\x1b\[[0-9;]*[a-zA-Z]`)
+	ansiPattern        = regexp.MustCompile(`\x1b\[[0-9;?]*[a-zA-Z]`)
+	oscPattern         = regexp.MustCompile(`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)
 	agyURLPattern      = regexp.MustCompile(`https://accounts\.google\.com/o/oauth2/auth[^\s"'<>]+`)
 	claudeURLPattern   = regexp.MustCompile(`https://claude\.ai/oauth/authorize[^\s"'<>]+`)
 	codexURLPattern    = regexp.MustCompile(`https://auth\.openai\.com/codex/device[^\s"'<>]*`)
@@ -733,7 +798,9 @@ var (
 )
 
 func stripANSI(s string) string {
-	return ansiPattern.ReplaceAllString(s, "")
+	s = oscPattern.ReplaceAllString(s, "")
+	s = ansiPattern.ReplaceAllString(s, "")
+	return strings.ReplaceAll(s, "\r", "")
 }
 
 func extractAuthURL(engine, line string) string {
@@ -754,6 +821,15 @@ func extractAuthURL(engine, line string) string {
 		return trimTrailingPunct(genericURLPattern.FindString(line))
 	default:
 		return ""
+	}
+}
+
+func closeFile(f *os.File) {
+	if f == nil {
+		return
+	}
+	if err := f.Close(); err != nil {
+		slog.Warn("failed to close pty descriptor", "error", err)
 	}
 }
 
