@@ -89,7 +89,8 @@ describe('DiscordStep', () => {
     });
     expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
     expect(screen.getByAltText('aerial_bot avatar')).toBeTruthy();
-    expect(screen.getByText('Message Content Intent enabled')).toBeTruthy();
+    expect(screen.queryByText('Message Content Intent enabled')).toBeNull();
+    expect(screen.queryByText('Message Content Intent disabled')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
     expect(screen.queryByText('Need help creating a Discord bot token?')).toBeNull();
@@ -202,6 +203,7 @@ describe('DiscordStep', () => {
 
     expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
+    expect(screen.queryByText('Message Content Intent enabled')).toBeNull();
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -351,5 +353,90 @@ describe('DiscordStep', () => {
     });
     expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('renders server-hydrated channel summary strip and tucks editor in collapsible disclosure', () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    useWizardStore.setState({
+      discordChannelId: '123456789012345678',
+      discordChannelName: 'aerial-dev',
+      status: {
+        mode: 'day2',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_bot: {
+          id: '123',
+          username: 'aerial_bot',
+          global_name: 'Aerial Bot',
+          message_content_intent: true,
+        },
+        discord_channel: {
+          id: '123456789012345678',
+          name: 'aerial-dev',
+          guild_id: '987654321098765432',
+          guild_name: 'Asticassia',
+        },
+      },
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+
+    expect(screen.queryByText('Message Content Intent enabled')).toBeNull();
+    expect(screen.getByText('#aerial-dev in Asticassia')).toBeTruthy();
+    expect(screen.getByText('123456789012345678')).toBeTruthy();
+    expect(screen.getByText('Default channel')).toBeTruthy();
+
+    const changeSummary = screen.getByText('Change default Discord channel');
+    const disclosure = changeSummary.closest('details') as HTMLDetailsElement;
+    expect(disclosure).toBeTruthy();
+    expect(disclosure.open).toBe(false);
+    expect(disclosure.contains(screen.getByLabelText('Default Discord Channel ID'))).toBe(true);
+    expect(disclosure.contains(screen.getByText('How to find a Discord Channel ID'))).toBe(true);
+
+    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('renders hydrated channel without guild name and falls back to live lookup when channel ID changes', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(
+        JSON.stringify({
+          id: '222222222222222222',
+          name: 'ops-alerts',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    useWizardStore.setState({
+      discordChannelId: '123456789012345678',
+      discordChannelName: 'aerial-dev',
+      status: {
+        mode: 'day2',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_bot: {
+          id: '123',
+          username: 'aerial_bot',
+        },
+        discord_channel: {
+          id: '123456789012345678',
+          name: '#aerial-dev',
+        },
+      },
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+
+    expect(screen.getByText('#aerial-dev')).toBeTruthy();
+    expect(screen.queryByText(/#aerial-dev in /)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Default Discord Channel ID'), {
+      target: { value: '222222222222222222' },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('#ops-alerts')).toBeTruthy();
+    });
+    expect(screen.getByText('222222222222222222')).toBeTruthy();
   });
 });

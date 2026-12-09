@@ -240,4 +240,99 @@ describe('wizardStore', () => {
     });
     expect(window.localStorage.getItem('aerial-setup-discord-channel-name')).toBe('aerial-dev');
   });
+
+  it('hydrates discordChannelId and discordChannelName from status.discord_channel when localStorage is empty', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(
+        JSON.stringify({
+          mode: 'day2',
+          configured_keys: { DISCORD_BOT_TOKEN: true },
+          discord_channel: {
+            id: '123456789012345678',
+            name: '#aerial-dev',
+            guild_id: '987654321098765432',
+            guild_name: 'Home',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    await useWizardStore.getState().hydrate();
+    const state = useWizardStore.getState();
+    expect(state.discordChannelId).toBe('123456789012345678');
+    expect(state.discordChannelName).toBe('aerial-dev');
+    expect(window.localStorage.getItem('aerial-setup-discord-channel-id')).toBe('123456789012345678');
+    expect(window.localStorage.getItem('aerial-setup-discord-channel-name')).toBe('aerial-dev');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves existing local discordChannelId over status.discord_channel on hydrate', async () => {
+    useWizardStore.setState({
+      discordChannelId: '999999999999999999',
+      discordChannelName: 'custom-channel',
+    });
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(
+        JSON.stringify({
+          mode: 'day2',
+          configured_keys: { DISCORD_BOT_TOKEN: true },
+          discord_channel: {
+            id: '123456789012345678',
+            name: 'aerial-dev',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    await useWizardStore.getState().hydrate();
+    const state = useWizardStore.getState();
+    expect(state.discordChannelId).toBe('999999999999999999');
+    expect(state.discordChannelName).toBe('custom-channel');
+  });
+
+  it('ignores blank status.discord_channel id or name on hydrate', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(
+        JSON.stringify({
+          mode: 'day2',
+          configured_keys: { DISCORD_BOT_TOKEN: true },
+          discord_channel: {
+            id: '   ',
+            name: '   ',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    await useWizardStore.getState().hydrate();
+    expect(useWizardStore.getState().discordChannelId).toBe('');
+    expect(useWizardStore.getState().discordChannelName).toBe('');
+
+    const emptyNameClient = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        new Response(
+          JSON.stringify({
+            mode: 'day2',
+            configured_keys: {},
+            discord_channel: {
+              id: '123456789012345678',
+              name: '   ',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    });
+    useWizardStore.setState({ discordChannelId: '', discordChannelName: '' });
+    useWizardStore.getState().setApiClient(emptyNameClient);
+    await useWizardStore.getState().hydrate();
+    expect(useWizardStore.getState().discordChannelId).toBe('123456789012345678');
+    expect(useWizardStore.getState().discordChannelName).toBe('');
+  });
 });
