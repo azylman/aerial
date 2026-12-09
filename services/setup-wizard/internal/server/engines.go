@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/samber/oops"
@@ -21,6 +22,25 @@ func (u k8sBootstrapUpserter) UpsertSecret(ctx context.Context, _, _, key, value
 	return u.k8s.ApplyBootstrapSecrets(ctx, map[string][]byte{
 		key: []byte(value),
 	})
+}
+
+func statusSecretKeys() []string {
+	keys := []string{
+		"DISCORD_BOT_TOKEN",
+		"GITHUB_APP_PRIVATE_KEY",
+		"GOOGLE_OAUTH_CLIENT_ID",
+		"X_OAUTH_CLIENT_SECRET",
+		"HA_TOKEN",
+		"CLOUDFLARE_MCP_TOKEN",
+	}
+	for _, eng := range harness.SupportedEngines() {
+		for _, k := range eng.SecretKeys {
+			if !slices.Contains(keys, k) {
+				keys = append(keys, k)
+			}
+		}
+	}
+	return keys
 }
 
 func (s *Server) handleListEngines(w http.ResponseWriter, r *http.Request) {

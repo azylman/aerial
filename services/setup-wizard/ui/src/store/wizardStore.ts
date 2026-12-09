@@ -46,6 +46,7 @@ export function detectDefaultTimezone(): string {
 
 const ENGINE_SECRET_KEYS = [
   'GEMINI_HARNESS_API_KEY',
+  'ANTIGRAVITY_OAUTH_TOKEN',
   'CLAUDE_CODE_OAUTH_TOKEN',
   'CODEX_AUTH_JSON',
   'MUSE_AUTH_JSON',

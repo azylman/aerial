@@ -15,7 +15,7 @@ const SAMPLE_ENGINES = {
         { id: 'gemini-4-neon-medium', display_name: 'Gemini 4 Neon (Medium)' },
         { id: 'gemini-4-neon-high', display_name: 'Gemini 4 Neon (High)' },
       ],
-      secret_keys: ['GEMINI_HARNESS_API_KEY'],
+      secret_keys: ['GEMINI_HARNESS_API_KEY', 'ANTIGRAVITY_OAUTH_TOKEN'],
     },
     {
       id: 'claude',
@@ -204,6 +204,7 @@ describe('EnginesStep', () => {
             status: 'completed',
             needs_code: false,
             saved: true,
+            secret_key: 'ANTIGRAVITY_OAUTH_TOKEN',
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
@@ -263,6 +264,7 @@ describe('EnginesStep', () => {
     expect(screen.queryByRole('link', { name: 'Open Sign-In Page ↗' })).toBeNull();
     expect(screen.queryByText(/CLI sign-in completed/)).toBeNull();
     expect(useWizardStore.getState().completedSteps[4]).toBe(true);
+    expect(useWizardStore.getState().status?.configured_keys?.['ANTIGRAVITY_OAUTH_TOKEN']).toBe(true);
 
     // Re-authenticating from the inline signed-in panel works
     await act(async () => {
@@ -385,6 +387,7 @@ describe('EnginesStep', () => {
             status: 'completed',
             needs_code: false,
             saved: true,
+            secret_key: 'ANTIGRAVITY_OAUTH_TOKEN',
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
@@ -560,5 +563,30 @@ describe('EnginesStep', () => {
     await waitFor(() => {
       expect(screen.getByText('Saved credentials for Antigravity.')).toBeTruthy();
     });
+  });
+
+  it('hydrates signed-in state from server configured_keys on reload', async () => {
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+        configured_keys: { ANTIGRAVITY_OAUTH_TOKEN: true },
+      },
+    });
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(JSON.stringify(SAMPLE_ENGINES), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<EnginesStep />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Signed in with Antigravity')).toBeTruthy();
+    });
+    expect(screen.getByText('Signed in')).toBeTruthy();
+    const continueBtn = screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement;
+    expect(continueBtn.disabled).toBe(false);
   });
 });

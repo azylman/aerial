@@ -48,6 +48,17 @@ describe('wizardStore', () => {
     expect(computeInitialStep(partial, null)).toBe(4);
     expect(computeInitialStep(partial, 2)).toBe(2);
 
+    const agyOAuthDone = {
+      mode: 'day2' as const,
+      configured_keys: {
+        DISCORD_BOT_TOKEN: true,
+        GITHUB_APP_PRIVATE_KEY: true,
+        ANTIGRAVITY_OAUTH_TOKEN: true,
+      },
+    };
+    expect(deriveCompletedSteps(agyOAuthDone)[4]).toBe(true);
+    expect(computeInitialStep(agyOAuthDone, null)).toBe(5);
+
     const allDone = {
       mode: 'day2' as const,
       configured_keys: {

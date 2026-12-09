@@ -155,3 +155,35 @@ func TestHTTPModelDiscoveryClient(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestServer_StatusChecksAllSupportedEngineKeys(t *testing.T) {
+	t.Parallel()
+
+	stored := map[string]string{
+		"ANTIGRAVITY_OAUTH_TOKEN": "oauth-json",
+		"CLAUDE_CODE_OAUTH_TOKEN": "claude-tok",
+		"CODEX_AUTH_JSON":         "codex-json",
+		"MUSE_AUTH_JSON":          "muse-json",
+	}
+	s := NewServer(Deps{
+		Infisical: &fakeInfisical{
+			projectID: "proj-1",
+			stored:    stored,
+		},
+		InfisicalProjectID: "proj-1",
+	})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/status", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	for _, eng := range harness.SupportedEngines() {
+		for _, key := range eng.SecretKeys {
+			if _, ok := stored[key]; ok {
+				assert.Contains(t, rec.Body.String(), `"`+key+`":true`)
+			} else {
+				assert.Contains(t, rec.Body.String(), `"`+key+`":false`)
+			}
+		}
+	}
+}
