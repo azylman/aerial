@@ -26,6 +26,7 @@ import (
 	"github.com/azylman/aerial/services/setup-wizard/internal/discordbot"
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
 	"github.com/azylman/aerial/services/setup-wizard/internal/guard"
+	"github.com/azylman/aerial/services/setup-wizard/internal/harness"
 	"github.com/azylman/aerial/services/setup-wizard/internal/haroclient"
 	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
@@ -1390,4 +1391,106 @@ func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
 	assert.False(t, ok)
 	_, _, ok = parseGitHubRepoURL("https://github.com/only-owner")
 	assert.False(t, ok)
+}
+
+type fakeModelDiscovery struct {
+	engine string
+	models []harness.ModelOption
+	err    error
+}
+
+func (f *fakeModelDiscovery) DiscoverModels(_ context.Context) (string, []harness.ModelOption, error) {
+	if f.err != nil {
+		return "", nil, f.err
+	}
+	return f.engine, f.models, nil
+}
+
+func TestServer_ListEngines_LiveAndFallback(t *testing.T) {
+	t.Parallel()
+
+	t.Run("merges live discovered models", func(t *testing.T) {
+		t.Parallel()
+		s := NewServer(Deps{
+			ModelDiscovery: &fakeModelDiscovery{
+				engine: "agy",
+				models: []harness.ModelOption{
+					{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
+					{ID: "gemini-4-neon-medium", DisplayName: "Gemini 4 Neon (Medium)"},
+				},
+			},
+		})
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/engines", nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		var resp struct {
+			Engines []harness.EngineSpec `json:"engines"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		require.NotEmpty(t, resp.Engines)
+		assert.Equal(t, "agy", resp.Engines[0].ID)
+		assert.Equal(t, "gemini-4-neon-medium", resp.Engines[0].DefaultModel)
+		assert.Equal(t, []harness.ModelOption{
+			{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
+			{ID: "gemini-4-neon-medium", DisplayName: "Gemini 4 Neon (Medium)"},
+		}, resp.Engines[0].Models)
+	})
+
+	t.Run("silently falls back to curated defaults on discovery failure", func(t *testing.T) {
+		t.Parallel()
+		s := NewServer(Deps{
+			ModelDiscovery: &fakeModelDiscovery{err: errors.New("eri-restate unreachable")},
+		})
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/engines", nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		var resp struct {
+			Engines []harness.EngineSpec `json:"engines"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, harness.SupportedEngines(), resp.Engines)
+	})
+}
+
+func TestHTTPModelDiscoveryClient(t *testing.T) {
+	t.Parallel()
+
+	t.Run("200 OK parses engine and models", func(t *testing.T) {
+		t.Parallel()
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "/internal/models", r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"engine":"agy","models":[{"id":"gemini-4-neon-medium","display_name":"Gemini 4 Neon (Medium)"}]}`))
+		}))
+		t.Cleanup(ts.Close)
+
+		client := NewModelDiscoveryClient(ts.URL, ts.Client())
+		eng, models, err := client.DiscoverModels(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "agy", eng)
+		assert.Equal(t, []harness.ModelOption{{ID: "gemini-4-neon-medium", DisplayName: "Gemini 4 Neon (Medium)"}}, models)
+	})
+
+	t.Run("non-200 and invalid JSON return errors", func(t *testing.T) {
+		t.Parallel()
+		tsErr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"engine":"agy","models":[{"id":"m","display_name":"M"}]}`))
+		}))
+		t.Cleanup(tsErr.Close)
+
+		_, _, err := NewModelDiscoveryClient(tsErr.URL, tsErr.Client()).DiscoverModels(t.Context())
+		require.Error(t, err)
+
+		tsBad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`not-json`))
+		}))
+		t.Cleanup(tsBad.Close)
+
+		_, _, err = NewModelDiscoveryClient(tsBad.URL, tsBad.Client()).DiscoverModels(t.Context())
+		require.Error(t, err)
+	})
 }

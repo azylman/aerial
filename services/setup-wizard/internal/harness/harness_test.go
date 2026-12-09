@@ -32,10 +32,51 @@ func TestSupportedEngines_DefensiveCopy(t *testing.T) {
 	require.NotEmpty(t, engines)
 	orig := engines[0].SecretKeys[0]
 	engines[0].SecretKeys[0] = "MUTATED"
+	require.NotEmpty(t, engines[0].Models)
+	origModel := engines[0].Models[0].ID
+	engines[0].Models[0].ID = "MUTATED-MODEL"
 
 	again, ok := LookupEngine(engines[0].ID)
 	require.True(t, ok)
 	assert.Equal(t, orig, again.SecretKeys[0])
+	assert.Equal(t, origModel, again.Models[0].ID)
+}
+
+func TestMergeDiscoveredModels(t *testing.T) {
+	t.Parallel()
+
+	t.Run("preserves default when present in discovered", func(t *testing.T) {
+		t.Parallel()
+		discovered := []ModelOption{
+			{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
+			{ID: "gemini-4-neon-medium", DisplayName: "Gemini 4 Neon (Medium)"},
+		}
+		merged := MergeDiscoveredModels(SupportedEngines(), " AGY ", discovered)
+		require.Equal(t, "agy", merged[0].ID)
+		assert.Equal(t, "gemini-4-neon-medium", merged[0].DefaultModel)
+		assert.Equal(t, discovered, merged[0].Models)
+
+		// Defensive copy check.
+		discovered[0].ID = "mutated"
+		assert.Equal(t, "gemini-4-neon-high", merged[0].Models[0].ID)
+	})
+
+	t.Run("falls back to first discovered when default absent", func(t *testing.T) {
+		t.Parallel()
+		discovered := []ModelOption{
+			{ID: "claude-opus-5", DisplayName: "Claude Opus 5"},
+		}
+		merged := MergeDiscoveredModels(SupportedEngines(), "claude", discovered)
+		assert.Equal(t, "claude-opus-5", merged[1].DefaultModel)
+		assert.Equal(t, discovered, merged[1].Models)
+	})
+
+	t.Run("empty discovered or unknown engine keeps curated defaults", func(t *testing.T) {
+		t.Parallel()
+		base := SupportedEngines()
+		assert.Equal(t, base, MergeDiscoveredModels(base, "agy", nil))
+		assert.Equal(t, base, MergeDiscoveredModels(base, "unknown", []ModelOption{{ID: "m1", DisplayName: "M1"}}))
+	})
 }
 
 func TestMergeConfigYAML_PreservesUnrelatedKeys(t *testing.T) {
@@ -49,7 +90,7 @@ func TestMergeConfigYAML_PreservesUnrelatedKeys(t *testing.T) {
 	assert.Contains(t, merged, "engine: claude")
 	assert.Contains(t, merged, "model: claude-sonnet-4-6")
 
-	_, err = MergeConfigYAML(":\tinvalid", "agy", "gemini-2.5-pro")
+	_, err = MergeConfigYAML(":\tinvalid", "agy", "gemini-4-neon-medium")
 	require.Error(t, err)
 }
 
@@ -69,7 +110,7 @@ func TestValidateEngineConfig(t *testing.T) {
 			engine:    "agy",
 			model:     "",
 			wantID:    "agy",
-			wantModel: "gemini-2.5-pro",
+			wantModel: "gemini-4-neon-medium",
 		},
 		{
 			name:      "claude custom model trimmed",
@@ -113,7 +154,7 @@ func TestSaveEngineCredentials_Success(t *testing.T) {
 	upserter := &fakeUpserter{}
 	res, err := SaveEngineCredentials(t.Context(), upserter, "proj-123", SaveCredentialsRequest{
 		Engine:     "agy",
-		Model:      "gemini-2.5-flash",
+		Model:      "gemini-4-neon-low",
 		SetDefault: true,
 		Secrets: map[string]string{
 			"GEMINI_HARNESS_API_KEY": "secret-val-1",
@@ -121,11 +162,11 @@ func TestSaveEngineCredentials_Success(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "agy", res.Engine)
-	assert.Equal(t, "gemini-2.5-flash", res.Model)
+	assert.Equal(t, "gemini-4-neon-low", res.Model)
 	assert.Equal(t, []string{"GEMINI_HARNESS_API_KEY"}, res.StoredKeys)
 	assert.True(t, res.PatchNeeded)
 	assert.Contains(t, res.ConfigPatch["config.yaml"], "engine: agy")
-	assert.Contains(t, res.ConfigPatch["config.yaml"], "model: gemini-2.5-flash")
+	assert.Contains(t, res.ConfigPatch["config.yaml"], "model: gemini-4-neon-low")
 	assert.Equal(t, "secret-val-1", upserter.stored["proj-123/prod/GEMINI_HARNESS_API_KEY"])
 }
 

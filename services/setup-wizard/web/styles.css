@@ -515,6 +515,20 @@ textarea:focus {
   gap: 6px;
 }
 
+.help-steps a {
+  color: var(--ae-accent);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.help-steps a:hover {
+  text-decoration: underline;
+}
+
+#engine-model {
+  margin-top: 8px;
+}
+
 .advanced-body {
   margin-top: 14px;
   display: flex;

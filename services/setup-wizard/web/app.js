@@ -44,12 +44,90 @@
     },
   ];
 
+  var CUSTOM_MODEL_VALUE = '__custom__';
+
   var FALLBACK_ENGINES = [
-    { id: 'agy', display_name: 'Gemini', subtitle: 'Antigravity · Recommended', secret_keys: ['GEMINI_HARNESS_API_KEY', 'ANTIGRAVITY_OAUTH_TOKEN'], default_model: 'gemini-2.5-pro' },
-    { id: 'claude', display_name: 'Claude', subtitle: 'Claude Code', secret_keys: ['CLAUDE_CODE_OAUTH_TOKEN'], default_model: 'claude-sonnet-4-6' },
-    { id: 'codex', display_name: 'OpenAI', subtitle: 'Codex CLI', secret_keys: ['CODEX_AUTH_JSON'], default_model: 'gpt-5.4' },
-    { id: 'muse', display_name: 'Muse', subtitle: 'Muse Harness', secret_keys: ['MUSE_AUTH_JSON'], default_model: 'gemini-2.5-pro' },
+    {
+      id: 'agy',
+      display_name: 'Gemini',
+      subtitle: 'Antigravity · Recommended',
+      secret_keys: ['GEMINI_HARNESS_API_KEY', 'ANTIGRAVITY_OAUTH_TOKEN'],
+      default_model: 'gemini-4-neon-medium',
+      models: [
+        { id: 'gemini-4-neon-medium', display_name: 'Gemini 4 Neon (Medium)' },
+        { id: 'gemini-4-neon-high', display_name: 'Gemini 4 Neon (High)' },
+        { id: 'gemini-4-neon-low', display_name: 'Gemini 4 Neon (Low)' },
+        { id: 'gemini-4-carbon-medium', display_name: 'Gemini 4 Carbon (Medium)' },
+        { id: 'gemini-4-hydrogen-medium', display_name: 'Gemini 4 Hydrogen (Medium)' },
+        { id: 'gemini-4-hydrogen-low', display_name: 'Gemini 4 Hydrogen (Low)' },
+      ],
+    },
+    {
+      id: 'claude',
+      display_name: 'Claude',
+      subtitle: 'Claude Code',
+      secret_keys: ['CLAUDE_CODE_OAUTH_TOKEN'],
+      default_model: 'claude-sonnet-4-6',
+      models: [
+        { id: 'claude-sonnet-4-6', display_name: 'Claude Sonnet 4.6' },
+        { id: 'claude-opus-4-6', display_name: 'Claude Opus 4.6' },
+        { id: 'claude-haiku-4-5', display_name: 'Claude Haiku 4.5' },
+      ],
+    },
+    {
+      id: 'codex',
+      display_name: 'OpenAI',
+      subtitle: 'Codex CLI',
+      secret_keys: ['CODEX_AUTH_JSON'],
+      default_model: 'gpt-5.4',
+      models: [
+        { id: 'gpt-5.4', display_name: 'GPT-5.4' },
+        { id: 'gpt-5.4-mini', display_name: 'GPT-5.4 Mini' },
+        { id: 'o3', display_name: 'o3' },
+      ],
+    },
+    {
+      id: 'muse',
+      display_name: 'Muse',
+      subtitle: 'Muse Harness',
+      secret_keys: ['MUSE_AUTH_JSON'],
+      default_model: 'muse-spark-1.3-contributor',
+      models: [
+        { id: 'muse-spark-1.3-contributor', display_name: 'Muse Spark 1.3 Contributor' },
+      ],
+    },
   ];
+
+  var ENGINE_HELP = {
+    agy: {
+      summary: 'Need help getting a Gemini credential?',
+      steps: [
+        'For an API key, open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio API Keys</a> and click <strong>Create API key</strong>.',
+        'Or switch to the <strong>OAuth Token</strong> tab and paste your Antigravity OAuth token.',
+      ],
+    },
+    claude: {
+      summary: 'Need help getting a Claude Code token?',
+      steps: [
+        'Install Claude Code using the <a href="https://docs.anthropic.com/en/docs/claude-code/overview" target="_blank" rel="noopener noreferrer">Claude Code documentation</a>.',
+        'Run <code>claude setup-token</code> in your terminal and paste the generated OAuth token above.',
+      ],
+    },
+    codex: {
+      summary: 'Need help getting OpenAI Codex auth JSON?',
+      steps: [
+        'Install OpenAI Codex from <a href="https://github.com/openai/codex" target="_blank" rel="noopener noreferrer">github.com/openai/codex</a>.',
+        'Run <code>codex login</code> in your terminal, then copy the contents of your Codex auth JSON file and paste it above.',
+      ],
+    },
+    muse: {
+      summary: 'Need help getting Muse auth JSON?',
+      steps: [
+        'Authenticate locally with the <code>muse</code> CLI so it writes its credentials JSON.',
+        'Copy the generated Muse auth JSON contents and paste them above.',
+      ],
+    },
+  };
 
   var SECRET_META = {
     GEMINI_HARNESS_API_KEY: { tab: 'API Key', label: 'Gemini API Key', placeholder: 'Paste Gemini API key' },
@@ -274,11 +352,28 @@
     summary.textContent = 'Advanced \u00b7 ' + tz + ' \u00b7 ' + hb;
   }
 
+  function getSelectedEngineModel() {
+    var sel = $('engine-model-select');
+    var customInput = $('engine-model');
+    if (sel && sel.value && sel.value !== CUSTOM_MODEL_VALUE) {
+      return sel.value.trim();
+    }
+    return (customInput && customInput.value || '').trim();
+  }
+
   function updateScreen4AdvancedSummary() {
     var summary = $('screen-4-advanced-summary');
     if (!summary) return;
-    var model = ($('engine-model') && $('engine-model').value || '').trim() || 'default model';
-    summary.textContent = 'Advanced \u00b7 ' + model;
+    var sel = $('engine-model-select');
+    var label = 'default model';
+    if (sel && sel.value && sel.value !== CUSTOM_MODEL_VALUE) {
+      var opt = sel.options[sel.selectedIndex];
+      label = (opt && opt.textContent || sel.value).trim();
+    } else {
+      var customVal = ($('engine-model') && $('engine-model').value || '').trim();
+      if (customVal) label = customVal;
+    }
+    summary.textContent = 'Advanced \u00b7 ' + label;
   }
 
   function getPRParams() {
@@ -598,10 +693,56 @@
 
   function syncEngineModelToDefault() {
     var spec = currentEngineSpec();
-    if (spec && $('engine-model')) {
-      $('engine-model').value = spec.default_model || '';
-      updateScreen4AdvancedSummary();
+    var sel = $('engine-model-select');
+    var customInput = $('engine-model');
+    if (!spec || !sel) return;
+
+    var fb = FALLBACK_ENGINES.find(function (f) { return f.id === spec.id; });
+    var models = Array.isArray(spec.models) && spec.models.length > 0
+      ? spec.models
+      : (fb && Array.isArray(fb.models) ? fb.models : []);
+
+    sel.innerHTML = '';
+    models.forEach(function (m) {
+      var opt = document.createElement('option');
+      opt.value = m.id;
+      opt.textContent = m.display_name || m.id;
+      sel.appendChild(opt);
+    });
+
+    var customOpt = document.createElement('option');
+    customOpt.value = CUSTOM_MODEL_VALUE;
+    customOpt.textContent = 'Custom model\u2026';
+    sel.appendChild(customOpt);
+
+    var defModel = (spec.default_model || '').trim();
+    var hasDefault = models.some(function (m) { return m.id === defModel; });
+    if (hasDefault) {
+      sel.value = defModel;
+      if (customInput) {
+        customInput.value = '';
+        customInput.classList.add('hidden');
+      }
+    } else if (defModel) {
+      sel.value = CUSTOM_MODEL_VALUE;
+      if (customInput) {
+        customInput.value = defModel;
+        customInput.classList.remove('hidden');
+      }
+    } else if (models.length > 0) {
+      sel.value = models[0].id;
+      if (customInput) {
+        customInput.value = '';
+        customInput.classList.add('hidden');
+      }
+    } else {
+      sel.value = CUSTOM_MODEL_VALUE;
+      if (customInput) {
+        customInput.value = '';
+        customInput.classList.remove('hidden');
+      }
     }
+    updateScreen4AdvancedSummary();
   }
 
   function renderEngineGrid() {
@@ -717,6 +858,31 @@
     wrap.appendChild(row);
     wrap.appendChild(input);
     container.appendChild(wrap);
+
+    renderEngineHelp(spec.id);
+  }
+
+  function renderEngineHelp(engineId) {
+    var helpContainer = $('engine-help-container');
+    if (!helpContainer) return;
+    helpContainer.innerHTML = '';
+    var help = ENGINE_HELP[engineId];
+    if (!help) return;
+
+    var details = document.createElement('details');
+    details.className = 'help-disclosure';
+    var summary = document.createElement('summary');
+    summary.textContent = help.summary;
+    var ol = document.createElement('ol');
+    ol.className = 'help-steps';
+    help.steps.forEach(function (stepHTML) {
+      var li = document.createElement('li');
+      li.innerHTML = stepHTML;
+      ol.appendChild(li);
+    });
+    details.appendChild(summary);
+    details.appendChild(ol);
+    helpContainer.appendChild(details);
   }
 
   function setEngineAwaitingContinue(awaiting) {
@@ -761,7 +927,7 @@
         method: 'POST',
         body: Object.assign({
           engine: spec.id,
-          model: ($('engine-model').value || '').trim(),
+          model: getSelectedEngineModel(),
           set_default: $('engine-set-default').checked,
           secrets: secrets,
         }, getPRParams()),
@@ -1327,6 +1493,20 @@
     $('screen-3').addEventListener('input', function () { setBootstrapAwaitingContinue(false); });
 
     // Screen 4
+    var modelSelect = $('engine-model-select');
+    if (modelSelect) {
+      modelSelect.addEventListener('change', function () {
+        var customInput = $('engine-model');
+        var isCustom = modelSelect.value === CUSTOM_MODEL_VALUE;
+        if (customInput) {
+          customInput.classList.toggle('hidden', !isCustom);
+          if (isCustom) customInput.focus();
+        }
+        state.engineDirty = true;
+        setEngineAwaitingContinue(false);
+        updateScreen4AdvancedSummary();
+      });
+    }
     $('engine-model').addEventListener('input', function () {
       state.engineDirty = true;
       setEngineAwaitingContinue(false);

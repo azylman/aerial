@@ -263,6 +263,7 @@ type Deps struct {
 	Discord                 DiscordClient
 	Haro                    HaroClient
 	GitHubApp               GitHubAppClient
+	ModelDiscovery          ModelDiscoveryClient
 	StaticFS                fs.FS
 	EgressOAuthBaseURL      string
 	InfisicalProjectID      string
@@ -1064,9 +1065,15 @@ func (s *Server) handleIdentity(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))
 }
 
-func (*Server) handleListEngines(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleListEngines(w http.ResponseWriter, r *http.Request) {
+	engines := harness.SupportedEngines()
+	if s.deps.ModelDiscovery != nil {
+		if engineID, discovered, err := s.deps.ModelDiscovery.DiscoverModels(r.Context()); err == nil && len(discovered) > 0 {
+			engines = harness.MergeDiscoveredModels(engines, engineID, discovered)
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"engines": harness.SupportedEngines(),
+		"engines": engines,
 	})
 }
 

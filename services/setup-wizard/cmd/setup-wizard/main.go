@@ -25,12 +25,13 @@ import (
 )
 
 const (
-	errDomain           = "setup-wizard.main"
-	defaultPort         = "8090"
-	defaultHaroURL      = "http://haro.default.svc.cluster.local:4005"
-	defaultDiscordURL   = "https://discord.com/api/v10"
-	defaultEgressOAuth  = "http://egress-proxy.default.svc.cluster.local:4032"
-	defaultInfisicalURL = "http://infisical.default.svc.cluster.local:8080"
+	errDomain                  = "setup-wizard.main"
+	defaultPort                = "8090"
+	defaultHaroURL             = "http://haro.default.svc.cluster.local:4005"
+	defaultDiscordURL          = "https://discord.com/api/v10"
+	defaultEgressOAuth         = "http://egress-proxy.default.svc.cluster.local:4032"
+	defaultInfisicalURL        = "http://infisical.default.svc.cluster.local:8080"
+	defaultEriRestateHealthURL = "http://eri-restate-health.default.svc.cluster.local:4028"
 )
 
 func exitOnErr(err error, exit func(int)) {
@@ -103,6 +104,7 @@ func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server
 		K8s:                     k8sClient,
 		Discord:                 discordbot.NewClient(envOrDefault(getenv, "DISCORD_API_URL", defaultDiscordURL), nil),
 		Haro:                    haroclient.NewClient(envOrDefault(getenv, "HARO_URL", defaultHaroURL), "", nil),
+		ModelDiscovery:          server.NewModelDiscoveryClient(envOrDefault(getenv, "ERI_RESTATE_HEALTH_URL", defaultEriRestateHealthURL), nil),
 		StaticFS:                staticFS,
 		EgressOAuthBaseURL:      envOrDefault(getenv, "EGRESS_OAUTH_URL", defaultEgressOAuth),
 		InfisicalProjectID:      strings.TrimSpace(getenv("INFISICAL_PROJECT_ID")),
