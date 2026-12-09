@@ -1335,16 +1335,24 @@
         method: 'POST',
         body: { code: code },
       });
+      if (!state.cliLogin || state.cliLogin.id !== active.id) {
+        return;
+      }
       state.cliLogin = res;
       if (res.status === 'completed') {
         stopCLILoginPolling();
         handleCLILoginCompleted(res);
       }
     } catch (err) {
+      if (!state.cliLogin || state.cliLogin.id !== active.id) {
+        return;
+      }
       showStatus('engine-status', err.message, true);
     } finally {
-      state.cliLoginSubmittingCode = false;
-      renderEngineAuthFields();
+      if (state.cliLogin && state.cliLogin.id === active.id) {
+        state.cliLoginSubmittingCode = false;
+        renderEngineAuthFields();
+      }
     }
   }
 
