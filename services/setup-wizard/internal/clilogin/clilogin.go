@@ -16,7 +16,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/samber/oops"
@@ -131,11 +130,7 @@ func (r execProcessRunner) Start(ctx context.Context, spec CommandSpec) (Process
 		cmd.Stdin = slave
 		cmd.Stdout = slave
 		cmd.Stderr = slave
-		cmd.SysProcAttr = &syscall.SysProcAttr{
-			Setsid:  true,
-			Setctty: true,
-			Ctty:    0,
-		}
+		setPTYSysProcAttr(cmd)
 		if startErr := cmd.Start(); startErr != nil {
 			closeFile(slave)
 			closeFile(master)

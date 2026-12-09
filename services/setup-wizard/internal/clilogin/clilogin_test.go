@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +29,7 @@ type fakeProcess struct {
 	mu       sync.Mutex
 	stdinBuf bytes.Buffer
 	stdinErr error
+	killErr  error
 	killed   bool
 	waitCh   chan error
 	onStdin  func(data []byte)
@@ -74,6 +76,7 @@ func (p *fakeProcess) Wait() error {
 func (p *fakeProcess) Kill() error {
 	p.mu.Lock()
 	already := p.killed
+	killErr := p.killErr
 	p.killed = true
 	p.mu.Unlock()
 	if !already {
@@ -88,7 +91,7 @@ func (p *fakeProcess) Kill() error {
 		default:
 		}
 	}
-	return nil
+	return killErr
 }
 
 func (p *fakeProcess) finish(err error) {
@@ -849,27 +852,6 @@ func TestManager_ExecRunnerAndTerminalGuards(t *testing.T) {
 	})
 }
 
-func TestEngineCommand_UsePTY(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		engine  string
-		wantPTY bool
-	}{
-		{engine: "agy", wantPTY: true},
-		{engine: "claude", wantPTY: true},
-		{engine: "codex", wantPTY: false},
-		{engine: "muse", wantPTY: false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.engine, func(t *testing.T) {
-			t.Parallel()
-			spec, err := EngineCommand(tc.engine, "/tmp/test-home")
-			require.NoError(t, err)
-			assert.Equal(t, tc.wantPTY, spec.UsePTY)
-		})
-	}
-}
-
 func TestStripANSI_PTYSequences(t *testing.T) {
 	t.Parallel()
 	raw := "\x1b[?25l\x1b]8;;https://claude.ai/oauth/authorize?x=1\x07https://claude.ai/oauth/authorize?x=1\x1b]8;;\x07\r\n"
@@ -908,57 +890,16 @@ func TestExecProcessRunner_PTY(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestOpenPTYAt_ErrorsAndCloseFile(t *testing.T) {
+func TestExecProcessRunner_PTYErrors(t *testing.T) {
 	t.Parallel()
 
-	_, _, err := openPTYAt(filepath.Join(t.TempDir(), "missing-ptmx"), "/dev/pts")
-	require.Error(t, err)
-
-	regPath := filepath.Join(t.TempDir(), "not-a-pty")
-	require.NoError(t, os.WriteFile(regPath, nil, 0o600))
-	_, _, err = openPTYAt(regPath, "/dev/pts")
-	require.Error(t, err)
-
-	if _, statErr := os.Stat("/dev/ptmx"); statErr == nil {
-		_, _, err = openPTYAt("/dev/ptmx", filepath.Join(t.TempDir(), "missing-pts"))
-		require.Error(t, err)
-	}
-
-	closeFile(nil)
-	f, err := os.Open(regPath)
-	require.NoError(t, err)
-	closeFile(f)
-	closeFile(f) // triggers warn branch on already-closed descriptor
-}
-
-func TestExecProcess_PTYAccessors(t *testing.T) {
-	t.Parallel()
-	r, w, err := os.Pipe()
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_ = r.Close()
-		_ = w.Close()
-	})
-
-	p := &execProcess{
-		cmd:       &exec.Cmd{},
-		ptyMaster: w,
-	}
-	assert.Equal(t, w, p.Stdout())
-	assert.Nil(t, p.Stderr())
-	require.NoError(t, p.WriteStdin([]byte("ok")))
-	require.NoError(t, p.CloseStdin())
-	require.NoError(t, p.Kill())
-	assert.Error(t, p.WriteStdin([]byte("after-kill")))
-
-	// Exercise execProcessRunner PTY error paths hermetically (even without /dev/ptmx).
 	failOpener := execProcessRunner{
 		openPTYFn: func() (*os.File, *os.File, error) {
 			return nil, nil, errors.New("pty unavailable")
 		},
 	}
-	_, err = failOpener.Start(t.Context(), CommandSpec{Path: "/nonexistent", UsePTY: true})
-	require.Error(t, err)
+	_, err := failOpener.Start(t.Context(), CommandSpec{Path: "/nonexistent", UsePTY: true})
+	require.ErrorContains(t, err, "pty unavailable")
 
 	badStartRunner := execProcessRunner{
 		openPTYFn: func() (*os.File, *os.File, error) {
@@ -967,21 +908,57 @@ func TestExecProcess_PTYAccessors(t *testing.T) {
 		},
 	}
 	_, err = badStartRunner.Start(t.Context(), CommandSpec{Path: "/nonexistent-binary-for-test", UsePTY: true})
-	require.Error(t, err)
-
-	_, err = (execProcessRunner{}).Start(t.Context(), CommandSpec{Path: "/nonexistent-binary-for-test", UsePTY: true})
-	require.Error(t, err)
-
-	assert.Empty(t, extractAuthURL("unknown", "https://example.com"))
-	killProc(&errKillProcess{})
-	roParent := filepath.Join(t.TempDir(), "ro")
-	roChild := filepath.Join(roParent, "child")
-	require.NoError(t, os.MkdirAll(roChild, 0o700))
-	require.NoError(t, os.Chmod(roParent, 0o500))
-	t.Cleanup(func() { _ = os.Chmod(roParent, 0o700) })
-	cleanupDir(roChild)
+	require.ErrorContains(t, err, "start cli process in pty")
 }
 
-type errKillProcess struct{ fakeProcess }
+func TestEngineCommand_ForwardsSSLCertFile(t *testing.T) {
+	t.Setenv("SSL_CERT_FILE", "/etc/ssl/certs/ca-certificates.crt")
+	spec, err := EngineCommand("agy", "/tmp/test-home")
+	require.NoError(t, err)
+	assert.Contains(t, spec.Env, "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt")
+}
 
-func (*errKillProcess) Kill() error { return errors.New("kill failed") }
+func TestCloseFile_LogsWarningOnClosedFile(t *testing.T) {
+	var logBuf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	closeFile(nil)
+	assert.Empty(t, logBuf.String())
+
+	p := filepath.Join(t.TempDir(), "sample")
+	require.NoError(t, os.WriteFile(p, []byte("x"), 0o600))
+	f, err := os.Open(p)
+	require.NoError(t, err)
+	closeFile(f)
+	assert.Empty(t, logBuf.String())
+
+	closeFile(f)
+	assert.Contains(t, logBuf.String(), "level=WARN")
+	assert.Contains(t, logBuf.String(), "file already closed")
+}
+
+func TestManager_CancelLogsKillError(t *testing.T) {
+	var logBuf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	proc := newFakeProcess()
+	proc.killErr = errors.New("kill failed")
+	runner := &fakeRunner{
+		startFn: func(_ context.Context, _ CommandSpec) (Process, error) {
+			return proc, nil
+		},
+	}
+	mgr := NewManager(runner, WithTempDir(t.TempDir()))
+	t.Cleanup(func() { assert.NoError(t, mgr.Close()) })
+
+	v, err := mgr.Start(t.Context(), StartRequest{Engine: "codex"})
+	require.NoError(t, err)
+	_, err = mgr.Cancel(v.ID)
+	require.NoError(t, err)
+	assert.Contains(t, logBuf.String(), "level=WARN")
+	assert.Contains(t, logBuf.String(), "kill failed")
+}

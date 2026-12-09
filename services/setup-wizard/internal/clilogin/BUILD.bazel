@@ -6,6 +6,7 @@ go_library(
     srcs = [
         "clilogin.go",
         "pty_linux.go",
+        "pty_other.go",
     ],
     importpath = "github.com/azylman/aerial/services/setup-wizard/internal/clilogin",
     visibility = ["//services/setup-wizard:__subpackages__"],
@@ -24,7 +25,10 @@ go_library(
 
 go_test(
     name = "clilogin_test",
-    srcs = ["clilogin_test.go"],
+    srcs = [
+        "clilogin_test.go",
+        "pty_linux_test.go",
+    ],
     embed = [":clilogin"],
     deps = [
         "@com_github_stretchr_testify//assert:go_default_library",

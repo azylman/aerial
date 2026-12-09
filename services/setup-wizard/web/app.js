@@ -200,7 +200,7 @@
 
   function getSetupToken() {
     try {
-      return window.localStorage.getItem('aerial_setup_token') || window.sessionStorage.getItem('aerial_setup_token') || '';
+      return window.sessionStorage.getItem('aerial_setup_token') || '';
     } catch (_) {
       return '';
     }
@@ -209,11 +209,10 @@
   function setSetupToken(token) {
     try {
       if (token) {
-        window.localStorage.setItem('aerial_setup_token', token);
         window.sessionStorage.setItem('aerial_setup_token', token);
       } else {
-        window.localStorage.removeItem('aerial_setup_token');
         window.sessionStorage.removeItem('aerial_setup_token');
+        window.localStorage.removeItem('aerial_setup_token');
       }
     } catch (_) {
       // Ignore storage errors in restricted contexts.
@@ -313,11 +312,14 @@
       body: opts.body ? JSON.stringify(opts.body) : undefined,
       credentials: 'same-origin',
     });
-    if (resp.status === 401 && !opts._retriedAuth) {
-      var entered = await promptForSetupToken();
-      if (entered && entered.trim()) {
-        setSetupToken(entered.trim());
-        return apiFetch(path, Object.assign({}, opts, { _retriedAuth: true }));
+    if (resp.status === 401) {
+      setSetupToken('');
+      if (!opts._retriedAuth) {
+        var entered = await promptForSetupToken();
+        if (entered && entered.trim()) {
+          setSetupToken(entered.trim());
+          return apiFetch(path, Object.assign({}, opts, { _retriedAuth: true }));
+        }
       }
     }
     var data = {};

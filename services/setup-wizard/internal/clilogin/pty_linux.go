@@ -4,6 +4,7 @@ package clilogin
 
 import (
 	"os"
+	"os/exec"
 	"strconv"
 	"syscall"
 
@@ -54,4 +55,12 @@ func openPTYAt(ptmxPath, ptsDir string) (*os.File, *os.File, error) {
 	}
 
 	return master, slave, nil
+}
+
+func setPTYSysProcAttr(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Setsid:  true,
+		Setctty: true,
+		Ctty:    0,
+	}
 }
