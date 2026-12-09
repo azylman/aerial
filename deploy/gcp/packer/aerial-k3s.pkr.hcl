@@ -55,7 +55,7 @@ build {
   }
 
   provisioner "shell" {
-    script          = "${path.root}/scripts/provision.sh"
+    scripts         = ["${path.root}/../../packer/scripts/provision-base.sh", "${path.root}/scripts/provision-gcp.sh"]
     execute_command = "sudo -E bash '{{.Path}}'"
   }
 
