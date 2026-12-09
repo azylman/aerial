@@ -7,6 +7,7 @@ on:
     paths:
       - 'deploy/packer/**'
       - 'deploy/local/packer/**'
+      - 'deploy/local/scripts/**'
       - 'k8s/bootstrap/setup-wizard.yaml'
       - '.github/workflows/local-vm-image.yml'
     tags:
@@ -15,6 +16,7 @@ on:
     paths:
       - 'deploy/packer/**'
       - 'deploy/local/packer/**'
+      - 'deploy/local/scripts/**'
       - 'k8s/bootstrap/setup-wizard.yaml'
       - '.github/workflows/local-vm-image.yml'
   workflow_dispatch:
@@ -60,6 +62,7 @@ jobs:
         run: |
           bash -n deploy/packer/scripts/provision-base.sh
           bash -n deploy/local/packer/scripts/provision-local.sh
+          bash -n deploy/local/scripts/build-vm-chroot.sh
 
   build:
     name: Build Local VM (${{ matrix.arch }})
@@ -87,21 +90,29 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Packer
-        uses: hashicorp/setup-packer@ce93c3c08a6c2ff2275bf4b54ff0d9a75f6c9789 # v3.4.0
-
-      - name: Install QEMU (Linux)
-        env:
-          ARCH: ${{ matrix.arch }}
+      - name: Install Chroot Build Dependencies (arm64)
+        if: matrix.arch == 'arm64'
         run: |
           sudo apt-get update -y
-          if [[ "${ARCH}" == "arm64" ]]; then
-            sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-efi-aarch64 ipxe-qemu qemu-utils xorriso
-          else
-            sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils xorriso
-          fi
+          sudo apt-get install -y --no-install-recommends qemu-utils cloud-guest-utils e2fsprogs curl
 
-      - name: Build Local VM Image
+      - name: Build Local VM Image (arm64 chroot)
+        if: matrix.arch == 'arm64'
+        run: |
+          sudo bash deploy/local/scripts/build-vm-chroot.sh --arch arm64 --output output-aerial-local-arm64/aerial-k3s-arm64.qcow2
+
+      - name: Setup Packer (amd64)
+        if: matrix.arch == 'amd64'
+        uses: hashicorp/setup-packer@ce93c3c08a6c2ff2275bf4b54ff0d9a75f6c9789 # v3.4.0
+
+      - name: Install QEMU (amd64)
+        if: matrix.arch == 'amd64'
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils xorriso
+
+      - name: Build Local VM Image (amd64 Packer)
+        if: matrix.arch == 'amd64'
         env:
           ARCH: ${{ matrix.arch }}
           ACCELERATOR: ${{ matrix.accelerator }}
@@ -111,18 +122,9 @@ jobs:
           if [[ "${accel}" == "kvm" && ! -r /dev/kvm ]]; then
             accel="none"
           fi
-          extra_vars=()
-          if [[ "${ARCH}" == "arm64" ]]; then
-            cp /usr/share/AAVMF/AAVMF_VARS.fd "${RUNNER_TEMP}/AAVMF_VARS.fd"
-            chmod u+w "${RUNNER_TEMP}/AAVMF_VARS.fd"
-            extra_vars+=(
-              -var "efi_firmware_code=/usr/share/AAVMF/AAVMF_CODE.fd"
-              -var "efi_firmware_vars=${RUNNER_TEMP}/AAVMF_VARS.fd"
-            )
-          fi
           packer init deploy/local/packer
-          packer validate -var "arch=${ARCH}" -var "accelerator=${accel}" "${extra_vars[@]}" deploy/local/packer
-          packer build -color=false -var "arch=${ARCH}" -var "accelerator=${accel}" "${extra_vars[@]}" deploy/local/packer
+          packer validate -var "arch=${ARCH}" -var "accelerator=${accel}" deploy/local/packer
+          packer build -color=false -var "arch=${ARCH}" -var "accelerator=${accel}" deploy/local/packer
 
       - name: Upload VM Image Artifact
         uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
@@ -145,10 +147,13 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Generate SHA256SUMS
+      - name: Split VM Images & Generate SHA256SUMS
         run: |
           cd dist
-          sha256sum aerial-k3s-arm64.qcow2 aerial-k3s-amd64.qcow2 > SHA256SUMS
+          for arch in arm64 amd64; do
+            split -b 1900M -d -a 2 "aerial-k3s-${arch}.qcow2" "aerial-k3s-${arch}.qcow2.part"
+          done
+          sha256sum aerial-k3s-arm64.qcow2 aerial-k3s-amd64.qcow2 aerial-k3s-arm64.qcow2.part* aerial-k3s-amd64.qcow2.part* > SHA256SUMS
 
       - name: Publish GitHub Release
         env:
@@ -162,8 +167,9 @@ jobs:
             tag="vm-$(date -u +%Y%m%d-%H%M%S)"
           fi
           gh release create "${tag}" \
-            dist/aerial-k3s-arm64.qcow2 \
-            dist/aerial-k3s-amd64.qcow2 \
+            --repo "${{ github.repository }}" \
+            dist/aerial-k3s-arm64.qcow2.part* \
+            dist/aerial-k3s-amd64.qcow2.part* \
             dist/SHA256SUMS \
             --title "Aerial Local VM ${tag}" \
             --notes "Pre-baked Ubuntu 26.04 LTS + k3s + Flux + Setup Wizard local VM images (arm64 and amd64)."
