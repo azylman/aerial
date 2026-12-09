@@ -130,6 +130,37 @@ aerial_go_image(
     ],
 )
 
+# Root CA bundle extracted from @distroless_static so Debian-slim images (which
+# omit ca-certificates) can verify outbound TLS without a custom base Dockerfile.
+genrule(
+    name = "distroless_ca_certificates",
+    srcs = ["@distroless_static_linux_amd64"],
+    outs = ["ca-certificates.crt"],
+    cmd = r"""
+        set -euo pipefail
+        found=0
+        for blob in $(execpath @distroless_static_linux_amd64//:distroless_static_linux_amd64)/blobs/sha256/*; do
+            entry=$$(tar -tf "$$blob" 2>/dev/null | grep -E '^(\./)?etc/ssl/certs/ca-certificates\.crt$$' | head -n1 || true)
+            if [ -n "$$entry" ]; then
+                tar -xOf "$$blob" "$$entry" > "$@"
+                found=1
+                break
+            fi
+        done
+        if [ "$$found" -ne 1 ] || [ ! -s "$@" ]; then
+            echo "ca-certificates.crt not found in @distroless_static_linux_amd64" >&2
+            exit 1
+        fi
+    """,
+)
+
+pkg_tar(
+    name = "ca_certificates_layer",
+    srcs = [":distroless_ca_certificates"],
+    mode = "0644",
+    package_dir = "/etc/ssl/certs",
+)
+
 # Setup Wizard layers
 pkg_tar(
     name = "setup_wizard_web_layer",
@@ -155,10 +186,12 @@ aerial_go_image(
     env = {
         "PATH": "/opt/harness-agy/bin:/opt/harness-muse/bin:/opt/harness-claude/bin:/opt/harness-codex/bin:/usr/local/bin:/usr/bin:/bin",
         "PORT": "8090",
+        "SSL_CERT_FILE": "/etc/ssl/certs/ca-certificates.crt",
         "STATIC_DIR": "/app/web",
     },
     exposed_ports = ["8090/tcp"],
     extra_tars = [
+        ":ca_certificates_layer",
         ":setup_wizard_web_layer",
         ":setup_wizard_theme_layer",
     ],
