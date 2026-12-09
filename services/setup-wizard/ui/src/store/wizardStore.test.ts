@@ -30,12 +30,14 @@ describe('wizardStore', () => {
 
   it('parses step query param safely', () => {
     expect(parseStepFromSearch('?step=3')).toBe(3);
+    expect(parseStepFromSearch('?step=8')).toBe(8);
+    expect(parseStepFromSearch('?step=9')).toBeNull();
     expect(parseStepFromSearch('?step=0')).toBeNull();
     expect(parseStepFromSearch('?step=99')).toBeNull();
     expect(parseStepFromSearch('')).toBeNull();
   });
 
-  it('derives completed steps and auto-jumps to next unfinished step or 7 when all complete', () => {
+  it('derives completed steps and auto-jumps without trapping users on optional Step 5', () => {
     const partial = {
       mode: 'day2' as const,
       configured_keys: { DISCORD_BOT_TOKEN: true, GITHUB_APP_PRIVATE_KEY: true },
@@ -45,9 +47,32 @@ describe('wizardStore', () => {
     expect(completed[2]).toBe(true);
     expect(completed[3]).toBe(true);
     expect(completed[4]).toBe(false);
+    expect(completed[5]).toBe(false);
     expect(computeInitialStep(partial, null)).toBe(4);
     expect(computeInitialStep(partial, 2)).toBe(2);
 
+    // On first_boot, after engines are configured and Funnel is not skipped, land on Step 5.
+    const firstBootFunnel = {
+      mode: 'first_boot' as const,
+      mode_info: { mode: 'first_boot' as const, has_git_repository: true },
+      configured_keys: {
+        DISCORD_BOT_TOKEN: true,
+        GITHUB_APP_PRIVATE_KEY: true,
+        ANTIGRAVITY_OAUTH_TOKEN: true,
+      },
+    };
+    expect(deriveCompletedSteps(firstBootFunnel)[4]).toBe(true);
+    expect(deriveCompletedSteps(firstBootFunnel)[5]).toBe(false);
+    expect(deriveCompletedSteps(firstBootFunnel)[8]).toBe(true);
+    expect(computeInitialStep(firstBootFunnel, null)).toBe(5);
+
+    // Skipping Funnel persists flag and advances initial step past Step 5 to Step 6.
+    useWizardStore.getState().markFunnelSkipped();
+    expect(window.localStorage.getItem('aerial-setup-funnel-skipped')).toBe('1');
+    expect(computeInitialStep(firstBootFunnel, null)).toBe(6);
+
+    // Clear skip flag and verify Day-2 mode also skips optional Step 5.
+    window.localStorage.clear();
     const agyOAuthDone = {
       mode: 'day2' as const,
       configured_keys: {
@@ -57,7 +82,34 @@ describe('wizardStore', () => {
       },
     };
     expect(deriveCompletedSteps(agyOAuthDone)[4]).toBe(true);
-    expect(computeInitialStep(agyOAuthDone, null)).toBe(5);
+    expect(computeInitialStep(agyOAuthDone, null)).toBe(6);
+
+    // Funnel configured marks Step 5 completed.
+    const funnelConfigured = {
+      mode: 'first_boot' as const,
+      mode_info: { mode: 'first_boot' as const, has_git_repository: true },
+      configured_keys: {
+        DISCORD_BOT_TOKEN: true,
+        GITHUB_APP_PRIVATE_KEY: true,
+        GEMINI_HARNESS_API_KEY: true,
+        TAILSCALE_AUTHKEY: true,
+      },
+    };
+    expect(deriveCompletedSteps(funnelConfigured)[5]).toBe(true);
+    expect(computeInitialStep(funnelConfigured, null)).toBe(6);
+
+    // When addons are configured, Step 5 is skipped even on first_boot without TAILSCALE_AUTHKEY.
+    const addonsConfiguredFirstBoot = {
+      mode: 'first_boot' as const,
+      mode_info: { mode: 'first_boot' as const, has_git_repository: true },
+      configured_keys: {
+        DISCORD_BOT_TOKEN: true,
+        GITHUB_APP_PRIVATE_KEY: true,
+        GEMINI_HARNESS_API_KEY: true,
+        GOOGLE_OAUTH_CLIENT_ID: true,
+      },
+    };
+    expect(computeInitialStep(addonsConfiguredFirstBoot, null)).toBe(8);
 
     const allDone = {
       mode: 'day2' as const,
@@ -68,7 +120,7 @@ describe('wizardStore', () => {
         GOOGLE_OAUTH_CLIENT_ID: true,
       },
     };
-    expect(computeInitialStep(allDone, null)).toBe(7);
+    expect(computeInitialStep(allDone, null)).toBe(8);
   });
 
   it('hydrates from server status, updates assistant name/avatar, and syncs ?step=N', async () => {

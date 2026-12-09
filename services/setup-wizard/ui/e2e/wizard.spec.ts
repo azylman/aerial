@@ -131,7 +131,7 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
 }
 
-test('unauthenticated 401 renders AuthGate without native prompt, unlocks, and navigates all 7 steps', async ({
+test('unauthenticated 401 renders AuthGate without native prompt, unlocks, and navigates all 8 steps', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -153,15 +153,16 @@ test('unauthenticated 401 renders AuthGate without native prompt, unlocks, and n
   await expect(page.getByRole('heading', { name: 'Choose Your AI Brain' })).toBeVisible();
   expect(diag.forbiddenApiCalls).toEqual([]);
 
-  // Navigate across all 7 steps and verify each renders cleanly without horizontal overflow.
+  // Navigate across all 8 steps and verify each renders cleanly without horizontal overflow.
   const stepExpectations: Array<{ navLabel: RegExp; heading: string; stepNum: number }> = [
     { navLabel: /Welcome/, heading: "Hello\\. Let's set up your assistant\\.", stepNum: 1 },
     { navLabel: /Discord/, heading: 'Discord Connected', stepNum: 2 },
     { navLabel: /Repo/, heading: 'Link Config Repo', stepNum: 3 },
     { navLabel: /Engines/, heading: 'Choose Your AI Brain', stepNum: 4 },
-    { navLabel: /Add-ons/, heading: 'Connect Your Apps', stepNum: 5 },
-    { navLabel: /Configure/, heading: 'Connect Apps', stepNum: 6 },
-    { navLabel: /Ready/, heading: 'is ready!', stepNum: 7 },
+    { navLabel: /Webhooks/, heading: 'Public Webhooks', stepNum: 5 },
+    { navLabel: /Add-ons/, heading: 'Connect Your Apps', stepNum: 6 },
+    { navLabel: /Configure/, heading: 'Connect Apps', stepNum: 7 },
+    { navLabel: /Ready/, heading: 'is ready!', stepNum: 8 },
   ];
 
   for (const { navLabel, heading, stepNum } of stepExpectations) {
@@ -200,6 +201,10 @@ test('mobile viewport (390x844) renders cleanly with zero horizontal overflow', 
   await page.goto('/');
   await assertNoHorizontalOverflow(page);
   await unlockWithToken(page);
+  await assertNoHorizontalOverflow(page);
+
+  await page.locator('.step-dots').getByRole('button', { name: /Webhooks/ }).click();
+  await expect(page.getByRole('heading', { name: 'Public Webhooks' })).toBeVisible();
   await assertNoHorizontalOverflow(page);
 
   await page.locator('.step-dots').getByRole('button', { name: /Repo/ }).click();

@@ -54,7 +54,7 @@ describe('AddonsPickerStep', () => {
         },
       },
       selectedAddons: [],
-      currentStep: 5,
+      currentStep: 6,
     });
   });
 
@@ -113,7 +113,7 @@ describe('AddonsPickerStep', () => {
 
     const connectBtn = screen.getByRole('button', { name: 'Connect 3 apps' });
     fireEvent.click(connectBtn);
-    expect(useWizardStore.getState().currentStep).toBe(6);
+    expect(useWizardStore.getState().currentStep).toBe(7);
   });
 
   it('supports Skip to Finish and Back navigation', async () => {
@@ -123,10 +123,10 @@ describe('AddonsPickerStep', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
-    expect(useWizardStore.getState().currentStep).toBe(7);
+    expect(useWizardStore.getState().currentStep).toBe(8);
 
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
-    expect(useWizardStore.getState().currentStep).toBe(4);
+    expect(useWizardStore.getState().currentStep).toBe(5);
   });
 
   it('renders error banner when loading addons fails', async () => {

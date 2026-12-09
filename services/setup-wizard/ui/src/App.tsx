@@ -9,6 +9,7 @@ const WelcomeStep = lazy(() => import('./steps/WelcomeStep'));
 const DiscordStep = lazy(() => import('./steps/DiscordStep'));
 const RepoStep = lazy(() => import('./steps/RepoStep'));
 const EnginesStep = lazy(() => import('./steps/EnginesStep'));
+const FunnelStep = lazy(() => import('./steps/FunnelStep'));
 const AddonsPickerStep = lazy(() => import('./steps/AddonsPickerStep'));
 const AddonConfigStep = lazy(() => import('./steps/AddonConfigStep'));
 const ReadyStep = lazy(() => import('./steps/ReadyStep'));
@@ -24,10 +25,12 @@ function renderStep(step: WizardStepId) {
     case 4:
       return <EnginesStep />;
     case 5:
-      return <AddonsPickerStep />;
+      return <FunnelStep />;
     case 6:
-      return <AddonConfigStep />;
+      return <AddonsPickerStep />;
     case 7:
+      return <AddonConfigStep />;
+    case 8:
       return <ReadyStep />;
   }
 }

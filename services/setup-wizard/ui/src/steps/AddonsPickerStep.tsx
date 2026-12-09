@@ -117,7 +117,7 @@ export default function AddonsPickerStep() {
         : `Connect ${selectedCount} apps`;
 
   function handlePrimaryAction(): void {
-    setStep(selectedCount === 0 ? 7 : 6);
+    setStep(selectedCount === 0 ? 8 : 7);
   }
 
   return (
@@ -197,7 +197,7 @@ export default function AddonsPickerStep() {
       ) : null}
 
       <div className="screen-footer">
-        <button type="button" className="btn btn-ghost" onClick={() => setStep(4)}>
+        <button type="button" className="btn btn-ghost" onClick={() => setStep(5)}>
           ← Back
         </button>
         <div className="footer-right">
