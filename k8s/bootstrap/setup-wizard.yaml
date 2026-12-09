@@ -145,7 +145,7 @@ spec:
       containers:
         - name: setup-wizard
           image: ghcr.io/azylman/aerial-setup-wizard:latest
-          imagePullPolicy: Always
+          imagePullPolicy: IfNotPresent
           env:
             - name: PORT
               value: "8090"
@@ -233,19 +233,19 @@ spec:
             sizeLimit: 64Mi
           name: tmp
         - image:
-            pullPolicy: Always
+            pullPolicy: IfNotPresent
             reference: ghcr.io/azylman/aerial-harness-agy:latest
           name: harness-agy
         - image:
-            pullPolicy: Always
+            pullPolicy: IfNotPresent
             reference: ghcr.io/azylman/aerial-harness-muse:latest
           name: harness-muse
         - image:
-            pullPolicy: Always
+            pullPolicy: IfNotPresent
             reference: ghcr.io/azylman/aerial-harness-claude:latest
           name: harness-claude
         - image:
-            pullPolicy: Always
+            pullPolicy: IfNotPresent
             reference: ghcr.io/azylman/aerial-harness-codex:latest
           name: harness-codex
 ---
