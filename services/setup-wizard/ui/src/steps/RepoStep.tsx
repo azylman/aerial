@@ -60,16 +60,18 @@ function buildAppSlug(assistantName: string): string {
 }
 
 export default function RepoStep() {
-  const { status, assistantName, timezone, setTimezone, apiClient, setStep } = useWizardStore(
-    useShallow((s) => ({
-      status: s.status,
-      assistantName: s.assistantName,
-      timezone: s.timezone,
-      setTimezone: s.setTimezone,
-      apiClient: s.apiClient,
-      setStep: s.setStep,
-    })),
-  );
+  const { status, assistantName, timezone, discordChannelId, setTimezone, apiClient, setStep } =
+    useWizardStore(
+      useShallow((s) => ({
+        status: s.status,
+        assistantName: s.assistantName,
+        timezone: s.timezone,
+        discordChannelId: s.discordChannelId,
+        setTimezone: s.setTimezone,
+        apiClient: s.apiClient,
+        setStep: s.setStep,
+      })),
+    );
 
   const isAlreadyConnected = Boolean(
     status?.mode === 'day2' || status?.mode_info?.has_git_repository,
@@ -82,7 +84,6 @@ export default function RepoStep() {
   const [creatingManifest, setCreatingManifest] = useState(false);
   const [pendingManifest, setPendingManifest] = useState<PendingManifestForm | null>(null);
   const [repoUrl, setRepoUrl] = useState('');
-  const [systemChannelId, setSystemChannelId] = useState('');
   const [bootstrapping, setBootstrapping] = useState(false);
   const [feedback, setFeedback] = useState<BannerState | null>(null);
 
@@ -221,7 +222,7 @@ export default function RepoStep() {
         assistant_name: assistantName,
       };
       if (timezone.trim()) req.timezone = timezone.trim();
-      if (systemChannelId.trim()) req.system_channel_id = systemChannelId.trim();
+      if (discordChannelId.trim()) req.system_channel_id = discordChannelId.trim();
       if (installationsData?.installation_id !== undefined) {
         req.github_installation_id = installationsData.installation_id;
       }
@@ -401,27 +402,15 @@ export default function RepoStep() {
         <details className="advanced-disclosure">
           <summary>Advanced · {timezone || 'America/Los_Angeles'}</summary>
           <div className="advanced-body">
-            <div className="grid-2">
-              <div className="field">
-                <label htmlFor="repo-timezone-input">Timezone</label>
-                <input
-                  id="repo-timezone-input"
-                  type="text"
-                  value={timezone}
-                  onChange={(e) => setTimezone(e.target.value)}
-                  placeholder="America/Los_Angeles"
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="repo-channel-input">System Channel ID (Optional)</label>
-                <input
-                  id="repo-channel-input"
-                  type="text"
-                  value={systemChannelId}
-                  onChange={(e) => setSystemChannelId(e.target.value)}
-                  placeholder="123456789012345678"
-                />
-              </div>
+            <div className="field">
+              <label htmlFor="repo-timezone-input">Timezone</label>
+              <input
+                id="repo-timezone-input"
+                type="text"
+                value={timezone}
+                onChange={(e) => setTimezone(e.target.value)}
+                placeholder="America/Los_Angeles"
+              />
             </div>
           </div>
         </details>

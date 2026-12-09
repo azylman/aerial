@@ -12,7 +12,6 @@ interface BlueskyAccountDraft {
   appPassword: string;
   requireApproval: boolean;
   watchEvents: boolean;
-  channelId: string;
 }
 
 interface XAccountDraft {
@@ -20,7 +19,6 @@ interface XAccountDraft {
   alias: string;
   scopes: string;
   watchEvents: boolean;
-  channelId: string;
 }
 
 type SubmitState =
@@ -82,6 +80,7 @@ export default function AddonConfigStep() {
   const status = useWizardStore((s) => s.status);
   const assistantName = useWizardStore((s) => s.assistantName);
   const timezone = useWizardStore((s) => s.timezone);
+  const discordChannelId = useWizardStore((s) => s.discordChannelId);
   const selectedAddons = useWizardStore((s) => s.selectedAddons);
   const setStep = useWizardStore((s) => s.setStep);
 
@@ -94,7 +93,6 @@ export default function AddonConfigStep() {
   const [googleClientSecret, setGoogleClientSecret] = useState('');
   const [primaryEmail, setPrimaryEmail] = useState('');
   const [assistantEmail, setAssistantEmail] = useState('');
-  const [googleChannelId, setGoogleChannelId] = useState('');
   const [enableGmail, setEnableGmail] = useState(true);
   const [enableCalendar, setEnableCalendar] = useState(true);
   const [provisionHeartbeat, setProvisionHeartbeat] = useState(true);
@@ -102,7 +100,7 @@ export default function AddonConfigStep() {
   // Bluesky fields
   const [nextDraftId, setNextDraftId] = useState(2);
   const [bskyAccounts, setBskyAccounts] = useState<BlueskyAccountDraft[]>([
-    { id: 1, alias: 'main', handle: '', appPassword: '', requireApproval: true, watchEvents: false, channelId: '' },
+    { id: 1, alias: 'main', handle: '', appPassword: '', requireApproval: true, watchEvents: false },
   ]);
 
   // X fields
@@ -110,7 +108,7 @@ export default function AddonConfigStep() {
   const [xClientSecret, setXClientSecret] = useState('');
   const [xCallbackBaseUrl, setXCallbackBaseUrl] = useState('');
   const [xAccounts, setXAccounts] = useState<XAccountDraft[]>([
-    { id: 1, alias: 'main', scopes: 'tweet.read,users.read,offline.access', watchEvents: false, channelId: '' },
+    { id: 1, alias: 'main', scopes: 'tweet.read,users.read,offline.access', watchEvents: false },
   ]);
 
   // Home Assistant fields
@@ -187,7 +185,7 @@ export default function AddonConfigStep() {
       if (Object.keys(secrets).length > 0) req.secrets = secrets;
       if (primaryEmail.trim()) req.primary_email = primaryEmail.trim();
       if (assistantEmail.trim()) req.assistant_email = assistantEmail.trim();
-      if (googleChannelId.trim()) req.channel_id = googleChannelId.trim();
+      if (discordChannelId.trim()) req.channel_id = discordChannelId.trim();
       if (timezone.trim()) req.timezone = timezone.trim();
       req.enable_gmail = enableGmail;
       req.enable_calendar = enableCalendar;
@@ -207,7 +205,7 @@ export default function AddonConfigStep() {
             watch_events: a.watchEvents,
           };
           if (a.handle.trim()) entry.handle = a.handle.trim();
-          if (a.channelId.trim()) entry.channel_id = a.channelId.trim();
+          if (discordChannelId.trim()) entry.channel_id = discordChannelId.trim();
           const envKey = toEnvSegment(alias);
           if (envKey) setIfNonEmpty(secrets, `BSKY_${envKey}_APP_PASSWORD`, a.appPassword);
           return entry;
@@ -281,7 +279,7 @@ export default function AddonConfigStep() {
     setNextDraftId(id + 1);
     setBskyAccounts((prev) => [
       ...prev,
-      { id, alias: '', handle: '', appPassword: '', requireApproval: true, watchEvents: false, channelId: '' },
+      { id, alias: '', handle: '', appPassword: '', requireApproval: true, watchEvents: false },
     ]);
   }
 
@@ -290,7 +288,7 @@ export default function AddonConfigStep() {
     setNextDraftId(id + 1);
     setXAccounts((prev) => [
       ...prev,
-      { id, alias: '', scopes: 'tweet.read,users.read,offline.access', watchEvents: false, channelId: '' },
+      { id, alias: '', scopes: 'tweet.read,users.read,offline.access', watchEvents: false },
     ]);
   }
 
@@ -381,19 +379,6 @@ export default function AddonConfigStep() {
                   value={assistantEmail}
                   onChange={(e) => setAssistantEmail(e.target.value)}
                   placeholder="assistant@example.com"
-                />
-              </div>
-              <div className="field">
-                <label className="form-label" htmlFor="google-channel-id">
-                  Discord Channel ID (optional)
-                </label>
-                <input
-                  id="google-channel-id"
-                  type="text"
-                  className="form-input"
-                  value={googleChannelId}
-                  onChange={(e) => setGoogleChannelId(e.target.value)}
-                  placeholder="123456789012345678"
                 />
               </div>
             </div>
@@ -529,23 +514,6 @@ export default function AddonConfigStep() {
                       }
                       placeholder="xxxx-xxxx-xxxx-xxxx"
                       autoComplete="off"
-                    />
-                  </div>
-                  <div className="field">
-                    <label className="form-label" htmlFor={`bsky-ch-${acct.id}`}>
-                      Notification Channel ID (optional)
-                    </label>
-                    <input
-                      id={`bsky-ch-${acct.id}`}
-                      type="text"
-                      className="form-input"
-                      value={acct.channelId}
-                      onChange={(e) =>
-                        setBskyAccounts((prev) =>
-                          prev.map((item) => (item.id === acct.id ? { ...item, channelId: e.target.value } : item)),
-                        )
-                      }
-                      placeholder="123456789012345678"
                     />
                   </div>
                 </div>

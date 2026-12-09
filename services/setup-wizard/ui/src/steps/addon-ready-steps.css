@@ -84,3 +84,22 @@
   color: var(--ae-ink-muted);
   line-height: 1.35;
 }
+
+.ready-channel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ready-channel-meta {
+  font-size: 0.82rem;
+  color: var(--ae-ink-muted);
+}
+
+.inline-channel-id {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.8rem;
+  color: var(--ae-ink);
+}

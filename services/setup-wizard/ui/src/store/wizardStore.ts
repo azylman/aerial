@@ -36,6 +36,7 @@ export const WIZARD_STEPS: readonly WizardStepMeta[] = [
 const ASSISTANT_NAME_KEY = 'aerial-setup-assistant-name';
 const AVATAR_URL_KEY = 'aerial-setup-avatar-url';
 const TIMEZONE_KEY = 'aerial-setup-timezone';
+const DISCORD_CHANNEL_ID_KEY = 'aerial-setup-discord-channel-id';
 const THEME_STORAGE_KEY = 'aerial-theme';
 const SETUP_TOKEN_KEY = 'aerial-setup-token';
 
@@ -195,6 +196,7 @@ export interface WizardState {
   assistantName: string;
   avatarUrl: string | null;
   timezone: string;
+  discordChannelId: string;
   selectedAddons: string[];
   theme: ThemeMode;
   banner: BannerState | null;
@@ -205,6 +207,7 @@ export interface WizardState {
   setAssistantName: (name: string) => void;
   setAvatarUrl: (url: string | null) => void;
   setTimezone: (timezone: string) => void;
+  setDiscordChannelId: (channelId: string) => void;
   setSelectedAddons: (addons: string[]) => void;
   toggleTheme: () => void;
   setBanner: (banner: BannerState | null) => void;
@@ -225,6 +228,7 @@ export const useWizardStore = create<WizardState>()((set, get) => {
     assistantName: safeLocalStorageGet(ASSISTANT_NAME_KEY)?.trim() || 'Aerial',
     avatarUrl: safeLocalStorageGet(AVATAR_URL_KEY),
     timezone: safeLocalStorageGet(TIMEZONE_KEY)?.trim() || detectDefaultTimezone(),
+    discordChannelId: safeLocalStorageGet(DISCORD_CHANNEL_ID_KEY)?.trim() || '',
     selectedAddons: [],
     theme: readInitialTheme(),
     banner: null,
@@ -308,6 +312,16 @@ export const useWizardStore = create<WizardState>()((set, get) => {
         safeLocalStorageSet(TIMEZONE_KEY, cleaned);
       }
       set({ timezone });
+    },
+
+    setDiscordChannelId(channelId: string): void {
+      const cleaned = channelId.trim();
+      if (cleaned) {
+        safeLocalStorageSet(DISCORD_CHANNEL_ID_KEY, cleaned);
+      } else {
+        safeLocalStorageRemove(DISCORD_CHANNEL_ID_KEY);
+      }
+      set({ discordChannelId: channelId });
     },
 
     setSelectedAddons(addons: string[]): void {

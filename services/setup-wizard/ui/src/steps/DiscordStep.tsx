@@ -54,17 +54,27 @@ const STRIP_CHECK_ICON = (
 );
 
 export default function DiscordStep() {
-  const { status, assistantName, apiClient, setAvatarUrl, setAssistantName, setStep } =
-    useWizardStore(
-      useShallow((s) => ({
-        status: s.status,
-        assistantName: s.assistantName,
-        apiClient: s.apiClient,
-        setAvatarUrl: s.setAvatarUrl,
-        setAssistantName: s.setAssistantName,
-        setStep: s.setStep,
-      })),
-    );
+  const {
+    status,
+    assistantName,
+    discordChannelId,
+    apiClient,
+    setAvatarUrl,
+    setAssistantName,
+    setDiscordChannelId,
+    setStep,
+  } = useWizardStore(
+    useShallow((s) => ({
+      status: s.status,
+      assistantName: s.assistantName,
+      discordChannelId: s.discordChannelId,
+      apiClient: s.apiClient,
+      setAvatarUrl: s.setAvatarUrl,
+      setAssistantName: s.setAssistantName,
+      setDiscordChannelId: s.setDiscordChannelId,
+      setStep: s.setStep,
+    })),
+  );
 
   const [tokenInput, setTokenInput] = useState('');
   const [verifying, setVerifying] = useState(false);
@@ -143,6 +153,24 @@ export default function DiscordStep() {
     </form>
   );
 
+  const channelField = (
+    <div className="field">
+      <label htmlFor="discord-channel-id">Default Discord Channel ID (optional)</label>
+      <input
+        id="discord-channel-id"
+        type="text"
+        value={discordChannelId}
+        onChange={(e) => setDiscordChannelId(e.target.value)}
+        placeholder="123456789012345678"
+        autoComplete="off"
+      />
+      <p className="step-help">
+        Reused across test messages, starter routines, and app notifications. In Discord, enable
+        Developer Mode, right-click a channel, and choose Copy Channel ID.
+      </p>
+    </div>
+  );
+
   return (
     <section className="screen-card" aria-labelledby="step-discord-heading">
       <div className="screen-hero">
@@ -216,6 +244,8 @@ export default function DiscordStep() {
               </div>
             )}
 
+            {channelField}
+
             {feedback ? (
               <StatusBanner
                 variant={feedback.variant}
@@ -232,6 +262,8 @@ export default function DiscordStep() {
         ) : (
           <>
             {tokenForm}
+
+            {channelField}
 
             {feedback ? (
               <StatusBanner

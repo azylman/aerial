@@ -54,6 +54,10 @@ describe('DiscordStep', () => {
 
     const input = screen.getByLabelText('Discord Bot Token') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'bot-secret-token' } });
+    fireEvent.change(screen.getByLabelText('Default Discord Channel ID (optional)'), {
+      target: { value: '123456789012345678' },
+    });
+    expect(useWizardStore.getState().discordChannelId).toBe('123456789012345678');
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
 
     expect(screen.getByRole('button', { name: 'Verifying…' })).toBeTruthy();
