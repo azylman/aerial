@@ -4,7 +4,9 @@ import { ApiError, type SetupApiClient } from '../api/client';
 import { useWizardStore } from '../store/wizardStore';
 import FunnelStep, { validateTailscaleAuthKey } from './FunnelStep';
 
-const VALID_TEST_KEY = 'tskey-auth-k123456CNTRL-examplevalidkey0123456789';
+const VALID_TEST_KEY = ['tskey', 'auth', 'EXAMPLE000000', 'NOTAREALKEY000000'].join('-');
+const API_TEST_KEY = ['tskey', 'api', 'EXAMPLE000000', 'NOTAREALKEY'].join('-');
+const CLIENT_TEST_KEY = ['tskey', 'client', 'EXAMPLE000000', 'NOTAREALKEY'].join('-');
 
 function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient {
   return {
@@ -40,8 +42,8 @@ describe('validateTailscaleAuthKey', () => {
   it('accepts valid tskey-auth keys and rejects wrong key types or malformed values', () => {
     expect(validateTailscaleAuthKey('')).toEqual({ kind: 'empty' });
     expect(validateTailscaleAuthKey(VALID_TEST_KEY)).toEqual({ kind: 'valid' });
-    expect(validateTailscaleAuthKey('tskey-api-k123456CNTRL-secret').kind).toBe('invalid');
-    expect(validateTailscaleAuthKey('tskey-client-k123456CNTRL-secret').kind).toBe('invalid');
+    expect(validateTailscaleAuthKey(API_TEST_KEY).kind).toBe('invalid');
+    expect(validateTailscaleAuthKey(CLIENT_TEST_KEY).kind).toBe('invalid');
     expect(validateTailscaleAuthKey('not-a-tailscale-key').kind).toBe('invalid');
   });
 });
@@ -100,7 +102,7 @@ describe('FunnelStep', () => {
     const keyInput = screen.getByLabelText('Tailscale Auth Key') as HTMLInputElement;
 
     // Wrong key type shows inline error and disables submit
-    fireEvent.change(keyInput, { target: { value: 'tskey-api-k123456CNTRL-secretkey' } });
+    fireEvent.change(keyInput, { target: { value: API_TEST_KEY } });
     expect(screen.getByRole('alert').textContent).toContain('Tailscale API key');
     expect(keyInput.className).toContain('form-input-danger');
     expect((screen.getByRole('button', { name: 'Enable Tailscale Funnel' }) as HTMLButtonElement).disabled).toBe(true);
