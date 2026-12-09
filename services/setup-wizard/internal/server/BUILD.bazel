@@ -6,6 +6,7 @@ go_library(
     srcs = [
         "engines.go",
         "models_client.go",
+        "onboarding.go",
         "server.go",
     ],
     importpath = "github.com/azylman/aerial/services/setup-wizard/internal/server",
@@ -28,6 +29,7 @@ go_test(
     srcs = [
         "bootstrap_verify_test.go",
         "engines_test.go",
+        "onboarding_test.go",
         "server_test.go",
     ],
     embed = [":server"],

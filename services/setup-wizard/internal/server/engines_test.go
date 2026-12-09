@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
+	"github.com/azylman/aerial/services/setup-wizard/internal/harness"
 	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
 
@@ -112,4 +113,45 @@ func TestServer_Bootstrap_PatchesConfigYAMLInPR(t *testing.T) {
 	assert.Contains(t, patchedCfg, "github_credential: app")
 	assert.Contains(t, patchedCfg, "timezone: America/Los_Angeles")
 	assert.Contains(t, patchedCfg, `"987654321"`)
+}
+
+func TestHTTPModelDiscoveryClient(t *testing.T) {
+	t.Parallel()
+
+	t.Run("200 OK parses engine and models", func(t *testing.T) {
+		t.Parallel()
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "/internal/models", r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"engine":"agy","models":[{"id":"gemini-4-neon-medium","display_name":"Gemini 4 Neon (Medium)"}]}`))
+		}))
+		t.Cleanup(ts.Close)
+
+		client := NewModelDiscoveryClient(ts.URL, ts.Client())
+		eng, models, err := client.DiscoverModels(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "agy", eng)
+		assert.Equal(t, []harness.ModelOption{{ID: "gemini-4-neon-medium", DisplayName: "Gemini 4 Neon (Medium)"}}, models)
+	})
+
+	t.Run("non-200 and invalid JSON return errors", func(t *testing.T) {
+		t.Parallel()
+		tsErr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"engine":"agy","models":[{"id":"m","display_name":"M"}]}`))
+		}))
+		t.Cleanup(tsErr.Close)
+
+		_, _, err := NewModelDiscoveryClient(tsErr.URL, tsErr.Client()).DiscoverModels(t.Context())
+		require.Error(t, err)
+
+		tsBad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`not-json`))
+		}))
+		t.Cleanup(tsBad.Close)
+
+		_, _, err = NewModelDiscoveryClient(tsBad.URL, tsBad.Client()).DiscoverModels(t.Context())
+		require.Error(t, err)
+	})
 }

@@ -116,6 +116,12 @@
               <a id="btn-invite-bot" class="btn btn-sm btn-ok hidden" href="#" target="_blank" rel="noopener noreferrer">Invite to Server &#8599;</a>
             </div>
 
+            <div id="discord-intent-warning" class="status-banner warn hidden" role="alert">
+              <strong>Message Content Intent is disabled.</strong> Open the
+              <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">Discord Developer Portal</a>,
+              go to <strong>Bot</strong>, and enable <strong>Message Content Intent</strong> so your assistant can read channel messages.
+            </div>
+
             <div id="discord-verify-status" class="status-banner hidden" role="status"></div>
 
             <details class="help-disclosure">
@@ -154,6 +160,12 @@
           </div>
 
           <div class="form-surface">
+            <div class="gh-quick-actions">
+              <a id="btn-create-template-repo" class="btn btn-secondary btn-sm" href="https://github.com/azylman/aerial-config-example/generate" target="_blank" rel="noopener noreferrer">Create Repo from Template &#8599;</a>
+              <a id="btn-github-install-app" class="btn btn-ok btn-sm hidden" href="#" target="_blank" rel="noopener noreferrer">Install App on Repo &#8599;</a>
+              <button id="btn-refresh-repos" class="btn btn-secondary btn-sm" type="button">Refresh Repos</button>
+            </div>
+
             <div class="gh-app-row">
               <div class="gh-app-status">
                 <span id="gh-app-dot" class="status-dot" aria-hidden="true"></span>
@@ -165,6 +177,11 @@
               <button id="btn-github-manifest" class="btn btn-secondary btn-sm" type="button">Connect GitHub App</button>
             </div>
             <div id="github-manifest-status" class="status-banner hidden" role="status"></div>
+
+            <div id="config-repo-select-wrap" class="field hidden">
+              <label for="config-repo-select">Select Config Repository</label>
+              <select id="config-repo-select"></select>
+            </div>
 
             <div class="grid-2">
               <div class="field">
@@ -551,7 +568,39 @@
             </svg>
           </div>
           <h1 id="ready-heading" class="screen-title">Aerial is ready!</h1>
-          <p class="screen-subtitle">Paste this starter message into your Discord channel to personalize your assistant and set up daily routines.</p>
+          <p class="screen-subtitle">Verify your live connection in Discord, enable starter routines, or paste the starter prompt below.</p>
+
+          <div id="ready-cluster-bar" class="ready-status-bar">
+            <div class="ready-status-info">
+              <span id="ready-cluster-dot" class="status-dot" aria-hidden="true"></span>
+              <span id="ready-cluster-summary">Checking cluster readiness…</span>
+            </div>
+            <button id="btn-refresh-ready-status" class="btn btn-secondary btn-sm" type="button">Refresh</button>
+          </div>
+
+          <div class="ready-card">
+            <div class="ready-card-header">
+              <strong>Send Test Message to Discord</strong>
+              <span class="badge badge-info">Live verification</span>
+            </div>
+            <div class="input-action-row">
+              <input id="test-turn-channel-id" type="text" placeholder="Discord Channel ID (e.g. 123456789012345678)" />
+              <button id="btn-send-test-turn" class="btn btn-primary btn-sm" type="button">Send Test Message</button>
+            </div>
+            <div id="test-turn-status" class="status-banner hidden" role="status"></div>
+          </div>
+
+          <div class="ready-card">
+            <div class="ready-card-header">
+              <strong>Starter Routines</strong>
+              <span class="badge badge-ok">1-click setup</span>
+            </div>
+            <div class="routine-actions">
+              <button id="btn-routine-morning-brief" class="btn btn-secondary btn-sm" type="button">Enable Morning Brief (8:00 AM)</button>
+              <button id="btn-routine-cluster-hb" class="btn btn-secondary btn-sm" type="button">Enable Cluster Health Alert (2h)</button>
+            </div>
+            <div id="routines-status" class="status-banner hidden" role="status"></div>
+          </div>
 
           <div id="starter-prompt" class="prompt-box"></div>
 

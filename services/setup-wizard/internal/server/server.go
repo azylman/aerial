@@ -50,6 +50,8 @@ const (
 	addonX               = "x"
 	oauthYAMLPath        = "services/egress-proxy/oauth.yaml"
 	manifestStateTTL     = 15 * time.Minute
+	templateCreateURL    = "https://github.com/azylman/aerial-config-example/generate"
+	testTurnTimeout      = 10 * time.Second
 )
 
 // InfisicalClient is the narrow write-only Infisical interface required by Server.
@@ -72,10 +74,11 @@ type DiscordClient interface {
 	VerifyBotToken(ctx context.Context, token string) (discordbot.BotIdentity, error)
 }
 
-// HaroClient provisions heartbeats and social event watches in Haro.
+// HaroClient provisions heartbeats, routines, and social event watches in Haro.
 type HaroClient interface {
 	ProvisionInboxHeartbeat(ctx context.Context, opts haroclient.GoogleHeartbeatOptions) error
 	ProvisionClusterTelemetryHeartbeat(ctx context.Context, opts haroclient.ClusterHeartbeatOptions) error
+	ProvisionMorningBrief(ctx context.Context, opts haroclient.MorningBriefOptions) error
 	ProvisionSocialEventWatches(ctx context.Context, opts haroclient.SocialWatchOptions) error
 }
 
@@ -84,9 +87,11 @@ var (
 	errGitHubAppUpstream = errors.New("github upstream request failed")
 )
 
-// GitHubAppClient exchanges manifest codes, verifies installation access, reads existing config files, and opens configuration Pull Requests.
+// GitHubAppClient exchanges manifest codes, discovers installations/repos, verifies installation access, reads existing config files, and opens configuration Pull Requests.
 type GitHubAppClient interface {
 	ExchangeManifestCode(ctx context.Context, code string) (githubapp.AppCredentials, error)
+	DiscoverInstallations(ctx context.Context, opts githubapp.DiscoveryOptions) ([]githubapp.Installation, error)
+	ListInstallationRepos(ctx context.Context, opts githubapp.ConfigPROptions) ([]githubapp.RepoSummary, error)
 	VerifyAppAccess(ctx context.Context, opts githubapp.ConfigPROptions) error
 	CreateConfigPR(ctx context.Context, opts githubapp.ConfigPROptions) (githubapp.PRResult, error)
 	ReadFile(ctx context.Context, opts githubapp.ConfigPROptions, filePath string) (string, bool, error)
@@ -114,6 +119,26 @@ func (d defaultGitHubAppClient) resolveClientAndBase(opts githubapp.ConfigPROpti
 
 func (d defaultGitHubAppClient) ExchangeManifestCode(ctx context.Context, code string) (githubapp.AppCredentials, error) {
 	return githubapp.ExchangeManifestCode(ctx, d.httpClient, d.apiBaseURL, code)
+}
+
+func (d defaultGitHubAppClient) DiscoverInstallations(ctx context.Context, opts githubapp.DiscoveryOptions) ([]githubapp.Installation, error) {
+	if opts.APIBaseURL == "" {
+		opts.APIBaseURL = d.apiBaseURL
+	}
+	if opts.HTTPClient == nil {
+		opts.HTTPClient = d.httpClient
+	}
+	return githubapp.DiscoverInstallations(ctx, opts)
+}
+
+func (d defaultGitHubAppClient) ListInstallationRepos(ctx context.Context, opts githubapp.ConfigPROptions) ([]githubapp.RepoSummary, error) {
+	if opts.APIBaseURL == "" {
+		opts.APIBaseURL = d.apiBaseURL
+	}
+	if opts.HTTPClient == nil {
+		opts.HTTPClient = d.httpClient
+	}
+	return githubapp.ListInstallationRepos(ctx, opts)
 }
 
 type mintObserverTransport struct {
@@ -266,6 +291,7 @@ type Deps struct {
 	GitHubApp               GitHubAppClient
 	ModelDiscovery          ModelDiscoveryClient
 	StaticFS                fs.FS
+	EriURL                  string
 	EgressOAuthBaseURL      string
 	InfisicalProjectID      string
 	InfisicalEnv            string
@@ -286,6 +312,7 @@ type Server struct {
 	storedAppID          int64
 	storedInstallationID int64
 	storedAppPEM         string
+	storedAppHTMLURL     string
 }
 
 // NewServer constructs a Server with explicit dependency injection.
@@ -325,8 +352,13 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("POST /api/discord/verify", s.handleDiscordVerify)
 	apiMux.HandleFunc("POST /api/github/manifest", s.handleGitHubManifest)
 	apiMux.HandleFunc("GET /api/github/callback", s.handleGitHubCallback)
+	apiMux.HandleFunc("GET /api/github/setup-callback", s.handleGitHubSetupCallback)
+	apiMux.HandleFunc("GET /api/github/installations", s.handleGitHubInstallations)
 	apiMux.HandleFunc("POST /api/bootstrap", s.handleBootstrap)
 	apiMux.HandleFunc("POST /api/heartbeat/cluster", s.handleClusterHeartbeat)
+	apiMux.HandleFunc("POST /api/bootstrap/cluster-heartbeat", s.handleClusterHeartbeat)
+	apiMux.HandleFunc("POST /api/test-turn", s.handleTestTurn)
+	apiMux.HandleFunc("POST /api/routines/morning-brief", s.handleMorningBrief)
 	apiMux.HandleFunc("POST /api/identity", s.handleIdentity)
 	apiMux.HandleFunc("GET /api/engines", s.handleListEngines)
 	apiMux.HandleFunc("POST /api/engines/auth", s.handleEnginesAuth)
@@ -469,11 +501,17 @@ func (s *Server) handleGitHubManifest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirectURL := appendQueryParam(req.RedirectURL, "state", state)
+	setupURL := strings.TrimSpace(req.SetupURL)
+	if setupURL == "" {
+		if parsed, parseErr := url.Parse(strings.TrimSpace(req.RedirectURL)); parseErr == nil && parsed.Scheme != "" && parsed.Host != "" {
+			setupURL = parsed.Scheme + "://" + parsed.Host + "/api/github/setup-callback"
+		}
+	}
 	manifest, err := githubapp.BuildManifest(githubapp.ManifestOptions{
 		Name:        req.Name,
 		URL:         req.URL,
 		RedirectURL: redirectURL,
-		SetupURL:    req.SetupURL,
+		SetupURL:    setupURL,
 		Public:      req.Public,
 	})
 	if err != nil {
@@ -557,14 +595,19 @@ func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.storedAppID = creds.AppID
 	s.storedAppPEM = creds.PEM
+	s.storedAppHTMLURL = creds.HTMLURL
 	s.mu.Unlock()
 
-	writeJSON(w, http.StatusOK, guard.SanitizeResponse(map[string]any{
+	resp := map[string]any{
 		"app_id":   creds.AppID,
 		"slug":     creds.Slug,
 		"html_url": creds.HTMLURL,
 		"stored":   true,
-	}))
+	}
+	if htmlURL := strings.TrimRight(strings.TrimSpace(creds.HTMLURL), "/"); htmlURL != "" {
+		resp["install_url"] = htmlURL + "/installations/new"
+	}
+	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))
 }
 
 func (s *Server) hasCredentialStore(ctx context.Context) bool {
