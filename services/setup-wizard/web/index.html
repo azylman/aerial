@@ -204,7 +204,7 @@
               <div id="github-manifest-status" class="status-banner hidden" role="status"></div>
             </div>
 
-            <div class="gh-step-card">
+            <div id="gh-step-3-card" class="gh-step-card hidden">
               <div class="gh-step-header">
                 <div class="gh-step-title-group">
                   <span class="gh-step-num" aria-hidden="true">3</span>
@@ -212,11 +212,18 @@
                 </div>
                 <button id="btn-refresh-repos" class="btn btn-secondary btn-sm" type="button">Refresh Repos</button>
               </div>
+              <div id="gh-repo-verified-strip" class="verified-strip hidden">
+                <div class="verified-strip-info">
+                  <span aria-hidden="true">&#10003;</span>
+                  <span id="gh-repo-verified-text"></span>
+                </div>
+                <button id="btn-change-repo" class="btn btn-secondary btn-sm" type="button">Change</button>
+              </div>
               <div id="config-repo-select-wrap" class="field hidden">
                 <label for="config-repo-select">Select Config Repository</label>
                 <select id="config-repo-select"></select>
               </div>
-              <div class="grid-2">
+              <div id="gh-repo-manual-fields" class="grid-2">
                 <div class="field">
                   <label for="config-repo-url">Config Repo URL</label>
                   <input id="config-repo-url" type="url" placeholder="https://github.com/you/aerial-config.git" />
@@ -228,7 +235,7 @@
               </div>
             </div>
 
-            <details class="advanced-disclosure" id="screen-3-advanced">
+            <details class="advanced-disclosure hidden" id="screen-3-advanced">
               <summary id="screen-3-advanced-summary">Advanced &middot; America/Los_Angeles &middot; 2h alerts on</summary>
               <div class="advanced-body">
                 <div class="grid-2">
@@ -315,7 +322,7 @@
             <div id="engine-secrets-container"></div>
             <div id="engine-help-container"></div>
 
-            <details class="advanced-disclosure" id="screen-4-advanced">
+            <details class="advanced-disclosure hidden" id="screen-4-advanced">
               <summary id="screen-4-advanced-summary">Advanced &middot; Default model</summary>
               <div class="advanced-body">
                 <div class="field">
@@ -443,7 +450,7 @@
               </label>
             </div>
 
-            <details class="advanced-disclosure">
+            <details id="google-advanced" class="advanced-disclosure hidden">
               <summary>Advanced &middot; Assistant Email &amp; Alert Channel</summary>
               <div class="advanced-body">
                 <div class="grid-2">
@@ -566,11 +573,13 @@
               </div>
             </div>
 
-            <div class="panel-subhead">
-              <strong>Accounts</strong>
-              <button id="btn-add-x" class="btn btn-secondary btn-sm" type="button">+ Add account</button>
+            <div id="x-accounts-section" class="hidden">
+              <div class="panel-subhead">
+                <strong>Accounts</strong>
+                <button id="btn-add-x" class="btn btn-secondary btn-sm" type="button">+ Add account</button>
+              </div>
+              <div id="x-accounts"></div>
             </div>
-            <div id="x-accounts"></div>
             <div id="x-status" class="status-banner hidden" role="status"></div>
 
             <details class="help-disclosure">
