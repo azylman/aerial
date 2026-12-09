@@ -149,9 +149,11 @@ pkg_tar(
 
 aerial_go_image(
     name = "setup-wizard",
+    base = "@node_slim_base",
     bin_path = "/app/setup-wizard",
     binary = "//services/setup-wizard/cmd/setup-wizard:setup-wizard",
     env = {
+        "PATH": "/opt/harness-agy/bin:/opt/harness-muse/bin:/opt/harness-claude/bin:/opt/harness-codex/bin:/usr/local/bin:/usr/bin:/bin",
         "PORT": "8090",
         "STATIC_DIR": "/app/web",
     },
