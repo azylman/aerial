@@ -14,7 +14,7 @@ import {
   SkillEvalSection,
   WORKS_WITH_GROUPS,
 } from './LandingView';
-import { QUICKSTART_COMMAND, QuickstartSteps } from './QuickstartSteps';
+import { CLOUD_SHELL_URL, QUICKSTART_COMMAND, QuickstartSteps } from './QuickstartSteps';
 import { USE_CASE_SCENARIOS, UseCaseGallery } from './UseCaseGallery';
 
 describe('LandingView Component', () => {
@@ -29,6 +29,10 @@ describe('LandingView Component', () => {
     const handbookCta = screen.getByTestId('hero-cta-handbook');
     expect(handbookCta.getAttribute('href')).toBe('#/docs');
     expect(screen.getByTestId('hero-cta-github')).toBeTruthy();
+    const gcpCta = screen.getByTestId('hero-cta-gcp');
+    expect(gcpCta.getAttribute('href')).toBe(CLOUD_SHELL_URL);
+    expect(gcpCta.getAttribute('target')).toBe('_blank');
+    expect(gcpCta.getAttribute('rel')).toBe('noopener noreferrer');
 
     const worksWithStrip = screen.getByTestId('works-with-strip');
     for (const group of WORKS_WITH_GROUPS) {
@@ -326,6 +330,13 @@ describe('QuickstartSteps Component', () => {
     expect(screen.getByTestId('step-card-3')).toBeTruthy();
     expect(screen.queryByTestId('copy-btn-1')).toBeNull();
     expect(screen.queryByTestId('copy-btn-2')).toBeNull();
+
+    const gcpCard = screen.getByTestId('quickstart-gcp-card');
+    expect(gcpCard.textContent).toContain('aerial-public/aerial-k3s-ubuntu-2604-amd64');
+    const gcpLink = within(gcpCard).getByTestId('quickstart-gcp-cta');
+    expect(gcpLink.getAttribute('href')).toBe(CLOUD_SHELL_URL);
+    expect(gcpLink.getAttribute('target')).toBe('_blank');
+    expect(gcpLink.getAttribute('rel')).toBe('noopener noreferrer');
 
     // Click copy button on Step 3 (bootstrap command)
     const copyBtn3 = screen.getByTestId('copy-btn-3');

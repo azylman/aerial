@@ -8,7 +8,7 @@ import {
 } from './SkillEvalSection';
 import { SecuritySection, SECURITY_PILLARS } from './SecuritySection';
 import { ComparisonMatrix } from './ComparisonMatrix';
-import { QUICKSTART_COMMAND, QuickstartSteps } from './QuickstartSteps';
+import { CLOUD_SHELL_URL, QUICKSTART_COMMAND, QuickstartSteps } from './QuickstartSteps';
 import { UseCaseGallery, USE_CASE_SCENARIOS } from './UseCaseGallery';
 import { FaqSection, FAQ_ITEMS, type FaqItem } from './FaqSection';
 import { useCopyToClipboard } from '../useCopyToClipboard';
@@ -155,6 +155,15 @@ export function LandingView() {
             data-testid="hero-cta-github"
           >
             GitHub Repository ↗
+          </a>
+          <a
+            href={CLOUD_SHELL_URL}
+            className="btn-secondary"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="hero-cta-gcp"
+          >
+            Deploy on Google Cloud ↗
           </a>
           <a href="#/docs" className="btn-secondary" data-testid="hero-cta-handbook">
             Read the Docs →
