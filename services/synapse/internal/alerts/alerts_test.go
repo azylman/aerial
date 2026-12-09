@@ -295,6 +295,67 @@ func TestExtractCheckRunHeadBranch(t *testing.T) {
 	}
 }
 
+func TestExtractWorkflowRunMetadata(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		body        string
+		wantFile    string
+		wantRunID   int64
+		wantName    string
+		wantHTMLURL string
+	}{
+		{
+			name: "empty body returns zero values",
+			body: "",
+		},
+		{
+			name: "invalid json returns zero values",
+			body: "{invalid",
+		},
+		{
+			name:        "valid workflow_run extracts basename, id, name, and html_url",
+			body:        `{"workflow_run":{"path":".github/workflows/local-vm-image.yml","id":48383395641,"name":"Local VM Image","html_url":"https://github.com/azylman/aerial/actions/runs/48383395641"}}`,
+			wantFile:    "local-vm-image.yml",
+			wantRunID:   48383395641,
+			wantName:    "Local VM Image",
+			wantHTMLURL: "https://github.com/azylman/aerial/actions/runs/48383395641",
+		},
+		{
+			name:      "dot path is rejected",
+			body:      `{"workflow_run":{"path":".","id":123}}`,
+			wantRunID: 123,
+		},
+		{
+			name:      "slash path is rejected",
+			body:      `{"workflow_run":{"path":"/","id":123}}`,
+			wantRunID: 123,
+		},
+		{
+			name:      "trailing slash path is rejected",
+			body:      `{"workflow_run":{"path":".github/workflows/","id":123}}`,
+			wantRunID: 123,
+		},
+		{
+			name:     "non-positive run id is rejected",
+			body:     `{"workflow_run":{"path":"ci.yml","id":0}}`,
+			wantFile: "ci.yml",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gotFile, gotID, gotName, gotURL := ExtractWorkflowRunMetadata([]byte(tc.body))
+			require.Equal(t, tc.wantFile, gotFile, "workflowFile")
+			require.Equal(t, tc.wantRunID, gotID, "runID")
+			require.Equal(t, tc.wantName, gotName, "workflowName")
+			require.Equal(t, tc.wantHTMLURL, gotURL, "htmlURL")
+		})
+	}
+}
+
 func TestResolveGitHubTriggerEventType(t *testing.T) {
 	t.Parallel()
 
@@ -409,13 +470,14 @@ func TestEvaluateGitHubEventTriggers(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name          string
-		res           *ResolvedGitHubEvent
-		body          string
-		wantFired     bool
-		wantSource    string
-		wantEventType string
-		wantTargets   []string
+		name              string
+		res               *ResolvedGitHubEvent
+		body              string
+		wantFired         bool
+		wantSource        string
+		wantEventType     string
+		wantTargets       []string
+		wantContextHeader string
 	}{
 		{
 			name:      "nil res is no-op",
@@ -488,10 +550,11 @@ func TestEvaluateGitHubEventTriggers(t *testing.T) {
 				Repo:       "acme/aerial",
 				Branch:     "",
 			},
-			wantFired:     true,
-			wantSource:    "github",
-			wantEventType: "ci_failed",
-			wantTargets:   []string{"acme/aerial"},
+			wantFired:         true,
+			wantSource:        "github",
+			wantEventType:     "ci_failed",
+			wantTargets:       []string{"acme/aerial"},
+			wantContextHeader: "GitHub ci_failed on acme/aerial",
 		},
 	}
 
@@ -510,11 +573,79 @@ func TestEvaluateGitHubEventTriggers(t *testing.T) {
 			require.True(t, ok, "expected recorded bus event")
 			require.Equal(t, tc.wantSource, ev.Source, "ev")
 			require.Equal(t, tc.wantEventType, ev.EventType, "ev")
+			if tc.wantContextHeader != "" {
+				require.Equal(t, tc.wantContextHeader, ev.ContextHeader, "ev.ContextHeader")
+			}
 
 			require.Len(t, ev.Targets, len(tc.wantTargets), "ev.Targets")
 			for i, tgt := range tc.wantTargets {
 				require.Equal(t, tgt, ev.Targets[i], "ev.Targets[%d]", i)
 			}
+		})
+	}
+}
+
+func TestEvaluateGitHubEventTriggers_WorkflowRunScoping(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name              string
+		res               *ResolvedGitHubEvent
+		body              string
+		wantTargets       []string
+		wantContextHeader string
+	}{
+		{
+			name: "workflow_run completed success emits workflow and run targets with enriched header",
+			res: &ResolvedGitHubEvent{
+				Event:      "workflow_run",
+				Action:     "completed",
+				Conclusion: "success",
+				Repo:       "azylman/aerial",
+				Branch:     "main",
+			},
+			body:              `{"workflow_run":{"path":".github/workflows/local-vm-image.yml","id":48383395641,"name":"Local VM Image","html_url":"https://github.com/azylman/aerial/actions/runs/48383395641"}}`,
+			wantTargets:       []string{"azylman/aerial", "azylman/aerial:main", "azylman/aerial:workflow:local-vm-image.yml", "azylman/aerial:run:48383395641"},
+			wantContextHeader: "GitHub ci_passed on azylman/aerial:main (Local VM Image: https://github.com/azylman/aerial/actions/runs/48383395641)",
+		},
+		{
+			name: "workflow_run falls back to workflowFile when name is empty",
+			res: &ResolvedGitHubEvent{
+				Event:      "workflow_run",
+				Action:     "completed",
+				Conclusion: "failure",
+				Repo:       "azylman/aerial",
+				Branch:     "main",
+			},
+			body:              `{"workflow_run":{"path":".github/workflows/ci.yml","id":999}}`,
+			wantTargets:       []string{"azylman/aerial", "azylman/aerial:main", "azylman/aerial:workflow:ci.yml", "azylman/aerial:run:999"},
+			wantContextHeader: "GitHub ci_failed on azylman/aerial:main (ci.yml)",
+		},
+		{
+			name: "check_run never emits workflow or run targets",
+			res: &ResolvedGitHubEvent{
+				Event:      "check_run",
+				Action:     "completed",
+				Conclusion: "success",
+				Repo:       "azylman/aerial",
+				Branch:     "main",
+			},
+			body:              `{"workflow_run":{"path":".github/workflows/ci.yml","id":999}}`,
+			wantTargets:       []string{"azylman/aerial", "azylman/aerial:main"},
+			wantContextHeader: "GitHub ci_passed on azylman/aerial:main",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			recBus := &recordingBus{}
+			EvaluateGitHubEventTriggers(context.Background(), recBus, tc.res, []byte(tc.body))
+			require.Equal(t, 1, recBus.publishCount(), "expected 1 bus event")
+			ev, ok := recBus.lastEvent()
+			require.True(t, ok, "expected recorded bus event")
+			require.Equal(t, tc.wantContextHeader, ev.ContextHeader, "ev.ContextHeader")
+			require.Equal(t, tc.wantTargets, ev.Targets, "ev.Targets")
 		})
 	}
 }

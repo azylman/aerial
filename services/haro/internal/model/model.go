@@ -249,12 +249,13 @@ func NormalizeEffort(effort string) (string, error) {
 }
 
 var (
-	reVanadisBuild    = regexp.MustCompile(`^build-[a-z0-9-]+$`)
-	reVanadisChunk    = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,120}$`)
-	reSMSE164         = regexp.MustCompile(`^\+[1-9]\d{1,14}$`)
-	reAllDigits       = regexp.MustCompile(`^\d+$`)
-	reHexSHA          = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
-	managedEventRepos = map[string]bool{
+	reVanadisBuild       = regexp.MustCompile(`^build-[a-z0-9-]+$`)
+	reVanadisChunk       = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,120}$`)
+	reSMSE164            = regexp.MustCompile(`^\+[1-9]\d{1,14}$`)
+	reAllDigits          = regexp.MustCompile(`^\d+$`)
+	reHexSHA             = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
+	reGithubWorkflowFile = regexp.MustCompile(`^[a-zA-Z0-9._-]+\.ya?ml$`)
+	managedEventRepos    = map[string]bool{
 		"azylman/aerial":          true,
 		"azylman/aerial-config":   true,
 		"azylman/aerial-sidecars": true,
@@ -296,22 +297,57 @@ func validateFlux(target, eventType, normEventType string) (string, error) {
 	return repo, nil
 }
 
+const githubEventPRMerged = "pr_merged"
+
+func validateGithubWorkflowTarget(target, repoPart, normEventType, wfName string) (string, error) {
+	if normEventType == githubEventPRMerged {
+		return "", oops.In(errDomain).Errorf("invalid target %q for github: :workflow: targets are only supported for 'ci_passed' or 'ci_failed'", target)
+	}
+	wfName = strings.TrimSpace(wfName)
+	if wfName == "" || strings.Contains(wfName, "/") || strings.Contains(wfName, "\\") || strings.Contains(wfName, "..") || !reGithubWorkflowFile.MatchString(wfName) {
+		return "", oops.In(errDomain).Errorf("invalid target %q for github: workflow filename must match '^[a-zA-Z0-9._-]+\\.ya?ml$' without slashes or '..'", target)
+	}
+	return repoPart + ":workflow:" + wfName, nil
+}
+
+func validateGithubRunTarget(target, repoPart, normEventType, runStr string) (string, error) {
+	if normEventType == githubEventPRMerged {
+		return "", oops.In(errDomain).Errorf("invalid target %q for github: :run: targets are only supported for 'ci_passed' or 'ci_failed'", target)
+	}
+	runStr = strings.TrimSpace(runStr)
+	if !reAllDigits.MatchString(runStr) {
+		return "", oops.In(errDomain).Errorf("invalid target %q for github: run ID must be a positive integer", target)
+	}
+	runID, err := strconv.ParseInt(runStr, 10, 64)
+	if err != nil || runID <= 0 {
+		return "", oops.In(errDomain).Errorf("invalid target %q for github: run ID must be a positive integer", target)
+	}
+	return fmt.Sprintf("%s:run:%d", repoPart, runID), nil
+}
+
 func validateGithub(target, eventType, normEventType string) (string, error) {
-	if normEventType != "pr_merged" && normEventType != "ci_passed" && normEventType != "ci_failed" {
+	if normEventType != githubEventPRMerged && normEventType != "ci_passed" && normEventType != "ci_failed" {
 		return "", oops.In(errDomain).Errorf("invalid event_type %q for github: expected 'pr_merged', 'ci_passed', or 'ci_failed'", eventType)
 	}
-	repoPart, branchPart, hasBranch := strings.Cut(target, ":")
+	repoPart, qualifier, hasQualifier := strings.Cut(target, ":")
 	if !strings.Contains(repoPart, "/") {
 		repoPart = "azylman/" + repoPart
 	}
 	if !managedEventRepos[repoPart] {
 		return "", oops.In(errDomain).Errorf("invalid target %q for github: repo %q not in managed allowlist", target, repoPart)
 	}
-	if !hasBranch {
+	if !hasQualifier {
 		return repoPart, nil
 	}
 
-	branchPart = strings.TrimPrefix(branchPart, "refs/heads/")
+	if wfName, isWorkflow := strings.CutPrefix(qualifier, "workflow:"); isWorkflow {
+		return validateGithubWorkflowTarget(target, repoPart, normEventType, wfName)
+	}
+	if runStr, isRun := strings.CutPrefix(qualifier, "run:"); isRun {
+		return validateGithubRunTarget(target, repoPart, normEventType, runStr)
+	}
+
+	branchPart := strings.TrimPrefix(qualifier, "refs/heads/")
 	branchPart = strings.TrimSpace(branchPart)
 	if branchPart == "" {
 		return "", oops.In(errDomain).Errorf("invalid target %q for github: branch cannot be empty", target)
