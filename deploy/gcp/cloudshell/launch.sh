@@ -35,8 +35,7 @@ launch_aerial_gcp() {
 
   printf 'terraform {\n  backend "gcs" {}\n}\n' > "${tf_dir}/backend_override.tf"
   terraform -chdir="${tf_dir}" init -reconfigure -backend-config="bucket=${state_bucket}" -backend-config="prefix=aerial/terraform.tfstate"
-
-  local state_list
+  local state_list preview_host=""
   state_list="$(terraform -chdir="${tf_dir}" state list)"
   if grep -qx 'google_compute_instance.aerial_vm' <<<"${state_list}"; then
     existing_vm="$(terraform -chdir="${tf_dir}" output -raw vm_name 2>/dev/null || echo "aerial-node")"
@@ -47,7 +46,7 @@ launch_aerial_gcp() {
       echo "WARNING: Changing region, zone, or Tailscale/Cloudflare inputs replaces the VM and wipes its boot disk."
     fi
   fi
-
+  [[ -z "${WEB_HOST:-}" ]] || preview_host="8080-${WEB_HOST}"
   if [[ "${run_apply}" == "true" ]]; then
     read -rp "GCP zone [${region}-a]: " zone; zone="${zone:-${region}-a}"
     echo "Optional Tailscale: private Day-2 dashboards (/setup, Console, Grafana) + --accept-routes for Home LAN access."
@@ -55,7 +54,9 @@ launch_aerial_gcp() {
     [[ -z "${tailscale_auth_key}" ]] || enable_tailscale="true"
     read -rsp "Optional Cloudflare Tunnel token (empty to skip): " cloudflare_tunnel_token; echo ""
     export TF_VAR_tailscale_auth_key="${tailscale_auth_key}" TF_VAR_cloudflare_tunnel_token="${cloudflare_tunnel_token}"
-    terraform -chdir="${tf_dir}" apply -var="project_id=${project_id}" -var="region=${region}" -var="zone=${zone}" -var="enable_tailscale=${enable_tailscale}"
+    local tf_vars=(-var="project_id=${project_id}" -var="region=${region}" -var="zone=${zone}" -var="enable_tailscale=${enable_tailscale}")
+    [[ -z "${preview_host}" ]] || tf_vars+=(-var="setup_wizard_allowed_hosts=${preview_host}")
+    terraform -chdir="${tf_dir}" apply "${tf_vars[@]}"
     unset TF_VAR_tailscale_auth_key TF_VAR_cloudflare_tunnel_token tailscale_auth_key cloudflare_tunnel_token
   fi
 
@@ -80,13 +81,14 @@ launch_aerial_gcp() {
 
   setup_path="${setup_url#http://127.0.0.1:8080}"
   preview_url="http://127.0.0.1:8080${setup_path}"
-  if [[ -n "${WEB_HOST:-}" ]]; then
-    local preview_host="8080-${WEB_HOST}"
+  if [[ -n "${preview_host}" ]]; then
     preview_url="https://${preview_host}${setup_path}"
-    gcloud compute ssh "${vm_name}" --zone="${vm_zone}" --project="${project_id}" --tunnel-through-iap --quiet \
-      --command="sudo k3s kubectl -n default create configmap setup-wizard-env --from-literal=ALLOWED_HOSTS=${preview_host} --dry-run=client -o yaml | sudo k3s kubectl apply -f - && sudo k3s kubectl -n default rollout restart deployment/setup-wizard && sudo k3s kubectl -n default rollout status deployment/setup-wizard --timeout=120s"
+    local current_hosts
+    current_hosts="$(gcloud compute ssh "${vm_name}" --zone="${vm_zone}" --project="${project_id}" --tunnel-through-iap --quiet --command="sudo k3s kubectl -n default get configmap setup-wizard-env -o jsonpath='{.data.ALLOWED_HOSTS}' 2>/dev/null || true" 2>/dev/null || true)"
+    if [[ "${current_hosts}" != "${preview_host}" ]]; then
+      gcloud compute ssh "${vm_name}" --zone="${vm_zone}" --project="${project_id}" --tunnel-through-iap --quiet --command="sudo k3s kubectl -n default create configmap setup-wizard-env --from-literal=ALLOWED_HOSTS=${preview_host} --dry-run=client -o yaml | sudo k3s kubectl apply -f - && sudo k3s kubectl -n default rollout restart deployment/setup-wizard && sudo k3s kubectl -n default rollout status deployment/setup-wizard --timeout=120s"
+    fi
   fi
-
   echo "Cloud Shell Web Preview (port 8080): ${preview_url}"
   echo "Google OAuth Consent:     ${oauth_consent_url}"
   echo "Google OAuth Credentials: ${oauth_creds_url}"

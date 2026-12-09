@@ -3034,6 +3034,65 @@ summary:focus-visible,
   line-height: 1.55;
 }
 
+.deploy-options-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+}
+
+@media (min-width: 900px) {
+  .deploy-options-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.deploy-option-card {
+  background-color: var(--ae-canvas);
+  border: 1px solid var(--ae-border);
+  border-radius: 0.625rem;
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.deploy-option-gcp {
+  border-color: rgb(var(--ae-accent-rgb) / 0.45);
+}
+
+.deploy-option-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.deploy-option-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--ae-ink);
+  margin: 0;
+}
+
+.deploy-option-desc {
+  font-size: 0.875rem;
+  color: var(--ae-ink-muted);
+  line-height: 1.55;
+  margin: 0;
+}
+
+.deploy-option-actions {
+  margin-top: auto;
+  padding-top: 0.25rem;
+}
+
+.deploy-option-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 .terminal-code-block {
   background-color: var(--ae-canvas);
   border: 1px solid var(--ae-border);
