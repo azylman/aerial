@@ -1,4 +1,4 @@
-h1:T8ScDWYhKVRRWlp5AASk0n3sH3tmR2zRasAPMEFwswg=
+h1:gMozBTPPQBkCBkpo2amCPKvIaEwOpEa8hfhDZqNJcXc=
 20261001221347_baseline.sql h1:uwrTrII8CWvC/4E6FLZx5vGvYuO48AxqjCh+Wi/43kg=
 20261002155428_add_pr_registry.sql h1:tfYt/SDhTn/o/uTIcpHMD+XnpPELqiYySBkrwS+imJQ=
 20261002164500_add_river_queue.sql h1:TOtzV6uJrR9mibPzmVN8RRQ7fVAS95WmFLTvMQ9vETk=
@@ -64,3 +64,4 @@ h1:T8ScDWYhKVRRWlp5AASk0n3sH3tmR2zRasAPMEFwswg=
 20261205234958_add_approvals_output_mode.sql h1:LMDuj+1m2hQQmPQqkV6KcDoURXaveaX9KWN0/mSBPLo=
 20261207195438_add_oauth_tables.sql h1:UUFwBQsQ96j2sQ3DrFFbPopbRqNy24wfor6HTtW4T/Q=
 20261208220103_oauth_multi_account.sql h1:Adb9ljUmLoXg4jByBHX0g8V4snrPCJxFBQURz2fgUU4=
+20261209233049_add_event_triggers_matchers.sql h1:eysp9sGpWBC03+Rf7vxJ4oWVtQfROzcbWiXLEatk1oE=

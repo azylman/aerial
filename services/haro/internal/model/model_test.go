@@ -241,6 +241,75 @@ func TestPureHelpers_ValidateEventWatchSpec(t *testing.T) {
 	}
 }
 
+func TestValidateEventWatchMatchers(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		matchers     []EventMatcher
+		extraSources []string
+		want         []EventMatcher
+		wantErr      bool
+	}{
+		{
+			name:     "empty slice rejected",
+			matchers: nil,
+			wantErr:  true,
+		},
+		{
+			name: "single matcher normalized",
+			matchers: []EventMatcher{
+				{Source: "Bsky", Target: " main ", EventType: "POST.REPLY"},
+			},
+			want: []EventMatcher{
+				{Source: "bsky", Target: "main", EventType: "post.reply"},
+			},
+		},
+		{
+			name: "deduplicates normalized tuples preserving order",
+			matchers: []EventMatcher{
+				{Source: "bsky", Target: "main", EventType: "mention"},
+				{Source: "X", Target: "main", EventType: "MENTION"},
+				{Source: "BSKY", Target: " main ", EventType: "MENTION"},
+				{Source: "bsky", Target: "main", EventType: "dm"},
+			},
+			want: []EventMatcher{
+				{Source: "bsky", Target: "main", EventType: "mention"},
+				{Source: "x", Target: "main", EventType: "mention"},
+				{Source: "bsky", Target: "main", EventType: "dm"},
+			},
+		},
+		{
+			name: "extra source allowed",
+			matchers: []EventMatcher{
+				{Source: "Camera", Target: "front_door", EventType: "PERSON"},
+			},
+			extraSources: []string{"camera"},
+			want: []EventMatcher{
+				{Source: "camera", Target: "front_door", EventType: "person"},
+			},
+		},
+		{
+			name: "invalid second matcher rejected",
+			matchers: []EventMatcher{
+				{Source: "bsky", Target: "main", EventType: "mention"},
+				{Source: "unknown", Target: "main", EventType: "mention"},
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := ValidateEventWatchMatchers(tc.matchers, tc.extraSources...)
+			require.Equal(t, tc.wantErr, err != nil, "ValidateEventWatchMatchers() err = %v, wantErr = %v", err, tc.wantErr)
+			if !tc.wantErr {
+				assert.Equal(t, tc.want, got)
+			}
+		})
+	}
+}
+
 func TestPureHelpers_FormatEventTriggerPrompt(t *testing.T) {
 	tests := []struct {
 		name    string

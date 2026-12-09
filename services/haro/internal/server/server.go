@@ -98,9 +98,9 @@ const serverInstructions = `Pick the schedule type by delivery semantics:
 - schedule_recurring: unconditional message on every cron tick.
 - schedule_heartbeat: silent periodic polling that messages only when state materially changes.
 - schedule_once: one-time delayed reminder.
-- watch_event: fires on an external event (vanadis_build [completed/failed], vanadis_chunk [merged/completed/failed], flux [sync_success/sync_failed], github [pr_merged/ci_passed/ci_failed on owner/repo[:branch]], sms [received on E.164 or '*'], bsky, x, plus configured extra sources like camera); one-shot unless persistent=true.
-Create calls return the ID other tools need. list_schedules omits event watches; use list_event_watches / cancel_event_watch.
-Prefer update_cron_schedule or update_heartbeat over cancel + recreate so the ID stays stable; get_schedule returns the full prompt. cancel_schedule deletes permanently.`
+- watch_event: fires on one or more external event matchers (vanadis_build [completed/failed], vanadis_chunk [merged/completed/failed], flux [sync_success/sync_failed], github [pr_merged/ci_passed/ci_failed on owner/repo[:branch]], sms [received on E.164 or '*'], bsky, x, plus configured extra sources like camera); one-shot unless persistent=true.
+Create calls return the ID other tools need. list_schedules omits event watches; use list_event_watches / update_event_watch / cancel_event_watch.
+Prefer update_cron_schedule, update_heartbeat, or update_event_watch over cancel + recreate so the ID stays stable; get_schedule returns the full prompt. cancel_schedule deletes permanently.`
 
 func NewServer(handler *tools.ToolHandler, dispatcher ...dispatch.PromptDispatcher) *Server {
 	if handler == nil {
@@ -454,6 +454,31 @@ func (s *Server) registerScheduleQueryTools() {
 	})
 }
 
+func (s *Server) authorizeEventWatchVerb(ctx context.Context, verb, watchID, id, scheduleID string) error {
+	if !s.authEnabled() {
+		return nil
+	}
+	resolvedID := strings.TrimSpace(watchID)
+	if resolvedID == "" {
+		resolvedID = strings.TrimSpace(id)
+	}
+	if resolvedID == "" {
+		resolvedID = strings.TrimSpace(scheduleID)
+	}
+	trig, err := store.GetEventTrigger(ctx, s.handler.DB, resolvedID)
+	if err != nil {
+		return err
+	}
+	return s.authorizeScheduleVerb(ctx, verb, trig.Agent)
+}
+
+func (s *Server) extraEventSources() []string {
+	if s.handler != nil && s.handler.Cfg != nil {
+		return s.handler.Cfg.ExtraEventSources
+	}
+	return nil
+}
+
 func (s *Server) registerEventTools() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "watch_event",
@@ -468,11 +493,7 @@ func (s *Server) registerEventTools() {
 			return nil, nil, valErr
 		}
 		args.Agent = validated
-		var extraSources []string
-		if s.handler != nil && s.handler.Cfg != nil {
-			extraSources = s.handler.Cfg.ExtraEventSources
-		}
-		res, err := tools.HandleWatchEvent(ctx, s.handler.DB, args.ToMap(), extraSources...)
+		res, err := tools.HandleWatchEvent(ctx, s.handler.DB, args.ToMap(), s.extraEventSources()...)
 		return res, nil, err
 	})
 
@@ -488,24 +509,22 @@ func (s *Server) registerEventTools() {
 	})
 
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
+		Name:        "update_event_watch",
+		Description: "Update an existing event watch trigger in-place (channel_id, matchers or scalar source/target/event_type, prompt, effort, or persistent) without changing its watch ID.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.UpdateEventWatchArgs) (*mcp.CallToolResult, any, error) {
+		if err := s.authorizeEventWatchVerb(ctx, "update", args.WatchID, args.ID, args.ScheduleID); err != nil {
+			return nil, nil, err
+		}
+		res, err := tools.HandleUpdateEventWatch(ctx, s.handler.DB, args.ToMap(), s.extraEventSources()...)
+		return res, nil, err
+	})
+
+	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "cancel_event_watch",
 		Description: "Cancel an active deterministic event watch trigger by watch ID.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.CancelEventWatchArgs) (*mcp.CallToolResult, any, error) {
-		if s.authEnabled() {
-			id := strings.TrimSpace(args.WatchID)
-			if id == "" {
-				id = strings.TrimSpace(args.ID)
-			}
-			if id == "" {
-				id = strings.TrimSpace(args.ScheduleID)
-			}
-			trig, err := store.GetEventTrigger(ctx, s.handler.DB, id)
-			if err != nil {
-				return nil, nil, err
-			}
-			if err := s.authorizeScheduleVerb(ctx, "delete", trig.Agent); err != nil {
-				return nil, nil, err
-			}
+		if err := s.authorizeEventWatchVerb(ctx, "delete", args.WatchID, args.ID, args.ScheduleID); err != nil {
+			return nil, nil, err
 		}
 		res, err := tools.HandleCancelEventWatch(ctx, s.handler.DB, args.ToMap())
 		return res, nil, err
