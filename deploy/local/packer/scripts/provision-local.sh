@@ -22,17 +22,8 @@ if ! /usr/local/bin/k3s kubectl get namespace flux-system >/dev/null 2>&1; then
   /usr/local/bin/k3s kubectl apply --server-side -f /opt/aerial/bootstrap/flux-install.yaml
 fi
 
-if ! /usr/local/bin/k3s kubectl -n default get secret setup-wizard-token >/dev/null 2>&1; then
-  token="$(openssl rand -hex 32)"
-  /usr/local/bin/k3s kubectl -n default create secret generic setup-wizard-token \
-    --from-literal="SETUP_TOKEN=${token}"
-else
-  token="$(/usr/local/bin/k3s kubectl -n default get secret setup-wizard-token \
-    -o jsonpath='{.data.SETUP_TOKEN}' | base64 -d)"
-fi
-
 umask 077
-printf 'http://127.0.0.1:30090/setup?token=%s\n' "${token}" > /var/lib/aerial/setup-wizard-url.txt
+printf 'http://127.0.0.1:30090/setup\n' > /var/lib/aerial/setup-wizard-url.txt
 chmod 0600 /var/lib/aerial/setup-wizard-url.txt
 
 /usr/local/bin/k3s kubectl apply -f /opt/aerial/bootstrap/setup-wizard.yaml

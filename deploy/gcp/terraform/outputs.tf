@@ -23,11 +23,6 @@ output "iap_tunnel_command" {
   value       = "gcloud compute start-iap-tunnel ${google_compute_instance.aerial_vm.name} 30090 --local-host-port=localhost:8080 --zone=${google_compute_instance.aerial_vm.zone} --project=${var.project_id}"
 }
 
-output "setup_token_fetch_command" {
-  description = "Command to fetch the one-time Setup Wizard URL and token over IAP SSH."
-  value       = "gcloud compute ssh ${google_compute_instance.aerial_vm.name} --zone=${google_compute_instance.aerial_vm.zone} --project=${var.project_id} --tunnel-through-iap --command=\"sudo cat /var/lib/aerial/setup-wizard-url.txt\""
-}
-
 output "google_oauth_consent_url" {
   description = "Project-scoped Google Cloud Console URL to configure the OAuth consent screen."
   value       = "https://console.cloud.google.com/apis/credentials/consent?project=${var.project_id}"
