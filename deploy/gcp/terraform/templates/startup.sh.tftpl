@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export DEBIAN_FRONTEND=noninteractive
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+
+IMAGE_REGISTRY="${image_registry}"
+ENABLE_TAILSCALE="${enable_tailscale}"
+TAILSCALE_AUTH_KEY="${tailscale_auth_key}"
+TAILSCALE_ACCEPT_ROUTES="${tailscale_accept_routes}"
+CLOUDFLARE_TUNNEL_TOKEN="${cloudflare_tunnel_token}"
+
+KUBELET_CONF_DIR="/var/lib/rancher/k3s/agent/etc/kubelet.conf.d"
+CRED_PROVIDER_DIR="/var/lib/rancher/k3s/agent/credential-provider"
+CRED_PROVIDER_BIN_DIR="$${CRED_PROVIDER_DIR}/bin"
+CRED_PROVIDER_CONFIG="$${CRED_PROVIDER_DIR}/config.yaml"
+BOOTSTRAP_MANIFEST="/opt/aerial/bootstrap/setup-wizard.yaml"
+BOOTSTRAP_FALLBACK_URL="https://raw.githubusercontent.com/azylman/aerial/main/k8s/bootstrap/setup-wizard.yaml"
+
+log() {
+  echo "[aerial-startup] $*"
+}
+
+log "Ensuring persistent data directories exist"
+install -d -m 0755 -o 1000 -g 1000 \
+  /var/lib/aerial \
+  /var/lib/aerial/brain-data \
+  /var/lib/aerial/ci-cache \
+  /var/lib/aerial/codex-auth
+
+log "Configuring Kubelet parallel image pulls"
+install -d -m 0755 "$${KUBELET_CONF_DIR}"
+cat > "$${KUBELET_CONF_DIR}/10-parallel-pulls.conf" <<'EOF'
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+serializeImagePulls: false
+maxParallelImagePulls: 4
+EOF
+
+log "Configuring Kubelet GCP Artifact Registry credential provider (*.pkg.dev)"
+install -d -m 0755 "$${CRED_PROVIDER_BIN_DIR}"
+if [[ ! -x "$${CRED_PROVIDER_BIN_DIR}/auth-provider-gcp" ]]; then
+  ARCH="$(dpkg --print-architecture)"
+  case "$${ARCH}" in
+    amd64) GCP_ARCH="amd64" ;;
+    arm64) GCP_ARCH="arm64" ;;
+    *)
+      log "Unsupported architecture: $${ARCH}"
+      exit 1
+      ;;
+  esac
+  curl -fsSL "https://storage.googleapis.com/k8s-staging-cloud-provider-gcp/auth-provider-gcp/latest/linux/$${GCP_ARCH}/auth-provider-gcp" \
+    -o "$${CRED_PROVIDER_BIN_DIR}/auth-provider-gcp"
+  chmod 0755 "$${CRED_PROVIDER_BIN_DIR}/auth-provider-gcp"
+fi
+
+cat > "$${CRED_PROVIDER_CONFIG}" <<'EOF'
+apiVersion: kubelet.config.k8s.io/v1
+kind: CredentialProviderConfig
+providers:
+  - name: auth-provider-gcp
+    matchImages:
+      - "gcr.io"
+      - "*.gcr.io"
+      - "*.pkg.dev"
+    defaultCacheDuration: "12h"
+    apiVersion: credentialprovider.kubelet.k8s.io/v1
+    args:
+      - get-credentials
+EOF
+
+log "Writing k3s configuration with Kubelet credential provider flags"
+install -d -m 0755 /etc/rancher/k3s
+cat > /etc/rancher/k3s/config.yaml <<EOF
+kubelet-arg:
+  - "image-credential-provider-config=$${CRED_PROVIDER_CONFIG}"
+  - "image-credential-provider-bin-dir=$${CRED_PROVIDER_BIN_DIR}"
+EOF
+
+if [[ -x /usr/local/bin/k3s ]]; then
+  log "Detected pre-baked k3s binary; enabling and starting k3s.service"
+  systemctl enable --now k3s.service
+else
+  log "Installing k3s on stock Ubuntu"
+  curl -sfL https://get.k3s.io | sh -s - server
+fi
+
+log "Waiting for k3s node to become Ready"
+for _ in $(seq 1 60); do
+  if /usr/local/bin/kubectl get nodes 2>/dev/null | grep -q " Ready"; then
+    break
+  fi
+  sleep 2
+done
+
+if ! command -v flux >/dev/null 2>&1; then
+  log "Installing flux CLI"
+  curl -fsSL https://fluxcd.io/install.sh | bash
+fi
+
+log "Ensuring Flux CD controllers are installed"
+if ! /usr/local/bin/kubectl get namespace flux-system >/dev/null 2>&1; then
+  flux install
+fi
+
+log "Ensuring setup-wizard-token Secret exists"
+if /usr/local/bin/kubectl -n default get secret setup-wizard-token >/dev/null 2>&1; then
+  SETUP_TOKEN="$(/usr/local/bin/kubectl -n default get secret setup-wizard-token -o jsonpath='{.data.SETUP_TOKEN}' | base64 -d)"
+else
+  SETUP_TOKEN="$(openssl rand -hex 32)"
+  /usr/local/bin/kubectl -n default create secret generic setup-wizard-token \
+    --from-literal="SETUP_TOKEN=$${SETUP_TOKEN}"
+fi
+
+log "Applying Setup Wizard bootstrap manifest"
+TMP_MANIFEST="$(mktemp)"
+trap 'rm -f "$${TMP_MANIFEST}"' EXIT
+if [[ -f "$${BOOTSTRAP_MANIFEST}" ]]; then
+  cp "$${BOOTSTRAP_MANIFEST}" "$${TMP_MANIFEST}"
+else
+  curl -fsSL "$${BOOTSTRAP_FALLBACK_URL}" -o "$${TMP_MANIFEST}"
+fi
+
+if [[ -n "$${IMAGE_REGISTRY}" && "$${IMAGE_REGISTRY}" != "ghcr.io/azylman" ]]; then
+  sed -i "s|ghcr.io/azylman|$${IMAGE_REGISTRY}|g" "$${TMP_MANIFEST}"
+fi
+
+/usr/local/bin/kubectl apply -f "$${TMP_MANIFEST}"
+
+log "Waiting for deployment/setup-wizard rollout on NodePort 30090"
+/usr/local/bin/kubectl -n default rollout status deployment/setup-wizard --timeout=180s
+
+log "Writing Setup Wizard URL to /var/lib/aerial/setup-wizard-url.txt"
+umask 0177
+printf 'http://127.0.0.1:8080/setup?token=%s\n' "$${SETUP_TOKEN}" > /var/lib/aerial/setup-wizard-url.txt
+chmod 0600 /var/lib/aerial/setup-wizard-url.txt
+
+if [[ "$${ENABLE_TAILSCALE}" == "true" && -n "$${TAILSCALE_AUTH_KEY}" ]]; then
+  log "Configuring Tailscale for private Day-2 dashboards and Home LAN subnet routing"
+  if ! command -v tailscale >/dev/null 2>&1; then
+    curl -fsSL https://tailscale.com/install.sh | sh
+  fi
+  systemctl enable --now tailscaled
+  TS_ARGS=(--authkey="$${TAILSCALE_AUTH_KEY}" --ssh=false)
+  if [[ "$${TAILSCALE_ACCEPT_ROUTES}" == "true" ]]; then
+    TS_ARGS+=(--accept-routes)
+  fi
+  tailscale up "$${TS_ARGS[@]}"
+fi
+
+if [[ -n "$${CLOUDFLARE_TUNNEL_TOKEN}" ]]; then
+  log "Configuring Cloudflare Tunnel (cloudflared)"
+  if ! command -v cloudflared >/dev/null 2>&1; then
+    ARCH="$(dpkg --print-architecture)"
+    curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$${ARCH}.deb" \
+      -o /tmp/cloudflared.deb
+    dpkg -i /tmp/cloudflared.deb
+    rm -f /tmp/cloudflared.deb
+  fi
+  if ! systemctl is-active --quiet cloudflared; then
+    cloudflared service install "$${CLOUDFLARE_TUNNEL_TOKEN}"
+  fi
+fi
+
+log "Aerial GCP node bootstrap complete"
