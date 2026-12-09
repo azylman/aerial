@@ -3,7 +3,6 @@
 package guard
 
 import (
-	"crypto/subtle"
 	"net"
 	"net/http"
 	"net/netip"
@@ -17,22 +16,13 @@ const (
 	SetupHeader = "X-Aerial-Setup"
 	// SetupHeaderValue is the required value for SetupHeader.
 	SetupHeaderValue = "1"
-	// SetupTokenHeader is the header carrying the one-time setup token when
-	// SetupToken is configured.
-	SetupTokenHeader = "X-Aerial-Setup-Token"
 )
 
-// Options configures host allowlisting and setup token authentication for the guard middleware.
+// Options configures host allowlisting for the guard middleware.
 type Options struct {
 	// AllowedHosts lists additional exact hostnames (without port) permitted in
 	// the HTTP Host header alongside built-in local, LAN, and Tailscale hosts.
 	AllowedHosts []string
-	// SetupToken, when non-empty, must be presented via X-Aerial-Setup-Token
-	// or Authorization: Bearer <token> on all guarded requests (except GET
-	// /api/github/callback, which is gated by its single-use manifest state,
-	// and GET /api/github/setup-callback, which is gated by App JWT
-	// installation ownership verification).
-	SetupToken string
 }
 
 // Middleware wraps next with default LAN/local Host validation and strict
@@ -50,21 +40,12 @@ func NewMiddleware(opts Options) func(http.Handler) http.Handler {
 		}
 	}
 
-	expectedToken := strings.TrimSpace(opts.SetupToken)
-
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			reqHost, reqPort, ok := splitHostPort(r.Host)
 			if !ok || !isAllowedHost(reqHost, extra) {
 				http.Error(w, "forbidden: disallowed host", http.StatusForbidden)
 				return
-			}
-
-			if expectedToken != "" && !isTokenExemptRequest(r) {
-				if !hasValidSetupToken(r, expectedToken) {
-					http.Error(w, "unauthorized: missing or invalid setup token", http.StatusUnauthorized)
-					return
-				}
 			}
 
 			if !isSafeMethod(r.Method) {
@@ -91,21 +72,6 @@ func validateCSRFHeaders(r *http.Request, reqHost, reqPort string) string {
 		return "forbidden: origin mismatch"
 	}
 	return ""
-}
-
-func isTokenExemptRequest(r *http.Request) bool {
-	return r.Method == http.MethodGet &&
-		(r.URL.Path == "/api/github/callback" || r.URL.Path == "/api/github/setup-callback")
-}
-
-func hasValidSetupToken(r *http.Request, expected string) bool {
-	presented := strings.TrimSpace(r.Header.Get(SetupTokenHeader))
-	if presented == "" {
-		if auth := strings.TrimSpace(r.Header.Get("Authorization")); len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ") {
-			presented = strings.TrimSpace(auth[7:])
-		}
-	}
-	return len(presented) == len(expected) && subtle.ConstantTimeCompare([]byte(presented), []byte(expected)) == 1
 }
 
 func isSafeMethod(method string) bool {
