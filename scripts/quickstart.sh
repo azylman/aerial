@@ -58,11 +58,25 @@ ensure_setup_token
 echo "Deploying First-Boot Setup Wizard from $BOOTSTRAP_REF..."
 if [ -d "$BOOTSTRAP_REF" ]; then kubectl apply -k "$BOOTSTRAP_REF"; else kubectl apply -f "$BOOTSTRAP_REF"; fi
 kubectl rollout status deployment/setup-wizard -n default --timeout="${AERIAL_WAIT_TIMEOUT:-5m}"
+is_private_or_cgnat_ipv4() {
+  printf '%s\n' "$1" | awk '
+    $0 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {
+      split($0, o, ".")
+      a = o[1]+0; b = o[2]+0
+      if (a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 100 && b >= 64 && b <= 127)) {
+        print $0; exit
+      }
+    }'
+}
 lan_ip=""
-if command -v hostname >/dev/null 2>&1; then
+if command -v ip >/dev/null 2>&1; then
+  route_ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1; i<=NF; i++) if ($i == "src") { print $(i+1); exit }}' || true)"
+  [ -n "$route_ip" ] && lan_ip="$(is_private_or_cgnat_ipv4 "$route_ip" || true)"
+fi
+if [ -z "$lan_ip" ] && command -v hostname >/dev/null 2>&1; then
   lan_ip="$(hostname -I 2>/dev/null | awk '{
     for (i=1; i<=NF; i++) {
-      if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) {
+      if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && $i !~ /^10\.42\./ && $i !~ /^172\.17\./) {
         split($i, o, ".")
         a = o[1]+0; b = o[2]+0
         if (a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 100 && b >= 64 && b <= 127)) {

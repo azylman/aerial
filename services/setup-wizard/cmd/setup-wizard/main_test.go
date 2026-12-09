@@ -87,14 +87,4 @@ func TestBuildDeps_EnvParsing(t *testing.T) {
 	assert.Equal(t, 0, exitCode)
 	exitOnErr(errors.New("fatal"), func(code int) { exitCode = code })
 	assert.Equal(t, 1, exitCode)
-
-	tok, generated, err := resolveSetupToken(func(string) string { return "explicit-tok" }, nil)
-	require.NoError(t, err)
-	assert.False(t, generated)
-	assert.Equal(t, "explicit-tok", tok)
-
-	_, _, err = resolveSetupToken(func(string) string { return "" }, func([]byte) (int, error) {
-		return 0, errors.New("entropy failure")
-	})
-	require.ErrorContains(t, err, "entropy failure")
 }

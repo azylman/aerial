@@ -154,7 +154,7 @@ spec:
                 secretKeyRef:
                   name: setup-wizard-token
                   key: SETUP_TOKEN
-                  optional: true
+                  optional: false
             - name: STATIC_DIR
               value: /app/web
             - name: INFISICAL_ENV

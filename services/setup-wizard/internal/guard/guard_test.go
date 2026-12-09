@@ -283,7 +283,7 @@ func TestNewMiddleware_SetupTokenAuth(t *testing.T) {
 			name:       "wrong token rejected",
 			method:     http.MethodPost,
 			path:       "/api/bootstrap",
-			tokenHdr:   "wrong-token",
+			tokenHdr:   "secret-setup-token-124",
 			wantStatus: http.StatusUnauthorized,
 		},
 		{
