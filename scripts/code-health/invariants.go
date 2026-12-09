@@ -205,6 +205,47 @@ func isRuleSizeTarget(rel string) bool {
 	return false
 }
 
+// unbundledVanillaUIAllowlist grandfathers existing unbundled vanilla JS UIs
+// until they are migrated to Vite + React + TypeScript.
+var unbundledVanillaUIAllowlist = map[string]bool{
+	"services/setup-wizard/web/app.js": true,
+}
+
+func isUnbundledVanillaUIPath(rel string) bool {
+	if !strings.HasSuffix(rel, ".js") || unbundledVanillaUIAllowlist[rel] {
+		return false
+	}
+	parts := strings.Split(rel, "/")
+	if len(parts) < 4 || parts[0] != "services" || parts[1] == "" {
+		return false
+	}
+	if parts[2] != "web" && parts[2] != "static" {
+		return false
+	}
+	for _, seg := range parts[3 : len(parts)-1] {
+		if seg == "dist" || seg == "assets" {
+			return false
+		}
+	}
+	return true
+}
+
+func checkNoUnbundledVanillaUI(absRoot string, targets []string) []string {
+	var violations []string
+	for _, rel := range targets {
+		if !isUnbundledVanillaUIPath(rel) {
+			continue
+		}
+		full := filepath.Join(absRoot, filepath.FromSlash(rel))
+		info, err := os.Stat(full)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		violations = append(violations, rel+": unbundled vanilla JS UI file detected; build UIs with Vite + React + TypeScript per .agents/skills/discord/frontend-design/SKILL.md (matching services/console/ui/)")
+	}
+	return violations
+}
+
 func checkRuleMarkdownSize(absRoot string, targets []string) []string {
 	var violations []string
 	for _, rel := range targets {

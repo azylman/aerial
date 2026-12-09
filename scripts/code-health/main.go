@@ -177,6 +177,7 @@ func runCheck(absRoot, baselinePath string, targets, testTargets []string, r rul
 	violations = append(violations, checkUTF8BOM(absRoot, allTargets)...)
 	violations = append(violations, checkNoMainInTests(absRoot, testTargets)...)
 	violations = append(violations, checkRuleMarkdownSize(absRoot, allTargets)...)
+	violations = append(violations, checkNoUnbundledVanillaUI(absRoot, allTargets)...)
 	violations = append(violations, checkRenovateConfig(absRoot)...)
 	violations = append(violations, checkCNPGImmutability(absRoot)...)
 	if len(violations) > 0 {
