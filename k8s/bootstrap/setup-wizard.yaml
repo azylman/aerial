@@ -157,6 +157,12 @@ spec:
                   optional: false
             - name: STATIC_DIR
               value: /app/web
+            - name: ALLOWED_HOSTS
+              valueFrom:
+                configMapKeyRef:
+                  name: setup-wizard-env
+                  key: ALLOWED_HOSTS
+                  optional: true
             - name: INFISICAL_ENV
               value: default
             - name: INFISICAL_TOKEN
