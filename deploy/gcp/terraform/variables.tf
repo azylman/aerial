@@ -46,15 +46,15 @@ variable "boot_disk_type" {
 }
 
 variable "image_project" {
-  description = "GCP project hosting the boot disk image (default: stock Ubuntu 26.04 LTS; override to use a hosted Aerial Packer golden image)."
+  description = "GCP project hosting the boot disk image (default: public Aerial Packer golden image project; override to ubuntu-os-cloud for stock Ubuntu 26.04 LTS)."
   type        = string
-  default     = "ubuntu-os-cloud"
+  default     = "aerial-public"
 }
 
 variable "image_family" {
-  description = "GCP image family for the boot disk (default: ubuntu-2604-lts-amd64; override to aerial-k3s-ubuntu-2604-amd64 for golden image)."
+  description = "GCP image family for the boot disk (default: aerial-k3s-ubuntu-2604-amd64 golden image; override to ubuntu-2604-lts-amd64 for stock Ubuntu)."
   type        = string
-  default     = "ubuntu-2604-lts-amd64"
+  default     = "aerial-k3s-ubuntu-2604-amd64"
 }
 
 variable "enable_cloud_nat" {

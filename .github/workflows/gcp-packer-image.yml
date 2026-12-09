@@ -1,6 +1,13 @@
 name: gcp-packer-image
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'deploy/gcp/packer/**'
+      - 'k8s/bootstrap/setup-wizard.yaml'
+      - '.github/workflows/gcp-packer-image.yml'
   pull_request:
     paths:
       - 'deploy/gcp/packer/**'
@@ -58,7 +65,8 @@ jobs:
     name: Build GCP Golden Image
     needs: validate
     if: >-
-      (github.event_name == 'schedule' ||
+      (github.event_name == 'push' ||
+        github.event_name == 'schedule' ||
         (github.event_name == 'workflow_dispatch' && !inputs.validate_only)) &&
       vars.GCP_WIF_PROVIDER != '' &&
       vars.GCP_PACKER_SA != '' &&
