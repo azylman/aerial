@@ -2,6 +2,7 @@ filegroup(
     name = "web",
     srcs = [
         "app.js",
+        "favicon.svg",
         "index.html",
         "manifest.webmanifest",
         "styles.css",
