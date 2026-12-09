@@ -217,6 +217,15 @@
             </details>
 
             <div id="bootstrap-status" class="status-banner hidden" role="status"></div>
+
+            <details class="help-disclosure">
+              <summary>Need help setting up your GitHub config repo?</summary>
+              <ol class="help-steps">
+                <li>Create a private repository from the <a href="https://github.com/azylman/aerial-config-example" target="_blank" rel="noopener noreferrer">aerial-config-example template</a> and paste its URL above.</li>
+                <li>Click <strong>Connect GitHub App</strong> to create and install your zero-PAT app on that repository.</li>
+                <li>Find your <strong>Installation ID</strong> at <a href="https://github.com/settings/installations" target="_blank" rel="noopener noreferrer">GitHub Installations</a> — open the app's <strong>Configure</strong> page and copy the numeric ID at the end of the URL (<code>/installations/&lt;ID&gt;</code>).</li>
+              </ol>
+            </details>
           </div>
 
           <div class="screen-footer">
@@ -248,13 +257,15 @@
 
           <div class="form-surface">
             <div id="engine-secrets-container"></div>
+            <div id="engine-help-container"></div>
 
             <details class="advanced-disclosure" id="screen-4-advanced">
               <summary id="screen-4-advanced-summary">Advanced &middot; Default model</summary>
               <div class="advanced-body">
                 <div class="field">
-                  <label for="engine-model">Default Model</label>
-                  <input id="engine-model" type="text" placeholder="Model identifier" />
+                  <label for="engine-model-select">Default Model</label>
+                  <select id="engine-model-select"></select>
+                  <input id="engine-model" class="hidden" type="text" placeholder="Enter custom model identifier" autocomplete="off" />
                 </div>
                 <label class="switch-row">
                   <span class="switch-label">Set as default engine in <code>config.yaml</code></span>
@@ -393,6 +404,15 @@
             </details>
 
             <div id="google-status" class="status-banner hidden" role="status"></div>
+
+            <details class="help-disclosure">
+              <summary>Need help setting up Google?</summary>
+              <ol class="help-steps">
+                <li>Open the <a href="https://console.cloud.google.com/apis/library" target="_blank" rel="noopener noreferrer">Google Cloud API Library</a> and enable the <strong>Gmail API</strong> and <strong>Google Calendar API</strong>.</li>
+                <li>Configure your <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noopener noreferrer">OAuth Consent Screen</a> and add your email as a test user.</li>
+                <li>Go to <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">Google Cloud Credentials</a>, create an <strong>OAuth 2.0 Client ID</strong>, and paste the Client ID and Client Secret above.</li>
+              </ol>
+            </details>
           </div>
 
           <!-- Home Assistant Panel -->
@@ -409,6 +429,15 @@
               <input id="ha-token" type="password" autocomplete="off" placeholder="Paste Home Assistant token (write-only)" />
             </div>
             <div id="ha-status" class="status-banner hidden" role="status"></div>
+
+            <details class="help-disclosure">
+              <summary>Need help setting up Home Assistant?</summary>
+              <ol class="help-steps">
+                <li>Open your Home Assistant dashboard and click your <strong>Profile</strong> icon in the bottom-left sidebar.</li>
+                <li>Open the <strong>Security</strong> tab and scroll to <strong>Long-Lived Access Tokens</strong> (<a href="https://www.home-assistant.io/docs/authentication/#your-account-profile" target="_blank" rel="noopener noreferrer">Home Assistant docs</a>).</li>
+                <li>Click <strong>Create Token</strong>, copy the token, and paste it above.</li>
+              </ol>
+            </details>
           </div>
 
           <!-- Cloudflare Panel -->
@@ -421,6 +450,15 @@
               <input id="cf-token" type="password" autocomplete="off" placeholder="Paste Cloudflare API token (write-only)" />
             </div>
             <div id="cf-status" class="status-banner hidden" role="status"></div>
+
+            <details class="help-disclosure">
+              <summary>Need help setting up Cloudflare?</summary>
+              <ol class="help-steps">
+                <li>Open <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener noreferrer">Cloudflare API Tokens</a> and click <strong>Create Token</strong>.</li>
+                <li>Grant the permissions you want your assistant to manage (such as DNS, Workers, or Zero Trust Tunnels).</li>
+                <li>Copy the generated token and paste it above.</li>
+              </ol>
+            </details>
           </div>
 
           <!-- Bluesky Panel -->
@@ -431,6 +469,15 @@
             </div>
             <div id="bsky-accounts"></div>
             <div id="bsky-status" class="status-banner hidden" role="status"></div>
+
+            <details class="help-disclosure">
+              <summary>Need help setting up Bluesky?</summary>
+              <ol class="help-steps">
+                <li>Open <a href="https://bsky.app/settings/app-passwords" target="_blank" rel="noopener noreferrer">Bluesky App Passwords</a> (Settings &rarr; Privacy &amp; Security &rarr; App passwords).</li>
+                <li>Click <strong>Add App Password</strong>, name it for your assistant, and copy the generated password.</li>
+                <li>Paste your handle and app password into the account card above.</li>
+              </ol>
+            </details>
           </div>
 
           <!-- X (Twitter) Panel -->
@@ -469,6 +516,15 @@
             </div>
             <div id="x-accounts"></div>
             <div id="x-status" class="status-banner hidden" role="status"></div>
+
+            <details class="help-disclosure">
+              <summary>Need help setting up X?</summary>
+              <ol class="help-steps">
+                <li>Open the <a href="https://developer.x.com/en/portal/dashboard" target="_blank" rel="noopener noreferrer">X Developer Portal</a> and select your Project &amp; App.</li>
+                <li>Open <strong>User authentication settings</strong>, enable <strong>OAuth 2.0</strong>, and paste the Callback URL shown above.</li>
+                <li>Copy your OAuth 2.0 <strong>Client ID</strong> and <strong>Client Secret</strong> and paste them into the fields above.</li>
+              </ol>
+            </details>
           </div>
 
           <div class="screen-footer">

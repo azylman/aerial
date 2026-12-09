@@ -12,9 +12,10 @@ import (
 )
 
 const (
-	errDomain     = "setup-wizard.harness"
-	defaultEnv    = "prod"
-	authModeOAuth = "oauth"
+	errDomain          = "setup-wizard.harness"
+	defaultEnv         = "prod"
+	authModeOAuth      = "oauth"
+	defaultGeminiModel = "gemini-4-neon-medium"
 )
 
 // SecretUpserter writes secrets to Infisical without reading them back.
@@ -22,13 +23,20 @@ type SecretUpserter interface {
 	UpsertSecret(ctx context.Context, projectID, env, key, value string) error
 }
 
+// ModelOption describes a selectable model for a CLI engine.
+type ModelOption struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name"`
+}
+
 // EngineSpec describes a supported CLI engine's metadata and credential keys.
 type EngineSpec struct {
-	ID           string   `json:"id"`
-	DisplayName  string   `json:"display_name"`
-	AuthModes    []string `json:"auth_modes"`
-	SecretKeys   []string `json:"secret_keys"`
-	DefaultModel string   `json:"default_model"`
+	ID           string        `json:"id"`
+	DisplayName  string        `json:"display_name"`
+	AuthModes    []string      `json:"auth_modes"`
+	SecretKeys   []string      `json:"secret_keys"`
+	DefaultModel string        `json:"default_model"`
+	Models       []ModelOption `json:"models"`
 }
 
 var supportedEngines = []EngineSpec{
@@ -37,7 +45,15 @@ var supportedEngines = []EngineSpec{
 		DisplayName:  "Antigravity (Gemini)",
 		AuthModes:    []string{"api_key", authModeOAuth},
 		SecretKeys:   []string{"GEMINI_HARNESS_API_KEY", "ANTIGRAVITY_OAUTH_TOKEN"},
-		DefaultModel: "gemini-2.5-pro",
+		DefaultModel: defaultGeminiModel,
+		Models: []ModelOption{
+			{ID: defaultGeminiModel, DisplayName: "Gemini 4 Neon (Medium)"},
+			{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
+			{ID: "gemini-4-neon-low", DisplayName: "Gemini 4 Neon (Low)"},
+			{ID: "gemini-4-carbon-medium", DisplayName: "Gemini 4 Carbon (Medium)"},
+			{ID: "gemini-4-hydrogen-medium", DisplayName: "Gemini 4 Hydrogen (Medium)"},
+			{ID: "gemini-4-hydrogen-low", DisplayName: "Gemini 4 Hydrogen (Low)"},
+		},
 	},
 	{
 		ID:           "claude",
@@ -45,6 +61,11 @@ var supportedEngines = []EngineSpec{
 		AuthModes:    []string{authModeOAuth},
 		SecretKeys:   []string{"CLAUDE_CODE_OAUTH_TOKEN"},
 		DefaultModel: "claude-sonnet-4-6",
+		Models: []ModelOption{
+			{ID: "claude-sonnet-4-6", DisplayName: "Claude Sonnet 4.6"},
+			{ID: "claude-opus-4-6", DisplayName: "Claude Opus 4.6"},
+			{ID: "claude-haiku-4-5", DisplayName: "Claude Haiku 4.5"},
+		},
 	},
 	{
 		ID:           "codex",
@@ -52,27 +73,42 @@ var supportedEngines = []EngineSpec{
 		AuthModes:    []string{"device_code"},
 		SecretKeys:   []string{"CODEX_AUTH_JSON"},
 		DefaultModel: "gpt-5.4",
+		Models: []ModelOption{
+			{ID: "gpt-5.4", DisplayName: "GPT-5.4"},
+			{ID: "gpt-5.4-mini", DisplayName: "GPT-5.4 Mini"},
+			{ID: "o3", DisplayName: "o3"},
+		},
 	},
 	{
 		ID:           "muse",
 		DisplayName:  "Muse",
 		AuthModes:    []string{authModeOAuth},
 		SecretKeys:   []string{"MUSE_AUTH_JSON"},
-		DefaultModel: "gemini-2.5-pro",
+		DefaultModel: defaultGeminiModel,
+		Models: []ModelOption{
+			{ID: defaultGeminiModel, DisplayName: "Gemini 4 Neon (Medium)"},
+			{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
+			{ID: "gemini-4-neon-low", DisplayName: "Gemini 4 Neon (Low)"},
+		},
 	},
+}
+
+func cloneEngineSpec(spec EngineSpec) EngineSpec {
+	return EngineSpec{
+		ID:           spec.ID,
+		DisplayName:  spec.DisplayName,
+		AuthModes:    slices.Clone(spec.AuthModes),
+		SecretKeys:   slices.Clone(spec.SecretKeys),
+		DefaultModel: spec.DefaultModel,
+		Models:       slices.Clone(spec.Models),
+	}
 }
 
 // SupportedEngines returns a defensive copy of all supported CLI engine specs.
 func SupportedEngines() []EngineSpec {
 	out := make([]EngineSpec, len(supportedEngines))
 	for i, spec := range supportedEngines {
-		out[i] = EngineSpec{
-			ID:           spec.ID,
-			DisplayName:  spec.DisplayName,
-			AuthModes:    slices.Clone(spec.AuthModes),
-			SecretKeys:   slices.Clone(spec.SecretKeys),
-			DefaultModel: spec.DefaultModel,
-		}
+		out[i] = cloneEngineSpec(spec)
 	}
 	return out
 }
@@ -82,16 +118,38 @@ func LookupEngine(id string) (EngineSpec, bool) {
 	norm := strings.ToLower(strings.TrimSpace(id))
 	for _, spec := range supportedEngines {
 		if spec.ID == norm {
-			return EngineSpec{
-				ID:           spec.ID,
-				DisplayName:  spec.DisplayName,
-				AuthModes:    slices.Clone(spec.AuthModes),
-				SecretKeys:   slices.Clone(spec.SecretKeys),
-				DefaultModel: spec.DefaultModel,
-			}, true
+			return cloneEngineSpec(spec), true
 		}
 	}
 	return EngineSpec{}, false
+}
+
+// MergeDiscoveredModels replaces the curated Models slice for engineID with
+// discovered when discovered is non-empty. It preserves the engine's
+// DefaultModel if present in discovered, otherwise falls back to discovered[0].ID.
+func MergeDiscoveredModels(engines []EngineSpec, engineID string, discovered []ModelOption) []EngineSpec {
+	out := make([]EngineSpec, len(engines))
+	for i, spec := range engines {
+		out[i] = cloneEngineSpec(spec)
+	}
+	norm := strings.ToLower(strings.TrimSpace(engineID))
+	if norm == "" || len(discovered) == 0 {
+		return out
+	}
+	for i := range out {
+		if out[i].ID != norm {
+			continue
+		}
+		out[i].Models = slices.Clone(discovered)
+		hasDefault := slices.ContainsFunc(discovered, func(opt ModelOption) bool {
+			return opt.ID == out[i].DefaultModel
+		})
+		if !hasDefault {
+			out[i].DefaultModel = discovered[0].ID
+		}
+		break
+	}
+	return out
 }
 
 // ValidateEngineConfig verifies that engine is supported and model is valid.

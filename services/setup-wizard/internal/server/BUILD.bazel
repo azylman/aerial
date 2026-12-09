@@ -3,7 +3,10 @@ load("//build:go_test.bzl", "go_test")
 
 go_library(
     name = "server",
-    srcs = ["server.go"],
+    srcs = [
+        "models_client.go",
+        "server.go",
+    ],
     importpath = "github.com/azylman/aerial/services/setup-wizard/internal/server",
     visibility = ["//services/setup-wizard:__subpackages__"],
     deps = [
@@ -30,6 +33,7 @@ go_test(
         "//services/setup-wizard/internal/discordbot",
         "//services/setup-wizard/internal/githubapp",
         "//services/setup-wizard/internal/guard",
+        "//services/setup-wizard/internal/harness",
         "//services/setup-wizard/internal/haroclient",
         "//services/setup-wizard/internal/k8sboot",
         "@com_github_stretchr_testify//assert:go_default_library",
