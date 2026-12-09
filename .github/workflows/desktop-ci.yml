@@ -25,7 +25,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-toolchain
+      - uses: $/.github/actions/setup-toolchain
 
       - name: Run Desktop Core Go Tests
         run: |
