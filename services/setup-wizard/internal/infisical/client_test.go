@@ -379,4 +379,106 @@ func TestClient_TruncatedResponseBody(t *testing.T) {
 
 	_, err = c.SecretExists(t.Context(), "proj-1", "default", "KEY")
 	require.ErrorContains(t, err, "check secret")
+
+	_, _, err = c.GetSecret(t.Context(), "proj-1", "default", "KEY")
+	require.ErrorContains(t, err, "read secret")
+}
+
+func TestGetSecret(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		statusCode int
+		body       string
+		wantVal    string
+		wantFound  bool
+		wantErr    string
+	}{
+		{
+			name:       "nested secret envelope",
+			statusCode: http.StatusOK,
+			body:       `{"secret":{"secretValue":"  bot-secret-nested-999  "}}`,
+			wantVal:    "bot-secret-nested-999",
+			wantFound:  true,
+		},
+		{
+			name:       "flat secret value",
+			statusCode: http.StatusOK,
+			body:       `{"secretValue":"bot-secret-flat-888"}`,
+			wantVal:    "bot-secret-flat-888",
+			wantFound:  true,
+		},
+		{
+			name:       "empty secret value treated as not found",
+			statusCode: http.StatusOK,
+			body:       `{"secret":{"secretValue":"   "}}`,
+			wantVal:    "",
+			wantFound:  false,
+		},
+		{
+			name:       "not found",
+			statusCode: http.StatusNotFound,
+			body:       `{"message":"not found"}`,
+			wantVal:    "",
+			wantFound:  false,
+		},
+		{
+			name:       "server error",
+			statusCode: http.StatusBadGateway,
+			body:       `{"message":"upstream down"}`,
+			wantErr:    "status 502",
+		},
+		{
+			name:       "invalid json",
+			statusCode: http.StatusOK,
+			body:       `{not-json`,
+			wantErr:    "decode secret",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodGet, r.Method)
+				assert.Equal(t, "/api/v3/secrets/raw/DISCORD_BOT_TOKEN", r.URL.Path)
+				w.WriteHeader(tc.statusCode)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(srv.Close)
+
+			c, err := NewClient(srv.URL, "tok-get-1", srv.Client())
+			require.NoError(t, err)
+
+			val, found, err := c.GetSecret(t.Context(), "proj-1", "default", "DISCORD_BOT_TOKEN")
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				assert.False(t, found)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantFound, found)
+			assert.Equal(t, tc.wantVal, val)
+			if tc.wantVal != "" {
+				assert.Equal(t, "[REDACTED]", sanitizer.SanitizeString(tc.wantVal))
+			}
+		})
+	}
+}
+
+func TestGetSecret_ValidationAndCancel(t *testing.T) {
+	t.Parallel()
+	c, err := NewClient("http://infisical.local:8080", "tok-get-2", nil)
+	require.NoError(t, err)
+
+	_, found, err := c.GetSecret(t.Context(), "proj-1", "", "KEY")
+	assert.False(t, found)
+	require.ErrorContains(t, err, "required")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, found, err = c.GetSecret(ctx, "proj-1", "default", "KEY")
+	assert.False(t, found)
+	require.Error(t, err)
 }

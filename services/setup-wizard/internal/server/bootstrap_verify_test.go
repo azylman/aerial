@@ -1,11 +1,13 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -292,4 +294,152 @@ func TestServer_VerifiedDiscordTokenPersistsAcrossStatusAndBootstrap(t *testing.
 	}))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, []byte("verified-tok-123"), k8s.secrets["DISCORD_BOT_TOKEN"])
+}
+
+type fakeInfisicalWithRead struct {
+	fakeInfisical
+
+	values map[string]string
+	getErr error
+}
+
+func (f *fakeInfisicalWithRead) GetSecret(_ context.Context, _, _, key string) (string, bool, error) {
+	if f.getErr != nil {
+		return "", false, f.getErr
+	}
+	v, ok := f.values[key]
+	return v, ok, nil
+}
+
+func TestServer_Day2StatusHydratesDiscordBotAndRepo(t *testing.T) {
+	t.Parallel()
+
+	inf := &fakeInfisicalWithRead{
+		values: map[string]string{"DISCORD_BOT_TOKEN": "day2-stored-discord-token-xyz"},
+	}
+	inf.projectID = "proj-1"
+	inf.stored = map[string]string{"DISCORD_BOT_TOKEN": "day2-stored-discord-token-xyz"}
+	intentEnabled := true
+	disc := &fakeDiscord{
+		id: discordbot.BotIdentity{
+			ID:                   "999",
+			Username:             "Suletta",
+			AvatarURL:            "https://cdn.discordapp.com/avatars/999/abc.png",
+			SuggestedName:        "Suletta",
+			InviteURL:            discordbot.BuildInviteURL("999"),
+			MessageContentIntent: &intentEnabled,
+		},
+	}
+	s := NewServer(Deps{
+		K8s: &fakeK8s{
+			modeInfo: k8sboot.ModeInfo{
+				Mode:                 k8sboot.ModeDay2,
+				HasSecretStore:       true,
+				HasGitRepository:     true,
+				InfisicalProjectSlug: "aerial",
+				ConfigRepoURL:        "https://github.com/org/aerial-config.git",
+			},
+		},
+		Infisical: inf,
+		Discord:   disc,
+	})
+	h := s.Handler()
+
+	// First status call hydrates discord_bot from Infisical and caches it.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/status", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "day2-stored-discord-token-xyz")
+
+	var statusResp struct {
+		Mode       k8sboot.Mode            `json:"mode"`
+		ModeInfo   k8sboot.ModeInfo        `json:"mode_info"`
+		DiscordBot *discordbot.BotIdentity `json:"discord_bot"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &statusResp))
+	assert.Equal(t, k8sboot.ModeDay2, statusResp.Mode)
+	assert.Equal(t, "https://github.com/org/aerial-config.git", statusResp.ModeInfo.ConfigRepoURL)
+	require.NotNil(t, statusResp.DiscordBot)
+	assert.Equal(t, "Suletta", statusResp.DiscordBot.Username)
+	assert.Equal(t, "https://cdn.discordapp.com/avatars/999/abc.png", statusResp.DiscordBot.AvatarURL)
+
+	// Second status call serves cached bot identity cleanly.
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, newLocalReq(http.MethodGet, "/api/status", nil))
+	require.Equal(t, http.StatusOK, rec2.Code)
+
+	// POST /api/discord/verify with empty bot_token re-verifies the stored token.
+	rec3 := httptest.NewRecorder()
+	h.ServeHTTP(rec3, newLocalReq(http.MethodPost, "/api/discord/verify", map[string]string{"bot_token": ""}))
+	require.Equal(t, http.StatusOK, rec3.Code)
+	assert.Contains(t, rec3.Body.String(), `"username":"Suletta"`)
+}
+
+func TestServer_Day2StatusOmitsDiscordBotOnVerifyError(t *testing.T) {
+	t.Parallel()
+
+	inf := &fakeInfisicalWithRead{
+		values: map[string]string{"DISCORD_BOT_TOKEN": "bad-token"},
+	}
+	inf.projectID = "proj-1"
+	inf.stored = map[string]string{"DISCORD_BOT_TOKEN": "bad-token"}
+	s := NewServer(Deps{
+		K8s: &fakeK8s{
+			modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2, InfisicalProjectSlug: "aerial"},
+		},
+		Infisical: inf,
+		Discord:   &fakeDiscord{err: errors.New("discord unreachable")},
+	})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/status", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), `"discord_bot"`)
+}
+
+func TestServer_DiscordVerifyFallsBackToInfisicalToken(t *testing.T) {
+	t.Parallel()
+
+	inf := &fakeInfisicalWithRead{
+		values: map[string]string{"DISCORD_BOT_TOKEN": "stored-in-infisical-only"},
+	}
+	inf.projectID = "proj-1"
+	inf.stored = map[string]string{"DISCORD_BOT_TOKEN": "stored-in-infisical-only"}
+
+	s := NewServer(Deps{
+		K8s: &fakeK8s{
+			modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2, InfisicalProjectSlug: "aerial"},
+		},
+		Infisical: inf,
+		Discord: &fakeDiscord{
+			id: discordbot.BotIdentity{ID: "777", Username: "Suletta"},
+		},
+	})
+
+	// Calling POST /api/discord/verify with empty bot_token before /api/status resolves the token from Infisical.
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/discord/verify", map[string]string{"bot_token": ""}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"username":"Suletta"`)
+
+	// Missing Infisical secret returns empty token to VerifyBotToken (which rejects it).
+	infEmpty := &fakeInfisicalWithRead{values: map[string]string{}}
+	infEmpty.projectID = "proj-1"
+	sEmpty := NewServer(Deps{
+		K8s:       &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2, InfisicalProjectSlug: "aerial"}},
+		Infisical: infEmpty,
+		Discord:   &fakeDiscord{err: errors.New("bot token is required")},
+	})
+	recEmpty := httptest.NewRecorder()
+	sEmpty.Handler().ServeHTTP(recEmpty, newLocalReq(http.MethodPost, "/api/discord/verify", map[string]string{"bot_token": ""}))
+	require.Equal(t, http.StatusBadRequest, recEmpty.Code)
+
+	// Infisical client without GetSecret returns empty token cleanly.
+	sNoRead := NewServer(Deps{
+		Infisical: &fakeInfisical{projectID: "proj-1"},
+		Discord:   &fakeDiscord{err: errors.New("bot token is required")},
+	})
+	recNoRead := httptest.NewRecorder()
+	sNoRead.Handler().ServeHTTP(recNoRead, newLocalReq(http.MethodPost, "/api/discord/verify", map[string]string{"bot_token": ""}))
+	require.Equal(t, http.StatusBadRequest, recNoRead.Code)
 }

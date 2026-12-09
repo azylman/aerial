@@ -44,6 +44,7 @@ type ModeInfo struct {
 	HasSecretStore       bool   `json:"has_secret_store"`
 	HasGitRepository     bool   `json:"has_git_repository"`
 	InfisicalProjectSlug string `json:"infisical_project_slug"`
+	ConfigRepoURL        string `json:"config_repo_url,omitempty"`
 }
 
 // ComponentStatus reports non-secret readiness for a single core deployment.
@@ -179,17 +180,29 @@ func (c *Client) DetectMode(ctx context.Context) (ModeInfo, error) {
 		}
 	}
 
+	type gitRepositoryResource struct {
+		Spec struct {
+			URL string `json:"url"`
+		} `json:"spec"`
+	}
+
 	gitRepoPaths := []string{
 		"/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/aerial-config",
 		"/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/flux-system",
 	}
 	for _, gitRepoPath := range gitRepoPaths {
-		_, hasGitRepo, err := c.getOptional(ctx, gitRepoPath)
+		body, hasGitRepo, err := c.getOptional(ctx, gitRepoPath)
 		if err != nil {
 			return ModeInfo{}, oops.In(errDomain).With("path", gitRepoPath).Wrapf(err, "inspect flux gitrepository")
 		}
 		if hasGitRepo {
 			info.HasGitRepository = true
+			if len(body) > 0 {
+				var repo gitRepositoryResource
+				if json.Unmarshal(body, &repo) == nil {
+					info.ConfigRepoURL = strings.TrimSpace(repo.Spec.URL)
+				}
+			}
 			break
 		}
 	}

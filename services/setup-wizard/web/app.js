@@ -559,11 +559,64 @@
     var isDay2 = state.mode === 'day2';
     var saveIdentityBtn = $('btn-save-identity');
     if (saveIdentityBtn) saveIdentityBtn.classList.toggle('hidden', !isDay2);
+
+    var screen1Title = $('screen-1-title');
+    var screen1Next = $('btn-screen-1-next');
+    if (screen1Title) {
+      screen1Title.textContent = isDay2
+        ? 'Manage ' + (state.assistantName || 'Aerial')
+        : "Hello. Let's set up your assistant.";
+    }
+    if (screen1Next) {
+      screen1Next.textContent = isDay2 ? 'Continue \u2192' : 'Get Started \u2192';
+    }
+
     var skipBootstrapBtn = $('btn-screen-3-skip');
-    if (skipBootstrapBtn) skipBootstrapBtn.classList.toggle('hidden', !isDay2);
+    var bootstrapBtn = $('btn-bootstrap');
+    var manifestBtn = $('btn-github-manifest');
+    if (skipBootstrapBtn) {
+      skipBootstrapBtn.classList.toggle('hidden', !isDay2);
+      skipBootstrapBtn.classList.toggle('btn-primary', isDay2);
+      skipBootstrapBtn.classList.toggle('btn-secondary', !isDay2);
+    }
+    if (bootstrapBtn) {
+      bootstrapBtn.classList.toggle('hidden', isDay2);
+    }
+    if (manifestBtn) {
+      manifestBtn.classList.toggle('hidden', isDay2);
+    }
+    if (isDay2) {
+      showStatus(
+        'github-manifest-status',
+        'Connected during initial provisioning. The GitHub App and config repo cannot be changed here after setup\u2014click Continue to manage AI engines, apps, and schedules.',
+        false
+      );
+    }
     updateScreen3Disclosure();
     updateScreen4Disclosure();
     updateScreen6Disclosures();
+  }
+
+  function applyDiscordIdentity(identity) {
+    if (!identity) return;
+    var strip = $('discord-verified-strip');
+    var text = $('discord-verified-text');
+    if (text) text.textContent = 'Verified @' + (identity.username || 'bot');
+    if (strip) strip.classList.remove('hidden');
+    var intentWarn = $('discord-intent-warning');
+    if (intentWarn) {
+      intentWarn.classList.toggle('hidden', identity.message_content_intent !== false);
+    }
+    setInviteURL(identity.invite_url || '');
+    syncBrandAvatar(identity.avatar_url || '');
+    var nameInput = $('assistant-name');
+    if (nameInput && identity.suggested_name && state.assistantName === 'Aerial') {
+      nameInput.value = identity.suggested_name;
+      syncAssistantName(identity.suggested_name);
+    }
+    if (state.mode === 'day2' && $('screen-1-title')) {
+      $('screen-1-title').textContent = 'Manage ' + (state.assistantName || 'Aerial');
+    }
   }
 
   /* API: Status */
@@ -575,7 +628,7 @@
 
       var pill = $('status-pill');
       var pillText = $('status-pill-text');
-      var modeLabel = state.mode === 'day2' ? 'Day-2' : 'First-Boot';
+      var modeLabel = state.mode === 'day2' ? 'Connected' : 'New Setup';
       var allReady = false;
       if (data.cluster && Array.isArray(data.cluster.components) && data.cluster.components.length > 0) {
         allReady = !!data.cluster.all_ready;
@@ -592,7 +645,7 @@
             ? 'All ' + data.cluster.components.length + ' cluster components ready'
             : rc + ' of ' + data.cluster.components.length + ' cluster components ready';
         } else {
-          readySummary.textContent = modeLabel + ' mode active';
+          readySummary.textContent = state.mode === 'day2' ? 'Cluster connected' : 'Initial setup';
         }
       }
       if (readyDot) readyDot.classList.toggle('ok', allReady);
@@ -600,6 +653,15 @@
       if (data.configured_keys) {
         state.configuredKeys = data.configured_keys;
         updateConfiguredBadges();
+      }
+      if (data.discord_bot) {
+        applyDiscordIdentity(data.discord_bot);
+      }
+      if (data.mode_info && data.mode_info.config_repo_url) {
+        var existingRepo = ($('config-repo-url') && $('config-repo-url').value || '').trim();
+        if (!existingRepo) {
+          applySelectedRepo(data.mode_info.config_repo_url, '');
+        }
       }
     } catch (_) {
       var pt = $('status-pill-text');
@@ -626,7 +688,8 @@
 
   async function verifyDiscordToken() {
     var token = ($('discord-token').value || '').trim();
-    if (!token) {
+    var hasStored = !!(state.configuredKeys && state.configuredKeys.DISCORD_BOT_TOKEN);
+    if (!token && !hasStored) {
       showStatus('discord-verify-status', 'Enter a Discord bot token first.', true);
       return;
     }
@@ -636,21 +699,7 @@
         method: 'POST',
         body: { bot_token: token },
       });
-      var strip = $('discord-verified-strip');
-      var text = $('discord-verified-text');
-      if (text) text.textContent = 'Verified @' + (res.username || 'bot');
-      if (strip) strip.classList.remove('hidden');
-      var intentWarn = $('discord-intent-warning');
-      if (intentWarn) {
-        intentWarn.classList.toggle('hidden', res.message_content_intent !== false);
-      }
-      setInviteURL(res.invite_url || '');
-      syncBrandAvatar(res.avatar_url || '');
-      var nameInput = $('assistant-name');
-      if (nameInput && res.suggested_name && state.assistantName === 'Aerial') {
-        nameInput.value = res.suggested_name;
-        syncAssistantName(res.suggested_name);
-      }
+      applyDiscordIdentity(res);
     } catch (err) {
       var s = $('discord-verified-strip');
       if (s) s.classList.add('hidden');
@@ -810,7 +859,7 @@
     var textEl = $('gh-repo-verified-text');
     if (!strip || !textEl) return;
     var parsed = parseRepoURL(repoURL);
-    if (!parsed || state.ghRepoCount === 0) {
+    if (!parsed || (state.ghRepoCount === 0 && state.mode !== 'day2')) {
       strip.classList.add('hidden');
       return;
     }
