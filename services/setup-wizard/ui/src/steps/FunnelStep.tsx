@@ -194,17 +194,58 @@ export default function FunnelStep() {
       {showForm ? (
         <form className="form-surface" onSubmit={(e) => void handleSubmit(e)}>
           <div className="gh-step-card">
+            <h2 className="gh-step-title">Set up Tailscale in 3 quick steps</h2>
             <p className="gh-step-sub">
-              In the{' '}
-              <a
-                href="https://login.tailscale.com/admin/settings/keys"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Tailscale Admin Console
-              </a>
-              , make sure MagicDNS, HTTPS certificates, and Funnel ACLs are enabled, then generate a reusable auth key.
+              If signing in lands you on the <strong>Machines</strong> page, use the links or top navigation bar below.
             </p>
+            <ol className="help-steps" style={{ margin: 0 }}>
+              <li>
+                <strong>Enable MagicDNS &amp; HTTPS:</strong> Open the{' '}
+                <a href="https://login.tailscale.com/admin/dns" target="_blank" rel="noreferrer">
+                  DNS
+                </a>{' '}
+                tab, ensure <strong>MagicDNS</strong> is on, then scroll to <strong>HTTPS Certificates</strong> and
+                click <strong>Enable HTTPS</strong>. (
+                <a
+                  href="https://tailscale.com/docs/how-to/set-up-https-certificates"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  HTTPS docs
+                </a>
+                )
+              </li>
+              <li>
+                <strong>Allow Funnel in Access Controls:</strong> Open the{' '}
+                <a href="https://login.tailscale.com/admin/acls/file" target="_blank" rel="noreferrer">
+                  Access controls
+                </a>{' '}
+                tab and confirm your policy allows the <code>funnel</code> attribute under <code>nodeAttrs</code>{' '}
+                (enabled by default on most new tailnets). (
+                <a href="https://tailscale.com/docs/features/tailscale-funnel" target="_blank" rel="noreferrer">
+                  Funnel docs
+                </a>
+                )
+              </li>
+              <li>
+                <strong>Generate a Reusable Auth Key:</strong> Open{' '}
+                <a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noreferrer">
+                  Settings → Keys
+                </a>{' '}
+                (top-right <strong>Settings</strong>, then <strong>Keys</strong> in the left sidebar), click{' '}
+                <strong>Generate auth key</strong>, turn <strong>Reusable</strong> on (and{' '}
+                <strong>Pre-approved</strong> if your tailnet requires device approval), then copy the{' '}
+                <code>tskey-auth-...</code> key and paste it below. (
+                <a
+                  href="https://tailscale.com/docs/features/access-control/auth-keys"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Auth keys docs
+                </a>
+                )
+              </li>
+            </ol>
           </div>
 
           <div className="field">
