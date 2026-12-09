@@ -529,9 +529,7 @@
       showStatus('bootstrap-status', details.join(' '), needsAttention);
       loadStatus();
       if (hasPR || hasDeferred || needsAttention) {
-        if (!needsAttention) {
-          setBootstrapAwaitingContinue(true);
-        }
+        setBootstrapAwaitingContinue(true);
       } else {
         goToScreen(4);
       }
@@ -593,8 +591,17 @@
     if (!state.engines.some(function (e) { return e.id === state.selectedEngineId; }) && state.engines[0]) {
       state.selectedEngineId = state.engines[0].id;
     }
+    syncEngineModelToDefault();
     renderEngineGrid();
     renderEngineSecrets();
+  }
+
+  function syncEngineModelToDefault() {
+    var spec = currentEngineSpec();
+    if (spec && $('engine-model')) {
+      $('engine-model').value = spec.default_model || '';
+      updateScreen4AdvancedSummary();
+    }
   }
 
   function renderEngineGrid() {
@@ -627,6 +634,7 @@
           state.engineDirty = true;
           setEngineAwaitingContinue(false);
           clearStatus('engine-status');
+          syncEngineModelToDefault();
           renderEngineGrid();
           renderEngineSecrets();
         }
@@ -639,11 +647,6 @@
     var spec = currentEngineSpec();
     var container = $('engine-secrets-container');
     if (!spec || !container) return;
-
-    if ($('engine-model')) {
-      $('engine-model').value = spec.default_model || '';
-      updateScreen4AdvancedSummary();
-    }
 
     container.innerHTML = '';
     var keys = spec.secret_keys || [];
@@ -1330,6 +1333,7 @@
       updateScreen4AdvancedSummary();
     });
     $('btn-save-engine').addEventListener('click', saveEngine);
+    $('btn-screen-4-skip').addEventListener('click', function () { goToScreen(5); });
     $('btn-screen-4-back').addEventListener('click', function () { goToScreen(3); });
 
     // Screen 5
