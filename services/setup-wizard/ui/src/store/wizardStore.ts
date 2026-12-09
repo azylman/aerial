@@ -35,8 +35,13 @@ export const WIZARD_STEPS: readonly WizardStepMeta[] = [
 
 const ASSISTANT_NAME_KEY = 'aerial-setup-assistant-name';
 const AVATAR_URL_KEY = 'aerial-setup-avatar-url';
+const TIMEZONE_KEY = 'aerial-setup-timezone';
 const THEME_STORAGE_KEY = 'aerial-theme';
 const SETUP_TOKEN_KEY = 'aerial-setup-token';
+
+export function detectDefaultTimezone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
+}
 
 const ENGINE_SECRET_KEYS = [
   'GEMINI_HARNESS_API_KEY',
@@ -189,6 +194,7 @@ export interface WizardState {
   completedSteps: Record<WizardStepId, boolean>;
   assistantName: string;
   avatarUrl: string | null;
+  timezone: string;
   selectedAddons: string[];
   theme: ThemeMode;
   banner: BannerState | null;
@@ -198,6 +204,7 @@ export interface WizardState {
   setStep: (step: WizardStepId) => void;
   setAssistantName: (name: string) => void;
   setAvatarUrl: (url: string | null) => void;
+  setTimezone: (timezone: string) => void;
   setSelectedAddons: (addons: string[]) => void;
   toggleTheme: () => void;
   setBanner: (banner: BannerState | null) => void;
@@ -217,6 +224,7 @@ export const useWizardStore = create<WizardState>()((set, get) => {
     completedSteps: deriveCompletedSteps(null),
     assistantName: safeLocalStorageGet(ASSISTANT_NAME_KEY)?.trim() || 'Aerial',
     avatarUrl: safeLocalStorageGet(AVATAR_URL_KEY),
+    timezone: safeLocalStorageGet(TIMEZONE_KEY)?.trim() || detectDefaultTimezone(),
     selectedAddons: [],
     theme: readInitialTheme(),
     banner: null,
@@ -292,6 +300,14 @@ export const useWizardStore = create<WizardState>()((set, get) => {
         safeLocalStorageSet(AVATAR_URL_KEY, cleaned);
       }
       set({ avatarUrl: cleaned });
+    },
+
+    setTimezone(timezone: string): void {
+      const cleaned = timezone.trim();
+      if (cleaned) {
+        safeLocalStorageSet(TIMEZONE_KEY, cleaned);
+      }
+      set({ timezone });
     },
 
     setSelectedAddons(addons: string[]): void {

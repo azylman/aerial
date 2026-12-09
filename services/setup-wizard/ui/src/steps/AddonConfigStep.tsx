@@ -77,14 +77,11 @@ function validateBlueskyAliases(accounts: BlueskyAccountDraft[]): string | null 
   return null;
 }
 
-function getDefaultTimezone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
-}
-
 export default function AddonConfigStep() {
   const apiClient = useWizardStore((s) => s.apiClient);
   const status = useWizardStore((s) => s.status);
   const assistantName = useWizardStore((s) => s.assistantName);
+  const timezone = useWizardStore((s) => s.timezone);
   const selectedAddons = useWizardStore((s) => s.selectedAddons);
   const setStep = useWizardStore((s) => s.setStep);
 
@@ -98,7 +95,6 @@ export default function AddonConfigStep() {
   const [primaryEmail, setPrimaryEmail] = useState('');
   const [assistantEmail, setAssistantEmail] = useState('');
   const [googleChannelId, setGoogleChannelId] = useState('');
-  const [googleTimezone, setGoogleTimezone] = useState(getDefaultTimezone);
   const [enableGmail, setEnableGmail] = useState(true);
   const [enableCalendar, setEnableCalendar] = useState(true);
   const [provisionHeartbeat, setProvisionHeartbeat] = useState(true);
@@ -192,7 +188,7 @@ export default function AddonConfigStep() {
       if (primaryEmail.trim()) req.primary_email = primaryEmail.trim();
       if (assistantEmail.trim()) req.assistant_email = assistantEmail.trim();
       if (googleChannelId.trim()) req.channel_id = googleChannelId.trim();
-      if (googleTimezone.trim()) req.timezone = googleTimezone.trim();
+      if (timezone.trim()) req.timezone = timezone.trim();
       req.enable_gmail = enableGmail;
       req.enable_calendar = enableCalendar;
       req.provision_heartbeat = provisionHeartbeat;
@@ -398,18 +394,6 @@ export default function AddonConfigStep() {
                   value={googleChannelId}
                   onChange={(e) => setGoogleChannelId(e.target.value)}
                   placeholder="123456789012345678"
-                />
-              </div>
-              <div className="field">
-                <label className="form-label" htmlFor="google-timezone">
-                  Timezone
-                </label>
-                <input
-                  id="google-timezone"
-                  type="text"
-                  className="form-input"
-                  value={googleTimezone}
-                  onChange={(e) => setGoogleTimezone(e.target.value)}
                 />
               </div>
             </div>

@@ -60,10 +60,12 @@ function buildAppSlug(assistantName: string): string {
 }
 
 export default function RepoStep() {
-  const { status, assistantName, apiClient, setStep } = useWizardStore(
+  const { status, assistantName, timezone, setTimezone, apiClient, setStep } = useWizardStore(
     useShallow((s) => ({
       status: s.status,
       assistantName: s.assistantName,
+      timezone: s.timezone,
+      setTimezone: s.setTimezone,
       apiClient: s.apiClient,
       setStep: s.setStep,
     })),
@@ -80,7 +82,6 @@ export default function RepoStep() {
   const [creatingManifest, setCreatingManifest] = useState(false);
   const [pendingManifest, setPendingManifest] = useState<PendingManifestForm | null>(null);
   const [repoUrl, setRepoUrl] = useState('');
-  const [timezone, setTimezone] = useState('America/Los_Angeles');
   const [systemChannelId, setSystemChannelId] = useState('');
   const [bootstrapping, setBootstrapping] = useState(false);
   const [feedback, setFeedback] = useState<BannerState | null>(null);

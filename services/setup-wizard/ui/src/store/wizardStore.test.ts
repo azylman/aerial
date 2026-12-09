@@ -188,6 +188,11 @@ describe('wizardStore', () => {
     expect(useWizardStore.getState().avatarUrl).toBe('https://cdn.example/s.png');
     useWizardStore.getState().setAvatarUrl(null);
     expect(useWizardStore.getState().avatarUrl).toBeNull();
+    useWizardStore.getState().setTimezone('America/New_York');
+    expect(useWizardStore.getState().timezone).toBe('America/New_York');
+    expect(window.localStorage.getItem('aerial-setup-timezone')).toBe('America/New_York');
+    useWizardStore.getState().setTimezone('   ');
+    expect(useWizardStore.getState().timezone).toBe('   ');
     useWizardStore.getState().setSelectedAddons(['google', 'bluesky']);
     expect(useWizardStore.getState().selectedAddons).toEqual(['google', 'bluesky']);
     useWizardStore.getState().setBanner({ variant: 'info', message: 'Heads up' });
