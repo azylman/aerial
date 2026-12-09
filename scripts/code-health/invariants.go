@@ -205,14 +205,8 @@ func isRuleSizeTarget(rel string) bool {
 	return false
 }
 
-// unbundledVanillaUIAllowlist grandfathers existing unbundled vanilla JS UIs
-// until they are migrated to Vite + React + TypeScript.
-var unbundledVanillaUIAllowlist = map[string]bool{
-	"services/setup-wizard/web/app.js": true,
-}
-
 func isUnbundledVanillaUIPath(rel string) bool {
-	if !strings.HasSuffix(rel, ".js") || unbundledVanillaUIAllowlist[rel] {
+	if !strings.HasSuffix(rel, ".js") {
 		return false
 	}
 	parts := strings.Split(rel, "/")

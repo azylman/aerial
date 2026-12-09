@@ -29,8 +29,15 @@ describe('App', () => {
 
   it('navigates across all 7 lazy-loaded steps, toggles theme, and shows banners', async () => {
     const client = createApiClient({
-      fetchImpl: vi.fn<typeof fetch>(async () =>
-        new Response(
+      fetchImpl: vi.fn<typeof fetch>(async (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes('/api/models')) {
+          return new Response(JSON.stringify({ models: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
           JSON.stringify({
             mode: 'day2',
             configured_keys: { DISCORD_BOT_TOKEN: true, GITHUB_APP_PRIVATE_KEY: true },
@@ -41,8 +48,8 @@ describe('App', () => {
             },
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
-        ),
-      ),
+        );
+      }),
     });
     useWizardStore.getState().setApiClient(client);
     useWizardStore.getState().setBanner({ variant: 'success', message: 'Saved!' });

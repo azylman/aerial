@@ -163,19 +163,10 @@ pkg_tar(
 
 # Setup Wizard layers
 pkg_tar(
-    name = "setup_wizard_web_layer",
-    srcs = ["//services/setup-wizard/web"],
+    name = "setup_wizard_ui_dist",
+    srcs = ["//services/setup-wizard/ui:dist"],
     package_dir = "/app/web",
-    strip_prefix = "/services/setup-wizard/web",
-)
-
-pkg_tar(
-    name = "setup_wizard_theme_layer",
-    srcs = [
-        "//web/theme:aerial-theme.js",
-        "//web/theme:aerial-tokens.css",
-    ],
-    package_dir = "/app/web",
+    strip_prefix = "/services/setup-wizard/ui/dist",
 )
 
 aerial_go_image(
@@ -192,8 +183,7 @@ aerial_go_image(
     exposed_ports = ["8090/tcp"],
     extra_tars = [
         ":ca_certificates_layer",
-        ":setup_wizard_web_layer",
-        ":setup_wizard_theme_layer",
+        ":setup_wizard_ui_dist",
     ],
     workdir = "/app",
 )

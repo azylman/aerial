@@ -1,5 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@setup_wizard_ui_npm//:defs.bzl", "npm_link_all_packages")
+load("@setup_wizard_ui_npm//services/setup-wizard/ui:@playwright/test/package_json.bzl", playwright_bin = "bin")
 load("@setup_wizard_ui_npm//services/setup-wizard/ui:typescript/package_json.bzl", tsc_bin = "bin")
 load("@setup_wizard_ui_npm//services/setup-wizard/ui:vite/package_json.bzl", vite_bin = "bin")
 load("@setup_wizard_ui_npm//services/setup-wizard/ui:vitest/package_json.bzl", vitest_bin = "bin")
@@ -36,6 +37,21 @@ tsc_bin.tsc_test(
     ],
 )
 
+tsc_bin.tsc_test(
+    name = "typecheck_e2e_test",
+    args = [
+        "--noEmit",
+        "-p",
+        "e2e",
+    ],
+    chdir = package_name(),
+    data = [
+        ":node_modules",
+        ":ui_srcs_js",
+        "//web/theme:theme_js",
+    ],
+)
+
 vitest_bin.vitest_test(
     name = "ui_test",
     args = [
@@ -61,4 +77,22 @@ vite_bin.vite(
     chdir = package_name(),
     out_dirs = ["dist"],
     visibility = ["//visibility:public"],
+)
+
+playwright_bin.playwright_test(
+    name = "e2e_test",
+    args = ["test"],
+    chdir = package_name(),
+    data = [
+        ":dist",
+        ":node_modules",
+        ":ui_srcs_js",
+        "//services/setup-wizard/cmd/setup-wizard",
+        "//web/theme:theme_js",
+    ],
+    env = {
+        "SETUP_WIZARD_E2E_BIN": "$(rootpath //services/setup-wizard/cmd/setup-wizard:setup-wizard)",
+        "PLAYWRIGHT_CHROME_PATH": "/usr/bin/google-chrome",
+    },
+    tags = ["requires-chrome"],
 )

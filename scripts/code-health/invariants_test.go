@@ -667,10 +667,10 @@ func TestCheckNoUnbundledVanillaUI(t *testing.T) {
 			expectCount: 1,
 		},
 		{
-			name:        "grandfathered_setup_wizard_passes",
+			name:        "setup_wizard_web_js_fails",
 			relPath:     "services/setup-wizard/web/app.js",
 			writeFile:   true,
-			expectCount: 0,
+			expectCount: 1,
 		},
 		{
 			name:        "vite_static_assets_bundle_passes",
