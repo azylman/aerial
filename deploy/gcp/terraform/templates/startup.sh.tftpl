@@ -1,0 +1,245 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export DEBIAN_FRONTEND=noninteractive
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+
+PROJECT_ID="${project_id}"
+IMAGE_REGISTRY="${image_registry}"
+ENABLE_TAILSCALE="${enable_tailscale}"
+TAILSCALE_SECRET_ID="${tailscale_secret_id}"
+TAILSCALE_ACCEPT_ROUTES="${tailscale_accept_routes}"
+CLOUDFLARE_SECRET_ID="${cloudflare_secret_id}"
+CNPG_BACKUP_SECRET_ID="${cnpg_backup_secret_id}"
+
+KUBELET_CONF_DIR="/var/lib/rancher/k3s/agent/etc/kubelet.conf.d"
+CRED_PROVIDER_DIR="/var/lib/rancher/k3s/agent/credential-provider"
+CRED_PROVIDER_BIN_DIR="$${CRED_PROVIDER_DIR}/bin"
+CRED_PROVIDER_CONFIG="$${CRED_PROVIDER_DIR}/config.yaml"
+BOOTSTRAP_MANIFEST="/opt/aerial/bootstrap/setup-wizard.yaml"
+BOOTSTRAP_FALLBACK_URL="https://raw.githubusercontent.com/azylman/aerial/main/k8s/bootstrap/setup-wizard.yaml"
+
+log() {
+  echo "[aerial-startup] $*"
+}
+
+fetch_secret() {
+  local secret_id="$1"
+  local access_token
+  access_token="$(curl -fsSL -H 'Metadata-Flavor: Google' \
+    'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token' \
+    | python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')"
+  curl -fsSL -H "Authorization: Bearer $${access_token}" \
+    "https://secretmanager.googleapis.com/v1/projects/$${PROJECT_ID}/secrets/$${secret_id}/versions/latest:access" \
+    | python3 -c 'import base64, json, sys; print(base64.b64decode(json.load(sys.stdin)["payload"]["data"]).decode(), end="")'
+}
+
+log "Ensuring persistent data directories exist"
+install -d -m 0755 -o 1000 -g 1000 \
+  /var/lib/aerial \
+  /var/lib/aerial/brain-data \
+  /var/lib/aerial/ci-cache \
+  /var/lib/aerial/codex-auth
+
+log "Blocking pod HTTP/HTTPS egress to GCE metadata server (169.254.169.254) in raw PREROUTING while preserving DNS (port 53) and host/kubelet access"
+cat > /etc/systemd/system/aerial-block-pod-imds.service <<'EOF'
+[Unit]
+Description=Block Kubernetes pod HTTP/HTTPS access to GCE instance metadata server
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'iptables -t raw -C PREROUTING -i cni0 -p tcp -m multiport --dports 80,443 -d 169.254.169.254/32 -j DROP 2>/dev/null || iptables -t raw -I PREROUTING 1 -i cni0 -p tcp -m multiport --dports 80,443 -d 169.254.169.254/32 -j DROP'
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable --now aerial-block-pod-imds.service
+
+log "Configuring Kubelet parallel image pulls"
+install -d -m 0755 "$${KUBELET_CONF_DIR}"
+cat > "$${KUBELET_CONF_DIR}/10-parallel-pulls.conf" <<'EOF'
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+serializeImagePulls: false
+maxParallelImagePulls: 4
+EOF
+
+log "Configuring Kubelet GCP Artifact Registry credential provider (*.pkg.dev)"
+install -d -m 0755 "$${CRED_PROVIDER_BIN_DIR}"
+if [[ ! -x "$${CRED_PROVIDER_BIN_DIR}/auth-provider-gcp" ]]; then
+  cat > "$${CRED_PROVIDER_BIN_DIR}/auth-provider-gcp" <<'EOF'
+#!/usr/bin/env python3
+import json
+import sys
+import urllib.request
+
+def main() -> None:
+    req = urllib.request.Request(
+        "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+        headers={"Metadata-Flavor": "Google"},
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        token = json.loads(resp.read().decode("utf-8"))["access_token"]
+    out = {
+        "kind": "CredentialProviderResponse",
+        "apiVersion": "credentialprovider.kubelet.k8s.io/v1",
+        "cacheKeyType": "Registry",
+        "cacheDuration": "30m",
+        "auth": {
+            "*.pkg.dev": {"username": "oauth2accesstoken", "password": token},
+            "*.gcr.io": {"username": "oauth2accesstoken", "password": token},
+            "gcr.io": {"username": "oauth2accesstoken", "password": token},
+        },
+    }
+    json.dump(out, sys.stdout)
+
+if __name__ == "__main__":
+    main()
+EOF
+  chmod 0755 "$${CRED_PROVIDER_BIN_DIR}/auth-provider-gcp"
+fi
+
+cat > "$${CRED_PROVIDER_CONFIG}" <<'EOF'
+apiVersion: kubelet.config.k8s.io/v1
+kind: CredentialProviderConfig
+providers:
+  - name: auth-provider-gcp
+    matchImages:
+      - "gcr.io"
+      - "*.gcr.io"
+      - "*.pkg.dev"
+    defaultCacheDuration: "30m"
+    apiVersion: credentialprovider.kubelet.k8s.io/v1
+EOF
+
+log "Writing k3s configuration with Traefik disabled and Kubelet credential provider flags"
+install -d -m 0755 /etc/rancher/k3s
+cat > /etc/rancher/k3s/config.yaml <<EOF
+disable:
+  - traefik
+kubelet-arg:
+  - "image-credential-provider-config=$${CRED_PROVIDER_CONFIG}"
+  - "image-credential-provider-bin-dir=$${CRED_PROVIDER_BIN_DIR}"
+EOF
+
+if [[ -x /usr/local/bin/k3s ]]; then
+  log "Detected pre-baked k3s binary; enabling and starting k3s.service"
+  systemctl enable --now k3s.service
+else
+  log "Installing k3s on stock Ubuntu"
+  curl -sfL https://get.k3s.io | sh -s - server
+fi
+
+log "Waiting for k3s node to become Ready"
+for _ in $(seq 1 60); do
+  if /usr/local/bin/kubectl get nodes 2>/dev/null | grep -q " Ready"; then
+    break
+  fi
+  sleep 2
+done
+
+if ! command -v flux >/dev/null 2>&1; then
+  log "Installing flux CLI"
+  curl -fsSL https://fluxcd.io/install.sh | bash
+fi
+
+log "Ensuring Flux CD controllers are installed"
+if ! /usr/local/bin/kubectl get namespace flux-system >/dev/null 2>&1; then
+  flux install
+fi
+
+log "Ensuring setup-wizard-token Secret exists"
+if /usr/local/bin/kubectl -n default get secret setup-wizard-token >/dev/null 2>&1; then
+  SETUP_TOKEN="$(/usr/local/bin/kubectl -n default get secret setup-wizard-token -o jsonpath='{.data.SETUP_TOKEN}' | base64 -d)"
+else
+  SETUP_TOKEN="$(openssl rand -hex 32)"
+  /usr/local/bin/kubectl -n default create secret generic setup-wizard-token \
+    --from-literal="SETUP_TOKEN=$${SETUP_TOKEN}"
+fi
+
+log "Writing Setup Wizard URL to /var/lib/aerial/setup-wizard-url.txt"
+(umask 0177; printf 'http://127.0.0.1:8080/setup?token=%s\n' "$${SETUP_TOKEN}" > /var/lib/aerial/setup-wizard-url.txt)
+chmod 0600 /var/lib/aerial/setup-wizard-url.txt
+
+log "Applying Setup Wizard bootstrap manifest"
+TMP_MANIFEST="$(mktemp)"
+trap 'rm -f "$${TMP_MANIFEST}"' EXIT
+if [[ -f "$${BOOTSTRAP_MANIFEST}" ]]; then
+  cp "$${BOOTSTRAP_MANIFEST}" "$${TMP_MANIFEST}"
+else
+  curl -fsSL "$${BOOTSTRAP_FALLBACK_URL}" -o "$${TMP_MANIFEST}"
+fi
+
+if [[ -n "$${IMAGE_REGISTRY}" && "$${IMAGE_REGISTRY}" != "ghcr.io/azylman" ]]; then
+  sed -i "s|ghcr.io/azylman|$${IMAGE_REGISTRY}|g" "$${TMP_MANIFEST}"
+fi
+
+/usr/local/bin/kubectl apply -f "$${TMP_MANIFEST}"
+
+if [[ -n "$${CNPG_BACKUP_SECRET_ID}" ]]; then
+  log "Provisioning bucket-scoped cnpg-gcs-credentials Secret for CloudNativePG backups"
+  if ! /usr/local/bin/kubectl -n default get secret cnpg-gcs-credentials >/dev/null 2>&1; then
+    (
+      CNPG_SA_JSON="$(mktemp)" || exit 1
+      trap 'rm -f "$${CNPG_SA_JSON}"' EXIT
+      fetched=false
+      for _ in 1 2 3 4 5; do
+        if (umask 0177; fetch_secret "$${CNPG_BACKUP_SECRET_ID}" > "$${CNPG_SA_JSON}") && [[ -s "$${CNPG_SA_JSON}" ]]; then
+          fetched=true
+          break
+        fi
+        sleep 3
+      done
+      [[ "$${fetched}" == "true" ]] || exit 1
+      /usr/local/bin/kubectl -n default create secret generic cnpg-gcs-credentials \
+        --from-file="gcsCredentials=$${CNPG_SA_JSON}" || exit 1
+    ) || log "WARNING: failed to provision cnpg-gcs-credentials Secret; backups can be configured later"
+  fi
+fi
+
+if [[ "$${ENABLE_TAILSCALE}" == "true" && -n "$${TAILSCALE_SECRET_ID}" ]]; then
+  log "Configuring Tailscale for private Day-2 dashboards and Home LAN subnet routing"
+  (
+    if ! command -v tailscale >/dev/null 2>&1; then
+      curl -fsSL https://tailscale.com/install.sh | sh || exit 1
+    fi
+    systemctl enable --now tailscaled || exit 1
+    TAILSCALE_AUTH_KEY="$(fetch_secret "$${TAILSCALE_SECRET_ID}")" || exit 1
+    [[ -n "$${TAILSCALE_AUTH_KEY}" ]] || exit 1
+    TS_ARGS=(--authkey="$${TAILSCALE_AUTH_KEY}" --ssh=false)
+    if [[ "$${TAILSCALE_ACCEPT_ROUTES}" == "true" ]]; then
+      TS_ARGS+=(--accept-routes)
+    fi
+    tailscale up "$${TS_ARGS[@]}" || exit 1
+    unset TAILSCALE_AUTH_KEY
+  ) || log "WARNING: Tailscale setup failed; primary IAP Setup Wizard path remains available"
+fi
+
+if [[ -n "$${CLOUDFLARE_SECRET_ID}" ]]; then
+  log "Configuring Cloudflare Tunnel (cloudflared)"
+  (
+    if ! command -v cloudflared >/dev/null 2>&1; then
+      ARCH="$(dpkg --print-architecture)" || exit 1
+      curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$${ARCH}.deb" \
+        -o /tmp/cloudflared.deb || exit 1
+      dpkg -i /tmp/cloudflared.deb || exit 1
+      rm -f /tmp/cloudflared.deb
+    fi
+    if ! systemctl is-active --quiet cloudflared; then
+      CLOUDFLARE_TUNNEL_TOKEN="$(fetch_secret "$${CLOUDFLARE_SECRET_ID}")" || exit 1
+      [[ -n "$${CLOUDFLARE_TUNNEL_TOKEN}" ]] || exit 1
+      cloudflared service install "$${CLOUDFLARE_TUNNEL_TOKEN}" || exit 1
+      unset CLOUDFLARE_TUNNEL_TOKEN
+    fi
+  ) || log "WARNING: Cloudflare Tunnel setup failed; primary IAP Setup Wizard path remains available"
+fi
+
+log "Waiting for deployment/setup-wizard rollout on NodePort 30090"
+if ! /usr/local/bin/kubectl -n default rollout status deployment/setup-wizard --timeout=180s; then
+  log "WARNING: setup-wizard rollout did not complete within 180s; check 'kubectl -n default get pods'"
+fi
+
+log "Aerial GCP node bootstrap complete"
