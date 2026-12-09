@@ -578,8 +578,14 @@ export default function EnginesStep() {
           ← Back
         </button>
         <div className="footer-right">
-          <button type="button" className="btn btn-primary" onClick={() => setStep(5)}>
-            {hasConfiguredEngine ? 'Continue →' : 'Skip for now'}
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!hasConfiguredEngine}
+            title={!hasConfiguredEngine ? 'Configure at least one AI engine to continue' : undefined}
+            onClick={() => setStep(5)}
+          >
+            Continue →
           </button>
         </div>
       </div>
