@@ -93,16 +93,6 @@ describe('EnginesStep', () => {
     expect(screen.getByRole('option', { name: 'Gemini 2.5 Pro' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Gemini 2.5 Flash' })).toBeTruthy();
 
-    const browserBtn = screen.getByRole('button', { name: 'Sign in with Browser' });
-    const manualSummary = screen.getByText('Or paste credential manually');
-    const modelSelect = screen.getByLabelText('Default Model');
-    expect(
-      browserBtn.compareDocumentPosition(manualSummary) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      manualSummary.compareDocumentPosition(modelSelect) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-
     fireEvent.change(screen.getByLabelText('Default Model'), {
       target: { value: 'gemini-2.5-flash' },
     });

@@ -121,7 +121,8 @@ describe('ReadyStep', () => {
       const alerts = screen.getAllByRole('alert');
       expect(alerts).toHaveLength(2);
       expect(alerts[0]?.textContent).toContain('Eri offline');
-      expect(alerts[1]?.textContent).toContain('Haro unreachable');
+      expect(alerts[1]?.textContent).toContain('Cluster heartbeat failed: Haro unreachable');
+      expect(alerts[1]?.textContent).toContain('Morning brief: created');
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Connect more apps' }));

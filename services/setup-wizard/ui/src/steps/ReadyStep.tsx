@@ -57,23 +57,29 @@ export default function ReadyStep() {
     const targetChannel = channelId.trim();
     const tz = detectTimezone();
     setRoutinesState({ kind: 'submitting' });
-    try {
-      const summaries: string[] = [];
-      if (enableHeartbeat) {
-        const res = await apiClient.provisionClusterHeartbeat(targetChannel, tz);
-        summaries.push(`Cluster heartbeat: ${res.cluster_heartbeat_status}`);
-      }
-      if (enableMorningBrief) {
-        const res = await apiClient.provisionMorningBrief(targetChannel, tz, assistantName);
-        summaries.push(`Morning brief: ${res.status}`);
-      }
-      setRoutinesState({
-        kind: 'success',
-        message: `${summaries.join(' · ')}.`,
-      });
-    } catch (err: unknown) {
-      setRoutinesState({ kind: 'error', message: (err as Error).message });
+
+    const tasks: Array<Promise<{ ok: true; text: string } | { ok: false; text: string }>> = [];
+    if (enableHeartbeat) {
+      tasks.push(
+        apiClient.provisionClusterHeartbeat(targetChannel, tz).then(
+          (res) => ({ ok: true as const, text: `Cluster heartbeat: ${res.cluster_heartbeat_status}` }),
+          (err: unknown) => ({ ok: false as const, text: `Cluster heartbeat failed: ${(err as Error).message}` }),
+        ),
+      );
     }
+    if (enableMorningBrief) {
+      tasks.push(
+        apiClient.provisionMorningBrief(targetChannel, tz, assistantName).then(
+          (res) => ({ ok: true as const, text: `Morning brief: ${res.status}` }),
+          (err: unknown) => ({ ok: false as const, text: `Morning brief failed: ${(err as Error).message}` }),
+        ),
+      );
+    }
+
+    const results = await Promise.all(tasks);
+    const hasError = results.some((r) => !r.ok);
+    const message = `${results.map((r) => r.text).join(' · ')}.`;
+    setRoutinesState(hasError ? { kind: 'error', message } : { kind: 'success', message });
   }
 
   async function handleCopyPrompt(): Promise<void> {
