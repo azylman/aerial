@@ -67,7 +67,7 @@ source "qemu" "aerial_local" {
 
   ssh_username     = var.ssh_username
   ssh_password     = var.ssh_password
-  ssh_timeout      = "15m"
+  ssh_timeout      = var.accelerator == "none" ? "45m" : "15m"
   shutdown_command = "sudo systemctl poweroff"
 }
 
