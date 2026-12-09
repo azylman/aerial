@@ -204,14 +204,50 @@ spec:
               cpu: 25m
               memory: 64Mi
             limits:
-              cpu: 250m
-              memory: 128Mi
+              cpu: 500m
+              memory: 512Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
+          volumeMounts:
+            - mountPath: /tmp
+              name: tmp
+            - mountPath: /opt/harness-agy
+              name: harness-agy
+              readOnly: true
+            - mountPath: /opt/harness-muse
+              name: harness-muse
+              readOnly: true
+            - mountPath: /opt/harness-claude
+              name: harness-claude
+              readOnly: true
+            - mountPath: /opt/harness-codex
+              name: harness-codex
+              readOnly: true
+      volumes:
+        - emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
+          name: tmp
+        - image:
+            pullPolicy: Always
+            reference: ghcr.io/azylman/aerial-harness-agy:latest
+          name: harness-agy
+        - image:
+            pullPolicy: Always
+            reference: ghcr.io/azylman/aerial-harness-muse:latest
+          name: harness-muse
+        - image:
+            pullPolicy: Always
+            reference: ghcr.io/azylman/aerial-harness-claude:latest
+          name: harness-claude
+        - image:
+            pullPolicy: Always
+            reference: ghcr.io/azylman/aerial-harness-codex:latest
+          name: harness-codex
 ---
 apiVersion: v1
 kind: Service

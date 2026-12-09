@@ -98,6 +98,7 @@ func (s *Server) saveEngineAuth(ctx context.Context, credReq harness.SaveCredent
 			Branch:         "setup/engine-" + result.Engine,
 			Title:          "Set default LLM engine to " + result.Engine,
 			Body:           "Update default engine/model in config.yaml via Setup Wizard.",
+			DirectCommit:   s.isFirstBoot(ctx),
 		}
 		existingCfg, _, err := s.ghApp.ReadFile(ctx, prOpts, configYAMLPath)
 		if err != nil {
