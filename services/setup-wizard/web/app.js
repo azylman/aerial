@@ -598,6 +598,7 @@
         config_repo_url: repoURL,
         system_channel_id: ($('system-channel-id').value || '').trim(),
         timezone: ($('cluster-timezone').value || '').trim(),
+        admin_user: ($('admin-user') && $('admin-user').value || '').trim(),
         provision_cluster_heartbeat: $('provision-cluster-hb').checked,
       }, getPRParams());
       var res = await apiFetch('api/bootstrap', { method: 'POST', body: body });
@@ -933,7 +934,9 @@
         }, getPRParams()),
       });
       var hasPR = !!(res.pr && res.pr.html_url);
-      var msg = 'Saved credentials for ' + res.engine + '.';
+      var msg = res.storage === 'bootstrap_secret'
+        ? 'Staged credentials for ' + res.engine + ' in bootstrap secrets; they will sync automatically once Infisical starts.'
+        : 'Saved credentials for ' + res.engine + '.';
       if (hasPR) {
         msg += ' PR: ' + res.pr.html_url;
       } else if (res.pr_skipped) {
@@ -1271,15 +1274,18 @@
     container.innerHTML = '';
     var oauthBase = getXOAuthBaseURL();
     state.xAccounts.forEach(function (acct, idx) {
-      var alias = (acct.alias || 'main').trim() || 'main';
-      var connectURL = buildXConnectURL(alias);
+      var alias = (acct.alias || '').trim();
+      var titleText = alias ? ('Account @' + alias) : ('Account #' + (idx + 1));
+      var connectLabel = alias ? ('Connect @' + alias) : 'Connect';
+      var connectURL = alias ? buildXConnectURL(alias) : '#';
       var row = document.createElement('div');
       row.className = 'account-row';
       row.innerHTML =
-        '<div class="account-row-header"><strong>Account @' + escapeHTML(alias) + '</strong>' +
+        '<div class="account-row-header"><strong>' + escapeHTML(titleText) + '</strong>' +
         '<div class="account-row-actions">' +
         (oauthBase
-          ? '<a class="btn btn-secondary btn-sm" href="' + escapeAttr(connectURL) + '" target="_blank" rel="noopener noreferrer">Connect @' + escapeHTML(alias) + '</a>'
+          ? '<a class="btn btn-secondary btn-sm' + (alias ? '' : ' hidden') + '" href="' + escapeAttr(connectURL) + '" target="_blank" rel="noopener noreferrer">' + escapeHTML(connectLabel) + '</a>' +
+            '<span class="badge badge-warn' + (alias ? ' hidden' : '') + '" data-x-alias-hint>Enter an alias first</span>'
           : '<span class="badge badge-warn">Set HTTPS OAuth URL first</span>') +
         (state.xAccounts.length > 1 ? '<button type="button" class="btn btn-secondary btn-sm" data-remove-x="' + idx + '">Remove</button>' : '') +
         '</div></div>' +
@@ -1298,17 +1304,23 @@
     container.querySelectorAll('[data-x-field]').forEach(function (el) {
       var evt = el.tagName === 'SELECT' ? 'change' : 'input';
       el.addEventListener(evt, function () {
-        state.xAccounts[parseInt(el.dataset.idx, 10)][el.dataset.xField] = el.value;
+        var idx = parseInt(el.dataset.idx, 10);
+        state.xAccounts[idx][el.dataset.xField] = el.value;
         if (el.dataset.xField === 'alias') {
           var row = el.closest('.account-row');
           var link = row && row.querySelector('a.btn');
+          var hint = row && row.querySelector('[data-x-alias-hint]');
           var title = row && row.querySelector('.account-row-header strong');
-          var a = (el.value || 'main').trim() || 'main';
+          var a = (el.value || '').trim();
           if (link) {
-            link.href = buildXConnectURL(a);
-            link.textContent = 'Connect @' + a;
+            link.href = a ? buildXConnectURL(a) : '#';
+            link.textContent = a ? ('Connect @' + a) : 'Connect';
+            link.classList.toggle('hidden', !a);
           }
-          if (title) title.textContent = 'Account @' + a;
+          if (hint) {
+            hint.classList.toggle('hidden', !!a);
+          }
+          if (title) title.textContent = a ? ('Account @' + a) : ('Account #' + (idx + 1));
         }
       });
     });
