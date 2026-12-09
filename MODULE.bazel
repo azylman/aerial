@@ -93,6 +93,12 @@ oci.pull(
     image = "ghcr.io/azylman/aerial-infisical-mcp-base",
     platforms = ["linux/amd64"],
 )
+oci.pull(
+    name = "node_slim_base",
+    digest = "sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c",
+    image = "index.docker.io/library/node",
+    platforms = ["linux/amd64"],
+)
 use_repo(
     oci,
     "atlas_base",
@@ -109,6 +115,8 @@ use_repo(
     "infisical_mcp_base_linux_amd64",
     "nginx_base",
     "nginx_base_linux_amd64",
+    "node_slim_base",
+    "node_slim_base_linux_amd64",
 )
 
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
