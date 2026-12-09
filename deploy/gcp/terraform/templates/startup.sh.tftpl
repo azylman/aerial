@@ -24,6 +24,10 @@ log() {
   echo "[aerial-startup] $*"
 }
 
+curl_retry() {
+  curl -fsSL --retry 6 --retry-delay 3 --retry-all-errors --connect-timeout 10 "$@"
+}
+
 fetch_secret() {
   local secret_id="$1"
   local access_token
@@ -142,7 +146,7 @@ if [[ -x /usr/local/bin/k3s ]]; then
   systemctl enable --now k3s.service
 else
   log "Installing k3s on stock Ubuntu"
-  curl -sfL https://get.k3s.io | sh -s - server
+  curl_retry https://get.k3s.io | sh -s - server
 fi
 
 log "Waiting for k3s node to become Ready"
@@ -155,7 +159,7 @@ done
 
 if ! command -v flux >/dev/null 2>&1; then
   log "Installing flux CLI"
-  curl -fsSL https://fluxcd.io/install.sh | bash
+  curl_retry https://fluxcd.io/install.sh | bash
 fi
 
 log "Ensuring Flux CD controllers are installed"
@@ -189,7 +193,7 @@ trap 'rm -f "$${TMP_MANIFEST}"' EXIT
 if [[ -f "$${BOOTSTRAP_MANIFEST}" ]]; then
   cp "$${BOOTSTRAP_MANIFEST}" "$${TMP_MANIFEST}"
 else
-  curl -fsSL "$${BOOTSTRAP_FALLBACK_URL}" -o "$${TMP_MANIFEST}"
+  curl_retry "$${BOOTSTRAP_FALLBACK_URL}" -o "$${TMP_MANIFEST}"
 fi
 
 if [[ -n "$${IMAGE_REGISTRY}" && "$${IMAGE_REGISTRY}" != "ghcr.io/azylman" ]]; then
@@ -223,7 +227,7 @@ if [[ "$${ENABLE_TAILSCALE}" == "true" && -n "$${TAILSCALE_SECRET_ID}" ]]; then
   log "Configuring Tailscale for private Day-2 dashboards and Home LAN subnet routing"
   (
     if ! command -v tailscale >/dev/null 2>&1; then
-      curl -fsSL https://tailscale.com/install.sh | sh || exit 1
+      curl_retry https://tailscale.com/install.sh | sh || exit 1
     fi
     systemctl enable --now tailscaled || exit 1
     TAILSCALE_AUTH_KEY="$(fetch_secret "$${TAILSCALE_SECRET_ID}")" || exit 1
@@ -242,7 +246,7 @@ if [[ -n "$${CLOUDFLARE_SECRET_ID}" ]]; then
   (
     if ! command -v cloudflared >/dev/null 2>&1; then
       ARCH="$(dpkg --print-architecture)" || exit 1
-      curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$${ARCH}.deb" \
+      curl_retry "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$${ARCH}.deb" \
         -o /tmp/cloudflared.deb || exit 1
       dpkg -i /tmp/cloudflared.deb || exit 1
       rm -f /tmp/cloudflared.deb
