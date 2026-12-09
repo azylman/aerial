@@ -38,9 +38,11 @@ const ASSISTANT_NAME_KEY = 'aerial-setup-assistant-name';
 const AVATAR_URL_KEY = 'aerial-setup-avatar-url';
 const TIMEZONE_KEY = 'aerial-setup-timezone';
 const DISCORD_CHANNEL_ID_KEY = 'aerial-setup-discord-channel-id';
+const DISCORD_CHANNEL_NAME_KEY = 'aerial-setup-discord-channel-name';
 const FUNNEL_SKIPPED_KEY = 'aerial-setup-funnel-skipped';
 const THEME_STORAGE_KEY = 'aerial-theme';
 const SETUP_TOKEN_KEY = 'aerial-setup-token';
+const DISCORD_SNOWFLAKE_RE = /^\d{17,20}$/;
 
 export function detectDefaultTimezone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
@@ -206,6 +208,7 @@ export interface WizardState {
   avatarUrl: string | null;
   timezone: string;
   discordChannelId: string;
+  discordChannelName: string;
   selectedAddons: string[];
   theme: ThemeMode;
   banner: BannerState | null;
@@ -217,6 +220,7 @@ export interface WizardState {
   setAvatarUrl: (url: string | null) => void;
   setTimezone: (timezone: string) => void;
   setDiscordChannelId: (channelId: string) => void;
+  setDiscordChannelName: (name: string) => void;
   setSelectedAddons: (addons: string[]) => void;
   markFunnelSkipped: () => void;
   toggleTheme: () => void;
@@ -239,6 +243,7 @@ export const useWizardStore = create<WizardState>()((set, get) => {
     avatarUrl: safeLocalStorageGet(AVATAR_URL_KEY),
     timezone: safeLocalStorageGet(TIMEZONE_KEY)?.trim() || detectDefaultTimezone(),
     discordChannelId: safeLocalStorageGet(DISCORD_CHANNEL_ID_KEY)?.trim() || '',
+    discordChannelName: safeLocalStorageGet(DISCORD_CHANNEL_NAME_KEY)?.trim() || '',
     selectedAddons: [],
     theme: readInitialTheme(),
     banner: null,
@@ -275,6 +280,24 @@ export const useWizardStore = create<WizardState>()((set, get) => {
           assistantName,
           avatarUrl,
         });
+
+        const currentChannelId = get().discordChannelId.trim();
+        const currentChannelName = get().discordChannelName.trim();
+        const discordConfigured = Boolean(
+          status.configured_keys?.['DISCORD_BOT_TOKEN'] || status.discord_bot,
+        );
+        if (discordConfigured && DISCORD_SNOWFLAKE_RE.test(currentChannelId) && !currentChannelName) {
+          void get()
+            .apiClient.resolveDiscordChannel(currentChannelId)
+            .then((info) => {
+              if (get().discordChannelId.trim() === currentChannelId && info.name.trim()) {
+                get().setDiscordChannelName(info.name);
+              }
+            })
+            .catch(() => {
+              // Best-effort channel resolution should never fail hydration
+            });
+        }
       } catch (err: unknown) {
         if (err instanceof UnauthorizedError) {
           safeLocalStorageRemove(SETUP_TOKEN_KEY);
@@ -326,12 +349,28 @@ export const useWizardStore = create<WizardState>()((set, get) => {
 
     setDiscordChannelId(channelId: string): void {
       const cleaned = channelId.trim();
+      const prevCleaned = get().discordChannelId.trim();
       if (cleaned) {
         safeLocalStorageSet(DISCORD_CHANNEL_ID_KEY, cleaned);
       } else {
         safeLocalStorageRemove(DISCORD_CHANNEL_ID_KEY);
       }
-      set({ discordChannelId: channelId });
+      if (cleaned !== prevCleaned) {
+        safeLocalStorageRemove(DISCORD_CHANNEL_NAME_KEY);
+        set({ discordChannelId: channelId, discordChannelName: '' });
+      } else {
+        set({ discordChannelId: channelId });
+      }
+    },
+
+    setDiscordChannelName(name: string): void {
+      const cleaned = name.trim();
+      if (cleaned) {
+        safeLocalStorageSet(DISCORD_CHANNEL_NAME_KEY, cleaned);
+      } else {
+        safeLocalStorageRemove(DISCORD_CHANNEL_NAME_KEY);
+      }
+      set({ discordChannelName: cleaned });
     },
 
     setSelectedAddons(addons: string[]): void {

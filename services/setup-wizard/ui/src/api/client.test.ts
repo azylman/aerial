@@ -7,6 +7,7 @@ import {
   parseClusterHeartbeatResponse,
   parseConfigureAddonResponse,
   parseDiscordBotIdentity,
+  parseDiscordChannelInfo,
   parseEngineAuthResponse,
   parseEnginesResponse,
   parseGitHubInstallationsResponse,
@@ -111,6 +112,7 @@ describe('createApiClient', () => {
   it('covers all setup-wizard endpoints and response parsers', async () => {
     const responses: Response[] = [
       jsonResponse({ id: '1', username: 'bot' }),
+      jsonResponse({ id: '123456789012345678', name: 'suletta-dev', guild_id: '987654321098765432', guild_name: 'My Server' }),
       jsonResponse({ name: 'aerial-app' }, 200, { 'X-Aerial-Manifest-State': 'state-xyz' }),
       jsonResponse({
         configured: true,
@@ -180,6 +182,12 @@ describe('createApiClient', () => {
     const client = createApiClient({ fetchImpl: fetchMock });
 
     expect((await client.verifyDiscord('tok')).username).toBe('bot');
+    expect(await client.resolveDiscordChannel('123456789012345678')).toEqual({
+      id: '123456789012345678',
+      name: 'suletta-dev',
+      guild_id: '987654321098765432',
+      guild_name: 'My Server',
+    });
     const manifest = await client.createGitHubManifest({
       name: 'aerial',
       url: 'https://aerial.lan',
@@ -242,6 +250,8 @@ describe('createApiClient', () => {
   it('rejects malformed payloads in all schema parsers', () => {
     expect(() => parseDiscordBotIdentity(null)).toThrow();
     expect(() => parseDiscordBotIdentity({})).toThrow();
+    expect(() => parseDiscordChannelInfo(null)).toThrow();
+    expect(() => parseDiscordChannelInfo({})).toThrow();
     expect(() => parseStatusResponse(null)).toThrow();
     expect(() => parseGitHubInstallationsResponse(null)).toThrow();
     expect(() => parseBootstrapResponse(null)).toThrow();
@@ -265,6 +275,10 @@ describe('createApiClient', () => {
 
   it('parses minimal valid payloads with all optional fields omitted', () => {
     expect(parseDiscordBotIdentity({ id: '1', username: 'u' })).toEqual({ id: '1', username: 'u' });
+    expect(parseDiscordChannelInfo({ id: '123456789012345678', name: 'general' })).toEqual({
+      id: '123456789012345678',
+      name: 'general',
+    });
     expect(parseStatusResponse({ mode: 'first_boot', mode_info: { mode: 'first_boot' }, cluster: {} }).mode).toBe('first_boot');
     expect(parseGitHubInstallationsResponse({ installations: [{ id: 1 }], repos: [{ owner: 'o', name: 'n' }] }).configured).toBe(false);
     expect(parseBootstrapResponse({ identity_pr: {} }).bootstrapped).toBe(false);

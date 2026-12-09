@@ -6,6 +6,7 @@ import {
   parseClusterHeartbeatResponse,
   parseConfigureAddonResponse,
   parseDiscordBotIdentity,
+  parseDiscordChannelInfo,
   parseEngineAuthResponse,
   parseEnginesResponse,
   parseGitHubInstallationsResponse,
@@ -22,6 +23,7 @@ import {
   type ConfigureAddonRequest,
   type ConfigureAddonResponse,
   type DiscordBotIdentity,
+  type DiscordChannelInfo,
   type EngineAuthRequest,
   type EngineAuthResponse,
   type EnginesResponse,
@@ -61,6 +63,7 @@ export interface ApiClientOptions {
 export interface SetupApiClient {
   getStatus(): Promise<StatusResponse>;
   verifyDiscord(botToken: string): Promise<DiscordBotIdentity>;
+  resolveDiscordChannel(channelId: string): Promise<DiscordChannelInfo>;
   createGitHubManifest(req: GitHubManifestRequest): Promise<GitHubManifestResponse>;
   getGitHubInstallations(installationId?: number): Promise<GitHubInstallationsResponse>;
   bootstrap(req: BootstrapRequest): Promise<BootstrapResponse>;
@@ -141,6 +144,11 @@ export function createApiClient(options: ApiClientOptions = {}): SetupApiClient 
     async verifyDiscord(botToken: string): Promise<DiscordBotIdentity> {
       const { data } = await requestRaw('POST', '/discord/verify', { bot_token: botToken });
       return parseDiscordBotIdentity(data);
+    },
+
+    async resolveDiscordChannel(channelId: string): Promise<DiscordChannelInfo> {
+      const { data } = await requestRaw('GET', `/discord/channel/${encodeURIComponent(channelId)}`);
+      return parseDiscordChannelInfo(data);
     },
 
     async createGitHubManifest(req: GitHubManifestRequest): Promise<GitHubManifestResponse> {

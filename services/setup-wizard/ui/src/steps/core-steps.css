@@ -85,3 +85,26 @@
   color: var(--ae-ok);
   flex-shrink: 0;
 }
+
+.channel-resolve-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  font-size: 0.82rem;
+}
+
+.channel-resolve-loading {
+  color: var(--ae-ink-muted);
+}
+
+.channel-resolve-guild {
+  color: var(--ae-ink-muted);
+  font-weight: 500;
+}
+
+.channel-resolve-warn {
+  color: var(--ae-warn);
+  line-height: 1.35;
+}

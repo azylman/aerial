@@ -22,6 +22,8 @@ describe('wizardStore', () => {
       completedSteps: deriveCompletedSteps(null),
       assistantName: 'Aerial',
       avatarUrl: null,
+      discordChannelId: '',
+      discordChannelName: '',
       selectedAddons: [],
       theme: 'dark',
       banner: null,
@@ -259,6 +261,18 @@ describe('wizardStore', () => {
     useWizardStore.getState().setDiscordChannelId('123456789');
     expect(useWizardStore.getState().discordChannelId).toBe('123456789');
     expect(window.localStorage.getItem('aerial-setup-discord-channel-id')).toBe('123456789');
+    useWizardStore.getState().setDiscordChannelName('suletta-dev');
+    expect(useWizardStore.getState().discordChannelName).toBe('suletta-dev');
+    expect(window.localStorage.getItem('aerial-setup-discord-channel-name')).toBe('suletta-dev');
+    // Same trimmed ID keeps resolved name
+    useWizardStore.getState().setDiscordChannelId(' 123456789 ');
+    expect(useWizardStore.getState().discordChannelName).toBe('suletta-dev');
+    // Different trimmed ID clears resolved name
+    useWizardStore.getState().setDiscordChannelId('987654321');
+    expect(useWizardStore.getState().discordChannelName).toBe('');
+    expect(window.localStorage.getItem('aerial-setup-discord-channel-name')).toBeNull();
+    useWizardStore.getState().setDiscordChannelName('   ');
+    expect(useWizardStore.getState().discordChannelName).toBe('');
     useWizardStore.getState().setDiscordChannelId('   ');
     expect(window.localStorage.getItem('aerial-setup-discord-channel-id')).toBeNull();
     useWizardStore.getState().setSelectedAddons(['google', 'bluesky']);
@@ -270,5 +284,35 @@ describe('wizardStore', () => {
     useWizardStore.getState().toggleTheme();
     expect(useWizardStore.getState().theme).toBe('dark');
     expect(new UnauthorizedError().status).toBe(401);
+  });
+
+  it('best-effort resolves discordChannelName on hydrate when Discord is configured', async () => {
+    useWizardStore.setState({
+      discordChannelId: '123456789012345678',
+      discordChannelName: '',
+    });
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/status')) {
+        return new Response(
+          JSON.stringify({
+            mode: 'day2',
+            configured_keys: { DISCORD_BOT_TOKEN: true },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ id: '123456789012345678', name: 'aerial-dev', guild_name: 'Home' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    await useWizardStore.getState().hydrate();
+    await vi.waitFor(() => {
+      expect(useWizardStore.getState().discordChannelName).toBe('aerial-dev');
+    });
+    expect(window.localStorage.getItem('aerial-setup-discord-channel-name')).toBe('aerial-dev');
   });
 });

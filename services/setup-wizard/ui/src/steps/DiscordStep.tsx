@@ -1,9 +1,17 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { DiscordBotIdentity } from '../api/schemas';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore, type BannerState } from '../store/wizardStore';
 import './core-steps.css';
+
+const DISCORD_SNOWFLAKE_RE = /^\d{17,20}$/;
+
+type ChannelLookupState =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'resolved'; name: string; guildName?: string }
+  | { kind: 'error' };
 
 const CHAT_HERO_ICON = (
   <svg
@@ -62,6 +70,7 @@ export default function DiscordStep() {
     setAvatarUrl,
     setAssistantName,
     setDiscordChannelId,
+    setDiscordChannelName,
     setStep,
   } = useWizardStore(
     useShallow((s) => ({
@@ -72,6 +81,7 @@ export default function DiscordStep() {
       setAvatarUrl: s.setAvatarUrl,
       setAssistantName: s.setAssistantName,
       setDiscordChannelId: s.setDiscordChannelId,
+      setDiscordChannelName: s.setDiscordChannelName,
       setStep: s.setStep,
     })),
   );
@@ -80,10 +90,48 @@ export default function DiscordStep() {
   const [verifying, setVerifying] = useState(false);
   const [verifiedBot, setVerifiedBot] = useState<DiscordBotIdentity | null>(null);
   const [feedback, setFeedback] = useState<BannerState | null>(null);
+  const [channelLookup, setChannelLookup] = useState<ChannelLookupState>({ kind: 'idle' });
 
   const activeBot = verifiedBot ?? status?.discord_bot ?? null;
   const isConfigured = Boolean(status?.configured_keys?.['DISCORD_BOT_TOKEN'] || activeBot);
-  const hasChannelId = discordChannelId.trim().length > 0;
+  const trimmedChannelId = discordChannelId.trim();
+  const hasChannelId = trimmedChannelId.length > 0;
+
+  useEffect(() => {
+    if (!isConfigured || !DISCORD_SNOWFLAKE_RE.test(trimmedChannelId)) {
+      setChannelLookup({ kind: 'idle' });
+      return;
+    }
+
+    let cancelled = false;
+    setChannelLookup({ kind: 'loading' });
+
+    const timer = setTimeout(() => {
+      void apiClient
+        .resolveDiscordChannel(trimmedChannelId)
+        .then((info) => {
+          if (cancelled) return;
+          const cleanName = info.name.trim().replace(/^#+/, '');
+          setDiscordChannelName(cleanName);
+          const guildName = info.guild_name?.trim() || undefined;
+          setChannelLookup({
+            kind: 'resolved',
+            name: cleanName,
+            ...(guildName ? { guildName } : {}),
+          });
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setDiscordChannelName('');
+          setChannelLookup({ kind: 'error' });
+        });
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isConfigured, trimmedChannelId, activeBot?.id, apiClient, setDiscordChannelName]);
 
   async function handleVerify(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -170,6 +218,23 @@ export default function DiscordStep() {
         placeholder="123456789012345678"
         autoComplete="off"
       />
+      {channelLookup.kind === 'loading' ? (
+        <div className="channel-resolve-row channel-resolve-loading" role="status">
+          Checking channel…
+        </div>
+      ) : channelLookup.kind === 'resolved' ? (
+        <div className="channel-resolve-row" role="status">
+          <span className="badge badge-ok">#{channelLookup.name}</span>
+          {channelLookup.guildName ? (
+            <span className="channel-resolve-guild">· {channelLookup.guildName}</span>
+          ) : null}
+        </div>
+      ) : channelLookup.kind === 'error' ? (
+        <div className="channel-resolve-row channel-resolve-warn" role="status">
+          Could not resolve channel — make sure the bot is invited to your server and has access to
+          this channel.
+        </div>
+      ) : null}
       <p className="step-help">
         Used for system alerts, test messages, starter routines, and app notifications.
       </p>
