@@ -7,11 +7,12 @@ data "google_compute_image" "aerial" {
 
 locals {
   startup_script = templatefile("${path.module}/templates/startup.sh.tftpl", {
+    project_id              = var.project_id
     image_registry          = var.image_registry
     enable_tailscale        = var.enable_tailscale
-    tailscale_auth_key      = var.tailscale_auth_key
+    tailscale_secret_id     = var.enable_tailscale && var.tailscale_auth_key != "" ? google_secret_manager_secret.tailscale_auth_key[0].secret_id : ""
     tailscale_accept_routes = var.tailscale_accept_routes
-    cloudflare_tunnel_token = var.cloudflare_tunnel_token
+    cloudflare_secret_id    = var.cloudflare_tunnel_token != "" ? google_secret_manager_secret.cloudflare_tunnel_token[0].secret_id : ""
   })
 }
 
@@ -58,5 +59,10 @@ resource "google_compute_instance" "aerial_vm" {
   depends_on = [
     google_project_service.apis,
     google_compute_network_firewall_policy_association.aerial_fw_assoc,
+    google_compute_router_nat.aerial_nat,
+    google_secret_manager_secret_version.tailscale_auth_key,
+    google_secret_manager_secret_iam_member.tailscale_auth_key_accessor,
+    google_secret_manager_secret_version.cloudflare_tunnel_token,
+    google_secret_manager_secret_iam_member.cloudflare_tunnel_token_accessor,
   ]
 }

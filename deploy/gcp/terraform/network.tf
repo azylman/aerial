@@ -1,3 +1,8 @@
+locals {
+  default_subnet_cidr   = "${join(".", ["10", "96", "0", "0"])}/24"
+  effective_subnet_cidr = var.subnet_cidr != "" ? var.subnet_cidr : local.default_subnet_cidr
+}
+
 resource "google_compute_network" "aerial_vpc" {
   name                    = "${var.name_prefix}-vpc"
   auto_create_subnetworks = false
@@ -7,10 +12,17 @@ resource "google_compute_network" "aerial_vpc" {
 
 resource "google_compute_subnetwork" "aerial_subnet" {
   name                     = "${var.name_prefix}-subnet"
-  ip_cidr_range            = var.subnet_cidr
+  ip_cidr_range            = local.effective_subnet_cidr
   region                   = var.region
   network                  = google_compute_network.aerial_vpc.id
   private_ip_google_access = true
+
+  lifecycle {
+    precondition {
+      condition     = !var.enable_tailscale || !startswith(local.effective_subnet_cidr, "100.64.")
+      error_message = "subnet_cidr must not lie inside Tailscale's 100.64.0.0/10 range when enable_tailscale is true."
+    }
+  }
 }
 
 resource "google_compute_router" "aerial_router" {
@@ -62,7 +74,7 @@ resource "google_compute_network_firewall_policy_association" "aerial_fw_assoc" 
 
 resource "google_compute_network_firewall_policy_rule" "allow_iap_ssh" {
   action          = "allow"
-  description     = "Allow SSH exclusively from Google Identity-Aware Proxy (IAP)"
+  description     = "Allow SSH and Setup Wizard IAP tunnel exclusively from Google Identity-Aware Proxy (IAP)"
   direction       = "INGRESS"
   firewall_policy = google_compute_network_firewall_policy.aerial_fw_policy.name
   priority        = 1000
@@ -76,7 +88,7 @@ resource "google_compute_network_firewall_policy_rule" "allow_iap_ssh" {
 
     layer4_configs {
       ip_protocol = "tcp"
-      ports       = ["22"]
+      ports       = ["22", "30090"]
     }
   }
 }
@@ -102,7 +114,7 @@ resource "google_compute_network_firewall_policy_rule" "deny_all_ingress" {
 }
 
 resource "google_tags_location_tag_binding" "aerial_vm_tag" {
-  parent    = "//compute.googleapis.com/projects/${var.project_id}/zones/${var.zone}/instances/${google_compute_instance.aerial_vm.instance_id}"
+  parent    = "//compute.googleapis.com/projects/${data.google_project.current.number}/zones/${var.zone}/instances/${google_compute_instance.aerial_vm.instance_id}"
   tag_value = google_tags_tag_value.aerial_node.id
   location  = var.zone
 }

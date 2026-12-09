@@ -1,3 +1,7 @@
+data "google_project" "current" {
+  project_id = var.project_id
+}
+
 locals {
   base_apis = toset([
     "compute.googleapis.com",
@@ -14,7 +18,11 @@ locals {
     "tasks.googleapis.com",
   ]) : toset([])
 
-  enabled_apis = setunion(local.base_apis, local.workspace_apis)
+  secretmanager_apis = (var.enable_tailscale && var.tailscale_auth_key != "") || var.cloudflare_tunnel_token != "" ? toset([
+    "secretmanager.googleapis.com",
+  ]) : toset([])
+
+  enabled_apis = setunion(local.base_apis, local.workspace_apis, local.secretmanager_apis)
 }
 
 resource "google_project_service" "apis" {

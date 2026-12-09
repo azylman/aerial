@@ -22,9 +22,9 @@ variable "name_prefix" {
 }
 
 variable "subnet_cidr" {
-  description = "CIDR block for the custom VPC subnetwork (defaults to RFC 6598 space to avoid k3s and Home LAN overlap)."
+  description = "Optional CIDR block for the custom VPC subnetwork. Defaults to an RFC 1918 /24 outside k3s and Tailscale ranges."
   type        = string
-  default     = "100.64.0.0/24"
+  default     = ""
 }
 
 variable "machine_type" {
