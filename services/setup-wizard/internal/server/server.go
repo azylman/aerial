@@ -500,7 +500,7 @@ func (s *Server) handleGitHubManifest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	redirectURL := appendQueryParam(req.RedirectURL, "state", state)
+	redirectURL := strings.TrimSpace(req.RedirectURL)
 	setupURL := strings.TrimSpace(req.SetupURL)
 	if setupURL == "" {
 		if parsed, parseErr := url.Parse(strings.TrimSpace(req.RedirectURL)); parseErr == nil && parsed.Scheme != "" && parsed.Host != "" {
@@ -518,6 +518,7 @@ func (s *Server) handleGitHubManifest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	w.Header().Set("X-Aerial-Manifest-State", state)
 	writeJSON(w, http.StatusOK, manifest)
 }
 
@@ -552,17 +553,6 @@ func (s *Server) consumeManifestState(state string) bool {
 	}
 	delete(s.manifestStates, state)
 	return time.Now().Before(exp)
-}
-
-func appendQueryParam(rawURL, key, val string) string {
-	u, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return rawURL
-	}
-	q := u.Query()
-	q.Set(key, val)
-	u.RawQuery = q.Encode()
-	return u.String()
 }
 
 func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {

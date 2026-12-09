@@ -248,6 +248,9 @@
     if (!resp.ok) {
       throw new Error(data.error || ('Request failed (' + resp.status + ')'));
     }
+    if (opts.includeHeaders) {
+      return { data: data, headers: resp.headers };
+    }
     return data;
   }
 
@@ -653,25 +656,12 @@
 
   /* API: GitHub Manifest & Installations */
   async function startGitHubManifest() {
-    var hostname = (window.location.hostname || '').toLowerCase();
-    if (
-      hostname.endsWith('.lan') ||
-      hostname.endsWith('.local') ||
-      hostname.endsWith('.internal') ||
-      hostname.endsWith('.home')
-    ) {
-      showStatus(
-        'github-manifest-status',
-        'GitHub rejects private .lan/.local callback hostnames. Open the setup wizard via its LAN IP address (e.g. http://<host-ip>:30090) or http://localhost:30090 (via SSH/IAP tunnel) and try again.',
-        true
-      );
-      return;
-    }
     try {
       var callbackURL = new URL(apiURL('api/github/callback'), window.location.origin).toString();
       var setupURL = new URL(apiURL('api/github/setup-callback'), window.location.origin).toString();
-      var manifest = await apiFetch('api/github/manifest', {
+      var res = await apiFetch('api/github/manifest', {
         method: 'POST',
+        includeHeaders: true,
         body: {
           name: (state.assistantName || 'Aerial') + ' Cluster App',
           url: 'https://github.com/azylman/aerial',
@@ -680,9 +670,13 @@
           public: false,
         },
       });
+      var manifest = res.data;
+      var manifestState = (res.headers && res.headers.get('X-Aerial-Manifest-State')) || '';
       var form = document.createElement('form');
       form.method = 'POST';
-      form.action = 'https://github.com/settings/apps/new';
+      form.action = manifestState
+        ? 'https://github.com/settings/apps/new?state=' + encodeURIComponent(manifestState)
+        : 'https://github.com/settings/apps/new';
       var input = document.createElement('input');
       input.type = 'hidden';
       input.name = 'manifest';
