@@ -78,10 +78,16 @@ func TestVerifyBotToken_Success(t *testing.T) {
 	const secretToken = "super-secret-bot-token-xyz"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodGet, r.Method)
-		assert.Equal(t, "/users/@me", r.URL.Path)
 		assert.Equal(t, "Bot "+secretToken, r.Header.Get("Authorization"))
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"9988776655","username":"nova_bot","global_name":"  Nova  "}`))
+		switch r.URL.Path {
+		case "/users/@me":
+			_, _ = w.Write([]byte(`{"id":"9988776655","username":"nova_bot","global_name":"  Nova  "}`))
+		case "/applications/@me":
+			_, _ = w.Write([]byte(`{"id":"9988776655","flags":524288}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
 	}))
 	t.Cleanup(srv.Close)
 
@@ -93,6 +99,75 @@ func TestVerifyBotToken_Success(t *testing.T) {
 	assert.Equal(t, "Nova", id.GlobalName)
 	assert.Equal(t, "Nova", id.SuggestedName)
 	assert.Equal(t, BuildInviteURL("9988776655"), id.InviteURL)
+	require.NotNil(t, id.MessageContentIntent)
+	assert.True(t, *id.MessageContentIntent)
+}
+
+func TestVerifyBotToken_MessageContentIntent(t *testing.T) {
+	t.Parallel()
+
+	boolPtr := func(v bool) *bool { return &v }
+
+	tests := []struct {
+		name      string
+		appStatus int
+		appBody   string
+		want      *bool
+	}{
+		{
+			name:      "enabled via verified bit 1<<18",
+			appStatus: http.StatusOK,
+			appBody:   `{"flags":262144}`,
+			want:      boolPtr(true),
+		},
+		{
+			name:      "enabled via limited bit 1<<19",
+			appStatus: http.StatusOK,
+			appBody:   `{"flags":524288}`,
+			want:      boolPtr(true),
+		},
+		{
+			name:      "disabled when flags zero",
+			appStatus: http.StatusOK,
+			appBody:   `{"flags":0}`,
+			want:      boolPtr(false),
+		},
+		{
+			name:      "graceful fallback on 404",
+			appStatus: http.StatusNotFound,
+			appBody:   `{"message":"404: Not Found"}`,
+			want:      nil,
+		},
+		{
+			name:      "graceful fallback when flags omitted",
+			appStatus: http.StatusOK,
+			appBody:   `{"id":"9988776655"}`,
+			want:      nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/users/@me":
+					_, _ = w.Write([]byte(`{"id":"9988776655","username":"nova_bot"}`))
+				case "/applications/@me":
+					w.WriteHeader(tc.appStatus)
+					_, _ = w.Write([]byte(tc.appBody))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			client := NewClient(srv.URL, srv.Client())
+			id, err := client.VerifyBotToken(t.Context(), "tok-123")
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, id.MessageContentIntent)
+		})
+	}
 }
 
 func TestVerifyBotToken_SuggestedNameFallbacks(t *testing.T) {
@@ -208,4 +283,39 @@ func TestNewClient_NilHTTPClient(t *testing.T) {
 	id, err := c.VerifyBotToken(t.Context(), "tok-123")
 	require.NoError(t, err)
 	assert.Equal(t, "555", id.ID)
+}
+
+func TestVerifyBotToken_MessageContentIntentTransportError(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/users/@me" {
+			_, _ = w.Write([]byte(`{"id":"555","username":"bot"}`))
+			return
+		}
+		if hj, ok := w.(http.Hijacker); ok {
+			if conn, _, err := hj.Hijack(); err == nil {
+				_ = conn.Close()
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	c := NewClient(srv.URL, srv.Client())
+	id, err := c.VerifyBotToken(t.Context(), "tok-123")
+	require.NoError(t, err)
+	assert.Equal(t, "555", id.ID)
+	assert.Nil(t, id.MessageContentIntent)
+}
+
+func TestVerifyBotToken_TransportError(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	srv.Close()
+
+	c := NewClient(srv.URL, srv.Client())
+	_, err := c.VerifyBotToken(t.Context(), "tok-123")
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "verify discord bot token")
 }

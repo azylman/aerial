@@ -288,6 +288,18 @@ type jwtClaims struct {
 	Issuer    string `json:"iss"`
 }
 
+// SignAppJWT signs a short-lived RS256 GitHub App JWT for appID using privateKeyPEM.
+func SignAppJWT(appID int64, privateKeyPEM string, now time.Time) (string, error) {
+	if appID <= 0 {
+		return "", oops.In(errDomain).New("githubauth: app id must be positive")
+	}
+	key, err := parsePrivateKey(privateKeyPEM)
+	if err != nil {
+		return "", err
+	}
+	return signJWT(key, appID, now)
+}
+
 // signJWT builds the RS256 App JWT: iat backdated 60s for clock drift,
 // exp 5 minutes ahead (GitHub caps it at 10), iss the App id.
 func signJWT(key *rsa.PrivateKey, appID int64, now time.Time) (string, error) {

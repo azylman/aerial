@@ -28,11 +28,12 @@ const (
 
 // BotIdentity describes the verified Discord bot user and its invite URL.
 type BotIdentity struct {
-	ID            string `json:"id"`
-	Username      string `json:"username"`
-	GlobalName    string `json:"global_name"`
-	SuggestedName string `json:"suggested_name"`
-	InviteURL     string `json:"invite_url"`
+	ID                   string `json:"id"`
+	Username             string `json:"username"`
+	GlobalName           string `json:"global_name"`
+	SuggestedName        string `json:"suggested_name"`
+	InviteURL            string `json:"invite_url"`
+	MessageContentIntent *bool  `json:"message_content_intent,omitempty"`
 }
 
 // Client verifies Discord bot tokens against the Discord REST API.
@@ -110,12 +111,47 @@ func (c *Client) VerifyBotToken(ctx context.Context, token string) (BotIdentity,
 	}
 
 	return BotIdentity{
-		ID:            strings.TrimSpace(user.ID),
-		Username:      strings.TrimSpace(user.Username),
-		GlobalName:    strings.TrimSpace(user.GlobalName),
-		SuggestedName: suggested,
-		InviteURL:     BuildInviteURL(strings.TrimSpace(user.ID)),
+		ID:                   strings.TrimSpace(user.ID),
+		Username:             strings.TrimSpace(user.Username),
+		GlobalName:           strings.TrimSpace(user.GlobalName),
+		SuggestedName:        suggested,
+		InviteURL:            BuildInviteURL(strings.TrimSpace(user.ID)),
+		MessageContentIntent: c.checkMessageContentIntent(ctx, trimmed),
 	}, nil
+}
+
+const messageContentIntentFlags int64 = (1 << 18) | (1 << 19)
+
+func (c *Client) checkMessageContentIntent(ctx context.Context, token string) *bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/applications/@me", http.NoBody)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("Authorization", "Bot "+token)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return nil
+	}
+
+	var app struct {
+		Flags *int64 `json:"flags"`
+	}
+	if err := json.Unmarshal(body, &app); err != nil || app.Flags == nil {
+		return nil
+	}
+	enabled := (*app.Flags & messageContentIntentFlags) != 0
+	return &enabled
 }
 
 // BuildInviteURL builds the Discord OAuth2 bot invite URL with least-privilege permissions:

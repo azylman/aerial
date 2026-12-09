@@ -176,6 +176,139 @@ type PRResult struct {
 	Branch  string `json:"branch"`
 }
 
+// Installation describes a GitHub App installation discovered via GET /app/installations.
+type Installation struct {
+	ID           int64  `json:"id"`
+	AccountLogin string `json:"account_login"`
+	TargetType   string `json:"target_type"`
+	HTMLURL      string `json:"html_url"`
+}
+
+// RepoSummary describes a repository accessible to a GitHub App installation.
+type RepoSummary struct {
+	FullName      string `json:"full_name"`
+	CloneURL      string `json:"clone_url"`
+	Private       bool   `json:"private"`
+	DefaultBranch string `json:"default_branch"`
+}
+
+// DiscoveryOptions configures GitHub App installation discovery.
+type DiscoveryOptions struct {
+	AppID         int64
+	PrivateKeyPEM string
+	APIBaseURL    string
+	HTTPClient    *http.Client
+}
+
+// DiscoverInstallations lists all installations of a GitHub App using an App JWT.
+func DiscoverInstallations(ctx context.Context, opts DiscoveryOptions) ([]Installation, error) {
+	jwt, err := githubauth.SignAppJWT(opts.AppID, opts.PrivateKeyPEM, time.Now())
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "sign github app jwt")
+	}
+
+	baseURL := strings.TrimRight(strings.TrimSpace(opts.APIBaseURL), "/")
+	if baseURL == "" {
+		baseURL = githubauth.DefaultAPIURL
+	}
+	client := opts.HTTPClient
+	if client == nil {
+		client = &http.Client{Transport: http.DefaultTransport, Timeout: defaultTimeout}
+	}
+
+	gh := &ghClient{
+		httpClient: client,
+		baseURL:    baseURL,
+		token:      jwt,
+	}
+	status, body, err := gh.doJSON(ctx, http.MethodGet, "/app/installations", nil)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, oops.In(errDomain).With("status_code", status).Errorf("list app installations failed with status %d", status)
+	}
+
+	var raw []struct {
+		ID         int64  `json:"id"`
+		TargetType string `json:"target_type"`
+		HTMLURL    string `json:"html_url"`
+		Account    struct {
+			Login string `json:"login"`
+		} `json:"account"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "decode app installations response")
+	}
+
+	installations := make([]Installation, 0, len(raw))
+	for _, item := range raw {
+		installations = append(installations, Installation{
+			ID:           item.ID,
+			AccountLogin: item.Account.Login,
+			TargetType:   item.TargetType,
+			HTMLURL:      item.HTMLURL,
+		})
+	}
+	return installations, nil
+}
+
+// ListInstallationRepos mints a short-lived installation token and returns the
+// repositories accessible to the installation, sorted by FullName.
+func ListInstallationRepos(ctx context.Context, opts ConfigPROptions) ([]RepoSummary, error) {
+	baseURL := strings.TrimRight(strings.TrimSpace(opts.APIBaseURL), "/")
+	if baseURL == "" {
+		baseURL = githubauth.DefaultAPIURL
+	}
+	client := opts.HTTPClient
+	if client == nil {
+		client = &http.Client{Transport: http.DefaultTransport, Timeout: defaultTimeout}
+	}
+
+	tokenSrc, err := githubauth.NewAppTokenSource(githubauth.AppConfig{
+		AppID:          opts.AppID,
+		InstallationID: opts.InstallationID,
+		PrivateKeyPEM:  opts.PrivateKeyPEM,
+		APIURL:         baseURL,
+	}, client, nil, "")
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "init github app token source")
+	}
+	token, _, err := tokenSrc.Token(ctx)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "mint installation token")
+	}
+
+	gh := &ghClient{
+		httpClient: client,
+		baseURL:    baseURL,
+		token:      token,
+	}
+	status, body, err := gh.doJSON(ctx, http.MethodGet, "/installation/repositories?per_page=100", nil)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, oops.In(errDomain).With("status_code", status).Errorf("list installation repositories failed with status %d", status)
+	}
+
+	var payload struct {
+		Repositories []RepoSummary `json:"repositories"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "decode installation repositories response")
+	}
+
+	repos := payload.Repositories
+	if repos == nil {
+		repos = []RepoSummary{}
+	}
+	slices.SortFunc(repos, func(a, b RepoSummary) int {
+		return strings.Compare(a.FullName, b.FullName)
+	})
+	return repos, nil
+}
+
 // CreateConfigPR mints a short-lived GitHub App installation token, writes all
 // Files to opts.Branch, and opens (or reuses) a Pull Request against opts.BaseBranch.
 func CreateConfigPR(ctx context.Context, opts ConfigPROptions) (PRResult, error) {
