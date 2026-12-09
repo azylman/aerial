@@ -237,3 +237,81 @@ func TestSanitizeResponse(t *testing.T) {
 	assert.NotContains(t, item0, "webhookSecret")
 	assert.Equal(t, "plain", items[1])
 }
+
+func TestNewMiddleware_SetupTokenAuth(t *testing.T) {
+	t.Parallel()
+
+	handler := guard.NewMiddleware(guard.Options{
+		SetupToken: "secret-setup-token-123",
+	})(okHandler())
+
+	tests := []struct {
+		name       string
+		method     string
+		path       string
+		tokenHdr   string
+		authHdr    string
+		wantStatus int
+	}{
+		{
+			name:       "valid setup token header on GET",
+			method:     http.MethodGet,
+			path:       "/api/status",
+			tokenHdr:   "secret-setup-token-123",
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "valid bearer token on POST",
+			method:     http.MethodPost,
+			path:       "/api/bootstrap",
+			authHdr:    "Bearer secret-setup-token-123",
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "spoofed host and origin without token rejected",
+			method:     http.MethodPost,
+			path:       "/api/bootstrap",
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name:       "missing token on GET rejected",
+			method:     http.MethodGet,
+			path:       "/api/status",
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name:       "wrong token rejected",
+			method:     http.MethodPost,
+			path:       "/api/bootstrap",
+			tokenHdr:   "wrong-token",
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name:       "github callback exempt from setup token",
+			method:     http.MethodGet,
+			path:       "/api/github/callback?code=abc&state=xyz",
+			wantStatus: http.StatusOK,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequest(tc.method, "http://localhost:30090"+tc.path, http.NoBody)
+			req.Host = "localhost:30090"
+			if tc.method != http.MethodGet {
+				req.Header.Set("Origin", "http://localhost:30090")
+				req.Header.Set(guard.SetupHeader, guard.SetupHeaderValue)
+			}
+			if tc.tokenHdr != "" {
+				req.Header.Set(guard.SetupTokenHeader, tc.tokenHdr)
+			}
+			if tc.authHdr != "" {
+				req.Header.Set("Authorization", tc.authHdr)
+			}
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			assert.Equal(t, tc.wantStatus, rec.Code)
+		})
+	}
+}

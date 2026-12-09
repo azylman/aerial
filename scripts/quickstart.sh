@@ -5,9 +5,10 @@ usage() {
   cat << 'EOF'
 Usage: quickstart.sh [-h | --help]
 Bootstrap an Aerial cluster on a single-node k3s host from scratch.
-Installs k3s and the Flux CLI if missing, deploys the First-Boot Setup Wizard
-from k8s/bootstrap/ on NodePort 30090, and prints its direct URL (with a
-kubectl port-forward fallback for firewalled cloud VMs).
+Installs k3s and the Flux CLI if missing, generates a one-time setup token,
+deploys the First-Boot Setup Wizard from k8s/bootstrap/ on NodePort 30090,
+and prints the tokenized URL for a LAN/Tailscale IP (with a kubectl
+port-forward fallback for firewalled cloud VMs).
 EOF
 }
 
@@ -36,17 +37,48 @@ install_flux_and_dirs() {
 SCRIPT_SRC="${BASH_SOURCE[0]:-}"; LOCAL_BOOTSTRAP_DIR=""
 [ -n "$SCRIPT_SRC" ] && [ -d "$(cd "$(dirname "$SCRIPT_SRC")" && pwd)/../k8s/bootstrap" ] && LOCAL_BOOTSTRAP_DIR="$(cd "$(dirname "$SCRIPT_SRC")" && pwd)/../k8s/bootstrap"
 BOOTSTRAP_REF="${AERIAL_BOOTSTRAP_MANIFESTS:-${LOCAL_BOOTSTRAP_DIR:-https://raw.githubusercontent.com/azylman/aerial/main/k8s/bootstrap/setup-wizard.yaml}}"
+ensure_setup_token() {
+  if kubectl get secret setup-wizard-token -n default >/dev/null 2>&1; then
+    setup_token="$(kubectl get secret setup-wizard-token -n default -o jsonpath='{.data.SETUP_TOKEN}' | base64 -d)"
+    if [ -n "$setup_token" ]; then
+      return 0
+    fi
+  fi
+  if command -v openssl >/dev/null 2>&1; then
+    setup_token="$(openssl rand -hex 32)"
+  else
+    setup_token="$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')"
+  fi
+  kubectl create secret generic setup-wizard-token -n default \
+    --from-literal=SETUP_TOKEN="$setup_token" \
+    --dry-run=client -o yaml | kubectl apply -f -
+}
 install_k3s_if_missing; install_flux_and_dirs; flux install
+ensure_setup_token
 echo "Deploying First-Boot Setup Wizard from $BOOTSTRAP_REF..."
 if [ -d "$BOOTSTRAP_REF" ]; then kubectl apply -k "$BOOTSTRAP_REF"; else kubectl apply -f "$BOOTSTRAP_REF"; fi
 kubectl rollout status deployment/setup-wizard -n default --timeout="${AERIAL_WAIT_TIMEOUT:-5m}"
-host_ip=""
+lan_ip=""
 if command -v hostname >/dev/null 2>&1; then
-  host_ip="$(hostname -I 2>/dev/null | awk '{for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && $i !~ /^127\./) { print $i; exit }}' || true)"
+  lan_ip="$(hostname -I 2>/dev/null | awk '{
+    for (i=1; i<=NF; i++) {
+      if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) {
+        split($i, o, ".")
+        a = o[1]+0; b = o[2]+0
+        if (a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 100 && b >= 64 && b <= 127)) {
+          print $i; exit
+        }
+      }
+    }
+  }' || true)"
 fi
-host_ip="${host_ip:-localhost}"
-echo "Setup Wizard is ready. Open http://${host_ip}:30090"
-if [ "$host_ip" != "localhost" ]; then
-  echo "  (or http://localhost:30090 if running locally)"
+if [ -n "$lan_ip" ]; then
+  echo "Setup Wizard is ready. Open http://${lan_ip}:30090/?token=${setup_token}"
+  echo "  (or http://localhost:30090/?token=${setup_token} if running locally)"
+  echo "  Fallback for firewalled cloud VMs: kubectl port-forward -n default svc/setup-wizard 8090:8090 (then http://localhost:8090/?token=${setup_token})"
+else
+  echo "Setup Wizard is ready. No private LAN/Tailscale IP detected; forward locally and open:"
+  echo "  kubectl port-forward -n default svc/setup-wizard 8090:8090"
+  echo "  http://localhost:8090/?token=${setup_token}"
+  echo "  (or http://localhost:30090/?token=${setup_token} directly on this host)"
 fi
-echo "  Fallback for firewalled cloud VMs: kubectl port-forward -n default svc/setup-wizard 8090:8090 (then http://localhost:8090)"

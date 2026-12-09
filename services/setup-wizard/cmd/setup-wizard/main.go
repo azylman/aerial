@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -99,7 +101,10 @@ func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server
 	}
 
 	return server.Deps{
-		GuardOptions:            guard.Options{AllowedHosts: allowedHosts},
+		GuardOptions: guard.Options{
+			AllowedHosts: allowedHosts,
+			SetupToken:   strings.TrimSpace(getenv("SETUP_TOKEN")),
+		},
 		Infisical:               infClient,
 		K8s:                     k8sClient,
 		Discord:                 discordbot.NewClient(envOrDefault(getenv, "DISCORD_API_URL", defaultDiscordURL), nil),
@@ -152,9 +157,29 @@ func serveUntilDone(ctx context.Context, ln net.Listener, handler http.Handler) 
 	}
 }
 
+func resolveSetupToken(getenv func(string) string, randRead func([]byte) (int, error)) (token string, generated bool, err error) {
+	if tok := strings.TrimSpace(getenv("SETUP_TOKEN")); tok != "" {
+		return tok, false, nil
+	}
+	buf := make([]byte, 32)
+	if _, err := randRead(buf); err != nil {
+		return "", false, err
+	}
+	return hex.EncodeToString(buf), true, nil
+}
+
 func run(ctx context.Context, getenv func(string) string, staticFS fs.FS, newK8s func() (server.K8sClient, error)) error {
 	addr := resolveAddr(getenv)
-	srv := server.NewServer(buildDeps(getenv, staticFS, newK8s))
+	deps := buildDeps(getenv, staticFS, newK8s)
+	tok, generated, err := resolveSetupToken(getenv, rand.Read)
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "generate setup token")
+	}
+	deps.GuardOptions.SetupToken = tok
+	if generated {
+		slog.Info("SETUP_TOKEN not set; generated ephemeral setup token", "setup_token", tok)
+	}
+	srv := server.NewServer(deps)
 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", addr)
