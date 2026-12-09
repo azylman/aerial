@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -125,14 +126,78 @@ type UploadBlobOutput struct {
 }
 
 func detectAspectRatio(data []byte) *atproto.AspectRatio {
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 		return nil
 	}
-	return &atproto.AspectRatio{
-		Width:  cfg.Width,
-		Height: cfg.Height,
+	w, h := cfg.Width, cfg.Height
+	if format == "jpeg" {
+		if orient := jpegEXIFOrientation(data); orient >= 5 && orient <= 8 {
+			w, h = h, w
+		}
 	}
+	return &atproto.AspectRatio{
+		Width:  w,
+		Height: h,
+	}
+}
+
+func jpegEXIFOrientation(data []byte) int {
+	for pos := 2; pos+4 <= len(data) && data[pos] == 0xFF; {
+		for pos < len(data) && data[pos] == 0xFF {
+			pos++
+		}
+		if pos+2 >= len(data) {
+			return 0
+		}
+		marker := data[pos]
+		pos++
+		if marker == 0xD9 || marker == 0xDA || marker == 0x00 {
+			return 0
+		}
+		segLen := int(binary.BigEndian.Uint16(data[pos : pos+2]))
+		if segLen < 2 || pos+segLen > len(data) {
+			return 0
+		}
+		if marker == 0xE1 && segLen >= 8 && bytes.HasPrefix(data[pos+2:pos+segLen], []byte("Exif\x00\x00")) {
+			return parseTIFFOrientation(data[pos+8 : pos+segLen])
+		}
+		pos += segLen
+	}
+	return 0
+}
+
+func parseTIFFOrientation(tiff []byte) int {
+	if len(tiff) < 8 {
+		return 0
+	}
+	var order binary.ByteOrder = binary.BigEndian
+	if tiff[0] == 'I' && tiff[1] == 'I' {
+		order = binary.LittleEndian
+	} else if tiff[0] != 'M' || tiff[1] != 'M' {
+		return 0
+	}
+	if order.Uint16(tiff[2:4]) != 42 {
+		return 0
+	}
+	ifdOff := int(order.Uint32(tiff[4:8]))
+	if ifdOff < 8 || ifdOff+2 > len(tiff) {
+		return 0
+	}
+	numEntries := int(order.Uint16(tiff[ifdOff : ifdOff+2]))
+	for i := range numEntries {
+		entryOff := ifdOff + 2 + i*12
+		if entryOff+12 > len(tiff) {
+			return 0
+		}
+		if order.Uint16(tiff[entryOff:entryOff+2]) == 0x0112 {
+			if order.Uint16(tiff[entryOff+2:entryOff+4]) == 3 && order.Uint32(tiff[entryOff+4:entryOff+8]) == 1 {
+				return int(order.Uint16(tiff[entryOff+8 : entryOff+10]))
+			}
+			return 0
+		}
+	}
+	return 0
 }
 
 // DeletePostArgs are the arguments for bsky_delete_post.
