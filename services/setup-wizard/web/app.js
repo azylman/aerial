@@ -1284,7 +1284,8 @@
         '<div class="account-row-header"><strong>' + escapeHTML(titleText) + '</strong>' +
         '<div class="account-row-actions">' +
         (oauthBase
-          ? '<a class="btn btn-secondary btn-sm" href="' + escapeAttr(connectURL) + '" target="_blank" rel="noopener noreferrer">' + escapeHTML(connectLabel) + '</a>'
+          ? '<a class="btn btn-secondary btn-sm' + (alias ? '' : ' hidden') + '" href="' + escapeAttr(connectURL) + '" target="_blank" rel="noopener noreferrer">' + escapeHTML(connectLabel) + '</a>' +
+            '<span class="badge badge-warn' + (alias ? ' hidden' : '') + '" data-x-alias-hint>Enter an alias first</span>'
           : '<span class="badge badge-warn">Set HTTPS OAuth URL first</span>') +
         (state.xAccounts.length > 1 ? '<button type="button" class="btn btn-secondary btn-sm" data-remove-x="' + idx + '">Remove</button>' : '') +
         '</div></div>' +
@@ -1308,11 +1309,16 @@
         if (el.dataset.xField === 'alias') {
           var row = el.closest('.account-row');
           var link = row && row.querySelector('a.btn');
+          var hint = row && row.querySelector('[data-x-alias-hint]');
           var title = row && row.querySelector('.account-row-header strong');
           var a = (el.value || '').trim();
           if (link) {
             link.href = a ? buildXConnectURL(a) : '#';
             link.textContent = a ? ('Connect @' + a) : 'Connect';
+            link.classList.toggle('hidden', !a);
+          }
+          if (hint) {
+            hint.classList.toggle('hidden', !!a);
           }
           if (title) title.textContent = a ? ('Account @' + a) : ('Account #' + (idx + 1));
         }
