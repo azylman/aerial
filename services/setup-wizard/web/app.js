@@ -168,6 +168,7 @@
     agyAuthMode: 'oauth',
     cliLogin: null,
     cliLoginStarting: false,
+    cliLoginStartSeq: 0,
     cliLoginSubmittingCode: false,
     cliLoginPollTimer: null,
     cliLoginAdvanceTimer: null,
@@ -1211,6 +1212,7 @@
 
   function cancelActiveCLILogin(silent) {
     stopCLILoginPolling();
+    state.cliLoginStartSeq += 1;
     var active = state.cliLogin;
     state.cliLogin = null;
     state.cliLoginStarting = false;
@@ -1229,6 +1231,7 @@
   async function startCLILogin(engineId) {
     if (state.cliLoginStarting) return;
     cancelActiveCLILogin(true);
+    var seq = ++state.cliLoginStartSeq;
     clearStatus('engine-status');
     setEngineAwaitingContinue(false);
     state.cliLoginStarting = true;
@@ -1242,9 +1245,12 @@
           set_default: $('engine-set-default').checked,
         }, getPRParams()),
       });
-      if (state.currentScreen !== 4 || state.selectedEngineId !== engineId) {
+      if (seq !== state.cliLoginStartSeq || state.currentScreen !== 4 || state.selectedEngineId !== engineId) {
         if (res && res.id) {
           apiFetch('api/engines/login/' + encodeURIComponent(res.id), { method: 'DELETE' }).catch(function () {});
+        }
+        if (seq === state.cliLoginStartSeq) {
+          state.cliLoginStarting = false;
         }
         return;
       }
@@ -1259,6 +1265,7 @@
         handleCLILoginCompleted(res);
       }
     } catch (err) {
+      if (seq !== state.cliLoginStartSeq) return;
       state.cliLoginStarting = false;
       state.cliLogin = null;
       showStatus('engine-status', err.message, true);
