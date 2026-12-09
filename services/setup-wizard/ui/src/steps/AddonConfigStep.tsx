@@ -39,7 +39,7 @@ const ADDON_TITLES: Readonly<Record<string, string>> = {
 };
 
 const ADDON_SUBTITLES: Readonly<Record<string, string>> = {
-  google: 'Connect Gmail and Google Calendar with optional 30-minute inbox & calendar heartbeat alerts.',
+  google: 'Connect Gmail and Google Calendar with optional proactive email & calendar monitoring.',
   homeassistant: 'Control lights, sensors, and automations via your local Home Assistant instance.',
   cloudflare: 'Manage DNS records, Workers, and Zero Trust tunnels through Cloudflare.',
   bluesky: 'Configure one or more Bluesky accounts with write approval gates and reply/mention/DM watches.',
@@ -429,7 +429,7 @@ export default function AddonConfigStep() {
                 </span>
               </label>
               <label className="switch-row">
-                <span className="switch-label">Enable Inbox &amp; Calendar Heartbeat</span>
+                <span className="switch-label">Proactively monitor email &amp; calendar</span>
                 <span className="switch">
                   <input
                     type="checkbox"
@@ -440,6 +440,33 @@ export default function AddonConfigStep() {
                 </span>
               </label>
             </div>
+            <details className="help-disclosure">
+              <summary>Need help creating a Google OAuth Client ID and Secret?</summary>
+              <ol className="help-steps">
+                <li>
+                  Open the{' '}
+                  <a
+                    href="https://console.cloud.google.com/apis/credentials"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Google Cloud Console
+                  </a>{' '}
+                  and create or select a project.
+                </li>
+                <li>
+                  Under <strong>APIs &amp; Services → Library</strong>, enable the{' '}
+                  <strong>Gmail API</strong> and <strong>Google Calendar API</strong>, then configure
+                  the <strong>OAuth consent screen</strong> (add your email as a test user if the app
+                  is in testing mode).
+                </li>
+                <li>
+                  Go to <strong>Credentials → Create Credentials → OAuth client ID</strong>, choose{' '}
+                  <strong>Web application</strong>, and copy the <strong>Client ID</strong> and{' '}
+                  <strong>Client Secret</strong> above.
+                </li>
+              </ol>
+            </details>
           </>
         ) : null}
 
