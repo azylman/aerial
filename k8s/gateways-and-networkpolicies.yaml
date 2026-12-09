@@ -540,6 +540,13 @@ spec:
     - from:
         - podSelector:
             matchLabels:
+              app.kubernetes.io/name: setup-wizard
+      ports:
+        - port: 8080
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchLabels:
               app.kubernetes.io/component: runner
               actions.github.com/scale-set-name: deploy-runner-aerial-config
       ports:

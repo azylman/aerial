@@ -623,14 +623,24 @@
       if (wrap && sel) {
         sel.innerHTML = '';
         if (repos.length > 0) {
+          var existingURL = ($('config-repo-url') && $('config-repo-url').value || '').trim();
+          var matchedExisting = false;
           repos.forEach(function (repo) {
             var opt = document.createElement('option');
             opt.value = repo.clone_url || ('https://github.com/' + repo.full_name + '.git');
             opt.textContent = repo.full_name + (repo.private ? ' (private)' : '');
+            if (existingURL && opt.value === existingURL) {
+              opt.selected = true;
+              matchedExisting = true;
+            }
             sel.appendChild(opt);
           });
           wrap.classList.remove('hidden');
-          applySelectedRepo(sel.value, data.installation_id);
+          if (!existingURL) {
+            applySelectedRepo(sel.value, data.installation_id);
+          } else if (matchedExisting) {
+            sel.value = existingURL;
+          }
         } else {
           wrap.classList.add('hidden');
         }

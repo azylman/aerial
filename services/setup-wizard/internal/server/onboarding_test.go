@@ -2,7 +2,11 @@ package server
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -388,16 +392,41 @@ func TestServer_MorningBrief(t *testing.T) {
 func TestDefaultGitHubAppClient_DiscoveryWrappers(t *testing.T) {
 	t.Parallel()
 
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	keyPEM := string(pem.EncodeToMemory(&pem.Block{
+		Type:  "RSA PRIVATE KEY",
+		Bytes: x509.MarshalPKCS1PrivateKey(key),
+	}))
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/app/installations":
+			_, _ = w.Write([]byte(`[{"id":555,"account":{"login":"alice"},"target_type":"User","html_url":"https://github.com/settings/installations/555"}]`))
+		case "/app/installations/555/access_tokens":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"token":"ghs_test_token","expires_at":"2099-01-01T00:00:00Z"}`))
+		case "/installation/repositories":
+			_, _ = w.Write([]byte(`{"repositories":[{"full_name":"alice/aerial-config","clone_url":"https://github.com/alice/aerial-config.git","private":true,"default_branch":"main"}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
 	}))
 	t.Cleanup(ts.Close)
 
 	c := defaultGitHubAppClient{apiBaseURL: ts.URL, httpClient: ts.Client()}
-	_, err := c.DiscoverInstallations(t.Context(), githubapp.DiscoveryOptions{AppID: 1, PrivateKeyPEM: "bad-pem"})
-	require.Error(t, err)
-	_, err = c.ListInstallationRepos(t.Context(), githubapp.ConfigPROptions{AppID: 1, InstallationID: 2, PrivateKeyPEM: "bad-pem"})
-	require.Error(t, err)
+	installs, err := c.DiscoverInstallations(t.Context(), githubapp.DiscoveryOptions{AppID: 1, PrivateKeyPEM: keyPEM})
+	require.NoError(t, err)
+	require.Len(t, installs, 1)
+	assert.Equal(t, int64(555), installs[0].ID)
+	assert.Equal(t, "alice", installs[0].AccountLogin)
+
+	repos, err := c.ListInstallationRepos(t.Context(), githubapp.ConfigPROptions{AppID: 1, InstallationID: 555, PrivateKeyPEM: keyPEM})
+	require.NoError(t, err)
+	require.Len(t, repos, 1)
+	assert.Equal(t, "alice/aerial-config", repos[0].FullName)
+	assert.True(t, repos[0].Private)
 }
 
 func TestServer_BadJSONHandlers(t *testing.T) {
@@ -413,5 +442,6 @@ func TestServer_BadJSONHandlers(t *testing.T) {
 		rec := httptest.NewRecorder()
 		s.Handler().ServeHTTP(rec, req)
 		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Contains(t, rec.Body.String(), "decode json request")
 	}
 }

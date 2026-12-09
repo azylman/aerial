@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/samber/oops"
 
@@ -148,6 +149,7 @@ func (s *Server) handleTestTurn(w http.ResponseWriter, r *http.Request) {
 		"channel_id": channelID,
 		"prompt":     "Say hello in one short sentence and confirm you are online.",
 		"effort":     "low",
+		"timestamp":  time.Now().UTC().Format(time.RFC3339Nano),
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, oops.In(errDomain).Wrapf(err, "marshal test turn payload"))
@@ -191,13 +193,14 @@ func (s *Server) handleTestTurn(w http.ResponseWriter, r *http.Request) {
 	if statusText == "" {
 		statusText = strings.ToLower(http.StatusText(resp.StatusCode))
 	}
+	enqueued := statusText != "already_exists" && statusText != "skipped_active"
 	writeJSON(w, http.StatusOK, struct {
 		Enqueued  bool   `json:"enqueued"`
 		Status    string `json:"status"`
 		ChannelID string `json:"channel_id"`
 		MessageID string `json:"message_id"`
 	}{
-		Enqueued:  true,
+		Enqueued:  enqueued,
 		Status:    statusText,
 		ChannelID: channelID,
 		MessageID: eriResp.MessageID,
