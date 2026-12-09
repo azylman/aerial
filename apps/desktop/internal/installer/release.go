@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -95,8 +96,34 @@ func AssetName(arch string) (string, error) {
 	}
 }
 
-// ParseSHA256SUMS extracts the expected lowercase hex SHA-256 digest for assetName.
-func ParseSHA256SUMS(r io.Reader, assetName string) (string, error) {
+// AssetPart describes a single split release asset part and its expected SHA-256 digest.
+type AssetPart struct {
+	Name   string
+	SHA256 string
+}
+
+// AssetChecksumPlan describes the expected full-asset SHA-256 digest and any split parts.
+type AssetChecksumPlan struct {
+	FullSHA256 string
+	Parts      []AssetPart
+}
+
+func validateSHA256Digest(digest, assetName string) error {
+	if len(digest) != 64 {
+		return oops.In(errDomain).With("asset", assetName).New("invalid sha256 digest length")
+	}
+	if _, err := hex.DecodeString(digest); err != nil {
+		return oops.In(errDomain).With("asset", assetName).Wrapf(err, "invalid hex sha256 digest")
+	}
+	return nil
+}
+
+// ParseAssetChecksumPlan extracts the expected full-asset SHA-256 digest and any
+// lexicographically sorted split part digests (<assetName>.part*) from SHA256SUMS.
+func ParseAssetChecksumPlan(r io.Reader, assetName string) (AssetChecksumPlan, error) {
+	var plan AssetChecksumPlan
+	partPrefix := assetName + ".part"
+
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -108,23 +135,42 @@ func ParseSHA256SUMS(r io.Reader, assetName string) (string, error) {
 			continue
 		}
 		digest := strings.ToLower(fields[0])
-		name := strings.TrimPrefix(fields[1], "*")
-		name = filepath.Base(name)
-		if name != assetName {
-			continue
+		name := filepath.Base(strings.TrimPrefix(fields[1], "*"))
+		switch {
+		case name == assetName:
+			if err := validateSHA256Digest(digest, assetName); err != nil {
+				return AssetChecksumPlan{}, err
+			}
+			plan.FullSHA256 = digest
+		case strings.HasPrefix(name, partPrefix):
+			if err := validateSHA256Digest(digest, name); err != nil {
+				return AssetChecksumPlan{}, err
+			}
+			plan.Parts = append(plan.Parts, AssetPart{
+				Name:   name,
+				SHA256: digest,
+			})
 		}
-		if len(digest) != 64 {
-			return "", oops.In(errDomain).With("asset", assetName).New("invalid sha256 digest length")
-		}
-		if _, err := hex.DecodeString(digest); err != nil {
-			return "", oops.In(errDomain).With("asset", assetName).Wrapf(err, "invalid hex sha256 digest")
-		}
-		return digest, nil
 	}
 	if err := scanner.Err(); err != nil {
-		return "", oops.In(errDomain).Wrapf(err, "scan SHA256SUMS")
+		return AssetChecksumPlan{}, oops.In(errDomain).Wrapf(err, "scan SHA256SUMS")
 	}
-	return "", oops.In(errDomain).With("asset", assetName).Errorf("checksum not found for %s", assetName)
+	if plan.FullSHA256 == "" {
+		return AssetChecksumPlan{}, oops.In(errDomain).With("asset", assetName).Errorf("checksum not found for %s", assetName)
+	}
+	slices.SortFunc(plan.Parts, func(a, b AssetPart) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	return plan, nil
+}
+
+// ParseSHA256SUMS extracts the expected lowercase hex SHA-256 digest for assetName.
+func ParseSHA256SUMS(r io.Reader, assetName string) (string, error) {
+	plan, err := ParseAssetChecksumPlan(r, assetName)
+	if err != nil {
+		return "", err
+	}
+	return plan.FullSHA256, nil
 }
 
 // Fetch downloads aerial-k3s-<arch>.qcow2 for version into destDir with SHA-256 verification and atomic rename.
@@ -143,13 +189,13 @@ func (f *ReleaseFetcher) Fetch(ctx context.Context, version, arch, destDir strin
 		return "", oops.In(errDomain).With("dest_dir", destDir).Wrapf(err, "create destination directory")
 	}
 
-	expectedHash, err := f.fetchExpectedHash(ctx, version, asset)
+	plan, err := f.fetchChecksumPlan(ctx, version, asset)
 	if err != nil {
 		return "", err
 	}
 
 	destPath := filepath.Join(destDir, asset)
-	if ok, err := verifyFileSHA256(destPath, expectedHash); err == nil && ok {
+	if ok, err := verifyFileSHA256(destPath, plan.FullSHA256); err == nil && ok {
 		return destPath, nil
 	}
 
@@ -164,22 +210,29 @@ func (f *ReleaseFetcher) Fetch(ctx context.Context, version, arch, destDir strin
 			Errorf("insufficient free disk space: have %d bytes, need at least %d bytes", freeBytes, f.minFreeBytes)
 	}
 
+	if len(plan.Parts) > 0 {
+		if err := f.downloadPartsAndVerify(ctx, version, destDir, destPath, plan, freeBytes, progress); err != nil {
+			return "", err
+		}
+		return destPath, nil
+	}
+
 	assetURL := f.baseURL + "/" + version + "/" + asset
-	if err := f.downloadAndVerify(ctx, assetURL, destDir, destPath, expectedHash, freeBytes, progress); err != nil {
+	if err := f.downloadAndVerify(ctx, assetURL, destDir, destPath, plan.FullSHA256, freeBytes, progress); err != nil {
 		return "", err
 	}
 	return destPath, nil
 }
 
-func (f *ReleaseFetcher) fetchExpectedHash(ctx context.Context, version, asset string) (string, error) {
+func (f *ReleaseFetcher) fetchChecksumPlan(ctx context.Context, version, asset string) (AssetChecksumPlan, error) {
 	sumsURL := f.baseURL + "/" + version + "/" + sumsFileName
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sumsURL, nil)
 	if err != nil {
-		return "", oops.In(errDomain).Wrapf(err, "build SHA256SUMS request")
+		return AssetChecksumPlan{}, oops.In(errDomain).Wrapf(err, "build SHA256SUMS request")
 	}
 	resp, err := f.httpClient.Do(req)
 	if err != nil {
-		return "", oops.In(errDomain).With("url", sumsURL).Wrapf(err, "fetch SHA256SUMS")
+		return AssetChecksumPlan{}, oops.In(errDomain).With("url", sumsURL).Wrapf(err, "fetch SHA256SUMS")
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, resp.Body)
@@ -187,12 +240,149 @@ func (f *ReleaseFetcher) fetchExpectedHash(ctx context.Context, version, asset s
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", oops.In(errDomain).
+		return AssetChecksumPlan{}, oops.In(errDomain).
 			With("url", sumsURL).
 			With("status_code", resp.StatusCode).
 			Errorf("fetch SHA256SUMS returned HTTP %d", resp.StatusCode)
 	}
-	return ParseSHA256SUMS(resp.Body, asset)
+	return ParseAssetChecksumPlan(resp.Body, asset)
+}
+
+func (f *ReleaseFetcher) downloadPartsAndVerify(
+	ctx context.Context,
+	version, destDir, destPath string,
+	plan AssetChecksumPlan,
+	freeBytes uint64,
+	progress ProgressFunc,
+) error {
+	tmpFile, err := os.CreateTemp(destDir, filepath.Base(destPath)+".tmp-*")
+	if err != nil {
+		return oops.In(errDomain).With("dest_dir", destDir).Wrapf(err, "create temp file")
+	}
+	tmpPath := tmpFile.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = tmpFile.Close()
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	fullHasher := sha256.New()
+	var cumulativeWritten int64
+	for _, part := range plan.Parts {
+		partURL := f.baseURL + "/" + version + "/" + part.Name
+		if err := f.downloadPart(ctx, partURL, part, tmpFile, fullHasher, freeBytes, &cumulativeWritten, progress); err != nil {
+			return err
+		}
+	}
+
+	actualFullHash := hex.EncodeToString(fullHasher.Sum(nil))
+	if actualFullHash != plan.FullSHA256 {
+		return oops.In(errDomain).
+			With("expected_sha256", plan.FullSHA256).
+			With("actual_sha256", actualFullHash).
+			New("SHA-256 checksum mismatch")
+	}
+
+	if err := tmpFile.Sync(); err != nil {
+		return oops.In(errDomain).Wrapf(err, "sync temp file")
+	}
+	if err := tmpFile.Close(); err != nil {
+		return oops.In(errDomain).Wrapf(err, "close temp file")
+	}
+	if err := os.Rename(tmpPath, destPath); err != nil {
+		return oops.In(errDomain).With("dest_path", destPath).Wrapf(err, "atomic rename release asset")
+	}
+	cleanup = false
+	return nil
+}
+
+func (f *ReleaseFetcher) downloadPart(
+	ctx context.Context,
+	partURL string,
+	part AssetPart,
+	dst io.Writer,
+	fullHasher io.Writer,
+	freeBytes uint64,
+	cumulativeWritten *int64,
+	progress ProgressFunc,
+) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, partURL, nil)
+	if err != nil {
+		return oops.In(errDomain).With("part", part.Name).Wrapf(err, "build asset part request")
+	}
+	resp, err := f.httpClient.Do(req)
+	if err != nil {
+		return oops.In(errDomain).With("url", partURL).With("part", part.Name).Wrapf(err, "download release asset part")
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
+
+	if resp.StatusCode != http.StatusOK {
+		return oops.In(errDomain).
+			With("url", partURL).
+			With("part", part.Name).
+			With("status_code", resp.StatusCode).
+			Errorf("download release asset part returned HTTP %d", resp.StatusCode)
+	}
+
+	if resp.ContentLength > 0 && uint64(*cumulativeWritten)+uint64(resp.ContentLength) > freeBytes {
+		return oops.In(errDomain).
+			With("part", part.Name).
+			With("free_bytes", freeBytes).
+			With("written_bytes", *cumulativeWritten).
+			With("content_length", resp.ContentLength).
+			Errorf("insufficient free disk space for asset part %s: have %d bytes, need %d bytes", part.Name, freeBytes, uint64(*cumulativeWritten)+uint64(resp.ContentLength))
+	}
+
+	partHasher := sha256.New()
+	writer := &partStreamWriter{
+		w:        io.MultiWriter(dst, fullHasher, partHasher),
+		written:  cumulativeWritten,
+		maxBytes: freeBytes,
+		progress: progress,
+	}
+
+	if _, err := io.Copy(writer, resp.Body); err != nil {
+		return oops.In(errDomain).With("url", partURL).With("part", part.Name).Wrapf(err, "stream release asset part to disk")
+	}
+
+	actualPartHash := hex.EncodeToString(partHasher.Sum(nil))
+	if actualPartHash != part.SHA256 {
+		return oops.In(errDomain).
+			With("part", part.Name).
+			With("expected_sha256", part.SHA256).
+			With("actual_sha256", actualPartHash).
+			New("SHA-256 checksum mismatch for release part")
+	}
+	return nil
+}
+
+type partStreamWriter struct {
+	w        io.Writer
+	written  *int64
+	maxBytes uint64
+	progress ProgressFunc
+}
+
+func (p *partStreamWriter) Write(b []byte) (int, error) {
+	if uint64(*p.written)+uint64(len(b)) > p.maxBytes {
+		return 0, oops.In(errDomain).
+			With("free_bytes", p.maxBytes).
+			With("written_bytes", *p.written).
+			New("insufficient free disk space while streaming release part")
+	}
+	n, err := p.w.Write(b)
+	if n > 0 {
+		*p.written += int64(n)
+		if p.progress != nil {
+			p.progress(*p.written, -1)
+		}
+	}
+	return n, err
 }
 
 func (f *ReleaseFetcher) downloadAndVerify(
