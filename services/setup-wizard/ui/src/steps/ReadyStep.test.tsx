@@ -57,11 +57,11 @@ describe('ReadyStep', () => {
 
     render(<ReadyStep />);
 
-    expect(screen.getByRole('heading', { name: 'Ready' })).toBeTruthy();
-    expect(screen.getByText(/Nova is ready/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Nova is ready!' })).toBeTruthy();
+    expect(screen.getByText(/Verify your live connection in Discord/)).toBeTruthy();
     expect(screen.getByText(/@Nova Give me a quick cluster health check/)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Copy Starter Prompt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Starter Message' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Copied!' })).toBeTruthy();
     });
@@ -127,7 +127,7 @@ describe('ReadyStep', () => {
       expect(alerts[2]?.textContent).toContain('Invalid timezone');
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Add-ons' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect more apps' }));
     expect(useWizardStore.getState().currentStep).toBe(5);
   });
 
@@ -173,7 +173,7 @@ describe('ReadyStep', () => {
     });
 
     render(<ReadyStep />);
-    fireEvent.click(screen.getByRole('button', { name: 'Copy Starter Prompt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Starter Message' }));
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toContain('Unable to copy to clipboard');
     });

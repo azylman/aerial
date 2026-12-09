@@ -159,9 +159,9 @@ test('unauthenticated 401 renders AuthGate without native prompt, unlocks, and n
     { navLabel: /Discord/, heading: 'Connect Discord', stepNum: 2 },
     { navLabel: /Repo/, heading: 'Link Config Repo', stepNum: 3 },
     { navLabel: /Engines/, heading: 'Choose Your AI Brain', stepNum: 4 },
-    { navLabel: /Add-ons/, heading: 'Add-ons', stepNum: 5 },
-    { navLabel: /Configure/, heading: 'Configure Add-ons', stepNum: 6 },
-    { navLabel: /Ready/, heading: 'Ready', stepNum: 7 },
+    { navLabel: /Add-ons/, heading: 'Connect Your Apps', stepNum: 5 },
+    { navLabel: /Configure/, heading: 'Connect Apps', stepNum: 6 },
+    { navLabel: /Ready/, heading: 'is ready!', stepNum: 7 },
   ];
 
   for (const { navLabel, heading, stepNum } of stepExpectations) {

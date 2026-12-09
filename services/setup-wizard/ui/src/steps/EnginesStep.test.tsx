@@ -373,6 +373,12 @@ describe('EnginesStep', () => {
       expect(screen.getByText('Claude Code')).toBeTruthy();
     });
 
+    // Switch to Local Engine (no models, no secret_keys, no CLI login)
+    fireEvent.click(screen.getByRole('radio', { name: /Local Engine/i }));
+    expect(screen.queryByLabelText('Default Model')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign in with Browser' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save Credentials' })).toBeNull();
+
     // Switch to Claude Code card
     fireEvent.click(screen.getByRole('radio', { name: /Claude Code/i }));
     fireEvent.click(screen.getByRole('checkbox'));

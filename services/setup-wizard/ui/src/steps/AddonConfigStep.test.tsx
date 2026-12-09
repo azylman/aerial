@@ -111,7 +111,7 @@ describe('AddonConfigStep', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
     expect(screen.getByText('App 2 of 2')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Configure Bluesky' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Connect Bluesky' })).toBeTruthy();
   });
 
   it('manages multi-account Bluesky form and maps app password secrets', async () => {
@@ -238,7 +238,7 @@ describe('AddonConfigStep', () => {
       expect(screen.getByRole('alert').textContent).toContain('Invalid Cloudflare token');
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Add-ons' }));
+    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
     expect(useWizardStore.getState().currentStep).toBe(5);
   });
 
@@ -343,5 +343,30 @@ describe('AddonConfigStep', () => {
     fireEvent.submit(screen.getByRole('button', { name: 'Save Bluesky' }).closest('form')!);
     expect(screen.getByRole('alert').textContent).toContain('duplicate secret key segment "MY_BOT"');
     expect(configureAddon).not.toHaveBeenCalled();
+  });
+
+  it('displays write-only Configured badges for already-configured addon secrets', () => {
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+        configured_keys: {
+          GOOGLE_OAUTH_CLIENT_ID: true,
+          GOOGLE_OAUTH_CLIENT_SECRET: true,
+          X_OAUTH_CLIENT_SECRET: true,
+          HA_TOKEN: true,
+          CLOUDFLARE_MCP_TOKEN: true,
+        },
+      },
+      selectedAddons: ['google', 'x', 'homeassistant', 'cloudflare'],
+    });
+    render(<AddonConfigStep />);
+
+    expect(screen.getAllByText('Configured')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
+    expect(screen.getAllByText('Configured')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
+    expect(screen.getAllByText('Configured')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
+    expect(screen.getAllByText('Configured')).toHaveLength(1);
   });
 });
