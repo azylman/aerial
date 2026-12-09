@@ -57,7 +57,7 @@ describe('App', () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'AI Engines' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Choose Your AI Brain' })).toBeTruthy();
     });
 
     expect(screen.getByAltText('Aerial avatar')).toBeTruthy();
@@ -67,10 +67,10 @@ describe('App', () => {
     expect(screen.queryByText('Saved!')).toBeNull();
 
     const stepTargets: Array<{ button: RegExp; heading: string }> = [
-      { button: /Welcome/i, heading: 'Welcome' },
-      { button: /Discord/i, heading: 'Discord Bot' },
-      { button: /Repo/i, heading: 'Config Repository' },
-      { button: /Engines/i, heading: 'AI Engines' },
+      { button: /Welcome/i, heading: "Hello. Let's set up your assistant." },
+      { button: /Discord/i, heading: 'Connect Discord' },
+      { button: /Repo/i, heading: 'Link Config Repo' },
+      { button: /Engines/i, heading: 'Choose Your AI Brain' },
       { button: /Add-ons/i, heading: 'Add-ons' },
       { button: /Configure/i, heading: 'Configure Add-ons' },
       { button: /Ready/i, heading: 'Ready' },
@@ -127,7 +127,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Unlock Setup' }));
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Welcome' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: "Hello. Let's set up your assistant." })).toBeTruthy();
     });
   });
 
@@ -156,7 +156,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Welcome' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: "Hello. Let's set up your assistant." })).toBeTruthy();
     });
   });
 });

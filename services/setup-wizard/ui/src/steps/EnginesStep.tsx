@@ -5,6 +5,24 @@ import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore, type BannerState } from '../store/wizardStore';
 import './core-steps.css';
 
+const BRAIN_HERO_ICON = (
+  <svg
+    width="30"
+    height="30"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <rect x="4" y="4" width="16" height="16" rx="3" />
+    <rect x="9" y="9" width="6" height="6" rx="1" />
+    <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" />
+  </svg>
+);
+
 const TERMINAL_LOGIN_STATUSES = new Set(['completed', 'failed', 'cancelled', 'error']);
 
 function formatErr(err: unknown): string {
@@ -26,6 +44,7 @@ export default function EnginesStep() {
 
   const [engines, setEngines] = useState<EngineInfo[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedEngineId, setSelectedEngineId] = useState<string>('');
   const [selectedModels, setSelectedModels] = useState<Record<string, string>>({});
   const [defaultEngineId, setDefaultEngineId] = useState<string>('');
   const [secretInputs, setSecretInputs] = useState<Record<string, string>>({});
@@ -52,6 +71,7 @@ export default function EnginesStep() {
         }
         setSelectedModels(initialModels);
         if (res.engines[0]) {
+          setSelectedEngineId(res.engines[0].id);
           setDefaultEngineId(res.engines[0].id);
         }
       } catch (err: unknown) {
@@ -239,14 +259,26 @@ export default function EnginesStep() {
     }
   }
 
+  const selectedEngine = engines.find((e) => e.id === selectedEngineId) ?? engines[0] ?? null;
+  const supportsBrowserLogin = Boolean(
+    selectedEngine &&
+      (selectedEngine.supports_cli_login || selectedEngine.auth_modes.includes('oauth')),
+  );
+
   return (
-    <section className="wizard-card" aria-labelledby="step-engines-heading">
-      <h1 id="step-engines-heading" className="wizard-heading">
-        AI Engines
-      </h1>
-      <p className="wizard-subtitle">
-        Configure credentials and default models for your AI engines.
-      </p>
+    <section className="screen-card" aria-labelledby="step-engines-heading">
+      <div className="screen-hero">
+        <div className="hero-badge hero-badge-accent" aria-hidden="true">
+          {BRAIN_HERO_ICON}
+        </div>
+        <h1 id="step-engines-heading" className="screen-title">
+          Choose Your AI Brain
+        </h1>
+        <p className="screen-subtitle">
+          Pick your default AI engine and sign in with your browser, or paste a credential manually.
+          Everything is stored write-only.
+        </p>
+      </div>
 
       {feedback ? (
         <StatusBanner
@@ -261,149 +293,203 @@ export default function EnginesStep() {
           Loading available engines…
         </div>
       ) : (
-        <div className="engine-list">
-          {engines.map((engine) => {
-            const configured = engine.secret_keys.some((k) =>
-              Boolean(status?.configured_keys?.[k]),
-            );
+        <>
+          <div className="engine-grid" role="radiogroup" aria-label="AI Engine">
+            {engines.map((engine) => {
+              const configured = engine.secret_keys.some((k) =>
+                Boolean(status?.configured_keys?.[k]),
+              );
+              const isSelected = selectedEngine?.id === engine.id;
+              const hasOAuth = engine.supports_cli_login || engine.auth_modes.includes('oauth');
 
-            return (
-              <div key={engine.id} className="engine-card">
-                <div className="step-panel-header">
-                  <h2 className="step-panel-title">{engine.display_name}</h2>
-                  <span className="step-badge" data-state={configured ? 'ok' : undefined}>
-                    {configured ? 'Configured' : 'Not configured'}
-                  </span>
-                </div>
-
-                {engine.models.length > 0 ? (
-                  <div className="form-field">
-                    <label htmlFor={`model-${engine.id}`} className="form-label">
-                      Model
-                    </label>
-                    <select
-                      id={`model-${engine.id}`}
-                      className="form-select"
-                      value={selectedModels[engine.id] ?? ''}
-                      onChange={(e) =>
-                        setSelectedModels((prev) => ({ ...prev, [engine.id]: e.target.value }))
-                      }
-                    >
-                      {engine.models.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.display_name}
-                        </option>
-                      ))}
-                    </select>
+              return (
+                <button
+                  key={engine.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  className={`engine-radio-card${isSelected ? ' selected' : ''}`}
+                  onClick={() => setSelectedEngineId(engine.id)}
+                >
+                  <div className="engine-card-main">
+                    <span className="engine-icon" aria-hidden="true">
+                      {engine.display_name.slice(0, 1).toUpperCase()}
+                    </span>
+                    <div>
+                      <div className="engine-name">
+                        <span>{engine.display_name}</span>
+                        {configured ? <span className="badge badge-ok">Configured</span> : null}
+                      </div>
+                      <div className="engine-sub">
+                        {hasOAuth ? 'Browser sign-in or key' : 'Manual credential'}
+                      </div>
+                    </div>
                   </div>
-                ) : null}
+                  <span className="radio-dot" aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
 
-                <label className="checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={defaultEngineId === engine.id}
-                    onChange={(e) => {
-                      if (e.target.checked) setDefaultEngineId(engine.id);
-                    }}
-                  />
-                  Set as default engine
-                </label>
+          {selectedEngine ? (
+            <div className="form-surface">
+              {supportsBrowserLogin ? (
+                <div className="cli-login-panel">
+                  <div className="cli-login-header">
+                    <span className="cli-login-title">
+                      Sign in with {selectedEngine.display_name}
+                    </span>
+                    {activeLogin && activeLogin.engine === selectedEngine.id ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={cancellingLogin}
+                        onClick={() => void handleCancelLogin(activeLogin.id)}
+                      >
+                        {cancellingLogin ? 'Cancelling…' : 'Cancel Login'}
+                      </button>
+                    ) : null}
+                  </div>
 
-                {engine.supports_cli_login ? (
-                  <div className="step-section">
-                    {activeLogin && activeLogin.engine === engine.id ? (
-                      <div className="cli-login-box">
-                        <div className="step-panel-header">
-                          <strong>CLI Sign-In ({activeLogin.status})</strong>
-                          <button
-                            type="button"
-                            className="btn-secondary"
-                            disabled={cancellingLogin}
-                            onClick={() => void handleCancelLogin(activeLogin.id)}
-                          >
-                            {cancellingLogin ? 'Cancelling…' : 'Cancel Login'}
-                          </button>
+                  {activeLogin && activeLogin.engine === selectedEngine.id ? (
+                    <>
+                      <p className="cli-login-desc">Status: {activeLogin.status}</p>
+
+                      {activeLogin.user_code ? (
+                        <div className="device-code-box">
+                          <span className="device-code-value">{activeLogin.user_code}</span>
+                          {activeLogin.auth_url ? (
+                            <a
+                              href={activeLogin.auth_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn btn-primary btn-sm"
+                            >
+                              Open Sign-In Page ↗
+                            </a>
+                          ) : null}
                         </div>
-
-                        {activeLogin.auth_url ? (
+                      ) : activeLogin.auth_url ? (
+                        <div className="cli-login-actions">
                           <a
                             href={activeLogin.auth_url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="step-link"
+                            className="btn btn-primary btn-sm"
                           >
-                            Open Sign-In Page
+                            Open Sign-In Page ↗
                           </a>
-                        ) : null}
+                        </div>
+                      ) : null}
 
-                        {activeLogin.user_code ? (
-                          <div>
-                            <span className="user-code-pill">{activeLogin.user_code}</span>
-                          </div>
-                        ) : null}
-
-                        {activeLogin.needs_code ? (
-                          <form
-                            className="step-section"
-                            onSubmit={(e) => void handleSubmitLoginCode(e, activeLogin.id)}
-                          >
-                            <div className="form-field">
-                              <label htmlFor={`code-${engine.id}`} className="form-label">
-                                Verification Code
-                              </label>
+                      {activeLogin.needs_code ? (
+                        <form
+                          className="manual-form-stack"
+                          onSubmit={(e) => void handleSubmitLoginCode(e, activeLogin.id)}
+                        >
+                          <div className="field">
+                            <label htmlFor={`code-${selectedEngine.id}`}>Verification Code</label>
+                            <div className="input-action-row">
                               <input
-                                id={`code-${engine.id}`}
+                                id={`code-${selectedEngine.id}`}
                                 type="text"
-                                className="form-input"
                                 value={loginCode}
                                 onChange={(e) => setLoginCode(e.target.value)}
                                 placeholder="Paste callback or device code"
                                 autoComplete="off"
                               />
-                            </div>
-                            <div className="btn-row">
                               <button
                                 type="submit"
-                                className="btn-primary"
+                                className="btn btn-primary"
                                 disabled={submittingCode}
                               >
                                 {submittingCode ? 'Submitting…' : 'Submit Code'}
                               </button>
                             </div>
-                          </form>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <div className="btn-row">
+                          </div>
+                        </form>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <p className="cli-login-desc">
+                        Authenticate directly in your browser—credentials are stored write-only.
+                      </p>
+                      <div className="cli-login-actions">
                         <button
                           type="button"
-                          className="btn-secondary"
-                          disabled={startingLoginId === engine.id}
-                          onClick={() => void handleStartCLILogin(engine)}
+                          className="btn btn-primary"
+                          disabled={startingLoginId === selectedEngine.id}
+                          onClick={() => void handleStartCLILogin(selectedEngine)}
                         >
-                          {startingLoginId === engine.id
+                          {startingLoginId === selectedEngine.id
                             ? 'Starting Sign-In…'
-                            : `Sign in with ${engine.display_name}`}
+                            : 'Sign in with Browser'}
                         </button>
                       </div>
-                    )}
-                  </div>
-                ) : null}
+                    </>
+                  )}
+                </div>
+              ) : null}
 
-                {engine.secret_keys.length > 0 ? (
-                  <form
-                    className="step-section"
-                    onSubmit={(e) => void handleSaveAuth(e, engine)}
+              {selectedEngine.models.length > 0 ? (
+                <div className="field">
+                  <label htmlFor={`model-${selectedEngine.id}`}>Default Model</label>
+                  <select
+                    id={`model-${selectedEngine.id}`}
+                    value={selectedModels[selectedEngine.id] ?? ''}
+                    onChange={(e) =>
+                      setSelectedModels((prev) => ({
+                        ...prev,
+                        [selectedEngine.id]: e.target.value,
+                      }))
+                    }
                   >
-                    {engine.secret_keys.map((key) => (
-                      <div key={key} className="form-field">
-                        <label htmlFor={`secret-${engine.id}-${key}`} className="form-label">
-                          {key}
-                        </label>
+                    {selectedEngine.models.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.display_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+
+              <label className="switch-row">
+                <span className="switch-label">
+                  Set {selectedEngine.display_name} as default engine
+                </span>
+                <span className="switch">
+                  <input
+                    type="checkbox"
+                    checked={defaultEngineId === selectedEngine.id}
+                    onChange={(e) => {
+                      if (e.target.checked) setDefaultEngineId(selectedEngine.id);
+                    }}
+                  />
+                  <span className="switch-track" aria-hidden="true" />
+                </span>
+              </label>
+
+              {selectedEngine.secret_keys.length > 0 ? (
+                <details
+                  key={selectedEngine.id}
+                  className="manual-paste-disclosure"
+                  open={!supportsBrowserLogin}
+                >
+                  <summary>Or paste credential manually</summary>
+                  <form
+                    className="manual-paste-body"
+                    onSubmit={(e) => void handleSaveAuth(e, selectedEngine)}
+                  >
+                    {selectedEngine.secret_keys.map((key) => (
+                      <div key={key} className="field">
+                        <div className="field-label-row">
+                          <label htmlFor={`secret-${selectedEngine.id}-${key}`}>{key}</label>
+                          <span className="hint-chip">Stored write-only</span>
+                        </div>
                         <input
-                          id={`secret-${engine.id}-${key}`}
+                          id={`secret-${selectedEngine.id}-${key}`}
                           type="password"
-                          className="form-input"
                           value={secretInputs[key] ?? ''}
                           onChange={(e) =>
                             setSecretInputs((prev) => ({ ...prev, [key]: e.target.value }))
@@ -416,27 +502,32 @@ export default function EnginesStep() {
                     <div className="btn-row">
                       <button
                         type="submit"
-                        className="btn-secondary"
-                        disabled={savingEngineId === engine.id}
+                        className="btn btn-secondary"
+                        disabled={savingEngineId === selectedEngine.id}
                       >
-                        {savingEngineId === engine.id ? 'Saving…' : 'Save Credentials'}
+                        {savingEngineId === selectedEngine.id ? 'Saving…' : 'Save Credentials'}
                       </button>
                     </div>
                   </form>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
+                </details>
+              ) : null}
+            </div>
+          ) : null}
+        </>
       )}
 
-      <div className="step-nav-footer">
-        <button type="button" className="btn-secondary" onClick={() => setStep(3)}>
+      <div className="screen-footer">
+        <button type="button" className="btn btn-ghost" onClick={() => setStep(3)}>
           ← Back
         </button>
-        <button type="button" className="btn-primary" onClick={() => setStep(5)}>
-          Continue →
-        </button>
+        <div className="footer-right">
+          <button type="button" className="btn btn-ghost" onClick={() => setStep(5)}>
+            Skip for now
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => setStep(5)}>
+            Continue →
+          </button>
+        </div>
       </div>
     </section>
   );

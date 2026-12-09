@@ -4,11 +4,19 @@ import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore, type BannerState } from '../store/wizardStore';
 import './core-steps.css';
 
+const AERIAL_HERO_MARK = (
+  <svg width="36" height="27" viewBox="0 0 128 96" fill="currentColor" aria-hidden="true">
+    <polygon points="8,17.5 32.5,30.5 39,41.5 39,48 56,74.5 42,67 39,62.5 32,72.5 8,82.5 30.5,50" />
+    <polygon points="120,17.5 95.5,30.5 89,41.5 89,48 72,74.5 86,67 89,62.5 96,72.5 120,82.5 97.5,50" />
+    <polygon points="42.5,25.5 64,62 85.5,25.5 85.5,45.5 64,80.5 42.5,45.5" />
+    <polygon points="49.5,31.5 64,41 78.5,31.5 64,55.5" />
+  </svg>
+);
+
 export default function WelcomeStep() {
-  const { assistantName, status, apiClient, setAssistantName, setStep } = useWizardStore(
+  const { assistantName, apiClient, setAssistantName, setStep } = useWizardStore(
     useShallow((s) => ({
       assistantName: s.assistantName,
-      status: s.status,
       apiClient: s.apiClient,
       setAssistantName: s.setAssistantName,
       setStep: s.setStep,
@@ -19,13 +27,7 @@ export default function WelcomeStep() {
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<BannerState | null>(null);
 
-  const cluster = status?.cluster;
-  const clusterHealthy =
-    cluster !== undefined &&
-    cluster.pods_total !== undefined &&
-    cluster.pods_total > 0 &&
-    cluster.pods_ready !== undefined &&
-    cluster.pods_ready >= cluster.pods_total;
+  const isModified = nameInput.trim() !== assistantName;
 
   async function handleSaveIdentity(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -55,47 +57,33 @@ export default function WelcomeStep() {
   }
 
   return (
-    <section className="wizard-card" aria-labelledby="step-welcome-heading">
-      <h1 id="step-welcome-heading" className="wizard-heading">
-        Welcome
+    <section className="screen-card screen-card-centered" aria-labelledby="step-welcome-heading">
+      <div className="hero-badge hero-badge-accent" aria-hidden="true">
+        {AERIAL_HERO_MARK}
+      </div>
+
+      <h1 id="step-welcome-heading" className="screen-title">
+        Hello. Let&apos;s set up your assistant.
       </h1>
-      <p className="wizard-subtitle">
-        Name your assistant and confirm your cluster is ready before connecting integrations.
+      <p className="screen-subtitle">
+        Give your assistant a name to personalize its identity across Discord and your home cluster.
       </p>
 
-      {cluster !== undefined ? (
-        <div className="step-panel">
-          <div className="step-panel-header">
-            <h2 className="step-panel-title">Cluster Health</h2>
-            <span className="step-badge" data-state={clusterHealthy ? 'ok' : 'warn'}>
-              {clusterHealthy ? 'All services ready' : 'Services starting'}
-            </span>
-          </div>
-          <p className="step-help">
-            {cluster.namespace
-              ? `Running in namespace ${cluster.namespace}.`
-              : 'Cluster connection verified.'}
-          </p>
-        </div>
-      ) : null}
-
-      <form className="step-section" onSubmit={(e) => void handleSaveIdentity(e)}>
-        <div className="form-field">
-          <label htmlFor="assistant-name-input" className="form-label">
+      <form onSubmit={(e) => void handleSaveIdentity(e)}>
+        <div className="hero-input-wrap">
+          <label htmlFor="assistant-name-input" className="sr-only">
             Assistant Name
           </label>
           <input
             id="assistant-name-input"
             type="text"
-            className="form-input"
+            className="hero-input"
             value={nameInput}
             onChange={(e) => setNameInput(e.target.value)}
             placeholder="Aerial"
             autoComplete="off"
           />
-          <p className="step-help">
-            This name is used in your assistant identity rule and Discord branding.
-          </p>
+          <p className="input-hint">You can rename it anytime later.</p>
         </div>
 
         {feedback ? (
@@ -106,11 +94,13 @@ export default function WelcomeStep() {
           />
         ) : null}
 
-        <div className="step-nav-footer">
-          <button type="submit" className="btn-secondary" disabled={saving}>
-            {saving ? 'Saving…' : 'Save Name'}
-          </button>
-          <button type="button" className="btn-primary" onClick={() => setStep(2)}>
+        <div className="screen-footer screen-footer-centered">
+          {isModified ? (
+            <button type="submit" className="btn btn-secondary" disabled={saving}>
+              {saving ? 'Saving…' : 'Save Name'}
+            </button>
+          ) : null}
+          <button type="button" className="btn btn-primary btn-lg" onClick={() => setStep(2)}>
             Get Started →
           </button>
         </div>
