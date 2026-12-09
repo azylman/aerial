@@ -143,14 +143,15 @@ func TestServer_GitHubSetupCallback(t *testing.T) {
 			wantStatus: http.StatusBadRequest,
 		},
 		{
-			name:       "k8s persistence failure returns 502",
-			query:      "?installation_id=12345",
-			mode:       k8sboot.ModeFirstBoot,
-			appID:      42,
-			appPEM:     "pem-fixture",
-			installs:   []githubapp.Installation{{ID: 12345}},
-			k8sErr:     errors.New("k8s down"),
-			wantStatus: http.StatusBadGateway,
+			name:         "k8s persistence failure returns 502",
+			query:        "?installation_id=12345",
+			mode:         k8sboot.ModeFirstBoot,
+			appID:        42,
+			appPEM:       "pem-fixture",
+			installs:     []githubapp.Installation{{ID: 12345}},
+			k8sErr:       errors.New("k8s down"),
+			wantStatus:   http.StatusBadGateway,
+			wantStoredID: 12345,
 		},
 		{
 			name:         "infisical persistence failure returns 502",
@@ -168,7 +169,7 @@ func TestServer_GitHubSetupCallback(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			fk := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: tc.mode}, err: tc.k8sErr}
+			fk := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: tc.mode}, applyErr: tc.k8sErr}
 			fi := &fakeInfisical{err: tc.infErr}
 			s := NewServer(Deps{
 				K8s:                    fk,
@@ -293,6 +294,7 @@ func TestServer_GitHubInstallations(t *testing.T) {
 			if tc.wantConfigured {
 				assert.Equal(t, tc.wantInstallID, resp["installation_id"])
 				assert.Equal(t, tc.wantInstallURL, resp["install_url"])
+				assert.Equal(t, int64(tc.wantInstallID), gh.lastPROpts.InstallationID)
 			}
 		})
 	}

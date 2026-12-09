@@ -73,6 +73,7 @@ type fakeK8s struct {
 	err        error
 	detectErr  error
 	clusterErr error
+	applyErr   error
 	fluxErr    error
 }
 
@@ -91,6 +92,9 @@ func (f *fakeK8s) ClusterStatus(_ context.Context) (k8sboot.ClusterSummary, erro
 }
 
 func (f *fakeK8s) ApplyBootstrapSecrets(_ context.Context, data map[string][]byte) error {
+	if f.applyErr != nil {
+		return f.applyErr
+	}
 	if f.err != nil {
 		return f.err
 	}
