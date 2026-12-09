@@ -193,7 +193,7 @@ export default function ReadyStep() {
         </form>
       </div>
 
-      <button type="button" className="text-link-btn" onClick={() => setStep(5)}>
+      <button type="button" className="text-link-btn" onClick={() => setStep(6)}>
         Connect more apps
       </button>
     </section>

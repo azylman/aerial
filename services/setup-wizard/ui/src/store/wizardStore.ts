@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { createApiClient, UnauthorizedError, type SetupApiClient } from '../api/client';
 import type { StatusResponse } from '../api/schemas';
 
-export type WizardStepId = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type WizardStepId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export type ThemeMode = 'dark' | 'light';
 export type BannerVariant = 'success' | 'info' | 'error';
 
@@ -28,15 +28,17 @@ export const WIZARD_STEPS: readonly WizardStepMeta[] = [
   { id: 2, label: 'Discord Bot', shortLabel: 'Discord' },
   { id: 3, label: 'Config Repository', shortLabel: 'Repo' },
   { id: 4, label: 'AI Engines', shortLabel: 'Engines' },
-  { id: 5, label: 'Add-ons', shortLabel: 'Add-ons' },
-  { id: 6, label: 'Configure Add-ons', shortLabel: 'Configure' },
-  { id: 7, label: 'Ready', shortLabel: 'Ready' },
+  { id: 5, label: 'Public Webhooks', shortLabel: 'Webhooks' },
+  { id: 6, label: 'Add-ons', shortLabel: 'Add-ons' },
+  { id: 7, label: 'Configure Add-ons', shortLabel: 'Configure' },
+  { id: 8, label: 'Ready', shortLabel: 'Ready' },
 ] as const;
 
 const ASSISTANT_NAME_KEY = 'aerial-setup-assistant-name';
 const AVATAR_URL_KEY = 'aerial-setup-avatar-url';
 const TIMEZONE_KEY = 'aerial-setup-timezone';
 const DISCORD_CHANNEL_ID_KEY = 'aerial-setup-discord-channel-id';
+const FUNNEL_SKIPPED_KEY = 'aerial-setup-funnel-skipped';
 const THEME_STORAGE_KEY = 'aerial-theme';
 const SETUP_TOKEN_KEY = 'aerial-setup-token';
 
@@ -64,7 +66,7 @@ export function parseStepFromSearch(search: string): WizardStepId | null {
   const raw = params.get('step');
   if (!raw) return null;
   const num = Number.parseInt(raw, 10);
-  if (num >= 1 && num <= 7) {
+  if (num >= 1 && num <= 8) {
     return num as WizardStepId;
   }
   return null;
@@ -92,7 +94,7 @@ export function syncStepQueryParam(step: WizardStepId): void {
 
 export function deriveCompletedSteps(status: StatusResponse | null): Record<WizardStepId, boolean> {
   if (!status) {
-    return { 1: false, 2: false, 3: false, 4: false, 5: false, 6: false, 7: false };
+    return { 1: false, 2: false, 3: false, 4: false, 5: false, 6: false, 7: false, 8: false };
   }
   const keys = status.configured_keys ?? {};
   const discordDone = Boolean(keys['DISCORD_BOT_TOKEN'] || status.discord_bot);
@@ -100,6 +102,7 @@ export function deriveCompletedSteps(status: StatusResponse | null): Record<Wiza
     status.mode === 'day2' || status.mode_info?.has_git_repository || keys['GITHUB_APP_PRIVATE_KEY'],
   );
   const enginesDone = ENGINE_SECRET_KEYS.some((k) => Boolean(keys[k]));
+  const funnelDone = Boolean(keys['TAILSCALE_AUTHKEY']);
   const addonsDone = ADDON_SECRET_KEYS.some((k) => Boolean(keys[k]));
   const welcomeDone = discordDone || repoDone;
   const readyDone = discordDone && repoDone && enginesDone;
@@ -109,9 +112,10 @@ export function deriveCompletedSteps(status: StatusResponse | null): Record<Wiza
     2: discordDone,
     3: repoDone,
     4: enginesDone,
-    5: addonsDone,
+    5: funnelDone,
     6: addonsDone,
-    7: readyDone,
+    7: addonsDone,
+    8: readyDone,
   };
 }
 
@@ -121,11 +125,15 @@ export function computeInitialStep(
 ): WizardStepId {
   if (explicitStep !== null) return explicitStep;
   const completed = deriveCompletedSteps(status);
-  const ordered: readonly WizardStepId[] = [1, 2, 3, 4, 5, 6, 7];
+  const funnelSkipped = safeLocalStorageGet(FUNNEL_SKIPPED_KEY) === '1';
+  const ordered: readonly WizardStepId[] = [1, 2, 3, 4, 5, 6, 7, 8];
   for (const step of ordered) {
+    if (step === 5 && (status.mode === 'day2' || completed[6] || funnelSkipped)) {
+      continue;
+    }
     if (!completed[step]) return step;
   }
-  return 7;
+  return 8;
 }
 
 function safeLocalStorageGet(key: string): string | null {
@@ -210,6 +218,7 @@ export interface WizardState {
   setTimezone: (timezone: string) => void;
   setDiscordChannelId: (channelId: string) => void;
   setSelectedAddons: (addons: string[]) => void;
+  markFunnelSkipped: () => void;
   toggleTheme: () => void;
   setBanner: (banner: BannerState | null) => void;
   setApiClient: (client: SetupApiClient) => void;
@@ -327,6 +336,10 @@ export const useWizardStore = create<WizardState>()((set, get) => {
 
     setSelectedAddons(addons: string[]): void {
       set({ selectedAddons: [...addons] });
+    },
+
+    markFunnelSkipped(): void {
+      safeLocalStorageSet(FUNNEL_SKIPPED_KEY, '1');
     },
 
     toggleTheme(): void {

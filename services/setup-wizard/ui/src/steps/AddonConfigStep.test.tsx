@@ -39,7 +39,7 @@ describe('AddonConfigStep', () => {
       apiClient: makeMockClient(),
       status: { mode: 'day2', oauth_status_error: 'OAuth proxy unreachable' },
       selectedAddons: ['google', 'bluesky'],
-      currentStep: 6,
+      currentStep: 7,
     });
   });
 
@@ -53,10 +53,10 @@ describe('AddonConfigStep', () => {
 
     expect(screen.getByText('No add-ons are currently queued for configuration.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Choose Add-ons' }));
-    expect(useWizardStore.getState().currentStep).toBe(5);
+    expect(useWizardStore.getState().currentStep).toBe(6);
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue to Finish →' }));
-    expect(useWizardStore.getState().currentStep).toBe(7);
+    expect(useWizardStore.getState().currentStep).toBe(8);
   });
 
   it('submits Google Workspace config and advances through queue', async () => {
@@ -177,7 +177,7 @@ describe('AddonConfigStep', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Finish Setup →' }));
-    expect(useWizardStore.getState().currentStep).toBe(7);
+    expect(useWizardStore.getState().currentStep).toBe(8);
   });
 
   it('submits X, Home Assistant, and Cloudflare forms and surfaces errors', async () => {
@@ -242,7 +242,7 @@ describe('AddonConfigStep', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
-    expect(useWizardStore.getState().currentStep).toBe(5);
+    expect(useWizardStore.getState().currentStep).toBe(6);
   });
 
   it('submits Google with empty optional fields and shows loading state', async () => {
@@ -324,7 +324,7 @@ describe('AddonConfigStep', () => {
     });
     expect(screen.queryByRole('button', { name: 'Skip to Finish' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Finish Setup →' }));
-    expect(useWizardStore.getState().currentStep).toBe(7);
+    expect(useWizardStore.getState().currentStep).toBe(8);
   });
 
   it('rejects symbol-only and colliding Bluesky aliases before submitting', async () => {
@@ -387,7 +387,7 @@ describe('AddonConfigStep', () => {
     useWizardStore.setState({
       assistantName: 'GundamBot',
       selectedAddons: ['custom', 'cloudflare'],
-      currentStep: 6,
+      currentStep: 7,
     });
     render(<AddonConfigStep />);
 
@@ -414,7 +414,7 @@ describe('AddonConfigStep', () => {
     useWizardStore.setState({
       assistantName: 'Aerial',
       selectedAddons: ['custom'],
-      currentStep: 6,
+      currentStep: 7,
     });
     render(<AddonConfigStep />);
     fireEvent.click(screen.getByRole('button', { name: 'Copy Prompt' }));
@@ -422,6 +422,6 @@ describe('AddonConfigStep', () => {
       expect(screen.getByRole('button', { name: 'Copy failed' })).toBeTruthy();
     });
     fireEvent.click(screen.getByRole('button', { name: 'Finish Setup →' }));
-    expect(useWizardStore.getState().currentStep).toBe(7);
+    expect(useWizardStore.getState().currentStep).toBe(8);
   });
 });

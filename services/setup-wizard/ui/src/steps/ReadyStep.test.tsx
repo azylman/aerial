@@ -41,7 +41,7 @@ describe('ReadyStep', () => {
       apiClient: makeMockClient(),
       assistantName: 'Nova',
       discordChannelId: '',
-      currentStep: 7,
+      currentStep: 8,
     });
   });
 
@@ -125,7 +125,7 @@ describe('ReadyStep', () => {
     expect(useWizardStore.getState().currentStep).toBe(2);
 
     fireEvent.click(screen.getByRole('button', { name: 'Connect more apps' }));
-    expect(useWizardStore.getState().currentStep).toBe(5);
+    expect(useWizardStore.getState().currentStep).toBe(6);
   });
 
   it('shows loading states and handles non-enqueued onboarding kickoff response', async () => {
