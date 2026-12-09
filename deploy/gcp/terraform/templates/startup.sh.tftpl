@@ -19,6 +19,7 @@ CRED_PROVIDER_BIN_DIR="$${CRED_PROVIDER_DIR}/bin"
 CRED_PROVIDER_CONFIG="$${CRED_PROVIDER_DIR}/config.yaml"
 BOOTSTRAP_MANIFEST="/opt/aerial/bootstrap/setup-wizard.yaml"
 BOOTSTRAP_FALLBACK_URL="https://raw.githubusercontent.com/azylman/aerial/main/k8s/bootstrap/setup-wizard.yaml"
+FLUX_MANIFEST="/opt/aerial/bootstrap/flux-install.yaml"
 
 log() {
   echo "[aerial-startup] $*"
@@ -52,6 +53,7 @@ if [[ ! -f /etc/systemd/system/aerial-block-pod-imds.service ]]; then
 [Unit]
 Description=Block Kubernetes pod HTTP/HTTPS access to GCE instance metadata server
 After=network-online.target
+Before=k3s.service
 
 [Service]
 Type=oneshot
@@ -142,8 +144,13 @@ EOF
 fi
 
 if [[ -x /usr/local/bin/k3s ]]; then
-  log "Detected pre-baked k3s binary; enabling and starting k3s.service"
-  systemctl enable --now k3s.service
+  if ! systemctl is-active --quiet k3s.service; then
+    log "Detected pre-baked k3s binary; ensuring k3s.service is enabled and starting"
+    systemctl enable k3s.service
+    systemctl start --no-block k3s.service
+  else
+    log "Detected pre-baked k3s binary; k3s.service is already active"
+  fi
 else
   log "Installing k3s on stock Ubuntu"
   curl_retry https://get.k3s.io | sh -s - server
@@ -164,7 +171,13 @@ fi
 
 log "Ensuring Flux CD controllers are installed"
 if ! /usr/local/bin/kubectl get namespace flux-system >/dev/null 2>&1; then
-  flux install
+  if [[ -f "$${FLUX_MANIFEST}" ]]; then
+    log "Applying pre-exported Flux manifest ($${FLUX_MANIFEST}) via server-side apply"
+    /usr/local/bin/kubectl apply --server-side -f "$${FLUX_MANIFEST}"
+  else
+    log "Installing Flux CD via flux CLI"
+    flux install
+  fi
 fi
 
 log "Ensuring setup-wizard-token Secret exists"
