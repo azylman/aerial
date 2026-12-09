@@ -68,7 +68,7 @@ describe('App', () => {
 
     const stepTargets: Array<{ button: RegExp; heading: string }> = [
       { button: /Welcome/i, heading: "Hello. Let's set up your assistant." },
-      { button: /Discord/i, heading: 'Connect Discord' },
+      { button: /Discord/i, heading: 'Discord Connected' },
       { button: /Repo/i, heading: 'Link Config Repo' },
       { button: /Engines/i, heading: 'Choose Your AI Brain' },
       { button: /Add-ons/i, heading: 'Connect Your Apps' },

@@ -156,7 +156,7 @@ test('unauthenticated 401 renders AuthGate without native prompt, unlocks, and n
   // Navigate across all 7 steps and verify each renders cleanly without horizontal overflow.
   const stepExpectations: Array<{ navLabel: RegExp; heading: string; stepNum: number }> = [
     { navLabel: /Welcome/, heading: "Hello\\. Let's set up your assistant\\.", stepNum: 1 },
-    { navLabel: /Discord/, heading: 'Connect Discord', stepNum: 2 },
+    { navLabel: /Discord/, heading: 'Discord Connected', stepNum: 2 },
     { navLabel: /Repo/, heading: 'Link Config Repo', stepNum: 3 },
     { navLabel: /Engines/, heading: 'Choose Your AI Brain', stepNum: 4 },
     { navLabel: /Add-ons/, heading: 'Connect Your Apps', stepNum: 5 },

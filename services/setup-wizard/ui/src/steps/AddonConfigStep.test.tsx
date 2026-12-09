@@ -82,7 +82,7 @@ describe('AddonConfigStep', () => {
     fireEvent.change(screen.getByLabelText('Timezone'), { target: { value: 'UTC' } });
     fireEvent.click(screen.getByLabelText('Enable Gmail'));
     fireEvent.click(screen.getByLabelText('Enable Calendar'));
-    fireEvent.click(screen.getByLabelText('Enable Inbox & Calendar Heartbeat'));
+    fireEvent.click(screen.getByLabelText('Proactively monitor email & calendar'));
     fireEvent.click(screen.getByRole('button', { name: 'Save Google Workspace' }));
 
     await waitFor(() => {

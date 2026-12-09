@@ -63,14 +63,16 @@ describe('DiscordStep', () => {
     await waitFor(() => {
       expect(screen.getByText('Verified Discord bot @aerial_bot.')).toBeTruthy();
     });
-    expect(screen.getByText('Configured')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
     expect(screen.getByAltText('aerial_bot avatar')).toBeTruthy();
     expect(screen.getByText('Message Content Intent enabled')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Invite to Server ↗' })).toBeTruthy();
+    expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
+    expect(screen.queryByText('Need help creating a Discord bot token?')).toBeNull();
     expect(useWizardStore.getState().avatarUrl).toBe('https://cdn.example/bot.png');
     expect(useWizardStore.getState().assistantName).toBe('Gundam Aerial');
     expect(useWizardStore.getState().completedSteps[2]).toBe(true);
-    expect(input.value).toBe('');
+    expect((screen.getByLabelText('Discord Bot Token') as HTMLInputElement).value).toBe('');
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
     expect(screen.queryByText('Verified Discord bot @aerial_bot.')).toBeNull();
@@ -93,12 +95,10 @@ describe('DiscordStep', () => {
 
     render(<DiscordStep />);
 
-    expect(screen.getByText('Configured')).toBeTruthy();
-    expect(
-      screen.getByText(
-        'A Discord bot token is already stored. Paste a new token below to replace it.',
-      ),
-    ).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
+    expect(screen.getByText('Discord bot token configured')).toBeTruthy();
+    expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
+    expect(screen.queryByText('Need help creating a Discord bot token?')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
     expect(screen.getByText('Please paste your Discord bot token.')).toBeTruthy();
