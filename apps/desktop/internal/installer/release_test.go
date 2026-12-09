@@ -286,3 +286,240 @@ func TestReleaseFetcher_AssetHTTPErrorAndContentLengthTooLarge(t *testing.T) {
 	_, err = f1.Fetch(t.Context(), "v2.0.0", "arm64", dirCollision, nil)
 	require.ErrorContains(t, err, "atomic rename")
 }
+
+func TestParseAssetChecksumPlan(t *testing.T) {
+	t.Parallel()
+
+	part0 := sha256Hex([]byte("part-zero"))
+	part1 := sha256Hex([]byte("part-one"))
+	part2 := sha256Hex([]byte("part-two"))
+	full := sha256Hex([]byte("part-zeropart-onepart-two"))
+	other := sha256Hex([]byte("other-arch"))
+
+	tests := []struct {
+		name      string
+		content   string
+		asset     string
+		wantFull  string
+		wantParts []AssetPart
+		wantErr   string
+	}{
+		{
+			name:     "unsplit single asset",
+			content:  full + "  aerial-k3s-arm64.qcow2\n" + other + "  aerial-k3s-amd64.qcow2\n",
+			asset:    "aerial-k3s-arm64.qcow2",
+			wantFull: full,
+		},
+		{
+			name: "split parts sorted lexicographically",
+			content: strings.Join([]string{
+				"# release checksums",
+				part2 + "  *dist/aerial-k3s-arm64.qcow2.part02",
+				full + "  aerial-k3s-arm64.qcow2",
+				part0 + "  aerial-k3s-arm64.qcow2.part00",
+				other + "  aerial-k3s-amd64.qcow2.part00",
+				part1 + "  aerial-k3s-arm64.qcow2.part01",
+			}, "\n"),
+			asset:    "aerial-k3s-arm64.qcow2",
+			wantFull: full,
+			wantParts: []AssetPart{
+				{Name: "aerial-k3s-arm64.qcow2.part00", SHA256: part0},
+				{Name: "aerial-k3s-arm64.qcow2.part01", SHA256: part1},
+				{Name: "aerial-k3s-arm64.qcow2.part02", SHA256: part2},
+			},
+		},
+		{
+			name:    "invalid part digest length",
+			content: full + "  aerial-k3s-arm64.qcow2\nshort  aerial-k3s-arm64.qcow2.part00\n",
+			asset:   "aerial-k3s-arm64.qcow2",
+			wantErr: "invalid sha256 digest length",
+		},
+		{
+			name:    "missing full asset digest",
+			content: part0 + "  aerial-k3s-arm64.qcow2.part00\n",
+			asset:   "aerial-k3s-arm64.qcow2",
+			wantErr: "checksum not found",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			plan, err := ParseAssetChecksumPlan(strings.NewReader(tc.content), tc.asset)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantFull, plan.FullSHA256)
+			assert.Equal(t, tc.wantParts, plan.Parts)
+		})
+	}
+}
+
+func TestReleaseFetcher_FetchSplitPartsSuccessAndCacheHit(t *testing.T) {
+	t.Parallel()
+
+	p0 := []byte("alpha-chunk-00-")
+	p1 := []byte("beta-chunk-01-")
+	p2 := []byte("gamma-chunk-02")
+	combined := append(append(append([]byte(nil), p0...), p1...), p2...)
+
+	// Intentionally list parts out of order in SHA256SUMS to verify lexicographical ordering.
+	sums := strings.Join([]string{
+		sha256Hex(p2) + "  aerial-k3s-arm64.qcow2.part02",
+		sha256Hex(combined) + "  aerial-k3s-arm64.qcow2",
+		sha256Hex(p0) + "  aerial-k3s-arm64.qcow2.part00",
+		sha256Hex(p1) + "  aerial-k3s-arm64.qcow2.part01",
+	}, "\n") + "\n"
+
+	var partHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1.0.0/SHA256SUMS":
+			_, _ = w.Write([]byte(sums))
+		case "/v1.0.0/aerial-k3s-arm64.qcow2.part00":
+			partHits.Add(1)
+			_, _ = w.Write(p0)
+		case "/v1.0.0/aerial-k3s-arm64.qcow2.part01":
+			partHits.Add(1)
+			_, _ = w.Write(p1)
+		case "/v1.0.0/aerial-k3s-arm64.qcow2.part02":
+			partHits.Add(1)
+			_, _ = w.Write(p2)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	destDir := t.TempDir()
+	fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
+		BaseURL:      srv.URL,
+		HTTPClient:   srv.Client(),
+		MinFreeBytes: 32,
+		DiskSpace:    func(string) (uint64, error) { return 1024 * 1024, nil },
+	})
+
+	var progressPoints []int64
+	var lastTotal int64
+	gotPath, err := fetcher.Fetch(t.Context(), "v1.0.0", "arm64", destDir, func(downloaded, total int64) {
+		progressPoints = append(progressPoints, downloaded)
+		lastTotal = total
+	})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(destDir, "aerial-k3s-arm64.qcow2"), gotPath)
+	assert.Equal(t, int32(3), partHits.Load())
+	assert.Equal(t, int64(-1), lastTotal)
+	require.NotEmpty(t, progressPoints)
+	assert.Equal(t, int64(len(combined)), progressPoints[len(progressPoints)-1])
+	for i := 1; i < len(progressPoints); i++ {
+		assert.GreaterOrEqual(t, progressPoints[i], progressPoints[i-1])
+	}
+
+	diskBytes, err := os.ReadFile(gotPath)
+	require.NoError(t, err)
+	assert.Equal(t, combined, diskBytes)
+
+	// Second call should hit local cache via FullSHA256 without downloading any parts.
+	gotPath2, err := fetcher.Fetch(t.Context(), "v1.0.0", "arm64", destDir, nil)
+	require.NoError(t, err)
+	assert.Equal(t, gotPath, gotPath2)
+	assert.Equal(t, int32(3), partHits.Load())
+}
+
+func TestReleaseFetcher_FetchSplitPartsErrorsCleanTempFile(t *testing.T) {
+	t.Parallel()
+
+	p0 := []byte("0123456789")
+	p1 := []byte("abcdefghij")
+	combined := append(append([]byte(nil), p0...), p1...)
+
+	tests := []struct {
+		name       string
+		sums       string
+		part1Body  []byte
+		part1Code  int
+		freeBytes  uint64
+		wantErrMsg string
+	}{
+		{
+			name: "per-part sha256 mismatch",
+			sums: sha256Hex(combined) + "  aerial-k3s-arm64.qcow2\n" +
+				sha256Hex(p0) + "  aerial-k3s-arm64.qcow2.part00\n" +
+				sha256Hex([]byte("wrong-part1")) + "  aerial-k3s-arm64.qcow2.part01\n",
+			part1Body:  p1,
+			part1Code:  http.StatusOK,
+			freeBytes:  1024,
+			wantErrMsg: "SHA-256 checksum mismatch for release part",
+		},
+		{
+			name: "combined sha256 mismatch",
+			sums: sha256Hex([]byte("wrong-combined")) + "  aerial-k3s-arm64.qcow2\n" +
+				sha256Hex(p0) + "  aerial-k3s-arm64.qcow2.part00\n" +
+				sha256Hex(p1) + "  aerial-k3s-arm64.qcow2.part01\n",
+			part1Body:  p1,
+			part1Code:  http.StatusOK,
+			freeBytes:  1024,
+			wantErrMsg: "SHA-256 checksum mismatch",
+		},
+		{
+			name: "http error on subsequent part",
+			sums: sha256Hex(combined) + "  aerial-k3s-arm64.qcow2\n" +
+				sha256Hex(p0) + "  aerial-k3s-arm64.qcow2.part00\n" +
+				sha256Hex(p1) + "  aerial-k3s-arm64.qcow2.part01\n",
+			part1Code:  http.StatusInternalServerError,
+			freeBytes:  1024,
+			wantErrMsg: "HTTP 500",
+		},
+		{
+			name: "disk exhaustion on subsequent part",
+			sums: sha256Hex(combined) + "  aerial-k3s-arm64.qcow2\n" +
+				sha256Hex(p0) + "  aerial-k3s-arm64.qcow2.part00\n" +
+				sha256Hex(p1) + "  aerial-k3s-arm64.qcow2.part01\n",
+			part1Body:  p1,
+			part1Code:  http.StatusOK,
+			freeBytes:  15,
+			wantErrMsg: "insufficient free disk space",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1.0.0/SHA256SUMS":
+					_, _ = w.Write([]byte(tc.sums))
+				case "/v1.0.0/aerial-k3s-arm64.qcow2.part00":
+					_, _ = w.Write(p0)
+				case "/v1.0.0/aerial-k3s-arm64.qcow2.part01":
+					if tc.part1Code != http.StatusOK {
+						w.WriteHeader(tc.part1Code)
+						return
+					}
+					_, _ = w.Write(tc.part1Body)
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			destDir := t.TempDir()
+			fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
+				BaseURL:      srv.URL,
+				HTTPClient:   srv.Client(),
+				MinFreeBytes: 5,
+				DiskSpace:    func(string) (uint64, error) { return tc.freeBytes, nil },
+			})
+
+			_, err := fetcher.Fetch(t.Context(), "v1.0.0", "arm64", destDir, nil)
+			require.ErrorContains(t, err, tc.wantErrMsg)
+
+			entries, readErr := os.ReadDir(destDir)
+			require.NoError(t, readErr)
+			assert.Empty(t, entries)
+		})
+	}
+}
