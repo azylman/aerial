@@ -106,3 +106,9 @@ variable "backup_retention_days" {
   type        = number
   default     = 30
 }
+
+variable "enable_cnpg_backup_key" {
+  description = "Opt-in to create a dedicated CloudNativePG backup Service Account JSON key (stored in Secret Manager and Terraform state) and sync it into Kubernetes Secret cnpg-gcs-credentials. Keep false when org policy iam.disableServiceAccountKeyCreation is enforced."
+  type        = bool
+  default     = false
+}

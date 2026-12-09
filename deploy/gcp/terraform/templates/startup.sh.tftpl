@@ -164,17 +164,6 @@ log "Writing Setup Wizard URL to /var/lib/aerial/setup-wizard-url.txt"
 (umask 0177; printf 'http://127.0.0.1:8080/setup?token=%s\n' "$${SETUP_TOKEN}" > /var/lib/aerial/setup-wizard-url.txt)
 chmod 0600 /var/lib/aerial/setup-wizard-url.txt
 
-if [[ -n "$${CNPG_BACKUP_SECRET_ID}" ]]; then
-  log "Provisioning bucket-scoped cnpg-gcs-credentials Secret for CloudNativePG backups"
-  if ! /usr/local/bin/kubectl -n default get secret cnpg-gcs-credentials >/dev/null 2>&1; then
-    CNPG_SA_JSON="$(mktemp)"
-    (umask 0177; fetch_secret "$${CNPG_BACKUP_SECRET_ID}" > "$${CNPG_SA_JSON}")
-    /usr/local/bin/kubectl -n default create secret generic cnpg-gcs-credentials \
-      --from-file="gcsCredentials=$${CNPG_SA_JSON}"
-    rm -f "$${CNPG_SA_JSON}"
-  fi
-fi
-
 log "Applying Setup Wizard bootstrap manifest"
 TMP_MANIFEST="$(mktemp)"
 trap 'rm -f "$${TMP_MANIFEST}"' EXIT
@@ -190,19 +179,41 @@ fi
 
 /usr/local/bin/kubectl apply -f "$${TMP_MANIFEST}"
 
+if [[ -n "$${CNPG_BACKUP_SECRET_ID}" ]]; then
+  log "Provisioning bucket-scoped cnpg-gcs-credentials Secret for CloudNativePG backups"
+  if ! /usr/local/bin/kubectl -n default get secret cnpg-gcs-credentials >/dev/null 2>&1; then
+    (
+      CNPG_SA_JSON="$(mktemp)" || exit 1
+      trap 'rm -f "$${CNPG_SA_JSON}"' EXIT
+      fetched=false
+      for _ in 1 2 3 4 5; do
+        if (umask 0177; fetch_secret "$${CNPG_BACKUP_SECRET_ID}" > "$${CNPG_SA_JSON}") && [[ -s "$${CNPG_SA_JSON}" ]]; then
+          fetched=true
+          break
+        fi
+        sleep 3
+      done
+      [[ "$${fetched}" == "true" ]] || exit 1
+      /usr/local/bin/kubectl -n default create secret generic cnpg-gcs-credentials \
+        --from-file="gcsCredentials=$${CNPG_SA_JSON}" || exit 1
+    ) || log "WARNING: failed to provision cnpg-gcs-credentials Secret; backups can be configured later"
+  fi
+fi
+
 if [[ "$${ENABLE_TAILSCALE}" == "true" && -n "$${TAILSCALE_SECRET_ID}" ]]; then
   log "Configuring Tailscale for private Day-2 dashboards and Home LAN subnet routing"
   (
     if ! command -v tailscale >/dev/null 2>&1; then
-      curl -fsSL https://tailscale.com/install.sh | sh
+      curl -fsSL https://tailscale.com/install.sh | sh || exit 1
     fi
-    systemctl enable --now tailscaled
-    TAILSCALE_AUTH_KEY="$(fetch_secret "$${TAILSCALE_SECRET_ID}")"
+    systemctl enable --now tailscaled || exit 1
+    TAILSCALE_AUTH_KEY="$(fetch_secret "$${TAILSCALE_SECRET_ID}")" || exit 1
+    [[ -n "$${TAILSCALE_AUTH_KEY}" ]] || exit 1
     TS_ARGS=(--authkey="$${TAILSCALE_AUTH_KEY}" --ssh=false)
     if [[ "$${TAILSCALE_ACCEPT_ROUTES}" == "true" ]]; then
       TS_ARGS+=(--accept-routes)
     fi
-    tailscale up "$${TS_ARGS[@]}"
+    tailscale up "$${TS_ARGS[@]}" || exit 1
     unset TAILSCALE_AUTH_KEY
   ) || log "WARNING: Tailscale setup failed; primary IAP Setup Wizard path remains available"
 fi
@@ -211,15 +222,16 @@ if [[ -n "$${CLOUDFLARE_SECRET_ID}" ]]; then
   log "Configuring Cloudflare Tunnel (cloudflared)"
   (
     if ! command -v cloudflared >/dev/null 2>&1; then
-      ARCH="$(dpkg --print-architecture)"
+      ARCH="$(dpkg --print-architecture)" || exit 1
       curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$${ARCH}.deb" \
-        -o /tmp/cloudflared.deb
-      dpkg -i /tmp/cloudflared.deb
+        -o /tmp/cloudflared.deb || exit 1
+      dpkg -i /tmp/cloudflared.deb || exit 1
       rm -f /tmp/cloudflared.deb
     fi
     if ! systemctl is-active --quiet cloudflared; then
-      CLOUDFLARE_TUNNEL_TOKEN="$(fetch_secret "$${CLOUDFLARE_SECRET_ID}")"
-      cloudflared service install "$${CLOUDFLARE_TUNNEL_TOKEN}"
+      CLOUDFLARE_TUNNEL_TOKEN="$(fetch_secret "$${CLOUDFLARE_SECRET_ID}")" || exit 1
+      [[ -n "$${CLOUDFLARE_TUNNEL_TOKEN}" ]] || exit 1
+      cloudflared service install "$${CLOUDFLARE_TUNNEL_TOKEN}" || exit 1
       unset CLOUDFLARE_TUNNEL_TOKEN
     fi
   ) || log "WARNING: Cloudflare Tunnel setup failed; primary IAP Setup Wizard path remains available"

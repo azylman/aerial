@@ -28,9 +28,9 @@ locals {
     "tasks.googleapis.com",
   ]) : toset([])
 
-  secretmanager_apis = toset([
+  secretmanager_apis = (local.has_tailscale_key || local.has_cloudflare_tok || var.enable_cnpg_backup_key) ? toset([
     "secretmanager.googleapis.com",
-  ])
+  ]) : toset([])
 
   enabled_apis = setunion(local.base_apis, local.workspace_apis, local.secretmanager_apis)
 }

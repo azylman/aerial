@@ -13,7 +13,7 @@ locals {
     tailscale_secret_id     = local.has_tailscale_key ? google_secret_manager_secret.tailscale_auth_key[0].secret_id : ""
     tailscale_accept_routes = var.tailscale_accept_routes
     cloudflare_secret_id    = local.has_cloudflare_tok ? google_secret_manager_secret.cloudflare_tunnel_token[0].secret_id : ""
-    cnpg_backup_secret_id   = google_secret_manager_secret.cnpg_backup_sa_key.secret_id
+    cnpg_backup_secret_id   = var.enable_cnpg_backup_key ? google_secret_manager_secret.cnpg_backup_sa_key[0].secret_id : ""
   })
 }
 
