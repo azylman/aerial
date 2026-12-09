@@ -15,9 +15,9 @@ import (
 )
 
 const (
-	// ModeControl omits system-design-resilience from the sterile skills tree.
+	// ModeControl omits the target skill from the sterile skills tree.
 	ModeControl = "control"
-	// ModeTreatment includes system-design-resilience in the sterile skills tree.
+	// ModeTreatment includes all Discord skills including the target skill in the sterile skills tree.
 	ModeTreatment = "treatment"
 
 	defaultSourceAerialDir    = "/share/aerial"
@@ -34,24 +34,6 @@ var validEngines = map[string]bool{
 	"claude":    true,
 	engineCodex: true,
 	"muse":      true,
-}
-
-var excludedDiscordSkills = map[string]bool{
-	"self-improvement": true,
-	"ci-remediation":   true,
-}
-
-var crossEvalExcludedSkills = map[string]bool{
-	"writing-go":                  true,
-	"vanadis-build-orchestration": true,
-	"codebase-sweep":              true,
-	"incident-triage":             true,
-}
-
-var allowlistedRuleFiles = []string{
-	"common/01-identity.md",
-	"common/02-invariants.md",
-	"discord/01-messaging.md",
 }
 
 // StackEndpoints holds disposable eval stack connection settings written to /workspace/.env.
@@ -299,7 +281,7 @@ func prepareSterileOutputDirs(outDir, shareDir, workspaceDir string) error {
 }
 
 // PrepareSterileTree constructs an isolated <ShareDir> and <WorkspaceDir> under cfg.OutputDir
-// containing only allowlisted rules, arm-appropriate skills, requirements.md, and .env.
+// containing all aerial rules (with aerial-config empty), arm-appropriate skills, requirements.md, and .env.
 func PrepareSterileTree(cfg TrialConfig) (SterilePaths, error) {
 	if err := cfg.Validate(); err != nil {
 		return SterilePaths{}, err
@@ -324,7 +306,7 @@ func PrepareSterileTree(cfg TrialConfig) (SterilePaths, error) {
 	if dirErr := prepareSterileOutputDirs(outDir, shareDir, workspaceDir); dirErr != nil {
 		return SterilePaths{}, dirErr
 	}
-	if ruleErr := copyAllowlistedRules(sourceAerial, resolvedSourceAerial, shareDir, engine); ruleErr != nil {
+	if ruleErr := copyAllRules(sourceAerial, resolvedSourceAerial, shareDir, engine); ruleErr != nil {
 		return SterilePaths{}, ruleErr
 	}
 
@@ -385,54 +367,56 @@ func ensureContainedPath(resolvedRoot, targetPath string) (string, error) {
 	return resolved, nil
 }
 
-func copyAllowlistedRules(sourceAerial, resolvedSourceAerial, shareDir, engine string) error {
+func copyAllRules(sourceAerial, resolvedSourceAerial, shareDir, engine string) error {
 	srcRulesRoot := filepath.Join(sourceAerial, "rules")
 	dstRulesRoot := filepath.Join(shareDir, "aerial", "rules")
 
-	for _, rel := range allowlistedRuleFiles {
-		src := filepath.Join(srcRulesRoot, filepath.FromSlash(rel))
-		resolvedSrc, err := ensureContainedPath(resolvedSourceAerial, src)
-		if err != nil {
-			return oops.In(errDomain).Errorf("copy allowlisted rule %s: %w", rel, err)
-		}
-		dst := filepath.Join(dstRulesRoot, filepath.FromSlash(rel))
-		if err := copyFile(resolvedSrc, dst, 0o644); err != nil {
-			return oops.In(errDomain).Errorf("copy allowlisted rule %s: %w", rel, err)
-		}
+	if err := copyMarkdownRules(filepath.Join(srcRulesRoot, "common"), filepath.Join(dstRulesRoot, "common"), resolvedSourceAerial, true, false); err != nil {
+		return err
 	}
+	if err := copyMarkdownRules(filepath.Join(srcRulesRoot, "discord"), filepath.Join(dstRulesRoot, "discord"), resolvedSourceAerial, false, false); err != nil {
+		return err
+	}
+	return copyMarkdownRules(filepath.Join(srcRulesRoot, "discord", engine), filepath.Join(dstRulesRoot, "discord", engine), resolvedSourceAerial, true, true)
+}
 
-	engineDir := filepath.Join(srcRulesRoot, "discord", engine)
-	entries, err := os.ReadDir(engineDir)
+func copyMarkdownRules(srcDir, dstDir, resolvedSourceAerial string, recursive, optional bool) error {
+	entries, err := os.ReadDir(srcDir)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		if optional && errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
-		return oops.In(errDomain).Errorf("read engine rules %s: %w", engineDir, err)
+		return oops.In(errDomain).Errorf("read rules %s: %w", srcDir, err)
 	}
 
-	dstEngineDir := filepath.Join(dstRulesRoot, "discord", engine)
 	for _, entry := range entries {
+		name := entry.Name()
+		src := filepath.Join(srcDir, name)
+		dst := filepath.Join(dstDir, name)
 		if entry.IsDir() {
+			if !recursive {
+				continue
+			}
+			if subErr := copyMarkdownRules(src, dst, resolvedSourceAerial, true, false); subErr != nil {
+				return subErr
+			}
 			continue
 		}
-		src := filepath.Join(engineDir, entry.Name())
+		if !strings.HasSuffix(strings.ToLower(name), ".md") {
+			continue
+		}
 		resolvedSrc, err := ensureContainedPath(resolvedSourceAerial, src)
 		if err != nil {
-			return oops.In(errDomain).Errorf("copy engine rule %s: %w", entry.Name(), err)
+			return oops.In(errDomain).Errorf("copy rule %s: %w", name, err)
 		}
-		dst := filepath.Join(dstEngineDir, entry.Name())
 		if err := copyFile(resolvedSrc, dst, 0o644); err != nil {
-			return oops.In(errDomain).Errorf("copy engine rule %s: %w", entry.Name(), err)
+			return oops.In(errDomain).Errorf("copy rule %s: %w", name, err)
 		}
 	}
 	return nil
 }
 
 func copyArmSkills(sourceAerial, resolvedSourceAerial, shareDir, mode, skillName string) ([]string, string, error) {
-	if excludedDiscordSkills[skillName] {
-		return nil, "", oops.In(errDomain).Errorf("target skill %q is excluded from sterile evals", skillName)
-	}
-
 	srcSkillsDir := filepath.Join(sourceAerial, ".agents", "skills", "discord")
 	dstSkillsDir := filepath.Join(shareDir, "aerial", ".agents", "skills", "discord")
 
@@ -446,12 +430,6 @@ func copyArmSkills(sourceAerial, resolvedSourceAerial, shareDir, mode, skillName
 	foundTarget := false
 	for _, entry := range entries {
 		name := entry.Name()
-		if excludedDiscordSkills[name] {
-			continue
-		}
-		if crossEvalExcludedSkills[name] && name != skillName {
-			continue
-		}
 		srcPath := filepath.Join(srcSkillsDir, name)
 		fi, statErr := os.Stat(srcPath)
 		if statErr != nil || !fi.IsDir() {

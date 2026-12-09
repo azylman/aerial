@@ -167,28 +167,25 @@ func verifySterileTreeCase(t *testing.T, srcAerial, specFile string, tc sterileT
 		require.FailNowf(t, "test failed", "SymlinkedSkills = %v, want %v", paths.SymlinkedSkills, tc.wantSkills)
 	}
 
-	assertAllowlistedAndBannedRules(t, paths.ShareDir, tc.wantEngineRule)
-	assertEmptyConfigAndExcludedSkills(t, paths.ShareDir)
+	assertAllRulesMounted(t, paths.ShareDir, tc.wantEngineRule)
+	assertEmptyConfig(t, paths.ShareDir)
 	assertWorkspaceFiles(t, paths)
 }
 
-func assertAllowlistedAndBannedRules(t *testing.T, shareDir, wantEngineRule string) {
+func assertAllRulesMounted(t *testing.T, shareDir, wantEngineRule string) {
 	t.Helper()
-	for _, rel := range allowlistedRuleFiles {
-		p := filepath.Join(shareDir, "aerial", "rules", filepath.FromSlash(rel))
-		if _, statErr := os.Stat(p); statErr != nil {
-			require.FailNowf(t, "test failed", "expected allowlisted rule %s: %v", rel, statErr)
-		}
-	}
-	for _, banned := range []string{
+	for _, rel := range []string{
+		"common/01-identity.md",
+		"common/02-invariants.md",
+		"discord/01-messaging.md",
 		"discord/04-engineering.md",
 		"discord/05-security.md",
 		"discord/06-architecture.md",
 		"discord/07-checklist.md",
 	} {
-		p := filepath.Join(shareDir, "aerial", "rules", filepath.FromSlash(banned))
-		if _, statErr := os.Stat(p); !os.IsNotExist(statErr) {
-			require.FailNowf(t, "test failed", "banned rule %s should not exist in sterile tree", banned)
+		p := filepath.Join(shareDir, "aerial", "rules", filepath.FromSlash(rel))
+		if _, statErr := os.Stat(p); statErr != nil {
+			require.FailNowf(t, "test failed", "expected rule %s: %v", rel, statErr)
 		}
 	}
 	if wantEngineRule != "" {
@@ -199,17 +196,11 @@ func assertAllowlistedAndBannedRules(t *testing.T, shareDir, wantEngineRule stri
 	}
 }
 
-func assertEmptyConfigAndExcludedSkills(t *testing.T, shareDir string) {
+func assertEmptyConfig(t *testing.T, shareDir string) {
 	t.Helper()
 	cfgEntries, err := os.ReadDir(filepath.Join(shareDir, "aerial-config", "rules"))
 	if err != nil || len(cfgEntries) != 0 {
 		require.FailNowf(t, "test failed", "expected empty aerial-config/rules, got entries=%v err=%v", cfgEntries, err)
-	}
-	for name := range excludedDiscordSkills {
-		p := filepath.Join(shareDir, "aerial", ".agents", "skills", "discord", name)
-		if _, statErr := os.Stat(p); !os.IsNotExist(statErr) {
-			require.FailNowf(t, "test failed", "excluded skill %s should not exist", name)
-		}
 	}
 }
 
@@ -251,12 +242,32 @@ func TestPrepareSterileTree(t *testing.T) {
 	resilienceSum := sha256.Sum256([]byte("# resilience v1"))
 	wantSHA := hex.EncodeToString(resilienceSum[:])
 
+	allSkills := []string{
+		"alpha",
+		"ci-remediation",
+		"codebase-sweep",
+		"incident-triage",
+		"self-improvement",
+		"system-design-resilience",
+		"vanadis-build-orchestration",
+		"writing-go",
+	}
+	controlSkills := []string{
+		"alpha",
+		"ci-remediation",
+		"codebase-sweep",
+		"incident-triage",
+		"self-improvement",
+		"vanadis-build-orchestration",
+		"writing-go",
+	}
+
 	cases := []sterileTreeCase{
 		{
 			name:       "agy control omits resilience",
 			engine:     "agy",
 			mode:       ModeControl,
-			wantSkills: []string{"alpha"},
+			wantSkills: controlSkills,
 			wantSHA:    "",
 		},
 		{
@@ -264,7 +275,7 @@ func TestPrepareSterileTree(t *testing.T) {
 			engine:         "claude",
 			mode:           ModeTreatment,
 			wantEngineRule: "discord/claude/01-claude.md",
-			wantSkills:     []string{"alpha", "system-design-resilience"},
+			wantSkills:     allSkills,
 			wantSHA:        wantSHA,
 		},
 		{
@@ -272,7 +283,7 @@ func TestPrepareSterileTree(t *testing.T) {
 			engine:         "codex",
 			mode:           ModeControl,
 			wantEngineRule: "discord/codex/01-codex.md",
-			wantSkills:     []string{"alpha"},
+			wantSkills:     controlSkills,
 			wantSHA:        "",
 		},
 		{
@@ -280,7 +291,7 @@ func TestPrepareSterileTree(t *testing.T) {
 			engine:         "muse",
 			mode:           ModeTreatment,
 			wantEngineRule: "discord/muse/01-muse.md",
-			wantSkills:     []string{"alpha", "system-design-resilience"},
+			wantSkills:     allSkills,
 			wantSHA:        wantSHA,
 		},
 	}
@@ -431,7 +442,15 @@ func testPrepareSterileTreeSymlinkAndFiles(t *testing.T, srcAerial, specFile str
 		OutputDir:       filepath.Join(t.TempDir(), "trial-fileskill"),
 		SourceAerialDir: withFileSkill,
 	})
-	if err != nil || !slices.Equal(paths2.SymlinkedSkills, []string{"alpha"}) {
+	if err != nil || !slices.Equal(paths2.SymlinkedSkills, []string{
+		"alpha",
+		"ci-remediation",
+		"codebase-sweep",
+		"incident-triage",
+		"self-improvement",
+		"vanadis-build-orchestration",
+		"writing-go",
+	}) {
 		require.FailNowf(t, "test failed", "unexpected result with file in skills dir: paths=%+v err=%v", paths2, err)
 	}
 
@@ -443,10 +462,10 @@ func testPrepareSterileTreeSymlinkAndFiles(t *testing.T, srcAerial, specFile str
 
 func testPrepareSterileTreeRuleAndSkillErrors(t *testing.T, _, specFile string) {
 	t.Helper()
-	// Missing allowlisted rule returns error.
+	// Missing rules/common directory returns error.
 	missingRule := createFakeAerialSource(t)
-	if rmErr := os.Remove(filepath.Join(missingRule, "rules", "common", "01-identity.md")); rmErr != nil {
-		require.FailNowf(t, "test failed", "remove rule: %v", rmErr)
+	if rmErr := os.RemoveAll(filepath.Join(missingRule, "rules", "common")); rmErr != nil {
+		require.FailNowf(t, "test failed", "remove rules/common: %v", rmErr)
 	}
 	_, err := PrepareSterileTree(TrialConfig{
 		Engine:          "agy",
@@ -456,7 +475,7 @@ func testPrepareSterileTreeRuleAndSkillErrors(t *testing.T, _, specFile string) 
 		SourceAerialDir: missingRule,
 	})
 	if err == nil {
-		require.FailNow(t, "expected error for missing allowlisted rule")
+		require.FailNow(t, "expected error for missing rules/common directory")
 	}
 
 	// Directory in place of engine rule file is skipped cleanly.
@@ -744,8 +763,16 @@ func TestPrepareSterileTreeGeneralizedOptions(t *testing.T) {
 		if paths.SkillSHA != "" {
 			require.FailNowf(t, "test failed", "SkillSHA = %q, want empty", paths.SkillSHA)
 		}
-		if !slices.Equal(paths.SymlinkedSkills, []string{"system-design-resilience"}) {
-			require.FailNowf(t, "test failed", "SymlinkedSkills = %v, want [system-design-resilience]", paths.SymlinkedSkills)
+		if !slices.Equal(paths.SymlinkedSkills, []string{
+			"ci-remediation",
+			"codebase-sweep",
+			"incident-triage",
+			"self-improvement",
+			"system-design-resilience",
+			"vanadis-build-orchestration",
+			"writing-go",
+		}) {
+			require.FailNowf(t, "test failed", "SymlinkedSkills = %v, want all skills except alpha", paths.SymlinkedSkills)
 		}
 		if paths.EnvFilePath != "" {
 			require.FailNowf(t, "test failed", "EnvFilePath = %q, want empty", paths.EnvFilePath)
@@ -783,8 +810,17 @@ func TestPrepareSterileTreeGeneralizedOptions(t *testing.T) {
 		if paths.SkillSHA != wantAlphaSHA {
 			require.FailNowf(t, "test failed", "SkillSHA = %q, want %q", paths.SkillSHA, wantAlphaSHA)
 		}
-		if !slices.Equal(paths.SymlinkedSkills, []string{"alpha", "system-design-resilience"}) {
-			require.FailNowf(t, "test failed", "SymlinkedSkills = %v, want [alpha system-design-resilience]", paths.SymlinkedSkills)
+		if !slices.Equal(paths.SymlinkedSkills, []string{
+			"alpha",
+			"ci-remediation",
+			"codebase-sweep",
+			"incident-triage",
+			"self-improvement",
+			"system-design-resilience",
+			"vanadis-build-orchestration",
+			"writing-go",
+		}) {
+			require.FailNowf(t, "test failed", "SymlinkedSkills = %v, want all skills", paths.SymlinkedSkills)
 		}
 	})
 }
@@ -794,9 +830,7 @@ func TestPrepareSterileTreeCrossEvalExcludedSkill(t *testing.T) {
 
 	srcAerial := createFakeAerialSource(t)
 	promptFile := filepath.Join(t.TempDir(), "prompt.txt")
-	if err := os.WriteFile(promptFile, []byte("Solve the Go kata\n"), 0o644); err != nil {
-		require.FailNowf(t, "test failed", "write prompt: %v", err)
-	}
+	require.NoError(t, os.WriteFile(promptFile, []byte("Solve the Go kata\n"), 0o644))
 
 	writingGoSum := sha256.Sum256([]byte("# writing-go"))
 	wantWritingGoSHA := hex.EncodeToString(writingGoSum[:])
@@ -808,16 +842,33 @@ func TestPrepareSterileTreeCrossEvalExcludedSkill(t *testing.T) {
 		wantSHA    string
 	}{
 		{
-			name:       "control omits writing-go",
-			mode:       ModeControl,
-			wantSkills: []string{"alpha", "system-design-resilience"},
-			wantSHA:    "",
+			name: "control omits only writing-go",
+			mode: ModeControl,
+			wantSkills: []string{
+				"alpha",
+				"ci-remediation",
+				"codebase-sweep",
+				"incident-triage",
+				"self-improvement",
+				"system-design-resilience",
+				"vanadis-build-orchestration",
+			},
+			wantSHA: "",
 		},
 		{
-			name:       "treatment includes and hashes writing-go",
-			mode:       ModeTreatment,
-			wantSkills: []string{"alpha", "system-design-resilience", "writing-go"},
-			wantSHA:    wantWritingGoSHA,
+			name: "treatment includes all skills and hashes writing-go",
+			mode: ModeTreatment,
+			wantSkills: []string{
+				"alpha",
+				"ci-remediation",
+				"codebase-sweep",
+				"incident-triage",
+				"self-improvement",
+				"system-design-resilience",
+				"vanadis-build-orchestration",
+				"writing-go",
+			},
+			wantSHA: wantWritingGoSHA,
 		},
 	}
 
@@ -832,15 +883,9 @@ func TestPrepareSterileTreeCrossEvalExcludedSkill(t *testing.T) {
 				OutputDir:       filepath.Join(t.TempDir(), tc.mode),
 				SourceAerialDir: srcAerial,
 			})
-			if err != nil {
-				require.FailNowf(t, "test failed", "PrepareSterileTree() error = %v", err)
-			}
-			if paths.SkillSHA != tc.wantSHA {
-				require.FailNowf(t, "test failed", "SkillSHA = %q, want %q", paths.SkillSHA, tc.wantSHA)
-			}
-			if !slices.Equal(paths.SymlinkedSkills, tc.wantSkills) {
-				require.FailNowf(t, "test failed", "SymlinkedSkills = %v, want %v", paths.SymlinkedSkills, tc.wantSkills)
-			}
+			require.NoError(t, err)
+			require.Equal(t, tc.wantSHA, paths.SkillSHA)
+			require.Equal(t, tc.wantSkills, paths.SymlinkedSkills)
 		})
 	}
 }
@@ -852,61 +897,55 @@ func TestPrepareSterileTreeCrossEvalSkillIsolation(t *testing.T) {
 	promptFile := filepath.Join(t.TempDir(), "prompt.txt")
 	require.NoError(t, os.WriteFile(promptFile, []byte("Evaluate isolated skill\n"), 0o644))
 
-	resilienceSum := sha256.Sum256([]byte("# resilience v1"))
-	wantResilienceSHA := hex.EncodeToString(resilienceSum[:])
+	allSkills := []string{
+		"alpha",
+		"ci-remediation",
+		"codebase-sweep",
+		"incident-triage",
+		"self-improvement",
+		"system-design-resilience",
+		"vanadis-build-orchestration",
+		"writing-go",
+	}
 
 	skills := []struct {
 		name         string
 		skillContent string
-		treatSkills  []string
 	}{
-		{
-			name:         "vanadis-build-orchestration",
-			skillContent: "# vanadis",
-			treatSkills:  []string{"alpha", "system-design-resilience", "vanadis-build-orchestration"},
-		},
-		{
-			name:         "codebase-sweep",
-			skillContent: "# codebase-sweep",
-			treatSkills:  []string{"alpha", "codebase-sweep", "system-design-resilience"},
-		},
-		{
-			name:         "incident-triage",
-			skillContent: "# triage",
-			treatSkills:  []string{"alpha", "incident-triage", "system-design-resilience"},
-		},
+		{name: "vanadis-build-orchestration", skillContent: "# vanadis"},
+		{name: "codebase-sweep", skillContent: "# codebase-sweep"},
+		{name: "incident-triage", skillContent: "# triage"},
+		{name: "self-improvement", skillContent: "# self-improvement"},
+		{name: "ci-remediation", skillContent: "# ci-remediation"},
 	}
 
 	for _, sk := range skills {
 		sum := sha256.Sum256([]byte(sk.skillContent))
 		wantSkillSHA := hex.EncodeToString(sum[:])
 
+		controlSkills := make([]string, 0, len(allSkills)-1)
+		for _, s := range allSkills {
+			if s != sk.name {
+				controlSkills = append(controlSkills, s)
+			}
+		}
+
 		cases := []struct {
 			name       string
-			skillName  string
 			mode       string
 			wantSkills []string
 			wantSHA    string
 		}{
 			{
-				name:       "other skill eval excludes " + sk.name,
-				skillName:  "system-design-resilience",
-				mode:       ModeTreatment,
-				wantSkills: []string{"alpha", "system-design-resilience"},
-				wantSHA:    wantResilienceSHA,
-			},
-			{
-				name:       sk.name + " control omits " + sk.name,
-				skillName:  sk.name,
+				name:       sk.name + " control omits only " + sk.name,
 				mode:       ModeControl,
-				wantSkills: []string{"alpha", "system-design-resilience"},
+				wantSkills: controlSkills,
 				wantSHA:    "",
 			},
 			{
-				name:       sk.name + " treatment includes and hashes " + sk.name,
-				skillName:  sk.name,
+				name:       sk.name + " treatment includes all skills and hashes " + sk.name,
 				mode:       ModeTreatment,
-				wantSkills: sk.treatSkills,
+				wantSkills: allSkills,
 				wantSHA:    wantSkillSHA,
 			},
 		}
@@ -917,7 +956,7 @@ func TestPrepareSterileTreeCrossEvalSkillIsolation(t *testing.T) {
 				paths, err := PrepareSterileTree(TrialConfig{
 					Engine:          "agy",
 					Mode:            tc.mode,
-					SkillName:       tc.skillName,
+					SkillName:       sk.name,
 					PromptFilePath:  promptFile,
 					OutputDir:       filepath.Join(t.TempDir(), tc.mode),
 					SourceAerialDir: srcAerial,
@@ -925,9 +964,11 @@ func TestPrepareSterileTreeCrossEvalSkillIsolation(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, tc.wantSHA, paths.SkillSHA)
 				require.Equal(t, tc.wantSkills, paths.SymlinkedSkills)
-				if tc.skillName == "system-design-resilience" {
-					_, statErr := os.Stat(filepath.Join(paths.ShareDir, "aerial", ".agents", "skills", "discord", sk.name))
+				_, statErr := os.Stat(filepath.Join(paths.ShareDir, "aerial", ".agents", "skills", "discord", sk.name))
+				if tc.mode == ModeControl {
 					require.ErrorIs(t, statErr, os.ErrNotExist)
+				} else {
+					require.NoError(t, statErr)
 				}
 			})
 		}
@@ -1020,30 +1061,6 @@ func TestPrepareSterileTreeGeneralizedErrors(t *testing.T) {
 				OutputDir:       filepath.Join(t.TempDir(), "unknown-ctrl"),
 				SourceAerialDir: srcAerial,
 			},
-		},
-		{
-			name: "excluded skill rejected",
-			cfg: TrialConfig{
-				Engine:          "agy",
-				Mode:            ModeTreatment,
-				SkillName:       "self-improvement",
-				PromptFilePath:  promptFile,
-				OutputDir:       filepath.Join(t.TempDir(), "excluded-skill"),
-				SourceAerialDir: srcAerial,
-			},
-			wantErrSubstr: "excluded from sterile evals",
-		},
-		{
-			name: "excluded ci-remediation skill rejected",
-			cfg: TrialConfig{
-				Engine:          "agy",
-				Mode:            ModeTreatment,
-				SkillName:       "ci-remediation",
-				PromptFilePath:  promptFile,
-				OutputDir:       filepath.Join(t.TempDir(), "excluded-ci-remediation"),
-				SourceAerialDir: srcAerial,
-			},
-			wantErrSubstr: "excluded from sterile evals",
 		},
 	}
 	for _, tc := range errCases {
@@ -1200,19 +1217,6 @@ func TestPrepareSterileTreeSymlinkContainment_RejectsEscape(t *testing.T) {
 		assertPrepareSterileFails(t, srcAerial, specFile, filepath.Join(t.TempDir(), "out"))
 	})
 
-	t.Run("allowlisted rule is a directory", func(t *testing.T) {
-		t.Parallel()
-		srcAerial := createFakeAerialSource(t)
-		rulePath := filepath.Join(srcAerial, "rules", "common", "01-identity.md")
-		if err := os.Remove(rulePath); err != nil {
-			require.FailNowf(t, "test failed", "remove rule: %v", err)
-		}
-		if err := os.MkdirAll(rulePath, 0o755); err != nil {
-			require.FailNowf(t, "test failed", "mkdir rule: %v", err)
-		}
-		assertPrepareSterileFails(t, srcAerial, specFile, filepath.Join(t.TempDir(), "out"))
-	})
-
 	t.Run("engine rule is a directory symlink", func(t *testing.T) {
 		t.Parallel()
 		srcAerial := createFakeAerialSource(t)
@@ -1220,7 +1224,7 @@ func TestPrepareSterileTreeSymlinkContainment_RejectsEscape(t *testing.T) {
 		if err := os.MkdirAll(subDir, 0o755); err != nil {
 			require.FailNowf(t, "test failed", "mkdir sub: %v", err)
 		}
-		if err := os.Symlink(subDir, filepath.Join(srcAerial, "rules", "discord", "claude", "dir-link")); err != nil {
+		if err := os.Symlink(subDir, filepath.Join(srcAerial, "rules", "discord", "claude", "dir-link.md")); err != nil {
 			require.FailNowf(t, "test failed", "symlink dir: %v", err)
 		}
 		assertPrepareSterileFails(t, srcAerial, specFile, filepath.Join(t.TempDir(), "out"))
