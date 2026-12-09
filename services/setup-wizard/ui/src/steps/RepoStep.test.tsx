@@ -11,7 +11,6 @@ describe('RepoStep', () => {
     useWizardStore.setState({
       view: { kind: 'ready' },
       status: { mode: 'first_boot' },
-      setupToken: null,
       currentStep: 3,
       completedSteps: deriveCompletedSteps(null),
       assistantName: 'Aerial',

@@ -42,7 +42,6 @@ describe('EnginesStep', () => {
     useWizardStore.setState({
       view: { kind: 'ready' },
       status: { mode: 'day2', configured_keys: { CLAUDE_CODE_OAUTH_TOKEN: true } },
-      setupToken: null,
       currentStep: 4,
       completedSteps: deriveCompletedSteps(null),
       assistantName: 'Aerial',

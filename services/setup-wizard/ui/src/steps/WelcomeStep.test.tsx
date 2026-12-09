@@ -13,7 +13,6 @@ describe('WelcomeStep', () => {
         mode: 'first_boot',
         cluster: { namespace: 'default', pods_ready: 5, pods_total: 5 },
       },
-      setupToken: null,
       currentStep: 1,
       completedSteps: deriveCompletedSteps(null),
       assistantName: 'Nova',

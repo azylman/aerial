@@ -123,7 +123,7 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
 }
 
-test('connects without AuthGate, has zero native prompts, and navigates all 8 steps', async ({
+test('connects cleanly, has zero native prompts, and navigates all 8 steps', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -175,7 +175,7 @@ test('connects without AuthGate, has zero native prompts, and navigates all 8 st
     await assertNoHorizontalOverflow(page);
   }
 
-  // Reload persistence: ?step=4 and the persisted setup token survive reload, landing directly on Step 4.
+  // Reload persistence: ?step=4 survives reload, landing directly on Step 4.
   await page.locator('.step-dots').getByRole('button', { name: /Engines/ }).click();
   await expect(page).toHaveURL(/[?&]step=4(?:&|$)/);
   await page.reload();

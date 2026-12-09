@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { createApiClient, UnauthorizedError, type SetupApiClient } from '../api/client';
+import { createApiClient, type SetupApiClient } from '../api/client';
 import type { StatusResponse } from '../api/schemas';
 
 export type WizardStepId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
@@ -13,7 +13,6 @@ export interface BannerState {
 
 export type WizardView =
   | { kind: 'loading' }
-  | { kind: 'auth_required'; message?: string }
   | { kind: 'error'; message: string }
   | { kind: 'ready' };
 
@@ -41,7 +40,6 @@ const DISCORD_CHANNEL_ID_KEY = 'aerial-setup-discord-channel-id';
 const DISCORD_CHANNEL_NAME_KEY = 'aerial-setup-discord-channel-name';
 const FUNNEL_SKIPPED_KEY = 'aerial-setup-funnel-skipped';
 const THEME_STORAGE_KEY = 'aerial-theme';
-const SETUP_TOKEN_KEY = 'aerial-setup-token';
 const DISCORD_SNOWFLAKE_RE = /^\d{17,20}$/;
 
 export function detectDefaultTimezone(): string {
@@ -72,19 +70,6 @@ export function parseStepFromSearch(search: string): WizardStepId | null {
     return num as WizardStepId;
   }
   return null;
-}
-
-export function parseTokenFromSearch(search: string): string | null {
-  const params = new URLSearchParams(search);
-  const raw = params.get('token')?.trim();
-  return raw ? raw : null;
-}
-
-export function stripTokenQueryParam(): void {
-  const url = new URL(window.location.href);
-  if (!url.searchParams.has('token')) return;
-  url.searchParams.delete('token');
-  window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
 }
 
 export function syncStepQueryParam(step: WizardStepId): void {
@@ -164,17 +149,6 @@ function safeLocalStorageRemove(key: string): void {
   }
 }
 
-export function readInitialSetupToken(): string | null {
-  const fromQuery = parseTokenFromSearch(window.location.search);
-  if (fromQuery) {
-    safeLocalStorageSet(SETUP_TOKEN_KEY, fromQuery);
-    stripTokenQueryParam();
-    return fromQuery;
-  }
-  const stored = safeLocalStorageGet(SETUP_TOKEN_KEY)?.trim();
-  return stored || null;
-}
-
 function readInitialTheme(): ThemeMode {
   if (typeof document !== 'undefined' && document.documentElement.dataset['theme'] === 'light') {
     return 'light';
@@ -201,7 +175,6 @@ function applyThemeToDocument(theme: ThemeMode): void {
 export interface WizardState {
   view: WizardView;
   status: StatusResponse | null;
-  setupToken: string | null;
   currentStep: WizardStepId;
   completedSteps: Record<WizardStepId, boolean>;
   assistantName: string;
@@ -214,7 +187,6 @@ export interface WizardState {
   banner: BannerState | null;
   apiClient: SetupApiClient;
   hydrate: (opts?: { respectQueryStep?: boolean }) => Promise<void>;
-  submitToken: (token: string) => Promise<void>;
   setStep: (step: WizardStepId) => void;
   setAssistantName: (name: string) => void;
   setAvatarUrl: (url: string | null) => void;
@@ -229,14 +201,11 @@ export interface WizardState {
 }
 
 export const useWizardStore = create<WizardState>()((set, get) => {
-  const defaultClient = createApiClient({
-    getToken: () => get().setupToken,
-  });
+  const defaultClient = createApiClient();
 
   return {
     view: { kind: 'loading' },
     status: null,
-    setupToken: readInitialSetupToken(),
     currentStep: 1,
     completedSteps: deriveCompletedSteps(null),
     assistantName: safeLocalStorageGet(ASSISTANT_NAME_KEY)?.trim() || 'Aerial',
@@ -250,10 +219,6 @@ export const useWizardStore = create<WizardState>()((set, get) => {
     apiClient: defaultClient,
 
     async hydrate(opts = { respectQueryStep: true }): Promise<void> {
-      const bootToken = readInitialSetupToken();
-      if (bootToken && bootToken !== get().setupToken) {
-        set({ setupToken: bootToken });
-      }
       set({ view: { kind: 'loading' } });
       try {
         const status = await get().apiClient.getStatus();
@@ -299,25 +264,9 @@ export const useWizardStore = create<WizardState>()((set, get) => {
             });
         }
       } catch (err: unknown) {
-        if (err instanceof UnauthorizedError) {
-          safeLocalStorageRemove(SETUP_TOKEN_KEY);
-          set({ setupToken: null, view: { kind: 'auth_required', message: err.message } });
-          return;
-        }
         const message = err instanceof Error ? err.message : 'Unable to reach Setup Wizard API';
         set({ view: { kind: 'error', message } });
       }
-    },
-
-    async submitToken(token: string): Promise<void> {
-      const trimmed = token.trim();
-      if (trimmed) {
-        safeLocalStorageSet(SETUP_TOKEN_KEY, trimmed);
-      } else {
-        safeLocalStorageRemove(SETUP_TOKEN_KEY);
-      }
-      set({ setupToken: trimmed || null });
-      await get().hydrate({ respectQueryStep: true });
     },
 
     setStep(step: WizardStepId): void {

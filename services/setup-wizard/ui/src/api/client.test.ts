@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError, createApiClient, UnauthorizedError } from './client';
+import { ApiError, createApiClient } from './client';
 import {
   parseAddonsResponse,
   parseBootstrapResponse,
@@ -25,7 +25,7 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
 }
 
 describe('createApiClient', () => {
-  it('sends relative URLs, X-Aerial-Setup on non-GET, and X-Aerial-Setup-Token when present', async () => {
+  it('sends relative URLs and X-Aerial-Setup on non-GET', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () =>
       jsonResponse({
         mode: 'day2',
@@ -47,7 +47,6 @@ describe('createApiClient', () => {
     );
 
     const client = createApiClient({
-      getToken: () => 'secret-tok',
       fetchImpl: fetchMock,
     });
 
@@ -59,23 +58,24 @@ describe('createApiClient', () => {
       expect.objectContaining({
         method: 'GET',
         headers: expect.objectContaining({
-          'X-Aerial-Setup-Token': 'secret-tok',
+          Accept: 'application/json',
         }),
       }),
     );
     const getInit = fetchMock.mock.calls[0]?.[1];
     expect((getInit?.headers as Record<string, string>)['X-Aerial-Setup']).toBeUndefined();
+    expect((getInit?.headers as Record<string, string>)['X-Aerial-Setup-Token']).toBeUndefined();
   });
 
   it('handles plain-text 401 and 403 error bodies without crashing on JSON.parse', async () => {
     const fetch401 = vi.fn<typeof fetch>(async () =>
-      new Response('unauthorized: missing or invalid setup token\n', {
+      new Response('unauthorized\n', {
         status: 401,
         headers: { 'Content-Type': 'text/plain' },
       }),
     );
     const client401 = createApiClient({ fetchImpl: fetch401 });
-    await expect(client401.getStatus()).rejects.toThrow(UnauthorizedError);
+    await expect(client401.getStatus()).rejects.toThrow(ApiError);
 
     const fetch403 = vi.fn<typeof fetch>(async () =>
       new Response('forbidden: origin mismatch', {

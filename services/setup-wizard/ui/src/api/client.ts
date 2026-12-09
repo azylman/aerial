@@ -47,16 +47,8 @@ export class ApiError extends Error {
   }
 }
 
-export class UnauthorizedError extends ApiError {
-  constructor(message = 'Setup token required') {
-    super(401, message);
-    this.name = 'UnauthorizedError';
-  }
-}
-
 export interface ApiClientOptions {
   baseUrl?: string;
-  getToken?: () => string | null;
   fetchImpl?: typeof fetch;
 }
 
@@ -102,7 +94,6 @@ async function parseErrorMessage(res: Response): Promise<string> {
 
 export function createApiClient(options: ApiClientOptions = {}): SetupApiClient {
   const baseUrl = (options.baseUrl ?? './api').replace(/\/+$/, '');
-  const getToken = options.getToken ?? (() => null);
   const fetchImpl = options.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));
 
   async function requestRaw(method: string, path: string, body?: unknown): Promise<{ data: unknown; headers: Headers }> {
@@ -111,10 +102,6 @@ export function createApiClient(options: ApiClientOptions = {}): SetupApiClient 
     };
     if (method !== 'GET' && method !== 'HEAD') {
       headers['X-Aerial-Setup'] = '1';
-    }
-    const token = getToken()?.trim();
-    if (token) {
-      headers['X-Aerial-Setup-Token'] = token;
     }
     const init: RequestInit = { method, headers };
     if (body !== undefined) {
@@ -125,9 +112,6 @@ export function createApiClient(options: ApiClientOptions = {}): SetupApiClient 
     const res = await fetchImpl(`${baseUrl}${path}`, init);
     if (!res.ok) {
       const msg = await parseErrorMessage(res);
-      if (res.status === 401) {
-        throw new UnauthorizedError(msg);
-      }
       throw new ApiError(res.status, msg);
     }
 

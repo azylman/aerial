@@ -12,7 +12,6 @@ describe('App', () => {
     useWizardStore.setState({
       view: { kind: 'loading' },
       status: null,
-      setupToken: null,
       currentStep: 1,
       completedSteps: deriveCompletedSteps(null),
       assistantName: 'Aerial',
@@ -98,38 +97,6 @@ describe('App', () => {
     );
     expect(screen.getByText('Info message')).toBeTruthy();
     expect(screen.getByText('Error message')).toBeTruthy();
-  });
-
-  it('renders AuthGate on 401 and unlocks when token is submitted', async () => {
-    let authed = false;
-    const client = createApiClient({
-      getToken: () => useWizardStore.getState().setupToken,
-      fetchImpl: vi.fn<typeof fetch>(async () => {
-        if (!authed) {
-          authed = true;
-          return new Response('unauthorized: missing token', { status: 401 });
-        }
-        return new Response(JSON.stringify({ mode: 'first_boot' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }),
-    });
-    useWizardStore.getState().setApiClient(client);
-
-    render(<App />);
-
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Enter Setup Token' })).toBeTruthy();
-    });
-
-    fireEvent.submit(screen.getByLabelText('Setup token').closest('form')!);
-    fireEvent.change(screen.getByLabelText('Setup token'), { target: { value: 'tok-123' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Unlock Setup' }));
-
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: "Hello. Let's set up your assistant." })).toBeTruthy();
-    });
   });
 
   it('renders error view on API failure and retries on click', async () => {
