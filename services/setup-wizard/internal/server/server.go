@@ -41,6 +41,7 @@ const (
 	identityRulePath     = "rules/common/01-identity.md"
 	clusterOverridesPath = "k8s/cluster-overrides.yaml"
 	vanadisConfigPath    = "services/vanadis/vanadis.yaml"
+	configYAMLPath       = "config.yaml"
 	templateOwnerToken   = "your-github-username"
 	statusDeferred       = "deferred"
 	statusProvisioned    = "provisioned"
@@ -833,6 +834,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		AssistantName             string `json:"assistant_name,omitempty"`
 		SystemChannelID           string `json:"system_channel_id,omitempty"`
 		Timezone                  string `json:"timezone,omitempty"`
+		AdminUser                 string `json:"admin_user,omitempty"`
 		ProvisionClusterHeartbeat *bool  `json:"provision_cluster_heartbeat,omitempty"`
 		GitHubAppID               int64  `json:"github_app_id"`
 		GitHubInstallationID      int64  `json:"github_installation_id"`
@@ -906,7 +908,13 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		"bootstrapped": true,
 	}
 
-	if err := s.openBootstrapConfigPR(r.Context(), prParams, ruleContent, resp); err != nil {
+	cfgPatch := harness.BootstrapConfigPatch{
+		GitHubAppID:          prParams.AppID,
+		GitHubInstallationID: prParams.InstallationID,
+		Timezone:             req.Timezone,
+		AdminUser:            req.AdminUser,
+	}
+	if err := s.openBootstrapConfigPR(r.Context(), prParams, ruleContent, cfgPatch, resp); err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
@@ -931,7 +939,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))
 }
 
-func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRParams, ruleContent string, resp map[string]any) error {
+func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRParams, ruleContent string, cfgPatch harness.BootstrapConfigPatch, resp map[string]any) error {
 	if !prParams.isConfigured() {
 		if ruleContent != "" {
 			resp["pr_skipped"] = true
@@ -974,6 +982,17 @@ func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRPar
 	}
 	if vanadisExists && strings.Contains(existingVanadis, templateOwnerToken) {
 		files[vanadisConfigPath] = strings.ReplaceAll(existingVanadis, templateOwnerToken, prParams.Owner)
+	}
+	existingCfg, _, err := s.ghApp.ReadFile(ctx, prOpts, configYAMLPath)
+	if err != nil {
+		return err
+	}
+	mergedCfg, cfgChanged, err := harness.MergeBootstrapConfigYAML(existingCfg, cfgPatch)
+	if err != nil {
+		return err
+	}
+	if cfgChanged {
+		files[configYAMLPath] = mergedCfg
 	}
 	resp["overrides_patched"] = overridesPlaced
 	if !overridesPlaced {
@@ -1060,88 +1079,6 @@ func (s *Server) handleIdentity(w http.ResponseWriter, r *http.Request) {
 		}
 		resp["pr"] = pr
 	} else {
-		resp["pr_skipped"] = true
-	}
-	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))
-}
-
-func (s *Server) handleListEngines(w http.ResponseWriter, r *http.Request) {
-	engines := harness.SupportedEngines()
-	if s.deps.ModelDiscovery != nil {
-		if engineID, discovered, err := s.deps.ModelDiscovery.DiscoverModels(r.Context()); err == nil && len(discovered) > 0 {
-			engines = harness.MergeDiscoveredModels(engines, engineID, discovered)
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"engines": engines,
-	})
-}
-
-func (s *Server) handleEnginesAuth(w http.ResponseWriter, r *http.Request) {
-	if s.deps.Infisical == nil {
-		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("infisical client not configured"))
-		return
-	}
-	var req struct {
-		harness.SaveCredentialsRequest
-		configPRParams
-
-		ProjectID string `json:"project_id,omitempty"`
-	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err)
-		return
-	}
-	projectID := strings.TrimSpace(req.ProjectID)
-	if projectID == "" {
-		projectID = s.resolveProjectID(r.Context(), "")
-	}
-	if strings.TrimSpace(req.Environment) == "" {
-		req.Environment = s.deps.InfisicalEnv
-	}
-	result, err := harness.SaveEngineCredentials(r.Context(), s.deps.Infisical, projectID, req.SaveCredentialsRequest)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err)
-		return
-	}
-
-	resp := map[string]any{
-		"engine":       result.Engine,
-		"model":        result.Model,
-		"stored_keys":  result.StoredKeys,
-		"patch_needed": result.PatchNeeded,
-	}
-	prParams := s.resolvePRParams(req.configPRParams)
-	if result.PatchNeeded && prParams.isConfigured() {
-		prOpts := githubapp.ConfigPROptions{
-			AppID:          prParams.AppID,
-			InstallationID: prParams.InstallationID,
-			PrivateKeyPEM:  prParams.PrivateKeyPEM,
-			Owner:          prParams.Owner,
-			Repo:           prParams.Repo,
-			BaseBranch:     prParams.BaseBranch,
-			Branch:         "setup/engine-" + result.Engine,
-			Title:          "Set default LLM engine to " + result.Engine,
-			Body:           "Update default engine/model in config.yaml via Setup Wizard.",
-		}
-		existingCfg, _, err := s.ghApp.ReadFile(r.Context(), prOpts, "config.yaml")
-		if err != nil {
-			writeError(w, http.StatusBadGateway, err)
-			return
-		}
-		mergedCfg, err := harness.MergeConfigYAML(existingCfg, result.Engine, result.Model)
-		if err != nil {
-			writeError(w, http.StatusBadGateway, err)
-			return
-		}
-		prOpts.Files = map[string]string{"config.yaml": mergedCfg}
-		pr, err := s.ghApp.CreateConfigPR(r.Context(), prOpts)
-		if err != nil {
-			writeError(w, http.StatusBadGateway, err)
-			return
-		}
-		resp["pr"] = pr
-	} else if result.PatchNeeded {
 		resp["pr_skipped"] = true
 	}
 	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))

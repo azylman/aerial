@@ -4,6 +4,7 @@ load("//build:go_test.bzl", "go_test")
 go_library(
     name = "server",
     srcs = [
+        "engines.go",
         "models_client.go",
         "server.go",
     ],
@@ -26,6 +27,7 @@ go_test(
     name = "server_test",
     srcs = [
         "bootstrap_verify_test.go",
+        "engines_test.go",
         "server_test.go",
     ],
     embed = [":server"],

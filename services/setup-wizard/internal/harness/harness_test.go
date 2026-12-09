@@ -94,6 +94,110 @@ func TestMergeConfigYAML_PreservesUnrelatedKeys(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestMergeBootstrapConfigYAML(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		existing     string
+		patch        BootstrapConfigPatch
+		wantChanged  bool
+		wantContains []string
+		wantErr      bool
+	}{
+		{
+			name:        "empty doc with empty patch is no-op",
+			existing:    "",
+			patch:       BootstrapConfigPatch{},
+			wantChanged: false,
+		},
+		{
+			name:     "empty doc populates github app timezone and admin_users",
+			existing: "",
+			patch: BootstrapConfigPatch{
+				GitHubAppID:          12345,
+				GitHubInstallationID: 67890,
+				Timezone:             "America/Los_Angeles",
+				AdminUser:            "111222333",
+			},
+			wantChanged: true,
+			wantContains: []string{
+				`github_app_id: "12345"`,
+				`github_app_installation_id: "67890"`,
+				"github_credential: app",
+				"timezone: America/Los_Angeles",
+				`- "111222333"`,
+			},
+		},
+		{
+			name:     "preserves unrelated keys and unquoted numeric admin_users",
+			existing: "system_channel: aerial-dev\nengine: agy\nadmin_users:\n  - 111222333444555666\n",
+			patch: BootstrapConfigPatch{
+				GitHubAppID:          42,
+				GitHubInstallationID: 99,
+				Timezone:             "UTC",
+				AdminUser:            "222",
+			},
+			wantChanged: true,
+			wantContains: []string{
+				"system_channel: aerial-dev",
+				"engine: agy",
+				`github_app_id: "42"`,
+				`github_app_installation_id: "99"`,
+				"github_credential: app",
+				"timezone: UTC",
+				`- "111222333444555666"`,
+				`- "222"`,
+			},
+		},
+		{
+			name:     "duplicate unquoted numeric admin user and matching fields report unchanged",
+			existing: "github_app_id: \"42\"\ngithub_app_installation_id: \"99\"\ngithub_credential: app\ntimezone: UTC\nadmin_users:\n  - 111\n",
+			patch: BootstrapConfigPatch{
+				GitHubAppID:          42,
+				GitHubInstallationID: 99,
+				Timezone:             "UTC",
+				AdminUser:            "111",
+			},
+			wantChanged: false,
+		},
+		{
+			name:     "scalar admin_users returns error instead of overwriting",
+			existing: "admin_users: \"111\"\n",
+			patch:    BootstrapConfigPatch{AdminUser: "222"},
+			wantErr:  true,
+		},
+		{
+			name:     "unsupported admin_users entry type returns error",
+			existing: "admin_users:\n  - {nested: true}\n",
+			patch:    BootstrapConfigPatch{AdminUser: "222"},
+			wantErr:  true,
+		},
+		{
+			name:     "invalid yaml returns error",
+			existing: ":\tinvalid",
+			patch:    BootstrapConfigPatch{Timezone: "UTC"},
+			wantErr:  true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, changed, err := MergeBootstrapConfigYAML(tc.existing, tc.patch)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantChanged, changed)
+			for _, sub := range tc.wantContains {
+				assert.Contains(t, got, sub)
+			}
+		})
+	}
+}
+
 func TestValidateEngineConfig(t *testing.T) {
 	t.Parallel()
 

@@ -5,6 +5,7 @@ package harness
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/samber/oops"
@@ -266,4 +267,95 @@ func MergeConfigYAML(existingYAML, engine, model string) (string, error) {
 		return "", oops.In(errDomain).Wrapf(err, "marshal merged config.yaml")
 	}
 	return string(raw), nil
+}
+
+// BootstrapConfigPatch describes First-Boot fields to merge into config.yaml.
+type BootstrapConfigPatch struct {
+	GitHubAppID          int64
+	GitHubInstallationID int64
+	Timezone             string
+	AdminUser            string
+}
+
+// MergeBootstrapConfigYAML merges GitHub App credentials, timezone, and admin_users
+// into an existing aerial-config/config.yaml document while preserving unrelated keys.
+// It returns changed=true only when at least one field was added or updated.
+func MergeBootstrapConfigYAML(existingYAML string, opts BootstrapConfigPatch) (string, bool, error) {
+	doc := map[string]any{}
+	if strings.TrimSpace(existingYAML) != "" {
+		if err := yaml.Unmarshal([]byte(existingYAML), &doc); err != nil {
+			return "", false, oops.In(errDomain).Wrapf(err, "unmarshal existing config.yaml")
+		}
+	}
+	if doc == nil {
+		doc = map[string]any{}
+	}
+
+	changed := false
+	if opts.GitHubAppID > 0 && opts.GitHubInstallationID > 0 {
+		appID := strconv.FormatInt(opts.GitHubAppID, 10)
+		installID := strconv.FormatInt(opts.GitHubInstallationID, 10)
+		if doc["github_app_id"] != appID {
+			doc["github_app_id"] = appID
+			changed = true
+		}
+		if doc["github_app_installation_id"] != installID {
+			doc["github_app_installation_id"] = installID
+			changed = true
+		}
+		if doc["github_credential"] != "app" {
+			doc["github_credential"] = "app"
+			changed = true
+		}
+	}
+
+	if tz := strings.TrimSpace(opts.Timezone); tz != "" {
+		if doc["timezone"] != tz {
+			doc["timezone"] = tz
+			changed = true
+		}
+	}
+
+	if admin := strings.TrimSpace(opts.AdminUser); admin != "" {
+		admins, err := extractStringSlice(doc["admin_users"])
+		if err != nil {
+			return "", false, err
+		}
+		if !slices.Contains(admins, admin) {
+			admins = append(admins, admin)
+			doc["admin_users"] = admins
+			changed = true
+		}
+	}
+
+	if !changed {
+		return existingYAML, false, nil
+	}
+	raw, err := yaml.Marshal(doc)
+	if err != nil {
+		return "", false, oops.In(errDomain).Wrapf(err, "marshal merged config.yaml")
+	}
+	return string(raw), true, nil
+}
+
+func extractStringSlice(v any) ([]string, error) {
+	if v == nil {
+		return nil, nil
+	}
+	items, ok := v.([]any)
+	if !ok {
+		return nil, oops.In(errDomain).Errorf("admin_users must be a list, got %T", v)
+	}
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		switch val := item.(type) {
+		case string:
+			out = append(out, val)
+		case int:
+			out = append(out, strconv.Itoa(val))
+		default:
+			return nil, oops.In(errDomain).Errorf("unsupported admin_users entry type %T", item)
+		}
+	}
+	return out, nil
 }
