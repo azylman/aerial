@@ -1035,11 +1035,10 @@ metadata:
   namespace: default
 spec:
   ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              gateway.networking.k8s.io/gateway-name: lan-gateway
-      ports:
+    # Allow both lan-gateway and NodePort 30090 traffic (LAN, k3s node SNAT, Tailscale, IAP tunnels)
+    # on port 8090 so First-Boot sessions survive Flux reconciling core-services.yaml; all routes
+    # remain gated by SETUP_WIZARD_TOKEN authentication.
+    - ports:
         - port: 8090
           protocol: TCP
   podSelector:
