@@ -192,6 +192,7 @@ type RepoSummary struct {
 	CloneURL      string `json:"clone_url"`
 	Private       bool   `json:"private"`
 	DefaultBranch string `json:"default_branch"`
+	CreatedAt     string `json:"created_at,omitempty"`
 }
 
 // DiscoveryOptions configures GitHub App installation discovery.
