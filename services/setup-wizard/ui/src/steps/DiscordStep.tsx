@@ -92,14 +92,33 @@ export default function DiscordStep() {
   const [feedback, setFeedback] = useState<BannerState | null>(null);
   const [channelLookup, setChannelLookup] = useState<ChannelLookupState>({ kind: 'idle' });
   const [lookupNonce, setLookupNonce] = useState(0);
+  const [channelEditorOpen, setChannelEditorOpen] = useState(false);
 
   const activeBot = verifiedBot ?? status?.discord_bot ?? null;
   const isConfigured = Boolean(status?.configured_keys?.['DISCORD_BOT_TOKEN'] || activeBot);
   const trimmedChannelId = discordChannelId.trim();
   const hasChannelId = trimmedChannelId.length > 0;
   const hasValidChannelId = DISCORD_SNOWFLAKE_RE.test(trimmedChannelId);
+  const serverChannelName =
+    status?.discord_channel && status.discord_channel.id.trim() === trimmedChannelId
+      ? status.discord_channel.name.trim().replace(/^#+/, '')
+      : '';
+  const serverGuildName =
+    status?.discord_channel && status.discord_channel.id.trim() === trimmedChannelId
+      ? status.discord_channel.guild_name?.trim() || ''
+      : '';
+  const resolvedChannel =
+    channelLookup.kind === 'resolved'
+      ? channelLookup
+      : channelLookup.kind === 'idle' && isConfigured && hasValidChannelId && serverChannelName
+        ? {
+            kind: 'resolved' as const,
+            name: serverChannelName,
+            ...(serverGuildName ? { guildName: serverGuildName } : {}),
+          }
+        : null;
   const botName = activeBot?.global_name || activeBot?.username || assistantName;
-  const canContinue = isConfigured && hasValidChannelId && channelLookup.kind === 'resolved';
+  const canContinue = isConfigured && hasValidChannelId && resolvedChannel !== null;
   const continueTitle = !isConfigured
     ? 'Verify your Discord bot token to continue'
     : !hasChannelId
@@ -108,13 +127,22 @@ export default function DiscordStep() {
         ? 'Enter a valid 17–20 digit Discord Channel ID to continue'
         : channelLookup.kind === 'loading'
           ? 'Verifying bot access to this channel…'
-          : channelLookup.kind !== 'resolved'
+          : resolvedChannel === null
             ? 'Invite the bot to this channel and verify access to continue'
             : undefined;
 
   useEffect(() => {
     if (!isConfigured || !hasValidChannelId) {
       setChannelLookup({ kind: 'idle' });
+      return;
+    }
+
+    if (serverChannelName && lookupNonce === 0) {
+      setChannelLookup({
+        kind: 'resolved',
+        name: serverChannelName,
+        ...(serverGuildName ? { guildName: serverGuildName } : {}),
+      });
       return;
     }
 
@@ -146,7 +174,17 @@ export default function DiscordStep() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [isConfigured, hasValidChannelId, trimmedChannelId, activeBot?.id, lookupNonce, apiClient, setDiscordChannelName]);
+  }, [
+    isConfigured,
+    hasValidChannelId,
+    trimmedChannelId,
+    activeBot?.id,
+    lookupNonce,
+    serverChannelName,
+    serverGuildName,
+    apiClient,
+    setDiscordChannelName,
+  ]);
 
   useEffect(() => {
     if (!isConfigured || !hasValidChannelId || channelLookup.kind !== 'error') {
@@ -358,14 +396,8 @@ export default function DiscordStep() {
                   <div className="verified-bot-meta">
                     <span>{activeBot.global_name || activeBot.username}</span>
                     <span className="verified-bot-handle">@{activeBot.username}</span>
-                    {activeBot.message_content_intent !== undefined ? (
-                      <span
-                        className={`badge ${activeBot.message_content_intent ? 'badge-ok' : 'badge-warn'}`}
-                      >
-                        {activeBot.message_content_intent
-                          ? 'Message Content Intent enabled'
-                          : 'Message Content Intent disabled'}
-                      </span>
+                    {activeBot.message_content_intent === false ? (
+                      <span className="badge badge-warn">Message Content Intent disabled</span>
                     ) : null}
                   </div>
                 </div>
@@ -382,7 +414,34 @@ export default function DiscordStep() {
               </div>
             )}
 
-            {channelField}
+            {resolvedChannel !== null ? (
+              <div className="verified-strip" role="status">
+                <div className="verified-strip-info">
+                  {STRIP_CHECK_ICON}
+                  <div className="verified-bot-meta">
+                    <span>
+                      #{resolvedChannel.name}
+                      {resolvedChannel.guildName ? ` in ${resolvedChannel.guildName}` : ''}
+                    </span>
+                    <span className="verified-bot-handle">{trimmedChannelId}</span>
+                  </div>
+                </div>
+                <span className="badge badge-ok">Default channel</span>
+              </div>
+            ) : null}
+
+            {resolvedChannel !== null || channelEditorOpen ? (
+              <details
+                className="manual-paste-disclosure"
+                open={channelEditorOpen || resolvedChannel === null}
+                onToggle={(e) => setChannelEditorOpen(e.currentTarget.open)}
+              >
+                <summary>Change default Discord channel</summary>
+                <div className="manual-paste-body">{channelField}</div>
+              </details>
+            ) : (
+              channelField
+            )}
 
             {feedback ? (
               <StatusBanner

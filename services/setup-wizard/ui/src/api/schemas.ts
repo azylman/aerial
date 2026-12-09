@@ -36,6 +36,7 @@ export interface StatusResponse {
   cluster?: ClusterSummary;
   configured_keys?: Record<string, boolean>;
   discord_bot?: DiscordBotIdentity;
+  discord_channel?: DiscordChannelInfo;
   oauth_status?: unknown;
   oauth_status_error?: string;
 }
@@ -374,6 +375,10 @@ export function parseStatusResponse(value: unknown): StatusResponse {
 
   if (isRecord(value['discord_bot'])) {
     out.discord_bot = parseDiscordBotIdentity(value['discord_bot']);
+  }
+
+  if (isRecord(value['discord_channel'])) {
+    out.discord_channel = parseDiscordChannelInfo(value['discord_channel']);
   }
 
   if ('oauth_status' in value) {

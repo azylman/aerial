@@ -236,6 +236,21 @@ export const useWizardStore = create<WizardState>()((set, get) => {
           safeLocalStorageSet(AVATAR_URL_KEY, avatarUrl);
         }
 
+        let discordChannelId = get().discordChannelId.trim();
+        let discordChannelName = get().discordChannelName.trim();
+        if (!discordChannelId && status.discord_channel?.id) {
+          const serverChannelId = status.discord_channel.id.trim();
+          if (serverChannelId) {
+            discordChannelId = serverChannelId;
+            safeLocalStorageSet(DISCORD_CHANNEL_ID_KEY, discordChannelId);
+            const serverChannelName = status.discord_channel.name.trim().replace(/^#+/, '');
+            if (serverChannelName) {
+              discordChannelName = serverChannelName;
+              safeLocalStorageSet(DISCORD_CHANNEL_NAME_KEY, discordChannelName);
+            }
+          }
+        }
+
         syncStepQueryParam(nextStep);
         set({
           view: { kind: 'ready' },
@@ -244,6 +259,8 @@ export const useWizardStore = create<WizardState>()((set, get) => {
           currentStep: nextStep,
           assistantName,
           avatarUrl,
+          discordChannelId,
+          discordChannelName,
         });
 
         const currentChannelId = get().discordChannelId.trim();

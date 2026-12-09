@@ -142,7 +142,8 @@ test('connects cleanly, has zero native prompts, and navigates all 8 steps', asy
   await expect(page.getByRole('link', { name: 'Invite to Server ↗' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Continue →' })).toBeDisabled();
   await page.getByLabel('Default Discord Channel ID').fill('123456789012345678');
-  await expect(page.getByText('Verified — Aerial can access #aerial-dev in Aerial Guild')).toBeVisible();
+  await expect(page.getByText('#aerial-dev in Aerial Guild', { exact: true })).toBeVisible();
+  await expect(page.getByText('Change default Discord channel')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Invite to Server ↗' })).toBeHidden();
   await page.getByRole('button', { name: 'Continue →' }).click();
   await expect(page.getByRole('heading', { name: 'Link Config Repo' })).toBeVisible();
