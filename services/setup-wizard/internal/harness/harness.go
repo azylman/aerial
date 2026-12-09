@@ -317,7 +317,10 @@ func MergeBootstrapConfigYAML(existingYAML string, opts BootstrapConfigPatch) (s
 	}
 
 	if admin := strings.TrimSpace(opts.AdminUser); admin != "" {
-		admins := extractStringSlice(doc["admin_users"])
+		admins, err := extractStringSlice(doc["admin_users"])
+		if err != nil {
+			return "", false, err
+		}
 		if !slices.Contains(admins, admin) {
 			admins = append(admins, admin)
 			doc["admin_users"] = admins
@@ -335,19 +338,24 @@ func MergeBootstrapConfigYAML(existingYAML string, opts BootstrapConfigPatch) (s
 	return string(raw), true, nil
 }
 
-func extractStringSlice(v any) []string {
-	switch s := v.(type) {
-	case []string:
-		return slices.Clone(s)
-	case []any:
-		out := make([]string, 0, len(s))
-		for _, item := range s {
-			if str, ok := item.(string); ok {
-				out = append(out, str)
-			}
-		}
-		return out
-	default:
-		return nil
+func extractStringSlice(v any) ([]string, error) {
+	if v == nil {
+		return nil, nil
 	}
+	items, ok := v.([]any)
+	if !ok {
+		return nil, oops.In(errDomain).Errorf("admin_users must be a list, got %T", v)
+	}
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		switch val := item.(type) {
+		case string:
+			out = append(out, val)
+		case int:
+			out = append(out, strconv.Itoa(val))
+		default:
+			return nil, oops.In(errDomain).Errorf("unsupported admin_users entry type %T", item)
+		}
+	}
+	return out, nil
 }

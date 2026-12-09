@@ -103,7 +103,6 @@ func TestMergeBootstrapConfigYAML(t *testing.T) {
 		patch        BootstrapConfigPatch
 		wantChanged  bool
 		wantContains []string
-		wantAbsent   []string
 		wantErr      bool
 	}{
 		{
@@ -127,12 +126,12 @@ func TestMergeBootstrapConfigYAML(t *testing.T) {
 				`github_app_installation_id: "67890"`,
 				"github_credential: app",
 				"timezone: America/Los_Angeles",
-				"- \"111222333\"",
+				`- "111222333"`,
 			},
 		},
 		{
-			name:     "preserves unrelated keys and appends new admin without duplicates",
-			existing: "system_channel: aerial-dev\nengine: agy\nadmin_users:\n  - \"111\"\n",
+			name:     "preserves unrelated keys and unquoted numeric admin_users",
+			existing: "system_channel: aerial-dev\nengine: agy\nadmin_users:\n  - 111222333444555666\n",
 			patch: BootstrapConfigPatch{
 				GitHubAppID:          42,
 				GitHubInstallationID: 99,
@@ -147,13 +146,13 @@ func TestMergeBootstrapConfigYAML(t *testing.T) {
 				`github_app_installation_id: "99"`,
 				"github_credential: app",
 				"timezone: UTC",
-				"- \"111\"",
-				"- \"222\"",
+				`- "111222333444555666"`,
+				`- "222"`,
 			},
 		},
 		{
-			name:     "duplicate admin user and already-matching fields report unchanged",
-			existing: "github_app_id: \"42\"\ngithub_app_installation_id: \"99\"\ngithub_credential: app\ntimezone: UTC\nadmin_users:\n  - \"111\"\n",
+			name:     "duplicate unquoted numeric admin user and matching fields report unchanged",
+			existing: "github_app_id: \"42\"\ngithub_app_installation_id: \"99\"\ngithub_credential: app\ntimezone: UTC\nadmin_users:\n  - 111\n",
 			patch: BootstrapConfigPatch{
 				GitHubAppID:          42,
 				GitHubInstallationID: 99,
@@ -161,6 +160,18 @@ func TestMergeBootstrapConfigYAML(t *testing.T) {
 				AdminUser:            "111",
 			},
 			wantChanged: false,
+		},
+		{
+			name:     "scalar admin_users returns error instead of overwriting",
+			existing: "admin_users: \"111\"\n",
+			patch:    BootstrapConfigPatch{AdminUser: "222"},
+			wantErr:  true,
+		},
+		{
+			name:     "unsupported admin_users entry type returns error",
+			existing: "admin_users:\n  - {nested: true}\n",
+			patch:    BootstrapConfigPatch{AdminUser: "222"},
+			wantErr:  true,
 		},
 		{
 			name:     "invalid yaml returns error",
@@ -182,9 +193,6 @@ func TestMergeBootstrapConfigYAML(t *testing.T) {
 			assert.Equal(t, tc.wantChanged, changed)
 			for _, sub := range tc.wantContains {
 				assert.Contains(t, got, sub)
-			}
-			for _, sub := range tc.wantAbsent {
-				assert.NotContains(t, got, sub)
 			}
 		})
 	}

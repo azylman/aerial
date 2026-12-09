@@ -49,6 +49,9 @@ func (s *Server) handleEnginesAuth(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadGateway, err)
 			return
 		}
+		// First-Boot staging fallback: merge-patch credentials into Secret/aerial-bootstrap-secrets
+		// before Infisical boots. Once Infisical and Flux are ready, DetectMode returns ModeDay2
+		// and all credential writes require an active Infisical client.
 		if modeInfo.Mode != k8sboot.ModeDay2 {
 			upserter = k8sBootstrapUpserter{k8s: s.deps.K8s}
 			storage = "bootstrap_secret"
