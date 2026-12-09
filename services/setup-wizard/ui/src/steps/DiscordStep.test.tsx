@@ -439,4 +439,58 @@ describe('DiscordStep', () => {
     });
     expect(screen.getByText('222222222222222222')).toBeTruthy();
   });
+
+  it('keeps channel input mounted and focused when editing a hydrated channel ID', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(
+        JSON.stringify({
+          id: '222222222222222222',
+          name: 'ops-alerts',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    useWizardStore.setState({
+      discordChannelId: '123456789012345678',
+      discordChannelName: 'aerial-dev',
+      status: {
+        mode: 'day2',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_bot: {
+          id: '123',
+          username: 'aerial_bot',
+        },
+        discord_channel: {
+          id: '123456789012345678',
+          name: 'aerial-dev',
+        },
+      },
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+
+    const disclosure = screen.getByText('Change default Discord channel').closest('details') as HTMLDetailsElement;
+    disclosure.open = true;
+    fireEvent(disclosure, new Event('toggle'));
+
+    const input = screen.getByLabelText('Default Discord Channel ID') as HTMLInputElement;
+    input.focus();
+    expect(document.activeElement).toBe(input);
+
+    // Deleting a character transitions resolvedChannel -> null while keeping focus.
+    fireEvent.change(input, { target: { value: '12345678901234567' } });
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByLabelText('Default Discord Channel ID')).toBe(input);
+
+    // Entering a new valid ID resolves without remounting or stealing focus.
+    fireEvent.change(input, { target: { value: '222222222222222222' } });
+    expect(document.activeElement).toBe(input);
+
+    await waitFor(() => {
+      expect(screen.getByText('#ops-alerts')).toBeTruthy();
+    });
+    expect(document.activeElement).toBe(input);
+    expect(disclosure.open).toBe(true);
+  });
 });

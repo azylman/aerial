@@ -92,6 +92,7 @@ export default function DiscordStep() {
   const [feedback, setFeedback] = useState<BannerState | null>(null);
   const [channelLookup, setChannelLookup] = useState<ChannelLookupState>({ kind: 'idle' });
   const [lookupNonce, setLookupNonce] = useState(0);
+  const [channelEditorOpen, setChannelEditorOpen] = useState(false);
 
   const activeBot = verifiedBot ?? status?.discord_bot ?? null;
   const isConfigured = Boolean(status?.configured_keys?.['DISCORD_BOT_TOKEN'] || activeBot);
@@ -427,6 +428,17 @@ export default function DiscordStep() {
                 </div>
                 <span className="badge badge-ok">Default channel</span>
               </div>
+            ) : null}
+
+            {resolvedChannel !== null || channelEditorOpen ? (
+              <details
+                className="manual-paste-disclosure"
+                open={channelEditorOpen || resolvedChannel === null}
+                onToggle={(e) => setChannelEditorOpen(e.currentTarget.open)}
+              >
+                <summary>Change default Discord channel</summary>
+                <div className="manual-paste-body">{channelField}</div>
+              </details>
             ) : (
               channelField
             )}
@@ -437,13 +449,6 @@ export default function DiscordStep() {
                 message={feedback.message}
                 onDismiss={() => setFeedback(null)}
               />
-            ) : null}
-
-            {resolvedChannel !== null ? (
-              <details className="manual-paste-disclosure">
-                <summary>Change default Discord channel</summary>
-                <div className="manual-paste-body">{channelField}</div>
-              </details>
             ) : null}
 
             <details className="manual-paste-disclosure">
