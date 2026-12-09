@@ -130,6 +130,39 @@ aerial_go_image(
     ],
 )
 
+# Setup Wizard layers
+pkg_tar(
+    name = "setup_wizard_web_layer",
+    srcs = ["//services/setup-wizard/web"],
+    package_dir = "/app/web",
+    strip_prefix = "/services/setup-wizard/web",
+)
+
+pkg_tar(
+    name = "setup_wizard_theme_layer",
+    srcs = [
+        "//web/theme:aerial-theme.js",
+        "//web/theme:aerial-tokens.css",
+    ],
+    package_dir = "/app/web",
+)
+
+aerial_go_image(
+    name = "setup-wizard",
+    bin_path = "/app/setup-wizard",
+    binary = "//services/setup-wizard/cmd/setup-wizard:setup-wizard",
+    env = {
+        "PORT": "8090",
+        "STATIC_DIR": "/app/web",
+    },
+    exposed_ports = ["8090/tcp"],
+    extra_tars = [
+        ":setup_wizard_web_layer",
+        ":setup_wizard_theme_layer",
+    ],
+    workdir = "/app",
+)
+
 # Console layers
 pkg_tar(
     name = "console_static_layer",
@@ -536,6 +569,7 @@ multirun(
         ":push_redact-pattern",
         ":push_rrsi-evaluator",
         ":push_rrsi-trial",
+        ":push_setup-wizard",
         ":push_synapse",
         ":push_transcripts",
         ":push_vanadis",
@@ -567,6 +601,7 @@ multirun(
         ":load_redact-pattern",
         ":load_rrsi-evaluator",
         ":load_rrsi-trial",
+        ":load_setup-wizard",
         ":load_synapse",
         ":load_transcripts",
         ":load_vanadis",

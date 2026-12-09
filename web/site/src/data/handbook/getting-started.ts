@@ -115,7 +115,7 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
           title: 'Quickstart Environment Variables',
           lead: 'Configure `./scripts/quickstart.sh` with environment variables or enter required tokens at the interactive prompt.',
           paragraphs: [
-            'The quickstart script reads `GITHUB_PAT` and `DISCORD_BOT_TOKEN` from your environment. If either variable is unset on an interactive terminal, the script prompts for the hidden value.',
+            'By default (when `GITHUB_PAT` is unset), the quickstart script deploys the web-first Setup Wizard. Export `GITHUB_PAT` to run headless CLI bootstrap (if `DISCORD_BOT_TOKEN` is unset on an interactive terminal, the script prompts for the hidden value).',
             'Optional variables override the GitHub owner, private configuration repository name, starter template, kubeconfig path, and pod readiness timeout.',
           ],
           tables: [
@@ -123,8 +123,8 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
               caption: 'Environment variables accepted by scripts/quickstart.sh',
               headers: ['Variable', 'Required', 'Default', 'Purpose'],
               rows: [
-                ['`GITHUB_PAT`', 'Yes', 'Prompted if unset', 'GitHub token for repository creation and Flux bootstrap'],
-                ['`DISCORD_BOT_TOKEN`', 'Yes', 'Prompted if unset', 'Discord bot token seeded into the cluster bootstrap secret'],
+                ['`GITHUB_PAT`', 'Headless only', 'Web wizard if unset', 'GitHub token for headless repository creation and Flux bootstrap'],
+                ['`DISCORD_BOT_TOKEN`', 'Headless only', 'Prompted if unset', 'Discord bot token seeded into the cluster bootstrap secret'],
                 ['`GITHUB_OWNER`', 'No', 'Resolved from GitHub API', 'GitHub user or organization that owns the private config repo'],
                 ['`AERIAL_CONFIG_REPO`', 'No', '`aerial-config`', 'Name of the private configuration repository to create or reuse'],
                 ['`AERIAL_TEMPLATE_REPO`', 'No', '`azylman/aerial-config-example`', 'Starter template repository cloned when creating the config repo'],
@@ -159,28 +159,28 @@ export AERIAL_POD_CREATE_TIMEOUT_SECONDS="1500"`,
         {
           id: 'single-node-install',
           title: 'Single-Node k3s and Flux Bootstrap',
-          lead: 'Run one idempotent command to install k3s, create your private config repository, and bootstrap Flux CD.',
+          lead: 'Run one idempotent command to install k3s and launch the web Setup Wizard (or export GITHUB_PAT for headless CLI bootstrap).',
           paragraphs: [
             'Execute the quickstart script on your Linux host. The script checks whether each prerequisite exists before installing or creating resources.',
             'The script disables Traefik during k3s installation so NGINX Gateway Fabric owns LAN and edge ingress routing.',
-            'By default, `k8s/core-services.yaml` deploys the unified `ghcr.io/azylman/aerial-eri-restate` image with the Google Antigravity harness OCI `ImageVolume` (`ghcr.io/azylman/aerial-harness-agy:latest` mounted read-only at `/opt/harness`) and `scripts/quickstart.sh` launches `agy` auth. To switch to `claude`, `codex`, or `muse`, patch the `harness` `ImageVolume` on `RestateDeployment/eri-restate` in `aerial-config/k8s/cluster-overrides.yaml` to reference `ghcr.io/azylman/aerial-harness-<engine>:latest` (and optionally mount `ghcr.io/azylman/aerial-toolchain-rust:latest` at `/opt/rust` for local `cargo` builds), and set matching `engine`, `model`, and `credential_sources` values in `aerial-config/config.yaml`.',
+            'By default (when `GITHUB_PAT` is unset), the script deploys the web-first Setup Wizard (`k8s/bootstrap/`) and prints a `kubectl port-forward` URL so you can create your least-privilege GitHub App, verify your Discord bot token, pick your LLM engine (`agy`, `claude`, `codex`, or `muse`), and connect optional addons in the browser.',
+            'Export `GITHUB_PAT` before running to use headless CLI mode instead: the script creates your private `aerial-config` repo, seeds `Secret/aerial-bootstrap-secrets`, runs `flux bootstrap github`, and launches `agy` auth. To switch engines in headless mode, patch the `harness` `ImageVolume` on `RestateDeployment/eri-restate` in `aerial-config/k8s/cluster-overrides.yaml` to reference `ghcr.io/azylman/aerial-harness-<engine>:latest` (and optionally mount `ghcr.io/azylman/aerial-toolchain-rust:latest` at `/opt/rust` for local `cargo` builds), and set matching `engine`, `model`, and `credential_sources` values in `aerial-config/config.yaml`.',
           ],
           steps: [
-            'Run the quickstart script command shown below.',
-            'Verify that the script creates your private `aerial-config` repository from `azylman/aerial-config-example` if the repository does not exist.',
+            'Run the quickstart script command shown below (leave `GITHUB_PAT` unset for the default web Setup Wizard, or export `GITHUB_PAT` for headless CLI mode).',
             'Wait for the script to install `k3s` and the `flux` CLI if either binary is missing from `PATH`.',
-            'Wait for the script to seed `Secret/aerial-bootstrap-secrets` and run `flux bootstrap github` against the `clusters/default` directory.',
-            'Complete the interactive CLI authentication prompt when the durable execution worker pod reaches Ready state.',
+            'Default web wizard mode: create a private config repo from `azylman/aerial-config-example`, open the printed `localhost` port-forward URL, complete the GitHub App manifest flow and install the App on your config repo, run the Discord token check, click Bootstrap Cluster, merge the generated bootstrap config PR, and configure your LLM engine.',
+            'Headless mode (`GITHUB_PAT` exported): wait for the script to create your private `aerial-config` repository, seed `Secret/aerial-bootstrap-secrets`, run `flux bootstrap github` against `clusters/default`, and complete the interactive `agy` CLI auth prompt once the worker pod is Ready.',
           ],
           codeSnippets: [
             {
               language: 'bash',
-              caption: 'Bootstrap single-node k3s and Flux CD',
+              caption: 'Bootstrap single-node k3s and launch the Setup Wizard (export GITHUB_PAT for headless mode)',
               code: `curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash`,
             },
           ],
           checkpoint:
-            'Single-node k3s is active, your private `aerial-config` repository exists, Flux CD is bootstrapped, and the durable execution worker pod reports Ready.',
+            'Single-node k3s is active, Flux CD is reconciling your private `aerial-config` repository (via the web Setup Wizard or headless CLI bootstrap), and the durable execution worker pod reports Ready.',
         },
         {
           id: 'multi-node-overlays',

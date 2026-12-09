@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
@@ -69,11 +70,15 @@ type fakeK8s struct {
 	secrets    map[string][]byte
 	fluxRepo   string
 	err        error
+	detectErr  error
 	clusterErr error
 	fluxErr    error
 }
 
 func (f *fakeK8s) DetectMode(_ context.Context) (k8sboot.ModeInfo, error) {
+	if f.detectErr != nil {
+		return k8sboot.ModeInfo{}, f.detectErr
+	}
 	return f.modeInfo, f.err
 }
 
@@ -639,12 +644,15 @@ func TestServer_UpstreamFailuresAndStaticFiles(t *testing.T) {
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 
 	// Deferred heartbeat and watches when Haro is nil.
-	noHaro := NewServer(Deps{K8s: &fakeK8s{}})
+	noHaro := NewServer(Deps{K8s: &fakeK8s{}, GitHubApp: &fakeGitHubApp{}})
 	rec = httptest.NewRecorder()
 	noHaro.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
-		"discord_bot_token": "tok",
-		"config_repo_url":   "https://github.com/o/r",
-		"system_channel_id": "123",
+		"discord_bot_token":      "tok",
+		"config_repo_url":        "https://github.com/o/r",
+		"system_channel_id":      "123",
+		"github_app_id":          1,
+		"github_installation_id": 2,
+		"github_private_key_pem": "PEM",
 	}))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"cluster_heartbeat_status":"deferred"`)
@@ -747,9 +755,12 @@ func TestServer_PRFailuresAndOptOut(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	infErrSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
-		"discord_bot_token": "tok",
-		"config_repo_url":   "https://github.com/o/r",
-		"system_channel_id": "123",
+		"discord_bot_token":      "tok",
+		"config_repo_url":        "https://github.com/o/r",
+		"system_channel_id":      "123",
+		"github_app_id":          1,
+		"github_installation_id": 2,
+		"github_private_key_pem": "PEM",
 	}))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"cluster_heartbeat_status":"provisioned"`)
@@ -1061,12 +1072,316 @@ func TestServer_CallbackAndStorageEdgeGuards(t *testing.T) {
 
 	rec = httptest.NewRecorder()
 	k8sPartialErr.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
-		"discord_bot_token": "tok",
-		"config_repo_url":   "https://github.com/o/r",
+		"discord_bot_token":      "tok",
+		"config_repo_url":        "https://github.com/o/r",
+		"github_app_id":          1,
+		"github_installation_id": 2,
+		"github_private_key_pem": "PEM",
 	}))
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 
 	// defaultGitHubAppClient.ReadFile rejects invalid PEM.
 	_, _, err = (defaultGitHubAppClient{}).ReadFile(t.Context(), githubapp.ConfigPROptions{PrivateKeyPEM: "bad"}, "config.yaml")
 	assert.Error(t, err)
+}
+
+func TestServer_Day2Refusals(t *testing.T) {
+	t.Parallel()
+
+	k8s := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2}}
+	inf := &fakeInfisical{projectID: "proj-1"}
+	s := NewServer(Deps{
+		K8s:                k8s,
+		Infisical:          inf,
+		InfisicalProjectID: "proj-1",
+		GitHubApp: &fakeGitHubApp{
+			creds: githubapp.AppCredentials{AppID: 99, PEM: "PEM"},
+		},
+	})
+	h := s.Handler()
+
+	// POST /api/bootstrap -> 403, no secret or Flux writes (valid payload so Day-2 guard is what stops execution).
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token":      "tok",
+		"config_repo_url":        "https://github.com/o/r",
+		"github_app_id":          42,
+		"github_installation_id": 77,
+		"github_private_key_pem": "PEM",
+		"config_repo_owner":      "o",
+		"config_repo_name":       "r",
+	}))
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+	assert.Empty(t, k8s.secrets)
+	assert.Empty(t, k8s.fluxRepo)
+
+	// POST /api/github/manifest -> 403.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/github/manifest", map[string]any{
+		"name":         "aerial-setup",
+		"redirect_url": "http://setup.lan:8090/api/github/callback",
+	}))
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+
+	// GET /api/github/callback -> 403, no secret or Infisical writes.
+	state, err := s.issueManifestState()
+	require.NoError(t, err)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback?code=abc&state="+state, nil))
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+	assert.Empty(t, k8s.secrets)
+	assert.Empty(t, inf.stored)
+}
+
+func TestServer_DetectModeErrorFailsClosed(t *testing.T) {
+	t.Parallel()
+
+	k8s := &fakeK8s{detectErr: errors.New("apiserver unreachable")}
+	inf := &fakeInfisical{projectID: "proj-1"}
+	s := NewServer(Deps{
+		K8s:                k8s,
+		Infisical:          inf,
+		InfisicalProjectID: "proj-1",
+		GitHubApp: &fakeGitHubApp{
+			creds: githubapp.AppCredentials{AppID: 99, PEM: "PEM"},
+		},
+	})
+	h := s.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token":      "tok",
+		"config_repo_url":        "https://github.com/o/r",
+		"github_app_id":          1,
+		"github_installation_id": 2,
+		"github_private_key_pem": "PEM",
+	}))
+	assert.Equal(t, http.StatusBadGateway, rec.Code)
+	assert.Empty(t, k8s.secrets)
+	assert.Empty(t, k8s.fluxRepo)
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/github/manifest", map[string]any{
+		"name":         "aerial-setup",
+		"redirect_url": "http://setup.lan:8090/api/github/callback",
+	}))
+	assert.Equal(t, http.StatusBadGateway, rec.Code)
+
+	state, err := s.issueManifestState()
+	require.NoError(t, err)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback?code=abc&state="+state, nil))
+	assert.Equal(t, http.StatusBadGateway, rec.Code)
+	assert.Empty(t, k8s.secrets)
+	assert.Empty(t, inf.stored)
+}
+
+func TestServer_DurableGitHubAppCredsInDay2(t *testing.T) {
+	t.Parallel()
+
+	gh := &fakeGitHubApp{
+		pr: githubapp.PRResult{Number: 12, HTMLURL: "https://github.com/o/r/pull/12"},
+	}
+	s := NewServer(Deps{
+		K8s:                     &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2}},
+		GitHubApp:               gh,
+		GitHubAppID:             42,
+		GitHubAppInstallationID: 77,
+		GitHubAppPrivateKeyPEM:  "DURABLE-PEM",
+	})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/identity", map[string]any{
+		"assistant_name":    "Nova",
+		"config_repo_owner": "o",
+		"config_repo_name":  "r",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"https://github.com/o/r/pull/12"`)
+	assert.NotContains(t, rec.Body.String(), `"pr_skipped"`)
+	assert.Equal(t, int64(42), gh.lastPROpts.AppID)
+	assert.Equal(t, int64(77), gh.lastPROpts.InstallationID)
+	assert.Equal(t, "DURABLE-PEM", gh.lastPROpts.PrivateKeyPEM)
+}
+
+func TestServer_ClusterHeartbeatDay2(t *testing.T) {
+	t.Parallel()
+
+	haro := &fakeHaro{}
+	k8s := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2}}
+	s := NewServer(Deps{K8s: k8s, Haro: haro})
+	h := s.Handler()
+
+	// Day-2 safe provisioning succeeds without touching secrets or Flux.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/heartbeat/cluster", map[string]any{
+		"system_channel_id": "1234567890",
+		"timezone":          "America/Los_Angeles",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"provisioned"`)
+	assert.Equal(t, 1, haro.clusterCalls)
+	assert.Empty(t, k8s.secrets)
+	assert.Empty(t, k8s.fluxRepo)
+
+	// Missing channel ID -> 400.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/heartbeat/cluster", map[string]any{}))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	// Malformed JSON -> 400.
+	badReq := httptest.NewRequest(http.MethodPost, "/api/heartbeat/cluster", bytes.NewBufferString("{"))
+	badReq.Host = "setup.lan:8090"
+	badReq.Header.Set("Origin", "http://setup.lan:8090")
+	badReq.Header.Set(guard.SetupHeader, guard.SetupHeaderValue)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, badReq)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	// Haro error -> 502.
+	haroErrSrv := NewServer(Deps{Haro: &fakeHaro{err: errors.New("haro down")}})
+	rec = httptest.NewRecorder()
+	haroErrSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/heartbeat/cluster", map[string]any{
+		"system_channel_id": "1234567890",
+	}))
+	assert.Equal(t, http.StatusBadGateway, rec.Code)
+
+	// Nil Haro -> 503.
+	noHaroSrv := NewServer(Deps{})
+	rec = httptest.NewRecorder()
+	noHaroSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/heartbeat/cluster", map[string]any{
+		"system_channel_id": "1234567890",
+	}))
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+}
+
+func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
+	t.Parallel()
+
+	k8s := &fakeK8s{}
+	gh := &fakeGitHubApp{
+		pr: githubapp.PRResult{Number: 55, HTMLURL: "https://github.com/o/r/pull/55"},
+		existingFiles: map[string]string{
+			clusterOverridesPath: "spec:\n  postBuild:\n    substitute:\n      AERIAL_CONFIG_REPO_URL: https://github.com/o/r.git\n",
+		},
+	}
+	s := NewServer(Deps{K8s: k8s, GitHubApp: gh})
+	h := s.Handler()
+
+	// Missing GitHub App credentials -> 400 with field names, no secret/Flux writes.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token": "tok",
+		"config_repo_url":   "https://github.com/o/r.git",
+	}))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "github_app_id")
+	assert.Contains(t, rec.Body.String(), "github_installation_id")
+	assert.Contains(t, rec.Body.String(), "github_private_key_pem")
+	assert.Empty(t, k8s.secrets)
+	assert.Empty(t, k8s.fluxRepo)
+
+	// Non-GitHub config_repo_url with omitted owner/repo -> 400 before any secret/Flux writes.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token":      "tok",
+		"config_repo_url":        "https://git.example.com/custom/repo.git",
+		"github_app_id":          42,
+		"github_installation_id": 77,
+		"github_private_key_pem": "PEM",
+	}))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "config_repo_owner")
+	assert.Contains(t, rec.Body.String(), "config_repo_name")
+	assert.Empty(t, k8s.secrets)
+	assert.Empty(t, k8s.fluxRepo)
+
+	// Complete credentials with omitted owner/repo -> derived from config_repo_url and patches k8s/cluster-overrides.yaml in PR.
+	// Complete credentials with custom repo URL override pre-filled repo name and replace template placeholders.
+	ghWithPlaceholders := &fakeGitHubApp{
+		pr: githubapp.PRResult{Number: 55, HTMLURL: "https://github.com/myorg/my-config/pull/55"},
+		existingFiles: map[string]string{
+			clusterOverridesPath: "spec:\n  postBuild:\n    substitute:\n      AERIAL_CONFIG_REPO_URL: https://github.com/your-github-username/aerial-config.git\n",
+			vanadisConfigPath:    "github_owner: your-github-username\n",
+		},
+	}
+	placeholderSrv := NewServer(Deps{K8s: &fakeK8s{}, GitHubApp: ghWithPlaceholders})
+	rec = httptest.NewRecorder()
+	placeholderSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token":      "tok",
+		"config_repo_url":        "https://github.com/myorg/my-config.git",
+		"config_repo_name":       "aerial-config",
+		"github_app_id":          42,
+		"github_installation_id": 77,
+		"github_private_key_pem": "PEM",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "myorg", ghWithPlaceholders.lastPROpts.Owner)
+	assert.Equal(t, "my-config", ghWithPlaceholders.lastPROpts.Repo)
+	assert.Contains(t, ghWithPlaceholders.lastPROpts.Files[clusterOverridesPath], "AERIAL_CONFIG_REPO_URL: https://github.com/myorg/my-config.git")
+	assert.Contains(t, ghWithPlaceholders.lastPROpts.Files[clusterOverridesPath], `GITHUB_APP_ID: "42"`)
+	assert.Contains(t, ghWithPlaceholders.lastPROpts.Files[clusterOverridesPath], `GITHUB_APP_INSTALLATION_ID: "77"`)
+	assert.Equal(t, "github_owner: myorg\n", ghWithPlaceholders.lastPROpts.Files[vanadisConfigPath])
+	assert.Contains(t, rec.Body.String(), `"overrides_pr_included":true`)
+	assert.Contains(t, rec.Body.String(), `"overrides_patched":true`)
+
+	// Missing cluster-overrides.yaml reports overrides_patched=false and overrides_warning.
+	missingOverridesSrv := NewServer(Deps{
+		K8s:       &fakeK8s{},
+		GitHubApp: &fakeGitHubApp{pr: githubapp.PRResult{Number: 56, HTMLURL: "https://github.com/o/r/pull/56"}},
+	})
+	rec = httptest.NewRecorder()
+	missingOverridesSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token":      "tok",
+		"config_repo_url":        "git@github.com:o/r.git",
+		"github_app_id":          42,
+		"github_installation_id": 77,
+		"github_private_key_pem": "PEM",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"overrides_patched":false`)
+	assert.Contains(t, rec.Body.String(), `"overrides_warning"`)
+
+	// Multi-document YAML: keys are inserted into aerial-core, NOT an unrelated earlier substitute block.
+	multiDoc := "apiVersion: kustomize.toolkit.fluxcd.io/v1\nmetadata:\n  name: other-app\nspec:\n  postBuild:\n    substitute:\n      FOO: bar\n---\napiVersion: kustomize.toolkit.fluxcd.io/v1\nmetadata:\n  name: aerial-core\nspec:\n  postBuild:\n    substitute:\n      AERIAL_CONFIG_REPO_URL: https://github.com/o/r.git\n"
+	updated, changed, placed := patchClusterOverridesGitHubApp(multiDoc, 42, 77)
+	assert.True(t, changed)
+	assert.True(t, placed)
+	parts := strings.Split(updated, "\n---\n")
+	require.Len(t, parts, 2)
+	assert.NotContains(t, parts[0], "GITHUB_APP_ID")
+	assert.Contains(t, parts[1], `GITHUB_APP_ID: "42"`)
+	assert.Contains(t, parts[1], `GITHUB_APP_INSTALLATION_ID: "77"`)
+
+	// Existing keys in aerial-core are updated in place; unrelated doc without anchor returns placed=false.
+	updated, changed, placed = patchClusterOverridesGitHubApp(
+		"metadata:\n  name: aerial-core\nspec:\n  postBuild:\n    substitute:\n      GITHUB_APP_ID: \"1\"\n      GITHUB_APP_INSTALLATION_ID: \"2\"\n",
+		42, 77,
+	)
+	assert.True(t, changed)
+	assert.True(t, placed)
+	assert.Contains(t, updated, `GITHUB_APP_ID: "42"`)
+	assert.Contains(t, updated, `GITHUB_APP_INSTALLATION_ID: "77"`)
+
+	// Missing substitute block in aerial-core or unrelated document -> placed=false.
+	_, changed, placed = patchClusterOverridesGitHubApp("metadata:\n  name: other\nspec:\n  postBuild:\n    substitute:\n      FOO: bar\n", 42, 77)
+	assert.False(t, changed)
+	assert.False(t, placed)
+	_, changed, placed = patchClusterOverridesGitHubApp("metadata:\n  name: aerial-core\nspec:\n  prune: true\n", 42, 77)
+	assert.False(t, changed)
+	assert.False(t, placed)
+
+	// parseGitHubRepoURL edge cases.
+	o, r, ok := parseGitHubRepoURL("https://github.com/org/aerial-config.git")
+	assert.True(t, ok)
+	assert.Equal(t, "org", o)
+	assert.Equal(t, "aerial-config", r)
+	o, r, ok = parseGitHubRepoURL("git@github.com:org/aerial-config.git")
+	assert.True(t, ok)
+	assert.Equal(t, "org", o)
+	assert.Equal(t, "aerial-config", r)
+	_, _, ok = parseGitHubRepoURL("https://gitlab.com/org/repo")
+	assert.False(t, ok)
+	_, _, ok = parseGitHubRepoURL("https://github.com/only-owner")
+	assert.False(t, ok)
 }

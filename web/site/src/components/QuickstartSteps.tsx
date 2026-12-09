@@ -90,7 +90,7 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
       'Open the generated invite URL to add the bot to your server.',
       <>
         Enable <strong>Developer Mode</strong> in Discord and copy your Discord User ID to add to{' '}
-        <code>admin_users</code> in <code>config.yaml</code> after Step 3 creates your config repo.
+        <code>admin_users</code> in <code>config.yaml</code> in your private config repo.
       </>,
     ],
     notes: [
@@ -105,7 +105,7 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
     title: 'Run the Quickstart Bootstrap Script',
     badge: 'Automated Bootstrap',
     summary:
-      'Run the single bootstrap command on a fresh Linux host. The script prompts securely for your GitHub PAT and Discord Bot Token if they are not already exported in your shell.',
+      'Run the single bootstrap command on a fresh Linux host. By default (when GITHUB_PAT is unset), it deploys the web Setup Wizard; export GITHUB_PAT to run headless CLI bootstrap.',
     command: QUICKSTART_COMMAND,
     notes: [
       <>
@@ -121,17 +121,26 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
         the Flux CLI if missing.
       </>,
       <>
-        Generates your private configuration repository, seeds <code>Secret/aerial-bootstrap-secrets</code>, and
-        bootstraps Flux CD.
+        <strong>Default web wizard mode</strong> (<code>GITHUB_PAT</code> unset): create a private config repo from{' '}
+        <a href="https://github.com/azylman/aerial-config-example" target="_blank" rel="noopener noreferrer">
+          azylman/aerial-config-example
+        </a>
+        , then open the printed <code>localhost</code> port-forward URL for the Setup Wizard (<code>k8s/bootstrap/</code>)
+        to create a least-privilege GitHub App, install it on your config repo, verify your Discord bot token, configure
+        your LLM engine, and bootstrap Flux CD in the browser.
+      </>,
+      <>
+        <strong>Headless CLI mode</strong> (<code>GITHUB_PAT</code> exported): creates your private configuration
+        repository, seeds <code>Secret/aerial-bootstrap-secrets</code>, bootstraps Flux CD, and launches interactive{' '}
+        <code>agy</code> CLI authentication once <code>RestateDeployment/eri-restate</code> is ready.
       </>,
       'In-cluster Infisical and External Secrets Operator initialize automatically, sync credentials, and delete the temporary bootstrap secret.',
       <>
-        Waits for the agent execution worker to become ready and launches interactive <code>agy</code> CLI
-        authentication. The default quickstart runs the unified <code>aerial-eri-restate</code> image with the Google
-        Antigravity OCI <code>ImageVolume</code> (<code>aerial-harness-agy</code>); to use <code>claude</code>,{' '}
-        <code>codex</code>, or <code>muse</code>, patch the <code>harness</code> volume on{' '}
-        <code>RestateDeployment/eri-restate</code> in <code>aerial-config/k8s/cluster-overrides.yaml</code> and update{' '}
-        <code>engine</code> in <code>config.yaml</code>.
+        The default engine runs <code>aerial-eri-restate</code> with the Google Antigravity OCI{' '}
+        <code>ImageVolume</code> (<code>aerial-harness-agy</code>); switch to <code>claude</code>, <code>codex</code>,
+        or <code>muse</code> in the Setup Wizard or by patching the <code>harness</code> volume in{' '}
+        <code>aerial-config/k8s/cluster-overrides.yaml</code> and updating <code>engine</code> in{' '}
+        <code>config.yaml</code>.
       </>,
     ],
     verify: 'Mention your bot in Discord to confirm it replies.',

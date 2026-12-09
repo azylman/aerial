@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -84,16 +85,31 @@ func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server
 		}
 	}
 
+	var appID, installID int64
+	if raw := strings.TrimSpace(getenv("GITHUB_APP_ID")); raw != "" {
+		if v, err := strconv.ParseInt(raw, 10, 64); err == nil && v > 0 {
+			appID = v
+		}
+	}
+	if raw := strings.TrimSpace(getenv("GITHUB_APP_INSTALLATION_ID")); raw != "" {
+		if v, err := strconv.ParseInt(raw, 10, 64); err == nil && v > 0 {
+			installID = v
+		}
+	}
+
 	return server.Deps{
-		GuardOptions:       guard.Options{AllowedHosts: allowedHosts},
-		Infisical:          infClient,
-		K8s:                k8sClient,
-		Discord:            discordbot.NewClient(envOrDefault(getenv, "DISCORD_API_URL", defaultDiscordURL), nil),
-		Haro:               haroclient.NewClient(envOrDefault(getenv, "HARO_URL", defaultHaroURL), "", nil),
-		StaticFS:           staticFS,
-		EgressOAuthBaseURL: envOrDefault(getenv, "EGRESS_OAUTH_URL", defaultEgressOAuth),
-		InfisicalProjectID: strings.TrimSpace(getenv("INFISICAL_PROJECT_ID")),
-		InfisicalEnv:       strings.TrimSpace(getenv("INFISICAL_ENV")),
+		GuardOptions:            guard.Options{AllowedHosts: allowedHosts},
+		Infisical:               infClient,
+		K8s:                     k8sClient,
+		Discord:                 discordbot.NewClient(envOrDefault(getenv, "DISCORD_API_URL", defaultDiscordURL), nil),
+		Haro:                    haroclient.NewClient(envOrDefault(getenv, "HARO_URL", defaultHaroURL), "", nil),
+		StaticFS:                staticFS,
+		EgressOAuthBaseURL:      envOrDefault(getenv, "EGRESS_OAUTH_URL", defaultEgressOAuth),
+		InfisicalProjectID:      strings.TrimSpace(getenv("INFISICAL_PROJECT_ID")),
+		InfisicalEnv:            strings.TrimSpace(getenv("INFISICAL_ENV")),
+		GitHubAppID:             appID,
+		GitHubAppInstallationID: installID,
+		GitHubAppPrivateKeyPEM:  strings.TrimSpace(getenv("GITHUB_APP_PRIVATE_KEY")),
 	}
 }
 

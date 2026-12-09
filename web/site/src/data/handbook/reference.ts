@@ -199,7 +199,7 @@ bazel build //web/site:dist`,
                 [
                   '`GITHUB_PAT`, `DISCORD_BOT_TOKEN`',
                   'Bootstrap env vars',
-                  'Set before running `./scripts/quickstart.sh`, or enter both tokens at the interactive prompt.',
+                  'Export `GITHUB_PAT` before running `./scripts/quickstart.sh` for headless CLI mode (unset defaults to the web Setup Wizard).',
                 ],
                 [
                   '`GITHUB_OWNER`, `AERIAL_CONFIG_REPO`, `AERIAL_TEMPLATE_REPO`, `KUBECONFIG`, `AERIAL_WAIT_TIMEOUT`, `AERIAL_POD_CREATE_TIMEOUT_SECONDS`',

@@ -49,7 +49,7 @@ Bootstrap Aerial on a single Linux host (minimum 4 vCPUs, 12 GiB RAM, 40 GB disk
 curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash
 ```
 
-The bootstrap script prompts for your `GITHUB_PAT` and `DISCORD_BOT_TOKEN`, creates your private `aerial-config` repository from [**`azylman/aerial-config-example`**](https://github.com/azylman/aerial-config-example), installs `k3s` and `flux` if absent, seeds Infisical via External Secrets Operator, and launches `agy` authentication in `eri-restate` by default.
+By default (when `GITHUB_PAT` is unset), the bootstrap script installs `k3s` and `flux` if absent, deploys the First-Boot Setup Wizard, and prints the `kubectl port-forward` command to finish setup in your browser at `http://localhost:8090`. For headless CLI bootstrap, export `GITHUB_PAT` (and optionally `DISCORD_BOT_TOKEN`) before running the script so it creates your private `aerial-config` repository from [**`azylman/aerial-config-example`**](https://github.com/azylman/aerial-config-example), seeds Infisical via External Secrets Operator, and launches `agy` authentication in `eri-restate`.
 
 > **Note:** The base quickstart manifest (`k8s/core-services.yaml`) runs the unified `ghcr.io/azylman/aerial-eri-restate` image paired with the Google Antigravity harness OCI `ImageVolume` (`ghcr.io/azylman/aerial-harness-agy:latest` mounted read-only at `/opt/harness`). Harnesses and optional toolchains are composed via Kubernetes OCI `ImageVolume` mounts so fresh pulls stay lightweight without per-harness image rebuilds.
 
@@ -98,7 +98,7 @@ To switch `eri-restate` to `claude`, `codex`, or `muse` instead of the default `
 
 Core `git-sync` initContainers default `GITSYNC_USERNAME` to empty and `GITSYNC_PAT_KEY` to `disabled` so GitHub App authentication works without PAT conflicts:
 
-- **Existing PAT-only installs upgrading**: Before or during upgrade, add `GITSYNC_USERNAME: "x-access-token"` and `GITSYNC_PAT_KEY: "GITHUB_PAT"` under `spec.postBuild.substitute` on `Kustomization/aerial-core` in `aerial-config/k8s/cluster-overrides.yaml`, or re-run `scripts/quickstart.sh` (which inserts both keys automatically if neither `GITHUB_APP_ID` nor `GITSYNC_PAT_KEY` is present).
+- **Existing PAT-only installs upgrading**: Before or during upgrade, add `GITSYNC_USERNAME: "x-access-token"` and `GITSYNC_PAT_KEY: "GITHUB_PAT"` under `spec.postBuild.substitute` on `Kustomization/aerial-core` in `aerial-config/k8s/cluster-overrides.yaml`, or re-run `scripts/quickstart.sh` with `GITHUB_PAT` set (which enters headless mode and inserts both keys automatically if neither `GITHUB_APP_ID` nor `GITSYNC_PAT_KEY` is present).
 - **Switching to GitHub App auth**: Store `GITHUB_APP_PRIVATE_KEY` (RSA PEM) in Infisical so External Secrets Operator syncs it into `git-sync-secret`, set `GITHUB_APP_ID` and `GITHUB_APP_INSTALLATION_ID` under `spec.postBuild.substitute` on `Kustomization/aerial-core`, and remove `GITSYNC_USERNAME` and `GITSYNC_PAT_KEY`.
 
 ---

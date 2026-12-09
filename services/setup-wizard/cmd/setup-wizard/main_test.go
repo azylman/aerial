@@ -52,14 +52,20 @@ func TestBuildDeps_EnvParsing(t *testing.T) {
 	t.Parallel()
 
 	env := map[string]string{
-		"STATIC_DIR":      t.TempDir(),
-		"INFISICAL_TOKEN": "tok-test",
-		"ALLOWED_HOSTS":   " setup.example.lan , , other.lan ",
+		"STATIC_DIR":                 t.TempDir(),
+		"INFISICAL_TOKEN":            "tok-test",
+		"ALLOWED_HOSTS":              " setup.example.lan , , other.lan ",
+		"GITHUB_APP_ID":              "42",
+		"GITHUB_APP_INSTALLATION_ID": "77",
+		"GITHUB_APP_PRIVATE_KEY":     "PEM-VALUE",
 	}
 	deps := buildDeps(func(k string) string { return env[k] }, nil, func() (server.K8sClient, error) { return nil, nil })
 	assert.NotNil(t, deps.Infisical)
 	assert.NotNil(t, deps.StaticFS)
 	assert.Equal(t, []string{"setup.example.lan", "other.lan"}, deps.GuardOptions.AllowedHosts)
+	assert.Equal(t, int64(42), deps.GitHubAppID)
+	assert.Equal(t, int64(77), deps.GitHubAppInstallationID)
+	assert.Equal(t, "PEM-VALUE", deps.GitHubAppPrivateKeyPEM)
 	assert.Equal(t, ":8090", resolveAddr(func(string) string { return "" }))
 	assert.Equal(t, "127.0.0.1:9000", resolveAddr(func(string) string { return "127.0.0.1:9000" }))
 	assert.NoError(t, filterServeErr(nil))

@@ -33,18 +33,21 @@ import (
 )
 
 const (
-	errDomain           = "setup-wizard.server"
-	defaultInfisicalEnv = "prod"
-	maxJSONBodyBytes    = 1 << 20
-	defaultHTTPTimeout  = 15 * time.Second
-	identityRulePath    = "rules/common/01-identity.md"
-	statusDeferred      = "deferred"
-	statusProvisioned   = "provisioned"
-	addonBluesky        = "bluesky"
-	addonGoogle         = "google"
-	addonX              = "x"
-	oauthYAMLPath       = "services/egress-proxy/oauth.yaml"
-	manifestStateTTL    = 15 * time.Minute
+	errDomain            = "setup-wizard.server"
+	defaultInfisicalEnv  = "default"
+	maxJSONBodyBytes     = 1 << 20
+	defaultHTTPTimeout   = 15 * time.Second
+	identityRulePath     = "rules/common/01-identity.md"
+	clusterOverridesPath = "k8s/cluster-overrides.yaml"
+	vanadisConfigPath    = "services/vanadis/vanadis.yaml"
+	templateOwnerToken   = "your-github-username"
+	statusDeferred       = "deferred"
+	statusProvisioned    = "provisioned"
+	addonBluesky         = "bluesky"
+	addonGoogle          = "google"
+	addonX               = "x"
+	oauthYAMLPath        = "services/egress-proxy/oauth.yaml"
+	manifestStateTTL     = 15 * time.Minute
 )
 
 // InfisicalClient is the narrow write-only Infisical interface required by Server.
@@ -168,29 +171,33 @@ func (d defaultGitHubAppClient) ReadFile(ctx context.Context, opts githubapp.Con
 
 // Deps holds all explicit dependencies for Server.
 type Deps struct {
-	GuardOptions       guard.Options
-	Infisical          InfisicalClient
-	K8s                K8sClient
-	Discord            DiscordClient
-	Haro               HaroClient
-	GitHubApp          GitHubAppClient
-	StaticFS           fs.FS
-	EgressOAuthBaseURL string
-	InfisicalProjectID string
-	InfisicalEnv       string
-	HTTPClient         *http.Client
+	GuardOptions            guard.Options
+	Infisical               InfisicalClient
+	K8s                     K8sClient
+	Discord                 DiscordClient
+	Haro                    HaroClient
+	GitHubApp               GitHubAppClient
+	StaticFS                fs.FS
+	EgressOAuthBaseURL      string
+	InfisicalProjectID      string
+	InfisicalEnv            string
+	GitHubAppID             int64
+	GitHubAppInstallationID int64
+	GitHubAppPrivateKeyPEM  string
+	HTTPClient              *http.Client
 }
 
 // Server serves the setup-wizard HTTP API and static UI.
 type Server struct {
-	deps           Deps
-	httpClient     *http.Client
-	guardMW        func(http.Handler) http.Handler
-	ghApp          GitHubAppClient
-	mu             sync.Mutex
-	manifestStates map[string]time.Time
-	storedAppID    int64
-	storedAppPEM   string
+	deps                 Deps
+	httpClient           *http.Client
+	guardMW              func(http.Handler) http.Handler
+	ghApp                GitHubAppClient
+	mu                   sync.Mutex
+	manifestStates       map[string]time.Time
+	storedAppID          int64
+	storedInstallationID int64
+	storedAppPEM         string
 }
 
 // NewServer constructs a Server with explicit dependency injection.
@@ -212,11 +219,14 @@ func NewServer(deps Deps) *Server {
 	}
 	deps.InfisicalEnv = env
 	return &Server{
-		deps:           deps,
-		httpClient:     hc,
-		guardMW:        guard.NewMiddleware(deps.GuardOptions),
-		ghApp:          gh,
-		manifestStates: make(map[string]time.Time),
+		deps:                 deps,
+		httpClient:           hc,
+		guardMW:              guard.NewMiddleware(deps.GuardOptions),
+		ghApp:                gh,
+		manifestStates:       make(map[string]time.Time),
+		storedAppID:          deps.GitHubAppID,
+		storedInstallationID: deps.GitHubAppInstallationID,
+		storedAppPEM:         deps.GitHubAppPrivateKeyPEM,
 	}
 }
 
@@ -228,6 +238,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("POST /api/github/manifest", s.handleGitHubManifest)
 	apiMux.HandleFunc("GET /api/github/callback", s.handleGitHubCallback)
 	apiMux.HandleFunc("POST /api/bootstrap", s.handleBootstrap)
+	apiMux.HandleFunc("POST /api/heartbeat/cluster", s.handleClusterHeartbeat)
 	apiMux.HandleFunc("POST /api/identity", s.handleIdentity)
 	apiMux.HandleFunc("GET /api/engines", s.handleListEngines)
 	apiMux.HandleFunc("POST /api/engines/auth", s.handleEnginesAuth)
@@ -350,6 +361,9 @@ func (s *Server) handleDiscordVerify(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGitHubManifest(w http.ResponseWriter, r *http.Request) {
+	if !s.requireFirstBootMode(w, r, "github app manifest creation") {
+		return
+	}
 	var req struct {
 		Name        string `json:"name"`
 		URL         string `json:"url"`
@@ -426,6 +440,9 @@ func appendQueryParam(rawURL, key, val string) string {
 }
 
 func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
+	if !s.requireFirstBootMode(w, r, "github app manifest callback") {
+		return
+	}
 	if !s.consumeManifestState(r.URL.Query().Get("state")) {
 		writeError(w, http.StatusForbidden, oops.In(errDomain).New("invalid or expired manifest state"))
 		return
@@ -503,6 +520,9 @@ func (s *Server) resolvePRParams(p configPRParams) configPRParams {
 	if p.AppID <= 0 {
 		p.AppID = s.storedAppID
 	}
+	if p.InstallationID <= 0 {
+		p.InstallationID = s.storedInstallationID
+	}
 	if strings.TrimSpace(p.PrivateKeyPEM) == "" {
 		p.PrivateKeyPEM = s.storedAppPEM
 	}
@@ -523,9 +543,202 @@ func (p configPRParams) isConfigured() bool {
 		strings.TrimSpace(p.Owner) != "" && strings.TrimSpace(p.Repo) != ""
 }
 
+func (s *Server) requireFirstBootMode(w http.ResponseWriter, r *http.Request, action string) bool {
+	if s.deps.K8s == nil {
+		return true
+	}
+	info, err := s.deps.K8s.DetectMode(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return false
+	}
+	if info.Mode == k8sboot.ModeDay2 {
+		writeError(w, http.StatusForbidden, oops.In(errDomain).Errorf("%s is disabled in day-2 mode", action))
+		return false
+	}
+	return true
+}
+
+func parseGitHubRepoURL(rawURL string) (string, string, bool) {
+	trimmed := strings.TrimSpace(rawURL)
+	var pathPart string
+	switch {
+	case strings.HasPrefix(trimmed, "git@github.com:"):
+		pathPart = strings.TrimPrefix(trimmed, "git@github.com:")
+	default:
+		u, err := url.Parse(trimmed)
+		if err != nil || !strings.EqualFold(u.Hostname(), "github.com") {
+			return "", "", false
+		}
+		pathPart = strings.TrimPrefix(u.Path, "/")
+	}
+	pathPart = strings.TrimSuffix(strings.TrimSuffix(pathPart, "/"), ".git")
+	parts := strings.Split(pathPart, "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return "", "", false
+	}
+	return parts[0], parts[1], true
+}
+
+func populateRepoFromURL(p *configPRParams, rawURL string) {
+	if owner, repo, ok := parseGitHubRepoURL(rawURL); ok {
+		p.Owner = owner
+		p.Repo = repo
+	}
+}
+
+func replaceTemplatePlaceholders(content, owner, repo string) string {
+	updated := strings.ReplaceAll(
+		content,
+		"https://github.com/"+templateOwnerToken+"/aerial-config.git",
+		"https://github.com/"+owner+"/"+repo+".git",
+	)
+	return strings.ReplaceAll(updated, templateOwnerToken, owner)
+}
+
+func validateBootstrapGitHubApp(p configPRParams) error {
+	var missing []string
+	if p.AppID <= 0 {
+		missing = append(missing, "github_app_id")
+	}
+	if p.InstallationID <= 0 {
+		missing = append(missing, "github_installation_id")
+	}
+	if strings.TrimSpace(p.PrivateKeyPEM) == "" {
+		missing = append(missing, "github_private_key_pem")
+	}
+	if strings.TrimSpace(p.Owner) == "" {
+		missing = append(missing, "config_repo_owner")
+	}
+	if strings.TrimSpace(p.Repo) == "" {
+		missing = append(missing, "config_repo_name")
+	}
+	if len(missing) > 0 {
+		return oops.In(errDomain).Errorf("missing required GitHub App credentials or config repo coordinates: %s", strings.Join(missing, ", "))
+	}
+	return nil
+}
+
+func patchOverridesDocLines(docLines []string, appLine, installLine string) ([]string, bool) {
+	anchorIdx := -1
+	subIdx := -1
+	isAerialCore := false
+	var hasAppID, hasInstallID bool
+
+	for i, line := range docLines {
+		trimmed := strings.TrimSpace(line)
+		indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+		switch {
+		case strings.HasPrefix(trimmed, "AERIAL_CONFIG_REPO_URL:"):
+			anchorIdx = i
+			isAerialCore = true
+		case trimmed == "name: aerial-core":
+			isAerialCore = true
+		case trimmed == "substitute:" && subIdx < 0:
+			subIdx = i
+		}
+		if strings.HasPrefix(trimmed, "GITHUB_APP_ID:") {
+			docLines[i] = indent + appLine
+			hasAppID = true
+		} else if strings.HasPrefix(trimmed, "GITHUB_APP_INSTALLATION_ID:") {
+			docLines[i] = indent + installLine
+			hasInstallID = true
+		}
+	}
+
+	if !isAerialCore {
+		return docLines, false
+	}
+	if hasAppID && hasInstallID {
+		return docLines, true
+	}
+
+	var insertAfter int
+	var indent string
+	switch {
+	case anchorIdx >= 0:
+		insertAfter = anchorIdx
+		line := docLines[anchorIdx]
+		indent = line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+	case subIdx >= 0:
+		insertAfter = subIdx
+		line := docLines[subIdx]
+		indent = line[:len(line)-len(strings.TrimLeft(line, " \t"))] + "  "
+	default:
+		return docLines, false
+	}
+
+	var inserts []string
+	if !hasAppID {
+		inserts = append(inserts, indent+appLine)
+	}
+	if !hasInstallID {
+		inserts = append(inserts, indent+installLine)
+	}
+	return slices.Insert(docLines, insertAfter+1, inserts...), true
+}
+
+func patchClusterOverridesGitHubApp(existingYAML string, appID, installationID int64) (string, bool, bool) {
+	appLine := `GITHUB_APP_ID: "` + strconv.FormatInt(appID, 10) + `"`
+	installLine := `GITHUB_APP_INSTALLATION_ID: "` + strconv.FormatInt(installationID, 10) + `"`
+	lines := strings.Split(existingYAML, "\n")
+
+	var out []string
+	var doc []string
+	placed := false
+	flushDoc := func() {
+		if len(doc) == 0 {
+			return
+		}
+		if !placed {
+			patchedDoc, ok := patchOverridesDocLines(doc, appLine, installLine)
+			if ok {
+				placed = true
+				out = append(out, patchedDoc...)
+				doc = nil
+				return
+			}
+		}
+		out = append(out, doc...)
+		doc = nil
+	}
+
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "---" {
+			flushDoc()
+			out = append(out, line)
+			continue
+		}
+		doc = append(doc, line)
+	}
+	flushDoc()
+
+	result := strings.Join(out, "\n")
+	return result, result != existingYAML, placed
+}
+
+func buildBootstrapSecretData(discordBotToken string, prParams configPRParams) map[string][]byte {
+	secretData := map[string][]byte{
+		"DISCORD_BOT_TOKEN": []byte(strings.TrimSpace(discordBotToken)),
+	}
+	if prParams.AppID > 0 {
+		secretData["GITHUB_APP_ID"] = []byte(strconv.FormatInt(prParams.AppID, 10))
+	}
+	if prParams.InstallationID > 0 {
+		secretData["GITHUB_APP_INSTALLATION_ID"] = []byte(strconv.FormatInt(prParams.InstallationID, 10))
+	}
+	if strings.TrimSpace(prParams.PrivateKeyPEM) != "" {
+		secretData["GITHUB_APP_PRIVATE_KEY"] = []byte(prParams.PrivateKeyPEM)
+	}
+	return secretData
+}
+
 func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	if s.deps.K8s == nil {
 		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("kubernetes client not configured"))
+		return
+	}
+	if !s.requireFirstBootMode(w, r, "bootstrap") {
 		return
 	}
 	var req struct {
@@ -571,19 +784,13 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		Owner:          req.ConfigRepoOwner,
 		Repo:           req.ConfigRepoName,
 	})
+	populateRepoFromURL(&prParams, req.ConfigRepoURL)
+	if err := validateBootstrapGitHubApp(prParams); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
 
-	secretData := map[string][]byte{
-		"DISCORD_BOT_TOKEN": []byte(strings.TrimSpace(req.DiscordBotToken)),
-	}
-	if prParams.AppID > 0 {
-		secretData["GITHUB_APP_ID"] = []byte(strconv.FormatInt(prParams.AppID, 10))
-	}
-	if prParams.InstallationID > 0 {
-		secretData["GITHUB_APP_INSTALLATION_ID"] = []byte(strconv.FormatInt(prParams.InstallationID, 10))
-	}
-	if strings.TrimSpace(prParams.PrivateKeyPEM) != "" {
-		secretData["GITHUB_APP_PRIVATE_KEY"] = []byte(prParams.PrivateKeyPEM)
-	}
+	secretData := buildBootstrapSecretData(req.DiscordBotToken, prParams)
 
 	if err := s.deps.K8s.ApplyBootstrapSecrets(r.Context(), secretData); err != nil {
 		writeError(w, http.StatusBadGateway, err)
@@ -598,28 +805,9 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		"bootstrapped": true,
 	}
 
-	if ruleContent != "" {
-		if prParams.isConfigured() {
-			pr, err := s.ghApp.CreateConfigPR(r.Context(), githubapp.ConfigPROptions{
-				AppID:          prParams.AppID,
-				InstallationID: prParams.InstallationID,
-				PrivateKeyPEM:  prParams.PrivateKeyPEM,
-				Owner:          prParams.Owner,
-				Repo:           prParams.Repo,
-				Branch:         "setup/identity",
-				Title:          "Set assistant identity rule",
-				Body:           "Configure rules/common/01-identity.md via Setup Wizard.",
-				Files:          map[string]string{identityRulePath: ruleContent},
-			})
-			if err != nil {
-				writeError(w, http.StatusBadGateway, err)
-				return
-			}
-			resp["identity_pr"] = pr
-		} else {
-			resp["pr_skipped"] = true
-		}
-		resp["identity_rule_rendered"] = true
+	if err := s.openBootstrapConfigPR(r.Context(), prParams, ruleContent, resp); err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
 	}
 
 	provisionHB := true
@@ -640,6 +828,95 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))
+}
+
+func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRParams, ruleContent string, resp map[string]any) error {
+	if !prParams.isConfigured() {
+		if ruleContent != "" {
+			resp["pr_skipped"] = true
+			resp["identity_rule_rendered"] = true
+		}
+		return nil
+	}
+	files := map[string]string{}
+	if ruleContent != "" {
+		files[identityRulePath] = ruleContent
+		resp["identity_rule_rendered"] = true
+	}
+	prOpts := githubapp.ConfigPROptions{
+		AppID:          prParams.AppID,
+		InstallationID: prParams.InstallationID,
+		PrivateKeyPEM:  prParams.PrivateKeyPEM,
+		Owner:          prParams.Owner,
+		Repo:           prParams.Repo,
+		Branch:         "setup/bootstrap",
+		Title:          "Configure GitHub App git-sync auth and bootstrap settings",
+		Body:           "Configure GITHUB_APP_ID / GITHUB_APP_INSTALLATION_ID in k8s/cluster-overrides.yaml via Setup Wizard.",
+	}
+	existingOverrides, exists, err := s.ghApp.ReadFile(ctx, prOpts, clusterOverridesPath)
+	if err != nil {
+		return err
+	}
+	overridesPlaced := false
+	if exists {
+		withRepo := replaceTemplatePlaceholders(existingOverrides, prParams.Owner, prParams.Repo)
+		patched, changed, placed := patchClusterOverridesGitHubApp(withRepo, prParams.AppID, prParams.InstallationID)
+		overridesPlaced = placed
+		if changed || withRepo != existingOverrides {
+			files[clusterOverridesPath] = patched
+			resp["overrides_pr_included"] = true
+		}
+	}
+	existingVanadis, vanadisExists, err := s.ghApp.ReadFile(ctx, prOpts, vanadisConfigPath)
+	if err != nil {
+		return err
+	}
+	if vanadisExists && strings.Contains(existingVanadis, templateOwnerToken) {
+		files[vanadisConfigPath] = strings.ReplaceAll(existingVanadis, templateOwnerToken, prParams.Owner)
+	}
+	resp["overrides_patched"] = overridesPlaced
+	if !overridesPlaced {
+		resp["overrides_warning"] = "Could not locate the aerial-core substitute block in k8s/cluster-overrides.yaml; add GITHUB_APP_ID and GITHUB_APP_INSTALLATION_ID manually so core git-sync can authenticate."
+	}
+	if len(files) == 0 {
+		return nil
+	}
+	prOpts.Files = files
+	pr, err := s.ghApp.CreateConfigPR(ctx, prOpts)
+	if err != nil {
+		return err
+	}
+	resp["identity_pr"] = pr
+	return nil
+}
+
+func (s *Server) handleClusterHeartbeat(w http.ResponseWriter, r *http.Request) {
+	if s.deps.Haro == nil {
+		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("haro client not configured"))
+		return
+	}
+	var req struct {
+		SystemChannelID string `json:"system_channel_id"`
+		Timezone        string `json:"timezone,omitempty"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(req.SystemChannelID) == "" {
+		writeError(w, http.StatusBadRequest, oops.In(errDomain).New("system_channel_id is required"))
+		return
+	}
+	if err := s.deps.Haro.ProvisionClusterTelemetryHeartbeat(r.Context(), haroclient.ClusterHeartbeatOptions{
+		ChannelID: req.SystemChannelID,
+		Timezone:  req.Timezone,
+	}); err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"cluster_heartbeat_status": statusProvisioned,
+	})
 }
 
 func (s *Server) handleIdentity(w http.ResponseWriter, r *http.Request) {

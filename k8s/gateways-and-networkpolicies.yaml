@@ -188,6 +188,17 @@ spec:
         - path:
             type: Exact
             value: /restate-green
+    - filters:
+        - requestRedirect:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /setup/
+            statusCode: 301
+          type: RequestRedirect
+      matches:
+        - path:
+            type: Exact
+            value: /setup
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -302,6 +313,22 @@ spec:
         - path:
             type: PathPrefix
             value: /docs/
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: setup-wizard
+          port: 8090
+          weight: 1
+      filters:
+        - urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+          type: URLRewrite
+      matches:
+        - path:
+            type: PathPrefix
+            value: /setup/
     - backendRefs:
         - group: ""
           kind: Service
@@ -716,6 +743,7 @@ spec:
                   - gatus
                   - vmsingle
                   - coverage-ingest
+                  - setup-wizard
   podSelector:
     matchLabels:
       app.kubernetes.io/name: haro
@@ -955,11 +983,14 @@ spec:
       ports:
         - port: 4031
           protocol: TCP
-    # Allow LAN-only HTTPS HTTPRoute (defined in user aerial-config overlay) to reach OAuth2 browser callbacks.
+    # Allow LAN-only HTTPS HTTPRoute (defined in user aerial-config overlay) and setup-wizard status checks to reach OAuth2 port 4032.
     - from:
         - podSelector:
             matchLabels:
               gateway.networking.k8s.io/gateway-name: lan-gateway
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: setup-wizard
       ports:
         - port: 4032
           protocol: TCP
@@ -986,5 +1017,25 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: github-mcp
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: setup-wizard-ingress-netpol
+  namespace: default
+spec:
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: lan-gateway
+      ports:
+        - port: 8090
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: setup-wizard
   policyTypes:
     - Ingress
