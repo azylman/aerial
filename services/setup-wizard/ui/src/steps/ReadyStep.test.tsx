@@ -92,13 +92,13 @@ describe('ReadyStep', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Enable Selected Routines' }));
     await waitFor(() => {
-      expect(screen.getByText('Cluster heartbeat: provisioned · Morning brief: created.')).toBeTruthy();
+      expect(screen.getByText('System health alerts: provisioned · Morning brief: created.')).toBeTruthy();
     });
     expect(client.provisionClusterHeartbeat).toHaveBeenCalledWith('111222333', expect.any(String));
     expect(client.provisionMorningBrief).toHaveBeenCalledWith('111222333', expect.any(String), 'Nova');
 
-    // Toggle off morning brief and heartbeat individually
-    const hbToggle = screen.getByLabelText(/Cluster Telemetry Heartbeat/);
+    // Toggle off morning brief and health alerts individually
+    const hbToggle = screen.getByLabelText(/System Health Alerts/);
     const briefToggle = screen.getByLabelText(/Morning Brief/);
     fireEvent.click(briefToggle);
     fireEvent.click(hbToggle);
@@ -130,7 +130,7 @@ describe('ReadyStep', () => {
       const alerts = screen.getAllByRole('alert');
       expect(alerts).toHaveLength(2);
       expect(alerts[0]?.textContent).toContain('Eri offline');
-      expect(alerts[1]?.textContent).toContain('Cluster heartbeat failed: Haro unreachable');
+      expect(alerts[1]?.textContent).toContain('System health alerts failed: Haro unreachable');
       expect(alerts[1]?.textContent).toContain('Morning brief: created');
     });
 
@@ -165,7 +165,7 @@ describe('ReadyStep', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Test turn returned status: skipped_active.')).toBeTruthy();
-      expect(screen.getByText('Cluster heartbeat: already_exists.')).toBeTruthy();
+      expect(screen.getByText('System health alerts: already_exists.')).toBeTruthy();
     });
   });
 

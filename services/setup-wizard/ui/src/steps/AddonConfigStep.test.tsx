@@ -67,19 +67,19 @@ describe('AddonConfigStep', () => {
       require_approval_tools: [],
       pr: { url: 'https://github.com/acme/aerial-config/pull/42' },
     });
-    useWizardStore.setState({ apiClient: makeMockClient({ configureAddon }) });
+    useWizardStore.setState({ apiClient: makeMockClient({ configureAddon }), timezone: 'UTC' });
 
     render(<AddonConfigStep />);
 
     expect(screen.getByText('App 1 of 2')).toBeTruthy();
     expect(screen.getByText(/OAuth proxy unreachable/)).toBeTruthy();
+    expect(screen.queryByLabelText('Timezone')).toBeNull();
 
     fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'cid-123' } });
     fireEvent.change(screen.getByLabelText('Google OAuth Client Secret'), { target: { value: 'csec-456' } });
     fireEvent.change(screen.getByLabelText('Primary Email (optional)'), { target: { value: 'alex@example.com' } });
     fireEvent.change(screen.getByLabelText('Assistant Email (optional)'), { target: { value: 'aerial@example.com' } });
     fireEvent.change(screen.getByLabelText('Discord Channel ID (optional)'), { target: { value: '999888' } });
-    fireEvent.change(screen.getByLabelText('Timezone'), { target: { value: 'UTC' } });
     fireEvent.click(screen.getByLabelText('Enable Gmail'));
     fireEvent.click(screen.getByLabelText('Enable Calendar'));
     fireEvent.click(screen.getByLabelText('Proactively monitor email & calendar'));
@@ -259,9 +259,9 @@ describe('AddonConfigStep', () => {
       apiClient: makeMockClient({ configureAddon }),
       status: { mode: 'day2' },
       selectedAddons: ['google'],
+      timezone: '',
     });
     render(<AddonConfigStep />);
-    fireEvent.change(screen.getByLabelText('Timezone'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Google Workspace' }));
     expect(screen.getByRole('button', { name: 'Saving...' })).toBeTruthy();
     resolveReq({

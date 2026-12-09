@@ -15,14 +15,11 @@ const READY_HERO_ICON = (
   </svg>
 );
 
-function detectTimezone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
-}
-
 export default function ReadyStep() {
   const apiClient = useWizardStore((s) => s.apiClient);
   const status = useWizardStore((s) => s.status);
   const assistantName = useWizardStore((s) => s.assistantName);
+  const timezone = useWizardStore((s) => s.timezone);
   const setStep = useWizardStore((s) => s.setStep);
 
   const [channelId, setChannelId] = useState('');
@@ -57,15 +54,15 @@ export default function ReadyStep() {
   async function handleEnableRoutines(e: FormEvent): Promise<void> {
     e.preventDefault();
     const targetChannel = channelId.trim();
-    const tz = detectTimezone();
+    const tz = timezone.trim() || 'America/Los_Angeles';
     setRoutinesState({ kind: 'submitting' });
 
     const tasks: Array<Promise<{ ok: true; text: string } | { ok: false; text: string }>> = [];
     if (enableHeartbeat) {
       tasks.push(
         apiClient.provisionClusterHeartbeat(targetChannel, tz).then(
-          (res) => ({ ok: true as const, text: `Cluster heartbeat: ${res.cluster_heartbeat_status}` }),
-          (err: unknown) => ({ ok: false as const, text: `Cluster heartbeat failed: ${(err as Error).message}` }),
+          (res) => ({ ok: true as const, text: `System health alerts: ${res.cluster_heartbeat_status}` }),
+          (err: unknown) => ({ ok: false as const, text: `System health alerts failed: ${(err as Error).message}` }),
         ),
       );
     }
@@ -165,7 +162,12 @@ export default function ReadyStep() {
           </p>
           <div className="switch-group">
             <label className="switch-row">
-              <span className="switch-label">Cluster Telemetry Heartbeat (every 2h on issues)</span>
+              <span className="switch-copy">
+                <span className="switch-label">System Health Alerts</span>
+                <span className="switch-desc">
+                  Checks every 2 hours for firing alerts or service errors — stays silent when healthy.
+                </span>
+              </span>
               <span className="switch">
                 <input
                   type="checkbox"
@@ -176,7 +178,12 @@ export default function ReadyStep() {
               </span>
             </label>
             <label className="switch-row">
-              <span className="switch-label">Morning Brief (daily at 8:00 AM)</span>
+              <span className="switch-copy">
+                <span className="switch-label">Morning Brief (daily at 8:00 AM)</span>
+                <span className="switch-desc">
+                  Daily summary of today&apos;s calendar, priority unread emails, and open reminders or tasks.
+                </span>
+              </span>
               <span className="switch">
                 <input
                   type="checkbox"
