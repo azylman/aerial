@@ -112,3 +112,9 @@ variable "enable_cnpg_backup_key" {
   type        = bool
   default     = false
 }
+
+variable "setup_wizard_allowed_hosts" {
+  description = "Optional comma-separated hostnames to pre-seed into ConfigMap/setup-wizard-env ALLOWED_HOSTS on first boot (e.g. Cloud Shell web preview host) to avoid a post-boot pod restart."
+  type        = string
+  default     = ""
+}
