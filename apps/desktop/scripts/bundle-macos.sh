@@ -38,7 +38,11 @@ bundle_macos() {
   work_dir="$(mktemp -d)"
   trap 'rm -rf "${work_dir}"' RETURN
 
-  (cd "${desktop_dir}/frontend" && pnpm install --frozen-lockfile && pnpm build)
+  local pnpm_cmd=(npx --yes pnpm@10)
+  if command -v pnpm >/dev/null 2>&1; then
+    pnpm_cmd=(pnpm)
+  fi
+  (cd "${desktop_dir}/frontend" && "${pnpm_cmd[@]}" install --frozen-lockfile && "${pnpm_cmd[@]}" build)
 
   local app_dir="${work_dir}/Aerial.app"
   local lima_dir="${app_dir}/Contents/Resources/lima"

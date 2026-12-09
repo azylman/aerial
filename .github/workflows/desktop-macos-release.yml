@@ -57,9 +57,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install pnpm
-        run: npm install -g pnpm@10
-
       - name: Bundle Aerial.app
         env:
           ARCH: ${{ matrix.arch }}
