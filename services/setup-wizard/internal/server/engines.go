@@ -32,6 +32,7 @@ func statusSecretKeys() []string {
 		"X_OAUTH_CLIENT_SECRET",
 		"HA_TOKEN",
 		"CLOUDFLARE_MCP_TOKEN",
+		"TAILSCALE_AUTHKEY",
 	}
 	for _, eng := range harness.SupportedEngines() {
 		for _, k := range eng.SecretKeys {
