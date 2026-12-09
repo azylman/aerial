@@ -50,6 +50,7 @@
   },
   "npm": {
     "managerFilePatterns": [
+      "/^apps/desktop/frontend/package\\.json$/",
       "/^services/console/ui/package\\.json$/",
       "/^services/setup-wizard/ui/package\\.json$/",
       "/^web/site/package\\.json$/"

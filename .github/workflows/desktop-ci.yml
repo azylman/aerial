@@ -15,7 +15,7 @@ permissions: {}
 
 jobs:
   test:
-    name: Desktop Core Go Tests
+    name: Desktop Frontend and Go Tests
     runs-on: ${{ (github.repository == 'azylman/aerial' && github.event.pull_request.head.repo.full_name == 'azylman/aerial') && fromJSON('["self-hosted","ci"]') || 'ubuntu-latest' }}
     permissions:
       contents: read
@@ -27,8 +27,17 @@ jobs:
 
       - uses: $/.github/actions/setup-toolchain
 
-      - name: Run Desktop Core Go Tests
+      - name: Build and Test Desktop Frontend
+        run: |
+          set -euo pipefail
+          cd apps/desktop/frontend
+          npx --yes pnpm@10 install --frozen-lockfile
+          npx --yes pnpm@10 typecheck
+          npx --yes pnpm@10 test:coverage
+          npx --yes pnpm@10 build
+
+      - name: Run Desktop Go Tests
         run: |
           set -euo pipefail
           cd apps/desktop
-          go test -race -cover ./internal/...
+          go test -race -cover ./...

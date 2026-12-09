@@ -17,6 +17,12 @@ const (
 	defaultEnv         = "prod"
 	authModeOAuth      = "oauth"
 	defaultGeminiModel = "gemini-4-neon-medium"
+	engineAgy          = "agy"
+	engineCodex        = "codex"
+	engineMuse         = "muse"
+	authOAuthPath      = "/local/auth/antigravity-oauth-token"
+	authCodexPath      = "/local/auth/codex-auth.json"
+	authMusePath       = "/local/auth/muse-auth.json"
 )
 
 // SecretUpserter writes secrets to Infisical without reading them back.
@@ -42,7 +48,7 @@ type EngineSpec struct {
 
 var supportedEngines = []EngineSpec{
 	{
-		ID:           "agy",
+		ID:           engineAgy,
 		DisplayName:  "Antigravity (Gemini)",
 		AuthModes:    []string{"api_key", authModeOAuth},
 		SecretKeys:   []string{"GEMINI_HARNESS_API_KEY", "ANTIGRAVITY_OAUTH_TOKEN"},
@@ -69,7 +75,7 @@ var supportedEngines = []EngineSpec{
 		},
 	},
 	{
-		ID:           "codex",
+		ID:           engineCodex,
 		DisplayName:  "OpenAI Codex",
 		AuthModes:    []string{"device_code"},
 		SecretKeys:   []string{"CODEX_AUTH_JSON"},
@@ -81,7 +87,7 @@ var supportedEngines = []EngineSpec{
 		},
 	},
 	{
-		ID:           "muse",
+		ID:           engineMuse,
 		DisplayName:  "Muse",
 		AuthModes:    []string{authModeOAuth},
 		SecretKeys:   []string{"MUSE_AUTH_JSON"},
@@ -248,8 +254,9 @@ func SaveEngineCredentials(ctx context.Context, client SecretUpserter, projectID
 	return res, nil
 }
 
-// MergeConfigYAML updates only the top-level engine and model keys in an
-// existing aerial-config/config.yaml document, preserving all unrelated settings.
+// MergeConfigYAML updates the top-level engine, model, and credential_sources
+// keys in an existing aerial-config/config.yaml document, preserving all
+// unrelated settings and any explicitly configured non-empty credential paths.
 func MergeConfigYAML(existingYAML, engine, model string) (string, error) {
 	doc := map[string]any{}
 	if strings.TrimSpace(existingYAML) != "" {
@@ -262,11 +269,52 @@ func MergeConfigYAML(existingYAML, engine, model string) (string, error) {
 	}
 	doc["engine"] = engine
 	doc["model"] = model
+	ensureCredentialSources(doc, engine)
 	raw, err := yaml.Marshal(doc)
 	if err != nil {
 		return "", oops.In(errDomain).Wrapf(err, "marshal merged config.yaml")
 	}
 	return string(raw), nil
+}
+
+type credentialSourceSpec struct {
+	key    string
+	engine string
+	path   string
+}
+
+var canonicalCredentialSources = []credentialSourceSpec{
+	{key: "oauth", engine: engineAgy, path: authOAuthPath},
+	{key: engineCodex, engine: engineCodex, path: authCodexPath},
+	{key: engineMuse, engine: engineMuse, path: authMusePath},
+}
+
+func ensureCredentialSources(doc map[string]any, selectedEngine string) {
+	selected := strings.ToLower(strings.TrimSpace(selectedEngine))
+	cs, ok := doc["credential_sources"].(map[string]any)
+	if !ok || cs == nil {
+		cs = map[string]any{}
+		doc["credential_sources"] = cs
+	}
+	for _, spec := range canonicalCredentialSources {
+		entry, ok := cs[spec.key].(map[string]any)
+		if !ok || entry == nil {
+			entry = map[string]any{}
+		}
+		if selected == spec.engine {
+			entry["path"] = spec.path
+			delete(entry, "disabled")
+			cs[spec.key] = entry
+			continue
+		}
+		if existingPath, ok := entry["path"].(string); ok && strings.TrimSpace(existingPath) != "" {
+			cs[spec.key] = entry
+			continue
+		}
+		delete(entry, "path")
+		entry["disabled"] = true
+		cs[spec.key] = entry
+	}
 }
 
 // BootstrapConfigPatch describes First-Boot fields to merge into config.yaml.
@@ -331,6 +379,11 @@ func MergeBootstrapConfigYAML(existingYAML string, opts BootstrapConfigPatch) (s
 	if !changed {
 		return existingYAML, false, nil
 	}
+	existingEngine := ""
+	if s, ok := doc["engine"].(string); ok {
+		existingEngine = s
+	}
+	ensureCredentialSources(doc, existingEngine)
 	raw, err := yaml.Marshal(doc)
 	if err != nil {
 		return "", false, oops.In(errDomain).Wrapf(err, "marshal merged config.yaml")
