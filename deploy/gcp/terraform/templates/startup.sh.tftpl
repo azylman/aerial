@@ -40,6 +40,23 @@ install -d -m 0755 -o 1000 -g 1000 \
   /var/lib/aerial/ci-cache \
   /var/lib/aerial/codex-auth
 
+log "Blocking pod egress to GCE metadata server (169.254.169.254) while preserving host/kubelet access"
+cat > /etc/systemd/system/aerial-block-pod-imds.service <<'EOF'
+[Unit]
+Description=Block Kubernetes pod access to GCE instance metadata server
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'iptables -C FORWARD -i cni0 -d 169.254.169.254/32 -j REJECT 2>/dev/null || iptables -I FORWARD 1 -i cni0 -d 169.254.169.254/32 -j REJECT'
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable --now aerial-block-pod-imds.service
+
 log "Configuring Kubelet parallel image pulls"
 install -d -m 0755 "$${KUBELET_CONF_DIR}"
 cat > "$${KUBELET_CONF_DIR}/10-parallel-pulls.conf" <<'EOF'
@@ -52,17 +69,35 @@ EOF
 log "Configuring Kubelet GCP Artifact Registry credential provider (*.pkg.dev)"
 install -d -m 0755 "$${CRED_PROVIDER_BIN_DIR}"
 if [[ ! -x "$${CRED_PROVIDER_BIN_DIR}/auth-provider-gcp" ]]; then
-  ARCH="$(dpkg --print-architecture)"
-  case "$${ARCH}" in
-    amd64) GCP_ARCH="amd64" ;;
-    arm64) GCP_ARCH="arm64" ;;
-    *)
-      log "Unsupported architecture: $${ARCH}"
-      exit 1
-      ;;
-  esac
-  curl -fsSL "https://storage.googleapis.com/k8s-staging-cloud-provider-gcp/auth-provider-gcp/latest/linux/$${GCP_ARCH}/auth-provider-gcp" \
-    -o "$${CRED_PROVIDER_BIN_DIR}/auth-provider-gcp"
+  cat > "$${CRED_PROVIDER_BIN_DIR}/auth-provider-gcp" <<'EOF'
+#!/usr/bin/env python3
+import json
+import sys
+import urllib.request
+
+def main() -> None:
+    req = urllib.request.Request(
+        "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+        headers={"Metadata-Flavor": "Google"},
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        token = json.loads(resp.read().decode("utf-8"))["access_token"]
+    out = {
+        "kind": "CredentialProviderResponse",
+        "apiVersion": "credentialprovider.kubelet.k8s.io/v1",
+        "cacheKeyType": "Registry",
+        "cacheDuration": "30m",
+        "auth": {
+            "*.pkg.dev": {"username": "oauth2accesstoken", "password": token},
+            "*.gcr.io": {"username": "oauth2accesstoken", "password": token},
+            "gcr.io": {"username": "oauth2accesstoken", "password": token},
+        },
+    }
+    json.dump(out, sys.stdout)
+
+if __name__ == "__main__":
+    main()
+EOF
   chmod 0755 "$${CRED_PROVIDER_BIN_DIR}/auth-provider-gcp"
 fi
 
@@ -75,10 +110,8 @@ providers:
       - "gcr.io"
       - "*.gcr.io"
       - "*.pkg.dev"
-    defaultCacheDuration: "12h"
+    defaultCacheDuration: "30m"
     apiVersion: credentialprovider.kubelet.k8s.io/v1
-    args:
-      - get-credentials
 EOF
 
 log "Writing k3s configuration with Traefik disabled and Kubelet credential provider flags"
@@ -126,24 +159,6 @@ else
     --from-literal="SETUP_TOKEN=$${SETUP_TOKEN}"
 fi
 
-log "Applying Setup Wizard bootstrap manifest"
-TMP_MANIFEST="$(mktemp)"
-trap 'rm -f "$${TMP_MANIFEST}"' EXIT
-if [[ -f "$${BOOTSTRAP_MANIFEST}" ]]; then
-  cp "$${BOOTSTRAP_MANIFEST}" "$${TMP_MANIFEST}"
-else
-  curl -fsSL "$${BOOTSTRAP_FALLBACK_URL}" -o "$${TMP_MANIFEST}"
-fi
-
-if [[ -n "$${IMAGE_REGISTRY}" && "$${IMAGE_REGISTRY}" != "ghcr.io/azylman" ]]; then
-  sed -i "s|ghcr.io/azylman|$${IMAGE_REGISTRY}|g" "$${TMP_MANIFEST}"
-fi
-
-/usr/local/bin/kubectl apply -f "$${TMP_MANIFEST}"
-
-log "Waiting for deployment/setup-wizard rollout on NodePort 30090"
-/usr/local/bin/kubectl -n default rollout status deployment/setup-wizard --timeout=180s
-
 log "Writing Setup Wizard URL to /var/lib/aerial/setup-wizard-url.txt"
 umask 0177
 printf 'http://127.0.0.1:8080/setup?token=%s\n' "$${SETUP_TOKEN}" > /var/lib/aerial/setup-wizard-url.txt
@@ -178,6 +193,26 @@ if [[ -n "$${CLOUDFLARE_SECRET_ID}" ]]; then
     cloudflared service install "$${CLOUDFLARE_TUNNEL_TOKEN}"
     unset CLOUDFLARE_TUNNEL_TOKEN
   fi
+fi
+
+log "Applying Setup Wizard bootstrap manifest"
+TMP_MANIFEST="$(mktemp)"
+trap 'rm -f "$${TMP_MANIFEST}"' EXIT
+if [[ -f "$${BOOTSTRAP_MANIFEST}" ]]; then
+  cp "$${BOOTSTRAP_MANIFEST}" "$${TMP_MANIFEST}"
+else
+  curl -fsSL "$${BOOTSTRAP_FALLBACK_URL}" -o "$${TMP_MANIFEST}"
+fi
+
+if [[ -n "$${IMAGE_REGISTRY}" && "$${IMAGE_REGISTRY}" != "ghcr.io/azylman" ]]; then
+  sed -i "s|ghcr.io/azylman|$${IMAGE_REGISTRY}|g" "$${TMP_MANIFEST}"
+fi
+
+/usr/local/bin/kubectl apply -f "$${TMP_MANIFEST}"
+
+log "Waiting for deployment/setup-wizard rollout on NodePort 30090"
+if ! /usr/local/bin/kubectl -n default rollout status deployment/setup-wizard --timeout=180s; then
+  log "WARNING: setup-wizard rollout did not complete within 180s; check 'kubectl -n default get pods'"
 fi
 
 log "Aerial GCP node bootstrap complete"

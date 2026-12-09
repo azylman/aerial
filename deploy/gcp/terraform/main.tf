@@ -1,13 +1,23 @@
+resource "google_project_service" "cloudresourcemanager" {
+  project            = var.project_id
+  service            = "cloudresourcemanager.googleapis.com"
+  disable_on_destroy = false
+}
+
 data "google_project" "current" {
   project_id = var.project_id
+
+  depends_on = [google_project_service.cloudresourcemanager]
 }
 
 locals {
+  has_tailscale_key  = nonsensitive(var.enable_tailscale && var.tailscale_auth_key != "")
+  has_cloudflare_tok = nonsensitive(var.cloudflare_tunnel_token != "")
+
   base_apis = toset([
     "compute.googleapis.com",
     "iap.googleapis.com",
     "iam.googleapis.com",
-    "cloudresourcemanager.googleapis.com",
     "storage.googleapis.com",
     "artifactregistry.googleapis.com",
   ])
@@ -18,7 +28,7 @@ locals {
     "tasks.googleapis.com",
   ]) : toset([])
 
-  secretmanager_apis = (var.enable_tailscale && var.tailscale_auth_key != "") || var.cloudflare_tunnel_token != "" ? toset([
+  secretmanager_apis = (local.has_tailscale_key || local.has_cloudflare_tok) ? toset([
     "secretmanager.googleapis.com",
   ]) : toset([])
 

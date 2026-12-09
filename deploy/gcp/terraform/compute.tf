@@ -10,9 +10,9 @@ locals {
     project_id              = var.project_id
     image_registry          = var.image_registry
     enable_tailscale        = var.enable_tailscale
-    tailscale_secret_id     = var.enable_tailscale && var.tailscale_auth_key != "" ? google_secret_manager_secret.tailscale_auth_key[0].secret_id : ""
+    tailscale_secret_id     = local.has_tailscale_key ? google_secret_manager_secret.tailscale_auth_key[0].secret_id : ""
     tailscale_accept_routes = var.tailscale_accept_routes
-    cloudflare_secret_id    = var.cloudflare_tunnel_token != "" ? google_secret_manager_secret.cloudflare_tunnel_token[0].secret_id : ""
+    cloudflare_secret_id    = local.has_cloudflare_tok ? google_secret_manager_secret.cloudflare_tunnel_token[0].secret_id : ""
   })
 }
 

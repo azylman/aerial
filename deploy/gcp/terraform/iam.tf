@@ -40,7 +40,7 @@ resource "google_storage_bucket_iam_member" "cnpg_backup_admin" {
 }
 
 resource "google_secret_manager_secret" "tailscale_auth_key" {
-  count = var.enable_tailscale && var.tailscale_auth_key != "" ? 1 : 0
+  count = local.has_tailscale_key ? 1 : 0
 
   secret_id = "${var.name_prefix}-tailscale-auth-key"
 
@@ -52,14 +52,14 @@ resource "google_secret_manager_secret" "tailscale_auth_key" {
 }
 
 resource "google_secret_manager_secret_version" "tailscale_auth_key" {
-  count = var.enable_tailscale && var.tailscale_auth_key != "" ? 1 : 0
+  count = local.has_tailscale_key ? 1 : 0
 
   secret      = google_secret_manager_secret.tailscale_auth_key[0].id
   secret_data = var.tailscale_auth_key
 }
 
 resource "google_secret_manager_secret_iam_member" "tailscale_auth_key_accessor" {
-  count = var.enable_tailscale && var.tailscale_auth_key != "" ? 1 : 0
+  count = local.has_tailscale_key ? 1 : 0
 
   secret_id = google_secret_manager_secret.tailscale_auth_key[0].id
   role      = "roles/secretmanager.secretAccessor"
@@ -67,7 +67,7 @@ resource "google_secret_manager_secret_iam_member" "tailscale_auth_key_accessor"
 }
 
 resource "google_secret_manager_secret" "cloudflare_tunnel_token" {
-  count = var.cloudflare_tunnel_token != "" ? 1 : 0
+  count = local.has_cloudflare_tok ? 1 : 0
 
   secret_id = "${var.name_prefix}-cloudflare-tunnel-token"
 
@@ -79,14 +79,14 @@ resource "google_secret_manager_secret" "cloudflare_tunnel_token" {
 }
 
 resource "google_secret_manager_secret_version" "cloudflare_tunnel_token" {
-  count = var.cloudflare_tunnel_token != "" ? 1 : 0
+  count = local.has_cloudflare_tok ? 1 : 0
 
   secret      = google_secret_manager_secret.cloudflare_tunnel_token[0].id
   secret_data = var.cloudflare_tunnel_token
 }
 
 resource "google_secret_manager_secret_iam_member" "cloudflare_tunnel_token_accessor" {
-  count = var.cloudflare_tunnel_token != "" ? 1 : 0
+  count = local.has_cloudflare_tok ? 1 : 0
 
   secret_id = google_secret_manager_secret.cloudflare_tunnel_token[0].id
   role      = "roles/secretmanager.secretAccessor"
