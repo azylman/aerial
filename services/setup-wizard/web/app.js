@@ -410,7 +410,7 @@
     var clean = (name || '').trim() || 'Aerial';
     state.assistantName = clean;
     try {
-      window.sessionStorage.setItem('aerial_assistant_name', clean);
+      window.localStorage.setItem('aerial_assistant_name', clean);
     } catch (_) {
       // Ignore storage errors in restricted contexts.
     }
@@ -423,9 +423,9 @@
     var valid = typeof avatarURL === 'string' && avatarURL.indexOf('https://cdn.discordapp.com/avatars/') === 0;
     try {
       if (valid) {
-        window.sessionStorage.setItem('aerial_bot_avatar_url', avatarURL);
+        window.localStorage.setItem('aerial_bot_avatar_url', avatarURL);
       } else {
-        window.sessionStorage.removeItem('aerial_bot_avatar_url');
+        window.localStorage.removeItem('aerial_bot_avatar_url');
       }
     } catch (_) {
       // Ignore storage errors in restricted contexts.
@@ -2521,9 +2521,9 @@
 
     captureSetupTokenFromURL();
     try {
-      var savedAvatarURL = window.sessionStorage.getItem('aerial_bot_avatar_url') || '';
+      var savedAvatarURL = window.localStorage.getItem('aerial_bot_avatar_url') || window.sessionStorage.getItem('aerial_bot_avatar_url') || '';
       if (savedAvatarURL) syncBrandAvatar(savedAvatarURL);
-      var savedName = window.sessionStorage.getItem('aerial_assistant_name') || '';
+      var savedName = window.localStorage.getItem('aerial_assistant_name') || window.sessionStorage.getItem('aerial_assistant_name') || '';
       if (savedName) {
         if ($('assistant-name')) $('assistant-name').value = savedName;
         syncAssistantName(savedName);
