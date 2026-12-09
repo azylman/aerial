@@ -171,11 +171,11 @@ test('unauthenticated 401 renders AuthGate without native prompt, unlocks, and n
     await assertNoHorizontalOverflow(page);
   }
 
-  // Reload persistence: ?step=4 survives reload and re-unlocking lands on Step 4.
+  // Reload persistence: ?step=4 and the persisted setup token survive reload, landing directly on Step 4.
   await page.locator('.step-dots').getByRole('button', { name: /Engines/ }).click();
   await expect(page).toHaveURL(/[?&]step=4(?:&|$)/);
   await page.reload();
-  await unlockWithToken(page);
+  await expect(page.locator('.status-pill')).toHaveText('Connected');
   await expect(page.getByRole('heading', { name: 'Choose Your AI Brain' })).toBeVisible();
   await expect(page).toHaveURL(/[?&]step=4(?:&|$)/);
 
