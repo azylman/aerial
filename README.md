@@ -62,6 +62,12 @@ kubectl get pods
 
 For step-by-step config repository and Discord bot setup, read the [Quickstart Guide](https://azylman.github.io/aerial/#quickstart). For multi-node HA PostgreSQL, GPU/kiosk node pinning, TLS, and S3 backups, read [Getting Started & Cluster Scaling](https://azylman.github.io/aerial/#/docs/getting-started/cluster-bootstrap).
 
+### Deploy on Google Cloud (1-Click)
+
+[![Open in Cloud Shell](https://gstatic.com/cloudssh/images/open-btn.svg)](https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md)
+
+The Cloud Shell launcher ([`deploy/gcp/cloudshell/launch.sh`](deploy/gcp/cloudshell/launch.sh)) provisions a zero-trust single-node `k3s` VM (`e2-custom-medium-8192`, ~$43/mo on-demand or ~$30.50/mo with a 1-year CUD) using Cloud NGFW + Secure Tags, IAP-only SSH (zero public ingress ports), automatic Artifact Registry auth, and optional Tailscale (`--accept-routes`) for private Day-2 dashboards and Home LAN device tunneling.
+
 ### Choosing Your Agent Engine (OCI ImageVolumes)
 
 `eri-restate` uses a single unified runtime image (`ghcr.io/azylman/aerial-eri-restate`) and mounts a read-only harness OCI `ImageVolume` at `/opt/harness`:
