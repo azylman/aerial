@@ -462,7 +462,7 @@ func (m *Manager) Cancel(id string) (SessionView, error) {
 	}
 
 	sess.mu.Lock()
-	if isTerminalStatus(sess.view.Status) {
+	if isTerminalStatus(sess.view.Status) || sess.view.Status == StatusCompleting {
 		view := sess.view
 		sess.mu.Unlock()
 		return view, nil
@@ -584,16 +584,20 @@ func (m *Manager) runSession(sessCtx context.Context, sess *session) {
 		return
 	}
 
+	sess.mu.Lock()
+	if isTerminalStatus(sess.view.Status) {
+		sess.mu.Unlock()
+		return
+	}
+	sess.view.Status = StatusCompleting
+	sess.view.UpdatedAt = m.now().UTC()
+	sess.mu.Unlock()
+
 	secretVal, err := extractSecret(sess)
 	if err != nil {
 		m.markFailed(sess, err.Error())
 		return
 	}
-
-	sess.mu.Lock()
-	sess.view.Status = StatusCompleting
-	sess.view.UpdatedAt = m.now().UTC()
-	sess.mu.Unlock()
 
 	var comp CompletionResult
 	if sess.onComplete != nil {
@@ -607,6 +611,10 @@ func (m *Manager) runSession(sessCtx context.Context, sess *session) {
 	}
 
 	sess.mu.Lock()
+	if isTerminalStatus(sess.view.Status) {
+		sess.mu.Unlock()
+		return
+	}
 	sess.view.Status = StatusCompleted
 	sess.view.Saved = true
 	sess.view.Storage = comp.Storage

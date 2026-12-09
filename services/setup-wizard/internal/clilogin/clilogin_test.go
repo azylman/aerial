@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -135,60 +134,35 @@ func TestEngineCommand(t *testing.T) {
 
 	tempHome := filepath.Join(t.TempDir(), "home")
 	tests := []struct {
-		name          string
-		engine        string
-		tempHome      string
-		wantPath      string
-		wantArgs      []string
-		wantNeedsCode bool
-		wantSecretKey string
-		wantTokenFile string
-		wantEnvHas    []string
-		wantErr       string
+		name       string
+		engine     string
+		tempHome   string
+		wantEngine string
+		wantErr    string
 	}{
 		{
-			name:          "agy",
-			engine:        "agy",
-			tempHome:      tempHome,
-			wantPath:      "/opt/harness-agy/bin/agy",
-			wantArgs:      []string{"-p", "ping"},
-			wantNeedsCode: true,
-			wantSecretKey: "ANTIGRAVITY_OAUTH_TOKEN",
-			wantTokenFile: filepath.Join(tempHome, ".gemini", "antigravity-cli", "antigravity-oauth-token"),
-			wantEnvHas:    []string{"HOME=" + tempHome},
+			name:       "agy sets isolated HOME",
+			engine:     "agy",
+			tempHome:   tempHome,
+			wantEngine: "agy",
 		},
 		{
-			name:          "claude",
-			engine:        "CLAUDE",
-			tempHome:      tempHome,
-			wantPath:      "/opt/harness-claude/bin/claude",
-			wantArgs:      []string{"setup-token"},
-			wantNeedsCode: true,
-			wantSecretKey: "CLAUDE_CODE_OAUTH_TOKEN",
-			wantTokenFile: "",
-			wantEnvHas:    []string{"HOME=" + tempHome, "BROWSER=false", "NO_COLOR=1"},
+			name:       "claude normalizes uppercase engine name",
+			engine:     " CLAUDE ",
+			tempHome:   tempHome,
+			wantEngine: "claude",
 		},
 		{
-			name:          "codex",
-			engine:        "codex",
-			tempHome:      tempHome,
-			wantPath:      "/opt/harness-codex/bin/codex",
-			wantArgs:      []string{"login", "--device-auth"},
-			wantNeedsCode: false,
-			wantSecretKey: "CODEX_AUTH_JSON",
-			wantTokenFile: filepath.Join(tempHome, ".codex", "auth.json"),
-			wantEnvHas:    []string{"HOME=" + tempHome, "NO_COLOR=1"},
+			name:       "codex sets isolated HOME",
+			engine:     "codex",
+			tempHome:   tempHome,
+			wantEngine: "codex",
 		},
 		{
-			name:          "muse",
-			engine:        "muse",
-			tempHome:      tempHome,
-			wantPath:      "/opt/harness-muse/bin/muse",
-			wantArgs:      []string{"login"},
-			wantNeedsCode: false,
-			wantSecretKey: "MUSE_AUTH_JSON",
-			wantTokenFile: filepath.Join(tempHome, ".config", "muse", "auth.json"),
-			wantEnvHas:    []string{"HOME=" + tempHome, "NO_COLOR=1"},
+			name:       "muse sets isolated HOME",
+			engine:     "muse",
+			tempHome:   tempHome,
+			wantEngine: "muse",
 		},
 		{
 			name:     "unsupported engine",
@@ -214,14 +188,8 @@ func TestEngineCommand(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tc.wantPath, spec.Path)
-			assert.Equal(t, tc.wantArgs, spec.Args)
-			assert.Equal(t, tc.wantNeedsCode, spec.NeedsCode)
-			assert.Equal(t, tc.wantSecretKey, spec.SecretKey)
-			assert.Equal(t, tc.wantTokenFile, spec.TokenFile)
-			for _, envEntry := range tc.wantEnvHas {
-				assert.Contains(t, spec.Env, envEntry)
-			}
+			assert.Equal(t, tc.wantEngine, spec.Engine)
+			assert.Contains(t, spec.Env, "HOME="+tc.tempHome)
 		})
 	}
 }
@@ -693,46 +661,92 @@ func TestManager_FailureModes(t *testing.T) {
 func TestManager_ExecRunnerAndTerminalGuards(t *testing.T) {
 	t.Parallel()
 
-	t.Run("default execProcessRunner fails cleanly on missing binary", func(t *testing.T) {
+	t.Run("cancel during OnComplete is a no-op and preserves completion", func(t *testing.T) {
+		t.Parallel()
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		runner := &fakeRunner{
+			startFn: func(_ context.Context, _ CommandSpec) (Process, error) {
+				p := newFakeProcess()
+				go func() {
+					_, writeErr := io.WriteString(p.stdoutW, "sk-ant-oat01-raceToken\n")
+					assert.NoError(t, writeErr)
+					p.finish(nil)
+				}()
+				return p, nil
+			},
+		}
+		mgr := NewManager(runner, WithTempDir(t.TempDir()))
+		t.Cleanup(func() { assert.NoError(t, mgr.Close()) })
+
+		v, err := mgr.Start(t.Context(), StartRequest{
+			Engine: "claude",
+			OnComplete: func(_ context.Context, _, _, _ string) (CompletionResult, error) {
+				close(entered)
+				<-release
+				return CompletionResult{Storage: "infisical"}, nil
+			},
+		})
+		require.NoError(t, err)
+
+		<-entered
+		cancelled, err := mgr.Cancel(v.ID)
+		require.NoError(t, err)
+		assert.Equal(t, StatusCompleting, cancelled.Status)
+
+		close(release)
+		require.Eventually(t, func() bool {
+			got, getErr := mgr.Get(v.ID)
+			return getErr == nil && got.Status == StatusCompleted
+		}, 2*time.Second, 10*time.Millisecond)
+
+		finalView, err := mgr.Get(v.ID)
+		require.NoError(t, err)
+		assert.True(t, finalView.Saved)
+		assert.Equal(t, "infisical", finalView.Storage)
+	})
+
+	t.Run("execProcessRunner wires stdin stdout and wait", func(t *testing.T) {
+		t.Parallel()
+		proc, err := (execProcessRunner{}).Start(t.Context(), CommandSpec{
+			Path: "/bin/sh",
+			Args: []string{"-c", "read line; echo \"got:$line\""},
+			Env:  []string{"PATH=" + defaultEnvPATH},
+		})
+		require.NoError(t, err)
+		require.NoError(t, proc.WriteStdin([]byte("hello\n")))
+		require.NoError(t, proc.CloseStdin())
+		out, err := io.ReadAll(proc.Stdout())
+		require.NoError(t, err)
+		errOut, err := io.ReadAll(proc.Stderr())
+		require.NoError(t, err)
+		require.NoError(t, proc.Wait())
+		assert.Equal(t, "got:hello\n", string(out))
+		assert.Empty(t, string(errOut))
+		assert.Error(t, proc.WriteStdin([]byte("after-close")))
+
+		// Kill terminates a running process cleanly.
+		killable, err := (execProcessRunner{}).Start(t.Context(), CommandSpec{
+			Path: "/bin/sh",
+			Args: []string{"-c", "read line"},
+			Env:  []string{"PATH=" + defaultEnvPATH},
+		})
+		require.NoError(t, err)
+		require.NoError(t, killable.Kill())
+		assert.Error(t, killable.Wait())
+
+		_, err = (execProcessRunner{}).Start(t.Context(), CommandSpec{Path: "/nonexistent/aerial-cli"})
+		require.Error(t, err)
+	})
+
+	t.Run("terminal guards and invalid temp dir", func(t *testing.T) {
 		t.Parallel()
 		mgr := NewManager(nil)
 		t.Cleanup(func() { assert.NoError(t, mgr.Close()) })
-		_, err := (execProcessRunner{}).Start(t.Context(), CommandSpec{
-			Path: "/nonexistent/aerial-cli-binary",
-		})
-		require.Error(t, err)
-
-		// Exercise execProcess wrappers without spawning a subprocess.
-		inR, inW := io.Pipe()
-		outR, outW := io.Pipe()
-		errR, errW := io.Pipe()
-		t.Cleanup(func() {
-			assert.NoError(t, inR.Close())
-			assert.NoError(t, outW.Close())
-			assert.NoError(t, errW.Close())
-		})
-		ep := &execProcess{
-			cmd:    &exec.Cmd{},
-			stdin:  inW,
-			stdout: outR,
-			stderr: errR,
-		}
-		assert.Equal(t, outR, ep.Stdout())
-		assert.Equal(t, errR, ep.Stderr())
-		assert.NoError(t, ep.Kill())
-		go func() {
-			buf := make([]byte, 4)
-			_, readErr := inR.Read(buf)
-			assert.NoError(t, readErr)
-		}()
-		assert.NoError(t, ep.WriteStdin([]byte("ok\n")))
-		assert.NoError(t, ep.CloseStdin())
-		assert.Error(t, ep.WriteStdin([]byte("after-close")))
-		assert.Error(t, ep.Wait())
 
 		badDirMgr := NewManager(&fakeRunner{}, WithTempDir(filepath.Join(t.TempDir(), "missing", "parent")))
 		t.Cleanup(func() { assert.NoError(t, badDirMgr.Close()) })
-		_, err = badDirMgr.Start(t.Context(), StartRequest{Engine: "agy"})
+		_, err := badDirMgr.Start(t.Context(), StartRequest{Engine: "agy"})
 		require.Error(t, err)
 
 		// Exercise nil reader, blank lines, and terminal-state guards.

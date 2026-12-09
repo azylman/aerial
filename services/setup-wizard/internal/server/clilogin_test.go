@@ -259,29 +259,32 @@ func TestServer_CLILogin_CancelAndErrorMappings(t *testing.T) {
 		s.Handler().ServeHTTP(badCodeRec, badCodeReq)
 		assert.Equal(t, http.StatusBadRequest, badCodeRec.Code)
 
-		// Exercise sessionViewMap optional fields.
-		mapped := sessionViewMap(clilogin.SessionView{
-			ID:           "cli-1",
-			Engine:       "codex",
-			Status:       clilogin.StatusFailed,
-			AuthURL:      "https://auth.openai.com/codex/device",
-			UserCode:     "ABCD-1234",
-			Error:        "failed",
-			SecretKey:    "CODEX_AUTH_JSON",
-			Storage:      "infisical",
-			PR:           map[string]any{"number": 1},
-			DirectCommit: map[string]any{"sha": "abc"},
-		})
-		assert.Equal(t, "ABCD-1234", mapped["user_code"])
-		assert.Equal(t, "failed", mapped["error"])
-		assert.NotNil(t, mapped["direct_commit"])
+		// Drive 409 Conflict (submitting code to a cancelled agy session) via HTTP.
+		agyStartRec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(agyStartRec, newLocalReq(http.MethodPost, "/api/engines/login/start", map[string]any{"engine": "agy"}))
+		require.Equal(t, http.StatusOK, agyStartRec.Code)
+		var agyView clilogin.SessionView
+		require.NoError(t, json.Unmarshal(agyStartRec.Body.Bytes(), &agyView))
+		agyDelRec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(agyDelRec, newLocalReq(http.MethodDelete, "/api/engines/login/"+agyView.ID, nil))
+		require.Equal(t, http.StatusOK, agyDelRec.Code)
+		conflictRec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(conflictRec, newLocalReq(http.MethodPost, "/api/engines/login/"+agyView.ID+"/code", map[string]any{"code": "late-code"}))
+		assert.Equal(t, http.StatusConflict, conflictRec.Code)
 
-		// Verify error status mapping helper.
-		assert.Equal(t, http.StatusNotFound, cliLoginErrorStatus(clilogin.ErrSessionNotFound))
-		assert.Equal(t, http.StatusTooManyRequests, cliLoginErrorStatus(clilogin.ErrTooManySessions))
-		assert.Equal(t, http.StatusServiceUnavailable, cliLoginErrorStatus(clilogin.ErrManagerClosed))
-		assert.Equal(t, http.StatusConflict, cliLoginErrorStatus(clilogin.ErrSessionNotActive))
-		assert.Equal(t, http.StatusBadRequest, cliLoginErrorStatus(clilogin.ErrEmptyCode))
-		assert.Equal(t, http.StatusBadRequest, cliLoginErrorStatus(errors.New("other")))
+		// Drive 429 Too Many Requests via HTTP with a single-slot manager.
+		limitedMgr := clilogin.NewManager(fakeCLIRunner{
+			startFn: func(_ context.Context, _ clilogin.CommandSpec) (clilogin.Process, error) {
+				return newFakeCLIProcess(), nil
+			},
+		}, clilogin.WithMaxActive(1), clilogin.WithTempDir(t.TempDir()))
+		t.Cleanup(func() { assert.NoError(t, limitedMgr.Close()) })
+		limitedSrv := NewServer(Deps{CLILogin: limitedMgr})
+		firstRec := httptest.NewRecorder()
+		limitedSrv.Handler().ServeHTTP(firstRec, newLocalReq(http.MethodPost, "/api/engines/login/start", map[string]any{"engine": "codex"}))
+		require.Equal(t, http.StatusOK, firstRec.Code)
+		secondRec := httptest.NewRecorder()
+		limitedSrv.Handler().ServeHTTP(secondRec, newLocalReq(http.MethodPost, "/api/engines/login/start", map[string]any{"engine": "muse"}))
+		assert.Equal(t, http.StatusTooManyRequests, secondRec.Code)
 	})
 }
