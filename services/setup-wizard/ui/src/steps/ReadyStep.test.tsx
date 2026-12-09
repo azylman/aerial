@@ -8,6 +8,7 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
   return {
     getStatus: vi.fn(),
     verifyDiscord: vi.fn(),
+    resolveDiscordChannel: vi.fn(),
     createGitHubManifest: vi.fn(),
     getGitHubInstallations: vi.fn(),
     bootstrap: vi.fn(),
@@ -41,6 +42,7 @@ describe('ReadyStep', () => {
       apiClient: makeMockClient(),
       assistantName: 'Nova',
       discordChannelId: '',
+      discordChannelName: '',
       currentStep: 8,
     });
   });
@@ -156,6 +158,35 @@ describe('ReadyStep', () => {
     await waitFor(() => {
       expect(screen.getByText('Onboarding chat returned status: skipped_active.')).toBeTruthy();
       expect(screen.getByText('System health alerts: already_exists.')).toBeTruthy();
+    });
+  });
+
+  it('displays resolved #channel-name across descriptions, meta row, and onboarding banner', async () => {
+    const client = makeMockClient();
+    useWizardStore.setState({
+      apiClient: client,
+      assistantName: 'Nova',
+      discordChannelId: '111222333444555666',
+      discordChannelName: '#suletta-dev',
+    });
+
+    render(<ReadyStep />);
+
+    expect(
+      screen.getByText(
+        'Nova will introduce itself in #suletta-dev, walk through routines and apps, and personalize its tone.',
+      ),
+    ).toBeTruthy();
+    const channelEl = screen.getByText('#suletta-dev');
+    expect(channelEl.tagName).toBe('STRONG');
+    expect(channelEl.getAttribute('title')).toBe('111222333444555666');
+    expect(
+      screen.getByText('Toggle the background routines you want delivered to #suletta-dev.'),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start Onboarding Chat' }));
+    await waitFor(() => {
+      expect(screen.getByText('Onboarding chat started in #suletta-dev (queued).')).toBeTruthy();
     });
   });
 });

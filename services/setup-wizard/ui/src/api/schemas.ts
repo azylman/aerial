@@ -23,6 +23,13 @@ export interface DiscordBotIdentity {
   message_content_intent?: boolean;
 }
 
+export interface DiscordChannelInfo {
+  id: string;
+  name: string;
+  guild_id?: string;
+  guild_name?: string;
+}
+
 export interface StatusResponse {
   mode: WizardMode;
   mode_info?: ModeInfo;
@@ -308,6 +315,23 @@ export function parseDiscordBotIdentity(value: unknown): DiscordBotIdentity {
   if (inviteUrl !== undefined) out.invite_url = inviteUrl;
   const intent = asBoolean(value['message_content_intent']);
   if (intent !== undefined) out.message_content_intent = intent;
+  return out;
+}
+
+export function parseDiscordChannelInfo(value: unknown): DiscordChannelInfo {
+  if (!isRecord(value)) {
+    throw new Error('Invalid Discord channel response');
+  }
+  const id = asString(value['id']);
+  const name = asString(value['name']);
+  if (id === undefined || name === undefined) {
+    throw new Error('Discord channel response missing id or name');
+  }
+  const out: DiscordChannelInfo = { id, name };
+  const guildId = asString(value['guild_id']);
+  if (guildId !== undefined) out.guild_id = guildId;
+  const guildName = asString(value['guild_name']);
+  if (guildName !== undefined) out.guild_name = guildName;
   return out;
 }
 

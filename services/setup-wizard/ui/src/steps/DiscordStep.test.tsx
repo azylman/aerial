@@ -16,6 +16,7 @@ describe('DiscordStep', () => {
       assistantName: 'Aerial',
       avatarUrl: null,
       discordChannelId: '',
+      discordChannelName: '',
       selectedAddons: [],
       theme: 'dark',
       banner: null,
@@ -160,5 +161,63 @@ describe('DiscordStep', () => {
       expect(screen.getByText('Verified Discord bot @plain_bot.')).toBeTruthy();
     });
     expect(useWizardStore.getState().assistantName).toBe('Custom');
+  });
+
+  it('resolves Discord channel name with guild and strips leading hash', async () => {
+    useWizardStore.setState({
+      status: { mode: 'day2', configured_keys: { DISCORD_BOT_TOKEN: true } },
+    });
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(
+        JSON.stringify({
+          id: '123456789012345678',
+          name: '#suletta-dev',
+          guild_id: '987654321098765432',
+          guild_name: 'Asticassia',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+
+    fireEvent.change(screen.getByLabelText('Default Discord Channel ID'), {
+      target: { value: '123456789012345678' },
+    });
+
+    expect(screen.getByText('Checking channel…')).toBeTruthy();
+
+    await waitFor(() => {
+      expect(screen.getByText('#suletta-dev')).toBeTruthy();
+    });
+    expect(screen.getByText('· Asticassia')).toBeTruthy();
+    expect(useWizardStore.getState().discordChannelName).toBe('suletta-dev');
+  });
+
+  it('shows non-blocking warning hint when channel resolution fails and keeps Continue enabled', async () => {
+    useWizardStore.setState({
+      status: { mode: 'day2', configured_keys: { DISCORD_BOT_TOKEN: true } },
+    });
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(JSON.stringify({ error: 'forbidden' }), { status: 403 }),
+    );
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+
+    fireEvent.change(screen.getByLabelText('Default Discord Channel ID'), {
+      target: { value: '123456789012345678' },
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          'Could not resolve channel — make sure the bot is invited to your server and has access to this channel.',
+        ),
+      ).toBeTruthy();
+    });
+    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(useWizardStore.getState().discordChannelName).toBe('');
   });
 });

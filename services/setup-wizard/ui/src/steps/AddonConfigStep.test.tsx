@@ -8,6 +8,7 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
   return {
     getStatus: vi.fn(),
     verifyDiscord: vi.fn(),
+    resolveDiscordChannel: vi.fn(),
     createGitHubManifest: vi.fn(),
     getGitHubInstallations: vi.fn(),
     bootstrap: vi.fn(),

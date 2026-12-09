@@ -20,6 +20,7 @@ export default function ReadyStep() {
   const assistantName = useWizardStore((s) => s.assistantName);
   const timezone = useWizardStore((s) => s.timezone);
   const discordChannelId = useWizardStore((s) => s.discordChannelId);
+  const discordChannelName = useWizardStore((s) => s.discordChannelName);
   const setStep = useWizardStore((s) => s.setStep);
 
   const [testState, setTestState] = useState<ActionState>({ kind: 'idle' });
@@ -29,6 +30,8 @@ export default function ReadyStep() {
   const [routinesState, setRoutinesState] = useState<ActionState>({ kind: 'idle' });
 
   const targetChannel = discordChannelId.trim();
+  const normalizedChannelName = discordChannelName.trim().replace(/^#+/, '');
+  const channelLabel = normalizedChannelName ? `#${normalizedChannelName}` : '';
 
   async function handleTestTurn(e: FormEvent): Promise<void> {
     e.preventDefault();
@@ -38,7 +41,7 @@ export default function ReadyStep() {
       setTestState({
         kind: 'success',
         message: res.enqueued
-          ? `Onboarding chat started in channel ${res.channel_id} (${res.status}).`
+          ? `Onboarding chat started in ${channelLabel || `channel ${res.channel_id}`} (${res.status}).`
           : `Onboarding chat returned status: ${res.status}.`,
       });
     } catch (err: unknown) {
@@ -102,14 +105,21 @@ export default function ReadyStep() {
           </div>
           <p className="ready-card-desc">
             {targetChannel
-              ? `${assistantName} will introduce itself, walk through routines and apps, and personalize its tone in your default Discord channel.`
+              ? `${assistantName} will introduce itself in ${channelLabel || 'your default Discord channel'}, walk through routines and apps, and personalize its tone.`
               : 'Set a Default Discord Channel ID in Step 2 to start your onboarding chat or enable starter routines.'}
           </p>
           <div className="ready-channel-row">
             {targetChannel ? (
               <>
                 <span className="ready-channel-meta">
-                  Channel <code className="inline-channel-id">{targetChannel}</code>
+                  Channel{' '}
+                  {channelLabel ? (
+                    <strong className="inline-channel-name" title={targetChannel}>
+                      {channelLabel}
+                    </strong>
+                  ) : (
+                    <code className="inline-channel-id">{targetChannel}</code>
+                  )}
                   {' · '}
                   <button type="button" className="text-link-btn" onClick={() => setStep(2)}>
                     Change
@@ -143,7 +153,8 @@ export default function ReadyStep() {
             <span className="badge badge-ok">Uses your timezone</span>
           </div>
           <p className="ready-card-desc">
-            Toggle the background routines you want delivered to your default Discord channel.
+            Toggle the background routines you want delivered to{' '}
+            {channelLabel || 'your default Discord channel'}.
           </p>
           <div className="switch-group">
             <label className="switch-row">
