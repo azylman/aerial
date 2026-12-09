@@ -309,7 +309,7 @@ describe('QuickstartSteps Component', () => {
     cleanup();
   });
 
-  it('renders full setup guide with PAT, Discord bot, and copyable bootstrap script', async () => {
+  it('renders full setup guide with config repo, Discord bot, and copyable bootstrap script', async () => {
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, {
       clipboard: {

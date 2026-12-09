@@ -27,7 +27,7 @@ export const REFERENCE_CATEGORY: HandbookCategory = {
               rows: [
                 [
                   '`./scripts/quickstart.sh`',
-                  'Create the private config repository, install k3s and Flux CLI, seed bootstrap secrets, and start cluster reconciliation.',
+                  'Install k3s and Flux CLI if missing, install Flux controllers, and deploy the First-Boot Web Setup Wizard.',
                   '`--help`',
                 ],
                 [
@@ -197,14 +197,9 @@ bazel build //web/site:dist`,
               headers: ['Setting / Variable', 'Scope', 'Description'],
               rows: [
                 [
-                  '`GITHUB_PAT`, `DISCORD_BOT_TOKEN`',
-                  'Bootstrap env vars',
-                  'Export `GITHUB_PAT` before running `./scripts/quickstart.sh` for headless CLI mode (unset defaults to the web Setup Wizard).',
-                ],
-                [
-                  '`GITHUB_OWNER`, `AERIAL_CONFIG_REPO`, `AERIAL_TEMPLATE_REPO`, `KUBECONFIG`, `AERIAL_WAIT_TIMEOUT`, `AERIAL_POD_CREATE_TIMEOUT_SECONDS`',
+                  '`KUBECONFIG`, `AERIAL_BOOTSTRAP_MANIFESTS`, `AERIAL_WAIT_TIMEOUT`',
                   'Optional quickstart env vars',
-                  'Customize cluster bootstrap repository, kubeconfig path, and readiness timeout.',
+                  'Customize kubeconfig path, Setup Wizard manifest source, and rollout timeout.',
                 ],
                 [
                   '`ATLAS_DEV_URL`',

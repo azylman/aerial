@@ -18,46 +18,26 @@ export const QUICKSTART_COMMAND =
 export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
   {
     id: 1,
-    title: 'Create a GitHub Personal Access Token',
-    badge: 'GitHub PAT',
+    title: 'Create Your Private Config Repository',
+    badge: 'Config Repo',
     summary:
-      'Generate a GitHub token so the bootstrap script can create your private configuration repository and register Flux CD deploy keys.',
+      'Create a private configuration repository from the starter template. The Setup Wizard will create a least-privilege GitHub App and open a pull request to wire it up.',
     checklist: [
       <>
         Open{' '}
-        <a href="https://github.com/settings/tokens" target="_blank" rel="noopener noreferrer">
-          GitHub Settings → Developer settings → Personal access tokens
-        </a>
-        .
-      </>,
-      <>
-        Create a{' '}
-        <a href="https://github.com/settings/tokens/new" target="_blank" rel="noopener noreferrer">
-          Classic token
-        </a>{' '}
-        with the <code>repo</code> scope, or a{' '}
-        <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">
-          Fine-grained token
-        </a>{' '}
-        with <strong>Repository access</strong> set to <strong>All repositories</strong> and{' '}
-        <strong>Administration (read/write)</strong>, <strong>Contents (read/write)</strong>, and{' '}
-        <strong>Metadata (read-only)</strong>.
-      </>,
-      <>
-        Copy the generated token to provide as <code>GITHUB_PAT</code> when running the bootstrap script.
-      </>,
-    ],
-    notes: [
-      <>
-        The script uses the token in memory to generate your private configuration repository from{' '}
         <a href="https://github.com/azylman/aerial-config-example" target="_blank" rel="noopener noreferrer">
           azylman/aerial-config-example
-        </a>
-        .
+        </a>{' '}
+        and click <strong>Use this template → Create a new repository</strong>.
       </>,
       <>
-        Credentials are synced into in-cluster Infisical and never written in plaintext to <code>.git/config</code>.
+        Name it <code>aerial-config</code> (or any name you prefer) and set visibility to <strong>Private</strong>.
       </>,
+      'Copy the repository URL to paste into the Setup Wizard after bootstrapping.',
+    ],
+    notes: [
+      'Aerial separates the generic open-source engine from your private configuration, persona rules, and cluster overrides.',
+      'During setup, the Setup Wizard uses the GitHub App manifest flow to create a scoped GitHub App in your browser—no long-lived Personal Access Tokens required.',
     ],
   },
   {
@@ -75,7 +55,7 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
         , create a <strong>New Application</strong>, and open the <strong>Bot</strong> tab.
       </>,
       <>
-        Click <strong>Reset Token</strong> and copy the bot token to provide as <code>DISCORD_BOT_TOKEN</code>.
+        Click <strong>Reset Token</strong> and copy the bot token to paste into the Setup Wizard.
       </>,
       <>
         Under <strong>Privileged Gateway Intents</strong>, enable <strong>Message Content Intent</strong> (and{' '}
@@ -103,9 +83,9 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
   {
     id: 3,
     title: 'Run the Quickstart Bootstrap Script',
-    badge: 'Automated Bootstrap',
+    badge: 'Web Setup Wizard',
     summary:
-      'Run the single bootstrap command on a fresh Linux host. By default (when GITHUB_PAT is unset), it deploys the web Setup Wizard; export GITHUB_PAT to run headless CLI bootstrap.',
+      'Run the single bootstrap command on a fresh Linux host to install k3s and Flux, deploy the First-Boot Setup Wizard, and finish setup in your browser.',
     command: QUICKSTART_COMMAND,
     notes: [
       <>
@@ -118,23 +98,14 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
           scripts/quickstart.sh
         </a>{' '}
         before running: installs single-node k3s (with Traefik disabled so NGINX Gateway Fabric handles ingress) and
-        the Flux CLI if missing.
+        the Flux CLI if missing, runs <code>flux install</code>, and applies <code>k8s/bootstrap/</code>.
       </>,
       <>
-        <strong>Default web wizard mode</strong> (<code>GITHUB_PAT</code> unset): create a private config repo from{' '}
-        <a href="https://github.com/azylman/aerial-config-example" target="_blank" rel="noopener noreferrer">
-          azylman/aerial-config-example
-        </a>
-        , then open the printed <code>localhost</code> port-forward URL for the Setup Wizard (<code>k8s/bootstrap/</code>)
-        to create a least-privilege GitHub App, install it on your config repo, verify your Discord bot token, configure
-        your LLM engine, and bootstrap Flux CD in the browser.
+        Open the printed <code>kubectl port-forward</code> URL at <code>http://localhost:8090</code> for the Setup
+        Wizard to create your least-privilege GitHub App, install it on your config repo, verify your Discord bot
+        token, configure your LLM engine, and bootstrap Flux CD in the browser.
       </>,
-      <>
-        <strong>Headless CLI mode</strong> (<code>GITHUB_PAT</code> exported): creates your private configuration
-        repository, seeds <code>Secret/aerial-bootstrap-secrets</code>, bootstraps Flux CD, and launches interactive{' '}
-        <code>agy</code> CLI authentication once <code>RestateDeployment/eri-restate</code> is ready.
-      </>,
-      'In-cluster Infisical and External Secrets Operator initialize automatically, sync credentials, and delete the temporary bootstrap secret.',
+      'Merge the generated bootstrap config PR in your config repository; in-cluster Infisical and External Secrets Operator initialize automatically, sync credentials, and delete the temporary bootstrap secret.',
       <>
         The default engine runs <code>aerial-eri-restate</code> with the Google Antigravity OCI{' '}
         <code>ImageVolume</code> (<code>aerial-harness-agy</code>); switch to <code>claude</code>, <code>codex</code>,

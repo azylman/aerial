@@ -49,7 +49,7 @@ Bootstrap Aerial on a single Linux host (minimum 4 vCPUs, 12 GiB RAM, 40 GB disk
 curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash
 ```
 
-By default (when `GITHUB_PAT` is unset), the bootstrap script installs `k3s` and `flux` if absent, deploys the First-Boot Setup Wizard, and prints the `kubectl port-forward` command to finish setup in your browser at `http://localhost:8090`. For headless CLI bootstrap, export `GITHUB_PAT` (and optionally `DISCORD_BOT_TOKEN`) before running the script so it creates your private `aerial-config` repository from [**`azylman/aerial-config-example`**](https://github.com/azylman/aerial-config-example), seeds Infisical via External Secrets Operator, and launches `agy` authentication in `eri-restate`.
+The bootstrap script installs `k3s` and `flux` if absent, deploys the First-Boot Setup Wizard, and prints the `kubectl port-forward` command to finish setup in your browser at `http://localhost:8090`. In the Setup Wizard, you create a scoped GitHub App via the manifest flow, install it on your private `aerial-config` repository (created from [**`azylman/aerial-config-example`**](https://github.com/azylman/aerial-config-example)), verify your Discord bot token, pick your LLM engine, and bootstrap Flux CD—which seeds Infisical via External Secrets Operator.
 
 > **Note:** The base quickstart manifest (`k8s/core-services.yaml`) runs the unified `ghcr.io/azylman/aerial-eri-restate` image paired with the Google Antigravity harness OCI `ImageVolume` (`ghcr.io/azylman/aerial-harness-agy:latest` mounted read-only at `/opt/harness`). Harnesses and optional toolchains are composed via Kubernetes OCI `ImageVolume` mounts so fresh pulls stay lightweight without per-harness image rebuilds.
 
@@ -60,7 +60,7 @@ kubectl get nodes
 kubectl get pods
 ```
 
-For step-by-step GitHub PAT and Discord bot setup, read the [Quickstart Guide](https://azylman.github.io/aerial/#quickstart). For multi-node HA PostgreSQL, GPU/kiosk node pinning, TLS, and S3 backups, read [Getting Started & Cluster Scaling](https://azylman.github.io/aerial/#/docs/getting-started/cluster-bootstrap).
+For step-by-step config repository and Discord bot setup, read the [Quickstart Guide](https://azylman.github.io/aerial/#quickstart). For multi-node HA PostgreSQL, GPU/kiosk node pinning, TLS, and S3 backups, read [Getting Started & Cluster Scaling](https://azylman.github.io/aerial/#/docs/getting-started/cluster-bootstrap).
 
 ### Choosing Your Agent Engine (OCI ImageVolumes)
 
@@ -98,7 +98,7 @@ To switch `eri-restate` to `claude`, `codex`, or `muse` instead of the default `
 
 Core `git-sync` initContainers default `GITSYNC_USERNAME` to empty and `GITSYNC_PAT_KEY` to `disabled` so GitHub App authentication works without PAT conflicts:
 
-- **Existing PAT-only installs upgrading**: Before or during upgrade, add `GITSYNC_USERNAME: "x-access-token"` and `GITSYNC_PAT_KEY: "GITHUB_PAT"` under `spec.postBuild.substitute` on `Kustomization/aerial-core` in `aerial-config/k8s/cluster-overrides.yaml`, or re-run `scripts/quickstart.sh` with `GITHUB_PAT` set (which enters headless mode and inserts both keys automatically if neither `GITHUB_APP_ID` nor `GITSYNC_PAT_KEY` is present).
+- **Existing PAT-only installs upgrading**: Before or during upgrade, add `GITSYNC_USERNAME: "x-access-token"` and `GITSYNC_PAT_KEY: "GITHUB_PAT"` under `spec.postBuild.substitute` on `Kustomization/aerial-core` in `aerial-config/k8s/cluster-overrides.yaml`.
 - **Switching to GitHub App auth**: Store `GITHUB_APP_PRIVATE_KEY` (RSA PEM) in Infisical so External Secrets Operator syncs it into `git-sync-secret`, set `GITHUB_APP_ID` and `GITHUB_APP_INSTALLATION_ID` under `spec.postBuild.substitute` on `Kustomization/aerial-core`, and remove `GITSYNC_USERNAME` and `GITSYNC_PAT_KEY`.
 
 ---
