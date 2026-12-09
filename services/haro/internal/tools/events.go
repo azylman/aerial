@@ -136,7 +136,7 @@ type WatchEventArgs struct {
 	TargetID   string `json:"target_id,omitempty"  jsonschema:"Alias for channel_id."`
 	ThreadID   string `json:"thread_id,omitempty"  jsonschema:"Alias for channel_id."`
 	Source     string `json:"source"               jsonschema:"Event source: 'vanadis_build', 'vanadis_chunk', 'flux', 'github', 'sms', 'bsky', 'x', or configured extra sources (e.g. 'camera')."`
-	Target     string `json:"target"               jsonschema:"Identifier of the target entity being watched: build/chunk ID for Vanadis, 'owner/repo' for flux, 'owner/repo[:branch]' for github, or E.164 phone number / '*' for sms."`
+	Target     string `json:"target"               jsonschema:"Identifier of the target entity being watched: build/chunk ID for Vanadis, 'owner/repo' for flux, 'owner/repo[:branch]', 'owner/repo:workflow:<filename>' (preferred for workflow_dispatch), or 'owner/repo:run:<id>' for github, or E.164 phone number / '*' for sms."`
 	EventType  string `json:"event_type"           jsonschema:"Type of event to watch: 'completed' or 'failed' (vanadis_build); 'merged', 'completed', or 'failed' (vanadis_chunk); 'sync_success' or 'sync_failed' (flux); 'pr_merged', 'ci_passed', or 'ci_failed' (github); 'received' (sms); or source-specific type for bsky/x/extra sources."`
 	Prompt     string `json:"prompt"               jsonschema:"Instructions to execute when the event triggers."`
 	Effort     string `json:"effort,omitempty"     jsonschema:"Effort tier: 'low', 'medium', or 'high'. Defaults to 'medium'."`

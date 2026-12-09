@@ -154,6 +154,7 @@ func TestPureHelpers_NormalizeEffort(t *testing.T) {
 }
 
 func TestPureHelpers_ValidateEventWatchSpec(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name          string
 		source        string
@@ -195,6 +196,19 @@ func TestPureHelpers_ValidateEventWatchSpec(t *testing.T) {
 		{"github empty branch rejected", "github", "aerial:", "ci_passed", nil, "", "", "", true},
 		{"github unmanaged repo rejected", "github", "unmanaged/repo:main", "ci_passed", nil, "", "", "", true},
 		{"github invalid event_type", "github", "aerial", "completed", nil, "", "", "", true},
+		{"github workflow yml ci_passed", "github", "azylman/aerial:workflow:local-vm-image.yml", "ci_passed", nil, "github", "azylman/aerial:workflow:local-vm-image.yml", "ci_passed", false},
+		{"github workflow yaml bare repo ci_failed", "github", "aerial:workflow:ci.yaml", "ci_failed", nil, "github", "azylman/aerial:workflow:ci.yaml", "ci_failed", false},
+		{"github run id ci_passed", "github", "azylman/aerial:run:48383395641", "ci_passed", nil, "github", "azylman/aerial:run:48383395641", "ci_passed", false},
+		{"github run id bare repo ci_failed", "github", "aerial:run:48383395641", "ci_failed", nil, "github", "azylman/aerial:run:48383395641", "ci_failed", false},
+		{"github workflow rejected for pr_merged", "github", "azylman/aerial:workflow:local-vm-image.yml", "pr_merged", nil, "", "", "", true},
+		{"github run rejected for pr_merged", "github", "azylman/aerial:run:48383395641", "pr_merged", nil, "", "", "", true},
+		{"github workflow with slash rejected", "github", "azylman/aerial:workflow:.github/workflows/ci.yml", "ci_passed", nil, "", "", "", true},
+		{"github workflow with dotdot rejected", "github", "azylman/aerial:workflow:..ci.yml", "ci_passed", nil, "", "", "", true},
+		{"github workflow non-yaml rejected", "github", "azylman/aerial:workflow:build.sh", "ci_passed", nil, "", "", "", true},
+		{"github workflow empty rejected", "github", "azylman/aerial:workflow:", "ci_passed", nil, "", "", "", true},
+		{"github run zero rejected", "github", "azylman/aerial:run:0", "ci_passed", nil, "", "", "", true},
+		{"github run non-numeric rejected", "github", "azylman/aerial:run:abc", "ci_passed", nil, "", "", "", true},
+		{"github run empty rejected", "github", "azylman/aerial:run:", "ci_passed", nil, "", "", "", true},
 		// sms
 		{"sms valid E.164 received", "sms", "+14155551234", "received", nil, "sms", "+14155551234", "received", false},
 		{"sms uppercase normalized E.164", "SMS", " +442079460958 ", "RECEIVED", nil, "sms", "+442079460958", "received", false},
@@ -217,6 +231,7 @@ func TestPureHelpers_ValidateEventWatchSpec(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			s, target, ev, err := ValidateEventWatchSpec(tc.source, tc.target, tc.eventType, tc.extraSources...)
 			require.Equal(t, tc.wantErr, err != nil, "ValidateEventWatchSpec() err = %v, wantErr = %v", err, tc.wantErr)
 			if !tc.wantErr {

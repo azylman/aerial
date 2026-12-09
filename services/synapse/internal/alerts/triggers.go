@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"path"
 	"strings"
 	"time"
 
@@ -111,6 +112,38 @@ func ExtractCheckRunHeadBranch(body []byte) string {
 	return strings.TrimPrefix(strings.TrimSpace(crPayload.CheckRun.CheckSuite.HeadBranch), "refs/heads/")
 }
 
+// ExtractWorkflowRunMetadata parses a workflow_run JSON payload to extract its
+// workflow filename, run ID, workflow name, and HTML URL.
+func ExtractWorkflowRunMetadata(body []byte) (workflowFile string, runID int64, workflowName string, htmlURL string) {
+	if len(body) == 0 {
+		return "", 0, "", ""
+	}
+	var wrPayload struct {
+		WorkflowRun struct {
+			Path    string `json:"path"`
+			ID      int64  `json:"id"`
+			Name    string `json:"name"`
+			HTMLURL string `json:"html_url"`
+		} `json:"workflow_run"`
+	}
+	if err := json.Unmarshal(body, &wrPayload); err != nil {
+		return "", 0, "", ""
+	}
+	rawPath := strings.TrimSpace(wrPayload.WorkflowRun.Path)
+	if rawPath != "" && !strings.HasSuffix(rawPath, "/") {
+		base := path.Base(rawPath)
+		if base != "" && base != "." && base != "/" && base != ".." {
+			workflowFile = base
+		}
+	}
+	if wrPayload.WorkflowRun.ID > 0 {
+		runID = wrPayload.WorkflowRun.ID
+	}
+	workflowName = strings.TrimSpace(wrPayload.WorkflowRun.Name)
+	htmlURL = strings.TrimSpace(wrPayload.WorkflowRun.HTMLURL)
+	return workflowFile, runID, workflowName, htmlURL
+}
+
 // ResolveGitHubTriggerEventType classifies a resolved GitHub event into an event trigger type.
 func ResolveGitHubTriggerEventType(res *ResolvedGitHubEvent) string {
 	if res == nil {
@@ -163,5 +196,28 @@ func EvaluateGitHubEventTriggers(ctx context.Context, bus pubsub.Bus, res *Resol
 	if branch != "" {
 		contextHeader = fmt.Sprintf("GitHub %s on %s:%s", eventType, repo, branch)
 	}
+
+	if res.Event == "workflow_run" {
+		workflowFile, runID, workflowName, htmlURL := ExtractWorkflowRunMetadata(body)
+		if workflowFile != "" {
+			targets = append(targets, repo+":workflow:"+workflowFile)
+		}
+		if runID > 0 {
+			targets = append(targets, fmt.Sprintf("%s:run:%d", repo, runID))
+		}
+		wfLabel := workflowName
+		if wfLabel == "" {
+			wfLabel = workflowFile
+		}
+		switch {
+		case wfLabel != "" && htmlURL != "":
+			contextHeader += fmt.Sprintf(" (%s: %s)", wfLabel, htmlURL)
+		case wfLabel != "":
+			contextHeader += fmt.Sprintf(" (%s)", wfLabel)
+		case htmlURL != "":
+			contextHeader += fmt.Sprintf(" (%s)", htmlURL)
+		}
+	}
+
 	FireEventTriggers(ctx, bus, "github", targets, eventType, contextHeader)
 }
