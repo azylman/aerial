@@ -37,6 +37,7 @@ go_test(
         "github_callback_test.go",
         "onboarding_test.go",
         "server_test.go",
+        "static_test.go",
     ],
     embed = [":server"],
     deps = [
