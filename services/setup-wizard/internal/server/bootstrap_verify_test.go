@@ -15,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/services/setup-wizard/internal/discordbot"
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
@@ -614,4 +615,71 @@ func TestHandleDiscordChannel_CacheAndInvalidationOnTokenChange(t *testing.T) {
 	assert.Equal(t, 2, disc.channelCalls)
 	assert.Equal(t, "token-b", disc.lastToken)
 	assert.JSONEq(t, `{"id":"123456789012345678","name":"renamed-channel"}`, rec3.Body.String())
+}
+
+func TestServer_BootstrapConfigChannels(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		systemChannelID string
+		discordInfo     discordbot.ChannelInfo
+		discordErr      error
+		wantChannelKey  string
+	}{
+		{
+			name:            "resolves channel name and writes default-deny config",
+			systemChannelID: "123456789012345678",
+			discordInfo:     discordbot.ChannelInfo{ID: "123456789012345678", Name: "aerial-dev"},
+			wantChannelKey:  "aerial-dev",
+		},
+		{
+			name:            "falls back to raw channel ID when ResolveChannel fails",
+			systemChannelID: "123456789012345678",
+			discordErr:      errors.New("discord unavailable"),
+			wantChannelKey:  "123456789012345678",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gh := &fakeGitHubApp{
+				pr: githubapp.PRResult{Number: 88, HTMLURL: "https://github.com/o/r/pull/88"},
+			}
+			s := NewServer(Deps{
+				K8s:       &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot}},
+				GitHubApp: gh,
+				Discord: &fakeDiscord{
+					channel:    tc.discordInfo,
+					channelErr: tc.discordErr,
+				},
+			})
+
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+				"discord_bot_token":      "bot-tok",
+				"system_channel_id":      tc.systemChannelID,
+				"config_repo_url":        "https://github.com/o/r",
+				"github_app_id":          101,
+				"github_installation_id": 202,
+				"github_private_key_pem": "PEM",
+			}))
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			patchedCfg := gh.lastPROpts.Files[configYAMLPath]
+			var parsed struct {
+				SystemChannel string                    `yaml:"system_channel"`
+				Channels      map[string]map[string]any `yaml:"channels"`
+			}
+			require.NoError(t, yaml.Unmarshal([]byte(patchedCfg), &parsed))
+			assert.Equal(t, tc.wantChannelKey, parsed.SystemChannel)
+			assert.Equal(t, map[string]any{"mode": "ignore"}, parsed.Channels["default"])
+			assert.Equal(t, map[string]any{
+				"mode":        "channel",
+				"wake_mode":   "mention",
+				"ignore_bots": true,
+			}, parsed.Channels[tc.wantChannelKey])
+		})
+	}
 }

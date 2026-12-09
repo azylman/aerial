@@ -882,6 +882,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		GitHubInstallationID: prParams.InstallationID,
 		Timezone:             req.Timezone,
 		AdminUser:            req.AdminUser,
+		SystemChannel:        s.resolveBootstrapSystemChannel(r.Context(), discordToken, req.SystemChannelID),
 	}
 	if err := s.openBootstrapConfigPR(r.Context(), prParams, ruleContent, cfgPatch, resp); err != nil {
 		writeError(w, http.StatusBadGateway, err)
@@ -906,6 +907,21 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))
+}
+
+func (s *Server) resolveBootstrapSystemChannel(ctx context.Context, discordToken, channelID string) string {
+	trimmed := strings.TrimSpace(channelID)
+	if trimmed == "" || s.deps.Discord == nil {
+		return trimmed
+	}
+	chInfo, err := s.deps.Discord.ResolveChannel(ctx, discordToken, trimmed)
+	if err != nil {
+		return trimmed
+	}
+	if resolvedName := strings.TrimSpace(chInfo.Name); resolvedName != "" {
+		return resolvedName
+	}
+	return trimmed
 }
 
 func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRParams, ruleContent string, cfgPatch harness.BootstrapConfigPatch, resp map[string]any) error {
