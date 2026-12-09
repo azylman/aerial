@@ -1,12 +1,12 @@
 // Playwright webServer: runs the real setup-wizard Go binary serving the Vite dist bundle
-// with SETUP_TOKEN enabled so guard.go 401 and CSRF checks run against the real server.
+// so guard.go Host and CSRF checks run against the real server.
 // Run `npm run build` first for local dev.
 
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { E2E_PORT, E2E_SETUP_TOKEN } from './constants.ts';
+import { E2E_PORT } from './constants.ts';
 
 const UI_DIR = resolve(import.meta.dirname, '..');
 const SERVICE_DIR = resolve(UI_DIR, '..');
@@ -55,7 +55,6 @@ const child: ChildProcess = spawn(resolve(bin), [], {
     PATH: process.env['PATH'] ?? '',
     PORT: String(E2E_PORT),
     STATIC_DIR: DIST,
-    SETUP_TOKEN: E2E_SETUP_TOKEN,
     HTTP_PROXY: DEAD,
     HTTPS_PROXY: DEAD,
     NO_PROXY: '127.0.0.1,localhost',

@@ -55,7 +55,6 @@ func TestBuildDeps_EnvParsing(t *testing.T) {
 		"STATIC_DIR":                 t.TempDir(),
 		"INFISICAL_TOKEN":            "tok-test",
 		"ALLOWED_HOSTS":              " setup.example.lan , , other.lan ",
-		"SETUP_TOKEN":                " tok-setup-123 ",
 		"GITHUB_APP_ID":              "42",
 		"GITHUB_APP_INSTALLATION_ID": "77",
 		"GITHUB_APP_PRIVATE_KEY":     "PEM-VALUE",
@@ -64,7 +63,6 @@ func TestBuildDeps_EnvParsing(t *testing.T) {
 	assert.NotNil(t, deps.Infisical)
 	assert.NotNil(t, deps.StaticFS)
 	assert.Equal(t, []string{"setup.example.lan", "other.lan"}, deps.GuardOptions.AllowedHosts)
-	assert.Equal(t, "tok-setup-123", deps.GuardOptions.SetupToken)
 	assert.Equal(t, int64(42), deps.GitHubAppID)
 	assert.Equal(t, int64(77), deps.GitHubAppInstallationID)
 	assert.Equal(t, "PEM-VALUE", deps.GitHubAppPrivateKeyPEM)
