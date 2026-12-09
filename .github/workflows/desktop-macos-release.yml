@@ -1,0 +1,115 @@
+name: Desktop macOS Release
+
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'apps/desktop/**'
+      - 'scripts/install-macos.sh'
+      - 'scripts/install-macos_test.sh'
+      - '.github/workflows/desktop-macos-release.yml'
+  push:
+    tags:
+      - 'desktop-*'
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-macos-release-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/desktop-') }}
+
+permissions: {}
+
+jobs:
+  test-installer:
+    name: Test macOS Installer Script
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate Shell Scripts and Run Installer Unit Tests
+        run: |
+          set -euo pipefail
+          bash -n apps/desktop/scripts/bundle-macos.sh
+          bash -n scripts/install-macos.sh
+          bash scripts/install-macos_test.sh
+
+  build:
+    name: Build macOS Bundle (${{ matrix.arch }})
+    needs: test-installer
+    if: >-
+      startsWith(github.ref, 'refs/tags/desktop-') ||
+      github.event_name == 'workflow_dispatch'
+    runs-on: macos-15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [ arm64, x86_64 ]
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bundle Aerial.app
+        env:
+          ARCH: ${{ matrix.arch }}
+          AERIAL_VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          bash apps/desktop/scripts/bundle-macos.sh "${ARCH}" dist
+
+      - name: Upload macOS Archive
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: aerial-macos-${{ matrix.arch }}
+          path: dist/Aerial-macos-${{ matrix.arch }}.tar.gz
+          retention-days: 7
+
+  release:
+    name: Publish macOS Desktop Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download macOS Archives
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum Aerial-macos-arm64.tar.gz Aerial-macos-x86_64.tar.gz > SHA256SUMS
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          target_args=()
+          if [[ "${REF_TYPE}" == "tag" ]]; then
+            tag="${REF_NAME}"
+          else
+            tag="desktop-$(date -u +%Y%m%d-%H%M%S)"
+            target_args=(--target "${GITHUB_SHA}")
+          fi
+          gh release create "${tag}" \
+            "${target_args[@]}" \
+            dist/Aerial-macos-arm64.tar.gz \
+            dist/Aerial-macos-x86_64.tar.gz \
+            dist/SHA256SUMS \
+            --title "Aerial Desktop ${tag}" \
+            --notes "macOS Aerial.app bundles (arm64 and x86_64) with bundled Lima."
