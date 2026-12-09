@@ -5,6 +5,7 @@ package discordbot
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,7 +25,26 @@ const (
 	invitePermissions    = "377957239872"
 	maxResponseBytes     = 1 << 20
 	maxAssistantNameLen  = 64
+	minSnowflakeLen      = 17
+	maxSnowflakeLen      = 20
 )
+
+var (
+	// ErrInvalidChannelID indicates a Discord channel ID is not a 17-20 digit snowflake.
+	ErrInvalidChannelID = errors.New("discord channel ID must be 17-20 digits")
+	// ErrChannelForbidden indicates the Discord bot lacks access to the channel.
+	ErrChannelForbidden = errors.New("discord bot lacks access to channel")
+	// ErrChannelNotFound indicates the Discord channel was not found.
+	ErrChannelNotFound = errors.New("discord channel not found")
+)
+
+// ChannelInfo describes a resolved Discord channel and its optional guild name.
+type ChannelInfo struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	GuildID   string `json:"guild_id,omitempty"`
+	GuildName string `json:"guild_name,omitempty"`
+}
 
 // BotIdentity describes the verified Discord bot user and its invite URL.
 type BotIdentity struct {
@@ -125,36 +145,128 @@ func (c *Client) VerifyBotToken(ctx context.Context, token string) (BotIdentity,
 
 const messageContentIntentFlags int64 = (1 << 18) | (1 << 19)
 
-func (c *Client) checkMessageContentIntent(ctx context.Context, token string) *bool {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/applications/@me", http.NoBody)
+func (c *Client) getOptionalJSON(ctx context.Context, token, path string, dst any) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, http.NoBody)
 	if err != nil {
-		return nil
+		return false
 	}
 	req.Header.Set("Authorization", "Bot "+token)
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil
+		return false
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil
+		return false
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
-		return nil
+		return false
 	}
+	return json.Unmarshal(body, dst) == nil
+}
 
+func (c *Client) checkMessageContentIntent(ctx context.Context, token string) *bool {
 	var app struct {
 		Flags *int64 `json:"flags"`
 	}
-	if err := json.Unmarshal(body, &app); err != nil || app.Flags == nil {
+	if !c.getOptionalJSON(ctx, token, "/applications/@me", &app) || app.Flags == nil {
 		return nil
 	}
 	enabled := (*app.Flags & messageContentIntentFlags) != 0
 	return &enabled
+}
+
+// IsSnowflake reports whether s is a 17-20 ASCII digit Discord snowflake ID.
+func IsSnowflake(s string) bool {
+	if len(s) < minSnowflakeLen || len(s) > maxSnowflakeLen {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// ResolveChannel resolves a Discord channel ID to its name and optional guild
+// name using token without logging or echoing the token in errors or responses.
+func (c *Client) ResolveChannel(ctx context.Context, token, channelID string) (ChannelInfo, error) {
+	trimmedID := strings.TrimSpace(channelID)
+	if !IsSnowflake(trimmedID) {
+		return ChannelInfo{}, oops.In(errDomain).Wrapf(ErrInvalidChannelID, "validate discord channel id")
+	}
+	trimmedToken := strings.TrimSpace(token)
+	if trimmedToken == "" {
+		return ChannelInfo{}, oops.In(errDomain).New("bot token is required")
+	}
+	sanitizer.RegisterSensitiveTokens(trimmedToken)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/channels/"+url.PathEscape(trimmedID), http.NoBody)
+	if err != nil {
+		return ChannelInfo{}, oops.In(errDomain).Wrapf(err, "build discord channel request")
+	}
+	req.Header.Set("Authorization", "Bot "+trimmedToken)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return ChannelInfo{}, oops.In(errDomain).Wrapf(err, "resolve discord channel")
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return ChannelInfo{}, oops.In(errDomain).Wrapf(err, "read discord channel response")
+	}
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return ChannelInfo{}, oops.In(errDomain).With("status_code", resp.StatusCode).Wrapf(ErrChannelForbidden, "discord channel lookup")
+	case resp.StatusCode == http.StatusNotFound:
+		return ChannelInfo{}, oops.In(errDomain).With("status_code", resp.StatusCode).Wrapf(ErrChannelNotFound, "discord channel lookup")
+	case resp.StatusCode < 200 || resp.StatusCode >= 300:
+		return ChannelInfo{}, oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("discord channel lookup failed with status %d", resp.StatusCode)
+	}
+
+	var ch struct {
+		ID      string `json:"id"`
+		Name    string `json:"name"`
+		GuildID string `json:"guild_id"`
+	}
+	if err := json.Unmarshal(body, &ch); err != nil {
+		return ChannelInfo{}, oops.In(errDomain).Wrapf(err, "decode discord channel response")
+	}
+	id := strings.TrimSpace(ch.ID)
+	name := strings.TrimSpace(ch.Name)
+	if id == "" || name == "" {
+		return ChannelInfo{}, oops.In(errDomain).New("discord channel response missing id or name")
+	}
+	guildID := strings.TrimSpace(ch.GuildID)
+	var guildName string
+	if guildID != "" {
+		guildName = c.lookupGuildName(ctx, trimmedToken, guildID)
+	}
+
+	return ChannelInfo{
+		ID:        id,
+		Name:      name,
+		GuildID:   guildID,
+		GuildName: guildName,
+	}, nil
+}
+
+func (c *Client) lookupGuildName(ctx context.Context, token, guildID string) string {
+	var guild struct {
+		Name string `json:"name"`
+	}
+	if !c.getOptionalJSON(ctx, token, "/guilds/"+url.PathEscape(guildID), &guild) {
+		return ""
+	}
+	return strings.TrimSpace(guild.Name)
 }
 
 // BuildAvatarURL returns the Discord CDN avatar URL for botID and avatarHash,

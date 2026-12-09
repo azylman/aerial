@@ -370,3 +370,248 @@ func TestVerifyBotToken_InvalidBaseURL(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "build discord verify request")
 }
+
+func TestIsSnowflake(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		in   string
+		want bool
+	}{
+		{name: "17 digits", in: "12345678901234567", want: true},
+		{name: "18 digits", in: "123456789012345678", want: true},
+		{name: "20 digits", in: "12345678901234567890", want: true},
+		{name: "16 digits too short", in: "1234567890123456", want: false},
+		{name: "21 digits too long", in: "123456789012345678901", want: false},
+		{name: "non-digit", in: "12345678901234567a", want: false},
+		{name: "empty", in: "", want: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, IsSnowflake(tc.in))
+		})
+	}
+}
+
+func TestResolveChannel_SuccessAndGuildFallback(t *testing.T) {
+	t.Parallel()
+
+	const secretToken = "super-secret-bot-token-channel"
+	tests := []struct {
+		name        string
+		channelBody string
+		guildStatus int
+		guildBody   string
+		closeGuild  bool
+		want        ChannelInfo
+	}{
+		{
+			name:        "channel with guild name",
+			channelBody: `{"id":"123456789012345678","name":"suletta-dev","guild_id":"987654321098765432"}`,
+			guildStatus: http.StatusOK,
+			guildBody:   `{"id":"987654321098765432","name":"  My Server  "}`,
+			want: ChannelInfo{
+				ID:        "123456789012345678",
+				Name:      "suletta-dev",
+				GuildID:   "987654321098765432",
+				GuildName: "My Server",
+			},
+		},
+		{
+			name:        "channel without guild id",
+			channelBody: `{"id":"123456789012345678","name":"dm-channel"}`,
+			want: ChannelInfo{
+				ID:   "123456789012345678",
+				Name: "dm-channel",
+			},
+		},
+		{
+			name:        "guild lookup 403 still returns channel",
+			channelBody: `{"id":"123456789012345678","name":"suletta-dev","guild_id":"987654321098765432"}`,
+			guildStatus: http.StatusForbidden,
+			guildBody:   `{"message":"403: Forbidden"}`,
+			want: ChannelInfo{
+				ID:      "123456789012345678",
+				Name:    "suletta-dev",
+				GuildID: "987654321098765432",
+			},
+		},
+		{
+			name:        "guild lookup invalid json still returns channel",
+			channelBody: `{"id":"123456789012345678","name":"suletta-dev","guild_id":"987654321098765432"}`,
+			guildStatus: http.StatusOK,
+			guildBody:   `{bad json`,
+			want: ChannelInfo{
+				ID:      "123456789012345678",
+				Name:    "suletta-dev",
+				GuildID: "987654321098765432",
+			},
+		},
+		{
+			name:        "guild lookup transport error still returns channel",
+			channelBody: `{"id":"123456789012345678","name":"suletta-dev","guild_id":"987654321098765432"}`,
+			closeGuild:  true,
+			want: ChannelInfo{
+				ID:      "123456789012345678",
+				Name:    "suletta-dev",
+				GuildID: "987654321098765432",
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodGet, r.Method)
+				assert.Equal(t, "Bot "+secretToken, r.Header.Get("Authorization"))
+				switch r.URL.Path {
+				case "/channels/123456789012345678":
+					_, _ = w.Write([]byte(tc.channelBody))
+				case "/guilds/987654321098765432":
+					if tc.closeGuild {
+						closeTestConn(w)
+						return
+					}
+					w.WriteHeader(tc.guildStatus)
+					_, _ = w.Write([]byte(tc.guildBody))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			c := NewClient(srv.URL, srv.Client())
+			got, err := c.ResolveChannel(t.Context(), secretToken, " 123456789012345678 ")
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func closeTestConn(w http.ResponseWriter) {
+	if hj, ok := w.(http.Hijacker); ok {
+		if conn, _, err := hj.Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	}
+}
+
+func TestResolveChannel_ErrorsAndNoTokenEcho(t *testing.T) {
+	t.Parallel()
+
+	const secretToken = "never-echo-channel-token-888"
+
+	tests := []struct {
+		name         string
+		token        string
+		channelID    string
+		status       int
+		body         string
+		wantSentinel error
+		wantErr      string
+	}{
+		{
+			name:         "invalid snowflake",
+			token:        secretToken,
+			channelID:    "not-a-snowflake",
+			wantSentinel: ErrInvalidChannelID,
+		},
+		{
+			name:      "empty token",
+			token:     "   ",
+			channelID: "123456789012345678",
+			wantErr:   "bot token is required",
+		},
+		{
+			name:         "unauthorized 401",
+			token:        secretToken,
+			channelID:    "123456789012345678",
+			status:       http.StatusUnauthorized,
+			body:         `{"message":"401: Unauthorized"}`,
+			wantSentinel: ErrChannelForbidden,
+		},
+		{
+			name:         "forbidden 403",
+			token:        secretToken,
+			channelID:    "123456789012345678",
+			status:       http.StatusForbidden,
+			body:         `{"message":"403: Forbidden"}`,
+			wantSentinel: ErrChannelForbidden,
+		},
+		{
+			name:         "not found 404",
+			token:        secretToken,
+			channelID:    "123456789012345678",
+			status:       http.StatusNotFound,
+			body:         `{"message":"Unknown Channel"}`,
+			wantSentinel: ErrChannelNotFound,
+		},
+		{
+			name:      "upstream 500",
+			token:     secretToken,
+			channelID: "123456789012345678",
+			status:    http.StatusInternalServerError,
+			body:      `internal error`,
+			wantErr:   "status 500",
+		},
+		{
+			name:      "invalid json",
+			token:     secretToken,
+			channelID: "123456789012345678",
+			status:    http.StatusOK,
+			body:      `{not json`,
+			wantErr:   "decode discord channel response",
+		},
+		{
+			name:      "missing name",
+			token:     secretToken,
+			channelID: "123456789012345678",
+			status:    http.StatusOK,
+			body:      `{"id":"123456789012345678"}`,
+			wantErr:   "missing id or name",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(srv.Close)
+
+			c := NewClient(srv.URL, srv.Client())
+			_, err := c.ResolveChannel(t.Context(), tc.token, tc.channelID)
+			require.Error(t, err)
+			if tc.wantSentinel != nil {
+				assert.ErrorIs(t, err, tc.wantSentinel)
+			}
+			if tc.wantErr != "" {
+				assert.ErrorContains(t, err, tc.wantErr)
+			}
+			assert.NotContains(t, err.Error(), secretToken)
+		})
+	}
+}
+
+func TestResolveChannel_TransportAndBaseURLErrors(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	srv.Close()
+
+	c := NewClient(srv.URL, srv.Client())
+	_, err := c.ResolveChannel(t.Context(), "tok-123", "123456789012345678")
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "resolve discord channel")
+
+	badClient := NewClient("http://\x7f", nil)
+	_, err = badClient.ResolveChannel(t.Context(), "tok-123", "123456789012345678")
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "build discord channel request")
+}
