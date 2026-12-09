@@ -6,7 +6,8 @@ usage() {
 Usage: quickstart.sh [-h | --help]
 Bootstrap an Aerial cluster on a single-node k3s host from scratch.
 Installs k3s and the Flux CLI if missing, deploys the First-Boot Setup Wizard
-from k8s/bootstrap/, and prints the kubectl port-forward command for http://localhost:8090.
+from k8s/bootstrap/ on NodePort 30090, and prints its direct URL (with a
+kubectl port-forward fallback for firewalled cloud VMs).
 EOF
 }
 
@@ -39,5 +40,13 @@ install_k3s_if_missing; install_flux_and_dirs; flux install
 echo "Deploying First-Boot Setup Wizard from $BOOTSTRAP_REF..."
 if [ -d "$BOOTSTRAP_REF" ]; then kubectl apply -k "$BOOTSTRAP_REF"; else kubectl apply -f "$BOOTSTRAP_REF"; fi
 kubectl rollout status deployment/setup-wizard -n default --timeout="${AERIAL_WAIT_TIMEOUT:-5m}"
-echo "Setup Wizard is ready. Open http://localhost:8090 after forwarding:"
-echo "  kubectl port-forward -n default svc/setup-wizard 8090:8090"
+host_ip=""
+if command -v hostname >/dev/null 2>&1; then
+  host_ip="$(hostname -I 2>/dev/null | awk '{for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && $i !~ /^127\./) { print $i; exit }}' || true)"
+fi
+host_ip="${host_ip:-localhost}"
+echo "Setup Wizard is ready. Open http://${host_ip}:30090"
+if [ "$host_ip" != "localhost" ]; then
+  echo "  (or http://localhost:30090 if running locally)"
+fi
+echo "  Fallback for firewalled cloud VMs: kubectl port-forward -n default svc/setup-wizard 8090:8090 (then http://localhost:8090)"
