@@ -30,7 +30,8 @@ func TestServer_GitHubCallbackAcceptNegotiation(t *testing.T) {
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &manifest))
 		u, err := url.Parse(manifest.RedirectURL)
 		require.NoError(t, err)
-		st := u.Query().Get("state")
+		assert.Empty(t, u.Query().Get("state"))
+		st := rec.Header().Get("X-Aerial-Manifest-State")
 		require.NotEmpty(t, st)
 		return st
 	}

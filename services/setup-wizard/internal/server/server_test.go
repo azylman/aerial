@@ -335,9 +335,11 @@ func TestServer_GitHubManifestAndCallback(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &manifest))
 	assert.Equal(t, "aerial-setup", manifest.Name)
+	assert.Equal(t, "http://setup.lan:8090/api/github/callback", manifest.RedirectURL)
 	u, err := url.Parse(manifest.RedirectURL)
 	require.NoError(t, err)
-	state := u.Query().Get("state")
+	assert.Empty(t, u.Query().Get("state"))
+	state := rec.Header().Get("X-Aerial-Manifest-State")
 	require.NotEmpty(t, state)
 
 	// Missing or invalid state must be rejected with 403.
@@ -1039,9 +1041,6 @@ func TestServer_CallbackAndStorageEdgeGuards(t *testing.T) {
 		"config_repo_name":       "r",
 	}))
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
-
-	// appendQueryParam preserves invalid URL unchanged.
-	assert.Equal(t, "not-a-url", appendQueryParam("not-a-url", "k", "v"))
 
 	// Expired manifest state is rejected on direct consumption.
 	empty.mu.Lock()
