@@ -21,15 +21,17 @@ import (
 )
 
 type stubClient struct {
-	mu           sync.Mutex
-	err          error
-	blobData     []byte
-	blobMime     string
-	feedLimit    int
-	searchLimit  int
-	searchSort   string
-	searchAuthor string
-	dmInput      atproto.SendMessageInput
+	mu            sync.Mutex
+	err           error
+	blobData      []byte
+	blobMime      string
+	feedLimit     int
+	searchLimit   int
+	searchSort    string
+	searchAuthor  string
+	dmInput       atproto.SendMessageInput
+	followActor   string
+	unfollowActor string
 }
 
 func (s *stubClient) CreatePost(_ context.Context, _ atproto.CreatePostInput) (*atproto.CreatePostOutput, error) {
@@ -40,6 +42,34 @@ func (s *stubClient) CreatePost(_ context.Context, _ atproto.CreatePostInput) (*
 }
 
 func (s *stubClient) DeletePost(_ context.Context, _ string) error { return s.err }
+
+func (s *stubClient) Follow(_ context.Context, actor string) (*atproto.FollowOutput, error) {
+	s.mu.Lock()
+	s.followActor = actor
+	s.mu.Unlock()
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &atproto.FollowOutput{
+		URI:        "at://did:plc:1/app.bsky.graph.follow/f1",
+		CID:        "cid-f1",
+		SubjectDID: "did:plc:target",
+	}, nil
+}
+
+func (s *stubClient) Unfollow(_ context.Context, actor string) (*atproto.UnfollowOutput, error) {
+	s.mu.Lock()
+	s.unfollowActor = actor
+	s.mu.Unlock()
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &atproto.UnfollowOutput{
+		Unfollowed: true,
+		URI:        "at://did:plc:1/app.bsky.graph.follow/f1",
+		SubjectDID: "did:plc:target",
+	}, nil
+}
 
 func (s *stubClient) UploadBlob(_ context.Context, data []byte, mime string) (*atproto.BlobRef, error) {
 	s.mu.Lock()
@@ -141,7 +171,7 @@ func connectTestMCP(t *testing.T, client mcpserver.BlueskyClient) *mcp.ClientSes
 	return sess
 }
 
-func TestAccountHandler_ListsAll12Tools(t *testing.T) {
+func TestAccountHandler_ListsAll14Tools(t *testing.T) {
 	t.Parallel()
 
 	sess := connectTestMCP(t, &stubClient{})
@@ -149,8 +179,10 @@ func TestAccountHandler_ListsAll12Tools(t *testing.T) {
 	require.NoError(t, err)
 
 	names := make([]string, 0, len(res.Tools))
+	byName := make(map[string]*mcp.Tool, len(res.Tools))
 	for _, tool := range res.Tools {
 		names = append(names, tool.Name)
+		byName[tool.Name] = tool
 		require.NotNil(t, tool.Annotations, "tool %s missing annotations", tool.Name)
 		require.NotNil(t, tool.Annotations.DestructiveHint)
 		require.NotNil(t, tool.Annotations.OpenWorldHint)
@@ -162,6 +194,8 @@ func TestAccountHandler_ListsAll12Tools(t *testing.T) {
 		"bsky_upload_blob",
 		"bsky_send_dm",
 		"bsky_accept_convo",
+		"bsky_follow",
+		"bsky_unfollow",
 		"bsky_get_profile",
 		"bsky_get_author_feed",
 		"bsky_get_post_thread",
@@ -170,6 +204,14 @@ func TestAccountHandler_ListsAll12Tools(t *testing.T) {
 		"bsky_list_convos",
 		"bsky_get_messages",
 	}, names)
+
+	assert.False(t, byName["bsky_follow"].Annotations.ReadOnlyHint)
+	assert.False(t, *byName["bsky_follow"].Annotations.DestructiveHint)
+	assert.True(t, byName["bsky_follow"].Annotations.IdempotentHint)
+
+	assert.False(t, byName["bsky_unfollow"].Annotations.ReadOnlyHint)
+	assert.True(t, *byName["bsky_unfollow"].Annotations.DestructiveHint)
+	assert.True(t, byName["bsky_unfollow"].Annotations.IdempotentHint)
 }
 
 func TestAccountHandler_AllToolsSuccess(t *testing.T) {
@@ -188,6 +230,8 @@ func TestAccountHandler_AllToolsSuccess(t *testing.T) {
 		{"bsky_upload_blob", map[string]any{"data_base64": b64, "mime_type": "image/png"}},
 		{"bsky_send_dm", map[string]any{"text": "yo", "convo_id": "c1", "recipient_did": "did:plc:peer"}},
 		{"bsky_accept_convo", map[string]any{"convo_id": "c1"}},
+		{"bsky_follow", map[string]any{"actor": "alice.example.com"}},
+		{"bsky_unfollow", map[string]any{"actor": "bob.example.com"}},
 		{"bsky_get_profile", map[string]any{}},
 		{"bsky_get_author_feed", map[string]any{"limit": 500}},
 		{"bsky_get_post_thread", map[string]any{"uri": "at://did:plc:1/app.bsky.feed.post/1"}},
@@ -214,6 +258,8 @@ func TestAccountHandler_AllToolsSuccess(t *testing.T) {
 	assert.Equal(t, "latest", stub.searchSort)
 	assert.Equal(t, "alice.example.com", stub.searchAuthor)
 	assert.Equal(t, atproto.SendMessageInput{Text: "yo", ConvoID: "c1", RecipientDID: "did:plc:peer"}, stub.dmInput)
+	assert.Equal(t, "alice.example.com", stub.followActor)
+	assert.Equal(t, "bob.example.com", stub.unfollowActor)
 }
 
 func TestAccountHandler_AllToolsInBandError(t *testing.T) {
@@ -233,6 +279,8 @@ func TestAccountHandler_AllToolsInBandError(t *testing.T) {
 		{"bsky_upload_blob", map[string]any{"data_base64": b64, "mime_type": "image/png"}, "bsky_upload_blob failed: upstream boom"},
 		{"bsky_send_dm", map[string]any{"text": "yo", "convo_id": "c1"}, "bsky_send_dm failed: upstream boom"},
 		{"bsky_accept_convo", map[string]any{"convo_id": "c1"}, "bsky_accept_convo failed: upstream boom"},
+		{"bsky_follow", map[string]any{"actor": "alice.example.com"}, "bsky_follow failed: upstream boom"},
+		{"bsky_unfollow", map[string]any{"actor": "bob.example.com"}, "bsky_unfollow failed: upstream boom"},
 		{"bsky_get_profile", map[string]any{}, "bsky_get_profile failed: upstream boom"},
 		{"bsky_get_author_feed", map[string]any{}, "bsky_get_author_feed failed: upstream boom"},
 		{"bsky_get_post_thread", map[string]any{"uri": "at://did:plc:1/app.bsky.feed.post/1"}, "bsky_get_post_thread failed: upstream boom"},
