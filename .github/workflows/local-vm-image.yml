@@ -114,7 +114,7 @@ jobs:
           packer build -color=false -var "arch=${ARCH}" -var "accelerator=${accel}" deploy/local/packer
 
       - name: Upload VM Image Artifact
-        uses: actions/upload-artifact@b4b15b8c3e6ac1072a049d5b769f53e0202704f5 # v4.6.0
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
           name: aerial-k3s-${{ matrix.arch }}
           path: deploy/local/packer/output-aerial-local-${{ matrix.arch }}/aerial-k3s-${{ matrix.arch }}.qcow2
