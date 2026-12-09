@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +14,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/services/setup-wizard/internal/discordbot"
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
+	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
 
 func TestHandleBootstrap_VerifyAppAccess(t *testing.T) {
@@ -236,4 +239,57 @@ func TestDefaultGitHubAppClient_VerifyAppAccess(t *testing.T) {
 			assert.NotContains(t, gotErr.Error(), tc.pem)
 		})
 	}
+}
+
+func TestServer_VerifiedDiscordTokenPersistsAcrossStatusAndBootstrap(t *testing.T) {
+	t.Parallel()
+
+	k8s := &fakeK8s{
+		modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot},
+	}
+	gh := &fakeGitHubApp{
+		pr: githubapp.PRResult{Number: 12, HTMLURL: "https://github.com/o/r/pull/12"},
+	}
+	s := NewServer(Deps{
+		K8s:       k8s,
+		GitHubApp: gh,
+		Discord: &fakeDiscord{
+			id: discordbot.BotIdentity{
+				ID:            "123",
+				Username:      "aerial_bot",
+				SuggestedName: "Aerial",
+				InviteURL:     discordbot.BuildInviteURL("123"),
+			},
+		},
+	})
+	h := s.Handler()
+
+	// Verify Discord bot token first.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/discord/verify", map[string]string{"bot_token": "  verified-tok-123  "}))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	// GET /api/status in First-Boot mode (Infisical == nil) must report DISCORD_BOT_TOKEN: true.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/status", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	var statusResp struct {
+		Mode           k8sboot.Mode    `json:"mode"`
+		ConfiguredKeys map[string]bool `json:"configured_keys"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &statusResp))
+	assert.Equal(t, k8sboot.ModeFirstBoot, statusResp.Mode)
+	assert.True(t, statusResp.ConfiguredKeys["DISCORD_BOT_TOKEN"])
+
+	// POST /api/bootstrap with empty discord_bot_token falls back to the verified token.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token":      "",
+		"config_repo_url":        "https://github.com/o/r.git",
+		"github_app_id":          42,
+		"github_installation_id": 77,
+		"github_private_key_pem": "PEM",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, []byte("verified-tok-123"), k8s.secrets["DISCORD_BOT_TOKEN"])
 }
