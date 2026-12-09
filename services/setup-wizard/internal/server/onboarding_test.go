@@ -370,7 +370,9 @@ func TestServer_TestTurn(t *testing.T) {
 						promptText, _ := gotReq["prompt"].(string)
 						assert.Contains(t, promptText, "just finished setting you up")
 						assert.Contains(t, promptText, "mentioned in Discord")
+						assert.Contains(t, promptText, "other Discord channels or servers")
 						assert.Contains(t, promptText, "rules/persona/01-persona.md")
+						assert.Contains(t, promptText, "config.yaml")
 						assert.NotEmpty(t, gotReq["timestamp"])
 					}
 					w.Header().Set("Content-Type", "application/json")

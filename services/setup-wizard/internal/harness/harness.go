@@ -4,6 +4,7 @@ package harness
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -323,11 +324,13 @@ type BootstrapConfigPatch struct {
 	GitHubInstallationID int64
 	Timezone             string
 	AdminUser            string
+	SystemChannel        string
 }
 
-// MergeBootstrapConfigYAML merges GitHub App credentials, timezone, and admin_users
-// into an existing aerial-config/config.yaml document while preserving unrelated keys.
-// It returns changed=true only when at least one field was added or updated.
+// MergeBootstrapConfigYAML merges GitHub App credentials, timezone, admin_users,
+// and default-deny channel routing into an existing aerial-config/config.yaml
+// document while preserving unrelated keys. It returns changed=true only when
+// at least one field was added or updated.
 func MergeBootstrapConfigYAML(existingYAML string, opts BootstrapConfigPatch) (string, bool, error) {
 	doc := map[string]any{}
 	if strings.TrimSpace(existingYAML) != "" {
@@ -376,6 +379,14 @@ func MergeBootstrapConfigYAML(existingYAML string, opts BootstrapConfigPatch) (s
 		}
 	}
 
+	channelChanged, err := mergeSystemChannelConfig(doc, opts.SystemChannel)
+	if err != nil {
+		return "", false, err
+	}
+	if channelChanged {
+		changed = true
+	}
+
 	if !changed {
 		return existingYAML, false, nil
 	}
@@ -411,4 +422,52 @@ func extractStringSlice(v any) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+func mergeSystemChannelConfig(doc map[string]any, rawChannel string) (bool, error) {
+	ch := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(rawChannel), "#"))
+	if ch == "" {
+		return false, nil
+	}
+	changed := false
+	if doc["system_channel"] != ch {
+		doc["system_channel"] = ch
+		changed = true
+	}
+	channels, created, err := ensureChannelsMap(doc)
+	if err != nil {
+		return false, err
+	}
+	if created {
+		changed = true
+	}
+	wantDefault := map[string]any{"mode": "ignore"}
+	if !reflect.DeepEqual(channels["default"], wantDefault) {
+		channels["default"] = wantDefault
+		changed = true
+	}
+	wantChannel := map[string]any{
+		"mode":        "channel",
+		"wake_mode":   "mention",
+		"ignore_bots": true,
+	}
+	if !reflect.DeepEqual(channels[ch], wantChannel) {
+		channels[ch] = wantChannel
+		changed = true
+	}
+	return changed, nil
+}
+
+func ensureChannelsMap(doc map[string]any) (map[string]any, bool, error) {
+	rawChannels, exists := doc["channels"]
+	if !exists || rawChannels == nil {
+		channels := map[string]any{}
+		doc["channels"] = channels
+		return channels, true, nil
+	}
+	channels, ok := rawChannels.(map[string]any)
+	if !ok {
+		return nil, false, oops.In(errDomain).Errorf("channels must be a map, got %T", rawChannels)
+	}
+	return channels, false, nil
 }

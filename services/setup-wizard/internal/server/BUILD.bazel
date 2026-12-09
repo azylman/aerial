@@ -52,5 +52,6 @@ go_test(
         "//services/setup-wizard/internal/k8sboot",
         "@com_github_stretchr_testify//assert:go_default_library",
         "@com_github_stretchr_testify//require:go_default_library",
+        "@in_gopkg_yaml_v3//:go_default_library",
     ],
 )

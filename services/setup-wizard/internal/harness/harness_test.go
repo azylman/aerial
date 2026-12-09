@@ -353,6 +353,124 @@ func TestMergeBootstrapConfigYAML(t *testing.T) {
 	}
 }
 
+func TestMergeBootstrapConfigYAML_SystemChannel(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		existing       string
+		systemChannel  string
+		wantChanged    bool
+		wantErr        bool
+		wantSysChannel string
+		wantChanKey    string
+		wantPreserved  string
+	}{
+		{
+			name:           "empty config sets system_channel and default-deny channels",
+			existing:       "",
+			systemChannel:  "aerial-dev",
+			wantChanged:    true,
+			wantSysChannel: "aerial-dev",
+			wantChanKey:    "aerial-dev",
+		},
+		{
+			name:           "strips leading hash and trims whitespace",
+			existing:       "timezone: UTC\n",
+			systemChannel:  " #general ",
+			wantChanged:    true,
+			wantSysChannel: "general",
+			wantChanKey:    "general",
+		},
+		{
+			name: "preserves unrelated channel overrides",
+			existing: `timezone: UTC
+channels:
+  other-room:
+    mode: thread
+    wake_mode: all
+`,
+			systemChannel:  "aerial-dev",
+			wantChanged:    true,
+			wantSysChannel: "aerial-dev",
+			wantChanKey:    "aerial-dev",
+			wantPreserved:  "other-room",
+		},
+		{
+			name: "idempotent when system_channel and channels already match",
+			existing: `system_channel: aerial-dev
+channels:
+  default:
+    mode: ignore
+  aerial-dev:
+    mode: channel
+    wake_mode: mention
+    ignore_bots: true
+`,
+			systemChannel:  "aerial-dev",
+			wantChanged:    false,
+			wantSysChannel: "aerial-dev",
+			wantChanKey:    "aerial-dev",
+		},
+		{
+			name: "updates default mode when not ignore",
+			existing: `system_channel: aerial-dev
+channels:
+  default:
+    mode: channel
+  aerial-dev:
+    mode: channel
+    wake_mode: mention
+    ignore_bots: true
+`,
+			systemChannel:  "aerial-dev",
+			wantChanged:    true,
+			wantSysChannel: "aerial-dev",
+			wantChanKey:    "aerial-dev",
+		},
+		{
+			name:          "non-map channels returns error",
+			existing:      "channels: invalid\n",
+			systemChannel: "aerial-dev",
+			wantErr:       true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, changed, err := MergeBootstrapConfigYAML(tc.existing, BootstrapConfigPatch{
+				SystemChannel: tc.systemChannel,
+			})
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantChanged, changed)
+
+			var parsed struct {
+				SystemChannel string                    `yaml:"system_channel"`
+				Channels      map[string]map[string]any `yaml:"channels"`
+			}
+			require.NoError(t, yaml.Unmarshal([]byte(got), &parsed))
+			assert.Equal(t, tc.wantSysChannel, parsed.SystemChannel)
+			assert.Equal(t, map[string]any{"mode": "ignore"}, parsed.Channels["default"])
+			assert.Equal(t, map[string]any{
+				"mode":        "channel",
+				"wake_mode":   "mention",
+				"ignore_bots": true,
+			}, parsed.Channels[tc.wantChanKey])
+			if tc.wantPreserved != "" {
+				assert.Equal(t, map[string]any{
+					"mode":      "thread",
+					"wake_mode": "all",
+				}, parsed.Channels[tc.wantPreserved])
+			}
+		})
+	}
+}
+
 func TestValidateEngineConfig(t *testing.T) {
 	t.Parallel()
 
