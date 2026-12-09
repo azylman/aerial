@@ -641,6 +641,20 @@
 
   /* API: GitHub Manifest & Installations */
   async function startGitHubManifest() {
+    var hostname = (window.location.hostname || '').toLowerCase();
+    if (
+      hostname.endsWith('.lan') ||
+      hostname.endsWith('.local') ||
+      hostname.endsWith('.internal') ||
+      hostname.endsWith('.home')
+    ) {
+      showStatus(
+        'github-manifest-status',
+        'GitHub rejects private .lan/.local callback hostnames. Open the setup wizard via its LAN IP address (e.g. http://<host-ip>:30090) or http://localhost:30090 (via SSH/IAP tunnel) and try again.',
+        true
+      );
+      return;
+    }
     try {
       var callbackURL = new URL(apiURL('api/github/callback'), window.location.origin).toString();
       var setupURL = new URL(apiURL('api/github/setup-callback'), window.location.origin).toString();
