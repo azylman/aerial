@@ -12,6 +12,7 @@ Universal coding, testing, verification, scratch workspace (`scripts/aerial-pr.s
 - **Vanadis Multi-Chunk Build Orchestration & DAG Authoring**: [`../vanadis-build-orchestration/SKILL.md`](../vanadis-build-orchestration/SKILL.md)
 - **Event-Driven CI & RoboRev Remediation**: [`../ci-remediation/SKILL.md`](../ci-remediation/SKILL.md)
 - **Resilient System Design (Restate & NATS JetStream)**: [`../system-design-resilience/SKILL.md`](../system-design-resilience/SKILL.md)
+- **Web Frontends & Go-Embedded UIs**: [`../frontend-design/SKILL.md`](../frontend-design/SKILL.md)
 
 ---
 
@@ -45,6 +46,7 @@ Scale review rigor and subagent orchestration dynamically by blast radius:
 ### Review Panel Composition & Subagent Execution Invariants
 - **4 Disciplines**: 3 domain specialists dynamically tailored to the change (e.g., Systems/Concurrency, Architecture, Security, Data Integrity, or PWA/Frontend when user-facing UI is touched) + 1 mandatory Adversarial Devil's Advocate.
 - **Restate & Vanadis Audit References**: For plans or diffs touching Restate services, Virtual Objects, or durable workflows (`github.com/restatedev/sdk-go`), audit against [`../system-design-resilience/references/restate-workflows.md`](../system-design-resilience/references/restate-workflows.md). For Tier 2/3 Vanadis build plans, audit DAG disjointness, non-mutating pre-cutover action gates, in-flight control-plane continuity, and Phase 1 seam isolation against [`../vanadis-build-orchestration/SKILL.md`](../vanadis-build-orchestration/SKILL.md).
+- **Frontend & Shared Manifest Audits**: Planners and Tier 2/3 review panels must load [`../frontend-design/SKILL.md`](../frontend-design/SKILL.md) whenever a plan creates or modifies any web UI (including Go-embedded UIs) and audit shared `k8s/*.yaml` `NodePort` / port-collision and routing blast radius on production clusters.
 - **Single Consolidated Subagent**: Always run the multi-agent review panel inside a **single `research` subagent** (`role: "PlanAndDiffReviewer"`, `TypeName: "research"`). Never spawn multiple parallel review subagents.
 
 ---
