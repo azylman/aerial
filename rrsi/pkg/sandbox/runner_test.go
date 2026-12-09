@@ -262,12 +262,13 @@ func verifyRunInnerCase(t *testing.T, tc runInnerCase) {
 	if !syncer.called || !pool.closed {
 		require.FailNowf(t, "test failed", "expected syncer.called=%v and pool.closed=%v", syncer.called, pool.closed)
 	}
-	if pool.gotPrompt != CanonicalEvalPrompt() ||
+	if !strings.HasPrefix(pool.gotPrompt, CanonicalEvalPrompt()) ||
+		!strings.Contains(pool.gotPrompt, cleanRoomExecutionNote) ||
 		!strings.Contains(pool.gotPrompt, "Design and implement the service specified") ||
 		!strings.Contains(pool.gotPrompt, "DESIGN.md") ||
 		!strings.Contains(pool.gotPrompt, "/workspace/requirements.md") ||
 		!strings.Contains(pool.gotPrompt, "/workspace/.env") {
-		require.FailNowf(t, "test failed", "expected canonical eval prompt requesting design, DESIGN.md, /workspace/requirements.md, and /workspace/.env, got %q", pool.gotPrompt)
+		require.FailNowf(t, "test failed", "expected canonical eval prompt with clean-room note requesting design, DESIGN.md, /workspace/requirements.md, and /workspace/.env, got %q", pool.gotPrompt)
 	}
 	if pool.gotTarget != "eval-"+tc.engine || pool.gotCfg.Engine != tc.engine || pool.gotCfg.Cwd != ws || pool.gotCfg.GeminiHomeDir != filepath.Join(root, "data", "runtimes", "discord") {
 		require.FailNowf(t, "test failed", "unexpected pool wiring: target=%q cfg=%+v", pool.gotTarget, pool.gotCfg)
@@ -399,7 +400,7 @@ func TestRunTrial(t *testing.T) {
 	if err != nil {
 		require.FailNowf(t, "test failed", "RunTrial() error = %v", err)
 	}
-	if res.ExitCode != 0 || res.SkillSHA == "" || len(res.SymlinkedSkills) != 2 {
+	if res.ExitCode != 0 || res.SkillSHA == "" || len(res.SymlinkedSkills) != 8 {
 		require.FailNowf(t, "test failed", "unexpected TrialResult: %+v", res)
 	}
 	joinedBwrap := strings.Join(capturedBwrap, " ")
@@ -710,24 +711,17 @@ func TestResolveEvalPrompt(t *testing.T) {
 	t.Parallel()
 
 	customShare := t.TempDir()
-	if err := os.WriteFile(filepath.Join(customShare, evalPromptFilename), []byte("  Custom eval prompt  \n"), 0o644); err != nil {
-		require.FailNowf(t, "test failed", "write custom prompt: %v", err)
-	}
-	if got := resolveEvalPrompt(customShare); got != "Custom eval prompt" {
-		require.FailNowf(t, "test failed", "resolveEvalPrompt(custom) = %q, want %q", got, "Custom eval prompt")
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(customShare, evalPromptFilename), []byte("  Custom eval prompt  \n"), 0o644))
+	wantCustom := "Custom eval prompt\n\n" + cleanRoomExecutionNote
+	require.Equal(t, wantCustom, resolveEvalPrompt(customShare))
+
+	wantCanonical := CanonicalEvalPrompt() + "\n\n" + cleanRoomExecutionNote
 
 	blankShare := t.TempDir()
-	if err := os.WriteFile(filepath.Join(blankShare, evalPromptFilename), []byte("  \n\t "), 0o644); err != nil {
-		require.FailNowf(t, "test failed", "write blank prompt: %v", err)
-	}
-	if got := resolveEvalPrompt(blankShare); got != CanonicalEvalPrompt() {
-		require.FailNowf(t, "test failed", "resolveEvalPrompt(blank) = %q, want canonical prompt", got)
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(blankShare, evalPromptFilename), []byte("  \n\t "), 0o644))
+	require.Equal(t, wantCanonical, resolveEvalPrompt(blankShare))
 
-	if got := resolveEvalPrompt(t.TempDir()); got != CanonicalEvalPrompt() {
-		require.FailNowf(t, "test failed", "resolveEvalPrompt(missing) = %q, want canonical prompt", got)
-	}
+	require.Equal(t, wantCanonical, resolveEvalPrompt(t.TempDir()))
 }
 
 func TestRunTrialReuseClearsWorkspace(t *testing.T) {

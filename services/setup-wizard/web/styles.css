@@ -1296,6 +1296,10 @@ textarea:focus {
   min-width: 0;
 }
 
+.gh-step-card.done {
+  border-color: rgb(var(--ae-ok-rgb) / 0.35);
+}
+
 .gh-step-num {
   display: inline-flex;
   align-items: center;
@@ -1310,6 +1314,85 @@ textarea:focus {
   font-size: 0.78rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+.gh-step-num.done {
+  background: rgb(var(--ae-ok-rgb) / 0.16);
+  border-color: rgb(var(--ae-ok-rgb) / 0.45);
+  color: var(--ae-ok);
+  font-size: 0.85rem;
+}
+
+.hero-badge-ok {
+  background: rgb(var(--ae-ok-rgb) / 0.16);
+  border-color: rgb(var(--ae-ok-rgb) / 0.4);
+  color: var(--ae-ok);
+}
+
+.token-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(0 0 0 / 0.65);
+  backdrop-filter: blur(6px);
+  overscroll-behavior: contain;
+}
+
+.token-modal-backdrop.hidden {
+  display: none;
+}
+
+.token-modal-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 22px;
+  border-radius: 18px;
+  background: var(--ae-surface);
+  border: 1px solid var(--ae-border);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.token-modal-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--ae-ink);
+}
+
+.token-modal-sub {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--ae-ink-muted);
+  line-height: 1.45;
+}
+
+.token-cmd-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ae-surface-elevated);
+  border: 1px solid var(--ae-border);
+}
+
+.token-cmd-box code {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.76rem;
+  color: var(--ae-ink);
+  word-break: break-all;
+}
+
+.token-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .gh-step-title {
