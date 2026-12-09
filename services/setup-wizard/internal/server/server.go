@@ -48,6 +48,7 @@ const (
 	addonBluesky         = "bluesky"
 	addonGoogle          = "google"
 	addonX               = "x"
+	addonTailscaleFunnel = "tailscale-funnel"
 	oauthYAMLPath        = "services/egress-proxy/oauth.yaml"
 	manifestStateTTL     = 15 * time.Minute
 	discordVerifyFailTTL = 30 * time.Second
@@ -1120,6 +1121,7 @@ type configureAddonRequest struct {
 
 	ProjectID          string               `json:"project_id,omitempty"`
 	Secrets            map[string]string    `json:"secrets,omitempty"`
+	Hostname           string               `json:"hostname,omitempty"`
 	ClientID           string               `json:"client_id,omitempty"`
 	CallbackBaseURL    string               `json:"callback_base_url,omitempty"`
 	Accounts           []socialAccountInput `json:"accounts,omitempty"`
@@ -1151,8 +1153,8 @@ func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.upsertAddonSecrets(r.Context(), req.ProjectID, req.Secrets); err != nil {
-		writeError(w, http.StatusBadGateway, err)
+	if status, err := s.upsertAddonSecrets(r.Context(), req.ProjectID, req.Secrets); err != nil {
+		writeError(w, status, err)
 		return
 	}
 
@@ -1218,6 +1220,16 @@ func renderAddonPayload(name string, req configureAddonRequest) (addons.Rendered
 		return addons.RenderHomeAssistantAddon(), http.StatusOK, nil
 	case "cloudflare":
 		return addons.RenderCloudflareAddon(), http.StatusOK, nil
+	case addonTailscaleFunnel:
+		authKey := strings.TrimSpace(req.Secrets["TAILSCALE_AUTHKEY"])
+		if authKey == "" {
+			return addons.RenderedAddon{}, http.StatusBadRequest, oops.In(errDomain).New("TAILSCALE_AUTHKEY is required")
+		}
+		if !strings.HasPrefix(authKey, "tskey-auth-") {
+			return addons.RenderedAddon{}, http.StatusBadRequest, oops.In(errDomain).New("TAILSCALE_AUTHKEY must start with tskey-auth- (use an auth key, not an OAuth client secret)")
+		}
+		rendered, err := addons.RenderTailscaleFunnelAddon(req.Hostname)
+		return rendered, http.StatusBadRequest, err
 	default:
 		return addons.RenderedAddon{}, http.StatusNotFound, oops.In(errDomain).With("addon", name).Errorf("unknown addon %q", name)
 	}
@@ -1264,29 +1276,29 @@ func validateAddonSecretKeys(submitted map[string]string, allowed []string) erro
 	return nil
 }
 
-func (s *Server) upsertAddonSecrets(ctx context.Context, projectID string, secrets map[string]string) error {
+func (s *Server) upsertAddonSecrets(ctx context.Context, projectID string, secrets map[string]string) (int, error) {
 	if len(secrets) == 0 {
-		return nil
+		return http.StatusOK, nil
 	}
 	if s.deps.Infisical == nil {
-		return oops.In(errDomain).New("infisical client is required to store addon secrets")
+		return http.StatusServiceUnavailable, oops.In(errDomain).New("Infisical is still starting; wait a moment and try again")
 	}
 	pid := strings.TrimSpace(projectID)
 	if pid == "" {
 		pid = s.resolveProjectID(ctx, "")
 	}
 	if pid == "" {
-		return oops.In(errDomain).New("infisical project_id could not be resolved")
+		return http.StatusServiceUnavailable, oops.In(errDomain).New("Infisical is still starting (project not ready yet); wait a moment and try again")
 	}
 	for k, v := range secrets {
 		if strings.TrimSpace(v) == "" {
 			continue
 		}
 		if err := s.deps.Infisical.UpsertSecret(ctx, pid, s.deps.InfisicalEnv, k, strings.TrimSpace(v)); err != nil {
-			return err
+			return http.StatusBadGateway, err
 		}
 	}
-	return nil
+	return http.StatusOK, nil
 }
 
 func (s *Server) maybeProvisionGoogleHeartbeat(ctx context.Context, name string, req configureAddonRequest) string {

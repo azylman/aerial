@@ -38,6 +38,7 @@ go_test(
         "onboarding_test.go",
         "server_test.go",
         "static_test.go",
+        "tailscale_funnel_test.go",
     ],
     embed = [":server"],
     deps = [

@@ -216,6 +216,8 @@ var secretKeySubstrings = []string{
 	"pem",
 	"api_key",
 	"apikey",
+	"auth_key",
+	"authkey",
 	"credential",
 }
 

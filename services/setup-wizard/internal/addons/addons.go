@@ -16,7 +16,12 @@ import (
 
 const errDomain = "setup-wizard.addons"
 
-var aliasPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+var (
+	aliasPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+	hostnamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+)
+
+const defaultTailscaleFunnelHostname = "aerial-edge"
 
 // RenderedAddon is the deterministic output of an addon renderer.
 type RenderedAddon struct {
@@ -364,8 +369,37 @@ func conflictingOAuth2Provider(providers, fragProviders map[string]any) string {
 	return ""
 }
 
+// RenderTailscaleFunnelAddon renders the Flux Kustomization and required
+// Infisical secret key for the opt-in userspace Tailscale Funnel addon.
+func RenderTailscaleFunnelAddon(hostname string) (RenderedAddon, error) {
+	h := strings.TrimSpace(hostname)
+	if h == "" {
+		h = defaultTailscaleFunnelHostname
+	}
+	if !hostnamePattern.MatchString(h) {
+		return RenderedAddon{}, oops.In(errDomain).
+			With("hostname", h).
+			Errorf("invalid tailscale funnel hostname %q: must be a lowercase DNS label", h)
+	}
+	return RenderedAddon{
+		Files: map[string]string{
+			"k8s/addons/tailscale-funnel.yaml": renderFluxKustomizationWithSubstitute(
+				"addon-tailscale-funnel",
+				"./k8s/addons/tailscale-funnel",
+				map[string]string{"TAILSCALE_FUNNEL_HOSTNAME": h},
+			),
+		},
+		SecretKeys: []string{"TAILSCALE_AUTHKEY"},
+		MCPServers: map[string]string{},
+	}, nil
+}
+
 func renderFluxKustomization(name, path string) string {
-	return strings.Join([]string{
+	return renderFluxKustomizationWithSubstitute(name, path, nil)
+}
+
+func renderFluxKustomizationWithSubstitute(name, path string, substitute map[string]string) string {
+	lines := []string{
 		"apiVersion: kustomize.toolkit.fluxcd.io/v1",
 		"kind: Kustomization",
 		"metadata:",
@@ -378,8 +412,20 @@ func renderFluxKustomization(name, path string) string {
 		"  sourceRef:",
 		"    kind: GitRepository",
 		"    name: aerial",
-		"",
-	}, "\n")
+	}
+	if len(substitute) > 0 {
+		keys := make([]string, 0, len(substitute))
+		for k := range substitute {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		lines = append(lines, "  postBuild:", "    substitute:")
+		for _, k := range keys {
+			lines = append(lines, "      "+k+": "+substitute[k])
+		}
+	}
+	lines = append(lines, "")
+	return strings.Join(lines, "\n")
 }
 
 func envUpper(alias string) string {
