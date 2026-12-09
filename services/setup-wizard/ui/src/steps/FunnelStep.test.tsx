@@ -75,7 +75,7 @@ describe('FunnelStep', () => {
     expect(configureAddon).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByLabelText('Tailscale Auth Key'), {
-      target: { value: 'tskey-auth-k123-abc' },
+      target: { value: 'EXAMPLE-PLACEHOLDER-TAILSCALE-AUTH-KEY' },
     });
     fireEvent.change(screen.getByLabelText('Funnel Hostname (optional)'), {
       target: { value: 'my-aerial' },
@@ -87,7 +87,7 @@ describe('FunnelStep', () => {
     });
 
     expect(configureAddon).toHaveBeenCalledWith('tailscale-funnel', {
-      secrets: { TAILSCALE_AUTHKEY: 'tskey-auth-k123-abc' },
+      secrets: { TAILSCALE_AUTHKEY: 'EXAMPLE-PLACEHOLDER-TAILSCALE-AUTH-KEY' },
       hostname: 'my-aerial',
     });
     expect(
@@ -120,7 +120,7 @@ describe('FunnelStep', () => {
     expect(screen.getByText(/Secret storage may still be initializing/)).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Tailscale Auth Key'), {
-      target: { value: 'tskey-auth-early' },
+      target: { value: 'EXAMPLE-PLACEHOLDER-EARLY-KEY' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Enable Tailscale Funnel' }));
 
@@ -183,7 +183,7 @@ describe('FunnelStep', () => {
     render(<FunnelStep />);
 
     fireEvent.change(screen.getByLabelText('Tailscale Auth Key'), {
-      target: { value: 'tskey-auth-bad' },
+      target: { value: 'EXAMPLE-PLACEHOLDER-INVALID-KEY' },
     });
     fireEvent.change(screen.getByLabelText('Funnel Hostname (optional)'), {
       target: { value: '   ' },
@@ -194,7 +194,7 @@ describe('FunnelStep', () => {
       expect(screen.getByRole('alert').textContent).toContain('Invalid auth key');
     });
     expect(configureAddon).toHaveBeenCalledWith('tailscale-funnel', {
-      secrets: { TAILSCALE_AUTHKEY: 'tskey-auth-bad' },
+      secrets: { TAILSCALE_AUTHKEY: 'EXAMPLE-PLACEHOLDER-INVALID-KEY' },
     });
 
     // Non-Error rejection fallback

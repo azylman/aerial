@@ -473,3 +473,145 @@ func TestServer_DiscordVerifyFallsBackToInfisicalToken(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, recNoRead.Code)
 	assert.Empty(t, discNoRead.lastToken)
 }
+
+func TestHandleDiscordChannel_Statuses(t *testing.T) {
+	t.Parallel()
+
+	const secretToken = "secret-discord-bot-token-xyz"
+	const validChannelID = "123456789012345678"
+
+	tests := []struct {
+		name           string
+		nilDiscord     bool
+		verifyToken    string
+		channelID      string
+		channelErr     error
+		wantStatus     int
+		wantErrContain string
+	}{
+		{
+			name:           "503 when discord client not configured",
+			nilDiscord:     true,
+			channelID:      validChannelID,
+			wantStatus:     http.StatusServiceUnavailable,
+			wantErrContain: "discord client not configured",
+		},
+		{
+			name:           "400 when channel id invalid",
+			verifyToken:    secretToken,
+			channelID:      "not-a-snowflake",
+			wantStatus:     http.StatusBadRequest,
+			wantErrContain: "17-20 digits",
+		},
+		{
+			name:           "409 when bot token not configured",
+			channelID:      validChannelID,
+			wantStatus:     http.StatusConflict,
+			wantErrContain: "verified before resolving channels",
+		},
+		{
+			name:           "403 when bot lacks access",
+			verifyToken:    secretToken,
+			channelID:      validChannelID,
+			channelErr:     discordbot.ErrChannelForbidden,
+			wantStatus:     http.StatusForbidden,
+			wantErrContain: "lacks access",
+		},
+		{
+			name:           "404 when channel not found",
+			verifyToken:    secretToken,
+			channelID:      validChannelID,
+			channelErr:     discordbot.ErrChannelNotFound,
+			wantStatus:     http.StatusNotFound,
+			wantErrContain: "not found",
+		},
+		{
+			name:           "502 on upstream discord error",
+			verifyToken:    secretToken,
+			channelID:      validChannelID,
+			channelErr:     errors.New("discord upstream timeout"),
+			wantStatus:     http.StatusBadGateway,
+			wantErrContain: "upstream timeout",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var disc DiscordClient
+			if !tc.nilDiscord {
+				disc = &fakeDiscord{
+					id:         discordbot.BotIdentity{ID: "999", Username: "Aerial"},
+					channelErr: tc.channelErr,
+				}
+			}
+			s := NewServer(Deps{Discord: disc})
+			h := s.Handler()
+
+			if tc.verifyToken != "" {
+				vrec := httptest.NewRecorder()
+				h.ServeHTTP(vrec, newLocalReq(http.MethodPost, "/api/discord/verify", map[string]string{"bot_token": tc.verifyToken}))
+				require.Equal(t, http.StatusOK, vrec.Code)
+			}
+
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/discord/channel/"+tc.channelID, nil))
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			assert.Contains(t, rec.Body.String(), tc.wantErrContain)
+			assert.NotContains(t, rec.Body.String(), secretToken)
+		})
+	}
+}
+
+func TestHandleDiscordChannel_CacheAndInvalidationOnTokenChange(t *testing.T) {
+	t.Parallel()
+
+	const channelID = "123456789012345678"
+	disc := &fakeDiscord{
+		id: discordbot.BotIdentity{ID: "999", Username: "Aerial"},
+		channel: discordbot.ChannelInfo{
+			ID:        channelID,
+			Name:      "suletta-dev",
+			GuildID:   "987654321098765432",
+			GuildName: "My Server",
+		},
+	}
+	s := NewServer(Deps{Discord: disc})
+	h := s.Handler()
+
+	// Verify initial token A.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/discord/verify", map[string]string{"bot_token": "token-a"}))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	// First lookup calls DiscordClient and caches result.
+	rec1 := httptest.NewRecorder()
+	h.ServeHTTP(rec1, newLocalReq(http.MethodGet, "/api/discord/channel/"+channelID, nil))
+	require.Equal(t, http.StatusOK, rec1.Code)
+	assert.Equal(t, 1, disc.channelCalls)
+	assert.JSONEq(t, `{"id":"123456789012345678","name":"suletta-dev","guild_id":"987654321098765432","guild_name":"My Server"}`, rec1.Body.String())
+
+	// Second lookup serves cached ChannelInfo without calling DiscordClient again.
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, newLocalReq(http.MethodGet, "/api/discord/channel/"+channelID, nil))
+	require.Equal(t, http.StatusOK, rec2.Code)
+	assert.Equal(t, 1, disc.channelCalls)
+	assert.JSONEq(t, `{"id":"123456789012345678","name":"suletta-dev","guild_id":"987654321098765432","guild_name":"My Server"}`, rec2.Body.String())
+
+	// Verify new token B; cache must be invalidated.
+	disc.channel = discordbot.ChannelInfo{
+		ID:   channelID,
+		Name: "renamed-channel",
+	}
+	recVerifyB := httptest.NewRecorder()
+	h.ServeHTTP(recVerifyB, newLocalReq(http.MethodPost, "/api/discord/verify", map[string]string{"bot_token": "token-b"}))
+	require.Equal(t, http.StatusOK, recVerifyB.Code)
+
+	rec3 := httptest.NewRecorder()
+	h.ServeHTTP(rec3, newLocalReq(http.MethodGet, "/api/discord/channel/"+channelID, nil))
+	require.Equal(t, http.StatusOK, rec3.Code)
+	assert.Equal(t, 2, disc.channelCalls)
+	assert.Equal(t, "token-b", disc.lastToken)
+	assert.JSONEq(t, `{"id":"123456789012345678","name":"renamed-channel"}`, rec3.Body.String())
+}
