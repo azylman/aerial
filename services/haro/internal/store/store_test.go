@@ -267,9 +267,11 @@ func TestGetCronScheduleErrors(t *testing.T) {
 func TestUpdateCronSchedule(t *testing.T) {
 	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	later := now.Add(2 * time.Hour)
+	newChannel := "t-new"
 	tests := []struct {
 		name        string
 		id          string
+		channelID   *string
 		effort      *string
 		cronExpr    *string
 		prompt      *string
@@ -279,16 +281,17 @@ func TestUpdateCronSchedule(t *testing.T) {
 		nilDB       bool
 		closedDB    bool
 		wantErr     string
+		wantTarget  string
 		wantEffort  string
 		wantPrompt  string
 	}{
-		{"patch prompt and effort", "c-1", &updateEffortHigh, nil, &updatePromptNew, nil, nil, nil, false, false, "", "high", "updated"},
-		{"patch all columns", "c-1", &updateEffortBogus, &updateCronExpr, &updatePromptP, &updateTitle, &updateTimezoneUTC, &later, false, false, "", "medium", "p"},
-		{"blank values ignored", "c-1", nil, &updateCronBlank, &updatePromptBlank, nil, nil, nil, false, false, "", "", ""},
-		{"empty id", "", &updateEffortHigh, nil, nil, nil, nil, nil, false, false, "schedule_id cannot be empty", "", ""},
-		{"unknown id", "missing", &updateEffortHigh, nil, nil, nil, nil, nil, false, false, `cron schedule "missing" not found`, "", ""},
-		{"closed db exec errors", "c-1", &updateEffortHigh, nil, nil, nil, nil, nil, false, true, "database is closed", "", ""},
-		{"nil db", "c-1", &updateEffortHigh, nil, nil, nil, nil, nil, true, false, "database is nil", "", ""},
+		{"patch prompt and effort", "c-1", nil, &updateEffortHigh, nil, &updatePromptNew, nil, nil, nil, false, false, "", "t", "high", "updated"},
+		{"patch all columns", "c-1", &newChannel, &updateEffortBogus, &updateCronExpr, &updatePromptP, &updateTitle, &updateTimezoneUTC, &later, false, false, "", "t-new", "medium", "p"},
+		{"blank values ignored", "c-1", nil, nil, &updateCronBlank, &updatePromptBlank, nil, nil, nil, false, false, "", "", "", ""},
+		{"empty id", "", nil, &updateEffortHigh, nil, nil, nil, nil, nil, false, false, "schedule_id cannot be empty", "", "", ""},
+		{"unknown id", "missing", nil, &updateEffortHigh, nil, nil, nil, nil, nil, false, false, `cron schedule "missing" not found`, "", "", ""},
+		{"closed db exec errors", "c-1", nil, &updateEffortHigh, nil, nil, nil, nil, nil, false, true, "database is closed", "", "", ""},
+		{"nil db", "c-1", nil, &updateEffortHigh, nil, nil, nil, nil, nil, true, false, "database is nil", "", "", ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -302,7 +305,7 @@ func TestUpdateCronSchedule(t *testing.T) {
 			if tc.closedDB {
 				_ = db.Close()
 			}
-			err := UpdateCronSchedule(ctx, database, tc.id, tc.effort, tc.cronExpr, tc.prompt, tc.titlePrefix, tc.timezone, tc.nextRunAt)
+			err := UpdateCronSchedule(ctx, database, tc.id, tc.channelID, tc.effort, tc.cronExpr, tc.prompt, tc.titlePrefix, tc.timezone, tc.nextRunAt)
 			if tc.wantErr != "" {
 				assert.ErrorContains(t, err, tc.wantErr, "UpdateCronSchedule")
 				return
@@ -312,15 +315,16 @@ func TestUpdateCronSchedule(t *testing.T) {
 			if tc.effort == nil && tc.cronExpr != nil && strings.TrimSpace(*tc.cronExpr) == "" {
 				return
 			}
-			verifyCronPatch(ctx, t, db, tc.wantEffort, tc.wantPrompt)
+			verifyCronPatch(ctx, t, db, tc.wantTarget, tc.wantEffort, tc.wantPrompt)
 		})
 	}
 }
 
-func verifyCronPatch(ctx context.Context, t *testing.T, db *sql.DB, wantEffort, wantPrompt string) {
+func verifyCronPatch(ctx context.Context, t *testing.T, db *sql.DB, wantTarget, wantEffort, wantPrompt string) {
 	t.Helper()
 	got, err := GetCronSchedule(ctx, db, "c-1")
 	require.NoError(t, err, "GetCronSchedule")
+	assert.Equal(t, wantTarget, got.TargetID, "TargetID")
 	assert.Equal(t, wantEffort, got.Effort, "Effort")
 	assert.Equal(t, wantPrompt, got.Prompt, "Prompt")
 }
