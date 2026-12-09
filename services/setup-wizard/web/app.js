@@ -73,6 +73,13 @@
     engines: [],
     selectedEngineId: 'agy',
     selectedSecretIdx: 0,
+    engineDirty: false,
+    engineAwaitingContinue: false,
+    bootstrapAwaitingContinue: false,
+    walkthroughAwaitingContinue: false,
+    savingBootstrap: false,
+    savingEngine: false,
+    savingWalkthrough: false,
     selectedConnectors: [],
     walkthroughIdx: 0,
     inviteURL: '',
@@ -312,8 +319,28 @@
     if (ghBtn) ghBtn.textContent = ghConnected ? 'Reconnect' : 'Connect GitHub App';
 
     renderEngineGrid();
-    renderEngineSecrets();
+    updateEngineConfiguredBadge();
     renderConnectorGrid();
+  }
+
+  function updateEngineConfiguredBadge() {
+    var input = $('eng-secret-active');
+    if (!input) return;
+    var activeKey = input.dataset.secretKey;
+    var row = input.previousElementSibling;
+    if (!row) return;
+    var badges = row.querySelector('.label-badges');
+    if (!badges) return;
+    var existing = badges.querySelector('.badge-ok');
+    var configured = !!(activeKey && state.configuredKeys && state.configuredKeys[activeKey]);
+    if (configured && !existing) {
+      var b = document.createElement('span');
+      b.className = 'badge badge-ok';
+      b.textContent = 'Configured';
+      badges.appendChild(b);
+    } else if (!configured && existing) {
+      existing.remove();
+    }
   }
 
   function updateDay2UI() {
@@ -447,11 +474,28 @@
   }
 
   /* API: Bootstrap */
+  function setBootstrapAwaitingContinue(awaiting) {
+    state.bootstrapAwaitingContinue = !!awaiting;
+    var btn = $('btn-bootstrap');
+    if (btn) {
+      btn.textContent = awaiting ? 'Continue \u2192' : 'Connect & Continue \u2192';
+    }
+  }
+
   async function bootstrapCluster() {
+    if (state.savingBootstrap) return;
+    if (state.bootstrapAwaitingContinue) {
+      setBootstrapAwaitingContinue(false);
+      goToScreen(4);
+      return;
+    }
     var token = ($('discord-token').value || '').trim();
     var repoURL = ($('config-repo-url').value || '').trim();
     var name = ($('assistant-name').value || '').trim() || 'Aerial';
     syncAssistantName(name);
+    var btn = $('btn-bootstrap');
+    state.savingBootstrap = true;
+    if (btn) btn.disabled = true;
     try {
       var body = Object.assign({
         discord_bot_token: token,
@@ -464,10 +508,12 @@
       var res = await apiFetch('api/bootstrap', { method: 'POST', body: body });
       var details = ['Cluster bootstrapped.'];
       var needsAttention = !!res.pr_skipped || !!res.overrides_warning;
+      var hasPR = !!(res.identity_pr && res.identity_pr.html_url);
+      var hasDeferred = !!res.cluster_heartbeat_status;
       if (res.cluster_heartbeat_status) {
         details.push('Cluster telemetry heartbeat: ' + res.cluster_heartbeat_status + '.');
       }
-      if (res.identity_pr && res.identity_pr.html_url) {
+      if (hasPR) {
         if (res.overrides_pr_included) {
           details.push('Bootstrap config PR (merge required before core git-sync can pull aerial-config): ' + res.identity_pr.html_url);
           needsAttention = true;
@@ -482,11 +528,18 @@
       }
       showStatus('bootstrap-status', details.join(' '), needsAttention);
       loadStatus();
-      if (!needsAttention) {
+      if (hasPR || hasDeferred || needsAttention) {
+        if (!needsAttention) {
+          setBootstrapAwaitingContinue(true);
+        }
+      } else {
         goToScreen(4);
       }
     } catch (err) {
       showStatus('bootstrap-status', err.message, true);
+    } finally {
+      state.savingBootstrap = false;
+      if (btn) btn.disabled = false;
     }
   }
 
@@ -568,11 +621,15 @@
         '</div></div>' +
         '<span class="radio-dot" aria-hidden="true"></span>';
       card.addEventListener('click', function () {
-        state.selectedEngineId = eng.id;
-        state.selectedSecretIdx = 0;
-        clearStatus('engine-status');
-        renderEngineGrid();
-        renderEngineSecrets();
+        if (state.selectedEngineId !== eng.id) {
+          state.selectedEngineId = eng.id;
+          state.selectedSecretIdx = 0;
+          state.engineDirty = true;
+          setEngineAwaitingContinue(false);
+          clearStatus('engine-status');
+          renderEngineGrid();
+          renderEngineSecrets();
+        }
       });
       grid.appendChild(card);
     });
@@ -650,13 +707,30 @@
     input.autocomplete = 'off';
     input.dataset.secretKey = activeKey;
     input.placeholder = activeMeta.placeholder;
+    input.addEventListener('input', function () {
+      setEngineAwaitingContinue(false);
+    });
 
     wrap.appendChild(row);
     wrap.appendChild(input);
     container.appendChild(wrap);
   }
 
+  function setEngineAwaitingContinue(awaiting) {
+    state.engineAwaitingContinue = !!awaiting;
+    var btn = $('btn-save-engine');
+    if (btn) {
+      btn.textContent = awaiting ? 'Continue \u2192' : 'Save & Continue \u2192';
+    }
+  }
+
   async function saveEngine() {
+    if (state.savingEngine) return;
+    if (state.engineAwaitingContinue) {
+      setEngineAwaitingContinue(false);
+      goToScreen(5);
+      return;
+    }
     var spec = currentEngineSpec();
     if (!spec) return;
     var input = $('eng-secret-active');
@@ -668,10 +742,17 @@
     }
 
     if (!val && engineConfigured(spec)) {
-      goToScreen(5);
+      if (!state.engineDirty) {
+        goToScreen(5);
+        return;
+      }
+      showStatus('engine-status', 'Re-enter the credential for ' + engineMeta(spec).name + ' to apply engine or model changes.', true);
       return;
     }
 
+    var btn = $('btn-save-engine');
+    state.savingEngine = true;
+    if (btn) btn.disabled = true;
     try {
       var res = await apiFetch('api/engines/auth', {
         method: 'POST',
@@ -682,19 +763,26 @@
           secrets: secrets,
         }, getPRParams()),
       });
+      var hasPR = !!(res.pr && res.pr.html_url);
       var msg = 'Saved credentials for ' + res.engine + '.';
-      if (res.pr && res.pr.html_url) {
+      if (hasPR) {
         msg += ' PR: ' + res.pr.html_url;
       } else if (res.pr_skipped) {
         msg += ' Warning: no config PR was opened (missing GitHub App or repo parameters).';
       }
       showStatus('engine-status', msg, !!res.pr_skipped);
+      state.engineDirty = false;
       loadStatus();
-      if (!res.pr_skipped) {
+      if (hasPR) {
+        setEngineAwaitingContinue(true);
+      } else if (!res.pr_skipped) {
         goToScreen(5);
       }
     } catch (err) {
       showStatus('engine-status', err.message, true);
+    } finally {
+      state.savingEngine = false;
+      if (btn) btn.disabled = false;
     }
   }
 
@@ -761,6 +849,20 @@
     return CONNECTORS.find(function (c) { return c.id === id; }) || null;
   }
 
+  function setWalkthroughAwaitingContinue(awaiting) {
+    state.walkthroughAwaitingContinue = !!awaiting;
+    var nextId = state.selectedConnectors[state.walkthroughIdx + 1];
+    var nextConn = CONNECTORS.find(function (c) { return c.id === nextId; }) || null;
+    var saveBtn = $('btn-screen-6-save');
+    if (saveBtn) {
+      if (awaiting) {
+        saveBtn.textContent = nextConn ? 'Next: ' + nextConn.name + ' \u2192' : 'Finish \u2192';
+      } else {
+        saveBtn.textContent = nextConn ? 'Save & Next: ' + nextConn.name + ' \u2192' : 'Save & Finish \u2192';
+      }
+    }
+  }
+
   function renderWalkthroughStep() {
     var conn = currentWalkthroughConnector();
     if (!conn) {
@@ -768,10 +870,9 @@
       return;
     }
 
+    state.walkthroughAwaitingContinue = false;
     var total = state.selectedConnectors.length;
     var idx = state.walkthroughIdx;
-    var nextId = state.selectedConnectors[idx + 1];
-    var nextConn = CONNECTORS.find(function (c) { return c.id === nextId; }) || null;
 
     var progress = $('walkthrough-progress');
     if (progress) progress.textContent = 'App ' + (idx + 1) + ' of ' + total;
@@ -789,12 +890,7 @@
     var skipBtn = $('btn-screen-6-skip');
     if (skipBtn) skipBtn.textContent = 'Skip ' + conn.name;
 
-    var saveBtn = $('btn-screen-6-save');
-    if (saveBtn) {
-      saveBtn.textContent = nextConn
-        ? 'Save & Next: ' + nextConn.name + ' \u2192'
-        : 'Save & Finish \u2192';
-    }
+    setWalkthroughAwaitingContinue(false);
   }
 
   function advanceWalkthrough() {
@@ -837,10 +933,10 @@
       }
       showStatus('google-status', msg, !!res.pr_skipped);
       loadStatus();
-      return !res.pr_skipped;
+      return { ok: !res.pr_skipped, stay: !!(res.pr && res.pr.html_url) || !!res.heartbeat_status };
     } catch (err) {
       showStatus('google-status', err.message, true);
-      return false;
+      return { ok: false, stay: false };
     }
   }
 
@@ -860,10 +956,10 @@
         : (res.pr_skipped ? 'Home Assistant secrets saved, but no config PR was opened (missing GitHub App or repo parameters).' : 'Home Assistant saved.');
       showStatus('ha-status', haMsg, !!res.pr_skipped);
       loadStatus();
-      return !res.pr_skipped;
+      return { ok: !res.pr_skipped, stay: !!(res.pr && res.pr.html_url) };
     } catch (err) {
       showStatus('ha-status', err.message, true);
-      return false;
+      return { ok: false, stay: false };
     }
   }
 
@@ -881,10 +977,10 @@
         : (res.pr_skipped ? 'Cloudflare secrets saved, but no config PR was opened (missing GitHub App or repo parameters).' : 'Cloudflare saved.');
       showStatus('cf-status', cfMsg, !!res.pr_skipped);
       loadStatus();
-      return !res.pr_skipped;
+      return { ok: !res.pr_skipped, stay: !!(res.pr && res.pr.html_url) };
     } catch (err) {
       showStatus('cf-status', err.message, true);
-      return false;
+      return { ok: false, stay: false };
     }
   }
 
@@ -957,10 +1053,10 @@
       }
       showStatus('bsky-status', msg, !!res.pr_skipped);
       loadStatus();
-      return !res.pr_skipped;
+      return { ok: !res.pr_skipped, stay: !!(res.pr && res.pr.html_url) || !!res.watches_status };
     } catch (err) {
       showStatus('bsky-status', err.message, true);
-      return false;
+      return { ok: false, stay: false };
     }
   }
 
@@ -1096,24 +1192,54 @@
       }
       showStatus('x-status', msg, !!res.pr_skipped);
       loadStatus();
-      return !res.pr_skipped;
+      return { ok: !res.pr_skipped, stay: true };
     } catch (err) {
       showStatus('x-status', err.message, true);
-      return false;
+      return { ok: false, stay: false };
     }
   }
 
+  function setWalkthroughButtonsDisabled(disabled) {
+    ['btn-screen-6-save', 'btn-screen-6-skip', 'btn-screen-6-back'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.disabled = !!disabled;
+    });
+  }
+
   async function saveCurrentWalkthroughConnector() {
+    if (state.savingWalkthrough) return;
+    if (state.walkthroughAwaitingContinue) {
+      setWalkthroughAwaitingContinue(false);
+      advanceWalkthrough();
+      return;
+    }
     var conn = currentWalkthroughConnector();
     if (!conn) return;
-    var ok = false;
-    if (conn.id === 'google') ok = await saveGoogle();
-    else if (conn.id === 'homeassistant') ok = await saveHA();
-    else if (conn.id === 'cloudflare') ok = await saveCF();
-    else if (conn.id === 'bluesky') ok = await saveBsky();
-    else if (conn.id === 'x') ok = await saveX();
-    if (ok) {
-      advanceWalkthrough();
+    var startIdx = state.walkthroughIdx;
+    var startScreen = state.currentScreen;
+    state.savingWalkthrough = true;
+    setWalkthroughButtonsDisabled(true);
+    try {
+      var result = { ok: false, stay: false };
+      if (conn.id === 'google') result = await saveGoogle();
+      else if (conn.id === 'homeassistant') result = await saveHA();
+      else if (conn.id === 'cloudflare') result = await saveCF();
+      else if (conn.id === 'bluesky') result = await saveBsky();
+      else if (conn.id === 'x') result = await saveX();
+
+      if (state.currentScreen !== startScreen || state.walkthroughIdx !== startIdx) {
+        return;
+      }
+      if (result.ok) {
+        if (result.stay) {
+          setWalkthroughAwaitingContinue(true);
+        } else {
+          advanceWalkthrough();
+        }
+      }
+    } finally {
+      state.savingWalkthrough = false;
+      setWalkthroughButtonsDisabled(false);
     }
   }
 
@@ -1195,9 +1321,14 @@
     $('btn-bootstrap').addEventListener('click', bootstrapCluster);
     $('btn-screen-3-skip').addEventListener('click', function () { goToScreen(4); });
     $('btn-screen-3-back').addEventListener('click', function () { goToScreen(2); });
+    $('screen-3').addEventListener('input', function () { setBootstrapAwaitingContinue(false); });
 
     // Screen 4
-    $('engine-model').addEventListener('input', updateScreen4AdvancedSummary);
+    $('engine-model').addEventListener('input', function () {
+      state.engineDirty = true;
+      setEngineAwaitingContinue(false);
+      updateScreen4AdvancedSummary();
+    });
     $('btn-save-engine').addEventListener('click', saveEngine);
     $('btn-screen-4-back').addEventListener('click', function () { goToScreen(3); });
 
@@ -1224,6 +1355,9 @@
     });
     $('btn-screen-6-skip').addEventListener('click', advanceWalkthrough);
     $('btn-screen-6-save').addEventListener('click', saveCurrentWalkthroughConnector);
+    $('screen-6').addEventListener('input', function () {
+      if (state.walkthroughAwaitingContinue) setWalkthroughAwaitingContinue(false);
+    });
 
     var cbInput = $('x-callback-base-url');
     if (cbInput) {
