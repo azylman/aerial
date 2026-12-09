@@ -78,33 +78,41 @@ describe('AddonsPickerStep', () => {
     expect(screen.getByText('Add your own')).toBeTruthy();
     expect(screen.getByText(/you can change this at any time/i)).toBeTruthy();
     expect(screen.getAllByText('Configured')).toHaveLength(5);
+
+    const xTile = screen.getByRole('button', { name: /X \(Twitter\)/ });
+    expect(xTile.querySelector('rect[fill="#000000"]')).not.toBeNull();
+    expect(xTile.querySelector('path[fill="#FFFFFF"]')).not.toBeNull();
   });
 
-  it('toggles addon selection and navigates to configure or skip', async () => {
+  it('toggles addon selection and updates the single forward CTA label', async () => {
     render(<AddonsPickerStep />);
     await waitFor(() => {
       expect(screen.getByText('Google Workspace')).toBeTruthy();
     });
 
-    const configureBtn = screen.getByRole('button', { name: 'Continue →' });
-    expect((configureBtn as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Skip for now' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Continue/ })).toBeNull();
 
     const googleCard = screen.getByRole('button', { name: /Google Workspace/ });
     fireEvent.click(googleCard);
     expect(useWizardStore.getState().selectedAddons).toEqual(['google']);
-    expect((configureBtn as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Connect 1 app' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
 
-    // Toggle off
+    // Toggle off -> back to Skip for now
     fireEvent.click(googleCard);
     expect(useWizardStore.getState().selectedAddons).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Skip for now' })).toBeTruthy();
 
     // Toggle two on plus custom tile and proceed
     fireEvent.click(googleCard);
     fireEvent.click(screen.getByRole('button', { name: /Bluesky/ }));
+    expect(screen.getByRole('button', { name: 'Connect 2 apps' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Add your own/ }));
     expect(useWizardStore.getState().selectedAddons).toEqual(['google', 'bluesky', 'custom']);
 
-    fireEvent.click(configureBtn);
+    const connectBtn = screen.getByRole('button', { name: 'Connect 3 apps' });
+    fireEvent.click(connectBtn);
     expect(useWizardStore.getState().currentStep).toBe(6);
   });
 

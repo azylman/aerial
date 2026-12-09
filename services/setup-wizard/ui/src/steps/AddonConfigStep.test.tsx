@@ -294,7 +294,8 @@ describe('AddonConfigStep', () => {
     await waitFor(() => {
       expect(screen.getByText('Bluesky configuration saved.')).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
+    expect(screen.queryByRole('button', { name: 'Skip App' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
 
     // X minimal (empty scopes, secret, clientId, callback)
     fireEvent.change(screen.getByLabelText('Scopes (comma-separated)'), { target: { value: '' } });
@@ -302,21 +303,22 @@ describe('AddonConfigStep', () => {
     await waitFor(() => {
       expect(screen.getByText('X (Twitter) configuration saved.')).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
 
     // HA minimal
     fireEvent.submit(screen.getByRole('button', { name: 'Save Home Assistant' }).closest('form')!);
     await waitFor(() => {
       expect(screen.getByText('Home Assistant configuration saved.')).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
 
     // Cloudflare minimal
     fireEvent.submit(screen.getByRole('button', { name: 'Save Cloudflare' }).closest('form')!);
     await waitFor(() => {
       expect(screen.getByText('Cloudflare configuration saved.')).toBeTruthy();
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Skip to Finish' }));
+    expect(screen.queryByRole('button', { name: 'Skip to Finish' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Finish Setup →' }));
     expect(useWizardStore.getState().currentStep).toBe(7);
   });
 

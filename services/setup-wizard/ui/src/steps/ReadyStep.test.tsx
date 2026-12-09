@@ -48,24 +48,33 @@ describe('ReadyStep', () => {
     cleanup();
   });
 
-  it('renders personalized heading and original onboarding starter prompt with copy confirmation', async () => {
+  it('renders personalized heading and original onboarding starter prompt with @-mention and copy confirmation', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
       configurable: true,
     });
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+        discord_bot: {
+          id: '12345',
+          username: 'SulettaBot',
+        },
+      },
+    });
 
     render(<ReadyStep />);
 
     expect(screen.getByRole('heading', { name: 'Nova is ready!' })).toBeTruthy();
-    expect(screen.getByText(/Hey Nova! I just finished setting you up\. Walk me through what you can help with/)).toBeTruthy();
+    expect(screen.getByText(/Hey @SulettaBot! I just finished setting you up\. Walk me through what you can help with/)).toBeTruthy();
     expect(screen.queryByLabelText('Timezone')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy Starter Message' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Copied!' })).toBeTruthy();
     });
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Hey Nova! I just finished setting you up.'));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Hey @SulettaBot! I just finished setting you up.'));
   });
 
   it('shares one channel ID across test turn and toggled starter routines', async () => {

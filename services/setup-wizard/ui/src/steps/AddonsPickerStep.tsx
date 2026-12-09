@@ -108,6 +108,18 @@ export default function AddonsPickerStep() {
     }
   }
 
+  const selectedCount = selectedAddons.length;
+  const primaryActionLabel =
+    selectedCount === 0
+      ? 'Skip for now'
+      : selectedCount === 1
+        ? 'Connect 1 app'
+        : `Connect ${selectedCount} apps`;
+
+  function handlePrimaryAction(): void {
+    setStep(selectedCount === 0 ? 7 : 6);
+  }
+
   return (
     <section className="screen-card" aria-labelledby="step-addons-picker-heading">
       <div className="screen-hero">
@@ -189,16 +201,8 @@ export default function AddonsPickerStep() {
           ← Back
         </button>
         <div className="footer-right">
-          <button type="button" className="btn btn-ghost" onClick={() => setStep(7)}>
-            Skip for now
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={selectedAddons.length === 0}
-            onClick={() => setStep(6)}
-          >
-            Continue →
+          <button type="button" className="btn btn-primary" onClick={handlePrimaryAction}>
+            {primaryActionLabel}
           </button>
         </div>
       </div>
