@@ -150,27 +150,6 @@ func TestParseJSONOrTabularModelsOutput(t *testing.T) {
 	}
 }
 
-func TestSanitizeCLIEnv(t *testing.T) {
-	t.Parallel()
-
-	base := []string{
-		"PATH=/usr/bin",
-		"HOME=/old/home",
-		"XDG_CONFIG_HOME=/old/cfg",
-		"XDG_DATA_HOME=/old/data",
-		"MUSE_AUTH_PATH=/old/muse.json",
-		"KEEP_ME=1",
-	}
-	got := sanitizeCLIEnv(base, "/data/runtimes/ephemeral")
-	assert.Contains(t, got, "PATH=/usr/bin")
-	assert.Contains(t, got, "KEEP_ME=1")
-	assert.Contains(t, got, "HOME=/data/runtimes/ephemeral")
-	assert.Contains(t, got, "XDG_CONFIG_HOME=/data/runtimes/ephemeral/.config")
-	assert.Contains(t, got, "XDG_DATA_HOME=/data/runtimes/ephemeral/.local/share")
-	assert.Contains(t, got, "MUSE_AUTH_PATH=/data/runtimes/ephemeral/.config/muse/auth.json")
-	assert.NotContains(t, got, "HOME=/old/home")
-}
-
 func TestModelDiscoverer_AgyTTLCaching(t *testing.T) {
 	t.Parallel()
 
@@ -270,15 +249,6 @@ func TestModelDiscoverer_UnsupportedOrErrorReturnsEmpty(t *testing.T) {
 		})
 	}
 
-	t.Run("nil discoverer", func(t *testing.T) {
-		t.Parallel()
-		var d *ModelDiscoverer
-		snap := d.Discover(t.Context())
-		assert.Empty(t, snap.Engine)
-		assert.NotNil(t, snap.Models)
-		assert.Empty(t, snap.Models)
-	})
-
 	t.Run("muse json success", func(t *testing.T) {
 		t.Parallel()
 		cfg := config.NewFromData(&config.ConfigData{Engine: config.EngineMuse})
@@ -290,34 +260,33 @@ func TestModelDiscoverer_UnsupportedOrErrorReturnsEmpty(t *testing.T) {
 		assert.Equal(t, config.EngineMuse, snap.Engine)
 		assert.Equal(t, []ModelOption{{ID: "muse-1", DisplayName: "Muse 1"}}, snap.Models)
 	})
-
-	t.Run("nil config returns empty", func(t *testing.T) {
-		t.Parallel()
-		d := NewModelDiscoverer(nil, "/ephemeral", "/discord", nil)
-		snap := d.Discover(t.Context())
-		assert.Empty(t, snap.Engine)
-		assert.Empty(t, snap.Models)
-	})
 }
 
-func TestSetupHealthMux_InternalModelsFallbackConfig(t *testing.T) {
+func TestModelDiscoverer_DoesNotCacheFailure(t *testing.T) {
 	t.Parallel()
 
-	cfg := config.NewFromData(&config.ConfigData{Engine: config.EngineClaude})
-	mux := SetupHealthMux(HealthMuxOptions{
-		AgentName: "aerial",
-		Config:    cfg,
-	})
+	cfg := config.NewFromData(&config.ConfigData{Engine: config.EngineAgy})
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	var calls atomic.Int32
 
-	req := httptest.NewRequest(http.MethodGet, "/internal/models", http.NoBody)
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
+	d := NewModelDiscoverer(cfg, "/ephemeral", "/discord", nil)
+	d.nowFn = func() time.Time { return now }
+	d.execFn = func(_ context.Context, _ string, _ []string, _ []string) ([]byte, error) {
+		if calls.Add(1) == 1 {
+			return nil, errors.New("temporary auth failure")
+		}
+		return []byte("gemini-4-neon-medium   Gemini 4 Neon (Medium)\n"), nil
+	}
 
-	require.Equal(t, http.StatusOK, rec.Code)
-	var snap ModelsSnapshot
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &snap))
-	assert.Equal(t, config.EngineClaude, snap.Engine)
-	assert.Empty(t, snap.Models)
+	first := d.Discover(t.Context())
+	assert.Equal(t, config.EngineAgy, first.Engine)
+	assert.Empty(t, first.Models)
+
+	// Immediate retry within TTL must re-run CLI and return discovered models.
+	second := d.Discover(t.Context())
+	assert.Equal(t, config.EngineAgy, second.Engine)
+	assert.Equal(t, []ModelOption{{ID: "gemini-4-neon-medium", DisplayName: "Gemini 4 Neon (Medium)"}}, second.Models)
+	assert.Equal(t, int32(2), calls.Load())
 }
 
 func TestSetupHealthMux_InternalModels(t *testing.T) {

@@ -187,20 +187,7 @@ func SetupHealthMux(opts HealthMuxOptions) *http.ServeMux {
 			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
-		if opts.ModelDiscoverer != nil {
-			httpkit.WriteJSON(w, http.StatusOK, opts.ModelDiscoverer.Discover(r.Context()))
-			return
-		}
-		engine := ""
-		if opts.Config != nil {
-			if cur := opts.Config.Current(); cur != nil {
-				engine = cur.GetEngine()
-			}
-		}
-		httpkit.WriteJSON(w, http.StatusOK, ModelsSnapshot{
-			Engine: engine,
-			Models: []ModelOption{},
-		})
+		httpkit.WriteJSON(w, http.StatusOK, opts.ModelDiscoverer.Discover(r.Context()))
 	})
 
 	if opts.MCPRoutes != nil {

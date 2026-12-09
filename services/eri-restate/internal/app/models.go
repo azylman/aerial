@@ -3,8 +3,8 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -13,6 +13,7 @@ import (
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
+	"github.com/azylman/aerial/services/eri/pkg/metrics"
 )
 
 const (
@@ -267,27 +268,6 @@ func NewModelDiscoverer(appCfg *config.Config, ephemeralHome, discordHome string
 	}
 }
 
-func sanitizeCLIEnv(baseEnv []string, homeDir string) []string {
-	env := make([]string, 0, len(baseEnv)+4)
-	for _, e := range baseEnv {
-		if !strings.HasPrefix(e, "HOME=") &&
-			!strings.HasPrefix(e, "XDG_CONFIG_HOME=") &&
-			!strings.HasPrefix(e, "XDG_DATA_HOME=") &&
-			!strings.HasPrefix(e, "MUSE_AUTH_PATH=") {
-			env = append(env, e)
-		}
-	}
-	if h := strings.TrimSpace(homeDir); h != "" {
-		env = append(env,
-			"HOME="+h,
-			"XDG_CONFIG_HOME="+filepath.Join(h, ".config"),
-			"XDG_DATA_HOME="+filepath.Join(h, ".local", "share"),
-			"MUSE_AUTH_PATH="+filepath.Join(h, ".config", "muse", "auth.json"),
-		)
-	}
-	return env
-}
-
 func defaultModelExec(ctx context.Context, bin string, args []string, env []string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = env
@@ -300,16 +280,14 @@ func defaultModelExec(ctx context.Context, bin string, args []string, env []stri
 
 // Discover returns the cached ModelsSnapshot for the active engine, refreshing
 // via the installed CLI when the cache is empty, expired, or the active engine
-// has changed. Discovery failures return an empty Models slice without erroring.
+// has changed. Discovery failures return an empty Models slice without caching
+// the failure so subsequent requests can retry.
 func (d *ModelDiscoverer) Discover(ctx context.Context) ModelsSnapshot {
 	if d == nil {
 		return ModelsSnapshot{Models: []ModelOption{}}
 	}
 
-	var cur *config.ConfigData
-	if d.appCfg != nil {
-		cur = d.appCfg.Current()
-	}
+	cur := d.appCfg.Current()
 	engine := ""
 	if cur != nil {
 		engine = cur.GetEngine()
@@ -326,7 +304,7 @@ func (d *ModelDiscoverer) Discover(ctx context.Context) ModelsSnapshot {
 		}
 	}
 
-	models := d.probe(ctx, engine, cur)
+	models, cacheable := d.probe(ctx, engine, cur)
 	if models == nil {
 		models = []ModelOption{}
 	}
@@ -334,21 +312,25 @@ func (d *ModelDiscoverer) Discover(ctx context.Context) ModelsSnapshot {
 		Engine: engine,
 		Models: models,
 	}
-	d.cached = ModelsSnapshot{
-		Engine: snap.Engine,
-		Models: append([]ModelOption{}, snap.Models...),
+	if cacheable {
+		d.cached = ModelsSnapshot{
+			Engine: snap.Engine,
+			Models: append([]ModelOption{}, snap.Models...),
+		}
+		d.cachedAt = now
+		d.hasCached = true
 	}
-	d.cachedAt = now
-	d.hasCached = true
 	return snap
 }
 
-func (d *ModelDiscoverer) probe(ctx context.Context, engine string, cur *config.ConfigData) []ModelOption {
+func (d *ModelDiscoverer) probe(ctx context.Context, engine string, cur *config.ConfigData) ([]ModelOption, bool) {
 	if cur == nil || d.execFn == nil {
-		return []ModelOption{}
+		return []ModelOption{}, false
 	}
 
-	runCtx, cancel := context.WithTimeout(ctx, d.timeout)
+	// Detach from request cancellation so a client disconnect does not kill an
+	// in-flight CLI probe, while still enforcing the bounded exec timeout.
+	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.timeout)
 	defer cancel()
 
 	switch engine {
@@ -357,32 +339,36 @@ func (d *ModelDiscoverer) probe(ctx context.Context, engine string, cur *config.
 		if bin == "" {
 			bin = "agy"
 		}
-		out, err := d.execFn(runCtx, bin, []string{modelsSubcommand}, sanitizeCLIEnv(d.baseEnv, d.ephemeralHome))
+		out, err := d.execFn(runCtx, bin, []string{modelsSubcommand}, metrics.SanitizeCLIEnv(d.baseEnv, d.ephemeralHome))
 		if err != nil {
-			return []ModelOption{}
+			log.Printf("[eri-restate] model discovery (%s) failed: %v", engine, err)
+			return []ModelOption{}, false
 		}
-		return ParseAgyModelsOutput(string(out))
+		return ParseAgyModelsOutput(string(out)), true
 
 	case config.EngineMuse:
 		bin := strings.TrimSpace(cur.MuseBin)
 		if bin == "" {
 			bin = "muse"
 		}
-		env := sanitizeCLIEnv(d.baseEnv, d.discordHome)
-		if out, err := d.execFn(runCtx, bin, []string{modelsSubcommand, "--json"}, env); err == nil {
+		env := metrics.SanitizeCLIEnv(d.baseEnv, d.discordHome)
+		out, err := d.execFn(runCtx, bin, []string{modelsSubcommand, "--json"}, env)
+		if err == nil {
 			if models := ParseJSONOrTabularModelsOutput(string(out)); len(models) > 0 {
-				return models
+				return models, true
 			}
 		}
-		if out, err := d.execFn(runCtx, bin, []string{modelsSubcommand}, env); err == nil {
-			return ParseJSONOrTabularModelsOutput(string(out))
+		out, err = d.execFn(runCtx, bin, []string{modelsSubcommand}, env)
+		if err != nil {
+			log.Printf("[eri-restate] model discovery (%s) failed: %v", engine, err)
+			return []ModelOption{}, false
 		}
-		return []ModelOption{}
+		return ParseJSONOrTabularModelsOutput(string(out)), true
 
 	case config.EngineClaude, config.EngineCodex:
-		return []ModelOption{}
+		return []ModelOption{}, true
 
 	default:
-		return []ModelOption{}
+		return []ModelOption{}, true
 	}
 }
