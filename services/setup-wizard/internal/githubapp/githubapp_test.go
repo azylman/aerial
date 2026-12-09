@@ -9,7 +9,6 @@ import (
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 
@@ -873,7 +872,8 @@ func TestCreateConfigPR_DirectCommitSuccess(t *testing.T) {
 	t.Parallel()
 
 	var mu sync.Mutex
-	writtenBranch := map[string]string{}
+	treeEntries := map[string]string{}
+	patchedSHA := ""
 	prCreated := false
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -881,18 +881,42 @@ func TestCreateConfigPR_DirectCommitSuccess(t *testing.T) {
 		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/99/access_tokens":
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"token":"ghs_test_token","expires_at":"2099-01-01T00:00:00Z"}`))
-		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/repos/acme/aerial-config/contents/"):
-			w.WriteHeader(http.StatusNotFound)
-		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/repos/acme/aerial-config/contents/"):
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/git/ref/heads/main":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"object":{"sha":"base-sha-123"}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/git/commits/base-sha-123":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"tree":{"sha":"base-tree-123"}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/git/trees":
 			var body struct {
-				Branch string `json:"branch"`
+				BaseTree string `json:"base_tree"`
+				Tree     []struct {
+					Path    string `json:"path"`
+					Content string `json:"content"`
+				} `json:"tree"`
+			}
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			assert.Equal(t, "base-tree-123", body.BaseTree)
+			mu.Lock()
+			for _, e := range body.Tree {
+				treeEntries[e.Path] = e.Content
+			}
+			mu.Unlock()
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"sha":"new-tree-456"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/git/commits":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"sha":"new-commit-789"}`))
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/acme/aerial-config/git/refs/heads/main":
+			var body struct {
+				SHA string `json:"sha"`
 			}
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 			mu.Lock()
-			writtenBranch[strings.TrimPrefix(r.URL.Path, "/repos/acme/aerial-config/contents/")] = body.Branch
+			patchedSHA = body.SHA
 			mu.Unlock()
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"content":{"sha":"file-sha"}}`))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"ref":"refs/heads/main"}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/pulls":
 			mu.Lock()
 			prCreated = true
@@ -925,11 +949,12 @@ func TestCreateConfigPR_DirectCommitSuccess(t *testing.T) {
 	assert.Equal(t, "main", res.Branch)
 	assert.Empty(t, res.HTMLURL)
 	assert.Equal(t, 0, res.Number)
+	assert.Equal(t, "new-commit-789", patchedSHA)
 	assert.False(t, prCreated)
 	assert.Equal(t, map[string]string{
-		"config.yaml":                "main",
-		"k8s/cluster-overrides.yaml": "main",
-	}, writtenBranch)
+		"config.yaml":                "timezone: UTC\n",
+		"k8s/cluster-overrides.yaml": "kind: Kustomization\n",
+	}, treeEntries)
 }
 
 func TestCreateConfigPR_DirectCommitFallsBackToPR(t *testing.T) {
@@ -940,32 +965,39 @@ func TestCreateConfigPR_DirectCommitFallsBackToPR(t *testing.T) {
 			t.Parallel()
 
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				switch {
-				case r.Method == http.MethodPost && r.URL.Path == "/app/installations/99/access_tokens":
+				switch r.Method + " " + r.URL.Path {
+				case http.MethodPost + " /app/installations/99/access_tokens":
 					w.WriteHeader(http.StatusCreated)
 					_, _ = w.Write([]byte(`{"token":"ghs_test_token","expires_at":"2099-01-01T00:00:00Z"}`))
-				case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/git/ref/heads/main":
+				case http.MethodGet + " /repos/acme/aerial-config/git/ref/heads/main":
 					w.WriteHeader(http.StatusOK)
 					_, _ = w.Write([]byte(`{"object":{"sha":"base-sha-123"}}`))
-				case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/git/refs":
+				case http.MethodGet + " /repos/acme/aerial-config/git/commits/base-sha-123":
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(`{"tree":{"sha":"base-tree-123"}}`))
+				case http.MethodPost + " /repos/acme/aerial-config/git/trees":
+					w.WriteHeader(http.StatusCreated)
+					_, _ = w.Write([]byte(`{"sha":"new-tree-456"}`))
+				case http.MethodPost + " /repos/acme/aerial-config/git/commits":
+					w.WriteHeader(http.StatusCreated)
+					_, _ = w.Write([]byte(`{"sha":"new-commit-789"}`))
+				case http.MethodPatch + " /repos/acme/aerial-config/git/refs/heads/main":
+					w.WriteHeader(rejectStatus)
+					_, _ = w.Write([]byte(`{"message":"branch protection"}`))
+				case http.MethodPost + " /repos/acme/aerial-config/git/refs":
 					w.WriteHeader(http.StatusCreated)
 					_, _ = w.Write([]byte(`{"ref":"refs/heads/setup/bootstrap"}`))
-				case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/contents/config.yaml":
+				case http.MethodGet + " /repos/acme/aerial-config/contents/config.yaml":
 					w.WriteHeader(http.StatusNotFound)
-				case r.Method == http.MethodPut && r.URL.Path == "/repos/acme/aerial-config/contents/config.yaml":
+				case http.MethodPut + " /repos/acme/aerial-config/contents/config.yaml":
 					var body struct {
 						Branch string `json:"branch"`
 					}
 					require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
-					if body.Branch == "main" {
-						w.WriteHeader(rejectStatus)
-						_, _ = w.Write([]byte(`{"message":"branch protection"}`))
-						return
-					}
 					assert.Equal(t, "setup/bootstrap", body.Branch)
 					w.WriteHeader(http.StatusCreated)
 					_, _ = w.Write([]byte(`{"content":{"sha":"file-sha"}}`))
-				case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/pulls":
+				case http.MethodPost + " /repos/acme/aerial-config/pulls":
 					w.WriteHeader(http.StatusCreated)
 					_, _ = w.Write([]byte(`{"number":42,"html_url":"https://github.com/acme/aerial-config/pull/42"}`))
 				default:
@@ -996,37 +1028,105 @@ func TestCreateConfigPR_DirectCommitFallsBackToPR(t *testing.T) {
 	}
 }
 
-func TestCreateConfigPR_DirectCommitReturnsUnexpectedError(t *testing.T) {
+func TestCreateConfigPR_DirectCommitErrors(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/99/access_tokens":
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"token":"ghs_test_token","expires_at":"2099-01-01T00:00:00Z"}`))
-		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/contents/config.yaml":
-			w.WriteHeader(http.StatusNotFound)
-		case r.Method == http.MethodPut && r.URL.Path == "/repos/acme/aerial-config/contents/config.yaml":
-			w.WriteHeader(http.StatusInternalServerError)
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	t.Cleanup(srv.Close)
+	cases := []struct {
+		name       string
+		failPath   string
+		failStatus int
+		failBody   string
+		wantErr    string
+	}{
+		{
+			name:       "get base commit 500",
+			failPath:   "/repos/acme/aerial-config/git/commits/base-sha-123",
+			failStatus: http.StatusInternalServerError,
+			wantErr:    "get base commit failed with status 500",
+		},
+		{
+			name:       "invalid base commit response",
+			failPath:   "/repos/acme/aerial-config/git/commits/base-sha-123",
+			failStatus: http.StatusOK,
+			failBody:   `{"tree":{}}`,
+			wantErr:    "invalid git commit response",
+		},
+		{
+			name:       "create tree 500",
+			failPath:   "/repos/acme/aerial-config/git/trees",
+			failStatus: http.StatusInternalServerError,
+			wantErr:    "create git tree failed with status 500",
+		},
+		{
+			name:       "invalid created tree response",
+			failPath:   "/repos/acme/aerial-config/git/trees",
+			failStatus: http.StatusCreated,
+			failBody:   `{}`,
+			wantErr:    "invalid created git tree response",
+		},
+		{
+			name:       "create commit 500",
+			failPath:   "/repos/acme/aerial-config/git/commits",
+			failStatus: http.StatusInternalServerError,
+			wantErr:    "create git commit failed with status 500",
+		},
+		{
+			name:       "update base ref 500",
+			failPath:   "/repos/acme/aerial-config/git/refs/heads/main",
+			failStatus: http.StatusInternalServerError,
+			wantErr:    "update base branch ref failed with status 500",
+		},
+	}
 
-	_, err := githubapp.CreateConfigPR(t.Context(), githubapp.ConfigPROptions{
-		AppID:          12,
-		InstallationID: 99,
-		PrivateKeyPEM:  generateTestPEM(t),
-		Owner:          "acme",
-		Repo:           "aerial-config",
-		Branch:         "setup/bootstrap",
-		Title:          "feat: bootstrap config",
-		DirectCommit:   true,
-		Files:          map[string]string{"config.yaml": "timezone: UTC\n"},
-		APIBaseURL:     srv.URL,
-		HTTPClient:     srv.Client(),
-	})
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "put file failed with status 500")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == tc.failPath {
+					w.WriteHeader(tc.failStatus)
+					if tc.failBody != "" {
+						_, _ = w.Write([]byte(tc.failBody))
+					}
+					return
+				}
+				switch {
+				case r.Method == http.MethodPost && r.URL.Path == "/app/installations/99/access_tokens":
+					w.WriteHeader(http.StatusCreated)
+					_, _ = w.Write([]byte(`{"token":"ghs_test_token","expires_at":"2099-01-01T00:00:00Z"}`))
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/git/ref/heads/main":
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(`{"object":{"sha":"base-sha-123"}}`))
+				case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/aerial-config/git/commits/base-sha-123":
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(`{"tree":{"sha":"base-tree-123"}}`))
+				case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/git/trees":
+					w.WriteHeader(http.StatusCreated)
+					_, _ = w.Write([]byte(`{"sha":"new-tree-456"}`))
+				case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/aerial-config/git/commits":
+					w.WriteHeader(http.StatusCreated)
+					_, _ = w.Write([]byte(`{"sha":"new-commit-789"}`))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			_, err := githubapp.CreateConfigPR(t.Context(), githubapp.ConfigPROptions{
+				AppID:          12,
+				InstallationID: 99,
+				PrivateKeyPEM:  generateTestPEM(t),
+				Owner:          "acme",
+				Repo:           "aerial-config",
+				Branch:         "setup/bootstrap",
+				Title:          "feat: bootstrap config",
+				DirectCommit:   true,
+				Files:          map[string]string{"config.yaml": "timezone: UTC\n"},
+				APIBaseURL:     srv.URL,
+				HTTPClient:     srv.Client(),
+			})
+			require.Error(t, err)
+			assert.ErrorContains(t, err, tc.wantErr)
+		})
+	}
 }

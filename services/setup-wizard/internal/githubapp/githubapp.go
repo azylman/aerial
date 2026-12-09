@@ -395,6 +395,11 @@ func CreateConfigPR(ctx context.Context, opts ConfigPROptions) (PRResult, error)
 		repo:       opts.Repo,
 	}
 
+	baseSHA, err := gh.getBranchSHA(ctx, baseBranch)
+	if err != nil {
+		return PRResult{}, err
+	}
+
 	paths := make([]string, 0, len(opts.Files))
 	for p := range opts.Files {
 		paths = append(paths, p)
@@ -402,7 +407,7 @@ func CreateConfigPR(ctx context.Context, opts ConfigPROptions) (PRResult, error)
 	slices.Sort(paths)
 
 	if opts.DirectCommit {
-		committed, directErr := gh.tryDirectCommit(ctx, baseBranch, paths, opts.Files, commitMsg)
+		committed, directErr := gh.tryDirectCommit(ctx, baseBranch, baseSHA, paths, opts.Files, commitMsg)
 		if directErr != nil {
 			return PRResult{}, directErr
 		}
@@ -411,10 +416,6 @@ func CreateConfigPR(ctx context.Context, opts ConfigPROptions) (PRResult, error)
 		}
 	}
 
-	baseSHA, err := gh.getBranchSHA(ctx, baseBranch)
-	if err != nil {
-		return PRResult{}, err
-	}
 	if err := gh.ensureBranch(ctx, opts.Branch, baseBranch, baseSHA); err != nil {
 		return PRResult{}, err
 	}
@@ -455,17 +456,88 @@ type ghClient struct {
 	repo       string
 }
 
-func (c *ghClient) tryDirectCommit(ctx context.Context, baseBranch string, paths []string, files map[string]string, commitMsg string) (bool, error) {
-	for i, p := range paths {
-		status, err := c.upsertFile(ctx, baseBranch, p, files[p], commitMsg)
-		if err != nil {
-			if i == 0 && (status == http.StatusForbidden || status == http.StatusConflict || status == http.StatusUnprocessableEntity) {
-				return false, nil
-			}
-			return false, err
-		}
+func (c *ghClient) tryDirectCommit(ctx context.Context, baseBranch, baseSHA string, paths []string, files map[string]string, commitMsg string) (bool, error) {
+	baseTreeSHA, err := c.getCommitTreeSHA(ctx, baseSHA)
+	if err != nil {
+		return false, err
 	}
-	return true, nil
+	entries := make([]map[string]string, 0, len(paths))
+	for _, p := range paths {
+		entries = append(entries, map[string]string{
+			"path":    p,
+			"mode":    "100644",
+			"type":    "blob",
+			"content": files[p],
+		})
+	}
+	newTreeSHA, err := c.postGitObject(ctx, "trees", map[string]any{
+		"base_tree": baseTreeSHA,
+		"tree":      entries,
+	}, "git tree")
+	if err != nil {
+		return false, err
+	}
+	newCommitSHA, err := c.postGitObject(ctx, "commits", map[string]any{
+		"message": commitMsg,
+		"tree":    newTreeSHA,
+		"parents": []string{baseSHA},
+	}, "git commit")
+	if err != nil {
+		return false, err
+	}
+	refPath := "/repos/" + url.PathEscape(c.owner) + "/" + url.PathEscape(c.repo) + "/git/refs/heads/" + escapePathSegments(baseBranch)
+	status, _, err := c.doJSON(ctx, http.MethodPatch, refPath, struct {
+		SHA string `json:"sha"`
+	}{SHA: newCommitSHA})
+	if err != nil {
+		return false, err
+	}
+	switch status {
+	case http.StatusOK:
+		return true, nil
+	case http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity:
+		return false, nil
+	default:
+		return false, oops.In(errDomain).With("status_code", status).With("branch", baseBranch).Errorf("update base branch ref failed with status %d", status)
+	}
+}
+
+func (c *ghClient) getCommitTreeSHA(ctx context.Context, commitSHA string) (string, error) {
+	path := "/repos/" + url.PathEscape(c.owner) + "/" + url.PathEscape(c.repo) + "/git/commits/" + url.PathEscape(commitSHA)
+	status, body, err := c.doJSON(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return "", err
+	}
+	if status != http.StatusOK {
+		return "", oops.In(errDomain).With("status_code", status).Errorf("get base commit failed with status %d", status)
+	}
+	var commit struct {
+		Tree struct {
+			SHA string `json:"sha"`
+		} `json:"tree"`
+	}
+	if err := json.Unmarshal(body, &commit); err != nil || commit.Tree.SHA == "" {
+		return "", oops.In(errDomain).New("invalid git commit response")
+	}
+	return commit.Tree.SHA, nil
+}
+
+func (c *ghClient) postGitObject(ctx context.Context, resource string, payload any, label string) (string, error) {
+	path := "/repos/" + url.PathEscape(c.owner) + "/" + url.PathEscape(c.repo) + "/git/" + resource
+	status, body, err := c.doJSON(ctx, http.MethodPost, path, payload)
+	if err != nil {
+		return "", err
+	}
+	if status != http.StatusCreated {
+		return "", oops.In(errDomain).With("status_code", status).Errorf("create %s failed with status %d", label, status)
+	}
+	var obj struct {
+		SHA string `json:"sha"`
+	}
+	if err := json.Unmarshal(body, &obj); err != nil || obj.SHA == "" {
+		return "", oops.In(errDomain).Errorf("invalid created %s response", label)
+	}
+	return obj.SHA, nil
 }
 
 func (c *ghClient) doJSON(ctx context.Context, method, path string, payload any) (int, []byte, error) {
