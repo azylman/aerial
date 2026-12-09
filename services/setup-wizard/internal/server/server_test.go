@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
@@ -643,7 +644,7 @@ func TestServer_UpstreamFailuresAndStaticFiles(t *testing.T) {
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 
 	// Deferred heartbeat and watches when Haro is nil.
-	noHaro := NewServer(Deps{K8s: &fakeK8s{}})
+	noHaro := NewServer(Deps{K8s: &fakeK8s{}, GitHubApp: &fakeGitHubApp{}})
 	rec = httptest.NewRecorder()
 	noHaro.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
 		"discord_bot_token":      "tok",
@@ -1099,11 +1100,16 @@ func TestServer_Day2Refusals(t *testing.T) {
 	})
 	h := s.Handler()
 
-	// POST /api/bootstrap -> 403, no secret or Flux writes.
+	// POST /api/bootstrap -> 403, no secret or Flux writes (valid payload so Day-2 guard is what stops execution).
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
-		"discord_bot_token": "tok",
-		"config_repo_url":   "https://github.com/o/r",
+		"discord_bot_token":      "tok",
+		"config_repo_url":        "https://github.com/o/r",
+		"github_app_id":          42,
+		"github_installation_id": 77,
+		"github_private_key_pem": "PEM",
+		"config_repo_owner":      "o",
+		"config_repo_name":       "r",
 	}))
 	assert.Equal(t, http.StatusForbidden, rec.Code)
 	assert.Empty(t, k8s.secrets)
@@ -1275,7 +1281,22 @@ func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
 	assert.Empty(t, k8s.secrets)
 	assert.Empty(t, k8s.fluxRepo)
 
-	// Complete credentials -> patches k8s/cluster-overrides.yaml in PR.
+	// Non-GitHub config_repo_url with omitted owner/repo -> 400 before any secret/Flux writes.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token":      "tok",
+		"config_repo_url":        "https://git.example.com/custom/repo.git",
+		"github_app_id":          42,
+		"github_installation_id": 77,
+		"github_private_key_pem": "PEM",
+	}))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "config_repo_owner")
+	assert.Contains(t, rec.Body.String(), "config_repo_name")
+	assert.Empty(t, k8s.secrets)
+	assert.Empty(t, k8s.fluxRepo)
+
+	// Complete credentials with omitted owner/repo -> derived from config_repo_url and patches k8s/cluster-overrides.yaml in PR.
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
 		"discord_bot_token":      "tok",
@@ -1283,19 +1304,74 @@ func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
 		"github_app_id":          42,
 		"github_installation_id": 77,
 		"github_private_key_pem": "PEM",
-		"config_repo_owner":      "o",
-		"config_repo_name":       "r",
 	}))
 	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "o", gh.lastPROpts.Owner)
+	assert.Equal(t, "r", gh.lastPROpts.Repo)
 	assert.Contains(t, gh.lastPROpts.Files[clusterOverridesPath], `GITHUB_APP_ID: "42"`)
 	assert.Contains(t, gh.lastPROpts.Files[clusterOverridesPath], `GITHUB_APP_INSTALLATION_ID: "77"`)
+	assert.Contains(t, rec.Body.String(), `"overrides_pr_included":true`)
+	assert.Contains(t, rec.Body.String(), `"overrides_patched":true`)
 
-	// Existing keys are updated in place.
-	updated, changed := patchClusterOverridesGitHubApp(
-		"    substitute:\n      GITHUB_APP_ID: \"1\"\n      GITHUB_APP_INSTALLATION_ID: \"2\"\n",
+	// Missing cluster-overrides.yaml reports overrides_patched=false and overrides_warning.
+	missingOverridesSrv := NewServer(Deps{
+		K8s:       &fakeK8s{},
+		GitHubApp: &fakeGitHubApp{pr: githubapp.PRResult{Number: 56, HTMLURL: "https://github.com/o/r/pull/56"}},
+	})
+	rec = httptest.NewRecorder()
+	missingOverridesSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token":      "tok",
+		"config_repo_url":        "git@github.com:o/r.git",
+		"github_app_id":          42,
+		"github_installation_id": 77,
+		"github_private_key_pem": "PEM",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"overrides_patched":false`)
+	assert.Contains(t, rec.Body.String(), `"overrides_warning"`)
+
+	// Multi-document YAML: keys are inserted into aerial-core, NOT an unrelated earlier substitute block.
+	multiDoc := "apiVersion: kustomize.toolkit.fluxcd.io/v1\nmetadata:\n  name: other-app\nspec:\n  postBuild:\n    substitute:\n      FOO: bar\n---\napiVersion: kustomize.toolkit.fluxcd.io/v1\nmetadata:\n  name: aerial-core\nspec:\n  postBuild:\n    substitute:\n      AERIAL_CONFIG_REPO_URL: https://github.com/o/r.git\n"
+	updated, changed, placed := patchClusterOverridesGitHubApp(multiDoc, 42, 77)
+	assert.True(t, changed)
+	assert.True(t, placed)
+	parts := strings.Split(updated, "\n---\n")
+	require.Len(t, parts, 2)
+	assert.NotContains(t, parts[0], "GITHUB_APP_ID")
+	assert.Contains(t, parts[1], `GITHUB_APP_ID: "42"`)
+	assert.Contains(t, parts[1], `GITHUB_APP_INSTALLATION_ID: "77"`)
+
+	// Existing keys in aerial-core are updated in place; unrelated doc without anchor returns placed=false.
+	updated, changed, placed = patchClusterOverridesGitHubApp(
+		"metadata:\n  name: aerial-core\nspec:\n  postBuild:\n    substitute:\n      GITHUB_APP_ID: \"1\"\n      GITHUB_APP_INSTALLATION_ID: \"2\"\n",
 		42, 77,
 	)
 	assert.True(t, changed)
+	assert.True(t, placed)
 	assert.Contains(t, updated, `GITHUB_APP_ID: "42"`)
 	assert.Contains(t, updated, `GITHUB_APP_INSTALLATION_ID: "77"`)
+
+	// Missing substitute block in aerial-core or unrelated document -> placed=false.
+	_, changed, placed = patchClusterOverridesGitHubApp("metadata:\n  name: other\nspec:\n  postBuild:\n    substitute:\n      FOO: bar\n", 42, 77)
+	assert.False(t, changed)
+	assert.False(t, placed)
+	_, changed, placed = patchClusterOverridesGitHubApp("metadata:\n  name: aerial-core\nspec:\n  prune: true\n", 42, 77)
+	assert.False(t, changed)
+	assert.False(t, placed)
+
+	// parseGitHubRepoURL edge cases.
+	o, r, ok := parseGitHubRepoURL("https://github.com/org/aerial-config.git")
+	assert.True(t, ok)
+	assert.Equal(t, "org", o)
+	assert.Equal(t, "aerial-config", r)
+	o, r, ok = parseGitHubRepoURL("git@github.com:org/aerial-config.git")
+	assert.True(t, ok)
+	assert.Equal(t, "org", o)
+	assert.Equal(t, "aerial-config", r)
+	_, _, ok = parseGitHubRepoURL("")
+	assert.False(t, ok)
+	_, _, ok = parseGitHubRepoURL("https://gitlab.com/org/repo")
+	assert.False(t, ok)
+	_, _, ok = parseGitHubRepoURL("https://github.com/only-owner")
+	assert.False(t, ok)
 }

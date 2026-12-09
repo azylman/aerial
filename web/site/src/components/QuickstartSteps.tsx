@@ -121,17 +121,22 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
         the Flux CLI if missing.
       </>,
       <>
-        Generates your private configuration repository, seeds <code>Secret/aerial-bootstrap-secrets</code>, and
-        bootstraps Flux CD.
+        <strong>Default web wizard mode</strong> (<code>GITHUB_PAT</code> unset): deploys the first-boot Setup Wizard
+        (<code>k8s/bootstrap/</code>) and prints a <code>localhost</code> port-forward URL to create a least-privilege
+        GitHub App, verify your Discord bot token, configure your LLM engine, and bootstrap Flux CD in the browser.
+      </>,
+      <>
+        <strong>Headless CLI mode</strong> (<code>GITHUB_PAT</code> exported): creates your private configuration
+        repository, seeds <code>Secret/aerial-bootstrap-secrets</code>, bootstraps Flux CD, and launches interactive{' '}
+        <code>agy</code> CLI authentication once <code>RestateDeployment/eri-restate</code> is ready.
       </>,
       'In-cluster Infisical and External Secrets Operator initialize automatically, sync credentials, and delete the temporary bootstrap secret.',
       <>
-        Waits for the agent execution worker to become ready and launches interactive <code>agy</code> CLI
-        authentication. The default quickstart runs the unified <code>aerial-eri-restate</code> image with the Google
-        Antigravity OCI <code>ImageVolume</code> (<code>aerial-harness-agy</code>); to use <code>claude</code>,{' '}
-        <code>codex</code>, or <code>muse</code>, patch the <code>harness</code> volume on{' '}
-        <code>RestateDeployment/eri-restate</code> in <code>aerial-config/k8s/cluster-overrides.yaml</code> and update{' '}
-        <code>engine</code> in <code>config.yaml</code>.
+        The default engine runs <code>aerial-eri-restate</code> with the Google Antigravity OCI{' '}
+        <code>ImageVolume</code> (<code>aerial-harness-agy</code>); switch to <code>claude</code>, <code>codex</code>,
+        or <code>muse</code> in the Setup Wizard or by patching the <code>harness</code> volume in{' '}
+        <code>aerial-config/k8s/cluster-overrides.yaml</code> and updating <code>engine</code> in{' '}
+        <code>config.yaml</code>.
       </>,
     ],
     verify: 'Mention your bot in Discord to confirm it replies.',

@@ -557,6 +557,46 @@ func (s *Server) requireFirstBootMode(w http.ResponseWriter, r *http.Request, ac
 	return true
 }
 
+func parseGitHubRepoURL(rawURL string) (string, string, bool) {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" {
+		return "", "", false
+	}
+	var pathPart string
+	switch {
+	case strings.HasPrefix(trimmed, "git@github.com:"):
+		pathPart = strings.TrimPrefix(trimmed, "git@github.com:")
+	default:
+		u, err := url.Parse(trimmed)
+		if err != nil || !strings.EqualFold(u.Hostname(), "github.com") {
+			return "", "", false
+		}
+		pathPart = strings.TrimPrefix(u.Path, "/")
+	}
+	pathPart = strings.TrimSuffix(strings.TrimSuffix(pathPart, "/"), ".git")
+	parts := strings.Split(pathPart, "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return "", "", false
+	}
+	return parts[0], parts[1], true
+}
+
+func populateRepoFromURL(p *configPRParams, rawURL string) {
+	if strings.TrimSpace(p.Owner) != "" && strings.TrimSpace(p.Repo) != "" {
+		return
+	}
+	owner, repo, ok := parseGitHubRepoURL(rawURL)
+	if !ok {
+		return
+	}
+	if strings.TrimSpace(p.Owner) == "" {
+		p.Owner = owner
+	}
+	if strings.TrimSpace(p.Repo) == "" {
+		p.Repo = repo
+	}
+}
+
 func validateBootstrapGitHubApp(p configPRParams) error {
 	var missing []string
 	if p.AppID <= 0 {
@@ -568,52 +608,114 @@ func validateBootstrapGitHubApp(p configPRParams) error {
 	if strings.TrimSpace(p.PrivateKeyPEM) == "" {
 		missing = append(missing, "github_private_key_pem")
 	}
+	if strings.TrimSpace(p.Owner) == "" {
+		missing = append(missing, "config_repo_owner")
+	}
+	if strings.TrimSpace(p.Repo) == "" {
+		missing = append(missing, "config_repo_name")
+	}
 	if len(missing) > 0 {
-		return oops.In(errDomain).Errorf("missing required GitHub App credentials: %s", strings.Join(missing, ", "))
+		return oops.In(errDomain).Errorf("missing required GitHub App credentials or config repo coordinates: %s", strings.Join(missing, ", "))
 	}
 	return nil
 }
 
-func insertMissingSubstituteLines(lines []string, appLine, installLine string, hasAppID, hasInstallID bool) []string {
-	if hasAppID && hasInstallID {
-		return lines
-	}
-	for i, line := range lines {
-		if strings.TrimSpace(line) != "substitute:" {
-			continue
-		}
-		indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))] + "  "
-		var inserts []string
-		if !hasAppID {
-			inserts = append(inserts, indent+appLine)
-		}
-		if !hasInstallID {
-			inserts = append(inserts, indent+installLine)
-		}
-		return slices.Insert(lines, i+1, inserts...)
-	}
-	return lines
-}
-
-func patchClusterOverridesGitHubApp(existingYAML string, appID, installationID int64) (string, bool) {
-	appLine := `GITHUB_APP_ID: "` + strconv.FormatInt(appID, 10) + `"`
-	installLine := `GITHUB_APP_INSTALLATION_ID: "` + strconv.FormatInt(installationID, 10) + `"`
-	lines := strings.Split(existingYAML, "\n")
+func patchOverridesDocLines(docLines []string, appLine, installLine string) ([]string, bool) {
+	anchorIdx := -1
+	subIdx := -1
+	isAerialCore := false
 	var hasAppID, hasInstallID bool
-	for i, line := range lines {
+
+	for i, line := range docLines {
 		trimmed := strings.TrimSpace(line)
 		indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+		switch {
+		case strings.HasPrefix(trimmed, "AERIAL_CONFIG_REPO_URL:"):
+			anchorIdx = i
+			isAerialCore = true
+		case trimmed == "name: aerial-core":
+			isAerialCore = true
+		case trimmed == "substitute:" && subIdx < 0:
+			subIdx = i
+		}
 		if strings.HasPrefix(trimmed, "GITHUB_APP_ID:") {
-			lines[i] = indent + appLine
+			docLines[i] = indent + appLine
 			hasAppID = true
 		} else if strings.HasPrefix(trimmed, "GITHUB_APP_INSTALLATION_ID:") {
-			lines[i] = indent + installLine
+			docLines[i] = indent + installLine
 			hasInstallID = true
 		}
 	}
-	lines = insertMissingSubstituteLines(lines, appLine, installLine, hasAppID, hasInstallID)
-	out := strings.Join(lines, "\n")
-	return out, out != existingYAML
+
+	if !isAerialCore {
+		return docLines, false
+	}
+	if hasAppID && hasInstallID {
+		return docLines, true
+	}
+
+	var insertAfter int
+	var indent string
+	switch {
+	case anchorIdx >= 0:
+		insertAfter = anchorIdx
+		line := docLines[anchorIdx]
+		indent = line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+	case subIdx >= 0:
+		insertAfter = subIdx
+		line := docLines[subIdx]
+		indent = line[:len(line)-len(strings.TrimLeft(line, " \t"))] + "  "
+	default:
+		return docLines, false
+	}
+
+	var inserts []string
+	if !hasAppID {
+		inserts = append(inserts, indent+appLine)
+	}
+	if !hasInstallID {
+		inserts = append(inserts, indent+installLine)
+	}
+	return slices.Insert(docLines, insertAfter+1, inserts...), true
+}
+
+func patchClusterOverridesGitHubApp(existingYAML string, appID, installationID int64) (string, bool, bool) {
+	appLine := `GITHUB_APP_ID: "` + strconv.FormatInt(appID, 10) + `"`
+	installLine := `GITHUB_APP_INSTALLATION_ID: "` + strconv.FormatInt(installationID, 10) + `"`
+	lines := strings.Split(existingYAML, "\n")
+
+	var out []string
+	var doc []string
+	placed := false
+	flushDoc := func() {
+		if len(doc) == 0 {
+			return
+		}
+		if !placed {
+			patchedDoc, ok := patchOverridesDocLines(doc, appLine, installLine)
+			if ok {
+				placed = true
+				out = append(out, patchedDoc...)
+				doc = nil
+				return
+			}
+		}
+		out = append(out, doc...)
+		doc = nil
+	}
+
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "---" {
+			flushDoc()
+			out = append(out, line)
+			continue
+		}
+		doc = append(doc, line)
+	}
+	flushDoc()
+
+	result := strings.Join(out, "\n")
+	return result, result != existingYAML, placed
 }
 
 func buildBootstrapSecretData(discordBotToken string, prParams configPRParams) map[string][]byte {
@@ -683,6 +785,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		Owner:          req.ConfigRepoOwner,
 		Repo:           req.ConfigRepoName,
 	})
+	populateRepoFromURL(&prParams, req.ConfigRepoURL)
 	if err := validateBootstrapGitHubApp(prParams); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -755,10 +858,18 @@ func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRPar
 	if err != nil {
 		return err
 	}
+	overridesPlaced := false
 	if exists {
-		if patched, changed := patchClusterOverridesGitHubApp(existingOverrides, prParams.AppID, prParams.InstallationID); changed {
+		patched, changed, placed := patchClusterOverridesGitHubApp(existingOverrides, prParams.AppID, prParams.InstallationID)
+		overridesPlaced = placed
+		if changed {
 			files[clusterOverridesPath] = patched
+			resp["overrides_pr_included"] = true
 		}
+	}
+	resp["overrides_patched"] = overridesPlaced
+	if !overridesPlaced {
+		resp["overrides_warning"] = "Could not locate the aerial-core substitute block in k8s/cluster-overrides.yaml; add GITHUB_APP_ID and GITHUB_APP_INSTALLATION_ID manually so core git-sync can authenticate."
 	}
 	if len(files) == 0 {
 		return nil

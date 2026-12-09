@@ -266,15 +266,24 @@
       }, getPRParams());
       var res = await apiFetch('api/bootstrap', { method: 'POST', body: body });
       var details = ['Cluster bootstrapped.'];
+      var needsAttention = !!res.pr_skipped || !!res.overrides_warning;
       if (res.cluster_heartbeat_status) {
         details.push('Cluster telemetry heartbeat: ' + res.cluster_heartbeat_status + '.');
       }
       if (res.identity_pr && res.identity_pr.html_url) {
-        details.push('Identity PR: ' + res.identity_pr.html_url);
+        if (res.overrides_pr_included) {
+          details.push('Bootstrap config PR (merge required before core git-sync can pull aerial-config): ' + res.identity_pr.html_url);
+          needsAttention = true;
+        } else {
+          details.push('Identity PR: ' + res.identity_pr.html_url);
+        }
       } else if (res.pr_skipped) {
-        details.push('Warning: no identity config PR was opened (missing GitHub App or repo parameters).');
+        details.push('Warning: no config PR was opened (missing GitHub App or repo parameters).');
       }
-      showStatus('bootstrap-status', details.join(' '), !!res.pr_skipped);
+      if (res.overrides_warning) {
+        details.push('Warning: ' + res.overrides_warning);
+      }
+      showStatus('bootstrap-status', details.join(' '), needsAttention);
       loadStatus();
     } catch (err) {
       showStatus('bootstrap-status', err.message, true);
