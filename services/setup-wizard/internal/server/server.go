@@ -77,9 +77,10 @@ type K8sClient interface {
 	ApplyFluxGitRepository(ctx context.Context, repoURL, secretRef string) error
 }
 
-// DiscordClient verifies Discord bot tokens.
+// DiscordClient verifies Discord bot tokens and resolves channel metadata.
 type DiscordClient interface {
 	VerifyBotToken(ctx context.Context, token string) (discordbot.BotIdentity, error)
+	ResolveChannel(ctx context.Context, token, channelID string) (discordbot.ChannelInfo, error)
 }
 
 // HaroClient provisions heartbeats, routines, and social event watches in Haro.
@@ -151,6 +152,7 @@ type Server struct {
 	cachedDiscordBotToken       string
 	cachedDiscordBotFailedToken string
 	cachedDiscordBotFailedUntil time.Time
+	cachedDiscordChannels       map[string]discordbot.ChannelInfo
 }
 
 // NewServer constructs a Server with explicit dependency injection.
@@ -172,14 +174,15 @@ func NewServer(deps Deps) *Server {
 	}
 	deps.InfisicalEnv = env
 	return &Server{
-		deps:                 deps,
-		httpClient:           hc,
-		guardMW:              guard.NewMiddleware(deps.GuardOptions),
-		ghApp:                gh,
-		manifestStates:       make(map[string]time.Time),
-		storedAppID:          deps.GitHubAppID,
-		storedInstallationID: deps.GitHubAppInstallationID,
-		storedAppPEM:         deps.GitHubAppPrivateKeyPEM,
+		deps:                  deps,
+		httpClient:            hc,
+		guardMW:               guard.NewMiddleware(deps.GuardOptions),
+		ghApp:                 gh,
+		manifestStates:        make(map[string]time.Time),
+		cachedDiscordChannels: make(map[string]discordbot.ChannelInfo),
+		storedAppID:           deps.GitHubAppID,
+		storedInstallationID:  deps.GitHubAppInstallationID,
+		storedAppPEM:          deps.GitHubAppPrivateKeyPEM,
 	}
 }
 
@@ -188,6 +191,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux := http.NewServeMux()
 	apiMux.HandleFunc("GET /api/status", s.handleStatus)
 	apiMux.HandleFunc("POST /api/discord/verify", s.handleDiscordVerify)
+	apiMux.HandleFunc("GET /api/discord/channel/{id}", s.handleDiscordChannel)
 	apiMux.HandleFunc("POST /api/github/manifest", s.handleGitHubManifest)
 	apiMux.HandleFunc("GET /api/github/callback", s.handleGitHubCallback)
 	apiMux.HandleFunc("GET /api/github/setup-callback", s.handleGitHubSetupCallback)
@@ -379,38 +383,6 @@ func (s *Server) resolveDiscordBotIdentity(ctx context.Context, projectID string
 	s.cachedDiscordBotFailedUntil = time.Time{}
 	s.mu.Unlock()
 	return identity, true
-}
-
-func (s *Server) handleDiscordVerify(w http.ResponseWriter, r *http.Request) {
-	if s.deps.Discord == nil {
-		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("discord client not configured"))
-		return
-	}
-	var req struct {
-		BotToken string `json:"bot_token"`
-	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err)
-		return
-	}
-	token := strings.TrimSpace(req.BotToken)
-	if token == "" {
-		token = s.resolveStoredDiscordBotToken(r.Context(), "")
-	}
-	identity, err := s.deps.Discord.VerifyBotToken(r.Context(), token)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err)
-		return
-	}
-	s.mu.Lock()
-	s.storedDiscordBotToken = token
-	copied := identity
-	s.cachedDiscordBot = &copied
-	s.cachedDiscordBotToken = token
-	s.cachedDiscordBotFailedToken = ""
-	s.cachedDiscordBotFailedUntil = time.Time{}
-	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, identity)
 }
 
 func (s *Server) handleGitHubManifest(w http.ResponseWriter, r *http.Request) {

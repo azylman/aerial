@@ -5,6 +5,7 @@ go_library(
     name = "server",
     srcs = [
         "clilogin.go",
+        "discord.go",
         "engines.go",
         "github_app_client.go",
         "models_client.go",
