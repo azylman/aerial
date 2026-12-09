@@ -133,19 +133,28 @@ type OneShotSchedule struct {
 // HeartbeatSchedule is a silent polling schedule row (same shape as cron).
 type HeartbeatSchedule = CronSchedule
 
+// EventMatcher identifies a single (source, target, event_type) subscription
+// attached to an EventTrigger.
+type EventMatcher struct {
+	Source    string `json:"source"`
+	Target    string `json:"target"`
+	EventType string `json:"event_type"`
+}
+
 // EventTrigger is an event-watch trigger row.
 type EventTrigger struct {
-	ID         string     `json:"id"`
-	Agent      string     `json:"agent"`
-	ChannelID  string     `json:"channel_id"`
-	Source     string     `json:"source"`
-	Target     string     `json:"target"`
-	EventType  string     `json:"event_type"`
-	Prompt     string     `json:"prompt"`
-	Effort     string     `json:"effort"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  *time.Time `json:"updated_at,omitempty"`
-	Persistent bool       `json:"persistent"`
+	ID         string         `json:"id"`
+	Agent      string         `json:"agent"`
+	ChannelID  string         `json:"channel_id"`
+	Source     string         `json:"source"`
+	Target     string         `json:"target"`
+	EventType  string         `json:"event_type"`
+	Matchers   []EventMatcher `json:"matchers,omitempty"`
+	Prompt     string         `json:"prompt"`
+	Effort     string         `json:"effort"`
+	CreatedAt  time.Time      `json:"created_at"`
+	UpdatedAt  *time.Time     `json:"updated_at,omitempty"`
+	Persistent bool           `json:"persistent"`
 }
 
 // ScheduleRun is a schedule execution record row.
@@ -433,6 +442,34 @@ func ValidateEventWatchSpec(source, target, eventType string, extraSources ...st
 		return "", "", "", err
 	}
 	return normSource, normTarget, normEventType, nil
+}
+
+// ValidateEventWatchMatchers validates and normalizes every matcher via
+// ValidateEventWatchSpec, rejects empty slices, and deduplicates exact
+// normalized (source, target, event_type) tuples while preserving order.
+func ValidateEventWatchMatchers(matchers []EventMatcher, extraSources ...string) ([]EventMatcher, error) {
+	if len(matchers) == 0 {
+		return nil, oops.In(errDomain).New("at least one event matcher is required")
+	}
+	out := make([]EventMatcher, 0, len(matchers))
+	seen := make(map[EventMatcher]struct{}, len(matchers))
+	for i, m := range matchers {
+		normSource, normTarget, normEventType, err := ValidateEventWatchSpec(m.Source, m.Target, m.EventType, extraSources...)
+		if err != nil {
+			return nil, oops.In(errDomain).With("matcher_index", i).Wrapf(err, "invalid matcher[%d]", i)
+		}
+		norm := EventMatcher{
+			Source:    normSource,
+			Target:    normTarget,
+			EventType: normEventType,
+		}
+		if _, dup := seen[norm]; dup {
+			continue
+		}
+		seen[norm] = struct{}{}
+		out = append(out, norm)
+	}
+	return out, nil
 }
 
 var cronMonthNames = map[int]string{

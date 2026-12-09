@@ -28,10 +28,8 @@ type eventWatchTestCase struct {
 	title          string
 	seedTrigger    bool
 	persistent     bool
-	preConsume     bool
 	closedDB       bool
 	nilDispatcher  bool
-	defaultClock   bool
 	dispatchErr    error
 	wantErr        bool
 	wantDispatched bool
@@ -63,7 +61,7 @@ func verifyEventWatchOutcome(ctx context.Context, t *testing.T, db *sql.DB, tc e
 	}
 }
 
-func seedEventWatchTriggerForTest(ctx context.Context, t *testing.T, db *sql.DB, tc eventWatchTestCase, triggerID string, now time.Time) {
+func seedEventWatchTriggerForTest(ctx context.Context, t *testing.T, db *sql.DB, tc eventWatchTestCase, triggerID string) {
 	t.Helper()
 	if tc.closedDB {
 		_ = db.Close()
@@ -81,11 +79,6 @@ func seedEventWatchTriggerForTest(ctx context.Context, t *testing.T, db *sql.DB,
 		Prompt:     "Deploy finished",
 		Persistent: tc.persistent,
 	}), "InsertEventTrigger failed")
-	if tc.preConsume {
-		consumed, cErr := store.ConsumeEventTrigger(ctx, db, triggerID, now)
-		require.NoError(t, cErr, "ConsumeEventTrigger setup failed")
-		require.True(t, consumed, "ConsumeEventTrigger setup failed: consumed=false")
-	}
 }
 
 func TestHaroEventWatch_Fire(t *testing.T) {
@@ -138,25 +131,10 @@ func TestHaroEventWatch_Fire(t *testing.T) {
 			wantDeleted:    false,
 		},
 		{
-			name:           "persistent trigger fires on the default clock",
-			seedTrigger:    true,
-			persistent:     true,
-			defaultClock:   true,
-			wantDispatched: true,
-		},
-		{
-			name:           "persistent trigger dispatch success updates updated_at without deleting",
+			name:           "persistent trigger dispatch success leaves trigger untouched",
 			seedTrigger:    true,
 			persistent:     true,
 			wantDispatched: true,
-			wantDeleted:    false,
-		},
-		{
-			name:           "persistent trigger within 5s cooldown skips dispatch",
-			seedTrigger:    true,
-			persistent:     true,
-			preConsume:     true,
-			wantDispatched: false,
 			wantDeleted:    false,
 		},
 		{
@@ -173,8 +151,7 @@ func TestHaroEventWatch_Fire(t *testing.T) {
 			ctx := context.Background()
 			triggerID := "trig-" + tc.name
 
-			now := time.Now().UTC()
-			seedEventWatchTriggerForTest(ctx, t, db, tc, triggerID, now)
+			seedEventWatchTriggerForTest(ctx, t, db, tc, triggerID)
 
 			h := restatetest.NewObjectHarness(t, triggerID)
 
@@ -191,9 +168,6 @@ func TestHaroEventWatch_Fire(t *testing.T) {
 			}
 
 			w := NewHaroEventWatch(db, disp)
-			if !tc.defaultClock {
-				w.nowFn = func() time.Time { return now }
-			}
 			_, err := w.Fire(h.ObjCtx, EventWatchFireRequest{
 				TriggerID:     triggerID,
 				Title:         tc.title,

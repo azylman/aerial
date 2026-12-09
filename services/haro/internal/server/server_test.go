@@ -767,6 +767,8 @@ func TestServer_Auth_MCPTools(t *testing.T) {
 		{"get_schedule denied", `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"get_schedule","arguments":{"schedule_id":"c-auth-test"}}}`, authSARToolDenied, true},
 		{"cancel_schedule allowed", `{"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"cancel_schedule","arguments":{"schedule_id":"s-auth-test"}}}`, authSARAllowed, false},
 		{"cancel_schedule denied", `{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"cancel_schedule","arguments":{"schedule_id":"s-auth-test"}}}`, authSARToolDenied, true},
+		{"update_event_watch allowed", `{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"update_event_watch","arguments":{"watch_id":"et-auth-test","prompt":"updated"}}}`, authSARAllowed, false},
+		{"update_event_watch denied", `{"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"update_event_watch","arguments":{"watch_id":"et-auth-test","prompt":"updated"}}}`, authSARToolDenied, true},
 		{"cancel_event_watch allowed", `{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"cancel_event_watch","arguments":{"watch_id":"et-auth-test"}}}`, authSARAllowed, false},
 		{"cancel_event_watch denied", `{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"cancel_event_watch","arguments":{"watch_id":"et-auth-test"}}}`, authSARToolDenied, true},
 	}

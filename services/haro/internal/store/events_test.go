@@ -549,7 +549,7 @@ func TestConsumeEventTrigger(t *testing.T) {
 	}{
 		{name: "consume non-persistent deletes trigger", id: "et-c1", wantSuccess: true},
 		{name: "consuming already consumed returns false", id: "et-c1", wantSuccess: false},
-		{name: "consume persistent updates trigger", id: "et-c2", wantSuccess: true},
+		{name: "consume persistent leaves trigger untouched", id: "et-c2", wantSuccess: false},
 		{name: "non-existent trigger returns false", id: "non-existent", wantSuccess: false},
 		{name: "empty id returns error", id: "   ", wantErr: true},
 		{name: "nil db returns error", nilDB: true, id: "et-c2", wantErr: true},
