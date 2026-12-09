@@ -210,10 +210,13 @@ func TestProvision_ValidationAndErrors(t *testing.T) {
 	assert.ErrorContains(t, client.ProvisionInboxHeartbeat(t.Context(), GoogleHeartbeatOptions{}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionInboxHeartbeat(t.Context(), GoogleHeartbeatOptions{ChannelID: "123"}), "at least one")
 	assert.ErrorContains(t, client.ProvisionClusterTelemetryHeartbeat(t.Context(), ClusterHeartbeatOptions{}), "channel_id is required")
+	assert.ErrorContains(t, client.ProvisionMorningBrief(t.Context(), MorningBriefOptions{}), "channel_id is required")
+	assert.ErrorContains(t, client.ProvisionMorningBrief(t.Context(), MorningBriefOptions{ChannelID: "   "}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "mastodon", Alias: "a"}), "unsupported social watch source")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "x"}), "alias is required")
 	assert.ErrorContains(t, client.ProvisionClusterTelemetryHeartbeat(t.Context(), ClusterHeartbeatOptions{ChannelID: "123"}), "status 500")
+	assert.ErrorContains(t, client.ProvisionMorningBrief(t.Context(), MorningBriefOptions{ChannelID: "123"}), "status 500")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "x", Alias: "a"}), "status 500")
 }
 
@@ -337,4 +340,149 @@ func TestBuildPrompts_Fallbacks(t *testing.T) {
 
 	sp := BuildSocialWatchPrompts("x", "brand", "")
 	assert.Contains(t, sp[socialEventReply], "(brand)")
+}
+
+func TestBuildMorningBriefPrompt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		opts        MorningBriefOptions
+		wantContain []string
+		wantAbsent  []string
+	}{
+		{
+			name: "default options",
+			opts: MorningBriefOptions{ChannelID: "123"},
+			wantContain: []string{
+				"Deliver a concise daily morning briefing.",
+				"Google Calendar",
+				"Gmail",
+				"reminders",
+				"configured timezone",
+			},
+			wantAbsent: []string{"You are "},
+		},
+		{
+			name: "custom assistant name and timezone",
+			opts: MorningBriefOptions{
+				ChannelID:     "123",
+				AssistantName: "  Aerial  ",
+				Timezone:      "  America/New_York  ",
+			},
+			wantContain: []string{
+				"You are Aerial. Deliver a concise daily morning briefing.",
+				"Localize all times and dates to America/New_York.",
+				"Google Calendar",
+				"Gmail",
+				"reminders",
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := BuildMorningBriefPrompt(tc.opts)
+			for _, sub := range tc.wantContain {
+				assert.Contains(t, got, sub)
+			}
+			for _, sub := range tc.wantAbsent {
+				assert.NotContains(t, got, sub)
+			}
+		})
+	}
+}
+
+func TestProvisionMorningBrief_IdempotentAndDuplicateAvoidance(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		initialCron []scheduleSummary
+		calls       int
+		wantTools   []string
+	}{
+		{
+			name:        "creates then updates on second call",
+			initialCron: nil,
+			calls:       2,
+			wantTools:   []string{"schedule_recurring", "update_cron_schedule"},
+		},
+		{
+			name: "updates existing matching schedule without duplicate",
+			initialCron: []scheduleSummary{
+				{ID: "cron-other", TitlePrefix: "Weekly Review"},
+				{ID: "cron-brief", TitlePrefix: "Morning Brief"},
+			},
+			calls:     1,
+			wantTools: []string{"update_cron_schedule"},
+		},
+		{
+			name: "ignores unrelated schedules and creates morning brief",
+			initialCron: []scheduleSummary{
+				{ID: "cron-other", TitlePrefix: "Weekly Review"},
+			},
+			calls:     1,
+			wantTools: []string{"schedule_recurring"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var mu sync.Mutex
+			existing := append([]scheduleSummary(nil), tc.initialCron...)
+			var calledTools []string
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+
+				if r.Method == http.MethodGet && r.URL.Path == "/schedules" {
+					_ = json.NewEncoder(w).Encode(map[string]any{"crons": existing})
+					return
+				}
+				if r.Method == http.MethodPost && r.URL.Path == "/mcp" {
+					var req struct {
+						Params struct {
+							Name      string         `json:"name"`
+							Arguments map[string]any `json:"arguments"`
+						} `json:"params"`
+					}
+					require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+					calledTools = append(calledTools, req.Params.Name)
+					assert.Equal(t, morningBriefTitlePrefix, req.Params.Arguments["title_prefix"])
+					assert.Equal(t, morningBriefCron, req.Params.Arguments["cron_expression"])
+					assert.Equal(t, "low", req.Params.Arguments["effort"])
+					assert.Equal(t, "123456789012345678", req.Params.Arguments["channel_id"])
+					assert.Equal(t, "America/Los_Angeles", req.Params.Arguments["timezone"])
+					if req.Params.Name == "schedule_recurring" {
+						existing = append(existing, scheduleSummary{ID: "cron-created", TitlePrefix: morningBriefTitlePrefix})
+					} else {
+						assert.NotEmpty(t, req.Params.Arguments["schedule_id"])
+					}
+					_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}]}}`))
+					return
+				}
+				w.WriteHeader(http.StatusNotFound)
+			}))
+			t.Cleanup(srv.Close)
+
+			client := NewClient(srv.URL, writeSAToken(t, "sa-tok"), srv.Client())
+			opts := MorningBriefOptions{
+				ChannelID:     "123456789012345678",
+				Timezone:      "America/Los_Angeles",
+				AssistantName: "Aerial",
+			}
+			for range tc.calls {
+				require.NoError(t, client.ProvisionMorningBrief(t.Context(), opts))
+			}
+
+			mu.Lock()
+			defer mu.Unlock()
+			assert.Equal(t, tc.wantTools, calledTools)
+		})
+	}
 }
