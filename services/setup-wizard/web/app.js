@@ -170,6 +170,38 @@
     return document.getElementById(id);
   }
 
+  function getSetupToken() {
+    try {
+      return window.sessionStorage.getItem('aerial_setup_token') || '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function setSetupToken(token) {
+    try {
+      if (token) {
+        window.sessionStorage.setItem('aerial_setup_token', token);
+      } else {
+        window.sessionStorage.removeItem('aerial_setup_token');
+      }
+    } catch (_) {
+      // Ignore storage errors in restricted contexts.
+    }
+  }
+
+  function captureSetupTokenFromURL() {
+    var params = new URLSearchParams(window.location.search);
+    var token = params.get('token');
+    if (token) {
+      setSetupToken(token.trim());
+      params.delete('token');
+      var query = params.toString();
+      var cleanURL = window.location.pathname + (query ? '?' + query : '') + window.location.hash;
+      window.history.replaceState({}, '', cleanURL);
+    }
+  }
+
   function apiURL(path) {
     var base = window.location.pathname.endsWith('/') ? window.location.pathname : window.location.pathname + '/';
     return base + path.replace(/^\//, '');
@@ -179,6 +211,10 @@
     var opts = options || {};
     var method = (opts.method || 'GET').toUpperCase();
     var headers = Object.assign({}, opts.headers || {});
+    var token = getSetupToken();
+    if (token && !headers['X-Aerial-Setup-Token']) {
+      headers['X-Aerial-Setup-Token'] = token;
+    }
     if (method !== 'GET' && method !== 'HEAD') {
       headers['X-Aerial-Setup'] = '1';
       if (opts.body && !headers['Content-Type']) {
@@ -191,6 +227,13 @@
       body: opts.body ? JSON.stringify(opts.body) : undefined,
       credentials: 'same-origin',
     });
+    if (resp.status === 401 && !opts._retriedAuth) {
+      var entered = window.prompt('Enter the setup token from quickstart.sh output (or run: kubectl get secret setup-wizard-token -n default -o jsonpath="{.data.SETUP_TOKEN}" | base64 -d):');
+      if (entered && entered.trim()) {
+        setSetupToken(entered.trim());
+        return apiFetch(path, Object.assign({}, opts, { _retriedAuth: true }));
+      }
+    }
     var data = {};
     try {
       data = await resp.json();
@@ -1190,7 +1233,8 @@
     container.querySelectorAll('[data-remove-bsky]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         state.bskyAccounts.splice(parseInt(btn.dataset.removeBsky, 10), 1);
-        renderBskyAccounts();
+        captureSetupTokenFromURL();
+    renderBskyAccounts();
       });
     });
   }
@@ -1566,7 +1610,8 @@
 
     $('btn-add-bsky').addEventListener('click', function () {
       state.bskyAccounts.push({ alias: '', handle: '', appPassword: '', requireApproval: true, watchEvents: true, channelId: '' });
-      renderBskyAccounts();
+      captureSetupTokenFromURL();
+    renderBskyAccounts();
     });
     $('btn-add-x').addEventListener('click', function () {
       state.xAccounts.push({ alias: '', scopePreset: 'read_write', watchEvents: true, channelId: '' });
@@ -1593,6 +1638,7 @@
       }
     });
 
+    captureSetupTokenFromURL();
     renderBskyAccounts();
     renderXAccounts();
     renderConnectorGrid();

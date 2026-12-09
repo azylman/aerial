@@ -3,6 +3,7 @@
 package guard
 
 import (
+	"crypto/subtle"
 	"net"
 	"net/http"
 	"net/netip"
@@ -16,13 +17,20 @@ const (
 	SetupHeader = "X-Aerial-Setup"
 	// SetupHeaderValue is the required value for SetupHeader.
 	SetupHeaderValue = "1"
+	// SetupTokenHeader is the header carrying the one-time setup token when
+	// SetupToken is configured.
+	SetupTokenHeader = "X-Aerial-Setup-Token"
 )
 
-// Options configures host allowlisting for the guard middleware.
+// Options configures host allowlisting and setup token authentication for the guard middleware.
 type Options struct {
 	// AllowedHosts lists additional exact hostnames (without port) permitted in
 	// the HTTP Host header alongside built-in local, LAN, and Tailscale hosts.
 	AllowedHosts []string
+	// SetupToken, when non-empty, must be presented via X-Aerial-Setup-Token
+	// or Authorization: Bearer <token> on all guarded requests (except GET
+	// /api/github/callback, which is gated by its single-use manifest state).
+	SetupToken string
 }
 
 // Middleware wraps next with default LAN/local Host validation and strict
@@ -40,6 +48,8 @@ func NewMiddleware(opts Options) func(http.Handler) http.Handler {
 		}
 	}
 
+	expectedToken := strings.TrimSpace(opts.SetupToken)
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			reqHost, reqPort, ok := splitHostPort(r.Host)
@@ -48,20 +58,16 @@ func NewMiddleware(opts Options) func(http.Handler) http.Handler {
 				return
 			}
 
+			if expectedToken != "" && !isTokenExemptRequest(r) {
+				if !hasValidSetupToken(r, expectedToken) {
+					http.Error(w, "unauthorized: missing or invalid setup token", http.StatusUnauthorized)
+					return
+				}
+			}
+
 			if !isSafeMethod(r.Method) {
-				if strings.TrimSpace(r.Header.Get(SetupHeader)) != SetupHeaderValue {
-					http.Error(w, "forbidden: missing or invalid "+SetupHeader+" header", http.StatusForbidden)
-					return
-				}
-
-				if sfs := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")); sfs != "" && !strings.EqualFold(sfs, "same-origin") {
-					http.Error(w, "forbidden: cross-site request", http.StatusForbidden)
-					return
-				}
-
-				origin := strings.TrimSpace(r.Header.Get("Origin"))
-				if origin == "" || !originMatchesHost(origin, reqHost, reqPort) {
-					http.Error(w, "forbidden: origin mismatch", http.StatusForbidden)
+				if msg := validateCSRFHeaders(r, reqHost, reqPort); msg != "" {
+					http.Error(w, msg, http.StatusForbidden)
 					return
 				}
 			}
@@ -69,6 +75,34 @@ func NewMiddleware(opts Options) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+func validateCSRFHeaders(r *http.Request, reqHost, reqPort string) string {
+	if strings.TrimSpace(r.Header.Get(SetupHeader)) != SetupHeaderValue {
+		return "forbidden: missing or invalid " + SetupHeader + " header"
+	}
+	if sfs := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")); sfs != "" && !strings.EqualFold(sfs, "same-origin") {
+		return "forbidden: cross-site request"
+	}
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" || !originMatchesHost(origin, reqHost, reqPort) {
+		return "forbidden: origin mismatch"
+	}
+	return ""
+}
+
+func isTokenExemptRequest(r *http.Request) bool {
+	return r.Method == http.MethodGet && r.URL.Path == "/api/github/callback"
+}
+
+func hasValidSetupToken(r *http.Request, expected string) bool {
+	presented := strings.TrimSpace(r.Header.Get(SetupTokenHeader))
+	if presented == "" {
+		if auth := strings.TrimSpace(r.Header.Get("Authorization")); len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ") {
+			presented = strings.TrimSpace(auth[7:])
+		}
+	}
+	return len(presented) == len(expected) && subtle.ConstantTimeCompare([]byte(presented), []byte(expected)) == 1
 }
 
 func isSafeMethod(method string) bool {

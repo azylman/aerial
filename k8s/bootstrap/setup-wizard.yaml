@@ -149,6 +149,12 @@ spec:
           env:
             - name: PORT
               value: "8090"
+            - name: SETUP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: setup-wizard-token
+                  key: SETUP_TOKEN
+                  optional: false
             - name: STATIC_DIR
               value: /app/web
             - name: INFISICAL_ENV
@@ -211,9 +217,10 @@ metadata:
 spec:
   ports:
     - name: http
+      nodePort: 30090
       port: 8090
       protocol: TCP
       targetPort: 8090
   selector:
     app.kubernetes.io/name: setup-wizard
-  type: ClusterIP
+  type: NodePort
