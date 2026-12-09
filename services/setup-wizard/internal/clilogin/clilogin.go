@@ -303,6 +303,7 @@ type session struct {
 
 	mu          sync.Mutex
 	view        SessionView
+	persisting  bool
 	claudeToken string
 }
 
@@ -462,7 +463,7 @@ func (m *Manager) Cancel(id string) (SessionView, error) {
 	}
 
 	sess.mu.Lock()
-	if isTerminalStatus(sess.view.Status) || sess.view.Status == StatusCompleting {
+	if isTerminalStatus(sess.view.Status) || sess.persisting {
 		view := sess.view
 		sess.mu.Unlock()
 		return view, nil
@@ -589,6 +590,7 @@ func (m *Manager) runSession(sessCtx context.Context, sess *session) {
 		sess.mu.Unlock()
 		return
 	}
+	sess.persisting = true
 	sess.view.Status = StatusCompleting
 	sess.view.UpdatedAt = m.now().UTC()
 	sess.mu.Unlock()

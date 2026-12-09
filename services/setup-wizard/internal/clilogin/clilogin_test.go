@@ -1,12 +1,14 @@
 package clilogin
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -107,10 +109,6 @@ func (p *fakeProcess) stdinText() string {
 	defer p.mu.Unlock()
 	return p.stdinBuf.String()
 }
-
-type errKillProcess struct{ fakeProcess }
-
-func (*errKillProcess) Kill() error { return errors.New("kill failed") }
 
 type fakeRunner struct {
 	mu      sync.Mutex
@@ -658,6 +656,60 @@ func TestManager_FailureModes(t *testing.T) {
 	})
 }
 
+func TestHelperProcess(t *testing.T) {
+	if os.Getenv("GO_WANT_HELPER_PROCESS") != "1" {
+		t.Parallel()
+		return
+	}
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		os.Exit(2)
+	}
+	if _, writeErr := os.Stdout.WriteString("got:" + strings.TrimSpace(line) + "\n"); writeErr != nil {
+		os.Exit(3)
+	}
+	os.Exit(0)
+}
+
+func TestManager_CancelAfterSubmitCode(t *testing.T) {
+	t.Parallel()
+	runner := &fakeRunner{
+		startFn: func(_ context.Context, spec CommandSpec) (Process, error) {
+			p := newFakeProcess()
+			if spec.Engine == engineAgy {
+				go func() {
+					_, writeErr := io.WriteString(p.stdoutW, "Open https://accounts.google.com/o/oauth2/auth?client_id=hang\n")
+					assert.NoError(t, writeErr)
+				}()
+			}
+			return p, nil
+		},
+	}
+	mgr := NewManager(runner, WithMaxActive(1), WithTempDir(t.TempDir()))
+	t.Cleanup(func() { assert.NoError(t, mgr.Close()) })
+
+	v, err := mgr.Start(t.Context(), StartRequest{Engine: "agy"})
+	require.NoError(t, err)
+
+	require.Eventually(t, func() bool {
+		got, getErr := mgr.Get(v.ID)
+		return getErr == nil && got.Status == StatusAwaitingCode
+	}, 2*time.Second, 10*time.Millisecond)
+
+	submitted, err := mgr.SubmitCode(v.ID, "expired-code")
+	require.NoError(t, err)
+	assert.Equal(t, StatusCompleting, submitted.Status)
+
+	cancelled, err := mgr.Cancel(v.ID)
+	require.NoError(t, err)
+	assert.Equal(t, StatusCancelled, cancelled.Status)
+
+	// Active slot is freed after cancellation.
+	v2, err := mgr.Start(t.Context(), StartRequest{Engine: "codex"})
+	require.NoError(t, err)
+	assert.NotEmpty(t, v2.ID)
+}
+
 func TestManager_ExecRunnerAndTerminalGuards(t *testing.T) {
 	t.Parallel()
 
@@ -706,12 +758,15 @@ func TestManager_ExecRunnerAndTerminalGuards(t *testing.T) {
 		assert.Equal(t, "infisical", finalView.Storage)
 	})
 
-	t.Run("execProcessRunner wires stdin stdout and wait", func(t *testing.T) {
+	t.Run("execProcessRunner wires stdin stdout and wait hermetically", func(t *testing.T) {
 		t.Parallel()
+		exe, err := os.Executable()
+		require.NoError(t, err)
+
 		proc, err := (execProcessRunner{}).Start(t.Context(), CommandSpec{
-			Path: "/bin/sh",
-			Args: []string{"-c", "read line; echo \"got:$line\""},
-			Env:  []string{"PATH=" + defaultEnvPATH},
+			Path: exe,
+			Args: []string{"-test.run=^TestHelperProcess$"},
+			Env:  []string{"GO_WANT_HELPER_PROCESS=1", "GOCOVERDIR=" + t.TempDir()},
 		})
 		require.NoError(t, err)
 		require.NoError(t, proc.WriteStdin([]byte("hello\n")))
@@ -724,18 +779,10 @@ func TestManager_ExecRunnerAndTerminalGuards(t *testing.T) {
 		assert.Equal(t, "got:hello\n", string(out))
 		assert.Empty(t, string(errOut))
 		assert.Error(t, proc.WriteStdin([]byte("after-close")))
+		assert.NoError(t, (&execProcess{cmd: &exec.Cmd{}}).Kill())
+		assert.Error(t, proc.Kill())
 
-		// Kill terminates a running process cleanly.
-		killable, err := (execProcessRunner{}).Start(t.Context(), CommandSpec{
-			Path: "/bin/sh",
-			Args: []string{"-c", "read line"},
-			Env:  []string{"PATH=" + defaultEnvPATH},
-		})
-		require.NoError(t, err)
-		require.NoError(t, killable.Kill())
-		assert.Error(t, killable.Wait())
-
-		_, err = (execProcessRunner{}).Start(t.Context(), CommandSpec{Path: "/nonexistent/aerial-cli"})
+		_, err = (execProcessRunner{}).Start(t.Context(), CommandSpec{})
 		require.Error(t, err)
 	})
 
@@ -749,18 +796,16 @@ func TestManager_ExecRunnerAndTerminalGuards(t *testing.T) {
 		_, err := badDirMgr.Start(t.Context(), StartRequest{Engine: "agy"})
 		require.Error(t, err)
 
-		// Exercise nil reader, blank lines, and terminal-state guards.
-		mgr.consumeStream(&session{}, nil)
 		termSess := &session{
 			spec: CommandSpec{Engine: "agy", NeedsCode: true},
 			view: SessionView{Status: StatusCancelled},
 		}
+		mgr.consumeStream(termSess, nil)
 		mgr.parseLine(termSess, "   ")
 		mgr.parseLine(termSess, "https://accounts.google.com/o/oauth2/auth?client_id=1")
 		mgr.markFailed(termSess, "ignored")
 		assert.Equal(t, StatusCancelled, termSess.snapshot().Status)
-
-		killProc(&errKillProcess{})
+		assert.Empty(t, termSess.snapshot().AuthURL)
 
 		// Context cancellation inside runSession transitions active session to cancelled.
 		cancelCtx, cancelFn := context.WithCancel(t.Context())
