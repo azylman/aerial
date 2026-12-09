@@ -157,6 +157,8 @@ func (s *Server) handleGitHubInstallations(w http.ResponseWriter, r *http.Reques
 	}))
 }
 
+const onboardingKickoffPrompt = "The user just finished setting you up! Introduce yourself, let the user know that you respond whenever you are mentioned in Discord, briefly explain what you can help with, suggest 2–3 easy daily routines or extra apps/tools to connect, and ask a few quick questions to personalize your personality and tone. Note: once the user replies with their personality/tone preferences, persist them into a new persona rule file (rules/persona/01-persona.md) in the user's config repository via PR rather than leaving them only in chat history."
+
 func (s *Server) handleTestTurn(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ChannelID string `json:"channel_id"`
@@ -178,8 +180,7 @@ func (s *Server) handleTestTurn(w http.ResponseWriter, r *http.Request) {
 
 	payload, err := json.Marshal(map[string]any{
 		"channel_id": channelID,
-		"prompt":     "Say hello in one short sentence and confirm you are online.",
-		"effort":     "low",
+		"prompt":     onboardingKickoffPrompt,
 		"timestamp":  time.Now().UTC().Format(time.RFC3339Nano),
 	})
 	if err != nil {
