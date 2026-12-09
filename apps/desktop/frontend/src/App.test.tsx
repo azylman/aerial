@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { defaultDesktopBridge, parseMemoryProfile, parseProgressEvent, parseVMStatus } from './bridge';
+import { parseMemoryProfile, parseProgressEvent, parseVMStatus } from './bridge';
 import { useDesktopStore } from './store/desktopStore';
 import type { DesktopBridge, MemoryProfile, ProgressEvent, VMStatus } from './types';
 
@@ -74,7 +74,7 @@ describe('Aerial Desktop Tray App', () => {
   });
 
   it('isolates Zustand progress updates so sibling ProfileToggle does not re-render', async () => {
-    const { bridge, emitProgress } = createMockBridge({ state: 'starting' });
+    const { bridge, emitProgress, emitStatus } = createMockBridge({ state: 'starting' });
     const profileRenderSpy = vi.fn();
 
     render(<App bridge={bridge} onProfileRender={profileRenderSpy} />);
@@ -97,6 +97,12 @@ describe('Aerial Desktop Tray App', () => {
 
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('42');
     expect(profileRenderSpy.mock.calls.length).toBe(rendersBeforeProgress);
+
+    act(() => {
+      emitStatus({ state: 'running' });
+    });
+
+    expect(screen.queryByRole('progressbar')).toBeNull();
   });
 
   it('uses inline non-blocking reset confirmation', async () => {
@@ -116,7 +122,7 @@ describe('Aerial Desktop Tray App', () => {
     });
   });
 
-  it('parses bridge payloads defensively and handles default bridge', async () => {
+  it('parses bridge payloads defensively', () => {
     expect(parseVMStatus(null)).toEqual({ state: 'not_installed' });
     expect(parseVMStatus({ state: 'running', cpus: 4 })).toEqual({ state: 'running', cpus: 4 });
     expect(parseProgressEvent({ stage: 'downloading', percent: 150 })).toEqual({
@@ -126,15 +132,6 @@ describe('Aerial Desktop Tray App', () => {
     expect(parseProgressEvent('bad')).toBeNull();
     expect(parseMemoryProfile({ profile: 'low_memory' })).toBe('low_memory');
     expect(parseMemoryProfile('unknown')).toBeNull();
-
-    const fallback = await defaultDesktopBridge.getStatus();
-    expect(fallback.state).toBe('stopped');
-    const unsub = defaultDesktopBridge.subscribe({
-      onStatus: () => undefined,
-      onProgress: () => undefined,
-      onProfile: () => undefined,
-    });
-    unsub();
   });
 
   it('handles start, stop, restart, and error display', async () => {

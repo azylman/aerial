@@ -141,6 +141,10 @@ export const defaultDesktopBridge: DesktopBridge = {
       handlers.onStatus(parseVMStatus(ev.data));
     });
     const offProgress = on('vm:progress', (ev) => {
+      if (ev.data == null) {
+        handlers.onProgress(null);
+        return;
+      }
       const parsed = parseProgressEvent(ev.data);
       if (parsed) {
         handlers.onProgress(parsed);

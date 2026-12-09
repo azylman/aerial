@@ -98,7 +98,11 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
 
     const unsubscribe = bridge.subscribe({
       onStatus: (st) => {
-        useDesktopStore.getState().setStatus(st);
+        const s = useDesktopStore.getState();
+        s.setStatus(st);
+        if (st.state !== 'starting') {
+          s.setProgress(null);
+        }
       },
       onProgress: (prog) => {
         useDesktopStore.getState().setProgress(prog);
@@ -125,6 +129,7 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
     } catch (err: unknown) {
       store.setErrorMessage(err instanceof Error ? err.message : `${name} failed`);
     } finally {
+      store.setProgress(null);
       store.setBusyAction(null);
     }
   }

@@ -385,7 +385,12 @@ func (s *DesktopService) emitProgress(ev ProgressEvent) {
 func (s *DesktopService) clearProgress() {
 	s.mu.Lock()
 	s.progress = nil
+	emitter := s.emitter
 	s.mu.Unlock()
+
+	if emitter != nil {
+		emitter.Emit(EventVMProgress, nil)
+	}
 }
 
 func (s *DesktopService) openURL(target string) error {

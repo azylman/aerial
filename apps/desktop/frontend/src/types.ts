@@ -38,7 +38,7 @@ export interface DesktopBridge {
   setMemoryProfile: (profile: MemoryProfile) => Promise<void>;
   subscribe: (handlers: {
     onStatus: (status: VMStatus) => void;
-    onProgress: (progress: ProgressEvent) => void;
+    onProgress: (progress: ProgressEvent | null) => void;
     onProfile: (profile: MemoryProfile) => void;
   }) => () => void;
 }

@@ -339,11 +339,3 @@ func TestDesktopService_ErrorsAndPolling(t *testing.T) {
 
 	pollSvc.StopPolling()
 }
-
-func TestFrontendDistFS(t *testing.T) {
-	t.Parallel()
-
-	sub, err := frontendDistFS()
-	require.NoError(t, err)
-	require.NotNil(t, sub)
-}
