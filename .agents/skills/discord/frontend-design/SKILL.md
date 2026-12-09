@@ -70,9 +70,9 @@ Runs each server in an isolated `os.setsid` process group, polls HTTP readiness 
 
 ## 4. Mandatory Cropped Screenshot & Vision Self-Read Gate
 
-**Rule**: No visible UI change is complete until screenshotted over live HTTP, inspected via vision, and posted in the PR body or Discord channel.
+**Rule**: No visible UI change is complete until screenshotted over live HTTP, inspected via vision, and attached directly in the Discord reply (and PR body when applicable).
 
-1. **Serve Over HTTP**: Point Playwright, raw CDP, or browser tools at the URL from `preview_server.py serve` — never `file://`. Use an isolated browser context.
+1. **Serve Over HTTP**: Point Playwright (using pre-installed `PLAYWRIGHT_CHROME_PATH=/usr/bin/google-chrome`), raw CDP, or browser tools at the URL from `preview_server.py serve` — never `file://`. Use an isolated browser context.
 2. **Target Viewport & Crop**: Shoot at target device resolution/DPR (e.g., `1920x1080` kiosk or mobile viewport) and crop to the modified element (`locator.screenshot()` or CDP `clip`). Save under `/tmp/` or `scratch/` for Discord multipart attachments.
 3. **Exhaustive State & Animation Verification**: Verify all reachable component states (`loading`, `empty`, `error`, and `overflow` / long-text bounds) across target viewports, and capture `before`, `mid`, and `after` frames plus frame timing (zero `> 50ms` long tasks or forced reflows mid-gesture) for animations. Before claiming any UI is live, run interactive, mobile viewport, `401`/unauthenticated, and page-reload verification in a live browser.
 4. **Vision Self-Read**: Inspect every screenshot via `read_file` / `view_file` before posting. Clipping, overflow, wrapping, or broken states are blocking defects.
@@ -99,7 +99,7 @@ Before finishing any Vite + React + TypeScript build, verify all five invariants
 
 ## Avoid
 
-- Do not claim a visible UI change is complete without rendering over HTTP, capturing a cropped screenshot, inspecting it via `read_file` / `view_file`, and attaching it, or claim a UI is live without interactive, mobile, `401`, and reload live browser verification.
+- Do not claim a visible UI change is complete without rendering over HTTP, capturing a cropped screenshot, inspecting it via `read_file` / `view_file`, and attaching it directly in the Discord reply, or claim a UI is live without interactive, mobile, `401`, and reload live browser verification.
 - Do not use native blocking dialogs (`window.prompt()`, `window.alert()`, `window.confirm()`), internal SRE jargon (`First-Boot`, `Day-2`, unlabeled readiness fractions) in user-facing chrome, or `sessionStorage`-only persistence for server-recoverable state.
 - Do not point headless browsers at `file://` URLs or use fixed `sleep` commands waiting for dev servers to boot.
 - Do not run broad `pkill` or `killall` to stop local preview servers; always use `preview_server.py stop`.
