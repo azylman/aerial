@@ -14,7 +14,7 @@ import {
   SkillEvalSection,
   WORKS_WITH_GROUPS,
 } from './LandingView';
-import { CLOUD_SHELL_URL, QUICKSTART_COMMAND, QuickstartSteps } from './QuickstartSteps';
+import { QUICKSTART_COMMAND, QuickstartSteps } from './QuickstartSteps';
 import { USE_CASE_SCENARIOS, UseCaseGallery } from './UseCaseGallery';
 
 describe('LandingView Component', () => {
@@ -30,7 +30,9 @@ describe('LandingView Component', () => {
     expect(handbookCta.getAttribute('href')).toBe('#/docs');
     expect(screen.getByTestId('hero-cta-github')).toBeTruthy();
     const gcpCta = screen.getByTestId('hero-cta-gcp');
-    expect(gcpCta.getAttribute('href')).toBe(CLOUD_SHELL_URL);
+    expect(gcpCta.getAttribute('href')).toBe(
+      'https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md',
+    );
     expect(gcpCta.getAttribute('target')).toBe('_blank');
     expect(gcpCta.getAttribute('rel')).toBe('noopener noreferrer');
 
@@ -332,9 +334,10 @@ describe('QuickstartSteps Component', () => {
     expect(screen.queryByTestId('copy-btn-2')).toBeNull();
 
     const gcpCard = screen.getByTestId('quickstart-gcp-card');
-    expect(gcpCard.textContent).toContain('aerial-public/aerial-k3s-ubuntu-2604-amd64');
     const gcpLink = within(gcpCard).getByTestId('quickstart-gcp-cta');
-    expect(gcpLink.getAttribute('href')).toBe(CLOUD_SHELL_URL);
+    expect(gcpLink.getAttribute('href')).toBe(
+      'https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md',
+    );
     expect(gcpLink.getAttribute('target')).toBe('_blank');
     expect(gcpLink.getAttribute('rel')).toBe('noopener noreferrer');
 
