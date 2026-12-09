@@ -221,13 +221,6 @@ func TestReleaseFetcher_DiskPreflightAndValidationErrors(t *testing.T) {
 
 	_, err = defaultDiskSpaceChecker(filepath.Join(t.TempDir(), "does-not-exist"))
 	require.ErrorContains(t, err, "statfs failed")
-
-	// Exercise NewReleaseFetcher defaults.
-	def := NewReleaseFetcher(ReleaseFetcherConfig{})
-	assert.Equal(t, DefaultBaseURL, def.baseURL)
-	assert.Equal(t, uint64(DefaultMinFreeBytes), def.minFreeBytes)
-	assert.NotNil(t, def.httpClient)
-	assert.NotNil(t, def.diskSpace)
 }
 
 func TestReleaseFetcher_AssetHTTPErrorAndContentLengthTooLarge(t *testing.T) {

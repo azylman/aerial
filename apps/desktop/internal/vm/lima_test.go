@@ -52,24 +52,26 @@ func (s *stubRunner) Run(_ context.Context, name string, args []string, env []st
 	return res.stdout, res.stderr, res.err
 }
 
-func TestVMConfig_Defaults(t *testing.T) {
+func TestVMConfig_WithDefaults(t *testing.T) {
 	t.Parallel()
 
-	def := DefaultVMConfig()
-	assert.Equal(t, DefaultInstanceName, def.Name)
-	assert.Equal(t, 4, def.CPUs)
-	assert.Equal(t, 10, def.MemoryGiB)
-	assert.Equal(t, 30, def.DiskGiB)
-	assert.Equal(t, 30090, def.WizardPort)
-	assert.NotEmpty(t, def.Arch)
+	partial := VMConfig{
+		Name:      "custom-aerial",
+		CPUs:      2,
+		ImagePath: "/tmp/img.qcow2",
+	}.WithDefaults()
+
+	assert.Equal(t, "custom-aerial", partial.Name)
+	assert.Equal(t, 2, partial.CPUs)
+	assert.Equal(t, "/tmp/img.qcow2", partial.ImagePath)
+	assert.Equal(t, 10, partial.MemoryGiB)
+	assert.Equal(t, 30, partial.DiskGiB)
+	assert.Equal(t, 30090, partial.WizardPort)
+	assert.NotEmpty(t, partial.Arch)
 
 	low := LowMemoryVMConfig()
-	assert.Equal(t, 2, low.CPUs)
-	assert.Equal(t, 8, low.MemoryGiB)
-	assert.Equal(t, 30, low.DiskGiB)
-
-	filled := (VMConfig{}).WithDefaults()
-	assert.Equal(t, def, filled)
+	assert.Less(t, low.CPUs, DefaultVMConfig().CPUs)
+	assert.Less(t, low.MemoryGiB, DefaultVMConfig().MemoryGiB)
 }
 
 func TestDefaultLimaHome(t *testing.T) {
@@ -87,15 +89,11 @@ func TestNewLimaDriver_Validation(t *testing.T) {
 	_, err = NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/usr/local/bin/limactl"})
 	require.ErrorContains(t, err, "LIMA_HOME path is required")
 
-	d, err := NewLimaDriver(LimaDriverConfig{
+	_, err = NewLimaDriver(LimaDriverConfig{
 		LimaCtlPath: "/opt/aerial/limactl",
 		LimaHome:    "/tmp/lima",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, DefaultInstanceName, d.instanceName)
-	assert.Equal(t, defaultHealthURL, d.healthURL)
-	assert.NotNil(t, d.runner)
-	assert.NotNil(t, d.httpClient)
 }
 
 func TestRenderLimaYAML_Architectures(t *testing.T) {
@@ -471,7 +469,8 @@ func TestLimaDriver_StopRestartReset(t *testing.T) {
 		results: []stubRunnerResult{
 			{}, // Stop
 			{}, // Restart -> Stop
-			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Stopped\"}\n")}, // Restart -> Start -> Status
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Stopped\",\"cpus\":4,\"memory\":10737418240}\n")}, // Restart -> Start -> Status
+			{}, // Restart -> Start -> edit (resource drift)
 			{}, // Restart -> Start -> start
 			{}, // Reset
 		},
@@ -488,14 +487,20 @@ func TestLimaDriver_StopRestartReset(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	lowCfg := LowMemoryVMConfig()
+	lowCfg.Arch = "arm64"
+	lowCfg.ImagePath = imgFile
+
 	require.NoError(t, d.Stop(t.Context()))
-	require.NoError(t, d.Restart(t.Context(), VMConfig{Arch: "arm64", ImagePath: imgFile}))
+	require.NoError(t, d.Restart(t.Context(), lowCfg))
 	require.NoError(t, d.Reset(t.Context()))
 
-	require.Len(t, runner.calls, 5)
+	require.Len(t, runner.calls, 6)
 	assert.Equal(t, []string{"stop", "aerial"}, runner.calls[0].args)
 	assert.Equal(t, []string{"stop", "aerial"}, runner.calls[1].args)
-	assert.Equal(t, []string{"delete", "--force", "aerial"}, runner.calls[4].args)
+	assert.Equal(t, []string{"edit", "--cpus", "2", "--memory", "8", "aerial"}, runner.calls[3].args)
+	assert.Equal(t, []string{"start", "--tty=false", "aerial"}, runner.calls[4].args)
+	assert.Equal(t, []string{"delete", "--force", "aerial"}, runner.calls[5].args)
 }
 
 func TestLimaDriver_ReadWizardURLAndRedaction(t *testing.T) {

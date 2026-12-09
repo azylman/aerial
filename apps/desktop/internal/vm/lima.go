@@ -339,6 +339,17 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 			return err
 		}
 	default:
+		if (status.CPUs > 0 && status.CPUs != cfg.CPUs) || (status.MemoryGiB > 0 && status.MemoryGiB != cfg.MemoryGiB) {
+			if _, _, err := d.runLima(
+				ctx,
+				"edit",
+				"--cpus", strconv.Itoa(cfg.CPUs),
+				"--memory", strconv.Itoa(cfg.MemoryGiB),
+				d.instanceName,
+			); err != nil {
+				return err
+			}
+		}
 		if _, _, err := d.runLima(ctx, "start", "--tty=false", d.instanceName); err != nil {
 			return err
 		}

@@ -252,6 +252,9 @@ func (f *ReleaseFetcher) downloadAndVerify(
 	}
 
 	if _, err := io.Copy(writer, resp.Body); err != nil {
+		if resp.ContentLength <= 0 {
+			return oops.In(errDomain).With("url", assetURL).Wrapf(err, "stream release asset to disk (content length unknown; verify free disk space)")
+		}
 		return oops.In(errDomain).With("url", assetURL).Wrapf(err, "stream release asset to disk")
 	}
 
