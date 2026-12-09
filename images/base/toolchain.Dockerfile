@@ -34,7 +34,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     rm -rf /tmp/roborev
 
 # --- Superpowers stage (eri-restate only) ---------------------------------
-FROM alpine:3.24 AS superpowers
+FROM alpine:3.25 AS superpowers
 
 ARG SUPERPOWERS_VERSION=v7.0.2
 ARG SUPERPOWERS_SHA256=a0bd5d862537ae2caa9a7b5546b7e597eeabda1b9ca8aa67abbbc967c9f2005e
@@ -115,7 +115,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     gzip && \
     mkdir -p /out-shared/usr/local/bin /out-eri/usr/local/bin /out-agy/usr/local/bin /out-muse/usr/local/bin /out-runner/usr/local/bin /out-rust/usr/local/bin
 
-COPY --link --from=jdxcode/mise:2026.12.2 /usr/local/bin/mise /usr/local/bin/mise
+COPY --link --from=jdxcode/mise:2026.12.3 /usr/local/bin/mise /usr/local/bin/mise
 COPY mise.toml /tmp/mise/mise.toml
 
 RUN MISE_DATA_DIR=/opt/mise \
@@ -204,7 +204,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack && \
     node --version && \
     npm --version
-COPY --link --chmod=0755 --from=arigaio/atlas:1.4.2 /atlas /usr/local/bin/atlas
+COPY --link --chmod=0755 --from=arigaio/atlas:1.4.3 /atlas /usr/local/bin/atlas
 COPY --link --from=go-tools-builder /out/shared/bin/ /usr/local/bin/
 COPY --link --from=registry.k8s.io/kubectl:v1.35.8 /bin/kubectl /usr/local/bin/kubectl
 COPY --link --from=gcr.io/go-containerregistry/crane:v0.22.1 /ko-app/crane /usr/local/bin/crane
