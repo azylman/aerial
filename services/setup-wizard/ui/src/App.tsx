@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { AuthGate } from './components/AuthGate';
 import { StatusBanner } from './components/StatusBanner';
 import { TopChrome } from './components/TopChrome';
 import { useWizardStore, type WizardStepId } from './store/wizardStore';
@@ -36,13 +35,12 @@ function renderStep(step: WizardStepId) {
 }
 
 export function App() {
-  const { view, currentStep, banner, hydrate, submitToken, setBanner } = useWizardStore(
+  const { view, currentStep, banner, hydrate, setBanner } = useWizardStore(
     useShallow((s) => ({
       view: s.view,
       currentStep: s.currentStep,
       banner: s.banner,
       hydrate: s.hydrate,
-      submitToken: s.submitToken,
       setBanner: s.setBanner,
     })),
   );
@@ -67,8 +65,6 @@ export function App() {
           <div className="loading-state" role="status">
             Loading setup status…
           </div>
-        ) : view.kind === 'auth_required' ? (
-          <AuthGate message={view.message} onSubmitToken={submitToken} />
         ) : view.kind === 'error' ? (
           <section className="wizard-card">
             <h1 className="wizard-heading">Connection Error</h1>

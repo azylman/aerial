@@ -10,7 +10,6 @@ describe('DiscordStep', () => {
     useWizardStore.setState({
       view: { kind: 'ready' },
       status: { mode: 'first_boot', configured_keys: {} },
-      setupToken: null,
       currentStep: 2,
       completedSteps: deriveCompletedSteps(null),
       assistantName: 'Aerial',

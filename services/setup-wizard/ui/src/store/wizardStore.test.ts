@@ -1,12 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApiClient, UnauthorizedError } from '../api/client';
+import { createApiClient } from '../api/client';
 import {
   computeInitialStep,
   deriveCompletedSteps,
   parseStepFromSearch,
-  parseTokenFromSearch,
-  readInitialSetupToken,
-  stripTokenQueryParam,
   useWizardStore,
 } from './wizardStore';
 
@@ -17,7 +14,6 @@ describe('wizardStore', () => {
     useWizardStore.setState({
       view: { kind: 'loading' },
       status: null,
-      setupToken: null,
       currentStep: 1,
       completedSteps: deriveCompletedSteps(null),
       assistantName: 'Aerial',
@@ -154,76 +150,7 @@ describe('wizardStore', () => {
     expect(window.location.search).toBe('?step=3');
   });
 
-  it('switches to auth_required on 401 and recovers on submitToken', async () => {
-    let calls = 0;
-    const client = createApiClient({
-      getToken: () => useWizardStore.getState().setupToken,
-      fetchImpl: vi.fn<typeof fetch>(async () => {
-        calls++;
-        if (calls === 1) {
-          return new Response('unauthorized: missing token', { status: 401 });
-        }
-        return new Response(JSON.stringify({ mode: 'first_boot' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }),
-    });
-    useWizardStore.getState().setApiClient(client);
-
-    await useWizardStore.getState().hydrate();
-    expect(useWizardStore.getState().view.kind).toBe('auth_required');
-
-    await useWizardStore.getState().submitToken('valid-token');
-    expect(useWizardStore.getState().view.kind).toBe('ready');
-    expect(useWizardStore.getState().setupToken).toBe('valid-token');
-    expect(window.localStorage.getItem('aerial-setup-token')).toBe('valid-token');
-  });
-
-  it('reads ?token=... on boot, strips it from the URL, persists it, and clears on 401', async () => {
-    expect(parseTokenFromSearch('?token=abc123&step=4')).toBe('abc123');
-    expect(parseTokenFromSearch('?token=%20%20')).toBeNull();
-    expect(parseTokenFromSearch('')).toBeNull();
-
-    window.history.replaceState(null, '', '/setup/?token=boot-secret&step=2');
-    let sentToken: string | null = null;
-    const client = createApiClient({
-      getToken: () => useWizardStore.getState().setupToken,
-      fetchImpl: vi.fn<typeof fetch>(async (_input, init) => {
-        const headers = new Headers(init?.headers);
-        sentToken = headers.get('X-Aerial-Setup-Token');
-        return new Response(JSON.stringify({ mode: 'first_boot' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }),
-    });
-    useWizardStore.getState().setApiClient(client);
-
-    await useWizardStore.getState().hydrate();
-    expect(sentToken).toBe('boot-secret');
-    expect(useWizardStore.getState().setupToken).toBe('boot-secret');
-    expect(window.localStorage.getItem('aerial-setup-token')).toBe('boot-secret');
-    expect(window.location.search).toBe('?step=2');
-
-    // Subsequent reload without ?token restores from localStorage; stripping is a no-op.
-    window.history.replaceState(null, '', '/setup/');
-    stripTokenQueryParam();
-    expect(readInitialSetupToken()).toBe('boot-secret');
-
-    // Rejected token clears persisted storage and enters auth_required.
-    const rejectClient = createApiClient({
-      getToken: () => useWizardStore.getState().setupToken,
-      fetchImpl: vi.fn<typeof fetch>(async () => new Response('unauthorized', { status: 401 })),
-    });
-    useWizardStore.getState().setApiClient(rejectClient);
-    await useWizardStore.getState().hydrate();
-    expect(useWizardStore.getState().view.kind).toBe('auth_required');
-    expect(useWizardStore.getState().setupToken).toBeNull();
-    expect(window.localStorage.getItem('aerial-setup-token')).toBeNull();
-  });
-
-  it('switches to error view on non-401 failure and supports UI actions', async () => {
+  it('switches to error view on API failure and supports UI actions', async () => {
     const client = createApiClient({
       fetchImpl: vi.fn<typeof fetch>(async () => new Response('boom', { status: 502 })),
     });
@@ -238,8 +165,7 @@ describe('wizardStore', () => {
       }),
     });
     useWizardStore.getState().setApiClient(nonErrClient);
-    await useWizardStore.getState().submitToken('   ');
-    expect(useWizardStore.getState().setupToken).toBeNull();
+    await useWizardStore.getState().hydrate();
     expect(useWizardStore.getState().view).toEqual({
       kind: 'error',
       message: 'Unable to reach Setup Wizard API',
@@ -283,7 +209,6 @@ describe('wizardStore', () => {
     expect(useWizardStore.getState().theme).toBe('light');
     useWizardStore.getState().toggleTheme();
     expect(useWizardStore.getState().theme).toBe('dark');
-    expect(new UnauthorizedError().status).toBe(401);
   });
 
   it('best-effort resolves discordChannelName on hydrate when Discord is configured', async () => {
