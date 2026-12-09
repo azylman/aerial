@@ -27,6 +27,5 @@ On first boot, `aerial-first-boot.service` runs after `k3s.service`:
 
 1. Waits for the local k3s node to become `Ready`.
 2. Server-side applies `/opt/aerial/bootstrap/flux-install.yaml` if `flux-system` is absent.
-3. Creates `Secret/setup-wizard-token` in `default` with a random 32-byte hex token if absent.
-4. Writes mode-`0600` `/var/lib/aerial/setup-wizard-url.txt` containing `http://127.0.0.1:30090/setup?token=<token>`.
-5. Applies `/opt/aerial/bootstrap/setup-wizard.yaml` (exposed on NodePort `30090`).
+3. Writes mode-`0600` `/var/lib/aerial/setup-wizard-url.txt` containing `http://127.0.0.1:30090/setup`.
+4. Applies `/opt/aerial/bootstrap/setup-wizard.yaml` (exposed on NodePort `30090`).
