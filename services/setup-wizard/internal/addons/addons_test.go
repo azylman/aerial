@@ -268,3 +268,87 @@ func TestMergeOAuthYAML_CallbackBaseURLConflict(t *testing.T) {
 	_, err = addons.MergeOAuthYAML(existing, xConflict.Files["services/egress-proxy/oauth.yaml"])
 	assert.ErrorContains(t, err, "conflicts with existing")
 }
+
+func TestRenderTailscaleFunnelAddon_ValidHostnames(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		hostname     string
+		wantHostname string
+	}{
+		{name: "empty defaults to aerial-edge", hostname: "", wantHostname: "aerial-edge"},
+		{name: "whitespace defaults to aerial-edge", hostname: "   ", wantHostname: "aerial-edge"},
+		{name: "custom lowercase dns label", hostname: "my-aerial-01", wantHostname: "my-aerial-01"},
+		{name: "single char label", hostname: "a", wantHostname: "a"},
+		{name: "all-digit label stays string", hostname: "123", wantHostname: "123"},
+		{name: "yaml boolean label stays string", hostname: "true", wantHostname: "true"},
+		{name: "yaml null label stays string", hostname: "null", wantHostname: "null"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := addons.RenderTailscaleFunnelAddon(tc.hostname)
+			require.NoError(t, err)
+			assert.Equal(t, []string{"TAILSCALE_AUTHKEY"}, got.SecretKeys)
+			assert.Empty(t, got.MCPServers)
+
+			manifest, ok := got.Files["k8s/addons/tailscale-funnel.yaml"]
+			require.True(t, ok)
+
+			var parsed struct {
+				Metadata struct {
+					Name string `yaml:"name"`
+				} `yaml:"metadata"`
+				Spec struct {
+					Path      string `yaml:"path"`
+					PostBuild struct {
+						Substitute    map[string]string `yaml:"substitute"`
+						SubstituteAny map[string]any    `yaml:"-"`
+					} `yaml:"postBuild"`
+				} `yaml:"spec"`
+			}
+			require.NoError(t, yaml.Unmarshal([]byte(manifest), &parsed))
+			assert.Equal(t, "addon-tailscale-funnel", parsed.Metadata.Name)
+			assert.Equal(t, "./k8s/addons/tailscale-funnel", parsed.Spec.Path)
+			assert.Equal(t, tc.wantHostname, parsed.Spec.PostBuild.Substitute["TAILSCALE_FUNNEL_HOSTNAME"])
+
+			var rawDoc struct {
+				Spec struct {
+					PostBuild struct {
+						Substitute map[string]any `yaml:"substitute"`
+					} `yaml:"postBuild"`
+				} `yaml:"spec"`
+			}
+			require.NoError(t, yaml.Unmarshal([]byte(manifest), &rawDoc))
+			assert.IsType(t, "", rawDoc.Spec.PostBuild.Substitute["TAILSCALE_FUNNEL_HOSTNAME"])
+			assert.Equal(t, tc.wantHostname, rawDoc.Spec.PostBuild.Substitute["TAILSCALE_FUNNEL_HOSTNAME"])
+		})
+	}
+}
+
+func TestRenderTailscaleFunnelAddon_InvalidHostnames(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		hostname string
+	}{
+		{name: "uppercase letters", hostname: "Aerial-Edge"},
+		{name: "leading hyphen", hostname: "-aerial"},
+		{name: "trailing hyphen", hostname: "aerial-"},
+		{name: "contains underscore", hostname: "aerial_edge"},
+		{name: "contains dot", hostname: "aerial.edge"},
+		{name: "exceeds 63 chars", hostname: strings.Repeat("a", 64)},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := addons.RenderTailscaleFunnelAddon(tc.hostname)
+			assert.Error(t, err)
+		})
+	}
+}
