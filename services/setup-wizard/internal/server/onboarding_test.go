@@ -360,6 +360,19 @@ func TestServer_TestTurn(t *testing.T) {
 				ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					assert.Equal(t, "/prompt", r.URL.Path)
 					assert.Equal(t, http.MethodPost, r.Method)
+					var gotReq map[string]any
+					if assert.NoError(t, json.NewDecoder(r.Body).Decode(&gotReq)) {
+						_, hasEffort := gotReq["effort"]
+						assert.False(t, hasEffort, "effort should be omitted")
+						_, hasModel := gotReq["model"]
+						assert.False(t, hasModel, "model should be omitted")
+						assert.Equal(t, "1234567890", gotReq["channel_id"])
+						promptText, _ := gotReq["prompt"].(string)
+						assert.Contains(t, promptText, "just finished setting you up")
+						assert.Contains(t, promptText, "mentioned in Discord")
+						assert.Contains(t, promptText, "rules/persona/01-persona.md")
+						assert.NotEmpty(t, gotReq["timestamp"])
+					}
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(tc.eriStatus)
 					_, _ = w.Write([]byte(tc.eriBody))

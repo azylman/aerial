@@ -1069,13 +1069,6 @@ code {
   overflow-wrap: anywhere;
 }
 
-.ready-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-}
-
 .ready-status-bar {
   display: flex;
   align-items: center;
