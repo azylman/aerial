@@ -98,11 +98,7 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
 
     const unsubscribe = bridge.subscribe({
       onStatus: (st) => {
-        const s = useDesktopStore.getState();
-        s.setStatus(st);
-        if (st.state !== 'starting') {
-          s.setProgress(null);
-        }
+        useDesktopStore.getState().setStatus(st);
       },
       onProgress: (prog) => {
         useDesktopStore.getState().setProgress(prog);

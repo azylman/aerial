@@ -8,7 +8,7 @@ import type { DesktopBridge, MemoryProfile, ProgressEvent, VMStatus } from './ty
 function createMockBridge(initialStatus: VMStatus = { state: 'running' }) {
   let handlers: {
     onStatus: (status: VMStatus) => void;
-    onProgress: (progress: ProgressEvent) => void;
+    onProgress: (progress: ProgressEvent | null) => void;
     onProfile: (profile: MemoryProfile) => void;
   } | null = null;
 
@@ -32,7 +32,7 @@ function createMockBridge(initialStatus: VMStatus = { state: 'running' }) {
 
   return {
     bridge,
-    emitProgress: (progress: ProgressEvent) => handlers?.onProgress(progress),
+    emitProgress: (progress: ProgressEvent | null) => handlers?.onProgress(progress),
     emitStatus: (status: VMStatus) => handlers?.onStatus(status),
     emitProfile: (profile: MemoryProfile) => handlers?.onProfile(profile),
   };
@@ -99,7 +99,13 @@ describe('Aerial Desktop Tray App', () => {
     expect(profileRenderSpy.mock.calls.length).toBe(rendersBeforeProgress);
 
     act(() => {
-      emitStatus({ state: 'running' });
+      emitStatus({ state: 'stopped' });
+    });
+
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('42');
+
+    act(() => {
+      emitProgress(null);
     });
 
     expect(screen.queryByRole('progressbar')).toBeNull();
