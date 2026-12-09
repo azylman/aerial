@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/samber/oops"
@@ -421,7 +422,7 @@ func renderFluxKustomizationWithSubstitute(name, path string, substitute map[str
 		slices.Sort(keys)
 		lines = append(lines, "  postBuild:", "    substitute:")
 		for _, k := range keys {
-			lines = append(lines, "      "+k+": "+substitute[k])
+			lines = append(lines, "      "+k+": "+strconv.Quote(substitute[k]))
 		}
 	}
 	lines = append(lines, "")

@@ -281,6 +281,9 @@ func TestRenderTailscaleFunnelAddon_ValidHostnames(t *testing.T) {
 		{name: "whitespace defaults to aerial-edge", hostname: "   ", wantHostname: "aerial-edge"},
 		{name: "custom lowercase dns label", hostname: "my-aerial-01", wantHostname: "my-aerial-01"},
 		{name: "single char label", hostname: "a", wantHostname: "a"},
+		{name: "all-digit label stays string", hostname: "123", wantHostname: "123"},
+		{name: "yaml boolean label stays string", hostname: "true", wantHostname: "true"},
+		{name: "yaml null label stays string", hostname: "null", wantHostname: "null"},
 	}
 
 	for _, tc := range tests {
@@ -302,7 +305,8 @@ func TestRenderTailscaleFunnelAddon_ValidHostnames(t *testing.T) {
 				Spec struct {
 					Path      string `yaml:"path"`
 					PostBuild struct {
-						Substitute map[string]string `yaml:"substitute"`
+						Substitute    map[string]string `yaml:"substitute"`
+						SubstituteAny map[string]any    `yaml:"-"`
 					} `yaml:"postBuild"`
 				} `yaml:"spec"`
 			}
@@ -310,6 +314,17 @@ func TestRenderTailscaleFunnelAddon_ValidHostnames(t *testing.T) {
 			assert.Equal(t, "addon-tailscale-funnel", parsed.Metadata.Name)
 			assert.Equal(t, "./k8s/addons/tailscale-funnel", parsed.Spec.Path)
 			assert.Equal(t, tc.wantHostname, parsed.Spec.PostBuild.Substitute["TAILSCALE_FUNNEL_HOSTNAME"])
+
+			var rawDoc struct {
+				Spec struct {
+					PostBuild struct {
+						Substitute map[string]any `yaml:"substitute"`
+					} `yaml:"postBuild"`
+				} `yaml:"spec"`
+			}
+			require.NoError(t, yaml.Unmarshal([]byte(manifest), &rawDoc))
+			assert.IsType(t, "", rawDoc.Spec.PostBuild.Substitute["TAILSCALE_FUNNEL_HOSTNAME"])
+			assert.Equal(t, tc.wantHostname, rawDoc.Spec.PostBuild.Substitute["TAILSCALE_FUNNEL_HOSTNAME"])
 		})
 	}
 }
