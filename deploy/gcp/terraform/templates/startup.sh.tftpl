@@ -180,17 +180,8 @@ if ! /usr/local/bin/kubectl get namespace flux-system >/dev/null 2>&1; then
   fi
 fi
 
-log "Ensuring setup-wizard-token Secret exists"
-if /usr/local/bin/kubectl -n default get secret setup-wizard-token >/dev/null 2>&1; then
-  SETUP_TOKEN="$(/usr/local/bin/kubectl -n default get secret setup-wizard-token -o jsonpath='{.data.SETUP_TOKEN}' | base64 -d)"
-else
-  SETUP_TOKEN="$(openssl rand -hex 32)"
-  /usr/local/bin/kubectl -n default create secret generic setup-wizard-token \
-    --from-literal="SETUP_TOKEN=$${SETUP_TOKEN}"
-fi
-
 log "Writing Setup Wizard URL to /var/lib/aerial/setup-wizard-url.txt"
-(umask 0177; printf 'http://127.0.0.1:8080/setup?token=%s\n' "$${SETUP_TOKEN}" > /var/lib/aerial/setup-wizard-url.txt)
+(umask 0177; printf 'http://127.0.0.1:8080/setup\n' > /var/lib/aerial/setup-wizard-url.txt)
 chmod 0600 /var/lib/aerial/setup-wizard-url.txt
 
 if [[ -n "$${SETUP_WIZARD_ALLOWED_HOSTS}" ]]; then

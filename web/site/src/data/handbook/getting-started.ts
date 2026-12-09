@@ -151,12 +151,12 @@ export AERIAL_WAIT_TIMEOUT="5m"`,
           paragraphs: [
             'Execute the quickstart script on your Linux host. The script checks whether each prerequisite exists before installing or creating resources.',
             'The script disables Traefik during k3s installation so NGINX Gateway Fabric owns LAN and edge ingress routing.',
-            'It then runs `flux install`, generates a one-time `setup-wizard-token` Secret, applies the Setup Wizard (`k8s/bootstrap/`) on NodePort `30090`, waits for `deployment/setup-wizard`, and prints a tokenized LAN/localhost URL (with a `kubectl port-forward` fallback for firewalled cloud VMs) so you can create your least-privilege GitHub App, verify your Discord bot token, pick your LLM engine (`agy`, `claude`, `codex`, or `muse`), and connect optional addons in the browser.',
+            'It then runs `flux install`, applies the Setup Wizard (`k8s/bootstrap/`) on NodePort `30090`, waits for `deployment/setup-wizard`, and prints the LAN/localhost URL (with a `kubectl port-forward` fallback for firewalled cloud VMs) so you can create your least-privilege GitHub App, verify your Discord bot token, pick your LLM engine (`agy`, `claude`, `codex`, or `muse`), and connect optional addons in the browser.',
           ],
           steps: [
             'Run the quickstart script command shown below.',
             'Wait for the script to install `k3s` and the `flux` CLI if either binary is missing from `PATH`, install Flux controllers, and deploy the Setup Wizard.',
-            'Open the printed tokenized URL (`http://<lan-ip>:30090/?token=...` or the `kubectl port-forward` fallback `http://localhost:8090/?token=...`), complete the GitHub App manifest flow and install the App on your private config repo, run the Discord token check, click Bootstrap Cluster, merge the generated bootstrap config PR, and configure your LLM engine.',
+            'Open the printed URL (`http://<lan-ip>:30090/` or the `kubectl port-forward` fallback `http://localhost:8090/`), complete the GitHub App manifest flow and install the App on your private config repo, run the Discord token check, click Bootstrap Cluster, merge the generated bootstrap config PR, and configure your LLM engine.',
           ],
           codeSnippets: [
             {
@@ -175,7 +175,7 @@ export AERIAL_WAIT_TIMEOUT="5m"`,
           paragraphs: [
             'The Cloud Shell launcher (`deploy/gcp/cloudshell/launch.sh`) provisions an `e2-custom-medium-8192` Compute Engine VM (~$43/mo on-demand or ~$30.50/mo with a 1-year CUD) in your GCP project with Cloud NGFW, Secure Tags, and IAP-only SSH (zero public ingress ports).',
             'By default, Terraform boots from the public pre-baked golden image (`aerial-public/aerial-k3s-ubuntu-2604-amd64`), which pre-loads Ubuntu 26.04 LTS, `k3s`, the `flux` CLI, the Setup Wizard manifest, and all five core OCI images (`aerial-setup-wizard` plus all four CLI harnesses). Live end-to-end turnup takes roughly 5–6 minutes total (~2m 25s Terraform provisioning plus ~3m 13s VM first-boot setup) to reach the Setup Wizard.',
-            'Once bootstrap finishes, the launcher prints your tokenized Setup Wizard URL and opens an IAP tunnel on port `8080` so you can open the Setup Wizard directly through Cloud Shell Web Preview without exposing public ports.',
+            'Once bootstrap finishes, the launcher prints the Setup Wizard URL and opens an IAP tunnel on port `8080` so you can open the Setup Wizard directly through Cloud Shell Web Preview without exposing public ports.',
           ],
           bullets: [
             '1-Click Cloud Shell launcher: run `./deploy/gcp/cloudshell/launch.sh` to create a versioned GCS state bucket, apply `deploy/gcp/terraform/`, poll VM bootstrap over IAP SSH, and open the Web Preview tunnel on port `8080`.',
