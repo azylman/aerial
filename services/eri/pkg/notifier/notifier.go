@@ -94,12 +94,12 @@ var staticFallbackRules = []staticFallbackRule{
 		response: "I was mid-restart onto a new version and couldn't take this message. Please send it again in a moment.",
 	},
 	{
-		keywords: []string{"reset", "corrupt", "session"},
-		response: "The conversation context became corrupted and has been reset. Please try sending your message again.",
-	},
-	{
 		keywords: []string{"authentication failed", "auth failed", "unauthorized", "invalid api key", "invalid_api_key"},
 		response: "Authentication failed while processing the request. Please check your API credentials or re-authenticate.",
+	},
+	{
+		keywords: []string{"reset", "corrupt", "invalid session", "session not found", "session expired"},
+		response: "The conversation context became corrupted and has been reset. Please try sending your message again.",
 	},
 	{
 		keywords: []string{"watchdog", "inactivity", "max duration", "timed out"},
