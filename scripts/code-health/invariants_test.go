@@ -639,3 +639,91 @@ func TestCheckTestifyAssertions(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckNoUnbundledVanillaUI(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		relPath     string
+		writeFile   bool
+		expectCount int
+	}{
+		{
+			name:        "new_service_web_js_fails",
+			relPath:     "services/foo/web/app.js",
+			writeFile:   true,
+			expectCount: 1,
+		},
+		{
+			name:        "new_service_static_js_fails",
+			relPath:     "services/foo/static/main.js",
+			writeFile:   true,
+			expectCount: 1,
+		},
+		{
+			name:        "nested_service_web_js_fails",
+			relPath:     "services/foo/web/components/panel.js",
+			writeFile:   true,
+			expectCount: 1,
+		},
+		{
+			name:        "grandfathered_setup_wizard_passes",
+			relPath:     "services/setup-wizard/web/app.js",
+			writeFile:   true,
+			expectCount: 0,
+		},
+		{
+			name:        "vite_static_assets_bundle_passes",
+			relPath:     "services/console/static/assets/index.js",
+			writeFile:   true,
+			expectCount: 0,
+		},
+		{
+			name:        "vite_ui_dist_bundle_passes",
+			relPath:     "services/foo/ui/dist/app.js",
+			writeFile:   true,
+			expectCount: 0,
+		},
+		{
+			name:        "service_web_dist_bundle_passes",
+			relPath:     "services/foo/web/dist/app.js",
+			writeFile:   true,
+			expectCount: 0,
+		},
+		{
+			name:        "non_js_web_asset_passes",
+			relPath:     "services/foo/web/favicon.svg",
+			writeFile:   true,
+			expectCount: 0,
+		},
+		{
+			name:        "non_web_static_service_js_passes",
+			relPath:     "services/homepage/prepare-config.js",
+			writeFile:   true,
+			expectCount: 0,
+		},
+		{
+			name:        "nonexistent_file_skipped",
+			relPath:     "services/foo/web/missing.js",
+			writeFile:   false,
+			expectCount: 0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if tc.writeFile {
+				writeTestFile(t, dir, tc.relPath, "console.log('hi');\n")
+			}
+
+			v := checkNoUnbundledVanillaUI(dir, []string{tc.relPath})
+			require.Len(t, v, tc.expectCount, "violations: %v", v)
+			if tc.expectCount > 0 {
+				assert.Contains(t, v[0], "frontend-design/SKILL.md")
+				assert.Contains(t, v[0], "services/console/ui/")
+			}
+		})
+	}
+}
