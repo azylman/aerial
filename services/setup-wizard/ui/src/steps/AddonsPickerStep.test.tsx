@@ -75,6 +75,8 @@ describe('AddonsPickerStep', () => {
     expect(screen.getByText('X (Twitter)')).toBeTruthy();
     expect(screen.getByText('Home Assistant')).toBeTruthy();
     expect(screen.getByText('Cloudflare')).toBeTruthy();
+    expect(screen.getByText('Add your own')).toBeTruthy();
+    expect(screen.getByText(/you can change this at any time/i)).toBeTruthy();
     expect(screen.getAllByText('Configured')).toHaveLength(5);
   });
 
@@ -96,10 +98,11 @@ describe('AddonsPickerStep', () => {
     fireEvent.click(googleCard);
     expect(useWizardStore.getState().selectedAddons).toEqual([]);
 
-    // Toggle two on and proceed
+    // Toggle two on plus custom tile and proceed
     fireEvent.click(googleCard);
     fireEvent.click(screen.getByRole('button', { name: /Bluesky/ }));
-    expect(useWizardStore.getState().selectedAddons).toEqual(['google', 'bluesky']);
+    fireEvent.click(screen.getByRole('button', { name: /Add your own/ }));
+    expect(useWizardStore.getState().selectedAddons).toEqual(['google', 'bluesky', 'custom']);
 
     fireEvent.click(configureBtn);
     expect(useWizardStore.getState().currentStep).toBe(6);

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { CLILoginSession, EngineAuthRequest, EngineInfo } from '../api/schemas';
+import { ENGINE_LOGOS } from '../components/AddonIcons';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore, type BannerState } from '../store/wizardStore';
 import './core-steps.css';
@@ -20,6 +21,24 @@ const BRAIN_HERO_ICON = (
     <rect x="4" y="4" width="16" height="16" rx="3" />
     <rect x="9" y="9" width="6" height="6" rx="1" />
     <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" />
+  </svg>
+);
+
+const CHECK_CIRCLE_ICON = (
+  <svg
+    className="cli-login-ok-icon"
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+    <polyline points="22 4 12 14.01 9 11.01" />
   </svg>
 );
 
@@ -51,6 +70,7 @@ export default function EnginesStep() {
   const [savingEngineId, setSavingEngineId] = useState<string | null>(null);
   const [startingLoginId, setStartingLoginId] = useState<string | null>(null);
   const [activeLogin, setActiveLogin] = useState<CLILoginSession | null>(null);
+  const [signedInEngines, setSignedInEngines] = useState<Record<string, boolean>>({});
   const [loginCode, setLoginCode] = useState('');
   const [submittingCode, setSubmittingCode] = useState(false);
   const [cancellingLogin, setCancellingLogin] = useState(false);
@@ -99,10 +119,8 @@ export default function EnginesStep() {
           useWizardStore.setState((prev) => ({
             completedSteps: { ...prev.completedSteps, 4: true },
           }));
-          setFeedback({
-            variant: 'success',
-            message: `CLI sign-in completed for ${next.engine}.`,
-          });
+          setSignedInEngines((prev) => ({ ...prev, [next.engine]: true }));
+          setFeedback(null);
         } else if (next.error) {
           setFeedback({ variant: 'error', message: next.error });
         }
@@ -179,10 +197,8 @@ export default function EnginesStep() {
         useWizardStore.setState((prev) => ({
           completedSteps: { ...prev.completedSteps, 4: true },
         }));
-        setFeedback({
-          variant: 'success',
-          message: `CLI sign-in completed for ${next.engine}.`,
-        });
+        setSignedInEngines((prev) => ({ ...prev, [next.engine]: true }));
+        setFeedback(null);
       }
     } catch (err: unknown) {
       setFeedback({ variant: 'error', message: formatErr(err) });
@@ -264,6 +280,15 @@ export default function EnginesStep() {
     selectedEngine &&
       (selectedEngine.supports_cli_login || selectedEngine.auth_modes.includes('oauth')),
   );
+  const isLoginInProgress = Boolean(
+    selectedEngine &&
+      activeLogin &&
+      activeLogin.engine === selectedEngine.id &&
+      !isTerminalLogin(activeLogin),
+  );
+  const isSelectedSignedIn = Boolean(
+    selectedEngine && !isLoginInProgress && signedInEngines[selectedEngine.id],
+  );
 
   return (
     <section className="screen-card" aria-labelledby="step-engines-heading">
@@ -296,9 +321,9 @@ export default function EnginesStep() {
         <>
           <div className="engine-grid" role="radiogroup" aria-label="AI Engine">
             {engines.map((engine) => {
-              const configured = engine.secret_keys.some((k) =>
-                Boolean(status?.configured_keys?.[k]),
-              );
+              const configured =
+                Boolean(signedInEngines[engine.id]) ||
+                engine.secret_keys.some((k) => Boolean(status?.configured_keys?.[k]));
               const isSelected = selectedEngine?.id === engine.id;
               const hasOAuth = engine.supports_cli_login || engine.auth_modes.includes('oauth');
 
@@ -313,7 +338,7 @@ export default function EnginesStep() {
                 >
                   <div className="engine-card-main">
                     <span className="engine-icon" aria-hidden="true">
-                      {engine.display_name.slice(0, 1).toUpperCase()}
+                      {ENGINE_LOGOS[engine.id] ?? engine.display_name.slice(0, 1).toUpperCase()}
                     </span>
                     <div>
                       <div className="engine-name">
@@ -334,12 +359,19 @@ export default function EnginesStep() {
           {selectedEngine ? (
             <div className="form-surface">
               {supportsBrowserLogin ? (
-                <div className="cli-login-panel">
+                <div
+                  className={`cli-login-panel${isSelectedSignedIn ? ' cli-login-panel-ok' : ''}`}
+                >
                   <div className="cli-login-header">
                     <span className="cli-login-title">
-                      Sign in with {selectedEngine.display_name}
+                      {isSelectedSignedIn ? CHECK_CIRCLE_ICON : null}
+                      {isSelectedSignedIn
+                        ? `Signed in with ${selectedEngine.display_name}`
+                        : `Sign in with ${selectedEngine.display_name}`}
                     </span>
-                    {activeLogin && activeLogin.engine === selectedEngine.id ? (
+                    {isSelectedSignedIn ? (
+                      <span className="badge badge-ok">Signed in</span>
+                    ) : isLoginInProgress && activeLogin ? (
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
@@ -351,7 +383,26 @@ export default function EnginesStep() {
                     ) : null}
                   </div>
 
-                  {activeLogin && activeLogin.engine === selectedEngine.id ? (
+                  {isSelectedSignedIn ? (
+                    <>
+                      <p className="cli-login-desc">
+                        Browser sign-in completed for {selectedEngine.display_name}. Credentials
+                        are stored write-only.
+                      </p>
+                      <div className="cli-login-actions">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={startingLoginId === selectedEngine.id}
+                          onClick={() => void handleStartCLILogin(selectedEngine)}
+                        >
+                          {startingLoginId === selectedEngine.id
+                            ? 'Starting Sign-In…'
+                            : 'Sign in again'}
+                        </button>
+                      </div>
+                    </>
+                  ) : isLoginInProgress && activeLogin ? (
                     <>
                       <p className="cli-login-desc">Status: {activeLogin.status}</p>
 
@@ -432,44 +483,6 @@ export default function EnginesStep() {
                 </div>
               ) : null}
 
-              {selectedEngine.models.length > 0 ? (
-                <div className="field">
-                  <label htmlFor={`model-${selectedEngine.id}`}>Default Model</label>
-                  <select
-                    id={`model-${selectedEngine.id}`}
-                    value={selectedModels[selectedEngine.id] ?? ''}
-                    onChange={(e) =>
-                      setSelectedModels((prev) => ({
-                        ...prev,
-                        [selectedEngine.id]: e.target.value,
-                      }))
-                    }
-                  >
-                    {selectedEngine.models.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.display_name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : null}
-
-              <label className="switch-row">
-                <span className="switch-label">
-                  Set {selectedEngine.display_name} as default engine
-                </span>
-                <span className="switch">
-                  <input
-                    type="checkbox"
-                    checked={defaultEngineId === selectedEngine.id}
-                    onChange={(e) => {
-                      if (e.target.checked) setDefaultEngineId(selectedEngine.id);
-                    }}
-                  />
-                  <span className="switch-track" aria-hidden="true" />
-                </span>
-              </label>
-
               {selectedEngine.secret_keys.length > 0 ? (
                 <details
                   key={selectedEngine.id}
@@ -511,6 +524,44 @@ export default function EnginesStep() {
                   </form>
                 </details>
               ) : null}
+
+              {selectedEngine.models.length > 0 ? (
+                <div className="field">
+                  <label htmlFor={`model-${selectedEngine.id}`}>Default Model</label>
+                  <select
+                    id={`model-${selectedEngine.id}`}
+                    value={selectedModels[selectedEngine.id] ?? ''}
+                    onChange={(e) =>
+                      setSelectedModels((prev) => ({
+                        ...prev,
+                        [selectedEngine.id]: e.target.value,
+                      }))
+                    }
+                  >
+                    {selectedEngine.models.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.display_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+
+              <label className="switch-row">
+                <span className="switch-label">
+                  Set {selectedEngine.display_name} as default engine
+                </span>
+                <span className="switch">
+                  <input
+                    type="checkbox"
+                    checked={defaultEngineId === selectedEngine.id}
+                    onChange={(e) => {
+                      if (e.target.checked) setDefaultEngineId(selectedEngine.id);
+                    }}
+                  />
+                  <span className="switch-track" aria-hidden="true" />
+                </span>
+              </label>
             </div>
           ) : null}
         </>

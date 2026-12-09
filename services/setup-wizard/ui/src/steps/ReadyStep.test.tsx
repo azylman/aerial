@@ -48,7 +48,7 @@ describe('ReadyStep', () => {
     cleanup();
   });
 
-  it('renders personalized heading and starter prompt with copy confirmation', async () => {
+  it('renders personalized heading and original onboarding starter prompt with copy confirmation', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
@@ -58,17 +58,17 @@ describe('ReadyStep', () => {
     render(<ReadyStep />);
 
     expect(screen.getByRole('heading', { name: 'Nova is ready!' })).toBeTruthy();
-    expect(screen.getByText(/Verify your live connection in Discord/)).toBeTruthy();
-    expect(screen.getByText(/@Nova Give me a quick cluster health check/)).toBeTruthy();
+    expect(screen.getByText(/Hey Nova! I just finished setting you up\. Walk me through what you can help with/)).toBeTruthy();
+    expect(screen.queryByLabelText('Timezone')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy Starter Message' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Copied!' })).toBeTruthy();
     });
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('@Nova'));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Hey Nova! I just finished setting you up.'));
   });
 
-  it('runs test turn, cluster heartbeat, and morning brief actions with status feedback', async () => {
+  it('shares one channel ID across test turn and toggled starter routines', async () => {
     const client = makeMockClient();
     useWizardStore.setState({ apiClient: client });
 
@@ -81,22 +81,26 @@ describe('ReadyStep', () => {
     });
     expect(client.runTestTurn).toHaveBeenCalledWith('111222333');
 
-    fireEvent.change(screen.getByLabelText('System Channel ID'), { target: { value: '444555666' } });
-    const tzInputs = screen.getAllByLabelText('Timezone');
-    fireEvent.change(tzInputs[0]!, { target: { value: 'UTC' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Enable Cluster Heartbeat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enable Selected Routines' }));
     await waitFor(() => {
-      expect(screen.getByText('Cluster heartbeat status: provisioned.')).toBeTruthy();
+      expect(screen.getByText('Cluster heartbeat: provisioned · Morning brief: created.')).toBeTruthy();
     });
-    expect(client.provisionClusterHeartbeat).toHaveBeenCalledWith('444555666', 'UTC');
+    expect(client.provisionClusterHeartbeat).toHaveBeenCalledWith('111222333', expect.any(String));
+    expect(client.provisionMorningBrief).toHaveBeenCalledWith('111222333', expect.any(String), 'Nova');
 
-    fireEvent.change(screen.getByLabelText('Brief Channel ID'), { target: { value: '777888999' } });
-    fireEvent.change(tzInputs[1]!, { target: { value: 'America/New_York' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Enable Morning Brief' }));
+    // Toggle off morning brief and heartbeat individually
+    const hbToggle = screen.getByLabelText(/Cluster Telemetry Heartbeat/);
+    const briefToggle = screen.getByLabelText(/Morning Brief/);
+    fireEvent.click(briefToggle);
+    fireEvent.click(hbToggle);
+    expect((screen.getByRole('button', { name: 'Enable Selected Routines' }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Re-enable only morning brief
+    fireEvent.click(briefToggle);
+    fireEvent.click(screen.getByRole('button', { name: 'Enable Selected Routines' }));
     await waitFor(() => {
-      expect(screen.getByText('Morning brief status: created.')).toBeTruthy();
+      expect(screen.getByText('Morning brief: created.')).toBeTruthy();
     });
-    expect(client.provisionMorningBrief).toHaveBeenCalledWith('777888999', 'America/New_York', 'Nova');
   });
 
   it('displays error banners when actions fail and supports Back navigation', async () => {
@@ -104,7 +108,6 @@ describe('ReadyStep', () => {
       apiClient: makeMockClient({
         runTestTurn: vi.fn().mockRejectedValue(new Error('Eri offline')),
         provisionClusterHeartbeat: vi.fn().mockRejectedValue(new Error('Haro unreachable')),
-        provisionMorningBrief: vi.fn().mockRejectedValue(new Error('Invalid timezone')),
       }),
     });
 
@@ -112,19 +115,14 @@ describe('ReadyStep', () => {
 
     fireEvent.change(screen.getByLabelText('Discord Channel ID'), { target: { value: '111' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send Test Turn' }));
-
-    fireEvent.change(screen.getByLabelText('System Channel ID'), { target: { value: '222' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Enable Cluster Heartbeat' }));
-
-    fireEvent.change(screen.getByLabelText('Brief Channel ID'), { target: { value: '333' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Enable Morning Brief' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enable Selected Routines' }));
 
     await waitFor(() => {
       const alerts = screen.getAllByRole('alert');
-      expect(alerts).toHaveLength(3);
+      expect(alerts).toHaveLength(2);
       expect(alerts[0]?.textContent).toContain('Eri offline');
-      expect(alerts[1]?.textContent).toContain('Haro unreachable');
-      expect(alerts[2]?.textContent).toContain('Invalid timezone');
+      expect(alerts[1]?.textContent).toContain('Cluster heartbeat failed: Haro unreachable');
+      expect(alerts[1]?.textContent).toContain('Morning brief: created');
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Connect more apps' }));
@@ -134,35 +132,31 @@ describe('ReadyStep', () => {
   it('shows loading states and handles non-enqueued test turn response', async () => {
     let resolveTurn!: (v: { enqueued: boolean; status: string; channel_id: string }) => void;
     let resolveHb!: (v: { cluster_heartbeat_status: string }) => void;
-    let resolveBrief!: (v: { status: string }) => void;
 
     useWizardStore.setState({
       apiClient: makeMockClient({
         runTestTurn: vi.fn().mockImplementation(() => new Promise((r) => { resolveTurn = r; })),
         provisionClusterHeartbeat: vi.fn().mockImplementation(() => new Promise((r) => { resolveHb = r; })),
-        provisionMorningBrief: vi.fn().mockImplementation(() => new Promise((r) => { resolveBrief = r; })),
       }),
     });
 
     render(<ReadyStep />);
 
     fireEvent.change(screen.getByLabelText('Discord Channel ID'), { target: { value: '111' } });
+    fireEvent.click(screen.getByLabelText(/Morning Brief/));
+
     fireEvent.click(screen.getByRole('button', { name: 'Send Test Turn' }));
     expect(screen.getByRole('button', { name: 'Sending...' })).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText('System Channel ID'), { target: { value: '222' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Enable Cluster Heartbeat' }));
-
-    fireEvent.change(screen.getByLabelText('Brief Channel ID'), { target: { value: '333' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Enable Morning Brief' }));
-    expect(screen.getAllByRole('button', { name: 'Enabling...' })).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Enable Selected Routines' }));
+    expect(screen.getByRole('button', { name: 'Enabling...' })).toBeTruthy();
 
     resolveTurn({ enqueued: false, status: 'skipped_active', channel_id: '111' });
     resolveHb({ cluster_heartbeat_status: 'already_exists' });
-    resolveBrief({ status: 'already_exists' });
 
     await waitFor(() => {
       expect(screen.getByText('Test turn returned status: skipped_active.')).toBeTruthy();
+      expect(screen.getByText('Cluster heartbeat: already_exists.')).toBeTruthy();
     });
   });
 

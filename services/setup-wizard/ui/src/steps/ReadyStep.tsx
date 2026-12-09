@@ -24,27 +24,23 @@ export default function ReadyStep() {
   const assistantName = useWizardStore((s) => s.assistantName);
   const setStep = useWizardStore((s) => s.setStep);
 
-  const [testChannelId, setTestChannelId] = useState('');
+  const [channelId, setChannelId] = useState('');
   const [testState, setTestState] = useState<ActionState>({ kind: 'idle' });
 
-  const [hbChannelId, setHbChannelId] = useState('');
-  const [hbTimezone, setHbTimezone] = useState(detectTimezone);
-  const [hbState, setHbState] = useState<ActionState>({ kind: 'idle' });
-
-  const [briefChannelId, setBriefChannelId] = useState('');
-  const [briefTimezone, setBriefTimezone] = useState(detectTimezone);
-  const [briefState, setBriefState] = useState<ActionState>({ kind: 'idle' });
+  const [enableHeartbeat, setEnableHeartbeat] = useState(true);
+  const [enableMorningBrief, setEnableMorningBrief] = useState(true);
+  const [routinesState, setRoutinesState] = useState<ActionState>({ kind: 'idle' });
 
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
 
-  const starterPrompt = `@${assistantName} Give me a quick cluster health check and list the integrations currently connected.`;
+  const starterPrompt = `Hey ${assistantName}! I just finished setting you up. Walk me through what you can help with, ask me a few quick questions to personalize your personality, suggest 2–3 easy daily routines to set up right now, and see what extra apps or tools we should connect.`;
 
   async function handleTestTurn(e: FormEvent): Promise<void> {
     e.preventDefault();
-    const channelId = testChannelId.trim();
+    const targetChannel = channelId.trim();
     setTestState({ kind: 'submitting' });
     try {
-      const res = await apiClient.runTestTurn(channelId);
+      const res = await apiClient.runTestTurn(targetChannel);
       setTestState({
         kind: 'success',
         message: res.enqueued
@@ -56,38 +52,34 @@ export default function ReadyStep() {
     }
   }
 
-  async function handleClusterHeartbeat(e: FormEvent): Promise<void> {
+  async function handleEnableRoutines(e: FormEvent): Promise<void> {
     e.preventDefault();
-    const channelId = hbChannelId.trim();
-    setHbState({ kind: 'submitting' });
-    try {
-      const res = await apiClient.provisionClusterHeartbeat(channelId, hbTimezone.trim());
-      setHbState({
-        kind: 'success',
-        message: `Cluster heartbeat status: ${res.cluster_heartbeat_status}.`,
-      });
-    } catch (err: unknown) {
-      setHbState({ kind: 'error', message: (err as Error).message });
-    }
-  }
+    const targetChannel = channelId.trim();
+    const tz = detectTimezone();
+    setRoutinesState({ kind: 'submitting' });
 
-  async function handleMorningBrief(e: FormEvent): Promise<void> {
-    e.preventDefault();
-    const channelId = briefChannelId.trim();
-    setBriefState({ kind: 'submitting' });
-    try {
-      const res = await apiClient.provisionMorningBrief(
-        channelId,
-        briefTimezone.trim(),
-        assistantName,
+    const tasks: Array<Promise<{ ok: true; text: string } | { ok: false; text: string }>> = [];
+    if (enableHeartbeat) {
+      tasks.push(
+        apiClient.provisionClusterHeartbeat(targetChannel, tz).then(
+          (res) => ({ ok: true as const, text: `Cluster heartbeat: ${res.cluster_heartbeat_status}` }),
+          (err: unknown) => ({ ok: false as const, text: `Cluster heartbeat failed: ${(err as Error).message}` }),
+        ),
       );
-      setBriefState({
-        kind: 'success',
-        message: `Morning brief status: ${res.status}.`,
-      });
-    } catch (err: unknown) {
-      setBriefState({ kind: 'error', message: (err as Error).message });
     }
+    if (enableMorningBrief) {
+      tasks.push(
+        apiClient.provisionMorningBrief(targetChannel, tz, assistantName).then(
+          (res) => ({ ok: true as const, text: `Morning brief: ${res.status}` }),
+          (err: unknown) => ({ ok: false as const, text: `Morning brief failed: ${(err as Error).message}` }),
+        ),
+      );
+    }
+
+    const results = await Promise.all(tasks);
+    const hasError = results.some((r) => !r.ok);
+    const message = `${results.map((r) => r.text).join(' · ')}.`;
+    setRoutinesState(hasError ? { kind: 'error', message } : { kind: 'success', message });
   }
 
   async function handleCopyPrompt(): Promise<void> {
@@ -101,6 +93,11 @@ export default function ReadyStep() {
       setCopyState('error');
     }
   }
+
+  const canEnableRoutines =
+    routinesState.kind !== 'submitting' &&
+    Boolean(channelId.trim()) &&
+    (enableHeartbeat || enableMorningBrief);
 
   return (
     <section className="screen-card screen-card-centered" aria-labelledby="step-ready-heading">
@@ -123,26 +120,26 @@ export default function ReadyStep() {
             <span className="badge badge-info">Live verification</span>
           </div>
           <p className="ready-card-desc">
-            Enqueue a quick hello turn to verify your Discord bot and AI engine end-to-end.
+            Enter a Discord channel ID to send a quick hello turn and optionally enable starter routines below.
           </p>
           <div className="field">
-            <label className="form-label" htmlFor="ready-test-channel">
+            <label className="form-label" htmlFor="ready-channel-id">
               Discord Channel ID
             </label>
             <div className="input-action-row">
               <input
-                id="ready-test-channel"
+                id="ready-channel-id"
                 type="text"
                 className="form-input"
-                value={testChannelId}
-                onChange={(e) => setTestChannelId(e.target.value)}
+                value={channelId}
+                onChange={(e) => setChannelId(e.target.value)}
                 placeholder="123456789012345678"
                 required
               />
               <button
                 type="submit"
                 className="btn btn-primary btn-sm"
-                disabled={testState.kind === 'submitting' || !testChannelId.trim()}
+                disabled={testState.kind === 'submitting' || !channelId.trim()}
               >
                 {testState.kind === 'submitting' ? 'Sending...' : 'Send Test Turn'}
               </button>
@@ -156,108 +153,47 @@ export default function ReadyStep() {
           ) : null}
         </form>
 
-        <form className="ready-card" onSubmit={(e) => void handleClusterHeartbeat(e)}>
+        <form className="ready-card" onSubmit={(e) => void handleEnableRoutines(e)}>
           <div className="ready-card-header">
-            <strong>Cluster Telemetry Heartbeat</strong>
-            <span className="badge badge-ok">2h alert</span>
+            <strong>Starter Routines</strong>
+            <span className="badge badge-ok">Uses your timezone</span>
           </div>
           <p className="ready-card-desc">
-            Monitor cluster health in the background and alert your system channel on issues.
+            Toggle the background routines you want delivered to the Discord channel above.
           </p>
-          <div className="grid-2">
-            <div className="field">
-              <label className="form-label" htmlFor="ready-hb-channel">
-                System Channel ID
-              </label>
-              <input
-                id="ready-hb-channel"
-                type="text"
-                className="form-input"
-                value={hbChannelId}
-                onChange={(e) => setHbChannelId(e.target.value)}
-                placeholder="123456789012345678"
-                required
-              />
-            </div>
-            <div className="field">
-              <label className="form-label" htmlFor="ready-hb-tz">
-                Timezone
-              </label>
-              <input
-                id="ready-hb-tz"
-                type="text"
-                className="form-input"
-                value={hbTimezone}
-                onChange={(e) => setHbTimezone(e.target.value)}
-              />
-            </div>
+          <div className="switch-group">
+            <label className="switch-row">
+              <span className="switch-label">Cluster Telemetry Heartbeat (every 2h on issues)</span>
+              <span className="switch">
+                <input
+                  type="checkbox"
+                  checked={enableHeartbeat}
+                  onChange={(e) => setEnableHeartbeat(e.target.checked)}
+                />
+                <span className="switch-track" aria-hidden="true" />
+              </span>
+            </label>
+            <label className="switch-row">
+              <span className="switch-label">Morning Brief (daily at 8:00 AM)</span>
+              <span className="switch">
+                <input
+                  type="checkbox"
+                  checked={enableMorningBrief}
+                  onChange={(e) => setEnableMorningBrief(e.target.checked)}
+                />
+                <span className="switch-track" aria-hidden="true" />
+              </span>
+            </label>
           </div>
-          {hbState.kind === 'success' ? (
-            <StatusBanner variant="success" message={hbState.message} />
+          {routinesState.kind === 'success' ? (
+            <StatusBanner variant="success" message={routinesState.message} />
           ) : null}
-          {hbState.kind === 'error' ? (
-            <StatusBanner variant="error" message={hbState.message} />
+          {routinesState.kind === 'error' ? (
+            <StatusBanner variant="error" message={routinesState.message} />
           ) : null}
           <div>
-            <button
-              type="submit"
-              className="btn btn-secondary btn-sm"
-              disabled={hbState.kind === 'submitting' || !hbChannelId.trim()}
-            >
-              {hbState.kind === 'submitting' ? 'Enabling...' : 'Enable Cluster Heartbeat'}
-            </button>
-          </div>
-        </form>
-
-        <form className="ready-card" onSubmit={(e) => void handleMorningBrief(e)}>
-          <div className="ready-card-header">
-            <strong>Morning Brief Routine</strong>
-            <span className="badge badge-ok">Daily brief</span>
-          </div>
-          <p className="ready-card-desc">
-            Schedule a daily morning summary delivered directly to your chosen Discord channel.
-          </p>
-          <div className="grid-2">
-            <div className="field">
-              <label className="form-label" htmlFor="ready-brief-channel">
-                Brief Channel ID
-              </label>
-              <input
-                id="ready-brief-channel"
-                type="text"
-                className="form-input"
-                value={briefChannelId}
-                onChange={(e) => setBriefChannelId(e.target.value)}
-                placeholder="123456789012345678"
-                required
-              />
-            </div>
-            <div className="field">
-              <label className="form-label" htmlFor="ready-brief-tz">
-                Timezone
-              </label>
-              <input
-                id="ready-brief-tz"
-                type="text"
-                className="form-input"
-                value={briefTimezone}
-                onChange={(e) => setBriefTimezone(e.target.value)}
-              />
-            </div>
-          </div>
-          {briefState.kind === 'success' ? (
-            <StatusBanner variant="success" message={briefState.message} />
-          ) : null}
-          {briefState.kind === 'error' ? (
-            <StatusBanner variant="error" message={briefState.message} />
-          ) : null}
-          <div>
-            <button
-              type="submit"
-              className="btn btn-secondary btn-sm"
-              disabled={briefState.kind === 'submitting' || !briefChannelId.trim()}
-            >
-              {briefState.kind === 'submitting' ? 'Enabling...' : 'Enable Morning Brief'}
+            <button type="submit" className="btn btn-secondary btn-sm" disabled={!canEnableRoutines}>
+              {routinesState.kind === 'submitting' ? 'Enabling...' : 'Enable Selected Routines'}
             </button>
           </div>
         </form>

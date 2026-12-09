@@ -369,4 +369,52 @@ describe('AddonConfigStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
     expect(screen.getAllByText('Configured')).toHaveLength(1);
   });
+
+  it('renders custom add-your-own example prompt using assistantName and supports copying', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    useWizardStore.setState({
+      assistantName: 'GundamBot',
+      selectedAddons: ['custom', 'cloudflare'],
+      currentStep: 6,
+    });
+    render(<AddonConfigStep />);
+
+    expect(screen.getByRole('heading', { name: 'Add Your Own' })).toBeTruthy();
+    expect(screen.getByText('Ask GundamBot to add it')).toBeTruthy();
+    expect(screen.getByText(/@GundamBot Connect my Notion workspace/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Prompt' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Copied!' })).toBeTruthy();
+    });
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('@GundamBot'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+    expect(screen.getByRole('heading', { name: 'Connect Cloudflare' })).toBeTruthy();
+
+    // Also test clipboard failure fallback when custom is last in queue
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: undefined,
+    });
+    cleanup();
+    useWizardStore.setState({
+      assistantName: 'Aerial',
+      selectedAddons: ['custom'],
+      currentStep: 6,
+    });
+    render(<AddonConfigStep />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Prompt' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Copy failed' })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Finish Setup →' }));
+    expect(useWizardStore.getState().currentStep).toBe(7);
+  });
 });
