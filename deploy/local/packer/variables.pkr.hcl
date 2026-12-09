@@ -68,3 +68,15 @@ variable "ssh_password" {
   sensitive   = true
   description = "Ephemeral SSH password used only during Packer build (locked on shutdown)."
 }
+
+variable "efi_firmware_code" {
+  type        = string
+  default     = ""
+  description = "Optional path to UEFI firmware code image (e.g. Homebrew edk2-aarch64-code.fd on macOS)."
+}
+
+variable "efi_firmware_vars" {
+  type        = string
+  default     = ""
+  description = "Optional path to UEFI firmware vars template (e.g. Homebrew edk2-arm-vars.fd on macOS)."
+}
