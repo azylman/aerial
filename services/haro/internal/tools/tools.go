@@ -475,6 +475,7 @@ func (h *ToolHandler) CancelSchedule(ctx context.Context, args CancelScheduleArg
 
 type UpdateCronScheduleArgs struct {
 	ScheduleID     string  `json:"schedule_id"               jsonschema:"The ID of the recurring cron schedule to update."`
+	ChannelID      *string `json:"channel_id,omitempty"      jsonschema:"New Discord Channel ID for spawned threads."`
 	Effort         *string `json:"effort,omitempty"          jsonschema:"Effort tier for the routine: 'high' (primary high-effort model), 'medium' (medium-effort model), or 'low' (lightweight low-effort model)."`
 	CronExpression *string `json:"cron_expression,omitempty" jsonschema:"New 5-field cron expression or macro."`
 	Prompt         *string `json:"prompt,omitempty"          jsonschema:"New prompt instructions to execute on every occurrence."`
@@ -506,7 +507,7 @@ func (h *ToolHandler) UpdateCronSchedule(ctx context.Context, args UpdateCronSch
 		nextRun = &computed
 	}
 
-	if err := store.UpdateCronSchedule(ctx, h.DB, id, args.Effort, args.CronExpression, args.Prompt, args.TitlePrefix, args.Timezone, nextRun); err != nil {
+	if err := store.UpdateCronSchedule(ctx, h.DB, id, args.ChannelID, args.Effort, args.CronExpression, args.Prompt, args.TitlePrefix, args.Timezone, nextRun); err != nil {
 		return UpdateCronScheduleOutput{}, oops.In(errDomain).Wrapf(err, "failed to update recurring schedule")
 	}
 

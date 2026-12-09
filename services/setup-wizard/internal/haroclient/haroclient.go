@@ -26,6 +26,8 @@ const (
 	inboxHeartbeatCron          = "*/30 * * * *"
 	clusterHeartbeatTitlePrefix = "Cluster & Telemetry Alert"
 	clusterHeartbeatCron        = "0 */2 * * *"
+	morningBriefTitlePrefix     = "Morning Brief"
+	morningBriefCron            = "0 8 * * *"
 	maxResponseBytes            = 2 << 20
 	socialEventReply            = "post.reply.create"
 	socialEventQuote            = "post.quote.create"
@@ -58,6 +60,13 @@ type GoogleHeartbeatOptions struct {
 type ClusterHeartbeatOptions struct {
 	ChannelID string `json:"channel_id"`
 	Timezone  string `json:"timezone,omitempty"`
+}
+
+// MorningBriefOptions configures the generic daily Morning Brief recurring schedule.
+type MorningBriefOptions struct {
+	ChannelID     string `json:"channel_id"`
+	Timezone      string `json:"timezone,omitempty"`
+	AssistantName string `json:"assistant_name,omitempty"`
 }
 
 // SocialWatchOptions configures persistent social event watches for a single account.
@@ -121,6 +130,32 @@ Run a silent periodic cluster health and telemetry check. Stay completely silent
 ## Reporting
 - When an alert is firing or a net-new error spike is detected, report the affected service, alert or error count, and concise supporting evidence.
 `) + "\n"
+}
+
+// BuildMorningBriefPrompt renders a generic, zero-PII daily morning briefing
+// prompt summarizing today's calendar, priority unread mail, and open tasks.
+func BuildMorningBriefPrompt(opts MorningBriefOptions) string {
+	var b strings.Builder
+	if name := strings.TrimSpace(opts.AssistantName); name != "" {
+		fmt.Fprintf(&b, "You are %s. Deliver a concise daily morning briefing.\n", name)
+	} else {
+		b.WriteString("Deliver a concise daily morning briefing.\n")
+	}
+
+	b.WriteString("\n## What to Include\n")
+	b.WriteString("- Today's calendar events and key schedule transitions (if Google Calendar is connected).\n")
+	b.WriteString("- High-priority unread emails requiring attention (if Gmail is connected), skipping automated noise and newsletters.\n")
+	b.WriteString("- Open reminders, due tasks, and pending follow-ups.\n")
+
+	b.WriteString("\n## Formatting & Timezone\n")
+	if tz := strings.TrimSpace(opts.Timezone); tz != "" {
+		fmt.Fprintf(&b, "- Localize all times and dates to %s.\n", tz)
+	} else {
+		b.WriteString("- Localize all times and dates to the configured timezone.\n")
+	}
+	b.WriteString("- Keep the summary scannable and concise; if nothing is scheduled or urgent, send a brief all-clear note.\n")
+
+	return b.String()
 }
 
 // BuildSocialWatchPrompts returns deterministic event-watch prompts for
@@ -207,29 +242,57 @@ func (c *Client) ProvisionClusterTelemetryHeartbeat(ctx context.Context, opts Cl
 	return c.upsertHeartbeat(ctx, clusterHeartbeatTitlePrefix, clusterHeartbeatCron, channelID, strings.TrimSpace(opts.Timezone), prompt)
 }
 
-func (c *Client) upsertHeartbeat(ctx context.Context, titlePrefix, cronExpr, channelID, timezone, prompt string) error {
-	schedules, err := c.listSchedules(ctx)
+// ProvisionMorningBrief idempotently creates or updates the daily
+// "Morning Brief" recurring schedule in Haro.
+func (c *Client) ProvisionMorningBrief(ctx context.Context, opts MorningBriefOptions) error {
+	channelID := strings.TrimSpace(opts.ChannelID)
+	if channelID == "" {
+		return oops.In(errDomain).New("channel_id is required for morning brief")
+	}
+	prompt := BuildMorningBriefPrompt(opts)
+	env, err := c.fetchSchedules(ctx)
 	if err != nil {
 		return err
 	}
-	for _, s := range schedules {
-		if strings.TrimSpace(s.TitlePrefix) == titlePrefix && strings.TrimSpace(s.ID) != "" {
-			args := map[string]any{
-				"id":              s.ID,
-				argChannelID:      channelID,
-				"cron_expression": cronExpr,
-				argEffort:         effortLow,
-				"title_prefix":    titlePrefix,
-				argPrompt:         prompt,
-			}
-			if timezone != "" {
-				args["timezone"] = timezone
-			}
-			_, callErr := c.callMCPTool(ctx, "update_heartbeat", args)
-			return callErr
-		}
-	}
+	return c.upsertSchedule(
+		ctx,
+		env.Crons,
+		"schedule_recurring",
+		"update_cron_schedule",
+		"schedule_id",
+		morningBriefTitlePrefix,
+		morningBriefCron,
+		channelID,
+		strings.TrimSpace(opts.Timezone),
+		prompt,
+	)
+}
 
+func (c *Client) upsertHeartbeat(ctx context.Context, titlePrefix, cronExpr, channelID, timezone, prompt string) error {
+	env, err := c.fetchSchedules(ctx)
+	if err != nil {
+		return err
+	}
+	return c.upsertSchedule(
+		ctx,
+		env.Heartbeats,
+		"schedule_heartbeat",
+		"update_heartbeat",
+		"id",
+		titlePrefix,
+		cronExpr,
+		channelID,
+		timezone,
+		prompt,
+	)
+}
+
+func (c *Client) upsertSchedule(
+	ctx context.Context,
+	existing []scheduleSummary,
+	createTool, updateTool, idArg string,
+	titlePrefix, cronExpr, channelID, timezone, prompt string,
+) error {
 	args := map[string]any{
 		argChannelID:      channelID,
 		"cron_expression": cronExpr,
@@ -240,7 +303,14 @@ func (c *Client) upsertHeartbeat(ctx context.Context, titlePrefix, cronExpr, cha
 	if timezone != "" {
 		args["timezone"] = timezone
 	}
-	_, err = c.callMCPTool(ctx, "schedule_heartbeat", args)
+	for _, s := range existing {
+		if strings.TrimSpace(s.TitlePrefix) == titlePrefix && strings.TrimSpace(s.ID) != "" {
+			args[idArg] = s.ID
+			_, callErr := c.callMCPTool(ctx, updateTool, args)
+			return callErr
+		}
+	}
+	_, err := c.callMCPTool(ctx, createTool, args)
 	return err
 }
 
@@ -310,36 +380,39 @@ func watchAlreadyExists(rawText, source, target, eventType string) bool {
 	return false
 }
 
-func (c *Client) listSchedules(ctx context.Context) ([]scheduleSummary, error) {
+type schedulesEnvelope struct {
+	Heartbeats []scheduleSummary `json:"heartbeats"`
+	Crons      []scheduleSummary `json:"crons"`
+}
+
+func (c *Client) fetchSchedules(ctx context.Context) (schedulesEnvelope, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, "/schedules", nil)
 	if err != nil {
-		return nil, err
+		return schedulesEnvelope{}, err
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "list haro schedules")
+		return schedulesEnvelope{}, oops.In(errDomain).Wrapf(err, "list haro schedules")
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "read haro schedules response")
+		return schedulesEnvelope{}, oops.In(errDomain).Wrapf(err, "read haro schedules response")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("list haro schedules failed with status %d", resp.StatusCode)
+		return schedulesEnvelope{}, oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("list haro schedules failed with status %d", resp.StatusCode)
 	}
 
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 {
-		return nil, nil
+		return schedulesEnvelope{}, nil
 	}
-	var env struct {
-		Heartbeats []scheduleSummary `json:"heartbeats"`
-	}
+	var env schedulesEnvelope
 	if err := json.Unmarshal(trimmed, &env); err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "decode haro schedules response")
+		return schedulesEnvelope{}, oops.In(errDomain).Wrapf(err, "decode haro schedules response")
 	}
-	return env.Heartbeats, nil
+	return env, nil
 }
 
 func (c *Client) callMCPTool(ctx context.Context, toolName string, arguments map[string]any) (string, error) {
