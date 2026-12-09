@@ -19,6 +19,7 @@ import (
 
 	"github.com/azylman/aerial/services/setup-wizard/internal/discordbot"
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
+	"github.com/azylman/aerial/services/setup-wizard/internal/haroclient"
 	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
 
@@ -310,6 +311,39 @@ func (f *fakeInfisicalWithRead) GetSecret(_ context.Context, _, _, key string) (
 	}
 	v, ok := f.values[key]
 	return v, ok, nil
+}
+
+type fakeHaro struct {
+	inboxCalls       int
+	clusterCalls     int
+	lastMorningBrief haroclient.MorningBriefOptions
+	socialCalls      int
+	defaultChannelID string
+	err              error
+}
+
+func (f *fakeHaro) ProvisionInboxHeartbeat(_ context.Context, _ haroclient.GoogleHeartbeatOptions) error {
+	f.inboxCalls++
+	return f.err
+}
+
+func (f *fakeHaro) ProvisionClusterTelemetryHeartbeat(_ context.Context, _ haroclient.ClusterHeartbeatOptions) error {
+	f.clusterCalls++
+	return f.err
+}
+
+func (f *fakeHaro) ProvisionMorningBrief(_ context.Context, opts haroclient.MorningBriefOptions) error {
+	f.lastMorningBrief = opts
+	return f.err
+}
+
+func (f *fakeHaro) ProvisionSocialEventWatches(_ context.Context, _ haroclient.SocialWatchOptions) error {
+	f.socialCalls++
+	return f.err
+}
+
+func (f *fakeHaro) DefaultChannelID(_ context.Context) (string, error) {
+	return f.defaultChannelID, f.err
 }
 
 func TestServer_Day2StatusHydratesDiscordBotAndRepo(t *testing.T) {
@@ -682,4 +716,154 @@ func TestServer_BootstrapConfigChannels(t *testing.T) {
 			}, parsed.Channels[tc.wantChannelKey])
 		})
 	}
+}
+
+func TestServer_StatusHydratesDiscordChannelFromLookupAndBootstrap(t *testing.T) {
+	t.Parallel()
+
+	const channelID = "123456789012345678"
+
+	// 1. Channel lookup persists to memory + Infisical and hydrates /api/status from cache.
+	inf := &fakeInfisicalWithRead{values: map[string]string{}}
+	inf.projectID = "proj-1"
+	disc := &fakeDiscord{
+		id: discordbot.BotIdentity{ID: "999", Username: "Aerial"},
+		channel: discordbot.ChannelInfo{
+			ID:        channelID,
+			Name:      "aerial-dev",
+			GuildID:   "987654321098765432",
+			GuildName: "Homelab",
+		},
+	}
+	s := NewServer(Deps{
+		Infisical:          inf,
+		InfisicalProjectID: "proj-1",
+		Discord:            disc,
+	})
+	h := s.Handler()
+
+	vrec := httptest.NewRecorder()
+	h.ServeHTTP(vrec, newLocalReq(http.MethodPost, "/api/discord/verify", map[string]string{"bot_token": "tok-1"}))
+	require.Equal(t, http.StatusOK, vrec.Code)
+
+	crec := httptest.NewRecorder()
+	h.ServeHTTP(crec, newLocalReq(http.MethodGet, "/api/discord/channel/"+channelID, nil))
+	require.Equal(t, http.StatusOK, crec.Code)
+	assert.Equal(t, channelID, inf.stored[discordDefaultChannelIDKey])
+
+	disc.channelErr = errors.New("should serve cached channel")
+	srec := httptest.NewRecorder()
+	h.ServeHTTP(srec, newLocalReq(http.MethodGet, "/api/status", nil))
+	require.Equal(t, http.StatusOK, srec.Code)
+	var statusResp struct {
+		DiscordChannel *discordbot.ChannelInfo `json:"discord_channel"`
+	}
+	require.NoError(t, json.Unmarshal(srec.Body.Bytes(), &statusResp))
+	require.NotNil(t, statusResp.DiscordChannel)
+	assert.Equal(t, channelID, statusResp.DiscordChannel.ID)
+	assert.Equal(t, "aerial-dev", statusResp.DiscordChannel.Name)
+	assert.Equal(t, "Homelab", statusResp.DiscordChannel.GuildName)
+	assert.Equal(t, 1, disc.channelCalls)
+
+	// 2. Bootstrap with valid snowflake system_channel_id persists to Infisical + memory.
+	bootInf := &fakeInfisicalWithRead{values: map[string]string{}}
+	bootInf.projectID = "proj-1"
+	bootSrv := NewServer(Deps{
+		K8s:                &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot}},
+		Infisical:          bootInf,
+		InfisicalProjectID: "proj-1",
+		GitHubApp:          &fakeGitHubApp{pr: githubapp.PRResult{Number: 10}},
+		Discord: &fakeDiscord{
+			channel: discordbot.ChannelInfo{ID: channelID, Name: "aerial-dev"},
+		},
+	})
+	brec := httptest.NewRecorder()
+	bootSrv.Handler().ServeHTTP(brec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token":      "bot-tok",
+		"system_channel_id":      channelID,
+		"config_repo_url":        "https://github.com/o/r",
+		"github_app_id":          11,
+		"github_installation_id": 22,
+		"github_private_key_pem": "PEM",
+	}))
+	require.Equal(t, http.StatusOK, brec.Code)
+	assert.Equal(t, channelID, bootInf.stored[discordDefaultChannelIDKey])
+}
+
+func TestServer_StatusHydratesDiscordChannelFallbacks(t *testing.T) {
+	t.Parallel()
+
+	const infChannelID = "111111111111111111"
+	const haroChannelID = "222222222222222222"
+
+	// 1. Hydrates from Infisical DISCORD_DEFAULT_CHANNEL_ID and resolves via Discord.
+	inf := &fakeInfisicalWithRead{
+		values: map[string]string{
+			"DISCORD_BOT_TOKEN":        "tok-inf",
+			discordDefaultChannelIDKey: infChannelID,
+		},
+	}
+	inf.projectID = "proj-1"
+	inf.stored = map[string]string{"DISCORD_BOT_TOKEN": "tok-inf"}
+	disc := &fakeDiscord{
+		id:      discordbot.BotIdentity{ID: "999", Username: "Aerial"},
+		channel: discordbot.ChannelInfo{ID: infChannelID, Name: "ops-alerts"},
+	}
+	s := NewServer(Deps{
+		K8s:       &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2, InfisicalProjectSlug: "aerial"}},
+		Infisical: inf,
+		Discord:   disc,
+		Haro:      &fakeHaro{defaultChannelID: haroChannelID},
+	})
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/status", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	var resp1 struct {
+		DiscordChannel *discordbot.ChannelInfo `json:"discord_channel"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp1))
+	require.NotNil(t, resp1.DiscordChannel)
+	assert.Equal(t, infChannelID, resp1.DiscordChannel.ID)
+	assert.Equal(t, "ops-alerts", resp1.DiscordChannel.Name)
+
+	// 2. Falls back to Haro.DefaultChannelID when Infisical lacks DISCORD_DEFAULT_CHANNEL_ID,
+	// and falls back to ChannelInfo{ID} if Discord.ResolveChannel fails.
+	infNoChannel := &fakeInfisicalWithRead{
+		values: map[string]string{"DISCORD_BOT_TOKEN": "tok-haro"},
+	}
+	infNoChannel.projectID = "proj-1"
+	infNoChannel.stored = map[string]string{"DISCORD_BOT_TOKEN": "tok-haro"}
+	s2 := NewServer(Deps{
+		K8s:       &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2, InfisicalProjectSlug: "aerial"}},
+		Infisical: infNoChannel,
+		Discord: &fakeDiscord{
+			id:         discordbot.BotIdentity{ID: "999", Username: "Aerial"},
+			channelErr: errors.New("discord timeout"),
+		},
+		Haro: &fakeHaro{defaultChannelID: haroChannelID},
+	})
+	rec2 := httptest.NewRecorder()
+	s2.Handler().ServeHTTP(rec2, newLocalReq(http.MethodGet, "/api/status", nil))
+	require.Equal(t, http.StatusOK, rec2.Code)
+	var resp2 struct {
+		DiscordChannel *discordbot.ChannelInfo `json:"discord_channel"`
+	}
+	require.NoError(t, json.Unmarshal(rec2.Body.Bytes(), &resp2))
+	require.NotNil(t, resp2.DiscordChannel)
+	assert.Equal(t, haroChannelID, resp2.DiscordChannel.ID)
+	assert.Empty(t, resp2.DiscordChannel.Name)
+
+	// 3. Falls back to ChannelInfo{ID} when no Discord token or client is available.
+	s3 := NewServer(Deps{
+		Haro: &fakeHaro{defaultChannelID: haroChannelID},
+	})
+	rec3 := httptest.NewRecorder()
+	s3.Handler().ServeHTTP(rec3, newLocalReq(http.MethodGet, "/api/status", nil))
+	require.Equal(t, http.StatusOK, rec3.Code)
+	var resp3 struct {
+		DiscordChannel *discordbot.ChannelInfo `json:"discord_channel"`
+	}
+	require.NoError(t, json.Unmarshal(rec3.Body.Bytes(), &resp3))
+	require.NotNil(t, resp3.DiscordChannel)
+	assert.Equal(t, haroChannelID, resp3.DiscordChannel.ID)
 }

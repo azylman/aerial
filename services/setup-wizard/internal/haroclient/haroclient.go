@@ -216,6 +216,47 @@ func NewClient(baseURL, saTokenPath string, httpClient *http.Client) *Client {
 type scheduleSummary struct {
 	ID          string `json:"id"`
 	TitlePrefix string `json:"title_prefix"`
+	ChannelID   string `json:"channel_id"`
+}
+
+// DefaultChannelID returns the first valid 17-20 digit Discord snowflake channel ID
+// from Haro's configured heartbeats (preferring the cluster telemetry alert) or crons,
+// or "" if none exists.
+func (c *Client) DefaultChannelID(ctx context.Context) (string, error) {
+	env, err := c.fetchSchedules(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, s := range env.Heartbeats {
+		if strings.TrimSpace(s.TitlePrefix) == clusterHeartbeatTitlePrefix {
+			if ch := strings.TrimSpace(s.ChannelID); isSnowflake(ch) {
+				return ch, nil
+			}
+		}
+	}
+	for _, s := range env.Heartbeats {
+		if ch := strings.TrimSpace(s.ChannelID); isSnowflake(ch) {
+			return ch, nil
+		}
+	}
+	for _, s := range env.Crons {
+		if ch := strings.TrimSpace(s.ChannelID); isSnowflake(ch) {
+			return ch, nil
+		}
+	}
+	return "", nil
+}
+
+func isSnowflake(s string) bool {
+	if len(s) < 17 || len(s) > 20 {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // ProvisionInboxHeartbeat idempotently creates or updates the "Inbox Heartbeat" schedule in Haro.

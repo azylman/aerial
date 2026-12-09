@@ -483,3 +483,99 @@ func TestProvisionMorningBrief_IdempotentAndDuplicateAvoidance(t *testing.T) {
 		})
 	}
 }
+
+func TestDefaultChannelID(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		status    int
+		body      string
+		want      string
+		wantError bool
+	}{
+		{
+			name:   "prefers cluster heartbeat over other heartbeats and crons",
+			status: http.StatusOK,
+			body: `{
+				"heartbeats":[
+					{"id":"hb-1","title_prefix":"Inbox Heartbeat","channel_id":"111111111111111111"},
+					{"id":"hb-2","title_prefix":"Cluster & Telemetry Alert","channel_id":"222222222222222222"}
+				],
+				"crons":[
+					{"id":"cron-1","title_prefix":"Morning Brief","channel_id":"333333333333333333"}
+				]
+			}`,
+			want: "222222222222222222",
+		},
+		{
+			name:   "falls back to other heartbeat when cluster heartbeat missing",
+			status: http.StatusOK,
+			body: `{
+				"heartbeats":[
+					{"id":"hb-1","title_prefix":"Inbox Heartbeat","channel_id":"111111111111111111"}
+				],
+				"crons":[
+					{"id":"cron-1","title_prefix":"Morning Brief","channel_id":"333333333333333333"}
+				]
+			}`,
+			want: "111111111111111111",
+		},
+		{
+			name:   "falls back to cron when heartbeats have no valid snowflake",
+			status: http.StatusOK,
+			body: `{
+				"heartbeats":[
+					{"id":"hb-1","title_prefix":"Cluster & Telemetry Alert","channel_id":"invalid"}
+				],
+				"crons":[
+					{"id":"cron-1","title_prefix":"Morning Brief","channel_id":" 333333333333333333 "}
+				]
+			}`,
+			want: "333333333333333333",
+		},
+		{
+			name:   "returns empty when no valid snowflake exists",
+			status: http.StatusOK,
+			body: `{
+				"heartbeats":[{"id":"hb-1","title_prefix":"Inbox Heartbeat","channel_id":"123"}],
+				"crons":[{"id":"cron-1","title_prefix":"Morning Brief","channel_id":"123456789012345678901"}]
+			}`,
+			want: "",
+		},
+		{
+			name:   "returns empty on empty schedules",
+			status: http.StatusOK,
+			body:   `{}`,
+			want:   "",
+		},
+		{
+			name:      "propagates fetch error",
+			status:    http.StatusInternalServerError,
+			body:      `error`,
+			wantError: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodGet, r.Method)
+				assert.Equal(t, "/schedules", r.URL.Path)
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(srv.Close)
+
+			c := NewClient(srv.URL, writeSAToken(t, "sa-tok"), srv.Client())
+			got, err := c.DefaultChannelID(t.Context())
+			if tc.wantError {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}

@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -61,19 +63,27 @@ func (s *Server) handleDiscordChannel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, oops.In(errDomain).New("discord bot token must be verified before resolving channels"))
 		return
 	}
+	info, err := s.lookupOrFetchDiscordChannel(r.Context(), token, channelID)
+	if err != nil {
+		writeError(w, discordChannelErrorStatus(err), err)
+		return
+	}
+	s.persistDiscordDefaultChannelID(r.Context(), channelID)
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) lookupOrFetchDiscordChannel(ctx context.Context, token, channelID string) (discordbot.ChannelInfo, error) {
 	cacheKey := token + ":" + channelID
 	s.mu.Lock()
 	cached, ok := s.cachedDiscordChannels[cacheKey]
 	s.mu.Unlock()
 	if ok {
-		writeJSON(w, http.StatusOK, cached)
-		return
+		return cached, nil
 	}
 
-	info, err := s.deps.Discord.ResolveChannel(r.Context(), token, channelID)
+	info, err := s.deps.Discord.ResolveChannel(ctx, token, channelID)
 	if err != nil {
-		writeError(w, discordChannelErrorStatus(err), err)
-		return
+		return discordbot.ChannelInfo{}, err
 	}
 	s.mu.Lock()
 	if s.cachedDiscordChannels == nil {
@@ -81,7 +91,96 @@ func (s *Server) handleDiscordChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	s.cachedDiscordChannels[cacheKey] = info
 	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, info)
+	return info, nil
+}
+
+func (s *Server) persistDiscordDefaultChannelID(ctx context.Context, channelID string) {
+	trimmed := strings.TrimSpace(channelID)
+	if !discordbot.IsSnowflake(trimmed) {
+		return
+	}
+	s.mu.Lock()
+	s.storedDiscordChannelID = trimmed
+	s.mu.Unlock()
+	if s.deps.Infisical == nil {
+		return
+	}
+	projectID := s.resolveProjectID(ctx, "")
+	if projectID == "" {
+		return
+	}
+	if err := s.deps.Infisical.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, discordDefaultChannelIDKey, trimmed); err != nil {
+		slog.Warn("best-effort persist default discord channel failed", "error", err)
+	}
+}
+
+func (s *Server) resolveInfisicalDefaultChannelID(ctx context.Context, projectID string) string {
+	getter, ok := s.deps.Infisical.(secretGetter)
+	if !ok || getter == nil {
+		return ""
+	}
+	pid := strings.TrimSpace(projectID)
+	if pid == "" {
+		pid = s.resolveProjectID(ctx, "")
+	}
+	if pid == "" {
+		return ""
+	}
+	val, found, err := getter.GetSecret(ctx, pid, s.deps.InfisicalEnv, discordDefaultChannelIDKey)
+	if err != nil || !found {
+		return ""
+	}
+	trimmed := strings.TrimSpace(val)
+	if !discordbot.IsSnowflake(trimmed) {
+		return ""
+	}
+	s.mu.Lock()
+	if s.storedDiscordChannelID == "" {
+		s.storedDiscordChannelID = trimmed
+	}
+	s.mu.Unlock()
+	return trimmed
+}
+
+func (s *Server) resolveDefaultDiscordChannelID(ctx context.Context, projectID string) string {
+	s.mu.Lock()
+	ch := s.storedDiscordChannelID
+	s.mu.Unlock()
+	if discordbot.IsSnowflake(ch) {
+		return ch
+	}
+
+	if ch := s.resolveInfisicalDefaultChannelID(ctx, projectID); ch != "" {
+		return ch
+	}
+
+	if s.deps.Haro == nil {
+		return ""
+	}
+	chID, err := s.deps.Haro.DefaultChannelID(ctx)
+	if err != nil {
+		return ""
+	}
+	trimmed := strings.TrimSpace(chID)
+	if !discordbot.IsSnowflake(trimmed) {
+		return ""
+	}
+	return trimmed
+}
+
+func (s *Server) resolveDiscordChannelInfo(ctx context.Context, projectID, channelID string) discordbot.ChannelInfo {
+	if s.deps.Discord == nil {
+		return discordbot.ChannelInfo{ID: channelID}
+	}
+	token := s.resolveStoredDiscordBotToken(ctx, projectID)
+	if token == "" {
+		return discordbot.ChannelInfo{ID: channelID}
+	}
+	info, err := s.lookupOrFetchDiscordChannel(ctx, token, channelID)
+	if err != nil {
+		return discordbot.ChannelInfo{ID: channelID}
+	}
+	return info
 }
 
 func discordChannelErrorStatus(err error) int {

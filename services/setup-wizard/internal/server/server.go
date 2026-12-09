@@ -34,26 +34,27 @@ import (
 )
 
 const (
-	errDomain            = "setup-wizard.server"
-	defaultInfisicalEnv  = "default"
-	maxJSONBodyBytes     = 1 << 20
-	defaultHTTPTimeout   = 15 * time.Second
-	identityRulePath     = "rules/common/01-identity.md"
-	clusterOverridesPath = "k8s/cluster-overrides.yaml"
-	vanadisConfigPath    = "services/vanadis/vanadis.yaml"
-	configYAMLPath       = "config.yaml"
-	templateOwnerToken   = "your-github-username"
-	statusDeferred       = "deferred"
-	statusProvisioned    = "provisioned"
-	addonBluesky         = "bluesky"
-	addonGoogle          = "google"
-	addonX               = "x"
-	addonTailscaleFunnel = "tailscale-funnel"
-	oauthYAMLPath        = "services/egress-proxy/oauth.yaml"
-	manifestStateTTL     = 15 * time.Minute
-	discordVerifyFailTTL = 30 * time.Second
-	templateCreateURL    = "https://github.com/azylman/aerial-config-example/generate"
-	testTurnTimeout      = 10 * time.Second
+	errDomain                  = "setup-wizard.server"
+	defaultInfisicalEnv        = "default"
+	maxJSONBodyBytes           = 1 << 20
+	defaultHTTPTimeout         = 15 * time.Second
+	identityRulePath           = "rules/common/01-identity.md"
+	clusterOverridesPath       = "k8s/cluster-overrides.yaml"
+	vanadisConfigPath          = "services/vanadis/vanadis.yaml"
+	configYAMLPath             = "config.yaml"
+	templateOwnerToken         = "your-github-username"
+	statusDeferred             = "deferred"
+	statusProvisioned          = "provisioned"
+	addonBluesky               = "bluesky"
+	addonGoogle                = "google"
+	addonX                     = "x"
+	addonTailscaleFunnel       = "tailscale-funnel"
+	oauthYAMLPath              = "services/egress-proxy/oauth.yaml"
+	manifestStateTTL           = 15 * time.Minute
+	discordVerifyFailTTL       = 30 * time.Second
+	templateCreateURL          = "https://github.com/azylman/aerial-config-example/generate"
+	testTurnTimeout            = 10 * time.Second
+	discordDefaultChannelIDKey = "DISCORD_DEFAULT_CHANNEL_ID"
 )
 
 // InfisicalClient is the narrow write-only Infisical interface required by Server.
@@ -89,6 +90,7 @@ type HaroClient interface {
 	ProvisionClusterTelemetryHeartbeat(ctx context.Context, opts haroclient.ClusterHeartbeatOptions) error
 	ProvisionMorningBrief(ctx context.Context, opts haroclient.MorningBriefOptions) error
 	ProvisionSocialEventWatches(ctx context.Context, opts haroclient.SocialWatchOptions) error
+	DefaultChannelID(ctx context.Context) (string, error)
 }
 
 var (
@@ -148,6 +150,7 @@ type Server struct {
 	storedAppPEM                string
 	storedAppHTMLURL            string
 	storedDiscordBotToken       string
+	storedDiscordChannelID      string
 	cachedDiscordBot            *discordbot.BotIdentity
 	cachedDiscordBotToken       string
 	cachedDiscordBotFailedToken string
@@ -276,6 +279,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		if identity, ok := s.resolveDiscordBotIdentity(ctx, projectID); ok {
 			resp["discord_bot"] = identity
 		}
+	}
+	if channelID := s.resolveDefaultDiscordChannelID(ctx, projectID); channelID != "" {
+		resp["discord_channel"] = s.resolveDiscordChannelInfo(ctx, projectID, channelID)
 	}
 
 	if base := strings.TrimRight(strings.TrimSpace(s.deps.EgressOAuthBaseURL), "/"); base != "" {
@@ -888,6 +894,8 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
+
+	s.persistDiscordDefaultChannelID(r.Context(), req.SystemChannelID)
 
 	provisionHB := true
 	if req.ProvisionClusterHeartbeat != nil {
