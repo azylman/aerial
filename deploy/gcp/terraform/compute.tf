@@ -57,6 +57,10 @@ resource "google_compute_instance" "aerial_vm" {
 
   metadata_startup_script = local.startup_script
 
+  lifecycle {
+    ignore_changes = [boot_disk[0].initialize_params[0].image]
+  }
+
   depends_on = [
     google_project_service.apis,
     google_compute_network_firewall_policy_association.aerial_fw_assoc,
