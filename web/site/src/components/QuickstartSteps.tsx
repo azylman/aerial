@@ -15,6 +15,9 @@ export interface SetupGuideStep {
 export const QUICKSTART_COMMAND =
   'curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash';
 
+export const CLOUD_SHELL_URL =
+  'https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md';
+
 export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
   {
     id: 1,
@@ -82,10 +85,10 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
   },
   {
     id: 3,
-    title: 'Run the Quickstart Bootstrap Script',
-    badge: 'Web Setup Wizard',
+    title: 'Deploy & Launch the Setup Wizard',
+    badge: 'Cloud or Linux',
     summary:
-      'Run the single bootstrap command on a fresh Linux host to install k3s and Flux, deploy the First-Boot Setup Wizard, and finish setup in your browser.',
+      'Choose a zero-hardware 1-Click deployment on Google Cloud or run the single bootstrap script on your own Linux host to reach the First-Boot Setup Wizard.',
     command: QUICKSTART_COMMAND,
     notes: [
       <>
@@ -125,10 +128,10 @@ export function QuickstartSteps() {
   return (
     <div className="quickstart-container" data-testid="quickstart-steps">
       <div className="quickstart-header">
-        <div className="section-eyebrow">Homelab & Cluster Deployment</div>
+        <div className="section-eyebrow">Cloud & Homelab Deployment</div>
         <h2 className="section-title">Full Setup Guide</h2>
         <p className="section-subtitle">
-          Complete the two one-time credential steps below, then run the automated bootstrap script on a single Linux host.
+          Complete the two one-time credential steps below, then deploy on Google Cloud in 1-Click or self-host on a single Linux host.
         </p>
       </div>
 
@@ -146,25 +149,6 @@ export function QuickstartSteps() {
                   <h3 className="terminal-step-title">{step.title}</h3>
                   <span className="badge badge-accent">{step.badge}</span>
                 </div>
-
-                {step.command && (
-                  <button
-                    type="button"
-                    className={`copy-code-btn ${isCopiedStep ? 'copied' : ''} ${isFailedStep ? 'failed' : ''}`}
-                    onClick={() => copy(step.command!, step.id)}
-                    aria-label={`Copy command for Step ${step.id}`}
-                    data-testid={`copy-btn-${step.id}`}
-                  >
-                    <span aria-hidden="true">{isCopiedStep ? '✓' : isFailedStep ? '⚠️' : '📋'}</span>
-                    <span>
-                      {isCopiedStep
-                        ? 'Copied to Clipboard!'
-                        : isFailedStep
-                          ? 'Copy failed, select manually'
-                          : 'Copy Command'}
-                    </span>
-                  </button>
-                )}
               </div>
 
               <p className="terminal-summary">{step.summary}</p>
@@ -178,14 +162,66 @@ export function QuickstartSteps() {
               )}
 
               {step.command && (
-                <div className="terminal-code-block">
-                  <div className="terminal-shell-bar">
-                    <span className="shell-lang">bash</span>
-                    <span className="shell-tag">terminal</span>
+                <div className="deploy-options-grid" data-testid="quickstart-deploy-options">
+                  <div className="deploy-option-card deploy-option-gcp" data-testid="quickstart-gcp-card">
+                    <div className="deploy-option-header">
+                      <h4 className="deploy-option-title">Deploy on Google Cloud (1-Click)</h4>
+                      <span className="badge badge-accent">Zero Hardware</span>
+                    </div>
+                    <p className="deploy-option-desc">
+                      Requires only a GCP project with billing enabled—no local hardware or manual Packer builds.
+                      Launches <code>deploy/gcp/cloudshell/launch.sh</code> in Cloud Shell, boots the public pre-baked
+                      golden image (<code>aerial-public/aerial-k3s-ubuntu-2604-amd64</code> with k3s, Setup Wizard, and
+                      all 4 CLI harnesses pre-loaded), secures SSH via IAP with zero public ingress ports, and opens the
+                      Setup Wizard over Web Preview in ~5–6 minutes (~$43/mo on-demand or ~$30.50/mo 1-year CUD).
+                    </p>
+                    <div className="deploy-option-actions">
+                      <a
+                        href={CLOUD_SHELL_URL}
+                        className="btn-primary deploy-option-cta"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid="quickstart-gcp-cta"
+                      >
+                        Open in Cloud Shell ↗
+                      </a>
+                    </div>
                   </div>
-                  <pre>
-                    <code>{step.command}</code>
-                  </pre>
+
+                  <div className="deploy-option-card" data-testid="quickstart-linux-card">
+                    <div className="deploy-option-header">
+                      <h4 className="deploy-option-title">Self-Host on Linux</h4>
+                      <button
+                        type="button"
+                        className={`copy-code-btn ${isCopiedStep ? 'copied' : ''} ${isFailedStep ? 'failed' : ''}`}
+                        onClick={() => copy(step.command!, step.id)}
+                        aria-label={`Copy command for Step ${step.id}`}
+                        data-testid={`copy-btn-${step.id}`}
+                      >
+                        <span aria-hidden="true">{isCopiedStep ? '✓' : isFailedStep ? '⚠️' : '📋'}</span>
+                        <span>
+                          {isCopiedStep
+                            ? 'Copied to Clipboard!'
+                            : isFailedStep
+                              ? 'Copy failed, select manually'
+                              : 'Copy Command'}
+                        </span>
+                      </button>
+                    </div>
+                    <p className="deploy-option-desc">
+                      Run the single bootstrap command on a fresh Linux host (minimum 4 vCPUs, 12 GiB RAM, 40 GB disk)
+                      to install k3s and Flux and launch the Setup Wizard.
+                    </p>
+                    <div className="terminal-code-block">
+                      <div className="terminal-shell-bar">
+                        <span className="shell-lang">bash</span>
+                        <span className="shell-tag">terminal</span>
+                      </div>
+                      <pre>
+                        <code>{step.command}</code>
+                      </pre>
+                    </div>
+                  </div>
                 </div>
               )}
 

@@ -169,6 +169,36 @@ export AERIAL_WAIT_TIMEOUT="5m"`,
             'Single-node k3s is active, Flux CD is reconciling your private `aerial-config` repository via the Setup Wizard, and the durable execution worker pod reports Ready.',
         },
         {
+          id: 'deploy-on-google-cloud',
+          title: 'Deploy on Google Cloud (1-Click)',
+          lead: 'Provision a zero-trust single-node Aerial k3s VM on Compute Engine from Cloud Shell with zero local hardware or manual Packer builds.',
+          paragraphs: [
+            'The Cloud Shell launcher (`deploy/gcp/cloudshell/launch.sh`) provisions an `e2-custom-medium-8192` Compute Engine VM (~$43/mo on-demand or ~$30.50/mo with a 1-year CUD) in your GCP project with Cloud NGFW, Secure Tags, and IAP-only SSH (zero public ingress ports).',
+            'By default, Terraform boots from the public pre-baked golden image (`aerial-public/aerial-k3s-ubuntu-2604-amd64`), which pre-loads Ubuntu 26.04 LTS, `k3s`, the `flux` CLI, the Setup Wizard manifest, and all five core OCI images (`aerial-setup-wizard` plus all four CLI harnesses). Live end-to-end turnup takes roughly 5–6 minutes total (~2m 25s Terraform provisioning plus ~3m 13s VM first-boot setup) to reach the Setup Wizard.',
+            'Once bootstrap finishes, the launcher prints your tokenized Setup Wizard URL and opens an IAP tunnel on port `8080` so you can open the Setup Wizard directly through Cloud Shell Web Preview without exposing public ports.',
+          ],
+          bullets: [
+            '1-Click Cloud Shell launcher: run `./deploy/gcp/cloudshell/launch.sh` to create a versioned GCS state bucket, apply `deploy/gcp/terraform/`, poll VM bootstrap over IAP SSH, and open the Web Preview tunnel on port `8080`.',
+            'Optional private networking: pass a Tailscale auth key (`enable_tailscale = true`) to reach `/setup`, Console, and Grafana privately over your Tailnet and reach Home LAN devices via `--accept-routes`, or supply `cloudflare_tunnel_token` for web-only Cloudflare Tunnel access.',
+            'Standalone OpenTofu / Terraform: run `terraform init` and `terraform apply -var="project_id=YOUR_GCP_PROJECT_ID"` directly in `deploy/gcp/terraform/` when automating outside Cloud Shell.',
+          ],
+          codeSnippets: [
+            {
+              language: 'bash',
+              caption: 'Run the 1-Click Cloud Shell launcher or standalone Terraform module',
+              code: `# In Google Cloud Shell
+./deploy/gcp/cloudshell/launch.sh
+
+# Or standalone OpenTofu / Terraform
+cd deploy/gcp/terraform
+terraform init
+terraform apply -var="project_id=YOUR_GCP_PROJECT_ID"`,
+            },
+          ],
+          checkpoint:
+            'Terraform apply completes, the IAP tunnel forwards port 8080 to NodePort 30090, and the First-Boot Setup Wizard loads in Cloud Shell Web Preview.',
+        },
+        {
           id: 'multi-node-overlays',
           title: 'Scaling With Configuration Overlays',
           lead: 'Scale from one node to a multi-node cluster without forking base engine manifests.',
