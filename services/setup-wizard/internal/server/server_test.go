@@ -119,11 +119,11 @@ func (f *fakeDiscord) VerifyBotToken(_ context.Context, _ string) (discordbot.Bo
 }
 
 type fakeHaro struct {
-	inboxCalls        int
-	clusterCalls      int
-	morningBriefCalls int
-	socialCalls       int
-	err               error
+	inboxCalls       int
+	clusterCalls     int
+	lastMorningBrief haroclient.MorningBriefOptions
+	socialCalls      int
+	err              error
 }
 
 func (f *fakeHaro) ProvisionInboxHeartbeat(_ context.Context, _ haroclient.GoogleHeartbeatOptions) error {
@@ -136,8 +136,8 @@ func (f *fakeHaro) ProvisionClusterTelemetryHeartbeat(_ context.Context, _ haroc
 	return f.err
 }
 
-func (f *fakeHaro) ProvisionMorningBrief(_ context.Context, _ haroclient.MorningBriefOptions) error {
-	f.morningBriefCalls++
+func (f *fakeHaro) ProvisionMorningBrief(_ context.Context, opts haroclient.MorningBriefOptions) error {
+	f.lastMorningBrief = opts
 	return f.err
 }
 

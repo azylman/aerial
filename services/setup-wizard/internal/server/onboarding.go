@@ -18,12 +18,43 @@ import (
 )
 
 func (s *Server) handleGitHubSetupCallback(w http.ResponseWriter, r *http.Request) {
+	if !s.requireFirstBootMode(w, r, "github app setup callback") {
+		return
+	}
 	rawID := strings.TrimSpace(r.URL.Query().Get("installation_id"))
 	installID, err := strconv.ParseInt(rawID, 10, 64)
 	if err != nil || installID <= 0 {
 		writeError(w, http.StatusBadRequest, oops.In(errDomain).New("installation_id query parameter must be a positive integer"))
 		return
 	}
+	s.mu.Lock()
+	appID := s.storedAppID
+	appPEM := s.storedAppPEM
+	s.mu.Unlock()
+	if appID <= 0 || strings.TrimSpace(appPEM) == "" {
+		writeError(w, http.StatusConflict, oops.In(errDomain).New("github app credentials must be configured before installation callback"))
+		return
+	}
+	installations, err := s.ghApp.DiscoverInstallations(r.Context(), githubapp.DiscoveryOptions{
+		AppID:         appID,
+		PrivateKeyPEM: appPEM,
+	})
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	var verified bool
+	for _, inst := range installations {
+		if inst.ID == installID {
+			verified = true
+			break
+		}
+	}
+	if !verified {
+		writeError(w, http.StatusForbidden, oops.In(errDomain).With("installation_id", installID).New("installation_id does not belong to the configured github app"))
+		return
+	}
+
 	s.mu.Lock()
 	s.storedInstallationID = installID
 	s.mu.Unlock()
@@ -33,8 +64,8 @@ func (s *Server) handleGitHubSetupCallback(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	target := "/?step=3&github_installed=1&installation_id=" + strconv.FormatInt(installID, 10)
-	http.Redirect(w, r, target, http.StatusFound)
+	w.Header().Set("Location", "../../?step=3&github_installed=1&installation_id="+strconv.FormatInt(installID, 10))
+	w.WriteHeader(http.StatusFound)
 }
 
 func (s *Server) storeGitHubInstallationID(ctx context.Context, installID int64) error {
@@ -176,7 +207,7 @@ func (s *Server) handleTestTurn(w http.ResponseWriter, r *http.Request) {
 
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxJSONBodyBytes))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("eri prompt returned status %d", resp.StatusCode))
+		writeEriPromptError(w, resp.StatusCode, body, readErr)
 		return
 	}
 
@@ -238,4 +269,21 @@ func (s *Server) handleMorningBrief(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, morningBriefResp{Status: statusProvisioned})
+}
+
+func writeEriPromptError(w http.ResponseWriter, statusCode int, body []byte, readErr error) {
+	outStatus := http.StatusServiceUnavailable
+	if statusCode >= http.StatusBadRequest && statusCode < http.StatusInternalServerError {
+		outStatus = statusCode
+	}
+	var eriErr struct {
+		Error string `json:"error"`
+	}
+	if readErr == nil && len(body) > 0 && json.Unmarshal(body, &eriErr) == nil {
+		if detail := strings.TrimSpace(eriErr.Error); detail != "" {
+			writeError(w, outStatus, oops.In(errDomain).With("status_code", statusCode).Errorf("eri prompt failed (status %d): %s", statusCode, detail))
+			return
+		}
+	}
+	writeError(w, outStatus, oops.In(errDomain).With("status_code", statusCode).Errorf("eri prompt returned status %d", statusCode))
 }

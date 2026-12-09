@@ -69,6 +69,11 @@ func TestServer_GitHubSetupCallback(t *testing.T) {
 	tests := []struct {
 		name         string
 		query        string
+		mode         k8sboot.Mode
+		appID        int64
+		appPEM       string
+		installs     []githubapp.Installation
+		discoverErr  error
 		k8sErr       error
 		infErr       error
 		wantStatus   int
@@ -76,37 +81,84 @@ func TestServer_GitHubSetupCallback(t *testing.T) {
 		wantStoredID int64
 	}{
 		{
-			name:         "valid installation id redirects and persists",
+			name:         "valid verified installation id redirects relatively and persists",
 			query:        "?installation_id=98765",
+			mode:         k8sboot.ModeFirstBoot,
+			appID:        42,
+			appPEM:       "pem-fixture",
+			installs:     []githubapp.Installation{{ID: 98765}},
 			wantStatus:   http.StatusFound,
-			wantLocation: "/?step=3&github_installed=1&installation_id=98765",
+			wantLocation: "../../?step=3&github_installed=1&installation_id=98765",
 			wantStoredID: 98765,
+		},
+		{
+			name:       "day2 mode rejects overwrite",
+			query:      "?installation_id=98765",
+			mode:       k8sboot.ModeDay2,
+			appID:      42,
+			appPEM:     "pem-fixture",
+			installs:   []githubapp.Installation{{ID: 98765}},
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name:       "unconfigured app returns 409",
+			query:      "?installation_id=98765",
+			mode:       k8sboot.ModeFirstBoot,
+			wantStatus: http.StatusConflict,
+		},
+		{
+			name:       "unverified installation id returns 403",
+			query:      "?installation_id=99999",
+			mode:       k8sboot.ModeFirstBoot,
+			appID:      42,
+			appPEM:     "pem-fixture",
+			installs:   []githubapp.Installation{{ID: 98765}},
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name:        "discovery error returns 502",
+			query:       "?installation_id=98765",
+			mode:        k8sboot.ModeFirstBoot,
+			appID:       42,
+			appPEM:      "pem-fixture",
+			discoverErr: errors.New("github unavailable"),
+			wantStatus:  http.StatusBadGateway,
 		},
 		{
 			name:       "missing installation id returns 400",
 			query:      "",
+			mode:       k8sboot.ModeFirstBoot,
 			wantStatus: http.StatusBadRequest,
 		},
 		{
 			name:       "non-positive installation id returns 400",
 			query:      "?installation_id=0",
+			mode:       k8sboot.ModeFirstBoot,
 			wantStatus: http.StatusBadRequest,
 		},
 		{
 			name:       "non-numeric installation id returns 400",
 			query:      "?installation_id=abc",
+			mode:       k8sboot.ModeFirstBoot,
 			wantStatus: http.StatusBadRequest,
 		},
 		{
-			name:         "k8s persistence failure returns 502",
-			query:        "?installation_id=12345",
-			k8sErr:       errors.New("k8s down"),
-			wantStatus:   http.StatusBadGateway,
-			wantStoredID: 12345,
+			name:       "k8s persistence failure returns 502",
+			query:      "?installation_id=12345",
+			mode:       k8sboot.ModeFirstBoot,
+			appID:      42,
+			appPEM:     "pem-fixture",
+			installs:   []githubapp.Installation{{ID: 12345}},
+			k8sErr:     errors.New("k8s down"),
+			wantStatus: http.StatusBadGateway,
 		},
 		{
 			name:         "infisical persistence failure returns 502",
 			query:        "?installation_id=12345",
+			mode:         k8sboot.ModeFirstBoot,
+			appID:        42,
+			appPEM:       "pem-fixture",
+			installs:     []githubapp.Installation{{ID: 12345}},
 			infErr:       errors.New("infisical down"),
 			wantStatus:   http.StatusBadGateway,
 			wantStoredID: 12345,
@@ -116,12 +168,15 @@ func TestServer_GitHubSetupCallback(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			fk := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot}, err: tc.k8sErr}
+			fk := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: tc.mode}, err: tc.k8sErr}
 			fi := &fakeInfisical{err: tc.infErr}
 			s := NewServer(Deps{
-				K8s:                fk,
-				Infisical:          fi,
-				InfisicalProjectID: "proj-1",
+				K8s:                    fk,
+				Infisical:              fi,
+				InfisicalProjectID:     "proj-1",
+				GitHubApp:              &fakeGitHubApp{installations: tc.installs, discoverErr: tc.discoverErr},
+				GitHubAppID:            tc.appID,
+				GitHubAppPrivateKeyPEM: tc.appPEM,
 			})
 			rec := httptest.NewRecorder()
 			s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/setup-callback"+tc.query, nil))
@@ -373,8 +428,10 @@ func TestServer_MorningBrief(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var haro HaroClient
+			var fh *fakeHaro
 			if !tc.nilHaro {
-				haro = &fakeHaro{err: tc.haroErr}
+				fh = &fakeHaro{err: tc.haroErr}
+				haro = fh
 			}
 			s := NewServer(Deps{Haro: haro})
 			rec := httptest.NewRecorder()
@@ -384,6 +441,12 @@ func TestServer_MorningBrief(t *testing.T) {
 				var resp map[string]any
 				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 				assert.Equal(t, tc.wantState, resp["status"])
+				if tc.wantState == statusProvisioned {
+					require.NotNil(t, fh)
+					assert.Equal(t, "12345", fh.lastMorningBrief.ChannelID)
+					assert.Equal(t, "America/Los_Angeles", fh.lastMorningBrief.Timezone)
+					assert.Equal(t, "Aerial", fh.lastMorningBrief.AssistantName)
+				}
 			}
 		})
 	}

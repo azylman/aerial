@@ -640,6 +640,8 @@
             applySelectedRepo(sel.value, data.installation_id);
           } else if (matchedExisting) {
             sel.value = existingURL;
+          } else {
+            sel.selectedIndex = -1;
           }
         } else {
           wrap.classList.add('hidden');
@@ -1579,7 +1581,11 @@
           assistant_name: state.assistantName || 'Aerial',
         },
       });
-      showStatus('routines-status', 'Morning Brief routine: ' + (res.status || 'provisioned') + '.', false);
+      if (res.status === 'deferred') {
+        showStatus('routines-status', 'Morning Brief could not be provisioned yet (Haro unavailable) — retry once the cluster is ready.', true);
+      } else {
+        showStatus('routines-status', 'Morning Brief routine: ' + (res.status || 'provisioned') + '.', false);
+      }
     } catch (err) {
       showStatus('routines-status', err.message, true);
     } finally {
