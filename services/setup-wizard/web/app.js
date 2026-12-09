@@ -1364,13 +1364,7 @@
       btn.addEventListener('click', function () {
         state.bskyAccounts.splice(parseInt(btn.dataset.removeBsky, 10), 1);
         captureSetupTokenFromURL();
-    try {
-      var savedAvatarURL = window.sessionStorage.getItem('aerial_bot_avatar_url') || '';
-      if (savedAvatarURL) syncBrandAvatar(savedAvatarURL);
-    } catch (_) {
-      // Ignore storage errors in restricted contexts.
-    }
-    renderBskyAccounts();
+        renderBskyAccounts();
       });
     });
   }
@@ -1840,13 +1834,7 @@
     $('btn-add-bsky').addEventListener('click', function () {
       state.bskyAccounts.push({ alias: '', handle: '', appPassword: '', requireApproval: true, watchEvents: true, channelId: '' });
       captureSetupTokenFromURL();
-    try {
-      var savedAvatarURL = window.sessionStorage.getItem('aerial_bot_avatar_url') || '';
-      if (savedAvatarURL) syncBrandAvatar(savedAvatarURL);
-    } catch (_) {
-      // Ignore storage errors in restricted contexts.
-    }
-    renderBskyAccounts();
+      renderBskyAccounts();
     });
     $('btn-add-x').addEventListener('click', function () {
       state.xAccounts.push({ alias: '', scopePreset: 'read_write', watchEvents: true, channelId: '' });
