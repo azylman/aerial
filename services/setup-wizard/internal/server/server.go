@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"maps"
@@ -77,9 +78,15 @@ type HaroClient interface {
 	ProvisionSocialEventWatches(ctx context.Context, opts haroclient.SocialWatchOptions) error
 }
 
-// GitHubAppClient exchanges manifest codes, reads existing config files, and opens configuration Pull Requests.
+var (
+	errGitHubAppAuth     = errors.New("github app authentication or repository access failed")
+	errGitHubAppUpstream = errors.New("github upstream request failed")
+)
+
+// GitHubAppClient exchanges manifest codes, verifies installation access, reads existing config files, and opens configuration Pull Requests.
 type GitHubAppClient interface {
 	ExchangeManifestCode(ctx context.Context, code string) (githubapp.AppCredentials, error)
+	VerifyAppAccess(ctx context.Context, opts githubapp.ConfigPROptions) error
 	CreateConfigPR(ctx context.Context, opts githubapp.ConfigPROptions) (githubapp.PRResult, error)
 	ReadFile(ctx context.Context, opts githubapp.ConfigPROptions, filePath string) (string, bool, error)
 }
@@ -89,8 +96,63 @@ type defaultGitHubAppClient struct {
 	httpClient *http.Client
 }
 
+func (d defaultGitHubAppClient) resolveClientAndBase(opts githubapp.ConfigPROptions) (string, *http.Client) {
+	baseURL := strings.TrimRight(strings.TrimSpace(opts.APIBaseURL), "/")
+	if baseURL == "" {
+		baseURL = strings.TrimRight(strings.TrimSpace(d.apiBaseURL), "/")
+	}
+	if baseURL == "" {
+		baseURL = githubauth.DefaultAPIURL
+	}
+	hc := opts.HTTPClient
+	if hc == nil {
+		hc = d.httpClient
+	}
+	return baseURL, hc
+}
+
 func (d defaultGitHubAppClient) ExchangeManifestCode(ctx context.Context, code string) (githubapp.AppCredentials, error) {
 	return githubapp.ExchangeManifestCode(ctx, d.httpClient, d.apiBaseURL, code)
+}
+
+func (d defaultGitHubAppClient) VerifyAppAccess(ctx context.Context, opts githubapp.ConfigPROptions) error {
+	baseURL, hc := d.resolveClientAndBase(opts)
+	tokenSrc, err := githubauth.NewAppTokenSource(githubauth.AppConfig{
+		AppID:          opts.AppID,
+		InstallationID: opts.InstallationID,
+		PrivateKeyPEM:  opts.PrivateKeyPEM,
+		APIURL:         baseURL,
+	}, hc, nil, "")
+	if err != nil {
+		return oops.In(errDomain).Wrapf(errGitHubAppAuth, "invalid github app credentials")
+	}
+	token, _, err := tokenSrc.Token(ctx)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return oops.In(errDomain).Wrapf(errGitHubAppUpstream, "timed out authenticating github app")
+		}
+		return oops.In(errDomain).Wrapf(errGitHubAppAuth, "github app installation authentication failed; verify App ID, Installation ID, and private key")
+	}
+	endpoint := baseURL + "/repos/" + url.PathEscape(opts.Owner) + "/" + url.PathEscape(opts.Repo)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, http.NoBody)
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "build github repo check request")
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-Github-Api-Version", "2022-11-28")
+	resp, err := hc.Do(req)
+	if err != nil {
+		return oops.In(errDomain).Wrapf(errGitHubAppUpstream, "reach github repository check")
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return nil
+	}
+	if resp.StatusCode >= http.StatusInternalServerError {
+		return oops.In(errDomain).With("status_code", resp.StatusCode).Wrapf(errGitHubAppUpstream, "github returned status %d checking repository access", resp.StatusCode)
+	}
+	return oops.In(errDomain).With("status_code", resp.StatusCode).Wrapf(errGitHubAppAuth, "github app cannot access %s/%s (status %d); verify installation permissions", opts.Owner, opts.Repo, resp.StatusCode)
 }
 
 func (d defaultGitHubAppClient) CreateConfigPR(ctx context.Context, opts githubapp.ConfigPROptions) (githubapp.PRResult, error) {
@@ -104,17 +166,7 @@ func (d defaultGitHubAppClient) CreateConfigPR(ctx context.Context, opts githuba
 }
 
 func (d defaultGitHubAppClient) ReadFile(ctx context.Context, opts githubapp.ConfigPROptions, filePath string) (string, bool, error) {
-	baseURL := strings.TrimRight(strings.TrimSpace(opts.APIBaseURL), "/")
-	if baseURL == "" {
-		baseURL = strings.TrimRight(strings.TrimSpace(d.apiBaseURL), "/")
-	}
-	if baseURL == "" {
-		baseURL = githubauth.DefaultAPIURL
-	}
-	hc := opts.HTTPClient
-	if hc == nil {
-		hc = d.httpClient
-	}
+	baseURL, hc := d.resolveClientAndBase(opts)
 	tokenSrc, err := githubauth.NewAppTokenSource(githubauth.AppConfig{
 		AppID:          opts.AppID,
 		InstallationID: opts.InstallationID,
@@ -787,6 +839,20 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	populateRepoFromURL(&prParams, req.ConfigRepoURL)
 	if err := validateBootstrapGitHubApp(prParams); err != nil {
 		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.ghApp.VerifyAppAccess(r.Context(), githubapp.ConfigPROptions{
+		AppID:          prParams.AppID,
+		InstallationID: prParams.InstallationID,
+		PrivateKeyPEM:  prParams.PrivateKeyPEM,
+		Owner:          prParams.Owner,
+		Repo:           prParams.Repo,
+	}); err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, errGitHubAppUpstream) {
+			status = http.StatusBadGateway
+		}
+		writeError(w, status, err)
 		return
 	}
 

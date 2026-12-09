@@ -145,12 +145,17 @@ type fakeGitHubApp struct {
 	existingFiles map[string]string
 	lastPROpts    githubapp.ConfigPROptions
 	err           error
+	verifyErr     error
 	readErr       error
 	prErr         error
 }
 
 func (f *fakeGitHubApp) ExchangeManifestCode(_ context.Context, _ string) (githubapp.AppCredentials, error) {
 	return f.creds, f.err
+}
+
+func (f *fakeGitHubApp) VerifyAppAccess(_ context.Context, _ githubapp.ConfigPROptions) error {
+	return f.verifyErr
 }
 
 func (f *fakeGitHubApp) CreateConfigPR(_ context.Context, opts githubapp.ConfigPROptions) (githubapp.PRResult, error) {
@@ -1064,7 +1069,8 @@ func TestServer_CallbackAndStorageEdgeGuards(t *testing.T) {
 
 	// ClusterStatus error -> 502; ApplyFluxGitRepository error -> 502.
 	k8sPartialErr := NewServer(Deps{
-		K8s: &fakeK8s{clusterErr: errors.New("cluster fail"), fluxErr: errors.New("flux fail")},
+		K8s:       &fakeK8s{clusterErr: errors.New("cluster fail"), fluxErr: errors.New("flux fail")},
+		GitHubApp: &fakeGitHubApp{},
 	})
 	rec = httptest.NewRecorder()
 	k8sPartialErr.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/status", nil))
