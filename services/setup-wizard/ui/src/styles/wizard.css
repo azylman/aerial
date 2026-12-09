@@ -1065,6 +1065,8 @@ code {
   font-size: 0.94rem;
   line-height: 1.55;
   margin: 12px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .ready-actions {
