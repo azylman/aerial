@@ -548,6 +548,9 @@ spec:
               name: runtime-homes
             - mountPath: /data/codex-auth
               name: codex-auth-dir
+            - mountPath: /local/auth
+              name: auth-tokens
+              readOnly: true
             - mountPath: /local/antigravity-oauth-token
               name: oauth-token
               readOnly: true
@@ -807,6 +810,18 @@ spec:
             medium: Memory
             sizeLimit: 2Gi
           name: tmp
+        - name: auth-tokens
+          secret:
+            defaultMode: 288
+            items:
+              - key: ANTIGRAVITY_OAUTH_TOKEN
+                path: antigravity-oauth-token
+              - key: CODEX_AUTH_JSON
+                path: codex-auth.json
+              - key: MUSE_AUTH_JSON
+                path: muse-auth.json
+            optional: true
+            secretName: eri-secret
         - name: oauth-token
           secret:
             defaultMode: 288

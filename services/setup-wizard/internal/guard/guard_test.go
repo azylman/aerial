@@ -327,3 +327,25 @@ func TestNewMiddleware_SetupTokenAuth(t *testing.T) {
 		})
 	}
 }
+
+func TestIsSecretKey_AuthKeyVariants(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		key  string
+		want bool
+	}{
+		{name: "tailscale authkey", key: "TAILSCALE_AUTHKEY", want: true},
+		{name: "tailscale auth_key", key: "tailscale_auth_key", want: true},
+		{name: "generic authkey", key: "authkey", want: true},
+		{name: "non-secret hostname", key: "TAILSCALE_FUNNEL_HOSTNAME", want: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, guard.IsSecretKey(tc.key))
+		})
+	}
+}

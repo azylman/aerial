@@ -414,6 +414,9 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: gatus
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: tailscale-funnel
       ports:
         - port: 4021
           protocol: TCP

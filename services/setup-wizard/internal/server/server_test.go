@@ -1016,12 +1016,12 @@ func TestServer_CallbackAndStorageEdgeGuards(t *testing.T) {
 	// storeGitHubAppCreds returns error when no store is configured.
 	assert.Error(t, empty.storeGitHubAppCreds(t.Context(), githubapp.AppCredentials{AppID: 1, PEM: "P"}))
 
-	// Addon secrets submitted without Infisical configured -> 502.
+	// Addon secrets submitted without Infisical configured -> 503.
 	rec = httptest.NewRecorder()
 	empty.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/cloudflare", map[string]any{
 		"secrets": map[string]string{"CLOUDFLARE_MCP_TOKEN": "tok"},
 	}))
-	assert.Equal(t, http.StatusBadGateway, rec.Code)
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 
 	// Addon PR with conflicting oauth2 callback_base_url -> 400.
 	conflictSrv := NewServer(Deps{
