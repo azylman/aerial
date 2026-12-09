@@ -12,321 +12,497 @@
   <script src="./aerial-theme.js"></script>
 </head>
 <body>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">A</div>
-        <div>
-          <h1>Aerial Setup Wizard</h1>
-          <p class="brand-sub">LAN-only bootstrap, identity, engines &amp; connectors</p>
+  <div class="wizard-shell">
+    <!-- Top Chrome -->
+    <header class="top-chrome">
+      <div class="chrome-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z" />
+          </svg>
         </div>
+        <span id="brand-name" class="brand-name">Aerial</span>
       </div>
-      <div class="topbar-actions">
-        <span id="mode-badge" class="badge badge-info">Detecting mode…</span>
-        <span id="cluster-badge" class="badge">Cluster: —</span>
-        <button id="theme-toggle" class="btn btn-sm" type="button" aria-label="Toggle color theme">Theme</button>
+
+      <nav class="step-dots" aria-label="Setup progress">
+        <button type="button" class="step-dot active" data-step="1" aria-label="Step 1: Welcome" aria-current="step"></button>
+        <button type="button" class="step-dot" data-step="2" aria-label="Step 2: Connect Discord"></button>
+        <button type="button" class="step-dot" data-step="3" aria-label="Step 3: Link Config Repo"></button>
+        <button type="button" class="step-dot" data-step="4" aria-label="Step 4: Choose AI Brain"></button>
+        <button type="button" class="step-dot" data-step="5" aria-label="Step 5: Connect Apps"></button>
+        <button type="button" class="step-dot" data-step="6" aria-label="Step 6: App Setup"></button>
+        <button type="button" class="step-dot" data-step="7" aria-label="Step 7: Ready"></button>
+      </nav>
+
+      <div class="chrome-right">
+        <span id="status-pill" class="status-pill" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status-pill-text">Detecting…</span>
+        </span>
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle color theme" title="Toggle Dark/Light mode">
+          <svg id="theme-icon-sun" class="theme-icon hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg id="theme-icon-moon" class="theme-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
       </div>
     </header>
 
-    <nav class="tabs" role="tablist" aria-label="Setup steps">
-      <button class="tab-btn active" role="tab" aria-selected="true" data-tab="bootstrap">1. Cluster &amp; Discord</button>
-      <button class="tab-btn" role="tab" aria-selected="false" data-tab="engines">2. LLM Engine</button>
-      <button class="tab-btn" role="tab" aria-selected="false" data-tab="addons">3. Connectors</button>
-      <button class="tab-btn" role="tab" aria-selected="false" data-tab="finish">4. Get Started</button>
-    </nav>
+    <main class="wizard-stage">
+      <!-- Screen 1: Welcome & Assistant Name -->
+      <section id="screen-1" class="screen active" data-screen="1" aria-labelledby="screen-1-title">
+        <div class="screen-card screen-card-centered">
+          <div class="hero-badge hero-badge-accent" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l2.2 6.4L21 12l-6.8 2.6L12 21l-2.2-6.4L3 12l6.8-2.6L12 3z" />
+            </svg>
+          </div>
+          <h1 id="screen-1-title" class="screen-title">Hello. Let's set up your assistant.</h1>
+          <p class="screen-subtitle">Give your assistant a name to personalize its identity across Discord and your home cluster.</p>
 
-    <!-- Tab 1: Cluster, Discord & GitHub App -->
-    <section id="tab-bootstrap" class="panel active" role="tabpanel">
-      <div class="card">
-        <div class="card-header">
-          <h2>Discord Bot &amp; Assistant Identity</h2>
-          <span id="badge-DISCORD_BOT_TOKEN" class="badge hidden">Configured</span>
-        </div>
-        <p class="muted">Verify your Discord bot token, invite the bot to your server, and choose your assistant's name.</p>
-        <div class="field">
-          <label for="discord-token">Discord Bot Token (write-only)</label>
-          <input id="discord-token" type="password" autocomplete="off" placeholder="Paste Discord bot token" />
-        </div>
-        <div class="btn-row">
-          <button id="btn-verify-discord" class="btn" type="button">Verify Token</button>
-          <a id="btn-invite-bot" class="btn btn-primary hidden" href="#" target="_blank" rel="noopener noreferrer">Invite Bot to Server</a>
-          <span id="discord-verified-badge" class="badge badge-ok hidden"></span>
-        </div>
-        <div id="discord-verify-status" class="status-banner hidden"></div>
+          <div class="hero-input-wrap">
+            <label for="assistant-name" class="sr-only">Assistant Name</label>
+            <input id="assistant-name" class="hero-input" type="text" value="Aerial" placeholder="Aerial" autocomplete="off" />
+            <p class="input-hint">You can rename it anytime later.</p>
+          </div>
 
-        <hr style="border: 0; border-top: 1px solid var(--ae-border); margin: 16px 0;" />
+          <div id="identity-status" class="status-banner hidden" role="status"></div>
 
-        <div class="field">
-          <label for="assistant-name">Assistant Name</label>
-          <input id="assistant-name" type="text" value="Aerial" placeholder="Aerial" />
-          <p class="muted" style="margin: 4px 0 0 0;">
-            Saving writes <code>rules/common/01-identity.md</code> in <code>aerial-config</code> to override the default identity.
-          </p>
+          <div class="screen-footer screen-footer-centered">
+            <button id="btn-save-identity" class="btn btn-secondary hidden" type="button">Save Name</button>
+            <button id="btn-screen-1-next" class="btn btn-primary btn-lg" type="button">Get Started &rarr;</button>
+          </div>
         </div>
-        <div class="btn-row">
-          <button id="btn-save-identity" class="btn" type="button">Save Assistant Name</button>
-        </div>
-        <div id="identity-status" class="status-banner hidden"></div>
-      </div>
+      </section>
 
-      <div class="card">
-        <div class="card-header">
-          <h2>GitHub App &amp; Cluster Bootstrap</h2>
-          <span id="badge-GITHUB_APP_PRIVATE_KEY" class="badge hidden">Configured</span>
-        </div>
-        <p class="muted">Create a private config repo from <a href="https://github.com/azylman/aerial-config-example" target="_blank" rel="noopener noreferrer"><code>azylman/aerial-config-example</code></a>, create a zero-PAT GitHub App via manifest flow and install it on that repo, then enter its URL and Installation ID to bootstrap Flux.</p>
-        <div class="btn-row" style="margin-bottom: 14px;">
-          <button id="btn-github-manifest" class="btn" type="button">Create GitHub App (Manifest Flow)</button>
-        </div>
-        <div id="github-manifest-status" class="status-banner hidden"></div>
+      <!-- Screen 2: Connect Discord -->
+      <section id="screen-2" class="screen" data-screen="2" aria-labelledby="screen-2-title">
+        <div class="screen-card">
+          <div class="screen-hero">
+            <div class="hero-badge hero-badge-info" aria-hidden="true">
+              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+              </svg>
+            </div>
+            <h1 id="screen-2-title" class="screen-title">Connect Discord</h1>
+            <p class="screen-subtitle">Paste your Discord bot token so your assistant can join your server and reply to messages.</p>
+          </div>
 
-        <div class="grid-2">
-          <div class="field">
-            <label for="config-repo-url">Config Repo URL</label>
-            <input id="config-repo-url" type="url" placeholder="https://github.com/you/aerial-config.git" />
-          </div>
-          <div class="field">
-            <label for="github-installation-id">GitHub App Installation ID</label>
-            <input id="github-installation-id" type="number" placeholder="12345678" />
-          </div>
-          <div class="field">
-            <label for="config-repo-owner">Config Repo Owner</label>
-            <input id="config-repo-owner" type="text" placeholder="your-github-username" />
-          </div>
-          <div class="field">
-            <label for="config-repo-name">Config Repo Name</label>
-            <input id="config-repo-name" type="text" value="aerial-config" placeholder="aerial-config" />
-          </div>
-        </div>
+          <div class="form-surface">
+            <div class="field">
+              <div class="field-label-row">
+                <label for="discord-token">Discord Bot Token</label>
+                <div class="label-badges">
+                  <span class="hint-chip">Stored write-only</span>
+                  <span id="badge-DISCORD_BOT_TOKEN" class="badge badge-ok hidden">Configured</span>
+                </div>
+              </div>
+              <div class="input-action-row">
+                <input id="discord-token" type="password" autocomplete="off" placeholder="Paste your Discord bot token" />
+                <button id="btn-verify-discord" class="btn btn-secondary" type="button">Verify</button>
+              </div>
+            </div>
 
-        <div class="grid-2">
-          <div class="field">
-            <label for="system-channel-id">System Alerts Discord Channel ID (optional)</label>
-            <input id="system-channel-id" type="text" placeholder="123456789012345678" />
-          </div>
-          <div class="field">
-            <label for="cluster-timezone">Timezone (optional)</label>
-            <input id="cluster-timezone" type="text" placeholder="America/Los_Angeles" />
-          </div>
-        </div>
+            <div id="discord-verified-strip" class="verified-strip hidden">
+              <div class="verified-strip-info">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20 6L9 17l-5-5"></path>
+                </svg>
+                <span id="discord-verified-text">Verified</span>
+              </div>
+              <a id="btn-invite-bot" class="btn btn-sm btn-ok hidden" href="#" target="_blank" rel="noopener noreferrer">Invite to Server &#8599;</a>
+            </div>
 
-        <label class="checkbox-row">
-          <input id="provision-cluster-hb" type="checkbox" checked />
-          <span>Auto-provision 2h Cluster &amp; Telemetry Alert heartbeat</span>
-        </label>
+            <div id="discord-verify-status" class="status-banner hidden" role="status"></div>
 
-        <div class="btn-row">
-          <button id="btn-bootstrap" class="btn btn-primary" type="button">Bootstrap Cluster</button>
-          <button id="btn-provision-cluster-hb" class="btn" type="button">Provision Cluster Heartbeat</button>
-        </div>
-        <div id="bootstrap-status" class="status-banner hidden"></div>
-      </div>
-    </section>
+            <details class="help-disclosure">
+              <summary>Need help creating a Discord bot token?</summary>
+              <ol class="help-steps">
+                <li>Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">Discord Developer Portal</a> and create a New Application.</li>
+                <li>Go to <strong>Bot</strong>, enable <strong>Message Content Intent</strong>, and click <strong>Reset Token</strong>.</li>
+                <li>Copy the token and paste it above—we'll verify it automatically and generate your invite link.</li>
+              </ol>
+            </details>
+          </div>
 
-    <!-- Tab 2: LLM Engine & Auth -->
-    <section id="tab-engines" class="panel" role="tabpanel">
-      <div class="card">
-        <div class="card-header">
-          <h2>LLM Engine &amp; Authentication</h2>
+          <div class="screen-footer">
+            <button id="btn-screen-2-back" class="btn btn-ghost" type="button">&larr; Back</button>
+            <button id="btn-screen-2-next" class="btn btn-primary" type="button">Continue &rarr;</button>
+          </div>
         </div>
-        <p class="muted">Select your default CLI harness engine and store its API key or OAuth credentials write-only in Infisical.</p>
+      </section>
 
-        <div class="grid-2">
-          <div class="field">
-            <label for="engine-select">Engine</label>
-            <select id="engine-select"></select>
+      <!-- Screen 3: Link Config Repo -->
+      <section id="screen-3" class="screen" data-screen="3" aria-labelledby="screen-3-title">
+        <div class="screen-card">
+          <div class="screen-hero">
+            <div class="hero-badge hero-badge-accent" aria-hidden="true">
+              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"></path>
+                <path d="M9 18c-4.51 2-5-2-7-2"></path>
+              </svg>
+            </div>
+            <h1 id="screen-3-title" class="screen-title">Link Config Repo</h1>
+            <p class="screen-subtitle">
+              Create a private config repo from
+              <a href="https://github.com/azylman/aerial-config-example" target="_blank" rel="noopener noreferrer">azylman/aerial-config-example</a>,
+              connect a zero-PAT GitHub App, and enter your repo URL.
+            </p>
           </div>
-          <div class="field">
-            <label for="engine-model">Default Model</label>
-            <input id="engine-model" type="text" placeholder="Model identifier" />
-          </div>
-        </div>
 
-        <div id="engine-secrets-container"></div>
+          <div class="form-surface">
+            <div class="gh-app-row">
+              <div class="gh-app-status">
+                <span id="gh-app-dot" class="status-dot" aria-hidden="true"></span>
+                <div>
+                  <div id="gh-app-title" class="gh-app-title">GitHub App not connected</div>
+                  <div class="gh-app-sub">Zero-PAT manifest flow for config PRs &amp; Flux sync</div>
+                </div>
+              </div>
+              <button id="btn-github-manifest" class="btn btn-secondary btn-sm" type="button">Connect GitHub App</button>
+            </div>
+            <div id="github-manifest-status" class="status-banner hidden" role="status"></div>
 
-        <label class="checkbox-row">
-          <input id="engine-set-default" type="checkbox" checked />
-          <span>Set as default engine in <code>config.yaml</code></span>
-        </label>
+            <div class="grid-2">
+              <div class="field">
+                <label for="config-repo-url">Config Repo URL</label>
+                <input id="config-repo-url" type="url" placeholder="https://github.com/you/aerial-config.git" />
+              </div>
+              <div class="field">
+                <label for="github-installation-id">Installation ID</label>
+                <input id="github-installation-id" type="number" placeholder="12345678" />
+              </div>
+            </div>
 
-        <div class="btn-row">
-          <button id="btn-save-engine" class="btn btn-primary" type="button">Save Engine Credentials</button>
-        </div>
-        <div id="engine-status" class="status-banner hidden"></div>
-      </div>
-    </section>
+            <details class="advanced-disclosure" id="screen-3-advanced">
+              <summary id="screen-3-advanced-summary">Advanced &middot; America/Los_Angeles &middot; 2h alerts on</summary>
+              <div class="advanced-body">
+                <div class="grid-2">
+                  <div class="field">
+                    <label for="cluster-timezone">Timezone</label>
+                    <input id="cluster-timezone" type="text" placeholder="America/Los_Angeles" />
+                  </div>
+                  <div class="field">
+                    <label for="system-channel-id">System Alerts Discord Channel ID (optional)</label>
+                    <input id="system-channel-id" type="text" placeholder="123456789012345678" />
+                  </div>
+                </div>
 
-    <!-- Tab 3: Connectors & Addons -->
-    <section id="tab-addons" class="panel" role="tabpanel">
-      <!-- Google Workspace -->
-      <div class="card">
-        <div class="card-header">
-          <h2>Google Workspace</h2>
-          <span id="badge-GOOGLE_OAUTH_CLIENT_ID" class="badge hidden">Configured</span>
-        </div>
-        <p class="muted">Connect Gmail and Google Calendar with optional 30-minute inbox &amp; calendar heartbeat alerts.</p>
-        <div class="grid-2">
-          <div class="field">
-            <label for="google-client-id">OAuth Client ID (write-only)</label>
-            <input id="google-client-id" type="password" autocomplete="off" placeholder="Google OAuth Client ID" />
-          </div>
-          <div class="field">
-            <label for="google-client-secret">OAuth Client Secret (write-only)</label>
-            <input id="google-client-secret" type="password" autocomplete="off" placeholder="Google OAuth Client Secret" />
-          </div>
-          <div class="field">
-            <label for="google-primary-email">Primary Email</label>
-            <input id="google-primary-email" type="email" placeholder="you@example.com" />
-          </div>
-          <div class="field">
-            <label for="google-assistant-email">Assistant Email (optional)</label>
-            <input id="google-assistant-email" type="email" placeholder="assistant@example.com" />
-          </div>
-        </div>
-        <div class="field">
-          <label for="google-channel-id">Discord Alert Channel ID</label>
-          <input id="google-channel-id" type="text" placeholder="123456789012345678" />
-        </div>
-        <label class="checkbox-row">
-          <input id="google-enable-gmail" type="checkbox" checked />
-          <span>Enable Gmail</span>
-        </label>
-        <label class="checkbox-row">
-          <input id="google-enable-calendar" type="checkbox" checked />
-          <span>Enable Google Calendar</span>
-        </label>
-        <label class="checkbox-row">
-          <input id="google-provision-hb" type="checkbox" checked />
-          <span>Auto-provision 30m Inbox &amp; Calendar Heartbeat</span>
-        </label>
-        <div class="btn-row">
-          <button id="btn-save-google" class="btn btn-primary" type="button">Save Google Workspace</button>
-        </div>
-        <div id="google-status" class="status-banner hidden"></div>
-      </div>
+                <label class="switch-row">
+                  <span class="switch-label">Auto-provision 2h Cluster &amp; Telemetry Alert heartbeat</span>
+                  <span class="switch">
+                    <input id="provision-cluster-hb" type="checkbox" checked />
+                    <span class="switch-track" aria-hidden="true"></span>
+                  </span>
+                </label>
 
-      <!-- Home Assistant & Cloudflare -->
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-header">
-            <h2>Home Assistant</h2>
-            <span id="badge-HA_TOKEN" class="badge hidden">Configured</span>
-          </div>
-          <div class="field">
-            <label for="ha-url">Home Assistant URL</label>
-            <input id="ha-url" type="url" placeholder="http://homeassistant.local:8123" />
-          </div>
-          <div class="field">
-            <label for="ha-token">Long-Lived Access Token (write-only)</label>
-            <input id="ha-token" type="password" autocomplete="off" placeholder="Paste HA token" />
-          </div>
-          <div class="btn-row">
-            <button id="btn-save-ha" class="btn btn-primary" type="button">Save Home Assistant</button>
-          </div>
-          <div id="ha-status" class="status-banner hidden"></div>
-        </div>
+                <div class="grid-2">
+                  <div class="field">
+                    <label for="config-repo-owner">Config Repo Owner</label>
+                    <input id="config-repo-owner" type="text" placeholder="your-github-username" />
+                  </div>
+                  <div class="field">
+                    <label for="config-repo-name">Config Repo Name</label>
+                    <input id="config-repo-name" type="text" value="aerial-config" placeholder="aerial-config" />
+                  </div>
+                </div>
 
-        <div class="card">
-          <div class="card-header">
-            <h2>Cloudflare</h2>
-            <span id="badge-CLOUDFLARE_MCP_TOKEN" class="badge hidden">Configured</span>
-          </div>
-          <div class="field">
-            <label for="cf-token">Cloudflare API Token (write-only)</label>
-            <input id="cf-token" type="password" autocomplete="off" placeholder="Paste Cloudflare token" />
-          </div>
-          <div class="btn-row">
-            <button id="btn-save-cf" class="btn btn-primary" type="button">Save Cloudflare</button>
-          </div>
-          <div id="cf-status" class="status-banner hidden"></div>
-        </div>
-      </div>
+                <div class="inline-action-row">
+                  <button id="btn-provision-cluster-hb" class="btn btn-secondary btn-sm" type="button">Provision Cluster Heartbeat</button>
+                </div>
+              </div>
+            </details>
 
-      <!-- Bluesky -->
-      <div class="card">
-        <div class="card-header">
-          <h2>Bluesky (Multi-Account)</h2>
-          <button id="btn-add-bsky" class="btn btn-sm" type="button">+ Add account</button>
-        </div>
-        <p class="muted">Configure one or more Bluesky accounts with per-account write approval gates and reply/mention/DM watches.</p>
-        <div id="bsky-accounts"></div>
-        <div class="btn-row">
-          <button id="btn-save-bsky" class="btn btn-primary" type="button">Save Bluesky Accounts</button>
-        </div>
-        <div id="bsky-status" class="status-banner hidden"></div>
-      </div>
+            <div id="bootstrap-status" class="status-banner hidden" role="status"></div>
+          </div>
 
-      <!-- X (Twitter) -->
-      <div class="card">
-        <div class="card-header">
-          <h2>X / Twitter (Multi-Account)</h2>
-          <span id="badge-X_OAUTH_CLIENT_SECRET" class="badge hidden">Configured</span>
-        </div>
-        <p class="muted">Register a single OAuth 2.0 callback URL in the X Developer Portal, then connect as many accounts as you need.</p>
-        <div class="field">
-          <label for="x-callback-base-url">OAuth Callback Base URL (HTTPS)</label>
-          <input id="x-callback-base-url" type="url" placeholder="https://oauth.your-domain.example" />
-          <p class="muted" style="margin: 4px 0 0 0;">Enter the HTTPS base URL routed to <code>egress-proxy:4032</code> in your cluster.</p>
-        </div>
-        <div class="field">
-          <label>Callback URL (register once in X Developer Portal)</label>
-          <div class="copy-box">
-            <code id="x-callback-url">https://oauth.your-domain.example/oauth/x/callback</code>
-            <button id="btn-copy-x-cb" class="btn btn-sm" type="button">Copy</button>
+          <div class="screen-footer">
+            <button id="btn-screen-3-back" class="btn btn-ghost" type="button">&larr; Back</button>
+            <div class="footer-right">
+              <button id="btn-screen-3-skip" class="btn btn-secondary hidden" type="button">Continue &rarr;</button>
+              <button id="btn-bootstrap" class="btn btn-primary" type="button">Connect &amp; Continue &rarr;</button>
+            </div>
           </div>
         </div>
-        <div class="grid-2">
-          <div class="field">
-            <label for="x-client-id">Shared X Client ID</label>
-            <input id="x-client-id" type="text" placeholder="X OAuth 2.0 Client ID" />
-          </div>
-          <div class="field">
-            <label for="x-client-secret">Shared X Client Secret (write-only)</label>
-            <input id="x-client-secret" type="password" autocomplete="off" placeholder="X OAuth 2.0 Client Secret" />
-          </div>
-        </div>
-        <div class="card-header" style="margin-top: 8px;">
-          <h3>Accounts</h3>
-          <button id="btn-add-x" class="btn btn-sm" type="button">+ Add account</button>
-        </div>
-        <div id="x-accounts"></div>
-        <div class="btn-row">
-          <button id="btn-save-x" class="btn btn-primary" type="button">Save X Configuration</button>
-        </div>
-        <div id="x-status" class="status-banner hidden"></div>
-      </div>
+      </section>
 
-      <!-- Add Your Own -->
-      <div class="card">
-        <div class="card-header">
-          <h2>Add Your Own Connector</h2>
-          <span class="badge badge-info">Self-Extensible</span>
-        </div>
-        <p class="muted">
-          You are not limited to the built-in presets. Once your assistant is online in Discord, simply ask it to connect any MCP server, SaaS API, or custom integration—it will author the secrets, Kubernetes manifests, and config PRs for you automatically.
-        </p>
-        <div class="example-pills">
-          <span class="example-pill">"Connect my Notion workspace"</span>
-          <span class="example-pill">"Add a Linear MCP server"</span>
-        </div>
-      </div>
-    </section>
+      <!-- Screen 4: Choose Your AI Brain -->
+      <section id="screen-4" class="screen" data-screen="4" aria-labelledby="screen-4-title">
+        <div class="screen-card">
+          <div class="screen-hero">
+            <div class="hero-badge hero-badge-accent" aria-hidden="true">
+              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="4" width="16" height="16" rx="3"></rect>
+                <rect x="9" y="9" width="6" height="6" rx="1"></rect>
+                <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"></path>
+              </svg>
+            </div>
+            <h1 id="screen-4-title" class="screen-title">Choose Your AI Brain</h1>
+            <p class="screen-subtitle">Pick your default AI engine and enter its credential. Everything is stored write-only.</p>
+          </div>
 
-    <!-- Tab 4: Finish / Get Started in Discord -->
-    <section id="tab-finish" class="panel" role="tabpanel">
-      <div class="card">
-        <div class="card-header">
-          <h2>Send Your First Message</h2>
-          <span class="badge badge-ok">Ready</span>
+          <div id="engine-grid" class="engine-grid" role="radiogroup" aria-label="AI Engine"></div>
+
+          <div class="form-surface">
+            <div id="engine-secrets-container"></div>
+
+            <details class="advanced-disclosure" id="screen-4-advanced">
+              <summary id="screen-4-advanced-summary">Advanced &middot; Default model</summary>
+              <div class="advanced-body">
+                <div class="field">
+                  <label for="engine-model">Default Model</label>
+                  <input id="engine-model" type="text" placeholder="Model identifier" />
+                </div>
+                <label class="switch-row">
+                  <span class="switch-label">Set as default engine in <code>config.yaml</code></span>
+                  <span class="switch">
+                    <input id="engine-set-default" type="checkbox" checked />
+                    <span class="switch-track" aria-hidden="true"></span>
+                  </span>
+                </label>
+              </div>
+            </details>
+
+            <div id="engine-status" class="status-banner hidden" role="status"></div>
+          </div>
+
+          <div class="screen-footer">
+            <button id="btn-screen-4-back" class="btn btn-ghost" type="button">&larr; Back</button>
+            <div class="footer-right">
+              <button id="btn-screen-4-skip" class="btn btn-ghost" type="button">Skip for now</button>
+              <button id="btn-save-engine" class="btn btn-primary" type="button">Save &amp; Continue &rarr;</button>
+            </div>
+          </div>
         </div>
-        <p class="muted">Paste this starter prompt into your Discord channel to kick off personalization and daily routines.</p>
-        <div id="starter-prompt" class="prompt-box"></div>
-        <div class="btn-row">
-          <button id="btn-copy-prompt" class="btn btn-primary" type="button">Copy Prompt</button>
-          <a id="btn-finish-invite-bot" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Invite Bot to Server</a>
+      </section>
+
+      <!-- Screen 5: Connect Your Apps -->
+      <section id="screen-5" class="screen" data-screen="5" aria-labelledby="screen-5-title">
+        <div class="screen-card">
+          <div class="screen-hero">
+            <div class="hero-badge hero-badge-info" aria-hidden="true">
+              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+                <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+                <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+                <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+              </svg>
+            </div>
+            <h1 id="screen-5-title" class="screen-title">Connect Your Apps</h1>
+            <p class="screen-subtitle">Select any apps you want to set up now. We'll walk through them one by one.</p>
+          </div>
+
+          <div id="connector-grid" class="connector-grid"></div>
+
+          <div id="custom-connector-card" class="info-card hidden">
+            <div class="info-card-header">
+              <strong>Self-Extensible Integrations</strong>
+              <span class="badge badge-info">Any MCP or API</span>
+            </div>
+            <p class="muted">
+              You're not limited to built-in presets. Once your assistant is online in Discord, just ask it to connect any MCP server or API—it will author the secrets, manifests, and config PRs automatically.
+            </p>
+            <div class="example-pills">
+              <span class="example-pill">"Connect my Notion workspace"</span>
+              <span class="example-pill">"Add a Linear MCP server"</span>
+            </div>
+          </div>
+
+          <div class="screen-footer">
+            <button id="btn-screen-5-back" class="btn btn-ghost" type="button">&larr; Back</button>
+            <div class="footer-right">
+              <button id="btn-screen-5-skip" class="btn btn-ghost" type="button">Skip for now</button>
+              <button id="btn-screen-5-next" class="btn btn-primary" type="button">Continue &rarr;</button>
+            </div>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+
+      <!-- Screen 6: Guided 1-by-1 Connector Walkthrough -->
+      <section id="screen-6" class="screen" data-screen="6" aria-labelledby="screen-6-title">
+        <div class="screen-card">
+          <div class="screen-hero">
+            <span id="walkthrough-progress" class="step-pill">App 1 of 1</span>
+            <div id="walkthrough-hero-icon" class="hero-badge hero-badge-accent" aria-hidden="true"></div>
+            <h1 id="screen-6-title" class="screen-title">Connect App</h1>
+            <p id="screen-6-subtitle" class="screen-subtitle"></p>
+          </div>
+
+          <!-- Google Workspace Panel -->
+          <div id="addon-panel-google" class="addon-panel form-surface hidden">
+            <div class="grid-2">
+              <div class="field">
+                <div class="field-label-row">
+                  <label for="google-client-id">OAuth Client ID</label>
+                  <span id="badge-GOOGLE_OAUTH_CLIENT_ID" class="badge badge-ok hidden">Configured</span>
+                </div>
+                <input id="google-client-id" type="password" autocomplete="off" placeholder="Google OAuth Client ID (write-only)" />
+              </div>
+              <div class="field">
+                <label for="google-client-secret">OAuth Client Secret</label>
+                <input id="google-client-secret" type="password" autocomplete="off" placeholder="Google OAuth Client Secret (write-only)" />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="google-primary-email">Primary Email</label>
+              <input id="google-primary-email" type="email" placeholder="you@example.com" />
+            </div>
+
+            <div class="switch-group">
+              <label class="switch-row">
+                <span class="switch-label">Enable Gmail</span>
+                <span class="switch">
+                  <input id="google-enable-gmail" type="checkbox" checked />
+                  <span class="switch-track" aria-hidden="true"></span>
+                </span>
+              </label>
+              <label class="switch-row">
+                <span class="switch-label">Enable Google Calendar</span>
+                <span class="switch">
+                  <input id="google-enable-calendar" type="checkbox" checked />
+                  <span class="switch-track" aria-hidden="true"></span>
+                </span>
+              </label>
+              <label class="switch-row">
+                <span class="switch-label">Auto-provision 30m Inbox &amp; Calendar Heartbeat</span>
+                <span class="switch">
+                  <input id="google-provision-hb" type="checkbox" checked />
+                  <span class="switch-track" aria-hidden="true"></span>
+                </span>
+              </label>
+            </div>
+
+            <details class="advanced-disclosure">
+              <summary>Advanced &middot; Assistant Email &amp; Alert Channel</summary>
+              <div class="advanced-body">
+                <div class="grid-2">
+                  <div class="field">
+                    <label for="google-assistant-email">Assistant Email (optional)</label>
+                    <input id="google-assistant-email" type="email" placeholder="assistant@example.com" />
+                  </div>
+                  <div class="field">
+                    <label for="google-channel-id">Discord Alert Channel ID</label>
+                    <input id="google-channel-id" type="text" placeholder="123456789012345678" />
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <div id="google-status" class="status-banner hidden" role="status"></div>
+          </div>
+
+          <!-- Home Assistant Panel -->
+          <div id="addon-panel-homeassistant" class="addon-panel form-surface hidden">
+            <div class="field">
+              <label for="ha-url">Home Assistant URL</label>
+              <input id="ha-url" type="url" placeholder="http://homeassistant.local:8123" />
+            </div>
+            <div class="field">
+              <div class="field-label-row">
+                <label for="ha-token">Long-Lived Access Token</label>
+                <span id="badge-HA_TOKEN" class="badge badge-ok hidden">Configured</span>
+              </div>
+              <input id="ha-token" type="password" autocomplete="off" placeholder="Paste Home Assistant token (write-only)" />
+            </div>
+            <div id="ha-status" class="status-banner hidden" role="status"></div>
+          </div>
+
+          <!-- Cloudflare Panel -->
+          <div id="addon-panel-cloudflare" class="addon-panel form-surface hidden">
+            <div class="field">
+              <div class="field-label-row">
+                <label for="cf-token">Cloudflare API Token</label>
+                <span id="badge-CLOUDFLARE_MCP_TOKEN" class="badge badge-ok hidden">Configured</span>
+              </div>
+              <input id="cf-token" type="password" autocomplete="off" placeholder="Paste Cloudflare API token (write-only)" />
+            </div>
+            <div id="cf-status" class="status-banner hidden" role="status"></div>
+          </div>
+
+          <!-- Bluesky Panel -->
+          <div id="addon-panel-bluesky" class="addon-panel form-surface hidden">
+            <div class="panel-subhead">
+              <strong>Bluesky Accounts</strong>
+              <button id="btn-add-bsky" class="btn btn-secondary btn-sm" type="button">+ Add account</button>
+            </div>
+            <div id="bsky-accounts"></div>
+            <div id="bsky-status" class="status-banner hidden" role="status"></div>
+          </div>
+
+          <!-- X (Twitter) Panel -->
+          <div id="addon-panel-x" class="addon-panel form-surface hidden">
+            <div class="field">
+              <div class="field-label-row">
+                <label for="x-callback-base-url">OAuth Callback Base URL (HTTPS)</label>
+                <span id="badge-X_OAUTH_CLIENT_SECRET" class="badge badge-ok hidden">Configured</span>
+              </div>
+              <input id="x-callback-base-url" type="url" placeholder="https://oauth.your-domain.example" />
+              <p class="input-hint-left">Enter the HTTPS base URL routed to <code>egress-proxy:4032</code> in your cluster.</p>
+            </div>
+
+            <div class="field">
+              <label>Callback URL (register once in X Developer Portal)</label>
+              <div class="copy-box">
+                <code id="x-callback-url">https://oauth.your-domain.example/oauth/x/callback</code>
+                <button id="btn-copy-x-cb" class="btn btn-secondary btn-sm" type="button">Copy</button>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="field">
+                <label for="x-client-id">Shared X Client ID</label>
+                <input id="x-client-id" type="text" placeholder="X OAuth 2.0 Client ID" />
+              </div>
+              <div class="field">
+                <label for="x-client-secret">Shared X Client Secret</label>
+                <input id="x-client-secret" type="password" autocomplete="off" placeholder="X OAuth 2.0 Client Secret (write-only)" />
+              </div>
+            </div>
+
+            <div class="panel-subhead">
+              <strong>Accounts</strong>
+              <button id="btn-add-x" class="btn btn-secondary btn-sm" type="button">+ Add account</button>
+            </div>
+            <div id="x-accounts"></div>
+            <div id="x-status" class="status-banner hidden" role="status"></div>
+          </div>
+
+          <div class="screen-footer">
+            <button id="btn-screen-6-back" class="btn btn-ghost" type="button">&larr; Back</button>
+            <div class="footer-right">
+              <button id="btn-screen-6-skip" class="btn btn-ghost" type="button">Skip</button>
+              <button id="btn-screen-6-save" class="btn btn-primary" type="button">Save &amp; Finish &rarr;</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Screen 7: Ready -->
+      <section id="screen-7" class="screen" data-screen="7" aria-labelledby="ready-heading">
+        <div class="screen-card screen-card-centered">
+          <div class="hero-badge hero-badge-ok" aria-hidden="true">
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 6L9 17l-5-5"></path>
+            </svg>
+          </div>
+          <h1 id="ready-heading" class="screen-title">Aerial is ready!</h1>
+          <p class="screen-subtitle">Paste this starter message into your Discord channel to personalize your assistant and set up daily routines.</p>
+
+          <div id="starter-prompt" class="prompt-box"></div>
+
+          <div class="ready-actions">
+            <button id="btn-copy-prompt" class="btn btn-primary btn-lg" type="button">Copy Starter Message</button>
+            <a id="btn-finish-invite-bot" class="btn btn-secondary btn-lg hidden" href="#" target="_blank" rel="noopener noreferrer">Invite Bot to Server &#8599;</a>
+          </div>
+
+          <button id="btn-connect-more" class="text-link-btn" type="button">Connect more apps</button>
+        </div>
+      </section>
+    </main>
   </div>
 
   <script src="./app.js"></script>
