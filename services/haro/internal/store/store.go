@@ -295,7 +295,7 @@ func UpdateHeartbeatSchedule(ctx context.Context, database *sql.DB, h model.Hear
 }
 
 // UpdateCronSchedule patches selected cron schedule columns.
-func UpdateCronSchedule(ctx context.Context, database *sql.DB, id string, effort, cronExpr, prompt, titlePrefix, timezone *string, nextRunAt *time.Time) error {
+func UpdateCronSchedule(ctx context.Context, database *sql.DB, id string, channelID, effort, cronExpr, prompt, titlePrefix, timezone *string, nextRunAt *time.Time) error {
 	ctx, err := normCtxAndDB(ctx, database)
 	if err != nil {
 		return err
@@ -312,6 +312,7 @@ func UpdateCronSchedule(ctx context.Context, database *sql.DB, id string, effort
 			sets = append(sets, fmt.Sprintf("%s = $%d", col, len(args)))
 		}
 	}
+	addSet("target_id", channelID)
 	if effort != nil {
 		args = append(args, NormalizeScheduleEffort(*effort))
 		sets = append(sets, fmt.Sprintf("effort = $%d", len(args)))

@@ -214,6 +214,58 @@ func TestSignJWT(t *testing.T) {
 	}
 }
 
+func TestSignAppJWT(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		appID      int64
+		pemKind    string
+		now        time.Time
+		wantClaims string
+		wantErr    string
+	}{
+		{
+			name:       "valid pkcs1",
+			appID:      12345,
+			pemKind:    "pkcs1",
+			now:        t0,
+			wantClaims: `{"iat":1795262340,"exp":1795262700,"iss":"12345"}`,
+		},
+		{
+			name:    "zero app id",
+			appID:   0,
+			pemKind: "pkcs1",
+			now:     t0,
+			wantErr: "app id must be positive",
+		},
+		{
+			name:    "invalid pem",
+			appID:   12345,
+			pemKind: "garbage-pem",
+			now:     t0,
+			wantErr: "neither PKCS#1 nor PKCS#8",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			jwt, err := SignAppJWT(tc.appID, pemFixture(tc.pemKind), tc.now)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				assertNoSecrets(t, "error", err.Error())
+				return
+			}
+			require.NoError(t, err)
+			parts := strings.Split(jwt, ".")
+			require.Len(t, parts, 3)
+			claims, err := base64.RawURLEncoding.DecodeString(parts[1])
+			require.NoError(t, err)
+			require.Equal(t, tc.wantClaims, string(claims))
+			require.True(t, validJWT(jwt))
+		})
+	}
+}
+
 func TestNewAppTokenSource(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
