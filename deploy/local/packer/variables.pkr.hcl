@@ -5,7 +5,7 @@ variable "arch" {
 
   validation {
     condition     = contains(["arm64", "amd64"], var.arch)
-    error_message = "arch must be either \"arm64\" or \"amd64\"."
+    error_message = "Arch must be either \"arm64\" or \"amd64\"."
   }
 }
 
@@ -16,7 +16,7 @@ variable "accelerator" {
 
   validation {
     condition     = contains(["hvf", "kvm", "none"], var.accelerator)
-    error_message = "accelerator must be one of \"hvf\", \"kvm\", or \"none\"."
+    error_message = "Accelerator must be one of \"hvf\", \"kvm\", or \"none\"."
   }
 }
 
