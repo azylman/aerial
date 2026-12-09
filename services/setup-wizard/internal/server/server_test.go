@@ -760,7 +760,8 @@ func TestServer_PRFailuresAndOptOut(t *testing.T) {
 	assert.Error(t, err)
 
 	rec := httptest.NewRecorder()
-	infErrSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+	hbSrv := NewServer(Deps{K8s: &fakeK8s{}, Haro: &fakeHaro{}, GitHubApp: &fakeGitHubApp{}})
+	hbSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
 		"discord_bot_token":      "tok",
 		"config_repo_url":        "https://github.com/o/r",
 		"system_channel_id":      "123",
