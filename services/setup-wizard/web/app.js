@@ -746,18 +746,42 @@
     return repo.clone_url || ('https://github.com/' + repo.full_name + '.git');
   }
 
+  function repoShortName(repo) {
+    if (!repo) return '';
+    return String(repo.name || (repo.full_name || '').split('/')[1] || '').toLowerCase();
+  }
+
+  function parseRepoCreatedAt(repo) {
+    if (!repo || !repo.created_at) return -Infinity;
+    var ts = Date.parse(repo.created_at);
+    return Number.isFinite(ts) ? ts : -Infinity;
+  }
+
+  function pickMostRecentRepo(candidates) {
+    if (!candidates || candidates.length === 0) return null;
+    var best = candidates[0];
+    var bestTs = parseRepoCreatedAt(best);
+    for (var i = 1; i < candidates.length; i++) {
+      var ts = parseRepoCreatedAt(candidates[i]);
+      if (ts > bestTs) {
+        best = candidates[i];
+        bestTs = ts;
+      }
+    }
+    return best;
+  }
+
   function pickBestRepo(repos) {
     if (!Array.isArray(repos) || repos.length === 0) return null;
-    var exact = repos.find(function (r) {
-      var name = (r.name || (r.full_name || '').split('/')[1] || '').toLowerCase();
-      return name === 'aerial-config';
+    var exact = repos.filter(function (r) {
+      return repoShortName(r) === 'aerial-config';
     });
-    if (exact) return exact;
-    var suffix = repos.find(function (r) {
-      var name = (r.name || (r.full_name || '').split('/')[1] || '').toLowerCase();
-      return name.endsWith('-config');
+    if (exact.length > 0) return pickMostRecentRepo(exact);
+    var suffix = repos.filter(function (r) {
+      return repoShortName(r).endsWith('-config');
     });
-    return suffix || repos[0];
+    if (suffix.length > 0) return pickMostRecentRepo(suffix);
+    return pickMostRecentRepo(repos);
   }
 
   function updateRepoVerifiedStrip(repoURL, installID) {

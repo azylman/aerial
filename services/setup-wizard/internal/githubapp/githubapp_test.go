@@ -656,12 +656,12 @@ func TestListInstallationRepos(t *testing.T) {
 			mintStatus: http.StatusCreated,
 			repoStatus: http.StatusOK,
 			repoBody: `{"total_count":2,"repositories":[
-				{"full_name":"acme/z-repo","clone_url":"https://github.com/acme/z-repo.git","private":false,"default_branch":"main"},
-				{"full_name":"acme/aerial-config","clone_url":"https://github.com/acme/aerial-config.git","private":true,"default_branch":"main"}
+				{"full_name":"acme/z-repo","clone_url":"https://github.com/acme/z-repo.git","private":false,"default_branch":"main","created_at":"2026-01-15T12:30:00Z"},
+				{"full_name":"acme/aerial-config","clone_url":"https://github.com/acme/aerial-config.git","private":true,"default_branch":"main","created_at":"2026-02-20T08:00:00Z"}
 			]}`,
 			want: []githubapp.RepoSummary{
-				{FullName: "acme/aerial-config", CloneURL: "https://github.com/acme/aerial-config.git", Private: true, DefaultBranch: "main"},
-				{FullName: "acme/z-repo", CloneURL: "https://github.com/acme/z-repo.git", Private: false, DefaultBranch: "main"},
+				{FullName: "acme/aerial-config", CloneURL: "https://github.com/acme/aerial-config.git", Private: true, DefaultBranch: "main", CreatedAt: "2026-02-20T08:00:00Z"},
+				{FullName: "acme/z-repo", CloneURL: "https://github.com/acme/z-repo.git", Private: false, DefaultBranch: "main", CreatedAt: "2026-01-15T12:30:00Z"},
 			},
 		},
 		{
