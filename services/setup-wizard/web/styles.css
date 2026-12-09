@@ -1075,11 +1075,73 @@ textarea:focus {
   color: var(--ae-warn);
 }
 
-.gh-quick-actions {
+.gh-step-card {
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--ae-border);
+  background: var(--ae-surface-elevated);
+}
+
+.gh-step-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gh-step-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.gh-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: rgb(var(--ae-accent-rgb) / 0.16);
+  border: 1px solid rgb(var(--ae-accent-rgb) / 0.4);
+  color: var(--ae-accent);
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.gh-step-title {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--ae-ink);
+}
+
+.gh-step-sub {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--ae-ink-muted);
+  line-height: 1.45;
+}
+
+.gh-step-actions {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 12px;
+}
+
+.gh-step-card .gh-app-row {
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .ready-status-bar {
@@ -1197,5 +1259,9 @@ textarea:focus {
 
   .connector-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .gh-step-card {
+    padding: 12px 14px;
   }
 }
