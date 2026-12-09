@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 type fakeUpserter struct {
@@ -92,6 +93,160 @@ func TestMergeConfigYAML_PreservesUnrelatedKeys(t *testing.T) {
 
 	_, err = MergeConfigYAML(":\tinvalid", "agy", "gemini-4-neon-medium")
 	require.Error(t, err)
+}
+
+func TestMergeConfigYAML_CredentialSources(t *testing.T) {
+	t.Parallel()
+
+	type wantSource struct {
+		path     string
+		disabled bool
+	}
+
+	tests := []struct {
+		name     string
+		existing string
+		engine   string
+		model    string
+		want     map[string]wantSource
+	}{
+		{
+			name:   "agy enables oauth path and disables codex and muse",
+			engine: "agy",
+			model:  "gemini-4-neon-medium",
+			want: map[string]wantSource{
+				"oauth": {path: "/local/auth/antigravity-oauth-token"},
+				"codex": {disabled: true},
+				"muse":  {disabled: true},
+			},
+		},
+		{
+			name:   "claude disables all file-backed credential sources",
+			engine: "claude",
+			model:  "claude-sonnet-4-6",
+			want: map[string]wantSource{
+				"oauth": {disabled: true},
+				"codex": {disabled: true},
+				"muse":  {disabled: true},
+			},
+		},
+		{
+			name:   "codex enables codex path and disables oauth and muse",
+			engine: "codex",
+			model:  "gpt-5.4",
+			want: map[string]wantSource{
+				"oauth": {disabled: true},
+				"codex": {path: "/local/auth/codex-auth.json"},
+				"muse":  {disabled: true},
+			},
+		},
+		{
+			name:   "muse enables muse path and disables oauth and codex",
+			engine: "muse",
+			model:  "muse-spark-1.3-contributor",
+			want: map[string]wantSource{
+				"oauth": {disabled: true},
+				"codex": {disabled: true},
+				"muse":  {path: "/local/auth/muse-auth.json"},
+			},
+		},
+		{
+			name: "switching engine preserves existing non-empty paths and clears disabled on selected",
+			existing: "credential_sources:\n" +
+				"  oauth:\n" +
+				"    path: /custom/oauth-token\n" +
+				"  codex:\n" +
+				"    disabled: true\n",
+			engine: "codex",
+			model:  "gpt-5.4",
+			want: map[string]wantSource{
+				"oauth": {path: "/custom/oauth-token"},
+				"codex": {path: "/local/auth/codex-auth.json"},
+				"muse":  {disabled: true},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := MergeConfigYAML(tc.existing, tc.engine, tc.model)
+			require.NoError(t, err)
+
+			var parsed struct {
+				CredentialSources map[string]struct {
+					Path     string `yaml:"path"`
+					Disabled bool   `yaml:"disabled"`
+				} `yaml:"credential_sources"`
+			}
+			require.NoError(t, yaml.Unmarshal([]byte(got), &parsed))
+			for key, want := range tc.want {
+				actual, ok := parsed.CredentialSources[key]
+				require.True(t, ok, "missing credential_sources.%s", key)
+				assert.Equal(t, want.path, actual.Path, "credential_sources.%s.path", key)
+				assert.Equal(t, want.disabled, actual.Disabled, "credential_sources.%s.disabled", key)
+			}
+		})
+	}
+}
+
+func TestMergeBootstrapConfigYAML_CredentialSources(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		existing  string
+		patch     BootstrapConfigPatch
+		wantOAuth string
+		wantCodex bool
+		wantMuse  bool
+	}{
+		{
+			name:      "empty doc defaults all credential sources to disabled",
+			existing:  "",
+			patch:     BootstrapConfigPatch{Timezone: "America/Los_Angeles"},
+			wantOAuth: "",
+			wantCodex: true,
+			wantMuse:  true,
+		},
+		{
+			name:      "existing agy engine enables oauth path and disables others",
+			existing:  "engine: agy\n",
+			patch:     BootstrapConfigPatch{Timezone: "America/Los_Angeles"},
+			wantOAuth: "/local/auth/antigravity-oauth-token",
+			wantCodex: true,
+			wantMuse:  true,
+		},
+		{
+			name:      "preserves existing custom oauth path on bootstrap",
+			existing:  "engine: claude\ncredential_sources:\n  oauth:\n    path: /custom/oauth\n",
+			patch:     BootstrapConfigPatch{Timezone: "UTC"},
+			wantOAuth: "/custom/oauth",
+			wantCodex: true,
+			wantMuse:  true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, changed, err := MergeBootstrapConfigYAML(tc.existing, tc.patch)
+			require.NoError(t, err)
+			require.True(t, changed)
+
+			var parsed struct {
+				CredentialSources map[string]struct {
+					Path     string `yaml:"path"`
+					Disabled bool   `yaml:"disabled"`
+				} `yaml:"credential_sources"`
+			}
+			require.NoError(t, yaml.Unmarshal([]byte(got), &parsed))
+			assert.Equal(t, tc.wantOAuth, parsed.CredentialSources["oauth"].Path)
+			assert.Equal(t, tc.wantOAuth == "", parsed.CredentialSources["oauth"].Disabled)
+			assert.Equal(t, tc.wantCodex, parsed.CredentialSources["codex"].Disabled)
+			assert.Equal(t, tc.wantMuse, parsed.CredentialSources["muse"].Disabled)
+		})
+	}
 }
 
 func TestMergeBootstrapConfigYAML(t *testing.T) {
