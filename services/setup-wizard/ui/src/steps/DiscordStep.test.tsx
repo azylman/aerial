@@ -49,9 +49,12 @@ describe('DiscordStep', () => {
 
     render(<DiscordStep />);
 
+    expect(screen.getByRole('heading', { name: 'Connect Discord' })).toBeTruthy();
+    expect(screen.getByText('Stored write-only')).toBeTruthy();
+
     const input = screen.getByLabelText('Discord Bot Token') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'bot-secret-token' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Verify Token' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
 
     expect(screen.getByRole('button', { name: 'Verifying…' })).toBeTruthy();
 
@@ -60,9 +63,10 @@ describe('DiscordStep', () => {
     await waitFor(() => {
       expect(screen.getByText('Verified Discord bot @aerial_bot.')).toBeTruthy();
     });
+    expect(screen.getByText('Configured')).toBeTruthy();
     expect(screen.getByAltText('aerial_bot avatar')).toBeTruthy();
     expect(screen.getByText('Message Content Intent enabled')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Invite Bot to Server' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Invite to Server ↗' })).toBeTruthy();
     expect(useWizardStore.getState().avatarUrl).toBe('https://cdn.example/bot.png');
     expect(useWizardStore.getState().assistantName).toBe('Gundam Aerial');
     expect(useWizardStore.getState().completedSteps[2]).toBe(true);
@@ -89,17 +93,18 @@ describe('DiscordStep', () => {
 
     render(<DiscordStep />);
 
+    expect(screen.getByText('Configured')).toBeTruthy();
     expect(
       screen.getByText(
         'A Discord bot token is already stored. Paste a new token below to replace it.',
       ),
     ).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Verify Token' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
     expect(screen.getByText('Please paste your Discord bot token.')).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Discord Bot Token'), { target: { value: 'bad-tok' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Verify Token' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
 
     await waitFor(() => {
       expect(screen.getByText('invalid bot token')).toBeTruthy();
@@ -138,7 +143,7 @@ describe('DiscordStep', () => {
     render(<DiscordStep />);
 
     fireEvent.change(screen.getByLabelText('Discord Bot Token'), { target: { value: 'tok-7' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Verify Token' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
 
     await waitFor(() => {
       expect(screen.getByText('Verified Discord bot @plain_bot.')).toBeTruthy();

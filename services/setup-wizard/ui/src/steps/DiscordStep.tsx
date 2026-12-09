@@ -5,6 +5,54 @@ import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore, type BannerState } from '../store/wizardStore';
 import './core-steps.css';
 
+const CHAT_HERO_ICON = (
+  <svg
+    width="30"
+    height="30"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+  </svg>
+);
+
+const CHECK_HERO_ICON = (
+  <svg
+    width="30"
+    height="30"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M20 6L9 17l-5-5" />
+  </svg>
+);
+
+const STRIP_CHECK_ICON = (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M20 6L9 17l-5-5" />
+  </svg>
+);
+
 export default function DiscordStep() {
   const { status, assistantName, apiClient, setAvatarUrl, setAssistantName, setStep } =
     useWizardStore(
@@ -69,85 +117,91 @@ export default function DiscordStep() {
   }
 
   return (
-    <section className="wizard-card" aria-labelledby="step-discord-heading">
-      <h1 id="step-discord-heading" className="wizard-heading">
-        Discord Bot
-      </h1>
-      <p className="wizard-subtitle">
-        Connect your Discord bot token so your assistant can receive and reply to messages.
-      </p>
+    <section className="screen-card" aria-labelledby="step-discord-heading">
+      <div className="screen-hero">
+        <div
+          className={`hero-badge ${activeBot ? 'hero-badge-ok' : 'hero-badge-info'}`}
+          aria-hidden="true"
+        >
+          {activeBot ? CHECK_HERO_ICON : CHAT_HERO_ICON}
+        </div>
+        <h1 id="step-discord-heading" className="screen-title">
+          Connect Discord
+        </h1>
+        <p className="screen-subtitle">
+          Paste your Discord bot token so your assistant can join your server and reply to messages.
+        </p>
+      </div>
 
-      {activeBot ? (
-        <div className="step-panel">
-          <div className="step-panel-header">
-            <h2 className="step-panel-title">Connected Bot</h2>
-            <span className="step-badge" data-state="ok">
-              Configured
-            </span>
-          </div>
-          <div className="bot-card">
-            {activeBot.avatar_url ? (
-              <img
-                src={activeBot.avatar_url}
-                alt={`${activeBot.username} avatar`}
-                className="bot-avatar"
-                width={48}
-                height={48}
-              />
-            ) : null}
-            <div className="bot-meta">
-              <span className="bot-name">{activeBot.global_name || activeBot.username}</span>
-              <span className="bot-handle">@{activeBot.username}</span>
+      <form className="form-surface" onSubmit={(e) => void handleVerify(e)}>
+        <div className="field">
+          <div className="field-label-row">
+            <label htmlFor="discord-token-input">Discord Bot Token</label>
+            <div className="label-badges">
+              <span className="hint-chip">Stored write-only</span>
+              {isConfigured ? <span className="badge badge-ok">Configured</span> : null}
             </div>
-            {activeBot.message_content_intent !== undefined ? (
-              <span
-                className="step-badge"
-                data-state={activeBot.message_content_intent ? 'ok' : 'warn'}
-              >
-                {activeBot.message_content_intent
-                  ? 'Message Content Intent enabled'
-                  : 'Message Content Intent disabled'}
-              </span>
-            ) : null}
           </div>
-          {activeBot.invite_url ? (
-            <div>
+          <div className="input-action-row">
+            <input
+              id="discord-token-input"
+              type="password"
+              value={tokenInput}
+              onChange={(e) => setTokenInput(e.target.value)}
+              placeholder="Paste your Discord bot token"
+              autoComplete="off"
+            />
+            <button type="submit" className="btn btn-secondary" disabled={verifying}>
+              {verifying ? 'Verifying…' : 'Verify'}
+            </button>
+          </div>
+        </div>
+
+        {activeBot ? (
+          <div className="verified-strip">
+            <div className="verified-strip-info">
+              {activeBot.avatar_url ? (
+                <img
+                  src={activeBot.avatar_url}
+                  alt={`${activeBot.username} avatar`}
+                  className="bot-avatar-sm"
+                  width={28}
+                  height={28}
+                />
+              ) : (
+                STRIP_CHECK_ICON
+              )}
+              <div className="verified-bot-meta">
+                <span>{activeBot.global_name || activeBot.username}</span>
+                <span className="verified-bot-handle">@{activeBot.username}</span>
+                {activeBot.message_content_intent !== undefined ? (
+                  <span
+                    className={`badge ${activeBot.message_content_intent ? 'badge-ok' : 'badge-warn'}`}
+                  >
+                    {activeBot.message_content_intent
+                      ? 'Message Content Intent enabled'
+                      : 'Message Content Intent disabled'}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+            {activeBot.invite_url ? (
               <a
                 href={activeBot.invite_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="step-link"
+                className="btn btn-sm btn-ok"
               >
-                Invite Bot to Server
+                Invite to Server ↗
               </a>
-            </div>
-          ) : null}
-        </div>
-      ) : isConfigured ? (
-        <StatusBanner
-          variant="info"
-          message="A Discord bot token is already stored. Paste a new token below to replace it."
-        />
-      ) : null}
-
-      <form className="step-section" onSubmit={(e) => void handleVerify(e)}>
-        <div className="form-field">
-          <label htmlFor="discord-token-input" className="form-label">
-            Discord Bot Token
-          </label>
-          <input
-            id="discord-token-input"
-            type="password"
-            className="form-input"
-            value={tokenInput}
-            onChange={(e) => setTokenInput(e.target.value)}
-            placeholder="Paste write-only bot token"
-            autoComplete="off"
+            ) : null}
+          </div>
+        ) : isConfigured ? (
+          <StatusBanner
+            variant="info"
+            message="A Discord bot token is already stored. Paste a new token below to replace it."
           />
-          <p className="step-help">
-            Tokens are write-only and never displayed again after verification.
-          </p>
-        </div>
+        ) : null}
 
         {feedback ? (
           <StatusBanner
@@ -157,16 +211,36 @@ export default function DiscordStep() {
           />
         ) : null}
 
-        <div className="step-nav-footer">
-          <div className="btn-row">
-            <button type="button" className="btn-secondary" onClick={() => setStep(1)}>
-              ← Back
-            </button>
-            <button type="submit" className="btn-secondary" disabled={verifying}>
-              {verifying ? 'Verifying…' : 'Verify Token'}
-            </button>
-          </div>
-          <button type="button" className="btn-primary" onClick={() => setStep(3)}>
+        <details className="help-disclosure">
+          <summary>Need help creating a Discord bot token?</summary>
+          <ol className="help-steps">
+            <li>
+              Open the{' '}
+              <a
+                href="https://discord.com/developers/applications"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Discord Developer Portal
+              </a>{' '}
+              and create a New Application.
+            </li>
+            <li>
+              Go to <strong>Bot</strong>, enable <strong>Message Content Intent</strong>, and click{' '}
+              <strong>Reset Token</strong>.
+            </li>
+            <li>
+              Copy the token and paste it above—we&apos;ll verify it automatically and generate your
+              invite link.
+            </li>
+          </ol>
+        </details>
+
+        <div className="screen-footer">
+          <button type="button" className="btn btn-ghost" onClick={() => setStep(1)}>
+            ← Back
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => setStep(3)}>
             Continue →
           </button>
         </div>

@@ -28,12 +28,12 @@ describe('WelcomeStep', () => {
     cleanup();
   });
 
-  it('hydrates assistant name from store, saves identity with loading state, and navigates to step 2', async () => {
+  it('hydrates assistant name from store, reveals Save Name when modified, and navigates to step 2', async () => {
     let resolveSave!: () => void;
     const savePromise = new Promise<Response>((resolve) => {
       resolveSave = () =>
         resolve(
-          new Response(JSON.stringify({ path: 'rules/identity.md', content: '# Nova' }), {
+          new Response(JSON.stringify({ path: 'rules/identity.md', content: '# Athena' }), {
             status: 200,
             headers: { 'Content-Type': 'application/json' },
           }),
@@ -44,10 +44,12 @@ describe('WelcomeStep', () => {
 
     render(<WelcomeStep />);
 
+    expect(screen.getByRole('heading', { name: "Hello. Let's set up your assistant." })).toBeTruthy();
+    expect(screen.getByText('You can rename it anytime later.')).toBeTruthy();
+
     const input = screen.getByLabelText('Assistant Name') as HTMLInputElement;
     expect(input.value).toBe('Nova');
-    expect(screen.getByText('All services ready')).toBeTruthy();
-    expect(screen.getByText('Running in namespace default.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save Name' })).toBeNull();
 
     fireEvent.change(input, { target: { value: 'Athena' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Name' }));
@@ -70,21 +72,12 @@ describe('WelcomeStep', () => {
   });
 
   it('validates empty name and surfaces API error banner', async () => {
-    useWizardStore.setState({
-      status: {
-        mode: 'first_boot',
-        cluster: { pods_ready: 1, pods_total: 3 },
-      },
-    });
     const fetchMock = vi.fn<typeof fetch>(async () =>
       new Response(JSON.stringify({ error: 'identity write failed' }), { status: 500 }),
     );
     useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
 
     render(<WelcomeStep />);
-
-    expect(screen.getByText('Services starting')).toBeTruthy();
-    expect(screen.getByText('Cluster connection verified.')).toBeTruthy();
 
     const input = screen.getByLabelText('Assistant Name');
     fireEvent.change(input, { target: { value: '   ' } });

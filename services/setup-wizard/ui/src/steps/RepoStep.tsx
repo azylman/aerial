@@ -5,6 +5,23 @@ import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore, type BannerState } from '../store/wizardStore';
 import './core-steps.css';
 
+const GITHUB_HERO_ICON = (
+  <svg
+    width="30"
+    height="30"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+    <path d="M9 18c-4.51 2-5-2-7-2" />
+  </svg>
+);
+
 const CONNECTED_CHECK_ICON = (
   <svg
     width="20"
@@ -123,17 +140,22 @@ export default function RepoStep() {
 
   if (isAlreadyConnected) {
     return (
-      <section className="wizard-card" aria-labelledby="step-repo-heading">
-        <h1 id="step-repo-heading" className="wizard-heading">
-          Config Repository
-        </h1>
-        <p className="wizard-subtitle">
-          Your GitHub configuration repository is already connected and synced.
-        </p>
+      <section className="screen-card" aria-labelledby="step-repo-heading">
+        <div className="screen-hero">
+          <div className="hero-badge hero-badge-ok" aria-hidden="true">
+            {GITHUB_HERO_ICON}
+          </div>
+          <h1 id="step-repo-heading" className="screen-title">
+            Link Config Repo
+          </h1>
+          <p className="screen-subtitle">
+            Your GitHub configuration repository is already connected and synced.
+          </p>
+        </div>
 
         <div className="repo-connected-card">
           {CONNECTED_CHECK_ICON}
-          <div className="step-section">
+          <div className="repo-connected-body">
             <strong>Configuration Repository Connected</strong>
             {status?.mode_info?.config_repo_url ? (
               <span className="repo-url-code">{status.mode_info.config_repo_url}</span>
@@ -143,11 +165,11 @@ export default function RepoStep() {
           </div>
         </div>
 
-        <div className="step-nav-footer">
-          <button type="button" className="btn-secondary" onClick={() => setStep(2)}>
+        <div className="screen-footer">
+          <button type="button" className="btn btn-ghost" onClick={() => setStep(2)}>
             ← Back
           </button>
-          <button type="button" className="btn-primary" onClick={() => setStep(4)}>
+          <button type="button" className="btn btn-primary" onClick={() => setStep(4)}>
             Continue →
           </button>
         </div>
@@ -218,65 +240,31 @@ export default function RepoStep() {
     }
   }
 
+  const templateUrl =
+    installationsData?.template_create_url ||
+    'https://github.com/azylman/aerial-config-example/generate';
+  const appConfigured = Boolean(installationsData?.configured);
+
   return (
-    <section className="wizard-card" aria-labelledby="step-repo-heading">
-      <h1 id="step-repo-heading" className="wizard-heading">
-        Config Repository
-      </h1>
-      <p className="wizard-subtitle">
-        Create a GitHub App and connect your private configuration repository.
-      </p>
-
-      {feedback ? (
-        <StatusBanner
-          variant={feedback.variant}
-          message={feedback.message}
-          onDismiss={() => setFeedback(null)}
-        />
-      ) : null}
-
-      <div className="step-panel">
-        <div className="step-panel-header">
-          <h2 className="step-panel-title">1. GitHub App</h2>
-          {installationsData?.configured ? (
-            <span className="step-badge" data-state="ok">
-              App Configured
-            </span>
-          ) : null}
+    <section className="screen-card" aria-labelledby="step-repo-heading">
+      <div className="screen-hero">
+        <div className="hero-badge hero-badge-accent" aria-hidden="true">
+          {GITHUB_HERO_ICON}
         </div>
-        <p className="step-help">
-          Register a private GitHub App so your assistant can open configuration pull requests.
-        </p>
-        <div className="btn-row">
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={creatingManifest}
-            onClick={() => void handleCreateGitHubApp()}
+        <h1 id="step-repo-heading" className="screen-title">
+          Link Config Repo
+        </h1>
+        <p className="screen-subtitle">
+          Create a private config repo from{' '}
+          <a
+            href="https://github.com/azylman/aerial-config-example"
+            target="_blank"
+            rel="noopener noreferrer"
           >
-            {creatingManifest ? 'Preparing Manifest…' : 'Create GitHub App'}
-          </button>
-          {installationsData?.install_url ? (
-            <a
-              href={installationsData.install_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="step-link"
-            >
-              Install GitHub App
-            </a>
-          ) : null}
-          {installationsData?.template_create_url ? (
-            <a
-              href={installationsData.template_create_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="step-link"
-            >
-              Create Repo from Template
-            </a>
-          ) : null}
-        </div>
+            azylman/aerial-config-example
+          </a>
+          , connect a zero-PAT GitHub App, and enter your repo URL.
+        </p>
       </div>
 
       {pendingManifest ? (
@@ -290,91 +278,173 @@ export default function RepoStep() {
         </form>
       ) : null}
 
-      <form className="step-section" onSubmit={(e) => void handleBootstrap(e)}>
-        {loadingInstallations ? (
-          <p className="step-help" role="status">
-            Loading GitHub repositories…
+      <form className="form-surface" onSubmit={(e) => void handleBootstrap(e)}>
+        <div className="gh-step-card">
+          <div className="gh-step-header">
+            <div className="gh-step-title-group">
+              <span className="gh-step-num" aria-hidden="true">
+                1
+              </span>
+              <h2 className="gh-step-title">Create your private config repo</h2>
+              <span className="badge">Required</span>
+            </div>
+          </div>
+          <p className="gh-step-sub">
+            Your assistant&apos;s settings, persona, and schedules live here. Already have one? Skip
+            to step 2.
           </p>
-        ) : null}
+          <div className="gh-step-actions">
+            <a
+              href={templateUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-secondary btn-sm"
+            >
+              Create Repo from Template ↗
+            </a>
+          </div>
+        </div>
 
-        {installationsData && installationsData.repos.length > 0 ? (
-          <div className="form-field">
-            <label htmlFor="repo-select" className="form-label">
-              Select Repository
-            </label>
-            <select
-              id="repo-select"
-              className="form-select"
+        <div className={`gh-step-card${appConfigured ? ' done' : ''}`}>
+          <div className="gh-step-header">
+            <div className="gh-step-title-group">
+              <span className={`gh-step-num${appConfigured ? ' done' : ''}`} aria-hidden="true">
+                2
+              </span>
+              <h2 className="gh-step-title">Connect &amp; install GitHub App</h2>
+              {appConfigured ? <span className="badge badge-ok">App Configured</span> : null}
+            </div>
+          </div>
+          <div className="gh-app-row">
+            <div className="gh-app-status">
+              <span className={`status-dot${appConfigured ? ' ok' : ''}`} aria-hidden="true" />
+              <div>
+                <div className="gh-app-title">
+                  {appConfigured ? 'GitHub App connected' : 'GitHub App not connected'}
+                </div>
+                <div className="gh-app-sub">Zero-PAT manifest flow for config PRs &amp; Flux sync</div>
+              </div>
+            </div>
+            <div className="gh-step-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={creatingManifest}
+                onClick={() => void handleCreateGitHubApp()}
+              >
+                {creatingManifest ? 'Preparing Manifest…' : 'Connect GitHub App'}
+              </button>
+              {installationsData?.install_url ? (
+                <a
+                  href={installationsData.install_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-ok btn-sm"
+                >
+                  Install App on Repo ↗
+                </a>
+              ) : null}
+            </div>
+          </div>
+        </div>
+
+        <div className="gh-step-card">
+          <div className="gh-step-header">
+            <div className="gh-step-title-group">
+              <span className="gh-step-num" aria-hidden="true">
+                3
+              </span>
+              <h2 className="gh-step-title">Select your config repo</h2>
+            </div>
+          </div>
+
+          {loadingInstallations ? (
+            <p className="step-help" role="status">
+              Loading GitHub repositories…
+            </p>
+          ) : null}
+
+          {installationsData && installationsData.repos.length > 0 ? (
+            <div className="field">
+              <label htmlFor="repo-select">Select Repository</label>
+              <select
+                id="repo-select"
+                value={repoUrl}
+                onChange={(e) => setRepoUrl(e.target.value)}
+              >
+                {installationsData.repos.map((repo) => {
+                  const value = repo.clone_url ?? `https://github.com/${repo.full_name}.git`;
+                  return (
+                    <option key={repo.full_name} value={value}>
+                      {repo.full_name}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          ) : null}
+
+          <div className="field">
+            <label htmlFor="repo-url-input">Config Repo URL</label>
+            <input
+              id="repo-url-input"
+              type="url"
               value={repoUrl}
               onChange={(e) => setRepoUrl(e.target.value)}
-            >
-              {installationsData.repos.map((repo) => {
-                const value = repo.clone_url ?? `https://github.com/${repo.full_name}.git`;
-                return (
-                  <option key={repo.full_name} value={value}>
-                    {repo.full_name}
-                  </option>
-                );
-              })}
-            </select>
+              placeholder="https://github.com/you/aerial-config.git"
+              autoComplete="off"
+            />
           </div>
+        </div>
+
+        <details className="advanced-disclosure">
+          <summary>Advanced · {timezone || 'America/Los_Angeles'}</summary>
+          <div className="advanced-body">
+            <div className="grid-2">
+              <div className="field">
+                <label htmlFor="repo-timezone-input">Timezone</label>
+                <input
+                  id="repo-timezone-input"
+                  type="text"
+                  value={timezone}
+                  onChange={(e) => setTimezone(e.target.value)}
+                  placeholder="America/Los_Angeles"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="repo-channel-input">System Channel ID (Optional)</label>
+                <input
+                  id="repo-channel-input"
+                  type="text"
+                  value={systemChannelId}
+                  onChange={(e) => setSystemChannelId(e.target.value)}
+                  placeholder="123456789012345678"
+                />
+              </div>
+            </div>
+          </div>
+        </details>
+
+        {feedback ? (
+          <StatusBanner
+            variant={feedback.variant}
+            message={feedback.message}
+            onDismiss={() => setFeedback(null)}
+          />
         ) : null}
 
-        <div className="form-field">
-          <label htmlFor="repo-url-input" className="form-label">
-            Configuration Repository URL
-          </label>
-          <input
-            id="repo-url-input"
-            type="url"
-            className="form-input"
-            value={repoUrl}
-            onChange={(e) => setRepoUrl(e.target.value)}
-            placeholder="https://github.com/you/aerial-config.git"
-            autoComplete="off"
-          />
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="repo-timezone-input" className="form-label">
-            Timezone
-          </label>
-          <input
-            id="repo-timezone-input"
-            type="text"
-            className="form-input"
-            value={timezone}
-            onChange={(e) => setTimezone(e.target.value)}
-            placeholder="America/Los_Angeles"
-          />
-        </div>
-
-        <div className="form-field">
-          <label htmlFor="repo-channel-input" className="form-label">
-            System Channel ID (Optional)
-          </label>
-          <input
-            id="repo-channel-input"
-            type="text"
-            className="form-input"
-            value={systemChannelId}
-            onChange={(e) => setSystemChannelId(e.target.value)}
-            placeholder="Discord channel ID for system alerts"
-          />
-        </div>
-
-        <div className="step-nav-footer">
-          <div className="btn-row">
-            <button type="button" className="btn-secondary" onClick={() => setStep(2)}>
-              ← Back
+        <div className="screen-footer">
+          <button type="button" className="btn btn-ghost" onClick={() => setStep(2)}>
+            ← Back
+          </button>
+          <div className="footer-right">
+            <button type="button" className="btn btn-secondary" onClick={() => setStep(4)}>
+              Continue →
             </button>
-            <button type="submit" className="btn-primary" disabled={bootstrapping}>
-              {bootstrapping ? 'Bootstrapping…' : 'Link & Bootstrap'}
+            <button type="submit" className="btn btn-primary" disabled={bootstrapping}>
+              {bootstrapping ? 'Bootstrapping…' : 'Connect & Continue →'}
             </button>
           </div>
-          <button type="button" className="btn-secondary" onClick={() => setStep(4)}>
-            Continue →
-          </button>
         </div>
       </form>
     </section>

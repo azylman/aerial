@@ -9,25 +9,28 @@ const SAMPLE_ENGINES = {
     {
       id: 'agy',
       display_name: 'Antigravity',
+      auth_modes: ['oauth', 'api_key'],
       default_model: 'gemini-2.5-pro',
-      models: ['gemini-2.5-pro', 'gemini-2.5-flash'],
+      models: [
+        { id: 'gemini-2.5-pro', display_name: 'Gemini 2.5 Pro' },
+        { id: 'gemini-2.5-flash', display_name: 'Gemini 2.5 Flash' },
+      ],
       secret_keys: ['GEMINI_HARNESS_API_KEY'],
-      supports_cli_login: true,
     },
     {
       id: 'claude',
       display_name: 'Claude Code',
+      auth_modes: ['token'],
       default_model: 'claude-sonnet-4',
-      models: ['claude-sonnet-4'],
+      models: [{ id: 'claude-sonnet-4', display_name: 'Claude Sonnet 4' }],
       secret_keys: ['CLAUDE_CODE_OAUTH_TOKEN'],
-      supports_cli_login: false,
     },
     {
       id: 'local',
       display_name: 'Local Engine',
+      auth_modes: [],
       models: [],
       secret_keys: [],
-      supports_cli_login: false,
     },
   ],
 };
@@ -55,7 +58,7 @@ describe('EnginesStep', () => {
     cleanup();
   });
 
-  it('loads engines, saves manual credentials, and navigates between steps', async () => {
+  it('loads engines, renders model display_name, saves manual credentials via disclosure, and navigates', async () => {
     const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
       if (url.endsWith('/engines')) {
@@ -81,24 +84,27 @@ describe('EnginesStep', () => {
 
     render(<EnginesStep />);
 
+    expect(screen.getByRole('heading', { name: 'Choose Your AI Brain' })).toBeTruthy();
+
     await waitFor(() => {
       expect(screen.getByText('Antigravity')).toBeTruthy();
     });
     expect(screen.getByText('Configured')).toBeTruthy();
-    expect(screen.getAllByText('Not configured').length).toBe(2);
+    expect(screen.getByRole('option', { name: 'Gemini 2.5 Pro' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Gemini 2.5 Flash' })).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText('Model', { selector: '#model-agy' }), {
+    fireEvent.change(screen.getByLabelText('Default Model'), {
       target: { value: 'gemini-2.5-flash' },
     });
 
-    const saveButtons = screen.getAllByRole('button', { name: 'Save Credentials' });
-    fireEvent.click(saveButtons[0]!);
+    const saveButton = screen.getByRole('button', { name: 'Save Credentials' });
+    fireEvent.click(saveButton);
     expect(screen.getByText('Enter at least one credential for Antigravity.')).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('GEMINI_HARNESS_API_KEY'), {
       target: { value: 'secret-key-123' },
     });
-    fireEvent.click(saveButtons[0]!);
+    fireEvent.click(saveButton);
 
     await waitFor(() => {
       expect(screen.getByText('Saved credentials for Antigravity.')).toBeTruthy();
@@ -107,6 +113,9 @@ describe('EnginesStep', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
     expect(useWizardStore.getState().currentStep).toBe(3);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
+    expect(useWizardStore.getState().currentStep).toBe(5);
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
     expect(useWizardStore.getState().currentStep).toBe(5);
@@ -184,19 +193,18 @@ describe('EnginesStep', () => {
     render(<EnginesStep />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Sign in with Antigravity' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Sign in with Browser' })).toBeTruthy();
     });
 
     vi.useFakeTimers();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Sign in with Antigravity' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
     });
 
     expect(screen.getByText('ABCD-1234')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Open Sign-In Page' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Sign-In Page ↗' })).toBeTruthy();
 
-    // Pause polling while document is hidden
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     act(() => {
       document.dispatchEvent(new Event('visibilitychange'));
@@ -204,7 +212,6 @@ describe('EnginesStep', () => {
     });
     expect(pollCount).toBe(0);
 
-    // Submit code
     fireEvent.change(screen.getByLabelText('Verification Code'), {
       target: { value: 'code-999' },
     });
@@ -212,7 +219,6 @@ describe('EnginesStep', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Submit Code' }));
     });
 
-    // Resume visibility triggers immediate poll (1st: error), then interval polls (2nd: session.error, 3rd: completed)
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
@@ -233,7 +239,7 @@ describe('EnginesStep', () => {
     expect(useWizardStore.getState().completedSteps[4]).toBe(true);
   });
 
-  it('cancels an active CLI login and handles engine load errors', async () => {
+  it('cancels an active CLI login with auth_url only', async () => {
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);
       if (url.endsWith('/engines')) {
@@ -250,6 +256,7 @@ describe('EnginesStep', () => {
             status: 'running',
             needs_code: false,
             saved: false,
+            auth_url: 'https://auth.example/oauth',
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
@@ -273,13 +280,14 @@ describe('EnginesStep', () => {
     render(<EnginesStep />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Sign in with Antigravity' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Sign in with Browser' })).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Antigravity' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Cancel Login' })).toBeTruthy();
     });
+    expect(screen.getByRole('link', { name: 'Open Sign-In Page ↗' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel Login' }));
     await waitFor(() => {
@@ -302,7 +310,7 @@ describe('EnginesStep', () => {
     expect(screen.queryByText('engines backend down')).toBeNull();
   });
 
-  it('handles CLI login start/code/cancel/poll errors, default toggle, and save auth errors', async () => {
+  it('switches engines, toggles default, and handles CLI login and save errors', async () => {
     let failStart = true;
     let failCode = true;
     let failCancel = true;
@@ -365,41 +373,45 @@ describe('EnginesStep', () => {
       expect(screen.getByText('Claude Code')).toBeTruthy();
     });
 
-    const checkboxes = screen.getAllByRole('checkbox');
-    fireEvent.click(checkboxes[1]!);
+    // Switch to Local Engine (no models, no secret_keys, no CLI login)
+    fireEvent.click(screen.getByRole('radio', { name: /Local Engine/i }));
+    expect(screen.queryByLabelText('Default Model')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign in with Browser' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save Credentials' })).toBeNull();
+
+    // Switch to Claude Code card
+    fireEvent.click(screen.getByRole('radio', { name: /Claude Code/i }));
+    fireEvent.click(screen.getByRole('checkbox'));
 
     fireEvent.change(screen.getByLabelText('CLAUDE_CODE_OAUTH_TOKEN'), {
       target: { value: 'tok-1' },
     });
-    const saveButtons = screen.getAllByRole('button', { name: 'Save Credentials' });
-    fireEvent.click(saveButtons[1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Credentials' }));
     await waitFor(() => {
       expect(screen.getByText('auth save failed')).toBeTruthy();
     });
 
-    // Start login fails first
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Antigravity' }));
+    // Switch back to Antigravity for CLI login tests
+    fireEvent.click(screen.getByRole('radio', { name: /Antigravity/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
     await waitFor(() => {
       expect(screen.getByText('login start failed')).toBeTruthy();
     });
 
-    // Start login succeeds second
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Antigravity' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Submit Code' })).toBeTruthy();
     });
 
-    // Empty code validation
     fireEvent.click(screen.getByRole('button', { name: 'Submit Code' }));
     expect(screen.getByText('Please enter the verification code.')).toBeTruthy();
 
-    // Cancel fails
     fireEvent.click(screen.getByRole('button', { name: 'Cancel Login' }));
     await waitFor(() => {
       expect(screen.getByText('cancel failed')).toBeTruthy();
     });
 
-    // Submit code fails then succeeds
     fireEvent.change(screen.getByLabelText('Verification Code'), { target: { value: '123' } });
     fireEvent.click(screen.getByRole('button', { name: 'Submit Code' }));
     await waitFor(() => {
@@ -479,10 +491,10 @@ describe('EnginesStep', () => {
     render(<EnginesStep />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Sign in with Antigravity' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Sign in with Browser' })).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Antigravity' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
     expect(screen.getByRole('button', { name: 'Starting Sign-In…' })).toBeTruthy();
     release();
 
@@ -508,7 +520,7 @@ describe('EnginesStep', () => {
     });
 
     fireEvent.change(screen.getByLabelText('GEMINI_HARNESS_API_KEY'), { target: { value: 'k' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save Credentials' })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Credentials' }));
     expect(screen.getByRole('button', { name: 'Saving…' })).toBeTruthy();
     release();
 
