@@ -319,4 +319,29 @@ describe('AddonConfigStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Skip to Finish' }));
     expect(useWizardStore.getState().currentStep).toBe(7);
   });
+
+  it('rejects symbol-only and colliding Bluesky aliases before submitting', async () => {
+    const configureAddon = vi.fn();
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: { mode: 'day2' },
+      selectedAddons: ['bluesky'],
+    });
+    render(<AddonConfigStep />);
+
+    // Symbol-only alias
+    fireEvent.change(screen.getByLabelText('Alias'), { target: { value: '---' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Save Bluesky' }).closest('form')!);
+    expect(screen.getByRole('alert').textContent).toContain('must include at least one letter or number');
+    expect(configureAddon).not.toHaveBeenCalled();
+
+    // Colliding aliases ('my-bot' and 'my_bot')
+    fireEvent.change(screen.getByLabelText('Alias'), { target: { value: 'my-bot' } });
+    fireEvent.click(screen.getByRole('button', { name: '+ Add Bluesky Account' }));
+    const aliases = screen.getAllByLabelText('Alias');
+    fireEvent.change(aliases[1]!, { target: { value: 'my_bot' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Save Bluesky' }).closest('form')!);
+    expect(screen.getByRole('alert').textContent).toContain('duplicate secret key segment "MY_BOT"');
+    expect(configureAddon).not.toHaveBeenCalled();
+  });
 });

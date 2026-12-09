@@ -29,7 +29,7 @@ export default function ReadyStep() {
   const [briefTimezone, setBriefTimezone] = useState(detectTimezone);
   const [briefState, setBriefState] = useState<ActionState>({ kind: 'idle' });
 
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
 
   const starterPrompt = `@${assistantName} Give me a quick cluster health check and list the integrations currently connected.`;
 
@@ -85,8 +85,15 @@ export default function ReadyStep() {
   }
 
   async function handleCopyPrompt(): Promise<void> {
-    await navigator.clipboard.writeText(starterPrompt);
-    setCopied(true);
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(starterPrompt);
+      setCopyState('copied');
+    } catch {
+      setCopyState('error');
+    }
   }
 
   return (
@@ -233,9 +240,12 @@ export default function ReadyStep() {
             Copy this prompt into Discord to kick off your first conversation with {assistantName}.
           </p>
           <pre className="prompt-box">{starterPrompt}</pre>
+          {copyState === 'error' ? (
+            <StatusBanner variant="error" message="Unable to copy to clipboard. Please select and copy the prompt manually." />
+          ) : null}
           <div className="btn-row">
             <button type="button" className="btn-secondary" onClick={() => void handleCopyPrompt()}>
-              {copied ? 'Copied!' : 'Copy Starter Prompt'}
+              {copyState === 'copied' ? 'Copied!' : 'Copy Starter Prompt'}
             </button>
           </div>
         </div>

@@ -165,4 +165,18 @@ describe('ReadyStep', () => {
       expect(screen.getByText('Test turn returned status: skipped_active.')).toBeTruthy();
     });
   });
+
+  it('shows an error banner when clipboard copy fails or is unavailable', async () => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: undefined,
+      configurable: true,
+    });
+
+    render(<ReadyStep />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Starter Prompt' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Unable to copy to clipboard');
+    });
+    expect(screen.queryByRole('button', { name: 'Copied!' })).toBeNull();
+  });
 });

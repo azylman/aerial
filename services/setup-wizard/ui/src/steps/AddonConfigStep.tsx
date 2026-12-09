@@ -49,6 +49,23 @@ function setIfNonEmpty(target: Record<string, string>, key: string, value: strin
   if (trimmed) target[key] = trimmed;
 }
 
+function validateBlueskyAliases(accounts: BlueskyAccountDraft[]): string | null {
+  const seen = new Set<string>();
+  for (const acct of accounts) {
+    const alias = acct.alias.trim();
+    if (!alias) continue;
+    const seg = toEnvSegment(alias);
+    if (!seg) {
+      return `Bluesky alias "${alias}" must include at least one letter or number.`;
+    }
+    if (seen.has(seg)) {
+      return `Bluesky aliases normalize to duplicate secret key segment "${seg}". Use distinct aliases.`;
+    }
+    seen.add(seg);
+  }
+  return null;
+}
+
 function getDefaultTimezone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
 }
@@ -205,6 +222,13 @@ export default function AddonConfigStep() {
 
   async function handleSubmit(e: FormEvent): Promise<void> {
     e.preventDefault();
+    if (currentAddon === 'bluesky') {
+      const aliasError = validateBlueskyAliases(bskyAccounts);
+      if (aliasError) {
+        setSubmitState({ kind: 'error', message: aliasError });
+        return;
+      }
+    }
     setSubmitState({ kind: 'submitting' });
     try {
       const response = await apiClient.configureAddon(currentAddon, buildRequest());
