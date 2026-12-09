@@ -1,5 +1,6 @@
-import { useState, type FormEvent, type ReactElement } from 'react';
+import { useState, type FormEvent } from 'react';
 import type { ConfigureAddonRequest, ConfigureAddonResponse, SocialAccountInput } from '../api/schemas';
+import { ADDON_LOGOS, DEFAULT_ADDON_LOGO } from '../components/AddonIcons';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore } from '../store/wizardStore';
 import './addon-ready-steps.css';
@@ -34,6 +35,7 @@ const ADDON_TITLES: Readonly<Record<string, string>> = {
   x: 'X (Twitter)',
   homeassistant: 'Home Assistant',
   cloudflare: 'Cloudflare',
+  custom: 'Add Your Own',
 };
 
 const ADDON_SUBTITLES: Readonly<Record<string, string>> = {
@@ -42,46 +44,8 @@ const ADDON_SUBTITLES: Readonly<Record<string, string>> = {
   cloudflare: 'Manage DNS records, Workers, and Zero Trust tunnels through Cloudflare.',
   bluesky: 'Configure one or more Bluesky accounts with write approval gates and reply/mention/DM watches.',
   x: 'Register a single OAuth 2.0 callback URL in the X Developer Portal, then connect as many accounts as you need.',
+  custom: 'Connect any other app, API, or MCP server by asking your assistant directly in Discord.',
 };
-
-const ADDON_HERO_ICONS: Readonly<Record<string, ReactElement>> = {
-  google: (
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="2" y="4" width="20" height="16" rx="2" />
-      <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-    </svg>
-  ),
-  homeassistant: (
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-      <polyline points="9 22 9 12 15 12 15 22" />
-    </svg>
-  ),
-  cloudflare: (
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
-    </svg>
-  ),
-  bluesky: (
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 10.8c-1.1-2.3-4.1-6.5-7-8.2C2.3 1 1 2.2 1 5.2c0 2.9 1.1 7.3 2.5 8.9 1.5 1.7 3.8 1.5 5.4.8-2.4.7-4.5 2.4-2.8 5.2 1.7 2.7 4.9.5 5.9-2.2 1 2.7 4.2 4.9 5.9 2.2 1.7-2.8-.4-4.5-2.8-5.2 1.6.7 3.9.9 5.4-.8 1.4-1.6 2.5-6 2.5-8.9 0-3-1.3-4.2-4-2.6-2.9 1.7-5.9 5.9-7 8.2Z" />
-    </svg>
-  ),
-  x: (
-    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M4 4l16 16M20 4L4 20" />
-    </svg>
-  ),
-};
-
-const DEFAULT_HERO_ICON = (
-  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <rect x="3" y="3" width="7" height="7" rx="1.5" />
-    <rect x="14" y="3" width="7" height="7" rx="1.5" />
-    <rect x="14" y="14" width="7" height="7" rx="1.5" />
-    <rect x="3" y="14" width="7" height="7" rx="1.5" />
-  </svg>
-);
 
 function toEnvSegment(alias: string): string {
   return alias
@@ -120,11 +84,13 @@ function getDefaultTimezone(): string {
 export default function AddonConfigStep() {
   const apiClient = useWizardStore((s) => s.apiClient);
   const status = useWizardStore((s) => s.status);
+  const assistantName = useWizardStore((s) => s.assistantName);
   const selectedAddons = useWizardStore((s) => s.selectedAddons);
   const setStep = useWizardStore((s) => s.setStep);
 
   const [queueIndex, setQueueIndex] = useState(0);
   const [submitState, setSubmitState] = useState<SubmitState>({ kind: 'idle' });
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
 
   // Google fields
   const [googleClientId, setGoogleClientId] = useState('');
@@ -163,7 +129,7 @@ export default function AddonConfigStep() {
       <section className="screen-card screen-card-centered" aria-labelledby="step-addon-config-heading">
         <div className="screen-hero">
           <div className="hero-badge hero-badge-accent" aria-hidden="true">
-            {DEFAULT_HERO_ICON}
+            {DEFAULT_ADDON_LOGO}
           </div>
           <h1 id="step-addon-config-heading" className="screen-title">
             Connect Apps
@@ -188,12 +154,26 @@ export default function AddonConfigStep() {
   const addonSubtitle =
     ADDON_SUBTITLES[currentAddon] ??
     'Secrets are write-only and stored directly in your cluster secret store.';
-  const heroIcon = ADDON_HERO_ICONS[currentAddon] ?? DEFAULT_HERO_ICON;
+  const heroIcon = ADDON_LOGOS[currentAddon] ?? DEFAULT_ADDON_LOGO;
   const configuredKeys = status?.configured_keys ?? {};
   const isLastInQueue = safeIndex >= selectedAddons.length - 1;
+  const customPrompt = `@${assistantName} Connect my Notion workspace as an MCP server so you can search my notes and create pages.`;
+
+  async function handleCopyCustomPrompt(): Promise<void> {
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(customPrompt);
+      setCopyState('copied');
+    } catch {
+      setCopyState('error');
+    }
+  }
 
   function moveNext(): void {
     setSubmitState({ kind: 'idle' });
+    setCopyState('idle');
     if (isLastInQueue) {
       setStep(7);
     } else {
@@ -327,7 +307,7 @@ export default function AddonConfigStep() {
           {heroIcon}
         </div>
         <h1 id="step-addon-config-heading" className="screen-title">
-          Connect {displayName}
+          {currentAddon === 'custom' ? displayName : `Connect ${displayName}`}
         </h1>
         <p className="screen-subtitle">{addonSubtitle}</p>
       </div>
@@ -770,6 +750,33 @@ export default function AddonConfigStep() {
           </div>
         ) : null}
 
+        {currentAddon === 'custom' ? (
+          <div className="ready-card">
+            <div className="ready-card-header">
+              <strong>Ask {assistantName} to add it</strong>
+              <span className="badge badge-info">Self-configuring</span>
+            </div>
+            <p className="ready-card-desc">
+              Once setup finishes, send a message like this in Discord and {assistantName} will
+              wire up the MCP server, secrets, and skills for you.
+            </p>
+            <pre className="prompt-box">{customPrompt}</pre>
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => void handleCopyCustomPrompt()}
+              >
+                {copyState === 'copied'
+                  ? 'Copied!'
+                  : copyState === 'error'
+                    ? 'Copy failed'
+                    : 'Copy Prompt'}
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         {submitState.kind === 'error' ? (
           <StatusBanner variant="error" message={submitState.message} />
         ) : null}
@@ -802,21 +809,29 @@ export default function AddonConfigStep() {
             ← Back
           </button>
           <div className="footer-right">
-            <button type="button" className="btn btn-ghost" onClick={moveNext}>
-              {isLastInQueue ? 'Skip to Finish' : 'Skip App'}
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={submitState.kind === 'submitting'}
-            >
-              {submitState.kind === 'submitting' ? 'Saving...' : `Save ${displayName}`}
-            </button>
-            {submitState.kind === 'success' ? (
+            {currentAddon === 'custom' ? (
               <button type="button" className="btn btn-primary" onClick={moveNext}>
-                {isLastInQueue ? 'Finish Setup →' : 'Next App →'}
+                {isLastInQueue ? 'Finish Setup →' : 'Continue →'}
               </button>
-            ) : null}
+            ) : (
+              <>
+                <button type="button" className="btn btn-ghost" onClick={moveNext}>
+                  {isLastInQueue ? 'Skip to Finish' : 'Skip App'}
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={submitState.kind === 'submitting'}
+                >
+                  {submitState.kind === 'submitting' ? 'Saving...' : `Save ${displayName}`}
+                </button>
+                {submitState.kind === 'success' ? (
+                  <button type="button" className="btn btn-primary" onClick={moveNext}>
+                    {isLastInQueue ? 'Finish Setup →' : 'Next App →'}
+                  </button>
+                ) : null}
+              </>
+            )}
           </div>
         </div>
       </form>

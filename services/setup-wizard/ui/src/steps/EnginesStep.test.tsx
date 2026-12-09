@@ -93,6 +93,16 @@ describe('EnginesStep', () => {
     expect(screen.getByRole('option', { name: 'Gemini 2.5 Pro' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Gemini 2.5 Flash' })).toBeTruthy();
 
+    const browserBtn = screen.getByRole('button', { name: 'Sign in with Browser' });
+    const manualSummary = screen.getByText('Or paste credential manually');
+    const modelSelect = screen.getByLabelText('Default Model');
+    expect(
+      browserBtn.compareDocumentPosition(manualSummary) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      manualSummary.compareDocumentPosition(modelSelect) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
     fireEvent.change(screen.getByLabelText('Default Model'), {
       target: { value: 'gemini-2.5-flash' },
     });
@@ -235,8 +245,18 @@ describe('EnginesStep', () => {
     });
 
     expect(pollCount).toBe(3);
-    expect(screen.getByText('CLI sign-in completed for agy.')).toBeTruthy();
+    expect(screen.getByText('Signed in with Antigravity')).toBeTruthy();
+    expect(screen.getByText('Signed in')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Cancel Login' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open Sign-In Page ↗' })).toBeNull();
+    expect(screen.queryByText(/CLI sign-in completed/)).toBeNull();
     expect(useWizardStore.getState().completedSteps[4]).toBe(true);
+
+    // Re-authenticating from the inline signed-in panel works
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
+    });
+    expect(screen.getByRole('button', { name: 'Cancel Login' })).toBeTruthy();
   });
 
   it('cancels an active CLI login with auth_url only', async () => {
@@ -420,8 +440,9 @@ describe('EnginesStep', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Submit Code' }));
     await waitFor(() => {
-      expect(screen.getByText('CLI sign-in completed for agy.')).toBeTruthy();
+      expect(screen.getByText('Signed in with Antigravity')).toBeTruthy();
     });
+    expect(screen.queryByText(/CLI sign-in completed/)).toBeNull();
   });
 
   it('shows explicit loading states for CLI login start, submit, cancel, and credential save', async () => {
