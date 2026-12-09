@@ -66,20 +66,18 @@ describe('FunnelStep', () => {
     expect(screen.getByRole('heading', { name: 'Public Webhooks' })).toBeTruthy();
     expect(screen.getByText('Works without Funnel')).toBeTruthy();
     expect(screen.getByText('Unlocks with Funnel')).toBeTruthy();
-    const dnsLink = screen.getByRole('link', { name: 'DNS' });
+    const dnsLink = screen.getByRole('link', { name: 'Tailscale DNS' });
     expect(dnsLink.getAttribute('href')).toBe('https://login.tailscale.com/admin/dns');
-    const aclsLink = screen.getByRole('link', { name: 'Access controls' });
-    expect(aclsLink.getAttribute('href')).toBe('https://login.tailscale.com/admin/acls/file');
     const keysLink = screen.getByRole('link', { name: 'Settings → Keys' });
     expect(keysLink.getAttribute('href')).toBe('https://login.tailscale.com/admin/settings/keys');
-    expect(screen.getByRole('link', { name: 'HTTPS docs' }).getAttribute('href')).toBe(
+    expect(screen.getByRole('link', { name: 'HTTPS guide' }).getAttribute('href')).toBe(
       'https://tailscale.com/docs/how-to/set-up-https-certificates',
     );
-    expect(screen.getByRole('link', { name: 'Funnel docs' }).getAttribute('href')).toBe(
-      'https://tailscale.com/docs/features/tailscale-funnel',
-    );
-    expect(screen.getByRole('link', { name: 'Auth keys docs' }).getAttribute('href')).toBe(
+    expect(screen.getByRole('link', { name: 'Auth keys guide' }).getAttribute('href')).toBe(
       'https://tailscale.com/docs/features/access-control/auth-keys',
+    );
+    expect(screen.getByRole('link', { name: 'Funnel guide' }).getAttribute('href')).toBe(
+      'https://tailscale.com/docs/features/tailscale-funnel',
     );
 
     // Empty submit shows validation error
