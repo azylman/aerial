@@ -36,7 +36,8 @@ launch_aerial_gcp() {
   printf 'terraform {\n  backend "gcs" {}\n}\n' > "${tf_dir}/backend_override.tf"
   terraform -chdir="${tf_dir}" init -reconfigure -backend-config="bucket=${state_bucket}" -backend-config="prefix=aerial/terraform.tfstate"
 
-  if existing_vm="$(terraform -chdir="${tf_dir}" output -raw vm_name 2>/dev/null)" && [[ -n "${existing_vm}" ]]; then
+  if terraform -chdir="${tf_dir}" state list 2>/dev/null | grep -qx 'google_compute_instance.aerial_vm'; then
+    existing_vm="$(terraform -chdir="${tf_dir}" output -raw vm_name 2>/dev/null || echo "aerial-node")"
     read -rp "Existing VM '${existing_vm}' found. Reconnect tunnel without modifying VM? [Y/n]: " choice
     if [[ -z "${choice}" || "${choice}" =~ ^[Yy]$ ]]; then
       run_apply="false"
@@ -77,7 +78,7 @@ launch_aerial_gcp() {
     local preview_host="8080-${WEB_HOST}"
     preview_url="https://${preview_host}${setup_path}"
     gcloud compute ssh "${vm_name}" --zone="${vm_zone}" --project="${project_id}" --tunnel-through-iap --quiet \
-      --command="sudo k3s kubectl -n default set env deployment/setup-wizard ALLOWED_HOSTS=${preview_host} && sudo k3s kubectl -n default rollout status deployment/setup-wizard --timeout=120s"
+      --command="sudo k3s kubectl -n default create configmap setup-wizard-env --from-literal=ALLOWED_HOSTS=${preview_host} --dry-run=client -o yaml | sudo k3s kubectl apply -f - && sudo k3s kubectl -n default rollout restart deployment/setup-wizard && sudo k3s kubectl -n default rollout status deployment/setup-wizard --timeout=120s"
   fi
 
   echo "Cloud Shell Web Preview (port 8080): ${preview_url}"
