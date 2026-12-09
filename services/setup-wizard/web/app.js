@@ -91,11 +91,9 @@
       display_name: 'Muse',
       subtitle: 'Muse Harness',
       secret_keys: ['MUSE_AUTH_JSON'],
-      default_model: 'gemini-4-neon-medium',
+      default_model: 'muse-spark-1.3-contributor',
       models: [
-        { id: 'gemini-4-neon-medium', display_name: 'Gemini 4 Neon (Medium)' },
-        { id: 'gemini-4-neon-high', display_name: 'Gemini 4 Neon (High)' },
-        { id: 'gemini-4-neon-low', display_name: 'Gemini 4 Neon (Low)' },
+        { id: 'muse-spark-1.3-contributor', display_name: 'Muse Spark 1.3 Contributor' },
       ],
     },
   ];

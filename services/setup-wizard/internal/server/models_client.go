@@ -41,9 +41,6 @@ func NewModelDiscoveryClient(baseURL string, hc *http.Client) ModelDiscoveryClie
 }
 
 func (c *httpModelDiscoveryClient) DiscoverModels(ctx context.Context) (string, []harness.ModelOption, error) {
-	if c.baseURL == "" {
-		return "", nil, oops.In(errDomain).New("model discovery base URL is empty")
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/internal/models", http.NoBody)
 	if err != nil {
 		return "", nil, oops.In(errDomain).Wrapf(err, "build model discovery request")

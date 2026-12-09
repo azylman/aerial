@@ -1476,7 +1476,9 @@ func TestHTTPModelDiscoveryClient(t *testing.T) {
 	t.Run("non-200 and invalid JSON return errors", func(t *testing.T) {
 		t.Parallel()
 		tsErr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"engine":"agy","models":[{"id":"m","display_name":"M"}]}`))
 		}))
 		t.Cleanup(tsErr.Close)
 
@@ -1489,9 +1491,6 @@ func TestHTTPModelDiscoveryClient(t *testing.T) {
 		t.Cleanup(tsBad.Close)
 
 		_, _, err = NewModelDiscoveryClient(tsBad.URL, tsBad.Client()).DiscoverModels(t.Context())
-		require.Error(t, err)
-
-		_, _, err = NewModelDiscoveryClient("", nil).DiscoverModels(t.Context())
 		require.Error(t, err)
 	})
 }

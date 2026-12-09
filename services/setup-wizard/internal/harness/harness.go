@@ -84,11 +84,9 @@ var supportedEngines = []EngineSpec{
 		DisplayName:  "Muse",
 		AuthModes:    []string{authModeOAuth},
 		SecretKeys:   []string{"MUSE_AUTH_JSON"},
-		DefaultModel: defaultGeminiModel,
+		DefaultModel: "muse-spark-1.3-contributor",
 		Models: []ModelOption{
-			{ID: defaultGeminiModel, DisplayName: "Gemini 4 Neon (Medium)"},
-			{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
-			{ID: "gemini-4-neon-low", DisplayName: "Gemini 4 Neon (Low)"},
+			{ID: "muse-spark-1.3-contributor", DisplayName: "Muse Spark 1.3 Contributor"},
 		},
 	},
 }

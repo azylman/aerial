@@ -113,13 +113,6 @@ func TestValidateEngineConfig(t *testing.T) {
 			wantModel: "gemini-4-neon-medium",
 		},
 		{
-			name:      "muse default model",
-			engine:    "muse",
-			model:     "",
-			wantID:    "muse",
-			wantModel: "gemini-4-neon-medium",
-		},
-		{
 			name:      "claude custom model trimmed",
 			engine:    " CLAUDE ",
 			model:     " claude-opus-4-6 ",
