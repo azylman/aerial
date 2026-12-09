@@ -114,11 +114,13 @@ func (f *fakeK8s) ApplyFluxGitRepository(_ context.Context, repoURL, _ string) e
 }
 
 type fakeDiscord struct {
-	id  discordbot.BotIdentity
-	err error
+	id        discordbot.BotIdentity
+	err       error
+	lastToken string
 }
 
-func (f *fakeDiscord) VerifyBotToken(_ context.Context, _ string) (discordbot.BotIdentity, error) {
+func (f *fakeDiscord) VerifyBotToken(_ context.Context, token string) (discordbot.BotIdentity, error) {
+	f.lastToken = token
 	return f.id, f.err
 }
 

@@ -185,6 +185,67 @@ func (c *Client) UpsertSecret(ctx context.Context, projectID, env, key, value st
 	return oops.In(errDomain).With("secret_key", secretKey).With("status_code", status).Errorf("create secret %q failed with status %d", secretKey, status)
 }
 
+type secretEnvelope struct {
+	Secret struct {
+		SecretValue string `json:"secretValue"`
+	} `json:"secret"`
+	SecretValue string `json:"secretValue"`
+}
+
+// GetSecret fetches a secret value from Infisical for internal server-side use (e.g. verifying
+// an already-stored bot token on Day-2 reload). The value is immediately registered with
+// pkg/sanitizer so it is redacted from logs and responses.
+func (c *Client) GetSecret(ctx context.Context, projectID, env, key string) (string, bool, error) {
+	pid := strings.TrimSpace(projectID)
+	environment := strings.TrimSpace(env)
+	secretKey := strings.TrimSpace(key)
+	if pid == "" || environment == "" || secretKey == "" {
+		return "", false, oops.In(errDomain).New("projectID, env, and key are required")
+	}
+
+	query := url.Values{}
+	query.Set("workspaceId", pid)
+	query.Set("environment", environment)
+	query.Set("secretPath", "/")
+	endpoint := "/api/v3/secrets/raw/" + url.PathEscape(secretKey) + "?" + query.Encode()
+
+	req, err := c.newRequest(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", false, err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", false, oops.In(errDomain).With("secret_key", secretKey).Wrapf(err, "get secret %q", secretKey)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", false, oops.In(errDomain).With("secret_key", secretKey).Wrapf(err, "read secret %q response", secretKey)
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return "", false, nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", false, oops.In(errDomain).With("secret_key", secretKey).With("status_code", resp.StatusCode).Errorf("get secret %q failed with status %d", secretKey, resp.StatusCode)
+	}
+
+	var envResp secretEnvelope
+	if err := json.Unmarshal(body, &envResp); err != nil {
+		return "", false, oops.In(errDomain).With("secret_key", secretKey).Wrapf(err, "decode secret %q response", secretKey)
+	}
+	val := envResp.Secret.SecretValue
+	if val == "" {
+		val = envResp.SecretValue
+	}
+	val = strings.TrimSpace(val)
+	if val == "" {
+		return "", false, nil
+	}
+	sanitizer.RegisterSensitiveTokens(val)
+	return val, true, nil
+}
+
 // SecretExists checks whether a secret key exists in Infisical without returning its value.
 func (c *Client) SecretExists(ctx context.Context, projectID, env, key string) (bool, error) {
 	pid := strings.TrimSpace(projectID)

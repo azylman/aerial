@@ -49,6 +49,7 @@ const (
 	addonX               = "x"
 	oauthYAMLPath        = "services/egress-proxy/oauth.yaml"
 	manifestStateTTL     = 15 * time.Minute
+	discordVerifyFailTTL = 30 * time.Second
 	templateCreateURL    = "https://github.com/azylman/aerial-config-example/generate"
 	testTurnTimeout      = 10 * time.Second
 )
@@ -58,6 +59,12 @@ type InfisicalClient interface {
 	ResolveProjectID(ctx context.Context, projectSlug string) (string, error)
 	UpsertSecret(ctx context.Context, projectID, env, key, value string) error
 	SecretExists(ctx context.Context, projectID, env, key string) (bool, error)
+}
+
+// secretGetter is an optional capability implemented by infisical.Client to read back
+// server-side secrets (such as DISCORD_BOT_TOKEN) strictly for internal verification.
+type secretGetter interface {
+	GetSecret(ctx context.Context, projectID, env, key string) (string, bool, error)
 }
 
 // K8sClient is the narrow Kubernetes bootstrap interface required by Server.
@@ -127,17 +134,21 @@ type Deps struct {
 
 // Server serves the setup-wizard HTTP API and static UI.
 type Server struct {
-	deps                  Deps
-	httpClient            *http.Client
-	guardMW               func(http.Handler) http.Handler
-	ghApp                 GitHubAppClient
-	mu                    sync.Mutex
-	manifestStates        map[string]time.Time
-	storedAppID           int64
-	storedInstallationID  int64
-	storedAppPEM          string
-	storedAppHTMLURL      string
-	storedDiscordBotToken string
+	deps                        Deps
+	httpClient                  *http.Client
+	guardMW                     func(http.Handler) http.Handler
+	ghApp                       GitHubAppClient
+	mu                          sync.Mutex
+	manifestStates              map[string]time.Time
+	storedAppID                 int64
+	storedInstallationID        int64
+	storedAppPEM                string
+	storedAppHTMLURL            string
+	storedDiscordBotToken       string
+	cachedDiscordBot            *discordbot.BotIdentity
+	cachedDiscordBotToken       string
+	cachedDiscordBotFailedToken string
+	cachedDiscordBotFailedUntil time.Time
 }
 
 // NewServer constructs a Server with explicit dependency injection.
@@ -231,8 +242,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	secretsPresence := map[string]bool{}
+	var projectID string
 	if s.deps.Infisical != nil {
-		projectID := s.resolveProjectID(ctx, projectSlug)
+		projectID = s.resolveProjectID(ctx, projectSlug)
 		if projectID != "" {
 			for _, key := range []string{
 				"DISCORD_BOT_TOKEN",
@@ -264,6 +276,11 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(secretsPresence) > 0 {
 		resp["configured_keys"] = secretsPresence
+	}
+	if secretsPresence["DISCORD_BOT_TOKEN"] && s.deps.Discord != nil {
+		if identity, ok := s.resolveDiscordBotIdentity(ctx, projectID); ok {
+			resp["discord_bot"] = identity
+		}
 	}
 
 	if base := strings.TrimRight(strings.TrimSpace(s.deps.EgressOAuthBaseURL), "/"); base != "" {
@@ -301,6 +318,78 @@ func (s *Server) fetchOAuthStatus(ctx context.Context, baseURL string) (any, err
 	return out, nil
 }
 
+func (s *Server) resolveStoredDiscordBotToken(ctx context.Context, projectID string) string {
+	s.mu.Lock()
+	tok := s.storedDiscordBotToken
+	s.mu.Unlock()
+	if tok != "" {
+		return tok
+	}
+	getter, ok := s.deps.Infisical.(secretGetter)
+	if !ok || getter == nil {
+		return ""
+	}
+	pid := strings.TrimSpace(projectID)
+	if pid == "" {
+		var slug string
+		if s.deps.K8s != nil {
+			if info, err := s.deps.K8s.DetectMode(ctx); err == nil {
+				slug = info.InfisicalProjectSlug
+			}
+		}
+		pid = s.resolveProjectID(ctx, slug)
+	}
+	if pid == "" {
+		return ""
+	}
+	val, found, err := getter.GetSecret(ctx, pid, s.deps.InfisicalEnv, "DISCORD_BOT_TOKEN")
+	if err != nil || !found || strings.TrimSpace(val) == "" {
+		return ""
+	}
+	trimmed := strings.TrimSpace(val)
+	s.mu.Lock()
+	if s.storedDiscordBotToken == "" {
+		s.storedDiscordBotToken = trimmed
+	}
+	s.mu.Unlock()
+	return trimmed
+}
+
+func (s *Server) resolveDiscordBotIdentity(ctx context.Context, projectID string) (discordbot.BotIdentity, bool) {
+	tok := s.resolveStoredDiscordBotToken(ctx, projectID)
+	if tok == "" {
+		return discordbot.BotIdentity{}, false
+	}
+	s.mu.Lock()
+	if s.cachedDiscordBot != nil && s.cachedDiscordBotToken == tok {
+		id := *s.cachedDiscordBot
+		s.mu.Unlock()
+		return id, true
+	}
+	if s.cachedDiscordBotFailedToken == tok && time.Now().Before(s.cachedDiscordBotFailedUntil) {
+		s.mu.Unlock()
+		return discordbot.BotIdentity{}, false
+	}
+	s.mu.Unlock()
+
+	identity, err := s.deps.Discord.VerifyBotToken(ctx, tok)
+	if err != nil {
+		s.mu.Lock()
+		s.cachedDiscordBotFailedToken = tok
+		s.cachedDiscordBotFailedUntil = time.Now().Add(discordVerifyFailTTL)
+		s.mu.Unlock()
+		return discordbot.BotIdentity{}, false
+	}
+	s.mu.Lock()
+	copied := identity
+	s.cachedDiscordBot = &copied
+	s.cachedDiscordBotToken = tok
+	s.cachedDiscordBotFailedToken = ""
+	s.cachedDiscordBotFailedUntil = time.Time{}
+	s.mu.Unlock()
+	return identity, true
+}
+
 func (s *Server) handleDiscordVerify(w http.ResponseWriter, r *http.Request) {
 	if s.deps.Discord == nil {
 		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("discord client not configured"))
@@ -313,13 +402,22 @@ func (s *Server) handleDiscordVerify(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	identity, err := s.deps.Discord.VerifyBotToken(r.Context(), req.BotToken)
+	token := strings.TrimSpace(req.BotToken)
+	if token == "" {
+		token = s.resolveStoredDiscordBotToken(r.Context(), "")
+	}
+	identity, err := s.deps.Discord.VerifyBotToken(r.Context(), token)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 	s.mu.Lock()
-	s.storedDiscordBotToken = strings.TrimSpace(req.BotToken)
+	s.storedDiscordBotToken = token
+	copied := identity
+	s.cachedDiscordBot = &copied
+	s.cachedDiscordBotToken = token
+	s.cachedDiscordBotFailedToken = ""
+	s.cachedDiscordBotFailedUntil = time.Time{}
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, identity)
 }

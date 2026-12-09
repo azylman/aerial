@@ -133,7 +133,7 @@ func TestDetectMode_Day2WithDynamicSlug(t *testing.T) {
 		case "/apis/external-secrets.io/v1/namespaces/default/secretstores/infisical":
 			_, _ = w.Write([]byte(`{"spec":{"provider":{"infisical":{"secretsScope":{"projectSlug":"fallback-slug"}}}}}`))
 		case "/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/aerial-config":
-			_, _ = w.Write([]byte(`{"metadata":{"name":"aerial-config"}}`))
+			_, _ = w.Write([]byte(`{"metadata":{"name":"aerial-config"},"spec":{"url":"https://github.com/org/aerial-config.git"}}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -149,6 +149,7 @@ func TestDetectMode_Day2WithDynamicSlug(t *testing.T) {
 	assert.True(t, info.HasSecretStore)
 	assert.True(t, info.HasGitRepository)
 	assert.Equal(t, "custom-homelab", info.InfisicalProjectSlug)
+	assert.Equal(t, "https://github.com/org/aerial-config.git", info.ConfigRepoURL)
 }
 
 func TestDetectMode_Day2WithFluxSystemFallback(t *testing.T) {
