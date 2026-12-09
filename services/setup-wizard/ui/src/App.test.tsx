@@ -71,9 +71,9 @@ describe('App', () => {
       { button: /Discord/i, heading: 'Discord Bot' },
       { button: /Repo/i, heading: 'Config Repository' },
       { button: /Engines/i, heading: 'AI Engines' },
-      { button: /Add-ons/i, heading: 'Add-ons' },
-      { button: /Configure/i, heading: 'Configure Add-ons' },
-      { button: /Ready/i, heading: 'Ready' },
+      { button: /Add-ons/i, heading: 'Connect Your Apps' },
+      { button: /Configure/i, heading: 'Connect Apps' },
+      { button: /Ready/i, heading: 'Aerial is ready!' },
     ];
 
     const nav = screen.getByRole('navigation');

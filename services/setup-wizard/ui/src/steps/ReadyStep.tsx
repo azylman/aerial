@@ -9,6 +9,12 @@ type ActionState =
   | { kind: 'success'; message: string }
   | { kind: 'error'; message: string };
 
+const READY_HERO_ICON = (
+  <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M20 6L9 17l-5-5" />
+  </svg>
+);
+
 function detectTimezone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
 }
@@ -97,35 +103,50 @@ export default function ReadyStep() {
   }
 
   return (
-    <section className="wizard-card" aria-labelledby="step-ready-heading">
-      <div>
-        <h1 id="step-ready-heading" className="wizard-heading">
-          Ready
+    <section className="screen-card screen-card-centered" aria-labelledby="step-ready-heading">
+      <div className="screen-hero">
+        <div className="hero-badge hero-badge-ok" aria-hidden="true">
+          {READY_HERO_ICON}
+        </div>
+        <h1 id="step-ready-heading" className="screen-title">
+          {assistantName} is ready!
         </h1>
-        <p className="wizard-subtitle">
-          {assistantName} is ready — run a live Discord test turn, enable starter routines, or copy a starter prompt to say hello.
+        <p className="screen-subtitle">
+          Verify your live connection in Discord, enable starter routines, or paste the starter prompt below.
         </p>
       </div>
 
-      <div className="ready-actions-grid">
-        <form className="action-card" onSubmit={(e) => void handleTestTurn(e)}>
-          <h2 className="action-card-title">Send Live Discord Test</h2>
-          <p className="action-card-desc">
+      <div className="ready-cards-stack">
+        <form className="ready-card" onSubmit={(e) => void handleTestTurn(e)}>
+          <div className="ready-card-header">
+            <strong>Send Test Message to Discord</strong>
+            <span className="badge badge-info">Live verification</span>
+          </div>
+          <p className="ready-card-desc">
             Enqueue a quick hello turn to verify your Discord bot and AI engine end-to-end.
           </p>
-          <div className="form-field">
+          <div className="field">
             <label className="form-label" htmlFor="ready-test-channel">
               Discord Channel ID
             </label>
-            <input
-              id="ready-test-channel"
-              type="text"
-              className="form-input"
-              value={testChannelId}
-              onChange={(e) => setTestChannelId(e.target.value)}
-              placeholder="123456789012345678"
-              required
-            />
+            <div className="input-action-row">
+              <input
+                id="ready-test-channel"
+                type="text"
+                className="form-input"
+                value={testChannelId}
+                onChange={(e) => setTestChannelId(e.target.value)}
+                placeholder="123456789012345678"
+                required
+              />
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={testState.kind === 'submitting' || !testChannelId.trim()}
+              >
+                {testState.kind === 'submitting' ? 'Sending...' : 'Send Test Turn'}
+              </button>
+            </div>
           </div>
           {testState.kind === 'success' ? (
             <StatusBanner variant="success" message={testState.message} />
@@ -133,45 +154,43 @@ export default function ReadyStep() {
           {testState.kind === 'error' ? (
             <StatusBanner variant="error" message={testState.message} />
           ) : null}
-          <button
-            type="submit"
-            className="btn-primary"
-            disabled={testState.kind === 'submitting' || !testChannelId.trim()}
-          >
-            {testState.kind === 'submitting' ? 'Sending...' : 'Send Test Turn'}
-          </button>
         </form>
 
-        <form className="action-card" onSubmit={(e) => void handleClusterHeartbeat(e)}>
-          <h2 className="action-card-title">Cluster Telemetry Heartbeat</h2>
-          <p className="action-card-desc">
+        <form className="ready-card" onSubmit={(e) => void handleClusterHeartbeat(e)}>
+          <div className="ready-card-header">
+            <strong>Cluster Telemetry Heartbeat</strong>
+            <span className="badge badge-ok">2h alert</span>
+          </div>
+          <p className="ready-card-desc">
             Monitor cluster health in the background and alert your system channel on issues.
           </p>
-          <div className="form-field">
-            <label className="form-label" htmlFor="ready-hb-channel">
-              System Channel ID
-            </label>
-            <input
-              id="ready-hb-channel"
-              type="text"
-              className="form-input"
-              value={hbChannelId}
-              onChange={(e) => setHbChannelId(e.target.value)}
-              placeholder="123456789012345678"
-              required
-            />
-          </div>
-          <div className="form-field">
-            <label className="form-label" htmlFor="ready-hb-tz">
-              Timezone
-            </label>
-            <input
-              id="ready-hb-tz"
-              type="text"
-              className="form-input"
-              value={hbTimezone}
-              onChange={(e) => setHbTimezone(e.target.value)}
-            />
+          <div className="grid-2">
+            <div className="field">
+              <label className="form-label" htmlFor="ready-hb-channel">
+                System Channel ID
+              </label>
+              <input
+                id="ready-hb-channel"
+                type="text"
+                className="form-input"
+                value={hbChannelId}
+                onChange={(e) => setHbChannelId(e.target.value)}
+                placeholder="123456789012345678"
+                required
+              />
+            </div>
+            <div className="field">
+              <label className="form-label" htmlFor="ready-hb-tz">
+                Timezone
+              </label>
+              <input
+                id="ready-hb-tz"
+                type="text"
+                className="form-input"
+                value={hbTimezone}
+                onChange={(e) => setHbTimezone(e.target.value)}
+              />
+            </div>
           </div>
           {hbState.kind === 'success' ? (
             <StatusBanner variant="success" message={hbState.message} />
@@ -179,45 +198,52 @@ export default function ReadyStep() {
           {hbState.kind === 'error' ? (
             <StatusBanner variant="error" message={hbState.message} />
           ) : null}
-          <button
-            type="submit"
-            className="btn-secondary"
-            disabled={hbState.kind === 'submitting' || !hbChannelId.trim()}
-          >
-            {hbState.kind === 'submitting' ? 'Enabling...' : 'Enable Cluster Heartbeat'}
-          </button>
+          <div>
+            <button
+              type="submit"
+              className="btn btn-secondary btn-sm"
+              disabled={hbState.kind === 'submitting' || !hbChannelId.trim()}
+            >
+              {hbState.kind === 'submitting' ? 'Enabling...' : 'Enable Cluster Heartbeat'}
+            </button>
+          </div>
         </form>
 
-        <form className="action-card" onSubmit={(e) => void handleMorningBrief(e)}>
-          <h2 className="action-card-title">Morning Brief Routine</h2>
-          <p className="action-card-desc">
+        <form className="ready-card" onSubmit={(e) => void handleMorningBrief(e)}>
+          <div className="ready-card-header">
+            <strong>Morning Brief Routine</strong>
+            <span className="badge badge-ok">Daily brief</span>
+          </div>
+          <p className="ready-card-desc">
             Schedule a daily morning summary delivered directly to your chosen Discord channel.
           </p>
-          <div className="form-field">
-            <label className="form-label" htmlFor="ready-brief-channel">
-              Brief Channel ID
-            </label>
-            <input
-              id="ready-brief-channel"
-              type="text"
-              className="form-input"
-              value={briefChannelId}
-              onChange={(e) => setBriefChannelId(e.target.value)}
-              placeholder="123456789012345678"
-              required
-            />
-          </div>
-          <div className="form-field">
-            <label className="form-label" htmlFor="ready-brief-tz">
-              Timezone
-            </label>
-            <input
-              id="ready-brief-tz"
-              type="text"
-              className="form-input"
-              value={briefTimezone}
-              onChange={(e) => setBriefTimezone(e.target.value)}
-            />
+          <div className="grid-2">
+            <div className="field">
+              <label className="form-label" htmlFor="ready-brief-channel">
+                Brief Channel ID
+              </label>
+              <input
+                id="ready-brief-channel"
+                type="text"
+                className="form-input"
+                value={briefChannelId}
+                onChange={(e) => setBriefChannelId(e.target.value)}
+                placeholder="123456789012345678"
+                required
+              />
+            </div>
+            <div className="field">
+              <label className="form-label" htmlFor="ready-brief-tz">
+                Timezone
+              </label>
+              <input
+                id="ready-brief-tz"
+                type="text"
+                className="form-input"
+                value={briefTimezone}
+                onChange={(e) => setBriefTimezone(e.target.value)}
+              />
+            </div>
           </div>
           {briefState.kind === 'success' ? (
             <StatusBanner variant="success" message={briefState.message} />
@@ -225,37 +251,32 @@ export default function ReadyStep() {
           {briefState.kind === 'error' ? (
             <StatusBanner variant="error" message={briefState.message} />
           ) : null}
-          <button
-            type="submit"
-            className="btn-secondary"
-            disabled={briefState.kind === 'submitting' || !briefChannelId.trim()}
-          >
-            {briefState.kind === 'submitting' ? 'Enabling...' : 'Enable Morning Brief'}
-          </button>
-        </form>
-
-        <div className="action-card">
-          <h2 className="action-card-title">Starter Prompt</h2>
-          <p className="action-card-desc">
-            Copy this prompt into Discord to kick off your first conversation with {assistantName}.
-          </p>
-          <pre className="prompt-box">{starterPrompt}</pre>
-          {copyState === 'error' ? (
-            <StatusBanner variant="error" message="Unable to copy to clipboard. Please select and copy the prompt manually." />
-          ) : null}
-          <div className="btn-row">
-            <button type="button" className="btn-secondary" onClick={() => void handleCopyPrompt()}>
-              {copyState === 'copied' ? 'Copied!' : 'Copy Starter Prompt'}
+          <div>
+            <button
+              type="submit"
+              className="btn btn-secondary btn-sm"
+              disabled={briefState.kind === 'submitting' || !briefChannelId.trim()}
+            >
+              {briefState.kind === 'submitting' ? 'Enabling...' : 'Enable Morning Brief'}
             </button>
           </div>
-        </div>
+        </form>
       </div>
 
-      <div className="step-footer">
-        <button type="button" className="btn-secondary" onClick={() => setStep(5)}>
-          Back to Add-ons
+      <pre className="prompt-box">{starterPrompt}</pre>
+      {copyState === 'error' ? (
+        <StatusBanner variant="error" message="Unable to copy to clipboard. Please select and copy the prompt manually." />
+      ) : null}
+
+      <div className="ready-actions">
+        <button type="button" className="btn btn-primary btn-lg" onClick={() => void handleCopyPrompt()}>
+          {copyState === 'copied' ? 'Copied!' : 'Copy Starter Message'}
         </button>
       </div>
+
+      <button type="button" className="text-link-btn" onClick={() => setStep(5)}>
+        Connect more apps
+      </button>
     </section>
   );
 }

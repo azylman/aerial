@@ -84,7 +84,7 @@ describe('AddonsPickerStep', () => {
       expect(screen.getByText('Google Workspace')).toBeTruthy();
     });
 
-    const configureBtn = screen.getByRole('button', { name: 'Configure Selected →' });
+    const configureBtn = screen.getByRole('button', { name: 'Continue →' });
     expect((configureBtn as HTMLButtonElement).disabled).toBe(true);
 
     const googleCard = screen.getByRole('button', { name: /Google Workspace/ });
@@ -111,10 +111,10 @@ describe('AddonsPickerStep', () => {
       expect(screen.getByText('Cloudflare')).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Skip to Finish' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
     expect(useWizardStore.getState().currentStep).toBe(7);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
     expect(useWizardStore.getState().currentStep).toBe(4);
   });
 

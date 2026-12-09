@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactElement } from 'react';
 import type { ConfigureAddonRequest, ConfigureAddonResponse, SocialAccountInput } from '../api/schemas';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore } from '../store/wizardStore';
@@ -35,6 +35,53 @@ const ADDON_TITLES: Readonly<Record<string, string>> = {
   homeassistant: 'Home Assistant',
   cloudflare: 'Cloudflare',
 };
+
+const ADDON_SUBTITLES: Readonly<Record<string, string>> = {
+  google: 'Connect Gmail and Google Calendar with optional 30-minute inbox & calendar heartbeat alerts.',
+  homeassistant: 'Control lights, sensors, and automations via your local Home Assistant instance.',
+  cloudflare: 'Manage DNS records, Workers, and Zero Trust tunnels through Cloudflare.',
+  bluesky: 'Configure one or more Bluesky accounts with write approval gates and reply/mention/DM watches.',
+  x: 'Register a single OAuth 2.0 callback URL in the X Developer Portal, then connect as many accounts as you need.',
+};
+
+const ADDON_HERO_ICONS: Readonly<Record<string, ReactElement>> = {
+  google: (
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="4" width="20" height="16" rx="2" />
+      <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+    </svg>
+  ),
+  homeassistant: (
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+      <polyline points="9 22 9 12 15 12 15 22" />
+    </svg>
+  ),
+  cloudflare: (
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+    </svg>
+  ),
+  bluesky: (
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 10.8c-1.1-2.3-4.1-6.5-7-8.2C2.3 1 1 2.2 1 5.2c0 2.9 1.1 7.3 2.5 8.9 1.5 1.7 3.8 1.5 5.4.8-2.4.7-4.5 2.4-2.8 5.2 1.7 2.7 4.9.5 5.9-2.2 1 2.7 4.2 4.9 5.9 2.2 1.7-2.8-.4-4.5-2.8-5.2 1.6.7 3.9.9 5.4-.8 1.4-1.6 2.5-6 2.5-8.9 0-3-1.3-4.2-4-2.6-2.9 1.7-5.9 5.9-7 8.2Z" />
+    </svg>
+  ),
+  x: (
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 4l16 16M20 4L4 20" />
+    </svg>
+  ),
+};
+
+const DEFAULT_HERO_ICON = (
+  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="3" y="3" width="7" height="7" rx="1.5" />
+    <rect x="14" y="3" width="7" height="7" rx="1.5" />
+    <rect x="14" y="14" width="7" height="7" rx="1.5" />
+    <rect x="3" y="14" width="7" height="7" rx="1.5" />
+  </svg>
+);
 
 function toEnvSegment(alias: string): string {
   return alias
@@ -113,16 +160,21 @@ export default function AddonConfigStep() {
 
   if (selectedAddons.length === 0) {
     return (
-      <section className="wizard-card" aria-labelledby="step-addon-config-heading">
-        <h1 id="step-addon-config-heading" className="wizard-heading">
-          Configure Add-ons
-        </h1>
-        <p className="wizard-subtitle">No add-ons are currently queued for configuration.</p>
-        <div className="btn-row">
-          <button type="button" className="btn-secondary" onClick={() => setStep(5)}>
+      <section className="screen-card screen-card-centered" aria-labelledby="step-addon-config-heading">
+        <div className="screen-hero">
+          <div className="hero-badge hero-badge-accent" aria-hidden="true">
+            {DEFAULT_HERO_ICON}
+          </div>
+          <h1 id="step-addon-config-heading" className="screen-title">
+            Connect Apps
+          </h1>
+          <p className="screen-subtitle">No add-ons are currently queued for configuration.</p>
+        </div>
+        <div className="screen-footer screen-footer-centered">
+          <button type="button" className="btn btn-secondary" onClick={() => setStep(5)}>
             Choose Add-ons
           </button>
-          <button type="button" className="btn-primary" onClick={() => setStep(7)}>
+          <button type="button" className="btn btn-primary" onClick={() => setStep(7)}>
             Continue to Finish →
           </button>
         </div>
@@ -133,6 +185,11 @@ export default function AddonConfigStep() {
   const safeIndex = Math.min(queueIndex, selectedAddons.length - 1);
   const currentAddon = selectedAddons[safeIndex]!;
   const displayName = ADDON_TITLES[currentAddon] ?? currentAddon;
+  const addonSubtitle =
+    ADDON_SUBTITLES[currentAddon] ??
+    'Secrets are write-only and stored directly in your cluster secret store.';
+  const heroIcon = ADDON_HERO_ICONS[currentAddon] ?? DEFAULT_HERO_ICON;
+  const configuredKeys = status?.configured_keys ?? {};
   const isLastInQueue = safeIndex >= selectedAddons.length - 1;
 
   function moveNext(): void {
@@ -261,19 +318,18 @@ export default function AddonConfigStep() {
   }
 
   return (
-    <section className="wizard-card" aria-labelledby="step-addon-config-heading">
-      <div className="queue-header">
-        <div>
-          <h1 id="step-addon-config-heading" className="wizard-heading">
-            Configure {displayName}
-          </h1>
-          <p className="wizard-subtitle">
-            Secrets are write-only and stored directly in your cluster secret store.
-          </p>
-        </div>
-        <span className="queue-progress" aria-live="polite">
+    <section className="screen-card" aria-labelledby="step-addon-config-heading">
+      <div className="screen-hero">
+        <span className="step-pill" aria-live="polite">
           App {safeIndex + 1} of {selectedAddons.length}
         </span>
+        <div className="hero-badge hero-badge-accent" aria-hidden="true">
+          {heroIcon}
+        </div>
+        <h1 id="step-addon-config-heading" className="screen-title">
+          Connect {displayName}
+        </h1>
+        <p className="screen-subtitle">{addonSubtitle}</p>
       </div>
 
       {status?.oauth_status_error && (currentAddon === 'google' || currentAddon === 'x') ? (
@@ -282,14 +338,19 @@ export default function AddonConfigStep() {
         </div>
       ) : null}
 
-      <form className="addon-form" onSubmit={(e) => void handleSubmit(e)}>
+      <form className="form-surface" onSubmit={(e) => void handleSubmit(e)}>
         {currentAddon === 'google' ? (
           <>
-            <div className="form-grid">
-              <div className="form-field">
-                <label className="form-label" htmlFor="google-client-id">
-                  Google OAuth Client ID
-                </label>
+            <div className="grid-2">
+              <div className="field">
+                <div className="field-label-row">
+                  <label className="form-label" htmlFor="google-client-id">
+                    Google OAuth Client ID
+                  </label>
+                  {configuredKeys['GOOGLE_OAUTH_CLIENT_ID'] ? (
+                    <span className="badge badge-ok">Configured</span>
+                  ) : null}
+                </div>
                 <input
                   id="google-client-id"
                   type="text"
@@ -300,10 +361,15 @@ export default function AddonConfigStep() {
                   autoComplete="off"
                 />
               </div>
-              <div className="form-field">
-                <label className="form-label" htmlFor="google-client-secret">
-                  Google OAuth Client Secret
-                </label>
+              <div className="field">
+                <div className="field-label-row">
+                  <label className="form-label" htmlFor="google-client-secret">
+                    Google OAuth Client Secret
+                  </label>
+                  {configuredKeys['GOOGLE_OAUTH_CLIENT_SECRET'] ? (
+                    <span className="badge badge-ok">Configured</span>
+                  ) : null}
+                </div>
                 <input
                   id="google-client-secret"
                   type="password"
@@ -314,7 +380,7 @@ export default function AddonConfigStep() {
                   autoComplete="off"
                 />
               </div>
-              <div className="form-field">
+              <div className="field">
                 <label className="form-label" htmlFor="google-primary-email">
                   Primary Email (optional)
                 </label>
@@ -327,7 +393,7 @@ export default function AddonConfigStep() {
                   placeholder="you@example.com"
                 />
               </div>
-              <div className="form-field">
+              <div className="field">
                 <label className="form-label" htmlFor="google-assistant-email">
                   Assistant Email (optional)
                 </label>
@@ -340,7 +406,7 @@ export default function AddonConfigStep() {
                   placeholder="assistant@example.com"
                 />
               </div>
-              <div className="form-field">
+              <div className="field">
                 <label className="form-label" htmlFor="google-channel-id">
                   Discord Channel ID (optional)
                 </label>
@@ -353,7 +419,7 @@ export default function AddonConfigStep() {
                   placeholder="123456789012345678"
                 />
               </div>
-              <div className="form-field">
+              <div className="field">
                 <label className="form-label" htmlFor="google-timezone">
                   Timezone
                 </label>
@@ -366,22 +432,31 @@ export default function AddonConfigStep() {
                 />
               </div>
             </div>
-            <div className="checkbox-row">
-              <label className="checkbox-label">
-                <input type="checkbox" checked={enableGmail} onChange={(e) => setEnableGmail(e.target.checked)} />
-                Enable Gmail
+            <div className="switch-group">
+              <label className="switch-row">
+                <span className="switch-label">Enable Gmail</span>
+                <span className="switch">
+                  <input type="checkbox" checked={enableGmail} onChange={(e) => setEnableGmail(e.target.checked)} />
+                  <span className="switch-track" aria-hidden="true" />
+                </span>
               </label>
-              <label className="checkbox-label">
-                <input type="checkbox" checked={enableCalendar} onChange={(e) => setEnableCalendar(e.target.checked)} />
-                Enable Calendar
+              <label className="switch-row">
+                <span className="switch-label">Enable Calendar</span>
+                <span className="switch">
+                  <input type="checkbox" checked={enableCalendar} onChange={(e) => setEnableCalendar(e.target.checked)} />
+                  <span className="switch-track" aria-hidden="true" />
+                </span>
               </label>
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={provisionHeartbeat}
-                  onChange={(e) => setProvisionHeartbeat(e.target.checked)}
-                />
-                Enable Inbox & Calendar Heartbeat
+              <label className="switch-row">
+                <span className="switch-label">Enable Inbox &amp; Calendar Heartbeat</span>
+                <span className="switch">
+                  <input
+                    type="checkbox"
+                    checked={provisionHeartbeat}
+                    onChange={(e) => setProvisionHeartbeat(e.target.checked)}
+                  />
+                  <span className="switch-track" aria-hidden="true" />
+                </span>
               </label>
             </div>
           </>
@@ -389,6 +464,12 @@ export default function AddonConfigStep() {
 
         {currentAddon === 'bluesky' ? (
           <div className="account-list">
+            <div className="panel-subhead">
+              <strong>Bluesky Accounts</strong>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={addBskyAccount}>
+                + Add Bluesky Account
+              </button>
+            </div>
             {bskyAccounts.map((acct, idx) => (
               <div key={acct.id} className="account-card">
                 <div className="account-card-header">
@@ -396,15 +477,15 @@ export default function AddonConfigStep() {
                   {bskyAccounts.length > 1 ? (
                     <button
                       type="button"
-                      className="btn-secondary"
+                      className="btn btn-secondary btn-sm"
                       onClick={() => setBskyAccounts((prev) => prev.filter((item) => item.id !== acct.id))}
                     >
                       Remove
                     </button>
                   ) : null}
                 </div>
-                <div className="form-grid">
-                  <div className="form-field">
+                <div className="grid-2">
+                  <div className="field">
                     <label className="form-label" htmlFor={`bsky-alias-${acct.id}`}>
                       Alias
                     </label>
@@ -422,7 +503,7 @@ export default function AddonConfigStep() {
                       required
                     />
                   </div>
-                  <div className="form-field">
+                  <div className="field">
                     <label className="form-label" htmlFor={`bsky-handle-${acct.id}`}>
                       Handle
                     </label>
@@ -440,7 +521,7 @@ export default function AddonConfigStep() {
                       required
                     />
                   </div>
-                  <div className="form-field">
+                  <div className="field">
                     <label className="form-label" htmlFor={`bsky-pw-${acct.id}`}>
                       App Password
                     </label>
@@ -458,7 +539,7 @@ export default function AddonConfigStep() {
                       autoComplete="off"
                     />
                   </div>
-                  <div className="form-field">
+                  <div className="field">
                     <label className="form-label" htmlFor={`bsky-ch-${acct.id}`}>
                       Notification Channel ID (optional)
                     </label>
@@ -476,46 +557,47 @@ export default function AddonConfigStep() {
                     />
                   </div>
                 </div>
-                <div className="checkbox-row">
-                  <label className="checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={acct.requireApproval}
-                      onChange={(e) =>
-                        setBskyAccounts((prev) =>
-                          prev.map((item) => (item.id === acct.id ? { ...item, requireApproval: e.target.checked } : item)),
-                        )
-                      }
-                    />
-                    Require approval before posting
+                <div className="switch-group">
+                  <label className="switch-row">
+                    <span className="switch-label">Require approval before posting</span>
+                    <span className="switch">
+                      <input
+                        type="checkbox"
+                        checked={acct.requireApproval}
+                        onChange={(e) =>
+                          setBskyAccounts((prev) =>
+                            prev.map((item) => (item.id === acct.id ? { ...item, requireApproval: e.target.checked } : item)),
+                          )
+                        }
+                      />
+                      <span className="switch-track" aria-hidden="true" />
+                    </span>
                   </label>
-                  <label className="checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={acct.watchEvents}
-                      onChange={(e) =>
-                        setBskyAccounts((prev) =>
-                          prev.map((item) => (item.id === acct.id ? { ...item, watchEvents: e.target.checked } : item)),
-                        )
-                      }
-                    />
-                    Watch mentions
+                  <label className="switch-row">
+                    <span className="switch-label">Watch mentions</span>
+                    <span className="switch">
+                      <input
+                        type="checkbox"
+                        checked={acct.watchEvents}
+                        onChange={(e) =>
+                          setBskyAccounts((prev) =>
+                            prev.map((item) => (item.id === acct.id ? { ...item, watchEvents: e.target.checked } : item)),
+                          )
+                        }
+                      />
+                      <span className="switch-track" aria-hidden="true" />
+                    </span>
                   </label>
                 </div>
               </div>
             ))}
-            <div>
-              <button type="button" className="btn-secondary" onClick={addBskyAccount}>
-                + Add Bluesky Account
-              </button>
-            </div>
           </div>
         ) : null}
 
         {currentAddon === 'x' ? (
           <>
-            <div className="form-grid">
-              <div className="form-field">
+            <div className="grid-2">
+              <div className="field">
                 <label className="form-label" htmlFor="x-client-id">
                   X OAuth Client ID
                 </label>
@@ -529,10 +611,15 @@ export default function AddonConfigStep() {
                   required
                 />
               </div>
-              <div className="form-field">
-                <label className="form-label" htmlFor="x-client-secret">
-                  X OAuth Client Secret
-                </label>
+              <div className="field">
+                <div className="field-label-row">
+                  <label className="form-label" htmlFor="x-client-secret">
+                    X OAuth Client Secret
+                  </label>
+                  {configuredKeys['X_OAUTH_CLIENT_SECRET'] ? (
+                    <span className="badge badge-ok">Configured</span>
+                  ) : null}
+                </div>
                 <input
                   id="x-client-secret"
                   type="password"
@@ -543,7 +630,7 @@ export default function AddonConfigStep() {
                   autoComplete="off"
                 />
               </div>
-              <div className="form-field">
+              <div className="field">
                 <label className="form-label" htmlFor="x-callback-base">
                   HTTPS Callback Base URL
                 </label>
@@ -559,6 +646,12 @@ export default function AddonConfigStep() {
               </div>
             </div>
             <div className="account-list">
+              <div className="panel-subhead">
+                <strong>X Accounts</strong>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={addXAccount}>
+                  + Add X Account
+                </button>
+              </div>
               {xAccounts.map((acct, idx) => (
                 <div key={acct.id} className="account-card">
                   <div className="account-card-header">
@@ -566,15 +659,15 @@ export default function AddonConfigStep() {
                     {xAccounts.length > 1 ? (
                       <button
                         type="button"
-                        className="btn-secondary"
+                        className="btn btn-secondary btn-sm"
                         onClick={() => setXAccounts((prev) => prev.filter((item) => item.id !== acct.id))}
                       >
                         Remove
                       </button>
                     ) : null}
                   </div>
-                  <div className="form-grid">
-                    <div className="form-field">
+                  <div className="grid-2">
+                    <div className="field">
                       <label className="form-label" htmlFor={`x-alias-${acct.id}`}>
                         Alias
                       </label>
@@ -592,7 +685,7 @@ export default function AddonConfigStep() {
                         required
                       />
                     </div>
-                    <div className="form-field">
+                    <div className="field">
                       <label className="form-label" htmlFor={`x-scopes-${acct.id}`}>
                         Scopes (comma-separated)
                       </label>
@@ -611,18 +704,13 @@ export default function AddonConfigStep() {
                   </div>
                 </div>
               ))}
-              <div>
-                <button type="button" className="btn-secondary" onClick={addXAccount}>
-                  + Add X Account
-                </button>
-              </div>
             </div>
           </>
         ) : null}
 
         {currentAddon === 'homeassistant' ? (
-          <div className="form-grid">
-            <div className="form-field">
+          <div className="grid-2">
+            <div className="field">
               <label className="form-label" htmlFor="ha-url">
                 Home Assistant URL
               </label>
@@ -636,10 +724,15 @@ export default function AddonConfigStep() {
                 required
               />
             </div>
-            <div className="form-field">
-              <label className="form-label" htmlFor="ha-token">
-                Long-Lived Access Token
-              </label>
+            <div className="field">
+              <div className="field-label-row">
+                <label className="form-label" htmlFor="ha-token">
+                  Long-Lived Access Token
+                </label>
+                {configuredKeys['HA_TOKEN'] ? (
+                  <span className="badge badge-ok">Configured</span>
+                ) : null}
+              </div>
               <input
                 id="ha-token"
                 type="password"
@@ -655,10 +748,15 @@ export default function AddonConfigStep() {
         ) : null}
 
         {currentAddon === 'cloudflare' ? (
-          <div className="form-field">
-            <label className="form-label" htmlFor="cf-token">
-              Cloudflare API Token
-            </label>
+          <div className="field">
+            <div className="field-label-row">
+              <label className="form-label" htmlFor="cf-token">
+                Cloudflare API Token
+              </label>
+              {configuredKeys['CLOUDFLARE_MCP_TOKEN'] ? (
+                <span className="badge badge-ok">Configured</span>
+              ) : null}
+            </div>
             <input
               id="cf-token"
               type="password"
@@ -699,23 +797,23 @@ export default function AddonConfigStep() {
           </>
         ) : null}
 
-        <div className="step-footer">
-          <button type="button" className="btn-secondary" onClick={() => setStep(5)}>
-            Back to Add-ons
+        <div className="screen-footer">
+          <button type="button" className="btn btn-ghost" onClick={() => setStep(5)}>
+            ← Back
           </button>
-          <div className="btn-row">
-            <button type="button" className="btn-secondary" onClick={moveNext}>
+          <div className="footer-right">
+            <button type="button" className="btn btn-ghost" onClick={moveNext}>
               {isLastInQueue ? 'Skip to Finish' : 'Skip App'}
             </button>
             <button
               type="submit"
-              className="btn-primary"
+              className="btn btn-primary"
               disabled={submitState.kind === 'submitting'}
             >
               {submitState.kind === 'submitting' ? 'Saving...' : `Save ${displayName}`}
             </button>
             {submitState.kind === 'success' ? (
-              <button type="button" className="btn-primary" onClick={moveNext}>
+              <button type="button" className="btn btn-primary" onClick={moveNext}>
                 {isLastInQueue ? 'Finish Setup →' : 'Next App →'}
               </button>
             ) : null}
