@@ -103,7 +103,6 @@ func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server
 	return server.Deps{
 		GuardOptions: guard.Options{
 			AllowedHosts: allowedHosts,
-			SetupToken:   strings.TrimSpace(getenv("SETUP_TOKEN")),
 		},
 		Infisical:               infClient,
 		K8s:                     k8sClient,

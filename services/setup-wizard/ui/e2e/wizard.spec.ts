@@ -1,5 +1,4 @@
 import { expect, test, type Page } from '@playwright/test';
-import { E2E_SETUP_TOKEN } from './constants.ts';
 
 const DAY2_STATUS_FIXTURE = {
   mode: 'day2',
@@ -56,11 +55,7 @@ function attachDiagnostics(page: Page): PageDiagnostics {
 
   page.on('console', (msg) => {
     if (msg.type() === 'error') {
-      const text = msg.text();
-      // Ignore expected 401 network log from initial unauthenticated probe.
-      if (!text.includes('401')) {
-        diag.consoleErrors.push(text);
-      }
+      diag.consoleErrors.push(msg.text());
     }
   });
   page.on('pageerror', (err) => {
@@ -89,12 +84,6 @@ function attachDiagnostics(page: Page): PageDiagnostics {
 
 async function installApiMocks(page: Page): Promise<void> {
   await page.route('**/api/status', async (route) => {
-    const token = route.request().headers()['x-aerial-setup-token'];
-    if (token !== E2E_SETUP_TOKEN) {
-      // Forward unauthenticated requests to the real setup-wizard Go binary so guard.go returns 401.
-      await route.continue();
-      return;
-    }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -103,11 +92,6 @@ async function installApiMocks(page: Page): Promise<void> {
   });
 
   await page.route('**/api/models', async (route) => {
-    const token = route.request().headers()['x-aerial-setup-token'];
-    if (token !== E2E_SETUP_TOKEN) {
-      await route.continue();
-      return;
-    }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -116,11 +100,6 @@ async function installApiMocks(page: Page): Promise<void> {
   });
 
   await page.route('**/api/discord/channel/*', async (route) => {
-    const token = route.request().headers()['x-aerial-setup-token'];
-    if (token !== E2E_SETUP_TOKEN) {
-      await route.continue();
-      return;
-    }
     const url = new URL(route.request().url());
     const id = url.pathname.split('/').pop() ?? '123456789012345678';
     await route.fulfill({
@@ -136,13 +115,6 @@ async function installApiMocks(page: Page): Promise<void> {
   });
 }
 
-async function unlockWithToken(page: Page): Promise<void> {
-  await expect(page.getByRole('heading', { name: 'Enter Setup Token' })).toBeVisible();
-  await page.getByLabel('Setup token', { exact: true }).fill(E2E_SETUP_TOKEN);
-  await page.getByRole('button', { name: 'Unlock Setup' }).click();
-  await expect(page.locator('.status-pill')).toHaveText('Connected');
-}
-
 async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   const overflow = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
@@ -151,7 +123,7 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
   expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
 }
 
-test('unauthenticated 401 renders AuthGate without native prompt, unlocks, and navigates all 8 steps', async ({
+test('connects without AuthGate, has zero native prompts, and navigates all 8 steps', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -159,7 +131,7 @@ test('unauthenticated 401 renders AuthGate without native prompt, unlocks, and n
   await installApiMocks(page);
 
   await page.goto('/');
-  await unlockWithToken(page);
+  await expect(page.locator('.status-pill')).toHaveText('Connected');
 
   // Zero native browser dialogs (window.prompt/alert/confirm).
   expect(diag.dialogs).toEqual([]);
@@ -230,8 +202,7 @@ test('mobile viewport (390x844) renders cleanly with zero horizontal overflow', 
   await installApiMocks(page);
 
   await page.goto('/');
-  await assertNoHorizontalOverflow(page);
-  await unlockWithToken(page);
+  await expect(page.locator('.status-pill')).toHaveText('Connected');
   await assertNoHorizontalOverflow(page);
 
   await page.locator('.step-dots').getByRole('button', { name: /Webhooks/ }).click();
