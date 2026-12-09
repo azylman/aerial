@@ -32,6 +32,7 @@ const (
 	defaultEgressOAuth         = "http://egress-proxy.default.svc.cluster.local:4032"
 	defaultInfisicalURL        = "http://infisical.default.svc.cluster.local:8080"
 	defaultEriRestateHealthURL = "http://eri-restate-health.default.svc.cluster.local:4028"
+	defaultEriURL              = "http://eri.aerial"
 )
 
 func exitOnErr(err error, exit func(int)) {
@@ -106,6 +107,7 @@ func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server
 		Haro:                    haroclient.NewClient(envOrDefault(getenv, "HARO_URL", defaultHaroURL), "", nil),
 		ModelDiscovery:          server.NewModelDiscoveryClient(envOrDefault(getenv, "ERI_RESTATE_HEALTH_URL", defaultEriRestateHealthURL), nil),
 		StaticFS:                staticFS,
+		EriURL:                  envOrDefault(getenv, "ERI_URL", defaultEriURL),
 		EgressOAuthBaseURL:      envOrDefault(getenv, "EGRESS_OAUTH_URL", defaultEgressOAuth),
 		InfisicalProjectID:      strings.TrimSpace(getenv("INFISICAL_PROJECT_ID")),
 		InfisicalEnv:            strings.TrimSpace(getenv("INFISICAL_ENV")),

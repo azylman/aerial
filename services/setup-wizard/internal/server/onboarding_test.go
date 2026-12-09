@@ -1,0 +1,417 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
+	"github.com/azylman/aerial/services/setup-wizard/internal/guard"
+	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
+)
+
+func TestServer_GitHubManifestDefaultSetupURL(t *testing.T) {
+	t.Parallel()
+
+	s := NewServer(Deps{})
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/github/manifest", map[string]any{
+		"name":         "Test App",
+		"url":          "http://setup.lan:8090",
+		"redirect_url": "http://setup.lan:8090/api/github/callback",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var manifest map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &manifest))
+	assert.Equal(t, "http://setup.lan:8090/api/github/setup-callback", manifest["setup_url"])
+}
+
+func TestServer_GitHubCallbackIncludesInstallURL(t *testing.T) {
+	t.Parallel()
+
+	s := NewServer(Deps{
+		K8s: &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot}},
+		GitHubApp: &fakeGitHubApp{
+			creds: githubapp.AppCredentials{
+				AppID:   42,
+				Slug:    "my-app",
+				HTMLURL: "https://github.com/apps/my-app/",
+				PEM:     "dummy-pem-fixture",
+			},
+		},
+	})
+	state, err := s.issueManifestState()
+	require.NoError(t, err)
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback?code=abc&state="+state, nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	assert.Equal(t, "https://github.com/apps/my-app/installations/new", resp["install_url"])
+}
+
+func TestServer_GitHubSetupCallback(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		query        string
+		k8sErr       error
+		infErr       error
+		wantStatus   int
+		wantLocation string
+		wantStoredID int64
+	}{
+		{
+			name:         "valid installation id redirects and persists",
+			query:        "?installation_id=98765",
+			wantStatus:   http.StatusFound,
+			wantLocation: "/?step=3&github_installed=1&installation_id=98765",
+			wantStoredID: 98765,
+		},
+		{
+			name:       "missing installation id returns 400",
+			query:      "",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "non-positive installation id returns 400",
+			query:      "?installation_id=0",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "non-numeric installation id returns 400",
+			query:      "?installation_id=abc",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:         "k8s persistence failure returns 502",
+			query:        "?installation_id=12345",
+			k8sErr:       errors.New("k8s down"),
+			wantStatus:   http.StatusBadGateway,
+			wantStoredID: 12345,
+		},
+		{
+			name:         "infisical persistence failure returns 502",
+			query:        "?installation_id=12345",
+			infErr:       errors.New("infisical down"),
+			wantStatus:   http.StatusBadGateway,
+			wantStoredID: 12345,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fk := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot}, err: tc.k8sErr}
+			fi := &fakeInfisical{err: tc.infErr}
+			s := NewServer(Deps{
+				K8s:                fk,
+				Infisical:          fi,
+				InfisicalProjectID: "proj-1",
+			})
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/setup-callback"+tc.query, nil))
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			if tc.wantLocation != "" {
+				assert.Equal(t, tc.wantLocation, rec.Header().Get("Location"))
+				assert.Equal(t, "98765", string(fk.secrets["GITHUB_APP_INSTALLATION_ID"]))
+				assert.Equal(t, "98765", fi.stored["GITHUB_APP_INSTALLATION_ID"])
+			}
+			assert.Equal(t, tc.wantStoredID, s.storedInstallationID)
+		})
+	}
+}
+
+func TestServer_GitHubInstallations(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		appID          int64
+		pem            string
+		storedInstall  int64
+		htmlURL        string
+		query          string
+		installations  []githubapp.Installation
+		repos          []githubapp.RepoSummary
+		discoverErr    error
+		reposErr       error
+		wantStatus     int
+		wantConfigured bool
+		wantInstallID  float64
+		wantRepoCount  int
+		wantInstallURL string
+	}{
+		{
+			name:           "unconfigured returns configured false",
+			wantStatus:     http.StatusOK,
+			wantConfigured: false,
+			wantRepoCount:  0,
+		},
+		{
+			name:           "configured discovers installations and repos",
+			appID:          101,
+			pem:            "pem-data",
+			htmlURL:        "https://github.com/apps/aerial-cluster",
+			installations:  []githubapp.Installation{{ID: 555, AccountLogin: "user1", TargetType: "User"}},
+			repos:          []githubapp.RepoSummary{{FullName: "user1/aerial-config", CloneURL: "https://github.com/user1/aerial-config.git", Private: true}},
+			wantStatus:     http.StatusOK,
+			wantConfigured: true,
+			wantInstallID:  555,
+			wantRepoCount:  1,
+			wantInstallURL: "https://github.com/apps/aerial-cluster/installations/new",
+		},
+		{
+			name:           "query installation_id overrides stored id",
+			appID:          101,
+			pem:            "pem-data",
+			storedInstall:  555,
+			query:          "?installation_id=777",
+			installations:  []githubapp.Installation{{ID: 555}, {ID: 777}},
+			repos:          []githubapp.RepoSummary{{FullName: "org/aerial-config"}},
+			wantStatus:     http.StatusOK,
+			wantConfigured: true,
+			wantInstallID:  777,
+			wantRepoCount:  1,
+		},
+		{
+			name:        "discovery error returns 502",
+			appID:       101,
+			pem:         "pem-data",
+			discoverErr: errors.New("github 500"),
+			wantStatus:  http.StatusBadGateway,
+		},
+		{
+			name:          "list repos error returns 502",
+			appID:         101,
+			pem:           "pem-data",
+			installations: []githubapp.Installation{{ID: 555}},
+			reposErr:      errors.New("repos 403"),
+			wantStatus:    http.StatusBadGateway,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gh := &fakeGitHubApp{
+				installations: tc.installations,
+				repos:         tc.repos,
+				discoverErr:   tc.discoverErr,
+				reposErr:      tc.reposErr,
+			}
+			s := NewServer(Deps{
+				GitHubApp:               gh,
+				GitHubAppID:             tc.appID,
+				GitHubAppInstallationID: tc.storedInstall,
+				GitHubAppPrivateKeyPEM:  tc.pem,
+			})
+			s.storedAppHTMLURL = tc.htmlURL
+
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/installations"+tc.query, nil))
+			require.Equal(t, tc.wantStatus, rec.Code)
+			if tc.wantStatus != http.StatusOK {
+				return
+			}
+			var resp map[string]any
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+			assert.Equal(t, tc.wantConfigured, resp["configured"])
+			assert.Equal(t, templateCreateURL, resp["template_create_url"])
+			repos, ok := resp["repos"].([]any)
+			require.True(t, ok)
+			assert.Len(t, repos, tc.wantRepoCount)
+			if tc.wantConfigured {
+				assert.Equal(t, tc.wantInstallID, resp["installation_id"])
+				assert.Equal(t, tc.wantInstallURL, resp["install_url"])
+			}
+		})
+	}
+}
+
+func TestServer_TestTurn(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		body       any
+		eriStatus  int
+		eriBody    string
+		noEriURL   bool
+		wantStatus int
+		wantMsgID  string
+		wantStat   string
+	}{
+		{
+			name:       "202 accepted from eri returns 200 enqueued",
+			body:       map[string]any{"channel_id": "1234567890"},
+			eriStatus:  http.StatusAccepted,
+			eriBody:    `{"status":"queued","message_id":"msg-42"}`,
+			wantStatus: http.StatusOK,
+			wantMsgID:  "msg-42",
+			wantStat:   "queued",
+		},
+		{
+			name:       "200 empty body from eri falls back to status text",
+			body:       map[string]any{"channel_id": "1234567890"},
+			eriStatus:  http.StatusOK,
+			eriBody:    `{}`,
+			wantStatus: http.StatusOK,
+			wantStat:   "ok",
+		},
+		{
+			name:       "eri 503 returns 503",
+			body:       map[string]any{"channel_id": "1234567890"},
+			eriStatus:  http.StatusServiceUnavailable,
+			eriBody:    `{"error":"busy"}`,
+			wantStatus: http.StatusServiceUnavailable,
+		},
+		{
+			name:       "empty eri url returns 503",
+			body:       map[string]any{"channel_id": "1234567890"},
+			noEriURL:   true,
+			wantStatus: http.StatusServiceUnavailable,
+		},
+		{
+			name:       "missing channel_id returns 400",
+			body:       map[string]any{"channel_id": "  "},
+			eriStatus:  http.StatusOK,
+			wantStatus: http.StatusBadRequest,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var eriURL string
+			var hc *http.Client
+			if !tc.noEriURL {
+				ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					assert.Equal(t, "/prompt", r.URL.Path)
+					assert.Equal(t, http.MethodPost, r.Method)
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(tc.eriStatus)
+					_, _ = w.Write([]byte(tc.eriBody))
+				}))
+				t.Cleanup(ts.Close)
+				eriURL = ts.URL
+				hc = ts.Client()
+			}
+
+			s := NewServer(Deps{
+				EriURL:     eriURL,
+				HTTPClient: hc,
+			})
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/test-turn", tc.body))
+			require.Equal(t, tc.wantStatus, rec.Code)
+			if tc.wantStatus == http.StatusOK {
+				var resp map[string]any
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+				assert.Equal(t, true, resp["enqueued"])
+				assert.Equal(t, "1234567890", resp["channel_id"])
+				assert.Equal(t, tc.wantStat, resp["status"])
+				assert.Equal(t, tc.wantMsgID, resp["message_id"])
+			}
+		})
+	}
+}
+
+func TestServer_MorningBrief(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		body       any
+		nilHaro    bool
+		haroErr    error
+		wantStatus int
+		wantState  string
+	}{
+		{
+			name:       "provisioned when haro succeeds",
+			body:       map[string]any{"channel_id": "12345", "timezone": "America/Los_Angeles", "assistant_name": "Aerial"},
+			wantStatus: http.StatusOK,
+			wantState:  statusProvisioned,
+		},
+		{
+			name:       "deferred when haro is nil",
+			body:       map[string]any{"channel_id": "12345"},
+			nilHaro:    true,
+			wantStatus: http.StatusOK,
+			wantState:  statusDeferred,
+		},
+		{
+			name:       "deferred on transient haro error",
+			body:       map[string]any{"channel_id": "12345"},
+			haroErr:    errors.New("haro unavailable"),
+			wantStatus: http.StatusOK,
+			wantState:  statusDeferred,
+		},
+		{
+			name:       "missing channel_id returns 400",
+			body:       map[string]any{"channel_id": ""},
+			wantStatus: http.StatusBadRequest,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var haro HaroClient
+			if !tc.nilHaro {
+				haro = &fakeHaro{err: tc.haroErr}
+			}
+			s := NewServer(Deps{Haro: haro})
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/routines/morning-brief", tc.body))
+			require.Equal(t, tc.wantStatus, rec.Code)
+			if tc.wantStatus == http.StatusOK {
+				var resp map[string]any
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+				assert.Equal(t, tc.wantState, resp["status"])
+			}
+		})
+	}
+}
+
+func TestDefaultGitHubAppClient_DiscoveryWrappers(t *testing.T) {
+	t.Parallel()
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(ts.Close)
+
+	c := defaultGitHubAppClient{apiBaseURL: ts.URL, httpClient: ts.Client()}
+	_, err := c.DiscoverInstallations(t.Context(), githubapp.DiscoveryOptions{AppID: 1, PrivateKeyPEM: "bad-pem"})
+	require.Error(t, err)
+	_, err = c.ListInstallationRepos(t.Context(), githubapp.ConfigPROptions{AppID: 1, InstallationID: 2, PrivateKeyPEM: "bad-pem"})
+	require.Error(t, err)
+}
+
+func TestServer_BadJSONHandlers(t *testing.T) {
+	t.Parallel()
+
+	s := NewServer(Deps{EriURL: "http://127.0.0.1:1"})
+	for _, path := range []string{"/api/test-turn", "/api/routines/morning-brief"} {
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString("{bad-json"))
+		req.Host = "setup.lan:8090"
+		req.Header.Set("Origin", "http://setup.lan:8090")
+		req.Header.Set(guard.SetupHeader, guard.SetupHeaderValue)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+	}
+}

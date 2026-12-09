@@ -1,0 +1,238 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/samber/oops"
+
+	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
+	"github.com/azylman/aerial/services/setup-wizard/internal/guard"
+	"github.com/azylman/aerial/services/setup-wizard/internal/haroclient"
+)
+
+func (s *Server) handleGitHubSetupCallback(w http.ResponseWriter, r *http.Request) {
+	rawID := strings.TrimSpace(r.URL.Query().Get("installation_id"))
+	installID, err := strconv.ParseInt(rawID, 10, 64)
+	if err != nil || installID <= 0 {
+		writeError(w, http.StatusBadRequest, oops.In(errDomain).New("installation_id query parameter must be a positive integer"))
+		return
+	}
+	s.mu.Lock()
+	s.storedInstallationID = installID
+	s.mu.Unlock()
+
+	if err := s.storeGitHubInstallationID(r.Context(), installID); err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+
+	target := "/?step=3&github_installed=1&installation_id=" + strconv.FormatInt(installID, 10)
+	http.Redirect(w, r, target, http.StatusFound)
+}
+
+func (s *Server) storeGitHubInstallationID(ctx context.Context, installID int64) error {
+	installIDStr := strconv.FormatInt(installID, 10)
+	if s.deps.K8s != nil {
+		if err := s.deps.K8s.ApplyBootstrapSecrets(ctx, map[string][]byte{
+			"GITHUB_APP_INSTALLATION_ID": []byte(installIDStr),
+		}); err != nil {
+			return err
+		}
+	}
+	if projectID := s.resolveProjectID(ctx, ""); s.deps.Infisical != nil && projectID != "" {
+		if err := s.deps.Infisical.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_APP_INSTALLATION_ID", installIDStr); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Server) handleGitHubInstallations(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	appID := s.storedAppID
+	appPEM := s.storedAppPEM
+	storedInstallID := s.storedInstallationID
+	htmlURL := s.storedAppHTMLURL
+	s.mu.Unlock()
+
+	if appID <= 0 || strings.TrimSpace(appPEM) == "" {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"configured":          false,
+			"installations":       []githubapp.Installation{},
+			"repos":               []githubapp.RepoSummary{},
+			"template_create_url": templateCreateURL,
+		})
+		return
+	}
+
+	installations, err := s.ghApp.DiscoverInstallations(r.Context(), githubapp.DiscoveryOptions{
+		AppID:         appID,
+		PrivateKeyPEM: appPEM,
+	})
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	if installations == nil {
+		installations = []githubapp.Installation{}
+	}
+
+	selectedID := storedInstallID
+	if rawQ := strings.TrimSpace(r.URL.Query().Get("installation_id")); rawQ != "" {
+		if parsed, parseErr := strconv.ParseInt(rawQ, 10, 64); parseErr == nil && parsed > 0 {
+			selectedID = parsed
+		}
+	}
+	if selectedID <= 0 && len(installations) > 0 {
+		selectedID = installations[0].ID
+	}
+
+	repos := []githubapp.RepoSummary{}
+	if selectedID > 0 {
+		listed, listErr := s.ghApp.ListInstallationRepos(r.Context(), githubapp.ConfigPROptions{
+			AppID:          appID,
+			InstallationID: selectedID,
+			PrivateKeyPEM:  appPEM,
+		})
+		if listErr != nil {
+			writeError(w, http.StatusBadGateway, listErr)
+			return
+		}
+		if listed != nil {
+			repos = listed
+		}
+	}
+
+	installURL := ""
+	if trimmed := strings.TrimRight(strings.TrimSpace(htmlURL), "/"); trimmed != "" {
+		installURL = trimmed + "/installations/new"
+	}
+
+	writeJSON(w, http.StatusOK, guard.SanitizeResponse(map[string]any{
+		"configured":          true,
+		"app_id":              appID,
+		"install_url":         installURL,
+		"installation_id":     selectedID,
+		"installations":       installations,
+		"repos":               repos,
+		"template_create_url": templateCreateURL,
+	}))
+}
+
+func (s *Server) handleTestTurn(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ChannelID string `json:"channel_id"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	channelID := strings.TrimSpace(req.ChannelID)
+	if channelID == "" {
+		writeError(w, http.StatusBadRequest, oops.In(errDomain).New("channel_id is required"))
+		return
+	}
+	eriBase := strings.TrimRight(strings.TrimSpace(s.deps.EriURL), "/")
+	if eriBase == "" {
+		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("eri URL is not configured"))
+		return
+	}
+
+	payload, err := json.Marshal(map[string]any{
+		"channel_id": channelID,
+		"prompt":     "Say hello in one short sentence and confirm you are online.",
+		"effort":     "low",
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, oops.In(errDomain).Wrapf(err, "marshal test turn payload"))
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), testTurnTimeout)
+	defer cancel()
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, eriBase+"/prompt", bytes.NewReader(payload))
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).Wrapf(err, "build eri prompt request"))
+		return
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/json")
+
+	resp, err := s.httpClient.Do(httpReq)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).Wrapf(err, "reach eri prompt endpoint"))
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxJSONBodyBytes))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("eri prompt returned status %d", resp.StatusCode))
+		return
+	}
+
+	var eriResp struct {
+		Status    string `json:"status"`
+		MessageID string `json:"message_id"`
+	}
+	if readErr == nil && len(body) > 0 {
+		if err := json.Unmarshal(body, &eriResp); err != nil {
+			eriResp.Status = ""
+		}
+	}
+	statusText := strings.TrimSpace(eriResp.Status)
+	if statusText == "" {
+		statusText = strings.ToLower(http.StatusText(resp.StatusCode))
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Enqueued  bool   `json:"enqueued"`
+		Status    string `json:"status"`
+		ChannelID string `json:"channel_id"`
+		MessageID string `json:"message_id"`
+	}{
+		Enqueued:  true,
+		Status:    statusText,
+		ChannelID: channelID,
+		MessageID: eriResp.MessageID,
+	})
+}
+
+func (s *Server) handleMorningBrief(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ChannelID     string `json:"channel_id"`
+		Timezone      string `json:"timezone,omitempty"`
+		AssistantName string `json:"assistant_name,omitempty"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	channelID := strings.TrimSpace(req.ChannelID)
+	if channelID == "" {
+		writeError(w, http.StatusBadRequest, oops.In(errDomain).New("channel_id is required"))
+		return
+	}
+	type morningBriefResp struct {
+		Status string `json:"status"`
+	}
+	if s.deps.Haro == nil {
+		writeJSON(w, http.StatusOK, morningBriefResp{Status: statusDeferred})
+		return
+	}
+	if err := s.deps.Haro.ProvisionMorningBrief(r.Context(), haroclient.MorningBriefOptions{
+		ChannelID:     channelID,
+		Timezone:      strings.TrimSpace(req.Timezone),
+		AssistantName: strings.TrimSpace(req.AssistantName),
+	}); err != nil {
+		writeJSON(w, http.StatusOK, morningBriefResp{Status: statusDeferred})
+		return
+	}
+	writeJSON(w, http.StatusOK, morningBriefResp{Status: statusProvisioned})
+}

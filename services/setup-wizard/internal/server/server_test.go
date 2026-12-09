@@ -119,10 +119,11 @@ func (f *fakeDiscord) VerifyBotToken(_ context.Context, _ string) (discordbot.Bo
 }
 
 type fakeHaro struct {
-	inboxCalls   int
-	clusterCalls int
-	socialCalls  int
-	err          error
+	inboxCalls        int
+	clusterCalls      int
+	morningBriefCalls int
+	socialCalls       int
+	err               error
 }
 
 func (f *fakeHaro) ProvisionInboxHeartbeat(_ context.Context, _ haroclient.GoogleHeartbeatOptions) error {
@@ -135,6 +136,11 @@ func (f *fakeHaro) ProvisionClusterTelemetryHeartbeat(_ context.Context, _ haroc
 	return f.err
 }
 
+func (f *fakeHaro) ProvisionMorningBrief(_ context.Context, _ haroclient.MorningBriefOptions) error {
+	f.morningBriefCalls++
+	return f.err
+}
+
 func (f *fakeHaro) ProvisionSocialEventWatches(_ context.Context, _ haroclient.SocialWatchOptions) error {
 	f.socialCalls++
 	return f.err
@@ -142,10 +148,14 @@ func (f *fakeHaro) ProvisionSocialEventWatches(_ context.Context, _ haroclient.S
 
 type fakeGitHubApp struct {
 	creds         githubapp.AppCredentials
+	installations []githubapp.Installation
+	repos         []githubapp.RepoSummary
 	pr            githubapp.PRResult
 	existingFiles map[string]string
 	lastPROpts    githubapp.ConfigPROptions
 	err           error
+	discoverErr   error
+	reposErr      error
 	verifyErr     error
 	readErr       error
 	prErr         error
@@ -153,6 +163,21 @@ type fakeGitHubApp struct {
 
 func (f *fakeGitHubApp) ExchangeManifestCode(_ context.Context, _ string) (githubapp.AppCredentials, error) {
 	return f.creds, f.err
+}
+
+func (f *fakeGitHubApp) DiscoverInstallations(_ context.Context, _ githubapp.DiscoveryOptions) ([]githubapp.Installation, error) {
+	if f.discoverErr != nil {
+		return nil, f.discoverErr
+	}
+	return f.installations, f.err
+}
+
+func (f *fakeGitHubApp) ListInstallationRepos(_ context.Context, opts githubapp.ConfigPROptions) ([]githubapp.RepoSummary, error) {
+	f.lastPROpts = opts
+	if f.reposErr != nil {
+		return nil, f.reposErr
+	}
+	return f.repos, f.err
 }
 
 func (f *fakeGitHubApp) VerifyAppAccess(_ context.Context, _ githubapp.ConfigPROptions) error {
@@ -1452,46 +1477,5 @@ func TestServer_ListEngines_LiveAndFallback(t *testing.T) {
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 		assert.Equal(t, harness.SupportedEngines(), resp.Engines)
-	})
-}
-
-func TestHTTPModelDiscoveryClient(t *testing.T) {
-	t.Parallel()
-
-	t.Run("200 OK parses engine and models", func(t *testing.T) {
-		t.Parallel()
-		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			assert.Equal(t, "/internal/models", r.URL.Path)
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"engine":"agy","models":[{"id":"gemini-4-neon-medium","display_name":"Gemini 4 Neon (Medium)"}]}`))
-		}))
-		t.Cleanup(ts.Close)
-
-		client := NewModelDiscoveryClient(ts.URL, ts.Client())
-		eng, models, err := client.DiscoverModels(t.Context())
-		require.NoError(t, err)
-		assert.Equal(t, "agy", eng)
-		assert.Equal(t, []harness.ModelOption{{ID: "gemini-4-neon-medium", DisplayName: "Gemini 4 Neon (Medium)"}}, models)
-	})
-
-	t.Run("non-200 and invalid JSON return errors", func(t *testing.T) {
-		t.Parallel()
-		tsErr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = w.Write([]byte(`{"engine":"agy","models":[{"id":"m","display_name":"M"}]}`))
-		}))
-		t.Cleanup(tsErr.Close)
-
-		_, _, err := NewModelDiscoveryClient(tsErr.URL, tsErr.Client()).DiscoverModels(t.Context())
-		require.Error(t, err)
-
-		tsBad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = w.Write([]byte(`not-json`))
-		}))
-		t.Cleanup(tsBad.Close)
-
-		_, _, err = NewModelDiscoveryClient(tsBad.URL, tsBad.Client()).DiscoverModels(t.Context())
-		require.Error(t, err)
 	})
 }

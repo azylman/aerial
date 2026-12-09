@@ -1069,6 +1069,65 @@ textarea:focus {
   color: var(--ae-danger);
 }
 
+.status-banner.warn {
+  border-color: rgb(var(--ae-warn-rgb) / 0.5);
+  background: rgb(var(--ae-warn-rgb) / 0.1);
+  color: var(--ae-warn);
+}
+
+.gh-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.ready-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ae-border);
+  background: var(--ae-surface-elevated);
+  margin: 14px 0 12px;
+  text-align: left;
+  font-size: 0.86rem;
+}
+
+.ready-status-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ready-card {
+  text-align: left;
+  background: var(--ae-surface-elevated);
+  border: 1px solid var(--ae-border);
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ready-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.92rem;
+}
+
+.routine-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* Screen Footer */
 .screen-footer {
   display: flex;

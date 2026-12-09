@@ -300,12 +300,15 @@
       }
     });
 
-    if (target === 5) {
+    if (target === 3) {
+      loadGitHubInstallations();
+    } else if (target === 5) {
       renderConnectorGrid();
     } else if (target === 6) {
       renderWalkthroughStep();
     } else if (target === 7) {
       renderReadyScreen();
+      loadStatus();
     }
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -466,6 +469,20 @@
       if (pillText) pillText.textContent = modeLabel + readyLabel;
       if (pill) pill.classList.toggle('ready', allReady);
 
+      var readySummary = $('ready-cluster-summary');
+      var readyDot = $('ready-cluster-dot');
+      if (readySummary) {
+        if (data.cluster && Array.isArray(data.cluster.components) && data.cluster.components.length > 0) {
+          var rc = data.cluster.components.filter(function (c) { return c.ready; }).length;
+          readySummary.textContent = allReady
+            ? 'All ' + data.cluster.components.length + ' cluster components ready'
+            : rc + ' of ' + data.cluster.components.length + ' cluster components ready';
+        } else {
+          readySummary.textContent = modeLabel + ' mode active';
+        }
+      }
+      if (readyDot) readyDot.classList.toggle('ok', allReady);
+
       if (data.configured_keys) {
         state.configuredKeys = data.configured_keys;
         updateConfiguredBadges();
@@ -473,6 +490,8 @@
     } catch (_) {
       var pt = $('status-pill-text');
       if (pt) pt.textContent = 'Offline';
+      var rs = $('ready-cluster-summary');
+      if (rs) rs.textContent = 'Cluster status unavailable';
     }
   }
 
@@ -507,6 +526,10 @@
       var text = $('discord-verified-text');
       if (text) text.textContent = 'Verified @' + (res.username || 'bot');
       if (strip) strip.classList.remove('hidden');
+      var intentWarn = $('discord-intent-warning');
+      if (intentWarn) {
+        intentWarn.classList.toggle('hidden', res.message_content_intent !== false);
+      }
       setInviteURL(res.invite_url || '');
       var nameInput = $('assistant-name');
       if (nameInput && res.suggested_name && state.assistantName === 'Aerial') {
@@ -516,6 +539,8 @@
     } catch (err) {
       var s = $('discord-verified-strip');
       if (s) s.classList.add('hidden');
+      var iw = $('discord-intent-warning');
+      if (iw) iw.classList.add('hidden');
       setInviteURL('');
       showStatus('discord-verify-status', err.message, true);
     }
@@ -539,17 +564,18 @@
     }
   }
 
-  /* API: GitHub Manifest */
+  /* API: GitHub Manifest & Installations */
   async function startGitHubManifest() {
     try {
       var callbackURL = new URL(apiURL('api/github/callback'), window.location.origin).toString();
+      var setupURL = new URL(apiURL('api/github/setup-callback'), window.location.origin).toString();
       var manifest = await apiFetch('api/github/manifest', {
         method: 'POST',
         body: {
           name: (state.assistantName || 'Aerial') + ' Cluster App',
           url: window.location.origin,
           redirect_url: callbackURL,
-          setup_url: window.location.href,
+          setup_url: setupURL,
           public: false,
         },
       });
@@ -565,6 +591,66 @@
       form.submit();
     } catch (err) {
       showStatus('github-manifest-status', err.message, true);
+    }
+  }
+
+  async function loadGitHubInstallations(explicitInstallID) {
+    try {
+      var query = explicitInstallID ? ('?installation_id=' + encodeURIComponent(explicitInstallID)) : '';
+      var data = await apiFetch('api/github/installations' + query);
+      var tplBtn = $('btn-create-template-repo');
+      if (tplBtn && data.template_create_url) {
+        tplBtn.href = data.template_create_url;
+      }
+      var installBtn = $('btn-github-install-app');
+      if (installBtn) {
+        if (data.install_url) {
+          installBtn.href = data.install_url;
+          installBtn.classList.remove('hidden');
+        } else {
+          installBtn.classList.add('hidden');
+        }
+      }
+      if (!data.configured) {
+        return;
+      }
+      if (data.installation_id && $('github-installation-id') && !$('github-installation-id').value) {
+        $('github-installation-id').value = String(data.installation_id);
+      }
+      var repos = Array.isArray(data.repos) ? data.repos : [];
+      var wrap = $('config-repo-select-wrap');
+      var sel = $('config-repo-select');
+      if (wrap && sel) {
+        sel.innerHTML = '';
+        if (repos.length > 0) {
+          repos.forEach(function (repo) {
+            var opt = document.createElement('option');
+            opt.value = repo.clone_url || ('https://github.com/' + repo.full_name + '.git');
+            opt.textContent = repo.full_name + (repo.private ? ' (private)' : '');
+            sel.appendChild(opt);
+          });
+          wrap.classList.remove('hidden');
+          applySelectedRepo(sel.value, data.installation_id);
+        } else {
+          wrap.classList.add('hidden');
+        }
+      }
+    } catch (err) {
+      showStatus('github-manifest-status', err.message, true);
+    }
+  }
+
+  function applySelectedRepo(repoURL, installID) {
+    if (repoURL && $('config-repo-url')) {
+      $('config-repo-url').value = repoURL;
+      var parsed = parseRepoURL(repoURL);
+      if (parsed) {
+        if ($('config-repo-owner')) $('config-repo-owner').value = parsed.owner;
+        if ($('config-repo-name')) $('config-repo-name').value = parsed.name;
+      }
+    }
+    if (installID && $('github-installation-id')) {
+      $('github-installation-id').value = String(installID);
     }
   }
 
@@ -1436,6 +1522,84 @@
     if (heading) heading.textContent = name + ' is ready!';
     var box = $('starter-prompt');
     if (box) box.textContent = buildStarterPrompt();
+    var testCh = $('test-turn-channel-id');
+    var sysCh = $('system-channel-id');
+    if (testCh && !testCh.value && sysCh && sysCh.value) {
+      testCh.value = sysCh.value.trim();
+    }
+  }
+
+  async function sendTestTurn() {
+    var channelID = ($('test-turn-channel-id') && $('test-turn-channel-id').value || '').trim();
+    if (!channelID) {
+      showStatus('test-turn-status', 'Enter a Discord Channel ID first.', true);
+      return;
+    }
+    var btn = $('btn-send-test-turn');
+    if (btn) btn.disabled = true;
+    clearStatus('test-turn-status');
+    try {
+      var res = await apiFetch('api/test-turn', {
+        method: 'POST',
+        body: { channel_id: channelID },
+      });
+      showStatus('test-turn-status', 'Test message enqueued (' + (res.status || 'accepted') + ') to channel ' + channelID + '.', false);
+    } catch (err) {
+      showStatus('test-turn-status', err.message, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function enableMorningBrief() {
+    var channelID = ($('test-turn-channel-id') && $('test-turn-channel-id').value || '').trim() ||
+      ($('system-channel-id') && $('system-channel-id').value || '').trim();
+    if (!channelID) {
+      showStatus('routines-status', 'Enter a Discord Channel ID above first.', true);
+      return;
+    }
+    var btn = $('btn-routine-morning-brief');
+    if (btn) btn.disabled = true;
+    try {
+      var res = await apiFetch('api/routines/morning-brief', {
+        method: 'POST',
+        body: {
+          channel_id: channelID,
+          timezone: ($('cluster-timezone') && $('cluster-timezone').value || '').trim(),
+          assistant_name: state.assistantName || 'Aerial',
+        },
+      });
+      showStatus('routines-status', 'Morning Brief routine: ' + (res.status || 'provisioned') + '.', false);
+    } catch (err) {
+      showStatus('routines-status', err.message, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function enableClusterHeartbeatFromReady() {
+    var channelID = ($('test-turn-channel-id') && $('test-turn-channel-id').value || '').trim() ||
+      ($('system-channel-id') && $('system-channel-id').value || '').trim();
+    if (!channelID) {
+      showStatus('routines-status', 'Enter a Discord Channel ID above first.', true);
+      return;
+    }
+    var btn = $('btn-routine-cluster-hb');
+    if (btn) btn.disabled = true;
+    try {
+      var res = await apiFetch('api/bootstrap/cluster-heartbeat', {
+        method: 'POST',
+        body: {
+          system_channel_id: channelID,
+          timezone: ($('cluster-timezone') && $('cluster-timezone').value || '').trim(),
+        },
+      });
+      showStatus('routines-status', 'Cluster Health Alert: ' + (res.cluster_heartbeat_status || 'provisioned') + '.', false);
+    } catch (err) {
+      showStatus('routines-status', err.message, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
 
   async function copyText(text, btn, defaultLabel) {
@@ -1489,6 +1653,17 @@
 
     // Screen 3
     $('btn-github-manifest').addEventListener('click', startGitHubManifest);
+    if ($('btn-refresh-repos')) {
+      $('btn-refresh-repos').addEventListener('click', function () {
+        var idVal = ($('github-installation-id') && $('github-installation-id').value || '').trim();
+        loadGitHubInstallations(idVal);
+      });
+    }
+    if ($('config-repo-select')) {
+      $('config-repo-select').addEventListener('change', function () {
+        applySelectedRepo($('config-repo-select').value, 0);
+      });
+    }
     $('config-repo-url').addEventListener('input', function () {
       var parsed = parseRepoURL($('config-repo-url').value);
       if (parsed) {
@@ -1577,6 +1752,18 @@
     });
 
     // Screen 7
+    if ($('btn-refresh-ready-status')) {
+      $('btn-refresh-ready-status').addEventListener('click', loadStatus);
+    }
+    if ($('btn-send-test-turn')) {
+      $('btn-send-test-turn').addEventListener('click', sendTestTurn);
+    }
+    if ($('btn-routine-morning-brief')) {
+      $('btn-routine-morning-brief').addEventListener('click', enableMorningBrief);
+    }
+    if ($('btn-routine-cluster-hb')) {
+      $('btn-routine-cluster-hb').addEventListener('click', enableClusterHeartbeatFromReady);
+    }
     $('btn-copy-prompt').addEventListener('click', function () {
       copyText(buildStarterPrompt(), $('btn-copy-prompt'), 'Copy Starter Message');
     });
@@ -1599,6 +1786,21 @@
     renderReadyScreen();
     loadEngines();
     loadStatus();
+
+    var params = new URLSearchParams(window.location.search);
+    var stepParam = parseInt(params.get('step') || '', 10);
+    var ghInstalled = params.get('github_installed') === '1';
+    var installIDParam = (params.get('installation_id') || '').trim();
+    if (installIDParam && $('github-installation-id')) {
+      $('github-installation-id').value = installIDParam;
+    }
+    if (stepParam === 3 || ghInstalled) {
+      goToScreen(3);
+      loadGitHubInstallations(installIDParam);
+      if (ghInstalled) {
+        showStatus('github-manifest-status', 'GitHub App installed (Installation ID ' + (installIDParam || 'detected') + ').', false);
+      }
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);
