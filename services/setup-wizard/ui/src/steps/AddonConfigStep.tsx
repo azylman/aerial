@@ -153,7 +153,7 @@ export default function AddonConfigStep() {
   const displayName = ADDON_TITLES[currentAddon] ?? currentAddon;
   const addonSubtitle =
     ADDON_SUBTITLES[currentAddon] ??
-    'Secrets are write-only and stored directly in your cluster secret store.';
+    'Your credentials are saved securely and never shown again.';
   const heroIcon = ADDON_LOGOS[currentAddon] ?? DEFAULT_ADDON_LOGO;
   const configuredKeys = status?.configured_keys ?? {};
   const isLastInQueue = safeIndex >= selectedAddons.length - 1;
@@ -357,7 +357,7 @@ export default function AddonConfigStep() {
                   className="form-input"
                   value={googleClientSecret}
                   onChange={(e) => setGoogleClientSecret(e.target.value)}
-                  placeholder="Write-only secret"
+                  placeholder="Paste secret"
                   autoComplete="off"
                 />
               </div>
@@ -607,7 +607,7 @@ export default function AddonConfigStep() {
                   className="form-input"
                   value={xClientSecret}
                   onChange={(e) => setXClientSecret(e.target.value)}
-                  placeholder="Write-only secret"
+                  placeholder="Paste secret"
                   autoComplete="off"
                 />
               </div>
@@ -720,7 +720,7 @@ export default function AddonConfigStep() {
                 className="form-input"
                 value={haToken}
                 onChange={(e) => setHaToken(e.target.value)}
-                placeholder="Write-only token"
+                placeholder="Paste token"
                 autoComplete="off"
                 required
               />
@@ -744,7 +744,7 @@ export default function AddonConfigStep() {
               className="form-input"
               value={cfToken}
               onChange={(e) => setCfToken(e.target.value)}
-              placeholder="Write-only token"
+              placeholder="Paste token"
               autoComplete="off"
               required
             />

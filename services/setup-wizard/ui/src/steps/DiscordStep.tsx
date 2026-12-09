@@ -138,7 +138,7 @@ export default function DiscordStep() {
           <div className="field-label-row">
             <label htmlFor="discord-token-input">Discord Bot Token</label>
             <div className="label-badges">
-              <span className="hint-chip">Stored write-only</span>
+              <span className="hint-chip">Saved securely</span>
               {isConfigured ? <span className="badge badge-ok">Configured</span> : null}
             </div>
           </div>

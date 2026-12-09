@@ -306,7 +306,7 @@ export default function EnginesStep() {
         </h1>
         <p className="screen-subtitle">
           Pick your default AI engine and sign in with your browser, or paste a credential manually.
-          Everything is stored write-only.
+          Your credentials are saved securely and never shown again.
         </p>
       </div>
 
@@ -391,8 +391,8 @@ export default function EnginesStep() {
                   {isSelectedSignedIn ? (
                     <>
                       <p className="cli-login-desc">
-                        Browser sign-in completed for {selectedEngine.display_name}. Credentials
-                        are stored write-only.
+                        Browser sign-in completed for {selectedEngine.display_name}. Your
+                        credentials are saved securely.
                       </p>
                       <div className="cli-login-actions">
                         <button
@@ -469,7 +469,8 @@ export default function EnginesStep() {
                   ) : (
                     <>
                       <p className="cli-login-desc">
-                        Authenticate directly in your browser—credentials are stored write-only.
+                        Sign in directly in your browser. Your credentials are saved securely and
+                        never shown again.
                       </p>
                       <div className="cli-login-actions">
                         <button
@@ -503,7 +504,7 @@ export default function EnginesStep() {
                       <div key={key} className="field">
                         <div className="field-label-row">
                           <label htmlFor={`secret-${selectedEngine.id}-${key}`}>{key}</label>
-                          <span className="hint-chip">Stored write-only</span>
+                          <span className="hint-chip">Saved securely</span>
                         </div>
                         <input
                           id={`secret-${selectedEngine.id}-${key}`}
