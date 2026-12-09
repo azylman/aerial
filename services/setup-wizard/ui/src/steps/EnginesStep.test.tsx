@@ -119,7 +119,7 @@ describe('EnginesStep', () => {
     expect(useWizardStore.getState().currentStep).toBe(5);
   });
 
-  it('shows Skip for now when no engines are configured yet', async () => {
+  it('disables Continue until at least one engine is configured', async () => {
     useWizardStore.setState({
       status: { mode: 'first_boot', configured_keys: {} },
     });
@@ -136,9 +136,11 @@ describe('EnginesStep', () => {
       expect(screen.getByText('Antigravity')).toBeTruthy();
     });
 
-    expect(screen.queryByRole('button', { name: 'Continue →' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
-    expect(useWizardStore.getState().currentStep).toBe(5);
+    expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
+    const continueBtn = screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement;
+    expect(continueBtn.disabled).toBe(true);
+    fireEvent.click(continueBtn);
+    expect(useWizardStore.getState().currentStep).toBe(4);
   });
 
   it('runs interactive CLI login with code submission, visibility-paused polling, and completion', async () => {
