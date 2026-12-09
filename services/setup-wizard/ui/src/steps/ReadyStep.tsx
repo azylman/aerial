@@ -21,6 +21,7 @@ function detectTimezone(): string {
 
 export default function ReadyStep() {
   const apiClient = useWizardStore((s) => s.apiClient);
+  const status = useWizardStore((s) => s.status);
   const assistantName = useWizardStore((s) => s.assistantName);
   const setStep = useWizardStore((s) => s.setStep);
 
@@ -33,7 +34,8 @@ export default function ReadyStep() {
 
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
 
-  const starterPrompt = `Hey ${assistantName}! I just finished setting you up. Walk me through what you can help with, ask me a few quick questions to personalize your personality, suggest 2–3 easy daily routines to set up right now, and see what extra apps or tools we should connect.`;
+  const botMentionName = status?.discord_bot?.username?.trim() || assistantName;
+  const starterPrompt = `Hey @${botMentionName}! I just finished setting you up. Walk me through what you can help with, ask me a few quick questions to personalize your personality, suggest 2–3 easy daily routines to set up right now, and see what extra apps or tools we should connect.`;
 
   async function handleTestTurn(e: FormEvent): Promise<void> {
     e.preventDefault();
