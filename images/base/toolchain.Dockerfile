@@ -194,6 +194,16 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     /usr/lib/postgresql/19/bin/initdb --version && \
     psql --version
 
+# Install Google Chrome Stable (shared by eri-restate for headless UI screenshots/e2e and github-runner for CI)
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    mkdir -p -m 755 /etc/apt/keyrings && \
+    curl -fsSL https://dl.google.com/linux/linux_signing_key.pub -o /etc/apt/keyrings/google-chrome.asc && \
+    chmod go+r /etc/apt/keyrings/google-chrome.asc && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list && \
+    apt-get update && apt-get install -y --no-install-recommends google-chrome-stable && \
+    google-chrome --version
+
 # Copy Go SDK, golangci-lint, Node.js 26 LTS, Atlas, and shared CLI binaries
 COPY --link --from=go-tools-builder /usr/local/go /usr/local/go
 COPY --link --from=golangci/golangci-lint:v2.15.0 /usr/bin/golangci-lint /usr/local/bin/golangci-lint
@@ -247,7 +257,8 @@ ENV GOCACHE=/data/cache/go-build \
     GOPATH=/data/cache/go \
     GOMODCACHE=/data/cache/go/pkg/mod \
     GOLANGCI_LINT_CACHE=/data/cache/golangci-lint \
-    GOFLAGS=-trimpath
+    GOFLAGS=-trimpath \
+    PLAYWRIGHT_CHROME_PATH=/usr/bin/google-chrome
 
 # --- Shared eri-restate runtime stage (no Rust, no agent CLIs) ------------
 FROM base-toolchain AS eri-common
@@ -367,16 +378,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg && \
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list && \
     apt-get update && apt-get install -y --no-install-recommends gh
-
-# Install Google Chrome Stable
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    mkdir -p -m 755 /etc/apt/keyrings && \
-    curl -fsSL https://dl.google.com/linux/linux_signing_key.pub -o /etc/apt/keyrings/google-chrome.asc && \
-    chmod go+r /etc/apt/keyrings/google-chrome.asc && \
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list && \
-    apt-get update && apt-get install -y --no-install-recommends google-chrome-stable && \
-    google-chrome --version
 
 # Runner-specific toolchain & CLIs: Rust stable, roborev, Docker CLI + plugins, claude, muse, actions-runner
 COPY --link --from=rust-builder /usr/local/rustup /usr/local/rustup
