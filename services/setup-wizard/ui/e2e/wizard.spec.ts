@@ -146,19 +146,19 @@ test('unauthenticated 401 renders AuthGate without native prompt, unlocks, and n
 
   // Step 3 (Day-2 connected state) renders connected card with working Continue button and zero 403 calls.
   await page.locator('.step-dots').getByRole('button', { name: /Repo/ }).click();
-  await expect(page.getByRole('heading', { name: 'Config Repository' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Link Config Repo' })).toBeVisible();
   await expect(page.getByText('Configuration Repository Connected')).toBeVisible();
   await expect(page.getByText('https://github.com/example/aerial-config.git')).toBeVisible();
   await page.getByRole('button', { name: /Continue/ }).click();
-  await expect(page.getByRole('heading', { name: 'AI Engines' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Choose Your AI Brain' })).toBeVisible();
   expect(diag.forbiddenApiCalls).toEqual([]);
 
   // Navigate across all 7 steps and verify each renders cleanly without horizontal overflow.
   const stepExpectations: Array<{ navLabel: RegExp; heading: string; stepNum: number }> = [
-    { navLabel: /Welcome/, heading: 'Welcome', stepNum: 1 },
-    { navLabel: /Discord/, heading: 'Discord Bot', stepNum: 2 },
-    { navLabel: /Repo/, heading: 'Config Repository', stepNum: 3 },
-    { navLabel: /Engines/, heading: 'AI Engines', stepNum: 4 },
+    { navLabel: /Welcome/, heading: "Hello\\. Let's set up your assistant\\.", stepNum: 1 },
+    { navLabel: /Discord/, heading: 'Connect Discord', stepNum: 2 },
+    { navLabel: /Repo/, heading: 'Link Config Repo', stepNum: 3 },
+    { navLabel: /Engines/, heading: 'Choose Your AI Brain', stepNum: 4 },
     { navLabel: /Add-ons/, heading: 'Add-ons', stepNum: 5 },
     { navLabel: /Configure/, heading: 'Configure Add-ons', stepNum: 6 },
     { navLabel: /Ready/, heading: 'Ready', stepNum: 7 },
@@ -176,7 +176,7 @@ test('unauthenticated 401 renders AuthGate without native prompt, unlocks, and n
   await expect(page).toHaveURL(/[?&]step=4(?:&|$)/);
   await page.reload();
   await unlockWithToken(page);
-  await expect(page.getByRole('heading', { name: 'AI Engines' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Choose Your AI Brain' })).toBeVisible();
   await expect(page).toHaveURL(/[?&]step=4(?:&|$)/);
 
   // Light/dark theme toggle updates data-theme attribute.
