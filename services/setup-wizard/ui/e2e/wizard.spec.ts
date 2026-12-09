@@ -145,7 +145,7 @@ test('unauthenticated 401 renders AuthGate without native prompt, unlocks, and n
   expect(diag.dialogs).toEqual([]);
 
   // Step 3 (Day-2 connected state) renders connected card with working Continue button and zero 403 calls.
-  await page.locator('.step-nav').getByRole('button', { name: /Repo/ }).click();
+  await page.locator('.step-dots').getByRole('button', { name: /Repo/ }).click();
   await expect(page.getByRole('heading', { name: 'Config Repository' })).toBeVisible();
   await expect(page.getByText('Configuration Repository Connected')).toBeVisible();
   await expect(page.getByText('https://github.com/example/aerial-config.git')).toBeVisible();
@@ -165,14 +165,14 @@ test('unauthenticated 401 renders AuthGate without native prompt, unlocks, and n
   ];
 
   for (const { navLabel, heading, stepNum } of stepExpectations) {
-    await page.locator('.step-nav').getByRole('button', { name: navLabel }).click();
+    await page.locator('.step-dots').getByRole('button', { name: navLabel }).click();
     await expect(page.getByRole('heading', { level: 1, name: new RegExp(heading, 'i') })).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`[?&]step=${stepNum}(?:&|$)`));
     await assertNoHorizontalOverflow(page);
   }
 
   // Reload persistence: ?step=4 survives reload and re-unlocking lands on Step 4.
-  await page.locator('.step-nav').getByRole('button', { name: /Engines/ }).click();
+  await page.locator('.step-dots').getByRole('button', { name: /Engines/ }).click();
   await expect(page).toHaveURL(/[?&]step=4(?:&|$)/);
   await page.reload();
   await unlockWithToken(page);
@@ -202,7 +202,7 @@ test('mobile viewport (390x844) renders cleanly with zero horizontal overflow', 
   await unlockWithToken(page);
   await assertNoHorizontalOverflow(page);
 
-  await page.locator('.step-nav').getByRole('button', { name: /Repo/ }).click();
+  await page.locator('.step-dots').getByRole('button', { name: /Repo/ }).click();
   await expect(page.getByText('Configuration Repository Connected')).toBeVisible();
   await assertNoHorizontalOverflow(page);
 
