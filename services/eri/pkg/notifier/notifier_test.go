@@ -9,6 +9,7 @@ import (
 )
 
 func TestStaticFallback(t *testing.T) {
+	t.Parallel()
 	// 503 / high demand / rate limit should return factual bare ModelUnavailableMessage
 	msg503 := StaticFallback("API returned Error 503: unavailable")
 	assert.Equal(t, ModelUnavailableMessage(), msg503, "Expected bare ModelUnavailableMessage for 503")
@@ -32,9 +33,14 @@ func TestStaticFallback(t *testing.T) {
 	}{
 		{"draining pool", "queue: failed to acquire session lease for thread 123: unified process pool is draining", "I was mid-restart onto a new version and couldn't take this message. Please send it again in a moment."},
 		{"session corrupt", "Resetting session due to conversation corrupted", "The conversation context became corrupted and has been reset. Please try sending your message again."},
+		{"session not found", "session not found", "The conversation context became corrupted and has been reset. Please try sending your message again."},
+		{"wrapped auth failure in session lease", "queue: failed to acquire session lease for thread 123: failed to start daemon: authentication failed or timed out", "Authentication failed while processing the request. Please check your API credentials or re-authenticate."},
+		{"wrapped timeout in session lease", "queue: failed to acquire session lease for thread 123: failed to start daemon: timed out", "Execution timed out while processing the request. Please try again or break the request into smaller steps."},
+		{"wrapped unknown error in session lease", "queue: failed to acquire session lease for thread 123: failed to start daemon: exit status 1", "An unexpected error occurred while processing the request. Please try again."},
 	}
 	for _, tc := range sessionTests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			assert.Equal(t, tc.want, StaticFallback(tc.input), "StaticFallback(%q)", tc.input)
 		})
 	}
