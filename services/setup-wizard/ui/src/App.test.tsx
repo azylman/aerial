@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { createApiClient } from './api/client';
@@ -69,8 +69,9 @@ describe('App', () => {
       { button: /Ready/i, heading: 'Ready' },
     ];
 
+    const nav = screen.getByRole('navigation');
     for (const target of stepTargets) {
-      fireEvent.click(screen.getByRole('button', { name: target.button }));
+      fireEvent.click(within(nav).getByRole('button', { name: target.button }));
       await waitFor(() => {
         expect(screen.getByRole('heading', { name: target.heading })).toBeTruthy();
       });
