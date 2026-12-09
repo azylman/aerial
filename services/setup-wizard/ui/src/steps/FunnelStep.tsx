@@ -90,7 +90,7 @@ export default function FunnelStep() {
       setSubmitState({
         kind: 'success',
         response,
-        message: 'Tailscale Funnel enabled. Your public webhook endpoint will come online as Flux reconciles.',
+        message: 'Tailscale Funnel enabled. Your public webhook endpoint will come online automatically in a moment.',
       });
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 503) {
@@ -117,9 +117,8 @@ export default function FunnelStep() {
           Public Webhooks
         </h1>
         <p className="screen-subtitle">
-          Tailscale Funnel gives your cluster an automatic HTTPS endpoint (
-          <code>https://&lt;node&gt;.&lt;tailnet&gt;.ts.net</code>) that forwards only public webhook traffic to{' '}
-          <code>edge-gateway</code> (<code>:4021</code>) — never exposing this setup wizard or private dashboards.
+          Tailscale Funnel gives your assistant a secure public HTTPS address for incoming webhooks — without ever
+          exposing this setup wizard or your private dashboards.
         </p>
       </div>
 
@@ -127,18 +126,18 @@ export default function FunnelStep() {
         <div className="funnel-compare-card">
           <h2 className="funnel-compare-title">Works without Funnel</h2>
           <ul className="funnel-compare-list">
-            <li>Discord chat &amp; threads via outbound WebSocket</li>
-            <li>AI turns and background tasks</li>
-            <li>Flux GitOps polling</li>
-            <li>Local LAN and IAP SSH dashboards</li>
+            <li>Discord chat, threads, and scheduled reminders</li>
+            <li>AI conversations and background tasks</li>
+            <li>Automatic configuration and update syncing</li>
+            <li>Private web dashboards on your local network or SSH tunnel</li>
           </ul>
         </div>
         <div className="funnel-compare-card funnel-compare-card-accent">
           <h2 className="funnel-compare-title">Unlocks with Funnel</h2>
           <ul className="funnel-compare-list">
-            <li>Instant GitHub App PR, CI, and Flux webhooks</li>
-            <li>Public OAuth callbacks (such as X)</li>
-            <li>Prospera voice and SMS webhooks</li>
+            <li>Instant GitHub PR, CI, and deployment updates</li>
+            <li>Account sign-ins requiring a public callback URL (such as X)</li>
+            <li>Inbound phone calls and SMS text messages</li>
           </ul>
         </div>
       </div>
