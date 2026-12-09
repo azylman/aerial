@@ -615,7 +615,8 @@ func TestLimaDriver_StartFailures(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, d6.checkHealthOnce(t.Context()))
 
-	// OSExecRunner returns error on nonexistent binary
-	_, _, err = (OSExecRunner{}).Run(t.Context(), filepath.Join(tmpDir, "no-such-bin"), []string{"--version"}, []string{"FOO=bar"})
-	require.Error(t, err)
+	// OSExecRunner wraps execution failures with binary context.
+	missingBin := filepath.Join(tmpDir, "no-such-bin")
+	_, _, err = (OSExecRunner{}).Run(t.Context(), missingBin, []string{"--version"}, []string{"FOO=bar"})
+	require.ErrorContains(t, err, "exec "+missingBin+" failed")
 }
