@@ -11,7 +11,7 @@ on:
       - 'k8s/bootstrap/setup-wizard.yaml'
       - '.github/workflows/local-vm-image.yml'
     tags:
-      - 'vm-*'
+      - 'vm/v*'
   pull_request:
     paths:
       - 'deploy/packer/**'
@@ -25,6 +25,11 @@ on:
         description: 'Validate Packer template without building images'
         type: boolean
         default: false
+      version:
+        description: 'SemVer tag to release, e.g. vm/v0.1.0'
+        type: string
+        required: false
+        default: ''
   schedule:
     - cron: '0 6 1 * *'
 
@@ -33,7 +38,7 @@ permissions:
 
 concurrency:
   group: local-vm-image-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/vm-') }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/vm/v') }}
 
 jobs:
   validate:
@@ -69,7 +74,7 @@ jobs:
     name: Build Local VM (${{ matrix.arch }})
     needs: validate
     if: >-
-      startsWith(github.ref, 'refs/tags/vm-') ||
+      startsWith(github.ref, 'refs/tags/vm/v') ||
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && !inputs.validate_only)
     strategy:
@@ -148,11 +153,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REF_NAME: ${{ github.ref_name }}
           REF_TYPE: ${{ github.ref_type }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
+          set -euo pipefail
           if [[ "${REF_TYPE}" == "tag" ]]; then
             tag="${REF_NAME}"
+          elif [[ -n "${INPUT_VERSION}" ]]; then
+            if [[ ! "${INPUT_VERSION}" =~ ^vm/v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::Invalid version '${INPUT_VERSION}'. Expected SemVer tag matching ^vm/v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$" >&2
+              exit 1
+            fi
+            tag="${INPUT_VERSION}"
           else
-            tag="vm-$(date -u +%Y%m%d-%H%M%S)"
+            tag="vm/v0.0.0-$(date -u +%Y%m%d-%H%M%S)"
           fi
           gh release create "${tag}" \
             --repo "${{ github.repository }}" \
