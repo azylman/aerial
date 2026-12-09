@@ -19,11 +19,10 @@ terraform init
 terraform apply -var="project_id=YOUR_GCP_PROJECT_ID"
 ```
 
-After `terraform apply` completes, use the outputs to open the Setup Wizard over IAP:
+After `terraform apply` completes, open the Setup Wizard over IAP:
 
-1. Run `terraform output -raw setup_token_fetch_command` to retrieve your one-time Setup Wizard URL and token.
-2. Run `terraform output -raw iap_tunnel_command` in a separate terminal to forward `localhost:8080` to NodePort `30090`.
-3. Open the Setup Wizard URL in your browser.
+1. Run `terraform output -raw iap_tunnel_command` to forward `localhost:8080` to NodePort `30090`.
+2. Open `http://localhost:8080/setup` in your browser.
 
 ## Boot Image Overrides
 
