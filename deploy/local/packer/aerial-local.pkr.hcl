@@ -43,15 +43,17 @@ source "qemu" "aerial_local" {
   disk_size        = var.disk_size
   disk_compression = true
 
-  accelerator    = var.accelerator
-  qemu_binary    = local.qemu_binary
-  machine_type   = local.machine_type
-  efi_boot       = var.arch == "arm64"
-  cpus           = var.cpus
-  memory         = var.memory
-  headless       = true
-  net_device     = "virtio-net"
-  disk_interface = "virtio"
+  accelerator       = var.accelerator
+  qemu_binary       = local.qemu_binary
+  machine_type      = local.machine_type
+  efi_boot          = var.arch == "arm64"
+  efi_firmware_code = var.efi_firmware_code != "" ? var.efi_firmware_code : null
+  efi_firmware_vars = var.efi_firmware_vars != "" ? var.efi_firmware_vars : null
+  cpus              = var.cpus
+  memory            = var.memory
+  headless          = true
+  net_device        = "virtio-net"
+  disk_interface    = "virtio"
 
   qemuargs = [
     ["-cpu", local.cpu_model],
