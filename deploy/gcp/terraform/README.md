@@ -8,7 +8,7 @@ Zero-trust Google Cloud deployment stack for single-node Aerial k3s.
 - **Zero-Trust Networking**: Custom VPC with Private Google Access and a Cloud NGFW Global Network Firewall Policy paired with IAM-governed Secure Tags (`role=aerial-node`). Default deny-all ingress with SSH allowed exclusively from Google Identity-Aware Proxy (`35.235.240.0/20`). Zero legacy `google_compute_firewall` resources.
 - **Hardened VM**: Shielded VM (Secure Boot, vTPM, Integrity Monitoring) + OS Login (`enable-oslogin = "TRUE"`).
 - **Automatic Artifact Registry Auth**: Least-privilege VM Service Account with `roles/artifactregistry.reader` and Kubelet `auth-provider-gcp` credential provider pre-configured for `*.pkg.dev`.
-- **PostgreSQL Backups**: Versioned GCS bucket with uniform bucket-level access, enforced public access prevention, configurable retention lifecycle, and bucket-scoped `roles/storage.objectAdmin`.
+- **PostgreSQL Backups**: Versioned GCS bucket with uniform bucket-level access, enforced public access prevention, configurable retention lifecycle, and a dedicated bucket-scoped Service Account delivered as Kubernetes Secret `cnpg-gcs-credentials` (`gcsCredentials`) in namespace `default` while pod IMDS HTTP/HTTPS access is blocked.
 - **Optional Day-2 & Home LAN Tunneling**: Enable Tailscale (`enable_tailscale = true` + `tailscale_auth_key`) to reach `/setup`, Console, and Grafana privately over your Tailnet and allow GCP Aerial to reach Home LAN devices via a home Tailscale subnet router (`--accept-routes`). Optionally supply `cloudflare_tunnel_token` for web-only Cloudflare Tunnel access.
 
 ## Quickstart

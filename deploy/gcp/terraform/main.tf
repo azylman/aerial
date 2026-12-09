@@ -28,9 +28,9 @@ locals {
     "tasks.googleapis.com",
   ]) : toset([])
 
-  secretmanager_apis = (local.has_tailscale_key || local.has_cloudflare_tok) ? toset([
+  secretmanager_apis = toset([
     "secretmanager.googleapis.com",
-  ]) : toset([])
+  ])
 
   enabled_apis = setunion(local.base_apis, local.workspace_apis, local.secretmanager_apis)
 }
@@ -41,4 +41,6 @@ resource "google_project_service" "apis" {
   project            = var.project_id
   service            = each.value
   disable_on_destroy = false
+
+  depends_on = [google_project_service.cloudresourcemanager]
 }

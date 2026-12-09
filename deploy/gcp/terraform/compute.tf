@@ -13,6 +13,7 @@ locals {
     tailscale_secret_id     = local.has_tailscale_key ? google_secret_manager_secret.tailscale_auth_key[0].secret_id : ""
     tailscale_accept_routes = var.tailscale_accept_routes
     cloudflare_secret_id    = local.has_cloudflare_tok ? google_secret_manager_secret.cloudflare_tunnel_token[0].secret_id : ""
+    cnpg_backup_secret_id   = google_secret_manager_secret.cnpg_backup_sa_key.secret_id
   })
 }
 
@@ -64,5 +65,7 @@ resource "google_compute_instance" "aerial_vm" {
     google_secret_manager_secret_iam_member.tailscale_auth_key_accessor,
     google_secret_manager_secret_version.cloudflare_tunnel_token,
     google_secret_manager_secret_iam_member.cloudflare_tunnel_token_accessor,
+    google_secret_manager_secret_version.cnpg_backup_sa_key,
+    google_secret_manager_secret_iam_member.cnpg_backup_sa_key_accessor,
   ]
 }

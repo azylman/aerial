@@ -7,7 +7,10 @@ resource "google_compute_network" "aerial_vpc" {
   name                    = "${var.name_prefix}-vpc"
   auto_create_subnetworks = false
 
-  depends_on = [google_project_service.apis]
+  depends_on = [
+    google_project_service.cloudresourcemanager,
+    google_project_service.apis,
+  ]
 }
 
 resource "google_compute_subnetwork" "aerial_subnet" {
@@ -51,7 +54,10 @@ resource "google_tags_tag_key" "aerial_role" {
     network = "${var.project_id}/${google_compute_network.aerial_vpc.name}"
   }
 
-  depends_on = [google_project_service.apis]
+  depends_on = [
+    google_project_service.cloudresourcemanager,
+    google_project_service.apis,
+  ]
 }
 
 resource "google_tags_tag_value" "aerial_node" {
@@ -63,7 +69,10 @@ resource "google_compute_network_firewall_policy" "aerial_fw_policy" {
   name        = "${var.name_prefix}-fw-policy"
   description = "Zero-trust Cloud NGFW Global Network Firewall Policy for Aerial single-node k3s"
 
-  depends_on = [google_project_service.apis]
+  depends_on = [
+    google_project_service.cloudresourcemanager,
+    google_project_service.apis,
+  ]
 }
 
 resource "google_compute_network_firewall_policy_association" "aerial_fw_assoc" {
