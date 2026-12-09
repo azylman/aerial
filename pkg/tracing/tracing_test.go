@@ -385,7 +385,7 @@ func TestNewResource(t *testing.T) {
 			for _, k := range tc.wantAbsent {
 				assert.NotContains(t, attrs, k, "resource has %s, want absent", k)
 			}
-			assert.Equal(t, "https://opentelemetry.io/schemas/1.43.0", res.SchemaURL(), "schema URL")
+			assert.Equal(t, "https://opentelemetry.io/schemas/1.45.0", res.SchemaURL(), "schema URL")
 		})
 	}
 }
