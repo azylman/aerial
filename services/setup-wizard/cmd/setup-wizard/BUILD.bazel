@@ -8,6 +8,7 @@ go_library(
     importpath = "github.com/azylman/aerial/services/setup-wizard/cmd/setup-wizard",
     visibility = ["//visibility:private"],
     deps = [
+        "//services/setup-wizard/internal/clilogin",
         "//services/setup-wizard/internal/discordbot",
         "//services/setup-wizard/internal/guard",
         "//services/setup-wizard/internal/haroclient",

@@ -23,6 +23,7 @@ import (
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/setup-wizard/internal/addons"
+	"github.com/azylman/aerial/services/setup-wizard/internal/clilogin"
 	"github.com/azylman/aerial/services/setup-wizard/internal/discordbot"
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
 	"github.com/azylman/aerial/services/setup-wizard/internal/guard"
@@ -95,6 +96,14 @@ type GitHubAppClient interface {
 	ReadFile(ctx context.Context, opts githubapp.ConfigPROptions, filePath string) (string, bool, error)
 }
 
+// CLILoginManager supervises hermetic CLI OAuth/device-code login sessions.
+type CLILoginManager interface {
+	Start(ctx context.Context, req clilogin.StartRequest) (clilogin.SessionView, error)
+	Get(id string) (clilogin.SessionView, error)
+	SubmitCode(id, code string) (clilogin.SessionView, error)
+	Cancel(id string) (clilogin.SessionView, error)
+}
+
 // Deps holds all explicit dependencies for Server.
 type Deps struct {
 	GuardOptions            guard.Options
@@ -104,6 +113,7 @@ type Deps struct {
 	Haro                    HaroClient
 	GitHubApp               GitHubAppClient
 	ModelDiscovery          ModelDiscoveryClient
+	CLILogin                CLILoginManager
 	StaticFS                fs.FS
 	EriURL                  string
 	EgressOAuthBaseURL      string
@@ -177,6 +187,10 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("POST /api/identity", s.handleIdentity)
 	apiMux.HandleFunc("GET /api/engines", s.handleListEngines)
 	apiMux.HandleFunc("POST /api/engines/auth", s.handleEnginesAuth)
+	apiMux.HandleFunc("POST /api/engines/login/start", s.handleCLILoginStart)
+	apiMux.HandleFunc("GET /api/engines/login/{id}", s.handleCLILoginGet)
+	apiMux.HandleFunc("POST /api/engines/login/{id}/code", s.handleCLILoginCode)
+	apiMux.HandleFunc("DELETE /api/engines/login/{id}", s.handleCLILoginCancel)
 	apiMux.HandleFunc("GET /api/addons", s.handleListAddons)
 	apiMux.HandleFunc("POST /api/addons/{name}", s.handleConfigureAddon)
 
