@@ -815,3 +815,328 @@ func TestForceRefresh_CreateFallbackFails(t *testing.T) {
 	_, err := client.GetProfile(t.Context(), "")
 	require.ErrorContains(t, err, "bad creds")
 }
+
+func TestFollow_SuccessAndIdempotency(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		actor          string
+		wantActorQuery string
+		profileBody    string
+		createStatus   int
+		createBody     string
+		wantOut        *atproto.FollowOutput
+	}{
+		{
+			name:           "new_follow_by_handle_with_at",
+			actor:          "  @alice.example.com  ",
+			wantActorQuery: "alice.example.com",
+			profileBody:    `{"did":"did:plc:alice","handle":"alice.example.com","viewer":{}}`,
+			createStatus:   http.StatusOK,
+			createBody:     `{"uri":"at://did:plc:bot/app.bsky.graph.follow/f1","cid":"cid-f1"}`,
+			wantOut: &atproto.FollowOutput{
+				URI:        "at://did:plc:bot/app.bsky.graph.follow/f1",
+				CID:        "cid-f1",
+				SubjectDID: "did:plc:alice",
+			},
+		},
+		{
+			name:           "new_follow_by_did",
+			actor:          "did:plc:bob",
+			wantActorQuery: "did:plc:bob",
+			profileBody:    `{"did":"did:plc:bob","handle":"bob.example.com"}`,
+			createStatus:   http.StatusOK,
+			createBody:     `{"uri":"at://did:plc:bot/app.bsky.graph.follow/f2","cid":"cid-f2"}`,
+			wantOut: &atproto.FollowOutput{
+				URI:        "at://did:plc:bot/app.bsky.graph.follow/f2",
+				CID:        "cid-f2",
+				SubjectDID: "did:plc:bob",
+			},
+		},
+		{
+			name:           "already_following_idempotent",
+			actor:          "alice.example.com",
+			wantActorQuery: "alice.example.com",
+			profileBody:    `{"did":"did:plc:alice","viewer":{"following":"at://did:plc:bot/app.bsky.graph.follow/existing"}}`,
+			createStatus:   http.StatusInternalServerError,
+			createBody:     `{"message":"should not create duplicate"}`,
+			wantOut: &atproto.FollowOutput{
+				URI:              "at://did:plc:bot/app.bsky.graph.follow/existing",
+				SubjectDID:       "did:plc:alice",
+				AlreadyFollowing: true,
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var gotRecord map[string]any
+			_, client := newMockPDS(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/xrpc/com.atproto.server.createSession":
+					writeJSON(w, http.StatusOK, map[string]any{
+						"did":       "did:plc:bot",
+						"handle":    "bot.example.com",
+						"accessJwt": makeTestJWT(time.Now().Add(time.Hour)),
+					})
+				case "/xrpc/app.bsky.actor.getProfile":
+					assert.Equal(t, tc.wantActorQuery, r.URL.Query().Get("actor"))
+					w.Header().Set("Content-Type", "application/json")
+					writeRaw(w, tc.profileBody)
+				case "/xrpc/com.atproto.repo.createRecord":
+					var body map[string]any
+					require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+					assert.Equal(t, "did:plc:bot", body["repo"])
+					assert.Equal(t, "app.bsky.graph.follow", body["collection"])
+					gotRecord, _ = body["record"].(map[string]any)
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(tc.createStatus)
+					writeRaw(w, tc.createBody)
+				}
+			})
+
+			out, err := client.Follow(t.Context(), tc.actor)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantOut, out)
+			if !tc.wantOut.AlreadyFollowing {
+				require.NotNil(t, gotRecord)
+				assert.Equal(t, "app.bsky.graph.follow", gotRecord["$type"])
+				assert.Equal(t, tc.wantOut.SubjectDID, gotRecord["subject"])
+				assert.NotEmpty(t, gotRecord["createdAt"])
+			} else {
+				assert.Nil(t, gotRecord)
+			}
+		})
+	}
+}
+
+func TestFollow_Errors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		actor         string
+		profileStatus int
+		profileBody   string
+		createStatus  int
+		createBody    string
+		wantErr       string
+	}{
+		{name: "empty_actor", actor: "   ", wantErr: "actor is required"},
+		{name: "at_only_actor", actor: " @ ", wantErr: "actor is required"},
+		{
+			name:          "self_follow_rejected",
+			actor:         "bot.example.com",
+			profileStatus: http.StatusOK,
+			profileBody:   `{"did":"did:plc:bot","handle":"bot.example.com"}`,
+			wantErr:       "cannot follow self",
+		},
+		{
+			name:          "missing_did_in_profile",
+			actor:         "alice.example.com",
+			profileStatus: http.StatusOK,
+			profileBody:   `{"handle":"alice.example.com"}`,
+			wantErr:       "missing did",
+		},
+		{
+			name:          "invalid_profile_json",
+			actor:         "alice.example.com",
+			profileStatus: http.StatusOK,
+			profileBody:   `{bad`,
+			wantErr:       "decode getProfile",
+		},
+		{
+			name:          "upstream_get_profile_error",
+			actor:         "alice.example.com",
+			profileStatus: http.StatusBadRequest,
+			profileBody:   `{"error":"InvalidRequest","message":"Profile not found"}`,
+			wantErr:       "Profile not found",
+		},
+		{
+			name:          "upstream_create_record_error",
+			actor:         "alice.example.com",
+			profileStatus: http.StatusOK,
+			profileBody:   `{"did":"did:plc:alice"}`,
+			createStatus:  http.StatusBadGateway,
+			createBody:    `{"error":"Upstream","message":"create failed"}`,
+			wantErr:       "createRecord",
+		},
+		{
+			name:          "invalid_create_record_json",
+			actor:         "alice.example.com",
+			profileStatus: http.StatusOK,
+			profileBody:   `{"did":"did:plc:alice"}`,
+			createStatus:  http.StatusOK,
+			createBody:    `{bad`,
+			wantErr:       "decode createRecord",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, client := newMockPDS(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/xrpc/com.atproto.server.createSession":
+					writeJSON(w, http.StatusOK, map[string]any{
+						"did":       "did:plc:bot",
+						"handle":    "bot.example.com",
+						"accessJwt": makeTestJWT(time.Now().Add(time.Hour)),
+					})
+				case "/xrpc/app.bsky.actor.getProfile":
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(tc.profileStatus)
+					writeRaw(w, tc.profileBody)
+				case "/xrpc/com.atproto.repo.createRecord":
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(tc.createStatus)
+					writeRaw(w, tc.createBody)
+				}
+			})
+
+			_, err := client.Follow(t.Context(), tc.actor)
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
+func TestUnfollow(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		actor          string
+		wantActorQuery string
+		profileStatus  int
+		profileBody    string
+		deleteStatus   int
+		deleteBody     string
+		wantDelete     map[string]string
+		wantOut        *atproto.UnfollowOutput
+		wantErr        string
+	}{
+		{
+			name:           "unfollow_success_with_at",
+			actor:          " @alice.example.com ",
+			wantActorQuery: "alice.example.com",
+			profileStatus:  http.StatusOK,
+			profileBody:    `{"did":"did:plc:alice","viewer":{"following":"at://did:plc:bot/app.bsky.graph.follow/rkey99"}}`,
+			deleteStatus:   http.StatusOK,
+			deleteBody:     `{}`,
+			wantDelete: map[string]string{
+				"repo":       "did:plc:bot",
+				"collection": "app.bsky.graph.follow",
+				"rkey":       "rkey99",
+			},
+			wantOut: &atproto.UnfollowOutput{
+				Unfollowed: true,
+				URI:        "at://did:plc:bot/app.bsky.graph.follow/rkey99",
+				SubjectDID: "did:plc:alice",
+			},
+		},
+		{
+			name:           "not_following_idempotent",
+			actor:          "did:plc:bob",
+			wantActorQuery: "did:plc:bob",
+			profileStatus:  http.StatusOK,
+			profileBody:    `{"did":"did:plc:bob","viewer":{}}`,
+			deleteStatus:   http.StatusInternalServerError,
+			deleteBody:     `{"message":"should not delete"}`,
+			wantOut: &atproto.UnfollowOutput{
+				Unfollowed:   false,
+				SubjectDID:   "did:plc:bob",
+				NotFollowing: true,
+			},
+		},
+		{
+			name:    "empty_actor",
+			actor:   "",
+			wantErr: "actor is required",
+		},
+		{
+			name:           "missing_did_in_profile",
+			actor:          "alice.example.com",
+			wantActorQuery: "alice.example.com",
+			profileStatus:  http.StatusOK,
+			profileBody:    `{"handle":"alice.example.com"}`,
+			wantErr:        "missing did",
+		},
+		{
+			name:           "upstream_get_profile_error",
+			actor:          "alice.example.com",
+			wantActorQuery: "alice.example.com",
+			profileStatus:  http.StatusBadRequest,
+			profileBody:    `{"error":"InvalidRequest","message":"Profile not found"}`,
+			wantErr:        "Profile not found",
+		},
+		{
+			name:           "invalid_following_aturi",
+			actor:          "alice.example.com",
+			wantActorQuery: "alice.example.com",
+			profileStatus:  http.StatusOK,
+			profileBody:    `{"did":"did:plc:alice","viewer":{"following":"https://bsky.app/profile/alice"}}`,
+			wantErr:        "invalid at-uri",
+		},
+		{
+			name:           "wrong_collection_in_following_uri",
+			actor:          "alice.example.com",
+			wantActorQuery: "alice.example.com",
+			profileStatus:  http.StatusOK,
+			profileBody:    `{"did":"did:plc:alice","viewer":{"following":"at://did:plc:bot/app.bsky.feed.post/r1"}}`,
+			wantErr:        "cannot unfollow non-follow collection",
+		},
+		{
+			name:           "upstream_delete_record_error",
+			actor:          "alice.example.com",
+			wantActorQuery: "alice.example.com",
+			profileStatus:  http.StatusOK,
+			profileBody:    `{"did":"did:plc:alice","viewer":{"following":"at://did:plc:bot/app.bsky.graph.follow/r1"}}`,
+			deleteStatus:   http.StatusBadGateway,
+			deleteBody:     `{"error":"Upstream","message":"delete failed"}`,
+			wantErr:        "deleteRecord",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var gotDelete map[string]string
+			_, client := newMockPDS(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/xrpc/com.atproto.server.createSession":
+					writeJSON(w, http.StatusOK, map[string]any{
+						"did":       "did:plc:bot",
+						"handle":    "bot.example.com",
+						"accessJwt": makeTestJWT(time.Now().Add(time.Hour)),
+					})
+				case "/xrpc/app.bsky.actor.getProfile":
+					assert.Equal(t, tc.wantActorQuery, r.URL.Query().Get("actor"))
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(tc.profileStatus)
+					writeRaw(w, tc.profileBody)
+				case "/xrpc/com.atproto.repo.deleteRecord":
+					require.NoError(t, json.NewDecoder(r.Body).Decode(&gotDelete))
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(tc.deleteStatus)
+					writeRaw(w, tc.deleteBody)
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			})
+
+			out, err := client.Unfollow(t.Context(), tc.actor)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantOut, out)
+			assert.Equal(t, tc.wantDelete, gotDelete)
+		})
+	}
+}
