@@ -98,6 +98,20 @@
     },
   ];
 
+  var ENGINE_BRAND_ICONS = {
+    agy: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><defs><linearGradient id="ae-gemini-grad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#4285f4"/><stop offset="55%" stop-color="#9b72cb"/><stop offset="100%" stop-color="#d96570"/></linearGradient></defs><path fill="url(#ae-gemini-grad)" d="M12 2c.6 5.2 4.8 9.4 10 10-5.2.6-9.4 4.8-10 10-.6-5.2-4.8-9.4-10-10 5.2-.6 9.4-4.8 10-10Z"/></svg>',
+    claude: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g stroke="#d97757" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="2.5" x2="12" y2="21.5"/><line x1="2.5" y1="12" x2="21.5" y2="12"/><line x1="5.3" y1="5.3" x2="18.7" y2="18.7"/><line x1="18.7" y1="5.3" x2="5.3" y2="18.7"/></g></svg>',
+    codex: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22.28 9.82a5.98 5.98 0 0 0-.52-4.91 6.05 6.05 0 0 0-6.51-2.9A6.07 6.07 0 0 0 4.98 4.18a5.98 5.98 0 0 0-4 2.9 6.05 6.05 0 0 0 .74 7.1 5.98 5.98 0 0 0 .51 4.91 6.05 6.05 0 0 0 6.51 2.9 5.98 5.98 0 0 0 4.5 2.01 6.06 6.06 0 0 0 5.77-4.21 5.99 5.99 0 0 0 4-2.9 6.06 6.06 0 0 0-.73-7.07Zm-9.02 12.61a4.48 4.48 0 0 1-2.88-1.04l.14-.08 4.78-2.76a.8.8 0 0 0 .39-.68v-6.74l2.02 1.17a.07.07 0 0 1 .04.05v5.58a4.5 4.5 0 0 1-4.49 4.5Zm-9.66-4.13a4.47 4.47 0 0 1-.53-3.01l.14.09 4.78 2.76a.77.77 0 0 0 .78 0l5.84-3.37v2.33a.08.08 0 0 1-.03.06L9.74 19.95a4.5 4.5 0 0 1-6.14-1.65ZM2.34 7.9a4.49 4.49 0 0 1 2.37-1.97V11.6a.77.77 0 0 0 .39.68l5.81 3.35-2.02 1.17a.08.08 0 0 1-.07 0l-4.83-2.79A4.5 4.5 0 0 1 2.34 7.9Zm16.6 3.86L13.1 8.36l2.02-1.16a.08.08 0 0 1 .07 0l4.83 2.79a4.49 4.49 0 0 1-.68 8.1v-5.67a.79.79 0 0 0-.4-.66Zm2.01-3.02-.14-.09-4.77-2.78a.78.78 0 0 0-.79 0L9.41 9.23V6.9a.07.07 0 0 1 .03-.06l4.83-2.79a4.5 4.5 0 0 1 6.68 4.66ZM8.31 12.86l-2.02-1.16a.08.08 0 0 1-.04-.06V6.07a4.5 4.5 0 0 1 7.38-3.45l-.14.08-4.78 2.76a.8.8 0 0 0-.39.68l-.01 6.72Zm1.1-2.37 2.6-1.5 2.6 1.5v3l-2.6 1.5-2.6-1.5v-3Z"/></svg>',
+    muse: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path stroke="#0081fb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M6.4 17.5c-2.3 0-3.9-2-3.9-4.6 0-3.5 2.4-6.9 4.9-6.9 1.8 0 3.2 1.5 4.6 4.1 1.4-2.6 2.8-4.1 4.6-4.1 2.5 0 4.9 3.4 4.9 6.9 0 2.6-1.6 4.6-3.9 4.6-2 0-3.4-1.5-5.6-5.2-2.2 3.7-3.6 5.2-5.6 5.2Z"/></svg>',
+  };
+
+  var ENGINE_SIGNIN_NAMES = {
+    agy: 'Antigravity',
+    claude: 'Claude',
+    codex: 'OpenAI Codex',
+    muse: 'Muse',
+  };
+
   var ENGINE_HELP = {
     agy: {
       summary: 'Need help getting a Gemini credential?',
@@ -151,6 +165,13 @@
     engines: [],
     selectedEngineId: 'agy',
     selectedSecretIdx: 0,
+    agyAuthMode: 'oauth',
+    cliLogin: null,
+    cliLoginStarting: false,
+    cliLoginStartSeq: 0,
+    cliLoginSubmittingCode: false,
+    cliLoginPollTimer: null,
+    cliLoginAdvanceTimer: null,
     engineDirty: false,
     engineAwaitingContinue: false,
     bootstrapAwaitingContinue: false,
@@ -328,6 +349,9 @@
     var target = Math.max(1, Math.min(7, step));
     if (target === 6 && state.selectedConnectors.length === 0) {
       target = 7;
+    }
+    if (state.currentScreen === 4 && target !== 4) {
+      cancelActiveCLILogin(true);
     }
     state.currentScreen = target;
     if (target > state.maxVisitedScreen) {
@@ -552,14 +576,11 @@
       var pill = $('status-pill');
       var pillText = $('status-pill-text');
       var modeLabel = state.mode === 'day2' ? 'Day-2' : 'First-Boot';
-      var readyLabel = '';
       var allReady = false;
       if (data.cluster && Array.isArray(data.cluster.components) && data.cluster.components.length > 0) {
-        var readyCount = data.cluster.components.filter(function (c) { return c.ready; }).length;
-        readyLabel = ' \u00b7 ' + readyCount + '/' + data.cluster.components.length;
         allReady = !!data.cluster.all_ready;
       }
-      if (pillText) pillText.textContent = modeLabel + readyLabel;
+      if (pillText) pillText.textContent = modeLabel;
       if (pill) pill.classList.toggle('ready', allReady);
 
       var readySummary = $('ready-cluster-summary');
@@ -1053,10 +1074,14 @@
 
   function engineMeta(eng) {
     var fb = FALLBACK_ENGINES.find(function (f) { return f.id === eng.id; });
+    var name = (fb && fb.display_name) || eng.display_name || eng.id;
+    var glyph = name.charAt(0).toUpperCase();
     return {
-      name: (fb && fb.display_name) || eng.display_name || eng.id,
+      name: name,
       sub: (fb && fb.subtitle) || eng.id,
-      glyph: ((fb && fb.display_name) || eng.display_name || eng.id).charAt(0).toUpperCase(),
+      glyph: glyph,
+      icon: ENGINE_BRAND_ICONS[eng.id] || escapeHTML(glyph),
+      signInName: ENGINE_SIGNIN_NAMES[eng.id] || name,
     };
   }
 
@@ -1144,7 +1169,7 @@
       card.setAttribute('aria-checked', selected ? 'true' : 'false');
       card.innerHTML =
         '<div class="engine-card-main">' +
-        '<div class="engine-icon" aria-hidden="true">' + escapeHTML(meta.glyph) + '</div>' +
+        '<div class="engine-icon engine-icon-' + escapeAttr(eng.id) + '" aria-hidden="true">' + meta.icon + '</div>' +
         '<div>' +
         '<div class="engine-name">' + escapeHTML(meta.name) +
         (configured ? ' <span class="badge badge-ok">Configured</span>' : '') +
@@ -1154,55 +1179,210 @@
         '<span class="radio-dot" aria-hidden="true"></span>';
       card.addEventListener('click', function () {
         if (state.selectedEngineId !== eng.id) {
+          cancelActiveCLILogin(true);
           state.selectedEngineId = eng.id;
           state.selectedSecretIdx = 0;
+          state.agyAuthMode = 'oauth';
           state.engineDirty = true;
           setEngineAwaitingContinue(false);
           clearStatus('engine-status');
           syncEngineModelToDefault();
           renderEngineGrid();
-          renderEngineSecrets();
+          renderEngineAuthFields();
         }
       });
       grid.appendChild(card);
     });
   }
 
-  function renderEngineSecrets() {
-    var spec = currentEngineSpec();
-    var container = $('engine-secrets-container');
-    if (!spec || !container) return;
-
-    container.innerHTML = '';
-    var keys = spec.secret_keys || [];
-    if (keys.length === 0) return;
-
-    if (state.selectedSecretIdx >= keys.length) {
-      state.selectedSecretIdx = 0;
+  function stopCLILoginPolling() {
+    if (state.cliLoginPollTimer) {
+      window.clearInterval(state.cliLoginPollTimer);
+      state.cliLoginPollTimer = null;
     }
+    if (state.cliLoginAdvanceTimer) {
+      window.clearTimeout(state.cliLoginAdvanceTimer);
+      state.cliLoginAdvanceTimer = null;
+    }
+  }
 
-    if (keys.length > 1) {
-      var seg = document.createElement('div');
-      seg.className = 'segmented';
-      seg.setAttribute('role', 'tablist');
-      keys.forEach(function (key, idx) {
-        var meta = SECRET_META[key] || { tab: key };
-        var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'segmented-btn' + (idx === state.selectedSecretIdx ? ' active' : '');
-        btn.setAttribute('role', 'tab');
-        btn.setAttribute('aria-selected', idx === state.selectedSecretIdx ? 'true' : 'false');
-        btn.textContent = meta.tab;
-        btn.addEventListener('click', function () {
-          state.selectedSecretIdx = idx;
-          renderEngineSecrets();
-        });
-        seg.appendChild(btn);
+  function isCLILoginTerminal(status) {
+    return status === 'completed' || status === 'failed' || status === 'cancelled';
+  }
+
+  function cancelActiveCLILogin(silent) {
+    stopCLILoginPolling();
+    state.cliLoginStartSeq += 1;
+    var active = state.cliLogin;
+    state.cliLogin = null;
+    state.cliLoginStarting = false;
+    state.cliLoginSubmittingCode = false;
+    if (active && active.id && !isCLILoginTerminal(active.status)) {
+      apiFetch('api/engines/login/' + encodeURIComponent(active.id), { method: 'DELETE' }).catch(function () {
+        // Ignore cleanup errors when cancelling an in-flight login session.
       });
-      container.appendChild(seg);
     }
+    if (!silent) {
+      clearStatus('engine-status');
+      renderEngineAuthFields();
+    }
+  }
 
-    var activeKey = keys[state.selectedSecretIdx];
+  async function startCLILogin(engineId) {
+    if (state.cliLoginStarting) return;
+    cancelActiveCLILogin(true);
+    var seq = ++state.cliLoginStartSeq;
+    clearStatus('engine-status');
+    setEngineAwaitingContinue(false);
+    state.cliLoginStarting = true;
+    renderEngineAuthFields();
+    try {
+      var res = await apiFetch('api/engines/login/start', {
+        method: 'POST',
+        body: Object.assign({
+          engine: engineId,
+          model: getSelectedEngineModel(),
+          set_default: $('engine-set-default').checked,
+        }, getPRParams()),
+      });
+      if (seq !== state.cliLoginStartSeq || state.currentScreen !== 4 || state.selectedEngineId !== engineId) {
+        if (res && res.id) {
+          apiFetch('api/engines/login/' + encodeURIComponent(res.id), { method: 'DELETE' }).catch(function () {});
+        }
+        if (seq === state.cliLoginStartSeq) {
+          state.cliLoginStarting = false;
+        }
+        return;
+      }
+      state.cliLogin = res;
+      state.cliLoginStarting = false;
+      renderEngineAuthFields();
+      if (res && res.id && !isCLILoginTerminal(res.status)) {
+        state.cliLoginPollTimer = window.setInterval(function () {
+          pollCLILogin(res.id);
+        }, 1500);
+      } else if (res && res.status === 'completed') {
+        handleCLILoginCompleted(res);
+      }
+    } catch (err) {
+      if (seq !== state.cliLoginStartSeq) return;
+      state.cliLoginStarting = false;
+      state.cliLogin = null;
+      showStatus('engine-status', err.message, true);
+      renderEngineAuthFields();
+    }
+  }
+
+  async function pollCLILogin(sessionId) {
+    if (!state.cliLogin || state.cliLogin.id !== sessionId) {
+      stopCLILoginPolling();
+      return;
+    }
+    try {
+      var res = await apiFetch('api/engines/login/' + encodeURIComponent(sessionId));
+      if (!state.cliLogin || state.cliLogin.id !== sessionId) return;
+      var prev = state.cliLogin;
+      var changed = !prev ||
+        prev.status !== res.status ||
+        prev.auth_url !== res.auth_url ||
+        prev.user_code !== res.user_code ||
+        prev.needs_code !== res.needs_code ||
+        prev.error !== res.error;
+      state.cliLogin = res;
+      if (changed) {
+        var codeInput = $('cli-login-code-input');
+        var savedCode = codeInput ? codeInput.value : '';
+        var hadFocus = codeInput && document.activeElement === codeInput;
+        renderEngineAuthFields();
+        if (savedCode && $('cli-login-code-input')) {
+          $('cli-login-code-input').value = savedCode;
+          if (hadFocus) $('cli-login-code-input').focus();
+        }
+      }
+      if (res.status === 'completed') {
+        stopCLILoginPolling();
+        handleCLILoginCompleted(res);
+      } else if (res.status === 'failed') {
+        stopCLILoginPolling();
+        showStatus('engine-status', res.error || 'Sign-in failed. Try again or paste a credential manually.', true);
+      } else if (res.status === 'cancelled') {
+        stopCLILoginPolling();
+      }
+    } catch (_) {
+      // Transient poll failure; retry on next interval.
+    }
+  }
+
+  async function submitCLILoginCode() {
+    var active = state.cliLogin;
+    if (!active || !active.id || state.cliLoginSubmittingCode) return;
+    var input = $('cli-login-code-input');
+    var code = input ? (input.value || '').trim() : '';
+    if (!code) {
+      showStatus('engine-status', 'Paste the authorization code from your browser first.', true);
+      if (input) input.focus();
+      return;
+    }
+    clearStatus('engine-status');
+    state.cliLoginSubmittingCode = true;
+    var btn = $('btn-cli-login-submit-code');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Completing\u2026';
+    }
+    try {
+      var res = await apiFetch('api/engines/login/' + encodeURIComponent(active.id) + '/code', {
+        method: 'POST',
+        body: { code: code },
+      });
+      if (!state.cliLogin || state.cliLogin.id !== active.id) {
+        return;
+      }
+      state.cliLogin = res;
+      if (res.status === 'completed') {
+        stopCLILoginPolling();
+        handleCLILoginCompleted(res);
+      }
+    } catch (err) {
+      if (!state.cliLogin || state.cliLogin.id !== active.id) {
+        return;
+      }
+      showStatus('engine-status', err.message, true);
+    } finally {
+      if (state.cliLogin && state.cliLogin.id === active.id) {
+        state.cliLoginSubmittingCode = false;
+        renderEngineAuthFields();
+      }
+    }
+  }
+
+  function handleCLILoginCompleted(res) {
+    state.engineDirty = false;
+    var spec = currentEngineSpec();
+    var meta = spec ? engineMeta(spec) : { signInName: res.engine || 'Engine' };
+    var isDirectCommit = !!(res.direct_commit || (res.pr && res.pr.direct_commit));
+    var hasPR = !isDirectCommit && !!(res.pr && res.pr.html_url);
+    var prefix = res.storage === 'bootstrap_secret'
+      ? 'Signed in with ' + meta.signInName + '. Staged credentials in bootstrap secrets.'
+      : 'Signed in with ' + meta.signInName + ' and saved credentials.';
+    if (hasPR) {
+      showStatusWithPRLink('engine-status', prefix + ' PR: ', res.pr.html_url, '', false);
+      setEngineAwaitingContinue(true);
+    } else {
+      showStatus('engine-status', prefix, false);
+    }
+    loadStatus();
+    if (!hasPR) {
+      state.cliLoginAdvanceTimer = window.setTimeout(function () {
+        state.cliLoginAdvanceTimer = null;
+        if (state.currentScreen === 4) {
+          goToScreen(5);
+        }
+      }, 650);
+    }
+  }
+
+  function buildManualSecretField(activeKey) {
     var activeMeta = SECRET_META[activeKey] || { label: activeKey, placeholder: 'Enter ' + activeKey };
     var isConfigured = !!(state.configuredKeys && state.configuredKeys[activeKey]);
 
@@ -1242,10 +1422,228 @@
 
     wrap.appendChild(row);
     wrap.appendChild(input);
-    container.appendChild(wrap);
+    return wrap;
+  }
+
+  function buildCLILoginPanel(spec) {
+    var meta = engineMeta(spec);
+    var panel = document.createElement('div');
+    panel.id = 'cli-login-panel';
+    panel.className = 'cli-login-panel';
+
+    var header = document.createElement('div');
+    header.className = 'cli-login-header';
+    var title = document.createElement('div');
+    title.className = 'cli-login-title';
+    title.innerHTML = meta.icon + '<span>Sign in with ' + escapeHTML(meta.signInName) + '</span>';
+    header.appendChild(title);
+
+    if (engineConfigured(spec)) {
+      var okBadge = document.createElement('span');
+      okBadge.className = 'badge badge-ok';
+      okBadge.textContent = 'Configured';
+      header.appendChild(okBadge);
+    }
+    panel.appendChild(header);
+
+    var session = state.cliLogin && state.cliLogin.engine === spec.id ? state.cliLogin : null;
+
+    if (session && session.status === 'completed') {
+      var success = document.createElement('div');
+      success.className = 'cli-login-success';
+      success.textContent = 'Signed in with ' + meta.signInName + ' \u2014 credentials saved securely.';
+      panel.appendChild(success);
+      return panel;
+    }
+
+    if (!session || session.status === 'failed' || session.status === 'cancelled') {
+      var desc = document.createElement('p');
+      desc.className = 'cli-login-desc';
+      desc.textContent = 'Authenticate in your browser. Credentials are captured server-side and stored write-only.';
+      panel.appendChild(desc);
+
+      var actions = document.createElement('div');
+      actions.className = 'cli-login-actions';
+      var startBtn = document.createElement('button');
+      startBtn.id = 'btn-cli-login-start';
+      startBtn.type = 'button';
+      startBtn.className = 'btn btn-primary';
+      startBtn.disabled = !!state.cliLoginStarting;
+      startBtn.textContent = state.cliLoginStarting
+        ? 'Starting sign-in\u2026'
+        : ('Sign in with ' + meta.signInName);
+      startBtn.addEventListener('click', function () {
+        startCLILogin(spec.id);
+      });
+      actions.appendChild(startBtn);
+      panel.appendChild(actions);
+      return panel;
+    }
+
+    // Active session in progress.
+    if (session.auth_url) {
+      var linkRow = document.createElement('div');
+      linkRow.className = 'cli-login-actions';
+      var authLink = document.createElement('a');
+      authLink.id = 'cli-login-auth-link';
+      authLink.className = 'btn btn-primary';
+      authLink.href = session.auth_url;
+      authLink.target = '_blank';
+      authLink.rel = 'noopener noreferrer';
+      authLink.textContent = 'Open ' + meta.signInName + ' Sign-In \u2197';
+      linkRow.appendChild(authLink);
+      panel.appendChild(linkRow);
+    }
+
+    if (session.user_code) {
+      var codeBox = document.createElement('div');
+      codeBox.className = 'device-code-box';
+
+      var codeMeta = document.createElement('div');
+      codeMeta.className = 'device-code-meta';
+      var codeLabel = document.createElement('span');
+      codeLabel.className = 'device-code-label';
+      codeLabel.textContent = 'Device Code';
+      var codeVal = document.createElement('span');
+      codeVal.id = 'cli-login-user-code';
+      codeVal.className = 'device-code-value';
+      codeVal.textContent = session.user_code;
+      codeMeta.appendChild(codeLabel);
+      codeMeta.appendChild(codeVal);
+      codeBox.appendChild(codeMeta);
+
+      var copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'btn btn-secondary btn-sm';
+      copyBtn.textContent = 'Copy';
+      copyBtn.addEventListener('click', function () {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(session.user_code).then(function () {
+            copyBtn.textContent = 'Copied!';
+            window.setTimeout(function () { copyBtn.textContent = 'Copy'; }, 1500);
+          }).catch(function () {});
+        }
+      });
+      codeBox.appendChild(copyBtn);
+      panel.appendChild(codeBox);
+
+      var waitRow = document.createElement('div');
+      waitRow.className = 'cli-login-status-row';
+      waitRow.innerHTML = '<span class="cli-login-spinner" aria-hidden="true"></span><span>Waiting for browser approval\u2026</span>';
+      panel.appendChild(waitRow);
+    }
+
+    if (session.needs_code) {
+      var codeRow = document.createElement('div');
+      codeRow.className = 'cli-login-code-row';
+      var codeInput = document.createElement('input');
+      codeInput.id = 'cli-login-code-input';
+      codeInput.type = 'text';
+      codeInput.autocomplete = 'off';
+      codeInput.placeholder = 'Paste authorization code from browser';
+      codeInput.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          submitCLILoginCode();
+        }
+      });
+      var submitBtn = document.createElement('button');
+      submitBtn.id = 'btn-cli-login-submit-code';
+      submitBtn.type = 'button';
+      submitBtn.className = 'btn btn-primary';
+      submitBtn.disabled = !!state.cliLoginSubmittingCode;
+      submitBtn.textContent = state.cliLoginSubmittingCode ? 'Completing\u2026' : 'Complete Sign-In';
+      submitBtn.addEventListener('click', submitCLILoginCode);
+      codeRow.appendChild(codeInput);
+      codeRow.appendChild(submitBtn);
+      panel.appendChild(codeRow);
+    }
+
+    if (!session.auth_url && !session.user_code && !session.needs_code) {
+      var startingRow = document.createElement('div');
+      startingRow.className = 'cli-login-status-row';
+      startingRow.innerHTML = '<span class="cli-login-spinner" aria-hidden="true"></span><span>Starting sign-in\u2026</span>';
+      panel.appendChild(startingRow);
+    }
+
+    var cancelRow = document.createElement('div');
+    cancelRow.className = 'cli-login-actions';
+    var cancelBtn = document.createElement('button');
+    cancelBtn.id = 'btn-cli-login-cancel';
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'btn btn-ghost btn-sm';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.addEventListener('click', function () {
+      cancelActiveCLILogin(false);
+    });
+    cancelRow.appendChild(cancelBtn);
+    panel.appendChild(cancelRow);
+
+    return panel;
+  }
+
+  function renderEngineAuthFields() {
+    var spec = currentEngineSpec();
+    var container = $('engine-secrets-container');
+    if (!spec || !container) return;
+
+    container.innerHTML = '';
+    var keys = spec.secret_keys || [];
+    if (keys.length === 0) return;
+
+    if (spec.id === 'agy') {
+      var seg = document.createElement('div');
+      seg.className = 'segmented';
+      seg.setAttribute('role', 'tablist');
+      [
+        { mode: 'oauth', label: 'Google Account (Sign in)' },
+        { mode: 'api_key', label: 'Gemini API Key' },
+      ].forEach(function (tab) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'segmented-btn' + (state.agyAuthMode === tab.mode ? ' active' : '');
+        btn.setAttribute('role', 'tab');
+        btn.setAttribute('aria-selected', state.agyAuthMode === tab.mode ? 'true' : 'false');
+        btn.textContent = tab.label;
+        btn.addEventListener('click', function () {
+          if (state.agyAuthMode !== tab.mode) {
+            cancelActiveCLILogin(true);
+            state.agyAuthMode = tab.mode;
+            renderEngineAuthFields();
+          }
+        });
+        seg.appendChild(btn);
+      });
+      container.appendChild(seg);
+
+      if (state.agyAuthMode === 'api_key') {
+        container.appendChild(buildManualSecretField('GEMINI_HARNESS_API_KEY'));
+        renderEngineHelp(spec.id);
+        updateScreen4Disclosure();
+        return;
+      }
+    }
+
+    container.appendChild(buildCLILoginPanel(spec));
+
+    var manualKey = spec.id === 'agy' ? 'ANTIGRAVITY_OAUTH_TOKEN' : keys[0];
+    var details = document.createElement('details');
+    details.className = 'manual-paste-disclosure';
+    var summary = document.createElement('summary');
+    summary.textContent = 'Or paste a token / JSON manually';
+    var body = document.createElement('div');
+    body.className = 'manual-paste-body';
+    body.appendChild(buildManualSecretField(manualKey));
+    details.appendChild(summary);
+    details.appendChild(body);
+    container.appendChild(details);
 
     renderEngineHelp(spec.id);
     updateScreen4Disclosure();
+  }
+
+  function renderEngineSecrets() {
+    renderEngineAuthFields();
   }
 
   function renderEngineHelp(engineId) {
