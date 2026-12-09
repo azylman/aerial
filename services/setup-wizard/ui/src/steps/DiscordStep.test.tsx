@@ -15,6 +15,7 @@ describe('DiscordStep', () => {
       completedSteps: deriveCompletedSteps(null),
       assistantName: 'Aerial',
       avatarUrl: null,
+      discordChannelId: '',
       selectedAddons: [],
       theme: 'dark',
       banner: null,
@@ -51,13 +52,17 @@ describe('DiscordStep', () => {
 
     expect(screen.getByRole('heading', { name: 'Connect Discord' })).toBeTruthy();
     expect(screen.getByText('Saved securely')).toBeTruthy();
+    expect(screen.getByText('Required')).toBeTruthy();
+    expect(screen.getByText('How to find a Discord Channel ID')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
 
     const input = screen.getByLabelText('Discord Bot Token') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'bot-secret-token' } });
-    fireEvent.change(screen.getByLabelText('Default Discord Channel ID (optional)'), {
+    fireEvent.change(screen.getByLabelText('Default Discord Channel ID'), {
       target: { value: '123456789012345678' },
     });
     expect(useWizardStore.getState().discordChannelId).toBe('123456789012345678');
+    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
 
     expect(screen.getByRole('button', { name: 'Verifying…' })).toBeTruthy();
@@ -102,6 +107,8 @@ describe('DiscordStep', () => {
     expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
     expect(screen.getByText('Discord bot token configured')).toBeTruthy();
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
+    expect(screen.getByText('How to find a Discord Channel ID')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByText('Need help creating a Discord bot token?')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
