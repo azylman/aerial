@@ -1,0 +1,103 @@
+name: gcp-packer-image
+
+on:
+  pull_request:
+    paths:
+      - 'deploy/gcp/packer/**'
+      - 'k8s/bootstrap/setup-wizard.yaml'
+      - '.github/workflows/gcp-packer-image.yml'
+  workflow_dispatch:
+    inputs:
+      validate_only:
+        description: 'Validate Packer template without building an image'
+        type: boolean
+        default: false
+      make_public:
+        description: 'Grant allAuthenticatedUsers roles/compute.imageUser on the built image'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '0 6 1 * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gcp-packer-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  validate:
+    name: Validate Packer Template
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Packer
+        uses: hashicorp/setup-packer@ce93c3c08a6c2ff2275bf4b54ff0d9a75f6c9789 # v3.4.0
+
+      - name: Check Packer Formatting
+        run: packer fmt -check -diff deploy/gcp/packer
+
+      - name: Initialize & Validate Packer Template
+        run: |
+          packer init deploy/gcp/packer
+          packer validate -syntax-only deploy/gcp/packer
+
+      - name: Validate Shell Scripts
+        run: |
+          bash -n deploy/gcp/packer/scripts/provision.sh
+          bash -n deploy/gcp/packer/scripts/setup-wif.sh
+
+  build:
+    name: Build GCP Golden Image
+    needs: validate
+    if: >-
+      (github.event_name == 'schedule' ||
+        (github.event_name == 'workflow_dispatch' && !inputs.validate_only)) &&
+      vars.GCP_WIF_PROVIDER != '' &&
+      vars.GCP_PACKER_SA != '' &&
+      vars.GCP_IMAGE_PROJECT != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Authenticate to Google Cloud via WIF
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_PACKER_SA }}
+
+      - name: Setup Packer
+        uses: hashicorp/setup-packer@ce93c3c08a6c2ff2275bf4b54ff0d9a75f6c9789 # v3.4.0
+
+      - name: Initialize & Build Golden Image
+        env:
+          PKR_VAR_project_id: ${{ vars.GCP_IMAGE_PROJECT }}
+          PKR_VAR_make_public: ${{ inputs.make_public || false }}
+        run: |
+          packer init deploy/gcp/packer
+          packer validate deploy/gcp/packer
+          packer build -color=false deploy/gcp/packer
+
+      - name: Publish Image Publicly (Optional)
+        if: inputs.make_public == true
+        env:
+          GCP_IMAGE_PROJECT: ${{ vars.GCP_IMAGE_PROJECT }}
+        run: |
+          image_name="$(jq -r '.builds[-1].artifact_id' deploy/gcp/packer/packer-manifest.json)"
+          gcloud compute images add-iam-policy-binding "${image_name}" \
+            --project="${GCP_IMAGE_PROJECT}" \
+            --member="allAuthenticatedUsers" \
+            --role="roles/compute.imageUser"
