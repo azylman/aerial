@@ -98,7 +98,7 @@ const serverInstructions = `Pick the schedule type by delivery semantics:
 - schedule_recurring: unconditional message on every cron tick.
 - schedule_heartbeat: silent periodic polling that messages only when state materially changes.
 - schedule_once: one-time delayed reminder.
-- watch_event: fires on an external event (vanadis_build, vanadis_chunk, flux, github, sms [event_type='received', target=E.164 number or '*'], plus configured sources); one-shot unless persistent=true.
+- watch_event: fires on an external event (vanadis_build [completed/failed], vanadis_chunk [merged/completed/failed], flux [sync_success/sync_failed], github [pr_merged/ci_passed/ci_failed on owner/repo[:branch]], sms [received on E.164 or '*'], bsky, x, plus configured extra sources like camera); one-shot unless persistent=true.
 Create calls return the ID other tools need. list_schedules omits event watches; use list_event_watches / cancel_event_watch.
 Prefer update_cron_schedule or update_heartbeat over cancel + recreate so the ID stays stable; get_schedule returns the full prompt. cancel_schedule deletes permanently.`
 
@@ -457,7 +457,7 @@ func (s *Server) registerScheduleQueryTools() {
 func (s *Server) registerEventTools() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "watch_event",
-		Description: "Register a deterministic one-shot event watch trigger fired when an external event occurs.",
+		Description: "Register a deterministic event watch trigger (one-shot unless persistent=true) fired when an external event occurs. Supported sources and event_types: vanadis_build (completed, failed), vanadis_chunk (merged, completed, failed), flux (sync_success, sync_failed), github (pr_merged, ci_passed, ci_failed; target owner/repo[:branch]), sms (received; target E.164 or '*'), bsky, x, plus configured extra sources (e.g. camera).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.WatchEventArgs) (*mcp.CallToolResult, any, error) {
 		resolved, err := s.authorizeScheduleTarget(ctx, args.Agent)
 		if err != nil {
