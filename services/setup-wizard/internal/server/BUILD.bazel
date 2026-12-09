@@ -29,6 +29,7 @@ go_test(
     name = "server_test",
     srcs = [
         "bootstrap_verify_test.go",
+        "direct_commit_test.go",
         "engines_test.go",
         "github_callback_test.go",
         "onboarding_test.go",

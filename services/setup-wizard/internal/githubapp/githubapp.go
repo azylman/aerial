@@ -167,15 +167,17 @@ type ConfigPROptions struct {
 	Body           string
 	CommitMessage  string
 	Files          map[string]string
+	DirectCommit   bool
 	APIBaseURL     string
 	HTTPClient     *http.Client
 }
 
 // PRResult describes the created or updated Pull Request.
 type PRResult struct {
-	Number  int    `json:"number"`
-	HTMLURL string `json:"html_url"`
-	Branch  string `json:"branch"`
+	Number       int    `json:"number"`
+	HTMLURL      string `json:"html_url"`
+	Branch       string `json:"branch"`
+	DirectCommit bool   `json:"direct_commit,omitempty"`
 }
 
 // Installation describes a GitHub App installation discovered via GET /app/installations.
@@ -397,9 +399,6 @@ func CreateConfigPR(ctx context.Context, opts ConfigPROptions) (PRResult, error)
 	if err != nil {
 		return PRResult{}, err
 	}
-	if err := gh.ensureBranch(ctx, opts.Branch, baseBranch, baseSHA); err != nil {
-		return PRResult{}, err
-	}
 
 	paths := make([]string, 0, len(opts.Files))
 	for p := range opts.Files {
@@ -407,8 +406,22 @@ func CreateConfigPR(ctx context.Context, opts ConfigPROptions) (PRResult, error)
 	}
 	slices.Sort(paths)
 
+	if opts.DirectCommit {
+		committed, directErr := gh.tryDirectCommit(ctx, baseBranch, baseSHA, paths, opts.Files, commitMsg)
+		if directErr != nil {
+			return PRResult{}, directErr
+		}
+		if committed {
+			return PRResult{Branch: baseBranch, DirectCommit: true}, nil
+		}
+	}
+
+	if err := gh.ensureBranch(ctx, opts.Branch, baseBranch, baseSHA); err != nil {
+		return PRResult{}, err
+	}
+
 	for _, p := range paths {
-		if err := gh.upsertFile(ctx, opts.Branch, p, opts.Files[p], commitMsg); err != nil {
+		if _, err := gh.upsertFile(ctx, opts.Branch, p, opts.Files[p], commitMsg); err != nil {
 			return PRResult{}, err
 		}
 	}
@@ -441,6 +454,90 @@ type ghClient struct {
 	token      string
 	owner      string
 	repo       string
+}
+
+func (c *ghClient) tryDirectCommit(ctx context.Context, baseBranch, baseSHA string, paths []string, files map[string]string, commitMsg string) (bool, error) {
+	baseTreeSHA, err := c.getCommitTreeSHA(ctx, baseSHA)
+	if err != nil {
+		return false, err
+	}
+	entries := make([]map[string]string, 0, len(paths))
+	for _, p := range paths {
+		entries = append(entries, map[string]string{
+			"path":    p,
+			"mode":    "100644",
+			"type":    "blob",
+			"content": files[p],
+		})
+	}
+	newTreeSHA, err := c.postGitObject(ctx, "trees", map[string]any{
+		"base_tree": baseTreeSHA,
+		"tree":      entries,
+	}, "git tree")
+	if err != nil {
+		return false, err
+	}
+	newCommitSHA, err := c.postGitObject(ctx, "commits", map[string]any{
+		"message": commitMsg,
+		"tree":    newTreeSHA,
+		"parents": []string{baseSHA},
+	}, "git commit")
+	if err != nil {
+		return false, err
+	}
+	refPath := "/repos/" + url.PathEscape(c.owner) + "/" + url.PathEscape(c.repo) + "/git/refs/heads/" + escapePathSegments(baseBranch)
+	status, _, err := c.doJSON(ctx, http.MethodPatch, refPath, struct {
+		SHA string `json:"sha"`
+	}{SHA: newCommitSHA})
+	if err != nil {
+		return false, err
+	}
+	switch status {
+	case http.StatusOK:
+		return true, nil
+	case http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity:
+		return false, nil
+	default:
+		return false, oops.In(errDomain).With("status_code", status).With("branch", baseBranch).Errorf("update base branch ref failed with status %d", status)
+	}
+}
+
+func (c *ghClient) getCommitTreeSHA(ctx context.Context, commitSHA string) (string, error) {
+	path := "/repos/" + url.PathEscape(c.owner) + "/" + url.PathEscape(c.repo) + "/git/commits/" + url.PathEscape(commitSHA)
+	status, body, err := c.doJSON(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return "", err
+	}
+	if status != http.StatusOK {
+		return "", oops.In(errDomain).With("status_code", status).Errorf("get base commit failed with status %d", status)
+	}
+	var commit struct {
+		Tree struct {
+			SHA string `json:"sha"`
+		} `json:"tree"`
+	}
+	if err := json.Unmarshal(body, &commit); err != nil || commit.Tree.SHA == "" {
+		return "", oops.In(errDomain).New("invalid git commit response")
+	}
+	return commit.Tree.SHA, nil
+}
+
+func (c *ghClient) postGitObject(ctx context.Context, resource string, payload any, label string) (string, error) {
+	path := "/repos/" + url.PathEscape(c.owner) + "/" + url.PathEscape(c.repo) + "/git/" + resource
+	status, body, err := c.doJSON(ctx, http.MethodPost, path, payload)
+	if err != nil {
+		return "", err
+	}
+	if status != http.StatusCreated {
+		return "", oops.In(errDomain).With("status_code", status).Errorf("create %s failed with status %d", label, status)
+	}
+	var obj struct {
+		SHA string `json:"sha"`
+	}
+	if err := json.Unmarshal(body, &obj); err != nil || obj.SHA == "" {
+		return "", oops.In(errDomain).Errorf("invalid created %s response", label)
+	}
+	return obj.SHA, nil
 }
 
 func (c *ghClient) doJSON(ctx context.Context, method, path string, payload any) (int, []byte, error) {
@@ -541,11 +638,11 @@ func (c *ghClient) ensureBranch(ctx context.Context, branch, baseBranch, sha str
 	return nil
 }
 
-func (c *ghClient) upsertFile(ctx context.Context, branch, filePath, content, commitMsg string) error {
+func (c *ghClient) upsertFile(ctx context.Context, branch, filePath, content, commitMsg string) (int, error) {
 	base := "/repos/" + url.PathEscape(c.owner) + "/" + url.PathEscape(c.repo) + "/contents/" + escapePathSegments(filePath)
 	status, body, err := c.doJSON(ctx, http.MethodGet, base+"?ref="+url.QueryEscape(branch), nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	var existingSHA string
@@ -555,13 +652,13 @@ func (c *ghClient) upsertFile(ctx context.Context, branch, filePath, content, co
 			SHA string `json:"sha"`
 		}
 		if unmarshalErr := json.Unmarshal(body, &existing); unmarshalErr != nil {
-			return oops.In(errDomain).Wrapf(unmarshalErr, "decode existing file metadata")
+			return 0, oops.In(errDomain).Wrapf(unmarshalErr, "decode existing file metadata")
 		}
 		existingSHA = existing.SHA
 	case http.StatusNotFound:
 		// New file.
 	default:
-		return oops.In(errDomain).With("status_code", status).With("path", filePath).Errorf("get file metadata failed with status %d", status)
+		return status, oops.In(errDomain).With("status_code", status).With("path", filePath).Errorf("get file metadata failed with status %d", status)
 	}
 
 	payload := map[string]any{
@@ -575,12 +672,12 @@ func (c *ghClient) upsertFile(ctx context.Context, branch, filePath, content, co
 
 	status, _, err = c.doJSON(ctx, http.MethodPut, base, payload)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if status != http.StatusOK && status != http.StatusCreated {
-		return oops.In(errDomain).With("status_code", status).With("path", filePath).Errorf("put file failed with status %d", status)
+		return status, oops.In(errDomain).With("status_code", status).With("path", filePath).Errorf("put file failed with status %d", status)
 	}
-	return nil
+	return status, nil
 }
 
 func (c *ghClient) ensurePR(ctx context.Context, branch, baseBranch, title, body string) (PRResult, error) {

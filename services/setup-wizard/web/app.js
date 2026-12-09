@@ -923,6 +923,28 @@
     updateScreen3Disclosure();
   }
 
+  function showStatusWithPRLink(elId, prefixText, prURL, suffixText, isErr) {
+    var el = $(elId);
+    if (!el) return;
+    el.textContent = '';
+    if (prefixText) {
+      el.appendChild(document.createTextNode(prefixText));
+    }
+    if (prURL) {
+      var a = document.createElement('a');
+      a.href = prURL;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = prURL;
+      el.appendChild(a);
+    }
+    if (suffixText) {
+      el.appendChild(document.createTextNode(suffixText));
+    }
+    el.classList.remove('hidden', 'ok', 'err');
+    el.classList.add(isErr ? 'err' : 'ok');
+  }
+
   /* API: Bootstrap */
   function setBootstrapAwaitingContinue(awaiting) {
     state.bootstrapAwaitingContinue = !!awaiting;
@@ -945,7 +967,10 @@
     syncAssistantName(name);
     var btn = $('btn-bootstrap');
     state.savingBootstrap = true;
-    if (btn) btn.disabled = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Connecting\u2026';
+    }
     try {
       var body = Object.assign({
         discord_bot_token: token,
@@ -959,25 +984,25 @@
       var res = await apiFetch('api/bootstrap', { method: 'POST', body: body });
       var details = ['Cluster bootstrapped.'];
       var needsAttention = !!res.pr_skipped || !!res.overrides_warning;
-      var hasPR = !!(res.identity_pr && res.identity_pr.html_url);
+      var isDirectCommit = !!(res.direct_commit || (res.identity_pr && res.identity_pr.direct_commit));
+      var hasPR = !isDirectCommit && !!(res.identity_pr && res.identity_pr.html_url);
       var hasDeferred = !!res.cluster_heartbeat_status;
       if (res.cluster_heartbeat_status) {
         details.push('Cluster telemetry heartbeat: ' + res.cluster_heartbeat_status + '.');
       }
       if (hasPR) {
-        if (res.overrides_pr_included) {
-          details.push('Bootstrap config PR (merge required before core git-sync can pull aerial-config): ' + res.identity_pr.html_url);
-          needsAttention = true;
-        } else {
-          details.push('Identity PR: ' + res.identity_pr.html_url);
+        var prLabel = res.overrides_pr_included ? 'Bootstrap config PR: ' : 'Identity PR: ';
+        var suffix = res.overrides_warning ? (' Warning: ' + res.overrides_warning) : '';
+        showStatusWithPRLink('bootstrap-status', details.join(' ') + ' ' + prLabel, res.identity_pr.html_url, suffix, needsAttention);
+      } else {
+        if (res.pr_skipped) {
+          details.push('Warning: no config PR was opened (missing GitHub App or repo parameters).');
         }
-      } else if (res.pr_skipped) {
-        details.push('Warning: no config PR was opened (missing GitHub App or repo parameters).');
+        if (res.overrides_warning) {
+          details.push('Warning: ' + res.overrides_warning);
+        }
+        showStatus('bootstrap-status', details.join(' '), needsAttention);
       }
-      if (res.overrides_warning) {
-        details.push('Warning: ' + res.overrides_warning);
-      }
-      showStatus('bootstrap-status', details.join(' '), needsAttention);
       loadStatus();
       if (hasPR || hasDeferred || needsAttention) {
         setBootstrapAwaitingContinue(true);
@@ -988,7 +1013,10 @@
       showStatus('bootstrap-status', err.message, true);
     } finally {
       state.savingBootstrap = false;
-      if (btn) btn.disabled = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = state.bootstrapAwaitingContinue ? 'Continue \u2192' : 'Connect & Continue \u2192';
+      }
     }
   }
 
@@ -1279,7 +1307,10 @@
 
     var btn = $('btn-save-engine');
     state.savingEngine = true;
-    if (btn) btn.disabled = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Saving\u2026';
+    }
     try {
       var res = await apiFetch('api/engines/auth', {
         method: 'POST',
@@ -1311,7 +1342,10 @@
       showStatus('engine-status', err.message, true);
     } finally {
       state.savingEngine = false;
-      if (btn) btn.disabled = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = state.engineAwaitingContinue ? 'Continue \u2192' : 'Save & Continue \u2192';
+      }
     }
   }
 
@@ -1757,8 +1791,11 @@
     if (!conn) return;
     var startIdx = state.walkthroughIdx;
     var startScreen = state.currentScreen;
+    var saveBtn = $('btn-screen-6-save');
+    var prevSaveLabel = saveBtn ? saveBtn.textContent : '';
     state.savingWalkthrough = true;
     setWalkthroughButtonsDisabled(true);
+    if (saveBtn) saveBtn.textContent = 'Saving\u2026';
     try {
       var result = { ok: false, stay: false };
       if (conn.id === 'google') result = await saveGoogle();
@@ -1780,6 +1817,9 @@
     } finally {
       state.savingWalkthrough = false;
       setWalkthroughButtonsDisabled(false);
+      if (saveBtn && !state.walkthroughAwaitingContinue && state.currentScreen === startScreen && state.walkthroughIdx === startIdx) {
+        saveBtn.textContent = prevSaveLabel;
+      }
     }
   }
 
