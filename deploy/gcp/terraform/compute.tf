@@ -65,7 +65,6 @@ resource "google_compute_instance" "aerial_vm" {
   depends_on = [
     google_project_service.apis,
     google_compute_network_firewall_policy_association.aerial_fw_assoc,
-    google_compute_router_nat.aerial_nat,
     google_secret_manager_secret_version.tailscale_auth_key,
     google_secret_manager_secret_iam_member.tailscale_auth_key_accessor,
     google_secret_manager_secret_version.cloudflare_tunnel_token,

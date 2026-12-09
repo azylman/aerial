@@ -60,35 +60,34 @@ launch_aerial_gcp() {
     unset TF_VAR_tailscale_auth_key TF_VAR_cloudflare_tunnel_token tailscale_auth_key cloudflare_tunnel_token
   fi
 
-  local vm_name vm_zone oauth_consent_url oauth_creds_url probe_out="" svc_ip="" setup_url="" setup_path preview_url
+  local vm_name vm_zone oauth_consent_url oauth_creds_url probe_out="" svc_ip="" setup_url="" current_hosts="" setup_path preview_url ssh_ctl_dir ssh_ctl_path
   vm_name="$(terraform -chdir="${tf_dir}" output -raw vm_name)"
   vm_zone="$(terraform -chdir="${tf_dir}" output -raw vm_zone)"
   oauth_consent_url="$(terraform -chdir="${tf_dir}" output -raw google_oauth_consent_url)"
   oauth_creds_url="$(terraform -chdir="${tf_dir}" output -raw google_oauth_credentials_url)"
 
+  ssh_ctl_dir="$(mktemp -d)"; ssh_ctl_path="${ssh_ctl_dir}/ctl"
+  # shellcheck disable=SC2064
+  trap "ssh -O exit -S '${ssh_ctl_path}' _ >/dev/null 2>&1 || true; rm -rf '${ssh_ctl_dir}'" EXIT RETURN
+  local -a ssh_base=(gcloud compute ssh "${vm_name}" --zone="${vm_zone}" --project="${project_id}" --tunnel-through-iap --quiet --ssh-flag="-o ControlMaster=auto" --ssh-flag="-o ControlPath=${ssh_ctl_path}" --ssh-flag="-o ControlPersist=120")
+
   echo "Waiting for ${vm_name} Setup Wizard (/healthz) over IAP SSH..."
   for _ in $(seq 1 60); do
-    probe_out="$(gcloud compute ssh "${vm_name}" --zone="${vm_zone}" --project="${project_id}" --tunnel-through-iap --quiet \
-      --command="ip=\$(sudo k3s kubectl -n default get svc setup-wizard -o jsonpath='{.spec.clusterIP}' 2>/dev/null) && [ -n \"\${ip}\" ] && sudo test -s /var/lib/aerial/setup-wizard-url.txt && curl -fsS \"http://\${ip}:8090/healthz\" >/dev/null && printf '%s|%s\n' \"\${ip}\" \"\$(sudo cat /var/lib/aerial/setup-wizard-url.txt)\"" 2>/dev/null || true)"
-    if [[ "${probe_out}" == *"|"* ]]; then
-      svc_ip="${probe_out%%|*}"
-      setup_url="${probe_out#*|}"
-      break
-    fi
+    probe_out="$("${ssh_base[@]}" \
+      --command="ip=\$(sudo k3s kubectl -n default get svc setup-wizard -o jsonpath='{.spec.clusterIP}' 2>/dev/null) && [ -n \"\${ip}\" ] && sudo test -s /var/lib/aerial/setup-wizard-url.txt && curl -fsS \"http://\${ip}:8090/healthz\" >/dev/null && hosts=\$(sudo k3s kubectl -n default get configmap setup-wizard-env -o jsonpath='{.data.ALLOWED_HOSTS}' 2>/dev/null || true) && printf '%s|%s|%s\n' \"\${ip}\" \"\$(sudo cat /var/lib/aerial/setup-wizard-url.txt)\" \"\${hosts}\"" 2>/dev/null || true)"
+    if [[ "${probe_out}" == *"|"*"|"* ]]; then IFS='|' read -r svc_ip setup_url current_hosts <<<"${probe_out}"; break; fi
     sleep 5
   done
   [[ -n "${setup_url}" && -n "${svc_ip}" ]] || { echo "Timed out waiting for Setup Wizard on ${vm_name}." >&2; return 1; }
 
-  setup_path="${setup_url#http://127.0.0.1:8080}"
-  preview_url="http://127.0.0.1:8080${setup_path}"
+  setup_path="${setup_url#http://127.0.0.1:8080}"; preview_url="http://127.0.0.1:8080${setup_path}"
   if [[ -n "${preview_host}" ]]; then
     preview_url="https://${preview_host}${setup_path}"
-    local current_hosts
-    current_hosts="$(gcloud compute ssh "${vm_name}" --zone="${vm_zone}" --project="${project_id}" --tunnel-through-iap --quiet --command="sudo k3s kubectl -n default get configmap setup-wizard-env -o jsonpath='{.data.ALLOWED_HOSTS}' 2>/dev/null || true" 2>/dev/null || true)"
     if [[ "${current_hosts}" != "${preview_host}" ]]; then
-      gcloud compute ssh "${vm_name}" --zone="${vm_zone}" --project="${project_id}" --tunnel-through-iap --quiet --command="sudo k3s kubectl -n default create configmap setup-wizard-env --from-literal=ALLOWED_HOSTS=${preview_host} --dry-run=client -o yaml | sudo k3s kubectl apply -f - && sudo k3s kubectl -n default rollout restart deployment/setup-wizard && sudo k3s kubectl -n default rollout status deployment/setup-wizard --timeout=120s"
+      "${ssh_base[@]}" --command="sudo k3s kubectl -n default create configmap setup-wizard-env --from-literal=ALLOWED_HOSTS=${preview_host} --dry-run=client -o yaml | sudo k3s kubectl apply -f - && sudo k3s kubectl -n default rollout restart deployment/setup-wizard && sudo k3s kubectl -n default rollout status deployment/setup-wizard --timeout=120s"
     fi
   fi
+  ssh -O exit -S "${ssh_ctl_path}" _ >/dev/null 2>&1 || true; rm -rf "${ssh_ctl_dir}"; trap - EXIT RETURN
   echo "Cloud Shell Web Preview (port 8080): ${preview_url}"
   echo "Google OAuth Consent:     ${oauth_consent_url}"
   echo "Google OAuth Credentials: ${oauth_creds_url}"
