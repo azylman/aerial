@@ -32,10 +32,14 @@ Verify every item before considering any frontend build, dashboard, media panel,
   - Guarantee WCAG AA computed contrast: **`>= 4.5:1`** for normal text (including filter buttons, status badges, and secondary labels) and **`>= 3.0:1`** for large text and UI/chart marks.
   - Use `<button type="button">` for all interactive actions (never `<div onClick>`), `aria-label` on icon-only buttons, `role="toolbar"` on HUD/control toolbars, `role="img"` + `<title>`/`aria-label` on informative `<svg>` charts, a single `<h1>` per page, and inline `<svg>` icons (zero `U+1Fxxx` astral emoji).
 - **Zero-Reparenting & Legacy Cleanup**: Keep persistent media/stream elements (`<video>`, `<canvas>`, `<iframe>`) mounted in stable DOM slots and swap layouts via `data-*` attributes + CSS rather than unmounting/reparenting. When refactoring legacy imperative JS/DOM/OOP controller classes to React, **delete the legacy controller classes and files completely**.
+- **User-Facing Chrome, State Hydration & Wizards**:
+  - **No Blocking Dialogs or Internal Jargon**: Never use native blocking dialogs (`window.prompt()`, `window.alert()`, `window.confirm()`), and keep internal SRE jargon (`First-Boot`, `Day-2`, unlabeled readiness fractions) out of user-facing UI chrome.
+  - **Server-Authoritative Hydration**: Never store server-recoverable state only in `sessionStorage`; hydrate authoritative state from the server API on load.
+  - **Multi-Step Wizard UX Defaults**: Show green checkmarks on completed/locked steps, auto-advance to the next unfinished step, and render explicit submit loading states.
 
 ## 2. React-First Architecture, Zustand State & Render Discipline
 
-- **Default Stack**: **Vite + React 19 + TypeScript (strict) + Zustand v5 + Vitest** with `babel-plugin-react-compiler`. Never introduce imperative DOM templates for new features.
+- **Default Stack**: **Vite + React 19 + TypeScript (strict) + Zustand v5 + Vitest** with `babel-plugin-react-compiler`. Go-embedded UIs are **not** exempt from this stack—build to `dist/` and embed via `go:embed` (matching `services/console/ui/`). Never introduce imperative DOM templates for new features.
 - **Zustand v5 vs. Local State**:
   - Use **Zustand** when state is push-driven from outside React (SSE/`EventSource`, WebSockets, media callbacks, timers) via `store.getState()`, or shared across independent widgets that must update without cascading re-renders.
   - Use **`useState` / `useReducer`** for state strictly local to one component.
@@ -70,7 +74,7 @@ Runs each server in an isolated `os.setsid` process group, polls HTTP readiness 
 
 1. **Serve Over HTTP**: Point Playwright, raw CDP, or browser tools at the URL from `preview_server.py serve` — never `file://`. Use an isolated browser context.
 2. **Target Viewport & Crop**: Shoot at target device resolution/DPR (e.g., `1920x1080` kiosk or mobile viewport) and crop to the modified element (`locator.screenshot()` or CDP `clip`). Save under `/tmp/` or `scratch/` for Discord multipart attachments.
-3. **Exhaustive State & Animation Verification**: Verify all reachable component states (`loading`, `empty`, `error`, and `overflow` / long-text bounds) across target viewports, and capture `before`, `mid`, and `after` frames plus frame timing (zero `> 50ms` long tasks or forced reflows mid-gesture) for animations.
+3. **Exhaustive State & Animation Verification**: Verify all reachable component states (`loading`, `empty`, `error`, and `overflow` / long-text bounds) across target viewports, and capture `before`, `mid`, and `after` frames plus frame timing (zero `> 50ms` long tasks or forced reflows mid-gesture) for animations. Before claiming any UI is live, run interactive, mobile viewport, `401`/unauthenticated, and page-reload verification in a live browser.
 4. **Vision Self-Read**: Inspect every screenshot via `read_file` / `view_file` before posting. Clipping, overflow, wrapping, or broken states are blocking defects.
 
 ## 5. Chart & Dashboard Design Method
@@ -95,7 +99,8 @@ Before finishing any Vite + React + TypeScript build, verify all five invariants
 
 ## Avoid
 
-- Do not claim a visible UI change is complete without rendering over HTTP, capturing a cropped screenshot, inspecting it via `read_file` / `view_file`, and attaching it.
+- Do not claim a visible UI change is complete without rendering over HTTP, capturing a cropped screenshot, inspecting it via `read_file` / `view_file`, and attaching it, or claim a UI is live without interactive, mobile, `401`, and reload live browser verification.
+- Do not use native blocking dialogs (`window.prompt()`, `window.alert()`, `window.confirm()`), internal SRE jargon (`First-Boot`, `Day-2`, unlabeled readiness fractions) in user-facing chrome, or `sessionStorage`-only persistence for server-recoverable state.
 - Do not point headless browsers at `file://` URLs or use fixed `sleep` commands waiting for dev servers to boot.
 - Do not run broad `pkill` or `killall` to stop local preview servers; always use `preview_server.py stop`.
 - Do not allow unrelated components to re-render when a single widget's SSE data or 1Hz timer updates.
