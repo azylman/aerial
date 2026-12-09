@@ -106,6 +106,25 @@ export default function EnginesStep() {
 
   const activeLoginId = activeLogin && !isTerminalLogin(activeLogin) ? activeLogin.id : null;
 
+  function markEngineSignedIn(engine: string, secretKey?: string) {
+    useWizardStore.setState((prev) => ({
+      completedSteps: { ...prev.completedSteps, 4: true },
+      ...(secretKey
+        ? {
+            status: {
+              ...(prev.status ?? { mode: 'first_boot' as const }),
+              configured_keys: {
+                ...prev.status?.configured_keys,
+                [secretKey]: true,
+              },
+            },
+          }
+        : {}),
+    }));
+    setSignedInEngines((prev) => ({ ...prev, [engine]: true }));
+    setFeedback(null);
+  }
+
   useEffect(() => {
     if (!activeLoginId) return;
     let timerId: ReturnType<typeof setInterval> | null = null;
@@ -116,11 +135,7 @@ export default function EnginesStep() {
         const next = await apiClient.getCLILogin(activeLoginId);
         setActiveLogin(next);
         if (next.saved || next.status.toLowerCase() === 'completed') {
-          useWizardStore.setState((prev) => ({
-            completedSteps: { ...prev.completedSteps, 4: true },
-          }));
-          setSignedInEngines((prev) => ({ ...prev, [next.engine]: true }));
-          setFeedback(null);
+          markEngineSignedIn(next.engine, next.secret_key);
         } else if (next.error) {
           setFeedback({ variant: 'error', message: next.error });
         }
@@ -194,11 +209,7 @@ export default function EnginesStep() {
       setActiveLogin(next);
       setLoginCode('');
       if (next.saved || next.status.toLowerCase() === 'completed') {
-        useWizardStore.setState((prev) => ({
-          completedSteps: { ...prev.completedSteps, 4: true },
-        }));
-        setSignedInEngines((prev) => ({ ...prev, [next.engine]: true }));
-        setFeedback(null);
+        markEngineSignedIn(next.engine, next.secret_key);
       }
     } catch (err: unknown) {
       setFeedback({ variant: 'error', message: formatErr(err) });
@@ -287,7 +298,10 @@ export default function EnginesStep() {
       !isTerminalLogin(activeLogin),
   );
   const isSelectedSignedIn = Boolean(
-    selectedEngine && !isLoginInProgress && signedInEngines[selectedEngine.id],
+    selectedEngine &&
+      !isLoginInProgress &&
+      (Boolean(signedInEngines[selectedEngine.id]) ||
+        selectedEngine.secret_keys.some((k) => Boolean(status?.configured_keys?.[k]))),
   );
   const hasConfiguredEngine = engines.some(
     (engine) =>

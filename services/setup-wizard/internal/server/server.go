@@ -247,18 +247,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	if s.deps.Infisical != nil {
 		projectID = s.resolveProjectID(ctx, projectSlug)
 		if projectID != "" {
-			for _, key := range []string{
-				"DISCORD_BOT_TOKEN",
-				"GITHUB_APP_PRIVATE_KEY",
-				"GEMINI_HARNESS_API_KEY",
-				"CLAUDE_CODE_OAUTH_TOKEN",
-				"CODEX_AUTH_JSON",
-				"MUSE_AUTH_JSON",
-				"GOOGLE_OAUTH_CLIENT_ID",
-				"X_OAUTH_CLIENT_SECRET",
-				"HA_TOKEN",
-				"CLOUDFLARE_MCP_TOKEN",
-			} {
+			for _, key := range statusSecretKeys() {
 				if exists, err := s.deps.Infisical.SecretExists(ctx, projectID, s.deps.InfisicalEnv, key); err == nil {
 					secretsPresence[key] = exists
 				}
