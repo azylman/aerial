@@ -20,9 +20,9 @@ export default function ReadyStep() {
   const status = useWizardStore((s) => s.status);
   const assistantName = useWizardStore((s) => s.assistantName);
   const timezone = useWizardStore((s) => s.timezone);
+  const discordChannelId = useWizardStore((s) => s.discordChannelId);
   const setStep = useWizardStore((s) => s.setStep);
 
-  const [channelId, setChannelId] = useState('');
   const [testState, setTestState] = useState<ActionState>({ kind: 'idle' });
 
   const [enableHeartbeat, setEnableHeartbeat] = useState(true);
@@ -34,9 +34,10 @@ export default function ReadyStep() {
   const botMentionName = status?.discord_bot?.username?.trim() || assistantName;
   const starterPrompt = `Hey @${botMentionName}! I just finished setting you up. Walk me through what you can help with, ask me a few quick questions to personalize your personality, suggest 2–3 easy daily routines to set up right now, and see what extra apps or tools we should connect.`;
 
+  const targetChannel = discordChannelId.trim();
+
   async function handleTestTurn(e: FormEvent): Promise<void> {
     e.preventDefault();
-    const targetChannel = channelId.trim();
     setTestState({ kind: 'submitting' });
     try {
       const res = await apiClient.runTestTurn(targetChannel);
@@ -53,7 +54,6 @@ export default function ReadyStep() {
 
   async function handleEnableRoutines(e: FormEvent): Promise<void> {
     e.preventDefault();
-    const targetChannel = channelId.trim();
     const tz = timezone.trim() || 'America/Los_Angeles';
     setRoutinesState({ kind: 'submitting' });
 
@@ -95,7 +95,7 @@ export default function ReadyStep() {
 
   const canEnableRoutines =
     routinesState.kind !== 'submitting' &&
-    Boolean(channelId.trim()) &&
+    Boolean(targetChannel) &&
     (enableHeartbeat || enableMorningBrief);
 
   return (
@@ -119,30 +119,33 @@ export default function ReadyStep() {
             <span className="badge badge-info">Live verification</span>
           </div>
           <p className="ready-card-desc">
-            Enter a Discord channel ID to send a quick hello turn and optionally enable starter routines below.
+            {targetChannel
+              ? 'Send a quick hello turn to your default Discord channel to confirm everything is wired up.'
+              : 'Set a Default Discord Channel ID in Step 2 to send a test turn or enable starter routines.'}
           </p>
-          <div className="field">
-            <label className="form-label" htmlFor="ready-channel-id">
-              Discord Channel ID
-            </label>
-            <div className="input-action-row">
-              <input
-                id="ready-channel-id"
-                type="text"
-                className="form-input"
-                value={channelId}
-                onChange={(e) => setChannelId(e.target.value)}
-                placeholder="123456789012345678"
-                required
-              />
-              <button
-                type="submit"
-                className="btn btn-primary btn-sm"
-                disabled={testState.kind === 'submitting' || !channelId.trim()}
-              >
-                {testState.kind === 'submitting' ? 'Sending...' : 'Send Test Turn'}
+          <div className="ready-channel-row">
+            {targetChannel ? (
+              <>
+                <span className="ready-channel-meta">
+                  Channel <code className="inline-channel-id">{targetChannel}</code>
+                  {' · '}
+                  <button type="button" className="text-link-btn" onClick={() => setStep(2)}>
+                    Change
+                  </button>
+                </span>
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-sm"
+                  disabled={testState.kind === 'submitting'}
+                >
+                  {testState.kind === 'submitting' ? 'Sending...' : 'Send Test Turn'}
+                </button>
+              </>
+            ) : (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setStep(2)}>
+                Set Channel ID in Step 2
               </button>
-            </div>
+            )}
           </div>
           {testState.kind === 'success' ? (
             <StatusBanner variant="success" message={testState.message} />
@@ -158,7 +161,7 @@ export default function ReadyStep() {
             <span className="badge badge-ok">Uses your timezone</span>
           </div>
           <p className="ready-card-desc">
-            Toggle the background routines you want delivered to the Discord channel above.
+            Toggle the background routines you want delivered to your default Discord channel.
           </p>
           <div className="switch-group">
             <label className="switch-row">

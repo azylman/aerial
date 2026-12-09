@@ -67,19 +67,23 @@ describe('AddonConfigStep', () => {
       require_approval_tools: [],
       pr: { url: 'https://github.com/acme/aerial-config/pull/42' },
     });
-    useWizardStore.setState({ apiClient: makeMockClient({ configureAddon }), timezone: 'UTC' });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      timezone: 'UTC',
+      discordChannelId: '999888',
+    });
 
     render(<AddonConfigStep />);
 
     expect(screen.getByText('App 1 of 2')).toBeTruthy();
     expect(screen.getByText(/OAuth proxy unreachable/)).toBeTruthy();
     expect(screen.queryByLabelText('Timezone')).toBeNull();
+    expect(screen.queryByLabelText('Discord Channel ID (optional)')).toBeNull();
 
     fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'cid-123' } });
     fireEvent.change(screen.getByLabelText('Google OAuth Client Secret'), { target: { value: 'csec-456' } });
     fireEvent.change(screen.getByLabelText('Primary Email (optional)'), { target: { value: 'alex@example.com' } });
     fireEvent.change(screen.getByLabelText('Assistant Email (optional)'), { target: { value: 'aerial@example.com' } });
-    fireEvent.change(screen.getByLabelText('Discord Channel ID (optional)'), { target: { value: '999888' } });
     fireEvent.click(screen.getByLabelText('Enable Gmail'));
     fireEvent.click(screen.getByLabelText('Enable Calendar'));
     fireEvent.click(screen.getByLabelText('Proactively monitor email & calendar'));
@@ -124,14 +128,15 @@ describe('AddonConfigStep', () => {
     useWizardStore.setState({
       apiClient: makeMockClient({ configureAddon }),
       selectedAddons: ['bluesky'],
+      discordChannelId: '555666',
     });
 
     render(<AddonConfigStep />);
 
+    expect(screen.queryByLabelText('Notification Channel ID (optional)')).toBeNull();
     fireEvent.change(screen.getByLabelText('Alias'), { target: { value: 'bot' } });
     fireEvent.change(screen.getByLabelText('Handle'), { target: { value: 'aerial.bsky.social' } });
     fireEvent.change(screen.getByLabelText('App Password'), { target: { value: 'app-pass-1' } });
-    fireEvent.change(screen.getByLabelText('Notification Channel ID (optional)'), { target: { value: '555666' } });
     fireEvent.click(screen.getByLabelText('Require approval before posting'));
     fireEvent.click(screen.getByLabelText('Watch mentions'));
     fireEvent.click(screen.getByRole('button', { name: '+ Add Bluesky Account' }));
@@ -142,8 +147,6 @@ describe('AddonConfigStep', () => {
     fireEvent.change(handleInputs[1]!, { target: { value: 'alt.bsky.social' } });
     const pwInputs = screen.getAllByLabelText('App Password');
     fireEvent.change(pwInputs[1]!, { target: { value: 'pw2' } });
-    const chInputs = screen.getAllByLabelText('Notification Channel ID (optional)');
-    fireEvent.change(chInputs[1]!, { target: { value: '123' } });
     const approvalBoxes = screen.getAllByLabelText('Require approval before posting');
     fireEvent.click(approvalBoxes[1]!);
     const watchBoxes = screen.getAllByLabelText('Watch mentions');
@@ -260,6 +263,7 @@ describe('AddonConfigStep', () => {
       status: { mode: 'day2' },
       selectedAddons: ['google'],
       timezone: '',
+      discordChannelId: '',
     });
     render(<AddonConfigStep />);
     fireEvent.click(screen.getByRole('button', { name: 'Save Google Workspace' }));
@@ -286,6 +290,7 @@ describe('AddonConfigStep', () => {
       apiClient: makeMockClient({ configureAddon }),
       status: null,
       selectedAddons: ['bluesky', 'x', 'homeassistant', 'cloudflare'],
+      discordChannelId: '',
     });
     render(<AddonConfigStep />);
 

@@ -40,6 +40,7 @@ describe('ReadyStep', () => {
     useWizardStore.setState({
       apiClient: makeMockClient(),
       assistantName: 'Nova',
+      discordChannelId: '',
       currentStep: 7,
     });
   });
@@ -69,6 +70,10 @@ describe('ReadyStep', () => {
     expect(screen.getByRole('heading', { name: 'Nova is ready!' })).toBeTruthy();
     expect(screen.getByText(/Hey @SulettaBot! I just finished setting you up\. Walk me through what you can help with/)).toBeTruthy();
     expect(screen.queryByLabelText('Timezone')).toBeNull();
+    expect(screen.queryByLabelText('Discord Channel ID')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Set Channel ID in Step 2' }));
+    expect(useWizardStore.getState().currentStep).toBe(2);
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy Starter Message' }));
     await waitFor(() => {
@@ -77,13 +82,13 @@ describe('ReadyStep', () => {
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Hey @SulettaBot! I just finished setting you up.'));
   });
 
-  it('shares one channel ID across test turn and toggled starter routines', async () => {
+  it('reuses default Discord channel ID across test turn and toggled starter routines', async () => {
     const client = makeMockClient();
-    useWizardStore.setState({ apiClient: client });
+    useWizardStore.setState({ apiClient: client, discordChannelId: '111222333' });
 
     render(<ReadyStep />);
 
-    fireEvent.change(screen.getByLabelText('Discord Channel ID'), { target: { value: '111222333' } });
+    expect(screen.getByText('111222333')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Send Test Turn' }));
     await waitFor(() => {
       expect(screen.getByText(/Test message queued for channel 111222333/)).toBeTruthy();
@@ -118,11 +123,11 @@ describe('ReadyStep', () => {
         runTestTurn: vi.fn().mockRejectedValue(new Error('Eri offline')),
         provisionClusterHeartbeat: vi.fn().mockRejectedValue(new Error('Haro unreachable')),
       }),
+      discordChannelId: '111',
     });
 
     render(<ReadyStep />);
 
-    fireEvent.change(screen.getByLabelText('Discord Channel ID'), { target: { value: '111' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send Test Turn' }));
     fireEvent.click(screen.getByRole('button', { name: 'Enable Selected Routines' }));
 
@@ -133,6 +138,9 @@ describe('ReadyStep', () => {
       expect(alerts[1]?.textContent).toContain('System health alerts failed: Haro unreachable');
       expect(alerts[1]?.textContent).toContain('Morning brief: created');
     });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    expect(useWizardStore.getState().currentStep).toBe(2);
 
     fireEvent.click(screen.getByRole('button', { name: 'Connect more apps' }));
     expect(useWizardStore.getState().currentStep).toBe(5);
@@ -147,11 +155,11 @@ describe('ReadyStep', () => {
         runTestTurn: vi.fn().mockImplementation(() => new Promise((r) => { resolveTurn = r; })),
         provisionClusterHeartbeat: vi.fn().mockImplementation(() => new Promise((r) => { resolveHb = r; })),
       }),
+      discordChannelId: '111',
     });
 
     render(<ReadyStep />);
 
-    fireEvent.change(screen.getByLabelText('Discord Channel ID'), { target: { value: '111' } });
     fireEvent.click(screen.getByLabelText(/Morning Brief/));
 
     fireEvent.click(screen.getByRole('button', { name: 'Send Test Turn' }));

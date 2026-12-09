@@ -189,10 +189,9 @@ describe('RepoStep', () => {
       'https://github.com/settings/apps/new?state=state-xyz',
     );
 
+    useWizardStore.setState({ discordChannelId: '999' });
     fireEvent.change(screen.getByLabelText('Timezone'), { target: { value: 'UTC' } });
-    fireEvent.change(screen.getByLabelText('System Channel ID (Optional)'), {
-      target: { value: '999' },
-    });
+    expect(screen.queryByLabelText('System Channel ID (Optional)')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue →' }));
 
     await waitFor(() => {

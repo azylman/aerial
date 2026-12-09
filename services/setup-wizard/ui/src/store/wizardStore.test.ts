@@ -193,6 +193,11 @@ describe('wizardStore', () => {
     expect(window.localStorage.getItem('aerial-setup-timezone')).toBe('America/New_York');
     useWizardStore.getState().setTimezone('   ');
     expect(useWizardStore.getState().timezone).toBe('   ');
+    useWizardStore.getState().setDiscordChannelId('123456789');
+    expect(useWizardStore.getState().discordChannelId).toBe('123456789');
+    expect(window.localStorage.getItem('aerial-setup-discord-channel-id')).toBe('123456789');
+    useWizardStore.getState().setDiscordChannelId('   ');
+    expect(window.localStorage.getItem('aerial-setup-discord-channel-id')).toBeNull();
     useWizardStore.getState().setSelectedAddons(['google', 'bluesky']);
     expect(useWizardStore.getState().selectedAddons).toEqual(['google', 'bluesky']);
     useWizardStore.getState().setBanner({ variant: 'info', message: 'Heads up' });
