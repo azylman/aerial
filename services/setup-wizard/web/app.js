@@ -372,13 +372,43 @@
     });
   }
 
-  /* Live Assistant Name Sync */
+  /* Live Assistant Name & Brand Avatar Sync */
   function syncAssistantName(name) {
     var clean = (name || '').trim() || 'Aerial';
     state.assistantName = clean;
     var brand = $('brand-name');
     if (brand) brand.textContent = clean;
     renderReadyScreen();
+  }
+
+  function syncBrandAvatar(avatarURL) {
+    var valid = typeof avatarURL === 'string' && avatarURL.indexOf('https://cdn.discordapp.com/avatars/') === 0;
+    try {
+      if (valid) {
+        window.sessionStorage.setItem('aerial_bot_avatar_url', avatarURL);
+      } else {
+        window.sessionStorage.removeItem('aerial_bot_avatar_url');
+      }
+    } catch (_) {
+      // Ignore storage errors in restricted contexts.
+    }
+
+    var img = $('brand-avatar');
+    var svg = $('brand-logo-svg');
+    if (!img) return;
+    if (valid) {
+      img.onerror = function () {
+        syncBrandAvatar('');
+      };
+      img.src = avatarURL;
+      img.classList.remove('hidden');
+      if (svg) svg.classList.add('hidden');
+    } else {
+      img.onerror = null;
+      img.removeAttribute('src');
+      img.classList.add('hidden');
+      if (svg) svg.classList.remove('hidden');
+    }
   }
 
   /* Repo URL Parsing & Advanced Summaries */
@@ -574,6 +604,7 @@
         intentWarn.classList.toggle('hidden', res.message_content_intent !== false);
       }
       setInviteURL(res.invite_url || '');
+      syncBrandAvatar(res.avatar_url || '');
       var nameInput = $('assistant-name');
       if (nameInput && res.suggested_name && state.assistantName === 'Aerial') {
         nameInput.value = res.suggested_name;
@@ -585,6 +616,7 @@
       var iw = $('discord-intent-warning');
       if (iw) iw.classList.add('hidden');
       setInviteURL('');
+      syncBrandAvatar('');
       showStatus('discord-verify-status', err.message, true);
     }
   }
@@ -1332,6 +1364,12 @@
       btn.addEventListener('click', function () {
         state.bskyAccounts.splice(parseInt(btn.dataset.removeBsky, 10), 1);
         captureSetupTokenFromURL();
+    try {
+      var savedAvatarURL = window.sessionStorage.getItem('aerial_bot_avatar_url') || '';
+      if (savedAvatarURL) syncBrandAvatar(savedAvatarURL);
+    } catch (_) {
+      // Ignore storage errors in restricted contexts.
+    }
     renderBskyAccounts();
       });
     });
@@ -1802,6 +1840,12 @@
     $('btn-add-bsky').addEventListener('click', function () {
       state.bskyAccounts.push({ alias: '', handle: '', appPassword: '', requireApproval: true, watchEvents: true, channelId: '' });
       captureSetupTokenFromURL();
+    try {
+      var savedAvatarURL = window.sessionStorage.getItem('aerial_bot_avatar_url') || '';
+      if (savedAvatarURL) syncBrandAvatar(savedAvatarURL);
+    } catch (_) {
+      // Ignore storage errors in restricted contexts.
+    }
     renderBskyAccounts();
     });
     $('btn-add-x').addEventListener('click', function () {
@@ -1842,6 +1886,12 @@
     });
 
     captureSetupTokenFromURL();
+    try {
+      var savedAvatarURL = window.sessionStorage.getItem('aerial_bot_avatar_url') || '';
+      if (savedAvatarURL) syncBrandAvatar(savedAvatarURL);
+    } catch (_) {
+      // Ignore storage errors in restricted contexts.
+    }
     renderBskyAccounts();
     renderXAccounts();
     renderConnectorGrid();

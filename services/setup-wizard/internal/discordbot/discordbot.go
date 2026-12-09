@@ -32,6 +32,7 @@ type BotIdentity struct {
 	Username             string `json:"username"`
 	GlobalName           string `json:"global_name"`
 	SuggestedName        string `json:"suggested_name"`
+	AvatarURL            string `json:"avatar_url,omitempty"`
 	InviteURL            string `json:"invite_url"`
 	MessageContentIntent *bool  `json:"message_content_intent,omitempty"`
 }
@@ -94,6 +95,7 @@ func (c *Client) VerifyBotToken(ctx context.Context, token string) (BotIdentity,
 		ID         string `json:"id"`
 		Username   string `json:"username"`
 		GlobalName string `json:"global_name"`
+		Avatar     string `json:"avatar"`
 	}
 	if err := json.Unmarshal(body, &user); err != nil {
 		return BotIdentity{}, oops.In(errDomain).Wrapf(err, "decode discord user response")
@@ -115,6 +117,7 @@ func (c *Client) VerifyBotToken(ctx context.Context, token string) (BotIdentity,
 		Username:             strings.TrimSpace(user.Username),
 		GlobalName:           strings.TrimSpace(user.GlobalName),
 		SuggestedName:        suggested,
+		AvatarURL:            BuildAvatarURL(user.ID, user.Avatar),
 		InviteURL:            BuildInviteURL(strings.TrimSpace(user.ID)),
 		MessageContentIntent: c.checkMessageContentIntent(ctx, trimmed),
 	}, nil
@@ -152,6 +155,21 @@ func (c *Client) checkMessageContentIntent(ctx context.Context, token string) *b
 	}
 	enabled := (*app.Flags & messageContentIntentFlags) != 0
 	return &enabled
+}
+
+// BuildAvatarURL returns the Discord CDN avatar URL for botID and avatarHash,
+// or an empty string if either is empty. Animated hashes ("a_*") use GIF.
+func BuildAvatarURL(botID, avatarHash string) string {
+	id := strings.TrimSpace(botID)
+	hash := strings.TrimSpace(avatarHash)
+	if id == "" || hash == "" {
+		return ""
+	}
+	ext := "png"
+	if strings.HasPrefix(hash, "a_") {
+		ext = "gif"
+	}
+	return "https://cdn.discordapp.com/avatars/" + url.PathEscape(id) + "/" + url.PathEscape(hash) + "." + ext + "?size=128"
 }
 
 // BuildInviteURL builds the Discord OAuth2 bot invite URL with least-privilege permissions:

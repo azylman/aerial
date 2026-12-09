@@ -20,6 +20,49 @@ func TestBuildInviteURL(t *testing.T) {
 	)
 }
 
+func TestBuildAvatarURL(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		botID      string
+		avatarHash string
+		want       string
+	}{
+		{
+			name:       "png avatar",
+			botID:      "9988776655",
+			avatarHash: "8342729096ea3675442027381ff50dfe",
+			want:       "https://cdn.discordapp.com/avatars/9988776655/8342729096ea3675442027381ff50dfe.png?size=128",
+		},
+		{
+			name:       "animated gif avatar",
+			botID:      " 9988776655 ",
+			avatarHash: " a_1234567890abcdef ",
+			want:       "https://cdn.discordapp.com/avatars/9988776655/a_1234567890abcdef.gif?size=128",
+		},
+		{
+			name:       "empty avatar hash",
+			botID:      "9988776655",
+			avatarHash: "   ",
+			want:       "",
+		},
+		{
+			name:       "empty bot id",
+			botID:      "",
+			avatarHash: "8342729096ea3675442027381ff50dfe",
+			want:       "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, BuildAvatarURL(tc.botID, tc.avatarHash))
+		})
+	}
+}
+
 func TestRenderIdentityRule(t *testing.T) {
 	t.Parallel()
 
@@ -82,7 +125,7 @@ func TestVerifyBotToken_Success(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/users/@me":
-			_, _ = w.Write([]byte(`{"id":"9988776655","username":"nova_bot","global_name":"  Nova  "}`))
+			_, _ = w.Write([]byte(`{"id":"9988776655","username":"nova_bot","global_name":"  Nova  ","avatar":"abc123def456"}`))
 		case "/applications/@me":
 			_, _ = w.Write([]byte(`{"id":"9988776655","flags":524288}`))
 		default:
@@ -98,6 +141,7 @@ func TestVerifyBotToken_Success(t *testing.T) {
 	assert.Equal(t, "nova_bot", id.Username)
 	assert.Equal(t, "Nova", id.GlobalName)
 	assert.Equal(t, "Nova", id.SuggestedName)
+	assert.Equal(t, "https://cdn.discordapp.com/avatars/9988776655/abc123def456.png?size=128", id.AvatarURL)
 	assert.Equal(t, BuildInviteURL("9988776655"), id.InviteURL)
 }
 
@@ -316,4 +360,13 @@ func TestVerifyBotToken_TransportError(t *testing.T) {
 	_, err := c.VerifyBotToken(t.Context(), "tok-123")
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "verify discord bot token")
+}
+
+func TestVerifyBotToken_InvalidBaseURL(t *testing.T) {
+	t.Parallel()
+
+	c := NewClient("http://\x7f", nil)
+	_, err := c.VerifyBotToken(t.Context(), "tok-123")
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "build discord verify request")
 }
