@@ -385,6 +385,11 @@
   function syncAssistantName(name) {
     var clean = (name || '').trim() || 'Aerial';
     state.assistantName = clean;
+    try {
+      window.sessionStorage.setItem('aerial_assistant_name', clean);
+    } catch (_) {
+      // Ignore storage errors in restricted contexts.
+    }
     var brand = $('brand-name');
     if (brand) brand.textContent = clean;
     renderReadyScreen();
@@ -2056,6 +2061,11 @@
     try {
       var savedAvatarURL = window.sessionStorage.getItem('aerial_bot_avatar_url') || '';
       if (savedAvatarURL) syncBrandAvatar(savedAvatarURL);
+      var savedName = window.sessionStorage.getItem('aerial_assistant_name') || '';
+      if (savedName) {
+        if ($('assistant-name')) $('assistant-name').value = savedName;
+        syncAssistantName(savedName);
+      }
     } catch (_) {
       // Ignore storage errors in restricted contexts.
     }
