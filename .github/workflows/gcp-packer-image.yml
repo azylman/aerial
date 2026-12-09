@@ -5,11 +5,13 @@ on:
     branches:
       - main
     paths:
+      - 'deploy/packer/**'
       - 'deploy/gcp/packer/**'
       - 'k8s/bootstrap/setup-wizard.yaml'
       - '.github/workflows/gcp-packer-image.yml'
   pull_request:
     paths:
+      - 'deploy/packer/**'
       - 'deploy/gcp/packer/**'
       - 'k8s/bootstrap/setup-wizard.yaml'
       - '.github/workflows/gcp-packer-image.yml'
@@ -58,7 +60,8 @@ jobs:
 
       - name: Validate Shell Scripts
         run: |
-          bash -n deploy/gcp/packer/scripts/provision.sh
+          bash -n deploy/packer/scripts/provision-base.sh
+          bash -n deploy/gcp/packer/scripts/provision-gcp.sh
           bash -n deploy/gcp/packer/scripts/setup-wif.sh
 
   build:
