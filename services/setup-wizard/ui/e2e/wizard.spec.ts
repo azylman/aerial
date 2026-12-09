@@ -1,0 +1,213 @@
+import { expect, test, type Page } from '@playwright/test';
+import { E2E_SETUP_TOKEN } from './constants.ts';
+
+const DAY2_STATUS_FIXTURE = {
+  mode: 'day2',
+  mode_info: {
+    mode: 'day2',
+    has_git_repository: true,
+    config_repo_url: 'https://github.com/example/aerial-config.git',
+    infisical_project_slug: 'aerial',
+  },
+  cluster: {
+    ready_deployments: 6,
+    total_deployments: 6,
+    flux_ready: true,
+  },
+  configured_keys: {
+    DISCORD_BOT_TOKEN: true,
+    GITHUB_APP_PRIVATE_KEY: true,
+    GEMINI_HARNESS_API_KEY: true,
+  },
+  discord_bot: {
+    id: '123456789012345678',
+    username: 'aerial-bot',
+    global_name: 'Aerial',
+    suggested_name: 'Aerial',
+    avatar_url: '',
+    invite_url: 'https://discord.com/oauth2/authorize?client_id=123456789012345678',
+    message_content_intent: true,
+  },
+};
+
+const MODELS_FIXTURE = {
+  models: [
+    { id: 'gemini-2.5-pro', provider: 'gemini', label: 'Gemini 2.5 Pro' },
+    { id: 'claude-sonnet-4-5', provider: 'claude', label: 'Claude Sonnet 4.5' },
+  ],
+};
+
+interface PageDiagnostics {
+  consoleErrors: string[];
+  pageErrors: string[];
+  failedAssets: string[];
+  dialogs: string[];
+  forbiddenApiCalls: string[];
+}
+
+function attachDiagnostics(page: Page): PageDiagnostics {
+  const diag: PageDiagnostics = {
+    consoleErrors: [],
+    pageErrors: [],
+    failedAssets: [],
+    dialogs: [],
+    forbiddenApiCalls: [],
+  };
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      const text = msg.text();
+      // Ignore expected 401 network log from initial unauthenticated probe.
+      if (!text.includes('401')) {
+        diag.consoleErrors.push(text);
+      }
+    }
+  });
+  page.on('pageerror', (err) => {
+    diag.pageErrors.push(err.message);
+  });
+  page.on('dialog', (dialog) => {
+    diag.dialogs.push(`${dialog.type()}: ${dialog.message()}`);
+    void dialog.dismiss();
+  });
+  page.on('response', (res) => {
+    const url = res.url();
+    const status = res.status();
+    if (url.includes('/api/')) {
+      if (status === 403) {
+        diag.forbiddenApiCalls.push(`${res.request().method()} ${url}`);
+      }
+      return;
+    }
+    if (status >= 400) {
+      diag.failedAssets.push(`${status} ${url}`);
+    }
+  });
+
+  return diag;
+}
+
+async function installApiMocks(page: Page): Promise<void> {
+  await page.route('**/api/status', async (route) => {
+    const token = route.request().headers()['x-aerial-setup-token'];
+    if (token !== E2E_SETUP_TOKEN) {
+      // Forward unauthenticated requests to the real setup-wizard Go binary so guard.go returns 401.
+      await route.continue();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(DAY2_STATUS_FIXTURE),
+    });
+  });
+
+  await page.route('**/api/models', async (route) => {
+    const token = route.request().headers()['x-aerial-setup-token'];
+    if (token !== E2E_SETUP_TOKEN) {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(MODELS_FIXTURE),
+    });
+  });
+}
+
+async function unlockWithToken(page: Page): Promise<void> {
+  await expect(page.getByRole('heading', { name: 'Enter Setup Token' })).toBeVisible();
+  await page.getByLabel('Setup token', { exact: true }).fill(E2E_SETUP_TOKEN);
+  await page.getByRole('button', { name: 'Unlock Setup' }).click();
+  await expect(page.locator('.status-pill')).toHaveText('Connected');
+}
+
+async function assertNoHorizontalOverflow(page: Page): Promise<void> {
+  const overflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  }));
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
+}
+
+test('unauthenticated 401 renders AuthGate without native prompt, unlocks, and navigates all 7 steps', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const diag = attachDiagnostics(page);
+  await installApiMocks(page);
+
+  await page.goto('/');
+  await unlockWithToken(page);
+
+  // Zero native browser dialogs (window.prompt/alert/confirm).
+  expect(diag.dialogs).toEqual([]);
+
+  // Step 3 (Day-2 connected state) renders connected card with working Continue button and zero 403 calls.
+  await page.locator('.step-nav').getByRole('button', { name: /Repo/ }).click();
+  await expect(page.getByRole('heading', { name: 'Config Repository' })).toBeVisible();
+  await expect(page.getByText('Configuration Repository Connected')).toBeVisible();
+  await expect(page.getByText('https://github.com/example/aerial-config.git')).toBeVisible();
+  await page.getByRole('button', { name: /Continue/ }).click();
+  await expect(page.getByRole('heading', { name: 'AI Engines' })).toBeVisible();
+  expect(diag.forbiddenApiCalls).toEqual([]);
+
+  // Navigate across all 7 steps and verify each renders cleanly without horizontal overflow.
+  const stepExpectations: Array<{ navLabel: RegExp; heading: string; stepNum: number }> = [
+    { navLabel: /Welcome/, heading: 'Welcome', stepNum: 1 },
+    { navLabel: /Discord/, heading: 'Discord Bot', stepNum: 2 },
+    { navLabel: /Repo/, heading: 'Config Repository', stepNum: 3 },
+    { navLabel: /Engines/, heading: 'AI Engines', stepNum: 4 },
+    { navLabel: /Add-ons/, heading: 'Add-ons', stepNum: 5 },
+    { navLabel: /Configure/, heading: 'Configure Add-ons', stepNum: 6 },
+    { navLabel: /Ready/, heading: 'Ready', stepNum: 7 },
+  ];
+
+  for (const { navLabel, heading, stepNum } of stepExpectations) {
+    await page.locator('.step-nav').getByRole('button', { name: navLabel }).click();
+    await expect(page.getByRole('heading', { level: 1, name: new RegExp(heading, 'i') })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`[?&]step=${stepNum}(?:&|$)`));
+    await assertNoHorizontalOverflow(page);
+  }
+
+  // Reload persistence: ?step=4 survives reload and re-unlocking lands on Step 4.
+  await page.locator('.step-nav').getByRole('button', { name: /Engines/ }).click();
+  await expect(page).toHaveURL(/[?&]step=4(?:&|$)/);
+  await page.reload();
+  await unlockWithToken(page);
+  await expect(page.getByRole('heading', { name: 'AI Engines' })).toBeVisible();
+  await expect(page).toHaveURL(/[?&]step=4(?:&|$)/);
+
+  // Light/dark theme toggle updates data-theme attribute.
+  const initialTheme = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+  const toggleBtn = page.getByRole('button', { name: /Switch to (light|dark) theme/ });
+  await toggleBtn.click();
+  const nextTheme = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+  expect(nextTheme).not.toBe(initialTheme);
+  expect(nextTheme === 'light' || nextTheme === 'dark').toBe(true);
+
+  expect(diag.consoleErrors).toEqual([]);
+  expect(diag.pageErrors).toEqual([]);
+  expect(diag.failedAssets).toEqual([]);
+});
+
+test('mobile viewport (390x844) renders cleanly with zero horizontal overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const diag = attachDiagnostics(page);
+  await installApiMocks(page);
+
+  await page.goto('/');
+  await assertNoHorizontalOverflow(page);
+  await unlockWithToken(page);
+  await assertNoHorizontalOverflow(page);
+
+  await page.locator('.step-nav').getByRole('button', { name: /Repo/ }).click();
+  await expect(page.getByText('Configuration Repository Connected')).toBeVisible();
+  await assertNoHorizontalOverflow(page);
+
+  expect(diag.consoleErrors).toEqual([]);
+  expect(diag.pageErrors).toEqual([]);
+  expect(diag.failedAssets).toEqual([]);
+  expect(diag.forbiddenApiCalls).toEqual([]);
+});
