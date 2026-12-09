@@ -91,14 +91,29 @@ export default function DiscordStep() {
   const [verifiedBot, setVerifiedBot] = useState<DiscordBotIdentity | null>(null);
   const [feedback, setFeedback] = useState<BannerState | null>(null);
   const [channelLookup, setChannelLookup] = useState<ChannelLookupState>({ kind: 'idle' });
+  const [lookupNonce, setLookupNonce] = useState(0);
 
   const activeBot = verifiedBot ?? status?.discord_bot ?? null;
   const isConfigured = Boolean(status?.configured_keys?.['DISCORD_BOT_TOKEN'] || activeBot);
   const trimmedChannelId = discordChannelId.trim();
   const hasChannelId = trimmedChannelId.length > 0;
+  const hasValidChannelId = DISCORD_SNOWFLAKE_RE.test(trimmedChannelId);
+  const botName = activeBot?.global_name || activeBot?.username || assistantName;
+  const canContinue = isConfigured && hasValidChannelId && channelLookup.kind === 'resolved';
+  const continueTitle = !isConfigured
+    ? 'Verify your Discord bot token to continue'
+    : !hasChannelId
+      ? 'Enter a default Discord Channel ID to continue'
+      : !hasValidChannelId
+        ? 'Enter a valid 17–20 digit Discord Channel ID to continue'
+        : channelLookup.kind === 'loading'
+          ? 'Verifying bot access to this channel…'
+          : channelLookup.kind !== 'resolved'
+            ? 'Invite the bot to this channel and verify access to continue'
+            : undefined;
 
   useEffect(() => {
-    if (!isConfigured || !DISCORD_SNOWFLAKE_RE.test(trimmedChannelId)) {
+    if (!isConfigured || !hasValidChannelId) {
       setChannelLookup({ kind: 'idle' });
       return;
     }
@@ -131,7 +146,20 @@ export default function DiscordStep() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [isConfigured, trimmedChannelId, activeBot?.id, apiClient, setDiscordChannelName]);
+  }, [isConfigured, hasValidChannelId, trimmedChannelId, activeBot?.id, lookupNonce, apiClient, setDiscordChannelName]);
+
+  useEffect(() => {
+    if (!isConfigured || !hasValidChannelId || channelLookup.kind !== 'error') {
+      return;
+    }
+    const handleFocus = () => {
+      setLookupNonce((n) => n + 1);
+    };
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [isConfigured, hasValidChannelId, channelLookup.kind]);
 
   async function handleVerify(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -223,16 +251,44 @@ export default function DiscordStep() {
           Checking channel…
         </div>
       ) : channelLookup.kind === 'resolved' ? (
-        <div className="channel-resolve-row" role="status">
-          <span className="badge badge-ok">#{channelLookup.name}</span>
-          {channelLookup.guildName ? (
-            <span className="channel-resolve-guild">· {channelLookup.guildName}</span>
-          ) : null}
+        <div className="channel-verify-ok" role="status">
+          {STRIP_CHECK_ICON}
+          <span>
+            Verified — {botName} can access #{channelLookup.name}
+            {channelLookup.guildName ? ` in ${channelLookup.guildName}` : ''}
+          </span>
         </div>
       ) : channelLookup.kind === 'error' ? (
-        <div className="channel-resolve-row channel-resolve-warn" role="status">
-          Could not resolve channel — make sure the bot is invited to your server and has access to
-          this channel.
+        <div className="channel-invite-callout" role="status">
+          <div className="channel-invite-body">
+            <p className="channel-invite-title">
+              {botName} isn&apos;t in that server or can&apos;t access this channel yet.
+            </p>
+            <p className="channel-invite-copy">
+              {activeBot?.invite_url
+                ? 'Open the invite link to add the bot to your server (and grant channel access if it is a private channel), then check again.'
+                : 'Add the bot to your server (and grant channel access if it is a private channel), then check again.'}
+            </p>
+          </div>
+          <div className="channel-invite-actions">
+            {activeBot?.invite_url ? (
+              <a
+                href={activeBot.invite_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-sm btn-ok"
+              >
+                Invite to Server ↗
+              </a>
+            ) : null}
+            <button
+              type="button"
+              className="btn btn-sm btn-secondary"
+              onClick={() => setLookupNonce((n) => n + 1)}
+            >
+              Check again
+            </button>
+          </div>
         </div>
       ) : null}
       <p className="step-help">
@@ -313,16 +369,6 @@ export default function DiscordStep() {
                     ) : null}
                   </div>
                 </div>
-                {activeBot.invite_url ? (
-                  <a
-                    href={activeBot.invite_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn btn-sm btn-ok"
-                  >
-                    Invite to Server ↗
-                  </a>
-                ) : null}
               </div>
             ) : (
               <div className="verified-strip">
@@ -399,8 +445,8 @@ export default function DiscordStep() {
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!hasChannelId}
-            title={!hasChannelId ? 'Enter a default Discord Channel ID to continue' : undefined}
+            disabled={!canContinue}
+            title={continueTitle}
             onClick={() => setStep(3)}
           >
             Continue →

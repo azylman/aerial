@@ -46,7 +46,21 @@ describe('DiscordStep', () => {
           ),
         );
     });
-    const fetchMock = vi.fn<typeof fetch>(() => verifyPromise);
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/discord/channel/')) {
+        return new Response(
+          JSON.stringify({
+            id: '123456789012345678',
+            name: 'general',
+            guild_id: '987654321098765432',
+            guild_name: 'Asticassia',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return verifyPromise;
+    });
     useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
 
     render(<DiscordStep />);
@@ -63,7 +77,8 @@ describe('DiscordStep', () => {
       target: { value: '123456789012345678' },
     });
     expect(useWizardStore.getState().discordChannelId).toBe('123456789012345678');
-    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+    // Continue remains disabled until the bot token is verified and channel access resolves.
+    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
 
     expect(screen.getByRole('button', { name: 'Verifying…' })).toBeTruthy();
@@ -76,13 +91,19 @@ describe('DiscordStep', () => {
     expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
     expect(screen.getByAltText('aerial_bot avatar')).toBeTruthy();
     expect(screen.getByText('Message Content Intent enabled')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Invite to Server ↗' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
     expect(screen.queryByText('Need help creating a Discord bot token?')).toBeNull();
     expect(useWizardStore.getState().avatarUrl).toBe('https://cdn.example/bot.png');
     expect(useWizardStore.getState().assistantName).toBe('Gundam Aerial');
     expect(useWizardStore.getState().completedSteps[2]).toBe(true);
     expect((screen.getByLabelText('Discord Bot Token') as HTMLInputElement).value).toBe('');
+
+    await waitFor(() => {
+      expect(screen.getByText('Verified — Aerial Bot can access #general in Asticassia')).toBeTruthy();
+    });
+    expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
     expect(screen.queryByText('Verified Discord bot @aerial_bot.')).toBeNull();
@@ -163,9 +184,40 @@ describe('DiscordStep', () => {
     expect(useWizardStore.getState().assistantName).toBe('Custom');
   });
 
-  it('resolves Discord channel name with guild and strips leading hash', async () => {
+  it('hides invite link and disables Continue when only bot token is configured', () => {
     useWizardStore.setState({
-      status: { mode: 'day2', configured_keys: { DISCORD_BOT_TOKEN: true } },
+      status: {
+        mode: 'day2',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_bot: {
+          id: '123',
+          username: 'aerial_bot',
+          global_name: 'Aerial Bot',
+          invite_url: 'https://discord.com/oauth2/authorize?client_id=123',
+          message_content_intent: true,
+        },
+      },
+    });
+
+    render(<DiscordStep />);
+
+    expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('resolves Discord channel name with guild, strips leading hash, hides invite, and enables Continue', async () => {
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_bot: {
+          id: '123',
+          username: 'aerial_bot',
+          global_name: 'Aerial Bot',
+          invite_url: 'https://discord.com/oauth2/authorize?client_id=123',
+        },
+      },
     });
     const fetchMock = vi.fn<typeof fetch>(async () =>
       new Response(
@@ -189,19 +241,39 @@ describe('DiscordStep', () => {
     expect(screen.getByText('Checking channel…')).toBeTruthy();
 
     await waitFor(() => {
-      expect(screen.getByText('#suletta-dev')).toBeTruthy();
+      expect(screen.getByText('Verified — Aerial Bot can access #suletta-dev in Asticassia')).toBeTruthy();
     });
-    expect(screen.getByText('· Asticassia')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
     expect(useWizardStore.getState().discordChannelName).toBe('suletta-dev');
   });
 
-  it('shows non-blocking warning hint when channel resolution fails and keeps Continue enabled', async () => {
+  it('shows invite callout when channel resolution fails, disables Continue, and unlocks on Check again', async () => {
     useWizardStore.setState({
-      status: { mode: 'day2', configured_keys: { DISCORD_BOT_TOKEN: true } },
+      status: {
+        mode: 'day2',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_bot: {
+          id: '123',
+          username: 'aerial_bot',
+          global_name: 'Aerial Bot',
+          invite_url: 'https://discord.com/oauth2/authorize?client_id=123',
+        },
+      },
     });
-    const fetchMock = vi.fn<typeof fetch>(async () =>
-      new Response(JSON.stringify({ error: 'forbidden' }), { status: 403 }),
-    );
+    let shouldSucceed = false;
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      if (!shouldSucceed) {
+        return new Response(JSON.stringify({ error: 'forbidden' }), { status: 403 });
+      }
+      return new Response(
+        JSON.stringify({
+          id: '123456789012345678',
+          name: 'suletta-dev',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
     useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
 
     render(<DiscordStep />);
@@ -212,12 +284,73 @@ describe('DiscordStep', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(
-          'Could not resolve channel — make sure the bot is invited to your server and has access to this channel.',
-        ),
+        screen.getByText("Aerial Bot isn't in that server or can't access this channel yet."),
       ).toBeTruthy();
     });
-    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+    const inviteLink = screen.getByRole('link', { name: 'Invite to Server ↗' }) as HTMLAnchorElement;
+    expect(inviteLink.href).toBe('https://discord.com/oauth2/authorize?client_id=123');
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
     expect(useWizardStore.getState().discordChannelName).toBe('');
+
+    shouldSucceed = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Verified — Aerial Bot can access #suletta-dev')).toBeTruthy();
+    });
+    expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(useWizardStore.getState().discordChannelName).toBe('suletta-dev');
+  });
+
+  it('re-checks channel access on window focus while in invite error state', async () => {
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_bot: {
+          id: '123',
+          username: 'aerial_bot',
+          global_name: 'Aerial Bot',
+          invite_url: 'https://discord.com/oauth2/authorize?client_id=123',
+        },
+      },
+    });
+    let shouldSucceed = false;
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      if (!shouldSucceed) {
+        return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+      }
+      return new Response(
+        JSON.stringify({
+          id: '123456789012345678',
+          name: 'command-deck',
+          guild_name: 'Earth House',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+
+    fireEvent.change(screen.getByLabelText('Default Discord Channel ID'), {
+      target: { value: '123456789012345678' },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
+    });
+    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
+
+    shouldSucceed = true;
+    fireEvent(window, new Event('focus'));
+
+    await waitFor(() => {
+      expect(screen.getByText('Verified — Aerial Bot can access #command-deck in Earth House')).toBeTruthy();
+    });
+    expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
