@@ -4,7 +4,7 @@ Zero-trust Google Cloud deployment stack for single-node Aerial k3s.
 
 ## Architecture Highlights
 
-- **Compute & OS**: `e2-custom-medium-8192` (1 shared vCPU bursting to 2 vCPU, 8 GiB RAM) with a 50 GiB `pd-balanced` boot disk running Ubuntu 26.04 LTS (`ubuntu-os-cloud/ubuntu-2604-lts-amd64`), or a pre-baked Packer golden image (`aerial-k3s-ubuntu-2604-amd64`) for ~30s first boot.
+- **Compute & OS**: `e2-custom-medium-8192` (1 shared vCPU bursting to 2 vCPU, 8 GiB RAM) with a 50 GiB `pd-balanced` boot disk running the public pre-baked Aerial Packer golden image (`aerial-public/aerial-k3s-ubuntu-2604-amd64`) for ~30s first boot, or override to stock Ubuntu 26.04 LTS (`ubuntu-os-cloud/ubuntu-2604-lts-amd64`).
 - **Zero-Trust Networking**: Custom VPC with Private Google Access and a Cloud NGFW Global Network Firewall Policy paired with IAM-governed Secure Tags (`role=aerial-node`). Default deny-all ingress with SSH allowed exclusively from Google Identity-Aware Proxy (`35.235.240.0/20`). Zero legacy `google_compute_firewall` resources.
 - **Hardened VM**: Shielded VM (Secure Boot, vTPM, Integrity Monitoring) + OS Login (`enable-oslogin = "TRUE"`).
 - **Automatic Artifact Registry Auth**: Least-privilege VM Service Account with `roles/artifactregistry.reader` and Kubelet `auth-provider-gcp` credential provider pre-configured for `*.pkg.dev`.
@@ -25,16 +25,18 @@ After `terraform apply` completes, use the outputs to open the Setup Wizard over
 2. Run `terraform output -raw iap_tunnel_command` in a separate terminal to forward `localhost:8080` to NodePort `30090`.
 3. Open the Setup Wizard URL in your browser.
 
-## Switching to the Hosted Packer Golden Image
+## Boot Image Overrides
 
-To cut first-boot time from ~2-3 minutes to ~30 seconds once a hosted golden image is published:
+By default, Terraform boots from the public pre-baked golden image (`aerial-public/aerial-k3s-ubuntu-2604-amd64`). To use a self-hosted golden image or fall back to stock Ubuntu 26.04 LTS:
 
 ```bash
 terraform apply \
   -var="project_id=YOUR_GCP_PROJECT_ID" \
-  -var="image_project=YOUR_IMAGE_HOST_PROJECT" \
-  -var="image_family=aerial-k3s-ubuntu-2604-amd64"
+  -var="image_project=ubuntu-os-cloud" \
+  -var="image_family=ubuntu-2604-lts-amd64"
 ```
+
+New image releases published to the image family do not replace an existing VM (`boot_disk[0].initialize_params[0].image` is ignored after initial creation). To intentionally re-image an existing VM onto a newer release or different family, run `terraform apply -replace=google_compute_instance.aerial_vm` after backing up and verifying restorable data, since replacement wipes k3s state and `/var/lib/aerial`.
 
 ## Key Variables
 
