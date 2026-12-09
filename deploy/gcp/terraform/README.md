@@ -36,6 +36,8 @@ terraform apply \
   -var="image_family=ubuntu-2604-lts-amd64"
 ```
 
+New image releases published to the image family do not replace an existing VM (`boot_disk[0].initialize_params[0].image` is ignored after initial creation). To intentionally re-image an existing VM onto a newer release or different family, run `terraform apply -replace=google_compute_instance.aerial_vm` after backing up and verifying restorable data, since replacement wipes k3s state and `/var/lib/aerial`.
+
 ## Key Variables
 
 - `project_id` (required): Target GCP project ID.
