@@ -114,6 +114,26 @@ async function installApiMocks(page: Page): Promise<void> {
       body: JSON.stringify(MODELS_FIXTURE),
     });
   });
+
+  await page.route('**/api/discord/channel/*', async (route) => {
+    const token = route.request().headers()['x-aerial-setup-token'];
+    if (token !== E2E_SETUP_TOKEN) {
+      await route.continue();
+      return;
+    }
+    const url = new URL(route.request().url());
+    const id = url.pathname.split('/').pop() ?? '123456789012345678';
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id,
+        name: 'aerial-dev',
+        guild_id: '987654321098765432',
+        guild_name: 'Aerial Guild',
+      }),
+    });
+  });
 }
 
 async function unlockWithToken(page: Page): Promise<void> {
@@ -143,6 +163,17 @@ test('unauthenticated 401 renders AuthGate without native prompt, unlocks, and n
 
   // Zero native browser dialogs (window.prompt/alert/confirm).
   expect(diag.dialogs).toEqual([]);
+
+  // Step 2 (Discord): Continue is disabled until channel resolves; once resolved, Continue advances to Step 3.
+  await page.locator('.step-dots').getByRole('button', { name: /Discord/ }).click();
+  await expect(page.getByRole('heading', { name: 'Discord Connected' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Invite to Server ↗' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Continue →' })).toBeDisabled();
+  await page.getByLabel('Default Discord Channel ID').fill('123456789012345678');
+  await expect(page.getByText('Verified — Aerial can access #aerial-dev in Aerial Guild')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Invite to Server ↗' })).toBeHidden();
+  await page.getByRole('button', { name: 'Continue →' }).click();
+  await expect(page.getByRole('heading', { name: 'Link Config Repo' })).toBeVisible();
 
   // Step 3 (Day-2 connected state) renders connected card with working Continue button and zero 403 calls.
   await page.locator('.step-dots').getByRole('button', { name: /Repo/ }).click();
