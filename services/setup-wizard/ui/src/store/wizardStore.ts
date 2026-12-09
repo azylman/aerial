@@ -1,0 +1,272 @@
+import { create } from 'zustand';
+import { createApiClient, UnauthorizedError, type SetupApiClient } from '../api/client';
+import type { StatusResponse } from '../api/schemas';
+
+export type WizardStepId = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type ThemeMode = 'dark' | 'light';
+export type BannerVariant = 'success' | 'info' | 'error';
+
+export interface BannerState {
+  variant: BannerVariant;
+  message: string;
+}
+
+export type WizardView =
+  | { kind: 'loading' }
+  | { kind: 'auth_required'; message?: string }
+  | { kind: 'error'; message: string }
+  | { kind: 'ready' };
+
+export interface WizardStepMeta {
+  id: WizardStepId;
+  label: string;
+  shortLabel: string;
+}
+
+export const WIZARD_STEPS: readonly WizardStepMeta[] = [
+  { id: 1, label: 'Welcome', shortLabel: 'Welcome' },
+  { id: 2, label: 'Discord Bot', shortLabel: 'Discord' },
+  { id: 3, label: 'Config Repository', shortLabel: 'Repo' },
+  { id: 4, label: 'AI Engines', shortLabel: 'Engines' },
+  { id: 5, label: 'Add-ons', shortLabel: 'Add-ons' },
+  { id: 6, label: 'Configure Add-ons', shortLabel: 'Configure' },
+  { id: 7, label: 'Ready', shortLabel: 'Ready' },
+] as const;
+
+const ASSISTANT_NAME_KEY = 'aerial-setup-assistant-name';
+const AVATAR_URL_KEY = 'aerial-setup-avatar-url';
+const THEME_STORAGE_KEY = 'aerial-theme';
+
+const ENGINE_SECRET_KEYS = [
+  'GEMINI_HARNESS_API_KEY',
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'CODEX_AUTH_JSON',
+  'MUSE_AUTH_JSON',
+] as const;
+
+const ADDON_SECRET_KEYS = [
+  'GOOGLE_OAUTH_CLIENT_ID',
+  'X_OAUTH_CLIENT_SECRET',
+  'HA_TOKEN',
+  'CLOUDFLARE_MCP_TOKEN',
+] as const;
+
+export function parseStepFromSearch(search: string): WizardStepId | null {
+  const params = new URLSearchParams(search);
+  const raw = params.get('step');
+  if (!raw) return null;
+  const num = Number.parseInt(raw, 10);
+  if (num >= 1 && num <= 7) {
+    return num as WizardStepId;
+  }
+  return null;
+}
+
+export function syncStepQueryParam(step: WizardStepId): void {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  url.searchParams.set('step', String(step));
+  window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
+export function deriveCompletedSteps(status: StatusResponse | null): Record<WizardStepId, boolean> {
+  if (!status) {
+    return { 1: false, 2: false, 3: false, 4: false, 5: false, 6: false, 7: false };
+  }
+  const keys = status.configured_keys ?? {};
+  const discordDone = Boolean(keys['DISCORD_BOT_TOKEN'] || status.discord_bot);
+  const repoDone = Boolean(
+    status.mode === 'day2' || status.mode_info?.has_git_repository || keys['GITHUB_APP_PRIVATE_KEY'],
+  );
+  const enginesDone = ENGINE_SECRET_KEYS.some((k) => Boolean(keys[k]));
+  const addonsDone = ADDON_SECRET_KEYS.some((k) => Boolean(keys[k]));
+  const welcomeDone = discordDone || repoDone;
+  const readyDone = discordDone && repoDone && enginesDone;
+
+  return {
+    1: welcomeDone,
+    2: discordDone,
+    3: repoDone,
+    4: enginesDone,
+    5: addonsDone,
+    6: addonsDone,
+    7: readyDone,
+  };
+}
+
+export function computeInitialStep(
+  status: StatusResponse,
+  explicitStep: WizardStepId | null,
+): WizardStepId {
+  if (explicitStep !== null) return explicitStep;
+  const completed = deriveCompletedSteps(status);
+  const ordered: readonly WizardStepId[] = [1, 2, 3, 4, 5, 6, 7];
+  for (const step of ordered) {
+    if (!completed[step]) return step;
+  }
+  return 7;
+}
+
+function safeLocalStorageGet(key: string): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeLocalStorageSet(key: string, value: string): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(key, value);
+    }
+  } catch {
+    // Ignore storage quota or disabled storage errors
+  }
+}
+
+function readInitialTheme(): ThemeMode {
+  if (typeof document !== 'undefined' && document.documentElement.dataset['theme'] === 'light') {
+    return 'light';
+  }
+  return 'dark';
+}
+
+function applyThemeToDocument(theme: ThemeMode): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.dataset['theme'] = theme;
+  document.documentElement.style.colorScheme = theme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute('content', theme === 'light' ? '#f8fafc' : '#181825');
+  }
+  try {
+    document.cookie = `theme=${theme}; path=/; max-age=31536000; samesite=lax`;
+  } catch {
+    // Ignore cookie errors in restricted contexts
+  }
+  safeLocalStorageSet(THEME_STORAGE_KEY, theme);
+}
+
+export interface WizardState {
+  view: WizardView;
+  status: StatusResponse | null;
+  setupToken: string | null;
+  currentStep: WizardStepId;
+  completedSteps: Record<WizardStepId, boolean>;
+  assistantName: string;
+  avatarUrl: string | null;
+  selectedAddons: string[];
+  theme: ThemeMode;
+  banner: BannerState | null;
+  apiClient: SetupApiClient;
+  hydrate: (opts?: { respectQueryStep?: boolean }) => Promise<void>;
+  submitToken: (token: string) => Promise<void>;
+  setStep: (step: WizardStepId) => void;
+  setAssistantName: (name: string) => void;
+  setAvatarUrl: (url: string | null) => void;
+  setSelectedAddons: (addons: string[]) => void;
+  toggleTheme: () => void;
+  setBanner: (banner: BannerState | null) => void;
+  setApiClient: (client: SetupApiClient) => void;
+}
+
+export const useWizardStore = create<WizardState>()((set, get) => {
+  const defaultClient = createApiClient({
+    getToken: () => get().setupToken,
+  });
+
+  return {
+    view: { kind: 'loading' },
+    status: null,
+    setupToken: null,
+    currentStep: 1,
+    completedSteps: deriveCompletedSteps(null),
+    assistantName: safeLocalStorageGet(ASSISTANT_NAME_KEY)?.trim() || 'Aerial',
+    avatarUrl: safeLocalStorageGet(AVATAR_URL_KEY),
+    selectedAddons: [],
+    theme: readInitialTheme(),
+    banner: null,
+    apiClient: defaultClient,
+
+    async hydrate(opts = { respectQueryStep: true }): Promise<void> {
+      set({ view: { kind: 'loading' } });
+      try {
+        const status = await get().apiClient.getStatus();
+        const completedSteps = deriveCompletedSteps(status);
+        const explicitStep =
+          opts.respectQueryStep && typeof window !== 'undefined'
+            ? parseStepFromSearch(window.location.search)
+            : null;
+        const nextStep = computeInitialStep(status, explicitStep);
+
+        const storedName = safeLocalStorageGet(ASSISTANT_NAME_KEY)?.trim();
+        const assistantName = storedName || status.discord_bot?.suggested_name?.trim() || 'Aerial';
+        const avatarUrl = status.discord_bot?.avatar_url?.trim() || safeLocalStorageGet(AVATAR_URL_KEY) || null;
+        if (avatarUrl) {
+          safeLocalStorageSet(AVATAR_URL_KEY, avatarUrl);
+        }
+
+        syncStepQueryParam(nextStep);
+        set({
+          view: { kind: 'ready' },
+          status,
+          completedSteps,
+          currentStep: nextStep,
+          assistantName,
+          avatarUrl,
+        });
+      } catch (err: unknown) {
+        if (err instanceof UnauthorizedError) {
+          set({ view: { kind: 'auth_required', message: err.message } });
+          return;
+        }
+        const message = err instanceof Error ? err.message : 'Unable to reach Setup Wizard API';
+        set({ view: { kind: 'error', message } });
+      }
+    },
+
+    async submitToken(token: string): Promise<void> {
+      const trimmed = token.trim();
+      set({ setupToken: trimmed || null });
+      await get().hydrate({ respectQueryStep: true });
+    },
+
+    setStep(step: WizardStepId): void {
+      syncStepQueryParam(step);
+      set({ currentStep: step });
+    },
+
+    setAssistantName(name: string): void {
+      const cleaned = name.trim() || 'Aerial';
+      safeLocalStorageSet(ASSISTANT_NAME_KEY, cleaned);
+      set({ assistantName: cleaned });
+    },
+
+    setAvatarUrl(url: string | null): void {
+      const cleaned = url?.trim() || null;
+      if (cleaned) {
+        safeLocalStorageSet(AVATAR_URL_KEY, cleaned);
+      }
+      set({ avatarUrl: cleaned });
+    },
+
+    setSelectedAddons(addons: string[]): void {
+      set({ selectedAddons: [...addons] });
+    },
+
+    toggleTheme(): void {
+      const next: ThemeMode = get().theme === 'dark' ? 'light' : 'dark';
+      applyThemeToDocument(next);
+      set({ theme: next });
+    },
+
+    setBanner(banner: BannerState | null): void {
+      set({ banner });
+    },
+
+    setApiClient(client: SetupApiClient): void {
+      set({ apiClient: client });
+    },
+  };
+});
