@@ -63,6 +63,7 @@ jobs:
           bash -n deploy/packer/scripts/provision-base.sh
           bash -n deploy/local/packer/scripts/provision-local.sh
           bash -n deploy/local/scripts/build-vm-chroot.sh
+          bash -n deploy/local/scripts/smoke-test-vm.sh
 
   build:
     name: Build Local VM (${{ matrix.arch }})
@@ -77,10 +78,8 @@ jobs:
         include:
           - arch: arm64
             runs_on: ubuntu-24.04-arm
-            accelerator: kvm
           - arch: amd64
             runs_on: ubuntu-latest
-            accelerator: kvm
     runs-on: ${{ matrix.runs_on }}
     permissions:
       contents: read
@@ -90,41 +89,30 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Chroot Build Dependencies (arm64)
-        if: matrix.arch == 'arm64'
-        run: |
-          sudo apt-get update -y
-          sudo apt-get install -y --no-install-recommends qemu-utils cloud-guest-utils e2fsprogs curl
-
-      - name: Build Local VM Image (arm64 chroot)
-        if: matrix.arch == 'arm64'
-        run: |
-          sudo bash deploy/local/scripts/build-vm-chroot.sh --arch arm64 --output output-aerial-local-arm64/aerial-k3s-arm64.qcow2
-
-      - name: Setup Packer (amd64)
-        if: matrix.arch == 'amd64'
-        uses: hashicorp/setup-packer@ce93c3c08a6c2ff2275bf4b54ff0d9a75f6c9789 # v3.4.0
-
-      - name: Install QEMU (amd64)
-        if: matrix.arch == 'amd64'
-        run: |
-          sudo apt-get update -y
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils xorriso
-
-      - name: Build Local VM Image (amd64 Packer)
-        if: matrix.arch == 'amd64'
+      - name: Install Chroot & Smoke Test Dependencies (${{ matrix.arch }})
         env:
           ARCH: ${{ matrix.arch }}
-          ACCELERATOR: ${{ matrix.accelerator }}
-          PACKER_LOG: "1"
         run: |
-          accel="${ACCELERATOR}"
-          if [[ "${accel}" == "kvm" && ! -r /dev/kvm ]]; then
-            accel="none"
+          sudo apt-get update -y
+          pkgs=(qemu-utils cloud-guest-utils e2fsprogs curl xorriso)
+          if [[ "${ARCH}" == "arm64" ]]; then
+            pkgs+=(qemu-system-arm qemu-efi-aarch64 ipxe-qemu)
+          else
+            pkgs+=(qemu-system-x86)
           fi
-          packer init deploy/local/packer
-          packer validate -var "arch=${ARCH}" -var "accelerator=${accel}" deploy/local/packer
-          packer build -color=false -var "arch=${ARCH}" -var "accelerator=${accel}" deploy/local/packer
+          sudo apt-get install -y --no-install-recommends "${pkgs[@]}"
+
+      - name: Build Local VM Image (${{ matrix.arch }} chroot)
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          sudo bash deploy/local/scripts/build-vm-chroot.sh --arch "${ARCH}" --output "output-aerial-local-${ARCH}/aerial-k3s-${ARCH}.qcow2"
+
+      - name: Smoke Test Local VM Image (${{ matrix.arch }})
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          bash deploy/local/scripts/smoke-test-vm.sh --arch "${ARCH}" --image "output-aerial-local-${ARCH}/aerial-k3s-${ARCH}.qcow2"
 
       - name: Upload VM Image Artifact
         uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
