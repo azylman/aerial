@@ -1,0 +1,622 @@
+package vm
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
+)
+
+type recordedCall struct {
+	name string
+	args []string
+	env  []string
+}
+
+type stubRunnerResult struct {
+	stdout []byte
+	stderr []byte
+	err    error
+}
+
+type stubRunner struct {
+	mu      sync.Mutex
+	calls   []recordedCall
+	results []stubRunnerResult
+}
+
+func (s *stubRunner) Run(_ context.Context, name string, args []string, env []string) ([]byte, []byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, recordedCall{
+		name: name,
+		args: append([]string(nil), args...),
+		env:  append([]string(nil), env...),
+	})
+	if len(s.results) == 0 {
+		return nil, nil, nil
+	}
+	res := s.results[0]
+	s.results = s.results[1:]
+	return res.stdout, res.stderr, res.err
+}
+
+func TestVMConfig_WithDefaults(t *testing.T) {
+	t.Parallel()
+
+	partial := VMConfig{
+		Name:      "custom-aerial",
+		CPUs:      2,
+		ImagePath: "/tmp/img.qcow2",
+	}.WithDefaults()
+
+	assert.Equal(t, "custom-aerial", partial.Name)
+	assert.Equal(t, 2, partial.CPUs)
+	assert.Equal(t, "/tmp/img.qcow2", partial.ImagePath)
+	assert.Equal(t, 10, partial.MemoryGiB)
+	assert.Equal(t, 30, partial.DiskGiB)
+	assert.Equal(t, 30090, partial.WizardPort)
+	assert.NotEmpty(t, partial.Arch)
+
+	low := LowMemoryVMConfig()
+	assert.Less(t, low.CPUs, DefaultVMConfig().CPUs)
+	assert.Less(t, low.MemoryGiB, DefaultVMConfig().MemoryGiB)
+}
+
+func TestDefaultLimaHome(t *testing.T) {
+	t.Parallel()
+	got := DefaultLimaHome("/Users/tester")
+	assert.Equal(t, filepath.Join("/Users/tester", "Library", "Application Support", "Aerial", "lima"), got)
+}
+
+func TestNewLimaDriver_Validation(t *testing.T) {
+	t.Parallel()
+
+	_, err := NewLimaDriver(LimaDriverConfig{LimaHome: "/tmp/lima"})
+	require.ErrorContains(t, err, "limactl path is required")
+
+	_, err = NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/usr/local/bin/limactl"})
+	require.ErrorContains(t, err, "LIMA_HOME path is required")
+
+	_, err = NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath: "/opt/aerial/limactl",
+		LimaHome:    "/tmp/lima",
+	})
+	require.NoError(t, err)
+}
+
+func TestRenderLimaYAML_Architectures(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		arch        string
+		wantArch    string
+		wantRosetta bool
+	}{
+		{name: "arm64 enables rosetta", arch: "arm64", wantArch: "aarch64", wantRosetta: true},
+		{name: "aarch64 enables rosetta", arch: "aarch64", wantArch: "aarch64", wantRosetta: true},
+		{name: "amd64 omits rosetta", arch: "amd64", wantArch: "x86_64", wantRosetta: false},
+		{name: "x86_64 omits rosetta", arch: "x86_64", wantArch: "x86_64", wantRosetta: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := DefaultVMConfig()
+			cfg.Arch = tc.arch
+			cfg.ImagePath = "/tmp/aerial-k3s.qcow2"
+
+			raw, err := RenderLimaYAML(cfg)
+			require.NoError(t, err)
+
+			var parsed limaTemplate
+			require.NoError(t, yaml.Unmarshal(raw, &parsed))
+			assert.Equal(t, "vz", parsed.VMType)
+			assert.Equal(t, tc.wantArch, parsed.Arch)
+			assert.Equal(t, 4, parsed.CPUs)
+			assert.Equal(t, "10GiB", parsed.Memory)
+			assert.Equal(t, "30GiB", parsed.Disk)
+			require.Len(t, parsed.Images, 1)
+			assert.Equal(t, "/tmp/aerial-k3s.qcow2", parsed.Images[0].Location)
+			assert.Equal(t, tc.wantArch, parsed.Images[0].Arch)
+			require.Len(t, parsed.PortForwards, 1)
+			assert.Equal(t, limaPortForward{GuestPort: 30090, HostPort: 30090, HostIP: "127.0.0.1"}, parsed.PortForwards[0])
+
+			if tc.wantRosetta {
+				require.NotNil(t, parsed.Rosetta)
+				assert.True(t, parsed.Rosetta.Enabled)
+				assert.True(t, parsed.Rosetta.Binfmt)
+			} else {
+				assert.Nil(t, parsed.Rosetta)
+			}
+		})
+	}
+}
+
+func TestRenderLimaYAML_Errors(t *testing.T) {
+	t.Parallel()
+
+	_, err := RenderLimaYAML(VMConfig{Arch: "arm64"})
+	require.ErrorContains(t, err, "image path is required")
+
+	_, err = RenderLimaYAML(VMConfig{Arch: "riscv64", ImagePath: "/tmp/img.qcow2"})
+	require.ErrorContains(t, err, "unsupported VM architecture")
+}
+
+func TestRedactWizardURL(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "empty", in: "", want: ""},
+		{name: "url with token", in: "http://127.0.0.1:30090/?token=supersecret123", want: "http://127.0.0.1:30090/?token=[REDACTED]"},
+		{name: "url without token", in: "http://127.0.0.1:30090/healthz", want: "http://127.0.0.1:30090/healthz"},
+		{name: "log line with token", in: "wizard ready at http://127.0.0.1:30090/setup?token=abc999&mode=init ok", want: "wizard ready at http://127.0.0.1:30090/setup?token=[REDACTED]&mode=init ok"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, RedactWizardURL(tc.in))
+		})
+	}
+}
+
+func TestLimaDriver_Status(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		stdout    string
+		wantState VMState
+		wantCPUs  int
+		wantMem   int
+		wantDisk  int
+	}{
+		{
+			name:      "running instance",
+			stdout:    "{\"name\":\"other\",\"status\":\"Stopped\"}\n{\"name\":\"aerial\",\"status\":\"Running\",\"arch\":\"aarch64\",\"cpus\":4,\"memory\":10737418240,\"disk\":32212254720}\n",
+			wantState: VMStateRunning,
+			wantCPUs:  4,
+			wantMem:   10,
+			wantDisk:  30,
+		},
+		{
+			name:      "stopped instance",
+			stdout:    "{\"name\":\"aerial\",\"status\":\"Stopped\",\"arch\":\"x86_64\",\"cpus\":2,\"memory\":8589934592,\"disk\":32212254720}\n",
+			wantState: VMStateStopped,
+			wantCPUs:  2,
+			wantMem:   8,
+			wantDisk:  30,
+		},
+		{
+			name:      "starting instance",
+			stdout:    "{\"name\":\"aerial\",\"status\":\"Starting\"}\n",
+			wantState: VMStateStarting,
+		},
+		{
+			name:      "broken instance maps to error",
+			stdout:    "{\"name\":\"aerial\",\"status\":\"Broken\"}\n",
+			wantState: VMStateError,
+		},
+		{
+			name:      "not installed when absent",
+			stdout:    "{\"name\":\"other\",\"status\":\"Running\"}\n",
+			wantState: VMStateNotInstalled,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runner := &stubRunner{
+				results: []stubRunnerResult{{stdout: []byte(tc.stdout)}},
+			}
+			d, err := NewLimaDriver(LimaDriverConfig{
+				LimaCtlPath: "/bin/limactl",
+				LimaHome:    t.TempDir(),
+				Runner:      runner,
+			})
+			require.NoError(t, err)
+
+			st, err := d.Status(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantState, st.State)
+			assert.Equal(t, tc.wantCPUs, st.CPUs)
+			assert.Equal(t, tc.wantMem, st.MemoryGiB)
+			assert.Equal(t, tc.wantDisk, st.DiskGiB)
+			require.Len(t, runner.calls, 1)
+			assert.Equal(t, []string{"list", "--json"}, runner.calls[0].args)
+			assert.Contains(t, runner.calls[0].env[0], "LIMA_HOME=")
+		})
+	}
+}
+
+func TestLimaDriver_StatusErrors(t *testing.T) {
+	t.Parallel()
+
+	runnerErr := &stubRunner{
+		results: []stubRunnerResult{{stderr: []byte("boom"), err: errors.New("exit 1")}},
+	}
+	d1, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: t.TempDir(), Runner: runnerErr})
+	require.NoError(t, err)
+	st, err := d1.Status(t.Context())
+	require.Error(t, err)
+	assert.Equal(t, VMStateError, st.State)
+
+	runnerBadJSON := &stubRunner{
+		results: []stubRunnerResult{{stdout: []byte("not-json\n")}},
+	}
+	d2, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: t.TempDir(), Runner: runnerBadJSON})
+	require.NoError(t, err)
+	st, err = d2.Status(t.Context())
+	require.ErrorContains(t, err, "parse limactl list json")
+	assert.Equal(t, VMStateError, st.State)
+}
+
+func TestLimaDriver_EnsureImage(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+	imgFile := filepath.Join(tmpDir, "aerial-k3s-arm64.qcow2")
+	require.NoError(t, os.WriteFile(imgFile, []byte("qcow2"), 0o600))
+
+	d, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: tmpDir, Runner: &stubRunner{}})
+	require.NoError(t, err)
+
+	got, err := d.EnsureImage(t.Context(), VMConfig{ImagePath: imgFile})
+	require.NoError(t, err)
+	assert.Equal(t, imgFile, got)
+
+	_, err = d.EnsureImage(t.Context(), VMConfig{})
+	require.ErrorContains(t, err, "image path is empty")
+
+	_, err = d.EnsureImage(t.Context(), VMConfig{ImagePath: filepath.Join(tmpDir, "missing.qcow2")})
+	require.ErrorContains(t, err, "stat VM image")
+
+	dWithHook, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath: "/bin/limactl",
+		LimaHome:    tmpDir,
+		Runner:      &stubRunner{},
+		ImageEnsurer: func(_ context.Context, _ VMConfig) (string, error) {
+			return "/downloaded/image.qcow2", nil
+		},
+	})
+	require.NoError(t, err)
+	got, err = dWithHook.EnsureImage(t.Context(), VMConfig{})
+	require.NoError(t, err)
+	assert.Equal(t, "/downloaded/image.qcow2", got)
+
+	dFailHook, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath: "/bin/limactl",
+		LimaHome:    tmpDir,
+		Runner:      &stubRunner{},
+		ImageEnsurer: func(_ context.Context, _ VMConfig) (string, error) {
+			return "", errors.New("network down")
+		},
+	})
+	require.NoError(t, err)
+	_, err = dFailHook.EnsureImage(t.Context(), VMConfig{})
+	require.ErrorContains(t, err, "ensure VM image")
+}
+
+func TestLimaDriver_StartLifecycle(t *testing.T) {
+	t.Parallel()
+
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/healthz" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if hits.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	tmpDir := t.TempDir()
+	limaHome := filepath.Join(tmpDir, "lima")
+	imgFile := filepath.Join(tmpDir, "aerial.qcow2")
+	require.NoError(t, os.WriteFile(imgFile, []byte("qcow2"), 0o600))
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			{stdout: []byte("")}, // Status -> NotInstalled
+			{stdout: []byte("")}, // start --name=aerial --tty=false <yaml>
+		},
+	}
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath:        "/opt/lima/bin/limactl",
+		LimaHome:           limaHome,
+		HealthURL:          srv.URL + "/healthz",
+		HealthPollInterval: 5 * time.Millisecond,
+		HealthTimeout:      2 * time.Second,
+		Runner:             runner,
+		HTTPClient:         srv.Client(),
+	})
+	require.NoError(t, err)
+
+	cfg := DefaultVMConfig()
+	cfg.Arch = "arm64"
+	cfg.ImagePath = imgFile
+
+	require.NoError(t, d.Start(t.Context(), cfg))
+	require.Len(t, runner.calls, 2)
+	assert.Equal(t, []string{"list", "--json"}, runner.calls[0].args)
+	assert.Equal(t, []string{"start", "--name=aerial", "--tty=false", filepath.Join(limaHome, "aerial.yaml")}, runner.calls[1].args)
+
+	yamlBytes, err := os.ReadFile(filepath.Join(limaHome, "aerial.yaml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(yamlBytes), "vmType: vz")
+	assert.Contains(t, string(yamlBytes), "hostIP: 127.0.0.1")
+}
+
+func TestLimaDriver_StartAlreadyStoppedAndRunning(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	tmpDir := t.TempDir()
+	imgFile := filepath.Join(tmpDir, "aerial.qcow2")
+	require.NoError(t, os.WriteFile(imgFile, []byte("qcow2"), 0o600))
+
+	runnerStopped := &stubRunner{
+		results: []stubRunnerResult{
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Stopped\"}\n")},
+			{stdout: []byte("")},
+		},
+	}
+	dStopped, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath:        "/bin/limactl",
+		LimaHome:           filepath.Join(tmpDir, "lima1"),
+		HealthURL:          srv.URL + "/healthz",
+		HealthPollInterval: 5 * time.Millisecond,
+		HealthTimeout:      time.Second,
+		Runner:             runnerStopped,
+		HTTPClient:         srv.Client(),
+	})
+	require.NoError(t, err)
+	require.NoError(t, dStopped.Start(t.Context(), VMConfig{Arch: "amd64", ImagePath: imgFile}))
+	require.Len(t, runnerStopped.calls, 2)
+	assert.Equal(t, []string{"start", "--tty=false", "aerial"}, runnerStopped.calls[1].args)
+
+	runnerRunning := &stubRunner{
+		results: []stubRunnerResult{
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Running\"}\n")},
+		},
+	}
+	dRunning, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath:        "/bin/limactl",
+		LimaHome:           filepath.Join(tmpDir, "lima2"),
+		HealthURL:          srv.URL + "/healthz",
+		HealthPollInterval: 5 * time.Millisecond,
+		HealthTimeout:      time.Second,
+		Runner:             runnerRunning,
+		HTTPClient:         srv.Client(),
+	})
+	require.NoError(t, err)
+	require.NoError(t, dRunning.Start(t.Context(), VMConfig{Arch: "amd64", ImagePath: imgFile}))
+	require.Len(t, runnerRunning.calls, 1)
+}
+
+func TestLimaDriver_StartHealthTimeout(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+
+	tmpDir := t.TempDir()
+	imgFile := filepath.Join(tmpDir, "aerial.qcow2")
+	require.NoError(t, os.WriteFile(imgFile, []byte("qcow2"), 0o600))
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Running\"}\n")},
+		},
+	}
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath:        "/bin/limactl",
+		LimaHome:           filepath.Join(tmpDir, "lima"),
+		HealthURL:          srv.URL + "/healthz",
+		HealthPollInterval: 5 * time.Millisecond,
+		HealthTimeout:      25 * time.Millisecond,
+		Runner:             runner,
+		HTTPClient:         srv.Client(),
+	})
+	require.NoError(t, err)
+
+	err = d.Start(t.Context(), VMConfig{Arch: "arm64", ImagePath: imgFile})
+	require.ErrorContains(t, err, "timed out waiting for setup-wizard healthz")
+}
+
+func TestLimaDriver_StopRestartReset(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	tmpDir := t.TempDir()
+	imgFile := filepath.Join(tmpDir, "aerial.qcow2")
+	require.NoError(t, os.WriteFile(imgFile, []byte("qcow2"), 0o600))
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			{}, // Stop
+			{}, // Restart -> Stop
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Stopped\",\"cpus\":4,\"memory\":10737418240}\n")}, // Restart -> Start -> Status
+			{}, // Restart -> Start -> edit (resource drift)
+			{}, // Restart -> Start -> start
+			{}, // Reset
+		},
+	}
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath:        "/bin/limactl",
+		LimaHome:           filepath.Join(tmpDir, "lima"),
+		HealthURL:          srv.URL + "/healthz",
+		HealthPollInterval: 5 * time.Millisecond,
+		HealthTimeout:      time.Second,
+		Runner:             runner,
+		HTTPClient:         srv.Client(),
+	})
+	require.NoError(t, err)
+
+	lowCfg := LowMemoryVMConfig()
+	lowCfg.Arch = "arm64"
+	lowCfg.ImagePath = imgFile
+
+	require.NoError(t, d.Stop(t.Context()))
+	require.NoError(t, d.Restart(t.Context(), lowCfg))
+	require.NoError(t, d.Reset(t.Context()))
+
+	require.Len(t, runner.calls, 6)
+	assert.Equal(t, []string{"stop", "aerial"}, runner.calls[0].args)
+	assert.Equal(t, []string{"stop", "aerial"}, runner.calls[1].args)
+	assert.Equal(t, []string{"edit", "--cpus", "2", "--memory", "8", "aerial"}, runner.calls[3].args)
+	assert.Equal(t, []string{"start", "--tty=false", "aerial"}, runner.calls[4].args)
+	assert.Equal(t, []string{"delete", "--force", "aerial"}, runner.calls[5].args)
+}
+
+func TestLimaDriver_ReadWizardURLAndRedaction(t *testing.T) {
+	t.Parallel()
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			{stdout: []byte("http://127.0.0.1:30090/?token=secret-token-xyz\n")},
+			{stdout: []byte("")},
+			{stdout: []byte("ftp://bad-scheme?token=secret-token-xyz\n")},
+			{stderr: []byte("failed reading http://127.0.0.1:30090/?token=leaked-tok"), err: errors.New("exit 1")},
+		},
+	}
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath: "/bin/limactl",
+		LimaHome:    t.TempDir(),
+		Runner:      runner,
+	})
+	require.NoError(t, err)
+
+	wizardURL, err := d.ReadWizardURL(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "http://127.0.0.1:30090/?token=secret-token-xyz", wizardURL)
+	assert.Equal(t, []string{"shell", "aerial", "--", "sudo", "cat", "/var/lib/aerial/setup-wizard-url.txt"}, runner.calls[0].args)
+
+	_, err = d.ReadWizardURL(t.Context())
+	require.ErrorContains(t, err, "empty")
+
+	_, err = d.ReadWizardURL(t.Context())
+	require.ErrorContains(t, err, "invalid setup-wizard URL")
+	assert.NotContains(t, err.Error(), "secret-token-xyz")
+
+	_, err = d.ReadWizardURL(t.Context())
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "leaked-tok")
+}
+
+func TestLimaDriver_TailLogsRedactsTokens(t *testing.T) {
+	t.Parallel()
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			{stdout: []byte("line1 ok\nline2 http://127.0.0.1:30090/?token=topsecret999\n")},
+			{stdout: []byte("")},
+			{err: errors.New("shell failed")},
+		},
+	}
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath: "/bin/limactl",
+		LimaHome:    t.TempDir(),
+		Runner:      runner,
+	})
+	require.NoError(t, err)
+
+	lines, err := d.TailLogs(t.Context(), 50)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"line1 ok", "line2 http://127.0.0.1:30090/?token=[REDACTED]"}, lines)
+	assert.Equal(t, []string{"shell", "aerial", "--", "sudo", "journalctl", "-n", "50", "--no-pager"}, runner.calls[0].args)
+
+	emptyLines, err := d.TailLogs(t.Context(), 0)
+	require.NoError(t, err)
+	assert.Empty(t, emptyLines)
+	assert.True(t, strings.Contains(strings.Join(runner.calls[1].args, " "), "-n 100"))
+
+	_, err = d.TailLogs(t.Context(), 10)
+	require.ErrorContains(t, err, "tail VM logs")
+}
+
+func TestLimaDriver_StartFailures(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+	imgFile := filepath.Join(tmpDir, "aerial.qcow2")
+	require.NoError(t, os.WriteFile(imgFile, []byte("qcow2"), 0o600))
+
+	// EnsureImage error
+	d1, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: filepath.Join(tmpDir, "l1"), Runner: &stubRunner{}})
+	require.NoError(t, err)
+	require.ErrorContains(t, d1.Start(t.Context(), VMConfig{Arch: "arm64"}), "image path is empty")
+
+	// RenderLimaYAML error
+	require.ErrorContains(t, d1.Start(t.Context(), VMConfig{Arch: "mips", ImagePath: imgFile}), "unsupported VM architecture")
+
+	// Status error during Start
+	rStatusErr := &stubRunner{results: []stubRunnerResult{{err: errors.New("status fail")}}}
+	d2, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: filepath.Join(tmpDir, "l2"), Runner: rStatusErr})
+	require.NoError(t, err)
+	require.Error(t, d2.Start(t.Context(), VMConfig{Arch: "arm64", ImagePath: imgFile}))
+
+	// limactl start error when NotInstalled
+	rStartNewErr := &stubRunner{results: []stubRunnerResult{{stdout: []byte("")}, {err: errors.New("start new fail")}}}
+	d3, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: filepath.Join(tmpDir, "l3"), Runner: rStartNewErr})
+	require.NoError(t, err)
+	require.Error(t, d3.Start(t.Context(), VMConfig{Arch: "arm64", ImagePath: imgFile}))
+
+	// limactl start error when Stopped
+	rStartStoppedErr := &stubRunner{results: []stubRunnerResult{{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Stopped\"}\n")}, {err: errors.New("start stopped fail")}}}
+	d4, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: filepath.Join(tmpDir, "l4"), Runner: rStartStoppedErr})
+	require.NoError(t, err)
+	require.Error(t, d4.Start(t.Context(), VMConfig{Arch: "arm64", ImagePath: imgFile}))
+
+	// Restart fails when Stop fails
+	rStopErr := &stubRunner{results: []stubRunnerResult{{err: errors.New("stop fail")}}}
+	d5, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: filepath.Join(tmpDir, "l5"), Runner: rStopErr})
+	require.NoError(t, err)
+	require.Error(t, d5.Restart(t.Context(), VMConfig{Arch: "arm64", ImagePath: imgFile}))
+
+	// checkHealthOnce returns false on invalid URL and network error
+	d6, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: filepath.Join(tmpDir, "l6"), HealthURL: "://bad-url", Runner: &stubRunner{}})
+	require.NoError(t, err)
+	assert.False(t, d6.checkHealthOnce(t.Context()))
+
+	// OSExecRunner wraps execution failures with binary context.
+	missingBin := filepath.Join(tmpDir, "no-such-bin")
+	_, _, err = (OSExecRunner{}).Run(t.Context(), missingBin, []string{"--version"}, []string{"FOO=bar"})
+	require.ErrorContains(t, err, "exec "+missingBin+" failed")
+}
