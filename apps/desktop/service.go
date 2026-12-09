@@ -1,0 +1,415 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/azylman/aerial/apps/desktop/internal/installer"
+	"github.com/azylman/aerial/apps/desktop/internal/vm"
+	"github.com/samber/oops"
+)
+
+const (
+	errDomain = "desktop.service"
+
+	EventVMStatus   = "vm:status"
+	EventVMProgress = "vm:progress"
+	EventVMProfile  = "vm:profile"
+
+	defaultLogLines    = 200
+	defaultConsolePath = "/console/"
+)
+
+// MemoryProfile identifies the VM CPU/RAM allocation preset.
+type MemoryProfile string
+
+const (
+	MemoryProfileStandard  MemoryProfile = "standard"
+	MemoryProfileLowMemory MemoryProfile = "low_memory"
+)
+
+// EventEmitter publishes asynchronous desktop events to the frontend.
+type EventEmitter interface {
+	Emit(event string, data any)
+}
+
+// ImageFetcher downloads and verifies VM disk images.
+type ImageFetcher interface {
+	Fetch(ctx context.Context, version, arch, destDir string, progress installer.ProgressFunc) (string, error)
+}
+
+// BrowserOpener opens an HTTP(S) URL in the user's default browser.
+type BrowserOpener func(url string) error
+
+// ProgressEvent reports image download or VM boot progress to the frontend.
+type ProgressEvent struct {
+	Stage      string  `json:"stage"`
+	Percent    float64 `json:"percent"`
+	Downloaded int64   `json:"downloaded,omitempty"`
+	Total      int64   `json:"total,omitempty"`
+	Message    string  `json:"message,omitempty"`
+}
+
+// ServiceSnapshot is a consistent point-in-time view of the desktop service state.
+type ServiceSnapshot struct {
+	Status   vm.VMStatus    `json:"status"`
+	Profile  MemoryProfile  `json:"profile"`
+	Progress *ProgressEvent `json:"progress,omitempty"`
+}
+
+// DesktopServiceConfig configures a DesktopService instance.
+type DesktopServiceConfig struct {
+	Driver         vm.VMDriver
+	Fetcher        ImageFetcher
+	Emitter        EventEmitter
+	OpenBrowser    BrowserOpener
+	ReleaseVersion string
+	ImageDir       string
+	ConsoleURL     string
+	InitialProfile MemoryProfile
+}
+
+// DesktopService coordinates the local VM lifecycle, image downloads, and tray UI events.
+type DesktopService struct {
+	driver         vm.VMDriver
+	fetcher        ImageFetcher
+	releaseVersion string
+	imageDir       string
+	consoleURL     string
+
+	mu          sync.RWMutex
+	emitter     EventEmitter
+	openBrowser BrowserOpener
+	profile     MemoryProfile
+	vmCfg       vm.VMConfig
+	lastStatus  vm.VMStatus
+	progress    *ProgressEvent
+
+	pollMu     sync.Mutex
+	pollCancel context.CancelFunc
+	pollDone   chan struct{}
+}
+
+// NewDesktopService constructs a DesktopService with explicit dependencies.
+func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
+	if cfg.Driver == nil {
+		return nil, oops.In(errDomain).New("VM driver is required")
+	}
+	profile := cfg.InitialProfile
+	if profile == "" {
+		profile = MemoryProfileStandard
+	}
+	vmCfg, err := configForProfile(profile)
+	if err != nil {
+		return nil, err
+	}
+	consoleURL := strings.TrimSpace(cfg.ConsoleURL)
+	if consoleURL == "" {
+		consoleURL = fmt.Sprintf("http://127.0.0.1:%d%s", vmCfg.WizardPort, defaultConsolePath)
+	}
+	return &DesktopService{
+		driver:         cfg.Driver,
+		fetcher:        cfg.Fetcher,
+		emitter:        cfg.Emitter,
+		openBrowser:    cfg.OpenBrowser,
+		releaseVersion: strings.TrimSpace(cfg.ReleaseVersion),
+		imageDir:       strings.TrimSpace(cfg.ImageDir),
+		consoleURL:     consoleURL,
+		profile:        profile,
+		vmCfg:          vmCfg,
+		lastStatus:     vm.VMStatus{State: vm.VMStateNotInstalled},
+	}, nil
+}
+
+// SetEmitter attaches or replaces the EventEmitter (used during Wails bootstrap).
+func (s *DesktopService) SetEmitter(emitter EventEmitter) {
+	s.mu.Lock()
+	s.emitter = emitter
+	s.mu.Unlock()
+}
+
+// SetBrowserOpener attaches or replaces the BrowserOpener (used during Wails bootstrap).
+func (s *DesktopService) SetBrowserOpener(opener BrowserOpener) {
+	s.mu.Lock()
+	s.openBrowser = opener
+	s.mu.Unlock()
+}
+
+// Snapshot returns the last known status, active memory profile, and any in-flight progress.
+func (s *DesktopService) Snapshot() ServiceSnapshot {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var prog *ProgressEvent
+	if s.progress != nil {
+		cp := *s.progress
+		prog = &cp
+	}
+	return ServiceSnapshot{
+		Status:   s.lastStatus,
+		Profile:  s.profile,
+		Progress: prog,
+	}
+}
+
+// Status queries the VMDriver, updates cached state, and emits a status event.
+func (s *DesktopService) Status(ctx context.Context) (vm.VMStatus, error) {
+	st, err := s.driver.Status(ctx)
+	if err != nil {
+		return vm.VMStatus{}, oops.In(errDomain).Wrapf(err, "query VM status")
+	}
+	s.mu.Lock()
+	s.lastStatus = st
+	emitter := s.emitter
+	s.mu.Unlock()
+
+	if emitter != nil {
+		emitter.Emit(EventVMStatus, st)
+	}
+	return st, nil
+}
+
+// Start ensures the VM image is available, boots the VM, and emits progress events.
+func (s *DesktopService) Start(ctx context.Context) error {
+	cfg := s.currentVMConfig()
+
+	if cfg.ImagePath == "" && s.fetcher != nil && s.releaseVersion != "" && s.imageDir != "" {
+		s.emitProgress(ProgressEvent{
+			Stage:   "downloading",
+			Percent: 0,
+			Message: "Downloading Aerial VM image...",
+		})
+		path, err := s.fetcher.Fetch(ctx, s.releaseVersion, cfg.Arch, s.imageDir, func(downloaded, total int64) {
+			pct := 0.0
+			if total > 0 {
+				pct = float64(downloaded) / float64(total) * 100
+				if pct > 100 {
+					pct = 100
+				}
+			}
+			s.emitProgress(ProgressEvent{
+				Stage:      "downloading",
+				Percent:    pct,
+				Downloaded: downloaded,
+				Total:      total,
+				Message:    "Downloading Aerial VM image...",
+			})
+		})
+		if err != nil {
+			s.clearProgress()
+			return oops.In(errDomain).Wrapf(err, "fetch VM image")
+		}
+		cfg.ImagePath = path
+		s.mu.Lock()
+		s.vmCfg.ImagePath = path
+		s.mu.Unlock()
+	}
+
+	s.emitProgress(ProgressEvent{
+		Stage:   "starting",
+		Percent: 100,
+		Message: "Starting Aerial local cluster...",
+	})
+	if _, err := s.driver.EnsureImage(ctx, cfg); err != nil {
+		s.clearProgress()
+		return oops.In(errDomain).Wrapf(err, "ensure VM image")
+	}
+	if err := s.driver.Start(ctx, cfg); err != nil {
+		s.clearProgress()
+		return oops.In(errDomain).Wrapf(err, "start VM")
+	}
+	s.clearProgress()
+	_, _ = s.Status(ctx)
+	return nil
+}
+
+// Stop halts the local VM and refreshes status.
+func (s *DesktopService) Stop(ctx context.Context) error {
+	if err := s.driver.Stop(ctx); err != nil {
+		return oops.In(errDomain).Wrapf(err, "stop VM")
+	}
+	_, _ = s.Status(ctx)
+	return nil
+}
+
+// Restart restarts the local VM with the active memory profile.
+func (s *DesktopService) Restart(ctx context.Context) error {
+	cfg := s.currentVMConfig()
+	if err := s.driver.Restart(ctx, cfg); err != nil {
+		return oops.In(errDomain).Wrapf(err, "restart VM")
+	}
+	_, _ = s.Status(ctx)
+	return nil
+}
+
+// Reset deletes and resets the local VM instance.
+func (s *DesktopService) Reset(ctx context.Context) error {
+	if err := s.driver.Reset(ctx); err != nil {
+		return oops.In(errDomain).Wrapf(err, "reset VM")
+	}
+	_, _ = s.Status(ctx)
+	return nil
+}
+
+// OpenSetupWizard reads the setup wizard URL from the VM and opens it in the browser.
+func (s *DesktopService) OpenSetupWizard(ctx context.Context) (string, error) {
+	wizardURL, err := s.driver.ReadWizardURL(ctx)
+	if err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "read setup wizard URL")
+	}
+	if err := s.openURL(wizardURL); err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "open setup wizard in browser")
+	}
+	return wizardURL, nil
+}
+
+// OpenConsole opens the local Aerial Console URL in the browser.
+func (s *DesktopService) OpenConsole(_ context.Context) (string, error) {
+	if err := s.openURL(s.consoleURL); err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "open console in browser")
+	}
+	return s.consoleURL, nil
+}
+
+// GetLogs returns the last N lines of VM logs.
+func (s *DesktopService) GetLogs(ctx context.Context, lines int) ([]string, error) {
+	if lines <= 0 {
+		lines = defaultLogLines
+	}
+	out, err := s.driver.TailLogs(ctx, lines)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "tail VM logs")
+	}
+	return out, nil
+}
+
+// SetMemoryProfile updates the active VM resource profile (Standard 10 GiB vs Low-Memory 8 GiB).
+func (s *DesktopService) SetMemoryProfile(profile MemoryProfile) (vm.VMConfig, error) {
+	nextCfg, err := configForProfile(profile)
+	if err != nil {
+		return vm.VMConfig{}, err
+	}
+	s.mu.Lock()
+	nextCfg.ImagePath = s.vmCfg.ImagePath
+	s.profile = profile
+	s.vmCfg = nextCfg
+	emitter := s.emitter
+	s.mu.Unlock()
+
+	if emitter != nil {
+		emitter.Emit(EventVMProfile, map[string]any{
+			"profile":    profile,
+			"cpus":       nextCfg.CPUs,
+			"memory_gib": nextCfg.MemoryGiB,
+		})
+	}
+	return nextCfg, nil
+}
+
+// MemoryProfile returns the currently selected memory profile.
+func (s *DesktopService) MemoryProfile() MemoryProfile {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.profile
+}
+
+// StartPolling begins background VM status polling at the given interval.
+func (s *DesktopService) StartPolling(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
+	s.pollMu.Lock()
+	if s.pollCancel != nil {
+		s.pollMu.Unlock()
+		return
+	}
+	pollCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	s.pollCancel = cancel
+	s.pollDone = done
+	s.pollMu.Unlock()
+
+	go func() {
+		defer close(done)
+		_, _ = s.Status(pollCtx)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-pollCtx.Done():
+				return
+			case <-ticker.C:
+				_, _ = s.Status(pollCtx)
+			}
+		}
+	}()
+}
+
+// StopPolling stops background VM status polling and waits for the goroutine to exit.
+func (s *DesktopService) StopPolling() {
+	s.pollMu.Lock()
+	cancel := s.pollCancel
+	done := s.pollDone
+	s.pollCancel = nil
+	s.pollDone = nil
+	s.pollMu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		<-done
+	}
+}
+
+func (s *DesktopService) currentVMConfig() vm.VMConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.vmCfg
+}
+
+func (s *DesktopService) emitProgress(ev ProgressEvent) {
+	s.mu.Lock()
+	cp := ev
+	s.progress = &cp
+	emitter := s.emitter
+	s.mu.Unlock()
+
+	if emitter != nil {
+		emitter.Emit(EventVMProgress, ev)
+	}
+}
+
+func (s *DesktopService) clearProgress() {
+	s.mu.Lock()
+	s.progress = nil
+	emitter := s.emitter
+	s.mu.Unlock()
+
+	if emitter != nil {
+		emitter.Emit(EventVMProgress, nil)
+	}
+}
+
+func (s *DesktopService) openURL(target string) error {
+	s.mu.RLock()
+	opener := s.openBrowser
+	s.mu.RUnlock()
+	if opener == nil {
+		return oops.In(errDomain).New("browser opener is not configured")
+	}
+	return opener(target)
+}
+
+func configForProfile(profile MemoryProfile) (vm.VMConfig, error) {
+	switch profile {
+	case MemoryProfileStandard:
+		return vm.DefaultVMConfig(), nil
+	case MemoryProfileLowMemory:
+		return vm.LowMemoryVMConfig(), nil
+	default:
+		return vm.VMConfig{}, oops.In(errDomain).With("profile", string(profile)).Errorf("unsupported memory profile %q", profile)
+	}
+}
