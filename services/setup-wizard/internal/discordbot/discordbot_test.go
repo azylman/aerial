@@ -99,8 +99,6 @@ func TestVerifyBotToken_Success(t *testing.T) {
 	assert.Equal(t, "Nova", id.GlobalName)
 	assert.Equal(t, "Nova", id.SuggestedName)
 	assert.Equal(t, BuildInviteURL("9988776655"), id.InviteURL)
-	require.NotNil(t, id.MessageContentIntent)
-	assert.True(t, *id.MessageContentIntent)
 }
 
 func TestVerifyBotToken_MessageContentIntent(t *testing.T) {

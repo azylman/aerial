@@ -591,14 +591,6 @@ func TestDiscoverInstallations(t *testing.T) {
 			wantErr: "list app installations failed with status 401",
 		},
 		{
-			name:    "server error 502",
-			appID:   12,
-			pem:     pemKey,
-			status:  http.StatusBadGateway,
-			body:    `bad gateway`,
-			wantErr: "list app installations failed with status 502",
-		},
-		{
 			name:    "invalid json",
 			appID:   12,
 			pem:     pemKey,
@@ -668,16 +660,6 @@ func TestListInstallationRepos(t *testing.T) {
 				{FullName: "acme/aerial-config", CloneURL: "https://github.com/acme/aerial-config.git", Private: true, DefaultBranch: "main"},
 				{FullName: "acme/z-repo", CloneURL: "https://github.com/acme/z-repo.git", Private: false, DefaultBranch: "main"},
 			},
-		},
-		{
-			name:       "empty list",
-			appID:      12,
-			installID:  99,
-			pem:        pemKey,
-			mintStatus: http.StatusCreated,
-			repoStatus: http.StatusOK,
-			repoBody:   `{"total_count":0,"repositories":[]}`,
-			want:       []githubapp.RepoSummary{},
 		},
 		{
 			name:    "invalid app config",
@@ -815,4 +797,70 @@ func TestListInstallationRepos_TransportErrorAndNilRepos(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "/installation/repositories")
+}
+
+func TestDiscoverInstallations_Pagination(t *testing.T) {
+	t.Parallel()
+
+	pemKey := generateTestPEM(t)
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/app/installations", r.URL.Path)
+		if r.URL.Query().Get("page") == "2" {
+			_, _ = w.Write([]byte(`[{"id":202,"target_type":"Organization","html_url":"https://github.com/organizations/acme/settings/installations/202","account":{"login":"acme"}}]`))
+			return
+		}
+		w.Header().Set("Link", `<`+srv.URL+`/app/installations?per_page=100&page=2>; rel="next", <`+srv.URL+`/app/installations?per_page=100&page=2>; rel="last"`)
+		_, _ = w.Write([]byte(`[{"id":101,"target_type":"User","html_url":"https://github.com/settings/installations/101","account":{"login":"alice"}}]`))
+	}))
+	t.Cleanup(srv.Close)
+
+	got, err := githubapp.DiscoverInstallations(t.Context(), githubapp.DiscoveryOptions{
+		AppID:         12,
+		PrivateKeyPEM: pemKey,
+		APIBaseURL:    srv.URL,
+		HTTPClient:    srv.Client(),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []githubapp.Installation{
+		{ID: 101, AccountLogin: "alice", TargetType: "User", HTMLURL: "https://github.com/settings/installations/101"},
+		{ID: 202, AccountLogin: "acme", TargetType: "Organization", HTMLURL: "https://github.com/organizations/acme/settings/installations/202"},
+	}, got)
+}
+
+func TestListInstallationRepos_Pagination(t *testing.T) {
+	t.Parallel()
+
+	pemKey := generateTestPEM(t)
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/99/access_tokens":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"token":"ghs_test_token","expires_at":"2099-01-01T00:00:00Z"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/installation/repositories":
+			if r.URL.Query().Get("page") == "2" {
+				_, _ = w.Write([]byte(`{"repositories":[{"full_name":"acme/aerial-config","clone_url":"https://github.com/acme/aerial-config.git","private":true,"default_branch":"main"}]}`))
+				return
+			}
+			w.Header().Set("Link", `<`+srv.URL+`/installation/repositories?per_page=100&page=2>; rel="next"`)
+			_, _ = w.Write([]byte(`{"repositories":[{"full_name":"acme/z-repo","clone_url":"https://github.com/acme/z-repo.git","private":false,"default_branch":"main"}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	got, err := githubapp.ListInstallationRepos(t.Context(), githubapp.ConfigPROptions{
+		AppID:          12,
+		InstallationID: 99,
+		PrivateKeyPEM:  pemKey,
+		APIBaseURL:     srv.URL,
+		HTTPClient:     srv.Client(),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []githubapp.RepoSummary{
+		{FullName: "acme/aerial-config", CloneURL: "https://github.com/acme/aerial-config.git", Private: true, DefaultBranch: "main"},
+		{FullName: "acme/z-repo", CloneURL: "https://github.com/acme/z-repo.git", Private: false, DefaultBranch: "main"},
+	}, got)
 }

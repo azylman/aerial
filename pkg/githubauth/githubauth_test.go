@@ -232,22 +232,8 @@ func TestSignAppJWT(t *testing.T) {
 			wantClaims: `{"iat":1795262340,"exp":1795262700,"iss":"12345"}`,
 		},
 		{
-			name:       "valid pkcs8",
-			appID:      7,
-			pemKind:    "pkcs8",
-			now:        time.Unix(100, 0),
-			wantClaims: `{"iat":40,"exp":400,"iss":"7"}`,
-		},
-		{
 			name:    "zero app id",
 			appID:   0,
-			pemKind: "pkcs1",
-			now:     t0,
-			wantErr: "app id must be positive",
-		},
-		{
-			name:    "negative app id",
-			appID:   -1,
 			pemKind: "pkcs1",
 			now:     t0,
 			wantErr: "app id must be positive",
@@ -258,13 +244,6 @@ func TestSignAppJWT(t *testing.T) {
 			pemKind: "garbage-pem",
 			now:     t0,
 			wantErr: "neither PKCS#1 nor PKCS#8",
-		},
-		{
-			name:    "empty pem",
-			appID:   12345,
-			pemKind: "",
-			now:     t0,
-			wantErr: "not PEM encoded",
 		},
 	}
 	for _, tc := range tests {

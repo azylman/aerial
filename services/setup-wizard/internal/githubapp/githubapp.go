@@ -221,34 +221,37 @@ func DiscoverInstallations(ctx context.Context, opts DiscoveryOptions) ([]Instal
 		baseURL:    baseURL,
 		token:      jwt,
 	}
-	status, body, err := gh.doJSON(ctx, http.MethodGet, "/app/installations", nil)
-	if err != nil {
-		return nil, err
-	}
-	if status != http.StatusOK {
-		return nil, oops.In(errDomain).With("status_code", status).Errorf("list app installations failed with status %d", status)
-	}
 
-	var raw []struct {
-		ID         int64  `json:"id"`
-		TargetType string `json:"target_type"`
-		HTMLURL    string `json:"html_url"`
-		Account    struct {
-			Login string `json:"login"`
-		} `json:"account"`
-	}
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "decode app installations response")
-	}
+	installations := []Installation{}
+	for nextPath := "/app/installations?per_page=100"; nextPath != ""; {
+		status, body, headers, err := gh.doJSONWithHeader(ctx, http.MethodGet, nextPath, nil)
+		if err != nil {
+			return nil, err
+		}
+		if status != http.StatusOK {
+			return nil, oops.In(errDomain).With("status_code", status).Errorf("list app installations failed with status %d", status)
+		}
 
-	installations := make([]Installation, 0, len(raw))
-	for _, item := range raw {
-		installations = append(installations, Installation{
-			ID:           item.ID,
-			AccountLogin: item.Account.Login,
-			TargetType:   item.TargetType,
-			HTMLURL:      item.HTMLURL,
-		})
+		var raw []struct {
+			ID         int64  `json:"id"`
+			TargetType string `json:"target_type"`
+			HTMLURL    string `json:"html_url"`
+			Account    struct {
+				Login string `json:"login"`
+			} `json:"account"`
+		}
+		if err := json.Unmarshal(body, &raw); err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "decode app installations response")
+		}
+		for _, item := range raw {
+			installations = append(installations, Installation{
+				ID:           item.ID,
+				AccountLogin: item.Account.Login,
+				TargetType:   item.TargetType,
+				HTMLURL:      item.HTMLURL,
+			})
+		}
+		nextPath = nextPagePath(baseURL, headers.Get("Link"))
 	}
 	return installations, nil
 }
@@ -284,29 +287,60 @@ func ListInstallationRepos(ctx context.Context, opts ConfigPROptions) ([]RepoSum
 		baseURL:    baseURL,
 		token:      token,
 	}
-	status, body, err := gh.doJSON(ctx, http.MethodGet, "/installation/repositories?per_page=100", nil)
-	if err != nil {
-		return nil, err
-	}
-	if status != http.StatusOK {
-		return nil, oops.In(errDomain).With("status_code", status).Errorf("list installation repositories failed with status %d", status)
+
+	repos := []RepoSummary{}
+	for nextPath := "/installation/repositories?per_page=100"; nextPath != ""; {
+		status, body, headers, err := gh.doJSONWithHeader(ctx, http.MethodGet, nextPath, nil)
+		if err != nil {
+			return nil, err
+		}
+		if status != http.StatusOK {
+			return nil, oops.In(errDomain).With("status_code", status).Errorf("list installation repositories failed with status %d", status)
+		}
+
+		var payload struct {
+			Repositories []RepoSummary `json:"repositories"`
+		}
+		if err := json.Unmarshal(body, &payload); err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "decode installation repositories response")
+		}
+		repos = append(repos, payload.Repositories...)
+		nextPath = nextPagePath(baseURL, headers.Get("Link"))
 	}
 
-	var payload struct {
-		Repositories []RepoSummary `json:"repositories"`
-	}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "decode installation repositories response")
-	}
-
-	repos := payload.Repositories
-	if repos == nil {
-		repos = []RepoSummary{}
-	}
 	slices.SortFunc(repos, func(a, b RepoSummary) int {
 		return strings.Compare(a.FullName, b.FullName)
 	})
 	return repos, nil
+}
+
+func nextPagePath(baseURL, linkHeader string) string {
+	if linkHeader == "" {
+		return ""
+	}
+	baseParsed, err := url.Parse(baseURL)
+	if err != nil {
+		return ""
+	}
+	for part := range strings.SplitSeq(linkHeader, ",") {
+		if !strings.Contains(part, `rel="next"`) {
+			continue
+		}
+		start := strings.IndexByte(part, '<')
+		end := strings.IndexByte(part, '>')
+		if start < 0 || end <= start+1 {
+			continue
+		}
+		u, err := url.Parse(strings.TrimSpace(part[start+1 : end]))
+		if err != nil {
+			continue
+		}
+		if u.Host != "" && u.Host != baseParsed.Host {
+			continue
+		}
+		return u.RequestURI()
+	}
+	return ""
 }
 
 // CreateConfigPR mints a short-lived GitHub App installation token, writes all
@@ -407,18 +441,23 @@ type ghClient struct {
 }
 
 func (c *ghClient) doJSON(ctx context.Context, method, path string, payload any) (int, []byte, error) {
+	status, body, _, err := c.doJSONWithHeader(ctx, method, path, payload)
+	return status, body, err
+}
+
+func (c *ghClient) doJSONWithHeader(ctx context.Context, method, path string, payload any) (int, []byte, http.Header, error) {
 	var body io.Reader
 	if payload != nil {
 		raw, err := json.Marshal(payload)
 		if err != nil {
-			return 0, nil, oops.In(errDomain).Wrapf(err, "marshal github request")
+			return 0, nil, nil, oops.In(errDomain).Wrapf(err, "marshal github request")
 		}
 		body = bytes.NewReader(raw)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
 	if err != nil {
-		return 0, nil, oops.In(errDomain).Wrapf(err, "build github request")
+		return 0, nil, nil, oops.In(errDomain).Wrapf(err, "build github request")
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -429,15 +468,15 @@ func (c *ghClient) doJSON(ctx context.Context, method, path string, payload any)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return 0, nil, oops.In(errDomain).Wrapf(err, "github api %s %s", method, path)
+		return 0, nil, nil, oops.In(errDomain).Wrapf(err, "github api %s %s", method, path)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
-		return resp.StatusCode, nil, oops.In(errDomain).Wrapf(err, "read github response")
+		return resp.StatusCode, nil, resp.Header, oops.In(errDomain).Wrapf(err, "read github response")
 	}
-	return resp.StatusCode, respBody, nil
+	return resp.StatusCode, respBody, resp.Header, nil
 }
 
 func (c *ghClient) getBranchSHA(ctx context.Context, branch string) (string, error) {
