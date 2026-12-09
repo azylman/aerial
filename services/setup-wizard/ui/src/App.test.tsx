@@ -27,7 +27,7 @@ describe('App', () => {
     cleanup();
   });
 
-  it('navigates across all 7 lazy-loaded steps, toggles theme, and shows banners', async () => {
+  it('navigates across all 8 lazy-loaded steps, toggles theme, and shows banners', async () => {
     const client = createApiClient({
       fetchImpl: vi.fn<typeof fetch>(async (input) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -71,6 +71,7 @@ describe('App', () => {
       { button: /Discord/i, heading: 'Discord Connected' },
       { button: /Repo/i, heading: 'Link Config Repo' },
       { button: /Engines/i, heading: 'Choose Your AI Brain' },
+      { button: /Webhooks/i, heading: 'Public Webhooks' },
       { button: /Add-ons/i, heading: 'Connect Your Apps' },
       { button: /Configure/i, heading: 'Connect Apps' },
       { button: /Ready/i, heading: 'Aerial is ready!' },

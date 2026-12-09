@@ -17,7 +17,6 @@ const READY_HERO_ICON = (
 
 export default function ReadyStep() {
   const apiClient = useWizardStore((s) => s.apiClient);
-  const status = useWizardStore((s) => s.status);
   const assistantName = useWizardStore((s) => s.assistantName);
   const timezone = useWizardStore((s) => s.timezone);
   const discordChannelId = useWizardStore((s) => s.discordChannelId);
@@ -29,11 +28,6 @@ export default function ReadyStep() {
   const [enableMorningBrief, setEnableMorningBrief] = useState(true);
   const [routinesState, setRoutinesState] = useState<ActionState>({ kind: 'idle' });
 
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
-
-  const botMentionName = status?.discord_bot?.username?.trim() || assistantName;
-  const starterPrompt = `Hey @${botMentionName}! I just finished setting you up. Walk me through what you can help with, ask me a few quick questions to personalize your personality, suggest 2–3 easy daily routines to set up right now, and see what extra apps or tools we should connect.`;
-
   const targetChannel = discordChannelId.trim();
 
   async function handleTestTurn(e: FormEvent): Promise<void> {
@@ -44,8 +38,8 @@ export default function ReadyStep() {
       setTestState({
         kind: 'success',
         message: res.enqueued
-          ? `Test message queued for channel ${res.channel_id} (${res.status}).`
-          : `Test turn returned status: ${res.status}.`,
+          ? `Onboarding chat started in channel ${res.channel_id} (${res.status}).`
+          : `Onboarding chat returned status: ${res.status}.`,
       });
     } catch (err: unknown) {
       setTestState({ kind: 'error', message: (err as Error).message });
@@ -81,18 +75,6 @@ export default function ReadyStep() {
     setRoutinesState(hasError ? { kind: 'error', message } : { kind: 'success', message });
   }
 
-  async function handleCopyPrompt(): Promise<void> {
-    try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error('Clipboard unavailable');
-      }
-      await navigator.clipboard.writeText(starterPrompt);
-      setCopyState('copied');
-    } catch {
-      setCopyState('error');
-    }
-  }
-
   const canEnableRoutines =
     routinesState.kind !== 'submitting' &&
     Boolean(targetChannel) &&
@@ -108,20 +90,20 @@ export default function ReadyStep() {
           {assistantName} is ready!
         </h1>
         <p className="screen-subtitle">
-          Verify your live connection in Discord, enable starter routines, or paste the starter prompt below.
+          Start an onboarding chat in Discord or enable starter routines below.
         </p>
       </div>
 
       <div className="ready-cards-stack">
         <form className="ready-card" onSubmit={(e) => void handleTestTurn(e)}>
           <div className="ready-card-header">
-            <strong>Send Test Message to Discord</strong>
-            <span className="badge badge-info">Live verification</span>
+            <strong>Start Onboarding Chat in Discord</strong>
+            <span className="badge badge-info">Onboarding</span>
           </div>
           <p className="ready-card-desc">
             {targetChannel
-              ? 'Send a quick hello turn to your default Discord channel to confirm everything is wired up.'
-              : 'Set a Default Discord Channel ID in Step 2 to send a test turn or enable starter routines.'}
+              ? `${assistantName} will introduce itself, walk through routines and apps, and personalize its tone in your default Discord channel.`
+              : 'Set a Default Discord Channel ID in Step 2 to start your onboarding chat or enable starter routines.'}
           </p>
           <div className="ready-channel-row">
             {targetChannel ? (
@@ -138,7 +120,7 @@ export default function ReadyStep() {
                   className="btn btn-primary btn-sm"
                   disabled={testState.kind === 'submitting'}
                 >
-                  {testState.kind === 'submitting' ? 'Sending...' : 'Send Test Turn'}
+                  {testState.kind === 'submitting' ? 'Starting...' : 'Start Onboarding Chat'}
                 </button>
               </>
             ) : (
@@ -211,18 +193,7 @@ export default function ReadyStep() {
         </form>
       </div>
 
-      <pre className="prompt-box">{starterPrompt}</pre>
-      {copyState === 'error' ? (
-        <StatusBanner variant="error" message="Unable to copy to clipboard. Please select and copy the prompt manually." />
-      ) : null}
-
-      <div className="ready-actions">
-        <button type="button" className="btn btn-primary btn-lg" onClick={() => void handleCopyPrompt()}>
-          {copyState === 'copied' ? 'Copied!' : 'Copy Starter Message'}
-        </button>
-      </div>
-
-      <button type="button" className="text-link-btn" onClick={() => setStep(5)}>
+      <button type="button" className="text-link-btn" onClick={() => setStep(6)}>
         Connect more apps
       </button>
     </section>

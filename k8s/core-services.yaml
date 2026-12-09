@@ -551,18 +551,6 @@ spec:
             - mountPath: /local/auth
               name: auth-tokens
               readOnly: true
-            - mountPath: /local/antigravity-oauth-token
-              name: oauth-token
-              readOnly: true
-              subPath: antigravity-oauth-token
-            - mountPath: /local/codex-auth.json
-              name: codex-auth
-              readOnly: true
-              subPath: codex-auth.json
-            - mountPath: /local/muse-auth.json
-              name: muse-auth
-              readOnly: true
-              subPath: muse-auth.json
             - mountPath: /var/run/secrets/pg-tls
               name: pg-tls
               readOnly: true
@@ -818,30 +806,6 @@ spec:
                 path: antigravity-oauth-token
               - key: CODEX_AUTH_JSON
                 path: codex-auth.json
-              - key: MUSE_AUTH_JSON
-                path: muse-auth.json
-            optional: true
-            secretName: eri-secret
-        - name: oauth-token
-          secret:
-            defaultMode: 288
-            items:
-              - key: ANTIGRAVITY_OAUTH_TOKEN
-                path: antigravity-oauth-token
-            optional: true
-            secretName: eri-secret
-        - name: codex-auth
-          secret:
-            defaultMode: 288
-            items:
-              - key: CODEX_AUTH_JSON
-                path: codex-auth.json
-            optional: true
-            secretName: eri-secret
-        - name: muse-auth
-          secret:
-            defaultMode: 288
-            items:
               - key: MUSE_AUTH_JSON
                 path: muse-auth.json
             optional: true

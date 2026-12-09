@@ -131,10 +131,10 @@ export default function AddonConfigStep() {
           <p className="screen-subtitle">No add-ons are currently queued for configuration.</p>
         </div>
         <div className="screen-footer screen-footer-centered">
-          <button type="button" className="btn btn-secondary" onClick={() => setStep(5)}>
+          <button type="button" className="btn btn-secondary" onClick={() => setStep(6)}>
             Choose Add-ons
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => setStep(7)}>
+          <button type="button" className="btn btn-primary" onClick={() => setStep(8)}>
             Continue to Finish →
           </button>
         </div>
@@ -170,7 +170,7 @@ export default function AddonConfigStep() {
     setSubmitState({ kind: 'idle' });
     setCopyState('idle');
     if (isLastInQueue) {
-      setStep(7);
+      setStep(8);
     } else {
       setQueueIndex(safeIndex + 1);
     }
@@ -785,7 +785,7 @@ export default function AddonConfigStep() {
         ) : null}
 
         <div className="screen-footer">
-          <button type="button" className="btn btn-ghost" onClick={() => setStep(5)}>
+          <button type="button" className="btn btn-ghost" onClick={() => setStep(6)}>
             ← Back
           </button>
           <div className="footer-right">

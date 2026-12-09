@@ -203,6 +203,7 @@ export interface SocialAccountInput {
 export interface ConfigureAddonRequest extends ConfigPRParams {
   project_id?: string;
   secrets?: Record<string, string>;
+  hostname?: string;
   client_id?: string;
   callback_base_url?: string;
   accounts?: SocialAccountInput[];
