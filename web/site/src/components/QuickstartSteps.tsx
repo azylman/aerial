@@ -101,7 +101,8 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
         the Flux CLI if missing, runs <code>flux install</code>, and applies <code>k8s/bootstrap/</code>.
       </>,
       <>
-        Open the printed <code>kubectl port-forward</code> URL at <code>http://localhost:8090</code> for the Setup
+        Open the printed tokenized URL (<code>http://&lt;lan-ip&gt;:30090/?token=...</code>, or the{' '}
+        <code>kubectl port-forward</code> fallback on firewalled cloud VMs) for the Setup
         Wizard to create your least-privilege GitHub App, install it on your config repo, verify your Discord bot
         token, configure your LLM engine, and bootstrap Flux CD in the browser.
       </>,

@@ -3734,6 +3734,12 @@ spec:
           env:
             - name: PORT
               value: "8090"
+            - name: SETUP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: setup-wizard-token
+                  key: SETUP_TOKEN
+                  optional: true
             - name: STATIC_DIR
               value: /app/web
             - name: INFISICAL_ENV

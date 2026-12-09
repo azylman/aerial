@@ -151,12 +151,12 @@ export AERIAL_WAIT_TIMEOUT="5m"`,
           paragraphs: [
             'Execute the quickstart script on your Linux host. The script checks whether each prerequisite exists before installing or creating resources.',
             'The script disables Traefik during k3s installation so NGINX Gateway Fabric owns LAN and edge ingress routing.',
-            'It then runs `flux install`, applies the Setup Wizard (`k8s/bootstrap/`), waits for `deployment/setup-wizard`, and prints a `kubectl port-forward` command so you can create your least-privilege GitHub App, verify your Discord bot token, pick your LLM engine (`agy`, `claude`, `codex`, or `muse`), and connect optional addons in the browser.',
+            'It then runs `flux install`, generates a one-time `setup-wizard-token` Secret, applies the Setup Wizard (`k8s/bootstrap/`) on NodePort `30090`, waits for `deployment/setup-wizard`, and prints a tokenized LAN/localhost URL (with a `kubectl port-forward` fallback for firewalled cloud VMs) so you can create your least-privilege GitHub App, verify your Discord bot token, pick your LLM engine (`agy`, `claude`, `codex`, or `muse`), and connect optional addons in the browser.',
           ],
           steps: [
             'Run the quickstart script command shown below.',
             'Wait for the script to install `k3s` and the `flux` CLI if either binary is missing from `PATH`, install Flux controllers, and deploy the Setup Wizard.',
-            'Open the printed `localhost` port-forward URL (`http://localhost:8090`), complete the GitHub App manifest flow and install the App on your private config repo, run the Discord token check, click Bootstrap Cluster, merge the generated bootstrap config PR, and configure your LLM engine.',
+            'Open the printed tokenized URL (`http://<lan-ip>:30090/?token=...` or the `kubectl port-forward` fallback `http://localhost:8090/?token=...`), complete the GitHub App manifest flow and install the App on your private config repo, run the Discord token check, click Bootstrap Cluster, merge the generated bootstrap config PR, and configure your LLM engine.',
           ],
           codeSnippets: [
             {
