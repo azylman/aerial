@@ -425,21 +425,22 @@ func TestToolHandler_UpdateCronSchedule(t *testing.T) {
 		name       string
 		args       UpdateCronScheduleArgs
 		wantErrMsg string
+		wantTarget string
 		wantEffort string
 		wantTZ     string
 		wantClock  string
 		closedDB   bool
 	}{
-		{"full update recomputes next run", UpdateCronScheduleArgs{ScheduleID: "c1", ChannelID: &chanNew, Effort: &eff, CronExpression: &expr, Prompt: &prompt, TitlePrefix: &prefix, Timezone: &tzUTC}, "", "high", "UTC", "12:00", false},
-		{"cron-only update uses stored timezone", UpdateCronScheduleArgs{ScheduleID: "c-tokyo", CronExpression: &cron9}, "", "", "Asia/Tokyo", "09:00", false},
-		{"timezone-only update recomputes with stored cron", UpdateCronScheduleArgs{ScheduleID: "c-tokyo", Timezone: &tzNY}, "", "", "America/New_York", "09:00", false},
-		{"cron-only update after timezone change uses new stored timezone", UpdateCronScheduleArgs{ScheduleID: "c-tokyo", CronExpression: &cron1730}, "", "", "America/New_York", "17:30", false},
-		{"content-only update leaves next_run_at untouched", UpdateCronScheduleArgs{ScheduleID: "c-tokyo", Prompt: &prompt}, "", "", "", "", false},
-		{"missing schedule_id", UpdateCronScheduleArgs{ScheduleID: "  "}, "'schedule_id' is required", "", "", "", false},
-		{"invalid cron expression", UpdateCronScheduleArgs{ScheduleID: "c1", CronExpression: &badExpr}, "invalid cron expression", "", "", "", false},
-		{"non-existent schedule", UpdateCronScheduleArgs{ScheduleID: "missing-id", Effort: &eff}, "failed to update recurring schedule", "", "", "", false},
-		{"non-existent schedule with cron change", UpdateCronScheduleArgs{ScheduleID: "missing-id", CronExpression: &cron9}, "failed to update recurring schedule", "", "", "", false},
-		{"closed db", UpdateCronScheduleArgs{ScheduleID: "c1", Effort: &eff}, "failed to update recurring schedule", "", "", "", true},
+		{"full update recomputes next run", UpdateCronScheduleArgs{ScheduleID: "c1", ChannelID: &chanNew, Effort: &eff, CronExpression: &expr, Prompt: &prompt, TitlePrefix: &prefix, Timezone: &tzUTC}, "", "t2", "high", "UTC", "12:00", false},
+		{"cron-only update uses stored timezone", UpdateCronScheduleArgs{ScheduleID: "c-tokyo", CronExpression: &cron9}, "", "", "", "Asia/Tokyo", "09:00", false},
+		{"timezone-only update recomputes with stored cron", UpdateCronScheduleArgs{ScheduleID: "c-tokyo", Timezone: &tzNY}, "", "", "", "America/New_York", "09:00", false},
+		{"cron-only update after timezone change uses new stored timezone", UpdateCronScheduleArgs{ScheduleID: "c-tokyo", CronExpression: &cron1730}, "", "", "", "America/New_York", "17:30", false},
+		{"content-only update leaves next_run_at untouched", UpdateCronScheduleArgs{ScheduleID: "c-tokyo", Prompt: &prompt}, "", "", "", "", "", false},
+		{"missing schedule_id", UpdateCronScheduleArgs{ScheduleID: "  "}, "'schedule_id' is required", "", "", "", "", false},
+		{"invalid cron expression", UpdateCronScheduleArgs{ScheduleID: "c1", CronExpression: &badExpr}, "invalid cron expression", "", "", "", "", false},
+		{"non-existent schedule", UpdateCronScheduleArgs{ScheduleID: "missing-id", Effort: &eff}, "failed to update recurring schedule", "", "", "", "", false},
+		{"non-existent schedule with cron change", UpdateCronScheduleArgs{ScheduleID: "missing-id", CronExpression: &cron9}, "failed to update recurring schedule", "", "", "", "", false},
+		{"closed db", UpdateCronScheduleArgs{ScheduleID: "c1", Effort: &eff}, "failed to update recurring schedule", "", "", "", "", true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -450,6 +451,11 @@ func TestToolHandler_UpdateCronSchedule(t *testing.T) {
 			}
 			require.NoError(t, err, "UpdateCronSchedule")
 			require.Equal(t, "success", out.Status, "UpdateCronSchedule = %+v", out)
+			if tc.wantTarget != "" {
+				got, getErr := store.GetCronSchedule(ctx, db, tc.args.ScheduleID)
+				require.NoError(t, getErr, "GetCronSchedule")
+				assert.Equal(t, tc.wantTarget, got.TargetID, "TargetID")
+			}
 			if tc.wantEffort != "" {
 				assert.Equal(t, tc.wantEffort, out.Effort, "Effort")
 			}
