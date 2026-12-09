@@ -49,6 +49,7 @@ const (
 	addonX               = "x"
 	oauthYAMLPath        = "services/egress-proxy/oauth.yaml"
 	manifestStateTTL     = 15 * time.Minute
+	discordVerifyFailTTL = 30 * time.Second
 	templateCreateURL    = "https://github.com/azylman/aerial-config-example/generate"
 	testTurnTimeout      = 10 * time.Second
 )
@@ -133,19 +134,21 @@ type Deps struct {
 
 // Server serves the setup-wizard HTTP API and static UI.
 type Server struct {
-	deps                  Deps
-	httpClient            *http.Client
-	guardMW               func(http.Handler) http.Handler
-	ghApp                 GitHubAppClient
-	mu                    sync.Mutex
-	manifestStates        map[string]time.Time
-	storedAppID           int64
-	storedInstallationID  int64
-	storedAppPEM          string
-	storedAppHTMLURL      string
-	storedDiscordBotToken string
-	cachedDiscordBot      *discordbot.BotIdentity
-	cachedDiscordBotToken string
+	deps                        Deps
+	httpClient                  *http.Client
+	guardMW                     func(http.Handler) http.Handler
+	ghApp                       GitHubAppClient
+	mu                          sync.Mutex
+	manifestStates              map[string]time.Time
+	storedAppID                 int64
+	storedInstallationID        int64
+	storedAppPEM                string
+	storedAppHTMLURL            string
+	storedDiscordBotToken       string
+	cachedDiscordBot            *discordbot.BotIdentity
+	cachedDiscordBotToken       string
+	cachedDiscordBotFailedToken string
+	cachedDiscordBotFailedUntil time.Time
 }
 
 // NewServer constructs a Server with explicit dependency injection.
@@ -363,16 +366,26 @@ func (s *Server) resolveDiscordBotIdentity(ctx context.Context, projectID string
 		s.mu.Unlock()
 		return id, true
 	}
+	if s.cachedDiscordBotFailedToken == tok && time.Now().Before(s.cachedDiscordBotFailedUntil) {
+		s.mu.Unlock()
+		return discordbot.BotIdentity{}, false
+	}
 	s.mu.Unlock()
 
 	identity, err := s.deps.Discord.VerifyBotToken(ctx, tok)
 	if err != nil {
+		s.mu.Lock()
+		s.cachedDiscordBotFailedToken = tok
+		s.cachedDiscordBotFailedUntil = time.Now().Add(discordVerifyFailTTL)
+		s.mu.Unlock()
 		return discordbot.BotIdentity{}, false
 	}
 	s.mu.Lock()
 	copied := identity
 	s.cachedDiscordBot = &copied
 	s.cachedDiscordBotToken = tok
+	s.cachedDiscordBotFailedToken = ""
+	s.cachedDiscordBotFailedUntil = time.Time{}
 	s.mu.Unlock()
 	return identity, true
 }
@@ -403,6 +416,8 @@ func (s *Server) handleDiscordVerify(w http.ResponseWriter, r *http.Request) {
 	copied := identity
 	s.cachedDiscordBot = &copied
 	s.cachedDiscordBotToken = token
+	s.cachedDiscordBotFailedToken = ""
+	s.cachedDiscordBotFailedUntil = time.Time{}
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, identity)
 }

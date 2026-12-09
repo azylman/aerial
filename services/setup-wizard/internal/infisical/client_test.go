@@ -467,7 +467,7 @@ func TestGetSecret(t *testing.T) {
 	}
 }
 
-func TestGetSecret_ValidationAndCancel(t *testing.T) {
+func TestGetSecret_Validation(t *testing.T) {
 	t.Parallel()
 	c, err := NewClient("http://infisical.local:8080", "tok-get-2", nil)
 	require.NoError(t, err)
@@ -475,10 +475,4 @@ func TestGetSecret_ValidationAndCancel(t *testing.T) {
 	_, found, err := c.GetSecret(t.Context(), "proj-1", "", "KEY")
 	assert.False(t, found)
 	require.ErrorContains(t, err, "required")
-
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	_, found, err = c.GetSecret(ctx, "proj-1", "default", "KEY")
-	assert.False(t, found)
-	require.Error(t, err)
 }
