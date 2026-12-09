@@ -616,7 +616,7 @@
         method: 'POST',
         body: {
           name: (state.assistantName || 'Aerial') + ' Cluster App',
-          url: window.location.origin,
+          url: 'https://github.com/azylman/aerial',
           redirect_url: callbackURL,
           setup_url: setupURL,
           public: false,

@@ -47,7 +47,10 @@ func TestBuildManifest_Success(t *testing.T) {
 		"pull_requests": "write",
 		"metadata":      "read",
 	}, m.DefaultPermissions)
-	assert.Equal(t, map[string]any{"active": false}, m.HookAttributes)
+	assert.Equal(t, map[string]any{
+		"url":    "https://github.com/azylman/aerial",
+		"active": false,
+	}, m.HookAttributes)
 }
 
 func TestBuildManifest_ValidationErrors(t *testing.T) {

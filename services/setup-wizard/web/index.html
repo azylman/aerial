@@ -160,37 +160,64 @@
           </div>
 
           <div class="form-surface">
-            <div class="gh-quick-actions">
-              <a id="btn-create-template-repo" class="btn btn-secondary btn-sm" href="https://github.com/azylman/aerial-config-example/generate" target="_blank" rel="noopener noreferrer">Create Repo from Template &#8599;</a>
-              <a id="btn-github-install-app" class="btn btn-ok btn-sm hidden" href="#" target="_blank" rel="noopener noreferrer">Install App on Repo &#8599;</a>
-              <button id="btn-refresh-repos" class="btn btn-secondary btn-sm" type="button">Refresh Repos</button>
-            </div>
-
-            <div class="gh-app-row">
-              <div class="gh-app-status">
-                <span id="gh-app-dot" class="status-dot" aria-hidden="true"></span>
-                <div>
-                  <div id="gh-app-title" class="gh-app-title">GitHub App not connected</div>
-                  <div class="gh-app-sub">Zero-PAT manifest flow for config PRs &amp; Flux sync</div>
+            <div class="gh-step-card">
+              <div class="gh-step-header">
+                <div class="gh-step-title-group">
+                  <span class="gh-step-num" aria-hidden="true">1</span>
+                  <h2 class="gh-step-title">Create your private config repo</h2>
+                  <span class="badge">Required</span>
                 </div>
               </div>
-              <button id="btn-github-manifest" class="btn btn-secondary btn-sm" type="button">Connect GitHub App</button>
-            </div>
-            <div id="github-manifest-status" class="status-banner hidden" role="status"></div>
-
-            <div id="config-repo-select-wrap" class="field hidden">
-              <label for="config-repo-select">Select Config Repository</label>
-              <select id="config-repo-select"></select>
-            </div>
-
-            <div class="grid-2">
-              <div class="field">
-                <label for="config-repo-url">Config Repo URL</label>
-                <input id="config-repo-url" type="url" placeholder="https://github.com/you/aerial-config.git" />
+              <p class="gh-step-sub">Your assistant's settings, persona, and schedules live here. Already have one? Skip to step 2.</p>
+              <div class="gh-step-actions">
+                <a id="btn-create-template-repo" class="btn btn-secondary btn-sm" href="https://github.com/azylman/aerial-config-example/generate" target="_blank" rel="noopener noreferrer">Create Repo from Template &#8599;</a>
               </div>
-              <div class="field">
-                <label for="github-installation-id">Installation ID</label>
-                <input id="github-installation-id" type="number" placeholder="12345678" />
+            </div>
+
+            <div class="gh-step-card">
+              <div class="gh-step-header">
+                <div class="gh-step-title-group">
+                  <span class="gh-step-num" aria-hidden="true">2</span>
+                  <h2 class="gh-step-title">Connect &amp; install GitHub App</h2>
+                </div>
+              </div>
+              <div class="gh-app-row">
+                <div class="gh-app-status">
+                  <span id="gh-app-dot" class="status-dot" aria-hidden="true"></span>
+                  <div>
+                    <div id="gh-app-title" class="gh-app-title">GitHub App not connected</div>
+                    <div class="gh-app-sub">Zero-PAT manifest flow for config PRs &amp; Flux sync</div>
+                  </div>
+                </div>
+                <div class="gh-step-actions">
+                  <button id="btn-github-manifest" class="btn btn-secondary btn-sm" type="button">Connect GitHub App</button>
+                  <a id="btn-github-install-app" class="btn btn-ok btn-sm hidden" href="#" target="_blank" rel="noopener noreferrer">Install App on Repo &#8599;</a>
+                </div>
+              </div>
+              <div id="github-manifest-status" class="status-banner hidden" role="status"></div>
+            </div>
+
+            <div class="gh-step-card">
+              <div class="gh-step-header">
+                <div class="gh-step-title-group">
+                  <span class="gh-step-num" aria-hidden="true">3</span>
+                  <h2 class="gh-step-title">Select your config repo</h2>
+                </div>
+                <button id="btn-refresh-repos" class="btn btn-secondary btn-sm" type="button">Refresh Repos</button>
+              </div>
+              <div id="config-repo-select-wrap" class="field hidden">
+                <label for="config-repo-select">Select Config Repository</label>
+                <select id="config-repo-select"></select>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="config-repo-url">Config Repo URL</label>
+                  <input id="config-repo-url" type="url" placeholder="https://github.com/you/aerial-config.git" />
+                </div>
+                <div class="field">
+                  <label for="github-installation-id">Installation ID</label>
+                  <input id="github-installation-id" type="number" placeholder="12345678" />
+                </div>
               </div>
             </div>
 

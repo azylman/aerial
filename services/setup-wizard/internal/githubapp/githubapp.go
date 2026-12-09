@@ -25,6 +25,7 @@ const (
 	githubAPIVersion = "2022-11-28"
 	maxResponseBytes = 1 << 20
 	defaultTimeout   = 15 * time.Second
+	defaultHookURL   = "https://github.com/azylman/aerial"
 )
 
 // ManifestOptions configures the GitHub App manifest generated for zero-PAT onboarding.
@@ -89,6 +90,7 @@ func BuildManifest(opts ManifestOptions) (Manifest, error) {
 		},
 		DefaultEvents: []string{},
 		HookAttributes: map[string]any{
+			"url":    defaultHookURL,
 			"active": false,
 		},
 	}, nil
