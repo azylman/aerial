@@ -49,49 +49,31 @@ describe('ReadyStep', () => {
     cleanup();
   });
 
-  it('renders personalized heading and original onboarding starter prompt with @-mention and copy confirmation', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText },
-      configurable: true,
-    });
-    useWizardStore.setState({
-      status: {
-        mode: 'day2',
-        discord_bot: {
-          id: '12345',
-          username: 'SulettaBot',
-        },
-      },
-    });
-
+  it('renders personalized heading, onboarding kickoff framing, and omits old starter prompt box', () => {
     render(<ReadyStep />);
 
     expect(screen.getByRole('heading', { name: 'Nova is ready!' })).toBeTruthy();
-    expect(screen.getByText(/Hey @SulettaBot! I just finished setting you up\. Walk me through what you can help with/)).toBeTruthy();
+    expect(screen.getByText('Start Onboarding Chat in Discord')).toBeTruthy();
+    expect(screen.getByText(/Start an onboarding chat in Discord or enable starter routines below\./)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Copy Starter Message' })).toBeNull();
+    expect(screen.queryByText(/I just finished setting you up\. Walk me through/)).toBeNull();
     expect(screen.queryByLabelText('Timezone')).toBeNull();
     expect(screen.queryByLabelText('Discord Channel ID')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Set Channel ID in Step 2' }));
     expect(useWizardStore.getState().currentStep).toBe(2);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Copy Starter Message' }));
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Copied!' })).toBeTruthy();
-    });
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Hey @SulettaBot! I just finished setting you up.'));
   });
 
-  it('reuses default Discord channel ID across test turn and toggled starter routines', async () => {
+  it('reuses default Discord channel ID across onboarding kickoff and toggled starter routines', async () => {
     const client = makeMockClient();
     useWizardStore.setState({ apiClient: client, discordChannelId: '111222333' });
 
     render(<ReadyStep />);
 
     expect(screen.getByText('111222333')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Send Test Turn' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start Onboarding Chat' }));
     await waitFor(() => {
-      expect(screen.getByText(/Test message queued for channel 111222333/)).toBeTruthy();
+      expect(screen.getByText(/Onboarding chat started in channel 111222333/)).toBeTruthy();
     });
     expect(client.runTestTurn).toHaveBeenCalledWith('111222333');
 
@@ -128,7 +110,7 @@ describe('ReadyStep', () => {
 
     render(<ReadyStep />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Send Test Turn' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start Onboarding Chat' }));
     fireEvent.click(screen.getByRole('button', { name: 'Enable Selected Routines' }));
 
     await waitFor(() => {
@@ -146,7 +128,7 @@ describe('ReadyStep', () => {
     expect(useWizardStore.getState().currentStep).toBe(5);
   });
 
-  it('shows loading states and handles non-enqueued test turn response', async () => {
+  it('shows loading states and handles non-enqueued onboarding kickoff response', async () => {
     let resolveTurn!: (v: { enqueued: boolean; status: string; channel_id: string }) => void;
     let resolveHb!: (v: { cluster_heartbeat_status: string }) => void;
 
@@ -162,8 +144,8 @@ describe('ReadyStep', () => {
 
     fireEvent.click(screen.getByLabelText(/Morning Brief/));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Send Test Turn' }));
-    expect(screen.getByRole('button', { name: 'Sending...' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Start Onboarding Chat' }));
+    expect(screen.getByRole('button', { name: 'Starting...' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Enable Selected Routines' }));
     expect(screen.getByRole('button', { name: 'Enabling...' })).toBeTruthy();
@@ -172,22 +154,8 @@ describe('ReadyStep', () => {
     resolveHb({ cluster_heartbeat_status: 'already_exists' });
 
     await waitFor(() => {
-      expect(screen.getByText('Test turn returned status: skipped_active.')).toBeTruthy();
+      expect(screen.getByText('Onboarding chat returned status: skipped_active.')).toBeTruthy();
       expect(screen.getByText('System health alerts: already_exists.')).toBeTruthy();
     });
-  });
-
-  it('shows an error banner when clipboard copy fails or is unavailable', async () => {
-    Object.defineProperty(navigator, 'clipboard', {
-      value: undefined,
-      configurable: true,
-    });
-
-    render(<ReadyStep />);
-    fireEvent.click(screen.getByRole('button', { name: 'Copy Starter Message' }));
-    await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toContain('Unable to copy to clipboard');
-    });
-    expect(screen.queryByRole('button', { name: 'Copied!' })).toBeNull();
   });
 });
