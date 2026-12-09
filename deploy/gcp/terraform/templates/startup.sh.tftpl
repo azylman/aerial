@@ -24,6 +24,10 @@ log() {
   echo "[aerial-startup] $*"
 }
 
+curl_retry() {
+  curl -fsSL --retry 6 --retry-delay 3 --retry-all-errors --connect-timeout 10 "$@"
+}
+
 fetch_secret() {
   local secret_id="$1"
   local access_token
@@ -42,8 +46,9 @@ install -d -m 0755 -o 1000 -g 1000 \
   /var/lib/aerial/ci-cache \
   /var/lib/aerial/codex-auth
 
-log "Blocking pod HTTP/HTTPS egress to GCE metadata server (169.254.169.254) in raw PREROUTING while preserving DNS (port 53) and host/kubelet access"
-cat > /etc/systemd/system/aerial-block-pod-imds.service <<'EOF'
+log "Ensuring pod HTTP/HTTPS egress to GCE metadata server (169.254.169.254) is blocked in raw PREROUTING while preserving DNS (port 53) and host/kubelet access"
+if [[ ! -f /etc/systemd/system/aerial-block-pod-imds.service ]]; then
+  cat > /etc/systemd/system/aerial-block-pod-imds.service <<'EOF'
 [Unit]
 Description=Block Kubernetes pod HTTP/HTTPS access to GCE instance metadata server
 After=network-online.target
@@ -56,8 +61,12 @@ ExecStart=/bin/sh -c 'iptables -t raw -C PREROUTING -i cni0 -p tcp -m multiport 
 [Install]
 WantedBy=multi-user.target
 EOF
-systemctl daemon-reload
-systemctl enable --now aerial-block-pod-imds.service
+  systemctl daemon-reload
+  systemctl enable aerial-block-pod-imds.service
+fi
+if ! systemctl is-active --quiet aerial-block-pod-imds.service; then
+  systemctl start aerial-block-pod-imds.service
+fi
 
 log "Ensuring Kubelet parallel image pulls configuration"
 install -d -m 0755 "$${KUBELET_CONF_DIR}"
@@ -120,22 +129,24 @@ providers:
 EOF
 fi
 
-log "Writing k3s configuration with Traefik disabled and Kubelet credential provider flags"
+log "Ensuring k3s configuration with Traefik disabled and Kubelet credential provider flags"
 install -d -m 0755 /etc/rancher/k3s
-cat > /etc/rancher/k3s/config.yaml <<EOF
+if [[ ! -f /etc/rancher/k3s/config.yaml ]]; then
+  cat > /etc/rancher/k3s/config.yaml <<EOF
 disable:
   - traefik
 kubelet-arg:
   - "image-credential-provider-config=$${CRED_PROVIDER_CONFIG}"
   - "image-credential-provider-bin-dir=$${CRED_PROVIDER_BIN_DIR}"
 EOF
+fi
 
 if [[ -x /usr/local/bin/k3s ]]; then
   log "Detected pre-baked k3s binary; enabling and starting k3s.service"
   systemctl enable --now k3s.service
 else
   log "Installing k3s on stock Ubuntu"
-  curl -sfL https://get.k3s.io | sh -s - server
+  curl_retry https://get.k3s.io | sh -s - server
 fi
 
 log "Waiting for k3s node to become Ready"
@@ -148,7 +159,7 @@ done
 
 if ! command -v flux >/dev/null 2>&1; then
   log "Installing flux CLI"
-  curl -fsSL https://fluxcd.io/install.sh | bash
+  curl_retry https://fluxcd.io/install.sh | bash
 fi
 
 log "Ensuring Flux CD controllers are installed"
@@ -182,7 +193,7 @@ trap 'rm -f "$${TMP_MANIFEST}"' EXIT
 if [[ -f "$${BOOTSTRAP_MANIFEST}" ]]; then
   cp "$${BOOTSTRAP_MANIFEST}" "$${TMP_MANIFEST}"
 else
-  curl -fsSL "$${BOOTSTRAP_FALLBACK_URL}" -o "$${TMP_MANIFEST}"
+  curl_retry "$${BOOTSTRAP_FALLBACK_URL}" -o "$${TMP_MANIFEST}"
 fi
 
 if [[ -n "$${IMAGE_REGISTRY}" && "$${IMAGE_REGISTRY}" != "ghcr.io/azylman" ]]; then
@@ -216,7 +227,7 @@ if [[ "$${ENABLE_TAILSCALE}" == "true" && -n "$${TAILSCALE_SECRET_ID}" ]]; then
   log "Configuring Tailscale for private Day-2 dashboards and Home LAN subnet routing"
   (
     if ! command -v tailscale >/dev/null 2>&1; then
-      curl -fsSL https://tailscale.com/install.sh | sh || exit 1
+      curl_retry https://tailscale.com/install.sh | sh || exit 1
     fi
     systemctl enable --now tailscaled || exit 1
     TAILSCALE_AUTH_KEY="$(fetch_secret "$${TAILSCALE_SECRET_ID}")" || exit 1
@@ -235,7 +246,7 @@ if [[ -n "$${CLOUDFLARE_SECRET_ID}" ]]; then
   (
     if ! command -v cloudflared >/dev/null 2>&1; then
       ARCH="$(dpkg --print-architecture)" || exit 1
-      curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$${ARCH}.deb" \
+      curl_retry "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$${ARCH}.deb" \
         -o /tmp/cloudflared.deb || exit 1
       dpkg -i /tmp/cloudflared.deb || exit 1
       rm -f /tmp/cloudflared.deb
@@ -252,34 +263,6 @@ fi
 log "Waiting for deployment/setup-wizard rollout on NodePort 30090"
 if ! /usr/local/bin/kubectl -n default rollout status deployment/setup-wizard --timeout=180s; then
   log "WARNING: setup-wizard rollout did not complete within 180s; check 'kubectl -n default get pods'"
-fi
-
-if [[ ! -f /var/lib/aerial/.harnesses-imported ]] && compgen -G "/opt/aerial/images/*.tar.zst" >/dev/null; then
-  log "Scheduling background import of pre-baked CLI harness images"
-  cat > /usr/local/bin/aerial-import-harnesses.sh <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-shopt -s nullglob
-for f in /opt/aerial/images/*.tar.zst; do
-  zstd -dc "$f" | /usr/local/bin/k3s ctr -n k8s.io images import -
-done
-touch /var/lib/aerial/.harnesses-imported
-EOF
-  chmod 0755 /usr/local/bin/aerial-import-harnesses.sh
-  cat > /etc/systemd/system/aerial-import-harnesses.service <<'EOF'
-[Unit]
-Description=Import pre-baked Aerial CLI harness OCI images into k3s containerd
-After=k3s.service
-ConditionPathExists=!/var/lib/aerial/.harnesses-imported
-
-[Service]
-Type=oneshot
-Nice=10
-IOSchedulingClass=idle
-ExecStart=/usr/local/bin/aerial-import-harnesses.sh
-EOF
-  systemctl daemon-reload
-  systemctl start --no-block aerial-import-harnesses.service
 fi
 
 log "Aerial GCP node bootstrap complete"
