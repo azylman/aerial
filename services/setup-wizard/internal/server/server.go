@@ -115,21 +115,55 @@ func (d defaultGitHubAppClient) ExchangeManifestCode(ctx context.Context, code s
 	return githubapp.ExchangeManifestCode(ctx, d.httpClient, d.apiBaseURL, code)
 }
 
+type mintObserverTransport struct {
+	base   http.RoundTripper
+	status int
+	err    error
+}
+
+func (m *mintObserverTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := m.base.RoundTrip(req)
+	if err != nil {
+		m.err = err
+		return nil, err
+	}
+	m.status = resp.StatusCode
+	return resp, nil
+}
+
+func isRateLimitForbidden(resp *http.Response) bool {
+	if resp.StatusCode != http.StatusForbidden {
+		return false
+	}
+	return resp.Header.Get("X-Ratelimit-Remaining") == "0" || resp.Header.Get("Retry-After") != ""
+}
+
 func (d defaultGitHubAppClient) VerifyAppAccess(ctx context.Context, opts githubapp.ConfigPROptions) error {
 	baseURL, hc := d.resolveClientAndBase(opts)
+	baseTransport := http.DefaultTransport
+	var timeout time.Duration
+	if hc != nil {
+		timeout = hc.Timeout
+		if hc.Transport != nil {
+			baseTransport = hc.Transport
+		}
+	}
+	obs := &mintObserverTransport{base: baseTransport}
+	mintClient := &http.Client{Transport: obs, Timeout: timeout}
 	tokenSrc, err := githubauth.NewAppTokenSource(githubauth.AppConfig{
 		AppID:          opts.AppID,
 		InstallationID: opts.InstallationID,
 		PrivateKeyPEM:  opts.PrivateKeyPEM,
 		APIURL:         baseURL,
-	}, hc, nil, "")
+	}, mintClient, nil, "")
 	if err != nil {
 		return oops.In(errDomain).Wrapf(errGitHubAppAuth, "invalid github app credentials")
 	}
 	token, _, err := tokenSrc.Token(ctx)
 	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return oops.In(errDomain).Wrapf(errGitHubAppUpstream, "timed out authenticating github app")
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+			obs.err != nil || obs.status == http.StatusTooManyRequests || obs.status >= http.StatusInternalServerError {
+			return oops.In(errDomain).Wrapf(errGitHubAppUpstream, "github installation token request failed; try again")
 		}
 		return oops.In(errDomain).Wrapf(errGitHubAppAuth, "github app installation authentication failed; verify App ID, Installation ID, and private key")
 	}
@@ -149,7 +183,7 @@ func (d defaultGitHubAppClient) VerifyAppAccess(ctx context.Context, opts github
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return nil
 	}
-	if resp.StatusCode >= http.StatusInternalServerError {
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= http.StatusInternalServerError || isRateLimitForbidden(resp) {
 		return oops.In(errDomain).With("status_code", resp.StatusCode).Wrapf(errGitHubAppUpstream, "github returned status %d checking repository access", resp.StatusCode)
 	}
 	return oops.In(errDomain).With("status_code", resp.StatusCode).Wrapf(errGitHubAppAuth, "github app cannot access %s/%s (status %d); verify installation permissions", opts.Owner, opts.Repo, resp.StatusCode)

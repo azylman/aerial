@@ -124,7 +124,7 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
               headers: ['Variable', 'Required', 'Default', 'Purpose'],
               rows: [
                 ['`KUBECONFIG`', 'No', '`$HOME/.kube/config`', 'Target kubeconfig path written after k3s installation'],
-                ['`AERIAL_BOOTSTRAP_MANIFESTS`', 'No', '`k8s/bootstrap/`', 'Local path or URL to the Setup Wizard manifests'],
+                ['`AERIAL_BOOTSTRAP_MANIFESTS`', 'No', '`k8s/bootstrap/` (checkout) or `https://raw.githubusercontent.com/azylman/aerial/main/k8s/bootstrap/setup-wizard.yaml` (`curl | bash`)', 'Local path or URL to the Setup Wizard manifests'],
                 ['`AERIAL_WAIT_TIMEOUT`', 'No', '`5m`', 'Maximum wait time for `deployment/setup-wizard` rollout'],
               ],
             },

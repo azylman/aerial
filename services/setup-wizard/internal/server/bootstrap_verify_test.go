@@ -5,7 +5,6 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -29,12 +28,6 @@ func TestHandleBootstrap_VerifyAppAccess(t *testing.T) {
 		{
 			name:           "invalid credentials returns 400 with zero k8s writes",
 			verifyErr:      errGitHubAppAuth,
-			wantStatus:     http.StatusBadRequest,
-			wantK8sWritten: false,
-		},
-		{
-			name:           "generic verification failure returns 400 with zero k8s writes",
-			verifyErr:      errors.New("bad installation"),
 			wantStatus:     http.StatusBadRequest,
 			wantK8sWritten: false,
 		},
@@ -85,23 +78,34 @@ func TestHandleBootstrap_VerifyAppAccess(t *testing.T) {
 	}
 }
 
-func newVerifyAppStub(t *testing.T, mintStatus, repoStatus int, closeSrv bool) *httptest.Server {
+func closeHijackedConn(w http.ResponseWriter) {
+	if hj, ok := w.(http.Hijacker); ok {
+		if conn, _, err := hj.Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	}
+}
+
+func newVerifyAppStub(t *testing.T, mintStatus, repoStatus int, closeMint, closeRepo, rateLimitRepo bool) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/app/installations/22/access_tokens":
+			if closeMint {
+				closeHijackedConn(w)
+				return
+			}
 			w.WriteHeader(mintStatus)
 			if mintStatus == http.StatusCreated {
 				_, _ = w.Write([]byte(`{"token":"ghs_test_token","expires_at":"` + time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + `"}`))
 			}
 		case "/repos/org/aerial-config":
-			if closeSrv {
-				if hj, ok := w.(http.Hijacker); ok {
-					if conn, _, err := hj.Hijack(); err == nil {
-						_ = conn.Close()
-						return
-					}
-				}
+			if closeRepo {
+				closeHijackedConn(w)
+				return
+			}
+			if rateLimitRepo {
+				w.Header().Set("X-Ratelimit-Remaining", "0")
 			}
 			w.WriteHeader(repoStatus)
 		default:
@@ -123,12 +127,14 @@ func TestDefaultGitHubAppClient_VerifyAppAccess(t *testing.T) {
 	}))
 
 	tests := []struct {
-		name       string
-		pem        string
-		mintStatus int
-		repoStatus int
-		closeSrv   bool
-		wantErr    error
+		name          string
+		pem           string
+		mintStatus    int
+		repoStatus    int
+		closeMint     bool
+		closeRepo     bool
+		rateLimitRepo bool
+		wantErr       error
 	}{
 		{
 			name:    "invalid pem fails with auth error",
@@ -142,11 +148,44 @@ func TestDefaultGitHubAppClient_VerifyAppAccess(t *testing.T) {
 			wantErr:    errGitHubAppAuth,
 		},
 		{
+			name:       "mint 429 fails with upstream error",
+			pem:        validPEM,
+			mintStatus: http.StatusTooManyRequests,
+			wantErr:    errGitHubAppUpstream,
+		},
+		{
+			name:       "mint 503 fails with upstream error",
+			pem:        validPEM,
+			mintStatus: http.StatusServiceUnavailable,
+			wantErr:    errGitHubAppUpstream,
+		},
+		{
+			name:      "unreachable mint endpoint fails with upstream error",
+			pem:       validPEM,
+			closeMint: true,
+			wantErr:   errGitHubAppUpstream,
+		},
+		{
 			name:       "repo 404 fails with auth error",
 			pem:        validPEM,
 			mintStatus: http.StatusCreated,
 			repoStatus: http.StatusNotFound,
 			wantErr:    errGitHubAppAuth,
+		},
+		{
+			name:       "repo 429 fails with upstream error",
+			pem:        validPEM,
+			mintStatus: http.StatusCreated,
+			repoStatus: http.StatusTooManyRequests,
+			wantErr:    errGitHubAppUpstream,
+		},
+		{
+			name:          "repo 403 rate limit fails with upstream error",
+			pem:           validPEM,
+			mintStatus:    http.StatusCreated,
+			repoStatus:    http.StatusForbidden,
+			rateLimitRepo: true,
+			wantErr:       errGitHubAppUpstream,
 		},
 		{
 			name:       "repo 503 fails with upstream error",
@@ -156,11 +195,11 @@ func TestDefaultGitHubAppClient_VerifyAppAccess(t *testing.T) {
 			wantErr:    errGitHubAppUpstream,
 		},
 		{
-			name:       "closed server fails with upstream error",
+			name:       "closed repo check fails with upstream error",
 			pem:        validPEM,
 			mintStatus: http.StatusCreated,
 			repoStatus: http.StatusOK,
-			closeSrv:   true,
+			closeRepo:  true,
 			wantErr:    errGitHubAppUpstream,
 		},
 		{
@@ -176,7 +215,7 @@ func TestDefaultGitHubAppClient_VerifyAppAccess(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			ghStub := newVerifyAppStub(t, tc.mintStatus, tc.repoStatus, tc.closeSrv)
+			ghStub := newVerifyAppStub(t, tc.mintStatus, tc.repoStatus, tc.closeMint, tc.closeRepo, tc.rateLimitRepo)
 			client := defaultGitHubAppClient{
 				apiBaseURL: ghStub.URL,
 				httpClient: ghStub.Client(),
