@@ -428,6 +428,22 @@ func TestSetupHealthMux(t *testing.T) {
 			wantHeaderVal: "GET",
 		},
 		{
+			name:        "GET /internal/models returns 200 empty snapshot when unconfigured",
+			method:      http.MethodGet,
+			path:        "/internal/models",
+			remoteAddr:  "192.0.2.99:54321",
+			wantStatus:  http.StatusOK,
+			wantBodySub: `"models":[]`,
+		},
+		{
+			name:          "POST /internal/models returns 405",
+			method:        http.MethodPost,
+			path:          "/internal/models",
+			wantStatus:    http.StatusMethodNotAllowed,
+			wantHeaderKey: "Allow",
+			wantHeaderVal: "GET",
+		},
+		{
 			name:        "loopback POST /internal/checklist/mcp serves progress_checklist",
 			method:      http.MethodPost,
 			path:        "/internal/checklist/mcp",
