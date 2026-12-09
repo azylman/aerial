@@ -10,6 +10,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	testPlaceholderAuthKey      = "tskey-auth-" + "EXAMPLE-PLACEHOLDER-NOT-A-REAL-KEY"
+	testPlaceholderClientSecret = "tskey-client-" + "EXAMPLE-PLACEHOLDER-OAUTH-SECRET"
+)
+
 func TestServer_TailscaleFunnelAddon(t *testing.T) {
 	t.Parallel()
 
@@ -31,11 +36,11 @@ func TestServer_TailscaleFunnelAddon(t *testing.T) {
 	rec = httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/tailscale-funnel", map[string]any{
 		"hostname": "my-edge",
-		"secrets":  map[string]string{"TAILSCALE_AUTHKEY": "tskey-auth-k123456"},
+		"secrets":  map[string]string{"TAILSCALE_AUTHKEY": testPlaceholderAuthKey},
 	}))
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "tskey-auth-k123456", inf.stored["TAILSCALE_AUTHKEY"])
-	assert.NotContains(t, rec.Body.String(), "tskey-auth-k123456")
+	assert.Equal(t, testPlaceholderAuthKey, inf.stored["TAILSCALE_AUTHKEY"])
+	assert.NotContains(t, rec.Body.String(), testPlaceholderAuthKey)
 
 	// Validation errors return 400.
 	badCases := []struct {
@@ -52,13 +57,13 @@ func TestServer_TailscaleFunnelAddon(t *testing.T) {
 		},
 		{
 			name:    "oauth client secret rejected",
-			payload: map[string]any{"secrets": map[string]string{"TAILSCALE_AUTHKEY": "tskey-client-abc123"}},
+			payload: map[string]any{"secrets": map[string]string{"TAILSCALE_AUTHKEY": testPlaceholderClientSecret}},
 		},
 		{
 			name: "invalid hostname rejected",
 			payload: map[string]any{
 				"hostname": "Bad_Host",
-				"secrets":  map[string]string{"TAILSCALE_AUTHKEY": "tskey-auth-k123456"},
+				"secrets":  map[string]string{"TAILSCALE_AUTHKEY": testPlaceholderAuthKey},
 			},
 		},
 	}
@@ -85,7 +90,7 @@ func TestServer_TailscaleFunnelAddon(t *testing.T) {
 			srv := NewServer(tc.deps)
 			r := httptest.NewRecorder()
 			srv.Handler().ServeHTTP(r, newLocalReq(http.MethodPost, "/api/addons/tailscale-funnel", map[string]any{
-				"secrets": map[string]string{"TAILSCALE_AUTHKEY": "tskey-auth-k123456"},
+				"secrets": map[string]string{"TAILSCALE_AUTHKEY": testPlaceholderAuthKey},
 			}))
 			assert.Equal(t, http.StatusServiceUnavailable, r.Code)
 			assert.Contains(t, strings.ToLower(r.Body.String()), "infisical")
