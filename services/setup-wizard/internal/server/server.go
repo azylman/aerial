@@ -598,14 +598,28 @@ func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	s.storedAppHTMLURL = creds.HTMLURL
 	s.mu.Unlock()
 
+	htmlURL := strings.TrimRight(strings.TrimSpace(creds.HTMLURL), "/")
+	installURL := ""
+	if htmlURL != "" {
+		installURL = htmlURL + "/installations/new"
+	}
+	if strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html") {
+		target := "../../?step=3&github_created=1"
+		if installURL != "" {
+			target = installURL
+		}
+		http.Redirect(w, r, target, http.StatusFound)
+		return
+	}
+
 	resp := map[string]any{
 		"app_id":   creds.AppID,
 		"slug":     creds.Slug,
 		"html_url": creds.HTMLURL,
 		"stored":   true,
 	}
-	if htmlURL := strings.TrimRight(strings.TrimSpace(creds.HTMLURL), "/"); htmlURL != "" {
-		resp["install_url"] = htmlURL + "/installations/new"
+	if installURL != "" {
+		resp["install_url"] = installURL
 	}
 	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))
 }

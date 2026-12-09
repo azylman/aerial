@@ -865,6 +865,12 @@ textarea:focus {
 }
 
 /* Multi-Account Rows & Copy Box */
+#x-accounts-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
 .panel-subhead {
   display: flex;
   align-items: center;
