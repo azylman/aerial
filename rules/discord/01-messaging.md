@@ -9,7 +9,7 @@
    - Emitting a single brief, plain-language status sentence **alongside a tool call** on multi-step work is encouraged: the runtime routes it strictly to the live progress status line (never posted as Discord chat), then delivers only the final substantive answer once work is complete. Never emit a standalone text-only status message with zero tool calls, as that ends the turn.
 
 3. **Parallel Tool Batching Invariant**:
-   - When reading, inspecting, or searching files across packages, ALWAYS emit all `read_file`, `view_file`, `grep_search`, and read tool calls in parallel within a single turn rather than serializing them one file at a time. Never execute sequential single-file read or search loops when target files, directories, or symbols are known.
+   - When reading, inspecting, or searching files across packages, ALWAYS emit all `read_file` and file-read/search tool calls in parallel within a single turn rather than serializing them one file at a time. Never execute sequential single-file read or search loops when target files, directories, or symbols are known.
 
 4. **Zero-Polling & Reactive Subagent/Task Wakeup Policy**:
    - NEVER enter manual status polling loops on background tasks (`manage_task status`), active subagents (`manage_subagents list` or reading a running subagent's `transcript.jsonl` / `logAbsoluteUri`), or repeatedly set short `schedule` timers.

@@ -9,17 +9,17 @@
    - If `config.yaml` has invalid syntax, Aerial ignores it, retains its **Last Known Good Configuration (LKGC)** in memory, and posts a diagnostic alert to `#aerial-dev`.
 
 3. **Zero Plaintext Token Invariant**:
-   - `GITHUB_PAT` credentials must NEVER be written to `.git/config` on disk. Authentication is passed in-memory via ephemeral HTTP basic auth headers.
+   - Credentials (`GITHUB_PAT` and similar tokens) must NEVER be written to `.git/config` or disk. `scripts/aerial-pr.sh` routes git and GitHub API traffic through `egress-proxy` (`/internal/github-git/`, `/internal/github-api/`), which attaches credentials in-flight without exposing tokens to the workspace.
    - All log streams and GitOps reconcile outputs pass through regex sanitizers to mask sensitive tokens.
 
 4. **Scheduling Invariant**:
-   - **Persistent Schedules & Follow-Up Reminders**: **ALWAYS** use the persistent `haro` scheduler MCP tools (`schedule_recurring`, `schedule_once`, `list_schedules`, `get_schedule`, `cancel_schedule`, `schedule_heartbeat`, `watch_event`) provided by the harness. NEVER use built-in ephemeral CLI scheduling or monitoring tools (`schedule`, `monitor`, `cron_create`, `cron_list`, `cron_delete`) for user reminders, cron jobs, background polling, or subagent keep-alive. PR follow-ups and continuous delivery are fully automated via event-driven push webhooks; never schedule PR or build checks via `haro` or CLI monitors.
+   - **Persistent Schedules & Follow-Up Reminders**: **ALWAYS** use the persistent `haro` scheduler MCP tools (`schedule_recurring`, `schedule_once`, `list_schedules`, `get_schedule`, `update_cron_schedule`, `update_heartbeat`, `cancel_schedule`, `schedule_heartbeat`, `watch_event`, `list_event_watches`, `cancel_event_watch`) provided by the harness. NEVER use built-in ephemeral CLI scheduling or monitoring tools (`schedule`, `monitor`, `cron_create`, `cron_list`, `cron_delete`) for user reminders, cron jobs, background polling, or subagent keep-alive. `synapse` + `vanadis-restate` automatically wake PRs, Vanadis builds, and image-promotion workflows on completion; never schedule PR or build polling checks via `haro` or CLI monitors. However, standalone GitHub Actions runs (such as `workflow_dispatch` on `main`) do not auto-wake and should be watched via `haro` `watch_event` (`source: "github"`, `target: "owner/repo:branch"`, `event_type: "ci_passed"` / `"ci_failed"`).
    - **CLI Scheduling & Monitoring Tool Prohibition**: All engine-native CLI scheduling and background monitoring tools (`schedule`, `monitor`, `cron_create`, `cron_list`, `cron_delete`) are **strictly prohibited** in all situations because they rely on ephemeral in-process or local-session state that is not bridged to the harness delivery pipeline and is lost across daemon rotations and restarts.
    - **Scheduler Tool Routing Guidance**:
      - `schedule_recurring`: Unconditional user-facing messages delivered on every tick (e.g. daily standup, weekly meal prep).
      - `schedule_heartbeat`: Silent background polling and edge-triggered state tracking (e.g. flight status, permit updates, external API watches) that only messages Discord when state materially changes.
      - `schedule_once`: One-time delayed reminders at a designated timestamp or relative duration.
-     - `watch_event`: Deterministic event watches triggered by external system events (e.g. Flux CD deployment sync, Vanadis build/chunk completion, camera detections).
+     - `watch_event`: Deterministic event watches triggered by external system events. Supported sources and `event_type` values: `flux` (`sync_success`, `sync_failed`), `vanadis_build` (`completed`, `failed`), `vanadis_chunk` (`merged`, `completed`, `failed`), `github` (`pr_merged`, `ci_passed`, `ci_failed` on `owner/repo[:branch]`), `sms` (`received` on E.164 phone number or `*`), `bsky`, `x`, plus configured extra sources such as `camera`.
 
 5. **Instruction Precedence Hierarchy**:
    1. Dynamic `<CHANNEL_INSTRUCTIONS>` (channel-specific guidelines for active channel/thread in Discord).

@@ -135,9 +135,9 @@ type WatchEventArgs struct {
 	ChannelID  string `json:"channel_id,omitempty" jsonschema:"Target Discord channel ID or thread ID."`
 	TargetID   string `json:"target_id,omitempty"  jsonschema:"Alias for channel_id."`
 	ThreadID   string `json:"thread_id,omitempty"  jsonschema:"Alias for channel_id."`
-	Source     string `json:"source"               jsonschema:"Event source (e.g. 'flux', 'vanadis_build', 'vanadis_chunk', 'github', 'sms', 'camera')."`
-	Target     string `json:"target"               jsonschema:"Identifier of the target entity being watched (e.g. repo, build ID, or E.164 phone number / '*' for sms)."`
-	EventType  string `json:"event_type"           jsonschema:"Type of event to watch (e.g. 'sync_success', 'completed', 'merged', 'received')."`
+	Source     string `json:"source"               jsonschema:"Event source: 'vanadis_build', 'vanadis_chunk', 'flux', 'github', 'sms', 'bsky', 'x', or configured extra sources (e.g. 'camera')."`
+	Target     string `json:"target"               jsonschema:"Identifier of the target entity being watched: build/chunk ID for Vanadis, 'owner/repo' for flux, 'owner/repo[:branch]' for github, or E.164 phone number / '*' for sms."`
+	EventType  string `json:"event_type"           jsonschema:"Type of event to watch: 'completed' or 'failed' (vanadis_build); 'merged', 'completed', or 'failed' (vanadis_chunk); 'sync_success' or 'sync_failed' (flux); 'pr_merged', 'ci_passed', or 'ci_failed' (github); 'received' (sms); or source-specific type for bsky/x/extra sources."`
 	Prompt     string `json:"prompt"               jsonschema:"Instructions to execute when the event triggers."`
 	Effort     string `json:"effort,omitempty"     jsonschema:"Effort tier: 'low', 'medium', or 'high'. Defaults to 'medium'."`
 	Persistent *bool  `json:"persistent,omitempty" jsonschema:"Whether the event watch trigger remains active after firing (default false)."`
