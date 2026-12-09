@@ -1,0 +1,34 @@
+name: Desktop CI
+
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'apps/desktop/**'
+      - '.github/workflows/desktop-ci.yml'
+
+concurrency:
+  group: desktop-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  test:
+    name: Desktop Core Go Tests
+    runs-on: ${{ (github.repository == 'azylman/aerial' && github.event.pull_request.head.repo.full_name == 'azylman/aerial') && fromJSON('["self-hosted","ci"]') || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-toolchain
+
+      - name: Run Desktop Core Go Tests
+        run: |
+          set -euo pipefail
+          cd apps/desktop
+          go test -race -cover ./internal/...
