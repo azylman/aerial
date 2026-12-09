@@ -45,7 +45,7 @@ export default function EnginesStep() {
         setEngines(res.engines);
         const initialModels: Record<string, string> = {};
         for (const eng of res.engines) {
-          const fallback = eng.default_model ?? eng.models[0];
+          const fallback = eng.default_model ?? eng.models[0]?.id;
           if (fallback) {
             initialModels[eng.id] = fallback;
           }
@@ -290,8 +290,8 @@ export default function EnginesStep() {
                       }
                     >
                       {engine.models.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
+                        <option key={m.id} value={m.id}>
+                          {m.display_name}
                         </option>
                       ))}
                     </select>

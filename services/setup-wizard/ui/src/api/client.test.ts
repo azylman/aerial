@@ -141,7 +141,21 @@ describe('createApiClient', () => {
         engines: [
           null,
           { display_name: 'missing-id' },
-          { id: 'gemini', display_name: 'Gemini', default_model: 'gemini-2.5-pro', models: ['gemini-2.5-pro'], secret_keys: ['GEMINI_HARNESS_API_KEY'], supports_cli_login: true },
+          {
+            id: 'gemini',
+            display_name: 'Gemini',
+            auth_modes: ['api_key', 'oauth'],
+            default_model: 'gemini-2.5-pro',
+            models: [
+              null,
+              { display_name: 'missing-id' },
+              { id: 'gemini-2.5-pro', display_name: 'Gemini 2.5 Pro' },
+              { id: 'gemini-2.5-flash' },
+              'gemini-2.0-flash',
+              '',
+            ],
+            secret_keys: ['GEMINI_HARNESS_API_KEY'],
+          },
         ],
       }),
       jsonResponse({ engine: 'gemini', model: 'gemini-2.5-pro', stored_keys: ['GEMINI_HARNESS_API_KEY'], patch_needed: true, storage: 'infisical', pr: { number: 3 }, pr_skipped: true }),
@@ -177,7 +191,15 @@ describe('createApiClient', () => {
     expect((await client.getGitHubInstallations(99)).repos).toHaveLength(1);
     expect((await client.bootstrap({ config_repo_url: 'https://github.com/owner/aerial-config' })).bootstrapped).toBe(true);
     expect((await client.saveIdentity({ assistant_name: 'Aerial' })).path).toBe('rules/common/01-identity.md');
-    expect((await client.listEngines()).engines).toHaveLength(1);
+    const enginesRes = await client.listEngines();
+    expect(enginesRes.engines).toHaveLength(1);
+    expect(enginesRes.engines[0]?.supports_cli_login).toBe(true);
+    expect(enginesRes.engines[0]?.auth_modes).toEqual(['api_key', 'oauth']);
+    expect(enginesRes.engines[0]?.models).toEqual([
+      { id: 'gemini-2.5-pro', display_name: 'Gemini 2.5 Pro' },
+      { id: 'gemini-2.5-flash', display_name: 'gemini-2.5-flash' },
+      { id: 'gemini-2.0-flash', display_name: 'gemini-2.0-flash' },
+    ]);
     expect((await client.saveEngineAuth({ engine: 'gemini', secrets: { GEMINI_HARNESS_API_KEY: 'k' } })).storage).toBe('infisical');
     expect((await client.startCLILogin({ engine: 'gemini' })).id).toBe('sess-1');
     expect((await client.getCLILogin('sess-1')).status).toBe('running');
@@ -247,7 +269,12 @@ describe('createApiClient', () => {
     expect(parseGitHubInstallationsResponse({ installations: [{ id: 1 }], repos: [{ owner: 'o', name: 'n' }] }).configured).toBe(false);
     expect(parseBootstrapResponse({ identity_pr: {} }).bootstrapped).toBe(false);
     expect(parseIdentityResponse({ path: 'p', content: 'c' })).toEqual({ path: 'p', content: 'c' });
-    expect(parseEnginesResponse({ engines: [{ id: 'e' }] }).engines[0]?.display_name).toBe('e');
+    const minimalEngine = parseEnginesResponse({ engines: [{ id: 'e' }] }).engines[0];
+    expect(minimalEngine?.display_name).toBe('e');
+    expect(minimalEngine?.supports_cli_login).toBe(false);
+    expect(minimalEngine?.auth_modes).toEqual([]);
+    expect(minimalEngine?.models).toEqual([]);
+    expect(parseEnginesResponse({ engines: [{ id: 'c', supports_cli_login: true }] }).engines[0]?.supports_cli_login).toBe(true);
     expect(parseEngineAuthResponse({ engine: 'e', storage: 's' }).patch_needed).toBe(false);
     expect(parseCLILoginSession({ id: '1', engine: 'e', status: 'pending' }).saved).toBe(false);
     expect(parseAddonsResponse({ addons: [{ name: 'a', display_name: 'A' }] }).addons[0]?.multi_account).toBe(false);

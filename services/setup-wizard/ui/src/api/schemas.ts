@@ -119,13 +119,19 @@ export interface IdentityResponse {
   pr_skipped?: boolean;
 }
 
+export interface EngineModel {
+  id: string;
+  display_name: string;
+}
+
 export interface EngineInfo {
   id: string;
   display_name: string;
+  auth_modes: string[];
   default_model?: string;
-  models: string[];
+  models: EngineModel[];
   secret_keys: string[];
-  supports_cli_login?: boolean;
+  supports_cli_login: boolean;
 }
 
 export interface EnginesResponse {
@@ -448,6 +454,25 @@ export function parseIdentityResponse(value: unknown): IdentityResponse {
   return out;
 }
 
+function parseEngineModels(value: unknown): EngineModel[] {
+  if (!Array.isArray(value)) return [];
+  const models: EngineModel[] = [];
+  for (const item of value) {
+    if (typeof item === 'string') {
+      if (item) {
+        models.push({ id: item, display_name: item });
+      }
+      continue;
+    }
+    if (!isRecord(item)) continue;
+    const id = asString(item['id']);
+    if (!id) continue;
+    const displayName = asString(item['display_name']) ?? id;
+    models.push({ id, display_name: displayName });
+  }
+  return models;
+}
+
 export function parseEnginesResponse(value: unknown): EnginesResponse {
   if (!isRecord(value) || !Array.isArray(value['engines'])) {
     throw new Error('Invalid engines response');
@@ -457,16 +482,18 @@ export function parseEnginesResponse(value: unknown): EnginesResponse {
     if (!isRecord(item)) continue;
     const id = asString(item['id']);
     if (!id) continue;
+    const authModes = asStringArray(item['auth_modes']);
+    const supportsCli = authModes.includes('oauth') || Boolean(asBoolean(item['supports_cli_login']));
     const info: EngineInfo = {
       id,
       display_name: asString(item['display_name']) ?? id,
-      models: asStringArray(item['models']),
+      auth_modes: authModes,
+      models: parseEngineModels(item['models']),
       secret_keys: asStringArray(item['secret_keys']),
+      supports_cli_login: supportsCli,
     };
     const defaultModel = asString(item['default_model']);
     if (defaultModel !== undefined) info.default_model = defaultModel;
-    const supportsCli = asBoolean(item['supports_cli_login']);
-    if (supportsCli !== undefined) info.supports_cli_login = supportsCli;
     engines.push(info);
   }
   return { engines };
