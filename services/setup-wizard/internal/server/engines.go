@@ -35,7 +35,14 @@ func (s *Server) handleListEngines(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleEnginesAuth(w http.ResponseWriter, r *http.Request) {
+type engineAuthOutcome struct {
+	Result    harness.SaveCredentialsResult
+	Storage   string
+	PR        *githubapp.PRResult
+	PRSkipped bool
+}
+
+func (s *Server) saveEngineAuth(ctx context.Context, credReq harness.SaveCredentialsRequest, prInput configPRParams, projectIDInput string) (engineAuthOutcome, int, error) {
 	var (
 		upserter harness.SecretUpserter
 		storage  string
@@ -44,10 +51,9 @@ func (s *Server) handleEnginesAuth(w http.ResponseWriter, r *http.Request) {
 		upserter = s.deps.Infisical
 		storage = "infisical"
 	} else if s.deps.K8s != nil {
-		modeInfo, err := s.deps.K8s.DetectMode(r.Context())
+		modeInfo, err := s.deps.K8s.DetectMode(ctx)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, err)
-			return
+			return engineAuthOutcome{}, http.StatusBadGateway, err
 		}
 		// First-Boot staging fallback: merge-patch credentials into Secret/aerial-bootstrap-secrets
 		// before Infisical boots. Once Infisical and Flux are ready, DetectMode returns ModeDay2
@@ -58,43 +64,29 @@ func (s *Server) handleEnginesAuth(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if upserter == nil {
-		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("infisical client not configured"))
-		return
+		return engineAuthOutcome{}, http.StatusServiceUnavailable, oops.In(errDomain).New("infisical client not configured")
 	}
-	var req struct {
-		harness.SaveCredentialsRequest
-		configPRParams
 
-		ProjectID string `json:"project_id,omitempty"`
-	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err)
-		return
-	}
 	projectID := "bootstrap"
 	if storage == "infisical" {
-		projectID = strings.TrimSpace(req.ProjectID)
+		projectID = strings.TrimSpace(projectIDInput)
 		if projectID == "" {
-			projectID = s.resolveProjectID(r.Context(), "")
+			projectID = s.resolveProjectID(ctx, "")
 		}
-		if strings.TrimSpace(req.Environment) == "" {
-			req.Environment = s.deps.InfisicalEnv
+		if strings.TrimSpace(credReq.Environment) == "" {
+			credReq.Environment = s.deps.InfisicalEnv
 		}
 	}
-	result, err := harness.SaveEngineCredentials(r.Context(), upserter, projectID, req.SaveCredentialsRequest)
+	result, err := harness.SaveEngineCredentials(ctx, upserter, projectID, credReq)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err)
-		return
+		return engineAuthOutcome{}, http.StatusBadRequest, err
 	}
 
-	resp := map[string]any{
-		"engine":       result.Engine,
-		"model":        result.Model,
-		"stored_keys":  result.StoredKeys,
-		"patch_needed": result.PatchNeeded,
-		"storage":      storage,
+	outcome := engineAuthOutcome{
+		Result:  result,
+		Storage: storage,
 	}
-	prParams := s.resolvePRParams(req.configPRParams)
+	prParams := s.resolvePRParams(prInput)
 	if result.PatchNeeded && prParams.isConfigured() {
 		prOpts := githubapp.ConfigPROptions{
 			AppID:          prParams.AppID,
@@ -106,26 +98,55 @@ func (s *Server) handleEnginesAuth(w http.ResponseWriter, r *http.Request) {
 			Branch:         "setup/engine-" + result.Engine,
 			Title:          "Set default LLM engine to " + result.Engine,
 			Body:           "Update default engine/model in config.yaml via Setup Wizard.",
-			DirectCommit:   s.isFirstBoot(r.Context()),
+			DirectCommit:   s.isFirstBoot(ctx),
 		}
-		existingCfg, _, err := s.ghApp.ReadFile(r.Context(), prOpts, configYAMLPath)
+		existingCfg, _, err := s.ghApp.ReadFile(ctx, prOpts, configYAMLPath)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, err)
-			return
+			return engineAuthOutcome{}, http.StatusBadGateway, err
 		}
 		mergedCfg, err := harness.MergeConfigYAML(existingCfg, result.Engine, result.Model)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, err)
-			return
+			return engineAuthOutcome{}, http.StatusBadGateway, err
 		}
 		prOpts.Files = map[string]string{configYAMLPath: mergedCfg}
-		pr, err := s.ghApp.CreateConfigPR(r.Context(), prOpts)
+		pr, err := s.ghApp.CreateConfigPR(ctx, prOpts)
 		if err != nil {
-			writeError(w, http.StatusBadGateway, err)
-			return
+			return engineAuthOutcome{}, http.StatusBadGateway, err
 		}
-		resp["pr"] = pr
+		outcome.PR = &pr
 	} else if result.PatchNeeded {
+		outcome.PRSkipped = true
+	}
+	return outcome, http.StatusOK, nil
+}
+
+func (s *Server) handleEnginesAuth(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		harness.SaveCredentialsRequest
+		configPRParams
+
+		ProjectID string `json:"project_id,omitempty"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	outcome, status, err := s.saveEngineAuth(r.Context(), req.SaveCredentialsRequest, req.configPRParams, req.ProjectID)
+	if err != nil {
+		writeError(w, status, err)
+		return
+	}
+
+	resp := map[string]any{
+		"engine":       outcome.Result.Engine,
+		"model":        outcome.Result.Model,
+		"stored_keys":  outcome.Result.StoredKeys,
+		"patch_needed": outcome.Result.PatchNeeded,
+		"storage":      outcome.Storage,
+	}
+	if outcome.PR != nil {
+		resp["pr"] = *outcome.PR
+	} else if outcome.PRSkipped {
 		resp["pr_skipped"] = true
 	}
 	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))

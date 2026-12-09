@@ -4,6 +4,7 @@ load("//build:go_test.bzl", "go_test")
 go_library(
     name = "server",
     srcs = [
+        "clilogin.go",
         "engines.go",
         "github_app_client.go",
         "models_client.go",
@@ -15,6 +16,7 @@ go_library(
     deps = [
         "//pkg/githubauth",
         "//services/setup-wizard/internal/addons",
+        "//services/setup-wizard/internal/clilogin",
         "//services/setup-wizard/internal/discordbot",
         "//services/setup-wizard/internal/githubapp",
         "//services/setup-wizard/internal/guard",
@@ -29,6 +31,7 @@ go_test(
     name = "server_test",
     srcs = [
         "bootstrap_verify_test.go",
+        "clilogin_test.go",
         "direct_commit_test.go",
         "engines_test.go",
         "github_callback_test.go",
@@ -37,6 +40,7 @@ go_test(
     ],
     embed = [":server"],
     deps = [
+        "//services/setup-wizard/internal/clilogin",
         "//services/setup-wizard/internal/discordbot",
         "//services/setup-wizard/internal/githubapp",
         "//services/setup-wizard/internal/guard",

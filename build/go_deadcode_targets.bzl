@@ -253,6 +253,8 @@ GO_DEADCODE_TARGETS = [
     "//services/setup-wizard/cmd/setup-wizard:setup-wizard_test",
     "//services/setup-wizard/internal/addons:addons",
     "//services/setup-wizard/internal/addons:addons_test",
+    "//services/setup-wizard/internal/clilogin:clilogin",
+    "//services/setup-wizard/internal/clilogin:clilogin_test",
     "//services/setup-wizard/internal/discordbot:discordbot",
     "//services/setup-wizard/internal/discordbot:discordbot_test",
     "//services/setup-wizard/internal/githubapp:githubapp",
