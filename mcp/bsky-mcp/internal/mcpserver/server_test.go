@@ -498,6 +498,151 @@ func TestUploadBlob_ImageURL_Success(t *testing.T) {
 	})
 }
 
+func TestUploadBlob_DetectAspectRatio(t *testing.T) {
+	t.Parallel()
+
+	decodeB64 := func(s string) []byte {
+		b, err := base64.StdEncoding.DecodeString(s)
+		require.NoError(t, err)
+		return b
+	}
+
+	const (
+		png120x80           = "iVBORw0KGgoAAAANSUhEUgAAAHgAAABQCAYAAADSm7GJAAAAw0lEQVR4nOzRQREAAAwCoN36h7aELw8q8Mc0wYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIFCxYsWLBgwYIF14IzAChwAKG1hVGtAAAAAElFTkSuQmCC"
+		gif32x16            = "R0lGODlhIAAQAIAAAAAAAP///ywAAAAAIAAQAAACFISPqcvtD6OctNqLs968+w+G4kgVADs="
+		jpg64x96            = "/9j/2wCEAP////////////////////////////////////////////////////////////////////////////////////8B///////////////////////////////////////////////////////////////////////////////////////AABEIAGAAQAMBIgACEQEDEQH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AI6KKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooA//2Q=="
+		jpg96x64Orient6     = "/9j/4QAeRXhpZgAASUkqAAgAAAABABIBAwABAAAABgAAAP/bAIQA/////////////////////////////////////////////////////////////////////////////////////wH//////////////////////////////////////////////////////////////////////////////////////8AAEQgAQABgAwEiAAIRAQMRAf/EAaIAAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKCxAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6AQADAQEBAQEBAQEBAAAAAAAAAQIDBAUGBwgJCgsRAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/aAAwDAQACEQMRAD8AjooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigD//Z"
+		jpg96x64Orient3     = "/9j/4QAeRXhpZgAATU0AKgAAAAgAAQESAAMAAAABAAMAAP/bAIQA/////////////////////////////////////////////////////////////////////////////////////wH//////////////////////////////////////////////////////////////////////////////////////8AAEQgAQABgAwEiAAIRAQMRAf/EAaIAAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKCxAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6AQADAQEBAQEBAQEBAAAAAAAAAQIDBAUGBwgJCgsRAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/aAAwDAQACEQMRAD8AjooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigD//Z"
+		jpg96x64MultiO8     = "/9j/4QAqRXhpZgAASUkqAAgAAAACAA8BAgAEAAAAAAAAABIBAwABAAAACAAAAP/bAIQA/////////////////////////////////////////////////////////////////////////////////////wH//////////////////////////////////////////////////////////////////////////////////////8AAEQgAQABgAwEiAAIRAQMRAf/EAaIAAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKCxAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6AQADAQEBAQEBAQEBAAAAAAAAAQIDBAUGBwgJCgsRAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/aAAwDAQACEQMRAD8AjooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigD//Z"
+		jpg96x64BadEXIF     = "/9j/4QAKRXhpZgAAWFj/2wCEAP////////////////////////////////////////////////////////////////////////////////////8B///////////////////////////////////////////////////////////////////////////////////////AABEIAEAAYAMBIgACEQEDEQH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AI6KKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooA//2Q=="
+		jpg96x64BadMagic    = "/9j/4QAeRXhpZgAASUljAAgAAAABABIBAwABAAAABgAAAP/bAIQA/////////////////////////////////////////////////////////////////////////////////////wH//////////////////////////////////////////////////////////////////////////////////////8AAEQgAQABgAwEiAAIRAQMRAf/EAaIAAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKCxAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6AQADAQEBAQEBAQEBAAAAAAAAAQIDBAUGBwgJCgsRAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/aAAwDAQACEQMRAD8AjooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigD//Z"
+		jpg96x64BadEndian   = "/9j/4QAeRXhpZgAAWFgAKgAAAAgAAQESAAMAAAABAAYAAP/bAIQA/////////////////////////////////////////////////////////////////////////////////////wH//////////////////////////////////////////////////////////////////////////////////////8AAEQgAQABgAwEiAAIRAQMRAf/EAaIAAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKCxAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6AQADAQEBAQEBAQEBAAAAAAAAAQIDBAUGBwgJCgsRAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/aAAwDAQACEQMRAD8AjooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigD//Z"
+		jpg96x64BadIFDOff   = "/9j/4QAQRXhpZgAASUkqAOcDAAD/2wCEAP////////////////////////////////////////////////////////////////////////////////////8B///////////////////////////////////////////////////////////////////////////////////////AABEIAEAAYAMBIgACEQEDEQH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AI6KKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooA//2Q=="
+		jpg96x64NoOrientTag = "/9j/4QAeRXhpZgAASUkqAAgAAAABAA8BAgAEAAAAAAAAAP/bAIQA/////////////////////////////////////////////////////////////////////////////////////wH//////////////////////////////////////////////////////////////////////////////////////8AAEQgAQABgAwEiAAIRAQMRAf/EAaIAAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKCxAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6AQADAQEBAQEBAQEBAAAAAAAAAQIDBAUGBwgJCgsRAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/aAAwDAQACEQMRAD8AjooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigD//Z"
+	)
+
+	tests := []struct {
+		name     string
+		data     []byte
+		mimeType string
+		wantAR   *atproto.AspectRatio
+	}{
+		{
+			name:     "png_landscape",
+			data:     decodeB64(png120x80),
+			mimeType: "image/png",
+			wantAR:   &atproto.AspectRatio{Width: 120, Height: 80},
+		},
+		{
+			name:     "jpeg_portrait",
+			data:     decodeB64(jpg64x96),
+			mimeType: "image/jpeg",
+			wantAR:   &atproto.AspectRatio{Width: 64, Height: 96},
+		},
+		{
+			name:     "gif_wide",
+			data:     decodeB64(gif32x16),
+			mimeType: "image/gif",
+			wantAR:   &atproto.AspectRatio{Width: 32, Height: 16},
+		},
+		{
+			name:     "jpeg_exif_orientation_6_swaps_dimensions",
+			data:     decodeB64(jpg96x64Orient6),
+			mimeType: "image/jpeg",
+			wantAR:   &atproto.AspectRatio{Width: 64, Height: 96},
+		},
+		{
+			name:     "jpeg_exif_orientation_3_preserves_dimensions",
+			data:     decodeB64(jpg96x64Orient3),
+			mimeType: "image/jpeg",
+			wantAR:   &atproto.AspectRatio{Width: 96, Height: 64},
+		},
+		{
+			name:     "jpeg_exif_multitag_orientation_8_swaps_dimensions",
+			data:     decodeB64(jpg96x64MultiO8),
+			mimeType: "image/jpeg",
+			wantAR:   &atproto.AspectRatio{Width: 64, Height: 96},
+		},
+		{
+			name:     "jpeg_malformed_exif_preserves_dimensions",
+			data:     decodeB64(jpg96x64BadEXIF),
+			mimeType: "image/jpeg",
+			wantAR:   &atproto.AspectRatio{Width: 96, Height: 64},
+		},
+		{
+			name:     "jpeg_bad_tiff_magic_preserves_dimensions",
+			data:     decodeB64(jpg96x64BadMagic),
+			mimeType: "image/jpeg",
+			wantAR:   &atproto.AspectRatio{Width: 96, Height: 64},
+		},
+		{
+			name:     "jpeg_bad_tiff_endian_preserves_dimensions",
+			data:     decodeB64(jpg96x64BadEndian),
+			mimeType: "image/jpeg",
+			wantAR:   &atproto.AspectRatio{Width: 96, Height: 64},
+		},
+		{
+			name:     "jpeg_bad_ifd_offset_preserves_dimensions",
+			data:     decodeB64(jpg96x64BadIFDOff),
+			mimeType: "image/jpeg",
+			wantAR:   &atproto.AspectRatio{Width: 96, Height: 64},
+		},
+		{
+			name:     "jpeg_exif_without_orientation_tag_preserves_dimensions",
+			data:     decodeB64(jpg96x64NoOrientTag),
+			mimeType: "image/jpeg",
+			wantAR:   &atproto.AspectRatio{Width: 96, Height: 64},
+		},
+		{
+			name:     "webp_unrecognized_omitted",
+			data:     []byte("RIFF\x00\x00\x00\x00WEBPVP8 "),
+			mimeType: "image/webp",
+			wantAR:   nil,
+		},
+		{
+			name:     "corrupt_bytes_omitted",
+			data:     []byte("not-an-image"),
+			mimeType: "image/png",
+			wantAR:   nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stub := &stubClient{}
+			sess := connectTestMCP(t, stub)
+
+			res, err := sess.CallTool(t.Context(), &mcp.CallToolParams{
+				Name: "bsky_upload_blob",
+				Arguments: map[string]any{
+					"data_base64": base64.StdEncoding.EncodeToString(tc.data),
+					"mime_type":   tc.mimeType,
+				},
+			})
+			require.NoError(t, err)
+			require.False(t, res.IsError)
+			require.NotEmpty(t, res.Content)
+
+			tcText, ok := res.Content[0].(*mcp.TextContent)
+			require.True(t, ok)
+
+			var out mcpserver.UploadBlobOutput
+			require.NoError(t, json.Unmarshal([]byte(tcText.Text), &out))
+			require.NotNil(t, out.Image)
+			assert.Equal(t, tc.mimeType, out.Image.MimeType)
+			assert.Equal(t, len(tc.data), out.Image.Size)
+			assert.Equal(t, tc.wantAR, out.AspectRatio)
+
+			if tc.wantAR == nil {
+				var raw map[string]any
+				require.NoError(t, json.Unmarshal([]byte(tcText.Text), &raw))
+				assert.NotContains(t, raw, "aspectRatio")
+			}
+		})
+	}
+}
+
 func TestUploadBlob_ImageURL_SSRFAndErrors(t *testing.T) {
 	t.Parallel()
 
