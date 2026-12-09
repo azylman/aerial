@@ -28,10 +28,6 @@ EOF
 #!/usr/bin/env bash
 echo "${MOCK_SW_VERS:-15.0}"
 EOF
-  cat > "${dir}/bin/softwareupdate" <<EOF
-#!/usr/bin/env bash
-echo "softwareupdate \$*" >> "${dir}/calls.log"
-EOF
   cat > "${dir}/bin/curl" <<EOF
 #!/usr/bin/env bash
 url="\$2"; out="\$4"; cp "${dir}/releases/\$(basename "\${url}")" "\${out}"
@@ -40,18 +36,9 @@ EOF
 #!/usr/bin/env bash
 sha256sum -c -
 EOF
-  cat > "${dir}/bin/xattr" <<EOF
-#!/usr/bin/env bash
-echo "xattr \$*" >> "${dir}/calls.log"
-EOF
-  cat > "${dir}/bin/codesign" <<EOF
-#!/usr/bin/env bash
-echo "codesign \$*" >> "${dir}/calls.log"
-EOF
-  cat > "${dir}/bin/open" <<EOF
-#!/usr/bin/env bash
-echo "open \$*" >> "${dir}/calls.log"
-EOF
+  for cmd in softwareupdate xattr codesign open; do
+    printf '#!/usr/bin/env bash\necho "%s $*" >> "%s/calls.log"\n' "${cmd}" "${dir}" > "${dir}/bin/${cmd}"
+  done
   chmod +x "${dir}/bin/"*
 }
 
@@ -71,15 +58,23 @@ if grep -q -- "--deep" "${T1}/calls.log"; then
   echo "FAIL: codesign must never use --deep" >&2; exit 1
 fi
 
-# 2. Reject macOS < 13.5.
-if PATH="${T1}/bin:${PATH}" MOCK_SW_VERS="13.4" bash "${INSTALLER}" 2>/dev/null; then
+# 2. Reject macOS < 13.5 without side effects.
+T2="${TMP_ROOT}/t2"; setup_fixture "${T2}"
+if err="$(PATH="${T2}/bin:${PATH}" MOCK_SW_VERS="13.4" AERIAL_RELEASE_URL="https://example.test" \
+  AERIAL_INSTALL_DIR="${T2}/apps" AERIAL_ROSETTA_PATH="${T2}/missing-rosetta" bash "${INSTALLER}" 2>&1)"; then
   echo "FAIL: expected macOS 13.4 to be rejected" >&2; exit 1
 fi
+grep -q "macOS 13.5 or newer is required" <<< "${err}"
+[[ ! -e "${T2}/calls.log" && ! -e "${T2}/apps/Aerial.app" ]]
 
-# 3. Reject unsupported architecture.
-if PATH="${T1}/bin:${PATH}" MOCK_ARCH="i386" bash "${INSTALLER}" 2>/dev/null; then
+# 3. Reject unsupported architecture without side effects.
+T3="${TMP_ROOT}/t3"; setup_fixture "${T3}"
+if err="$(PATH="${T3}/bin:${PATH}" MOCK_ARCH="i386" AERIAL_RELEASE_URL="https://example.test" \
+  AERIAL_INSTALL_DIR="${T3}/apps" AERIAL_ROSETTA_PATH="${T3}/missing-rosetta" bash "${INSTALLER}" 2>&1)"; then
   echo "FAIL: expected i386 to be rejected" >&2; exit 1
 fi
+grep -q "unsupported macOS architecture: i386" <<< "${err}"
+[[ ! -e "${T3}/calls.log" && ! -e "${T3}/apps/Aerial.app" ]]
 
 # 4. Reject checksum mismatch.
 T4="${TMP_ROOT}/t4"
