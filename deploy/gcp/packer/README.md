@@ -9,6 +9,7 @@ This directory builds a pre-baked Ubuntu 26.04 LTS Compute Engine golden image (
 - **Flux CLI** (`/usr/local/bin/flux`).
 - **GCP Artifact Registry Kubelet credential provider** at k3s default paths (`/var/lib/rancher/credentialprovider/bin/auth-provider-gcp` and `/var/lib/rancher/credentialprovider/config.yaml` matching `*.pkg.dev` and `*.gcr.io` using the GCE metadata server).
 - **Setup Wizard bootstrap manifest** (`/opt/aerial/bootstrap/setup-wizard.yaml`).
+- **Pre-seeded Setup Wizard & CLI harness OCI images** (`aerial-setup-wizard` and the four `aerial-harness-*` CLI ImageVolumes — `agy`, `claude`, `codex`, `muse` — compressed as `.tar.zst` archives in `/var/lib/rancher/k3s/agent/images/` for instant first-boot wizard startup without cold registry pulls).
 - **Persistent host directories** (`/var/lib/aerial/{brain-data,ci-cache,codex-auth}` owned by `1000:1000`).
 
 ## One-Time GitHub Actions WIF Setup
