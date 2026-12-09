@@ -10,10 +10,10 @@ const SAMPLE_ENGINES = {
       id: 'agy',
       display_name: 'Antigravity',
       auth_modes: ['oauth', 'api_key'],
-      default_model: 'gemini-2.5-pro',
+      default_model: 'gemini-4-neon-medium',
       models: [
-        { id: 'gemini-2.5-pro', display_name: 'Gemini 2.5 Pro' },
-        { id: 'gemini-2.5-flash', display_name: 'Gemini 2.5 Flash' },
+        { id: 'gemini-4-neon-medium', display_name: 'Gemini 4 Neon (Medium)' },
+        { id: 'gemini-4-neon-high', display_name: 'Gemini 4 Neon (High)' },
       ],
       secret_keys: ['GEMINI_HARNESS_API_KEY'],
     },
@@ -90,11 +90,11 @@ describe('EnginesStep', () => {
       expect(screen.getByText('Antigravity')).toBeTruthy();
     });
     expect(screen.getByText('Configured')).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Gemini 2.5 Pro' })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Gemini 2.5 Flash' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Gemini 4 Neon (Medium)' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Gemini 4 Neon (High)' })).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Default Model'), {
-      target: { value: 'gemini-2.5-flash' },
+      target: { value: 'gemini-4-neon-high' },
     });
 
     const saveButton = screen.getByRole('button', { name: 'Save Credentials' });

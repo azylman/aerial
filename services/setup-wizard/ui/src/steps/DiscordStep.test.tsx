@@ -50,7 +50,7 @@ describe('DiscordStep', () => {
     render(<DiscordStep />);
 
     expect(screen.getByRole('heading', { name: 'Connect Discord' })).toBeTruthy();
-    expect(screen.getByText('Stored write-only')).toBeTruthy();
+    expect(screen.getByText('Saved securely')).toBeTruthy();
 
     const input = screen.getByLabelText('Discord Bot Token') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'bot-secret-token' } });
