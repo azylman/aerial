@@ -6,6 +6,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -249,6 +254,14 @@ func TestAccountHandler_AllToolsSuccess(t *testing.T) {
 		require.NoError(t, err, "tool %s", tc.name)
 		assert.False(t, res.IsError, "tool %s", tc.name)
 		require.NotEmpty(t, res.Content, "tool %s", tc.name)
+		if tc.name == "bsky_upload_blob" {
+			tcText, ok := res.Content[0].(*mcp.TextContent)
+			require.True(t, ok)
+			var out mcpserver.UploadBlobOutput
+			require.NoError(t, json.Unmarshal([]byte(tcText.Text), &out))
+			require.NotNil(t, out.Image)
+			assert.Nil(t, out.AspectRatio)
+		}
 	}
 
 	assert.Equal(t, []byte("abc"), stub.blobData)
@@ -488,6 +501,13 @@ func TestUploadBlob_ImageURL_Success(t *testing.T) {
 			assert.False(t, res.IsError)
 			assert.Equal(t, pngBytes, stub.blobData)
 			assert.Equal(t, tc.wantMIME, stub.blobMime)
+			require.NotEmpty(t, res.Content)
+			tcText, ok := res.Content[0].(*mcp.TextContent)
+			require.True(t, ok)
+			var rawOut map[string]any
+			require.NoError(t, json.Unmarshal([]byte(tcText.Text), &rawOut))
+			assert.Contains(t, rawOut, "image")
+			assert.NotContains(t, rawOut, "aspectRatio")
 		})
 	}
 
@@ -496,6 +516,102 @@ func TestUploadBlob_ImageURL_Success(t *testing.T) {
 		defer uaMu.Unlock()
 		assert.Equal(t, "bsky-mcp/1.0", gotUA)
 	})
+}
+
+func TestUploadBlob_DetectAspectRatio(t *testing.T) {
+	t.Parallel()
+
+	encodePNG := func(w, h int) []byte {
+		var buf bytes.Buffer
+		require.NoError(t, png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, w, h))))
+		return buf.Bytes()
+	}
+	encodeJPEG := func(w, h int) []byte {
+		var buf bytes.Buffer
+		require.NoError(t, jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, w, h)), nil))
+		return buf.Bytes()
+	}
+	encodeGIF := func(w, h int) []byte {
+		var buf bytes.Buffer
+		pal := color.Palette{color.Black, color.White}
+		require.NoError(t, gif.Encode(&buf, image.NewPaletted(image.Rect(0, 0, w, h), pal), nil))
+		return buf.Bytes()
+	}
+
+	tests := []struct {
+		name     string
+		data     []byte
+		mimeType string
+		wantAR   *atproto.AspectRatio
+	}{
+		{
+			name:     "png_landscape",
+			data:     encodePNG(120, 80),
+			mimeType: "image/png",
+			wantAR:   &atproto.AspectRatio{Width: 120, Height: 80},
+		},
+		{
+			name:     "jpeg_portrait",
+			data:     encodeJPEG(64, 96),
+			mimeType: "image/jpeg",
+			wantAR:   &atproto.AspectRatio{Width: 64, Height: 96},
+		},
+		{
+			name:     "gif_wide",
+			data:     encodeGIF(32, 16),
+			mimeType: "image/gif",
+			wantAR:   &atproto.AspectRatio{Width: 32, Height: 16},
+		},
+		{
+			name:     "webp_unrecognized_omitted",
+			data:     []byte("RIFF\x00\x00\x00\x00WEBPVP8 "),
+			mimeType: "image/webp",
+			wantAR:   nil,
+		},
+		{
+			name:     "corrupt_bytes_omitted",
+			data:     []byte("not-an-image"),
+			mimeType: "image/png",
+			wantAR:   nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stub := &stubClient{}
+			sess := connectTestMCP(t, stub)
+
+			res, err := sess.CallTool(t.Context(), &mcp.CallToolParams{
+				Name: "bsky_upload_blob",
+				Arguments: map[string]any{
+					"data_base64": base64.StdEncoding.EncodeToString(tc.data),
+					"mime_type":   tc.mimeType,
+				},
+			})
+			require.NoError(t, err)
+			require.False(t, res.IsError)
+			require.NotEmpty(t, res.Content)
+
+			tcText, ok := res.Content[0].(*mcp.TextContent)
+			require.True(t, ok)
+
+			var out mcpserver.UploadBlobOutput
+			require.NoError(t, json.Unmarshal([]byte(tcText.Text), &out))
+			require.NotNil(t, out.Image)
+			assert.Equal(t, tc.mimeType, out.Image.MimeType)
+			assert.Equal(t, len(tc.data), out.Image.Size)
+			assert.Equal(t, tc.wantAR, out.AspectRatio)
+
+			var raw map[string]any
+			require.NoError(t, json.Unmarshal([]byte(tcText.Text), &raw))
+			if tc.wantAR == nil {
+				assert.NotContains(t, raw, "aspectRatio")
+			} else {
+				assert.Contains(t, raw, "aspectRatio")
+			}
+		})
+	}
 }
 
 func TestUploadBlob_ImageURL_SSRFAndErrors(t *testing.T) {

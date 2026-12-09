@@ -123,10 +123,17 @@ type BlobRef struct {
 	Size     int               `json:"size"`
 }
 
+// AspectRatio describes image dimensions in pixels for app.bsky.embed.images.
+type AspectRatio struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
 // PostImage describes an image attachment for CreatePost.
 type PostImage struct {
-	Alt   string  `json:"alt"`
-	Image BlobRef `json:"image"`
+	Alt         string       `json:"alt"`
+	Image       BlobRef      `json:"image"`
+	AspectRatio *AspectRatio `json:"aspectRatio,omitempty"`
 }
 
 // CreatePostInput holds parameters for CreatePost.
@@ -530,6 +537,11 @@ func (c *Client) CreatePost(ctx context.Context, in CreatePostInput) (*CreatePos
 	}
 	if len(in.Images) > maxPostImages {
 		return nil, oops.In(errDomain).Errorf("at most %d images are allowed per post", maxPostImages)
+	}
+	for _, img := range in.Images {
+		if img.AspectRatio != nil && (img.AspectRatio.Width <= 0 || img.AspectRatio.Height <= 0) {
+			return nil, oops.In(errDomain).New("image aspectRatio width and height must be positive")
+		}
 	}
 
 	record := map[string]any{

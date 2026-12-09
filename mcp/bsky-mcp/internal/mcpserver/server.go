@@ -1,10 +1,16 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	// Register stdlib image decoders for image.DecodeConfig dimension detection.
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"mime"
 	"net"
@@ -108,8 +114,25 @@ type CreatePostArgs struct {
 	Text       string              `json:"text"                   jsonschema:"Post text (max 300 characters; URLs, @mentions, and #tags are auto-faceted)."`
 	ReplyToURI string              `json:"reply_to_uri,omitempty" jsonschema:"Optional AT-URI or bsky.app post URL to reply to."`
 	QuoteURI   string              `json:"quote_uri,omitempty"    jsonschema:"Optional AT-URI or bsky.app post URL to quote."`
-	Images     []atproto.PostImage `json:"images,omitempty"       jsonschema:"Optional uploaded image attachments (max 4, from bsky_upload_blob)."`
+	Images     []atproto.PostImage `json:"images,omitempty"       jsonschema:"Optional uploaded image attachments (max 4). Each item accepts alt, image (BlobRef), and optional aspectRatio ({width, height}) returned by bsky_upload_blob."`
 	Langs      []string            `json:"langs,omitempty"        jsonschema:"Optional BCP-47 language codes (e.g. ['en'])."`
+}
+
+// UploadBlobOutput is returned by bsky_upload_blob.
+type UploadBlobOutput struct {
+	Image       *atproto.BlobRef     `json:"image"`
+	AspectRatio *atproto.AspectRatio `json:"aspectRatio,omitempty"`
+}
+
+func detectAspectRatio(data []byte) *atproto.AspectRatio {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return nil
+	}
+	return &atproto.AspectRatio{
+		Width:  cfg.Width,
+		Height: cfg.Height,
+	}
 }
 
 // DeletePostArgs are the arguments for bsky_delete_post.
@@ -398,7 +421,7 @@ func registerWriteTools(srv *mcp.Server, client BlueskyClient, fetchImage ImageF
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "bsky_upload_blob",
-		Description: "Upload an image or media blob (max 1,000,000 bytes) from either data_base64 or an HTTPS image_url to attach in bsky_create_post.",
+		Description: "Upload an image or media blob (max 1,000,000 bytes) from either data_base64 or an HTTPS image_url to attach in bsky_create_post. Returns {\"image\": BlobRef, \"aspectRatio\": {\"width\": int, \"height\": int}} (aspectRatio omitted if dimensions cannot be detected) matching PostImage fields for bsky_create_post.images[].",
 		Annotations: writeAnnotations(false, false),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args UploadBlobArgs) (*mcp.CallToolResult, any, error) {
 		hasData := strings.TrimSpace(args.DataBase64) != ""
@@ -429,7 +452,10 @@ func registerWriteTools(srv *mcp.Server, client BlueskyClient, fetchImage ImageF
 		if err != nil {
 			return errResult(fmt.Sprintf("bsky_upload_blob failed: %v", err)), nil, nil
 		}
-		return jsonResult(blob), nil, nil
+		return jsonResult(UploadBlobOutput{
+			Image:       blob,
+			AspectRatio: detectAspectRatio(raw),
+		}), nil, nil
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{

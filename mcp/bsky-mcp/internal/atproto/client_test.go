@@ -207,6 +207,7 @@ func TestCreatePost_FacetsReplyQuoteAndImages(t *testing.T) {
 				MimeType: "image/png",
 				Size:     42,
 			},
+			AspectRatio: &atproto.AspectRatio{Width: 1600, Height: 900},
 		}},
 		Langs: []string{"en"},
 	})
@@ -235,6 +236,14 @@ func TestCreatePost_FacetsReplyQuoteAndImages(t *testing.T) {
 	embed, ok := capturedRecord["embed"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, "app.bsky.embed.recordWithMedia", embed["$type"])
+	media, ok := embed["media"].(map[string]any)
+	require.True(t, ok)
+	images, ok := media["images"].([]any)
+	require.True(t, ok)
+	require.Len(t, images, 1)
+	img0, ok := images[0].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, map[string]any{"width": float64(1600), "height": float64(900)}, img0["aspectRatio"])
 
 	reply, ok := capturedRecord["reply"].(map[string]any)
 	require.True(t, ok)
@@ -291,6 +300,20 @@ func TestCreatePost_ValidationAndEmbedVariants(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "at most 4 images")
 
+	for _, badAR := range []atproto.AspectRatio{
+		{Width: 0, Height: 100},
+		{Width: 100, Height: 0},
+		{Width: -1, Height: 100},
+		{Width: 100, Height: -5},
+	} {
+		ar := badAR
+		_, err = client.CreatePost(t.Context(), atproto.CreatePostInput{
+			Text:   "bad aspect ratio",
+			Images: []atproto.PostImage{{Alt: "pic", AspectRatio: &ar}},
+		})
+		require.ErrorContains(t, err, "aspectRatio width and height must be positive")
+	}
+
 	// Quote-only embed
 	out, err := client.CreatePost(t.Context(), atproto.CreatePostInput{
 		Text:     "quoting",
@@ -313,6 +336,12 @@ func TestCreatePost_ValidationAndEmbedVariants(t *testing.T) {
 	embed, ok = lastRecord["embed"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, "app.bsky.embed.images", embed["$type"])
+	imgs, ok := embed["images"].([]any)
+	require.True(t, ok)
+	require.Len(t, imgs, 1)
+	imgMap, ok := imgs[0].(map[string]any)
+	require.True(t, ok)
+	assert.NotContains(t, imgMap, "aspectRatio")
 	reply, ok := lastRecord["reply"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, reply["parent"], reply["root"])
