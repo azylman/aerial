@@ -826,6 +826,7 @@ spec:
                   - vmsingle
                   - gatus
                   - coverage-ingest
+                  - setup-wizard
       ports:
         - port: 4028
           protocol: TCP

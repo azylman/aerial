@@ -6,6 +6,7 @@ go_library(
     srcs = [
         "app.go",
         "drain_poller.go",
+        "models.go",
     ],
     importpath = "github.com/azylman/aerial/services/eri-restate/internal/app",
     visibility = ["//services/eri-restate:__subpackages__"],
@@ -46,6 +47,7 @@ go_test(
         "bazel_downloader_test.go",
         "drain_poller_test.go",
         "idle_eviction_test.go",
+        "models_test.go",
         "store_fixture_test.go",
     ],
     embed = [":app"],

@@ -133,11 +133,12 @@ func NewEriRestateServer(pool *queue.WorkerPool, agentName string, llmFn runner.
 
 // HealthMuxOptions configures the health and internal endpoint HTTP mux.
 type HealthMuxOptions struct {
-	AgentName     string
-	MCPRoutes     *env.MCPProxyRoutes
-	ActiveTurns   *runner.ActiveTurnRegistry
-	ReloadTrigger *bootstrap.ReloadTrigger
-	Pool          *queue.WorkerPool
+	AgentName       string
+	MCPRoutes       *env.MCPProxyRoutes
+	ActiveTurns     *runner.ActiveTurnRegistry
+	ReloadTrigger   *bootstrap.ReloadTrigger
+	Pool            *queue.WorkerPool
+	ModelDiscoverer *ModelDiscoverer
 	// Config supplies the live GitHub PAT for the loopback-only GitHub egress
 	// proxy. A nil Config still mounts the routes; they answer 503.
 	Config *config.Config
@@ -175,6 +176,18 @@ func SetupHealthMux(opts HealthMuxOptions) *http.ServeMux {
 			return
 		}
 		httpkit.WriteJSON(w, http.StatusOK, metrics.LatestQuotaSnapshot())
+	})
+
+	// /internal/models is a cross-pod cluster endpoint invoked by setup-wizard over
+	// Service/eri-restate-health:4028 (isolated by Kubernetes NetworkPolicy). Like
+	// /internal/quota, it must NOT be wrapped in httpkit.LoopbackOnly.
+	mux.HandleFunc("/internal/models", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		httpkit.WriteJSON(w, http.StatusOK, opts.ModelDiscoverer.Discover(r.Context()))
 	})
 
 	if opts.MCPRoutes != nil {
@@ -705,13 +718,16 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 		return oops.In(errDomain).Wrapf(err, "create restate handler")
 	}
 
+	modelDiscoverer := NewModelDiscoverer(appCfg, pools.ephemeralHome, pools.discordHome, pools.poolEnv)
+
 	healthMux := SetupHealthMux(HealthMuxOptions{
-		AgentName:     cfg.AgentName,
-		MCPRoutes:     mcpRoutes,
-		ActiveTurns:   activeTurns,
-		ReloadTrigger: reloadTrigger,
-		Pool:          workerPool,
-		Config:        appCfg,
+		AgentName:       cfg.AgentName,
+		MCPRoutes:       mcpRoutes,
+		ActiveTurns:     activeTurns,
+		ReloadTrigger:   reloadTrigger,
+		Pool:            workerPool,
+		ModelDiscoverer: modelDiscoverer,
+		Config:          appCfg,
 	})
 
 	return runServers(ctx, cfg, restateHandler, healthMux)

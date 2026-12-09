@@ -457,13 +457,10 @@ func NewAgyUsageRunner(agyBin, homeDir string, baseEnv []string) UsageRunnerFunc
 	return newExecUsageRunner(agyBin, "agy", homeDir, baseEnv, "--log-file", os.DevNull, "--print", "/usage", "--output-format", "json")
 }
 
-// newExecUsageRunner runs a CLI usage subcommand with HOME pinned to homeDir.
-func newExecUsageRunner(bin, defaultBin, homeDir string, baseEnv []string, args ...string) UsageRunnerFunc {
-	resolved := strings.TrimSpace(bin)
-	if resolved == "" {
-		resolved = defaultBin
-	}
-	var env []string
+// SanitizeCLIEnv strips per-home environment overrides from baseEnv and pins
+// HOME, XDG_CONFIG_HOME, XDG_DATA_HOME, and MUSE_AUTH_PATH to homeDir when set.
+func SanitizeCLIEnv(baseEnv []string, homeDir string) []string {
+	env := make([]string, 0, len(baseEnv)+4)
 	for _, e := range baseEnv {
 		if !strings.HasPrefix(e, "HOME=") &&
 			!strings.HasPrefix(e, "XDG_CONFIG_HOME=") &&
@@ -480,6 +477,16 @@ func newExecUsageRunner(bin, defaultBin, homeDir string, baseEnv []string, args 
 			"MUSE_AUTH_PATH="+filepath.Join(h, ".config", "muse", "auth.json"),
 		)
 	}
+	return env
+}
+
+// newExecUsageRunner runs a CLI usage subcommand with HOME pinned to homeDir.
+func newExecUsageRunner(bin, defaultBin, homeDir string, baseEnv []string, args ...string) UsageRunnerFunc {
+	resolved := strings.TrimSpace(bin)
+	if resolved == "" {
+		resolved = defaultBin
+	}
+	env := SanitizeCLIEnv(baseEnv, homeDir)
 	return func(ctx context.Context) ([]byte, error) {
 		runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
