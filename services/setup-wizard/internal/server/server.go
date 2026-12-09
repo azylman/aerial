@@ -39,6 +39,8 @@ const (
 	defaultHTTPTimeout   = 15 * time.Second
 	identityRulePath     = "rules/common/01-identity.md"
 	clusterOverridesPath = "k8s/cluster-overrides.yaml"
+	vanadisConfigPath    = "services/vanadis/vanadis.yaml"
+	templateOwnerToken   = "your-github-username"
 	statusDeferred       = "deferred"
 	statusProvisioned    = "provisioned"
 	addonBluesky         = "bluesky"
@@ -559,9 +561,6 @@ func (s *Server) requireFirstBootMode(w http.ResponseWriter, r *http.Request, ac
 
 func parseGitHubRepoURL(rawURL string) (string, string, bool) {
 	trimmed := strings.TrimSpace(rawURL)
-	if trimmed == "" {
-		return "", "", false
-	}
 	var pathPart string
 	switch {
 	case strings.HasPrefix(trimmed, "git@github.com:"):
@@ -582,19 +581,19 @@ func parseGitHubRepoURL(rawURL string) (string, string, bool) {
 }
 
 func populateRepoFromURL(p *configPRParams, rawURL string) {
-	if strings.TrimSpace(p.Owner) != "" && strings.TrimSpace(p.Repo) != "" {
-		return
-	}
-	owner, repo, ok := parseGitHubRepoURL(rawURL)
-	if !ok {
-		return
-	}
-	if strings.TrimSpace(p.Owner) == "" {
+	if owner, repo, ok := parseGitHubRepoURL(rawURL); ok {
 		p.Owner = owner
-	}
-	if strings.TrimSpace(p.Repo) == "" {
 		p.Repo = repo
 	}
+}
+
+func replaceTemplatePlaceholders(content, owner, repo string) string {
+	updated := strings.ReplaceAll(
+		content,
+		"https://github.com/"+templateOwnerToken+"/aerial-config.git",
+		"https://github.com/"+owner+"/"+repo+".git",
+	)
+	return strings.ReplaceAll(updated, templateOwnerToken, owner)
 }
 
 func validateBootstrapGitHubApp(p configPRParams) error {
@@ -860,12 +859,20 @@ func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRPar
 	}
 	overridesPlaced := false
 	if exists {
-		patched, changed, placed := patchClusterOverridesGitHubApp(existingOverrides, prParams.AppID, prParams.InstallationID)
+		withRepo := replaceTemplatePlaceholders(existingOverrides, prParams.Owner, prParams.Repo)
+		patched, changed, placed := patchClusterOverridesGitHubApp(withRepo, prParams.AppID, prParams.InstallationID)
 		overridesPlaced = placed
-		if changed {
+		if changed || withRepo != existingOverrides {
 			files[clusterOverridesPath] = patched
 			resp["overrides_pr_included"] = true
 		}
+	}
+	existingVanadis, vanadisExists, err := s.ghApp.ReadFile(ctx, prOpts, vanadisConfigPath)
+	if err != nil {
+		return err
+	}
+	if vanadisExists && strings.Contains(existingVanadis, templateOwnerToken) {
+		files[vanadisConfigPath] = strings.ReplaceAll(existingVanadis, templateOwnerToken, prParams.Owner)
 	}
 	resp["overrides_patched"] = overridesPlaced
 	if !overridesPlaced {

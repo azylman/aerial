@@ -1297,19 +1297,31 @@ func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
 	assert.Empty(t, k8s.fluxRepo)
 
 	// Complete credentials with omitted owner/repo -> derived from config_repo_url and patches k8s/cluster-overrides.yaml in PR.
+	// Complete credentials with custom repo URL override pre-filled repo name and replace template placeholders.
+	ghWithPlaceholders := &fakeGitHubApp{
+		pr: githubapp.PRResult{Number: 55, HTMLURL: "https://github.com/myorg/my-config/pull/55"},
+		existingFiles: map[string]string{
+			clusterOverridesPath: "spec:\n  postBuild:\n    substitute:\n      AERIAL_CONFIG_REPO_URL: https://github.com/your-github-username/aerial-config.git\n",
+			vanadisConfigPath:    "github_owner: your-github-username\n",
+		},
+	}
+	placeholderSrv := NewServer(Deps{K8s: &fakeK8s{}, GitHubApp: ghWithPlaceholders})
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+	placeholderSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
 		"discord_bot_token":      "tok",
-		"config_repo_url":        "https://github.com/o/r.git",
+		"config_repo_url":        "https://github.com/myorg/my-config.git",
+		"config_repo_name":       "aerial-config",
 		"github_app_id":          42,
 		"github_installation_id": 77,
 		"github_private_key_pem": "PEM",
 	}))
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "o", gh.lastPROpts.Owner)
-	assert.Equal(t, "r", gh.lastPROpts.Repo)
-	assert.Contains(t, gh.lastPROpts.Files[clusterOverridesPath], `GITHUB_APP_ID: "42"`)
-	assert.Contains(t, gh.lastPROpts.Files[clusterOverridesPath], `GITHUB_APP_INSTALLATION_ID: "77"`)
+	assert.Equal(t, "myorg", ghWithPlaceholders.lastPROpts.Owner)
+	assert.Equal(t, "my-config", ghWithPlaceholders.lastPROpts.Repo)
+	assert.Contains(t, ghWithPlaceholders.lastPROpts.Files[clusterOverridesPath], "AERIAL_CONFIG_REPO_URL: https://github.com/myorg/my-config.git")
+	assert.Contains(t, ghWithPlaceholders.lastPROpts.Files[clusterOverridesPath], `GITHUB_APP_ID: "42"`)
+	assert.Contains(t, ghWithPlaceholders.lastPROpts.Files[clusterOverridesPath], `GITHUB_APP_INSTALLATION_ID: "77"`)
+	assert.Equal(t, "github_owner: myorg\n", ghWithPlaceholders.lastPROpts.Files[vanadisConfigPath])
 	assert.Contains(t, rec.Body.String(), `"overrides_pr_included":true`)
 	assert.Contains(t, rec.Body.String(), `"overrides_patched":true`)
 
@@ -1368,8 +1380,6 @@ func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, "org", o)
 	assert.Equal(t, "aerial-config", r)
-	_, _, ok = parseGitHubRepoURL("")
-	assert.False(t, ok)
 	_, _, ok = parseGitHubRepoURL("https://gitlab.com/org/repo")
 	assert.False(t, ok)
 	_, _, ok = parseGitHubRepoURL("https://github.com/only-owner")

@@ -169,7 +169,7 @@ export AERIAL_POD_CREATE_TIMEOUT_SECONDS="1500"`,
           steps: [
             'Run the quickstart script command shown below (leave `GITHUB_PAT` unset for the default web Setup Wizard, or export `GITHUB_PAT` for headless CLI mode).',
             'Wait for the script to install `k3s` and the `flux` CLI if either binary is missing from `PATH`.',
-            'Default web wizard mode: open the printed `localhost` port-forward URL, complete the GitHub App manifest flow and Discord token check, merge the generated bootstrap config PR, and configure your LLM engine.',
+            'Default web wizard mode: create a private config repo from `azylman/aerial-config-example`, open the printed `localhost` port-forward URL, complete the GitHub App manifest flow and install the App on your config repo, run the Discord token check, click Bootstrap Cluster, merge the generated bootstrap config PR, and configure your LLM engine.',
             'Headless mode (`GITHUB_PAT` exported): wait for the script to create your private `aerial-config` repository, seed `Secret/aerial-bootstrap-secrets`, run `flux bootstrap github` against `clusters/default`, and complete the interactive `agy` CLI auth prompt once the worker pod is Ready.',
           ],
           codeSnippets: [

@@ -90,7 +90,7 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
       'Open the generated invite URL to add the bot to your server.',
       <>
         Enable <strong>Developer Mode</strong> in Discord and copy your Discord User ID to add to{' '}
-        <code>admin_users</code> in <code>config.yaml</code> after Step 3 creates your config repo.
+        <code>admin_users</code> in <code>config.yaml</code> in your private config repo.
       </>,
     ],
     notes: [
@@ -121,9 +121,13 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
         the Flux CLI if missing.
       </>,
       <>
-        <strong>Default web wizard mode</strong> (<code>GITHUB_PAT</code> unset): deploys the first-boot Setup Wizard
-        (<code>k8s/bootstrap/</code>) and prints a <code>localhost</code> port-forward URL to create a least-privilege
-        GitHub App, verify your Discord bot token, configure your LLM engine, and bootstrap Flux CD in the browser.
+        <strong>Default web wizard mode</strong> (<code>GITHUB_PAT</code> unset): create a private config repo from{' '}
+        <a href="https://github.com/azylman/aerial-config-example" target="_blank" rel="noopener noreferrer">
+          azylman/aerial-config-example
+        </a>
+        , then open the printed <code>localhost</code> port-forward URL for the Setup Wizard (<code>k8s/bootstrap/</code>)
+        to create a least-privilege GitHub App, install it on your config repo, verify your Discord bot token, configure
+        your LLM engine, and bootstrap Flux CD in the browser.
       </>,
       <>
         <strong>Headless CLI mode</strong> (<code>GITHUB_PAT</code> exported): creates your private configuration
