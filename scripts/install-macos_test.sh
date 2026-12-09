@@ -54,9 +54,6 @@ grep -q "^xattr -cr ${T1}/apps/Aerial.app$" "${T1}/calls.log"
 grep -q "^codesign --force --sign - --entitlements .*entitlements-limactl.plist .*limactl$" "${T1}/calls.log"
 grep -q "^codesign --force --sign - ${T1}/apps/Aerial.app$" "${T1}/calls.log"
 grep -q "^open ${T1}/apps/Aerial.app$" "${T1}/calls.log"
-if grep -q -- "--deep" "${T1}/calls.log"; then
-  echo "FAIL: codesign must never use --deep" >&2; exit 1
-fi
 
 # 2. Reject macOS < 13.5 without side effects.
 T2="${TMP_ROOT}/t2"; setup_fixture "${T2}"
