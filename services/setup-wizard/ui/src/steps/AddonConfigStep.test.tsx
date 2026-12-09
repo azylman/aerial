@@ -1,0 +1,347 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SetupApiClient } from '../api/client';
+import { useWizardStore } from '../store/wizardStore';
+import AddonConfigStep from './AddonConfigStep';
+
+function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient {
+  return {
+    getStatus: vi.fn(),
+    verifyDiscord: vi.fn(),
+    createGitHubManifest: vi.fn(),
+    getGitHubInstallations: vi.fn(),
+    bootstrap: vi.fn(),
+    saveIdentity: vi.fn(),
+    listEngines: vi.fn(),
+    saveEngineAuth: vi.fn(),
+    startCLILogin: vi.fn(),
+    getCLILogin: vi.fn(),
+    submitCLILoginCode: vi.fn(),
+    cancelCLILogin: vi.fn(),
+    listAddons: vi.fn(),
+    configureAddon: vi.fn().mockResolvedValue({
+      addon: 'google',
+      mcp_servers: ['google'],
+      callback_urls: ['https://oauth.example.com/google/callback'],
+      require_approval_tools: [],
+      pr: { url: 'https://github.com/acme/aerial-config/pull/42' },
+    }),
+    runTestTurn: vi.fn(),
+    provisionClusterHeartbeat: vi.fn(),
+    provisionMorningBrief: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe('AddonConfigStep', () => {
+  beforeEach(() => {
+    useWizardStore.setState({
+      apiClient: makeMockClient(),
+      status: { mode: 'day2', oauth_status_error: 'OAuth proxy unreachable' },
+      selectedAddons: ['google', 'bluesky'],
+      currentStep: 6,
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('renders empty queue state when no addons are selected', () => {
+    useWizardStore.setState({ selectedAddons: [] });
+    render(<AddonConfigStep />);
+
+    expect(screen.getByText('No add-ons are currently queued for configuration.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose Add-ons' }));
+    expect(useWizardStore.getState().currentStep).toBe(5);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to Finish →' }));
+    expect(useWizardStore.getState().currentStep).toBe(7);
+  });
+
+  it('submits Google Workspace config and advances through queue', async () => {
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'google',
+      mcp_servers: ['google'],
+      callback_urls: ['https://oauth.example.com/google/callback'],
+      require_approval_tools: [],
+      pr: { url: 'https://github.com/acme/aerial-config/pull/42' },
+    });
+    useWizardStore.setState({ apiClient: makeMockClient({ configureAddon }) });
+
+    render(<AddonConfigStep />);
+
+    expect(screen.getByText('App 1 of 2')).toBeTruthy();
+    expect(screen.getByText(/OAuth proxy unreachable/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'cid-123' } });
+    fireEvent.change(screen.getByLabelText('Google OAuth Client Secret'), { target: { value: 'csec-456' } });
+    fireEvent.change(screen.getByLabelText('Primary Email (optional)'), { target: { value: 'alex@example.com' } });
+    fireEvent.change(screen.getByLabelText('Assistant Email (optional)'), { target: { value: 'aerial@example.com' } });
+    fireEvent.change(screen.getByLabelText('Discord Channel ID (optional)'), { target: { value: '999888' } });
+    fireEvent.change(screen.getByLabelText('Timezone'), { target: { value: 'UTC' } });
+    fireEvent.click(screen.getByLabelText('Enable Gmail'));
+    fireEvent.click(screen.getByLabelText('Enable Calendar'));
+    fireEvent.click(screen.getByLabelText('Enable Inbox & Calendar Heartbeat'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Google Workspace' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Google Workspace configuration saved.')).toBeTruthy();
+    });
+
+    expect(configureAddon).toHaveBeenCalledWith(
+      'google',
+      expect.objectContaining({
+        secrets: {
+          GOOGLE_OAUTH_CLIENT_ID: 'cid-123',
+          GOOGLE_OAUTH_CLIENT_SECRET: 'csec-456',
+        },
+        primary_email: 'alex@example.com',
+        assistant_email: 'aerial@example.com',
+        channel_id: '999888',
+        timezone: 'UTC',
+        enable_gmail: false,
+        enable_calendar: false,
+        provision_heartbeat: false,
+      }),
+    );
+
+    expect(screen.getByText(/https:\/\/oauth\.example\.com\/google\/callback/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'https://github.com/acme/aerial-config/pull/42' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
+    expect(screen.getByText('App 2 of 2')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Configure Bluesky' })).toBeTruthy();
+  });
+
+  it('manages multi-account Bluesky form and maps app password secrets', async () => {
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'bluesky',
+      mcp_servers: ['bsky-main'],
+      callback_urls: [],
+      require_approval_tools: [],
+    });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      selectedAddons: ['bluesky'],
+    });
+
+    render(<AddonConfigStep />);
+
+    fireEvent.change(screen.getByLabelText('Alias'), { target: { value: 'bot' } });
+    fireEvent.change(screen.getByLabelText('Handle'), { target: { value: 'aerial.bsky.social' } });
+    fireEvent.change(screen.getByLabelText('App Password'), { target: { value: 'app-pass-1' } });
+    fireEvent.change(screen.getByLabelText('Notification Channel ID (optional)'), { target: { value: '555666' } });
+    fireEvent.click(screen.getByLabelText('Require approval before posting'));
+    fireEvent.click(screen.getByLabelText('Watch mentions'));
+    fireEvent.click(screen.getByRole('button', { name: '+ Add Bluesky Account' }));
+    expect(screen.getByText('Bluesky Account 2')).toBeTruthy();
+    const aliasInputs = screen.getAllByLabelText('Alias');
+    fireEvent.change(aliasInputs[1]!, { target: { value: 'alt' } });
+    const handleInputs = screen.getAllByLabelText('Handle');
+    fireEvent.change(handleInputs[1]!, { target: { value: 'alt.bsky.social' } });
+    const pwInputs = screen.getAllByLabelText('App Password');
+    fireEvent.change(pwInputs[1]!, { target: { value: 'pw2' } });
+    const chInputs = screen.getAllByLabelText('Notification Channel ID (optional)');
+    fireEvent.change(chInputs[1]!, { target: { value: '123' } });
+    const approvalBoxes = screen.getAllByLabelText('Require approval before posting');
+    fireEvent.click(approvalBoxes[1]!);
+    const watchBoxes = screen.getAllByLabelText('Watch mentions');
+    fireEvent.click(watchBoxes[1]!);
+
+    const removeButtons = screen.getAllByRole('button', { name: 'Remove' });
+    fireEvent.click(removeButtons[1]!);
+    expect(screen.queryByText('Bluesky Account 2')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Bluesky' }));
+    await waitFor(() => {
+      expect(screen.getByText('Bluesky configuration saved.')).toBeTruthy();
+    });
+
+    expect(configureAddon).toHaveBeenCalledWith('bluesky', {
+      accounts: [
+        {
+          alias: 'bot',
+          handle: 'aerial.bsky.social',
+          channel_id: '555666',
+          require_approval_on_writes: false,
+          watch_events: true,
+        },
+      ],
+      secrets: {
+        BSKY_BOT_APP_PASSWORD: 'app-pass-1',
+      },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish Setup →' }));
+    expect(useWizardStore.getState().currentStep).toBe(7);
+  });
+
+  it('submits X, Home Assistant, and Cloudflare forms and surfaces errors', async () => {
+    const configureAddon = vi
+      .fn()
+      .mockResolvedValueOnce({
+        addon: 'x',
+        mcp_servers: ['x-main'],
+        callback_urls: [],
+        require_approval_tools: [],
+      })
+      .mockResolvedValueOnce({
+        addon: 'homeassistant',
+        mcp_servers: ['ha'],
+        callback_urls: [],
+        require_approval_tools: [],
+      })
+      .mockRejectedValueOnce(new Error('Invalid Cloudflare token'));
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      selectedAddons: ['x', 'homeassistant', 'cloudflare'],
+    });
+
+    render(<AddonConfigStep />);
+
+    // X
+    fireEvent.change(screen.getByLabelText('X OAuth Client ID'), { target: { value: 'x-cid' } });
+    fireEvent.change(screen.getByLabelText('X OAuth Client Secret'), { target: { value: 'x-sec' } });
+    fireEvent.change(screen.getByLabelText('HTTPS Callback Base URL'), { target: { value: 'https://oauth.example.com' } });
+    fireEvent.change(screen.getByLabelText('Alias'), { target: { value: 'primary' } });
+    fireEvent.change(screen.getByLabelText('Scopes (comma-separated)'), { target: { value: 'tweet.read,users.read' } });
+    fireEvent.click(screen.getByRole('button', { name: '+ Add X Account' }));
+    expect(screen.getByText('X Account 2')).toBeTruthy();
+    const xAliases = screen.getAllByLabelText('Alias');
+    fireEvent.change(xAliases[1]!, { target: { value: 'alt' } });
+    const xScopes = screen.getAllByLabelText('Scopes (comma-separated)');
+    fireEvent.change(xScopes[1]!, { target: { value: 'tweet.read' } });
+    const xRemoveButtons = screen.getAllByRole('button', { name: 'Remove' });
+    fireEvent.click(xRemoveButtons[1]!);
+    expect(screen.queryByText('X Account 2')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save X (Twitter)' }));
+    await waitFor(() => {
+      expect(screen.getByText('X (Twitter) configuration saved.')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
+
+    // Home Assistant
+    fireEvent.change(screen.getByLabelText('Home Assistant URL'), { target: { value: 'http://ha.local:8123' } });
+    fireEvent.change(screen.getByLabelText('Long-Lived Access Token'), { target: { value: 'ha-tok' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Home Assistant' }));
+    await waitFor(() => {
+      expect(screen.getByText('Home Assistant configuration saved.')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
+
+    // Cloudflare error
+    fireEvent.change(screen.getByLabelText('Cloudflare API Token'), { target: { value: 'bad-tok' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Cloudflare' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Invalid Cloudflare token');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Add-ons' }));
+    expect(useWizardStore.getState().currentStep).toBe(5);
+  });
+
+  it('submits Google with empty optional fields and shows loading state', async () => {
+    let resolveReq!: (v: {
+      addon: string;
+      mcp_servers: string[];
+      callback_urls: string[];
+      require_approval_tools: string[];
+    }) => void;
+    const configureAddon = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveReq = resolve;
+        }),
+    );
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: { mode: 'day2' },
+      selectedAddons: ['google'],
+    });
+    render(<AddonConfigStep />);
+    fireEvent.change(screen.getByLabelText('Timezone'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Google Workspace' }));
+    expect(screen.getByRole('button', { name: 'Saving...' })).toBeTruthy();
+    resolveReq({
+      addon: 'google',
+      mcp_servers: ['google'],
+      callback_urls: [],
+      require_approval_tools: [],
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Google Workspace configuration saved.')).toBeTruthy();
+    });
+  });
+
+  it('supports Skip App and minimal submissions for Bluesky, X, Home Assistant, and Cloudflare', async () => {
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'ok',
+      mcp_servers: [],
+      callback_urls: [],
+      require_approval_tools: [],
+    });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: null,
+      selectedAddons: ['bluesky', 'x', 'homeassistant', 'cloudflare'],
+    });
+    render(<AddonConfigStep />);
+
+    // Bluesky minimal (empty handle, channel, password)
+    fireEvent.submit(screen.getByRole('button', { name: 'Save Bluesky' }).closest('form')!);
+    await waitFor(() => {
+      expect(screen.getByText('Bluesky configuration saved.')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
+
+    // X minimal (empty scopes, secret, clientId, callback)
+    fireEvent.change(screen.getByLabelText('Scopes (comma-separated)'), { target: { value: '' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Save X (Twitter)' }).closest('form')!);
+    await waitFor(() => {
+      expect(screen.getByText('X (Twitter) configuration saved.')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
+
+    // HA minimal
+    fireEvent.submit(screen.getByRole('button', { name: 'Save Home Assistant' }).closest('form')!);
+    await waitFor(() => {
+      expect(screen.getByText('Home Assistant configuration saved.')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
+
+    // Cloudflare minimal
+    fireEvent.submit(screen.getByRole('button', { name: 'Save Cloudflare' }).closest('form')!);
+    await waitFor(() => {
+      expect(screen.getByText('Cloudflare configuration saved.')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to Finish' }));
+    expect(useWizardStore.getState().currentStep).toBe(7);
+  });
+
+  it('rejects symbol-only and colliding Bluesky aliases before submitting', async () => {
+    const configureAddon = vi.fn();
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: { mode: 'day2' },
+      selectedAddons: ['bluesky'],
+    });
+    render(<AddonConfigStep />);
+
+    // Symbol-only alias
+    fireEvent.change(screen.getByLabelText('Alias'), { target: { value: '---' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Save Bluesky' }).closest('form')!);
+    expect(screen.getByRole('alert').textContent).toContain('must include at least one letter or number');
+    expect(configureAddon).not.toHaveBeenCalled();
+
+    // Colliding aliases ('my-bot' and 'my_bot')
+    fireEvent.change(screen.getByLabelText('Alias'), { target: { value: 'my-bot' } });
+    fireEvent.click(screen.getByRole('button', { name: '+ Add Bluesky Account' }));
+    const aliases = screen.getAllByLabelText('Alias');
+    fireEvent.change(aliases[1]!, { target: { value: 'my_bot' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Save Bluesky' }).closest('form')!);
+    expect(screen.getByRole('alert').textContent).toContain('duplicate secret key segment "MY_BOT"');
+    expect(configureAddon).not.toHaveBeenCalled();
+  });
+});
