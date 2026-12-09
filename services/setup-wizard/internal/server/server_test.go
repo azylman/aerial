@@ -27,7 +27,6 @@ import (
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
 	"github.com/azylman/aerial/services/setup-wizard/internal/guard"
 	"github.com/azylman/aerial/services/setup-wizard/internal/harness"
-	"github.com/azylman/aerial/services/setup-wizard/internal/haroclient"
 	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
 
@@ -133,34 +132,6 @@ func (f *fakeDiscord) ResolveChannel(_ context.Context, token, channelID string)
 	f.lastToken = token
 	f.lastChannelID = channelID
 	return f.channel, f.channelErr
-}
-
-type fakeHaro struct {
-	inboxCalls       int
-	clusterCalls     int
-	lastMorningBrief haroclient.MorningBriefOptions
-	socialCalls      int
-	err              error
-}
-
-func (f *fakeHaro) ProvisionInboxHeartbeat(_ context.Context, _ haroclient.GoogleHeartbeatOptions) error {
-	f.inboxCalls++
-	return f.err
-}
-
-func (f *fakeHaro) ProvisionClusterTelemetryHeartbeat(_ context.Context, _ haroclient.ClusterHeartbeatOptions) error {
-	f.clusterCalls++
-	return f.err
-}
-
-func (f *fakeHaro) ProvisionMorningBrief(_ context.Context, opts haroclient.MorningBriefOptions) error {
-	f.lastMorningBrief = opts
-	return f.err
-}
-
-func (f *fakeHaro) ProvisionSocialEventWatches(_ context.Context, _ haroclient.SocialWatchOptions) error {
-	f.socialCalls++
-	return f.err
 }
 
 type fakeGitHubApp struct {
