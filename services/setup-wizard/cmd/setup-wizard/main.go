@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/services/setup-wizard/internal/clilogin"
 	"github.com/azylman/aerial/services/setup-wizard/internal/discordbot"
 	"github.com/azylman/aerial/services/setup-wizard/internal/guard"
 	"github.com/azylman/aerial/services/setup-wizard/internal/haroclient"
@@ -109,6 +110,7 @@ func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server
 		Discord:                 discordbot.NewClient(envOrDefault(getenv, "DISCORD_API_URL", defaultDiscordURL), nil),
 		Haro:                    haroclient.NewClient(envOrDefault(getenv, "HARO_URL", defaultHaroURL), "", nil),
 		ModelDiscovery:          server.NewModelDiscoveryClient(envOrDefault(getenv, "ERI_RESTATE_HEALTH_URL", defaultEriRestateHealthURL), nil),
+		CLILogin:                clilogin.NewManager(nil),
 		StaticFS:                staticFS,
 		EriURL:                  envOrDefault(getenv, "ERI_URL", defaultEriURL),
 		EgressOAuthBaseURL:      envOrDefault(getenv, "EGRESS_OAUTH_URL", defaultEgressOAuth),
@@ -159,7 +161,15 @@ func serveUntilDone(ctx context.Context, ln net.Listener, handler http.Handler) 
 
 func run(ctx context.Context, getenv func(string) string, staticFS fs.FS, newK8s func() (server.K8sClient, error)) error {
 	addr := resolveAddr(getenv)
-	srv := server.NewServer(buildDeps(getenv, staticFS, newK8s))
+	deps := buildDeps(getenv, staticFS, newK8s)
+	if closer, ok := deps.CLILogin.(interface{ Close() error }); ok {
+		defer func() {
+			if closeErr := closer.Close(); closeErr != nil {
+				slog.Warn("failed to close cli login manager", "error", closeErr)
+			}
+		}()
+	}
+	srv := server.NewServer(deps)
 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", addr)
