@@ -83,6 +83,7 @@ export default function DiscordStep() {
 
   const activeBot = verifiedBot ?? status?.discord_bot ?? null;
   const isConfigured = Boolean(status?.configured_keys?.['DISCORD_BOT_TOKEN'] || activeBot);
+  const hasChannelId = discordChannelId.trim().length > 0;
 
   async function handleVerify(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -155,19 +156,45 @@ export default function DiscordStep() {
 
   const channelField = (
     <div className="field">
-      <label htmlFor="discord-channel-id">Default Discord Channel ID (optional)</label>
+      <div className="field-label-row">
+        <label htmlFor="discord-channel-id">Default Discord Channel ID</label>
+        <span className="hint-chip">Required</span>
+      </div>
       <input
         id="discord-channel-id"
         type="text"
+        inputMode="numeric"
+        required
         value={discordChannelId}
         onChange={(e) => setDiscordChannelId(e.target.value)}
         placeholder="123456789012345678"
         autoComplete="off"
       />
       <p className="step-help">
-        Reused across test messages, starter routines, and app notifications. In Discord, enable
-        Developer Mode, right-click a channel, and choose Copy Channel ID.
+        Used for system alerts, test messages, starter routines, and app notifications.
       </p>
+      <details className="help-disclosure">
+        <summary>How to find a Discord Channel ID</summary>
+        <ol className="help-steps">
+          <li>
+            Open Discord and click <strong>User Settings</strong> (gear icon in the bottom-left
+            corner next to your username).
+          </li>
+          <li>
+            In the left sidebar under <strong>App Settings</strong>, open <strong>Advanced</strong>{' '}
+            and turn on <strong>Developer Mode</strong>.
+          </li>
+          <li>
+            Close Settings, right-click the text channel you want your assistant to use, and click{' '}
+            <strong>Copy Channel ID</strong>.
+          </li>
+          <li>
+            On mobile, tap your profile icon, open <strong>Settings</strong> →{' '}
+            <strong>Advanced</strong> → <strong>Developer Mode</strong>, then press and hold a
+            channel and tap <strong>Copy Channel ID</strong>.
+          </li>
+        </ol>
+      </details>
     </div>
   );
 
@@ -304,7 +331,13 @@ export default function DiscordStep() {
           <button type="button" className="btn btn-ghost" onClick={() => setStep(1)}>
             ← Back
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => setStep(3)}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!hasChannelId}
+            title={!hasChannelId ? 'Enter a default Discord Channel ID to continue' : undefined}
+            onClick={() => setStep(3)}
+          >
             Continue →
           </button>
         </div>
