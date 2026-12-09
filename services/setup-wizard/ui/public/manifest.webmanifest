@@ -1,0 +1,16 @@
+{
+  "name": "Aerial Setup Wizard",
+  "short_name": "Aerial Setup",
+  "description": "Always-on LAN setup and configuration console for Aerial",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#181825",
+  "theme_color": "#181825",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

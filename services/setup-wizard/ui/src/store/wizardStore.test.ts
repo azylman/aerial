@@ -1,0 +1,154 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApiClient, UnauthorizedError } from '../api/client';
+import {
+  computeInitialStep,
+  deriveCompletedSteps,
+  parseStepFromSearch,
+  useWizardStore,
+} from './wizardStore';
+
+describe('wizardStore', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.history.replaceState(null, '', '/setup/');
+    useWizardStore.setState({
+      view: { kind: 'loading' },
+      status: null,
+      setupToken: null,
+      currentStep: 1,
+      completedSteps: deriveCompletedSteps(null),
+      assistantName: 'Aerial',
+      avatarUrl: null,
+      selectedAddons: [],
+      theme: 'dark',
+      banner: null,
+    });
+  });
+
+  it('parses step query param safely', () => {
+    expect(parseStepFromSearch('?step=3')).toBe(3);
+    expect(parseStepFromSearch('?step=0')).toBeNull();
+    expect(parseStepFromSearch('?step=99')).toBeNull();
+    expect(parseStepFromSearch('')).toBeNull();
+  });
+
+  it('derives completed steps and auto-jumps to next unfinished step or 7 when all complete', () => {
+    const partial = {
+      mode: 'day2' as const,
+      configured_keys: { DISCORD_BOT_TOKEN: true, GITHUB_APP_PRIVATE_KEY: true },
+    };
+    const completed = deriveCompletedSteps(partial);
+    expect(completed[1]).toBe(true);
+    expect(completed[2]).toBe(true);
+    expect(completed[3]).toBe(true);
+    expect(completed[4]).toBe(false);
+    expect(computeInitialStep(partial, null)).toBe(4);
+    expect(computeInitialStep(partial, 2)).toBe(2);
+
+    const allDone = {
+      mode: 'day2' as const,
+      configured_keys: {
+        DISCORD_BOT_TOKEN: true,
+        GITHUB_APP_PRIVATE_KEY: true,
+        GEMINI_HARNESS_API_KEY: true,
+        GOOGLE_OAUTH_CLIENT_ID: true,
+      },
+    };
+    expect(computeInitialStep(allDone, null)).toBe(7);
+  });
+
+  it('hydrates from server status, updates assistant name/avatar, and syncs ?step=N', async () => {
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        new Response(
+          JSON.stringify({
+            mode: 'first_boot',
+            configured_keys: { DISCORD_BOT_TOKEN: true },
+            discord_bot: {
+              id: '1',
+              username: 'nova',
+              suggested_name: 'Nova',
+              avatar_url: 'https://cdn.example/nova.png',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    });
+    useWizardStore.getState().setApiClient(client);
+
+    await useWizardStore.getState().hydrate();
+    const state = useWizardStore.getState();
+    expect(state.view.kind).toBe('ready');
+    expect(state.assistantName).toBe('Nova');
+    expect(state.avatarUrl).toBe('https://cdn.example/nova.png');
+    expect(state.currentStep).toBe(3);
+    expect(window.location.search).toBe('?step=3');
+  });
+
+  it('switches to auth_required on 401 and recovers on submitToken', async () => {
+    let calls = 0;
+    const client = createApiClient({
+      getToken: () => useWizardStore.getState().setupToken,
+      fetchImpl: vi.fn<typeof fetch>(async () => {
+        calls++;
+        if (calls === 1) {
+          return new Response('unauthorized: missing token', { status: 401 });
+        }
+        return new Response(JSON.stringify({ mode: 'first_boot' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    });
+    useWizardStore.getState().setApiClient(client);
+
+    await useWizardStore.getState().hydrate();
+    expect(useWizardStore.getState().view.kind).toBe('auth_required');
+
+    await useWizardStore.getState().submitToken('valid-token');
+    expect(useWizardStore.getState().view.kind).toBe('ready');
+    expect(useWizardStore.getState().setupToken).toBe('valid-token');
+  });
+
+  it('switches to error view on non-401 failure and supports UI actions', async () => {
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () => new Response('boom', { status: 502 })),
+    });
+    useWizardStore.getState().setApiClient(client);
+
+    await useWizardStore.getState().hydrate({ respectQueryStep: false });
+    expect(useWizardStore.getState().view).toEqual({ kind: 'error', message: 'boom' });
+
+    const nonErrClient = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () => {
+        throw 'string-error';
+      }),
+    });
+    useWizardStore.getState().setApiClient(nonErrClient);
+    await useWizardStore.getState().submitToken('   ');
+    expect(useWizardStore.getState().setupToken).toBeNull();
+    expect(useWizardStore.getState().view).toEqual({
+      kind: 'error',
+      message: 'Unable to reach Setup Wizard API',
+    });
+
+    useWizardStore.getState().setAssistantName('Suletta');
+    expect(useWizardStore.getState().assistantName).toBe('Suletta');
+    useWizardStore.getState().setAssistantName('   ');
+    expect(useWizardStore.getState().assistantName).toBe('Aerial');
+    useWizardStore.getState().setAvatarUrl('https://cdn.example/s.png');
+    expect(useWizardStore.getState().avatarUrl).toBe('https://cdn.example/s.png');
+    useWizardStore.getState().setAvatarUrl(null);
+    expect(useWizardStore.getState().avatarUrl).toBeNull();
+    useWizardStore.getState().setSelectedAddons(['google', 'bluesky']);
+    expect(useWizardStore.getState().selectedAddons).toEqual(['google', 'bluesky']);
+    useWizardStore.getState().setBanner({ variant: 'info', message: 'Heads up' });
+    expect(useWizardStore.getState().banner?.message).toBe('Heads up');
+    useWizardStore.getState().toggleTheme();
+    expect(useWizardStore.getState().theme).toBe('light');
+    useWizardStore.getState().toggleTheme();
+    expect(useWizardStore.getState().theme).toBe('dark');
+    expect(new UnauthorizedError().status).toBe(401);
+  });
+});

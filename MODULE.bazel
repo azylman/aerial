@@ -35,7 +35,18 @@ npm.npm_translate_lock(
         "scheduler": ["web/site"],
     },
 )
-use_repo(npm, "console_ui_npm", "site_npm")
+npm.npm_translate_lock(
+    name = "setup_wizard_ui_npm",
+    data = [
+        "//services/setup-wizard/ui:package.json",
+        "//services/setup-wizard/ui:pnpm-workspace.yaml",
+    ],
+    pnpm_lock = "//services/setup-wizard/ui:pnpm-lock.yaml",
+    public_hoist_packages = {
+        "scheduler": ["services/setup-wizard/ui"],
+    },
+)
+use_repo(npm, "console_ui_npm", "setup_wizard_ui_npm", "site_npm")
 
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
 go_sdk.from_file(go_mod = "//:go.mod")

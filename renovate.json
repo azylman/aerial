@@ -51,6 +51,7 @@
   "npm": {
     "managerFilePatterns": [
       "/^services/console/ui/package\\.json$/",
+      "/^services/setup-wizard/ui/package\\.json$/",
       "/^web/site/package\\.json$/"
     ]
   },
@@ -220,6 +221,36 @@
         "major"
       ],
       "groupName": "console-ui npm (major)"
+    },
+    {
+      "description": "Group non-major setup-wizard-ui npm updates",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "services/setup-wizard/ui/**"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "setup-wizard-ui npm"
+    },
+    {
+      "description": "Group major setup-wizard-ui npm updates",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "services/setup-wizard/ui/**"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "setup-wizard-ui npm (major)"
     },
     {
       "description": "Group non-major web/site npm updates",
