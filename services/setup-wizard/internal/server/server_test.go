@@ -116,28 +116,6 @@ func (f *fakeK8s) ApplyFluxGitRepository(_ context.Context, repoURL, _ string) e
 	return nil
 }
 
-type fakeDiscord struct {
-	id            discordbot.BotIdentity
-	err           error
-	lastToken     string
-	channel       discordbot.ChannelInfo
-	channelErr    error
-	channelCalls  int
-	lastChannelID string
-}
-
-func (f *fakeDiscord) VerifyBotToken(_ context.Context, token string) (discordbot.BotIdentity, error) {
-	f.lastToken = token
-	return f.id, f.err
-}
-
-func (f *fakeDiscord) ResolveChannel(_ context.Context, token, channelID string) (discordbot.ChannelInfo, error) {
-	f.channelCalls++
-	f.lastToken = token
-	f.lastChannelID = channelID
-	return f.channel, f.channelErr
-}
-
 type fakeGitHubApp struct {
 	creds              githubapp.AppCredentials
 	installations      []githubapp.Installation

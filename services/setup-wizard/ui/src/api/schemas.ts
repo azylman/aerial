@@ -30,6 +30,10 @@ export interface DiscordChannelInfo {
   guild_name?: string;
 }
 
+export interface DiscordChannelsResponse {
+  channels: DiscordChannelInfo[];
+}
+
 export interface StatusResponse {
   mode: WizardMode;
   mode_info?: ModeInfo;
@@ -363,6 +367,15 @@ export function parseDiscordChannelInfo(value: unknown): DiscordChannelInfo {
   const guildName = asString(value['guild_name']);
   if (guildName !== undefined) out.guild_name = guildName;
   return out;
+}
+
+export function parseDiscordChannelsResponse(value: unknown): DiscordChannelsResponse {
+  if (!isRecord(value) || !Array.isArray(value['channels'])) {
+    throw new Error('Invalid Discord channels response');
+  }
+  return {
+    channels: value['channels'].map((item) => parseDiscordChannelInfo(item)),
+  };
 }
 
 export function parseStatusResponse(value: unknown): StatusResponse {

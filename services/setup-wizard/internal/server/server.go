@@ -86,6 +86,7 @@ type K8sClient interface {
 type DiscordClient interface {
 	VerifyBotToken(ctx context.Context, token string) (discordbot.BotIdentity, error)
 	ResolveChannel(ctx context.Context, token, channelID string) (discordbot.ChannelInfo, error)
+	ListChannels(ctx context.Context, token string) ([]discordbot.ChannelInfo, error)
 }
 
 // HaroClient provisions heartbeats, routines, and social event watches in Haro.
@@ -202,6 +203,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux := http.NewServeMux()
 	apiMux.HandleFunc("GET /api/status", s.handleStatus)
 	apiMux.HandleFunc("POST /api/discord/verify", s.handleDiscordVerify)
+	apiMux.HandleFunc("GET /api/discord/channels", s.handleDiscordChannels)
 	apiMux.HandleFunc("GET /api/discord/channel/{id}", s.handleDiscordChannel)
 	apiMux.HandleFunc("POST /api/github/manifest", s.handleGitHubManifest)
 	apiMux.HandleFunc("GET /api/github/callback", s.handleGitHubCallback)
