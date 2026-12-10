@@ -298,7 +298,7 @@ func (s *PRObjectService) HandleMainWorkflowRun(ctx restate.ObjectContext, ev Ma
 	}
 
 	now := journalNow(ctx)
-	if ev.Status == "requested" || ev.Status == "in_progress" {
+	if ev.Status == "queued" || ev.Status == "requested" || ev.Status == "in_progress" {
 		if jobName, ok := releaseWorkflowJobName(ev.Repo, ev.WorkflowPath); ok {
 			st.RecordExpectedJobs([]string{jobName})
 			st.ReleaseWorkflows = unionStrings(st.ReleaseWorkflows, jobName)
@@ -606,20 +606,6 @@ func (s *PRState) isWaitingForImageBuild() bool {
 func (s *PRState) hasExpectedDeployJobs() bool {
 	return s != nil && (len(s.Jobs) > 0 || len(s.DeployedJobs) > 0 || len(s.ReleaseWorkflows) > 0 ||
 		statusIn(s.RegistryStatus(), RegistryStatusDeploying, RegistryStatusDeployed))
-}
-
-func releaseWorkflowJobName(repo, workflowPath string) (string, bool) {
-	if !strings.EqualFold(strings.TrimSpace(repo), "azylman/aerial") {
-		return "", false
-	}
-	switch strings.TrimSpace(workflowPath) {
-	case ".github/workflows/desktop-macos-release.yml":
-		return "desktop-macos-release", true
-	case ".github/workflows/local-vm-image.yml":
-		return "local-vm-image", true
-	default:
-		return "", false
-	}
 }
 
 func resolveImagesWorkloadsAndNames(images []string) (imageNames, workloads []string) {
