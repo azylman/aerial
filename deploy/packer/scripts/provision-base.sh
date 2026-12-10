@@ -32,12 +32,13 @@ EOF
   install -d -m 0755 -o 1000 -g 1000 /var/lib/aerial/brain-data /var/lib/aerial/ci-cache /var/lib/aerial/codex-auth
   /usr/local/bin/k3s ctr --version >/dev/null
   /usr/local/bin/k3s crictl --version >/dev/null
-  local ctr_tmp_dir ctr_cfg ctr_sock="/run/k3s/containerd/containerd.sock" containerd_pid="" name flux_img listed_images
+  local ctr_tmp_dir ctr_cfg crictl_cfg ctr_sock="/run/k3s/containerd/containerd.sock" containerd_pid="" name flux_img listed_images
   local -a pulled_images=()
-  ctr_tmp_dir="$(mktemp -d)"; ctr_cfg="${ctr_tmp_dir}/containerd.toml"
-  cleanup_preseed() { [[ -n "${containerd_pid:-}" ]] && kill -0 "${containerd_pid}" 2>/dev/null && { kill "${containerd_pid}" 2>/dev/null || true; wait "${containerd_pid}" 2>/dev/null || true; }; rm -rf /run/k3s "${ctr_tmp_dir}"; }
+  ctr_tmp_dir="$(mktemp -d)"; ctr_cfg="${ctr_tmp_dir}/containerd.toml"; crictl_cfg="${ctr_tmp_dir}/crictl.yaml"
+  cleanup_preseed() { [[ -n "${containerd_pid:-}" ]] && kill -0 "${containerd_pid}" 2>/dev/null && { kill "${containerd_pid}" 2>/dev/null || true; wait "${containerd_pid}" 2>/dev/null || true; }; rm -rf /run/k3s "${ctr_tmp_dir:-}"; }
   trap cleanup_preseed EXIT RETURN
   install -d -m 0755 /var/lib/rancher/k3s/agent/containerd /run/k3s/containerd
+  printf 'runtime-endpoint: unix://%s\nimage-endpoint: unix://%s\n' "${ctr_sock}" "${ctr_sock}" > "${crictl_cfg}"
   cat <<'EOF' > "${ctr_cfg}"
 version = 3
 root = "/var/lib/rancher/k3s/agent/containerd"
@@ -61,7 +62,7 @@ EOF
   pull_image() {
     local ref="$1" attempt
     for attempt in 1 2 3; do
-      /usr/local/bin/k3s crictl --image-endpoint "unix://${ctr_sock}" pull "${ref}" && { pulled_images+=("${ref}"); return 0; }
+      /usr/local/bin/k3s crictl --config "${crictl_cfg}" pull "${ref}" && { pulled_images+=("${ref}"); return 0; }
       sleep 3
     done
     echo "[aerial-packer] ERROR: failed to pull ${ref}" >&2; return 1
