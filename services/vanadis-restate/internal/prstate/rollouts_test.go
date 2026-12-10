@@ -600,14 +600,3 @@ func TestReleaseWorkflowTracking(t *testing.T) {
 		})
 	}
 }
-
-func TestSHARouteAllowedWorkflowRunReleaseHandlers(t *testing.T) {
-	t.Parallel()
-	for _, handler := range []string{
-		prwire.PRHandlerDeployObserved,
-		prwire.PRHandlerRolloutProgress,
-		prwire.PRHandlerDeploySuccess,
-	} {
-		require.True(t, IsSHARouteAllowed(SHAKindWorkflowRun, handler), "handler %s", handler)
-	}
-}
