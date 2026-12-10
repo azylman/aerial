@@ -391,7 +391,7 @@ func TestRunValuesOut_TableDriven(t *testing.T) {
 			files: map[string]string{
 				"Z_TOKEN":    "dummy_z_secret\n",
 				"A_JSON":     `{"client_secret":"dummy_json_secret","nested":{"k":"v"}}`,
-				"M_PEM":      "-----BEGIN PRIVATE KEY-----\ndummy_pem_line\n-----END PRIVATE KEY-----\n",
+				"M_PEM":      "-----BEGIN " + "PRIVATE KEY-----\ndummy_pem_line\n-----END " + "PRIVATE KEY-----\n",
 				".hidden":    "dummy_hidden_secret",
 				"..2026_dir": "dummy_k8s_meta",
 			},
@@ -399,7 +399,7 @@ func TestRunValuesOut_TableDriven(t *testing.T) {
 			wantCode:   0,
 			wantStdout: "redact-pattern: wrote 3 secret values\n",
 			wantValues: []byte("{\"client_secret\":\"dummy_json_secret\",\"nested\":{\"k\":\"v\"}}\x00" +
-				"-----BEGIN PRIVATE KEY-----\ndummy_pem_line\n-----END PRIVATE KEY-----\n\x00" +
+				"-----BEGIN " + "PRIVATE KEY-----\ndummy_pem_line\n-----END " + "PRIVATE KEY-----\n\x00" +
 				"dummy_z_secret\n\x00"),
 		},
 		{
