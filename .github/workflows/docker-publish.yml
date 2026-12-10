@@ -24,7 +24,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ${{ github.repository == 'azylman/aerial' && fromJSON('["self-hosted","deploy"]') || 'ubuntu-latest' }}
     permissions:
-      contents: read
+      contents: write
       packages: write
       checks: write
       actions: read
@@ -251,4 +251,67 @@ jobs:
           if [ "$has_eri" -eq 1 ]; then
             echo "Promoting ghcr.io/${OWNER}/aerial-eri:${SHA} -> :latest"
             crane tag "ghcr.io/${OWNER}/aerial-eri:${SHA}" "latest"
+          fi
+
+      - name: Update Core Images Lockfile
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.sha }}
+          MATRIX_JSON: ${{ steps.detect.outputs.matrix }}
+        run: |
+          set -euo pipefail
+          WORK_DIR=$(mktemp -d)
+          trap 'rm -rf "$WORK_DIR"' EXIT
+
+          REPO_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}.git"
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          CHANGED_JSON=$(printf '%s' "${MATRIX_JSON:-[]}" | jq -c '[.[].service]')
+          LOCKFILE_SCRIPT="${PWD}/scripts/core-images-lockfile.cjs"
+
+          git -C "$WORK_DIR" init -q
+          git -C "$WORK_DIR" remote add origin "$REPO_URL"
+          git -C "$WORK_DIR" config user.name "github-actions[bot]"
+          git -C "$WORK_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          update_and_commit() {
+            if git -C "$WORK_DIR" -c "http.https://github.com/.extraheader=${AUTH_HEADER}" fetch --depth=1 origin image-tags 2>/dev/null; then
+              git -C "$WORK_DIR" checkout -q -B image-tags FETCH_HEAD
+            else
+              git -C "$WORK_DIR" checkout -q --orphan image-tags
+              git -C "$WORK_DIR" rm -rfq --ignore-unmatch .
+            fi
+
+            node "$LOCKFILE_SCRIPT" \
+              --prev "${WORK_DIR}/core-images.json" \
+              --commit "${SHA}" \
+              --changed-json "${CHANGED_JSON}" \
+              --out "${WORK_DIR}/core-images.json"
+
+            git -C "$WORK_DIR" add core-images.json
+            if git -C "$WORK_DIR" diff --cached --quiet; then
+              echo "core-images.json unchanged; skipping push."
+              return 0
+            fi
+            git -C "$WORK_DIR" commit -q -m "chore: update core-images.json for ${SHA:0:12}"
+            return 2
+          }
+
+          rc=0
+          update_and_commit || rc=$?
+          if [ "$rc" -eq 0 ]; then
+            exit 0
+          elif [ "$rc" -ne 2 ]; then
+            exit "$rc"
+          fi
+
+          if ! git -C "$WORK_DIR" -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push origin HEAD:refs/heads/image-tags; then
+            echo "Push to image-tags failed; fetching latest and retrying once."
+            rc=0
+            update_and_commit || rc=$?
+            if [ "$rc" -eq 0 ]; then
+              exit 0
+            elif [ "$rc" -ne 2 ]; then
+              exit "$rc"
+            fi
+            git -C "$WORK_DIR" -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push origin HEAD:refs/heads/image-tags
           fi
