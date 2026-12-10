@@ -2,40 +2,20 @@
 set -euo pipefail
 
 resolve_desktop_release_tag() {
-  printf '%s' "$1" | awk '
-    {
-      s = $0 "\n"; n = length(s)
-      for (i = 1; i <= n; i++) {
-        c = substr(s, i, 1)
-        if (str) {
-          if (esc) { if (d == 1) cur = cur c; esc = 0 }
-          else if (c == "\\") { if (d == 1) cur = cur c; esc = 1 }
-          else if (c == "\"") {
-            str = 0
-            if (d == 1) { if (ev) { if (k == "tag_name") tag = cur; ev = 0; k = "" } else k = cur }
-          } else if (d == 1) cur = cur c
-          continue
-        }
-        if (c == "\"") { str = 1; cur = "" }
-        else if (c == "{") { if (d == 0) { tag = ""; dr = ""; pr = "" }; ev = 0; k = ""; vb = ""; d++ }
-        else if (c == "}") {
-          if (d == 1) {
-            if (ev && vb != "") { if (k == "draft") dr = vb; else if (k == "prerelease") pr = vb }
-            if (dr != "true" && pr != "true" && tag != "") {
-              if (sv == "" && substr(tag, 1, 9) == "desktop/v") sv = tag
-              else if (lg == "" && substr(tag, 1, 8) == "desktop-") lg = tag
-            }
-            ev = 0; k = ""; vb = ""
-          }
-          d--
-        } else if (d == 1) {
-          if (c == ":") { ev = 1; vb = "" }
-          else if (c == ",") { if (ev && vb != "") { if (k == "draft") dr = vb; else if (k == "prerelease") pr = vb }; ev = 0; k = ""; vb = "" }
-          else if (ev && c !~ /[ \t\r\n]/) vb = vb c
+  printf '%s\n' "$1" | awk '
+    { buf = buf $0 "\n" }
+    END {
+      n = split(buf, parts, "</id>")
+      for (i = 1; i < n; i++) {
+        s = parts[i]
+        if (match(s, /<id>tag:github\.com,2008:Repository\/[0-9]+\//)) {
+          tag = substr(s, RSTART + RLENGTH)
+          if (sv == "" && substr(tag, 1, 9) == "desktop/v" && index(substr(tag, 10), "-") == 0) sv = tag
+          else if (lg == "" && substr(tag, 1, 8) == "desktop-") lg = tag
         }
       }
+      if (sv != "") print sv; else if (lg != "") print lg
     }
-    END { if (sv != "") print sv; else if (lg != "") print lg }
   '
 }
 
@@ -65,10 +45,10 @@ install_macos() {
   local base_url="${AERIAL_RELEASE_URL:-}"
   if [[ -z "${base_url}" ]]; then
     if [[ "${version}" == "latest" ]]; then
-      local api_url="${AERIAL_RELEASES_API_URL:-https://api.github.com/repos/azylman/aerial/releases?per_page=50}"
+      local feed_url="${AERIAL_RELEASES_FEED_URL:-https://github.com/azylman/aerial/releases.atom}"
       local resolved_version
-      resolved_version="$(resolve_desktop_release_tag "$(curl -fsSL -H "Accept: application/vnd.github+json" "${api_url}")")"
-      [[ -n "${resolved_version}" ]] || { echo "no published desktop release found at ${api_url}" >&2; return 1; }
+      resolved_version="$(resolve_desktop_release_tag "$(curl -fsSL -H "Accept: application/atom+xml" "${feed_url}")")"
+      [[ -n "${resolved_version}" ]] || { echo "no published desktop release found at ${feed_url}" >&2; return 1; }
       base_url="https://github.com/azylman/aerial/releases/download/${resolved_version}"
     else
       base_url="https://github.com/azylman/aerial/releases/download/${version}"
@@ -94,6 +74,6 @@ install_macos() {
   printf '  2. Setup Wizard: http://127.0.0.1:30090/setup\n  3. Console: http://127.0.0.1:30080/console/\n'
 }
 
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]:-}" == "$0" ]]; then
   install_macos "$@"
 fi

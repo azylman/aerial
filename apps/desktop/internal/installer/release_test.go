@@ -537,65 +537,66 @@ func TestReleaseFetcher_ResolveLatestVMVersion(t *testing.T) {
 		{
 			name:       "prefers vm/v over desktop/v and legacy vm-",
 			statusCode: http.StatusOK,
-			body: `[
-				{"tag_name": "desktop/v0.2.0", "draft": false, "prerelease": false},
-				{"tag_name": "vm-20261209-234509", "draft": false, "prerelease": false},
-				{"tag_name": "vm/v0.1.0", "draft": false, "prerelease": false},
-				{"tag_name": "vm/v0.0.9", "draft": false, "prerelease": false}
-			]`,
+			body: `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry><id>tag:github.com,2008:Repository/1348066760/desktop/v0.2.0</id></entry>
+  <entry><id>tag:github.com,2008:Repository/1348066760/vm-20261209-234509</id></entry>
+  <entry><id>tag:github.com,2008:Repository/1348066760/vm/v0.1.0</id></entry>
+  <entry><id>tag:github.com,2008:Repository/1348066760/vm/v0.0.9</id></entry>
+</feed>`,
 			wantTag: "vm/v0.1.0",
 		},
 		{
 			name:       "falls back to legacy vm- when no vm/v exists",
 			statusCode: http.StatusOK,
-			body: `[
-				{"tag_name": "desktop/v0.1.0", "draft": false, "prerelease": false},
-				{"tag_name": "vm-20261209-234509", "draft": false, "prerelease": false}
-			]`,
+			body: `<feed>
+  <entry><id>tag:github.com,2008:Repository/1348066760/desktop/v0.1.0</id></entry>
+  <entry><id>tag:github.com,2008:Repository/1348066760/vm-20261209-234509</id></entry>
+</feed>`,
 			wantTag: "vm-20261209-234509",
 		},
 		{
-			name:       "skips draft and prerelease entries",
+			name:       "skips prerelease and unrecognized entry ids",
 			statusCode: http.StatusOK,
-			body: `[
-				{"tag_name": "vm/v0.3.0", "draft": true, "prerelease": false},
-				{"tag_name": "vm/v0.2.0-rc.1", "draft": false, "prerelease": true},
-				{"tag_name": "vm-20261210-000000", "draft": true, "prerelease": false},
-				{"tag_name": "vm/v0.1.0", "draft": false, "prerelease": false}
-			]`,
+			body: `<feed>
+  <entry><id>tag:github.com,2008:Other/1348066760/vm/v0.9.0</id></entry>
+  <entry><id>tag:github.com,2008:Repository/1348066760</id></entry>
+  <entry><id>tag:github.com,2008:Repository/1348066760/vm/v0.2.0-rc.1</id></entry>
+  <entry><id>tag:github.com,2008:Repository/1348066760/vm/v0.1.0</id></entry>
+</feed>`,
 			wantTag: "vm/v0.1.0",
 		},
 		{
 			name:       "http 500 error",
 			statusCode: http.StatusInternalServerError,
-			body:       `{"message": "internal error"}`,
+			body:       `internal error`,
 			wantErr:    "HTTP 500",
 		},
 		{
 			name:       "http 404 error",
 			statusCode: http.StatusNotFound,
-			body:       `{"message": "not found"}`,
+			body:       `not found`,
 			wantErr:    "HTTP 404",
 		},
 		{
-			name:       "malformed json",
+			name:       "malformed xml",
 			statusCode: http.StatusOK,
-			body:       `{not-valid-json`,
-			wantErr:    "decode releases API response",
+			body:       `<feed><entry><id>unclosed`,
+			wantErr:    "decode releases feed",
 		},
 		{
-			name:       "empty releases list",
+			name:       "empty releases feed",
 			statusCode: http.StatusOK,
-			body:       `[]`,
+			body:       `<feed></feed>`,
 			wantErr:    "no published VM release found",
 		},
 		{
-			name:       "only desktop and draft releases",
+			name:       "only desktop and prerelease entries",
 			statusCode: http.StatusOK,
-			body: `[
-				{"tag_name": "desktop/v0.1.0", "draft": false, "prerelease": false},
-				{"tag_name": "vm/v0.1.0", "draft": true, "prerelease": false}
-			]`,
+			body: `<feed>
+  <entry><id>tag:github.com,2008:Repository/1348066760/desktop/v0.1.0</id></entry>
+  <entry><id>tag:github.com,2008:Repository/1348066760/vm/v0.1.0-rc.1</id></entry>
+</feed>`,
 			wantErr: "no published VM release found",
 		},
 	}
@@ -614,12 +615,12 @@ func TestReleaseFetcher_ResolveLatestVMVersion(t *testing.T) {
 			t.Cleanup(srv.Close)
 
 			fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
-				ReleasesAPIURL: srv.URL,
-				HTTPClient:     srv.Client(),
+				ReleasesFeedURL: srv.URL,
+				HTTPClient:      srv.Client(),
 			})
 
 			tag, err := fetcher.ResolveLatestVMVersion(t.Context())
-			assert.Equal(t, "application/vnd.github+json", gotAccept)
+			assert.Equal(t, "application/atom+xml", gotAccept)
 			assert.Equal(t, "aerial-desktop", gotUserAgent)
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
@@ -635,24 +636,24 @@ func TestReleaseFetcher_ResolveLatestVMVersion_RequestAndTransportErrors(t *test
 	t.Parallel()
 
 	badURLFetcher := NewReleaseFetcher(ReleaseFetcherConfig{
-		ReleasesAPIURL: "://bad-url",
+		ReleasesFeedURL: "://bad-url",
 	})
 	_, err := badURLFetcher.ResolveLatestVMVersion(t.Context())
-	require.ErrorContains(t, err, "build releases API request")
+	require.ErrorContains(t, err, "build releases feed request")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`[]`))
+		_, _ = w.Write([]byte(`<feed></feed>`))
 	}))
 	t.Cleanup(srv.Close)
 
 	cancelCtx, cancel := context.WithCancel(t.Context())
 	cancel()
 	fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
-		ReleasesAPIURL: srv.URL,
-		HTTPClient:     srv.Client(),
+		ReleasesFeedURL: srv.URL,
+		HTTPClient:      srv.Client(),
 	})
 	_, err = fetcher.ResolveLatestVMVersion(cancelCtx)
-	require.ErrorContains(t, err, "fetch releases API")
+	require.ErrorContains(t, err, "fetch releases feed")
 }
 
 func TestReleaseFetcher_FetchLatestResolvesVMTagAndDownloadsSplitParts(t *testing.T) {
@@ -667,15 +668,15 @@ func TestReleaseFetcher_FetchLatestResolvesVMTagAndDownloadsSplitParts(t *testin
 		sha256Hex(p1) + "  aerial-k3s-arm64.qcow2.part01",
 	}, "\n") + "\n"
 
-	var apiHits atomic.Int32
+	var feedHits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/releases":
-			apiHits.Add(1)
-			_, _ = w.Write([]byte(`[
-				{"tag_name": "desktop/v0.1.0", "draft": false, "prerelease": false},
-				{"tag_name": "vm/v0.1.0", "draft": false, "prerelease": false}
-			]`))
+		case "/releases.atom":
+			feedHits.Add(1)
+			_, _ = w.Write([]byte(`<feed>
+  <entry><id>tag:github.com,2008:Repository/1348066760/desktop/v0.1.0</id></entry>
+  <entry><id>tag:github.com,2008:Repository/1348066760/vm/v0.1.0</id></entry>
+</feed>`))
 		case "/download/vm/v0.1.0/SHA256SUMS":
 			_, _ = w.Write([]byte(sums))
 		case "/download/vm/v0.1.0/aerial-k3s-arm64.qcow2.part00":
@@ -690,17 +691,17 @@ func TestReleaseFetcher_FetchLatestResolvesVMTagAndDownloadsSplitParts(t *testin
 
 	destDir := t.TempDir()
 	fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
-		BaseURL:        srv.URL + "/download",
-		ReleasesAPIURL: srv.URL + "/releases",
-		HTTPClient:     srv.Client(),
-		MinFreeBytes:   16,
-		DiskSpace:      func(string) (uint64, error) { return 1024 * 1024, nil },
+		BaseURL:         srv.URL + "/download",
+		ReleasesFeedURL: srv.URL + "/releases.atom",
+		HTTPClient:      srv.Client(),
+		MinFreeBytes:    16,
+		DiskSpace:       func(string) (uint64, error) { return 1024 * 1024, nil },
 	})
 
 	gotPath, err := fetcher.Fetch(t.Context(), "latest", "arm64", destDir, nil)
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(destDir, "aerial-k3s-arm64.qcow2"), gotPath)
-	assert.Equal(t, int32(1), apiHits.Load())
+	assert.Equal(t, int32(1), feedHits.Load())
 
 	diskBytes, err := os.ReadFile(gotPath)
 	require.NoError(t, err)
@@ -713,11 +714,11 @@ func TestReleaseFetcher_FetchLatestResolvesVMTagAndDownloadsSplitParts(t *testin
 	t.Cleanup(errSrv.Close)
 
 	errFetcher := NewReleaseFetcher(ReleaseFetcherConfig{
-		BaseURL:        srv.URL + "/download",
-		ReleasesAPIURL: errSrv.URL,
-		HTTPClient:     errSrv.Client(),
-		MinFreeBytes:   16,
-		DiskSpace:      func(string) (uint64, error) { return 1024 * 1024, nil },
+		BaseURL:         srv.URL + "/download",
+		ReleasesFeedURL: errSrv.URL,
+		HTTPClient:      errSrv.Client(),
+		MinFreeBytes:    16,
+		DiskSpace:       func(string) (uint64, error) { return 1024 * 1024, nil },
 	})
 	_, err = errFetcher.Fetch(t.Context(), "LATEST", "arm64", t.TempDir(), nil)
 	require.ErrorContains(t, err, "HTTP 500")

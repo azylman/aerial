@@ -5,7 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
+	"encoding/xml"
 	"io"
 	"net/http"
 	"os"
@@ -21,10 +21,10 @@ import (
 const (
 	errDomain = "desktop.installer"
 
-	DefaultBaseURL        = "https://github.com/azylman/aerial/releases/download"
-	DefaultReleasesAPIURL = "https://api.github.com/repos/azylman/aerial/releases?per_page=50"
-	DefaultMinFreeBytes   = 10 * 1024 * 1024 * 1024 // 10 GiB
-	sumsFileName          = "SHA256SUMS"
+	DefaultBaseURL         = "https://github.com/azylman/aerial/releases/download"
+	DefaultReleasesFeedURL = "https://github.com/azylman/aerial/releases.atom"
+	DefaultMinFreeBytes    = 10 * 1024 * 1024 * 1024 // 10 GiB
+	sumsFileName           = "SHA256SUMS"
 )
 
 // ProgressFunc reports download progress in bytes (total may be -1 if unknown).
@@ -35,20 +35,20 @@ type DiskSpaceChecker func(dir string) (uint64, error)
 
 // ReleaseFetcherConfig configures a ReleaseFetcher.
 type ReleaseFetcherConfig struct {
-	BaseURL        string
-	ReleasesAPIURL string
-	HTTPClient     *http.Client
-	MinFreeBytes   uint64
-	DiskSpace      DiskSpaceChecker
+	BaseURL         string
+	ReleasesFeedURL string
+	HTTPClient      *http.Client
+	MinFreeBytes    uint64
+	DiskSpace       DiskSpaceChecker
 }
 
 // ReleaseFetcher downloads and verifies Aerial VM disk images from GitHub Releases.
 type ReleaseFetcher struct {
-	baseURL        string
-	releasesAPIURL string
-	httpClient     *http.Client
-	minFreeBytes   uint64
-	diskSpace      DiskSpaceChecker
+	baseURL         string
+	releasesFeedURL string
+	httpClient      *http.Client
+	minFreeBytes    uint64
+	diskSpace       DiskSpaceChecker
 }
 
 // NewReleaseFetcher creates a ReleaseFetcher with sensible defaults.
@@ -57,9 +57,9 @@ func NewReleaseFetcher(cfg ReleaseFetcherConfig) *ReleaseFetcher {
 	if baseURL == "" {
 		baseURL = DefaultBaseURL
 	}
-	releasesAPIURL := strings.TrimSpace(cfg.ReleasesAPIURL)
-	if releasesAPIURL == "" {
-		releasesAPIURL = DefaultReleasesAPIURL
+	releasesFeedURL := strings.TrimSpace(cfg.ReleasesFeedURL)
+	if releasesFeedURL == "" {
+		releasesFeedURL = DefaultReleasesFeedURL
 	}
 	client := cfg.HTTPClient
 	if client == nil {
@@ -77,11 +77,11 @@ func NewReleaseFetcher(cfg ReleaseFetcherConfig) *ReleaseFetcher {
 		diskSpace = defaultDiskSpaceChecker
 	}
 	return &ReleaseFetcher{
-		baseURL:        baseURL,
-		releasesAPIURL: releasesAPIURL,
-		httpClient:     client,
-		minFreeBytes:   minFree,
-		diskSpace:      diskSpace,
+		baseURL:         baseURL,
+		releasesFeedURL: releasesFeedURL,
+		httpClient:      client,
+		minFreeBytes:    minFree,
+		diskSpace:       diskSpace,
 	}
 }
 
@@ -182,25 +182,40 @@ func ParseSHA256SUMS(r io.Reader, assetName string) (string, error) {
 	return plan.FullSHA256, nil
 }
 
-type githubRelease struct {
-	TagName    string `json:"tag_name"`
-	Draft      bool   `json:"draft"`
-	Prerelease bool   `json:"prerelease"`
+type atomReleasesFeed struct {
+	Entries []atomReleaseEntry `xml:"entry"`
 }
 
-// ResolveLatestVMVersion queries the GitHub Releases API and returns the latest
-// non-draft, non-prerelease VM release tag, preferring "vm/v*" and falling back to "vm-*".
-func (f *ReleaseFetcher) ResolveLatestVMVersion(ctx context.Context) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.releasesAPIURL, nil)
-	if err != nil {
-		return "", oops.In(errDomain).With("url", f.releasesAPIURL).Wrapf(err, "build releases API request")
+type atomReleaseEntry struct {
+	ID string `xml:"id"`
+}
+
+func extractAtomReleaseTag(id string) string {
+	const marker = "Repository/"
+	_, rest, ok := strings.Cut(strings.TrimSpace(id), marker)
+	if !ok {
+		return ""
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
+	_, tag, ok := strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(tag)
+}
+
+// ResolveLatestVMVersion queries the GitHub Releases Atom feed and returns the latest
+// published stable VM release tag, preferring "vm/v*" and falling back to "vm-*".
+func (f *ReleaseFetcher) ResolveLatestVMVersion(ctx context.Context) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.releasesFeedURL, nil)
+	if err != nil {
+		return "", oops.In(errDomain).With("url", f.releasesFeedURL).Wrapf(err, "build releases feed request")
+	}
+	req.Header.Set("Accept", "application/atom+xml")
 	req.Header.Set("User-Agent", "aerial-desktop")
 
 	resp, err := f.httpClient.Do(req)
 	if err != nil {
-		return "", oops.In(errDomain).With("url", f.releasesAPIURL).Wrapf(err, "fetch releases API")
+		return "", oops.In(errDomain).With("url", f.releasesFeedURL).Wrapf(err, "fetch releases feed")
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, resp.Body)
@@ -209,23 +224,23 @@ func (f *ReleaseFetcher) ResolveLatestVMVersion(ctx context.Context) (string, er
 
 	if resp.StatusCode != http.StatusOK {
 		return "", oops.In(errDomain).
-			With("url", f.releasesAPIURL).
+			With("url", f.releasesFeedURL).
 			With("status_code", resp.StatusCode).
-			Errorf("releases API returned HTTP %d", resp.StatusCode)
+			Errorf("releases feed returned HTTP %d", resp.StatusCode)
 	}
 
-	var releases []githubRelease
-	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
-		return "", oops.In(errDomain).With("url", f.releasesAPIURL).Wrapf(err, "decode releases API response")
+	var feed atomReleasesFeed
+	if err := xml.NewDecoder(resp.Body).Decode(&feed); err != nil {
+		return "", oops.In(errDomain).With("url", f.releasesFeedURL).Wrapf(err, "decode releases feed")
 	}
 
 	var legacyTag string
-	for _, rel := range releases {
-		if rel.Draft || rel.Prerelease {
+	for _, entry := range feed.Entries {
+		tag := extractAtomReleaseTag(entry.ID)
+		if tag == "" {
 			continue
 		}
-		tag := strings.TrimSpace(rel.TagName)
-		if strings.HasPrefix(tag, "vm/v") {
+		if suffix, ok := strings.CutPrefix(tag, "vm/v"); ok && !strings.Contains(suffix, "-") {
 			return tag, nil
 		}
 		if legacyTag == "" && strings.HasPrefix(tag, "vm-") {
@@ -235,7 +250,7 @@ func (f *ReleaseFetcher) ResolveLatestVMVersion(ctx context.Context) (string, er
 	if legacyTag != "" {
 		return legacyTag, nil
 	}
-	return "", oops.In(errDomain).With("url", f.releasesAPIURL).New("no published VM release found")
+	return "", oops.In(errDomain).With("url", f.releasesFeedURL).New("no published VM release found")
 }
 
 // Fetch downloads aerial-k3s-<arch>.qcow2 for version into destDir with SHA-256 verification and atomic rename.

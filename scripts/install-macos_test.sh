@@ -23,7 +23,7 @@ while [[ \$# -gt 0 ]]; do
   case "\$1" in -o) out="\$2"; shift 2;; -H) shift 2;; -*) shift;; *) url="\$1"; shift;; esac
 done
 echo "\${url}" >> "${dir}/curl_urls.log"
-if [[ -n "\${AERIAL_RELEASES_API_URL:-}" && "\${url}" == "\${AERIAL_RELEASES_API_URL}" ]]; then cat "${dir}/releases.json"; exit 0; fi
+if [[ -n "\${AERIAL_RELEASES_FEED_URL:-}" && "\${url}" == "\${AERIAL_RELEASES_FEED_URL}" ]]; then cat "${dir}/releases.atom"; exit 0; fi
 cp "${dir}/releases/\$(basename "\${url}")" "\${out}"
 EOF
   for cmd in softwareupdate xattr codesign open; do
@@ -59,34 +59,38 @@ T4="${TMP_ROOT}/t4"; setup_fixture "${T4}"
 printf '0000000000000000000000000000000000000000000000000000000000000000  Aerial-macos-arm64.tar.gz\n' > "${T4}/releases/SHA256SUMS"
 if PATH="${T4}/bin:${PATH}" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T4}/apps" AERIAL_ROSETTA_PATH="${T4}/missing-rosetta" bash "${INSTALLER}" 2>/dev/null; then exit 1; fi
 
-# 5. --version latest selects desktop/v0.1.0 while skipping vm/v0.1.0, drafts, and prereleases.
+# 5. --version latest selects desktop/v0.1.0 while skipping vm/v0.1.0 and prereleases.
 T5="${TMP_ROOT}/t5"; setup_fixture "${T5}"; touch "${T5}/rosetta"
-cat > "${T5}/releases.json" <<'EOF'
-[{"tag_name":"vm/v0.1.0","draft":false,"prerelease":false,"assets":[{"name":"vm.tar.gz"}]},{"tag_name":"desktop/v0.2.0","draft":true,"prerelease":false},{"tag_name":"desktop/v0.2.0-rc.1","draft":false,"prerelease":true},{"tag_name":"desktop/v0.1.0","draft":false,"prerelease":false},{"tag_name":"desktop-20261209-191529","draft":false,"prerelease":false}]
-EOF
-out="$(PATH="${T5}/bin:${PATH}" AERIAL_RELEASES_API_URL="https://api.example.test/releases?per_page=50" AERIAL_INSTALL_DIR="${T5}/apps" AERIAL_ROSETTA_PATH="${T5}/rosetta" AERIAL_SKIP_OPEN=1 bash "${INSTALLER}" --version latest)"
+printf '<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>tag:github.com,2008:Repository/1348066760/vm/v0.1.0</id></entry><entry><id>tag:github.com,2008:Repository/1348066760/desktop/v0.2.0-rc.1</id></entry><entry><id>tag:github.com,2008:Repository/1348066760/desktop/v0.1.0</id></entry><entry><id>tag:github.com,2008:Repository/1348066760/desktop-20261209-191529</id></entry></feed>\n' > "${T5}/releases.atom"
+out="$(PATH="${T5}/bin:${PATH}" AERIAL_RELEASES_FEED_URL="https://github.example.test/releases.atom" AERIAL_INSTALL_DIR="${T5}/apps" AERIAL_ROSETTA_PATH="${T5}/rosetta" AERIAL_SKIP_OPEN=1 bash "${INSTALLER}" --version latest)"
 grep -q "http://127.0.0.1:30090/setup" <<< "${out}"
 grep -q "http://127.0.0.1:30080/console/" <<< "${out}"
-grep -q "^https://api.example.test/releases?per_page=50$" "${T5}/curl_urls.log"
+grep -q "^https://github.example.test/releases.atom$" "${T5}/curl_urls.log"
 grep -q "^https://github.com/azylman/aerial/releases/download/desktop/v0.1.0/Aerial-macos-arm64.tar.gz$" "${T5}/curl_urls.log"
 grep -q "^https://github.com/azylman/aerial/releases/download/desktop/v0.1.0/SHA256SUMS$" "${T5}/curl_urls.log"
 
 # 6. --version latest falls back to legacy desktop-* when no desktop/v* exists.
 T6="${TMP_ROOT}/t6"; setup_fixture "${T6}"; touch "${T6}/rosetta"
-printf '[{"tag_name":"vm-20261209-234509","draft":false,"prerelease":false},{"tag_name":"desktop-20261209-191529","draft":false,"prerelease":false}]' > "${T6}/releases.json"
-PATH="${T6}/bin:${PATH}" AERIAL_RELEASES_API_URL="https://api.example.test/releases?per_page=50" AERIAL_INSTALL_DIR="${T6}/apps" AERIAL_ROSETTA_PATH="${T6}/rosetta" AERIAL_SKIP_OPEN=1 bash "${INSTALLER}" --version latest
+printf '<feed><entry><id>tag:github.com,2008:Repository/1348066760/vm-20261209-234509</id></entry><entry><id>tag:github.com,2008:Repository/1348066760/desktop-20261209-191529</id></entry></feed>' > "${T6}/releases.atom"
+PATH="${T6}/bin:${PATH}" AERIAL_RELEASES_FEED_URL="https://github.example.test/releases.atom" AERIAL_INSTALL_DIR="${T6}/apps" AERIAL_ROSETTA_PATH="${T6}/rosetta" AERIAL_SKIP_OPEN=1 bash "${INSTALLER}" --version latest
 grep -q "^https://github.com/azylman/aerial/releases/download/desktop-20261209-191529/Aerial-macos-arm64.tar.gz$" "${T6}/curl_urls.log"
 
-# 7. Explicit --version desktop/v0.1.0 bypasses the API.
-T7="${TMP_ROOT}/t7"; setup_fixture "${T7}"; touch "${T7}/rosetta"; printf '[]' > "${T7}/releases.json"
-PATH="${T7}/bin:${PATH}" AERIAL_RELEASES_API_URL="https://api.example.test/releases?per_page=50" AERIAL_INSTALL_DIR="${T7}/apps" AERIAL_ROSETTA_PATH="${T7}/rosetta" AERIAL_SKIP_OPEN=1 bash "${INSTALLER}" --version desktop/v0.1.0
-if grep -q "api.example.test" "${T7}/curl_urls.log"; then exit 1; fi
+# 7. Explicit --version desktop/v0.1.0 bypasses the Atom feed.
+T7="${TMP_ROOT}/t7"; setup_fixture "${T7}"; touch "${T7}/rosetta"; printf '<feed/>' > "${T7}/releases.atom"
+PATH="${T7}/bin:${PATH}" AERIAL_RELEASES_FEED_URL="https://github.example.test/releases.atom" AERIAL_INSTALL_DIR="${T7}/apps" AERIAL_ROSETTA_PATH="${T7}/rosetta" AERIAL_SKIP_OPEN=1 bash "${INSTALLER}" --version desktop/v0.1.0
+if grep -q "github.example.test" "${T7}/curl_urls.log"; then exit 1; fi
 grep -q "^https://github.com/azylman/aerial/releases/download/desktop/v0.1.0/Aerial-macos-arm64.tar.gz$" "${T7}/curl_urls.log"
 
 # 8. Fail cleanly when no matching desktop release is present.
 T8="${TMP_ROOT}/t8"; setup_fixture "${T8}"; touch "${T8}/rosetta"
-printf '[{"tag_name":"vm/v0.1.0","draft":false,"prerelease":false},{"tag_name":"desktop/v0.1.0","draft":true,"prerelease":false}]' > "${T8}/releases.json"
-if err="$(PATH="${T8}/bin:${PATH}" AERIAL_RELEASES_API_URL="https://api.example.test/releases?per_page=50" AERIAL_INSTALL_DIR="${T8}/apps" AERIAL_ROSETTA_PATH="${T8}/rosetta" bash "${INSTALLER}" --version latest 2>&1)"; then exit 1; fi
+printf '<feed><entry><id>tag:github.com,2008:Repository/1348066760/vm/v0.1.0</id></entry><entry><id>tag:github.com,2008:Repository/1348066760/desktop/v0.1.0-rc.1</id></entry></feed>' > "${T8}/releases.atom"
+if err="$(PATH="${T8}/bin:${PATH}" AERIAL_RELEASES_FEED_URL="https://github.example.test/releases.atom" AERIAL_INSTALL_DIR="${T8}/apps" AERIAL_ROSETTA_PATH="${T8}/rosetta" bash "${INSTALLER}" --version latest 2>&1)"; then exit 1; fi
 grep -q "no published desktop release found" <<< "${err}"; [[ ! -e "${T8}/calls.log" && ! -e "${T8}/apps/Aerial.app" ]]
+
+# 9. Running via piped stdin (curl ... | bash) where BASH_SOURCE is unset succeeds.
+T9="${TMP_ROOT}/t9"; setup_fixture "${T9}"; touch "${T9}/rosetta"
+out="$(PATH="${T9}/bin:${PATH}" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T9}/apps" AERIAL_ROSETTA_PATH="${T9}/rosetta" AERIAL_SKIP_OPEN=1 bash < "${INSTALLER}")"
+grep -q "^xattr -cr ${T9}/apps/Aerial.app$" "${T9}/calls.log"
+grep -q "http://127.0.0.1:30090/setup" <<< "${out}"
 
 echo "PASS: install-macos_test.sh"
