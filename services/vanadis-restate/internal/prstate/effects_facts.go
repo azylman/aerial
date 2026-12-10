@@ -79,6 +79,14 @@ func (p *BusFactPublisher) PublishFact(ctx context.Context, msgID string, fact p
 	return p.bus.Publish(ctx, pubsub.SubjectAerialPRPrefix+strings.TrimSpace(fact.Event), msgID, fact)
 }
 
+// PublishFluxTrigger publishes a Flux sync trigger event on aerial.events.flux.<eventType>.
+func (p *BusFactPublisher) PublishFluxTrigger(ctx context.Context, subject, msgID string, ev pubsub.ExternalEvent) error {
+	if p == nil || p.bus == nil {
+		return errFactPublisherUnconfigured
+	}
+	return p.bus.Publish(ctx, subject, msgID, ev)
+}
+
 // WithFactPublisher injects the fact boundary and returns s. Without it
 // restate-owned facts count as unconfigured and schedule retries.
 func (s *PRObjectService) WithFactPublisher(p FactPublisher) *PRObjectService {

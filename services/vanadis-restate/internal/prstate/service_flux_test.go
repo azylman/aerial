@@ -284,6 +284,7 @@ func TestPRObjectServiceRetryReadiness(t *testing.T) {
 	t.Parallel()
 	readinessKey := "azylman/aerial#101@m1:gen2:flux_reconcile:job=readiness-1"
 	indexSend := prIndexSend(PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", MergeSHA: "m1", Generation: 2, Lifecycle: IndexDeploying})
+	pollSend := sentCall{service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerCheckRollout, input: CheckRolloutRequest{Generation: 2, PollSeq: 1}, delayed: true}
 	tests := []struct {
 		name           string
 		seed           *PRState
@@ -302,19 +303,19 @@ func TestPRObjectServiceRetryReadiness(t *testing.T) {
 		{
 			name: "retry re-requests the original reconcile", seed: deployedRollout(), req: RetryReadinessRequest{MergeSHA: "m1"}, kube: &fakeKube{},
 			want:    RetryReadinessResponse{Status: 202, Requests: coreRequests, EffectKey: readinessKey},
-			wantSet: true, wantStatus: RegistryStatusDeploying, wantCalls: []string{"reconcile flux-system/core@t1"}, wantDispatched: true, wantSends: []sentCall{indexSend, rolloutIndexSend(1, true)},
+			wantSet: true, wantStatus: RegistryStatusDeploying, wantCalls: []string{"reconcile flux-system/core@t1"}, wantDispatched: true, wantSends: []sentCall{indexSend, rolloutIndexSend(1, true), pollSend},
 		},
 		{
 			name: "restate retry re-requests the original reconcile", seed: deployedRollout(), req: RetryReadinessRequest{MergeSHA: "m1"}, kube: &fakeKube{},
 			want:    RetryReadinessResponse{Status: 202, Requests: coreRequests, EffectKey: readinessKey},
-			wantSet: true, wantStatus: RegistryStatusDeploying, wantCalls: []string{"reconcile flux-system/core@t1"}, wantDispatched: true, wantSends: []sentCall{indexSend, rolloutIndexSend(1, true)},
+			wantSet: true, wantStatus: RegistryStatusDeploying, wantCalls: []string{"reconcile flux-system/core@t1"}, wantDispatched: true, wantSends: []sentCall{indexSend, rolloutIndexSend(1, true), pollSend},
 		},
 		{name: "missing merge sha fails terminally", req: RetryReadinessRequest{}, kube: &fakeKube{}, wantErr: true},
 		{name: "fenced caller for another owner fails terminally", seed: deployedRollout(), req: RetryReadinessRequest{MergeSHA: "m1", EnforceOwner: true, ExpectedOwner: "agent-beta"}, kube: &fakeKube{}, wantErr: true},
 		{
 			name: "fenced caller for the stored owner is accepted", seed: deployedRollout(), req: RetryReadinessRequest{MergeSHA: "m1", EnforceOwner: true, ExpectedOwner: "agent-alpha"}, kube: &fakeKube{},
 			want:    RetryReadinessResponse{Status: 202, Requests: coreRequests, EffectKey: readinessKey},
-			wantSet: true, wantStatus: RegistryStatusDeploying, wantCalls: []string{"reconcile flux-system/core@t1"}, wantDispatched: true, wantSends: []sentCall{indexSend, rolloutIndexSend(1, true)},
+			wantSet: true, wantStatus: RegistryStatusDeploying, wantCalls: []string{"reconcile flux-system/core@t1"}, wantDispatched: true, wantSends: []sentCall{indexSend, rolloutIndexSend(1, true), pollSend},
 		},
 	}
 	for _, tc := range tests {

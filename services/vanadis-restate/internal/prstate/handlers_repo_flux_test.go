@@ -14,11 +14,22 @@ import (
 // (per image for promotions, per Kustomization for reconciles) and an
 // ordered call log.
 type fakeKube struct {
-	mu           sync.Mutex
-	pushErr      *KubeError
-	promoteErrs  map[string]*KubeError
-	reconcileErr map[string]*KubeError
-	calls        []string
+	mu            sync.Mutex
+	pushErr       *KubeError
+	promoteErrs   map[string]*KubeError
+	reconcileErr  map[string]*KubeError
+	calls         []string
+	repoKusts     []FluxKustomizationRef
+	imageKusts    []FluxKustomizationRef
+	discoverErr   *KubeError
+	obs           KustomizationObservation
+	obsErr        *KubeError
+	workloads     []WorkloadRollout
+	workloadsErr  *KubeError
+	configMaps    []ConfigMapChange
+	configMapsErr *KubeError
+	resolvedRepo  string
+	resolveErr    *KubeError
 }
 
 func (f *fakeKube) record(call string) {
@@ -51,28 +62,28 @@ func (f *fakeKube) ReconcileKustomization(_ context.Context, namespace, name, re
 	return f.reconcileErr[name]
 }
 
-func (*fakeKube) DiscoverRepoKustomizations(context.Context, string) ([]FluxKustomizationRef, *KubeError) {
-	return nil, nil
+func (f *fakeKube) DiscoverRepoKustomizations(context.Context, string) ([]FluxKustomizationRef, *KubeError) {
+	return f.repoKusts, f.discoverErr
 }
 
-func (*fakeKube) DiscoverImageKustomizations(context.Context, []string) ([]FluxKustomizationRef, *KubeError) {
-	return nil, nil
+func (f *fakeKube) DiscoverImageKustomizations(context.Context, []string) ([]FluxKustomizationRef, *KubeError) {
+	return f.imageKusts, f.discoverErr
 }
 
-func (*fakeKube) GetKustomizationObservation(context.Context, FluxKustomizationRef) (KustomizationObservation, *KubeError) {
-	return KustomizationObservation{}, nil
+func (f *fakeKube) GetKustomizationObservation(context.Context, FluxKustomizationRef) (KustomizationObservation, *KubeError) {
+	return f.obs, f.obsErr
 }
 
-func (*fakeKube) ListKustomizationWorkloads(context.Context, FluxKustomizationRef) ([]WorkloadRollout, *KubeError) {
-	return nil, nil
+func (f *fakeKube) ListKustomizationWorkloads(context.Context, FluxKustomizationRef) ([]WorkloadRollout, *KubeError) {
+	return f.workloads, f.workloadsErr
 }
 
-func (*fakeKube) ListKustomizationConfigMaps(context.Context, FluxKustomizationRef) ([]ConfigMapChange, *KubeError) {
-	return nil, nil
+func (f *fakeKube) ListKustomizationConfigMaps(context.Context, FluxKustomizationRef) ([]ConfigMapChange, *KubeError) {
+	return f.configMaps, f.configMapsErr
 }
 
-func (*fakeKube) ResolveFluxSourceRepo(context.Context, prwire.FluxInvolvedObject) (string, *KubeError) {
-	return "", nil
+func (f *fakeKube) ResolveFluxSourceRepo(context.Context, prwire.FluxInvolvedObject) (string, *KubeError) {
+	return f.resolvedRepo, f.resolveErr
 }
 
 var (
