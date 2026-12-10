@@ -441,11 +441,27 @@ func (s *PRState) MarkJobsDeployed(jobs []string) bool {
 	return true
 }
 
+// allReleaseWorkflowsComplete reports whether every observed release workflow
+// is in CompletedReleaseWorkflows (plus any extra names).
+func (s *PRState) allReleaseWorkflowsComplete(extra ...string) bool {
+	if len(s.ReleaseWorkflows) == 0 {
+		return true
+	}
+	done := unionStrings(s.CompletedReleaseWorkflows, extra...)
+	for _, name := range s.ReleaseWorkflows {
+		if !slices.Contains(done, name) {
+			return false
+		}
+	}
+	return true
+}
+
 // MarkKustomizationsDeployed mirrors MarkKustomizationsDeployed: for a
 // deploying or deploy_failed PR with recorded requests, requested names
-// union into deployed_kustomizations, and once every request is deployed
-// the PR flips to deployed with deploy_success_pending set and the banner
-// cleared. Returns true only on the flip.
+// union into deployed_kustomizations, and once every request and any observed
+// release workflow is deployed the PR flips to deployed with
+// deploy_success_pending set and the banner cleared. Returns true only on the
+// flip.
 func (s *PRState) MarkKustomizationsDeployed(names []string) bool {
 	names = cleanStrings(names)
 	if s == nil || len(names) == 0 || len(s.KustomizationRequests) == 0 || !statusIn(s.Status, RegistryStatusDeploying, RegistryStatusDeployFailed) {
@@ -455,6 +471,34 @@ func (s *PRState) MarkKustomizationsDeployed(names []string) bool {
 		if _, ok := s.KustomizationRequests[n]; ok {
 			s.DeployedKustomizations = unionStrings(s.DeployedKustomizations, n)
 		}
+	}
+	for name := range s.KustomizationRequests {
+		if !slices.Contains(s.DeployedKustomizations, name) {
+			return false
+		}
+	}
+	if !s.allReleaseWorkflowsComplete() {
+		return false
+	}
+	s.Status = RegistryStatusDeployed
+	s.DeploySuccessPending = true
+	s.Banner = ""
+	return true
+}
+
+// MarkReleaseWorkflowsCompleted unions completed release workflows into
+// CompletedReleaseWorkflows and, when every observed release workflow and any
+// recorded Kustomization request is complete, flips the PR to deployed with
+// deploy_success_pending set and the banner cleared. Returns true only on the
+// flip.
+func (s *PRState) MarkReleaseWorkflowsCompleted(names []string) bool {
+	names = cleanStrings(names)
+	if s == nil || len(names) == 0 || !statusIn(s.Status, RegistryStatusDeploying, RegistryStatusDeployFailed) {
+		return false
+	}
+	s.CompletedReleaseWorkflows = unionStrings(s.CompletedReleaseWorkflows, names...)
+	if len(s.ReleaseWorkflows) == 0 || !s.allReleaseWorkflowsComplete() {
+		return false
 	}
 	for name := range s.KustomizationRequests {
 		if !slices.Contains(s.DeployedKustomizations, name) {

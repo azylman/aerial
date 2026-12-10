@@ -74,17 +74,25 @@ func ResolveDeployDispatchDecision(s *PRState, ev PREvent) (DeployDispatchDecisi
 // deploy_success_pending is set (the last Kustomization already flipped the row) or when jobName is
 // the last outstanding request of a deploying rollout.
 func (s *PRState) DeploySuccessDue(jobName string) bool {
-	if s == nil || len(s.KustomizationRequests) == 0 || s.DeploySuccessPending {
+	if s == nil || s.DeploySuccessPending {
+		return true
+	}
+	if len(s.KustomizationRequests) == 0 && len(s.ReleaseWorkflows) == 0 {
 		return true
 	}
 	if !statusIn(s.Status, RegistryStatusDeploying, RegistryStatusDeployFailed) {
 		return false
 	}
-	done := unionStrings(s.DeployedKustomizations, jobName)
-	for name := range s.KustomizationRequests {
-		if !slices.Contains(done, name) {
-			return false
+	if len(s.KustomizationRequests) > 0 {
+		done := unionStrings(s.DeployedKustomizations, jobName)
+		for name := range s.KustomizationRequests {
+			if !slices.Contains(done, name) {
+				return false
+			}
 		}
+	}
+	if len(s.ReleaseWorkflows) > 0 && !s.allReleaseWorkflowsComplete(jobName) {
+		return false
 	}
 	return true
 }

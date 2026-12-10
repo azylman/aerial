@@ -61,7 +61,7 @@ func DeployViewOf(st *PRState) DeployView {
 		Jobs: slices.Clone(st.Jobs), DeployedJobs: slices.Clone(st.DeployedJobs),
 		KustomizationRequests: cloneRequests(st.KustomizationRequests), DeployedKustomizations: slices.Clone(st.DeployedKustomizations),
 		DeploySuccessPending: st.DeploySuccessPending,
-		HasExpectedDeployJobs: len(st.Jobs) > 0 || len(st.DeployedJobs) > 0 ||
+		HasExpectedDeployJobs: len(st.Jobs) > 0 || len(st.DeployedJobs) > 0 || len(st.ReleaseWorkflows) > 0 ||
 			statusIn(st.RegistryStatus(), RegistryStatusDeploying, RegistryStatusDeployed),
 	}
 }
@@ -269,7 +269,13 @@ const eventDeployStarted = "deploy_started"
 // expected jobs, then the started job's deploying transition. It reports
 // whether the PR transitioned to deploying.
 func (s *PRState) ApplyDeployObserved(ev PREvent) bool {
+	if s == nil {
+		return false
+	}
 	s.RecordExpectedJobs(ev.ExpectedJobs)
+	if rw := cleanStrings(ev.ReleaseWorkflows); len(rw) > 0 {
+		s.ReleaseWorkflows = unionStrings(s.ReleaseWorkflows, rw...)
+	}
 	job := strings.TrimSpace(ev.JobName)
 	if job == "" {
 		return false

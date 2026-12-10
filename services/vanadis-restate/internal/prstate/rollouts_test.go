@@ -489,3 +489,125 @@ func TestPRObjectServiceHandleKustomizationRequestedUntracked(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseWorkflowTracking(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name               string
+		initialStatus      string
+		kustomizations     map[string]KustomizationRequest
+		deployedKusts      []string
+		observedWorkflows  []string
+		markKusts          []string
+		completeWorkflows  []string
+		dueJob             string
+		wantStatus         string
+		wantPending        bool
+		wantDue            bool
+		wantHasExpectedJob bool
+	}{
+		{
+			name:               "single release workflow completes and becomes due",
+			initialStatus:      RegistryStatusMerged,
+			observedWorkflows:  []string{"desktop-macos-release"},
+			completeWorkflows:  []string{"desktop-macos-release"},
+			dueJob:             "desktop-macos-release",
+			wantStatus:         RegistryStatusDeployed,
+			wantPending:        true,
+			wantDue:            true,
+			wantHasExpectedJob: true,
+		},
+		{
+			name:               "dual release workflows stay deploying after first finishes",
+			initialStatus:      RegistryStatusMerged,
+			observedWorkflows:  []string{"desktop-macos-release", "local-vm-image"},
+			completeWorkflows:  []string{"desktop-macos-release"},
+			dueJob:             "desktop-macos-release",
+			wantStatus:         RegistryStatusDeploying,
+			wantPending:        false,
+			wantDue:            false,
+			wantHasExpectedJob: true,
+		},
+		{
+			name:               "dual release workflows become due when second finishes",
+			initialStatus:      RegistryStatusMerged,
+			observedWorkflows:  []string{"desktop-macos-release", "local-vm-image"},
+			completeWorkflows:  []string{"desktop-macos-release", "local-vm-image"},
+			dueJob:             "local-vm-image",
+			wantStatus:         RegistryStatusDeployed,
+			wantPending:        true,
+			wantDue:            true,
+			wantHasExpectedJob: true,
+		},
+		{
+			name:               "flux kustomization finishing first stays deploying until release workflow completes",
+			initialStatus:      RegistryStatusDeploying,
+			kustomizations:     map[string]KustomizationRequest{"core": {Namespace: "flux-system", RequestedAt: "t1"}},
+			observedWorkflows:  []string{"desktop-macos-release"},
+			markKusts:          []string{"core"},
+			dueJob:             "core",
+			wantStatus:         RegistryStatusDeploying,
+			wantPending:        false,
+			wantDue:            false,
+			wantHasExpectedJob: true,
+		},
+		{
+			name:               "flux kustomization plus release workflow both complete becomes due",
+			initialStatus:      RegistryStatusDeploying,
+			kustomizations:     map[string]KustomizationRequest{"core": {Namespace: "flux-system", RequestedAt: "t1"}},
+			observedWorkflows:  []string{"desktop-macos-release"},
+			markKusts:          []string{"core"},
+			completeWorkflows:  []string{"desktop-macos-release"},
+			dueJob:             "desktop-macos-release",
+			wantStatus:         RegistryStatusDeployed,
+			wantPending:        true,
+			wantDue:            true,
+			wantHasExpectedJob: true,
+		},
+		{
+			name:               "zero release workflows preserves existing behavior",
+			initialStatus:      RegistryStatusMerged,
+			dueJob:             "git-sync",
+			wantStatus:         RegistryStatusMerged,
+			wantPending:        false,
+			wantDue:            true,
+			wantHasExpectedJob: false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st := svcRow("h1", "m1", tc.initialStatus, TerminalMerged)
+			st.KustomizationRequests = tc.kustomizations
+			st.DeployedKustomizations = tc.deployedKusts
+			for _, wf := range tc.observedWorkflows {
+				st.ApplyDeployObserved(PREvent{
+					JobName:          wf,
+					ExpectedJobs:     []string{wf},
+					ReleaseWorkflows: []string{wf},
+				})
+			}
+			require.Equal(t, tc.wantHasExpectedJob, DeployViewOf(st).HasExpectedDeployJobs)
+			if len(tc.markKusts) > 0 {
+				st.MarkKustomizationsDeployed(tc.markKusts)
+			}
+			for _, wf := range tc.completeWorkflows {
+				st.MarkReleaseWorkflowsCompleted([]string{wf})
+			}
+			require.Equal(t, tc.wantStatus, st.Status)
+			require.Equal(t, tc.wantPending, st.DeploySuccessPending)
+			require.Equal(t, tc.wantDue, st.DeploySuccessDue(tc.dueJob))
+		})
+	}
+}
+
+func TestSHARouteAllowedWorkflowRunReleaseHandlers(t *testing.T) {
+	t.Parallel()
+	for _, handler := range []string{
+		prwire.PRHandlerDeployObserved,
+		prwire.PRHandlerRolloutProgress,
+		prwire.PRHandlerDeploySuccess,
+	} {
+		require.True(t, IsSHARouteAllowed(SHAKindWorkflowRun, handler), "handler %s", handler)
+	}
+}
