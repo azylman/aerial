@@ -666,12 +666,10 @@ export default function DiscordStep() {
               />
             ) : null}
 
-            {!isFirstBoot ? (
-              <details className="manual-paste-disclosure">
-                <summary>Replace Discord bot token</summary>
-                {tokenForm}
-              </details>
-            ) : null}
+            <details className="manual-paste-disclosure">
+              <summary>Replace Discord bot token</summary>
+              {tokenForm}
+            </details>
           </>
         ) : (
           <>
