@@ -175,7 +175,7 @@ jobs:
             fi
             tag="${INPUT_VERSION}"
           else
-            existing_tags="$(gh api --paginate "repos/${{ github.repository }}/git/matching-refs/tags/vm/v" --jq '.[].ref' 2>/dev/null || true)"
+            existing_tags="$(gh api --paginate "repos/${{ github.repository }}/git/matching-refs/tags/vm/v" --jq '.[].ref')"
             tag="$(printf '%s\n' "${existing_tags}" | bash scripts/next-semver-tag.sh vm)"
           fi
           target_args=()
