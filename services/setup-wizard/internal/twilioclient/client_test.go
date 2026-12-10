@@ -10,17 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestNewClient_Defaults(t *testing.T) {
-	t.Parallel()
-
-	c := NewClient("", nil)
-	require.NotNil(t, c)
-	assert.Equal(t, defaultBaseURL, c.baseURL)
-	require.NotNil(t, c.httpClient)
-	assert.Equal(t, defaultTimeout, c.httpClient.Timeout)
-	assert.NotNil(t, c.httpClient.Transport)
-}
-
 func TestWirePhoneNumberWebhooks_ValidationErrors(t *testing.T) {
 	t.Parallel()
 

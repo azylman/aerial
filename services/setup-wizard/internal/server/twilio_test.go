@@ -68,18 +68,6 @@ func TestServer_TwilioWebhookAutoWiring(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), `"https://voice.example.com/api/webhooks/twilio/voice"`)
 	assert.Contains(t, rec.Body.String(), `"https://voice.example.com/api/webhooks/twilio/sms"`)
 
-	// Falls back to Infisical TWILIO_AUTH_TOKEN when not submitted in request.
-	rec = httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/twilio", map[string]any{
-		"project_id":              "proj-1",
-		"twilio_account_sid":      "AC1234567890",
-		"twilio_from_number":      "+15551234567",
-		"public_webhook_base_url": "https://voice.example.com",
-	}))
-	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "fresh-tok", tw.lastTok)
-	assert.Contains(t, rec.Body.String(), `"twilio_webhooks_status":"wired"`)
-
 	// Best-effort: Twilio API error does not fail addon save.
 	tw.err = errors.New("phone number was not found on the Twilio account")
 	rec = httptest.NewRecorder()
@@ -92,4 +80,37 @@ func TestServer_TwilioWebhookAutoWiring(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"twilio_webhooks_status":"error"`)
 	assert.Contains(t, rec.Body.String(), `"twilio_webhooks_error":"phone number was not found on the Twilio account"`)
+}
+
+func TestServer_TwilioWebhookAutoWiring_InfisicalFallback(t *testing.T) {
+	t.Parallel()
+
+	inf := &fakeInfisical{
+		projectID: "proj-1",
+		stored:    map[string]string{"TWILIO_AUTH_TOKEN": "stored-tok"},
+	}
+	tw := &fakeTwilio{
+		res: twilioclient.WebhookResult{
+			PhoneSID:       "PN123",
+			VoiceURL:       "https://voice.example.com/api/webhooks/twilio/voice",
+			StatusCallback: "https://voice.example.com/api/webhooks/twilio/status",
+			SMSURL:         "https://voice.example.com/api/webhooks/twilio/sms",
+		},
+	}
+	s := NewServer(Deps{
+		Infisical:          inf,
+		InfisicalProjectID: "proj-1",
+		Twilio:             tw,
+	})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/twilio", map[string]any{
+		"project_id":              "proj-1",
+		"twilio_account_sid":      "AC1234567890",
+		"twilio_from_number":      "+15551234567",
+		"public_webhook_base_url": "https://voice.example.com",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "stored-tok", tw.lastTok)
+	assert.Contains(t, rec.Body.String(), `"twilio_webhooks_status":"wired"`)
 }
