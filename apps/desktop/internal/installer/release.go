@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -20,9 +21,10 @@ import (
 const (
 	errDomain = "desktop.installer"
 
-	DefaultBaseURL      = "https://github.com/azylman/aerial/releases/download"
-	DefaultMinFreeBytes = 10 * 1024 * 1024 * 1024 // 10 GiB
-	sumsFileName        = "SHA256SUMS"
+	DefaultBaseURL        = "https://github.com/azylman/aerial/releases/download"
+	DefaultReleasesAPIURL = "https://api.github.com/repos/azylman/aerial/releases?per_page=50"
+	DefaultMinFreeBytes   = 10 * 1024 * 1024 * 1024 // 10 GiB
+	sumsFileName          = "SHA256SUMS"
 )
 
 // ProgressFunc reports download progress in bytes (total may be -1 if unknown).
@@ -33,18 +35,20 @@ type DiskSpaceChecker func(dir string) (uint64, error)
 
 // ReleaseFetcherConfig configures a ReleaseFetcher.
 type ReleaseFetcherConfig struct {
-	BaseURL      string
-	HTTPClient   *http.Client
-	MinFreeBytes uint64
-	DiskSpace    DiskSpaceChecker
+	BaseURL        string
+	ReleasesAPIURL string
+	HTTPClient     *http.Client
+	MinFreeBytes   uint64
+	DiskSpace      DiskSpaceChecker
 }
 
 // ReleaseFetcher downloads and verifies Aerial VM disk images from GitHub Releases.
 type ReleaseFetcher struct {
-	baseURL      string
-	httpClient   *http.Client
-	minFreeBytes uint64
-	diskSpace    DiskSpaceChecker
+	baseURL        string
+	releasesAPIURL string
+	httpClient     *http.Client
+	minFreeBytes   uint64
+	diskSpace      DiskSpaceChecker
 }
 
 // NewReleaseFetcher creates a ReleaseFetcher with sensible defaults.
@@ -52,6 +56,10 @@ func NewReleaseFetcher(cfg ReleaseFetcherConfig) *ReleaseFetcher {
 	baseURL := strings.TrimRight(cfg.BaseURL, "/")
 	if baseURL == "" {
 		baseURL = DefaultBaseURL
+	}
+	releasesAPIURL := strings.TrimSpace(cfg.ReleasesAPIURL)
+	if releasesAPIURL == "" {
+		releasesAPIURL = DefaultReleasesAPIURL
 	}
 	client := cfg.HTTPClient
 	if client == nil {
@@ -69,10 +77,11 @@ func NewReleaseFetcher(cfg ReleaseFetcherConfig) *ReleaseFetcher {
 		diskSpace = defaultDiskSpaceChecker
 	}
 	return &ReleaseFetcher{
-		baseURL:      baseURL,
-		httpClient:   client,
-		minFreeBytes: minFree,
-		diskSpace:    diskSpace,
+		baseURL:        baseURL,
+		releasesAPIURL: releasesAPIURL,
+		httpClient:     client,
+		minFreeBytes:   minFree,
+		diskSpace:      diskSpace,
 	}
 }
 
@@ -173,9 +182,66 @@ func ParseSHA256SUMS(r io.Reader, assetName string) (string, error) {
 	return plan.FullSHA256, nil
 }
 
+type githubRelease struct {
+	TagName    string `json:"tag_name"`
+	Draft      bool   `json:"draft"`
+	Prerelease bool   `json:"prerelease"`
+}
+
+// ResolveLatestVMVersion queries the GitHub Releases API and returns the latest
+// non-draft, non-prerelease VM release tag, preferring "vm/v*" and falling back to "vm-*".
+func (f *ReleaseFetcher) ResolveLatestVMVersion(ctx context.Context) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.releasesAPIURL, nil)
+	if err != nil {
+		return "", oops.In(errDomain).With("url", f.releasesAPIURL).Wrapf(err, "build releases API request")
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "aerial-desktop")
+
+	resp, err := f.httpClient.Do(req)
+	if err != nil {
+		return "", oops.In(errDomain).With("url", f.releasesAPIURL).Wrapf(err, "fetch releases API")
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", oops.In(errDomain).
+			With("url", f.releasesAPIURL).
+			With("status_code", resp.StatusCode).
+			Errorf("releases API returned HTTP %d", resp.StatusCode)
+	}
+
+	var releases []githubRelease
+	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
+		return "", oops.In(errDomain).With("url", f.releasesAPIURL).Wrapf(err, "decode releases API response")
+	}
+
+	var legacyTag string
+	for _, rel := range releases {
+		if rel.Draft || rel.Prerelease {
+			continue
+		}
+		tag := strings.TrimSpace(rel.TagName)
+		if strings.HasPrefix(tag, "vm/v") {
+			return tag, nil
+		}
+		if legacyTag == "" && strings.HasPrefix(tag, "vm-") {
+			legacyTag = tag
+		}
+	}
+	if legacyTag != "" {
+		return legacyTag, nil
+	}
+	return "", oops.In(errDomain).With("url", f.releasesAPIURL).New("no published VM release found")
+}
+
 // Fetch downloads aerial-k3s-<arch>.qcow2 for version into destDir with SHA-256 verification and atomic rename.
 func (f *ReleaseFetcher) Fetch(ctx context.Context, version, arch, destDir string, progress ProgressFunc) (string, error) {
-	if strings.TrimSpace(version) == "" {
+	version = strings.TrimSpace(version)
+	if version == "" {
 		return "", oops.In(errDomain).New("release version is required")
 	}
 	if strings.TrimSpace(destDir) == "" {
@@ -187,6 +253,14 @@ func (f *ReleaseFetcher) Fetch(ctx context.Context, version, arch, destDir strin
 	}
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return "", oops.In(errDomain).With("dest_dir", destDir).Wrapf(err, "create destination directory")
+	}
+
+	if strings.EqualFold(version, "latest") {
+		resolved, err := f.ResolveLatestVMVersion(ctx)
+		if err != nil {
+			return "", err
+		}
+		version = resolved
 	}
 
 	plan, err := f.fetchChecksumPlan(ctx, version, asset)
