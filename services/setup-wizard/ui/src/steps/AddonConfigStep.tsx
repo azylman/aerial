@@ -360,40 +360,58 @@ export default function AddonConfigStep() {
               <summary>Need help creating a Google OAuth Client ID and Secret?</summary>
               <ol className="help-steps">
                 <li>
-                  Open the{' '}
                   <a
-                    href="https://console.cloud.google.com/apis/library"
+                    href="https://console.cloud.google.com/projectcreate"
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    Google Cloud API Library
-                  </a>
-                  , create or select a project, and enable <strong>Gmail API</strong> and{' '}
-                  <strong>Google Calendar API</strong>.
+                    Create a Google Cloud project
+                  </a>{' '}
+                  (or pick an existing one from the project selector in the top bar).
                 </li>
                 <li>
-                  Configure the{' '}
+                  Enable the{' '}
                   <a
-                    href="https://console.cloud.google.com/apis/credentials/consent"
+                    href="https://console.cloud.google.com/apis/library/gmail.googleapis.com"
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    OAuth consent screen
+                    Gmail API
                   </a>{' '}
-                  (add your email as a test user if the app is in testing mode).
+                  and{' '}
+                  <a
+                    href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Google Calendar API
+                  </a>{' '}
+                  for that project.
                 </li>
                 <li>
                   Open{' '}
                   <a
-                    href="https://console.cloud.google.com/apis/credentials"
+                    href="https://console.cloud.google.com/auth/overview"
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    Google Cloud Credentials
+                    Google Auth Platform
                   </a>
-                  , click <strong>Create Credentials → OAuth client ID</strong>, choose{' '}
-                  <strong>Web application</strong>, and copy the <strong>Client ID</strong> and{' '}
-                  <strong>Client Secret</strong> above.
+                  , click <strong>Get Started</strong> (if prompted), choose <strong>External</strong>{' '}
+                  under <strong>Audience</strong>, and add your email under{' '}
+                  <strong>Audience → Test users</strong> while the app is in testing mode.
+                </li>
+                <li>
+                  Open{' '}
+                  <a
+                    href="https://console.cloud.google.com/auth/clients"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Google Auth Platform Clients
+                  </a>
+                  , click <strong>Create client</strong>, choose <strong>Web application</strong>, and
+                  copy the <strong>Client ID</strong> and <strong>Client Secret</strong> above.
                 </li>
               </ol>
             </details>
