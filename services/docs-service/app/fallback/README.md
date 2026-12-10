@@ -80,7 +80,7 @@ OpenTelemetry Ingestion Collector"]
 Single-Node Prometheus TSDB"]
         VMAlert["vmalert (:8880)
 Anomaly Alert Rule Evaluator"]
-        Grafana["grafana (:3000)
+        Perses["perses (:8080)
 Visual Telemetry Dashboards"]
         VLogs["victorialogs (:9428)
 LogsQL Log Store"]
@@ -104,7 +104,7 @@ Kubelet Container Metrics"]
     LanGW --> Console
     LanGW --> Docs
     LanGW --> Agentsview
-    LanGW --> Grafana
+    LanGW --> Perses
     LanGW --> VLogs
     LanGW --> VTraces
 
@@ -141,12 +141,10 @@ Kubelet Container Metrics"]
     Victoria -->|Scrapes| Eri
     Victoria -->|Scrapes| Synapse
     VMAlert --> Victoria
-    Grafana -->|PromQL| Victoria
+    Perses -->|PromQL| Victoria
     FluentBit -->|Ships Logs| VLogs
     LanGW -->|OTLP Spans| OtelCollector
     OtelCollector -->|OTLP Spans| VTraces
-    Grafana -->|LogsQL| VLogs
-    Grafana -->|Traces| VTraces
 ```
 
 ---
@@ -170,12 +168,12 @@ aerial-config/
 ├── k8s/                      # User-defined Kubernetes manifests & Kustomizations
 ├── services/                 # Dedicated service configuration files & dashboards
 │   ├── {synapse,haro,coven,vanadis}/
-│   └── grafana/dashboards/
+│   └── perses/dashboards/
 └── docs/                     # Living Docsify documentation portal
     ├── README.md             # Docs homepage
     ├── _sidebar.md           # Sidebar navigation
     ├── architecture.md       # Multi-node k3s cluster topology
-    ├── observability.md      # TSDB, metrics & Grafana
+    ├── observability.md      # TSDB, metrics & Perses
     ├── gitops.md             # Continuous delivery & PR workflow
     ├── channels.md           # Discord interaction & wake modes
     └── security.md           # Admin allowlist & RBAC security

@@ -179,7 +179,7 @@ export AERIAL_WAIT_TIMEOUT="5m"`,
           ],
           bullets: [
             '1-Click Cloud Shell launcher: run `./deploy/gcp/cloudshell/launch.sh` to create a versioned GCS state bucket, apply `deploy/gcp/terraform/`, poll VM bootstrap over IAP SSH, and open the Web Preview tunnel on port `8080`.',
-            'Optional private networking: pass a Tailscale auth key (`enable_tailscale = true`) to reach `/setup`, Console, and Grafana privately over your Tailnet and reach Home LAN devices via `--accept-routes`, or supply `cloudflare_tunnel_token` for web-only Cloudflare Tunnel access.',
+            'Optional private networking: pass a Tailscale auth key (`enable_tailscale = true`) to reach `/setup`, Console, and Perses privately over your Tailnet and reach Home LAN devices via `--accept-routes`, or supply `cloudflare_tunnel_token` for web-only Cloudflare Tunnel access.',
             'Standalone OpenTofu / Terraform: run `terraform init` and `terraform apply -var="project_id=YOUR_GCP_PROJECT_ID"` directly in `deploy/gcp/terraform/` when automating outside Cloud Shell.',
           ],
           codeSnippets: [

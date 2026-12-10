@@ -63,7 +63,7 @@ When an investigation involves non-core features, external clients, or user-spac
     - `error_message LIKE '[EXHAUSTED_PRE_TURN_RETRIES]'`: Pre-turn webhook failed repeatedly.
     - `status = 'PENDING'` and `created_at < NOW() - INTERVAL '30 minutes'`: Queue starvation or deadlocked worker pool.
 
-### Phase 2: Universal Metric Triage (VictoriaMetrics MCP & Grafana Catalog)
+### Phase 2: Universal Metric Triage (VictoriaMetrics MCP & Perses Catalog)
 
 VictoriaMetrics is the cluster-wide time-series database (TSDB) collecting metrics from all containers, including Prometheus application endpoints and cAdvisor container metrics.
 
@@ -71,15 +71,15 @@ VictoriaMetrics is the cluster-wide time-series database (TSDB) collecting metri
 - **Never Guess PromQL Expressions or Metric Types**:
   - Prometheus metrics can be Gauges, Counters (requiring `rate(...)`), or Histograms.
   - **The Histogram Trap**: Histograms (such as voice TTFR, runner durations, classifier timings) DO NOT have bare time series. Querying `aerial_brain_voice_ttfr_duration_seconds` directly returns an empty vector `[]`. Histograms only exist as `_bucket`, `_sum`, and `_count`.
-- **Step 1: Check Grafana Dashboards & vmalert Rules for Production-Validated PromQL**:
-  - Grafana dashboards and `vmalert` rules contain tested PromQL formulas, quantile bucket expressions, and rate windows. Note that Grafana uses PostgreSQL in Kubernetes (`GF_DATABASE_TYPE=postgres`).
+- **Step 1: Check Perses Dashboards & vmalert Rules for Production-Validated PromQL**:
+  - Perses dashboards and `vmalert` rules contain tested PromQL formulas, quantile bucket expressions, and rate windows.
   - Search dashboard definitions directly in mounted git repositories:
     - **Git Dashboard Definitions**: Provisioned dashboards live across both repositories:
-      - System core dashboards: `/share/aerial/services/grafana/dashboards/*.json` (`core-telemetry.json`, `docker-overview.json`, `host-system-overview.json`, `postgres-overview.json`, `roborev-overview.json`, `token-usage.json`)
-      - User-config dashboards: `/share/aerial-config/services/grafana/dashboards/*.json` (list the directory; contents vary per deployment)
+      - System core dashboards: `/share/aerial/services/perses/dashboards/*.json` (`core-telemetry.json`, `docker-overview.json`, `host-system-overview.json`, `postgres-overview.json`, `roborev-overview.json`, `token-usage.json`)
+      - User-config dashboards: `/share/aerial-config/services/perses/dashboards/*.json` (list the directory; contents vary per deployment)
       - Search with:
         ```bash
-        grep -i "<keyword>" /share/aerial/services/grafana/dashboards/*.json /share/aerial-config/services/grafana/dashboards/*.json
+        grep -i "<keyword>" /share/aerial/services/perses/dashboards/*.json /share/aerial-config/services/perses/dashboards/*.json
         ```
     - **vmalert Rule Definitions**: When triaging active or historical alerts (`ALERTS{alertstate="firing"}`), inspect canonical recording and alert rules in `k8s/observability-and-mcp.yaml` (`VMRule/aerial-observability-rules`) or query rule endpoints via `victoriametrics:alerts` / `victoriametrics:rules`.
   - If a dashboard panel or alert rule exists, extract and reuse the exact PromQL query directly.
@@ -175,7 +175,7 @@ Deliver the post-mortem directly to the user in clean Markdown (strictly < 1,800
 - **NEVER** put `kubernetes.pod_name` in `_stream:{...}` filters (pod names are not stream fields; filter them as regular fields).
 - **NEVER** query a Prometheus histogram by its bare metric name (histograms only exist as `_bucket`, `_sum`, and `_count`; bare names return empty vectors `[]`).
 - **NEVER** query a Prometheus `*_total` counter as a bare counter series (`*_total` counters MUST be wrapped in `rate(..._total[...])` or `increase(..._total[...])`).
-- **NEVER** guess PromQL formulas without checking Grafana dashboards (`/share/aerial/services/grafana/dashboards/*.json`, `/share/aerial-config/services/grafana/dashboards/*.json`) or running `victoriametrics:series` first.
+- **NEVER** guess PromQL formulas without checking Perses dashboards (`/share/aerial/services/perses/dashboards/*.json`, `/share/aerial-config/services/perses/dashboards/*.json`) or running `victoriametrics:series` first.
 - **NEVER** touch production code without reproducing the failure via a failing unit test in `services/eri/pkg/...` first.
 
 ---

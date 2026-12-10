@@ -137,7 +137,18 @@ spec:
         - requestRedirect:
             path:
               type: ReplaceFullPath
-              replaceFullPath: /grafana/
+              replaceFullPath: /perses/
+            statusCode: 301
+          type: RequestRedirect
+      matches:
+        - path:
+            type: Exact
+            value: /perses
+    - filters:
+        - requestRedirect:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /perses/
             statusCode: 301
           type: RequestRedirect
       matches:
@@ -248,13 +259,13 @@ spec:
     - backendRefs:
         - group: ""
           kind: Service
-          name: grafana
-          port: 3000
+          name: perses
+          port: 8080
           weight: 1
       matches:
         - path:
             type: PathPrefix
-            value: /grafana/
+            value: /perses/
     - backendRefs:
         - group: ""
           kind: Service
@@ -334,7 +345,6 @@ spec:
                   - kernel-browser
                   - homepage
                   - console
-                  - grafana
                   - perses
                   - vision
                   - gatus
@@ -391,7 +401,7 @@ spec:
 # The redacting otel-collector is the only trace writer. OTLP gRPC (4317) is
 # collector-only. The HTTP port (10428) serves both OTLP HTTP ingest and the
 # query API, so it is limited to the collector plus read-only consumers:
-# Grafana, victoriatraces-mcp, the lan-gateway data plane (vtraces.lan), the
+# Perses, victoriatraces-mcp, the lan-gateway data plane (vtraces.lan), the
 # vmsingle scraper, and the gatus/homepage health probes.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -414,7 +424,6 @@ spec:
                 operator: In
                 values:
                   - otel-collector
-                  - grafana
                   - perses
                   - victoriatraces-mcp
                   - vmsingle
