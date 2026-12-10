@@ -478,3 +478,100 @@ func TestClusterStatus(t *testing.T) {
 		require.ErrorContains(t, err, "decode deployment eri")
 	})
 }
+
+func TestGetTailscaleFunnelFQDN(t *testing.T) {
+	t.Parallel()
+
+	encode := func(s string) string {
+		return base64.StdEncoding.EncodeToString([]byte(s))
+	}
+
+	tests := []struct {
+		name    string
+		status  int
+		body    string
+		want    string
+		wantErr string
+	}{
+		{
+			name:   "valid fqdn with trailing dot",
+			status: http.StatusOK,
+			body:   `{"data":{"device_fqdn":"` + encode("aerial-funnel.tail1234.ts.net.") + `","auth_key":"` + encode("super-secret-tailscale-key") + `"}}`,
+			want:   "aerial-funnel.tail1234.ts.net",
+		},
+		{
+			name:   "valid fqdn without trailing dot",
+			status: http.StatusOK,
+			body:   `{"data":{"device_fqdn":"` + encode("aerial-funnel.tail1234.ts.net") + `"}}`,
+			want:   "aerial-funnel.tail1234.ts.net",
+		},
+		{
+			name:   "secret not found",
+			status: http.StatusNotFound,
+			want:   "",
+		},
+		{
+			name:   "device_fqdn key absent",
+			status: http.StatusOK,
+			body:   `{"data":{"other_key":"` + encode("ignored") + `"}}`,
+			want:   "",
+		},
+		{
+			name:   "device_fqdn decodes to empty",
+			status: http.StatusOK,
+			body:   `{"data":{"device_fqdn":"` + encode("  . ") + `"}}`,
+			want:   "",
+		},
+		{
+			name:    "invalid fqdn rejected",
+			status:  http.StatusOK,
+			body:    `{"data":{"device_fqdn":"` + encode("evil.example.com") + `"}}`,
+			wantErr: "not a valid .ts.net hostname",
+		},
+		{
+			name:    "invalid base64",
+			status:  http.StatusOK,
+			body:    `{"data":{"device_fqdn":"!!!not-base64!!!"}}`,
+			wantErr: "decode tailscale funnel device_fqdn",
+		},
+		{
+			name:    "malformed secret json",
+			status:  http.StatusOK,
+			body:    `{bad`,
+			wantErr: "decode tailscale funnel state secret",
+		},
+		{
+			name:    "k8s api error",
+			status:  http.StatusForbidden,
+			wantErr: "read tailscale funnel state secret",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodGet, r.Method)
+				assert.Equal(t, "/api/v1/namespaces/default/secrets/tailscale-funnel-state", r.URL.Path)
+				w.WriteHeader(tc.status)
+				if tc.body != "" {
+					_, _ = w.Write([]byte(tc.body))
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			c, err := NewClient(srv.URL, "k8s-tok-funnel", srv.Client())
+			require.NoError(t, err)
+
+			got, err := c.GetTailscaleFunnelFQDN(t.Context())
+			if tc.wantErr != "" {
+				require.Error(t, err)
+				assert.ErrorContains(t, err, tc.wantErr)
+				assert.NotContains(t, err.Error(), "super-secret-tailscale-key")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}

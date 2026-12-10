@@ -200,3 +200,15 @@ func (d defaultGitHubAppClient) ReadFile(ctx context.Context, opts githubapp.Con
 	}
 	return string(decoded), true, nil
 }
+
+func (d defaultGitHubAppClient) GetAppInfo(ctx context.Context, appID int64, pem string) (githubapp.AppInfo, error) {
+	return githubapp.GetAppInfo(ctx, d.httpClient, d.apiBaseURL, appID, pem)
+}
+
+func (d defaultGitHubAppClient) GetWebhookConfig(ctx context.Context, appID int64, pem string) (githubapp.WebhookConfig, error) {
+	return githubapp.GetWebhookConfig(ctx, d.httpClient, d.apiBaseURL, appID, pem)
+}
+
+func (d defaultGitHubAppClient) UpdateWebhookConfig(ctx context.Context, appID int64, pem, webhookURL, secret string) error {
+	return githubapp.UpdateWebhookConfig(ctx, d.httpClient, d.apiBaseURL, appID, pem, webhookURL, secret)
+}

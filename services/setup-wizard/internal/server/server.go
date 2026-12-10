@@ -76,6 +76,7 @@ type K8sClient interface {
 	ClusterStatus(ctx context.Context) (k8sboot.ClusterSummary, error)
 	ApplyBootstrapSecrets(ctx context.Context, data map[string][]byte) error
 	ApplyFluxGitRepository(ctx context.Context, repoURL, secretRef string) error
+	GetTailscaleFunnelFQDN(ctx context.Context) (string, error)
 }
 
 // DiscordClient verifies Discord bot tokens and resolves channel metadata.
@@ -106,6 +107,9 @@ type GitHubAppClient interface {
 	VerifyAppAccess(ctx context.Context, opts githubapp.ConfigPROptions) error
 	CreateConfigPR(ctx context.Context, opts githubapp.ConfigPROptions) (githubapp.PRResult, error)
 	ReadFile(ctx context.Context, opts githubapp.ConfigPROptions, filePath string) (string, bool, error)
+	GetAppInfo(ctx context.Context, appID int64, pem string) (githubapp.AppInfo, error)
+	GetWebhookConfig(ctx context.Context, appID int64, pem string) (githubapp.WebhookConfig, error)
+	UpdateWebhookConfig(ctx context.Context, appID int64, pem, webhookURL, secret string) error
 }
 
 // CLILoginManager supervises hermetic CLI OAuth/device-code login sessions.
@@ -213,6 +217,8 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("DELETE /api/engines/login/{id}", s.handleCLILoginCancel)
 	apiMux.HandleFunc("GET /api/addons", s.handleListAddons)
 	apiMux.HandleFunc("POST /api/addons/{name}", s.handleConfigureAddon)
+	apiMux.HandleFunc("GET /api/webhooks/status", s.handleWebhookStatus)
+	apiMux.HandleFunc("POST /api/webhooks/sync", s.handleWebhookSync)
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", s.handleHealthz)
@@ -530,34 +536,6 @@ func (s *Server) hasCredentialStore(ctx context.Context) bool {
 		return true
 	}
 	return s.deps.Infisical != nil && s.resolveProjectID(ctx, "") != ""
-}
-
-func (s *Server) storeGitHubAppCreds(ctx context.Context, creds githubapp.AppCredentials) error {
-	appIDStr := strconv.FormatInt(creds.AppID, 10)
-	var stored bool
-	if s.deps.K8s != nil {
-		secretData := map[string][]byte{
-			"GITHUB_APP_ID":          []byte(appIDStr),
-			"GITHUB_APP_PRIVATE_KEY": []byte(creds.PEM),
-		}
-		if err := s.deps.K8s.ApplyBootstrapSecrets(ctx, secretData); err != nil {
-			return err
-		}
-		stored = true
-	}
-	if projectID := s.resolveProjectID(ctx, ""); s.deps.Infisical != nil && projectID != "" {
-		if err := s.deps.Infisical.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_APP_ID", appIDStr); err != nil {
-			return err
-		}
-		if err := s.deps.Infisical.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_APP_PRIVATE_KEY", creds.PEM); err != nil {
-			return err
-		}
-		stored = true
-	}
-	if !stored {
-		return oops.In(errDomain).New("no credential store accepted github app credentials")
-	}
-	return nil
 }
 
 func (s *Server) resolvePRParams(p configPRParams) configPRParams {

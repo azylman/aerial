@@ -69,11 +69,13 @@ type fakeK8s struct {
 	cluster    k8sboot.ClusterSummary
 	secrets    map[string][]byte
 	fluxRepo   string
+	funnelFQDN string
 	err        error
 	detectErr  error
 	clusterErr error
 	applyErr   error
 	fluxErr    error
+	funnelErr  error
 }
 
 func (f *fakeK8s) DetectMode(_ context.Context) (k8sboot.ModeInfo, error) {
@@ -135,18 +137,26 @@ func (f *fakeDiscord) ResolveChannel(_ context.Context, token, channelID string)
 }
 
 type fakeGitHubApp struct {
-	creds         githubapp.AppCredentials
-	installations []githubapp.Installation
-	repos         []githubapp.RepoSummary
-	pr            githubapp.PRResult
-	existingFiles map[string]string
-	lastPROpts    githubapp.ConfigPROptions
-	err           error
-	discoverErr   error
-	reposErr      error
-	verifyErr     error
-	readErr       error
-	prErr         error
+	creds              githubapp.AppCredentials
+	installations      []githubapp.Installation
+	repos              []githubapp.RepoSummary
+	pr                 githubapp.PRResult
+	existingFiles      map[string]string
+	lastPROpts         githubapp.ConfigPROptions
+	appInfo            githubapp.AppInfo
+	webhookCfg         githubapp.WebhookConfig
+	updatedWebhookURL  string
+	updatedWebhookSec  string
+	updateWebhookCalls int
+	err                error
+	discoverErr        error
+	reposErr           error
+	verifyErr          error
+	readErr            error
+	prErr              error
+	appInfoErr         error
+	getWebhookErr      error
+	updateWebhookErr   error
 }
 
 func (f *fakeGitHubApp) ExchangeManifestCode(_ context.Context, _ string) (githubapp.AppCredentials, error) {

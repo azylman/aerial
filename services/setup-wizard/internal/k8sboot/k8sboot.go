@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -28,7 +29,10 @@ const (
 	fluxConfigName      = "aerial-config"
 )
 
-var defaultServiceAccDir = "/var/run/secrets/kubernetes.io/serviceaccount"
+var (
+	defaultServiceAccDir = "/var/run/secrets/kubernetes.io/serviceaccount"
+	tsNetFQDNPattern     = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+\.ts\.net$`)
+)
 
 // Mode represents whether the cluster is in initial First-Boot setup or Day-2 steady state.
 type Mode string
@@ -478,6 +482,42 @@ func (c *Client) ClusterStatus(ctx context.Context) (ClusterSummary, error) {
 		}
 	}
 	return summary, nil
+}
+
+// GetTailscaleFunnelFQDN reads Secret/tailscale-funnel-state in namespace default,
+// decodes data["device_fqdn"], strips any trailing dot, and validates it as a .ts.net FQDN.
+// Returns "", nil when the Secret does not exist or device_fqdn is absent.
+func (c *Client) GetTailscaleFunnelFQDN(ctx context.Context) (string, error) {
+	const path = "/api/v1/namespaces/default/secrets/tailscale-funnel-state"
+	body, found, err := c.getOptional(ctx, path)
+	if err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "read tailscale funnel state secret")
+	}
+	if !found {
+		return "", nil
+	}
+	var secret struct {
+		Data map[string]string `json:"data"`
+	}
+	if unmarshalErr := json.Unmarshal(body, &secret); unmarshalErr != nil {
+		return "", oops.In(errDomain).Wrapf(unmarshalErr, "decode tailscale funnel state secret")
+	}
+	rawEncoded, ok := secret.Data["device_fqdn"]
+	if !ok || strings.TrimSpace(rawEncoded) == "" {
+		return "", nil
+	}
+	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(rawEncoded))
+	if err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "decode tailscale funnel device_fqdn")
+	}
+	fqdn := strings.TrimSuffix(strings.TrimSpace(string(decoded)), ".")
+	if fqdn == "" {
+		return "", nil
+	}
+	if !tsNetFQDNPattern.MatchString(fqdn) {
+		return "", oops.In(errDomain).New("tailscale funnel device_fqdn is not a valid .ts.net hostname")
+	}
+	return fqdn, nil
 }
 
 func (c *Client) createOrPatch(ctx context.Context, createPath, patchPath string, obj any) error {
