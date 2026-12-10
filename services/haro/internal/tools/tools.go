@@ -355,17 +355,20 @@ type ListSchedulesArgs struct {
 }
 
 type ListSchedulesOutput struct {
-	Recurring  []model.CronSchedule      `json:"recurring"`
-	OneShot    []model.OneShotSchedule   `json:"one_shot"`
-	Heartbeats []model.HeartbeatSchedule `json:"heartbeats"`
-	Summary    string                    `json:"summary,omitempty"`
+	Recurring []model.CronSchedule    `json:"recurring"`
+	OneShot   []model.OneShotSchedule `json:"one_shot"`
+	Summary   string                  `json:"summary,omitempty"`
 }
 
 // FormatSchedulesSummary renders a human-readable one-line-per-schedule digest.
 func FormatSchedulesSummary(out ListSchedulesOutput) string {
-	lines := make([]string, 0, len(out.Recurring)+len(out.OneShot)+len(out.Heartbeats))
+	lines := make([]string, 0, len(out.Recurring)+len(out.OneShot))
 	for _, r := range out.Recurring {
-		lines = append(lines, fmt.Sprintf("[RECURRING] ID: %s | Title: %s | Cron: %s | Channel: %s | Effort: %s | Next: %s", r.ID, r.TitlePrefix, r.CronExpr, r.TargetID, r.Effort, r.NextRunAt.Format(time.RFC3339)))
+		line := fmt.Sprintf("[RECURRING] ID: %s | Title: %s | Cron: %s | Channel: %s | Effort: %s | Next: %s", r.ID, r.TitlePrefix, r.CronExpr, r.TargetID, r.Effort, r.NextRunAt.Format(time.RFC3339))
+		if r.Silent {
+			line += " | Silent: true"
+		}
+		lines = append(lines, line)
 	}
 	for _, o := range out.OneShot {
 		line := fmt.Sprintf("[ONE_SHOT] ID: %s | Target: %s | Effort: %s | RunAt: %s", o.ID, o.ThreadID, o.Effort, o.RunAt.Format(time.RFC3339))
@@ -374,16 +377,13 @@ func FormatSchedulesSummary(out ListSchedulesOutput) string {
 		}
 		lines = append(lines, line)
 	}
-	for _, h := range out.Heartbeats {
-		lines = append(lines, fmt.Sprintf("[HEARTBEAT] ID: %s | Title: %s | Cron: %s | Channel: %s | Effort: %s | Next: %s", h.ID, h.TitlePrefix, h.CronExpr, h.TargetID, h.Effort, h.NextRunAt.Format(time.RFC3339)))
-	}
 	if len(lines) == 0 {
 		return "No active schedules found."
 	}
 	return strings.Join(lines, "\n")
 }
 
-// ListSchedules lists recurring, one-shot, and heartbeat schedules with prompts redacted.
+// ListSchedules lists recurring and one-shot schedules with prompts redacted.
 func (h *ToolHandler) ListSchedules(ctx context.Context, args ListSchedulesArgs) (ListSchedulesOutput, error) {
 	targetID := strings.TrimSpace(args.TargetID)
 	crons, err := store.ListCronSchedules(ctx, h.DB, targetID, args.Agent)
@@ -394,18 +394,11 @@ func (h *ToolHandler) ListSchedules(ctx context.Context, args ListSchedulesArgs)
 	if err != nil {
 		return ListSchedulesOutput{}, oops.In(errDomain).Wrapf(err, "failed to query one-shot schedules")
 	}
-	heartbeats, err := store.ListHeartbeatSchedules(ctx, h.DB, targetID, args.Agent)
-	if err != nil {
-		return ListSchedulesOutput{}, oops.In(errDomain).Wrapf(err, "failed to query heartbeat schedules")
-	}
 	if crons == nil {
 		crons = []model.CronSchedule{}
 	}
 	if oneShots == nil {
 		oneShots = []model.OneShotSchedule{}
-	}
-	if heartbeats == nil {
-		heartbeats = []model.HeartbeatSchedule{}
 	}
 	for i := range crons {
 		crons[i].Prompt = ""
@@ -413,10 +406,7 @@ func (h *ToolHandler) ListSchedules(ctx context.Context, args ListSchedulesArgs)
 	for i := range oneShots {
 		oneShots[i].Prompt = ""
 	}
-	for i := range heartbeats {
-		heartbeats[i].Prompt = ""
-	}
-	out := ListSchedulesOutput{Recurring: crons, OneShot: oneShots, Heartbeats: heartbeats}
+	out := ListSchedulesOutput{Recurring: crons, OneShot: oneShots}
 	out.Summary = FormatSchedulesSummary(out)
 	return out, nil
 }
@@ -426,10 +416,9 @@ type GetScheduleArgs struct {
 }
 
 type GetScheduleOutput struct {
-	Type      string                   `json:"type"`
-	Recurring *model.CronSchedule      `json:"recurring,omitempty"`
-	OneShot   *model.OneShotSchedule   `json:"one_shot,omitempty"`
-	Heartbeat *model.HeartbeatSchedule `json:"heartbeat,omitempty"`
+	Type      string                 `json:"type"`
+	Recurring *model.CronSchedule    `json:"recurring,omitempty"`
+	OneShot   *model.OneShotSchedule `json:"one_shot,omitempty"`
 }
 
 // GetSchedule fetches full details (including prompt) for one schedule by ID.
@@ -447,11 +436,6 @@ func (h *ToolHandler) GetSchedule(ctx context.Context, args GetScheduleArgs) (Ge
 		return GetScheduleOutput{Type: model.ScheduleTypeOneShot, OneShot: o}, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return GetScheduleOutput{}, oops.In(errDomain).With("schedule_id", id).Wrapf(err, "failed to query one-shot schedule %s", id)
-	}
-	if hb, err := store.GetHeartbeatSchedule(ctx, h.DB, id); err == nil {
-		return GetScheduleOutput{Type: model.ScheduleTypeHeartbeat, Heartbeat: hb}, nil
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return GetScheduleOutput{}, oops.In(errDomain).With("schedule_id", id).Wrapf(err, "failed to query heartbeat schedule %s", id)
 	}
 	return GetScheduleOutput{}, oops.In(errDomain).With("schedule_id", id).Errorf("schedule with ID %q not found", id)
 }
@@ -519,7 +503,7 @@ func (h *ToolHandler) UpdateCronSchedule(ctx context.Context, args UpdateCronSch
 		nextRun = &computed
 	}
 
-	if err := store.UpdateCronSchedule(ctx, h.DB, id, args.ChannelID, args.Effort, args.CronExpression, args.Prompt, args.TitlePrefix, args.Timezone, nextRun); err != nil {
+	if err := store.UpdateCronSchedule(ctx, h.DB, id, args.ChannelID, args.Effort, args.CronExpression, args.Prompt, args.TitlePrefix, args.Timezone, nextRun, nil, nil); err != nil {
 		return UpdateCronScheduleOutput{}, oops.In(errDomain).Wrapf(err, "failed to update recurring schedule")
 	}
 

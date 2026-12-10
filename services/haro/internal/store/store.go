@@ -79,8 +79,8 @@ func InsertCronSchedule(ctx context.Context, database *sql.DB, c model.CronSched
 		c.Timezone = config.DefaultTimezone
 	}
 	c.Agent = model.NormalizeAgent(c.Agent)
-	query := `INSERT INTO cron_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, effort) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
-	_, err = database.ExecContext(ctx, query, c.ID, c.Agent, c.TargetID, c.TitlePrefix, c.CronExpr, c.Prompt, c.Timezone, c.NextRunAt, c.Enabled, c.CreatedAt, NormalizeScheduleEffort(c.Effort))
+	query := `INSERT INTO cron_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, effort, silent, last_completed_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`
+	_, err = database.ExecContext(ctx, query, c.ID, c.Agent, c.TargetID, c.TitlePrefix, c.CronExpr, c.Prompt, c.Timezone, c.NextRunAt, c.Enabled, c.CreatedAt, NormalizeScheduleEffort(c.Effort), c.Silent, c.LastCompletedAt)
 	return err
 }
 
@@ -99,26 +99,33 @@ func InsertOneShotSchedule(ctx context.Context, database *sql.DB, s model.OneSho
 	return err
 }
 
-// InsertHeartbeatSchedule persists a new heartbeat schedule row.
-func InsertHeartbeatSchedule(ctx context.Context, database *sql.DB, h model.HeartbeatSchedule) error {
+// SyncLegacyHeartbeats idempotently upserts any rows from legacy heartbeat_schedules
+// into cron_schedules (silent = TRUE), keeping the latest next_run_at and last_completed_at.
+func SyncLegacyHeartbeats(ctx context.Context, database *sql.DB) error {
 	ctx, err := normCtxAndDB(ctx, database)
 	if err != nil {
 		return err
 	}
-	if h.CreatedAt.IsZero() {
-		h.CreatedAt = time.Now().UTC()
-	}
-	if h.Timezone == "" {
-		h.Timezone = "UTC"
-	}
-	effort, err := model.NormalizeEffort(h.Effort)
+	query := `INSERT INTO cron_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, effort, created_at, silent, last_completed_at)
+SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, effort, created_at, TRUE, last_completed_at
+FROM heartbeat_schedules
+ON CONFLICT (id) DO UPDATE SET
+	agent = EXCLUDED.agent,
+	target_id = EXCLUDED.target_id,
+	title_prefix = EXCLUDED.title_prefix,
+	cron_expr = EXCLUDED.cron_expr,
+	prompt = EXCLUDED.prompt,
+	timezone = EXCLUDED.timezone,
+	next_run_at = GREATEST(cron_schedules.next_run_at, EXCLUDED.next_run_at),
+	enabled = EXCLUDED.enabled,
+	effort = EXCLUDED.effort,
+	silent = TRUE,
+	last_completed_at = GREATEST(cron_schedules.last_completed_at, EXCLUDED.last_completed_at)`
+	_, err = database.ExecContext(ctx, query)
 	if err != nil {
-		effort = model.EffortLow
+		return oops.In(errDomain).Wrapf(err, "sync legacy heartbeats into cron_schedules")
 	}
-	h.Agent = model.NormalizeAgent(h.Agent)
-	query := `INSERT INTO heartbeat_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, effort, next_run_at, enabled, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
-	_, err = database.ExecContext(ctx, query, h.ID, h.Agent, h.TargetID, h.TitlePrefix, h.CronExpr, h.Prompt, h.Timezone, effort, h.NextRunAt, h.Enabled, h.CreatedAt)
-	return err
+	return nil
 }
 
 type rowScanner interface {
@@ -127,9 +134,17 @@ type rowScanner interface {
 
 func scanCronSchedule(r rowScanner) (model.CronSchedule, error) {
 	var c model.CronSchedule
-	err := r.Scan(&c.ID, &c.Agent, &c.TargetID, &c.TitlePrefix, &c.CronExpr, &c.Prompt, &c.Timezone, &c.NextRunAt, &c.Enabled, &c.CreatedAt, &c.Effort)
+	var lastCompletedAt sql.NullTime
+	err := r.Scan(&c.ID, &c.Agent, &c.TargetID, &c.TitlePrefix, &c.CronExpr, &c.Prompt, &c.Timezone, &c.NextRunAt, &c.Enabled, &c.CreatedAt, &c.Effort, &c.Silent, &lastCompletedAt)
+	if err != nil {
+		return c, err
+	}
 	c.Agent = model.NormalizeAgent(c.Agent)
-	return c, err
+	if lastCompletedAt.Valid {
+		t := lastCompletedAt.Time
+		c.LastCompletedAt = &t
+	}
+	return c, nil
 }
 
 func scanOneShotSchedule(r rowScanner) (model.OneShotSchedule, error) {
@@ -137,21 +152,6 @@ func scanOneShotSchedule(r rowScanner) (model.OneShotSchedule, error) {
 	err := r.Scan(&s.ID, &s.Agent, &s.ThreadID, &s.Prompt, &s.RunAt, &s.CreatedAt, &s.Effort, &s.Silent)
 	s.Agent = model.NormalizeAgent(s.Agent)
 	return s, err
-}
-
-func scanHeartbeatSchedule(r rowScanner) (model.HeartbeatSchedule, error) {
-	var h model.HeartbeatSchedule
-	var lastCompletedAt sql.NullTime
-	err := r.Scan(&h.ID, &h.Agent, &h.TargetID, &h.TitlePrefix, &h.CronExpr, &h.Prompt, &h.Timezone, &h.NextRunAt, &h.Enabled, &h.CreatedAt, &h.Effort, &lastCompletedAt)
-	if err != nil {
-		return h, err
-	}
-	h.Agent = model.NormalizeAgent(h.Agent)
-	if lastCompletedAt.Valid {
-		t := lastCompletedAt.Time
-		h.LastCompletedAt = &t
-	}
-	return h, nil
 }
 
 func querySchedules[T any](ctx context.Context, database *sql.DB, baseQuery, filterCol, targetID, agentFilter, orderCol string, scanFn func(rowScanner) (T, error)) ([]T, error) {
@@ -198,7 +198,7 @@ func ListCronSchedules(ctx context.Context, database *sql.DB, targetID string, a
 	if len(agent) > 0 {
 		agentFilter = agent[0]
 	}
-	baseQuery := `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium') FROM cron_schedules WHERE enabled = TRUE`
+	baseQuery := `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at FROM cron_schedules WHERE enabled = TRUE`
 	return querySchedules(ctx, database, baseQuery, "target_id", targetID, agentFilter, "created_at", scanCronSchedule)
 }
 
@@ -210,16 +210,6 @@ func ListOneShotSchedules(ctx context.Context, database *sql.DB, targetID string
 	}
 	baseQuery := `SELECT id, agent, thread_id, prompt, run_at, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent FROM one_shot_schedules`
 	return querySchedules(ctx, database, baseQuery, "thread_id", targetID, agentFilter, "run_at", scanOneShotSchedule)
-}
-
-// ListHeartbeatSchedules lists enabled heartbeat schedules, optionally filtered by target and agent.
-func ListHeartbeatSchedules(ctx context.Context, database *sql.DB, targetID string, agent ...string) ([]model.HeartbeatSchedule, error) {
-	agentFilter := ""
-	if len(agent) > 0 {
-		agentFilter = agent[0]
-	}
-	baseQuery := `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'low'), last_completed_at FROM heartbeat_schedules WHERE enabled = TRUE`
-	return querySchedules(ctx, database, baseQuery, "target_id", targetID, agentFilter, "created_at", scanHeartbeatSchedule)
 }
 
 func getScheduleByID[T any](ctx context.Context, database *sql.DB, id, label, query string, scanFn func(rowScanner) (T, error)) (*T, error) {
@@ -244,7 +234,7 @@ func getScheduleByID[T any](ctx context.Context, database *sql.DB, id, label, qu
 
 // GetCronSchedule fetches a cron schedule by id.
 func GetCronSchedule(ctx context.Context, database *sql.DB, id string) (*model.CronSchedule, error) {
-	query := `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium') FROM cron_schedules WHERE id = $1`
+	query := `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at FROM cron_schedules WHERE id = $1`
 	return getScheduleByID(ctx, database, id, model.ScheduleTypeCron, query, scanCronSchedule)
 }
 
@@ -252,12 +242,6 @@ func GetCronSchedule(ctx context.Context, database *sql.DB, id string) (*model.C
 func GetOneShotSchedule(ctx context.Context, database *sql.DB, id string) (*model.OneShotSchedule, error) {
 	query := `SELECT id, agent, thread_id, prompt, run_at, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent FROM one_shot_schedules WHERE id = $1`
 	return getScheduleByID(ctx, database, id, "one-shot", query, scanOneShotSchedule)
-}
-
-// GetHeartbeatSchedule fetches a heartbeat schedule by id.
-func GetHeartbeatSchedule(ctx context.Context, database *sql.DB, id string) (*model.HeartbeatSchedule, error) {
-	query := `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'low'), last_completed_at FROM heartbeat_schedules WHERE id = $1`
-	return getScheduleByID(ctx, database, id, model.ScheduleTypeHeartbeat, query, scanHeartbeatSchedule)
 }
 
 func execScheduleUpdate(ctx context.Context, database *sql.DB, label, id, query string, args ...any) error {
@@ -283,19 +267,8 @@ func execScheduleUpdate(ctx context.Context, database *sql.DB, label, id, query 
 	return nil
 }
 
-// UpdateHeartbeatSchedule replaces a heartbeat schedule row.
-func UpdateHeartbeatSchedule(ctx context.Context, database *sql.DB, h model.HeartbeatSchedule) error {
-	effort, err := model.NormalizeEffort(h.Effort)
-	if err != nil {
-		return err
-	}
-	id := strings.TrimSpace(h.ID)
-	query := `UPDATE heartbeat_schedules SET target_id = $1, title_prefix = $2, cron_expr = $3, prompt = $4, timezone = $5, effort = $6, next_run_at = $7, enabled = $8 WHERE id = $9`
-	return execScheduleUpdate(ctx, database, model.ScheduleTypeHeartbeat, id, query, h.TargetID, h.TitlePrefix, h.CronExpr, h.Prompt, h.Timezone, effort, h.NextRunAt, h.Enabled, id)
-}
-
 // UpdateCronSchedule patches selected cron schedule columns.
-func UpdateCronSchedule(ctx context.Context, database *sql.DB, id string, channelID, effort, cronExpr, prompt, titlePrefix, timezone *string, nextRunAt *time.Time) error {
+func UpdateCronSchedule(ctx context.Context, database *sql.DB, id string, channelID, effort, cronExpr, prompt, titlePrefix, timezone *string, nextRunAt *time.Time, enabled, silent *bool) error {
 	ctx, err := normCtxAndDB(ctx, database)
 	if err != nil {
 		return err
@@ -327,6 +300,14 @@ func UpdateCronSchedule(ctx context.Context, database *sql.DB, id string, channe
 	if nextRunAt != nil && !nextRunAt.IsZero() {
 		args = append(args, *nextRunAt)
 		sets = append(sets, fmt.Sprintf("next_run_at = $%d", len(args)))
+	}
+	if enabled != nil {
+		args = append(args, *enabled)
+		sets = append(sets, fmt.Sprintf("enabled = $%d", len(args)))
+	}
+	if silent != nil {
+		args = append(args, *silent)
+		sets = append(sets, fmt.Sprintf("silent = $%d", len(args)))
 	}
 
 	if len(sets) == 0 {
@@ -380,13 +361,8 @@ func AdvanceCronNextRun(ctx context.Context, database *sql.DB, id string, nextRu
 	return advanceScheduleNextRun(ctx, database, "cron_schedules", model.ScheduleTypeCron, id, nextRun)
 }
 
-// AdvanceHeartbeatNextRun moves a heartbeat schedule's next run timestamp.
-func AdvanceHeartbeatNextRun(ctx context.Context, database *sql.DB, id string, nextRun time.Time) error {
-	return advanceScheduleNextRun(ctx, database, "heartbeat_schedules", model.ScheduleTypeHeartbeat, id, nextRun)
-}
-
-// AdvanceHeartbeatLastCompletedAt advances a heartbeat's watermark monotonically.
-func AdvanceHeartbeatLastCompletedAt(ctx context.Context, database *sql.DB, id string, completedAt time.Time) error {
+// AdvanceCronLastCompletedAt advances a cron schedule's watermark monotonically.
+func AdvanceCronLastCompletedAt(ctx context.Context, database *sql.DB, id string, completedAt time.Time) error {
 	ctx, err := normCtxAndDB(ctx, database)
 	if err != nil {
 		return err
@@ -395,8 +371,8 @@ func AdvanceHeartbeatLastCompletedAt(ctx context.Context, database *sql.DB, id s
 	if id == "" {
 		return oops.In(errDomain).Errorf("schedule_id cannot be empty")
 	}
-	query := `UPDATE heartbeat_schedules SET last_completed_at = GREATEST(COALESCE(last_completed_at, $1), $1) WHERE id = $2`
-	return execScheduleUpdate(ctx, database, model.ScheduleTypeHeartbeat, id, query, completedAt, id)
+	query := `UPDATE cron_schedules SET last_completed_at = GREATEST(COALESCE(last_completed_at, $1), $1) WHERE id = $2`
+	return execScheduleUpdate(ctx, database, model.ScheduleTypeCron, id, query, completedAt, id)
 }
 
 func deleteByID(ctx context.Context, database *sql.DB, query, emptyErrMsg, errPrefix, id string) (bool, error) {
@@ -481,7 +457,7 @@ func HasRunningHeartbeatRun(ctx context.Context, database *sql.DB, scheduleID st
 	if scheduleID == "" {
 		return false, nil
 	}
-	query := `SELECT COUNT(*) FROM schedule_runs WHERE schedule_id = $1 AND schedule_type = 'heartbeat' AND status = 'running' AND started_at >= $2`
+	query := `SELECT COUNT(*) FROM schedule_runs WHERE schedule_id = $1 AND schedule_type IN ('cron', 'heartbeat') AND status = 'running' AND started_at >= $2`
 	var count int
 	err = database.QueryRowContext(ctx, query, scheduleID, since).Scan(&count)
 	if err != nil {
@@ -571,17 +547,11 @@ func PruneScheduleRuns(ctx context.Context, database *sql.DB, maxCount int, maxA
 	return res.RowsAffected()
 }
 
-func findEarliestNextRun(crons []model.CronSchedule, heartbeats []model.HeartbeatSchedule, oneshots []model.OneShotSchedule) *time.Time {
+func findEarliestNextRun(crons []model.CronSchedule, oneshots []model.OneShotSchedule) *time.Time {
 	var earliest *time.Time
 	for _, c := range crons {
 		if !c.NextRunAt.IsZero() && (earliest == nil || c.NextRunAt.Before(*earliest)) {
 			t := c.NextRunAt
-			earliest = &t
-		}
-	}
-	for _, h := range heartbeats {
-		if !h.NextRunAt.IsZero() && (earliest == nil || h.NextRunAt.Before(*earliest)) {
-			t := h.NextRunAt
 			earliest = &t
 		}
 	}
@@ -655,10 +625,6 @@ func GetScheduleSummaryMetrics(ctx context.Context, database *sql.DB, agent ...s
 	if err != nil {
 		return model.ScheduleSummaryMetrics{}, oops.In(errDomain).Wrapf(err, "failed to list cron schedules")
 	}
-	heartbeats, err := ListHeartbeatSchedules(ctx, database, "", agentFilter)
-	if err != nil {
-		return model.ScheduleSummaryMetrics{}, oops.In(errDomain).Wrapf(err, "failed to list heartbeat schedules")
-	}
 	oneshots, err := ListOneShotSchedules(ctx, database, "", agentFilter)
 	if err != nil {
 		return model.ScheduleSummaryMetrics{}, oops.In(errDomain).Wrapf(err, "failed to list one-shot schedules")
@@ -670,12 +636,11 @@ func GetScheduleSummaryMetrics(ctx context.Context, database *sql.DB, agent ...s
 	}
 
 	return model.ScheduleSummaryMetrics{
-		TotalActive:    len(crons) + len(heartbeats) + len(oneshots),
+		TotalActive:    len(crons) + len(oneshots),
 		CronCount:      len(crons),
-		HeartbeatCount: len(heartbeats),
 		OneShotCount:   len(oneshots),
 		TotalRuns24h:   totalRuns,
-		NextRunAt:      findEarliestNextRun(crons, heartbeats, oneshots),
+		NextRunAt:      findEarliestNextRun(crons, oneshots),
 		SuccessRate24h: successRate,
 	}, nil
 }

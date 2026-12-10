@@ -137,9 +137,10 @@ func TestHasRunningHeartbeatRun(t *testing.T) {
 		wantErr    string
 	}{
 		{"running recent run", "hb-1", time.Hour, "running", "heartbeat", false, false, true, ""},
+		{"running recent cron run", "hb-1", time.Hour, "running", "cron", false, false, true, ""},
 		{"running run too old", "hb-1", -time.Hour, "running", "heartbeat", false, false, false, ""},
 		{"completed run ignored", "hb-1", 48 * time.Hour, "completed", "heartbeat", false, false, false, ""},
-		{"other type ignored", "hb-1", 48 * time.Hour, "running", "cron", false, false, false, ""},
+		{"other type ignored", "hb-1", 48 * time.Hour, "running", "one_shot", false, false, false, ""},
 		{"empty id false", "", time.Hour, "running", "heartbeat", false, false, false, ""},
 		{"closed db errors", "hb-1", time.Hour, "running", "heartbeat", false, true, false, "database is closed"},
 		{"nil db errors", "hb-1", time.Hour, "running", "heartbeat", true, false, false, "database is nil"},
@@ -283,7 +284,7 @@ func verifyPruneKept(ctx context.Context, t *testing.T, db *sql.DB, wantKept []s
 func seedSummaryDB(ctx context.Context, t *testing.T, db *sql.DB, now, nextRun time.Time) {
 	t.Helper()
 	mustInsertCron(ctx, t, db, model.CronSchedule{ID: "c-1", TargetID: "t", CronExpr: "0 0 * * *", Prompt: "p", Timezone: "UTC", NextRunAt: nextRun, Enabled: true})
-	mustInsertHeartbeat(ctx, t, db, model.HeartbeatSchedule{ID: "h-1", TargetID: "t", CronExpr: "0 * * * *", Prompt: "p", Timezone: "UTC", NextRunAt: nextRun.Add(time.Hour), Enabled: true})
+	mustInsertCron(ctx, t, db, model.CronSchedule{ID: "h-1", TargetID: "t", CronExpr: "0 * * * *", Prompt: "p", Timezone: "UTC", NextRunAt: nextRun.Add(time.Hour), Enabled: true, Silent: true})
 	mustInsertOneShot(ctx, t, db, model.OneShotSchedule{ID: "s-1", ThreadID: "th", Prompt: "p", RunAt: nextRun.Add(2 * time.Hour)})
 	for id, status := range map[string]string{"r-1": "completed", "r-2": "enqueued", "r-3": "failed"} {
 		mustCreateRun(ctx, t, db, model.ScheduleRun{ID: id, ScheduleID: "c-1", ScheduleType: "cron", Status: status, StartedAt: now})
@@ -294,7 +295,7 @@ func seedSummaryDB(ctx context.Context, t *testing.T, db *sql.DB, now, nextRun t
 func verifySummaryMetrics(t *testing.T, got model.ScheduleSummaryMetrics, wantActive, wantRuns int, wantSuccess float64, nextRun time.Time, wantNextRunNil bool) {
 	t.Helper()
 	assert.Equal(t, wantActive, got.TotalActive, "TotalActive")
-	assert.Equal(t, wantActive, got.CronCount+got.HeartbeatCount+got.OneShotCount, "cron+heartbeat+one-shot counts")
+	assert.Equal(t, wantActive, got.CronCount+got.OneShotCount, "cron+one-shot counts")
 	assert.Equal(t, wantRuns, got.TotalRuns24h, "TotalRuns24h")
 	assert.Equal(t, wantSuccess, got.SuccessRate24h, "SuccessRate24h")
 	if wantNextRunNil {
@@ -342,7 +343,6 @@ func TestGetScheduleSummaryMetricsErrors(t *testing.T) {
 	}{
 		{"nil db errors", "", true, "database is nil"},
 		{"missing cron table", "cron_schedules", false, "failed to list cron schedules"},
-		{"missing heartbeat table", "heartbeat_schedules", false, "failed to list heartbeat schedules"},
 		{"missing oneshot table", "one_shot_schedules", false, "failed to list one-shot schedules"},
 		{"missing runs table", "schedule_runs", false, "failed to query schedule runs for 24h metrics"},
 	}

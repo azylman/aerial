@@ -530,8 +530,8 @@ func TestHeartbeatTools_HandleUpdateHeartbeat(t *testing.T) {
 
 	// Seed a heartbeat with a stored cron expression that no longer parses,
 	// bypassing tool validation via direct insert.
-	badCronHB := model.HeartbeatSchedule{ID: "hb-bad-cron", TargetID: "1562847268833337377", CronExpr: "bad cron", Prompt: "p", Timezone: "UTC", Effort: "low", NextRunAt: time.Now().UTC(), Enabled: true, CreatedAt: time.Now().UTC()}
-	require.NoError(t, store.InsertHeartbeatSchedule(ctx, db, badCronHB), "failed to seed bad-cron heartbeat")
+	badCronHB := model.CronSchedule{ID: "hb-bad-cron", TargetID: "1562847268833337377", CronExpr: "bad cron", Prompt: "p", Timezone: "UTC", Effort: "low", NextRunAt: time.Now().UTC(), Enabled: true, Silent: true, CreatedAt: time.Now().UTC()}
+	require.NoError(t, store.InsertCronSchedule(ctx, db, badCronHB), "failed to seed bad-cron heartbeat")
 
 	tests := []struct {
 		name    string

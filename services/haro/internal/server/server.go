@@ -384,7 +384,7 @@ func (s *Server) registerScheduleUpdateTools() {
 			if id == "" {
 				id = strings.TrimSpace(args.ID)
 			}
-			sched, err := store.GetHeartbeatSchedule(ctx, s.handler.DB, id)
+			sched, err := store.GetCronSchedule(ctx, s.handler.DB, id)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -630,12 +630,6 @@ func (s *Server) handleSchedules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	heartbeats, err := store.ListHeartbeatSchedules(ctx, db, "", agentFilter)
-	if err != nil {
-		httpkit.WriteJSON(w, http.StatusInternalServerError, map[string]string{model.FieldError: err.Error()})
-		return
-	}
-
 	oneshots, err := store.ListOneShotSchedules(ctx, db, "", agentFilter)
 	if err != nil {
 		httpkit.WriteJSON(w, http.StatusInternalServerError, map[string]string{model.FieldError: err.Error()})
@@ -647,7 +641,6 @@ func (s *Server) handleSchedules(w http.ResponseWriter, r *http.Request) {
 		SystemTime: now,
 		Summary:    summary,
 		Crons:      model.FormatCronSchedulesWithDesc(crons),
-		Heartbeats: model.FormatHeartbeatSchedulesWithDesc(heartbeats),
 		OneShots:   model.FormatOneShotSchedulesJSON(oneshots),
 	}
 
@@ -733,7 +726,6 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	if s.handler != nil && s.handler.DB != nil {
 		if summary, err := store.GetScheduleSummaryMetrics(r.Context(), s.handler.DB); err == nil {
 			metrics.SchedulesActive.WithLabelValues(model.ScheduleTypeCron).Set(float64(summary.CronCount))
-			metrics.SchedulesActive.WithLabelValues(model.ScheduleTypeHeartbeat).Set(float64(summary.HeartbeatCount))
 			metrics.SchedulesActive.WithLabelValues(model.ScheduleTypeOneShot).Set(float64(summary.OneShotCount))
 		}
 		if triggers, err := store.ListEventTriggers(r.Context(), s.handler.DB, ""); err == nil {
