@@ -23,6 +23,11 @@ rules:
       - aerial-bootstrap-secrets
       - github-app-auth
     verbs: ["get", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - tailscale-funnel-state
+    verbs: ["get"]
   - apiGroups: ["apps"]
     resources: ["deployments"]
     verbs: ["get"]
