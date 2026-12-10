@@ -5,6 +5,7 @@ import { StatusBanner } from '../components/StatusBanner';
 import { WebhookSyncStatus } from '../components/WebhookSyncStatus';
 import { useWebhookSync } from '../hooks/useWebhookSync';
 import { useWizardStore } from '../store/wizardStore';
+import './core-steps.css';
 
 type SubmitState =
   | { kind: 'idle' }
@@ -18,7 +19,6 @@ type KeyValidation =
   | { kind: 'invalid'; message: string };
 
 const TAILSCALE_AUTH_KEY_RE = /^tskey-auth-[A-Za-z0-9_-]{6,}-[A-Za-z0-9_-]{8,}$/;
-const SAVED_KEY_MASK = 'tskey-auth-••••••••••••••••';
 
 export function validateTailscaleAuthKey(raw: string): KeyValidation {
   const trimmed = raw.trim();
@@ -89,32 +89,22 @@ export default function FunnelStep() {
   const isFirstBoot = status?.mode !== 'day2';
 
   const [authKey, setAuthKey] = useState('');
-  const [savedKey, setSavedKey] = useState<string | null>(null);
-  const [editingSavedMask, setEditingSavedMask] = useState(false);
+  const [savedLocally, setSavedLocally] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [hostname, setHostname] = useState(DEFAULT_HOSTNAME);
   const [savedHostname, setSavedHostname] = useState(DEFAULT_HOSTNAME);
   const [submitState, setSubmitState] = useState<SubmitState>({ kind: 'idle' });
 
-  const showingSavedMask = isConfiguredOnServer && savedKey === null && !editingSavedMask && authKey === '';
-  const displayedAuthKey = showingSavedMask ? SAVED_KEY_MASK : authKey;
-  const keyValidation: KeyValidation = showingSavedMask
-    ? { kind: 'valid' }
-    : validateTailscaleAuthKey(authKey);
-
+  const isConfigured = isConfiguredOnServer || savedLocally;
+  const isCollapsedSaved = isConfigured && !editing;
+  const keyValidation: KeyValidation = validateTailscaleAuthKey(authKey);
   const effectiveHostname = hostname.trim() || DEFAULT_HOSTNAME;
-  const isDirty =
-    savedKey !== null
-      ? authKey.trim() !== savedKey || effectiveHostname !== savedHostname
-      : isConfiguredOnServer
-        ? authKey.trim() !== '' || effectiveHostname !== savedHostname
-        : true;
-  const isSavedAndClean = (isConfiguredOnServer || savedKey !== null) && !isDirty;
-  const webhookSync = useWebhookSync(apiClient, isSavedAndClean);
+  const webhookSync = useWebhookSync(apiClient, isCollapsedSaved);
 
   const inputClassName =
     keyValidation.kind === 'invalid'
       ? 'form-input form-input-danger'
-      : isSavedAndClean || keyValidation.kind === 'valid'
+      : keyValidation.kind === 'valid'
         ? 'form-input form-input-ok'
         : 'form-input';
 
@@ -150,11 +140,11 @@ export default function FunnelStep() {
     try {
       const response = await apiClient.configureAddon('tailscale-funnel', req);
       const canonicalHost = trimmedHost || DEFAULT_HOSTNAME;
-      setAuthKey(trimmedKey);
+      setAuthKey('');
       setHostname(canonicalHost);
-      setSavedKey(trimmedKey);
+      setSavedLocally(true);
       setSavedHostname(canonicalHost);
-      setEditingSavedMask(false);
+      setEditing(false);
       useWizardStore.setState((prev) => ({
         completedSteps: { ...prev.completedSteps, 5: true },
         status: {
@@ -195,11 +185,11 @@ export default function FunnelStep() {
   return (
     <section className="screen-card" aria-labelledby="step-funnel-heading">
       <div className="screen-hero">
-        <span className="badge badge-info">Optional · Recommended</span>
+        {!isConfigured ? <span className="badge badge-info">Optional · Recommended</span> : null}
         <div
-          className={`hero-badge ${isConfiguredOnServer ? 'hero-badge-ok' : 'hero-badge-info'}`}
+          className={`hero-badge ${isConfigured ? 'hero-badge-ok' : 'hero-badge-info'}`}
           aria-hidden="true"
-          style={{ marginTop: '12px' }}
+          style={!isConfigured ? { marginTop: '12px' } : undefined}
         >
           {FUNNEL_HERO_ICON}
         </div>
@@ -207,32 +197,35 @@ export default function FunnelStep() {
           Public Webhooks
         </h1>
         <p className="screen-subtitle">
-          Tailscale Funnel gives your assistant a secure public HTTPS address for incoming webhooks — without ever
-          exposing this setup wizard or your private dashboards.
+          {isConfigured
+            ? 'Your assistant has a secure public HTTPS address for incoming webhooks without exposing private dashboards.'
+            : 'Tailscale Funnel gives your assistant a secure public HTTPS address for incoming webhooks — without ever exposing this setup wizard or your private dashboards.'}
         </p>
       </div>
 
-      <div className="funnel-compare-grid">
-        <div className="funnel-compare-card">
-          <h2 className="funnel-compare-title">Works without Funnel</h2>
-          <ul className="funnel-compare-list">
-            <li>Discord chat, threads, and scheduled reminders</li>
-            <li>AI conversations and background tasks</li>
-            <li>Automatic configuration and update syncing</li>
-            <li>Private web dashboards on your local network or SSH tunnel</li>
-          </ul>
+      {!isConfigured ? (
+        <div className="funnel-compare-grid">
+          <div className="funnel-compare-card">
+            <h2 className="funnel-compare-title">Works without Funnel</h2>
+            <ul className="funnel-compare-list">
+              <li>Discord chat, threads, and scheduled reminders</li>
+              <li>AI conversations and background tasks</li>
+              <li>Automatic configuration and update syncing</li>
+              <li>Private web dashboards on your local network or SSH tunnel</li>
+            </ul>
+          </div>
+          <div className="funnel-compare-card funnel-compare-card-accent">
+            <h2 className="funnel-compare-title">Unlocks with Funnel</h2>
+            <ul className="funnel-compare-list">
+              <li>Instant GitHub PR, CI, and deployment updates</li>
+              <li>Account sign-ins requiring a public callback URL (such as X)</li>
+              <li>Inbound phone calls and SMS text messages</li>
+            </ul>
+          </div>
         </div>
-        <div className="funnel-compare-card funnel-compare-card-accent">
-          <h2 className="funnel-compare-title">Unlocks with Funnel</h2>
-          <ul className="funnel-compare-list">
-            <li>Instant GitHub PR, CI, and deployment updates</li>
-            <li>Account sign-ins requiring a public callback URL (such as X)</li>
-            <li>Inbound phone calls and SMS text messages</li>
-          </ul>
-        </div>
-      </div>
+      ) : null}
 
-      {isFirstBoot && !isConfiguredOnServer ? (
+      {isFirstBoot && !isConfigured ? (
         <StatusBanner
           variant="info"
           message="Secret storage may still be initializing during initial boot. You can skip this step now and enable Tailscale Funnel anytime once the cluster finishes booting."
@@ -244,82 +237,39 @@ export default function FunnelStep() {
       ) : null}
 
       <form className="form-surface" onSubmit={(e) => void handleSubmit(e)}>
-        <div className="field">
-          <div className="field-label-row">
-            <label className="form-label" htmlFor="tailscale-authkey">
-              Tailscale Auth Key
-            </label>
-            {isSavedAndClean ? (
-              <span className="badge badge-ok">
-                {CHECK_ICON}
-                Saved
-              </span>
-            ) : keyValidation.kind === 'valid' ? (
-              <span className="badge badge-ok">
-                {CHECK_ICON}
-                Valid format
-              </span>
-            ) : null}
-          </div>
-          <input
-            id="tailscale-authkey"
-            type={showingSavedMask ? 'text' : 'password'}
-            className={inputClassName}
-            value={displayedAuthKey}
-            onFocus={() => {
-              if (showingSavedMask) {
-                setEditingSavedMask(true);
-              }
-            }}
-            onBlur={() => {
-              if (editingSavedMask && authKey === '') {
-                setEditingSavedMask(false);
-              }
-            }}
-            onChange={(e) => {
-              if (showingSavedMask) {
-                setEditingSavedMask(true);
-              }
-              webhookSync.cancel();
-              setAuthKey(e.target.value);
-              if (submitState.kind === 'error' || submitState.kind === 'success') {
-                setSubmitState({ kind: 'idle' });
-              }
-            }}
-            placeholder="tskey-auth-..."
-            autoComplete="off"
-            aria-invalid={keyValidation.kind === 'invalid'}
-          />
-          {keyValidation.kind === 'invalid' ? (
-            <p className="field-inline-error" role="alert">
-              {keyValidation.message}
-            </p>
-          ) : isSavedAndClean ? (
-            <>
-              <div className="field-inline-ok" role="status">
-                {CHECK_ICON}
-                <span>
-                  {submitState.kind === 'success'
-                    ? submitState.message
-                    : 'Tailscale Funnel auth key is saved.'}
-                  {submitState.kind === 'success' &&
-                  !submitState.response.pr_skipped &&
-                  !submitState.response.pr?.direct_commit &&
-                  (submitState.response.pr?.html_url ?? submitState.response.pr?.url) ? (
-                    <>
-                      {' '}
-                      <a
-                        href={submitState.response.pr?.html_url ?? submitState.response.pr?.url}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        View config PR ↗
-                      </a>
-                    </>
-                  ) : null}
+        {isCollapsedSaved ? (
+          <>
+            <div className="gh-step-row-done" role="status">
+              <div className="gh-step-row-done-main">
+                <span className="gh-step-num done" aria-hidden="true">
+                  {CHECK_ICON}
                 </span>
+                <div className="verified-bot-meta">
+                  <span className="gh-step-done-label">Tailscale Funnel enabled</span>
+                  {savedHostname !== DEFAULT_HOSTNAME ? (
+                    <span className="verified-bot-handle">{savedHostname}</span>
+                  ) : null}
+                </div>
               </div>
-              {submitState.kind === 'success' && submitState.response.pr_skipped ? (
+              <button
+                type="button"
+                className="text-link-btn gh-manual-link"
+                onClick={() => {
+                  webhookSync.cancel();
+                  setAuthKey('');
+                  setHostname(savedHostname);
+                  setEditing(true);
+                  if (submitState.kind === 'error' || submitState.kind === 'success') {
+                    setSubmitState({ kind: 'idle' });
+                  }
+                }}
+              >
+                Change
+              </button>
+            </div>
+
+            {submitState.kind === 'success' ? (
+              submitState.response.pr_skipped ? (
                 <div className="webhook-sync-box webhook-sync-warn" role="status" aria-live="polite">
                   <div className="webhook-sync-body">
                     <p className="webhook-sync-text">
@@ -328,110 +278,173 @@ export default function FunnelStep() {
                     </p>
                   </div>
                 </div>
-              ) : null}
-            </>
-          ) : keyValidation.kind === 'valid' ? (
-            <div className="field-inline-ok" role="status">
-              {CHECK_ICON}
-              <span>Auth key format looks good — click Enable Tailscale Funnel to save.</span>
-            </div>
-          ) : null}
-          {isSavedAndClean ? (
+              ) : (
+                <div className="field-inline-ok" role="status">
+                  {CHECK_ICON}
+                  <span>
+                    {submitState.message}
+                    {!submitState.response.pr?.direct_commit &&
+                    (submitState.response.pr?.html_url ?? submitState.response.pr?.url) ? (
+                      <>
+                        {' '}
+                        <a
+                          href={submitState.response.pr?.html_url ?? submitState.response.pr?.url}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          View config PR ↗
+                        </a>
+                      </>
+                    ) : null}
+                  </span>
+                </div>
+              )
+            ) : null}
+
             <WebhookSyncStatus
               state={webhookSync.state}
               onRetry={() => webhookSync.triggerSync()}
             />
-          ) : null}
-        </div>
+          </>
+        ) : (
+          <>
+            <div className="field">
+              <div className="field-label-row">
+                <label className="form-label" htmlFor="tailscale-authkey">
+                  Tailscale Auth Key
+                </label>
+                {keyValidation.kind === 'valid' ? (
+                  <span className="badge badge-ok">
+                    {CHECK_ICON}
+                    Valid format
+                  </span>
+                ) : null}
+              </div>
+              <input
+                id="tailscale-authkey"
+                type="password"
+                className={inputClassName}
+                value={authKey}
+                onChange={(e) => {
+                  setAuthKey(e.target.value);
+                  if (submitState.kind === 'error' || submitState.kind === 'success') {
+                    setSubmitState({ kind: 'idle' });
+                  }
+                }}
+                placeholder="tskey-auth-..."
+                autoComplete="off"
+                aria-invalid={keyValidation.kind === 'invalid'}
+              />
+              {keyValidation.kind === 'invalid' ? (
+                <p className="field-inline-error" role="alert">
+                  {keyValidation.message}
+                </p>
+              ) : keyValidation.kind === 'valid' ? (
+                <div className="field-inline-ok" role="status">
+                  {CHECK_ICON}
+                  <span>
+                    Auth key format looks good — click{' '}
+                    {isConfigured ? 'Save Auth Key' : 'Enable Tailscale Funnel'} to save.
+                  </span>
+                </div>
+              ) : null}
+            </div>
 
-        <details className="help-disclosure">
-          <summary>Need help getting a Tailscale auth key?</summary>
-          <p className="gh-step-sub" style={{ marginTop: '10px' }}>
-            New to Tailscale? A free account works out of the box.
-          </p>
-          <ol className="help-steps">
-            <li>
-              <strong>Sign in &amp; enable HTTPS:</strong> Open{' '}
-              <a href="https://login.tailscale.com/admin/dns" target="_blank" rel="noreferrer">
-                Tailscale DNS
-              </a>
-              , make sure <strong>MagicDNS</strong> is on, then click <strong>Enable HTTPS</strong> under{' '}
-              <strong>HTTPS Certificates</strong>. (
-              <a
-                href="https://tailscale.com/docs/how-to/set-up-https-certificates"
-                target="_blank"
-                rel="noreferrer"
-              >
-                HTTPS guide
-              </a>
-              )
-            </li>
-            <li>
-              <strong>Create an auth key:</strong> Open{' '}
-              <a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noreferrer">
-                Tailscale Keys
-              </a>
-              , click <strong>Generate auth key</strong>, turn <strong>Reusable</strong> on, leave the other toggles as
-              they are, and click <strong>Generate key</strong>. (
-              <a
-                href="https://tailscale.com/docs/features/access-control/auth-keys"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Auth keys guide
-              </a>
-              )
-            </li>
-            <li>
-              <strong>Paste the key above &amp; approve Funnel:</strong> Copy the key starting with{' '}
-              <code>tskey-auth-</code> (Tailscale only shows it once) and paste it into{' '}
-              <strong>Tailscale Auth Key</strong> above. If Funnel isn&apos;t enabled on your tailnet yet, a one-click
-              approval link will appear below after saving. (
-              <a href="https://tailscale.com/docs/features/tailscale-funnel" target="_blank" rel="noreferrer">
-                Funnel guide
-              </a>
-              )
-            </li>
-          </ol>
-        </details>
+            <details className="help-disclosure">
+              <summary>Need help getting a Tailscale auth key?</summary>
+              <p className="gh-step-sub" style={{ marginTop: '10px' }}>
+                New to Tailscale? A free account works out of the box.
+              </p>
+              <ol className="help-steps">
+                <li>
+                  <strong>Sign in &amp; enable HTTPS:</strong> Open{' '}
+                  <a href="https://login.tailscale.com/admin/dns" target="_blank" rel="noreferrer">
+                    Tailscale DNS
+                  </a>
+                  , make sure <strong>MagicDNS</strong> is on, then click <strong>Enable HTTPS</strong> under{' '}
+                  <strong>HTTPS Certificates</strong>. (
+                  <a
+                    href="https://tailscale.com/docs/how-to/set-up-https-certificates"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    HTTPS guide
+                  </a>
+                  )
+                </li>
+                <li>
+                  <strong>Create an auth key:</strong> Open{' '}
+                  <a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noreferrer">
+                    Tailscale Keys
+                  </a>
+                  , click <strong>Generate auth key</strong>, turn <strong>Reusable</strong> on, leave the other toggles
+                  as they are, and click <strong>Generate key</strong>. (
+                  <a
+                    href="https://tailscale.com/docs/features/access-control/auth-keys"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Auth keys guide
+                  </a>
+                  )
+                </li>
+                <li>
+                  <strong>Paste the key above &amp; approve Funnel:</strong> Copy the key starting with{' '}
+                  <code>tskey-auth-</code> (Tailscale only shows it once) and paste it into{' '}
+                  <strong>Tailscale Auth Key</strong> above. If Funnel isn&apos;t enabled on your tailnet yet, a
+                  one-click approval link will appear below after saving. (
+                  <a href="https://tailscale.com/docs/features/tailscale-funnel" target="_blank" rel="noreferrer">
+                    Funnel guide
+                  </a>
+                  )
+                </li>
+              </ol>
+            </details>
 
-        <div className="field">
-          <div className="field-label-row">
-            <label className="form-label" htmlFor="tailscale-hostname">
-              Funnel Hostname (optional)
-            </label>
-            <span className="hint-chip">Defaults to {DEFAULT_HOSTNAME}</span>
-          </div>
-          <input
-            id="tailscale-hostname"
-            type="text"
-            className={isSavedAndClean ? 'form-input form-input-ok' : 'form-input'}
-            value={hostname}
-            onChange={(e) => setHostname(e.target.value)}
-            placeholder={DEFAULT_HOSTNAME}
-            autoComplete="off"
-          />
-        </div>
+            <details className="advanced-disclosure">
+              <summary>Advanced · {effectiveHostname}</summary>
+              <div className="advanced-body">
+                <div className="field">
+                  <div className="field-label-row">
+                    <label className="form-label" htmlFor="tailscale-hostname">
+                      Funnel Hostname (optional)
+                    </label>
+                    <span className="hint-chip">Defaults to {DEFAULT_HOSTNAME}</span>
+                  </div>
+                  <input
+                    id="tailscale-hostname"
+                    type="text"
+                    className="form-input"
+                    value={hostname}
+                    onChange={(e) => setHostname(e.target.value)}
+                    placeholder={DEFAULT_HOSTNAME}
+                    autoComplete="off"
+                  />
+                </div>
+              </div>
+            </details>
+          </>
+        )}
 
         <div className="screen-footer">
           <button type="button" className="btn btn-ghost" onClick={() => setStep(4)}>
             ← Back
           </button>
           <div className="footer-right">
-            {isSavedAndClean ? (
+            {isCollapsedSaved ? (
               <button type="button" className="btn btn-primary" onClick={() => setStep(6)}>
                 Continue →
               </button>
             ) : (
               <>
-                {isConfiguredOnServer ? (
+                {isConfigured ? (
                   <button
                     type="button"
                     className="btn btn-ghost"
                     onClick={() => {
-                      setAuthKey(savedKey ?? '');
+                      setAuthKey('');
                       setHostname(savedHostname);
-                      setEditingSavedMask(false);
+                      setEditing(false);
                       setSubmitState({ kind: 'idle' });
                     }}
                   >
@@ -449,7 +462,7 @@ export default function FunnelStep() {
                 >
                   {submitState.kind === 'submitting'
                     ? 'Enabling...'
-                    : isConfiguredOnServer
+                    : isConfigured
                       ? 'Save Auth Key'
                       : 'Enable Tailscale Funnel'}
                 </button>
