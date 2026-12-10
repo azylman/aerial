@@ -85,17 +85,15 @@ describe('DiscordStep', () => {
     resolveVerify();
 
     await waitFor(() => {
-      expect(screen.getByText('Verified Discord bot @aerial_bot.')).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
     });
-    expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
     expect(screen.getByAltText('aerial_bot avatar')).toBeTruthy();
+    expect(screen.getByText('@aerial_bot')).toBeTruthy();
+    expect(screen.queryByText('Verified Discord bot @aerial_bot.')).toBeNull();
     expect(screen.queryByText('Message Content Intent enabled')).toBeNull();
     expect(screen.queryByText('Message Content Intent disabled')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
-    expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
-    expect(
-      (screen.getByText('Replace Discord bot token').closest('details') as HTMLDetailsElement).open,
-    ).toBe(false);
+    expect(screen.queryByText('Replace Discord bot token')).toBeNull();
     expect(screen.queryByText('Change default Discord channel')).toBeNull();
     expect(screen.queryByText('Need help getting a Discord bot token?')).toBeNull();
     expect(useWizardStore.getState().avatarUrl).toBe('https://cdn.example/bot.png');
@@ -103,15 +101,14 @@ describe('DiscordStep', () => {
     expect(useWizardStore.getState().completedSteps[2]).toBe(true);
 
     await waitFor(() => {
-      expect(screen.getByText('Verified — Aerial Bot can access #general in Asticassia')).toBeTruthy();
+      expect(screen.getByText('#general in Asticassia')).toBeTruthy();
     });
+    expect(screen.queryByText(/Verified —/)).toBeNull();
+    expect(screen.queryByText('Need help getting a Discord Channel ID?')).toBeNull();
     expect(screen.queryByText('Change default Discord channel')).toBeNull();
-    expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
+    expect(screen.queryByText('Replace Discord bot token')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
-    expect(screen.queryByText('Verified Discord bot @aerial_bot.')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
     expect(useWizardStore.getState().currentStep).toBe(1);
@@ -204,8 +201,9 @@ describe('DiscordStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Verified Discord bot @plain_bot.')).toBeTruthy();
+      expect(screen.getByText('@plain_bot')).toBeTruthy();
     });
+    expect(screen.queryByText('Verified Discord bot @plain_bot.')).toBeNull();
     expect(useWizardStore.getState().assistantName).toBe('Custom');
   });
 
@@ -267,7 +265,7 @@ describe('DiscordStep', () => {
     expect(screen.getByText('Checking channel…')).toBeTruthy();
 
     await waitFor(() => {
-      expect(screen.getByText('Verified — Aerial Bot can access #suletta-dev in Asticassia')).toBeTruthy();
+      expect(screen.getAllByText('#suletta-dev in Asticassia').length).toBeGreaterThan(0);
     });
     expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
@@ -323,7 +321,7 @@ describe('DiscordStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Verified — Aerial Bot can access #suletta-dev')).toBeTruthy();
+      expect(screen.getAllByText('#suletta-dev').length).toBeGreaterThan(0);
     });
     expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
@@ -378,7 +376,7 @@ describe('DiscordStep', () => {
 
     await waitFor(
       () => {
-        expect(screen.getByText('Verified — Aerial Bot can access #command-deck in Earth House')).toBeTruthy();
+        expect(screen.getAllByText('#command-deck in Earth House').length).toBeGreaterThan(0);
       },
       { timeout: 3000 },
     );
@@ -422,7 +420,7 @@ describe('DiscordStep', () => {
     expect(disclosure).toBeTruthy();
     expect(disclosure.open).toBe(false);
     expect(disclosure.contains(screen.getByLabelText('Default Discord Channel ID'))).toBe(true);
-    expect(disclosure.contains(screen.getByText('Need help getting a Discord Channel ID?'))).toBe(true);
+    expect(screen.queryByText('Need help getting a Discord Channel ID?')).toBeNull();
 
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -587,8 +585,10 @@ describe('DiscordStep', () => {
     expect(useWizardStore.getState().discordChannelId).toBe('100000000000000002');
 
     await waitFor(() => {
-      expect(screen.getByText('Verified — Aerial Bot can access #alerts in Earth House')).toBeTruthy();
+      expect(screen.getByText('#alerts in Earth House')).toBeTruthy();
     });
+    expect(screen.queryByText('Or enter Channel ID manually')).toBeNull();
+    expect(screen.queryByText(/Verified —/)).toBeNull();
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -688,10 +688,11 @@ describe('DiscordStep', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText('Verified Discord bot @pasted_bot.')).toBeTruthy();
+      expect(screen.getByText('@pasted_bot')).toBeTruthy();
     });
     expect(verifyCalls).toBe(1);
-    expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
+    expect(screen.queryByText('Verified Discord bot @pasted_bot.')).toBeNull();
+    expect(screen.queryByText('Replace Discord bot token')).toBeNull();
     expect(screen.queryByText('Change default Discord channel')).toBeNull();
   });
 
@@ -727,8 +728,9 @@ describe('DiscordStep', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText('Verified Discord bot @autofill_bot.')).toBeTruthy();
+      expect(screen.getByText('@autofill_bot')).toBeTruthy();
     });
+    expect(screen.queryByText('Verified Discord bot @autofill_bot.')).toBeNull();
   });
 
   it('surfaces error immediately when an invalid token is pasted in day2 replace disclosure', async () => {
@@ -797,7 +799,7 @@ describe('DiscordStep', () => {
       }),
     );
     await waitFor(() => {
-      expect(screen.getByText('Verified Discord bot @winner_bot.')).toBeTruthy();
+      expect(screen.getByText('@winner_bot')).toBeTruthy();
     });
 
     pendingResolvers[0]!(
@@ -809,7 +811,8 @@ describe('DiscordStep', () => {
     pendingResolvers[1]!(new Response(JSON.stringify({ error: 'stale error' }), { status: 400 }));
     await act(async () => {});
 
-    expect(screen.getByText('Verified Discord bot @winner_bot.')).toBeTruthy();
+    expect(screen.getByText('@winner_bot')).toBeTruthy();
+    expect(screen.queryByText('@stale_bot')).toBeNull();
     expect(screen.queryByText('stale error')).toBeNull();
   });
 });
