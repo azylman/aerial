@@ -540,4 +540,127 @@ describe('AddonConfigStep', () => {
     });
     expect(configureAddon).toHaveBeenCalledWith('twilio', {});
   });
+
+  it('renders pre-filled Cloudflare token template deep-link using assistantName', async () => {
+    useWizardStore.setState({
+      assistantName: 'GundamBot',
+      selectedAddons: ['cloudflare'],
+    });
+
+    render(<AddonConfigStep />);
+
+    const inlineLink = screen.getByRole('link', { name: 'Create pre-filled Cloudflare Token ↗' });
+    const walkthroughLink = screen.getByRole('link', { name: 'Cloudflare API Tokens' });
+    const href = inlineLink.getAttribute('href') ?? '';
+    expect(href).toBe(walkthroughLink.getAttribute('href'));
+    expect(inlineLink.getAttribute('target')).toBe('_blank');
+    expect(inlineLink.getAttribute('rel')).toBe('noopener noreferrer');
+
+    const parsed = new URL(href);
+    expect(parsed.origin + parsed.pathname).toBe('https://dash.cloudflare.com/profile/api-tokens');
+    expect(parsed.searchParams.get('accountId')).toBe('*');
+    expect(parsed.searchParams.get('zoneId')).toBe('all');
+    expect(parsed.searchParams.get('name')).toBe('GundamBot MCP');
+    expect(JSON.parse(parsed.searchParams.get('permissionGroupKeys') ?? '[]')).toEqual([
+      { key: 'dns', type: 'edit' },
+      { key: 'workers_scripts', type: 'edit' },
+      { key: 'zone', type: 'read' },
+    ]);
+
+    useWizardStore.setState({ assistantName: '   ' });
+    await waitFor(() => {
+      const fallbackHref = screen
+        .getByRole('link', { name: 'Create pre-filled Cloudflare Token ↗' })
+        .getAttribute('href')!;
+      expect(new URL(fallbackHref).searchParams.get('name')).toBe('Aerial MCP');
+    });
+  });
+
+  it('renders Home Assistant security deep-link only for valid http/https URLs', () => {
+    useWizardStore.setState({
+      selectedAddons: ['homeassistant'],
+    });
+
+    render(<AddonConfigStep />);
+
+    expect(screen.queryByRole('link', { name: 'Open Home Assistant Security & Tokens ↗' })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Home Assistant URL'), {
+      target: { value: 'not-a-valid-url' },
+    });
+    expect(screen.queryByRole('link', { name: 'Open Home Assistant Security & Tokens ↗' })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Home Assistant URL'), {
+      target: { value: 'ftp://ha.local:8123' },
+    });
+    expect(screen.queryByRole('link', { name: 'Open Home Assistant Security & Tokens ↗' })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Home Assistant URL'), {
+      target: { value: 'http://ha.local:8123///' },
+    });
+    const link = screen.getByRole('link', { name: 'Open Home Assistant Security & Tokens ↗' });
+    expect(link.getAttribute('href')).toBe('http://ha.local:8123/profile#security');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
+  it('auto-fills Funnel HTTPS base URL on X and Twilio without overwriting user edits and copies X callback URL', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+      },
+      selectedAddons: ['x', 'twilio'],
+    });
+
+    render(<AddonConfigStep />);
+
+    const xInput = screen.getByLabelText('HTTPS Callback Base URL') as HTMLInputElement;
+    expect(xInput.value).toBe('');
+
+    // Late status hydration auto-fills both X and Twilio when untouched/empty.
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+        funnel_fqdn: 'aerial.tailnet.ts.net',
+      },
+    });
+    await waitFor(() => {
+      expect(xInput.value).toBe('https://aerial.tailnet.ts.net');
+    });
+    expect(screen.getByText('https://aerial.tailnet.ts.net/oauth/x/callback')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Callback URL' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Copied!' })).toBeTruthy();
+    });
+    expect(writeText).toHaveBeenCalledWith('https://aerial.tailnet.ts.net/oauth/x/callback');
+
+    // Clipboard failure shows Copy failed feedback.
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: undefined,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Copied!' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Copy failed' })).toBeTruthy();
+    });
+
+    // Editing to non-https hides the callback copy action; editing to custom https updates it.
+    fireEvent.change(xInput, { target: { value: 'http://insecure.example.com' } });
+    expect(screen.queryByRole('button', { name: /Copy/ })).toBeNull();
+
+    fireEvent.change(xInput, { target: { value: 'https://custom.example.com/' } });
+    expect(screen.getByText('https://custom.example.com/oauth/x/callback')).toBeTruthy();
+
+    // Switch to Twilio and confirm auto-fill.
+    fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
+    const twilioInput = screen.getByLabelText('Public Webhook Base URL') as HTMLInputElement;
+    expect(twilioInput.value).toBe('https://aerial.tailnet.ts.net');
+  });
 });

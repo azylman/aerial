@@ -41,6 +41,7 @@ export interface StatusResponse {
   configured_keys?: Record<string, boolean>;
   discord_bot?: DiscordBotIdentity;
   discord_channel?: DiscordChannelInfo;
+  funnel_fqdn?: string;
   oauth_status?: unknown;
   oauth_status_error?: string;
 }
@@ -422,6 +423,9 @@ export function parseStatusResponse(value: unknown): StatusResponse {
   if (isRecord(value['discord_channel'])) {
     out.discord_channel = parseDiscordChannelInfo(value['discord_channel']);
   }
+
+  const funnelFqdn = asString(value['funnel_fqdn']);
+  if (funnelFqdn !== undefined) out.funnel_fqdn = funnelFqdn;
 
   if ('oauth_status' in value) {
     out.oauth_status = value['oauth_status'];
