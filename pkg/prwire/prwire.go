@@ -82,10 +82,8 @@ const (
 	PRHandlerCollaboratorAlert   = "HandleCollaboratorAlert"
 	PRHandlerMerged              = "HandleMerged"
 	PRHandlerOpened              = "HandleOpened"
-	PRHandlerRolloutProgress     = "HandleRolloutProgress"
 	PRHandlerMainAdvanced        = "HandleMainAdvanced"
 	PRHandlerDeployFailed        = "HandleDeployFailed"
-	PRHandlerBuildMetadata       = "HandleBuildMetadata"
 	PRHandlerSynchronized        = "HandleSynchronized"
 	PRHandlerSelfRegistered      = "HandleSelfRegistered"
 	PRHandlerCheckStatus         = "HandleCheckStatus"
@@ -108,10 +106,6 @@ const (
 	// delayed retry of a failed PR reconcile.
 	PRHandlerKustomizationRequested = "HandleKustomizationRequested"
 	PRHandlerRetryFluxReconcile     = "RetryFluxReconcile"
-	// PRHandlerDeployObserved applies one deploy-alert observation and
-	// PRHandlerReconcileLost re-patches a lost reconcile request.
-	PRHandlerDeployObserved = "HandleDeployObserved"
-	PRHandlerReconcileLost  = "HandleReconcileLost"
 	// PRHandlerClosed, PRHandlerReopened and PRHandlerReadyForReview are
 	// the remaining one-way lifecycle events synapse sends.
 	PRHandlerClosed            = "HandleClosed"
@@ -119,12 +113,10 @@ const (
 	PRHandlerReadyForReview    = "HandleReadyForReview"
 	PRHandlerAutoMergeDisarmed = "HandleAutoMergeDisarmed"
 	// PRHandlerRegister and PRHandlerRetryReadiness are the exclusive
-	// request-response calls; PRHandlerGetDeployView and
-	// PRHandlerGetBuildLifecycle are the shared read-only queries.
+	// request-response calls; PRHandlerGetDeployView is the shared read-only query.
 	PRHandlerRegister             = "Register"
 	PRHandlerRetryReadiness       = "RetryReadiness"
 	PRHandlerGetDeployView        = "GetDeployView"
-	PRHandlerGetBuildLifecycle    = "GetBuildLifecycle"
 	PRHandlerDeployAlert          = "HandleDeployAlert"
 	PRHandlerMainWorkflowRun      = "HandleMainWorkflowRun"
 	PRHandlerBuildMetadataRefresh = "HandleBuildMetadataRefresh"
@@ -148,10 +140,6 @@ const (
 	// PR commit's Kustomizations (synapse's last Flux write, moved).
 	RepoHandlerUntrackedReconcile = "HandleUntrackedReconcile"
 
-	// RepoHandlerRolloutIndex applies one PRObject rollout-index update on
-	// the RolloutIndexKey object.
-	RepoHandlerRolloutIndex = "HandleRolloutIndex"
-
 	// RepoHandlerMainPush indexes a main push, RepoHandlerFanout fans a
 	// repo event out to its PRs, and RepoHandlerKustomizationStatus applies
 	// one Flux Kustomization status observation.
@@ -163,10 +151,8 @@ const (
 	RepoHandlerCheckRunBySHA    = "HandleCheckRunBySHA"
 	RepoHandlerWorkflowRunBySHA = "HandleWorkflowRunBySHA"
 	RepoHandlerPushBySHA        = "HandlePushBySHA"
-	// RepoHandlerResolvePRBySHA and RepoHandlerListRollouts are the shared
-	// read-only queries.
+	// RepoHandlerResolvePRBySHA is the shared read-only query.
 	RepoHandlerResolvePRBySHA = "ResolvePRBySHA"
-	RepoHandlerListRollouts   = "ListRollouts"
 
 	RepoHandlerDeployAlertBySHA     = "HandleDeployAlertBySHA"
 	RepoHandlerMainWorkflowRunBySHA = "HandleMainWorkflowRunBySHA"
@@ -441,22 +427,6 @@ type RegisterResponse struct {
 	Status   string `json:"status"`
 }
 
-// BuildLifecycle is the PRObject.GetBuildLifecycle result: the registry
-// lifecycle fence (LoadPRBuildLifecycle) plus the fenced build metadata
-// snapshot (LoadPRBuildMetadata).
-type BuildLifecycle struct {
-	Found            bool           `json:"found"`
-	Status           string         `json:"status"`
-	HeadSHA          string         `json:"head_sha"`
-	MergeSHA         string         `json:"merge_sha"`
-	Started          bool           `json:"started"`
-	HasBuildMetadata bool           `json:"has_build_metadata"`
-	BuildMetadata    *BuildMetadata `json:"build_metadata,omitempty"`
-	// Agent is the stored owner, empty when no authoritative source has
-	// claimed the PR yet, so synapse shadow lookups can compare owners.
-	Agent string `json:"agent,omitempty"`
-}
-
 // DeployView is the per-PR deploy read model. Found is false for a PR
 // Restate has never seen and for an untracked PR (PRState.Untracked), for
 // which the legacy registry keeps no row either.
@@ -476,12 +446,6 @@ type DeployView struct {
 	DeployedKustomizations []string                        `json:"deployed_kustomizations,omitempty"`
 	DeploySuccessPending   bool                            `json:"deploy_success_pending,omitempty"`
 	HasExpectedDeployJobs  bool                            `json:"has_expected_deploy_jobs,omitempty"`
-}
-
-// RolloutRef names one indexed rollout.
-type RolloutRef struct {
-	Repo     string `json:"repo"`
-	PRNumber int    `json:"pr_number"`
 }
 
 // RetryReadinessRequest is the PRObject.RetryReadiness input: the merge SHA

@@ -623,29 +623,6 @@ func samePRNumber(a, b *int) bool {
 	return *a == *b
 }
 
-// BuildLifecycleView mirrors LoadPRBuildLifecycle plus LoadPRBuildMetadata:
-// status, revisions, whether any job started, and the build metadata only
-// when it still matches the current revision.
-func (s *PRState) BuildLifecycleView() BuildLifecycle {
-	if s == nil {
-		return BuildLifecycle{}
-	}
-	out := BuildLifecycle{
-		Found:    true,
-		Status:   s.RegistryStatus(),
-		HeadSHA:  s.HeadSHA,
-		MergeSHA: s.MergeSHA,
-		Started:  len(s.StartedJobs) > 0,
-		Agent:    strings.TrimSpace(s.Agent),
-	}
-	if m := s.BuildMetadata; m != nil && s.buildMetadataRevisionMatches(m.SourceSHA) {
-		clone := *m
-		out.BuildMetadata = &clone
-		out.HasBuildMetadata = true
-	}
-	return out
-}
-
 // claimRowOwner claims owner for a newly inserted row unless Register
 // already claimed one, in which case it only fills an empty slot.
 func (s *PRState) claimRowOwner(owner string) bool {

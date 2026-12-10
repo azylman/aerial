@@ -285,7 +285,7 @@ func TestRepoHandlers_RouteBySHA(t *testing.T) {
 		{name: "check run hit forwards with pr branch and head", seed: repoSeed{index: indexed}, kind: SHAKindCheckRun, ev: SHAEvent{Repo: "azylman/aerial", SHA: "ABC123", Handler: prwire.PRHandlerCheckFailed, Event: PREvent{Event: "check_failed", CheckName: "ci"}}, wantForwarded: true, wantPR: 101, wantSent: []sentPR{{handler: prwire.PRHandlerCheckFailed, ev: PREvent{Event: "check_failed", Repo: "azylman/aerial", PRNumber: 101, Branch: "feat-a", HeadSHA: "abc123", CheckName: "ci"}}}},
 		{name: "workflow run hit keeps event branch and head", seed: repoSeed{index: indexed}, kind: SHAKindWorkflowRun, ev: SHAEvent{Repo: "azylman/aerial", SHA: "abc123", Handler: prwire.PRHandlerCheckPassed, Event: PREvent{Event: "check_passed", Branch: "own", HeadSHA: "abc123"}}, wantForwarded: true, wantPR: 101, wantSent: []sentPR{{handler: prwire.PRHandlerCheckPassed, ev: PREvent{Event: "check_passed", Repo: "azylman/aerial", PRNumber: 101, Branch: "own", HeadSHA: "abc123"}}}},
 		{name: "push hit fills merge sha", seed: repoSeed{index: []PRIndexEvent{idxActive(101, "h1", "feat-a", 0), idxMerged(101, "h1", "m1")}}, kind: SHAKindPush, ev: SHAEvent{Repo: "azylman/aerial", SHA: "m1", Handler: prwire.PRHandlerMerged, Event: PREvent{Event: "merged"}}, wantForwarded: true, wantPR: 101, wantSent: []sentPR{{handler: prwire.PRHandlerMerged, ev: PREvent{Event: "merged", Repo: "azylman/aerial", PRNumber: 101, Branch: "feat-a", MergeSHA: "m1"}}}},
-		{name: "miss holds and schedules expiry", kind: SHAKindPush, ev: SHAEvent{Repo: "azylman/aerial", SHA: "m2", Handler: prwire.PRHandlerRolloutProgress}, wantHeldID: 1, wantSelf: []selfCall{{kind: "expiry", repo: "azylman/aerial", id: 1, delay: 30 * time.Minute}}, wantHeld: []string{"m2"}},
+		{name: "miss holds and schedules expiry", kind: SHAKindPush, ev: SHAEvent{Repo: "azylman/aerial", SHA: "m2", Handler: prwire.PRHandlerMerged}, wantHeldID: 1, wantSelf: []selfCall{{kind: "expiry", repo: "azylman/aerial", id: 1, delay: 30 * time.Minute}}, wantHeld: []string{"m2"}},
 		{name: "miss at capacity evicts oldest held", seed: repoSeed{held: heldFill(64)}, kind: SHAKindPush, ev: SHAEvent{Repo: "azylman/aerial", SHA: "m2", Handler: prwire.PRHandlerMerged}, wantHeldID: 65, wantEvictedIDs: []uint64{1}, wantSelf: []selfCall{{kind: "expiry", repo: "azylman/aerial", id: 65, delay: 30 * time.Minute}}, wantHeld: append(numberedSHAs(64)[1:], "m2")},
 		{name: "expiry schedule failure persists nothing", failSched: true, kind: SHAKindCheckRun, ev: heldCheck("m2"), wantErr: true, wantSelf: []selfCall{{kind: "expiry", repo: "azylman/aerial", id: 1, delay: 30 * time.Minute}}},
 		{name: "forward failure surfaces", seed: repoSeed{index: indexed}, failPR: 101, kind: SHAKindCheckRun, ev: heldCheck("abc123"), wantErr: true, wantSent: []sentPR{{handler: prwire.PRHandlerCheckFailed, ev: PREvent{Event: "check_failed", Repo: "azylman/aerial", PRNumber: 101, Branch: "feat-a", HeadSHA: "abc123", CheckName: "ci"}}}},
@@ -422,6 +422,44 @@ func TestNewRepoHandlers(t *testing.T) {
 			} else {
 				require.NotErrorIs(t, err, errNilDependency)
 				require.NotNil(t, h)
+			}
+		})
+	}
+}
+
+func TestResolvePromotionPR(t *testing.T) {
+	t.Parallel()
+	st := loadRepoForTest(t, seedRepoStore(repoSeed{index: []PRIndexEvent{idxActive(101, "h1", "feat-a", 0), idxMerged(101, "h1", "m1")}}, false))
+	tests := []struct {
+		name       string
+		ev         RepoEvent
+		wantPR     int
+		wantBranch string
+		wantFactPR int
+	}{
+		{name: "already has pr number", ev: RepoEvent{PRNumber: 9, HeadSHA: "m1", Branch: "own"}, wantPR: 9, wantBranch: "own"},
+		{name: "unresolved sha stays untracked", ev: RepoEvent{HeadSHA: "unknown"}, wantPR: 0},
+		{
+			name: "resolved sha fills pr branch and facts",
+			ev: RepoEvent{
+				HeadSHA:           "m1",
+				Facts:             []prwire.PRLifecycleEvent{{Event: "deploy_started"}},
+				DeployFailedFacts: []prwire.PRLifecycleEvent{{Event: "deploy_failed", PRNumber: 7}},
+			},
+			wantPR: 101, wantBranch: "feat-a", wantFactPR: 101,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := resolvePromotionPR(st, tc.ev)
+			require.Equal(t, tc.wantPR, got.PRNumber)
+			require.Equal(t, tc.wantBranch, got.Branch)
+			if len(got.Facts) > 0 {
+				require.Equal(t, tc.wantFactPR, got.Facts[0].PRNumber)
+			}
+			if len(got.DeployFailedFacts) > 0 {
+				require.Equal(t, 7, got.DeployFailedFacts[0].PRNumber)
 			}
 		})
 	}

@@ -113,9 +113,6 @@ func (s *PRObjectService) checkOneKustomization(
 	case KustomizationWait:
 		return false, 0
 	case KustomizationRepatch:
-		// CUTOVER-ONLY (chunk-7b): dedupe lost-reconcile re-patches via
-		// ReconcileLostKey + WasEffectDispatched so legacy flux_watch.go
-		// and HandleCheckRollout never double-patch.
 		key := ReconcileLostKey(st, name, obs.LastHandledReconcileAt)
 		if !st.WasEffectDispatched(key) {
 			s.runReconcile(ctx, st, reconcileRun{
@@ -135,8 +132,6 @@ func (s *PRObjectService) checkOneKustomization(
 }
 
 func (s *PRObjectService) failRolloutPoll(ctx restate.ObjectContext, st *PRState, jobName, reason string, now time.Time) {
-	// CUTOVER-ONLY (chunk-7b): emit deploy_failed only on transition into
-	// RegistryStatusDeployFailed so dual-writer cutover never double-emits.
 	wasFailed := st.RegistryStatus() == RegistryStatusDeployFailed
 	st.DisarmDeployFailure()
 	st.ApplyRegistryDeployFailed(reason)
@@ -225,8 +220,6 @@ func (s *PRObjectService) evaluateKustomizationWorkloads(
 		return true, 0
 	}
 
-	// CUTOVER-ONLY (chunk-7b): emit rollout_updated only when
-	// MarkJobsDeployed/MarkKustomizationsDeployed adds a new item.
 	jobsAdded := st.MarkJobsDeployed(readyJobs)
 	kustAdded := false
 	if done {
@@ -251,8 +244,6 @@ func (s *PRObjectService) evaluateKustomizationWorkloads(
 	}
 
 	if done {
-		// CUTOVER-ONLY (chunk-7b): dedupe deploy_success via DeploySuccessDue +
-		// EffectDeployDispatch so dual-writer cutover never double-emits.
 		ev := PREvent{
 			Repo:     st.Repo,
 			PRNumber: st.PRNumber,
@@ -315,4 +306,17 @@ func firstNonEmptyString(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// InRollout reports whether st is a rollout gated on recorded Kustomization
+// reconcile requests: deploying with at least one recorded reconcile request.
+func (s *PRState) InRollout() bool {
+	return s != nil && s.RegistryStatus() == RegistryStatusDeploying && len(s.KustomizationRequests) > 0
+}
+
+// ReconcileLostKey keys one lost-reconcile re-patch: the Kustomization and
+// the observed lastHandledReconcileAt, in the current generation, so each
+// distinct lost observation re-patches once.
+func ReconcileLostKey(s *PRState, name, observedAt string) EffectKey {
+	return s.EffectKeyFor(prwire.EffectFluxReconcile, "", "repatch:"+strings.TrimSpace(name)+"@"+strings.TrimSpace(observedAt), "")
 }

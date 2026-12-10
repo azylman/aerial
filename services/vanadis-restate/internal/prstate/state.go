@@ -73,12 +73,6 @@ type PRState struct {
 	// without minting a generation.
 	ReadinessRetries uint64
 
-	// RolloutIndexed is the rollout-index membership last sent for this PR
-	// (InRollout); RolloutIndexSeq numbers those sends so the index drops a
-	// reordered older one.
-	RolloutIndexed  bool
-	RolloutIndexSeq uint64
-
 	// AutoMergeArmed records that auto-merge has already been enabled (or
 	// observed enabled) on this PR so a deliberate disable or draft hold is
 	// not re-armed on later synchronize or ready_for_review events.
