@@ -76,6 +76,33 @@ describe('mapWebhookResponseToState', () => {
       funnelFqdn: 'edge.tail.ts.net',
       webhookUrl: 'https://edge.tail.ts.net/webhooks/github',
     });
+
+    expect(
+      mapWebhookResponseToState({
+        status: 'funnel_error',
+        funnel_ready: false,
+        github_wired: false,
+        github_events_configured: false,
+        funnel_error_code: 'invalid_auth_key',
+        funnel_error: 'Auth key expired or revoked.',
+      }),
+    ).toEqual({
+      kind: 'funnel_error',
+      code: 'invalid_auth_key',
+      message: 'Auth key expired or revoked.',
+    });
+
+    expect(
+      mapWebhookResponseToState({
+        status: 'funnel_error',
+        funnel_ready: false,
+        github_wired: false,
+        github_events_configured: false,
+      }),
+    ).toEqual({
+      kind: 'funnel_error',
+      message: 'Tailscale Funnel failed to start.',
+    });
   });
 });
 
@@ -300,5 +327,35 @@ describe('useWebhookSync', () => {
       webhookUrl: 'https://edge.tail.ts.net/webhooks/github',
       synapseSyncPending: false,
     });
+  });
+
+  it('stops polling immediately when funnel_error is returned', async () => {
+    const syncWebhooks = vi.fn().mockResolvedValue({
+      status: 'funnel_error',
+      funnel_ready: false,
+      github_wired: false,
+      github_events_configured: false,
+      funnel_error_code: 'funnel_not_enabled',
+      funnel_error: 'Funnel is not enabled on this tailnet.',
+    });
+    const client = makeClient({ syncWebhooks });
+
+    const { result } = renderHook(() => useWebhookSync(client, false));
+    await act(async () => {
+      result.current.triggerSync();
+      await Promise.resolve();
+    });
+
+    expect(result.current.state).toEqual({
+      kind: 'funnel_error',
+      code: 'funnel_not_enabled',
+      message: 'Funnel is not enabled on this tailnet.',
+    });
+    expect(syncWebhooks).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(syncWebhooks).toHaveBeenCalledTimes(1);
   });
 });

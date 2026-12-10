@@ -165,10 +165,17 @@ export default function FunnelStep() {
           },
         },
       }));
+      const prUrl = response.pr?.html_url ?? response.pr?.url;
+      const isOpenPR = Boolean(prUrl && !response.pr?.direct_commit);
+      const successMessage = response.pr_skipped
+        ? 'Tailscale Funnel auth key is saved.'
+        : isOpenPR
+          ? 'Saved — Tailscale Funnel enabled. Merge the config PR for Flux to deploy the Funnel pod.'
+          : 'Saved — Tailscale Funnel enabled. Your public webhook endpoint will come online automatically.';
       setSubmitState({
         kind: 'success',
         response,
-        message: 'Saved — Tailscale Funnel enabled. Your public webhook endpoint will come online automatically.',
+        message: successMessage,
       });
       webhookSync.triggerSync();
     } catch (err: unknown) {
@@ -288,22 +295,41 @@ export default function FunnelStep() {
               {keyValidation.message}
             </p>
           ) : isSavedAndClean ? (
-            <div className="field-inline-ok" role="status">
-              {CHECK_ICON}
-              <span>
-                {submitState.kind === 'success'
-                  ? submitState.message
-                  : 'Tailscale Funnel auth key is saved.'}
-                {submitState.kind === 'success' && submitState.response.pr?.url ? (
-                  <>
-                    {' '}
-                    <a href={submitState.response.pr.url} target="_blank" rel="noreferrer">
-                      View config PR ↗
-                    </a>
-                  </>
-                ) : null}
-              </span>
-            </div>
+            <>
+              <div className="field-inline-ok" role="status">
+                {CHECK_ICON}
+                <span>
+                  {submitState.kind === 'success'
+                    ? submitState.message
+                    : 'Tailscale Funnel auth key is saved.'}
+                  {submitState.kind === 'success' &&
+                  !submitState.response.pr_skipped &&
+                  !submitState.response.pr?.direct_commit &&
+                  (submitState.response.pr?.html_url ?? submitState.response.pr?.url) ? (
+                    <>
+                      {' '}
+                      <a
+                        href={submitState.response.pr?.html_url ?? submitState.response.pr?.url}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        View config PR ↗
+                      </a>
+                    </>
+                  ) : null}
+                </span>
+              </div>
+              {submitState.kind === 'success' && submitState.response.pr_skipped ? (
+                <div className="webhook-sync-box webhook-sync-warn" role="status" aria-live="polite">
+                  <div className="webhook-sync-body">
+                    <p className="webhook-sync-text">
+                      Auth key saved, but the cluster config PR could not be opened automatically. Merge or apply the
+                      Tailscale Funnel manifest in your config repository before expecting the endpoint to come online.
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+            </>
           ) : keyValidation.kind === 'valid' ? (
             <div className="field-inline-ok" role="status">
               {CHECK_ICON}

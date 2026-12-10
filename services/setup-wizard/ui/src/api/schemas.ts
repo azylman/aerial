@@ -44,6 +44,7 @@ export interface StatusResponse {
 export interface PRResult {
   number?: number;
   url?: string;
+  html_url?: string;
   branch?: string;
   direct_commit?: boolean;
 }
@@ -259,7 +260,8 @@ export type WebhookSyncStatusKind =
   | 'waiting_for_funnel'
   | 'wired'
   | 'custom_url_configured'
-  | 'github_app_not_configured';
+  | 'github_app_not_configured'
+  | 'funnel_error';
 
 export interface WebhookSyncStatusResponse {
   status: WebhookSyncStatusKind;
@@ -271,6 +273,8 @@ export interface WebhookSyncStatusResponse {
   github_events_configured: boolean;
   github_app_settings_url?: string;
   synapse_sync_pending?: boolean;
+  funnel_error_code?: string;
+  funnel_error?: string;
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -312,6 +316,8 @@ function parsePRResult(value: unknown): PRResult | undefined {
   if (num !== undefined) out.number = num;
   const url = asString(value['url']);
   if (url !== undefined) out.url = url;
+  const htmlUrl = asString(value['html_url']);
+  if (htmlUrl !== undefined) out.html_url = htmlUrl;
   const branch = asString(value['branch']);
   if (branch !== undefined) out.branch = branch;
   const direct = asBoolean(value['direct_commit']);
@@ -702,7 +708,8 @@ function isWebhookSyncStatusKind(value: string | undefined): value is WebhookSyn
     value === 'waiting_for_funnel' ||
     value === 'wired' ||
     value === 'custom_url_configured' ||
-    value === 'github_app_not_configured'
+    value === 'github_app_not_configured' ||
+    value === 'funnel_error'
   );
 }
 
@@ -730,5 +737,9 @@ export function parseWebhookSyncStatusResponse(value: unknown): WebhookSyncStatu
   if (settingsUrl !== undefined) out.github_app_settings_url = settingsUrl;
   const syncPending = asBoolean(value['synapse_sync_pending']);
   if (syncPending !== undefined) out.synapse_sync_pending = syncPending;
+  const funnelErrorCode = asString(value['funnel_error_code']);
+  if (funnelErrorCode !== undefined) out.funnel_error_code = funnelErrorCode;
+  const funnelError = asString(value['funnel_error']);
+  if (funnelError !== undefined) out.funnel_error = funnelError;
   return out;
 }

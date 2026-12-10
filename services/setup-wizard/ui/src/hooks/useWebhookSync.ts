@@ -9,6 +9,7 @@ export type WebhookSyncViewState =
   | { kind: 'needs_events'; webhookUrl?: string; settingsUrl?: string; synapseSyncPending: boolean }
   | { kind: 'custom_url'; currentUrl: string; funnelFqdn?: string; webhookUrl?: string }
   | { kind: 'github_app_not_configured'; funnelReady: boolean; funnelFqdn?: string }
+  | { kind: 'funnel_error'; code?: string; message: string }
   | { kind: 'timed_out' }
   | { kind: 'error'; message: string };
 
@@ -59,6 +60,15 @@ export function mapWebhookResponseToState(res: WebhookSyncStatusResponse): Webho
       funnelReady: res.funnel_ready,
     };
     if (res.funnel_fqdn !== undefined) out.funnelFqdn = res.funnel_fqdn;
+    return out;
+  }
+
+  if (res.status === 'funnel_error') {
+    const out: WebhookSyncViewState = {
+      kind: 'funnel_error',
+      message: res.funnel_error ?? 'Tailscale Funnel failed to start.',
+    };
+    if (res.funnel_error_code !== undefined) out.code = res.funnel_error_code;
     return out;
   }
 
