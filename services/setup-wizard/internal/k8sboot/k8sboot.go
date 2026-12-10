@@ -550,6 +550,8 @@ var (
 		"funnel not available",
 		"funnel is not enabled",
 		"https is not enabled",
+		"not able to issue tls certs",
+		"ensure that https is enabled",
 		"magicdns must be enabled",
 		"magicdns is not enabled",
 		"not allowed to enable funnel",

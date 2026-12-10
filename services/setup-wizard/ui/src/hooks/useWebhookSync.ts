@@ -7,7 +7,6 @@ export type WebhookSyncViewState =
   | { kind: 'waiting_for_funnel'; funnelReady: boolean }
   | { kind: 'synced'; webhookUrl: string; funnelFqdn?: string; synapseSyncPending: boolean }
   | { kind: 'needs_events'; webhookUrl?: string; settingsUrl?: string; synapseSyncPending: boolean }
-  | { kind: 'custom_url'; currentUrl: string; funnelFqdn?: string; webhookUrl?: string }
   | { kind: 'github_app_not_configured'; funnelReady: boolean; funnelFqdn?: string }
   | { kind: 'funnel_error'; code?: string; message: string }
   | { kind: 'timed_out' }
@@ -44,16 +43,6 @@ export function mapWebhookResponseToState(res: WebhookSyncStatusResponse): Webho
     return out;
   }
 
-  if (res.status === 'custom_url_configured') {
-    const out: WebhookSyncViewState = {
-      kind: 'custom_url',
-      currentUrl: res.current_url ?? '',
-    };
-    if (res.funnel_fqdn !== undefined) out.funnelFqdn = res.funnel_fqdn;
-    if (res.webhook_url !== undefined) out.webhookUrl = res.webhook_url;
-    return out;
-  }
-
   if (res.status === 'github_app_not_configured') {
     const out: WebhookSyncViewState = {
       kind: 'github_app_not_configured',
@@ -77,7 +66,7 @@ export function mapWebhookResponseToState(res: WebhookSyncStatusResponse): Webho
 
 export interface UseWebhookSyncResult {
   state: WebhookSyncViewState;
-  triggerSync: (opts?: { force?: boolean }) => void;
+  triggerSync: () => void;
   cancel: () => void;
 }
 
@@ -90,7 +79,6 @@ export function useWebhookSync(
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollStartedAtRef = useRef<number | null>(null);
   const pollingActiveRef = useRef(false);
-  const forceNextRef = useRef(false);
   const mountedRef = useRef(true);
 
   const clearTimer = useCallback(() => {
@@ -111,7 +99,7 @@ export function useWebhookSync(
   }, [clearTimer]);
 
   const runSyncCycle = useCallback(
-    async (force: boolean) => {
+    async () => {
       if (!mountedRef.current) return;
       clearTimer();
       if (abortRef.current !== null) {
@@ -121,11 +109,7 @@ export function useWebhookSync(
       abortRef.current = controller;
 
       try {
-        const opts: { force?: boolean; signal: AbortSignal } = { signal: controller.signal };
-        if (force) {
-          opts.force = true;
-        }
-        const res = await apiClient.syncWebhooks(opts);
+        const res = await apiClient.syncWebhooks({ signal: controller.signal });
         if (!mountedRef.current || controller.signal.aborted) return;
 
         const next = mapWebhookResponseToState(res);
@@ -147,14 +131,13 @@ export function useWebhookSync(
         }
 
         pollingActiveRef.current = true;
-        forceNextRef.current = false;
         if (document.hidden) {
           return;
         }
 
         const delay = elapsed < FAST_PHASE_MS ? FAST_POLL_MS : SLOW_POLL_MS;
         timerRef.current = setTimeout(() => {
-          void runSyncCycle(false);
+          void runSyncCycle();
         }, delay);
       } catch (err: unknown) {
         if (controller.signal.aborted || isAbortError(err)) {
@@ -170,18 +153,13 @@ export function useWebhookSync(
     [apiClient, clearTimer],
   );
 
-  const triggerSync = useCallback(
-    (opts?: { force?: boolean }) => {
-      cancel();
-      pollStartedAtRef.current = Date.now();
-      pollingActiveRef.current = true;
-      const force = Boolean(opts?.force);
-      forceNextRef.current = force;
-      setState({ kind: 'waiting_for_funnel', funnelReady: false });
-      void runSyncCycle(force);
-    },
-    [cancel, runSyncCycle],
-  );
+  const triggerSync = useCallback(() => {
+    cancel();
+    pollStartedAtRef.current = Date.now();
+    pollingActiveRef.current = true;
+    setState({ kind: 'waiting_for_funnel', funnelReady: false });
+    void runSyncCycle();
+  }, [cancel, runSyncCycle]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -217,10 +195,10 @@ export function useWebhookSync(
           pollingActiveRef.current = true;
           setState(next);
           if (res.funnel_ready) {
-            void runSyncCycle(false);
+            void runSyncCycle();
           } else if (!document.hidden) {
             timerRef.current = setTimeout(() => {
-              void runSyncCycle(false);
+              void runSyncCycle();
             }, FAST_POLL_MS);
           }
           return;
@@ -260,7 +238,7 @@ export function useWebhookSync(
         return;
       }
       clearTimer();
-      void runSyncCycle(forceNextRef.current);
+      void runSyncCycle();
     }
 
     document.addEventListener('visibilitychange', handleVisibilityChange);

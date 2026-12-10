@@ -339,7 +339,6 @@ export default function FunnelStep() {
           {isSavedAndClean ? (
             <WebhookSyncStatus
               state={webhookSync.state}
-              onForceSwitch={() => webhookSync.triggerSync({ force: true })}
               onRetry={() => webhookSync.triggerSync()}
             />
           ) : null}

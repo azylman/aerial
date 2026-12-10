@@ -9,7 +9,7 @@ describe('WebhookSyncStatus', () => {
 
   it('renders nothing for idle state', () => {
     const { container } = render(
-      <WebhookSyncStatus state={{ kind: 'idle' }} onForceSwitch={vi.fn()} onRetry={vi.fn()} />,
+      <WebhookSyncStatus state={{ kind: 'idle' }} onRetry={vi.fn()} />,
     );
     expect(container.firstChild).toBeNull();
   });
@@ -18,7 +18,6 @@ describe('WebhookSyncStatus', () => {
     const { rerender } = render(
       <WebhookSyncStatus
         state={{ kind: 'waiting_for_funnel', funnelReady: false }}
-        onForceSwitch={vi.fn()}
         onRetry={vi.fn()}
       />,
     );
@@ -27,7 +26,6 @@ describe('WebhookSyncStatus', () => {
     rerender(
       <WebhookSyncStatus
         state={{ kind: 'waiting_for_funnel', funnelReady: true }}
-        onForceSwitch={vi.fn()}
         onRetry={vi.fn()}
       />,
     );
@@ -42,7 +40,6 @@ describe('WebhookSyncStatus', () => {
           webhookUrl: 'https://aerial-edge.tail1234.ts.net/webhooks/github',
           synapseSyncPending: false,
         }}
-        onForceSwitch={vi.fn()}
         onRetry={vi.fn()}
       />,
     );
@@ -56,7 +53,6 @@ describe('WebhookSyncStatus', () => {
           webhookUrl: 'https://aerial-edge.tail1234.ts.net/webhooks/github',
           synapseSyncPending: true,
         }}
-        onForceSwitch={vi.fn()}
         onRetry={vi.fn()}
       />,
     );
@@ -67,7 +63,6 @@ describe('WebhookSyncStatus', () => {
     const { rerender } = render(
       <WebhookSyncStatus
         state={{ kind: 'needs_events', synapseSyncPending: false }}
-        onForceSwitch={vi.fn()}
         onRetry={vi.fn()}
       />,
     );
@@ -81,7 +76,6 @@ describe('WebhookSyncStatus', () => {
           settingsUrl: 'https://github.com/settings/apps/aerial',
           synapseSyncPending: false,
         }}
-        onForceSwitch={vi.fn()}
         onRetry={vi.fn()}
       />,
     );
@@ -90,23 +84,11 @@ describe('WebhookSyncStatus', () => {
     );
   });
 
-  it('renders custom_url, github_app_not_configured, timed_out, and error states with actions', () => {
-    const onForceSwitch = vi.fn();
+  it('renders github_app_not_configured, timed_out, and error states with actions', () => {
     const onRetry = vi.fn();
     const { rerender } = render(
       <WebhookSyncStatus
-        state={{ kind: 'custom_url', currentUrl: 'https://hooks.example.org/github' }}
-        onForceSwitch={onForceSwitch}
-        onRetry={onRetry}
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Switch to Tailscale Funnel URL' }));
-    expect(onForceSwitch).toHaveBeenCalledTimes(1);
-
-    rerender(
-      <WebhookSyncStatus
         state={{ kind: 'github_app_not_configured', funnelReady: true, funnelFqdn: 'aerial.tail1.ts.net' }}
-        onForceSwitch={onForceSwitch}
         onRetry={onRetry}
       />,
     );
@@ -115,14 +97,13 @@ describe('WebhookSyncStatus', () => {
     rerender(
       <WebhookSyncStatus
         state={{ kind: 'github_app_not_configured', funnelReady: false }}
-        onForceSwitch={onForceSwitch}
         onRetry={onRetry}
       />,
     );
     expect(screen.getByText(/Tailscale Funnel is enabled/)).toBeTruthy();
 
     rerender(
-      <WebhookSyncStatus state={{ kind: 'timed_out' }} onForceSwitch={onForceSwitch} onRetry={onRetry} />,
+      <WebhookSyncStatus state={{ kind: 'timed_out' }} onRetry={onRetry} />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
@@ -130,7 +111,6 @@ describe('WebhookSyncStatus', () => {
     rerender(
       <WebhookSyncStatus
         state={{ kind: 'error', message: 'Backend unreachable' }}
-        onForceSwitch={onForceSwitch}
         onRetry={onRetry}
       />,
     );
@@ -140,12 +120,10 @@ describe('WebhookSyncStatus', () => {
   });
 
   it('renders funnel_error with Tailscale admin links and retry action', () => {
-    const onForceSwitch = vi.fn();
     const onRetry = vi.fn();
     const { rerender } = render(
       <WebhookSyncStatus
         state={{ kind: 'funnel_error', code: 'invalid_auth_key', message: 'Invalid Tailscale auth key.' }}
-        onForceSwitch={onForceSwitch}
         onRetry={onRetry}
       />,
     );
@@ -159,7 +137,6 @@ describe('WebhookSyncStatus', () => {
     rerender(
       <WebhookSyncStatus
         state={{ kind: 'funnel_error', code: 'funnel_not_enabled', message: 'Enable Funnel in DNS.' }}
-        onForceSwitch={onForceSwitch}
         onRetry={onRetry}
       />,
     );
@@ -171,7 +148,6 @@ describe('WebhookSyncStatus', () => {
     rerender(
       <WebhookSyncStatus
         state={{ kind: 'funnel_error', code: 'pod_error', message: 'Pod CrashLoopBackOff.' }}
-        onForceSwitch={onForceSwitch}
         onRetry={onRetry}
       />,
     );
@@ -180,13 +156,11 @@ describe('WebhookSyncStatus', () => {
   });
 
   it('preserves rendered status content across unchanged rerenders for all states', () => {
-    const onForceSwitch = vi.fn();
     const onRetry = vi.fn();
     const cases = [
       { state: { kind: 'waiting_for_funnel' as const, funnelReady: false }, expected: 'Waiting for Tailscale Funnel' },
       { state: { kind: 'synced' as const, webhookUrl: 'https://a.ts.net/webhooks/github', synapseSyncPending: true }, expected: 'https://a.ts.net/webhooks/github' },
       { state: { kind: 'needs_events' as const, settingsUrl: 'https://github.com/settings/apps/a', synapseSyncPending: false }, expected: 'Open GitHub App webhook settings' },
-      { state: { kind: 'custom_url' as const, currentUrl: 'https://custom.example/hook' }, expected: 'https://custom.example/hook' },
       { state: { kind: 'github_app_not_configured' as const, funnelReady: true, funnelFqdn: 'a.ts.net' }, expected: 'a.ts.net' },
       { state: { kind: 'timed_out' as const }, expected: 'MagicDNS' },
       { state: { kind: 'funnel_error' as const, code: 'invalid_auth_key', message: 'bad key' }, expected: 'bad key' },
@@ -194,10 +168,10 @@ describe('WebhookSyncStatus', () => {
     ];
     for (const { state, expected } of cases) {
       const { container, rerender, unmount } = render(
-        <WebhookSyncStatus state={state} onForceSwitch={onForceSwitch} onRetry={onRetry} />,
+        <WebhookSyncStatus state={state} onRetry={onRetry} />,
       );
       expect(container.textContent).toContain(expected);
-      rerender(<WebhookSyncStatus state={state} onForceSwitch={onForceSwitch} onRetry={onRetry} />);
+      rerender(<WebhookSyncStatus state={state} onRetry={onRetry} />);
       expect(container.textContent).toContain(expected);
       unmount();
     }

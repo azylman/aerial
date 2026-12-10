@@ -237,12 +237,8 @@ export function createApiClient(options: ApiClientOptions = {}): SetupApiClient 
       return parseWebhookSyncStatusResponse(data);
     },
 
-    async syncWebhooks(opts?: { force?: boolean; signal?: AbortSignal }): Promise<WebhookSyncStatusResponse> {
-      const payload: { force?: boolean } = {};
-      if (opts?.force !== undefined) {
-        payload.force = opts.force;
-      }
-      const { data } = await requestRaw('POST', '/webhooks/sync', payload, opts?.signal);
+    async syncWebhooks(opts?: { signal?: AbortSignal }): Promise<WebhookSyncStatusResponse> {
+      const { data } = await requestRaw('POST', '/webhooks/sync', {}, opts?.signal);
       return parseWebhookSyncStatusResponse(data);
     },
   };
