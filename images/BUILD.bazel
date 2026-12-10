@@ -232,7 +232,20 @@ aerial_go_image(
     workdir = "/app",
 )
 
-# 2 Pure-Go services with cover = False
+# 3 Pure-Go services with cover = False
+aerial_go_image(
+    name = "otel-collector",
+    bin_path = "/usr/local/bin/otel-collector",
+    binary = "//services/otel-collector/cmd/otel-collector:otel-collector",
+    cover = False,
+    exposed_ports = [
+        "4317/tcp",
+        "4318/tcp",
+        "8888/tcp",
+        "13133/tcp",
+    ],
+)
+
 aerial_go_image(
     name = "redact-pattern",
     bin_path = "/usr/local/bin/redact-pattern",
@@ -552,6 +565,7 @@ multirun(
         ":push_infisical-mcp",
         ":push_kernel-mcp",
         ":push_migrator",
+        ":push_otel-collector",
         ":push_prospera",
         ":push_redact-pattern",
         ":push_rrsi-evaluator",
@@ -584,6 +598,7 @@ multirun(
         ":load_infisical-mcp",
         ":load_kernel-mcp",
         ":load_migrator",
+        ":load_otel-collector",
         ":load_prospera",
         ":load_redact-pattern",
         ":load_rrsi-evaluator",
