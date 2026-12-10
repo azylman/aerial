@@ -172,9 +172,9 @@ func TestDesktopService_Validation(t *testing.T) {
 
 	_, err = NewDesktopService(DesktopServiceConfig{
 		Driver:         &fakeVMDriver{},
-		InitialProfile: MemoryProfile("invalid"),
+		InitialProfile: ResourceProfile("invalid"),
 	})
-	require.ErrorContains(t, err, "unsupported memory profile")
+	require.ErrorContains(t, err, "unsupported resource profile")
 }
 
 func TestDesktopService_LifecycleAndProgress(t *testing.T) {
@@ -196,7 +196,7 @@ func TestDesktopService_LifecycleAndProgress(t *testing.T) {
 	require.NoError(t, svc.Start(t.Context()))
 	snap := svc.Snapshot()
 	assert.Equal(t, vm.VMStateRunning, snap.Status.State)
-	assert.Equal(t, MemoryProfileStandard, snap.Profile)
+	assert.Equal(t, ResourceProfileStandard, snap.Profile)
 	assert.Nil(t, snap.Progress)
 
 	events := emitter.Snapshot()
@@ -230,26 +230,61 @@ func TestDesktopService_LifecycleAndProgress(t *testing.T) {
 	assert.Equal(t, vm.VMStateNotInstalled, svc.Snapshot().Status.State)
 }
 
-func TestDesktopService_MemoryProfiles(t *testing.T) {
+func TestDesktopService_ResourceProfiles(t *testing.T) {
 	t.Parallel()
 
-	driver := &fakeVMDriver{}
-	emitter := newRecordingEmitter()
-	svc, err := NewDesktopService(DesktopServiceConfig{
-		Driver:  driver,
-		Emitter: emitter,
-	})
-	require.NoError(t, err)
-	assert.Equal(t, MemoryProfileStandard, svc.MemoryProfile())
+	tests := []struct {
+		name        string
+		profile     ResourceProfile
+		wantCPUs    int
+		wantMemGiB  int
+		wantErrText string
+	}{
+		{
+			name:       "standard profile",
+			profile:    ResourceProfileStandard,
+			wantCPUs:   vm.DefaultCPUs,
+			wantMemGiB: vm.DefaultMemoryGiB,
+		},
+		{
+			name:       "compact profile",
+			profile:    ResourceProfileCompact,
+			wantCPUs:   vm.CompactCPUs,
+			wantMemGiB: vm.CompactMemoryGiB,
+		},
+		{
+			name:        "invalid profile",
+			profile:     ResourceProfile("mega"),
+			wantErrText: "unsupported resource profile",
+		},
+	}
 
-	cfg, err := svc.SetMemoryProfile(MemoryProfileLowMemory)
-	require.NoError(t, err)
-	assert.Equal(t, vm.LowMemoryCPUs, cfg.CPUs)
-	assert.Equal(t, vm.LowMemoryGiB, cfg.MemoryGiB)
-	assert.Equal(t, MemoryProfileLowMemory, svc.MemoryProfile())
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			emitter := newRecordingEmitter()
+			svc, err := NewDesktopService(DesktopServiceConfig{
+				Driver:  &fakeVMDriver{},
+				Emitter: emitter,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, ResourceProfileStandard, svc.ResourceProfile())
 
-	_, err = svc.SetMemoryProfile(MemoryProfile("mega"))
-	require.ErrorContains(t, err, "unsupported memory profile")
+			cfg, err := svc.SetResourceProfile(tc.profile)
+			if tc.wantErrText != "" {
+				require.ErrorContains(t, err, tc.wantErrText)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantCPUs, cfg.CPUs)
+			assert.Equal(t, tc.wantMemGiB, cfg.MemoryGiB)
+			assert.Equal(t, tc.profile, svc.ResourceProfile())
+
+			events := emitter.Snapshot()
+			require.Len(t, events, 1)
+			assert.Equal(t, EventVMProfile, events[0].name)
+		})
+	}
 }
 
 func TestDesktopService_BrowserAndLogs(t *testing.T) {
@@ -275,7 +310,7 @@ func TestDesktopService_BrowserAndLogs(t *testing.T) {
 
 	gotConsole, err := svc.OpenConsole(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, "http://127.0.0.1:30090/console/", gotConsole)
+	assert.Equal(t, "http://127.0.0.1:30080/console/", gotConsole)
 	assert.Equal(t, []string{gotWizard, gotConsole}, opened)
 
 	logs, err := svc.GetLogs(t.Context(), 0)
@@ -338,4 +373,155 @@ func TestDesktopService_ErrorsAndPolling(t *testing.T) {
 	}
 
 	pollSvc.StopPolling()
+}
+
+type fakePrefsStore struct {
+	mu      sync.Mutex
+	prefs   DesktopPrefs
+	loadErr error
+	saveErr error
+}
+
+func (f *fakePrefsStore) Load() (DesktopPrefs, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.loadErr != nil {
+		return DesktopPrefs{}, f.loadErr
+	}
+	return f.prefs, nil
+}
+
+func (f *fakePrefsStore) Save(p DesktopPrefs) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.saveErr != nil {
+		return f.saveErr
+	}
+	f.prefs = p
+	return nil
+}
+
+type fakeLaunchAgent struct {
+	mu      sync.Mutex
+	enabled bool
+	err     error
+}
+
+func (f *fakeLaunchAgent) SetEnabled(enabled bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	f.enabled = enabled
+	return nil
+}
+
+func TestDesktopService_VersionInfoAndQuit(t *testing.T) {
+	t.Parallel()
+
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         &fakeVMDriver{},
+		DesktopVersion: "v0.2.0",
+		ReleaseVersion: "v0.1.0",
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, VersionInfo{
+		DesktopVersion: "v0.2.0",
+		VMVersion:      "v0.1.0",
+	}, svc.VersionInfo())
+
+	require.ErrorContains(t, svc.Quit(), "quitter is not configured")
+
+	var quitCalled bool
+	svc.SetQuitter(func() { quitCalled = true })
+	require.NoError(t, svc.Quit())
+	assert.True(t, quitCalled)
+}
+
+func TestDesktopService_RepullVMImage(t *testing.T) {
+	t.Parallel()
+
+	emitter := newRecordingEmitter()
+	fetcher := &fakeImageFetcher{path: "/tmp/refetched-aerial.qcow2"}
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         &fakeVMDriver{},
+		Fetcher:        fetcher,
+		Emitter:        emitter,
+		ReleaseVersion: "v0.1.0",
+		ImageDir:       t.TempDir(),
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, svc.RepullVMImage(t.Context()))
+	assert.Equal(t, "/tmp/refetched-aerial.qcow2", svc.currentVMConfig().ImagePath)
+	assert.Nil(t, svc.Snapshot().Progress)
+
+	var sawProgress bool
+	for _, ev := range emitter.Snapshot() {
+		if ev.name == EventVMProgress {
+			if p, ok := ev.data.(ProgressEvent); ok && p.Stage == "downloading" && p.Percent == 50 {
+				sawProgress = true
+			}
+		}
+	}
+	assert.True(t, sawProgress)
+
+	// Unconfigured fetcher returns an error.
+	unconfigured, err := NewDesktopService(DesktopServiceConfig{Driver: &fakeVMDriver{}})
+	require.NoError(t, err)
+	require.ErrorContains(t, unconfigured.RepullVMImage(t.Context()), "image fetcher is not configured")
+
+	// Fetcher failure clears progress and returns error.
+	failSvc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         &fakeVMDriver{},
+		Fetcher:        &fakeImageFetcher{err: errors.New("network down")},
+		ReleaseVersion: "v0.1.0",
+		ImageDir:       t.TempDir(),
+	})
+	require.NoError(t, err)
+	require.ErrorContains(t, failSvc.RepullVMImage(t.Context()), "fetch VM image")
+	assert.Nil(t, failSvc.Snapshot().Progress)
+}
+
+func TestDesktopService_Preferences(t *testing.T) {
+	t.Parallel()
+
+	store := &fakePrefsStore{prefs: DesktopPrefs{AutoStartVM: true}}
+	agent := &fakeLaunchAgent{}
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:      &fakeVMDriver{},
+		PrefsStore:  store,
+		LaunchAgent: agent,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, DesktopPrefs{AutoStartVM: true}, svc.GetPreferences())
+
+	updated, err := svc.SetPreferences(DesktopPrefs{LaunchAtLogin: true, AutoStartVM: false})
+	require.NoError(t, err)
+	assert.Equal(t, DesktopPrefs{LaunchAtLogin: true, AutoStartVM: false}, updated)
+	assert.Equal(t, updated, svc.GetPreferences())
+	assert.True(t, agent.enabled)
+	assert.Equal(t, updated, store.prefs)
+
+	// LaunchAgent error preserves previous prefs.
+	agent.err = errors.New("permission denied")
+	got, err := svc.SetPreferences(DesktopPrefs{LaunchAtLogin: false, AutoStartVM: true})
+	require.ErrorContains(t, err, "update launch at login")
+	assert.Equal(t, updated, got)
+	agent.err = nil
+
+	// Store save error preserves previous prefs.
+	store.saveErr = errors.New("disk full")
+	got, err = svc.SetPreferences(DesktopPrefs{LaunchAtLogin: false, AutoStartVM: true})
+	require.ErrorContains(t, err, "save desktop preferences")
+	assert.Equal(t, updated, got)
+
+	// Store load error fails construction.
+	_, err = NewDesktopService(DesktopServiceConfig{
+		Driver:     &fakeVMDriver{},
+		PrefsStore: &fakePrefsStore{loadErr: errors.New("corrupt")},
+	})
+	require.ErrorContains(t, err, "load desktop preferences")
 }

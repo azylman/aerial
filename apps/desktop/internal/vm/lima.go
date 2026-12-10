@@ -182,6 +182,11 @@ func RenderLimaYAML(cfg VMConfig) ([]byte, error) {
 				HostPort:  cfg.WizardPort,
 				HostIP:    "127.0.0.1",
 			},
+			{
+				GuestPort: DefaultGatewayGuestPort,
+				HostPort:  cfg.GatewayPort,
+				HostIP:    "127.0.0.1",
+			},
 		},
 	}
 

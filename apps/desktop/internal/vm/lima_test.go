@@ -67,11 +67,16 @@ func TestVMConfig_WithDefaults(t *testing.T) {
 	assert.Equal(t, 10, partial.MemoryGiB)
 	assert.Equal(t, 30, partial.DiskGiB)
 	assert.Equal(t, 30090, partial.WizardPort)
+	assert.Equal(t, 30080, partial.GatewayPort)
 	assert.NotEmpty(t, partial.Arch)
 
-	low := LowMemoryVMConfig()
-	assert.Less(t, low.CPUs, DefaultVMConfig().CPUs)
-	assert.Less(t, low.MemoryGiB, DefaultVMConfig().MemoryGiB)
+	compact := CompactVMConfig()
+	assert.Equal(t, CompactCPUs, compact.CPUs)
+	assert.Equal(t, CompactMemoryGiB, compact.MemoryGiB)
+	assert.Equal(t, DefaultWizardPort, compact.WizardPort)
+	assert.Equal(t, DefaultGatewayHostPort, compact.GatewayPort)
+	assert.Less(t, compact.CPUs, DefaultVMConfig().CPUs)
+	assert.Less(t, compact.MemoryGiB, DefaultVMConfig().MemoryGiB)
 }
 
 func TestDefaultLimaHome(t *testing.T) {
@@ -131,8 +136,9 @@ func TestRenderLimaYAML_Architectures(t *testing.T) {
 			require.Len(t, parsed.Images, 1)
 			assert.Equal(t, "/tmp/aerial-k3s.qcow2", parsed.Images[0].Location)
 			assert.Equal(t, tc.wantArch, parsed.Images[0].Arch)
-			require.Len(t, parsed.PortForwards, 1)
+			require.Len(t, parsed.PortForwards, 2)
 			assert.Equal(t, limaPortForward{GuestPort: 30090, HostPort: 30090, HostIP: "127.0.0.1"}, parsed.PortForwards[0])
+			assert.Equal(t, limaPortForward{GuestPort: 80, HostPort: 30080, HostIP: "127.0.0.1"}, parsed.PortForwards[1])
 
 			if tc.wantRosetta {
 				require.NotNil(t, parsed.Rosetta)
@@ -487,12 +493,12 @@ func TestLimaDriver_StopRestartReset(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	lowCfg := LowMemoryVMConfig()
-	lowCfg.Arch = "arm64"
-	lowCfg.ImagePath = imgFile
+	compactCfg := CompactVMConfig()
+	compactCfg.Arch = "arm64"
+	compactCfg.ImagePath = imgFile
 
 	require.NoError(t, d.Stop(t.Context()))
-	require.NoError(t, d.Restart(t.Context(), lowCfg))
+	require.NoError(t, d.Restart(t.Context(), compactCfg))
 	require.NoError(t, d.Reset(t.Context()))
 
 	require.Len(t, runner.calls, 6)
