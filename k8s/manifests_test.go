@@ -258,11 +258,6 @@ func testNoDuplicateResourcesAcrossLayers(t *testing.T) {
 
 		for _, key := range decodeResourceKeys(t, layer, out) {
 			if prev, exists := seen[key]; exists {
-				// Transitional exemption during opt-in addon cutover; removed in Chunk 4
-				// once prospera is removed from core k8s/.
-				if prev == "." && layer == filepath.Join("addons", "prospera") {
-					continue
-				}
 				duplicates = append(duplicates, fmt.Sprintf("%s/%s %s/%s in both %q and %q", key.apiVersion, key.kind, key.namespace, key.name, prev, layer))
 			} else {
 				seen[key] = layer
