@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FormEvent,
+} from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { DiscordBotIdentity, DiscordChannelInfo } from '../api/schemas';
 import { StatusBanner } from '../components/StatusBanner';
@@ -6,6 +14,7 @@ import { useWizardStore, type BannerState } from '../store/wizardStore';
 import './core-steps.css';
 
 const DISCORD_SNOWFLAKE_RE = /^\d{17,20}$/;
+const DISCORD_BOT_TOKEN_RE = /^[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{20,}$/;
 
 type ChannelLookupState =
   | { kind: 'idle' }
@@ -97,7 +106,10 @@ export default function DiscordStep() {
   const [channelsLoading, setChannelsLoading] = useState(false);
   const [channelsLoaded, setChannelsLoaded] = useState(false);
   const [channelsNonce, setChannelsNonce] = useState(0);
+  const verifySeqRef = useRef(0);
+  const lastAttemptedTokenRef = useRef('');
 
+  const isFirstBoot = status?.mode !== 'day2';
   const activeBot = verifiedBot ?? status?.discord_bot ?? null;
   const isConfigured = Boolean(status?.configured_keys?.['DISCORD_BOT_TOKEN'] || activeBot);
   const trimmedChannelId = discordChannelId.trim();
@@ -203,7 +215,8 @@ export default function DiscordStep() {
     };
   }, [isConfigured, hasValidChannelId, channelLookup.kind]);
 
-  const shouldListChannels = isConfigured && (resolvedChannel === null || channelEditorOpen);
+  const shouldListChannels =
+    isConfigured && (isFirstBoot || resolvedChannel === null || channelEditorOpen);
 
   useEffect(() => {
     if (!shouldListChannels) {
@@ -257,46 +270,86 @@ export default function DiscordStep() {
     return groups;
   }, [availableChannels]);
 
-  async function handleVerify(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  const verifyToken = useCallback(
+    async (rawToken: string) => {
+      const trimmed = rawToken.trim();
+      if (!trimmed) {
+        setFeedback({ variant: 'error', message: 'Please paste your Discord bot token.' });
+        return;
+      }
+
+      lastAttemptedTokenRef.current = trimmed;
+      const seq = ++verifySeqRef.current;
+      setVerifying(true);
+      setFeedback(null);
+      try {
+        const bot = await apiClient.verifyDiscord(trimmed);
+        if (verifySeqRef.current !== seq) return;
+        setVerifiedBot(bot);
+        setTokenInput('');
+        lastAttemptedTokenRef.current = '';
+        if (bot.avatar_url) {
+          setAvatarUrl(bot.avatar_url);
+        }
+        if (bot.suggested_name && assistantName === 'Aerial') {
+          setAssistantName(bot.suggested_name);
+        }
+        useWizardStore.setState((prev) => ({
+          completedSteps: { ...prev.completedSteps, 2: true },
+          status: {
+            ...(prev.status ?? { mode: 'first_boot' as const }),
+            discord_bot: bot,
+            configured_keys: {
+              ...prev.status?.configured_keys,
+              DISCORD_BOT_TOKEN: true,
+            },
+          },
+        }));
+        setFeedback({
+          variant: 'success',
+          message: `Verified Discord bot @${bot.username}.`,
+        });
+      } catch (err: unknown) {
+        if (verifySeqRef.current !== seq) return;
+        setFeedback({ variant: 'error', message: (err as Error).message });
+      } finally {
+        if (verifySeqRef.current === seq) {
+          setVerifying(false);
+        }
+      }
+    },
+    [apiClient, assistantName, setAssistantName, setAvatarUrl],
+  );
+
+  useEffect(() => {
     const trimmed = tokenInput.trim();
-    if (!trimmed) {
-      setFeedback({ variant: 'error', message: 'Please paste your Discord bot token.' });
+    if (!trimmed || !DISCORD_BOT_TOKEN_RE.test(trimmed)) {
       return;
     }
-
-    setVerifying(true);
-    setFeedback(null);
-    try {
-      const bot = await apiClient.verifyDiscord(trimmed);
-      setVerifiedBot(bot);
-      setTokenInput('');
-      if (bot.avatar_url) {
-        setAvatarUrl(bot.avatar_url);
-      }
-      if (bot.suggested_name && assistantName === 'Aerial') {
-        setAssistantName(bot.suggested_name);
-      }
-      useWizardStore.setState((prev) => ({
-        completedSteps: { ...prev.completedSteps, 2: true },
-        status: {
-          ...(prev.status ?? { mode: 'first_boot' as const }),
-          discord_bot: bot,
-          configured_keys: {
-            ...prev.status?.configured_keys,
-            DISCORD_BOT_TOKEN: true,
-          },
-        },
-      }));
-      setFeedback({
-        variant: 'success',
-        message: `Verified Discord bot @${bot.username}.`,
-      });
-    } catch (err: unknown) {
-      setFeedback({ variant: 'error', message: (err as Error).message });
-    } finally {
-      setVerifying(false);
+    if (lastAttemptedTokenRef.current === trimmed) {
+      return;
     }
+    const timer = setTimeout(() => {
+      void verifyToken(trimmed);
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [tokenInput, verifyToken]);
+
+  async function handleVerify(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    await verifyToken(tokenInput);
+  }
+
+  function handleTokenPaste(e: ClipboardEvent<HTMLInputElement>) {
+    const pasted = e.clipboardData.getData('text');
+    if (!pasted.trim()) {
+      return;
+    }
+    e.preventDefault();
+    setTokenInput(pasted);
+    void verifyToken(pasted);
   }
 
   const tokenForm = (
@@ -314,7 +367,11 @@ export default function DiscordStep() {
             id="discord-token-input"
             type="password"
             value={tokenInput}
-            onChange={(e) => setTokenInput(e.target.value)}
+            onChange={(e) => {
+              lastAttemptedTokenRef.current = '';
+              setTokenInput(e.target.value);
+            }}
+            onPaste={handleTokenPaste}
             placeholder={isConfigured ? 'Paste a new Discord bot token' : 'Paste your Discord bot token'}
             autoComplete="off"
           />
@@ -572,7 +629,7 @@ export default function DiscordStep() {
               </div>
             )}
 
-            {resolvedChannel !== null ? (
+            {!isFirstBoot && resolvedChannel !== null ? (
               <div className="verified-strip" role="status">
                 <div className="verified-strip-info">
                   {STRIP_CHECK_ICON}
@@ -588,7 +645,7 @@ export default function DiscordStep() {
               </div>
             ) : null}
 
-            {resolvedChannel !== null || channelEditorOpen ? (
+            {!isFirstBoot && (resolvedChannel !== null || channelEditorOpen) ? (
               <details
                 className="manual-paste-disclosure"
                 open={channelEditorOpen || resolvedChannel === null}
@@ -609,10 +666,12 @@ export default function DiscordStep() {
               />
             ) : null}
 
-            <details className="manual-paste-disclosure">
-              <summary>Replace Discord bot token</summary>
-              {tokenForm}
-            </details>
+            {!isFirstBoot ? (
+              <details className="manual-paste-disclosure">
+                <summary>Replace Discord bot token</summary>
+                {tokenForm}
+              </details>
+            ) : null}
           </>
         ) : (
           <>
