@@ -68,6 +68,16 @@ export const ADDON_LOGOS: Readonly<Record<string, ReactElement>> = {
       />
     </svg>
   ),
+  twilio: (
+    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="11" fill="#F22F46" />
+      <circle cx="12" cy="12" r="8.2" fill="none" stroke="#FFFFFF" strokeWidth="1.9" />
+      <circle cx="9.4" cy="9.4" r="1.7" fill="#FFFFFF" />
+      <circle cx="14.6" cy="9.4" r="1.7" fill="#FFFFFF" />
+      <circle cx="9.4" cy="14.6" r="1.7" fill="#FFFFFF" />
+      <circle cx="14.6" cy="14.6" r="1.7" fill="#FFFFFF" />
+    </svg>
+  ),
   custom: (
     <svg
       width="24"

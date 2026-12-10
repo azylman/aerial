@@ -449,6 +449,7 @@ func TestServer_EnginesAndAddons(t *testing.T) {
 	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/addons", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"google"`)
+	assert.Contains(t, rec.Body.String(), `"twilio"`)
 
 	// Google addon with heartbeat provisioning.
 	rec = httptest.NewRecorder()
@@ -496,6 +497,23 @@ func TestServer_EnginesAndAddons(t *testing.T) {
 	rec = httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/cloudflare", map[string]any{}))
 	assert.Equal(t, http.StatusOK, rec.Code)
+
+	// Twilio addon happy path & validation error.
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/twilio", map[string]any{
+		"twilio_account_sid": "AC1234567890", "twilio_from_number": "+15551234567",
+		"public_webhook_base_url": "https://voice.example.com", "default_discord_channel": "calls",
+		"sms_reply_allowlist": []string{"+15559876543"},
+		"secrets":             map[string]string{"TWILIO_AUTH_TOKEN": "tw-tok", "GEMINI_HARNESS_API_KEY": "gem-key"},
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "tw-tok", inf.stored["TWILIO_AUTH_TOKEN"])
+
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/twilio", map[string]any{
+		"twilio_account_sid": "AC1234567890", "twilio_from_number": "not-e164", "public_webhook_base_url": "https://voice.example.com",
+	}))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
 
 	rec = httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/unknown", map[string]any{}))

@@ -33,6 +33,7 @@ const ADDON_TITLES: Readonly<Record<string, string>> = {
   x: 'X (Twitter)',
   homeassistant: 'Home Assistant',
   cloudflare: 'Cloudflare',
+  twilio: 'Twilio',
   custom: 'Add Your Own',
 };
 
@@ -42,6 +43,7 @@ const ADDON_SUBTITLES: Readonly<Record<string, string>> = {
   cloudflare: 'Manage DNS records, Workers, and Zero Trust tunnels through Cloudflare.',
   bluesky: 'Configure one or more Bluesky accounts with write approval gates and reply/mention/DM watches.',
   x: 'Register a single OAuth 2.0 callback URL in the X Developer Portal, then connect as many accounts as you need.',
+  twilio: 'Make and receive phone calls and SMS messages with your Twilio phone number.',
   custom: 'Connect any other app, API, or MCP server by asking your assistant directly in Discord.',
 };
 
@@ -117,6 +119,14 @@ export default function AddonConfigStep() {
 
   // Cloudflare fields
   const [cfToken, setCfToken] = useState('');
+
+  // Twilio fields
+  const [twilioAccountSid, setTwilioAccountSid] = useState('');
+  const [twilioAuthToken, setTwilioAuthToken] = useState('');
+  const [twilioFromNumber, setTwilioFromNumber] = useState('');
+  const [twilioWebhookBaseUrl, setTwilioWebhookBaseUrl] = useState('');
+  const [twilioGeminiApiKey, setTwilioGeminiApiKey] = useState('');
+  const [twilioSmsAllowlist, setTwilioSmsAllowlist] = useState('');
 
   if (selectedAddons.length === 0) {
     return (
@@ -243,6 +253,22 @@ export default function AddonConfigStep() {
       setIfNonEmpty(secrets, 'HA_URL', haUrl);
       setIfNonEmpty(secrets, 'HA_TOKEN', haToken);
       if (Object.keys(secrets).length > 0) req.secrets = secrets;
+      return req;
+    }
+
+    if (currentAddon === 'twilio') {
+      const secrets: Record<string, string> = {};
+      setIfNonEmpty(secrets, 'TWILIO_AUTH_TOKEN', twilioAuthToken);
+      setIfNonEmpty(secrets, 'GEMINI_HARNESS_API_KEY', twilioGeminiApiKey);
+      if (Object.keys(secrets).length > 0) req.secrets = secrets;
+      if (twilioAccountSid.trim()) req.twilio_account_sid = twilioAccountSid.trim();
+      if (twilioFromNumber.trim()) req.twilio_from_number = twilioFromNumber.trim();
+      if (twilioWebhookBaseUrl.trim()) req.public_webhook_base_url = twilioWebhookBaseUrl.trim();
+      const allowlist = twilioSmsAllowlist
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (allowlist.length > 0) req.sms_reply_allowlist = allowlist;
       return req;
     }
 
@@ -836,6 +862,144 @@ export default function AddonConfigStep() {
                 <li>
                   Grant the permissions you want (such as <strong>Zone → DNS → Edit</strong> or{' '}
                   <strong>Workers</strong>), create the token, and paste it above.
+                </li>
+              </ol>
+            </details>
+          </>
+        ) : null}
+
+        {currentAddon === 'twilio' ? (
+          <>
+            <div className="grid-2">
+              <div className="field">
+                <label className="form-label" htmlFor="twilio-account-sid">
+                  Twilio Account SID
+                </label>
+                <input
+                  id="twilio-account-sid"
+                  type="text"
+                  className="form-input"
+                  value={twilioAccountSid}
+                  onChange={(e) => setTwilioAccountSid(e.target.value)}
+                  placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                  required
+                />
+              </div>
+              <div className="field">
+                <div className="field-label-row">
+                  <label className="form-label" htmlFor="twilio-auth-token">
+                    Twilio Auth Token
+                  </label>
+                  {configuredKeys['TWILIO_AUTH_TOKEN'] ? (
+                    <span className="badge badge-ok">Configured</span>
+                  ) : null}
+                </div>
+                <input
+                  id="twilio-auth-token"
+                  type="password"
+                  className="form-input"
+                  value={twilioAuthToken}
+                  onChange={(e) => setTwilioAuthToken(e.target.value)}
+                  placeholder="Paste auth token"
+                  autoComplete="off"
+                  required
+                />
+              </div>
+            </div>
+            <div className="grid-2">
+              <div className="field">
+                <label className="form-label" htmlFor="twilio-from-number">
+                  Twilio Phone Number
+                </label>
+                <input
+                  id="twilio-from-number"
+                  type="tel"
+                  className="form-input"
+                  value={twilioFromNumber}
+                  onChange={(e) => setTwilioFromNumber(e.target.value)}
+                  placeholder="+15551234567"
+                  required
+                />
+              </div>
+              <div className="field">
+                <label className="form-label" htmlFor="twilio-webhook-url">
+                  Public Webhook Base URL
+                </label>
+                <input
+                  id="twilio-webhook-url"
+                  type="url"
+                  className="form-input"
+                  value={twilioWebhookBaseUrl}
+                  onChange={(e) => setTwilioWebhookBaseUrl(e.target.value)}
+                  placeholder="https://voice.example.com"
+                  required
+                />
+              </div>
+            </div>
+            <div className="grid-2">
+              <div className="field">
+                <div className="field-label-row">
+                  <label className="form-label" htmlFor="twilio-gemini-key">
+                    Gemini API Key
+                  </label>
+                  {configuredKeys['GEMINI_HARNESS_API_KEY'] ? (
+                    <span className="badge badge-ok">Configured</span>
+                  ) : null}
+                </div>
+                <input
+                  id="twilio-gemini-key"
+                  type="password"
+                  className="form-input"
+                  value={twilioGeminiApiKey}
+                  onChange={(e) => setTwilioGeminiApiKey(e.target.value)}
+                  placeholder="Paste Gemini API key"
+                  autoComplete="off"
+                  required
+                />
+              </div>
+              <div className="field">
+                <label className="form-label" htmlFor="twilio-sms-allowlist">
+                  SMS Reply Allowlist (optional)
+                </label>
+                <input
+                  id="twilio-sms-allowlist"
+                  type="text"
+                  className="form-input"
+                  value={twilioSmsAllowlist}
+                  onChange={(e) => setTwilioSmsAllowlist(e.target.value)}
+                  placeholder="+15559876543, +15551112222"
+                />
+              </div>
+            </div>
+            <details className="help-disclosure">
+              <summary>Need help finding your Twilio credentials and webhook URL?</summary>
+              <ol className="help-steps">
+                <li>
+                  Open the{' '}
+                  <a
+                    href="https://console.twilio.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Twilio Console
+                  </a>{' '}
+                  and copy your <strong>Account SID</strong>, <strong>Auth Token</strong>, and{' '}
+                  <strong>Phone Number</strong> in E.164 format (e.g. +15551234567).
+                </li>
+                <li>
+                  Enter the HTTPS base URL where Twilio can deliver incoming call and SMS webhooks
+                  (for example, your Tailscale Funnel or reverse proxy URL).
+                </li>
+                <li>
+                  Create or copy a Gemini API key from{' '}
+                  <a
+                    href="https://aistudio.google.com/apikey"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Google AI Studio
+                  </a>{' '}
+                  for live voice call audio.
                 </li>
               </ol>
             </details>

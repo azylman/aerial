@@ -451,4 +451,79 @@ describe('AddonConfigStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Finish Setup →' }));
     expect(useWizardStore.getState().currentStep).toBe(8);
   });
+
+  it('submits Twilio form with secrets and optional SMS allowlist without internal naming', async () => {
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'twilio',
+      mcp_servers: ['prospera'],
+      callback_urls: [],
+      require_approval_tools: [],
+    });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: {
+        mode: 'day2',
+        configured_keys: {
+          TWILIO_AUTH_TOKEN: true,
+          GEMINI_HARNESS_API_KEY: true,
+        },
+      },
+      selectedAddons: ['twilio'],
+    });
+
+    const { container } = render(<AddonConfigStep />);
+
+    expect(screen.getByRole('heading', { name: 'Connect Twilio' })).toBeTruthy();
+    expect(container.textContent?.toLowerCase()).not.toContain('prospera');
+    expect(screen.getAllByText('Configured')).toHaveLength(2);
+
+    fireEvent.change(screen.getByLabelText('Twilio Account SID'), { target: { value: 'AC123456' } });
+    fireEvent.change(screen.getByLabelText('Twilio Auth Token'), { target: { value: 'tw-auth-tok' } });
+    fireEvent.change(screen.getByLabelText('Twilio Phone Number'), { target: { value: '+15551234567' } });
+    fireEvent.change(screen.getByLabelText('Public Webhook Base URL'), {
+      target: { value: 'https://voice.example.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Gemini API Key'), { target: { value: 'gem-key-123' } });
+    fireEvent.change(screen.getByLabelText('SMS Reply Allowlist (optional)'), {
+      target: { value: '+15559876543, +15551112222' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Twilio' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Twilio configuration saved.')).toBeTruthy();
+    });
+
+    expect(configureAddon).toHaveBeenCalledWith('twilio', {
+      twilio_account_sid: 'AC123456',
+      twilio_from_number: '+15551234567',
+      public_webhook_base_url: 'https://voice.example.com',
+      sms_reply_allowlist: ['+15559876543', '+15551112222'],
+      secrets: {
+        TWILIO_AUTH_TOKEN: 'tw-auth-tok',
+        GEMINI_HARNESS_API_KEY: 'gem-key-123',
+      },
+    });
+  });
+
+  it('submits minimal Twilio form with empty fields and no configured badges', async () => {
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'twilio',
+      mcp_servers: ['prospera'],
+      callback_urls: [],
+      require_approval_tools: [],
+    });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: { mode: 'day2', configured_keys: {} },
+      selectedAddons: ['twilio'],
+    });
+
+    render(<AddonConfigStep />);
+    expect(screen.queryByText('Configured')).toBeNull();
+    fireEvent.submit(screen.getByRole('button', { name: 'Save Twilio' }).closest('form')!);
+    await waitFor(() => {
+      expect(screen.getByText('Twilio configuration saved.')).toBeTruthy();
+    });
+    expect(configureAddon).toHaveBeenCalledWith('twilio', {});
+  });
 });
