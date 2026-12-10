@@ -53,8 +53,8 @@ EOF
     echo "[aerial-packer] ERROR: failed to pull ${ref} (${platform})" >&2; return 1
   }
   while IFS= read -r flux_img; do [[ -n "${flux_img}" ]] && pull_image "linux/${guest_arch}" "${flux_img}"; done < <(awk '/^[[:space:]]*image:[[:space:]]+/ { gsub(/["'\'']/, "", $2); print $2 }' /opt/aerial/bootstrap/flux-install.yaml | sort -u)
-  # Harness images are amd64-only; arm64 macOS Lima VMs execute them via Rosetta 2 (vz binfmt).
-  for name in aerial-harness-agy aerial-harness-claude aerial-harness-codex aerial-harness-muse; do pull_image "linux/amd64" "ghcr.io/azylman/${name}:latest"; done
+  # Harness images are multi-arch (linux/amd64 + linux/arm64); pre-seed the guest's native architecture.
+  for name in aerial-harness-agy aerial-harness-claude aerial-harness-codex aerial-harness-muse; do pull_image "linux/${guest_arch}" "ghcr.io/azylman/${name}:latest"; done
   listed_images="$(/usr/local/bin/k3s ctr -a "${ctr_sock}" -n k8s.io images ls -q)"
   for name in "${pulled_images[@]}"; do grep -Fqx "${name}" <<<"${listed_images}" || { echo "[aerial-packer] ERROR: missing ${name}" >&2; return 1; }; done
   kill "${containerd_pid}" && wait "${containerd_pid}" || true; containerd_pid=""
