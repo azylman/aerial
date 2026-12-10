@@ -161,8 +161,8 @@ function Install-AerialWindows {
     $arch = switch ($rawArch.ToLowerInvariant()) {
         'x64'   { 'amd64' }
         'amd64' { 'amd64' }
-        'arm64' { 'arm64' }
-        default { throw "unsupported Windows architecture: $rawArch" }
+        'arm64' { throw 'Aerial Desktop requires Windows x64 (amd64); Windows ARM64 is not supported.' }
+        default { throw "unsupported Windows architecture: $rawArch (Windows x64 / amd64 is required)" }
     }
 
     if (-not (Test-AerialWSL2)) {

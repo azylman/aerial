@@ -204,6 +204,21 @@ try {
     Assert-True $threw 'Unsupported arch should be rejected'
     Assert-True ($script:Calls.Count -eq 0 -and -not (Test-Path $script:ActiveFixture.InstallDir)) 'No side effects on unsupported arch'
 
+    # 4b. Reject arm64 cleanly without side effects.
+    Reset-InstallerEnv
+    $script:ActiveFixture = New-TestFixture -Name 't4b'
+    $script:MockPlatform = [pscustomobject]@{ Platform = 'Win32NT'; Major = 10; Build = 22631 }
+    $script:MockArch = 'Arm64'
+    $script:MockWSL2 = $true
+    $script:RequestedUrls.Clear(); $script:Calls.Clear()
+    $env:AERIAL_RELEASE_URL = 'https://example.test'
+    $env:AERIAL_INSTALL_DIR = $script:ActiveFixture.InstallDir
+
+    $threw = $false
+    try { Install-AerialWindows | Out-Null } catch { $threw = ($_.Exception.Message -match 'Windows x64 \(amd64\)') }
+    Assert-True $threw 'ARM64 should be rejected with a clear x64 (amd64) requirement message'
+    Assert-True ($script:RequestedUrls.Count -eq 0 -and $script:Calls.Count -eq 0 -and -not (Test-Path $script:ActiveFixture.InstallDir)) 'No side effects on arm64'
+
     # 5. Reject SHA-256 mismatch.
     Reset-InstallerEnv
     $script:ActiveFixture = New-TestFixture -Name 't5'
@@ -222,10 +237,10 @@ try {
 
     # 6. Atom feed selects desktop/v0.1.0 while skipping vm/v0.1.0 and prereleases.
     Reset-InstallerEnv
-    $script:ActiveFixture = New-TestFixture -Name 't6' -Arch 'arm64'
+    $script:ActiveFixture = New-TestFixture -Name 't6' -Arch 'amd64'
     Set-Content -Path $script:ActiveFixture.FeedPath -Value '<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>tag:github.com,2008:Repository/1348066760/vm/v0.1.0</id></entry><entry><id>tag:github.com,2008:Repository/1348066760/desktop/v0.2.0-rc.1</id></entry><entry><id>tag:github.com,2008:Repository/1348066760/desktop/v0.1.0</id></entry><entry><id>tag:github.com,2008:Repository/1348066760/desktop-20261209-191529</id></entry></feed>'
     $script:MockPlatform = [pscustomobject]@{ Platform = 'Win32NT'; Major = 10; Build = 22631 }
-    $script:MockArch = 'Arm64'
+    $script:MockArch = 'AMD64'
     $script:MockWSL2 = $true
     $script:RequestedUrls.Clear(); $script:Calls.Clear()
     $env:AERIAL_RELEASES_FEED_URL = 'https://github.example.test/releases.atom'
@@ -235,7 +250,7 @@ try {
 
     Install-AerialWindows | Out-Null
     Assert-True ($script:RequestedUrls -contains 'https://github.example.test/releases.atom') 'Should fetch Atom feed'
-    Assert-True ($script:RequestedUrls -contains 'https://github.com/azylman/aerial/releases/download/desktop/v0.1.0/Aerial-windows-arm64.zip') 'Should download desktop/v0.1.0 arm64 zip'
+    Assert-True ($script:RequestedUrls -contains 'https://github.com/azylman/aerial/releases/download/desktop/v0.1.0/Aerial-windows-amd64.zip') 'Should download desktop/v0.1.0 amd64 zip'
     Assert-True ($script:RequestedUrls -contains 'https://github.com/azylman/aerial/releases/download/desktop/v0.1.0/SHA256SUMS') 'Should download desktop/v0.1.0 SHA256SUMS'
     Assert-True (-not ($script:Calls -like 'shortcut:*')) 'Shortcut should be skipped when AERIAL_SKIP_SHORTCUT=1'
     Assert-True (-not ($script:Calls -like 'open:*')) 'Launch should be skipped when AERIAL_SKIP_OPEN=1'
