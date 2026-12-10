@@ -76,6 +76,7 @@ type PRObjectService struct {
 
 	kube                KubeEffector
 	reconcileRetryDelay time.Duration
+	rolloutPollInterval time.Duration
 }
 
 // NewPRObjectService builds the single PRObject service.
@@ -84,6 +85,7 @@ func NewPRObjectService() *PRObjectService {
 		stateKey:      prObjectStateKey,
 		eriRetryDelay: DefaultEriEffectRetryDelay, factRetryDelay: DefaultFactRetryDelay, deployFailureDeadline: DefaultDeployFailureDeadline,
 		reconcileRetryDelay: DefaultRepoEffectRetryDelay,
+		rolloutPollInterval: DefaultRolloutPollInterval,
 	}
 }
 
@@ -1362,6 +1364,11 @@ func (s restatePRSender) SendPR(_ context.Context, handler string, ev PREvent) e
 	return nil
 }
 
+func (s restatePRSender) SendRawPR(_ context.Context, repo string, prNumber int, handler string, payload any) error {
+	restate.ObjectSend(s.ctx, prwire.PRObjectServiceName, prwire.PRObjectKey(repo, prNumber), handler).Send(payload)
+	return nil
+}
+
 // restateSelfScheduler binds RepoSelfScheduler to delayed one-way
 // ObjectSends back to this RepoObject.
 type restateSelfScheduler struct {
@@ -1391,7 +1398,11 @@ func RegisterPRStateServices(srv *server.Restate, pr *PRObjectService, repo *Rep
 		repo = NewRepoObjectService()
 	}
 	if srv != nil {
-		srv.Bind(restate.Reflect(pr)).Bind(restate.Reflect(repo))
+		router := NewPRDeployRouterService().WithKube(pr.kube)
+		if pub, ok := pr.facts.(FluxTriggerPublisher); ok {
+			router.WithFluxTriggerPublisher(pub)
+		}
+		srv.Bind(restate.Reflect(pr)).Bind(restate.Reflect(repo)).Bind(restate.Reflect(router))
 	}
 	return pr, repo
 }

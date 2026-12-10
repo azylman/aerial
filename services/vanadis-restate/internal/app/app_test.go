@@ -199,20 +199,20 @@ type discoveryManifest struct {
 }
 
 // bindPRObjectHandlers and bindRepoObjectHandlers are the complete sorted
-// handler sets the default-agent runner registers (36 and 15).
+// handler sets the default-agent runner registers (40 and 17).
 var (
 	bindPRObjectHandlers = []string{
-		"GetBuildLifecycle", "GetDeployView", "HandleApprovalPassed", "HandleAutoMergeDisarmed", "HandleAutoMergeStallCheck", "HandleBranchConflict", "HandleBuildMetadata", "HandleCIRecovered",
-		"HandleCheckFailed", "HandleCheckPassed", "HandleCheckRerunRequested", "HandleCheckStatus", "HandleClosed", "HandleCollaboratorAlert", "HandleConflict",
-		"HandleDeployAttemptFailed",
+		"GetBuildLifecycle", "GetDeployView", "HandleApprovalPassed", "HandleAutoMergeDisarmed", "HandleAutoMergeStallCheck", "HandleBranchConflict", "HandleBuildMetadata", "HandleBuildMetadataRefresh", "HandleCIRecovered",
+		"HandleCheckFailed", "HandleCheckPassed", "HandleCheckRerunRequested", "HandleCheckRollout", "HandleCheckStatus", "HandleClosed", "HandleCollaboratorAlert", "HandleConflict",
+		"HandleDeployAlert", "HandleDeployAttemptFailed",
 		"HandleDeployFailed", "HandleDeployFailureDeadline", "HandleDeployObserved", "HandleDeploySuccess", "HandleHeadRefMissing",
-		"HandleKustomizationRequested", "HandleMainAdvanced", "HandleMerged", "HandleOpened", "HandleReadyForReview", "HandleReconcileLost", "HandleReopened",
+		"HandleKustomizationRequested", "HandleMainAdvanced", "HandleMainWorkflowRun", "HandleMerged", "HandleOpened", "HandleReadyForReview", "HandleReconcileLost", "HandleReopened",
 		"HandleRolloutProgress", "HandleSelfRegistered", "HandleSynchronized", "Register", "RetryEriEffect", "RetryFactEffect", "RetryFluxReconcile",
 		"RetryReadiness",
 	}
 	bindRepoObjectHandlers = []string{
-		"HandleAutoUpdate", "HandleCheckRunBySHA", "HandleGitPush", "HandleHeldExpiry", "HandleHeldReplay", "HandleImagePromotion",
-		"HandleMainPush", "HandlePRIndex", "HandlePushBySHA", "HandleRolloutIndex", "HandleUntrackedReconcile",
+		"HandleAutoUpdate", "HandleCheckRunBySHA", "HandleDeployAlertBySHA", "HandleGitPush", "HandleHeldExpiry", "HandleHeldReplay", "HandleImagePromotion",
+		"HandleMainPush", "HandleMainWorkflowRunBySHA", "HandlePRIndex", "HandlePushBySHA", "HandleRolloutIndex", "HandleUntrackedReconcile",
 		"HandleWorkflowRerun",
 		"HandleWorkflowRunBySHA", "ListRollouts", "ResolvePRBySHA",
 	}
@@ -233,9 +233,9 @@ func TestBindRestateServices(t *testing.T) {
 		wantPRState  map[string][]string
 		wantTimeouts map[string][2]int
 	}{
-		{name: "empty agent owns pr state", agent: "", wantServices: []string{"Build", "BuildRouter", "PRObject", "RepoObject"}, wantPRState: prState, wantTimeouts: expectedTimeouts},
-		{name: "aerial agent owns pr state", agent: "aerial", wantServices: []string{"Build", "BuildRouter", "PRObject", "RepoObject"}, wantPRState: prState, wantTimeouts: expectedTimeouts},
-		{name: "mixed case aerial owns pr state", agent: " Aerial ", wantServices: []string{"Build", "BuildRouter", "PRObject", "RepoObject"}, wantPRState: prState, wantTimeouts: expectedTimeouts},
+		{name: "empty agent owns pr state", agent: "", wantServices: []string{"Build", "BuildRouter", "PRDeployRouter", "PRObject", "RepoObject"}, wantPRState: prState, wantTimeouts: expectedTimeouts},
+		{name: "aerial agent owns pr state", agent: "aerial", wantServices: []string{"Build", "BuildRouter", "PRDeployRouter", "PRObject", "RepoObject"}, wantPRState: prState, wantTimeouts: expectedTimeouts},
+		{name: "mixed case aerial owns pr state", agent: " Aerial ", wantServices: []string{"Build", "BuildRouter", "PRDeployRouter", "PRObject", "RepoObject"}, wantPRState: prState, wantTimeouts: expectedTimeouts},
 		{name: "sibling agent never binds pr state", agent: "agent-alpha", nilDeps: true, wantServices: []string{"Build", "BuildRouter"}, wantPRState: map[string][]string{}, wantTimeouts: expectedTimeouts},
 	}
 	for _, tc := range tests {
