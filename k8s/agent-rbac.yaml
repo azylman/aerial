@@ -81,40 +81,6 @@ metadata:
   name: console
   namespace: default
 ---
-apiVersion: v1
-imagePullSecrets:
-  - name: ghcr-creds
-kind: ServiceAccount
-metadata:
-  name: prospera
-  namespace: default
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: prospera-memory-reader
-rules:
-  - apiGroups:
-      - aerial.io
-    resources:
-      - memories
-    verbs:
-      - get
-      - list
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: prospera-memory-readers
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: prospera-memory-reader
-subjects:
-  - kind: ServiceAccount
-    name: prospera
-    namespace: default
----
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
