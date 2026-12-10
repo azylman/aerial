@@ -34,12 +34,15 @@ EOF
 
 # 1. Happy path on arm64 with Rosetta install and two-step ad-hoc codesign.
 T1="${TMP_ROOT}/t1"; setup_fixture "${T1}"
-PATH="${T1}/bin:${PATH}" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T1}/apps" AERIAL_ROSETTA_PATH="${T1}/missing-rosetta" bash "${INSTALLER}"
+out="$(PATH="${T1}/bin:${PATH}" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T1}/apps" AERIAL_ROSETTA_PATH="${T1}/missing-rosetta" bash "${INSTALLER}")"
 grep -q "^softwareupdate --install-rosetta --agree-to-license$" "${T1}/calls.log"
 grep -q "^xattr -cr ${T1}/apps/Aerial.app$" "${T1}/calls.log"
 grep -q "^codesign --force --sign - --entitlements .*entitlements-limactl.plist .*limactl$" "${T1}/calls.log"
 grep -q "^codesign --force --sign - ${T1}/apps/Aerial.app$" "${T1}/calls.log"
 grep -q "^open ${T1}/apps/Aerial.app$" "${T1}/calls.log"
+grep -q "${T1}/apps/Aerial.app" <<< "${out}"
+grep -q "http://127.0.0.1:30090/setup" <<< "${out}"
+grep -q "http://127.0.0.1:30080/console/" <<< "${out}"
 
 # 2. Reject macOS < 13.5 without side effects.
 T2="${TMP_ROOT}/t2"; setup_fixture "${T2}"
@@ -61,7 +64,9 @@ T5="${TMP_ROOT}/t5"; setup_fixture "${T5}"; touch "${T5}/rosetta"
 cat > "${T5}/releases.json" <<'EOF'
 [{"tag_name":"vm/v0.1.0","draft":false,"prerelease":false,"assets":[{"name":"vm.tar.gz"}]},{"tag_name":"desktop/v0.2.0","draft":true,"prerelease":false},{"tag_name":"desktop/v0.2.0-rc.1","draft":false,"prerelease":true},{"tag_name":"desktop/v0.1.0","draft":false,"prerelease":false},{"tag_name":"desktop-20261209-191529","draft":false,"prerelease":false}]
 EOF
-PATH="${T5}/bin:${PATH}" AERIAL_RELEASES_API_URL="https://api.example.test/releases?per_page=50" AERIAL_INSTALL_DIR="${T5}/apps" AERIAL_ROSETTA_PATH="${T5}/rosetta" AERIAL_SKIP_OPEN=1 bash "${INSTALLER}" --version latest
+out="$(PATH="${T5}/bin:${PATH}" AERIAL_RELEASES_API_URL="https://api.example.test/releases?per_page=50" AERIAL_INSTALL_DIR="${T5}/apps" AERIAL_ROSETTA_PATH="${T5}/rosetta" AERIAL_SKIP_OPEN=1 bash "${INSTALLER}" --version latest)"
+grep -q "http://127.0.0.1:30090/setup" <<< "${out}"
+grep -q "http://127.0.0.1:30080/console/" <<< "${out}"
 grep -q "^https://api.example.test/releases?per_page=50$" "${T5}/curl_urls.log"
 grep -q "^https://github.com/azylman/aerial/releases/download/desktop/v0.1.0/Aerial-macos-arm64.tar.gz$" "${T5}/curl_urls.log"
 grep -q "^https://github.com/azylman/aerial/releases/download/desktop/v0.1.0/SHA256SUMS$" "${T5}/curl_urls.log"

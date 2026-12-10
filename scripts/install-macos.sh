@@ -82,14 +82,16 @@ install_macos() {
   expected="$(awk -v f="${archive}" '$2 == f {print $1}' "${work_dir}/SHA256SUMS")"
   [[ -n "${expected}" ]] || { echo "checksum entry missing for ${archive}" >&2; return 1; }
   echo "${expected}  ${work_dir}/${archive}" | shasum -a 256 -c -
-  local install_dir="${AERIAL_INSTALL_DIR:-/Applications}"
-  local app_dir="${install_dir}/Aerial.app"
+  local install_dir="${AERIAL_INSTALL_DIR:-/Applications}"; local app_dir="${install_dir}/Aerial.app"
   mkdir -p "${install_dir}"; rm -rf "${app_dir}"; tar -xzf "${work_dir}/${archive}" -C "${install_dir}"
   xattr -cr "${app_dir}"
   codesign --force --sign - --entitlements "${app_dir}/Contents/Resources/entitlements-limactl.plist" \
     "${app_dir}/Contents/Resources/lima/bin/limactl"
   codesign --force --sign - "${app_dir}"
   [[ -n "${AERIAL_SKIP_OPEN:-}" ]] || open "${app_dir}"
+  printf 'Installed Aerial.app to %s\nNext steps:\n' "${app_dir}"
+  printf '  1. Click Start in Aerial to boot the local cluster.\n'
+  printf '  2. Setup Wizard: http://127.0.0.1:30090/setup\n  3. Console: http://127.0.0.1:30080/console/\n'
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
