@@ -194,7 +194,6 @@ GO_DEADCODE_TARGETS = [
     "//services/eri:eri_test",
     "//services/github-runner/cmd/runner-entrypoint:runner-entrypoint_lib",
     "//services/github-runner/cmd/runner-entrypoint:runner-entrypoint_test",
-    "//services/grafana:dashboards_test",
     "//services/haro/internal/config:config",
     "//services/haro/internal/config:config_test",
     "//services/haro/internal/dispatch:dispatch",

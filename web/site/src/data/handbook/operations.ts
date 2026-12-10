@@ -11,7 +11,7 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
       id: 'observability',
       title: 'Observability (Metrics, Logs & Traces)',
       summary:
-        'Unified telemetry with VictoriaMetrics, VictoriaLogs, VictoriaTraces, OpenTelemetry, and Grafana.',
+        'Unified telemetry with VictoriaMetrics, VictoriaLogs, VictoriaTraces, OpenTelemetry, and Perses.',
       sections: [
         {
           id: 'telemetry-stack-overview',
@@ -19,13 +19,13 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
           lead: 'Aerial collects metrics, logs, and distributed traces in one local stack.',
           paragraphs: [
             'The observability stack runs inside the private cluster network. The edge gateway never exposes VictoriaMetrics, VictoriaLogs, or VictoriaTraces to the internet.',
-            'Three Victoria backends store all telemetry on persistent volumes. Grafana queries all three backends through pre-provisioned datasources in `k8s/observability-and-mcp.yaml`.',
+            'Three Victoria backends store all telemetry on persistent volumes. Perses queries VictoriaMetrics through pre-provisioned datasources in `k8s/observability-and-mcp.yaml`.',
           ],
           bullets: [
             'VictoriaMetrics stores Prometheus-compatible metrics from `VMServiceScrape` and `VMStaticScrape` rules.',
             'VictoriaLogs stores container logs and node journald logs shipped by the Fluent Bit DaemonSet.',
             'VictoriaTraces stores OpenTelemetry spans forwarded by the OpenTelemetry Collector.',
-            'Grafana renders system dashboards and custom dashboards from the private config repository.',
+            'Perses renders system dashboards and custom dashboards from the private config repository.',
           ],
           callout: {
             type: 'note',
@@ -49,7 +49,7 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
                 ['`/`', 'Homepage', 'Service discovery portal for cluster links and health status'],
                 ['`/console/`', 'Operator Console', 'Live agent turns, multi-PR build pipelines, schedules, and semantic memory'],
                 ['`/agentsview/`', 'AgentsView', 'Session transcripts, subagent trees, and tool-call timelines'],
-                ['`/grafana/`', 'Grafana', 'Unified dashboards over VictoriaMetrics, VictoriaLogs, and VictoriaTraces'],
+                ['`/perses/`', 'Perses', 'Lightweight file-backed dashboards over VictoriaMetrics'],
                 ['`/restate/`', 'Restate UI', 'Durable workflow journals and invocation state'],
                 ['`/docs/`', 'Docs Portal', 'In-cluster architecture guides and runbooks'],
                 ['`kubectl port-forward` or LAN overlay', 'Vikunja', 'Shared multi-agent task board'],
@@ -69,7 +69,7 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
           steps: [
             'Run `kubectl get vmservicescrape,vmstaticscrape` to list active scrape targets.',
             'Run `kubectl get vmrule` to inspect loaded alert rule groups.',
-            'Open Grafana on the LAN gateway to view the provisioned system dashboards.',
+            'Open Perses on the LAN gateway to view the provisioned system dashboards.',
           ],
           codeSnippets: [
             {
@@ -79,7 +79,7 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
             },
           ],
           checkpoint:
-            'All `VMServiceScrape`, `VMStaticScrape`, and `VMRule` objects appear in `default`, and Grafana displays live series from VictoriaMetrics.',
+            'All `VMServiceScrape`, `VMStaticScrape`, and `VMRule` objects appear in `default`, and Perses displays live series from VictoriaMetrics.',
         },
         {
           id: 'logs-and-traces',
@@ -450,14 +450,14 @@ kubectl get events -n default --field-selector=type=Warning --sort-by=.lastTimes
           title: 'Resolving PostgreSQL Connection Issues',
           lead: 'Verify CloudNativePG primary health, service routing, and role secrets when queries fail.',
           paragraphs: [
-            'Most Aerial services connect to the `postgres-19-rw` service with client-certificate TLS. A few password-authenticated workloads, such as Grafana, connect through the `postgres` ClusterIP service.',
+            'Most Aerial services connect to the `postgres-19-rw` service with client-certificate TLS. Password-authenticated workloads connect through the `postgres` ClusterIP service.',
             'Connection refusals or TLS errors indicate a primary failover, exhausted connection pool, missing client certificate Secret, or stale `ExternalSecret`.',
           ],
           steps: [
             'Run `kubectl get cluster postgres-19` to confirm `Healthy` status and the current primary pod.',
             'Run `kubectl get secrets -n default` to verify the `postgres-19` CA and client certificate Secrets exist.',
             'Run `kubectl get externalsecret -n default` to verify password-based database secrets show `SecretSynced`.',
-            'Check CloudNativePG metrics in Grafana for active connection counts and replication lag.',
+            'Check CloudNativePG metrics in Perses for active connection counts and replication lag.',
           ],
           codeSnippets: [
             {
