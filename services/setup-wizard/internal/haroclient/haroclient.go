@@ -217,26 +217,29 @@ type scheduleSummary struct {
 	ID          string `json:"id"`
 	TitlePrefix string `json:"title_prefix"`
 	ChannelID   string `json:"channel_id"`
+	Silent      bool   `json:"silent"`
 }
 
 // DefaultChannelID returns the first valid 17-20 digit Discord snowflake channel ID
-// from Haro's configured heartbeats (preferring the cluster telemetry alert) or crons,
-// or "" if none exists.
+// from Haro's configured recurring schedules (preferring the cluster telemetry alert,
+// then other silent schedules, then any recurring schedule), or "" if none exists.
 func (c *Client) DefaultChannelID(ctx context.Context) (string, error) {
 	env, err := c.fetchSchedules(ctx)
 	if err != nil {
 		return "", err
 	}
-	for _, s := range env.Heartbeats {
+	for _, s := range env.Crons {
 		if strings.TrimSpace(s.TitlePrefix) == clusterHeartbeatTitlePrefix {
 			if ch := strings.TrimSpace(s.ChannelID); isSnowflake(ch) {
 				return ch, nil
 			}
 		}
 	}
-	for _, s := range env.Heartbeats {
-		if ch := strings.TrimSpace(s.ChannelID); isSnowflake(ch) {
-			return ch, nil
+	for _, s := range env.Crons {
+		if s.Silent {
+			if ch := strings.TrimSpace(s.ChannelID); isSnowflake(ch) {
+				return ch, nil
+			}
 		}
 	}
 	for _, s := range env.Crons {
@@ -298,14 +301,12 @@ func (c *Client) ProvisionMorningBrief(ctx context.Context, opts MorningBriefOpt
 	return c.upsertSchedule(
 		ctx,
 		env.Crons,
-		"schedule_recurring",
-		"update_cron_schedule",
-		"schedule_id",
 		morningBriefTitlePrefix,
 		morningBriefCron,
 		channelID,
 		strings.TrimSpace(opts.Timezone),
 		prompt,
+		false,
 	)
 }
 
@@ -316,23 +317,21 @@ func (c *Client) upsertHeartbeat(ctx context.Context, titlePrefix, cronExpr, cha
 	}
 	return c.upsertSchedule(
 		ctx,
-		env.Heartbeats,
-		"schedule_heartbeat",
-		"update_heartbeat",
-		"id",
+		env.Crons,
 		titlePrefix,
 		cronExpr,
 		channelID,
 		timezone,
 		prompt,
+		true,
 	)
 }
 
 func (c *Client) upsertSchedule(
 	ctx context.Context,
 	existing []scheduleSummary,
-	createTool, updateTool, idArg string,
 	titlePrefix, cronExpr, channelID, timezone, prompt string,
+	silent bool,
 ) error {
 	args := map[string]any{
 		argChannelID:      channelID,
@@ -341,17 +340,20 @@ func (c *Client) upsertSchedule(
 		"title_prefix":    titlePrefix,
 		argPrompt:         prompt,
 	}
+	if silent {
+		args["silent"] = true
+	}
 	if timezone != "" {
 		args["timezone"] = timezone
 	}
 	for _, s := range existing {
 		if strings.TrimSpace(s.TitlePrefix) == titlePrefix && strings.TrimSpace(s.ID) != "" {
-			args[idArg] = s.ID
-			_, callErr := c.callMCPTool(ctx, updateTool, args)
+			args["schedule_id"] = s.ID
+			_, callErr := c.callMCPTool(ctx, "update_cron_schedule", args)
 			return callErr
 		}
 	}
-	_, err := c.callMCPTool(ctx, createTool, args)
+	_, err := c.callMCPTool(ctx, "schedule_recurring", args)
 	return err
 }
 
@@ -371,8 +373,9 @@ func (c *Client) ProvisionSocialEventWatches(ctx context.Context, opts SocialWat
 		return oops.In(errDomain).New("alias is required for social event watches")
 	}
 
-	existingText, err := c.callMCPTool(ctx, "list_event_watches", map[string]any{
-		argChannelID: channelID,
+	existingText, err := c.callMCPTool(ctx, "list_schedules", map[string]any{
+		"target_id": channelID,
+		"type":      "event_watch",
 	})
 	if err != nil {
 		return err
@@ -422,8 +425,7 @@ func watchAlreadyExists(rawText, source, target, eventType string) bool {
 }
 
 type schedulesEnvelope struct {
-	Heartbeats []scheduleSummary `json:"heartbeats"`
-	Crons      []scheduleSummary `json:"crons"`
+	Crons []scheduleSummary `json:"crons"`
 }
 
 func (c *Client) fetchSchedules(ctx context.Context) (schedulesEnvelope, error) {
@@ -494,8 +496,9 @@ func (c *Client) callMCPTool(ctx context.Context, toolName string, arguments map
 			Message string `json:"message"`
 		} `json:"error"`
 		Result struct {
-			IsError bool `json:"isError"`
-			Content []struct {
+			IsError           bool            `json:"isError"`
+			StructuredContent json.RawMessage `json:"structuredContent"`
+			Content           []struct {
 				Text string `json:"text"`
 			} `json:"content"`
 		} `json:"result"`
@@ -515,6 +518,9 @@ func (c *Client) callMCPTool(ctx context.Context, toolName string, arguments map
 	joined := strings.Join(texts, "\n")
 	if rpcResp.Result.IsError {
 		return "", oops.In(errDomain).With("tool", toolName).Errorf("haro mcp tool %s returned error: %s", toolName, joined)
+	}
+	if sc := bytes.TrimSpace(rpcResp.Result.StructuredContent); len(sc) > 0 && !bytes.Equal(sc, []byte("null")) {
+		return string(sc), nil
 	}
 	return joined, nil
 }
