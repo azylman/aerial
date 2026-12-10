@@ -26,6 +26,7 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
         { name: 'x', display_name: 'X (Twitter)', multi_account: true },
         { name: 'homeassistant', display_name: 'Home Assistant', multi_account: false },
         { name: 'cloudflare', display_name: 'Cloudflare', multi_account: false },
+        { name: 'twilio', display_name: 'Twilio', multi_account: false },
       ],
     }),
     configureAddon: vi.fn(),
@@ -49,6 +50,7 @@ describe('AddonsPickerStep', () => {
           BSKY_MAIN_APP_PASSWORD: true,
           HA_TOKEN: true,
           CLOUDFLARE_MCP_TOKEN: true,
+          TWILIO_AUTH_TOKEN: true,
         },
         oauth_status: {
           providers: {
@@ -78,9 +80,11 @@ describe('AddonsPickerStep', () => {
     expect(screen.getByText('X (Twitter)')).toBeTruthy();
     expect(screen.getByText('Home Assistant')).toBeTruthy();
     expect(screen.getByText('Cloudflare')).toBeTruthy();
+    expect(screen.getByText('Twilio')).toBeTruthy();
+    expect(screen.getByText('Phone calls & SMS')).toBeTruthy();
     expect(screen.getByText('Add your own')).toBeTruthy();
     expect(screen.getByText(/you can change this at any time/i)).toBeTruthy();
-    expect(screen.getAllByText('Configured')).toHaveLength(5);
+    expect(screen.getAllByText('Configured')).toHaveLength(6);
 
     const xTile = screen.getByRole('button', { name: /X \(Twitter\)/ });
     expect(xTile.querySelector('rect[fill="#000000"]')).not.toBeNull();
@@ -156,5 +160,7 @@ describe('AddonsPickerStep', () => {
     expect(isAddonConfigured('unknown', { mode: 'day2' })).toBe(false);
     expect(isAddonConfigured('x', { mode: 'day2', oauth_status: { x: { connected: true } } })).toBe(true);
     expect(isAddonConfigured('x', { mode: 'day2', oauth_status: { providers: { x: { configured: false } } } })).toBe(false);
+    expect(isAddonConfigured('twilio', { mode: 'day2', configured_keys: { TWILIO_AUTH_TOKEN: true } })).toBe(true);
+    expect(isAddonConfigured('twilio', { mode: 'day2', configured_keys: {} })).toBe(false);
   });
 });

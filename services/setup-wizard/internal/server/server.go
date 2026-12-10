@@ -48,6 +48,7 @@ const (
 	addonBluesky               = "bluesky"
 	addonGoogle                = "google"
 	addonX                     = "x"
+	addonTwilio                = "twilio"
 	addonTailscaleFunnel       = "tailscale-funnel"
 	oauthYAMLPath              = "services/egress-proxy/oauth.yaml"
 	manifestStateTTL           = 15 * time.Minute
@@ -1077,6 +1078,7 @@ func (*Server) handleListAddons(w http.ResponseWriter, _ *http.Request) {
 			{Name: addonX, DisplayName: "X (Twitter)", MultiAccount: true},
 			{Name: "homeassistant", DisplayName: "Home Assistant", MultiAccount: false},
 			{Name: "cloudflare", DisplayName: "Cloudflare", MultiAccount: false},
+			{Name: addonTwilio, DisplayName: "Twilio", MultiAccount: false},
 		},
 	})
 }
@@ -1093,19 +1095,24 @@ type socialAccountInput struct {
 type configureAddonRequest struct {
 	configPRParams
 
-	ProjectID          string               `json:"project_id,omitempty"`
-	Secrets            map[string]string    `json:"secrets,omitempty"`
-	Hostname           string               `json:"hostname,omitempty"`
-	ClientID           string               `json:"client_id,omitempty"`
-	CallbackBaseURL    string               `json:"callback_base_url,omitempty"`
-	Accounts           []socialAccountInput `json:"accounts,omitempty"`
-	ChannelID          string               `json:"channel_id,omitempty"`
-	Timezone           string               `json:"timezone,omitempty"`
-	PrimaryEmail       string               `json:"primary_email,omitempty"`
-	AssistantEmail     string               `json:"assistant_email,omitempty"`
-	EnableGmail        bool                 `json:"enable_gmail,omitempty"`
-	EnableCalendar     bool                 `json:"enable_calendar,omitempty"`
-	ProvisionHeartbeat *bool                `json:"provision_heartbeat,omitempty"`
+	ProjectID             string               `json:"project_id,omitempty"`
+	Secrets               map[string]string    `json:"secrets,omitempty"`
+	Hostname              string               `json:"hostname,omitempty"`
+	ClientID              string               `json:"client_id,omitempty"`
+	CallbackBaseURL       string               `json:"callback_base_url,omitempty"`
+	Accounts              []socialAccountInput `json:"accounts,omitempty"`
+	ChannelID             string               `json:"channel_id,omitempty"`
+	Timezone              string               `json:"timezone,omitempty"`
+	PrimaryEmail          string               `json:"primary_email,omitempty"`
+	AssistantEmail        string               `json:"assistant_email,omitempty"`
+	EnableGmail           bool                 `json:"enable_gmail,omitempty"`
+	EnableCalendar        bool                 `json:"enable_calendar,omitempty"`
+	ProvisionHeartbeat    *bool                `json:"provision_heartbeat,omitempty"`
+	TwilioAccountSID      string               `json:"twilio_account_sid,omitempty"`
+	TwilioFromNumber      string               `json:"twilio_from_number,omitempty"`
+	PublicWebhookBaseURL  string               `json:"public_webhook_base_url,omitempty"`
+	DefaultDiscordChannel string               `json:"default_discord_channel,omitempty"`
+	SMSReplyAllowlist     []string             `json:"sms_reply_allowlist,omitempty"`
 }
 
 func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
@@ -1194,6 +1201,15 @@ func renderAddonPayload(name string, req configureAddonRequest) (addons.Rendered
 		return addons.RenderHomeAssistantAddon(), http.StatusOK, nil
 	case "cloudflare":
 		return addons.RenderCloudflareAddon(), http.StatusOK, nil
+	case addonTwilio:
+		rendered, err := addons.RenderTwilioAddon(addons.TwilioAddonConfig{
+			AccountSID:            req.TwilioAccountSID,
+			FromNumber:            req.TwilioFromNumber,
+			PublicWebhookBaseURL:  req.PublicWebhookBaseURL,
+			DefaultDiscordChannel: req.DefaultDiscordChannel,
+			SMSReplyAllowlist:     req.SMSReplyAllowlist,
+		})
+		return rendered, http.StatusBadRequest, err
 	case addonTailscaleFunnel:
 		authKey := strings.TrimSpace(req.Secrets["TAILSCALE_AUTHKEY"])
 		if authKey == "" {
