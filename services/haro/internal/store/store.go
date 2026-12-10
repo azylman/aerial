@@ -99,8 +99,9 @@ func InsertOneShotSchedule(ctx context.Context, database *sql.DB, s model.OneSho
 	return err
 }
 
-// SyncLegacyHeartbeats idempotently upserts any rows from legacy heartbeat_schedules
-// into cron_schedules (silent = TRUE), keeping the latest next_run_at and last_completed_at.
+// SyncLegacyHeartbeats idempotently imports any rows from legacy heartbeat_schedules
+// into cron_schedules (silent = TRUE). On conflict, it preserves all mutable fields
+// edited in cron_schedules and only advances next_run_at and last_completed_at monotonically.
 func SyncLegacyHeartbeats(ctx context.Context, database *sql.DB) error {
 	ctx, err := normCtxAndDB(ctx, database)
 	if err != nil {
@@ -110,16 +111,7 @@ func SyncLegacyHeartbeats(ctx context.Context, database *sql.DB) error {
 SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, effort, created_at, TRUE, last_completed_at
 FROM heartbeat_schedules
 ON CONFLICT (id) DO UPDATE SET
-	agent = EXCLUDED.agent,
-	target_id = EXCLUDED.target_id,
-	title_prefix = EXCLUDED.title_prefix,
-	cron_expr = EXCLUDED.cron_expr,
-	prompt = EXCLUDED.prompt,
-	timezone = EXCLUDED.timezone,
 	next_run_at = GREATEST(cron_schedules.next_run_at, EXCLUDED.next_run_at),
-	enabled = EXCLUDED.enabled,
-	effort = EXCLUDED.effort,
-	silent = TRUE,
 	last_completed_at = GREATEST(cron_schedules.last_completed_at, EXCLUDED.last_completed_at)`
 	_, err = database.ExecContext(ctx, query)
 	if err != nil {

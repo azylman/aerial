@@ -545,8 +545,8 @@ func TestSyncLegacyHeartbeats(t *testing.T) {
 	_, err := db.ExecContext(ctx, `INSERT INTO heartbeat_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, effort, next_run_at, enabled, created_at, last_completed_at) VALUES ($1, 'aerial', 'ch-1', 'HB', '*/5 * * * *', 'check', 'UTC', 'low', $2, TRUE, $3, $4)`, "hb-legacy-1", t2, t1, t1)
 	require.NoError(t, err)
 
-	// Pre-seed a conflicting row with an older next_run_at and newer last_completed_at to verify GREATEST merge.
-	mustInsertCron(ctx, t, db, model.CronSchedule{ID: "hb-legacy-1", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "Old", CronExpr: "*/5 * * * *", Prompt: "old", Timezone: "UTC", NextRunAt: t1, Enabled: true, Effort: "low", Silent: true, LastCompletedAt: &t3})
+	// Pre-seed a conflicting row with edited/disabled fields, older next_run_at, and newer last_completed_at.
+	mustInsertCron(ctx, t, db, model.CronSchedule{ID: "hb-legacy-1", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "Edited", CronExpr: "*/15 * * * *", Prompt: "updated prompt", Timezone: "America/Los_Angeles", NextRunAt: t1, Enabled: false, Effort: "high", Silent: true, LastCompletedAt: &t3})
 
 	require.NoError(t, SyncLegacyHeartbeats(ctx, db))
 	// Idempotent second call.
@@ -555,6 +555,12 @@ func TestSyncLegacyHeartbeats(t *testing.T) {
 	got, err := GetCronSchedule(ctx, db, "hb-legacy-1")
 	require.NoError(t, err)
 	assert.True(t, got.Silent)
+	assert.False(t, got.Enabled, "SyncLegacyHeartbeats must not re-enable a disabled schedule")
+	assert.Equal(t, "Edited", got.TitlePrefix)
+	assert.Equal(t, "*/15 * * * *", got.CronExpr)
+	assert.Equal(t, "updated prompt", got.Prompt)
+	assert.Equal(t, "America/Los_Angeles", got.Timezone)
+	assert.Equal(t, "high", got.Effort)
 	assert.True(t, got.NextRunAt.Equal(t2), "NextRunAt = %v, want %v", got.NextRunAt, t2)
 	if assert.NotNil(t, got.LastCompletedAt) {
 		assert.True(t, got.LastCompletedAt.Equal(t3), "LastCompletedAt = %v, want %v", got.LastCompletedAt, t3)
