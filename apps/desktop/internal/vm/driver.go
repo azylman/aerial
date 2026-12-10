@@ -1,10 +1,13 @@
 package vm
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"io"
 	"os/exec"
 	"runtime"
+	"sync"
 
 	"github.com/samber/oops"
 )
@@ -127,6 +130,12 @@ type ExecRunner interface {
 	Run(ctx context.Context, name string, args []string, env []string) (stdout []byte, stderr []byte, err error)
 }
 
+// StreamingExecRunner extends ExecRunner with line-by-line output streaming.
+type StreamingExecRunner interface {
+	ExecRunner
+	RunStreaming(ctx context.Context, name string, args []string, env []string, onLine func(line string)) (stdout []byte, stderr []byte, err error)
+}
+
 // OSExecRunner executes commands via os/exec.
 type OSExecRunner struct{}
 
@@ -143,4 +152,55 @@ func (OSExecRunner) Run(ctx context.Context, name string, args []string, env []s
 		return stdout.Bytes(), stderr.Bytes(), oops.In(errDomain).With("binary", name).Wrapf(err, "exec %s failed", name)
 	}
 	return stdout.Bytes(), stderr.Bytes(), nil
+}
+
+// RunStreaming executes the named binary, streaming stdout and stderr lines to onLine while capturing full buffers.
+func (OSExecRunner) RunStreaming(ctx context.Context, name string, args []string, env []string, onLine func(line string)) ([]byte, []byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	if len(env) > 0 {
+		cmd.Env = append(cmd.Environ(), env...)
+	}
+	stdoutPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, nil, oops.In(errDomain).With("binary", name).Wrapf(err, "open stdout pipe for %s", name)
+	}
+	stderrPipe, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, nil, oops.In(errDomain).With("binary", name).Wrapf(err, "open stderr pipe for %s", name)
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, nil, oops.In(errDomain).With("binary", name).Wrapf(err, "start %s failed", name)
+	}
+
+	var (
+		stdoutBuf bytes.Buffer
+		stderrBuf bytes.Buffer
+		lineMu    sync.Mutex
+		wg        sync.WaitGroup
+	)
+	scanStream := func(r io.Reader, buf *bytes.Buffer) {
+		defer wg.Done()
+		scanner := bufio.NewScanner(r)
+		scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+		for scanner.Scan() {
+			line := scanner.Text()
+			buf.WriteString(line)
+			buf.WriteByte('\n')
+			if onLine != nil {
+				lineMu.Lock()
+				onLine(line)
+				lineMu.Unlock()
+			}
+		}
+	}
+
+	wg.Add(2)
+	go scanStream(stdoutPipe, &stdoutBuf)
+	go scanStream(stderrPipe, &stderrBuf)
+	wg.Wait()
+
+	if err := cmd.Wait(); err != nil {
+		return stdoutBuf.Bytes(), stderrBuf.Bytes(), oops.In(errDomain).With("binary", name).Wrapf(err, "exec %s failed", name)
+	}
+	return stdoutBuf.Bytes(), stderrBuf.Bytes(), nil
 }

@@ -770,3 +770,92 @@ func TestReleaseFetcher_FetchSplitPartsStreamingDiskExhaustion(t *testing.T) {
 	require.NoError(t, readErr)
 	assert.Empty(t, entries)
 }
+
+func TestReleaseFetcher_StageCallbacks(t *testing.T) {
+	t.Parallel()
+
+	p0 := []byte("part-zero-")
+	p1 := []byte("part-one")
+	combined := append(append([]byte(nil), p0...), p1...)
+	sums := strings.Join([]string{
+		sha256Hex(combined) + "  aerial-k3s-arm64.qcow2",
+		sha256Hex(p0) + "  aerial-k3s-arm64.qcow2.part00",
+		sha256Hex(p1) + "  aerial-k3s-arm64.qcow2.part01",
+	}, "\n") + "\n"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/releases.atom":
+			_, _ = w.Write([]byte(`<feed><entry><id>tag:github.com,2008:Repository/1/vm/v0.2.0</id></entry></feed>`))
+		case "/download/vm/v0.2.0/SHA256SUMS":
+			_, _ = w.Write([]byte(sums))
+		case "/download/vm/v0.2.0/aerial-k3s-arm64.qcow2.part00":
+			w.Header().Set("Content-Length", strconv.Itoa(len(p0)))
+			if r.Method != http.MethodHead {
+				_, _ = w.Write(p0)
+			}
+		case "/download/vm/v0.2.0/aerial-k3s-arm64.qcow2.part01":
+			w.Header().Set("Content-Length", strconv.Itoa(len(p1)))
+			if r.Method != http.MethodHead {
+				_, _ = w.Write(p1)
+			}
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	type recordedStage struct {
+		stage     string
+		message   string
+		partIndex int
+		partCount int
+	}
+	var stages []recordedStage
+
+	destDir := t.TempDir()
+	fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
+		BaseURL:         srv.URL + "/download",
+		ReleasesFeedURL: srv.URL + "/releases.atom",
+		HTTPClient:      srv.Client(),
+		MinFreeBytes:    16,
+		DiskSpace:       func(string) (uint64, error) { return 1024 * 1024, nil },
+		StageFunc: func(stage, message string, partIndex, partCount int) {
+			stages = append(stages, recordedStage{
+				stage:     stage,
+				message:   message,
+				partIndex: partIndex,
+				partCount: partCount,
+			})
+		},
+	})
+
+	_, err := fetcher.Fetch(t.Context(), "latest", "arm64", destDir, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []recordedStage{
+		{stage: "resolving", message: "Resolving latest VM release..."},
+		{stage: "resolving", message: "Fetching image checksums..."},
+		{stage: "resolving", message: "Preparing split image download...", partCount: 2},
+		{stage: "downloading", message: "Downloading Aerial VM image (part 1 of 2)...", partIndex: 1, partCount: 2},
+		{stage: "downloading", message: "Downloading Aerial VM image (part 2 of 2)...", partIndex: 2, partCount: 2},
+		{stage: "verifying", message: "Verifying downloaded image checksum..."},
+	}, stages)
+
+	// Re-fetching with SetStageFunc replaced verifies cached image stage emission.
+	var cachedStages []recordedStage
+	fetcher.SetStageFunc(func(stage, message string, partIndex, partCount int) {
+		cachedStages = append(cachedStages, recordedStage{
+			stage:     stage,
+			message:   message,
+			partIndex: partIndex,
+			partCount: partCount,
+		})
+	})
+
+	_, err = fetcher.Fetch(t.Context(), "vm/v0.2.0", "arm64", destDir, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []recordedStage{
+		{stage: "resolving", message: "Fetching image checksums..."},
+		{stage: "verifying", message: "Verifying cached VM image..."},
+	}, cachedStages)
+}

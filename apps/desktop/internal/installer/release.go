@@ -6,12 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -30,6 +32,9 @@ const (
 // ProgressFunc reports download progress in bytes (total may be -1 if unknown).
 type ProgressFunc func(downloaded, total int64)
 
+// StageFunc reports high-level fetch lifecycle phases and optional 1-indexed split-part counts.
+type StageFunc func(stage, message string, partIndex, partCount int)
+
 // DiskSpaceChecker returns available free bytes on the filesystem containing dir.
 type DiskSpaceChecker func(dir string) (uint64, error)
 
@@ -40,6 +45,7 @@ type ReleaseFetcherConfig struct {
 	HTTPClient      *http.Client
 	MinFreeBytes    uint64
 	DiskSpace       DiskSpaceChecker
+	StageFunc       StageFunc
 }
 
 // ReleaseFetcher downloads and verifies Aerial VM disk images from GitHub Releases.
@@ -49,6 +55,8 @@ type ReleaseFetcher struct {
 	httpClient      *http.Client
 	minFreeBytes    uint64
 	diskSpace       DiskSpaceChecker
+	stageMu         sync.RWMutex
+	stageFunc       StageFunc
 }
 
 // NewReleaseFetcher creates a ReleaseFetcher with sensible defaults.
@@ -82,6 +90,23 @@ func NewReleaseFetcher(cfg ReleaseFetcherConfig) *ReleaseFetcher {
 		httpClient:      client,
 		minFreeBytes:    minFree,
 		diskSpace:       diskSpace,
+		stageFunc:       cfg.StageFunc,
+	}
+}
+
+// SetStageFunc attaches or replaces the stage callback invoked during Fetch.
+func (f *ReleaseFetcher) SetStageFunc(fn StageFunc) {
+	f.stageMu.Lock()
+	f.stageFunc = fn
+	f.stageMu.Unlock()
+}
+
+func (f *ReleaseFetcher) emitStage(stage, message string, partIndex, partCount int) {
+	f.stageMu.RLock()
+	fn := f.stageFunc
+	f.stageMu.RUnlock()
+	if fn != nil {
+		fn(stage, message, partIndex, partCount)
 	}
 }
 
@@ -271,6 +296,7 @@ func (f *ReleaseFetcher) Fetch(ctx context.Context, version, arch, destDir strin
 	}
 
 	if strings.EqualFold(version, "latest") {
+		f.emitStage("resolving", "Resolving latest VM release...", 0, 0)
 		resolved, err := f.ResolveLatestVMVersion(ctx)
 		if err != nil {
 			return "", err
@@ -278,14 +304,18 @@ func (f *ReleaseFetcher) Fetch(ctx context.Context, version, arch, destDir strin
 		version = resolved
 	}
 
+	f.emitStage("resolving", "Fetching image checksums...", 0, 0)
 	plan, err := f.fetchChecksumPlan(ctx, version, asset)
 	if err != nil {
 		return "", err
 	}
 
 	destPath := filepath.Join(destDir, asset)
-	if ok, err := verifyFileSHA256(destPath, plan.FullSHA256); err == nil && ok {
-		return destPath, nil
+	if _, statErr := os.Stat(destPath); statErr == nil {
+		f.emitStage("verifying", "Verifying cached VM image...", 0, 0)
+		if ok, err := verifyFileSHA256(destPath, plan.FullSHA256); err == nil && ok {
+			return destPath, nil
+		}
 	}
 
 	freeBytes, err := f.diskSpace(destDir)
@@ -358,15 +388,19 @@ func (f *ReleaseFetcher) downloadPartsAndVerify(
 	}()
 
 	fullHasher := sha256.New()
+	partCount := len(plan.Parts)
+	f.emitStage("resolving", "Preparing split image download...", 0, partCount)
 	totalBytes := f.probePartsTotalBytes(ctx, version, plan.Parts)
 	var cumulativeWritten int64
-	for _, part := range plan.Parts {
+	for i, part := range plan.Parts {
+		f.emitStage("downloading", fmt.Sprintf("Downloading Aerial VM image (part %d of %d)...", i+1, partCount), i+1, partCount)
 		partURL := f.baseURL + "/" + version + "/" + part.Name
 		if err := f.downloadPart(ctx, partURL, part, tmpFile, fullHasher, freeBytes, totalBytes, &cumulativeWritten, progress); err != nil {
 			return err
 		}
 	}
 
+	f.emitStage("verifying", "Verifying downloaded image checksum...", 0, 0)
 	actualFullHash := hex.EncodeToString(fullHasher.Sum(nil))
 	if actualFullHash != plan.FullSHA256 {
 		return oops.In(errDomain).
@@ -549,6 +583,7 @@ func (f *ReleaseFetcher) downloadAndVerify(
 		}
 	}()
 
+	f.emitStage("downloading", "Downloading Aerial VM image...", 0, 0)
 	hasher := sha256.New()
 	writer := io.MultiWriter(tmpFile, hasher)
 	if progress != nil {
@@ -566,6 +601,7 @@ func (f *ReleaseFetcher) downloadAndVerify(
 		return oops.In(errDomain).With("url", assetURL).Wrapf(err, "stream release asset to disk")
 	}
 
+	f.emitStage("verifying", "Verifying downloaded image checksum...", 0, 0)
 	actualHash := hex.EncodeToString(hasher.Sum(nil))
 	if actualHash != expectedHash {
 		return oops.In(errDomain).

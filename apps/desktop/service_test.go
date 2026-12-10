@@ -525,3 +525,160 @@ func TestDesktopService_Preferences(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "load desktop preferences")
 }
+
+type reportingFakeDriver struct {
+	fakeVMDriver
+	reporter      func(stage, message, detail string)
+	onStartHook   func()
+	startProgress []struct{ stage, message, detail string }
+}
+
+func (r *reportingFakeDriver) SetProgressReporter(fn func(stage, message, detail string)) {
+	r.reporter = fn
+}
+
+func (r *reportingFakeDriver) Start(ctx context.Context, cfg vm.VMConfig) error {
+	for _, p := range r.startProgress {
+		if r.reporter != nil {
+			r.reporter(p.stage, p.message, p.detail)
+		}
+	}
+	if r.onStartHook != nil {
+		r.onStartHook()
+	}
+	return r.fakeVMDriver.Start(ctx, cfg)
+}
+
+type reportingFakeFetcher struct {
+	fakeImageFetcher
+	stageFn installer.StageFunc
+}
+
+func (r *reportingFakeFetcher) SetStageFunc(fn installer.StageFunc) {
+	r.stageFn = fn
+}
+
+func (r *reportingFakeFetcher) Fetch(ctx context.Context, v, a, d string, progress installer.ProgressFunc) (string, error) {
+	if r.stageFn != nil {
+		r.stageFn("resolving", "Resolving latest VM release...", 0, 0)
+		r.stageFn("downloading", "Downloading Aerial VM image (part 1 of 2)...", 1, 2)
+	}
+	return r.fakeImageFetcher.Fetch(ctx, v, a, d, progress)
+}
+
+func TestDesktopService_StartingStateGuardAndLifecycleProgress(t *testing.T) {
+	t.Parallel()
+
+	emitter := newRecordingEmitter()
+	driver := &reportingFakeDriver{
+		fakeVMDriver: fakeVMDriver{
+			status: vm.VMStatus{State: vm.VMStateRunning},
+		},
+		startProgress: []struct{ stage, message, detail string }{
+			{stage: "booting", message: "Booting Aerial VM...", detail: "Starting VM"},
+			{stage: "waiting_cluster", message: "Starting k3s and Setup Wizard...", detail: "Waiting for Setup Wizard health check..."},
+		},
+	}
+	fetcher := &reportingFakeFetcher{
+		fakeImageFetcher: fakeImageFetcher{path: "/tmp/aerial.qcow2"},
+	}
+
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         driver,
+		Fetcher:        fetcher,
+		Emitter:        emitter,
+		ReleaseVersion: "v1.0.0",
+		ImageDir:       t.TempDir(),
+	})
+	require.NoError(t, err)
+
+	var statusDuringStart vm.VMState
+	driver.onStartHook = func() {
+		st, stErr := svc.Status(t.Context())
+		require.NoError(t, stErr)
+		statusDuringStart = st.State
+	}
+
+	require.NoError(t, svc.Start(t.Context()))
+	assert.Equal(t, vm.VMStateStarting, statusDuringStart)
+	assert.Equal(t, vm.VMStateRunning, svc.Snapshot().Status.State)
+
+	require.NoError(t, svc.Stop(t.Context()))
+	require.NoError(t, svc.Restart(t.Context()))
+	require.NoError(t, svc.Reset(t.Context()))
+
+	var (
+		sawResolving      bool
+		sawPartDownload   bool
+		sawBootingDetail  bool
+		sawWaitingCluster bool
+		sawStopping       bool
+		sawRestarting     bool
+		sawResetting      bool
+	)
+	for _, ev := range emitter.Snapshot() {
+		if ev.name != EventVMProgress {
+			continue
+		}
+		p, ok := ev.data.(ProgressEvent)
+		if !ok {
+			continue
+		}
+		assert.Greater(t, p.StartedAt, int64(0))
+		switch p.Stage {
+		case "resolving":
+			sawResolving = true
+			assert.True(t, p.Indeterminate)
+		case "downloading":
+			if p.PartIndex == 1 && p.PartCount == 2 && p.Percent == 50 {
+				sawPartDownload = true
+			}
+		case "booting":
+			if p.Detail == "Starting VM" {
+				sawBootingDetail = true
+			}
+		case "waiting_cluster":
+			sawWaitingCluster = true
+		case "stopping":
+			sawStopping = true
+			assert.True(t, p.Indeterminate)
+		case "restarting":
+			sawRestarting = true
+			assert.True(t, p.Indeterminate)
+		case "resetting":
+			sawResetting = true
+			assert.True(t, p.Indeterminate)
+		}
+	}
+	assert.True(t, sawResolving)
+	assert.True(t, sawPartDownload)
+	assert.True(t, sawBootingDetail)
+	assert.True(t, sawWaitingCluster)
+	assert.True(t, sawStopping)
+	assert.True(t, sawRestarting)
+	assert.True(t, sawResetting)
+}
+
+func TestDesktopService_DownloadProgressUnknownTotal(t *testing.T) {
+	t.Parallel()
+
+	emitter := newRecordingEmitter()
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:  &fakeVMDriver{},
+		Emitter: emitter,
+	})
+	require.NoError(t, err)
+
+	cb := svc.downloadProgressCallback(12345)
+	cb(1024, -1)
+
+	events := emitter.Snapshot()
+	require.Len(t, events, 1)
+	p, ok := events[0].data.(ProgressEvent)
+	require.True(t, ok)
+	assert.Equal(t, "downloading", p.Stage)
+	assert.True(t, p.Indeterminate)
+	assert.Equal(t, float64(0), p.Percent)
+	assert.Equal(t, int64(1024), p.Downloaded)
+	assert.Equal(t, int64(12345), p.StartedAt)
+}
