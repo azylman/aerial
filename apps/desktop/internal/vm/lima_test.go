@@ -205,7 +205,7 @@ func TestRenderLimaYAML_Architectures(t *testing.T) {
 			assert.Equal(t, tc.wantArch, parsed.Images[0].Arch)
 			require.Len(t, parsed.PortForwards, 2)
 			assert.Equal(t, limaPortForward{GuestPort: 30090, HostPort: 30090, HostIP: "127.0.0.1"}, parsed.PortForwards[0])
-			assert.Equal(t, limaPortForward{GuestPort: 80, HostPort: 30080, HostIP: "127.0.0.1"}, parsed.PortForwards[1])
+			assert.Equal(t, limaPortForward{GuestPort: 80, HostPort: 30080, HostIP: "0.0.0.0"}, parsed.PortForwards[1])
 
 			if tc.wantRosetta {
 				require.NotNil(t, parsed.Rosetta)
