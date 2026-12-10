@@ -71,12 +71,12 @@ describe('App', () => {
       { button: /Repo/i, heading: 'Link Config Repo' },
       { button: /Engines/i, heading: 'Choose Your AI Brain' },
       { button: /Webhooks/i, heading: 'Public Webhooks' },
-      { button: /Add-ons/i, heading: 'Connect Your Apps' },
-      { button: /Configure/i, heading: 'Connect Apps' },
+      { button: /Apps/i, heading: 'Connect Your Apps' },
       { button: /Ready/i, heading: 'Aerial is ready!' },
     ];
 
     const nav = screen.getByRole('navigation');
+    expect(within(nav).getAllByRole('button')).toHaveLength(7);
     for (const target of stepTargets) {
       fireEvent.click(within(nav).getByRole('button', { name: target.button }));
       await waitFor(() => {

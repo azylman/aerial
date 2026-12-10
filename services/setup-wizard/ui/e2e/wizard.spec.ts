@@ -157,15 +157,15 @@ test('connects cleanly, has zero native prompts, and navigates all 8 steps', asy
   await expect(page.getByRole('heading', { name: 'Choose Your AI Brain' })).toBeVisible();
   expect(diag.forbiddenApiCalls).toEqual([]);
 
-  // Navigate across all 8 steps and verify each renders cleanly without horizontal overflow.
+  // Navigate across all 7 top-level progress dots and verify each renders cleanly without horizontal overflow.
+  await expect(page.locator('.step-dots .step-dot')).toHaveCount(7);
   const stepExpectations: Array<{ navLabel: RegExp; heading: string; stepNum: number }> = [
     { navLabel: /Welcome/, heading: "Hello\\. Let's set up your assistant\\.", stepNum: 1 },
     { navLabel: /Discord/, heading: 'Discord Connected', stepNum: 2 },
     { navLabel: /Repo/, heading: 'Link Config Repo', stepNum: 3 },
     { navLabel: /Engines/, heading: 'Choose Your AI Brain', stepNum: 4 },
     { navLabel: /Webhooks/, heading: 'Public Webhooks', stepNum: 5 },
-    { navLabel: /Add-ons/, heading: 'Connect Your Apps', stepNum: 6 },
-    { navLabel: /Configure/, heading: 'Connect Apps', stepNum: 7 },
+    { navLabel: /Apps/, heading: 'Connect Your Apps', stepNum: 6 },
     { navLabel: /Ready/, heading: 'is ready!', stepNum: 8 },
   ];
 
@@ -175,6 +175,18 @@ test('connects cleanly, has zero native prompts, and navigates all 8 steps', asy
     await expect(page).toHaveURL(new RegExp(`[?&]step=${stepNum}(?:&|$)`));
     await assertNoHorizontalOverflow(page);
   }
+
+  // Selecting apps and entering Configure keeps the single Apps header dot active and renders the sub-progress strip.
+  await page.locator('.step-dots').getByRole('button', { name: /Apps/ }).click();
+  await page.getByRole('button', { name: /Google Workspace/i }).click();
+  await page.getByRole('button', { name: /Bluesky/i }).click();
+  await page.getByRole('button', { name: /Connect 2 apps/i }).click();
+  await expect(page.getByRole('heading', { name: 'Connect Google Workspace' })).toBeVisible();
+  await expect(page.locator('.step-dots').getByRole('button', { name: /Apps/ })).toHaveAttribute('data-active', 'true');
+  await expect(page.getByRole('navigation', { name: 'Selected apps progress' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Selected apps progress' }).getByRole('button', { name: /Bluesky/ }).click();
+  await expect(page.getByRole('heading', { name: 'Connect Bluesky' })).toBeVisible();
+  await assertNoHorizontalOverflow(page);
 
   // Reload persistence: ?step=4 survives reload, landing directly on Step 4.
   await page.locator('.step-dots').getByRole('button', { name: /Engines/ }).click();

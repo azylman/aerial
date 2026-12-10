@@ -78,14 +78,17 @@ describe('AddonConfigStep', () => {
 
     render(<AddonConfigStep />);
 
-    expect(screen.getByText('App 1 of 2')).toBeTruthy();
+    const subNav = screen.getByRole('navigation', { name: 'Selected apps progress' });
+    expect(subNav.querySelectorAll('button')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Google' }).getAttribute('aria-current')).toBe('step');
+    expect(screen.getByRole('button', { name: 'Bluesky' }).getAttribute('aria-current')).toBeNull();
     expect(screen.getByText(/OAuth proxy unreachable/)).toBeTruthy();
     expect(screen.queryByLabelText('Timezone')).toBeNull();
     expect(screen.queryByLabelText('Discord Channel ID (optional)')).toBeNull();
 
     // Walkthrough disclosure sits directly after Client Secret and before Primary Email.
     const clientSecretInput = screen.getByLabelText('Google OAuth Client Secret');
-    const googleHelp = screen.getByText('Need help creating a Google OAuth Client ID and Secret?');
+    const googleHelp = screen.getByText('Need help getting a Google OAuth Client ID and Secret?');
     const primaryEmailInput = screen.getByLabelText('Primary Email (optional)');
     expect(clientSecretInput.compareDocumentPosition(googleHelp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(googleHelp.compareDocumentPosition(primaryEmailInput) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -141,8 +144,14 @@ describe('AddonConfigStep', () => {
     expect(screen.getByRole('link', { name: 'https://github.com/acme/aerial-config/pull/42' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
-    expect(screen.getByText('App 2 of 2')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Google (configured)' }).getAttribute('data-completed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Bluesky' }).getAttribute('aria-current')).toBe('step');
     expect(screen.getByRole('heading', { name: 'Connect Bluesky' })).toBeTruthy();
+
+    // Clicking a connector pill in the sub-progress strip jumps directly back to it.
+    fireEvent.click(screen.getByRole('button', { name: 'Google (configured)' }));
+    expect(screen.getByRole('heading', { name: 'Connect Google Workspace' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Google (configured)' }).getAttribute('aria-current')).toBe('step');
   });
 
   it('manages multi-account Bluesky form and maps app password secrets', async () => {
@@ -476,6 +485,10 @@ describe('AddonConfigStep', () => {
     expect(screen.getByRole('heading', { name: 'Connect Twilio' })).toBeTruthy();
     expect(container.textContent?.toLowerCase()).not.toContain('prospera');
     expect(screen.getAllByText('Configured')).toHaveLength(2);
+    expect(screen.getByText('Need help getting your Twilio credentials and webhook URL?')).toBeTruthy();
+    expect(screen.getByText('Need help getting a Gemini API key?')).toBeTruthy();
+    expect((screen.getByLabelText('Twilio Auth Token') as HTMLInputElement).required).toBe(false);
+    expect((screen.getByLabelText('Gemini API Key') as HTMLInputElement).required).toBe(false);
 
     fireEvent.change(screen.getByLabelText('Twilio Account SID'), { target: { value: 'AC123456' } });
     fireEvent.change(screen.getByLabelText('Twilio Auth Token'), { target: { value: 'tw-auth-tok' } });
