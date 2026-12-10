@@ -449,23 +449,12 @@ spec:
         app.kubernetes.io/name: fluent-bit
     spec:
       initContainers:
-        - command:
-            - sh
-            - -c
-            - |
-              set -eu
-              out=/redact/values
-              : > "$out"
-              n=0
-              for f in /secrets/*; do
-                [ -f "$f" ] || continue
-                cat "$f" >> "$out"
-                printf '\0' >> "$out"
-                n=$((n + 1))
-              done
-              echo "redact-values: wrote $n secret values"
-          image: cr.fluentbit.io/fluent/fluent-bit:3.2.4-debug
-          name: redact-values
+        - name: redact-values
+          image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-redact-pattern:${TAG_AERIAL_REDACT_PATTERN:=latest}
+          imagePullPolicy: IfNotPresent
+          args:
+            - -secrets-dir=/secrets
+            - -values-out=/redact/values
           resources:
             limits:
               cpu: 100m
@@ -473,6 +462,12 @@ spec:
             requests:
               cpu: 10m
               memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           volumeMounts:
             - mountPath: /secrets
               name: shared-secrets
