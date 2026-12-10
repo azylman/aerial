@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import { defaultDesktopBridge } from './bridge';
 import { ProgressBanner } from './components/ProgressBanner';
 import { useDesktopStore } from './store/desktopStore';
-import type { DesktopBridge, MemoryProfile, VMState } from './types';
+import type { DesktopBridge, DesktopPrefs, ResourceProfile, VMState } from './types';
 import './styles.css';
 
 const LogDrawer = lazy(() => import('./components/LogDrawer'));
@@ -16,19 +16,54 @@ const STATE_LABELS: Readonly<Record<VMState, string>> = {
 };
 
 const LOGO_ICON = (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path
-      d="M12 3L21 19H3L12 3Z"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinejoin="round"
-    />
-    <circle cx="12" cy="14" r="2" fill="currentColor" />
+  <svg width="24" height="24" viewBox="0 0 128 128" fill="none" aria-hidden="true">
+    <defs>
+      <clipPath id="aerial-tile-clip">
+        <rect x="2" y="2" width="124" height="124" rx="24" />
+      </clipPath>
+      <linearGradient id="aerial-tile-bg" x1="64" y1="2" x2="64" y2="126" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#252438" />
+        <stop offset="48%" stopColor="#181826" />
+        <stop offset="100%" stopColor="#0f0f19" />
+      </linearGradient>
+      <radialGradient id="aerial-jewel-glow" cx="64" cy="66" r="56" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.52" />
+        <stop offset="45%" stopColor="#6346e8" stopOpacity="0.22" />
+        <stop offset="100%" stopColor="#181826" stopOpacity="0" />
+      </radialGradient>
+      <linearGradient id="aerial-tile-rim" x1="64" y1="2" x2="64" y2="126" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#9e7ce8" stopOpacity="0.82" />
+        <stop offset="48%" stopColor="#584688" stopOpacity="0.62" />
+        <stop offset="100%" stopColor="#2c2446" stopOpacity="0.9" />
+      </linearGradient>
+      <linearGradient id="aerial-tile-accent" x1="8" y1="0" x2="120" y2="0" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#b85cff" />
+        <stop offset="48%" stopColor="#7466ff" />
+        <stop offset="100%" stopColor="#369eff" />
+      </linearGradient>
+      <linearGradient id="aerial-pill-accent" x1="42" y1="12" x2="86" y2="15.8" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#c26eff" />
+        <stop offset="50%" stopColor="#8276ff" />
+        <stop offset="100%" stopColor="#44a8ff" />
+      </linearGradient>
+    </defs>
+    <g clipPath="url(#aerial-tile-clip)">
+      <rect x="2" y="2" width="124" height="124" rx="24" fill="url(#aerial-tile-bg)" />
+      <rect x="2" y="2" width="124" height="124" rx="24" fill="url(#aerial-jewel-glow)" />
+    </g>
+    <rect x="2" y="2" width="124" height="124" rx="24" stroke="url(#aerial-tile-rim)" strokeWidth="2" />
+    <rect x="42" y="12" width="44" height="3.8" rx="1.9" fill="url(#aerial-pill-accent)" />
+    <g transform="translate(6, 24) scale(0.90625)" fill="url(#aerial-tile-accent)">
+      <polygon points="8,17.5 32.5,30.5 39,41.5 39,48 56,74.5 42,67 39,62.5 32,72.5 8,82.5 30.5,50" />
+      <polygon points="120,17.5 95.5,30.5 89,41.5 89,48 72,74.5 86,67 89,62.5 96,72.5 120,82.5 97.5,50" />
+      <polygon points="42.5,25.5 64,62 85.5,25.5 85.5,45.5 64,80.5 42.5,45.5" />
+      <polygon points="49.5,31.5 64,41 78.5,31.5 64,55.5" />
+    </g>
   </svg>
 );
 
 export interface ProfileToggleProps {
-  readonly onSelect: (profile: MemoryProfile) => void;
+  readonly onSelect: (profile: ResourceProfile) => void;
   readonly onRender?: (() => void) | undefined;
 }
 
@@ -38,8 +73,8 @@ export function ProfileToggle({ onSelect, onRender }: ProfileToggleProps) {
   const busyAction = useDesktopStore((s) => s.busyAction);
 
   return (
-    <section className="card" aria-label="Memory profile">
-      <h2 className="section-title">Memory Profile</h2>
+    <section className="card" aria-label="Resource profile">
+      <h2 className="section-title">Resource Profile</h2>
       <div className="profile-grid">
         <button
           type="button"
@@ -54,13 +89,72 @@ export function ProfileToggle({ onSelect, onRender }: ProfileToggleProps) {
         <button
           type="button"
           className="btn profile-btn"
-          aria-pressed={profile === 'low_memory'}
+          aria-pressed={profile === 'compact'}
           disabled={busyAction !== null}
-          onClick={() => onSelect('low_memory')}
+          onClick={() => onSelect('compact')}
         >
-          <span>Low-Memory</span>
+          <span>Compact</span>
           <span className="profile-sub tabular-nums">2 CPUs · 8 GiB</span>
         </button>
+      </div>
+    </section>
+  );
+}
+
+export interface PreferencesCardProps {
+  readonly onUpdate: (prefs: DesktopPrefs) => void;
+}
+
+export function PreferencesCard({ onUpdate }: PreferencesCardProps) {
+  const prefs = useDesktopStore((s) => s.prefs);
+  const busyAction = useDesktopStore((s) => s.busyAction);
+
+  return (
+    <section className="card" aria-label="Preferences">
+      <h2 className="section-title">Preferences</h2>
+      <div className="prefs-list">
+        <div className="pref-row">
+          <span className="pref-label" id="pref-launch-label">
+            Launch at Login
+          </span>
+          <button
+            type="button"
+            role="switch"
+            className="switch-btn"
+            aria-labelledby="pref-launch-label"
+            aria-checked={prefs.launch_at_login}
+            disabled={busyAction !== null}
+            onClick={() =>
+              onUpdate({
+                ...prefs,
+                launch_at_login: !prefs.launch_at_login,
+              })
+            }
+          >
+            <span className="switch-thumb" aria-hidden="true" />
+          </button>
+        </div>
+        <div className="pref-row">
+          <span className="pref-label" id="pref-autostart-label">
+            Auto-start VM
+          </span>
+          <button
+            type="button"
+            role="switch"
+            className="switch-btn"
+            aria-labelledby="pref-autostart-label"
+            aria-checked={prefs.auto_start_vm}
+            disabled={busyAction !== null}
+            onClick={() =>
+              onUpdate({
+                ...prefs,
+                auto_start_vm: !prefs.auto_start_vm,
+              })
+            }
+          >
+            <span className="switch-thumb" aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </section>
   );
@@ -73,6 +167,7 @@ export interface AppProps {
 
 export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps) {
   const status = useDesktopStore((s) => s.status);
+  const versionInfo = useDesktopStore((s) => s.versionInfo);
   const busyAction = useDesktopStore((s) => s.busyAction);
   const errorMessage = useDesktopStore((s) => s.errorMessage);
   const logsOpen = useDesktopStore((s) => s.logsOpen);
@@ -95,6 +190,24 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
           store.setErrorMessage(err instanceof Error ? err.message : 'Failed to load VM status');
         }
       });
+
+    void bridge
+      .getVersionInfo()
+      .then((info) => {
+        if (active) {
+          store.setVersionInfo(info);
+        }
+      })
+      .catch(() => undefined);
+
+    void bridge
+      .getPreferences()
+      .then((prefs) => {
+        if (active) {
+          store.setPrefs(prefs);
+        }
+      })
+      .catch(() => undefined);
 
     const unsubscribe = bridge.subscribe({
       onStatus: (st) => {
@@ -153,14 +266,35 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
     }
   }
 
-  async function handleSelectProfile(profile: MemoryProfile) {
+  async function handleSelectProfile(profile: ResourceProfile) {
     const store = useDesktopStore.getState();
     store.setErrorMessage(null);
     try {
-      await bridge.setMemoryProfile(profile);
+      await bridge.setResourceProfile(profile);
       store.setProfile(profile);
     } catch (err: unknown) {
       store.setErrorMessage(err instanceof Error ? err.message : 'Failed to update profile');
+    }
+  }
+
+  async function handleUpdatePrefs(nextPrefs: DesktopPrefs) {
+    const store = useDesktopStore.getState();
+    store.setErrorMessage(null);
+    try {
+      const saved = await bridge.setPreferences(nextPrefs);
+      store.setPrefs(saved);
+    } catch (err: unknown) {
+      store.setErrorMessage(err instanceof Error ? err.message : 'Failed to update preferences');
+    }
+  }
+
+  async function handleQuit() {
+    const store = useDesktopStore.getState();
+    store.setErrorMessage(null);
+    try {
+      await bridge.quit();
+    } catch (err: unknown) {
+      store.setErrorMessage(err instanceof Error ? err.message : 'Failed to quit Aerial');
     }
   }
 
@@ -275,6 +409,8 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
 
       <ProfileToggle onSelect={(p) => void handleSelectProfile(p)} onRender={onProfileRender} />
 
+      <PreferencesCard onUpdate={(p) => void handleUpdatePrefs(p)} />
+
       <button type="button" className="btn btn-ghost" onClick={handleToggleLogs}>
         {logsOpen ? 'Hide Logs' : 'Show Logs'}
       </button>
@@ -287,6 +423,33 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
           />
         </Suspense>
       ) : null}
+
+      <footer className="footer-row" aria-label="Version and app controls">
+        {versionInfo ? (
+          <p className="version-meta tabular-nums">
+            <span>Desktop {versionInfo.desktop_version}</span>
+            <span>VM {versionInfo.vm_version}</span>
+          </p>
+        ) : null}
+        <div className="footer-actions">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={isBusy}
+            onClick={() => void runAction('repull', () => bridge.repullVMImage())}
+          >
+            {busyAction === 'repull' ? 'Re-pulling...' : 'Re-pull VM Image'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={isBusy}
+            onClick={() => void handleQuit()}
+          >
+            Quit Aerial
+          </button>
+        </div>
+      </footer>
     </main>
   );
 }
