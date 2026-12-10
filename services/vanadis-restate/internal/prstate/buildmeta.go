@@ -730,7 +730,7 @@ func ResolveWorkflowRunImages(ctx context.Context, gh GitHubEffector, repo strin
 	owner := MetadataOwner(repo)
 	images := make([]string, 0, len(m.Selected))
 	for _, sel := range m.Selected {
-		images = append(images, fmt.Sprintf("ghcr.io/%s/%s:latest", owner, sel.Service))
+		images = append(images, fmt.Sprintf("ghcr.io/%s/%s:latest", owner, sel.ImageName))
 	}
 	return images, m, nil, nil
 }

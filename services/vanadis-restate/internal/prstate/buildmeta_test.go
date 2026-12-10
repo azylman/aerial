@@ -146,7 +146,7 @@ func TestCollectAndResolveBuildMetadata(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Nil(t, gerr)
-	assert.Equal(t, []string{"ghcr.io/azylman/eri:latest"}, images)
+	assert.Equal(t, []string{"ghcr.io/azylman/aerial-eri:latest"}, images)
 	assert.Equal(t, prwire.BuildMetadataFinal, gotMeta.Kind)
 }
 

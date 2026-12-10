@@ -494,3 +494,30 @@ func TestDecodeWorkloadImageRefsAndKustomizationReady(t *testing.T) {
 	assert.False(t, failed)
 	assert.Empty(t, reason)
 }
+
+func TestDecodeWorkloadRolloutsConfigMapsEnvResources(t *testing.T) {
+	t.Parallel()
+	body := []byte(`{"items":[{
+		"metadata":{"name":"eri","namespace":"default","generation":1},
+		"spec":{
+			"replicas":1,
+			"template":{"spec":{
+				"volumes":[{"configMap":{"name":"vol-cm"}}],
+				"containers":[{
+					"image":"ghcr.io/azylman/aerial-eri:sha1",
+					"envFrom":[{"configMapRef":{"name":"envfrom-cm"}}],
+					"env":[{"name":"FOO","value":"bar"},{"name":"FROM_CM","valueFrom":{"configMapKeyRef":{"name":"key-cm"}}}],
+					"resources":{"limits":{"cpu":"2"},"requests":{"cpu":"1"}}
+				}]
+			}}
+		},
+		"status":{"observedGeneration":1,"replicas":1,"updatedReplicas":1,"availableReplicas":1}
+	}]}`)
+	workloads, err := decodeWorkloadRollouts("Deployment", body)
+	require.NoError(t, err)
+	require.Len(t, workloads, 1)
+	assert.Equal(t, []string{"vol-cm", "envfrom-cm", "key-cm"}, workloads[0].ConfigMapRefs)
+	assert.Equal(t, map[string]string{"FOO": "bar", "FROM_CM": ""}, workloads[0].Env)
+	assert.Equal(t, map[string]string{"cpu": "2"}, workloads[0].Resources.Limits)
+	assert.Equal(t, map[string]string{"cpu": "1"}, workloads[0].Resources.Requests)
+}

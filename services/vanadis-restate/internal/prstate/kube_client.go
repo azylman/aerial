@@ -923,6 +923,27 @@ func decodeKustomizationList(body []byte, namespace string) ([]KustomizationObse
 	return observations, nil
 }
 
+type kubeEnvVar struct {
+	Name      string `json:"name"`
+	Value     string `json:"value"`
+	ValueFrom *struct {
+		ConfigMapKeyRef *struct {
+			Name string `json:"name"`
+		} `json:"configMapKeyRef"`
+	} `json:"valueFrom"`
+}
+
+type kubeContainerSpec struct {
+	Image   string       `json:"image"`
+	Env     []kubeEnvVar `json:"env"`
+	EnvFrom []struct {
+		ConfigMapRef *struct {
+			Name string `json:"name"`
+		} `json:"configMapRef"`
+	} `json:"envFrom"`
+	Resources KubeResourceRequirements `json:"resources"`
+}
+
 type kubeWorkloadItem struct {
 	Metadata KubeObjectMeta `json:"metadata"`
 	Spec     struct {
@@ -930,17 +951,20 @@ type kubeWorkloadItem struct {
 		Selector *KubeLabelSelector `json:"selector"`
 		Template struct {
 			Spec struct {
-				Containers []struct {
-					Image string `json:"image"`
-				} `json:"containers"`
-				InitContainers []struct {
-					Image string `json:"image"`
-				} `json:"initContainers"`
+				Containers     []kubeContainerSpec `json:"containers"`
+				InitContainers []kubeContainerSpec `json:"initContainers"`
+				Volumes        []struct {
+					ConfigMap *struct {
+						Name string `json:"name"`
+					} `json:"configMap"`
+				} `json:"volumes"`
 			} `json:"spec"`
 		} `json:"template"`
 		Compute struct {
-			Image    string `json:"image"`
-			Replicas *int32 `json:"replicas"`
+			Image     string                   `json:"image"`
+			Replicas  *int32                   `json:"replicas"`
+			Env       []kubeEnvVar             `json:"env"`
+			Resources KubeResourceRequirements `json:"resources"`
 		} `json:"compute"`
 	} `json:"spec"`
 	Status struct {
@@ -959,6 +983,55 @@ type kubeWorkloadItem struct {
 	} `json:"status"`
 }
 
+func (item kubeWorkloadItem) extractConfigMapRefs() []string {
+	var refs []string
+	add := func(name string) {
+		if name != "" && !slices.Contains(refs, name) {
+			refs = append(refs, name)
+		}
+	}
+	for _, v := range item.Spec.Template.Spec.Volumes {
+		if v.ConfigMap != nil {
+			add(v.ConfigMap.Name)
+		}
+	}
+	for _, c := range append(slices.Clone(item.Spec.Template.Spec.Containers), item.Spec.Template.Spec.InitContainers...) {
+		for _, ef := range c.EnvFrom {
+			if ef.ConfigMapRef != nil {
+				add(ef.ConfigMapRef.Name)
+			}
+		}
+		for _, e := range c.Env {
+			if e.ValueFrom != nil && e.ValueFrom.ConfigMapKeyRef != nil {
+				add(e.ValueFrom.ConfigMapKeyRef.Name)
+			}
+		}
+	}
+	return refs
+}
+
+func (item kubeWorkloadItem) extractEnvAndResources() (map[string]string, KubeResourceRequirements) {
+	var envVars []kubeEnvVar
+	var res KubeResourceRequirements
+	if len(item.Spec.Template.Spec.Containers) > 0 {
+		envVars = item.Spec.Template.Spec.Containers[0].Env
+		res = item.Spec.Template.Spec.Containers[0].Resources
+	} else if len(item.Spec.Compute.Env) > 0 || len(item.Spec.Compute.Resources.Limits) > 0 || len(item.Spec.Compute.Resources.Requests) > 0 {
+		envVars = item.Spec.Compute.Env
+		res = item.Spec.Compute.Resources
+	}
+	var env map[string]string
+	if len(envVars) > 0 {
+		env = make(map[string]string, len(envVars))
+		for _, e := range envVars {
+			if e.Name != "" {
+				env[e.Name] = e.Value
+			}
+		}
+	}
+	return env, res
+}
+
 func (item kubeWorkloadItem) toRollout(kind string) WorkloadRollout {
 	var images []string
 	for _, c := range item.Spec.Template.Spec.Containers {
@@ -971,6 +1044,7 @@ func (item kubeWorkloadItem) toRollout(kind string) WorkloadRollout {
 		images = append(images, item.Spec.Compute.Image)
 	}
 	replicas := cmp.Or(item.Spec.Replicas, item.Spec.Compute.Replicas)
+	env, res := item.extractEnvAndResources()
 	st := item.Status
 	return WorkloadRollout{
 		Kind:                   kind,
@@ -981,6 +1055,7 @@ func (item kubeWorkloadItem) toRollout(kind string) WorkloadRollout {
 		Images:                 images,
 		ChangedAt:              latestManagedFieldTime(item.Metadata.ManagedFields),
 		Annotations:            item.Metadata.Annotations,
+		ConfigMapRefs:          item.extractConfigMapRefs(),
 		Generation:             item.Metadata.Generation,
 		ObservedGeneration:     st.ObservedGeneration,
 		Replicas:               *cmp.Or(replicas, new(int32(1))),
@@ -1000,6 +1075,8 @@ func (item kubeWorkloadItem) toRollout(kind string) WorkloadRollout {
 		ReadyConditionTrue: slices.ContainsFunc(st.Conditions, func(c FluxCondition) bool {
 			return c.Type == "Ready" && c.Status == "True"
 		}),
+		Env:               env,
+		Resources:         res,
 		DeletionTimestamp: strings.TrimSpace(item.Metadata.DeletionTimestamp),
 		Finalizers:        slices.Clone(item.Metadata.Finalizers),
 	}
