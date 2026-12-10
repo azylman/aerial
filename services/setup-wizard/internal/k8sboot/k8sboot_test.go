@@ -586,6 +586,7 @@ func TestClassifyTailscaleFunnelLog(t *testing.T) {
 	}{
 		{name: "empty log", logText: "", wantCode: ""},
 		{name: "normal startup log", logText: "boot: starting tailscaled\nserving funnel on 443", wantCode: ""},
+		{name: "benign mention of authkey and magicdns", logText: "boot: loaded authkey from env, magicdns enabled, nodeAttrs synced", wantCode: ""},
 		{name: "invalid key", logText: "backend error: invalid key: tskey-auth-secret", wantCode: FunnelErrorInvalidAuthKey},
 		{name: "api key not valid", logText: "controlclient: API key not valid", wantCode: FunnelErrorInvalidAuthKey},
 		{name: "key has expired", logText: "auth error: key has expired", wantCode: FunnelErrorInvalidAuthKey},
@@ -628,23 +629,9 @@ func TestInspectTailscaleFunnelHealth(t *testing.T) {
 		wantMsgPart string
 		wantErr     string
 	}{
-		{
-			name:        "no pods present",
-			podsStatus:  http.StatusOK,
-			podsBody:    `{"items":[]}`,
-			wantPresent: false,
-		},
-		{
-			name:        "pods endpoint 404 returns not present",
-			podsStatus:  http.StatusNotFound,
-			wantPresent: false,
-		},
-		{
-			name:       "malformed pod list json",
-			podsStatus: http.StatusOK,
-			podsBody:   `{bad`,
-			wantErr:    "decode tailscale-funnel pod list",
-		},
+		{name: "no pods present", podsStatus: http.StatusOK, podsBody: `{"items":[]}`, wantPresent: false},
+		{name: "pods endpoint 404 returns not present", podsStatus: http.StatusNotFound, wantPresent: false},
+		{name: "malformed pod list json", podsStatus: http.StatusOK, podsBody: `{bad`, wantErr: "decode tailscale-funnel pod list"},
 		{
 			name:        "crashloopbackoff with empty message",
 			podsStatus:  http.StatusOK,
@@ -666,12 +653,13 @@ func TestInspectTailscaleFunnelHealth(t *testing.T) {
 			wantMsgPart: "Error",
 		},
 		{
-			name:        "healthy pod with clean logs",
+			name:        "healthy pod with clean logs ignores stale previous log",
 			podsStatus:  http.StatusOK,
-			podsBody:    `{"items":[{"metadata":{"name":"ts-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"tailscale"}]}}]}`,
+			podsBody:    `{"items":[{"metadata":{"name":"ts-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"tailscale","restartCount":0}]}}]}`,
 			logStatus:   http.StatusOK,
 			logBody:     "tailscaled running normally",
-			prevStatus:  http.StatusBadRequest,
+			prevStatus:  http.StatusOK,
+			prevBody:    "login failed: invalid key",
 			wantPresent: true,
 		},
 		{

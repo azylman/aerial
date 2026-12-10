@@ -538,18 +538,22 @@ var (
 		"invalid key",
 		"api key not valid",
 		"api key does not exist",
-		"authkey",
+		"invalid authkey",
+		"authkey expired",
+		"authkey is invalid",
+		"authkey not found",
 		"key has expired",
 		"already used",
-		"unauthorized",
+		"401 unauthorized",
 	}
 	funnelNotEnabledPatterns = []string{
 		"funnel not available",
 		"funnel is not enabled",
 		"https is not enabled",
-		"magicdns",
+		"magicdns must be enabled",
+		"magicdns is not enabled",
 		"not allowed to enable funnel",
-		"nodeattrs",
+		"missing funnel nodeattrs",
 	}
 	podWaitingErrorReasons = map[string]struct{}{
 		"CrashLoopBackOff":           {},
@@ -647,11 +651,13 @@ func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFun
 		}
 	}
 
-	if prevBytes, found, err := c.getBody(ctx, logPath+"&previous=true", "text/plain", 256<<10, true); err == nil && found {
-		if code, msg := ClassifyTailscaleFunnelLog(string(prevBytes)); code != "" {
-			health.ErrorCode = code
-			health.ErrorMessage = sanitizer.SanitizeString(msg)
-			return health, nil
+	if shouldCheckPreviousLogs(newest.Status.ContainerStatuses) {
+		if prevBytes, found, err := c.getBody(ctx, logPath+"&previous=true", "text/plain", 256<<10, true); err == nil && found {
+			if code, msg := ClassifyTailscaleFunnelLog(string(prevBytes)); code != "" {
+				health.ErrorCode = code
+				health.ErrorMessage = sanitizer.SanitizeString(msg)
+				return health, nil
+			}
 		}
 	}
 
@@ -676,6 +682,20 @@ func pickNewestPod(items []podItem) podItem {
 		}
 	}
 	return newest
+}
+
+func shouldCheckPreviousLogs(statuses []podContainerStatus) bool {
+	if len(statuses) == 0 {
+		return false
+	}
+	target := statuses[0]
+	for _, cs := range statuses {
+		if cs.Name == "tailscale" {
+			target = cs
+			break
+		}
+	}
+	return target.RestartCount > 0 || target.State.Waiting != nil || target.State.Terminated != nil
 }
 
 func classifyPodContainerError(statuses []podContainerStatus) (string, string) {
