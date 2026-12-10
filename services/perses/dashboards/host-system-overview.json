@@ -82,7 +82,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "(1 - avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\", instance=~\"$node\"}[1m]))) * 100",
+                    "seriesNameFormat": "{{instance}}"
                   }
                 }
               }
@@ -131,7 +135,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "(1 - (node_memory_MemAvailable_bytes{instance=~\"$node\"} / node_memory_MemTotal_bytes{instance=~\"$node\"})) * 100",
+                    "seriesNameFormat": "{{instance}}"
                   }
                 }
               }
@@ -177,7 +185,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "max by (instance) (node_hwmon_temp_celsius{instance=~\"$node\"}) or max by (instance) (node_thermal_zone_temp{instance=~\"$node\"})",
+                    "seriesNameFormat": "{{instance}}"
                   }
                 }
               }
@@ -226,7 +238,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "max by (instance) ((1 - (node_filesystem_avail_bytes{mountpoint=~\"/rootfs|/mnt/data|/\", fstype!~\"tmpfs|overlay\", instance=~\"$node\"} / node_filesystem_size_bytes{mountpoint=~\"/rootfs|/mnt/data|/\", fstype!~\"tmpfs|overlay\", instance=~\"$node\"})) * 100)",
+                    "seriesNameFormat": "{{instance}}"
                   }
                 }
               }
@@ -265,7 +281,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "time() - node_boot_time_seconds{instance=~\"$node\"}",
+                    "seriesNameFormat": "{{instance}}"
                   }
                 }
               }
@@ -312,7 +332,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (instance, mode) (rate(node_cpu_seconds_total{mode!=\"idle\", instance=~\"$node\"}[1m])) * 100",
+                    "seriesNameFormat": "{{instance}} - {{mode}}"
                   }
                 }
               }
@@ -358,7 +382,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "node_load1{instance=~\"$node\"}",
+                    "seriesNameFormat": "{{instance}} - Load 1m"
                   }
                 }
               }
@@ -369,7 +397,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "node_load5{instance=~\"$node\"}",
+                    "seriesNameFormat": "{{instance}} - Load 5m"
                   }
                 }
               }
@@ -380,7 +412,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "node_load15{instance=~\"$node\"}",
+                    "seriesNameFormat": "{{instance}} - Load 15m"
                   }
                 }
               }
@@ -421,7 +457,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "node_hwmon_temp_celsius{instance=~\"$node\"}",
+                    "seriesNameFormat": "{{instance}}: {{sensor}} ({{chip}})"
                   }
                 }
               }
@@ -468,7 +508,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "node_memory_MemTotal_bytes{instance=~\"$node\"} - node_memory_MemAvailable_bytes{instance=~\"$node\"}",
+                    "seriesNameFormat": "{{instance}} - Used"
                   }
                 }
               }
@@ -479,7 +523,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "node_memory_Cached_bytes{instance=~\"$node\"} + node_memory_Buffers_bytes{instance=~\"$node\"}",
+                    "seriesNameFormat": "{{instance}} - Cached/Buffers"
                   }
                 }
               }
@@ -490,7 +538,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "node_memory_MemAvailable_bytes{instance=~\"$node\"}",
+                    "seriesNameFormat": "{{instance}} - Available Free"
                   }
                 }
               }

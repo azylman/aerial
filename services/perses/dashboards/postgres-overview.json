@@ -143,7 +143,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(cnpg_backends_total{datname!~\"template.*\", state=\"active\"}) or vector(0)",
+                    "seriesNameFormat": "Active Queries"
                   }
                 }
               }
@@ -154,7 +158,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(cnpg_backends_total{datname!~\"template.*\", state=~\"idle in transaction.*\"}) or vector(0)",
+                    "seriesNameFormat": "Idle in Tx"
                   }
                 }
               }

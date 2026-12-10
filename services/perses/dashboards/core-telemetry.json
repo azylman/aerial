@@ -48,7 +48,10 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(rate(aerial_brain_turns_total[5m])) * 60"
                   }
                 }
               }
@@ -90,7 +93,10 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(rate(aerial_brain_runner_errors_total[5m])) * 60 or vector(0)"
                   }
                 }
               }
@@ -139,7 +145,10 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "max(synapse_discord_gateway_latency_seconds) * 1000"
                   }
                 }
               }
@@ -185,7 +194,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (status, trigger_type) (rate(aerial_brain_turns_total[2m]))",
+                    "seriesNameFormat": "{{status}} ({{trigger_type}})"
                   }
                 }
               }
@@ -231,7 +244,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.50, sum by (le) (rate(aerial_brain_turn_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "p50"
                   }
                 }
               }
@@ -242,7 +259,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.90, sum by (le) (rate(aerial_brain_turn_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "p90"
                   }
                 }
               }
@@ -253,7 +274,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.99, sum by (le) (rate(aerial_brain_turn_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "p99"
                   }
                 }
               }
@@ -299,7 +324,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.90, sum by (le, source, model) (rate(aerial_brain_runner_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "{{source}} - {{model}} (p90)"
                   }
                 }
               }
@@ -310,7 +339,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.50, sum by (le, source, model) (rate(aerial_brain_runner_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "{{source}} - {{model}} (p50)"
                   }
                 }
               }
@@ -357,7 +390,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (error_type, model) (rate(aerial_brain_runner_errors_total[2m]))",
+                    "seriesNameFormat": "{{error_type}} ({{model}})"
                   }
                 }
               }
@@ -403,7 +440,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (decision, is_ambient) (rate(aerial_brain_discord_messages_processed_total[2m]))",
+                    "seriesNameFormat": "decision={{decision}} ambient={{is_ambient}}"
                   }
                 }
               }
@@ -414,7 +455,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (status) (rate(aerial_brain_discord_threads_created_total[5m]))",
+                    "seriesNameFormat": "thread_created={{status}}"
                   }
                 }
               }
@@ -460,7 +505,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.95, sum by (le, status) (rate(aerial_brain_discord_delivery_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "Latency p95 ({{status}})"
                   }
                 }
               }
@@ -471,7 +520,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (status) (rate(aerial_brain_discord_deliveries_total[2m]))",
+                    "seriesNameFormat": "Deliveries ({{status}})"
                   }
                 }
               }
@@ -518,7 +571,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "synapse_discord_gateway_latency_seconds * 1000",
+                    "seriesNameFormat": "{{job}}: Gateway Heartbeat Latency (ms)"
                   }
                 }
               }
@@ -529,7 +586,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "aerial_brain_discord_typing_sessions_active",
+                    "seriesNameFormat": "{{job}}: Active Typing Loops"
                   }
                 }
               }
@@ -576,7 +637,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.90, sum by (le) (rate(aerial_brain_classifier_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "Classifier Latency p90 (s)"
                   }
                 }
               }
@@ -587,7 +652,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.50, sum by (le) (rate(aerial_brain_classifier_confidence_score_bucket[5m])))",
+                    "seriesNameFormat": "Confidence Score Median"
                   }
                 }
               }
@@ -598,7 +667,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (decision) (rate(aerial_brain_classifier_decisions_total[2m]))",
+                    "seriesNameFormat": "Decision: {{decision}}"
                   }
                 }
               }
@@ -760,7 +833,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.95, sum by (le, op) (rate(aerial_brain_db_query_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "{{op}} (p95)"
                   }
                 }
               }
@@ -821,7 +898,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (endpoint, status) (rate(aerial_brain_http_requests_total[2m]))",
+                    "seriesNameFormat": "Reqs: {{endpoint}} ({{status}})"
                   }
                 }
               }
@@ -832,7 +913,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.95, sum by (le, endpoint) (rate(aerial_brain_http_request_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "Latency p95: {{endpoint}} (s)"
                   }
                 }
               }
@@ -961,7 +1046,10 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(increase(aerial_brain_tokens_total{type=\"total\"}[5h])) or vector(0)"
                   }
                 }
               }
@@ -1010,7 +1098,10 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(increase(aerial_brain_tokens_total{type=\"total\"}[24h])) or vector(0)"
                   }
                 }
               }
@@ -1041,7 +1132,12 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "instant": true,
+                    "query": "max by (group, window, bucket_id) (aerial_brain_usage_quota_remaining_fraction)",
+                    "seriesNameFormat": "{{group}} ({{window}})"
                   }
                 }
               }
@@ -1081,7 +1177,12 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "instant": true,
+                    "query": "(max by (group, window, bucket_id) (aerial_brain_usage_quota_reset_timestamp_seconds) - time()) > 0",
+                    "seriesNameFormat": "{{group}} ({{window}})"
                   }
                 }
               }
@@ -1130,7 +1231,10 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(increase(aerial_brain_tokens_total{type=\"total\"}[7d])) or vector(0)"
                   }
                 }
               }
@@ -1175,7 +1279,10 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(aerial_brain_tokens_total{type=\"total\"}) or vector(0)"
                   }
                 }
               }
@@ -1219,7 +1326,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (model) (rate(aerial_brain_tokens_total{type=\"total\"}[5m])) * 60",
+                    "seriesNameFormat": "Burn Rate ({{model}})"
                   }
                 }
               }
@@ -1264,7 +1375,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (type) (rate(aerial_brain_tokens_total{type!=\"total\"}[5m])) * 60",
+                    "seriesNameFormat": "Type: {{type}}"
                   }
                 }
               }
@@ -1308,7 +1423,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (channel) (rate(aerial_brain_tokens_total{type=\"total\", channel!=\"\"}[5m])) * 60",
+                    "seriesNameFormat": "Channel: {{channel}}"
                   }
                 }
               }
@@ -1356,7 +1475,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (model, error_type) (increase(aerial_brain_runner_errors_total{error_type=~\"capacity_.*|quota_.*|resource_exhausted|individual_quota_reached\"}[10m]))",
+                    "seriesNameFormat": "{{error_type}} ({{model}})"
                   }
                 }
               }
@@ -1474,7 +1597,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(increase(aerial_brain_runner_errors_total{error_type=~\"capacity_.*|quota_.*|resource_exhausted|individual_quota_reached\"}[10m]))",
+                    "seriesNameFormat": "Rate Limiting Errors"
                   }
                 }
               }
@@ -1485,7 +1612,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(rate(aerial_brain_tokens_total{type=\"total\"}[5m])) * 60",
+                    "seriesNameFormat": "Token Consumption"
                   }
                 }
               }
@@ -1534,7 +1665,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (tool, mcp_server) (rate(aerial_brain_tool_calls_total[1h]))",
+                    "seriesNameFormat": "{{mcp_server}} / {{tool}}"
                   }
                 }
               }
@@ -1583,7 +1718,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.95, sum by (le, tool) (rate(aerial_brain_tool_duration_seconds_bucket[1h])))",
+                    "seriesNameFormat": "{{tool}} (p95)"
                   }
                 }
               }
@@ -1622,7 +1761,12 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "instant": true,
+                    "query": "sum by (mcp_server) (increase(aerial_brain_tool_calls_total[24h]))",
+                    "seriesNameFormat": "{{mcp_server}}"
                   }
                 }
               }
@@ -1671,7 +1815,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (skill) (increase(aerial_brain_skill_invocations_total[24h]))",
+                    "seriesNameFormat": "{{skill}}"
                   }
                 }
               }
@@ -1737,7 +1885,11 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "migration_from_grafana_not_supported"
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "((sum by (tool) (rate(aerial_brain_tool_calls_total{status!=\"ok\"}[1h]))) / (sum by (tool) (rate(aerial_brain_tool_calls_total[1h])) > 0)) OR on(tool) vector(0)",
+                    "seriesNameFormat": "{{tool}}"
                   }
                 }
               }
