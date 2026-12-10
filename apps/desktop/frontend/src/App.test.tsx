@@ -193,6 +193,120 @@ describe('Aerial Desktop Tray App', () => {
     expect(screen.queryByRole('progressbar')).toBeNull();
   });
 
+  it('renders determinate download throughput, ETA, part label, and startup stepper', async () => {
+    vi.useFakeTimers();
+    try {
+      const now = 1_700_000_030_000;
+      vi.setSystemTime(now);
+      const { bridge, emitProgress } = createMockBridge({ state: 'starting' });
+      const profileRenderSpy = vi.fn();
+
+      render(<App bridge={bridge} onProfileRender={profileRenderSpy} />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const rendersBeforeProgress = profileRenderSpy.mock.calls.length;
+
+      act(() => {
+        emitProgress({
+          stage: 'downloading',
+          percent: 40,
+          indeterminate: false,
+          downloaded: 400 * 1024 * 1024,
+          total: 1000 * 1024 * 1024,
+          bytes_per_sec: 10 * 1024 * 1024,
+          part_index: 2,
+          part_count: 3,
+          message: 'Downloading Aerial VM image...',
+          detail: 'Downloading part 2 of 3',
+          started_at: now - 15_000,
+        });
+      });
+
+      expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('40');
+      expect(screen.getByText('40%')).toBeTruthy();
+      expect(screen.getByText(/400\.0 MiB \/ 1000\.0 MiB/)).toBeTruthy();
+      expect(screen.getByText(/Part 2 of 3/)).toBeTruthy();
+      expect(screen.getByText(/10\.0 MiB\/s/)).toBeTruthy();
+      expect(screen.getByText(/~1m 0s left/)).toBeTruthy();
+      expect(screen.getByText('15s')).toBeTruthy();
+      expect(screen.getByText('Downloading part 2 of 3')).toBeTruthy();
+
+      const steps = screen.getAllByRole('listitem');
+      expect(steps).toHaveLength(3);
+      expect(steps[0]?.getAttribute('data-step-state')).toBe('active');
+      expect(steps[1]?.getAttribute('data-step-state')).toBe('pending');
+      expect(steps[2]?.getAttribute('data-step-state')).toBe('pending');
+
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+
+      expect(screen.getByText('18s')).toBeTruthy();
+      expect(profileRenderSpy.mock.calls.length).toBe(rendersBeforeProgress);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('renders indeterminate boot and cluster phases with stepper and omits stepper for stopping', async () => {
+    const { bridge, emitProgress } = createMockBridge({ state: 'starting' });
+    render(<App bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Starting');
+    });
+
+    act(() => {
+      emitProgress({
+        stage: 'booting',
+        percent: 0,
+        indeterminate: true,
+        message: 'Booting Aerial VM...',
+        detail: 'Waiting for the essential requirement 2 of 4: usernet',
+      });
+    });
+
+    const bar = screen.getByRole('progressbar');
+    expect(bar.getAttribute('aria-valuenow')).toBeNull();
+    expect(screen.queryByText('0%')).toBeNull();
+    expect(screen.queryByText('100%')).toBeNull();
+    expect(screen.getByText('Waiting for the essential requirement 2 of 4: usernet')).toBeTruthy();
+
+    let steps = screen.getAllByRole('listitem');
+    expect(steps[0]?.getAttribute('data-step-state')).toBe('done');
+    expect(steps[1]?.getAttribute('data-step-state')).toBe('active');
+    expect(steps[2]?.getAttribute('data-step-state')).toBe('pending');
+
+    act(() => {
+      emitProgress({
+        stage: 'waiting_cluster',
+        percent: 0,
+        indeterminate: true,
+        message: 'Waiting for Aerial cluster...',
+        detail: 'Checking setup-wizard readiness',
+      });
+    });
+
+    steps = screen.getAllByRole('listitem');
+    expect(steps[0]?.getAttribute('data-step-state')).toBe('done');
+    expect(steps[1]?.getAttribute('data-step-state')).toBe('done');
+    expect(steps[2]?.getAttribute('data-step-state')).toBe('active');
+
+    act(() => {
+      emitProgress({
+        stage: 'stopping',
+        percent: 0,
+        indeterminate: true,
+        message: 'Stopping Aerial VM...',
+      });
+    });
+
+    expect(screen.queryByRole('list', { name: 'Startup phases' })).toBeNull();
+    expect(screen.getByText('Stopping Aerial VM...')).toBeTruthy();
+  });
+
   it('uses inline non-blocking reset confirmation', async () => {
     const { bridge } = createMockBridge({ state: 'stopped' });
     render(<App bridge={bridge} />);

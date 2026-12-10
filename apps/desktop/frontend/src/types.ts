@@ -25,9 +25,15 @@ export interface VMStatus {
 export interface ProgressEvent {
   readonly stage: string;
   readonly percent: number;
+  readonly indeterminate?: boolean;
   readonly downloaded?: number;
   readonly total?: number;
+  readonly bytes_per_sec?: number;
+  readonly part_index?: number;
+  readonly part_count?: number;
   readonly message?: string;
+  readonly detail?: string;
+  readonly started_at?: number;
 }
 
 export type LogsViewState =
