@@ -94,6 +94,7 @@ function Invoke-AerialWebRequest {
         [string]$OutFile = ''
     )
 
+    $ProgressPreference = 'SilentlyContinue'
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $params = @{
         Uri             = $Uri

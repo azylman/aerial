@@ -105,9 +105,13 @@ try {
         $null = Invoke-AerialWebRequest -Uri "http://127.0.0.1:$port/file" -OutFile $downloadTarget
         Assert-True ((Get-Content -Path $downloadTarget -Raw) -eq 'file-payload') 'Invoke-AerialWebRequest -OutFile should write response body'
     } finally {
-        try { $serverPs.EndInvoke($serverAsync) | Out-Null } catch {}
+        try { $listener.Stop() } catch {}
+        if ($serverAsync.AsyncWaitHandle.WaitOne(5000)) {
+            try { $serverPs.EndInvoke($serverAsync) | Out-Null } catch {}
+        } else {
+            try { $serverPs.Stop() } catch {}
+        }
         $serverPs.Dispose()
-        $listener.Stop()
     }
 
     $script:MockPlatform = [pscustomobject]@{ Platform = 'Win32NT'; Major = 10; Build = 22631 }
