@@ -79,7 +79,7 @@ describe('FunnelStep', () => {
     cleanup();
   });
 
-  it('renders comparison cards, direct Tailscale links, validates key inline, and keeps value green on save', async () => {
+  it('renders comparison cards, direct Tailscale links, Advanced hostname disclosure, validates key inline, and collapses to a green row on save', async () => {
     const configureAddon = vi.fn().mockResolvedValue({
       addon: 'tailscale-funnel',
       mcp_servers: [],
@@ -98,13 +98,18 @@ describe('FunnelStep', () => {
     expect(screen.getByText('Works without Funnel')).toBeTruthy();
     expect(screen.getByText('Unlocks with Funnel')).toBeTruthy();
 
-    // Walkthrough is default-closed and positioned after the Tailscale Auth Key input
+    // Walkthrough and Advanced hostname disclosure are default-closed and positioned after the Tailscale Auth Key input
     const summary = screen.getByText('Need help getting a Tailscale auth key?');
     const details = summary.closest('details');
     expect(details).toBeTruthy();
     expect(details?.open).toBe(false);
+    const advancedSummary = screen.getByText('Advanced · aerial-edge');
+    const advancedDetails = advancedSummary.closest('details');
+    expect(advancedDetails).toBeTruthy();
+    expect(advancedDetails?.open).toBe(false);
     const keyInputEl = screen.getByLabelText('Tailscale Auth Key');
     expect(keyInputEl.compareDocumentPosition(details!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(details!.compareDocumentPosition(advancedDetails!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     const dnsLink = screen.getByRole('link', { name: 'Tailscale DNS' });
     expect(dnsLink.getAttribute('href')).toBe('https://login.tailscale.com/admin/dns');
@@ -147,13 +152,18 @@ describe('FunnelStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enable Tailscale Funnel' }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Saved — Tailscale Funnel enabled/)).toBeTruthy();
+      expect(screen.getByText('Tailscale Funnel enabled')).toBeTruthy();
     });
 
-    // Value stays in the box (not cleared) and switches to Saved + Continue
-    expect(keyInput.value).toBe(VALID_TEST_KEY);
-    expect(keyInput.className).toContain('form-input-ok');
-    expect(screen.getByText('Saved')).toBeTruthy();
+    // Collapses comparison cards, key input, walkthrough, and hostname into a single green row + PR link + Continue
+    expect(screen.queryByText('Works without Funnel')).toBeNull();
+    expect(screen.queryByText('Unlocks with Funnel')).toBeNull();
+    expect(screen.queryByLabelText('Tailscale Auth Key')).toBeNull();
+    expect(screen.queryByText('Need help getting a Tailscale auth key?')).toBeNull();
+    expect(screen.queryByLabelText('Funnel Hostname (optional)')).toBeNull();
+    expect(screen.getByText('my-aerial')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Change' })).toBeTruthy();
+    expect(screen.getByText(/Saved — Tailscale Funnel enabled/)).toBeTruthy();
     expect(useWizardStore.getState().status?.configured_keys?.['TAILSCALE_AUTHKEY']).toBe(true);
     expect(configureAddon).toHaveBeenCalledWith('tailscale-funnel', {
       secrets: { TAILSCALE_AUTHKEY: VALID_TEST_KEY },
@@ -200,7 +210,7 @@ describe('FunnelStep', () => {
     });
   });
 
-  it('hydrates saved green input box when TAILSCALE_AUTHKEY is present and supports editing/canceling', () => {
+  it('hydrates collapsed green row when TAILSCALE_AUTHKEY is present and supports Change/Cancel editing', () => {
     useWizardStore.setState({
       status: {
         mode: 'day2',
@@ -210,28 +220,29 @@ describe('FunnelStep', () => {
 
     render(<FunnelStep />);
 
-    const keyInput = screen.getByLabelText('Tailscale Auth Key') as HTMLInputElement;
-    expect(keyInput.value).toBe('tskey-auth-••••••••••••••••');
-    expect(keyInput.className).toContain('form-input-ok');
-    expect(screen.getByText('Saved')).toBeTruthy();
-    expect(screen.getByText('Tailscale Funnel auth key is saved.')).toBeTruthy();
+    expect(screen.getByText('Tailscale Funnel enabled')).toBeTruthy();
+    expect(screen.queryByText('Works without Funnel')).toBeNull();
+    expect(screen.queryByLabelText('Tailscale Auth Key')).toBeNull();
+    expect(screen.queryByText('Need help getting a Tailscale auth key?')).toBeNull();
+    expect(screen.queryByText('Optional · Recommended')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
     expect(useWizardStore.getState().currentStep).toBe(6);
 
-    // Focusing then blurring without typing restores the saved mask
-    fireEvent.focus(keyInput);
+    // Clicking Change opens the auth key editor with Save Auth Key + Cancel
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    const keyInput = screen.getByLabelText('Tailscale Auth Key') as HTMLInputElement;
     expect(keyInput.value).toBe('');
-    fireEvent.blur(keyInput);
-    expect(keyInput.value).toBe('tskey-auth-••••••••••••••••');
-
-    // Focusing and typing switches to editing mode with Save Auth Key + Cancel
-    fireEvent.focus(keyInput);
-    fireEvent.change(keyInput, { target: { value: VALID_TEST_KEY } });
+    expect(screen.queryByText('Works without Funnel')).toBeNull();
     expect(screen.getByRole('button', { name: 'Save Auth Key' })).toBeTruthy();
 
+    fireEvent.change(keyInput, { target: { value: VALID_TEST_KEY } });
+    expect(screen.getByText(/click Save Auth Key to save/)).toBeTruthy();
+
+    // Clicking Cancel collapses cleanly back to the green row + Continue
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(keyInput.value).toBe('tskey-auth-••••••••••••••••');
+    expect(screen.getByText('Tailscale Funnel enabled')).toBeTruthy();
+    expect(screen.queryByLabelText('Tailscale Auth Key')).toBeNull();
     expect(screen.getByRole('button', { name: 'Continue →' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
