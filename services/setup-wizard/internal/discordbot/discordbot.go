@@ -3,6 +3,7 @@
 package discordbot
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -27,6 +29,9 @@ const (
 	maxAssistantNameLen  = 64
 	minSnowflakeLen      = 17
 	maxSnowflakeLen      = 20
+	maxListGuilds        = 20
+	channelTypeText      = 0
+	channelTypeNews      = 5
 )
 
 var (
@@ -267,6 +272,101 @@ func (c *Client) lookupGuildName(ctx context.Context, token, guildID string) str
 		return ""
 	}
 	return strings.TrimSpace(guild.Name)
+}
+
+// ListChannels lists accessible text and announcement channels across up to 20
+// guilds the bot belongs to, sorted deterministically by guild name, channel
+// name (case-insensitive), and channel ID.
+func (c *Client) ListChannels(ctx context.Context, token string) ([]ChannelInfo, error) {
+	trimmedToken := strings.TrimSpace(token)
+	if trimmedToken == "" {
+		return nil, oops.In(errDomain).New("bot token is required")
+	}
+	sanitizer.RegisterSensitiveTokens(trimmedToken)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/users/@me/guilds", http.NoBody)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "build discord guild list request")
+	}
+	req.Header.Set("Authorization", "Bot "+trimmedToken)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "list discord guilds")
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "read discord guild list response")
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return nil, oops.In(errDomain).With("status_code", resp.StatusCode).Wrapf(ErrChannelForbidden, "discord guild list")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("discord guild list failed with status %d", resp.StatusCode)
+	}
+
+	var guilds []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(body, &guilds); err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "decode discord guild list response")
+	}
+	if len(guilds) > maxListGuilds {
+		guilds = guilds[:maxListGuilds]
+	}
+
+	channels := make([]ChannelInfo, 0)
+	for _, g := range guilds {
+		guildID := strings.TrimSpace(g.ID)
+		if guildID == "" {
+			continue
+		}
+		channels = append(channels, c.listGuildChannels(ctx, trimmedToken, guildID, strings.TrimSpace(g.Name))...)
+	}
+
+	slices.SortFunc(channels, func(a, b ChannelInfo) int {
+		if c := cmp.Compare(strings.ToLower(a.GuildName), strings.ToLower(b.GuildName)); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	return channels, nil
+}
+
+func (c *Client) listGuildChannels(ctx context.Context, token, guildID, guildName string) []ChannelInfo {
+	var rawChannels []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		Type int    `json:"type"`
+	}
+	if !c.getOptionalJSON(ctx, token, "/guilds/"+url.PathEscape(guildID)+"/channels", &rawChannels) {
+		return nil
+	}
+	out := make([]ChannelInfo, 0, len(rawChannels))
+	for _, ch := range rawChannels {
+		if ch.Type != channelTypeText && ch.Type != channelTypeNews {
+			continue
+		}
+		id := strings.TrimSpace(ch.ID)
+		name := strings.TrimSpace(ch.Name)
+		if id == "" || name == "" {
+			continue
+		}
+		out = append(out, ChannelInfo{
+			ID:        id,
+			Name:      name,
+			GuildID:   guildID,
+			GuildName: guildName,
+		})
+	}
+	return out
 }
 
 // BuildAvatarURL returns the Discord CDN avatar URL for botID and avatarHash,

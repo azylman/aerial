@@ -144,7 +144,7 @@ describe('DiscordStep', () => {
     });
   });
 
-  it('shows warning badge when Message Content Intent is disabled', () => {
+  it('shows warning deep-link when Message Content Intent is disabled', () => {
     useWizardStore.setState({
       status: {
         mode: 'day2',
@@ -159,8 +159,28 @@ describe('DiscordStep', () => {
 
     render(<DiscordStep />);
 
-    expect(screen.getByText('Message Content Intent disabled')).toBeTruthy();
+    const intentLink = screen.getByRole('link', {
+      name: 'Enable Message Content Intent ↗',
+    }) as HTMLAnchorElement;
+    expect(intentLink.href).toBe('https://discord.com/developers/applications/99/bot');
+    expect(intentLink.target).toBe('_blank');
+    expect(intentLink.rel).toBe('noopener noreferrer');
     expect(screen.getByText('@minimal_bot')).toBeTruthy();
+
+    cleanup();
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_bot: {
+          id: '',
+          username: 'no_id_bot',
+          message_content_intent: false,
+        },
+      },
+    });
+    render(<DiscordStep />);
+    expect(screen.getByText('Message Content Intent disabled')).toBeTruthy();
   });
 
   it('verifies a minimal bot response without avatar or suggested name', async () => {
@@ -498,5 +518,120 @@ describe('DiscordStep', () => {
     });
     expect(document.activeElement).toBe(input);
     expect(disclosure.open).toBe(true);
+  });
+
+  it('lists accessible channels in a grouped dropdown, selects in 1 click, and tucks manual input', async () => {
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_bot: {
+          id: '123',
+          username: 'aerial_bot',
+          global_name: 'Aerial Bot',
+          invite_url: 'https://discord.com/oauth2/authorize?client_id=123',
+        },
+      },
+    });
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/discord/channels')) {
+        return new Response(
+          JSON.stringify({
+            channels: [
+              { id: '100000000000000001', name: 'general', guild_id: 'g1', guild_name: 'Asticassia' },
+              { id: '100000000000000002', name: 'alerts', guild_id: 'g2', guild_name: 'Earth House' },
+              { id: '100000000000000003', name: 'misc' },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/discord/channel/100000000000000002')) {
+        return new Response(
+          JSON.stringify({
+            id: '100000000000000002',
+            name: 'alerts',
+            guild_id: 'g2',
+            guild_name: 'Earth House',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+
+    const select = (await screen.findByLabelText('Default Discord Channel')) as HTMLSelectElement;
+    expect(select.querySelector('optgroup[label="Asticassia"]')).toBeTruthy();
+    expect(select.querySelector('optgroup[label="Earth House"]')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    const manualSummary = screen.getByText('Or enter Channel ID manually');
+    const manualDetails = manualSummary.closest('details') as HTMLDetailsElement;
+    expect(manualDetails.open).toBe(false);
+
+    fireEvent.change(select, { target: { value: '' } });
+    fireEvent.change(select, { target: { value: '100000000000000002' } });
+    expect(useWizardStore.getState().discordChannelId).toBe('100000000000000002');
+
+    await waitFor(() => {
+      expect(screen.getByText('Verified — Aerial Bot can access #alerts in Earth House')).toBeTruthy();
+    });
+    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('shows invite link when bot has zero channels and refreshes on window focus', async () => {
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_bot: {
+          id: '123',
+          username: 'aerial_bot',
+          global_name: 'Aerial Bot',
+          invite_url: 'https://discord.com/oauth2/authorize?client_id=123',
+        },
+      },
+    });
+    let channelsCall = 0;
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/discord/channels')) {
+        channelsCall++;
+        if (channelsCall === 1) {
+          return new Response(JSON.stringify({ channels: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            channels: [
+              { id: '100000000000000001', name: 'general', guild_id: 'g1', guild_name: 'Asticassia' },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+
+    const inviteLink = (await screen.findByRole('link', { name: 'Invite to Server ↗' })) as HTMLAnchorElement;
+    expect(inviteLink.href).toBe('https://discord.com/oauth2/authorize?client_id=123');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    const select = (await screen.findByLabelText('Default Discord Channel')) as HTMLSelectElement;
+    expect(select.querySelector('optgroup[label="Asticassia"]')).toBeTruthy();
   });
 });

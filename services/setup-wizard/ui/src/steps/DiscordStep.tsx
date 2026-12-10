@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { DiscordBotIdentity } from '../api/schemas';
+import type { DiscordBotIdentity, DiscordChannelInfo } from '../api/schemas';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore, type BannerState } from '../store/wizardStore';
 import './core-steps.css';
@@ -93,6 +93,10 @@ export default function DiscordStep() {
   const [channelLookup, setChannelLookup] = useState<ChannelLookupState>({ kind: 'idle' });
   const [lookupNonce, setLookupNonce] = useState(0);
   const [channelEditorOpen, setChannelEditorOpen] = useState(false);
+  const [availableChannels, setAvailableChannels] = useState<DiscordChannelInfo[]>([]);
+  const [channelsLoading, setChannelsLoading] = useState(false);
+  const [channelsLoaded, setChannelsLoaded] = useState(false);
+  const [channelsNonce, setChannelsNonce] = useState(0);
 
   const activeBot = verifiedBot ?? status?.discord_bot ?? null;
   const isConfigured = Boolean(status?.configured_keys?.['DISCORD_BOT_TOKEN'] || activeBot);
@@ -199,6 +203,60 @@ export default function DiscordStep() {
     };
   }, [isConfigured, hasValidChannelId, channelLookup.kind]);
 
+  const shouldListChannels = isConfigured && (resolvedChannel === null || channelEditorOpen);
+
+  useEffect(() => {
+    if (!shouldListChannels) {
+      return;
+    }
+    const controller = new AbortController();
+    setChannelsLoading(true);
+    void apiClient
+      .listDiscordChannels(controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setAvailableChannels(res.channels);
+        setChannelsLoaded(true);
+        setChannelsLoading(false);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setChannelsLoading(false);
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [shouldListChannels, activeBot?.id, channelsNonce, apiClient]);
+
+  useEffect(() => {
+    if (!shouldListChannels || !channelsLoaded || availableChannels.length > 0) {
+      return;
+    }
+    const handleFocus = () => {
+      setChannelsNonce((n) => n + 1);
+    };
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [shouldListChannels, channelsLoaded, availableChannels.length]);
+
+  const channelGroups = useMemo(() => {
+    const groups: { guildName: string; channels: DiscordChannelInfo[] }[] = [];
+    const byGuild = new Map<string, DiscordChannelInfo[]>();
+    for (const ch of availableChannels) {
+      const g = ch.guild_name?.trim() || 'Server';
+      let list = byGuild.get(g);
+      if (!list) {
+        list = [];
+        byGuild.set(g, list);
+        groups.push({ guildName: g, channels: list });
+      }
+      list.push(ch);
+    }
+    return groups;
+  }, [availableChannels]);
+
   async function handleVerify(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const trimmed = tokenInput.trim();
@@ -268,8 +326,8 @@ export default function DiscordStep() {
     </form>
   );
 
-  const channelField = (
-    <div className="field">
+  const manualChannelInput = (
+    <>
       <div className="field-label-row">
         <label htmlFor="discord-channel-id">Default Discord Channel ID</label>
         <span className="hint-chip">Required</span>
@@ -284,6 +342,88 @@ export default function DiscordStep() {
         placeholder="123456789012345678"
         autoComplete="off"
       />
+    </>
+  );
+
+  const hasChannelOptions = isConfigured && availableChannels.length > 0;
+  const selectedPickerValue = availableChannels.some((ch) => ch.id === trimmedChannelId)
+    ? trimmedChannelId
+    : '';
+
+  const channelField = (
+    <div className="field">
+      {hasChannelOptions ? (
+        <>
+          <div className="field-label-row">
+            <label htmlFor="discord-channel-select">Default Discord Channel</label>
+            <span className="hint-chip">Required</span>
+          </div>
+          <div className="input-action-row">
+            <select
+              id="discord-channel-select"
+              value={selectedPickerValue}
+              onChange={(e) => {
+                if (e.target.value) {
+                  setDiscordChannelId(e.target.value);
+                }
+              }}
+            >
+              <option value="">Select a channel…</option>
+              {channelGroups.map((group) => (
+                <optgroup key={group.guildName} label={group.guildName}>
+                  {group.channels.map((ch) => (
+                    <option key={ch.id} value={ch.id}>
+                      #{ch.name.replace(/^#+/, '')}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={channelsLoading}
+              onClick={() => setChannelsNonce((n) => n + 1)}
+            >
+              {channelsLoading ? 'Refreshing…' : 'Refresh'}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          {manualChannelInput}
+          {isConfigured && channelsLoaded && !hasChannelId && activeBot?.invite_url ? (
+            <div className="channel-invite-callout" role="status">
+              <div className="channel-invite-body">
+                <p className="channel-invite-title">
+                  {botName} isn&apos;t in any Discord server yet.
+                </p>
+                <p className="channel-invite-copy">
+                  Invite the bot to your server to pick a channel from a dropdown, or paste a Channel ID above.
+                </p>
+              </div>
+              <div className="channel-invite-actions">
+                <a
+                  href={activeBot.invite_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-sm btn-ok"
+                >
+                  Invite to Server ↗
+                </a>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary"
+                  disabled={channelsLoading}
+                  onClick={() => setChannelsNonce((n) => n + 1)}
+                >
+                  {channelsLoading ? 'Refreshing…' : 'Refresh'}
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </>
+      )}
       {channelLookup.kind === 'loading' ? (
         <div className="channel-resolve-row channel-resolve-loading" role="status">
           Checking channel…
@@ -332,28 +472,35 @@ export default function DiscordStep() {
       <p className="step-help">
         Used for system alerts, test messages, starter routines, and app notifications.
       </p>
-      <details className="help-disclosure">
-        <summary>Need help getting a Discord Channel ID?</summary>
-        <ol className="help-steps">
-          <li>
-            Open Discord and click <strong>User Settings</strong> (gear icon in the bottom-left
-            corner next to your username).
-          </li>
-          <li>
-            In the left sidebar under <strong>App Settings</strong>, open <strong>Advanced</strong>{' '}
-            and turn on <strong>Developer Mode</strong>.
-          </li>
-          <li>
-            Close Settings, right-click the text channel you want your assistant to use, and click{' '}
-            <strong>Copy Channel ID</strong>.
-          </li>
-          <li>
-            On mobile, tap your profile icon, open <strong>Settings</strong> →{' '}
-            <strong>Advanced</strong> → <strong>Developer Mode</strong>, then press and hold a
-            channel and tap <strong>Copy Channel ID</strong>.
-          </li>
-        </ol>
-      </details>
+      {hasChannelOptions ? (
+        <details className="help-disclosure">
+          <summary>Or enter Channel ID manually</summary>
+          <div className="manual-paste-body">{manualChannelInput}</div>
+        </details>
+      ) : (
+        <details className="help-disclosure">
+          <summary>Need help getting a Discord Channel ID?</summary>
+          <ol className="help-steps">
+            <li>
+              Open Discord and click <strong>User Settings</strong> (gear icon in the bottom-left
+              corner next to your username).
+            </li>
+            <li>
+              In the left sidebar under <strong>App Settings</strong>, open <strong>Advanced</strong>{' '}
+              and turn on <strong>Developer Mode</strong>.
+            </li>
+            <li>
+              Close Settings, right-click the text channel you want your assistant to use, and click{' '}
+              <strong>Copy Channel ID</strong>.
+            </li>
+            <li>
+              On mobile, tap your profile icon, open <strong>Settings</strong> →{' '}
+              <strong>Advanced</strong> → <strong>Developer Mode</strong>, then press and hold a
+              channel and tap <strong>Copy Channel ID</strong>.
+            </li>
+          </ol>
+        </details>
+      )}
     </div>
   );
 
@@ -397,7 +544,18 @@ export default function DiscordStep() {
                     <span>{activeBot.global_name || activeBot.username}</span>
                     <span className="verified-bot-handle">@{activeBot.username}</span>
                     {activeBot.message_content_intent === false ? (
-                      <span className="badge badge-warn">Message Content Intent disabled</span>
+                      activeBot.id ? (
+                        <a
+                          href={`https://discord.com/developers/applications/${encodeURIComponent(activeBot.id)}/bot`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="badge badge-warn"
+                        >
+                          Enable Message Content Intent ↗
+                        </a>
+                      ) : (
+                        <span className="badge badge-warn">Message Content Intent disabled</span>
+                      )
                     ) : null}
                   </div>
                 </div>

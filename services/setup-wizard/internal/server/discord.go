@@ -48,6 +48,27 @@ func (s *Server) handleDiscordVerify(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, identity)
 }
 
+func (s *Server) handleDiscordChannels(w http.ResponseWriter, r *http.Request) {
+	if s.deps.Discord == nil {
+		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("discord client not configured"))
+		return
+	}
+	token := s.resolveStoredDiscordBotToken(r.Context(), "")
+	if token == "" {
+		writeError(w, http.StatusConflict, oops.In(errDomain).New("discord bot token must be verified before listing channels"))
+		return
+	}
+	channels, err := s.deps.Discord.ListChannels(r.Context(), token)
+	if err != nil {
+		writeError(w, discordChannelErrorStatus(err), err)
+		return
+	}
+	if channels == nil {
+		channels = []discordbot.ChannelInfo{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"channels": channels})
+}
+
 func (s *Server) handleDiscordChannel(w http.ResponseWriter, r *http.Request) {
 	if s.deps.Discord == nil {
 		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("discord client not configured"))
