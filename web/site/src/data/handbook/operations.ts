@@ -52,7 +52,6 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
                 ['`/grafana/`', 'Grafana', 'Unified dashboards over VictoriaMetrics, VictoriaLogs, and VictoriaTraces'],
                 ['`/restate/`', 'Restate UI', 'Durable workflow journals and invocation state'],
                 ['`/docs/`', 'Docs Portal', 'In-cluster architecture guides and runbooks'],
-                ['`kubectl port-forward` or LAN overlay', 'Headlamp', 'Read-only Kubernetes and Flux CD cluster UI'],
                 ['`kubectl port-forward` or LAN overlay', 'Vikunja', 'Shared multi-agent task board'],
                 ['`kubectl port-forward` or LAN overlay', 'Infisical', 'Secret management and credential rotation UI'],
               ],
