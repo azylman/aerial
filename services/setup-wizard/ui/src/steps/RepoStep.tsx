@@ -95,6 +95,7 @@ export default function RepoStep() {
   const [creatingManifest, setCreatingManifest] = useState(false);
   const [pendingManifest, setPendingManifest] = useState<PendingManifestForm | null>(null);
   const [repoUrl, setRepoUrl] = useState('');
+  const [manualUrlOpen, setManualUrlOpen] = useState(false);
   const [bootstrapState, setBootstrapState] = useState<BootstrapState>({ kind: 'idle' });
   const [feedback, setFeedback] = useState<BannerState | null>(null);
 
@@ -127,12 +128,6 @@ export default function RepoStep() {
       url.searchParams.delete('github_installed');
       url.searchParams.delete('installation_id');
       window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
-      setFeedback({
-        variant: 'success',
-        message: installed
-          ? 'GitHub App installed. Select your configuration repository below.'
-          : 'GitHub App created. Install it on your repository or select a repo below.',
-      });
     }
 
     async function loadInstallations() {
@@ -278,6 +273,8 @@ export default function RepoStep() {
     installationsData?.template_create_url ||
     'https://github.com/azylman/aerial-config-example/generate';
   const appConfigured = Boolean(installationsData?.configured);
+  const reposReady = Boolean(installationsData && installationsData.repos.length > 0);
+  const step3Expanded = reposReady || manualUrlOpen;
 
   return (
     <section className="screen-card" aria-labelledby="step-repo-heading">
@@ -297,7 +294,7 @@ export default function RepoStep() {
           >
             azylman/aerial-config-example
           </a>
-          , connect a zero-PAT GitHub App, and enter your repo URL.
+          , connect a GitHub App, and select your repo.
         </p>
       </div>
 
@@ -313,62 +310,80 @@ export default function RepoStep() {
       ) : null}
 
       <form className="form-surface" onSubmit={(e) => void handleBootstrap(e)}>
-        <div className="gh-step-card">
-          <div className="gh-step-header">
-            <div className="gh-step-title-group">
-              <span className="gh-step-num" aria-hidden="true">
-                1
+        {reposReady ? (
+          <div className="gh-step-row-done">
+            <div className="gh-step-row-done-main">
+              <span className="gh-step-num done" aria-hidden="true">
+                {MINI_CHECK_ICON}
               </span>
-              <h2 className="gh-step-title">Create your private config repo</h2>
-              <span className="badge">Required</span>
+              <span className="gh-step-done-label">Private config repo ready</span>
             </div>
           </div>
-          <p className="gh-step-sub">
-            Your assistant&apos;s settings, persona, and schedules live here. Already have one? Skip
-            to step 2.
-          </p>
-          <div className="gh-step-actions">
-            <a
-              href={templateUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-secondary btn-sm"
-            >
-              Create Repo from Template ↗
-            </a>
-          </div>
-        </div>
-
-        <div className={`gh-step-card${appConfigured ? ' done' : ''}`}>
-          <div className="gh-step-header">
-            <div className="gh-step-title-group">
-              <span className={`gh-step-num${appConfigured ? ' done' : ''}`} aria-hidden="true">
-                2
-              </span>
-              <h2 className="gh-step-title">Connect &amp; install GitHub App</h2>
-              {appConfigured ? <span className="badge badge-ok">App Configured</span> : null}
-            </div>
-          </div>
-          <div className="gh-app-row">
-            <div className="gh-app-status">
-              <span className={`status-dot${appConfigured ? ' ok' : ''}`} aria-hidden="true" />
-              <div>
-                <div className="gh-app-title">
-                  {appConfigured ? 'GitHub App connected' : 'GitHub App not connected'}
-                </div>
-                <div className="gh-app-sub">Zero-PAT manifest flow for config PRs &amp; Flux sync</div>
+        ) : (
+          <div className="gh-step-card">
+            <div className="gh-step-header">
+              <div className="gh-step-title-group">
+                <span className="gh-step-num" aria-hidden="true">
+                  1
+                </span>
+                <h2 className="gh-step-title">Create your private config repo</h2>
               </div>
             </div>
+            <p className="gh-step-sub">
+              Your assistant&apos;s settings, persona, and schedules live here. Already have one?
+              Skip to step 2.
+            </p>
             <div className="gh-step-actions">
-              <button
-                type="button"
+              <a
+                href={templateUrl}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="btn btn-secondary btn-sm"
-                disabled={creatingManifest}
-                onClick={() => void handleCreateGitHubApp()}
               >
-                {creatingManifest ? 'Preparing Manifest…' : 'Connect GitHub App'}
-              </button>
-              {installationsData?.install_url ? (
+                Create Repo from Template ↗
+              </a>
+            </div>
+          </div>
+        )}
+
+        {reposReady ? (
+          <div className="gh-step-row-done">
+            <div className="gh-step-row-done-main">
+              <span className="gh-step-num done" aria-hidden="true">
+                {MINI_CHECK_ICON}
+              </span>
+              <span className="gh-step-done-label">GitHub App connected</span>
+            </div>
+            {installationsData?.install_url ? (
+              <a
+                href={installationsData.install_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="gh-manage-link"
+              >
+                Manage ↗
+              </a>
+            ) : null}
+          </div>
+        ) : (
+          <div className={`gh-step-card${appConfigured ? ' done' : ''}`}>
+            <div className="gh-step-header">
+              <div className="gh-step-title-group">
+                <span className={`gh-step-num${appConfigured ? ' done' : ''}`} aria-hidden="true">
+                  2
+                </span>
+                <h2 className="gh-step-title">
+                  {appConfigured ? 'Install GitHub App on your repo' : 'Connect GitHub App'}
+                </h2>
+              </div>
+            </div>
+            <p className="gh-step-sub">
+              {appConfigured
+                ? 'Choose "Only select repositories" and pick your private config repo.'
+                : 'Grants scoped access only to your config repo.'}
+            </p>
+            <div className="gh-step-actions">
+              {appConfigured && installationsData?.install_url ? (
                 <a
                   href={installationsData.install_url}
                   target="_blank"
@@ -377,85 +392,120 @@ export default function RepoStep() {
                 >
                   Install App on Repo ↗
                 </a>
-              ) : null}
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={creatingManifest}
+                  onClick={() => void handleCreateGitHubApp()}
+                >
+                  {creatingManifest ? 'Preparing…' : 'Create GitHub App'}
+                </button>
+              )}
             </div>
           </div>
-        </div>
+        )}
 
-        <div className={`gh-step-card${bootstrapState.kind === 'done' ? ' done' : ''}`}>
-          <div className="gh-step-header">
-            <div className="gh-step-title-group">
-              <span
-                className={`gh-step-num${bootstrapState.kind === 'done' ? ' done' : ''}`}
-                aria-hidden="true"
-              >
-                3
-              </span>
-              <h2 className="gh-step-title">Select your config repo</h2>
-              {bootstrapState.kind === 'done' ? (
-                <span className="badge badge-ok">Connected</span>
-              ) : null}
+        {step3Expanded ? (
+          <div className={`gh-step-card${bootstrapState.kind === 'done' ? ' done' : ''}`}>
+            <div className="gh-step-header">
+              <div className="gh-step-title-group">
+                <span
+                  className={`gh-step-num${bootstrapState.kind === 'done' ? ' done' : ''}`}
+                  aria-hidden="true"
+                >
+                  {bootstrapState.kind === 'done' ? MINI_CHECK_ICON : '3'}
+                </span>
+                <h2 className="gh-step-title">Select your config repo</h2>
+                {bootstrapState.kind === 'done' ? (
+                  <span className="badge badge-ok">Connected</span>
+                ) : null}
+              </div>
+            </div>
+
+            {loadingInstallations ? (
+              <p className="step-help" role="status">
+                Loading GitHub repositories…
+              </p>
+            ) : null}
+
+            {reposReady && installationsData ? (
+              <div className="field">
+                <label htmlFor="repo-select">Select Repository</label>
+                <select
+                  id="repo-select"
+                  value={repoUrl}
+                  disabled={bootstrapState.kind !== 'idle'}
+                  onChange={(e) => setRepoUrl(e.target.value)}
+                >
+                  {installationsData.repos.map((repo) => {
+                    const value = repo.clone_url ?? `https://github.com/${repo.full_name}.git`;
+                    return (
+                      <option key={repo.full_name} value={value}>
+                        {repo.full_name}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            ) : (
+              <div className="field">
+                <label htmlFor="repo-url-input">Config Repo URL</label>
+                <input
+                  id="repo-url-input"
+                  type="url"
+                  value={repoUrl}
+                  disabled={bootstrapState.kind !== 'idle'}
+                  onChange={(e) => setRepoUrl(e.target.value)}
+                  placeholder="https://github.com/you/aerial-config.git"
+                  autoComplete="off"
+                />
+              </div>
+            )}
+
+            {bootstrapState.kind === 'running' ? (
+              <div className="repo-bootstrap-status" role="status">
+                Linking repository, writing initial configuration, and starting GitOps sync…
+              </div>
+            ) : bootstrapState.kind === 'done' ? (
+              <div className="repo-bootstrap-done" role="status">
+                <ul className="repo-actions-list">
+                  {bootstrapState.actions.map((action) => (
+                    <li key={action} className="repo-action-item">
+                      {MINI_CHECK_ICON}
+                      <span>{action}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="step-help">Moving to AI Engines…</p>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <div className="gh-step-card gh-step-collapsed">
+            <div className="gh-step-header">
+              <div className="gh-step-title-group">
+                <span className="gh-step-num gh-step-num-muted" aria-hidden="true">
+                  3
+                </span>
+                <h2 className="gh-step-title">Select your config repo</h2>
+              </div>
+              {loadingInstallations ? (
+                <span className="step-help" role="status">
+                  Loading…
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="text-link-btn gh-manual-link"
+                  onClick={() => setManualUrlOpen(true)}
+                >
+                  Enter URL manually
+                </button>
+              )}
             </div>
           </div>
-
-          {loadingInstallations ? (
-            <p className="step-help" role="status">
-              Loading GitHub repositories…
-            </p>
-          ) : null}
-
-          {installationsData && installationsData.repos.length > 0 ? (
-            <div className="field">
-              <label htmlFor="repo-select">Select Repository</label>
-              <select
-                id="repo-select"
-                value={repoUrl}
-                disabled={bootstrapState.kind !== 'idle'}
-                onChange={(e) => setRepoUrl(e.target.value)}
-              >
-                {installationsData.repos.map((repo) => {
-                  const value = repo.clone_url ?? `https://github.com/${repo.full_name}.git`;
-                  return (
-                    <option key={repo.full_name} value={value}>
-                      {repo.full_name}
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
-          ) : (
-            <div className="field">
-              <label htmlFor="repo-url-input">Config Repo URL</label>
-              <input
-                id="repo-url-input"
-                type="url"
-                value={repoUrl}
-                disabled={bootstrapState.kind !== 'idle'}
-                onChange={(e) => setRepoUrl(e.target.value)}
-                placeholder="https://github.com/you/aerial-config.git"
-                autoComplete="off"
-              />
-            </div>
-          )}
-
-          {bootstrapState.kind === 'running' ? (
-            <div className="repo-bootstrap-status" role="status">
-              Linking repository, writing initial configuration, and starting GitOps sync…
-            </div>
-          ) : bootstrapState.kind === 'done' ? (
-            <div className="repo-bootstrap-done" role="status">
-              <ul className="repo-actions-list">
-                {bootstrapState.actions.map((action) => (
-                  <li key={action} className="repo-action-item">
-                    {MINI_CHECK_ICON}
-                    <span>{action}</span>
-                  </li>
-                ))}
-              </ul>
-              <p className="step-help">Moving to AI Engines…</p>
-            </div>
-          ) : null}
-        </div>
+        )}
 
         <details className="advanced-disclosure">
           <summary>Advanced · {timezone || 'America/Los_Angeles'}</summary>
