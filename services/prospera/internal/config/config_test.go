@@ -115,6 +115,8 @@ google_mcp_url: "http://google-mcp.aerial/mcp"
 coven_url: "http://coven.aerial"
 whisper_url: "http://voice.aerial"
 default_discord_channel: "prospera"
+twilio_account_sid: "AC1234567890"
+twilio_from_number: "+15105550100"
 public_webhook_base_url: "https://webhooks.example.com/"
 gemini_live_model: "gemini-3.8-live"
 gemini_fallback_model: "gemini-3.1-flash-live-preview"
@@ -123,25 +125,30 @@ callback_window_minutes: 10080
 max_concurrent_calls: 2
 `
 	files := map[string]string{
-		"valid":            validYAML,
-		"bad":              `port: [unclosed`,
-		"missing_port":     strings.Replace(validYAML, `port: "4019"`, `port: ""`, 1),
-		"missing_brain":    strings.Replace(validYAML, `eri_url: "http://eri.aerial"`, `eri_url: ""`, 1),
-		"eri":              strings.Replace(validYAML, `eri_url: "http://eri.aerial"`, `eri_url: "http://eri-prospera.aerial"`, 1),
-		"missing_google":   strings.Replace(validYAML, `google_mcp_url: "http://google-mcp.aerial/mcp"`, `google_mcp_url: ""`, 1),
-		"missing_coven":    strings.Replace(validYAML, `coven_url: "http://coven.aerial"`, `coven_url: ""`, 1),
-		"missing_whisper":  strings.Replace(validYAML, `whisper_url: "http://voice.aerial"`, `whisper_url: ""`, 1),
-		"missing_channel":  strings.Replace(validYAML, `default_discord_channel: "prospera"`, `default_discord_channel: ""`, 1),
-		"missing_live":     strings.Replace(validYAML, `gemini_live_model: "gemini-3.8-live"`, `gemini_live_model: ""`, 1),
-		"missing_fallback": strings.Replace(validYAML, `gemini_fallback_model: "gemini-3.1-flash-live-preview"`, `gemini_fallback_model: ""`, 1),
-		"missing_voice":    strings.Replace(validYAML, `gemini_voice_name: "Kore"`, `gemini_voice_name: ""`, 1),
-		"bad_window":       strings.Replace(validYAML, `callback_window_minutes: 10080`, `callback_window_minutes: 0`, 1),
-		"bad_calls":        strings.Replace(validYAML, `max_concurrent_calls: 2`, `max_concurrent_calls: 0`, 1),
-		"twilio": validYAML + `twilio_account_sid: "AC_from_yaml"
-twilio_from_number: "(510) 555-0999"
-`,
-		"bad_twilio": validYAML + `twilio_from_number: "not-a-number"
-`,
+		"valid":               validYAML,
+		"bad":                 `port: [unclosed`,
+		"missing_port":        strings.Replace(validYAML, `port: "4019"`, `port: ""`, 1),
+		"missing_brain":       strings.Replace(validYAML, `eri_url: "http://eri.aerial"`, `eri_url: ""`, 1),
+		"eri":                 strings.Replace(validYAML, `eri_url: "http://eri.aerial"`, `eri_url: "http://eri-prospera.aerial"`, 1),
+		"missing_google":      strings.Replace(validYAML, `google_mcp_url: "http://google-mcp.aerial/mcp"`, `google_mcp_url: ""`, 1),
+		"missing_coven":       strings.Replace(validYAML, `coven_url: "http://coven.aerial"`, `coven_url: ""`, 1),
+		"missing_whisper":     strings.Replace(validYAML, `whisper_url: "http://voice.aerial"`, `whisper_url: ""`, 1),
+		"missing_channel":     strings.Replace(validYAML, `default_discord_channel: "prospera"`, `default_discord_channel: ""`, 1),
+		"missing_twilio_sid":  strings.Replace(validYAML, `twilio_account_sid: "AC1234567890"`, `twilio_account_sid: ""`, 1),
+		"missing_twilio_from": strings.Replace(validYAML, `twilio_from_number: "+15105550100"`, `twilio_from_number: ""`, 1),
+		"missing_webhook":     strings.Replace(validYAML, `public_webhook_base_url: "https://webhooks.example.com/"`, `public_webhook_base_url: ""`, 1),
+		"http_webhook":        strings.Replace(validYAML, `public_webhook_base_url: "https://webhooks.example.com/"`, `public_webhook_base_url: "http://webhooks.example.com"`, 1),
+		"bare_https_webhook":  strings.Replace(validYAML, `public_webhook_base_url: "https://webhooks.example.com/"`, `public_webhook_base_url: "https://"`, 1),
+		"missing_live":        strings.Replace(validYAML, `gemini_live_model: "gemini-3.8-live"`, `gemini_live_model: ""`, 1),
+		"missing_fallback":    strings.Replace(validYAML, `gemini_fallback_model: "gemini-3.1-flash-live-preview"`, `gemini_fallback_model: ""`, 1),
+		"missing_voice":       strings.Replace(validYAML, `gemini_voice_name: "Kore"`, `gemini_voice_name: ""`, 1),
+		"bad_window":          strings.Replace(validYAML, `callback_window_minutes: 10080`, `callback_window_minutes: 0`, 1),
+		"bad_calls":           strings.Replace(validYAML, `max_concurrent_calls: 2`, `max_concurrent_calls: 0`, 1),
+		"twilio": strings.Replace(
+			strings.Replace(validYAML, `twilio_account_sid: "AC1234567890"`, `twilio_account_sid: "AC_from_yaml"`, 1),
+			`twilio_from_number: "+15105550100"`, `twilio_from_number: "(510) 555-0999"`, 1,
+		),
+		"bad_twilio": strings.Replace(validYAML, `twilio_from_number: "+15105550100"`, `twilio_from_number: "not-a-number"`, 1),
 		"nats": validYAML + `nats_url: "nats://nats.aerial:4222"
 `,
 		"restate": validYAML + `restate_port: "9081"
@@ -174,7 +181,9 @@ func loadConfigValidBaseCases(paths map[string]string) []loadConfigFileValidCase
 			want: Config{
 				Port:                  "4019",
 				DatabaseURL:           "postgres://user:pass@localhost:5432/testdb",
+				TwilioAccountSID:      "AC1234567890",
 				TwilioAuthToken:       "tok-123",
+				TwilioFromNumber:      "+15105550100",
 				PublicWebhookBaseURL:  "https://webhooks.example.com",
 				GeminiAPIKey:          "key-123",
 				GeminiLiveModel:       "gemini-3.8-live",
@@ -200,6 +209,7 @@ func loadConfigValidBaseCases(paths map[string]string) []loadConfigFileValidCase
 			env: map[string]string{
 				"DATABASE_URL":           "postgres://user:pass@localhost:5432/testdb",
 				"GEMINI_HARNESS_API_KEY": "harness-key-456",
+				"TWILIO_AUTH_TOKEN":      "tok-123",
 				"ALLOW_FROM":             " , +15105550199 , ",
 			},
 			want: Config{
@@ -213,7 +223,9 @@ func loadConfigValidBaseCases(paths map[string]string) []loadConfigFileValidCase
 			path:   paths["valid"],
 			nilEnv: true,
 			env: map[string]string{
-				"DATABASE_URL": "postgres://user:pass@localhost:5432/testdb",
+				"DATABASE_URL":           "postgres://user:pass@localhost:5432/testdb",
+				"GEMINI_HARNESS_API_KEY": "key-123",
+				"TWILIO_AUTH_TOKEN":      "tok-123",
 			},
 			want: Config{
 				Port: "4019",
@@ -223,7 +235,9 @@ func loadConfigValidBaseCases(paths map[string]string) []loadConfigFileValidCase
 			name: "eri_url in yaml",
 			path: paths["eri"],
 			env: map[string]string{
-				"DATABASE_URL": "postgres://user:pass@localhost:5432/testdb",
+				"DATABASE_URL":           "postgres://user:pass@localhost:5432/testdb",
+				"GEMINI_HARNESS_API_KEY": "key-123",
+				"TWILIO_AUTH_TOKEN":      "tok-123",
 			},
 			want: Config{
 				Port:     "4019",
@@ -234,41 +248,13 @@ func loadConfigValidBaseCases(paths map[string]string) []loadConfigFileValidCase
 			name: "decomposed POSTGRES_PASSWORD resolution",
 			path: paths["valid"],
 			env: map[string]string{
-				"POSTGRES_PASSWORD": "secretpassword",
+				"POSTGRES_PASSWORD":      "secretpassword",
+				"GEMINI_HARNESS_API_KEY": "key-123",
+				"TWILIO_AUTH_TOKEN":      "tok-123",
 			},
 			want: Config{
 				Port:        "4019",
 				DatabaseURL: "postgres://aerial:secretpassword@postgres:5432/aerial?sslmode=disable",
-			},
-		},
-		{
-			name: "missing gemini live model allowed when api key unset",
-			path: paths["missing_live"],
-			env: map[string]string{
-				"DATABASE_URL": "postgres://user:pass@localhost:5432/testdb",
-			},
-			want: Config{
-				Port: "4019",
-			},
-		},
-		{
-			name: "missing gemini fallback model allowed when api key unset",
-			path: paths["missing_fallback"],
-			env: map[string]string{
-				"DATABASE_URL": "postgres://user:pass@localhost:5432/testdb",
-			},
-			want: Config{
-				Port: "4019",
-			},
-		},
-		{
-			name: "missing gemini voice name allowed when api key unset",
-			path: paths["missing_voice"],
-			env: map[string]string{
-				"DATABASE_URL": "postgres://user:pass@localhost:5432/testdb",
-			},
-			want: Config{
-				Port: "4019",
 			},
 		},
 	}
@@ -280,7 +266,9 @@ func loadConfigValidOverrideCases(paths map[string]string) []loadConfigFileValid
 			name: "twilio fields loaded from yaml when env unset",
 			path: paths["twilio"],
 			env: map[string]string{
-				"DATABASE_URL": "postgres://user:pass@localhost:5432/testdb",
+				"DATABASE_URL":           "postgres://user:pass@localhost:5432/testdb",
+				"GEMINI_HARNESS_API_KEY": "key-123",
+				"TWILIO_AUTH_TOKEN":      "tok-123",
 			},
 			want: Config{
 				Port:             "4019",
@@ -292,7 +280,9 @@ func loadConfigValidOverrideCases(paths map[string]string) []loadConfigFileValid
 			name: "nats_url loaded from yaml",
 			path: paths["nats"],
 			env: map[string]string{
-				"DATABASE_URL": "postgres://user:pass@localhost:5432/testdb",
+				"DATABASE_URL":           "postgres://user:pass@localhost:5432/testdb",
+				"GEMINI_HARNESS_API_KEY": "key-123",
+				"TWILIO_AUTH_TOKEN":      "tok-123",
 			},
 			want: Config{
 				Port:    "4019",
@@ -303,8 +293,10 @@ func loadConfigValidOverrideCases(paths map[string]string) []loadConfigFileValid
 			name: "nats_url in env overrides yaml",
 			path: paths["nats"],
 			env: map[string]string{
-				"DATABASE_URL": "postgres://user:pass@localhost:5432/testdb",
-				"NATS_URL":     "nats://override.aerial:4222",
+				"DATABASE_URL":           "postgres://user:pass@localhost:5432/testdb",
+				"GEMINI_HARNESS_API_KEY": "key-123",
+				"TWILIO_AUTH_TOKEN":      "tok-123",
+				"NATS_URL":               "nats://override.aerial:4222",
 			},
 			want: Config{
 				Port:    "4019",
@@ -315,7 +307,9 @@ func loadConfigValidOverrideCases(paths map[string]string) []loadConfigFileValid
 			name: "restate settings loaded from yaml",
 			path: paths["restate"],
 			env: map[string]string{
-				"DATABASE_URL": "postgres://user:pass@localhost:5432/testdb",
+				"DATABASE_URL":           "postgres://user:pass@localhost:5432/testdb",
+				"GEMINI_HARNESS_API_KEY": "key-123",
+				"TWILIO_AUTH_TOKEN":      "tok-123",
 			},
 			want: Config{
 				Port:                "4019",
@@ -329,10 +323,12 @@ func loadConfigValidOverrideCases(paths map[string]string) []loadConfigFileValid
 			name: "restate port and urls in env override yaml",
 			path: paths["restate"],
 			env: map[string]string{
-				"DATABASE_URL":        "postgres://user:pass@localhost:5432/testdb",
-				"RESTATE_PORT":        "9082",
-				"RESTATE_INGRESS_URL": "http://restate-env.aerial:8080/",
-				"RESTATE_ADMIN_URL":   "http://restate-env.aerial:9070/",
+				"DATABASE_URL":           "postgres://user:pass@localhost:5432/testdb",
+				"GEMINI_HARNESS_API_KEY": "key-123",
+				"TWILIO_AUTH_TOKEN":      "tok-123",
+				"RESTATE_PORT":           "9082",
+				"RESTATE_INGRESS_URL":    "http://restate-env.aerial:8080/",
+				"RESTATE_ADMIN_URL":      "http://restate-env.aerial:9070/",
 			},
 			want: Config{
 				Port:                "4019",
@@ -345,121 +341,19 @@ func loadConfigValidOverrideCases(paths map[string]string) []loadConfigFileValid
 	}
 }
 
+type loadConfigFileErrorCase struct {
+	name            string
+	path            string
+	env             map[string]string
+	wantErr         bool
+	wantErrContains string
+}
+
 func TestLoadConfigFile_Errors(t *testing.T) {
 	t.Parallel()
 	tmpDir := t.TempDir()
 	paths := setupLoadConfigFileFixtures(t, tmpDir)
-	tests := []struct {
-		name            string
-		path            string
-		env             map[string]string
-		wantErr         bool
-		wantErrContains string
-	}{
-		{
-			name:    "empty path error",
-			path:    "",
-			wantErr: true,
-		},
-		{
-			name:    "nonexistent file error",
-			path:    filepath.Join(tmpDir, "nonexistent.yaml"),
-			wantErr: true,
-		},
-		{
-			name:    "bad yaml syntax error",
-			path:    paths["bad"],
-			wantErr: true,
-		},
-		{
-			name:    "missing port error",
-			path:    paths["missing_port"],
-			wantErr: true,
-		},
-		{
-			name:    "missing brain url error",
-			path:    paths["missing_brain"],
-			wantErr: true,
-		},
-		{
-			name:    "missing google mcp url error",
-			path:    paths["missing_google"],
-			wantErr: true,
-		},
-		{
-			name:    "missing coven url error",
-			path:    paths["missing_coven"],
-			wantErr: true,
-		},
-		{
-			name:    "missing default discord channel error",
-			path:    paths["missing_channel"],
-			wantErr: true,
-		},
-		{
-			name: "missing live model error",
-			path: paths["missing_live"],
-			env: map[string]string{
-				"DATABASE_URL":           "postgres://localhost/test",
-				"GEMINI_HARNESS_API_KEY": "key-123",
-			},
-			wantErr:         true,
-			wantErrContains: "gemini_live_model",
-		},
-		{
-			name: "missing fallback model error",
-			path: paths["missing_fallback"],
-			env: map[string]string{
-				"DATABASE_URL":           "postgres://localhost/test",
-				"GEMINI_HARNESS_API_KEY": "key-123",
-			},
-			wantErr:         true,
-			wantErrContains: "gemini_fallback_model",
-		},
-		{
-			name: "missing voice name error",
-			path: paths["missing_voice"],
-			env: map[string]string{
-				"DATABASE_URL":           "postgres://localhost/test",
-				"GEMINI_HARNESS_API_KEY": "key-123",
-			},
-			wantErr:         true,
-			wantErrContains: "gemini_voice_name",
-		},
-		{
-			name:    "callback window <= 0 error",
-			path:    paths["bad_window"],
-			wantErr: true,
-		},
-		{
-			name:    "max concurrent calls <= 0 error",
-			path:    paths["bad_calls"],
-			wantErr: true,
-		},
-		{
-			name:    "missing database url error",
-			path:    paths["valid"],
-			env:     map[string]string{},
-			wantErr: true,
-		},
-		{
-			name: "invalid twilio from number error",
-			path: paths["bad_twilio"],
-			env: map[string]string{
-				"DATABASE_URL": "postgres://localhost/test",
-			},
-			wantErr: true,
-		},
-		{
-			name: "invalid allow from error",
-			path: paths["valid"],
-			env: map[string]string{
-				"DATABASE_URL": "postgres://localhost/test",
-				"ALLOW_FROM":   "invalid",
-			},
-			wantErr: true,
-		},
-	}
+	tests := loadConfigErrorCases(tmpDir, paths)
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -480,6 +374,63 @@ func TestLoadConfigFile_Errors(t *testing.T) {
 				require.NoError(t, err, "LoadConfigFile()")
 			}
 		})
+	}
+}
+
+func loadConfigErrorCases(tmpDir string, paths map[string]string) []loadConfigFileErrorCase {
+	validEnv := map[string]string{
+		"DATABASE_URL":           "postgres://localhost/test",
+		"GEMINI_HARNESS_API_KEY": "key-123",
+		"TWILIO_AUTH_TOKEN":      "tok-123",
+	}
+	return []loadConfigFileErrorCase{
+		{name: "empty path error", path: "", wantErr: true},
+		{name: "nonexistent file error", path: filepath.Join(tmpDir, "nonexistent.yaml"), wantErr: true},
+		{name: "bad yaml syntax error", path: paths["bad"], wantErr: true},
+		{name: "missing port error", path: paths["missing_port"], wantErr: true},
+		{name: "missing brain url error", path: paths["missing_brain"], wantErr: true},
+		{name: "missing google mcp url error", path: paths["missing_google"], wantErr: true},
+		{name: "missing coven url error", path: paths["missing_coven"], wantErr: true},
+		{name: "missing default discord channel error", path: paths["missing_channel"], wantErr: true},
+		{name: "missing twilio account sid error", path: paths["missing_twilio_sid"], wantErr: true, wantErrContains: "twilio_account_sid"},
+		{name: "missing public webhook base url error", path: paths["missing_webhook"], wantErr: true, wantErrContains: "public_webhook_base_url"},
+		{name: "non-https public webhook base url error", path: paths["http_webhook"], wantErr: true, wantErrContains: "https://"},
+		{name: "bare https public webhook base url error", path: paths["bare_https_webhook"], wantErr: true, wantErrContains: "https://"},
+		{name: "missing live model error", path: paths["missing_live"], wantErr: true, wantErrContains: "gemini_live_model"},
+		{name: "missing fallback model error", path: paths["missing_fallback"], wantErr: true, wantErrContains: "gemini_fallback_model"},
+		{name: "missing voice name error", path: paths["missing_voice"], wantErr: true, wantErrContains: "gemini_voice_name"},
+		{name: "callback window <= 0 error", path: paths["bad_window"], wantErr: true},
+		{name: "max concurrent calls <= 0 error", path: paths["bad_calls"], wantErr: true},
+		{
+			name:            "missing gemini api key error",
+			path:            paths["valid"],
+			env:             map[string]string{"DATABASE_URL": "postgres://localhost/test", "TWILIO_AUTH_TOKEN": "tok-123"},
+			wantErr:         true,
+			wantErrContains: "GEMINI_HARNESS_API_KEY",
+		},
+		{
+			name:            "missing twilio auth token error",
+			path:            paths["valid"],
+			env:             map[string]string{"DATABASE_URL": "postgres://localhost/test", "GEMINI_HARNESS_API_KEY": "key-123"},
+			wantErr:         true,
+			wantErrContains: "TWILIO_AUTH_TOKEN",
+		},
+		{
+			name:            "missing database url error",
+			path:            paths["valid"],
+			env:             map[string]string{"GEMINI_HARNESS_API_KEY": "key-123", "TWILIO_AUTH_TOKEN": "tok-123"},
+			wantErr:         true,
+			wantErrContains: "DATABASE_URL",
+		},
+		{name: "missing twilio from number error", path: paths["missing_twilio_from"], env: validEnv, wantErr: true, wantErrContains: "twilio_from_number"},
+		{name: "invalid twilio from number error", path: paths["bad_twilio"], env: validEnv, wantErr: true, wantErrContains: "twilio_from_number"},
+		{
+			name:            "invalid allow from error",
+			path:            paths["valid"],
+			env:             map[string]string{"DATABASE_URL": "postgres://localhost/test", "GEMINI_HARNESS_API_KEY": "key-123", "TWILIO_AUTH_TOKEN": "tok-123", "ALLOW_FROM": "invalid"},
+			wantErr:         true,
+			wantErrContains: "ALLOW_FROM",
+		},
 	}
 }
 
@@ -552,12 +503,12 @@ func TestLoadConfigFile_OptionalWhisperURL(t *testing.T) {
 	t.Parallel()
 	tmpDir := t.TempDir()
 	paths := setupLoadConfigFileFixtures(t, tmpDir)
-	getenv := func(key string) string {
-		if key == "DATABASE_URL" {
-			return "postgres://user:pass@localhost:5432/testdb"
-		}
-		return ""
+	env := map[string]string{
+		"DATABASE_URL":           "postgres://user:pass@localhost:5432/testdb",
+		"GEMINI_HARNESS_API_KEY": "key-123",
+		"TWILIO_AUTH_TOKEN":      "tok-123",
 	}
+	getenv := func(key string) string { return env[key] }
 
 	cfg, err := LoadConfigFile(paths["missing_whisper"], getenv)
 	require.NoError(t, err, "LoadConfigFile(missing_whisper)")
@@ -593,13 +544,13 @@ func TestRestartRequired(t *testing.T) {
 func TestLoadConfigFile_SMSReplyConfig(t *testing.T) {
 	t.Parallel()
 
-	baseYAML := "port: \"8080\"\neri_url: \"http://eri:8080\"\ngoogle_mcp_url: \"http://google-mcp:8080\"\ncoven_url: \"http://coven:4008\"\ndefault_discord_channel: \"prospera\"\ncallback_window_minutes: 30\nmax_concurrent_calls: 2\n"
-	getenv := func(key string) string {
-		if key == "DATABASE_URL" {
-			return "postgres://user:pass@localhost:5432/testdb"
-		}
-		return ""
+	baseYAML := "port: \"8080\"\neri_url: \"http://eri:8080\"\ngoogle_mcp_url: \"http://google-mcp:8080\"\ncoven_url: \"http://coven:4008\"\ndefault_discord_channel: \"prospera\"\ntwilio_account_sid: \"AC1234567890\"\ntwilio_from_number: \"+15105550100\"\npublic_webhook_base_url: \"https://webhooks.example.com\"\ngemini_live_model: \"gemini-3.8-live\"\ngemini_fallback_model: \"gemini-3.1-flash-live-preview\"\ngemini_voice_name: \"Kore\"\ncallback_window_minutes: 30\nmax_concurrent_calls: 2\n"
+	env := map[string]string{
+		"DATABASE_URL":           "postgres://user:pass@localhost:5432/testdb",
+		"GEMINI_HARNESS_API_KEY": "key-123",
+		"TWILIO_AUTH_TOKEN":      "tok-123",
 	}
+	getenv := func(key string) string { return env[key] }
 
 	tests := []struct {
 		name            string
@@ -647,13 +598,13 @@ func TestLoadConfigFile_SMSReplyConfig(t *testing.T) {
 func TestLoadConfigFile_NumberInstructionsDir(t *testing.T) {
 	t.Parallel()
 
-	baseYAML := "port: \"8080\"\neri_url: \"http://eri:8080\"\ngoogle_mcp_url: \"http://google-mcp:8080\"\ncoven_url: \"http://coven:4008\"\ndefault_discord_channel: \"prospera\"\ncallback_window_minutes: 30\nmax_concurrent_calls: 2\n"
-	getenv := func(key string) string {
-		if key == "DATABASE_URL" {
-			return "postgres://user:pass@localhost:5432/testdb"
-		}
-		return ""
+	baseYAML := "port: \"8080\"\neri_url: \"http://eri:8080\"\ngoogle_mcp_url: \"http://google-mcp:8080\"\ncoven_url: \"http://coven:4008\"\ndefault_discord_channel: \"prospera\"\ntwilio_account_sid: \"AC1234567890\"\ntwilio_from_number: \"+15105550100\"\npublic_webhook_base_url: \"https://webhooks.example.com\"\ngemini_live_model: \"gemini-3.8-live\"\ngemini_fallback_model: \"gemini-3.1-flash-live-preview\"\ngemini_voice_name: \"Kore\"\ncallback_window_minutes: 30\nmax_concurrent_calls: 2\n"
+	env := map[string]string{
+		"DATABASE_URL":           "postgres://user:pass@localhost:5432/testdb",
+		"GEMINI_HARNESS_API_KEY": "key-123",
+		"TWILIO_AUTH_TOKEN":      "tok-123",
 	}
+	getenv := func(key string) string { return env[key] }
 
 	tests := []struct {
 		name      string

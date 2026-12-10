@@ -140,7 +140,7 @@ func NormalizeE164(raw string) (string, error) {
 func parseFromNumber(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return "", nil
+		return "", oops.In(errDomain).Errorf("config: twilio_from_number is required")
 	}
 	normFrom, err := NormalizeE164(trimmed)
 	if err != nil {
@@ -191,7 +191,7 @@ func parseSMSReplyAllowlist(raw []string) ([]string, error) {
 	return allowed, nil
 }
 
-func validateProsperaYAML(ycfg ProsperaYAMLConfig, cleanPath string, eriURL string, geminiKey string) error {
+func validateProsperaYAML(ycfg ProsperaYAMLConfig, cleanPath string, eriURL string) error {
 	if strings.TrimSpace(ycfg.Port) == "" {
 		return oops.In(errDomain).Errorf("config: port is required in %s", cleanPath)
 	}
@@ -207,16 +207,24 @@ func validateProsperaYAML(ycfg ProsperaYAMLConfig, cleanPath string, eriURL stri
 	if strings.TrimSpace(ycfg.DefaultDiscordChannel) == "" {
 		return oops.In(errDomain).Errorf("config: default_discord_channel is required in %s", cleanPath)
 	}
-	if geminiKey != "" {
-		if strings.TrimSpace(ycfg.GeminiLiveModel) == "" {
-			return oops.In(errDomain).Errorf("config: gemini_live_model is required in %s", cleanPath)
-		}
-		if strings.TrimSpace(ycfg.GeminiFallbackModel) == "" {
-			return oops.In(errDomain).Errorf("config: gemini_fallback_model is required in %s", cleanPath)
-		}
-		if strings.TrimSpace(ycfg.GeminiVoiceName) == "" {
-			return oops.In(errDomain).Errorf("config: gemini_voice_name is required in %s", cleanPath)
-		}
+	if strings.TrimSpace(ycfg.TwilioAccountSID) == "" {
+		return oops.In(errDomain).Errorf("config: twilio_account_sid is required in %s", cleanPath)
+	}
+	publicWebhookBaseURL := strings.TrimRight(strings.TrimSpace(ycfg.PublicWebhookBaseURL), "/")
+	if publicWebhookBaseURL == "" {
+		return oops.In(errDomain).Errorf("config: public_webhook_base_url is required in %s", cleanPath)
+	}
+	if !strings.HasPrefix(publicWebhookBaseURL, "https://") || len(publicWebhookBaseURL) <= len("https://") {
+		return oops.In(errDomain).Errorf("config: public_webhook_base_url must be an https:// URL in %s", cleanPath)
+	}
+	if strings.TrimSpace(ycfg.GeminiLiveModel) == "" {
+		return oops.In(errDomain).Errorf("config: gemini_live_model is required in %s", cleanPath)
+	}
+	if strings.TrimSpace(ycfg.GeminiFallbackModel) == "" {
+		return oops.In(errDomain).Errorf("config: gemini_fallback_model is required in %s", cleanPath)
+	}
+	if strings.TrimSpace(ycfg.GeminiVoiceName) == "" {
+		return oops.In(errDomain).Errorf("config: gemini_voice_name is required in %s", cleanPath)
 	}
 	if ycfg.CallbackWindowMinutes <= 0 {
 		return oops.In(errDomain).Errorf("config: callback_window_minutes must be positive in %s", cleanPath)
@@ -282,10 +290,18 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 
 	eriURL := strings.TrimSpace(ycfg.EriURL)
 
-	geminiKey := strings.TrimSpace(getenv("GEMINI_HARNESS_API_KEY"))
-
-	if err = validateProsperaYAML(ycfg, cleanPath, eriURL, geminiKey); err != nil {
+	if err = validateProsperaYAML(ycfg, cleanPath, eriURL); err != nil {
 		return nil, err
+	}
+
+	geminiKey := strings.TrimSpace(getenv("GEMINI_HARNESS_API_KEY"))
+	if geminiKey == "" {
+		return nil, oops.In(errDomain).Errorf("config: GEMINI_HARNESS_API_KEY is required")
+	}
+
+	twilioAuthToken := strings.TrimSpace(getenv("TWILIO_AUTH_TOKEN"))
+	if twilioAuthToken == "" {
+		return nil, oops.In(errDomain).Errorf("config: TWILIO_AUTH_TOKEN is required")
 	}
 
 	publicWebhookBaseURL := strings.TrimRight(strings.TrimSpace(ycfg.PublicWebhookBaseURL), "/")
@@ -332,7 +348,7 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 		NATSURL:               natsURL,
 		DatabaseURL:           dbURL,
 		TwilioAccountSID:      strings.TrimSpace(ycfg.TwilioAccountSID),
-		TwilioAuthToken:       strings.TrimSpace(getenv("TWILIO_AUTH_TOKEN")),
+		TwilioAuthToken:       twilioAuthToken,
 		TwilioFromNumber:      fromNum,
 		PublicWebhookBaseURL:  publicWebhookBaseURL,
 		GeminiAPIKey:          geminiKey,
