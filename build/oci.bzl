@@ -1,7 +1,12 @@
 """Rules and macros for building and transitioning Aerial OCI container images."""
 
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load", "oci_push")
+load("@rules_oci//oci:defs.bzl", "oci_image", "oci_image_index", "oci_load", "oci_push")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+
+MULTIARCH_PLATFORMS = [
+    "@rules_go//go/toolchain:linux_amd64",
+    "@rules_go//go/toolchain:linux_arm64",
+]
 
 def _go_prod_cover_transition_impl(_settings, _attr):
     return {
@@ -94,6 +99,9 @@ def _build_covdata_impl(ctx):
     go = ctx.toolchains["@rules_go//go:toolchain"]
     out = ctx.actions.declare_file("covdata")
     goroot = go.sdk.root_file.dirname
+    goarch = "arm64" if ctx.target_platform_has_constraint(
+        ctx.attr._arm64_constraint[platform_common.ConstraintValueInfo],
+    ) else "amd64"
     ctx.actions.run_shell(
         outputs = [out],
         inputs = depset([go.sdk.go, go.sdk.package_list, go.sdk.root_file], transitive = [go.sdk.srcs, go.sdk.tools, go.sdk.libs, go.sdk.headers]),
@@ -102,9 +110,12 @@ def _build_covdata_impl(ctx):
             export GOROOT="$PWD/{goroot}"
             export GOCACHE="$PWD/.gocache"
             export CGO_ENABLED=0
+            export GOOS=linux
+            export GOARCH={goarch}
             "{go_bin}" build -trimpath -ldflags='-s -w' -o "{out}" cmd/covdata
         """.format(
             goroot = goroot,
+            goarch = goarch,
             go_bin = go.sdk.go.path,
             out = out.path,
         ),
@@ -114,8 +125,62 @@ def _build_covdata_impl(ctx):
 
 build_covdata = rule(
     implementation = _build_covdata_impl,
+    attrs = {
+        "_arm64_constraint": attr.label(default = "@platforms//cpu:arm64"),
+    },
     toolchains = ["@rules_go//go:toolchain"],
 )
+
+def _exec_files_impl(ctx):
+    return [DefaultInfo(files = depset(transitive = [src[DefaultInfo].files for src in ctx.attr.srcs]))]
+
+exec_files = rule(
+    implementation = _exec_files_impl,
+    attrs = {
+        "srcs": attr.label_list(
+            allow_files = True,
+            cfg = "exec",
+        ),
+    },
+)
+
+def aerial_oci_image(
+        name,
+        image_prefix = "aerial",
+        multiarch = True,
+        **kwargs):
+    """Builds an OCI container image (and multi-arch index by default) with load/push targets.
+
+    Args:
+        name: Top-level publishable target name.
+        image_prefix: Image repository prefix.
+        multiarch: When True, wraps <name>_image in a linux/amd64 + linux/arm64 oci_image_index.
+        **kwargs: Arguments passed to oci_image.
+    """
+    image_name = name + "_image" if multiarch else name
+    oci_image(
+        name = image_name,
+        **kwargs
+    )
+
+    if multiarch:
+        oci_image_index(
+            name = name,
+            images = [":" + image_name],
+            platforms = MULTIARCH_PLATFORMS,
+        )
+
+    oci_load(
+        name = "load_" + name,
+        image = ":" + image_name,
+        repo_tags = ["ghcr.io/azylman/" + image_prefix + "-" + name + ":local"],
+    )
+
+    oci_push(
+        name = "push_" + name,
+        image = ":" + name,
+        repository = "ghcr.io/azylman/" + image_prefix + "-" + name,
+    )
 
 def aerial_go_image(
         name,
@@ -131,6 +196,7 @@ def aerial_go_image(
         env = None,
         exposed_ports = ["8080/tcp"],
         image_prefix = "aerial",
+        multiarch = True,
         **kwargs):
     """Builds an OCI container image for an Aerial Go service binary.
 
@@ -148,6 +214,7 @@ def aerial_go_image(
         env: Environment variables map.
         exposed_ports: List of exposed network ports.
         image_prefix: Image repository prefix.
+        multiarch: When True, builds a linux/amd64 + linux/arm64 oci_image_index.
         **kwargs: Additional arguments passed to oci_image.
     """
     if binary == None:
@@ -192,7 +259,7 @@ def aerial_go_image(
 
     # Distroless rules_oci images omit shells/curl/wget and Docker-level HEALTHCHECK directives;
     # Kubernetes livenessProbe and readinessProbe HTTP checks in k8s/*.yaml supervise service health.
-    oci_image(
+    aerial_oci_image(
         name = name,
         base = base,
         tars = tars,
@@ -202,17 +269,7 @@ def aerial_go_image(
         exposed_ports = exposed_ports,
         user = user,
         workdir = workdir,
+        image_prefix = image_prefix,
+        multiarch = multiarch,
         **kwargs
-    )
-
-    oci_load(
-        name = "load_" + name,
-        image = ":" + name,
-        repo_tags = ["ghcr.io/azylman/" + image_prefix + "-" + name + ":local"],
-    )
-
-    oci_push(
-        name = "push_" + name,
-        image = ":" + name,
-        repository = "ghcr.io/azylman/" + image_prefix + "-" + name,
     )
