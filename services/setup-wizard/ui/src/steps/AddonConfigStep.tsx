@@ -3,6 +3,7 @@ import type { ConfigureAddonRequest, ConfigureAddonResponse, SocialAccountInput 
 import { ADDON_LOGOS, DEFAULT_ADDON_LOGO } from '../components/AddonIcons';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore } from '../store/wizardStore';
+import { isAddonConfigured } from './AddonsPickerStep';
 import './addon-ready-steps.css';
 
 interface BlueskyAccountDraft {
@@ -36,6 +37,28 @@ const ADDON_TITLES: Readonly<Record<string, string>> = {
   twilio: 'Twilio',
   custom: 'Add Your Own',
 };
+
+const ADDON_SHORT_TITLES: Readonly<Record<string, string>> = {
+  google: 'Google',
+  bluesky: 'Bluesky',
+  x: 'X',
+  homeassistant: 'Home Assistant',
+  cloudflare: 'Cloudflare',
+  twilio: 'Twilio',
+  custom: 'Custom',
+};
+
+const SUBSTEP_CHECK_ICON = (
+  <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+    <path
+      d="M2.5 6.2L4.9 8.6L9.5 3.4"
+      stroke="currentColor"
+      strokeWidth="2.1"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
 
 const ADDON_SUBTITLES: Readonly<Record<string, string>> = {
   google: 'Connect Gmail and Google Calendar with optional proactive email & calendar monitoring.',
@@ -87,6 +110,7 @@ export default function AddonConfigStep() {
   const setStep = useWizardStore((s) => s.setStep);
 
   const [queueIndex, setQueueIndex] = useState(0);
+  const [savedAddons, setSavedAddons] = useState<Record<string, boolean>>({});
   const [submitState, setSubmitState] = useState<SubmitState>({ kind: 'idle' });
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
 
@@ -290,6 +314,7 @@ export default function AddonConfigStep() {
     setSubmitState({ kind: 'submitting' });
     try {
       const response = await apiClient.configureAddon(currentAddon, buildRequest());
+      setSavedAddons((prev) => ({ ...prev, [currentAddon]: true }));
       setSubmitState({
         kind: 'success',
         response,
@@ -321,9 +346,40 @@ export default function AddonConfigStep() {
   return (
     <section className="screen-card" aria-labelledby="step-addon-config-heading">
       <div className="screen-hero">
-        <span className="step-pill" aria-live="polite">
-          App {safeIndex + 1} of {selectedAddons.length}
-        </span>
+        <nav className="addon-subprogress" aria-label="Selected apps progress">
+          {selectedAddons.map((addon, idx) => {
+            const isActive = idx === safeIndex;
+            const isDone = Boolean(savedAddons[addon]) || isAddonConfigured(addon, status);
+            const shortTitle = ADDON_SHORT_TITLES[addon] ?? ADDON_TITLES[addon] ?? addon;
+            const icon = ADDON_LOGOS[addon] ?? DEFAULT_ADDON_LOGO;
+            return (
+              <button
+                key={addon}
+                type="button"
+                className="addon-substep"
+                aria-current={isActive ? 'step' : undefined}
+                aria-label={`${shortTitle}${isDone ? ' (configured)' : ''}`}
+                data-active={isActive ? 'true' : 'false'}
+                data-completed={isDone ? 'true' : 'false'}
+                onClick={() => {
+                  setQueueIndex(idx);
+                  setSubmitState({ kind: 'idle' });
+                  setCopyState('idle');
+                }}
+              >
+                <span className="addon-substep-icon" aria-hidden="true">
+                  {icon}
+                </span>
+                <span className="addon-substep-label">{shortTitle}</span>
+                {isDone ? (
+                  <span className="addon-substep-check" aria-hidden="true">
+                    {SUBSTEP_CHECK_ICON}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </nav>
         <div className="hero-badge hero-badge-accent" aria-hidden="true">
           {heroIcon}
         </div>
