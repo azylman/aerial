@@ -1,4 +1,4 @@
-h1:Bcf1FFZGsN63bO22V1pmKHbwjXsbX6omQINryz/k/eQ=
+h1:K5Ka95bwfUCbtV7Pa+z0+5kQNt+Lso9aXrmEdp1PiPU=
 20261001221347_baseline.sql h1:uwrTrII8CWvC/4E6FLZx5vGvYuO48AxqjCh+Wi/43kg=
 20261002155428_add_pr_registry.sql h1:tfYt/SDhTn/o/uTIcpHMD+XnpPELqiYySBkrwS+imJQ=
 20261002164500_add_river_queue.sql h1:TOtzV6uJrR9mibPzmVN8RRQ7fVAS95WmFLTvMQ9vETk=
@@ -67,3 +67,4 @@ h1:Bcf1FFZGsN63bO22V1pmKHbwjXsbX6omQINryz/k/eQ=
 20261209233049_add_event_triggers_matchers.sql h1:eysp9sGpWBC03+Rf7vxJ4oWVtQfROzcbWiXLEatk1oE=
 20261210042033_add_silent_to_watches_and_oneshots.sql h1:WDSjhayYIf3ALFeiekH4umuGlSYIpvNkIVYP32iVdLc=
 20261210044018_add_silent_and_watermark_to_cron_schedules.sql h1:OO/pohHTtmlO5FkIBTuD8+qBKYjIqHafWLJcp8nbnuc=
+20261210054828_drop_heartbeat_schedules.sql h1:hHE/EyVZ3a81CNDwW/k3/nIriDMZfyiljvI6bjtoTIQ=
