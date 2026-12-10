@@ -1660,7 +1660,7 @@ spec:
       initContainers:
         - args:
             - --repo=${AERIAL_REPO_URL:=https://github.com/azylman/aerial.git}
-            - --ref=main
+            - --ref=${AERIAL_CORE_REF:=main}
             - --root=/share/.sync/aerial
             - --link=/share/aerial
             - --period=30s
