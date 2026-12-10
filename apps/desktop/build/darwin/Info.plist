@@ -8,6 +8,8 @@
   <string>Aerial</string>
   <key>CFBundleExecutable</key>
   <string>Aerial</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
   <string>io.aerial.desktop</string>
   <key>CFBundleInfoDictionaryVersion</key>
@@ -22,8 +24,6 @@
   <string>1</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.5</string>
-  <key>LSUIElement</key>
-  <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSAppTransportSecurity</key>
