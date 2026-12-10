@@ -116,10 +116,11 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: |
-          sudo bash deploy/local/scripts/build-vm-chroot.sh \
-            --arch "${ARCH}" \
-            --output "output-aerial-local-${ARCH}/aerial-k3s-${ARCH}.qcow2" \
-            --rootfs-tar "output-aerial-local-${ARCH}/aerial-k3s-${ARCH}-rootfs.tar.gz"
+          args=(--arch "${ARCH}" --output "output-aerial-local-${ARCH}/aerial-k3s-${ARCH}.qcow2")
+          if [[ "${ARCH}" == "amd64" ]]; then
+            args+=(--rootfs-tar "output-aerial-local-amd64/aerial-k3s-amd64-rootfs.tar.gz")
+          fi
+          sudo bash deploy/local/scripts/build-vm-chroot.sh "${args[@]}"
 
       - name: Smoke Test Local VM Image (${{ matrix.arch }})
         env:
@@ -131,9 +132,16 @@ jobs:
         uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
           name: aerial-k3s-${{ matrix.arch }}
-          path: |
-            output-aerial-local-${{ matrix.arch }}/aerial-k3s-${{ matrix.arch }}.qcow2
-            output-aerial-local-${{ matrix.arch }}/aerial-k3s-${{ matrix.arch }}-rootfs.tar.gz
+          path: output-aerial-local-${{ matrix.arch }}/aerial-k3s-${{ matrix.arch }}.qcow2
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload WSL2 Rootfs Artifact (amd64)
+        if: matrix.arch == 'amd64'
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: aerial-k3s-amd64-rootfs
+          path: output-aerial-local-amd64/aerial-k3s-amd64-rootfs.tar.gz
           if-no-files-found: error
           retention-days: 7
 
@@ -159,13 +167,11 @@ jobs:
         run: |
           cd dist
           : > SHA256SUMS
-          for arch in arm64 amd64; do
-            for file in "aerial-k3s-${arch}.qcow2" "aerial-k3s-${arch}-rootfs.tar.gz"; do
-              sha256sum "${file}" >> SHA256SUMS
-              split -b 1900M -d -a 2 "${file}" "${file}.part"
-              sha256sum "${file}.part"* >> SHA256SUMS
-              rm -f "${file}"
-            done
+          for file in aerial-k3s-arm64.qcow2 aerial-k3s-amd64.qcow2 aerial-k3s-amd64-rootfs.tar.gz; do
+            sha256sum "${file}" >> SHA256SUMS
+            split -b 1900M -d -a 2 "${file}" "${file}.part"
+            sha256sum "${file}.part"* >> SHA256SUMS
+            rm -f "${file}"
           done
 
       - name: Publish GitHub Release
@@ -197,8 +203,7 @@ jobs:
             "${target_args[@]}" \
             dist/aerial-k3s-arm64.qcow2.part* \
             dist/aerial-k3s-amd64.qcow2.part* \
-            dist/aerial-k3s-arm64-rootfs.tar.gz.part* \
             dist/aerial-k3s-amd64-rootfs.tar.gz.part* \
             dist/SHA256SUMS \
             --title "Aerial Local VM ${tag}" \
-            --notes "Pre-baked Ubuntu 26.04 LTS + k3s + Flux + Setup Wizard local VM images and WSL2 rootfs tarballs (arm64 and amd64)."
+            --notes "Pre-baked Ubuntu 26.04 LTS + k3s + Flux + Setup Wizard local VM images (arm64 and amd64) and WSL2 rootfs tarball (amd64)."
