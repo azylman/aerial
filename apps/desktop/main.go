@@ -4,8 +4,10 @@ package main
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"time"
 
@@ -20,10 +22,30 @@ var (
 )
 
 func main() {
+	closeLog := configureLogging()
+	defer closeLog()
+
 	if err := run(context.Background()); err != nil {
 		slog.Error("aerial desktop exited with error", "error", err)
 		os.Exit(1)
 	}
+}
+
+func configureLogging() func() {
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return func() {}
+	}
+	logDir := filepath.Join(homeDir, "Library", "Logs", "Aerial")
+	if err := os.MkdirAll(logDir, 0o700); err != nil {
+		return func() {}
+	}
+	f, err := os.OpenFile(filepath.Join(logDir, "desktop.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return func() {}
+	}
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.MultiWriter(os.Stderr, f), nil)))
+	return func() { _ = f.Close() }
 }
 
 func run(ctx context.Context) error {
@@ -34,7 +56,19 @@ func run(ctx context.Context) error {
 	supportDir := filepath.Join(homeDir, "Library", "Application Support", "Aerial")
 	imageDir := filepath.Join(supportDir, "images")
 
-	driver, err := vm.NewLimaDriver(vm.LimaDriverConfig{})
+	execPath, err := os.Executable()
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "resolve desktop executable path")
+	}
+	if resolved, evalErr := filepath.EvalSymlinks(execPath); evalErr == nil {
+		execPath = resolved
+	}
+
+	limaCfg, err := vm.DefaultLimaDriverConfig(homeDir, execPath, exec.LookPath)
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "resolve Lima VM driver configuration")
+	}
+	driver, err := vm.NewLimaDriver(limaCfg)
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "initialize Lima VM driver")
 	}

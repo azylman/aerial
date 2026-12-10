@@ -85,6 +85,73 @@ func TestDefaultLimaHome(t *testing.T) {
 	assert.Equal(t, filepath.Join("/Users/tester", "Library", "Application Support", "Aerial", "lima"), got)
 }
 
+func TestResolveLimaCtlPath_BundledApp(t *testing.T) {
+	t.Parallel()
+
+	appRoot := filepath.Join(t.TempDir(), "Aerial.app", "Contents")
+	execPath := filepath.Join(appRoot, "MacOS", "Aerial")
+	bundledLima := filepath.Join(appRoot, "Resources", "lima", "bin", "limactl")
+	require.NoError(t, os.MkdirAll(filepath.Dir(execPath), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Dir(bundledLima), 0o755))
+	require.NoError(t, os.WriteFile(bundledLima, []byte("#!/bin/sh\n"), 0o755))
+
+	got, err := ResolveLimaCtlPath(execPath, func(string) (string, error) {
+		return "/should/not/be/called/limactl", nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, bundledLima, got)
+}
+
+func TestResolveLimaCtlPath_FallbackToLookPath(t *testing.T) {
+	t.Parallel()
+
+	got, err := ResolveLimaCtlPath(filepath.Join(t.TempDir(), "Aerial"), func(name string) (string, error) {
+		assert.Equal(t, "limactl", name)
+		return "/opt/homebrew/bin/limactl", nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "/opt/homebrew/bin/limactl", got)
+}
+
+func TestResolveLimaCtlPath_NotFound(t *testing.T) {
+	t.Parallel()
+
+	_, err := ResolveLimaCtlPath(filepath.Join(t.TempDir(), "Aerial"), func(string) (string, error) {
+		return "", errors.New("not found")
+	})
+	require.ErrorContains(t, err, "bundled limactl not found")
+}
+
+func TestDefaultLimaDriverConfig(t *testing.T) {
+	t.Parallel()
+
+	homeDir := t.TempDir()
+	appRoot := filepath.Join(t.TempDir(), "Aerial.app", "Contents")
+	execPath := filepath.Join(appRoot, "MacOS", "Aerial")
+	bundledLima := filepath.Join(appRoot, "Resources", "lima", "bin", "limactl")
+	require.NoError(t, os.MkdirAll(filepath.Dir(bundledLima), 0o755))
+	require.NoError(t, os.WriteFile(bundledLima, []byte("#!/bin/sh\n"), 0o755))
+
+	cfg, err := DefaultLimaDriverConfig(homeDir, execPath, nil)
+	require.NoError(t, err)
+	assert.Equal(t, bundledLima, cfg.LimaCtlPath)
+	assert.Equal(t, DefaultLimaHome(homeDir), cfg.LimaHome)
+
+	driver, err := NewLimaDriver(cfg)
+	require.NoError(t, err)
+	assert.NotNil(t, driver)
+}
+
+func TestDefaultLimaDriverConfig_Errors(t *testing.T) {
+	t.Parallel()
+
+	_, err := DefaultLimaDriverConfig("", "/Applications/Aerial.app/Contents/MacOS/Aerial", nil)
+	require.ErrorContains(t, err, "home directory is required")
+
+	_, err = DefaultLimaDriverConfig(t.TempDir(), filepath.Join(t.TempDir(), "Aerial"), nil)
+	require.ErrorContains(t, err, "bundled limactl not found")
+}
+
 func TestNewLimaDriver_Validation(t *testing.T) {
 	t.Parallel()
 

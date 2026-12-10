@@ -99,27 +99,6 @@ func InsertOneShotSchedule(ctx context.Context, database *sql.DB, s model.OneSho
 	return err
 }
 
-// SyncLegacyHeartbeats idempotently imports any rows from legacy heartbeat_schedules
-// into cron_schedules (silent = TRUE). On conflict, it preserves all mutable fields
-// edited in cron_schedules and only advances next_run_at and last_completed_at monotonically.
-func SyncLegacyHeartbeats(ctx context.Context, database *sql.DB) error {
-	ctx, err := normCtxAndDB(ctx, database)
-	if err != nil {
-		return err
-	}
-	query := `INSERT INTO cron_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, effort, created_at, silent, last_completed_at)
-SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, effort, created_at, TRUE, last_completed_at
-FROM heartbeat_schedules
-ON CONFLICT (id) DO UPDATE SET
-	next_run_at = GREATEST(cron_schedules.next_run_at, EXCLUDED.next_run_at),
-	last_completed_at = GREATEST(cron_schedules.last_completed_at, EXCLUDED.last_completed_at)`
-	_, err = database.ExecContext(ctx, query)
-	if err != nil {
-		return oops.In(errDomain).Wrapf(err, "sync legacy heartbeats into cron_schedules")
-	}
-	return nil
-}
-
 type rowScanner interface {
 	Scan(dest ...any) error
 }
@@ -329,7 +308,7 @@ func DeleteSchedule(ctx context.Context, database *sql.DB, scheduleID string) (b
 		return false, err
 	}
 	var total int64
-	for _, tbl := range []string{"cron_schedules", "one_shot_schedules", "heartbeat_schedules", "event_triggers"} {
+	for _, tbl := range []string{"cron_schedules", "one_shot_schedules", "event_triggers"} {
 		res, err := database.ExecContext(ctx, "DELETE FROM "+tbl+" WHERE id = $1", scheduleID)
 		if err != nil {
 			return false, err
@@ -494,7 +473,7 @@ func getScheduleRunWhere(ctx context.Context, database *sql.DB, label, key, quer
 	return &r, nil
 }
 
-// GetScheduleAgent finds the owning agent of a schedule across cron, one-shot, heartbeat, and event trigger tables.
+// GetScheduleAgent finds the owning agent of a schedule across cron, one-shot, and event trigger tables.
 func GetScheduleAgent(ctx context.Context, database *sql.DB, id string) (string, error) {
 	ctx, err := normCtxAndDB(ctx, database)
 	if err != nil {
@@ -504,7 +483,7 @@ func GetScheduleAgent(ctx context.Context, database *sql.DB, id string) (string,
 	if id == "" {
 		return "", oops.In(errDomain).Errorf("schedule_id cannot be empty")
 	}
-	for _, tbl := range []string{"cron_schedules", "one_shot_schedules", "heartbeat_schedules", "event_triggers"} {
+	for _, tbl := range []string{"cron_schedules", "one_shot_schedules", "event_triggers"} {
 		query := fmt.Sprintf("SELECT agent FROM %s WHERE id = $1", tbl)
 		var agent string
 		err := database.QueryRowContext(ctx, query, id).Scan(&agent)

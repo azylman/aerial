@@ -67,6 +67,43 @@ func DefaultLimaHome(homeDir string) string {
 	return filepath.Join(homeDir, "Library", "Application Support", "Aerial", "lima")
 }
 
+// ResolveLimaCtlPath locates the limactl binary bundled inside Aerial.app relative to execPath,
+// falling back to lookPath("limactl") when running outside an app bundle (e.g. local development).
+func ResolveLimaCtlPath(execPath string, lookPath func(string) (string, error)) (string, error) {
+	trimmed := strings.TrimSpace(execPath)
+	var bundled string
+	if trimmed != "" {
+		bundled = filepath.Clean(filepath.Join(filepath.Dir(trimmed), "..", "Resources", "lima", "bin", "limactl"))
+		if info, err := os.Stat(bundled); err == nil && !info.IsDir() {
+			return bundled, nil
+		}
+	}
+	if lookPath != nil {
+		if found, err := lookPath("limactl"); err == nil && strings.TrimSpace(found) != "" {
+			return found, nil
+		}
+	}
+	return "", oops.In(errDomain).
+		With("exec_path", trimmed).
+		With("bundled_path", bundled).
+		New("bundled limactl not found and limactl is not in PATH")
+}
+
+// DefaultLimaDriverConfig resolves the bundled limactl path and isolated LIMA_HOME for Aerial.app.
+func DefaultLimaDriverConfig(homeDir, execPath string, lookPath func(string) (string, error)) (LimaDriverConfig, error) {
+	if strings.TrimSpace(homeDir) == "" {
+		return LimaDriverConfig{}, oops.In(errDomain).New("home directory is required")
+	}
+	limaCtlPath, err := ResolveLimaCtlPath(execPath, lookPath)
+	if err != nil {
+		return LimaDriverConfig{}, err
+	}
+	return LimaDriverConfig{
+		LimaCtlPath: limaCtlPath,
+		LimaHome:    DefaultLimaHome(homeDir),
+	}, nil
+}
+
 // NewLimaDriver constructs a validated LimaDriver.
 func NewLimaDriver(cfg LimaDriverConfig) (*LimaDriver, error) {
 	if strings.TrimSpace(cfg.LimaCtlPath) == "" {
