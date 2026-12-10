@@ -1870,6 +1870,266 @@ spec:
   type: ClusterIP
 ---
 apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: perses-config
+  namespace: default
+data:
+  config.yaml: |
+    api_prefix: "/perses"
+    database:
+      file:
+        folder: "/tmp/perses-db"
+        extension: "yaml"
+    provisioning:
+      interval: "30s"
+      folders:
+        - "/etc/perses/provisioning"
+        - "/share/aerial/services/perses/dashboards"
+        - "/share/aerial-config/services/perses/dashboards"
+    security:
+      enable_auth: false
+  project-aerial.yaml: |
+    kind: Project
+    metadata:
+      name: aerial
+    spec:
+      display:
+        name: "Aerial"
+  datasource-victoriametrics.yaml: |
+    kind: GlobalDatasource
+    metadata:
+      name: victoriametrics
+    spec:
+      default: true
+      display:
+        name: "VictoriaMetrics"
+      plugin:
+        kind: PrometheusDatasource
+        spec:
+          proxy:
+            kind: HTTPProxy
+            spec:
+              url: "http://victoriametrics:8428"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    reloader.stakater.com/auto: "true"
+  labels:
+    app.kubernetes.io/name: perses
+  name: perses
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: perses
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: perses
+    spec:
+      containers:
+        - args:
+            - --config=/etc/perses/config.yaml
+            - --web.listen-address=:8080
+          image: persesdev/perses:v0.55.1
+          livenessProbe:
+            httpGet:
+              path: /perses/api/config
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          name: perses
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /perses/api/config
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 25m
+              memory: 64Mi
+          volumeMounts:
+            - mountPath: /tmp/perses-db
+              name: perses-db
+            - mountPath: /etc/perses/config.yaml
+              name: perses-config
+              readOnly: true
+              subPath: config.yaml
+            - mountPath: /etc/perses/provisioning/project-aerial.yaml
+              name: perses-config
+              readOnly: true
+              subPath: project-aerial.yaml
+            - mountPath: /etc/perses/provisioning/datasource-victoriametrics.yaml
+              name: perses-config
+              readOnly: true
+              subPath: datasource-victoriametrics.yaml
+            - mountPath: /share
+              name: share
+              readOnly: true
+      initContainers:
+        - args:
+            - --repo=${AERIAL_REPO_URL:=https://github.com/azylman/aerial.git}
+            - --ref=main
+            - --root=/share/.sync/aerial
+            - --link=/share/aerial
+            - --period=30s
+          env:
+            - name: GIT_CONFIG_COUNT
+              value: "1"
+            - name: GIT_CONFIG_KEY_0
+              value: safe.directory
+            - name: GIT_CONFIG_VALUE_0
+              value: '*'
+            - name: GITSYNC_GITHUB_APP_APPLICATION_ID
+              value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
+            - name: GITSYNC_GITHUB_APP_INSTALLATION_ID
+              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
+            - name: GITSYNC_GITHUB_APP_PRIVATE_KEY_FILE
+              value: "/etc/git-sync-secret/GITHUB_APP_PRIVATE_KEY"
+            - name: GITSYNC_USERNAME
+              value: ${quote:="}${GITSYNC_USERNAME:=}${quote:="}
+            - name: GITSYNC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: ${GITSYNC_PAT_KEY:=disabled}
+                  name: git-sync-secret
+                  optional: true
+          image: registry.k8s.io/git-sync/git-sync:v4.8.0
+          name: git-sync-aerial
+          resources:
+            limits:
+              cpu: 200m
+              memory: 256Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          restartPolicy: Always
+          startupProbe:
+            exec:
+              command:
+                - git
+                - -C
+                - /share/aerial
+                - rev-parse
+                - HEAD
+            failureThreshold: 60
+            periodSeconds: 1
+          volumeMounts:
+            - mountPath: /share
+              name: share
+            - mountPath: /etc/git-sync-secret
+              name: git-sync-app-key
+              readOnly: true
+        - args:
+            - --repo=${AERIAL_CONFIG_REPO_URL}
+            - --ref=main
+            - --root=/share/.sync/aerial-config
+            - --link=/share/aerial-config
+            - --period=30s
+          env:
+            - name: GIT_CONFIG_COUNT
+              value: "1"
+            - name: GIT_CONFIG_KEY_0
+              value: safe.directory
+            - name: GIT_CONFIG_VALUE_0
+              value: '*'
+            - name: GITSYNC_GITHUB_APP_APPLICATION_ID
+              value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
+            - name: GITSYNC_GITHUB_APP_INSTALLATION_ID
+              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
+            - name: GITSYNC_GITHUB_APP_PRIVATE_KEY_FILE
+              value: "/etc/git-sync-secret/GITHUB_APP_PRIVATE_KEY"
+            - name: GITSYNC_USERNAME
+              value: ${quote:="}${GITSYNC_USERNAME:=}${quote:="}
+            - name: GITSYNC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: ${GITSYNC_PAT_KEY:=disabled}
+                  name: git-sync-secret
+                  optional: true
+          image: registry.k8s.io/git-sync/git-sync:v4.8.0
+          name: git-sync-aerial-config
+          resources:
+            limits:
+              cpu: 200m
+              memory: 256Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          restartPolicy: Always
+          startupProbe:
+            exec:
+              command:
+                - git
+                - -C
+                - /share/aerial-config
+                - rev-parse
+                - HEAD
+            failureThreshold: 60
+            periodSeconds: 1
+          volumeMounts:
+            - mountPath: /share
+              name: share
+            - mountPath: /etc/git-sync-secret
+              name: git-sync-app-key
+              readOnly: true
+      securityContext:
+        fsGroup: 65533
+      volumes:
+        - name: git-sync-app-key
+          secret:
+            defaultMode: 288
+            items:
+              - key: GITHUB_APP_PRIVATE_KEY
+                path: GITHUB_APP_PRIVATE_KEY
+            optional: true
+            secretName: git-sync-secret
+        - configMap:
+            defaultMode: 420
+            name: perses-config
+          name: perses-config
+        - emptyDir: {}
+          name: perses-db
+        - emptyDir: {}
+          name: share
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: perses
+  namespace: default
+spec:
+  ports:
+    - name: http
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+    - name: http-default
+      port: 80
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    app.kubernetes.io/name: perses
+  type: ClusterIP
+---
+apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: kubernetes-mcp-sa

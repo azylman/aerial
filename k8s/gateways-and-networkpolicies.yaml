@@ -335,6 +335,7 @@ spec:
                   - homepage
                   - console
                   - grafana
+                  - perses
                   - vision
                   - gatus
                   - prospera
@@ -414,6 +415,7 @@ spec:
                 values:
                   - otel-collector
                   - grafana
+                  - perses
                   - victoriatraces-mcp
                   - vmsingle
                   - gatus
