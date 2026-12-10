@@ -41,7 +41,10 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.detect.outputs.matrix }}
+      build_matrix: ${{ steps.detect.outputs.build_matrix }}
+      multiarch_matrix: ${{ steps.detect.outputs.multiarch_matrix }}
       has_builds: ${{ steps.detect.outputs.has_builds }}
+      has_multiarch: ${{ steps.detect.outputs.has_multiarch }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,25 +87,41 @@ jobs:
 
           if [ "${#SELECTED[@]}" -eq 0 ]; then
             echo "matrix=[]" >> "$GITHUB_OUTPUT"
+            echo "build_matrix=[]" >> "$GITHUB_OUTPUT"
+            echo "multiarch_matrix=[]" >> "$GITHUB_OUTPUT"
             echo "has_builds=false" >> "$GITHUB_OUTPUT"
+            echo "has_multiarch=false" >> "$GITHUB_OUTPUT"
           else
             MATRIX=$(printf '%s\n' "${SELECTED[@]}" | jq -R . | jq -sc .)
+            BUILD_MATRIX=$(printf '%s\n' "${SELECTED[@]}" | jq -R '
+              if . == "github-runner" then
+                {service: ., arch: "amd64", platform: "linux/amd64", runner: "ubuntu-latest", multiarch: false}
+              else
+                ({service: ., arch: "amd64", platform: "linux/amd64", runner: "ubuntu-latest", multiarch: true}),
+                ({service: ., arch: "arm64", platform: "linux/arm64", runner: "ubuntu-24.04-arm", multiarch: true})
+              end
+            ' | jq -sc .)
+            MULTIARCH_MATRIX=$(printf '%s\n' "${SELECTED[@]}" | jq -R 'select(. != "github-runner")' | jq -sc .)
+            HAS_MULTIARCH=$(printf '%s' "$MULTIARCH_MATRIX" | jq -r 'if length > 0 then "true" else "false" end')
             echo "matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
+            echo "build_matrix=${BUILD_MATRIX}" >> "$GITHUB_OUTPUT"
+            echo "multiarch_matrix=${MULTIARCH_MATRIX}" >> "$GITHUB_OUTPUT"
             echo "has_builds=true" >> "$GITHUB_OUTPUT"
+            echo "has_multiarch=${HAS_MULTIARCH}" >> "$GITHUB_OUTPUT"
           fi
 
   build:
-    name: Build Base Image
+    name: Build Base Image (${{ matrix.target.service }} / ${{ matrix.target.arch }})
     needs: changes
     if: needs.changes.outputs.has_builds == 'true'
     permissions:
       contents: read
       packages: write
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.target.runner }}
     strategy:
       fail-fast: false
       matrix:
-        service: ${{ fromJSON(needs.changes.outputs.matrix) }}
+        target: ${{ fromJSON(needs.changes.outputs.build_matrix) }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -126,7 +145,10 @@ jobs:
 
       - name: Build and Push Base Image
         env:
-          SERVICE: ${{ matrix.service }}
+          SERVICE: ${{ matrix.target.service }}
+          ARCH: ${{ matrix.target.arch }}
+          PLATFORM: ${{ matrix.target.platform }}
+          MULTIARCH: ${{ matrix.target.multiarch }}
           OWNER: ${{ github.repository_owner }}
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
@@ -156,31 +178,83 @@ jobs:
           esac
           ARGS=(
             buildx build
-            --platform linux/amd64
+            --platform "${PLATFORM}"
             --file "${DOCKERFILE}"
             --build-context "repo=."
-            --tag "${IMAGE}:latest"
-            --tag "${IMAGE}:${SHA}"
             # Default buildx provenance embeds the commit SHA, changing every MODULE.bazel pinned digest on each rebuild.
             --provenance=false
           )
+          if [ "$MULTIARCH" = "true" ]; then
+            ARGS+=(--tag "${IMAGE}:${SHA}-${ARCH}")
+          else
+            ARGS+=(--tag "${IMAGE}:latest" --tag "${IMAGE}:${SHA}")
+          fi
           if [ -n "$TARGET" ]; then
             ARGS+=(--target "${TARGET}")
           fi
           if [ "$EVENT_NAME" = "schedule" ]; then
             ARGS+=(--pull --no-cache)
           else
-            ARGS+=(--cache-from "type=gha,scope=base-${SERVICE}")
+            ARGS+=(--cache-from "type=gha,scope=base-${SERVICE}-${ARCH}")
           fi
           if [ "$REF" = "refs/heads/main" ]; then
-            ARGS+=(--cache-to "type=gha,mode=max,scope=base-${SERVICE}" --push)
+            ARGS+=(--cache-to "type=gha,mode=max,scope=base-${SERVICE}-${ARCH}" --push)
           fi
           docker "${ARGS[@]}" images/base
 
+  merge:
+    name: Merge Multi-Arch Base Image (${{ matrix.service }})
+    needs: [changes, build]
+    if: github.ref == 'refs/heads/main' && needs.changes.outputs.has_multiarch == 'true'
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.multiarch_matrix) }}
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Log in to GitHub Container Registry
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Create Multi-Arch OCI Index
+        env:
+          SERVICE: ${{ matrix.service }}
+          OWNER: ${{ github.repository_owner }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          OWNER_LC="${OWNER,,}"
+          case "$SERVICE" in
+            harness-*|toolchain-*)
+              IMAGE="ghcr.io/${OWNER_LC}/aerial-${SERVICE}"
+              ;;
+            *)
+              IMAGE="ghcr.io/${OWNER_LC}/aerial-${SERVICE}-base"
+              ;;
+          esac
+          docker buildx imagetools create \
+            --tag "${IMAGE}:latest" \
+            --tag "${IMAGE}:${SHA}" \
+            "${IMAGE}:${SHA}-amd64" \
+            "${IMAGE}:${SHA}-arm64"
+
   bump-module-bazel:
     name: Bump MODULE.bazel Base Image Digests
-    needs: [changes, build]
-    if: github.ref == 'refs/heads/main' && needs.build.result == 'success'
+    needs: [changes, build, merge]
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      needs.build.result == 'success' &&
+      (needs.merge.result == 'success' || needs.merge.result == 'skipped')
     environment: base-image-release
     permissions:
       contents: read
