@@ -184,6 +184,7 @@ func newParitySim(t *testing.T) *paritySim {
 		"PRObject/" + prwire.PRHandlerSelfRegistered:         bindErr(pr.HandleSelfRegistered),
 		"PRObject/" + prwire.PRHandlerMainAdvanced:           bindErr(pr.HandleMainAdvanced),
 		"PRObject/" + prwire.PRHandlerKustomizationRequested: bindErr(pr.HandleKustomizationRequested),
+		"PRObject/" + prwire.PRHandlerCheckRollout:           func(restate.ObjectContext, []byte) error { return nil },
 		"PRObject/" + prwire.PRHandlerRolloutProgress:        bindErr(pr.HandleRolloutProgress),
 		"PRObject/" + prwire.PRHandlerDeploySuccess:          bindOut(pr.HandleDeploySuccess),
 		"PRObject/" + prwire.PRHandlerDeployAttemptFailed:    bindErr(pr.HandleDeployAttemptFailed),

@@ -267,15 +267,51 @@ func (h *RepoHandlers) ReplayHeld(ctx context.Context, repo, sha string) error {
 		return nil
 	}
 	for _, ev := range held {
-		if ev.Event.Handler == prwire.PRHandlerCheckFailed {
-			st.ClearPRUpdatedForMain(entry.PRNumber)
-			st.MarkPRHeadBlocked(entry.PRNumber, ev.Event.SHA)
-		}
-		if err := h.prs.SendPR(ctx, ev.Event.Handler, forwardSHAEvent(ev.Kind, repo, entry, ev.Event)); err != nil {
-			return oops.In(errDomain).With("repo", repo, "sha", ev.Event.SHA).Wrapf(err, "replay held %s@%s", repo, ev.Event.SHA)
+		if err := h.replayOneHeld(ctx, st, repo, entry, ev); err != nil {
+			return err
 		}
 	}
 	h.store.SaveRepo(st)
+	return nil
+}
+
+type rawPRSender interface {
+	SendRawPR(ctx context.Context, repo string, prNumber int, handler string, payload any) error
+}
+
+func (h *RepoHandlers) replayOneHeld(ctx context.Context, st *RepoState, repo string, entry SHAIndexEntry, ev HeldSHAEvent) error {
+	if ev.DeployAlert != nil {
+		raw, ok := h.prs.(rawPRSender)
+		if !ok {
+			return oops.In(errDomain).With("repo", repo, "sha", ev.Event.SHA).New("PRSender does not support raw PR sends for held deploy alert")
+		}
+		fwd := *ev.DeployAlert
+		fwd.PRNumber = entry.PRNumber
+		if err := raw.SendRawPR(ctx, repo, entry.PRNumber, prwire.PRHandlerDeployAlert, fwd); err != nil {
+			return oops.In(errDomain).With("repo", repo, "sha", ev.Event.SHA).Wrapf(err, "replay held deploy alert %s@%s", repo, ev.Event.SHA)
+		}
+		return nil
+	}
+	if ev.MainWorkflowRun != nil {
+		raw, ok := h.prs.(rawPRSender)
+		if !ok {
+			return oops.In(errDomain).With("repo", repo, "sha", ev.Event.SHA).New("PRSender does not support raw PR sends for held main workflow run")
+		}
+		fwd := *ev.MainWorkflowRun
+		fwd.PRNumber = entry.PRNumber
+		fwd.Branch = firstNonEmptyString(fwd.Branch, entry.Branch)
+		if err := raw.SendRawPR(ctx, repo, entry.PRNumber, prwire.PRHandlerMainWorkflowRun, fwd); err != nil {
+			return oops.In(errDomain).With("repo", repo, "sha", ev.Event.SHA).Wrapf(err, "replay held main workflow run %s@%s", repo, ev.Event.SHA)
+		}
+		return nil
+	}
+	if ev.Event.Handler == prwire.PRHandlerCheckFailed {
+		st.ClearPRUpdatedForMain(entry.PRNumber)
+		st.MarkPRHeadBlocked(entry.PRNumber, ev.Event.SHA)
+	}
+	if err := h.prs.SendPR(ctx, ev.Event.Handler, forwardSHAEvent(ev.Kind, repo, entry, ev.Event)); err != nil {
+		return oops.In(errDomain).With("repo", repo, "sha", ev.Event.SHA).Wrapf(err, "replay held %s@%s", repo, ev.Event.SHA)
+	}
 	return nil
 }
 

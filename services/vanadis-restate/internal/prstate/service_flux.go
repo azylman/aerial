@@ -235,6 +235,9 @@ func (s *PRObjectService) HandleKustomizationRequested(ctx restate.ObjectContext
 	st := recorded
 	key := RolloutReconcileKey(st, ev.HeadSHA)
 	s.runReconcile(ctx, st, reconcileRun{key: key, match: key.MatchKey()})
+	// Append delayed HandleCheckRollout strictly after all existing journaled
+	// steps for in-flight continuity across the Phase 3 synapse cutover.
+	s.armRolloutPoll(ctx, st)
 	return nil
 }
 
@@ -281,6 +284,9 @@ func (s *PRObjectService) applyReadinessRetry(ctx restate.ObjectContext, st *PRS
 	key, match := ReadinessReconcileKey(st, merge)
 	s.runReconcile(ctx, st, reconcileRun{key: key, match: match})
 	s.afterCommit(ctx, st)
+	// Append delayed HandleCheckRollout strictly after all existing journaled
+	// steps for in-flight continuity across the Phase 3 synapse cutover.
+	s.armRolloutPoll(ctx, st)
 	return RetryReadinessResponse{Status: http.StatusAccepted, Requests: requests, EffectKey: key.String()}
 }
 

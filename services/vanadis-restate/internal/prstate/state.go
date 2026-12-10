@@ -92,6 +92,12 @@ type PRState struct {
 	// and CompletedReleaseWorkflows are the subset that succeeded on main.
 	ReleaseWorkflows          []string `json:"release_workflows,omitempty"`
 	CompletedReleaseWorkflows []string `json:"completed_release_workflows,omitempty"`
+
+	// RolloutPollSeq fences delayed HandleCheckRollout self-sends so stale
+	// timers stop immediately when a new rollout poll sequence starts or the
+	// rollout completes; RolloutPollActive tracks whether polling is armed.
+	RolloutPollSeq    uint64 `json:"rollout_poll_seq,omitempty"`
+	RolloutPollActive bool   `json:"rollout_poll_active,omitempty"`
 }
 
 // NewPRState returns an empty PR state for repo#prNumber.
@@ -831,9 +837,11 @@ type RepoPRStatus struct {
 
 // HeldSHAEvent is one SHA-only event waiting for its SHA to be indexed.
 type HeldSHAEvent struct {
-	ID    uint64
-	Kind  string
-	Event SHAEvent
+	ID              uint64
+	Kind            string
+	Event           SHAEvent
+	DeployAlert     *DeployAlertEvent     `json:"deploy_alert,omitempty"`
+	MainWorkflowRun *MainWorkflowRunEvent `json:"main_workflow_run,omitempty"`
 }
 
 func normalizeIndexSHA(sha string) string {

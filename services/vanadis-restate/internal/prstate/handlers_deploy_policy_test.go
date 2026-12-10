@@ -1,0 +1,678 @@
+package prstate
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"testing"
+
+	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/x/mocks"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/azylman/aerial/pkg/prwire"
+)
+
+type fakeMetaGitHub struct {
+	*fakeGitHub
+
+	run    MetadataWorkflowRun
+	runErr *GitHubError
+	checks []GitHubMetadataCheck
+}
+
+func (f *fakeMetaGitHub) FetchWorkflowRun(context.Context, string, int64) (MetadataWorkflowRun, *GitHubError) {
+	return f.run, f.runErr
+}
+
+func (f *fakeMetaGitHub) ListCommitCheckRuns(context.Context, string, string) ([]GitHubMetadataCheck, *GitHubError) {
+	return f.checks, nil
+}
+
+func TestDeployPolicyHandlers_Terminal400Validation(t *testing.T) {
+	t.Parallel()
+	t.Run("PRObject HandleDeployAlert missing fields", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name string
+			ev   DeployAlertEvent
+		}{
+			{name: "missing repo", ev: DeployAlertEvent{PRNumber: 101, Event: "sync_success"}},
+			{name: "missing pr", ev: DeployAlertEvent{Repo: "azylman/aerial", Event: "sync_success"}},
+			{name: "missing event", ev: DeployAlertEvent{Repo: "azylman/aerial", PRNumber: 101}},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				mc := mocks.NewMockContext(t)
+				err := NewPRObjectService().HandleDeployAlert(restate.WithMockContext(mc), tc.ev)
+				require.Error(t, err)
+				assert.True(t, restate.IsTerminalError(err))
+				assert.Equal(t, restate.Code(http.StatusBadRequest), restate.AsTerminalError(err).Code())
+			})
+		}
+	})
+
+	t.Run("PRObject HandleMainWorkflowRun missing fields", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name string
+			ev   MainWorkflowRunEvent
+		}{
+			{name: "missing repo", ev: MainWorkflowRunEvent{PRNumber: 101, HeadSHA: "abc"}},
+			{name: "missing pr", ev: MainWorkflowRunEvent{Repo: "azylman/aerial", HeadSHA: "abc"}},
+			{name: "zero sha", ev: MainWorkflowRunEvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "0000000"}},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				mc := mocks.NewMockContext(t)
+				err := NewPRObjectService().HandleMainWorkflowRun(restate.WithMockContext(mc), tc.ev)
+				require.Error(t, err)
+				assert.True(t, restate.IsTerminalError(err))
+				assert.Equal(t, restate.Code(http.StatusBadRequest), restate.AsTerminalError(err).Code())
+			})
+		}
+	})
+
+	t.Run("PRObject HandleBuildMetadataRefresh missing fields", func(t *testing.T) {
+		t.Parallel()
+		mc := mocks.NewMockContext(t)
+		err := NewPRObjectService().HandleBuildMetadataRefresh(restate.WithMockContext(mc), BuildMetadataRefreshEvent{Repo: "azylman/aerial", PRNumber: 101})
+		require.Error(t, err)
+		assert.True(t, restate.IsTerminalError(err))
+		assert.Equal(t, restate.Code(http.StatusBadRequest), restate.AsTerminalError(err).Code())
+	})
+
+	t.Run("RepoObject HandleDeployAlertBySHA missing fields", func(t *testing.T) {
+		t.Parallel()
+		mc := mocks.NewMockContext(t)
+		err := NewRepoObjectService().HandleDeployAlertBySHA(restate.WithMockContext(mc), DeployAlertEvent{Repo: "azylman/aerial"})
+		require.Error(t, err)
+		assert.True(t, restate.IsTerminalError(err))
+		assert.Equal(t, restate.Code(http.StatusBadRequest), restate.AsTerminalError(err).Code())
+	})
+
+	t.Run("RepoObject HandleMainWorkflowRunBySHA missing fields", func(t *testing.T) {
+		t.Parallel()
+		mc := mocks.NewMockContext(t)
+		err := NewRepoObjectService().HandleMainWorkflowRunBySHA(restate.WithMockContext(mc), MainWorkflowRunEvent{Repo: "azylman/aerial"})
+		require.Error(t, err)
+		assert.True(t, restate.IsTerminalError(err))
+		assert.Equal(t, restate.Code(http.StatusBadRequest), restate.AsTerminalError(err).Code())
+	})
+}
+
+func TestPRObjectService_HandleDeployAlert_DeferAndDirect(t *testing.T) {
+	t.Parallel()
+	t.Run("untracked kustomization alert forwards untracked reconcile", func(t *testing.T) {
+		t.Parallel()
+		mc, rec := newStateMock[*PRState](t, nil)
+		stubRun(mc, true)
+		kube := &fakeKube{repoKusts: []FluxKustomizationRef{{Namespace: "flux-system", Name: "aerial"}}}
+		err := NewPRObjectService().WithKube(kube).HandleDeployAlert(restate.WithMockContext(mc), DeployAlertEvent{
+			Event:      "deploy_started",
+			SourceKind: "Kustomization",
+			Repo:       "azylman/other-repo",
+			PRNumber:   42,
+			CommitSHA:  "abc123",
+		})
+		require.NoError(t, err)
+		sends := rec.sends.snapshot()
+		require.Len(t, sends, 1)
+		assert.Equal(t, prwire.RepoHandlerUntrackedReconcile, sends[0].method)
+	})
+
+	t.Run("tracked PR sync_success defers to kustomization rollout and arms poll", func(t *testing.T) {
+		t.Parallel()
+		seed := svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged)
+		seed.Repo = "azylman/other-repo"
+		seed.TargetID = "123456789012345678"
+		mc, rec := newStateMock(t, seed)
+		stubRun(mc, true)
+		kube := &fakeKube{repoKusts: []FluxKustomizationRef{{Namespace: "flux-system", Name: "core"}}}
+		pub := &fakeFactPublisher{}
+		err := NewPRObjectService().WithKube(kube).WithFactPublisher(pub).HandleDeployAlert(restate.WithMockContext(mc), DeployAlertEvent{
+			Event:     "sync_success",
+			Repo:      "azylman/other-repo",
+			PRNumber:  101,
+			CommitSHA: "m1",
+		})
+		require.NoError(t, err)
+		require.NotNil(t, rec.saved)
+		assert.Equal(t, RegistryStatusDeploying, rec.saved.Status)
+		assert.True(t, rec.saved.RolloutPollActive)
+		assert.Equal(t, uint64(1), rec.saved.RolloutPollSeq)
+	})
+}
+
+func TestPRObjectService_HandleMainWorkflowRun_Attempt1RerunAndLaterFailure(t *testing.T) {
+	t.Parallel()
+	t.Run("attempt 1 failure sends RepoObject.HandleWorkflowRerun", func(t *testing.T) {
+		t.Parallel()
+		seed := svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged)
+		mc, rec := newStateMock(t, seed)
+		stubRun(mc, true)
+		err := NewPRObjectService().HandleMainWorkflowRun(restate.WithMockContext(mc), MainWorkflowRunEvent{
+			Repo:         "azylman/aerial",
+			PRNumber:     101,
+			HeadSHA:      "m1",
+			WorkflowName: "Build Images",
+			Status:       "completed",
+			Conclusion:   "failure",
+			RunID:        99,
+			RunAttempt:   1,
+			DefaultOwner: true,
+		})
+		require.NoError(t, err)
+		sends := rec.sends.snapshot()
+		require.Len(t, sends, 1)
+		assert.Equal(t, prwire.RepoHandlerWorkflowRerun, sends[0].method)
+	})
+
+	t.Run("attempt 2 failure marks deploy_failed and publishes fact", func(t *testing.T) {
+		t.Parallel()
+		seed := svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged)
+		seed.TargetID = "123456789012345678"
+		mc, rec := newStateMock(t, seed)
+		stubRun(mc, true)
+		pub := &fakeFactPublisher{}
+		err := NewPRObjectService().WithFactPublisher(pub).HandleMainWorkflowRun(restate.WithMockContext(mc), MainWorkflowRunEvent{
+			Repo:         "azylman/aerial",
+			PRNumber:     101,
+			HeadSHA:      "m1",
+			WorkflowName: "Build Images",
+			Status:       "completed",
+			Conclusion:   "failure",
+			RunID:        99,
+			RunAttempt:   2,
+			DefaultOwner: true,
+		})
+		require.NoError(t, err)
+		require.NotNil(t, rec.saved)
+		assert.Equal(t, RegistryStatusDeployFailed, rec.saved.Status)
+	})
+}
+
+func TestRepoObjectService_BySHA_HitAndHold(t *testing.T) {
+	t.Parallel()
+	t.Run("HandleDeployAlertBySHA forwards on index hit", func(t *testing.T) {
+		t.Parallel()
+		st := NewRepoState("azylman/aerial")
+		st.ApplyPRIndex(PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", Lifecycle: IndexMerged})
+		mc, rec := newStateMock(t, st)
+		err := NewRepoObjectService().HandleDeployAlertBySHA(restate.WithMockContext(mc), DeployAlertEvent{
+			Event:     "sync_success",
+			Repo:      "azylman/aerial",
+			CommitSHA: "m1",
+		})
+		require.NoError(t, err)
+		sends := rec.sends.snapshot()
+		require.Len(t, sends, 1)
+		assert.Equal(t, prwire.PRHandlerDeployAlert, sends[0].method)
+	})
+
+	t.Run("HandleMainWorkflowRunBySHA holds on miss and schedules expiry", func(t *testing.T) {
+		t.Parallel()
+		st := NewRepoState("azylman/aerial")
+		mc, rec := newStateMock(t, st)
+		err := NewRepoObjectService().HandleMainWorkflowRunBySHA(restate.WithMockContext(mc), MainWorkflowRunEvent{
+			Repo:    "azylman/aerial",
+			HeadSHA: "unknown123",
+		})
+		require.NoError(t, err)
+		require.NotNil(t, rec.saved)
+		require.Len(t, rec.saved.Held, 1)
+		assert.NotNil(t, rec.saved.Held[0].MainWorkflowRun)
+	})
+}
+
+func TestPRObjectService_HandleDeployAlert_DirectOutcomes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		event      string
+		jobName    string
+		expected   []string
+		wantSaved  bool
+		wantStatus string
+		wantFact   string
+	}{
+		{name: "deploy_started records job", event: "deploy_started", jobName: "eri", expected: []string{"eri"}, wantSaved: true, wantStatus: RegistryStatusDeploying, wantFact: "deploy_started"},
+		{name: "deploy_success marks deployed", event: "deploy_success", jobName: "git-sync", wantSaved: true, wantStatus: RegistryStatusMerged, wantFact: "deploy_success"},
+		{name: "deploy_failed marks failed", event: "deploy_failed", wantSaved: true, wantStatus: RegistryStatusDeployFailed, wantFact: "deploy_failed"},
+		{name: "sync_success with expected jobs stays merged", event: "sync_success", expected: []string{"eri"}, wantSaved: true, wantStatus: RegistryStatusMerged, wantFact: "sync_success"},
+		{name: "sync_failed publishes fact", event: "sync_failed", wantSaved: true, wantStatus: RegistryStatusMerged, wantFact: "sync_failed"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			seed := svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged)
+			seed.Repo = "azylman/other-repo"
+			seed.TargetID = "123456789012345678"
+			mc, rec := newStateMock(t, seed)
+			stubRun(mc, true)
+			pub := &fakeFactPublisher{}
+			err := NewPRObjectService().WithFactPublisher(pub).HandleDeployAlert(restate.WithMockContext(mc), DeployAlertEvent{
+				Event:        tc.event,
+				Repo:         "azylman/other-repo",
+				PRNumber:     101,
+				CommitSHA:    "m1",
+				JobName:      tc.jobName,
+				ExpectedJobs: tc.expected,
+			})
+			require.NoError(t, err)
+			require.Equal(t, tc.wantSaved, rec.saved != nil)
+			assert.Equal(t, tc.wantStatus, rec.saved.Status)
+			published := pub.Calls()
+			require.Len(t, published, 1)
+			assert.Equal(t, tc.wantFact, published[0].fact.Event)
+		})
+	}
+}
+
+func TestPRObjectService_HandleMainWorkflowRun_ReleaseWorkflowAndNoDeploy(t *testing.T) {
+	t.Parallel()
+	t.Run("release workflow in_progress starts deploying", func(t *testing.T) {
+		t.Parallel()
+		seed := svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged)
+		seed.TargetID = "123456789012345678"
+		mc, rec := newStateMock(t, seed)
+		stubRun(mc, true)
+		pub := &fakeFactPublisher{}
+		err := NewPRObjectService().WithFactPublisher(pub).HandleMainWorkflowRun(restate.WithMockContext(mc), MainWorkflowRunEvent{
+			Repo:         "azylman/aerial",
+			PRNumber:     101,
+			HeadSHA:      "m1",
+			WorkflowPath: ".github/workflows/desktop-macos-release.yml",
+			Status:       "in_progress",
+			DefaultOwner: true,
+		})
+		require.NoError(t, err)
+		require.NotNil(t, rec.saved)
+		assert.Equal(t, RegistryStatusDeploying, rec.saved.Status)
+		assert.Contains(t, rec.saved.ReleaseWorkflows, "desktop-macos-release")
+	})
+
+	t.Run("release workflow success completes deploy", func(t *testing.T) {
+		t.Parallel()
+		seed := svcRow("h1", "m1", RegistryStatusDeploying, TerminalMerged)
+		seed.TargetID = "123456789012345678"
+		seed.Jobs = []string{"desktop-macos-release"}
+		seed.ReleaseWorkflows = []string{"desktop-macos-release"}
+		mc, rec := newStateMock(t, seed)
+		stubRun(mc, true)
+		pub := &fakeFactPublisher{}
+		err := NewPRObjectService().WithFactPublisher(pub).HandleMainWorkflowRun(restate.WithMockContext(mc), MainWorkflowRunEvent{
+			Repo:         "azylman/aerial",
+			PRNumber:     101,
+			HeadSHA:      "m1",
+			WorkflowPath: ".github/workflows/desktop-macos-release.yml",
+			Status:       "completed",
+			Conclusion:   "success",
+			DefaultOwner: true,
+		})
+		require.NoError(t, err)
+		require.NotNil(t, rec.saved)
+		assert.Contains(t, rec.saved.CompletedReleaseWorkflows, "desktop-macos-release")
+	})
+
+	t.Run("resolveImagesWorkloadsAndNames extracts workload names", func(t *testing.T) {
+		t.Parallel()
+		names, workloads := resolveImagesWorkloadsAndNames([]string{"ghcr.io/azylman/aerial-eri:sha123"})
+		assert.Equal(t, []string{"aerial-eri"}, names)
+		assert.Equal(t, []string{"eri"}, workloads)
+	})
+
+	t.Run("completeNoDeploy completes with git-merge deploy_success", func(t *testing.T) {
+		t.Parallel()
+		seed := svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged)
+		seed.Repo = "azylman/other-repo"
+		seed.TargetID = "123456789012345678"
+		mc, rec := newStateMock(t, seed)
+		stubRun(mc, true)
+		pub := &fakeFactPublisher{}
+		NewPRObjectService().WithFactPublisher(pub).completeNoDeploy(restate.WithMockContext(mc), seed, "m1", journalNow(restate.WithMockContext(mc)))
+		require.NotNil(t, rec.saved)
+		published := pub.Calls()
+		require.Len(t, published, 1)
+		assert.Equal(t, "deploy_success", published[0].fact.Event)
+		assert.Equal(t, jobGitMerge, published[0].fact.JobName)
+	})
+
+	t.Run("HandleBuildMetadataRefresh ignores non-metadata workflow and handles nil github", func(t *testing.T) {
+		t.Parallel()
+		mc := newStateMockContext[*PRState](t, nil)
+		err := NewPRObjectService().HandleBuildMetadataRefresh(restate.WithMockContext(mc), BuildMetadataRefreshEvent{
+			Repo:         "azylman/aerial",
+			PRNumber:     101,
+			HeadSHA:      "h1",
+			WorkflowPath: ".github/workflows/other.yml",
+			RunID:        55,
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("HandleBuildMetadataRefresh fetches workflow run and handles github error", func(t *testing.T) {
+		t.Parallel()
+		seed := svcRow("h1", "", RegistryStatusOpen, TerminalNone)
+		mc := newStateMockContext(t, seed)
+		stubRun(mc, true)
+		gh := &fakeGitHub{}
+		err := NewPRObjectService().WithGitHub(gh).HandleBuildMetadataRefresh(restate.WithMockContext(mc), BuildMetadataRefreshEvent{
+			Repo:         "azylman/aerial",
+			PRNumber:     101,
+			HeadSHA:      "h1",
+			WorkflowPath: MetadataWorkflowPath("azylman/aerial"),
+			Event:        "push",
+			RunID:        55,
+			RunAttempt:   1,
+		})
+		require.NoError(t, err)
+	})
+}
+
+func TestPRObjectService_HandleMainWorkflowRun_ImagePromotionAndRefresh(t *testing.T) {
+	t.Parallel()
+	t.Run("HandleMainWorkflowRun success promotes resolved images and records build metadata", func(t *testing.T) {
+		t.Parallel()
+		const sha40 = "0123456789abcdef0123456789abcdef01234567"
+		const digest64 = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+		meta := prwire.BuildMetadata{
+			Version:      1,
+			Kind:         prwire.BuildMetadataFinal,
+			Repository:   "azylman/aerial",
+			WorkflowPath: MetadataWorkflowPath("azylman/aerial"),
+			RunID:        77,
+			RunNumber:    10,
+			RunAttempt:   1,
+			Event:        "push",
+			SourceSHA:    sha40,
+			ExecutionSHA: sha40,
+			Selected:     []prwire.BuildSelection{{Service: "eri", ImageName: "aerial-eri"}},
+			Results: []prwire.BuildResult{{
+				Service: "eri", ImageName: "aerial-eri", State: "success", Pushed: true, SourceAttempt: 1,
+				ImageRefs: []string{"ghcr.io/azylman/aerial-eri:" + sha40}, Digest: digest64,
+			}},
+		}
+		rawMeta, err := json.Marshal(meta)
+		require.NoError(t, err)
+		gh := &fakeMetaGitHub{
+			fakeGitHub: &fakeGitHub{},
+			run: MetadataWorkflowRun{
+				ID: 77, RunNumber: 10, RunAttempt: 1, Event: "push", HeadSHA: sha40, HeadBranch: "main",
+				Path: MetadataWorkflowPath("azylman/aerial"), Status: "completed", Conclusion: "success",
+				RepoFullName: "azylman/aerial",
+			},
+			checks: []GitHubMetadataCheck{{
+				ID: 100, AppID: BuildMetadataActionsAppID, ExternalID: MetadataExternalID(meta),
+				HeadSHA: sha40, OutputText: string(rawMeta), Name: buildMetadataCheckName, Status: "completed", Conclusion: "neutral",
+			}},
+		}
+		seed := svcRow("h1", sha40, RegistryStatusMerged, TerminalMerged)
+		seed.TargetID = "123456789012345678"
+		mc, rec := newStateMock(t, seed)
+		stubRun(mc, true)
+		kube := &fakeKube{imageKusts: []FluxKustomizationRef{{Namespace: "flux-system", Name: "core"}}}
+		err = NewPRObjectService().WithGitHub(gh).WithKube(kube).HandleMainWorkflowRun(restate.WithMockContext(mc), MainWorkflowRunEvent{
+			Repo:         "azylman/aerial",
+			PRNumber:     101,
+			HeadSHA:      sha40,
+			WorkflowPath: MetadataWorkflowPath("azylman/aerial"),
+			Status:       "completed",
+			Conclusion:   "success",
+			RunID:        77,
+			RunAttempt:   1,
+			DefaultOwner: true,
+		})
+		require.NoError(t, err)
+		sends := rec.sends.snapshot()
+		require.Len(t, sends, 1)
+		assert.Equal(t, prwire.RepoHandlerImagePromotion, sends[0].method)
+
+		// Also exercise HandleBuildMetadataRefresh with valid metadata and CheckUpdatedFact.
+		seed2 := svcRow(sha40, sha40, RegistryStatusOpen, TerminalNone)
+		mc2, rec2 := newStateMock(t, seed2)
+		stubRun(mc2, true)
+		fact := prwire.PRLifecycleEvent{Event: "check_updated", Repo: "azylman/aerial", PRNumber: 101, HeadSHA: sha40}
+		err = NewPRObjectService().WithGitHub(gh).WithFactPublisher(&fakeFactPublisher{}).HandleBuildMetadataRefresh(restate.WithMockContext(mc2), BuildMetadataRefreshEvent{
+			Repo: "azylman/aerial", PRNumber: 101, HeadSHA: sha40,
+			WorkflowPath: MetadataWorkflowPath("azylman/aerial"), Event: "push", RunID: 77, RunAttempt: 1,
+			CheckUpdatedFact: &fact,
+		})
+		require.NoError(t, err)
+		require.NotNil(t, rec2.saved)
+		assert.NotNil(t, rec2.saved.BuildMetadata)
+		assert.True(t, seed.isWaitingForImageBuild())
+	})
+
+	t.Run("HandleMainWorkflowRun failure to fetch run arms deploy failure deadline", func(t *testing.T) {
+		t.Parallel()
+		gh := &fakeMetaGitHub{fakeGitHub: &fakeGitHub{}, runErr: &GitHubError{Status: 500, Message: "github down"}}
+		seed := svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged)
+		seed.TargetID = "123456789012345678"
+		mc, rec := newStateMock(t, seed)
+		stubRun(mc, true)
+		err := NewPRObjectService().WithGitHub(gh).HandleMainWorkflowRun(restate.WithMockContext(mc), MainWorkflowRunEvent{
+			Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "m1",
+			WorkflowPath: MetadataWorkflowPath("azylman/aerial"), Status: "completed", Conclusion: "success",
+			RunID: 77, RunAttempt: 1, DefaultOwner: true,
+		})
+		require.NoError(t, err)
+		require.NotNil(t, rec.saved)
+		assert.NotNil(t, rec.saved.PendingDeployFailure)
+	})
+
+	t.Run("HandleMainWorkflowRunBySHA forwards on hit and ReplayHeld replays held deploy alert and workflow run", func(t *testing.T) {
+		t.Parallel()
+		st := NewRepoState("azylman/aerial")
+		st.ApplyPRIndex(PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", Branch: "feat/x", Lifecycle: IndexMerged})
+		mc, rec := newStateMock(t, st)
+		err := NewRepoObjectService().HandleMainWorkflowRunBySHA(restate.WithMockContext(mc), MainWorkflowRunEvent{
+			Repo:    "azylman/aerial",
+			HeadSHA: "m1",
+		})
+		require.NoError(t, err)
+		sends := rec.sends.snapshot()
+		require.Len(t, sends, 1)
+		assert.Equal(t, prwire.PRHandlerMainWorkflowRun, sends[0].method)
+
+		// ReplayHeld with held DeployAlert and MainWorkflowRun
+		st2 := NewRepoState("azylman/aerial")
+		st2.HoldSHAEvent(shaKindDeployAlert, SHAEvent{Repo: "azylman/aerial", SHA: "m2", Handler: prwire.PRHandlerDeployAlert})
+		st2.Held[0].DeployAlert = &DeployAlertEvent{Event: "sync_success", Repo: "azylman/aerial", CommitSHA: "m2"}
+		st2.HoldSHAEvent(shaKindMainWorkflowRun, SHAEvent{Repo: "azylman/aerial", SHA: "m2", Handler: prwire.PRHandlerMainWorkflowRun})
+		st2.Held[1].MainWorkflowRun = &MainWorkflowRunEvent{Repo: "azylman/aerial", HeadSHA: "m2"}
+		st2.ApplyPRIndex(PRIndexEvent{Repo: "azylman/aerial", PRNumber: 102, MergeSHA: "m2", Branch: "feat/y", Lifecycle: IndexMerged})
+		mc2, rec2 := newStateMock(t, st2)
+		mc2.On("Key").Return("azylman/aerial").Maybe()
+		require.NoError(t, NewRepoObjectService().HandleHeldReplay(restate.WithMockContext(mc2), HeldReplayRequest{SHA: "m2"}))
+		assert.Len(t, rec2.sends.snapshot(), 2)
+	})
+}
+
+func TestPRObjectService_HandleDeployAlert_TrackedAndWaiting(t *testing.T) {
+	t.Parallel()
+	seed := svcRow("h1", "m1", RegistryStatusDeploying, TerminalMerged)
+	seed.KustomizationRequests = map[string]KustomizationRequest{"core": {Namespace: "flux-system", RequestedAt: "t1"}}
+	mc, rec := newStateMock(t, seed)
+	stubRun(mc, true)
+	err := NewPRObjectService().HandleDeployAlert(restate.WithMockContext(mc), DeployAlertEvent{
+		Event: "deploy_success", SourceKind: "Kustomization", Repo: "azylman/aerial", PRNumber: 101, CommitSHA: "m1",
+	})
+	require.NoError(t, err)
+	assert.Empty(t, rec.sends.snapshot())
+
+	seedWait := svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged)
+	seedWait.TargetID = "123456789012345678"
+	mcWait, recWait := newStateMock(t, seedWait)
+	stubRun(mcWait, true)
+	err = NewPRObjectService().WithKube(&fakeKube{}).WithFactPublisher(&fakeFactPublisher{}).HandleDeployAlert(restate.WithMockContext(mcWait), DeployAlertEvent{
+		Event: "deploy_started", SourceKind: "Kustomization", Repo: "azylman/aerial", PRNumber: 101, CommitSHA: "m1", JobName: "core",
+	})
+	require.NoError(t, err)
+	assert.Empty(t, recWait.sends.snapshot())
+
+	mcWait2 := newStateMockContext(t, seedWait)
+	stubRun(mcWait2, true)
+	err = NewPRObjectService().WithKube(&fakeKube{}).WithFactPublisher(&fakeFactPublisher{}).HandleDeployAlert(restate.WithMockContext(mcWait2), DeployAlertEvent{
+		Event: "deploy_success", SourceKind: "Kustomization", Repo: "azylman/aerial", PRNumber: 101, CommitSHA: "m1", JobName: "core",
+	})
+	require.NoError(t, err)
+}
+
+func TestDeployPolicy_StaleAttemptAndRateLimit(t *testing.T) {
+	t.Parallel()
+	job, ok := releaseWorkflowJobName("azylman/aerial", ".github/workflows/local-vm-image.yml")
+	assert.True(t, ok)
+	assert.Equal(t, "local-vm-image", job)
+	_, ok = releaseWorkflowJobName("azylman/other", ".github/workflows/local-vm-image.yml")
+	assert.False(t, ok)
+	assert.Equal(t, DefaultRolloutPollInterval, (&PRObjectService{}).pollInterval())
+
+	// HandleDeployAlertBySHA miss holds event.
+	st := NewRepoState("azylman/aerial")
+	mc, rec := newStateMock(t, st)
+	require.NoError(t, NewRepoObjectService().HandleDeployAlertBySHA(restate.WithMockContext(mc), DeployAlertEvent{
+		Event: "sync_success", Repo: "azylman/aerial", CommitSHA: "miss1",
+	}))
+	require.NotNil(t, rec.saved)
+	assert.Len(t, rec.saved.Held, 1)
+
+	// HandleBuildMetadataRefresh supersedes stale attempt and handles github error.
+	seed := svcRow("h1", "m1", RegistryStatusOpen, TerminalNone)
+	mcStale := newStateMockContext(t, seed)
+	stubRun(mcStale, true)
+	ghStale := &fakeMetaGitHub{fakeGitHub: &fakeGitHub{}, run: MetadataWorkflowRun{ID: 77, RunAttempt: 3}}
+	require.NoError(t, NewPRObjectService().WithGitHub(ghStale).HandleBuildMetadataRefresh(restate.WithMockContext(mcStale), BuildMetadataRefreshEvent{
+		Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1",
+		WorkflowPath: MetadataWorkflowPath("azylman/aerial"), Event: "push", RunID: 77, RunAttempt: 1,
+	}))
+
+	mcErr := newStateMockContext(t, seed)
+	stubRun(mcErr, true)
+	ghErr := &fakeMetaGitHub{fakeGitHub: &fakeGitHub{}, runErr: &GitHubError{Status: 429, RateLimited: true, Message: "rate limit"}}
+	require.NoError(t, NewPRObjectService().WithGitHub(ghErr).HandleBuildMetadataRefresh(restate.WithMockContext(mcErr), BuildMetadataRefreshEvent{
+		Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1",
+		WorkflowPath: MetadataWorkflowPath("azylman/aerial"), Event: "push", RunID: 77, RunAttempt: 1,
+	}))
+
+	// Rate-limited resolveAndPromoteWorkflowImages does not arm deploy failure.
+	seedMerged := svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged)
+	mcRL, recRL := newStateMock(t, seedMerged)
+	stubRun(mcRL, true)
+	require.NoError(t, NewPRObjectService().WithGitHub(ghErr).HandleMainWorkflowRun(restate.WithMockContext(mcRL), MainWorkflowRunEvent{
+		Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "m1",
+		WorkflowPath: MetadataWorkflowPath("azylman/aerial"), Status: "completed", Conclusion: "success",
+		RunID: 77, RunAttempt: 1, DefaultOwner: true,
+	}))
+	assert.Nil(t, recRL.saved)
+}
+
+func TestPRObjectService_HandleMainWorkflowRun_NoOpAndDiscoveryFallback(t *testing.T) {
+	t.Parallel()
+	seed := svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged)
+	seed.TargetID = "123456789012345678"
+
+	// Non-default owner, non-completed status, and gate aggregator failure are no-ops.
+	for _, ev := range []MainWorkflowRunEvent{
+		{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "m1", DefaultOwner: false},
+		{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "m1", Status: "queued", DefaultOwner: true},
+		{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "m1", WorkflowName: "ci-gate", Status: "completed", Conclusion: "failure", DefaultOwner: true},
+	} {
+		mc := newStateMockContext(t, seed)
+		stubRun(mc, true)
+		require.NoError(t, NewPRObjectService().HandleMainWorkflowRun(restate.WithMockContext(mc), ev))
+	}
+
+	// DiscoverImageKustomizations error returns cleanly without promoting.
+	const sha40 = "0123456789abcdef0123456789abcdef01234567"
+	const digest64 = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	meta := prwire.BuildMetadata{
+		Version: 1, Kind: prwire.BuildMetadataFinal, Repository: "azylman/aerial",
+		WorkflowPath: MetadataWorkflowPath("azylman/aerial"), RunID: 77, RunNumber: 10, RunAttempt: 1,
+		Event: "push", SourceSHA: sha40, ExecutionSHA: sha40,
+		Selected: []prwire.BuildSelection{{Service: "eri", ImageName: "aerial-eri"}},
+		Results: []prwire.BuildResult{{
+			Service: "eri", ImageName: "aerial-eri", State: "success", Pushed: true, SourceAttempt: 1,
+			ImageRefs: []string{"ghcr.io/azylman/aerial-eri:" + sha40}, Digest: digest64,
+		}},
+	}
+	rawMeta, err := json.Marshal(meta)
+	require.NoError(t, err)
+	gh := &fakeMetaGitHub{
+		fakeGitHub: &fakeGitHub{},
+		run: MetadataWorkflowRun{
+			ID: 77, RunNumber: 10, RunAttempt: 1, Event: "push", HeadSHA: sha40, HeadBranch: "main",
+			Path: MetadataWorkflowPath("azylman/aerial"), Status: "completed", Conclusion: "success", RepoFullName: "azylman/aerial",
+		},
+		checks: []GitHubMetadataCheck{{
+			ID: 100, AppID: BuildMetadataActionsAppID, ExternalID: MetadataExternalID(meta),
+			HeadSHA: sha40, OutputText: string(rawMeta), Name: buildMetadataCheckName, Status: "completed", Conclusion: "neutral",
+		}},
+	}
+	mcErr, recErr := newStateMock(t, svcRow("h1", sha40, RegistryStatusMerged, TerminalMerged))
+	stubRun(mcErr, true)
+	require.NoError(t, NewPRObjectService().WithGitHub(gh).WithKube(&fakeKube{discoverErr: errKubeDown}).HandleMainWorkflowRun(restate.WithMockContext(mcErr), MainWorkflowRunEvent{
+		Repo: "azylman/aerial", PRNumber: 101, HeadSHA: sha40, WorkflowPath: MetadataWorkflowPath("azylman/aerial"),
+		Status: "completed", Conclusion: "success", RunID: 77, RunAttempt: 1, DefaultOwner: true,
+	}))
+	assert.Empty(t, recErr.sends.snapshot())
+
+	// Zero image kustomizations promotes and falls through to completeNoDeploy.
+	mcNoKust, recNoKust := newStateMock(t, svcRow("h1", sha40, RegistryStatusMerged, TerminalMerged))
+	stubRun(mcNoKust, true)
+	require.NoError(t, NewPRObjectService().WithGitHub(gh).WithKube(&fakeKube{}).WithFactPublisher(&fakeFactPublisher{}).HandleMainWorkflowRun(restate.WithMockContext(mcNoKust), MainWorkflowRunEvent{
+		Repo: "azylman/aerial", PRNumber: 101, HeadSHA: sha40, WorkflowPath: MetadataWorkflowPath("azylman/aerial"),
+		Status: "completed", Conclusion: "success", RunID: 77, RunAttempt: 1, DefaultOwner: true,
+	}))
+	require.NotEmpty(t, recNoKust.sends.snapshot())
+	assert.Equal(t, prwire.RepoHandlerImagePromotion, recNoKust.sends.snapshot()[0].method)
+}
+
+func TestPRObjectService_HandleDeployAlert_WaitingGuardsAndNoDeploySkip(t *testing.T) {
+	t.Parallel()
+	stDeployed := svcRow("h1", "m1", RegistryStatusDeployed, TerminalMerged)
+	assert.False(t, stDeployed.isWaitingForImageBuild())
+	stStarted := svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged)
+	stStarted.StartedJobs = []string{"eri"}
+	assert.False(t, stStarted.isWaitingForImageBuild())
+
+	// completeNoDeploy returns early when expected jobs already exist.
+	stExp := svcRow("h1", "m1", RegistryStatusDeploying, TerminalMerged)
+	stExp.Jobs = []string{"eri"}
+	mc, rec := newStateMock(t, stExp)
+	stubRun(mc, true)
+	NewPRObjectService().completeNoDeploy(restate.WithMockContext(mc), stExp, "m1", journalNow(restate.WithMockContext(mc)))
+	assert.Nil(t, rec.saved)
+
+	// HandleDeployAlert with sync_success and existing expected jobs emits sync_success.
+	stExp2 := svcRow("h1", "m1", RegistryStatusDeploying, TerminalMerged)
+	stExp2.Repo = "azylman/other-repo"
+	stExp2.Jobs = []string{"eri"}
+	stExp2.TargetID = "123456789012345678"
+	mc2 := newStateMockContext(t, stExp2)
+	stubRun(mc2, true)
+	require.NoError(t, NewPRObjectService().WithFactPublisher(&fakeFactPublisher{}).HandleDeployAlert(restate.WithMockContext(mc2), DeployAlertEvent{
+		Event: "sync_success", Repo: "azylman/other-repo", PRNumber: 101, CommitSHA: "m1",
+	}))
+}
+
+func TestRepoHandlers_ReplayHeld_UnsupportedRawSenderReturnsError(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		ev   HeldSHAEvent
+	}{
+		{name: "deploy alert", ev: HeldSHAEvent{Kind: shaKindDeployAlert, Event: SHAEvent{Repo: "azylman/aerial", SHA: "m1"}, DeployAlert: &DeployAlertEvent{Event: "sync_success"}}},
+		{name: "main workflow run", ev: HeldSHAEvent{Kind: shaKindMainWorkflowRun, Event: SHAEvent{Repo: "azylman/aerial", SHA: "m1"}, MainWorkflowRun: &MainWorkflowRunEvent{Repo: "azylman/aerial", HeadSHA: "m1"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := testRepoHandlers(t, NewMemRepoStore(), noopPRSender{}, noopSelfScheduler{})
+			err := h.replayOneHeld(t.Context(), NewRepoState("azylman/aerial"), "azylman/aerial", SHAIndexEntry{PRNumber: 101}, tc.ev)
+			require.Error(t, err)
+		})
+	}
+}
