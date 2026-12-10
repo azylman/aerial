@@ -44,7 +44,7 @@ transcript-search stats [options]
 - `-s, --session <id>`: Restrict search results to a specific session / conversation ID.
 - `-n, --limit <int>`: Maximum number of records to return (default: `10`).
 - `--json`: Output structured JSON for piping into `jq`.
-- `--url <url>`: Override the transcript index endpoint (defaults to `$ERI_URL`, then `http://localhost:8080`).
+- `--url <url>`: Override the transcript index endpoint (defaults to `$TRANSCRIPTS_URL`, then `http://transcripts.aerial`).
 
 ### Get Subcommand Flags (Step-Window Zoom)
 - `-s, --session <id>`: Session / conversation ID to inspect (required).
@@ -52,7 +52,7 @@ transcript-search stats [options]
 - `-C, --context <int>`: Number of surrounding context steps before and after the target step (default: `2`, range: 0–20).
 - `--json`: Output raw JSON containing `{session_id, step, context, steps: [...]}`.
 - `--stack <name>`: Only return steps from that stack (default: any stack; the same session ID can exist on more than one stack).
-- `--url <url>`: Override the transcript index endpoint (defaults to `$ERI_URL`, then `http://localhost:8080`).
+- `--url <url>`: Override the transcript index endpoint (defaults to `$TRANSCRIPTS_URL`, then `http://transcripts.aerial`).
 
 ### Stats Subcommand
 Prints total indexed sessions and steps plus a per-stack breakdown. `--stack <name>` limits the counts to one stack; `--json` emits `{total_sessions, total_steps, stacks: [{stack, sessions, steps}], status}`.
@@ -134,5 +134,5 @@ transcript-search search "atlas migration validate" --json | jq '.steps[] | {sta
 
 - **Zero Arbitrary Transcript Scrapes**: Avoid running heavy `find` or `grep` loops against `/data/runtimes/discord/.gemini/antigravity-cli/brain/*/transcript.jsonl`. Always prefer `transcript-search` for fast, indexed queries and step-window zoom (`transcript-search get`).
 - **Link Navigation**: Results include `[conv_id](conversation://<conv_id>)` links. Use these IDs directly if you need to read the full transcript file on disk (`<appDataDir>/brain/<conv_id>/.system_generated/logs/transcript.jsonl`).
-- **HTTP Only**: `transcript-search` talks only to the transcripts service over HTTP, proxied by the eri daemon (`/api/transcripts/search`, `/steps`, `/stats`). If either is restarting, the command fails; retry shortly instead of querying PostgreSQL directly.
+- **HTTP Only**: `transcript-search` talks directly to the transcripts service over HTTP (`/transcripts/search`, `/transcripts/steps`, `/transcripts/stats`). If the service is restarting, the command fails; retry shortly instead of querying PostgreSQL directly.
 - **Cross-Bot Sessions**: A session labelled with another stack lives on that bot's disk, so its raw transcript file is not available locally; use `transcript-search get --stack <stack>` to read its steps.

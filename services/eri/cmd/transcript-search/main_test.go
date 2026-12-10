@@ -24,19 +24,17 @@ import (
 )
 
 type parseCLIArgsCase struct {
-	name       string
-	args       []string
-	envEriURL  string
-	want       CLIConfig
-	wantErrSub string
-	wantErrIs  error
+	name              string
+	args              []string
+	envTranscriptsURL string
+	want              CLIConfig
+	wantErrSub        string
+	wantErrIs         error
 }
 
 func assertParseCLIArgsCase(t *testing.T, tc parseCLIArgsCase) {
 	t.Helper()
-	t.Setenv("ERI_URL", tc.envEriURL)
-	t.Setenv("AERIAL_ERI_URL", "")
-	t.Setenv("AERIAL_BRAIN_URL", "")
+	t.Setenv("TRANSCRIPTS_URL", tc.envTranscriptsURL)
 	cfg, err := parseCLIArgs(tc.args)
 	if tc.wantErrIs != nil {
 		require.ErrorIs(t, err, tc.wantErrIs)
@@ -49,7 +47,7 @@ func assertParseCLIArgsCase(t *testing.T, tc parseCLIArgsCase) {
 	require.NoError(t, err)
 	want := tc.want
 	if want.BaseURL == "" {
-		want.BaseURL = "http://localhost:8080"
+		want.BaseURL = "http://transcripts.aerial"
 	}
 	assert.Equal(t, want, cfg, "cfg")
 }
@@ -213,16 +211,16 @@ func parseCLIArgsExtraCases() []parseCLIArgsCase {
 			},
 		},
 		{
-			name:      "EriURLEnvOverride",
-			args:      []string{"stats"},
-			envEriURL: "http://eri-host:9090/",
+			name:              "TranscriptsURLEnvOverride",
+			args:              []string{"stats"},
+			envTranscriptsURL: "http://transcripts-host:9090/",
 			want: CLIConfig{
 				Command: "stats",
 				Mode:    "auto",
 				Limit:   10,
 				Step:    -1,
 				Context: 2,
-				BaseURL: "http://eri-host:9090",
+				BaseURL: "http://transcripts-host:9090",
 			},
 		},
 		{
@@ -433,7 +431,7 @@ func newTranscriptsServers(t *testing.T) transcriptsServers {
 	t.Helper()
 	// Clients resolve their SA token from the env and /var/run/secrets; point them at an absent file instead.
 	t.Setenv("AERIAL_SA_TOKEN_PATH", filepath.Join(t.TempDir(), "absent-token"))
-	t.Setenv("ERI_URL", "")
+	t.Setenv("TRANSCRIPTS_URL", "")
 	serve := func(h http.HandlerFunc) string {
 		srv := httptest.NewServer(h)
 		t.Cleanup(srv.Close)
@@ -469,14 +467,14 @@ func transcriptsEchoHandler(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var payload any
 	switch r.URL.Path {
-	case "/api/transcripts/search":
+	case "/transcripts/search":
 		payload = transcript.SearchResult{
 			Query:    q.Get("q"),
 			Mode:     q.Get("mode"),
 			Sessions: []db.SessionSummary{{Stack: q.Get("stack"), Engine: "claude", SessionID: "sess-abc", Summary: r.URL.RawQuery}},
 			Total:    1,
 		}
-	case "/api/transcripts/stats":
+	case "/transcripts/stats":
 		stacks := []db.TranscriptStackStats{{Stack: "stack-a", Sessions: 5000, Steps: 90000}, {Stack: "stack-b", Sessions: 32, Steps: 400}}
 		stats := statsResponse{Stacks: stacks, Status: "ok"}
 		if q.Get("stack") == "stack-b" {
@@ -487,7 +485,7 @@ func transcriptsEchoHandler(w http.ResponseWriter, r *http.Request) {
 			stats.TotalSteps += st.Steps
 		}
 		payload = stats
-	case "/api/transcripts/steps":
+	case "/transcripts/steps":
 		step, err := strconv.Atoi(q.Get("step"))
 		if err != nil {
 			step = 0
