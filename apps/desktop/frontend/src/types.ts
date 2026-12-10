@@ -1,6 +1,16 @@
 export type VMState = 'not_installed' | 'stopped' | 'starting' | 'running' | 'error';
 
-export type MemoryProfile = 'standard' | 'low_memory';
+export type ResourceProfile = 'standard' | 'compact';
+
+export interface VersionInfo {
+  readonly desktop_version: string;
+  readonly vm_version: string;
+}
+
+export interface DesktopPrefs {
+  readonly launch_at_login: boolean;
+  readonly auto_start_vm: boolean;
+}
 
 export interface VMStatus {
   readonly state: VMState;
@@ -35,10 +45,15 @@ export interface DesktopBridge {
   openSetupWizard: () => Promise<string>;
   openConsole: () => Promise<string>;
   getLogs: (lines: number) => Promise<readonly string[]>;
-  setMemoryProfile: (profile: MemoryProfile) => Promise<void>;
+  setResourceProfile: (profile: ResourceProfile) => Promise<void>;
+  getVersionInfo: () => Promise<VersionInfo>;
+  repullVMImage: () => Promise<void>;
+  getPreferences: () => Promise<DesktopPrefs>;
+  setPreferences: (prefs: DesktopPrefs) => Promise<DesktopPrefs>;
+  quit: () => Promise<void>;
   subscribe: (handlers: {
     onStatus: (status: VMStatus) => void;
     onProgress: (progress: ProgressEvent | null) => void;
-    onProfile: (profile: MemoryProfile) => void;
+    onProfile: (profile: ResourceProfile) => void;
   }) => () => void;
 }
