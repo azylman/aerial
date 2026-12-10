@@ -356,7 +356,7 @@ describe('FunnelStep', () => {
     expect(syncWebhooks).toHaveBeenCalledWith(expect.objectContaining({ force: true }));
   });
 
-  it('shows needs_events link for legacy GitHub App and allows retry after timeout', async () => {
+  it('shows needs_events link for legacy GitHub App', async () => {
     const getWebhookStatus = vi.fn().mockResolvedValue({
       status: 'wired',
       funnel_ready: true,

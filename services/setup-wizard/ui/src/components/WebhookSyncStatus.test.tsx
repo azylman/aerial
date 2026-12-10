@@ -139,23 +139,25 @@ describe('WebhookSyncStatus', () => {
     expect(onRetry).toHaveBeenCalledTimes(2);
   });
 
-  it('reuses memoized renders when props are unchanged across all states', () => {
+  it('preserves rendered status content across unchanged rerenders for all states', () => {
     const onForceSwitch = vi.fn();
     const onRetry = vi.fn();
-    const states = [
-      { kind: 'waiting_for_funnel' as const, funnelReady: false },
-      { kind: 'synced' as const, webhookUrl: 'https://a.ts.net/webhooks/github', synapseSyncPending: true },
-      { kind: 'needs_events' as const, settingsUrl: 'https://github.com/settings/apps/a', synapseSyncPending: false },
-      { kind: 'custom_url' as const, currentUrl: 'https://custom.example/hook' },
-      { kind: 'github_app_not_configured' as const, funnelReady: true, funnelFqdn: 'a.ts.net' },
-      { kind: 'timed_out' as const },
-      { kind: 'error' as const, message: 'err' },
+    const cases = [
+      { state: { kind: 'waiting_for_funnel' as const, funnelReady: false }, expected: 'Waiting for Tailscale Funnel' },
+      { state: { kind: 'synced' as const, webhookUrl: 'https://a.ts.net/webhooks/github', synapseSyncPending: true }, expected: 'https://a.ts.net/webhooks/github' },
+      { state: { kind: 'needs_events' as const, settingsUrl: 'https://github.com/settings/apps/a', synapseSyncPending: false }, expected: 'Open GitHub App webhook settings' },
+      { state: { kind: 'custom_url' as const, currentUrl: 'https://custom.example/hook' }, expected: 'https://custom.example/hook' },
+      { state: { kind: 'github_app_not_configured' as const, funnelReady: true, funnelFqdn: 'a.ts.net' }, expected: 'a.ts.net' },
+      { state: { kind: 'timed_out' as const }, expected: 'MagicDNS' },
+      { state: { kind: 'error' as const, message: 'err' }, expected: 'err' },
     ];
-    for (const state of states) {
-      const { rerender, unmount } = render(
+    for (const { state, expected } of cases) {
+      const { container, rerender, unmount } = render(
         <WebhookSyncStatus state={state} onForceSwitch={onForceSwitch} onRetry={onRetry} />,
       );
+      expect(container.textContent).toContain(expected);
       rerender(<WebhookSyncStatus state={state} onForceSwitch={onForceSwitch} onRetry={onRetry} />);
+      expect(container.textContent).toContain(expected);
       unmount();
     }
   });
