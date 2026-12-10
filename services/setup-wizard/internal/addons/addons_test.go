@@ -405,3 +405,121 @@ func TestMergeKustomizationResources(t *testing.T) {
 		assert.Error(t, err)
 	})
 }
+
+func TestRenderTwilioAddon_Valid(t *testing.T) {
+	t.Parallel()
+
+	got, err := addons.RenderTwilioAddon(addons.TwilioAddonConfig{
+		AccountSID:           "AC1234567890abcdef",
+		FromNumber:           "+15551234567",
+		PublicWebhookBaseURL: "https://voice.example.com/",
+		SMSReplyAllowlist:    []string{" +15559876543 ", "", "+15551112222"},
+		ConfigRepoURL:        "https://github.com/acme/aerial-config",
+		GitHubAppID:          "12345",
+		GitHubInstallationID: "67890",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"GEMINI_HARNESS_API_KEY", "TWILIO_AUTH_TOKEN"}, got.SecretKeys)
+	assert.Equal(t, map[string]string{"prospera": "http://prospera.aerial:8080/mcp"}, got.MCPServers)
+
+	var fluxDoc struct {
+		Metadata struct {
+			Name string `yaml:"name"`
+		} `yaml:"metadata"`
+		Spec struct {
+			Path      string `yaml:"path"`
+			PostBuild struct {
+				SubstituteFrom []struct {
+					Kind     string `yaml:"kind"`
+					Name     string `yaml:"name"`
+					Optional bool   `yaml:"optional"`
+				} `yaml:"substituteFrom"`
+				Substitute map[string]string `yaml:"substitute"`
+			} `yaml:"postBuild"`
+		} `yaml:"spec"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(got.Files["k8s/addons/prospera.yaml"]), &fluxDoc))
+	assert.Equal(t, "addon-prospera", fluxDoc.Metadata.Name)
+	assert.Equal(t, "./k8s/addons/prospera", fluxDoc.Spec.Path)
+	require.Len(t, fluxDoc.Spec.PostBuild.SubstituteFrom, 1)
+	assert.Equal(t, "ConfigMap", fluxDoc.Spec.PostBuild.SubstituteFrom[0].Kind)
+	assert.Equal(t, "aerial-image-tags", fluxDoc.Spec.PostBuild.SubstituteFrom[0].Name)
+	assert.True(t, fluxDoc.Spec.PostBuild.SubstituteFrom[0].Optional)
+	assert.Equal(t, map[string]string{
+		"AERIAL_CONFIG_REPO_URL":     "https://github.com/acme/aerial-config",
+		"GITHUB_APP_ID":              "12345",
+		"GITHUB_APP_INSTALLATION_ID": "67890",
+	}, fluxDoc.Spec.PostBuild.Substitute)
+
+	var cfgDoc struct {
+		Port                  string   `yaml:"port"`
+		EriURL                string   `yaml:"eri_url"`
+		GoogleMCPURL          string   `yaml:"google_mcp_url"`
+		CovenURL              string   `yaml:"coven_url"`
+		WhisperURL            string   `yaml:"whisper_url"`
+		DefaultDiscordChannel string   `yaml:"default_discord_channel"`
+		SMSReplyAllowlist     []string `yaml:"sms_reply_allowlist"`
+		PublicWebhookBaseURL  string   `yaml:"public_webhook_base_url"`
+		GeminiLiveModel       string   `yaml:"gemini_live_model"`
+		GeminiFallbackModel   string   `yaml:"gemini_fallback_model"`
+		GeminiVoiceName       string   `yaml:"gemini_voice_name"`
+		CallbackWindowMinutes int      `yaml:"callback_window_minutes"`
+		MaxConcurrentCalls    int      `yaml:"max_concurrent_calls"`
+		TwilioAccountSID      string   `yaml:"twilio_account_sid"`
+		TwilioFromNumber      string   `yaml:"twilio_from_number"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(got.Files["services/prospera/prospera.yaml"]), &cfgDoc))
+	assert.Equal(t, "8080", cfgDoc.Port)
+	assert.Equal(t, "http://eri.aerial", cfgDoc.EriURL)
+	assert.Equal(t, "http://google-mcp.aerial/mcp", cfgDoc.GoogleMCPURL)
+	assert.Equal(t, "http://coven.aerial", cfgDoc.CovenURL)
+	assert.Equal(t, "http://senses.aerial", cfgDoc.WhisperURL)
+	assert.Equal(t, "general", cfgDoc.DefaultDiscordChannel)
+	assert.Equal(t, []string{"+15559876543", "+15551112222"}, cfgDoc.SMSReplyAllowlist)
+	assert.Equal(t, "https://voice.example.com", cfgDoc.PublicWebhookBaseURL)
+	assert.Equal(t, "gemini-3.8-live", cfgDoc.GeminiLiveModel)
+	assert.Equal(t, "gemini-3.1-flash-live-preview", cfgDoc.GeminiFallbackModel)
+	assert.Equal(t, "Kore", cfgDoc.GeminiVoiceName)
+	assert.Equal(t, 10080, cfgDoc.CallbackWindowMinutes)
+	assert.Equal(t, 2, cfgDoc.MaxConcurrentCalls)
+	assert.Equal(t, "AC1234567890abcdef", cfgDoc.TwilioAccountSID)
+	assert.Equal(t, "+15551234567", cfgDoc.TwilioFromNumber)
+}
+
+func TestRenderTwilioAddon_ValidationErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		cfg  addons.TwilioAddonConfig
+	}{
+		{
+			name: "missing account sid",
+			cfg:  addons.TwilioAddonConfig{FromNumber: "+15551234567", PublicWebhookBaseURL: "https://voice.example.com"},
+		},
+		{
+			name: "invalid from number without plus",
+			cfg:  addons.TwilioAddonConfig{AccountSID: "AC123", FromNumber: "15551234567", PublicWebhookBaseURL: "https://voice.example.com"},
+		},
+		{
+			name: "invalid from number leading zero",
+			cfg:  addons.TwilioAddonConfig{AccountSID: "AC123", FromNumber: "+0123456789", PublicWebhookBaseURL: "https://voice.example.com"},
+		},
+		{
+			name: "http webhook url rejected",
+			cfg:  addons.TwilioAddonConfig{AccountSID: "AC123", FromNumber: "+15551234567", PublicWebhookBaseURL: "http://voice.example.com"},
+		},
+		{
+			name: "missing webhook url",
+			cfg:  addons.TwilioAddonConfig{AccountSID: "AC123", FromNumber: "+15551234567"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := addons.RenderTwilioAddon(tc.cfg)
+			assert.Error(t, err)
+		})
+	}
+}

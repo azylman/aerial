@@ -21,6 +21,7 @@ const errDomain = "setup-wizard.addons"
 var (
 	aliasPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 	hostnamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	e164Pattern     = regexp.MustCompile(`^\+[1-9]\d{1,14}$`)
 )
 
 const defaultTailscaleFunnelHostname = "aerial-edge"
@@ -57,6 +58,18 @@ type XAddonConfig struct {
 	ClientID        string     `json:"client_id"`
 	CallbackBaseURL string     `json:"callback_base_url"`
 	Accounts        []XAccount `json:"accounts"`
+}
+
+// TwilioAddonConfig configures the opt-in Twilio phone calls and SMS addon.
+type TwilioAddonConfig struct {
+	AccountSID            string   `json:"account_sid"`
+	FromNumber            string   `json:"from_number"`
+	PublicWebhookBaseURL  string   `json:"public_webhook_base_url"`
+	DefaultDiscordChannel string   `json:"default_discord_channel,omitempty"`
+	SMSReplyAllowlist     []string `json:"sms_reply_allowlist,omitempty"`
+	ConfigRepoURL         string   `json:"config_repo_url,omitempty"`
+	GitHubAppID           string   `json:"github_app_id,omitempty"`
+	GitHubInstallationID  string   `json:"github_installation_id,omitempty"`
 }
 
 // RenderGoogleAddon renders the Flux Kustomization, MCP server entry, and
@@ -396,11 +409,117 @@ func RenderTailscaleFunnelAddon(hostname string) (RenderedAddon, error) {
 	}, nil
 }
 
+// RenderTwilioAddon renders the Flux Kustomization, services/prospera/prospera.yaml,
+// required Infisical secret keys, and MCP server entry for the opt-in Twilio addon.
+func RenderTwilioAddon(cfg TwilioAddonConfig) (RenderedAddon, error) {
+	accountSID := strings.TrimSpace(cfg.AccountSID)
+	if accountSID == "" {
+		return RenderedAddon{}, oops.In(errDomain).New("twilio_account_sid is required")
+	}
+	fromNumber := strings.TrimSpace(cfg.FromNumber)
+	if !e164Pattern.MatchString(fromNumber) {
+		return RenderedAddon{}, oops.In(errDomain).
+			With("twilio_from_number", cfg.FromNumber).
+			New("twilio_from_number must be a valid E.164 phone number")
+	}
+	baseURL := strings.TrimRight(strings.TrimSpace(cfg.PublicWebhookBaseURL), "/")
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return RenderedAddon{}, oops.In(errDomain).
+			With("public_webhook_base_url", cfg.PublicWebhookBaseURL).
+			New("public_webhook_base_url must be a valid https URL")
+	}
+
+	defaultChannel := strings.TrimSpace(cfg.DefaultDiscordChannel)
+	if defaultChannel == "" {
+		defaultChannel = "general"
+	}
+
+	var allowlist []string
+	for _, entry := range cfg.SMSReplyAllowlist {
+		if trimmed := strings.TrimSpace(entry); trimmed != "" {
+			allowlist = append(allowlist, trimmed)
+		}
+	}
+
+	type prosperaYAML struct {
+		Port                  string   `yaml:"port"`
+		EriURL                string   `yaml:"eri_url"`
+		GoogleMCPURL          string   `yaml:"google_mcp_url"`
+		CovenURL              string   `yaml:"coven_url"`
+		WhisperURL            string   `yaml:"whisper_url"`
+		DefaultDiscordChannel string   `yaml:"default_discord_channel"`
+		SMSReplyAllowlist     []string `yaml:"sms_reply_allowlist,omitempty"`
+		PublicWebhookBaseURL  string   `yaml:"public_webhook_base_url"`
+		GeminiLiveModel       string   `yaml:"gemini_live_model"`
+		GeminiFallbackModel   string   `yaml:"gemini_fallback_model"`
+		GeminiVoiceName       string   `yaml:"gemini_voice_name"`
+		CallbackWindowMinutes int      `yaml:"callback_window_minutes"`
+		MaxConcurrentCalls    int      `yaml:"max_concurrent_calls"`
+		TwilioAccountSID      string   `yaml:"twilio_account_sid"`
+		TwilioFromNumber      string   `yaml:"twilio_from_number"`
+	}
+
+	doc := prosperaYAML{
+		Port:                  "8080",
+		EriURL:                "http://eri.aerial",
+		GoogleMCPURL:          "http://google-mcp.aerial/mcp",
+		CovenURL:              "http://coven.aerial",
+		WhisperURL:            "http://senses.aerial",
+		DefaultDiscordChannel: defaultChannel,
+		SMSReplyAllowlist:     allowlist,
+		PublicWebhookBaseURL:  baseURL,
+		GeminiLiveModel:       "gemini-3.8-live",
+		GeminiFallbackModel:   "gemini-3.1-flash-live-preview",
+		GeminiVoiceName:       "Kore",
+		CallbackWindowMinutes: 10080,
+		MaxConcurrentCalls:    2,
+		TwilioAccountSID:      accountSID,
+		TwilioFromNumber:      fromNumber,
+	}
+
+	rawYAML, err := yaml.Marshal(doc)
+	if err != nil {
+		return RenderedAddon{}, oops.In(errDomain).Wrapf(err, "marshal prospera config")
+	}
+
+	substitute := map[string]string{}
+	if v := strings.TrimSpace(cfg.ConfigRepoURL); v != "" {
+		substitute["AERIAL_CONFIG_REPO_URL"] = v
+	}
+	if v := strings.TrimSpace(cfg.GitHubAppID); v != "" {
+		substitute["GITHUB_APP_ID"] = v
+	}
+	if v := strings.TrimSpace(cfg.GitHubInstallationID); v != "" {
+		substitute["GITHUB_APP_INSTALLATION_ID"] = v
+	}
+
+	return RenderedAddon{
+		Files: map[string]string{
+			"k8s/addons/prospera.yaml": renderFluxKustomizationWithPostBuild(
+				"addon-prospera",
+				"./k8s/addons/prospera",
+				[]string{"aerial-image-tags"},
+				substitute,
+			),
+			"services/prospera/prospera.yaml": string(rawYAML),
+		},
+		SecretKeys: []string{"GEMINI_HARNESS_API_KEY", "TWILIO_AUTH_TOKEN"},
+		MCPServers: map[string]string{
+			"prospera": "http://prospera.aerial:8080/mcp",
+		},
+	}, nil
+}
+
 func renderFluxKustomization(name, path string) string {
-	return renderFluxKustomizationWithSubstitute(name, path, nil)
+	return renderFluxKustomizationWithPostBuild(name, path, nil, nil)
 }
 
 func renderFluxKustomizationWithSubstitute(name, path string, substitute map[string]string) string {
+	return renderFluxKustomizationWithPostBuild(name, path, nil, substitute)
+}
+
+func renderFluxKustomizationWithPostBuild(name, path string, substituteFromConfigMaps []string, substitute map[string]string) string {
 	lines := []string{
 		"apiVersion: kustomize.toolkit.fluxcd.io/v1",
 		"kind: Kustomization",
@@ -415,15 +534,28 @@ func renderFluxKustomizationWithSubstitute(name, path string, substitute map[str
 		"    kind: GitRepository",
 		"    name: aerial",
 	}
-	if len(substitute) > 0 {
-		keys := make([]string, 0, len(substitute))
-		for k := range substitute {
-			keys = append(keys, k)
+	if len(substituteFromConfigMaps) > 0 || len(substitute) > 0 {
+		lines = append(lines, "  postBuild:")
+		if len(substituteFromConfigMaps) > 0 {
+			lines = append(lines, "    substituteFrom:")
+			for _, cm := range substituteFromConfigMaps {
+				lines = append(lines,
+					"      - kind: ConfigMap",
+					"        name: "+cm,
+					"        optional: true",
+				)
+			}
 		}
-		slices.Sort(keys)
-		lines = append(lines, "  postBuild:", "    substitute:")
-		for _, k := range keys {
-			lines = append(lines, "      "+k+": "+strconv.Quote(substitute[k]))
+		if len(substitute) > 0 {
+			keys := make([]string, 0, len(substitute))
+			for k := range substitute {
+				keys = append(keys, k)
+			}
+			slices.Sort(keys)
+			lines = append(lines, "    substitute:")
+			for _, k := range keys {
+				lines = append(lines, "      "+k+": "+strconv.Quote(substitute[k]))
+			}
 		}
 	}
 	lines = append(lines, "")

@@ -16,6 +16,7 @@ const ADDON_SUBTITLES: Readonly<Record<string, string>> = {
   cloudflare: 'DNS & Tunnels',
   bluesky: 'Posts & DMs',
   x: 'Posts & mentions',
+  twilio: 'Phone calls & SMS',
 };
 
 const APPS_HERO_ICON = (
@@ -63,6 +64,8 @@ export function isAddonConfigured(name: string, status: StatusResponse | null): 
       return Boolean(keys['HA_TOKEN'] || keys['HA_URL']);
     case 'cloudflare':
       return Boolean(keys['CLOUDFLARE_MCP_TOKEN']);
+    case 'twilio':
+      return Boolean(keys['TWILIO_AUTH_TOKEN']);
     default:
       return false;
   }
