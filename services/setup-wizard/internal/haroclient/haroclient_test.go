@@ -58,7 +58,7 @@ func TestProvisionInboxHeartbeat_CreateAndUpdate(t *testing.T) {
 		defer mu.Unlock()
 
 		if r.Method == http.MethodGet && r.URL.Path == "/schedules" {
-			_ = json.NewEncoder(w).Encode(map[string]any{"heartbeats": existing})
+			_ = json.NewEncoder(w).Encode(map[string]any{"crons": existing})
 			return
 		}
 		if r.Method == http.MethodPost && r.URL.Path == "/mcp" {
@@ -73,8 +73,11 @@ func TestProvisionInboxHeartbeat_CreateAndUpdate(t *testing.T) {
 			assert.Equal(t, inboxHeartbeatTitlePrefix, req.Params.Arguments["title_prefix"])
 			assert.Equal(t, inboxHeartbeatCron, req.Params.Arguments["cron_expression"])
 			assert.Equal(t, "low", req.Params.Arguments["effort"])
-			if req.Params.Name == "schedule_heartbeat" {
-				existing = append(existing, scheduleSummary{ID: "hb-1", TitlePrefix: inboxHeartbeatTitlePrefix})
+			assert.Equal(t, true, req.Params.Arguments["silent"])
+			if req.Params.Name == "schedule_recurring" {
+				existing = append(existing, scheduleSummary{ID: "hb-1", TitlePrefix: inboxHeartbeatTitlePrefix, Silent: true})
+			} else {
+				assert.Equal(t, "hb-1", req.Params.Arguments["schedule_id"])
 			}
 			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}]}}`))
 			return
@@ -97,7 +100,7 @@ func TestProvisionInboxHeartbeat_CreateAndUpdate(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	assert.Equal(t, []string{"schedule_heartbeat", "update_heartbeat"}, calledTools)
+	assert.Equal(t, []string{"schedule_recurring", "update_cron_schedule"}, calledTools)
 }
 
 func TestProvisionClusterTelemetryHeartbeat_Create(t *testing.T) {
@@ -106,7 +109,7 @@ func TestProvisionClusterTelemetryHeartbeat_Create(t *testing.T) {
 	var calledTool string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/schedules" {
-			_, _ = w.Write([]byte(`{"heartbeats":[]}`))
+			_, _ = w.Write([]byte(`{"crons":[]}`))
 			return
 		}
 		var req struct {
@@ -119,6 +122,7 @@ func TestProvisionClusterTelemetryHeartbeat_Create(t *testing.T) {
 		calledTool = req.Params.Name
 		assert.Equal(t, clusterHeartbeatTitlePrefix, req.Params.Arguments["title_prefix"])
 		assert.Equal(t, clusterHeartbeatCron, req.Params.Arguments["cron_expression"])
+		assert.Equal(t, true, req.Params.Arguments["silent"])
 		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}]}}`))
 	}))
 	t.Cleanup(srv.Close)
@@ -129,7 +133,7 @@ func TestProvisionClusterTelemetryHeartbeat_Create(t *testing.T) {
 		Timezone:  "UTC",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, "schedule_heartbeat", calledTool)
+	assert.Equal(t, "schedule_recurring", calledTool)
 }
 
 func TestProvisionSocialEventWatches_Idempotent(t *testing.T) {
@@ -152,17 +156,16 @@ func TestProvisionSocialEventWatches_Idempotent(t *testing.T) {
 		}
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
 		switch req.Params.Name {
-		case "list_event_watches":
-			raw, marshalErr := json.Marshal(map[string]any{
-				"event_watches": registered,
-				"count":         len(registered),
-			})
-			assert.NoError(t, marshalErr)
+		case "list_schedules":
+			assert.Equal(t, "event_watch", req.Params.Arguments["type"])
 			resp := map[string]any{
 				"jsonrpc": "2.0",
 				"id":      1,
 				"result": map[string]any{
-					"content": []map[string]any{{"type": "text", "text": string(raw)}},
+					"structuredContent": map[string]any{
+						"event_watches": registered,
+					},
+					"content": []map[string]any{{"type": "text", "text": "summary"}},
 				},
 			}
 			_ = json.NewEncoder(w).Encode(resp)
@@ -224,14 +227,14 @@ func TestNewClient_NilHTTPClient(t *testing.T) {
 	t.Parallel()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"heartbeats":[]}`))
+		_, _ = w.Write([]byte(`{"crons":[]}`))
 	}))
 	t.Cleanup(srv.Close)
 
 	c := NewClient(srv.URL, "", nil)
 	got, err := c.fetchSchedules(t.Context())
 	require.NoError(t, err)
-	assert.Empty(t, got.Heartbeats)
+	assert.Empty(t, got.Crons)
 }
 
 func TestWatchAlreadyExists_StructuredMatching(t *testing.T) {
@@ -327,7 +330,7 @@ func TestListSchedules_Decoding(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Len(t, got.Heartbeats, tc.wantLen)
+			assert.Len(t, got.Crons, tc.wantLen)
 		})
 	}
 }
@@ -495,41 +498,35 @@ func TestDefaultChannelID(t *testing.T) {
 		wantError bool
 	}{
 		{
-			name:   "prefers cluster heartbeat over other heartbeats and crons",
+			name:   "prefers cluster heartbeat over other silent and non-silent crons",
 			status: http.StatusOK,
 			body: `{
-				"heartbeats":[
-					{"id":"hb-1","title_prefix":"Inbox Heartbeat","channel_id":"111111111111111111"},
-					{"id":"hb-2","title_prefix":"Cluster & Telemetry Alert","channel_id":"222222222222222222"}
-				],
 				"crons":[
-					{"id":"cron-1","title_prefix":"Morning Brief","channel_id":"333333333333333333"}
+					{"id":"hb-1","title_prefix":"Inbox Heartbeat","channel_id":"111111111111111111","silent":true},
+					{"id":"hb-2","title_prefix":"Cluster & Telemetry Alert","channel_id":"222222222222222222","silent":true},
+					{"id":"cron-1","title_prefix":"Morning Brief","channel_id":"333333333333333333","silent":false}
 				]
 			}`,
 			want: "222222222222222222",
 		},
 		{
-			name:   "falls back to other heartbeat when cluster heartbeat missing",
+			name:   "falls back to other silent cron when cluster heartbeat missing",
 			status: http.StatusOK,
 			body: `{
-				"heartbeats":[
-					{"id":"hb-1","title_prefix":"Inbox Heartbeat","channel_id":"111111111111111111"}
-				],
 				"crons":[
-					{"id":"cron-1","title_prefix":"Morning Brief","channel_id":"333333333333333333"}
+					{"id":"cron-1","title_prefix":"Morning Brief","channel_id":"333333333333333333","silent":false},
+					{"id":"hb-1","title_prefix":"Inbox Heartbeat","channel_id":"111111111111111111","silent":true}
 				]
 			}`,
 			want: "111111111111111111",
 		},
 		{
-			name:   "falls back to cron when heartbeats have no valid snowflake",
+			name:   "falls back to non-silent cron when silent crons have no valid snowflake",
 			status: http.StatusOK,
 			body: `{
-				"heartbeats":[
-					{"id":"hb-1","title_prefix":"Cluster & Telemetry Alert","channel_id":"invalid"}
-				],
 				"crons":[
-					{"id":"cron-1","title_prefix":"Morning Brief","channel_id":" 333333333333333333 "}
+					{"id":"hb-1","title_prefix":"Cluster & Telemetry Alert","channel_id":"invalid","silent":true},
+					{"id":"cron-1","title_prefix":"Morning Brief","channel_id":" 333333333333333333 ","silent":false}
 				]
 			}`,
 			want: "333333333333333333",
@@ -538,8 +535,10 @@ func TestDefaultChannelID(t *testing.T) {
 			name:   "returns empty when no valid snowflake exists",
 			status: http.StatusOK,
 			body: `{
-				"heartbeats":[{"id":"hb-1","title_prefix":"Inbox Heartbeat","channel_id":"123"}],
-				"crons":[{"id":"cron-1","title_prefix":"Morning Brief","channel_id":"123456789012345678901"}]
+				"crons":[
+					{"id":"hb-1","title_prefix":"Inbox Heartbeat","channel_id":"123","silent":true},
+					{"id":"cron-1","title_prefix":"Morning Brief","channel_id":"123456789012345678901","silent":false}
+				]
 			}`,
 			want: "",
 		},

@@ -94,7 +94,7 @@ Distinguish deterministic CI checks (authoritative) from `roborev` AI reviews (a
      curl -sS -X POST -H "Accept: application/vnd.github.v3+json" \
        "$GITHUB_API/repos/<owner>/<repo>/actions/runs/$RUN_ID/rerun-failed-jobs"
      ```
-7. **Fast-track progress heartbeat (active blocker resolution)**: When fast-tracking a PR or multi-chunk Vanadis build, register a short persistent `haro` `schedule_heartbeat` (e.g. `*/2 * * * *`) that actively checks progress and resolves blockers on every tick rather than passively waiting:
+7. **Fast-track progress heartbeat (active blocker resolution)**: When fast-tracking a PR or multi-chunk Vanadis build, register a short persistent `haro` `schedule_recurring` with `silent: true` (e.g. `*/2 * * * *`) that actively checks progress and resolves blockers on every tick rather than passively waiting:
    - **Inspect live PR and build state**: Query `GET $GITHUB_API/repos/<owner>/<repo>/pulls/$TARGET_PR` (and GraphQL `mergeStateStatus`, `autoMergeRequest`, `statusCheckRollup`) plus `vanadis` `get_build(build_id)` when tracking a build. Never treat "still open" as nominal without checking why it has not merged.
    - **Actively resolve blockers**:
      - **Stalled auto-merge**: If `mergeStateStatus == CLEAN` with `autoMergeRequest != null` and all required checks green across consecutive ticks, squash-merge directly (`PUT $GITHUB_API/repos/<owner>/<repo>/pulls/$TARGET_PR/merge` pinned to `head.sha`) or escalate if the merge fails.

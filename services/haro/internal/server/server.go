@@ -95,12 +95,11 @@ func (s *Server) InvalidateSchedulesCache() {
 // serverInstructions is sent on initialize so clients that defer tool schemas
 // still learn cross-tool routing and ID provenance.
 const serverInstructions = `Pick the schedule type by delivery semantics:
-- schedule_recurring: unconditional message on every cron tick.
-- schedule_heartbeat: silent periodic polling that messages only when state materially changes.
+- schedule_recurring: recurring cron schedule (silent=false for unconditional messages; silent=true for silent periodic polling that escalates only on material change, default low effort).
 - schedule_once: one-time delayed reminder (silent=true for headless turn).
-- watch_event: fires on external event matchers (vanadis_build [completed/failed], vanadis_chunk [merged/completed/failed], flux [sync_success/sync_failed], github [pr_merged/ci_passed/ci_failed on owner/repo[:branch]], sms [received on E.164 or '*'], bsky, x, plus extra sources like camera); one-shot unless persistent=true; silent=true for headless turn.
-Create calls return the ID other tools need. list_schedules omits event watches; use list_event_watches / update_event_watch / cancel_event_watch.
-Prefer update_cron_schedule, update_heartbeat, or update_event_watch over cancel + recreate so the ID stays stable; get_schedule returns the full prompt. cancel_schedule deletes permanently.`
+- watch_event: fires on external events (vanadis_build, vanadis_chunk, flux, github, sms, bsky, x, plus extra sources like camera); one-shot unless persistent=true; silent=true for headless turn.
+Create calls return the ID other tools need. list_schedules returns recurring, one_shot, and event_watches (optional type filter).
+Prefer update_cron_schedule or update_event_watch over cancel + recreate to keep IDs stable; get_schedule returns the full prompt; cancel_schedule deletes permanently.`
 
 func NewServer(handler *tools.ToolHandler, dispatcher ...dispatch.PromptDispatcher) *Server {
 	if handler == nil {
@@ -285,8 +284,7 @@ func (s *Server) getRestateServices(ctx context.Context, adminURL string) (map[s
 
 func (s *Server) registerTools() {
 	s.registerScheduleCreationTools()
-	s.registerScheduleUpdateTools()
-	s.registerScheduleCancelTool()
+	s.registerScheduleMutationTools()
 	s.registerScheduleQueryTools()
 	s.registerEventTools()
 }
@@ -294,7 +292,7 @@ func (s *Server) registerTools() {
 func (s *Server) registerScheduleCreationTools() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "schedule_recurring",
-		Description: "Register a persistent recurring schedule for unconditional user-facing messages on every tick. Fresh Discord threads will be created in the target channel on each run.",
+		Description: "Register a persistent recurring cron schedule. By default, delivers unconditional user-facing messages in fresh Discord threads on every tick. Set silent=true for silent periodic polling and edge-triggered state tracking that escalates only when state materially changes.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.ScheduleRecurringArgs) (*mcp.CallToolResult, tools.ScheduleRecurringOutput, error) {
 		resolved, err := s.authorizeScheduleTarget(ctx, args.Agent)
 		if err != nil {
@@ -332,32 +330,12 @@ func (s *Server) registerScheduleCreationTools() {
 		s.InvalidateSchedulesCache()
 		return nil, res, nil
 	})
-
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
-		Name:        "schedule_heartbeat",
-		Description: "Register a persistent heartbeat monitoring schedule evaluated periodically by Haro for silent background polling and edge-triggered state tracking (such as flight status, permit updates, or external API watches) that only messages Discord when state materially changes, whereas schedule_recurring is for unconditional user-facing messages on every tick and schedule_once is for one-time delayed reminders.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.ScheduleHeartbeatArgs) (*mcp.CallToolResult, any, error) {
-		resolved, err := s.authorizeScheduleTarget(ctx, args.Agent)
-		if err != nil {
-			return nil, nil, err
-		}
-		validated, valErr := s.validateTargetAgent(ctx, resolved)
-		if valErr != nil {
-			return nil, nil, valErr
-		}
-		args.Agent = validated
-		res, err := tools.HandleScheduleHeartbeat(ctx, s.handler.DB, s.handler.Timezone, args.ToMap(), s.handler.RestateIngressURL())
-		if err == nil {
-			s.InvalidateSchedulesCache()
-		}
-		return res, nil, err
-	})
 }
 
-func (s *Server) registerScheduleUpdateTools() {
+func (s *Server) registerScheduleMutationTools() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "update_cron_schedule",
-		Description: "Update an existing recurring cron schedule's effort tier, cron expression, prompt, title prefix, or timezone.",
+		Description: "Update an existing recurring cron schedule's channel, effort tier, cron expression, prompt, title prefix, timezone, enabled state, or silent mode.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.UpdateCronScheduleArgs) (*mcp.CallToolResult, tools.UpdateCronScheduleOutput, error) {
 		if s.authEnabled() {
 			sched, err := store.GetCronSchedule(ctx, s.handler.DB, strings.TrimSpace(args.ScheduleID))
@@ -375,35 +353,6 @@ func (s *Server) registerScheduleUpdateTools() {
 		return nil, out, err
 	})
 
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
-		Name:        "update_heartbeat",
-		Description: "Update an existing heartbeat monitoring schedule.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.UpdateHeartbeatArgs) (*mcp.CallToolResult, any, error) {
-		if s.authEnabled() {
-			id := strings.TrimSpace(args.ScheduleID)
-			if id == "" {
-				id = strings.TrimSpace(args.ID)
-			}
-			sched, err := store.GetCronSchedule(ctx, s.handler.DB, id)
-			if err != nil {
-				return nil, nil, err
-			}
-			if !sched.Silent {
-				return nil, nil, oops.In(errDomain).With("schedule_id", id).Errorf("heartbeat schedule %q not found", id)
-			}
-			if err := s.authorizeScheduleVerb(ctx, "update", sched.Agent); err != nil {
-				return nil, nil, err
-			}
-		}
-		res, err := tools.HandleUpdateHeartbeat(ctx, s.handler.DB, args.ToMap(), s.handler.RestateIngressURL())
-		if err == nil {
-			s.InvalidateSchedulesCache()
-		}
-		return res, nil, err
-	})
-}
-
-func (s *Server) registerScheduleCancelTool() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "cancel_schedule",
 		Description: "Cancel and delete an existing schedule by schedule ID.",
@@ -428,7 +377,7 @@ func (s *Server) registerScheduleCancelTool() {
 func (s *Server) registerScheduleQueryTools() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "list_schedules",
-		Description: "List all active recurring schedules and pending reminders. Note: event watches are listed via list_event_watches.",
+		Description: "List all active recurring schedules, pending one-shot reminders, and event watches. Supports optional target_id, type ('recurring', 'one_shot', 'event_watch'), and agent filters.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.ListSchedulesArgs) (*mcp.CallToolResult, tools.ListSchedulesOutput, error) {
 		if err := s.authorizeScheduleVerb(ctx, "list", args.Agent); err != nil {
 			return nil, tools.ListSchedulesOutput{}, err
@@ -447,7 +396,7 @@ func (s *Server) registerScheduleQueryTools() {
 
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "get_schedule",
-		Description: "Get full details (including prompt) for a single recurring, one-shot, or heartbeat schedule by schedule ID.",
+		Description: "Get full details (including prompt) for a single recurring, one-shot, or event watch schedule by schedule ID.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.GetScheduleArgs) (*mcp.CallToolResult, tools.GetScheduleOutput, error) {
 		if err := s.authorizeScheduleVerb(ctx, "get", ""); err != nil {
 			return nil, tools.GetScheduleOutput{}, err
@@ -457,80 +406,44 @@ func (s *Server) registerScheduleQueryTools() {
 	})
 }
 
-func (s *Server) authorizeEventWatchVerb(ctx context.Context, verb, watchID, id, scheduleID string) error {
+func (s *Server) authorizeEventWatchVerb(ctx context.Context, verb, watchID string) error {
 	if !s.authEnabled() {
 		return nil
 	}
-	resolvedID := strings.TrimSpace(watchID)
-	if resolvedID == "" {
-		resolvedID = strings.TrimSpace(id)
-	}
-	if resolvedID == "" {
-		resolvedID = strings.TrimSpace(scheduleID)
-	}
-	trig, err := store.GetEventTrigger(ctx, s.handler.DB, resolvedID)
+	trig, err := store.GetEventTrigger(ctx, s.handler.DB, strings.TrimSpace(watchID))
 	if err != nil {
 		return err
 	}
 	return s.authorizeScheduleVerb(ctx, verb, trig.Agent)
 }
 
-func (s *Server) extraEventSources() []string {
-	if s.handler != nil && s.handler.Cfg != nil {
-		return s.handler.Cfg.ExtraEventSources
-	}
-	return nil
-}
-
 func (s *Server) registerEventTools() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "watch_event",
 		Description: "Register a deterministic event watch trigger (one-shot unless persistent=true; set silent=true to run headlessly and only escalate via /prompt when needed) fired when an external event occurs. Supported sources and event_types: vanadis_build (completed, failed), vanadis_chunk (merged, completed, failed), flux (sync_success, sync_failed), github (pr_merged, ci_passed, ci_failed; target owner/repo[:branch]), sms (received; target E.164 or '*'), bsky, x, plus configured extra sources (e.g. camera).",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.WatchEventArgs) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.WatchEventArgs) (*mcp.CallToolResult, tools.WatchEventOutput, error) {
 		resolved, err := s.authorizeScheduleTarget(ctx, args.Agent)
 		if err != nil {
-			return nil, nil, err
+			return nil, tools.WatchEventOutput{}, err
 		}
 		validated, valErr := s.validateTargetAgent(ctx, resolved)
 		if valErr != nil {
-			return nil, nil, valErr
+			return nil, tools.WatchEventOutput{}, valErr
 		}
 		args.Agent = validated
-		res, err := tools.HandleWatchEvent(ctx, s.handler.DB, args.ToMap(), s.extraEventSources()...)
-		return res, nil, err
-	})
-
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
-		Name:        "list_event_watches",
-		Description: "List active deterministic event watch triggers.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.ListEventWatchesArgs) (*mcp.CallToolResult, any, error) {
-		if err := s.authorizeScheduleVerb(ctx, "list", args.Agent); err != nil {
-			return nil, nil, err
-		}
-		res, err := tools.HandleListEventWatches(ctx, s.handler.DB, args.ToMap())
-		return res, nil, err
+		out, err := s.handler.WatchEvent(ctx, args)
+		return nil, out, err
 	})
 
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "update_event_watch",
 		Description: "Update an existing event watch trigger in-place (channel_id, matchers or scalar source/target/event_type, prompt, effort, persistent, or silent) without changing its watch ID.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.UpdateEventWatchArgs) (*mcp.CallToolResult, any, error) {
-		if err := s.authorizeEventWatchVerb(ctx, "update", args.WatchID, args.ID, args.ScheduleID); err != nil {
-			return nil, nil, err
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.UpdateEventWatchArgs) (*mcp.CallToolResult, tools.WatchEventOutput, error) {
+		if err := s.authorizeEventWatchVerb(ctx, "update", args.WatchID); err != nil {
+			return nil, tools.WatchEventOutput{}, err
 		}
-		res, err := tools.HandleUpdateEventWatch(ctx, s.handler.DB, args.ToMap(), s.extraEventSources()...)
-		return res, nil, err
-	})
-
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
-		Name:        "cancel_event_watch",
-		Description: "Cancel an active deterministic event watch trigger by watch ID.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.CancelEventWatchArgs) (*mcp.CallToolResult, any, error) {
-		if err := s.authorizeEventWatchVerb(ctx, "delete", args.WatchID, args.ID, args.ScheduleID); err != nil {
-			return nil, nil, err
-		}
-		res, err := tools.HandleCancelEventWatch(ctx, s.handler.DB, args.ToMap())
-		return res, nil, err
+		out, err := s.handler.UpdateEventWatch(ctx, args)
+		return nil, out, err
 	})
 }
 
