@@ -19,7 +19,6 @@ import (
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/strutil"
-	"github.com/azylman/aerial/services/synapse/internal/buildmeta"
 	"github.com/azylman/aerial/services/synapse/internal/github"
 	"github.com/azylman/aerial/services/synapse/internal/metrics"
 	"github.com/azylman/aerial/services/synapse/internal/model"
@@ -637,17 +636,6 @@ func isMainBranch(branch string) bool {
 	return clean == "main" || clean == "refs/heads/main"
 }
 
-func resolveImagesWorkloadsAndNames(repo string, images []string) ([]string, []string) {
-	var imageNames, workloads []string
-	for _, img := range images {
-		if _, imageName, workload := prwire.ResolveImageTag(repo, img); workload != "" {
-			imageNames = append(imageNames, imageName)
-			workloads = append(workloads, workload)
-		}
-	}
-	return model.DedupeTrimmedStrings(imageNames), model.DedupeTrimmedStrings(workloads)
-}
-
 type GitHubWorkflowRunPayload struct {
 	Action      string `json:"action"`
 	WorkflowRun struct {
@@ -667,15 +655,6 @@ type GitHubWorkflowRunPayload struct {
 		FullName string `json:"full_name"`
 	} `json:"repository"`
 }
-
-type (
-	workflowRunEvent = buildmeta.WorkflowRunEvent
-)
-
-var (
-	errStaleWorkflowEvent = buildmeta.ErrStaleWorkflowEvent
-	errNotImageWorkflow   = buildmeta.ErrNotImageWorkflow
-)
 
 func logBuildMetadataWarning(ctx context.Context, msg, repo string, pr int, err error) {
 	slog.WarnContext(ctx, "[synapse] [build_metadata] "+msg, "repo", repo, "pr", pr, "error", err)

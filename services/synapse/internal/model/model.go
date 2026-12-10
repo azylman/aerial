@@ -55,20 +55,21 @@ type PRBuildLifecycle struct {
 
 // DeployEvent represents a deployment or sync lifecycle event.
 type DeployEvent struct {
-	Event        string    `json:"event"`
-	JobName      string    `json:"job_name"`
-	SourceKind   string    `json:"source_kind,omitempty"`
-	ExpectedJobs []string  `json:"expected_jobs,omitempty"`
-	Repo         string    `json:"repo,omitempty"`
-	CommitSHA    string    `json:"commit_sha,omitempty"`
-	PRNumber     int       `json:"pr_number,omitempty"`
-	TargetID     string    `json:"target_id,omitempty"`
-	Image        string    `json:"image,omitempty"`
-	Digest       string    `json:"digest,omitempty"`
-	Status       string    `json:"status"`
-	DeploymentID string    `json:"deployment_id,omitempty"`
-	Details      string    `json:"details,omitempty"`
-	Timestamp    time.Time `json:"timestamp"`
+	Event          string              `json:"event"`
+	JobName        string              `json:"job_name"`
+	SourceKind     string              `json:"source_kind,omitempty"`
+	ExpectedJobs   []string            `json:"expected_jobs,omitempty"`
+	Repo           string              `json:"repo,omitempty"`
+	CommitSHA      string              `json:"commit_sha,omitempty"`
+	PRNumber       int                 `json:"pr_number,omitempty"`
+	TargetID       string              `json:"target_id,omitempty"`
+	Image          string              `json:"image,omitempty"`
+	Digest         string              `json:"digest,omitempty"`
+	Status         string              `json:"status"`
+	DeploymentID   string              `json:"deployment_id,omitempty"`
+	Details        string              `json:"details,omitempty"`
+	InvolvedObject *FluxInvolvedObject `json:"involved_object,omitempty"`
+	Timestamp      time.Time           `json:"timestamp"`
 }
 
 // FluxInvolvedObject identifies the resource associated with a Flux notification event.

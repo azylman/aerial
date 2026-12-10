@@ -204,11 +204,24 @@ func (e *acceptEdge) ownedHandlers(t *testing.T) map[string]int {
 	return got
 }
 
-// goldenHandlers counts a golden's restate stream by handler.
-func goldenHandlers(sends []parityRestateSend) map[string]int {
+// goldenHandlers counts a golden's restate stream by handler, mapping legacy
+// deploy-alert outcomes to HandleDeployAlert when the scenario drives deploy
+// steps through synapse's raw-forwarding edge.
+func goldenHandlers(steps []paritySynapseStep, sends []parityRestateSend) map[string]int {
+	hasDeployStep := false
+	for _, st := range steps {
+		if st.Kind == "deploy" {
+			hasDeployStep = true
+			break
+		}
+	}
 	want := map[string]int{}
 	for _, r := range sends {
-		want[r.Handler]++
+		h := r.Handler
+		if hasDeployStep && h == prwire.PRHandlerDeploySuccess {
+			h = prwire.DeployRouterHandlerAlert
+		}
+		want[h]++
 	}
 	return want
 }
@@ -229,7 +242,7 @@ func TestRestateOwnedLifecycleEdge(t *testing.T) {
 			e := newAcceptEdge(t)
 			driven := e.run(t.Context(), t, tc.Synapse)
 			assert.Equal(t, 0, e.synapseEffects())
-			got, want := e.ownedHandlers(t), goldenHandlers(tc.Restate)
+			got, want := e.ownedHandlers(t), goldenHandlers(tc.Synapse, tc.Restate)
 			if driven == len(tc.Synapse) {
 				assert.Equal(t, want, got)
 			}
@@ -542,7 +555,7 @@ func TestOwnedDeployEventRecoversMergeFirst(t *testing.T) {
 			name:        "deploy failure on the merge commit",
 			evt:         DeployEvent{Event: eventDeployFailed, Repo: "azylman/aerial", CommitSHA: recoveryMerge, JobName: "aerial-core", Status: "failed"},
 			wantFirst:   "HandleMerged",
-			wantSecond:  "HandleDeployFailed",
+			wantSecond:  "HandleDeployAlert",
 			wantKeyPart: "merge-recovery:azylman/aerial#2327@" + recoveryMerge,
 		},
 	}
