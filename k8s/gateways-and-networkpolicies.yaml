@@ -148,17 +148,6 @@ spec:
         - requestRedirect:
             path:
               type: ReplaceFullPath
-              replaceFullPath: /agentsview/
-            statusCode: 301
-          type: RequestRedirect
-      matches:
-        - path:
-            type: Exact
-            value: /agentsview
-    - filters:
-        - requestRedirect:
-            path:
-              type: ReplaceFullPath
               replaceFullPath: /docs/
             statusCode: 301
           type: RequestRedirect
@@ -269,37 +258,6 @@ spec:
     - backendRefs:
         - group: ""
           kind: Service
-          name: agentsview
-          port: 8080
-          weight: 1
-      filters:
-        - urlRewrite:
-            hostname: localhost
-          type: URLRewrite
-      matches:
-        - path:
-            type: PathPrefix
-            value: /agentsview/
-    - backendRefs:
-        - group: ""
-          kind: Service
-          name: agentsview
-          port: 8080
-          weight: 1
-      filters:
-        - urlRewrite:
-            hostname: localhost
-            path:
-              type: ReplacePrefixMatch
-              replacePrefixMatch: /agentsview/assets/
-          type: URLRewrite
-      matches:
-        - path:
-            type: PathPrefix
-            value: /assets/
-    - backendRefs:
-        - group: ""
-          kind: Service
           name: docs
           port: 8080
           weight: 1
@@ -376,7 +334,6 @@ spec:
                   - kernel-browser
                   - homepage
                   - console
-                  - agentsview
                   - grafana
                   - vision
                   - gatus
