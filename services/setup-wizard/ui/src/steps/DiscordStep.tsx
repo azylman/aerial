@@ -56,12 +56,12 @@ const CHECK_HERO_ICON = (
 
 const STRIP_CHECK_ICON = (
   <svg
-    width="18"
-    height="18"
+    width="15"
+    height="15"
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
-    strokeWidth="2.2"
+    strokeWidth="2.4"
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden="true"
@@ -418,6 +418,9 @@ export default function DiscordStep() {
               onChange={(e) => {
                 if (e.target.value) {
                   setDiscordChannelId(e.target.value);
+                  if (isFirstBoot) {
+                    setChannelEditorOpen(false);
+                  }
                 }
               }}
             >
@@ -582,8 +585,8 @@ export default function DiscordStep() {
         {isConfigured ? (
           <>
             {activeBot ? (
-              <div className="verified-strip">
-                <div className="verified-strip-info">
+              <div className="gh-step-row-done">
+                <div className="gh-step-row-done-main">
                   {activeBot.avatar_url ? (
                     <img
                       src={activeBot.avatar_url}
@@ -593,10 +596,14 @@ export default function DiscordStep() {
                       height={28}
                     />
                   ) : (
-                    STRIP_CHECK_ICON
+                    <span className="gh-step-num done" aria-hidden="true">
+                      {STRIP_CHECK_ICON}
+                    </span>
                   )}
                   <div className="verified-bot-meta">
-                    <span>{activeBot.global_name || activeBot.username}</span>
+                    <span className="gh-step-done-label">
+                      {activeBot.global_name || activeBot.username}
+                    </span>
                     <span className="verified-bot-handle">@{activeBot.username}</span>
                     {activeBot.message_content_intent === false ? (
                       activeBot.id ? (
@@ -616,44 +623,102 @@ export default function DiscordStep() {
                 </div>
               </div>
             ) : (
-              <div className="verified-strip">
-                <div className="verified-strip-info">
-                  {STRIP_CHECK_ICON}
-                  <div className="verified-bot-meta">
-                    <span>Discord bot token configured</span>
-                  </div>
+              <div className="gh-step-row-done">
+                <div className="gh-step-row-done-main">
+                  <span className="gh-step-num done" aria-hidden="true">
+                    {STRIP_CHECK_ICON}
+                  </span>
+                  <span className="gh-step-done-label">Discord bot token configured</span>
                 </div>
                 <span className="badge badge-ok">Configured</span>
               </div>
             )}
 
-            {!isFirstBoot && resolvedChannel !== null ? (
-              <div className="verified-strip" role="status">
-                <div className="verified-strip-info">
-                  {STRIP_CHECK_ICON}
-                  <div className="verified-bot-meta">
-                    <span>
+            {isFirstBoot ? (
+              resolvedChannel !== null && !channelEditorOpen ? (
+                <div className="gh-step-row-done" role="status">
+                  <div className="gh-step-row-done-main">
+                    <span className="gh-step-num done" aria-hidden="true">
+                      {STRIP_CHECK_ICON}
+                    </span>
+                    <span className="gh-step-done-label">
                       #{resolvedChannel.name}
                       {resolvedChannel.guildName ? ` in ${resolvedChannel.guildName}` : ''}
                     </span>
-                    <span className="verified-bot-handle">{trimmedChannelId}</span>
                   </div>
+                  <button
+                    type="button"
+                    className="text-link-btn gh-manual-link"
+                    onClick={() => setChannelEditorOpen(true)}
+                  >
+                    Change
+                  </button>
                 </div>
-                <span className="badge badge-ok">Default channel</span>
-              </div>
-            ) : null}
-
-            {!isFirstBoot && (resolvedChannel !== null || channelEditorOpen) ? (
-              <details
-                className="manual-paste-disclosure"
-                open={channelEditorOpen || resolvedChannel === null}
-                onToggle={(e) => setChannelEditorOpen(e.currentTarget.open)}
-              >
-                <summary>Change default Discord channel</summary>
-                <div className="manual-paste-body">{channelField}</div>
-              </details>
+              ) : (
+                <div className="gh-step-card">
+                  <div className="gh-step-header">
+                    <div className="gh-step-title-group">
+                      <span className="gh-step-num" aria-hidden="true">
+                        2
+                      </span>
+                      <h2 className="gh-step-title">Choose your default channel</h2>
+                    </div>
+                    {resolvedChannel !== null && channelEditorOpen ? (
+                      <button
+                        type="button"
+                        className="text-link-btn gh-manual-link"
+                        onClick={() => setChannelEditorOpen(false)}
+                      >
+                        Done
+                      </button>
+                    ) : null}
+                  </div>
+                  {channelField}
+                </div>
+              )
             ) : (
-              channelField
+              <>
+                {resolvedChannel !== null ? (
+                  <div className="gh-step-row-done" role="status">
+                    <div className="gh-step-row-done-main">
+                      <span className="gh-step-num done" aria-hidden="true">
+                        {STRIP_CHECK_ICON}
+                      </span>
+                      <div className="verified-bot-meta">
+                        <span className="gh-step-done-label">
+                          #{resolvedChannel.name}
+                          {resolvedChannel.guildName ? ` in ${resolvedChannel.guildName}` : ''}
+                        </span>
+                        <span className="verified-bot-handle">{trimmedChannelId}</span>
+                      </div>
+                    </div>
+                    <span className="badge badge-ok">Default channel</span>
+                  </div>
+                ) : null}
+
+                {resolvedChannel !== null || channelEditorOpen ? (
+                  <details
+                    className="manual-paste-disclosure"
+                    open={channelEditorOpen || resolvedChannel === null}
+                    onToggle={(e) => setChannelEditorOpen(e.currentTarget.open)}
+                  >
+                    <summary>Change default Discord channel</summary>
+                    <div className="manual-paste-body">{channelField}</div>
+                  </details>
+                ) : (
+                  <div className="gh-step-card">
+                    <div className="gh-step-header">
+                      <div className="gh-step-title-group">
+                        <span className="gh-step-num" aria-hidden="true">
+                          2
+                        </span>
+                        <h2 className="gh-step-title">Choose your default channel</h2>
+                      </div>
+                    </div>
+                    {channelField}
+                  </div>
+                )}
+              </>
             )}
 
             {feedback ? (
@@ -673,34 +738,53 @@ export default function DiscordStep() {
           </>
         ) : (
           <>
-            {tokenForm}
+            <div className="gh-step-card">
+              <div className="gh-step-header">
+                <div className="gh-step-title-group">
+                  <span className="gh-step-num" aria-hidden="true">
+                    1
+                  </span>
+                  <h2 className="gh-step-title">Connect your Discord bot</h2>
+                </div>
+              </div>
+              {tokenForm}
 
-            <details className="help-disclosure">
-              <summary>Need help getting a Discord bot token?</summary>
-              <ol className="help-steps">
-                <li>
-                  Open the{' '}
-                  <a
-                    href="https://discord.com/developers/applications"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Discord Developer Portal
-                  </a>{' '}
-                  and create a New Application.
-                </li>
-                <li>
-                  Go to <strong>Bot</strong>, enable <strong>Message Content Intent</strong>, and click{' '}
-                  <strong>Reset Token</strong>.
-                </li>
-                <li>
-                  Copy the token and paste it above—we&apos;ll verify it automatically and generate your
-                  invite link.
-                </li>
-              </ol>
-            </details>
+              <details className="help-disclosure">
+                <summary>Need help getting a Discord bot token?</summary>
+                <ol className="help-steps">
+                  <li>
+                    Open the{' '}
+                    <a
+                      href="https://discord.com/developers/applications"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Discord Developer Portal
+                    </a>{' '}
+                    and create a New Application.
+                  </li>
+                  <li>
+                    Go to <strong>Bot</strong>, enable <strong>Message Content Intent</strong>, and
+                    click <strong>Reset Token</strong>.
+                  </li>
+                  <li>
+                    Copy the token and paste it above—we&apos;ll verify it automatically and
+                    generate your invite link.
+                  </li>
+                </ol>
+              </details>
+            </div>
 
-            {channelField}
+            <div className="gh-step-card gh-step-collapsed">
+              <div className="gh-step-header">
+                <div className="gh-step-title-group">
+                  <span className="gh-step-num gh-step-num-muted" aria-hidden="true">
+                    2
+                  </span>
+                  <h2 className="gh-step-title">Choose your default channel</h2>
+                </div>
+              </div>
+            </div>
 
             {feedback ? (
               <StatusBanner
