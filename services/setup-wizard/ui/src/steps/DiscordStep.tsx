@@ -460,16 +460,6 @@ export default function DiscordStep() {
           <>
             {tokenForm}
 
-            {channelField}
-
-            {feedback ? (
-              <StatusBanner
-                variant={feedback.variant}
-                message={feedback.message}
-                onDismiss={() => setFeedback(null)}
-              />
-            ) : null}
-
             <details className="help-disclosure">
               <summary>Need help creating a Discord bot token?</summary>
               <ol className="help-steps">
@@ -494,6 +484,16 @@ export default function DiscordStep() {
                 </li>
               </ol>
             </details>
+
+            {channelField}
+
+            {feedback ? (
+              <StatusBanner
+                variant={feedback.variant}
+                message={feedback.message}
+                onDismiss={() => setFeedback(null)}
+              />
+            ) : null}
           </>
         )}
 

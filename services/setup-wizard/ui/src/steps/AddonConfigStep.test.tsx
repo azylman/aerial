@@ -81,6 +81,13 @@ describe('AddonConfigStep', () => {
     expect(screen.queryByLabelText('Timezone')).toBeNull();
     expect(screen.queryByLabelText('Discord Channel ID (optional)')).toBeNull();
 
+    // Walkthrough disclosure sits directly after Client Secret and before Primary Email.
+    const clientSecretInput = screen.getByLabelText('Google OAuth Client Secret');
+    const googleHelp = screen.getByText('Need help creating a Google OAuth Client ID and Secret?');
+    const primaryEmailInput = screen.getByLabelText('Primary Email (optional)');
+    expect(clientSecretInput.compareDocumentPosition(googleHelp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(googleHelp.compareDocumentPosition(primaryEmailInput) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
     fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'cid-123' } });
     fireEvent.change(screen.getByLabelText('Google OAuth Client Secret'), { target: { value: 'csec-456' } });
     fireEvent.change(screen.getByLabelText('Primary Email (optional)'), { target: { value: 'alex@example.com' } });
