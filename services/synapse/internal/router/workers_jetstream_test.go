@@ -327,8 +327,10 @@ func TestStartJobConsumersAndPublishWiring(t *testing.T) {
 	defer memBus.Close()
 	bus := &handledBus{Bus: memBus, handled: make(chan string, 16)}
 
+	ingress := &ownedIngress{sendCode: http.StatusAccepted}
 	srv := &RouterServer{
 		cfgSrc: fixedConfig(Config{
+			RestateURL:      ingress.serve(t),
 			SystemChannelID: "100000000000000001",
 			Bots:            map[string]BotConfig{"alpha": {DefaultOwner: true}, "beta": {}},
 		}),

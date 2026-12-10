@@ -257,6 +257,23 @@ func runDirectMessageMuxCases(t *testing.T) {
 	wInternal := httptest.NewRecorder()
 	mux.ServeHTTP(wInternal, httptest.NewRequest(http.MethodPost, "/internal/message", strings.NewReader(`{"channel_id":"1542423172400291873","content":"test"}`)))
 	assert.Equal(t, http.StatusNotFound, wInternal.Code, "expected 404 for dropped /internal/message")
+
+	for _, dropped := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/api/voice/ask"},
+		{http.MethodGet, "/transcripts/search"},
+		{http.MethodGet, "/transcripts/stats"},
+		{http.MethodGet, "/transcripts/steps"},
+		{http.MethodGet, "/api/transcripts/search"},
+		{http.MethodGet, "/api/transcripts/stats"},
+		{http.MethodGet, "/api/transcripts/steps"},
+	} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(dropped.method, dropped.path, http.NoBody))
+		assert.Equal(t, http.StatusNotFound, rec.Code, "expected 404 for dropped %s %s", dropped.method, dropped.path)
+	}
 }
 
 func TestHandleDirectMessage(t *testing.T) {
@@ -469,9 +486,7 @@ func TestNormalizeRoute(t *testing.T) {
 		input, expected string
 	}{
 		{"/prompt", "/prompt"},
-		{"/transcripts/abc-123", "/transcripts"},
-		{"/api/transcripts/steps", "/transcripts"},
-		{"/api/transcripts/search", "/transcripts"},
+		{"/discord/message", "/discord/message"},
 		{"/tasks", "/tasks"},
 		{"/tasks/456", "/tasks"},
 		{"/internal/llm", "/internal/llm"},
@@ -480,11 +495,14 @@ func TestNormalizeRoute(t *testing.T) {
 		{"/schedules", "unmatched"},
 		{"/schedules/runs", "unmatched"},
 		{"/transcripts", "unmatched"},
+		{"/transcripts/search", "unmatched"},
+		{"/api/transcripts/steps", "unmatched"},
+		{"/api/transcripts/search", "unmatched"},
 		{"/health", "/health"},
 		{"/healthz", "/health"},
 		{"/metrics", "/metrics"},
 		{"/voice/ask", "/voice/ask"},
-		{"/api/voice/ask", "/voice/ask"},
+		{"/api/voice/ask", "unmatched"},
 		{"/unknown/path", "unmatched"},
 		{"/random", "unmatched"},
 	}

@@ -270,6 +270,131 @@ func (c *Client) SendSHAEvent(ctx context.Context, handler string, ev prwire.SHA
 	return c.send(ctx, c.repoService, prwire.RepoObjectKey(ev.Repo), handler, ev)
 }
 
+// SendDeployAlertToRouter enqueues ev at PRDeployRouter.HandleDeployAlert as a
+// one-way service send.
+func (c *Client) SendDeployAlertToRouter(ctx context.Context, ev prwire.DeployAlertEvent) error {
+	if strings.TrimSpace(c.baseURL) == "" {
+		return oops.In(errDomain).New("restate is not configured")
+	}
+	ev.Event = strings.TrimSpace(ev.Event)
+	if ev.Event == "" {
+		return oops.In(errDomain).Errorf("%w: event is required", ErrInvalidEvent)
+	}
+	ev.Repo = strings.TrimSpace(ev.Repo)
+	hasInvolved := ev.InvolvedObject != nil && strings.TrimSpace(ev.InvolvedObject.Name) != ""
+	if ev.Repo != "" {
+		repo, err := c.qualifyRepo(ev.Repo)
+		if err != nil {
+			return err
+		}
+		ev.Repo = repo
+	} else if !hasInvolved {
+		return oops.In(errDomain).Errorf("%w: repo or involved_object.name is required", ErrInvalidEvent)
+	}
+	return c.sendService(ctx, prwire.PRDeployRouterServiceName, prwire.DeployRouterHandlerAlert, ev)
+}
+
+// SendPRDeployAlert enqueues ev at PRObject.HandleDeployAlert as a one-way send.
+func (c *Client) SendPRDeployAlert(ctx context.Context, ev prwire.DeployAlertEvent) error {
+	if strings.TrimSpace(c.baseURL) == "" {
+		return oops.In(errDomain).New("restate is not configured")
+	}
+	ev.Event = strings.TrimSpace(ev.Event)
+	if ev.Event == "" {
+		return oops.In(errDomain).Errorf("%w: event is required", ErrInvalidEvent)
+	}
+	repo, err := c.qualifyRepo(ev.Repo)
+	if err != nil {
+		return err
+	}
+	ev.Repo = repo
+	if ev.PRNumber <= 0 {
+		return oops.In(errDomain).Errorf("%w: pr_number is required", ErrInvalidEvent)
+	}
+	return c.send(ctx, c.prService, prwire.PRObjectKey(ev.Repo, ev.PRNumber), prwire.PRHandlerDeployAlert, ev)
+}
+
+// SendPRMainWorkflowRun enqueues ev at PRObject.HandleMainWorkflowRun as a one-way send.
+func (c *Client) SendPRMainWorkflowRun(ctx context.Context, ev prwire.MainWorkflowRunEvent) error {
+	if strings.TrimSpace(c.baseURL) == "" {
+		return oops.In(errDomain).New("restate is not configured")
+	}
+	repo, err := c.qualifyRepo(ev.Repo)
+	if err != nil {
+		return err
+	}
+	ev.Repo = repo
+	if ev.PRNumber <= 0 {
+		return oops.In(errDomain).Errorf("%w: pr_number is required", ErrInvalidEvent)
+	}
+	ev.HeadSHA = strings.TrimSpace(ev.HeadSHA)
+	if ev.HeadSHA == "" || prwire.IsZeroSHA(ev.HeadSHA) {
+		return oops.In(errDomain).Errorf("%w: head_sha is required", ErrInvalidEvent)
+	}
+	return c.send(ctx, c.prService, prwire.PRObjectKey(ev.Repo, ev.PRNumber), prwire.PRHandlerMainWorkflowRun, ev)
+}
+
+// SendPRBuildMetadataRefresh enqueues ev at PRObject.HandleBuildMetadataRefresh as a one-way send.
+func (c *Client) SendPRBuildMetadataRefresh(ctx context.Context, ev prwire.BuildMetadataRefreshEvent) error {
+	if strings.TrimSpace(c.baseURL) == "" {
+		return oops.In(errDomain).New("restate is not configured")
+	}
+	repo, err := c.qualifyRepo(ev.Repo)
+	if err != nil {
+		return err
+	}
+	ev.Repo = repo
+	if ev.PRNumber <= 0 {
+		return oops.In(errDomain).Errorf("%w: pr_number is required", ErrInvalidEvent)
+	}
+	ev.HeadSHA = strings.TrimSpace(ev.HeadSHA)
+	if ev.HeadSHA == "" || prwire.IsZeroSHA(ev.HeadSHA) {
+		return oops.In(errDomain).Errorf("%w: head_sha is required", ErrInvalidEvent)
+	}
+	if ev.RunID <= 0 {
+		return oops.In(errDomain).Errorf("%w: run_id is required", ErrInvalidEvent)
+	}
+	return c.send(ctx, c.prService, prwire.PRObjectKey(ev.Repo, ev.PRNumber), prwire.PRHandlerBuildMetadataRefresh, ev)
+}
+
+// SendRepoDeployAlertBySHA enqueues ev at RepoObject.HandleDeployAlertBySHA as a one-way send.
+func (c *Client) SendRepoDeployAlertBySHA(ctx context.Context, ev prwire.DeployAlertEvent) error {
+	if strings.TrimSpace(c.baseURL) == "" {
+		return oops.In(errDomain).New("restate is not configured")
+	}
+	ev.Event = strings.TrimSpace(ev.Event)
+	if ev.Event == "" {
+		return oops.In(errDomain).Errorf("%w: event is required", ErrInvalidEvent)
+	}
+	repo, err := c.qualifyRepo(ev.Repo)
+	if err != nil {
+		return err
+	}
+	ev.Repo = repo
+	ev.CommitSHA = strings.TrimSpace(ev.CommitSHA)
+	if ev.CommitSHA == "" || prwire.IsZeroSHA(ev.CommitSHA) {
+		return oops.In(errDomain).Errorf("%w: commit_sha is required", ErrInvalidEvent)
+	}
+	return c.send(ctx, c.repoService, prwire.RepoObjectKey(ev.Repo), prwire.RepoHandlerDeployAlertBySHA, ev)
+}
+
+// SendRepoMainWorkflowRunBySHA enqueues ev at RepoObject.HandleMainWorkflowRunBySHA as a one-way send.
+func (c *Client) SendRepoMainWorkflowRunBySHA(ctx context.Context, ev prwire.MainWorkflowRunEvent) error {
+	if strings.TrimSpace(c.baseURL) == "" {
+		return oops.In(errDomain).New("restate is not configured")
+	}
+	repo, err := c.qualifyRepo(ev.Repo)
+	if err != nil {
+		return err
+	}
+	ev.Repo = repo
+	ev.HeadSHA = strings.TrimSpace(ev.HeadSHA)
+	if ev.HeadSHA == "" || prwire.IsZeroSHA(ev.HeadSHA) {
+		return oops.In(errDomain).Errorf("%w: head_sha is required", ErrInvalidEvent)
+	}
+	return c.send(ctx, c.repoService, prwire.RepoObjectKey(ev.Repo), prwire.RepoHandlerMainWorkflowRunBySHA, ev)
+}
+
 // callObject invokes one request-response Virtual Object handler without an
 // Idempotency-Key.
 func callObject[Req, Resp any](ctx context.Context, c *Client, service, key, handler string, req Req) (Resp, error) {
@@ -394,6 +519,23 @@ func (c *Client) RetryReadiness(ctx context.Context, repo string, prNumber int, 
 	)
 }
 
+func (c *Client) sendService(ctx context.Context, service, handler string, payload any) error {
+	keyBytes, err := json.Marshal(idempotencyPayload(payload))
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "marshal restate idempotency payload")
+	}
+	idKey := SendIdempotencyKey(EventIdentityFromContext(ctx), handler, keyBytes)
+	var opts []ingress.SendOption
+	if strings.TrimSpace(idKey) != "" {
+		opts = append(opts, restate.WithIdempotencyKey(idKey))
+	}
+	_, err = ingress.ServiceSend[any](c.ingress, url.PathEscape(service), handler).Send(ctx, payload, opts...)
+	if err != nil {
+		return wrapIngressError(err)
+	}
+	return nil
+}
+
 func (c *Client) send(ctx context.Context, service, key, handler string, payload any) error {
 	keyBytes, err := json.Marshal(idempotencyPayload(payload))
 	if err != nil {
@@ -424,25 +566,36 @@ func wrapIngressError(err error) error {
 // still dedup at the ingress (the first accepted request wins). Every other
 // payload digests as sent.
 func idempotencyPayload(payload any) any {
-	ev, ok := payload.(prwire.PREvent)
-	if !ok || (len(ev.KustomizationRequests) == 0 && len(ev.Facts) == 0) {
+	switch ev := payload.(type) {
+	case prwire.BuildMetadataRefreshEvent:
+		if ev.CheckUpdatedFact != nil {
+			f := *ev.CheckUpdatedFact
+			f.OccurredAt = time.Time{}
+			ev.CheckUpdatedFact = &f
+		}
+		return ev
+	case prwire.PREvent:
+		if len(ev.KustomizationRequests) == 0 && len(ev.Facts) == 0 {
+			return payload
+		}
+		if len(ev.KustomizationRequests) > 0 {
+			stripped := make(map[string]prwire.KustomizationRequest, len(ev.KustomizationRequests))
+			for name, req := range ev.KustomizationRequests {
+				req.RequestedAt = ""
+				stripped[name] = req
+			}
+			ev.KustomizationRequests = stripped
+		}
+		if len(ev.Facts) > 0 {
+			facts := make([]prwire.PRLifecycleEvent, len(ev.Facts))
+			for i, f := range ev.Facts {
+				f.OccurredAt = time.Time{}
+				facts[i] = f
+			}
+			ev.Facts = facts
+		}
+		return ev
+	default:
 		return payload
 	}
-	if len(ev.KustomizationRequests) > 0 {
-		stripped := make(map[string]prwire.KustomizationRequest, len(ev.KustomizationRequests))
-		for name, req := range ev.KustomizationRequests {
-			req.RequestedAt = ""
-			stripped[name] = req
-		}
-		ev.KustomizationRequests = stripped
-	}
-	if len(ev.Facts) > 0 {
-		facts := make([]prwire.PRLifecycleEvent, len(ev.Facts))
-		for i, f := range ev.Facts {
-			f.OccurredAt = time.Time{}
-			facts[i] = f
-		}
-		ev.Facts = facts
-	}
-	return ev
 }

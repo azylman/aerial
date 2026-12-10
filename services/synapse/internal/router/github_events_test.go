@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/synapse/internal/metrics"
 	"github.com/azylman/aerial/services/synapse/internal/model"
@@ -269,73 +268,6 @@ func TestProcessGitHubEventRestateOwned(t *testing.T) {
 	}
 }
 
-func assertRestateReadErr(t *testing.T, label string, err error, wantErr, wantTerminal bool) {
-	t.Helper()
-	require.Equal(t, wantErr, err != nil, "%s err = %v, want err %v", label, err, wantErr)
-	failed, terminal := restateSendFailure(err)
-	require.Equal(t, wantErr, failed, "restateSendFailure(%s) failed", label)
-	require.Equal(t, wantTerminal, terminal, "restateSendFailure(%s) terminal", label)
-}
-
-// TestRestateBuildMetadataStore pins the buildmeta store restate-owned
-// events use: reads come from PRObject.GetBuildLifecycle, records are
-// HandleBuildMetadata sends carrying the optional fact.
-func TestRestateBuildMetadataStore(t *testing.T) {
-	t.Parallel()
-	const lifecycleBody = `{"found":true,"status":"open","head_sha":"h1","merge_sha":"","started":true,"has_build_metadata":true,"build_metadata":{"version":1,"kind":"final","repository":"azylman/aerial","run_id":9,"source_sha":"h1","pr_number":42,"selected":null}}`
-	fact := prwire.PRLifecycleEvent{Event: "check_updated", HeadSHA: "h1"}
-	tests := []struct {
-		name          string
-		noURL         bool
-		callCode      int
-		callBody      string
-		fact          *prwire.PRLifecycleEvent
-		wantLifecycle model.PRBuildLifecycle
-		wantMetaRun   int64
-		wantMetaFound bool
-		wantReadErr   bool
-		wantTerminal  bool
-		wantRecordErr bool
-		wantSendSub   string
-	}{
-		{name: "found lifecycle and metadata map through", callCode: 200, callBody: lifecycleBody, fact: &fact, wantLifecycle: model.PRBuildLifecycle{Status: "open", HeadSHA: "h1", Started: true}, wantMetaRun: 9, wantMetaFound: true, wantSendSub: `"facts":[{"event":"check_updated"`},
-		{name: "unknown pr reads zero", callCode: 200, callBody: `{"found":false}`, wantSendSub: `"build_metadata":{"version":0`},
-		{name: "read failure surfaces as retryable", callCode: http.StatusInternalServerError, callBody: "boom", wantReadErr: true, wantSendSub: `"build_metadata":{"version":0`},
-		{name: "client error surfaces as terminal", callCode: http.StatusNotFound, callBody: `{"message":"not found"}`, wantReadErr: true, wantTerminal: true, wantSendSub: `"build_metadata":{"version":0`},
-		{name: "no restate url fails every call as retryable", noURL: true, wantReadErr: true, wantRecordErr: true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			ingress := &ownedIngress{sendCode: http.StatusAccepted, callCode: tc.callCode, callBody: tc.callBody}
-			cfg := Config{}
-			if !tc.noURL {
-				cfg.RestateURL = ingress.serve(t)
-			}
-			srv := NewRouterServer(fixedConfig(cfg), nil)
-			store := restateBuildMetadataStore{srv: srv, fact: tc.fact}
-			ctx := ownedCtx()
-			lc, lcErr := store.LoadPRBuildLifecycle(ctx, "azylman/aerial", 42)
-			m, found, mErr := store.LoadPRBuildMetadata(ctx, "azylman/aerial", 42)
-			assertRestateReadErr(t, "LoadPRBuildLifecycle", lcErr, tc.wantReadErr, tc.wantTerminal)
-			assertRestateReadErr(t, "LoadPRBuildMetadata", mErr, tc.wantReadErr, tc.wantTerminal)
-			require.Equal(t, tc.wantLifecycle, lc, "reads = %+v / %v run %d, want %+v / %v run %d", lc, found, m.RunID, tc.wantLifecycle, tc.wantMetaFound, tc.wantMetaRun)
-			require.Equal(t, tc.wantMetaFound, found, "reads = %+v / %v run %d, want %+v / %v run %d", lc, found, m.RunID, tc.wantLifecycle, tc.wantMetaFound, tc.wantMetaRun)
-			require.Equal(t, tc.wantMetaRun, m.RunID, "reads = %+v / %v run %d, want %+v / %v run %d", lc, found, m.RunID, tc.wantLifecycle, tc.wantMetaFound, tc.wantMetaRun)
-			updated, err := store.RecordPRBuildMetadata(ctx, "azylman/aerial", 42, prwire.BuildMetadata{SourceSHA: "h1"})
-			require.Equal(t, tc.wantRecordErr, err != nil, "RecordPRBuildMetadata() = %v, %v, want err %v", updated, err, tc.wantRecordErr)
-			require.NotEqual(t, tc.wantRecordErr, updated, "RecordPRBuildMetadata() = %v, %v, want err %v", updated, err, tc.wantRecordErr)
-			if tc.wantSendSub == "" {
-				return
-			}
-			paths, bodies := ingress.sends()
-			require.Len(t, paths, 1, "sends = %v %v, want HandleBuildMetadata with %s", paths, bodies, tc.wantSendSub)
-			require.Equal(t, ownedPRKey+"HandleBuildMetadata/send", paths[0], "sends = %v %v, want HandleBuildMetadata with %s", paths, bodies, tc.wantSendSub)
-			require.Contains(t, bodies[0], tc.wantSendSub, "sends = %v %v, want HandleBuildMetadata with %s", paths, bodies, tc.wantSendSub)
-		})
-	}
-}
-
 // TestRestateOwnedBuildMetadataPaths pins the restate-owned metadata entry
 // points that resolve no PR or no producer workflow: they send nothing.
 func TestRestateOwnedBuildMetadataPaths(t *testing.T) {
@@ -345,10 +277,10 @@ func TestRestateOwnedBuildMetadataPaths(t *testing.T) {
 		event string
 		body  []byte
 	}{
-		{name: "metadata check for a repo without a producer workflow", event: ghEventCheckRun, body: []byte(`{"action":"completed","check_run":{"name":"` + model.BuildMetadataCheckName + `","head_sha":"` + ownedHead + `","pull_requests":[{"number":42}]},"repository":{"full_name":"azylman/other-repo"}}`)},
-		{name: "metadata check with no resolvable pr", event: ghEventCheckRun, body: []byte(`{"action":"completed","check_run":{"name":"` + model.BuildMetadataCheckName + `","head_sha":"` + ownedHead + `","pull_requests":[]},"repository":{"full_name":"azylman/aerial"}}`)},
-		{name: "metadata check whose pr restate does not know", event: ghEventCheckRun, body: []byte(`{"action":"completed","check_run":{"name":"` + model.BuildMetadataCheckName + `","head_sha":"` + ownedHead + `","pull_requests":[{"number":42}]},"repository":{"full_name":"azylman/aerial"}}`)},
-		{name: "producer workflow run of an unknown pr", event: ghEventWorkflowRun, body: []byte(`{"action":"in_progress","workflow_run":{"id":7,"run_attempt":2,"name":"Docker","path":".github/workflows/docker-publish.yml","head_sha":"` + ownedHead + `","head_branch":"feat","status":"in_progress","pull_requests":[{"number":42}]},"repository":{"full_name":"azylman/aerial"}}`)},
+		{name: "metadata check for a repo without a producer workflow", event: ghEventCheckRun, body: []byte(`{"action":"completed","check_run":{"id":11,"name":"` + model.BuildMetadataCheckName + `","head_sha":"` + ownedHead + `","pull_requests":[{"number":42}]},"repository":{"full_name":"azylman/other-repo"}}`)},
+		{name: "metadata check with no resolvable pr", event: ghEventCheckRun, body: []byte(`{"action":"completed","check_run":{"id":11,"name":"` + model.BuildMetadataCheckName + `","head_sha":"` + ownedHead + `","pull_requests":[]},"repository":{"full_name":"azylman/aerial"}}`)},
+		{name: "metadata check with zero check_run id", event: ghEventCheckRun, body: []byte(`{"action":"completed","check_run":{"name":"` + model.BuildMetadataCheckName + `","head_sha":"` + ownedHead + `","pull_requests":[{"number":42}]},"repository":{"full_name":"azylman/aerial"}}`)},
+		{name: "producer workflow run of an unrelated workflow", event: ghEventWorkflowRun, body: []byte(`{"action":"in_progress","workflow_run":{"id":7,"run_attempt":2,"name":"Docker","path":".github/workflows/docker-publish.yml","event":"pull_request","head_sha":"` + ownedHead + `","head_branch":"feat","status":"in_progress","pull_requests":[{"number":42}]},"repository":{"full_name":"azylman/aerial"}}`)},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -363,54 +295,13 @@ func TestRestateOwnedBuildMetadataPaths(t *testing.T) {
 	}
 }
 
-func TestProcessOwnedBuildMetadataCheck_MissingAndTransientErrors(t *testing.T) {
+func TestProcessOwnedBuildMetadataCheck_ForwardsToRestate(t *testing.T) {
 	t.Parallel()
-	const runJSON = `{"id":7,"run_number":1,"run_attempt":1,"path":".github/workflows/ci.yml","event":"pull_request","head_sha":"` + ownedHead + `","head_branch":"feat","status":"completed","conclusion":"success","repository":{"full_name":"azylman/aerial"}}`
-	body := []byte(`{"action":"completed","check_run":{"name":"` + model.BuildMetadataCheckName + `","head_sha":"` + ownedHead + `","status":"completed","conclusion":"success","pull_requests":[{"number":42}]},"repository":{"full_name":"azylman/aerial"}}`)
-
-	tests := []struct {
-		name     string
-		ghStatus int
-		wantErr  bool
-	}{
-		{name: "missing build metadata warns and succeeds without retry", ghStatus: http.StatusOK, wantErr: false},
-		{name: "transient github api error returns error for retry", ghStatus: http.StatusBadGateway, wantErr: true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			ghSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if tc.ghStatus != http.StatusOK {
-					w.WriteHeader(tc.ghStatus)
-					return
-				}
-				var writeErr error
-				switch r.URL.Path {
-				case "/repos/azylman/aerial/actions/runs":
-					_, writeErr = w.Write([]byte(`{"workflow_runs":[` + runJSON + `]}`))
-				case "/repos/azylman/aerial/actions/runs/7":
-					_, writeErr = w.Write([]byte(runJSON))
-				case "/repos/azylman/aerial/commits/" + ownedHead + "/check-runs":
-					_, writeErr = w.Write([]byte(`{"check_runs":[]}`))
-				default:
-					w.WriteHeader(http.StatusNotFound)
-				}
-				assert.NoError(t, writeErr)
-			}))
-			defer ghSrv.Close()
-
-			h := newOwnedHarness(t, Config{GitHubAPIURL: ghSrv.URL}, &ownedIngress{
-				sendCode: http.StatusAccepted,
-				callCode: http.StatusOK,
-				callBody: `{"found":true,"status":"open","head_sha":"` + ownedHead + `"}`,
-			}, "")
-			_, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventCheckRun, "d1", body)
-			require.Equal(t, tc.wantErr, err != nil, "ProcessGitHubEvent() err = %v, wantErr %v", err, tc.wantErr)
-			paths, bodies := h.ingress.sends()
-			require.Empty(t, paths, "sends")
-			require.Empty(t, bodies, "send bodies")
-		})
-	}
+	body := []byte(`{"action":"completed","check_run":{"id":17,"name":"` + model.BuildMetadataCheckName + `","head_sha":"` + ownedHead + `","status":"completed","conclusion":"success","pull_requests":[{"number":42}]},"repository":{"full_name":"azylman/aerial"}}`)
+	h := newOwnedHarness(t, Config{}, &ownedIngress{sendCode: http.StatusAccepted}, "{}")
+	_, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventCheckRun, "d1", body)
+	require.NoError(t, err)
+	h.assertEdgeOnly(t, []string{ownedPRKey + "HandleBuildMetadataRefresh/send"}, []string{`"run_id":17`})
 }
 
 func TestRefreshOwnedWorkflowRunBuildMetadata(t *testing.T) {
@@ -420,13 +311,13 @@ func TestRefreshOwnedWorkflowRunBuildMetadata(t *testing.T) {
 		repo      string
 		path      string
 		event     string
-		wantCalls bool
+		wantSends int
 	}{
-		{name: "aerial pr split ci workflow refreshes", repo: "azylman/aerial", path: ".github/workflows/ci.yml", event: "pull_request", wantCalls: true},
-		{name: "aerial pr docker-publish ignored", repo: "azylman/aerial", path: ".github/workflows/docker-publish.yml", event: "pull_request", wantCalls: false},
-		{name: "aerial main push ci workflow ignored", repo: "azylman/aerial", path: ".github/workflows/ci.yml", event: "push", wantCalls: false},
-		{name: "aerial main push docker-publish refreshes", repo: "azylman/aerial", path: ".github/workflows/docker-publish.yml", event: "push", wantCalls: true},
-		{name: "aerial unrelated workflow ignored", repo: "azylman/aerial", path: ".github/workflows/zizmor.yml", event: "pull_request", wantCalls: false},
+		{name: "aerial pr split ci workflow refreshes", repo: "azylman/aerial", path: ".github/workflows/ci.yml", event: "pull_request", wantSends: 1},
+		{name: "aerial pr docker-publish ignored", repo: "azylman/aerial", path: ".github/workflows/docker-publish.yml", event: "pull_request", wantSends: 0},
+		{name: "aerial main push ci workflow ignored", repo: "azylman/aerial", path: ".github/workflows/ci.yml", event: "push", wantSends: 0},
+		{name: "aerial main push docker-publish refreshes", repo: "azylman/aerial", path: ".github/workflows/docker-publish.yml", event: "push", wantSends: 1},
+		{name: "aerial unrelated workflow ignored", repo: "azylman/aerial", path: ".github/workflows/zizmor.yml", event: "pull_request", wantSends: 0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -440,7 +331,12 @@ func TestRefreshOwnedWorkflowRunBuildMetadata(t *testing.T) {
 			p.WorkflowRun.HeadSHA = ownedHead
 			res := &ResolvedGitHubEvent{Repo: tc.repo, PRNumber: 42, HeadSHA: ownedHead}
 			require.NoError(t, h.srv.refreshOwnedWorkflowRunBuildMetadata(ownedCtx(), p, res))
-			require.Equal(t, tc.wantCalls, len(h.ingress.calls()) > 0)
+			paths, bodies := h.ingress.sends()
+			require.Len(t, paths, tc.wantSends)
+			require.Len(t, bodies, tc.wantSends)
+			if tc.wantSends == 1 {
+				assert.Equal(t, ownedPRKey+"HandleBuildMetadataRefresh/send", paths[0])
+			}
 		})
 	}
 }
@@ -899,19 +795,10 @@ func restateOwnedPushCases() []restateOwnedGitHubCase {
 			wantBodies: []string{`"main_sha"`, `"pr_number":42`, `"auto_update":{"default_owner":true}`, `"pr_number":42,"head_sha":"","ref":"refs/heads/main"`},
 		},
 		{
-			name: "default owner push on non-cluster repo completes with git-merge", wantPRNumber: 42, event: "push", ghBody: "[]", cfg: Config{Bots: defaultOwnerBots},
+			name: "default owner push on non-cluster repo dispatches git push without local deploy policy", wantPRNumber: 42, event: "push", ghBody: "[]", cfg: Config{Bots: defaultOwnerBots},
 			body:       pushPayloadRepo("azylman/other-repo", "refs/heads/main", "Fix it (#42)"),
-			bodies:     map[string]string{"GetDeployView": deployViewBody("other-repo", prMerged, "")},
-			wantPaths:  []string{ownedOtherR + "HandleMainPush/send", ownedOther + "HandleMerged/send", ownedOtherR + "HandleAutoUpdate/send", ownedOtherR + "HandleGitPush/send", ownedOther + "HandleDeploySuccess/send"},
-			wantBodies: []string{`"main_sha":"` + ownedMerge + `"`, `"pr_number":42`, `"auto_update":{"default_owner":true}`, `"pr_number":42,"head_sha":"","ref":"refs/heads/main"`, `"job_name":"git-merge"`},
-		},
-		{
-			name: "default owner push on non-cluster repo with flux defers to watcher", wantPRNumber: 42, event: "push", ghBody: "[]", cfg: Config{Bots: defaultOwnerBots},
-			body:       pushPayloadRepo("azylman/other-repo", "refs/heads/main", "Fix it (#42)"),
-			bodies:     map[string]string{"GetDeployView": deployViewBody("other-repo", prMerged, "")},
-			repoRefs:   map[string][]fluxKustomizationRef{"azylman/other-repo": {{Namespace: "flux-system", Name: "other-repo"}}},
-			wantPaths:  []string{ownedOtherR + "HandleMainPush/send", ownedOther + "HandleMerged/send", ownedOtherR + "HandleAutoUpdate/send", ownedOtherR + "HandleGitPush/send", ownedOther + "HandleKustomizationRequested/send"},
-			wantBodies: []string{`"main_sha":"` + ownedMerge + `"`, `"pr_number":42`, `"auto_update":{"default_owner":true}`, `"pr_number":42,"head_sha":"","ref":"refs/heads/main"`, `"jobs":["other-repo"]`},
+			wantPaths:  []string{ownedOtherR + "HandleMainPush/send", ownedOther + "HandleMerged/send", ownedOtherR + "HandleAutoUpdate/send", ownedOtherR + "HandleGitPush/send"},
+			wantBodies: []string{`"main_sha":"` + ownedMerge + `"`, `"pr_number":42`, `"auto_update":{"default_owner":true}`, `"pr_number":42,"head_sha":"","ref":"refs/heads/main"`},
 		},
 		{name: "branch push sends nothing", event: "push", body: pushPayload("refs/heads/feat", "wip")},
 		{name: "maintenance branch push with pr commit sends nothing", event: "push", cfg: Config{Bots: defaultOwnerBots}, body: pushPayloadRepo("azylman/other-repo", "refs/heads/maintenance/v1", "Fix it (#42)")},

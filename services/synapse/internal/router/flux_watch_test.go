@@ -353,27 +353,20 @@ func TestStartKustomizationWatcher(t *testing.T) {
 func TestHandleFluxWebhookSourceRepo(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name       string
-		payload    string
-		noDisp     bool
-		sourceRepo string
-		sourceErr  error
-		wantRepo   string
+		name             string
+		payload          string
+		wantRepo         string
+		wantInvolvedName string
 	}{
-		{name: "alert without repo resolves from its flux source", payload: `{"involvedObject":{"kind":"Kustomization","name":"stack-core","namespace":"flux-system"},"reason":"Progressing","metadata":{"revision":"main@sha1:abc"}}`, sourceRepo: "acme/stack", wantRepo: "acme/stack"},
-		{name: "payload repo wins over source lookup", payload: `{"involvedObject":{"kind":"Kustomization","name":"stack-core"},"reason":"Progressing","metadata":{"repo":"acme/payload","revision":"main@sha1:abc"}}`, sourceRepo: "acme/stack", wantRepo: "acme/payload"},
-		{name: "source lookup failure falls back to the default repo", payload: `{"involvedObject":{"kind":"GitRepository","name":"stack"},"reason":"NewArtifact","metadata":{"revision":"main@sha1:abc"}}`, sourceErr: errors.New("forbidden"), wantRepo: "azylman/aerial"},
-		{name: "bare payload repo is qualified with the owner", payload: `{"involvedObject":{"kind":"Kustomization","name":"stack-core"},"reason":"Progressing","metadata":{"repo":"mirrormere","revision":"main@sha1:abc"}}`, wantRepo: "azylman/mirrormere"},
-		{name: "no dispatcher falls back to the default repo", payload: `{"involvedObject":{"kind":"GitRepository","name":"stack"},"reason":"NewArtifact","metadata":{"revision":"main@sha1:abc"}}`, noDisp: true, wantRepo: "azylman/aerial"},
+		{name: "alert without repo defers resolution via InvolvedObject", payload: `{"involvedObject":{"kind":"Kustomization","name":"stack-core","namespace":"flux-system"},"reason":"Progressing","metadata":{"revision":"main@sha1:abc"}}`, wantRepo: "", wantInvolvedName: "stack-core"},
+		{name: "payload repo is preserved alongside InvolvedObject", payload: `{"involvedObject":{"kind":"Kustomization","name":"stack-core"},"reason":"Progressing","metadata":{"repo":"acme/payload","revision":"main@sha1:abc"}}`, wantRepo: "acme/payload", wantInvolvedName: "stack-core"},
+		{name: "bare payload repo is qualified with the owner", payload: `{"involvedObject":{"kind":"Kustomization","name":"stack-core"},"reason":"Progressing","metadata":{"repo":"mirrormere","revision":"main@sha1:abc"}}`, wantRepo: "azylman/mirrormere", wantInvolvedName: "stack-core"},
+		{name: "gitrepository alert without repo defers resolution via InvolvedObject", payload: `{"involvedObject":{"kind":"GitRepository","name":"stack"},"reason":"NewArtifact","metadata":{"revision":"main@sha1:abc"}}`, wantRepo: "", wantInvolvedName: "stack"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var disp OutboundDispatcher
-			if !tc.noDisp {
-				disp = &mockOutboundDispatcher{sourceRepo: tc.sourceRepo, sourceRepoErr: tc.sourceErr}
-			}
-			srv := newTestRouter(Config{GitHubOwner: "azylman"}, nil, disp)
+			srv := newTestRouter(Config{GitHubOwner: "azylman"}, nil, nil)
 			bus := &mockEventBus{}
 			srv.SetEventBus(bus)
 			req := httptest.NewRequest(http.MethodPost, "/webhooks/flux", strings.NewReader(tc.payload))
@@ -381,7 +374,10 @@ func TestHandleFluxWebhookSourceRepo(t *testing.T) {
 			srv.Routes().ServeHTTP(w, req)
 			require.Equal(t, http.StatusAccepted, w.Code, "status = %d, inserted = %d; want 202 and one deploy job (body %s)", w.Code, len(bus.insertedDeployJobs), w.Body.String())
 			require.Len(t, bus.insertedDeployJobs, 1, "status = %d, inserted = %d; want 202 and one deploy job (body %s)", w.Code, len(bus.insertedDeployJobs), w.Body.String())
-			assert.Equal(t, tc.wantRepo, bus.insertedDeployJobs[0].Event.Repo)
+			got := bus.insertedDeployJobs[0].Event
+			assert.Equal(t, tc.wantRepo, got.Repo)
+			require.NotNil(t, got.InvolvedObject)
+			assert.Equal(t, tc.wantInvolvedName, got.InvolvedObject.Name)
 		})
 	}
 }
