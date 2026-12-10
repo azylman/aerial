@@ -754,3 +754,56 @@ func TestInspectTailscaleFunnelHealth(t *testing.T) {
 		})
 	}
 }
+
+func TestInspectTailscaleFunnelHealth_DeviceID(t *testing.T) {
+	t.Parallel()
+
+	encode := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+
+	tests := []struct {
+		name         string
+		secretBody   string
+		wantDeviceID string
+	}{
+		{
+			name:         "extracts valid device_id from state secret",
+			secretBody:   `{"data":{"device_id":"` + encode("nJDwxT9uQP11CNTRL") + `","device_fqdn":"` + encode("aerial-edge.tail1234.ts.net.") + `"}}`,
+			wantDeviceID: "nJDwxT9uQP11CNTRL",
+		},
+		{
+			name:         "ignores invalid device_id with unsafe characters",
+			secretBody:   `{"data":{"device_id":"` + encode("../bad?x=1") + `"}}`,
+			wantDeviceID: "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v1/namespaces/default/pods":
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(`{"items":[{"metadata":{"name":"ts-1","creationTimestamp":"2026-01-01T00:00:00Z"}}]}`))
+				case "/api/v1/namespaces/default/secrets/tailscale-funnel-state":
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(tc.secretBody))
+				case "/api/v1/namespaces/default/pods/ts-1/log":
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte("tailscaled running normally"))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			c, err := NewClient(srv.URL, "k8s-tok-id", srv.Client())
+			require.NoError(t, err)
+
+			got, err := c.InspectTailscaleFunnelHealth(t.Context())
+			require.NoError(t, err)
+			assert.True(t, got.PodPresent)
+			assert.Equal(t, tc.wantDeviceID, got.DeviceID)
+		})
+	}
+}

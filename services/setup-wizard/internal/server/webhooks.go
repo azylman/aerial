@@ -4,16 +4,22 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/setup-wizard/internal/addons"
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
+	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
 
 const (
@@ -21,6 +27,14 @@ const (
 	webhookStatusWired                  = "wired"
 	webhookStatusGitHubAppNotConfigured = "github_app_not_configured"
 	webhookStatusFunnelError            = "funnel_error"
+	funnelDNSLookupTimeout              = 3 * time.Second
+	tailscaleACLsFileURL                = "https://login.tailscale.com/admin/acls/file"
+	tailscaleFunnelApprovalBaseURL      = "https://login.tailscale.com/f/funnel?node="
+)
+
+var (
+	tailscaleCGNATPrefix = netip.MustParsePrefix("100.64.0.0/10")
+	tailscaleULAPrefix   = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
 )
 
 var requiredSynapseWebhookEvents = []string{
@@ -43,6 +57,7 @@ type webhookSyncResponse struct {
 	SynapseSyncPending     bool   `json:"synapse_sync_pending,omitempty"`
 	FunnelErrorCode        string `json:"funnel_error_code,omitempty"`
 	FunnelError            string `json:"funnel_error,omitempty"`
+	FunnelEnableURL        string `json:"funnel_enable_url,omitempty"`
 }
 
 func hasAllSynapseEvents(events []string) bool {
@@ -109,15 +124,55 @@ func (s *Server) resolveStoredGitHubAppCreds(ctx context.Context) (int64, string
 	return appID, pem
 }
 
-func (s *Server) funnelErrorResponse(ctx context.Context) (webhookSyncResponse, bool) {
+func tailscaleFunnelEnableURL(deviceID string) string {
+	trimmed := strings.TrimSpace(deviceID)
+	if trimmed == "" {
+		return tailscaleACLsFileURL
+	}
+	return tailscaleFunnelApprovalBaseURL + url.QueryEscape(trimmed)
+}
+
+func isPublicFunnelIP(addr netip.Addr) bool {
+	if !addr.IsValid() || addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
+		return false
+	}
+	if tailscaleCGNATPrefix.Contains(addr) || tailscaleULAPrefix.Contains(addr) {
+		return false
+	}
+	return true
+}
+
+func isFunnelPublicDNSMissing(ctx context.Context, lookup func(context.Context, string) ([]string, error), fqdn string) bool {
+	if lookup == nil || strings.TrimSpace(fqdn) == "" {
+		return false
+	}
+	dnsCtx, cancel := context.WithTimeout(ctx, funnelDNSLookupTimeout)
+	defer cancel()
+	addrs, err := lookup(dnsCtx, fqdn)
+	if err != nil {
+		var dnsErr *net.DNSError
+		return errors.As(err, &dnsErr) && dnsErr.IsNotFound
+	}
+	for _, raw := range addrs {
+		if ip, parseErr := netip.ParseAddr(strings.TrimSpace(raw)); parseErr == nil && isPublicFunnelIP(ip) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) inspectFunnelHealth(ctx context.Context) (k8sboot.TailscaleFunnelHealth, webhookSyncResponse, bool) {
 	if s.deps.K8s == nil {
-		return webhookSyncResponse{}, false
+		return k8sboot.TailscaleFunnelHealth{}, webhookSyncResponse{}, false
 	}
 	health, err := s.deps.K8s.InspectTailscaleFunnelHealth(ctx)
-	if err != nil || health.ErrorCode == "" {
-		return webhookSyncResponse{}, false
+	if err != nil {
+		return k8sboot.TailscaleFunnelHealth{}, webhookSyncResponse{}, false
 	}
-	return webhookSyncResponse{
+	if health.ErrorCode == "" {
+		return health, webhookSyncResponse{}, false
+	}
+	return health, webhookSyncResponse{
 		Status:          webhookStatusFunnelError,
 		FunnelReady:     false,
 		FunnelErrorCode: health.ErrorCode,
@@ -125,8 +180,26 @@ func (s *Server) funnelErrorResponse(ctx context.Context) (webhookSyncResponse, 
 	}, true
 }
 
+func (s *Server) funnelReadyCheck(ctx context.Context, fqdn string) (webhookSyncResponse, bool) {
+	health, resp, hasErr := s.inspectFunnelHealth(ctx)
+	if hasErr {
+		return resp, true
+	}
+	if isFunnelPublicDNSMissing(ctx, s.deps.LookupFunnelHost, fqdn) {
+		return webhookSyncResponse{
+			Status:          webhookStatusFunnelError,
+			FunnelReady:     false,
+			FunnelFQDN:      fqdn,
+			FunnelErrorCode: k8sboot.FunnelErrorPolicyRequired,
+			FunnelError:     "Tailscale Funnel is not enabled for this node in your tailnet policy yet, so " + fqdn + " is not publicly reachable. Open the Tailscale Funnel approval link below to enable it (or add the \"funnel\" attribute under nodeAttrs in the Tailscale Access Controls JSON editor), then click Check again.",
+			FunnelEnableURL: tailscaleFunnelEnableURL(health.DeviceID),
+		}, true
+	}
+	return webhookSyncResponse{}, false
+}
+
 func (s *Server) waitingOrFunnelErrorResponse(ctx context.Context) webhookSyncResponse {
-	if resp, ok := s.funnelErrorResponse(ctx); ok {
+	if _, resp, ok := s.inspectFunnelHealth(ctx); ok {
 		return resp
 	}
 	return webhookSyncResponse{
@@ -162,7 +235,7 @@ func (s *Server) handleWebhookStatus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.waitingOrFunnelErrorResponse(ctx))
 		return
 	}
-	if resp, hasErr := s.funnelErrorResponse(ctx); hasErr {
+	if resp, hasErr := s.funnelReadyCheck(ctx, fqdn); hasErr {
 		writeJSON(w, http.StatusOK, resp)
 		return
 	}
@@ -229,7 +302,7 @@ func (s *Server) handleWebhookSync(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.waitingOrFunnelErrorResponse(ctx))
 		return
 	}
-	if resp, hasErr := s.funnelErrorResponse(ctx); hasErr {
+	if resp, hasErr := s.funnelReadyCheck(ctx, fqdn); hasErr {
 		writeJSON(w, http.StatusOK, resp)
 		return
 	}

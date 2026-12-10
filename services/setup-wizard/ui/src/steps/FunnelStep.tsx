@@ -383,8 +383,10 @@ export default function FunnelStep() {
               )
             </li>
             <li>
-              <strong>Paste the key above:</strong> Copy the key starting with <code>tskey-auth-</code> (Tailscale only
-              shows it once) and paste it into <strong>Tailscale Auth Key</strong> above. (
+              <strong>Paste the key above &amp; approve Funnel:</strong> Copy the key starting with{' '}
+              <code>tskey-auth-</code> (Tailscale only shows it once) and paste it into{' '}
+              <strong>Tailscale Auth Key</strong> above. If Funnel isn&apos;t enabled on your tailnet yet, a one-click
+              approval link will appear below after saving. (
               <a href="https://tailscale.com/docs/features/tailscale-funnel" target="_blank" rel="noreferrer">
                 Funnel guide
               </a>

@@ -32,6 +32,7 @@ const (
 var (
 	defaultServiceAccDir = "/var/run/secrets/kubernetes.io/serviceaccount"
 	tsNetFQDNPattern     = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+\.ts\.net$`)
+	tsDeviceIDPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{4,64}$`)
 )
 
 // Mode represents whether the cluster is in initial First-Boot setup or Day-2 steady state.
@@ -70,6 +71,7 @@ type ClusterSummary struct {
 // TailscaleFunnelHealth summarizes live health and classified errors for the tailscale-funnel pod.
 type TailscaleFunnelHealth struct {
 	PodPresent   bool
+	DeviceID     string
 	ErrorCode    string
 	ErrorMessage string
 }
@@ -495,41 +497,57 @@ func (c *Client) ClusterStatus(ctx context.Context) (ClusterSummary, error) {
 // decodes data["device_fqdn"], strips any trailing dot, and validates it as a .ts.net FQDN.
 // Returns "", nil when the Secret does not exist or device_fqdn is absent.
 func (c *Client) GetTailscaleFunnelFQDN(ctx context.Context) (string, error) {
+	fqdn, _, err := c.readTailscaleFunnelState(ctx)
+	return fqdn, err
+}
+
+func (c *Client) readTailscaleFunnelState(ctx context.Context) (string, string, error) {
 	const path = "/api/v1/namespaces/default/secrets/tailscale-funnel-state"
 	body, found, err := c.getOptional(ctx, path)
 	if err != nil {
-		return "", oops.In(errDomain).Wrapf(err, "read tailscale funnel state secret")
+		return "", "", oops.In(errDomain).Wrapf(err, "read tailscale funnel state secret")
 	}
 	if !found {
-		return "", nil
+		return "", "", nil
 	}
 	var secret struct {
 		Data map[string]string `json:"data"`
 	}
 	if unmarshalErr := json.Unmarshal(body, &secret); unmarshalErr != nil {
-		return "", oops.In(errDomain).Wrapf(unmarshalErr, "decode tailscale funnel state secret")
+		return "", "", oops.In(errDomain).Wrapf(unmarshalErr, "decode tailscale funnel state secret")
 	}
+
+	var deviceID string
+	if rawID, ok := secret.Data["device_id"]; ok && strings.TrimSpace(rawID) != "" {
+		if decodedID, decodeErr := base64.StdEncoding.DecodeString(strings.TrimSpace(rawID)); decodeErr == nil {
+			if candidate := strings.TrimSpace(string(decodedID)); tsDeviceIDPattern.MatchString(candidate) {
+				deviceID = candidate
+			}
+		}
+	}
+
 	rawEncoded, ok := secret.Data["device_fqdn"]
 	if !ok || strings.TrimSpace(rawEncoded) == "" {
-		return "", nil
+		return "", deviceID, nil
 	}
 	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(rawEncoded))
 	if err != nil {
-		return "", oops.In(errDomain).Wrapf(err, "decode tailscale funnel device_fqdn")
+		return "", deviceID, oops.In(errDomain).Wrapf(err, "decode tailscale funnel device_fqdn")
 	}
 	fqdn := strings.TrimSuffix(strings.TrimSpace(string(decoded)), ".")
 	if fqdn == "" {
-		return "", nil
+		return "", deviceID, nil
 	}
 	if !tsNetFQDNPattern.MatchString(fqdn) {
-		return "", oops.In(errDomain).New("tailscale funnel device_fqdn is not a valid .ts.net hostname")
+		return "", deviceID, oops.In(errDomain).New("tailscale funnel device_fqdn is not a valid .ts.net hostname")
 	}
-	return fqdn, nil
+	return fqdn, deviceID, nil
 }
 
 const (
 	FunnelErrorInvalidAuthKey   = "invalid_auth_key"
 	FunnelErrorFunnelNotEnabled = "funnel_not_enabled"
+	FunnelErrorPolicyRequired   = "funnel_policy_required"
 	FunnelErrorPodError         = "pod_error"
 )
 
@@ -643,6 +661,9 @@ func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFun
 
 	newest := pickNewestPod(list.Items)
 	health := TailscaleFunnelHealth{PodPresent: true}
+	if _, deviceID, stateErr := c.readTailscaleFunnelState(ctx); stateErr == nil {
+		health.DeviceID = deviceID
+	}
 
 	logPath := "/api/v1/namespaces/default/pods/" + url.PathEscape(newest.Metadata.Name) + "/log?container=tailscale&tailLines=80"
 	if logBytes, found, err := c.getBody(ctx, logPath, "text/plain", 256<<10, true); err == nil && found {

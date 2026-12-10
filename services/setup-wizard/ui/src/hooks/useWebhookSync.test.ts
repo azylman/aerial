@@ -81,6 +81,23 @@ describe('mapWebhookResponseToState', () => {
         funnel_ready: false,
         github_wired: false,
         github_events_configured: false,
+        funnel_error_code: 'funnel_policy_required',
+        funnel_error: 'Funnel is not enabled for this node.',
+        funnel_enable_url: 'https://login.tailscale.com/f/funnel?node=nNode1234',
+      }),
+    ).toEqual({
+      kind: 'funnel_error',
+      code: 'funnel_policy_required',
+      message: 'Funnel is not enabled for this node.',
+      enableUrl: 'https://login.tailscale.com/f/funnel?node=nNode1234',
+    });
+
+    expect(
+      mapWebhookResponseToState({
+        status: 'funnel_error',
+        funnel_ready: false,
+        github_wired: false,
+        github_events_configured: false,
       }),
     ).toEqual({
       kind: 'funnel_error',

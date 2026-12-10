@@ -126,6 +126,26 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
                 Open Tailscale DNS ↗
               </a>
             </p>
+          ) : state.code === 'funnel_policy_required' ? (
+            <>
+              <p className="webhook-sync-note">
+                {state.enableUrl && state.enableUrl.startsWith('https://login.tailscale.com/f/funnel') ? (
+                  <>
+                    <a href={state.enableUrl} target="_blank" rel="noreferrer">
+                      Enable Tailscale Funnel for this node ↗
+                    </a>
+                    {' · '}
+                  </>
+                ) : null}
+                <a href="https://login.tailscale.com/admin/acls/file" target="_blank" rel="noreferrer">
+                  Open Tailscale Access Controls (JSON) ↗
+                </a>
+              </p>
+              <p className="webhook-sync-note">
+                In the JSON editor, add{' '}
+                <code>{`"nodeAttrs": [{"target": ["autogroup:member"], "attr": ["funnel"]}]`}</code> and save.
+              </p>
+            </>
           ) : null}
           <div className="webhook-sync-actions">
             <button type="button" className="btn btn-secondary btn-sm" onClick={onRetry}>
