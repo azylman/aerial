@@ -265,10 +265,11 @@ var (
 	reHexSHA             = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
 	reGithubWorkflowFile = regexp.MustCompile(`^[a-zA-Z0-9._-]+\.ya?ml$`)
 	managedEventRepos    = map[string]bool{
-		"azylman/aerial":          true,
-		"azylman/aerial-config":   true,
-		"azylman/aerial-sidecars": true,
-		"azylman/mirrormere":      true,
+		"azylman/aerial":              true,
+		"azylman/aerial-config":       true,
+		"azylman/aerial-rrsi-domains": true,
+		"azylman/aerial-sidecars":     true,
+		"azylman/mirrormere":          true,
 	}
 )
 
