@@ -352,3 +352,56 @@ func TestRenderTailscaleFunnelAddon_InvalidHostnames(t *testing.T) {
 		})
 	}
 }
+
+func TestMergeKustomizationResources(t *testing.T) {
+	t.Parallel()
+
+	baseYAML := strings.Join([]string{
+		"# Aerial cluster kustomization",
+		"apiVersion: kustomize.config.k8s.io/v1beta1",
+		"kind: Kustomization",
+		"resources:",
+		"  - cluster-overrides.yaml",
+		"configMapGenerator:",
+		"  - name: aerial-env",
+		"    literals:",
+		"      - FOO=bar",
+		"",
+	}, "\n")
+
+	t.Run("inserts missing resource while preserving comments and sibling blocks", func(t *testing.T) {
+		t.Parallel()
+		merged, changed, err := addons.MergeKustomizationResources(baseYAML, []string{"addons/tailscale-funnel.yaml"})
+		require.NoError(t, err)
+		assert.True(t, changed)
+		assert.Contains(t, merged, "# Aerial cluster kustomization")
+		assert.Contains(t, merged, "configMapGenerator:")
+		assert.Contains(t, merged, "addons/tailscale-funnel.yaml")
+	})
+
+	t.Run("idempotent when resource already present", func(t *testing.T) {
+		t.Parallel()
+		merged, changed, err := addons.MergeKustomizationResources(baseYAML, []string{"cluster-overrides.yaml"})
+		require.NoError(t, err)
+		assert.False(t, changed)
+		assert.Equal(t, baseYAML, merged)
+	})
+
+	t.Run("adds resources list when absent", func(t *testing.T) {
+		t.Parallel()
+		noResources := "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\n"
+		merged, changed, err := addons.MergeKustomizationResources(noResources, []string{"addons/tailscale-funnel.yaml"})
+		require.NoError(t, err)
+		assert.True(t, changed)
+		assert.Contains(t, merged, "resources:")
+		assert.Contains(t, merged, "addons/tailscale-funnel.yaml")
+	})
+
+	t.Run("returns error on invalid yaml or non-sequence resources", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := addons.MergeKustomizationResources(":::bad", []string{"addons/a.yaml"})
+		assert.Error(t, err)
+		_, _, err = addons.MergeKustomizationResources("resources: not-a-list\n", []string{"addons/a.yaml"})
+		assert.Error(t, err)
+	})
+}

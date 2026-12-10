@@ -107,7 +107,7 @@ func (s *Server) saveEngineAuth(ctx context.Context, credReq harness.SaveCredent
 		Result:  result,
 		Storage: storage,
 	}
-	prParams := s.resolvePRParams(prInput)
+	prParams := s.resolvePRParams(ctx, prInput)
 	if result.PatchNeeded && prParams.isConfigured() {
 		prOpts := githubapp.ConfigPROptions{
 			AppID:          prParams.AppID,

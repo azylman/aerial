@@ -575,3 +575,192 @@ func TestGetTailscaleFunnelFQDN(t *testing.T) {
 		})
 	}
 }
+
+func TestClassifyTailscaleFunnelLog(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		logText  string
+		wantCode string
+	}{
+		{name: "empty log", logText: "", wantCode: ""},
+		{name: "normal startup log", logText: "boot: starting tailscaled\nserving funnel on 443", wantCode: ""},
+		{name: "invalid key", logText: "backend error: invalid key: tskey-auth-secret", wantCode: FunnelErrorInvalidAuthKey},
+		{name: "api key not valid", logText: "controlclient: API key not valid", wantCode: FunnelErrorInvalidAuthKey},
+		{name: "key has expired", logText: "auth error: key has expired", wantCode: FunnelErrorInvalidAuthKey},
+		{name: "already used", logText: "one-off authkey already used", wantCode: FunnelErrorInvalidAuthKey},
+		{name: "unauthorized", logText: "401 Unauthorized from controlplane", wantCode: FunnelErrorInvalidAuthKey},
+		{name: "funnel not available", logText: "Funnel not available on this tailnet", wantCode: FunnelErrorFunnelNotEnabled},
+		{name: "funnel is not enabled", logText: "error: funnel is not enabled", wantCode: FunnelErrorFunnelNotEnabled},
+		{name: "https is not enabled", logText: "HTTPS is not enabled for your tailnet", wantCode: FunnelErrorFunnelNotEnabled},
+		{name: "magicdns disabled", logText: "MagicDNS must be enabled to use HTTPS", wantCode: FunnelErrorFunnelNotEnabled},
+		{name: "nodeattrs missing", logText: "missing funnel nodeAttrs capability", wantCode: FunnelErrorFunnelNotEnabled},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			code, msg := ClassifyTailscaleFunnelLog(tc.logText)
+			assert.Equal(t, tc.wantCode, code)
+			if tc.wantCode != "" {
+				assert.NotEmpty(t, msg)
+			} else {
+				assert.Empty(t, msg)
+			}
+		})
+	}
+}
+
+func TestInspectTailscaleFunnelHealth(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		podsStatus  int
+		podsBody    string
+		logStatus   int
+		logBody     string
+		prevStatus  int
+		prevBody    string
+		wantPresent bool
+		wantCode    string
+		wantMsgPart string
+		wantErr     string
+	}{
+		{
+			name:        "no pods present",
+			podsStatus:  http.StatusOK,
+			podsBody:    `{"items":[]}`,
+			wantPresent: false,
+		},
+		{
+			name:        "pods endpoint 404 returns not present",
+			podsStatus:  http.StatusNotFound,
+			wantPresent: false,
+		},
+		{
+			name:       "malformed pod list json",
+			podsStatus: http.StatusOK,
+			podsBody:   `{bad`,
+			wantErr:    "decode tailscale-funnel pod list",
+		},
+		{
+			name:        "crashloopbackoff with empty message",
+			podsStatus:  http.StatusOK,
+			podsBody:    `{"items":[{"metadata":{"name":"ts-1","creationTimestamp":"invalid-ts"},"status":{"containerStatuses":[{"name":"tailscale","state":{"waiting":{"reason":"ImagePullBackOff"}}}]}}]}`,
+			logStatus:   http.StatusNotFound,
+			prevStatus:  http.StatusNotFound,
+			wantPresent: true,
+			wantCode:    FunnelErrorPodError,
+			wantMsgPart: "ImagePullBackOff",
+		},
+		{
+			name:        "terminated non-zero exit with empty reason and message",
+			podsStatus:  http.StatusOK,
+			podsBody:    `{"items":[{"metadata":{"name":"ts-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"tailscale","state":{"terminated":{"exitCode":2}}}]}}]}`,
+			logStatus:   http.StatusNotFound,
+			prevStatus:  http.StatusNotFound,
+			wantPresent: true,
+			wantCode:    FunnelErrorPodError,
+			wantMsgPart: "Error",
+		},
+		{
+			name:        "healthy pod with clean logs",
+			podsStatus:  http.StatusOK,
+			podsBody:    `{"items":[{"metadata":{"name":"ts-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"tailscale"}]}}]}`,
+			logStatus:   http.StatusOK,
+			logBody:     "tailscaled running normally",
+			prevStatus:  http.StatusBadRequest,
+			wantPresent: true,
+		},
+		{
+			name:        "picks newest pod and classifies invalid auth key",
+			podsStatus:  http.StatusOK,
+			podsBody:    `{"items":[{"metadata":{"name":"ts-old","creationTimestamp":"2026-01-01T00:00:00Z"}},{"metadata":{"name":"ts-new","creationTimestamp":"2026-01-02T00:00:00Z"}}]}`,
+			logStatus:   http.StatusOK,
+			logBody:     "login failed: api key does not exist",
+			wantPresent: true,
+			wantCode:    FunnelErrorInvalidAuthKey,
+			wantMsgPart: "Reusable auth key",
+		},
+		{
+			name:        "falls back to previous log for funnel not enabled",
+			podsStatus:  http.StatusOK,
+			podsBody:    `{"items":[{"metadata":{"name":"ts-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"tailscale","restartCount":2}]}}]}`,
+			logStatus:   http.StatusBadRequest,
+			prevStatus:  http.StatusOK,
+			prevBody:    "HTTPS is not enabled on tailnet",
+			wantPresent: true,
+			wantCode:    FunnelErrorFunnelNotEnabled,
+			wantMsgPart: "MagicDNS",
+		},
+		{
+			name:        "crashloopbackoff pod error when logs unclassified",
+			podsStatus:  http.StatusOK,
+			podsBody:    `{"items":[{"metadata":{"name":"ts-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"tailscale","state":{"waiting":{"reason":"CrashLoopBackOff","message":"back-off 5m0s restarting failed container"}}}]}}]}`,
+			logStatus:   http.StatusOK,
+			logBody:     "starting...",
+			prevStatus:  http.StatusNotFound,
+			wantPresent: true,
+			wantCode:    FunnelErrorPodError,
+			wantMsgPart: "CrashLoopBackOff",
+		},
+		{
+			name:        "terminated non-zero exit pod error",
+			podsStatus:  http.StatusOK,
+			podsBody:    `{"items":[{"metadata":{"name":"ts-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"tailscale","state":{"terminated":{"exitCode":1,"reason":"Error","message":"exited"}}}]}}]}`,
+			logStatus:   http.StatusOK,
+			logBody:     "",
+			prevStatus:  http.StatusNotFound,
+			wantPresent: true,
+			wantCode:    FunnelErrorPodError,
+			wantMsgPart: "exited",
+		},
+		{
+			name:       "k8s list pods forbidden",
+			podsStatus: http.StatusForbidden,
+			wantErr:    "list tailscale-funnel pods",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v1/namespaces/default/pods":
+					assert.Equal(t, "app.kubernetes.io/name=tailscale-funnel", r.URL.Query().Get("labelSelector"))
+					w.WriteHeader(tc.podsStatus)
+					_, _ = w.Write([]byte(tc.podsBody))
+				case "/api/v1/namespaces/default/pods/ts-1/log", "/api/v1/namespaces/default/pods/ts-new/log":
+					if r.URL.Query().Get("previous") == "true" {
+						w.WriteHeader(tc.prevStatus)
+						_, _ = w.Write([]byte(tc.prevBody))
+						return
+					}
+					w.WriteHeader(tc.logStatus)
+					_, _ = w.Write([]byte(tc.logBody))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			c, err := NewClient(srv.URL, "k8s-tok-health", srv.Client())
+			require.NoError(t, err)
+
+			got, err := c.InspectTailscaleFunnelHealth(t.Context())
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantPresent, got.PodPresent)
+			assert.Equal(t, tc.wantCode, got.ErrorCode)
+			if tc.wantMsgPart != "" {
+				assert.Contains(t, got.ErrorMessage, tc.wantMsgPart)
+			}
+		})
+	}
+}

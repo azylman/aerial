@@ -49,6 +49,7 @@ const (
 	addonGoogle                = "google"
 	addonX                     = "x"
 	addonTailscaleFunnel       = "tailscale-funnel"
+	kustomizationYAMLPath      = "k8s/kustomization.yaml"
 	oauthYAMLPath              = "services/egress-proxy/oauth.yaml"
 	manifestStateTTL           = 15 * time.Minute
 	discordVerifyFailTTL       = 30 * time.Second
@@ -77,6 +78,7 @@ type K8sClient interface {
 	ApplyBootstrapSecrets(ctx context.Context, data map[string][]byte) error
 	ApplyFluxGitRepository(ctx context.Context, repoURL, secretRef string) error
 	GetTailscaleFunnelFQDN(ctx context.Context) (string, error)
+	InspectTailscaleFunnelHealth(ctx context.Context) (k8sboot.TailscaleFunnelHealth, error)
 }
 
 // DiscordClient verifies Discord bot tokens and resolves channel metadata.
@@ -538,9 +540,8 @@ func (s *Server) hasCredentialStore(ctx context.Context) bool {
 	return s.deps.Infisical != nil && s.resolveProjectID(ctx, "") != ""
 }
 
-func (s *Server) resolvePRParams(p configPRParams) configPRParams {
+func (s *Server) resolvePRParams(ctx context.Context, p configPRParams) configPRParams {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if p.AppID <= 0 {
 		p.AppID = s.storedAppID
 	}
@@ -549,6 +550,17 @@ func (s *Server) resolvePRParams(p configPRParams) configPRParams {
 	}
 	if strings.TrimSpace(p.PrivateKeyPEM) == "" {
 		p.PrivateKeyPEM = s.storedAppPEM
+	}
+	s.mu.Unlock()
+
+	if p.AppID <= 0 || p.InstallationID <= 0 || strings.TrimSpace(p.PrivateKeyPEM) == "" {
+		s.hydratePRCredsFromInfisical(ctx, &p)
+	}
+
+	if (strings.TrimSpace(p.Owner) == "" || strings.TrimSpace(p.Repo) == "") && s.deps.K8s != nil {
+		if info, err := s.deps.K8s.DetectMode(ctx); err == nil && strings.TrimSpace(info.ConfigRepoURL) != "" {
+			populateRepoFromURL(&p, info.ConfigRepoURL)
+		}
 	}
 	return p
 }
@@ -819,7 +831,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	prParams := s.resolvePRParams(configPRParams{
+	prParams := s.resolvePRParams(r.Context(), configPRParams{
 		AppID:          req.GitHubAppID,
 		InstallationID: req.GitHubInstallationID,
 		PrivateKeyPEM:  req.GitHubPrivateKeyPEM,
@@ -1037,7 +1049,7 @@ func (s *Server) handleIdentity(w http.ResponseWriter, r *http.Request) {
 		"path":    identityRulePath,
 		"content": ruleContent,
 	}
-	prParams := s.resolvePRParams(req.configPRParams)
+	prParams := s.resolvePRParams(r.Context(), req.configPRParams)
 	if prParams.isConfigured() {
 		pr, err := s.ghApp.CreateConfigPR(r.Context(), githubapp.ConfigPROptions{
 			AppID:          prParams.AppID,
@@ -1139,7 +1151,7 @@ func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
 		"require_approval_tools": rendered.RequireApprovalTools,
 	}
 
-	prParams := s.resolvePRParams(req.configPRParams)
+	prParams := s.resolvePRParams(r.Context(), req.configPRParams)
 	if prParams.isConfigured() && len(rendered.Files) > 0 {
 		pr, status, err := s.createAddonPR(r.Context(), name, prParams, rendered.Files)
 		if err != nil {
@@ -1233,6 +1245,9 @@ func (s *Server) createAddonPR(ctx context.Context, name string, prParams config
 			return githubapp.PRResult{}, http.StatusBadRequest, err
 		}
 		prOpts.Files[oauthYAMLPath] = mergedOAuth
+	}
+	if status, err := s.mergeAddonKustomization(ctx, &prOpts); err != nil {
+		return githubapp.PRResult{}, status, err
 	}
 	pr, err := s.ghApp.CreateConfigPR(ctx, prOpts)
 	if err != nil {
