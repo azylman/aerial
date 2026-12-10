@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -652,6 +653,108 @@ func TestServer_Webhooks_FunnelError(t *testing.T) {
 			if tc.wantErrorSubstr != "" {
 				assert.Contains(t, resp.FunnelError, tc.wantErrorSubstr)
 			}
+		})
+	}
+}
+
+func TestServer_Webhooks_FunnelPolicyRequired(t *testing.T) {
+	t.Parallel()
+
+	allEvents := []string{"push", "pull_request", "pull_request_review", "check_run", "workflow_run"}
+
+	tests := []struct {
+		name           string
+		method         string
+		path           string
+		deviceID       string
+		lookupAddrs    []string
+		lookupErr      error
+		wantStatus     string
+		wantErrorCode  string
+		wantEnableURL  string
+		wantFunnelFlag bool
+	}{
+		{
+			name:          "dns not found surfaces funnel_policy_required with node approval link",
+			method:        http.MethodGet,
+			path:          "/api/webhooks/status",
+			deviceID:      "nJDwxT9uQP11CNTRL",
+			lookupErr:     &net.DNSError{Err: "no such host", Name: "aerial-edge.tail1234.ts.net", IsNotFound: true},
+			wantStatus:    webhookStatusFunnelError,
+			wantErrorCode: k8sboot.FunnelErrorPolicyRequired,
+			wantEnableURL: "https://login.tailscale.com/f/funnel?node=nJDwxT9uQP11CNTRL",
+		},
+		{
+			name:          "sync dns not found without device id falls back to acls json editor",
+			method:        http.MethodPost,
+			path:          "/api/webhooks/sync",
+			lookupErr:     &net.DNSError{Err: "no such host", Name: "aerial-edge.tail1234.ts.net", IsNotFound: true},
+			wantStatus:    webhookStatusFunnelError,
+			wantErrorCode: k8sboot.FunnelErrorPolicyRequired,
+			wantEnableURL: "https://login.tailscale.com/admin/acls/file",
+		},
+		{
+			name:          "tailscale cgnat and ula only ips treated as not publicly reachable",
+			method:        http.MethodGet,
+			path:          "/api/webhooks/status",
+			deviceID:      "nNode1234",
+			lookupAddrs:   []string{"100.116.54.78", "fd7a:115c:a1e0::f74e:364f"},
+			wantStatus:    webhookStatusFunnelError,
+			wantErrorCode: k8sboot.FunnelErrorPolicyRequired,
+			wantEnableURL: "https://login.tailscale.com/f/funnel?node=nNode1234",
+		},
+		{
+			name:           "public ip proceeds to wire webhook",
+			method:         http.MethodPost,
+			path:           "/api/webhooks/sync",
+			deviceID:       "nNode1234",
+			lookupAddrs:    []string{"199.247.155.53"},
+			wantStatus:     webhookStatusWired,
+			wantFunnelFlag: true,
+		},
+		{
+			name:           "transient dns timeout does not block webhook sync",
+			method:         http.MethodPost,
+			path:           "/api/webhooks/sync",
+			lookupErr:      &net.DNSError{Err: "i/o timeout", IsTimeout: true},
+			wantStatus:     webhookStatusWired,
+			wantFunnelFlag: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			inf := newFakeSecretInfisical("proj-1", map[string]string{"GITHUB_WEBHOOK_SECRET": "sec"})
+			gh := &fakeGitHubApp{
+				webhookCfg: githubapp.WebhookConfig{URL: "https://aerial-edge.tail1234.ts.net/webhooks/github"},
+				appInfo:    githubapp.AppInfo{Slug: "aerial-bot", OwnerType: "User", Events: allEvents},
+			}
+			s := NewServer(Deps{
+				K8s: &fakeK8s{
+					funnelFQDN:   "aerial-edge.tail1234.ts.net",
+					funnelHealth: k8sboot.TailscaleFunnelHealth{PodPresent: true, DeviceID: tc.deviceID},
+				},
+				Infisical:              inf,
+				InfisicalProjectID:     "proj-1",
+				GitHubApp:              gh,
+				GitHubAppID:            42,
+				GitHubAppPrivateKeyPEM: "pem-key",
+				LookupFunnelHost: func(_ context.Context, _ string) ([]string, error) {
+					return tc.lookupAddrs, tc.lookupErr
+				},
+			})
+
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, newLocalReq(tc.method, tc.path, nil))
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			var got webhookSyncResponse
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+			assert.Equal(t, tc.wantStatus, got.Status)
+			assert.Equal(t, tc.wantFunnelFlag, got.FunnelReady)
+			assert.Equal(t, tc.wantErrorCode, got.FunnelErrorCode)
+			assert.Equal(t, tc.wantEnableURL, got.FunnelEnableURL)
 		})
 	}
 }

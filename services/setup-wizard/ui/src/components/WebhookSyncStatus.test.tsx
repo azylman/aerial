@@ -147,6 +147,25 @@ describe('WebhookSyncStatus', () => {
 
     rerender(
       <WebhookSyncStatus
+        state={{
+          kind: 'funnel_error',
+          code: 'funnel_policy_required',
+          message: 'Funnel is not enabled for this node.',
+          enableUrl: 'https://login.tailscale.com/f/funnel?node=nNode1234',
+        }}
+        onRetry={onRetry}
+      />,
+    );
+    expect(screen.getByRole('alert').textContent).toContain('nodeAttrs');
+    expect(screen.getByRole('link', { name: /Enable Tailscale Funnel for this node/ }).getAttribute('href')).toBe(
+      'https://login.tailscale.com/f/funnel?node=nNode1234',
+    );
+    expect(screen.getByRole('link', { name: /Open Tailscale Access Controls \(JSON\)/ }).getAttribute('href')).toBe(
+      'https://login.tailscale.com/admin/acls/file',
+    );
+
+    rerender(
+      <WebhookSyncStatus
         state={{ kind: 'funnel_error', code: 'pod_error', message: 'Pod CrashLoopBackOff.' }}
         onRetry={onRetry}
       />,

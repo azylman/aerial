@@ -142,6 +142,7 @@ type Deps struct {
 	GitHubAppInstallationID int64
 	GitHubAppPrivateKeyPEM  string
 	HTTPClient              *http.Client
+	LookupFunnelHost        func(ctx context.Context, host string) ([]string, error)
 }
 
 // Server serves the setup-wizard HTTP API and static UI.

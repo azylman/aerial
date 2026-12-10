@@ -274,6 +274,7 @@ export interface WebhookSyncStatusResponse {
   synapse_sync_pending?: boolean;
   funnel_error_code?: string;
   funnel_error?: string;
+  funnel_enable_url?: string;
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -739,5 +740,7 @@ export function parseWebhookSyncStatusResponse(value: unknown): WebhookSyncStatu
   if (funnelErrorCode !== undefined) out.funnel_error_code = funnelErrorCode;
   const funnelError = asString(value['funnel_error']);
   if (funnelError !== undefined) out.funnel_error = funnelError;
+  const funnelEnableUrl = asString(value['funnel_enable_url']);
+  if (funnelEnableUrl !== undefined) out.funnel_enable_url = funnelEnableUrl;
   return out;
 }
