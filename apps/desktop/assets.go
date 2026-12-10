@@ -26,3 +26,9 @@ func frontendDistFS() (fs.FS, error) {
 //
 //go:embed tray-icon-template.png
 var trayIconTemplate []byte
+
+// trayIconColor is a 64x64 color PNG tray icon derived from web/site/public/icon-512.png
+// for visibility on Windows 11 dark and light taskbars.
+//
+//go:embed tray-icon-color.png
+var trayIconColor []byte
