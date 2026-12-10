@@ -372,3 +372,105 @@ func TestRenderStatements_TableDriven(t *testing.T) {
 		})
 	}
 }
+
+func TestRunValuesOut_TableDriven(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		files      map[string]string
+		subdirs    []string
+		symlinks   map[string]string
+		extraArgs  []string
+		missingDir bool
+		wantCode   int
+		wantStdout string
+		wantValues []byte
+	}{
+		{
+			name: "sorted raw bytes with NUL delimiter preserves JSON and PEM",
+			files: map[string]string{
+				"Z_TOKEN":    "dummy_z_secret\n",
+				"A_JSON":     `{"client_secret":"dummy_json_secret","nested":{"k":"v"}}`,
+				"M_PEM":      "-----BEGIN PRIVATE KEY-----\ndummy_pem_line\n-----END PRIVATE KEY-----\n",
+				".hidden":    "dummy_hidden_secret",
+				"..2026_dir": "dummy_k8s_meta",
+			},
+			subdirs:    []string{"subdir", "nested.dir"},
+			wantCode:   0,
+			wantStdout: "redact-pattern: wrote 3 secret values\n",
+			wantValues: []byte("{\"client_secret\":\"dummy_json_secret\",\"nested\":{\"k\":\"v\"}}\x00" +
+				"-----BEGIN PRIVATE KEY-----\ndummy_pem_line\n-----END PRIVATE KEY-----\n\x00" +
+				"dummy_z_secret\n\x00"),
+		},
+		{
+			name: "symlinks to regular files are followed",
+			files: map[string]string{
+				"..data_target": "dummy_symlink_target",
+			},
+			symlinks: map[string]string{
+				"LINK_SECRET": "..data_target",
+			},
+			wantCode:   0,
+			wantStdout: "redact-pattern: wrote 1 secret values\n",
+			wantValues: []byte("dummy_symlink_target\x00"),
+		},
+		{
+			name:       "empty secrets dir writes empty file",
+			files:      map[string]string{},
+			subdirs:    []string{"only_a_dir"},
+			wantCode:   0,
+			wantStdout: "redact-pattern: wrote 0 secret values\n",
+			wantValues: []byte{},
+		},
+		{
+			name:       "missing secrets dir fails",
+			missingDir: true,
+			wantCode:   1,
+		},
+		{
+			name:      "unwritable values-out path fails",
+			files:     map[string]string{"API_KEY": "dummy_api_secret"},
+			extraArgs: []string{"-values-out", "/nonexistent-redact-dir/values"},
+			wantCode:  1,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			secretsDir := filepath.Join(root, "secrets")
+			if !tc.missingDir {
+				require.NoError(t, os.Mkdir(secretsDir, 0o700))
+				for _, sub := range tc.subdirs {
+					require.NoError(t, os.Mkdir(filepath.Join(secretsDir, sub), 0o700))
+				}
+				for k, v := range tc.files {
+					require.NoError(t, os.WriteFile(filepath.Join(secretsDir, k), []byte(v), 0o600))
+				}
+				for link, target := range tc.symlinks {
+					require.NoError(t, os.Symlink(target, filepath.Join(secretsDir, link)))
+				}
+			}
+
+			outPath := filepath.Join(root, "values")
+			args := []string{"-secrets-dir", secretsDir, "-values-out", outPath}
+			if len(tc.extraArgs) > 0 {
+				args = []string{"-secrets-dir", secretsDir}
+				args = append(args, tc.extraArgs...)
+			}
+
+			var stdout, stderr bytes.Buffer
+			code := run(args, &stdout, &stderr)
+			require.Equal(t, tc.wantCode, code, "run() (stderr %q)", stderr.String())
+			assertNoLeak(t, stdout.String()+stderr.String(), tc.files, "")
+			if tc.wantStdout != "" {
+				assert.Equal(t, tc.wantStdout, stdout.String(), "stdout")
+			}
+			if tc.wantCode == 0 {
+				got, err := os.ReadFile(outPath)
+				require.NoError(t, err)
+				assert.Equal(t, tc.wantValues, got, "values output bytes")
+			}
+		})
+	}
+}
