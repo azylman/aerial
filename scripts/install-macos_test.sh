@@ -89,4 +89,10 @@ printf '[{"tag_name":"vm/v0.1.0","draft":false,"prerelease":false},{"tag_name":"
 if err="$(PATH="${T8}/bin:${PATH}" AERIAL_RELEASES_API_URL="https://api.example.test/releases?per_page=50" AERIAL_INSTALL_DIR="${T8}/apps" AERIAL_ROSETTA_PATH="${T8}/rosetta" bash "${INSTALLER}" --version latest 2>&1)"; then exit 1; fi
 grep -q "no published desktop release found" <<< "${err}"; [[ ! -e "${T8}/calls.log" && ! -e "${T8}/apps/Aerial.app" ]]
 
+# 9. Running via piped stdin (curl ... | bash) where BASH_SOURCE is unset succeeds.
+T9="${TMP_ROOT}/t9"; setup_fixture "${T9}"; touch "${T9}/rosetta"
+out="$(PATH="${T9}/bin:${PATH}" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T9}/apps" AERIAL_ROSETTA_PATH="${T9}/rosetta" AERIAL_SKIP_OPEN=1 bash < "${INSTALLER}")"
+grep -q "^xattr -cr ${T9}/apps/Aerial.app$" "${T9}/calls.log"
+grep -q "http://127.0.0.1:30090/setup" <<< "${out}"
+
 echo "PASS: install-macos_test.sh"
