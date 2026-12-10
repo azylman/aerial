@@ -859,3 +859,85 @@ func TestReleaseFetcher_StageCallbacks(t *testing.T) {
 		{stage: "verifying", message: "Verifying cached VM image..."},
 	}, cachedStages)
 }
+
+func TestAssetNameWithSuffix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		arch    string
+		suffix  string
+		want    string
+		wantErr bool
+	}{
+		{name: "default suffix when empty", arch: "amd64", suffix: "", want: "aerial-k3s-amd64.qcow2"},
+		{name: "rootfs amd64", arch: "amd64", suffix: "-rootfs.tar.gz", want: "aerial-k3s-amd64-rootfs.tar.gz"},
+		{name: "rootfs x86_64", arch: "x86_64", suffix: "-rootfs.tar.gz", want: "aerial-k3s-amd64-rootfs.tar.gz"},
+		{name: "rootfs arm64", arch: "arm64", suffix: "-rootfs.tar.gz", want: "aerial-k3s-arm64-rootfs.tar.gz"},
+		{name: "unsupported arch", arch: "riscv64", suffix: "-rootfs.tar.gz", wantErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := AssetNameWithSuffix(tc.arch, tc.suffix)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestReleaseFetcher_FetchRootfsSplitParts(t *testing.T) {
+	t.Parallel()
+
+	p0 := []byte("rootfs-part-zero-")
+	p1 := []byte("rootfs-part-one")
+	full := append(append([]byte{}, p0...), p1...)
+
+	sums := strings.Join([]string{
+		sha256Hex(full) + "  aerial-k3s-amd64-rootfs.tar.gz",
+		sha256Hex(p0) + "  aerial-k3s-amd64-rootfs.tar.gz.part00",
+		sha256Hex(p1) + "  aerial-k3s-amd64-rootfs.tar.gz.part01",
+	}, "\n") + "\n"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1.0.0/SHA256SUMS":
+			_, _ = w.Write([]byte(sums))
+		case "/v1.0.0/aerial-k3s-amd64-rootfs.tar.gz.part00":
+			w.Header().Set("Content-Length", strconv.Itoa(len(p0)))
+			if r.Method != http.MethodHead {
+				_, _ = w.Write(p0)
+			}
+		case "/v1.0.0/aerial-k3s-amd64-rootfs.tar.gz.part01":
+			w.Header().Set("Content-Length", strconv.Itoa(len(p1)))
+			if r.Method != http.MethodHead {
+				_, _ = w.Write(p1)
+			}
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	destDir := t.TempDir()
+	fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
+		BaseURL:      srv.URL,
+		AssetSuffix:  "-rootfs.tar.gz",
+		HTTPClient:   srv.Client(),
+		MinFreeBytes: 16,
+		DiskSpace:    func(string) (uint64, error) { return 1024 * 1024, nil },
+	})
+
+	gotPath, err := fetcher.Fetch(t.Context(), "v1.0.0", "amd64", destDir, nil)
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(destDir, "aerial-k3s-amd64-rootfs.tar.gz"), gotPath)
+
+	gotBytes, err := os.ReadFile(gotPath)
+	require.NoError(t, err)
+	assert.Equal(t, full, gotBytes)
+}
