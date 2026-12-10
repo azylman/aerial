@@ -29,6 +29,23 @@ func TestRenderBlueskyAddon_MultiAccount(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Contains(t, got.Files["k8s/addons/bsky-mcp.yaml"], "path: ./k8s/addons/bsky-mcp")
+	var bskyFlux struct {
+		Spec struct {
+			PostBuild struct {
+				SubstituteFrom []struct {
+					Kind     string `yaml:"kind"`
+					Name     string `yaml:"name"`
+					Optional bool   `yaml:"optional"`
+				} `yaml:"substituteFrom"`
+			} `yaml:"postBuild"`
+		} `yaml:"spec"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(got.Files["k8s/addons/bsky-mcp.yaml"]), &bskyFlux))
+	require.Len(t, bskyFlux.Spec.PostBuild.SubstituteFrom, 2)
+	assert.Equal(t, "aerial-core-pin", bskyFlux.Spec.PostBuild.SubstituteFrom[0].Name)
+	assert.True(t, bskyFlux.Spec.PostBuild.SubstituteFrom[0].Optional)
+	assert.Equal(t, "aerial-image-tags", bskyFlux.Spec.PostBuild.SubstituteFrom[1].Name)
+	assert.True(t, bskyFlux.Spec.PostBuild.SubstituteFrom[1].Optional)
 	assert.Equal(t, []string{
 		"BSKY_PERSONAL_APP_PASSWORD",
 		"BSKY_WORK_BOT_APP_PASSWORD",
@@ -441,10 +458,13 @@ func TestRenderTwilioAddon_Valid(t *testing.T) {
 	require.NoError(t, yaml.Unmarshal([]byte(got.Files["k8s/addons/prospera.yaml"]), &fluxDoc))
 	assert.Equal(t, "addon-prospera", fluxDoc.Metadata.Name)
 	assert.Equal(t, "./k8s/addons/prospera", fluxDoc.Spec.Path)
-	require.Len(t, fluxDoc.Spec.PostBuild.SubstituteFrom, 1)
+	require.Len(t, fluxDoc.Spec.PostBuild.SubstituteFrom, 2)
 	assert.Equal(t, "ConfigMap", fluxDoc.Spec.PostBuild.SubstituteFrom[0].Kind)
-	assert.Equal(t, "aerial-image-tags", fluxDoc.Spec.PostBuild.SubstituteFrom[0].Name)
+	assert.Equal(t, "aerial-core-pin", fluxDoc.Spec.PostBuild.SubstituteFrom[0].Name)
 	assert.True(t, fluxDoc.Spec.PostBuild.SubstituteFrom[0].Optional)
+	assert.Equal(t, "ConfigMap", fluxDoc.Spec.PostBuild.SubstituteFrom[1].Kind)
+	assert.Equal(t, "aerial-image-tags", fluxDoc.Spec.PostBuild.SubstituteFrom[1].Name)
+	assert.True(t, fluxDoc.Spec.PostBuild.SubstituteFrom[1].Optional)
 	assert.Equal(t, map[string]string{
 		"AERIAL_CONFIG_REPO_URL":     "https://github.com/acme/aerial-config",
 		"GITHUB_APP_ID":              "12345",

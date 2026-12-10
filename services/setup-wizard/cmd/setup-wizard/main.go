@@ -35,6 +35,7 @@ const (
 	defaultInfisicalURL        = "http://infisical.default.svc.cluster.local:8080"
 	defaultEriRestateHealthURL = "http://eri-restate-health.default.svc.cluster.local:4028"
 	defaultEriURL              = "http://eri.aerial"
+	defaultCorePinURL          = "https://raw.githubusercontent.com/azylman/aerial/image-tags/core-images.json"
 )
 
 func exitOnErr(err error, exit func(int)) {
@@ -112,6 +113,7 @@ func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server
 		ModelDiscovery:          server.NewModelDiscoveryClient(envOrDefault(getenv, "ERI_RESTATE_HEALTH_URL", defaultEriRestateHealthURL), nil),
 		CLILogin:                clilogin.NewManager(nil),
 		Twilio:                  twilioclient.NewClient("", nil),
+		CorePin:                 server.NewHTTPCorePinFetcher(defaultCorePinURL, nil),
 		StaticFS:                staticFS,
 		EriURL:                  envOrDefault(getenv, "ERI_URL", defaultEriURL),
 		EgressOAuthBaseURL:      envOrDefault(getenv, "EGRESS_OAUTH_URL", defaultEgressOAuth),
