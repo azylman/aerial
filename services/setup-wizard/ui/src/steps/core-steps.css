@@ -118,6 +118,41 @@
   flex-shrink: 0;
 }
 
+.repo-bootstrap-status {
+  margin-top: 8px;
+  font-size: 0.84rem;
+  color: var(--ae-ink-muted);
+}
+
+.repo-bootstrap-done {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.repo-actions-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.repo-action-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ae-ok);
+}
+
+.repo-action-item svg {
+  flex-shrink: 0;
+}
+
 .channel-invite-callout {
   display: flex;
   flex-direction: column;
