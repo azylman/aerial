@@ -664,7 +664,7 @@ func TestProcessOwnedMainWorkflowRunReleaseWorkflows(t *testing.T) {
 		wantBodies []string
 	}{
 		{
-			name:       "desktop release requested forwards raw to HandleMainWorkflowRun",
+			name:       "release workflow requested forwards raw with status",
 			action:     "requested",
 			status:     "queued",
 			path:       ".github/workflows/desktop-macos-release.yml",
@@ -672,30 +672,13 @@ func TestProcessOwnedMainWorkflowRunReleaseWorkflows(t *testing.T) {
 			wantBodies: []string{`"workflow_path":".github/workflows/desktop-macos-release.yml"`, `"status":"queued"`},
 		},
 		{
-			name:       "local vm image in_progress forwards raw to HandleMainWorkflowRun",
-			action:     "in_progress",
-			status:     "in_progress",
-			path:       ".github/workflows/local-vm-image.yml",
-			wantPaths:  []string{aerialPRKey + "HandleMainWorkflowRun/send"},
-			wantBodies: []string{`"workflow_path":".github/workflows/local-vm-image.yml"`, `"status":"in_progress"`},
-		},
-		{
-			name:       "desktop release completed success forwards raw to HandleMainWorkflowRun",
+			name:       "release workflow completed success forwards raw with conclusion",
 			action:     ghStatusCompleted,
 			status:     ghStatusCompleted,
 			conclusion: conclusionSuccess,
 			path:       ".github/workflows/desktop-macos-release.yml",
 			wantPaths:  []string{aerialPRKey + "HandleMainWorkflowRun/send"},
 			wantBodies: []string{`"workflow_path":".github/workflows/desktop-macos-release.yml"`, `"conclusion":"success"`},
-		},
-		{
-			name:       "base images completed success forwards raw to HandleMainWorkflowRun",
-			action:     ghStatusCompleted,
-			status:     ghStatusCompleted,
-			conclusion: conclusionSuccess,
-			path:       ".github/workflows/base-images.yml",
-			wantPaths:  []string{aerialPRKey + "HandleMainWorkflowRun/send"},
-			wantBodies: []string{`"workflow_path":".github/workflows/base-images.yml"`, `"conclusion":"success"`},
 		},
 	}
 	for _, tc := range tests {

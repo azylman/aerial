@@ -201,7 +201,8 @@ func (s *RouterServer) resolveOwnedSHAPR(ctx context.Context, repo, sha string) 
 }
 
 // processOwnedDeployEvent normalizes one deploy alert and forwards it raw to
-// PRDeployRouter.HandleDeployAlert.
+// PRDeployRouter.HandleDeployAlert. Flux sync triggers (aerial.events.flux.*)
+// are published by PRDeployRouter in Restate after resolving InvolvedObject -> repo.
 func (s *RouterServer) processOwnedDeployEvent(ctx context.Context, evt DeployEvent) (*DeployEvent, error) {
 	if evt.PRNumber == 0 && evt.CommitSHA != "" && strings.TrimSpace(evt.Repo) != "" {
 		evt.PRNumber, _ = s.resolveOwnedSHAPR(ctx, evt.Repo, evt.CommitSHA)
