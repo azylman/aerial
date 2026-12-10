@@ -222,6 +222,11 @@ export interface ConfigureAddonRequest extends ConfigPRParams {
   enable_gmail?: boolean;
   enable_calendar?: boolean;
   provision_heartbeat?: boolean;
+  twilio_account_sid?: string;
+  twilio_from_number?: string;
+  public_webhook_base_url?: string;
+  default_discord_channel?: string;
+  sms_reply_allowlist?: string[];
 }
 
 export interface ConfigureAddonResponse {
