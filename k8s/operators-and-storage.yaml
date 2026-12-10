@@ -196,23 +196,6 @@ spec:
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: prospera-secret
-  namespace: default
-spec:
-  dataFrom:
-    - find:
-        name:
-          regexp: '^(GEMINI_HARNESS_API_KEY|TWILIO_AUTH_TOKEN)$'
-  refreshInterval: 1m
-  secretStoreRef:
-    kind: SecretStore
-    name: infisical
-  target:
-    creationPolicy: Owner
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
   name: nats-server-config
   namespace: default
 spec:

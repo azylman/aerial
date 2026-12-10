@@ -763,49 +763,6 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: prospera-ingress-netpol
-  namespace: default
-spec:
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchExpressions:
-              - key: kubernetes.io/metadata.name
-                operator: In
-                values:
-                  - restate-green
-        - podSelector:
-            matchExpressions:
-              - key: app
-                operator: In
-                values:
-                  - restate-operator
-      ports:
-        - port: 9080
-          protocol: TCP
-    - from:
-        - podSelector:
-            matchExpressions:
-              - key: app.kubernetes.io/name
-                operator: In
-                values:
-                  - eri
-                  - eri-restate
-                  - synapse
-                  - gatus
-                  - coverage-ingest
-        - podSelector:
-            matchLabels:
-              gateway.networking.k8s.io/gateway-name: edge-gateway
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/name: prospera
-  policyTypes:
-    - Ingress
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
   name: eri-restate-ingress-netpol
   namespace: default
 spec:
