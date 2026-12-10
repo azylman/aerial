@@ -124,7 +124,8 @@ CREATE TABLE IF NOT EXISTS one_shot_schedules (
     prompt TEXT NOT NULL,
     run_at TIMESTAMPTZ NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    effort TEXT NOT NULL DEFAULT 'low'
+    effort TEXT NOT NULL DEFAULT 'low',
+    silent BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 CREATE INDEX IF NOT EXISTS idx_one_shot_schedules_agent_run_at ON one_shot_schedules(agent, run_at);
@@ -356,7 +357,8 @@ CREATE TABLE IF NOT EXISTS event_triggers (
     effort TEXT NOT NULL DEFAULT 'medium',
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     persistent BOOLEAN NOT NULL DEFAULT FALSE,
-    updated_at TIMESTAMPTZ
+    updated_at TIMESTAMPTZ,
+    silent BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 CREATE INDEX IF NOT EXISTS idx_event_triggers_agent_lookup ON event_triggers (agent, source, target, event_type);

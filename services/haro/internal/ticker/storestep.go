@@ -27,7 +27,13 @@ func classifyStoreError(err error) error {
 		return restate.ToTerminalError(err, restate.WithErrorCode(http.StatusNotFound))
 	}
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && len(pgErr.Code) >= 2 {
-		switch strings.ToUpper(pgErr.Code[:2]) {
+		code := strings.ToUpper(pgErr.Code)
+		// Keep undefined_column (42703) and undefined_table (42P01) retryable so
+		// in-flight steps survive rolling schema migrations before db-migrate finishes.
+		if code == "42703" || code == "42P01" {
+			return err
+		}
+		switch code[:2] {
 		case "22", "23", "42", "0A", "2B", "2D", "25":
 			return restate.ToTerminalError(err, restate.WithErrorCode(http.StatusBadRequest))
 		}
