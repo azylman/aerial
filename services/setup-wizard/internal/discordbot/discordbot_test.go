@@ -1,6 +1,7 @@
 package discordbot
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -614,4 +615,168 @@ func TestResolveChannel_TransportAndBaseURLErrors(t *testing.T) {
 	_, err = badClient.ResolveChannel(t.Context(), "tok-123", "123456789012345678")
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "build discord channel request")
+}
+
+func TestListChannels(t *testing.T) {
+	t.Parallel()
+
+	const secretToken = "super-secret-list-channels-token"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodGet, r.Method)
+		assert.Equal(t, "Bot "+secretToken, r.Header.Get("Authorization"))
+		switch r.URL.Path {
+		case "/users/@me/guilds":
+			_, _ = w.Write([]byte(`[
+				{"id":"g2","name":"beta guild"},
+				{"id":"","name":"empty-id-guild"},
+				{"id":"g1","name":"Alpha Guild"},
+				{"id":"g3","name":"Failing Guild"}
+			]`))
+		case "/guilds/g1/channels":
+			_, _ = w.Write([]byte(`[
+				{"id":"100000000000000002","name":"general","type":0},
+				{"id":"100000000000000001","name":"General","type":0},
+				{"id":"100000000000000003","name":"announcements","type":5},
+				{"id":"100000000000000004","name":"voice-room","type":2},
+				{"id":"100000000000000005","name":"","type":0},
+				{"id":"","name":"no-id","type":0}
+			]`))
+		case "/guilds/g2/channels":
+			_, _ = w.Write([]byte(`[
+				{"id":"200000000000000001","name":"alerts","type":0}
+			]`))
+		case "/guilds/g3/channels":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"message":"403: Forbidden"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	c := NewClient(srv.URL, srv.Client())
+	got, err := c.ListChannels(t.Context(), " "+secretToken+" ")
+	require.NoError(t, err)
+	assert.Equal(t, []ChannelInfo{
+		{ID: "100000000000000003", Name: "announcements", GuildID: "g1", GuildName: "Alpha Guild"},
+		{ID: "100000000000000001", Name: "General", GuildID: "g1", GuildName: "Alpha Guild"},
+		{ID: "100000000000000002", Name: "general", GuildID: "g1", GuildName: "Alpha Guild"},
+		{ID: "200000000000000001", Name: "alerts", GuildID: "g2", GuildName: "beta guild"},
+	}, got)
+}
+
+func TestListChannels_GuildCap(t *testing.T) {
+	t.Parallel()
+
+	guilds := make([]string, 0, 25)
+	for i := range 25 {
+		guilds = append(guilds, fmt.Sprintf(`{"id":"g%02d","name":"Guild %02d"}`, i, i))
+	}
+	guildsJSON := "[" + strings.Join(guilds, ",") + "]"
+
+	var fetched int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/users/@me/guilds" {
+			_, _ = w.Write([]byte(guildsJSON))
+			return
+		}
+		fetched++
+		_, _ = w.Write([]byte(`[{"id":"100000000000000001","name":"general","type":0}]`))
+	}))
+	t.Cleanup(srv.Close)
+
+	c := NewClient(srv.URL, srv.Client())
+	got, err := c.ListChannels(t.Context(), "tok-cap")
+	require.NoError(t, err)
+	assert.Len(t, got, 20)
+	assert.Equal(t, 20, fetched)
+}
+
+func TestListChannels_ErrorsAndNoTokenEcho(t *testing.T) {
+	t.Parallel()
+
+	const secretToken = "never-echo-list-token-999"
+
+	tests := []struct {
+		name         string
+		token        string
+		status       int
+		body         string
+		wantSentinel error
+		wantErr      string
+	}{
+		{
+			name:    "empty token",
+			token:   "   ",
+			wantErr: "bot token is required",
+		},
+		{
+			name:         "unauthorized 401",
+			token:        secretToken,
+			status:       http.StatusUnauthorized,
+			body:         `{"message":"401: Unauthorized"}`,
+			wantSentinel: ErrChannelForbidden,
+		},
+		{
+			name:         "forbidden 403",
+			token:        secretToken,
+			status:       http.StatusForbidden,
+			body:         `{"message":"403: Forbidden"}`,
+			wantSentinel: ErrChannelForbidden,
+		},
+		{
+			name:    "upstream 500",
+			token:   secretToken,
+			status:  http.StatusInternalServerError,
+			body:    `internal error`,
+			wantErr: "status 500",
+		},
+		{
+			name:    "invalid json",
+			token:   secretToken,
+			status:  http.StatusOK,
+			body:    `{not json`,
+			wantErr: "decode discord guild list response",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(srv.Close)
+
+			c := NewClient(srv.URL, srv.Client())
+			_, err := c.ListChannels(t.Context(), tc.token)
+			require.Error(t, err)
+			if tc.wantSentinel != nil {
+				assert.ErrorIs(t, err, tc.wantSentinel)
+			}
+			if tc.wantErr != "" {
+				assert.ErrorContains(t, err, tc.wantErr)
+			}
+			assert.NotContains(t, err.Error(), secretToken)
+		})
+	}
+}
+
+func TestListChannels_TransportAndBaseURLErrors(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	srv.Close()
+
+	c := NewClient(srv.URL, srv.Client())
+	_, err := c.ListChannels(t.Context(), "tok-123")
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "list discord guilds")
+
+	badClient := NewClient("http://\x7f", nil)
+	_, err = badClient.ListChannels(t.Context(), "tok-123")
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "build discord guild list request")
 }

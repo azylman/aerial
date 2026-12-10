@@ -8,6 +8,7 @@ import {
   parseConfigureAddonResponse,
   parseDiscordBotIdentity,
   parseDiscordChannelInfo,
+  parseDiscordChannelsResponse,
   parseEngineAuthResponse,
   parseEnginesResponse,
   parseGitHubInstallationsResponse,
@@ -381,5 +382,36 @@ describe('createApiClient', () => {
         headers: expect.objectContaining({ 'X-Aerial-Setup': '1' }),
       }),
     );
+  });
+
+  it('calls GET /discord/channels and parses DiscordChannelsResponse', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        channels: [
+          {
+            id: '100000000000000001',
+            name: 'general',
+            guild_id: 'g1',
+            guild_name: 'Asticassia',
+          },
+        ],
+      }),
+    );
+    const client = createApiClient({ fetchImpl: fetchMock });
+    const res = await client.listDiscordChannels();
+    expect(res.channels).toEqual([
+      {
+        id: '100000000000000001',
+        name: 'general',
+        guild_id: 'g1',
+        guild_name: 'Asticassia',
+      },
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      './api/discord/channels',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    expect(() => parseDiscordChannelsResponse(null)).toThrow('Invalid Discord channels response');
+    expect(() => parseDiscordChannelsResponse({ channels: 'bad' })).toThrow('Invalid Discord channels response');
   });
 });

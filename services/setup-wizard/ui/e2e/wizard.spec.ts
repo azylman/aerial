@@ -99,6 +99,23 @@ async function installApiMocks(page: Page): Promise<void> {
     });
   });
 
+  await page.route('**/api/discord/channels', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        channels: [
+          {
+            id: '123456789012345678',
+            name: 'aerial-dev',
+            guild_id: '987654321098765432',
+            guild_name: 'Aerial Guild',
+          },
+        ],
+      }),
+    });
+  });
+
   await page.route('**/api/discord/channel/*', async (route) => {
     const url = new URL(route.request().url());
     const id = url.pathname.split('/').pop() ?? '123456789012345678';
@@ -141,7 +158,7 @@ test('connects cleanly, has zero native prompts, and navigates all 8 steps', asy
   await expect(page.getByRole('heading', { name: 'Discord Connected' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Invite to Server ↗' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Continue →' })).toBeDisabled();
-  await page.getByLabel('Default Discord Channel ID').fill('123456789012345678');
+  await page.getByLabel('Default Discord Channel', { exact: true }).selectOption('123456789012345678');
   await expect(page.getByText('#aerial-dev in Aerial Guild', { exact: true })).toBeVisible();
   await expect(page.getByText('Change default Discord channel')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Invite to Server ↗' })).toBeHidden();
