@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -8,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
 
 const (
@@ -94,6 +98,63 @@ func TestServer_TailscaleFunnelAddon(t *testing.T) {
 			}))
 			assert.Equal(t, http.StatusServiceUnavailable, r.Code)
 			assert.Contains(t, strings.ToLower(r.Body.String()), "infisical")
+		})
+	}
+}
+
+func TestServer_Status_FunnelFQDN(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		funnelFQDN string
+		funnelErr  error
+		wantFQDN   string
+		wantHasKey bool
+	}{
+		{
+			name:       "includes funnel_fqdn when present",
+			funnelFQDN: "aerial.tailnet.ts.net",
+			wantFQDN:   "aerial.tailnet.ts.net",
+			wantHasKey: true,
+		},
+		{
+			name:       "omits funnel_fqdn when empty",
+			funnelFQDN: "   ",
+			wantHasKey: false,
+		},
+		{
+			name:       "omits funnel_fqdn on k8s lookup error",
+			funnelFQDN: "ignored.tailnet.ts.net",
+			funnelErr:  errors.New("secret not found"),
+			wantHasKey: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := NewServer(Deps{
+				K8s: &fakeK8s{
+					modeInfo:   k8sboot.ModeInfo{Mode: k8sboot.ModeDay2},
+					funnelFQDN: tc.funnelFQDN,
+					funnelErr:  tc.funnelErr,
+				},
+			})
+
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/status", nil))
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			if tc.wantHasKey {
+				assert.Equal(t, tc.wantFQDN, body["funnel_fqdn"])
+			} else {
+				_, exists := body["funnel_fqdn"]
+				assert.False(t, exists)
+			}
 		})
 	}
 }

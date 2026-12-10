@@ -540,3 +540,25 @@ func collectK8sResourcePaths(files map[string]string) []string {
 	slices.Sort(paths)
 	return paths
 }
+
+func (s *Server) populateK8sStatus(ctx context.Context, resp map[string]any) (string, error) {
+	modeInfo, err := s.deps.K8s.DetectMode(ctx)
+	if err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "detect wizard mode")
+	}
+	resp["mode"] = modeInfo.Mode
+	resp["mode_info"] = modeInfo
+
+	clusterStatus, err := s.deps.K8s.ClusterStatus(ctx)
+	if err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "read cluster status")
+	}
+	resp["cluster"] = clusterStatus
+
+	if fqdn, err := s.deps.K8s.GetTailscaleFunnelFQDN(ctx); err == nil {
+		if trimmed := strings.TrimSpace(fqdn); trimmed != "" {
+			resp["funnel_fqdn"] = trimmed
+		}
+	}
+	return modeInfo.InfisicalProjectSlug, nil
+}

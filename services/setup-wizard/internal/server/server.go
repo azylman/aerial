@@ -245,21 +245,12 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 	var projectSlug string
 	if s.deps.K8s != nil {
-		modeInfo, err := s.deps.K8s.DetectMode(ctx)
+		var err error
+		projectSlug, err = s.populateK8sStatus(ctx, resp)
 		if err != nil {
 			writeError(w, http.StatusBadGateway, err)
 			return
 		}
-		resp["mode"] = modeInfo.Mode
-		resp["mode_info"] = modeInfo
-		projectSlug = modeInfo.InfisicalProjectSlug
-
-		clusterStatus, err := s.deps.K8s.ClusterStatus(ctx)
-		if err != nil {
-			writeError(w, http.StatusBadGateway, err)
-			return
-		}
-		resp["cluster"] = clusterStatus
 	}
 
 	secretsPresence := map[string]bool{}

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { ConfigureAddonRequest, ConfigureAddonResponse, SocialAccountInput } from '../api/schemas';
 import { ADDON_LOGOS, DEFAULT_ADDON_LOGO } from '../components/AddonIcons';
 import { StatusBanner } from '../components/StatusBanner';
@@ -83,6 +83,39 @@ function setIfNonEmpty(target: Record<string, string>, key: string, value: strin
   if (trimmed) target[key] = trimmed;
 }
 
+const CLOUDFLARE_PERMISSION_GROUPS = JSON.stringify([
+  { key: 'dns', type: 'edit' },
+  { key: 'workers_scripts', type: 'edit' },
+  { key: 'zone', type: 'read' },
+]);
+
+function buildCloudflareTokenUrl(assistantName: string): string {
+  const params = new URLSearchParams({
+    permissionGroupKeys: CLOUDFLARE_PERMISSION_GROUPS,
+    accountId: '*',
+    zoneId: 'all',
+    name: `${assistantName.trim() || 'Aerial'} MCP`,
+  });
+  return `https://dash.cloudflare.com/profile/api-tokens?${params.toString()}`;
+}
+
+function parseHttpUrl(raw: string, requireHttps = false): URL | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (requireHttps) {
+      if (parsed.protocol !== 'https:') return null;
+    } else if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    if (!parsed.host) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 function validateBlueskyAliases(accounts: BlueskyAccountDraft[]): string | null {
   const seen = new Set<string>();
   for (const acct of accounts) {
@@ -113,6 +146,11 @@ export default function AddonConfigStep() {
   const [savedAddons, setSavedAddons] = useState<Record<string, boolean>>({});
   const [submitState, setSubmitState] = useState<SubmitState>({ kind: 'idle' });
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [xCopyState, setXCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
+
+  const funnelBaseUrl = status?.funnel_fqdn?.trim()
+    ? `https://${status.funnel_fqdn.trim()}`
+    : '';
 
   // Google fields
   const [googleClientId, setGoogleClientId] = useState('');
@@ -132,7 +170,8 @@ export default function AddonConfigStep() {
   // X fields
   const [xClientId, setXClientId] = useState('');
   const [xClientSecret, setXClientSecret] = useState('');
-  const [xCallbackBaseUrl, setXCallbackBaseUrl] = useState('');
+  const [xCallbackBaseUrl, setXCallbackBaseUrl] = useState(() => funnelBaseUrl);
+  const [xCallbackTouched, setXCallbackTouched] = useState(false);
   const [xAccounts, setXAccounts] = useState<XAccountDraft[]>([
     { id: 1, alias: 'main', scopes: 'tweet.read,users.read,offline.access', watchEvents: false },
   ]);
@@ -148,9 +187,22 @@ export default function AddonConfigStep() {
   const [twilioAccountSid, setTwilioAccountSid] = useState('');
   const [twilioAuthToken, setTwilioAuthToken] = useState('');
   const [twilioFromNumber, setTwilioFromNumber] = useState('');
-  const [twilioWebhookBaseUrl, setTwilioWebhookBaseUrl] = useState('');
+  const [twilioWebhookBaseUrl, setTwilioWebhookBaseUrl] = useState(() => funnelBaseUrl);
+  const [twilioWebhookTouched, setTwilioWebhookTouched] = useState(false);
   const [twilioGeminiApiKey, setTwilioGeminiApiKey] = useState('');
   const [twilioSmsAllowlist, setTwilioSmsAllowlist] = useState('');
+
+  useEffect(() => {
+    if (funnelBaseUrl && !xCallbackTouched && !xCallbackBaseUrl) {
+      setXCallbackBaseUrl(funnelBaseUrl);
+    }
+  }, [funnelBaseUrl, xCallbackTouched, xCallbackBaseUrl]);
+
+  useEffect(() => {
+    if (funnelBaseUrl && !twilioWebhookTouched && !twilioWebhookBaseUrl) {
+      setTwilioWebhookBaseUrl(funnelBaseUrl);
+    }
+  }, [funnelBaseUrl, twilioWebhookTouched, twilioWebhookBaseUrl]);
 
   if (selectedAddons.length === 0) {
     return (
@@ -187,22 +239,33 @@ export default function AddonConfigStep() {
   const isLastInQueue = safeIndex >= selectedAddons.length - 1;
   const botMentionName = status?.discord_bot?.username?.trim() || assistantName;
   const customPrompt = `@${botMentionName} Connect my Notion workspace as an MCP server so you can search my notes and create pages.`;
+  const cloudflareTokenUrl = buildCloudflareTokenUrl(assistantName);
+  const validHaUrl = parseHttpUrl(haUrl);
+  const haSecurityUrl = validHaUrl ? `${haUrl.trim().replace(/\/+$/, '')}/profile#security` : '';
+  const validXCallbackBase = parseHttpUrl(xCallbackBaseUrl, true);
+  const xCallbackFullUrl = validXCallbackBase
+    ? `${xCallbackBaseUrl.trim().replace(/\/+$/, '')}/oauth/x/callback`
+    : '';
 
-  async function handleCopyCustomPrompt(): Promise<void> {
+  async function copyToClipboard(
+    text: string,
+    setTargetState: (next: 'idle' | 'copied' | 'error') => void,
+  ): Promise<void> {
     try {
       if (!navigator.clipboard?.writeText) {
         throw new Error('Clipboard unavailable');
       }
-      await navigator.clipboard.writeText(customPrompt);
-      setCopyState('copied');
+      await navigator.clipboard.writeText(text);
+      setTargetState('copied');
     } catch {
-      setCopyState('error');
+      setTargetState('error');
     }
   }
 
   function moveNext(): void {
     setSubmitState({ kind: 'idle' });
     setCopyState('idle');
+    setXCopyState('idle');
     if (isLastInQueue) {
       setStep(8);
     } else {
@@ -365,6 +428,7 @@ export default function AddonConfigStep() {
                   setQueueIndex(idx);
                   setSubmitState({ kind: 'idle' });
                   setCopyState('idle');
+                  setXCopyState('idle');
                 }}
               >
                 <span className="addon-substep-icon" aria-hidden="true">
@@ -757,10 +821,30 @@ export default function AddonConfigStep() {
                 type="url"
                 className="form-input"
                 value={xCallbackBaseUrl}
-                onChange={(e) => setXCallbackBaseUrl(e.target.value)}
+                onChange={(e) => {
+                  setXCallbackTouched(true);
+                  setXCopyState('idle');
+                  setXCallbackBaseUrl(e.target.value);
+                }}
                 placeholder="https://oauth.example.com"
                 required
               />
+              {xCallbackFullUrl ? (
+                <div className="field-inline-action field-callback-preview">
+                  <code className="inline-callback-url">{xCallbackFullUrl}</code>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => void copyToClipboard(xCallbackFullUrl, setXCopyState)}
+                  >
+                    {xCopyState === 'copied'
+                      ? 'Copied!'
+                      : xCopyState === 'error'
+                        ? 'Copy failed'
+                        : 'Copy Callback URL'}
+                  </button>
+                </div>
+              ) : null}
             </div>
             <div className="account-list">
               <div className="panel-subhead">
@@ -861,6 +945,18 @@ export default function AddonConfigStep() {
                   autoComplete="off"
                   required
                 />
+                {haSecurityUrl ? (
+                  <div className="field-inline-action">
+                    <a
+                      href={haSecurityUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-secondary btn-sm"
+                    >
+                      Open Home Assistant Security &amp; Tokens ↗
+                    </a>
+                  </div>
+                ) : null}
               </div>
             </div>
             <details className="help-disclosure">
@@ -900,6 +996,16 @@ export default function AddonConfigStep() {
                 autoComplete="off"
                 required
               />
+              <div className="field-inline-action">
+                <a
+                  href={cloudflareTokenUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-secondary btn-sm"
+                >
+                  Create pre-filled Cloudflare Token ↗
+                </a>
+              </div>
             </div>
             <details className="help-disclosure">
               <summary>Need help getting a Cloudflare API Token?</summary>
@@ -907,7 +1013,7 @@ export default function AddonConfigStep() {
                 <li>
                   Open{' '}
                   <a
-                    href="https://dash.cloudflare.com/profile/api-tokens"
+                    href={cloudflareTokenUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                   >
@@ -986,7 +1092,10 @@ export default function AddonConfigStep() {
                   type="url"
                   className="form-input"
                   value={twilioWebhookBaseUrl}
-                  onChange={(e) => setTwilioWebhookBaseUrl(e.target.value)}
+                  onChange={(e) => {
+                    setTwilioWebhookTouched(true);
+                    setTwilioWebhookBaseUrl(e.target.value);
+                  }}
                   placeholder="https://voice.example.com"
                   required
                 />
@@ -1086,7 +1195,7 @@ export default function AddonConfigStep() {
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={() => void handleCopyCustomPrompt()}
+                onClick={() => void copyToClipboard(customPrompt, setCopyState)}
               >
                 {copyState === 'copied'
                   ? 'Copied!'
