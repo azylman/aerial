@@ -1396,11 +1396,11 @@ func TestWebhookAPIs_TransportErrors(t *testing.T) {
 	closedSrv.Close()
 
 	_, err := githubapp.GetAppInfo(t.Context(), nil, closedSrv.URL, 12, pemKey)
-	require.Error(t, err)
+	require.ErrorContains(t, err, "github api GET /app")
 
 	_, err = githubapp.GetWebhookConfig(t.Context(), closedSrv.Client(), closedSrv.URL, 12, pemKey)
-	require.Error(t, err)
+	require.ErrorContains(t, err, "github api GET /app/hook/config")
 
 	err = githubapp.UpdateWebhookConfig(t.Context(), closedSrv.Client(), closedSrv.URL, 12, pemKey, "https://a.tail1.ts.net/webhooks/github", "sec")
-	require.Error(t, err)
+	require.ErrorContains(t, err, "github api PATCH /app/hook/config")
 }

@@ -2,7 +2,11 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -110,6 +114,7 @@ func TestServer_StoreGitHubAppCreds_WebhookSecret(t *testing.T) {
 			WebhookSecret: "whsec-new-ignored",
 		})
 		require.NoError(t, err)
+		assert.Equal(t, []byte("whsec-existing"), k8s.secrets["GITHUB_WEBHOOK_SECRET"])
 		assert.Equal(t, "whsec-existing", inf.stored["GITHUB_WEBHOOK_SECRET"])
 		assert.NotContains(t, inf.upsertKeys, "GITHUB_WEBHOOK_SECRET")
 	})
@@ -531,12 +536,39 @@ func TestServer_WebhookSync_UnconfiguredAndUpsertFailure(t *testing.T) {
 
 	t.Run("defaultGitHubAppClient webhook methods delegate", func(t *testing.T) {
 		t.Parallel()
-		c := defaultGitHubAppClient{apiBaseURL: "http://127.0.0.1:1"}
-		_, err := c.GetAppInfo(t.Context(), 0, "")
-		require.Error(t, err)
-		_, err = c.GetWebhookConfig(t.Context(), 0, "")
-		require.Error(t, err)
-		err = c.UpdateWebhookConfig(t.Context(), 0, "", "https://a.tail1.ts.net/webhooks/github", "sec")
-		require.Error(t, err)
+		key, err := rsa.GenerateKey(rand.Reader, 2048)
+		require.NoError(t, err)
+		pemBytes := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+
+		var gotPatchURL string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == "/app":
+				_, _ = w.Write([]byte(`{"slug":"aerial-bot","owner":{"login":"acme","type":"User"},"events":["push"]}`))
+			case r.Method == http.MethodGet && r.URL.Path == "/app/hook/config":
+				_, _ = w.Write([]byte(`{"url":"https://a.tail1.ts.net/webhooks/github","content_type":"json","insecure_ssl":"0"}`))
+			case r.Method == http.MethodPatch && r.URL.Path == "/app/hook/config":
+				var payload map[string]string
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+				gotPatchURL = payload["url"]
+				w.WriteHeader(http.StatusOK)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		t.Cleanup(srv.Close)
+
+		c := defaultGitHubAppClient{apiBaseURL: srv.URL, httpClient: srv.Client()}
+		info, err := c.GetAppInfo(t.Context(), 42, string(pemBytes))
+		require.NoError(t, err)
+		assert.Equal(t, "aerial-bot", info.Slug)
+
+		cfg, err := c.GetWebhookConfig(t.Context(), 42, string(pemBytes))
+		require.NoError(t, err)
+		assert.Equal(t, "https://a.tail1.ts.net/webhooks/github", cfg.URL)
+
+		err = c.UpdateWebhookConfig(t.Context(), 42, string(pemBytes), "https://b.tail1.ts.net/webhooks/github", "sec")
+		require.NoError(t, err)
+		assert.Equal(t, "https://b.tail1.ts.net/webhooks/github", gotPatchURL)
 	})
 }
