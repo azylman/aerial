@@ -16,9 +16,9 @@ done
 write_mode() { [ -z "$MODE_FILE" ] || printf '%s\n' "$1" > "$MODE_FILE"; }
 emit_all() {
   local all_out
-  all_out=$(bazel query "kind(oci_image, //images:all)")
+  all_out=$(bazel query 'kind("oci_image", //images:all) - filter("_image$", //images:all)')
   write_mode "full"
-  printf '%s\n' "$all_out" | grep -E '^//images:' | sort -u || true
+  printf '%s\n' "$all_out" | grep -E '^//images:' | grep -Ev '_image$' | sort -u || true
 }
 
 ZERO_SHA="0000000000000000000000000000000000000000"
@@ -34,9 +34,9 @@ CHANGED=$(git diff --name-only --no-renames "${BASE_SHA}..${HEAD_SHA}" 2>/dev/nu
 
 if printf '%s\n' "$CHANGED" | grep -Eq "$GLOBAL_WIRING_RE"; then
   if command -v target-determinator >/dev/null 2>&1; then
-    if TD_OUT=$(target-determinator --targets='kind(oci_image, //images:all)' --nocache_results --delete-cached-worktree "$BASE_SHA"); then
+    if TD_OUT=$(target-determinator --targets='kind("oci_image", //images:all) - filter("_image$", //images:all)' --nocache_results --delete-cached-worktree "$BASE_SHA"); then
       write_mode "target-determinator"
-      printf '%s\n' "$TD_OUT" | grep -E '^//images:' | sort -u || true
+      printf '%s\n' "$TD_OUT" | grep -E '^//images:' | grep -Ev '_image$' | sort -u || true
       exit 0
     fi
     echo "WARNING: target-determinator failed; falling back to //images:all." >&2
@@ -75,8 +75,8 @@ write_mode "rdeps"
 mapfile -t UNIQ_PATTERNS < <(printf '%s\n' "${PKG_PATTERNS[@]}" | sort -u)
 QUERY_EXPR="${UNIQ_PATTERNS[0]}"
 for pat in "${UNIQ_PATTERNS[@]:1}"; do QUERY_EXPR="${QUERY_EXPR} + ${pat}"; done
-if QUERY_OUT=$(bazel query "kind(oci_image, rdeps(//images:all, ${QUERY_EXPR}))"); then
-  printf '%s\n' "$QUERY_OUT" | grep -E '^//images:' | sort -u || true
+if QUERY_OUT=$(bazel query "kind(\"oci_image\", rdeps(//images:all, ${QUERY_EXPR})) - filter(\"_image\$\", //images:all)"); then
+  printf '%s\n' "$QUERY_OUT" | grep -E '^//images:' | grep -Ev '_image$' | sort -u || true
 else
   echo "WARNING: bazel rdeps query failed; falling back to //images:all." >&2
   emit_all
