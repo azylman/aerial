@@ -141,7 +141,7 @@ Explore the [Aerial Website](https://azylman.github.io/aerial/) for interactive 
 
 - **[Getting Started](https://azylman.github.io/aerial/#/docs/getting-started)** — Closed-loop thesis, single-node bootstrap, and multi-node overlays.
 - **[Using & Customizing](https://azylman.github.io/aerial/#/docs/using-and-customizing)** — Multi-engine CLI hot-swapping, channels, skills, MCP servers, and memory.
-- **[Day-2 Operations](https://azylman.github.io/aerial/#/docs/operations)** — Built-in web dashboards (Console, AgentsView, Restate, Grafana, Headlamp, Infisical), observability, and backups.
+- **[Day-2 Operations](https://azylman.github.io/aerial/#/docs/operations)** — Built-in web dashboards (Console, AgentsView, Restate, Grafana, Infisical), observability, and backups.
 - **[Security & Guardrails](https://azylman.github.io/aerial/#/docs/security)** — Read-only workspaces, secret scrubbing, pre-tool hooks, and admin boundaries.
 - **[Architecture Deep-Dive](https://azylman.github.io/aerial/#/docs/architecture)** — Two-repo GitOps, gateway routing, Restate + NATS JetStream, task graphs, and multi-PR orchestration.
 - **[Reference](https://azylman.github.io/aerial/#/docs/reference)** — Built-in tools, MCP endpoints, configuration schema, and CLI reference.
