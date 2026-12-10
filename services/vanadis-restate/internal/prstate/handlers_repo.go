@@ -281,19 +281,21 @@ type rawPRSender interface {
 
 func (h *RepoHandlers) replayOneHeld(ctx context.Context, st *RepoState, repo string, entry SHAIndexEntry, ev HeldSHAEvent) error {
 	if ev.DeployAlert != nil {
-		if raw, ok := h.prs.(rawPRSender); ok {
-			fwd := *ev.DeployAlert
-			fwd.PRNumber = entry.PRNumber
-			if err := raw.SendRawPR(ctx, repo, entry.PRNumber, prwire.PRHandlerDeployAlert, fwd); err != nil {
-				return oops.In(errDomain).With("repo", repo, "sha", ev.Event.SHA).Wrapf(err, "replay held deploy alert %s@%s", repo, ev.Event.SHA)
-			}
+		raw, ok := h.prs.(rawPRSender)
+		if !ok {
+			return oops.In(errDomain).With("repo", repo, "sha", ev.Event.SHA).New("PRSender does not support raw PR sends for held deploy alert")
+		}
+		fwd := *ev.DeployAlert
+		fwd.PRNumber = entry.PRNumber
+		if err := raw.SendRawPR(ctx, repo, entry.PRNumber, prwire.PRHandlerDeployAlert, fwd); err != nil {
+			return oops.In(errDomain).With("repo", repo, "sha", ev.Event.SHA).Wrapf(err, "replay held deploy alert %s@%s", repo, ev.Event.SHA)
 		}
 		return nil
 	}
 	if ev.MainWorkflowRun != nil {
 		raw, ok := h.prs.(rawPRSender)
 		if !ok {
-			return nil
+			return oops.In(errDomain).With("repo", repo, "sha", ev.Event.SHA).New("PRSender does not support raw PR sends for held main workflow run")
 		}
 		fwd := *ev.MainWorkflowRun
 		fwd.PRNumber = entry.PRNumber

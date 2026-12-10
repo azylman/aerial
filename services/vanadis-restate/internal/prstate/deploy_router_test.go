@@ -113,19 +113,18 @@ func TestPRDeployRouterService_HandleDeployAlert_RoutingAndTriggers(t *testing.T
 	}
 }
 
-type noopBus struct {
-	pubsub.Bus
-}
-
-func (noopBus) Publish(context.Context, string, string, any) error { return nil }
-
 func TestBusFactPublisher_PublishFluxTrigger(t *testing.T) {
 	t.Parallel()
 	var nilPub *BusFactPublisher
 	assert.ErrorIs(t, nilPub.PublishFluxTrigger(context.Background(), "aerial.events.flux.sync_success", "id1", pubsub.ExternalEvent{}), errFactPublisherUnconfigured)
 
-	pub := NewBusFactPublisher(noopBus{})
-	require.NoError(t, pub.PublishFluxTrigger(context.Background(), "aerial.events.flux.sync_success", "id1", pubsub.ExternalEvent{Source: "flux", EventType: "sync_success"}))
+	bus := &recordingBus{}
+	pub := NewBusFactPublisher(bus)
+	wantEv := pubsub.ExternalEvent{Source: "flux", EventType: "sync_success", Targets: []string{"azylman/aerial"}}
+	require.NoError(t, pub.PublishFluxTrigger(context.Background(), "aerial.events.flux.sync_success", "id1", wantEv))
+	assert.Equal(t, "aerial.events.flux.sync_success", bus.subject)
+	assert.Equal(t, "id1", bus.msgID)
+	assert.Equal(t, wantEv, bus.data)
 }
 
 func TestCompareKustomizationRefs(t *testing.T) {

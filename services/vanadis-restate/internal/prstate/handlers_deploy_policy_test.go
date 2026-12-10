@@ -235,13 +235,15 @@ func TestPRObjectService_HandleDeployAlert_DirectOutcomes(t *testing.T) {
 		event      string
 		jobName    string
 		expected   []string
+		wantSaved  bool
 		wantStatus string
+		wantFact   string
 	}{
-		{name: "deploy_started records job", event: "deploy_started", jobName: "eri", expected: []string{"eri"}, wantStatus: RegistryStatusDeploying},
-		{name: "deploy_success marks deployed", event: "deploy_success", jobName: "git-sync", wantStatus: RegistryStatusMerged},
-		{name: "deploy_failed marks failed", event: "deploy_failed", wantStatus: RegistryStatusDeployFailed},
-		{name: "sync_success with expected jobs stays merged", event: "sync_success", expected: []string{"eri"}, wantStatus: RegistryStatusMerged},
-		{name: "sync_failed publishes fact", event: "sync_failed", wantStatus: RegistryStatusMerged},
+		{name: "deploy_started records job", event: "deploy_started", jobName: "eri", expected: []string{"eri"}, wantSaved: true, wantStatus: RegistryStatusDeploying, wantFact: "deploy_started"},
+		{name: "deploy_success marks deployed", event: "deploy_success", jobName: "git-sync", wantSaved: true, wantStatus: RegistryStatusMerged, wantFact: "deploy_success"},
+		{name: "deploy_failed marks failed", event: "deploy_failed", wantSaved: true, wantStatus: RegistryStatusDeployFailed, wantFact: "deploy_failed"},
+		{name: "sync_success with expected jobs stays merged", event: "sync_success", expected: []string{"eri"}, wantSaved: true, wantStatus: RegistryStatusMerged, wantFact: "sync_success"},
+		{name: "sync_failed publishes fact", event: "sync_failed", wantSaved: true, wantStatus: RegistryStatusMerged, wantFact: "sync_failed"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -261,9 +263,11 @@ func TestPRObjectService_HandleDeployAlert_DirectOutcomes(t *testing.T) {
 				ExpectedJobs: tc.expected,
 			})
 			require.NoError(t, err)
-			if rec.saved != nil {
-				assert.Equal(t, tc.wantStatus, rec.saved.Status)
-			}
+			require.Equal(t, tc.wantSaved, rec.saved != nil)
+			assert.Equal(t, tc.wantStatus, rec.saved.Status)
+			published := pub.Calls()
+			require.Len(t, published, 1)
+			assert.Equal(t, tc.wantFact, published[0].fact.Event)
 		})
 	}
 }
@@ -331,6 +335,10 @@ func TestPRObjectService_HandleMainWorkflowRun_ReleaseWorkflowAndNoDeploy(t *tes
 		pub := &fakeFactPublisher{}
 		NewPRObjectService().WithFactPublisher(pub).completeNoDeploy(restate.WithMockContext(mc), seed, "m1", journalNow(restate.WithMockContext(mc)))
 		require.NotNil(t, rec.saved)
+		published := pub.Calls()
+		require.Len(t, published, 1)
+		assert.Equal(t, "deploy_success", published[0].fact.Event)
+		assert.Equal(t, jobGitMerge, published[0].fact.JobName)
 	})
 
 	t.Run("HandleBuildMetadataRefresh ignores non-metadata workflow and handles nil github", func(t *testing.T) {
@@ -649,4 +657,22 @@ func TestPRObjectService_HandleDeployAlert_WaitingGuardsAndNoDeploySkip(t *testi
 	require.NoError(t, NewPRObjectService().WithFactPublisher(&fakeFactPublisher{}).HandleDeployAlert(restate.WithMockContext(mc2), DeployAlertEvent{
 		Event: "sync_success", Repo: "azylman/other-repo", PRNumber: 101, CommitSHA: "m1",
 	}))
+}
+
+func TestRepoHandlers_ReplayHeld_UnsupportedRawSenderReturnsError(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		ev   HeldSHAEvent
+	}{
+		{name: "deploy alert", ev: HeldSHAEvent{Kind: shaKindDeployAlert, Event: SHAEvent{Repo: "azylman/aerial", SHA: "m1"}, DeployAlert: &DeployAlertEvent{Event: "sync_success"}}},
+		{name: "main workflow run", ev: HeldSHAEvent{Kind: shaKindMainWorkflowRun, Event: SHAEvent{Repo: "azylman/aerial", SHA: "m1"}, MainWorkflowRun: &MainWorkflowRunEvent{Repo: "azylman/aerial", HeadSHA: "m1"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := testRepoHandlers(t, NewMemRepoStore(), noopPRSender{}, noopSelfScheduler{})
+			err := h.replayOneHeld(t.Context(), NewRepoState("azylman/aerial"), "azylman/aerial", SHAIndexEntry{PRNumber: 101}, tc.ev)
+			require.Error(t, err)
+		})
+	}
 }
