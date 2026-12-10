@@ -175,14 +175,14 @@ func TestServer_WebhookStatus(t *testing.T) {
 			wantSettings: "https://github.com/settings/apps/aerial-bot",
 		},
 		{
-			name:         "custom url configured",
+			name:         "different existing url reports funnel ready and unwired",
 			appID:        42,
 			appPEM:       "pem-key",
 			funnelFQDN:   "aerial.tail1234.ts.net",
 			hookURL:      "https://webhooks.example.org/github",
 			events:       []string{"push"},
 			ownerType:    "Organization",
-			wantStatus:   webhookStatusCustomURLConfigured,
+			wantStatus:   webhookStatusWaitingForFunnel,
 			wantFunnel:   true,
 			wantWired:    false,
 			wantEventsOK: false,
@@ -310,7 +310,7 @@ func TestServer_WebhookSync(t *testing.T) {
 		assert.Equal(t, inf.stored["GITHUB_WEBHOOK_SECRET"], gh.updatedWebhookSec)
 	})
 
-	t.Run("preserves custom url unless force is true", func(t *testing.T) {
+	t.Run("overwrites existing non-funnel url with funnel url", func(t *testing.T) {
 		t.Parallel()
 		inf := newFakeSecretInfisical("proj-1", map[string]string{"GITHUB_WEBHOOK_SECRET": "sec"})
 		gh := &fakeGitHubApp{
@@ -332,18 +332,9 @@ func TestServer_WebhookSync(t *testing.T) {
 
 		var got webhookSyncResponse
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
-		assert.Equal(t, webhookStatusCustomURLConfigured, got.Status)
-		assert.Equal(t, "https://custom.domain.dev/webhooks/github", got.CurrentURL)
+		assert.Equal(t, webhookStatusWired, got.Status)
+		assert.Equal(t, "https://aerial.tail1234.ts.net/webhooks/github", got.CurrentURL)
 		assert.Equal(t, "https://aerial.tail1234.ts.net/webhooks/github", got.WebhookURL)
-		assert.Zero(t, gh.updateWebhookCalls)
-
-		// Now force overwrite.
-		recForce := httptest.NewRecorder()
-		s.Handler().ServeHTTP(recForce, newLocalReq(http.MethodPost, "/api/webhooks/sync", map[string]any{"force": true}))
-		require.Equal(t, http.StatusOK, recForce.Code)
-		var gotForce webhookSyncResponse
-		require.NoError(t, json.Unmarshal(recForce.Body.Bytes(), &gotForce))
-		assert.Equal(t, webhookStatusWired, gotForce.Status)
 		assert.Equal(t, 1, gh.updateWebhookCalls)
 	})
 
@@ -374,17 +365,12 @@ func TestServer_WebhookSync(t *testing.T) {
 func TestServer_WebhookHandlers_ErrorPaths(t *testing.T) {
 	t.Parallel()
 
-	t.Run("sync bad json body returns 400", func(t *testing.T) {
+	t.Run("sync nil k8s waits for funnel", func(t *testing.T) {
 		t.Parallel()
 		s := NewServer(Deps{GitHubAppID: 42, GitHubAppPrivateKeyPEM: "pem"})
 		rec := httptest.NewRecorder()
 		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/webhooks/sync", nil))
 		assert.Equal(t, http.StatusOK, rec.Code)
-
-		badReq := newLocalReq(http.MethodPost, "/api/webhooks/sync", "not-an-object")
-		recBad := httptest.NewRecorder()
-		s.Handler().ServeHTTP(recBad, badReq)
-		assert.Equal(t, http.StatusBadRequest, recBad.Code)
 	})
 
 	t.Run("status and sync upstream errors return 502 or 503", func(t *testing.T) {
@@ -441,22 +427,6 @@ func TestServer_WebhookHandlers_ErrorPaths(t *testing.T) {
 				path:       "/api/webhooks/sync",
 				k8s:        &fakeK8s{},
 				wantStatus: http.StatusOK,
-			},
-			{
-				name:       "sync get webhook config error",
-				method:     http.MethodPost,
-				path:       "/api/webhooks/sync",
-				k8s:        &fakeK8s{funnelFQDN: "a.tail1.ts.net"},
-				gh:         &fakeGitHubApp{getWebhookErr: errors.New("gh down")},
-				wantStatus: http.StatusBadGateway,
-			},
-			{
-				name:       "sync custom url get app info error",
-				method:     http.MethodPost,
-				path:       "/api/webhooks/sync",
-				k8s:        &fakeK8s{funnelFQDN: "a.tail1.ts.net"},
-				gh:         &fakeGitHubApp{webhookCfg: githubapp.WebhookConfig{URL: "https://custom.dev/hook"}, appInfoErr: errors.New("gh app down")},
-				wantStatus: http.StatusBadGateway,
 			},
 			{
 				name:       "sync missing infisical returns 503",
@@ -588,6 +558,7 @@ func TestServer_Webhooks_FunnelError(t *testing.T) {
 		name            string
 		method          string
 		path            string
+		funnelFQDN      string
 		health          k8sboot.TailscaleFunnelHealth
 		healthErr       error
 		wantStatus      string
@@ -621,6 +592,34 @@ func TestServer_Webhooks_FunnelError(t *testing.T) {
 			wantErrorSubstr: "Funnel is not enabled",
 		},
 		{
+			name:       "status surfaces funnel_not_enabled even when fqdn is present",
+			method:     http.MethodGet,
+			path:       "/api/webhooks/status",
+			funnelFQDN: "aerial-edge.tail1234.ts.net",
+			health: k8sboot.TailscaleFunnelHealth{
+				PodPresent:   true,
+				ErrorCode:    k8sboot.FunnelErrorFunnelNotEnabled,
+				ErrorMessage: "Tailscale Funnel is not enabled",
+			},
+			wantStatus:      webhookStatusFunnelError,
+			wantErrorCode:   k8sboot.FunnelErrorFunnelNotEnabled,
+			wantErrorSubstr: "Funnel is not enabled",
+		},
+		{
+			name:       "sync surfaces funnel_not_enabled even when fqdn is present",
+			method:     http.MethodPost,
+			path:       "/api/webhooks/sync",
+			funnelFQDN: "aerial-edge.tail1234.ts.net",
+			health: k8sboot.TailscaleFunnelHealth{
+				PodPresent:   true,
+				ErrorCode:    k8sboot.FunnelErrorFunnelNotEnabled,
+				ErrorMessage: "Tailscale Funnel is not enabled",
+			},
+			wantStatus:      webhookStatusFunnelError,
+			wantErrorCode:   k8sboot.FunnelErrorFunnelNotEnabled,
+			wantErrorSubstr: "Funnel is not enabled",
+		},
+		{
 			name:       "transient pod inspection error falls back to waiting_for_funnel",
 			method:     http.MethodGet,
 			path:       "/api/webhooks/status",
@@ -634,7 +633,7 @@ func TestServer_Webhooks_FunnelError(t *testing.T) {
 			t.Parallel()
 			s := NewServer(Deps{
 				K8s: &fakeK8s{
-					funnelFQDN:      "",
+					funnelFQDN:      tc.funnelFQDN,
 					funnelHealth:    tc.health,
 					funnelHealthErr: tc.healthErr,
 				},

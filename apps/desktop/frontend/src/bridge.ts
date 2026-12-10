@@ -1,4 +1,12 @@
-import type { DesktopBridge, MemoryProfile, ProgressEvent, VMState, VMStatus } from './types';
+import type {
+  DesktopBridge,
+  DesktopPrefs,
+  ProgressEvent,
+  ResourceProfile,
+  VMState,
+  VMStatus,
+  VersionInfo,
+} from './types';
 
 const VALID_STATES: ReadonlySet<string> = new Set<VMState>([
   'not_installed',
@@ -57,14 +65,34 @@ export function parseProgressEvent(value: unknown): ProgressEvent | null {
   return result;
 }
 
-export function parseMemoryProfile(value: unknown): MemoryProfile | null {
-  if (value === 'standard' || value === 'low_memory') {
+export function parseResourceProfile(value: unknown): ResourceProfile | null {
+  if (value === 'standard' || value === 'compact') {
     return value;
   }
-  if (isRecord(value) && (value.profile === 'standard' || value.profile === 'low_memory')) {
+  if (isRecord(value) && (value.profile === 'standard' || value.profile === 'compact')) {
     return value.profile;
   }
   return null;
+}
+
+export function parseVersionInfo(value: unknown): VersionInfo {
+  if (!isRecord(value)) {
+    return { desktop_version: 'dev', vm_version: 'dev' };
+  }
+  return {
+    desktop_version: typeof value.desktop_version === 'string' ? value.desktop_version : 'dev',
+    vm_version: typeof value.vm_version === 'string' ? value.vm_version : 'dev',
+  };
+}
+
+export function parseDesktopPrefs(value: unknown): DesktopPrefs {
+  if (!isRecord(value)) {
+    return { launch_at_login: false, auto_start_vm: false };
+  }
+  return {
+    launch_at_login: value.launch_at_login === true,
+    auto_start_vm: value.auto_start_vm === true,
+  };
 }
 
 interface WailsRuntimeLike {
@@ -128,8 +156,38 @@ export const defaultDesktopBridge: DesktopBridge = {
     }
     return raw.filter((line): line is string => typeof line === 'string');
   },
-  async setMemoryProfile(profile: MemoryProfile) {
-    await callBackend('SetMemoryProfile', profile);
+  async setResourceProfile(profile: ResourceProfile) {
+    await callBackend('SetResourceProfile', profile);
+  },
+  async getVersionInfo() {
+    const runtime = getWailsRuntime();
+    if (!runtime?.Call?.ByName) {
+      return { desktop_version: 'dev', vm_version: 'dev' };
+    }
+    const raw = await callBackend('VersionInfo');
+    return parseVersionInfo(raw);
+  },
+  async repullVMImage() {
+    await callBackend('RepullVMImage');
+  },
+  async getPreferences() {
+    const runtime = getWailsRuntime();
+    if (!runtime?.Call?.ByName) {
+      return { launch_at_login: false, auto_start_vm: false };
+    }
+    const raw = await callBackend('GetPreferences');
+    return parseDesktopPrefs(raw);
+  },
+  async setPreferences(prefs: DesktopPrefs) {
+    const runtime = getWailsRuntime();
+    if (!runtime?.Call?.ByName) {
+      return prefs;
+    }
+    const raw = await callBackend('SetPreferences', prefs);
+    return parseDesktopPrefs(raw);
+  },
+  async quit() {
+    await callBackend('Quit');
   },
   subscribe(handlers) {
     const runtime = getWailsRuntime();
@@ -151,7 +209,7 @@ export const defaultDesktopBridge: DesktopBridge = {
       }
     });
     const offProfile = on('vm:profile', (ev) => {
-      const parsed = parseMemoryProfile(ev.data);
+      const parsed = parseResourceProfile(ev.data);
       if (parsed) {
         handlers.onProfile(parsed);
       }

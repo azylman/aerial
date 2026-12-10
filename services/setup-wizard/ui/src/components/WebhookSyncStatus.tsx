@@ -14,11 +14,10 @@ const CHECK_ICON = (
 
 export interface WebhookSyncStatusProps {
   state: WebhookSyncViewState;
-  onForceSwitch: () => void;
   onRetry: () => void;
 }
 
-export function WebhookSyncStatus({ state, onForceSwitch, onRetry }: WebhookSyncStatusProps) {
+export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
   if (state.kind === 'idle') {
     return null;
   }
@@ -73,24 +72,6 @@ export function WebhookSyncStatus({ state, onForceSwitch, onRetry }: WebhookSync
               </a>
             </p>
           ) : null}
-        </div>
-      </div>
-    );
-  }
-
-  if (state.kind === 'custom_url') {
-    return (
-      <div className="webhook-sync-box webhook-sync-info" role="status" aria-live="polite">
-        <div className="webhook-sync-body">
-          <p className="webhook-sync-text">
-            Preserving existing custom webhook URL:{' '}
-            <code className="webhook-sync-url">{state.currentUrl}</code>
-          </p>
-          <div className="webhook-sync-actions">
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onForceSwitch}>
-              Switch to Tailscale Funnel URL
-            </button>
-          </div>
         </div>
       </div>
     );

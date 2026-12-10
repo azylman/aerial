@@ -4,11 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,7 +19,6 @@ import (
 const (
 	webhookStatusWaitingForFunnel       = "waiting_for_funnel"
 	webhookStatusWired                  = "wired"
-	webhookStatusCustomURLConfigured    = "custom_url_configured"
 	webhookStatusGitHubAppNotConfigured = "github_app_not_configured"
 	webhookStatusFunnelError            = "funnel_error"
 )
@@ -34,10 +29,6 @@ var requiredSynapseWebhookEvents = []string{
 	"pull_request_review",
 	"check_run",
 	"workflow_run",
-}
-
-type webhookSyncRequest struct {
-	Force bool `json:"force"`
 }
 
 type webhookSyncResponse struct {
@@ -61,19 +52,6 @@ func hasAllSynapseEvents(events []string) bool {
 		}
 	}
 	return true
-}
-
-func isCustomWebhookURL(rawURL string) bool {
-	trimmed := strings.TrimSpace(rawURL)
-	if trimmed == "" || strings.EqualFold(trimmed, githubapp.DefaultWebhookPlaceholderURL) {
-		return false
-	}
-	u, err := url.Parse(trimmed)
-	if err != nil {
-		return true
-	}
-	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
-	return !strings.HasSuffix(host, ".ts.net")
 }
 
 func (s *Server) resolveWebhookProjectID(ctx context.Context) string {
@@ -131,16 +109,25 @@ func (s *Server) resolveStoredGitHubAppCreds(ctx context.Context) (int64, string
 	return appID, pem
 }
 
+func (s *Server) funnelErrorResponse(ctx context.Context) (webhookSyncResponse, bool) {
+	if s.deps.K8s == nil {
+		return webhookSyncResponse{}, false
+	}
+	health, err := s.deps.K8s.InspectTailscaleFunnelHealth(ctx)
+	if err != nil || health.ErrorCode == "" {
+		return webhookSyncResponse{}, false
+	}
+	return webhookSyncResponse{
+		Status:          webhookStatusFunnelError,
+		FunnelReady:     false,
+		FunnelErrorCode: health.ErrorCode,
+		FunnelError:     health.ErrorMessage,
+	}, true
+}
+
 func (s *Server) waitingOrFunnelErrorResponse(ctx context.Context) webhookSyncResponse {
-	if s.deps.K8s != nil {
-		if health, err := s.deps.K8s.InspectTailscaleFunnelHealth(ctx); err == nil && health.ErrorCode != "" {
-			return webhookSyncResponse{
-				Status:          webhookStatusFunnelError,
-				FunnelReady:     false,
-				FunnelErrorCode: health.ErrorCode,
-				FunnelError:     health.ErrorMessage,
-			}
-		}
+	if resp, ok := s.funnelErrorResponse(ctx); ok {
+		return resp
 	}
 	return webhookSyncResponse{
 		Status:      webhookStatusWaitingForFunnel,
@@ -175,6 +162,10 @@ func (s *Server) handleWebhookStatus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.waitingOrFunnelErrorResponse(ctx))
 		return
 	}
+	if resp, hasErr := s.funnelErrorResponse(ctx); hasErr {
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
 
 	targetURL := "https://" + fqdn + "/webhooks/github"
 	hookCfg, err := s.ghApp.GetWebhookConfig(ctx, appID, pem)
@@ -202,10 +193,7 @@ func (s *Server) handleWebhookStatus(w http.ResponseWriter, r *http.Request) {
 		GitHubEventsConfigured: eventsOK,
 		GitHubAppSettingsURL:   settingsURL,
 	}
-	switch {
-	case isCustomWebhookURL(currentURL):
-		resp.Status = webhookStatusCustomURLConfigured
-	case strings.EqualFold(currentURL, targetURL):
+	if strings.EqualFold(currentURL, targetURL) {
 		resp.Status = webhookStatusWired
 		resp.GitHubWired = true
 	}
@@ -215,15 +203,6 @@ func (s *Server) handleWebhookStatus(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleWebhookSync(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-
-	var req webhookSyncRequest
-	if r.Body != nil {
-		dec := json.NewDecoder(io.LimitReader(r.Body, maxJSONBodyBytes))
-		if err := dec.Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-			writeError(w, http.StatusBadRequest, oops.In(errDomain).Wrapf(err, "decode webhook sync request"))
-			return
-		}
-	}
 
 	appID, pem := s.resolveStoredGitHubAppCreds(ctx)
 	if appID <= 0 || pem == "" {
@@ -250,33 +229,12 @@ func (s *Server) handleWebhookSync(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.waitingOrFunnelErrorResponse(ctx))
 		return
 	}
+	if resp, hasErr := s.funnelErrorResponse(ctx); hasErr {
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
 
 	targetURL := "https://" + fqdn + "/webhooks/github"
-	hookCfg, err := s.ghApp.GetWebhookConfig(ctx, appID, pem)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, err)
-		return
-	}
-
-	existingURL := strings.TrimSpace(hookCfg.URL)
-	if isCustomWebhookURL(existingURL) && !req.Force {
-		appInfo, appErr := s.ghApp.GetAppInfo(ctx, appID, pem)
-		if appErr != nil {
-			writeError(w, http.StatusBadGateway, appErr)
-			return
-		}
-		writeJSON(w, http.StatusOK, webhookSyncResponse{
-			Status:                 webhookStatusCustomURLConfigured,
-			FunnelReady:            true,
-			FunnelFQDN:             fqdn,
-			WebhookURL:             targetURL,
-			CurrentURL:             existingURL,
-			GitHubWired:            false,
-			GitHubEventsConfigured: hasAllSynapseEvents(appInfo.Events),
-			GitHubAppSettingsURL:   githubapp.AppSettingsURL(appInfo),
-		})
-		return
-	}
 
 	secret, synapseSyncPending, statusCode, err := s.resolveOrCreateWebhookSecret(ctx)
 	if err != nil {

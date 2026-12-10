@@ -24,10 +24,10 @@ body,
 .popover-shell {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px;
+  gap: 10px;
+  padding: 12px;
   min-height: 100%;
-  max-width: 420px;
+  max-width: 380px;
   margin: 0 auto;
   overscroll-behavior: contain;
 }
@@ -290,9 +290,100 @@ body,
   color: var(--ae-danger);
 }
 
+.prefs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pref-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pref-label {
+  font-size: 13px;
+  color: var(--ae-ink);
+  min-width: 0;
+}
+
+.switch-btn {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--ae-border);
+  background: var(--ae-surface-elevated);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition-property: background-color, border-color;
+  transition-duration: 140ms;
+  transition-timing-function: ease-out;
+}
+
+.switch-btn[aria-checked='true'] {
+  background: var(--ae-accent);
+  border-color: var(--ae-accent);
+}
+
+.switch-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ae-ink);
+  transition-property: transform, background-color;
+  transition-duration: 140ms;
+  transition-timing-function: ease-out;
+}
+
+.switch-btn[aria-checked='true'] .switch-thumb {
+  transform: translateX(16px);
+  background: var(--ae-canvas);
+}
+
+.footer-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ae-border);
+}
+
+.version-meta {
+  margin: 0;
+  font-size: 11px;
+  color: var(--ae-ink-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .btn,
-  .progress-fill {
+  .progress-fill,
+  .switch-btn,
+  .switch-thumb {
     transition-duration: 0ms;
   }
 }
