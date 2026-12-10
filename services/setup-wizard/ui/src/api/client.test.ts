@@ -348,15 +348,6 @@ describe('createApiClient', () => {
       )
       .mockResolvedValueOnce(
         jsonResponse({
-          status: 'custom_url_configured',
-          funnel_ready: true,
-          current_url: 'https://hooks.example.org/github',
-          github_wired: false,
-          github_events_configured: true,
-        }),
-      )
-      .mockResolvedValueOnce(
-        jsonResponse({
           status: 'wired',
           funnel_ready: true,
           webhook_url: 'https://aerial-edge.tail1234.ts.net/webhooks/github',
@@ -378,27 +369,15 @@ describe('createApiClient', () => {
     );
 
     const syncRes = await client.syncWebhooks();
-    expect(syncRes.status).toBe('custom_url_configured');
-    expect(syncRes.current_url).toBe('https://hooks.example.org/github');
+    expect(syncRes.status).toBe('wired');
+    expect(syncRes.github_events_configured).toBe(false);
+    expect(syncRes.github_app_settings_url).toBe('https://github.com/settings/apps/aerial');
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
       './api/webhooks/sync',
       expect.objectContaining({
         method: 'POST',
         body: '{}',
-        headers: expect.objectContaining({ 'X-Aerial-Setup': '1' }),
-      }),
-    );
-
-    const forced = await client.syncWebhooks({ force: true });
-    expect(forced.github_events_configured).toBe(false);
-    expect(forced.github_app_settings_url).toBe('https://github.com/settings/apps/aerial');
-    expect(fetchMock).toHaveBeenNthCalledWith(
-      3,
-      './api/webhooks/sync',
-      expect.objectContaining({
-        method: 'POST',
-        body: '{"force":true}',
         headers: expect.objectContaining({ 'X-Aerial-Setup': '1' }),
       }),
     );

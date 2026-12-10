@@ -67,7 +67,7 @@ describe('DiscordStep', () => {
     expect(screen.getByRole('heading', { name: 'Connect Discord' })).toBeTruthy();
     expect(screen.getByText('Saved securely')).toBeTruthy();
     expect(screen.getByText('Required')).toBeTruthy();
-    expect(screen.getByText('How to find a Discord Channel ID')).toBeTruthy();
+    expect(screen.getByText('Need help getting a Discord Channel ID?')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
 
     const input = screen.getByLabelText('Discord Bot Token') as HTMLInputElement;
@@ -93,7 +93,7 @@ describe('DiscordStep', () => {
     expect(screen.queryByText('Message Content Intent disabled')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
-    expect(screen.queryByText('Need help creating a Discord bot token?')).toBeNull();
+    expect(screen.queryByText('Need help getting a Discord bot token?')).toBeNull();
     expect(useWizardStore.getState().avatarUrl).toBe('https://cdn.example/bot.png');
     expect(useWizardStore.getState().assistantName).toBe('Gundam Aerial');
     expect(useWizardStore.getState().completedSteps[2]).toBe(true);
@@ -129,9 +129,9 @@ describe('DiscordStep', () => {
     expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
     expect(screen.getByText('Discord bot token configured')).toBeTruthy();
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
-    expect(screen.getByText('How to find a Discord Channel ID')).toBeTruthy();
+    expect(screen.getByText('Need help getting a Discord Channel ID?')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.queryByText('Need help creating a Discord bot token?')).toBeNull();
+    expect(screen.queryByText('Need help getting a Discord bot token?')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
     expect(screen.getByText('Please paste your Discord bot token.')).toBeTruthy();
@@ -397,7 +397,7 @@ describe('DiscordStep', () => {
     expect(disclosure).toBeTruthy();
     expect(disclosure.open).toBe(false);
     expect(disclosure.contains(screen.getByLabelText('Default Discord Channel ID'))).toBe(true);
-    expect(disclosure.contains(screen.getByText('How to find a Discord Channel ID'))).toBe(true);
+    expect(disclosure.contains(screen.getByText('Need help getting a Discord Channel ID?'))).toBe(true);
 
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();

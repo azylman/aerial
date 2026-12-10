@@ -259,7 +259,6 @@ export interface MorningBriefResponse {
 export type WebhookSyncStatusKind =
   | 'waiting_for_funnel'
   | 'wired'
-  | 'custom_url_configured'
   | 'github_app_not_configured'
   | 'funnel_error';
 
@@ -707,7 +706,6 @@ function isWebhookSyncStatusKind(value: string | undefined): value is WebhookSyn
   return (
     value === 'waiting_for_funnel' ||
     value === 'wired' ||
-    value === 'custom_url_configured' ||
     value === 'github_app_not_configured' ||
     value === 'funnel_error'
   );

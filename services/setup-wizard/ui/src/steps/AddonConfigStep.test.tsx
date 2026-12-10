@@ -88,7 +88,7 @@ describe('AddonConfigStep', () => {
 
     // Walkthrough disclosure sits directly after Client Secret and before Primary Email.
     const clientSecretInput = screen.getByLabelText('Google OAuth Client Secret');
-    const googleHelp = screen.getByText('Need help creating a Google OAuth Client ID and Secret?');
+    const googleHelp = screen.getByText('Need help getting a Google OAuth Client ID and Secret?');
     const primaryEmailInput = screen.getByLabelText('Primary Email (optional)');
     expect(clientSecretInput.compareDocumentPosition(googleHelp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(googleHelp.compareDocumentPosition(primaryEmailInput) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -485,6 +485,10 @@ describe('AddonConfigStep', () => {
     expect(screen.getByRole('heading', { name: 'Connect Twilio' })).toBeTruthy();
     expect(container.textContent?.toLowerCase()).not.toContain('prospera');
     expect(screen.getAllByText('Configured')).toHaveLength(2);
+    expect(screen.getByText('Need help getting your Twilio credentials and webhook URL?')).toBeTruthy();
+    expect(screen.getByText('Need help getting a Gemini API key?')).toBeTruthy();
+    expect((screen.getByLabelText('Twilio Auth Token') as HTMLInputElement).required).toBe(false);
+    expect((screen.getByLabelText('Gemini API Key') as HTMLInputElement).required).toBe(false);
 
     fireEvent.change(screen.getByLabelText('Twilio Account SID'), { target: { value: 'AC123456' } });
     fireEvent.change(screen.getByLabelText('Twilio Auth Token'), { target: { value: 'tw-auth-tok' } });
