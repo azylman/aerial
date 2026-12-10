@@ -289,6 +289,7 @@ func TestArgs_ToMap_Table(t *testing.T) {
 	t.Parallel()
 	enabled := true
 	persistent := true
+	silent := true
 	tests := []struct {
 		name string
 		got  map[string]any
@@ -308,14 +309,14 @@ func TestArgs_ToMap_Table(t *testing.T) {
 		{"update heartbeat empty", UpdateHeartbeatArgs{}.ToMap(), map[string]any{}},
 		{
 			"watch event full",
-			WatchEventArgs{ChannelID: "ch", TargetID: "t", ThreadID: "th", Source: "flux", Target: "aerial", EventType: "sync_success", Matchers: []model.EventMatcher{{Source: "bsky", Target: "main", EventType: "mention"}}, Prompt: "p", Effort: "high", Persistent: &persistent}.ToMap(),
-			map[string]any{"channel_id": "ch", "target_id": "t", "thread_id": "th", "source": "flux", "target": "aerial", "event_type": "sync_success", "matchers": []model.EventMatcher{{Source: "bsky", Target: "main", EventType: "mention"}}, "prompt": "p", "effort": "high", "persistent": true},
+			WatchEventArgs{ChannelID: "ch", TargetID: "t", ThreadID: "th", Source: "flux", Target: "aerial", EventType: "sync_success", Matchers: []model.EventMatcher{{Source: "bsky", Target: "main", EventType: "mention"}}, Prompt: "p", Effort: "high", Persistent: &persistent, Silent: &silent}.ToMap(),
+			map[string]any{"channel_id": "ch", "target_id": "t", "thread_id": "th", "source": "flux", "target": "aerial", "event_type": "sync_success", "matchers": []model.EventMatcher{{Source: "bsky", Target: "main", EventType: "mention"}}, "prompt": "p", "effort": "high", "persistent": true, "silent": true},
 		},
 		{"watch event empty", WatchEventArgs{}.ToMap(), map[string]any{}},
 		{
 			"update event watch full",
-			UpdateEventWatchArgs{WatchID: "w", ID: "i", ScheduleID: "s", ChannelID: "ch", TargetID: "t", ThreadID: "th", Source: "flux", Target: "aerial", EventType: "sync_success", Matchers: []model.EventMatcher{{Source: "x", Target: "main", EventType: "dm"}}, Prompt: "p", Effort: "low", Persistent: &persistent}.ToMap(),
-			map[string]any{"watch_id": "w", "id": "i", "schedule_id": "s", "channel_id": "ch", "target_id": "t", "thread_id": "th", "source": "flux", "target": "aerial", "event_type": "sync_success", "matchers": []model.EventMatcher{{Source: "x", Target: "main", EventType: "dm"}}, "prompt": "p", "effort": "low", "persistent": true},
+			UpdateEventWatchArgs{WatchID: "w", ID: "i", ScheduleID: "s", ChannelID: "ch", TargetID: "t", ThreadID: "th", Source: "flux", Target: "aerial", EventType: "sync_success", Matchers: []model.EventMatcher{{Source: "x", Target: "main", EventType: "dm"}}, Prompt: "p", Effort: "low", Persistent: &persistent, Silent: &silent}.ToMap(),
+			map[string]any{"watch_id": "w", "id": "i", "schedule_id": "s", "channel_id": "ch", "target_id": "t", "thread_id": "th", "source": "flux", "target": "aerial", "event_type": "sync_success", "matchers": []model.EventMatcher{{Source: "x", Target: "main", EventType: "dm"}}, "prompt": "p", "effort": "low", "persistent": true, "silent": true},
 		},
 		{"update event watch empty", UpdateEventWatchArgs{}.ToMap(), map[string]any{}},
 		{
@@ -370,6 +371,7 @@ func TestEventWatchTools_MultiMatchersAndUpdate(t *testing.T) {
 		},
 		"prompt":     "Social watch",
 		"persistent": true,
+		"silent":     true,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, res)
@@ -382,6 +384,20 @@ func TestEventWatchTools_MultiMatchersAndUpdate(t *testing.T) {
 	assert.Equal(t, "bsky", created["source"])
 	assert.Equal(t, "main", created["target"])
 	assert.Equal(t, "mention", created["event_type"])
+	assert.Equal(t, true, created["silent"])
+
+	// Toggle silent off via HandleUpdateEventWatch.
+	silentUpdRes, err := HandleUpdateEventWatch(ctx, db, map[string]any{
+		"watch_id": watchID,
+		"silent":   false,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, silentUpdRes)
+	var silentUpdated map[string]any
+	silentUpdText, ok := silentUpdRes.Content[0].(*mcp.TextContent)
+	require.True(t, ok)
+	require.NoError(t, json.Unmarshal([]byte(silentUpdText.Text), &silentUpdated))
+	assert.Equal(t, false, silentUpdated["silent"])
 
 	// Update in-place: prompt, effort, channel_id, persistent, and matchers.
 	updRes, err := HandleUpdateEventWatch(ctx, db, map[string]any{
