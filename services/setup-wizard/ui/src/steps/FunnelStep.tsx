@@ -345,7 +345,7 @@ export default function FunnelStep() {
         </div>
 
         <details className="help-disclosure">
-          <summary>Need help creating a Tailscale auth key?</summary>
+          <summary>Need help getting a Tailscale auth key?</summary>
           <p className="gh-step-sub" style={{ marginTop: '10px' }}>
             New to Tailscale? A free account works out of the box.
           </p>
