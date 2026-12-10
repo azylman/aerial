@@ -4,7 +4,7 @@ import type { WebhookSyncStatusResponse } from '../api/schemas';
 
 export type WebhookSyncViewState =
   | { kind: 'idle' }
-  | { kind: 'waiting_for_funnel'; funnelReady: boolean }
+  | { kind: 'waiting_for_funnel'; funnelReady: boolean; funnelStage?: string; funnelStageMessage?: string }
   | { kind: 'synced'; webhookUrl: string; funnelFqdn?: string; synapseSyncPending: boolean }
   | { kind: 'needs_events'; webhookUrl?: string; settingsUrl?: string; synapseSyncPending: boolean }
   | { kind: 'github_app_not_configured'; funnelReady: boolean; funnelFqdn?: string }
@@ -62,7 +62,10 @@ export function mapWebhookResponseToState(res: WebhookSyncStatusResponse): Webho
     return out;
   }
 
-  return { kind: 'waiting_for_funnel', funnelReady: res.funnel_ready };
+  const out: WebhookSyncViewState = { kind: 'waiting_for_funnel', funnelReady: res.funnel_ready };
+  if (res.funnel_stage !== undefined) out.funnelStage = res.funnel_stage;
+  if (res.funnel_stage_message !== undefined) out.funnelStageMessage = res.funnel_stage_message;
+  return out;
 }
 
 export interface UseWebhookSyncResult {

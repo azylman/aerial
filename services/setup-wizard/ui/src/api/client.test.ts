@@ -414,4 +414,19 @@ describe('createApiClient', () => {
     expect(() => parseDiscordChannelsResponse(null)).toThrow('Invalid Discord channels response');
     expect(() => parseDiscordChannelsResponse({ channels: 'bad' })).toThrow('Invalid Discord channels response');
   });
+
+  it('parses optional funnel_stage and funnel_stage_message on WebhookSyncStatusResponse', () => {
+    const parsed = parseWebhookSyncStatusResponse({
+      status: 'waiting_for_funnel',
+      funnel_ready: false,
+      github_wired: false,
+      github_events_configured: false,
+      funnel_stage: 'provisioning_cert',
+      funnel_stage_message: "Provisioning Let's Encrypt TLS certificate (usually ~30–60s)...",
+    });
+    expect(parsed.funnel_stage).toBe('provisioning_cert');
+    expect(parsed.funnel_stage_message).toBe(
+      "Provisioning Let's Encrypt TLS certificate (usually ~30–60s)...",
+    );
+  });
 });

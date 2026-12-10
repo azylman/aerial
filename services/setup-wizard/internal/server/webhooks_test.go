@@ -819,3 +819,45 @@ func TestServer_CreateAddonPR_UpdatesKustomization(t *testing.T) {
 	assert.Contains(t, gh.lastPROpts.Files, kustomizationYAMLPath)
 	assert.Contains(t, gh.lastPROpts.Files[kustomizationYAMLPath], "addons/tailscale-funnel.yaml")
 }
+
+func TestServer_WebhookWaitingEmitsFunnelStage(t *testing.T) {
+	t.Parallel()
+
+	endpoints := []struct {
+		name   string
+		method string
+		path   string
+	}{
+		{name: "status", method: http.MethodGet, path: "/api/webhooks/status"},
+		{name: "sync", method: http.MethodPost, path: "/api/webhooks/sync"},
+	}
+
+	for _, ep := range endpoints {
+		t.Run(ep.name, func(t *testing.T) {
+			t.Parallel()
+			s := NewServer(Deps{
+				K8s: &fakeK8s{
+					funnelFQDN: "",
+					funnelHealth: k8sboot.TailscaleFunnelHealth{
+						PodPresent:   true,
+						Stage:        k8sboot.FunnelStageProvisioningCert,
+						StageMessage: "Provisioning Let's Encrypt TLS certificate (usually ~30–60s)...",
+					},
+				},
+				GitHubAppID:            42,
+				GitHubAppPrivateKeyPEM: "pem-key",
+			})
+
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, newLocalReq(ep.method, ep.path, nil))
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			var got webhookSyncResponse
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+			assert.Equal(t, webhookStatusWaitingForFunnel, got.Status)
+			assert.False(t, got.FunnelReady)
+			assert.Equal(t, k8sboot.FunnelStageProvisioningCert, got.FunnelStage)
+			assert.Equal(t, "Provisioning Let's Encrypt TLS certificate (usually ~30–60s)...", got.FunnelStageMessage)
+		})
+	}
+}

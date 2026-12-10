@@ -22,11 +22,12 @@ import (
 )
 
 const (
-	errDomain           = "setup-wizard.k8sboot"
-	defaultInClusterURL = "https://kubernetes.default.svc"
-	nsDefault           = "default"
-	nsFluxSystem        = "flux-system"
-	fluxConfigName      = "aerial-config"
+	errDomain              = "setup-wizard.k8sboot"
+	defaultInClusterURL    = "https://kubernetes.default.svc"
+	nsDefault              = "default"
+	nsFluxSystem           = "flux-system"
+	fluxConfigName         = "aerial-config"
+	tailscaleContainerName = "tailscale"
 )
 
 var (
@@ -74,6 +75,8 @@ type TailscaleFunnelHealth struct {
 	DeviceID     string
 	ErrorCode    string
 	ErrorMessage string
+	Stage        string
+	StageMessage string
 }
 
 // Client is a lightweight Kubernetes REST API client using stdlib net/http.
@@ -549,6 +552,12 @@ const (
 	FunnelErrorFunnelNotEnabled = "funnel_not_enabled"
 	FunnelErrorPolicyRequired   = "funnel_policy_required"
 	FunnelErrorPodError         = "pod_error"
+
+	FunnelStageDeploying        = "deploying"
+	FunnelStageStarting         = "starting"
+	FunnelStageJoining          = "joining"
+	FunnelStageProvisioningCert = "provisioning_cert"
+	FunnelStageOnline           = "online"
 )
 
 var (
@@ -614,8 +623,13 @@ type podContainerTerminated struct {
 	Message  string `json:"message"`
 }
 
+type podContainerRunning struct {
+	StartedAt string `json:"startedAt"`
+}
+
 type podContainerState struct {
 	Waiting    *podContainerWaiting    `json:"waiting"`
+	Running    *podContainerRunning    `json:"running"`
 	Terminated *podContainerTerminated `json:"terminated"`
 }
 
@@ -648,7 +662,12 @@ func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFun
 		return TailscaleFunnelHealth{}, oops.In(errDomain).Wrapf(err, "list tailscale-funnel pods")
 	}
 	if !found {
-		return TailscaleFunnelHealth{PodPresent: false}, nil
+		stage, stageMsg := classifyTailscaleFunnelProgress(false, nil, "")
+		return TailscaleFunnelHealth{
+			PodPresent:   false,
+			Stage:        stage,
+			StageMessage: stageMsg,
+		}, nil
 	}
 
 	var list podListResponse
@@ -656,7 +675,12 @@ func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFun
 		return TailscaleFunnelHealth{}, oops.In(errDomain).Wrapf(err, "decode tailscale-funnel pod list")
 	}
 	if len(list.Items) == 0 {
-		return TailscaleFunnelHealth{PodPresent: false}, nil
+		stage, stageMsg := classifyTailscaleFunnelProgress(false, nil, "")
+		return TailscaleFunnelHealth{
+			PodPresent:   false,
+			Stage:        stage,
+			StageMessage: stageMsg,
+		}, nil
 	}
 
 	newest := pickNewestPod(list.Items)
@@ -665,9 +689,11 @@ func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFun
 		health.DeviceID = deviceID
 	}
 
+	var logText string
 	logPath := "/api/v1/namespaces/default/pods/" + url.PathEscape(newest.Metadata.Name) + "/log?container=tailscale&tailLines=80"
 	if logBytes, found, err := c.getBody(ctx, logPath, "text/plain", 256<<10, true); err == nil && found {
-		if code, msg := ClassifyTailscaleFunnelLog(string(logBytes)); code != "" {
+		logText = string(logBytes)
+		if code, msg := ClassifyTailscaleFunnelLog(logText); code != "" {
 			health.ErrorCode = code
 			health.ErrorMessage = sanitizer.SanitizeString(msg)
 			return health, nil
@@ -687,8 +713,65 @@ func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFun
 	if code, msg := classifyPodContainerError(newest.Status.ContainerStatuses); code != "" {
 		health.ErrorCode = code
 		health.ErrorMessage = sanitizer.SanitizeString(msg)
+		return health, nil
 	}
+
+	health.Stage, health.StageMessage = classifyTailscaleFunnelProgress(true, newest.Status.ContainerStatuses, logText)
 	return health, nil
+}
+
+// ClassifyTailscaleFunnelLogProgress scans tailscale-funnel container logs in chronological
+// order and returns the current startup stage and user-facing progress message.
+func ClassifyTailscaleFunnelLogProgress(logText string) (string, string) {
+	certPending := false
+	certReady := false
+	startupComplete := false
+
+	for line := range strings.SplitSeq(logText, "\n") {
+		lower := strings.ToLower(line)
+		switch {
+		case strings.Contains(lower, "health(warnable=tls-cert-pending): ok"),
+			strings.Contains(lower, "got cert"):
+			certPending = false
+			certReady = true
+		case strings.Contains(lower, "tls-cert-pending"),
+			strings.Contains(lower, "starting setdns call for _acme-challenge"),
+			strings.Contains(lower, "requesting cert..."):
+			certPending = true
+			certReady = false
+		}
+		if strings.Contains(lower, "startup complete") {
+			startupComplete = true
+		}
+	}
+
+	if certPending {
+		return FunnelStageProvisioningCert, "Provisioning Let's Encrypt TLS certificate (usually ~30–60s)..."
+	}
+	if certReady || startupComplete {
+		return FunnelStageOnline, "Tailscale Funnel is online — waiting for public hostname..."
+	}
+	return FunnelStageJoining, "Joining your tailnet..."
+}
+
+func classifyTailscaleFunnelProgress(podPresent bool, statuses []podContainerStatus, logText string) (string, string) {
+	if !podPresent {
+		return FunnelStageDeploying, "Deploying Tailscale Funnel pod..."
+	}
+	if len(statuses) == 0 {
+		return FunnelStageStarting, "Starting Tailscale Funnel container..."
+	}
+	target := statuses[0]
+	for _, cs := range statuses {
+		if cs.Name == tailscaleContainerName {
+			target = cs
+			break
+		}
+	}
+	if target.State.Waiting != nil || (target.State.Running == nil && target.State.Terminated == nil) {
+		return FunnelStageStarting, "Starting Tailscale Funnel container..."
+	}
+	return ClassifyTailscaleFunnelLogProgress(logText)
 }
 
 func pickNewestPod(items []podItem) podItem {
@@ -713,7 +796,7 @@ func shouldCheckPreviousLogs(statuses []podContainerStatus) bool {
 	}
 	target := statuses[0]
 	for _, cs := range statuses {
-		if cs.Name == "tailscale" {
+		if cs.Name == tailscaleContainerName {
 			target = cs
 			break
 		}
@@ -727,7 +810,7 @@ func classifyPodContainerError(statuses []podContainerStatus) (string, string) {
 	}
 	target := statuses[0]
 	for _, cs := range statuses {
-		if cs.Name == "tailscale" {
+		if cs.Name == tailscaleContainerName {
 			target = cs
 			break
 		}

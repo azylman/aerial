@@ -25,6 +25,21 @@ describe('WebhookSyncStatus', () => {
 
     rerender(
       <WebhookSyncStatus
+        state={{
+          kind: 'waiting_for_funnel',
+          funnelReady: false,
+          funnelStage: 'provisioning_cert',
+          funnelStageMessage: "Provisioning Let's Encrypt TLS certificate (usually ~30–60s)...",
+        }}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText("Provisioning Let's Encrypt TLS certificate (usually ~30–60s)..."),
+    ).toBeTruthy();
+
+    rerender(
+      <WebhookSyncStatus
         state={{ kind: 'waiting_for_funnel', funnelReady: true }}
         onRetry={vi.fn()}
       />,
