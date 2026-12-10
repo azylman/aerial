@@ -40,12 +40,17 @@ func run(ctx context.Context) error {
 	}
 
 	fetcher := installer.NewReleaseFetcher(installer.ReleaseFetcherConfig{})
+	prefsStore := NewFilePrefsStore(filepath.Join(supportDir, "prefs.json"))
+	launchAgent := NewDarwinLaunchAgentManager(DefaultLaunchAgentPlistPath(homeDir), "")
 	svc, err := NewDesktopService(DesktopServiceConfig{
 		Driver:         driver,
 		Fetcher:        fetcher,
+		PrefsStore:     prefsStore,
+		LaunchAgent:    launchAgent,
+		DesktopVersion: releaseVersion,
 		ReleaseVersion: vmReleaseVersion,
 		ImageDir:       imageDir,
-		InitialProfile: MemoryProfileStandard,
+		InitialProfile: ResourceProfileStandard,
 	})
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "initialize desktop service")
@@ -58,6 +63,18 @@ func run(ctx context.Context) error {
 
 	svc.StartPolling(ctx, 5*time.Second)
 	defer svc.StopPolling()
+
+	if svc.GetPreferences().AutoStartVM {
+		go func() {
+			st, statusErr := svc.Status(ctx)
+			if statusErr == nil && st.State == vm.VMStateRunning {
+				return
+			}
+			if startErr := svc.Start(ctx); startErr != nil {
+				slog.Warn("auto-start VM failed", "error", startErr)
+			}
+		}()
+	}
 
 	if err := app.Run(); err != nil {
 		return oops.In(errDomain).Wrapf(err, "run Wails application")

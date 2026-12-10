@@ -12,13 +12,15 @@ import (
 const (
 	errDomain = "desktop.vm"
 
-	DefaultInstanceName = "aerial"
-	DefaultCPUs         = 4
-	DefaultMemoryGiB    = 10
-	DefaultDiskGiB      = 30
-	LowMemoryCPUs       = 2
-	LowMemoryGiB        = 8
-	DefaultWizardPort   = 30090
+	DefaultInstanceName     = "aerial"
+	DefaultCPUs             = 4
+	DefaultMemoryGiB        = 10
+	DefaultDiskGiB          = 30
+	CompactCPUs             = 2
+	CompactMemoryGiB        = 8
+	DefaultWizardPort       = 30090
+	DefaultGatewayGuestPort = 80
+	DefaultGatewayHostPort  = 30080
 )
 
 // VMState represents the lifecycle state of the local Aerial VM.
@@ -45,36 +47,39 @@ type VMStatus struct {
 
 // VMConfig holds resource and image configuration for the local VM.
 type VMConfig struct {
-	Name       string `json:"name"`
-	CPUs       int    `json:"cpus"`
-	MemoryGiB  int    `json:"memory_gib"`
-	DiskGiB    int    `json:"disk_gib"`
-	ImagePath  string `json:"image_path"`
-	Arch       string `json:"arch"`
-	WizardPort int    `json:"wizard_port"`
+	Name        string `json:"name"`
+	CPUs        int    `json:"cpus"`
+	MemoryGiB   int    `json:"memory_gib"`
+	DiskGiB     int    `json:"disk_gib"`
+	ImagePath   string `json:"image_path"`
+	Arch        string `json:"arch"`
+	WizardPort  int    `json:"wizard_port"`
+	GatewayPort int    `json:"gateway_port"`
 }
 
 // DefaultVMConfig returns the standard VM resource profile (4 CPUs, 10 GiB RAM, 30 GiB sparse disk).
 func DefaultVMConfig() VMConfig {
 	return VMConfig{
-		Name:       DefaultInstanceName,
-		CPUs:       DefaultCPUs,
-		MemoryGiB:  DefaultMemoryGiB,
-		DiskGiB:    DefaultDiskGiB,
-		Arch:       runtime.GOARCH,
-		WizardPort: DefaultWizardPort,
+		Name:        DefaultInstanceName,
+		CPUs:        DefaultCPUs,
+		MemoryGiB:   DefaultMemoryGiB,
+		DiskGiB:     DefaultDiskGiB,
+		Arch:        runtime.GOARCH,
+		WizardPort:  DefaultWizardPort,
+		GatewayPort: DefaultGatewayHostPort,
 	}
 }
 
-// LowMemoryVMConfig returns the low-memory VM resource profile (2 CPUs, 8 GiB RAM, 30 GiB sparse disk).
-func LowMemoryVMConfig() VMConfig {
+// CompactVMConfig returns the compact VM resource profile (2 CPUs, 8 GiB RAM, 30 GiB sparse disk).
+func CompactVMConfig() VMConfig {
 	return VMConfig{
-		Name:       DefaultInstanceName,
-		CPUs:       LowMemoryCPUs,
-		MemoryGiB:  LowMemoryGiB,
-		DiskGiB:    DefaultDiskGiB,
-		Arch:       runtime.GOARCH,
-		WizardPort: DefaultWizardPort,
+		Name:        DefaultInstanceName,
+		CPUs:        CompactCPUs,
+		MemoryGiB:   CompactMemoryGiB,
+		DiskGiB:     DefaultDiskGiB,
+		Arch:        runtime.GOARCH,
+		WizardPort:  DefaultWizardPort,
+		GatewayPort: DefaultGatewayHostPort,
 	}
 }
 
@@ -98,6 +103,9 @@ func (c VMConfig) WithDefaults() VMConfig {
 	}
 	if c.WizardPort <= 0 {
 		c.WizardPort = def.WizardPort
+	}
+	if c.GatewayPort <= 0 {
+		c.GatewayPort = def.GatewayPort
 	}
 	return c
 }
