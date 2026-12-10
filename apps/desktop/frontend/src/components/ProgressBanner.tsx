@@ -1,4 +1,35 @@
+import { useEffect, useState } from 'react';
 import { useDesktopStore } from '../store/desktopStore';
+
+const STARTUP_STEPS = ['Image', 'VM', 'Cluster'] as const;
+
+const CHECK_ICON = (
+  <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+    <path
+      d="M2.25 6.25L4.75 8.75L9.75 3.25"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+function getStartupStepIndex(stage: string): number | null {
+  switch (stage) {
+    case 'resolving':
+    case 'verifying':
+    case 'downloading':
+      return 0;
+    case 'booting':
+    case 'starting':
+      return 1;
+    case 'waiting_cluster':
+      return 2;
+    default:
+      return null;
+  }
+}
 
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024 * 1024) {
@@ -10,37 +41,173 @@ function formatBytes(bytes: number): string {
   return `${Math.round(bytes / 1024)} KiB`;
 }
 
+function formatSpeed(bytesPerSec: number): string {
+  return `${formatBytes(bytesPerSec)}/s`;
+}
+
+function formatDuration(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(clamped / 3600);
+  const minutes = Math.floor((clamped % 3600) / 60);
+  const seconds = clamped % 60;
+  if (hours > 0) {
+    return `${hours}h ${minutes}m`;
+  }
+  if (minutes > 0) {
+    return `${minutes}m ${seconds}s`;
+  }
+  return `${seconds}s`;
+}
+
+function useDocumentVisible(): boolean {
+  const [visible, setVisible] = useState(() =>
+    typeof document === 'undefined' ? true : !document.hidden,
+  );
+
+  useEffect(() => {
+    if (typeof document === 'undefined') {
+      return undefined;
+    }
+    const handleVisibility = () => {
+      setVisible(!document.hidden);
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  return visible;
+}
+
+interface ElapsedTimerProps {
+  readonly startedAt: number;
+  readonly visible: boolean;
+}
+
+function ElapsedTimer({ startedAt, visible }: ElapsedTimerProps) {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!visible) {
+      return undefined;
+    }
+    setNow(Date.now());
+    const id = window.setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+    return () => {
+      window.clearInterval(id);
+    };
+  }, [startedAt, visible]);
+
+  const elapsedSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
+  return <span className="progress-elapsed tabular-nums">{formatDuration(elapsedSeconds)}</span>;
+}
+
 export function ProgressBanner() {
   const progress = useDesktopStore((s) => s.progress);
+  const documentVisible = useDocumentVisible();
+
   if (!progress) {
     return null;
   }
 
-  const pct = Math.round(progress.percent);
   const hasKnownTotal = typeof progress.total === 'number' && progress.total > 0;
-  let transferText: string | null = null;
-  if (typeof progress.downloaded === 'number' && hasKnownTotal) {
-    transferText = `${formatBytes(progress.downloaded)} / ${formatBytes(progress.total as number)}`;
+  const isDeterminate = progress.indeterminate !== true && hasKnownTotal;
+  const pct = Math.round(progress.percent);
+  const stepIndex = getStartupStepIndex(progress.stage);
+
+  const metaParts: string[] = [];
+  if (isDeterminate && typeof progress.downloaded === 'number' && typeof progress.total === 'number') {
+    metaParts.push(`${formatBytes(progress.downloaded)} / ${formatBytes(progress.total)}`);
   } else if (typeof progress.downloaded === 'number' && progress.downloaded > 0) {
-    transferText = `${formatBytes(progress.downloaded)} downloaded`;
+    metaParts.push(`${formatBytes(progress.downloaded)} downloaded`);
   }
+
+  if (
+    typeof progress.part_count === 'number' &&
+    progress.part_count > 1 &&
+    typeof progress.part_index === 'number' &&
+    progress.part_index > 0
+  ) {
+    metaParts.push(`Part ${progress.part_index} of ${progress.part_count}`);
+  }
+
+  if (isDeterminate && typeof progress.bytes_per_sec === 'number' && progress.bytes_per_sec > 0) {
+    metaParts.push(formatSpeed(progress.bytes_per_sec));
+    if (
+      typeof progress.downloaded === 'number' &&
+      typeof progress.total === 'number' &&
+      progress.downloaded < progress.total
+    ) {
+      const remainingSeconds = (progress.total - progress.downloaded) / progress.bytes_per_sec;
+      metaParts.push(`~${formatDuration(remainingSeconds)} left`);
+    }
+  }
+
+  const metaText = metaParts.length > 0 ? metaParts.join(' · ') : null;
+  const detailText = progress.detail && progress.detail.trim().length > 0 ? progress.detail.trim() : null;
+  const labelText = progress.message ?? 'Preparing Aerial VM...';
 
   return (
     <section className="card progress-card" aria-label="VM setup progress">
+      {stepIndex !== null ? (
+        <ol className="progress-stepper" aria-label="Startup phases">
+          {STARTUP_STEPS.map((label, idx) => {
+            const state = idx < stepIndex ? 'done' : idx === stepIndex ? 'active' : 'pending';
+            return (
+              <li
+                key={label}
+                className="progress-step"
+                data-step-state={state}
+                aria-current={state === 'active' ? 'step' : undefined}
+              >
+                <span className="progress-step-badge" aria-hidden="true">
+                  {state === 'done' ? CHECK_ICON : <span className="progress-step-dot" />}
+                </span>
+                <span className="progress-step-label">{label}</span>
+              </li>
+            );
+          })}
+        </ol>
+      ) : null}
+
       <div className="progress-header">
-        <span className="progress-label">{progress.message ?? 'Preparing Aerial VM...'}</span>
-        <span className="tabular-nums progress-pct">{pct}%</span>
+        <span className="progress-label">{labelText}</span>
+        <span className="progress-header-right">
+          {isDeterminate ? <span className="tabular-nums progress-pct">{pct}%</span> : null}
+          {typeof progress.started_at === 'number' && progress.started_at > 0 ? (
+            <ElapsedTimer startedAt={progress.started_at} visible={documentVisible} />
+          ) : null}
+        </span>
       </div>
+
       <div
         className="progress-track"
         role="progressbar"
+        aria-label={labelText}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={pct}
+        aria-valuenow={isDeterminate ? pct : undefined}
+        aria-valuetext={isDeterminate ? `${pct}%` : labelText}
       >
-        <div className="progress-fill" style={{ width: `${pct}%` }} />
+        {isDeterminate ? (
+          <div className="progress-fill" style={{ width: `${pct}%` }} />
+        ) : (
+          <div
+            className="progress-fill progress-fill-indeterminate"
+            data-paused={documentVisible ? 'false' : 'true'}
+          />
+        )}
       </div>
-      {transferText ? <div className="progress-meta tabular-nums">{transferText}</div> : null}
+
+      {metaText ? <div className="progress-meta tabular-nums">{metaText}</div> : null}
+      {detailText ? (
+        <div className="progress-detail" title={detailText}>
+          {detailText}
+        </div>
+      ) : null}
     </section>
   );
 }

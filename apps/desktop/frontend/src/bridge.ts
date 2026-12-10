@@ -47,22 +47,57 @@ export function parseVMStatus(value: unknown): VMStatus {
 }
 
 export function parseProgressEvent(value: unknown): ProgressEvent | null {
-  if (!isRecord(value) || typeof value.stage !== 'string' || typeof value.percent !== 'number') {
+  if (!isRecord(value) || typeof value.stage !== 'string') {
     return null;
   }
+  const isIndeterminate = value.indeterminate === true;
+  if (typeof value.percent !== 'number' && !isIndeterminate) {
+    return null;
+  }
+  const rawPercent = typeof value.percent === 'number' && Number.isFinite(value.percent)
+    ? value.percent
+    : 0;
   const result: {
     stage: string;
     percent: number;
+    indeterminate?: boolean;
     downloaded?: number;
     total?: number;
+    bytes_per_sec?: number;
+    part_index?: number;
+    part_count?: number;
     message?: string;
+    detail?: string;
+    started_at?: number;
   } = {
     stage: value.stage,
-    percent: Math.max(0, Math.min(100, value.percent)),
+    percent: Math.max(0, Math.min(100, rawPercent)),
   };
-  if (typeof value.downloaded === 'number') result.downloaded = value.downloaded;
-  if (typeof value.total === 'number') result.total = value.total;
+  if (typeof value.indeterminate === 'boolean') result.indeterminate = value.indeterminate;
+  if (typeof value.downloaded === 'number' && Number.isFinite(value.downloaded) && value.downloaded >= 0) {
+    result.downloaded = value.downloaded;
+  }
+  if (typeof value.total === 'number' && Number.isFinite(value.total) && value.total >= 0) {
+    result.total = value.total;
+  }
+  if (
+    typeof value.bytes_per_sec === 'number' &&
+    Number.isFinite(value.bytes_per_sec) &&
+    value.bytes_per_sec >= 0
+  ) {
+    result.bytes_per_sec = value.bytes_per_sec;
+  }
+  if (typeof value.part_index === 'number' && Number.isInteger(value.part_index) && value.part_index > 0) {
+    result.part_index = value.part_index;
+  }
+  if (typeof value.part_count === 'number' && Number.isInteger(value.part_count) && value.part_count > 0) {
+    result.part_count = value.part_count;
+  }
   if (typeof value.message === 'string') result.message = value.message;
+  if (typeof value.detail === 'string') result.detail = value.detail;
+  if (typeof value.started_at === 'number' && Number.isFinite(value.started_at) && value.started_at > 0) {
+    result.started_at = value.started_at;
+  }
   return result;
 }
 

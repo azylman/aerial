@@ -14,7 +14,7 @@ vi.mock('@wailsio/runtime', () => ({
   },
 }));
 
-import { defaultDesktopBridge } from './bridge';
+import { defaultDesktopBridge, parseProgressEvent } from './bridge';
 
 afterEach(() => {
   vi.clearAllMocks();
@@ -66,5 +66,54 @@ describe('defaultDesktopBridge', () => {
     expect(offStatus).toHaveBeenCalledTimes(1);
     expect(offProgress).toHaveBeenCalledTimes(1);
     expect(offProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('parses determinate and indeterminate ProgressEvent fields defensively', () => {
+    expect(
+      parseProgressEvent({
+        stage: 'downloading',
+        percent: 58.4,
+        indeterminate: false,
+        downloaded: 584 * 1024 * 1024,
+        total: 1000 * 1024 * 1024,
+        bytes_per_sec: 42 * 1024 * 1024,
+        part_index: 2,
+        part_count: 3,
+        message: 'Downloading Aerial VM image...',
+        detail: 'Fetching aerial-vm-arm64.tar.zst.part02',
+        started_at: 1700000000000,
+      }),
+    ).toEqual({
+      stage: 'downloading',
+      percent: 58.4,
+      indeterminate: false,
+      downloaded: 584 * 1024 * 1024,
+      total: 1000 * 1024 * 1024,
+      bytes_per_sec: 42 * 1024 * 1024,
+      part_index: 2,
+      part_count: 3,
+      message: 'Downloading Aerial VM image...',
+      detail: 'Fetching aerial-vm-arm64.tar.zst.part02',
+      started_at: 1700000000000,
+    });
+
+    expect(
+      parseProgressEvent({
+        stage: 'booting',
+        indeterminate: true,
+        message: 'Booting Aerial VM...',
+        detail: 'Waiting for the essential requirement 1 of 4: ssh',
+        started_at: 1700000001000,
+      }),
+    ).toEqual({
+      stage: 'booting',
+      percent: 0,
+      indeterminate: true,
+      message: 'Booting Aerial VM...',
+      detail: 'Waiting for the essential requirement 1 of 4: ssh',
+      started_at: 1700000001000,
+    });
+
+    expect(parseProgressEvent({ stage: 'downloading' })).toBeNull();
   });
 });
