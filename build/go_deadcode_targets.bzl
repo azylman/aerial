@@ -215,6 +215,7 @@ GO_DEADCODE_TARGETS = [
     "//services/haro/internal/tools:tools_test",
     "//services/haro:haro_lib",
     "//services/haro:haro_test",
+    "//services/perses:dashboards_test",
     "//services/prospera/internal/audio:audio",
     "//services/prospera/internal/audio:audio_test",
     "//services/prospera/internal/config:config",

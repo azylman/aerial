@@ -1,0 +1,2753 @@
+{
+  "kind": "Dashboard",
+  "metadata": {
+    "name": "core-telemetry",
+    "createdAt": "0001-01-01T00:00:00Z",
+    "updatedAt": "0001-01-01T00:00:00Z",
+    "version": 0,
+    "tags": [
+      "aerial",
+      "brain",
+      "gitsync",
+      "observability",
+      "telemetry"
+    ],
+    "project": "aerial"
+  },
+  "spec": {
+    "display": {
+      "name": "\u26a1 Aerial Brain & Platform Operations"
+    },
+    "panels": {
+      "0_0": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Turn Throughput"
+          },
+          "plugin": {
+            "kind": "StatChart",
+            "spec": {
+              "calculation": "last-number",
+              "colorMode": "value",
+              "sparkline": {},
+              "thresholds": {
+                "steps": [
+                  {
+                    "color": "#73bf69",
+                    "value": 0
+                  }
+                ]
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(rate(aerial_brain_turns_total[5m])) * 60"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "0_1": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Runner Errors",
+            "description": "Aerial execution engine runner errors. Anomaly target: aerial_eri_runner_errors (sum(rate(aerial_brain_runner_errors_total[5m])) * 60 or vector(0)). vmalert rules: aerial_anomaly_score:eri_runner_errors, aerial_anomaly_score:zscore."
+          },
+          "plugin": {
+            "kind": "StatChart",
+            "spec": {
+              "calculation": "last-number",
+              "colorMode": "value",
+              "sparkline": {},
+              "thresholds": {
+                "steps": [
+                  {
+                    "color": "#73bf69",
+                    "value": 0
+                  },
+                  {
+                    "color": "#f2495c",
+                    "value": 0.1
+                  }
+                ]
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(rate(aerial_brain_runner_errors_total[5m])) * 60 or vector(0)"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "0_2": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Discord Ping",
+            "description": "Discord gateway WebSocket latency and active typing sessions. Anomaly target: eri_discord_gateway_lag (synapse_discord_gateway_latency_seconds * 1000)."
+          },
+          "plugin": {
+            "kind": "StatChart",
+            "spec": {
+              "calculation": "last-number",
+              "colorMode": "value",
+              "format": {
+                "unit": "milliseconds"
+              },
+              "sparkline": {},
+              "thresholds": {
+                "steps": [
+                  {
+                    "color": "#73bf69",
+                    "value": 0
+                  },
+                  {
+                    "color": "#fade2a",
+                    "value": 150
+                  },
+                  {
+                    "color": "#f2495c",
+                    "value": 400
+                  }
+                ]
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "max(synapse_discord_gateway_latency_seconds) * 1000"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "1_0": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Turn Throughput by Trigger & Status"
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "requests/sec"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (status, trigger_type) (rate(aerial_brain_turns_total[2m]))",
+                    "seriesNameFormat": "{{status}} ({{trigger_type}})"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "1_1": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Turn Execution Latency (Percentiles)"
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "seconds"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.50, sum by (le) (rate(aerial_brain_turn_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "p50"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.90, sum by (le) (rate(aerial_brain_turn_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "p90"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.99, sum by (le) (rate(aerial_brain_turn_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "p99"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "1_2": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Runner Execution Latency by Source & Model"
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "seconds"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.90, sum by (le, source, model) (rate(aerial_brain_runner_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "{{source}} - {{model}} (p90)"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.50, sum by (le, source, model) (rate(aerial_brain_runner_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "{{source}} - {{model}} (p50)"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "1_3": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Runner Errors by Taxonomy",
+            "description": "Aerial execution engine runner errors. Anomaly target: aerial_eri_runner_errors (sum(rate(aerial_brain_runner_errors_total[5m])) * 60 or vector(0)). vmalert rules: aerial_anomaly_score:eri_runner_errors, aerial_anomaly_score:zscore."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "requests/sec"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (error_type, model) (rate(aerial_brain_runner_errors_total[2m]))",
+                    "seriesNameFormat": "{{error_type}} ({{model}})"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "2_0": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Discord Inbound Message Processing"
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "requests/sec"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (decision, is_ambient) (rate(aerial_brain_discord_messages_processed_total[2m]))",
+                    "seriesNameFormat": "decision={{decision}} ambient={{is_ambient}}"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (status) (rate(aerial_brain_discord_threads_created_total[5m]))",
+                    "seriesNameFormat": "thread_created={{status}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "2_1": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Outbound Delivery Latency & Statuses"
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "seconds"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.95, sum by (le, status) (rate(aerial_brain_discord_delivery_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "Latency p95 ({{status}})"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (status) (rate(aerial_brain_discord_deliveries_total[2m]))",
+                    "seriesNameFormat": "Deliveries ({{status}})"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "2_2": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Gateway Latency & Active Typing Sessions",
+            "description": "Discord gateway WebSocket latency and active typing sessions. Anomaly target: eri_discord_gateway_lag (synapse_discord_gateway_latency_seconds * 1000)."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "milliseconds"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "synapse_discord_gateway_latency_seconds * 1000",
+                    "seriesNameFormat": "{{job}}: Gateway Heartbeat Latency (ms)"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "aerial_brain_discord_typing_sessions_active",
+                    "seriesNameFormat": "{{job}}: Active Typing Loops"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "2_3": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Ambient Classifier Decisions & Confidence Score",
+            "description": "System-1 ambient classifier decisions, latency, and confidence score. Anomaly target: eri_classifier_latency_p90 (histogram_quantile(0.90, sum by (le) (rate(aerial_brain_classifier_duration_seconds_bucket[15m]))) or vector(0))."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "decimal"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.90, sum by (le) (rate(aerial_brain_classifier_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "Classifier Latency p90 (s)"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.50, sum by (le) (rate(aerial_brain_classifier_confidence_score_bucket[5m])))",
+                    "seriesNameFormat": "Confidence Score Median"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (decision) (rate(aerial_brain_classifier_decisions_total[2m]))",
+                    "seriesNameFormat": "Decision: {{decision}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "3_0": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Channel History Fetch Latency (p95)"
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "seconds"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.95, sum by (le, source) (rate(aerial_brain_channel_history_fetch_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "Channel History Fetch p95 ({{source}})"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "4_0": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Session Rotations & Turn Timeouts"
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "decimal"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (job, reason) (rate(aerial_brain_session_rotations_total[5m])) * 60",
+                    "seriesNameFormat": "{{job}}: Rotations/min ({{reason}})"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (job, reason) (increase(aerial_brain_turn_timeouts_total[$__rate_interval]))",
+                    "seriesNameFormat": "{{job}}: {{reason}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "4_1": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Brain Postgres DB Query Latency by Operation (p95 & Avg)",
+            "description": "PostgreSQL database query latency from eri (aerial_brain_db_query_duration_seconds_bucket / _sum / _count). Anomaly target: eri_db_query_duration_avg ((sum(rate(aerial_brain_db_query_duration_seconds_sum[5m])) / clamp_min(sum(rate(aerial_brain_db_query_duration_seconds_count[5m])), 0.001)) or vector(0))."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "seconds"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.95, sum by (le, op) (rate(aerial_brain_db_query_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "{{op}} (p95)"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "(sum(rate(aerial_brain_db_query_duration_seconds_sum[5m])) / clamp_min(sum(rate(aerial_brain_db_query_duration_seconds_count[5m])), 0.001)) or vector(0)",
+                    "seriesNameFormat": "Overall Avg"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "5_0": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "HTTP Ingress Request Latency & Rate"
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "seconds"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (endpoint, status) (rate(aerial_brain_http_requests_total[2m]))",
+                    "seriesNameFormat": "Reqs: {{endpoint}} ({{status}})"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.95, sum by (le, endpoint) (rate(aerial_brain_http_request_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "Latency p95: {{endpoint}} (s)"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "5_1": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Lifecycle Webhooks & Channel History Bootstrapping"
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "seconds"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.95, sum by (le, hook) (rate(aerial_brain_webhook_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "Webhook Latency p95: {{hook}} (s)"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (hook, status) (rate(aerial_brain_webhooks_dispatched_total[2m]))",
+                    "seriesNameFormat": "Webhook: {{hook}} ({{status}})"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (source, status) (rate(aerial_brain_channel_history_fetches_total[2m]))",
+                    "seriesNameFormat": "History Fetch: {{source}} ({{status}})"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "6_0": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "5-Hour Sprint Consumption (Tokens)",
+            "description": "Total LLM tokens consumed over the rolling 5-hour sprint window."
+          },
+          "plugin": {
+            "kind": "StatChart",
+            "spec": {
+              "calculation": "last-number",
+              "colorMode": "value",
+              "format": {
+                "unit": "decimal"
+              },
+              "sparkline": {},
+              "thresholds": {
+                "steps": [
+                  {
+                    "color": "#73bf69",
+                    "value": 0
+                  },
+                  {
+                    "color": "#fade2a",
+                    "value": 100000
+                  },
+                  {
+                    "color": "#f2495c",
+                    "value": 300000
+                  }
+                ]
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(increase(aerial_brain_tokens_total{type=\"total\"}[5h])) or vector(0)"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "6_1": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "24-Hour Daily Consumption (Tokens)",
+            "description": "Total LLM tokens consumed over the rolling 24-hour daily window."
+          },
+          "plugin": {
+            "kind": "StatChart",
+            "spec": {
+              "calculation": "last-number",
+              "colorMode": "value",
+              "format": {
+                "unit": "decimal"
+              },
+              "sparkline": {},
+              "thresholds": {
+                "steps": [
+                  {
+                    "color": "#73bf69",
+                    "value": 0
+                  },
+                  {
+                    "color": "#fade2a",
+                    "value": 250000
+                  },
+                  {
+                    "color": "#f2495c",
+                    "value": 750000
+                  }
+                ]
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(increase(aerial_brain_tokens_total{type=\"total\"}[24h])) or vector(0)"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "6_10": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "AGY Quota Remaining (%)",
+            "description": "Remaining AGY quota percentage across 5-hour and weekly model buckets."
+          },
+          "plugin": {
+            "kind": "BarChart",
+            "spec": {
+              "calculation": "last-number",
+              "format": {
+                "unit": "percent-decimal"
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "instant": true,
+                    "query": "max by (group, window, bucket_id) (aerial_brain_usage_quota_remaining_fraction)",
+                    "seriesNameFormat": "{{group}} ({{window}})"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "6_11": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "AGY Quota Reset Countdown",
+            "description": "Time remaining until each 5-hour and weekly AGY quota window resets."
+          },
+          "plugin": {
+            "kind": "StatChart",
+            "spec": {
+              "calculation": "last-number",
+              "colorMode": "value",
+              "format": {
+                "unit": "seconds"
+              },
+              "thresholds": {
+                "steps": [
+                  {
+                    "color": "#9b5de5",
+                    "value": 0
+                  }
+                ]
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "instant": true,
+                    "query": "(max by (group, window, bucket_id) (aerial_brain_usage_quota_reset_timestamp_seconds) - time()) > 0",
+                    "seriesNameFormat": "{{group}} ({{window}})"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "6_2": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "7-Day Weekly Consumption (Tokens)",
+            "description": "Total LLM tokens consumed over the rolling 7-day baseline quota window."
+          },
+          "plugin": {
+            "kind": "StatChart",
+            "spec": {
+              "calculation": "last-number",
+              "colorMode": "value",
+              "format": {
+                "unit": "decimal"
+              },
+              "sparkline": {},
+              "thresholds": {
+                "steps": [
+                  {
+                    "color": "#73bf69",
+                    "value": 0
+                  },
+                  {
+                    "color": "#fade2a",
+                    "value": 1000000
+                  },
+                  {
+                    "color": "#f2495c",
+                    "value": 3000000
+                  }
+                ]
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(increase(aerial_brain_tokens_total{type=\"total\"}[7d])) or vector(0)"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "6_3": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Total All-Time Tokens",
+            "description": "Cumulative total of all LLM tokens processed across all models."
+          },
+          "plugin": {
+            "kind": "StatChart",
+            "spec": {
+              "calculation": "last-number",
+              "colorMode": "value",
+              "format": {
+                "unit": "decimal"
+              },
+              "sparkline": {},
+              "thresholds": {
+                "steps": [
+                  {
+                    "color": "#73bf69",
+                    "value": 0
+                  },
+                  {
+                    "color": "#5794f2",
+                    "value": 1000000
+                  }
+                ]
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(aerial_brain_tokens_total{type=\"total\"}) or vector(0)"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "6_4": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Token Burn Rate by Model",
+            "description": "Rolling per-minute token consumption velocity categorized by model. Anomaly target: eri_token_burn_acceleration (sum(rate(aerial_brain_tokens_total{type=\"total\"}[5m])) * 60)."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": false,
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "label": "Tokens / Min"
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (model) (rate(aerial_brain_tokens_total{type=\"total\"}[5m])) * 60",
+                    "seriesNameFormat": "Burn Rate ({{model}})"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "6_5": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Token Consumption Breakdown by Type",
+            "description": "Stacked per-minute token usage across input, output, thinking, and cache-read tokens."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.25,
+                "connectNulls": false,
+                "lineWidth": 2,
+                "stack": "all"
+              },
+              "yAxis": {
+                "label": "Tokens / Min"
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (type) (rate(aerial_brain_tokens_total{type!=\"total\"}[5m])) * 60",
+                    "seriesNameFormat": "Type: {{type}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "6_6": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Token Burn Rate by Channel",
+            "description": "Rolling per-minute token consumption velocity partitioned by Discord channel. Anomaly target: eri_token_burn_acceleration (sum(rate(aerial_brain_tokens_total{type=\"total\"}[5m])) * 60)."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": false,
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "label": "Tokens / Min"
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (channel) (rate(aerial_brain_tokens_total{type=\"total\", channel!=\"\"}[5m])) * 60",
+                    "seriesNameFormat": "Channel: {{channel}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "6_7": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Model Quota & Capacity Errors",
+            "description": "Rolling 10-minute sum of upstream LLM quota and capacity exhaustion errors partitioned by model and error type."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": false,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "decimal"
+                },
+                "label": "Errors (10m)"
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (model, error_type) (increase(aerial_brain_runner_errors_total{error_type=~\"capacity_.*|quota_.*|resource_exhausted|individual_quota_reached\"}[10m]))",
+                    "seriesNameFormat": "{{error_type}} ({{model}})"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "6_8": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "AGY Quota Remaining Over Time",
+            "description": "Persistent AGY quota remaining fraction over time by group, window, and bucket."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.25,
+                "connectNulls": false,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "percent-decimal"
+                },
+                "label": "Remaining Fraction",
+                "max": 1,
+                "min": 0
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "max by (group, window, bucket_id) (aerial_brain_usage_quota_remaining_fraction)",
+                    "seriesNameFormat": "{{group}} ({{window}})"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "6_9": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Rate Limiting Errors vs. Token Consumption",
+            "description": "Correlation of upstream LLM rate limiting errors (rolling 10m sum, left axis) against total token consumption velocity (right axis). Anomaly target: eri_token_burn_acceleration (sum(rate(aerial_brain_tokens_total{type=\"total\"}[5m])) * 60)."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "querySettings": [
+                {
+                  "colorMode": "fixed",
+                  "colorValue": "#e02f44",
+                  "format": {
+                    "unit": "decimal"
+                  },
+                  "queryIndex": 0
+                },
+                {
+                  "colorMode": "fixed",
+                  "colorValue": "#b877d9",
+                  "queryIndex": 1
+                }
+              ],
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": false,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "decimal"
+                },
+                "label": "Errors (10m)",
+                "min": 0
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(increase(aerial_brain_runner_errors_total{error_type=~\"capacity_.*|quota_.*|resource_exhausted|individual_quota_reached\"}[10m]))",
+                    "seriesNameFormat": "Rate Limiting Errors"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum(rate(aerial_brain_tokens_total{type=\"total\"}[5m])) * 60",
+                    "seriesNameFormat": "Token Consumption"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "7_0": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Tool Call Velocity (Rate / Hour)",
+            "description": "Hourly invocation rate of tools and MCP actions executed by the agent runner."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": false,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "decimal"
+                },
+                "label": "Calls / Hour",
+                "min": 0
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (tool, mcp_server) (rate(aerial_brain_tool_calls_total[1h]))",
+                    "seriesNameFormat": "{{mcp_server}} / {{tool}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "7_1": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Tool Execution Latency (P95)",
+            "description": "P95 execution latency percentiles across tools and MCP commands."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": false,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "seconds"
+                },
+                "label": "Latency",
+                "min": 0
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.95, sum by (le, tool) (rate(aerial_brain_tool_duration_seconds_bucket[1h])))",
+                    "seriesNameFormat": "{{tool}} (p95)"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "7_2": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "MCP Server Execution Share (24h)",
+            "description": "Proportional distribution of MCP server invocations over the last 24 hours."
+          },
+          "plugin": {
+            "kind": "PieChart",
+            "spec": {
+              "calculation": "last-number",
+              "format": {
+                "unit": "decimal"
+              },
+              "legend": {
+                "mode": "table",
+                "position": "bottom"
+              },
+              "showLabels": true,
+              "visual": {
+                "outerRadius": 100
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "instant": true,
+                    "query": "sum by (mcp_server) (increase(aerial_brain_tool_calls_total[24h]))",
+                    "seriesNameFormat": "{{mcp_server}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "7_3": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Skill Activations (24h Volume)",
+            "description": "Activation volume of Aerial skills over rolling 24-hour periods."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.3,
+                "connectNulls": false,
+                "display": "bar",
+                "lineWidth": 1,
+                "stack": "all"
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "decimal"
+                },
+                "label": "Activations",
+                "min": 0
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (skill) (increase(aerial_brain_skill_invocations_total[24h]))",
+                    "seriesNameFormat": "{{skill}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "7_4": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Tool Failure Rate (% Errors)",
+            "description": "Failure and abortion rate percentage for each tool over 1 hour."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "thresholds": {
+                "steps": [
+                  {
+                    "color": "#73bf69",
+                    "value": 0
+                  },
+                  {
+                    "color": "#fade2a",
+                    "value": 0.05
+                  },
+                  {
+                    "color": "#f2495c",
+                    "value": 0.15
+                  }
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": false,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "percent-decimal"
+                },
+                "label": "Failure Rate",
+                "max": 1,
+                "min": 0
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "((sum by (tool) (rate(aerial_brain_tool_calls_total{status!=\"ok\"}[1h]))) / (sum by (tool) (rate(aerial_brain_tool_calls_total[1h])) > 0)) OR on(tool) vector(0)",
+                    "seriesNameFormat": "{{tool}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "8_0": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "JetStream Queue Depth",
+            "description": "JetStream queue depth categorized by state (pending, in_flight). Anomaly targets: synapse_queue_backlog (sum(synapse_queue_depth{state=~\"pending|in_flight\"}) or vector(0)), synapse_discord_ingress_lag (sum(synapse_queue_depth{queue=\"discord_ingress\",state=\"pending\"}) or vector(0))."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "decimal"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (queue, state) (synapse_queue_depth)",
+                    "seriesNameFormat": "{{queue}} ({{state}})"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "8_1": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "JetStream Worker Throughput & Retries",
+            "description": "JetStream worker processing throughput, retries, dropped jobs, and execution duration quantiles. Anomaly targets: synapse_job_retries (sum(rate(synapse_job_retries_total[5m])) * 60 or vector(0)), synapse_jobs_dropped (sum(increase(synapse_jobs_dropped_total[1h])) or vector(0))."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "decimal"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (kind, reason) (rate(synapse_job_retries_total[5m])) * 60",
+                    "seriesNameFormat": "Retries/min: {{kind}} ({{reason}})"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (kind, reason) (rate(synapse_jobs_dropped_total[5m])) * 60",
+                    "seriesNameFormat": "Dropped/min: {{kind}} ({{reason}})"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "9_0": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Haro Scheduler Operations & Dispatches",
+            "description": "Persistent schedule states, run frequencies, and dispatch latency. Anomaly target: haro_schedule_failure_rate (sum(rate(haro_schedule_runs_total{status=\"failed\"}[5m])) * 60)."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "decimal"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (schedule_type) (haro_schedules_active)",
+                    "seriesNameFormat": "Active: {{schedule_type}}"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (schedule_type, status) (rate(haro_schedule_runs_total[5m])) * 60",
+                    "seriesNameFormat": "Runs/min: {{schedule_type}} ({{status}})"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.95, sum by (le, schedule_type) (rate(haro_schedule_dispatch_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "Dispatch p95 (s): {{schedule_type}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "9_1": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Coven Memory & Fact Operations",
+            "description": "Total semantic facts, extraction and consolidation rates, and operation durations. Anomaly target: coven_operation_errors_rate (sum(rate(coven_operations_total{status=\"error\"}[5m])) * 60)."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "decimal"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "coven_facts_total",
+                    "seriesNameFormat": "Total Facts"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (op, status) (rate(coven_operations_total[5m])) * 60",
+                    "seriesNameFormat": "Ops/min: {{op}} ({{status}})"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (action) (rate(coven_facts_stored_total[5m])) * 60",
+                    "seriesNameFormat": "Facts/min: {{action}}"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "histogram_quantile(0.95, sum by (le, op) (rate(coven_operation_duration_seconds_bucket[5m])))",
+                    "seriesNameFormat": "Op Duration p95 (s): {{op}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "9_2": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Vanadis Orchestration & Queue Depth",
+            "description": "Active builds, active chunks, JetStream queue depth, and chunk throughput. Anomaly targets: vanadis_chunk_failures_rate (sum(rate(vanadis_chunks_total{status=\"failed\"}[5m])) * 60), vanadis_queue_backlog (sum(vanadis_queue_depth{state=~\"pending|in_flight\"}) or vector(0))."
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "legend": {
+                "mode": "table",
+                "position": "bottom",
+                "values": [
+                  "mean",
+                  "last-number",
+                  "max"
+                ]
+              },
+              "visual": {
+                "areaOpacity": 0.15,
+                "connectNulls": true,
+                "display": "line",
+                "lineWidth": 2
+              },
+              "yAxis": {
+                "format": {
+                  "unit": "decimal"
+                }
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (queue_state) (vanadis_builds_active)",
+                    "seriesNameFormat": "Builds: {{queue_state}}"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (status) (vanadis_chunks_active)",
+                    "seriesNameFormat": "Chunks: {{status}}"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "datasource": {
+                      "kind": "PrometheusDatasource"
+                    },
+                    "query": "sum by (state) (vanadis_queue_depth)",
+                    "seriesNameFormat": "Queue: {{state}}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "layouts": [
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "\ud83d\udef0\ufe0f System Pulse & Operational Health",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 6,
+              "y": 1,
+              "width": 3,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/0_0"
+              }
+            },
+            {
+              "x": 9,
+              "y": 1,
+              "width": 3,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/0_1"
+              }
+            },
+            {
+              "x": 12,
+              "y": 1,
+              "width": 3,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/0_2"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "\u26a1 Turn Execution & Subprocess Runner Dynamics",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 6,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/1_0"
+              }
+            },
+            {
+              "x": 12,
+              "y": 6,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/1_1"
+              }
+            },
+            {
+              "x": 0,
+              "y": 14,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/1_2"
+              }
+            },
+            {
+              "x": 12,
+              "y": 14,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/1_3"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "\ud83d\udcac Discord Gateway, Outbound Deliveries & Ambient Classifier",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 23,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/2_0"
+              }
+            },
+            {
+              "x": 12,
+              "y": 23,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/2_1"
+              }
+            },
+            {
+              "x": 0,
+              "y": 31,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/2_2"
+              }
+            },
+            {
+              "x": 12,
+              "y": 31,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/2_3"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "\ud83e\udde0 Context History Fetch",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 12,
+              "y": 40,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/3_0"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "\ud83d\uddc4\ufe0f Session Lifecycle & DB Query Latency",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 49,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/4_0"
+              }
+            },
+            {
+              "x": 12,
+              "y": 49,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/4_1"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "\ud83c\udf10 HTTP Ingress, Lifecycle Webhooks & Context Bootstrapping",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 58,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/5_0"
+              }
+            },
+            {
+              "x": 12,
+              "y": 58,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/5_1"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "\ud83d\udc8e LLM Token Consumption & Quota Windows",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 76,
+              "width": 6,
+              "height": 5,
+              "content": {
+                "$ref": "#/spec/panels/6_0"
+              }
+            },
+            {
+              "x": 6,
+              "y": 76,
+              "width": 6,
+              "height": 5,
+              "content": {
+                "$ref": "#/spec/panels/6_1"
+              }
+            },
+            {
+              "x": 12,
+              "y": 76,
+              "width": 6,
+              "height": 5,
+              "content": {
+                "$ref": "#/spec/panels/6_2"
+              }
+            },
+            {
+              "x": 18,
+              "y": 76,
+              "width": 6,
+              "height": 5,
+              "content": {
+                "$ref": "#/spec/panels/6_3"
+              }
+            },
+            {
+              "x": 0,
+              "y": 81,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/6_4"
+              }
+            },
+            {
+              "x": 12,
+              "y": 81,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/6_5"
+              }
+            },
+            {
+              "x": 0,
+              "y": 89,
+              "width": 24,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/6_6"
+              }
+            },
+            {
+              "x": 0,
+              "y": 97,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/6_7"
+              }
+            },
+            {
+              "x": 12,
+              "y": 97,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/6_8"
+              }
+            },
+            {
+              "x": 0,
+              "y": 105,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/6_9"
+              }
+            },
+            {
+              "x": 12,
+              "y": 105,
+              "width": 6,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/6_10"
+              }
+            },
+            {
+              "x": 18,
+              "y": 105,
+              "width": 6,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/6_11"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "\ud83d\udee0\ufe0f Agent Tool & Skill Execution Dynamics",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 114,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/7_0"
+              }
+            },
+            {
+              "x": 12,
+              "y": 114,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/7_1"
+              }
+            },
+            {
+              "x": 0,
+              "y": 122,
+              "width": 8,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/7_2"
+              }
+            },
+            {
+              "x": 8,
+              "y": 122,
+              "width": 8,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/7_3"
+              }
+            },
+            {
+              "x": 16,
+              "y": 122,
+              "width": 8,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/7_4"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "\ud83c\udf0a Synapse JetStream Queue Telemetry",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 131,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/8_0"
+              }
+            },
+            {
+              "x": 12,
+              "y": 131,
+              "width": 12,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/8_1"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "\ud83d\uddd3\ufe0f Haro Scheduler, Coven Memory & Vanadis Orchestrator",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 140,
+              "width": 8,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/9_0"
+              }
+            },
+            {
+              "x": 8,
+              "y": 140,
+              "width": 8,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/9_1"
+              }
+            },
+            {
+              "x": 16,
+              "y": 140,
+              "width": 8,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/9_2"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "duration": "1h",
+    "refreshInterval": "10s"
+  }
+}
