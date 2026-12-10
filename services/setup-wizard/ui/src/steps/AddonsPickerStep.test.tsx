@@ -60,6 +60,7 @@ describe('AddonsPickerStep', () => {
         },
       },
       selectedAddons: [],
+      assistantName: 'Suletta',
       currentStep: 6,
     });
   });
@@ -84,7 +85,9 @@ describe('AddonsPickerStep', () => {
     expect(screen.getByText('Twilio')).toBeTruthy();
     expect(screen.getByText('Phone calls & SMS')).toBeTruthy();
     expect(screen.getByText('Add your own')).toBeTruthy();
-    expect(screen.getByText(/you can change this at any time/i)).toBeTruthy();
+    expect(
+      screen.getByText(/you can change this at any time, or ask Suletta to set it up for you when we finish/i),
+    ).toBeTruthy();
     expect(screen.getAllByText('Configured')).toHaveLength(6);
 
     const xTile = screen.getByRole('button', { name: /X \(Twitter\)/ });

@@ -74,6 +74,7 @@ export function isAddonConfigured(name: string, status: StatusResponse | null): 
 export default function AddonsPickerStep() {
   const apiClient = useWizardStore((s) => s.apiClient);
   const status = useWizardStore((s) => s.status);
+  const assistantName = useWizardStore((s) => s.assistantName);
   const selectedAddons = useWizardStore((s) => s.selectedAddons);
   const setSelectedAddons = useWizardStore((s) => s.setSelectedAddons);
   const setStep = useWizardStore((s) => s.setStep);
@@ -133,7 +134,8 @@ export default function AddonsPickerStep() {
           Connect Your Apps
         </h1>
         <p className="screen-subtitle">
-          Select any apps you want to set up now — you can change this at any time. We&apos;ll walk
+          Select any apps you want to set up now — you can change this at any time, or ask{' '}
+          {assistantName.trim() || 'Aerial'} to set it up for you when we finish. We&apos;ll walk
           through them one by one.
         </p>
       </div>
