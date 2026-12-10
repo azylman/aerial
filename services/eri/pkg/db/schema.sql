@@ -142,7 +142,9 @@ CREATE TABLE IF NOT EXISTS cron_schedules (
     next_run_at TIMESTAMPTZ NOT NULL,
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     effort TEXT NOT NULL DEFAULT 'low',
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    silent BOOLEAN NOT NULL DEFAULT FALSE,
+    last_completed_at TIMESTAMPTZ
 );
 
 CREATE INDEX IF NOT EXISTS idx_cron_schedules_agent_next_run ON cron_schedules(agent, enabled, next_run_at);
