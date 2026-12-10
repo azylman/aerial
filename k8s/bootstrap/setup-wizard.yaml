@@ -156,7 +156,7 @@ spec:
       containers:
         - name: setup-wizard
           image: ghcr.io/azylman/aerial-setup-wizard:latest
-          imagePullPolicy: IfNotPresent
+          imagePullPolicy: Always
           env:
             - name: PORT
               value: "8090"
