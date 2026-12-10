@@ -343,12 +343,16 @@ describe('EnginesStep', () => {
     expect(screen.queryByText('engines backend down')).toBeNull();
   });
 
-  it('switches engines, toggles default, and handles CLI login and save errors', async () => {
+  it('switches engines, sets selected engine as default without a toggle, and handles CLI login and save errors', async () => {
     let failStart = true;
     let failCode = true;
     let failCancel = true;
+    const postedPayloads: Array<{ url: string; body: Record<string, unknown> }> = [];
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);
+      if (init?.body && typeof init.body === 'string') {
+        postedPayloads.push({ url, body: JSON.parse(init.body) as Record<string, unknown> });
+      }
       if (url.endsWith('/engines')) {
         return new Response(JSON.stringify(SAMPLE_ENGINES), {
           status: 200,
@@ -413,9 +417,9 @@ describe('EnginesStep', () => {
     expect(screen.queryByRole('button', { name: 'Sign in with Browser' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save Credentials' })).toBeNull();
 
-    // Switch to Claude Code card
+    // Switch to Claude Code card — no redundant default-engine toggle should be shown
     fireEvent.click(screen.getByRole('radio', { name: /Claude Code/i }));
-    fireEvent.click(screen.getByRole('checkbox'));
+    expect(screen.queryByRole('checkbox')).toBeNull();
 
     fireEvent.change(screen.getByLabelText('CLAUDE_CODE_OAUTH_TOKEN'), {
       target: { value: 'tok-1' },
@@ -424,6 +428,12 @@ describe('EnginesStep', () => {
     await waitFor(() => {
       expect(screen.getByText('auth save failed')).toBeTruthy();
     });
+    expect(postedPayloads).toContainEqual(
+      expect.objectContaining({
+        url: expect.stringContaining('/engines/auth'),
+        body: expect.objectContaining({ engine: 'claude', set_default: true }),
+      }),
+    );
 
     // Switch back to Antigravity for CLI login tests
     fireEvent.click(screen.getByRole('radio', { name: /Antigravity/i }));
@@ -432,6 +442,12 @@ describe('EnginesStep', () => {
     await waitFor(() => {
       expect(screen.getByText('login start failed')).toBeTruthy();
     });
+    expect(postedPayloads).toContainEqual(
+      expect.objectContaining({
+        url: expect.stringContaining('/engines/login/start'),
+        body: expect.objectContaining({ engine: 'agy', set_default: true }),
+      }),
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
     await waitFor(() => {
