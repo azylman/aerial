@@ -4,9 +4,9 @@
 helm = "4.3.2"
 bazelisk = "1.31.0"
 buildifier = "10.2.0"
-"github:stripe/link-cli" = { version = "1.7.1", version_prefix = "@stripe/link-cli@", asset_pattern = "link-cli-linux-x64", rename_exe = "link-cli" }
-"github:google-antigravity/antigravity-cli" = { version = "1.5.25", asset_pattern = "agy_cli_linux_x64.tar.gz", bin = "antigravity" }
-"github:bazel-contrib/target-determinator" = { version = "0.34.1", asset_pattern = "target-determinator.linux.amd64", rename_exe = "target-determinator" }
-"github:vega/vl-convert" = { version = "1.9.0", asset_pattern = "vl-convert_linux-64.zip", bin = "vl-convert" }
-"github:d2lang/d2" = { version = "0.10.1", asset_pattern = "d2-v*-linux-amd64.tar.gz", bin = "d2" }
-"github:taiki-e/cargo-llvm-cov" = { version = "0.9.4", asset_pattern = "cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz", bin = "cargo-llvm-cov" }
+"github:stripe/link-cli" = { version = "1.7.1", version_prefix = "@stripe/link-cli@", rename_exe = "link-cli", platforms = { linux-x64 = { asset_pattern = "link-cli-linux-x64" }, linux-arm64 = { asset_pattern = "link-cli-linux-arm64" } } }
+"github:google-antigravity/antigravity-cli" = { version = "1.5.25", bin = "antigravity", platforms = { linux-x64 = { asset_pattern = "agy_cli_linux_x64.tar.gz" }, linux-arm64 = { asset_pattern = "agy_cli_linux_arm64.tar.gz" } } }
+"github:bazel-contrib/target-determinator" = { version = "0.34.1", rename_exe = "target-determinator", platforms = { linux-x64 = { asset_pattern = "target-determinator.linux.amd64" }, linux-arm64 = { asset_pattern = "target-determinator.linux.arm64" } } }
+"github:vega/vl-convert" = { version = "1.9.0", bin = "vl-convert", platforms = { linux-x64 = { asset_pattern = "vl-convert_linux-64.zip" }, linux-arm64 = { asset_pattern = "vl-convert_linux-aarch64.zip" } } }
+"github:d2lang/d2" = { version = "0.10.1", bin = "d2", platforms = { linux-x64 = { asset_pattern = "d2-v*-linux-amd64.tar.gz" }, linux-arm64 = { asset_pattern = "d2-v*-linux-arm64.tar.gz" } } }
+"github:taiki-e/cargo-llvm-cov" = { version = "0.9.4", bin = "cargo-llvm-cov", platforms = { linux-x64 = { asset_pattern = "cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz" }, linux-arm64 = { asset_pattern = "cargo-llvm-cov-aarch64-unknown-linux-gnu.tar.gz" } } }
