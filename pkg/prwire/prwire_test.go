@@ -240,3 +240,110 @@ func TestFormatErrorDetailsBlock(t *testing.T) {
 		})
 	}
 }
+
+func TestDeployAndWorkflowWireJSONRoundTrip(t *testing.T) {
+	t.Parallel()
+	fact := &PRLifecycleEvent{
+		Event:      "check_updated",
+		Repo:       "azylman/aerial",
+		PRNumber:   42,
+		HeadSHA:    "abc123",
+		OccurredAt: time.Unix(1700000000, 0).UTC(),
+	}
+	tests := []struct {
+		name     string
+		input    any
+		wantKeys string
+	}{
+		{
+			name: "flux involved object",
+			input: FluxInvolvedObject{
+				Kind:      "Kustomization",
+				Name:      "aerial-core",
+				Namespace: "flux-system",
+			},
+			wantKeys: "kind,name,namespace",
+		},
+		{
+			name:     "zero deploy alert event",
+			input:    DeployAlertEvent{},
+			wantKeys: "event,status,source_kind,repo,commit_sha,job_name,details,target_id,pr_number",
+		},
+		{
+			name: "full deploy alert event",
+			input: DeployAlertEvent{
+				Event:           "kustomization_reconcile",
+				Status:          "failed",
+				SourceKind:      "Kustomization",
+				Repo:            "azylman/aerial",
+				CommitSHA:       "deadbeef",
+				JobName:         "eri",
+				Details:         "health check failed",
+				TargetID:        "1234567890",
+				PRNumber:        42,
+				ExpectedJobs:    []string{"eri", "synapse"},
+				InvolvedObject:  &FluxInvolvedObject{Kind: "Kustomization", Name: "aerial-core", Namespace: "flux-system"},
+				SystemChannelID: "9999999999",
+			},
+			wantKeys: "event,status,source_kind,repo,commit_sha,job_name,details,target_id,pr_number,expected_jobs,involved_object,system_channel_id",
+		},
+		{
+			name: "main workflow run event",
+			input: MainWorkflowRunEvent{
+				Repo:         "azylman/aerial",
+				HeadSHA:      "abc123",
+				Branch:       "main",
+				WorkflowName: "Release",
+				WorkflowPath: ".github/workflows/release.yml",
+				Event:        "push",
+				Status:       "completed",
+				Conclusion:   "success",
+				PRNumber:     42,
+				RunID:        987654,
+				RunAttempt:   2,
+				DefaultOwner: true,
+			},
+			wantKeys: "repo,head_sha,branch,workflow_name,workflow_path,event,status,conclusion,pr_number,run_id,run_attempt,default_owner",
+		},
+		{
+			name:     "zero build metadata refresh event",
+			input:    BuildMetadataRefreshEvent{},
+			wantKeys: "repo,head_sha,workflow_path,event,pr_number,run_id,run_attempt",
+		},
+		{
+			name: "full build metadata refresh event",
+			input: BuildMetadataRefreshEvent{
+				Repo:             "azylman/aerial",
+				HeadSHA:          "abc123",
+				WorkflowPath:     ".github/workflows/build.yml",
+				Event:            "pull_request",
+				PRNumber:         42,
+				RunID:            112233,
+				RunAttempt:       1,
+				CheckUpdatedFact: fact,
+			},
+			wantKeys: "repo,head_sha,workflow_path,event,pr_number,run_id,run_attempt,check_updated_fact",
+		},
+		{
+			name: "check rollout request",
+			input: CheckRolloutRequest{
+				Generation: 3,
+				PollSeq:    7,
+			},
+			wantKeys: "generation,poll_seq",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.wantKeys, orderedKeys(t, tc.input), "json key order")
+			raw, err := json.Marshal(tc.input)
+			require.NoError(t, err, "json.Marshal")
+
+			dst := reflect.New(reflect.TypeOf(tc.input))
+			err = json.Unmarshal(raw, dst.Interface())
+			require.NoError(t, err, "json.Unmarshal")
+			assert.Equal(t, tc.input, dst.Elem().Interface(), "round-trip equality")
+		})
+	}
+}

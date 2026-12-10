@@ -3188,7 +3188,15 @@ rules:
     resources:
       - kustomizations
     verbs:
+      - get
+      - list
       - patch
+  - apiGroups:
+      - source.toolkit.fluxcd.io
+    resources:
+      - gitrepositories
+    verbs:
+      - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -3199,6 +3207,53 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: vanadis-restate-flux-effects
+subjects:
+  - kind: ServiceAccount
+    name: vanadis-restate
+    namespace: default
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: vanadis-restate-workload-reader
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - list
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - statefulsets
+      - daemonsets
+    verbs:
+      - list
+  - apiGroups:
+      - batch
+    resources:
+      - jobs
+      - cronjobs
+    verbs:
+      - list
+  - apiGroups:
+      - restate.dev
+    resources:
+      - restatedeployments
+      - restateclusters
+    verbs:
+      - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: vanadis-restate-workload-reader-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: vanadis-restate-workload-reader
 subjects:
   - kind: ServiceAccount
     name: vanadis-restate
