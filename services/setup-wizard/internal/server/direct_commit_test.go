@@ -47,20 +47,19 @@ func TestServer_DirectCommitByMode(t *testing.T) {
 		assert.False(t, hasOverridesPR)
 	})
 
-	t.Run("identity and addons and engines use DirectCommit true in first_boot and false in day2", func(t *testing.T) {
+	t.Run("identity and addons and engines always request DirectCommit in first_boot and day2", func(t *testing.T) {
 		t.Parallel()
 		cases := []struct {
-			name       string
-			mode       k8sboot.Mode
-			wantDirect bool
+			name string
+			mode k8sboot.Mode
 		}{
-			{name: "first_boot", mode: k8sboot.ModeFirstBoot, wantDirect: true},
-			{name: "day2", mode: k8sboot.ModeDay2, wantDirect: false},
+			{name: "first_boot", mode: k8sboot.ModeFirstBoot},
+			{name: "day2", mode: k8sboot.ModeDay2},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				gh := &fakeGitHubApp{pr: githubapp.PRResult{Number: 1, HTMLURL: "https://github.com/acme/aerial-config/pull/1", Branch: "setup/test"}}
+				gh := &fakeGitHubApp{pr: githubapp.PRResult{Branch: "main", DirectCommit: true}}
 				inf := &fakeInfisical{}
 				s := NewServer(Deps{
 					K8s:       &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: tc.mode}},
@@ -79,7 +78,7 @@ func TestServer_DirectCommitByMode(t *testing.T) {
 					"config_repo_name":       "aerial-config",
 				}))
 				require.Equal(t, http.StatusOK, rec.Code)
-				assert.Equal(t, tc.wantDirect, gh.lastPROpts.DirectCommit)
+				assert.True(t, gh.lastPROpts.DirectCommit)
 
 				// Addon
 				rec = httptest.NewRecorder()
@@ -91,7 +90,7 @@ func TestServer_DirectCommitByMode(t *testing.T) {
 					"config_repo_name":       "aerial-config",
 				}))
 				require.Equal(t, http.StatusOK, rec.Code)
-				assert.Equal(t, tc.wantDirect, gh.lastPROpts.DirectCommit)
+				assert.True(t, gh.lastPROpts.DirectCommit)
 
 				// Engine auth
 				rec = httptest.NewRecorder()
@@ -107,7 +106,7 @@ func TestServer_DirectCommitByMode(t *testing.T) {
 					"config_repo_name":       "aerial-config",
 				}))
 				require.Equal(t, http.StatusOK, rec.Code)
-				assert.Equal(t, tc.wantDirect, gh.lastPROpts.DirectCommit)
+				assert.True(t, gh.lastPROpts.DirectCommit)
 			})
 		}
 	})
