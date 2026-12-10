@@ -45,7 +45,6 @@ Aerial runs on a Kubernetes/k3s cluster supervised by Flux CD (`k8s/*.yaml`) acr
   - **`setup-wizard`**: Interactive web onboarding and configuration setup service.
   - **`transcripts`**: Historical transcript search and indexing service (`:4030` + `agentsview-sync`).
   - **`coverage-ingest`**: Production code coverage ingest service (`:8080`).
-  - **`headlamp`**: Web UI dashboard for Kubernetes cluster management (`:4466`).
 
 - **Observability, AI Inference & Supporting Services**:
   - **`fluent-bit`**: High-performance log collector DaemonSet shipping container stdout/stderr and node journald logs into VictoriaLogs.
