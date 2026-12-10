@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"fmt"
 	"io"
+	"net/http"
 	"os/exec"
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/samber/oops"
 )
@@ -136,12 +139,25 @@ type StreamingExecRunner interface {
 	RunStreaming(ctx context.Context, name string, args []string, env []string, onLine func(line string)) (stdout []byte, stderr []byte, err error)
 }
 
+// BackgroundProcess represents a long-running child process started by BackgroundExecRunner.
+type BackgroundProcess interface {
+	Cancel()
+	Wait() error
+}
+
+// BackgroundExecRunner extends ExecRunner with long-running background process management.
+type BackgroundExecRunner interface {
+	ExecRunner
+	StartBackground(ctx context.Context, name string, args []string, env []string) (BackgroundProcess, error)
+}
+
 // OSExecRunner executes commands via os/exec.
 type OSExecRunner struct{}
 
 // Run executes the named binary with args and optional extra environment variables.
 func (OSExecRunner) Run(ctx context.Context, name string, args []string, env []string) ([]byte, []byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	configureCmdSysProcAttr(cmd)
 	if len(env) > 0 {
 		cmd.Env = append(cmd.Environ(), env...)
 	}
@@ -157,6 +173,7 @@ func (OSExecRunner) Run(ctx context.Context, name string, args []string, env []s
 // RunStreaming executes the named binary, streaming stdout and stderr lines to onLine while capturing full buffers.
 func (OSExecRunner) RunStreaming(ctx context.Context, name string, args []string, env []string, onLine func(line string)) ([]byte, []byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	configureCmdSysProcAttr(cmd)
 	if len(env) > 0 {
 		cmd.Env = append(cmd.Environ(), env...)
 	}
@@ -203,4 +220,95 @@ func (OSExecRunner) RunStreaming(ctx context.Context, name string, args []string
 		return stdoutBuf.Bytes(), stderrBuf.Bytes(), oops.In(errDomain).With("binary", name).Wrapf(err, "exec %s failed", name)
 	}
 	return stdoutBuf.Bytes(), stderrBuf.Bytes(), nil
+}
+
+type osBackgroundProcess struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+	err    error
+}
+
+func (p *osBackgroundProcess) Cancel() {
+	p.cancel()
+}
+
+func (p *osBackgroundProcess) Wait() error {
+	<-p.done
+	return p.err
+}
+
+// StartBackground starts a long-running child process bound to a cancellable child context.
+func (OSExecRunner) StartBackground(ctx context.Context, name string, args []string, env []string) (BackgroundProcess, error) {
+	procCtx, cancel := context.WithCancel(ctx)
+	cmd := exec.CommandContext(procCtx, name, args...)
+	configureCmdSysProcAttr(cmd)
+	if len(env) > 0 {
+		cmd.Env = append(cmd.Environ(), env...)
+	}
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return nil, oops.In(errDomain).With("binary", name).Wrapf(err, "start background %s failed", name)
+	}
+	proc := &osBackgroundProcess{
+		cancel: cancel,
+		done:   make(chan struct{}),
+	}
+	go func() {
+		proc.err = cmd.Wait()
+		close(proc.done)
+	}()
+	return proc, nil
+}
+
+func waitForHealth(
+	ctx context.Context,
+	client *http.Client,
+	healthURL string,
+	pollInterval time.Duration,
+	timeout time.Duration,
+	emitProgress func(stage, message, detail string),
+) error {
+	pollCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	if checkHealthOnce(pollCtx, client, healthURL) {
+		return nil
+	}
+
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
+
+	attempt := 1
+	for {
+		select {
+		case <-pollCtx.Done():
+			return oops.In(errDomain).With("health_url", healthURL).Wrapf(pollCtx.Err(), "timed out waiting for setup-wizard healthz")
+		case <-ticker.C:
+			attempt++
+			if emitProgress != nil {
+				emitProgress(
+					"waiting_cluster",
+					"Starting k3s and Setup Wizard...",
+					fmt.Sprintf("Waiting for Setup Wizard health check (attempt %d)...", attempt),
+				)
+			}
+			if checkHealthOnce(pollCtx, client, healthURL) {
+				return nil
+			}
+		}
+	}
+}
+
+func checkHealthOnce(ctx context.Context, client *http.Client, healthURL string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, healthURL, nil)
+	if err != nil {
+		return false
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }

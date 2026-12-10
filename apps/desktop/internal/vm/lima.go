@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -477,51 +476,11 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 	}
 
 	d.emitProgress("waiting_cluster", "Starting k3s and Setup Wizard...", "Waiting for Setup Wizard health check...")
-	return d.waitForHealth(ctx)
-}
-
-func (d *LimaDriver) waitForHealth(ctx context.Context) error {
-	pollCtx, cancel := context.WithTimeout(ctx, d.healthTimeout)
-	defer cancel()
-
-	if d.checkHealthOnce(pollCtx) {
-		return nil
-	}
-
-	ticker := time.NewTicker(d.healthPollInterval)
-	defer ticker.Stop()
-
-	attempt := 1
-	for {
-		select {
-		case <-pollCtx.Done():
-			return oops.In(errDomain).With("health_url", d.healthURL).Wrapf(pollCtx.Err(), "timed out waiting for setup-wizard healthz")
-		case <-ticker.C:
-			attempt++
-			d.emitProgress(
-				"waiting_cluster",
-				"Starting k3s and Setup Wizard...",
-				fmt.Sprintf("Waiting for Setup Wizard health check (attempt %d)...", attempt),
-			)
-			if d.checkHealthOnce(pollCtx) {
-				return nil
-			}
-		}
-	}
+	return waitForHealth(ctx, d.httpClient, d.healthURL, d.healthPollInterval, d.healthTimeout, d.emitProgress)
 }
 
 func (d *LimaDriver) checkHealthOnce(ctx context.Context) bool {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.healthURL, nil)
-	if err != nil {
-		return false
-	}
-	resp, err := d.httpClient.Do(req)
-	if err != nil {
-		return false
-	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-	_ = resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
+	return checkHealthOnce(ctx, d.httpClient, d.healthURL)
 }
 
 // Stop stops the running Lima VM instance.
