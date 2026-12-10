@@ -138,6 +138,8 @@ RUN MISE_DATA_DIR=/opt/mise \
     /out-rust/usr/local/bin/cargo-llvm-cov llvm-cov --version && \
     rm -rf /opt/mise /tmp/mise-cache /tmp/mise
 
+# Upstream Muse only publishes x86_64 Linux binaries; ship it in linux/arm64 ImageVolumes as well
+# so arm64 containerd pulls cleanly and executes transparently via Rosetta 2 binfmt_misc.
 ARG MUSE_VERSION=1.4.23-R8977.1
 ARG MUSE_SHA256=7ca9e16659f759eab3ae6c4b61c6f1e70f5f3fea1ca961ebd49044a1146956f4
 RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=${MUSE_VERSION}&file=muse-x86-linux" -o /out-muse/usr/local/bin/muse && \
