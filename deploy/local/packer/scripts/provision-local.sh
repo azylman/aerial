@@ -47,6 +47,47 @@ EOF
   chmod 0644 /etc/systemd/system/aerial-first-boot.service
   systemctl enable aerial-first-boot.service
 
+  cat <<'EOF' > /etc/wsl.conf
+[boot]
+systemd=true
+EOF
+  chmod 0644 /etc/wsl.conf
+
+  for svc in cloud-init-local.service cloud-init.service cloud-config.service cloud-final.service systemd-remount-fs.service; do
+    install -d -m 0755 "/etc/systemd/system/${svc}.d"
+    cat <<'EOF' > "/etc/systemd/system/${svc}.d/no-wsl.conf"
+[Unit]
+ConditionVirtualization=!wsl
+EOF
+    chmod 0644 "/etc/systemd/system/${svc}.d/no-wsl.conf"
+  done
+
+  cat <<'EOF' > /etc/systemd/system/aerial-gateway-proxy.socket
+[Unit]
+Description=Aerial local gateway socket proxy for WSL2
+ConditionVirtualization=wsl
+
+[Socket]
+ListenStream=30080
+
+[Install]
+WantedBy=sockets.target
+EOF
+  chmod 0644 /etc/systemd/system/aerial-gateway-proxy.socket
+
+  cat <<'EOF' > /etc/systemd/system/aerial-gateway-proxy.service
+[Unit]
+Description=Aerial local gateway proxy for WSL2
+ConditionVirtualization=wsl
+Requires=aerial-gateway-proxy.socket
+After=aerial-gateway-proxy.socket network-online.target
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:80
+EOF
+  chmod 0644 /etc/systemd/system/aerial-gateway-proxy.service
+  systemctl enable aerial-gateway-proxy.socket
+
   passwd -l ubuntu >/dev/null 2>&1 || true
   truncate -s 0 /etc/machine-id
   rm -f /var/lib/dbus/machine-id

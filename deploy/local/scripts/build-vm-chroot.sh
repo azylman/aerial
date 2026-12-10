@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Build an Aerial local VM qcow2 image via native chroot provisioning.
-ARCH="arm64" DISK_SIZE="20G" OUTPUT=""
+ARCH="arm64" DISK_SIZE="20G" OUTPUT="" ROOTFS_TAR=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --arch) ARCH="${2:?--arch requires a value}"; shift 2 ;;
     --disk-size) DISK_SIZE="${2:?--disk-size requires a value}"; shift 2 ;;
     --output) OUTPUT="${2:?--output requires a value}"; shift 2 ;;
-    -h|--help) echo "Usage: $0 [--arch arm64|amd64] [--disk-size 20G] [--output path]"; exit 0 ;;
+    --rootfs-tar) ROOTFS_TAR="${2:?--rootfs-tar requires a value}"; shift 2 ;;
+    -h|--help) echo "Usage: $0 [--arch arm64|amd64] [--disk-size 20G] [--output path] [--rootfs-tar path]"; exit 0 ;;
     *) echo "[aerial-chroot] ERROR: unknown argument: $1" >&2; exit 1 ;;
   esac
 done
@@ -21,33 +22,22 @@ for f in "${SETUP_WIZARD_YAML}" "${PROVISION_BASE}" "${PROVISION_LOCAL}"; do
 done
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/aerial-vm-chroot.XXXXXX")"
 ROOTFS="${WORK_DIR}/rootfs"; mkdir -p "${ROOTFS}"
-ATTACH_MODE="" BLOCK_DEV="" ROOTFS_MOUNTED=0 RESOLV_SAVED=0
+ATTACH_MODE="" BLOCK_DEV="" ROOTFS_MOUNTED=0 RESOLV_SAVED=0 FSTAB_SAVED=0
 declare -a BIND_MOUNTS=()
 
-restore_resolv() {
-  [[ "${ROOTFS_MOUNTED}" -eq 1 && "${RESOLV_SAVED}" -eq 1 ]] || return 0
-  rm -f "${ROOTFS}/etc/resolv.conf" || true
-  mv "${WORK_DIR}/resolv.conf.orig" "${ROOTFS}/etc/resolv.conf" || true
-  RESOLV_SAVED=0
+restore_resolv() { [[ "${ROOTFS_MOUNTED}" -eq 1 && "${RESOLV_SAVED}" -eq 1 ]] || return 0; rm -f "${ROOTFS}/etc/resolv.conf" || true; mv "${WORK_DIR}/resolv.conf.orig" "${ROOTFS}/etc/resolv.conf" || true; RESOLV_SAVED=0; }
+restore_fstab() { [[ "${ROOTFS_MOUNTED}" -eq 1 && "${FSTAB_SAVED}" -eq 1 ]] || return 0; mv "${WORK_DIR}/fstab.orig" "${ROOTFS}/etc/fstab" || true; FSTAB_SAVED=0; }
+unmount_bind_mounts() {
+  local i
+  for (( i=${#BIND_MOUNTS[@]}-1; i>=0; i-- )); do mountpoint -q "${BIND_MOUNTS[$i]}" 2>/dev/null && { umount "${BIND_MOUNTS[$i]}" || umount -l "${BIND_MOUNTS[$i]}" || true; }; done
+  BIND_MOUNTS=()
 }
 unmount_all() {
-  local i
-  for (( i=${#BIND_MOUNTS[@]}-1; i>=0; i-- )); do
-    mountpoint -q "${BIND_MOUNTS[$i]}" 2>/dev/null && { umount "${BIND_MOUNTS[$i]}" || umount -l "${BIND_MOUNTS[$i]}" || true; }
-  done
-  BIND_MOUNTS=()
-  if [[ "${ROOTFS_MOUNTED}" -eq 1 ]]; then
-    mountpoint -q "${ROOTFS}" 2>/dev/null && { umount "${ROOTFS}" || umount -l "${ROOTFS}" || true; }
-    ROOTFS_MOUNTED=0
-  fi
+  unmount_bind_mounts
+  [[ "${ROOTFS_MOUNTED}" -eq 1 ]] && { mountpoint -q "${ROOTFS}" 2>/dev/null && { umount "${ROOTFS}" || umount -l "${ROOTFS}" || true; }; ROOTFS_MOUNTED=0; }
 }
-detach_dev() {
-  [[ -n "${BLOCK_DEV}" ]] || return 0
-  [[ "${ATTACH_MODE}" == "nbd" ]] && qemu-nbd --disconnect "${BLOCK_DEV}" >/dev/null 2>&1 || true
-  [[ "${ATTACH_MODE}" == "loop" ]] && losetup -d "${BLOCK_DEV}" >/dev/null 2>&1 || true
-  BLOCK_DEV=""
-}
-cleanup() { set +e; restore_resolv; unmount_all; detach_dev; [[ -d "${WORK_DIR}" ]] && rm -rf "${WORK_DIR}"; }
+detach_dev() { [[ -n "${BLOCK_DEV}" ]] || return 0; [[ "${ATTACH_MODE}" == "nbd" ]] && qemu-nbd --disconnect "${BLOCK_DEV}" >/dev/null 2>&1 || true; [[ "${ATTACH_MODE}" == "loop" ]] && losetup -d "${BLOCK_DEV}" >/dev/null 2>&1 || true; BLOCK_DEV=""; }
+cleanup() { set +e; restore_fstab; restore_resolv; unmount_all; detach_dev; [[ -d "${WORK_DIR}" ]] && rm -rf "${WORK_DIR}"; }
 trap cleanup EXIT
 BASE_URL="https://cloud-images.ubuntu.com/releases/26.04/release"
 IMG_NAME="ubuntu-26.04-server-cloudimg-${ARCH}.img"
@@ -91,7 +81,16 @@ cp "${SETUP_WIZARD_YAML}" "${ROOTFS}/tmp/setup-wizard.yaml"
 cp "${PROVISION_BASE}" "${ROOTFS}/tmp/provision-base.sh"; chmod 0755 "${ROOTFS}/tmp/provision-base.sh"; run_chroot /tmp/provision-base.sh
 cp "${PROVISION_LOCAL}" "${ROOTFS}/tmp/provision-local.sh"; chmod 0755 "${ROOTFS}/tmp/provision-local.sh"; run_chroot /tmp/provision-local.sh
 rm -f "${ROOTFS}/tmp/provision-local.sh"
-restore_resolv; fstrim -v "${ROOTFS}" || true; unmount_all; detach_dev
+restore_resolv; fstrim -v "${ROOTFS}" || true
+if [[ -n "${ROOTFS_TAR}" ]]; then
+  unmount_bind_mounts
+  mkdir -p "${ROOTFS}/proc" "${ROOTFS}/sys" "${ROOTFS}/dev" "${ROOTFS}/run" "${ROOTFS}/tmp" "$(dirname "${ROOTFS_TAR}")"
+  [[ -e "${ROOTFS}/etc/fstab" ]] && { cp -a "${ROOTFS}/etc/fstab" "${WORK_DIR}/fstab.orig"; FSTAB_SAVED=1; }
+  : > "${ROOTFS}/etc/fstab"
+  tar --numeric-owner --xattrs --xattrs-include='*' --acls --one-file-system --exclude='./tmp/*' --exclude='./var/tmp/*' -czf "${ROOTFS_TAR}" -C "${ROOTFS}" .
+  restore_fstab
+fi
+unmount_all; detach_dev
 mkdir -p "$(dirname "${OUTPUT}")"
 if [[ "${ATTACH_MODE}" == "nbd" ]]; then qemu-img convert -c -O qcow2 "${WORK_IMG}" "${OUTPUT}"
 else qemu-img convert -c -f raw -O qcow2 "${RAW_IMG}" "${OUTPUT}"; fi
