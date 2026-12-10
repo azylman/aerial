@@ -64,6 +64,14 @@ func (f *fakeInfisical) SecretExists(_ context.Context, _, _, key string) (bool,
 	return ok, nil
 }
 
+func (f *fakeInfisical) GetSecret(_ context.Context, _, _, key string) (string, bool, error) {
+	if f.err != nil {
+		return "", false, f.err
+	}
+	v, ok := f.stored[key]
+	return v, ok, nil
+}
+
 type fakeK8s struct {
 	modeInfo        k8sboot.ModeInfo
 	cluster         k8sboot.ClusterSummary

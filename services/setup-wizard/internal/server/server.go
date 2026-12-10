@@ -31,6 +31,7 @@ import (
 	"github.com/azylman/aerial/services/setup-wizard/internal/harness"
 	"github.com/azylman/aerial/services/setup-wizard/internal/haroclient"
 	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
+	"github.com/azylman/aerial/services/setup-wizard/internal/twilioclient"
 )
 
 const (
@@ -124,6 +125,11 @@ type CLILoginManager interface {
 	Cancel(id string) (clilogin.SessionView, error)
 }
 
+// TwilioClient configures Twilio phone number voice, status, and SMS webhooks.
+type TwilioClient interface {
+	WirePhoneNumberWebhooks(ctx context.Context, accountSID, authToken, phoneNumber, webhookBaseURL string) (twilioclient.WebhookResult, error)
+}
+
 // Deps holds all explicit dependencies for Server.
 type Deps struct {
 	GuardOptions            guard.Options
@@ -134,6 +140,7 @@ type Deps struct {
 	GitHubApp               GitHubAppClient
 	ModelDiscovery          ModelDiscoveryClient
 	CLILogin                CLILoginManager
+	Twilio                  TwilioClient
 	StaticFS                fs.FS
 	EriURL                  string
 	EgressOAuthBaseURL      string
@@ -1159,6 +1166,7 @@ func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
 	if watchStatus := s.maybeProvisionSocialWatches(r.Context(), name, req); watchStatus != "" {
 		resp["watches_status"] = watchStatus
 	}
+	s.maybeWireTwilioWebhooks(r.Context(), name, req, resp)
 
 	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))
 }

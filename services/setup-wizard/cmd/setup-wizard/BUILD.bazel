@@ -15,6 +15,7 @@ go_library(
         "//services/setup-wizard/internal/infisical",
         "//services/setup-wizard/internal/k8sboot",
         "//services/setup-wizard/internal/server",
+        "//services/setup-wizard/internal/twilioclient",
         "@com_github_samber_oops//:go_default_library",
     ],
 )

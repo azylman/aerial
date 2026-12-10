@@ -23,6 +23,7 @@ import (
 	"github.com/azylman/aerial/services/setup-wizard/internal/infisical"
 	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 	"github.com/azylman/aerial/services/setup-wizard/internal/server"
+	"github.com/azylman/aerial/services/setup-wizard/internal/twilioclient"
 )
 
 const (
@@ -110,6 +111,7 @@ func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server
 		Haro:                    haroclient.NewClient(envOrDefault(getenv, "HARO_URL", defaultHaroURL), "", nil),
 		ModelDiscovery:          server.NewModelDiscoveryClient(envOrDefault(getenv, "ERI_RESTATE_HEALTH_URL", defaultEriRestateHealthURL), nil),
 		CLILogin:                clilogin.NewManager(nil),
+		Twilio:                  twilioclient.NewClient("", nil),
 		StaticFS:                staticFS,
 		EriURL:                  envOrDefault(getenv, "ERI_URL", defaultEriURL),
 		EgressOAuthBaseURL:      envOrDefault(getenv, "EGRESS_OAUTH_URL", defaultEgressOAuth),
