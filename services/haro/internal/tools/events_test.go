@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -291,9 +292,25 @@ func TestScheduleRecurring_SilentAndUpdate(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, got.Enabled)
 	assert.False(t, got.Silent)
+
+	// Backdate next_run_at while disabled, then re-enable and verify next_run_at refreshes into the future.
+	stale := time.Now().UTC().Add(-2 * time.Hour)
+	require.NoError(t, store.AdvanceCronNextRun(ctx, db, out.ScheduleID, stale))
+	enabledTrue := true
+	reEnabled, err := h.UpdateCronSchedule(ctx, UpdateCronScheduleArgs{
+		ScheduleID: out.ScheduleID,
+		Enabled:    &enabledTrue,
+	})
+	require.NoError(t, err)
+	assert.NotEmpty(t, reEnabled.NextRunAt)
+
+	got, err = store.GetCronSchedule(ctx, db, out.ScheduleID)
+	require.NoError(t, err)
+	assert.True(t, got.Enabled)
+	assert.True(t, got.NextRunAt.After(time.Now().UTC()), "expected next_run_at in the future, got %s", got.NextRunAt)
 }
 
-func TestEventWatchAndList_EdgeCases(t *testing.T) {
+func TestUpdateEventWatch_ScalarFallbackAndClosedDBList(t *testing.T) {
 	t.Parallel()
 	db := openToolsTestDB(t)
 	ctx := t.Context()

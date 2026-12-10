@@ -548,12 +548,16 @@ func (h *ToolHandler) UpdateCronSchedule(ctx context.Context, args UpdateCronSch
 	}
 
 	var nextRun *time.Time
-	if newExpr, newTZ := trimmedOrEmpty(args.CronExpression), trimmedOrEmpty(args.Timezone); newExpr != "" || newTZ != "" {
-		computed, err := h.recomputeCronNextRun(ctx, id, newExpr, newTZ)
+	newExpr, newTZ := trimmedOrEmpty(args.CronExpression), trimmedOrEmpty(args.Timezone)
+	reEnabling := args.Enabled != nil && *args.Enabled
+	if newExpr != "" || newTZ != "" || reEnabling {
+		computed, err := h.recomputeCronNextRun(ctx, id, newExpr, newTZ, reEnabling && newExpr == "" && newTZ == "")
 		if err != nil {
 			return UpdateCronScheduleOutput{}, err
 		}
-		nextRun = &computed
+		if !computed.IsZero() {
+			nextRun = &computed
+		}
 	}
 
 	if err := store.UpdateCronSchedule(ctx, h.DB, id, args.ChannelID, args.Effort, args.CronExpression, args.Prompt, args.TitlePrefix, args.Timezone, nextRun, args.Enabled, args.Silent); err != nil {
@@ -582,12 +586,15 @@ func (h *ToolHandler) UpdateCronSchedule(ctx context.Context, args UpdateCronSch
 }
 
 // recomputeCronNextRun returns the next run for an update that changes the cron
-// expression or timezone, evaluated against the stored row so the result uses the
-// timezone the schedule will actually run in. Blank newExpr/newTZ keep stored values.
-func (h *ToolHandler) recomputeCronNextRun(ctx context.Context, id, newExpr, newTZ string) (time.Time, error) {
+// expression or timezone, or re-enables a disabled schedule, evaluated against
+// the stored row so the result uses the timezone the schedule will actually run in.
+func (h *ToolHandler) recomputeCronNextRun(ctx context.Context, id, newExpr, newTZ string, onlyIfDisabled bool) (time.Time, error) {
 	sched, err := store.GetCronSchedule(ctx, h.DB, id)
 	if err != nil {
 		return time.Time{}, oops.In(errDomain).Wrapf(err, "failed to update recurring schedule")
+	}
+	if onlyIfDisabled && sched.Enabled {
+		return time.Time{}, nil
 	}
 	expr := sched.CronExpr
 	if newExpr != "" {
