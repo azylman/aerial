@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -375,18 +376,24 @@ func TestReleaseFetcher_FetchSplitPartsSuccessAndCacheHit(t *testing.T) {
 
 	var partHits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		servePart := func(data []byte) {
+			w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+			if r.Method == http.MethodHead {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			partHits.Add(1)
+			_, _ = w.Write(data)
+		}
 		switch r.URL.Path {
 		case "/v1.0.0/SHA256SUMS":
 			_, _ = w.Write([]byte(sums))
 		case "/v1.0.0/aerial-k3s-arm64.qcow2.part00":
-			partHits.Add(1)
-			_, _ = w.Write(p0)
+			servePart(p0)
 		case "/v1.0.0/aerial-k3s-arm64.qcow2.part01":
-			partHits.Add(1)
-			_, _ = w.Write(p1)
+			servePart(p1)
 		case "/v1.0.0/aerial-k3s-arm64.qcow2.part02":
-			partHits.Add(1)
-			_, _ = w.Write(p2)
+			servePart(p2)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -410,7 +417,7 @@ func TestReleaseFetcher_FetchSplitPartsSuccessAndCacheHit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(destDir, "aerial-k3s-arm64.qcow2"), gotPath)
 	assert.Equal(t, int32(3), partHits.Load())
-	assert.Equal(t, int64(-1), lastTotal)
+	assert.Equal(t, int64(len(combined)), lastTotal)
 	require.NotEmpty(t, progressPoints)
 	assert.Equal(t, int64(len(combined)), progressPoints[len(progressPoints)-1])
 	for i := 1; i < len(progressPoints); i++ {
