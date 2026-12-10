@@ -44,16 +44,31 @@ function assertNever(value: never): never {
 
 Use `satisfies` for token/config maps to preserve literal key types while validating shapes, and `assertNever(x)` in `switch` defaults for exhaustive union checks.
 
+- **Strict on Required, Tolerant on Optional/Extra**: Reject missing or wrong-typed required fields, but tolerate omitted optional metadata and unknown extra keys so minor backend additions never break hydration. When validating arrays or stream events, drop individual malformed items/frames rather than failing the whole snapshot or closing the stream.
+- **Pre-Compute Hot Render Fields at Ingestion**: Parse ISO timestamps once into numeric `timestampMs` (`Date.parse`), pre-format display timestamps using a module-hoisted `Intl.DateTimeFormat`, and pre-compute lowercase search haystacks inside the boundary parser so sorting, filtering, and rendering 100+ items never repeat ICU formatting or date parsing on the main thread.
+
 ## 3. Discriminated Unions for Async & Stream View States
 
-Model async and streaming views as a single tagged union instead of independent `isLoading` / `error` / `data` booleans that permit impossible states:
+Model async views as a tagged union instead of independent `isLoading` / `error` / `data` booleans that permit impossible states:
 
 ```ts
+// Single-query views (local state or non-streaming screen):
 type ViewState<T> =
   | { status: 'loading' }
   | { status: 'empty' }
   | { status: 'error'; message: string }
   | { status: 'ready'; data: T };
+
+// Multi-widget streaming dashboards (Zustand store):
+// Keep boot lifecycle separate from normalized live slices so live updates never
+// allocate a new view object or re-render the shell, and render per-widget empty
+// placeholders inside collection panels while keeping the live stream connected.
+type BootState =
+  | { readonly status: 'loading' }
+  | { readonly status: 'error'; readonly message: string }
+  | { readonly status: 'ready' };
+
+const READY_VIEW: BootState = Object.freeze({ status: 'ready' } as const);
 ```
 
 ## 4. Async Waterfall & Bundle Hygiene
