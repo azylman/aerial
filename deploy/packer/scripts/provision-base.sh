@@ -14,12 +14,17 @@ provision_k3s_image() {
     echo "[aerial-packer] ERROR: k3s ${k3s_ver} < 1.35 (ImageVolume requires >= 1.35)" >&2
     return 1
   fi
-  install -d -m 0755 /var/lib/rancher/k3s/agent/etc/kubelet.conf.d /etc/rancher/k3s /etc/sysctl.d /opt/aerial/bootstrap
+  install -d -m 0755 /var/lib/rancher/k3s/agent/etc/kubelet.conf.d /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d /etc/rancher/k3s /etc/sysctl.d /opt/aerial/bootstrap
   # Prevent Ubuntu AppArmor from stacking cri-containerd.apparmor.d//&unconfined and blocking intra-container signals (e.g. Postgres latches, Go SIGURG).
   printf 'kernel.apparmor_restrict_unprivileged_unconfined = 0\n' > /etc/sysctl.d/99-apparmor-unconfined.conf
   chmod 0644 /etc/sysctl.d/99-apparmor-unconfined.conf
   printf 'apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\nserializeImagePulls: false\nmaxParallelImagePulls: 5\n' > /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-parallel-pulls.conf
   chmod 0644 /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-parallel-pulls.conf
+  cat <<'EOF' > /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml
+[plugins.'io.containerd.cri.v1.images']
+  discard_unpacked_layers = true
+EOF
+  chmod 0644 /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml
   curl -fsSL https://fluxcd.io/install.sh | bash
   flux install --export > /opt/aerial/bootstrap/flux-install.yaml && chmod 0644 /opt/aerial/bootstrap/flux-install.yaml
   systemctl enable k3s.service
