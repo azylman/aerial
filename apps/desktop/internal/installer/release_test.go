@@ -523,3 +523,242 @@ func TestReleaseFetcher_FetchSplitPartsErrorsCleanTempFile(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseFetcher_ResolveLatestVMVersion(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		statusCode int
+		body       string
+		wantTag    string
+		wantErr    string
+	}{
+		{
+			name:       "prefers vm/v over desktop/v and legacy vm-",
+			statusCode: http.StatusOK,
+			body: `[
+				{"tag_name": "desktop/v0.2.0", "draft": false, "prerelease": false},
+				{"tag_name": "vm-20261209-234509", "draft": false, "prerelease": false},
+				{"tag_name": "vm/v0.1.0", "draft": false, "prerelease": false},
+				{"tag_name": "vm/v0.0.9", "draft": false, "prerelease": false}
+			]`,
+			wantTag: "vm/v0.1.0",
+		},
+		{
+			name:       "falls back to legacy vm- when no vm/v exists",
+			statusCode: http.StatusOK,
+			body: `[
+				{"tag_name": "desktop/v0.1.0", "draft": false, "prerelease": false},
+				{"tag_name": "vm-20261209-234509", "draft": false, "prerelease": false}
+			]`,
+			wantTag: "vm-20261209-234509",
+		},
+		{
+			name:       "skips draft and prerelease entries",
+			statusCode: http.StatusOK,
+			body: `[
+				{"tag_name": "vm/v0.3.0", "draft": true, "prerelease": false},
+				{"tag_name": "vm/v0.2.0-rc.1", "draft": false, "prerelease": true},
+				{"tag_name": "vm-20261210-000000", "draft": true, "prerelease": false},
+				{"tag_name": "vm/v0.1.0", "draft": false, "prerelease": false}
+			]`,
+			wantTag: "vm/v0.1.0",
+		},
+		{
+			name:       "http 500 error",
+			statusCode: http.StatusInternalServerError,
+			body:       `{"message": "internal error"}`,
+			wantErr:    "HTTP 500",
+		},
+		{
+			name:       "http 404 error",
+			statusCode: http.StatusNotFound,
+			body:       `{"message": "not found"}`,
+			wantErr:    "HTTP 404",
+		},
+		{
+			name:       "malformed json",
+			statusCode: http.StatusOK,
+			body:       `{not-valid-json`,
+			wantErr:    "decode releases API response",
+		},
+		{
+			name:       "empty releases list",
+			statusCode: http.StatusOK,
+			body:       `[]`,
+			wantErr:    "no published VM release found",
+		},
+		{
+			name:       "only desktop and draft releases",
+			statusCode: http.StatusOK,
+			body: `[
+				{"tag_name": "desktop/v0.1.0", "draft": false, "prerelease": false},
+				{"tag_name": "vm/v0.1.0", "draft": true, "prerelease": false}
+			]`,
+			wantErr: "no published VM release found",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var gotAccept, gotUserAgent string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotAccept = r.Header.Get("Accept")
+				gotUserAgent = r.Header.Get("User-Agent")
+				w.WriteHeader(tc.statusCode)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(srv.Close)
+
+			fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
+				ReleasesAPIURL: srv.URL,
+				HTTPClient:     srv.Client(),
+			})
+
+			tag, err := fetcher.ResolveLatestVMVersion(t.Context())
+			assert.Equal(t, "application/vnd.github+json", gotAccept)
+			assert.Equal(t, "aerial-desktop", gotUserAgent)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantTag, tag)
+		})
+	}
+}
+
+func TestReleaseFetcher_ResolveLatestVMVersion_RequestAndTransportErrors(t *testing.T) {
+	t.Parallel()
+
+	badURLFetcher := NewReleaseFetcher(ReleaseFetcherConfig{
+		ReleasesAPIURL: "://bad-url",
+	})
+	_, err := badURLFetcher.ResolveLatestVMVersion(t.Context())
+	require.ErrorContains(t, err, "build releases API request")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(srv.Close)
+
+	cancelCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
+		ReleasesAPIURL: srv.URL,
+		HTTPClient:     srv.Client(),
+	})
+	_, err = fetcher.ResolveLatestVMVersion(cancelCtx)
+	require.ErrorContains(t, err, "fetch releases API")
+}
+
+func TestReleaseFetcher_FetchLatestResolvesVMTagAndDownloadsSplitParts(t *testing.T) {
+	t.Parallel()
+
+	p0 := []byte("vm-part-zero-")
+	p1 := []byte("vm-part-one")
+	combined := append(append([]byte(nil), p0...), p1...)
+	sums := strings.Join([]string{
+		sha256Hex(combined) + "  aerial-k3s-arm64.qcow2",
+		sha256Hex(p0) + "  aerial-k3s-arm64.qcow2.part00",
+		sha256Hex(p1) + "  aerial-k3s-arm64.qcow2.part01",
+	}, "\n") + "\n"
+
+	var apiHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/releases":
+			apiHits.Add(1)
+			_, _ = w.Write([]byte(`[
+				{"tag_name": "desktop/v0.1.0", "draft": false, "prerelease": false},
+				{"tag_name": "vm/v0.1.0", "draft": false, "prerelease": false}
+			]`))
+		case "/download/vm/v0.1.0/SHA256SUMS":
+			_, _ = w.Write([]byte(sums))
+		case "/download/vm/v0.1.0/aerial-k3s-arm64.qcow2.part00":
+			_, _ = w.Write(p0)
+		case "/download/vm/v0.1.0/aerial-k3s-arm64.qcow2.part01":
+			_, _ = w.Write(p1)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	destDir := t.TempDir()
+	fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
+		BaseURL:        srv.URL + "/download",
+		ReleasesAPIURL: srv.URL + "/releases",
+		HTTPClient:     srv.Client(),
+		MinFreeBytes:   16,
+		DiskSpace:      func(string) (uint64, error) { return 1024 * 1024, nil },
+	})
+
+	gotPath, err := fetcher.Fetch(t.Context(), "latest", "arm64", destDir, nil)
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(destDir, "aerial-k3s-arm64.qcow2"), gotPath)
+	assert.Equal(t, int32(1), apiHits.Load())
+
+	diskBytes, err := os.ReadFile(gotPath)
+	require.NoError(t, err)
+	assert.Equal(t, combined, diskBytes)
+
+	// Error from ResolveLatestVMVersion propagates through Fetch.
+	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(errSrv.Close)
+
+	errFetcher := NewReleaseFetcher(ReleaseFetcherConfig{
+		BaseURL:        srv.URL + "/download",
+		ReleasesAPIURL: errSrv.URL,
+		HTTPClient:     errSrv.Client(),
+		MinFreeBytes:   16,
+		DiskSpace:      func(string) (uint64, error) { return 1024 * 1024, nil },
+	})
+	_, err = errFetcher.Fetch(t.Context(), "LATEST", "arm64", t.TempDir(), nil)
+	require.ErrorContains(t, err, "HTTP 500")
+}
+
+func TestReleaseFetcher_FetchSplitPartsStreamingDiskExhaustion(t *testing.T) {
+	t.Parallel()
+
+	p0 := []byte("01234567890123456789")
+	sums := sha256Hex(p0) + "  aerial-k3s-arm64.qcow2\n" +
+		sha256Hex(p0) + "  aerial-k3s-arm64.qcow2.part00\n"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1.0.0/SHA256SUMS":
+			_, _ = w.Write([]byte(sums))
+		case "/v1.0.0/aerial-k3s-arm64.qcow2.part00":
+			// Flush headers first so Content-Length is unknown (-1) and streaming guard triggers.
+			w.WriteHeader(http.StatusOK)
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			_, _ = w.Write(p0)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	destDir := t.TempDir()
+	fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
+		BaseURL:      srv.URL,
+		HTTPClient:   srv.Client(),
+		MinFreeBytes: 5,
+		DiskSpace:    func(string) (uint64, error) { return 10, nil },
+	})
+
+	_, err := fetcher.Fetch(t.Context(), "v1.0.0", "arm64", destDir, nil)
+	require.ErrorContains(t, err, "insufficient free disk space while streaming release part")
+
+	entries, readErr := os.ReadDir(destDir)
+	require.NoError(t, readErr)
+	assert.Empty(t, entries)
+}

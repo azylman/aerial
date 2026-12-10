@@ -14,7 +14,10 @@ import (
 	"github.com/samber/oops"
 )
 
-var releaseVersion = "latest"
+var (
+	releaseVersion   = "dev"
+	vmReleaseVersion = "latest"
+)
 
 func main() {
 	if err := run(context.Background()); err != nil {
@@ -40,7 +43,7 @@ func run(ctx context.Context) error {
 	svc, err := NewDesktopService(DesktopServiceConfig{
 		Driver:         driver,
 		Fetcher:        fetcher,
-		ReleaseVersion: releaseVersion,
+		ReleaseVersion: vmReleaseVersion,
 		ImageDir:       imageDir,
 		InitialProfile: MemoryProfileStandard,
 	})
