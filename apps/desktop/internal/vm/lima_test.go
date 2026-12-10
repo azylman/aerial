@@ -692,4 +692,128 @@ func TestLimaDriver_StartFailures(t *testing.T) {
 	missingBin := filepath.Join(tmpDir, "no-such-bin")
 	_, _, err = (OSExecRunner{}).Run(t.Context(), missingBin, []string{"--version"}, []string{"FOO=bar"})
 	require.ErrorContains(t, err, "exec "+missingBin+" failed")
+
+	_, _, err = (OSExecRunner{}).RunStreaming(t.Context(), missingBin, []string{"--version"}, []string{"FOO=bar"}, nil)
+	require.ErrorContains(t, err, "start "+missingBin+" failed")
+}
+
+type streamingStubRunner struct {
+	stubRunner
+	streamLines []string
+}
+
+func (s *streamingStubRunner) RunStreaming(ctx context.Context, name string, args []string, env []string, onLine func(line string)) ([]byte, []byte, error) {
+	for _, line := range s.streamLines {
+		if onLine != nil {
+			onLine(line)
+		}
+	}
+	return s.Run(ctx, name, args, env)
+}
+
+func TestParseLimaLogLine(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "empty", in: "   ", want: ""},
+		{
+			name: "lima structured msg",
+			in:   `time="2026-12-09T22:00:00Z" level=info msg="Starting the instance \"aerial\" with VM driver \"vz\""`,
+			want: `Starting the instance "aerial" with VM driver "vz"`,
+		},
+		{
+			name: "redacts token inside msg",
+			in:   `time="2026-12-09T22:00:01Z" level=info msg="Ready at http://127.0.0.1:30090/?token=secret123"`,
+			want: `Ready at http://127.0.0.1:30090/?token=[REDACTED]`,
+		},
+		{
+			name: "plain line fallback",
+			in:   "Waiting for the essential requirement 1 of 4: ssh",
+			want: "Waiting for the essential requirement 1 of 4: ssh",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, parseLimaLogLine(tc.in))
+		})
+	}
+}
+
+func TestLimaDriver_StartStreamingProgress(t *testing.T) {
+	t.Parallel()
+
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if hits.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	tmpDir := t.TempDir()
+	imgFile := filepath.Join(tmpDir, "aerial.qcow2")
+	require.NoError(t, os.WriteFile(imgFile, []byte("qcow2"), 0o600))
+
+	runner := &streamingStubRunner{
+		stubRunner: stubRunner{
+			results: []stubRunnerResult{
+				{stdout: []byte("")}, // Status -> NotInstalled
+				{stdout: []byte("")}, // start
+			},
+		},
+		streamLines: []string{
+			`time="2026-12-09T22:00:00Z" level=info msg="Starting the instance"`,
+			`time="2026-12-09T22:00:01Z" level=info msg="Starting the instance"`, // duplicate should be deduplicated
+			`time="2026-12-09T22:00:02Z" level=info msg="Wizard http://127.0.0.1:30090/?token=leaked-secret"`,
+		},
+	}
+
+	type progressNote struct {
+		stage   string
+		message string
+		detail  string
+	}
+	var (
+		mu     sync.Mutex
+		events []progressNote
+	)
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath:        "/opt/lima/bin/limactl",
+		LimaHome:           filepath.Join(tmpDir, "lima"),
+		HealthURL:          srv.URL + "/healthz",
+		HealthPollInterval: 5 * time.Millisecond,
+		HealthTimeout:      2 * time.Second,
+		Runner:             runner,
+		HTTPClient:         srv.Client(),
+	})
+	require.NoError(t, err)
+
+	d.SetProgressReporter(func(stage, message, detail string) {
+		mu.Lock()
+		events = append(events, progressNote{stage: stage, message: message, detail: detail})
+		mu.Unlock()
+	})
+
+	require.NoError(t, d.Start(t.Context(), VMConfig{Arch: "arm64", ImagePath: imgFile}))
+
+	mu.Lock()
+	got := append([]progressNote(nil), events...)
+	mu.Unlock()
+
+	assert.Equal(t, []progressNote{
+		{stage: "booting", message: "Booting Aerial VM...", detail: ""},
+		{stage: "booting", message: "Booting Aerial VM...", detail: "Starting the instance"},
+		{stage: "booting", message: "Booting Aerial VM...", detail: "Wizard http://127.0.0.1:30090/?token=[REDACTED]"},
+		{stage: "waiting_cluster", message: "Starting k3s and Setup Wizard...", detail: "Waiting for Setup Wizard health check..."},
+		{stage: "waiting_cluster", message: "Starting k3s and Setup Wizard...", detail: "Waiting for Setup Wizard health check (attempt 2)..."},
+	}, got)
 }

@@ -50,13 +50,27 @@ type ImageFetcher interface {
 // BrowserOpener opens an HTTP(S) URL in the user's default browser.
 type BrowserOpener func(url string) error
 
-// ProgressEvent reports image download or VM boot progress to the frontend.
+// ProgressEvent reports image download or VM lifecycle progress to the frontend.
 type ProgressEvent struct {
-	Stage      string  `json:"stage"`
-	Percent    float64 `json:"percent"`
-	Downloaded int64   `json:"downloaded,omitempty"`
-	Total      int64   `json:"total,omitempty"`
-	Message    string  `json:"message,omitempty"`
+	Stage         string  `json:"stage"`
+	Percent       float64 `json:"percent"`
+	Indeterminate bool    `json:"indeterminate,omitempty"`
+	Downloaded    int64   `json:"downloaded,omitempty"`
+	Total         int64   `json:"total,omitempty"`
+	BytesPerSec   int64   `json:"bytes_per_sec,omitempty"`
+	PartIndex     int     `json:"part_index,omitempty"`
+	PartCount     int     `json:"part_count,omitempty"`
+	Message       string  `json:"message,omitempty"`
+	Detail        string  `json:"detail,omitempty"`
+	StartedAt     int64   `json:"started_at,omitempty"`
+}
+
+type stageReporter interface {
+	SetStageFunc(fn installer.StageFunc)
+}
+
+type progressReporter interface {
+	SetProgressReporter(fn func(stage, message, detail string))
 }
 
 // ServiceSnapshot is a consistent point-in-time view of the desktop service state.
@@ -102,6 +116,10 @@ type DesktopService struct {
 	vmCfg       vm.VMConfig
 	lastStatus  vm.VMStatus
 	progress    *ProgressEvent
+	starting    bool
+	opStartedAt int64
+	partIndex   int
+	partCount   int
 
 	pollMu     sync.Mutex
 	pollCancel context.CancelFunc
@@ -133,7 +151,7 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 		}
 		initialPrefs = loaded
 	}
-	return &DesktopService{
+	svc := &DesktopService{
 		driver:         cfg.Driver,
 		fetcher:        cfg.Fetcher,
 		prefsStore:     cfg.PrefsStore,
@@ -149,7 +167,14 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 		prefs:          initialPrefs,
 		vmCfg:          vmCfg,
 		lastStatus:     vm.VMStatus{State: vm.VMStateNotInstalled},
-	}, nil
+	}
+	if sr, ok := cfg.Fetcher.(stageReporter); ok {
+		sr.SetStageFunc(svc.handleFetchStage)
+	}
+	if pr, ok := cfg.Driver.(progressReporter); ok {
+		pr.SetProgressReporter(svc.handleDriverProgress)
+	}
+	return svc, nil
 }
 
 // SetEmitter attaches or replaces the EventEmitter (used during Wails bootstrap).
@@ -241,6 +266,9 @@ func (s *DesktopService) Status(ctx context.Context) (vm.VMStatus, error) {
 		return vm.VMStatus{}, oops.In(errDomain).Wrapf(err, "query VM status")
 	}
 	s.mu.Lock()
+	if s.starting && st.State == vm.VMStateRunning {
+		st.State = vm.VMStateStarting
+	}
 	s.lastStatus = st
 	emitter := s.emitter
 	s.mu.Unlock()
@@ -254,14 +282,17 @@ func (s *DesktopService) Status(ctx context.Context) (vm.VMStatus, error) {
 // Start ensures the VM image is available, boots the VM, and emits progress events.
 func (s *DesktopService) Start(ctx context.Context) error {
 	cfg := s.currentVMConfig()
+	startedAt := s.beginOperation(true)
+	defer s.endOperation()
 
 	if cfg.ImagePath == "" && s.fetcher != nil && s.releaseVersion != "" && s.imageDir != "" {
 		s.emitProgress(ProgressEvent{
-			Stage:   "downloading",
-			Percent: 0,
-			Message: "Downloading Aerial VM image...",
+			Stage:         "resolving",
+			Indeterminate: true,
+			Message:       "Preparing Aerial VM image...",
+			StartedAt:     startedAt,
 		})
-		path, err := s.fetcher.Fetch(ctx, s.releaseVersion, cfg.Arch, s.imageDir, s.downloadProgressCallback())
+		path, err := s.fetcher.Fetch(ctx, s.releaseVersion, cfg.Arch, s.imageDir, s.downloadProgressCallback(startedAt))
 		if err != nil {
 			s.clearProgress()
 			return oops.In(errDomain).Wrapf(err, "fetch VM image")
@@ -273,9 +304,10 @@ func (s *DesktopService) Start(ctx context.Context) error {
 	}
 
 	s.emitProgress(ProgressEvent{
-		Stage:   "starting",
-		Percent: 100,
-		Message: "Starting Aerial local cluster...",
+		Stage:         "starting",
+		Indeterminate: true,
+		Message:       "Starting Aerial local cluster...",
+		StartedAt:     startedAt,
 	})
 	if _, err := s.driver.EnsureImage(ctx, cfg); err != nil {
 		s.clearProgress()
@@ -285,6 +317,7 @@ func (s *DesktopService) Start(ctx context.Context) error {
 		s.clearProgress()
 		return oops.In(errDomain).Wrapf(err, "start VM")
 	}
+	s.endOperation()
 	s.clearProgress()
 	_, _ = s.Status(ctx)
 	return nil
@@ -292,9 +325,19 @@ func (s *DesktopService) Start(ctx context.Context) error {
 
 // Stop halts the local VM and refreshes status.
 func (s *DesktopService) Stop(ctx context.Context) error {
+	startedAt := s.beginOperation(false)
+	defer s.endOperation()
+	s.emitProgress(ProgressEvent{
+		Stage:         "stopping",
+		Indeterminate: true,
+		Message:       "Stopping Aerial VM...",
+		StartedAt:     startedAt,
+	})
 	if err := s.driver.Stop(ctx); err != nil {
+		s.clearProgress()
 		return oops.In(errDomain).Wrapf(err, "stop VM")
 	}
+	s.clearProgress()
 	_, _ = s.Status(ctx)
 	return nil
 }
@@ -302,18 +345,39 @@ func (s *DesktopService) Stop(ctx context.Context) error {
 // Restart restarts the local VM with the active memory profile.
 func (s *DesktopService) Restart(ctx context.Context) error {
 	cfg := s.currentVMConfig()
+	startedAt := s.beginOperation(true)
+	defer s.endOperation()
+	s.emitProgress(ProgressEvent{
+		Stage:         "restarting",
+		Indeterminate: true,
+		Message:       "Restarting Aerial VM...",
+		StartedAt:     startedAt,
+	})
 	if err := s.driver.Restart(ctx, cfg); err != nil {
+		s.clearProgress()
 		return oops.In(errDomain).Wrapf(err, "restart VM")
 	}
+	s.endOperation()
+	s.clearProgress()
 	_, _ = s.Status(ctx)
 	return nil
 }
 
 // Reset deletes and resets the local VM instance.
 func (s *DesktopService) Reset(ctx context.Context) error {
+	startedAt := s.beginOperation(false)
+	defer s.endOperation()
+	s.emitProgress(ProgressEvent{
+		Stage:         "resetting",
+		Indeterminate: true,
+		Message:       "Resetting Aerial VM...",
+		StartedAt:     startedAt,
+	})
 	if err := s.driver.Reset(ctx); err != nil {
+		s.clearProgress()
 		return oops.In(errDomain).Wrapf(err, "reset VM")
 	}
+	s.clearProgress()
 	_, _ = s.Status(ctx)
 	return nil
 }
@@ -355,17 +419,21 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 	if s.fetcher == nil || s.releaseVersion == "" || s.imageDir == "" {
 		return oops.In(errDomain).New("image fetcher is not configured")
 	}
+	startedAt := s.beginOperation(false)
+	defer s.endOperation()
+
 	s.mu.Lock()
 	s.vmCfg.ImagePath = ""
 	arch := s.vmCfg.Arch
 	s.mu.Unlock()
 
 	s.emitProgress(ProgressEvent{
-		Stage:   "downloading",
-		Percent: 0,
-		Message: "Downloading Aerial VM image...",
+		Stage:         "resolving",
+		Indeterminate: true,
+		Message:       "Preparing Aerial VM image...",
+		StartedAt:     startedAt,
 	})
-	path, err := s.fetcher.Fetch(ctx, s.releaseVersion, arch, s.imageDir, s.downloadProgressCallback())
+	path, err := s.fetcher.Fetch(ctx, s.releaseVersion, arch, s.imageDir, s.downloadProgressCallback(startedAt))
 	if err != nil {
 		s.clearProgress()
 		return oops.In(errDomain).Wrapf(err, "fetch VM image")
@@ -464,29 +532,120 @@ func (s *DesktopService) currentVMConfig() vm.VMConfig {
 
 const progressEmitInterval = 200 * time.Millisecond
 
-func (s *DesktopService) downloadProgressCallback() installer.ProgressFunc {
-	var lastEmit time.Time
+func (s *DesktopService) beginOperation(starting bool) int64 {
+	startedAt := time.Now().UnixMilli()
+	s.mu.Lock()
+	s.starting = starting
+	s.opStartedAt = startedAt
+	s.partIndex = 0
+	s.partCount = 0
+	s.mu.Unlock()
+	return startedAt
+}
+
+func (s *DesktopService) endOperation() {
+	s.mu.Lock()
+	s.starting = false
+	s.opStartedAt = 0
+	s.partIndex = 0
+	s.partCount = 0
+	s.mu.Unlock()
+}
+
+func (s *DesktopService) handleFetchStage(stage, message string, partIndex, partCount int) {
+	s.mu.Lock()
+	if partCount > 0 {
+		s.partIndex = partIndex
+		s.partCount = partCount
+	} else if stage != "downloading" {
+		s.partIndex = 0
+		s.partCount = 0
+	}
+	startedAt := s.opStartedAt
+	s.mu.Unlock()
+
+	s.emitProgress(ProgressEvent{
+		Stage:         stage,
+		Indeterminate: stage != "downloading",
+		PartIndex:     partIndex,
+		PartCount:     partCount,
+		Message:       message,
+		StartedAt:     startedAt,
+	})
+}
+
+func (s *DesktopService) handleDriverProgress(stage, message, detail string) {
+	s.mu.RLock()
+	startedAt := s.opStartedAt
+	s.mu.RUnlock()
+
+	s.emitProgress(ProgressEvent{
+		Stage:         stage,
+		Indeterminate: true,
+		Message:       message,
+		Detail:        detail,
+		StartedAt:     startedAt,
+	})
+}
+
+func (s *DesktopService) downloadProgressCallback(startedAt int64) installer.ProgressFunc {
+	var (
+		lastEmit     time.Time
+		lastBytes    int64
+		smoothedRate float64
+	)
 	return func(downloaded, total int64) {
 		now := time.Now()
 		done := total > 0 && downloaded >= total
 		if !done && !lastEmit.IsZero() && now.Sub(lastEmit) < progressEmitInterval {
 			return
 		}
-		lastEmit = now
 
+		if !lastEmit.IsZero() {
+			elapsed := now.Sub(lastEmit).Seconds()
+			deltaBytes := downloaded - lastBytes
+			if elapsed > 0 && deltaBytes > 0 {
+				instantRate := float64(deltaBytes) / elapsed
+				if smoothedRate == 0 {
+					smoothedRate = instantRate
+				} else {
+					smoothedRate = 0.3*instantRate + 0.7*smoothedRate
+				}
+			}
+		}
+		lastEmit = now
+		lastBytes = downloaded
+
+		indeterminate := total <= 0
 		pct := 0.0
-		if total > 0 {
+		if !indeterminate {
 			pct = float64(downloaded) / float64(total) * 100
 			if pct > 100 {
 				pct = 100
 			}
 		}
+
+		s.mu.RLock()
+		partIndex := s.partIndex
+		partCount := s.partCount
+		s.mu.RUnlock()
+
+		msg := "Downloading Aerial VM image..."
+		if partIndex > 0 && partCount > 0 {
+			msg = fmt.Sprintf("Downloading Aerial VM image (part %d of %d)...", partIndex, partCount)
+		}
+
 		s.emitProgress(ProgressEvent{
-			Stage:      "downloading",
-			Percent:    pct,
-			Downloaded: downloaded,
-			Total:      total,
-			Message:    "Downloading Aerial VM image...",
+			Stage:         "downloading",
+			Percent:       pct,
+			Indeterminate: indeterminate,
+			Downloaded:    downloaded,
+			Total:         total,
+			BytesPerSec:   int64(smoothedRate),
+			PartIndex:     partIndex,
+			PartCount:     partCount,
+			Message:       msg,
+			StartedAt:     startedAt,
 		})
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/samber/oops"
@@ -29,10 +30,16 @@ const (
 	defaultTailLines          = 100
 )
 
-var tokenParamPattern = regexp.MustCompile(`(?i)([?&]token=)[^&\s"']+`)
+var (
+	tokenParamPattern = regexp.MustCompile(`(?i)([?&]token=)[^&\s"']+`)
+	limaMsgPattern    = regexp.MustCompile(`\bmsg="((?:[^"\\]|\\.)*)"`)
+)
 
 // ImageEnsurer resolves or downloads the VM disk image for the given config.
 type ImageEnsurer func(ctx context.Context, cfg VMConfig) (string, error)
+
+// ProgressReporter receives structured VM boot and cluster-readiness milestones.
+type ProgressReporter func(stage, message, detail string)
 
 // LimaDriverConfig configures a LimaDriver instance.
 type LimaDriverConfig struct {
@@ -46,6 +53,7 @@ type LimaDriverConfig struct {
 	Runner             ExecRunner
 	HTTPClient         *http.Client
 	ImageEnsurer       ImageEnsurer
+	OnProgress         func(stage, message, detail string)
 }
 
 // LimaDriver manages the local Aerial VM using a bundled limactl binary and isolated LIMA_HOME.
@@ -60,6 +68,8 @@ type LimaDriver struct {
 	runner             ExecRunner
 	httpClient         *http.Client
 	imageEnsurer       ImageEnsurer
+	progressMu         sync.RWMutex
+	onProgress         func(stage, message, detail string)
 }
 
 // DefaultLimaHome returns the isolated LIMA_HOME directory under macOS Application Support.
@@ -154,7 +164,24 @@ func NewLimaDriver(cfg LimaDriverConfig) (*LimaDriver, error) {
 		runner:             runner,
 		httpClient:         client,
 		imageEnsurer:       cfg.ImageEnsurer,
+		onProgress:         cfg.OnProgress,
 	}, nil
+}
+
+// SetProgressReporter attaches or replaces the progress callback used during VM startup.
+func (d *LimaDriver) SetProgressReporter(fn func(stage, message, detail string)) {
+	d.progressMu.Lock()
+	d.onProgress = fn
+	d.progressMu.Unlock()
+}
+
+func (d *LimaDriver) emitProgress(stage, message, detail string) {
+	d.progressMu.RLock()
+	fn := d.onProgress
+	d.progressMu.RUnlock()
+	if fn != nil {
+		fn(stage, message, detail)
+	}
 }
 
 type limaTemplate struct {
@@ -275,6 +302,46 @@ func (d *LimaDriver) runLima(ctx context.Context, args ...string) ([]byte, []byt
 	return stdout, stderr, nil
 }
 
+func (d *LimaDriver) runLimaStreaming(ctx context.Context, onLine func(string), args ...string) ([]byte, []byte, error) {
+	var (
+		stdout, stderr []byte
+		err            error
+	)
+	if sr, ok := d.runner.(StreamingExecRunner); ok {
+		stdout, stderr, err = sr.RunStreaming(ctx, d.limaCtlPath, args, d.limaEnv(), onLine)
+	} else {
+		stdout, stderr, err = d.runner.Run(ctx, d.limaCtlPath, args, d.limaEnv())
+	}
+	if err != nil {
+		safeStderr := RedactWizardURL(strings.TrimSpace(string(stderr)))
+		return stdout, stderr, oops.In(errDomain).
+			With("args", args).
+			With("stderr", safeStderr).
+			Wrapf(err, "limactl %s failed", strings.Join(args, " "))
+	}
+	return stdout, stderr, nil
+}
+
+func parseLimaLogLine(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	detail := trimmed
+	if m := limaMsgPattern.FindStringSubmatch(trimmed); len(m) == 2 {
+		unquoted, err := strconv.Unquote(`"` + m[1] + `"`)
+		if err == nil {
+			detail = strings.TrimSpace(unquoted)
+		} else {
+			detail = strings.TrimSpace(m[1])
+		}
+	}
+	if detail == "" {
+		return ""
+	}
+	return RedactWizardURL(detail)
+}
+
 // Status queries limactl list --json and returns the current VMStatus for the Aerial instance.
 func (d *LimaDriver) Status(ctx context.Context) (VMStatus, error) {
 	stdout, _, err := d.runLima(ctx, "list", "--json")
@@ -373,11 +440,22 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 		return err
 	}
 
+	var lastDetail string
+	onLimaLine := func(line string) {
+		detail := parseLimaLogLine(line)
+		if detail == "" || detail == lastDetail {
+			return
+		}
+		lastDetail = detail
+		d.emitProgress("booting", "Booting Aerial VM...", detail)
+	}
+
 	switch status.State {
 	case VMStateRunning:
 		// Already running; proceed directly to health check.
 	case VMStateNotInstalled:
-		if _, _, err := d.runLima(ctx, "start", "--name="+d.instanceName, "--tty=false", yamlPath); err != nil {
+		d.emitProgress("booting", "Booting Aerial VM...", "")
+		if _, _, err := d.runLimaStreaming(ctx, onLimaLine, "start", "--name="+d.instanceName, "--tty=false", yamlPath); err != nil {
 			return err
 		}
 	default:
@@ -392,11 +470,13 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 				return err
 			}
 		}
-		if _, _, err := d.runLima(ctx, "start", "--tty=false", d.instanceName); err != nil {
+		d.emitProgress("booting", "Booting Aerial VM...", "")
+		if _, _, err := d.runLimaStreaming(ctx, onLimaLine, "start", "--tty=false", d.instanceName); err != nil {
 			return err
 		}
 	}
 
+	d.emitProgress("waiting_cluster", "Starting k3s and Setup Wizard...", "Waiting for Setup Wizard health check...")
 	return d.waitForHealth(ctx)
 }
 
@@ -411,11 +491,18 @@ func (d *LimaDriver) waitForHealth(ctx context.Context) error {
 	ticker := time.NewTicker(d.healthPollInterval)
 	defer ticker.Stop()
 
+	attempt := 1
 	for {
 		select {
 		case <-pollCtx.Done():
 			return oops.In(errDomain).With("health_url", d.healthURL).Wrapf(pollCtx.Err(), "timed out waiting for setup-wizard healthz")
 		case <-ticker.C:
+			attempt++
+			d.emitProgress(
+				"waiting_cluster",
+				"Starting k3s and Setup Wizard...",
+				fmt.Sprintf("Waiting for Setup Wizard health check (attempt %d)...", attempt),
+			)
 			if d.checkHealthOnce(pollCtx) {
 				return nil
 			}
