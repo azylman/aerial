@@ -333,7 +333,7 @@ export default function DiscordStep() {
         Used for system alerts, test messages, starter routines, and app notifications.
       </p>
       <details className="help-disclosure">
-        <summary>How to find a Discord Channel ID</summary>
+        <summary>Need help getting a Discord Channel ID?</summary>
         <ol className="help-steps">
           <li>
             Open Discord and click <strong>User Settings</strong> (gear icon in the bottom-left
@@ -461,7 +461,7 @@ export default function DiscordStep() {
             {tokenForm}
 
             <details className="help-disclosure">
-              <summary>Need help creating a Discord bot token?</summary>
+              <summary>Need help getting a Discord bot token?</summary>
               <ol className="help-steps">
                 <li>
                   Open the{' '}

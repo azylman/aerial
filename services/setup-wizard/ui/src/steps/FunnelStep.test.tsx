@@ -98,7 +98,7 @@ describe('FunnelStep', () => {
     expect(screen.getByText('Unlocks with Funnel')).toBeTruthy();
 
     // Walkthrough is default-closed and positioned after the Tailscale Auth Key input
-    const summary = screen.getByText('Need help creating a Tailscale auth key?');
+    const summary = screen.getByText('Need help getting a Tailscale auth key?');
     const details = summary.closest('details');
     expect(details).toBeTruthy();
     expect(details?.open).toBe(false);

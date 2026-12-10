@@ -383,7 +383,7 @@ export default function AddonConfigStep() {
               </div>
             </div>
             <details className="help-disclosure">
-              <summary>Need help creating a Google OAuth Client ID and Secret?</summary>
+              <summary>Need help getting a Google OAuth Client ID and Secret?</summary>
               <ol className="help-steps">
                 <li>
                   <a
@@ -578,7 +578,7 @@ export default function AddonConfigStep() {
                   </div>
                 </div>
                 <details className="help-disclosure">
-                  <summary>Need help creating a Bluesky App Password?</summary>
+                  <summary>Need help getting a Bluesky App Password?</summary>
                   <ol className="help-steps">
                     <li>
                       Open{' '}
@@ -672,7 +672,7 @@ export default function AddonConfigStep() {
               </div>
             </div>
             <details className="help-disclosure">
-              <summary>Need help creating an X OAuth Client ID and Secret?</summary>
+              <summary>Need help getting an X OAuth Client ID and Secret?</summary>
               <ol className="help-steps">
                 <li>
                   Open the{' '}
@@ -808,7 +808,7 @@ export default function AddonConfigStep() {
               </div>
             </div>
             <details className="help-disclosure">
-              <summary>Need help creating a Long-Lived Access Token?</summary>
+              <summary>Need help getting a Long-Lived Access Token?</summary>
               <ol className="help-steps">
                 <li>
                   Open Home Assistant, click your profile at the bottom of the sidebar, and switch to
@@ -846,7 +846,7 @@ export default function AddonConfigStep() {
               />
             </div>
             <details className="help-disclosure">
-              <summary>Need help creating a Cloudflare API Token?</summary>
+              <summary>Need help getting a Cloudflare API Token?</summary>
               <ol className="help-steps">
                 <li>
                   Open{' '}
@@ -972,7 +972,7 @@ export default function AddonConfigStep() {
               </div>
             </div>
             <details className="help-disclosure">
-              <summary>Need help finding your Twilio credentials and webhook URL?</summary>
+              <summary>Need help getting your Twilio credentials and webhook URL?</summary>
               <ol className="help-steps">
                 <li>
                   Open the{' '}
