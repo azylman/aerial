@@ -637,3 +637,34 @@ func TestHeartbeatTools_RestateArming(t *testing.T) {
 	}
 	assert.Equal(t, strings.Join(want, "\n"), strings.Join(captured, "\n"), "ingress requests")
 }
+
+func TestHeartbeatTools_HandleUpdateHeartbeat_RejectsNonSilentCron(t *testing.T) {
+	t.Parallel()
+	db := openToolsTestDB(t)
+	ctx := t.Context()
+
+	err := store.InsertCronSchedule(ctx, db, model.CronSchedule{
+		ID:          "cron-normal-1",
+		TargetID:    "1562847268833337999",
+		TitlePrefix: "Daily",
+		CronExpr:    "0 9 * * *",
+		Prompt:      "original prompt",
+		Timezone:    "UTC",
+		NextRunAt:   time.Now().UTC().Add(time.Hour),
+		Enabled:     true,
+		Effort:      model.EffortMedium,
+		Silent:      false,
+	})
+	require.NoError(t, err)
+
+	_, err = HandleUpdateHeartbeat(ctx, db, map[string]any{
+		"id":     "cron-normal-1",
+		"prompt": "hijacked prompt",
+	})
+	require.ErrorContains(t, err, `heartbeat schedule "cron-normal-1" not found`)
+
+	got, err := store.GetCronSchedule(ctx, db, "cron-normal-1")
+	require.NoError(t, err)
+	assert.False(t, got.Silent)
+	assert.Equal(t, "original prompt", got.Prompt)
+}

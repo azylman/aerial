@@ -388,6 +388,9 @@ func (s *Server) registerScheduleUpdateTools() {
 			if err != nil {
 				return nil, nil, err
 			}
+			if !sched.Silent {
+				return nil, nil, oops.In(errDomain).With("schedule_id", id).Errorf("heartbeat schedule %q not found", id)
+			}
 			if err := s.authorizeScheduleVerb(ctx, "update", sched.Agent); err != nil {
 				return nil, nil, err
 			}

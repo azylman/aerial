@@ -453,6 +453,9 @@ func HandleUpdateHeartbeat(ctx context.Context, db *sql.DB, args map[string]any,
 	if err != nil {
 		return nil, err
 	}
+	if !sched.Silent {
+		return nil, oops.In(errDomain).With("schedule_id", id).Errorf("heartbeat schedule %q not found", id)
+	}
 
 	if err = applyHeartbeatContentUpdates(args, sched); err != nil {
 		return nil, err
@@ -471,8 +474,7 @@ func HandleUpdateHeartbeat(ctx context.Context, db *sql.DB, args map[string]any,
 		sched.NextRunAt = nextRun
 	}
 
-	silent := true
-	if err = store.UpdateCronSchedule(ctx, db, id, &sched.TargetID, &sched.Effort, &sched.CronExpr, &sched.Prompt, &sched.TitlePrefix, &sched.Timezone, &sched.NextRunAt, &sched.Enabled, &silent); err != nil {
+	if err = store.UpdateCronSchedule(ctx, db, id, &sched.TargetID, &sched.Effort, &sched.CronExpr, &sched.Prompt, &sched.TitlePrefix, &sched.Timezone, &sched.NextRunAt, &sched.Enabled, nil); err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "failed to update heartbeat schedule")
 	}
 
