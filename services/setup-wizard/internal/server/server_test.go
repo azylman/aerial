@@ -65,17 +65,19 @@ func (f *fakeInfisical) SecretExists(_ context.Context, _, _, key string) (bool,
 }
 
 type fakeK8s struct {
-	modeInfo   k8sboot.ModeInfo
-	cluster    k8sboot.ClusterSummary
-	secrets    map[string][]byte
-	fluxRepo   string
-	funnelFQDN string
-	err        error
-	detectErr  error
-	clusterErr error
-	applyErr   error
-	fluxErr    error
-	funnelErr  error
+	modeInfo        k8sboot.ModeInfo
+	cluster         k8sboot.ClusterSummary
+	secrets         map[string][]byte
+	fluxRepo        string
+	funnelFQDN      string
+	funnelHealth    k8sboot.TailscaleFunnelHealth
+	err             error
+	detectErr       error
+	clusterErr      error
+	applyErr        error
+	fluxErr         error
+	funnelErr       error
+	funnelHealthErr error
 }
 
 func (f *fakeK8s) DetectMode(_ context.Context) (k8sboot.ModeInfo, error) {
