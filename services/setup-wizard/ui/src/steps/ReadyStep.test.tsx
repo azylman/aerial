@@ -32,6 +32,8 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
     provisionMorningBrief: vi.fn().mockResolvedValue({
       status: 'created',
     }),
+    getWebhookStatus: vi.fn(),
+    syncWebhooks: vi.fn(),
     ...overrides,
   };
 }
