@@ -1440,7 +1440,8 @@ spec:
               name: redact-pattern
       containers:
         - name: otel-collector
-          image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.165.0@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea
+          image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-otel-collector:${TAG_AERIAL_OTEL_COLLECTOR:=latest}
+          imagePullPolicy: IfNotPresent
           args:
             - --config=/etc/otelcol/config.yaml
           env:
