@@ -1,40 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INSTALLER="${SCRIPT_DIR}/install-macos.sh"
-
-TMP_ROOT="$(mktemp -d)"
-trap 'rm -rf "${TMP_ROOT}"' EXIT
+TMP_ROOT="$(mktemp -d)"; trap 'rm -rf "${TMP_ROOT}"' EXIT
 
 setup_fixture() {
   local dir="$1"
-  mkdir -p "${dir}/bin" "${dir}/releases" "${dir}/apps"
-  mkdir -p "${dir}/src/Aerial.app/Contents/MacOS" \
-    "${dir}/src/Aerial.app/Contents/Resources/lima/bin"
+  mkdir -p "${dir}/bin" "${dir}/releases" "${dir}/apps" \
+    "${dir}/src/Aerial.app/Contents/MacOS" "${dir}/src/Aerial.app/Contents/Resources/lima/bin"
   printf '#!/bin/sh\n' > "${dir}/src/Aerial.app/Contents/MacOS/Aerial"
   printf '#!/bin/sh\n' > "${dir}/src/Aerial.app/Contents/Resources/lima/bin/limactl"
   printf '<plist/>\n' > "${dir}/src/Aerial.app/Contents/Resources/entitlements-limactl.plist"
   tar -czf "${dir}/releases/Aerial-macos-arm64.tar.gz" -C "${dir}/src" Aerial.app
-  local sha
-  sha="$(sha256sum "${dir}/releases/Aerial-macos-arm64.tar.gz" | awk '{print $1}')"
-  printf '%s  Aerial-macos-arm64.tar.gz\n' "${sha}" > "${dir}/releases/SHA256SUMS"
-
-  cat > "${dir}/bin/uname" <<'EOF'
-#!/usr/bin/env bash
-if [[ "${1:-}" == "-s" ]]; then echo "${MOCK_OS:-Darwin}"; else echo "${MOCK_ARCH:-arm64}"; fi
-EOF
-  cat > "${dir}/bin/sw_vers" <<'EOF'
-#!/usr/bin/env bash
-echo "${MOCK_SW_VERS:-15.0}"
-EOF
+  printf '%s  Aerial-macos-arm64.tar.gz\n' "$(sha256sum "${dir}/releases/Aerial-macos-arm64.tar.gz" | awk '{print $1}')" > "${dir}/releases/SHA256SUMS"
+  printf '#!/usr/bin/env bash\nif [[ "${1:-}" == "-s" ]]; then echo "${MOCK_OS:-Darwin}"; else echo "${MOCK_ARCH:-arm64}"; fi\n' > "${dir}/bin/uname"
+  printf '#!/usr/bin/env bash\necho "${MOCK_SW_VERS:-15.0}"\n' > "${dir}/bin/sw_vers"
+  printf '#!/usr/bin/env bash\nsha256sum -c -\n' > "${dir}/bin/shasum"
   cat > "${dir}/bin/curl" <<EOF
 #!/usr/bin/env bash
-url="\$2"; out="\$4"; cp "${dir}/releases/\$(basename "\${url}")" "\${out}"
-EOF
-  cat > "${dir}/bin/shasum" <<'EOF'
-#!/usr/bin/env bash
-sha256sum -c -
+out=""; url=""
+while [[ \$# -gt 0 ]]; do
+  case "\$1" in -o) out="\$2"; shift 2;; -H) shift 2;; -*) shift;; *) url="\$1"; shift;; esac
+done
+echo "\${url}" >> "${dir}/curl_urls.log"
+if [[ -n "\${AERIAL_RELEASES_API_URL:-}" && "\${url}" == "\${AERIAL_RELEASES_API_URL}" ]]; then cat "${dir}/releases.json"; exit 0; fi
+cp "${dir}/releases/\$(basename "\${url}")" "\${out}"
 EOF
   for cmd in softwareupdate xattr codesign open; do
     printf '#!/usr/bin/env bash\necho "%s $*" >> "%s/calls.log"\n' "${cmd}" "${dir}" > "${dir}/bin/${cmd}"
@@ -43,12 +33,8 @@ EOF
 }
 
 # 1. Happy path on arm64 with Rosetta install and two-step ad-hoc codesign.
-T1="${TMP_ROOT}/t1"
-setup_fixture "${T1}"
-PATH="${T1}/bin:${PATH}" AERIAL_RELEASE_URL="https://example.test" \
-  AERIAL_INSTALL_DIR="${T1}/apps" AERIAL_ROSETTA_PATH="${T1}/missing-rosetta" \
-  bash "${INSTALLER}"
-
+T1="${TMP_ROOT}/t1"; setup_fixture "${T1}"
+PATH="${T1}/bin:${PATH}" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T1}/apps" AERIAL_ROSETTA_PATH="${T1}/missing-rosetta" bash "${INSTALLER}"
 grep -q "^softwareupdate --install-rosetta --agree-to-license$" "${T1}/calls.log"
 grep -q "^xattr -cr ${T1}/apps/Aerial.app$" "${T1}/calls.log"
 grep -q "^codesign --force --sign - --entitlements .*entitlements-limactl.plist .*limactl$" "${T1}/calls.log"
@@ -57,31 +43,45 @@ grep -q "^open ${T1}/apps/Aerial.app$" "${T1}/calls.log"
 
 # 2. Reject macOS < 13.5 without side effects.
 T2="${TMP_ROOT}/t2"; setup_fixture "${T2}"
-if err="$(PATH="${T2}/bin:${PATH}" MOCK_SW_VERS="13.4" AERIAL_RELEASE_URL="https://example.test" \
-  AERIAL_INSTALL_DIR="${T2}/apps" AERIAL_ROSETTA_PATH="${T2}/missing-rosetta" bash "${INSTALLER}" 2>&1)"; then
-  echo "FAIL: expected macOS 13.4 to be rejected" >&2; exit 1
-fi
-grep -q "macOS 13.5 or newer is required" <<< "${err}"
-[[ ! -e "${T2}/calls.log" && ! -e "${T2}/apps/Aerial.app" ]]
+if err="$(PATH="${T2}/bin:${PATH}" MOCK_SW_VERS="13.4" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T2}/apps" AERIAL_ROSETTA_PATH="${T2}/missing-rosetta" bash "${INSTALLER}" 2>&1)"; then exit 1; fi
+grep -q "macOS 13.5 or newer is required" <<< "${err}"; [[ ! -e "${T2}/calls.log" && ! -e "${T2}/apps/Aerial.app" ]]
 
 # 3. Reject unsupported architecture without side effects.
 T3="${TMP_ROOT}/t3"; setup_fixture "${T3}"
-if err="$(PATH="${T3}/bin:${PATH}" MOCK_ARCH="i386" AERIAL_RELEASE_URL="https://example.test" \
-  AERIAL_INSTALL_DIR="${T3}/apps" AERIAL_ROSETTA_PATH="${T3}/missing-rosetta" bash "${INSTALLER}" 2>&1)"; then
-  echo "FAIL: expected i386 to be rejected" >&2; exit 1
-fi
-grep -q "unsupported macOS architecture: i386" <<< "${err}"
-[[ ! -e "${T3}/calls.log" && ! -e "${T3}/apps/Aerial.app" ]]
+if err="$(PATH="${T3}/bin:${PATH}" MOCK_ARCH="i386" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T3}/apps" AERIAL_ROSETTA_PATH="${T3}/missing-rosetta" bash "${INSTALLER}" 2>&1)"; then exit 1; fi
+grep -q "unsupported macOS architecture: i386" <<< "${err}"; [[ ! -e "${T3}/calls.log" && ! -e "${T3}/apps/Aerial.app" ]]
 
 # 4. Reject checksum mismatch.
-T4="${TMP_ROOT}/t4"
-setup_fixture "${T4}"
-printf '0000000000000000000000000000000000000000000000000000000000000000  Aerial-macos-arm64.tar.gz\n' \
-  > "${T4}/releases/SHA256SUMS"
-if PATH="${T4}/bin:${PATH}" AERIAL_RELEASE_URL="https://example.test" \
-  AERIAL_INSTALL_DIR="${T4}/apps" AERIAL_ROSETTA_PATH="${T4}/missing-rosetta" \
-  bash "${INSTALLER}" 2>/dev/null; then
-  echo "FAIL: expected checksum mismatch to fail" >&2; exit 1
-fi
+T4="${TMP_ROOT}/t4"; setup_fixture "${T4}"
+printf '0000000000000000000000000000000000000000000000000000000000000000  Aerial-macos-arm64.tar.gz\n' > "${T4}/releases/SHA256SUMS"
+if PATH="${T4}/bin:${PATH}" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T4}/apps" AERIAL_ROSETTA_PATH="${T4}/missing-rosetta" bash "${INSTALLER}" 2>/dev/null; then exit 1; fi
+
+# 5. --version latest selects desktop/v0.1.0 while skipping vm/v0.1.0, drafts, and prereleases.
+T5="${TMP_ROOT}/t5"; setup_fixture "${T5}"; touch "${T5}/rosetta"
+cat > "${T5}/releases.json" <<'EOF'
+[{"tag_name":"vm/v0.1.0","draft":false,"prerelease":false,"assets":[{"name":"vm.tar.gz"}]},{"tag_name":"desktop/v0.2.0","draft":true,"prerelease":false},{"tag_name":"desktop/v0.2.0-rc.1","draft":false,"prerelease":true},{"tag_name":"desktop/v0.1.0","draft":false,"prerelease":false},{"tag_name":"desktop-20261209-191529","draft":false,"prerelease":false}]
+EOF
+PATH="${T5}/bin:${PATH}" AERIAL_RELEASES_API_URL="https://api.example.test/releases?per_page=50" AERIAL_INSTALL_DIR="${T5}/apps" AERIAL_ROSETTA_PATH="${T5}/rosetta" AERIAL_SKIP_OPEN=1 bash "${INSTALLER}" --version latest
+grep -q "^https://api.example.test/releases?per_page=50$" "${T5}/curl_urls.log"
+grep -q "^https://github.com/azylman/aerial/releases/download/desktop/v0.1.0/Aerial-macos-arm64.tar.gz$" "${T5}/curl_urls.log"
+grep -q "^https://github.com/azylman/aerial/releases/download/desktop/v0.1.0/SHA256SUMS$" "${T5}/curl_urls.log"
+
+# 6. --version latest falls back to legacy desktop-* when no desktop/v* exists.
+T6="${TMP_ROOT}/t6"; setup_fixture "${T6}"; touch "${T6}/rosetta"
+printf '[{"tag_name":"vm-20261209-234509","draft":false,"prerelease":false},{"tag_name":"desktop-20261209-191529","draft":false,"prerelease":false}]' > "${T6}/releases.json"
+PATH="${T6}/bin:${PATH}" AERIAL_RELEASES_API_URL="https://api.example.test/releases?per_page=50" AERIAL_INSTALL_DIR="${T6}/apps" AERIAL_ROSETTA_PATH="${T6}/rosetta" AERIAL_SKIP_OPEN=1 bash "${INSTALLER}" --version latest
+grep -q "^https://github.com/azylman/aerial/releases/download/desktop-20261209-191529/Aerial-macos-arm64.tar.gz$" "${T6}/curl_urls.log"
+
+# 7. Explicit --version desktop/v0.1.0 bypasses the API.
+T7="${TMP_ROOT}/t7"; setup_fixture "${T7}"; touch "${T7}/rosetta"; printf '[]' > "${T7}/releases.json"
+PATH="${T7}/bin:${PATH}" AERIAL_RELEASES_API_URL="https://api.example.test/releases?per_page=50" AERIAL_INSTALL_DIR="${T7}/apps" AERIAL_ROSETTA_PATH="${T7}/rosetta" AERIAL_SKIP_OPEN=1 bash "${INSTALLER}" --version desktop/v0.1.0
+if grep -q "api.example.test" "${T7}/curl_urls.log"; then exit 1; fi
+grep -q "^https://github.com/azylman/aerial/releases/download/desktop/v0.1.0/Aerial-macos-arm64.tar.gz$" "${T7}/curl_urls.log"
+
+# 8. Fail cleanly when no matching desktop release is present.
+T8="${TMP_ROOT}/t8"; setup_fixture "${T8}"; touch "${T8}/rosetta"
+printf '[{"tag_name":"vm/v0.1.0","draft":false,"prerelease":false},{"tag_name":"desktop/v0.1.0","draft":true,"prerelease":false}]' > "${T8}/releases.json"
+if err="$(PATH="${T8}/bin:${PATH}" AERIAL_RELEASES_API_URL="https://api.example.test/releases?per_page=50" AERIAL_INSTALL_DIR="${T8}/apps" AERIAL_ROSETTA_PATH="${T8}/rosetta" bash "${INSTALLER}" --version latest 2>&1)"; then exit 1; fi
+grep -q "no published desktop release found" <<< "${err}"; [[ ! -e "${T8}/calls.log" && ! -e "${T8}/apps/Aerial.app" ]]
 
 echo "PASS: install-macos_test.sh"
