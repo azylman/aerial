@@ -65,7 +65,6 @@ export default function EnginesStep() {
   const [loading, setLoading] = useState(true);
   const [selectedEngineId, setSelectedEngineId] = useState<string>('');
   const [selectedModels, setSelectedModels] = useState<Record<string, string>>({});
-  const [defaultEngineId, setDefaultEngineId] = useState<string>('');
   const [secretInputs, setSecretInputs] = useState<Record<string, string>>({});
   const [savingEngineId, setSavingEngineId] = useState<string | null>(null);
   const [startingLoginId, setStartingLoginId] = useState<string | null>(null);
@@ -92,7 +91,6 @@ export default function EnginesStep() {
         setSelectedModels(initialModels);
         if (res.engines[0]) {
           setSelectedEngineId(res.engines[0].id);
-          setDefaultEngineId(res.engines[0].id);
         }
       } catch (err: unknown) {
         setFeedback({ variant: 'error', message: formatErr(err) });
@@ -184,7 +182,7 @@ export default function EnginesStep() {
       const session = await apiClient.startCLILogin({
         engine: engine.id,
         ...(model ? { model } : {}),
-        set_default: defaultEngineId === engine.id,
+        set_default: true,
       });
       setActiveLogin(session);
     } catch (err: unknown) {
@@ -254,7 +252,7 @@ export default function EnginesStep() {
       const req: EngineAuthRequest = {
         engine: engine.id,
         secrets,
-        set_default: defaultEngineId === engine.id,
+        set_default: true,
         ...(model ? { model } : {}),
       };
       await apiClient.saveEngineAuth(req);
@@ -566,22 +564,6 @@ export default function EnginesStep() {
                   </select>
                 </div>
               ) : null}
-
-              <label className="switch-row">
-                <span className="switch-label">
-                  Set {selectedEngine.display_name} as default engine
-                </span>
-                <span className="switch">
-                  <input
-                    type="checkbox"
-                    checked={defaultEngineId === selectedEngine.id}
-                    onChange={(e) => {
-                      if (e.target.checked) setDefaultEngineId(selectedEngine.id);
-                    }}
-                  />
-                  <span className="switch-track" aria-hidden="true" />
-                </span>
-              </label>
             </div>
           ) : null}
         </>
