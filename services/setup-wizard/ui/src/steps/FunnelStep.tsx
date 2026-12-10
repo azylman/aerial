@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import type { ConfigureAddonRequest, ConfigureAddonResponse } from '../api/schemas';
 import { StatusBanner } from '../components/StatusBanner';
+import { WebhookSyncStatus } from '../components/WebhookSyncStatus';
+import { useWebhookSync } from '../hooks/useWebhookSync';
 import { useWizardStore } from '../store/wizardStore';
 
 type SubmitState =
@@ -107,6 +109,7 @@ export default function FunnelStep() {
         ? authKey.trim() !== '' || effectiveHostname !== savedHostname
         : true;
   const isSavedAndClean = (isConfiguredOnServer || savedKey !== null) && !isDirty;
+  const webhookSync = useWebhookSync(apiClient, isSavedAndClean);
 
   const inputClassName =
     keyValidation.kind === 'invalid'
@@ -167,6 +170,7 @@ export default function FunnelStep() {
         response,
         message: 'Saved — Tailscale Funnel enabled. Your public webhook endpoint will come online automatically.',
       });
+      webhookSync.triggerSync();
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 503) {
         setSubmitState({
@@ -233,53 +237,6 @@ export default function FunnelStep() {
       ) : null}
 
       <form className="form-surface" onSubmit={(e) => void handleSubmit(e)}>
-        <div className="gh-step-card">
-          <h2 className="gh-step-title">Set up Tailscale in 3 quick steps</h2>
-          <p className="gh-step-sub">New to Tailscale? A free account works out of the box.</p>
-          <ol className="help-steps" style={{ margin: 0 }}>
-            <li>
-              <strong>Sign in &amp; enable HTTPS:</strong> Open{' '}
-              <a href="https://login.tailscale.com/admin/dns" target="_blank" rel="noreferrer">
-                Tailscale DNS
-              </a>
-              , make sure <strong>MagicDNS</strong> is on, then click <strong>Enable HTTPS</strong> under{' '}
-              <strong>HTTPS Certificates</strong>. (
-              <a
-                href="https://tailscale.com/docs/how-to/set-up-https-certificates"
-                target="_blank"
-                rel="noreferrer"
-              >
-                HTTPS guide
-              </a>
-              )
-            </li>
-            <li>
-              <strong>Create an auth key:</strong> Open{' '}
-              <a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noreferrer">
-                Tailscale Keys
-              </a>
-              , click <strong>Generate auth key</strong>, turn <strong>Reusable</strong> on, leave the other toggles as
-              they are, and click <strong>Generate key</strong>. (
-              <a
-                href="https://tailscale.com/docs/features/access-control/auth-keys"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Auth keys guide
-              </a>
-              )
-            </li>
-            <li>
-              <strong>Paste the key below:</strong> Copy the key starting with <code>tskey-auth-</code> (Tailscale only
-              shows it once) and paste it into <strong>Tailscale Auth Key</strong> below. (
-              <a href="https://tailscale.com/docs/features/tailscale-funnel" target="_blank" rel="noreferrer">
-                Funnel guide
-              </a>
-              )
-            </li>
-          </ol>
-        </div>
-
         <div className="field">
           <div className="field-label-row">
             <label className="form-label" htmlFor="tailscale-authkey">
@@ -316,6 +273,7 @@ export default function FunnelStep() {
               if (showingSavedMask) {
                 setEditingSavedMask(true);
               }
+              webhookSync.cancel();
               setAuthKey(e.target.value);
               if (submitState.kind === 'error' || submitState.kind === 'success') {
                 setSubmitState({ kind: 'idle' });
@@ -352,7 +310,63 @@ export default function FunnelStep() {
               <span>Auth key format looks good — click Enable Tailscale Funnel to save.</span>
             </div>
           ) : null}
+          {isSavedAndClean ? (
+            <WebhookSyncStatus
+              state={webhookSync.state}
+              onForceSwitch={() => webhookSync.triggerSync({ force: true })}
+              onRetry={() => webhookSync.triggerSync()}
+            />
+          ) : null}
         </div>
+
+        <details className="help-disclosure">
+          <summary>Need help creating a Tailscale auth key?</summary>
+          <p className="gh-step-sub" style={{ marginTop: '10px' }}>
+            New to Tailscale? A free account works out of the box.
+          </p>
+          <ol className="help-steps">
+            <li>
+              <strong>Sign in &amp; enable HTTPS:</strong> Open{' '}
+              <a href="https://login.tailscale.com/admin/dns" target="_blank" rel="noreferrer">
+                Tailscale DNS
+              </a>
+              , make sure <strong>MagicDNS</strong> is on, then click <strong>Enable HTTPS</strong> under{' '}
+              <strong>HTTPS Certificates</strong>. (
+              <a
+                href="https://tailscale.com/docs/how-to/set-up-https-certificates"
+                target="_blank"
+                rel="noreferrer"
+              >
+                HTTPS guide
+              </a>
+              )
+            </li>
+            <li>
+              <strong>Create an auth key:</strong> Open{' '}
+              <a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noreferrer">
+                Tailscale Keys
+              </a>
+              , click <strong>Generate auth key</strong>, turn <strong>Reusable</strong> on, leave the other toggles as
+              they are, and click <strong>Generate key</strong>. (
+              <a
+                href="https://tailscale.com/docs/features/access-control/auth-keys"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Auth keys guide
+              </a>
+              )
+            </li>
+            <li>
+              <strong>Paste the key above:</strong> Copy the key starting with <code>tskey-auth-</code> (Tailscale only
+              shows it once) and paste it into <strong>Tailscale Auth Key</strong> above. (
+              <a href="https://tailscale.com/docs/features/tailscale-funnel" target="_blank" rel="noreferrer">
+                Funnel guide
+              </a>
+              )
+            </li>
+          </ol>
+        </details>
 
         <div className="field">
           <div className="field-label-row">

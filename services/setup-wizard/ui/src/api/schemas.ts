@@ -250,6 +250,24 @@ export interface MorningBriefResponse {
   status: string;
 }
 
+export type WebhookSyncStatusKind =
+  | 'waiting_for_funnel'
+  | 'wired'
+  | 'custom_url_configured'
+  | 'github_app_not_configured';
+
+export interface WebhookSyncStatusResponse {
+  status: WebhookSyncStatusKind;
+  funnel_ready: boolean;
+  funnel_fqdn?: string;
+  webhook_url?: string;
+  current_url?: string;
+  github_wired: boolean;
+  github_events_configured: boolean;
+  github_app_settings_url?: string;
+  synapse_sync_pending?: boolean;
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -672,4 +690,40 @@ export function parseMorningBriefResponse(value: unknown): MorningBriefResponse 
     throw new Error('Morning brief response missing status');
   }
   return { status };
+}
+
+function isWebhookSyncStatusKind(value: string | undefined): value is WebhookSyncStatusKind {
+  return (
+    value === 'waiting_for_funnel' ||
+    value === 'wired' ||
+    value === 'custom_url_configured' ||
+    value === 'github_app_not_configured'
+  );
+}
+
+export function parseWebhookSyncStatusResponse(value: unknown): WebhookSyncStatusResponse {
+  if (!isRecord(value)) {
+    throw new Error('Invalid webhook sync status response');
+  }
+  const status = asString(value['status']);
+  if (!isWebhookSyncStatusKind(status)) {
+    throw new Error('Webhook sync status response missing or invalid status');
+  }
+  const out: WebhookSyncStatusResponse = {
+    status,
+    funnel_ready: asBoolean(value['funnel_ready']) ?? false,
+    github_wired: asBoolean(value['github_wired']) ?? false,
+    github_events_configured: asBoolean(value['github_events_configured']) ?? false,
+  };
+  const funnelFqdn = asString(value['funnel_fqdn']);
+  if (funnelFqdn !== undefined) out.funnel_fqdn = funnelFqdn;
+  const webhookUrl = asString(value['webhook_url']);
+  if (webhookUrl !== undefined) out.webhook_url = webhookUrl;
+  const currentUrl = asString(value['current_url']);
+  if (currentUrl !== undefined) out.current_url = currentUrl;
+  const settingsUrl = asString(value['github_app_settings_url']);
+  if (settingsUrl !== undefined) out.github_app_settings_url = settingsUrl;
+  const syncPending = asBoolean(value['synapse_sync_pending']);
+  if (syncPending !== undefined) out.synapse_sync_pending = syncPending;
+  return out;
 }

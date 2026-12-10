@@ -15,6 +15,7 @@ import {
   parseMorningBriefResponse,
   parseStatusResponse,
   parseTestTurnResponse,
+  parseWebhookSyncStatusResponse,
 } from './schemas';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
@@ -271,6 +272,9 @@ describe('createApiClient', () => {
     expect(() => parseClusterHeartbeatResponse({})).toThrow();
     expect(() => parseMorningBriefResponse(null)).toThrow();
     expect(() => parseMorningBriefResponse({})).toThrow();
+    expect(() => parseWebhookSyncStatusResponse(null)).toThrow();
+    expect(() => parseWebhookSyncStatusResponse({})).toThrow();
+    expect(() => parseWebhookSyncStatusResponse({ status: 'unknown' })).toThrow();
   });
 
   it('parses minimal valid payloads with all optional fields omitted', () => {
@@ -296,5 +300,83 @@ describe('createApiClient', () => {
     expect(parseTestTurnResponse({ status: 'ok', channel_id: 'c' }).enqueued).toBe(false);
     expect(parseClusterHeartbeatResponse({ cluster_heartbeat_status: 'ok' }).cluster_heartbeat_status).toBe('ok');
     expect(parseMorningBriefResponse({ status: 'ok' }).status).toBe('ok');
+    expect(parseWebhookSyncStatusResponse({ status: 'waiting_for_funnel' })).toEqual({
+      status: 'waiting_for_funnel',
+      funnel_ready: false,
+      github_wired: false,
+      github_events_configured: false,
+    });
+  });
+
+  it('calls GET /webhooks/status and POST /webhooks/sync with X-Aerial-Setup', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          status: 'wired',
+          funnel_ready: true,
+          funnel_fqdn: 'aerial-edge.tail1234.ts.net',
+          webhook_url: 'https://aerial-edge.tail1234.ts.net/webhooks/github',
+          github_wired: true,
+          github_events_configured: true,
+          synapse_sync_pending: true,
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          status: 'custom_url_configured',
+          funnel_ready: true,
+          current_url: 'https://hooks.example.org/github',
+          github_wired: false,
+          github_events_configured: true,
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          status: 'wired',
+          funnel_ready: true,
+          webhook_url: 'https://aerial-edge.tail1234.ts.net/webhooks/github',
+          github_wired: true,
+          github_events_configured: false,
+          github_app_settings_url: 'https://github.com/settings/apps/aerial',
+        }),
+      );
+
+    const client = createApiClient({ fetchImpl: fetchMock });
+
+    const status = await client.getWebhookStatus();
+    expect(status.status).toBe('wired');
+    expect(status.synapse_sync_pending).toBe(true);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      './api/webhooks/status',
+      expect.objectContaining({ method: 'GET' }),
+    );
+
+    const syncRes = await client.syncWebhooks();
+    expect(syncRes.status).toBe('custom_url_configured');
+    expect(syncRes.current_url).toBe('https://hooks.example.org/github');
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      './api/webhooks/sync',
+      expect.objectContaining({
+        method: 'POST',
+        body: '{}',
+        headers: expect.objectContaining({ 'X-Aerial-Setup': '1' }),
+      }),
+    );
+
+    const forced = await client.syncWebhooks({ force: true });
+    expect(forced.github_events_configured).toBe(false);
+    expect(forced.github_app_settings_url).toBe('https://github.com/settings/apps/aerial');
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      './api/webhooks/sync',
+      expect.objectContaining({
+        method: 'POST',
+        body: '{"force":true}',
+        headers: expect.objectContaining({ 'X-Aerial-Setup': '1' }),
+      }),
+    );
   });
 });

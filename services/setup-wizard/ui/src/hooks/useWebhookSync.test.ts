@@ -1,0 +1,304 @@
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SetupApiClient } from '../api/client';
+import { mapWebhookResponseToState, useWebhookSync } from './useWebhookSync';
+
+function makeClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient {
+  return {
+    getStatus: vi.fn(),
+    verifyDiscord: vi.fn(),
+    resolveDiscordChannel: vi.fn(),
+    createGitHubManifest: vi.fn(),
+    getGitHubInstallations: vi.fn(),
+    bootstrap: vi.fn(),
+    saveIdentity: vi.fn(),
+    listEngines: vi.fn(),
+    saveEngineAuth: vi.fn(),
+    startCLILogin: vi.fn(),
+    getCLILogin: vi.fn(),
+    submitCLILoginCode: vi.fn(),
+    cancelCLILogin: vi.fn(),
+    listAddons: vi.fn(),
+    configureAddon: vi.fn(),
+    runTestTurn: vi.fn(),
+    provisionClusterHeartbeat: vi.fn(),
+    provisionMorningBrief: vi.fn(),
+    getWebhookStatus: vi.fn(),
+    syncWebhooks: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe('mapWebhookResponseToState', () => {
+  it('maps all backend statuses including fallback URLs', () => {
+    expect(
+      mapWebhookResponseToState({
+        status: 'wired',
+        funnel_ready: true,
+        funnel_fqdn: 'edge.tail.ts.net',
+        github_wired: true,
+        github_events_configured: true,
+      }),
+    ).toEqual({
+      kind: 'synced',
+      webhookUrl: 'https://edge.tail.ts.net/webhooks/github',
+      funnelFqdn: 'edge.tail.ts.net',
+      synapseSyncPending: false,
+    });
+
+    expect(
+      mapWebhookResponseToState({
+        status: 'github_app_not_configured',
+        funnel_ready: true,
+        funnel_fqdn: 'edge.tail.ts.net',
+        github_wired: false,
+        github_events_configured: false,
+      }),
+    ).toEqual({
+      kind: 'github_app_not_configured',
+      funnelReady: true,
+      funnelFqdn: 'edge.tail.ts.net',
+    });
+
+    expect(
+      mapWebhookResponseToState({
+        status: 'custom_url_configured',
+        funnel_ready: true,
+        funnel_fqdn: 'edge.tail.ts.net',
+        webhook_url: 'https://edge.tail.ts.net/webhooks/github',
+        current_url: 'https://custom.example/hook',
+        github_wired: false,
+        github_events_configured: true,
+      }),
+    ).toEqual({
+      kind: 'custom_url',
+      currentUrl: 'https://custom.example/hook',
+      funnelFqdn: 'edge.tail.ts.net',
+      webhookUrl: 'https://edge.tail.ts.net/webhooks/github',
+    });
+  });
+});
+
+describe('useWebhookSync', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+  });
+
+  it('polls with stepped backoff (4s then 10s), pauses when hidden, and times out after 3m', async () => {
+    const getWebhookStatus = vi.fn().mockResolvedValue({
+      status: 'waiting_for_funnel',
+      funnel_ready: false,
+      github_wired: false,
+      github_events_configured: false,
+    });
+    const syncWebhooks = vi.fn().mockResolvedValue({
+      status: 'waiting_for_funnel',
+      funnel_ready: false,
+      github_wired: false,
+      github_events_configured: false,
+    });
+    const client = makeClient({ getWebhookStatus, syncWebhooks });
+
+    const { result } = renderHook(() => useWebhookSync(client, true));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.state).toEqual({ kind: 'waiting_for_funnel', funnelReady: false });
+
+    // Fast poll after 4s
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_000);
+    });
+    expect(syncWebhooks).toHaveBeenCalledTimes(1);
+
+    // Pause when tab is hidden
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(65_000);
+    });
+    expect(syncWebhooks).toHaveBeenCalledTimes(1);
+
+    // Resume when visible -> triggers immediate sync and switches to 10s slow poll
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+    });
+    expect(syncWebhooks).toHaveBeenCalledTimes(2);
+
+    // Advance past 3m total -> transitions to timed_out
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120_000);
+    });
+    expect(result.current.state).toEqual({ kind: 'timed_out' });
+  });
+
+  it('immediately syncs when getWebhookStatus reports funnel_ready=true and handles errors', async () => {
+    const getWebhookStatus = vi
+      .fn()
+      .mockResolvedValueOnce({
+        status: 'waiting_for_funnel',
+        funnel_ready: true,
+        github_wired: false,
+        github_events_configured: false,
+      })
+      .mockRejectedValueOnce(new Error('network down'));
+    const syncWebhooks = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('sync failed'))
+      .mockRejectedValueOnce(new DOMException('aborted', 'AbortError'));
+    const client = makeClient({ getWebhookStatus, syncWebhooks });
+
+    const { result, rerender } = renderHook(({ enabled }) => useWebhookSync(client, enabled), {
+      initialProps: { enabled: true },
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(result.current.state).toEqual({ kind: 'error', message: 'sync failed' });
+
+    // Disable resets to idle; re-enable runs GET which fails
+    rerender({ enabled: false });
+    expect(result.current.state).toEqual({ kind: 'idle' });
+    rerender({ enabled: true });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.state).toEqual({ kind: 'error', message: 'network down' });
+
+    // AbortError is ignored cleanly
+    await act(async () => {
+      result.current.triggerSync();
+      await Promise.resolve();
+    });
+    expect(result.current.state).toEqual({ kind: 'waiting_for_funnel', funnelReady: false });
+  });
+
+  it('handles visibilitychange when idle, timeout on resume, non-Error failures, and wired fallback', async () => {
+    expect(
+      mapWebhookResponseToState({
+        status: 'wired',
+        funnel_ready: true,
+        github_wired: true,
+        github_events_configured: true,
+      }),
+    ).toEqual({ kind: 'synced', webhookUrl: '', synapseSyncPending: false });
+
+    expect(
+      mapWebhookResponseToState({
+        status: 'custom_url_configured',
+        funnel_ready: true,
+        github_wired: false,
+        github_events_configured: true,
+      }),
+    ).toEqual({ kind: 'custom_url', currentUrl: '' });
+
+    const getWebhookStatus = vi
+      .fn()
+      .mockResolvedValueOnce({
+        status: 'waiting_for_funnel',
+        funnel_ready: false,
+        github_wired: false,
+        github_events_configured: false,
+      })
+      .mockRejectedValueOnce('plain-string-err');
+    const syncWebhooks = vi.fn().mockRejectedValueOnce('sync-string-err');
+    const client = makeClient({ getWebhookStatus, syncWebhooks });
+
+    // Visibility change while disabled/idle is a no-op
+    const { result, rerender } = renderHook(({ enabled }) => useWebhookSync(client, enabled), {
+      initialProps: { enabled: false },
+    });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(result.current.state).toEqual({ kind: 'idle' });
+
+    // Enable -> waiting_for_funnel -> hide -> advance > 3m -> show -> timed_out
+    rerender({ enabled: true });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(190_000);
+    });
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(result.current.state).toEqual({ kind: 'timed_out' });
+
+    // Non-Error rejection in triggerSync
+    await act(async () => {
+      result.current.triggerSync({ force: true });
+      await Promise.resolve();
+    });
+    expect(result.current.state).toEqual({
+      kind: 'error',
+      message: 'Unable to check webhook sync status.',
+    });
+
+    // Non-Error rejection in getWebhookStatus
+    rerender({ enabled: false });
+    rerender({ enabled: true });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.state).toEqual({
+      kind: 'error',
+      message: 'Unable to check webhook status.',
+    });
+  });
+
+  it('stops scheduling polls if tab hides mid-sync and settles cleanly when wired', async () => {
+    const syncWebhooks = vi
+      .fn()
+      .mockResolvedValueOnce({
+        status: 'waiting_for_funnel',
+        funnel_ready: false,
+        github_wired: false,
+        github_events_configured: false,
+      })
+      .mockResolvedValueOnce({
+        status: 'wired',
+        funnel_ready: true,
+        webhook_url: 'https://edge.tail.ts.net/webhooks/github',
+        github_wired: true,
+        github_events_configured: true,
+      });
+    const client = makeClient({ syncWebhooks });
+
+    const { result } = renderHook(() => useWebhookSync(client, false));
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    await act(async () => {
+      result.current.triggerSync();
+      await Promise.resolve();
+    });
+    expect(result.current.state).toEqual({ kind: 'waiting_for_funnel', funnelReady: false });
+
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+    });
+    expect(result.current.state).toEqual({
+      kind: 'synced',
+      webhookUrl: 'https://edge.tail.ts.net/webhooks/github',
+      synapseSyncPending: false,
+    });
+  });
+});

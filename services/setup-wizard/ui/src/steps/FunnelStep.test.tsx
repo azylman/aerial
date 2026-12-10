@@ -34,6 +34,22 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
     runTestTurn: vi.fn(),
     provisionClusterHeartbeat: vi.fn(),
     provisionMorningBrief: vi.fn(),
+    getWebhookStatus: vi.fn().mockResolvedValue({
+      status: 'wired',
+      funnel_ready: true,
+      funnel_fqdn: 'aerial-edge.tail1234.ts.net',
+      webhook_url: 'https://aerial-edge.tail1234.ts.net/webhooks/github',
+      github_wired: true,
+      github_events_configured: true,
+    }),
+    syncWebhooks: vi.fn().mockResolvedValue({
+      status: 'wired',
+      funnel_ready: true,
+      funnel_fqdn: 'aerial-edge.tail1234.ts.net',
+      webhook_url: 'https://aerial-edge.tail1234.ts.net/webhooks/github',
+      github_wired: true,
+      github_events_configured: true,
+    }),
     ...overrides,
   };
 }
@@ -80,6 +96,15 @@ describe('FunnelStep', () => {
     expect(screen.getByRole('heading', { name: 'Public Webhooks' })).toBeTruthy();
     expect(screen.getByText('Works without Funnel')).toBeTruthy();
     expect(screen.getByText('Unlocks with Funnel')).toBeTruthy();
+
+    // Walkthrough is default-closed and positioned after the Tailscale Auth Key input
+    const summary = screen.getByText('Need help creating a Tailscale auth key?');
+    const details = summary.closest('details');
+    expect(details).toBeTruthy();
+    expect(details?.open).toBe(false);
+    const keyInputEl = screen.getByLabelText('Tailscale Auth Key');
+    expect(keyInputEl.compareDocumentPosition(details!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
     const dnsLink = screen.getByRole('link', { name: 'Tailscale DNS' });
     expect(dnsLink.getAttribute('href')).toBe('https://login.tailscale.com/admin/dns');
     const keysLink = screen.getByRole('link', { name: 'Tailscale Keys' });
@@ -268,6 +293,88 @@ describe('FunnelStep', () => {
     });
     await waitFor(() => {
       expect(screen.getByText(/Saved — Tailscale Funnel enabled/)).toBeTruthy();
+    });
+  });
+
+  it('calls read-only getWebhookStatus on mount when saved and never auto-POSTs for wired or custom URLs', async () => {
+    const getWebhookStatus = vi.fn().mockResolvedValue({
+      status: 'wired',
+      funnel_ready: true,
+      funnel_fqdn: 'aerial-edge.tail1234.ts.net',
+      webhook_url: 'https://aerial-edge.tail1234.ts.net/webhooks/github',
+      github_wired: true,
+      github_events_configured: true,
+      synapse_sync_pending: true,
+    });
+    const syncWebhooks = vi.fn();
+    useWizardStore.setState({
+      apiClient: makeMockClient({ getWebhookStatus, syncWebhooks }),
+      status: { mode: 'day2', configured_keys: { TAILSCALE_AUTHKEY: true } },
+    });
+
+    render(<FunnelStep />);
+
+    await waitFor(() => {
+      expect(screen.getByText('https://aerial-edge.tail1234.ts.net/webhooks/github')).toBeTruthy();
+    });
+    expect(screen.getByText('Deliveries will verify within ~1 minute.')).toBeTruthy();
+    expect(getWebhookStatus).toHaveBeenCalledTimes(1);
+    expect(syncWebhooks).not.toHaveBeenCalled();
+  });
+
+  it('preserves custom webhook URL and allows explicit force switch', async () => {
+    const getWebhookStatus = vi.fn().mockResolvedValue({
+      status: 'custom_url_configured',
+      funnel_ready: true,
+      current_url: 'https://hooks.custom.example/github',
+      github_wired: false,
+      github_events_configured: true,
+    });
+    const syncWebhooks = vi.fn().mockResolvedValue({
+      status: 'wired',
+      funnel_ready: true,
+      webhook_url: 'https://aerial-edge.tail1234.ts.net/webhooks/github',
+      github_wired: true,
+      github_events_configured: true,
+    });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ getWebhookStatus, syncWebhooks }),
+      status: { mode: 'day2', configured_keys: { TAILSCALE_AUTHKEY: true } },
+    });
+
+    render(<FunnelStep />);
+
+    await waitFor(() => {
+      expect(screen.getByText('https://hooks.custom.example/github')).toBeTruthy();
+    });
+    expect(syncWebhooks).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to Tailscale Funnel URL' }));
+    await waitFor(() => {
+      expect(screen.getByText('https://aerial-edge.tail1234.ts.net/webhooks/github')).toBeTruthy();
+    });
+    expect(syncWebhooks).toHaveBeenCalledWith(expect.objectContaining({ force: true }));
+  });
+
+  it('shows needs_events link for legacy GitHub App', async () => {
+    const getWebhookStatus = vi.fn().mockResolvedValue({
+      status: 'wired',
+      funnel_ready: true,
+      webhook_url: 'https://aerial-edge.tail1234.ts.net/webhooks/github',
+      github_wired: true,
+      github_events_configured: false,
+      github_app_settings_url: 'https://github.com/settings/apps/my-aerial',
+    });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ getWebhookStatus }),
+      status: { mode: 'day2', configured_keys: { TAILSCALE_AUTHKEY: true } },
+    });
+
+    render(<FunnelStep />);
+
+    await waitFor(() => {
+      const link = screen.getByRole('link', { name: /Open GitHub App webhook settings/ });
+      expect(link.getAttribute('href')).toBe('https://github.com/settings/apps/my-aerial');
     });
   });
 });

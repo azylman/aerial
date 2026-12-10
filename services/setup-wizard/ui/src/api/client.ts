@@ -14,6 +14,7 @@ import {
   parseMorningBriefResponse,
   parseStatusResponse,
   parseTestTurnResponse,
+  parseWebhookSyncStatusResponse,
   type AddonsResponse,
   type BootstrapRequest,
   type BootstrapResponse,
@@ -35,6 +36,7 @@ import {
   type MorningBriefResponse,
   type StatusResponse,
   type TestTurnResponse,
+  type WebhookSyncStatusResponse,
 } from './schemas';
 
 export class ApiError extends Error {
@@ -71,6 +73,8 @@ export interface SetupApiClient {
   runTestTurn(channelId: string): Promise<TestTurnResponse>;
   provisionClusterHeartbeat(systemChannelId: string, timezone?: string): Promise<ClusterHeartbeatResponse>;
   provisionMorningBrief(channelId: string, timezone?: string, assistantName?: string): Promise<MorningBriefResponse>;
+  getWebhookStatus(signal?: AbortSignal): Promise<WebhookSyncStatusResponse>;
+  syncWebhooks(opts?: { force?: boolean; signal?: AbortSignal }): Promise<WebhookSyncStatusResponse>;
 }
 
 async function parseErrorMessage(res: Response): Promise<string> {
@@ -96,7 +100,12 @@ export function createApiClient(options: ApiClientOptions = {}): SetupApiClient 
   const baseUrl = (options.baseUrl ?? './api').replace(/\/+$/, '');
   const fetchImpl = options.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));
 
-  async function requestRaw(method: string, path: string, body?: unknown): Promise<{ data: unknown; headers: Headers }> {
+  async function requestRaw(
+    method: string,
+    path: string,
+    body?: unknown,
+    signal?: AbortSignal,
+  ): Promise<{ data: unknown; headers: Headers }> {
     const headers: Record<string, string> = {
       Accept: 'application/json',
     };
@@ -107,6 +116,9 @@ export function createApiClient(options: ApiClientOptions = {}): SetupApiClient 
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(body);
+    }
+    if (signal !== undefined) {
+      init.signal = signal;
     }
 
     const res = await fetchImpl(`${baseUrl}${path}`, init);
@@ -218,6 +230,20 @@ export function createApiClient(options: ApiClientOptions = {}): SetupApiClient 
       if (assistantName !== undefined) payload.assistant_name = assistantName;
       const { data } = await requestRaw('POST', '/routines/morning-brief', payload);
       return parseMorningBriefResponse(data);
+    },
+
+    async getWebhookStatus(signal?: AbortSignal): Promise<WebhookSyncStatusResponse> {
+      const { data } = await requestRaw('GET', '/webhooks/status', undefined, signal);
+      return parseWebhookSyncStatusResponse(data);
+    },
+
+    async syncWebhooks(opts?: { force?: boolean; signal?: AbortSignal }): Promise<WebhookSyncStatusResponse> {
+      const payload: { force?: boolean } = {};
+      if (opts?.force !== undefined) {
+        payload.force = opts.force;
+      }
+      const { data } = await requestRaw('POST', '/webhooks/sync', payload, opts?.signal);
+      return parseWebhookSyncStatusResponse(data);
     },
   };
 }
