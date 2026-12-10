@@ -261,22 +261,7 @@ func (s *DesktopService) Start(ctx context.Context) error {
 			Percent: 0,
 			Message: "Downloading Aerial VM image...",
 		})
-		path, err := s.fetcher.Fetch(ctx, s.releaseVersion, cfg.Arch, s.imageDir, func(downloaded, total int64) {
-			pct := 0.0
-			if total > 0 {
-				pct = float64(downloaded) / float64(total) * 100
-				if pct > 100 {
-					pct = 100
-				}
-			}
-			s.emitProgress(ProgressEvent{
-				Stage:      "downloading",
-				Percent:    pct,
-				Downloaded: downloaded,
-				Total:      total,
-				Message:    "Downloading Aerial VM image...",
-			})
-		})
+		path, err := s.fetcher.Fetch(ctx, s.releaseVersion, cfg.Arch, s.imageDir, s.downloadProgressCallback())
 		if err != nil {
 			s.clearProgress()
 			return oops.In(errDomain).Wrapf(err, "fetch VM image")
@@ -380,22 +365,7 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 		Percent: 0,
 		Message: "Downloading Aerial VM image...",
 	})
-	path, err := s.fetcher.Fetch(ctx, s.releaseVersion, arch, s.imageDir, func(downloaded, total int64) {
-		pct := 0.0
-		if total > 0 {
-			pct = float64(downloaded) / float64(total) * 100
-			if pct > 100 {
-				pct = 100
-			}
-		}
-		s.emitProgress(ProgressEvent{
-			Stage:      "downloading",
-			Percent:    pct,
-			Downloaded: downloaded,
-			Total:      total,
-			Message:    "Downloading Aerial VM image...",
-		})
-	})
+	path, err := s.fetcher.Fetch(ctx, s.releaseVersion, arch, s.imageDir, s.downloadProgressCallback())
 	if err != nil {
 		s.clearProgress()
 		return oops.In(errDomain).Wrapf(err, "fetch VM image")
@@ -490,6 +460,35 @@ func (s *DesktopService) currentVMConfig() vm.VMConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.vmCfg
+}
+
+const progressEmitInterval = 200 * time.Millisecond
+
+func (s *DesktopService) downloadProgressCallback() installer.ProgressFunc {
+	var lastEmit time.Time
+	return func(downloaded, total int64) {
+		now := time.Now()
+		done := total > 0 && downloaded >= total
+		if !done && !lastEmit.IsZero() && now.Sub(lastEmit) < progressEmitInterval {
+			return
+		}
+		lastEmit = now
+
+		pct := 0.0
+		if total > 0 {
+			pct = float64(downloaded) / float64(total) * 100
+			if pct > 100 {
+				pct = 100
+			}
+		}
+		s.emitProgress(ProgressEvent{
+			Stage:      "downloading",
+			Percent:    pct,
+			Downloaded: downloaded,
+			Total:      total,
+			Message:    "Downloading Aerial VM image...",
+		})
+	}
 }
 
 func (s *DesktopService) emitProgress(ev ProgressEvent) {

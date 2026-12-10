@@ -17,10 +17,13 @@ export function ProgressBanner() {
   }
 
   const pct = Math.round(progress.percent);
-  const transferText =
-    typeof progress.downloaded === 'number' && typeof progress.total === 'number' && progress.total > 0
-      ? `${formatBytes(progress.downloaded)} / ${formatBytes(progress.total)}`
-      : null;
+  const hasKnownTotal = typeof progress.total === 'number' && progress.total > 0;
+  let transferText: string | null = null;
+  if (typeof progress.downloaded === 'number' && hasKnownTotal) {
+    transferText = `${formatBytes(progress.downloaded)} / ${formatBytes(progress.total as number)}`;
+  } else if (typeof progress.downloaded === 'number' && progress.downloaded > 0) {
+    transferText = `${formatBytes(progress.downloaded)} downloaded`;
+  }
 
   return (
     <section className="card progress-card" aria-label="VM setup progress">

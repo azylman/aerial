@@ -358,10 +358,11 @@ func (f *ReleaseFetcher) downloadPartsAndVerify(
 	}()
 
 	fullHasher := sha256.New()
+	totalBytes := f.probePartsTotalBytes(ctx, version, plan.Parts)
 	var cumulativeWritten int64
 	for _, part := range plan.Parts {
 		partURL := f.baseURL + "/" + version + "/" + part.Name
-		if err := f.downloadPart(ctx, partURL, part, tmpFile, fullHasher, freeBytes, &cumulativeWritten, progress); err != nil {
+		if err := f.downloadPart(ctx, partURL, part, tmpFile, fullHasher, freeBytes, totalBytes, &cumulativeWritten, progress); err != nil {
 			return err
 		}
 	}
@@ -387,6 +388,31 @@ func (f *ReleaseFetcher) downloadPartsAndVerify(
 	return nil
 }
 
+func (f *ReleaseFetcher) probePartsTotalBytes(ctx context.Context, version string, parts []AssetPart) int64 {
+	var total int64
+	for _, part := range parts {
+		partURL := f.baseURL + "/" + version + "/" + part.Name
+		req, err := http.NewRequestWithContext(ctx, http.MethodHead, partURL, nil)
+		if err != nil {
+			return -1
+		}
+		resp, err := f.httpClient.Do(req)
+		if err != nil {
+			return -1
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || resp.ContentLength <= 0 {
+			return -1
+		}
+		total += resp.ContentLength
+	}
+	if total <= 0 {
+		return -1
+	}
+	return total
+}
+
 func (f *ReleaseFetcher) downloadPart(
 	ctx context.Context,
 	partURL string,
@@ -394,6 +420,7 @@ func (f *ReleaseFetcher) downloadPart(
 	dst io.Writer,
 	fullHasher io.Writer,
 	freeBytes uint64,
+	totalBytes int64,
 	cumulativeWritten *int64,
 	progress ProgressFunc,
 ) error {
@@ -431,6 +458,7 @@ func (f *ReleaseFetcher) downloadPart(
 	writer := &partStreamWriter{
 		w:        io.MultiWriter(dst, fullHasher, partHasher),
 		written:  cumulativeWritten,
+		total:    totalBytes,
 		maxBytes: freeBytes,
 		progress: progress,
 	}
@@ -453,6 +481,7 @@ func (f *ReleaseFetcher) downloadPart(
 type partStreamWriter struct {
 	w        io.Writer
 	written  *int64
+	total    int64
 	maxBytes uint64
 	progress ProgressFunc
 }
@@ -468,7 +497,7 @@ func (p *partStreamWriter) Write(b []byte) (int, error) {
 	if n > 0 {
 		*p.written += int64(n)
 		if p.progress != nil {
-			p.progress(*p.written, -1)
+			p.progress(*p.written, p.total)
 		}
 	}
 	return n, err
