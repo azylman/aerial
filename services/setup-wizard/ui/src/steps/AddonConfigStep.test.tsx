@@ -541,6 +541,68 @@ describe('AddonConfigStep', () => {
     expect(configureAddon).toHaveBeenCalledWith('twilio', {});
   });
 
+  it('shows automatic webhook wiring confirmation when Twilio returns wired status', async () => {
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'twilio',
+      mcp_servers: ['prospera'],
+      callback_urls: [
+        'https://voice.example.com/api/webhooks/twilio/voice',
+        'https://voice.example.com/api/webhooks/twilio/sms',
+      ],
+      require_approval_tools: [],
+      twilio_webhooks_status: 'wired',
+    });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: { mode: 'day2', configured_keys: {} },
+      selectedAddons: ['twilio'],
+    });
+
+    render(<AddonConfigStep />);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save Twilio' }).closest('form')!);
+    await waitFor(() => {
+      expect(screen.getByText('Twilio voice & SMS webhooks wired automatically.')).toBeTruthy();
+    });
+  });
+
+  it('shows warning banner when Twilio webhook auto-wiring fails', async () => {
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'twilio',
+      mcp_servers: ['prospera'],
+      callback_urls: [],
+      require_approval_tools: [],
+      twilio_webhooks_status: 'error',
+      twilio_webhooks_error: 'phone number was not found on the Twilio account',
+    });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: { mode: 'day2', configured_keys: {} },
+      selectedAddons: ['twilio'],
+    });
+
+    render(<AddonConfigStep />);
+    fireEvent.submit(screen.getByRole('button', { name: 'Save Twilio' }).closest('form')!);
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          'Twilio webhooks could not be wired automatically: phone number was not found on the Twilio account',
+        ),
+      ).toBeTruthy();
+    });
+
+    configureAddon.mockResolvedValueOnce({
+      addon: 'twilio',
+      mcp_servers: ['prospera'],
+      callback_urls: [],
+      require_approval_tools: [],
+      twilio_webhooks_status: 'error',
+    });
+    fireEvent.submit(screen.getByRole('button', { name: 'Save Twilio' }).closest('form')!);
+    await waitFor(() => {
+      expect(screen.getByText('Twilio webhooks could not be wired automatically.')).toBeTruthy();
+    });
+  });
+
   it('renders pre-filled Cloudflare token template deep-link using assistantName', async () => {
     useWizardStore.setState({
       assistantName: 'GundamBot',

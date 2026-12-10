@@ -271,6 +271,8 @@ GO_DEADCODE_TARGETS = [
     "//services/setup-wizard/internal/k8sboot:k8sboot_test",
     "//services/setup-wizard/internal/server:server",
     "//services/setup-wizard/internal/server:server_test",
+    "//services/setup-wizard/internal/twilioclient:twilioclient",
+    "//services/setup-wizard/internal/twilioclient:twilioclient_test",
     "//services/synapse/internal/alerts:alerts",
     "//services/synapse/internal/alerts:alerts_test",
     "//services/synapse/internal/buildmeta:buildmeta",
