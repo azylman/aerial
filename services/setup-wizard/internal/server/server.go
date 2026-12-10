@@ -580,17 +580,6 @@ func (p configPRParams) isConfigured() bool {
 		strings.TrimSpace(p.Owner) != "" && strings.TrimSpace(p.Repo) != ""
 }
 
-func (s *Server) isFirstBoot(ctx context.Context) bool {
-	if s.deps.K8s == nil {
-		return true
-	}
-	info, err := s.deps.K8s.DetectMode(ctx)
-	if err != nil {
-		return false
-	}
-	return info.Mode != k8sboot.ModeDay2
-}
-
 func (s *Server) requireFirstBootMode(w http.ResponseWriter, r *http.Request, action string) bool {
 	if s.deps.K8s == nil {
 		return true
@@ -1063,7 +1052,7 @@ func (s *Server) handleIdentity(w http.ResponseWriter, r *http.Request) {
 			Title:          "Update assistant identity rule",
 			Body:           "Update rules/common/01-identity.md via Setup Wizard.",
 			Files:          map[string]string{identityRulePath: ruleContent},
-			DirectCommit:   s.isFirstBoot(r.Context()),
+			DirectCommit:   true,
 		})
 		if err != nil {
 			writeError(w, http.StatusBadGateway, err)
@@ -1249,7 +1238,7 @@ func (s *Server) createAddonPR(ctx context.Context, name string, prParams config
 		Title:          "Enable " + name + " addon",
 		Body:           "Configure " + name + " addon via Setup Wizard.",
 		Files:          maps.Clone(files),
-		DirectCommit:   s.isFirstBoot(ctx),
+		DirectCommit:   true,
 	}
 	if frag, hasOAuth := prOpts.Files[oauthYAMLPath]; hasOAuth {
 		existingOAuth, _, err := s.ghApp.ReadFile(ctx, prOpts, oauthYAMLPath)
