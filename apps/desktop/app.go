@@ -46,7 +46,7 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 		Width:         380,
 		Height:        540,
 		Frameless:     true,
-		Hidden:        true,
+		Hidden:        false,
 		AlwaysOnTop:   true,
 		DisableResize: true,
 	})
