@@ -902,7 +902,7 @@ export default function AddonConfigStep() {
                   onChange={(e) => setTwilioAuthToken(e.target.value)}
                   placeholder="Paste auth token"
                   autoComplete="off"
-                  required
+                  required={!configuredKeys['TWILIO_AUTH_TOKEN']}
                 />
               </div>
             </div>
@@ -954,7 +954,7 @@ export default function AddonConfigStep() {
                   onChange={(e) => setTwilioGeminiApiKey(e.target.value)}
                   placeholder="Paste Gemini API key"
                   autoComplete="off"
-                  required
+                  required={!configuredKeys['GEMINI_HARNESS_API_KEY']}
                 />
               </div>
               <div className="field">
@@ -990,8 +990,13 @@ export default function AddonConfigStep() {
                   Enter the HTTPS base URL where Twilio can deliver incoming call and SMS webhooks
                   (for example, your Tailscale Funnel or reverse proxy URL).
                 </li>
+              </ol>
+            </details>
+            <details className="help-disclosure">
+              <summary>Need help getting a Gemini API key?</summary>
+              <ol className="help-steps">
                 <li>
-                  Create or copy a Gemini API key from{' '}
+                  Open{' '}
                   <a
                     href="https://aistudio.google.com/apikey"
                     target="_blank"
@@ -999,7 +1004,11 @@ export default function AddonConfigStep() {
                   >
                     Google AI Studio
                   </a>{' '}
-                  for live voice call audio.
+                  and click <strong>Create API key</strong>.
+                </li>
+                <li>
+                  Paste the key above to power live voice call audio (leave blank if already saved
+                  during engine setup).
                 </li>
               </ol>
             </details>

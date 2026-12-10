@@ -476,6 +476,10 @@ describe('AddonConfigStep', () => {
     expect(screen.getByRole('heading', { name: 'Connect Twilio' })).toBeTruthy();
     expect(container.textContent?.toLowerCase()).not.toContain('prospera');
     expect(screen.getAllByText('Configured')).toHaveLength(2);
+    expect(screen.getByText('Need help finding your Twilio credentials and webhook URL?')).toBeTruthy();
+    expect(screen.getByText('Need help getting a Gemini API key?')).toBeTruthy();
+    expect((screen.getByLabelText('Twilio Auth Token') as HTMLInputElement).required).toBe(false);
+    expect((screen.getByLabelText('Gemini API Key') as HTMLInputElement).required).toBe(false);
 
     fireEvent.change(screen.getByLabelText('Twilio Account SID'), { target: { value: 'AC123456' } });
     fireEvent.change(screen.getByLabelText('Twilio Auth Token'), { target: { value: 'tw-auth-tok' } });
