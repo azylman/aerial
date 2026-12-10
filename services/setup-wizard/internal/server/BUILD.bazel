@@ -5,6 +5,7 @@ go_library(
     name = "server",
     srcs = [
         "clilogin.go",
+        "corepin.go",
         "discord.go",
         "engines.go",
         "github_app_client.go",
@@ -37,6 +38,7 @@ go_test(
     srcs = [
         "bootstrap_verify_test.go",
         "clilogin_test.go",
+        "corepin_test.go",
         "direct_commit_test.go",
         "discord_test.go",
         "engines_test.go",

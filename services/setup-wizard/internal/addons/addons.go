@@ -161,7 +161,12 @@ func RenderBlueskyAddon(accounts []BlueskyAccount) (RenderedAddon, error) {
 
 	return RenderedAddon{
 		Files: map[string]string{
-			"k8s/addons/bsky-mcp.yaml":      renderFluxKustomization("addon-bsky-mcp", "./k8s/addons/bsky-mcp"),
+			"k8s/addons/bsky-mcp.yaml": renderFluxKustomizationWithPostBuild(
+				"addon-bsky-mcp",
+				"./k8s/addons/bsky-mcp",
+				[]string{"aerial-core-pin", "aerial-image-tags"},
+				nil,
+			),
 			"services/bsky-mcp/config.yaml": string(rawYAML),
 		},
 		SecretKeys:           secrets,
@@ -499,7 +504,7 @@ func RenderTwilioAddon(cfg TwilioAddonConfig) (RenderedAddon, error) {
 			"k8s/addons/prospera.yaml": renderFluxKustomizationWithPostBuild(
 				"addon-prospera",
 				"./k8s/addons/prospera",
-				[]string{"aerial-image-tags"},
+				[]string{"aerial-core-pin", "aerial-image-tags"},
 				substitute,
 			),
 			"services/prospera/prospera.yaml": string(rawYAML),
