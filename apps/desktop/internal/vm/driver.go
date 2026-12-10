@@ -21,7 +21,7 @@ const (
 	DefaultInstanceName     = "aerial"
 	DefaultCPUs             = 4
 	DefaultMemoryGiB        = 10
-	DefaultDiskGiB          = 30
+	DefaultDiskGiB          = 60
 	CompactCPUs             = 2
 	CompactMemoryGiB        = 8
 	DefaultWizardPort       = 30090
@@ -63,7 +63,7 @@ type VMConfig struct {
 	GatewayPort int    `json:"gateway_port"`
 }
 
-// DefaultVMConfig returns the standard VM resource profile (4 CPUs, 10 GiB RAM, 30 GiB sparse disk).
+// DefaultVMConfig returns the standard VM resource profile (4 CPUs, 10 GiB RAM, 60 GiB sparse disk).
 func DefaultVMConfig() VMConfig {
 	return VMConfig{
 		Name:        DefaultInstanceName,
@@ -76,7 +76,7 @@ func DefaultVMConfig() VMConfig {
 	}
 }
 
-// CompactVMConfig returns the compact VM resource profile (2 CPUs, 8 GiB RAM, 30 GiB sparse disk).
+// CompactVMConfig returns the compact VM resource profile (2 CPUs, 8 GiB RAM, 60 GiB sparse disk).
 func CompactVMConfig() VMConfig {
 	return VMConfig{
 		Name:        DefaultInstanceName,
