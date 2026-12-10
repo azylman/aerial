@@ -305,10 +305,6 @@ export default function DiscordStep() {
             },
           },
         }));
-        setFeedback({
-          variant: 'success',
-          message: `Verified Discord bot @${bot.username}.`,
-        });
       } catch (err: unknown) {
         if (verifySeqRef.current !== seq) return;
         setFeedback({ variant: 'error', message: (err as Error).message });
@@ -485,11 +481,11 @@ export default function DiscordStep() {
         <div className="channel-resolve-row channel-resolve-loading" role="status">
           Checking channel…
         </div>
-      ) : channelLookup.kind === 'resolved' ? (
+      ) : channelLookup.kind === 'resolved' && isFirstBoot && !hasChannelOptions ? (
         <div className="channel-verify-ok" role="status">
           {STRIP_CHECK_ICON}
           <span>
-            Verified — {botName} can access #{channelLookup.name}
+            #{channelLookup.name}
             {channelLookup.guildName ? ` in ${channelLookup.guildName}` : ''}
           </span>
         </div>
@@ -529,35 +525,37 @@ export default function DiscordStep() {
       <p className="step-help">
         Used for system alerts, test messages, starter routines, and app notifications.
       </p>
-      {hasChannelOptions ? (
-        <details className="help-disclosure">
-          <summary>Or enter Channel ID manually</summary>
-          <div className="manual-paste-body">{manualChannelInput}</div>
-        </details>
-      ) : (
-        <details className="help-disclosure">
-          <summary>Need help getting a Discord Channel ID?</summary>
-          <ol className="help-steps">
-            <li>
-              Open Discord and click <strong>User Settings</strong> (gear icon in the bottom-left
-              corner next to your username).
-            </li>
-            <li>
-              In the left sidebar under <strong>App Settings</strong>, open <strong>Advanced</strong>{' '}
-              and turn on <strong>Developer Mode</strong>.
-            </li>
-            <li>
-              Close Settings, right-click the text channel you want your assistant to use, and click{' '}
-              <strong>Copy Channel ID</strong>.
-            </li>
-            <li>
-              On mobile, tap your profile icon, open <strong>Settings</strong> →{' '}
-              <strong>Advanced</strong> → <strong>Developer Mode</strong>, then press and hold a
-              channel and tap <strong>Copy Channel ID</strong>.
-            </li>
-          </ol>
-        </details>
-      )}
+      {resolvedChannel === null ? (
+        hasChannelOptions ? (
+          <details className="help-disclosure">
+            <summary>Or enter Channel ID manually</summary>
+            <div className="manual-paste-body">{manualChannelInput}</div>
+          </details>
+        ) : (
+          <details className="help-disclosure">
+            <summary>Need help getting a Discord Channel ID?</summary>
+            <ol className="help-steps">
+              <li>
+                Open Discord and click <strong>User Settings</strong> (gear icon in the bottom-left
+                corner next to your username).
+              </li>
+              <li>
+                In the left sidebar under <strong>App Settings</strong>, open{' '}
+                <strong>Advanced</strong> and turn on <strong>Developer Mode</strong>.
+              </li>
+              <li>
+                Close Settings, right-click the text channel you want your assistant to use, and
+                click <strong>Copy Channel ID</strong>.
+              </li>
+              <li>
+                On mobile, tap your profile icon, open <strong>Settings</strong> →{' '}
+                <strong>Advanced</strong> → <strong>Developer Mode</strong>, then press and hold a
+                channel and tap <strong>Copy Channel ID</strong>.
+              </li>
+            </ol>
+          </details>
+        )
+      ) : null}
     </div>
   );
 
@@ -666,10 +664,12 @@ export default function DiscordStep() {
               />
             ) : null}
 
-            <details className="manual-paste-disclosure">
-              <summary>Replace Discord bot token</summary>
-              {tokenForm}
-            </details>
+            {!isFirstBoot ? (
+              <details className="manual-paste-disclosure">
+                <summary>Replace Discord bot token</summary>
+                {tokenForm}
+              </details>
+            ) : null}
           </>
         ) : (
           <>
