@@ -145,6 +145,99 @@ func TestSendRepoEvent(t *testing.T) {
 	}
 }
 
+func assertPolicySend(t *testing.T, wantPath string, validFn, invalidFn func(*Client) error) {
+	t.Helper()
+	srv := restateingresstest.New(t)
+	c := NewClient(srv.URL(), testOwner, "", "", nil)
+	require.NoError(t, validFn(c))
+	calls := srv.Calls()
+	require.Len(t, calls, 1)
+	assert.Equal(t, wantPath, calls[0].Path)
+	require.ErrorIs(t, invalidFn(c), ErrInvalidEvent)
+}
+
+func TestSendDeployPolicyHandlers(t *testing.T) {
+	t.Parallel()
+	ctx := WithEventIdentity(t.Context(), "flux:1")
+	assertPolicySend(t, "/PRDeployRouter/HandleDeployAlert/send",
+		func(c *Client) error {
+			return c.SendDeployAlertToRouter(ctx, prwire.DeployAlertEvent{
+				Event:          "sync_success",
+				Repo:           "aerial",
+				InvolvedObject: &prwire.FluxInvolvedObject{Kind: "Kustomization", Name: "core", Namespace: "flux-system"},
+			})
+		},
+		func(c *Client) error { return c.SendDeployAlertToRouter(ctx, prwire.DeployAlertEvent{}) },
+	)
+	assertPolicySend(t, "/PRObject/acme/aerial#7/HandleDeployAlert/send",
+		func(c *Client) error {
+			return c.SendPRDeployAlert(ctx, prwire.DeployAlertEvent{Event: "deploy_failed", Repo: "aerial", PRNumber: 7})
+		},
+		func(c *Client) error {
+			return c.SendPRDeployAlert(ctx, prwire.DeployAlertEvent{Event: "deploy_failed", Repo: "aerial"})
+		},
+	)
+	assertPolicySend(t, "/PRObject/acme/aerial#7/HandleMainWorkflowRun/send",
+		func(c *Client) error {
+			return c.SendPRMainWorkflowRun(ctx, prwire.MainWorkflowRunEvent{Repo: "aerial", PRNumber: 7, HeadSHA: "abc123", Status: "in_progress"})
+		},
+		func(c *Client) error {
+			return c.SendPRMainWorkflowRun(ctx, prwire.MainWorkflowRunEvent{Repo: "aerial", PRNumber: 7})
+		},
+	)
+	assertPolicySend(t, "/PRObject/acme/aerial#7/HandleBuildMetadataRefresh/send",
+		func(c *Client) error {
+			return c.SendPRBuildMetadataRefresh(ctx, prwire.BuildMetadataRefreshEvent{
+				Repo: "aerial", PRNumber: 7, HeadSHA: "abc123", RunID: 99,
+				CheckUpdatedFact: &prwire.PRLifecycleEvent{Event: "check_updated"},
+			})
+		},
+		func(c *Client) error {
+			return c.SendPRBuildMetadataRefresh(ctx, prwire.BuildMetadataRefreshEvent{Repo: "aerial", PRNumber: 7, HeadSHA: "abc123"})
+		},
+	)
+	assertPolicySend(t, "/RepoObject/acme/aerial/HandleDeployAlertBySHA/send",
+		func(c *Client) error {
+			return c.SendRepoDeployAlertBySHA(ctx, prwire.DeployAlertEvent{Event: "deploy_failed", Repo: "aerial", CommitSHA: "abc123"})
+		},
+		func(c *Client) error {
+			return c.SendRepoDeployAlertBySHA(ctx, prwire.DeployAlertEvent{Event: "deploy_failed", Repo: "aerial"})
+		},
+	)
+	assertPolicySend(t, "/RepoObject/acme/aerial/HandleMainWorkflowRunBySHA/send",
+		func(c *Client) error {
+			return c.SendRepoMainWorkflowRunBySHA(ctx, prwire.MainWorkflowRunEvent{Repo: "aerial", HeadSHA: "abc123", Status: "completed"})
+		},
+		func(c *Client) error {
+			return c.SendRepoMainWorkflowRunBySHA(ctx, prwire.MainWorkflowRunEvent{Repo: "aerial"})
+		},
+	)
+
+	// Unconfigured client and validation edge branches.
+	unconfigured := NewClient("", testOwner, "", "", nil)
+	require.ErrorContains(t, unconfigured.SendDeployAlertToRouter(ctx, prwire.DeployAlertEvent{Event: "sync_success", Repo: "aerial"}), "restate is not configured")
+	require.ErrorContains(t, unconfigured.SendPRDeployAlert(ctx, prwire.DeployAlertEvent{Event: "deploy_failed", Repo: "aerial", PRNumber: 7}), "restate is not configured")
+	require.ErrorContains(t, unconfigured.SendPRMainWorkflowRun(ctx, prwire.MainWorkflowRunEvent{Repo: "aerial", PRNumber: 7, HeadSHA: "abc123"}), "restate is not configured")
+	require.ErrorContains(t, unconfigured.SendPRBuildMetadataRefresh(ctx, prwire.BuildMetadataRefreshEvent{Repo: "aerial", PRNumber: 7, HeadSHA: "abc123", RunID: 99}), "restate is not configured")
+	require.ErrorContains(t, unconfigured.SendRepoDeployAlertBySHA(ctx, prwire.DeployAlertEvent{Event: "deploy_failed", Repo: "aerial", CommitSHA: "abc123"}), "restate is not configured")
+	require.ErrorContains(t, unconfigured.SendRepoMainWorkflowRunBySHA(ctx, prwire.MainWorkflowRunEvent{Repo: "aerial", HeadSHA: "abc123"}), "restate is not configured")
+
+	srv := restateingresstest.New(t)
+	noOwner := NewClient(srv.URL(), "", "", "", nil)
+	require.ErrorIs(t, noOwner.SendDeployAlertToRouter(ctx, prwire.DeployAlertEvent{Event: "sync_success", Repo: "aerial"}), ErrInvalidEvent)
+	require.ErrorIs(t, noOwner.SendDeployAlertToRouter(ctx, prwire.DeployAlertEvent{Event: "sync_success"}), ErrInvalidEvent)
+	require.ErrorIs(t, noOwner.SendPRDeployAlert(ctx, prwire.DeployAlertEvent{}), ErrInvalidEvent)
+	require.ErrorIs(t, noOwner.SendPRDeployAlert(ctx, prwire.DeployAlertEvent{Event: "deploy_failed", Repo: "aerial"}), ErrInvalidEvent)
+	require.ErrorIs(t, noOwner.SendPRMainWorkflowRun(ctx, prwire.MainWorkflowRunEvent{Repo: "aerial"}), ErrInvalidEvent)
+	require.ErrorIs(t, noOwner.SendPRMainWorkflowRun(ctx, prwire.MainWorkflowRunEvent{Repo: "acme/aerial"}), ErrInvalidEvent)
+	require.ErrorIs(t, noOwner.SendPRBuildMetadataRefresh(ctx, prwire.BuildMetadataRefreshEvent{Repo: "aerial"}), ErrInvalidEvent)
+	require.ErrorIs(t, noOwner.SendPRBuildMetadataRefresh(ctx, prwire.BuildMetadataRefreshEvent{Repo: "acme/aerial"}), ErrInvalidEvent)
+	require.ErrorIs(t, noOwner.SendPRBuildMetadataRefresh(ctx, prwire.BuildMetadataRefreshEvent{Repo: "acme/aerial", PRNumber: 7}), ErrInvalidEvent)
+	require.ErrorIs(t, noOwner.SendRepoDeployAlertBySHA(ctx, prwire.DeployAlertEvent{}), ErrInvalidEvent)
+	require.ErrorIs(t, noOwner.SendRepoDeployAlertBySHA(ctx, prwire.DeployAlertEvent{Event: "deploy_failed", Repo: "aerial"}), ErrInvalidEvent)
+	require.ErrorIs(t, noOwner.SendRepoMainWorkflowRunBySHA(ctx, prwire.MainWorkflowRunEvent{Repo: "aerial"}), ErrInvalidEvent)
+}
+
 func TestSendIdempotencyKey(t *testing.T) {
 	t.Parallel()
 	// Digests are the first 8 bytes of sha256 over the payload, derived

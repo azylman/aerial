@@ -441,9 +441,7 @@ func (s *RouterServer) handleFluxWebhook(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if flux.AlertPayloadRepo(alert) == "" {
-		alert.Repo = s.resolveFluxAlertSourceRepo(r.Context(), alert)
-	}
+	hasPayloadRepo := flux.AlertPayloadRepo(alert) != ""
 	deployEvt, ok := flux.TranslateFluxAlertToDeployEvent(alert)
 	if !ok {
 		slog.InfoContext(r.Context(), "[synapse] [flux] ignoring unhandled flux alert", "kind", alert.InvolvedObject.Kind, "name", alert.InvolvedObject.Name, "reason", alert.Reason, "severity", alert.Severity)
@@ -453,23 +451,21 @@ func (s *RouterServer) handleFluxWebhook(w http.ResponseWriter, r *http.Request)
 		})
 		return
 	}
+	if strings.TrimSpace(alert.InvolvedObject.Name) != "" {
+		inv := alert.InvolvedObject
+		deployEvt.InvolvedObject = &inv
+		if !hasPayloadRepo {
+			deployEvt.Repo = ""
+		}
+	}
 
-	// A bare payload repo, or the bare default for an alert naming none,
-	// gets the configured owner like every webhook repo.
-	deployEvt.Repo = githubapi.QualifyRepo(s.currentConfig().GitHubOwner, deployEvt.Repo)
+	// A bare payload repo gets the configured owner like every webhook repo;
+	// an alert with no payload repo leaves Repo empty so PRDeployRouter resolves
+	// it from InvolvedObject.
+	if deployEvt.Repo != "" {
+		deployEvt.Repo = githubapi.QualifyRepo(s.currentConfig().GitHubOwner, deployEvt.Repo)
+	}
 	s.enqueueOrProcessDeployEvent(w, r, deployEvt, "flux")
-}
-
-func (s *RouterServer) resolveFluxAlertSourceRepo(ctx context.Context, alert FluxAlertEvent) string {
-	if s.dispatcher == nil {
-		return ""
-	}
-	repo, err := s.dispatcher.ResolveFluxSourceRepo(ctx, alert.InvolvedObject)
-	if err != nil {
-		slog.WarnContext(ctx, "[synapse] [flux] error resolving source repo", "kind", alert.InvolvedObject.Kind, "namespace", alert.InvolvedObject.Namespace, "name", alert.InvolvedObject.Name, "error", err)
-		return ""
-	}
-	return repo
 }
 
 func (s *RouterServer) handleEventsWebhook(w http.ResponseWriter, r *http.Request) {
@@ -516,17 +512,6 @@ func (s *RouterServer) evaluateEventTriggers(ctx context.Context, source, eventT
 		return oops.In(errDomain).New("event bus not initialized")
 	}
 	return alerts.EvaluateEventTriggers(ctx, s.bus, source, eventType, targets, contextHeader)
-}
-
-func (s *RouterServer) evaluateFluxEventTriggers(ctx context.Context, evt DeployEvent) {
-	if s == nil || s.bus == nil {
-		return
-	}
-	alerts.EvaluateFluxEventTriggers(ctx, s.bus, model.DeployEvent{
-		Event:   evt.Event,
-		Repo:    evt.Repo,
-		Details: evt.Details,
-	})
 }
 
 func (s *RouterServer) evaluateGitHubEventTriggers(ctx context.Context, res *ResolvedGitHubEvent, body []byte) {
@@ -649,9 +634,6 @@ func RunServer(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config], o
 	}
 	defer stopJetStream()
 
-	stopWatcher := server.startKustomizationWatcher(ctx, dispatcher)
-	defer stopWatcher()
-
 	// Initialize and launch Discord Gateway consumer
 	stopDiscord, err := startDiscordGateway(ctx, server)
 	if err != nil {
@@ -709,8 +691,6 @@ func RunServer(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config], o
 	}
 
 	safeStopDiscord()
-
-	stopWatcher()
 
 	log.Println("[synapse] Server stopped")
 	return runErr

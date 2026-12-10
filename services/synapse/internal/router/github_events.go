@@ -19,6 +19,7 @@ import (
 	"github.com/azylman/aerial/services/synapse/internal/github"
 	"github.com/azylman/aerial/services/synapse/internal/metrics"
 	"github.com/azylman/aerial/services/synapse/internal/model"
+	"github.com/azylman/aerial/services/synapse/internal/restateclient"
 )
 
 // GitHub path: for every webhook job synapse is a Postgres-free edge. It
@@ -570,106 +571,57 @@ func (s *RouterServer) processOwnedPush(ctx context.Context, body []byte, res *R
 		}); err != nil {
 			return nil, err
 		}
-		if res.PRNumber > 0 && buildmeta.MetadataWorkflowPath(res.Repo) == "" {
-			if err := s.ownedCompleteNoDeploy(ctx, res.Repo, res.HeadSHA, res.PRNumber, res.Branch); err != nil {
-				return nil, err
-			}
-		}
 	}
 	return res, nil
 }
 
-// restateBuildMetadataStore backs the buildmeta consumer: lifecycle and snapshot reads come from PRObject.GetBuildLifecycle
-// and each recorded snapshot is sent as a HandleBuildMetadata event carrying
-// the optional fact.
-type restateBuildMetadataStore struct {
-	srv  *RouterServer
-	fact *prwire.PRLifecycleEvent
-}
-
-var _ buildmeta.PRMetadataRegistry = restateBuildMetadataStore{}
-
-func (st restateBuildMetadataStore) lifecycle(ctx context.Context, repo string, prNumber int) (prwire.BuildLifecycle, error) {
-	c, err := st.srv.restateClient()
-	if err != nil {
-		return prwire.BuildLifecycle{}, restateFailure(ctx, prwire.PRHandlerGetBuildLifecycle, err)
-	}
-	lc, err := c.GetBuildLifecycle(ctx, repo, prNumber)
-	if err != nil {
-		return prwire.BuildLifecycle{}, restateFailure(ctx, prwire.PRHandlerGetBuildLifecycle, err)
-	}
-	return lc, nil
-}
-
-func (st restateBuildMetadataStore) LoadPRBuildLifecycle(ctx context.Context, repo string, prNumber int) (model.PRBuildLifecycle, error) {
-	lc, err := st.lifecycle(ctx, repo, prNumber)
-	if err != nil || !lc.Found {
-		return model.PRBuildLifecycle{}, err
-	}
-	return model.PRBuildLifecycle{Status: lc.Status, HeadSHA: lc.HeadSHA, MergeSHA: lc.MergeSHA, Started: lc.Started}, nil
-}
-
-func (st restateBuildMetadataStore) LoadPRBuildMetadata(ctx context.Context, repo string, prNumber int) (prwire.BuildMetadata, bool, error) {
-	lc, err := st.lifecycle(ctx, repo, prNumber)
-	if err != nil || !lc.HasBuildMetadata || lc.BuildMetadata == nil {
-		return prwire.BuildMetadata{}, false, err
-	}
-	return *lc.BuildMetadata, true, nil
-}
-
-// RecordPRBuildMetadata sends the snapshot; PRObject applies its own
-// revision and ordering fence, so a sent snapshot reports updated.
-func (st restateBuildMetadataStore) RecordPRBuildMetadata(ctx context.Context, repo string, prNumber int, metadata prwire.BuildMetadata) (bool, error) {
-	snapshot := metadata
-	ev := prwire.PREvent{Repo: repo, PRNumber: prNumber, HeadSHA: metadata.SourceSHA, BuildMetadata: &snapshot}
-	if st.fact != nil {
-		ev.Facts = facts(*st.fact)
-	}
-	if err := st.srv.sendOwnedPR(ctx, prwire.PRHandlerBuildMetadata, ev); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-// ownedBuildConsumer builds the buildmeta consumer over the Restate store.
-func (s *RouterServer) ownedBuildConsumer(fact *prwire.PRLifecycleEvent) *buildmeta.Consumer {
-	return buildmeta.NewConsumer(s, restateBuildMetadataStore{srv: s, fact: fact})
-}
-
-// processOwnedBuildMetadataCheck ingests one transport check: the PR comes
-// from the payload or the commits API, the snapshot from GitHub, and the
-// check_updated fact rides the HandleBuildMetadata event.
+// processOwnedBuildMetadataCheck forwards one build-metadata transport check
+// to PRObject.HandleBuildMetadataRefresh.
 func (s *RouterServer) processOwnedBuildMetadataCheck(ctx context.Context, p GitHubCheckRunPayload, res *ResolvedGitHubEvent) error {
 	if buildmeta.MetadataWorkflowPath(strings.TrimSpace(res.Repo)) == "" {
 		return nil
 	}
 	resolveOwnedPayloadPR(res, p.CheckRun.PullRequests, "build_metadata")
 	s.resolveOwnedCommitPR(ctx, res)
-	if res.PRNumber <= 0 {
+	if res.PRNumber <= 0 || strings.TrimSpace(res.HeadSHA) == "" || prwire.IsZeroSHA(res.HeadSHA) || p.CheckRun.ID <= 0 {
 		return nil
 	}
 	fact := ownedFact(res, "check_updated", "")
-	if _, err := s.ownedBuildConsumer(&fact).RefreshPRBuildMetadata(ctx, res.Repo, res.PRNumber, res.HeadSHA); err != nil {
-		if errors.Is(err, buildmeta.ErrBuildMetadataMissing) {
-			logBuildMetadataWarning(ctx, "refreshing build metadata on check run", res.Repo, res.PRNumber, err)
-			return nil
-		}
-		return oops.In(errDomain).Wrapf(err, "refresh build metadata")
+	ev := prwire.BuildMetadataRefreshEvent{
+		Repo:             res.Repo,
+		HeadSHA:          res.HeadSHA,
+		PRNumber:         res.PRNumber,
+		RunID:            p.CheckRun.ID,
+		CheckUpdatedFact: &fact,
 	}
-	return nil
+	return s.restateSend(ctx, prwire.PRHandlerBuildMetadataRefresh, func(c *restateclient.Client) error {
+		return c.SendPRBuildMetadataRefresh(ctx, ev)
+	})
 }
 
-// refreshOwnedWorkflowRunBuildMetadata supersedes a stale attempt and
-// refreshes the snapshot for one producer workflow run of a known PR.
+// refreshOwnedWorkflowRunBuildMetadata forwards one producer workflow run
+// refresh to PRObject.HandleBuildMetadataRefresh.
 func (s *RouterServer) refreshOwnedWorkflowRunBuildMetadata(ctx context.Context, p GitHubWorkflowRunPayload, res *ResolvedGitHubEvent) error {
 	repo := strings.TrimSpace(res.Repo)
-	if res.PRNumber <= 0 || buildmeta.MetadataWorkflowPath(repo) == "" || (p.WorkflowRun.Path != "" && !buildmeta.IsMetadataWorkflowPath(repo, p.WorkflowRun.Path, p.WorkflowRun.Event)) {
+	headSHA := strings.TrimSpace(p.WorkflowRun.HeadSHA)
+	if res.PRNumber <= 0 || headSHA == "" || prwire.IsZeroSHA(headSHA) || p.WorkflowRun.ID <= 0 {
 		return nil
 	}
-	consumer := s.ownedBuildConsumer(nil)
-	consumer.SupersedeStaleBuildAttempt(ctx, repo, res.PRNumber, workflowRunEvent{ID: p.WorkflowRun.ID, Attempt: p.WorkflowRun.RunAttempt, HeadSHA: p.WorkflowRun.HeadSHA})
-	_, err := consumer.RefreshPRBuildMetadata(ctx, repo, res.PRNumber, p.WorkflowRun.HeadSHA)
-	return err
+	if buildmeta.MetadataWorkflowPath(repo) == "" || (p.WorkflowRun.Path != "" && !buildmeta.IsMetadataWorkflowPath(repo, p.WorkflowRun.Path, p.WorkflowRun.Event)) {
+		return nil
+	}
+	ev := prwire.BuildMetadataRefreshEvent{
+		Repo:         repo,
+		HeadSHA:      headSHA,
+		WorkflowPath: strings.TrimSpace(p.WorkflowRun.Path),
+		Event:        strings.TrimSpace(p.WorkflowRun.Event),
+		PRNumber:     res.PRNumber,
+		RunID:        p.WorkflowRun.ID,
+		RunAttempt:   p.WorkflowRun.RunAttempt,
+	}
+	return s.restateSend(ctx, prwire.PRHandlerBuildMetadataRefresh, func(c *restateclient.Client) error {
+		return c.SendPRBuildMetadataRefresh(ctx, ev)
+	})
 }
 
 // checkOutcomeHandler maps a check/workflow conclusion to its PRObject

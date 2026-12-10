@@ -345,8 +345,3 @@ func (s *RouterServer) failKustomizationRollout(ctx context.Context, pr Deployin
 	}
 	return nil
 }
-
-// newKustomizationRequests builds the reconcile request recorded for each ref, all requested at now.
-func newKustomizationRequests(refs []fluxKustomizationRef, now time.Time) map[string]prwire.KustomizationRequest {
-	return flux.NewKustomizationRequests(refs, now)
-}
