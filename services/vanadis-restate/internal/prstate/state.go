@@ -87,6 +87,11 @@ type PRState struct {
 	// AutoMergeStallCheckSeq debounces delayed auto-merge stall checks so
 	// only the latest qualifying check/approval/arming timer hits GitHub.
 	AutoMergeStallCheckSeq uint64
+
+	// ReleaseWorkflows are the post-merge release workflows observed for this PR,
+	// and CompletedReleaseWorkflows are the subset that succeeded on main.
+	ReleaseWorkflows          []string `json:"release_workflows,omitempty"`
+	CompletedReleaseWorkflows []string `json:"completed_release_workflows,omitempty"`
 }
 
 // NewPRState returns an empty PR state for repo#prNumber.

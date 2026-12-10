@@ -237,6 +237,12 @@ type PREvent struct {
 	// sweep; PRObject bypasses partial-Kustomization waits and marks the PR
 	// deployed.
 	Sweep bool `json:"sweep,omitempty"`
+	// ReleaseWorkflows are the post-merge release workflows observed for the PR;
+	// HandleDeployObserved records them.
+	ReleaseWorkflows []string `json:"release_workflows,omitempty"`
+	// CompletedReleaseWorkflows are the post-merge release workflows that
+	// succeeded on main; HandleRolloutProgress records them.
+	CompletedReleaseWorkflows []string `json:"completed_release_workflows,omitempty"`
 }
 
 // EriEffect is one rendered eri-bound effect. Synapse renders it from
