@@ -70,7 +70,7 @@ func seedSchedule(ctx context.Context, t *testing.T, db *sql.DB, seedType, sched
 		if !invalidCron {
 			cronExpr = "*/5 * * * *"
 		}
-		require.NoError(t, store.InsertHeartbeatSchedule(ctx, db, model.HeartbeatSchedule{
+		require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
 			ID:        scheduleID,
 			TargetID:  "100000000000000003",
 			CronExpr:  cronExpr,
@@ -78,7 +78,8 @@ func seedSchedule(ctx context.Context, t *testing.T, db *sql.DB, seedType, sched
 			Timezone:  "UTC",
 			NextRunAt: runAt,
 			Enabled:   enabled,
-		}), "InsertHeartbeatSchedule failed")
+			Silent:    true,
+		}), "InsertCronSchedule failed")
 		if hasActiveHB {
 			require.NoError(t, store.CreateScheduleRun(ctx, db, model.ScheduleRun{
 				ID:           "run-active-" + scheduleID,
@@ -893,11 +894,11 @@ func TestBackfillActiveSchedules(t *testing.T) {
 		require.NoError(t, store.InsertCronSchedule(ctx, db, c), "InsertCronSchedule failed")
 	}
 	require.NoError(t, store.InsertOneShotSchedule(ctx, db, model.OneShotSchedule{ID: "o-backfill-1", ThreadID: "100000000000000002", Prompt: "OneShot prompt", RunAt: now.Add(time.Hour)}), "InsertOneShotSchedule failed")
-	for _, hb := range []model.HeartbeatSchedule{
-		{ID: "hb-backfill-1", TargetID: "100000000000000003", CronExpr: "*/5 * * * *", Prompt: "Heartbeat prompt", NextRunAt: now.Add(time.Hour), Enabled: true},
-		{ID: "hb-backfill-disabled", TargetID: "100000000000000003", CronExpr: "*/5 * * * *", Prompt: "Heartbeat disabled", NextRunAt: now.Add(time.Hour), Enabled: false},
+	for _, hb := range []model.CronSchedule{
+		{ID: "hb-backfill-1", TargetID: "100000000000000003", CronExpr: "*/5 * * * *", Prompt: "Heartbeat prompt", NextRunAt: now.Add(time.Hour), Enabled: true, Silent: true},
+		{ID: "hb-backfill-disabled", TargetID: "100000000000000003", CronExpr: "*/5 * * * *", Prompt: "Heartbeat disabled", NextRunAt: now.Add(time.Hour), Enabled: false, Silent: true},
 	} {
-		require.NoError(t, store.InsertHeartbeatSchedule(ctx, db, hb), "InsertHeartbeatSchedule failed")
+		require.NoError(t, store.InsertCronSchedule(ctx, db, hb), "InsertCronSchedule failed")
 	}
 
 	called := 0

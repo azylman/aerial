@@ -348,7 +348,7 @@ func HandleScheduleHeartbeat(ctx context.Context, db *sql.DB, defaultTZ string, 
 	}
 
 	id := uuid.New().String()
-	hb := model.HeartbeatSchedule{
+	hb := model.CronSchedule{
 		ID:          id,
 		TargetID:    channelID,
 		TitlePrefix: titlePrefix,
@@ -358,11 +358,12 @@ func HandleScheduleHeartbeat(ctx context.Context, db *sql.DB, defaultTZ string, 
 		Effort:      effort,
 		NextRunAt:   nextRun,
 		Enabled:     true,
+		Silent:      true,
 		CreatedAt:   now,
 		Agent:       model.NormalizeAgent(agent),
 	}
 
-	if err = store.InsertHeartbeatSchedule(ctx, db, hb); err != nil {
+	if err = store.InsertCronSchedule(ctx, db, hb); err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "failed to persist heartbeat schedule")
 	}
 
@@ -391,7 +392,7 @@ func HandleScheduleHeartbeat(ctx context.Context, db *sql.DB, defaultTZ string, 
 	}, nil
 }
 
-func applyHeartbeatTimingUpdates(args map[string]any, sched *model.HeartbeatSchedule) (bool, error) {
+func applyHeartbeatTimingUpdates(args map[string]any, sched *model.CronSchedule) (bool, error) {
 	recompute := false
 	if cronExpr := getMapString(args, "cron_expr", "cron_expression"); cronExpr != "" {
 		if _, err := model.CalculateNextCronRun(cronExpr, sched.Timezone, time.Now().UTC()); err != nil {
@@ -416,7 +417,7 @@ func applyHeartbeatTimingUpdates(args map[string]any, sched *model.HeartbeatSche
 	return recompute, nil
 }
 
-func applyHeartbeatContentUpdates(args map[string]any, sched *model.HeartbeatSchedule) error {
+func applyHeartbeatContentUpdates(args map[string]any, sched *model.CronSchedule) error {
 	if channelID := getMapString(args, "channel_id", "target_id"); channelID != "" {
 		if !discordutil.IsSnowflake(strings.TrimSpace(channelID)) {
 			return oops.In(errDomain).Errorf("'channel_id' must be a valid numeric snowflake")
@@ -448,9 +449,12 @@ func HandleUpdateHeartbeat(ctx context.Context, db *sql.DB, args map[string]any,
 		return nil, oops.In(errDomain).Errorf("'id' is required")
 	}
 
-	sched, err := store.GetHeartbeatSchedule(ctx, db, id)
+	sched, err := store.GetCronSchedule(ctx, db, id)
 	if err != nil {
 		return nil, err
+	}
+	if !sched.Silent {
+		return nil, oops.In(errDomain).With("schedule_id", id).Errorf("heartbeat schedule %q not found", id)
 	}
 
 	if err = applyHeartbeatContentUpdates(args, sched); err != nil {
@@ -470,7 +474,7 @@ func HandleUpdateHeartbeat(ctx context.Context, db *sql.DB, args map[string]any,
 		sched.NextRunAt = nextRun
 	}
 
-	if err = store.UpdateHeartbeatSchedule(ctx, db, *sched); err != nil {
+	if err = store.UpdateCronSchedule(ctx, db, id, &sched.TargetID, &sched.Effort, &sched.CronExpr, &sched.Prompt, &sched.TitlePrefix, &sched.Timezone, &sched.NextRunAt, &sched.Enabled, nil); err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "failed to update heartbeat schedule")
 	}
 

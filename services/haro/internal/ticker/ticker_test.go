@@ -106,12 +106,12 @@ func seedOutcomeHeartbeat(ctx context.Context, t *testing.T, db *sql.DB, schedul
 	if scheduleID == "" || scheduleType != model.ScheduleTypeHeartbeat {
 		return
 	}
-	hb := model.HeartbeatSchedule{
+	hb := model.CronSchedule{
 		ID: scheduleID, TargetID: "1234567890", TitlePrefix: "HB Test",
 		CronExpr: "*/5 * * * *", Prompt: "prompt", Timezone: "UTC",
-		NextRunAt: now, Enabled: true,
+		NextRunAt: now, Enabled: true, Silent: true,
 	}
-	require.NoError(t, store.InsertHeartbeatSchedule(ctx, db, hb), "InsertHeartbeatSchedule failed")
+	require.NoError(t, store.InsertCronSchedule(ctx, db, hb), "InsertCronSchedule failed")
 }
 
 func seedOutcomeRun(ctx context.Context, t *testing.T, db *sql.DB, runID, dispatchID, scheduleType, scheduleID, status string, startedAt time.Time) {
@@ -227,8 +227,8 @@ func assertOutcomeWatermark(ctx context.Context, t *testing.T, db *sql.DB, tc di
 	if tc.orphanRun || tc.seedScheduleID == "" || tc.seedScheduleType != model.ScheduleTypeHeartbeat {
 		return
 	}
-	hb, err := store.GetHeartbeatSchedule(ctx, db, tc.seedScheduleID)
-	require.NoError(t, err, "GetHeartbeatSchedule failed")
+	hb, err := store.GetCronSchedule(ctx, db, tc.seedScheduleID)
+	require.NoError(t, err, "GetCronSchedule failed")
 	if tc.wantWatermarkTime == nil {
 		assert.Nil(t, hb.LastCompletedAt, "hb.LastCompletedAt")
 	} else if assert.NotNil(t, hb.LastCompletedAt, "hb.LastCompletedAt") {
@@ -402,22 +402,22 @@ func TestHeartbeatRunLifecycle(t *testing.T) {
 	}{
 		{
 			name: "completed outcome finalizes run and next tick uses its watermark", scheduleID: "hb-life-ok", outcomeStatus: "completed",
-			wantDispatchID: "heartbeat:hb-life-ok:2026-11-22T10:00:00Z", wantFirstMark: "none (initial run)", wantRunStatus: "completed",
+			wantDispatchID: "cron:hb-life-ok:2026-11-22T10:00:00Z", wantFirstMark: "none (initial run)", wantRunStatus: "completed",
 			wantSecondDispatch: true, wantSecondMark: "2026-11-22T10:01:00Z",
 		},
 		{
 			name: "failed outcome finalizes run but keeps initial watermark", scheduleID: "hb-life-fail", outcomeStatus: "failed",
-			wantDispatchID: "heartbeat:hb-life-fail:2026-11-22T10:00:00Z", wantFirstMark: "none (initial run)", wantRunStatus: "failed",
+			wantDispatchID: "cron:hb-life-fail:2026-11-22T10:00:00Z", wantFirstMark: "none (initial run)", wantRunStatus: "failed",
 			wantSecondDispatch: true, wantSecondMark: "none (initial run)",
 		},
 		{
 			name: "existing watermark is sent on the first fire", scheduleID: "hb-life-prior", seedWatermark: &priorWatermark, outcomeStatus: "completed",
-			wantDispatchID: "heartbeat:hb-life-prior:2026-11-22T10:00:00Z", wantFirstMark: "2026-11-21T08:00:00Z", wantRunStatus: "completed",
+			wantDispatchID: "cron:hb-life-prior:2026-11-22T10:00:00Z", wantFirstMark: "2026-11-21T08:00:00Z", wantRunStatus: "completed",
 			wantSecondDispatch: true, wantSecondMark: "2026-11-22T10:01:00Z",
 		},
 		{
 			name: "no outcome leaves run running and next tick skips", scheduleID: "hb-life-none",
-			wantDispatchID: "heartbeat:hb-life-none:2026-11-22T10:00:00Z", wantFirstMark: "none (initial run)", wantRunStatus: "running",
+			wantDispatchID: "cron:hb-life-none:2026-11-22T10:00:00Z", wantFirstMark: "none (initial run)", wantRunStatus: "running",
 		},
 	}
 	for _, tc := range tests {
@@ -451,14 +451,14 @@ func TestHeartbeatRunLifecycle(t *testing.T) {
 
 func seedLifecycleHeartbeat(ctx context.Context, t *testing.T, db *sql.DB, scheduleID string, due time.Time, watermark *time.Time) {
 	t.Helper()
-	require.NoError(t, store.InsertHeartbeatSchedule(ctx, db, model.HeartbeatSchedule{
+	require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
 		ID: scheduleID, TargetID: "100000000000000003", CronExpr: "*/5 * * * *",
-		Prompt: "Prompt heartbeat", Timezone: "UTC", NextRunAt: due, Enabled: true,
-	}), "InsertHeartbeatSchedule")
+		Prompt: "Prompt heartbeat", Timezone: "UTC", NextRunAt: due, Enabled: true, Silent: true,
+	}), "InsertCronSchedule")
 	if watermark == nil {
 		return
 	}
-	require.NoError(t, store.AdvanceHeartbeatLastCompletedAt(ctx, db, scheduleID, *watermark), "AdvanceHeartbeatLastCompletedAt")
+	require.NoError(t, store.AdvanceCronLastCompletedAt(ctx, db, scheduleID, *watermark), "AdvanceCronLastCompletedAt")
 }
 
 // deliverLifecycleOutcome feeds eri's dispatch outcome for dispatchID through HandleDispatchOutcome; empty status delivers nothing.
@@ -536,7 +536,7 @@ func TestCalculateOutcomeTiming(t *testing.T) {
 	}
 }
 
-func TestAdvanceHeartbeatWatermark(t *testing.T) {
+func TestAdvanceCronWatermark(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 14, 1, 0, 0, 0, time.UTC)
 	tests := []struct {
@@ -551,7 +551,8 @@ func TestAdvanceHeartbeatWatermark(t *testing.T) {
 	}{
 		{name: "completed heartbeat advances watermark", seedSchedule: true, scheduleID: "hb-wm-1", scheduleType: model.ScheduleTypeHeartbeat, status: model.StatusCompleted, startedAt: now, wantWatermark: &now},
 		{name: "failed heartbeat leaves watermark unset", seedSchedule: true, scheduleID: "hb-wm-2", scheduleType: model.ScheduleTypeHeartbeat, status: model.StatusFailed, startedAt: now},
-		{name: "completed cron leaves heartbeat watermark unset", seedSchedule: true, scheduleID: "hb-wm-3", scheduleType: model.ScheduleTypeCron, status: model.StatusCompleted, startedAt: now},
+		{name: "completed cron advances watermark", seedSchedule: true, scheduleID: "hb-wm-3", scheduleType: model.ScheduleTypeCron, status: model.StatusCompleted, startedAt: now, wantWatermark: &now},
+		{name: "completed oneshot leaves watermark unset", seedSchedule: true, scheduleID: "hb-wm-3b", scheduleType: model.ScheduleTypeOneShot, status: model.StatusCompleted, startedAt: now},
 		{name: "zero startedAt leaves watermark unset", seedSchedule: true, scheduleID: "hb-wm-4", scheduleType: model.ScheduleTypeHeartbeat, status: model.StatusCompleted},
 		{name: "missing schedule logs without failing", scheduleID: "hb-wm-missing", scheduleType: model.ScheduleTypeHeartbeat, status: model.StatusCompleted, startedAt: now, wantNoSchedule: true},
 	}
@@ -562,20 +563,20 @@ func TestAdvanceHeartbeatWatermark(t *testing.T) {
 			db := openTickerTestDB(t)
 			ctx := context.Background()
 			if tc.seedSchedule {
-				hb := model.HeartbeatSchedule{
+				hb := model.CronSchedule{
 					ID: tc.scheduleID, TargetID: "1234567890", TitlePrefix: "WM",
 					CronExpr: "*/5 * * * *", Prompt: "p", Timezone: "UTC",
-					NextRunAt: now, Enabled: true,
+					NextRunAt: now, Enabled: true, Silent: true,
 				}
-				require.NoError(t, store.InsertHeartbeatSchedule(ctx, db, hb), "InsertHeartbeatSchedule failed")
+				require.NoError(t, store.InsertCronSchedule(ctx, db, hb), "InsertCronSchedule failed")
 			}
 			run := &model.ScheduleRun{ScheduleID: tc.scheduleID, ScheduleType: tc.scheduleType}
-			advanceHeartbeatWatermark(ctx, db, run, tc.status, tc.startedAt)
+			advanceCronWatermark(ctx, db, run, tc.status, tc.startedAt)
 			if tc.wantNoSchedule {
 				return
 			}
-			loaded, err := store.GetHeartbeatSchedule(ctx, db, tc.scheduleID)
-			require.NoError(t, err, "GetHeartbeatSchedule failed")
+			loaded, err := store.GetCronSchedule(ctx, db, tc.scheduleID)
+			require.NoError(t, err, "GetCronSchedule failed")
 			if tc.wantWatermark == nil {
 				assert.Nil(t, loaded.LastCompletedAt, "LastCompletedAt")
 			} else if assert.NotNil(t, loaded.LastCompletedAt, "LastCompletedAt") {

@@ -78,7 +78,6 @@ func NormalizeAgent(name string) string {
 type ScheduleSummaryMetrics struct {
 	TotalActive    int        `json:"total_active"`
 	CronCount      int        `json:"cron_count"`
-	HeartbeatCount int        `json:"heartbeat_count"`
 	OneShotCount   int        `json:"one_shot_count"`
 	TotalRuns24h   int        `json:"total_runs_24h"`
 	NextRunAt      *time.Time `json:"next_run_at"`
@@ -116,6 +115,7 @@ type CronSchedule struct {
 	Enabled         bool       `json:"enabled"`
 	CreatedAt       time.Time  `json:"created_at"`
 	Effort          string     `json:"effort,omitempty"`
+	Silent          bool       `json:"silent,omitempty"`
 	LastCompletedAt *time.Time `json:"last_completed_at,omitempty"`
 }
 
@@ -130,9 +130,6 @@ type OneShotSchedule struct {
 	Effort    string    `json:"effort,omitempty"`
 	Silent    bool      `json:"silent,omitempty"`
 }
-
-// HeartbeatSchedule is a silent polling schedule row (same shape as cron).
-type HeartbeatSchedule = CronSchedule
 
 // EventMatcher identifies a single (source, target, event_type) subscription
 // attached to an EventTrigger.
@@ -202,7 +199,7 @@ func CancelIdempotencyKey(id string, dueAt time.Time) string {
 }
 
 // BuildHeartbeatPrompt wraps a raw heartbeat prompt with runtime instructions for the LLM.
-func BuildHeartbeatPrompt(hb HeartbeatSchedule, currentCheck ...time.Time) string {
+func BuildHeartbeatPrompt(hb CronSchedule, currentCheck ...time.Time) string {
 	targetID := strings.TrimSpace(hb.TargetID)
 	title := strings.TrimSpace(hb.TitlePrefix)
 	if title == "" {
@@ -654,22 +651,21 @@ func FormatCronDescription(cronExpr string) string {
 
 // CronScheduleWithDesc is a recurring schedule serialized with a cron description.
 type CronScheduleWithDesc struct {
-	ID              string    `json:"id"`
-	TargetID        string    `json:"target_id,omitempty"`
-	ChannelID       string    `json:"channel_id"`
-	TitlePrefix     string    `json:"title_prefix"`
-	CronExpr        string    `json:"cron_expr"`
-	CronDescription string    `json:"cron_description"`
-	Prompt          string    `json:"prompt"`
-	Timezone        string    `json:"timezone"`
-	NextRunAt       time.Time `json:"next_run_at"`
-	Enabled         bool      `json:"enabled"`
-	CreatedAt       time.Time `json:"created_at"`
-	Effort          string    `json:"effort,omitempty"`
+	ID              string     `json:"id"`
+	TargetID        string     `json:"target_id,omitempty"`
+	ChannelID       string     `json:"channel_id"`
+	TitlePrefix     string     `json:"title_prefix"`
+	CronExpr        string     `json:"cron_expr"`
+	CronDescription string     `json:"cron_description"`
+	Prompt          string     `json:"prompt"`
+	Timezone        string     `json:"timezone"`
+	NextRunAt       time.Time  `json:"next_run_at"`
+	Enabled         bool       `json:"enabled"`
+	CreatedAt       time.Time  `json:"created_at"`
+	Effort          string     `json:"effort,omitempty"`
+	Silent          bool       `json:"silent,omitempty"`
+	LastCompletedAt *time.Time `json:"last_completed_at,omitempty"`
 }
-
-// HeartbeatScheduleWithDesc is a heartbeat schedule serialized with a cron description.
-type HeartbeatScheduleWithDesc = CronScheduleWithDesc
 
 // OneShotScheduleJSON is a one-shot schedule serialized for list responses.
 type OneShotScheduleJSON struct {
@@ -684,12 +680,11 @@ type OneShotScheduleJSON struct {
 
 // SchedulesResponse is the serialized /schedules response envelope.
 type SchedulesResponse struct {
-	Status     string                      `json:"status"`
-	SystemTime time.Time                   `json:"system_time"`
-	Summary    ScheduleSummaryMetrics      `json:"summary"`
-	Crons      []CronScheduleWithDesc      `json:"crons"`
-	Heartbeats []HeartbeatScheduleWithDesc `json:"heartbeats"`
-	OneShots   []OneShotScheduleJSON       `json:"one_shots"`
+	Status     string                 `json:"status"`
+	SystemTime time.Time              `json:"system_time"`
+	Summary    ScheduleSummaryMetrics `json:"summary"`
+	Crons      []CronScheduleWithDesc `json:"crons"`
+	OneShots   []OneShotScheduleJSON  `json:"one_shots"`
 }
 
 // ScheduleRunsResponse is the serialized /schedules/runs response envelope.
@@ -701,7 +696,7 @@ type ScheduleRunsResponse struct {
 	Runs   []ScheduleRunJSON `json:"runs"`
 }
 
-func buildRecurringScheduleWithDesc(id, targetID, titlePrefix, cronExpr, prompt, timezone, effort string, nextRunAt, createdAt time.Time, enabled bool) CronScheduleWithDesc {
+func buildRecurringScheduleWithDesc(id, targetID, titlePrefix, cronExpr, prompt, timezone, effort string, nextRunAt, createdAt time.Time, enabled, silent bool, lastCompletedAt *time.Time) CronScheduleWithDesc {
 	return CronScheduleWithDesc{
 		ID:              id,
 		TargetID:        targetID,
@@ -715,6 +710,8 @@ func buildRecurringScheduleWithDesc(id, targetID, titlePrefix, cronExpr, prompt,
 		Enabled:         enabled,
 		CreatedAt:       createdAt,
 		Effort:          effort,
+		Silent:          silent,
+		LastCompletedAt: lastCompletedAt,
 	}
 }
 
@@ -723,21 +720,10 @@ func FormatCronSchedulesWithDesc(raw []CronSchedule) []CronScheduleWithDesc {
 	crons := make([]CronScheduleWithDesc, 0, len(raw))
 	for _, c := range raw {
 		crons = append(crons, buildRecurringScheduleWithDesc(
-			c.ID, c.TargetID, c.TitlePrefix, c.CronExpr, c.Prompt, c.Timezone, c.Effort, c.NextRunAt, c.CreatedAt, c.Enabled,
+			c.ID, c.TargetID, c.TitlePrefix, c.CronExpr, c.Prompt, c.Timezone, c.Effort, c.NextRunAt, c.CreatedAt, c.Enabled, c.Silent, c.LastCompletedAt,
 		))
 	}
 	return crons
-}
-
-// FormatHeartbeatSchedulesWithDesc converts raw HeartbeatSchedule records into serialized HeartbeatScheduleWithDesc items.
-func FormatHeartbeatSchedulesWithDesc(raw []HeartbeatSchedule) []HeartbeatScheduleWithDesc {
-	heartbeats := make([]HeartbeatScheduleWithDesc, 0, len(raw))
-	for _, h := range raw {
-		heartbeats = append(heartbeats, buildRecurringScheduleWithDesc(
-			h.ID, h.TargetID, h.TitlePrefix, h.CronExpr, h.Prompt, h.Timezone, h.Effort, h.NextRunAt, h.CreatedAt, h.Enabled,
-		))
-	}
-	return heartbeats
 }
 
 // FormatOneShotSchedulesJSON converts raw OneShotSchedule records into serialized OneShotScheduleJSON items.
