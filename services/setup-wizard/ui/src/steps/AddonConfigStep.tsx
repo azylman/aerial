@@ -355,6 +355,49 @@ export default function AddonConfigStep() {
                   autoComplete="off"
                 />
               </div>
+            </div>
+            <details className="help-disclosure">
+              <summary>Need help creating a Google OAuth Client ID and Secret?</summary>
+              <ol className="help-steps">
+                <li>
+                  Open the{' '}
+                  <a
+                    href="https://console.cloud.google.com/apis/library"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Google Cloud API Library
+                  </a>
+                  , create or select a project, and enable <strong>Gmail API</strong> and{' '}
+                  <strong>Google Calendar API</strong>.
+                </li>
+                <li>
+                  Configure the{' '}
+                  <a
+                    href="https://console.cloud.google.com/apis/credentials/consent"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    OAuth consent screen
+                  </a>{' '}
+                  (add your email as a test user if the app is in testing mode).
+                </li>
+                <li>
+                  Open{' '}
+                  <a
+                    href="https://console.cloud.google.com/apis/credentials"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Google Cloud Credentials
+                  </a>
+                  , click <strong>Create Credentials → OAuth client ID</strong>, choose{' '}
+                  <strong>Web application</strong>, and copy the <strong>Client ID</strong> and{' '}
+                  <strong>Client Secret</strong> above.
+                </li>
+              </ol>
+            </details>
+            <div className="grid-2">
               <div className="field">
                 <label className="form-label" htmlFor="google-primary-email">
                   Primary Email (optional)
@@ -409,33 +452,6 @@ export default function AddonConfigStep() {
                 </span>
               </label>
             </div>
-            <details className="help-disclosure">
-              <summary>Need help creating a Google OAuth Client ID and Secret?</summary>
-              <ol className="help-steps">
-                <li>
-                  Open the{' '}
-                  <a
-                    href="https://console.cloud.google.com/apis/credentials"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Google Cloud Console
-                  </a>{' '}
-                  and create or select a project.
-                </li>
-                <li>
-                  Under <strong>APIs &amp; Services → Library</strong>, enable the{' '}
-                  <strong>Gmail API</strong> and <strong>Google Calendar API</strong>, then configure
-                  the <strong>OAuth consent screen</strong> (add your email as a test user if the app
-                  is in testing mode).
-                </li>
-                <li>
-                  Go to <strong>Credentials → Create Credentials → OAuth client ID</strong>, choose{' '}
-                  <strong>Web application</strong>, and copy the <strong>Client ID</strong> and{' '}
-                  <strong>Client Secret</strong> above.
-                </li>
-              </ol>
-            </details>
           </>
         ) : null}
 
@@ -517,6 +533,26 @@ export default function AddonConfigStep() {
                     />
                   </div>
                 </div>
+                <details className="help-disclosure">
+                  <summary>Need help creating a Bluesky App Password?</summary>
+                  <ol className="help-steps">
+                    <li>
+                      Open{' '}
+                      <a
+                        href="https://bsky.app/settings/app-passwords"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Bluesky App Passwords
+                      </a>{' '}
+                      and click <strong>Add App Password</strong>.
+                    </li>
+                    <li>
+                      Give it a name (for example, <strong>{assistantName}</strong>), enable direct
+                      messages if desired, and paste the generated password above.
+                    </li>
+                  </ol>
+                </details>
                 <div className="switch-group">
                   <label className="switch-row">
                     <span className="switch-label">Require approval before posting</span>
@@ -590,20 +626,41 @@ export default function AddonConfigStep() {
                   autoComplete="off"
                 />
               </div>
-              <div className="field">
-                <label className="form-label" htmlFor="x-callback-base">
-                  HTTPS Callback Base URL
-                </label>
-                <input
-                  id="x-callback-base"
-                  type="url"
-                  className="form-input"
-                  value={xCallbackBaseUrl}
-                  onChange={(e) => setXCallbackBaseUrl(e.target.value)}
-                  placeholder="https://oauth.example.com"
-                  required
-                />
-              </div>
+            </div>
+            <details className="help-disclosure">
+              <summary>Need help creating an X OAuth Client ID and Secret?</summary>
+              <ol className="help-steps">
+                <li>
+                  Open the{' '}
+                  <a
+                    href="https://developer.x.com/en/portal/dashboard"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    X Developer Portal
+                  </a>{' '}
+                  and select your project app.
+                </li>
+                <li>
+                  Enable <strong>User authentication settings</strong> with <strong>OAuth 2.0</strong>{' '}
+                  (Web App), add your HTTPS callback URL, and paste the <strong>Client ID</strong> and{' '}
+                  <strong>Client Secret</strong> above.
+                </li>
+              </ol>
+            </details>
+            <div className="field">
+              <label className="form-label" htmlFor="x-callback-base">
+                HTTPS Callback Base URL
+              </label>
+              <input
+                id="x-callback-base"
+                type="url"
+                className="form-input"
+                value={xCallbackBaseUrl}
+                onChange={(e) => setXCallbackBaseUrl(e.target.value)}
+                placeholder="https://oauth.example.com"
+                required
+              />
             </div>
             <div className="account-list">
               <div className="panel-subhead">
@@ -669,65 +726,102 @@ export default function AddonConfigStep() {
         ) : null}
 
         {currentAddon === 'homeassistant' ? (
-          <div className="grid-2">
-            <div className="field">
-              <label className="form-label" htmlFor="ha-url">
-                Home Assistant URL
-              </label>
-              <input
-                id="ha-url"
-                type="url"
-                className="form-input"
-                value={haUrl}
-                onChange={(e) => setHaUrl(e.target.value)}
-                placeholder="http://homeassistant.local:8123"
-                required
-              />
+          <>
+            <div className="grid-2">
+              <div className="field">
+                <label className="form-label" htmlFor="ha-url">
+                  Home Assistant URL
+                </label>
+                <input
+                  id="ha-url"
+                  type="url"
+                  className="form-input"
+                  value={haUrl}
+                  onChange={(e) => setHaUrl(e.target.value)}
+                  placeholder="http://homeassistant.local:8123"
+                  required
+                />
+              </div>
+              <div className="field">
+                <div className="field-label-row">
+                  <label className="form-label" htmlFor="ha-token">
+                    Long-Lived Access Token
+                  </label>
+                  {configuredKeys['HA_TOKEN'] ? (
+                    <span className="badge badge-ok">Configured</span>
+                  ) : null}
+                </div>
+                <input
+                  id="ha-token"
+                  type="password"
+                  className="form-input"
+                  value={haToken}
+                  onChange={(e) => setHaToken(e.target.value)}
+                  placeholder="Paste token"
+                  autoComplete="off"
+                  required
+                />
+              </div>
             </div>
+            <details className="help-disclosure">
+              <summary>Need help creating a Long-Lived Access Token?</summary>
+              <ol className="help-steps">
+                <li>
+                  Open Home Assistant, click your profile at the bottom of the sidebar, and switch to
+                  the <strong>Security</strong> tab.
+                </li>
+                <li>
+                  Under <strong>Long-lived access tokens</strong>, click <strong>Create token</strong>,
+                  name it <strong>{assistantName}</strong>, and paste it above.
+                </li>
+              </ol>
+            </details>
+          </>
+        ) : null}
+
+        {currentAddon === 'cloudflare' ? (
+          <>
             <div className="field">
               <div className="field-label-row">
-                <label className="form-label" htmlFor="ha-token">
-                  Long-Lived Access Token
+                <label className="form-label" htmlFor="cf-token">
+                  Cloudflare API Token
                 </label>
-                {configuredKeys['HA_TOKEN'] ? (
+                {configuredKeys['CLOUDFLARE_MCP_TOKEN'] ? (
                   <span className="badge badge-ok">Configured</span>
                 ) : null}
               </div>
               <input
-                id="ha-token"
+                id="cf-token"
                 type="password"
                 className="form-input"
-                value={haToken}
-                onChange={(e) => setHaToken(e.target.value)}
+                value={cfToken}
+                onChange={(e) => setCfToken(e.target.value)}
                 placeholder="Paste token"
                 autoComplete="off"
                 required
               />
             </div>
-          </div>
-        ) : null}
-
-        {currentAddon === 'cloudflare' ? (
-          <div className="field">
-            <div className="field-label-row">
-              <label className="form-label" htmlFor="cf-token">
-                Cloudflare API Token
-              </label>
-              {configuredKeys['CLOUDFLARE_MCP_TOKEN'] ? (
-                <span className="badge badge-ok">Configured</span>
-              ) : null}
-            </div>
-            <input
-              id="cf-token"
-              type="password"
-              className="form-input"
-              value={cfToken}
-              onChange={(e) => setCfToken(e.target.value)}
-              placeholder="Paste token"
-              autoComplete="off"
-              required
-            />
-          </div>
+            <details className="help-disclosure">
+              <summary>Need help creating a Cloudflare API Token?</summary>
+              <ol className="help-steps">
+                <li>
+                  Open{' '}
+                  <a
+                    href="https://dash.cloudflare.com/profile/api-tokens"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Cloudflare API Tokens
+                  </a>{' '}
+                  and click <strong>Create Token</strong>.
+                </li>
+                <li>
+                  Grant the permissions you want (such as <strong>Zone → DNS → Edit</strong> or{' '}
+                  <strong>Workers</strong>), create the token, and paste it above.
+                </li>
+              </ol>
+            </details>
+          </>
         ) : null}
 
         {currentAddon === 'custom' ? (
