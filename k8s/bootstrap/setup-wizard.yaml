@@ -238,19 +238,19 @@ spec:
             sizeLimit: 64Mi
           name: tmp
         - image:
-            pullPolicy: IfNotPresent
+            pullPolicy: Always
             reference: ghcr.io/azylman/aerial-harness-agy:latest
           name: harness-agy
         - image:
-            pullPolicy: IfNotPresent
+            pullPolicy: Always
             reference: ghcr.io/azylman/aerial-harness-muse:latest
           name: harness-muse
         - image:
-            pullPolicy: IfNotPresent
+            pullPolicy: Always
             reference: ghcr.io/azylman/aerial-harness-claude:latest
           name: harness-claude
         - image:
-            pullPolicy: IfNotPresent
+            pullPolicy: Always
             reference: ghcr.io/azylman/aerial-harness-codex:latest
           name: harness-codex
 ---

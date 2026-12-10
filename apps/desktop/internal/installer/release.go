@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/samber/oops"
@@ -26,6 +25,7 @@ const (
 	DefaultBaseURL         = "https://github.com/azylman/aerial/releases/download"
 	DefaultReleasesFeedURL = "https://github.com/azylman/aerial/releases.atom"
 	DefaultMinFreeBytes    = 10 * 1024 * 1024 * 1024 // 10 GiB
+	DefaultAssetSuffix     = ".qcow2"
 	sumsFileName           = "SHA256SUMS"
 )
 
@@ -42,6 +42,7 @@ type DiskSpaceChecker func(dir string) (uint64, error)
 type ReleaseFetcherConfig struct {
 	BaseURL         string
 	ReleasesFeedURL string
+	AssetSuffix     string
 	HTTPClient      *http.Client
 	MinFreeBytes    uint64
 	DiskSpace       DiskSpaceChecker
@@ -52,6 +53,7 @@ type ReleaseFetcherConfig struct {
 type ReleaseFetcher struct {
 	baseURL         string
 	releasesFeedURL string
+	assetSuffix     string
 	httpClient      *http.Client
 	minFreeBytes    uint64
 	diskSpace       DiskSpaceChecker
@@ -80,6 +82,10 @@ func NewReleaseFetcher(cfg ReleaseFetcherConfig) *ReleaseFetcher {
 	if minFree == 0 {
 		minFree = DefaultMinFreeBytes
 	}
+	assetSuffix := strings.TrimSpace(cfg.AssetSuffix)
+	if assetSuffix == "" {
+		assetSuffix = DefaultAssetSuffix
+	}
 	diskSpace := cfg.DiskSpace
 	if diskSpace == nil {
 		diskSpace = defaultDiskSpaceChecker
@@ -87,6 +93,7 @@ func NewReleaseFetcher(cfg ReleaseFetcherConfig) *ReleaseFetcher {
 	return &ReleaseFetcher{
 		baseURL:         baseURL,
 		releasesFeedURL: releasesFeedURL,
+		assetSuffix:     assetSuffix,
 		httpClient:      client,
 		minFreeBytes:    minFree,
 		diskSpace:       diskSpace,
@@ -110,21 +117,22 @@ func (f *ReleaseFetcher) emitStage(stage, message string, partIndex, partCount i
 	}
 }
 
-func defaultDiskSpaceChecker(dir string) (uint64, error) {
-	var stat syscall.Statfs_t
-	if err := syscall.Statfs(dir, &stat); err != nil {
-		return 0, oops.In(errDomain).With("dir", dir).Wrapf(err, "statfs failed")
-	}
-	return stat.Bavail * uint64(stat.Bsize), nil
-}
-
 // AssetName returns the expected qcow2 release asset filename for the given architecture.
 func AssetName(arch string) (string, error) {
+	return AssetNameWithSuffix(arch, DefaultAssetSuffix)
+}
+
+// AssetNameWithSuffix returns the expected release asset filename for the given architecture and suffix.
+func AssetNameWithSuffix(arch, suffix string) (string, error) {
+	suffix = strings.TrimSpace(suffix)
+	if suffix == "" {
+		suffix = DefaultAssetSuffix
+	}
 	switch strings.ToLower(strings.TrimSpace(arch)) {
 	case "arm64", "aarch64":
-		return "aerial-k3s-arm64.qcow2", nil
+		return "aerial-k3s-arm64" + suffix, nil
 	case "amd64", "x86_64":
-		return "aerial-k3s-amd64.qcow2", nil
+		return "aerial-k3s-amd64" + suffix, nil
 	default:
 		return "", oops.In(errDomain).With("arch", arch).Errorf("unsupported release architecture %q", arch)
 	}
@@ -287,7 +295,7 @@ func (f *ReleaseFetcher) Fetch(ctx context.Context, version, arch, destDir strin
 	if strings.TrimSpace(destDir) == "" {
 		return "", oops.In(errDomain).New("destination directory is required")
 	}
-	asset, err := AssetName(arch)
+	asset, err := AssetNameWithSuffix(arch, f.assetSuffix)
 	if err != nil {
 		return "", err
 	}
