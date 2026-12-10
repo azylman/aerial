@@ -19,8 +19,14 @@ import (
 // Frozen Restate service names. Every agent's PRs live in these single
 // objects: the owning agent is PRState data, never part of the service name.
 const (
-	PRObjectServiceName   = "PRObject"
-	RepoObjectServiceName = "RepoObject"
+	PRObjectServiceName       = "PRObject"
+	RepoObjectServiceName     = "RepoObject"
+	PRDeployRouterServiceName = "PRDeployRouter"
+)
+
+// PRDeployRouter handler names.
+const (
+	DeployRouterHandlerAlert = "HandleDeployAlert"
 )
 
 // Effect kinds for journaled external effects. Each effect fires at most once
@@ -115,10 +121,14 @@ const (
 	// PRHandlerRegister and PRHandlerRetryReadiness are the exclusive
 	// request-response calls; PRHandlerGetDeployView and
 	// PRHandlerGetBuildLifecycle are the shared read-only queries.
-	PRHandlerRegister          = "Register"
-	PRHandlerRetryReadiness    = "RetryReadiness"
-	PRHandlerGetDeployView     = "GetDeployView"
-	PRHandlerGetBuildLifecycle = "GetBuildLifecycle"
+	PRHandlerRegister             = "Register"
+	PRHandlerRetryReadiness       = "RetryReadiness"
+	PRHandlerGetDeployView        = "GetDeployView"
+	PRHandlerGetBuildLifecycle    = "GetBuildLifecycle"
+	PRHandlerDeployAlert          = "HandleDeployAlert"
+	PRHandlerMainWorkflowRun      = "HandleMainWorkflowRun"
+	PRHandlerBuildMetadataRefresh = "HandleBuildMetadataRefresh"
+	PRHandlerCheckRollout         = "HandleCheckRollout"
 )
 
 // RepoObject handler names.
@@ -157,6 +167,9 @@ const (
 	// read-only queries.
 	RepoHandlerResolvePRBySHA = "ResolvePRBySHA"
 	RepoHandlerListRollouts   = "ListRollouts"
+
+	RepoHandlerDeployAlertBySHA     = "HandleDeployAlertBySHA"
+	RepoHandlerMainWorkflowRunBySHA = "HandleMainWorkflowRunBySHA"
 )
 
 // IsZeroSHA reports whether sha is empty or consists entirely of '0' characters.
@@ -490,6 +503,70 @@ type RetryReadinessResponse struct {
 	Status    int                             `json:"status"`
 	Requests  map[string]KustomizationRequest `json:"kustomization_requests,omitempty"`
 	EffectKey string                          `json:"effect_key,omitempty"`
+}
+
+// FluxInvolvedObject identifies the Kubernetes or Flux resource named in a
+// deploy alert.
+type FluxInvolvedObject struct {
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+}
+
+// DeployAlertEvent is the normalized deploy-alert payload forwarded by synapse
+// to PRDeployRouter.HandleDeployAlert, PRObject.HandleDeployAlert, or
+// RepoObject.HandleDeployAlertBySHA.
+type DeployAlertEvent struct {
+	Event           string              `json:"event"`
+	Status          string              `json:"status"`
+	SourceKind      string              `json:"source_kind"`
+	Repo            string              `json:"repo"`
+	CommitSHA       string              `json:"commit_sha"`
+	JobName         string              `json:"job_name"`
+	Details         string              `json:"details"`
+	TargetID        string              `json:"target_id"`
+	PRNumber        int                 `json:"pr_number"`
+	ExpectedJobs    []string            `json:"expected_jobs,omitempty"`
+	InvolvedObject  *FluxInvolvedObject `json:"involved_object,omitempty"`
+	SystemChannelID string              `json:"system_channel_id,omitempty"`
+}
+
+// MainWorkflowRunEvent is the normalized main-branch workflow_run payload
+// forwarded by synapse to PRObject.HandleMainWorkflowRun or
+// RepoObject.HandleMainWorkflowRunBySHA.
+type MainWorkflowRunEvent struct {
+	Repo         string `json:"repo"`
+	HeadSHA      string `json:"head_sha"`
+	Branch       string `json:"branch"`
+	WorkflowName string `json:"workflow_name"`
+	WorkflowPath string `json:"workflow_path"`
+	Event        string `json:"event"`
+	Status       string `json:"status"`
+	Conclusion   string `json:"conclusion"`
+	PRNumber     int    `json:"pr_number"`
+	RunID        int64  `json:"run_id"`
+	RunAttempt   int    `json:"run_attempt"`
+	DefaultOwner bool   `json:"default_owner"`
+}
+
+// BuildMetadataRefreshEvent is the normalized build-metadata refresh payload
+// forwarded by synapse to PRObject.HandleBuildMetadataRefresh.
+type BuildMetadataRefreshEvent struct {
+	Repo             string            `json:"repo"`
+	HeadSHA          string            `json:"head_sha"`
+	WorkflowPath     string            `json:"workflow_path"`
+	Event            string            `json:"event"`
+	PRNumber         int               `json:"pr_number"`
+	RunID            int64             `json:"run_id"`
+	RunAttempt       int               `json:"run_attempt"`
+	CheckUpdatedFact *PRLifecycleEvent `json:"check_updated_fact,omitempty"`
+}
+
+// CheckRolloutRequest is the delayed self-send payload for
+// PRObject.HandleCheckRollout, fenced by generation and poll sequence.
+type CheckRolloutRequest struct {
+	Generation uint64 `json:"generation"`
+	PollSeq    uint64 `json:"poll_seq"`
 }
 
 // CleanRepoName strips any owner prefix ("owner/name" -> "name").
