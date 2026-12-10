@@ -249,7 +249,7 @@ func RenderLimaYAML(cfg VMConfig) ([]byte, error) {
 			{
 				GuestPort: DefaultGatewayGuestPort,
 				HostPort:  cfg.GatewayPort,
-				HostIP:    "127.0.0.1",
+				HostIP:    "0.0.0.0",
 			},
 		},
 	}
