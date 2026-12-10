@@ -397,3 +397,137 @@ func TestPRObjectServiceRetryFluxReconcile(t *testing.T) {
 		})
 	}
 }
+
+type stubReadKube struct {
+	fakeKube
+
+	refs      []FluxKustomizationRef
+	obs       KustomizationObservation
+	workloads []WorkloadRollout
+	cms       []ConfigMapChange
+	repo      string
+	readErr   *KubeError
+}
+
+func (s *stubReadKube) DiscoverRepoKustomizations(context.Context, string) ([]FluxKustomizationRef, *KubeError) {
+	return s.refs, s.readErr
+}
+
+func (s *stubReadKube) DiscoverImageKustomizations(context.Context, []string) ([]FluxKustomizationRef, *KubeError) {
+	return s.refs, s.readErr
+}
+
+func (s *stubReadKube) GetKustomizationObservation(context.Context, FluxKustomizationRef) (KustomizationObservation, *KubeError) {
+	return s.obs, s.readErr
+}
+
+func (s *stubReadKube) ListKustomizationWorkloads(context.Context, FluxKustomizationRef) ([]WorkloadRollout, *KubeError) {
+	return s.workloads, s.readErr
+}
+
+func (s *stubReadKube) ListKustomizationConfigMaps(context.Context, FluxKustomizationRef) ([]ConfigMapChange, *KubeError) {
+	return s.cms, s.readErr
+}
+
+func (s *stubReadKube) ResolveFluxSourceRepo(context.Context, prwire.FluxInvolvedObject) (string, *KubeError) {
+	return s.repo, s.readErr
+}
+
+type stubReadGitHub struct {
+	fakeGitHub
+
+	commitSHA string
+	parents   []string
+	run       MetadataWorkflowRun
+	checks    []GitHubMetadataCheck
+	included  bool
+	readErr   *GitHubError
+}
+
+func (s *stubReadGitHub) RevisionIncludes(context.Context, string, string, string) (bool, *GitHubError) {
+	return s.included, s.readErr
+}
+
+func (s *stubReadGitHub) FetchWorkflowRun(context.Context, string, int64) (MetadataWorkflowRun, *GitHubError) {
+	return s.run, s.readErr
+}
+
+func (s *stubReadGitHub) ListCommitCheckRuns(context.Context, string, string) ([]GitHubMetadataCheck, *GitHubError) {
+	return s.checks, s.readErr
+}
+
+func (s *stubReadGitHub) ListWorkflowRunsBySHA(context.Context, string, string) ([]MetadataWorkflowRun, *GitHubError) {
+	return []MetadataWorkflowRun{s.run}, s.readErr
+}
+
+func (s *stubReadGitHub) GetCommitParents(context.Context, string, string) (string, []string, *GitHubError) {
+	return s.commitSHA, s.parents, s.readErr
+}
+
+func TestJournaledKubeAndGitHubReads(t *testing.T) {
+	t.Parallel()
+	mc := mocks.NewMockContext(t)
+	stubRun(mc, true)
+	rctx := restate.WithMockContext(mc)
+
+	wantRefs := []FluxKustomizationRef{{Namespace: "flux-system", Name: "aerial"}}
+	wantObs := KustomizationObservation{Ref: wantRefs[0], LastAppliedRevision: "main@sha1:abc"}
+	wantWorkloads := []WorkloadRollout{{Kind: "Deployment", Namespace: "default", Name: "eri"}}
+	wantCMs := []ConfigMapChange{{Namespace: "default", Name: "cfg"}}
+	fk := &stubReadKube{refs: wantRefs, obs: wantObs, workloads: wantWorkloads, cms: wantCMs, repo: "azylman/aerial"}
+	jk := journaledKubeFor(rctx, fk)
+
+	gotRefs, kerr := jk.DiscoverRepoKustomizations(context.Background(), "azylman/aerial")
+	require.Nil(t, kerr)
+	require.Equal(t, wantRefs, gotRefs)
+	gotImgRefs, kerr := jk.DiscoverImageKustomizations(context.Background(), []string{"aerial-eri"})
+	require.Nil(t, kerr)
+	require.Equal(t, wantRefs, gotImgRefs)
+	gotObs, kerr := jk.GetKustomizationObservation(context.Background(), wantRefs[0])
+	require.Nil(t, kerr)
+	require.Equal(t, wantObs, gotObs)
+	gotWorkloads, kerr := jk.ListKustomizationWorkloads(context.Background(), wantRefs[0])
+	require.Nil(t, kerr)
+	require.Equal(t, wantWorkloads, gotWorkloads)
+	gotCMs, kerr := jk.ListKustomizationConfigMaps(context.Background(), wantRefs[0])
+	require.Nil(t, kerr)
+	require.Equal(t, wantCMs, gotCMs)
+	gotRepo, kerr := jk.ResolveFluxSourceRepo(context.Background(), prwire.FluxInvolvedObject{Kind: "Kustomization", Name: "aerial"})
+	require.Nil(t, kerr)
+	require.Equal(t, "azylman/aerial", gotRepo)
+
+	fk.readErr = errKubeDown
+	_, kerr = jk.ResolveFluxSourceRepo(context.Background(), prwire.FluxInvolvedObject{Kind: "Kustomization", Name: "aerial"})
+	require.Equal(t, errKubeDown, kerr)
+
+	fg := &stubReadGitHub{
+		commitSHA: "sha1",
+		parents:   []string{"p1", "p2"},
+		run:       MetadataWorkflowRun{ID: 42},
+		checks:    []GitHubMetadataCheck{{ID: 7}},
+		included:  true,
+	}
+	jg := journaled(rctx, fg)
+	_, gerr := jg.GetCommitTime(context.Background(), "azylman/aerial", "sha1")
+	require.Nil(t, gerr)
+	gotInc, gerr := jg.RevisionIncludes(context.Background(), "azylman/aerial", "a", "b")
+	require.Nil(t, gerr)
+	require.True(t, gotInc)
+	gotRun, gerr := jg.FetchWorkflowRun(context.Background(), "azylman/aerial", 42)
+	require.Nil(t, gerr)
+	require.Equal(t, int64(42), gotRun.ID)
+	gotChecks, gerr := jg.ListCommitCheckRuns(context.Background(), "azylman/aerial", "sha1")
+	require.Nil(t, gerr)
+	require.Len(t, gotChecks, 1)
+	gotRuns, gerr := jg.ListWorkflowRunsBySHA(context.Background(), "azylman/aerial", "sha1")
+	require.Nil(t, gerr)
+	require.Len(t, gotRuns, 1)
+	gotSHA, gotParents, gerr := jg.GetCommitParents(context.Background(), "azylman/aerial", "sha1")
+	require.Nil(t, gerr)
+	require.Equal(t, "sha1", gotSHA)
+	require.Equal(t, []string{"p1", "p2"}, gotParents)
+
+	fg.readErr = &GitHubError{Status: 503, Message: "down"}
+	_, _, gerr = jg.GetCommitParents(context.Background(), "azylman/aerial", "sha1")
+	require.Equal(t, fg.readErr, gerr)
+}

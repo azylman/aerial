@@ -504,3 +504,126 @@ func IsMergeabilityUnknown(pr GitHubPR) bool {
 	state := strings.TrimSpace(pr.MergeableState)
 	return state == "" || strings.EqualFold(state, "unknown")
 }
+
+// GetCommitTime returns the committer date of sha in repo, which for a merge
+// commit is when it merged.
+func (c *GitHubClient) GetCommitTime(ctx context.Context, repo, sha string) (time.Time, *GitHubError) {
+	repo = strings.TrimSpace(repo)
+	sha = strings.TrimSpace(sha)
+	if repo == "" || sha == "" {
+		return time.Time{}, &GitHubError{Status: http.StatusBadRequest, Message: "invalid repo or sha for commit time"}
+	}
+	var commit struct {
+		Committer struct {
+			Date time.Time `json:"date"`
+		} `json:"committer"`
+	}
+	path := fmt.Sprintf("/repos/%s/git/commits/%s", repo, url.PathEscape(sha))
+	if gerr := c.getJSON(ctx, path, 1<<20, &commit); gerr != nil {
+		return time.Time{}, gerr
+	}
+	if commit.Committer.Date.IsZero() {
+		return time.Time{}, &GitHubError{Status: http.StatusUnprocessableEntity, Message: fmt.Sprintf("commit %s has no committer date", sha)}
+	}
+	return commit.Committer.Date, nil
+}
+
+// RevisionIncludes reports whether revision is commit or a descendant of it in
+// repo; an empty revision includes nothing.
+func (c *GitHubClient) RevisionIncludes(ctx context.Context, repo, revision, commit string) (bool, *GitHubError) {
+	revision = strings.TrimSpace(revision)
+	commit = strings.TrimSpace(commit)
+	if revision == "" {
+		return false, nil
+	}
+	if revision == commit {
+		return true, nil
+	}
+	repo = strings.TrimSpace(repo)
+	if repo == "" || commit == "" {
+		return false, &GitHubError{Status: http.StatusBadRequest, Message: "invalid repo or commit for revision compare"}
+	}
+	var comparison struct {
+		Status string `json:"status"`
+	}
+	path := fmt.Sprintf("/repos/%s/compare/%s...%s?per_page=1", repo, url.PathEscape(commit), url.PathEscape(revision))
+	if gerr := c.getJSON(ctx, path, 16<<20, &comparison); gerr != nil {
+		return false, gerr
+	}
+	return comparison.Status == "identical" || comparison.Status == "ahead", nil
+}
+
+// FetchWorkflowRun reads one GitHub Actions workflow run by ID.
+func (c *GitHubClient) FetchWorkflowRun(ctx context.Context, repo string, runID int64) (MetadataWorkflowRun, *GitHubError) {
+	repo = strings.TrimSpace(repo)
+	if repo == "" || runID <= 0 {
+		return MetadataWorkflowRun{}, &GitHubError{Status: http.StatusBadRequest, Message: "invalid repo or run id for workflow run fetch"}
+	}
+	var run MetadataWorkflowRun
+	path := fmt.Sprintf("/repos/%s/actions/runs/%d", repo, runID)
+	if gerr := c.getJSON(ctx, path, 2<<20, &run); gerr != nil {
+		return MetadataWorkflowRun{}, gerr
+	}
+	return run, nil
+}
+
+func listGitHubPagesBySHA[T any](ctx context.Context, c *GitHubClient, repo, sha, field string, maxBytes int64, pathTmpl string) ([]T, *GitHubError) {
+	repo = strings.TrimSpace(repo)
+	sha = strings.TrimSpace(sha)
+	if repo == "" || sha == "" {
+		return nil, &GitHubError{Status: http.StatusBadRequest, Message: "invalid repo or sha for " + field}
+	}
+	var all []T
+	for page := 1; page <= MaxMetadataListPages; page++ {
+		path := fmt.Sprintf(pathTmpl, repo, sha, MetadataListPageSize, page)
+		var envelope map[string]json.RawMessage
+		if gerr := c.getJSON(ctx, path, maxBytes, &envelope); gerr != nil {
+			return nil, gerr
+		}
+		var items []T
+		if raw := envelope[field]; len(raw) > 0 {
+			if err := json.Unmarshal(raw, &items); err != nil {
+				return nil, &GitHubError{Status: http.StatusOK, Message: fmt.Sprintf("unmarshal github %s %s: %v", field, path, err)}
+			}
+		}
+		all = append(all, items...)
+		if len(items) < MetadataListPageSize {
+			return all, nil
+		}
+	}
+	return nil, &GitHubError{Status: http.StatusUnprocessableEntity, Message: fmt.Sprintf("%s listing exceeds %d pages", field, MaxMetadataListPages)}
+}
+
+// ListCommitCheckRuns lists all check runs for a commit across pages (up to MaxMetadataListPages).
+func (c *GitHubClient) ListCommitCheckRuns(ctx context.Context, repo, sha string) ([]GitHubMetadataCheck, *GitHubError) {
+	return listGitHubPagesBySHA[GitHubMetadataCheck](ctx, c, repo, url.PathEscape(strings.TrimSpace(sha)), "check_runs", 8<<20, "/repos/%s/commits/%s/check-runs?filter=all&per_page=%d&page=%d")
+}
+
+// ListWorkflowRunsBySHA lists all workflow runs for a head SHA across pages (up to MaxMetadataListPages).
+func (c *GitHubClient) ListWorkflowRunsBySHA(ctx context.Context, repo, sha string) ([]MetadataWorkflowRun, *GitHubError) {
+	return listGitHubPagesBySHA[MetadataWorkflowRun](ctx, c, repo, url.QueryEscape(strings.TrimSpace(sha)), "workflow_runs", 4<<20, "/repos/%s/actions/runs?head_sha=%s&per_page=%d&page=%d")
+}
+
+// GetCommitParents reads a commit's canonical SHA and parent SHAs.
+func (c *GitHubClient) GetCommitParents(ctx context.Context, repo, sha string) (string, []string, *GitHubError) {
+	repo = strings.TrimSpace(repo)
+	sha = strings.TrimSpace(sha)
+	if repo == "" || sha == "" {
+		return "", nil, &GitHubError{Status: http.StatusBadRequest, Message: "invalid repo or sha for commit parents"}
+	}
+	var commit struct {
+		SHA     string `json:"sha"`
+		Parents []struct {
+			SHA string `json:"sha"`
+		} `json:"parents"`
+	}
+	path := fmt.Sprintf("/repos/%s/commits/%s", repo, url.PathEscape(sha))
+	if gerr := c.getJSON(ctx, path, 2<<20, &commit); gerr != nil {
+		return "", nil, gerr
+	}
+	parents := make([]string, 0, len(commit.Parents))
+	for _, p := range commit.Parents {
+		parents = append(parents, p.SHA)
+	}
+	return commit.SHA, parents, nil
+}

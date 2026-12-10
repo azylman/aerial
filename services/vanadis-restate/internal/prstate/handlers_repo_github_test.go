@@ -6,6 +6,7 @@ import (
 	"maps"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -105,6 +106,30 @@ func (f *fakeGitHub) EnableAutoMerge(_ context.Context, nodeID string) *GitHubEr
 func (f *fakeGitHub) MergePR(_ context.Context, _ string, prNumber int, headSHA, mergeMethod string) (MergePROutcome, *GitHubError) {
 	f.record(fmt.Sprintf("merge %d %s %s", prNumber, headSHA, mergeMethod))
 	return f.mergePR.outcome, f.mergePR.err
+}
+
+func (*fakeGitHub) GetCommitTime(context.Context, string, string) (time.Time, *GitHubError) {
+	return time.Time{}, nil
+}
+
+func (*fakeGitHub) RevisionIncludes(context.Context, string, string, string) (bool, *GitHubError) {
+	return false, nil
+}
+
+func (*fakeGitHub) FetchWorkflowRun(context.Context, string, int64) (MetadataWorkflowRun, *GitHubError) {
+	return MetadataWorkflowRun{}, nil
+}
+
+func (*fakeGitHub) ListCommitCheckRuns(context.Context, string, string) ([]GitHubMetadataCheck, *GitHubError) {
+	return nil, nil
+}
+
+func (*fakeGitHub) ListWorkflowRunsBySHA(context.Context, string, string) ([]MetadataWorkflowRun, *GitHubError) {
+	return nil, nil
+}
+
+func (*fakeGitHub) GetCommitParents(context.Context, string, string) (string, []string, *GitHubError) {
+	return "", nil, nil
 }
 
 // openGitHubPR is one open auto-merge PR by author on head sha.

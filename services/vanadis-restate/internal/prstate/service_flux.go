@@ -100,6 +100,63 @@ func (j journaledKube) ReconcileKustomization(_ context.Context, namespace, name
 	return kerr
 }
 
+type readCallResult[T, E any] struct {
+	Value T  `json:"value"`
+	Err   *E `json:"err,omitempty"`
+}
+
+func journalRead[T, E any](ctx restate.Context, name string, call func(context.Context) (T, *E), wrapErr func(string) *E) (T, *E) {
+	res, err := restate.Run(ctx, func(rc restate.RunContext) (readCallResult[T, E], error) {
+		v, cerr := call(rc)
+		return readCallResult[T, E]{Value: v, Err: cerr}, nil
+	}, restate.WithName(name))
+	if err != nil {
+		var zero T
+		return zero, wrapErr(err.Error())
+	}
+	return res.Value, res.Err
+}
+
+func journalKubeRead[T any](ctx restate.Context, name string, call func(context.Context) (T, *KubeError)) (T, *KubeError) {
+	return journalRead(ctx, name, call, func(msg string) *KubeError { return &KubeError{Message: msg} })
+}
+
+func (j journaledKube) DiscoverRepoKustomizations(_ context.Context, repo string) ([]FluxKustomizationRef, *KubeError) {
+	return journalKubeRead(j.ctx, "kube-discover-repo-kustomizations", func(rc context.Context) ([]FluxKustomizationRef, *KubeError) {
+		return j.kube.DiscoverRepoKustomizations(rc, repo)
+	})
+}
+
+func (j journaledKube) DiscoverImageKustomizations(_ context.Context, imageNames []string) ([]FluxKustomizationRef, *KubeError) {
+	return journalKubeRead(j.ctx, "kube-discover-image-kustomizations", func(rc context.Context) ([]FluxKustomizationRef, *KubeError) {
+		return j.kube.DiscoverImageKustomizations(rc, imageNames)
+	})
+}
+
+func (j journaledKube) GetKustomizationObservation(_ context.Context, ref FluxKustomizationRef) (KustomizationObservation, *KubeError) {
+	return journalKubeRead(j.ctx, "kube-get-kustomization", func(rc context.Context) (KustomizationObservation, *KubeError) {
+		return j.kube.GetKustomizationObservation(rc, ref)
+	})
+}
+
+func (j journaledKube) ListKustomizationWorkloads(_ context.Context, ref FluxKustomizationRef) ([]WorkloadRollout, *KubeError) {
+	return journalKubeRead(j.ctx, "kube-list-kustomization-workloads", func(rc context.Context) ([]WorkloadRollout, *KubeError) {
+		return j.kube.ListKustomizationWorkloads(rc, ref)
+	})
+}
+
+func (j journaledKube) ListKustomizationConfigMaps(_ context.Context, ref FluxKustomizationRef) ([]ConfigMapChange, *KubeError) {
+	return journalKubeRead(j.ctx, "kube-list-kustomization-configmaps", func(rc context.Context) ([]ConfigMapChange, *KubeError) {
+		return j.kube.ListKustomizationConfigMaps(rc, ref)
+	})
+}
+
+func (j journaledKube) ResolveFluxSourceRepo(_ context.Context, obj prwire.FluxInvolvedObject) (string, *KubeError) {
+	return journalKubeRead(j.ctx, "kube-resolve-flux-source-repo", func(rc context.Context) (string, *KubeError) {
+		return j.kube.ResolveFluxSourceRepo(rc, obj)
+	})
+}
+
 // journaledKubeFor wraps k for ctx, or returns nil when no client is wired.
 func journaledKubeFor(ctx restate.Context, k KubeEffector) KubeEffector {
 	if k == nil {

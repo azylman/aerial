@@ -141,6 +141,52 @@ func (j journaledGitHub) MergePR(_ context.Context, repo string, prNumber int, h
 	})
 }
 
+func journalGitHubRead[T any](ctx restate.Context, name string, call func(context.Context) (T, *GitHubError)) (T, *GitHubError) {
+	return journalRead(ctx, name, call, func(msg string) *GitHubError { return &GitHubError{Message: msg} })
+}
+
+func (j journaledGitHub) GetCommitTime(_ context.Context, repo, sha string) (time.Time, *GitHubError) {
+	return journalGitHubRead(j.ctx, "github-get-commit-time", func(rc context.Context) (time.Time, *GitHubError) {
+		return j.gh.GetCommitTime(rc, repo, sha)
+	})
+}
+
+func (j journaledGitHub) RevisionIncludes(_ context.Context, repo, revision, commit string) (bool, *GitHubError) {
+	return journalGitHubRead(j.ctx, "github-revision-includes", func(rc context.Context) (bool, *GitHubError) {
+		return j.gh.RevisionIncludes(rc, repo, revision, commit)
+	})
+}
+
+func (j journaledGitHub) FetchWorkflowRun(_ context.Context, repo string, runID int64) (MetadataWorkflowRun, *GitHubError) {
+	return journalGitHubRead(j.ctx, "github-fetch-workflow-run", func(rc context.Context) (MetadataWorkflowRun, *GitHubError) {
+		return j.gh.FetchWorkflowRun(rc, repo, runID)
+	})
+}
+
+func (j journaledGitHub) ListCommitCheckRuns(_ context.Context, repo, sha string) ([]GitHubMetadataCheck, *GitHubError) {
+	return journalGitHubRead(j.ctx, "github-list-commit-check-runs", func(rc context.Context) ([]GitHubMetadataCheck, *GitHubError) {
+		return j.gh.ListCommitCheckRuns(rc, repo, sha)
+	})
+}
+
+func (j journaledGitHub) ListWorkflowRunsBySHA(_ context.Context, repo, sha string) ([]MetadataWorkflowRun, *GitHubError) {
+	return journalGitHubRead(j.ctx, "github-list-workflow-runs-by-sha", func(rc context.Context) ([]MetadataWorkflowRun, *GitHubError) {
+		return j.gh.ListWorkflowRunsBySHA(rc, repo, sha)
+	})
+}
+
+func (j journaledGitHub) GetCommitParents(_ context.Context, repo, sha string) (string, []string, *GitHubError) {
+	type parentsResult struct {
+		SHA     string   `json:"sha"`
+		Parents []string `json:"parents"`
+	}
+	res, gerr := journalGitHubRead(j.ctx, "github-get-commit-parents", func(rc context.Context) (parentsResult, *GitHubError) {
+		gotSHA, parents, err := j.gh.GetCommitParents(rc, repo, sha)
+		return parentsResult{SHA: gotSHA, Parents: parents}, err
+	})
+	return res.SHA, res.Parents, gerr
+}
+
 // journaled wraps gh for ctx, or returns nil when no client is wired.
 func journaled(ctx restate.Context, gh GitHubEffector) GitHubEffector {
 	if gh == nil {

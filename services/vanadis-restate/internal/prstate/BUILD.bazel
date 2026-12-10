@@ -4,6 +4,7 @@ load("//build:go_test.bzl", "go_test")
 go_library(
     name = "prstate",
     srcs = [
+        "buildmeta.go",
         "contracts.go",
         "effects_eri.go",
         "effects_exec.go",
@@ -17,6 +18,7 @@ go_library(
         "handlers_repo.go",
         "kube_client.go",
         "registry_state.go",
+        "rollout_gate.go",
         "rollout_state.go",
         "rollouts.go",
         "service.go",
@@ -45,6 +47,7 @@ go_library(
 go_test(
     name = "prstate_test",
     srcs = [
+        "buildmeta_test.go",
         "contracts_test.go",
         "effects_eri_test.go",
         "effects_facts_test.go",
@@ -61,6 +64,7 @@ go_test(
         "kube_client_test.go",
         "parity_test.go",
         "registry_state_test.go",
+        "rollout_gate_test.go",
         "rollout_state_test.go",
         "rollouts_test.go",
         "service_flux_test.go",

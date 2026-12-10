@@ -51,6 +51,30 @@ func (f *fakeKube) ReconcileKustomization(_ context.Context, namespace, name, re
 	return f.reconcileErr[name]
 }
 
+func (*fakeKube) DiscoverRepoKustomizations(context.Context, string) ([]FluxKustomizationRef, *KubeError) {
+	return nil, nil
+}
+
+func (*fakeKube) DiscoverImageKustomizations(context.Context, []string) ([]FluxKustomizationRef, *KubeError) {
+	return nil, nil
+}
+
+func (*fakeKube) GetKustomizationObservation(context.Context, FluxKustomizationRef) (KustomizationObservation, *KubeError) {
+	return KustomizationObservation{}, nil
+}
+
+func (*fakeKube) ListKustomizationWorkloads(context.Context, FluxKustomizationRef) ([]WorkloadRollout, *KubeError) {
+	return nil, nil
+}
+
+func (*fakeKube) ListKustomizationConfigMaps(context.Context, FluxKustomizationRef) ([]ConfigMapChange, *KubeError) {
+	return nil, nil
+}
+
+func (*fakeKube) ResolveFluxSourceRepo(context.Context, prwire.FluxInvolvedObject) (string, *KubeError) {
+	return "", nil
+}
+
 var (
 	errKubeDown      = &KubeError{Status: 503, Message: "unavailable"}
 	errKubeForbidden = &KubeError{Status: 403, Message: "forbidden"}

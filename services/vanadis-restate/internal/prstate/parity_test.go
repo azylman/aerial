@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/x/mocks"
@@ -360,6 +361,30 @@ func (*paritySim) MergePR(context.Context, string, int, string, string) (MergePR
 	return MergePRBlocked, nil
 }
 
+func (*paritySim) GetCommitTime(context.Context, string, string) (time.Time, *GitHubError) {
+	return time.Time{}, nil
+}
+
+func (*paritySim) RevisionIncludes(context.Context, string, string, string) (bool, *GitHubError) {
+	return false, nil
+}
+
+func (*paritySim) FetchWorkflowRun(context.Context, string, int64) (MetadataWorkflowRun, *GitHubError) {
+	return MetadataWorkflowRun{}, nil
+}
+
+func (*paritySim) ListCommitCheckRuns(context.Context, string, string) ([]GitHubMetadataCheck, *GitHubError) {
+	return nil, nil
+}
+
+func (*paritySim) ListWorkflowRunsBySHA(context.Context, string, string) ([]MetadataWorkflowRun, *GitHubError) {
+	return nil, nil
+}
+
+func (*paritySim) GetCommitParents(context.Context, string, string) (string, []string, *GitHubError) {
+	return "", nil, nil
+}
+
 func (s *paritySim) DispatchGitPush(context.Context, GitPushRequest) *KubeError {
 	s.record(prwire.EffectFluxGitPush, s.currentRepoKey(prwire.EffectFluxGitPush))
 	return nil
@@ -377,6 +402,30 @@ func (s *paritySim) ReconcileKustomization(context.Context, string, string, stri
 	}
 	s.record(prwire.EffectFluxReconcile, s.currentPRKey(prwire.EffectFluxReconcile))
 	return nil
+}
+
+func (*paritySim) DiscoverRepoKustomizations(context.Context, string) ([]FluxKustomizationRef, *KubeError) {
+	return nil, nil
+}
+
+func (*paritySim) DiscoverImageKustomizations(context.Context, []string) ([]FluxKustomizationRef, *KubeError) {
+	return nil, nil
+}
+
+func (*paritySim) GetKustomizationObservation(context.Context, FluxKustomizationRef) (KustomizationObservation, *KubeError) {
+	return KustomizationObservation{}, nil
+}
+
+func (*paritySim) ListKustomizationWorkloads(context.Context, FluxKustomizationRef) ([]WorkloadRollout, *KubeError) {
+	return nil, nil
+}
+
+func (*paritySim) ListKustomizationConfigMaps(context.Context, FluxKustomizationRef) ([]ConfigMapChange, *KubeError) {
+	return nil, nil
+}
+
+func (*paritySim) ResolveFluxSourceRepo(context.Context, prwire.FluxInvolvedObject) (string, *KubeError) {
+	return "", nil
 }
 
 // sortedEffects orders a multiset for comparison.
