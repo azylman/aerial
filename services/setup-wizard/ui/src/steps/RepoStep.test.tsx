@@ -44,7 +44,7 @@ describe('RepoStep', () => {
     expect(screen.getByRole('heading', { name: 'Link Config Repo' })).toBeTruthy();
     expect(screen.getByText('Configuration Repository Connected')).toBeTruthy();
     expect(screen.getByText('https://github.com/alice/aerial-config.git')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Connect GitHub App' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create GitHub App' })).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
@@ -62,12 +62,13 @@ describe('RepoStep', () => {
     expect(screen.getByText('GitOps repository is active.')).toBeTruthy();
   });
 
-  it('handles github_created=1 query param, repo select dropdown, dismiss, and nav buttons', async () => {
+  it('collapses Steps 1 and 2 into green rows once repos appear and strips callback query params without a banner', async () => {
     window.history.replaceState(null, '', '/setup/?step=3&github_created=1');
     const fetchMock = vi.fn<typeof fetch>(async () =>
       new Response(
         JSON.stringify({
           configured: true,
+          install_url: 'https://github.com/apps/aerial-config-app/installations/new',
           template_create_url: '',
           installations: [],
           repos: [
@@ -91,17 +92,23 @@ describe('RepoStep', () => {
 
     render(<RepoStep />);
 
+    expect(window.location.search).toBe('?step=3');
     expect(
-      screen.getByText(
+      screen.queryByText(
         'GitHub App created. Install it on your repository or select a repo below.',
       ),
-    ).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+    ).toBeNull();
 
     await waitFor(() => {
       expect(screen.getByLabelText('Select Repository')).toBeTruthy();
     });
+    expect(screen.getByText('Private config repo ready')).toBeTruthy();
+    expect(screen.getByText('GitHub App connected')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Manage ↗' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Create Repo from Template ↗' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Create GitHub App' })).toBeNull();
     expect(screen.queryByLabelText('Config Repo URL')).toBeNull();
+
     const repoSelect = screen.getByLabelText('Select Repository') as HTMLSelectElement;
     expect(repoSelect.value).toBe('https://github.com/alice/repo-one.git');
     fireEvent.change(repoSelect, {
@@ -115,15 +122,40 @@ describe('RepoStep', () => {
     expect(useWizardStore.getState().currentStep).toBe(4);
   });
 
-  it('handles GitHub callback query params, subpath manifest creation, and bootstrap', async () => {
+  it('shows Install App on Repo as the single active button after App creation before install', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(
+        JSON.stringify({
+          configured: true,
+          install_url: 'https://github.com/apps/aerial-config-app/installations/new',
+          template_create_url: 'https://github.com/azylman/aerial-config-example/generate',
+          installations: [],
+          repos: [],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<RepoStep />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: 'Install App on Repo ↗' })).toBeTruthy();
+    });
+    expect(screen.queryByRole('button', { name: 'Create GitHub App' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Create Repo from Template ↗' })).toBeTruthy();
+    expect(screen.queryByLabelText('Config Repo URL')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Enter URL manually' })).toBeTruthy();
+  });
+
+  it('handles GitHub callback query params, bootstrap actions, and auto-advance', async () => {
     window.history.replaceState(
       null,
       '',
       '/setup/?step=3&github_installed=1&installation_id=42',
     );
-    const submitSpy = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
 
-    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = String(input);
       if (url.includes('/github/installations')) {
         return new Response(
@@ -144,18 +176,6 @@ describe('RepoStep', () => {
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
-      }
-      if (url.includes('/github/manifest')) {
-        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-        expect(body['redirect_url']).toBe('http://localhost:3000/setup/api/github/callback');
-        expect(body['setup_url']).toBe('http://localhost:3000/setup/api/github/setup-callback');
-        return new Response(JSON.stringify({ name: 'aerial-config-app' }), {
-          status: 200,
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Aerial-Manifest-State': 'state-xyz',
-          },
-        });
       }
       if (url.includes('/bootstrap')) {
         return new Response(
@@ -178,23 +198,13 @@ describe('RepoStep', () => {
 
     expect(window.location.search).toBe('?step=3');
     expect(
-      screen.getByText('GitHub App installed. Select your configuration repository below.'),
-    ).toBeTruthy();
+      screen.queryByText('GitHub App installed. Select your configuration repository below.'),
+    ).toBeNull();
 
     await waitFor(() => {
-      expect(screen.getByText('App Configured')).toBeTruthy();
+      expect(screen.getByText('GitHub App connected')).toBeTruthy();
     });
-    expect(screen.getByRole('link', { name: 'Install App on Repo ↗' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Create Repo from Template ↗' })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Connect GitHub App' }));
-    await waitFor(() => {
-      expect(submitSpy).toHaveBeenCalledTimes(1);
-    });
-    const manifestForm = screen.getByRole('form', { name: 'GitHub App manifest submission' });
-    expect(manifestForm.getAttribute('action')).toBe(
-      'https://github.com/settings/apps/new?state=state-xyz',
-    );
+    expect(screen.getByRole('link', { name: 'Manage ↗' })).toBeTruthy();
 
     useWizardStore.setState({ discordChannelId: '999' });
     fireEvent.change(screen.getByLabelText('Timezone'), { target: { value: 'UTC' } });
@@ -216,8 +226,6 @@ describe('RepoStep', () => {
       },
       { timeout: 2000 },
     );
-
-    submitSpy.mockRestore();
   });
 
   it('surfaces errors on installations load, manifest creation, empty URL, and bootstrap failure', async () => {
@@ -241,7 +249,7 @@ describe('RepoStep', () => {
       expect(screen.getByText('installations unavailable')).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Connect GitHub App' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create GitHub App' }));
     await waitFor(() => {
       expect(screen.getByText('manifest rejected')).toBeTruthy();
     });
@@ -249,6 +257,7 @@ describe('RepoStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue →' }));
     expect(screen.getByText('Please enter or select a repository URL.')).toBeTruthy();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Enter URL manually' }));
     fireEvent.change(screen.getByLabelText('Config Repo URL'), {
       target: { value: 'https://github.com/alice/aerial-config.git' },
     });
@@ -259,7 +268,7 @@ describe('RepoStep', () => {
     });
   });
 
-  it('shows loading states when preparing manifest and bootstrapping', async () => {
+  it('submits subpath manifest form and shows loading states when preparing manifest and bootstrapping', async () => {
     let release!: () => void;
     const gate = () =>
       new Promise<void>((resolve) => {
@@ -267,7 +276,7 @@ describe('RepoStep', () => {
       });
     const submitSpy = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {});
 
-    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);
       if (url.includes('/github/installations')) {
         return new Response(
@@ -277,9 +286,15 @@ describe('RepoStep', () => {
       }
       await gate();
       if (url.includes('/github/manifest')) {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        expect(body['redirect_url']).toBe('http://localhost:3000/setup/api/github/callback');
+        expect(body['setup_url']).toBe('http://localhost:3000/setup/api/github/setup-callback');
         return new Response(JSON.stringify({ name: 'app' }), {
           status: 200,
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Aerial-Manifest-State': 'state-xyz',
+          },
         });
       }
       return new Response(JSON.stringify({ bootstrapped: true }), {
@@ -292,17 +307,22 @@ describe('RepoStep', () => {
     render(<RepoStep />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Connect GitHub App' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Create GitHub App' })).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Connect GitHub App' }));
-    expect(screen.getByRole('button', { name: 'Preparing Manifest…' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Create GitHub App' }));
+    expect(screen.getByRole('button', { name: 'Preparing…' })).toBeTruthy();
     release();
 
     await waitFor(() => {
       expect(submitSpy).toHaveBeenCalledTimes(1);
     });
+    const manifestForm = screen.getByRole('form', { name: 'GitHub App manifest submission' });
+    expect(manifestForm.getAttribute('action')).toBe(
+      'https://github.com/settings/apps/new?state=state-xyz',
+    );
 
+    fireEvent.click(screen.getByRole('button', { name: 'Enter URL manually' }));
     fireEvent.change(screen.getByLabelText('Config Repo URL'), {
       target: { value: 'https://github.com/alice/aerial-config.git' },
     });
@@ -342,8 +362,9 @@ describe('RepoStep', () => {
 
     render(<RepoStep />);
     await waitFor(() => {
-      expect(screen.getByLabelText('Config Repo URL')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Enter URL manually' })).toBeTruthy();
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter URL manually' }));
     fireEvent.change(screen.getByLabelText('Config Repo URL'), {
       target: { value: 'https://github.com/alice/aerial-config.git' },
     });
@@ -371,8 +392,9 @@ describe('RepoStep', () => {
 
     render(<RepoStep />);
     await waitFor(() => {
-      expect(screen.getByLabelText('Config Repo URL')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Enter URL manually' })).toBeTruthy();
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter URL manually' }));
     fireEvent.change(screen.getByLabelText('Config Repo URL'), {
       target: { value: 'https://github.com/alice/aerial-config.git' },
     });
