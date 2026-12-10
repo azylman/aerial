@@ -11,7 +11,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/azylman/aerial/pkg/prwire"
 )
 
 // kubeCallLog is one request the hermetic Kubernetes server received.
@@ -383,4 +386,111 @@ func TestKubeClientReceiverStatusErrorRedactsReceiverURL(t *testing.T) {
 	require.Equal(t, 500, kerr.Status)
 	require.True(t, kerr.Retryable())
 	require.NotContains(t, kerr.Error(), secret)
+}
+
+func TestKubeClientReadMethods(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/flux-system/kustomizations":
+			_, _ = w.Write([]byte(`{"items":[
+				{"metadata":{"name":"aerial","namespace":"flux-system","annotations":{"reconcile.fluxcd.io/requestedAt":"2026-04-10T12:00:00Z"}},"spec":{"sourceRef":{"kind":"GitRepository","name":"aerial","namespace":"flux-system"},"postBuild":{"substituteFrom":[{"kind":"ConfigMap","name":"aerial-image-tags"}]}},"status":{"lastHandledReconcileAt":"2026-04-10T12:00:05Z","lastAppliedRevision":"main@sha1:abc123","conditions":[{"type":"Ready","status":"True"}]}},
+				{"metadata":{"name":"paused","namespace":"flux-system"},"spec":{"suspend":true,"sourceRef":{"kind":"GitRepository","name":"aerial","namespace":"flux-system"}}}
+			]}`))
+		case "/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/flux-system/kustomizations/aerial":
+			_, _ = w.Write([]byte(`{"metadata":{"name":"aerial","namespace":"flux-system","annotations":{"reconcile.fluxcd.io/requestedAt":"2026-04-10T12:00:00Z"}},"spec":{"sourceRef":{"kind":"GitRepository","name":"aerial","namespace":"flux-system"}},"status":{"lastHandledReconcileAt":"2026-04-10T12:00:05Z","lastAppliedRevision":"main@sha1:abc123","conditions":[{"type":"Ready","status":"True"}]}}`))
+		case "/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/aerial":
+			_, _ = w.Write([]byte(`{"spec":{"url":"https://github.com/azylman/aerial.git"}}`))
+		case "/apis/apps/v1/deployments":
+			_, _ = w.Write([]byte(`{"items":[{"metadata":{"name":"eri","namespace":"default","generation":2,"labels":{"kustomize.toolkit.fluxcd.io/name":"aerial","kustomize.toolkit.fluxcd.io/namespace":"flux-system"}},"spec":{"replicas":1,"template":{"spec":{"containers":[{"image":"ghcr.io/azylman/aerial-eri:abc123"}]}}},"status":{"observedGeneration":2,"replicas":1,"updatedReplicas":1,"availableReplicas":1}}]}`))
+		case "/api/v1/configmaps":
+			_, _ = w.Write([]byte(`{"items":[{"metadata":{"name":"app-cfg","namespace":"default","managedFields":[{"time":"2026-04-10T12:00:01Z"}]}}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	c := NewKubeClient(srv.Client(), srv.URL, "", "", "")
+
+	refs, kerr := c.DiscoverRepoKustomizations(context.Background(), "azylman/aerial")
+	require.Nil(t, kerr)
+	require.Equal(t, []FluxKustomizationRef{{Namespace: "flux-system", Name: "aerial"}}, refs)
+
+	imgRefs, kerr := c.DiscoverImageKustomizations(context.Background(), []string{"aerial-eri"})
+	require.Nil(t, kerr)
+	require.Equal(t, []FluxKustomizationRef{{Namespace: "flux-system", Name: "aerial"}}, imgRefs)
+
+	obs, kerr := c.GetKustomizationObservation(context.Background(), FluxKustomizationRef{Namespace: "flux-system", Name: "aerial"})
+	require.Nil(t, kerr)
+	require.Equal(t, "main@sha1:abc123", obs.LastAppliedRevision)
+
+	workloads, kerr := c.ListKustomizationWorkloads(context.Background(), FluxKustomizationRef{Namespace: "flux-system", Name: "aerial"})
+	require.Nil(t, kerr)
+	require.Len(t, workloads, 1)
+	require.Equal(t, "eri", workloads[0].Name)
+
+	cms, kerr := c.ListKustomizationConfigMaps(context.Background(), FluxKustomizationRef{Namespace: "flux-system", Name: "aerial"})
+	require.Nil(t, kerr)
+	require.Len(t, cms, 1)
+	require.Equal(t, "app-cfg", cms[0].Name)
+
+	repo, kerr := c.ResolveFluxSourceRepo(context.Background(), prwire.FluxInvolvedObject{Kind: "Kustomization", Name: "aerial", Namespace: "flux-system"})
+	require.Nil(t, kerr)
+	require.Equal(t, "azylman/aerial", repo)
+}
+
+func TestGitRepoSlugAndKubeReadFallbacks(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "azylman/aerial", GitRepoSlug("https://github.com/azylman/aerial.git"))
+	assert.Equal(t, "azylman/aerial", GitRepoSlug("git@github.com:azylman/aerial.git"))
+	assert.Empty(t, GitRepoSlug("https://github.com"))
+
+	// Unconfigured API server returns nil for discovery and error for observation
+	empty := NewKubeClient(nil, "", "", "", "")
+	refs, kerr := empty.DiscoverRepoKustomizations(context.Background(), "azylman/aerial")
+	require.Nil(t, kerr)
+	assert.Nil(t, refs)
+	_, kerr = empty.GetKustomizationObservation(context.Background(), FluxKustomizationRef{Name: "aerial"})
+	require.NotNil(t, kerr)
+	_, kerr = empty.GetKustomizationObservation(context.Background(), FluxKustomizationRef{})
+	require.NotNil(t, kerr)
+	assert.Equal(t, http.StatusBadRequest, kerr.Status)
+
+	// DiscoverImageKustomizations fallback to aerial-image-tags substituteFrom
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/flux-system/kustomizations" {
+			_, _ = w.Write([]byte(`{"items":[{"metadata":{"name":"apps","namespace":"flux-system"},"spec":{"postBuild":{"substituteFrom":[{"kind":"ConfigMap","name":"aerial-image-tags"}]}}}]}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	c := NewKubeClient(srv.Client(), srv.URL, "", "", "")
+	got, kerr := c.DiscoverImageKustomizations(context.Background(), []string{"unseen-image"})
+	require.Nil(t, kerr)
+	assert.Equal(t, []FluxKustomizationRef{{Namespace: "flux-system", Name: "apps"}}, got)
+}
+
+func TestDecodeWorkloadImageRefsAndKustomizationReady(t *testing.T) {
+	t.Parallel()
+	body := []byte(`{"items":[{
+		"metadata":{"labels":{"kustomize.toolkit.fluxcd.io/name":"aerial"}},
+		"spec":{
+			"template":{"spec":{"containers":[{"image":"ghcr.io/azylman/a:1"}],"initContainers":[{"image":"ghcr.io/azylman/b:1"}]}},
+			"jobTemplate":{"spec":{"template":{"spec":{"containers":[{"image":"ghcr.io/azylman/c:1"}],"initContainers":[{"image":"ghcr.io/azylman/d:1"}]}}}},
+			"compute":{"image":"ghcr.io/azylman/e:1"}
+		}
+	}]}`)
+	refs, err := decodeWorkloadImageRefs(body)
+	require.NoError(t, err)
+	require.Len(t, refs, 1)
+	assert.Len(t, refs[0].Images, 5)
+
+	assert.True(t, KustomizationRequestHandled("raw-token", "raw-token"))
+	assert.False(t, KustomizationRequestHandled("raw-token", "other"))
+	ready, failed, reason := KustomizationReady(nil)
+	assert.False(t, ready)
+	assert.False(t, failed)
+	assert.Empty(t, reason)
 }

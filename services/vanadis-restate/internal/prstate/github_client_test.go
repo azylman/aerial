@@ -714,3 +714,85 @@ func TestGitHubMessage(t *testing.T) {
 		})
 	}
 }
+
+func TestGitHubClientReadMethods(t *testing.T) {
+	t.Parallel()
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	routes := map[string][]apiResponse{
+		"GET /repos/azylman/aerial/git/commits/" + sha:                                            {{Status: 200, Body: `{"committer":{"date":"2026-04-10T12:00:00Z"}}`}},
+		"GET /repos/azylman/aerial/compare/base1...head1?per_page=1":                              {{Status: 200, Body: `{"status":"ahead"}`}},
+		"GET /repos/azylman/aerial/actions/runs/42":                                               {{Status: 200, Body: `{"id":42,"run_number":7,"run_attempt":1,"path":".github/workflows/docker-publish.yml","event":"push","head_sha":"` + sha + `","head_branch":"main","status":"completed","conclusion":"success","repository":{"full_name":"azylman/aerial"}}`}},
+		"GET /repos/azylman/aerial/commits/" + sha + "/check-runs?filter=all&per_page=100&page=1": {{Status: 200, Body: `{"check_runs":[{"id":10,"name":"build-metadata","status":"completed","conclusion":"neutral"}]}`}},
+		"GET /repos/azylman/aerial/actions/runs?head_sha=" + sha + "&per_page=100&page=1":         {{Status: 200, Body: `{"workflow_runs":[{"id":42,"run_number":7,"run_attempt":1}]}`}},
+		"GET /repos/azylman/aerial/commits/" + sha:                                                {{Status: 200, Body: `{"sha":"` + sha + `","parents":[{"sha":"p1"},{"sha":"p2"}]}`}},
+	}
+	c := newFakeGitHubClient(t, routes)
+
+	ct, gerr := c.GetCommitTime(context.Background(), "azylman/aerial", sha)
+	require.Nil(t, gerr)
+	require.Equal(t, 2026, ct.Year())
+
+	inc, gerr := c.RevisionIncludes(context.Background(), "azylman/aerial", "head1", "base1")
+	require.Nil(t, gerr)
+	require.True(t, inc)
+
+	incSame, gerr := c.RevisionIncludes(context.Background(), "azylman/aerial", "base1", "base1")
+	require.Nil(t, gerr)
+	require.True(t, incSame)
+
+	incEmpty, gerr := c.RevisionIncludes(context.Background(), "azylman/aerial", "", "base1")
+	require.Nil(t, gerr)
+	require.False(t, incEmpty)
+
+	run, gerr := c.FetchWorkflowRun(context.Background(), "azylman/aerial", 42)
+	require.Nil(t, gerr)
+	require.Equal(t, int64(42), run.ID)
+
+	checks, gerr := c.ListCommitCheckRuns(context.Background(), "azylman/aerial", sha)
+	require.Nil(t, gerr)
+	require.Len(t, checks, 1)
+
+	runs, gerr := c.ListWorkflowRunsBySHA(context.Background(), "azylman/aerial", sha)
+	require.Nil(t, gerr)
+	require.Len(t, runs, 1)
+
+	gotSHA, parents, gerr := c.GetCommitParents(context.Background(), "azylman/aerial", sha)
+	require.Nil(t, gerr)
+	require.Equal(t, sha, gotSHA)
+	require.Equal(t, []string{"p1", "p2"}, parents)
+}
+
+func TestGitHubClientReadMethodErrors(t *testing.T) {
+	t.Parallel()
+	c := newFakeGitHubClient(t, map[string][]apiResponse{
+		"GET /repos/azylman/aerial/git/commits/emptydate": {{Status: 200, Body: `{}`}},
+		"GET /repos/azylman/aerial/actions/runs/500":      {{Status: 500, Body: `{"message":"boom"}`}},
+	})
+	_, gerr := c.GetCommitTime(context.Background(), "", "sha")
+	require.NotNil(t, gerr)
+	require.Equal(t, http.StatusBadRequest, gerr.Status)
+
+	_, gerr = c.GetCommitTime(context.Background(), "azylman/aerial", "emptydate")
+	require.NotNil(t, gerr)
+	require.Equal(t, http.StatusUnprocessableEntity, gerr.Status)
+
+	_, gerr = c.RevisionIncludes(context.Background(), "", "a", "b")
+	require.NotNil(t, gerr)
+	require.Equal(t, http.StatusBadRequest, gerr.Status)
+
+	_, gerr = c.FetchWorkflowRun(context.Background(), "azylman/aerial", 0)
+	require.NotNil(t, gerr)
+	require.Equal(t, http.StatusBadRequest, gerr.Status)
+
+	_, gerr = c.FetchWorkflowRun(context.Background(), "azylman/aerial", 500)
+	require.NotNil(t, gerr)
+	require.True(t, gerr.Retryable())
+
+	_, gerr = c.ListCommitCheckRuns(context.Background(), "", "sha")
+	require.NotNil(t, gerr)
+	require.Equal(t, http.StatusBadRequest, gerr.Status)
+
+	_, _, gerr = c.GetCommitParents(context.Background(), "", "sha")
+	require.NotNil(t, gerr)
+	require.Equal(t, http.StatusBadRequest, gerr.Status)
+}

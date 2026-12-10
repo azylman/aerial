@@ -310,6 +310,12 @@ type GitHubEffector interface {
 	RerunFailedJobs(ctx context.Context, repo string, runID int64) *GitHubError
 	EnableAutoMerge(ctx context.Context, nodeID string) *GitHubError
 	MergePR(ctx context.Context, repo string, prNumber int, headSHA, mergeMethod string) (MergePROutcome, *GitHubError)
+	GetCommitTime(ctx context.Context, repo, sha string) (time.Time, *GitHubError)
+	RevisionIncludes(ctx context.Context, repo, revision, commit string) (bool, *GitHubError)
+	FetchWorkflowRun(ctx context.Context, repo string, runID int64) (MetadataWorkflowRun, *GitHubError)
+	ListCommitCheckRuns(ctx context.Context, repo, sha string) ([]GitHubMetadataCheck, *GitHubError)
+	ListWorkflowRunsBySHA(ctx context.Context, repo, sha string) ([]MetadataWorkflowRun, *GitHubError)
+	GetCommitParents(ctx context.Context, repo, sha string) (string, []string, *GitHubError)
 }
 
 var _ GitHubEffector = (*GitHubClient)(nil)

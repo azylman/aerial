@@ -397,3 +397,38 @@ func TestPRObjectServiceRetryFluxReconcile(t *testing.T) {
 		})
 	}
 }
+
+func TestJournaledKubeAndGitHubReads(t *testing.T) {
+	t.Parallel()
+	mc := mocks.NewMockContext(t)
+	stubRun(mc, true)
+	rctx := restate.WithMockContext(mc)
+
+	jk := journaledKubeFor(rctx, &fakeKube{})
+	_, kerr := jk.DiscoverRepoKustomizations(context.Background(), "azylman/aerial")
+	require.Nil(t, kerr)
+	_, kerr = jk.DiscoverImageKustomizations(context.Background(), []string{"eri"})
+	require.Nil(t, kerr)
+	_, kerr = jk.GetKustomizationObservation(context.Background(), FluxKustomizationRef{Namespace: "flux-system", Name: "aerial"})
+	require.Nil(t, kerr)
+	_, kerr = jk.ListKustomizationWorkloads(context.Background(), FluxKustomizationRef{Namespace: "flux-system", Name: "aerial"})
+	require.Nil(t, kerr)
+	_, kerr = jk.ListKustomizationConfigMaps(context.Background(), FluxKustomizationRef{Namespace: "flux-system", Name: "aerial"})
+	require.Nil(t, kerr)
+	_, kerr = jk.ResolveFluxSourceRepo(context.Background(), prwire.FluxInvolvedObject{Kind: "Kustomization", Name: "aerial"})
+	require.Nil(t, kerr)
+
+	jg := journaled(rctx, &fakeGitHub{})
+	_, gerr := jg.GetCommitTime(context.Background(), "azylman/aerial", "sha1")
+	require.Nil(t, gerr)
+	_, gerr = jg.RevisionIncludes(context.Background(), "azylman/aerial", "a", "b")
+	require.Nil(t, gerr)
+	_, gerr = jg.FetchWorkflowRun(context.Background(), "azylman/aerial", 42)
+	require.Nil(t, gerr)
+	_, gerr = jg.ListCommitCheckRuns(context.Background(), "azylman/aerial", "sha1")
+	require.Nil(t, gerr)
+	_, gerr = jg.ListWorkflowRunsBySHA(context.Background(), "azylman/aerial", "sha1")
+	require.Nil(t, gerr)
+	_, _, gerr = jg.GetCommitParents(context.Background(), "azylman/aerial", "sha1")
+	require.Nil(t, gerr)
+}

@@ -15,13 +15,16 @@ package prstate
 // failures, 5xx, 409 and 429 are retryable; every other 4xx is terminal.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/samber/oops"
 
@@ -30,7 +33,7 @@ import (
 	"github.com/azylman/aerial/pkg/prwire"
 )
 
-// In-cluster service-account paths and the Flux objects the effects write.
+// In-cluster service-account paths and the Flux objects the effects read/write.
 const (
 	DefaultKubeTokenPath = k8sauth.DefaultTokenPath
 	DefaultKubeCAPath    = k8sauth.DefaultCAPath
@@ -38,7 +41,38 @@ const (
 	fluxNamespace                      = "flux-system"
 	imageTagsConfigMap                 = "aerial-image-tags"
 	fluxReconcileRequestedAtAnnotation = "reconcile.fluxcd.io/requestedAt"
+	fluxKustomizationNameLabel         = "kustomize.toolkit.fluxcd.io/name"
+	fluxKustomizationNamespaceLabel    = "kustomize.toolkit.fluxcd.io/namespace"
 	kubeResponseLimit                  = 64 << 10
+	kubeReadResponseLimit              = 64 << 20
+
+	kindConfigMap         = "ConfigMap"
+	kindStatefulSet       = "StatefulSet"
+	kindRestateDeployment = "RestateDeployment"
+	kindRestateCluster    = "RestateCluster"
+	kindKustomization     = "Kustomization"
+)
+
+var (
+	rolloutKustomizationNamespaces = []string{fluxNamespace}
+
+	rolloutWorkloadKinds = []struct{ Kind, Path string }{
+		{Kind: "Deployment", Path: "/apis/apps/v1/deployments"},
+		{Kind: kindStatefulSet, Path: "/apis/apps/v1/statefulsets"},
+		{Kind: "DaemonSet", Path: "/apis/apps/v1/daemonsets"},
+		{Kind: kindRestateDeployment, Path: "/apis/restate.dev/v1beta1/restatedeployments"},
+		{Kind: kindRestateCluster, Path: "/apis/restate.dev/v1/restateclusters"},
+	}
+
+	workloadListPaths = []string{
+		"/apis/apps/v1/deployments",
+		"/apis/apps/v1/statefulsets",
+		"/apis/apps/v1/daemonsets",
+		"/apis/batch/v1/jobs",
+		"/apis/batch/v1/cronjobs",
+		"/apis/restate.dev/v1beta1/restatedeployments",
+		"/apis/restate.dev/v1/restateclusters",
+	}
 )
 
 // KubeError is one failed Kubernetes or Flux receiver call. Status is 0 for
@@ -87,13 +121,133 @@ type ImagePromotionRequest struct {
 	TargetID  string `json:"target_id,omitempty"`
 }
 
+// FluxKustomizationRef identifies a Flux Kustomization object.
+type FluxKustomizationRef struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+}
+
+// FluxSourceRef is a Kustomization spec.sourceRef.
+type FluxSourceRef struct {
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+}
+
+// FluxCondition represents a condition status in Flux and Kubernetes resources.
+type FluxCondition struct {
+	Type    string `json:"type"`
+	Status  string `json:"status"`
+	Reason  string `json:"reason,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// KustomizationObservation is the live state of one Flux Kustomization.
+type KustomizationObservation struct {
+	Ref                    FluxKustomizationRef `json:"ref"`
+	Suspended              bool                 `json:"suspended,omitempty"`
+	RequestedAt            string               `json:"requested_at,omitempty"`
+	LastHandledReconcileAt string               `json:"last_handled_reconcile_at,omitempty"`
+	LastAppliedRevision    string               `json:"last_applied_revision,omitempty"`
+	SourceRef              FluxSourceRef        `json:"source_ref"`
+	Conditions             []FluxCondition      `json:"conditions,omitempty"`
+}
+
+// KubeResourceRequirements defines CPU and memory limits and requests.
+type KubeResourceRequirements struct {
+	Limits   map[string]string `json:"limits,omitempty"`
+	Requests map[string]string `json:"requests,omitempty"`
+}
+
+// KubeLabelSelector defines Kubernetes label match requirements.
+type KubeLabelSelector struct {
+	MatchLabels      map[string]string `json:"matchLabels,omitempty"`
+	MatchExpressions []struct {
+		Key      string   `json:"key"`
+		Operator string   `json:"operator"`
+		Values   []string `json:"values,omitempty"`
+	} `json:"matchExpressions,omitempty"`
+}
+
+// KubeManagedField is one metadata.managedFields entry.
+type KubeManagedField struct {
+	Time        time.Time `json:"time"`
+	Subresource string    `json:"subresource"`
+}
+
+// KubeObjectMeta is the object metadata read from Kubernetes workloads and ConfigMaps.
+type KubeObjectMeta struct {
+	UID               string             `json:"uid,omitempty"`
+	Labels            map[string]string  `json:"labels,omitempty"`
+	Name              string             `json:"name"`
+	Namespace         string             `json:"namespace"`
+	Generation        int64              `json:"generation,omitempty"`
+	Annotations       map[string]string  `json:"annotations,omitempty"`
+	ManagedFields     []KubeManagedField `json:"managedFields,omitempty"`
+	DeletionTimestamp string             `json:"deletionTimestamp,omitempty"`
+	Finalizers        []string           `json:"finalizers,omitempty"`
+}
+
+// WorkloadRollout is the rollout state of one Deployment, StatefulSet, DaemonSet, RestateDeployment or RestateCluster.
+type WorkloadRollout struct {
+	UID                      string                   `json:"uid,omitempty"`
+	Selector                 *KubeLabelSelector       `json:"selector,omitempty"`
+	Kind                     string                   `json:"kind"`
+	Namespace                string                   `json:"namespace"`
+	Name                     string                   `json:"name"`
+	Images                   []string                 `json:"images,omitempty"`
+	ChangedAt                time.Time                `json:"changed_at,omitempty"`
+	Annotations              map[string]string        `json:"annotations,omitempty"`
+	ConfigMapRefs            []string                 `json:"config_map_refs,omitempty"`
+	Generation               int64                    `json:"generation,omitempty"`
+	ObservedGeneration       int64                    `json:"observed_generation,omitempty"`
+	Replicas                 int32                    `json:"replicas,omitempty"`
+	UpdatedReplicas          int32                    `json:"updated_replicas,omitempty"`
+	AvailableReplicas        int32                    `json:"available_replicas,omitempty"`
+	StatusReplicas           int32                    `json:"status_replicas,omitempty"`
+	UpdateRevision           string                   `json:"update_revision,omitempty"`
+	CurrentRevision          string                   `json:"current_revision,omitempty"`
+	DesiredNumberScheduled   int32                    `json:"desired_number_scheduled,omitempty"`
+	UpdatedNumberScheduled   int32                    `json:"updated_number_scheduled,omitempty"`
+	NumberAvailable          int32                    `json:"number_available,omitempty"`
+	ProgressDeadlineExceeded bool                     `json:"progress_deadline_exceeded,omitempty"`
+	ReadyReplicas            int32                    `json:"ready_replicas,omitempty"`
+	DeploymentID             string                   `json:"deployment_id,omitempty"`
+	ReadyConditionTrue       bool                     `json:"ready_condition_true,omitempty"`
+	ManagedWorkloads         []WorkloadRollout        `json:"managed_workloads,omitempty"`
+	Env                      map[string]string        `json:"env,omitempty"`
+	Resources                KubeResourceRequirements `json:"resources,omitempty"`
+	DeletionTimestamp        string                   `json:"deletion_timestamp,omitempty"`
+	Finalizers               []string                 `json:"finalizers,omitempty"`
+}
+
+// ConfigMapChange records when a Flux-managed ConfigMap was last written.
+type ConfigMapChange struct {
+	Namespace string    `json:"namespace"`
+	Name      string    `json:"name"`
+	ChangedAt time.Time `json:"changed_at"`
+}
+
+// WorkloadImageRef is the subset of a workload needed to map images to their owning Kustomization.
+type WorkloadImageRef struct {
+	Labels            map[string]string `json:"labels,omitempty"`
+	Images            []string          `json:"images,omitempty"`
+	DeletionTimestamp string            `json:"deletion_timestamp,omitempty"`
+}
+
 // KubeEffector is the Kubernetes/Flux boundary for restate-owned Flux and
-// image effects. *KubeClient satisfies it; the Restate binding wraps every
-// call in one journaled restate.Run.
+// image effects and non-watch cluster reads. *KubeClient satisfies it; the
+// Restate binding wraps every call in one journaled restate.Run.
 type KubeEffector interface {
 	DispatchGitPush(ctx context.Context, req GitPushRequest) *KubeError
 	PromoteImageTag(ctx context.Context, req ImagePromotionRequest) (string, *KubeError)
 	ReconcileKustomization(ctx context.Context, namespace, name, requestedAt string) *KubeError
+	DiscoverRepoKustomizations(ctx context.Context, repo string) ([]FluxKustomizationRef, *KubeError)
+	DiscoverImageKustomizations(ctx context.Context, imageNames []string) ([]FluxKustomizationRef, *KubeError)
+	GetKustomizationObservation(ctx context.Context, ref FluxKustomizationRef) (KustomizationObservation, *KubeError)
+	ListKustomizationWorkloads(ctx context.Context, ref FluxKustomizationRef) ([]WorkloadRollout, *KubeError)
+	ListKustomizationConfigMaps(ctx context.Context, ref FluxKustomizationRef) ([]ConfigMapChange, *KubeError)
+	ResolveFluxSourceRepo(ctx context.Context, obj prwire.FluxInvolvedObject) (string, *KubeError)
 }
 
 var _ KubeEffector = (*KubeClient)(nil)
@@ -288,4 +442,579 @@ func (c *KubeClient) ReconcileKustomization(ctx context.Context, namespace, name
 	}
 	endpoint := c.apiServer + "/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/" + url.PathEscape(namespace) + "/kustomizations/" + url.PathEscape(strings.TrimSpace(name))
 	return c.do(ctx, http.MethodPatch, endpoint, "application/merge-patch+json", body, true)
+}
+
+func (c *KubeClient) doRead(ctx context.Context, path string) ([]byte, *KubeError) {
+	if c.apiServer == "" {
+		return nil, &KubeError{Message: "kube api server not configured"}
+	}
+	body, err := k8sclient.DoJSON(ctx, c.http, http.MethodGet, c.apiServer+path, "", c.token(), nil, kubeReadResponseLimit)
+	if err == nil {
+		return body, nil
+	}
+	if statusErr, ok := errors.AsType[*k8sclient.APIStatusError](err); ok {
+		return nil, &KubeError{Status: statusErr.StatusCode, Message: statusErr.Error()}
+	}
+	return nil, &KubeError{Message: fmt.Sprintf("GET request failed: %v", redactURLError(err))}
+}
+
+func kustomizationSelector(ref FluxKustomizationRef) url.Values {
+	return url.Values{"labelSelector": {fluxKustomizationNameLabel + "=" + ref.Name + "," + fluxKustomizationNamespaceLabel + "=" + ref.Namespace}}
+}
+
+func kustomizationPath(ref FluxKustomizationRef) string {
+	ns := cmp.Or(strings.TrimSpace(ref.Namespace), fluxNamespace)
+	path := "/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/" + url.PathEscape(ns) + "/kustomizations"
+	if name := strings.TrimSpace(ref.Name); name != "" {
+		path += "/" + url.PathEscape(name)
+	}
+	return path
+}
+
+func gitRepositoryPath(namespace, name string) string {
+	return "/apis/source.toolkit.fluxcd.io/v1/namespaces/" + url.PathEscape(namespace) + "/gitrepositories/" + url.PathEscape(name)
+}
+
+func compareKustomizationRefs(a, b FluxKustomizationRef) int {
+	if c := strings.Compare(a.Namespace, b.Namespace); c != 0 {
+		return c
+	}
+	return strings.Compare(a.Name, b.Name)
+}
+
+// GitRepoSlug extracts "owner/repo" from a git remote URL.
+func GitRepoSlug(rawURL string) string {
+	ref := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(rawURL), "/"), ".git")
+	if i := strings.Index(ref, "://"); i != -1 {
+		ref = ref[i+3:]
+		j := strings.Index(ref, "/")
+		if j == -1 {
+			return ""
+		}
+		ref = ref[j+1:]
+	} else if i := strings.Index(ref, ":"); i != -1 {
+		ref = ref[i+1:]
+	}
+	parts := strings.Split(strings.Trim(ref, "/"), "/")
+	if len(parts) < 2 || parts[len(parts)-2] == "" || parts[len(parts)-1] == "" {
+		return ""
+	}
+	return parts[len(parts)-2] + "/" + parts[len(parts)-1]
+}
+
+// ImageRepositoryBasename extracts the repository basename from an image reference.
+func ImageRepositoryBasename(image string) string {
+	ref := strings.TrimSpace(image)
+	if i := strings.Index(ref, "@"); i != -1 {
+		ref = ref[:i]
+	}
+	if i := strings.LastIndex(ref, "/"); i != -1 {
+		ref = ref[i+1:]
+	}
+	if i := strings.Index(ref, ":"); i != -1 {
+		ref = ref[:i]
+	}
+	return ref
+}
+
+func (c *KubeClient) gitRepositorySlug(ctx context.Context, source FluxSourceRef) (string, *KubeError) {
+	if source.Kind != "GitRepository" || source.Name == "" {
+		return "", nil
+	}
+	body, kerr := c.doRead(ctx, gitRepositoryPath(source.Namespace, source.Name))
+	if kerr != nil {
+		return "", kerr
+	}
+	var repo struct {
+		Spec struct {
+			URL string `json:"url"`
+		} `json:"spec"`
+	}
+	if err := json.Unmarshal(body, &repo); err != nil {
+		return "", &KubeError{Message: fmt.Sprintf("decode gitrepository %s/%s: %v", source.Namespace, source.Name, err)}
+	}
+	return GitRepoSlug(repo.Spec.URL), nil
+}
+
+// ResolveFluxSourceRepo returns the owner/repo of the GitRepository behind a Flux object.
+func (c *KubeClient) ResolveFluxSourceRepo(ctx context.Context, obj prwire.FluxInvolvedObject) (string, *KubeError) {
+	namespace := cmp.Or(strings.TrimSpace(obj.Namespace), fluxNamespace)
+	source := FluxSourceRef{Kind: obj.Kind, Name: strings.TrimSpace(obj.Name), Namespace: namespace}
+	if obj.Kind == kindKustomization {
+		body, kerr := c.doRead(ctx, kustomizationPath(FluxKustomizationRef{Namespace: namespace, Name: source.Name}))
+		if kerr != nil {
+			return "", kerr
+		}
+		var k struct {
+			Spec struct {
+				SourceRef FluxSourceRef `json:"sourceRef"`
+			} `json:"spec"`
+		}
+		if err := json.Unmarshal(body, &k); err != nil {
+			return "", &KubeError{Message: fmt.Sprintf("decode kustomization %s/%s: %v", namespace, source.Name, err)}
+		}
+		source = k.Spec.SourceRef
+		source.Namespace = cmp.Or(source.Namespace, namespace)
+	}
+	return c.gitRepositorySlug(ctx, source)
+}
+
+// GetKustomizationObservation fetches the live state of one Flux Kustomization.
+func (c *KubeClient) GetKustomizationObservation(ctx context.Context, ref FluxKustomizationRef) (KustomizationObservation, *KubeError) {
+	ns := cmp.Or(strings.TrimSpace(ref.Namespace), fluxNamespace)
+	name := strings.TrimSpace(ref.Name)
+	if name == "" {
+		return KustomizationObservation{}, &KubeError{Status: http.StatusBadRequest, Message: "kustomization name is required"}
+	}
+	body, kerr := c.doRead(ctx, kustomizationPath(FluxKustomizationRef{Namespace: ns, Name: name}))
+	if kerr != nil {
+		return KustomizationObservation{}, kerr
+	}
+	var item struct {
+		Metadata struct {
+			Name        string            `json:"name"`
+			Namespace   string            `json:"namespace"`
+			Annotations map[string]string `json:"annotations"`
+		} `json:"metadata"`
+		Spec struct {
+			Suspend   bool          `json:"suspend"`
+			SourceRef FluxSourceRef `json:"sourceRef"`
+		} `json:"spec"`
+		Status struct {
+			LastHandledReconcileAt string          `json:"lastHandledReconcileAt"`
+			LastAppliedRevision    string          `json:"lastAppliedRevision"`
+			Conditions             []FluxCondition `json:"conditions"`
+		} `json:"status"`
+	}
+	if err := json.Unmarshal(body, &item); err != nil {
+		return KustomizationObservation{}, &KubeError{Message: fmt.Sprintf("decode kustomization %s/%s: %v", ns, name, err)}
+	}
+	itemNS := cmp.Or(item.Metadata.Namespace, ns)
+	sourceRef := item.Spec.SourceRef
+	sourceRef.Namespace = cmp.Or(sourceRef.Namespace, itemNS)
+	return KustomizationObservation{
+		Ref:                    FluxKustomizationRef{Namespace: itemNS, Name: cmp.Or(item.Metadata.Name, name)},
+		Suspended:              item.Spec.Suspend,
+		RequestedAt:            item.Metadata.Annotations[fluxReconcileRequestedAtAnnotation],
+		LastHandledReconcileAt: item.Status.LastHandledReconcileAt,
+		LastAppliedRevision:    item.Status.LastAppliedRevision,
+		SourceRef:              sourceRef,
+		Conditions:             item.Status.Conditions,
+	}, nil
+}
+
+// DiscoverRepoKustomizations returns the sorted Kustomizations whose GitRepository source is repo.
+func (c *KubeClient) DiscoverRepoKustomizations(ctx context.Context, repo string) ([]FluxKustomizationRef, *KubeError) {
+	repo = strings.TrimSpace(repo)
+	if c.apiServer == "" || repo == "" {
+		return nil, nil
+	}
+	slugs := make(map[FluxSourceRef]string)
+	var refs []FluxKustomizationRef
+	for _, namespace := range rolloutKustomizationNamespaces {
+		body, kerr := c.doRead(ctx, kustomizationPath(FluxKustomizationRef{Namespace: namespace}))
+		if kerr != nil {
+			return nil, kerr
+		}
+		observations, err := decodeKustomizationList(body, namespace)
+		if err != nil {
+			return nil, &KubeError{Message: fmt.Sprintf("decode kustomization list: %v", err)}
+		}
+		for _, obs := range observations {
+			if obs.Suspended {
+				continue
+			}
+			slug, ok := slugs[obs.SourceRef]
+			if !ok {
+				if slug, kerr = c.gitRepositorySlug(ctx, obs.SourceRef); kerr != nil {
+					return nil, kerr
+				}
+				slugs[obs.SourceRef] = slug
+			}
+			if slug != "" && strings.EqualFold(strings.TrimSpace(slug), repo) {
+				refs = append(refs, obs.Ref)
+			}
+		}
+	}
+	slices.SortFunc(refs, compareKustomizationRefs)
+	return refs, nil
+}
+
+// DiscoverImageKustomizations returns every Flux Kustomization owning a workload that runs one of imageNames.
+func (c *KubeClient) DiscoverImageKustomizations(ctx context.Context, imageNames []string) ([]FluxKustomizationRef, *KubeError) {
+	if c.apiServer == "" || len(imageNames) == 0 {
+		return nil, nil
+	}
+	var workloads []WorkloadImageRef
+	for _, path := range workloadListPaths {
+		body, kerr := c.doRead(ctx, path)
+		if kerr != nil {
+			if kerr.Status == http.StatusNotFound {
+				continue
+			}
+			return nil, kerr
+		}
+		refs, err := decodeWorkloadImageRefs(body)
+		if err != nil {
+			return nil, &KubeError{Message: fmt.Sprintf("decode %s: %v", path, err)}
+		}
+		workloads = append(workloads, refs...)
+	}
+	if refs := kustomizationsForImages(workloads, imageNames); len(refs) > 0 {
+		return refs, nil
+	}
+	body, kerr := c.doRead(ctx, kustomizationPath(FluxKustomizationRef{Namespace: fluxNamespace}))
+	if kerr != nil {
+		return nil, kerr
+	}
+	refs, err := decodeImageTagKustomizations(body)
+	if err != nil {
+		return nil, &KubeError{Message: fmt.Sprintf("decode kustomizations: %v", err)}
+	}
+	return refs, nil
+}
+
+// ListKustomizationConfigMaps lists when each ConfigMap applied by ref last changed.
+func (c *KubeClient) ListKustomizationConfigMaps(ctx context.Context, ref FluxKustomizationRef) ([]ConfigMapChange, *KubeError) {
+	body, kerr := c.doRead(ctx, "/api/v1/configmaps?"+kustomizationSelector(ref).Encode())
+	if kerr != nil {
+		return nil, kerr
+	}
+	changes, err := decodeConfigMapChanges(body)
+	if err != nil {
+		return nil, &KubeError{Message: fmt.Sprintf("decode %s configmaps: %v", ref.Name, err)}
+	}
+	return changes, nil
+}
+
+// ListKustomizationWorkloads lists the Deployments, StatefulSets, DaemonSets, RestateDeployments and RestateClusters applied by ref.
+func (c *KubeClient) ListKustomizationWorkloads(ctx context.Context, ref FluxKustomizationRef) ([]WorkloadRollout, *KubeError) {
+	query := kustomizationSelector(ref)
+	var workloads []WorkloadRollout
+	for _, k := range rolloutWorkloadKinds {
+		body, kerr := c.doRead(ctx, k.Path+"?"+query.Encode())
+		if kerr != nil {
+			if kerr.Status == http.StatusNotFound {
+				continue
+			}
+			return nil, kerr
+		}
+		decoded, err := decodeWorkloadRollouts(k.Kind, body)
+		if err != nil {
+			return nil, &KubeError{Message: fmt.Sprintf("decode %s: %v", k.Path, err)}
+		}
+		workloads = append(workloads, decoded...)
+	}
+	return workloads, nil
+}
+
+func workloadMatchesImageSet(images []string, targets map[string]struct{}) bool {
+	for _, img := range images {
+		if _, ok := targets[ImageRepositoryBasename(img)]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func kustomizationsForImages(workloads []WorkloadImageRef, imageNames []string) []FluxKustomizationRef {
+	if len(workloads) == 0 || len(imageNames) == 0 {
+		return nil
+	}
+	targets := make(map[string]struct{}, len(imageNames))
+	for _, n := range imageNames {
+		if trimmed := strings.TrimSpace(n); trimmed != "" {
+			targets[trimmed] = struct{}{}
+		}
+	}
+	seen := make(map[FluxKustomizationRef]struct{})
+	var refs []FluxKustomizationRef
+	for _, w := range workloads {
+		if strings.TrimSpace(w.DeletionTimestamp) != "" || w.Labels[fluxKustomizationNameLabel] == "" {
+			continue
+		}
+		if !workloadMatchesImageSet(w.Images, targets) {
+			continue
+		}
+		ref := FluxKustomizationRef{
+			Namespace: cmp.Or(w.Labels[fluxKustomizationNamespaceLabel], fluxNamespace),
+			Name:      w.Labels[fluxKustomizationNameLabel],
+		}
+		if _, dup := seen[ref]; !dup {
+			seen[ref] = struct{}{}
+			refs = append(refs, ref)
+		}
+	}
+	slices.SortFunc(refs, compareKustomizationRefs)
+	return refs
+}
+
+func decodeImageTagKustomizations(body []byte) ([]FluxKustomizationRef, error) {
+	var list struct {
+		Items []struct {
+			Metadata struct {
+				Name      string `json:"name"`
+				Namespace string `json:"namespace"`
+			} `json:"metadata"`
+			Spec struct {
+				PostBuild struct {
+					SubstituteFrom []struct {
+						Kind string `json:"kind"`
+						Name string `json:"name"`
+					} `json:"substituteFrom"`
+				} `json:"postBuild"`
+			} `json:"spec"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(body, &list); err != nil {
+		return nil, err
+	}
+	var refs []FluxKustomizationRef
+	for _, item := range list.Items {
+		for _, s := range item.Spec.PostBuild.SubstituteFrom {
+			if s.Kind == kindConfigMap && s.Name == imageTagsConfigMap {
+				refs = append(refs, FluxKustomizationRef{
+					Namespace: item.Metadata.Namespace,
+					Name:      item.Metadata.Name,
+				})
+				break
+			}
+		}
+	}
+	slices.SortFunc(refs, compareKustomizationRefs)
+	return refs, nil
+}
+
+func decodeWorkloadImageRefs(body []byte) ([]WorkloadImageRef, error) {
+	var list struct {
+		Items []struct {
+			Metadata struct {
+				Labels            map[string]string `json:"labels"`
+				DeletionTimestamp string            `json:"deletionTimestamp"`
+			} `json:"metadata"`
+			Spec struct {
+				Template struct {
+					Spec struct {
+						Containers []struct {
+							Image string `json:"image"`
+						} `json:"containers"`
+						InitContainers []struct {
+							Image string `json:"image"`
+						} `json:"initContainers"`
+					} `json:"spec"`
+				} `json:"template"`
+				JobTemplate struct {
+					Spec struct {
+						Template struct {
+							Spec struct {
+								Containers []struct {
+									Image string `json:"image"`
+								} `json:"containers"`
+								InitContainers []struct {
+									Image string `json:"image"`
+								} `json:"initContainers"`
+							} `json:"spec"`
+						} `json:"template"`
+					} `json:"spec"`
+				} `json:"jobTemplate"`
+				Compute struct {
+					Image string `json:"image"`
+				} `json:"compute"`
+			} `json:"spec"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(body, &list); err != nil {
+		return nil, err
+	}
+	var refs []WorkloadImageRef
+	for _, item := range list.Items {
+		var images []string
+		for _, c := range item.Spec.Template.Spec.Containers {
+			images = append(images, c.Image)
+		}
+		for _, c := range item.Spec.Template.Spec.InitContainers {
+			images = append(images, c.Image)
+		}
+		for _, c := range item.Spec.JobTemplate.Spec.Template.Spec.Containers {
+			images = append(images, c.Image)
+		}
+		for _, c := range item.Spec.JobTemplate.Spec.Template.Spec.InitContainers {
+			images = append(images, c.Image)
+		}
+		if item.Spec.Compute.Image != "" {
+			images = append(images, item.Spec.Compute.Image)
+		}
+		refs = append(refs, WorkloadImageRef{
+			Labels:            item.Metadata.Labels,
+			Images:            images,
+			DeletionTimestamp: strings.TrimSpace(item.Metadata.DeletionTimestamp),
+		})
+	}
+	return refs, nil
+}
+
+func latestManagedFieldTime(fields []KubeManagedField) time.Time {
+	var latest time.Time
+	for _, f := range fields {
+		if f.Subresource == "" && f.Time.After(latest) {
+			latest = f.Time
+		}
+	}
+	return latest
+}
+
+func decodeConfigMapChanges(body []byte) ([]ConfigMapChange, error) {
+	var list struct {
+		Items []struct {
+			Metadata KubeObjectMeta `json:"metadata"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(body, &list); err != nil {
+		return nil, err
+	}
+	changes := make([]ConfigMapChange, 0, len(list.Items))
+	for _, item := range list.Items {
+		changes = append(changes, ConfigMapChange{
+			Namespace: item.Metadata.Namespace,
+			Name:      item.Metadata.Name,
+			ChangedAt: latestManagedFieldTime(item.Metadata.ManagedFields),
+		})
+	}
+	return changes, nil
+}
+
+func decodeKustomizationList(body []byte, namespace string) ([]KustomizationObservation, error) {
+	var list struct {
+		Items []struct {
+			Metadata struct {
+				Name        string            `json:"name"`
+				Namespace   string            `json:"namespace"`
+				Annotations map[string]string `json:"annotations"`
+			} `json:"metadata"`
+			Spec struct {
+				Suspend   bool          `json:"suspend"`
+				SourceRef FluxSourceRef `json:"sourceRef"`
+			} `json:"spec"`
+			Status struct {
+				LastHandledReconcileAt string          `json:"lastHandledReconcileAt"`
+				LastAppliedRevision    string          `json:"lastAppliedRevision"`
+				Conditions             []FluxCondition `json:"conditions"`
+			} `json:"status"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(body, &list); err != nil {
+		return nil, err
+	}
+	observations := make([]KustomizationObservation, 0, len(list.Items))
+	for _, item := range list.Items {
+		itemNS := cmp.Or(item.Metadata.Namespace, namespace)
+		sourceRef := item.Spec.SourceRef
+		sourceRef.Namespace = cmp.Or(sourceRef.Namespace, itemNS)
+		observations = append(observations, KustomizationObservation{
+			Ref:                    FluxKustomizationRef{Namespace: itemNS, Name: item.Metadata.Name},
+			Suspended:              item.Spec.Suspend,
+			RequestedAt:            item.Metadata.Annotations[fluxReconcileRequestedAtAnnotation],
+			LastHandledReconcileAt: item.Status.LastHandledReconcileAt,
+			LastAppliedRevision:    item.Status.LastAppliedRevision,
+			SourceRef:              sourceRef,
+			Conditions:             item.Status.Conditions,
+		})
+	}
+	return observations, nil
+}
+
+type kubeWorkloadItem struct {
+	Metadata KubeObjectMeta `json:"metadata"`
+	Spec     struct {
+		Replicas *int32             `json:"replicas"`
+		Selector *KubeLabelSelector `json:"selector"`
+		Template struct {
+			Spec struct {
+				Containers []struct {
+					Image string `json:"image"`
+				} `json:"containers"`
+				InitContainers []struct {
+					Image string `json:"image"`
+				} `json:"initContainers"`
+			} `json:"spec"`
+		} `json:"template"`
+		Compute struct {
+			Image    string `json:"image"`
+			Replicas *int32 `json:"replicas"`
+		} `json:"compute"`
+	} `json:"spec"`
+	Status struct {
+		ObservedGeneration     int64           `json:"observedGeneration"`
+		Replicas               int32           `json:"replicas"`
+		UpdatedReplicas        int32           `json:"updatedReplicas"`
+		AvailableReplicas      int32           `json:"availableReplicas"`
+		ReadyReplicas          int32           `json:"readyReplicas"`
+		DeploymentID           string          `json:"deploymentId"`
+		UpdateRevision         string          `json:"updateRevision"`
+		CurrentRevision        string          `json:"currentRevision"`
+		DesiredNumberScheduled int32           `json:"desiredNumberScheduled"`
+		UpdatedNumberScheduled int32           `json:"updatedNumberScheduled"`
+		NumberAvailable        int32           `json:"numberAvailable"`
+		Conditions             []FluxCondition `json:"conditions"`
+	} `json:"status"`
+}
+
+func (item kubeWorkloadItem) toRollout(kind string) WorkloadRollout {
+	var images []string
+	for _, c := range item.Spec.Template.Spec.Containers {
+		images = append(images, c.Image)
+	}
+	for _, c := range item.Spec.Template.Spec.InitContainers {
+		images = append(images, c.Image)
+	}
+	if item.Spec.Compute.Image != "" {
+		images = append(images, item.Spec.Compute.Image)
+	}
+	replicas := cmp.Or(item.Spec.Replicas, item.Spec.Compute.Replicas)
+	st := item.Status
+	return WorkloadRollout{
+		Kind:                   kind,
+		UID:                    item.Metadata.UID,
+		Selector:               item.Spec.Selector,
+		Namespace:              item.Metadata.Namespace,
+		Name:                   item.Metadata.Name,
+		Images:                 images,
+		ChangedAt:              latestManagedFieldTime(item.Metadata.ManagedFields),
+		Annotations:            item.Metadata.Annotations,
+		Generation:             item.Metadata.Generation,
+		ObservedGeneration:     st.ObservedGeneration,
+		Replicas:               *cmp.Or(replicas, new(int32(1))),
+		UpdatedReplicas:        st.UpdatedReplicas,
+		AvailableReplicas:      st.AvailableReplicas,
+		StatusReplicas:         st.Replicas,
+		ReadyReplicas:          st.ReadyReplicas,
+		DeploymentID:           st.DeploymentID,
+		UpdateRevision:         st.UpdateRevision,
+		CurrentRevision:        st.CurrentRevision,
+		DesiredNumberScheduled: st.DesiredNumberScheduled,
+		UpdatedNumberScheduled: st.UpdatedNumberScheduled,
+		NumberAvailable:        st.NumberAvailable,
+		ProgressDeadlineExceeded: slices.ContainsFunc(st.Conditions, func(c FluxCondition) bool {
+			return c.Type == "Progressing" && c.Status == "False" && c.Reason == "ProgressDeadlineExceeded"
+		}),
+		ReadyConditionTrue: slices.ContainsFunc(st.Conditions, func(c FluxCondition) bool {
+			return c.Type == "Ready" && c.Status == "True"
+		}),
+		DeletionTimestamp: strings.TrimSpace(item.Metadata.DeletionTimestamp),
+		Finalizers:        slices.Clone(item.Metadata.Finalizers),
+	}
+}
+
+func decodeWorkloadRollouts(kind string, body []byte) ([]WorkloadRollout, error) {
+	var list struct {
+		Items []kubeWorkloadItem `json:"items"`
+	}
+	if err := json.Unmarshal(body, &list); err != nil {
+		return nil, err
+	}
+	workloads := make([]WorkloadRollout, 0, len(list.Items))
+	for _, item := range list.Items {
+		workloads = append(workloads, item.toRollout(kind))
+	}
+	return workloads, nil
 }
