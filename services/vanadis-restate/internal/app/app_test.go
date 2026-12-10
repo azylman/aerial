@@ -199,22 +199,22 @@ type discoveryManifest struct {
 }
 
 // bindPRObjectHandlers and bindRepoObjectHandlers are the complete sorted
-// handler sets the default-agent runner registers (40 and 17).
+// handler sets the default-agent runner registers (35 and 15).
 var (
 	bindPRObjectHandlers = []string{
-		"GetBuildLifecycle", "GetDeployView", "HandleApprovalPassed", "HandleAutoMergeDisarmed", "HandleAutoMergeStallCheck", "HandleBranchConflict", "HandleBuildMetadata", "HandleBuildMetadataRefresh", "HandleCIRecovered",
+		"GetDeployView", "HandleApprovalPassed", "HandleAutoMergeDisarmed", "HandleAutoMergeStallCheck", "HandleBranchConflict", "HandleBuildMetadataRefresh", "HandleCIRecovered",
 		"HandleCheckFailed", "HandleCheckPassed", "HandleCheckRerunRequested", "HandleCheckRollout", "HandleCheckStatus", "HandleClosed", "HandleCollaboratorAlert", "HandleConflict",
 		"HandleDeployAlert", "HandleDeployAttemptFailed",
-		"HandleDeployFailed", "HandleDeployFailureDeadline", "HandleDeployObserved", "HandleDeploySuccess", "HandleHeadRefMissing",
-		"HandleKustomizationRequested", "HandleMainAdvanced", "HandleMainWorkflowRun", "HandleMerged", "HandleOpened", "HandleReadyForReview", "HandleReconcileLost", "HandleReopened",
-		"HandleRolloutProgress", "HandleSelfRegistered", "HandleSynchronized", "Register", "RetryEriEffect", "RetryFactEffect", "RetryFluxReconcile",
+		"HandleDeployFailed", "HandleDeployFailureDeadline", "HandleDeploySuccess", "HandleHeadRefMissing",
+		"HandleKustomizationRequested", "HandleMainAdvanced", "HandleMainWorkflowRun", "HandleMerged", "HandleOpened", "HandleReadyForReview", "HandleReopened",
+		"HandleSelfRegistered", "HandleSynchronized", "Register", "RetryEriEffect", "RetryFactEffect", "RetryFluxReconcile",
 		"RetryReadiness",
 	}
 	bindRepoObjectHandlers = []string{
 		"HandleAutoUpdate", "HandleCheckRunBySHA", "HandleDeployAlertBySHA", "HandleGitPush", "HandleHeldExpiry", "HandleHeldReplay", "HandleImagePromotion",
-		"HandleMainPush", "HandleMainWorkflowRunBySHA", "HandlePRIndex", "HandlePushBySHA", "HandleRolloutIndex", "HandleUntrackedReconcile",
+		"HandleMainPush", "HandleMainWorkflowRunBySHA", "HandlePRIndex", "HandlePushBySHA", "HandleUntrackedReconcile",
 		"HandleWorkflowRerun",
-		"HandleWorkflowRunBySHA", "ListRollouts", "ResolvePRBySHA",
+		"HandleWorkflowRunBySHA", "ResolvePRBySHA",
 	}
 )
 

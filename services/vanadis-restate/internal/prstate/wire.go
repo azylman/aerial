@@ -18,9 +18,7 @@ type (
 	BuildMetadata             = prwire.BuildMetadata
 	RegisterRequest           = prwire.RegisterRequest
 	RegisterResponse          = prwire.RegisterResponse
-	BuildLifecycle            = prwire.BuildLifecycle
 	DeployView                = prwire.DeployView
-	RolloutRef                = prwire.RolloutRef
 	RetryReadinessRequest     = prwire.RetryReadinessRequest
 	RetryReadinessResponse    = prwire.RetryReadinessResponse
 	ResolveSHAResponse        = prwire.ResolveSHAResponse

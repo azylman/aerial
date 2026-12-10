@@ -111,10 +111,6 @@ func RunApp(ctx context.Context, cfg *config.Config) error {
 	}
 	defer httpkit.CloseWarn(database, "database on shutdown")
 
-	if syncErr := store.SyncLegacyHeartbeats(ctx, database); syncErr != nil {
-		log.Printf("[Haro] warning: failed to sync legacy heartbeats into cron_schedules: %v", syncErr)
-	}
-
 	errChan := make(chan error, 2)
 
 	// Invariant: ticker goroutine must be bound to a child context and strictly

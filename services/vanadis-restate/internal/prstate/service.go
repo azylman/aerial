@@ -39,6 +39,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -139,14 +141,8 @@ func registerCollector(c prometheus.Collector) {
 	}
 }
 
-// afterCommit runs after a PRObject handler persisted st. It never fails:
-// it syncs the rollout index for a keyed PR.
-func (s *PRObjectService) afterCommit(ctx restate.ObjectContext, st *PRState) {
-	if st == nil || st.Repo == "" || st.PRNumber <= 0 {
-		return
-	}
-	s.syncRolloutIndex(ctx, st)
-}
+// afterCommit runs after a PRObject handler persisted st.
+func (*PRObjectService) afterCommit(_ restate.ObjectContext, _ *PRState) {}
 
 // dropUntrackedRollout drops one rollout event for an untracked PR: it
 // counts and logs the drop, persists nothing
@@ -947,42 +943,6 @@ func (s *PRObjectService) HandleSelfRegistered(ctx restate.ObjectContext, ev PRE
 	return nil
 }
 
-// HandleRolloutProgress applies one rollout-progress event. It is a
-// deploy-phase event, so merged PRs apply it: ready jobs union into
-// deployed_jobs, completed Kustomizations into deployed_kustomizations
-// (flipping the PR to deployed once every request completed), and a carried
-// job state records into job_states. RepoObject kustomization-status
-// forwards carry no ready lists and only refresh the row.
-//
-// A carried rollout_updated fact publishes only while the rollout is still
-// deploying: once the last Kustomization flips the PR to deployed, the
-// deploy_success verdict publishes instead.
-func (s *PRObjectService) HandleRolloutProgress(ctx restate.ObjectContext, ev PREvent) error {
-	return s.mutateRolloutPhaseEvent(ctx, ev, prwire.PRHandlerRolloutProgress, func(st *PRState, ev *PREvent) {
-		st.MarkJobsDeployed(ev.DeployedJobs)
-		st.MarkKustomizationsDeployed(ev.DeployedKustomizations)
-		st.MarkReleaseWorkflowsCompleted(ev.CompletedReleaseWorkflows)
-		st.RecordJobState(ev.JobName, ev.JobState)
-		if st.Status == RegistryStatusDeployed {
-			ev.Facts = withoutFactEvent(ev.Facts, FactRolloutUpdated)
-		}
-	})
-}
-
-// FactRolloutUpdated is the watcher's per-Kustomization progress fact.
-const FactRolloutUpdated = "rollout_updated"
-
-// withoutFactEvent drops every fact named event.
-func withoutFactEvent(facts []prwire.PRLifecycleEvent, event string) []prwire.PRLifecycleEvent {
-	var out []prwire.PRLifecycleEvent
-	for _, f := range facts {
-		if !strings.EqualFold(strings.TrimSpace(f.Event), event) {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
 // synchronizeRecoveredTotal counts synchronizes that recovered a stale
 // stored head (DispositionRecoverStale).
 var synchronizeRecoveredTotal = prometheus.NewCounter(prometheus.CounterOpts{
@@ -1073,15 +1033,6 @@ func (s *PRObjectService) HandleDeployFailed(ctx restate.ObjectContext, ev PREve
 	return s.mutateRolloutEvent(ctx, ev, prwire.PRHandlerDeployFailed, func(st *PRState) {
 		st.DisarmDeployFailure()
 		st.ApplyRegistryDeployFailed(ev.Banner)
-	})
-}
-
-// HandleBuildMetadata records one build-metadata snapshot under the
-// RecordPRBuildMetadata revision and ordering fence. Merged PRs apply it,
-// since post-merge builds fence on the merge SHA.
-func (s *PRObjectService) HandleBuildMetadata(ctx restate.ObjectContext, ev PREvent) error {
-	return s.mutateDeployEvent(ctx, ev, func(st *PRState) {
-		st.RecordBuildMetadata(ev.BuildMetadata)
 	})
 }
 
@@ -1184,22 +1135,45 @@ var (
 	errRegisterBadTarget     = errors.New("prstate: target_id must be a valid Discord snowflake (17-20 digits)")
 )
 
-// BuildLifecycleRequest is the empty GetBuildLifecycle input; the object
-// key already names the PR.
-type BuildLifecycleRequest struct{}
+// DeployViewRequest is the empty GetDeployView input; the object key names
+// the PR.
+type DeployViewRequest struct{}
 
-// GetBuildLifecycle is the shared, read-only build-lifecycle query matching
-// LoadPRBuildLifecycle plus LoadPRBuildMetadata. A PR with no state yields
-// the zero lifecycle (Found false). It never takes the exclusive lock.
-func (s *PRObjectService) GetBuildLifecycle(ctx restate.ObjectSharedContext, _ BuildLifecycleRequest) (BuildLifecycle, error) {
+// DeployViewOf renders the deploy read model of st. HasExpectedDeployJobs
+// mirrors the registry HasExpectedDeployJobs query: recorded jobs, deployed
+// jobs, or a deploying/deployed status.
+func DeployViewOf(st *PRState) DeployView {
+	if st == nil || st.Untracked() {
+		return DeployView{}
+	}
+	return DeployView{
+		Found: true, Repo: st.Repo, PRNumber: st.PRNumber, Status: st.RegistryStatus(), Branch: st.Branch,
+		HeadSHA: st.HeadSHA, MergeSHA: st.MergeSHA, TargetID: st.TargetID, Agent: st.OwnerAgent(),
+		Jobs: slices.Clone(st.Jobs), DeployedJobs: slices.Clone(st.DeployedJobs),
+		KustomizationRequests: cloneRequests(st.KustomizationRequests), DeployedKustomizations: slices.Clone(st.DeployedKustomizations),
+		DeploySuccessPending: st.DeploySuccessPending,
+		HasExpectedDeployJobs: len(st.Jobs) > 0 || len(st.DeployedJobs) > 0 || len(st.ReleaseWorkflows) > 0 ||
+			statusIn(st.RegistryStatus(), RegistryStatusDeploying, RegistryStatusDeployed),
+	}
+}
+
+func cloneRequests(in map[string]KustomizationRequest) map[string]KustomizationRequest {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]KustomizationRequest, len(in))
+	maps.Copy(out, in)
+	return out
+}
+
+// GetDeployView returns the PR's deploy read model. It never takes the
+// exclusive lock and never writes.
+func (s *PRObjectService) GetDeployView(ctx restate.ObjectSharedContext, _ DeployViewRequest) (DeployView, error) {
 	st, err := restate.Get[*PRState](ctx, s.stateKey)
 	if err != nil {
-		return BuildLifecycle{}, err
+		return DeployView{}, err
 	}
-	if st == nil {
-		return BuildLifecycle{}, nil
-	}
-	return st.BuildLifecycleView(), nil
+	return DeployViewOf(st), nil
 }
 
 // HandleMainAdvanced is the one-way target of RepoObject main-push fan-out.

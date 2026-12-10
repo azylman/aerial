@@ -72,7 +72,7 @@ func loadParityScenarios(t *testing.T) []parityScenario {
 	t.Helper()
 	paths, err := filepath.Glob(parityFixtureDir + "*.json")
 	require.NoError(t, err)
-	require.Len(t, paths, 12)
+	require.Len(t, paths, 11)
 	sort.Strings(paths)
 	out := make([]parityScenario, 0, len(paths))
 	for _, p := range paths {

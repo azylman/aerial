@@ -96,7 +96,7 @@ func loadParityScenarios(t *testing.T) []parityScenario {
 	t.Helper()
 	paths, err := filepath.Glob(parityFixtureDir + "*.json")
 	require.NoError(t, err)
-	require.Len(t, paths, 12, "one golden per lifecycle scenario")
+	require.Len(t, paths, 11, "one golden per lifecycle scenario")
 	sort.Strings(paths)
 	out := make([]parityScenario, 0, len(paths))
 	for _, p := range paths {
@@ -185,18 +185,15 @@ func newParitySim(t *testing.T) *paritySim {
 		"PRObject/" + prwire.PRHandlerMainAdvanced:           bindErr(pr.HandleMainAdvanced),
 		"PRObject/" + prwire.PRHandlerKustomizationRequested: bindErr(pr.HandleKustomizationRequested),
 		"PRObject/" + prwire.PRHandlerCheckRollout:           func(restate.ObjectContext, []byte) error { return nil },
-		"PRObject/" + prwire.PRHandlerRolloutProgress:        bindErr(pr.HandleRolloutProgress),
 		"PRObject/" + prwire.PRHandlerDeploySuccess:          bindOut(pr.HandleDeploySuccess),
 		"PRObject/" + prwire.PRHandlerDeployAttemptFailed:    bindErr(pr.HandleDeployAttemptFailed),
 		"PRObject/" + prwire.PRHandlerDeployFailureDeadline:  bindErr(pr.HandleDeployFailureDeadline),
 		"PRObject/" + prwire.PRHandlerDeployFailed:           bindErr(pr.HandleDeployFailed),
-		"PRObject/" + "HandleDeployObserved":                 bindErr(pr.HandleDeployObserved),
 		"RepoObject/" + prwire.RepoHandlerPRIndex:            bindErr(repo.HandlePRIndex),
 		"RepoObject/" + "HandleMainPush":                     bindErr(repo.HandleMainPush),
 		"RepoObject/" + prwire.RepoHandlerAutoUpdate:         bindErr(repo.HandleAutoUpdate),
 		"RepoObject/" + prwire.RepoHandlerGitPush:            bindErr(repo.HandleGitPush),
 		"RepoObject/" + prwire.RepoHandlerImagePromotion:     bindErr(repo.HandleImagePromotion),
-		"RepoObject/" + prwire.RepoHandlerRolloutIndex:       bindErr(repo.HandleRolloutIndex),
 		"RepoObject/" + "HandlePushBySHA":                    bindErr(repo.HandlePushBySHA),
 		"RepoObject/" + "HandleHeldReplay":                   bindErr(repo.HandleHeldReplay),
 		"RepoObject/" + "HandleHeldExpiry":                   bindErr(repo.HandleHeldExpiry),

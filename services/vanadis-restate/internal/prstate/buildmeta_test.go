@@ -315,6 +315,31 @@ func TestBuildMetadataMissingAndInvalidProvenance(t *testing.T) {
 	// Unattributable check
 	_, err = CollectMetadataRecords([]GitHubMetadataCheck{{ID: 5, Name: buildMetadataCheckName, AppID: BuildMetadataActionsAppID, ExternalID: "bad"}}, "azylman/aerial", run)
 	assert.Error(t, err)
+	// Other run ID is skipped
+	recs, err := CollectMetadataRecords([]GitHubMetadataCheck{{ID: 6, Name: buildMetadataCheckName, AppID: BuildMetadataActionsAppID, ExternalID: "build-metadata:v1:azylman/aerial:99:1:final"}}, "azylman/aerial", run)
+	require.NoError(t, err)
+	assert.Nil(t, recs.Identity)
+	// Malformed JSON check
+	_, err = CollectMetadataRecords([]GitHubMetadataCheck{{ID: 7, Name: buildMetadataCheckName, AppID: BuildMetadataActionsAppID, ExternalID: "build-metadata:v1:azylman/aerial:42:1:final", OutputText: "{bad"}}, "azylman/aerial", run)
+	assert.Error(t, err)
+	// Provenance mismatch on check
+	_, err = CollectMetadataRecords([]GitHubMetadataCheck{{
+		ID: 8, Name: buildMetadataCheckName, AppID: BuildMetadataActionsAppID,
+		ExternalID: "build-metadata:v1:azylman/aerial:42:1:final", Status: "in_progress",
+		OutputText: `{"version":1,"kind":"final","repository":"azylman/aerial","workflow_path":".github/workflows/docker-publish.yml","run_id":42,"run_number":7,"run_attempt":1,"event":"push","source_sha":"` + sha + `","execution_sha":"` + sha + `","selected":[]}`,
+	}}, "azylman/aerial", run)
+	assert.Error(t, err)
+	// Service-to-image mapping mismatch in ValidateMetadataProvenance
+	badMap := prwire.BuildMetadata{
+		Version: 1, Kind: prwire.BuildMetadataFinal, Repository: "azylman/aerial",
+		WorkflowPath: ".github/workflows/docker-publish.yml", RunID: 42, RunNumber: 7, RunAttempt: 1,
+		Event: "push", SourceSHA: sha, ExecutionSHA: sha,
+		Selected: []prwire.BuildSelection{{Service: "eri", ImageName: "wrong-image"}},
+	}
+	assert.Error(t, ValidateMetadataProvenance(GitHubMetadataCheck{
+		ID: 9, Name: buildMetadataCheckName, ExternalID: MetadataExternalID(badMap),
+		Status: "completed", Conclusion: "neutral", HeadSHA: sha,
+	}, badMap, "azylman/aerial", run))
 
 	// Empty records snapshot
 	_, found, err := CurrentMetadataSnapshot(MetadataRecords{}, 1)
@@ -323,6 +348,16 @@ func TestBuildMetadataMissingAndInvalidProvenance(t *testing.T) {
 
 	// ValidateMetadataRunIdentity mismatches
 	assert.Error(t, ValidateMetadataRunIdentity(run, "other/repo", 42))
+	badPath := run
+	badPath.Path = ".github/workflows/other.yml"
+	assert.Error(t, ValidateMetadataRunIdentity(badPath, "azylman/aerial", 42))
+	badAttempt := run
+	badAttempt.RunAttempt = 0
+	assert.Error(t, ValidateMetadataRunIdentity(badAttempt, "azylman/aerial", 42))
+	prRun := run
+	prRun.Event = ghEventPullRequest
+	prRun.Path = ".github/workflows/ci.yml"
+	assert.NoError(t, ValidateMetadataRunIdentity(prRun, "azylman/aerial", 42))
 	badBranch := run
 	badBranch.HeadBranch = "feat"
 	assert.Error(t, ValidateMetadataRunIdentity(badBranch, "azylman/aerial", 42))

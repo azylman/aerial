@@ -219,18 +219,6 @@ func prKV(t *testing.T, existing *PRState, kvFail, noKV bool) (*mocks.MockContex
 	return stateKV(t, existing, kvFail, noKV)
 }
 
-// prKVContext is stateKV returning only the MockContext when stateCapture is not needed.
-func prKVContext(t *testing.T, existing *PRState, kvFail, noKV bool) *mocks.MockContext {
-	t.Helper()
-	switch {
-	case noKV:
-		return mocks.NewMockContext(t)
-	case kvFail:
-		return newStateErrorMock(t)
-	}
-	return newStateMockContext(t, existing)
-}
-
 // repoKV is stateKV for RepoObject rows.
 func repoKV(t *testing.T, existing *RepoState, kvFail bool) (*mocks.MockContext, *stateCapture[*RepoState]) {
 	t.Helper()
@@ -257,8 +245,8 @@ func TestRegisterPRStateServices(t *testing.T) {
 	require.NotNil(t, gotRepo)
 	assert.Equal(t, "PRObject", gotPR.ServiceName())
 	assert.Equal(t, "RepoObject", gotRepo.ServiceName())
-	assert.Equal(t, "GetBuildLifecycle,GetDeployView,HandleApprovalPassed,HandleAutoMergeDisarmed,HandleAutoMergeStallCheck,HandleBranchConflict,HandleBuildMetadata,HandleBuildMetadataRefresh,HandleCIRecovered,HandleCheckFailed,HandleCheckPassed,HandleCheckRerunRequested,HandleCheckRollout,HandleCheckStatus,HandleClosed,HandleCollaboratorAlert,HandleConflict,HandleDeployAlert,HandleDeployAttemptFailed,HandleDeployFailed,HandleDeployFailureDeadline,HandleDeployObserved,HandleDeploySuccess,HandleHeadRefMissing,HandleKustomizationRequested,HandleMainAdvanced,HandleMainWorkflowRun,HandleMerged,HandleOpened,HandleReadyForReview,HandleReconcileLost,HandleReopened,HandleRolloutProgress,HandleSelfRegistered,HandleSynchronized,Register,RetryEriEffect,RetryFactEffect,RetryFluxReconcile,RetryReadiness", sortedHandlerNames(restate.Reflect(gotPR)))
-	assert.Equal(t, "HandleAutoUpdate,HandleCheckRunBySHA,HandleDeployAlertBySHA,HandleGitPush,HandleHeldExpiry,HandleHeldReplay,HandleImagePromotion,HandleMainPush,HandleMainWorkflowRunBySHA,HandlePRIndex,HandlePushBySHA,HandleRolloutIndex,HandleUntrackedReconcile,HandleWorkflowRerun,HandleWorkflowRunBySHA,ListRollouts,ResolvePRBySHA", sortedHandlerNames(restate.Reflect(gotRepo)))
+	assert.Equal(t, "GetDeployView,HandleApprovalPassed,HandleAutoMergeDisarmed,HandleAutoMergeStallCheck,HandleBranchConflict,HandleBuildMetadataRefresh,HandleCIRecovered,HandleCheckFailed,HandleCheckPassed,HandleCheckRerunRequested,HandleCheckRollout,HandleCheckStatus,HandleClosed,HandleCollaboratorAlert,HandleConflict,HandleDeployAlert,HandleDeployAttemptFailed,HandleDeployFailed,HandleDeployFailureDeadline,HandleDeploySuccess,HandleHeadRefMissing,HandleKustomizationRequested,HandleMainAdvanced,HandleMainWorkflowRun,HandleMerged,HandleOpened,HandleReadyForReview,HandleReopened,HandleSelfRegistered,HandleSynchronized,Register,RetryEriEffect,RetryFactEffect,RetryFluxReconcile,RetryReadiness", sortedHandlerNames(restate.Reflect(gotPR)))
+	assert.Equal(t, "HandleAutoUpdate,HandleCheckRunBySHA,HandleDeployAlertBySHA,HandleGitPush,HandleHeldExpiry,HandleHeldReplay,HandleImagePromotion,HandleMainPush,HandleMainWorkflowRunBySHA,HandlePRIndex,HandlePushBySHA,HandleUntrackedReconcile,HandleWorkflowRerun,HandleWorkflowRunBySHA,ResolvePRBySHA", sortedHandlerNames(restate.Reflect(gotRepo)))
 }
 
 // TestPRObjectService_DarkHandlers proves the forwarding and first-touch
@@ -275,7 +263,6 @@ func TestPRObjectService_DarkHandlers(t *testing.T) {
 	// Rollout events drop for an untracked PR, so their rows seed a PR
 	// opened on the event head (TestPRObjectService_UntrackedRollout pins
 	// the drop).
-	prMc10, prRec10 := newStateMock(t, svcRow("abc123", "", RegistryStatusOpen, TerminalNone))
 	prMc11, prRec11 := newStateMock(t, svcRow("abc123", "", RegistryStatusOpen, TerminalNone))
 	tests := []struct {
 		name         string
@@ -290,7 +277,6 @@ func TestPRObjectService_DarkHandlers(t *testing.T) {
 		{name: "merged applies", got: NewPRObjectService().HandleMerged(restate.WithMockContext(prMc06), ev), rec: prRec06, wantSet: true, wantTerminal: TerminalMerged},
 		{name: "closed applies", got: NewPRObjectService().HandleClosed(restate.WithMockContext(prMc07), ev), rec: prRec07, wantSet: true, wantTerminal: TerminalClosed},
 		{name: "reopened applies", got: NewPRObjectService().HandleReopened(restate.WithMockContext(prMc08), ev), rec: prRec08, wantSet: true},
-		{name: "rollout progress applies", got: NewPRObjectService().HandleRolloutProgress(restate.WithMockContext(prMc10), ev), rec: prRec10, wantSet: true},
 		{name: "kustomization requested applies", got: NewPRObjectService().HandleKustomizationRequested(restate.WithMockContext(prMc11), ev), rec: prRec11, wantSet: true, wantGen: 1},
 	}
 	for _, tc := range tests {
@@ -429,10 +415,6 @@ func prIndexSend(idx PRIndexEvent) sentCall {
 	return sentCall{service: "RepoObject", key: "azylman/aerial", method: "HandlePRIndex", input: idx}
 }
 
-func rolloutIndexSend(seq uint64, active bool) sentCall {
-	return sentCall{service: "RepoObject", key: RolloutIndexKey, method: "HandleRolloutIndex", input: RolloutIndexEvent{Repo: "azylman/aerial", PRNumber: 101, Seq: seq, Active: active}}
-}
-
 func prObjectSend(pr int, method string, ev PREvent) sentCall {
 	return sentCall{service: "PRObject", key: prwire.PRObjectKey("azylman/aerial", pr), method: method, input: ev}
 }
@@ -506,6 +488,68 @@ func TestPRObjectService_IndexSends(t *testing.T) {
 			assertSends(t, tc.sends.snapshot(), tc.wantSends)
 		})
 	}
+}
+
+func TestDeployViewOfAndGetDeployView(t *testing.T) {
+	t.Parallel()
+	deploying := svcRow("h1", "m1", RegistryStatusDeploying, TerminalMerged)
+	deploying.Branch = "feat/x"
+	deploying.TargetID = snowA
+	deploying.Agent = "aerial"
+	deploying.Jobs = []string{"eri"}
+	deploying.DeployedJobs = []string{"eri"}
+	deploying.KustomizationRequests = map[string]KustomizationRequest{"core": {Namespace: "flux-system", RequestedAt: "t1"}}
+	deploying.DeployedKustomizations = []string{"core"}
+	deploying.DeploySuccessPending = true
+
+	tests := []struct {
+		name      string
+		existing  *PRState
+		failGet   bool
+		want      DeployView
+		wantErr   bool
+		wantInRol bool
+	}{
+		{name: "nil state returns zero view"},
+		{name: "untracked state returns zero view", existing: NewPRState("azylman/aerial", 101)},
+		{
+			name: "deploying pr renders full view", existing: deploying, wantInRol: true,
+			want: DeployView{
+				Found: true, Repo: "azylman/aerial", PRNumber: 101, Status: RegistryStatusDeploying, Branch: "feat/x",
+				HeadSHA: "h1", MergeSHA: "m1", TargetID: snowA, Agent: "aerial",
+				Jobs: []string{"eri"}, DeployedJobs: []string{"eri"},
+				KustomizationRequests:  map[string]KustomizationRequest{"core": {Namespace: "flux-system", RequestedAt: "t1"}},
+				DeployedKustomizations: []string{"core"}, DeploySuccessPending: true, HasExpectedDeployJobs: true,
+			},
+		},
+		{name: "kv error surfaces", failGet: true, wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.wantInRol, tc.existing.InRollout())
+			mc, rec := prKV(t, tc.existing, tc.failGet, false)
+			got, err := NewPRObjectService().GetDeployView(restate.WithMockContext(mc), DeployViewRequest{})
+			require.False(t, rec.setCalled)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestSplitDeployStartedFacts(t *testing.T) {
+	t.Parallel()
+	startedFact := prwire.PRLifecycleEvent{Event: eventDeployStarted, Repo: "azylman/aerial", PRNumber: 101}
+	otherFact := prwire.PRLifecycleEvent{Event: "rollout_updated", Repo: "azylman/aerial", PRNumber: 101}
+	started, rest := SplitDeployStartedFacts([]prwire.PRLifecycleEvent{startedFact, otherFact})
+	assert.Equal(t, []prwire.PRLifecycleEvent{startedFact}, started)
+	assert.Equal(t, []prwire.PRLifecycleEvent{otherFact}, rest)
+	assert.Equal(t, []prwire.PRLifecycleEvent{otherFact}, gatedStartedFacts(started, rest, false))
+	assert.Equal(t, []prwire.PRLifecycleEvent{startedFact, otherFact}, gatedStartedFacts(started, rest, true))
 }
 
 // TestPRObjectService_HandleMainAdvanced proves the RepoObject main-push
@@ -601,7 +645,7 @@ func TestRepoObjectService_Handlers(t *testing.T) {
 		{name: "check run hit forwards to probject", got: svc.HandleCheckRunBySHA(restate.WithMockContext(hitMc), heldCheck("abc123")), rec: hitRec, wantSet: true, wantSends: []sentCall{prObjectSend(101, "HandleCheckFailed", forwardedCheck)}},
 		{name: "workflow run miss holds with delayed expiry", got: svc.HandleWorkflowRunBySHA(restate.WithMockContext(missMc), heldCheck("abc123")), rec: missRec, wantSet: true, wantSends: []sentCall{{service: "RepoObject", key: "azylman/aerial", method: "HandleHeldExpiry", input: HeldExpiryRequest{ID: 1}, delayed: true}}},
 		{name: "push hit forwards merged", got: svc.HandlePushBySHA(restate.WithMockContext(pushHitMc), SHAEvent{Repo: "azylman/aerial", SHA: "m1", Handler: prwire.PRHandlerMerged, Event: PREvent{Event: "merged"}}), rec: pushHitRec, wantSends: []sentCall{prObjectSend(101, "HandleMerged", PREvent{Event: "merged", Repo: "azylman/aerial", PRNumber: 101, Branch: "feat-a", MergeSHA: "m1"})}},
-		{name: "push miss at capacity evicts and holds", got: svc.HandlePushBySHA(restate.WithMockContext(fullMc), SHAEvent{Repo: "azylman/aerial", SHA: "m2", Handler: prwire.PRHandlerRolloutProgress}), rec: fullRec, wantSet: true, wantSends: []sentCall{{service: "RepoObject", key: "azylman/aerial", method: "HandleHeldExpiry", input: HeldExpiryRequest{ID: 65}, delayed: true}}},
+		{name: "push miss at capacity evicts and holds", got: svc.HandlePushBySHA(restate.WithMockContext(fullMc), SHAEvent{Repo: "azylman/aerial", SHA: "m2", Handler: prwire.PRHandlerMerged}), rec: fullRec, wantSet: true, wantSends: []sentCall{{service: "RepoObject", key: "azylman/aerial", method: "HandleHeldExpiry", input: HeldExpiryRequest{ID: 65}, delayed: true}}},
 		{name: "unroutable handler fails terminally", got: svc.HandlePushBySHA(restate.WithMockContext(badRouteMc), SHAEvent{Repo: "azylman/aerial", SHA: "m2", Handler: "HandleUnknown"}), rec: badRouteRec, wantErr: true, wantTerminal: true},
 		{name: "route load error surfaces", got: svc.HandleCheckRunBySHA(restate.WithMockContext(errRouteMc), heldCheck("abc123")), rec: &stateCapture[*RepoState]{}, wantErr: true, wantTerminal: true},
 		{name: "held replay forwards resolved events", got: svc.HandleHeldReplay(restate.WithMockContext(replayMc), HeldReplayRequest{SHA: "abc123"}), rec: replayRec, wantSet: true, wantSends: []sentCall{prObjectSend(101, "HandleCheckFailed", forwardedCheck)}},
