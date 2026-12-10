@@ -196,7 +196,8 @@ type ScheduleRecurringArgs struct {
 	Prompt         string `json:"prompt"                 jsonschema:"Instructions to execute on every occurrence."`
 	TitlePrefix    string `json:"title_prefix,omitempty" jsonschema:"Title prefix for spawned threads (e.g. 'Weekly Meal Plan')."`
 	Timezone       string `json:"timezone,omitempty"     jsonschema:"Timezone for evaluation (e.g. 'America/Los_Angeles', 'America/New_York', or 'UTC'). Defaults to configured server timezone."`
-	Effort         string `json:"effort,omitempty"       jsonschema:"Effort tier for the routine: 'high' (primary high-effort model), 'medium' (medium-effort model), or 'low' (lightweight low-effort model). Defaults to 'medium'."`
+	Effort         string `json:"effort,omitempty"       jsonschema:"Effort tier for the routine: 'high' (primary high-effort model), 'medium' (medium-effort model), or 'low' (lightweight low-effort model). Defaults to 'low' when silent=true, else 'medium'."`
+	Silent         bool   `json:"silent,omitempty"       jsonschema:"If true, suppress direct Discord delivery and run as a silent periodic check (escalates only when state materially changes). Defaults to false."`
 	Agent          string `json:"agent,omitempty"        jsonschema:"Target agent namespace (defaults to caller agent)."`
 }
 
@@ -207,6 +208,7 @@ type ScheduleRecurringOutput struct {
 	NextRunAt      string `json:"next_run_at"`
 	ChannelID      string `json:"channel_id"`
 	Effort         string `json:"effort"`
+	Silent         bool   `json:"silent,omitempty"`
 	Message        string `json:"message"`
 
 	dueAt time.Time
@@ -215,7 +217,11 @@ type ScheduleRecurringOutput struct {
 func handleScheduleRecurring(ctx context.Context, database *sql.DB, defaultTZ string, args ScheduleRecurringArgs) (ScheduleRecurringOutput, error) {
 	args.ChannelID, args.CronExpression, args.Prompt, args.TitlePrefix = strings.TrimSpace(args.ChannelID), strings.TrimSpace(args.CronExpression), strings.TrimSpace(args.Prompt), strings.TrimSpace(args.TitlePrefix)
 	args.Timezone = resolveTimezone(args.Timezone, defaultTZ)
-	args.Effort = store.NormalizeScheduleEffort(args.Effort)
+	if args.Silent && strings.TrimSpace(args.Effort) == "" {
+		args.Effort = model.EffortLow
+	} else {
+		args.Effort = store.NormalizeScheduleEffort(args.Effort)
+	}
 
 	if args.ChannelID == "" {
 		return ScheduleRecurringOutput{}, oops.In(errDomain).Errorf("'channel_id' is required")
@@ -236,8 +242,8 @@ func handleScheduleRecurring(ctx context.Context, database *sql.DB, defaultTZ st
 	id := uuid.New().String()
 	sched := model.CronSchedule{
 		ID: id, TargetID: args.ChannelID, TitlePrefix: args.TitlePrefix, CronExpr: args.CronExpression,
-		Prompt: args.Prompt, Timezone: args.Timezone, NextRunAt: nextRun, Enabled: true, CreatedAt: now, Effort: args.Effort,
-		Agent: model.NormalizeAgent(args.Agent),
+		Prompt: args.Prompt, Timezone: args.Timezone, NextRunAt: nextRun, Enabled: true, Silent: args.Silent,
+		CreatedAt: now, Effort: args.Effort, Agent: model.NormalizeAgent(args.Agent),
 	}
 	if err := store.InsertCronSchedule(ctx, database, sched); err != nil {
 		return ScheduleRecurringOutput{}, oops.In(errDomain).Wrapf(err, "failed to persist recurring schedule")
@@ -246,7 +252,7 @@ func handleScheduleRecurring(ctx context.Context, database *sql.DB, defaultTZ st
 	return ScheduleRecurringOutput{
 		Status: model.StatusSuccess, ScheduleID: id, CronExpression: args.CronExpression,
 		NextRunAt: nextRun.Format(time.RFC3339), ChannelID: args.ChannelID, Effort: args.Effort,
-		Message: "Recurring schedule created successfully.", dueAt: nextRun,
+		Silent: args.Silent, Message: "Recurring schedule created successfully.", dueAt: nextRun,
 	}, nil
 }
 
@@ -351,29 +357,42 @@ func (h *ToolHandler) ScheduleOnce(ctx context.Context, args ScheduleOnceArgs) (
 
 type ListSchedulesArgs struct {
 	TargetID string `json:"target_id,omitempty" jsonschema:"Optional Discord Channel or Thread ID to filter schedules."`
+	Type     string `json:"type,omitempty"      jsonschema:"Optional schedule type filter: 'recurring', 'one_shot', or 'event_watch'."`
 	Agent    string `json:"agent,omitempty"     jsonschema:"Optional agent filter."`
 }
 
 type ListSchedulesOutput struct {
-	Recurring []model.CronSchedule    `json:"recurring"`
-	OneShot   []model.OneShotSchedule `json:"one_shot"`
-	Summary   string                  `json:"summary,omitempty"`
+	Recurring    []model.CronSchedule    `json:"recurring"`
+	OneShot      []model.OneShotSchedule `json:"one_shot"`
+	EventWatches []model.EventTrigger    `json:"event_watches"`
+	Summary      string                  `json:"summary,omitempty"`
 }
 
 // FormatSchedulesSummary renders a human-readable one-line-per-schedule digest.
 func FormatSchedulesSummary(out ListSchedulesOutput) string {
-	lines := make([]string, 0, len(out.Recurring)+len(out.OneShot))
+	const silentSuffix = " | Silent: true"
+	lines := make([]string, 0, len(out.Recurring)+len(out.OneShot)+len(out.EventWatches))
 	for _, r := range out.Recurring {
 		line := fmt.Sprintf("[RECURRING] ID: %s | Title: %s | Cron: %s | Channel: %s | Effort: %s | Next: %s", r.ID, r.TitlePrefix, r.CronExpr, r.TargetID, r.Effort, r.NextRunAt.Format(time.RFC3339))
 		if r.Silent {
-			line += " | Silent: true"
+			line += silentSuffix
 		}
 		lines = append(lines, line)
 	}
 	for _, o := range out.OneShot {
 		line := fmt.Sprintf("[ONE_SHOT] ID: %s | Target: %s | Effort: %s | RunAt: %s", o.ID, o.ThreadID, o.Effort, o.RunAt.Format(time.RFC3339))
 		if o.Silent {
-			line += " | Silent: true"
+			line += silentSuffix
+		}
+		lines = append(lines, line)
+	}
+	for _, w := range out.EventWatches {
+		line := fmt.Sprintf("[EVENT_WATCH] ID: %s | Source: %s | Target: %s | Event: %s | Channel: %s | Effort: %s", w.ID, w.Source, w.Target, w.EventType, w.ChannelID, w.Effort)
+		if w.Persistent {
+			line += " | Persistent: true"
+		}
+		if w.Silent {
+			line += silentSuffix
 		}
 		lines = append(lines, line)
 	}
@@ -383,30 +402,56 @@ func FormatSchedulesSummary(out ListSchedulesOutput) string {
 	return strings.Join(lines, "\n")
 }
 
-// ListSchedules lists recurring and one-shot schedules with prompts redacted.
+// ListSchedules lists recurring, one-shot, and event-watch schedules with prompts redacted.
 func (h *ToolHandler) ListSchedules(ctx context.Context, args ListSchedulesArgs) (ListSchedulesOutput, error) {
 	targetID := strings.TrimSpace(args.TargetID)
-	crons, err := store.ListCronSchedules(ctx, h.DB, targetID, args.Agent)
-	if err != nil {
-		return ListSchedulesOutput{}, oops.In(errDomain).Wrapf(err, "failed to query recurring schedules")
+	filterType := strings.ToLower(strings.TrimSpace(args.Type))
+
+	crons := []model.CronSchedule{}
+	oneShots := []model.OneShotSchedule{}
+	eventWatches := []model.EventTrigger{}
+
+	if filterType == "" || filterType == "recurring" || filterType == model.ScheduleTypeCron {
+		var err error
+		crons, err = store.ListCronSchedules(ctx, h.DB, targetID, args.Agent)
+		if err != nil {
+			return ListSchedulesOutput{}, oops.In(errDomain).Wrapf(err, "failed to query recurring schedules")
+		}
+		if crons == nil {
+			crons = []model.CronSchedule{}
+		}
+		for i := range crons {
+			crons[i].Prompt = ""
+		}
 	}
-	oneShots, err := store.ListOneShotSchedules(ctx, h.DB, targetID, args.Agent)
-	if err != nil {
-		return ListSchedulesOutput{}, oops.In(errDomain).Wrapf(err, "failed to query one-shot schedules")
+	if filterType == "" || filterType == model.ScheduleTypeOneShot {
+		var err error
+		oneShots, err = store.ListOneShotSchedules(ctx, h.DB, targetID, args.Agent)
+		if err != nil {
+			return ListSchedulesOutput{}, oops.In(errDomain).Wrapf(err, "failed to query one-shot schedules")
+		}
+		if oneShots == nil {
+			oneShots = []model.OneShotSchedule{}
+		}
+		for i := range oneShots {
+			oneShots[i].Prompt = ""
+		}
 	}
-	if crons == nil {
-		crons = []model.CronSchedule{}
+	if filterType == "" || filterType == model.ScheduleTypeEventWatch {
+		var err error
+		eventWatches, err = store.ListEventTriggers(ctx, h.DB, targetID, args.Agent)
+		if err != nil {
+			return ListSchedulesOutput{}, oops.In(errDomain).Wrapf(err, "failed to query event watches")
+		}
+		if eventWatches == nil {
+			eventWatches = []model.EventTrigger{}
+		}
+		for i := range eventWatches {
+			eventWatches[i].Prompt = ""
+		}
 	}
-	if oneShots == nil {
-		oneShots = []model.OneShotSchedule{}
-	}
-	for i := range crons {
-		crons[i].Prompt = ""
-	}
-	for i := range oneShots {
-		oneShots[i].Prompt = ""
-	}
-	out := ListSchedulesOutput{Recurring: crons, OneShot: oneShots}
+
+	out := ListSchedulesOutput{Recurring: crons, OneShot: oneShots, EventWatches: eventWatches}
 	out.Summary = FormatSchedulesSummary(out)
 	return out, nil
 }
@@ -416,9 +461,10 @@ type GetScheduleArgs struct {
 }
 
 type GetScheduleOutput struct {
-	Type      string                 `json:"type"`
-	Recurring *model.CronSchedule    `json:"recurring,omitempty"`
-	OneShot   *model.OneShotSchedule `json:"one_shot,omitempty"`
+	Type       string                 `json:"type"`
+	Recurring  *model.CronSchedule    `json:"recurring,omitempty"`
+	OneShot    *model.OneShotSchedule `json:"one_shot,omitempty"`
+	EventWatch *model.EventTrigger    `json:"event_watch,omitempty"`
 }
 
 // GetSchedule fetches full details (including prompt) for one schedule by ID.
@@ -436,6 +482,11 @@ func (h *ToolHandler) GetSchedule(ctx context.Context, args GetScheduleArgs) (Ge
 		return GetScheduleOutput{Type: model.ScheduleTypeOneShot, OneShot: o}, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return GetScheduleOutput{}, oops.In(errDomain).With("schedule_id", id).Wrapf(err, "failed to query one-shot schedule %s", id)
+	}
+	if w, err := store.GetEventTrigger(ctx, h.DB, id); err == nil {
+		return GetScheduleOutput{Type: model.ScheduleTypeEventWatch, EventWatch: w}, nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return GetScheduleOutput{}, oops.In(errDomain).With("schedule_id", id).Wrapf(err, "failed to query event watch %s", id)
 	}
 	return GetScheduleOutput{}, oops.In(errDomain).With("schedule_id", id).Errorf("schedule with ID %q not found", id)
 }
@@ -477,6 +528,8 @@ type UpdateCronScheduleArgs struct {
 	Prompt         *string `json:"prompt,omitempty"          jsonschema:"New prompt instructions to execute on every occurrence."`
 	TitlePrefix    *string `json:"title_prefix,omitempty"    jsonschema:"New title prefix for spawned threads."`
 	Timezone       *string `json:"timezone,omitempty"        jsonschema:"New timezone for evaluation."`
+	Enabled        *bool   `json:"enabled,omitempty"         jsonschema:"Whether the recurring schedule is enabled."`
+	Silent         *bool   `json:"silent,omitempty"          jsonschema:"Whether the recurring schedule runs silently (escalates only when state materially changes)."`
 }
 
 type UpdateCronScheduleOutput struct {
@@ -503,7 +556,7 @@ func (h *ToolHandler) UpdateCronSchedule(ctx context.Context, args UpdateCronSch
 		nextRun = &computed
 	}
 
-	if err := store.UpdateCronSchedule(ctx, h.DB, id, args.ChannelID, args.Effort, args.CronExpression, args.Prompt, args.TitlePrefix, args.Timezone, nextRun, nil, nil); err != nil {
+	if err := store.UpdateCronSchedule(ctx, h.DB, id, args.ChannelID, args.Effort, args.CronExpression, args.Prompt, args.TitlePrefix, args.Timezone, nextRun, args.Enabled, args.Silent); err != nil {
 		return UpdateCronScheduleOutput{}, oops.In(errDomain).Wrapf(err, "failed to update recurring schedule")
 	}
 
@@ -549,45 +602,4 @@ func trimmedOrEmpty(s *string) string {
 		return ""
 	}
 	return strings.TrimSpace(*s)
-}
-
-func getMapString(args map[string]any, keys ...string) string {
-	if args == nil {
-		return ""
-	}
-	for _, k := range keys {
-		if v, ok := args[k]; ok && v != nil {
-			if s, ok := v.(string); ok {
-				if trimmed := strings.TrimSpace(s); trimmed != "" {
-					return trimmed
-				}
-			}
-		}
-	}
-	return ""
-}
-
-func getMapBool(args map[string]any, keys ...string) (*bool, bool) {
-	if args == nil {
-		return nil, false
-	}
-	for _, k := range keys {
-		if v, ok := args[k]; ok && v != nil {
-			switch b := v.(type) {
-			case bool:
-				return &b, true
-			case string:
-				lower := strings.ToLower(strings.TrimSpace(b))
-				if lower == "true" || lower == "1" {
-					val := true
-					return &val, true
-				}
-				if lower == "false" || lower == "0" {
-					val := false
-					return &val, true
-				}
-			}
-		}
-	}
-	return nil, false
 }

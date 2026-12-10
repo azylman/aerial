@@ -13,7 +13,7 @@ const MaxSyncWaitMs = 10000
 // ScheduleDenyReason explains the CLI schedule tool prohibition and points to persistent scheduler MCP tools.
 const ScheduleDenyReason = "The built-in ephemeral CLI 'schedule' tool is strictly prohibited by system invariants " +
 	"because it is ephemeral in-memory state lost across restarts. ALWAYS use persistent haro scheduler MCP tools instead: " +
-	"schedule_once, schedule_recurring, list_schedules, cancel_schedule, schedule_heartbeat, watch_event."
+	"schedule_recurring (set silent=true for silent periodic checks), schedule_once, watch_event, update_cron_schedule, update_event_watch, list_schedules, get_schedule, cancel_schedule."
 
 // SleepDenyReason explains the foreground sleep prohibition in run_command.
 const SleepDenyReason = "Arbitrary sleep/polling commands in run_command are prohibited by system invariants. " +
