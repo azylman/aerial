@@ -452,12 +452,74 @@ func (s *RouterServer) resolveOwnedMainPR(ctx context.Context, res *ResolvedGitH
 	return branch
 }
 
-// processOwnedMainWorkflowRun handles one main-branch workflow run: the
-// attempt-1 failed-job rerun, a later failure's deploy_failed, or a
-// successful build's image promotion. Only the default owner acts on
-// main-branch runs; synapse reads no PR owner.
+// releaseWorkflowJobName maps a main-branch release workflow path in
+// azylman/aerial to its canonical deploy job name.
+func releaseWorkflowJobName(repo, workflowPath string) (string, bool) {
+	if !strings.EqualFold(strings.TrimSpace(repo), "azylman/aerial") {
+		return "", false
+	}
+	switch strings.TrimSpace(workflowPath) {
+	case ".github/workflows/desktop-macos-release.yml":
+		return "desktop-macos-release", true
+	case ".github/workflows/local-vm-image.yml":
+		return "local-vm-image", true
+	default:
+		return "", false
+	}
+}
+
+// ownedReleaseWorkflowFact renders one lifecycle fact for a main-branch
+// release workflow observation.
+func ownedReleaseWorkflowFact(res *ResolvedGitHubEvent, prBranch, jobName, eventName, status string) prwire.PRLifecycleEvent {
+	return prwire.PRLifecycleEvent{
+		Event: eventName, Repo: res.Repo, PRNumber: res.PRNumber, Branch: prBranch,
+		HeadSHA: res.HeadSHA, MergeSHA: res.HeadSHA, JobName: jobName, Status: status,
+		Quiet: isDependabotBranch(prBranch), OccurredAt: time.Now().UTC(),
+	}
+}
+
+// sendOwnedReleaseWorkflowComplete forwards a succeeded main-branch release
+// workflow as rollout progress followed by deploy_success.
+func (s *RouterServer) sendOwnedReleaseWorkflowComplete(ctx context.Context, res *ResolvedGitHubEvent, prBranch, jobName string) error {
+	if res.HeadSHA == "" || prwire.IsZeroSHA(res.HeadSHA) {
+		return nil
+	}
+	progressFact := ownedReleaseWorkflowFact(res, prBranch, jobName, "rollout_updated", statusDeploying)
+	if err := s.sendOwnedPROrSHA(ctx, prwire.RepoHandlerWorkflowRunBySHA, prwire.PRHandlerRolloutProgress, res.HeadSHA, prwire.PREvent{
+		Repo: res.Repo, PRNumber: res.PRNumber, HeadSHA: res.HeadSHA, MergeSHA: res.HeadSHA,
+		JobName: jobName, DeployedJobs: []string{jobName}, CompletedReleaseWorkflows: []string{jobName},
+		Facts: facts(progressFact),
+	}); err != nil {
+		return err
+	}
+	successFact := ownedReleaseWorkflowFact(res, prBranch, jobName, eventDeploySuccess, statusDeployed)
+	return s.sendOwnedPROrSHA(ctx, prwire.RepoHandlerWorkflowRunBySHA, prwire.PRHandlerDeploySuccess, res.HeadSHA, prwire.PREvent{
+		Repo: res.Repo, PRNumber: res.PRNumber, HeadSHA: res.HeadSHA, MergeSHA: res.HeadSHA,
+		JobName: jobName, Facts: facts(successFact),
+	})
+}
+
+// processOwnedMainWorkflowRun handles one main-branch workflow run: release
+// workflow start/completion, attempt-1 failed-job rerun, a later failure's
+// deploy_failed, or a successful build's image promotion. Only the default
+// owner acts on main-branch runs; synapse reads no PR owner.
 func (s *RouterServer) processOwnedMainWorkflowRun(ctx context.Context, p GitHubWorkflowRunPayload, res *ResolvedGitHubEvent, prBranch string) error {
-	if !s.ownsDefault() || p.Action != ghStatusCompleted {
+	if !s.ownsDefault() {
+		return nil
+	}
+	if p.Action == "requested" || p.Action == "in_progress" {
+		jobName, ok := releaseWorkflowJobName(res.Repo, p.WorkflowRun.Path)
+		if !ok || res.HeadSHA == "" || prwire.IsZeroSHA(res.HeadSHA) {
+			return nil
+		}
+		fact := ownedReleaseWorkflowFact(res, prBranch, jobName, eventDeployStarted, statusDeploying)
+		return s.sendOwnedPROrSHA(ctx, prwire.RepoHandlerWorkflowRunBySHA, prwire.PRHandlerDeployObserved, res.HeadSHA, prwire.PREvent{
+			Repo: res.Repo, PRNumber: res.PRNumber, HeadSHA: res.HeadSHA, MergeSHA: res.HeadSHA,
+			JobName: jobName, ExpectedJobs: []string{jobName}, ReleaseWorkflows: []string{jobName},
+			Facts: facts(fact),
+		})
+	}
+	if p.Action != ghStatusCompleted {
 		return nil
 	}
 	switch res.Conclusion {
@@ -474,6 +536,9 @@ func (s *RouterServer) processOwnedMainWorkflowRun(ctx context.Context, p GitHub
 			Repo: res.Repo, PRNumber: res.PRNumber, HeadSHA: res.HeadSHA, MergeSHA: res.HeadSHA, Facts: facts(fact),
 		})
 	case conclusionSuccess:
+		if jobName, ok := releaseWorkflowJobName(res.Repo, p.WorkflowRun.Path); ok {
+			return s.sendOwnedReleaseWorkflowComplete(ctx, res, prBranch, jobName)
+		}
 		if p.WorkflowRun.Status != ghStatusCompleted || s.dispatcher == nil {
 			return nil
 		}

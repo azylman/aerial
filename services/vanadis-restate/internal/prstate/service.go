@@ -959,6 +959,7 @@ func (s *PRObjectService) HandleRolloutProgress(ctx restate.ObjectContext, ev PR
 	return s.mutateRolloutPhaseEvent(ctx, ev, prwire.PRHandlerRolloutProgress, func(st *PRState, ev *PREvent) {
 		st.MarkJobsDeployed(ev.DeployedJobs)
 		st.MarkKustomizationsDeployed(ev.DeployedKustomizations)
+		st.MarkReleaseWorkflowsCompleted(ev.CompletedReleaseWorkflows)
 		st.RecordJobState(ev.JobName, ev.JobState)
 		if st.Status == RegistryStatusDeployed {
 			ev.Facts = withoutFactEvent(ev.Facts, FactRolloutUpdated)

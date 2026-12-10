@@ -885,3 +885,87 @@ func TestHandleDeployJobRestateReadClassification(t *testing.T) {
 		})
 	}
 }
+
+func TestProcessOwnedMainWorkflowRunReleaseWorkflows(t *testing.T) {
+	t.Parallel()
+	const aerialPRKey = "/PRObject/azylman%2Faerial%2342/"
+	tests := []struct {
+		name       string
+		action     string
+		status     string
+		conclusion string
+		path       string
+		wantPaths  []string
+		wantBodies []string
+	}{
+		{
+			name:       "desktop release requested sends deploy observed",
+			action:     "requested",
+			status:     "queued",
+			path:       ".github/workflows/desktop-macos-release.yml",
+			wantPaths:  []string{aerialPRKey + "HandleDeployObserved/send"},
+			wantBodies: []string{`"release_workflows":["desktop-macos-release"]`},
+		},
+		{
+			name:       "local vm image in_progress sends deploy observed",
+			action:     "in_progress",
+			status:     "in_progress",
+			path:       ".github/workflows/local-vm-image.yml",
+			wantPaths:  []string{aerialPRKey + "HandleDeployObserved/send"},
+			wantBodies: []string{`"release_workflows":["local-vm-image"]`},
+		},
+		{
+			name:       "desktop release completed success sends rollout progress and deploy success",
+			action:     ghStatusCompleted,
+			status:     ghStatusCompleted,
+			conclusion: conclusionSuccess,
+			path:       ".github/workflows/desktop-macos-release.yml",
+			wantPaths:  []string{aerialPRKey + "HandleRolloutProgress/send", aerialPRKey + "HandleDeploySuccess/send"},
+			wantBodies: []string{`"completed_release_workflows":["desktop-macos-release"]`, `"event":"deploy_success"`},
+		},
+		{
+			name:       "local vm image completed success sends rollout progress and deploy success",
+			action:     ghStatusCompleted,
+			status:     ghStatusCompleted,
+			conclusion: conclusionSuccess,
+			path:       ".github/workflows/local-vm-image.yml",
+			wantPaths:  []string{aerialPRKey + "HandleRolloutProgress/send", aerialPRKey + "HandleDeploySuccess/send"},
+			wantBodies: []string{`"completed_release_workflows":["local-vm-image"]`, `"event":"deploy_success"`},
+		},
+		{
+			name:       "cancelled release workflow is a no-op",
+			action:     ghStatusCompleted,
+			status:     ghStatusCompleted,
+			conclusion: "cancelled",
+			path:       ".github/workflows/desktop-macos-release.yml",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ingress := &ownedIngress{sendCode: http.StatusAccepted}
+			h := newOwnedHarness(t, Config{Bots: map[string]BotConfig{"aerial": {DefaultOwner: true}}}, ingress, "{}")
+			p := GitHubWorkflowRunPayload{Action: tc.action}
+			p.Repository.FullName = "azylman/aerial"
+			p.WorkflowRun.ID = 99
+			p.WorkflowRun.Path = tc.path
+			p.WorkflowRun.HeadSHA = ownedMerge
+			p.WorkflowRun.HeadBranch = "main"
+			p.WorkflowRun.Status = tc.status
+			p.WorkflowRun.Conclusion = tc.conclusion
+			res := &ResolvedGitHubEvent{
+				Repo:       "azylman/aerial",
+				PRNumber:   42,
+				HeadSHA:    ownedMerge,
+				Branch:     "main",
+				Conclusion: tc.conclusion,
+			}
+			require.NoError(t, h.srv.processOwnedMainWorkflowRun(ownedCtx(), p, res, "feat/release"))
+			paths, bodies := h.ingress.sends()
+			require.Equal(t, tc.wantPaths, paths)
+			for i, sub := range tc.wantBodies {
+				assert.Contains(t, bodies[i], sub)
+			}
+		})
+	}
+}

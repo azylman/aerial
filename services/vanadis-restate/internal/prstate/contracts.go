@@ -164,7 +164,7 @@ const (
 // sends appear; verdict handlers need request-response and never route.
 var shaRouteHandlers = map[string]map[string]bool{
 	SHAKindCheckRun:    {prwire.PRHandlerCheckFailed: true, prwire.PRHandlerCheckPassed: true, prwire.PRHandlerCheckRerunRequested: true, prwire.PRHandlerCollaboratorAlert: true},
-	SHAKindWorkflowRun: {prwire.PRHandlerCheckFailed: true, prwire.PRHandlerCheckPassed: true, prwire.PRHandlerCheckRerunRequested: true, prwire.PRHandlerCollaboratorAlert: true, prwire.PRHandlerDeployFailed: true},
+	SHAKindWorkflowRun: {prwire.PRHandlerCheckFailed: true, prwire.PRHandlerCheckPassed: true, prwire.PRHandlerCheckRerunRequested: true, prwire.PRHandlerCollaboratorAlert: true, prwire.PRHandlerDeployObserved: true, prwire.PRHandlerRolloutProgress: true, prwire.PRHandlerDeploySuccess: true, prwire.PRHandlerDeployFailed: true},
 	SHAKindPush:        {prwire.PRHandlerMerged: true, prwire.PRHandlerRolloutProgress: true},
 }
 
