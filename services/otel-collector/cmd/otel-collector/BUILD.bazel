@@ -1,0 +1,51 @@
+load("@rules_go//go:def.bzl", "go_binary")
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "otel-collector_lib",
+    srcs = [
+        "components.go",
+        "main.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/otel-collector/cmd/otel-collector",
+    visibility = ["//visibility:private"],
+    deps = [
+        "@com_github_open_telemetry_opentelemetry_collector_contrib_extension_healthcheckextension//:go_default_library",
+        "@com_github_open_telemetry_opentelemetry_collector_contrib_processor_transformprocessor//:go_default_library",
+        "@com_github_spf13_cobra//:go_default_library",
+        "@io_opentelemetry_go_collector_component//:go_default_library",
+        "@io_opentelemetry_go_collector_confmap//:go_default_library",
+        "@io_opentelemetry_go_collector_confmap_provider_envprovider//:go_default_library",
+        "@io_opentelemetry_go_collector_confmap_provider_fileprovider//:go_default_library",
+        "@io_opentelemetry_go_collector_confmap_provider_yamlprovider//:go_default_library",
+        "@io_opentelemetry_go_collector_exporter//:go_default_library",
+        "@io_opentelemetry_go_collector_exporter_otlphttpexporter//:go_default_library",
+        "@io_opentelemetry_go_collector_extension//:go_default_library",
+        "@io_opentelemetry_go_collector_otelcol//:go_default_library",
+        "@io_opentelemetry_go_collector_processor//:go_default_library",
+        "@io_opentelemetry_go_collector_processor_batchprocessor//:go_default_library",
+        "@io_opentelemetry_go_collector_processor_memorylimiterprocessor//:go_default_library",
+        "@io_opentelemetry_go_collector_receiver//:go_default_library",
+        "@io_opentelemetry_go_collector_receiver_otlpreceiver//:go_default_library",
+        "@io_opentelemetry_go_collector_service//telemetry/otelconftelemetry:go_default_library",
+    ],
+)
+
+go_binary(
+    name = "otel-collector",
+    embed = [":otel-collector_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "otel-collector_test",
+    srcs = ["components_test.go"],
+    embed = [":otel-collector_lib"],
+    deps = [
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+        "@io_opentelemetry_go_collector_component//:go_default_library",
+        "@io_opentelemetry_go_collector_otelcol//:go_default_library",
+    ],
+)
