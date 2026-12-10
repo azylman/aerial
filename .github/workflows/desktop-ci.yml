@@ -5,6 +5,8 @@ on:
     branches: [ main ]
     paths:
       - 'apps/desktop/**'
+      - 'scripts/install-windows.ps1'
+      - 'scripts/install-windows_test.ps1'
       - '.github/workflows/desktop-ci.yml'
 
 concurrency:
@@ -41,3 +43,39 @@ jobs:
           set -euo pipefail
           cd apps/desktop
           go test -race -cover ./...
+
+      - name: Verify Windows amd64 Cross-Compile
+        run: |
+          set -euo pipefail
+          cd apps/desktop
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "${tmp_dir}"' EXIT
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags production -o "${tmp_dir}/Aerial.exe" .
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o "${tmp_dir}/" ./...
+
+  test-windows:
+    name: Desktop Windows Tests
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache: false
+
+      - name: Run Desktop Go Tests on Windows
+        shell: pwsh
+        run: |
+          Set-Location apps/desktop
+          go test -race ./...
+
+      - name: Run Windows Installer Tests
+        shell: pwsh
+        run: pwsh scripts/install-windows_test.ps1

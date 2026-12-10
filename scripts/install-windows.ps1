@@ -108,7 +108,11 @@ function Invoke-AerialWebRequest {
         Invoke-WebRequest @params | Out-Null
         return $null
     }
-    return (Invoke-WebRequest @params).Content
+    $content = (Invoke-WebRequest @params).Content
+    if ($content -is [byte[]]) {
+        return [System.Text.Encoding]::UTF8.GetString($content)
+    }
+    return [string]$content
 }
 
 function Stop-AerialProcess {
