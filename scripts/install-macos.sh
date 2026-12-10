@@ -94,6 +94,6 @@ install_macos() {
   printf '  2. Setup Wizard: http://127.0.0.1:30090/setup\n  3. Console: http://127.0.0.1:30080/console/\n'
 }
 
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]:-}" == "$0" ]]; then
   install_macos "$@"
 fi
