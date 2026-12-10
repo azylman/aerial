@@ -141,6 +141,7 @@ type Deps struct {
 	ModelDiscovery          ModelDiscoveryClient
 	CLILogin                CLILoginManager
 	Twilio                  TwilioClient
+	CorePin                 CorePinFetcher
 	StaticFS                fs.FS
 	EriURL                  string
 	EgressOAuthBaseURL      string
@@ -951,6 +952,10 @@ func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRPar
 			files[clusterOverridesPath] = patched
 			overridesChanged = true
 		}
+	}
+	overridesChanged, err = s.applyBootstrapCorePin(ctx, prOpts, existingOverrides, exists, overridesChanged, files, resp)
+	if err != nil {
+		return err
 	}
 	existingVanadis, vanadisExists, err := s.ghApp.ReadFile(ctx, prOpts, vanadisConfigPath)
 	if err != nil {
