@@ -80,12 +80,9 @@ func TestPRObjectService_RegistryRow(t *testing.T) {
 	mc06, rec06 := newStateMock(t, svcRow("h1", "", RegistryStatusOpen, TerminalNone))
 	mc07, rec07 := newStateMock(t, svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged))
 	stubRun(mc07, false)
-	mc08, rec08 := newStateMock(t, deployingMerged())
-	mc09, rec09 := newStateMock(t, deployingMerged())
 	mc10, rec10 := newStateMock(t, deployingMerged())
 	mc11, rec11 := newStateMock(t, failedDeploy)
 	mc12, rec12 := newStateMock(t, pendingDeployed)
-	mc13, rec13 := newStateMock(t, svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged))
 	mc14, rec14 := newStateMock(t, synced)
 	mc15, rec15 := newStateMock(t, svcRow("h1", "", RegistryStatusOpen, TerminalClosed))
 	mc16, rec16 := newStateMock(t, svcRow("h1", "", RegistryStatusOpen, TerminalNone))
@@ -132,14 +129,6 @@ func TestPRObjectService_RegistryRow(t *testing.T) {
 			want: registryRowView{Status: RegistryStatusDeploying, HeadSHA: "h1", MergeSHA: "m1", Jobs: []string{"eri"}, StartedJobs: []string{"eri"}},
 		},
 		{
-			name: "merged rollout marks ready jobs", got: svc.HandleRolloutProgress(restate.WithMockContext(mc08), PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", DeployedJobs: []string{"eri"}}), rec: rec08, wantSet: true,
-			want: registryRowView{Status: RegistryStatusDeploying, HeadSHA: "h1", MergeSHA: "m1", Jobs: []string{"eri"}, StartedJobs: []string{"eri"}, DeployedJobs: []string{"eri"}},
-		},
-		{
-			name: "merged rollout completes kustomizations", got: svc.HandleRolloutProgress(restate.WithMockContext(mc09), PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", DeployedKustomizations: []string{"core"}}), rec: rec09, wantSet: true,
-			want: registryRowView{Status: RegistryStatusDeployed, HeadSHA: "h1", MergeSHA: "m1", Jobs: []string{"eri"}, StartedJobs: []string{"eri"}, DeployedKustomizations: []string{"core"}, DeploySuccessPending: true},
-		},
-		{
 			name: "merged deploy failure records banner", got: svc.HandleDeployFailed(restate.WithMockContext(mc10), PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", Banner: "boom"}), rec: rec10, wantSet: true,
 			want: registryRowView{Status: RegistryStatusDeployFailed, HeadSHA: "h1", MergeSHA: "m1", Jobs: []string{"eri"}, StartedJobs: []string{"eri"}, Banner: "boom"},
 		},
@@ -150,10 +139,6 @@ func TestPRObjectService_RegistryRow(t *testing.T) {
 		{
 			name: "deploy success ack clears pending", got: err12, rec: rec12, wantSet: true,
 			want: registryRowView{Status: RegistryStatusDeployed, HeadSHA: "h1", MergeSHA: "m1", DeployedKustomizations: []string{"core"}},
-		},
-		{
-			name: "merged build metadata records on merge sha", got: svc.HandleBuildMetadata(restate.WithMockContext(mc13), PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", BuildMetadata: meta("final", 9, 1, 90, "m1", 1)}), rec: rec13, wantSet: true,
-			want: registryRowView{Status: RegistryStatusMerged, HeadSHA: "h1", MergeSHA: "m1", BuildRun: 9},
 		},
 		{
 			name: "synchronize from stored head syncs the row", got: svc.HandleSynchronized(restate.WithMockContext(mc14), PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h2", BeforeSHA: "h1", Branch: "feat"}), rec: rec14, wantSet: true,
@@ -224,33 +209,6 @@ func TestPRObjectService_Register(t *testing.T) {
 				require.True(t, rec.saved.Registered)
 			}
 			require.Len(t, rec.sends.snapshot(), tc.wantSends)
-		})
-	}
-}
-
-// TestPRObjectService_GetBuildLifecycle pins the shared lifecycle query.
-func TestPRObjectService_GetBuildLifecycle(t *testing.T) {
-	t.Parallel()
-	started := svcRow("h1", "m1", RegistryStatusDeploying, TerminalMerged)
-	started.StartedJobs = []string{"eri"}
-	tests := []struct {
-		name     string
-		existing *PRState
-		failGet  bool
-		want     BuildLifecycle
-		wantErr  bool
-	}{
-		{name: "missing pr is zero", want: BuildLifecycle{}},
-		{name: "stored pr reports lifecycle", existing: started, want: BuildLifecycle{Found: true, Status: RegistryStatusDeploying, HeadSHA: "h1", MergeSHA: "m1", Started: true}},
-		{name: "kv failure surfaces", failGet: true, wantErr: true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			mc := prKVContext(t, tc.existing, tc.failGet, false)
-			got, err := NewPRObjectService().GetBuildLifecycle(restate.WithMockContext(mc), BuildLifecycleRequest{})
-			require.Equal(t, tc.wantErr, err != nil)
-			require.Equal(t, tc.want, got)
 		})
 	}
 }

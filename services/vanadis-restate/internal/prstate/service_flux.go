@@ -235,8 +235,6 @@ func (s *PRObjectService) HandleKustomizationRequested(ctx restate.ObjectContext
 	st := recorded
 	key := RolloutReconcileKey(st, ev.HeadSHA)
 	s.runReconcile(ctx, st, reconcileRun{key: key, match: key.MatchKey()})
-	// Append delayed HandleCheckRollout strictly after all existing journaled
-	// steps for in-flight continuity across the Phase 3 synapse cutover.
 	s.armRolloutPoll(ctx, st)
 	return nil
 }
@@ -284,8 +282,6 @@ func (s *PRObjectService) applyReadinessRetry(ctx restate.ObjectContext, st *PRS
 	key, match := ReadinessReconcileKey(st, merge)
 	s.runReconcile(ctx, st, reconcileRun{key: key, match: match})
 	s.afterCommit(ctx, st)
-	// Append delayed HandleCheckRollout strictly after all existing journaled
-	// steps for in-flight continuity across the Phase 3 synapse cutover.
 	s.armRolloutPoll(ctx, st)
 	return RetryReadinessResponse{Status: http.StatusAccepted, Requests: requests, EffectKey: key.String()}
 }
@@ -385,4 +381,31 @@ func (s *PRObjectService) scheduleReconcileRetry(ctx restate.ObjectContext, st *
 	}
 	restate.ObjectSend(ctx, prwire.PRObjectServiceName, prwire.PRObjectKey(st.Repo, st.PRNumber), prwire.PRHandlerRetryFluxReconcile).
 		Send(FluxReconcileRetryRequest{Generation: run.key.GateGeneration, HeadSHA: run.key.HeadSHA, JobName: run.key.JobName, Attempt: run.attempt + 1}, restate.WithDelay(s.reconcileRetryDelay))
+}
+
+// eventDeployStarted is the deploy_started lifecycle event name.
+const eventDeployStarted = "deploy_started"
+
+// SplitDeployStartedFacts separates the deploy_started facts, which fire
+// only when the carrying event transitioned the PR to deploying, from the
+// rest.
+func SplitDeployStartedFacts(facts []prwire.PRLifecycleEvent) (started, rest []prwire.PRLifecycleEvent) {
+	for _, f := range facts {
+		if f.Event == eventDeployStarted {
+			started = append(started, f)
+			continue
+		}
+		rest = append(rest, f)
+	}
+	return started, rest
+}
+
+// gatedStartedFacts returns the facts an event publishes: every fact, with
+// the deploy_started ones only when the event transitioned the PR.
+func gatedStartedFacts(started, rest []prwire.PRLifecycleEvent, transitioned bool) []prwire.PRLifecycleEvent {
+	if !transitioned {
+		return rest
+	}
+	out := make([]prwire.PRLifecycleEvent, 0, len(started)+len(rest))
+	return append(append(out, started...), rest...)
 }

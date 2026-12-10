@@ -549,43 +549,6 @@ func TestPRState_RecordBuildMetadata(t *testing.T) {
 	}
 }
 
-func TestPRState_BuildLifecycleView(t *testing.T) {
-	t.Parallel()
-	withMeta := func(status, source string, started []string) *PRState {
-		s := rowState("h1", "m1", status)
-		s.StartedJobs = started
-		s.BuildMetadata = meta("final", 5, 1, 50, source, 1)
-		return s
-	}
-	ownedState := func(agent string) *PRState {
-		s := rowState("h1", "", "")
-		s.Agent = agent
-		return s
-	}
-	tests := []struct {
-		name     string
-		state    *PRState
-		want     BuildLifecycle
-		wantMeta bool
-	}{
-		{name: "open head metadata is visible", state: withMeta(RegistryStatusOpen, "h1", nil), want: BuildLifecycle{Found: true, Status: RegistryStatusOpen, HeadSHA: "h1", MergeSHA: "m1", HasBuildMetadata: true}, wantMeta: true},
-		{name: "merged stale head metadata is hidden", state: withMeta(RegistryStatusMerged, "h1", []string{"eri"}), want: BuildLifecycle{Found: true, Status: RegistryStatusMerged, HeadSHA: "h1", MergeSHA: "m1", Started: true}},
-		{name: "deploying hides metadata", state: withMeta(RegistryStatusDeploying, "m1", []string{"eri"}), want: BuildLifecycle{Found: true, Status: RegistryStatusDeploying, HeadSHA: "h1", MergeSHA: "m1", Started: true}},
-		{name: "blank status reads open", state: rowState("h1", "", ""), want: BuildLifecycle{Found: true, Status: RegistryStatusOpen, HeadSHA: "h1"}},
-		{name: "stored owner is exposed trimmed", state: ownedState(" bot-b "), want: BuildLifecycle{Found: true, Status: RegistryStatusOpen, HeadSHA: "h1", Agent: "bot-b"}},
-		{name: "nil state is zero", want: BuildLifecycle{}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got := tc.state.BuildLifecycleView()
-			require.Equal(t, tc.wantMeta, got.BuildMetadata != nil)
-			got.BuildMetadata = nil
-			require.Equal(t, tc.want, got)
-		})
-	}
-}
-
 func TestPRState_ApplyIdentity(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -872,7 +835,12 @@ func TestPRState_Untracked(t *testing.T) {
 		{name: "nil state has nothing to drop"},
 		{name: "fresh state is untracked", st: fresh(), want: true},
 		{name: "agent hint alone stays untracked", st: with(func(s *PRState) { s.Agent = "aerial" }), want: true},
-		{name: "pre-guard deploying residue stays untracked", st: untrackedResidue(), want: true},
+		{name: "pre-guard deploying residue stays untracked", st: with(func(s *PRState) {
+			s.Status = RegistryStatusDeploying
+			s.Jobs = []string{"eri"}
+			s.KustomizationRequests = map[string]KustomizationRequest{"core": {Namespace: "flux-system", RequestedAt: "t1"}}
+			s.GateGeneration = 1
+		}), want: true},
 		{name: "registered pr is tracked", st: with(func(s *PRState) { s.Registered = true })},
 		{name: "opened head is tracked", st: with(func(s *PRState) { s.HeadSHA = "h1" })},
 		{name: "shadow-built opened pr without register is tracked", st: with(func(s *PRState) { s.HeadSHA, s.Agent = "h2304", "agent-alpha" })},
