@@ -3,7 +3,6 @@ package router
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -13,27 +12,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsubtest"
-	"github.com/azylman/aerial/services/synapse/internal/model"
 )
 
 const (
 	cfgPRKey   = "/PRObject/azylman%2Faerial-config%2342/"
 	cfgRepoKey = "/RepoObject/azylman%2Faerial-config/"
-	ownedReqAt = "2026-11-20T00:00:00Z"
 )
-
-// deployViewBody renders a PRObject deploy view for azylman/<repo>#42.
-func deployViewBody(repo, status, extra string) string {
-	return fmt.Sprintf(`{"found":true,"repo":"azylman/%s","pr_number":42,"status":%q,"branch":"feat","head_sha":%q,"merge_sha":%q,"target_id":%q%s}`,
-		repo, status, ownedHead, ownedMerge, ownedThread, extra)
-}
-
-// trackedView is a deploying view recording one core request.
-func trackedView(repo string) string {
-	return deployViewBody(repo, statusDeploying, `,"kustomization_requests":{"core":{"namespace":"flux-system","requested_at":"`+ownedReqAt+`"}}`)
-}
 
 // assertOwnedDeploy checks the exact Restate sends and the stateless system-alert effects a PR-less alert performs.
 func assertOwnedDeploy(t *testing.T, h *ownedHarness, wantPaths, wantBodies []string, wantEffects int) {
@@ -53,7 +38,6 @@ type processDeployEventOwnedCase struct {
 	evt         DeployEvent
 	bodies      map[string]string
 	callCode    int
-	repoRefs    map[string][]fluxKustomizationRef
 	ghBody      string
 	wantPaths   []string
 	wantBodies  []string
@@ -132,298 +116,10 @@ func TestProcessDeployEventRestateOwned(t *testing.T) {
 				ghBody = "{}"
 			}
 			h := newOwnedHarness(t, Config{SystemChannelID: ownedSystem}, &ownedIngress{sendCode: http.StatusAccepted, callCode: code, callBody: "{}", handlerBodies: tc.bodies}, ghBody)
-			h.disp.repoKustomizations = tc.repoRefs
-			if _, broken := tc.repoRefs["discover-error"]; broken {
-				h.disp.repoDiscoverErr = fmt.Errorf("kube down")
-			}
 			_, err := h.srv.ProcessDeployEvent(ownedCtx(), tc.evt)
 			require.Equal(t, tc.wantErr, err != nil, "ProcessDeployEvent() err = %v, wantErr %v", err, tc.wantErr)
 			assertOwnedDeploy(t, h, tc.wantPaths, tc.wantBodies, tc.wantEffects)
 			assert.Equal(t, tc.wantBusEvent, h.triggerEvents())
-		})
-	}
-}
-
-// TestApplyKustomizationStatusRestateOwned proves the restate-owned watcher
-// reads its rollouts from the Restate index and reports each gate outcome
-// to PRObject with zero registry calls and zero synapse effects.
-func TestApplyKustomizationStatusRestateOwned(t *testing.T) {
-	t.Parallel()
-	ready := []model.FluxCondition{{Type: "Ready", Status: "True"}}
-	core := fluxKustomizationRef{Namespace: "flux-system", Name: "core"}
-	list := `{"rollouts":[{"repo":"azylman/aerial-config","pr_number":42}]}`
-	tests := []struct {
-		name         string
-		obs          kustomizationObservation
-		bodies       map[string]string
-		callCode     int
-		sourceRepo   string
-		workloads    []workloadRollout
-		workloadsErr bool
-		ghBody       string
-		wantPaths    []string
-		wantBodies   []string
-		wantErr      bool
-	}{
-		{
-			name: "live change completes the kustomization", obs: kustomizationObservation{Ref: core, LastHandledReconcileAt: ownedReqAt, Conditions: ready},
-			bodies:     map[string]string{"ListRollouts": list, "GetDeployView": trackedView("aerial-config")},
-			wantPaths:  []string{cfgPRKey + "HandleRolloutProgress/send", cfgPRKey + "HandleDeploySuccess/send"},
-			wantBodies: []string{`"deployed_jobs":["core"],"deployed_kustomizations":["core"]`, `"facts":[{"event":"deploy_success"`},
-		},
-		{
-			name: "suspended kustomization fails the rollout", obs: kustomizationObservation{Ref: core, Suspended: true},
-			bodies:     map[string]string{"ListRollouts": list, "GetDeployView": trackedView("aerial-config")},
-			wantPaths:  []string{cfgPRKey + "HandleDeployFailed/send"},
-			wantBodies: []string{`"details":"Kustomization suspended"`},
-		},
-		{
-			name: "lost request re-patches through PRObject", obs: kustomizationObservation{Ref: core, LastHandledReconcileAt: "2026-11-19T00:00:00Z", RequestedAt: "2026-11-19T00:00:00Z"},
-			bodies:     map[string]string{"ListRollouts": list, "GetDeployView": trackedView("aerial-config")},
-			wantPaths:  []string{cfgPRKey + "HandleReconcileLost/send"},
-			wantBodies: []string{`"job_name":"core"`},
-		},
-		{
-			name: "unready kustomization waits", obs: kustomizationObservation{Ref: core, LastHandledReconcileAt: ownedReqAt},
-			bodies: map[string]string{"ListRollouts": list, "GetDeployView": trackedView("aerial-config")},
-		},
-		{
-			name: "view no longer deploying is skipped", obs: kustomizationObservation{Ref: core, LastHandledReconcileAt: ownedReqAt, Conditions: ready},
-			bodies: map[string]string{"ListRollouts": list, "GetDeployView": deployViewBody("aerial-config", "deployed", "")},
-		},
-		{
-			name: "own-repo source waits until the merge commit is applied", obs: kustomizationObservation{Ref: core, LastHandledReconcileAt: ownedReqAt, Conditions: ready},
-			bodies: map[string]string{"ListRollouts": list, "GetDeployView": trackedView("aerial-config")}, sourceRepo: "azylman/aerial-config",
-		},
-		{
-			name: "own-repo source that applied the merge commit completes", obs: kustomizationObservation{Ref: core, LastHandledReconcileAt: ownedReqAt, LastAppliedRevision: "main@sha1:" + ownedMerge, Conditions: ready},
-			bodies: map[string]string{"ListRollouts": list, "GetDeployView": trackedView("aerial-config")}, sourceRepo: "azylman/aerial-config",
-			wantPaths: []string{cfgPRKey + "HandleRolloutProgress/send", cfgPRKey + "HandleDeploySuccess/send"},
-		},
-		{
-			name: "workload list failure surfaces for the watcher retry", obs: kustomizationObservation{Ref: core, LastHandledReconcileAt: ownedReqAt, Conditions: ready},
-			bodies: map[string]string{"ListRollouts": list, "GetDeployView": trackedView("aerial-config")}, workloadsErr: true, wantErr: true,
-		},
-		{
-			name: "merge time failure surfaces for the watcher retry", obs: kustomizationObservation{Ref: core, LastHandledReconcileAt: ownedReqAt, Conditions: ready},
-			bodies: map[string]string{"ListRollouts": list, "GetDeployView": trackedView("aerial-config")}, ghBody: `{}`, wantErr: true,
-		},
-		{
-			name: "rollout index failure surfaces for the watcher retry", obs: kustomizationObservation{Ref: core},
-			callCode: http.StatusInternalServerError, wantErr: true,
-		},
-		{
-			name: "deploy view failure surfaces for the watcher retry", obs: kustomizationObservation{Ref: core},
-			bodies: map[string]string{"ListRollouts": list, "GetDeployView": `nope`}, wantErr: true,
-		},
-		{
-			name: "pr with expected jobs completes even when unrelated workload fails", obs: kustomizationObservation{Ref: core, LastHandledReconcileAt: ownedReqAt, Conditions: ready},
-			bodies: map[string]string{
-				"ListRollouts":  list,
-				"GetDeployView": deployViewBody("aerial-config", statusDeploying, `,"jobs":["eri-restate"],"kustomization_requests":{"core":{"namespace":"flux-system","requested_at":"`+ownedReqAt+`"}}`),
-			},
-			workloads: []workloadRollout{
-				{
-					Name: "eri-restate", Kind: "Deployment", Namespace: "default",
-					Generation: 1, ObservedGeneration: 1, Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 1, AvailableReplicas: 1, StatusReplicas: 1,
-					Images: []string{"ghcr.io/azylman/eri-restate:" + ownedMerge},
-				},
-				{
-					Name: "unrelated-app", Kind: "Deployment", Namespace: "default",
-					Generation: 1, ObservedGeneration: 1, Replicas: 1, UpdatedReplicas: 0,
-					ProgressDeadlineExceeded: true,
-					Images:                   []string{"ghcr.io/azylman/unrelated:latest"},
-				},
-			},
-			wantPaths:  []string{cfgPRKey + "HandleRolloutProgress/send", cfgPRKey + "HandleDeploySuccess/send"},
-			wantBodies: []string{`"deployed_jobs":["eri-restate","core"],"deployed_kustomizations":["core"]`, `"facts":[{"event":"deploy_success"`},
-		},
-		{
-			name: "pr with expected jobs accepts ahead descendant image tag", obs: kustomizationObservation{Ref: core, LastHandledReconcileAt: ownedReqAt, Conditions: ready},
-			bodies: map[string]string{
-				"ListRollouts":  list,
-				"GetDeployView": deployViewBody("aerial-config", statusDeploying, `,"jobs":["eri-restate"],"kustomization_requests":{"core":{"namespace":"flux-system","requested_at":"`+ownedReqAt+`"}}`),
-			},
-			ghBody: `{"committer":{"date":"2026-11-20T00:00:00Z"},"status":"ahead"}`,
-			workloads: []workloadRollout{
-				{
-					Name: "eri-restate", Kind: "Deployment", Namespace: "default",
-					Generation: 1, ObservedGeneration: 1, Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 1, AvailableReplicas: 1, StatusReplicas: 1,
-					Images: []string{"ghcr.io/azylman/eri-restate:descendant123"},
-				},
-			},
-			wantPaths:  []string{cfgPRKey + "HandleRolloutProgress/send", cfgPRKey + "HandleDeploySuccess/send"},
-			wantBodies: []string{`"deployed_jobs":["eri-restate","core"],"deployed_kustomizations":["core"]`, `"facts":[{"event":"deploy_success"`},
-		},
-		{
-			name: "compare error on candidate descendant tag surfaces for watcher retry", obs: kustomizationObservation{Ref: core, LastHandledReconcileAt: ownedReqAt, Conditions: ready},
-			bodies: map[string]string{
-				"ListRollouts":  list,
-				"GetDeployView": deployViewBody("aerial-config", statusDeploying, `,"jobs":["eri-restate"],"kustomization_requests":{"core":{"namespace":"flux-system","requested_at":"`+ownedReqAt+`"}}`),
-			},
-			ghBody: `{"committer":{"date":"2026-11-20T00:00:00Z"},"status":123}`,
-			workloads: []workloadRollout{
-				{
-					Name: "eri-restate", Kind: "Deployment", Namespace: "default",
-					Generation: 1, ObservedGeneration: 1, Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 1, AvailableReplicas: 1, StatusReplicas: 1,
-					Images: []string{"ghcr.io/azylman/eri-restate:descendant123"},
-				},
-			},
-			wantErr: true,
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			code := tc.callCode
-			if code == 0 {
-				code = http.StatusOK
-			}
-			ghBody := tc.ghBody
-			if ghBody == "" {
-				ghBody = `{"committer":{"date":"2026-11-20T00:00:00Z"}}`
-			}
-			h := newOwnedHarness(t, Config{}, &ownedIngress{sendCode: http.StatusAccepted, callCode: code, handlerBodies: tc.bodies}, ghBody)
-			h.disp.sourceRepo = tc.sourceRepo
-			h.disp.workloads = tc.workloads
-			if tc.workloadsErr {
-				h.disp.workloadsErr = errors.New("kube down")
-			}
-			err := h.srv.ApplyKustomizationStatus(ownedCtx(), tc.obs)
-			require.Equal(t, tc.wantErr, err != nil, "ApplyKustomizationStatus() err = %v, wantErr %v", err, tc.wantErr)
-			assertOwnedDeploy(t, h, tc.wantPaths, tc.wantBodies, 0)
-		})
-	}
-}
-
-// TestApplyKustomizationListRestateOwned proves a full LIST applies every
-// observation and fails a rollout whose pending Kustomization is gone from
-// its namespace.
-func TestApplyKustomizationListRestateOwned(t *testing.T) {
-	t.Parallel()
-	list := `{"rollouts":[{"repo":"azylman/aerial-config","pr_number":42}]}`
-	core := fluxKustomizationRef{Namespace: "flux-system", Name: "core"}
-	tests := []struct {
-		name         string
-		namespace    string
-		observations []kustomizationObservation
-		callCode     int
-		wantPaths    []string
-		wantBodies   []string
-		wantErr      bool
-	}{
-		{
-			name: "pending kustomization missing from the list fails the rollout", namespace: "flux-system",
-			wantPaths: []string{cfgPRKey + "HandleDeployFailed/send"}, wantBodies: []string{`"details":"Kustomization deleted"`},
-		},
-		{name: "listed unready kustomization waits", namespace: "flux-system", observations: []kustomizationObservation{{Ref: core, LastHandledReconcileAt: ownedReqAt}}},
-		{name: "another namespace's list leaves the rollout alone", namespace: "apps"},
-		{name: "rollout index failure surfaces for the watcher retry", namespace: "flux-system", callCode: http.StatusInternalServerError, wantErr: true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			code := tc.callCode
-			if code == 0 {
-				code = http.StatusOK
-			}
-			h := newOwnedHarness(t, Config{}, &ownedIngress{sendCode: http.StatusAccepted, callCode: code, handlerBodies: map[string]string{"ListRollouts": list, "GetDeployView": trackedView("aerial-config")}}, "{}")
-			err := h.srv.ApplyKustomizationList(ownedCtx(), tc.namespace, tc.observations)
-			require.Equal(t, tc.wantErr, err != nil, "ApplyKustomizationList() err = %v, wantErr %v", err, tc.wantErr)
-			assertOwnedDeploy(t, h, tc.wantPaths, tc.wantBodies, 0)
-		})
-	}
-}
-
-// TestApplyKustomizationDeletedRestateOwned proves a deleted Kustomization
-// fails every rollout still waiting on it.
-func TestApplyKustomizationDeletedRestateOwned(t *testing.T) {
-	t.Parallel()
-	list := `{"rollouts":[{"repo":"azylman/aerial-config","pr_number":42}]}`
-	tests := []struct {
-		name       string
-		ref        fluxKustomizationRef
-		callCode   int
-		wantPaths  []string
-		wantBodies []string
-		wantErr    bool
-	}{
-		{
-			name: "deleted pending kustomization fails the rollout", ref: fluxKustomizationRef{Namespace: "flux-system", Name: "core"},
-			wantPaths: []string{cfgPRKey + "HandleDeployFailed/send"}, wantBodies: []string{`"details":"Kustomization deleted"`},
-		},
-		{name: "deleted unrelated kustomization changes nothing", ref: fluxKustomizationRef{Namespace: "flux-system", Name: "other"}},
-		{name: "rollout index failure surfaces for the watcher retry", ref: fluxKustomizationRef{Namespace: "flux-system", Name: "core"}, callCode: http.StatusInternalServerError, wantErr: true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			code := tc.callCode
-			if code == 0 {
-				code = http.StatusOK
-			}
-			h := newOwnedHarness(t, Config{}, &ownedIngress{sendCode: http.StatusAccepted, callCode: code, handlerBodies: map[string]string{"ListRollouts": list, "GetDeployView": trackedView("aerial-config")}}, "{}")
-			err := h.srv.ApplyKustomizationDeleted(ownedCtx(), tc.ref)
-			require.Equal(t, tc.wantErr, err != nil, "ApplyKustomizationDeleted() err = %v, wantErr %v", err, tc.wantErr)
-			assertOwnedDeploy(t, h, tc.wantPaths, tc.wantBodies, 0)
-		})
-	}
-}
-
-// TestSendOwnedRolloutProgress pins the gate outcome sends: progress with
-// the rollout_updated fact, then HandleDeploySuccess with the deploy_success
-// fact for a completed Kustomization; an empty outcome sends nothing.
-func TestSendOwnedRolloutProgress(t *testing.T) {
-	t.Parallel()
-	pr := DeployingPR{Repo: "azylman/aerial-config", PRNumber: 42, Branch: "dependabot/go/x", HeadSHA: ownedHead, MergeSHA: ownedMerge, TargetID: ownedThread}
-	tests := []struct {
-		name       string
-		ready      []string
-		done       bool
-		wantPaths  []string
-		wantBodies []string
-	}{
-		{name: "ready jobs ride with the progress fact", ready: []string{"eri"}, wantPaths: []string{cfgPRKey + "HandleRolloutProgress/send"}, wantBodies: []string{`"deployed_jobs":["eri"],"facts":[{"event":"rollout_updated"`}},
-		{name: "completion follows with the deploy_success verdict", ready: []string{"core"}, done: true, wantPaths: []string{cfgPRKey + "HandleRolloutProgress/send", cfgPRKey + "HandleDeploySuccess/send"}, wantBodies: []string{`"deployed_kustomizations":["core"]`, `"facts":[{"event":"deploy_success","repo":"azylman/aerial-config","pr_number":42,"head_sha":"` + ownedHead + `","merge_sha":"` + ownedMerge + `","target_id":"` + ownedThread + `","status":"deployed","job_name":"core","quiet":true`}},
-		{name: "nothing ready sends nothing"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			h := newOwnedHarness(t, Config{}, &ownedIngress{sendCode: http.StatusAccepted}, "{}")
-			require.NoError(t, h.srv.sendOwnedRolloutProgress(ownedCtx(), pr, "core", tc.ready, tc.done), "sendOwnedRolloutProgress() err")
-			assertOwnedDeploy(t, h, tc.wantPaths, tc.wantBodies, 0)
-		})
-	}
-}
-
-// TestHasPendingRolloutsRestateOwned pins the recheck gate on the Restate
-// rollout index.
-func TestHasPendingRolloutsRestateOwned(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name    string
-		bodies  map[string]string
-		noURL   bool
-		want    bool
-		wantErr bool
-	}{
-		{name: "pending request keeps rechecking", bodies: map[string]string{"ListRollouts": `{"rollouts":[{"repo":"azylman/aerial-config","pr_number":42}]}`, "GetDeployView": trackedView("aerial-config")}, want: true},
-		{name: "empty index stops rechecking", bodies: map[string]string{"ListRollouts": `{"rollouts":[]}`}},
-		{name: "no restate url fails", noURL: true, wantErr: true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			ingress := &ownedIngress{callCode: http.StatusOK, handlerBodies: tc.bodies}
-			cfg := Config{}
-			if !tc.noURL {
-				cfg.RestateURL = ingress.serve(t)
-			}
-			srv := NewRouterServer(fixedConfig(cfg), nil)
-			got, err := srv.HasPendingRollouts(ownedCtx())
-			require.Equal(t, tc.wantErr, err != nil, "HasPendingRollouts() = %v, %v; want %v, err %v", got, err, tc.want, tc.wantErr)
-			require.Equal(t, tc.want, got, "HasPendingRollouts() = %v, %v; want %v, err %v", got, err, tc.want, tc.wantErr)
 		})
 	}
 }
@@ -492,45 +188,6 @@ func TestProcessOwnedMainWorkflowRun(t *testing.T) {
 	}
 }
 
-// TestRolloutFromView pins which deploy views the watcher tracks.
-func TestRolloutFromView(t *testing.T) {
-	t.Parallel()
-	reqs := map[string]prwire.KustomizationRequest{"core": {Namespace: "flux-system", RequestedAt: ownedReqAt}}
-	tests := []struct {
-		name   string
-		view   prwire.DeployView
-		wantOK bool
-		want   trackedRollout
-	}{
-		{
-			name: "deploying view with requests is tracked", wantOK: true,
-			view: prwire.DeployView{Found: true, Repo: "azylman/aerial", PRNumber: 42, Status: statusDeploying, Branch: "feat", HeadSHA: ownedHead, MergeSHA: ownedMerge, TargetID: ownedThread, KustomizationRequests: reqs, DeployedKustomizations: []string{"web"}},
-			want: trackedRollout{PR: DeployingPR{Repo: "azylman/aerial", PRNumber: 42, Branch: "feat", HeadSHA: ownedHead, MergeSHA: ownedMerge, TargetID: ownedThread}, Requests: reqs, Deployed: []string{"web"}},
-		},
-		{
-			name: "service jobs are preserved while kustomization requests are filtered out", wantOK: true,
-			view: prwire.DeployView{Found: true, Repo: "azylman/aerial", PRNumber: 42, Status: statusDeploying, Branch: "feat", HeadSHA: ownedHead, MergeSHA: ownedMerge, TargetID: ownedThread, Jobs: []string{"eri-restate", "core", "synapse"}, KustomizationRequests: reqs},
-			want: trackedRollout{PR: DeployingPR{Repo: "azylman/aerial", PRNumber: 42, Branch: "feat", HeadSHA: ownedHead, MergeSHA: ownedMerge, TargetID: ownedThread, Jobs: []string{"eri-restate", "synapse"}}, Requests: reqs},
-		},
-		{
-			name: "kustomization-only jobs leave pr jobs empty", wantOK: true,
-			view: prwire.DeployView{Found: true, Repo: "azylman/aerial", PRNumber: 42, Status: statusDeploying, Branch: "feat", HeadSHA: ownedHead, MergeSHA: ownedMerge, TargetID: ownedThread, Jobs: []string{"core"}, KustomizationRequests: reqs},
-			want: trackedRollout{PR: DeployingPR{Repo: "azylman/aerial", PRNumber: 42, Branch: "feat", HeadSHA: ownedHead, MergeSHA: ownedMerge, TargetID: ownedThread}, Requests: reqs},
-		},
-		{name: "unknown pr is skipped", view: prwire.DeployView{}},
-		{name: "deployed view is skipped", view: prwire.DeployView{Found: true, PRNumber: 42, Status: "deployed", KustomizationRequests: reqs}},
-		{name: "deploying view without requests is skipped", view: prwire.DeployView{Found: true, PRNumber: 42, Status: statusDeploying}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got, ok := rolloutFromView(tc.view)
-			require.Equal(t, tc.wantOK, ok, "rolloutFromView() = %+v, %v; want %+v, %v", got, ok, tc.want, tc.wantOK)
-			require.Equal(t, fmt.Sprint(tc.want), fmt.Sprint(got), "rolloutFromView() = %+v, %v; want %+v, %v", got, ok, tc.want, tc.wantOK)
-		})
-	}
-}
-
 func TestDeployEventIdempotencyKey(t *testing.T) {
 	t.Parallel()
 
@@ -566,6 +223,63 @@ func TestDeployEventIdempotencyKey(t *testing.T) {
 
 	for _, tc := range cases {
 		assert.NotEqual(t, baseKey, deployEventIdempotencyKey(tc.evt, tc.pfx), "case %q collided with base idempotency key %q", tc.name, baseKey)
+	}
+}
+
+func TestHandleFluxWebhook(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		body       string
+		busErr     error
+		wantStatus int
+		wantJobs   int
+		wantRepo   string
+	}{
+		{
+			name:       "invalid json returns 400",
+			body:       `{invalid`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "unhandled alert returns 200 ignored",
+			body:       `{"involvedObject":{"kind":"GitRepository","name":"aerial","namespace":"flux-system"},"reason":"Progressing","severity":"info"}`,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "kustomization alert without payload repo leaves repo empty for router resolution",
+			body:       `{"involvedObject":{"kind":"Kustomization","name":"aerial-core","namespace":"flux-system"},"reason":"ReconciliationSucceeded","severity":"info","metadata":{"revision":"main@sha1:abc123"}}`,
+			wantStatus: http.StatusAccepted,
+			wantJobs:   1,
+			wantRepo:   "",
+		},
+		{
+			name:       "kustomization alert with bare payload repo qualifies with github owner",
+			body:       `{"repo":"aerial","involvedObject":{"kind":"Kustomization","name":"aerial-core","namespace":"flux-system"},"reason":"ReconciliationSucceeded","severity":"info"}`,
+			wantStatus: http.StatusAccepted,
+			wantJobs:   1,
+			wantRepo:   "azylman/aerial",
+		},
+		{
+			name:       "bus publish error returns 500",
+			body:       `{"involvedObject":{"kind":"Kustomization","name":"aerial-core","namespace":"flux-system"},"reason":"ReconciliationSucceeded","severity":"info"}`,
+			busErr:     fmt.Errorf("nats down"),
+			wantStatus: http.StatusInternalServerError,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			bus := &mockEventBus{err: tc.busErr}
+			srv := newTestRouter(Config{GitHubOwner: "azylman"}, nil, nil, bus)
+			rec := doHTTPRequest(srv.Routes(), http.MethodPost, "/webhooks/flux", strings.NewReader(tc.body), nil)
+			require.Equal(t, tc.wantStatus, rec.Code)
+			require.Len(t, bus.insertedDeployJobs, tc.wantJobs)
+			if tc.wantJobs > 0 {
+				assert.Equal(t, tc.wantRepo, bus.insertedDeployJobs[0].Event.Repo)
+				assert.NotNil(t, bus.insertedDeployJobs[0].Event.InvolvedObject)
+			}
+		})
 	}
 }
 

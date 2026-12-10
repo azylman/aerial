@@ -4,28 +4,17 @@ import (
 	"context"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/bwmarrin/discordgo"
 
-	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/synapse/internal/ericlient"
-	"github.com/azylman/aerial/services/synapse/internal/kube"
 )
 
-// kubeClient and eriClient alias the two embedded clients so their
-// promoted fields get distinct names instead of colliding on Client.
-type (
-	kubeClient = kube.Client
-	eriClient  = ericlient.Client
-)
+type eriClient = ericlient.Client
 
-// DefaultOutboundDispatcher routes outbound work to the Kubernetes/Flux
-// client and to the one ericlient.Client that owns eri dispatch, its HTTP
-// clients and its retry bounds. Both clients' methods are promoted; only the
-// agent-routed Discord dispatches are defined here.
+// DefaultOutboundDispatcher routes outbound Discord work to the ericlient.Client
+// that owns eri dispatch, its HTTP clients, and its retry bounds.
 type DefaultOutboundDispatcher struct {
-	*kubeClient
 	*eriClient
 
 	cfgSrc ConfigSource
@@ -33,15 +22,10 @@ type DefaultOutboundDispatcher struct {
 
 // NewDefaultOutboundDispatcher builds a dispatcher whose eri client comes
 // from ericlient.NewClient(brainURL, client); a nil client gets ericlient's
-// per-endpoint default timeouts and a 15s client for Kubernetes calls.
+// per-endpoint default timeouts.
 func NewDefaultOutboundDispatcher(brainURL string, client *http.Client) *DefaultOutboundDispatcher {
-	kubeHTTP := client
-	if kubeHTTP == nil {
-		kubeHTTP = &http.Client{Timeout: 15 * time.Second}
-	}
 	return &DefaultOutboundDispatcher{
-		kubeClient: kube.NewClient(tracing.Client(kubeHTTP)),
-		eriClient:  ericlient.NewClient(brainURL, client),
+		eriClient: ericlient.NewClient(brainURL, client),
 	}
 }
 

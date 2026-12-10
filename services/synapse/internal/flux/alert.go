@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/azylman/aerial/pkg/strutil"
-	"github.com/azylman/aerial/services/synapse/internal/kube"
 	"github.com/azylman/aerial/services/synapse/internal/model"
 )
 
@@ -41,8 +40,19 @@ func ResolveFluxRepo(alert model.FluxAlertEvent) string {
 }
 
 // CleanRevisionSHA extracts the commit SHA from a Flux revision metadata string.
+// Formats observed from Flux: "branch@sha1:1234abcd...", "sha1:1234abcd...", "branch@1234abcd...", "tag:v1.0.0", or bare "1234abcd...".
 func CleanRevisionSHA(raw string) string {
-	return kube.CleanRevisionSHA(raw)
+	raw = strings.TrimSpace(raw)
+	if idx := strings.Index(raw, "@sha1:"); idx != -1 {
+		return strings.TrimSpace(raw[idx+len("@sha1:"):])
+	}
+	if idx := strings.Index(raw, "@"); idx != -1 {
+		return strings.TrimSpace(raw[idx+1:])
+	}
+	if idx := strings.Index(raw, ":"); idx != -1 {
+		return strings.TrimSpace(raw[idx+1:])
+	}
+	return raw
 }
 
 // TranslateFluxAlertToDeployEvent translates a Flux alert event into an equivalent DeployEvent.
