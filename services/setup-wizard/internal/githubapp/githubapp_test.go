@@ -46,10 +46,19 @@ func TestBuildManifest_Success(t *testing.T) {
 		"contents":      "write",
 		"pull_requests": "write",
 		"metadata":      "read",
+		"checks":        "read",
+		"actions":       "read",
 	}, m.DefaultPermissions)
+	assert.Equal(t, []string{
+		"push",
+		"pull_request",
+		"pull_request_review",
+		"check_run",
+		"workflow_run",
+	}, m.DefaultEvents)
 	assert.Equal(t, map[string]any{
-		"url":    "https://github.com/azylman/aerial",
-		"active": false,
+		"url":    "https://example.com/webhooks/github",
+		"active": true,
 	}, m.HookAttributes)
 }
 
@@ -1129,4 +1138,269 @@ func TestCreateConfigPR_DirectCommitErrors(t *testing.T) {
 			assert.ErrorContains(t, err, tc.wantErr)
 		})
 	}
+}
+
+func TestAppSettingsURL(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		info githubapp.AppInfo
+		want string
+	}{
+		{
+			name: "personal user app",
+			info: githubapp.AppInfo{Slug: "aerial-setup", OwnerLogin: "alice", OwnerType: "User"},
+			want: "https://github.com/settings/apps/aerial-setup",
+		},
+		{
+			name: "organization app",
+			info: githubapp.AppInfo{Slug: "aerial-setup", OwnerLogin: "acme-org", OwnerType: "Organization"},
+			want: "https://github.com/organizations/acme-org/settings/apps/aerial-setup",
+		},
+		{
+			name: "empty slug",
+			info: githubapp.AppInfo{OwnerLogin: "acme-org", OwnerType: "Organization"},
+			want: "",
+		},
+		{
+			name: "org with empty owner falls back to personal url",
+			info: githubapp.AppInfo{Slug: "aerial-setup", OwnerType: "Organization"},
+			want: "https://github.com/settings/apps/aerial-setup",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, githubapp.AppSettingsURL(tc.info))
+		})
+	}
+}
+
+func newAppJWTTestServer(t *testing.T, wantPath string, status int, body string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodGet, r.Method)
+		assert.Equal(t, wantPath, r.URL.Path)
+		assert.Contains(t, r.Header.Get("Authorization"), "Bearer ")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func assertResult[T any](t *testing.T, got, want T, err error, wantErr string) {
+	t.Helper()
+	if wantErr != "" {
+		require.Error(t, err)
+		assert.ErrorContains(t, err, wantErr)
+		return
+	}
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+}
+
+func TestGetAppInfo(t *testing.T) {
+	t.Parallel()
+
+	pemKey := generateTestPEM(t)
+
+	tests := []struct {
+		name    string
+		appID   int64
+		status  int
+		body    string
+		want    githubapp.AppInfo
+		wantErr string
+	}{
+		{
+			name:   "success",
+			appID:  12,
+			status: http.StatusOK,
+			body:   `{"slug":"aerial-bot","html_url":"https://github.com/apps/aerial-bot","owner":{"login":"acme","type":"Organization"},"events":["push","pull_request","pull_request_review","check_run","workflow_run"]}`,
+			want: githubapp.AppInfo{
+				Slug:       "aerial-bot",
+				HTMLURL:    "https://github.com/apps/aerial-bot",
+				OwnerLogin: "acme",
+				OwnerType:  "Organization",
+				Events:     []string{"push", "pull_request", "pull_request_review", "check_run", "workflow_run"},
+			},
+		},
+		{
+			name:    "invalid app id",
+			appID:   0,
+			wantErr: "sign github app jwt",
+		},
+		{
+			name:    "upstream error",
+			appID:   12,
+			status:  http.StatusUnauthorized,
+			body:    `{"message":"Bad credentials"}`,
+			wantErr: "get app info failed with status 401",
+		},
+		{
+			name:    "invalid json",
+			appID:   12,
+			status:  http.StatusOK,
+			body:    `{bad`,
+			wantErr: "decode app info response",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := newAppJWTTestServer(t, "/app", tc.status, tc.body)
+			got, err := githubapp.GetAppInfo(t.Context(), srv.Client(), srv.URL, tc.appID, pemKey)
+			assertResult(t, got, tc.want, err, tc.wantErr)
+		})
+	}
+}
+
+func TestGetWebhookConfig(t *testing.T) {
+	t.Parallel()
+
+	pemKey := generateTestPEM(t)
+
+	tests := []struct {
+		name    string
+		appID   int64
+		status  int
+		body    string
+		want    githubapp.WebhookConfig
+		wantErr string
+	}{
+		{
+			name:   "success",
+			appID:  12,
+			status: http.StatusOK,
+			body:   `{"url":"https://aerial.tail1234.ts.net/webhooks/github","content_type":"json","insecure_ssl":"0"}`,
+			want: githubapp.WebhookConfig{
+				URL:         "https://aerial.tail1234.ts.net/webhooks/github",
+				ContentType: "json",
+				InsecureSSL: "0",
+			},
+		},
+		{
+			name:    "invalid app id",
+			appID:   0,
+			wantErr: "sign github app jwt",
+		},
+		{
+			name:    "upstream error",
+			appID:   12,
+			status:  http.StatusForbidden,
+			body:    `{"message":"Forbidden"}`,
+			wantErr: "get webhook config failed with status 403",
+		},
+		{
+			name:    "invalid json",
+			appID:   12,
+			status:  http.StatusOK,
+			body:    `{bad`,
+			wantErr: "decode webhook config response",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := newAppJWTTestServer(t, "/app/hook/config", tc.status, tc.body)
+			got, err := githubapp.GetWebhookConfig(t.Context(), srv.Client(), srv.URL, tc.appID, pemKey)
+			assertResult(t, got, tc.want, err, tc.wantErr)
+		})
+	}
+}
+
+func TestUpdateWebhookConfig(t *testing.T) {
+	t.Parallel()
+
+	pemKey := generateTestPEM(t)
+
+	tests := []struct {
+		name       string
+		appID      int64
+		webhookURL string
+		secret     string
+		status     int
+		wantErr    string
+	}{
+		{
+			name:       "success",
+			appID:      12,
+			webhookURL: "https://aerial.tail1234.ts.net/webhooks/github",
+			secret:     "deadbeefsecret",
+			status:     http.StatusOK,
+		},
+		{
+			name:       "invalid webhook url",
+			appID:      12,
+			webhookURL: "not-a-url",
+			secret:     "deadbeefsecret",
+			wantErr:    "webhook_url must be a valid http or https URL",
+		},
+		{
+			name:       "invalid app id",
+			appID:      0,
+			webhookURL: "https://aerial.tail1234.ts.net/webhooks/github",
+			secret:     "deadbeefsecret",
+			wantErr:    "sign github app jwt",
+		},
+		{
+			name:       "upstream 422",
+			appID:      12,
+			webhookURL: "https://aerial.tail1234.ts.net/webhooks/github",
+			secret:     "deadbeefsecret",
+			status:     http.StatusUnprocessableEntity,
+			wantErr:    "update webhook config failed with status 422",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var gotBody map[string]string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodPatch, r.Method)
+				assert.Equal(t, "/app/hook/config", r.URL.Path)
+				assert.Contains(t, r.Header.Get("Authorization"), "Bearer ")
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&gotBody))
+				w.WriteHeader(tc.status)
+			}))
+			t.Cleanup(srv.Close)
+
+			err := githubapp.UpdateWebhookConfig(t.Context(), srv.Client(), srv.URL, tc.appID, pemKey, tc.webhookURL, tc.secret)
+			if tc.wantErr != "" {
+				require.Error(t, err)
+				assert.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, map[string]string{
+				"url":          tc.webhookURL,
+				"content_type": "json",
+				"insecure_ssl": "0",
+				"secret":       tc.secret,
+			}, gotBody)
+		})
+	}
+}
+
+func TestWebhookAPIs_TransportErrors(t *testing.T) {
+	t.Parallel()
+
+	pemKey := generateTestPEM(t)
+	closedSrv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closedSrv.Close()
+
+	_, err := githubapp.GetAppInfo(t.Context(), nil, closedSrv.URL, 12, pemKey)
+	require.Error(t, err)
+
+	_, err = githubapp.GetWebhookConfig(t.Context(), closedSrv.Client(), closedSrv.URL, 12, pemKey)
+	require.Error(t, err)
+
+	err = githubapp.UpdateWebhookConfig(t.Context(), closedSrv.Client(), closedSrv.URL, 12, pemKey, "https://a.tail1.ts.net/webhooks/github", "sec")
+	require.Error(t, err)
 }

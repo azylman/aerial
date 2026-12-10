@@ -25,7 +25,12 @@ const (
 	githubAPIVersion = "2022-11-28"
 	maxResponseBytes = 1 << 20
 	defaultTimeout   = 15 * time.Second
-	defaultHookURL   = "https://github.com/azylman/aerial"
+	permRead         = "read"
+
+	// DefaultWebhookPlaceholderURL is a non-routable RFC 2606 placeholder URL
+	// used in the GitHub App manifest until Tailscale Funnel is wired.
+	DefaultWebhookPlaceholderURL = "https://example.com/webhooks/github"
+	defaultHookURL               = DefaultWebhookPlaceholderURL
 )
 
 // ManifestOptions configures the GitHub App manifest generated for zero-PAT onboarding.
@@ -86,12 +91,20 @@ func BuildManifest(opts ManifestOptions) (Manifest, error) {
 		DefaultPermissions: map[string]string{
 			"contents":      "write",
 			"pull_requests": "write",
-			"metadata":      "read",
+			"metadata":      permRead,
+			"checks":        permRead,
+			"actions":       permRead,
 		},
-		DefaultEvents: []string{},
+		DefaultEvents: []string{
+			"push",
+			"pull_request",
+			"pull_request_review",
+			"check_run",
+			"workflow_run",
+		},
 		HookAttributes: map[string]any{
 			"url":    defaultHookURL,
-			"active": false,
+			"active": true,
 		},
 	}, nil
 }
@@ -152,6 +165,137 @@ func ExchangeManifestCode(ctx context.Context, client *http.Client, apiBaseURL, 
 		return AppCredentials{}, oops.In(errDomain).New("manifest conversion response missing app id or private key")
 	}
 	return creds, nil
+}
+
+// AppInfo describes metadata for the authenticated GitHub App from GET /app.
+type AppInfo struct {
+	Slug       string   `json:"slug"`
+	HTMLURL    string   `json:"html_url"`
+	OwnerLogin string   `json:"owner_login"`
+	OwnerType  string   `json:"owner_type"`
+	Events     []string `json:"events"`
+}
+
+// WebhookConfig describes the GitHub App webhook configuration from GET /app/hook/config.
+type WebhookConfig struct {
+	URL         string `json:"url"`
+	ContentType string `json:"content_type"`
+	InsecureSSL string `json:"insecure_ssl"`
+}
+
+// AppSettingsURL returns the GitHub App settings page URL for an organization or personal app.
+func AppSettingsURL(info AppInfo) string {
+	slug := strings.TrimSpace(info.Slug)
+	if slug == "" {
+		return ""
+	}
+	if strings.EqualFold(strings.TrimSpace(info.OwnerType), "Organization") {
+		if owner := strings.TrimSpace(info.OwnerLogin); owner != "" {
+			return "https://github.com/organizations/" + url.PathEscape(owner) + "/settings/apps/" + url.PathEscape(slug)
+		}
+	}
+	return "https://github.com/settings/apps/" + url.PathEscape(slug)
+}
+
+func newAppJWTClient(client *http.Client, apiBaseURL string, appID int64, pem string) (*ghClient, error) {
+	jwt, err := githubauth.SignAppJWT(appID, pem, time.Now())
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "sign github app jwt")
+	}
+	baseURL := strings.TrimRight(strings.TrimSpace(apiBaseURL), "/")
+	if baseURL == "" {
+		baseURL = githubauth.DefaultAPIURL
+	}
+	if client == nil {
+		client = &http.Client{Transport: http.DefaultTransport, Timeout: defaultTimeout}
+	}
+	return &ghClient{
+		httpClient: client,
+		baseURL:    baseURL,
+		token:      jwt,
+	}, nil
+}
+
+// GetAppInfo fetches metadata and subscribed webhook events for the authenticated GitHub App via GET /app.
+func GetAppInfo(ctx context.Context, client *http.Client, apiBaseURL string, appID int64, pem string) (AppInfo, error) {
+	gh, err := newAppJWTClient(client, apiBaseURL, appID, pem)
+	if err != nil {
+		return AppInfo{}, err
+	}
+	status, body, err := gh.doJSON(ctx, http.MethodGet, "/app", nil)
+	if err != nil {
+		return AppInfo{}, err
+	}
+	if status != http.StatusOK {
+		return AppInfo{}, oops.In(errDomain).With("status_code", status).Errorf("get app info failed with status %d", status)
+	}
+	var raw struct {
+		Slug    string   `json:"slug"`
+		HTMLURL string   `json:"html_url"`
+		Events  []string `json:"events"`
+		Owner   struct {
+			Login string `json:"login"`
+			Type  string `json:"type"`
+		} `json:"owner"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return AppInfo{}, oops.In(errDomain).Wrapf(err, "decode app info response")
+	}
+	return AppInfo{
+		Slug:       raw.Slug,
+		HTMLURL:    raw.HTMLURL,
+		OwnerLogin: raw.Owner.Login,
+		OwnerType:  raw.Owner.Type,
+		Events:     raw.Events,
+	}, nil
+}
+
+// GetWebhookConfig fetches the GitHub App's current webhook configuration via GET /app/hook/config.
+func GetWebhookConfig(ctx context.Context, client *http.Client, apiBaseURL string, appID int64, pem string) (WebhookConfig, error) {
+	gh, err := newAppJWTClient(client, apiBaseURL, appID, pem)
+	if err != nil {
+		return WebhookConfig{}, err
+	}
+	status, body, err := gh.doJSON(ctx, http.MethodGet, "/app/hook/config", nil)
+	if err != nil {
+		return WebhookConfig{}, err
+	}
+	if status != http.StatusOK {
+		return WebhookConfig{}, oops.In(errDomain).With("status_code", status).Errorf("get webhook config failed with status %d", status)
+	}
+	var cfg WebhookConfig
+	if err := json.Unmarshal(body, &cfg); err != nil {
+		return WebhookConfig{}, oops.In(errDomain).Wrapf(err, "decode webhook config response")
+	}
+	return cfg, nil
+}
+
+// UpdateWebhookConfig updates the GitHub App's webhook endpoint and secret via PATCH /app/hook/config.
+func UpdateWebhookConfig(ctx context.Context, client *http.Client, apiBaseURL string, appID int64, pem, webhookURL, secret string) error {
+	trimmedURL := strings.TrimSpace(webhookURL)
+	if _, err := validateHTTPURL("webhook_url", trimmedURL); err != nil {
+		return err
+	}
+	gh, err := newAppJWTClient(client, apiBaseURL, appID, pem)
+	if err != nil {
+		return err
+	}
+	payload := map[string]string{
+		"url":          trimmedURL,
+		"content_type": "json",
+		"insecure_ssl": "0",
+	}
+	if strings.TrimSpace(secret) != "" {
+		payload["secret"] = secret
+	}
+	status, _, err := gh.doJSON(ctx, http.MethodPatch, "/app/hook/config", payload)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return oops.In(errDomain).With("status_code", status).Errorf("update webhook config failed with status %d", status)
+	}
+	return nil
 }
 
 // ConfigPROptions configures opening or updating a configuration Pull Request.
