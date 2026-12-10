@@ -142,6 +142,7 @@ type WatchEventArgs struct {
 	Prompt     string               `json:"prompt"               jsonschema:"Instructions to execute when the event triggers."`
 	Effort     string               `json:"effort,omitempty"     jsonschema:"Effort tier: 'low', 'medium', or 'high'. Defaults to 'medium'."`
 	Persistent *bool                `json:"persistent,omitempty" jsonschema:"Whether the event watch trigger remains active after firing (default false)."`
+	Silent     *bool                `json:"silent,omitempty"     jsonschema:"If true, suppress direct Discord delivery and run in a headless silent turn (escalate via /prompt only if needed). Defaults to false."`
 	Agent      string               `json:"agent,omitempty"      jsonschema:"Target agent namespace (defaults to caller agent)."`
 }
 
@@ -182,6 +183,9 @@ func (a WatchEventArgs) ToMap() map[string]any {
 	if a.Persistent != nil {
 		m["persistent"] = *a.Persistent
 	}
+	if a.Silent != nil {
+		m["silent"] = *a.Silent
+	}
 	return m
 }
 
@@ -200,6 +204,7 @@ type UpdateEventWatchArgs struct {
 	Prompt     string               `json:"prompt,omitempty"      jsonschema:"New prompt instructions."`
 	Effort     string               `json:"effort,omitempty"      jsonschema:"New effort tier: 'low', 'medium', or 'high'."`
 	Persistent *bool                `json:"persistent,omitempty"  jsonschema:"Whether the event watch trigger remains active after firing."`
+	Silent     *bool                `json:"silent,omitempty"      jsonschema:"If true, suppress direct Discord delivery and run in a headless silent turn (escalate via /prompt only if needed)."`
 }
 
 // ToMap converts typed event-watch update args to the untyped map the handler accepts.
@@ -223,6 +228,9 @@ func (a UpdateEventWatchArgs) ToMap() map[string]any {
 	}
 	if a.Persistent != nil {
 		m["persistent"] = *a.Persistent
+	}
+	if a.Silent != nil {
+		m["silent"] = *a.Silent
 	}
 	return m
 }
@@ -582,6 +590,11 @@ func HandleWatchEvent(ctx context.Context, db *sql.DB, args map[string]any, extr
 	if persistentPtr != nil {
 		persistent = *persistentPtr
 	}
+	silentPtr, _ := getMapBool(args, "silent")
+	silent := false
+	if silentPtr != nil {
+		silent = *silentPtr
+	}
 
 	normMatchers, _, err := resolveWatchMatchers(args, nil, extraSources...)
 	if err != nil {
@@ -607,6 +620,7 @@ func HandleWatchEvent(ctx context.Context, db *sql.DB, args map[string]any, extr
 		Effort:     effort,
 		CreatedAt:  time.Now().UTC(),
 		Persistent: persistent,
+		Silent:     silent,
 		Agent:      model.NormalizeAgent(agent),
 	}
 
@@ -636,6 +650,7 @@ func HandleWatchEvent(ctx context.Context, db *sql.DB, args map[string]any, extr
 		"matchers":         normMatchers,
 		model.FieldEffort:  effort,
 		"persistent":       trigger.Persistent,
+		"silent":           trigger.Silent,
 		model.FieldMessage: "Event watch registered successfully.",
 	}
 	jsonBytes, err := json.Marshal(out)
@@ -681,6 +696,9 @@ func HandleUpdateEventWatch(ctx context.Context, db *sql.DB, args map[string]any
 	if persistentPtr, ok := getMapBool(args, "persistent"); ok && persistentPtr != nil {
 		trig.Persistent = *persistentPtr
 	}
+	if silentPtr, ok := getMapBool(args, "silent"); ok && silentPtr != nil {
+		trig.Silent = *silentPtr
+	}
 
 	normMatchers, matchersChanged, err := resolveWatchMatchers(args, trig, extraSources...)
 	if err != nil {
@@ -712,6 +730,7 @@ func HandleUpdateEventWatch(ctx context.Context, db *sql.DB, args map[string]any
 		"matchers":         trig.Matchers,
 		model.FieldEffort:  trig.Effort,
 		"persistent":       trig.Persistent,
+		"silent":           trig.Silent,
 		model.FieldMessage: "Event watch updated successfully.",
 	}
 	jsonBytes, err := json.Marshal(out)

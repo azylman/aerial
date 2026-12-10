@@ -187,8 +187,8 @@ func InsertEventTrigger(ctx context.Context, database *sql.DB, t model.EventTrig
 	if err != nil {
 		return err
 	}
-	query := `INSERT INTO event_triggers (id, agent, channel_id, source, target, event_type, matchers, prompt, effort, created_at, persistent) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
-	_, err = database.ExecContext(ctx, query, t.ID, t.Agent, t.ChannelID, t.Source, t.Target, t.EventType, matchersJSON, t.Prompt, effort, t.CreatedAt, t.Persistent)
+	query := `INSERT INTO event_triggers (id, agent, channel_id, source, target, event_type, matchers, prompt, effort, created_at, persistent, silent) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`
+	_, err = database.ExecContext(ctx, query, t.ID, t.Agent, t.ChannelID, t.Source, t.Target, t.EventType, matchersJSON, t.Prompt, effort, t.CreatedAt, t.Persistent, t.Silent)
 	return err
 }
 
@@ -210,8 +210,8 @@ func UpdateEventTrigger(ctx context.Context, database *sql.DB, t model.EventTrig
 	if err != nil {
 		return err
 	}
-	const query = `UPDATE event_triggers SET channel_id = $1, source = $2, target = $3, event_type = $4, matchers = $5, prompt = $6, effort = $7, persistent = $8, updated_at = NOW() WHERE id = $9`
-	res, err := database.ExecContext(ctx, query, t.ChannelID, t.Source, t.Target, t.EventType, matchersJSON, t.Prompt, effort, t.Persistent, id)
+	const query = `UPDATE event_triggers SET channel_id = $1, source = $2, target = $3, event_type = $4, matchers = $5, prompt = $6, effort = $7, persistent = $8, silent = $9, updated_at = NOW() WHERE id = $10`
+	res, err := database.ExecContext(ctx, query, t.ChannelID, t.Source, t.Target, t.EventType, matchersJSON, t.Prompt, effort, t.Persistent, t.Silent, id)
 	if err != nil {
 		return err
 	}
@@ -240,7 +240,7 @@ func ListEventTriggers(ctx context.Context, database *sql.DB, channelID string, 
 	var query string
 	var rows *sql.Rows
 	var args []any
-	base := `SELECT id, agent, channel_id, source, target, event_type, matchers, prompt, COALESCE(NULLIF(effort, ''), 'medium'), created_at, persistent FROM event_triggers`
+	base := `SELECT id, agent, channel_id, source, target, event_type, matchers, prompt, COALESCE(NULLIF(effort, ''), 'medium'), created_at, persistent, silent FROM event_triggers`
 	whereParts := make([]string, 0, 2)
 	if channelID != "" {
 		args = append(args, channelID)
@@ -269,7 +269,7 @@ func scanEventTriggerRows(rows *sql.Rows) ([]model.EventTrigger, error) {
 	for rows.Next() {
 		var t model.EventTrigger
 		var rawMatchers []byte
-		if err := rows.Scan(&t.ID, &t.Agent, &t.ChannelID, &t.Source, &t.Target, &t.EventType, &rawMatchers, &t.Prompt, &t.Effort, &t.CreatedAt, &t.Persistent); err != nil {
+		if err := rows.Scan(&t.ID, &t.Agent, &t.ChannelID, &t.Source, &t.Target, &t.EventType, &rawMatchers, &t.Prompt, &t.Effort, &t.CreatedAt, &t.Persistent, &t.Silent); err != nil {
 			return nil, err
 		}
 		if err := decodeEventTriggerMatchers(rawMatchers, &t); err != nil {
@@ -320,11 +320,11 @@ func GetEventTrigger(ctx context.Context, database *sql.DB, id string) (*model.E
 	if id == "" {
 		return nil, oops.In(errDomain).Errorf("id cannot be empty")
 	}
-	const query = `SELECT id, agent, channel_id, source, target, event_type, matchers, prompt, COALESCE(NULLIF(effort, ''), 'medium'), created_at, updated_at, persistent FROM event_triggers WHERE id = $1`
+	const query = `SELECT id, agent, channel_id, source, target, event_type, matchers, prompt, COALESCE(NULLIF(effort, ''), 'medium'), created_at, updated_at, persistent, silent FROM event_triggers WHERE id = $1`
 	var trig model.EventTrigger
 	var rawMatchers []byte
 	var updatedAt sql.NullTime
-	if scanErr := database.QueryRowContext(ctx, query, id).Scan(&trig.ID, &trig.Agent, &trig.ChannelID, &trig.Source, &trig.Target, &trig.EventType, &rawMatchers, &trig.Prompt, &trig.Effort, &trig.CreatedAt, &updatedAt, &trig.Persistent); scanErr != nil {
+	if scanErr := database.QueryRowContext(ctx, query, id).Scan(&trig.ID, &trig.Agent, &trig.ChannelID, &trig.Source, &trig.Target, &trig.EventType, &rawMatchers, &trig.Prompt, &trig.Effort, &trig.CreatedAt, &updatedAt, &trig.Persistent, &trig.Silent); scanErr != nil {
 		if errors.Is(scanErr, sql.ErrNoRows) {
 			return nil, oops.In(errDomain).With("watch_id", id).Wrapf(sql.ErrNoRows, "event watch %q not found", id)
 		}
@@ -360,7 +360,7 @@ func QueryMatchingEventTriggers(ctx context.Context, database *sql.DB, source st
 		return nil, nil
 	}
 
-	selectQuery := fmt.Sprintf(`SELECT id, agent, channel_id, source, target, event_type, matchers, prompt, COALESCE(NULLIF(effort, ''), 'medium') AS effort, created_at, persistent FROM event_triggers WHERE (jsonb_array_length(matchers) = 0 AND source = $1 AND event_type = $2 AND target IN (%s)) OR EXISTS (SELECT 1 FROM jsonb_array_elements(matchers) AS m WHERE m->>'source' = $1 AND m->>'event_type' = $2 AND m->>'target' IN (%s)) ORDER BY created_at ASC`, placeholders, placeholders)
+	selectQuery := fmt.Sprintf(`SELECT id, agent, channel_id, source, target, event_type, matchers, prompt, COALESCE(NULLIF(effort, ''), 'medium') AS effort, created_at, persistent, silent FROM event_triggers WHERE (jsonb_array_length(matchers) = 0 AND source = $1 AND event_type = $2 AND target IN (%s)) OR EXISTS (SELECT 1 FROM jsonb_array_elements(matchers) AS m WHERE m->>'source' = $1 AND m->>'event_type' = $2 AND m->>'target' IN (%s)) ORDER BY created_at ASC`, placeholders, placeholders)
 
 	rows, qErr := database.QueryContext(ctx, selectQuery, args...)
 	if qErr != nil {

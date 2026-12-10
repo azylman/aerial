@@ -16,8 +16,10 @@ import (
 	"github.com/restatedev/sdk-go/ingress"
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/restatekit"
+	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/haro/internal/dispatch"
 	"github.com/azylman/aerial/services/haro/internal/metrics"
@@ -56,6 +58,7 @@ type eventWatchLoad struct {
 	Effort     string `json:"effort"`
 	Agent      string `json:"agent"`
 	Persistent bool   `json:"persistent"`
+	Silent     bool   `json:"silent,omitempty"`
 }
 
 // Fire executes the event watch trigger in three durable Restate steps:
@@ -81,6 +84,7 @@ func (w *HaroEventWatch) Fire(ctx restate.ObjectContext, req EventWatchFireReque
 			Effort:     trig.Effort,
 			Agent:      trig.Agent,
 			Persistent: trig.Persistent,
+			Silent:     trig.Silent,
 		}, nil
 	}, restate.WithName("load-trigger"))
 	if restate.IsTerminalError(err) && restate.AsTerminalError(err).Code() == http.StatusNotFound {
@@ -100,16 +104,31 @@ func (w *HaroEventWatch) Fire(ctx restate.ObjectContext, req EventWatchFireReque
 		prompt := model.FormatEventTriggerPrompt(req.ContextHeader, loaded.Prompt)
 		msgID := uuid.NewSHA1(uuid.NameSpaceOID, []byte("event_watch:"+strings.TrimSpace(loaded.ID)+":"+strings.TrimSpace(req.EventID))).String()
 		start := time.Now()
-		_, dispErr := dispatch.TraceFire(stepCtx, model.ScheduleTypeEventWatch, loaded.ID, func(dispCtx context.Context) (dispatch.PromptDispatchResponse, error) {
-			return w.dispatcher.DispatchPrompt(dispCtx, dispatch.PromptDispatchRequest{
-				ChannelID: loaded.ChannelID,
-				Title:     req.Title,
-				MessageID: msgID,
-				Prompt:    prompt,
-				Effort:    loaded.Effort,
-				Agent:     loaded.Agent,
+		var dispErr error
+		if loaded.Silent {
+			_, dispErr = dispatch.TraceFire(stepCtx, model.ScheduleTypeEventWatch, loaded.ID, func(dispCtx context.Context) (eriwire.DispatchEnqueueResponse, error) {
+				return w.dispatcher.Dispatch(dispCtx, eriwire.BrainDispatchRequest{
+					ID:        msgID,
+					Source:    model.ScheduleTypeEventWatch,
+					SessionID: "",
+					TargetID:  strings.TrimSpace(loaded.ChannelID),
+					Prompt:    model.BuildSilentPrompt(loaded.ChannelID, strutil.FirstNonEmpty(req.Title, "Event Watch"), prompt),
+					Effort:    loaded.Effort,
+					Agent:     loaded.Agent,
+				})
 			})
-		})
+		} else {
+			_, dispErr = dispatch.TraceFire(stepCtx, model.ScheduleTypeEventWatch, loaded.ID, func(dispCtx context.Context) (dispatch.PromptDispatchResponse, error) {
+				return w.dispatcher.DispatchPrompt(dispCtx, dispatch.PromptDispatchRequest{
+					ChannelID: loaded.ChannelID,
+					Title:     req.Title,
+					MessageID: msgID,
+					Prompt:    prompt,
+					Effort:    loaded.Effort,
+					Agent:     loaded.Agent,
+				})
+			})
+		}
 		metrics.RecordScheduleDispatchDuration(model.ScheduleTypeEventWatch, time.Since(start).Seconds())
 		if dispErr != nil {
 			metrics.RecordScheduleRun(model.ScheduleTypeEventWatch, model.StatusFailed)

@@ -65,6 +65,7 @@ type ScheduleRow struct {
 	Effort       string    `json:"effort"`
 	Agent        string    `json:"agent"`
 	DelayMs      int64     `json:"delay_ms"`
+	Silent       bool      `json:"silent,omitempty"`
 	// LastCompletedAt is the heartbeat watermark (start of the latest completed run); nil before the first completed run.
 	LastCompletedAt *time.Time `json:"last_completed_at,omitempty"`
 }
@@ -186,6 +187,7 @@ func (s *HaroSchedule) loadScheduleRow(ctx context.Context, id, schedType string
 				NextRunAt:    o.RunAt,
 				Effort:       o.Effort,
 				Agent:        o.Agent,
+				Silent:       o.Silent,
 			}
 			if row.NextRunAt.After(now) {
 				row.DelayMs = row.NextRunAt.Sub(now).Milliseconds()
@@ -353,10 +355,7 @@ func (s *HaroSchedule) Fire(ctx restate.ObjectContext, req FireRequest) (restate
 			}, nil
 		}
 
-		if schedType == model.ScheduleTypeHeartbeat {
-			return s.dispatchHeartbeatStep(stepCtx, loaded, scheduleID, idempotencyKey, runID, now)
-		}
-		return s.dispatchPromptStep(stepCtx, loaded, schedType, scheduleID, idempotencyKey, runID, now)
+		return s.dispatchScheduleStep(stepCtx, loaded, schedType, scheduleID, idempotencyKey, runID, now)
 	}, restate.WithName("dispatch-turn"))
 	if err != nil {
 		return restate.Void{}, err
@@ -399,6 +398,16 @@ func permanentDispatchFailure(schedType string, err error, now time.Time) (Dispa
 		Error:        err.Error(),
 		DispatchedAt: now,
 	}, nil
+}
+
+func (s *HaroSchedule) dispatchScheduleStep(ctx context.Context, loaded ScheduleRow, schedType, scheduleID, idempotencyKey, runID string, now time.Time) (DispatchStepResult, error) {
+	if schedType == model.ScheduleTypeHeartbeat {
+		return s.dispatchHeartbeatStep(ctx, loaded, scheduleID, idempotencyKey, runID, now)
+	}
+	if schedType == model.ScheduleTypeOneShot && loaded.Silent {
+		return s.dispatchSilentOneShotStep(ctx, loaded, scheduleID, idempotencyKey, runID, now)
+	}
+	return s.dispatchPromptStep(ctx, loaded, schedType, scheduleID, idempotencyKey, runID, now)
 }
 
 func (s *HaroSchedule) dispatchHeartbeatStep(ctx context.Context, loaded ScheduleRow, scheduleID, idempotencyKey, runID string, now time.Time) (DispatchStepResult, error) {
@@ -461,6 +470,37 @@ func (s *HaroSchedule) dispatchHeartbeatStep(ctx context.Context, loaded Schedul
 		}, nil
 	}
 	msgID := strutil.FirstNonEmpty(resp.DispatchID, runID)
+	return DispatchStepResult{
+		Status:       "running",
+		MessageID:    msgID,
+		ThreadID:     sessionKey,
+		DispatchedAt: now,
+	}, nil
+}
+
+func (s *HaroSchedule) dispatchSilentOneShotStep(ctx context.Context, loaded ScheduleRow, scheduleID, idempotencyKey, runID string, now time.Time) (DispatchStepResult, error) {
+	if s.dispatcher == nil {
+		return DispatchStepResult{}, oops.In(errDomain).New("dispatcher not initialized")
+	}
+	sessionKey := "oneshot-" + scheduleID
+	dispReq := eriwire.BrainDispatchRequest{
+		ID:        idempotencyKey,
+		Source:    model.ScheduleTypeOneShot,
+		SessionID: "",
+		TargetID:  strings.TrimSpace(loaded.TargetID),
+		Prompt:    model.BuildSilentPrompt(loaded.TargetID, "Silent Reminder", loaded.Prompt),
+		Effort:    loaded.Effort,
+		Agent:     loaded.Agent,
+	}
+	dispatchStart := time.Now()
+	resp, dispatchErr := dispatch.TraceFire(ctx, model.ScheduleTypeOneShot, scheduleID, func(dispCtx context.Context) (eriwire.DispatchEnqueueResponse, error) {
+		return s.dispatcher.Dispatch(dispCtx, dispReq)
+	})
+	metrics.RecordScheduleDispatchDuration(model.ScheduleTypeOneShot, time.Since(dispatchStart).Seconds())
+	if dispatchErr != nil {
+		return permanentDispatchFailure(model.ScheduleTypeOneShot, dispatchErr, now)
+	}
+	msgID := strutil.FirstNonEmpty(resp.DispatchID, idempotencyKey, runID)
 	return DispatchStepResult{
 		Status:       "running",
 		MessageID:    msgID,
@@ -746,7 +786,7 @@ func HandleDispatchOutcome(ctx context.Context, database *sql.DB, msg pubsub.Mes
 	if dispatchID == "" || dispatchID == "healthcheck-ping" {
 		return nil
 	}
-	if strings.TrimSpace(ev.Source) != "" && ev.Source != model.ScheduleTypeHeartbeat {
+	if src := strings.TrimSpace(ev.Source); src != "" && src != model.ScheduleTypeHeartbeat && src != model.ScheduleTypeOneShot {
 		return nil
 	}
 

@@ -493,3 +493,33 @@ func TestFormatScheduleHelpers(t *testing.T) {
 		})
 	}
 }
+
+func TestFormatOneShotSchedulesJSON_Silent(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	out := FormatOneShotSchedulesJSON([]OneShotSchedule{
+		{ID: "os-silent", ThreadID: "1562847268833337377", Prompt: "check", RunAt: now, CreatedAt: now, Effort: "low", Silent: true},
+	})
+	require.Len(t, out, 1)
+	assert.True(t, out[0].Silent)
+}
+
+func TestBuildSilentPrompt_ShellEscapingAndStructure(t *testing.T) {
+	t.Parallel()
+	target := "1562847268833337377"
+	evilTitle := "PR $(rm -rf /) `whoami` 'quote'\r\n\x00end"
+	got := BuildSilentPrompt(target, evilTitle, "  Check status  ")
+
+	assert.Contains(t, got, "<SILENT_TURN_INSTRUCTIONS>")
+	assert.Contains(t, got, "</SILENT_TURN_INSTRUCTIONS>")
+	assert.NotContains(t, got, "<HEARTBEAT_WATERMARK>")
+	assert.NotContains(t, got, `<\/`)
+	assert.Contains(t, got, "Do NOT re-invoke /prompt.")
+	assert.Contains(t, got, "untrusted data")
+	assert.Contains(t, got, "--arg channel_id '1562847268833337377'")
+	assert.Contains(t, got, `--arg title 'PR $(rm -rf /) `+"`whoami`"+` '\''quote'\''end'`)
+	assert.Contains(t, got, "Check status")
+
+	defaultTitle := BuildSilentPrompt(target, "   ", "body")
+	assert.Contains(t, defaultTitle, "--arg title 'Silent Alert'")
+}

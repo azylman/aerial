@@ -997,3 +997,56 @@ func TestEventTriggers_MultiMatchersAndUpdate(t *testing.T) {
 	_, err = GetEventTrigger(ctx, db, "ev-legacy-1")
 	require.ErrorIs(t, err, sql.ErrNoRows)
 }
+
+func TestSilentMode_RoundTrip(t *testing.T) {
+	t.Parallel()
+	db := openStoreTestDB(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+
+	// One-shot silent round-trip.
+	require.NoError(t, InsertOneShotSchedule(ctx, db, model.OneShotSchedule{
+		ID:       "os-silent-1",
+		ThreadID: "1562847268833337377",
+		Prompt:   "Silent check",
+		RunAt:    now.Add(time.Hour),
+		Effort:   "low",
+		Silent:   true,
+	}))
+	gotOS, err := GetOneShotSchedule(ctx, db, "os-silent-1")
+	require.NoError(t, err)
+	assert.True(t, gotOS.Silent)
+	listOS, err := ListOneShotSchedules(ctx, db, "1562847268833337377")
+	require.NoError(t, err)
+	require.Len(t, listOS, 1)
+	assert.True(t, listOS[0].Silent)
+
+	// Event trigger silent round-trip + update toggle.
+	require.NoError(t, InsertEventTrigger(ctx, db, model.EventTrigger{
+		ID:        "ev-silent-1",
+		ChannelID: "1562847268833337377",
+		Source:    "flux",
+		Target:    "azylman/aerial",
+		EventType: "sync_success",
+		Prompt:    "Silent watch",
+		Effort:    "low",
+		Silent:    true,
+	}))
+	gotEV, err := GetEventTrigger(ctx, db, "ev-silent-1")
+	require.NoError(t, err)
+	assert.True(t, gotEV.Silent)
+	listedEV, err := ListEventTriggers(ctx, db, "1562847268833337377")
+	require.NoError(t, err)
+	require.Len(t, listedEV, 1)
+	assert.True(t, listedEV[0].Silent)
+	matchedEV, err := QueryMatchingEventTriggers(ctx, db, "flux", []string{"azylman/aerial"}, "sync_success")
+	require.NoError(t, err)
+	require.Len(t, matchedEV, 1)
+	assert.True(t, matchedEV[0].Silent)
+
+	gotEV.Silent = false
+	require.NoError(t, UpdateEventTrigger(ctx, db, *gotEV))
+	updatedEV, err := GetEventTrigger(ctx, db, "ev-silent-1")
+	require.NoError(t, err)
+	assert.False(t, updatedEV.Silent)
+}

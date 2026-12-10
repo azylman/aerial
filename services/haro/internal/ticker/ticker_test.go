@@ -236,6 +236,30 @@ func assertOutcomeWatermark(ctx context.Context, t *testing.T, db *sql.DB, tc di
 	}
 }
 
+func TestHandleDispatchOutcome_SilentOneShot(t *testing.T) {
+	t.Parallel()
+	db := openTickerTestDB(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+
+	seedOutcomeRun(ctx, t, db, "run-os-silent", "disp-os-silent", model.ScheduleTypeOneShot, "os-silent-1", "running", now.Add(-5*time.Second))
+	ev := &pubsub.DispatchOutcomeEvent{
+		DispatchID:  "disp-os-silent",
+		Source:      model.ScheduleTypeOneShot,
+		Status:      model.StatusCompleted,
+		StartedAt:   now.Add(-5 * time.Second),
+		CompletedAt: now,
+		DurationMs:  5000,
+	}
+	om := &pubsubtest.Message{Payload: outcomePayload(t, "", ev), Subj: "aerial.dispatch.completed", Delivered: 1}
+
+	require.NoError(t, HandleDispatchOutcome(ctx, db, om))
+	run, err := store.GetScheduleRunByDispatchID(ctx, db, "disp-os-silent")
+	require.NoError(t, err)
+	assert.Equal(t, model.StatusCompleted, run.Status)
+	assert.Equal(t, int64(5000), run.DurationMs)
+}
+
 func TestHandleDispatchOutcome_GuardsAndNak(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 14, 1, 0, 0, 0, time.UTC)
