@@ -42,8 +42,8 @@ jobs:
           bazel run //scripts/code-health -- -root "$PWD" -baseline "$PWD/.code-health-baseline.json"
           bazel test --keep_going --test_tag_filters=go-lint //...
 
-      - name: Test Build Metadata Publisher
-        run: node --test scripts/build-metadata.test.cjs
+      - name: Test Build Metadata & Lockfile Scripts
+        run: node --test scripts/build-metadata.test.cjs scripts/core-images-lockfile.test.cjs
 
       - name: Run Bazel Tests & Coverage Gate
         run: |

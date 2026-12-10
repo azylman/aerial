@@ -221,6 +221,8 @@ func TestK8sManifests(t *testing.T) {
 	})
 
 	t.Run("no_duplicate_resources_across_layers", testNoDuplicateResourcesAcrossLayers)
+
+	t.Run("git_sync_core_refs", testGitSyncCoreRefs)
 }
 
 type k8sResourceKey struct {
@@ -318,4 +320,115 @@ func decodeResourceKeys(t *testing.T, layer string, rendered []byte) []k8sResour
 			name:       doc.Metadata.Name,
 		})
 	}
+}
+
+func testGitSyncCoreRefs(t *testing.T) {
+	t.Parallel()
+	wsRoot := resolveRunfilesRoot()
+	k8sDir := "."
+	if wsRoot != "" {
+		k8sDir = filepath.Join(wsRoot, "k8s")
+	}
+
+	kubectlBin := os.Getenv("KUBECTL_BIN")
+	if kubectlBin == "" {
+		kubectlBin = "kubectl"
+	} else if !filepath.IsAbs(kubectlBin) && wsRoot != "" {
+		kubectlBin = filepath.Join(wsRoot, kubectlBin)
+	}
+
+	layers := append([]string{"operators", "infra", "."}, discoverAddonLayers(t, k8sDir)...)
+	aerialCount := 0
+	configCount := 0
+
+	for _, layer := range layers {
+		cmd := exec.CommandContext(t.Context(), kubectlBin, "kustomize", "--load-restrictor=LoadRestrictionsNone", ".")
+		cmd.Dir = filepath.Join(k8sDir, layer)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "kubectl kustomize failed in %s\n%s", layer, string(out))
+
+		dec := yaml.NewDecoder(bytes.NewReader(out))
+		for {
+			var doc any
+			err := dec.Decode(&doc)
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			require.NoError(t, err, "decode rendered YAML in layer %s", layer)
+			a, c := assertGitSyncContainerRefs(t, layer, doc)
+			aerialCount += a
+			configCount += c
+		}
+	}
+
+	require.Positive(t, aerialCount, "expected at least one git-sync-aerial container in rendered manifests")
+	require.Positive(t, configCount, "expected at least one git-sync-aerial-config container in rendered manifests")
+}
+
+func assertGitSyncContainerRefs(t *testing.T, layer string, node any) (int, int) {
+	t.Helper()
+	aerialCount := 0
+	configCount := 0
+
+	switch v := node.(type) {
+	case map[string]any:
+		for _, field := range []string{"containers", "initContainers"} {
+			if rawList, ok := v[field].([]any); ok {
+				a, c := checkGitSyncContainerList(t, layer, rawList)
+				aerialCount += a
+				configCount += c
+			}
+		}
+		for _, child := range v {
+			a, c := assertGitSyncContainerRefs(t, layer, child)
+			aerialCount += a
+			configCount += c
+		}
+	case []any:
+		for _, child := range v {
+			a, c := assertGitSyncContainerRefs(t, layer, child)
+			aerialCount += a
+			configCount += c
+		}
+	}
+
+	return aerialCount, configCount
+}
+
+func checkGitSyncContainerList(t *testing.T, layer string, rawList []any) (int, int) {
+	t.Helper()
+	aerialCount := 0
+	configCount := 0
+	for _, item := range rawList {
+		a, c := checkGitSyncContainer(t, layer, item)
+		aerialCount += a
+		configCount += c
+	}
+	return aerialCount, configCount
+}
+
+func checkGitSyncContainer(t *testing.T, layer string, item any) (int, int) {
+	t.Helper()
+	cMap, ok := item.(map[string]any)
+	if !ok {
+		return 0, 0
+	}
+	name, _ := cMap["name"].(string)
+	if name != "git-sync-aerial" && name != "git-sync-aerial-config" {
+		return 0, 0
+	}
+	rawArgs, _ := cMap["args"].([]any)
+	args := make([]string, 0, len(rawArgs))
+	for _, a := range rawArgs {
+		if s, ok := a.(string); ok {
+			args = append(args, s)
+		}
+	}
+	if name == "git-sync-aerial" {
+		require.Contains(t, args, "--ref=${AERIAL_CORE_REF:=main}", "layer %s: git-sync-aerial must use parameterized ref", layer)
+		require.NotContains(t, args, "--ref=main", "layer %s: git-sync-aerial must not hardcode --ref=main", layer)
+		return 1, 0
+	}
+	require.Contains(t, args, "--ref=main", "layer %s: git-sync-aerial-config must keep --ref=main", layer)
+	return 0, 1
 }

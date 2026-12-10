@@ -31,13 +31,14 @@ EOF
   install -D -m 0644 /tmp/setup-wizard.yaml /opt/aerial/bootstrap/setup-wizard.yaml && rm -f /tmp/setup-wizard.yaml
   install -d -m 0755 -o 1000 -g 1000 /var/lib/aerial/brain-data /var/lib/aerial/ci-cache /var/lib/aerial/codex-auth
   /usr/local/bin/k3s ctr --version >/dev/null
-  local ctr_tmp_dir ctr_cfg ctr_sock="/run/k3s/containerd/containerd.sock" containerd_pid="" name flux_img listed_images guest_arch
+  /usr/local/bin/k3s crictl --version >/dev/null
+  local ctr_tmp_dir ctr_cfg crictl_cfg ctr_sock="/run/k3s/containerd/containerd.sock" containerd_pid="" name flux_img listed_images
   local -a pulled_images=()
-  guest_arch="$(dpkg --print-architecture)"
-  ctr_tmp_dir="$(mktemp -d)"; ctr_cfg="${ctr_tmp_dir}/containerd.toml"
-  cleanup_preseed() { [[ -n "${containerd_pid:-}" ]] && kill -0 "${containerd_pid}" 2>/dev/null && { kill "${containerd_pid}" 2>/dev/null || true; wait "${containerd_pid}" 2>/dev/null || true; }; rm -rf /run/k3s "${ctr_tmp_dir}"; }
+  ctr_tmp_dir="$(mktemp -d)"; ctr_cfg="${ctr_tmp_dir}/containerd.toml"; crictl_cfg="${ctr_tmp_dir}/crictl.yaml"
+  cleanup_preseed() { [[ -n "${containerd_pid:-}" ]] && kill -0 "${containerd_pid}" 2>/dev/null && { kill "${containerd_pid}" 2>/dev/null || true; wait "${containerd_pid}" 2>/dev/null || true; }; rm -rf /run/k3s "${ctr_tmp_dir:-}"; }
   trap cleanup_preseed EXIT RETURN
   install -d -m 0755 /var/lib/rancher/k3s/agent/containerd /run/k3s/containerd
+  printf 'runtime-endpoint: unix://%s\nimage-endpoint: unix://%s\n' "${ctr_sock}" "${ctr_sock}" > "${crictl_cfg}"
   cat <<'EOF' > "${ctr_cfg}"
 version = 3
 root = "/var/lib/rancher/k3s/agent/containerd"
@@ -47,22 +48,28 @@ state = "/run/k3s/containerd"
 [plugins.'io.containerd.cri.v1.images']
   snapshotter = "overlayfs"
   disable_snapshot_annotations = true
+  discard_unpacked_layers = true
+[plugins.'io.containerd.gc.v1.scheduler']
+  deletion_threshold = 1
+  mutation_threshold = 1
+  schedule_delay = "0s"
+  startup_delay = "0s"
 EOF
   /var/lib/rancher/k3s/data/current/bin/containerd --config "${ctr_cfg}" &
   containerd_pid="$!"
   for _ in $(seq 1 30); do [[ -S "${ctr_sock}" ]] && break; sleep 1; done
   [[ -S "${ctr_sock}" ]] || { echo "[aerial-packer] ERROR: ${ctr_sock} did not appear within 30s" >&2; return 1; }
   pull_image() {
-    local platform="$1" ref="$2" attempt
+    local ref="$1" attempt
     for attempt in 1 2 3; do
-      /usr/local/bin/k3s ctr -a "${ctr_sock}" -n k8s.io images pull --snapshotter overlayfs --platform "${platform}" "${ref}" && { pulled_images+=("${ref}"); return 0; }
+      /usr/local/bin/k3s crictl --config "${crictl_cfg}" pull "${ref}" && { pulled_images+=("${ref}"); return 0; }
       sleep 3
     done
-    echo "[aerial-packer] ERROR: failed to pull ${ref} (${platform})" >&2; return 1
+    echo "[aerial-packer] ERROR: failed to pull ${ref}" >&2; return 1
   }
-  while IFS= read -r flux_img; do [[ -n "${flux_img}" ]] && pull_image "linux/${guest_arch}" "${flux_img}"; done < <(awk '/^[[:space:]]*image:[[:space:]]+/ { gsub(/["'\'']/, "", $2); print $2 }' /opt/aerial/bootstrap/flux-install.yaml | sort -u)
-  # Harness images are multi-arch (linux/amd64 + linux/arm64); pre-seed the guest's native architecture.
-  for name in aerial-harness-agy aerial-harness-claude aerial-harness-codex aerial-harness-muse; do pull_image "linux/${guest_arch}" "ghcr.io/azylman/${name}:latest"; done
+  while IFS= read -r flux_img; do [[ -n "${flux_img}" ]] && pull_image "${flux_img}"; done < <(awk '/^[[:space:]]*image:[[:space:]]+/ { gsub(/["'\'']/, "", $2); print $2 }' /opt/aerial/bootstrap/flux-install.yaml | sort -u)
+  # Harness images are multi-arch (linux/amd64 + linux/arm64); crictl pulls the guest's native architecture via CRI so discard_unpacked_layers applies.
+  for name in aerial-harness-agy aerial-harness-claude aerial-harness-codex aerial-harness-muse; do pull_image "ghcr.io/azylman/${name}:latest"; done
   listed_images="$(/usr/local/bin/k3s ctr -a "${ctr_sock}" -n k8s.io images ls -q)"
   for name in "${pulled_images[@]}"; do grep -Fqx "${name}" <<<"${listed_images}" || { echo "[aerial-packer] ERROR: missing ${name}" >&2; return 1; }; done
   kill "${containerd_pid}" && wait "${containerd_pid}" || true; containerd_pid=""
