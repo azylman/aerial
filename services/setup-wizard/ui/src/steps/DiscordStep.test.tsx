@@ -66,18 +66,15 @@ describe('DiscordStep', () => {
 
     expect(screen.getByRole('heading', { name: 'Connect Discord' })).toBeTruthy();
     expect(screen.getByText('Saved securely')).toBeTruthy();
-    expect(screen.getByText('Required')).toBeTruthy();
-    expect(screen.getByText('Need help getting a Discord Channel ID?')).toBeTruthy();
+    expect(screen.getByText('Connect your Discord bot')).toBeTruthy();
+    expect(screen.getByText('Choose your default channel')).toBeTruthy();
+    // Step 2 stays collapsed until the bot token is verified.
+    expect(screen.queryByLabelText('Default Discord Channel ID')).toBeNull();
+    expect(screen.queryByText('Need help getting a Discord Channel ID?')).toBeNull();
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
 
     const input = screen.getByLabelText('Discord Bot Token') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'bot-secret-token' } });
-    fireEvent.change(screen.getByLabelText('Default Discord Channel ID'), {
-      target: { value: '123456789012345678' },
-    });
-    expect(useWizardStore.getState().discordChannelId).toBe('123456789012345678');
-    // Continue remains disabled until the bot token is verified and channel access resolves.
-    expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
 
     expect(screen.getByRole('button', { name: 'Verifying…' })).toBeTruthy();
@@ -100,15 +97,31 @@ describe('DiscordStep', () => {
     expect(useWizardStore.getState().assistantName).toBe('Gundam Aerial');
     expect(useWizardStore.getState().completedSteps[2]).toBe(true);
 
+    // Now Step 2 expands so the user can enter/pick a channel.
+    expect(screen.getByText('Need help getting a Discord Channel ID?')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Default Discord Channel ID'), {
+      target: { value: '123456789012345678' },
+    });
+    expect(useWizardStore.getState().discordChannelId).toBe('123456789012345678');
+
     await waitFor(() => {
       expect(screen.getByText('#general in Asticassia')).toBeTruthy();
     });
+    // Once resolved in first-boot, Step 2 collapses into a green row with a Change button.
+    expect(screen.getByRole('button', { name: 'Change' })).toBeTruthy();
+    expect(screen.queryByLabelText('Default Discord Channel ID')).toBeNull();
     expect(screen.queryByText(/Verified —/)).toBeNull();
     expect(screen.queryByText('Need help getting a Discord Channel ID?')).toBeNull();
     expect(screen.queryByText('Change default Discord channel')).toBeNull();
     expect(screen.queryByText('Replace Discord bot token')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+
+    // Clicking Change re-opens Step 2, and Done collapses it again.
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    expect(screen.getByLabelText('Default Discord Channel ID')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByLabelText('Default Discord Channel ID')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
     expect(useWizardStore.getState().currentStep).toBe(1);
