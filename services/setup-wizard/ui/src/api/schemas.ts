@@ -244,6 +244,8 @@ export interface ConfigureAddonResponse {
   pr_skipped?: boolean;
   heartbeat_status?: string;
   watches_status?: string;
+  twilio_webhooks_status?: string;
+  twilio_webhooks_error?: string;
 }
 
 export interface TestTurnResponse {
@@ -676,6 +678,10 @@ export function parseConfigureAddonResponse(value: unknown): ConfigureAddonRespo
   if (hb !== undefined) out.heartbeat_status = hb;
   const watches = asString(value['watches_status']);
   if (watches !== undefined) out.watches_status = watches;
+  const twilioWebhooksStatus = asString(value['twilio_webhooks_status']);
+  if (twilioWebhooksStatus !== undefined) out.twilio_webhooks_status = twilioWebhooksStatus;
+  const twilioWebhooksError = asString(value['twilio_webhooks_error']);
+  if (twilioWebhooksError !== undefined) out.twilio_webhooks_error = twilioWebhooksError;
   return out;
 }
 

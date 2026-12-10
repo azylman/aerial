@@ -1214,6 +1214,22 @@ export default function AddonConfigStep() {
         {submitState.kind === 'success' ? (
           <>
             <StatusBanner variant="success" message={submitState.message} />
+            {submitState.response.twilio_webhooks_status === 'wired' ? (
+              <StatusBanner
+                variant="success"
+                message="Twilio voice & SMS webhooks wired automatically."
+              />
+            ) : null}
+            {submitState.response.twilio_webhooks_status === 'error' ? (
+              <StatusBanner
+                variant="error"
+                message={
+                  submitState.response.twilio_webhooks_error
+                    ? `Twilio webhooks could not be wired automatically: ${submitState.response.twilio_webhooks_error}`
+                    : 'Twilio webhooks could not be wired automatically.'
+                }
+              />
+            ) : null}
             {submitState.response.callback_urls.length > 0 || submitState.response.pr?.url ? (
               <div className="result-meta">
                 {submitState.response.callback_urls.length > 0 ? (
