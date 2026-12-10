@@ -16,6 +16,7 @@ import (
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
+	"github.com/azylman/aerial/services/setup-wizard/internal/addons"
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
 )
 
@@ -24,6 +25,7 @@ const (
 	webhookStatusWired                  = "wired"
 	webhookStatusCustomURLConfigured    = "custom_url_configured"
 	webhookStatusGitHubAppNotConfigured = "github_app_not_configured"
+	webhookStatusFunnelError            = "funnel_error"
 )
 
 var requiredSynapseWebhookEvents = []string{
@@ -48,6 +50,8 @@ type webhookSyncResponse struct {
 	GitHubEventsConfigured bool   `json:"github_events_configured"`
 	GitHubAppSettingsURL   string `json:"github_app_settings_url,omitempty"`
 	SynapseSyncPending     bool   `json:"synapse_sync_pending,omitempty"`
+	FunnelErrorCode        string `json:"funnel_error_code,omitempty"`
+	FunnelError            string `json:"funnel_error,omitempty"`
 }
 
 func hasAllSynapseEvents(events []string) bool {
@@ -127,6 +131,23 @@ func (s *Server) resolveStoredGitHubAppCreds(ctx context.Context) (int64, string
 	return appID, pem
 }
 
+func (s *Server) waitingOrFunnelErrorResponse(ctx context.Context) webhookSyncResponse {
+	if s.deps.K8s != nil {
+		if health, err := s.deps.K8s.InspectTailscaleFunnelHealth(ctx); err == nil && health.ErrorCode != "" {
+			return webhookSyncResponse{
+				Status:          webhookStatusFunnelError,
+				FunnelReady:     false,
+				FunnelErrorCode: health.ErrorCode,
+				FunnelError:     health.ErrorMessage,
+			}
+		}
+	}
+	return webhookSyncResponse{
+		Status:      webhookStatusWaitingForFunnel,
+		FunnelReady: false,
+	}
+}
+
 func (s *Server) handleWebhookStatus(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	appID, pem := s.resolveStoredGitHubAppCreds(ctx)
@@ -151,10 +172,7 @@ func (s *Server) handleWebhookStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if fqdn == "" {
-		writeJSON(w, http.StatusOK, webhookSyncResponse{
-			Status:      webhookStatusWaitingForFunnel,
-			FunnelReady: false,
-		})
+		writeJSON(w, http.StatusOK, s.waitingOrFunnelErrorResponse(ctx))
 		return
 	}
 
@@ -229,10 +247,7 @@ func (s *Server) handleWebhookSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if fqdn == "" {
-		writeJSON(w, http.StatusOK, webhookSyncResponse{
-			Status:      webhookStatusWaitingForFunnel,
-			FunnelReady: false,
-		})
+		writeJSON(w, http.StatusOK, s.waitingOrFunnelErrorResponse(ctx))
 		return
 	}
 
@@ -404,4 +419,93 @@ func (s *Server) storeGitHubAppCredsInInfisical(ctx context.Context, projectID, 
 		return nil
 	}
 	return s.deps.Infisical.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_WEBHOOK_SECRET", webhookSecret)
+}
+
+func (s *Server) hydratePRCredsFromInfisical(ctx context.Context, p *configPRParams) {
+	getter, ok := s.deps.Infisical.(secretGetter)
+	if !ok || getter == nil {
+		return
+	}
+	pid := s.resolveWebhookProjectID(ctx)
+	if pid == "" {
+		return
+	}
+	if p.AppID <= 0 {
+		p.AppID = getPositiveInt64Secret(ctx, getter, pid, s.deps.InfisicalEnv, "GITHUB_APP_ID")
+	}
+	if p.InstallationID <= 0 {
+		p.InstallationID = getPositiveInt64Secret(ctx, getter, pid, s.deps.InfisicalEnv, "GITHUB_APP_INSTALLATION_ID")
+	}
+	if strings.TrimSpace(p.PrivateKeyPEM) == "" {
+		if val, found, err := getter.GetSecret(ctx, pid, s.deps.InfisicalEnv, "GITHUB_APP_PRIVATE_KEY"); err == nil && found {
+			if trimmed := strings.TrimSpace(val); trimmed != "" {
+				sanitizer.RegisterSensitiveTokens(trimmed)
+				p.PrivateKeyPEM = trimmed
+			}
+		}
+	}
+	s.cachePRCreds(p)
+}
+
+func getPositiveInt64Secret(ctx context.Context, getter secretGetter, pid, env, key string) int64 {
+	val, found, err := getter.GetSecret(ctx, pid, env, key)
+	if err != nil || !found {
+		return 0
+	}
+	parsed, err := strconv.ParseInt(strings.TrimSpace(val), 10, 64)
+	if err != nil || parsed <= 0 {
+		return 0
+	}
+	return parsed
+}
+
+func (s *Server) cachePRCreds(p *configPRParams) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.storedAppID <= 0 && p.AppID > 0 {
+		s.storedAppID = p.AppID
+	}
+	if s.storedInstallationID <= 0 && p.InstallationID > 0 {
+		s.storedInstallationID = p.InstallationID
+	}
+	if strings.TrimSpace(s.storedAppPEM) == "" && strings.TrimSpace(p.PrivateKeyPEM) != "" {
+		s.storedAppPEM = p.PrivateKeyPEM
+	}
+}
+
+func (s *Server) mergeAddonKustomization(ctx context.Context, prOpts *githubapp.ConfigPROptions) (int, error) {
+	k8sResources := collectK8sResourcePaths(prOpts.Files)
+	if len(k8sResources) == 0 {
+		return http.StatusOK, nil
+	}
+	existingKust, found, err := s.ghApp.ReadFile(ctx, *prOpts, kustomizationYAMLPath)
+	if err != nil {
+		return http.StatusBadGateway, err
+	}
+	if !found {
+		return http.StatusOK, nil
+	}
+	mergedKust, changed, err := addons.MergeKustomizationResources(existingKust, k8sResources)
+	if err != nil {
+		return http.StatusBadRequest, err
+	}
+	if changed {
+		prOpts.Files[kustomizationYAMLPath] = mergedKust
+	}
+	return http.StatusOK, nil
+}
+
+func collectK8sResourcePaths(files map[string]string) []string {
+	var paths []string
+	for p := range files {
+		if p == kustomizationYAMLPath || !strings.HasPrefix(p, "k8s/") {
+			continue
+		}
+		rel := strings.TrimPrefix(p, "k8s/")
+		if rel != "" {
+			paths = append(paths, rel)
+		}
+	}
+	slices.Sort(paths)
+	return paths
 }

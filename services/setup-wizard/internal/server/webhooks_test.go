@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
+	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
 
 type fakeSecretReaderInfisical struct {
@@ -38,6 +39,13 @@ func (f *fakeK8s) GetTailscaleFunnelFQDN(_ context.Context) (string, error) {
 		return "", f.funnelErr
 	}
 	return f.funnelFQDN, f.err
+}
+
+func (f *fakeK8s) InspectTailscaleFunnelHealth(_ context.Context) (k8sboot.TailscaleFunnelHealth, error) {
+	if f.funnelHealthErr != nil {
+		return k8sboot.TailscaleFunnelHealth{}, f.funnelHealthErr
+	}
+	return f.funnelHealth, f.err
 }
 
 func (f *fakeGitHubApp) GetAppInfo(_ context.Context, _ int64, _ string) (githubapp.AppInfo, error) {
@@ -571,4 +579,141 @@ func TestServer_WebhookSync_UnconfiguredAndUpsertFailure(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "https://b.tail1.ts.net/webhooks/github", gotPatchURL)
 	})
+}
+
+func TestServer_Webhooks_FunnelError(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		method          string
+		path            string
+		health          k8sboot.TailscaleFunnelHealth
+		healthErr       error
+		wantStatus      string
+		wantErrorCode   string
+		wantErrorSubstr string
+	}{
+		{
+			name:   "status surfaces invalid_auth_key",
+			method: http.MethodGet,
+			path:   "/api/webhooks/status",
+			health: k8sboot.TailscaleFunnelHealth{
+				PodPresent:   true,
+				ErrorCode:    k8sboot.FunnelErrorInvalidAuthKey,
+				ErrorMessage: "Tailscale rejected the auth key",
+			},
+			wantStatus:      webhookStatusFunnelError,
+			wantErrorCode:   k8sboot.FunnelErrorInvalidAuthKey,
+			wantErrorSubstr: "Tailscale rejected",
+		},
+		{
+			name:   "sync surfaces funnel_not_enabled",
+			method: http.MethodPost,
+			path:   "/api/webhooks/sync",
+			health: k8sboot.TailscaleFunnelHealth{
+				PodPresent:   true,
+				ErrorCode:    k8sboot.FunnelErrorFunnelNotEnabled,
+				ErrorMessage: "Tailscale Funnel is not enabled",
+			},
+			wantStatus:      webhookStatusFunnelError,
+			wantErrorCode:   k8sboot.FunnelErrorFunnelNotEnabled,
+			wantErrorSubstr: "Funnel is not enabled",
+		},
+		{
+			name:       "transient pod inspection error falls back to waiting_for_funnel",
+			method:     http.MethodGet,
+			path:       "/api/webhooks/status",
+			healthErr:  errors.New("k8s api timeout"),
+			wantStatus: webhookStatusWaitingForFunnel,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := NewServer(Deps{
+				K8s: &fakeK8s{
+					funnelFQDN:      "",
+					funnelHealth:    tc.health,
+					funnelHealthErr: tc.healthErr,
+				},
+				GitHubAppID:            42,
+				GitHubAppPrivateKeyPEM: "pem-key",
+			})
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, newLocalReq(tc.method, tc.path, nil))
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			var resp webhookSyncResponse
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+			assert.Equal(t, tc.wantStatus, resp.Status)
+			assert.False(t, resp.FunnelReady)
+			assert.Equal(t, tc.wantErrorCode, resp.FunnelErrorCode)
+			if tc.wantErrorSubstr != "" {
+				assert.Contains(t, resp.FunnelError, tc.wantErrorSubstr)
+			}
+		})
+	}
+}
+
+func TestServer_ResolvePRParams_Hydration(t *testing.T) {
+	t.Parallel()
+
+	inf := newFakeSecretInfisical("proj-1", map[string]string{
+		"GITHUB_APP_ID":              "12345",
+		"GITHUB_APP_INSTALLATION_ID": "67890",
+		"GITHUB_APP_PRIVATE_KEY":     "pem-from-infisical",
+	})
+	k8s := &fakeK8s{
+		modeInfo: k8sboot.ModeInfo{
+			Mode:                 k8sboot.ModeDay2,
+			InfisicalProjectSlug: "aerial",
+			ConfigRepoURL:        "https://github.com/acme/aerial-config.git",
+		},
+	}
+	s := NewServer(Deps{
+		Infisical:          inf,
+		InfisicalProjectID: "proj-1",
+		K8s:                k8s,
+	})
+
+	resolved := s.resolvePRParams(t.Context(), configPRParams{})
+	assert.Equal(t, int64(12345), resolved.AppID)
+	assert.Equal(t, int64(67890), resolved.InstallationID)
+	assert.Equal(t, "pem-from-infisical", resolved.PrivateKeyPEM)
+	assert.Equal(t, "acme", resolved.Owner)
+	assert.Equal(t, "aerial-config", resolved.Repo)
+	assert.True(t, resolved.isConfigured())
+}
+
+func TestServer_CreateAddonPR_UpdatesKustomization(t *testing.T) {
+	t.Parallel()
+
+	existingKust := "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - cluster-overrides.yaml\n"
+	gh := &fakeGitHubApp{
+		existingFiles: map[string]string{
+			kustomizationYAMLPath: existingKust,
+		},
+		pr: githubapp.PRResult{Number: 9, HTMLURL: "https://github.com/acme/aerial-config/pull/9"},
+	}
+	s := NewServer(Deps{
+		GitHubApp: gh,
+		K8s:       &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2}},
+	})
+
+	pr, status, err := s.createAddonPR(t.Context(), addonTailscaleFunnel, configPRParams{
+		AppID:          1,
+		InstallationID: 2,
+		PrivateKeyPEM:  "pem",
+		Owner:          "acme",
+		Repo:           "aerial-config",
+	}, map[string]string{
+		"k8s/addons/tailscale-funnel.yaml": "kind: Kustomization\n",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, status)
+	assert.Equal(t, 9, pr.Number)
+	assert.Contains(t, gh.lastPROpts.Files, kustomizationYAMLPath)
+	assert.Contains(t, gh.lastPROpts.Files[kustomizationYAMLPath], "addons/tailscale-funnel.yaml")
 }

@@ -67,6 +67,13 @@ type ClusterSummary struct {
 	AllReady   bool              `json:"all_ready"`
 }
 
+// TailscaleFunnelHealth summarizes live health and classified errors for the tailscale-funnel pod.
+type TailscaleFunnelHealth struct {
+	PodPresent   bool
+	ErrorCode    string
+	ErrorMessage string
+}
+
 // Client is a lightweight Kubernetes REST API client using stdlib net/http.
 type Client struct {
 	baseURL    string
@@ -520,6 +527,211 @@ func (c *Client) GetTailscaleFunnelFQDN(ctx context.Context) (string, error) {
 	return fqdn, nil
 }
 
+const (
+	FunnelErrorInvalidAuthKey   = "invalid_auth_key"
+	FunnelErrorFunnelNotEnabled = "funnel_not_enabled"
+	FunnelErrorPodError         = "pod_error"
+)
+
+var (
+	invalidAuthKeyPatterns = []string{
+		"invalid key",
+		"api key not valid",
+		"api key does not exist",
+		"invalid authkey",
+		"authkey expired",
+		"authkey is invalid",
+		"authkey not found",
+		"key has expired",
+		"already used",
+		"401 unauthorized",
+	}
+	funnelNotEnabledPatterns = []string{
+		"funnel not available",
+		"funnel is not enabled",
+		"https is not enabled",
+		"magicdns must be enabled",
+		"magicdns is not enabled",
+		"not allowed to enable funnel",
+		"missing funnel nodeattrs",
+	}
+	podWaitingErrorReasons = map[string]struct{}{
+		"CrashLoopBackOff":           {},
+		"ImagePullBackOff":           {},
+		"ErrImagePull":               {},
+		"CreateContainerConfigError": {},
+	}
+)
+
+// ClassifyTailscaleFunnelLog inspects tailscale-funnel container logs and returns
+// a structured error code and user-facing message when a known failure is detected.
+func ClassifyTailscaleFunnelLog(logText string) (string, string) {
+	lower := strings.ToLower(logText)
+	if strings.TrimSpace(lower) == "" {
+		return "", ""
+	}
+	for _, pat := range invalidAuthKeyPatterns {
+		if strings.Contains(lower, pat) {
+			return FunnelErrorInvalidAuthKey, "Tailscale rejected the auth key (invalid, expired, or already used). Generate a new Reusable auth key in the Tailscale Admin Console and retry."
+		}
+	}
+	for _, pat := range funnelNotEnabledPatterns {
+		if strings.Contains(lower, pat) {
+			return FunnelErrorFunnelNotEnabled, "Tailscale Funnel is not enabled for this tailnet. Enable MagicDNS and HTTPS Certificates in Tailscale DNS settings, then retry."
+		}
+	}
+	return "", ""
+}
+
+type podContainerWaiting struct {
+	Reason  string `json:"reason"`
+	Message string `json:"message"`
+}
+
+type podContainerTerminated struct {
+	ExitCode int32  `json:"exitCode"`
+	Reason   string `json:"reason"`
+	Message  string `json:"message"`
+}
+
+type podContainerState struct {
+	Waiting    *podContainerWaiting    `json:"waiting"`
+	Terminated *podContainerTerminated `json:"terminated"`
+}
+
+type podContainerStatus struct {
+	Name         string            `json:"name"`
+	RestartCount int32             `json:"restartCount"`
+	State        podContainerState `json:"state"`
+}
+
+type podItem struct {
+	Metadata struct {
+		Name              string `json:"name"`
+		CreationTimestamp string `json:"creationTimestamp"`
+	} `json:"metadata"`
+	Status struct {
+		ContainerStatuses []podContainerStatus `json:"containerStatuses"`
+	} `json:"status"`
+}
+
+type podListResponse struct {
+	Items []podItem `json:"items"`
+}
+
+// InspectTailscaleFunnelHealth queries tailscale-funnel pods and container logs in
+// namespace default to surface auth, Funnel/DNS, or container startup errors.
+func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFunnelHealth, error) {
+	const listPath = "/api/v1/namespaces/default/pods?labelSelector=app.kubernetes.io%2Fname%3Dtailscale-funnel"
+	body, found, err := c.getOptional(ctx, listPath)
+	if err != nil {
+		return TailscaleFunnelHealth{}, oops.In(errDomain).Wrapf(err, "list tailscale-funnel pods")
+	}
+	if !found {
+		return TailscaleFunnelHealth{PodPresent: false}, nil
+	}
+
+	var list podListResponse
+	if err := json.Unmarshal(body, &list); err != nil {
+		return TailscaleFunnelHealth{}, oops.In(errDomain).Wrapf(err, "decode tailscale-funnel pod list")
+	}
+	if len(list.Items) == 0 {
+		return TailscaleFunnelHealth{PodPresent: false}, nil
+	}
+
+	newest := pickNewestPod(list.Items)
+	health := TailscaleFunnelHealth{PodPresent: true}
+
+	logPath := "/api/v1/namespaces/default/pods/" + url.PathEscape(newest.Metadata.Name) + "/log?container=tailscale&tailLines=80"
+	if logBytes, found, err := c.getBody(ctx, logPath, "text/plain", 256<<10, true); err == nil && found {
+		if code, msg := ClassifyTailscaleFunnelLog(string(logBytes)); code != "" {
+			health.ErrorCode = code
+			health.ErrorMessage = sanitizer.SanitizeString(msg)
+			return health, nil
+		}
+	}
+
+	if shouldCheckPreviousLogs(newest.Status.ContainerStatuses) {
+		if prevBytes, found, err := c.getBody(ctx, logPath+"&previous=true", "text/plain", 256<<10, true); err == nil && found {
+			if code, msg := ClassifyTailscaleFunnelLog(string(prevBytes)); code != "" {
+				health.ErrorCode = code
+				health.ErrorMessage = sanitizer.SanitizeString(msg)
+				return health, nil
+			}
+		}
+	}
+
+	if code, msg := classifyPodContainerError(newest.Status.ContainerStatuses); code != "" {
+		health.ErrorCode = code
+		health.ErrorMessage = sanitizer.SanitizeString(msg)
+	}
+	return health, nil
+}
+
+func pickNewestPod(items []podItem) podItem {
+	newest := items[0]
+	newestTime, parseErr := time.Parse(time.RFC3339, newest.Metadata.CreationTimestamp)
+	if parseErr != nil {
+		newestTime = time.Time{}
+	}
+	for _, item := range items[1:] {
+		t, err := time.Parse(time.RFC3339, item.Metadata.CreationTimestamp)
+		if err == nil && t.After(newestTime) {
+			newest = item
+			newestTime = t
+		}
+	}
+	return newest
+}
+
+func shouldCheckPreviousLogs(statuses []podContainerStatus) bool {
+	if len(statuses) == 0 {
+		return false
+	}
+	target := statuses[0]
+	for _, cs := range statuses {
+		if cs.Name == "tailscale" {
+			target = cs
+			break
+		}
+	}
+	return target.RestartCount > 0 || target.State.Waiting != nil || target.State.Terminated != nil
+}
+
+func classifyPodContainerError(statuses []podContainerStatus) (string, string) {
+	if len(statuses) == 0 {
+		return "", ""
+	}
+	target := statuses[0]
+	for _, cs := range statuses {
+		if cs.Name == "tailscale" {
+			target = cs
+			break
+		}
+	}
+	if w := target.State.Waiting; w != nil {
+		if _, isErr := podWaitingErrorReasons[w.Reason]; isErr {
+			msg := strings.TrimSpace(w.Message)
+			if msg == "" {
+				return FunnelErrorPodError, "tailscale-funnel pod error: " + w.Reason
+			}
+			return FunnelErrorPodError, "tailscale-funnel pod error (" + w.Reason + "): " + msg
+		}
+	}
+	if term := target.State.Terminated; term != nil && term.ExitCode != 0 {
+		reason := strings.TrimSpace(term.Reason)
+		if reason == "" {
+			reason = "Error"
+		}
+		msg := strings.TrimSpace(term.Message)
+		if msg == "" {
+			return FunnelErrorPodError, "tailscale-funnel pod exited with error: " + reason
+		}
+		return FunnelErrorPodError, "tailscale-funnel pod exited (" + reason + "): " + msg
+	}
+	return "", ""
+}
+
 func (c *Client) createOrPatch(ctx context.Context, createPath, patchPath string, obj any) error {
 	payload, err := json.Marshal(obj)
 	if err != nil {
@@ -548,9 +760,16 @@ func (c *Client) createOrPatch(ctx context.Context, createPath, patchPath string
 }
 
 func (c *Client) getOptional(ctx context.Context, path string) ([]byte, bool, error) {
+	return c.getBody(ctx, path, "application/json", 2<<20, false)
+}
+
+func (c *Client) getBody(ctx context.Context, path, accept string, maxBytes int64, ignoreBadRequest bool) ([]byte, bool, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, path, "", nil)
 	if err != nil {
 		return nil, false, err
+	}
+	if accept != "" {
+		req.Header.Set("Accept", accept)
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -558,11 +777,11 @@ func (c *Client) getOptional(ctx context.Context, path string) ([]byte, bool, er
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
 	if err != nil {
 		return nil, false, err
 	}
-	if resp.StatusCode == http.StatusNotFound {
+	if resp.StatusCode == http.StatusNotFound || (ignoreBadRequest && resp.StatusCode == http.StatusBadRequest) {
 		return nil, false, nil
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

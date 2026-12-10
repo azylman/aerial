@@ -4,6 +4,7 @@
 package addons
 
 import (
+	"bytes"
 	"maps"
 	"net/url"
 	"regexp"
@@ -563,4 +564,84 @@ func renderFluxKustomizationWithPostBuild(name, path string, substituteFromConfi
 
 func envUpper(alias string) string {
 	return strings.ToUpper(strings.ReplaceAll(alias, "-", "_"))
+}
+
+// MergeKustomizationResources idempotently inserts any missing resource paths
+// into the top-level resources: list of a k8s/kustomization.yaml document while
+// preserving existing comments, ordering, and sibling blocks.
+func MergeKustomizationResources(existingYAML string, resourcePaths []string) (string, bool, error) {
+	cleaned := make([]string, 0, len(resourcePaths))
+	for _, raw := range resourcePaths {
+		p := strings.TrimSpace(raw)
+		if p != "" && !slices.Contains(cleaned, p) {
+			cleaned = append(cleaned, p)
+		}
+	}
+	if len(cleaned) == 0 {
+		return existingYAML, false, nil
+	}
+
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(existingYAML), &doc); err != nil {
+		return "", false, oops.In(errDomain).Wrapf(err, "unmarshal kustomization.yaml")
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return "", false, oops.In(errDomain).New("kustomization.yaml must be a YAML mapping")
+	}
+
+	root := doc.Content[0]
+	resourcesNode, err := findOrCreateResourcesNode(root)
+	if err != nil {
+		return "", false, err
+	}
+
+	existing := make(map[string]struct{}, len(resourcesNode.Content))
+	for _, item := range resourcesNode.Content {
+		if item.Kind == yaml.ScalarNode {
+			existing[strings.TrimSpace(item.Value)] = struct{}{}
+		}
+	}
+
+	changed := false
+	for _, p := range cleaned {
+		if _, ok := existing[p]; ok {
+			continue
+		}
+		resourcesNode.Content = append(resourcesNode.Content, &yaml.Node{
+			Kind:  yaml.ScalarNode,
+			Tag:   "!!str",
+			Value: p,
+		})
+		existing[p] = struct{}{}
+		changed = true
+	}
+	if !changed {
+		return existingYAML, false, nil
+	}
+
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return "", false, oops.In(errDomain).Wrapf(err, "marshal kustomization.yaml")
+	}
+	if err := enc.Close(); err != nil {
+		return "", false, oops.In(errDomain).Wrapf(err, "close kustomization.yaml encoder")
+	}
+	return buf.String(), true, nil
+}
+
+func findOrCreateResourcesNode(root *yaml.Node) (*yaml.Node, error) {
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Kind == yaml.ScalarNode && root.Content[i].Value == "resources" {
+			if root.Content[i+1].Kind != yaml.SequenceNode {
+				return nil, oops.In(errDomain).New("kustomization.yaml resources must be a YAML sequence")
+			}
+			return root.Content[i+1], nil
+		}
+	}
+	keyNode := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "resources"}
+	resourcesNode := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+	root.Content = append(root.Content, keyNode, resourcesNode)
+	return resourcesNode, nil
 }
