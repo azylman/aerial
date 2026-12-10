@@ -9,6 +9,7 @@ on:
       - 'deploy/local/packer/**'
       - 'deploy/local/scripts/**'
       - 'k8s/bootstrap/setup-wizard.yaml'
+      - 'scripts/next-semver-tag.sh'
       - '.github/workflows/local-vm-image.yml'
     tags:
       - 'vm/v*'
@@ -18,6 +19,7 @@ on:
       - 'deploy/local/packer/**'
       - 'deploy/local/scripts/**'
       - 'k8s/bootstrap/setup-wizard.yaml'
+      - 'scripts/next-semver-tag.sh'
       - '.github/workflows/local-vm-image.yml'
   workflow_dispatch:
     inputs:
@@ -38,7 +40,7 @@ permissions:
 
 concurrency:
   group: local-vm-image-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/vm/v') }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/vm/v') }}
 
 jobs:
   validate:
@@ -69,11 +71,14 @@ jobs:
           bash -n deploy/local/packer/scripts/provision-local.sh
           bash -n deploy/local/scripts/build-vm-chroot.sh
           bash -n deploy/local/scripts/smoke-test-vm.sh
+          bash -n scripts/next-semver-tag.sh
+          bash scripts/next-semver-tag_test.sh
 
   build:
     name: Build Local VM (${{ matrix.arch }})
     needs: validate
     if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       startsWith(github.ref, 'refs/tags/vm/v') ||
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && !inputs.validate_only)
@@ -134,6 +139,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Download VM Image Artifacts
         uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
         with:
@@ -165,10 +175,16 @@ jobs:
             fi
             tag="${INPUT_VERSION}"
           else
-            tag="vm/v0.0.0-$(date -u +%Y%m%d-%H%M%S)"
+            existing_tags="$(gh api --paginate "repos/${{ github.repository }}/git/matching-refs/tags/vm/v" --jq '.[].ref' 2>/dev/null || true)"
+            tag="$(printf '%s\n' "${existing_tags}" | bash scripts/next-semver-tag.sh vm)"
+          fi
+          target_args=()
+          if [[ "${REF_TYPE}" != "tag" ]]; then
+            target_args=(--target "${GITHUB_SHA}")
           fi
           gh release create "${tag}" \
             --repo "${{ github.repository }}" \
+            "${target_args[@]}" \
             dist/aerial-k3s-arm64.qcow2.part* \
             dist/aerial-k3s-amd64.qcow2.part* \
             dist/SHA256SUMS \
