@@ -94,8 +94,8 @@ func InsertOneShotSchedule(ctx context.Context, database *sql.DB, s model.OneSho
 		s.CreatedAt = time.Now().UTC()
 	}
 	s.Agent = model.NormalizeAgent(s.Agent)
-	query := `INSERT INTO one_shot_schedules (id, agent, thread_id, prompt, run_at, created_at, effort) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING`
-	_, err = database.ExecContext(ctx, query, s.ID, s.Agent, s.ThreadID, s.Prompt, s.RunAt, s.CreatedAt, NormalizeScheduleEffort(s.Effort))
+	query := `INSERT INTO one_shot_schedules (id, agent, thread_id, prompt, run_at, created_at, effort, silent) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (id) DO NOTHING`
+	_, err = database.ExecContext(ctx, query, s.ID, s.Agent, s.ThreadID, s.Prompt, s.RunAt, s.CreatedAt, NormalizeScheduleEffort(s.Effort), s.Silent)
 	return err
 }
 
@@ -134,7 +134,7 @@ func scanCronSchedule(r rowScanner) (model.CronSchedule, error) {
 
 func scanOneShotSchedule(r rowScanner) (model.OneShotSchedule, error) {
 	var s model.OneShotSchedule
-	err := r.Scan(&s.ID, &s.Agent, &s.ThreadID, &s.Prompt, &s.RunAt, &s.CreatedAt, &s.Effort)
+	err := r.Scan(&s.ID, &s.Agent, &s.ThreadID, &s.Prompt, &s.RunAt, &s.CreatedAt, &s.Effort, &s.Silent)
 	s.Agent = model.NormalizeAgent(s.Agent)
 	return s, err
 }
@@ -208,7 +208,7 @@ func ListOneShotSchedules(ctx context.Context, database *sql.DB, targetID string
 	if len(agent) > 0 {
 		agentFilter = agent[0]
 	}
-	baseQuery := `SELECT id, agent, thread_id, prompt, run_at, created_at, COALESCE(NULLIF(effort, ''), 'medium') FROM one_shot_schedules`
+	baseQuery := `SELECT id, agent, thread_id, prompt, run_at, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent FROM one_shot_schedules`
 	return querySchedules(ctx, database, baseQuery, "thread_id", targetID, agentFilter, "run_at", scanOneShotSchedule)
 }
 
@@ -250,7 +250,7 @@ func GetCronSchedule(ctx context.Context, database *sql.DB, id string) (*model.C
 
 // GetOneShotSchedule fetches a one-shot schedule by id.
 func GetOneShotSchedule(ctx context.Context, database *sql.DB, id string) (*model.OneShotSchedule, error) {
-	query := `SELECT id, agent, thread_id, prompt, run_at, created_at, COALESCE(NULLIF(effort, ''), 'medium') FROM one_shot_schedules WHERE id = $1`
+	query := `SELECT id, agent, thread_id, prompt, run_at, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent FROM one_shot_schedules WHERE id = $1`
 	return getScheduleByID(ctx, database, id, "one-shot", query, scanOneShotSchedule)
 }
 

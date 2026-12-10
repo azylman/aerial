@@ -117,10 +117,10 @@ func parseCLIArgs(args []string) (CLIConfig, error) {
 		Limit:   10,
 		Step:    -1,
 		Context: 2,
-		BaseURL: "http://localhost:8080",
+		BaseURL: "http://transcripts.aerial",
 	}
 
-	if envURL := os.Getenv("ERI_URL"); envURL != "" {
+	if envURL := os.Getenv("TRANSCRIPTS_URL"); envURL != "" {
 		cfg.BaseURL = strings.TrimRight(envURL, "/")
 	}
 
@@ -149,7 +149,7 @@ func parseCLIArgs(args []string) (CLIConfig, error) {
 	fs.IntVar(&cfg.Context, "context", cfg.Context, "Surrounding context step window size")
 	fs.IntVar(&cfg.Context, "C", cfg.Context, "Surrounding context step window size (shorthand)")
 	fs.BoolVar(&cfg.JSON, "json", false, "Output results as raw JSON")
-	fs.StringVar(&cfg.BaseURL, "url", cfg.BaseURL, "Aerial brain base HTTP URL")
+	fs.StringVar(&cfg.BaseURL, "url", cfg.BaseURL, "Transcripts service base HTTP URL")
 
 	if err := fs.Parse(flags); err != nil {
 		return cfg, err
@@ -417,10 +417,10 @@ func executeSearchHTTP(ctx context.Context, cfg CLIConfig) (transcript.SearchRes
 	}
 	params.Set("limit", strconv.Itoa(cfg.Limit))
 
-	return fetchTranscriptAPI[transcript.SearchResult](ctx, cfg.BaseURL, "/api/transcripts/search", params)
+	return fetchTranscriptAPI[transcript.SearchResult](ctx, cfg.BaseURL, "/transcripts/search", params)
 }
 
-// statsResponse mirrors the /api/transcripts/stats payload: shared-index totals plus a per-stack breakdown.
+// statsResponse mirrors the /transcripts/stats payload: shared-index totals plus a per-stack breakdown.
 type statsResponse struct {
 	TotalSessions int                       `json:"total_sessions"`
 	TotalSteps    int                       `json:"total_steps"`
@@ -433,7 +433,7 @@ func executeStatsHTTP(ctx context.Context, cfg CLIConfig) (statsResponse, error)
 	if cfg.Stack != "" {
 		params.Set("stack", cfg.Stack)
 	}
-	return fetchTranscriptAPI[statsResponse](ctx, cfg.BaseURL, "/api/transcripts/stats", params)
+	return fetchTranscriptAPI[statsResponse](ctx, cfg.BaseURL, "/transcripts/stats", params)
 }
 
 var jsonMarshalIndent = json.MarshalIndent
@@ -447,7 +447,7 @@ func executeGetHTTP(ctx context.Context, cfg CLIConfig) (transcript.StepWindowRe
 		params.Set("stack", cfg.Stack)
 	}
 
-	return fetchTranscriptAPI[transcript.StepWindowResult](ctx, cfg.BaseURL, "/api/transcripts/steps", params)
+	return fetchTranscriptAPI[transcript.StepWindowResult](ctx, cfg.BaseURL, "/transcripts/steps", params)
 }
 
 func writeCLIOutput(out io.Writer, asJSON bool, payload any, formatted string) error {
