@@ -45,7 +45,7 @@ function assertNever(value: never): never {
 Use `satisfies` for token/config maps to preserve literal key types while validating shapes, and `assertNever(x)` in `switch` defaults for exhaustive union checks.
 
 - **Strict on Required, Tolerant on Optional/Extra**: Reject missing or wrong-typed required fields, but tolerate omitted optional metadata and unknown extra keys so minor backend additions never break hydration. When validating arrays or stream events, drop individual malformed items/frames rather than failing the whole snapshot or closing the stream.
-- **Pre-Compute Hot Render Fields at Ingestion**: Parse ISO timestamps once into numeric `timestampMs` (`Date.parse`), pre-format display timestamps using a module-hoisted `Intl.DateTimeFormat`, and pre-compute lowercase search haystacks inside the boundary parser so sorting, filtering, and rendering 100+ items never repeat ICU formatting or date parsing on the main thread.
+- **Pre-Compute Hot Render Fields Without ICU Cold-Starts**: Parse ISO timestamps once into numeric `timestampMs` (`Date.parse`), pre-format display timestamps using lightweight `Date` getters + zero-padding (`padStart(2, '0')` — avoiding synchronous `Intl.DateTimeFormat` / `Intl.NumberFormat` ICU cold-start overhead on hot dashboard or lazy modal paths), and pre-compute lowercase search haystacks inside the boundary parser so hydrating, sorting, and filtering 100+ items stays well under the `50ms` Long Task budget under 4x CPU throttling.
 
 ## 3. Discriminated Unions for Async & Stream View States
 
@@ -80,6 +80,36 @@ const READY_VIEW: BootState = Object.freeze({ status: 'ready' } as const);
   ```tsx
   const InspectorDrawer = lazy(() => import('./InspectorDrawer'));
   // Render inside <Suspense fallback={<PanelSkeleton />}><InspectorDrawer /></Suspense>
+  ```
+- **Single `vite.config.ts` with React Compiler + Vitest**: Install `babel-plugin-react-compiler` in `devDependencies` and keep the plugin wired in the single `vite.config.ts`:
+  ```ts
+  import { defineConfig } from 'vitest/config';
+  import react from '@vitejs/plugin-react';
+
+  export default defineConfig({
+    plugins: [react({ babel: { plugins: ['babel-plugin-react-compiler'] } })],
+    test: { environment: 'jsdom' },
+  });
+  ```
+- **Fixed-Height List Windowing (Zero-Dependency, JSDOM-Safe)**: Cap mounted DOM rows to `WINDOW_ROWS + OVERSCAN * 2` inside a bounded scroll container (`max-height: 480px; overflow-y: auto; overscroll-behavior: contain; contain: layout style;`), with fixed-height rows (`box-sizing: border-box`, no `gap` on `<ul>`, `min-width: 0` text ellipsis) and zero mount-time `clientHeight` layout reads:
+  ```tsx
+  const ROW_HEIGHT = 72;
+  const WINDOW_ROWS = 8; // covers a <= 480px viewport without reading clientHeight on mount
+  const OVERSCAN = 4;
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [startRow, setStartRow] = useState(0);
+  const maxStart = Math.max(0, filtered.length - WINDOW_ROWS);
+  const clampedStart = Math.min(startRow, maxStart);
+  const startIndex = Math.max(0, clampedStart - OVERSCAN);
+  const endIndex = Math.min(filtered.length, clampedStart + WINDOW_ROWS + OVERSCAN);
+  const visibleItems = filtered.slice(startIndex, endIndex);
+
+  // In filter/search event handlers: setStartRow(0); if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  // In onScroll: const next = Math.floor(e.currentTarget.scrollTop / ROW_HEIGHT);
+  //              setStartRow((prev) => (prev === next ? prev : next));
+  // On <ul>: style={{ paddingTop: startIndex * ROW_HEIGHT, paddingBottom: (filtered.length - endIndex) * ROW_HEIGHT }}
+  // On each <li>: style={{ height: ROW_HEIGHT }} aria-setsize={filtered.length} aria-posinset={startIndex + i + 1}
   ```
 
 ## 5. Vite Client Env & Secret Safety
