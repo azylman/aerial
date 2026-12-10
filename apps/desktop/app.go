@@ -5,6 +5,7 @@ package main
 import (
 	"github.com/samber/oops"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 type wailsEventEmitter struct {
@@ -31,12 +32,13 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 			Handler: application.AssetFileServerFS(distFS),
 		},
 		Mac: application.MacOptions{
-			ActivationPolicy: application.ActivationPolicyAccessory,
+			ActivationPolicy: application.ActivationPolicyRegular,
 		},
 	})
 
 	svc.SetEmitter(wailsEventEmitter{app: app})
 	svc.SetBrowserOpener(app.Browser.OpenURL)
+	svc.SetQuitter(app.Quit)
 
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:          "aerial-tray-popover",
@@ -47,6 +49,11 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 		Hidden:        true,
 		AlwaysOnTop:   true,
 		DisableResize: true,
+	})
+
+	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(_ *application.ApplicationEvent) {
+		window.Show()
+		window.Focus()
 	})
 
 	systemTray := app.SystemTray.New()

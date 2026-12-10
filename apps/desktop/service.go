@@ -23,13 +23,19 @@ const (
 	defaultConsolePath = "/console/"
 )
 
-// MemoryProfile identifies the VM CPU/RAM allocation preset.
-type MemoryProfile string
+// ResourceProfile identifies the VM CPU/RAM allocation preset.
+type ResourceProfile string
 
 const (
-	MemoryProfileStandard  MemoryProfile = "standard"
-	MemoryProfileLowMemory MemoryProfile = "low_memory"
+	ResourceProfileStandard ResourceProfile = "standard"
+	ResourceProfileCompact  ResourceProfile = "compact"
 )
+
+// VersionInfo reports the desktop app and VM image release versions.
+type VersionInfo struct {
+	DesktopVersion string `json:"desktop_version"`
+	VMVersion      string `json:"vm_version"`
+}
 
 // EventEmitter publishes asynchronous desktop events to the frontend.
 type EventEmitter interface {
@@ -55,9 +61,9 @@ type ProgressEvent struct {
 
 // ServiceSnapshot is a consistent point-in-time view of the desktop service state.
 type ServiceSnapshot struct {
-	Status   vm.VMStatus    `json:"status"`
-	Profile  MemoryProfile  `json:"profile"`
-	Progress *ProgressEvent `json:"progress,omitempty"`
+	Status   vm.VMStatus     `json:"status"`
+	Profile  ResourceProfile `json:"profile"`
+	Progress *ProgressEvent  `json:"progress,omitempty"`
 }
 
 // DesktopServiceConfig configures a DesktopService instance.
@@ -66,16 +72,23 @@ type DesktopServiceConfig struct {
 	Fetcher        ImageFetcher
 	Emitter        EventEmitter
 	OpenBrowser    BrowserOpener
+	Quitter        func()
+	PrefsStore     PrefsStore
+	LaunchAgent    LaunchAgentManager
+	DesktopVersion string
 	ReleaseVersion string
 	ImageDir       string
 	ConsoleURL     string
-	InitialProfile MemoryProfile
+	InitialProfile ResourceProfile
 }
 
 // DesktopService coordinates the local VM lifecycle, image downloads, and tray UI events.
 type DesktopService struct {
 	driver         vm.VMDriver
 	fetcher        ImageFetcher
+	prefsStore     PrefsStore
+	launchAgent    LaunchAgentManager
+	desktopVersion string
 	releaseVersion string
 	imageDir       string
 	consoleURL     string
@@ -83,7 +96,9 @@ type DesktopService struct {
 	mu          sync.RWMutex
 	emitter     EventEmitter
 	openBrowser BrowserOpener
-	profile     MemoryProfile
+	quitter     func()
+	profile     ResourceProfile
+	prefs       DesktopPrefs
 	vmCfg       vm.VMConfig
 	lastStatus  vm.VMStatus
 	progress    *ProgressEvent
@@ -100,7 +115,7 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 	}
 	profile := cfg.InitialProfile
 	if profile == "" {
-		profile = MemoryProfileStandard
+		profile = ResourceProfileStandard
 	}
 	vmCfg, err := configForProfile(profile)
 	if err != nil {
@@ -108,17 +123,30 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 	}
 	consoleURL := strings.TrimSpace(cfg.ConsoleURL)
 	if consoleURL == "" {
-		consoleURL = fmt.Sprintf("http://127.0.0.1:%d%s", vmCfg.WizardPort, defaultConsolePath)
+		consoleURL = fmt.Sprintf("http://127.0.0.1:%d%s", vmCfg.GatewayPort, defaultConsolePath)
+	}
+	var initialPrefs DesktopPrefs
+	if cfg.PrefsStore != nil {
+		loaded, err := cfg.PrefsStore.Load()
+		if err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "load desktop preferences")
+		}
+		initialPrefs = loaded
 	}
 	return &DesktopService{
 		driver:         cfg.Driver,
 		fetcher:        cfg.Fetcher,
+		prefsStore:     cfg.PrefsStore,
+		launchAgent:    cfg.LaunchAgent,
 		emitter:        cfg.Emitter,
 		openBrowser:    cfg.OpenBrowser,
+		quitter:        cfg.Quitter,
+		desktopVersion: strings.TrimSpace(cfg.DesktopVersion),
 		releaseVersion: strings.TrimSpace(cfg.ReleaseVersion),
 		imageDir:       strings.TrimSpace(cfg.ImageDir),
 		consoleURL:     consoleURL,
 		profile:        profile,
+		prefs:          initialPrefs,
 		vmCfg:          vmCfg,
 		lastStatus:     vm.VMStatus{State: vm.VMStateNotInstalled},
 	}, nil
@@ -136,6 +164,58 @@ func (s *DesktopService) SetBrowserOpener(opener BrowserOpener) {
 	s.mu.Lock()
 	s.openBrowser = opener
 	s.mu.Unlock()
+}
+
+// SetQuitter attaches or replaces the application quit callback (used during Wails bootstrap).
+func (s *DesktopService) SetQuitter(quitter func()) {
+	s.mu.Lock()
+	s.quitter = quitter
+	s.mu.Unlock()
+}
+
+// VersionInfo returns the desktop app and VM image versions.
+func (s *DesktopService) VersionInfo() VersionInfo {
+	return VersionInfo{
+		DesktopVersion: s.desktopVersion,
+		VMVersion:      s.releaseVersion,
+	}
+}
+
+// Quit terminates the desktop application via the configured quitter callback.
+func (s *DesktopService) Quit() error {
+	s.mu.RLock()
+	quitter := s.quitter
+	s.mu.RUnlock()
+	if quitter == nil {
+		return oops.In(errDomain).New("quitter is not configured")
+	}
+	quitter()
+	return nil
+}
+
+// GetPreferences returns the current desktop startup preferences.
+func (s *DesktopService) GetPreferences() DesktopPrefs {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.prefs
+}
+
+// SetPreferences updates and persists desktop startup preferences and macOS LaunchAgent state.
+func (s *DesktopService) SetPreferences(prefs DesktopPrefs) (DesktopPrefs, error) {
+	if s.launchAgent != nil {
+		if err := s.launchAgent.SetEnabled(prefs.LaunchAtLogin); err != nil {
+			return s.GetPreferences(), oops.In(errDomain).Wrapf(err, "update launch at login")
+		}
+	}
+	if s.prefsStore != nil {
+		if err := s.prefsStore.Save(prefs); err != nil {
+			return s.GetPreferences(), oops.In(errDomain).Wrapf(err, "save desktop preferences")
+		}
+	}
+	s.mu.Lock()
+	s.prefs = prefs
+	s.mu.Unlock()
+	return prefs, nil
 }
 
 // Snapshot returns the last known status, active memory profile, and any in-flight progress.
@@ -285,8 +365,50 @@ func (s *DesktopService) GetLogs(ctx context.Context, lines int) ([]string, erro
 	return out, nil
 }
 
-// SetMemoryProfile updates the active VM resource profile (Standard 10 GiB vs Low-Memory 8 GiB).
-func (s *DesktopService) SetMemoryProfile(profile MemoryProfile) (vm.VMConfig, error) {
+// RepullVMImage clears any cached VM image path and re-downloads the VM image with progress events.
+func (s *DesktopService) RepullVMImage(ctx context.Context) error {
+	if s.fetcher == nil || s.releaseVersion == "" || s.imageDir == "" {
+		return oops.In(errDomain).New("image fetcher is not configured")
+	}
+	s.mu.Lock()
+	s.vmCfg.ImagePath = ""
+	arch := s.vmCfg.Arch
+	s.mu.Unlock()
+
+	s.emitProgress(ProgressEvent{
+		Stage:   "downloading",
+		Percent: 0,
+		Message: "Downloading Aerial VM image...",
+	})
+	path, err := s.fetcher.Fetch(ctx, s.releaseVersion, arch, s.imageDir, func(downloaded, total int64) {
+		pct := 0.0
+		if total > 0 {
+			pct = float64(downloaded) / float64(total) * 100
+			if pct > 100 {
+				pct = 100
+			}
+		}
+		s.emitProgress(ProgressEvent{
+			Stage:      "downloading",
+			Percent:    pct,
+			Downloaded: downloaded,
+			Total:      total,
+			Message:    "Downloading Aerial VM image...",
+		})
+	})
+	if err != nil {
+		s.clearProgress()
+		return oops.In(errDomain).Wrapf(err, "fetch VM image")
+	}
+	s.mu.Lock()
+	s.vmCfg.ImagePath = path
+	s.mu.Unlock()
+	s.clearProgress()
+	return nil
+}
+
+// SetResourceProfile updates the active VM resource profile (Standard 4 CPUs / 10 GiB vs Compact 2 CPUs / 8 GiB).
+func (s *DesktopService) SetResourceProfile(profile ResourceProfile) (vm.VMConfig, error) {
 	nextCfg, err := configForProfile(profile)
 	if err != nil {
 		return vm.VMConfig{}, err
@@ -308,8 +430,8 @@ func (s *DesktopService) SetMemoryProfile(profile MemoryProfile) (vm.VMConfig, e
 	return nextCfg, nil
 }
 
-// MemoryProfile returns the currently selected memory profile.
-func (s *DesktopService) MemoryProfile() MemoryProfile {
+// ResourceProfile returns the currently selected resource profile.
+func (s *DesktopService) ResourceProfile() ResourceProfile {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.profile
@@ -403,13 +525,13 @@ func (s *DesktopService) openURL(target string) error {
 	return opener(target)
 }
 
-func configForProfile(profile MemoryProfile) (vm.VMConfig, error) {
+func configForProfile(profile ResourceProfile) (vm.VMConfig, error) {
 	switch profile {
-	case MemoryProfileStandard:
+	case ResourceProfileStandard:
 		return vm.DefaultVMConfig(), nil
-	case MemoryProfileLowMemory:
-		return vm.LowMemoryVMConfig(), nil
+	case ResourceProfileCompact:
+		return vm.CompactVMConfig(), nil
 	default:
-		return vm.VMConfig{}, oops.In(errDomain).With("profile", string(profile)).Errorf("unsupported memory profile %q", profile)
+		return vm.VMConfig{}, oops.In(errDomain).With("profile", string(profile)).Errorf("unsupported resource profile %q", profile)
 	}
 }
