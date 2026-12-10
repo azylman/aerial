@@ -94,7 +94,7 @@ function Invoke-AerialWebRequest {
         [string]$OutFile = ''
     )
 
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $params = @{
         Uri             = $Uri
         UseBasicParsing = $true
@@ -112,6 +112,7 @@ function Invoke-AerialWebRequest {
 
 function Stop-AerialProcess {
     Stop-Process -Name Aerial -Force -ErrorAction SilentlyContinue
+    Wait-Process -Name Aerial -Timeout 10 -ErrorAction SilentlyContinue
 }
 
 function New-AerialStartMenuShortcut {
@@ -230,14 +231,44 @@ function Install-AerialWindows {
         } else {
             Join-Path $env:LOCALAPPDATA 'Programs\Aerial'
         }
+        if ([string]::IsNullOrWhiteSpace($installDir)) {
+            throw 'install directory cannot be empty'
+        }
+        $resolvedInstallDir = [System.IO.Path]::GetFullPath($installDir)
+        $trimmedInstallDir = $resolvedInstallDir.TrimEnd('\', '/')
+        $trimmedRoot = [System.IO.Path]::GetPathRoot($resolvedInstallDir).TrimEnd('\', '/')
+        if (-not $trimmedInstallDir -or $trimmedInstallDir -eq $trimmedRoot) {
+            throw "refusing to install into root directory: $installDir"
+        }
+
+        $stageDir = Join-Path $workDir 'stage'
+        New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+        Expand-Archive -Path $archivePath -DestinationPath $stageDir -Force
 
         Stop-AerialProcess
 
+        $backupDir = ''
         if (Test-Path -Path $installDir) {
-            Remove-Item -Path $installDir -Recurse -Force
+            $backupDir = "$trimmedInstallDir.bak." + [Guid]::NewGuid().ToString('N')
+            Move-Item -Path $installDir -Destination $backupDir -Force
         }
-        New-Item -ItemType Directory -Path $installDir -Force | Out-Null
-        Expand-Archive -Path $archivePath -DestinationPath $installDir -Force
+
+        try {
+            New-Item -ItemType Directory -Path $installDir -Force | Out-Null
+            Copy-Item -Path (Join-Path $stageDir '*') -Destination $installDir -Recurse -Force
+        } catch {
+            if (Test-Path -Path $installDir) {
+                Remove-Item -Path $installDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            if ($backupDir -and (Test-Path -Path $backupDir)) {
+                Move-Item -Path $backupDir -Destination $installDir -Force -ErrorAction SilentlyContinue
+            }
+            throw
+        }
+
+        if ($backupDir -and (Test-Path -Path $backupDir)) {
+            Remove-Item -Path $backupDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
 
         if ($env:AERIAL_SKIP_SHORTCUT -ne '1') {
             New-AerialStartMenuShortcut -InstallDir $installDir

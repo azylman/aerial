@@ -61,6 +61,55 @@ try {
     $env:AERIAL_INSTALLER_LIBRARY = '1'
     . $installerPath
 
+    # 0. Exercise real Invoke-AerialWebRequest (Content + Headers and OutFile) against local loopback listener.
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $port = ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port
+    $serverPs = [PowerShell]::Create()
+    $null = $serverPs.AddScript({
+        param([System.Net.Sockets.TcpListener]$L)
+        for ($i = 0; $i -lt 2; $i++) {
+            $client = $L.AcceptTcpClient()
+            try {
+                $stream = $client.GetStream()
+                $reader = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::ASCII, $false, 1024, $true)
+                $reqLine = $reader.ReadLine()
+                $headerLines = [System.Collections.Generic.List[string]]::new()
+                while ($true) {
+                    $h = $reader.ReadLine()
+                    if ([string]::IsNullOrEmpty($h)) { break }
+                    $headerLines.Add($h)
+                }
+                $body = if ($reqLine -match '/feed') {
+                    if ($headerLines -match 'Accept:\s*application/atom\+xml') { 'atom-ok' } else { 'missing-accept' }
+                } else {
+                    'file-payload'
+                }
+                $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($body)
+                $respHeader = "HTTP/1.1 200 OK`r`nContent-Length: $($bodyBytes.Length)`r`nConnection: close`r`n`r`n"
+                $headerBytes = [System.Text.Encoding]::ASCII.GetBytes($respHeader)
+                $stream.Write($headerBytes, 0, $headerBytes.Length)
+                $stream.Write($bodyBytes, 0, $bodyBytes.Length)
+                $stream.Flush()
+            } finally {
+                $client.Close()
+            }
+        }
+    }).AddArgument($listener)
+    $serverAsync = $serverPs.BeginInvoke()
+    try {
+        $feedBody = Invoke-AerialWebRequest -Uri "http://127.0.0.1:$port/feed" -Headers @{ Accept = 'application/atom+xml' }
+        Assert-True ($feedBody -eq 'atom-ok') "Invoke-AerialWebRequest should pass Headers and return Content (got: $feedBody)"
+
+        $downloadTarget = Join-Path $tmpRoot 'downloaded.txt'
+        $null = Invoke-AerialWebRequest -Uri "http://127.0.0.1:$port/file" -OutFile $downloadTarget
+        Assert-True ((Get-Content -Path $downloadTarget -Raw) -eq 'file-payload') 'Invoke-AerialWebRequest -OutFile should write response body'
+    } finally {
+        try { $serverPs.EndInvoke($serverAsync) | Out-Null } catch {}
+        $serverPs.Dispose()
+        $listener.Stop()
+    }
+
     $script:MockPlatform = [pscustomobject]@{ Platform = 'Win32NT'; Major = 10; Build = 22631 }
     $script:MockArch = 'X64'
     $script:MockWSL2 = $true
@@ -236,6 +285,42 @@ try {
     try { Install-AerialWindows | Out-Null } catch { $threw = ($_.Exception.Message -match 'no published desktop release found') }
     Assert-True $threw 'Missing desktop release should fail cleanly'
     Assert-True ($script:Calls.Count -eq 0 -and -not (Test-Path $script:ActiveFixture.InstallDir)) 'No side effects when no release found'
+
+    # 10. Preserve existing install when extraction fails (corrupt zip with matching checksum).
+    Reset-InstallerEnv
+    $script:ActiveFixture = New-TestFixture -Name 't10'
+    New-Item -ItemType Directory -Path $script:ActiveFixture.InstallDir -Force | Out-Null
+    Set-Content -Path (Join-Path $script:ActiveFixture.InstallDir 'Aerial.exe') -Value 'existing-good-binary' -NoNewline
+    $corruptArchive = Join-Path $script:ActiveFixture.ReleasesDir 'Aerial-windows-amd64.zip'
+    Set-Content -Path $corruptArchive -Value 'not-a-valid-zip' -NoNewline
+    $corruptHash = (Get-FileHash -Path $corruptArchive -Algorithm SHA256).Hash.ToLowerInvariant()
+    Set-Content -Path (Join-Path $script:ActiveFixture.ReleasesDir 'SHA256SUMS') -Value "$corruptHash  Aerial-windows-amd64.zip"
+    $script:MockPlatform = [pscustomobject]@{ Platform = 'Win32NT'; Major = 10; Build = 22631 }
+    $script:MockArch = 'X64'
+    $script:MockWSL2 = $true
+    $script:RequestedUrls.Clear(); $script:Calls.Clear()
+    $env:AERIAL_RELEASE_URL = 'https://example.test'
+    $env:AERIAL_INSTALL_DIR = $script:ActiveFixture.InstallDir
+
+    $threw = $false
+    try { Install-AerialWindows | Out-Null } catch { $threw = $true }
+    Assert-True $threw 'Corrupt zip extraction should fail'
+    Assert-True ((Get-Content -Path (Join-Path $script:ActiveFixture.InstallDir 'Aerial.exe') -Raw) -eq 'existing-good-binary') 'Existing install must remain intact if extraction fails'
+    Assert-True ($script:Calls.Count -eq 0) 'Stop-AerialProcess should not run before extraction succeeds'
+
+    # 11. Refuse to install into a root directory.
+    Reset-InstallerEnv
+    $script:ActiveFixture = New-TestFixture -Name 't11'
+    $script:MockPlatform = [pscustomobject]@{ Platform = 'Win32NT'; Major = 10; Build = 22631 }
+    $script:MockArch = 'X64'
+    $script:MockWSL2 = $true
+    $script:RequestedUrls.Clear(); $script:Calls.Clear()
+    $env:AERIAL_RELEASE_URL = 'https://example.test'
+    $env:AERIAL_INSTALL_DIR = [System.IO.Path]::GetPathRoot($tmpRoot)
+
+    $threw = $false
+    try { Install-AerialWindows | Out-Null } catch { $threw = ($_.Exception.Message -match 'refusing to install into root directory') }
+    Assert-True $threw 'Root install directory should be rejected'
 
     Write-Output 'PASS: install-windows_test.ps1'
 } finally {
