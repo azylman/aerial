@@ -1060,7 +1060,6 @@ func (r *FactsAPIResponse) UnmarshalJSON(data []byte) error {
 type ScheduleSummaryMetrics struct {
 	TotalActive    int     `json:"total_active"`
 	CronCount      int     `json:"cron_count"`
-	HeartbeatCount int     `json:"heartbeat_count,omitempty"`
 	OneShotCount   int     `json:"one_shot_count"`
 	TotalRuns24h   int     `json:"total_runs_24h"`
 	NextRunAt      *string `json:"next_run_at,omitempty"`
@@ -1080,6 +1079,7 @@ type CronSchedule struct {
 	NextRunAt       time.Time `json:"next_run_at"`
 	Enabled         bool      `json:"enabled"`
 	CreatedAt       time.Time `json:"created_at"`
+	Silent          bool      `json:"silent,omitempty"`
 	Agent           string    `json:"agent,omitempty"`
 }
 
@@ -1099,7 +1099,6 @@ type SchedulesAPIResponse struct {
 	SystemTime time.Time              `json:"system_time,omitempty"`
 	Summary    ScheduleSummaryMetrics `json:"summary"`
 	Crons      []CronSchedule         `json:"crons"`
-	Heartbeats []CronSchedule         `json:"heartbeats,omitempty"`
 	OneShots   []OneShotSchedule      `json:"one_shots"`
 	Error      string                 `json:"error,omitempty"`
 }

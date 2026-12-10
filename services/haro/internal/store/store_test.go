@@ -54,11 +54,6 @@ func mustInsertOneShot(ctx context.Context, t *testing.T, db *sql.DB, s model.On
 	require.NoError(t, InsertOneShotSchedule(ctx, db, s), "InsertOneShotSchedule")
 }
 
-func mustInsertHeartbeat(ctx context.Context, t *testing.T, db *sql.DB, h model.HeartbeatSchedule) {
-	t.Helper()
-	require.NoError(t, InsertHeartbeatSchedule(ctx, db, h), "InsertHeartbeatSchedule")
-}
-
 func mustCreateRun(ctx context.Context, t *testing.T, db *sql.DB, r model.ScheduleRun) {
 	t.Helper()
 	require.NoError(t, CreateScheduleRun(ctx, db, r), "CreateScheduleRun")
@@ -94,23 +89,22 @@ func TestFindEarliestNextRun(t *testing.T) {
 	mid := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	late := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	tests := []struct {
-		name       string
-		crons      []model.CronSchedule
-		heartbeats []model.HeartbeatSchedule
-		oneshots   []model.OneShotSchedule
-		wantNil    bool
-		want       time.Time
+		name     string
+		crons    []model.CronSchedule
+		oneshots []model.OneShotSchedule
+		wantNil  bool
+		want     time.Time
 	}{
-		{"all empty", nil, nil, nil, true, time.Time{}},
-		{"zero times ignored", []model.CronSchedule{{ID: "c"}}, nil, nil, true, time.Time{}},
-		{"single cron", []model.CronSchedule{{ID: "c", NextRunAt: mid}}, nil, nil, false, mid},
-		{"heartbeat earliest", []model.CronSchedule{{ID: "c", NextRunAt: late}}, []model.HeartbeatSchedule{{ID: "h", NextRunAt: early}}, nil, false, early},
-		{"oneshot earliest", []model.CronSchedule{{ID: "c", NextRunAt: mid}}, []model.HeartbeatSchedule{{ID: "h", NextRunAt: late}}, []model.OneShotSchedule{{ID: "o", RunAt: early}}, false, early},
+		{"all empty", nil, nil, true, time.Time{}},
+		{"zero times ignored", []model.CronSchedule{{ID: "c"}}, nil, true, time.Time{}},
+		{"single cron", []model.CronSchedule{{ID: "c", NextRunAt: mid}}, nil, false, mid},
+		{"silent cron earliest", []model.CronSchedule{{ID: "c", NextRunAt: late}, {ID: "h", NextRunAt: early, Silent: true}}, nil, false, early},
+		{"oneshot earliest", []model.CronSchedule{{ID: "c", NextRunAt: mid}}, []model.OneShotSchedule{{ID: "o", RunAt: early}}, false, early},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := findEarliestNextRun(tc.crons, tc.heartbeats, tc.oneshots)
+			got := findEarliestNextRun(tc.crons, tc.oneshots)
 			if tc.wantNil {
 				assert.Nil(t, got, "findEarliestNextRun")
 				return
@@ -305,7 +299,7 @@ func TestUpdateCronSchedule(t *testing.T) {
 			if tc.closedDB {
 				_ = db.Close()
 			}
-			err := UpdateCronSchedule(ctx, database, tc.id, tc.channelID, tc.effort, tc.cronExpr, tc.prompt, tc.titlePrefix, tc.timezone, tc.nextRunAt)
+			err := UpdateCronSchedule(ctx, database, tc.id, tc.channelID, tc.effort, tc.cronExpr, tc.prompt, tc.titlePrefix, tc.timezone, tc.nextRunAt, nil, nil)
 			if tc.wantErr != "" {
 				assert.ErrorContains(t, err, tc.wantErr, "UpdateCronSchedule")
 				return
@@ -523,129 +517,57 @@ func TestDeleteByID(t *testing.T) {
 	}
 }
 
-func TestGetHeartbeatSchedule(t *testing.T) {
+func TestUpdateCronSchedule_EnabledAndSilent(t *testing.T) {
+	t.Parallel()
+	db := openStoreTestDB(t)
+	ctx := t.Context()
 	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
-	tests := []struct {
-		name         string
-		effort       string
-		timezone     string
-		id           string
-		nilDB        bool
-		wantEffort   string
-		wantTimezone string
-		wantErr      string
-	}{
-		{name: "valid effort", effort: "high", timezone: "UTC", id: "h-1", wantEffort: "high", wantTimezone: "UTC"},
-		{name: "empty effort low timezone utc", id: "h-1", wantEffort: "low", wantTimezone: "UTC"},
-		{name: "invalid effort low", effort: "bogus", timezone: "UTC", id: "h-1", wantEffort: "low", wantTimezone: "UTC"},
-		{name: "empty id", wantErr: "schedule_id cannot be empty"},
-		{name: "not found", id: "missing", wantErr: `heartbeat schedule "missing" not found`},
-		{name: "nil db", id: "h-1", nilDB: true, wantErr: "database is nil"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			db := openStoreTestDB(t)
-			ctx := context.Background()
-			mustInsertHeartbeat(ctx, t, db, model.HeartbeatSchedule{ID: "h-1", TargetID: "t", CronExpr: "0 * * * *", Prompt: "p", Timezone: tc.timezone, NextRunAt: now, Enabled: true, Effort: tc.effort})
-			got, err := GetHeartbeatSchedule(ctx, scheduleCaseDB(db, tc.nilDB, false), tc.id)
-			if assertScheduleErr(t, err, tc.wantErr) {
-				return
-			}
-			assert.Equal(t, tc.wantEffort, got.Effort, "Effort")
-			assert.Equal(t, tc.wantTimezone, got.Timezone, "Timezone")
-			assert.Nil(t, got.LastCompletedAt, "LastCompletedAt")
-		})
-	}
+	mustInsertCron(ctx, t, db, model.CronSchedule{ID: "c-flags", TargetID: "t", CronExpr: "0 0 * * *", Prompt: "orig", Timezone: "UTC", NextRunAt: now, Enabled: true, Effort: "low"})
+
+	disabled := false
+	silent := true
+	require.NoError(t, UpdateCronSchedule(ctx, db, "c-flags", nil, nil, nil, nil, nil, nil, nil, &disabled, &silent))
+
+	got, err := GetCronSchedule(ctx, db, "c-flags")
+	require.NoError(t, err)
+	assert.False(t, got.Enabled)
+	assert.True(t, got.Silent)
 }
 
-func TestListHeartbeatSchedules(t *testing.T) {
-	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
-	tests := []struct {
-		name     string
-		targetID string
-		nilDB    bool
-		wantIDs  []string
-		wantErr  string
-	}{
-		{name: "filtered by target", targetID: "t", wantIDs: []string{"h-1"}},
-		{name: "unknown target empty", targetID: "nope"},
-		{name: "nil db", targetID: "t", nilDB: true, wantErr: "database is nil"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			db := openStoreTestDB(t)
-			ctx := context.Background()
-			mustInsertHeartbeat(ctx, t, db, model.HeartbeatSchedule{ID: "h-1", TargetID: "t", CronExpr: "0 * * * *", Prompt: "p", Timezone: "UTC", NextRunAt: now, Enabled: true})
-			listed, err := ListHeartbeatSchedules(ctx, scheduleCaseDB(db, tc.nilDB, false), tc.targetID)
-			if assertScheduleErr(t, err, tc.wantErr) {
-				return
-			}
-			ids := make([]string, 0, len(listed))
-			for _, h := range listed {
-				ids = append(ids, h.ID)
-			}
-			assert.Equal(t, strings.Join(tc.wantIDs, ","), strings.Join(ids, ","), "ListHeartbeatSchedules IDs")
-		})
-	}
-}
+func TestSyncLegacyHeartbeats(t *testing.T) {
+	t.Parallel()
+	db := openStoreTestDB(t)
+	ctx := t.Context()
+	t1 := time.Date(2026, 3, 4, 5, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 3, 4, 6, 0, 0, 0, time.UTC)
+	t3 := time.Date(2026, 3, 4, 7, 0, 0, 0, time.UTC)
 
-func TestInsertHeartbeatSchedule(t *testing.T) {
-	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
-	tests := []struct {
-		name    string
-		row     model.HeartbeatSchedule
-		nilDB   bool
-		wantErr string
-	}{
-		{name: "inserts row", row: model.HeartbeatSchedule{ID: "h-1", TargetID: "t", CronExpr: "0 * * * *", Prompt: "p", NextRunAt: now, Enabled: true}},
-		{name: "nil db", row: model.HeartbeatSchedule{ID: "h-1"}, nilDB: true, wantErr: "database is nil"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			db := openStoreTestDB(t)
-			ctx := context.Background()
-			if assertScheduleErr(t, InsertHeartbeatSchedule(ctx, scheduleCaseDB(db, tc.nilDB, false), tc.row), tc.wantErr) {
-				return
-			}
-			got, err := GetHeartbeatSchedule(ctx, db, tc.row.ID)
-			require.NoError(t, err, "GetHeartbeatSchedule")
-			assert.Equal(t, tc.row.TargetID, got.TargetID, "TargetID")
-			assert.Equal(t, tc.row.CronExpr, got.CronExpr, "CronExpr")
-		})
-	}
-}
+	_, err := db.ExecContext(ctx, `INSERT INTO heartbeat_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, effort, next_run_at, enabled, created_at, last_completed_at) VALUES ($1, 'aerial', 'ch-1', 'HB', '*/5 * * * *', 'check', 'UTC', 'low', $2, TRUE, $3, $4)`, "hb-legacy-1", t2, t1, t1)
+	require.NoError(t, err)
 
-func TestUpdateHeartbeatSchedule(t *testing.T) {
-	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
-	tests := []struct {
-		name       string
-		id         string
-		effort     string
-		prompt     string
-		wantErr    string
-		wantPrompt string
-	}{
-		{"replaces row", "h-1", "high", "new prompt", "", "new prompt"},
-		{"invalid effort errors", "h-1", "bogus", "p", "invalid effort tier", ""},
-		{"unknown id not found", "missing", "low", "p", `heartbeat schedule "missing" not found`, ""},
-		{"empty id errors", "", "low", "p", "schedule_id cannot be empty", ""},
+	// Pre-seed a conflicting row with edited/disabled fields, older next_run_at, and newer last_completed_at.
+	mustInsertCron(ctx, t, db, model.CronSchedule{ID: "hb-legacy-1", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "Edited", CronExpr: "*/15 * * * *", Prompt: "updated prompt", Timezone: "America/Los_Angeles", NextRunAt: t1, Enabled: false, Effort: "high", Silent: true, LastCompletedAt: &t3})
+
+	require.NoError(t, SyncLegacyHeartbeats(ctx, db))
+	// Idempotent second call.
+	require.NoError(t, SyncLegacyHeartbeats(ctx, db))
+
+	got, err := GetCronSchedule(ctx, db, "hb-legacy-1")
+	require.NoError(t, err)
+	assert.True(t, got.Silent)
+	assert.False(t, got.Enabled, "SyncLegacyHeartbeats must not re-enable a disabled schedule")
+	assert.Equal(t, "Edited", got.TitlePrefix)
+	assert.Equal(t, "*/15 * * * *", got.CronExpr)
+	assert.Equal(t, "updated prompt", got.Prompt)
+	assert.Equal(t, "America/Los_Angeles", got.Timezone)
+	assert.Equal(t, "high", got.Effort)
+	assert.True(t, got.NextRunAt.Equal(t2), "NextRunAt = %v, want %v", got.NextRunAt, t2)
+	if assert.NotNil(t, got.LastCompletedAt) {
+		assert.True(t, got.LastCompletedAt.Equal(t3), "LastCompletedAt = %v, want %v", got.LastCompletedAt, t3)
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			db := openStoreTestDB(t)
-			ctx := context.Background()
-			mustInsertHeartbeat(ctx, t, db, model.HeartbeatSchedule{ID: "h-1", TargetID: "t", CronExpr: "0 * * * *", Prompt: "orig", Timezone: "UTC", NextRunAt: now, Enabled: true, Effort: "low"})
-			err := UpdateHeartbeatSchedule(ctx, db, model.HeartbeatSchedule{ID: tc.id, TargetID: "t", CronExpr: "0 * * * *", Prompt: tc.prompt, Timezone: "UTC", NextRunAt: now, Enabled: true, Effort: tc.effort})
-			if tc.wantErr != "" {
-				assert.ErrorContains(t, err, tc.wantErr, "UpdateHeartbeatSchedule")
-				return
-			}
-			require.NoError(t, err, "UpdateHeartbeatSchedule")
-			got, err := GetHeartbeatSchedule(ctx, db, "h-1")
-			require.NoError(t, err, "GetHeartbeatSchedule")
-			assert.Equal(t, tc.wantPrompt, got.Prompt, "Prompt")
-		})
-	}
+
+	// Nil DB returns error.
+	assert.ErrorContains(t, SyncLegacyHeartbeats(ctx, nil), "database is nil")
 }
 
 type advanceNextRunCase struct {
@@ -655,7 +577,7 @@ type advanceNextRunCase struct {
 	wantErr string
 }
 
-// advanceNextRunCases are the shared rows for the cron and heartbeat Advance*NextRun wrappers.
+// advanceNextRunCases are the shared rows for AdvanceCronNextRun.
 func advanceNextRunCases(dueID, kind string) []advanceNextRunCase {
 	return []advanceNextRunCase{
 		{name: "advance moves next run", id: dueID},
@@ -665,11 +587,10 @@ func advanceNextRunCases(dueID, kind string) []advanceNextRunCase {
 	}
 }
 
-// seedAdvanceSchedules inserts one cron (c-due) and one heartbeat (h-due) due at past.
+// seedAdvanceSchedules inserts one cron (c-due) due at past.
 func seedAdvanceSchedules(ctx context.Context, t *testing.T, db *sql.DB, past time.Time) {
 	t.Helper()
 	mustInsertCron(ctx, t, db, model.CronSchedule{ID: "c-due", TargetID: "t", CronExpr: "0 0 * * *", Prompt: "p", Timezone: "UTC", NextRunAt: past, Enabled: true})
-	mustInsertHeartbeat(ctx, t, db, model.HeartbeatSchedule{ID: "h-due", TargetID: "t", CronExpr: "0 * * * *", Prompt: "p", Timezone: "UTC", NextRunAt: past, Enabled: true})
 }
 
 // runAdvanceNextRunCases moves dueID's next run with advance and reads it back with read.
@@ -702,34 +623,24 @@ func TestAdvanceCronNextRun(t *testing.T) {
 	})
 }
 
-func TestAdvanceHeartbeatNextRun(t *testing.T) {
-	runAdvanceNextRunCases(t, "h-due", "heartbeat", AdvanceHeartbeatNextRun, func(ctx context.Context, db *sql.DB, id string) (time.Time, error) {
-		hb, err := GetHeartbeatSchedule(ctx, db, id)
-		if err != nil {
-			return time.Time{}, err
-		}
-		return hb.NextRunAt, nil
-	})
-}
-
-func seedWatermarkHeartbeat(ctx context.Context, t *testing.T, db *sql.DB, now time.Time, preset bool) {
+func seedWatermarkCron(ctx context.Context, t *testing.T, db *sql.DB, now time.Time, preset bool) {
 	t.Helper()
-	mustInsertHeartbeat(ctx, t, db, model.HeartbeatSchedule{ID: "h-1", TargetID: "t", CronExpr: "0 * * * *", Prompt: "p", Timezone: "UTC", NextRunAt: now, Enabled: true})
+	mustInsertCron(ctx, t, db, model.CronSchedule{ID: "h-1", TargetID: "t", CronExpr: "0 * * * *", Prompt: "p", Timezone: "UTC", NextRunAt: now, Enabled: true, Silent: true})
 	if preset {
-		require.NoError(t, AdvanceHeartbeatLastCompletedAt(ctx, db, "h-1", now), "AdvanceHeartbeatLastCompletedAt")
+		require.NoError(t, AdvanceCronLastCompletedAt(ctx, db, "h-1", now), "AdvanceCronLastCompletedAt")
 	}
 }
 
 func verifyWatermark(ctx context.Context, t *testing.T, db *sql.DB, want time.Time) {
 	t.Helper()
-	got, err := GetHeartbeatSchedule(ctx, db, "h-1")
-	require.NoError(t, err, "GetHeartbeatSchedule")
+	got, err := GetCronSchedule(ctx, db, "h-1")
+	require.NoError(t, err, "GetCronSchedule")
 	if assert.NotNil(t, got.LastCompletedAt, "LastCompletedAt") {
 		assert.True(t, got.LastCompletedAt.Equal(want), "LastCompletedAt = %v, want %v", got.LastCompletedAt, want)
 	}
 }
 
-func TestAdvanceHeartbeatLastCompletedAt(t *testing.T) {
+func TestAdvanceCronLastCompletedAt(t *testing.T) {
 	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	tests := []struct {
 		name      string
@@ -741,7 +652,7 @@ func TestAdvanceHeartbeatLastCompletedAt(t *testing.T) {
 	}{
 		{name: "sets watermark", id: "h-1", completed: now},
 		{name: "monotonic keeps later", id: "h-1", completed: now.Add(-time.Hour), preset: true},
-		{name: "unknown id not found", id: "missing", completed: now, wantErr: `heartbeat schedule "missing" not found`},
+		{name: "unknown id not found", id: "missing", completed: now, wantErr: `cron schedule "missing" not found`},
 		{name: "empty id", completed: now, wantErr: "schedule_id cannot be empty"},
 		{name: "nil db", id: "h-1", completed: now, nilDB: true, wantErr: "database is nil"},
 	}
@@ -749,8 +660,8 @@ func TestAdvanceHeartbeatLastCompletedAt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			db := openStoreTestDB(t)
 			ctx := context.Background()
-			seedWatermarkHeartbeat(ctx, t, db, now, tc.preset)
-			if assertScheduleErr(t, AdvanceHeartbeatLastCompletedAt(ctx, scheduleCaseDB(db, tc.nilDB, false), tc.id, tc.completed), tc.wantErr) {
+			seedWatermarkCron(ctx, t, db, now, tc.preset)
+			if assertScheduleErr(t, AdvanceCronLastCompletedAt(ctx, scheduleCaseDB(db, tc.nilDB, false), tc.id, tc.completed), tc.wantErr) {
 				return
 			}
 			verifyWatermark(ctx, t, db, now)
@@ -762,7 +673,6 @@ func seedSharedSchedules(ctx context.Context, t *testing.T, db *sql.DB, id strin
 	t.Helper()
 	mustInsertCron(ctx, t, db, model.CronSchedule{ID: id, TargetID: "t", CronExpr: "0 0 * * *", Prompt: "p", NextRunAt: now, Enabled: true})
 	mustInsertOneShot(ctx, t, db, model.OneShotSchedule{ID: id, ThreadID: "th", Prompt: "p", RunAt: now})
-	mustInsertHeartbeat(ctx, t, db, model.HeartbeatSchedule{ID: id, TargetID: "t", CronExpr: "0 * * * *", Prompt: "p", NextRunAt: now, Enabled: true})
 	_, err := db.ExecContext(ctx, `INSERT INTO event_triggers (id, channel_id, source, target, event_type, prompt, effort, created_at, persistent) VALUES ($1, 'ch', 'vanadis_build', 't', 'ev', 'p', 'medium', $2, FALSE)`, id, now)
 	require.NoError(t, err, "seed event trigger")
 }
@@ -836,7 +746,7 @@ func TestGetScheduleAgent(t *testing.T) {
 			case "oneshot":
 				mustInsertOneShot(ctx, t, db, model.OneShotSchedule{ID: tc.id, ThreadID: "th", Prompt: "p", RunAt: now, Agent: tc.seedAgent})
 			case "heartbeat":
-				mustInsertHeartbeat(ctx, t, db, model.HeartbeatSchedule{ID: tc.id, TargetID: "t", CronExpr: "0 * * * *", Prompt: "p", NextRunAt: now, Enabled: true, Agent: tc.seedAgent})
+				mustInsertCron(ctx, t, db, model.CronSchedule{ID: tc.id, TargetID: "t", CronExpr: "0 * * * *", Prompt: "p", NextRunAt: now, Enabled: true, Silent: true, Agent: tc.seedAgent})
 			case "event":
 				require.NoError(t, InsertEventTrigger(ctx, db, model.EventTrigger{ID: tc.id, ChannelID: "ch", Source: "flux", Target: "t", EventType: "ev", Prompt: "p", Agent: tc.seedAgent}), "InsertEventTrigger")
 			}
@@ -866,21 +776,20 @@ func TestMultiAgentScheduleFiltering(t *testing.T) {
 	mustInsertOneShot(ctx, t, db, model.OneShotSchedule{ID: "s-alpha", ThreadID: "th", Prompt: "p1", RunAt: now, Agent: "agent-alpha"})
 	mustInsertOneShot(ctx, t, db, model.OneShotSchedule{ID: "s-beta", ThreadID: "th", Prompt: "p2", RunAt: now, Agent: "agent-beta"})
 
-	mustInsertHeartbeat(ctx, t, db, model.HeartbeatSchedule{ID: "h-alpha", TargetID: "t", CronExpr: "0 * * * *", Prompt: "p1", NextRunAt: now, Enabled: true, Agent: "agent-alpha"})
-	mustInsertHeartbeat(ctx, t, db, model.HeartbeatSchedule{ID: "h-beta", TargetID: "t", CronExpr: "0 * * * *", Prompt: "p2", NextRunAt: now, Enabled: true, Agent: "agent-beta"})
+	mustInsertCron(ctx, t, db, model.CronSchedule{ID: "h-alpha", TargetID: "t", CronExpr: "0 * * * *", Prompt: "p1", NextRunAt: now, Enabled: true, Silent: true, Agent: "agent-alpha"})
+	mustInsertCron(ctx, t, db, model.CronSchedule{ID: "h-beta", TargetID: "t", CronExpr: "0 * * * *", Prompt: "p2", NextRunAt: now, Enabled: true, Silent: true, Agent: "agent-beta"})
 
 	tests := []struct {
 		name        string
 		agentFilter string
 		wantCrons   int
 		wantOneshot int
-		wantHB      int
 	}{
-		{"filter agent-alpha", "agent-alpha", 1, 1, 1},
-		{"filter agent-beta", "agent-beta", 1, 1, 1},
-		{"wildcard filter all", "*", 2, 2, 2},
-		{"empty filter all", "", 2, 2, 2},
-		{"non-existent agent", "agent-none", 0, 0, 0},
+		{"filter agent-alpha", "agent-alpha", 2, 1},
+		{"filter agent-beta", "agent-beta", 2, 1},
+		{"wildcard filter all", "*", 4, 2},
+		{"empty filter all", "", 4, 2},
+		{"non-existent agent", "agent-none", 0, 0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -890,14 +799,10 @@ func TestMultiAgentScheduleFiltering(t *testing.T) {
 			oneshots, err := ListOneShotSchedules(ctx, db, "", tc.agentFilter)
 			require.NoError(t, err, "ListOneShotSchedules")
 			assert.Len(t, oneshots, tc.wantOneshot, "ListOneShotSchedules count")
-			hbs, err := ListHeartbeatSchedules(ctx, db, "", tc.agentFilter)
-			require.NoError(t, err, "ListHeartbeatSchedules")
-			assert.Len(t, hbs, tc.wantHB, "ListHeartbeatSchedules count")
 			metrics, err := GetScheduleSummaryMetrics(ctx, db, tc.agentFilter)
 			require.NoError(t, err, "GetScheduleSummaryMetrics")
 			assert.Equal(t, tc.wantCrons, metrics.CronCount, "summary metrics CronCount")
 			assert.Equal(t, tc.wantOneshot, metrics.OneShotCount, "summary metrics OneShotCount")
-			assert.Equal(t, tc.wantHB, metrics.HeartbeatCount, "summary metrics HeartbeatCount")
 		})
 	}
 }

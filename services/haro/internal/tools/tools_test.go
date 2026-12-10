@@ -158,9 +158,9 @@ func TestFormatSchedulesSummary_Table(t *testing.T) {
 			[]string{"[ONE_SHOT]", "o1"},
 		},
 		{
-			"heartbeat only",
-			ListSchedulesOutput{Heartbeats: []model.HeartbeatSchedule{{ID: "h1", TargetID: "ch", CronExpr: "0 * * * *", Effort: "high", NextRunAt: now}}},
-			[]string{"[HEARTBEAT]", "h1"},
+			"silent recurring only",
+			ListSchedulesOutput{Recurring: []model.CronSchedule{{ID: "h1", TargetID: "ch", CronExpr: "0 * * * *", Effort: "high", NextRunAt: now, Silent: true}}},
+			[]string{"[RECURRING]", "h1", "Silent: true"},
 		},
 	}
 	for _, tc := range tests {
@@ -310,11 +310,11 @@ func seedToolSchedules(t *testing.T, db *sql.DB) {
 		_, err := db.Exec(stmt, now, now)
 		require.NoError(t, err, "raw insert")
 	}
-	for _, hb := range []model.HeartbeatSchedule{
-		{ID: "hb-list", TargetID: "ch-hb-list", CronExpr: "0 0 * * *", Prompt: "hb-p", NextRunAt: now, Enabled: true},
-		{ID: "hb-get", TargetID: "ch-hb-get", CronExpr: "0 0 * * *", Prompt: "hb-p", NextRunAt: now, Enabled: true},
+	for _, hb := range []model.CronSchedule{
+		{ID: "hb-list", TargetID: "ch-hb-list", CronExpr: "0 0 * * *", Prompt: "hb-p", NextRunAt: now, Enabled: true, Silent: true},
+		{ID: "hb-get", TargetID: "ch-hb-get", CronExpr: "0 0 * * *", Prompt: "hb-p", NextRunAt: now, Enabled: true, Silent: true},
 	} {
-		require.NoError(t, store.InsertHeartbeatSchedule(context.Background(), db, hb), "InsertHeartbeatSchedule")
+		require.NoError(t, store.InsertCronSchedule(context.Background(), db, hb), "InsertCronSchedule")
 	}
 }
 
@@ -324,18 +324,17 @@ func TestToolHandler_ListSchedules(t *testing.T) {
 	seedToolSchedules(t, db)
 	ctx := context.Background()
 	tests := []struct {
-		name           string
-		args           ListSchedulesArgs
-		closedDB       bool
-		wantRecurring  int
-		wantOneShot    int
-		wantHeartbeats int
-		wantEffort     string
-		wantErr        string
+		name          string
+		args          ListSchedulesArgs
+		closedDB      bool
+		wantRecurring int
+		wantOneShot   int
+		wantEffort    string
+		wantErr       string
 	}{
-		{name: "unfiltered lists all", wantRecurring: 1, wantOneShot: 2, wantHeartbeats: 2},
+		{name: "unfiltered lists all", wantRecurring: 3, wantOneShot: 2},
 		{name: "empty stored effort reads medium", args: ListSchedulesArgs{TargetID: "ch-raw"}, wantRecurring: 1, wantOneShot: 1, wantEffort: "medium"},
-		{name: "heartbeat target", args: ListSchedulesArgs{TargetID: "ch-hb-list"}, wantHeartbeats: 1},
+		{name: "silent cron target", args: ListSchedulesArgs{TargetID: "ch-hb-list"}, wantRecurring: 1},
 		{name: "closed db", args: ListSchedulesArgs{TargetID: "t"}, closedDB: true, wantErr: "failed to query recurring schedules"},
 	}
 	for _, tc := range tests {
@@ -348,7 +347,6 @@ func TestToolHandler_ListSchedules(t *testing.T) {
 			require.NoError(t, err, "ListSchedules")
 			require.Len(t, out.Recurring, tc.wantRecurring, "ListSchedules recurring")
 			require.Len(t, out.OneShot, tc.wantOneShot, "ListSchedules one-shot")
-			require.Len(t, out.Heartbeats, tc.wantHeartbeats, "ListSchedules heartbeats")
 			assertListedWithoutPrompts(t, out, tc.wantEffort)
 		})
 	}
@@ -371,9 +369,6 @@ func assertListedWithoutPrompts(t *testing.T, out ListSchedulesOutput, wantEffor
 			assert.Equal(t, wantEffort, o.Effort, "one-shot %+v effort", o)
 		}
 	}
-	for _, hb := range out.Heartbeats {
-		assert.Empty(t, hb.Prompt, "heartbeat %+v, want no prompt", hb)
-	}
 }
 
 func TestToolHandler_GetSchedule(t *testing.T) {
@@ -391,7 +386,7 @@ func TestToolHandler_GetSchedule(t *testing.T) {
 	}{
 		{name: "recurring", id: "c-empty", wantType: "recurring", wantPrompt: "p"},
 		{name: "one-shot", id: "o-empty", wantType: "one_shot", wantPrompt: "p"},
-		{name: "heartbeat", id: "hb-get", wantType: "heartbeat", wantPrompt: "hb-p"},
+		{name: "silent recurring", id: "hb-get", wantType: "recurring", wantPrompt: "hb-p"},
 		{name: "empty schedule_id", id: "  ", wantErr: "'schedule_id' is required"},
 		{name: "missing schedule", id: "missing-id", wantErr: `schedule with ID "missing-id" not found`},
 		{name: "closed db", id: "c1", closedDB: true, wantErr: "failed to query recurring schedule c1"},
@@ -411,8 +406,6 @@ func TestToolHandler_GetSchedule(t *testing.T) {
 				prompt = out.Recurring.Prompt
 			case out.OneShot != nil:
 				prompt = out.OneShot.Prompt
-			case out.Heartbeat != nil:
-				prompt = out.Heartbeat.Prompt
 			}
 			assert.Equal(t, tc.wantPrompt, prompt, "prompt")
 		})

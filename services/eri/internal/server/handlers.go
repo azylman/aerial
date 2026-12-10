@@ -24,7 +24,6 @@ import (
 	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/httpkit"
-	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/pkg/strutil"
@@ -33,7 +32,6 @@ import (
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
 	"github.com/azylman/aerial/services/eri/pkg/env"
-	"github.com/azylman/aerial/services/eri/pkg/githubproxy"
 	"github.com/azylman/aerial/services/eri/pkg/llmcall"
 	"github.com/azylman/aerial/services/eri/pkg/mcp"
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
@@ -334,106 +332,6 @@ func requireGetWithStore(w http.ResponseWriter, r *http.Request, storeNil bool) 
 	return true
 }
 
-// newTranscriptsProxyClient sends the ServiceAccount token read from tokenPath (empty means
-// k8sauth.DefaultTokenPath) on proxied transcripts indexer requests.
-func newTranscriptsProxyClient(tokenPath string) *http.Client {
-	return &http.Client{
-		Timeout:   15 * time.Second,
-		Transport: k8sauth.NewServiceAccountTransport(http.DefaultTransport, tokenPath),
-	}
-}
-
-func resolveTranscriptsIndexerURL(cfg *config.Config, pool *queue.WorkerPool) string {
-	if pool != nil && strings.TrimSpace(pool.TranscriptsIndexerURL) != "" {
-		return strings.TrimRight(strings.TrimSpace(pool.TranscriptsIndexerURL), "/")
-	}
-	if cfg != nil {
-		if cur := cfg.Current(); cur != nil && strings.TrimSpace(cur.Transcripts.IndexerURL) != "" {
-			return strings.TrimRight(strings.TrimSpace(cur.Transcripts.IndexerURL), "/")
-		}
-	}
-	return ""
-}
-
-func proxyTranscriptRequest(w http.ResponseWriter, r *http.Request, client *http.Client, indexerURL, upstreamPath string) {
-	targetURL := strings.TrimRight(indexerURL, "/") + upstreamPath
-	if r.URL.RawQuery != "" {
-		targetURL += "?" + r.URL.RawQuery
-	}
-
-	proxyReq, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL, r.Body)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "Failed to create proxy request: "+err.Error())
-		return
-	}
-
-	for k, vv := range r.Header {
-		if strings.EqualFold(k, "Connection") ||
-			strings.EqualFold(k, "Transfer-Encoding") ||
-			strings.EqualFold(k, "Authorization") ||
-			strings.EqualFold(k, "Proxy-Authorization") ||
-			strings.EqualFold(k, "Cookie") ||
-			strings.EqualFold(k, "Set-Cookie") ||
-			strings.EqualFold(k, "X-Api-Key") {
-			continue
-		}
-		for _, v := range vv {
-			proxyReq.Header.Add(k, v)
-		}
-	}
-
-	resp, err := client.Do(proxyReq)
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, "Upstream proxy error: "+err.Error())
-		return
-	}
-	defer resp.Body.Close()
-
-	githubproxy.StreamResponse(w, resp)
-}
-
-func handleTranscriptsSearch(client *http.Client, indexerURL string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			writeErr(w, http.StatusMethodNotAllowed, "Method not allowed")
-			return
-		}
-		if strings.TrimSpace(indexerURL) != "" {
-			proxyTranscriptRequest(w, r, client, indexerURL, "/transcripts/search")
-			return
-		}
-		writeErr(w, http.StatusServiceUnavailable, "transcripts indexer is not configured")
-	}
-}
-
-func handleTranscriptsStats(client *http.Client, indexerURL string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			writeErr(w, http.StatusMethodNotAllowed, "Method not allowed")
-			return
-		}
-		if strings.TrimSpace(indexerURL) != "" {
-			proxyTranscriptRequest(w, r, client, indexerURL, "/transcripts/stats")
-			return
-		}
-		writeErr(w, http.StatusServiceUnavailable, "transcripts indexer is not configured")
-	}
-}
-
-func handleTranscriptsSteps(client *http.Client, indexerURL string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			writeErr(w, http.StatusMethodNotAllowed, "Method not allowed")
-			return
-		}
-		if strings.TrimSpace(indexerURL) != "" {
-			proxyTranscriptRequest(w, r, client, indexerURL, "/transcripts/steps")
-			return
-		}
-		writeErr(w, http.StatusServiceUnavailable, "transcripts indexer is not configured")
-	}
-}
-
 func setNoCacheJSONHeaders(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
@@ -711,15 +609,14 @@ func (rec *statusRecorder) Flush() {
 func normalizeRoute(path string) string {
 	switch {
 	case path == "/prompt", path == "/metrics", path == "/internal/llm",
+		path == "/discord/message",
 		path == "/internal/discord/message", path == "/internal/discord/interaction",
 		path == env.ApprovalsMCPPath:
 		return path
 	case path == "/health" || path == "/healthz":
 		return "/health"
-	case path == "/voice/ask" || path == "/api/voice/ask":
+	case path == "/voice/ask":
 		return "/voice/ask"
-	case strings.HasPrefix(path, "/transcripts/") || strings.HasPrefix(path, "/api/transcripts"):
-		return "/transcripts"
 	case path == "/tasks" || strings.HasPrefix(path, "/tasks/"):
 		return "/tasks"
 	case strings.HasPrefix(path, "/internal/cards/"):
@@ -764,26 +661,7 @@ func SetupBrainMux(store db.Store, pool *queue.WorkerPool, agentName string) *ht
 		return pool.EventBus()
 	}, agentName)
 
-	var cfg *config.Config
-	if pool != nil && pool.AppConfig() != nil {
-		cfg = pool.AppConfig()
-	} else {
-		cfg = config.ActiveConfig()
-	}
 	mux.HandleFunc("/voice/ask", handleVoiceAsk(pool))
-	mux.HandleFunc("/api/voice/ask", handleVoiceAsk(pool))
-	indexerURL := resolveTranscriptsIndexerURL(cfg, pool)
-	transcriptsClient := newTranscriptsProxyClient(pool.SATokenPath())
-	searchHandler := handleTranscriptsSearch(transcriptsClient, indexerURL)
-	statsHandler := handleTranscriptsStats(transcriptsClient, indexerURL)
-	stepsHandler := handleTranscriptsSteps(transcriptsClient, indexerURL)
-
-	mux.HandleFunc("/transcripts/search", searchHandler)
-	mux.HandleFunc("/api/transcripts/search", searchHandler)
-	mux.HandleFunc("/transcripts/stats", statsHandler)
-	mux.HandleFunc("/api/transcripts/stats", statsHandler)
-	mux.HandleFunc("/transcripts/steps", stepsHandler)
-	mux.HandleFunc("/api/transcripts/steps", stepsHandler)
 	mux.HandleFunc("/tasks", handleTasks(store))
 	mux.HandleFunc("/internal/llm", handleInternalLLM(restateclient.ActiveRestateIngressClient()))
 	mcp.NewApprovalsMCPHandler(mcp.ApprovalsMCPConfig{

@@ -230,7 +230,7 @@ func TestHaro_MemoryBusIntegration(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 11, 14, 1, 0, 0, 0, time.UTC)
 
-	hb := model.HeartbeatSchedule{
+	hb := model.CronSchedule{
 		ID:          "hb-bus-1",
 		TargetID:    "1234567890",
 		TitlePrefix: "Bus HB",
@@ -239,8 +239,9 @@ func TestHaro_MemoryBusIntegration(t *testing.T) {
 		Timezone:    "UTC",
 		NextRunAt:   now,
 		Enabled:     true,
+		Silent:      true,
 	}
-	require.NoError(t, store.InsertHeartbeatSchedule(ctx, db, hb), "InsertHeartbeatSchedule failed")
+	require.NoError(t, store.InsertCronSchedule(ctx, db, hb), "InsertCronSchedule failed")
 
 	run := model.ScheduleRun{
 		ID:           "run-bus-1",
@@ -282,8 +283,8 @@ func TestHaro_MemoryBusIntegration(t *testing.T) {
 	require.NoError(t, err, "GetScheduleRunByDispatchID failed")
 	assert.Equal(t, "completed", updatedRun.Status)
 
-	updatedHB, err := store.GetHeartbeatSchedule(ctx, db, "hb-bus-1")
-	require.NoError(t, err, "GetHeartbeatSchedule failed")
+	updatedHB, err := store.GetCronSchedule(ctx, db, "hb-bus-1")
+	require.NoError(t, err, "GetCronSchedule failed")
 	if assert.NotNil(t, updatedHB.LastCompletedAt, "updatedHB.LastCompletedAt") {
 		assert.True(t, updatedHB.LastCompletedAt.Equal(now), "updatedHB.LastCompletedAt = %v, want %v", updatedHB.LastCompletedAt, now)
 	}

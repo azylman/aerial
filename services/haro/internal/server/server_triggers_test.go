@@ -62,14 +62,15 @@ func TestServer_Metrics_Table(t *testing.T) {
 		NextRunAt: time.Now().UTC(),
 		Enabled:   true,
 	}), "InsertCronSchedule failed")
-	require.NoError(t, store.InsertHeartbeatSchedule(ctx, server.handler.DB, model.HeartbeatSchedule{
+	require.NoError(t, store.InsertCronSchedule(ctx, server.handler.DB, model.CronSchedule{
 		ID:        "m-hb-1",
 		TargetID:  "chan-2",
 		CronExpr:  "0 0 * * *",
 		Prompt:    "heartbeat",
 		NextRunAt: time.Now().UTC(),
 		Enabled:   true,
-	}), "InsertHeartbeatSchedule failed")
+		Silent:    true,
+	}), "InsertCronSchedule failed")
 	require.NoError(t, store.InsertOneShotSchedule(ctx, server.handler.DB, model.OneShotSchedule{
 		ID:       "m-once-1",
 		ThreadID: "chan-3",
@@ -111,8 +112,7 @@ func TestServer_Metrics_Table(t *testing.T) {
 			wantStatus: http.StatusOK,
 			wantSubstrings: []string{
 				"haro_schedules_active",
-				`haro_schedules_active{schedule_type="cron"} 1`,
-				`haro_schedules_active{schedule_type="heartbeat"} 1`,
+				`haro_schedules_active{schedule_type="cron"} 2`,
 				`haro_schedules_active{schedule_type="one_shot"} 1`,
 				`haro_schedules_active{schedule_type="event_watch"} 1`,
 				"haro_schedule_runs_total",

@@ -76,16 +76,17 @@ func TestPureHelpers_BuildHeartbeatPrompt(t *testing.T) {
 	completedTime := time.Date(2026, 11, 14, 1, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name         string
-		schedule     HeartbeatSchedule
+		schedule     CronSchedule
 		wantContains []string
 	}{
 		{
 			name: "default title when empty with initial watermark",
-			schedule: HeartbeatSchedule{
+			schedule: CronSchedule{
 				ID:          "hb-1",
 				TargetID:    "1234567890",
 				TitlePrefix: "",
 				Prompt:      "Check node exporter disk",
+				Silent:      true,
 			},
 			wantContains: []string{
 				"Target Discord Channel ID for Escalations: 1234567890",
@@ -98,11 +99,12 @@ func TestPureHelpers_BuildHeartbeatPrompt(t *testing.T) {
 		},
 		{
 			name: "custom title prefix and trimmed fields with last_completed_at watermark",
-			schedule: HeartbeatSchedule{
+			schedule: CronSchedule{
 				ID:              "hb-2",
 				TargetID:        " 9876543210 ",
 				TitlePrefix:     " Disk Space Alert ",
 				Prompt:          "  Check high disk usage  ",
+				Silent:          true,
 				LastCompletedAt: &completedTime,
 			},
 			wantContains: []string{
@@ -403,7 +405,6 @@ func TestFormatCronDescription(t *testing.T) {
 type formatScheduleTestCase struct {
 	name          string
 	cronCount     int
-	hbCount       int
 	oneShotCount  int
 	wantChannelID string
 }
@@ -417,14 +418,7 @@ func assertFormatCronSchedules(t *testing.T, tc formatScheduleTestCase, formatte
 		assert.Equal(t, "Daily Report", formattedCrons[0].TitlePrefix, "cron text altered")
 		assert.Equal(t, "Check the build queue", formattedCrons[0].Prompt, "cron text altered")
 		assert.NotEmpty(t, formattedCrons[0].CronDescription, "cron description missing")
-	}
-}
-
-func assertFormatHeartbeatSchedules(t *testing.T, tc formatScheduleTestCase, formattedHBs []HeartbeatScheduleWithDesc) {
-	t.Helper()
-	require.Len(t, formattedHBs, tc.hbCount)
-	if tc.hbCount > 0 {
-		assert.Equal(t, "Heartbeat check flight status", formattedHBs[0].Prompt, "heartbeat text altered")
+		assert.True(t, formattedCrons[0].Silent, "silent flag should be preserved")
 	}
 }
 
@@ -439,7 +433,6 @@ func assertFormatOneShotSchedules(t *testing.T, tc formatScheduleTestCase, forma
 func runFormatScheduleCase(t *testing.T, tc formatScheduleTestCase) {
 	t.Helper()
 	var crons []CronSchedule
-	var hbs []HeartbeatSchedule
 	var oneshots []OneShotSchedule
 	if tc.cronCount > 0 {
 		crons = append(crons, CronSchedule{
@@ -452,19 +445,7 @@ func runFormatScheduleCase(t *testing.T, tc formatScheduleTestCase) {
 			NextRunAt:   time.Now().UTC(),
 			Enabled:     true,
 			Effort:      "low",
-		})
-	}
-	if tc.hbCount > 0 {
-		hbs = append(hbs, HeartbeatSchedule{
-			ID:          "hb-1",
-			TargetID:    tc.wantChannelID,
-			TitlePrefix: "HB Alert",
-			CronExpr:    "*/5 * * * *",
-			Prompt:      "Heartbeat check flight status",
-			Timezone:    "UTC",
-			Effort:      "high",
-			NextRunAt:   time.Now().UTC(),
-			Enabled:     true,
+			Silent:      true,
 		})
 	}
 	if tc.oneShotCount > 0 {
@@ -478,14 +459,13 @@ func runFormatScheduleCase(t *testing.T, tc formatScheduleTestCase) {
 	}
 
 	assertFormatCronSchedules(t, tc, FormatCronSchedulesWithDesc(crons))
-	assertFormatHeartbeatSchedules(t, tc, FormatHeartbeatSchedulesWithDesc(hbs))
 	assertFormatOneShotSchedules(t, tc, FormatOneShotSchedulesJSON(oneshots))
 }
 
 func TestFormatScheduleHelpers(t *testing.T) {
 	tests := []formatScheduleTestCase{
-		{"empty slices", 0, 0, 0, ""},
-		{"populated slices", 1, 1, 1, "chan-123"},
+		{"empty slices", 0, 0, ""},
+		{"populated slices", 1, 1, "chan-123"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

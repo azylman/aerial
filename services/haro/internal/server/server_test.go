@@ -209,14 +209,15 @@ func TestServer_HTTPEndpointsAndMCPProtocol(t *testing.T) {
 		NextRunAt: time.Now().UTC(),
 		Enabled:   true,
 	}), "InsertCronSchedule failed")
-	require.NoError(t, store.InsertHeartbeatSchedule(rpcCtx, server.handler.DB, model.HeartbeatSchedule{
+	require.NoError(t, store.InsertCronSchedule(rpcCtx, server.handler.DB, model.CronSchedule{
 		ID:        "test-hb-id",
 		TargetID:  "123",
 		CronExpr:  "0 0 * * *",
 		Prompt:    "test",
 		NextRunAt: time.Now().UTC(),
 		Enabled:   true,
-	}), "InsertHeartbeatSchedule failed")
+		Silent:    true,
+	}), "InsertCronSchedule failed")
 	require.NoError(t, store.InsertOneShotSchedule(rpcCtx, server.handler.DB, model.OneShotSchedule{
 		ID:       "test-once-id",
 		ThreadID: "123",
@@ -244,12 +245,13 @@ func TestServer_ScheduleHeartbeatPersistsExplicitFields(t *testing.T) {
 	defer ts.Close()
 	payload := `{"jsonrpc":"2.0","id":29,"method":"tools/call","params":{"name":"schedule_heartbeat","arguments":{"channel_id":"123456789012345679","cron_expr":"0 0 * * *","prompt":"monitor disk","title_prefix":"Disk Alert","timezone":"UTC","effort":"high"}}}`
 	runServerRPCCase(t, ts, serverRPCTestCase{"explicit fields persisted", payload, false, false})
-	got, err := store.ListHeartbeatSchedules(t.Context(), server.handler.DB, "123456789012345679")
-	require.NoError(t, err, "ListHeartbeatSchedules")
+	got, err := store.ListCronSchedules(t.Context(), server.handler.DB, "123456789012345679")
+	require.NoError(t, err, "ListCronSchedules")
 	require.Len(t, got, 1)
 	require.Equal(t, "Disk Alert", got[0].TitlePrefix)
 	require.Equal(t, "UTC", got[0].Timezone)
 	require.Equal(t, "high", got[0].Effort)
+	require.True(t, got[0].Silent)
 }
 
 type handleSchedulesTestCase struct {
@@ -306,7 +308,7 @@ func TestHandleSchedules_Table(t *testing.T) {
 	})
 	require.NoError(t, err, "failed to insert cron")
 
-	err = store.InsertHeartbeatSchedule(ctx, db, model.HeartbeatSchedule{
+	err = store.InsertCronSchedule(ctx, db, model.CronSchedule{
 		ID:          "hb-1",
 		TargetID:    "123456789012345678",
 		TitlePrefix: "HB Alert",
@@ -316,9 +318,10 @@ func TestHandleSchedules_Table(t *testing.T) {
 		Effort:      "medium",
 		NextRunAt:   time.Now().UTC().Add(30 * time.Minute),
 		Enabled:     true,
+		Silent:      true,
 		CreatedAt:   time.Now().UTC(),
 	})
-	require.NoError(t, err, "failed to insert heartbeat")
+	require.NoError(t, err, "failed to insert silent cron")
 
 	err = store.InsertOneShotSchedule(ctx, db, model.OneShotSchedule{
 		ID:        "os-1",
@@ -721,7 +724,7 @@ func runMCPToolAuthTest(t *testing.T, toolRPC string, rt *k8sauthtest.RoundTripp
 	ctx := context.Background()
 	require.NoError(t, store.InsertCronSchedule(ctx, server.handler.DB, model.CronSchedule{ID: "c-auth-test", TargetID: "123", CronExpr: "0 0 * * *", Prompt: "p", NextRunAt: now, Enabled: true, Agent: "agent-alpha"}), "failed to seed cron schedule")
 	require.NoError(t, store.InsertOneShotSchedule(ctx, server.handler.DB, model.OneShotSchedule{ID: "s-auth-test", ThreadID: "123", Prompt: "p", RunAt: now, Agent: "agent-alpha"}), "failed to seed one-shot schedule")
-	require.NoError(t, store.InsertHeartbeatSchedule(ctx, server.handler.DB, model.HeartbeatSchedule{ID: "h-auth-test", TargetID: "123", CronExpr: "0 0 * * *", Prompt: "p", NextRunAt: now, Enabled: true, Agent: "agent-alpha"}), "failed to seed heartbeat schedule")
+	require.NoError(t, store.InsertCronSchedule(ctx, server.handler.DB, model.CronSchedule{ID: "h-auth-test", TargetID: "123", CronExpr: "0 0 * * *", Prompt: "p", NextRunAt: now, Enabled: true, Silent: true, Agent: "agent-alpha"}), "failed to seed silent cron schedule")
 	require.NoError(t, store.InsertEventTrigger(ctx, server.handler.DB, model.EventTrigger{ID: "et-auth-test", ChannelID: "123456789012345678", Source: "flux", Target: "t", EventType: "ev", Prompt: "p", Agent: "agent-alpha"}), "failed to seed event trigger")
 
 	req, err := http.NewRequest(http.MethodPost, ts.URL+"/mcp", strings.NewReader(toolRPC))

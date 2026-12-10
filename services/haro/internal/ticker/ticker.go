@@ -118,36 +118,20 @@ const (
 
 func mapCronToRow(c *model.CronSchedule) ScheduleRow {
 	return ScheduleRow{
-		Found:        true,
-		Enabled:      c.Enabled,
-		ScheduleType: model.ScheduleTypeCron,
-		ID:           c.ID,
-		TargetID:     c.TargetID,
-		Prompt:       c.Prompt,
-		TitlePrefix:  c.TitlePrefix,
-		CronExpr:     c.CronExpr,
-		Timezone:     c.Timezone,
-		NextRunAt:    c.NextRunAt,
-		Effort:       c.Effort,
-		Agent:        c.Agent,
-	}
-}
-
-func mapHeartbeatToRow(hb *model.HeartbeatSchedule) ScheduleRow {
-	return ScheduleRow{
 		Found:           true,
-		Enabled:         hb.Enabled,
-		ScheduleType:    model.ScheduleTypeHeartbeat,
-		ID:              hb.ID,
-		TargetID:        hb.TargetID,
-		Prompt:          hb.Prompt,
-		TitlePrefix:     hb.TitlePrefix,
-		CronExpr:        hb.CronExpr,
-		Timezone:        hb.Timezone,
-		NextRunAt:       hb.NextRunAt,
-		Effort:          hb.Effort,
-		Agent:           hb.Agent,
-		LastCompletedAt: hb.LastCompletedAt,
+		Enabled:         c.Enabled,
+		ScheduleType:    model.ScheduleTypeCron,
+		ID:              c.ID,
+		TargetID:        c.TargetID,
+		Prompt:          c.Prompt,
+		TitlePrefix:     c.TitlePrefix,
+		CronExpr:        c.CronExpr,
+		Timezone:        c.Timezone,
+		NextRunAt:       c.NextRunAt,
+		Effort:          c.Effort,
+		Agent:           c.Agent,
+		Silent:          c.Silent,
+		LastCompletedAt: c.LastCompletedAt,
 	}
 }
 
@@ -161,7 +145,7 @@ func (s *HaroSchedule) loadScheduleRow(ctx context.Context, id, schedType string
 
 	now := s.now()
 
-	if schedType == model.ScheduleTypeCron || schedType == "" {
+	if schedType == model.ScheduleTypeCron || schedType == model.ScheduleTypeHeartbeat || schedType == "" {
 		c, err := store.GetCronSchedule(ctx, s.db, id)
 		if err == nil {
 			row := mapCronToRow(c)
@@ -194,20 +178,6 @@ func (s *HaroSchedule) loadScheduleRow(ctx context.Context, id, schedType string
 			}
 			return row, nil
 		} else if !errors.Is(err, sql.ErrNoRows) && !strings.Contains(err.Error(), "not found") {
-			return ScheduleRow{}, err
-		}
-	}
-
-	if schedType == model.ScheduleTypeHeartbeat || schedType == "" {
-		hb, err := store.GetHeartbeatSchedule(ctx, s.db, id)
-		if err == nil {
-			row := mapHeartbeatToRow(hb)
-			if row.NextRunAt.After(now) {
-				row.DelayMs = row.NextRunAt.Sub(now).Milliseconds()
-			}
-			return row, nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) && !strings.Contains(err.Error(), "not found") {
 			return ScheduleRow{}, err
 		}
 	}
@@ -401,7 +371,7 @@ func permanentDispatchFailure(schedType string, err error, now time.Time) (Dispa
 }
 
 func (s *HaroSchedule) dispatchScheduleStep(ctx context.Context, loaded ScheduleRow, schedType, scheduleID, idempotencyKey, runID string, now time.Time) (DispatchStepResult, error) {
-	if schedType == model.ScheduleTypeHeartbeat {
+	if schedType == model.ScheduleTypeHeartbeat || (schedType == model.ScheduleTypeCron && loaded.Silent) {
 		return s.dispatchHeartbeatStep(ctx, loaded, scheduleID, idempotencyKey, runID, now)
 	}
 	if schedType == model.ScheduleTypeOneShot && loaded.Silent {
@@ -430,7 +400,7 @@ func (s *HaroSchedule) dispatchHeartbeatStep(ctx context.Context, loaded Schedul
 		return DispatchStepResult{}, oops.In(errDomain).New("dispatcher not initialized")
 	}
 
-	hb := model.HeartbeatSchedule{
+	hb := model.CronSchedule{
 		ID:              scheduleID,
 		TargetID:        loaded.TargetID,
 		TitlePrefix:     loaded.TitlePrefix,
@@ -439,6 +409,7 @@ func (s *HaroSchedule) dispatchHeartbeatStep(ctx context.Context, loaded Schedul
 		Timezone:        loaded.Timezone,
 		Effort:          loaded.Effort,
 		Agent:           loaded.Agent,
+		Silent:          true,
 		LastCompletedAt: loaded.LastCompletedAt,
 	}
 	wrappedPrompt := model.BuildHeartbeatPrompt(hb, now)
@@ -598,7 +569,7 @@ func (s *HaroSchedule) finalizeStep(rc restate.RunContext, loaded ScheduleRow, s
 	}
 
 	if schedType == model.ScheduleTypeCron || schedType == model.ScheduleTypeHeartbeat {
-		nextRun, advErr := s.advanceRecurringSchedule(rc, loaded, schedType, scheduleID, now)
+		nextRun, advErr := s.advanceRecurringSchedule(rc, loaded, scheduleID, now)
 		if advErr != nil {
 			return FinalizeResult{}, advErr
 		}
@@ -612,16 +583,13 @@ func (s *HaroSchedule) finalizeStep(rc restate.RunContext, loaded ScheduleRow, s
 	return FinalizeResult{}, nil
 }
 
-func (s *HaroSchedule) advanceRecurringSchedule(rc restate.RunContext, loaded ScheduleRow, schedType, scheduleID string, now time.Time) (time.Time, error) {
+func (s *HaroSchedule) advanceRecurringSchedule(rc restate.RunContext, loaded ScheduleRow, scheduleID string, now time.Time) (time.Time, error) {
 	nextRun, calcErr := model.CalculateNextRun(loaded.CronExpr, loaded.Timezone, now)
 	if calcErr != nil {
 		nextRun = now.Add(24 * time.Hour)
 	}
 	_, err := withStoreTimeout(rc, func(c context.Context) (struct{}, error) {
-		if schedType == model.ScheduleTypeCron {
-			return struct{}{}, store.AdvanceCronNextRun(c, s.db, scheduleID, nextRun)
-		}
-		return struct{}{}, store.AdvanceHeartbeatNextRun(c, s.db, scheduleID, nextRun)
+		return struct{}{}, store.AdvanceCronNextRun(c, s.db, scheduleID, nextRun)
 	})
 	return nextRun, err
 }
@@ -693,11 +661,7 @@ func activeScheduleArms(ctx context.Context, db *sql.DB) ([]scheduleArm, error) 
 	if err != nil {
 		return nil, err
 	}
-	heartbeats, err := store.ListHeartbeatSchedules(ctx, db, "", "")
-	if err != nil {
-		return nil, err
-	}
-	arms := make([]scheduleArm, 0, len(crons)+len(oneshots)+len(heartbeats))
+	arms := make([]scheduleArm, 0, len(crons)+len(oneshots))
 	for _, c := range crons {
 		if c.Enabled {
 			arms = append(arms, scheduleArm{model.ScheduleTypeCron, c.ID, c.NextRunAt})
@@ -705,11 +669,6 @@ func activeScheduleArms(ctx context.Context, db *sql.DB) ([]scheduleArm, error) 
 	}
 	for _, o := range oneshots {
 		arms = append(arms, scheduleArm{model.ScheduleTypeOneShot, o.ID, o.RunAt})
-	}
-	for _, hb := range heartbeats {
-		if hb.Enabled {
-			arms = append(arms, scheduleArm{model.ScheduleTypeHeartbeat, hb.ID, hb.NextRunAt})
-		}
 	}
 	return arms, nil
 }
@@ -761,18 +720,18 @@ func calculateOutcomeTiming(ev pubsub.DispatchOutcomeEvent, runStartedAt time.Ti
 	return completedAt, durationMs, startedAt
 }
 
-// advanceHeartbeatWatermark monotonically advances a heartbeat's
+// advanceCronWatermark monotonically advances a silent cron schedule's
 // last_completed_at watermark for completed runs only.
-func advanceHeartbeatWatermark(ctx context.Context, database *sql.DB, run *model.ScheduleRun, status string, startedAt time.Time) {
-	if status != model.StatusCompleted || run.ScheduleType != model.ScheduleTypeHeartbeat || startedAt.IsZero() {
+func advanceCronWatermark(ctx context.Context, database *sql.DB, run *model.ScheduleRun, status string, startedAt time.Time) {
+	if status != model.StatusCompleted || (run.ScheduleType != model.ScheduleTypeHeartbeat && run.ScheduleType != model.ScheduleTypeCron) || startedAt.IsZero() {
 		return
 	}
-	if err := store.AdvanceHeartbeatLastCompletedAt(ctx, database, run.ScheduleID, startedAt); err != nil {
-		log.Printf("[Haro] failed to advance last_completed_at for heartbeat %s: %v", run.ScheduleID, err)
+	if err := store.AdvanceCronLastCompletedAt(ctx, database, run.ScheduleID, startedAt); err != nil {
+		log.Printf("[Haro] failed to advance last_completed_at for schedule %s: %v", run.ScheduleID, err)
 	}
 }
 
-// HandleDispatchOutcome updates schedule_runs and monotonically advances heartbeat last_completed_at.
+// HandleDispatchOutcome updates schedule_runs and monotonically advances cron last_completed_at.
 func HandleDispatchOutcome(ctx context.Context, database *sql.DB, msg pubsub.Message) error {
 	if database == nil || msg == nil {
 		return oops.In(errDomain).New("database and message cannot be nil")
@@ -786,7 +745,7 @@ func HandleDispatchOutcome(ctx context.Context, database *sql.DB, msg pubsub.Mes
 	if dispatchID == "" || dispatchID == "healthcheck-ping" {
 		return nil
 	}
-	if src := strings.TrimSpace(ev.Source); src != "" && src != model.ScheduleTypeHeartbeat && src != model.ScheduleTypeOneShot {
+	if src := strings.TrimSpace(ev.Source); src != "" && src != model.ScheduleTypeHeartbeat && src != model.ScheduleTypeOneShot && src != model.ScheduleTypeCron {
 		return nil
 	}
 
@@ -818,7 +777,7 @@ func HandleDispatchOutcome(ctx context.Context, database *sql.DB, msg pubsub.Mes
 	}
 
 	metrics.RecordScheduleRun(run.ScheduleType, status)
-	advanceHeartbeatWatermark(ctx, database, run, status, startedAt)
+	advanceCronWatermark(ctx, database, run, status, startedAt)
 
 	return nil
 }
