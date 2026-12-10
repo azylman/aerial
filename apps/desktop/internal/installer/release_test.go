@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -221,7 +222,11 @@ func TestReleaseFetcher_DiskPreflightAndValidationErrors(t *testing.T) {
 	assert.Greater(t, free, uint64(0))
 
 	_, err = defaultDiskSpaceChecker(filepath.Join(t.TempDir(), "does-not-exist"))
-	require.ErrorContains(t, err, "statfs failed")
+	if runtime.GOOS == "windows" {
+		require.ErrorContains(t, err, "GetDiskFreeSpaceEx failed")
+	} else {
+		require.ErrorContains(t, err, "statfs failed")
+	}
 }
 
 func TestReleaseFetcher_AssetHTTPErrorAndContentLengthTooLarge(t *testing.T) {
