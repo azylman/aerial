@@ -1,17 +1,13 @@
 package router
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/stretchr/testify/assert"
@@ -49,32 +45,6 @@ func TestDefaultOutboundDispatcher_ResolveEriURL(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, tc.want, tc.disp.resolveEriURL(tc.agent), "resolveEriURL(%q)", tc.agent)
-		})
-	}
-}
-
-// TestDefaultOutboundDispatcher_KubeConfig pins the promoted kube accessors
-// the Flux watcher reads: it silently does nothing if APIServer() is empty.
-func TestDefaultOutboundDispatcher_KubeConfig(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name           string
-		apiServer      string
-		wantAPIServer  string
-		wantRetryDelay time.Duration
-	}{
-		{name: "unconfigured keeps defaults", wantRetryDelay: 1500 * time.Millisecond},
-		{name: "configured server keeps default retry delay", apiServer: "https://kube.test:6443/", wantAPIServer: "https://kube.test:6443", wantRetryDelay: 1500 * time.Millisecond},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			d := NewDefaultOutboundDispatcher("http://eri.test", nil)
-			if tc.apiServer != "" {
-				d.SetKubeConfig(tc.apiServer, "tok")
-			}
-			assert.Equal(t, tc.wantAPIServer, d.APIServer())
-			assert.Equal(t, tc.wantRetryDelay, d.RetryDelay())
 		})
 	}
 }
@@ -177,9 +147,6 @@ type mockOutboundDispatcher struct {
 	discordMessageCalls          []DiscordMessageIngressRequest
 	discordInteractionCalls      []*discordgo.Interaction
 	discordInteractionAgentCalls []string
-	discoverErr                  error
-	sourceRepo                   string
-	sourceRepoErr                error
 	directMessageErr             error
 	discordMessageErr            error
 	discordMessageFailCount      int
@@ -188,41 +155,6 @@ type mockOutboundDispatcher struct {
 	// DispatchDiscordMessage, cancelling the caller's context mid-retry.
 	discordMessageCancel  context.CancelFunc
 	discordInteractionErr error
-	kustomizationsByImage map[string][]fluxKustomizationRef
-	workloads             []workloadRollout
-	workloadsErr          error
-	configMaps            []configMapChange
-	configMapsErr         error
-	repoKustomizations    map[string][]fluxKustomizationRef
-	repoDiscoverErr       error
-}
-
-func (m *mockOutboundDispatcher) DiscoverImageKustomizations(ctx context.Context, imageNames []string) ([]fluxKustomizationRef, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.discoverErr != nil {
-		return nil, m.discoverErr
-	}
-	var refs []fluxKustomizationRef
-	for _, name := range imageNames {
-		for _, ref := range m.kustomizationsByImage[name] {
-			if !slices.Contains(refs, ref) {
-				refs = append(refs, ref)
-			}
-		}
-	}
-	return refs, nil
-}
-
-func (m *mockOutboundDispatcher) ResolveFluxSourceRepo(ctx context.Context, obj FluxInvolvedObject) (string, error) {
-	return m.sourceRepo, m.sourceRepoErr
-}
-
-func (m *mockOutboundDispatcher) DiscoverRepoKustomizations(ctx context.Context, repo string) ([]fluxKustomizationRef, error) {
-	if m.repoDiscoverErr != nil {
-		return nil, m.repoDiscoverErr
-	}
-	return m.repoKustomizations[strings.TrimSpace(repo)], nil
 }
 
 func (m *mockOutboundDispatcher) DispatchDirectMessage(ctx context.Context, req DirectMessageRequest) error {
@@ -287,52 +219,4 @@ func (m *mockOutboundDispatcher) DiscordInteractionCalls() []*discordgo.Interact
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return append([]*discordgo.Interaction(nil), m.discordInteractionCalls...)
-}
-
-type kubeRoute struct {
-	status int
-	body   string
-}
-
-// kubeFixture is a declarative kube API mock that records every request in arrival order.
-type kubeFixture struct {
-	mu       sync.Mutex
-	routes   map[string]kubeRoute
-	requests []string
-	queries  map[string]string
-}
-
-func newKubeFixture(t *testing.T, routes map[string]kubeRoute) (*kubeFixture, *httptest.Server) {
-	t.Helper()
-	f := &kubeFixture{routes: routes, queries: map[string]string{}}
-	ts := httptest.NewServer(f)
-	t.Cleanup(ts.Close)
-	return f, ts
-}
-
-func (f *kubeFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	key := r.Method + " " + r.URL.Path
-	f.mu.Lock()
-	f.requests = append(f.requests, key)
-	f.queries[key] = r.URL.RawQuery
-	route, ok := f.routes[key]
-	f.mu.Unlock()
-	if !ok {
-		route = kubeRoute{status: http.StatusNotFound, body: `{"kind":"Status","reason":"NotFound"}`}
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(cmp.Or(route.status, http.StatusOK))
-	_, _ = w.Write([]byte(route.body))
-}
-
-func (f *kubeFixture) Requests() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]string(nil), f.requests...)
-}
-
-func (f *kubeFixture) Query(key string) string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.queries[key]
 }

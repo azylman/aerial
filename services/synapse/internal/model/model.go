@@ -263,14 +263,8 @@ type DirectMessageRequest struct {
 	Content   string `json:"content"`
 }
 
-// OutboundDispatcher delivers outbound events and prompts and reads cluster
-// state; it never writes to Kubernetes.
+// OutboundDispatcher delivers outbound Discord events and direct messages.
 type OutboundDispatcher interface {
-	DiscoverImageKustomizations(ctx context.Context, imageNames []string) ([]FluxKustomizationRef, error)
-	ListKustomizationWorkloads(ctx context.Context, ref FluxKustomizationRef) ([]WorkloadRollout, error)
-	ListKustomizationConfigMaps(ctx context.Context, ref FluxKustomizationRef) ([]ConfigMapChange, error)
-	ResolveFluxSourceRepo(ctx context.Context, obj FluxInvolvedObject) (string, error)
-	DiscoverRepoKustomizations(ctx context.Context, repo string) ([]FluxKustomizationRef, error)
 	DispatchDirectMessage(ctx context.Context, req DirectMessageRequest) error
 	DispatchDiscordMessage(ctx context.Context, req DiscordMessageIngressRequest) error
 	DispatchDiscordInteractionForAgent(ctx context.Context, agent string, interaction *discordgo.Interaction) error

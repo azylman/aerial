@@ -131,48 +131,6 @@ func TestClientRegister(t *testing.T) {
 	}
 }
 
-func TestClientGetBuildLifecycle(t *testing.T) {
-	t.Parallel()
-	const lifecycleBody = `{"found":true,"status":"merged","head_sha":"h1","merge_sha":"m1","started":true,"has_build_metadata":true,"build_metadata":{"version":1,"kind":"final","repository":"acme/aerial","run_id":9,"source_sha":"m1","pr_number":null,"selected":null}}`
-	tests := []struct {
-		name         string
-		unconfigured bool
-		repo         string
-		pr           int
-		status       int
-		body         string
-		wantErrSub   string
-		wantCalls    int
-		want         prwire.BuildLifecycle
-	}{
-		{name: "lifecycle round-trips", repo: "aerial", pr: 7, status: 200, body: lifecycleBody, wantCalls: 1, want: prwire.BuildLifecycle{Found: true, Status: "merged", HeadSHA: "h1", MergeSHA: "m1", Started: true, HasBuildMetadata: true, BuildMetadata: &prwire.BuildMetadata{Version: 1, Kind: "final", Repository: "acme/aerial", RunID: 9, SourceSHA: "m1"}}},
-		{name: "unknown pr is zero", repo: "aerial", pr: 7, status: 200, body: `{"found":false,"status":"","head_sha":"","merge_sha":"","started":false,"has_build_metadata":false}`, wantCalls: 1},
-		{name: "ingress 500 surfaces", repo: "aerial", pr: 7, status: 500, body: `{"message":"boom"}`, wantErrSub: "500", wantCalls: 1},
-		{name: "empty repo rejected without request", pr: 7, wantErrSub: "required"},
-		{name: "unconfigured fails closed", unconfigured: true, repo: "aerial", pr: 7, wantErrSub: "not configured"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			reg := startRegistry(t, tc.unconfigured, tc.status, tc.body)
-			got, err := NewClient(reg.url, testOwner, "", "", nil).GetBuildLifecycle(t.Context(), tc.repo, tc.pr)
-			assertErrSub(t, "GetBuildLifecycle", err, tc.wantErrSub)
-			require.Equal(t, tc.want.Found, got.Found, "GetBuildLifecycle()")
-			require.Equal(t, tc.want.Status, got.Status, "GetBuildLifecycle()")
-			require.Equal(t, tc.want.HeadSHA, got.HeadSHA, "GetBuildLifecycle()")
-			require.Equal(t, tc.want.MergeSHA, got.MergeSHA, "GetBuildLifecycle()")
-			require.Equal(t, tc.want.Started, got.Started, "GetBuildLifecycle()")
-			require.Equal(t, tc.want.HasBuildMetadata, got.HasBuildMetadata, "GetBuildLifecycle()")
-			require.Equal(t, tc.want.BuildMetadata == nil, got.BuildMetadata == nil, "BuildMetadata")
-			if got.BuildMetadata != nil {
-				require.Equal(t, tc.want.BuildMetadata.RunID, got.BuildMetadata.RunID, "BuildMetadata.RunID")
-				require.Equal(t, tc.want.BuildMetadata.SourceSHA, got.BuildMetadata.SourceSHA, "BuildMetadata.SourceSHA")
-			}
-			assertRegistryCall(t, reg, tc.wantCalls, "/PRObject/acme%2Faerial%237/GetBuildLifecycle", "{}")
-		})
-	}
-}
-
 func TestClientRetryReadiness(t *testing.T) {
 	t.Parallel()
 	const wantBody = `{"merge_sha":"m1","enforce_owner":true,"expected_owner":"aerial"}`
@@ -355,33 +313,6 @@ func TestClientGetDeployView(t *testing.T) {
 			got, err := NewClient(reg.url, testOwner, "", "", nil).GetDeployView(t.Context(), tc.repo, tc.pr)
 			checkRegistryRead(t, "GetDeployView", tc.want, got, err, tc.wantErrSub)
 			assertRegistryCall(t, reg, tc.wantCalls, "/PRObject/acme%2Faerial%237/GetDeployView", "{}")
-		})
-	}
-}
-
-func TestClientListRollouts(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name         string
-		unconfigured bool
-		status       int
-		body         string
-		wantErrSub   string
-		wantCalls    int
-		want         []prwire.RolloutRef
-	}{
-		{name: "rollouts round-trip", status: 200, body: `{"rollouts":[{"repo":"acme/aerial","pr_number":7}]}`, wantCalls: 1, want: []prwire.RolloutRef{{Repo: "acme/aerial", PRNumber: 7}}},
-		{name: "empty index", status: 200, body: `{"rollouts":null}`, wantCalls: 1},
-		{name: "undecodable body surfaces", status: 200, body: `nope`, wantErrSub: "unmarshal response data", wantCalls: 1},
-		{name: "unconfigured fails closed", unconfigured: true, wantErrSub: "not configured"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			reg := startRegistry(t, tc.unconfigured, tc.status, tc.body)
-			got, err := NewClient(reg.url, testOwner, "", "", nil).ListRollouts(t.Context())
-			checkRegistryRead(t, "ListRollouts", tc.want, got, err, tc.wantErrSub)
-			assertRegistryCall(t, reg, tc.wantCalls, "/RepoObject/_rollouts/ListRollouts", "{}")
 		})
 	}
 }

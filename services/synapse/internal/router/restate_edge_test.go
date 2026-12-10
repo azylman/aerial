@@ -278,14 +278,6 @@ func driveAcceptStep(ctx context.Context, t *testing.T, srv *RouterServer, step 
 		rec := httptest.NewRecorder()
 		srv.enqueueOrProcessDeployEvent(rec, req, *step.Deploy, "")
 		require.Less(t, rec.Code, http.StatusBadRequest, "deploy alert body %s", rec.Body.String())
-	case "kustomization":
-		o := step.Observation
-		obs := kustomizationObservation{
-			Ref:         fluxKustomizationRef{Namespace: o.Namespace, Name: o.Name},
-			RequestedAt: o.RequestedAt, LastHandledReconcileAt: o.LastHandledReconcileAt, LastAppliedRevision: o.LastAppliedRevision,
-			Conditions: readyCond("True", "ReconciliationSucceeded", ""),
-		}
-		require.NoError(t, srv.ApplyKustomizationStatus(ctx, obs), "kustomization %s", o.Name)
 	}
 }
 

@@ -27,7 +27,6 @@ import (
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/synapse/internal/alerts"
-	"github.com/azylman/aerial/services/synapse/internal/buildmeta"
 	"github.com/azylman/aerial/services/synapse/internal/config"
 	"github.com/azylman/aerial/services/synapse/internal/discord"
 	"github.com/azylman/aerial/services/synapse/internal/flux"
@@ -37,10 +36,7 @@ import (
 
 var (
 	_ discord.IngressServer    = (*RouterServer)(nil)
-	_ flux.RolloutSink         = (*RouterServer)(nil)
-	_ buildmeta.GitHubGetter   = (*RouterServer)(nil)
 	_ model.OutboundDispatcher = (*DefaultOutboundDispatcher)(nil)
-	_ flux.KubeClient          = (*DefaultOutboundDispatcher)(nil)
 )
 
 type BotConfig = config.BotConfig
@@ -51,11 +47,6 @@ type (
 	CollaboratorCIAlertRule      = config.CollaboratorCIAlertRule
 	OutboundDispatcher           = model.OutboundDispatcher
 	ConsumerStatsQuerier         = metrics.ConsumerStatsQuerier
-	workloadRollout              = model.WorkloadRollout
-	configMapChange              = model.ConfigMapChange
-	fluxCondition                = model.FluxCondition
-	prRolloutInput               = flux.PRRolloutInput
-	fluxKustomizationRef         = model.FluxKustomizationRef
 	DeployEvent                  = model.DeployEvent
 	DeployWebhookArgs            = model.DeployWebhookArgs
 	GitHubWebhookArgs            = model.GitHubWebhookArgs
@@ -139,7 +130,6 @@ type RouterServer struct {
 	dispatcher               OutboundDispatcher
 	queueStats               ConsumerStatsQuerier
 	gatewayLatencyFn         func() time.Duration
-	gitHistory               flux.GitHistoryCache
 	discordIngressRetryDelay time.Duration
 	discordIngressMaxAge     time.Duration
 	alertTracker             alerts.Tracker
@@ -159,10 +149,6 @@ func (s *RouterServer) lookupCollaboratorCIAlert(repo, author string) (channelID
 		return "", "", false
 	}
 	return config.LookupCollaboratorCIAlert(s.cfgSrc.Current(), repo, author)
-}
-
-func (s *RouterServer) GetGitHubJSON(ctx context.Context, path string, maxBytes int64, out any) error {
-	return s.getGitHubJSON(ctx, path, maxBytes, out)
 }
 
 // NewRouterServer constructs a new RouterServer instance. Every GitHub REST
@@ -625,7 +611,6 @@ func RunServer(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config], o
 	})))
 	dispatcher := NewDefaultOutboundDispatcher(cfg.BrainURL, nil)
 	dispatcher.SetConfigSource(cfgSrc)
-	dispatcher.SetKubeConfig(cfg.KubeAPIServer, "")
 	server.SetDispatcher(dispatcher)
 
 	stopJetStream, err := initSynapseJetStream(ctx, server, cfg.NATSURL)
@@ -667,8 +652,7 @@ func RunServer(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config], o
 
 	errChan := make(chan error, 1)
 	go func() {
-		log.Printf("[synapse] Server listening on %s (KubeAPIServer: %s)",
-			ln.Addr().String(), cfg.KubeAPIServer)
+		log.Printf("[synapse] Server listening on %s", ln.Addr().String())
 		if err := httpServer.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errChan <- err
 		}

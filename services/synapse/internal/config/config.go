@@ -30,9 +30,8 @@ type BotConfig struct {
 
 // Config holds runtime configuration for synapse.
 type Config struct {
-	Port          string
-	KubeAPIServer string
-	GitHubToken   string
+	Port        string
+	GitHubToken string
 	// GitHubAPIURL is the GitHub REST base URL: https://api.github.com in
 	// production. Tests point it at a local server through this field.
 	GitHubAPIURL        string
@@ -259,7 +258,6 @@ func RestartRequired(old, next *Config) bool {
 	}
 	return old.Port != next.Port ||
 		old.BrainURL != next.BrainURL ||
-		old.KubeAPIServer != next.KubeAPIServer ||
 		old.NATSURL != next.NATSURL ||
 		old.RestateURL != next.RestateURL ||
 		old.RestatePRService != next.RestatePRService ||
@@ -456,7 +454,6 @@ func buildConfig(fileCfg RouterYAMLConfig) Config {
 
 	return Config{
 		Port:                    strutil.FirstNonEmpty(os.Getenv("PORT"), fileCfg.Port, "4020"),
-		KubeAPIServer:           kubeServer,
 		GitHubToken:             os.Getenv("GITHUB_PAT"),
 		GitHubAPIURL:            defaultGitHubAPIURL,
 		GitHubCredential:        ghCredential,

@@ -73,7 +73,7 @@ func TestLoadConfig(t *testing.T) {
 		// Environment.
 		{name: "empty file and env resolve to defaults", want: loadWant(Config{})},
 		{name: "port env", env: map[string]string{"PORT": "9999"}, want: loadWant(Config{Port: "9999"})},
-		{name: "in-cluster kube host and port", env: map[string]string{"KUBERNETES_SERVICE_HOST": "192.0.2.1", "KUBERNETES_SERVICE_PORT": "443"}, want: loadWant(Config{KubeAPIServer: "https://192.0.2.1:443", K8sAuthConfig: k8sauth.Config{APIServerURL: "https://192.0.2.1:443"}})},
+		{name: "in-cluster kube host and port", env: map[string]string{"KUBERNETES_SERVICE_HOST": "192.0.2.1", "KUBERNETES_SERVICE_PORT": "443"}, want: loadWant(Config{K8sAuthConfig: k8sauth.Config{APIServerURL: "https://192.0.2.1:443"}})},
 		{name: "github envs", env: map[string]string{"GITHUB_PAT": "pat123", "GITHUB_WEBHOOK_SECRET": " hook-key "}, want: loadWant(Config{GitHubToken: "pat123", GitHubWebhookSecret: "hook-key"})},
 		{name: "discord token env fills the aerial bot", local: aerialBot, env: map[string]string{"DISCORD_TOKEN": "bot-token"}, want: loadWant(Config{Bots: loadBot("aerial", "DISCORD_TOKEN", "bot-token", loadDefaultEriURL, true)})},
 		{name: "eri url env is the bot default", local: aerialBot, env: map[string]string{"ERI_URL": alphaEri + "/"}, want: loadWant(Config{BrainURL: alphaEri, EriURL: alphaEri, Bots: loadBot("aerial", "DISCORD_TOKEN", "", alphaEri, true)})},
@@ -164,7 +164,7 @@ func withField(base, overlay Config) Config {
 
 var restartBase = Config{
 	Port: "4020", BrainURL: "http://eri:8080", EriURL: "http://eri:8080",
-	KubeAPIServer: "https://192.0.2.1:443", SystemChannelID: "111", AutoUpdatePRAuthors: []string{"a"},
+	SystemChannelID: "111", AutoUpdatePRAuthors: []string{"a"},
 	RestateURL: "http://restate.example:8080", RestatePRService: "PRObject", RestateRepoService: "RepoObject",
 	Bots: map[string]BotConfig{"aerial": {DiscordToken: "tok", EriURL: "http://eri:8080", DefaultOwner: true}},
 }
@@ -192,7 +192,6 @@ func TestRestartRequired(t *testing.T) {
 		{"collaborator alerts change live", &restartBase, restartNext(Config{CollaboratorCIAlerts: alerts}), false},
 		{"port requires restart", &restartBase, restartNext(Config{Port: "4021"}), true},
 		{"eri url requires restart", &restartBase, restartNext(Config{BrainURL: "http://eri2:8080", EriURL: "http://eri2:8080"}), true},
-		{"kube api server requires restart", &restartBase, restartNext(Config{KubeAPIServer: "https://192.0.2.2:443"}), true},
 		{"nats url requires restart", &restartBase, restartNext(Config{NATSURL: "nats://nats2:4222"}), true},
 		{"restate url requires restart", &restartBase, restartNext(Config{RestateURL: "http://restate2.example:8080"}), true},
 		{"restate pr service requires restart", &restartBase, restartNext(Config{RestatePRService: "PRObject-green"}), true},
