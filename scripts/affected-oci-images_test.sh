@@ -48,7 +48,7 @@ assert_eq "target-determinator" "$(cat "$TMP/m2")" "td mode"
 
 # 3: Wiring file fallback when target-determinator absent
 B3="$TMP/b3"; mkdir -p "$B3"
-mk_stub "$B3/bazel" '[ "$2" = "kind(oci_image, //images:all)" ] && printf "//images:eri\n//images:haro\n" || exit 1'
+mk_stub "$B3/bazel" '[ "$2" = "kind(\"oci_image\", //images:all) - filter(\"_image\$\", //images:all)" ] && printf "//images:eri\n//images:eri_image\n//images:haro\n" || exit 1'
 OUT3=$(cd "$R2" && PATH="$B3:/usr/bin:/bin" "$SCRIPT" --base "$BASE2" --mode-file "$TMP/m3")
 assert_eq "$(printf '//images:eri\n//images:haro')" "$OUT3" "absent td fallback"
 assert_eq "full" "$(cat "$TMP/m3")" "absent td mode"
@@ -62,7 +62,7 @@ assert_eq "full" "$(cat "$TMP/m4")" "failed td mode"
 
 # 5: --force-all (stub answers rdeps differently so ignoring --force-all fails)
 B5="$TMP/b5"; mkdir -p "$B5"
-mk_stub "$B5/bazel" 'if [[ "$2" == *"rdeps(//images:all,"* ]]; then echo "//images:eri"; elif [ "$2" = "kind(oci_image, //images:all)" ]; then printf "//images:eri\n//images:haro\n"; else exit 1; fi'
+mk_stub "$B5/bazel" 'if [[ "$2" == *"rdeps(//images:all,"* ]]; then echo "//images:eri"; elif [ "$2" = "kind(\"oci_image\", //images:all) - filter(\"_image\$\", //images:all)" ]; then printf "//images:eri\n//images:eri_image\n//images:haro\n"; else exit 1; fi'
 OUT5=$(cd "$R1" && PATH="$B5:$PATH" "$SCRIPT" --base "$BASE1" --force-all --mode-file "$TMP/m5")
 assert_eq "$(printf '//images:eri\n//images:haro')" "$OUT5" "force-all output"
 assert_eq "full" "$(cat "$TMP/m5")" "force-all mode"
