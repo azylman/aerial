@@ -615,6 +615,128 @@ func TestClassifyTailscaleFunnelLog(t *testing.T) {
 	}
 }
 
+func TestClassifyTailscaleFunnelProgress(t *testing.T) {
+	t.Parallel()
+
+	runningStatuses := []podContainerStatus{
+		{Name: "tailscale", State: podContainerState{Running: &podContainerRunning{StartedAt: "2026-01-01T00:00:00Z"}}},
+	}
+
+	tests := []struct {
+		name        string
+		podPresent  bool
+		statuses    []podContainerStatus
+		logText     string
+		wantStage   string
+		wantMessage string
+	}{
+		{
+			name:        "pod not present",
+			podPresent:  false,
+			wantStage:   FunnelStageDeploying,
+			wantMessage: "Deploying Tailscale Funnel pod...",
+		},
+		{
+			name:        "pod present with no container statuses",
+			podPresent:  true,
+			statuses:    nil,
+			wantStage:   FunnelStageStarting,
+			wantMessage: "Starting Tailscale Funnel container...",
+		},
+		{
+			name:       "pod present with waiting container",
+			podPresent: true,
+			statuses: []podContainerStatus{
+				{Name: "tailscale", State: podContainerState{Waiting: &podContainerWaiting{Reason: "ContainerCreating"}}},
+			},
+			wantStage:   FunnelStageStarting,
+			wantMessage: "Starting Tailscale Funnel container...",
+		},
+		{
+			name:       "pod present with empty container state",
+			podPresent: true,
+			statuses: []podContainerStatus{
+				{Name: "tailscale"},
+			},
+			wantStage:   FunnelStageStarting,
+			wantMessage: "Starting Tailscale Funnel container...",
+		},
+		{
+			name:        "running container with empty logs is joining",
+			podPresent:  true,
+			statuses:    runningStatuses,
+			logText:     "",
+			wantStage:   FunnelStageJoining,
+			wantMessage: "Joining your tailnet...",
+		},
+		{
+			name:        "running container with generic logs is joining",
+			podPresent:  true,
+			statuses:    runningStatuses,
+			logText:     "booting tailscaled\nconnecting to control plane",
+			wantStage:   FunnelStageJoining,
+			wantMessage: "Joining your tailnet...",
+		},
+		{
+			name:        "tls-cert-pending after startup complete is provisioning cert",
+			podPresent:  true,
+			statuses:    runningStatuses,
+			logText:     "Startup complete\nhealth(warnable=tls-cert-pending): error: provisioning cert",
+			wantStage:   FunnelStageProvisioningCert,
+			wantMessage: "Provisioning Let's Encrypt TLS certificate (usually ~30–60s)...",
+		},
+		{
+			name:        "acme SetDNS call is provisioning cert",
+			podPresent:  true,
+			statuses:    runningStatuses,
+			logText:     "starting SetDNS call for _acme-challenge.aerial.tail1234.ts.net",
+			wantStage:   FunnelStageProvisioningCert,
+			wantMessage: "Provisioning Let's Encrypt TLS certificate (usually ~30–60s)...",
+		},
+		{
+			name:        "requesting cert is provisioning cert",
+			podPresent:  true,
+			statuses:    runningStatuses,
+			logText:     "cert: requesting cert...",
+			wantStage:   FunnelStageProvisioningCert,
+			wantMessage: "Provisioning Let's Encrypt TLS certificate (usually ~30–60s)...",
+		},
+		{
+			name:        "got cert supersedes cert pending",
+			podPresent:  true,
+			statuses:    runningStatuses,
+			logText:     "requesting cert...\nstarting SetDNS call for _acme-challenge\ngot cert for aerial.tail1234.ts.net",
+			wantStage:   FunnelStageOnline,
+			wantMessage: "Tailscale Funnel is online — waiting for public hostname...",
+		},
+		{
+			name:        "tls-cert-pending ok supersedes tls-cert-pending error",
+			podPresent:  true,
+			statuses:    runningStatuses,
+			logText:     "health(warnable=tls-cert-pending): error: still pending\nhealth(warnable=tls-cert-pending): ok",
+			wantStage:   FunnelStageOnline,
+			wantMessage: "Tailscale Funnel is online — waiting for public hostname...",
+		},
+		{
+			name:        "startup complete without pending cert is online",
+			podPresent:  true,
+			statuses:    runningStatuses,
+			logText:     "Startup complete",
+			wantStage:   FunnelStageOnline,
+			wantMessage: "Tailscale Funnel is online — waiting for public hostname...",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stage, msg := classifyTailscaleFunnelProgress(tc.podPresent, tc.statuses, tc.logText)
+			assert.Equal(t, tc.wantStage, stage)
+			assert.Equal(t, tc.wantMessage, msg)
+		})
+	}
+}
+
 func TestInspectTailscaleFunnelHealth(t *testing.T) {
 	t.Parallel()
 
@@ -629,10 +751,11 @@ func TestInspectTailscaleFunnelHealth(t *testing.T) {
 		wantPresent bool
 		wantCode    string
 		wantMsgPart string
+		wantStage   string
 		wantErr     string
 	}{
-		{name: "no pods present", podsStatus: http.StatusOK, podsBody: `{"items":[]}`, wantPresent: false},
-		{name: "pods endpoint 404 returns not present", podsStatus: http.StatusNotFound, wantPresent: false},
+		{name: "no pods present", podsStatus: http.StatusOK, podsBody: `{"items":[]}`, wantPresent: false, wantStage: FunnelStageDeploying},
+		{name: "pods endpoint 404 returns not present", podsStatus: http.StatusNotFound, wantPresent: false, wantStage: FunnelStageDeploying},
 		{name: "malformed pod list json", podsStatus: http.StatusOK, podsBody: `{bad`, wantErr: "decode tailscale-funnel pod list"},
 		{
 			name:        "crashloopbackoff with empty message",
@@ -751,6 +874,61 @@ func TestInspectTailscaleFunnelHealth(t *testing.T) {
 			if tc.wantMsgPart != "" {
 				assert.Contains(t, got.ErrorMessage, tc.wantMsgPart)
 			}
+			if tc.wantStage != "" {
+				assert.Equal(t, tc.wantStage, got.Stage)
+				assert.NotEmpty(t, got.StageMessage)
+			}
+		})
+	}
+}
+
+func TestInspectTailscaleFunnelHealth_Stages(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		logBody   string
+		wantStage string
+	}{
+		{
+			name:      "running pod provisioning tls cert reports provisioning_cert stage",
+			logBody:   "Startup complete\nstarting SetDNS call for _acme-challenge.aerial.tail1234.ts.net",
+			wantStage: FunnelStageProvisioningCert,
+		},
+		{
+			name:      "running pod with cert ready reports online stage",
+			logBody:   "health(warnable=tls-cert-pending): error: pending\nhealth(warnable=tls-cert-pending): ok",
+			wantStage: FunnelStageOnline,
+		},
+	}
+
+	const runningPodBody = `{"items":[{"metadata":{"name":"ts-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"tailscale","state":{"running":{"startedAt":"2026-01-01T00:00:01Z"}}}]}}]}`
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v1/namespaces/default/pods":
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(runningPodBody))
+				case "/api/v1/namespaces/default/pods/ts-1/log":
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(tc.logBody))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			c, err := NewClient(srv.URL, "k8s-tok-stage", srv.Client())
+			require.NoError(t, err)
+
+			got, err := c.InspectTailscaleFunnelHealth(t.Context())
+			require.NoError(t, err)
+			assert.True(t, got.PodPresent)
+			assert.Empty(t, got.ErrorCode)
+			assert.Equal(t, tc.wantStage, got.Stage)
+			assert.NotEmpty(t, got.StageMessage)
 		})
 	}
 }

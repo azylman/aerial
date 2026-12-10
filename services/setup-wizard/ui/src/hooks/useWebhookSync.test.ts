@@ -104,6 +104,22 @@ describe('mapWebhookResponseToState', () => {
       kind: 'funnel_error',
       message: 'Tailscale Funnel failed to start.',
     });
+
+    expect(
+      mapWebhookResponseToState({
+        status: 'waiting_for_funnel',
+        funnel_ready: false,
+        github_wired: false,
+        github_events_configured: false,
+        funnel_stage: 'provisioning_cert',
+        funnel_stage_message: "Provisioning Let's Encrypt TLS certificate (usually ~30–60s)...",
+      }),
+    ).toEqual({
+      kind: 'waiting_for_funnel',
+      funnelReady: false,
+      funnelStage: 'provisioning_cert',
+      funnelStageMessage: "Provisioning Let's Encrypt TLS certificate (usually ~30–60s)...",
+    });
   });
 });
 

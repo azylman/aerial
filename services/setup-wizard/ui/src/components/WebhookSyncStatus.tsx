@@ -30,7 +30,8 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
           <p className="webhook-sync-text">
             {state.funnelReady
               ? 'Tailscale Funnel is online — wiring GitHub App webhooks...'
-              : 'Waiting for Tailscale Funnel to come online and wire GitHub webhooks...'}
+              : (state.funnelStageMessage ??
+                'Waiting for Tailscale Funnel to come online and wire GitHub webhooks...')}
           </p>
         </div>
       </div>

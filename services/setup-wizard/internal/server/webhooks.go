@@ -58,6 +58,8 @@ type webhookSyncResponse struct {
 	FunnelErrorCode        string `json:"funnel_error_code,omitempty"`
 	FunnelError            string `json:"funnel_error,omitempty"`
 	FunnelEnableURL        string `json:"funnel_enable_url,omitempty"`
+	FunnelStage            string `json:"funnel_stage,omitempty"`
+	FunnelStageMessage     string `json:"funnel_stage_message,omitempty"`
 }
 
 func hasAllSynapseEvents(events []string) bool {
@@ -199,12 +201,15 @@ func (s *Server) funnelReadyCheck(ctx context.Context, fqdn string) (webhookSync
 }
 
 func (s *Server) waitingOrFunnelErrorResponse(ctx context.Context) webhookSyncResponse {
-	if _, resp, ok := s.inspectFunnelHealth(ctx); ok {
+	health, resp, ok := s.inspectFunnelHealth(ctx)
+	if ok {
 		return resp
 	}
 	return webhookSyncResponse{
-		Status:      webhookStatusWaitingForFunnel,
-		FunnelReady: false,
+		Status:             webhookStatusWaitingForFunnel,
+		FunnelReady:        false,
+		FunnelStage:        health.Stage,
+		FunnelStageMessage: health.StageMessage,
 	}
 }
 
