@@ -1,0 +1,249 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    reloader.stakater.com/auto: "true"
+  labels:
+    app.kubernetes.io/name: prospera
+  name: prospera
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: prospera
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: prospera
+    spec:
+      serviceAccountName: prospera
+      containers:
+        - env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_PROSPERA:=latest}
+            - name: CONFIG_PATH
+              value: /share/aerial-config/services/prospera/prospera.yaml
+            - name: RESTATE_PORT
+              value: "9080"
+            - name: RESTATE_INGRESS_URL
+              value: http://restate.aerial:8080
+            - name: RESTATE_ADMIN_URL
+              value: http://restate.aerial:9070
+            - name: NATS_AERIAL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: NATS_AERIAL_PASSWORD
+                  name: nats-aerial-client
+            - name: NATS_URL
+              value: nats://aerial:$(NATS_AERIAL_PASSWORD)@nats.aerial:4222
+            - name: POSTGRES_URL
+              value: postgres://prospera@postgres-19-rw:5432/aerial?sslmode=verify-full&sslcert=/var/run/secrets/pg-tls/tls.crt&sslkey=/var/run/secrets/pg-tls/tls.key&sslrootcert=/var/run/secrets/pg-tls/ca.crt
+          envFrom:
+            - secretRef:
+                name: prospera-secret
+          image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-prospera:${TAG_AERIAL_PROSPERA:=latest}
+          imagePullPolicy: Always
+          name: prospera
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+            - containerPort: 9080
+              name: restate
+              protocol: TCP
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 25m
+              memory: 64Mi
+          volumeMounts:
+            - mountPath: /var/run/secrets/pg-tls
+              name: pg-tls
+              readOnly: true
+            - mountPath: /config/tracing
+              name: tracing-config
+              readOnly: true
+            - mountPath: /share
+              name: share
+              readOnly: true
+      initContainers:
+        - args:
+            - --repo=${AERIAL_CONFIG_REPO_URL}
+            - --ref=main
+            - --root=/share/.sync/aerial-config
+            - --link=/share/aerial-config
+            - --period=30s
+            - --webhook-url=http://127.0.0.1:8080/-/reload
+          env:
+            - name: GIT_CONFIG_COUNT
+              value: "1"
+            - name: GIT_CONFIG_KEY_0
+              value: safe.directory
+            - name: GIT_CONFIG_VALUE_0
+              value: '*'
+            - name: GITSYNC_GITHUB_APP_APPLICATION_ID
+              value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
+            - name: GITSYNC_GITHUB_APP_INSTALLATION_ID
+              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
+            - name: GITSYNC_GITHUB_APP_PRIVATE_KEY_FILE
+              value: "/etc/git-sync-secret/GITHUB_APP_PRIVATE_KEY"
+            - name: GITSYNC_USERNAME
+              value: ${quote:="}${GITSYNC_USERNAME:=}${quote:="}
+            - name: GITSYNC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: ${GITSYNC_PAT_KEY:=disabled}
+                  name: git-sync-secret
+                  optional: true
+          image: registry.k8s.io/git-sync/git-sync:v4.8.0
+          name: git-sync-aerial-config
+          resources:
+            limits:
+              cpu: 200m
+              memory: 256Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          restartPolicy: Always
+          startupProbe:
+            exec:
+              command:
+                - git
+                - -C
+                - /share/aerial-config
+                - rev-parse
+                - HEAD
+            failureThreshold: 60
+            periodSeconds: 1
+          volumeMounts:
+            - mountPath: /share
+              name: share
+            - mountPath: /etc/git-sync-secret
+              name: git-sync-app-key
+              readOnly: true
+      securityContext:
+        fsGroup: 65533
+      volumes:
+        - name: git-sync-app-key
+          secret:
+            defaultMode: 288
+            items:
+              - key: GITHUB_APP_PRIVATE_KEY
+                path: GITHUB_APP_PRIVATE_KEY
+            optional: true
+            secretName: git-sync-secret
+        - name: pg-tls
+          projected:
+            defaultMode: 292
+            sources:
+              - secret:
+                  items:
+                    - key: tls.crt
+                      path: tls.crt
+                    - key: tls.key
+                      path: tls.key
+                  name: postgres-19-prospera-client-cert
+              - secret:
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+                  name: postgres-19-ca
+        - configMap:
+            name: tracing-config
+            optional: true
+          name: tracing-config
+        - emptyDir: {}
+          name: share
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prospera
+  namespace: default
+spec:
+  ports:
+    - name: http
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+    - name: http-default
+      port: 80
+      protocol: TCP
+      targetPort: 8080
+    - appProtocol: kubernetes.io/h2c
+      name: restate
+      port: 9080
+      protocol: TCP
+      targetPort: 9080
+  selector:
+    app.kubernetes.io/name: prospera
+  type: ClusterIP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prospera-ingress-netpol
+  namespace: default
+spec:
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values:
+                  - restate-green
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values:
+                  - restate-operator
+      ports:
+        - port: 9080
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - eri
+                  - eri-restate
+                  - synapse
+                  - gatus
+                  - coverage-ingest
+        - podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: edge-gateway
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: prospera
+  policyTypes:
+    - Ingress
