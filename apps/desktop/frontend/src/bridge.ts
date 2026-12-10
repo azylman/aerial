@@ -1,3 +1,4 @@
+import { Call, Events } from '@wailsio/runtime';
 import type {
   DesktopBridge,
   DesktopPrefs,
@@ -95,37 +96,12 @@ export function parseDesktopPrefs(value: unknown): DesktopPrefs {
   };
 }
 
-interface WailsRuntimeLike {
-  Call?: {
-    ByName?: (method: string, ...args: unknown[]) => Promise<unknown>;
-  };
-  Events?: {
-    On?: (name: string, callback: (event: { data?: unknown }) => void) => () => void;
-  };
-}
-
-function getWailsRuntime(): WailsRuntimeLike | null {
-  const globalObj: unknown = globalThis;
-  if (!isRecord(globalObj) || !isRecord(globalObj.wails)) {
-    return null;
-  }
-  return globalObj.wails as WailsRuntimeLike;
-}
-
 async function callBackend(method: string, ...args: unknown[]): Promise<unknown> {
-  const runtime = getWailsRuntime();
-  if (!runtime?.Call?.ByName) {
-    throw new Error('Desktop backend is not connected');
-  }
-  return runtime.Call.ByName(`main.DesktopService.${method}`, ...args);
+  return Call.ByName(`main.DesktopService.${method}`, ...args);
 }
 
 export const defaultDesktopBridge: DesktopBridge = {
   async getStatus() {
-    const runtime = getWailsRuntime();
-    if (!runtime?.Call?.ByName) {
-      return { state: 'stopped', cpus: 4, memory_gib: 10, disk_gib: 30 };
-    }
     const raw = await callBackend('Status');
     return parseVMStatus(raw);
   },
@@ -160,10 +136,6 @@ export const defaultDesktopBridge: DesktopBridge = {
     await callBackend('SetResourceProfile', profile);
   },
   async getVersionInfo() {
-    const runtime = getWailsRuntime();
-    if (!runtime?.Call?.ByName) {
-      return { desktop_version: 'dev', vm_version: 'dev' };
-    }
     const raw = await callBackend('VersionInfo');
     return parseVersionInfo(raw);
   },
@@ -171,18 +143,10 @@ export const defaultDesktopBridge: DesktopBridge = {
     await callBackend('RepullVMImage');
   },
   async getPreferences() {
-    const runtime = getWailsRuntime();
-    if (!runtime?.Call?.ByName) {
-      return { launch_at_login: false, auto_start_vm: false };
-    }
     const raw = await callBackend('GetPreferences');
     return parseDesktopPrefs(raw);
   },
   async setPreferences(prefs: DesktopPrefs) {
-    const runtime = getWailsRuntime();
-    if (!runtime?.Call?.ByName) {
-      return prefs;
-    }
     const raw = await callBackend('SetPreferences', prefs);
     return parseDesktopPrefs(raw);
   },
@@ -190,15 +154,10 @@ export const defaultDesktopBridge: DesktopBridge = {
     await callBackend('Quit');
   },
   subscribe(handlers) {
-    const runtime = getWailsRuntime();
-    const on = runtime?.Events?.On;
-    if (!on) {
-      return () => undefined;
-    }
-    const offStatus = on('vm:status', (ev) => {
+    const offStatus = Events.On('vm:status', (ev) => {
       handlers.onStatus(parseVMStatus(ev.data));
     });
-    const offProgress = on('vm:progress', (ev) => {
+    const offProgress = Events.On('vm:progress', (ev) => {
       if (ev.data == null) {
         handlers.onProgress(null);
         return;
@@ -208,7 +167,7 @@ export const defaultDesktopBridge: DesktopBridge = {
         handlers.onProgress(parsed);
       }
     });
-    const offProfile = on('vm:profile', (ev) => {
+    const offProfile = Events.On('vm:profile', (ev) => {
       const parsed = parseResourceProfile(ev.data);
       if (parsed) {
         handlers.onProfile(parsed);
