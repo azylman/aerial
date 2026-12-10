@@ -88,6 +88,23 @@ describe('AddonConfigStep', () => {
     expect(clientSecretInput.compareDocumentPosition(googleHelp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(googleHelp.compareDocumentPosition(primaryEmailInput) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
+    // Direct links point to project creation, Gmail/Calendar APIs, and Google Auth Platform.
+    expect(screen.getByRole('link', { name: 'Create a Google Cloud project' }).getAttribute('href')).toBe(
+      'https://console.cloud.google.com/projectcreate',
+    );
+    expect(screen.getByRole('link', { name: 'Gmail API' }).getAttribute('href')).toBe(
+      'https://console.cloud.google.com/apis/library/gmail.googleapis.com',
+    );
+    expect(screen.getByRole('link', { name: 'Google Calendar API' }).getAttribute('href')).toBe(
+      'https://console.cloud.google.com/apis/library/calendar-json.googleapis.com',
+    );
+    expect(screen.getByRole('link', { name: 'Google Auth Platform' }).getAttribute('href')).toBe(
+      'https://console.cloud.google.com/auth/overview',
+    );
+    expect(screen.getByRole('link', { name: 'Google Auth Platform Clients' }).getAttribute('href')).toBe(
+      'https://console.cloud.google.com/auth/clients',
+    );
+
     fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'cid-123' } });
     fireEvent.change(screen.getByLabelText('Google OAuth Client Secret'), { target: { value: 'csec-456' } });
     fireEvent.change(screen.getByLabelText('Primary Email (optional)'), { target: { value: 'alex@example.com' } });
