@@ -128,7 +128,7 @@ func (z *zeroCallTransport) RoundTrip(req *http.Request) (*http.Response, error)
 }
 
 func newTestRouter(cfg Config, client *http.Client, disp OutboundDispatcher, bus ...pubsub.Bus) *RouterServer {
-	if client == nil && cfg.GitHubAPIURL == "" && cfg.KubeAPIServer == "" {
+	if client == nil && cfg.GitHubAPIURL == "" {
 		client = &http.Client{Transport: &zeroCallTransport{}}
 	}
 	srv := NewRouterServer(fixedConfig(cfg), client)

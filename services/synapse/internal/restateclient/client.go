@@ -7,7 +7,7 @@
 // synapse never waits behind a handler holding the exclusive object lock
 // while it runs effects. Request-response invocations remain only for the
 // sync APIs: Register, RetryReadiness and the read-only queries
-// (GetDeployView, GetBuildLifecycle, ListRollouts, ResolvePRBySHA).
+// (GetDeployView, ResolvePRBySHA).
 //
 // Unmanaged-PR guard: this package has no BuildRouter send path and
 // performs no build-ID resolution. Every event, owned or unmanaged,
@@ -55,14 +55,10 @@ var prHandlers = map[string]bool{
 	prwire.PRHandlerReadyForReview:         true,
 	prwire.PRHandlerOpened:                 true,
 	prwire.PRHandlerSelfRegistered:         true,
-	prwire.PRHandlerRolloutProgress:        true,
 	prwire.PRHandlerKustomizationRequested: true,
 	prwire.PRHandlerDeployFailed:           true,
-	prwire.PRHandlerBuildMetadata:          true,
 	prwire.PRHandlerSynchronized:           true,
 	prwire.PRHandlerCheckStatus:            true,
-	prwire.PRHandlerDeployObserved:         true,
-	prwire.PRHandlerReconcileLost:          true,
 	prwire.PRHandlerApprovalPassed:         true,
 	prwire.PRHandlerAutoMergeDisarmed:      true,
 }
@@ -85,7 +81,7 @@ var repoHandlers = map[string]bool{
 var repoSHAHandlers = map[string]map[string]bool{
 	prwire.RepoHandlerCheckRunBySHA:    {prwire.PRHandlerCheckFailed: true, prwire.PRHandlerCheckPassed: true, prwire.PRHandlerCheckRerunRequested: true, prwire.PRHandlerCollaboratorAlert: true},
 	prwire.RepoHandlerWorkflowRunBySHA: {prwire.PRHandlerCheckFailed: true, prwire.PRHandlerCheckPassed: true, prwire.PRHandlerCheckRerunRequested: true, prwire.PRHandlerCollaboratorAlert: true, prwire.PRHandlerDeployFailed: true},
-	prwire.RepoHandlerPushBySHA:        {prwire.PRHandlerMerged: true, prwire.PRHandlerRolloutProgress: true},
+	prwire.RepoHandlerPushBySHA:        {prwire.PRHandlerMerged: true},
 }
 
 // ErrInvalidEvent marks a payload rejected before any request: unknown
@@ -455,24 +451,6 @@ func queryPR[T any](ctx context.Context, c *Client, repo string, prNumber int, h
 	return callObject[struct{}, T](ctx, c, c.prService, prwire.PRObjectKey(repo, prNumber), handler, struct{}{})
 }
 
-// RolloutIndexKey is the RepoObject key holding the cross-repo rollout
-// index; it mirrors prstate.RolloutIndexKey.
-const RolloutIndexKey = "_rollouts"
-
-// ListRollouts invokes the shared, read-only RepoObject.ListRollouts query
-// on the rollout index: every PR deploying with recorded Kustomization
-// requests, across repos.
-func (c *Client) ListRollouts(ctx context.Context) ([]prwire.RolloutRef, error) {
-	type listRolloutsResponse struct {
-		Rollouts []prwire.RolloutRef `json:"rollouts"`
-	}
-	out, err := callObject[struct{}, listRolloutsResponse](ctx, c, c.repoService, RolloutIndexKey, prwire.RepoHandlerListRollouts, struct{}{})
-	if err != nil {
-		return nil, err
-	}
-	return out.Rollouts, nil
-}
-
 // Register invokes PRObject.Register (request-response, exclusive) and
 // returns the resolved target ID. Owner mismatches (409) and invalid
 // requests (400) come back as terminal ingress.Error values.
@@ -491,12 +469,6 @@ func (c *Client) Register(ctx context.Context, req prwire.RegisterRequest) (prwi
 	return callObject[prwire.RegisterRequest, prwire.RegisterResponse](
 		ctx, c, c.prService, prwire.PRObjectKey(req.Repo, req.PRNumber), prwire.PRHandlerRegister, req,
 	)
-}
-
-// GetBuildLifecycle invokes the shared, read-only PRObject.GetBuildLifecycle
-// query. A PR Restate has never seen yields the zero lifecycle.
-func (c *Client) GetBuildLifecycle(ctx context.Context, repo string, prNumber int) (prwire.BuildLifecycle, error) {
-	return queryPR[prwire.BuildLifecycle](ctx, c, repo, prNumber, prwire.PRHandlerGetBuildLifecycle)
 }
 
 // RetryReadiness invokes PRObject.RetryReadiness (request-response,

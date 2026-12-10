@@ -251,7 +251,6 @@ func TestProcessGitHubEventRestateOwned(t *testing.T) {
 				ghBody = "{}"
 			}
 			h := newOwnedHarness(t, tc.cfg, &ownedIngress{sendCode: code, callCode: http.StatusOK, callBody: "{}", handlerBodies: tc.bodies}, ghBody)
-			h.disp.repoKustomizations = tc.repoRefs
 			res, err := h.srv.ProcessGitHubEvent(ownedCtx(), tc.event, "d1", tc.body)
 			require.Equal(t, tc.wantErr, err != nil, "ProcessGitHubEvent() err = %v, wantErr %v", err, tc.wantErr)
 			if tc.sendCode >= 500 {
@@ -350,7 +349,6 @@ type restateOwnedGitHubCase struct {
 	body       []byte
 	ghBody     string
 	bodies     map[string]string
-	repoRefs   map[string][]fluxKustomizationRef
 	sendCode   int
 	wantErr    bool
 	wantPaths  []string

@@ -15,7 +15,6 @@ import (
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/strutil"
-	"github.com/azylman/aerial/services/synapse/internal/buildmeta"
 	"github.com/azylman/aerial/services/synapse/internal/github"
 	"github.com/azylman/aerial/services/synapse/internal/metrics"
 	"github.com/azylman/aerial/services/synapse/internal/model"
@@ -575,10 +574,31 @@ func (s *RouterServer) processOwnedPush(ctx context.Context, body []byte, res *R
 	return res, nil
 }
 
+func metadataWorkflowPath(repo string) string {
+	base := repo[strings.LastIndex(repo, "/")+1:]
+	switch base {
+	case "aerial", "aerial-sidecars", "mirrormere", "agentsview":
+		return ".github/workflows/docker-publish.yml"
+	default:
+		return ""
+	}
+}
+
+func isMetadataWorkflowPath(repo, path, event string) bool {
+	primary := metadataWorkflowPath(repo)
+	if primary == "" || path == "" {
+		return false
+	}
+	if event == ghEventPullRequest {
+		return repo[strings.LastIndex(repo, "/")+1:] != "agentsview" && path == ".github/workflows/ci.yml"
+	}
+	return path == primary
+}
+
 // processOwnedBuildMetadataCheck forwards one build-metadata transport check
 // to PRObject.HandleBuildMetadataRefresh.
 func (s *RouterServer) processOwnedBuildMetadataCheck(ctx context.Context, p GitHubCheckRunPayload, res *ResolvedGitHubEvent) error {
-	if buildmeta.MetadataWorkflowPath(strings.TrimSpace(res.Repo)) == "" {
+	if metadataWorkflowPath(strings.TrimSpace(res.Repo)) == "" {
 		return nil
 	}
 	resolveOwnedPayloadPR(res, p.CheckRun.PullRequests, "build_metadata")
@@ -607,7 +627,7 @@ func (s *RouterServer) refreshOwnedWorkflowRunBuildMetadata(ctx context.Context,
 	if res.PRNumber <= 0 || headSHA == "" || prwire.IsZeroSHA(headSHA) || p.WorkflowRun.ID <= 0 {
 		return nil
 	}
-	if buildmeta.MetadataWorkflowPath(repo) == "" || (p.WorkflowRun.Path != "" && !buildmeta.IsMetadataWorkflowPath(repo, p.WorkflowRun.Path, p.WorkflowRun.Event)) {
+	if metadataWorkflowPath(repo) == "" || (p.WorkflowRun.Path != "" && !isMetadataWorkflowPath(repo, p.WorkflowRun.Path, p.WorkflowRun.Event)) {
 		return nil
 	}
 	ev := prwire.BuildMetadataRefreshEvent{
