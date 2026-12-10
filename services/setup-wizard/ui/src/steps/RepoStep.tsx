@@ -47,6 +47,17 @@ interface PendingManifestForm {
   manifestJson: string;
 }
 
+type BootstrapState =
+  | { kind: 'idle' }
+  | { kind: 'running' }
+  | { kind: 'done'; actions: string[] };
+
+const MINI_CHECK_ICON = (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M20 6L9 17l-5-5" />
+  </svg>
+);
+
 function formatErr(err: unknown): string {
   return (err as Error).message;
 }
@@ -84,10 +95,19 @@ export default function RepoStep() {
   const [creatingManifest, setCreatingManifest] = useState(false);
   const [pendingManifest, setPendingManifest] = useState<PendingManifestForm | null>(null);
   const [repoUrl, setRepoUrl] = useState('');
-  const [bootstrapping, setBootstrapping] = useState(false);
+  const [bootstrapState, setBootstrapState] = useState<BootstrapState>({ kind: 'idle' });
   const [feedback, setFeedback] = useState<BannerState | null>(null);
 
   const manifestFormRef = useRef<HTMLFormElement | null>(null);
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (advanceTimerRef.current !== null) {
+        clearTimeout(advanceTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (isAlreadyConnected) return;
@@ -121,8 +141,9 @@ export default function RepoStep() {
         const res = await apiClient.getGitHubInstallations(validInstallId);
         setInstallationsData(res);
         const firstRepo = res.repos[0];
-        if (firstRepo?.clone_url) {
-          setRepoUrl((prev) => prev || firstRepo.clone_url || '');
+        if (firstRepo) {
+          const firstUrl = firstRepo.clone_url ?? `https://github.com/${firstRepo.full_name}.git`;
+          setRepoUrl((prev) => prev || firstUrl);
         }
       } catch (err: unknown) {
         setFeedback({ variant: 'error', message: formatErr(err) });
@@ -214,7 +235,7 @@ export default function RepoStep() {
       return;
     }
 
-    setBootstrapping(true);
+    setBootstrapState({ kind: 'running' });
     setFeedback(null);
     try {
       const req: BootstrapRequest = {
@@ -227,18 +248,29 @@ export default function RepoStep() {
         req.github_installation_id = installationsData.installation_id;
       }
 
-      await apiClient.bootstrap(req);
+      const res = await apiClient.bootstrap(req);
+      const actions: string[] = ['Linked repository to cluster GitOps'];
+      if (res.direct_commit) {
+        actions.push('Committed initial configuration to main');
+      } else if (res.identity_pr?.html_url || res.identity_pr?.url) {
+        actions.push('Opened initial configuration pull request');
+      } else if (res.overrides_patched) {
+        actions.push('Updated cluster configuration');
+      }
+      if (res.identity_rule_rendered) {
+        actions.push(`Configured ${assistantName} identity`);
+      }
+
       useWizardStore.setState((prev) => ({
         completedSteps: { ...prev.completedSteps, 3: true },
       }));
-      setFeedback({
-        variant: 'success',
-        message: 'Configuration repository linked and bootstrapped.',
-      });
+      setBootstrapState({ kind: 'done', actions });
+      advanceTimerRef.current = setTimeout(() => {
+        setStep(4);
+      }, 900);
     } catch (err: unknown) {
+      setBootstrapState({ kind: 'idle' });
       setFeedback({ variant: 'error', message: formatErr(err) });
-    } finally {
-      setBootstrapping(false);
     }
   }
 
@@ -350,13 +382,19 @@ export default function RepoStep() {
           </div>
         </div>
 
-        <div className="gh-step-card">
+        <div className={`gh-step-card${bootstrapState.kind === 'done' ? ' done' : ''}`}>
           <div className="gh-step-header">
             <div className="gh-step-title-group">
-              <span className="gh-step-num" aria-hidden="true">
+              <span
+                className={`gh-step-num${bootstrapState.kind === 'done' ? ' done' : ''}`}
+                aria-hidden="true"
+              >
                 3
               </span>
               <h2 className="gh-step-title">Select your config repo</h2>
+              {bootstrapState.kind === 'done' ? (
+                <span className="badge badge-ok">Connected</span>
+              ) : null}
             </div>
           </div>
 
@@ -372,6 +410,7 @@ export default function RepoStep() {
               <select
                 id="repo-select"
                 value={repoUrl}
+                disabled={bootstrapState.kind !== 'idle'}
                 onChange={(e) => setRepoUrl(e.target.value)}
               >
                 {installationsData.repos.map((repo) => {
@@ -384,19 +423,38 @@ export default function RepoStep() {
                 })}
               </select>
             </div>
-          ) : null}
+          ) : (
+            <div className="field">
+              <label htmlFor="repo-url-input">Config Repo URL</label>
+              <input
+                id="repo-url-input"
+                type="url"
+                value={repoUrl}
+                disabled={bootstrapState.kind !== 'idle'}
+                onChange={(e) => setRepoUrl(e.target.value)}
+                placeholder="https://github.com/you/aerial-config.git"
+                autoComplete="off"
+              />
+            </div>
+          )}
 
-          <div className="field">
-            <label htmlFor="repo-url-input">Config Repo URL</label>
-            <input
-              id="repo-url-input"
-              type="url"
-              value={repoUrl}
-              onChange={(e) => setRepoUrl(e.target.value)}
-              placeholder="https://github.com/you/aerial-config.git"
-              autoComplete="off"
-            />
-          </div>
+          {bootstrapState.kind === 'running' ? (
+            <div className="repo-bootstrap-status" role="status">
+              Linking repository, writing initial configuration, and starting GitOps sync…
+            </div>
+          ) : bootstrapState.kind === 'done' ? (
+            <div className="repo-bootstrap-done" role="status">
+              <ul className="repo-actions-list">
+                {bootstrapState.actions.map((action) => (
+                  <li key={action} className="repo-action-item">
+                    {MINI_CHECK_ICON}
+                    <span>{action}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="step-help">Moving to AI Engines…</p>
+            </div>
+          ) : null}
         </div>
 
         <details className="advanced-disclosure">
@@ -431,8 +489,16 @@ export default function RepoStep() {
             <button type="button" className="btn btn-secondary" onClick={() => setStep(4)}>
               Continue →
             </button>
-            <button type="submit" className="btn btn-primary" disabled={bootstrapping}>
-              {bootstrapping ? 'Bootstrapping…' : 'Connect & Continue →'}
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={bootstrapState.kind !== 'idle'}
+            >
+              {bootstrapState.kind === 'running'
+                ? 'Connecting…'
+                : bootstrapState.kind === 'done'
+                  ? 'Connected ✓'
+                  : 'Connect & Continue →'}
             </button>
           </div>
         </div>
