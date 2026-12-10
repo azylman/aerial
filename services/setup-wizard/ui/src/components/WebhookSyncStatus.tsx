@@ -128,6 +128,34 @@ export function WebhookSyncStatus({ state, onForceSwitch, onRetry }: WebhookSync
     );
   }
 
+  if (state.kind === 'funnel_error') {
+    return (
+      <div className="webhook-sync-box webhook-sync-error" role="alert">
+        <div className="webhook-sync-body">
+          <p className="webhook-sync-text">{state.message}</p>
+          {state.code === 'invalid_auth_key' ? (
+            <p className="webhook-sync-note">
+              <a href="https://login.tailscale.com/admin/settings/keys" target="_blank" rel="noreferrer">
+                Open Tailscale Keys ↗
+              </a>
+            </p>
+          ) : state.code === 'funnel_not_enabled' ? (
+            <p className="webhook-sync-note">
+              <a href="https://login.tailscale.com/admin/dns" target="_blank" rel="noreferrer">
+                Open Tailscale DNS ↗
+              </a>
+            </p>
+          ) : null}
+          <div className="webhook-sync-actions">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onRetry}>
+              Check again
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="webhook-sync-box webhook-sync-error" role="alert">
       <div className="webhook-sync-body">

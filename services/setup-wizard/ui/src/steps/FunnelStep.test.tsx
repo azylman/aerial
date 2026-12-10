@@ -377,4 +377,88 @@ describe('FunnelStep', () => {
       expect(link.getAttribute('href')).toBe('https://github.com/settings/apps/my-aerial');
     });
   });
+
+  it('displays html_url PR merge link on Day-2 PR and hides link on direct_commit', async () => {
+    const configureAddon = vi
+      .fn()
+      .mockResolvedValueOnce({
+        addon: 'tailscale-funnel',
+        mcp_servers: [],
+        callback_urls: [],
+        require_approval_tools: [],
+        pr: {
+          number: 91,
+          html_url: 'https://github.com/acme/aerial-config/pull/91',
+          direct_commit: false,
+        },
+      })
+      .mockResolvedValueOnce({
+        addon: 'tailscale-funnel',
+        mcp_servers: [],
+        callback_urls: [],
+        require_approval_tools: [],
+        pr: {
+          number: 92,
+          html_url: 'https://github.com/acme/aerial-config/pull/92',
+          direct_commit: true,
+        },
+      });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: { mode: 'day2', configured_keys: {} },
+    });
+
+    const { unmount } = render(<FunnelStep />);
+    fireEvent.change(screen.getByLabelText('Tailscale Auth Key'), {
+      target: { value: VALID_TEST_KEY },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enable Tailscale Funnel' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Merge the config PR for Flux to deploy the Funnel pod/)).toBeTruthy();
+    });
+    const prLink = screen.getByRole('link', { name: /View config PR/ });
+    expect(prLink.getAttribute('href')).toBe('https://github.com/acme/aerial-config/pull/91');
+    unmount();
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: { mode: 'first_boot', configured_keys: {} },
+    });
+    render(<FunnelStep />);
+    fireEvent.change(screen.getByLabelText('Tailscale Auth Key'), {
+      target: { value: VALID_TEST_KEY },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enable Tailscale Funnel' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Your public webhook endpoint will come online automatically/)).toBeTruthy();
+    });
+    expect(screen.queryByRole('link', { name: /View config PR/ })).toBeNull();
+  });
+
+  it('displays a warning instead of automatic-online claim when pr_skipped is true', async () => {
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'tailscale-funnel',
+      mcp_servers: [],
+      callback_urls: [],
+      require_approval_tools: [],
+      pr_skipped: true,
+    });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: { mode: 'day2', configured_keys: {} },
+    });
+
+    render(<FunnelStep />);
+    fireEvent.change(screen.getByLabelText('Tailscale Auth Key'), {
+      target: { value: VALID_TEST_KEY },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enable Tailscale Funnel' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/cluster config PR could not be opened automatically/)).toBeTruthy();
+    });
+    expect(screen.queryByText(/will come online automatically/)).toBeNull();
+  });
 });

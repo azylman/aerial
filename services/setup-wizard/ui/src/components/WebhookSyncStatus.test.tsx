@@ -139,6 +139,46 @@ describe('WebhookSyncStatus', () => {
     expect(onRetry).toHaveBeenCalledTimes(2);
   });
 
+  it('renders funnel_error with Tailscale admin links and retry action', () => {
+    const onForceSwitch = vi.fn();
+    const onRetry = vi.fn();
+    const { rerender } = render(
+      <WebhookSyncStatus
+        state={{ kind: 'funnel_error', code: 'invalid_auth_key', message: 'Invalid Tailscale auth key.' }}
+        onForceSwitch={onForceSwitch}
+        onRetry={onRetry}
+      />,
+    );
+    expect(screen.getByRole('alert').textContent).toContain('Invalid Tailscale auth key.');
+    expect(screen.getByRole('link', { name: /Open Tailscale Keys/ }).getAttribute('href')).toBe(
+      'https://login.tailscale.com/admin/settings/keys',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <WebhookSyncStatus
+        state={{ kind: 'funnel_error', code: 'funnel_not_enabled', message: 'Enable Funnel in DNS.' }}
+        onForceSwitch={onForceSwitch}
+        onRetry={onRetry}
+      />,
+    );
+    expect(screen.getByRole('alert').textContent).toContain('Enable Funnel in DNS.');
+    expect(screen.getByRole('link', { name: /Open Tailscale DNS/ }).getAttribute('href')).toBe(
+      'https://login.tailscale.com/admin/dns',
+    );
+
+    rerender(
+      <WebhookSyncStatus
+        state={{ kind: 'funnel_error', code: 'pod_error', message: 'Pod CrashLoopBackOff.' }}
+        onForceSwitch={onForceSwitch}
+        onRetry={onRetry}
+      />,
+    );
+    expect(screen.getByRole('alert').textContent).toContain('Pod CrashLoopBackOff.');
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
   it('preserves rendered status content across unchanged rerenders for all states', () => {
     const onForceSwitch = vi.fn();
     const onRetry = vi.fn();
@@ -149,6 +189,7 @@ describe('WebhookSyncStatus', () => {
       { state: { kind: 'custom_url' as const, currentUrl: 'https://custom.example/hook' }, expected: 'https://custom.example/hook' },
       { state: { kind: 'github_app_not_configured' as const, funnelReady: true, funnelFqdn: 'a.ts.net' }, expected: 'a.ts.net' },
       { state: { kind: 'timed_out' as const }, expected: 'MagicDNS' },
+      { state: { kind: 'funnel_error' as const, code: 'invalid_auth_key', message: 'bad key' }, expected: 'bad key' },
       { state: { kind: 'error' as const, message: 'err' }, expected: 'err' },
     ];
     for (const { state, expected } of cases) {

@@ -306,6 +306,30 @@ describe('createApiClient', () => {
       github_wired: false,
       github_events_configured: false,
     });
+    expect(
+      parseWebhookSyncStatusResponse({
+        status: 'funnel_error',
+        funnel_error_code: 'invalid_auth_key',
+        funnel_error: 'Tailscale rejected the auth key.',
+      }),
+    ).toEqual({
+      status: 'funnel_error',
+      funnel_ready: false,
+      github_wired: false,
+      github_events_configured: false,
+      funnel_error_code: 'invalid_auth_key',
+      funnel_error: 'Tailscale rejected the auth key.',
+    });
+    expect(
+      parseConfigureAddonResponse({
+        addon: 'tailscale-funnel',
+        pr: { number: 12, html_url: 'https://github.com/acme/aerial-config/pull/12', branch: 'addon/funnel' },
+      }).pr,
+    ).toEqual({
+      number: 12,
+      html_url: 'https://github.com/acme/aerial-config/pull/12',
+      branch: 'addon/funnel',
+    });
   });
 
   it('calls GET /webhooks/status and POST /webhooks/sync with X-Aerial-Setup', async () => {
