@@ -101,12 +101,13 @@ describe('RepoStep', () => {
     await waitFor(() => {
       expect(screen.getByLabelText('Select Repository')).toBeTruthy();
     });
-    fireEvent.change(screen.getByLabelText('Select Repository'), {
+    expect(screen.queryByLabelText('Config Repo URL')).toBeNull();
+    const repoSelect = screen.getByLabelText('Select Repository') as HTMLSelectElement;
+    expect(repoSelect.value).toBe('https://github.com/alice/repo-one.git');
+    fireEvent.change(repoSelect, {
       target: { value: 'https://github.com/alice/repo-two.git' },
     });
-    expect((screen.getByLabelText('Config Repo URL') as HTMLInputElement).value).toBe(
-      'https://github.com/alice/repo-two.git',
-    );
+    expect(repoSelect.value).toBe('https://github.com/alice/repo-two.git');
 
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
     expect(useWizardStore.getState().currentStep).toBe(2);
@@ -157,10 +158,17 @@ describe('RepoStep', () => {
         });
       }
       if (url.includes('/bootstrap')) {
-        return new Response(JSON.stringify({ bootstrapped: true }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
+        return new Response(
+          JSON.stringify({
+            bootstrapped: true,
+            direct_commit: true,
+            identity_rule_rendered: true,
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        );
       }
       return new Response('not found', { status: 404 });
     });
@@ -194,9 +202,20 @@ describe('RepoStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue →' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Configuration repository linked and bootstrapped.')).toBeTruthy();
+      expect(screen.getByText('Linked repository to cluster GitOps')).toBeTruthy();
     });
+    expect(screen.getByText('Committed initial configuration to main')).toBeTruthy();
+    expect(screen.getByText('Configured Aerial identity')).toBeTruthy();
+    expect(screen.getByText('Connected')).toBeTruthy();
+    expect(screen.getByText('Moving to AI Engines…')).toBeTruthy();
     expect(useWizardStore.getState().completedSteps[3]).toBe(true);
+
+    await waitFor(
+      () => {
+        expect(useWizardStore.getState().currentStep).toBe(4);
+      },
+      { timeout: 2000 },
+    );
 
     submitSpy.mockRestore();
   });
@@ -288,13 +307,79 @@ describe('RepoStep', () => {
       target: { value: 'https://github.com/alice/aerial-config.git' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue →' }));
-    expect(screen.getByRole('button', { name: 'Bootstrapping…' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Connecting…' })).toBeTruthy();
+    expect(
+      screen.getByText('Linking repository, writing initial configuration, and starting GitOps sync…'),
+    ).toBeTruthy();
     release();
 
     await waitFor(() => {
-      expect(screen.getByText('Configuration repository linked and bootstrapped.')).toBeTruthy();
+      expect(screen.getByText('Linked repository to cluster GitOps')).toBeTruthy();
     });
+    expect(screen.getByRole('button', { name: 'Connected ✓' })).toBeTruthy();
 
     submitSpy.mockRestore();
+  });
+
+  it('reports PR creation and overrides_patched action variants on bootstrap', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('/github/installations')) {
+        return new Response(
+          JSON.stringify({ configured: true, template_create_url: '', installations: [], repos: [] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          bootstrapped: true,
+          identity_pr: { html_url: 'https://github.com/alice/aerial-config/pull/1' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<RepoStep />);
+    await waitFor(() => {
+      expect(screen.getByLabelText('Config Repo URL')).toBeTruthy();
+    });
+    fireEvent.change(screen.getByLabelText('Config Repo URL'), {
+      target: { value: 'https://github.com/alice/aerial-config.git' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue →' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Opened initial configuration pull request')).toBeTruthy();
+    });
+
+    cleanup();
+    const fetchMock2 = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('/github/installations')) {
+        return new Response(
+          JSON.stringify({ configured: true, template_create_url: '', installations: [], repos: [] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ bootstrapped: true, overrides_patched: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock2 }));
+
+    render(<RepoStep />);
+    await waitFor(() => {
+      expect(screen.getByLabelText('Config Repo URL')).toBeTruthy();
+    });
+    fireEvent.change(screen.getByLabelText('Config Repo URL'), {
+      target: { value: 'https://github.com/alice/aerial-config.git' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue →' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Updated cluster configuration')).toBeTruthy();
+    });
   });
 });

@@ -93,15 +93,20 @@ describe('DiscordStep', () => {
     expect(screen.queryByText('Message Content Intent disabled')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
+    expect(
+      (screen.getByText('Replace Discord bot token').closest('details') as HTMLDetailsElement).open,
+    ).toBe(false);
+    expect(screen.queryByText('Change default Discord channel')).toBeNull();
     expect(screen.queryByText('Need help getting a Discord bot token?')).toBeNull();
     expect(useWizardStore.getState().avatarUrl).toBe('https://cdn.example/bot.png');
     expect(useWizardStore.getState().assistantName).toBe('Gundam Aerial');
     expect(useWizardStore.getState().completedSteps[2]).toBe(true);
-    expect((screen.getByLabelText('Discord Bot Token') as HTMLInputElement).value).toBe('');
 
     await waitFor(() => {
       expect(screen.getByText('Verified — Aerial Bot can access #general in Asticassia')).toBeTruthy();
     });
+    expect(screen.queryByText('Change default Discord channel')).toBeNull();
+    expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
 
@@ -633,5 +638,178 @@ describe('DiscordStep', () => {
 
     const select = (await screen.findByLabelText('Default Discord Channel')) as HTMLSelectElement;
     expect(select.querySelector('optgroup[label="Asticassia"]')).toBeTruthy();
+  });
+
+  it('auto-verifies Discord bot token immediately on paste without clicking Verify', async () => {
+    let verifyCalls = 0;
+    const pastedToken = [
+      'fake_bot_token_part_one',
+      'part2',
+      'fake_bot_token_signature_12345',
+    ].join('.');
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/discord/verify')) {
+        verifyCalls++;
+        const body = JSON.parse(String(init?.body ?? '{}')) as { bot_token?: string };
+        expect(body.bot_token).toBe(pastedToken);
+        return new Response(
+          JSON.stringify({
+            id: '123',
+            username: 'pasted_bot',
+            global_name: 'Pasted Bot',
+            message_content_intent: true,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/discord/channels')) {
+        return new Response(JSON.stringify({ channels: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+
+    const input = screen.getByLabelText('Discord Bot Token') as HTMLInputElement;
+    // Whitespace-only paste should be ignored.
+    fireEvent.paste(input, {
+      clipboardData: { getData: () => '   ' },
+    });
+    expect(verifyCalls).toBe(0);
+
+    // Real paste should auto-verify without clicking Verify.
+    fireEvent.paste(input, {
+      clipboardData: { getData: () => pastedToken },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Verified Discord bot @pasted_bot.')).toBeTruthy();
+    });
+    expect(verifyCalls).toBe(1);
+    expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
+    expect(screen.queryByText('Change default Discord channel')).toBeNull();
+  });
+
+  it('auto-verifies a Discord-formatted token entered via autofill/change without clicking Verify', async () => {
+    const autofilledToken = [
+      'fake_autofill_part_one_1',
+      'part2',
+      'fake_autofill_signature_67890',
+    ].join('.');
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/discord/verify')) {
+        return new Response(
+          JSON.stringify({
+            id: '456',
+            username: 'autofill_bot',
+            message_content_intent: true,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ channels: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+
+    fireEvent.change(screen.getByLabelText('Discord Bot Token'), {
+      target: { value: autofilledToken },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Verified Discord bot @autofill_bot.')).toBeTruthy();
+    });
+  });
+
+  it('surfaces error immediately when an invalid token is pasted in day2 replace disclosure', async () => {
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_bot: { id: '123', username: 'existing_bot' },
+      },
+    });
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/discord/verify')) {
+        return new Response(JSON.stringify({ error: 'invalid bot token' }), { status: 400 });
+      }
+      return new Response(JSON.stringify({ channels: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+
+    expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
+    const input = screen.getByLabelText('Discord Bot Token') as HTMLInputElement;
+    fireEvent.paste(input, {
+      clipboardData: { getData: () => 'bad-pasted-token' },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('invalid bot token')).toBeTruthy();
+    });
+  });
+
+  it('ignores stale verification responses when a newer token is pasted', async () => {
+    const pendingResolvers: Array<(res: Response) => void> = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/discord/verify')) {
+        return new Promise<Response>((resolve) => {
+          pendingResolvers.push(resolve);
+        });
+      }
+      return new Response(JSON.stringify({ channels: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+
+    const input = screen.getByLabelText('Discord Bot Token') as HTMLInputElement;
+    fireEvent.paste(input, { clipboardData: { getData: () => 'first-stale-token' } });
+    fireEvent.paste(input, { clipboardData: { getData: () => 'second-stale-token' } });
+    fireEvent.paste(input, { clipboardData: { getData: () => 'third-winner-token' } });
+
+    expect(pendingResolvers).toHaveLength(3);
+
+    // Resolve the third (latest) request first, then resolve stale success & stale error.
+    pendingResolvers[2]!(
+      new Response(JSON.stringify({ id: '3', username: 'winner_bot', message_content_intent: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.getByText('Verified Discord bot @winner_bot.')).toBeTruthy();
+    });
+
+    pendingResolvers[0]!(
+      new Response(JSON.stringify({ id: '1', username: 'stale_bot' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    pendingResolvers[1]!(new Response(JSON.stringify({ error: 'stale error' }), { status: 400 }));
+    await act(async () => {});
+
+    expect(screen.getByText('Verified Discord bot @winner_bot.')).toBeTruthy();
+    expect(screen.queryByText('stale error')).toBeNull();
   });
 });
