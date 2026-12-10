@@ -249,6 +249,7 @@ func TestToolHandler_ScheduleOnce(t *testing.T) {
 	h, db := newMemoryToolHandler(t)
 	require.NotNil(t, db, "expected non-nil db")
 	ctx := context.Background()
+	silentTrue := true
 	tests := []struct {
 		name       string
 		args       ScheduleOnceArgs
@@ -260,8 +261,10 @@ func TestToolHandler_ScheduleOnce(t *testing.T) {
 		{name: "missing run_at", args: ScheduleOnceArgs{TargetID: "t1", Prompt: "p"}, wantErr: "'run_at' is required"},
 		{name: "missing prompt", args: ScheduleOnceArgs{TargetID: "t1", RunAt: "15m"}, wantErr: "'prompt' is required"},
 		{name: "invalid run_at", args: ScheduleOnceArgs{TargetID: "t1", RunAt: "bad-time", Prompt: "p"}, wantErr: "unrecognized run_at format"},
+		{name: "silent non-snowflake target_id rejected", args: ScheduleOnceArgs{TargetID: "not-a-snowflake", RunAt: "15m", Prompt: "p", Silent: &silentTrue}, wantErr: "valid numeric snowflake"},
 		{name: "closed db", args: ScheduleOnceArgs{TargetID: "t", RunAt: "15m", Prompt: "p"}, closedDB: true, wantErr: "database is closed"},
 		{name: "target_id relative medium effort", args: ScheduleOnceArgs{TargetID: "t-1", RunAt: "10m", Prompt: "p1"}, wantEffort: "medium"},
+		{name: "silent valid snowflake", args: ScheduleOnceArgs{TargetID: "1562847268833337377", RunAt: "10m", Prompt: "silent check", Silent: &silentTrue}, wantEffort: "medium"},
 		{name: "thread_id explicit high effort", args: ScheduleOnceArgs{ThreadID: "t-2", RunAt: "15m", Prompt: "p2", Effort: "high"}, wantEffort: "high"},
 		{
 			name:       "untrimmed effort and absolute tz",
@@ -276,6 +279,17 @@ func TestToolHandler_ScheduleOnce(t *testing.T) {
 			assertScheduleCreated(t, res.Status, res.Effort, err, tc.wantErr, tc.wantEffort)
 		})
 	}
+}
+
+func TestFormatSchedulesSummary_SilentOneShot(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	got := FormatSchedulesSummary(ListSchedulesOutput{
+		OneShot: []model.OneShotSchedule{
+			{ID: "os-s1", ThreadID: "1562847268833337377", Effort: "low", RunAt: now, Silent: true},
+		},
+	})
+	assert.Contains(t, got, "Silent: true")
 }
 
 // seedToolSchedules stores rows with empty effort (read back as medium) for target ch-raw, a one-shot

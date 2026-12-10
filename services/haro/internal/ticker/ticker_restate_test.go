@@ -1149,3 +1149,78 @@ func reportOnce(ch chan<- error, err error) {
 	default:
 	}
 }
+
+func TestHaroSchedule_Fire_SilentOneShot(t *testing.T) {
+	t.Parallel()
+	db := openTickerTestDB(t)
+	ctx := t.Context()
+	now := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
+
+	require.NoError(t, store.InsertOneShotSchedule(ctx, db, model.OneShotSchedule{
+		ID:       "os-silent-fire",
+		ThreadID: "1562847268833337377",
+		Prompt:   "Check deployment silently",
+		RunAt:    now,
+		Effort:   "low",
+		Silent:   true,
+	}))
+
+	disp := &fakeDispatcher{dispatchResponse: eriwire.DispatchEnqueueResponse{Status: "accepted", DispatchID: "disp-silent-1"}}
+	svc := NewHaroSchedule(db, disp)
+	svc.nowFn = func() time.Time { return now }
+
+	h := restatetest.NewObjectHarness(t, "os-silent-fire", restatetest.WithInitialState("gen", int64(1)))
+
+	_, err := svc.Fire(h.ObjCtx, FireRequest{
+		Generation:   1,
+		ScheduleType: model.ScheduleTypeOneShot,
+		DueAt:        now,
+	})
+	require.NoError(t, err)
+	assert.Empty(t, disp.dispatched, "silent one-shot must not call DispatchPrompt")
+	require.Len(t, disp.dispatchedRequests, 1, "silent one-shot must route through Dispatch")
+	assert.Equal(t, model.ScheduleTypeOneShot, disp.dispatchedRequests[0].Source)
+	assert.Equal(t, "1562847268833337377", disp.dispatchedRequests[0].TargetID)
+	assert.Contains(t, disp.dispatchedRequests[0].Prompt, "<SILENT_TURN_INSTRUCTIONS>")
+	assert.Contains(t, disp.dispatchedRequests[0].Prompt, "Check deployment silently")
+
+	run, err := store.GetScheduleRunByDispatchID(ctx, db, "disp-silent-1")
+	require.NoError(t, err)
+	assert.Equal(t, "running", run.Status)
+	assert.Equal(t, "oneshot-os-silent-fire", run.ThreadID)
+}
+
+func TestHaroEventWatch_Fire_Silent(t *testing.T) {
+	t.Parallel()
+	db := openTickerTestDB(t)
+	ctx := t.Context()
+
+	require.NoError(t, store.InsertEventTrigger(ctx, db, model.EventTrigger{
+		ID:        "ev-silent-fire",
+		ChannelID: "1562847268833337377",
+		Source:    "flux",
+		Target:    "azylman/aerial",
+		EventType: "sync_success",
+		Prompt:    "Verify rollout silently",
+		Effort:    "low",
+		Silent:    true,
+	}))
+
+	disp := &fakeDispatcher{dispatchResponse: eriwire.DispatchEnqueueResponse{Status: "accepted", DispatchID: "disp-ev-silent-1"}}
+	w := NewHaroEventWatch(db, disp)
+
+	h := restatetest.NewObjectHarness(t, "ev-silent-fire")
+	_, err := w.Fire(h.ObjCtx, EventWatchFireRequest{
+		TriggerID:     "ev-silent-fire",
+		Title:         "Flux Sync",
+		ContextHeader: "[Flux] synced",
+		EventID:       "ev-1",
+	})
+	require.NoError(t, err)
+	assert.Empty(t, disp.dispatched, "silent event watch must not call DispatchPrompt")
+	require.Len(t, disp.dispatchedRequests, 1, "silent event watch must route through Dispatch")
+	assert.Equal(t, model.ScheduleTypeEventWatch, disp.dispatchedRequests[0].Source)
+	assert.Equal(t, "1562847268833337377", disp.dispatchedRequests[0].TargetID)
+	assert.Contains(t, disp.dispatchedRequests[0].Prompt, "<SILENT_TURN_INSTRUCTIONS>")
+	assert.Contains(t, disp.dispatchedRequests[0].Prompt, "Verify rollout silently")
+}

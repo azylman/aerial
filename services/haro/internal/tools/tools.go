@@ -27,6 +27,7 @@ import (
 	"github.com/restatedev/sdk-go/ingress"
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/haro/internal/config"
 	"github.com/azylman/aerial/services/haro/internal/model"
@@ -270,6 +271,7 @@ type ScheduleOnceArgs struct {
 	Prompt   string `json:"prompt"              jsonschema:"Content/instructions of the reminder."`
 	Timezone string `json:"timezone,omitempty"  jsonschema:"Timezone for absolute timestamp evaluation (e.g. 'America/Los_Angeles', 'America/New_York', or 'UTC'). Defaults to configured server timezone."`
 	Effort   string `json:"effort,omitempty"    jsonschema:"Effort tier: 'low' (lightweight low-effort model), 'medium' (medium-effort model), or 'high' (primary high-effort model). Defaults to 'medium'."`
+	Silent   *bool  `json:"silent,omitempty"    jsonschema:"If true, suppress direct Discord delivery and run in a headless silent turn (escalate via /prompt only if needed). Defaults to false."`
 	Agent    string `json:"agent,omitempty"     jsonschema:"Target agent namespace (defaults to caller agent)."`
 }
 
@@ -278,6 +280,7 @@ type ScheduleOnceOutput struct {
 	ScheduleID string `json:"schedule_id"`
 	RunAt      string `json:"run_at"`
 	Effort     string `json:"effort"`
+	Silent     bool   `json:"silent,omitempty"`
 	Message    string `json:"message"`
 
 	dueAt time.Time
@@ -293,6 +296,10 @@ func handleScheduleOnce(ctx context.Context, database *sql.DB, args ScheduleOnce
 
 	if targetID == "" {
 		return ScheduleOnceOutput{}, oops.In(errDomain).Errorf("'target_id' is required")
+	}
+	silent := args.Silent != nil && *args.Silent
+	if silent && !discordutil.IsSnowflake(targetID) {
+		return ScheduleOnceOutput{}, oops.In(errDomain).Errorf("'target_id' must be a valid numeric snowflake when silent is true")
 	}
 	if args.RunAt == "" {
 		return ScheduleOnceOutput{}, oops.In(errDomain).Errorf("'run_at' is required")
@@ -316,6 +323,7 @@ func handleScheduleOnce(ctx context.Context, database *sql.DB, args ScheduleOnce
 		RunAt:     targetTime,
 		CreatedAt: now,
 		Effort:    effort,
+		Silent:    silent,
 		Agent:     model.NormalizeAgent(args.Agent),
 	}
 	if err := store.InsertOneShotSchedule(ctx, database, sched); err != nil {
@@ -324,7 +332,7 @@ func handleScheduleOnce(ctx context.Context, database *sql.DB, args ScheduleOnce
 
 	return ScheduleOnceOutput{
 		Status: model.StatusSuccess, ScheduleID: id, RunAt: targetTime.Format(time.RFC3339),
-		Effort: effort, Message: "One-shot reminder scheduled successfully.", dueAt: targetTime,
+		Effort: effort, Silent: silent, Message: "One-shot reminder scheduled successfully.", dueAt: targetTime,
 	}, nil
 }
 
@@ -360,7 +368,11 @@ func FormatSchedulesSummary(out ListSchedulesOutput) string {
 		lines = append(lines, fmt.Sprintf("[RECURRING] ID: %s | Title: %s | Cron: %s | Channel: %s | Effort: %s | Next: %s", r.ID, r.TitlePrefix, r.CronExpr, r.TargetID, r.Effort, r.NextRunAt.Format(time.RFC3339)))
 	}
 	for _, o := range out.OneShot {
-		lines = append(lines, fmt.Sprintf("[ONE_SHOT] ID: %s | Target: %s | Effort: %s | RunAt: %s", o.ID, o.ThreadID, o.Effort, o.RunAt.Format(time.RFC3339)))
+		line := fmt.Sprintf("[ONE_SHOT] ID: %s | Target: %s | Effort: %s | RunAt: %s", o.ID, o.ThreadID, o.Effort, o.RunAt.Format(time.RFC3339))
+		if o.Silent {
+			line += " | Silent: true"
+		}
+		lines = append(lines, line)
 	}
 	for _, h := range out.Heartbeats {
 		lines = append(lines, fmt.Sprintf("[HEARTBEAT] ID: %s | Title: %s | Cron: %s | Channel: %s | Effort: %s | Next: %s", h.ID, h.TitlePrefix, h.CronExpr, h.TargetID, h.Effort, h.NextRunAt.Format(time.RFC3339)))
