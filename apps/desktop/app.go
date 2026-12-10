@@ -57,8 +57,7 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 	})
 
 	systemTray := app.SystemTray.New()
-	systemTray.SetIcon(trayIconLight)
-	systemTray.SetDarkModeIcon(trayIconDark)
+	systemTray.SetTemplateIcon(trayIconTemplate)
 	systemTray.SetTooltip("Aerial Local Cluster")
 	systemTray.AttachWindow(window).WindowOffset(6)
 
