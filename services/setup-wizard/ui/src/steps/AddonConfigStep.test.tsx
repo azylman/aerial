@@ -78,7 +78,10 @@ describe('AddonConfigStep', () => {
 
     render(<AddonConfigStep />);
 
-    expect(screen.getByText('App 1 of 2')).toBeTruthy();
+    const subNav = screen.getByRole('navigation', { name: 'Selected apps progress' });
+    expect(subNav.querySelectorAll('button')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Google' }).getAttribute('aria-current')).toBe('step');
+    expect(screen.getByRole('button', { name: 'Bluesky' }).getAttribute('aria-current')).toBeNull();
     expect(screen.getByText(/OAuth proxy unreachable/)).toBeTruthy();
     expect(screen.queryByLabelText('Timezone')).toBeNull();
     expect(screen.queryByLabelText('Discord Channel ID (optional)')).toBeNull();
@@ -141,8 +144,14 @@ describe('AddonConfigStep', () => {
     expect(screen.getByRole('link', { name: 'https://github.com/acme/aerial-config/pull/42' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
-    expect(screen.getByText('App 2 of 2')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Google (configured)' }).getAttribute('data-completed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Bluesky' }).getAttribute('aria-current')).toBe('step');
     expect(screen.getByRole('heading', { name: 'Connect Bluesky' })).toBeTruthy();
+
+    // Clicking a connector pill in the sub-progress strip jumps directly back to it.
+    fireEvent.click(screen.getByRole('button', { name: 'Google (configured)' }));
+    expect(screen.getByRole('heading', { name: 'Connect Google Workspace' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Google (configured)' }).getAttribute('aria-current')).toBe('step');
   });
 
   it('manages multi-account Bluesky form and maps app password secrets', async () => {

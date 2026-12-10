@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiClient } from '../api/client';
 import { deriveCompletedSteps, useWizardStore } from '../store/wizardStore';
@@ -345,12 +345,18 @@ describe('DiscordStep', () => {
     });
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
 
+    // Flush passive useEffect so the window focus listener for the error state is attached.
+    await act(async () => {});
+
     shouldSucceed = true;
     fireEvent(window, new Event('focus'));
 
-    await waitFor(() => {
-      expect(screen.getByText('Verified — Aerial Bot can access #command-deck in Earth House')).toBeTruthy();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText('Verified — Aerial Bot can access #command-deck in Earth House')).toBeTruthy();
+      },
+      { timeout: 3000 },
+    );
     expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
   });

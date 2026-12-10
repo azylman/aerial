@@ -22,6 +22,14 @@ export interface WizardStepMeta {
   shortLabel: string;
 }
 
+export interface TopNavStep {
+  displayIndex: number;
+  targetStep: WizardStepId;
+  matchSteps: readonly WizardStepId[];
+  label: string;
+  shortLabel: string;
+}
+
 export const WIZARD_STEPS: readonly WizardStepMeta[] = [
   { id: 1, label: 'Welcome', shortLabel: 'Welcome' },
   { id: 2, label: 'Discord Bot', shortLabel: 'Discord' },
@@ -31,6 +39,16 @@ export const WIZARD_STEPS: readonly WizardStepMeta[] = [
   { id: 6, label: 'Add-ons', shortLabel: 'Add-ons' },
   { id: 7, label: 'Configure Add-ons', shortLabel: 'Configure' },
   { id: 8, label: 'Ready', shortLabel: 'Ready' },
+] as const;
+
+export const TOP_NAV_STEPS: readonly TopNavStep[] = [
+  { displayIndex: 1, targetStep: 1, matchSteps: [1], label: 'Welcome', shortLabel: 'Welcome' },
+  { displayIndex: 2, targetStep: 2, matchSteps: [2], label: 'Discord Bot', shortLabel: 'Discord' },
+  { displayIndex: 3, targetStep: 3, matchSteps: [3], label: 'Config Repository', shortLabel: 'Repo' },
+  { displayIndex: 4, targetStep: 4, matchSteps: [4], label: 'AI Engines', shortLabel: 'Engines' },
+  { displayIndex: 5, targetStep: 5, matchSteps: [5], label: 'Public Webhooks', shortLabel: 'Webhooks' },
+  { displayIndex: 6, targetStep: 6, matchSteps: [6, 7], label: 'Connect Apps', shortLabel: 'Apps' },
+  { displayIndex: 7, targetStep: 8, matchSteps: [8], label: 'Ready', shortLabel: 'Ready' },
 ] as const;
 
 const ASSISTANT_NAME_KEY = 'aerial-setup-assistant-name';

@@ -1,5 +1,5 @@
 import { useShallow } from 'zustand/react/shallow';
-import { useWizardStore, WIZARD_STEPS } from '../store/wizardStore';
+import { TOP_NAV_STEPS, useWizardStore } from '../store/wizardStore';
 
 const BRAND_LOGO = (
   <svg width="20" height="15" viewBox="0 0 128 96" fill="currentColor" aria-hidden="true">
@@ -67,21 +67,21 @@ export function TopChrome() {
       </div>
 
       <nav className="step-dots" aria-label="Setup progress">
-        {WIZARD_STEPS.map((step) => {
-          const done = completedSteps[step.id];
-          const active = currentStep === step.id;
-          const label = `Step ${step.id}: ${step.shortLabel}${done ? ' (completed)' : ''}`;
+        {TOP_NAV_STEPS.map((step) => {
+          const done = step.matchSteps.every((id) => completedSteps[id]);
+          const active = step.matchSteps.includes(currentStep);
+          const label = `Step ${step.displayIndex}: ${step.shortLabel}${done ? ' (completed)' : ''}`;
           return (
             <button
-              key={step.id}
+              key={step.targetStep}
               type="button"
               className="step-dot"
               aria-label={label}
-              title={`Step ${step.id}: ${step.label}`}
+              title={`Step ${step.displayIndex}: ${step.label}`}
               aria-current={active ? 'step' : undefined}
               data-active={active ? 'true' : 'false'}
               data-completed={done ? 'true' : 'false'}
-              onClick={() => setStep(step.id)}
+              onClick={() => setStep(step.targetStep)}
             >
               {done ? <span className="step-check">{STEP_CHECK_ICON}</span> : null}
             </button>
