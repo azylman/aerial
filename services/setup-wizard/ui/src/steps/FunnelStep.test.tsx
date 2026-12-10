@@ -296,7 +296,7 @@ describe('FunnelStep', () => {
     });
   });
 
-  it('calls read-only getWebhookStatus on mount when saved and never auto-POSTs for wired or custom URLs', async () => {
+  it('calls read-only getWebhookStatus on mount when saved and never auto-POSTs when already wired', async () => {
     const getWebhookStatus = vi.fn().mockResolvedValue({
       status: 'wired',
       funnel_ready: true,
@@ -322,9 +322,9 @@ describe('FunnelStep', () => {
     expect(syncWebhooks).not.toHaveBeenCalled();
   });
 
-  it('preserves custom webhook URL and allows explicit force switch', async () => {
+  it('auto-POSTs syncWebhooks when Funnel is ready and webhook is not yet wired', async () => {
     const getWebhookStatus = vi.fn().mockResolvedValue({
-      status: 'custom_url_configured',
+      status: 'waiting_for_funnel',
       funnel_ready: true,
       current_url: 'https://hooks.custom.example/github',
       github_wired: false,
@@ -345,15 +345,9 @@ describe('FunnelStep', () => {
     render(<FunnelStep />);
 
     await waitFor(() => {
-      expect(screen.getByText('https://hooks.custom.example/github')).toBeTruthy();
-    });
-    expect(syncWebhooks).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Switch to Tailscale Funnel URL' }));
-    await waitFor(() => {
       expect(screen.getByText('https://aerial-edge.tail1234.ts.net/webhooks/github')).toBeTruthy();
     });
-    expect(syncWebhooks).toHaveBeenCalledWith(expect.objectContaining({ force: true }));
+    expect(syncWebhooks).toHaveBeenCalledTimes(1);
   });
 
   it('shows needs_events link for legacy GitHub App', async () => {

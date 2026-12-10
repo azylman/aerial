@@ -595,6 +595,8 @@ func TestClassifyTailscaleFunnelLog(t *testing.T) {
 		{name: "funnel not available", logText: "Funnel not available on this tailnet", wantCode: FunnelErrorFunnelNotEnabled},
 		{name: "funnel is not enabled", logText: "error: funnel is not enabled", wantCode: FunnelErrorFunnelNotEnabled},
 		{name: "https is not enabled", logText: "HTTPS is not enabled for your tailnet", wantCode: FunnelErrorFunnelNotEnabled},
+		{name: "not able to issue tls certs", logText: "serve proxy: this node is not able to issue TLS certs, so this will likely not work", wantCode: FunnelErrorFunnelNotEnabled},
+		{name: "ensure that https is enabled", logText: "To make it work, ensure that HTTPS is enabled for your tailnet", wantCode: FunnelErrorFunnelNotEnabled},
 		{name: "magicdns disabled", logText: "MagicDNS must be enabled to use HTTPS", wantCode: FunnelErrorFunnelNotEnabled},
 		{name: "nodeattrs missing", logText: "missing funnel nodeAttrs capability", wantCode: FunnelErrorFunnelNotEnabled},
 	}

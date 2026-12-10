@@ -62,23 +62,6 @@ describe('mapWebhookResponseToState', () => {
 
     expect(
       mapWebhookResponseToState({
-        status: 'custom_url_configured',
-        funnel_ready: true,
-        funnel_fqdn: 'edge.tail.ts.net',
-        webhook_url: 'https://edge.tail.ts.net/webhooks/github',
-        current_url: 'https://custom.example/hook',
-        github_wired: false,
-        github_events_configured: true,
-      }),
-    ).toEqual({
-      kind: 'custom_url',
-      currentUrl: 'https://custom.example/hook',
-      funnelFqdn: 'edge.tail.ts.net',
-      webhookUrl: 'https://edge.tail.ts.net/webhooks/github',
-    });
-
-    expect(
-      mapWebhookResponseToState({
         status: 'funnel_error',
         funnel_ready: false,
         github_wired: false,
@@ -221,15 +204,6 @@ describe('useWebhookSync', () => {
       }),
     ).toEqual({ kind: 'synced', webhookUrl: '', synapseSyncPending: false });
 
-    expect(
-      mapWebhookResponseToState({
-        status: 'custom_url_configured',
-        funnel_ready: true,
-        github_wired: false,
-        github_events_configured: true,
-      }),
-    ).toEqual({ kind: 'custom_url', currentUrl: '' });
-
     const getWebhookStatus = vi
       .fn()
       .mockResolvedValueOnce({
@@ -271,7 +245,7 @@ describe('useWebhookSync', () => {
 
     // Non-Error rejection in triggerSync
     await act(async () => {
-      result.current.triggerSync({ force: true });
+      result.current.triggerSync();
       await Promise.resolve();
     });
     expect(result.current.state).toEqual({
