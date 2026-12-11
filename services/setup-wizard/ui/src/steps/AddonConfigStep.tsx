@@ -123,10 +123,10 @@ function validateBlueskyAliases(accounts: BlueskyAccountDraft[]): string | null 
     if (!alias) continue;
     const seg = toEnvSegment(alias);
     if (!seg) {
-      return `Bluesky alias "${alias}" must include at least one letter or number.`;
+      return `Bluesky account nickname "${alias}" must include at least one letter or number.`;
     }
     if (seen.has(seg)) {
-      return `Bluesky aliases normalize to duplicate secret key segment "${seg}". Use distinct aliases.`;
+      return `Bluesky account nicknames normalize to duplicate secret key segment "${seg}". Use distinct account nicknames.`;
     }
     seen.add(seg);
   }
@@ -694,7 +694,7 @@ export default function AddonConfigStep() {
                 <div className="grid-2">
                   <div className="field">
                     <label className="form-label" htmlFor={`bsky-alias-${acct.id}`}>
-                      Alias
+                      Account nickname
                     </label>
                     <input
                       id={`bsky-alias-${acct.id}`}
@@ -708,9 +708,12 @@ export default function AddonConfigStep() {
                           ),
                         )
                       }
-                      placeholder="main"
+                      placeholder="e.g. personal, bot"
                       required
                     />
+                    <span className="input-hint-left">
+                      Short internal name Aerial uses to tell accounts apart (lowercase letters, numbers, -, _).
+                    </span>
                   </div>
                   <div className="field">
                     <label className="form-label" htmlFor={`bsky-handle-${acct.id}`}>
@@ -922,7 +925,7 @@ export default function AddonConfigStep() {
                   <div className="grid-2">
                     <div className="field">
                       <label className="form-label" htmlFor={`x-alias-${acct.id}`}>
-                        Alias
+                        Account nickname
                       </label>
                       <input
                         id={`x-alias-${acct.id}`}
@@ -936,9 +939,12 @@ export default function AddonConfigStep() {
                             ),
                           )
                         }
-                        placeholder="main"
+                        placeholder="e.g. personal, bot"
                         required
                       />
+                      <span className="input-hint-left">
+                        Short internal name Aerial uses to tell accounts apart (lowercase letters, numbers, -, _).
+                      </span>
                     </div>
                     <div className="field">
                       <label className="form-label" htmlFor={`x-scopes-${acct.id}`}>
