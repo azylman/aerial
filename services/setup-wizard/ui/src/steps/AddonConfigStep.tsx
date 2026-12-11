@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ApiError } from '../api/client';
 import {
   isRecord,
   type ConfigureAddonRequest,
@@ -36,8 +37,16 @@ type SubmitState =
 type GoogleAuthState =
   | { kind: 'idle' }
   | { kind: 'loading' }
+  | { kind: 'waiting'; message: string }
   | { kind: 'ready'; authUrl: string; message?: string }
   | { kind: 'error'; message: string };
+
+const GOOGLE_AUTH_RETRY_INTERVAL_MS = 3_000;
+const GOOGLE_AUTH_RETRY_TIMEOUT_MS = 90_000;
+const GOOGLE_AUTH_WAITING_MESSAGE =
+  'Starting Google Workspace service — sign-in will open automatically once it is ready...';
+const GOOGLE_AUTH_TIMEOUT_MESSAGE =
+  'Google Workspace is still starting up. Wait a moment and click Sign in with Google again.';
 
 const ADDON_TITLES: Readonly<Record<string, string>> = {
   google: 'Google Workspace',
@@ -198,6 +207,16 @@ export default function AddonConfigStep() {
   const [xCopyState, setXCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
   const [googleAuthEmail, setGoogleAuthEmail] = useState('');
   const [googleAuthState, setGoogleAuthState] = useState<GoogleAuthState>({ kind: 'idle' });
+  const googleAuthTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const googleAuthAttemptRef = useRef(0);
+
+  function cancelGoogleAuthRetry(): void {
+    googleAuthAttemptRef.current += 1;
+    if (googleAuthTimerRef.current !== null) {
+      clearTimeout(googleAuthTimerRef.current);
+      googleAuthTimerRef.current = null;
+    }
+  }
 
   const funnelBaseUrl = status?.funnel_fqdn?.trim()
     ? `https://${status.funnel_fqdn.trim()}`
@@ -253,6 +272,14 @@ export default function AddonConfigStep() {
       setTwilioWebhookBaseUrl(funnelBaseUrl);
     }
   }, [funnelBaseUrl, twilioWebhookTouched, twilioWebhookBaseUrl]);
+
+  const activeAddonForEffect = selectedAddons[Math.min(queueIndex, Math.max(selectedAddons.length - 1, 0))] ?? '';
+
+  useEffect(() => {
+    return () => {
+      cancelGoogleAuthRetry();
+    };
+  }, [activeAddonForEffect]);
 
   if (selectedAddons.length === 0) {
     return (
@@ -318,6 +345,7 @@ export default function AddonConfigStep() {
   }
 
   function moveNext(): void {
+    cancelGoogleAuthRetry();
     setSubmitState({ kind: 'idle' });
     setCopyState('idle');
     setGoogleCopyState('idle');
@@ -338,27 +366,53 @@ export default function AddonConfigStep() {
       });
       return;
     }
+    cancelGoogleAuthRetry();
+    const attemptId = googleAuthAttemptRef.current;
+    const email = resolvedGoogleEmail;
+    const startedAt = Date.now();
     setGoogleAuthState({ kind: 'loading' });
-    try {
-      const res = await apiClient.startGoogleAuth(resolvedGoogleEmail);
-      const nextState: GoogleAuthState = {
-        kind: 'ready',
-        authUrl: res.auth_url,
-      };
-      if (res.message) {
-        nextState.message = res.message;
+
+    const attempt = async (): Promise<void> => {
+      try {
+        const res = await apiClient.startGoogleAuth(email);
+        if (googleAuthAttemptRef.current !== attemptId) return;
+        const nextState: GoogleAuthState = {
+          kind: 'ready',
+          authUrl: res.auth_url,
+        };
+        if (res.message) {
+          nextState.message = res.message;
+        }
+        setGoogleAuthState(nextState);
+        if (typeof window.open === 'function') {
+          window.open(res.auth_url, '_blank', 'noopener,noreferrer');
+        }
+      } catch (err: unknown) {
+        if (googleAuthAttemptRef.current !== attemptId) return;
+        if (err instanceof ApiError && err.status === 503) {
+          const elapsed = Date.now() - startedAt;
+          if (elapsed >= GOOGLE_AUTH_RETRY_TIMEOUT_MS) {
+            setGoogleAuthState({ kind: 'error', message: GOOGLE_AUTH_TIMEOUT_MESSAGE });
+            return;
+          }
+          setGoogleAuthState({ kind: 'waiting', message: GOOGLE_AUTH_WAITING_MESSAGE });
+          const delay = Math.min(GOOGLE_AUTH_RETRY_INTERVAL_MS, GOOGLE_AUTH_RETRY_TIMEOUT_MS - elapsed);
+          googleAuthTimerRef.current = setTimeout(() => {
+            googleAuthTimerRef.current = null;
+            if (googleAuthAttemptRef.current !== attemptId) return;
+            void attempt();
+          }, delay);
+          return;
+        }
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Google Workspace is not ready yet. Wait a moment for it to start and try again.';
+        setGoogleAuthState({ kind: 'error', message });
       }
-      setGoogleAuthState(nextState);
-      if (typeof window.open === 'function') {
-        window.open(res.auth_url, '_blank', 'noopener,noreferrer');
-      }
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : 'Google Workspace is not ready yet. Wait a moment for it to start and try again.';
-      setGoogleAuthState({ kind: 'error', message });
-    }
+    };
+
+    await attempt();
   }
 
   function buildRequest(): ConfigureAddonRequest {
@@ -765,10 +819,12 @@ export default function AddonConfigStep() {
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
-                    disabled={googleAuthState.kind === 'loading'}
+                    disabled={googleAuthState.kind === 'loading' || googleAuthState.kind === 'waiting'}
                     onClick={() => void handleStartGoogleAuth()}
                   >
-                    {googleAuthState.kind === 'loading' ? 'Starting Google Sign-In...' : 'Sign in with Google'}
+                    {googleAuthState.kind === 'loading' || googleAuthState.kind === 'waiting'
+                      ? 'Waiting for Google Workspace...'
+                      : 'Sign in with Google'}
                   </button>
                   {googleAuthState.kind === 'ready' ? (
                     <a
@@ -781,6 +837,9 @@ export default function AddonConfigStep() {
                     </a>
                   ) : null}
                 </div>
+                {googleAuthState.kind === 'waiting' ? (
+                  <StatusBanner variant="info" message={googleAuthState.message} />
+                ) : null}
                 {googleAuthState.kind === 'ready' && googleAuthState.message ? (
                   <p className="input-hint-left">{googleAuthState.message}</p>
                 ) : null}

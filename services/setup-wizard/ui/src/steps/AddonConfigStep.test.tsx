@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SetupApiClient } from '../api/client';
+import { ApiError, type SetupApiClient } from '../api/client';
 import { useWizardStore } from '../store/wizardStore';
 import AddonConfigStep from './AddonConfigStep';
 
@@ -962,7 +962,7 @@ describe('AddonConfigStep', () => {
     // Enter fallback email and start auth
     fireEvent.change(fallbackInput, { target: { value: 'fallback@example.com' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
-    expect(screen.getByRole('button', { name: 'Starting Google Sign-In...' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Waiting for Google Workspace...' })).toBeTruthy();
     expect(startGoogleAuth).toHaveBeenCalledWith('fallback@example.com');
 
     resolveAuth({
@@ -1142,5 +1142,195 @@ describe('AddonConfigStep', () => {
     expect(useWizardStore.getState().addonQueueIndex).toBe(0);
     expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
     expect(screen.queryByText(/OAuth proxy unreachable/)).toBeNull();
+  });
+
+  it('auto-retries Google sign-in on 503 with friendly waiting state until ready', async () => {
+    vi.useFakeTimers();
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
+    try {
+      const startGoogleAuth = vi
+        .fn()
+        .mockRejectedValueOnce(new ApiError(503, 'Google Workspace service is still starting up. Retrying automatically...'))
+        .mockResolvedValueOnce({
+          auth_url: 'https://accounts.google.com/o/oauth2/auth?state=ready',
+          message: 'Open the link to finish sign-in.',
+        });
+
+      useWizardStore.setState({
+        apiClient: makeMockClient({ startGoogleAuth }),
+        status: {
+          mode: 'day2',
+          configured_keys: { GOOGLE_OAUTH_CLIENT_SECRET: true },
+        },
+        selectedAddons: ['google', 'bluesky'],
+        addonQueueIndex: 0,
+      });
+
+      render(<AddonConfigStep />);
+
+      fireEvent.change(screen.getByLabelText('Primary Email (optional)'), {
+        target: { value: 'alex@example.com' },
+      });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+        await Promise.resolve();
+      });
+
+      expect(startGoogleAuth).toHaveBeenCalledTimes(1);
+      expect(
+        screen.getByText('Starting Google Workspace service — sign-in will open automatically once it is ready...'),
+      ).toBeTruthy();
+      const waitingBtn = screen.getByRole('button', { name: 'Waiting for Google Workspace...' });
+      expect((waitingBtn as HTMLButtonElement).disabled).toBe(true);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+
+      expect(startGoogleAuth).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('link', { name: 'Open Google Sign-In ↗' }).getAttribute('href')).toBe(
+        'https://accounts.google.com/o/oauth2/auth?state=ready',
+      );
+      expect(openSpy).toHaveBeenCalledWith(
+        'https://accounts.google.com/o/oauth2/auth?state=ready',
+        '_blank',
+        'noopener,noreferrer',
+      );
+    } finally {
+      openSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('transitions to timeout error after 90 seconds of 503 responses', async () => {
+    vi.useFakeTimers();
+    try {
+      const startGoogleAuth = vi
+        .fn()
+        .mockRejectedValue(new ApiError(503, 'Google Workspace service is still starting up. Retrying automatically...'));
+
+      useWizardStore.setState({
+        apiClient: makeMockClient({ startGoogleAuth }),
+        status: {
+          mode: 'day2',
+          configured_keys: { GOOGLE_OAUTH_CLIENT_SECRET: true },
+        },
+        selectedAddons: ['google'],
+        addonQueueIndex: 0,
+      });
+
+      render(<AddonConfigStep />);
+
+      fireEvent.change(screen.getByLabelText('Primary Email (optional)'), {
+        target: { value: 'alex@example.com' },
+      });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+        await Promise.resolve();
+      });
+
+      expect(
+        screen.getByText('Starting Google Workspace service — sign-in will open automatically once it is ready...'),
+      ).toBeTruthy();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(90_000);
+      });
+
+      expect(screen.getByRole('alert').textContent).toContain(
+        'Google Workspace is still starting up. Wait a moment and click Sign in with Google again.',
+      );
+      const callsAtTimeout = startGoogleAuth.mock.calls.length;
+
+      // No further retries after timeout.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(startGoogleAuth).toHaveBeenCalledTimes(callsAtTimeout);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('surfaces non-503 Google auth errors immediately without retrying', async () => {
+    vi.useFakeTimers();
+    try {
+      const startGoogleAuth = vi
+        .fn()
+        .mockRejectedValue(new ApiError(502, 'google-mcp rpc error: oauth credentials missing'));
+
+      useWizardStore.setState({
+        apiClient: makeMockClient({ startGoogleAuth }),
+        status: {
+          mode: 'day2',
+          configured_keys: { GOOGLE_OAUTH_CLIENT_SECRET: true },
+        },
+        selectedAddons: ['google'],
+        addonQueueIndex: 0,
+      });
+
+      render(<AddonConfigStep />);
+
+      fireEvent.change(screen.getByLabelText('Primary Email (optional)'), {
+        target: { value: 'alex@example.com' },
+      });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+        await Promise.resolve();
+      });
+
+      expect(screen.getByRole('alert').textContent).toContain('google-mcp rpc error: oauth credentials missing');
+      expect(startGoogleAuth).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(startGoogleAuth).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels pending Google auth retry timer on unmount', async () => {
+    vi.useFakeTimers();
+    try {
+      const startGoogleAuth = vi
+        .fn()
+        .mockRejectedValue(new ApiError(503, 'Google Workspace service is still starting up. Retrying automatically...'));
+
+      useWizardStore.setState({
+        apiClient: makeMockClient({ startGoogleAuth }),
+        status: {
+          mode: 'day2',
+          configured_keys: { GOOGLE_OAUTH_CLIENT_SECRET: true },
+        },
+        selectedAddons: ['google', 'bluesky'],
+        addonQueueIndex: 0,
+      });
+
+      const { unmount } = render(<AddonConfigStep />);
+
+      fireEvent.change(screen.getByLabelText('Primary Email (optional)'), {
+        target: { value: 'alex@example.com' },
+      });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+        await Promise.resolve();
+      });
+
+      expect(startGoogleAuth).toHaveBeenCalledTimes(1);
+      unmount();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(startGoogleAuth).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
