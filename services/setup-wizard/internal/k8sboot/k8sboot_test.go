@@ -449,33 +449,54 @@ func TestClusterUID(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		statusCode int
-		body       string
-		wantUID    string
-		wantErr    string
+		name             string
+		kubeSystemStatus int
+		kubeSystemBody   string
+		fallbackStatus   int
+		fallbackBody     string
+		wantUID          string
+		wantErr          string
 	}{
 		{
-			name:       "200 returns trimmed metadata.uid",
-			statusCode: http.StatusOK,
-			body:       `{"metadata":{"name":"kube-system","uid":"  uid-abc-123  "}}`,
-			wantUID:    "uid-abc-123",
+			name:             "200 returns trimmed metadata.uid",
+			kubeSystemStatus: http.StatusOK,
+			kubeSystemBody:   `{"metadata":{"name":"kube-system","uid":"  uid-abc-123  "}}`,
+			wantUID:          "uid-abc-123",
 		},
 		{
-			name:       "404 returns empty uid and nil error",
-			statusCode: http.StatusNotFound,
-			wantUID:    "",
+			name:             "404 returns empty uid and nil error",
+			kubeSystemStatus: http.StatusNotFound,
+			wantUID:          "",
 		},
 		{
-			name:       "invalid json returns error",
-			statusCode: http.StatusOK,
-			body:       `{bad`,
-			wantErr:    "decode kube-system namespace",
+			name:             "invalid json returns error",
+			kubeSystemStatus: http.StatusOK,
+			kubeSystemBody:   `{bad`,
+			wantErr:          "decode kube-system namespace",
 		},
 		{
-			name:       "500 returns error",
-			statusCode: http.StatusInternalServerError,
-			wantErr:    "read kube-system namespace",
+			name:             "500 returns error",
+			kubeSystemStatus: http.StatusInternalServerError,
+			wantErr:          "read kube-system namespace",
+		},
+		{
+			name:             "403 falls back to setup-wizard deployment 200 and returns trimmed uid",
+			kubeSystemStatus: http.StatusForbidden,
+			fallbackStatus:   http.StatusOK,
+			fallbackBody:     `{"metadata":{"name":"setup-wizard","uid":"  deploy-uid-456  "}}`,
+			wantUID:          "deploy-uid-456",
+		},
+		{
+			name:             "403 falls back to setup-wizard deployment 404 and returns empty uid",
+			kubeSystemStatus: http.StatusForbidden,
+			fallbackStatus:   http.StatusNotFound,
+			wantUID:          "",
+		},
+		{
+			name:             "403 falls back to setup-wizard deployment 500 and returns error",
+			kubeSystemStatus: http.StatusForbidden,
+			fallbackStatus:   http.StatusInternalServerError,
+			wantErr:          "read setup-wizard deployment",
 		},
 	}
 
@@ -484,9 +505,17 @@ func TestClusterUID(t *testing.T) {
 			t.Parallel()
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				assert.Equal(t, http.MethodGet, r.Method)
-				assert.Equal(t, "/api/v1/namespaces/kube-system", r.URL.Path)
-				w.WriteHeader(tc.statusCode)
-				_, _ = w.Write([]byte(tc.body))
+				switch r.URL.Path {
+				case "/api/v1/namespaces/kube-system":
+					w.WriteHeader(tc.kubeSystemStatus)
+					_, _ = w.Write([]byte(tc.kubeSystemBody))
+				case "/apis/apps/v1/namespaces/default/deployments/setup-wizard":
+					assert.NotZero(t, tc.fallbackStatus, "unexpected fallback request")
+					w.WriteHeader(tc.fallbackStatus)
+					_, _ = w.Write([]byte(tc.fallbackBody))
+				default:
+					assert.Failf(t, "unexpected request path", "path=%s", r.URL.Path)
+				}
 			}))
 			t.Cleanup(srv.Close)
 
