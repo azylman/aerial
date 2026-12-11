@@ -42,34 +42,6 @@ jobs:
           bazel run //scripts/code-health -- -root "$PWD" -baseline "$PWD/.code-health-baseline.json"
           bazel test --keep_going --test_tag_filters=go-lint //...
 
-      - name: Test Build Metadata & Lockfile Scripts
-        run: node --test scripts/build-metadata.test.cjs scripts/core-images-lockfile.test.cjs
-
-      - name: Run Bazel Tests & Coverage Gate
-        run: |
-          set -euo pipefail
-          cov_rc=0
-          bazel coverage --combined_report=lcov --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|rrsi)[/:]" --test_tag_filters=-go-lint //... || cov_rc=1
-          lcov_report="$(bazel info output_path)/_coverage/_coverage_report.dat"
-          [ -f "$lcov_report" ] || { echo "::error::No combined LCOV coverage report produced." >&2; exit 1; }
-          awk -f scripts/lib/coverage-gate.awk "$lcov_report"
-          [ "$cov_rc" -eq 0 ] || { echo "::error::One or more test targets failed." >&2; exit 1; }
-
-      - name: Run Real-Restate Integration Tests
-        run: |
-          set -euo pipefail
-          BASE_SHA=$(git merge-base origin/main HEAD 2>/dev/null || git rev-parse --verify HEAD^1 2>/dev/null || true)
-          OUT_FILE=$(mktemp)
-          trap 'rm -f "$OUT_FILE"' EXIT
-          ./scripts/affected-restate-tests.sh --base "$BASE_SHA" --head HEAD > "$OUT_FILE"
-          mapfile -t RESTATE_TARGETS < "$OUT_FILE"
-          if [ "${#RESTATE_TARGETS[@]}" -eq 0 ]; then
-            echo "Skipping Real-Restate integration tests (no affected Restate test targets)."
-            exit 0
-          fi
-          echo "Running Real-Restate integration tests: ${RESTATE_TARGETS[*]}"
-          bazel test --@rules_go//go/config:tags=restateintegration --test_arg=-test.v "${RESTATE_TARGETS[@]}"
-
       - name: Build Go Targets & Changed OCI/Site Targets
         run: |
           set -euo pipefail
@@ -97,17 +69,15 @@ jobs:
           MODE_FILE=$(mktemp)
           OUT_FILE=$(mktemp)
           trap 'rm -f "$MODE_FILE" "$OUT_FILE"' EXIT
-          ./scripts/affected-oci-images.sh --base "$BASE_SHA" --head HEAD --mode-file "$MODE_FILE" > "$OUT_FILE"
+          ./scripts/affected-oci-images.sh --single-arch --base "$BASE_SHA" --head HEAD --mode-file "$MODE_FILE" > "$OUT_FILE"
           mapfile -t AFFECTED_IMAGES < "$OUT_FILE"
           MODE=$(cat "$MODE_FILE")
           [ -n "$MODE" ] || { echo "::error::affected-oci-images.sh produced empty mode" >&2; exit 1; }
 
-          BUILT_ALL_IMAGES=0
           if [ "$MODE" = "full" ]; then
             [ "${#AFFECTED_IMAGES[@]}" -gt 0 ] || { echo "::error::affected-oci-images.sh returned no images in full mode" >&2; exit 1; }
-            echo "Building all OCI images (full mode)."
-            TARGETS+=("//images:all")
-            BUILT_ALL_IMAGES=1
+            echo "Building all single-arch OCI images (full mode): ${AFFECTED_IMAGES[*]}"
+            TARGETS+=("${AFFECTED_IMAGES[@]}")
           elif [ "${#AFFECTED_IMAGES[@]}" -gt 0 ]; then
             echo "Affected OCI images (${MODE}): ${AFFECTED_IMAGES[*]}"
             TARGETS+=("${AFFECTED_IMAGES[@]}")
@@ -118,10 +88,36 @@ jobs:
           echo "Building targets: ${TARGETS[*]}"
           bazel build "${TARGETS[@]}"
 
-          if [ "$BUILT_ALL_IMAGES" -eq 0 ]; then
-            echo "Running analysis check on //images:all"
-            bazel build --nobuild //images:all
+          echo "Running analysis check on //images:all"
+          bazel build --nobuild //images:all
+
+      - name: Test Build Metadata & Lockfile Scripts
+        run: node --test scripts/build-metadata.test.cjs scripts/core-images-lockfile.test.cjs
+
+      - name: Run Bazel Tests & Coverage Gate
+        run: |
+          set -euo pipefail
+          cov_rc=0
+          bazel coverage --combined_report=lcov --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|rrsi)[/:]" --test_tag_filters=-go-lint //... || cov_rc=1
+          lcov_report="$(bazel info output_path)/_coverage/_coverage_report.dat"
+          [ -f "$lcov_report" ] || { echo "::error::No combined LCOV coverage report produced." >&2; exit 1; }
+          awk -f scripts/lib/coverage-gate.awk "$lcov_report"
+          [ "$cov_rc" -eq 0 ] || { echo "::error::One or more test targets failed." >&2; exit 1; }
+
+      - name: Run Real-Restate Integration Tests
+        run: |
+          set -euo pipefail
+          BASE_SHA=$(git merge-base origin/main HEAD 2>/dev/null || git rev-parse --verify HEAD^1 2>/dev/null || true)
+          OUT_FILE=$(mktemp)
+          trap 'rm -f "$OUT_FILE"' EXIT
+          ./scripts/affected-restate-tests.sh --base "$BASE_SHA" --head HEAD > "$OUT_FILE"
+          mapfile -t RESTATE_TARGETS < "$OUT_FILE"
+          if [ "${#RESTATE_TARGETS[@]}" -eq 0 ]; then
+            echo "Skipping Real-Restate integration tests (no affected Restate test targets)."
+            exit 0
           fi
+          echo "Running Real-Restate integration tests: ${RESTATE_TARGETS[*]}"
+          bazel test --@rules_go//go/config:tags=restateintegration --test_arg=-test.v "${RESTATE_TARGETS[@]}"
 
   changes:
     name: Detect Changed Scope

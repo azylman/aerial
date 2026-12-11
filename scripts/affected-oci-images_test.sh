@@ -67,4 +67,27 @@ OUT5=$(cd "$R1" && PATH="$B5:$PATH" "$SCRIPT" --base "$BASE1" --force-all --mode
 assert_eq "$(printf '//images:eri\n//images:haro')" "$OUT5" "force-all output"
 assert_eq "full" "$(cat "$TMP/m5")" "force-all mode"
 
+# 6: --single-arch rdeps keeps _image targets and queries ^oci_image$
+B6="$TMP/b6"; mkdir -p "$B6"
+mk_stub "$B6/bazel" 'if [[ "$2" == "kind(\"^oci_image\$\", rdeps(//images:all,"* ]]; then printf "//images:eri_image\n//images:single_only\n//other:x\n"; else exit 1; fi'
+mk_stub "$B6/target-determinator" 'echo "unexpected td" >&2; exit 99'
+OUT6=$(cd "$R1" && PATH="$B6:$PATH" "$SCRIPT" --single-arch --base "$BASE1" --mode-file "$TMP/m6")
+assert_eq "$(printf '//images:eri_image\n//images:single_only')" "$OUT6" "single-arch rdeps output"
+assert_eq "rdeps" "$(cat "$TMP/m6")" "single-arch rdeps mode"
+
+# 7: --single-arch target-determinator queries ^oci_image$ and keeps _image targets
+B7="$TMP/b7"; mkdir -p "$B7"
+mk_stub "$B7/bazel" 'echo "unexpected bazel" >&2; exit 99'
+mk_stub "$B7/target-determinator" "[ \"\$1\" = '--targets=kind(\"^oci_image\$\", //images:all)' ] && [ \"\$4\" = \"$BASE2\" ] && printf '//images:haro_image\n//images:eri_image\n//images:single_only\n//other:x\n' || exit 1"
+OUT7=$(cd "$R2" && PATH="$B7:$PATH" "$SCRIPT" --single-arch --base "$BASE2" --mode-file "$TMP/m7")
+assert_eq "$(printf '//images:eri_image\n//images:haro_image\n//images:single_only')" "$OUT7" "single-arch td output"
+assert_eq "target-determinator" "$(cat "$TMP/m7")" "single-arch td mode"
+
+# 8: --single-arch full fallback queries ^oci_image$ and keeps _image targets
+B8="$TMP/b8"; mkdir -p "$B8"
+mk_stub "$B8/bazel" '[ "$2" = "kind(\"^oci_image\$\", //images:all)" ] && printf "//images:eri_image\n//images:single_only\n//images:haro_image\n" || exit 1'
+OUT8=$(cd "$R2" && PATH="$B8:/usr/bin:/bin" "$SCRIPT" --single-arch --base "$BASE2" --mode-file "$TMP/m8")
+assert_eq "$(printf '//images:eri_image\n//images:haro_image\n//images:single_only')" "$OUT8" "single-arch full fallback output"
+assert_eq "full" "$(cat "$TMP/m8")" "single-arch full fallback mode"
+
 echo "PASS"
