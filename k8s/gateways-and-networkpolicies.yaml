@@ -929,11 +929,14 @@ spec:
       ports:
         - port: 4031
           protocol: TCP
-    # Allow LAN-only HTTPS HTTPRoute (defined in user aerial-config overlay) and setup-wizard status checks to reach OAuth2 port 4032.
+    # Allow LAN/edge gateway HTTPRoutes and setup-wizard status checks to reach OAuth2 port 4032.
     - from:
         - podSelector:
             matchLabels:
               gateway.networking.k8s.io/gateway-name: lan-gateway
+        - podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: edge-gateway
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: setup-wizard

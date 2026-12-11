@@ -847,6 +847,26 @@ spec:
             reference: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-harness-agy:latest
           name: harness
 ---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  labels:
+    app.kubernetes.io/name: egress-proxy
+  name: egress-proxy-oauth-secret
+  namespace: default
+spec:
+  dataFrom:
+    - find:
+        name:
+          regexp: '^(OAUTH_TOKEN_ENCRYPTION_KEY|X_OAUTH_CLIENT_SECRET|CLOUDFLARE_MCP_TOKEN)$'
+  refreshInterval: 1m
+  secretStoreRef:
+    kind: SecretStore
+    name: infisical
+  target:
+    creationPolicy: Owner
+    name: egress-proxy-oauth-secret
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -914,10 +934,13 @@ spec:
                   key: GITHUB_APP_PRIVATE_KEY
                   name: git-sync-secret
                   optional: true
-          # Provisioned in user aerial-config overlay (via ExternalSecret from Infisical) with
-          # OAUTH_TOKEN_ENCRYPTION_KEY, OAuth2 client credentials, and static provider tokens.
-          # Optional so clusters without OAuth providers start cleanly.
+          # egress-proxy-oauth-secret hydrates OAuth encryption keys, X client secrets, and
+          # Cloudflare tokens on fresh installs without colliding with user aerial-config overlays
+          # that own egress-proxy-secret. Both are optional so clusters without OAuth providers start cleanly.
           envFrom:
+            - secretRef:
+                name: egress-proxy-oauth-secret
+                optional: true
             - secretRef:
                 name: egress-proxy-secret
                 optional: true
