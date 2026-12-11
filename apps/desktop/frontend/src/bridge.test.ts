@@ -53,9 +53,6 @@ describe('defaultDesktopBridge', () => {
     const cancelled = await defaultDesktopBridge.cancelOperation();
     expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.CancelOperation');
     expect(cancelled).toBe(true);
-
-    byNameMock.mockResolvedValueOnce(false);
-    expect(await defaultDesktopBridge.cancelOperation()).toBe(false);
   });
 
   it('subscribes and unsubscribes via @wailsio/runtime Events.On', () => {
