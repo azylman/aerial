@@ -555,8 +555,8 @@ describe('Aerial Desktop Tray App', () => {
     expect(screen.getByText('Workspace')).toBeTruthy();
   });
 
-  it('hydrates profile, progress, and active_op from snapshot on mount', async () => {
-    const { bridge } = createMockBridge(
+  it('hydrates profile, progress, and active_op from snapshot on mount and clears hydrated busyAction on terminal status', async () => {
+    const { bridge, emitStatus } = createMockBridge(
       { state: 'starting' },
       { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
       { launch_at_login: false, auto_start_vm: true, resource_profile: 'compact' },
@@ -585,6 +585,31 @@ describe('Aerial Desktop Tray App', () => {
     expect(compactBtn.getAttribute('aria-pressed')).toBe('true');
     expect((compactBtn as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Starting...' })).toBeTruthy();
+
+    act(() => {
+      emitStatus({ state: 'running', cpus: 2, memory_gib: 8 });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Running');
+    });
+    expect(useDesktopStore.getState().busyAction).toBeNull();
+    expect((screen.getByRole('button', { name: /Compact/i }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Stop' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('exits Checking... state and shows error banner if initial status and snapshot both fail', async () => {
+    const { bridge } = createMockBridge({ state: 'running' });
+    (bridge.getSnapshot as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('backend unavailable'));
+    (bridge.getStatus as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('backend unavailable'));
+
+    render(<App bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('backend unavailable');
+    });
+    expect(screen.getByRole('status').textContent).not.toContain('Checking...');
+    expect(screen.getByRole('button', { name: 'Install Aerial' })).toBeTruthy();
   });
 
   it('decouples Open Setup Wizard and Open Console from busyAction and preserves progress', async () => {

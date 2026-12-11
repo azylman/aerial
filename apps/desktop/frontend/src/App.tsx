@@ -239,6 +239,7 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
       })
       .catch((err: unknown) => {
         if (active) {
+          store.markStatusLoaded();
           store.setErrorMessage(err instanceof Error ? err.message : 'Failed to load VM status');
         }
       });

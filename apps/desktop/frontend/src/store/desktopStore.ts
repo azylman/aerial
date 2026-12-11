@@ -17,10 +17,12 @@ export interface DesktopState {
   prefs: DesktopPrefs;
   progress: ProgressEvent | null;
   busyAction: string | null;
+  hydratedBusy: boolean;
   errorMessage: string | null;
   logsOpen: boolean;
   logsState: LogsViewState;
   setStatus: (status: VMStatus) => void;
+  markStatusLoaded: () => void;
   hydrateSnapshot: (snapshot: ServiceSnapshot) => void;
   setProfile: (profile: ResourceProfile) => void;
   setVersionInfo: (versionInfo: VersionInfo | null) => void;
@@ -48,23 +50,36 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
   prefs: INITIAL_PREFS,
   progress: null,
   busyAction: null,
+  hydratedBusy: false,
   errorMessage: null,
   logsOpen: false,
   logsState: INITIAL_LOGS,
-  setStatus: (status) => set({ status, statusLoaded: true }),
-  hydrateSnapshot: (snapshot) =>
+  setStatus: (status) =>
+    set((state) => {
+      const clearHydrated = state.hydratedBusy && status.state !== 'starting';
+      return {
+        status,
+        statusLoaded: true,
+        ...(clearHydrated ? { busyAction: null, hydratedBusy: false } : {}),
+      };
+    }),
+  markStatusLoaded: () => set({ statusLoaded: true }),
+  hydrateSnapshot: (snapshot) => {
+    const activeOp = snapshot.active_op && snapshot.active_op.length > 0 ? snapshot.active_op : null;
     set({
       status: snapshot.status,
       statusLoaded: true,
       profile: snapshot.profile,
       progress: snapshot.progress ?? null,
-      busyAction: snapshot.active_op && snapshot.active_op.length > 0 ? snapshot.active_op : null,
-    }),
+      busyAction: activeOp,
+      hydratedBusy: activeOp !== null,
+    });
+  },
   setProfile: (profile) => set({ profile }),
   setVersionInfo: (versionInfo) => set({ versionInfo }),
   setPrefs: (prefs) => set({ prefs }),
   setProgress: (progress) => set({ progress }),
-  setBusyAction: (busyAction) => set({ busyAction }),
+  setBusyAction: (busyAction) => set({ busyAction, hydratedBusy: false }),
   setErrorMessage: (errorMessage) => set({ errorMessage }),
   setLogsOpen: (logsOpen) => set({ logsOpen }),
   setLogsState: (logsState) => set({ logsState }),
@@ -77,6 +92,7 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
       prefs: INITIAL_PREFS,
       progress: null,
       busyAction: null,
+      hydratedBusy: false,
       errorMessage: null,
       logsOpen: false,
       logsState: INITIAL_LOGS,
