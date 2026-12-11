@@ -27,6 +27,7 @@ rules:
     resources: ["secrets"]
     resourceNames:
       - tailscale-funnel-state
+      - infisical-universal-auth
     verbs: ["get"]
   - apiGroups: [""]
     resources: ["pods"]
@@ -134,6 +135,8 @@ subjects:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  annotations:
+    reloader.stakater.com/auto: "true"
   labels:
     app.kubernetes.io/name: setup-wizard
   name: setup-wizard

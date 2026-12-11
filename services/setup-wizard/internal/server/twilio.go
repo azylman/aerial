@@ -27,7 +27,7 @@ func (s *Server) maybeWireTwilioWebhooks(ctx context.Context, name string, req c
 }
 
 func (s *Server) readInfisicalSecret(ctx context.Context, projectID, key string) string {
-	getter, ok := s.deps.Infisical.(secretGetter)
+	getter, ok := s.resolveInfisicalClient(ctx).(secretGetter)
 	if !ok || getter == nil {
 		return ""
 	}

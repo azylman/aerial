@@ -45,6 +45,7 @@ go_test(
         "discord_test.go",
         "engines_test.go",
         "github_callback_test.go",
+        "infisical_discovery_test.go",
         "onboarding_test.go",
         "server_test.go",
         "static_test.go",

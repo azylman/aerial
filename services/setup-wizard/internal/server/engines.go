@@ -68,8 +68,8 @@ func (s *Server) saveEngineAuth(ctx context.Context, credReq harness.SaveCredent
 		upserter harness.SecretUpserter
 		storage  string
 	)
-	if s.deps.Infisical != nil {
-		upserter = s.deps.Infisical
+	if ic := s.resolveInfisicalClient(ctx); ic != nil {
+		upserter = ic
 		storage = "infisical"
 	} else if s.deps.K8s != nil {
 		modeInfo, err := s.deps.K8s.DetectMode(ctx)

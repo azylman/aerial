@@ -395,6 +395,83 @@ func TestGetBootstrapSecrets(t *testing.T) {
 	})
 }
 
+func TestGetInfisicalToken(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		statusCode int
+		body       string
+		wantToken  string
+		wantErr    string
+	}{
+		{
+			name:       "200 returns decoded trimmed token",
+			statusCode: http.StatusOK,
+			body:       `{"data":{"INFISICAL_TOKEN":"` + base64.StdEncoding.EncodeToString([]byte("  inf-universal-tok-999 \n")) + `"}}`,
+			wantToken:  "inf-universal-tok-999",
+		},
+		{
+			name:       "404 returns empty token and nil error",
+			statusCode: http.StatusNotFound,
+			body:       "",
+			wantToken:  "",
+		},
+		{
+			name:       "200 with missing key returns empty token and nil error",
+			statusCode: http.StatusOK,
+			body:       `{"data":{}}`,
+			wantToken:  "",
+		},
+		{
+			name:       "200 with invalid json returns error",
+			statusCode: http.StatusOK,
+			body:       `not-json`,
+			wantErr:    "decode infisical universal auth secret",
+		},
+		{
+			name:       "200 with invalid base64 returns error",
+			statusCode: http.StatusOK,
+			body:       `{"data":{"INFISICAL_TOKEN":"!!!not-base64!!!"}}`,
+			wantErr:    "decode INFISICAL_TOKEN value",
+		},
+		{
+			name:       "500 returns error",
+			statusCode: http.StatusInternalServerError,
+			body:       `{"message":"boom"}`,
+			wantErr:    "read infisical universal auth secret",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodGet, r.Method)
+				assert.Equal(t, "/api/v1/namespaces/default/secrets/infisical-universal-auth", r.URL.Path)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.statusCode)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(srv.Close)
+
+			c, err := NewClient(srv.URL, "k8s-tok-inf", srv.Client())
+			require.NoError(t, err)
+
+			got, err := c.GetInfisicalToken(t.Context())
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantToken, got)
+			if tc.wantToken != "" {
+				assert.Equal(t, "[REDACTED]", sanitizer.SanitizeString(tc.wantToken))
+			}
+		})
+	}
+}
+
 func TestApplyFluxGitRepository(t *testing.T) {
 	t.Parallel()
 

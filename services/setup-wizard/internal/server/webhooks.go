@@ -91,7 +91,7 @@ func (s *Server) resolveStoredGitHubAppCreds(ctx context.Context) (int64, string
 		return appID, pem
 	}
 
-	getter, ok := s.deps.Infisical.(secretGetter)
+	getter, ok := s.resolveInfisicalClient(ctx).(secretGetter)
 	if !ok || getter == nil {
 		return appID, pem
 	}
@@ -346,7 +346,8 @@ func (s *Server) handleWebhookSync(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) resolveOrCreateWebhookSecret(ctx context.Context) (string, bool, int, error) {
-	getter, ok := s.deps.Infisical.(secretGetter)
+	ic := s.resolveInfisicalClient(ctx)
+	getter, ok := ic.(secretGetter)
 	if !ok || getter == nil {
 		return "", false, http.StatusServiceUnavailable, oops.In(errDomain).New("infisical secret reader is not configured")
 	}
@@ -373,7 +374,7 @@ func (s *Server) resolveOrCreateWebhookSecret(ctx context.Context) (string, bool
 	}
 	generated := hex.EncodeToString(buf)
 	sanitizer.RegisterSensitiveTokens(generated)
-	if err := s.deps.Infisical.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_WEBHOOK_SECRET", generated); err != nil {
+	if err := ic.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_WEBHOOK_SECRET", generated); err != nil {
 		return "", false, http.StatusBadGateway, oops.In(errDomain).Wrapf(err, "store generated GITHUB_WEBHOOK_SECRET in infisical")
 	}
 	return generated, true, http.StatusOK, nil
@@ -387,7 +388,7 @@ func (s *Server) storeGitHubAppCreds(ctx context.Context, creds githubapp.AppCre
 	}
 
 	var projectID string
-	if s.deps.Infisical != nil {
+	if s.resolveInfisicalClient(ctx) != nil {
 		projectID = s.resolveProjectID(ctx, "")
 	}
 
@@ -434,32 +435,34 @@ func (s *Server) storeGitHubAppCreds(ctx context.Context, creds githubapp.AppCre
 }
 
 func (s *Server) lookupExistingWebhookSecret(ctx context.Context, projectID string) (string, bool, error) {
-	if getter, ok := s.deps.Infisical.(secretGetter); ok && getter != nil {
+	ic := s.resolveInfisicalClient(ctx)
+	if getter, ok := ic.(secretGetter); ok && getter != nil {
 		val, found, err := getter.GetSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_WEBHOOK_SECRET")
 		if err != nil {
 			return "", false, err
 		}
 		return strings.TrimSpace(val), found, nil
 	}
-	exists, err := s.deps.Infisical.SecretExists(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_WEBHOOK_SECRET")
+	exists, err := ic.SecretExists(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_WEBHOOK_SECRET")
 	return "", exists, err
 }
 
 func (s *Server) storeGitHubAppCredsInInfisical(ctx context.Context, projectID, appIDStr, pem, webhookSecret string, alreadyExists bool) error {
-	if err := s.deps.Infisical.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_APP_ID", appIDStr); err != nil {
+	ic := s.resolveInfisicalClient(ctx)
+	if err := ic.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_APP_ID", appIDStr); err != nil {
 		return err
 	}
-	if err := s.deps.Infisical.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_APP_PRIVATE_KEY", pem); err != nil {
+	if err := ic.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_APP_PRIVATE_KEY", pem); err != nil {
 		return err
 	}
 	if webhookSecret == "" || alreadyExists {
 		return nil
 	}
-	return s.deps.Infisical.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_WEBHOOK_SECRET", webhookSecret)
+	return ic.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_WEBHOOK_SECRET", webhookSecret)
 }
 
 func (s *Server) hydratePRCredsFromInfisical(ctx context.Context, p *configPRParams) {
-	getter, ok := s.deps.Infisical.(secretGetter)
+	getter, ok := s.resolveInfisicalClient(ctx).(secretGetter)
 	if !ok || getter == nil {
 		return
 	}
