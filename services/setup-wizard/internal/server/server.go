@@ -907,10 +907,6 @@ func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRPar
 }
 
 func (s *Server) handleClusterHeartbeat(w http.ResponseWriter, r *http.Request) {
-	if s.deps.Haro == nil {
-		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("haro client not configured"))
-		return
-	}
 	var req struct {
 		SystemChannelID string `json:"system_channel_id"`
 		Timezone        string `json:"timezone,omitempty"`
@@ -923,16 +919,21 @@ func (s *Server) handleClusterHeartbeat(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, oops.In(errDomain).New("system_channel_id is required"))
 		return
 	}
+	type clusterHeartbeatResp struct {
+		Status string `json:"cluster_heartbeat_status"`
+	}
+	if s.deps.Haro == nil {
+		writeJSON(w, http.StatusOK, clusterHeartbeatResp{Status: statusDeferred})
+		return
+	}
 	if err := s.deps.Haro.ProvisionClusterTelemetryHeartbeat(r.Context(), haroclient.ClusterHeartbeatOptions{
 		ChannelID: req.SystemChannelID,
 		Timezone:  req.Timezone,
 	}); err != nil {
-		writeError(w, http.StatusBadGateway, err)
+		writeJSON(w, http.StatusOK, clusterHeartbeatResp{Status: statusDeferred})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"cluster_heartbeat_status": statusProvisioned,
-	})
+	writeJSON(w, http.StatusOK, clusterHeartbeatResp{Status: statusProvisioned})
 }
 
 func (s *Server) handleIdentity(w http.ResponseWriter, r *http.Request) {

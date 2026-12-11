@@ -108,6 +108,10 @@ describe('EnginesStep', () => {
     await waitFor(() => {
       expect(screen.getByText('Saved credentials for Antigravity.')).toBeTruthy();
     });
+    expect(screen.getByText('Configured for Antigravity')).toBeTruthy();
+    expect(screen.getByText('Credentials are saved securely for Antigravity.')).toBeTruthy();
+    expect(screen.queryByText('Signed in with Antigravity')).toBeNull();
+    expect(screen.queryByText(/Browser sign-in completed/)).toBeNull();
     expect(useWizardStore.getState().completedSteps[4]).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
@@ -580,7 +584,7 @@ describe('EnginesStep', () => {
     });
   });
 
-  it('hydrates signed-in state from server configured_keys on reload', async () => {
+  it('hydrates configured state from server configured_keys on reload with manual copy', async () => {
     useWizardStore.setState({
       status: {
         mode: 'day2',
@@ -598,9 +602,11 @@ describe('EnginesStep', () => {
     render(<EnginesStep />);
 
     await waitFor(() => {
-      expect(screen.getByText('Signed in with Antigravity')).toBeTruthy();
+      expect(screen.getByText('Configured for Antigravity')).toBeTruthy();
     });
-    expect(screen.getByText('Signed in')).toBeTruthy();
+    expect(screen.getByText('Credentials are saved securely for Antigravity.')).toBeTruthy();
+    expect(screen.queryByText('Signed in with Antigravity')).toBeNull();
+    expect(screen.queryByText('Signed in')).toBeNull();
     const continueBtn = screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement;
     expect(continueBtn.disabled).toBe(false);
   });

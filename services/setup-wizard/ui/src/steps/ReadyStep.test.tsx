@@ -192,4 +192,69 @@ describe('ReadyStep', () => {
       expect(screen.getByText('Onboarding chat started in #suletta-dev (queued).')).toBeTruthy();
     });
   });
+
+  it('shows setup saved framing, Step 3 guidance, and handles deferred routines during first_boot when cluster is not ready', async () => {
+    const client = makeMockClient({
+      provisionClusterHeartbeat: vi.fn().mockResolvedValue({
+        cluster_heartbeat_status: 'deferred',
+      }),
+      provisionMorningBrief: vi.fn().mockResolvedValue({
+        status: 'deferred',
+      }),
+    });
+    useWizardStore.setState({
+      apiClient: client,
+      assistantName: 'Nova',
+      discordChannelId: '111222333',
+      status: {
+        mode: 'first_boot',
+        mode_info: { mode: 'first_boot', has_git_repository: false },
+        cluster: { pods_ready: 0, pods_total: 0 },
+      },
+    });
+
+    render(<ReadyStep />);
+
+    expect(screen.getByRole('heading', { name: 'Nova setup saved' })).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Finish linking your config repository or wait for core cluster services to finish starting before launching onboarding chat and routines.',
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Your config repository is not linked yet. Link it in Step 3 so core cluster services can start.',
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enable Selected Routines' }));
+    await waitFor(() => {
+      expect(screen.getByText('System health alerts: deferred · Morning brief: deferred.')).toBeTruthy();
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Link Config Repo in Step 3' }));
+    expect(useWizardStore.getState().currentStep).toBe(3);
+  });
+
+  it('shows cluster starting banner without Step 3 button when repo is linked in first_boot', () => {
+    useWizardStore.setState({
+      assistantName: 'Nova',
+      status: {
+        mode: 'first_boot',
+        mode_info: { mode: 'first_boot', has_git_repository: true },
+        cluster: { pods_ready: 1, pods_total: 4 },
+      },
+    });
+
+    render(<ReadyStep />);
+
+    expect(screen.getByRole('heading', { name: 'Nova setup saved' })).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Core cluster services are still starting up. Onboarding chat and routines will activate once services are ready.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Link Config Repo in Step 3' })).toBeNull();
+  });
 });

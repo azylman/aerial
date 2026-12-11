@@ -1281,21 +1281,23 @@ func TestServer_ClusterHeartbeatDay2(t *testing.T) {
 	h.ServeHTTP(rec, badReq)
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 
-	// Haro error -> 502.
+	// Haro error -> 200 OK deferred (no raw DNS/dial error leak on first boot).
 	haroErrSrv := NewServer(Deps{Haro: &fakeHaro{err: errors.New("haro down")}})
 	rec = httptest.NewRecorder()
 	haroErrSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/heartbeat/cluster", map[string]any{
 		"system_channel_id": "1234567890",
 	}))
-	assert.Equal(t, http.StatusBadGateway, rec.Code)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"deferred"`)
 
-	// Nil Haro -> 503.
+	// Nil Haro -> 200 OK deferred.
 	noHaroSrv := NewServer(Deps{})
 	rec = httptest.NewRecorder()
 	noHaroSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/heartbeat/cluster", map[string]any{
 		"system_channel_id": "1234567890",
 	}))
-	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"deferred"`)
 }
 
 func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {

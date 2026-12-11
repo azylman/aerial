@@ -222,11 +222,20 @@ export default function RepoStep() {
     }
   }
 
+  const appConfigured = Boolean(installationsData?.configured);
+
   async function handleBootstrap(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const trimmedUrl = repoUrl.trim();
     if (!trimmedUrl) {
       setFeedback({ variant: 'error', message: 'Please enter or select a repository URL.' });
+      return;
+    }
+    if (!appConfigured) {
+      setFeedback({
+        variant: 'error',
+        message: 'Connect a GitHub App in Step 2 before linking your repository, or click Skip for now.',
+      });
       return;
     }
 
@@ -272,7 +281,6 @@ export default function RepoStep() {
   const templateUrl =
     installationsData?.template_create_url ||
     'https://github.com/azylman/aerial-config-example/generate';
-  const appConfigured = Boolean(installationsData?.configured);
   const reposReady = Boolean(installationsData && installationsData.repos.length > 0);
   const step3Expanded = reposReady || manualUrlOpen;
 
@@ -460,6 +468,11 @@ export default function RepoStep() {
                   placeholder="https://github.com/you/aerial-config.git"
                   autoComplete="off"
                 />
+                {manualUrlOpen && !appConfigured ? (
+                  <p className="step-help">
+                    Requires connecting a GitHub App in Step 2 to authenticate.
+                  </p>
+                ) : null}
               </div>
             )}
 
@@ -537,7 +550,7 @@ export default function RepoStep() {
           </button>
           <div className="footer-right">
             <button type="button" className="btn btn-secondary" onClick={() => setStep(4)}>
-              Continue →
+              Skip for now →
             </button>
             <button
               type="submit"
