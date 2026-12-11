@@ -523,7 +523,9 @@ func TestMakeReloadFunc(t *testing.T) {
 	}
 	appCfg := config.NewFromData(&config.ConfigData{})
 	tokenSrc := newReloadableTokenSource(appCfg, getenv, nil)
-	reloadFn := makeReloadFunc(appCfg, holder, false, ServerConfig{
+	oauthState := newReloadableOAuth(nil, holder, false, nil, nil)
+	t.Cleanup(oauthState.Close)
+	reloadFn := makeReloadFunc(t.Context(), appCfg, oauthState, ServerConfig{
 		OAuthConfigPath: cfgPath,
 		EriURL:          "http://eri.aerial",
 	}, getenv, tokenSrc)
@@ -542,8 +544,41 @@ func TestMakeReloadFunc(t *testing.T) {
 	assert.Contains(t, holder.Current().Providers, "cloudflare")
 	assert.Contains(t, holder.Current().Providers, "x")
 
-	reloadOAuthConfig("test-empty-path", nil, false, ServerConfig{}, nil)
-	reloadOAuthConfig("test-file-appeared-after-boot", nil, false, ServerConfig{OAuthConfigPath: cfgPath}, nil)
+	reloadOAuthConfig(t.Context(), "test-empty-path", nil, ServerConfig{}, nil)
+	lateState := newReloadableOAuth(nil, nil, false, nil, nil)
+	t.Cleanup(lateState.Close)
+	reloadOAuthConfig(t.Context(), "test-file-still-missing", lateState, ServerConfig{OAuthConfigPath: filepath.Join(t.TempDir(), "missing.yaml")}, getenv)
+	assert.Nil(t, lateState.holder)
+
+	// Nil proxy handler returns 404 before broker is enabled.
+	nilProxyRec := httptest.NewRecorder()
+	lateState.ProxyHandler().ServeHTTP(nilProxyRec, httptest.NewRequest(http.MethodPost, oauthbroker.ProxyPrefix+"x/", http.NoBody))
+	assert.Equal(t, http.StatusNotFound, nilProxyRec.Code)
+
+	// Malformed file appearing after boot records initErr and keeps broker nil.
+	badLatePath := filepath.Join(t.TempDir(), "bad-oauth.yaml")
+	require.NoError(t, os.WriteFile(badLatePath, []byte("providers:\n  bad:\n    auth_type: bogus\n"), 0o600))
+	reloadOAuthConfig(t.Context(), "test-bad-file-appeared", lateState, ServerConfig{OAuthConfigPath: badLatePath}, getenv)
+	assert.Nil(t, lateState.broker)
+	assert.Error(t, lateState.initErr)
+
+	reloadOAuthConfig(t.Context(), "test-file-appeared-after-boot", lateState, ServerConfig{OAuthConfigPath: cfgPath}, getenv)
+	assert.NotNil(t, lateState.holder)
+
+	// Lazily initialize the OAuth2 store when PostgresURL and encryption key are available on reload.
+	envWithKey := func(k string) string {
+		if k == oauthbroker.EncryptionKeyEnv {
+			return strings.Repeat("c", 64)
+		}
+		return getenv(k)
+	}
+	reloadOAuthConfig(t.Context(), "test-lazy-store-init", oauthState, ServerConfig{
+		OAuthConfigPath: cfgPath,
+		PostgresURL:     "postgres://egress_proxy@127.0.0.1:5432/aerial",
+		EriURL:          "http://eri.aerial",
+	}, envWithKey)
+	assert.True(t, oauthState.hasStore)
+	assert.NotNil(t, oauthState.broker)
 }
 
 func TestNewAdminMuxRoutes(t *testing.T) {
@@ -686,6 +721,158 @@ func TestRunGracefulShutdown(t *testing.T) {
 		defer statusResp.Body.Close()
 		body, readErr := io.ReadAll(statusResp.Body)
 		return readErr == nil && strings.Contains(string(body), "ubereats")
+	}, 2*time.Second, 20*time.Millisecond)
+
+	cancel()
+	select {
+	case runErr := <-errCh:
+		assert.NoError(t, runErr)
+	case <-time.After(3 * time.Second):
+		require.FailNow(t, "Run did not shut down cleanly")
+	}
+}
+
+func TestRun_HotEnableOAuthOnReload(t *testing.T) {
+	sanitizer.ResetSensitiveTokensForTest()
+	t.Cleanup(sanitizer.ResetSensitiveTokensForTest)
+
+	proxyLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	oauthLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	oauthPath := filepath.Join(t.TempDir(), "oauth.yaml")
+	t.Setenv("X_CLIENT_ID", "x-client-id-hot-reload")
+	t.Setenv("X_CLIENT_SECRET", "x-client-secret-hot-reload")
+	t.Setenv(oauthbroker.EncryptionKeyEnv, strings.Repeat("b", 64))
+
+	appCfg := config.NewFromData(&config.ConfigData{})
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- Run(ctx, ServerConfig{
+			OAuthConfigPath: oauthPath,
+			PostgresURL:     "postgres://egress_proxy@127.0.0.1:5432/aerial",
+			EriURL:          "http://eri.aerial",
+		}, appCfg, proxyLn, adminLn, oauthLn)
+	}()
+
+	require.Eventually(t, func() bool {
+		resp, getErr := http.Get("http://" + adminLn.Addr().String() + "/healthz")
+		if getErr != nil {
+			return false
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode == http.StatusOK
+	}, 2*time.Second, 20*time.Millisecond)
+
+	// Before oauth.yaml exists, /oauth/status returns 200 with empty providers and /oauth/x/start returns 404.
+	statusResp, err := http.Get("http://" + oauthLn.Addr().String() + "/oauth/status")
+	require.NoError(t, err)
+	statusBody, err := io.ReadAll(statusResp.Body)
+	_ = statusResp.Body.Close()
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, statusResp.StatusCode)
+	assert.JSONEq(t, `{"providers":[]}`, string(statusBody))
+
+	startBeforeResp, err := http.Get("http://" + oauthLn.Addr().String() + "/oauth/x/start")
+	require.NoError(t, err)
+	_ = startBeforeResp.Body.Close()
+	assert.Equal(t, http.StatusNotFound, startBeforeResp.StatusCode)
+
+	// Write a valid oauth.yaml and trigger POST /-/reload to hot-enable the OAuth broker.
+	oauthYAML := "callback_base_url: https://oauth.aerial.local\nproviders:\n  x:\n    upstream_url: https://mcp.x.example/mcp\n    auth_type: oauth2\n    auth_url: https://x.example/authorize\n    token_url: https://x.example/token\n    client_id_env: X_CLIENT_ID\n    client_secret_env: X_CLIENT_SECRET\n"
+	require.NoError(t, os.WriteFile(oauthPath, []byte(oauthYAML), 0o600))
+
+	reloadResp, err := http.Post("http://"+adminLn.Addr().String()+"/-/reload", "application/json", http.NoBody)
+	require.NoError(t, err)
+	_ = reloadResp.Body.Close()
+	assert.Equal(t, http.StatusOK, reloadResp.StatusCode)
+
+	require.Eventually(t, func() bool {
+		resp, getErr := http.Get("http://" + oauthLn.Addr().String() + "/oauth/x/start")
+		if getErr != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		body, readErr := io.ReadAll(resp.Body)
+		return readErr == nil && resp.StatusCode == http.StatusOK && strings.Contains(string(body), "Authorize x")
+	}, 2*time.Second, 20*time.Millisecond)
+
+	startAfterResp, err := http.Get("http://" + oauthLn.Addr().String() + "/oauth/x/start")
+	require.NoError(t, err)
+	startAfterBody, err := io.ReadAll(startAfterResp.Body)
+	_ = startAfterResp.Body.Close()
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, startAfterResp.StatusCode)
+	assert.Contains(t, string(startAfterBody), `action="/oauth/x/start"`)
+
+	cancel()
+	select {
+	case runErr := <-errCh:
+		assert.NoError(t, runErr)
+	case <-time.After(3 * time.Second):
+		require.FailNow(t, "Run did not shut down cleanly")
+	}
+}
+
+func TestRun_HotEnableOAuthStatusOnReload(t *testing.T) {
+	sanitizer.ResetSensitiveTokensForTest()
+	t.Cleanup(sanitizer.ResetSensitiveTokensForTest)
+
+	proxyLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	oauthLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	oauthPath := filepath.Join(t.TempDir(), "oauth.yaml")
+	appCfg := config.NewFromData(&config.ConfigData{})
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- Run(ctx, ServerConfig{
+			OAuthConfigPath: oauthPath,
+			EriURL:          "http://eri.aerial",
+		}, appCfg, proxyLn, adminLn, oauthLn)
+	}()
+
+	require.Eventually(t, func() bool {
+		resp, getErr := http.Get("http://" + adminLn.Addr().String() + "/healthz")
+		if getErr != nil {
+			return false
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode == http.StatusOK
+	}, 2*time.Second, 20*time.Millisecond)
+
+	statusBeforeResp, err := http.Get("http://" + oauthLn.Addr().String() + "/oauth/status")
+	require.NoError(t, err)
+	statusBeforeBody, err := io.ReadAll(statusBeforeResp.Body)
+	_ = statusBeforeResp.Body.Close()
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, statusBeforeResp.StatusCode)
+	assert.JSONEq(t, `{"providers":[]}`, string(statusBeforeBody))
+
+	oauthYAML := "callback_base_url: https://oauth.aerial.local\nproviders:\n  x:\n    upstream_url: https://mcp.x.example/mcp\n    auth_type: oauth2\n    auth_url: https://x.example/authorize\n    token_url: https://x.example/token\n    client_id_env: X_CLIENT_ID\n    client_secret_env: X_CLIENT_SECRET\n"
+	require.NoError(t, os.WriteFile(oauthPath, []byte(oauthYAML), 0o600))
+
+	reloadResp, err := http.Post("http://"+adminLn.Addr().String()+"/-/reload", "application/json", http.NoBody)
+	require.NoError(t, err)
+	_ = reloadResp.Body.Close()
+	assert.Equal(t, http.StatusOK, reloadResp.StatusCode)
+
+	require.Eventually(t, func() bool {
+		resp, getErr := http.Get("http://" + oauthLn.Addr().String() + "/oauth/status")
+		if getErr != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		body, readErr := io.ReadAll(resp.Body)
+		return readErr == nil && resp.StatusCode == http.StatusOK && strings.Contains(string(body), `"provider":"x"`)
 	}, 2*time.Second, 20*time.Millisecond)
 
 	cancel()
