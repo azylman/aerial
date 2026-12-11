@@ -1343,4 +1343,93 @@ describe('AddonConfigStep', () => {
       vi.useRealTimers();
     }
   });
+
+  it('refreshes status on focus/visibilitychange, transitions from ready to connected Google state, and supports Reconnect Google', async () => {
+    const startGoogleAuth = vi.fn().mockResolvedValue({
+      auth_url: 'https://accounts.google.com/o/oauth2/auth?state=ready',
+      message: 'Open the link to finish sign-in.',
+    });
+    const refreshStatus = vi
+      .fn()
+      .mockImplementationOnce(async () => {})
+      .mockImplementationOnce(async () => {
+        useWizardStore.setState({
+          status: {
+            mode: 'day2',
+            configured_keys: { GOOGLE_OAUTH_CLIENT_SECRET: true },
+            google_oauth_connected: true,
+          },
+        });
+      });
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ startGoogleAuth }),
+      refreshStatus,
+      status: {
+        mode: 'day2',
+        configured_keys: { GOOGLE_OAUTH_CLIENT_SECRET: true },
+      },
+      selectedAddons: ['google'],
+      addonQueueIndex: 0,
+    });
+
+    const { unmount } = render(<AddonConfigStep />);
+
+    fireEvent.change(screen.getByLabelText('Primary Email (optional)'), {
+      target: { value: 'alex@example.com' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: 'Open Google Sign-In ↗' })).toBeTruthy();
+    });
+    expect(
+      screen.getByText('Click Open Google Sign-In above to finish authorizing your Google account.'),
+    ).toBeTruthy();
+
+    // Window focus refreshes status while awaiting OAuth.
+    await act(async () => {
+      fireEvent(window, new Event('focus'));
+      await Promise.resolve();
+    });
+    expect(refreshStatus).toHaveBeenCalledTimes(1);
+
+    // Hidden visibilitychange should not trigger refreshStatus.
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    fireEvent(document, new Event('visibilitychange'));
+    expect(refreshStatus).toHaveBeenCalledTimes(1);
+
+    // Visible visibilitychange triggers refreshStatus and flips to connected state.
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    await act(async () => {
+      fireEvent(document, new Event('visibilitychange'));
+      await Promise.resolve();
+    });
+    expect(refreshStatus).toHaveBeenCalledTimes(2);
+
+    await waitFor(() => {
+      expect(screen.getByText('Connected')).toBeTruthy();
+      expect(screen.getByText('Google account connected.')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Reconnect Google' })).toBeTruthy();
+    });
+
+    expect(screen.queryByRole('link', { name: 'Open Google Sign-In ↗' })).toBeNull();
+    expect(
+      screen.queryByText('Click Open Google Sign-In above to finish authorizing your Google account.'),
+    ).toBeNull();
+
+    // Once connected, focus events no longer poll refreshStatus.
+    fireEvent(window, new Event('focus'));
+    expect(refreshStatus).toHaveBeenCalledTimes(2);
+
+    // Clicking Reconnect Google keeps the sign-in link visible while connected.
+    fireEvent.click(screen.getByRole('button', { name: 'Reconnect Google' }));
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: 'Open Google Sign-In ↗' })).toBeTruthy();
+    });
+    expect(screen.getByText('Connected')).toBeTruthy();
+
+    unmount();
+  });
 });

@@ -274,12 +274,44 @@ export default function AddonConfigStep() {
   }, [funnelBaseUrl, twilioWebhookTouched, twilioWebhookBaseUrl]);
 
   const activeAddonForEffect = selectedAddons[Math.min(queueIndex, Math.max(selectedAddons.length - 1, 0))] ?? '';
+  const googleOAuthConnected = Boolean(status?.google_oauth_connected);
+  const prevGoogleOAuthConnectedRef = useRef(googleOAuthConnected);
+  const googleCredentialsSaved =
+    submitState.kind === 'success' || Boolean(status?.configured_keys?.['GOOGLE_OAUTH_CLIENT_SECRET']);
 
   useEffect(() => {
     return () => {
       cancelGoogleAuthRetry();
     };
   }, [activeAddonForEffect]);
+
+  useEffect(() => {
+    if (activeAddonForEffect !== 'google' || !googleCredentialsSaved || googleOAuthConnected) {
+      return;
+    }
+    const handleFocus = () => {
+      void refreshStatus();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshStatus();
+      }
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [activeAddonForEffect, googleCredentialsSaved, googleOAuthConnected, refreshStatus]);
+
+  useEffect(() => {
+    const transitionedToConnected = !prevGoogleOAuthConnectedRef.current && googleOAuthConnected;
+    prevGoogleOAuthConnectedRef.current = googleOAuthConnected;
+    if (transitionedToConnected && googleAuthState.kind === 'ready') {
+      setGoogleAuthState({ kind: 'idle' });
+    }
+  }, [googleOAuthConnected, googleAuthState.kind]);
 
   if (selectedAddons.length === 0) {
     return (
@@ -321,8 +353,6 @@ export default function AddonConfigStep() {
   const xCallbackBaseTrimmed = xCallbackBaseUrl.trim().replace(/\/+$/, '');
   const xCallbackFullUrl = validXCallbackBase ? `${xCallbackBaseTrimmed}/oauth/x/callback` : '';
   const googleRedirectUri = `${window.location.origin}/oauth2callback`;
-  const googleCredentialsSaved =
-    submitState.kind === 'success' || Boolean(configuredKeys['GOOGLE_OAUTH_CLIENT_SECRET']);
   const resolvedGoogleEmail = primaryEmail.trim() || assistantEmail.trim() || googleAuthEmail.trim();
   const showGoogleEmailFallback = !primaryEmail.trim() && !assistantEmail.trim();
   const activeXAccounts = xAccounts
@@ -795,7 +825,11 @@ export default function AddonConfigStep() {
               <div className="oauth-panel">
                 <div className="panel-subhead">
                   <strong>Authorize Google Account</strong>
+                  {googleOAuthConnected ? <span className="badge badge-ok">Connected</span> : null}
                 </div>
+                {googleOAuthConnected && googleAuthState.kind === 'idle' ? (
+                  <StatusBanner variant="success" message="Google account connected." />
+                ) : null}
                 {showGoogleEmailFallback ? (
                   <div className="field">
                     <label className="form-label" htmlFor="google-auth-email">
@@ -820,7 +854,9 @@ export default function AddonConfigStep() {
                   >
                     {googleAuthState.kind === 'loading' || googleAuthState.kind === 'waiting'
                       ? 'Waiting for Google Workspace...'
-                      : 'Sign in with Google'}
+                      : googleOAuthConnected
+                        ? 'Reconnect Google'
+                        : 'Sign in with Google'}
                   </button>
                   {googleAuthState.kind === 'ready' ? (
                     <a

@@ -44,6 +44,73 @@ func TestHandleGoogleOAuthCallback_Success(t *testing.T) {
 	assert.Equal(t, "code=abc123&state=xyz789", gotQuery)
 }
 
+func TestHandleGoogleOAuthCallback_StatusConnectedTracking(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		callbackQuery  string
+		upstreamStatus int
+		wantConnected  bool
+	}{
+		{
+			name:           "marks connected on 200 without error query",
+			callbackQuery:  "?code=abc123&state=xyz789",
+			upstreamStatus: http.StatusOK,
+			wantConnected:  true,
+		},
+		{
+			name:           "does not mark connected when callback has error query",
+			callbackQuery:  "?error=access_denied&state=xyz789",
+			upstreamStatus: http.StatusOK,
+			wantConnected:  false,
+		},
+		{
+			name:           "does not mark connected on non-2xx upstream status",
+			callbackQuery:  "?code=abc123&state=xyz789",
+			upstreamStatus: http.StatusBadRequest,
+			wantConnected:  false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.upstreamStatus)
+				_, _ = w.Write([]byte("ok"))
+			}))
+			t.Cleanup(upstream.Close)
+
+			srv := NewServer(Deps{
+				GoogleMCPBaseURL: upstream.URL,
+				HTTPClient:       upstream.Client(),
+			})
+			handler := srv.Handler()
+
+			cbReq := httptest.NewRequest(http.MethodGet, "/oauth2callback"+tc.callbackQuery, http.NoBody)
+			cbRec := httptest.NewRecorder()
+			handler.ServeHTTP(cbRec, cbReq)
+			require.Equal(t, tc.upstreamStatus, cbRec.Code)
+
+			statusReq := newLocalReq(http.MethodGet, "/api/status", nil)
+			statusRec := httptest.NewRecorder()
+			handler.ServeHTTP(statusRec, statusReq)
+			require.Equal(t, http.StatusOK, statusRec.Code)
+
+			var payload map[string]any
+			require.NoError(t, json.Unmarshal(statusRec.Body.Bytes(), &payload))
+			if tc.wantConnected {
+				assert.Equal(t, true, payload["google_oauth_connected"])
+			} else {
+				_, exists := payload["google_oauth_connected"]
+				assert.False(t, exists)
+			}
+		})
+	}
+}
+
 func TestHandleGoogleOAuthCallback_UnconfiguredAndUnreachable(t *testing.T) {
 	t.Parallel()
 

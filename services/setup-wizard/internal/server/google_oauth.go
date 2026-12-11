@@ -83,6 +83,12 @@ func (s *Server) handleGoogleOAuthCallback(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 && strings.TrimSpace(r.URL.Query().Get("error")) == "" {
+		s.mu.Lock()
+		s.googleOAuthConnected = true
+		s.mu.Unlock()
+	}
+
 	if ct := resp.Header.Get("Content-Type"); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}
