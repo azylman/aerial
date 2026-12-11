@@ -27,11 +27,16 @@ const errDomain = "synapse.discord"
 
 const discordEpochMillis int64 = 1420070400000
 
+// ChannelResolverFunc resolves a Discord channel or thread target ID to its
+// effective parent channel ID and name for channel policy evaluation.
+type ChannelResolverFunc func(ctx context.Context, agent, targetID string) (channelID, channelName string, ok bool)
+
 // IngressServer defines the server interface required by Discord Gateway handlers.
 type IngressServer interface {
 	Config() *config.Config
 	PublishJob(ctx context.Context, args any) error
 	SetGatewayLatencyFn(fn func() time.Duration)
+	SetChannelResolver(fn ChannelResolverFunc)
 }
 
 var (
@@ -173,6 +178,8 @@ func StartDiscordGateway(ctx context.Context, server IngressServer) (func(), err
 	gatewayCtx, cancelGateway := context.WithCancel(ctx)
 	var sweepWG sync.WaitGroup
 	var sessions []*discordgo.Session
+	sessionsByAgent := make(map[string]*discordgo.Session, len(bots))
+	var defaultSession *discordgo.Session
 
 	gatewayOpenerMu.RLock()
 	opener := gatewayOpener
@@ -220,10 +227,16 @@ func StartDiscordGateway(ctx context.Context, server IngressServer) (func(), err
 		}
 		log.Printf("[synapse] [discord] Discord Gateway for agent %q connected successfully", agent)
 
+		sessionsByAgent[strings.ToLower(strings.TrimSpace(agent))] = dg
 		if agent == cfg.DefaultOwnerAgent() || len(sessions) == 1 {
+			defaultSession = dg
 			server.SetGatewayLatencyFn(dg.HeartbeatLatency)
 			metrics.SetDiscordGatewayLatency(dg.HeartbeatLatency().Seconds())
 		}
+	}
+
+	if len(sessionsByAgent) > 0 {
+		server.SetChannelResolver(newSessionChannelResolver(sessionsByAgent, defaultSession))
 	}
 
 	var stopOnce sync.Once
@@ -231,6 +244,50 @@ func StartDiscordGateway(ctx context.Context, server IngressServer) (func(), err
 		stopOnce.Do(cleanupAll)
 	}
 	return stopFn, nil
+}
+
+func newSessionChannelResolver(sessionsByAgent map[string]*discordgo.Session, defaultSession *discordgo.Session) ChannelResolverFunc {
+	return func(ctx context.Context, agent, targetID string) (string, string, bool) {
+		cleanTarget := strings.TrimSpace(targetID)
+		if cleanTarget == "" {
+			return "", "", false
+		}
+		dg := sessionsByAgent[strings.ToLower(strings.TrimSpace(agent))]
+		if dg == nil {
+			dg = defaultSession
+		}
+		if dg == nil {
+			return "", "", false
+		}
+
+		ch, ok := lookupDiscordChannel(ctx, dg, cleanTarget)
+		if !ok {
+			return "", "", false
+		}
+		if ch.IsThread() && ch.ParentID != "" {
+			if parent, parentOK := lookupDiscordChannel(ctx, dg, ch.ParentID); parentOK {
+				return parent.ID, parent.Name, true
+			}
+			return ch.ParentID, "", true
+		}
+		return ch.ID, ch.Name, true
+	}
+}
+
+func lookupDiscordChannel(ctx context.Context, dg *discordgo.Session, channelID string) (*discordgo.Channel, bool) {
+	if dg == nil || channelID == "" {
+		return nil, false
+	}
+	if dg.State != nil {
+		if ch, err := dg.State.Channel(channelID); err == nil && ch != nil {
+			return ch, true
+		}
+	}
+	ch, err := dg.Channel(channelID, discordgo.WithContext(ctx))
+	if err != nil || ch == nil {
+		return nil, false
+	}
+	return ch, true
 }
 
 // NewDiscordGatewayMessageCreateHandlerForAgent creates a discordgo MessageCreate handler for a specific agent.

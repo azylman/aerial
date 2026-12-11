@@ -182,6 +182,14 @@ describe('ReadyStep', () => {
     expect(screen.getByRole('heading', { name: 'Nova is live!' })).toBeTruthy();
     expect(screen.getByText('#general · Intro failed')).toBeTruthy();
     expect(screen.getByText('Activation failed')).toBeTruthy();
+    const badge = screen.getByText('Needs attention');
+    expect(badge.className).toContain('badge-warn');
+    expect(screen.queryByText('All systems ready')).toBeNull();
+
+    const discordItem = screen.getByText('Discord Bot').closest('li');
+    const routinesItem = screen.getByText('Starter Routines').closest('li');
+    expect(discordItem?.querySelector('.ready-item-check-error')).not.toBeNull();
+    expect(routinesItem?.querySelector('.ready-item-check-error')).not.toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
@@ -190,8 +198,61 @@ describe('ReadyStep', () => {
       expect(screen.getByText('#general · Intro sent')).toBeTruthy();
       expect(screen.getByText('Health alerts + 8 AM brief')).toBeTruthy();
     });
+    expect(screen.getByText('All systems ready').className).toContain('badge-ok');
+    expect(discordItem?.querySelector('.ready-item-check-error')).toBeNull();
+    expect(routinesItem?.querySelector('.ready-item-check-error')).toBeNull();
     expect(runTestTurn).toHaveBeenCalledTimes(2);
     expect(provisionClusterHeartbeat).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows Needs attention and error icon only on Starter Routines when morning brief fails', async () => {
+    const client = makeMockClient({
+      provisionMorningBrief: vi.fn().mockRejectedValue(new Error('Haro RBAC denied')),
+    });
+    useWizardStore.setState({
+      apiClient: client,
+      discordChannelId: '111',
+      discordChannelName: 'general',
+    });
+
+    render(<ReadyStep />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Morning brief: Haro RBAC denied');
+    });
+
+    expect(screen.getByText('Needs attention').className).toContain('badge-warn');
+    expect(screen.queryByText('All systems ready')).toBeNull();
+
+    const discordItem = screen.getByText('Discord Bot').closest('li');
+    const routinesItem = screen.getByText('Starter Routines').closest('li');
+    expect(discordItem?.querySelector('.ready-item-check-error')).toBeNull();
+    expect(routinesItem?.querySelector('.ready-item-check-error')).not.toBeNull();
+  });
+
+  it('shows Needs attention and error icon only on Discord Bot when intro activation fails', async () => {
+    const client = makeMockClient({
+      runTestTurn: vi.fn().mockRejectedValue(new Error('Eri offline')),
+    });
+    useWizardStore.setState({
+      apiClient: client,
+      discordChannelId: '111',
+      discordChannelName: 'general',
+    });
+
+    render(<ReadyStep />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Intro message: Eri offline');
+    });
+
+    expect(screen.getByText('Needs attention').className).toContain('badge-warn');
+    expect(screen.queryByText('All systems ready')).toBeNull();
+
+    const discordItem = screen.getByText('Discord Bot').closest('li');
+    const routinesItem = screen.getByText('Starter Routines').closest('li');
+    expect(discordItem?.querySelector('.ready-item-check-error')).not.toBeNull();
+    expect(routinesItem?.querySelector('.ready-item-check-error')).toBeNull();
   });
 
   it('supports Resend intro and footer navigation links', async () => {
