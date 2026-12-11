@@ -332,7 +332,7 @@ export const useWizardStore = create<WizardState>()((set, get) => {
 
         const incomingClusterId = status.cluster_id?.trim() ?? '';
         const storedClusterId = safeLocalStorageGet(CLUSTER_ID_KEY)?.trim() ?? '';
-        if (incomingClusterId && storedClusterId && incomingClusterId !== storedClusterId) {
+        if (incomingClusterId && storedClusterId !== incomingClusterId) {
           clearWizardLocalStorage();
           set({
             assistantName: 'Aerial',

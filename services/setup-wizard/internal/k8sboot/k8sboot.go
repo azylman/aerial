@@ -321,25 +321,43 @@ func (c *Client) ApplyWizardState(ctx context.Context, data map[string][]byte) e
 }
 
 // ClusterUID reads namespace kube-system and returns its metadata.uid as a stable
-// cluster fingerprint. Returns "", nil when not found.
+// cluster fingerprint. When kube-system is forbidden (HTTP 403, e.g. older VM
+// images whose baked RBAC predates the kube-system rule), it falls back to
+// Deployment/setup-wizard in namespace default. Returns "", nil when not found.
 func (c *Client) ClusterUID(ctx context.Context) (string, error) {
-	const path = "/api/v1/namespaces/kube-system"
+	uid, err := c.readResourceUID(ctx, "/api/v1/namespaces/kube-system", "kube-system namespace")
+	if err != nil && isHTTPStatus(err, http.StatusForbidden) {
+		return c.readResourceUID(ctx, "/apis/apps/v1/namespaces/default/deployments/setup-wizard", "setup-wizard deployment")
+	}
+	return uid, err
+}
+
+func (c *Client) readResourceUID(ctx context.Context, path, label string) (string, error) {
 	body, found, err := c.getOptional(ctx, path)
 	if err != nil {
-		return "", oops.In(errDomain).Wrapf(err, "read kube-system namespace")
+		return "", oops.In(errDomain).Wrapf(err, "read %s", label)
 	}
 	if !found {
 		return "", nil
 	}
-	var ns struct {
+	var obj struct {
 		Metadata struct {
 			UID string `json:"uid"`
 		} `json:"metadata"`
 	}
-	if err := json.Unmarshal(body, &ns); err != nil {
-		return "", oops.In(errDomain).Wrapf(err, "decode kube-system namespace")
+	if err := json.Unmarshal(body, &obj); err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "decode %s", label)
 	}
-	return strings.TrimSpace(ns.Metadata.UID), nil
+	return strings.TrimSpace(obj.Metadata.UID), nil
+}
+
+func isHTTPStatus(err error, want int) bool {
+	oopsErr, ok := oops.AsOops(err)
+	if !ok {
+		return false
+	}
+	code, ok := oopsErr.Context()["status_code"].(int)
+	return ok && code == want
 }
 
 func (c *Client) getDecodedSecret(ctx context.Context, namespace, name, label string) (map[string]string, error) {
