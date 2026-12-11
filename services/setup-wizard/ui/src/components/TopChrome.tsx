@@ -1,5 +1,5 @@
 import { useShallow } from 'zustand/react/shallow';
-import { TOP_NAV_STEPS, useWizardStore } from '../store/wizardStore';
+import { canNavigateToStep, TOP_NAV_STEPS, useWizardStore } from '../store/wizardStore';
 
 const BRAND_LOGO = (
   <svg width="20" height="15" viewBox="0 0 128 96" fill="currentColor" aria-hidden="true">
@@ -70,6 +70,17 @@ export function TopChrome() {
         {TOP_NAV_STEPS.map((step) => {
           const done = step.matchSteps.every((id) => completedSteps[id]);
           const active = step.matchSteps.includes(currentStep);
+          const reachable =
+            active ||
+            done ||
+            canNavigateToStep(step.targetStep, completedSteps, status?.mode, currentStep);
+          const blockedReason = !reachable
+            ? !completedSteps[2] && step.targetStep === 3
+              ? 'Complete Discord Bot setup first'
+              : !completedSteps[2]
+                ? 'Complete Discord Bot and Config Repository setup first'
+                : 'Complete Config Repository setup first'
+            : null;
           const label = `Step ${step.displayIndex}: ${step.shortLabel}${done ? ' (completed)' : ''}`;
           return (
             <button
@@ -77,8 +88,10 @@ export function TopChrome() {
               type="button"
               className="step-dot"
               aria-label={label}
-              title={`Step ${step.displayIndex}: ${step.label}`}
+              title={blockedReason ?? `Step ${step.displayIndex}: ${step.label}`}
               aria-current={active ? 'step' : undefined}
+              disabled={!reachable}
+              aria-disabled={!reachable ? 'true' : undefined}
               data-active={active ? 'true' : 'false'}
               data-completed={done ? 'true' : 'false'}
               onClick={() => setStep(step.targetStep)}

@@ -80,6 +80,7 @@ export default function DiscordStep() {
     setAssistantName,
     setDiscordChannelId,
     setDiscordChannelName,
+    setDiscordChannel,
     setStep,
   } = useWizardStore(
     useShallow((s) => ({
@@ -91,6 +92,7 @@ export default function DiscordStep() {
       setAssistantName: s.setAssistantName,
       setDiscordChannelId: s.setDiscordChannelId,
       setDiscordChannelName: s.setDiscordChannelName,
+      setDiscordChannel: s.setDiscordChannel,
       setStep: s.setStep,
     })),
   );
@@ -108,6 +110,7 @@ export default function DiscordStep() {
   const [channelsNonce, setChannelsNonce] = useState(0);
   const verifySeqRef = useRef(0);
   const lastAttemptedTokenRef = useRef('');
+  const lastResolvedRef = useRef<{ id: string; nonce: number } | null>(null);
 
   const isFirstBoot = status?.mode !== 'day2';
   const activeBot = verifiedBot ?? status?.discord_bot ?? null;
@@ -149,11 +152,20 @@ export default function DiscordStep() {
 
   useEffect(() => {
     if (!isConfigured || !hasValidChannelId) {
+      lastResolvedRef.current = null;
       setChannelLookup({ kind: 'idle' });
       return;
     }
 
+    if (
+      lastResolvedRef.current?.id === trimmedChannelId &&
+      lastResolvedRef.current?.nonce === lookupNonce
+    ) {
+      return;
+    }
+
     if (serverChannelName && lookupNonce === 0) {
+      lastResolvedRef.current = { id: trimmedChannelId, nonce: lookupNonce };
       setChannelLookup({
         kind: 'resolved',
         name: serverChannelName,
@@ -171,8 +183,14 @@ export default function DiscordStep() {
         .then((info) => {
           if (cancelled) return;
           const cleanName = info.name.trim().replace(/^#+/, '');
-          setDiscordChannelName(cleanName);
           const guildName = info.guild_name?.trim() || undefined;
+          lastResolvedRef.current = { id: trimmedChannelId, nonce: lookupNonce };
+          setDiscordChannel({
+            id: info.id || trimmedChannelId,
+            name: cleanName,
+            ...(info.guild_id ? { guild_id: info.guild_id } : {}),
+            ...(guildName ? { guild_name: guildName } : {}),
+          });
           setChannelLookup({
             kind: 'resolved',
             name: cleanName,
@@ -200,6 +218,7 @@ export default function DiscordStep() {
     serverGuildName,
     apiClient,
     setDiscordChannelName,
+    setDiscordChannel,
   ]);
 
   useEffect(() => {
@@ -417,7 +436,12 @@ export default function DiscordStep() {
               value={selectedPickerValue}
               onChange={(e) => {
                 if (e.target.value) {
-                  setDiscordChannelId(e.target.value);
+                  const picked = availableChannels.find((ch) => ch.id === e.target.value);
+                  if (picked) {
+                    setDiscordChannel(picked);
+                  } else {
+                    setDiscordChannelId(e.target.value);
+                  }
                   if (isFirstBoot) {
                     setChannelEditorOpen(false);
                   }

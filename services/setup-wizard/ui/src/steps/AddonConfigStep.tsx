@@ -168,10 +168,11 @@ export default function AddonConfigStep() {
   const selectedAddons = useWizardStore((s) => s.selectedAddons);
   const queueIndex = useWizardStore((s) => s.addonQueueIndex);
   const setQueueIndex = useWizardStore((s) => s.setAddonQueueIndex);
+  const savedAddons = useWizardStore((s) => s.savedAddons);
+  const markAddonSaved = useWizardStore((s) => s.markAddonSaved);
   const setStep = useWizardStore((s) => s.setStep);
   const refreshStatus = useWizardStore((s) => s.refreshStatus);
 
-  const [savedAddons, setSavedAddons] = useState<Record<string, boolean>>({});
   const [submitState, setSubmitState] = useState<SubmitState>({ kind: 'idle' });
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
   const [xCopyState, setXCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
@@ -301,6 +302,13 @@ export default function AddonConfigStep() {
     }
   }
 
+  function movePrev(): void {
+    setSubmitState({ kind: 'idle' });
+    setCopyState('idle');
+    setXCopyState('idle');
+    setQueueIndex(Math.max(0, safeIndex - 1));
+  }
+
   function buildRequest(): ConfigureAddonRequest {
     const req: ConfigureAddonRequest = {};
     if (currentAddon === 'google') {
@@ -418,7 +426,7 @@ export default function AddonConfigStep() {
         },
       }));
       void refreshStatus();
-      setSavedAddons((prev) => ({ ...prev, [currentAddon]: true }));
+      markAddonSaved(currentAddon);
       setSubmitState({
         kind: 'success',
         response,
@@ -1292,9 +1300,22 @@ export default function AddonConfigStep() {
         ) : null}
 
         <div className="screen-footer">
-          <button type="button" className="btn btn-ghost" onClick={() => setStep(6)}>
-            ← Back
-          </button>
+          <div className="footer-left">
+            {safeIndex > 0 ? (
+              <>
+                <button type="button" className="btn btn-ghost" onClick={movePrev}>
+                  ← Previous app
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={() => setStep(6)}>
+                  ← Choose Apps
+                </button>
+              </>
+            ) : (
+              <button type="button" className="btn btn-ghost" onClick={() => setStep(6)}>
+                ← Back
+              </button>
+            )}
+          </div>
           <div className="footer-right">
             {currentAddon === 'custom' ? (
               <button type="button" className="btn btn-primary" onClick={moveNext}>

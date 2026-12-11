@@ -258,7 +258,7 @@ describe('AddonConfigStep', () => {
     const xRemoveButtons = screen.getAllByRole('button', { name: 'Remove' });
     fireEvent.click(xRemoveButtons[1]!);
     expect(screen.queryByText('X Account 2')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Save X (Twitter)' }));
+    fireEvent.submit(screen.getByRole('button', { name: 'Save X (Twitter)' }).closest('form')!);
     await waitFor(() => {
       expect(screen.getByText('X (Twitter) configuration saved.')).toBeTruthy();
     });
@@ -280,8 +280,50 @@ describe('AddonConfigStep', () => {
       expect(screen.getByRole('alert').textContent).toContain('Invalid Cloudflare token');
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    fireEvent.click(screen.getByRole('button', { name: '← Choose Apps' }));
     expect(useWizardStore.getState().currentStep).toBe(6);
+  });
+
+  it('renders Previous app when safeIndex > 0 and persists savedAddons across remount', async () => {
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'x',
+      mcp_servers: ['x-main'],
+      callback_urls: [],
+      require_approval_tools: [],
+    });
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      selectedAddons: ['x', 'cloudflare'],
+      addonQueueIndex: 0,
+      savedAddons: {},
+    });
+
+    const { unmount } = render(<AddonConfigStep />);
+    expect(screen.queryByRole('button', { name: '← Previous app' })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('HTTPS Callback Base URL'), {
+      target: { value: 'https://oauth.example.com' },
+    });
+    fireEvent.submit(screen.getByRole('button', { name: 'Save X (Twitter)' }).closest('form')!);
+    await waitFor(() => {
+      expect(screen.getByText('X (Twitter) configuration saved.')).toBeTruthy();
+    });
+    expect(JSON.parse(window.localStorage.getItem('aerial-setup-saved-addons') ?? '{}')).toEqual({
+      x: true,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
+    expect(screen.getByRole('heading', { name: 'Connect Cloudflare' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '← Previous app' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '← Choose Apps' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '← Previous app' }));
+    expect(screen.getByRole('heading', { name: 'Connect X (Twitter)' })).toBeTruthy();
+
+    unmount();
+    render(<AddonConfigStep />);
+    expect(screen.getByRole('button', { name: 'X (configured)' })).toBeTruthy();
   });
 
   it('submits Google with empty optional fields and shows loading state', async () => {
