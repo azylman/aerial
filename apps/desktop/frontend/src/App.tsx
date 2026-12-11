@@ -75,6 +75,13 @@ const HIDE_ICON = (
   </svg>
 );
 
+const PROFILE_SPECS: Readonly<
+  Record<ResourceProfile, { readonly cpus: number; readonly memoryGib: number }>
+> = {
+  standard: { cpus: 4, memoryGib: 10 },
+  compact: { cpus: 2, memoryGib: 8 },
+};
+
 export interface ProfileToggleProps {
   readonly onSelect: (profile: ResourceProfile) => void;
   readonly onRender?: (() => void) | undefined;
@@ -84,6 +91,23 @@ export function ProfileToggle({ onSelect, onRender }: ProfileToggleProps) {
   onRender?.();
   const profile = useDesktopStore((s) => s.profile);
   const busyAction = useDesktopStore((s) => s.busyAction);
+  const isRunning = useDesktopStore((s) => s.status.state === 'running');
+  const runningCpus = useDesktopStore((s) => s.status.cpus);
+  const runningMemoryGib = useDesktopStore((s) => s.status.memory_gib);
+  const [changedWhileRunning, setChangedWhileRunning] = useState(false);
+
+  const expected = PROFILE_SPECS[profile];
+  const hasReportedSpecs = runningCpus !== undefined && runningMemoryGib !== undefined;
+  const specMismatch =
+    hasReportedSpecs && (runningCpus !== expected.cpus || runningMemoryGib !== expected.memoryGib);
+  const showRestartHint = isRunning && (hasReportedSpecs ? specMismatch : changedWhileRunning);
+
+  function handleSelect(next: ResourceProfile) {
+    if (isRunning && next !== profile) {
+      setChangedWhileRunning(true);
+    }
+    onSelect(next);
+  }
 
   return (
     <section className="card" aria-label="Resource profile">
@@ -94,7 +118,7 @@ export function ProfileToggle({ onSelect, onRender }: ProfileToggleProps) {
           className="btn profile-btn"
           aria-pressed={profile === 'standard'}
           disabled={busyAction !== null}
-          onClick={() => onSelect('standard')}
+          onClick={() => handleSelect('standard')}
         >
           <span>Standard</span>
           <span className="profile-sub tabular-nums">4 CPUs · 10 GiB</span>
@@ -104,12 +128,17 @@ export function ProfileToggle({ onSelect, onRender }: ProfileToggleProps) {
           className="btn profile-btn"
           aria-pressed={profile === 'compact'}
           disabled={busyAction !== null}
-          onClick={() => onSelect('compact')}
+          onClick={() => handleSelect('compact')}
         >
           <span>Compact</span>
           <span className="profile-sub tabular-nums">2 CPUs · 8 GiB</span>
         </button>
       </div>
+      {showRestartHint ? (
+        <p className="profile-hint" role="note">
+          Restart cluster to apply new profile
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -180,6 +209,7 @@ export interface AppProps {
 
 export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps) {
   const status = useDesktopStore((s) => s.status);
+  const statusLoaded = useDesktopStore((s) => s.statusLoaded);
   const versionInfo = useDesktopStore((s) => s.versionInfo);
   const busyAction = useDesktopStore((s) => s.busyAction);
   const errorMessage = useDesktopStore((s) => s.errorMessage);
@@ -189,17 +219,29 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
 
   useEffect(() => {
     let active = true;
+    let snapshotHydrated = false;
     const store = useDesktopStore.getState();
+
+    void bridge
+      .getSnapshot()
+      .then((snap) => {
+        if (active) {
+          snapshotHydrated = true;
+          store.hydrateSnapshot(snap);
+        }
+      })
+      .catch(() => undefined);
 
     void bridge
       .getStatus()
       .then((st) => {
-        if (active) {
+        if (active && !snapshotHydrated) {
           store.setStatus(st);
         }
       })
       .catch((err: unknown) => {
         if (active) {
+          store.markStatusLoaded();
           store.setErrorMessage(err instanceof Error ? err.message : 'Failed to load VM status');
         }
       });
@@ -239,6 +281,16 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
       unsubscribe();
     };
   }, [bridge]);
+
+  async function openLink(label: string, fn: () => Promise<unknown>) {
+    const store = useDesktopStore.getState();
+    store.setErrorMessage(null);
+    try {
+      await fn();
+    } catch (err: unknown) {
+      store.setErrorMessage(err instanceof Error ? err.message : `Failed to ${label}`);
+    }
+  }
 
   async function runAction(name: string, fn: () => Promise<unknown>) {
     const store = useDesktopStore.getState();
@@ -340,9 +392,17 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
 
   const isRunning = status.state === 'running';
   const isBusy = busyAction !== null;
-  const isFreshInstall = status.state === 'not_installed' || busyAction === 'install';
-  const badgeState = busyAction === 'install' ? 'starting' : status.state;
-  const badgeLabel = busyAction === 'install' ? 'Installing' : STATE_LABELS[status.state];
+  const isFreshInstall = statusLoaded && (status.state === 'not_installed' || busyAction === 'install');
+  const badgeState = !statusLoaded
+    ? 'checking'
+    : busyAction === 'install'
+      ? 'starting'
+      : status.state;
+  const badgeLabel = !statusLoaded
+    ? 'Checking...'
+    : busyAction === 'install'
+      ? 'Installing'
+      : STATE_LABELS[status.state];
 
   return (
     <main className="popover-shell">
@@ -397,7 +457,7 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
         </section>
       ) : null}
 
-      {!isFreshInstall && isRunning ? (
+      {statusLoaded && !isFreshInstall && isRunning ? (
         <section className="card" aria-label="Quick links">
           <h2 className="section-title">Workspace</h2>
           <div className="primary-actions">
@@ -405,7 +465,7 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
               type="button"
               className="btn btn-primary"
               disabled={isBusy}
-              onClick={() => void runAction('open-wizard', () => bridge.openSetupWizard())}
+              onClick={() => void openLink('open setup wizard', () => bridge.openSetupWizard())}
             >
               Open Setup Wizard
             </button>
@@ -413,7 +473,7 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
               type="button"
               className="btn"
               disabled={isBusy}
-              onClick={() => void runAction('open-console', () => bridge.openConsole())}
+              onClick={() => void openLink('open console', () => bridge.openConsole())}
             >
               Open Console
             </button>
@@ -421,7 +481,7 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
         </section>
       ) : null}
 
-      {!isFreshInstall ? (
+      {statusLoaded && !isFreshInstall ? (
         <section className="card" aria-label="Cluster lifecycle">
           <h2 className="section-title">Cluster Controls</h2>
           {isRunning ? (
@@ -524,7 +584,7 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
           </p>
         ) : null}
         <div className="footer-actions">
-          {!isFreshInstall ? (
+          {statusLoaded && !isFreshInstall ? (
             <button
               type="button"
               className="btn btn-ghost btn-sm"
@@ -537,7 +597,6 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            disabled={isBusy}
             onClick={() => void handleQuit()}
           >
             Quit Aerial

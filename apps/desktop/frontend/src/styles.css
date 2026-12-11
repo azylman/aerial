@@ -265,6 +265,13 @@ body,
   color: var(--ae-ink-muted);
 }
 
+.profile-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ae-warn);
+}
+
 .progress-stepper {
   list-style: none;
   margin: 0;
