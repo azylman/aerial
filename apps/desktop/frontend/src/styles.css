@@ -39,6 +39,35 @@ body,
   gap: 8px;
 }
 
+.header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tray-hide-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border-color: rgb(var(--ae-accent-rgb) / 0.35);
+  background: rgb(var(--ae-accent-rgb) / 0.1);
+  color: var(--ae-ink);
+  font-size: 12px;
+  font-weight: 600;
+  gap: 4px;
+}
+
+.tray-hide-btn:hover:not(:disabled) {
+  border-color: var(--ae-accent);
+  background: rgb(var(--ae-accent-rgb) / 0.18);
+}
+
+.tray-hide-btn:focus-visible {
+  outline: 2px solid var(--ae-accent);
+  outline-offset: 2px;
+}
+
 .brand-group {
   display: flex;
   align-items: center;

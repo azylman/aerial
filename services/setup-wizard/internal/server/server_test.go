@@ -91,6 +91,8 @@ type fakeK8s struct {
 	fluxErr           error
 	funnelErr         error
 	funnelHealthErr   error
+	forceSyncErr      error
+	forceSyncCalls    [][2]string
 }
 
 func (f *fakeK8s) DetectMode(_ context.Context) (k8sboot.ModeInfo, error) {
@@ -137,6 +139,14 @@ func (f *fakeK8s) ApplyFluxGitRepository(_ context.Context, repoURL, _ string) e
 	}
 	f.fluxRepo = repoURL
 	return nil
+}
+
+func (f *fakeK8s) ForceSyncExternalSecret(_ context.Context, namespace, name string) error {
+	f.forceSyncCalls = append(f.forceSyncCalls, [2]string{namespace, name})
+	if f.forceSyncErr != nil {
+		return f.forceSyncErr
+	}
+	return f.err
 }
 
 type fakeGitHubApp struct {

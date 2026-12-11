@@ -682,3 +682,32 @@ func TestDesktopService_DownloadProgressUnknownTotal(t *testing.T) {
 	assert.Equal(t, int64(1024), p.Downloaded)
 	assert.Equal(t, int64(12345), p.StartedAt)
 }
+
+func TestDesktopService_Hide(t *testing.T) {
+	t.Parallel()
+
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver: &fakeVMDriver{},
+	})
+	require.NoError(t, err)
+
+	require.ErrorContains(t, svc.Hide(), "hider is not configured")
+
+	var hideCalls int
+	svc.SetHider(func() {
+		hideCalls++
+	})
+	require.NoError(t, svc.Hide())
+	assert.Equal(t, 1, hideCalls)
+
+	var cfgHideCalls int
+	svcWithCfg, err := NewDesktopService(DesktopServiceConfig{
+		Driver: &fakeVMDriver{},
+		Hider: func() {
+			cfgHideCalls++
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, svcWithCfg.Hide())
+	assert.Equal(t, 1, cfgHideCalls)
+}

@@ -56,6 +56,7 @@ export interface DesktopBridge {
   repullVMImage: () => Promise<void>;
   getPreferences: () => Promise<DesktopPrefs>;
   setPreferences: (prefs: DesktopPrefs) => Promise<DesktopPrefs>;
+  hide: () => Promise<void>;
   quit: () => Promise<void>;
   subscribe: (handlers: {
     onStatus: (status: VMStatus) => void;

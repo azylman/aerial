@@ -158,3 +158,61 @@ func TestServer_Status_FunnelFQDN(t *testing.T) {
 		})
 	}
 }
+
+func TestServer_TailscaleFunnelAddon_ForceSyncExternalSecret(t *testing.T) {
+	t.Parallel()
+
+	t.Run("triggers force-sync after saving tailscale authkey", func(t *testing.T) {
+		t.Parallel()
+		inf := &fakeInfisical{projectID: "proj-1", stored: map[string]string{}}
+		k8s := &fakeK8s{}
+		s := NewServer(Deps{
+			Infisical:          inf,
+			InfisicalProjectID: "proj-1",
+			K8s:                k8s,
+		})
+
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/tailscale-funnel", map[string]any{
+			"hostname": "my-edge",
+			"secrets":  map[string]string{"TAILSCALE_AUTHKEY": testPlaceholderAuthKey},
+		}))
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, [][2]string{{"default", "tailscale-funnel-secret"}}, k8s.forceSyncCalls)
+	})
+
+	t.Run("ignores force-sync error as best effort", func(t *testing.T) {
+		t.Parallel()
+		inf := &fakeInfisical{projectID: "proj-1", stored: map[string]string{}}
+		k8s := &fakeK8s{forceSyncErr: errors.New("externalsecrets.external-secrets.io \"tailscale-funnel-secret\" not found")}
+		s := NewServer(Deps{
+			Infisical:          inf,
+			InfisicalProjectID: "proj-1",
+			K8s:                k8s,
+		})
+
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/tailscale-funnel", map[string]any{
+			"hostname": "my-edge",
+			"secrets":  map[string]string{"TAILSCALE_AUTHKEY": testPlaceholderAuthKey},
+		}))
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, [][2]string{{"default", "tailscale-funnel-secret"}}, k8s.forceSyncCalls)
+	})
+
+	t.Run("does not force-sync for other addons", func(t *testing.T) {
+		t.Parallel()
+		inf := &fakeInfisical{projectID: "proj-1", stored: map[string]string{}}
+		k8s := &fakeK8s{}
+		s := NewServer(Deps{
+			Infisical:          inf,
+			InfisicalProjectID: "proj-1",
+			K8s:                k8s,
+		})
+
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/homeassistant", map[string]any{}))
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Empty(t, k8s.forceSyncCalls)
+	})
+}
