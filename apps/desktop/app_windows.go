@@ -6,17 +6,24 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/azylman/aerial/apps/desktop/internal/vm"
 	"github.com/samber/oops"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 type wailsEventEmitter struct {
-	app *application.App
+	app      *application.App
+	onStatus func(vm.VMStatus)
 }
 
 func (e wailsEventEmitter) Emit(event string, data any) {
 	e.app.Event.Emit(event, data)
+	if event == EventVMStatus && e.onStatus != nil {
+		if st, ok := data.(vm.VMStatus); ok {
+			e.onStatus(st)
+		}
+	}
 }
 
 func newDesktopApp(svc *DesktopService) (*application.App, error) {
@@ -51,7 +58,6 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 		},
 	})
 
-	svc.SetEmitter(wailsEventEmitter{app: app})
 	svc.SetBrowserOpener(app.Browser.OpenURL)
 	svc.SetQuitter(func() {
 		quitting.Store(true)
@@ -64,7 +70,7 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 		Width:         380,
 		Height:        540,
 		Frameless:     true,
-		Hidden:        false,
+		Hidden:        true,
 		AlwaysOnTop:   true,
 		DisableResize: true,
 	})
@@ -87,10 +93,16 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 
 	systemTray = app.SystemTray.New()
 	systemTray.SetIcon(trayIconColor)
-	systemTray.SetTooltip("Aerial Local Cluster")
 	systemTray.AttachWindow(window).WindowOffset(6).WindowDebounce(200 * time.Millisecond)
 	systemTray.OnClick(func() {
 		lifecycle.OnTrayClick(window.IsVisible, systemTray.ShowWindow, systemTray.HideWindow)
+	})
+
+	syncTray := attachTrayMenu(app, systemTray, svc)
+	svc.SetEmitter(wailsEventEmitter{app: app, onStatus: syncTray})
+
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
+		systemTray.ShowWindow()
 	})
 
 	return app, nil
