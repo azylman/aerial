@@ -54,6 +54,7 @@ const (
 	addonGoogle                = "google"
 	addonX                     = "x"
 	addonTwilio                = "twilio"
+	addonCloudflare            = "cloudflare"
 	addonTailscaleFunnel       = "tailscale-funnel"
 	kustomizationYAMLPath      = "k8s/kustomization.yaml"
 	oauthYAMLPath              = "services/egress-proxy/oauth.yaml"
@@ -946,7 +947,7 @@ func (*Server) handleListAddons(w http.ResponseWriter, _ *http.Request) {
 			{Name: addonBluesky, DisplayName: "Bluesky", MultiAccount: true},
 			{Name: addonX, DisplayName: "X (Twitter)", MultiAccount: true},
 			{Name: "homeassistant", DisplayName: "Home Assistant", MultiAccount: false},
-			{Name: "cloudflare", DisplayName: "Cloudflare", MultiAccount: false},
+			{Name: addonCloudflare, DisplayName: "Cloudflare", MultiAccount: false},
 			{Name: addonTwilio, DisplayName: "Twilio", MultiAccount: false},
 		},
 	})
@@ -1013,6 +1014,11 @@ func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
 			slog.WarnContext(r.Context(), "force-sync tailscale-funnel-secret failed", "error", syncErr)
 		}
 	}
+	if (name == addonX || name == addonCloudflare) && s.deps.K8s != nil {
+		if syncErr := s.deps.K8s.ForceSyncExternalSecret(r.Context(), "default", "egress-proxy-oauth-secret"); syncErr != nil {
+			slog.WarnContext(r.Context(), "force-sync egress-proxy-oauth-secret failed", "error", syncErr)
+		}
+	}
 
 	resp := map[string]any{
 		"addon":                  name,
@@ -1075,7 +1081,7 @@ func renderAddonPayload(name string, req configureAddonRequest, prParams configP
 		return rendered, http.StatusBadRequest, err
 	case "homeassistant":
 		return addons.RenderHomeAssistantAddon(), http.StatusOK, nil
-	case "cloudflare":
+	case addonCloudflare:
 		return addons.RenderCloudflareAddon(), http.StatusOK, nil
 	case addonTwilio:
 		cfg := addons.TwilioAddonConfig{

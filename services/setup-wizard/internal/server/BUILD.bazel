@@ -51,6 +51,7 @@ go_test(
         "github_callback_test.go",
         "google_oauth_test.go",
         "infisical_discovery_test.go",
+        "oauth_sync_test.go",
         "onboarding_test.go",
         "server_test.go",
         "static_test.go",

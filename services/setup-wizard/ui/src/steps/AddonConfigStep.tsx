@@ -479,6 +479,7 @@ export default function AddonConfigStep() {
       void refreshStatus();
       markAddonSaved(currentAddon);
       const hasFollowUpDetails =
+        currentAddon === 'google' ||
         response.callback_urls.length > 0 ||
         Boolean(response.pr?.url) ||
         response.twilio_webhooks_status === 'error';
@@ -563,7 +564,9 @@ export default function AddonConfigStep() {
         <p className="screen-subtitle">{addonSubtitle}</p>
       </div>
 
-      {status?.oauth_status_error && (currentAddon === 'google' || currentAddon === 'x') ? (
+      {status?.oauth_status_error &&
+      currentAddon === 'x' &&
+      (submitState.kind === 'success' || Boolean(configuredKeys['X_OAUTH_CLIENT_SECRET'])) ? (
         <div className="oauth-panel">
           OAuth status check note: {status.oauth_status_error}
         </div>
