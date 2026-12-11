@@ -277,7 +277,6 @@ func TestExtractServiceNameFromJobName_TableDriven(t *testing.T) {
 		{name: "infisical mcp", jobName: "infisical-mcp Build", expected: "infisical-mcp"},
 		{name: "synapse service", jobName: "Build & Push synapse", expected: "synapse"},
 		{name: "ollama service", jobName: "Setup ollama image", expected: "ollama"},
-		{name: "agentsview service", jobName: "agentsview container", expected: "agentsview"},
 		{name: "unit test generic", jobName: "Unit Test Matrix", expected: "unit-tests"},
 		{name: "test generic", jobName: "Service Integration Test", expected: "unit-tests"},
 		{name: "lint job", jobName: "GolangCI Lint Run", expected: "lint"},

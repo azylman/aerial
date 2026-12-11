@@ -1,6 +1,5 @@
 import type { ActiveTaskStatus } from '../../api/types';
 import type { IconName } from '../../components/Icon';
-import { formatAgentsviewSessionUrl } from '../../lib/formatters';
 
 // Pure view models for the active task queue.
 // Components select primitives or reconciled task objects and derive everything else here.
@@ -68,7 +67,6 @@ export interface TaskCardModel {
   readonly timerStart: string | null;
   readonly retry: number;
   readonly session: string | null;
-  readonly inspectUrl: string;
 }
 
 /** One task card's display fields. */
@@ -92,6 +90,5 @@ export function taskCardModel(task: ActiveTaskStatus): TaskCardModel {
     timerStart: processing && start ? start : null,
     retry: Number(task.retry_count) || 0,
     session,
-    inspectUrl: formatAgentsviewSessionUrl(session),
   };
 }

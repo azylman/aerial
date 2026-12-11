@@ -39,11 +39,10 @@ Aerial runs on a Kubernetes/k3s cluster supervised by Flux CD (`k8s/*.yaml`) acr
   - **`lan-gateway`**: NGINX Gateway Fabric LAN gateway (`HTTPRoute`s on `:80`/`:443`) routing internal services and web dashboards.
   - **`console`**: Web status HUD (`:8084`) rendering live queue state, schedules, memory, and turn health.
   - **`docs`**: Living documentation portal (`:80`) serving architectural specifications and runbooks.
-  - **`agentsview`**: Web observability dashboard rendering agent session transcripts and tool traces.
   - **`synapse`**: Multi-bot Discord Gateway manager and stateless Restate edge forwarder (`:4020`) owning live Discord Gateway WebSocket connections, startup catch-up sweeps, forwarding edge events to `eri` and `vanadis-restate` (`PRObject`/`RepoObject`), and publishing completed GitHub `workflow_run` and `check_run` events (`github` `ci_passed` / `ci_failed`) to JetStream for `haro` `watch_event` triggers.
   - **`edge-gateway`**: NGINX Gateway Fabric ingress gateway (`HTTPRoute`s on `:4021`) exposing secure external tunnel webhooks into the cluster mesh.
   - **`setup-wizard`**: Interactive web onboarding and configuration setup service.
-  - **`transcripts`**: Historical transcript search and indexing service (`:4030` + `agentsview-sync`).
+  - **`transcripts`**: Historical transcript search and indexing service (`:4030`).
   - **`coverage-ingest`**: Production code coverage ingest service (`:8080`).
 
 - **Observability, AI Inference & Supporting Services**:
