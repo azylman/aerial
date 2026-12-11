@@ -254,8 +254,96 @@ func (r *reloadableTokenSource) Invalidate(value string) {
 	src.Invalidate(value)
 }
 
-// NewProxyMux builds the HTTP mux for the secret-bearing egress proxy listener.
-func NewProxyMux(appCfg *config.Config, getenv func(string) string, broker *oauthbroker.Broker, tokenSrc githubauth.TokenSource) *http.ServeMux {
+// reloadableOAuth holds the active OAuth broker and config state so POST /-/reload
+// can hot-enable the broker when oauth.yaml appears after startup or lazily
+// initialize the OAuth2 Postgres store without restarting the pod.
+type reloadableOAuth struct {
+	mu           sync.RWMutex
+	broker       *oauthbroker.Broker
+	oauthHandler http.Handler
+	proxyHandler http.Handler
+	holder       *oauthbroker.ConfigHolder
+	hasStore     bool
+	initErr      error
+	cleanup      func()
+}
+
+func newReloadableOAuth(broker *oauthbroker.Broker, holder *oauthbroker.ConfigHolder, hasStore bool, cleanup func(), initErr error) *reloadableOAuth {
+	r := &reloadableOAuth{}
+	r.swap(broker, holder, hasStore, cleanup, initErr)
+	return r
+}
+
+func (r *reloadableOAuth) swap(broker *oauthbroker.Broker, holder *oauthbroker.ConfigHolder, hasStore bool, cleanup func(), initErr error) {
+	if cleanup == nil {
+		cleanup = func() {}
+	}
+	var oauthHandler, proxyHandler http.Handler
+	if broker != nil {
+		oauthHandler = oauthbroker.OAuthHandler(broker)
+		proxyHandler = oauthbroker.ProxyHandler(broker)
+	}
+	r.mu.Lock()
+	oldCleanup := r.cleanup
+	r.broker = broker
+	r.oauthHandler = oauthHandler
+	r.proxyHandler = proxyHandler
+	r.holder = holder
+	r.hasStore = hasStore
+	r.initErr = initErr
+	r.cleanup = cleanup
+	r.mu.Unlock()
+	if oldCleanup != nil {
+		oldCleanup()
+	}
+}
+
+func (r *reloadableOAuth) Close() {
+	r.mu.Lock()
+	cleanup := r.cleanup
+	r.cleanup = nil
+	r.mu.Unlock()
+	if cleanup != nil {
+		cleanup()
+	}
+}
+
+func (r *reloadableOAuth) ProxyHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		r.mu.RLock()
+		h := r.proxyHandler
+		r.mu.RUnlock()
+		if h == nil {
+			http.NotFound(w, req)
+			return
+		}
+		h.ServeHTTP(w, req)
+	})
+}
+
+func (r *reloadableOAuth) OAuthHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		r.mu.RLock()
+		h := r.oauthHandler
+		initErr := r.initErr
+		r.mu.RUnlock()
+		if h != nil {
+			h.ServeHTTP(w, req)
+			return
+		}
+		if req.Method == http.MethodGet && req.URL.Path == "/oauth/status" {
+			if initErr != nil {
+				writeError(w, http.StatusServiceUnavailable, "oauth broker initialization failed")
+				return
+			}
+			httpkit.WriteJSON(w, http.StatusOK, map[string]any{"providers": []oauthbroker.ProviderStatus{}})
+			return
+		}
+		http.NotFound(w, req)
+	})
+}
+
+func newProxyMuxWithOAuth(appCfg *config.Config, getenv func(string) string, oauthState *reloadableOAuth, tokenSrc githubauth.TokenSource) *http.ServeMux {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
@@ -268,29 +356,30 @@ func NewProxyMux(appCfg *config.Config, getenv func(string) string, broker *oaut
 	mux.Handle(githubproxy.MCPPrefix+"/", githubproxy.MCPHandlerWithTokenSource(appCfg, tokenSrc))
 	mux.Handle("POST "+egressscan.Path, egressscan.Handler(appCfg, getenv))
 	mux.Handle("POST "+RedactPath, RedactHandler())
-	if broker != nil {
-		mux.Handle(oauthbroker.ProxyPrefix, oauthbroker.ProxyHandler(broker))
+	if oauthState != nil {
+		mux.Handle(oauthbroker.ProxyPrefix, oauthState.ProxyHandler())
 	}
+	return mux
+}
+
+// NewProxyMux builds the HTTP mux for the secret-bearing egress proxy listener.
+func NewProxyMux(appCfg *config.Config, getenv func(string) string, broker *oauthbroker.Broker, tokenSrc githubauth.TokenSource) *http.ServeMux {
+	var oauthState *reloadableOAuth
+	if broker != nil {
+		oauthState = newReloadableOAuth(broker, nil, false, nil, nil)
+	}
+	return newProxyMuxWithOAuth(appCfg, getenv, oauthState, tokenSrc)
+}
+
+func newOAuthMuxWithState(oauthState *reloadableOAuth) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.Handle("/oauth/", oauthState.OAuthHandler())
 	return mux
 }
 
 // NewOAuthMux builds the isolated HTTP mux for LAN-only OAuth2 browser routes on port 4032.
 func NewOAuthMux(broker *oauthbroker.Broker, initErr error) *http.ServeMux {
-	mux := http.NewServeMux()
-	if broker != nil {
-		mux.Handle("/oauth/", oauthbroker.OAuthHandler(broker))
-		return mux
-	}
-	if initErr != nil {
-		mux.HandleFunc("GET /oauth/status", func(w http.ResponseWriter, _ *http.Request) {
-			writeError(w, http.StatusServiceUnavailable, "oauth broker initialization failed")
-		})
-		return mux
-	}
-	mux.HandleFunc("GET /oauth/status", func(w http.ResponseWriter, _ *http.Request) {
-		httpkit.WriteJSON(w, http.StatusOK, map[string]any{"providers": []oauthbroker.ProviderStatus{}})
-	})
-	return mux
+	return newOAuthMuxWithState(newReloadableOAuth(broker, nil, false, nil, initErr))
 }
 
 // NewAdminMux builds the HTTP mux for health, metrics, coverage flush, and loopback-only reload.
@@ -435,16 +524,39 @@ func bindListeners(ctx context.Context, cfg ServerConfig, proxyLn, adminLn, oaut
 	return proxyLn, adminLn, oauthLn, nil
 }
 
-func reloadOAuthConfig(source string, oauthHolder *oauthbroker.ConfigHolder, hasStore bool, cfg ServerConfig, getenv func(string) string) {
-	if cfg.OAuthConfigPath == "" {
+func hotEnableOAuthBroker(ctx context.Context, source string, state *reloadableOAuth, cfg ServerConfig, getenv func(string) string) {
+	if _, err := os.Stat(cfg.OAuthConfigPath); err != nil {
 		return
 	}
+	broker, holder, storeOK, cleanup, initErr := initOAuthBroker(ctx, cfg, getenv)
+	switch {
+	case initErr != nil && broker != nil:
+		log.Printf("[egress-proxy] reload oauth config (%s): oauth2 store unavailable (static providers active; oauth2 providers will return 503): %v", source, initErr)
+	case initErr != nil:
+		log.Printf("[egress-proxy] reload oauth config (%s): %v", source, initErr)
+	case broker != nil:
+		log.Printf("[egress-proxy] reload oauth config (%s): hot-enabled oauth broker from %q", source, cfg.OAuthConfigPath)
+	}
+	state.swap(broker, holder, storeOK, cleanup, initErr)
+}
+
+func reloadOAuthConfig(ctx context.Context, source string, state *reloadableOAuth, cfg ServerConfig, getenv func(string) string) {
+	if cfg.OAuthConfigPath == "" || state == nil {
+		return
+	}
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	state.mu.RLock()
+	oauthHolder := state.holder
+	hasStore := state.hasStore
+	state.mu.RUnlock()
+
 	if oauthHolder == nil {
-		if _, err := os.Stat(cfg.OAuthConfigPath); err == nil {
-			log.Printf("[egress-proxy] reload oauth config (%s): %q now exists; restart pod to enable oauth broker", source, cfg.OAuthConfigPath)
-		}
+		hotEnableOAuthBroker(ctx, source, state, cfg, getenv)
 		return
 	}
+
 	defer func() {
 		registerOAuthConfigTokens(oauthHolder.Current(), getenv)
 	}()
@@ -453,22 +565,35 @@ func reloadOAuthConfig(source string, oauthHolder *oauthbroker.ConfigHolder, has
 		log.Printf("[egress-proxy] reload oauth config (%s): %v", source, err)
 		return
 	}
-	if reloaded.HasOAuth2Providers() && !hasStore {
-		log.Printf("[egress-proxy] reload oauth config (%s): oauth2 providers remain unavailable until pod restart with Postgres store initialized", source)
-	}
 	applyDefaultAlertURL(reloaded, cfg.EriURL)
 	if storeErr := oauthHolder.Store(reloaded); storeErr != nil {
 		log.Printf("[egress-proxy] store reloaded oauth config (%s): %v", source, storeErr)
+		return
+	}
+	if reloaded.HasOAuth2Providers() && !hasStore {
+		store, cleanup, storeInitErr := initOAuthStore(ctx, cfg, getenv)
+		if storeInitErr != nil {
+			log.Printf("[egress-proxy] reload oauth config (%s): oauth2 store unavailable: %v", source, storeInitErr)
+			return
+		}
+		broker, brokerErr := oauthbroker.NewBroker(oauthHolder, store, oauthbroker.WithGetenv(getenv))
+		if brokerErr != nil {
+			cleanup()
+			log.Printf("[egress-proxy] reload oauth config (%s): init oauth broker: %v", source, brokerErr)
+			return
+		}
+		state.swap(broker, oauthHolder, true, cleanup, nil)
+		log.Printf("[egress-proxy] reload oauth config (%s): lazily initialized oauth2 store", source)
 	}
 }
 
-func makeReloadFunc(appCfg *config.Config, oauthHolder *oauthbroker.ConfigHolder, hasStore bool, cfg ServerConfig, getenv func(string) string, tokenSrc *reloadableTokenSource) func(string) {
+func makeReloadFunc(ctx context.Context, appCfg *config.Config, oauthState *reloadableOAuth, cfg ServerConfig, getenv func(string) string, tokenSrc *reloadableTokenSource) func(string) {
 	baseReloadFn := bootstrap.CreateReloadConfigFunc(appCfg)
 	return func(source string) {
 		baseReloadFn(source)
 		config.RegisterConfigTokens(appCfg)
 		tokenSrc.Reload(appCfg, getenv)
-		reloadOAuthConfig(source, oauthHolder, hasStore, cfg, getenv)
+		reloadOAuthConfig(ctx, source, oauthState, cfg, getenv)
 	}
 }
 
@@ -488,9 +613,10 @@ func Run(ctx context.Context, cfg ServerConfig, appCfg *config.Config, proxyLn, 
 			log.Printf("[egress-proxy] oauth broker disabled after init error (proxy and admin routes remain active): %v", oauthInitErr)
 		}
 	}
-	defer cleanupBroker()
+	oauthState := newReloadableOAuth(broker, oauthHolder, hasStore, cleanupBroker, oauthInitErr)
+	defer oauthState.Close()
 
-	reloadFn := makeReloadFunc(appCfg, oauthHolder, hasStore, cfg, os.Getenv, tokenSrc)
+	reloadFn := makeReloadFunc(runCtx, appCfg, oauthState, cfg, os.Getenv, tokenSrc)
 	reloadTrigger := bootstrap.NewReloadTrigger(runCtx, reloadFn)
 	defer func() { <-reloadTrigger.Done() }()
 	defer cancelRun()
@@ -502,7 +628,7 @@ func Run(ctx context.Context, cfg ServerConfig, appCfg *config.Config, proxyLn, 
 	}
 
 	proxySrv := &http.Server{
-		Handler:           NewProxyMux(appCfg, os.Getenv, broker, tokenSrc),
+		Handler:           newProxyMuxWithOAuth(appCfg, os.Getenv, oauthState, tokenSrc),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 	adminSrv := &http.Server{
@@ -510,7 +636,7 @@ func Run(ctx context.Context, cfg ServerConfig, appCfg *config.Config, proxyLn, 
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 	oauthSrv := &http.Server{
-		Handler:           NewOAuthMux(broker, oauthInitErr),
+		Handler:           newOAuthMuxWithState(oauthState),
 		ReadHeaderTimeout: readHeaderTimeout,
 	}
 
