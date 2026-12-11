@@ -27,13 +27,17 @@ export default function WelcomeStep() {
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<BannerState | null>(null);
 
-  const isModified = nameInput.trim() !== assistantName;
-
   async function handleSaveIdentity(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const trimmed = nameInput.trim();
     if (!trimmed) {
       setFeedback({ variant: 'error', message: 'Please enter an assistant name.' });
+      return;
+    }
+
+    const step1Done = Boolean(useWizardStore.getState().completedSteps[1]);
+    if (trimmed === assistantName && step1Done) {
+      setStep(2);
       return;
     }
 
@@ -45,12 +49,10 @@ export default function WelcomeStep() {
       useWizardStore.setState((prev) => ({
         completedSteps: { ...prev.completedSteps, 1: true },
       }));
-      setFeedback({
-        variant: 'success',
-        message: `Saved assistant identity as ${trimmed}.`,
-      });
+      setStep(2);
     } catch (err: unknown) {
-      setFeedback({ variant: 'error', message: (err as Error).message });
+      const message = err instanceof Error ? err.message : 'Failed to save assistant name.';
+      setFeedback({ variant: 'error', message });
     } finally {
       setSaving(false);
     }
@@ -95,23 +97,8 @@ export default function WelcomeStep() {
         ) : null}
 
         <div className="screen-footer screen-footer-centered">
-          {isModified ? (
-            <button type="submit" className="btn btn-secondary" disabled={saving}>
-              {saving ? 'Saving…' : 'Save Name'}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="btn btn-primary btn-lg"
-            onClick={() => {
-              const trimmed = nameInput.trim();
-              if (trimmed) {
-                setAssistantName(trimmed);
-              }
-              setStep(2);
-            }}
-          >
-            Get Started →
+          <button type="submit" className="btn btn-primary btn-lg" disabled={saving}>
+            {saving ? 'Saving…' : 'Get Started →'}
           </button>
         </div>
       </form>

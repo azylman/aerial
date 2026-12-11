@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SetupApiClient } from '../api/client';
 import { useWizardStore } from '../store/wizardStore';
@@ -68,6 +68,8 @@ describe('ReadyStep', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     cleanup();
   });
 
@@ -288,5 +290,159 @@ describe('ReadyStep', () => {
     });
     rerender(<ReadyStep />);
     expect(screen.queryByText('Services starting')).toBeNull();
+  });
+
+  it('polls refreshStatus while pods are starting, pauses when hidden, and stops once all pods are ready', async () => {
+    const getStatus = vi
+      .fn()
+      .mockResolvedValueOnce({
+        mode: 'first_boot',
+        cluster: { pods_ready: 1, pods_total: 4 },
+        configured_keys: {},
+      })
+      .mockResolvedValueOnce({
+        mode: 'first_boot',
+        cluster: { pods_ready: 2, pods_total: 4 },
+        configured_keys: {},
+      })
+      .mockResolvedValueOnce({
+        mode: 'first_boot',
+        cluster: { pods_ready: 4, pods_total: 4 },
+        configured_keys: {},
+      });
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ getStatus }),
+      discordChannelId: '',
+      status: null,
+    });
+
+    vi.useFakeTimers();
+    render(<ReadyStep />);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(getStatus).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Services starting')).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(getStatus).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Services starting')).toBeTruthy();
+
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+    expect(getStatus).toHaveBeenCalledTimes(2);
+
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(getStatus).toHaveBeenCalledTimes(3);
+    expect(screen.getByText('All systems ready')).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+    expect(getStatus).toHaveBeenCalledTimes(3);
+  });
+
+  it('defers cluster polling when mounted hidden until tab becomes visible', async () => {
+    const getStatus = vi
+      .fn()
+      .mockResolvedValueOnce({
+        mode: 'first_boot',
+        cluster: { pods_ready: 1, pods_total: 4 },
+        configured_keys: {},
+      })
+      .mockResolvedValueOnce({
+        mode: 'first_boot',
+        cluster: { pods_ready: 4, pods_total: 4 },
+        configured_keys: {},
+      });
+
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ getStatus }),
+      discordChannelId: '',
+      status: null,
+    });
+
+    vi.useFakeTimers();
+    render(<ReadyStep />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(getStatus).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+    expect(getStatus).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(getStatus).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('All systems ready')).toBeTruthy();
+  });
+
+  it('updates subtitle copy across pending, error, and sent intro states', async () => {
+    let rejectIntro!: (err: Error) => void;
+    const runTestTurn = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectIntro = reject;
+          }),
+      )
+      .mockResolvedValueOnce({
+        enqueued: true,
+        status: 'queued',
+        channel_id: '111',
+      });
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ runTestTurn }),
+      discordChannelId: '111',
+      discordChannelName: 'ops',
+    });
+
+    render(<ReadyStep />);
+    expect(
+      screen.getByText(
+        'Sending an intro message to #ops… Head over to Discord to start chatting, or close this window anytime.',
+      ),
+    ).toBeTruthy();
+
+    rejectIntro(new Error('Eri offline'));
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          'Setup is complete, though the intro message to #ops failed to send. You can retry below or head straight to Discord.',
+        ),
+      ).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          'We sent an intro message to #ops. Head over to Discord to start chatting, or close this window anytime.',
+        ),
+      ).toBeTruthy();
+    });
   });
 });
