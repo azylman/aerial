@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"maps"
 	"net/url"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -38,6 +39,7 @@ type ConfigMapGeneratorEntry struct {
 	Namespace             string   `json:"namespace,omitempty"`
 	DisableNameSuffixHash bool     `json:"disable_name_suffix_hash,omitempty"`
 	Files                 []string `json:"files,omitempty"`
+	Literals              []string `json:"literals,omitempty"`
 }
 
 // RenderedAddon is the deterministic output of an addon renderer.
@@ -88,10 +90,11 @@ type TwilioAddonConfig struct {
 	GitHubInstallationID  string   `json:"github_installation_id,omitempty"`
 }
 
-// RenderGoogleAddon renders the Flux Kustomization, MCP server entry, and
-// required Infisical secret keys for the Google Workspace addon (google-mcp).
-func RenderGoogleAddon() RenderedAddon {
-	return RenderedAddon{
+// RenderGoogleAddon renders the Flux Kustomization, MCP server entry,
+// optional non-secret ConfigMap generator, and required Infisical secret keys
+// for the Google Workspace addon (google-mcp).
+func RenderGoogleAddon(clientID string) RenderedAddon {
+	out := RenderedAddon{
 		Files: map[string]string{
 			"k8s/addons/google-mcp.yaml": renderFluxKustomizationWithPostBuild(
 				"addon-google-mcp",
@@ -101,13 +104,23 @@ func RenderGoogleAddon() RenderedAddon {
 			),
 		},
 		SecretKeys: []string{
-			"GOOGLE_OAUTH_CLIENT_ID",
 			"GOOGLE_OAUTH_CLIENT_SECRET",
 		},
 		MCPServers: map[string]string{
 			"google": "http://google-mcp.aerial:8000/mcp",
 		},
 	}
+	if trimmed := strings.TrimSpace(clientID); trimmed != "" {
+		out.ConfigMapGenerators = []ConfigMapGeneratorEntry{
+			{
+				Name:                  "google-mcp-config",
+				Namespace:             "default",
+				DisableNameSuffixHash: true,
+				Literals:              []string{"GOOGLE_OAUTH_CLIENT_ID=" + trimmed},
+			},
+		}
+	}
+	return out
 }
 
 // RenderBlueskyAddon renders the Flux Kustomization, multi-account
@@ -657,8 +670,8 @@ func MergeKustomizationResources(existingYAML string, resourcePaths []string) (s
 	return encoded, true, nil
 }
 
-// MergeKustomizationConfigMapGenerators idempotently appends any missing
-// configMapGenerator entries (keyed by name) to a k8s/kustomization.yaml
+// MergeKustomizationConfigMapGenerators idempotently upserts
+// configMapGenerator entries (keyed by name) into a k8s/kustomization.yaml
 // document while preserving existing comments, ordering, and sibling blocks.
 func MergeKustomizationConfigMapGenerators(existingYAML string, entries []ConfigMapGeneratorEntry) (string, bool, error) {
 	if len(entries) == 0 {
@@ -675,18 +688,24 @@ func MergeKustomizationConfigMapGenerators(existingYAML string, entries []Config
 		return "", false, err
 	}
 
-	existing := collectGeneratorNames(seqNode)
+	existing := collectGeneratorIndices(seqNode)
 	changed := false
 	for _, entry := range entries {
 		name := strings.TrimSpace(entry.Name)
 		if name == "" {
 			continue
 		}
-		if _, ok := existing[name]; ok {
+		desired := buildConfigMapGeneratorNode(name, entry)
+		if idx, ok := existing[name]; ok {
+			if yamlNodesSemanticallyEqual(seqNode.Content[idx], desired) {
+				continue
+			}
+			seqNode.Content[idx] = desired
+			changed = true
 			continue
 		}
-		seqNode.Content = append(seqNode.Content, buildConfigMapGeneratorNode(name, entry))
-		existing[name] = struct{}{}
+		existing[name] = len(seqNode.Content)
+		seqNode.Content = append(seqNode.Content, desired)
 		changed = true
 	}
 	if !changed {
@@ -700,17 +719,28 @@ func MergeKustomizationConfigMapGenerators(existingYAML string, entries []Config
 	return encoded, true, nil
 }
 
-func collectGeneratorNames(seqNode *yaml.Node) map[string]struct{} {
-	existing := make(map[string]struct{}, len(seqNode.Content))
-	for _, item := range seqNode.Content {
+func collectGeneratorIndices(seqNode *yaml.Node) map[string]int {
+	existing := make(map[string]int, len(seqNode.Content))
+	for i, item := range seqNode.Content {
 		if item.Kind != yaml.MappingNode {
 			continue
 		}
 		if nameNode := findMappingValue(item, "name"); nameNode != nil && nameNode.Kind == yaml.ScalarNode {
-			existing[strings.TrimSpace(nameNode.Value)] = struct{}{}
+			existing[strings.TrimSpace(nameNode.Value)] = i
 		}
 	}
 	return existing
+}
+
+func yamlNodesSemanticallyEqual(a, b *yaml.Node) bool {
+	var va, vb any
+	if err := a.Decode(&va); err != nil {
+		return false
+	}
+	if err := b.Decode(&vb); err != nil {
+		return false
+	}
+	return reflect.DeepEqual(va, vb)
 }
 
 func buildConfigMapGeneratorNode(name string, entry ConfigMapGeneratorEntry) *yaml.Node {
@@ -736,6 +766,9 @@ func buildConfigMapGeneratorNode(name string, entry ConfigMapGeneratorEntry) *ya
 	}
 	if filesSeq := buildNonEmptyStringSeq(entry.Files); len(filesSeq.Content) > 0 {
 		entryNode.Content = append(entryNode.Content, scalarStringNode("files"), filesSeq)
+	}
+	if literalsSeq := buildNonEmptyStringSeq(entry.Literals); len(literalsSeq.Content) > 0 {
+		entryNode.Content = append(entryNode.Content, scalarStringNode("literals"), literalsSeq)
 	}
 	return entryNode
 }

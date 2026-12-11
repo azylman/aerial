@@ -1047,7 +1047,7 @@ func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
 func renderAddonPayload(name string, req configureAddonRequest, prParams configPRParams) (addons.RenderedAddon, int, error) {
 	switch name {
 	case addonGoogle:
-		return addons.RenderGoogleAddon(), http.StatusOK, nil
+		return addons.RenderGoogleAddon(req.ClientID), http.StatusOK, nil
 	case addonBluesky:
 		accts := make([]addons.BlueskyAccount, 0, len(req.Accounts))
 		for _, a := range req.Accounts {

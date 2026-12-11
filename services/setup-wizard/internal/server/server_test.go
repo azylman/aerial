@@ -480,7 +480,8 @@ func TestServer_EnginesAndAddons(t *testing.T) {
 		"primary_email":   "user@example.com",
 		"enable_gmail":    true,
 		"enable_calendar": true,
-		"secrets":         map[string]string{"GOOGLE_OAUTH_CLIENT_ID": "cid"},
+		"client_id":       "cid",
+		"secrets":         map[string]string{"GOOGLE_OAUTH_CLIENT_SECRET": "csec"},
 	}))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"heartbeat_status":"provisioned"`)
@@ -711,7 +712,7 @@ func TestServer_UpstreamFailuresAndStaticFiles(t *testing.T) {
 
 	rec = httptest.NewRecorder()
 	fh.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/google", map[string]any{
-		"secrets": map[string]string{"GOOGLE_OAUTH_CLIENT_ID": "cid"},
+		"secrets": map[string]string{"GOOGLE_OAUTH_CLIENT_SECRET": "csec"},
 	}))
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 

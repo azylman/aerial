@@ -220,3 +220,43 @@ func TestServer_AddonPR_MergeErrors(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, http.StatusBadRequest, status)
 }
+
+func TestServer_AddonPR_GoogleConfigMapGeneratorAndSecret(t *testing.T) {
+	t.Parallel()
+
+	gh := &fakeGitHubApp{
+		existingFiles: map[string]string{
+			configYAMLPath:        "timezone: America/Los_Angeles\n",
+			kustomizationYAMLPath: "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - cluster-overrides.yaml\n",
+		},
+		pr: githubapp.PRResult{Number: 104, HTMLURL: "https://github.com/acme/aerial-config/pull/104"},
+	}
+	inf := &fakeInfisical{projectID: "proj-1", stored: map[string]string{}}
+	s := NewServer(Deps{
+		Infisical:          inf,
+		InfisicalProjectID: "proj-1",
+		GitHubApp:          gh,
+	})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/google", map[string]any{
+		"client_id":              "google-cid-123",
+		"secrets":                map[string]string{"GOOGLE_OAUTH_CLIENT_SECRET": "google-csec-456"},
+		"github_app_id":          42,
+		"github_installation_id": 77,
+		"github_private_key_pem": "PEM",
+		"config_repo_owner":      "acme",
+		"config_repo_name":       "aerial-config",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	assert.Equal(t, "google-csec-456", inf.stored["GOOGLE_OAUTH_CLIENT_SECRET"])
+	assert.NotContains(t, inf.stored, "GOOGLE_OAUTH_CLIENT_ID")
+
+	kust := gh.lastPROpts.Files[kustomizationYAMLPath]
+	assert.Contains(t, kust, "addons/google-mcp.yaml")
+	assert.Contains(t, kust, "name: google-mcp-config")
+	assert.Contains(t, kust, "namespace: default")
+	assert.Contains(t, kust, "disableNameSuffixHash: true")
+	assert.Contains(t, kust, "GOOGLE_OAUTH_CLIENT_ID=google-cid-123")
+}
