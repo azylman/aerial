@@ -64,6 +64,7 @@ export interface DesktopBridge {
   setResourceProfile: (profile: ResourceProfile) => Promise<void>;
   getVersionInfo: () => Promise<VersionInfo>;
   repullVMImage: () => Promise<void>;
+  cancelOperation: () => Promise<boolean>;
   getPreferences: () => Promise<DesktopPrefs>;
   setPreferences: (prefs: DesktopPrefs) => Promise<DesktopPrefs>;
   hide: () => Promise<void>;

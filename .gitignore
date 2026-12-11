@@ -33,6 +33,12 @@ PR_DESCRIPTION.md
 /services/console/ui/coverage/
 /services/console/ui/e2e/artifacts/
 
+# Setup Wizard React UI build output and local toolchain
+/services/setup-wizard/ui/node_modules/
+/services/setup-wizard/ui/dist/
+/services/setup-wizard/ui/coverage/
+/services/setup-wizard/ui/e2e/artifacts/
+
 # React marketing and docs site build output and local toolchain
 /web/site/node_modules/
 /web/site/dist/

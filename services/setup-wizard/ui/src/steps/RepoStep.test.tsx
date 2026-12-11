@@ -510,4 +510,124 @@ describe('RepoStep', () => {
     expect(screen.getByText('Configuration Repository Connected')).toBeTruthy();
     expect(screen.getByText('https://github.com/alice/aerial-config.git')).toBeTruthy();
   });
+
+  it('refreshes repositories on window focus and ignores focus while a load is in flight', async () => {
+    let calls = 0;
+    let resolveInFlight: (value: Response) => void = () => {};
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(
+          JSON.stringify({
+            configured: true,
+            install_url: 'https://github.com/apps/aerial-config-app/installations/new',
+            template_create_url: '',
+            installations: [],
+            repos: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (calls === 2) {
+        return new Promise<Response>((resolve) => {
+          resolveInFlight = resolve;
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          configured: true,
+          install_url: 'https://github.com/apps/aerial-config-app/installations/new',
+          template_create_url: '',
+          installations: [],
+          repos: [
+            {
+              owner: 'alice',
+              name: 'aerial-config',
+              full_name: 'alice/aerial-config',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<RepoStep />);
+    await waitFor(() => {
+      expect(calls).toBe(1);
+    });
+    expect(screen.queryByLabelText('Select Repository')).toBeNull();
+
+    // First focus starts a refresh; a second focus while in-flight is skipped.
+    fireEvent(window, new Event('focus'));
+    await waitFor(() => {
+      expect(calls).toBe(2);
+    });
+    fireEvent(window, new Event('focus'));
+    expect(calls).toBe(2);
+
+    resolveInFlight(
+      new Response(
+        JSON.stringify({
+          configured: true,
+          install_url: 'https://github.com/apps/aerial-config-app/installations/new',
+          template_create_url: '',
+          installations: [],
+          repos: [
+            {
+              owner: 'alice',
+              name: 'aerial-config',
+              full_name: 'alice/aerial-config',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Select Repository')).toBeTruthy();
+    });
+    expect(screen.getByRole('option', { name: 'alice/aerial-config' })).toBeTruthy();
+  });
+
+  it('reloads repositories when clicking the Refresh button', async () => {
+    let calls = 0;
+    const fetchMock = vi.fn<typeof fetch>(async () => {
+      calls += 1;
+      return new Response(
+        JSON.stringify({
+          configured: true,
+          install_url: 'https://github.com/apps/aerial-config-app/installations/new',
+          template_create_url: '',
+          installations: [],
+          repos:
+            calls === 1
+              ? []
+              : [
+                  {
+                    owner: 'alice',
+                    name: 'fresh-config',
+                    full_name: 'alice/fresh-config',
+                  },
+                ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<RepoStep />);
+    await waitFor(() => {
+      expect(calls).toBe(1);
+    });
+
+    const refreshBtn = screen.getByRole('button', { name: 'Refresh' });
+    fireEvent.click(refreshBtn);
+
+    await waitFor(() => {
+      expect(calls).toBe(2);
+      expect(screen.getByRole('option', { name: 'alice/fresh-config' })).toBeTruthy();
+    });
+  });
 });

@@ -302,13 +302,6 @@ export default function AddonConfigStep() {
     }
   }
 
-  function movePrev(): void {
-    setSubmitState({ kind: 'idle' });
-    setCopyState('idle');
-    setXCopyState('idle');
-    setQueueIndex(Math.max(0, safeIndex - 1));
-  }
-
   function buildRequest(): ConfigureAddonRequest {
     const req: ConfigureAddonRequest = {};
     if (currentAddon === 'google') {
@@ -427,6 +420,14 @@ export default function AddonConfigStep() {
       }));
       void refreshStatus();
       markAddonSaved(currentAddon);
+      const hasFollowUpDetails =
+        response.callback_urls.length > 0 ||
+        Boolean(response.pr?.url) ||
+        response.twilio_webhooks_status === 'error';
+      if (!hasFollowUpDetails) {
+        moveNext();
+        return;
+      }
       setSubmitState({
         kind: 'success',
         response,
@@ -1301,20 +1302,9 @@ export default function AddonConfigStep() {
 
         <div className="screen-footer">
           <div className="footer-left">
-            {safeIndex > 0 ? (
-              <>
-                <button type="button" className="btn btn-ghost" onClick={movePrev}>
-                  ← Previous app
-                </button>
-                <button type="button" className="btn btn-ghost" onClick={() => setStep(6)}>
-                  ← Choose Apps
-                </button>
-              </>
-            ) : (
-              <button type="button" className="btn btn-ghost" onClick={() => setStep(6)}>
-                ← Back
-              </button>
-            )}
+            <button type="button" className="btn btn-ghost" onClick={() => setStep(6)}>
+              ← Back
+            </button>
           </div>
           <div className="footer-right">
             {currentAddon === 'custom' ? (
@@ -1323,9 +1313,11 @@ export default function AddonConfigStep() {
               </button>
             ) : submitState.kind === 'success' ? (
               <>
-                <button type="submit" className="btn btn-secondary">
-                  Save {displayName}
-                </button>
+                {submitState.response.twilio_webhooks_status === 'error' ? (
+                  <button type="submit" className="btn btn-secondary">
+                    Retry Save
+                  </button>
+                ) : null}
                 <button type="button" className="btn btn-primary" onClick={moveNext}>
                   {isLastInQueue ? 'Finish Setup →' : 'Next App →'}
                 </button>
@@ -1340,7 +1332,11 @@ export default function AddonConfigStep() {
                   className="btn btn-primary"
                   disabled={submitState.kind === 'submitting'}
                 >
-                  {submitState.kind === 'submitting' ? 'Saving...' : `Save ${displayName}`}
+                  {submitState.kind === 'submitting'
+                    ? 'Saving...'
+                    : isLastInQueue
+                      ? 'Save & Finish →'
+                      : 'Save & Continue →'}
                 </button>
               </>
             )}
