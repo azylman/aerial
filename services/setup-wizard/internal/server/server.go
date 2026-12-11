@@ -42,6 +42,7 @@ const (
 	identityRulePath           = "rules/common/01-identity.md"
 	clusterOverridesPath       = "k8s/cluster-overrides.yaml"
 	vanadisConfigPath          = "services/vanadis/vanadis.yaml"
+	synapseConfigPath          = "services/synapse/synapse.yaml"
 	configYAMLPath             = "config.yaml"
 	templateOwnerToken         = "your-github-username"
 	statusDeferred             = "deferred"
@@ -78,6 +79,7 @@ type K8sClient interface {
 	DetectMode(ctx context.Context) (k8sboot.ModeInfo, error)
 	ClusterStatus(ctx context.Context) (k8sboot.ClusterSummary, error)
 	ApplyBootstrapSecrets(ctx context.Context, data map[string][]byte) error
+	GetBootstrapSecrets(ctx context.Context) (map[string]string, error)
 	ApplyFluxGitRepository(ctx context.Context, repoURL, secretRef string) error
 	GetTailscaleFunnelFQDN(ctx context.Context) (string, error)
 	InspectTailscaleFunnelHealth(ctx context.Context) (k8sboot.TailscaleFunnelHealth, error)
@@ -559,6 +561,9 @@ func (s *Server) resolvePRParams(ctx context.Context, p configPRParams) configPR
 	if p.AppID <= 0 || p.InstallationID <= 0 || strings.TrimSpace(p.PrivateKeyPEM) == "" {
 		s.hydratePRCredsFromInfisical(ctx, &p)
 	}
+	if p.AppID <= 0 || p.InstallationID <= 0 || strings.TrimSpace(p.PrivateKeyPEM) == "" {
+		s.hydratePRCredsFromK8s(ctx, &p)
+	}
 
 	if (strings.TrimSpace(p.Owner) == "" || strings.TrimSpace(p.Repo) == "") && s.deps.K8s != nil {
 		if info, err := s.deps.K8s.DetectMode(ctx); err == nil && strings.TrimSpace(info.ConfigRepoURL) != "" {
@@ -658,104 +663,6 @@ func validateBootstrapGitHubApp(p configPRParams) error {
 	return nil
 }
 
-func patchOverridesDocLines(docLines []string, appLine, installLine string) ([]string, bool) {
-	anchorIdx := -1
-	subIdx := -1
-	isAerialCore := false
-	var hasAppID, hasInstallID bool
-
-	for i, line := range docLines {
-		trimmed := strings.TrimSpace(line)
-		indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
-		switch {
-		case strings.HasPrefix(trimmed, "AERIAL_CONFIG_REPO_URL:"):
-			anchorIdx = i
-			isAerialCore = true
-		case trimmed == "name: aerial-core":
-			isAerialCore = true
-		case trimmed == "substitute:" && subIdx < 0:
-			subIdx = i
-		}
-		if strings.HasPrefix(trimmed, "GITHUB_APP_ID:") {
-			docLines[i] = indent + appLine
-			hasAppID = true
-		} else if strings.HasPrefix(trimmed, "GITHUB_APP_INSTALLATION_ID:") {
-			docLines[i] = indent + installLine
-			hasInstallID = true
-		}
-	}
-
-	if !isAerialCore {
-		return docLines, false
-	}
-	if hasAppID && hasInstallID {
-		return docLines, true
-	}
-
-	var insertAfter int
-	var indent string
-	switch {
-	case anchorIdx >= 0:
-		insertAfter = anchorIdx
-		line := docLines[anchorIdx]
-		indent = line[:len(line)-len(strings.TrimLeft(line, " \t"))]
-	case subIdx >= 0:
-		insertAfter = subIdx
-		line := docLines[subIdx]
-		indent = line[:len(line)-len(strings.TrimLeft(line, " \t"))] + "  "
-	default:
-		return docLines, false
-	}
-
-	var inserts []string
-	if !hasAppID {
-		inserts = append(inserts, indent+appLine)
-	}
-	if !hasInstallID {
-		inserts = append(inserts, indent+installLine)
-	}
-	return slices.Insert(docLines, insertAfter+1, inserts...), true
-}
-
-func patchClusterOverridesGitHubApp(existingYAML string, appID, installationID int64) (string, bool, bool) {
-	appLine := `GITHUB_APP_ID: "` + strconv.FormatInt(appID, 10) + `"`
-	installLine := `GITHUB_APP_INSTALLATION_ID: "` + strconv.FormatInt(installationID, 10) + `"`
-	lines := strings.Split(existingYAML, "\n")
-
-	var out []string
-	var doc []string
-	placed := false
-	flushDoc := func() {
-		if len(doc) == 0 {
-			return
-		}
-		if !placed {
-			patchedDoc, ok := patchOverridesDocLines(doc, appLine, installLine)
-			if ok {
-				placed = true
-				out = append(out, patchedDoc...)
-				doc = nil
-				return
-			}
-		}
-		out = append(out, doc...)
-		doc = nil
-	}
-
-	for _, line := range lines {
-		if strings.TrimSpace(line) == "---" {
-			flushDoc()
-			out = append(out, line)
-			continue
-		}
-		doc = append(doc, line)
-	}
-	flushDoc()
-
-	result := strings.Join(out, "\n")
-	return result, result != existingYAML, placed
-}
-
 func buildBootstrapSecretData(discordBotToken string, prParams configPRParams) map[string][]byte {
 	secretData := map[string][]byte{
 		"DISCORD_BOT_TOKEN": []byte(strings.TrimSpace(discordBotToken)),
@@ -850,6 +757,12 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.mu.Lock()
+	s.storedAppID = prParams.AppID
+	s.storedInstallationID = prParams.InstallationID
+	s.storedAppPEM = prParams.PrivateKeyPEM
+	s.mu.Unlock()
+
 	secretData := buildBootstrapSecretData(discordToken, prParams)
 
 	if err := s.deps.K8s.ApplyBootstrapSecrets(r.Context(), secretData); err != nil {
@@ -872,7 +785,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		AdminUser:            req.AdminUser,
 		SystemChannel:        s.resolveBootstrapSystemChannel(r.Context(), discordToken, req.SystemChannelID),
 	}
-	if err := s.openBootstrapConfigPR(r.Context(), prParams, ruleContent, cfgPatch, resp); err != nil {
+	if err := s.openBootstrapConfigPR(r.Context(), prParams, ruleContent, cfgPatch, req.SystemChannelID, resp); err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
@@ -914,7 +827,7 @@ func (s *Server) resolveBootstrapSystemChannel(ctx context.Context, discordToken
 	return trimmed
 }
 
-func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRParams, ruleContent string, cfgPatch harness.BootstrapConfigPatch, resp map[string]any) error {
+func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRParams, ruleContent string, cfgPatch harness.BootstrapConfigPatch, systemChannelID string, resp map[string]any) error {
 	if !prParams.isConfigured() {
 		if ruleContent != "" {
 			resp["pr_skipped"] = true
@@ -957,12 +870,8 @@ func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRPar
 	if err != nil {
 		return err
 	}
-	existingVanadis, vanadisExists, err := s.ghApp.ReadFile(ctx, prOpts, vanadisConfigPath)
-	if err != nil {
+	if err = s.patchBootstrapServiceConfigs(ctx, prOpts, prParams, systemChannelID, files); err != nil {
 		return err
-	}
-	if vanadisExists && strings.Contains(existingVanadis, templateOwnerToken) {
-		files[vanadisConfigPath] = strings.ReplaceAll(existingVanadis, templateOwnerToken, prParams.Owner)
 	}
 	existingCfg, _, err := s.ghApp.ReadFile(ctx, prOpts, configYAMLPath)
 	if err != nil {

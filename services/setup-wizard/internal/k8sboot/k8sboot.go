@@ -283,6 +283,38 @@ func (c *Client) ApplyBootstrapSecrets(ctx context.Context, data map[string][]by
 	return nil
 }
 
+// GetBootstrapSecrets reads Secret/aerial-bootstrap-secrets in namespace default
+// and returns its base64-decoded string data. Returns nil, nil when the Secret does not exist.
+func (c *Client) GetBootstrapSecrets(ctx context.Context) (map[string]string, error) {
+	const path = "/api/v1/namespaces/" + nsDefault + "/secrets/aerial-bootstrap-secrets"
+	body, found, err := c.getOptional(ctx, path)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "read bootstrap secrets")
+	}
+	if !found {
+		return nil, nil //nolint:nilnil // NotFound returns nil map and nil error by contract.
+	}
+	var secret struct {
+		Data map[string]string `json:"data"`
+	}
+	if err := json.Unmarshal(body, &secret); err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "decode bootstrap secrets")
+	}
+	out := make(map[string]string, len(secret.Data))
+	for k, encoded := range secret.Data {
+		decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
+		if err != nil {
+			return nil, oops.In(errDomain).With("key", k).Wrapf(err, "decode bootstrap secret value")
+		}
+		val := string(decoded)
+		if val != "" {
+			sanitizer.RegisterSensitiveTokens(val)
+		}
+		out[k] = val
+	}
+	return out, nil
+}
+
 type objectMeta struct {
 	Name      string `json:"name"`
 	Namespace string `json:"namespace"`

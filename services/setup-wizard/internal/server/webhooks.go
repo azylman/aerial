@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/samber/oops"
+	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/setup-wizard/internal/addons"
@@ -507,6 +508,209 @@ func (s *Server) cachePRCreds(p *configPRParams) {
 	if strings.TrimSpace(s.storedAppPEM) == "" && strings.TrimSpace(p.PrivateKeyPEM) != "" {
 		s.storedAppPEM = p.PrivateKeyPEM
 	}
+}
+
+func (s *Server) hydratePRCredsFromK8s(ctx context.Context, p *configPRParams) {
+	if s.deps.K8s == nil {
+		return
+	}
+	secrets, err := s.deps.K8s.GetBootstrapSecrets(ctx)
+	if err != nil || len(secrets) == 0 {
+		return
+	}
+	if p.AppID <= 0 {
+		if parsed, parseErr := strconv.ParseInt(strings.TrimSpace(secrets["GITHUB_APP_ID"]), 10, 64); parseErr == nil && parsed > 0 {
+			p.AppID = parsed
+		}
+	}
+	if p.InstallationID <= 0 {
+		if parsed, parseErr := strconv.ParseInt(strings.TrimSpace(secrets["GITHUB_APP_INSTALLATION_ID"]), 10, 64); parseErr == nil && parsed > 0 {
+			p.InstallationID = parsed
+		}
+	}
+	if strings.TrimSpace(p.PrivateKeyPEM) == "" {
+		if trimmed := strings.TrimSpace(secrets["GITHUB_APP_PRIVATE_KEY"]); trimmed != "" {
+			p.PrivateKeyPEM = trimmed
+		}
+	}
+	s.cachePRCreds(p)
+}
+
+func (s *Server) patchBootstrapServiceConfigs(ctx context.Context, prOpts githubapp.ConfigPROptions, prParams configPRParams, systemChannelID string, files map[string]string) error {
+	existingVanadis, vanadisExists, err := s.ghApp.ReadFile(ctx, prOpts, vanadisConfigPath)
+	if err != nil {
+		return err
+	}
+	if vanadisExists {
+		patchedVanadis := strings.ReplaceAll(existingVanadis, templateOwnerToken, prParams.Owner)
+		patchedVanadis = strings.ReplaceAll(patchedVanadis, "github_credential: pat", "github_credential: app")
+		if patchedVanadis != existingVanadis {
+			files[vanadisConfigPath] = patchedVanadis
+		}
+	}
+	existingSynapse, synapseExists, err := s.ghApp.ReadFile(ctx, prOpts, synapseConfigPath)
+	if err != nil {
+		return err
+	}
+	if synapseExists {
+		mergedSynapse, synapseChanged, mergeErr := mergeSynapseBootstrapYAML(
+			existingSynapse,
+			prParams.Owner,
+			prParams.AppID,
+			prParams.InstallationID,
+			systemChannelID,
+		)
+		if mergeErr != nil {
+			return mergeErr
+		}
+		if synapseChanged {
+			files[synapseConfigPath] = mergedSynapse
+		}
+	}
+	return nil
+}
+
+func mergeSynapseBootstrapYAML(existingYAML, owner string, appID, installationID int64, systemChannelID string) (string, bool, error) {
+	doc := map[string]any{}
+	if strings.TrimSpace(existingYAML) != "" {
+		if err := yaml.Unmarshal([]byte(existingYAML), &doc); err != nil {
+			return "", false, oops.In(errDomain).Wrapf(err, "unmarshal existing synapse.yaml")
+		}
+	}
+	if doc == nil {
+		doc = map[string]any{}
+	}
+
+	changed := false
+	if o := strings.TrimSpace(owner); o != "" && doc["github_owner"] != o {
+		doc["github_owner"] = o
+		changed = true
+	}
+	if appID > 0 {
+		appIDStr := strconv.FormatInt(appID, 10)
+		if doc["github_app_id"] != appIDStr {
+			doc["github_app_id"] = appIDStr
+			changed = true
+		}
+	}
+	if installationID > 0 {
+		installIDStr := strconv.FormatInt(installationID, 10)
+		if doc["github_app_installation_id"] != installIDStr {
+			doc["github_app_installation_id"] = installIDStr
+			changed = true
+		}
+	}
+	if chID := strings.TrimSpace(systemChannelID); chID != "" && doc["system_channel_id"] != chID {
+		doc["system_channel_id"] = chID
+		changed = true
+	}
+
+	if !changed {
+		return existingYAML, false, nil
+	}
+	raw, err := yaml.Marshal(doc)
+	if err != nil {
+		return "", false, oops.In(errDomain).Wrapf(err, "marshal merged synapse.yaml")
+	}
+	return string(raw), true, nil
+}
+
+func patchOverridesDocLines(docLines []string, appLine, installLine string) ([]string, bool) {
+	anchorIdx := -1
+	subIdx := -1
+	isAerialCore := false
+	var hasAppID, hasInstallID bool
+
+	for i, line := range docLines {
+		trimmed := strings.TrimSpace(line)
+		indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+		switch {
+		case strings.HasPrefix(trimmed, "AERIAL_CONFIG_REPO_URL:"):
+			anchorIdx = i
+			isAerialCore = true
+		case trimmed == "name: aerial-core":
+			isAerialCore = true
+		case trimmed == "substitute:" && subIdx < 0:
+			subIdx = i
+		}
+		if strings.HasPrefix(trimmed, "GITHUB_APP_ID:") {
+			docLines[i] = indent + appLine
+			hasAppID = true
+		} else if strings.HasPrefix(trimmed, "GITHUB_APP_INSTALLATION_ID:") {
+			docLines[i] = indent + installLine
+			hasInstallID = true
+		}
+	}
+
+	if !isAerialCore {
+		return docLines, false
+	}
+	if hasAppID && hasInstallID {
+		return docLines, true
+	}
+
+	var insertAfter int
+	var indent string
+	switch {
+	case anchorIdx >= 0:
+		insertAfter = anchorIdx
+		line := docLines[anchorIdx]
+		indent = line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+	case subIdx >= 0:
+		insertAfter = subIdx
+		line := docLines[subIdx]
+		indent = line[:len(line)-len(strings.TrimLeft(line, " \t"))] + "  "
+	default:
+		return docLines, false
+	}
+
+	var inserts []string
+	if !hasAppID {
+		inserts = append(inserts, indent+appLine)
+	}
+	if !hasInstallID {
+		inserts = append(inserts, indent+installLine)
+	}
+	return slices.Insert(docLines, insertAfter+1, inserts...), true
+}
+
+func patchClusterOverridesGitHubApp(existingYAML string, appID, installationID int64) (string, bool, bool) {
+	appLine := `GITHUB_APP_ID: "` + strconv.FormatInt(appID, 10) + `"`
+	installLine := `GITHUB_APP_INSTALLATION_ID: "` + strconv.FormatInt(installationID, 10) + `"`
+	lines := strings.Split(existingYAML, "\n")
+
+	var out []string
+	var doc []string
+	placed := false
+	flushDoc := func() {
+		if len(doc) == 0 {
+			return
+		}
+		if !placed {
+			patchedDoc, ok := patchOverridesDocLines(doc, appLine, installLine)
+			if ok {
+				placed = true
+				out = append(out, patchedDoc...)
+				doc = nil
+				return
+			}
+		}
+		out = append(out, doc...)
+		doc = nil
+	}
+
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "---" {
+			flushDoc()
+			out = append(out, line)
+			continue
+		}
+		doc = append(doc, line)
+	}
+	flushDoc()
+
+	result := strings.Join(out, "\n")
+	return result, result != existingYAML, placed
 }
 
 func (s *Server) mergeAddonKustomization(ctx context.Context, prOpts *githubapp.ConfigPROptions) (int, error) {

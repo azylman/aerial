@@ -30,6 +30,7 @@ go_library(
         "//services/setup-wizard/internal/k8sboot",
         "//services/setup-wizard/internal/twilioclient",
         "@com_github_samber_oops//:go_default_library",
+        "@in_gopkg_yaml_v3//:go_default_library",
     ],
 )
 

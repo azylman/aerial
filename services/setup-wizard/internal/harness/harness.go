@@ -194,7 +194,8 @@ type SaveCredentialsResult struct {
 }
 
 // SaveEngineCredentials upserts validated engine credentials into Infisical
-// (write-only) and returns the aerial-config/config.yaml patch when SetDefault is true.
+// (write-only) and returns the aerial-config/config.yaml patch when SetDefault
+// is true or the engine requires a file-based credential_sources entry.
 func SaveEngineCredentials(ctx context.Context, client SecretUpserter, projectID string, req SaveCredentialsRequest) (SaveCredentialsResult, error) {
 	if client == nil {
 		return SaveCredentialsResult{}, oops.In(errDomain).New("infisical client is required")
@@ -237,14 +238,15 @@ func SaveEngineCredentials(ctx context.Context, client SecretUpserter, projectID
 		stored = append(stored, key)
 	}
 
+	patchNeeded := req.SetDefault || hasCanonicalCredentialSource(spec.ID)
 	res := SaveCredentialsResult{
 		Engine:      spec.ID,
 		Model:       resolvedModel,
 		StoredKeys:  stored,
-		PatchNeeded: req.SetDefault,
+		PatchNeeded: patchNeeded,
 	}
-	if req.SetDefault {
-		merged, err := MergeConfigYAML("", spec.ID, resolvedModel)
+	if patchNeeded {
+		merged, err := MergeEngineConfigYAML("", spec.ID, resolvedModel, req.SetDefault)
 		if err != nil {
 			return SaveCredentialsResult{}, err
 		}
@@ -259,6 +261,14 @@ func SaveEngineCredentials(ctx context.Context, client SecretUpserter, projectID
 // keys in an existing aerial-config/config.yaml document, preserving all
 // unrelated settings and any explicitly configured non-empty credential paths.
 func MergeConfigYAML(existingYAML, engine, model string) (string, error) {
+	return MergeEngineConfigYAML(existingYAML, engine, model, true)
+}
+
+// MergeEngineConfigYAML updates credential_sources for engine in an existing
+// aerial-config/config.yaml document. When setDefault is true, it also updates
+// the top-level engine and model keys; when false, existing top-level engine
+// and model keys are preserved.
+func MergeEngineConfigYAML(existingYAML, engine, model string, setDefault bool) (string, error) {
 	doc := map[string]any{}
 	if strings.TrimSpace(existingYAML) != "" {
 		if err := yaml.Unmarshal([]byte(existingYAML), &doc); err != nil {
@@ -268,14 +278,26 @@ func MergeConfigYAML(existingYAML, engine, model string) (string, error) {
 	if doc == nil {
 		doc = map[string]any{}
 	}
-	doc["engine"] = engine
-	doc["model"] = model
+	if setDefault {
+		doc["engine"] = engine
+		doc["model"] = model
+	}
 	ensureCredentialSources(doc, engine)
 	raw, err := yaml.Marshal(doc)
 	if err != nil {
 		return "", oops.In(errDomain).Wrapf(err, "marshal merged config.yaml")
 	}
 	return string(raw), nil
+}
+
+func hasCanonicalCredentialSource(engine string) bool {
+	norm := strings.ToLower(strings.TrimSpace(engine))
+	for _, spec := range canonicalCredentialSources {
+		if spec.engine == norm {
+			return true
+		}
+	}
+	return false
 }
 
 type credentialSourceSpec struct {

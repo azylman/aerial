@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,23 @@ import (
 	"github.com/azylman/aerial/services/setup-wizard/internal/harness"
 	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
+
+func (f *fakeK8s) GetBootstrapSecrets(_ context.Context) (map[string]string, error) {
+	if f.getSecretsErr != nil {
+		return nil, f.getSecretsErr
+	}
+	if f.err != nil {
+		return nil, f.err
+	}
+	if len(f.secrets) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]string, len(f.secrets))
+	for k, v := range f.secrets {
+		out[k] = string(v)
+	}
+	return out, nil
+}
 
 func TestServer_EnginesAuth_FirstBootFallbackAndPR(t *testing.T) {
 	t.Parallel()
@@ -48,6 +66,160 @@ func TestServer_EnginesAuth_FirstBootFallbackAndPR(t *testing.T) {
 	assert.Equal(t, []byte("test-gemini-key"), k8s.secrets["GEMINI_HARNESS_API_KEY"])
 	assert.Contains(t, gh.lastPROpts.Files[configYAMLPath], "engine: agy")
 	assert.Contains(t, gh.lastPROpts.Files[configYAMLPath], "timezone: America/Los_Angeles")
+}
+
+func TestServer_EnginesAuth_BootstrapCachesCredsForNonDefaultFileEngine(t *testing.T) {
+	t.Parallel()
+
+	k8s := &fakeK8s{
+		modeInfo: k8sboot.ModeInfo{
+			Mode:          k8sboot.ModeFirstBoot,
+			ConfigRepoURL: "https://github.com/o/r.git",
+		},
+	}
+	gh := &fakeGitHubApp{
+		existingFiles: map[string]string{
+			configYAMLPath: "engine: claude\nmodel: claude-sonnet-4-6\n",
+		},
+		pr: githubapp.PRResult{Number: 56, HTMLURL: "https://github.com/o/r/pull/56"},
+	}
+	s := NewServer(Deps{
+		K8s:       k8s,
+		GitHubApp: gh,
+	})
+	h := s.Handler()
+
+	// Step 3: bootstrap caches GitHub App credentials in memory.
+	bootRec := httptest.NewRecorder()
+	h.ServeHTTP(bootRec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token":      "bot-tok",
+		"config_repo_url":        "https://github.com/o/r.git",
+		"github_app_id":          101,
+		"github_installation_id": 202,
+		"github_private_key_pem": "PEM",
+	}))
+	require.Equal(t, http.StatusOK, bootRec.Code)
+
+	// Step 4: authenticate codex without repeating GitHub App creds and with set_default=false.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/engines/auth", map[string]any{
+		"engine":      "codex",
+		"set_default": false,
+		"secrets":     map[string]string{"CODEX_AUTH_JSON": `{"token":"abc"}`},
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), `"pr_skipped":true`)
+	assert.Contains(t, rec.Body.String(), `"https://github.com/o/r/pull/56"`)
+	patchedCfg := gh.lastPROpts.Files[configYAMLPath]
+	assert.Contains(t, patchedCfg, "engine: claude")
+	assert.Contains(t, patchedCfg, "model: claude-sonnet-4-6")
+	assert.Contains(t, patchedCfg, "/local/auth/codex-auth.json")
+}
+
+func TestServer_EnginesAuth_HydratesCredsFromK8sBootstrapSecretsAfterRestart(t *testing.T) {
+	t.Parallel()
+
+	k8s := &fakeK8s{
+		modeInfo: k8sboot.ModeInfo{
+			Mode:          k8sboot.ModeFirstBoot,
+			ConfigRepoURL: "https://github.com/o/r.git",
+		},
+		secrets: map[string][]byte{
+			"GITHUB_APP_ID":              []byte("303"),
+			"GITHUB_APP_INSTALLATION_ID": []byte("404"),
+			"GITHUB_APP_PRIVATE_KEY":     []byte("PEM-FROM-K8S"),
+		},
+	}
+	gh := &fakeGitHubApp{
+		existingFiles: map[string]string{
+			configYAMLPath: "engine: agy\nmodel: gemini-4-neon-medium\ncredential_sources:\n  oauth:\n    path: /local/auth/antigravity-oauth-token\n",
+		},
+		pr: githubapp.PRResult{Number: 57, HTMLURL: "https://github.com/o/r/pull/57"},
+	}
+	// Fresh server with empty in-memory cache and no Infisical client.
+	s := NewServer(Deps{
+		K8s:       k8s,
+		GitHubApp: gh,
+	})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/engines/auth", map[string]any{
+		"engine":      "muse",
+		"set_default": false,
+		"secrets":     map[string]string{"MUSE_AUTH_JSON": `{"token":"muse"}`},
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), `"pr_skipped":true`)
+	assert.Equal(t, int64(303), gh.lastPROpts.AppID)
+	assert.Equal(t, int64(404), gh.lastPROpts.InstallationID)
+	assert.Equal(t, "PEM-FROM-K8S", gh.lastPROpts.PrivateKeyPEM)
+	patchedCfg := gh.lastPROpts.Files[configYAMLPath]
+	assert.Contains(t, patchedCfg, "engine: agy")
+	assert.Contains(t, patchedCfg, "/local/auth/antigravity-oauth-token")
+	assert.Contains(t, patchedCfg, "/local/auth/muse-auth.json")
+}
+
+func TestMergeSynapseBootstrapYAML(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		existing        string
+		owner           string
+		appID           int64
+		installationID  int64
+		systemChannelID string
+		wantChanged     bool
+		wantErr         bool
+		wantContains    []string
+	}{
+		{
+			name:            "empty document populates all fields",
+			existing:        "",
+			owner:           "myorg",
+			appID:           42,
+			installationID:  77,
+			systemChannelID: "123456789012345678",
+			wantChanged:     true,
+			wantContains: []string{
+				"github_owner: myorg",
+				`github_app_id: "42"`,
+				`github_app_installation_id: "77"`,
+				`system_channel_id: "123456789012345678"`,
+			},
+		},
+		{
+			name:            "already up to date returns changed false",
+			existing:        "github_owner: myorg\ngithub_app_id: \"42\"\ngithub_app_installation_id: \"77\"\nsystem_channel_id: \"123\"\n",
+			owner:           "myorg",
+			appID:           42,
+			installationID:  77,
+			systemChannelID: "123",
+			wantChanged:     false,
+		},
+		{
+			name:     "invalid yaml returns error",
+			existing: ":\tinvalid",
+			owner:    "myorg",
+			wantErr:  true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, changed, err := mergeSynapseBootstrapYAML(tc.existing, tc.owner, tc.appID, tc.installationID, tc.systemChannelID)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantChanged, changed)
+			for _, sub := range tc.wantContains {
+				assert.Contains(t, got, sub)
+			}
+		})
+	}
 }
 
 func TestServer_EnginesAuth_Day2WithoutInfisicalReturns503(t *testing.T) {
