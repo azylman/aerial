@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -287,4 +288,153 @@ func TestServer_CLILogin_CancelAndErrorMappings(t *testing.T) {
 		limitedSrv.Handler().ServeHTTP(secondRec, newLocalReq(http.MethodPost, "/api/engines/login/start", map[string]any{"engine": "muse"}))
 		assert.Equal(t, http.StatusTooManyRequests, secondRec.Code)
 	})
+}
+
+func TestServer_CLILogin_RestartRecovery(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now().Unix()
+	tests := []struct {
+		name           string
+		sessionID      string
+		persisted      map[string]persistedCLILoginSession
+		k8sSecrets     map[string][]byte
+		infSecrets     map[string]string
+		wantHTTPStatus int
+		wantStatus     string
+		wantSaved      bool
+		wantErrContain string
+	}{
+		{
+			name:      "recovers completed when secret exists in infisical",
+			sessionID: "sess-inf",
+			persisted: map[string]persistedCLILoginSession{
+				"sess-inf": {Engine: "agy", SecretKey: "GEMINI_OAUTH_TOKEN", UpdatedAt: now},
+			},
+			infSecrets: map[string]string{
+				"GEMINI_OAUTH_TOKEN": "tok-inf",
+			},
+			wantHTTPStatus: http.StatusOK,
+			wantStatus:     "completed",
+			wantSaved:      true,
+		},
+		{
+			name:      "recovers completed when secret exists in k8s bootstrap secrets",
+			sessionID: "sess-k8s",
+			persisted: map[string]persistedCLILoginSession{
+				"sess-k8s": {Engine: "claude", SecretKey: "CLAUDE_OAUTH_TOKEN", UpdatedAt: now},
+			},
+			k8sSecrets: map[string][]byte{
+				"CLAUDE_OAUTH_TOKEN": []byte("tok-k8s"),
+			},
+			wantHTTPStatus: http.StatusOK,
+			wantStatus:     "completed",
+			wantSaved:      true,
+		},
+		{
+			name:      "returns graceful restart failure when secret does not exist",
+			sessionID: "sess-lost",
+			persisted: map[string]persistedCLILoginSession{
+				"sess-lost": {Engine: "codex", SecretKey: "OPENAI_OAUTH_TOKEN", UpdatedAt: now},
+			},
+			wantHTTPStatus: http.StatusOK,
+			wantStatus:     "failed",
+			wantSaved:      false,
+			wantErrContain: "Setup Wizard restarted during sign-in",
+		},
+		{
+			name:      "expired persisted session returns 404",
+			sessionID: "sess-expired",
+			persisted: map[string]persistedCLILoginSession{
+				"sess-expired": {Engine: "agy", SecretKey: "GEMINI_OAUTH_TOKEN", UpdatedAt: now - 3600},
+			},
+			wantHTTPStatus: http.StatusNotFound,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rawSessions, err := json.Marshal(tc.persisted)
+			require.NoError(t, err)
+			secrets := map[string][]byte{
+				cliLoginSessionsKey: rawSessions,
+			}
+			maps.Copy(secrets, tc.k8sSecrets)
+			k8s := &fakeK8s{secrets: secrets}
+			var inf InfisicalClient
+			if tc.infSecrets != nil {
+				inf = newFakeSecretInfisical("proj-1", tc.infSecrets)
+			}
+			mgr := clilogin.NewManager(fakeCLIRunner{}, clilogin.WithTempDir(t.TempDir()))
+			t.Cleanup(func() { assert.NoError(t, mgr.Close()) })
+
+			s := NewServer(Deps{
+				K8s:                k8s,
+				Infisical:          inf,
+				InfisicalProjectID: "proj-1",
+				CLILogin:           mgr,
+			})
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/engines/login/"+tc.sessionID, nil))
+			require.Equal(t, tc.wantHTTPStatus, rec.Code)
+
+			if tc.wantHTTPStatus == http.StatusOK {
+				var resp map[string]any
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+				assert.Equal(t, tc.wantStatus, resp["status"])
+				assert.Equal(t, tc.wantSaved, resp["saved"])
+				if tc.wantErrContain != "" {
+					assert.Contains(t, resp["error"], tc.wantErrContain)
+				}
+				// Entry should be pruned from K8s bootstrap secrets.
+				var after map[string]persistedCLILoginSession
+				require.NoError(t, json.Unmarshal(k8s.secrets[cliLoginSessionsKey], &after))
+				assert.NotContains(t, after, tc.sessionID)
+			}
+		})
+	}
+}
+
+func TestServer_CLILogin_StartAndCancelPersistMetadata(t *testing.T) {
+	t.Parallel()
+
+	proc := newFakeCLIProcess()
+	mgr := clilogin.NewManager(fakeCLIRunner{
+		startFn: func(_ context.Context, _ clilogin.CommandSpec) (clilogin.Process, error) {
+			return proc, nil
+		},
+	}, clilogin.WithTempDir(t.TempDir()))
+	t.Cleanup(func() { assert.NoError(t, mgr.Close()) })
+
+	k8s := &fakeK8s{
+		secrets: map[string][]byte{
+			cliLoginSessionsKey: []byte(`{"old-session":{"engine":"agy","secret_key":"K","updated_at":1}}`),
+		},
+	}
+	s := NewServer(Deps{K8s: k8s, CLILogin: mgr})
+	h := s.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/engines/login/start", map[string]any{"engine": "agy"}))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var started map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &started))
+	id, ok := started["id"].(string)
+	require.True(t, ok)
+	require.NotEmpty(t, id)
+
+	var persisted map[string]persistedCLILoginSession
+	require.NoError(t, json.Unmarshal(k8s.secrets[cliLoginSessionsKey], &persisted))
+	assert.Contains(t, persisted, id)
+	assert.NotContains(t, persisted, "old-session")
+
+	crec := httptest.NewRecorder()
+	h.ServeHTTP(crec, newLocalReq(http.MethodDelete, "/api/engines/login/"+id, nil))
+	require.Equal(t, http.StatusOK, crec.Code)
+
+	var afterCancel map[string]persistedCLILoginSession
+	require.NoError(t, json.Unmarshal(k8s.secrets[cliLoginSessionsKey], &afterCancel))
+	assert.NotContains(t, afterCancel, id)
 }

@@ -861,3 +861,24 @@ func TestServer_WebhookWaitingEmitsFunnelStage(t *testing.T) {
 		})
 	}
 }
+
+func TestServer_StoreAndHydrateGitHubAppHTMLURL(t *testing.T) {
+	t.Parallel()
+
+	k8s := &fakeK8s{}
+	pod1 := NewServer(Deps{K8s: k8s})
+	err := pod1.storeGitHubAppCreds(t.Context(), githubapp.AppCredentials{
+		AppID:   42,
+		PEM:     "pem-body",
+		HTMLURL: "https://github.com/apps/aerial-test",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []byte("https://github.com/apps/aerial-test"), k8s.secrets["GITHUB_APP_HTML_URL"])
+
+	pod2 := NewServer(Deps{K8s: k8s})
+	var p configPRParams
+	pod2.hydratePRCredsFromK8s(t.Context(), &p)
+	assert.Equal(t, int64(42), p.AppID)
+	assert.Equal(t, "pem-body", p.PrivateKeyPEM)
+	assert.Equal(t, "https://github.com/apps/aerial-test", pod2.storedAppHTMLURL)
+}

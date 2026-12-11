@@ -10,6 +10,7 @@ import (
 
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/setup-wizard/internal/discordbot"
 )
 
@@ -34,6 +35,7 @@ func (s *Server) handleDiscordVerify(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	sanitizer.RegisterSensitiveTokens(token)
 	s.mu.Lock()
 	if s.storedDiscordBotToken != token {
 		clear(s.cachedDiscordChannels)
@@ -45,6 +47,13 @@ func (s *Server) handleDiscordVerify(w http.ResponseWriter, r *http.Request) {
 	s.cachedDiscordBotFailedToken = ""
 	s.cachedDiscordBotFailedUntil = time.Time{}
 	s.mu.Unlock()
+	if s.deps.K8s != nil {
+		if applyErr := s.deps.K8s.ApplyBootstrapSecrets(r.Context(), map[string][]byte{
+			discordBotTokenKey: []byte(token),
+		}); applyErr != nil {
+			slog.Warn("best-effort persist discord bot token in k8s failed", "error", applyErr)
+		}
+	}
 	s.seedBootstrapSecretsInInfisical(r.Context(), map[string][]byte{discordBotTokenKey: []byte(token)})
 	writeJSON(w, http.StatusOK, identity)
 }
@@ -124,6 +133,13 @@ func (s *Server) persistDiscordDefaultChannelID(ctx context.Context, channelID s
 	s.mu.Lock()
 	s.storedDiscordChannelID = trimmed
 	s.mu.Unlock()
+	if s.deps.K8s != nil {
+		if err := s.deps.K8s.ApplyBootstrapSecrets(ctx, map[string][]byte{
+			discordDefaultChannelIDKey: []byte(trimmed),
+		}); err != nil {
+			slog.Warn("best-effort persist default discord channel in k8s failed", "error", err)
+		}
+	}
 	ic := s.resolveInfisicalClient(ctx)
 	if ic == nil {
 		return
@@ -165,11 +181,35 @@ func (s *Server) resolveInfisicalDefaultChannelID(ctx context.Context, projectID
 	return trimmed
 }
 
+func (s *Server) resolveK8sDefaultChannelID(ctx context.Context) string {
+	if s.deps.K8s == nil {
+		return ""
+	}
+	secrets, err := s.deps.K8s.GetBootstrapSecrets(ctx)
+	if err != nil {
+		return ""
+	}
+	trimmed := strings.TrimSpace(secrets[discordDefaultChannelIDKey])
+	if !discordbot.IsSnowflake(trimmed) {
+		return ""
+	}
+	s.mu.Lock()
+	if s.storedDiscordChannelID == "" {
+		s.storedDiscordChannelID = trimmed
+	}
+	s.mu.Unlock()
+	return trimmed
+}
+
 func (s *Server) resolveDefaultDiscordChannelID(ctx context.Context, projectID string) string {
 	s.mu.Lock()
 	ch := s.storedDiscordChannelID
 	s.mu.Unlock()
 	if discordbot.IsSnowflake(ch) {
+		return ch
+	}
+
+	if ch := s.resolveK8sDefaultChannelID(ctx); ch != "" {
 		return ch
 	}
 
@@ -217,4 +257,102 @@ func discordChannelErrorStatus(err error) int {
 	default:
 		return http.StatusBadGateway
 	}
+}
+
+func (s *Server) hydrateStatusSecretsPresence(ctx context.Context, projectSlug string) (map[string]bool, string) {
+	secretsPresence := map[string]bool{}
+	var projectID string
+	if ic := s.resolveInfisicalClient(ctx); ic != nil {
+		projectID = s.resolveProjectID(ctx, projectSlug)
+		if projectID != "" {
+			for _, key := range statusSecretKeys() {
+				if exists, err := ic.SecretExists(ctx, projectID, s.deps.InfisicalEnv, key); err == nil {
+					secretsPresence[key] = exists
+				}
+			}
+		}
+	}
+	if s.deps.K8s != nil {
+		if k8sSecrets, err := s.deps.K8s.GetBootstrapSecrets(ctx); err == nil {
+			for _, key := range statusSecretKeys() {
+				if strings.TrimSpace(k8sSecrets[key]) != "" {
+					secretsPresence[key] = true
+				}
+			}
+		}
+	}
+	s.mu.Lock()
+	hasDiscordToken := s.storedDiscordBotToken != ""
+	hasGitHubPEM := s.storedAppPEM != ""
+	s.mu.Unlock()
+	if hasDiscordToken {
+		secretsPresence[discordBotTokenKey] = true
+	}
+	if hasGitHubPEM {
+		secretsPresence["GITHUB_APP_PRIVATE_KEY"] = true
+	}
+	return secretsPresence, projectID
+}
+
+func (s *Server) resolveStoredDiscordBotToken(ctx context.Context, projectID string) string {
+	s.mu.Lock()
+	tok := s.storedDiscordBotToken
+	s.mu.Unlock()
+	if tok != "" {
+		return tok
+	}
+	if tok := s.resolveInfisicalDiscordBotToken(ctx, projectID); tok != "" {
+		return tok
+	}
+	return s.resolveK8sDiscordBotToken(ctx)
+}
+
+func (s *Server) resolveInfisicalDiscordBotToken(ctx context.Context, projectID string) string {
+	getter, ok := s.resolveInfisicalClient(ctx).(secretGetter)
+	if !ok || getter == nil {
+		return ""
+	}
+	pid := strings.TrimSpace(projectID)
+	if pid == "" {
+		var slug string
+		if s.deps.K8s != nil {
+			if info, err := s.deps.K8s.DetectMode(ctx); err == nil {
+				slug = info.InfisicalProjectSlug
+			}
+		}
+		pid = s.resolveProjectID(ctx, slug)
+	}
+	if pid == "" {
+		return ""
+	}
+	val, found, err := getter.GetSecret(ctx, pid, s.deps.InfisicalEnv, discordBotTokenKey)
+	if err != nil || !found {
+		return ""
+	}
+	return s.cacheDiscordBotToken(val)
+}
+
+func (s *Server) resolveK8sDiscordBotToken(ctx context.Context) string {
+	if s.deps.K8s == nil {
+		return ""
+	}
+	secrets, err := s.deps.K8s.GetBootstrapSecrets(ctx)
+	if err != nil {
+		return ""
+	}
+	return s.cacheDiscordBotToken(secrets[discordBotTokenKey])
+}
+
+func (s *Server) cacheDiscordBotToken(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	sanitizer.RegisterSensitiveTokens(trimmed)
+	s.mu.Lock()
+	if s.storedDiscordBotToken == "" {
+		s.storedDiscordBotToken = trimmed
+	}
+	s.mu.Unlock()
+	return trimmed
 }

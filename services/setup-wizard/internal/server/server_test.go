@@ -678,7 +678,7 @@ func TestServer_UpstreamFailuresAndStaticFiles(t *testing.T) {
 	fh.ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/status", nil))
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 
-	cbState, err := failSrv.issueManifestState()
+	cbState, err := failSrv.issueManifestState(t.Context())
 	require.NoError(t, err)
 	rec = httptest.NewRecorder()
 	fh.ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback?code=c&state="+cbState, nil))
@@ -1026,14 +1026,14 @@ func TestServer_CallbackAndStorageEdgeGuards(t *testing.T) {
 
 	// Callback with valid state but missing code -> 400.
 	empty := NewServer(Deps{})
-	st, err := empty.issueManifestState()
+	st, err := empty.issueManifestState(t.Context())
 	require.NoError(t, err)
 	rec := httptest.NewRecorder()
 	empty.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback?state="+st, nil))
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 
 	// Callback with valid state and code but no credential store -> 503.
-	st, err = empty.issueManifestState()
+	st, err = empty.issueManifestState(t.Context())
 	require.NoError(t, err)
 	rec = httptest.NewRecorder()
 	empty.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback?code=c&state="+st, nil))
@@ -1074,14 +1074,14 @@ func TestServer_CallbackAndStorageEdgeGuards(t *testing.T) {
 	empty.mu.Lock()
 	empty.manifestStates["expired-consume"] = time.Now().Add(-time.Minute)
 	empty.mu.Unlock()
-	assert.False(t, empty.consumeManifestState("expired-consume"))
-	assert.False(t, empty.consumeManifestState(""))
+	assert.False(t, empty.consumeManifestState(t.Context(), "expired-consume"))
+	assert.False(t, empty.consumeManifestState(t.Context(), ""))
 
 	// Expired manifest state is pruned when issuing a new state.
 	empty.mu.Lock()
 	empty.manifestStates["expired-prune"] = time.Now().Add(-time.Minute)
 	empty.mu.Unlock()
-	_, err = empty.issueManifestState()
+	_, err = empty.issueManifestState(t.Context())
 	require.NoError(t, err)
 	empty.mu.Lock()
 	_, stillPresent := empty.manifestStates["expired-prune"]
@@ -1188,8 +1188,9 @@ func TestServer_Day2Refusals(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, rec.Code)
 
 	// GET /api/github/callback -> 403, no secret or Infisical writes.
-	state, err := s.issueManifestState()
+	state, err := s.issueManifestState(t.Context())
 	require.NoError(t, err)
+	k8s.secrets = nil
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback?code=abc&state="+state, nil))
 	assert.Equal(t, http.StatusForbidden, rec.Code)
@@ -1231,8 +1232,9 @@ func TestServer_DetectModeErrorFailsClosed(t *testing.T) {
 	}))
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
 
-	state, err := s.issueManifestState()
+	state, err := s.issueManifestState(t.Context())
 	require.NoError(t, err)
+	k8s.secrets = nil
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/callback?code=abc&state="+state, nil))
 	assert.Equal(t, http.StatusBadGateway, rec.Code)

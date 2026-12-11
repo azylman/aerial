@@ -417,6 +417,9 @@ func (s *Server) storeGitHubAppCreds(ctx context.Context, creds githubapp.AppCre
 		if webhookSecret != "" {
 			secretData["GITHUB_WEBHOOK_SECRET"] = []byte(webhookSecret)
 		}
+		if htmlURL := strings.TrimSpace(creds.HTMLURL); htmlURL != "" {
+			secretData["GITHUB_APP_HTML_URL"] = []byte(htmlURL)
+		}
 		if err := s.deps.K8s.ApplyBootstrapSecrets(ctx, secretData); err != nil {
 			return err
 		}
@@ -533,8 +536,16 @@ func (s *Server) hydratePRCredsFromK8s(ctx context.Context, p *configPRParams) {
 	}
 	if strings.TrimSpace(p.PrivateKeyPEM) == "" {
 		if trimmed := strings.TrimSpace(secrets["GITHUB_APP_PRIVATE_KEY"]); trimmed != "" {
+			sanitizer.RegisterSensitiveTokens(trimmed)
 			p.PrivateKeyPEM = trimmed
 		}
+	}
+	if trimmed := strings.TrimSpace(secrets["GITHUB_APP_HTML_URL"]); trimmed != "" {
+		s.mu.Lock()
+		if strings.TrimSpace(s.storedAppHTMLURL) == "" {
+			s.storedAppHTMLURL = trimmed
+		}
+		s.mu.Unlock()
 	}
 	s.cachePRCreds(p)
 }
