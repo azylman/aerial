@@ -98,17 +98,16 @@ describe('EnginesStep', () => {
       target: { value: 'gemini-4-neon-high' },
     });
 
-    const saveButton = screen.getByRole('button', { name: 'Save Credentials' });
-    fireEvent.click(saveButton);
-    expect(screen.getByText('Enter at least one credential for Antigravity.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save Credentials' })).toBeNull();
 
     fireEvent.change(screen.getByLabelText('GEMINI_HARNESS_API_KEY'), {
       target: { value: 'secret-key-123' },
     });
-    fireEvent.click(saveButton);
+    expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Saved credentials for Antigravity.')).toBeTruthy();
+      expect(useWizardStore.getState().currentStep).toBe(5);
     });
     expect(screen.getByText('Configured for Antigravity')).toBeTruthy();
     expect(screen.getByText('Credentials are saved securely for Antigravity.')).toBeTruthy();
@@ -118,13 +117,9 @@ describe('EnginesStep', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
     expect(useWizardStore.getState().currentStep).toBe(3);
-
-    expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
-    expect(useWizardStore.getState().currentStep).toBe(5);
   });
 
-  it('disables Continue until at least one engine is configured', async () => {
+  it('disables Continue until at least one engine is configured or a manual credential is typed', async () => {
     useWizardStore.setState({
       status: { mode: 'first_boot', configured_keys: {} },
     });
@@ -142,10 +137,41 @@ describe('EnginesStep', () => {
     });
 
     expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save Credentials' })).toBeNull();
     const continueBtn = screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement;
     expect(continueBtn.disabled).toBe(true);
     fireEvent.click(continueBtn);
     expect(useWizardStore.getState().currentStep).toBe(4);
+
+    fireEvent.change(screen.getByLabelText('GEMINI_HARNESS_API_KEY'), {
+      target: { value: 'typed-key' },
+    });
+    expect(continueBtn.disabled).toBe(false);
+  });
+
+  it('advances an already-configured engine on Continue without re-posting saveEngineAuth', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/engines')) {
+        return new Response(JSON.stringify(SAMPLE_ENGINES), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('unexpected call', { status: 500 });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<EnginesStep />);
+    await waitFor(() => {
+      expect(screen.getByText('Claude Code')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+    expect(useWizardStore.getState().currentStep).toBe(5);
+    expect(
+      fetchMock.mock.calls.some(([input]) => String(input).endsWith('/engines/auth')),
+    ).toBe(false);
   });
 
   it('runs interactive CLI login with code submission, visibility-paused polling, and completion', async () => {
@@ -434,10 +460,11 @@ describe('EnginesStep', () => {
     fireEvent.change(screen.getByLabelText('CLAUDE_CODE_OAUTH_TOKEN'), {
       target: { value: 'tok-1' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save Credentials' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
     await waitFor(() => {
       expect(screen.getByText('auth save failed')).toBeTruthy();
     });
+    expect(useWizardStore.getState().currentStep).toBe(4);
     expect(postedPayloads).toContainEqual(
       expect.objectContaining({
         url: expect.stringContaining('/engines/auth'),
@@ -583,12 +610,12 @@ describe('EnginesStep', () => {
     });
 
     fireEvent.change(screen.getByLabelText('GEMINI_HARNESS_API_KEY'), { target: { value: 'k' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save Credentials' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
     expect(screen.getByRole('button', { name: 'Saving…' })).toBeTruthy();
     release();
 
     await waitFor(() => {
-      expect(screen.getByText('Saved credentials for Antigravity.')).toBeTruthy();
+      expect(useWizardStore.getState().currentStep).toBe(5);
     });
   });
 
