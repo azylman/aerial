@@ -315,6 +315,39 @@ func (c *Client) GetBootstrapSecrets(ctx context.Context) (map[string]string, er
 	return out, nil
 }
 
+// GetInfisicalToken reads Secret/infisical-universal-auth in namespace default
+// and returns its base64-decoded, trimmed INFISICAL_TOKEN value.
+// Returns "", nil when the Secret does not exist or has no INFISICAL_TOKEN entry.
+func (c *Client) GetInfisicalToken(ctx context.Context) (string, error) {
+	const path = "/api/v1/namespaces/" + nsDefault + "/secrets/infisical-universal-auth"
+	body, found, err := c.getOptional(ctx, path)
+	if err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "read infisical universal auth secret")
+	}
+	if !found {
+		return "", nil
+	}
+	var secret struct {
+		Data map[string]string `json:"data"`
+	}
+	if err = json.Unmarshal(body, &secret); err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "decode infisical universal auth secret")
+	}
+	encoded := strings.TrimSpace(secret.Data["INFISICAL_TOKEN"])
+	if encoded == "" {
+		return "", nil
+	}
+	decoded, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "decode INFISICAL_TOKEN value")
+	}
+	val := strings.TrimSpace(string(decoded))
+	if val != "" {
+		sanitizer.RegisterSensitiveTokens(val)
+	}
+	return val, nil
+}
+
 type objectMeta struct {
 	Name      string `json:"name"`
 	Namespace string `json:"namespace"`

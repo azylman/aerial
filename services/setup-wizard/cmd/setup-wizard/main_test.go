@@ -61,6 +61,10 @@ func TestBuildDeps_EnvParsing(t *testing.T) {
 	}
 	deps := buildDeps(func(k string) string { return env[k] }, nil, func() (server.K8sClient, error) { return nil, nil })
 	assert.NotNil(t, deps.Infisical)
+	require.NotNil(t, deps.NewInfisicalClient)
+	lazyClient, err := deps.NewInfisicalClient("lazy-tok")
+	require.NoError(t, err)
+	assert.NotNil(t, lazyClient)
 	assert.NotNil(t, deps.StaticFS)
 	assert.Equal(t, []string{"setup.example.lan", "other.lan"}, deps.GuardOptions.AllowedHosts)
 	assert.Equal(t, int64(42), deps.GitHubAppID)

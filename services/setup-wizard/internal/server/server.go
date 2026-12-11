@@ -83,6 +83,7 @@ type K8sClient interface {
 	ClusterStatus(ctx context.Context) (k8sboot.ClusterSummary, error)
 	ApplyBootstrapSecrets(ctx context.Context, data map[string][]byte) error
 	GetBootstrapSecrets(ctx context.Context) (map[string]string, error)
+	GetInfisicalToken(ctx context.Context) (string, error)
 	ApplyFluxGitRepository(ctx context.Context, repoURL, secretRef string) error
 	GetTailscaleFunnelFQDN(ctx context.Context) (string, error)
 	InspectTailscaleFunnelHealth(ctx context.Context) (k8sboot.TailscaleFunnelHealth, error)
@@ -139,6 +140,7 @@ type TwilioClient interface {
 type Deps struct {
 	GuardOptions            guard.Options
 	Infisical               InfisicalClient
+	NewInfisicalClient      func(token string) (InfisicalClient, error)
 	K8s                     K8sClient
 	Discord                 DiscordClient
 	Haro                    HaroClient
@@ -166,6 +168,7 @@ type Server struct {
 	guardMW                     func(http.Handler) http.Handler
 	ghApp                       GitHubAppClient
 	mu                          sync.Mutex
+	infisicalClient             InfisicalClient
 	manifestStates              map[string]time.Time
 	storedAppID                 int64
 	storedInstallationID        int64
@@ -200,6 +203,7 @@ func NewServer(deps Deps) *Server {
 	deps.InfisicalEnv = env
 	return &Server{
 		deps:                  deps,
+		infisicalClient:       deps.Infisical,
 		httpClient:            hc,
 		guardMW:               guard.NewMiddleware(deps.GuardOptions),
 		ghApp:                 gh,
@@ -268,11 +272,11 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 	secretsPresence := map[string]bool{}
 	var projectID string
-	if s.deps.Infisical != nil {
+	if ic := s.resolveInfisicalClient(ctx); ic != nil {
 		projectID = s.resolveProjectID(ctx, projectSlug)
 		if projectID != "" {
 			for _, key := range statusSecretKeys() {
-				if exists, err := s.deps.Infisical.SecretExists(ctx, projectID, s.deps.InfisicalEnv, key); err == nil {
+				if exists, err := ic.SecretExists(ctx, projectID, s.deps.InfisicalEnv, key); err == nil {
 					secretsPresence[key] = exists
 				}
 			}
@@ -342,7 +346,7 @@ func (s *Server) resolveStoredDiscordBotToken(ctx context.Context, projectID str
 	if tok != "" {
 		return tok
 	}
-	getter, ok := s.deps.Infisical.(secretGetter)
+	getter, ok := s.resolveInfisicalClient(ctx).(secretGetter)
 	if !ok || getter == nil {
 		return ""
 	}
@@ -545,7 +549,7 @@ func (s *Server) hasCredentialStore(ctx context.Context) bool {
 	if s.deps.K8s != nil {
 		return true
 	}
-	return s.deps.Infisical != nil && s.resolveProjectID(ctx, "") != ""
+	return s.resolveInfisicalClient(ctx) != nil && s.resolveProjectID(ctx, "") != ""
 }
 
 func (s *Server) resolvePRParams(ctx context.Context, p configPRParams) configPRParams {
@@ -772,6 +776,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
+	s.seedBootstrapSecretsInInfisical(r.Context(), secretData)
 	if err := s.deps.K8s.ApplyFluxGitRepository(r.Context(), req.ConfigRepoURL, "github-app-auth"); err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
@@ -1217,7 +1222,8 @@ func (s *Server) upsertAddonSecrets(ctx context.Context, projectID string, secre
 	if len(secrets) == 0 {
 		return http.StatusOK, nil
 	}
-	if s.deps.Infisical == nil {
+	ic := s.resolveInfisicalClient(ctx)
+	if ic == nil {
 		return http.StatusServiceUnavailable, oops.In(errDomain).New("Infisical is still starting; wait a moment and try again")
 	}
 	pid := strings.TrimSpace(projectID)
@@ -1231,7 +1237,7 @@ func (s *Server) upsertAddonSecrets(ctx context.Context, projectID string, secre
 		if strings.TrimSpace(v) == "" {
 			continue
 		}
-		if err := s.deps.Infisical.UpsertSecret(ctx, pid, s.deps.InfisicalEnv, k, strings.TrimSpace(v)); err != nil {
+		if err := ic.UpsertSecret(ctx, pid, s.deps.InfisicalEnv, k, strings.TrimSpace(v)); err != nil {
 			return http.StatusBadGateway, err
 		}
 	}
@@ -1307,11 +1313,61 @@ func (s *Server) maybeProvisionSocialWatches(ctx context.Context, name string, r
 	return ""
 }
 
+func (s *Server) resolveInfisicalClient(ctx context.Context) InfisicalClient {
+	s.mu.Lock()
+	if s.infisicalClient != nil {
+		ic := s.infisicalClient
+		s.mu.Unlock()
+		return ic
+	}
+	s.mu.Unlock()
+
+	if s.deps.K8s == nil || s.deps.NewInfisicalClient == nil {
+		return nil
+	}
+	tok, err := s.deps.K8s.GetInfisicalToken(ctx)
+	if err != nil || strings.TrimSpace(tok) == "" {
+		return nil
+	}
+	ic, err := s.deps.NewInfisicalClient(strings.TrimSpace(tok))
+	if err != nil || ic == nil {
+		return nil
+	}
+	s.mu.Lock()
+	if s.infisicalClient == nil {
+		s.infisicalClient = ic
+	}
+	cached := s.infisicalClient
+	s.mu.Unlock()
+	return cached
+}
+
+func (s *Server) seedBootstrapSecretsInInfisical(ctx context.Context, secretData map[string][]byte) {
+	ic := s.resolveInfisicalClient(ctx)
+	if ic == nil {
+		return
+	}
+	pid := s.resolveProjectID(ctx, "")
+	if pid == "" {
+		return
+	}
+	for key, raw := range secretData {
+		val := strings.TrimSpace(string(raw))
+		if val == "" {
+			continue
+		}
+		if err := ic.UpsertSecret(ctx, pid, s.deps.InfisicalEnv, key, val); err != nil {
+			slog.WarnContext(ctx, "best-effort seed bootstrap secret in infisical failed", "key", key, "error", err)
+		}
+	}
+}
+
 func (s *Server) resolveProjectID(ctx context.Context, slug string) string {
 	if id := strings.TrimSpace(s.deps.InfisicalProjectID); id != "" {
 		return id
 	}
-	if s.deps.Infisical == nil {
+	ic := s.resolveInfisicalClient(ctx)
+	if ic == nil {
 		return ""
 	}
 	if slug == "" && s.deps.K8s != nil {
@@ -1322,7 +1378,7 @@ func (s *Server) resolveProjectID(ctx context.Context, slug string) string {
 	if slug == "" {
 		return ""
 	}
-	id, err := s.deps.Infisical.ResolveProjectID(ctx, slug)
+	id, err := ic.ResolveProjectID(ctx, slug)
 	if err != nil {
 		return ""
 	}

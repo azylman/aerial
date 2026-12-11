@@ -75,20 +75,22 @@ func (f *fakeInfisical) GetSecret(_ context.Context, _, _, key string) (string, 
 }
 
 type fakeK8s struct {
-	modeInfo        k8sboot.ModeInfo
-	cluster         k8sboot.ClusterSummary
-	secrets         map[string][]byte
-	fluxRepo        string
-	funnelFQDN      string
-	funnelHealth    k8sboot.TailscaleFunnelHealth
-	err             error
-	detectErr       error
-	clusterErr      error
-	applyErr        error
-	getSecretsErr   error
-	fluxErr         error
-	funnelErr       error
-	funnelHealthErr error
+	modeInfo          k8sboot.ModeInfo
+	cluster           k8sboot.ClusterSummary
+	secrets           map[string][]byte
+	fluxRepo          string
+	funnelFQDN        string
+	funnelHealth      k8sboot.TailscaleFunnelHealth
+	infisicalToken    string
+	err               error
+	detectErr         error
+	clusterErr        error
+	applyErr          error
+	getSecretsErr     error
+	infisicalTokenErr error
+	fluxErr           error
+	funnelErr         error
+	funnelHealthErr   error
 }
 
 func (f *fakeK8s) DetectMode(_ context.Context) (k8sboot.ModeInfo, error) {
@@ -117,6 +119,13 @@ func (f *fakeK8s) ApplyBootstrapSecrets(_ context.Context, data map[string][]byt
 	}
 	maps.Copy(f.secrets, data)
 	return nil
+}
+
+func (f *fakeK8s) GetInfisicalToken(_ context.Context) (string, error) {
+	if f.infisicalTokenErr != nil {
+		return "", f.infisicalTokenErr
+	}
+	return f.infisicalToken, nil
 }
 
 func (f *fakeK8s) ApplyFluxGitRepository(_ context.Context, repoURL, _ string) error {

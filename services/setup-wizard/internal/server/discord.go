@@ -123,20 +123,21 @@ func (s *Server) persistDiscordDefaultChannelID(ctx context.Context, channelID s
 	s.mu.Lock()
 	s.storedDiscordChannelID = trimmed
 	s.mu.Unlock()
-	if s.deps.Infisical == nil {
+	ic := s.resolveInfisicalClient(ctx)
+	if ic == nil {
 		return
 	}
 	projectID := s.resolveProjectID(ctx, "")
 	if projectID == "" {
 		return
 	}
-	if err := s.deps.Infisical.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, discordDefaultChannelIDKey, trimmed); err != nil {
+	if err := ic.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, discordDefaultChannelIDKey, trimmed); err != nil {
 		slog.Warn("best-effort persist default discord channel failed", "error", err)
 	}
 }
 
 func (s *Server) resolveInfisicalDefaultChannelID(ctx context.Context, projectID string) string {
-	getter, ok := s.deps.Infisical.(secretGetter)
+	getter, ok := s.resolveInfisicalClient(ctx).(secretGetter)
 	if !ok || getter == nil {
 		return ""
 	}

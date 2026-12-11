@@ -67,9 +67,9 @@ func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server
 		}
 	}
 
+	infURL := envOrDefault(getenv, "INFISICAL_URL", defaultInfisicalURL)
 	var infClient server.InfisicalClient
 	if tok := strings.TrimSpace(getenv("INFISICAL_TOKEN")); tok != "" {
-		infURL := envOrDefault(getenv, "INFISICAL_URL", defaultInfisicalURL)
 		if ic, err := infisical.NewClient(infURL, tok, nil); err == nil {
 			infClient = ic
 		}
@@ -106,7 +106,10 @@ func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server
 		GuardOptions: guard.Options{
 			AllowedHosts: allowedHosts,
 		},
-		Infisical:               infClient,
+		Infisical: infClient,
+		NewInfisicalClient: func(tok string) (server.InfisicalClient, error) {
+			return infisical.NewClient(infURL, tok, nil)
+		},
 		K8s:                     k8sClient,
 		Discord:                 discordbot.NewClient(envOrDefault(getenv, "DISCORD_API_URL", defaultDiscordURL), nil),
 		Haro:                    haroclient.NewClient(envOrDefault(getenv, "HARO_URL", defaultHaroURL), "", nil),

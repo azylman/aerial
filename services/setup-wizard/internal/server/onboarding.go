@@ -77,9 +77,11 @@ func (s *Server) storeGitHubInstallationID(ctx context.Context, installID int64)
 			return err
 		}
 	}
-	if projectID := s.resolveProjectID(ctx, ""); s.deps.Infisical != nil && projectID != "" {
-		if err := s.deps.Infisical.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_APP_INSTALLATION_ID", installIDStr); err != nil {
-			return err
+	if ic := s.resolveInfisicalClient(ctx); ic != nil {
+		if projectID := s.resolveProjectID(ctx, ""); projectID != "" {
+			if err := ic.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_APP_INSTALLATION_ID", installIDStr); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
