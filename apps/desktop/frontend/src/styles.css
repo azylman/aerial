@@ -482,6 +482,54 @@ body,
   font-size: 12px;
 }
 
+.vm-specs-strip {
+  margin: 0;
+  font-size: 11px;
+  color: var(--ae-ink-muted);
+}
+
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ae-accent);
+  background: var(--ae-surface);
+  font-size: 12px;
+}
+
+.update-banner-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--ae-ink);
+}
+
+.update-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.quit-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ae-border);
+  background: var(--ae-surface);
+  font-size: 12px;
+}
+
+.quit-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .log-drawer-header {
   display: flex;
   align-items: center;

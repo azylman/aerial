@@ -55,6 +55,14 @@ function createMockBridge(
     setPreferences: vi.fn(async (prefs: DesktopPrefs) => prefs),
     hide: vi.fn(async () => undefined),
     quit: vi.fn(async () => undefined),
+    stopAndQuit: vi.fn(async () => undefined),
+    checkForUpdate: vi.fn(async () => ({
+      current_version: initialVersion.desktop_version,
+      update_available: false,
+    })),
+    openURL: vi.fn(async () => undefined),
+    openLogFolder: vi.fn(async () => undefined),
+    buildDiagnostics: vi.fn(async () => 'Aerial Desktop Diagnostics\n'),
     subscribe: vi.fn((h) => {
       handlers = h;
       return () => {
@@ -182,6 +190,7 @@ describe('Aerial Desktop Tray App', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Quit Aerial' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Quit Tray Only' }));
     await waitFor(() => {
       expect(bridge.quit).toHaveBeenCalledTimes(1);
     });
@@ -873,5 +882,100 @@ describe('Aerial Desktop Tray App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss error' }));
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('prompts Stop & Quit or Quit Tray Only when running, dismisses on Escape, and quits immediately when stopped', async () => {
+    const running = createMockBridge({ state: 'running' });
+    render(<App bridge={running.bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Running');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quit Aerial' }));
+    expect(running.bridge.quit).not.toHaveBeenCalled();
+    expect(screen.getByRole('region', { name: 'Confirm quit' })).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('region', { name: 'Confirm quit' })).toBeNull();
+    expect(running.bridge.hide).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quit Aerial' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop & Quit' }));
+    await waitFor(() => {
+      expect(running.bridge.stopAndQuit).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quit Aerial' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Quit Tray Only' }));
+    await waitFor(() => {
+      expect(running.bridge.quit).toHaveBeenCalledTimes(1);
+    });
+
+    cleanup();
+    useDesktopStore.getState().resetStore();
+
+    const stopped = createMockBridge({ state: 'stopped' });
+    render(<App bridge={stopped.bridge} />);
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Stopped');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quit Aerial' }));
+    await waitFor(() => {
+      expect(stopped.bridge.quit).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByRole('region', { name: 'Confirm quit' })).toBeNull();
+  });
+
+  it('renders live VM resource strip omitting zero or undefined fields', async () => {
+    const { bridge } = createMockBridge({
+      state: 'running',
+      cpus: 4,
+      memory_gib: 10,
+      disk_gib: 60,
+      arch: 'arm64',
+    });
+    render(<App bridge={bridge} />);
+
+    const strip = await screen.findByLabelText('VM resources');
+    expect(strip.textContent).toBe('4 CPUs · 10 GiB RAM · 60 GiB disk · arm64');
+
+    cleanup();
+    useDesktopStore.getState().resetStore();
+
+    const partial = createMockBridge({
+      state: 'stopped',
+      cpus: 0,
+      memory_gib: 8,
+    });
+    render(<App bridge={partial.bridge} />);
+
+    const partialStrip = await screen.findByLabelText('VM resources');
+    expect(partialStrip.textContent).toBe('8 GiB RAM');
+  });
+
+  it('shows dismissible update banner when an update is available and opens release URL', async () => {
+    const { bridge } = createMockBridge({ state: 'running' });
+    (bridge.checkForUpdate as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      current_version: 'v0.2.0',
+      latest_version: 'desktop/v0.3.0',
+      release_url: 'https://github.com/azylman/aerial/releases/tag/desktop/v0.3.0',
+      update_available: true,
+    });
+    render(<App bridge={bridge} />);
+
+    const banner = await screen.findByRole('status', { name: 'Update available' });
+    expect(banner.textContent).toContain('desktop/v0.3.0');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    await waitFor(() => {
+      expect(bridge.openURL).toHaveBeenCalledWith(
+        'https://github.com/azylman/aerial/releases/tag/desktop/v0.3.0',
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss update' }));
+    expect(screen.queryByRole('status', { name: 'Update available' })).toBeNull();
   });
 });

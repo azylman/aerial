@@ -55,6 +55,7 @@ func run(ctx context.Context) error {
 	}
 	supportDir := filepath.Join(homeDir, "Library", "Application Support", "Aerial")
 	imageDir := filepath.Join(supportDir, "images")
+	logDir := filepath.Join(homeDir, "Library", "Logs", "Aerial")
 
 	execPath, err := os.Executable()
 	if err != nil {
@@ -84,6 +85,7 @@ func run(ctx context.Context) error {
 		DesktopVersion: releaseVersion,
 		ReleaseVersion: vmReleaseVersion,
 		ImageDir:       imageDir,
+		LogDir:         logDir,
 		InitialProfile: ResourceProfileStandard,
 	})
 	if err != nil {

@@ -17,6 +17,7 @@ vi.mock('@wailsio/runtime', () => ({
 import {
   defaultDesktopBridge,
   parseDesktopPrefs,
+  parseDesktopUpdateInfo,
   parseProgressEvent,
   parseServiceSnapshot,
 } from './bridge';
@@ -53,6 +54,38 @@ describe('defaultDesktopBridge', () => {
     const cancelled = await defaultDesktopBridge.cancelOperation();
     expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.CancelOperation');
     expect(cancelled).toBe(true);
+
+    byNameMock.mockResolvedValueOnce(undefined);
+    await defaultDesktopBridge.stopAndQuit();
+    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.StopAndQuit');
+
+    byNameMock.mockResolvedValueOnce({
+      current_version: 'v1.0.0',
+      latest_version: 'desktop/v1.1.0',
+      release_url: 'https://github.com/azylman/aerial/releases/tag/desktop/v1.1.0',
+      update_available: true,
+    });
+    const update = await defaultDesktopBridge.checkForUpdate();
+    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.CheckForUpdate');
+    expect(update).toEqual({
+      current_version: 'v1.0.0',
+      latest_version: 'desktop/v1.1.0',
+      release_url: 'https://github.com/azylman/aerial/releases/tag/desktop/v1.1.0',
+      update_available: true,
+    });
+
+    byNameMock.mockResolvedValueOnce(undefined);
+    await defaultDesktopBridge.openURL('https://example.com');
+    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.OpenURL', 'https://example.com');
+
+    byNameMock.mockResolvedValueOnce(undefined);
+    await defaultDesktopBridge.openLogFolder();
+    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.OpenLogFolder');
+
+    byNameMock.mockResolvedValueOnce('Aerial Desktop Diagnostics\n');
+    const diag = await defaultDesktopBridge.buildDiagnostics();
+    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.BuildDiagnostics');
+    expect(diag).toBe('Aerial Desktop Diagnostics\n');
   });
 
   it('subscribes and unsubscribes via @wailsio/runtime Events.On', () => {
@@ -192,6 +225,39 @@ describe('defaultDesktopBridge', () => {
     ).toEqual({
       launch_at_login: true,
       auto_start_vm: false,
+    });
+  });
+
+  it('parses DesktopUpdateInfo defensively', () => {
+    expect(parseDesktopUpdateInfo(null)).toEqual({
+      current_version: 'dev',
+      update_available: false,
+    });
+
+    expect(
+      parseDesktopUpdateInfo({
+        current_version: 'v1.0.0',
+        latest_version: 'desktop/v1.2.0',
+        release_url: 'https://github.com/azylman/aerial/releases/tag/desktop/v1.2.0',
+        update_available: true,
+      }),
+    ).toEqual({
+      current_version: 'v1.0.0',
+      latest_version: 'desktop/v1.2.0',
+      release_url: 'https://github.com/azylman/aerial/releases/tag/desktop/v1.2.0',
+      update_available: true,
+    });
+
+    expect(
+      parseDesktopUpdateInfo({
+        current_version: 'v1.0.0',
+        latest_version: '',
+        release_url: '',
+        update_available: 'yes',
+      }),
+    ).toEqual({
+      current_version: 'v1.0.0',
+      update_available: false,
     });
   });
 });

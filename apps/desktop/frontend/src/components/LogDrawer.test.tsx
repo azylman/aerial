@@ -141,4 +141,41 @@ describe('LogDrawer', () => {
     expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull();
   });
+
+  it('copies diagnostics with brief Copied feedback and invokes onOpenLogFolder', async () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn(async () => undefined);
+    mockClipboard(writeText);
+    const onCopyDiagnostics = vi.fn(async () => 'Aerial Desktop Diagnostics\nVM State: running\n');
+    const onOpenLogFolder = vi.fn();
+
+    useDesktopStore.getState().setLogsState({ kind: 'ready', lines: ['line 1'] });
+
+    render(
+      <LogDrawer
+        onRefresh={vi.fn()}
+        onClose={vi.fn()}
+        onCopyDiagnostics={onCopyDiagnostics}
+        onOpenLogFolder={onOpenLogFolder}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Diagnostics' }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onCopyDiagnostics).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith('Aerial Desktop Diagnostics\nVM State: running\n');
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+    expect(screen.getByRole('button', { name: 'Diagnostics' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Folder' }));
+    expect(onOpenLogFolder).toHaveBeenCalledTimes(1);
+  });
 });

@@ -7,6 +7,13 @@ export interface VersionInfo {
   readonly vm_version: string;
 }
 
+export interface DesktopUpdateInfo {
+  readonly current_version: string;
+  readonly latest_version?: string;
+  readonly release_url?: string;
+  readonly update_available: boolean;
+}
+
 export interface DesktopPrefs {
   readonly launch_at_login: boolean;
   readonly auto_start_vm: boolean;
@@ -69,6 +76,11 @@ export interface DesktopBridge {
   setPreferences: (prefs: DesktopPrefs) => Promise<DesktopPrefs>;
   hide: () => Promise<void>;
   quit: () => Promise<void>;
+  stopAndQuit: () => Promise<void>;
+  checkForUpdate: () => Promise<DesktopUpdateInfo>;
+  openURL: (url: string) => Promise<void>;
+  openLogFolder: () => Promise<void>;
+  buildDiagnostics: () => Promise<string>;
   subscribe: (handlers: {
     onStatus: (status: VMStatus) => void;
     onProgress: (progress: ProgressEvent | null) => void;
