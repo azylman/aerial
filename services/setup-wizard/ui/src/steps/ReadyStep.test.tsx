@@ -36,6 +36,7 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
     cancelCLILogin: vi.fn(),
     listAddons: vi.fn(),
     configureAddon: vi.fn(),
+    startGoogleAuth: vi.fn(),
     runTestTurn: vi.fn().mockResolvedValue({
       enqueued: true,
       status: 'queued',

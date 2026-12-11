@@ -250,6 +250,11 @@ export interface ConfigureAddonResponse {
   twilio_webhooks_error?: string;
 }
 
+export interface GoogleAuthStartResponse {
+  auth_url: string;
+  message?: string;
+}
+
 export interface TestTurnResponse {
   enqueued: boolean;
   status: string;
@@ -691,6 +696,20 @@ export function parseConfigureAddonResponse(value: unknown): ConfigureAddonRespo
   if (twilioWebhooksStatus !== undefined) out.twilio_webhooks_status = twilioWebhooksStatus;
   const twilioWebhooksError = asString(value['twilio_webhooks_error']);
   if (twilioWebhooksError !== undefined) out.twilio_webhooks_error = twilioWebhooksError;
+  return out;
+}
+
+export function parseGoogleAuthStartResponse(value: unknown): GoogleAuthStartResponse {
+  if (!isRecord(value)) {
+    throw new Error('Invalid Google auth start response');
+  }
+  const authUrl = asString(value['auth_url']);
+  if (!authUrl) {
+    throw new Error('Google auth start response missing auth_url');
+  }
+  const out: GoogleAuthStartResponse = { auth_url: authUrl };
+  const message = asString(value['message']);
+  if (message !== undefined) out.message = message;
   return out;
 }
 

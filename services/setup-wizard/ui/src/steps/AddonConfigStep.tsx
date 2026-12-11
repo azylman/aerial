@@ -1,5 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { ConfigureAddonRequest, ConfigureAddonResponse, SocialAccountInput } from '../api/schemas';
+import {
+  isRecord,
+  type ConfigureAddonRequest,
+  type ConfigureAddonResponse,
+  type SocialAccountInput,
+} from '../api/schemas';
 import { ADDON_LOGOS, DEFAULT_ADDON_LOGO } from '../components/AddonIcons';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore } from '../store/wizardStore';
@@ -26,6 +31,12 @@ type SubmitState =
   | { kind: 'idle' }
   | { kind: 'submitting' }
   | { kind: 'success'; response: ConfigureAddonResponse; message: string }
+  | { kind: 'error'; message: string };
+
+type GoogleAuthState =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'ready'; authUrl: string; message?: string }
   | { kind: 'error'; message: string };
 
 const ADDON_TITLES: Readonly<Record<string, string>> = {
@@ -159,6 +170,19 @@ function optimisticConfiguredKeys(
   return keys;
 }
 
+function isXOAuthAccountConnected(oauthStatus: unknown, alias: string): boolean {
+  if (!isRecord(oauthStatus)) return false;
+  const providers = isRecord(oauthStatus['providers']) ? oauthStatus['providers'] : oauthStatus;
+  const entry = providers['x'];
+  if (!isRecord(entry)) return false;
+  const accounts = entry['accounts'];
+  if (isRecord(accounts)) {
+    const acct = accounts[alias];
+    return isRecord(acct) && (acct['connected'] === true || acct['configured'] === true);
+  }
+  return entry['connected'] === true;
+}
+
 export default function AddonConfigStep() {
   const apiClient = useWizardStore((s) => s.apiClient);
   const status = useWizardStore((s) => s.status);
@@ -175,7 +199,10 @@ export default function AddonConfigStep() {
 
   const [submitState, setSubmitState] = useState<SubmitState>({ kind: 'idle' });
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [googleCopyState, setGoogleCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
   const [xCopyState, setXCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [googleAuthEmail, setGoogleAuthEmail] = useState('');
+  const [googleAuthState, setGoogleAuthState] = useState<GoogleAuthState>({ kind: 'idle' });
 
   const funnelBaseUrl = status?.funnel_fqdn?.trim()
     ? `https://${status.funnel_fqdn.trim()}`
@@ -272,9 +299,16 @@ export default function AddonConfigStep() {
   const validHaUrl = parseHttpUrl(haUrl);
   const haSecurityUrl = validHaUrl ? `${haUrl.trim().replace(/\/+$/, '')}/profile#security` : '';
   const validXCallbackBase = parseHttpUrl(xCallbackBaseUrl, true);
-  const xCallbackFullUrl = validXCallbackBase
-    ? `${xCallbackBaseUrl.trim().replace(/\/+$/, '')}/oauth/x/callback`
-    : '';
+  const xCallbackBaseTrimmed = xCallbackBaseUrl.trim().replace(/\/+$/, '');
+  const xCallbackFullUrl = validXCallbackBase ? `${xCallbackBaseTrimmed}/oauth/x/callback` : '';
+  const googleRedirectUri = `${window.location.origin}/oauth2callback`;
+  const googleCredentialsSaved =
+    submitState.kind === 'success' || Boolean(configuredKeys['GOOGLE_OAUTH_CLIENT_ID']);
+  const resolvedGoogleEmail = primaryEmail.trim() || assistantEmail.trim() || googleAuthEmail.trim();
+  const showGoogleEmailFallback = !primaryEmail.trim() && !assistantEmail.trim();
+  const activeXAccounts = xAccounts
+    .map((acct) => acct.alias.trim().toLowerCase())
+    .filter((alias) => alias !== '');
 
   async function copyToClipboard(
     text: string,
@@ -294,11 +328,44 @@ export default function AddonConfigStep() {
   function moveNext(): void {
     setSubmitState({ kind: 'idle' });
     setCopyState('idle');
+    setGoogleCopyState('idle');
     setXCopyState('idle');
+    setGoogleAuthState({ kind: 'idle' });
     if (isLastInQueue) {
       setStep(8);
     } else {
       setQueueIndex(safeIndex + 1);
+    }
+  }
+
+  async function handleStartGoogleAuth(): Promise<void> {
+    if (!resolvedGoogleEmail) {
+      setGoogleAuthState({
+        kind: 'error',
+        message: 'Enter a Google email address to authorize.',
+      });
+      return;
+    }
+    setGoogleAuthState({ kind: 'loading' });
+    try {
+      const res = await apiClient.startGoogleAuth(resolvedGoogleEmail);
+      const nextState: GoogleAuthState = {
+        kind: 'ready',
+        authUrl: res.auth_url,
+      };
+      if (res.message) {
+        nextState.message = res.message;
+      }
+      setGoogleAuthState(nextState);
+      if (typeof window.open === 'function') {
+        window.open(res.auth_url, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Google Workspace is not ready yet. Wait a moment for it to start and try again.';
+      setGoogleAuthState({ kind: 'error', message });
     }
   }
 
@@ -478,7 +545,9 @@ export default function AddonConfigStep() {
                   setQueueIndex(idx);
                   setSubmitState({ kind: 'idle' });
                   setCopyState('idle');
+                  setGoogleCopyState('idle');
                   setXCopyState('idle');
+                  setGoogleAuthState({ kind: 'idle' });
                 }}
               >
                 <span className="addon-substep-icon" aria-hidden="true">
@@ -606,8 +675,23 @@ export default function AddonConfigStep() {
                   >
                     Google Auth Platform Clients
                   </a>
-                  , click <strong>Create client</strong>, choose <strong>Web application</strong>, and
-                  copy the <strong>Client ID</strong> and <strong>Client Secret</strong> above.
+                  , click <strong>Create client</strong>, choose <strong>Web application</strong>, add
+                  the redirect URI below under <strong>Authorized redirect URIs</strong>, and copy the{' '}
+                  <strong>Client ID</strong> and <strong>Client Secret</strong> above.
+                  <div className="field-inline-action field-callback-preview">
+                    <code className="inline-callback-url">{googleRedirectUri}</code>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => void copyToClipboard(googleRedirectUri, setGoogleCopyState)}
+                    >
+                      {googleCopyState === 'copied'
+                        ? 'Copied!'
+                        : googleCopyState === 'error'
+                          ? 'Copy failed'
+                          : 'Copy Redirect URI'}
+                    </button>
+                  </div>
                 </li>
               </ol>
             </details>
@@ -666,6 +750,54 @@ export default function AddonConfigStep() {
                 </span>
               </label>
             </div>
+            {googleCredentialsSaved ? (
+              <div className="oauth-panel">
+                <div className="panel-subhead">
+                  <strong>Authorize Google Account</strong>
+                </div>
+                {showGoogleEmailFallback ? (
+                  <div className="field">
+                    <label className="form-label" htmlFor="google-auth-email">
+                      Google Account Email
+                    </label>
+                    <input
+                      id="google-auth-email"
+                      type="email"
+                      className="form-input"
+                      value={googleAuthEmail}
+                      onChange={(e) => setGoogleAuthEmail(e.target.value)}
+                      placeholder="you@example.com"
+                    />
+                  </div>
+                ) : null}
+                <div className="btn-row">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={googleAuthState.kind === 'loading'}
+                    onClick={() => void handleStartGoogleAuth()}
+                  >
+                    {googleAuthState.kind === 'loading' ? 'Starting Google Sign-In...' : 'Sign in with Google'}
+                  </button>
+                  {googleAuthState.kind === 'ready' ? (
+                    <a
+                      href={googleAuthState.authUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-primary btn-sm"
+                    >
+                      Open Google Sign-In ↗
+                    </a>
+                  ) : null}
+                </div>
+                {googleAuthState.kind === 'ready' && googleAuthState.message ? (
+                  <p className="input-hint-left">{googleAuthState.message}</p>
+                ) : null}
+                {googleAuthState.kind === 'error' ? (
+                  <StatusBanner variant="error" message={googleAuthState.message} />
+                ) : null}
+              </div>
+            ) : null}
           </>
         ) : null}
 
@@ -1289,6 +1421,31 @@ export default function AddonConfigStep() {
                     : 'Twilio webhooks could not be wired automatically.'
                 }
               />
+            ) : null}
+            {currentAddon === 'x' && xCallbackBaseTrimmed && activeXAccounts.length > 0 ? (
+              <div className="oauth-panel">
+                <div className="panel-subhead">
+                  <strong>Authorize X Accounts</strong>
+                </div>
+                <div className="btn-row">
+                  {activeXAccounts.map((alias) => {
+                    const connected = isXOAuthAccountConnected(status?.oauth_status, alias);
+                    return (
+                      <div key={alias} className="field-inline-action">
+                        <a
+                          href={`${xCallbackBaseTrimmed}/oauth/x/${encodeURIComponent(alias)}/start`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn-secondary btn-sm"
+                        >
+                          Authorize @{alias} on X
+                        </a>
+                        {connected ? <span className="badge badge-ok">Connected</span> : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             ) : null}
             {submitState.response.callback_urls.length > 0 || submitState.response.pr?.url ? (
               <div className="result-meta">
