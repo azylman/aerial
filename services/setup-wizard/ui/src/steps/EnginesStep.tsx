@@ -295,10 +295,13 @@ export default function EnginesStep() {
       activeLogin.engine === selectedEngine.id &&
       !isTerminalLogin(activeLogin),
   );
+  const isSelectedBrowserSignedIn = Boolean(
+    selectedEngine && Boolean(signedInEngines[selectedEngine.id]),
+  );
   const isSelectedSignedIn = Boolean(
     selectedEngine &&
       !isLoginInProgress &&
-      (Boolean(signedInEngines[selectedEngine.id]) ||
+      (isSelectedBrowserSignedIn ||
         selectedEngine.secret_keys.some((k) => Boolean(status?.configured_keys?.[k]))),
   );
   const hasConfiguredEngine = engines.some(
@@ -383,11 +386,15 @@ export default function EnginesStep() {
                     <span className="cli-login-title">
                       {isSelectedSignedIn ? CHECK_CIRCLE_ICON : null}
                       {isSelectedSignedIn
-                        ? `Signed in with ${selectedEngine.display_name}`
+                        ? isSelectedBrowserSignedIn
+                          ? `Signed in with ${selectedEngine.display_name}`
+                          : `Configured for ${selectedEngine.display_name}`
                         : `Sign in with ${selectedEngine.display_name}`}
                     </span>
                     {isSelectedSignedIn ? (
-                      <span className="badge badge-ok">Signed in</span>
+                      <span className="badge badge-ok">
+                        {isSelectedBrowserSignedIn ? 'Signed in' : 'Configured'}
+                      </span>
                     ) : isLoginInProgress && activeLogin ? (
                       <button
                         type="button"
@@ -403,8 +410,9 @@ export default function EnginesStep() {
                   {isSelectedSignedIn ? (
                     <>
                       <p className="cli-login-desc">
-                        Browser sign-in completed for {selectedEngine.display_name}. Your
-                        credentials are saved securely.
+                        {isSelectedBrowserSignedIn
+                          ? `Browser sign-in completed for ${selectedEngine.display_name}. Your credentials are saved securely.`
+                          : `Credentials are saved securely for ${selectedEngine.display_name}.`}
                       </p>
                       <div className="cli-login-actions">
                         <button

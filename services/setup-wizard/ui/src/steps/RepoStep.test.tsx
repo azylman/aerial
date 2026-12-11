@@ -118,7 +118,7 @@ describe('RepoStep', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
     expect(useWizardStore.getState().currentStep).toBe(2);
-    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now →' }));
     expect(useWizardStore.getState().currentStep).toBe(4);
   });
 
@@ -258,6 +258,39 @@ describe('RepoStep', () => {
     expect(screen.getByText('Please enter or select a repository URL.')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Enter URL manually' }));
+    expect(
+      screen.getByText('Requires connecting a GitHub App in Step 2 to authenticate.'),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Config Repo URL'), {
+      target: { value: 'https://github.com/alice/aerial-config.git' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue →' }));
+
+    expect(
+      screen.getByText(
+        'Connect a GitHub App in Step 2 before linking your repository, or click Skip for now.',
+      ),
+    ).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/bootstrap'))).toBe(false);
+
+    // When GitHub App is configured, bootstrap failure surfaces the backend error.
+    cleanup();
+    const fetchMockConfigured = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('/github/installations')) {
+        return new Response(
+          JSON.stringify({ configured: true, template_create_url: '', installations: [], repos: [] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ error: 'bootstrap failed' }), { status: 500 });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMockConfigured }));
+    render(<RepoStep />);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Enter URL manually' })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter URL manually' }));
     fireEvent.change(screen.getByLabelText('Config Repo URL'), {
       target: { value: 'https://github.com/alice/aerial-config.git' },
     });
@@ -322,6 +355,30 @@ describe('RepoStep', () => {
       'https://github.com/settings/apps/new?state=state-xyz',
     );
 
+    submitSpy.mockRestore();
+    cleanup();
+
+    const fetchMockBootstrap = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('/github/installations')) {
+        return new Response(
+          JSON.stringify({ configured: true, template_create_url: '', installations: [], repos: [] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      await gate();
+      return new Response(JSON.stringify({ bootstrapped: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMockBootstrap }));
+
+    render(<RepoStep />);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Enter URL manually' })).toBeTruthy();
+    });
+
     fireEvent.click(screen.getByRole('button', { name: 'Enter URL manually' }));
     fireEvent.change(screen.getByLabelText('Config Repo URL'), {
       target: { value: 'https://github.com/alice/aerial-config.git' },
@@ -337,8 +394,6 @@ describe('RepoStep', () => {
       expect(screen.getByText('Linked repository to cluster GitOps')).toBeTruthy();
     });
     expect(screen.getByRole('button', { name: 'Connected ✓' })).toBeTruthy();
-
-    submitSpy.mockRestore();
   });
 
   it('reports PR creation and overrides_patched action variants on bootstrap', async () => {

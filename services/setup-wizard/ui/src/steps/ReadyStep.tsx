@@ -16,6 +16,7 @@ const READY_HERO_ICON = (
 );
 
 export default function ReadyStep() {
+  const status = useWizardStore((s) => s.status);
   const apiClient = useWizardStore((s) => s.apiClient);
   const assistantName = useWizardStore((s) => s.assistantName);
   const timezone = useWizardStore((s) => s.timezone);
@@ -78,6 +79,14 @@ export default function ReadyStep() {
     setRoutinesState(hasError ? { kind: 'error', message } : { kind: 'success', message });
   }
 
+  const isClusterReady = Boolean(
+    status?.cluster?.pods_total &&
+      status.cluster.pods_total > 0 &&
+      (status.cluster.pods_ready ?? 0) >= status.cluster.pods_total,
+  );
+  const isFirstBootPending = status?.mode === 'first_boot' && !isClusterReady;
+  const hasGitRepo = Boolean(status?.mode_info?.has_git_repository);
+
   const canEnableRoutines =
     routinesState.kind !== 'submitting' &&
     Boolean(targetChannel) &&
@@ -90,12 +99,32 @@ export default function ReadyStep() {
           {READY_HERO_ICON}
         </div>
         <h1 id="step-ready-heading" className="screen-title">
-          {assistantName} is ready!
+          {isFirstBootPending ? `${assistantName} setup saved` : `${assistantName} is ready!`}
         </h1>
         <p className="screen-subtitle">
-          Start an onboarding chat in Discord or enable starter routines below.
+          {isFirstBootPending
+            ? 'Finish linking your config repository or wait for core cluster services to finish starting before launching onboarding chat and routines.'
+            : 'Start an onboarding chat in Discord or enable starter routines below.'}
         </p>
       </div>
+
+      {isFirstBootPending ? (
+        <div className="ready-pending-banner">
+          <StatusBanner
+            variant="info"
+            message={
+              hasGitRepo
+                ? 'Core cluster services are still starting up. Onboarding chat and routines will activate once services are ready.'
+                : 'Your config repository is not linked yet. Link it in Step 3 so core cluster services can start.'
+            }
+          />
+          {!hasGitRepo ? (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setStep(3)}>
+              Link Config Repo in Step 3
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="ready-cards-stack">
         <form className="ready-card" onSubmit={(e) => void handleTestTurn(e)}>

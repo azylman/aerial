@@ -11,7 +11,9 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -907,10 +909,6 @@ func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRPar
 }
 
 func (s *Server) handleClusterHeartbeat(w http.ResponseWriter, r *http.Request) {
-	if s.deps.Haro == nil {
-		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("haro client not configured"))
-		return
-	}
 	var req struct {
 		SystemChannelID string `json:"system_channel_id"`
 		Timezone        string `json:"timezone,omitempty"`
@@ -923,16 +921,44 @@ func (s *Server) handleClusterHeartbeat(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, oops.In(errDomain).New("system_channel_id is required"))
 		return
 	}
+	type clusterHeartbeatResp struct {
+		Status string `json:"cluster_heartbeat_status"`
+	}
+	if s.deps.Haro == nil {
+		writeJSON(w, http.StatusOK, clusterHeartbeatResp{Status: statusDeferred})
+		return
+	}
 	if err := s.deps.Haro.ProvisionClusterTelemetryHeartbeat(r.Context(), haroclient.ClusterHeartbeatOptions{
 		ChannelID: req.SystemChannelID,
 		Timezone:  req.Timezone,
 	}); err != nil {
-		writeError(w, http.StatusBadGateway, err)
+		slog.WarnContext(r.Context(), "cluster heartbeat provisioning failed", "error", err)
+		if isTransientHaroError(err) {
+			writeJSON(w, http.StatusOK, clusterHeartbeatResp{Status: statusDeferred})
+			return
+		}
+		writeError(w, http.StatusBadGateway, oops.In(errDomain).New("cluster heartbeat provisioning failed"))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"cluster_heartbeat_status": statusProvisioned,
-	})
+	writeJSON(w, http.StatusOK, clusterHeartbeatResp{Status: statusProvisioned})
+}
+
+func isTransientHaroError(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	if _, ok := errors.AsType[net.Error](err); ok {
+		return true
+	}
+	if _, ok := errors.AsType[*url.Error](err); ok {
+		return true
+	}
+	if oopsErr, ok := oops.AsOops(err); ok {
+		if code, ok := oopsErr.Context()["status_code"].(int); ok && code >= http.StatusInternalServerError && code < 600 {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) handleIdentity(w http.ResponseWriter, r *http.Request) {
