@@ -11,6 +11,7 @@ import {
   parseEngineAuthResponse,
   parseEnginesResponse,
   parseGitHubInstallationsResponse,
+  parseGoogleAuthStartResponse,
   parseIdentityResponse,
   parseMorningBriefResponse,
   parseStatusResponse,
@@ -33,6 +34,7 @@ import {
   type GitHubInstallationsResponse,
   type GitHubManifestRequest,
   type GitHubManifestResponse,
+  type GoogleAuthStartResponse,
   type IdentityRequest,
   type IdentityResponse,
   type MorningBriefResponse,
@@ -73,6 +75,7 @@ export interface SetupApiClient {
   cancelCLILogin(id: string): Promise<CLILoginSession>;
   listAddons(): Promise<AddonsResponse>;
   configureAddon(name: string, req: ConfigureAddonRequest): Promise<ConfigureAddonResponse>;
+  startGoogleAuth(email: string): Promise<GoogleAuthStartResponse>;
   runTestTurn(channelId: string): Promise<TestTurnResponse>;
   provisionClusterHeartbeat(systemChannelId: string, timezone?: string): Promise<ClusterHeartbeatResponse>;
   provisionMorningBrief(channelId: string, timezone?: string, assistantName?: string): Promise<MorningBriefResponse>;
@@ -218,6 +221,11 @@ export function createApiClient(options: ApiClientOptions = {}): SetupApiClient 
     async configureAddon(name: string, req: ConfigureAddonRequest): Promise<ConfigureAddonResponse> {
       const { data } = await requestRaw('POST', `/addons/${encodeURIComponent(name)}`, req);
       return parseConfigureAddonResponse(data);
+    },
+
+    async startGoogleAuth(email: string): Promise<GoogleAuthStartResponse> {
+      const { data } = await requestRaw('POST', '/addons/google/auth-start', { email });
+      return parseGoogleAuthStartResponse(data);
     },
 
     async runTestTurn(channelId: string): Promise<TestTurnResponse> {

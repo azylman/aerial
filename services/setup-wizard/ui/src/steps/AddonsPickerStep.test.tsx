@@ -31,6 +31,7 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
       ],
     }),
     configureAddon: vi.fn(),
+    startGoogleAuth: vi.fn(),
     runTestTurn: vi.fn(),
     provisionClusterHeartbeat: vi.fn(),
     provisionMorningBrief: vi.fn(),

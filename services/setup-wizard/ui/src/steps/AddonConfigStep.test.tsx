@@ -28,6 +28,7 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
       require_approval_tools: [],
       pr: { url: 'https://github.com/acme/aerial-config/pull/42' },
     }),
+    startGoogleAuth: vi.fn(),
     runTestTurn: vi.fn(),
     provisionClusterHeartbeat: vi.fn(),
     provisionMorningBrief: vi.fn(),
@@ -892,5 +893,166 @@ describe('AddonConfigStep', () => {
     expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Finish Setup →' })).toBeTruthy();
     expect(getStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('displays Google OAuth redirect URI with Copy Redirect URI button in setup instructions', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    useWizardStore.setState({
+      apiClient: makeMockClient(),
+      status: { mode: 'day2', configured_keys: {} },
+      selectedAddons: ['google'],
+      addonQueueIndex: 0,
+    });
+
+    render(<AddonConfigStep />);
+
+    const expectedRedirectUri = `${window.location.origin}/oauth2callback`;
+    expect(screen.getByText(expectedRedirectUri)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Redirect URI' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Copied!' })).toBeTruthy();
+    });
+    expect(writeText).toHaveBeenCalledWith(expectedRedirectUri);
+
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: undefined,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Copied!' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Copy failed' })).toBeTruthy();
+    });
+  });
+
+  it('renders Sign in with Google action when credentials are configured, supports email fallback, and handles success and error states', async () => {
+    let resolveAuth!: (value: { auth_url: string; message?: string }) => void;
+    const startGoogleAuth = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveAuth = resolve;
+        }),
+    );
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ startGoogleAuth }),
+      status: {
+        mode: 'day2',
+        configured_keys: { GOOGLE_OAUTH_CLIENT_ID: true },
+      },
+      selectedAddons: ['google'],
+      addonQueueIndex: 0,
+    });
+
+    render(<AddonConfigStep />);
+
+    expect(screen.getByText('Authorize Google Account')).toBeTruthy();
+    const fallbackInput = screen.getByLabelText('Google Account Email');
+
+    // Empty email shows validation error without calling API
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+    expect(screen.getByRole('alert').textContent).toContain('Enter a Google email address to authorize.');
+    expect(startGoogleAuth).not.toHaveBeenCalled();
+
+    // Enter fallback email and start auth
+    fireEvent.change(fallbackInput, { target: { value: 'fallback@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+    expect(screen.getByRole('button', { name: 'Starting Google Sign-In...' })).toBeTruthy();
+    expect(startGoogleAuth).toHaveBeenCalledWith('fallback@example.com');
+
+    resolveAuth({
+      auth_url: 'https://accounts.google.com/o/oauth2/auth?state=xyz',
+      message: 'Complete authorization in the opened tab.',
+    });
+
+    await waitFor(() => {
+      const signInLink = screen.getByRole('link', { name: 'Open Google Sign-In ↗' });
+      expect(signInLink.getAttribute('href')).toBe('https://accounts.google.com/o/oauth2/auth?state=xyz');
+      expect(signInLink.getAttribute('target')).toBe('_blank');
+      expect(signInLink.getAttribute('rel')).toBe('noopener noreferrer');
+    });
+    expect(screen.getByText('Complete authorization in the opened tab.')).toBeTruthy();
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://accounts.google.com/o/oauth2/auth?state=xyz',
+      '_blank',
+      'noopener,noreferrer',
+    );
+
+    // Primary email takes precedence and error feedback renders when google-mcp is not ready
+    startGoogleAuth.mockRejectedValueOnce(new Error('google-mcp is still starting up'));
+    fireEvent.change(screen.getByLabelText('Primary Email (optional)'), {
+      target: { value: 'primary@example.com' },
+    });
+    expect(screen.queryByLabelText('Google Account Email')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('google-mcp is still starting up');
+    });
+    expect(startGoogleAuth).toHaveBeenLastCalledWith('primary@example.com');
+
+    openSpy.mockRestore();
+  });
+
+  it('renders per-account Authorize links and Connected badge after saving X credentials', async () => {
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'x',
+      mcp_servers: ['x-main', 'x-bot'],
+      callback_urls: ['https://oauth.example.com/oauth/x/callback'],
+      require_approval_tools: [],
+    });
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: {
+        mode: 'day2',
+        oauth_status: {
+          providers: {
+            x: {
+              accounts: {
+                main: { connected: true },
+                bot: { connected: false },
+              },
+            },
+          },
+        },
+      },
+      selectedAddons: ['x'],
+      addonQueueIndex: 0,
+    });
+
+    render(<AddonConfigStep />);
+
+    fireEvent.change(screen.getByLabelText('X OAuth Client ID'), { target: { value: 'x-client-1' } });
+    fireEvent.change(screen.getByLabelText('HTTPS Callback Base URL'), {
+      target: { value: 'https://oauth.example.com/' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '+ Add X Account' }));
+    const aliasInputs = screen.getAllByLabelText('Account nickname');
+    fireEvent.change(aliasInputs[1]!, { target: { value: 'bot' } });
+
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
+
+    await waitFor(() => {
+      expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
+    });
+
+    const mainLink = screen.getByRole('link', { name: 'Authorize @main on X' });
+    expect(mainLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/main/start');
+    expect(mainLink.getAttribute('target')).toBe('_blank');
+    expect(mainLink.getAttribute('rel')).toBe('noopener noreferrer');
+
+    const botLink = screen.getByRole('link', { name: 'Authorize @bot on X' });
+    expect(botLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/bot/start');
+    expect(botLink.getAttribute('target')).toBe('_blank');
+    expect(botLink.getAttribute('rel')).toBe('noopener noreferrer');
+
+    expect(screen.getAllByText('Connected')).toHaveLength(1);
   });
 });

@@ -32,6 +32,7 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
       require_approval_tools: [],
       pr: { url: 'https://github.com/acme/aerial-config/pull/88' },
     }),
+    startGoogleAuth: vi.fn(),
     runTestTurn: vi.fn(),
     provisionClusterHeartbeat: vi.fn(),
     provisionMorningBrief: vi.fn(),

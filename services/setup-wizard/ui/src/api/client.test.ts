@@ -12,6 +12,7 @@ import {
   parseEngineAuthResponse,
   parseEnginesResponse,
   parseGitHubInstallationsResponse,
+  parseGoogleAuthStartResponse,
   parseIdentityResponse,
   parseMorningBriefResponse,
   parseStatusResponse,
@@ -428,5 +429,38 @@ describe('createApiClient', () => {
     expect(parsed.funnel_stage_message).toBe(
       "Provisioning Let's Encrypt TLS certificate (usually ~30–60s)...",
     );
+  });
+
+  it('calls POST /addons/google/auth-start with X-Aerial-Setup and parses GoogleAuthStartResponse', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        auth_url: 'https://accounts.google.com/o/oauth2/auth?state=abc',
+        message: 'Open this URL to authorize Google Workspace',
+      }),
+    );
+
+    const client = createApiClient({ fetchImpl: fetchMock });
+    const res = await client.startGoogleAuth('user@example.com');
+    expect(res).toEqual({
+      auth_url: 'https://accounts.google.com/o/oauth2/auth?state=abc',
+      message: 'Open this URL to authorize Google Workspace',
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      './api/addons/google/auth-start',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ email: 'user@example.com' }),
+        headers: expect.objectContaining({
+          'X-Aerial-Setup': '1',
+          'Content-Type': 'application/json',
+        }),
+      }),
+    );
+
+    expect(parseGoogleAuthStartResponse({ auth_url: 'https://accounts.google.com/auth' })).toEqual({
+      auth_url: 'https://accounts.google.com/auth',
+    });
+    expect(() => parseGoogleAuthStartResponse(null)).toThrow('Invalid Google auth start response');
+    expect(() => parseGoogleAuthStartResponse({})).toThrow('Google auth start response missing auth_url');
   });
 });
