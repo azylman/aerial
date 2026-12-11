@@ -267,7 +267,7 @@ export default function AddonConfigStep() {
   const configuredKeys = status?.configured_keys ?? {};
   const isLastInQueue = safeIndex >= selectedAddons.length - 1;
   const botMentionName = status?.discord_bot?.username?.trim() || assistantName;
-  const customPrompt = `@${botMentionName} Connect my Notion workspace as an MCP server so you can search my notes and create pages.`;
+  const customPrompt = `@${botMentionName} how do I give you access to Notion?`;
   const cloudflareTokenUrl = buildCloudflareTokenUrl(assistantName);
   const validHaUrl = parseHttpUrl(haUrl);
   const haSecurityUrl = validHaUrl ? `${haUrl.trim().replace(/\/+$/, '')}/profile#security` : '';
