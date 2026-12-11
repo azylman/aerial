@@ -491,37 +491,41 @@ export default function FunnelStep() {
               <button type="button" className="btn btn-primary" onClick={() => setStep(6)}>
                 Continue →
               </button>
-            ) : (
-              <>
-                {isConfigured ? (
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={() => {
-                      setAuthKey('');
-                      setHostname(savedHostname);
-                      safeLocalStorageSet(FUNNEL_HOSTNAME_KEY, savedHostname);
-                      setEditing(false);
-                      setSubmitState({ kind: 'idle' });
-                    }}
-                  >
-                    Cancel
-                  </button>
-                ) : (
-                  <button type="button" className="btn btn-secondary" onClick={handleSkip}>
-                    Skip for now →
-                  </button>
-                )}
+            ) : !isConfigured ? (
+              authKey.trim() === '' ? (
+                <button type="button" className="btn btn-primary" onClick={handleSkip}>
+                  Skip for now →
+                </button>
+              ) : (
                 <button
                   type="submit"
                   className="btn btn-primary"
                   disabled={submitState.kind === 'submitting' || keyValidation.kind === 'invalid'}
                 >
-                  {submitState.kind === 'submitting'
-                    ? 'Enabling...'
-                    : isConfigured
-                      ? 'Save Auth Key'
-                      : 'Enable Tailscale Funnel'}
+                  {submitState.kind === 'submitting' ? 'Enabling...' : 'Enable Tailscale Funnel'}
+                </button>
+              )
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setAuthKey('');
+                    setHostname(savedHostname);
+                    safeLocalStorageSet(FUNNEL_HOSTNAME_KEY, savedHostname);
+                    setEditing(false);
+                    setSubmitState({ kind: 'idle' });
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={submitState.kind === 'submitting' || keyValidation.kind === 'invalid'}
+                >
+                  {submitState.kind === 'submitting' ? 'Enabling...' : 'Save Auth Key'}
                 </button>
               </>
             )}
