@@ -43,8 +43,8 @@ trap cleanup EXIT
 BASE_URL="https://cloud-images.ubuntu.com/releases/26.04/release"
 IMG_NAME="ubuntu-26.04-server-cloudimg-${ARCH}.img"
 WORK_IMG="${WORK_DIR}/${IMG_NAME}" RAW_IMG="${WORK_DIR}/disk.raw"
-curl -fsSL -o "${WORK_IMG}" "${BASE_URL}/${IMG_NAME}"
-curl -fsSL -o "${WORK_DIR}/SHA256SUMS" "${BASE_URL}/SHA256SUMS"
+curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -o "${WORK_IMG}" "${BASE_URL}/${IMG_NAME}"
+curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -o "${WORK_DIR}/SHA256SUMS" "${BASE_URL}/SHA256SUMS"
 grep -E "[[:space:]]\*?${IMG_NAME}$" "${WORK_DIR}/SHA256SUMS" > "${WORK_DIR}/SHA256SUMS.target"
 [[ -s "${WORK_DIR}/SHA256SUMS.target" ]] || { echo "[aerial-chroot] ERROR: ${IMG_NAME} missing from SHA256SUMS" >&2; exit 1; }
 (cd "${WORK_DIR}" && sha256sum -c SHA256SUMS.target)

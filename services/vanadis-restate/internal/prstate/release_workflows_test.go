@@ -303,3 +303,62 @@ func TestHandleMainWorkflowRun_ReleaseWorkflowFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestHandleDeploySuccess_SweepHeldByIncompleteReleaseWorkflow(t *testing.T) {
+	t.Parallel()
+	seed := svcRow("h1", "m1", RegistryStatusDeploying, TerminalMerged)
+	seed.TargetID = "123456789012345678"
+	seed.ReleaseWorkflows = []string{"local-vm-image"}
+	seed.KustomizationRequests = map[string]KustomizationRequest{
+		"aerial-core": {Namespace: "flux-system", RequestedAt: "t1"},
+	}
+	seed.RolloutPollActive = true
+
+	mc, rec := newStateMock(t, seed)
+	stubRun(mc, true)
+	pub := &fakeFactPublisher{}
+	svc := NewPRObjectService().WithFactPublisher(pub)
+
+	dec, err := svc.HandleDeploySuccess(restate.WithMockContext(mc), PREvent{
+		Event:    deployEventSuccess,
+		Repo:     "azylman/aerial",
+		PRNumber: 101,
+		HeadSHA:  "h1",
+		MergeSHA: "m1",
+		JobName:  "aerial-core",
+		Sweep:    true,
+		Facts: []prwire.PRLifecycleEvent{{
+			Event:    deployEventSuccess,
+			Repo:     "azylman/aerial",
+			PRNumber: 101,
+			JobName:  "aerial-core",
+		}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, DispositionApply, dec.Disposition)
+	assert.False(t, dec.ShouldPublish)
+	assert.Empty(t, pub.calls)
+	require.NotNil(t, rec.saved)
+	assert.Equal(t, RegistryStatusDeploying, rec.saved.Status)
+	assert.Contains(t, rec.saved.DeployedKustomizations, "aerial-core")
+	assert.False(t, rec.saved.RolloutPollActive)
+
+	mc2, rec2 := newStateMock(t, rec.saved)
+	stubRun(mc2, true)
+	err = svc.HandleMainWorkflowRun(restate.WithMockContext(mc2), MainWorkflowRunEvent{
+		Repo:         "azylman/aerial",
+		PRNumber:     101,
+		HeadSHA:      "m1",
+		WorkflowPath: ".github/workflows/local-vm-image.yml",
+		Status:       "completed",
+		Conclusion:   "success",
+		DefaultOwner: true,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, rec2.saved)
+	assert.Equal(t, RegistryStatusDeployed, rec2.saved.Status)
+	assert.Contains(t, rec2.saved.CompletedReleaseWorkflows, "local-vm-image")
+	require.Len(t, pub.calls, 2)
+	assert.Equal(t, "rollout_updated", pub.calls[0].fact.Event)
+	assert.Equal(t, deployEventSuccess, pub.calls[1].fact.Event)
+}

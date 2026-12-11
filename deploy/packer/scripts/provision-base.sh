@@ -7,7 +7,17 @@ provision_k3s_image() {
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -y
   apt-get install -y --no-install-recommends apt-transport-https ca-certificates curl gnupg jq
-  curl -fsSL https://get.k3s.io | INSTALL_K3S_SKIP_START=true INSTALL_K3S_SKIP_ENABLE=true INSTALL_K3S_EXEC="server --disable traefik" sh -
+  retry_cmd() {
+    local desc="$1" attempt; shift
+    for attempt in 1 2 3; do
+      "$@" && return 0
+      if [[ "${attempt}" -lt 3 ]]; then echo "[aerial-packer] WARN: ${desc} failed (attempt ${attempt}/3), retrying in 5s..." >&2; sleep 5; fi
+    done
+    echo "[aerial-packer] ERROR: ${desc} failed after 3 attempts" >&2; return 1
+  }
+  install_k3s() { curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 https://get.k3s.io | INSTALL_K3S_SKIP_START=true INSTALL_K3S_SKIP_ENABLE=true INSTALL_K3S_EXEC="server --disable traefik" sh -; }
+  install_flux() { curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 https://fluxcd.io/install.sh | bash; }
+  retry_cmd "k3s installer" install_k3s
   local k3s_ver
   k3s_ver="$(/usr/local/bin/k3s --version | awk 'NR==1 { gsub(/^v/, "", $3); split($3, a, /[.+-]/); printf "%d.%d", a[1], a[2] }')"
   if [[ "$(printf '1.35\n%s\n' "${k3s_ver}" | sort -V | head -n1)" != "1.35" ]]; then
@@ -25,7 +35,7 @@ provision_k3s_image() {
   discard_unpacked_layers = true
 EOF
   chmod 0644 /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml
-  curl -fsSL https://fluxcd.io/install.sh | bash
+  retry_cmd "Flux CLI installer" install_flux
   flux install --export > /opt/aerial/bootstrap/flux-install.yaml && chmod 0644 /opt/aerial/bootstrap/flux-install.yaml
   systemctl enable k3s.service
   install -D -m 0644 /tmp/setup-wizard.yaml /opt/aerial/bootstrap/setup-wizard.yaml && rm -f /tmp/setup-wizard.yaml

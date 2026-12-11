@@ -10,10 +10,12 @@ import (
 	"encoding/pem"
 	"errors"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/samber/oops"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -433,11 +435,24 @@ func TestServer_MorningBrief(t *testing.T) {
 			wantState:  statusDeferred,
 		},
 		{
-			name:       "deferred on transient haro error",
+			name:       "deferred on transient haro dial error",
 			body:       map[string]any{"channel_id": "12345"},
-			haroErr:    errors.New("haro unavailable"),
+			haroErr:    &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("no such host")},
 			wantStatus: http.StatusOK,
 			wantState:  statusDeferred,
+		},
+		{
+			name:       "deferred on transient haro 5xx error",
+			body:       map[string]any{"channel_id": "12345"},
+			haroErr:    oops.In(errDomain).With("status_code", http.StatusServiceUnavailable).New("haro unavailable"),
+			wantStatus: http.StatusOK,
+			wantState:  statusDeferred,
+		},
+		{
+			name:       "returns 502 on non-transient haro error",
+			body:       map[string]any{"channel_id": "12345"},
+			haroErr:    oops.In(errDomain).With("status_code", http.StatusForbidden).New("rbac denied"),
+			wantStatus: http.StatusBadGateway,
 		},
 		{
 			name:       "missing channel_id returns 400",

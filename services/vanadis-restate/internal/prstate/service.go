@@ -1052,11 +1052,27 @@ func (s *PRObjectService) HandleDeploySuccess(ctx restate.ObjectContext, ev PREv
 	if dropped, err := s.dropUntrackedEvent(ctx, ev, prwire.PRHandlerDeploySuccess); dropped || err != nil {
 		return DeployDispatchDecision{}, err
 	}
-	return runVerdict(s, ctx, ev, ResolveDeployDispatchDecision,
+	dec, err := runVerdict(s, ctx, ev, ResolveDeployDispatchDecision,
 		func(d DeployDispatchDecision) bool { return d.ShouldPublish },
 		func(st *PRState) error {
 			return s.commitDeploySuccess(ctx, st, ev)
 		})
+	if err != nil || dec.ShouldPublish || !ev.Sweep || dec.Disposition != DispositionApply {
+		return dec, err
+	}
+	st, err := s.loadOrCreatePRState(ctx, ev)
+	if err != nil {
+		return dec, err
+	}
+	if len(st.ReleaseWorkflows) > 0 && !st.allReleaseWorkflowsComplete(ev.JobName) {
+		if len(st.KustomizationRequests) > 0 {
+			st.MarkKustomizationsDeployed(sortedRequestNames(st.KustomizationRequests))
+		}
+		st.RolloutPollActive = false
+		restate.Set(ctx, s.stateKey, st)
+		s.afterCommit(ctx, st)
+	}
+	return dec, nil
 }
 
 // commitDeploySuccess records the deploy_dispatch key and the deployed row
@@ -1081,6 +1097,7 @@ func (s *PRObjectService) commitDeploySuccess(ctx restate.ObjectContext, st *PRS
 		st.Status = RegistryStatusDeployed
 		st.Banner = ""
 		st.DeploySuccessPending = false
+		st.RolloutPollActive = false
 	} else if len(st.KustomizationRequests) > 0 {
 		st.MarkKustomizationsDeployed([]string{ev.JobName})
 		if st.Status == RegistryStatusDeployed {
