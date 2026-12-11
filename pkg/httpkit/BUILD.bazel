@@ -6,6 +6,7 @@ go_library(
     srcs = [
         "config_path.go",
         "coverage.go",
+        "csp.go",
         "httpkit.go",
         "metrics.go",
         "reload.go",
@@ -24,6 +25,7 @@ go_test(
     srcs = [
         "config_path_test.go",
         "coverage_test.go",
+        "csp_test.go",
         "goleak_test.go",
         "httpkit_test.go",
         "metrics_test.go",
