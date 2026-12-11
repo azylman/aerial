@@ -3,6 +3,8 @@
 package main
 
 import (
+	"sync/atomic"
+
 	"github.com/samber/oops"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -22,6 +24,8 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 		return nil, oops.In(errDomain).Wrapf(err, "load frontend assets")
 	}
 
+	var quitting atomic.Bool
+
 	app := application.New(application.Options{
 		Name:        "Aerial",
 		Description: "Aerial Local Cluster",
@@ -34,11 +38,18 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 		Mac: application.MacOptions{
 			ActivationPolicy: application.ActivationPolicyRegular,
 		},
+		ShouldQuit: func() bool {
+			quitting.Store(true)
+			return true
+		},
 	})
 
 	svc.SetEmitter(wailsEventEmitter{app: app})
 	svc.SetBrowserOpener(app.Browser.OpenURL)
-	svc.SetQuitter(app.Quit)
+	svc.SetQuitter(func() {
+		quitting.Store(true)
+		app.Quit()
+	})
 
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:          "aerial-tray-popover",
@@ -49,6 +60,16 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 		Hidden:        false,
 		AlwaysOnTop:   true,
 		DisableResize: true,
+	})
+
+	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		handleWindowClosing(&quitting, e.Cancel, func() {
+			window.Hide()
+		})
+	})
+
+	app.Event.OnApplicationEvent(events.Mac.ApplicationWillTerminate, func(_ *application.ApplicationEvent) {
+		quitting.Store(true)
 	})
 
 	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(_ *application.ApplicationEvent) {
