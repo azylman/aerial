@@ -32,7 +32,7 @@ R1="$TMP/r1" B1="$TMP/b1"; mkdir -p "$B1"; setup_repo "$R1"
 BASE1=$(git -C "$R1" rev-parse HEAD)
 printf '// c\n' >> "$R1/services/haro/main.go"
 git -C "$R1" commit -qam "haro"
-mk_stub "$B1/bazel" '[[ "$2" == *"//services/haro:main.go"* ]] && exit 0 || exit 1'
+mk_stub "$B1/bazel" '[[ "$2" == *"//services/haro:*"* ]] && exit 0 || exit 1'
 OUT1=$(cd "$R1" && PATH="$B1:$PATH" "$SCRIPT" --base "$BASE1")
 assert_eq "" "$OUT1" "unrelated skips"
 
@@ -41,7 +41,7 @@ R2="$TMP/r2" B2="$TMP/b2"; mkdir -p "$B2"; setup_repo "$R2"
 BASE2=$(git -C "$R2" rev-parse HEAD)
 printf '// q\n' >> "$R2/services/eri/pkg/queue/queue.go"
 git -C "$R2" commit -qam "queue"
-mk_stub "$B2/bazel" '[[ "$2" == *"//services/eri/pkg/queue:queue.go"* ]] && echo "//services/eri/pkg/queue:queue_test" || exit 1'
+mk_stub "$B2/bazel" '[[ "$2" == *"//services/eri/pkg/queue:*"* ]] && echo "//services/eri/pkg/queue:queue_test" || exit 1'
 OUT2=$(cd "$R2" && PATH="$B2:$PATH" "$SCRIPT" --base "$BASE2")
 assert_eq "//services/eri/pkg/queue:queue_test" "$OUT2" "queue matched"
 
@@ -69,5 +69,32 @@ git -C "$R5" commit -qam "build"
 mk_stub "$B5/bazel" '[[ "$2" == *"//services/eri/pkg/queue:*"* ]] && echo "//services/eri/pkg/queue:queue_test" || exit 1'
 OUT5=$(cd "$R5" && PATH="$B5:$PATH" "$SCRIPT" --base "$BASE5")
 assert_eq "//services/eri/pkg/queue:queue_test" "$OUT5" "BUILD.bazel maps to wildcard"
+
+# 6: Unregistered nested file inside a Bazel package maps to //pkg:* and skips without fallback
+R6="$TMP/r6" B6="$TMP/b6"; mkdir -p "$B6"; setup_repo "$R6"
+mkdir -p "$R6/k8s/bootstrap"
+printf '# k8s\n' > "$R6/k8s/BUILD.bazel"
+git -C "$R6" add k8s/BUILD.bazel && git -C "$R6" commit -q -m "add k8s pkg"
+BASE6=$(git -C "$R6" rev-parse HEAD)
+printf 'kind: ConfigMap\n' > "$R6/k8s/bootstrap/setup-wizard.yaml"
+git -C "$R6" add k8s/bootstrap/setup-wizard.yaml && git -C "$R6" commit -q -m "add unregistered nested k8s file"
+mk_stub "$B6/bazel" '[[ "$2" == *"//k8s:*"* ]] && exit 0 || exit 1'
+OUT6=$(cd "$R6" && PATH="$B6:$PATH" "$SCRIPT" --base "$BASE6")
+assert_eq "" "$OUT6" "unregistered nested pkg file skips"
+
+# 7: Unregistered root file not in kind("source file", //:*) skips without fallback
+R7="$TMP/r7" B7="$TMP/b7"; mkdir -p "$B7"; setup_repo "$R7"
+BASE7=$(git -C "$R7" rev-parse HEAD)
+printf '# Notes\n' > "$R7/NOTES.md"
+git -C "$R7" add NOTES.md && git -C "$R7" commit -q -m "add unregistered root file"
+mk_stub "$B7/bazel" '
+if [[ "$2" == "kind(\"source file\", //:*)" ]]; then
+  echo "//:BUILD.bazel"
+  exit 0
+fi
+exit 1
+'
+OUT7=$(cd "$R7" && PATH="$B7:$PATH" "$SCRIPT" --base "$BASE7")
+assert_eq "" "$OUT7" "unregistered root file skips"
 
 echo "PASS"

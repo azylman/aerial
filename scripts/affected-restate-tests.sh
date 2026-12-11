@@ -25,25 +25,25 @@ CHANGED=$(git diff --name-only --no-renames "${BASE_SHA}..${HEAD_SHA}" 2>/dev/nu
 [ -n "$CHANGED" ] || { emit_fallback; exit 0; }
 if printf '%s\n' "$CHANGED" | grep -Eq "$WIRING_RE"; then emit_fallback; exit 0; fi
 
-TERMS=()
+TERMS=() ROOT_SRCS_LOADED=0 ROOT_SRCS=""
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   dir=$(dirname "$f"); matched=0
   while [ "$dir" != "." ] && [ "$dir" != "/" ]; do
     if [ -f "${dir}/BUILD.bazel" ] || [ -f "${dir}/BUILD" ]; then
-      rel="${f#"${dir}/"}"
-      if [ "$rel" = "BUILD.bazel" ] || [ "$rel" = "BUILD" ] || [ ! -f "$f" ]; then
-        TERMS+=("//${dir}:*")
-      else
-        TERMS+=("//${dir}:${rel}")
-      fi
+      TERMS+=("//${dir}:*")
       matched=1; break
     fi
     dir=$(dirname "$dir")
   done
   if [ "$matched" -eq 0 ] && { [ -f "BUILD.bazel" ] || [ -f "BUILD" ]; }; then
-    if [ "$f" = "BUILD.bazel" ] || [ "$f" = "BUILD" ]; then TERMS+=("//:*")
-    elif [ -f "$f" ]; then TERMS+=("//:${f}")
+    if [ "$f" = "BUILD.bazel" ] || [ "$f" = "BUILD" ]; then
+      TERMS+=("//:*")
+    elif [ -f "$f" ]; then
+      if [ "$ROOT_SRCS_LOADED" -eq 0 ]; then
+        ROOT_SRCS=$(bazel query 'kind("source file", //:*)' 2>/dev/null || true); ROOT_SRCS_LOADED=1
+      fi
+      printf '%s\n' "$ROOT_SRCS" | grep -Fqx "//:${f}" && TERMS+=("//:${f}")
     elif ! printf '%s\n' "$f" | grep -Eq '^(docs/|rules/|\.agents/|\.github/|k8s/|[^/]+\.md$)'; then
       TERMS+=("//:*")
     fi
