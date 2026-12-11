@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -335,6 +336,89 @@ func TestDesktopService_BrowserAndLogs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"line 1", "line 2"}, logs)
 	assert.Equal(t, defaultLogLines, driver.lastLines)
+}
+
+func TestDesktopService_GetLogsBootingAndErrors(t *testing.T) {
+	t.Parallel()
+
+	const bootingPlaceholder = "VM is still booting — cluster logs will appear once guest SSH is ready. Click Refresh in a moment."
+
+	tests := []struct {
+		name          string
+		starting      bool
+		lastState     vm.VMState
+		driverLogs    []string
+		driverErr     error
+		wantLogs      []string
+		wantErrExact  string
+		wantNoDupWrap bool
+	}{
+		{
+			name:      "booting via starting flag returns placeholder",
+			starting:  true,
+			lastState: vm.VMStateStopped,
+			driverErr: errors.New("tail VM logs: limactl shell exit 255"),
+			wantLogs:  []string{bootingPlaceholder},
+		},
+		{
+			name:      "booting via lastStatus starting returns placeholder",
+			starting:  false,
+			lastState: vm.VMStateStarting,
+			driverErr: errors.New("limactl shell exit 255"),
+			wantLogs:  []string{bootingPlaceholder},
+		},
+		{
+			name:       "passthrough when TailLogs succeeds while starting",
+			starting:   true,
+			lastState:  vm.VMStateStarting,
+			driverLogs: []string{"k3s ready", "setup-wizard listening"},
+			wantLogs:   []string{"k3s ready", "setup-wizard listening"},
+		},
+		{
+			name:          "not starting avoids duplicated tail VM logs prefix",
+			starting:      false,
+			lastState:     vm.VMStateRunning,
+			driverErr:     errors.New("tail VM logs: exit status 255"),
+			wantErrExact:  "tail VM logs: exit status 255",
+			wantNoDupWrap: true,
+		},
+		{
+			name:         "not starting wraps raw error once",
+			starting:     false,
+			lastState:    vm.VMStateError,
+			driverErr:    errors.New("connection refused"),
+			wantErrExact: "tail VM logs: connection refused",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			driver := &fakeVMDriver{
+				logs:    tc.driverLogs,
+				logsErr: tc.driverErr,
+			}
+			svc, err := NewDesktopService(DesktopServiceConfig{Driver: driver})
+			require.NoError(t, err)
+
+			svc.mu.Lock()
+			svc.starting = tc.starting
+			svc.lastStatus = vm.VMStatus{State: tc.lastState}
+			svc.mu.Unlock()
+
+			got, err := svc.GetLogs(t.Context(), 50)
+			if tc.wantErrExact != "" {
+				require.EqualError(t, err, tc.wantErrExact)
+				if tc.wantNoDupWrap {
+					assert.Equal(t, 1, strings.Count(err.Error(), "tail VM logs"))
+				}
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantLogs, got)
+		})
+	}
 }
 
 func TestDesktopService_ErrorsAndPolling(t *testing.T) {
