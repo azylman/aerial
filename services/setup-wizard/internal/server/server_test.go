@@ -485,17 +485,18 @@ func TestServer_EnginesAndAddons(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), `"heartbeat_status":"provisioned"`)
 	assert.Equal(t, 1, haro.inboxCalls)
 
-	// Bluesky addon with social watches.
+	// Bluesky addon with social watches (mixed-case alias normalized to lowercase).
 	rec = httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/bluesky", map[string]any{
 		"channel_id": "123456789012345678",
 		"accounts": []map[string]any{
-			{"alias": "main", "handle": "example.bsky.social", "require_approval_on_writes": true},
+			{"alias": "AerialAgent", "handle": "example.bsky.social", "require_approval_on_writes": true},
 		},
 	}))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"watches_status":"provisioned"`)
 	assert.Equal(t, 1, haro.socialCalls)
+	assert.Equal(t, "aerialagent", haro.lastSocialOpts.Alias)
 
 	// X addon with deferred watches when Haro fails.
 	haro.err = errors.New("haro down")

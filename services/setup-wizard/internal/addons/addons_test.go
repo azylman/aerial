@@ -80,6 +80,32 @@ func TestRenderBlueskyAddon_MultiAccount(t *testing.T) {
 	assert.NotContains(t, got.RequireApprovalTools, "bsky-personal")
 }
 
+func TestRenderBlueskyAddon_NormalizesMixedCaseAlias(t *testing.T) {
+	t.Parallel()
+
+	got, err := addons.RenderBlueskyAddon([]addons.BlueskyAccount{
+		{Alias: "  AerialAgent ", Handle: "aerial.bsky.social", RequireApprovalOnWrites: true},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"BSKY_AERIALAGENT_APP_PASSWORD"}, got.SecretKeys)
+	assert.Equal(t, map[string]string{
+		"bsky-aerialagent": "http://bsky-mcp.aerial:8080/mcp/aerialagent",
+	}, got.MCPServers)
+	assert.Contains(t, got.RequireApprovalTools, "bsky-aerialagent")
+
+	var parsed struct {
+		Accounts map[string]struct {
+			Handle      string `yaml:"handle"`
+			Alias       string `yaml:"alias"`
+			PasswordEnv string `yaml:"password_env"`
+		} `yaml:"accounts"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(got.Files["services/bsky-mcp/config.yaml"]), &parsed))
+	require.Contains(t, parsed.Accounts, "aerialagent")
+	assert.Equal(t, "aerialagent", parsed.Accounts["aerialagent"].Alias)
+	assert.Equal(t, "BSKY_AERIALAGENT_APP_PASSWORD", parsed.Accounts["aerialagent"].PasswordEnv)
+}
+
 func TestRenderBlueskyAddon_ValidationErrors(t *testing.T) {
 	t.Parallel()
 
@@ -96,6 +122,13 @@ func TestRenderBlueskyAddon_ValidationErrors(t *testing.T) {
 				{Alias: "main", Handle: "b.bsky.social"},
 			},
 		},
+		{
+			name: "case-insensitive duplicate alias",
+			accounts: []addons.BlueskyAccount{
+				{Alias: "Aerial", Handle: "a.bsky.social"},
+				{Alias: "aerial", Handle: "b.bsky.social"},
+			},
+		},
 		{name: "missing handle", accounts: []addons.BlueskyAccount{{Alias: "main", Handle: ""}}},
 	}
 
@@ -106,6 +139,10 @@ func TestRenderBlueskyAddon_ValidationErrors(t *testing.T) {
 			assert.Error(t, err)
 		})
 	}
+
+	_, err := addons.RenderBlueskyAddon([]addons.BlueskyAccount{{Alias: "Bad Alias!", Handle: "a.bsky.social"}})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "must start with a letter or number and contain only letters, numbers, hyphens, or underscores (max 32 characters)")
 }
 
 func TestRenderXAddon_MultiAccount(t *testing.T) {
@@ -147,6 +184,32 @@ func TestRenderXAddon_MultiAccount(t *testing.T) {
 	assert.NotEmpty(t, parsed.Providers["x"].Accounts["primary"].Scopes)
 }
 
+func TestRenderXAddon_NormalizesMixedCaseAlias(t *testing.T) {
+	t.Parallel()
+
+	got, err := addons.RenderXAddon(addons.XAddonConfig{
+		ClientID:        "x-client-123",
+		CallbackBaseURL: "https://oauth.example.com",
+		Accounts: []addons.XAccount{
+			{Alias: " AerialAgent "},
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{
+		"x-aerialagent": "http://egress-proxy.aerial:4029/internal/oauth-mcp/x/@aerialagent/mcp",
+	}, got.MCPServers)
+
+	var parsed struct {
+		Providers map[string]struct {
+			Accounts map[string]struct {
+				Scopes []string `yaml:"scopes"`
+			} `yaml:"accounts"`
+		} `yaml:"providers"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(got.Files["services/egress-proxy/oauth.yaml"]), &parsed))
+	require.Contains(t, parsed.Providers["x"].Accounts, "aerialagent")
+}
+
 func TestRenderXAddon_ValidationErrors(t *testing.T) {
 	t.Parallel()
 
@@ -182,6 +245,14 @@ func TestRenderXAddon_ValidationErrors(t *testing.T) {
 				Accounts:        []addons.XAccount{{Alias: "main"}, {Alias: "main"}},
 			},
 		},
+		{
+			name: "case-insensitive duplicate alias",
+			cfg: addons.XAddonConfig{
+				ClientID:        "cid",
+				CallbackBaseURL: "https://oauth.example.com",
+				Accounts:        []addons.XAccount{{Alias: "Aerial"}, {Alias: "aerial"}},
+			},
+		},
 	}
 
 	for _, tc := range tests {
@@ -191,6 +262,14 @@ func TestRenderXAddon_ValidationErrors(t *testing.T) {
 			assert.Error(t, err)
 		})
 	}
+
+	_, err := addons.RenderXAddon(addons.XAddonConfig{
+		ClientID:        "cid",
+		CallbackBaseURL: "https://oauth.example.com",
+		Accounts:        []addons.XAccount{{Alias: "BAD!"}},
+	})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "must start with a letter or number and contain only letters, numbers, hyphens, or underscores (max 32 characters)")
 }
 
 func TestRenderHomeAssistantAddon(t *testing.T) {

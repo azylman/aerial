@@ -424,6 +424,75 @@ describe('AddonConfigStep', () => {
     expect(configureAddon).not.toHaveBeenCalled();
   });
 
+  it('auto-lowercases mixed-case Bluesky and X aliases on input and submit', async () => {
+    const configureAddon = vi
+      .fn()
+      .mockResolvedValueOnce({
+        addon: 'bluesky',
+        mcp_servers: ['bsky-aerialagent'],
+        callback_urls: [],
+        require_approval_tools: [],
+      })
+      .mockResolvedValueOnce({
+        addon: 'x',
+        mcp_servers: ['x-aerialx'],
+        callback_urls: [],
+        require_approval_tools: [],
+      });
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      selectedAddons: ['bluesky', 'x'],
+    });
+    render(<AddonConfigStep />);
+
+    const bskyAlias = screen.getByLabelText('Alias') as HTMLInputElement;
+    fireEvent.change(bskyAlias, { target: { value: 'AerialAgent' } });
+    expect(bskyAlias.value).toBe('aerialagent');
+    fireEvent.change(screen.getByLabelText('Handle'), { target: { value: 'aerial.bsky.social' } });
+    fireEvent.change(screen.getByLabelText('App Password'), { target: { value: 'app-pass' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue →' }).closest('form')!);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Connect X (Twitter)' })).toBeTruthy();
+    });
+    expect(configureAddon).toHaveBeenNthCalledWith(1, 'bluesky', {
+      accounts: [
+        {
+          alias: 'aerialagent',
+          handle: 'aerial.bsky.social',
+          require_approval_on_writes: true,
+          watch_events: false,
+        },
+      ],
+      secrets: {
+        BSKY_AERIALAGENT_APP_PASSWORD: 'app-pass',
+      },
+    });
+
+    const xAlias = screen.getByLabelText('Alias') as HTMLInputElement;
+    fireEvent.change(xAlias, { target: { value: 'AerialX' } });
+    expect(xAlias.value).toBe('aerialx');
+    fireEvent.change(screen.getByLabelText('X OAuth Client ID'), { target: { value: 'x-cid' } });
+    fireEvent.change(screen.getByLabelText('HTTPS Callback Base URL'), { target: { value: 'https://oauth.example.com' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
+
+    await waitFor(() => {
+      expect(useWizardStore.getState().currentStep).toBe(8);
+    });
+    expect(configureAddon).toHaveBeenNthCalledWith(2, 'x', {
+      client_id: 'x-cid',
+      callback_base_url: 'https://oauth.example.com',
+      accounts: [
+        {
+          alias: 'aerialx',
+          scopes: ['tweet.read', 'users.read', 'offline.access'],
+          watch_events: false,
+        },
+      ],
+    });
+  });
+
   it('displays write-only Configured badges for already-configured addon secrets', () => {
     useWizardStore.setState({
       status: {
