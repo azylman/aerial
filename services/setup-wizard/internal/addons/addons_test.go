@@ -14,10 +14,22 @@ import (
 func TestRenderGoogleAddon(t *testing.T) {
 	t.Parallel()
 
-	got := addons.RenderGoogleAddon()
+	got := addons.RenderGoogleAddon("  google-client-123  ")
 	assert.Contains(t, got.Files["k8s/addons/google-mcp.yaml"], "path: ./k8s/addons/google-mcp")
-	assert.Equal(t, []string{"GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"}, got.SecretKeys)
+	assert.Equal(t, []string{"GOOGLE_OAUTH_CLIENT_SECRET"}, got.SecretKeys)
 	assert.Equal(t, map[string]string{"google": "http://google-mcp.aerial:8000/mcp"}, got.MCPServers)
+	assert.Equal(t, []addons.ConfigMapGeneratorEntry{
+		{
+			Name:                  "google-mcp-config",
+			Namespace:             "default",
+			DisableNameSuffixHash: true,
+			Literals:              []string{"GOOGLE_OAUTH_CLIENT_ID=google-client-123"},
+		},
+	}, got.ConfigMapGenerators)
+
+	empty := addons.RenderGoogleAddon("   ")
+	assert.Equal(t, []string{"GOOGLE_OAUTH_CLIENT_SECRET"}, empty.SecretKeys)
+	assert.Empty(t, empty.ConfigMapGenerators)
 
 	var fluxDoc struct {
 		Spec struct {
@@ -710,13 +722,45 @@ func TestMergeKustomizationConfigMapGenerators(t *testing.T) {
 			},
 		},
 		{
-			name:         "idempotent no-op when entry name already present",
+			name:         "idempotent no-op when entry already matches",
 			existingYAML: baseWithGenerator,
 			entries: []addons.ConfigMapGeneratorEntry{
-				{Name: "aerial-env", Namespace: "default", DisableNameSuffixHash: true},
+				{Name: "aerial-env", Literals: []string{"FOO=bar"}},
 			},
 			wantChanged: false,
 			wantExact:   baseWithGenerator,
+		},
+		{
+			name: "replaces existing entry in place when fields differ",
+			existingYAML: strings.Join([]string{
+				"apiVersion: kustomize.config.k8s.io/v1beta1",
+				"kind: Kustomization",
+				"configMapGenerator:",
+				"  - name: google-mcp-config",
+				"    namespace: default",
+				"    options:",
+				"      disableNameSuffixHash: true",
+				"    literals:",
+				"      - GOOGLE_OAUTH_CLIENT_ID=old-cid",
+				"  - name: aerial-env",
+				"    literals:",
+				"      - FOO=bar",
+				"",
+			}, "\n"),
+			entries: []addons.ConfigMapGeneratorEntry{
+				{
+					Name:                  "google-mcp-config",
+					Namespace:             "default",
+					DisableNameSuffixHash: true,
+					Literals:              []string{"GOOGLE_OAUTH_CLIENT_ID=new-cid"},
+				},
+			},
+			wantChanged: true,
+			wantContains: []string{
+				"name: google-mcp-config",
+				"GOOGLE_OAUTH_CLIENT_ID=new-cid",
+				"name: aerial-env",
+			},
 		},
 		{
 			name:         "idempotent no-op when entries slice is empty",

@@ -51,6 +51,9 @@ spec:
             - name: GOOGLE_OAUTH_REDIRECT_URI
               value: "${GOOGLE_OAUTH_REDIRECT_URI:=http://localhost:30090/oauth2callback}"
           envFrom:
+            - configMapRef:
+                name: google-mcp-config
+                optional: true
             - secretRef:
                 name: google-mcp-secret
                 optional: true

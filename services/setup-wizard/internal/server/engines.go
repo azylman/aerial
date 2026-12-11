@@ -28,7 +28,7 @@ func statusSecretKeys() []string {
 	keys := []string{
 		discordBotTokenKey,
 		"GITHUB_APP_PRIVATE_KEY",
-		"GOOGLE_OAUTH_CLIENT_ID",
+		"GOOGLE_OAUTH_CLIENT_SECRET",
 		"X_OAUTH_CLIENT_SECRET",
 		"HA_TOKEN",
 		"CLOUDFLARE_MCP_TOKEN",
