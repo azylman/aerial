@@ -158,6 +158,7 @@ type Deps struct {
 	StaticFS                fs.FS
 	EriURL                  string
 	EgressOAuthBaseURL      string
+	GoogleMCPBaseURL        string
 	InfisicalProjectID      string
 	InfisicalEnv            string
 	GitHubAppID             int64
@@ -245,12 +246,14 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("POST /api/engines/login/{id}/code", s.handleCLILoginCode)
 	apiMux.HandleFunc("DELETE /api/engines/login/{id}", s.handleCLILoginCancel)
 	apiMux.HandleFunc("GET /api/addons", s.handleListAddons)
+	apiMux.HandleFunc("POST /api/addons/google/auth-start", s.handleGoogleAuthStart)
 	apiMux.HandleFunc("POST /api/addons/{name}", s.handleConfigureAddon)
 	apiMux.HandleFunc("GET /api/webhooks/status", s.handleWebhookStatus)
 	apiMux.HandleFunc("POST /api/webhooks/sync", s.handleWebhookSync)
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", s.handleHealthz)
+	root.HandleFunc("GET /oauth2callback", s.handleGoogleOAuthCallback)
 	root.Handle("/api/", s.guardMW(apiMux))
 	root.Handle("/", s.staticHandler())
 	return httpkit.WithCSPReportOnly(root, httpkit.DefaultReportOnlyCSP, httpkit.DefaultReportingEndpoints)
