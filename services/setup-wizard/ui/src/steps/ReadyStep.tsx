@@ -39,6 +39,14 @@ const ITEM_OPTIONAL_ICON = (
   </svg>
 );
 
+const ITEM_ERROR_ICON = (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 8v4" />
+    <path d="M12 16h.01" />
+  </svg>
+);
+
 const TIP_INFO_ICON = (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <circle cx="12" cy="12" r="10" />
@@ -204,6 +212,17 @@ export default function ReadyStep() {
     errorParts.push(routinesState.message);
   }
   const combinedError = errorParts.join(' · ');
+  const hasActivationError = introState.kind === 'error' || routinesState.kind === 'error';
+  const summaryBadgeClass = isServicesStarting
+    ? 'badge badge-info'
+    : hasActivationError
+      ? 'badge badge-warn'
+      : 'badge badge-ok';
+  const summaryBadgeLabel = isServicesStarting
+    ? 'Services starting'
+    : hasActivationError
+      ? 'Needs attention'
+      : 'All systems ready';
 
   const discordStatusCopy =
     introState.kind === 'sent'
@@ -272,15 +291,18 @@ export default function ReadyStep() {
       <div className="ready-summary-panel">
         <div className="ready-summary-header">
           <span className="ready-summary-title">What&apos;s Active</span>
-          <span className={isServicesStarting ? 'badge badge-info' : 'badge badge-ok'}>
-            {isServicesStarting ? 'Services starting' : 'All systems ready'}
-          </span>
+          <span className={summaryBadgeClass}>{summaryBadgeLabel}</span>
         </div>
 
         <ul className="ready-summary-grid">
           <li className="ready-summary-item">
-            <span className="ready-item-check" aria-hidden="true">
-              {ITEM_CHECK_ICON}
+            <span
+              className={
+                introState.kind === 'error' ? 'ready-item-check ready-item-check-error' : 'ready-item-check'
+              }
+              aria-hidden="true"
+            >
+              {introState.kind === 'error' ? ITEM_ERROR_ICON : ITEM_CHECK_ICON}
             </span>
             <div className="ready-item-copy">
               <span className="ready-item-title">Discord Bot</span>
@@ -314,8 +336,13 @@ export default function ReadyStep() {
           </li>
 
           <li className="ready-summary-item">
-            <span className="ready-item-check" aria-hidden="true">
-              {ITEM_CHECK_ICON}
+            <span
+              className={
+                routinesState.kind === 'error' ? 'ready-item-check ready-item-check-error' : 'ready-item-check'
+              }
+              aria-hidden="true"
+            >
+              {routinesState.kind === 'error' ? ITEM_ERROR_ICON : ITEM_CHECK_ICON}
             </span>
             <div className="ready-item-copy">
               <span className="ready-item-title">Starter Routines</span>

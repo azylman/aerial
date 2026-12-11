@@ -230,6 +230,11 @@
   color: var(--ae-ink-muted);
 }
 
+.ready-item-check-error {
+  background: rgb(var(--ae-danger-rgb) / 0.16);
+  color: var(--ae-danger);
+}
+
 .ready-item-copy {
   display: flex;
   flex-direction: column;
