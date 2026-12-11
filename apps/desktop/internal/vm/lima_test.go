@@ -215,6 +215,10 @@ func TestRenderLimaYAML_Architectures(t *testing.T) {
 			} else {
 				assert.Nil(t, parsed.Rosetta)
 			}
+
+			require.NotNil(t, parsed.Containerd)
+			assert.False(t, parsed.Containerd.System)
+			assert.False(t, parsed.Containerd.User)
 		})
 	}
 }
@@ -743,6 +747,56 @@ func TestParseLimaLogLine(t *testing.T) {
 			in:   "Waiting for the essential requirement 1 of 4: ssh",
 			want: "Waiting for the essential requirement 1 of 4: ssh",
 		},
+		{
+			name: "suppresses gvproxy API request",
+			in:   `time="2026-12-09T22:00:02Z" level=debug msg="gvproxy API request: GET /services/forwarder/all"`,
+			want: "",
+		},
+		{
+			name: "suppresses time sync",
+			in:   `time="2026-12-09T22:00:03Z" level=info msg="Time sync: guest clock adjusted"`,
+			want: "",
+		},
+		{
+			name: "suppresses DNS servers",
+			in:   `time="2026-12-09T22:00:04Z" level=info msg="using DNS servers [192.0.2.1]"`,
+			want: "",
+		},
+		{
+			name: "suppresses hostagent socket created",
+			in:   `time="2026-12-09T22:00:05Z" level=info msg="hostagent socket created at /tmp/ha.sock"`,
+			want: "",
+		},
+		{
+			name: "maps Starting VZ",
+			in:   `time="2026-12-09T22:00:06Z" level=info msg="Starting VZ driver"`,
+			want: "Starting Linux VM (waiting for boot)...",
+		},
+		{
+			name: "maps VZ vm state running",
+			in:   `time="2026-12-09T22:00:07Z" level=info msg="[VZ] - vm state change: running"`,
+			want: "Starting Linux VM (waiting for boot)...",
+		},
+		{
+			name: "maps waiting for port",
+			in:   `time="2026-12-09T22:00:08Z" level=info msg="Waiting for port to become available: 22"`,
+			want: "Waiting for VM to finish booting...",
+		},
+		{
+			name: "maps waiting for guest agent",
+			in:   `time="2026-12-09T22:00:09Z" level=info msg="Waiting for the guest agent to be running"`,
+			want: "Waiting for VM to finish booting...",
+		},
+		{
+			name: "maps SSH Local Port",
+			in:   `time="2026-12-09T22:00:10Z" level=info msg="SSH Local Port: 60022"`,
+			want: "VM booted; starting k3s...",
+		},
+		{
+			name: "maps READY",
+			in:   `time="2026-12-09T22:00:11Z" level=info msg="READY. Run limactl shell aerial to open a shell."`,
+			want: "VM booted; starting k3s...",
+		},
 	}
 
 	for _, tc := range tests {
@@ -819,7 +873,7 @@ func TestLimaDriver_StartStreamingProgress(t *testing.T) {
 	mu.Unlock()
 
 	assert.Equal(t, []progressNote{
-		{stage: "booting", message: "Booting Aerial VM...", detail: ""},
+		{stage: "booting", message: "Booting Aerial VM...", detail: "Waiting for VM to boot..."},
 		{stage: "booting", message: "Booting Aerial VM...", detail: "Starting the instance"},
 		{stage: "booting", message: "Booting Aerial VM...", detail: "Wizard http://127.0.0.1:30090/?token=[REDACTED]"},
 		{stage: "waiting_cluster", message: "Starting k3s and Setup Wizard...", detail: "Waiting for Setup Wizard health check..."},
