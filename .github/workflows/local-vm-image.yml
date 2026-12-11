@@ -200,6 +200,7 @@ jobs:
             args+=(--rootfs-tar "output-aerial-local-amd64/aerial-k3s-amd64-rootfs.tar.gz")
           fi
           sudo bash deploy/local/scripts/build-vm-chroot.sh "${args[@]}"
+          sudo chown -R "$(id -u):$(id -g)" "output-aerial-local-${ARCH}"
 
       - name: Smoke Test Local VM Image (${{ matrix.arch }})
         if: matrix.arch == 'amd64' || needs.validate.outputs.run_arm64_smoke == 'true'

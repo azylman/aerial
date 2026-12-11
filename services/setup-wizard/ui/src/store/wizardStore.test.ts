@@ -622,6 +622,49 @@ describe('wizardStore', () => {
     expect(state.savedAddons).toEqual({});
   });
 
+  it('clears legacy aerial-setup-* localStorage when aerial-setup-cluster-id is absent while preserving aerial-theme', async () => {
+    window.localStorage.setItem('aerial-setup-assistant-name', 'LegacyBot');
+    window.localStorage.setItem('aerial-setup-funnel-skipped', '1');
+    window.localStorage.setItem('aerial-setup-discord-channel-id', '999999999999999999');
+    window.localStorage.setItem('aerial-theme', 'light');
+    useWizardStore.setState({
+      assistantName: 'LegacyBot',
+      avatarUrl: 'https://legacy.example/avatar.png',
+      timezone: 'UTC',
+      discordChannelId: '999999999999999999',
+      discordChannelName: 'legacy-channel',
+      selectedAddons: ['google'],
+      addonQueueIndex: 1,
+      savedAddons: { google: true },
+    });
+
+    const client = {
+      getStatus: vi.fn().mockResolvedValue({
+        mode: 'first_boot',
+        cluster_id: 'cluster-fresh',
+        infisical_ready: false,
+        configured_keys: {},
+      }),
+    } as unknown as SetupApiClient;
+    useWizardStore.getState().setApiClient(client);
+
+    await useWizardStore.getState().hydrate({ respectQueryStep: false });
+
+    const state = useWizardStore.getState();
+    expect(window.localStorage.getItem('aerial-setup-cluster-id')).toBe('cluster-fresh');
+    expect(window.localStorage.getItem('aerial-setup-assistant-name')).toBeNull();
+    expect(window.localStorage.getItem('aerial-setup-funnel-skipped')).toBeNull();
+    expect(window.localStorage.getItem('aerial-setup-discord-channel-id')).toBeNull();
+    expect(window.localStorage.getItem('aerial-theme')).toBe('light');
+    expect(state.assistantName).toBe('Aerial');
+    expect(state.avatarUrl).toBeNull();
+    expect(state.discordChannelId).toBe('');
+    expect(state.discordChannelName).toBe('');
+    expect(state.selectedAddons).toEqual([]);
+    expect(state.addonQueueIndex).toBe(0);
+    expect(state.savedAddons).toEqual({});
+  });
+
   it('computeInitialStep does not skip Step 5 in day2 before Step 8 is complete', () => {
     // Repo completed (flips mode to day2), Discord not yet done -> Step 2
     expect(
