@@ -328,6 +328,73 @@ func TestApplyBootstrapSecrets_Errors(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestGetBootstrapSecrets(t *testing.T) {
+	t.Parallel()
+
+	t.Run("decodes secret data and registers sanitizer tokens", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, http.MethodGet, r.Method)
+			assert.Equal(t, "/api/v1/namespaces/default/secrets/aerial-bootstrap-secrets", r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{` +
+				`"GITHUB_APP_ID":"` + base64.StdEncoding.EncodeToString([]byte("12345")) + `",` +
+				`"GITHUB_APP_INSTALLATION_ID":"` + base64.StdEncoding.EncodeToString([]byte("67890")) + `",` +
+				`"GITHUB_APP_PRIVATE_KEY":"` + base64.StdEncoding.EncodeToString([]byte("bootstrap-pem-secret-val")) + `"` +
+				`}}`))
+		}))
+		t.Cleanup(srv.Close)
+
+		c, err := NewClient(srv.URL, "k8s-tok-get-boot", srv.Client())
+		require.NoError(t, err)
+
+		got, err := c.GetBootstrapSecrets(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "12345", got["GITHUB_APP_ID"])
+		assert.Equal(t, "67890", got["GITHUB_APP_INSTALLATION_ID"])
+		assert.Equal(t, "bootstrap-pem-secret-val", got["GITHUB_APP_PRIVATE_KEY"])
+		assert.Equal(t, "[REDACTED]", sanitizer.SanitizeString("bootstrap-pem-secret-val"))
+	})
+
+	t.Run("not found returns nil map and nil error", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+		}))
+		t.Cleanup(srv.Close)
+
+		c, err := NewClient(srv.URL, "k8s-tok-get-404", srv.Client())
+		require.NoError(t, err)
+
+		got, err := c.GetBootstrapSecrets(t.Context())
+		require.NoError(t, err)
+		assert.Nil(t, got)
+	})
+
+	t.Run("invalid base64 and server error return error", func(t *testing.T) {
+		t.Parallel()
+		srvBadB64 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"data":{"GITHUB_APP_ID":"!!!not-base64!!!"}}`))
+		}))
+		t.Cleanup(srvBadB64.Close)
+
+		cBad, err := NewClient(srvBadB64.URL, "k8s-tok-bad-b64", srvBadB64.Client())
+		require.NoError(t, err)
+		_, err = cBad.GetBootstrapSecrets(t.Context())
+		require.ErrorContains(t, err, "decode bootstrap secret value")
+
+		srvErr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		t.Cleanup(srvErr.Close)
+
+		cErr, err := NewClient(srvErr.URL, "k8s-tok-500", srvErr.Client())
+		require.NoError(t, err)
+		_, err = cErr.GetBootstrapSecrets(t.Context())
+		require.ErrorContains(t, err, "read bootstrap secrets")
+	})
+}
+
 func TestApplyFluxGitRepository(t *testing.T) {
 	t.Parallel()
 

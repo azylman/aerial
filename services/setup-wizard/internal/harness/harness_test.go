@@ -565,6 +565,93 @@ func TestSaveEngineCredentials_NoPatchWhenNotDefault(t *testing.T) {
 	assert.Equal(t, "tok-123", upserter.stored["proj-123/staging/CLAUDE_CODE_OAUTH_TOKEN"])
 }
 
+func TestSaveEngineCredentials_FileBasedEnginesRequirePatchWhenNotDefault(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		engine          string
+		secretKey       string
+		wantPatchNeeded bool
+		wantPath        string
+	}{
+		{
+			name:            "agy requires credential_sources patch even when not default",
+			engine:          "agy",
+			secretKey:       "ANTIGRAVITY_OAUTH_TOKEN",
+			wantPatchNeeded: true,
+			wantPath:        "/local/auth/antigravity-oauth-token",
+		},
+		{
+			name:            "codex requires credential_sources patch even when not default",
+			engine:          "codex",
+			secretKey:       "CODEX_AUTH_JSON",
+			wantPatchNeeded: true,
+			wantPath:        "/local/auth/codex-auth.json",
+		},
+		{
+			name:            "muse requires credential_sources patch even when not default",
+			engine:          "muse",
+			secretKey:       "MUSE_AUTH_JSON",
+			wantPatchNeeded: true,
+			wantPath:        "/local/auth/muse-auth.json",
+		},
+		{
+			name:            "claude uses env var and does not require patch when not default",
+			engine:          "claude",
+			secretKey:       "CLAUDE_CODE_OAUTH_TOKEN",
+			wantPatchNeeded: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			upserter := &fakeUpserter{}
+			res, err := SaveEngineCredentials(t.Context(), upserter, "proj-123", SaveCredentialsRequest{
+				Engine:     tc.engine,
+				SetDefault: false,
+				Secrets:    map[string]string{tc.secretKey: "secret-value"},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantPatchNeeded, res.PatchNeeded)
+			if !tc.wantPatchNeeded {
+				assert.Empty(t, res.ConfigPatch)
+				return
+			}
+			cfg := res.ConfigPatch["config.yaml"]
+			assert.Contains(t, cfg, tc.wantPath)
+			assert.NotContains(t, cfg, "engine:")
+			assert.NotContains(t, cfg, "model:")
+		})
+	}
+}
+
+func TestMergeEngineConfigYAML_PreserveDefaultWhenSetDefaultFalse(t *testing.T) {
+	t.Parallel()
+
+	existing := "engine: claude\nmodel: claude-sonnet-4-6\ncredential_sources:\n  oauth:\n    path: /local/auth/antigravity-oauth-token\n  codex:\n    disabled: true\n  muse:\n    disabled: true\n"
+	merged, err := MergeEngineConfigYAML(existing, "codex", "gpt-5.4", false)
+	require.NoError(t, err)
+
+	var parsed struct {
+		Engine            string `yaml:"engine"`
+		Model             string `yaml:"model"`
+		CredentialSources map[string]struct {
+			Path     string `yaml:"path"`
+			Disabled bool   `yaml:"disabled"`
+		} `yaml:"credential_sources"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(merged), &parsed))
+	assert.Equal(t, "claude", parsed.Engine)
+	assert.Equal(t, "claude-sonnet-4-6", parsed.Model)
+	assert.Equal(t, "/local/auth/antigravity-oauth-token", parsed.CredentialSources["oauth"].Path)
+	assert.False(t, parsed.CredentialSources["oauth"].Disabled)
+	assert.Equal(t, "/local/auth/codex-auth.json", parsed.CredentialSources["codex"].Path)
+	assert.False(t, parsed.CredentialSources["codex"].Disabled)
+	assert.True(t, parsed.CredentialSources["muse"].Disabled)
+}
+
 func TestSaveEngineCredentials_ValidationErrors(t *testing.T) {
 	t.Parallel()
 

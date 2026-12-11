@@ -83,6 +83,7 @@ type fakeK8s struct {
 	detectErr       error
 	clusterErr      error
 	applyErr        error
+	getSecretsErr   error
 	fluxErr         error
 	funnelErr       error
 	funnelHealthErr error
@@ -109,7 +110,10 @@ func (f *fakeK8s) ApplyBootstrapSecrets(_ context.Context, data map[string][]byt
 	if f.err != nil {
 		return f.err
 	}
-	f.secrets = data
+	if f.secrets == nil {
+		f.secrets = make(map[string][]byte, len(data))
+	}
+	maps.Copy(f.secrets, data)
 	return nil
 }
 
@@ -1338,7 +1342,8 @@ func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
 		pr: githubapp.PRResult{Number: 55, HTMLURL: "https://github.com/myorg/my-config/pull/55"},
 		existingFiles: map[string]string{
 			clusterOverridesPath: "spec:\n  postBuild:\n    substitute:\n      AERIAL_CONFIG_REPO_URL: https://github.com/your-github-username/aerial-config.git\n",
-			vanadisConfigPath:    "github_owner: your-github-username\n",
+			vanadisConfigPath:    "github_owner: your-github-username\ngithub_credential: pat\n",
+			synapseConfigPath:    "github_owner: your-github-username\n",
 		},
 	}
 	placeholderSrv := NewServer(Deps{K8s: &fakeK8s{}, GitHubApp: ghWithPlaceholders})
@@ -1347,6 +1352,7 @@ func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
 		"discord_bot_token":      "tok",
 		"config_repo_url":        "https://github.com/myorg/my-config.git",
 		"config_repo_name":       "aerial-config",
+		"system_channel_id":      "123456789012345678",
 		"github_app_id":          42,
 		"github_installation_id": 77,
 		"github_private_key_pem": "PEM",
@@ -1357,7 +1363,12 @@ func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
 	assert.Contains(t, ghWithPlaceholders.lastPROpts.Files[clusterOverridesPath], "AERIAL_CONFIG_REPO_URL: https://github.com/myorg/my-config.git")
 	assert.Contains(t, ghWithPlaceholders.lastPROpts.Files[clusterOverridesPath], `GITHUB_APP_ID: "42"`)
 	assert.Contains(t, ghWithPlaceholders.lastPROpts.Files[clusterOverridesPath], `GITHUB_APP_INSTALLATION_ID: "77"`)
-	assert.Equal(t, "github_owner: myorg\n", ghWithPlaceholders.lastPROpts.Files[vanadisConfigPath])
+	assert.Equal(t, "github_owner: myorg\ngithub_credential: app\n", ghWithPlaceholders.lastPROpts.Files[vanadisConfigPath])
+	synapsePatched := ghWithPlaceholders.lastPROpts.Files[synapseConfigPath]
+	assert.Contains(t, synapsePatched, "github_owner: myorg")
+	assert.Contains(t, synapsePatched, `github_app_id: "42"`)
+	assert.Contains(t, synapsePatched, `github_app_installation_id: "77"`)
+	assert.Contains(t, synapsePatched, `system_channel_id: "123456789012345678"`)
 	assert.Contains(t, rec.Body.String(), `"overrides_pr_included":true`)
 	assert.Contains(t, rec.Body.String(), `"overrides_patched":true`)
 

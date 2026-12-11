@@ -1,6 +1,6 @@
-// Serves the committed fixtures for every /console/api/** request the console makes, and stubs the
-// web-font CSS so rendering never depends on the network. Any API path without a fixture is
-// answered 404 and recorded, so a UI that starts calling something new fails loudly.
+// Serves the committed fixtures for every /console/api/** request the console makes and checks
+// that no third-party network origins are requested. Any API path without a fixture is answered
+// 404 and recorded, so a UI that starts calling something new fails loudly.
 
 import type { Page, Route } from '@playwright/test';
 import buildDetails from './fixtures/build-details.json' with { type: 'json' };
@@ -58,8 +58,46 @@ export async function serveFixtures(page: Page): Promise<string[]> {
     }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
-  await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, (route) =>
-    route.fulfill({ status: 200, contentType: 'text/css', body: '' }),
-  );
   return unexpected;
+}
+
+/**
+ * Returns true when `rawUrl` is same-origin with `baseOrigin`, targets localhost/127.0.0.1,
+ * uses a data:/blob: scheme, or is a same-origin ws:/wss: connection.
+ */
+export function isAllowedRequestUrl(rawUrl: string, baseOrigin: string): boolean {
+  if (rawUrl.startsWith('data:') || rawUrl.startsWith('blob:')) {
+    return true;
+  }
+  let parsed: URL;
+  let base: URL;
+  try {
+    parsed = new URL(rawUrl);
+    base = new URL(baseOrigin);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+    return (
+      parsed.origin === base.origin ||
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1'
+    );
+  }
+  if (parsed.protocol === 'ws:' || parsed.protocol === 'wss:') {
+    return parsed.host === base.host;
+  }
+  return false;
+}
+
+/** Records any browser request whose URL violates `isAllowedRequestUrl`. */
+export function trackDisallowedRequests(page: Page, baseOrigin: string): string[] {
+  const disallowed: string[] = [];
+  page.on('request', (req) => {
+    const url = req.url();
+    if (!isAllowedRequestUrl(url, baseOrigin)) {
+      disallowed.push(`${req.method()} ${url}`);
+    }
+  });
+  return disallowed;
 }

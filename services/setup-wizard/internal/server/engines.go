@@ -109,6 +109,7 @@ func (s *Server) saveEngineAuth(ctx context.Context, credReq harness.SaveCredent
 	}
 	prParams := s.resolvePRParams(ctx, prInput)
 	if result.PatchNeeded && prParams.isConfigured() {
+		title, body := engineConfigPRMeta(result.Engine, credReq.SetDefault)
 		prOpts := githubapp.ConfigPROptions{
 			AppID:          prParams.AppID,
 			InstallationID: prParams.InstallationID,
@@ -117,15 +118,15 @@ func (s *Server) saveEngineAuth(ctx context.Context, credReq harness.SaveCredent
 			Repo:           prParams.Repo,
 			BaseBranch:     prParams.BaseBranch,
 			Branch:         "setup/engine-" + result.Engine,
-			Title:          "Set default LLM engine to " + result.Engine,
-			Body:           "Update default engine/model in config.yaml via Setup Wizard.",
+			Title:          title,
+			Body:           body,
 			DirectCommit:   true,
 		}
 		existingCfg, _, err := s.ghApp.ReadFile(ctx, prOpts, configYAMLPath)
 		if err != nil {
 			return engineAuthOutcome{}, http.StatusBadGateway, err
 		}
-		mergedCfg, err := harness.MergeConfigYAML(existingCfg, result.Engine, result.Model)
+		mergedCfg, err := harness.MergeEngineConfigYAML(existingCfg, result.Engine, result.Model, credReq.SetDefault)
 		if err != nil {
 			return engineAuthOutcome{}, http.StatusBadGateway, err
 		}
@@ -139,6 +140,13 @@ func (s *Server) saveEngineAuth(ctx context.Context, credReq harness.SaveCredent
 		outcome.PRSkipped = true
 	}
 	return outcome, http.StatusOK, nil
+}
+
+func engineConfigPRMeta(engine string, setDefault bool) (string, string) {
+	if setDefault {
+		return "Set default LLM engine to " + engine, "Update default engine/model in config.yaml via Setup Wizard."
+	}
+	return "Enable " + engine + " credential source", "Enable credential_sources for " + engine + " in config.yaml via Setup Wizard."
 }
 
 func (s *Server) handleEnginesAuth(w http.ResponseWriter, r *http.Request) {
