@@ -219,12 +219,14 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
 
   useEffect(() => {
     let active = true;
+    let snapshotHydrated = false;
     const store = useDesktopStore.getState();
 
     void bridge
       .getSnapshot()
       .then((snap) => {
         if (active) {
+          snapshotHydrated = true;
           store.hydrateSnapshot(snap);
         }
       })
@@ -233,7 +235,7 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
     void bridge
       .getStatus()
       .then((st) => {
-        if (active) {
+        if (active && !snapshotHydrated) {
           store.setStatus(st);
         }
       })

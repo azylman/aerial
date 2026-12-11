@@ -5,9 +5,29 @@ import type {
   ProgressEvent,
   ResourceProfile,
   ServiceSnapshot,
+  VMState,
   VMStatus,
   VersionInfo,
 } from '../types';
+
+function isTerminalForOp(op: string | null, state: VMState): boolean {
+  if (state === 'error') {
+    return true;
+  }
+  switch (op) {
+    case 'start':
+    case 'install':
+      return state === 'running' || state === 'stopped' || state === 'not_installed';
+    case 'stop':
+      return state === 'stopped' || state === 'not_installed';
+    case 'reset':
+      return state === 'not_installed' || state === 'stopped';
+    case 'restart':
+      return state === 'running' || state === 'not_installed';
+    default:
+      return false;
+  }
+}
 
 export interface DesktopState {
   status: VMStatus;
@@ -56,7 +76,7 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
   logsState: INITIAL_LOGS,
   setStatus: (status) =>
     set((state) => {
-      const clearHydrated = state.hydratedBusy && status.state !== 'starting';
+      const clearHydrated = state.hydratedBusy && isTerminalForOp(state.busyAction, status.state);
       return {
         status,
         statusLoaded: true,
@@ -78,7 +98,11 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
   setProfile: (profile) => set({ profile }),
   setVersionInfo: (versionInfo) => set({ versionInfo }),
   setPrefs: (prefs) => set({ prefs }),
-  setProgress: (progress) => set({ progress }),
+  setProgress: (progress) =>
+    set((state) => ({
+      progress,
+      ...(progress === null && state.hydratedBusy ? { busyAction: null, hydratedBusy: false } : {}),
+    })),
   setBusyAction: (busyAction) => set({ busyAction, hydratedBusy: false }),
   setErrorMessage: (errorMessage) => set({ errorMessage }),
   setLogsOpen: (logsOpen) => set({ logsOpen }),

@@ -612,6 +612,44 @@ describe('Aerial Desktop Tray App', () => {
     expect(screen.getByRole('button', { name: 'Install Aerial' })).toBeTruthy();
   });
 
+  it('preserves hydrated repull busyAction when mount getStatus resolves running and clears on progress null', async () => {
+    const { bridge, emitProgress } = createMockBridge(
+      { state: 'running', cpus: 4, memory_gib: 10 },
+      { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
+      { launch_at_login: false, auto_start_vm: false },
+      {
+        status: { state: 'running', cpus: 4, memory_gib: 10 },
+        profile: 'standard',
+        progress: {
+          stage: 'downloading',
+          percent: 30,
+          indeterminate: false,
+          downloaded: 300 * 1024 * 1024,
+          total: 1000 * 1024 * 1024,
+          message: 'Re-pulling VM image...',
+        },
+        active_op: 'repull',
+      },
+    );
+
+    render(<App bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Re-pulling...' })).toBeTruthy();
+    });
+    expect(useDesktopStore.getState().busyAction).toBe('repull');
+    expect((screen.getByRole('button', { name: 'Stop' }) as HTMLButtonElement).disabled).toBe(true);
+
+    act(() => {
+      emitProgress(null);
+    });
+
+    await waitFor(() => {
+      expect(useDesktopStore.getState().busyAction).toBeNull();
+    });
+    expect((screen.getByRole('button', { name: 'Stop' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('decouples Open Setup Wizard and Open Console from busyAction and preserves progress', async () => {
     let resolveWizard: ((url: string) => void) | null = null;
     const { bridge, emitProgress } = createMockBridge({ state: 'running' });
