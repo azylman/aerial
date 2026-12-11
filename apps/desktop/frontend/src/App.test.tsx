@@ -34,6 +34,7 @@ function createMockBridge(
   const snapshot: ServiceSnapshot = initialSnapshot ?? {
     status: initialStatus,
     profile: initialPrefs.resource_profile ?? 'standard',
+    supports_resource_profile: true,
   };
 
   const bridge: DesktopBridge = {
@@ -49,6 +50,7 @@ function createMockBridge(
     setResourceProfile: vi.fn(async () => undefined),
     getVersionInfo: vi.fn(async () => initialVersion),
     repullVMImage: vi.fn(async () => undefined),
+    cancelOperation: vi.fn(async () => true),
     getPreferences: vi.fn(async () => initialPrefs),
     setPreferences: vi.fn(async (prefs: DesktopPrefs) => prefs),
     hide: vi.fn(async () => undefined),
@@ -104,6 +106,27 @@ describe('Aerial Desktop Tray App', () => {
     await waitFor(() => {
       expect(screen.getByText(/k3s ready/)).toBeTruthy();
     });
+  });
+
+  it('hides Resource Profile controls when supports_resource_profile is false', async () => {
+    const { bridge } = createMockBridge(
+      { state: 'running' },
+      undefined,
+      undefined,
+      {
+        status: { state: 'running' },
+        profile: 'standard',
+        supports_resource_profile: false,
+      },
+    );
+    render(<App bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Running');
+    });
+
+    expect(screen.queryByText('Resource Profile')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Resource profile' })).toBeNull();
   });
 
   it('toggles preferences switches and persists via bridge', async () => {
@@ -545,7 +568,11 @@ describe('Aerial Desktop Tray App', () => {
     expect(screen.queryByText('Cluster Controls')).toBeNull();
 
     await act(async () => {
-      resolveSnapshot?.({ status: { state: 'running' }, profile: 'standard' });
+      resolveSnapshot?.({
+        status: { state: 'running' },
+        profile: 'standard',
+        supports_resource_profile: true,
+      });
       resolveStatus?.({ state: 'running' });
     });
 
@@ -563,6 +590,7 @@ describe('Aerial Desktop Tray App', () => {
       {
         status: { state: 'starting' },
         profile: 'compact',
+        supports_resource_profile: true,
         progress: {
           stage: 'downloading',
           percent: 65,
@@ -620,6 +648,7 @@ describe('Aerial Desktop Tray App', () => {
       {
         status: { state: 'running', cpus: 4, memory_gib: 10 },
         profile: 'standard',
+        supports_resource_profile: true,
         progress: {
           stage: 'downloading',
           percent: 30,
@@ -745,5 +774,104 @@ describe('Aerial Desktop Tray App', () => {
     await waitFor(() => {
       expect(screen.queryByText('Restart cluster to apply new profile')).toBeNull();
     });
+  });
+
+  it('cancels an in-flight install via ProgressBanner Cancel button and suppresses the error banner', async () => {
+    let rejectStart: ((err: Error) => void) | null = null;
+    const { bridge, emitProgress } = createMockBridge({ state: 'not_installed' });
+    (bridge.start as ReturnType<typeof vi.fn>).mockImplementation(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectStart = reject;
+        }),
+    );
+
+    render(<App bridge={bridge} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Install Aerial' }));
+
+    act(() => {
+      emitProgress({
+        stage: 'downloading',
+        percent: 35,
+        indeterminate: false,
+        downloaded: 350 * 1024 * 1024,
+        total: 1000 * 1024 * 1024,
+        message: 'Downloading Aerial VM image...',
+      });
+    });
+
+    const cancelBtn = screen.getByRole('button', { name: 'Cancel' });
+    fireEvent.click(cancelBtn);
+
+    expect(bridge.cancelOperation).toHaveBeenCalledTimes(1);
+    const cancellingBtn = screen.getByRole('button', { name: 'Cancelling...' }) as HTMLButtonElement;
+    expect(cancellingBtn.disabled).toBe(true);
+
+    await act(async () => {
+      rejectStart?.(new Error('context canceled'));
+    });
+
+    await waitFor(() => {
+      expect(useDesktopStore.getState().busyAction).toBeNull();
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+
+  it('auto-opens Setup Wizard after first-time install but not after regular start', async () => {
+    let currentStatus: VMStatus = { state: 'not_installed' };
+    const { bridge } = createMockBridge(currentStatus);
+    (bridge.getStatus as ReturnType<typeof vi.fn>).mockImplementation(async () => currentStatus);
+    (bridge.start as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+      currentStatus = { state: 'running' };
+    });
+
+    render(<App bridge={bridge} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Install Aerial' }));
+
+    await waitFor(() => {
+      expect(bridge.openSetupWizard).toHaveBeenCalledTimes(1);
+    });
+
+    cleanup();
+    useDesktopStore.getState().resetStore();
+
+    let stoppedStatus: VMStatus = { state: 'stopped' };
+    const regular = createMockBridge(stoppedStatus);
+    (regular.bridge.getStatus as ReturnType<typeof vi.fn>).mockImplementation(
+      async () => stoppedStatus,
+    );
+    (regular.bridge.start as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+      stoppedStatus = { state: 'running' };
+    });
+
+    render(<App bridge={regular.bridge} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Start Cluster' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Running');
+    });
+    expect(regular.bridge.openSetupWizard).not.toHaveBeenCalled();
+  });
+
+  it('dismisses the error banner when clicking the dismiss button', async () => {
+    const { bridge } = createMockBridge({ state: 'running' });
+    (bridge.stop as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('stop failed'));
+    render(<App bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Running');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('stop failed');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss error' }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

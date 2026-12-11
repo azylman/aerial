@@ -178,6 +178,23 @@ func TestDesktopService_Validation(t *testing.T) {
 	require.ErrorContains(t, err, "unsupported resource profile")
 }
 
+func TestDesktopService_SupportsResourceProfile(t *testing.T) {
+	t.Parallel()
+
+	defaultSvc, err := NewDesktopService(DesktopServiceConfig{
+		Driver: &fakeVMDriver{},
+	})
+	require.NoError(t, err)
+	assert.True(t, defaultSvc.Snapshot().SupportsResourceProfile)
+
+	disabledSvc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:                 &fakeVMDriver{},
+		DisableResourceProfile: true,
+	})
+	require.NoError(t, err)
+	assert.False(t, disabledSvc.Snapshot().SupportsResourceProfile)
+}
+
 func TestDesktopService_LifecycleAndProgress(t *testing.T) {
 	t.Parallel()
 
@@ -842,4 +859,123 @@ func TestDesktopService_StartSkipsFetchAndEnsureForExistingVM(t *testing.T) {
 			assert.Equal(t, vm.VMStateRunning, svc.Snapshot().Status.State)
 		})
 	}
+}
+
+type blockingFetcher struct {
+	started chan struct{}
+}
+
+func (f *blockingFetcher) Fetch(ctx context.Context, _, _, _ string, _ installer.ProgressFunc) (string, error) {
+	close(f.started)
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+type blockingStartDriver struct {
+	fakeVMDriver
+	started chan struct{}
+}
+
+func (d *blockingStartDriver) Start(ctx context.Context, _ vm.VMConfig) error {
+	close(d.started)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestDesktopService_CancelOperation(t *testing.T) {
+	t.Parallel()
+
+	t.Run("returns false when idle", func(t *testing.T) {
+		t.Parallel()
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver: &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateStopped}},
+		})
+		require.NoError(t, err)
+		assert.False(t, svc.CancelOperation())
+	})
+
+	t.Run("cancels in-flight Start download", func(t *testing.T) {
+		t.Parallel()
+		fetcher := &blockingFetcher{started: make(chan struct{})}
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateNotInstalled}},
+			Fetcher:        fetcher,
+			ReleaseVersion: "v1.0.0",
+			ImageDir:       t.TempDir(),
+		})
+		require.NoError(t, err)
+
+		errCh := make(chan error, 1)
+		go func() {
+			errCh <- svc.Start(t.Context())
+		}()
+
+		<-fetcher.started
+		assert.Equal(t, "start", svc.Snapshot().ActiveOp)
+		assert.True(t, svc.CancelOperation())
+		assert.False(t, svc.CancelOperation())
+
+		err = <-errCh
+		require.ErrorIs(t, err, context.Canceled)
+		snap := svc.Snapshot()
+		assert.Empty(t, snap.ActiveOp)
+		assert.Nil(t, snap.Progress)
+		assert.Equal(t, vm.VMStateNotInstalled, snap.Status.State)
+	})
+
+	t.Run("cancels in-flight Start boot", func(t *testing.T) {
+		t.Parallel()
+		driver := &blockingStartDriver{
+			fakeVMDriver: fakeVMDriver{status: vm.VMStatus{State: vm.VMStateStopped}},
+			started:      make(chan struct{}),
+		}
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver: driver,
+		})
+		require.NoError(t, err)
+
+		errCh := make(chan error, 1)
+		go func() {
+			errCh <- svc.Start(t.Context())
+		}()
+
+		<-driver.started
+		assert.Equal(t, "start", svc.Snapshot().ActiveOp)
+		assert.True(t, svc.CancelOperation())
+
+		err = <-errCh
+		require.ErrorIs(t, err, context.Canceled)
+		snap := svc.Snapshot()
+		assert.Empty(t, snap.ActiveOp)
+		assert.Nil(t, snap.Progress)
+		assert.Equal(t, vm.VMStateStopped, snap.Status.State)
+	})
+
+	t.Run("cancels in-flight RepullVMImage", func(t *testing.T) {
+		t.Parallel()
+		fetcher := &blockingFetcher{started: make(chan struct{})}
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
+			Fetcher:        fetcher,
+			ReleaseVersion: "v1.0.0",
+			ImageDir:       t.TempDir(),
+		})
+		require.NoError(t, err)
+
+		errCh := make(chan error, 1)
+		go func() {
+			errCh <- svc.RepullVMImage(t.Context())
+		}()
+
+		<-fetcher.started
+		assert.Equal(t, "repull", svc.Snapshot().ActiveOp)
+		assert.True(t, svc.CancelOperation())
+
+		err = <-errCh
+		require.ErrorIs(t, err, context.Canceled)
+		snap := svc.Snapshot()
+		assert.Empty(t, snap.ActiveOp)
+		assert.Nil(t, snap.Progress)
+		assert.Equal(t, vm.VMStateRunning, snap.Status.State)
+	})
 }

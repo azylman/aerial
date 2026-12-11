@@ -40,6 +40,7 @@ export interface ProgressEvent {
 export interface ServiceSnapshot {
   readonly status: VMStatus;
   readonly profile: ResourceProfile;
+  readonly supports_resource_profile: boolean;
   readonly progress?: ProgressEvent;
   readonly active_op?: string;
 }
@@ -63,6 +64,7 @@ export interface DesktopBridge {
   setResourceProfile: (profile: ResourceProfile) => Promise<void>;
   getVersionInfo: () => Promise<VersionInfo>;
   repullVMImage: () => Promise<void>;
+  cancelOperation: () => Promise<boolean>;
   getPreferences: () => Promise<DesktopPrefs>;
   setPreferences: (prefs: DesktopPrefs) => Promise<DesktopPrefs>;
   hide: () => Promise<void>;

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { defaultDesktopBridge } from './bridge';
 import { ProgressBanner } from './components/ProgressBanner';
 import { useDesktopStore } from './store/desktopStore';
@@ -210,12 +210,15 @@ export interface AppProps {
 export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps) {
   const status = useDesktopStore((s) => s.status);
   const statusLoaded = useDesktopStore((s) => s.statusLoaded);
+  const supportsResourceProfile = useDesktopStore((s) => s.supportsResourceProfile);
   const versionInfo = useDesktopStore((s) => s.versionInfo);
   const busyAction = useDesktopStore((s) => s.busyAction);
   const errorMessage = useDesktopStore((s) => s.errorMessage);
   const logsOpen = useDesktopStore((s) => s.logsOpen);
 
   const [confirmReset, setConfirmReset] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const cancelRequestedRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -292,17 +295,44 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
     }
   }
 
+  async function handleCancelOperation() {
+    cancelRequestedRef.current = true;
+    setCancelling(true);
+    try {
+      await bridge.cancelOperation();
+    } catch (err: unknown) {
+      cancelRequestedRef.current = false;
+      setCancelling(false);
+      useDesktopStore
+        .getState()
+        .setErrorMessage(err instanceof Error ? err.message : 'Failed to cancel operation');
+    }
+  }
+
   async function runAction(name: string, fn: () => Promise<unknown>) {
     const store = useDesktopStore.getState();
+    cancelRequestedRef.current = false;
+    setCancelling(false);
     store.setBusyAction(name);
     store.setErrorMessage(null);
     try {
       await fn();
       const nextStatus = await bridge.getStatus();
       store.setStatus(nextStatus);
+      if (name === 'install' && nextStatus.state === 'running') {
+        try {
+          await bridge.openSetupWizard();
+        } catch {
+          // Non-fatal: the user can still open the Setup Wizard manually from Workspace.
+        }
+      }
     } catch (err: unknown) {
-      store.setErrorMessage(err instanceof Error ? err.message : `${name} failed`);
+      if (!cancelRequestedRef.current) {
+        store.setErrorMessage(err instanceof Error ? err.message : `${name} failed`);
+      }
     } finally {
+      cancelRequestedRef.current = false;
+      setCancelling(false);
       store.setProgress(null);
       store.setBusyAction(null);
     }
@@ -392,6 +422,8 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
 
   const isRunning = status.state === 'running';
   const isBusy = busyAction !== null;
+  const isCancellable =
+    busyAction === 'install' || busyAction === 'start' || busyAction === 'repull';
   const isFreshInstall = statusLoaded && (status.state === 'not_installed' || busyAction === 'install');
   const badgeState = !statusLoaded
     ? 'checking'
@@ -431,11 +463,22 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
 
       {errorMessage ? (
         <div className="error-banner" role="alert">
-          {errorMessage}
+          <span className="error-banner-text">{errorMessage}</span>
+          <button
+            type="button"
+            className="error-dismiss-btn"
+            aria-label="Dismiss error"
+            onClick={() => useDesktopStore.getState().setErrorMessage(null)}
+          >
+            ×
+          </button>
         </div>
       ) : null}
 
-      <ProgressBanner />
+      <ProgressBanner
+        onCancel={isCancellable ? () => void handleCancelOperation() : undefined}
+        cancelling={cancelling}
+      />
 
       {isFreshInstall ? (
         <section className="card card-hero" aria-label="First-time install">
@@ -559,7 +602,9 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
         </section>
       ) : null}
 
-      <ProfileToggle onSelect={(p) => void handleSelectProfile(p)} onRender={onProfileRender} />
+      {supportsResourceProfile ? (
+        <ProfileToggle onSelect={(p) => void handleSelectProfile(p)} onRender={onProfileRender} />
+      ) : null}
 
       <PreferencesCard onUpdate={(p) => void handleUpdatePrefs(p)} />
 

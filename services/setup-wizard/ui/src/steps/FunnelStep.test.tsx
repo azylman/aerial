@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type SetupApiClient } from '../api/client';
 import { useWizardStore } from '../store/wizardStore';
@@ -76,6 +76,8 @@ describe('FunnelStep', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     cleanup();
   });
 
@@ -125,26 +127,32 @@ describe('FunnelStep', () => {
       'https://tailscale.com/docs/features/tailscale-funnel',
     );
 
-    // Empty submit shows validation error
-    fireEvent.click(screen.getByRole('button', { name: 'Enable Tailscale Funnel' }));
-    expect(screen.getByRole('alert').textContent).toContain('Enter a Tailscale auth key');
-    expect(configureAddon).not.toHaveBeenCalled();
+    // Unconfigured and empty shows only Skip for now → (no Enable Tailscale Funnel)
+    expect(screen.getByRole('button', { name: 'Skip for now →' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Enable Tailscale Funnel' })).toBeNull();
 
     const keyInput = screen.getByLabelText('Tailscale Auth Key') as HTMLInputElement;
 
-    // Wrong key type shows inline error and disables submit
+    // Direct empty form submit still shows validation error
+    fireEvent.submit(keyInput.closest('form')!);
+    expect(screen.getByRole('alert').textContent).toContain('Enter a Tailscale auth key');
+    expect(configureAddon).not.toHaveBeenCalled();
+
+    // Wrong key type flips to disabled Enable Tailscale Funnel and shows inline error
     fireEvent.change(keyInput, { target: { value: API_TEST_KEY } });
     expect(screen.getByRole('alert').textContent).toContain('Tailscale API key');
     expect(keyInput.className).toContain('form-input-danger');
+    expect(screen.queryByRole('button', { name: 'Skip for now →' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Enable Tailscale Funnel' }) as HTMLButtonElement).disabled).toBe(true);
     // Direct form submit while invalid is also rejected
     fireEvent.submit(keyInput.closest('form')!);
     expect(configureAddon).not.toHaveBeenCalled();
 
-    // Valid key turns input green inline
+    // Valid key turns input green inline and enables Enable Tailscale Funnel
     fireEvent.change(keyInput, { target: { value: VALID_TEST_KEY } });
     expect(keyInput.className).toContain('form-input-ok');
     expect(screen.getByText('Valid format')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Enable Tailscale Funnel' }) as HTMLButtonElement).disabled).toBe(false);
 
     fireEvent.change(screen.getByLabelText('Funnel Hostname (optional)'), {
       target: { value: 'my-aerial' },
@@ -239,7 +247,9 @@ describe('FunnelStep', () => {
     const keyInput = screen.getByLabelText('Tailscale Auth Key') as HTMLInputElement;
     expect(keyInput.value).toBe('');
     expect(screen.queryByText('Works without Funnel')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save Auth Key' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Skip for now →' })).toBeNull();
 
     fireEvent.change(keyInput, { target: { value: VALID_TEST_KEY } });
     expect(screen.getByText(/click Save Auth Key to save/)).toBeTruthy();
@@ -488,5 +498,90 @@ describe('FunnelStep', () => {
 
     fireEvent.change(input, { target: { value: '   ' } });
     expect(window.localStorage.getItem('aerial-setup-funnel-hostname')).toBeNull();
+  });
+
+  it('polls refreshStatus while infisical_ready is false, pauses when hidden, and stops when infisical_ready flips to true', async () => {
+    const getStatus = vi
+      .fn()
+      .mockResolvedValueOnce({ mode: 'first_boot', infisical_ready: false, configured_keys: {} })
+      .mockResolvedValueOnce({ mode: 'first_boot', infisical_ready: false, configured_keys: {} })
+      .mockResolvedValueOnce({ mode: 'first_boot', infisical_ready: false, configured_keys: {} })
+      .mockResolvedValueOnce({ mode: 'first_boot', infisical_ready: true, configured_keys: {} });
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ getStatus }),
+      status: { mode: 'first_boot', infisical_ready: false, configured_keys: {} },
+    });
+
+    vi.useFakeTimers();
+    render(<FunnelStep />);
+    expect(screen.getByText(/Secret storage is still initializing/)).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(getStatus).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+    expect(getStatus).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(getStatus).toHaveBeenCalledTimes(2);
+
+    // Firing visibilitychange while already visible does not duplicate the interval
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(getStatus).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(getStatus).toHaveBeenCalledTimes(4);
+    expect(screen.queryByText(/Secret storage is still initializing/)).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+    expect(getStatus).toHaveBeenCalledTimes(4);
+  });
+
+  it('does not start polling while mounted with document.hidden true until visible', async () => {
+    const getStatus = vi
+      .fn()
+      .mockResolvedValue({ mode: 'first_boot', infisical_ready: true, configured_keys: {} });
+
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ getStatus }),
+      status: { mode: 'first_boot', infisical_ready: false, configured_keys: {} },
+    });
+
+    vi.useFakeTimers();
+    render(<FunnelStep />);
+
+    // Staying hidden keeps polling paused even across repeated hidden visibility events
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+    expect(getStatus).not.toHaveBeenCalled();
+
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(getStatus).toHaveBeenCalledTimes(1);
   });
 });

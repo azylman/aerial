@@ -277,19 +277,17 @@ func extractAtomReleaseTag(id string) string {
 	return strings.TrimSpace(tag)
 }
 
-// ResolveLatestVMVersion queries the GitHub Releases Atom feed and returns the latest
-// published stable VM release tag, preferring "vm/v*" and falling back to "vm-*".
-func (f *ReleaseFetcher) ResolveLatestVMVersion(ctx context.Context) (string, error) {
+func (f *ReleaseFetcher) fetchReleasesFeed(ctx context.Context) (atomReleasesFeed, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.releasesFeedURL, nil)
 	if err != nil {
-		return "", oops.In(errDomain).With("url", f.releasesFeedURL).Wrapf(err, "build releases feed request")
+		return atomReleasesFeed{}, oops.In(errDomain).With("url", f.releasesFeedURL).Wrapf(err, "build releases feed request")
 	}
 	req.Header.Set("Accept", "application/atom+xml")
 	req.Header.Set("User-Agent", "aerial-desktop")
 
 	resp, err := f.httpClient.Do(req)
 	if err != nil {
-		return "", oops.In(errDomain).With("url", f.releasesFeedURL).Wrapf(err, "fetch releases feed")
+		return atomReleasesFeed{}, oops.In(errDomain).With("url", f.releasesFeedURL).Wrapf(err, "fetch releases feed")
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, resp.Body)
@@ -297,7 +295,7 @@ func (f *ReleaseFetcher) ResolveLatestVMVersion(ctx context.Context) (string, er
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", oops.In(errDomain).
+		return atomReleasesFeed{}, oops.In(errDomain).
 			With("url", f.releasesFeedURL).
 			With("status_code", resp.StatusCode).
 			Errorf("releases feed returned HTTP %d", resp.StatusCode)
@@ -305,7 +303,17 @@ func (f *ReleaseFetcher) ResolveLatestVMVersion(ctx context.Context) (string, er
 
 	var feed atomReleasesFeed
 	if err := xml.NewDecoder(resp.Body).Decode(&feed); err != nil {
-		return "", oops.In(errDomain).With("url", f.releasesFeedURL).Wrapf(err, "decode releases feed")
+		return atomReleasesFeed{}, oops.In(errDomain).With("url", f.releasesFeedURL).Wrapf(err, "decode releases feed")
+	}
+	return feed, nil
+}
+
+// ResolveLatestVMVersion queries the GitHub Releases Atom feed and returns the latest
+// published stable VM release tag, preferring "vm/v*" and falling back to "vm-*".
+func (f *ReleaseFetcher) ResolveLatestVMVersion(ctx context.Context) (string, error) {
+	feed, err := f.fetchReleasesFeed(ctx)
+	if err != nil {
+		return "", err
 	}
 
 	var legacyTag string

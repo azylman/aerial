@@ -161,6 +161,41 @@ export default function ReadyStep() {
     status?.funnel_fqdn || status?.configured_keys?.['TAILSCALE_AUTHKEY'],
   );
 
+  useEffect(() => {
+    if (!isServicesStarting) return;
+    let timerId: ReturnType<typeof setInterval> | null = null;
+
+    function startPolling() {
+      if (timerId !== null || document.hidden) return;
+      timerId = setInterval(() => {
+        void refreshStatus();
+      }, 4000);
+    }
+
+    function stopPolling() {
+      if (timerId !== null) {
+        clearInterval(timerId);
+        timerId = null;
+      }
+    }
+
+    function handleVisibilityChange() {
+      if (document.hidden) {
+        stopPolling();
+      } else {
+        void refreshStatus();
+        startPolling();
+      }
+    }
+
+    startPolling();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      stopPolling();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isServicesStarting, refreshStatus]);
+
   const errorParts: string[] = [];
   if (introState.kind === 'error') {
     errorParts.push(`Intro message: ${introState.message}`);
@@ -186,6 +221,14 @@ export default function ReadyStep() {
         ? 'Activation failed'
         : 'Activating...';
 
+  const targetChannelLabel = channelLabel || 'your default Discord channel';
+  const subtitleCopy =
+    introState.kind === 'sent' || !targetChannel
+      ? `We sent an intro message to ${targetChannelLabel}. Head over to Discord to start chatting, or close this window anytime.`
+      : introState.kind === 'error'
+        ? `Setup is complete, though the intro message to ${targetChannelLabel} failed to send. You can retry below or head straight to Discord.`
+        : `Sending an intro message to ${targetChannelLabel}… Head over to Discord to start chatting, or close this window anytime.`;
+
   return (
     <section className="screen-card screen-card-centered" aria-labelledby="step-ready-heading">
       <div className="screen-hero">
@@ -195,10 +238,7 @@ export default function ReadyStep() {
         <h1 id="step-ready-heading" className="screen-title">
           {assistantName} is live!
         </h1>
-        <p className="screen-subtitle">
-          We sent an intro message to {channelLabel || 'your default Discord channel'}. Head over to
-          Discord to start chatting, or close this window anytime.
-        </p>
+        <p className="screen-subtitle">{subtitleCopy}</p>
       </div>
 
       <div className="ready-cta-row">

@@ -433,12 +433,43 @@ body,
 }
 
 .error-banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
   padding: 8px 10px;
   border-radius: 8px;
   border: 1px solid var(--ae-danger);
   background: rgb(var(--ae-danger-rgb) / 0.12);
   color: var(--ae-ink);
   font-size: 12px;
+}
+
+.error-banner-text {
+  min-width: 0;
+  flex: 1;
+  word-break: break-word;
+}
+
+.error-dismiss-btn {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: var(--ae-ink-muted);
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.error-dismiss-btn:hover {
+  color: var(--ae-ink);
+}
+
+.error-dismiss-btn:focus-visible {
+  outline: 2px solid var(--ae-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .reset-confirm {

@@ -65,14 +65,14 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
     expect(screen.queryByText('Saved!')).toBeNull();
 
-    const stepTargets: Array<{ button: RegExp; heading: string }> = [
-      { button: /Welcome/i, heading: "Hello. Let's set up your assistant." },
-      { button: /Discord/i, heading: 'Discord Connected' },
-      { button: /Repo/i, heading: 'Link Config Repo' },
-      { button: /Engines/i, heading: 'Choose Your AI Brain' },
-      { button: /Webhooks/i, heading: 'Public Webhooks' },
-      { button: /Apps/i, heading: 'Connect Your Apps' },
-      { button: /Ready/i, heading: 'Aerial is live!' },
+    const stepTargets: Array<{ button: RegExp; heading: string; indicator: string }> = [
+      { button: /Welcome/i, heading: "Hello. Let's set up your assistant.", indicator: '1 / 7 · Welcome' },
+      { button: /Discord/i, heading: 'Discord Connected', indicator: '2 / 7 · Discord' },
+      { button: /Repo/i, heading: 'Link Config Repo', indicator: '3 / 7 · Repo' },
+      { button: /Engines/i, heading: 'Choose Your AI Brain', indicator: '4 / 7 · Engines' },
+      { button: /Webhooks/i, heading: 'Public Webhooks', indicator: '5 / 7 · Webhooks' },
+      { button: /Apps/i, heading: 'Connect Your Apps', indicator: '6 / 7 · Apps' },
+      { button: /Ready/i, heading: 'Aerial is live!', indicator: '7 / 7 · Ready' },
     ];
 
     const nav = screen.getByRole('navigation');
@@ -82,7 +82,13 @@ describe('App', () => {
       await waitFor(() => {
         expect(screen.getByRole('heading', { name: target.heading })).toBeTruthy();
       });
+      expect(screen.getByText(target.indicator)).toBeTruthy();
     }
+
+    useWizardStore.getState().setStep(7);
+    await waitFor(() => {
+      expect(screen.getByText('6 / 7 · Apps')).toBeTruthy();
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'Switch to light theme' }));
     expect(screen.getByRole('button', { name: 'Switch to dark theme' })).toBeTruthy();
