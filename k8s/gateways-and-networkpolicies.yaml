@@ -359,6 +359,7 @@ spec:
                   - vision
                   - gatus
                   - prospera
+                  - egress-proxy
     - ports:
         - port: 4317
           protocol: TCP
