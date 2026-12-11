@@ -1,0 +1,144 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useDesktopStore } from '../store/desktopStore';
+import LogDrawer from './LogDrawer';
+
+function mockClipboard(writeText: (text: string) => Promise<void>) {
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText },
+    configurable: true,
+    writable: true,
+  });
+}
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  useDesktopStore.getState().resetStore();
+});
+
+describe('LogDrawer', () => {
+  it('auto-scrolls log output to the bottom when logs load and update', () => {
+    let fakeScrollHeight = 420;
+    vi.spyOn(HTMLPreElement.prototype, 'scrollHeight', 'get').mockImplementation(
+      () => fakeScrollHeight,
+    );
+
+    useDesktopStore.getState().setLogsState({ kind: 'loading' });
+    const { container } = render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
+
+    expect(container.querySelector('pre.log-output')).toBeNull();
+
+    act(() => {
+      useDesktopStore.getState().setLogsState({
+        kind: 'ready',
+        lines: ['line 1', 'line 2'],
+      });
+    });
+
+    const pre = container.querySelector('pre.log-output');
+    expect(pre).not.toBeNull();
+    expect(pre?.scrollTop).toBe(420);
+
+    fakeScrollHeight = 860;
+    act(() => {
+      useDesktopStore.getState().setLogsState({
+        kind: 'ready',
+        lines: ['line 1', 'line 2', 'line 3'],
+      });
+    });
+
+    expect(pre?.scrollTop).toBe(860);
+  });
+
+  it('disables Copy when logs are loading, empty, or errored', () => {
+    useDesktopStore.getState().setLogsState({ kind: 'loading' });
+    const { rerender } = render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
+
+    expect((screen.getByRole('button', { name: 'Copy' }) as HTMLButtonElement).disabled).toBe(true);
+
+    act(() => {
+      useDesktopStore.getState().setLogsState({ kind: 'ready', lines: [] });
+    });
+    rerender(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
+    expect((screen.getByRole('button', { name: 'Copy' }) as HTMLButtonElement).disabled).toBe(true);
+
+    act(() => {
+      useDesktopStore.getState().setLogsState({ kind: 'error', message: 'boom' });
+    });
+    rerender(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
+    expect((screen.getByRole('button', { name: 'Copy' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('places Copy before Refresh, writes joined lines to clipboard, and resets label after 1500ms', async () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn(async () => undefined);
+    mockClipboard(writeText);
+
+    useDesktopStore.getState().setLogsState({
+      kind: 'ready',
+      lines: ['k3s ready', 'aerial-eri healthy'],
+    });
+
+    const { container, unmount } = render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
+    const actions = container.querySelectorAll('.log-drawer-actions button');
+    expect(actions[0]?.textContent).toBe('Copy');
+    expect(actions[1]?.textContent).toBe('Refresh');
+    expect(actions[2]?.textContent).toBe('Close');
+
+    const copyBtn = screen.getByRole('button', { name: 'Copy' }) as HTMLButtonElement;
+    expect(copyBtn.disabled).toBe(false);
+
+    await act(async () => {
+      fireEvent.click(copyBtn);
+      await Promise.resolve();
+    });
+
+    expect(writeText).toHaveBeenCalledWith('k3s ready\naerial-eri healthy');
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(1499);
+    });
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
+
+    // Repeat click resets timer and unmounts cleanly without pending timer leaks.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
+    unmount();
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+  });
+
+  it('handles clipboard rejection gracefully without throwing or showing Copied', async () => {
+    const writeText = vi.fn(async () => {
+      throw new Error('clipboard denied');
+    });
+    mockClipboard(writeText);
+
+    useDesktopStore.getState().setLogsState({
+      kind: 'ready',
+      lines: ['first line'],
+    });
+
+    render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+      await Promise.resolve();
+    });
+
+    expect(writeText).toHaveBeenCalledWith('first line');
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull();
+  });
+});
