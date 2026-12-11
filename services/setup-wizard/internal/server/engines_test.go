@@ -159,6 +159,88 @@ func TestServer_EnginesAuth_HydratesCredsFromK8sBootstrapSecretsAfterRestart(t *
 	assert.Contains(t, patchedCfg, "/local/auth/muse-auth.json")
 }
 
+func TestMergeVanadisBootstrapYAML(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		existing       string
+		owner          string
+		appID          int64
+		installationID int64
+		wantChanged    bool
+		wantErr        bool
+		wantContains   []string
+	}{
+		{
+			name: "fresh template replaces pat and owner token while preserving top-level keys",
+			existing: "port: 4025\neri_url: http://eri.aerial\nnats_url: nats://nats.aerial:4222\n" +
+				"restate_ingress_url: http://restate.aerial:8080\n" +
+				"vanadis_restate:\n  github_credential: pat\n  github_owner: YOUR_GITHUB_USERNAME\n",
+			owner:          "myorg",
+			appID:          42,
+			installationID: 77,
+			wantChanged:    true,
+			wantContains: []string{
+				"port: 4025",
+				"eri_url: http://eri.aerial",
+				"nats_url: nats://nats.aerial:4222",
+				"restate_ingress_url: http://restate.aerial:8080",
+				"github_credential: app",
+				"github_owner: myorg",
+				`github_app_id: "42"`,
+				`github_app_installation_id: "77"`,
+			},
+		},
+		{
+			name:           "empty document creates vanadis_restate section",
+			existing:       "",
+			owner:          "myorg",
+			appID:          42,
+			installationID: 77,
+			wantChanged:    true,
+			wantContains: []string{
+				"vanadis_restate:",
+				"github_credential: app",
+				"github_owner: myorg",
+				`github_app_id: "42"`,
+				`github_app_installation_id: "77"`,
+			},
+		},
+		{
+			name: "already up to date returns changed false",
+			existing: "port: 4025\nvanadis_restate:\n  github_credential: app\n" +
+				"  github_owner: myorg\n  github_app_id: \"42\"\n  github_app_installation_id: \"77\"\n",
+			owner:          "myorg",
+			appID:          42,
+			installationID: 77,
+			wantChanged:    false,
+		},
+		{
+			name:     "invalid yaml returns error",
+			existing: ":\tinvalid",
+			owner:    "myorg",
+			wantErr:  true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, changed, err := mergeVanadisBootstrapYAML(tc.existing, tc.owner, tc.appID, tc.installationID)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantChanged, changed)
+			for _, sub := range tc.wantContains {
+				assert.Contains(t, got, sub)
+			}
+		})
+	}
+}
+
 func TestMergeSynapseBootstrapYAML(t *testing.T) {
 	t.Parallel()
 
@@ -285,6 +367,43 @@ func TestServer_Bootstrap_PatchesConfigYAMLInPR(t *testing.T) {
 	assert.Contains(t, patchedCfg, "github_credential: app")
 	assert.Contains(t, patchedCfg, "timezone: America/Los_Angeles")
 	assert.Contains(t, patchedCfg, `"987654321"`)
+}
+
+func TestServer_Bootstrap_PatchesVanadisYAMLInPR(t *testing.T) {
+	t.Parallel()
+
+	k8s := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot}}
+	gh := &fakeGitHubApp{
+		existingFiles: map[string]string{
+			configYAMLPath: "system_channel: aerial-dev\n",
+			vanadisConfigPath: "port: 4025\neri_url: http://eri.aerial\n" +
+				"vanadis_restate:\n  github_credential: pat\n  github_owner: YOUR_GITHUB_USERNAME\n",
+		},
+		pr: githubapp.PRResult{Number: 78, HTMLURL: "https://github.com/o/r/pull/78"},
+	}
+	s := NewServer(Deps{
+		K8s:       k8s,
+		GitHubApp: gh,
+	})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token":      "bot-tok",
+		"config_repo_url":        "https://github.com/o/r",
+		"timezone":               "America/Los_Angeles",
+		"admin_user":             "987654321",
+		"github_app_id":          101,
+		"github_installation_id": 202,
+		"github_private_key_pem": "PEM",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	patchedVanadis := gh.lastPROpts.Files[vanadisConfigPath]
+	assert.Contains(t, patchedVanadis, "port: 4025")
+	assert.Contains(t, patchedVanadis, "eri_url: http://eri.aerial")
+	assert.Contains(t, patchedVanadis, "github_credential: app")
+	assert.Contains(t, patchedVanadis, "github_owner: o")
+	assert.Contains(t, patchedVanadis, `github_app_id: "101"`)
+	assert.Contains(t, patchedVanadis, `github_app_installation_id: "202"`)
 }
 
 func TestHTTPModelDiscoveryClient(t *testing.T) {

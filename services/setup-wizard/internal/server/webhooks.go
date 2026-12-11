@@ -542,10 +542,17 @@ func (s *Server) patchBootstrapServiceConfigs(ctx context.Context, prOpts github
 		return err
 	}
 	if vanadisExists {
-		patchedVanadis := strings.ReplaceAll(existingVanadis, templateOwnerToken, prParams.Owner)
-		patchedVanadis = strings.ReplaceAll(patchedVanadis, "github_credential: pat", "github_credential: app")
-		if patchedVanadis != existingVanadis {
-			files[vanadisConfigPath] = patchedVanadis
+		mergedVanadis, vanadisChanged, mergeErr := mergeVanadisBootstrapYAML(
+			existingVanadis,
+			prParams.Owner,
+			prParams.AppID,
+			prParams.InstallationID,
+		)
+		if mergeErr != nil {
+			return mergeErr
+		}
+		if vanadisChanged {
+			files[vanadisConfigPath] = mergedVanadis
 		}
 	}
 	existingSynapse, synapseExists, err := s.ghApp.ReadFile(ctx, prOpts, synapseConfigPath)
@@ -570,49 +577,77 @@ func (s *Server) patchBootstrapServiceConfigs(ctx context.Context, prOpts github
 	return nil
 }
 
-func mergeSynapseBootstrapYAML(existingYAML, owner string, appID, installationID int64, systemChannelID string) (string, bool, error) {
+func mergeBootstrapYAMLDoc(existingYAML, fileLabel string, mutate func(doc map[string]any) bool) (string, bool, error) {
 	doc := map[string]any{}
 	if strings.TrimSpace(existingYAML) != "" {
 		if err := yaml.Unmarshal([]byte(existingYAML), &doc); err != nil {
-			return "", false, oops.In(errDomain).Wrapf(err, "unmarshal existing synapse.yaml")
+			return "", false, oops.In(errDomain).Wrapf(err, "unmarshal existing %s", fileLabel)
 		}
 	}
 	if doc == nil {
 		doc = map[string]any{}
 	}
+	if !mutate(doc) {
+		return existingYAML, false, nil
+	}
+	raw, err := yaml.Marshal(doc)
+	if err != nil {
+		return "", false, oops.In(errDomain).Wrapf(err, "marshal merged %s", fileLabel)
+	}
+	return string(raw), true, nil
+}
 
+func setGitHubAppYAMLFields(target map[string]any, owner string, appID, installationID int64) bool {
 	changed := false
-	if o := strings.TrimSpace(owner); o != "" && doc["github_owner"] != o {
-		doc["github_owner"] = o
+	if o := strings.TrimSpace(owner); o != "" && target["github_owner"] != o {
+		target["github_owner"] = o
 		changed = true
 	}
 	if appID > 0 {
 		appIDStr := strconv.FormatInt(appID, 10)
-		if doc["github_app_id"] != appIDStr {
-			doc["github_app_id"] = appIDStr
+		if target["github_app_id"] != appIDStr {
+			target["github_app_id"] = appIDStr
 			changed = true
 		}
 	}
 	if installationID > 0 {
 		installIDStr := strconv.FormatInt(installationID, 10)
-		if doc["github_app_installation_id"] != installIDStr {
-			doc["github_app_installation_id"] = installIDStr
+		if target["github_app_installation_id"] != installIDStr {
+			target["github_app_installation_id"] = installIDStr
 			changed = true
 		}
 	}
-	if chID := strings.TrimSpace(systemChannelID); chID != "" && doc["system_channel_id"] != chID {
-		doc["system_channel_id"] = chID
-		changed = true
-	}
+	return changed
+}
 
-	if !changed {
-		return existingYAML, false, nil
-	}
-	raw, err := yaml.Marshal(doc)
-	if err != nil {
-		return "", false, oops.In(errDomain).Wrapf(err, "marshal merged synapse.yaml")
-	}
-	return string(raw), true, nil
+func mergeVanadisBootstrapYAML(existingYAML, owner string, appID, installationID int64) (string, bool, error) {
+	return mergeBootstrapYAMLDoc(existingYAML, "vanadis.yaml", func(doc map[string]any) bool {
+		vr, ok := doc["vanadis_restate"].(map[string]any)
+		if !ok || vr == nil {
+			vr = map[string]any{}
+			doc["vanadis_restate"] = vr
+		}
+		changed := false
+		if vr["github_credential"] != "app" {
+			vr["github_credential"] = "app"
+			changed = true
+		}
+		if setGitHubAppYAMLFields(vr, owner, appID, installationID) {
+			changed = true
+		}
+		return changed
+	})
+}
+
+func mergeSynapseBootstrapYAML(existingYAML, owner string, appID, installationID int64, systemChannelID string) (string, bool, error) {
+	return mergeBootstrapYAMLDoc(existingYAML, "synapse.yaml", func(doc map[string]any) bool {
+		changed := setGitHubAppYAMLFields(doc, owner, appID, installationID)
+		if chID := strings.TrimSpace(systemChannelID); chID != "" && doc["system_channel_id"] != chID {
+			doc["system_channel_id"] = chID
+			changed = true
+		}
+		return changed
+	})
 }
 
 func patchOverridesDocLines(docLines []string, appLine, installLine string) ([]string, bool) {

@@ -1342,7 +1342,7 @@ func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
 		pr: githubapp.PRResult{Number: 55, HTMLURL: "https://github.com/myorg/my-config/pull/55"},
 		existingFiles: map[string]string{
 			clusterOverridesPath: "spec:\n  postBuild:\n    substitute:\n      AERIAL_CONFIG_REPO_URL: https://github.com/your-github-username/aerial-config.git\n",
-			vanadisConfigPath:    "github_owner: your-github-username\ngithub_credential: pat\n",
+			vanadisConfigPath:    "port: 4025\nvanadis_restate:\n  github_owner: your-github-username\n  github_credential: pat\n",
 			synapseConfigPath:    "github_owner: your-github-username\n",
 		},
 	}
@@ -1363,7 +1363,12 @@ func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
 	assert.Contains(t, ghWithPlaceholders.lastPROpts.Files[clusterOverridesPath], "AERIAL_CONFIG_REPO_URL: https://github.com/myorg/my-config.git")
 	assert.Contains(t, ghWithPlaceholders.lastPROpts.Files[clusterOverridesPath], `GITHUB_APP_ID: "42"`)
 	assert.Contains(t, ghWithPlaceholders.lastPROpts.Files[clusterOverridesPath], `GITHUB_APP_INSTALLATION_ID: "77"`)
-	assert.Equal(t, "github_owner: myorg\ngithub_credential: app\n", ghWithPlaceholders.lastPROpts.Files[vanadisConfigPath])
+	vanadisPatched := ghWithPlaceholders.lastPROpts.Files[vanadisConfigPath]
+	assert.Contains(t, vanadisPatched, "port: 4025")
+	assert.Contains(t, vanadisPatched, "github_owner: myorg")
+	assert.Contains(t, vanadisPatched, "github_credential: app")
+	assert.Contains(t, vanadisPatched, `github_app_id: "42"`)
+	assert.Contains(t, vanadisPatched, `github_app_installation_id: "77"`)
 	synapsePatched := ghWithPlaceholders.lastPROpts.Files[synapseConfigPath]
 	assert.Contains(t, synapsePatched, "github_owner: myorg")
 	assert.Contains(t, synapsePatched, `github_app_id: "42"`)
