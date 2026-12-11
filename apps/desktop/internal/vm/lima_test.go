@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -954,4 +955,96 @@ func TestLimaDriver_RestartExistingWithoutImage(t *testing.T) {
 	assert.Equal(t, []string{"start", "--tty=false", "aerial"}, runner.calls[3].args)
 	_, statErr := os.Stat(filepath.Join(limaHome, "aerial.yaml"))
 	assert.ErrorIs(t, statErr, os.ErrNotExist)
+}
+
+func TestLimaDriver_StartPortPreflight(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	tests := []struct {
+		name             string
+		statusJSON       string
+		conflictPort     int
+		wantErrText      string
+		wantCheckedPorts []int
+		wantCalls        [][]string
+	}{
+		{
+			name:             "not installed fails fast when wizard port in use",
+			statusJSON:       "",
+			conflictPort:     DefaultWizardPort,
+			wantErrText:      "host port 30090 is already in use",
+			wantCheckedPorts: []int{DefaultWizardPort},
+			wantCalls: [][]string{
+				{"list", "--json"},
+			},
+		},
+		{
+			name:             "stopped fails fast when gateway port in use",
+			statusJSON:       "{\"name\":\"aerial\",\"status\":\"Stopped\"}\n",
+			conflictPort:     DefaultGatewayHostPort,
+			wantErrText:      "host port 30080 is already in use",
+			wantCheckedPorts: []int{DefaultWizardPort, DefaultGatewayHostPort},
+			wantCalls: [][]string{
+				{"list", "--json"},
+			},
+		},
+		{
+			name:             "running skips port preflight",
+			statusJSON:       "{\"name\":\"aerial\",\"status\":\"Running\"}\n",
+			conflictPort:     DefaultWizardPort,
+			wantCheckedPorts: nil,
+			wantCalls: [][]string{
+				{"list", "--json"},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var checked []int
+			runner := &stubRunner{
+				results: []stubRunnerResult{
+					{stdout: []byte(tc.statusJSON)},
+				},
+			}
+			d, err := NewLimaDriver(LimaDriverConfig{
+				LimaCtlPath:        "/bin/limactl",
+				LimaHome:           filepath.Join(t.TempDir(), "lima"),
+				HealthURL:          srv.URL + "/healthz",
+				HealthPollInterval: 5 * time.Millisecond,
+				HealthTimeout:      time.Second,
+				Runner:             runner,
+				HTTPClient:         srv.Client(),
+				PortChecker: func(port int) error {
+					checked = append(checked, port)
+					if port == tc.conflictPort {
+						return errors.New("host port " + strconv.Itoa(port) + " is already in use by another application; free the port and retry")
+					}
+					return nil
+				},
+			})
+			require.NoError(t, err)
+
+			err = d.Start(t.Context(), DefaultVMConfig())
+			if tc.wantErrText != "" {
+				require.ErrorContains(t, err, tc.wantErrText)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tc.wantCheckedPorts, checked)
+			gotCalls := make([][]string, len(runner.calls))
+			for i, call := range runner.calls {
+				gotCalls[i] = call.args
+			}
+			assert.Equal(t, tc.wantCalls, gotCalls)
+		})
+	}
 }

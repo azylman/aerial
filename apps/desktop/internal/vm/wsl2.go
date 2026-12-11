@@ -31,6 +31,7 @@ type WSL2DriverConfig struct {
 	Runner             ExecRunner
 	HTTPClient         *http.Client
 	ImageEnsurer       ImageEnsurer
+	PortChecker        PortChecker
 	OnProgress         func(stage, message, detail string)
 }
 
@@ -46,6 +47,7 @@ type WSL2Driver struct {
 	runner             ExecRunner
 	httpClient         *http.Client
 	imageEnsurer       ImageEnsurer
+	portChecker        PortChecker
 
 	progressMu sync.RWMutex
 	onProgress func(stage, message, detail string)
@@ -94,6 +96,10 @@ func NewWSL2Driver(cfg WSL2DriverConfig) (*WSL2Driver, error) {
 			Timeout:   5 * time.Second,
 		}
 	}
+	portChecker := cfg.PortChecker
+	if portChecker == nil {
+		portChecker = defaultCheckHostPort
+	}
 	return &WSL2Driver{
 		wslPath:            wslPath,
 		distroDir:          cfg.DistroDir,
@@ -105,6 +111,7 @@ func NewWSL2Driver(cfg WSL2DriverConfig) (*WSL2Driver, error) {
 		runner:             runner,
 		httpClient:         client,
 		imageEnsurer:       cfg.ImageEnsurer,
+		portChecker:        portChecker,
 		onProgress:         cfg.OnProgress,
 	}, nil
 }
@@ -275,13 +282,30 @@ func (d *WSL2Driver) startKeepAlive() error {
 	return nil
 }
 
+func (d *WSL2Driver) preflightWSL2(ctx context.Context) error {
+	if _, _, err := d.runWSL(ctx, "--status"); err != nil {
+		return oops.In(errDomain).Wrapf(err, "WSL2 is not available; run 'wsl --install' in PowerShell as Administrator, reboot, and retry")
+	}
+	return nil
+}
+
 // Start imports the WSL2 distro if not installed, starts a single keep-alive process, and waits for healthz.
 func (d *WSL2Driver) Start(ctx context.Context, cfg VMConfig) error {
 	cfg = cfg.WithDefaults()
 
+	if err := d.preflightWSL2(ctx); err != nil {
+		return err
+	}
+
 	status, err := d.Status(ctx)
 	if err != nil {
 		return err
+	}
+
+	if status.State != VMStateRunning {
+		if err := checkHostPorts(d.portChecker, cfg.WizardPort, cfg.GatewayPort); err != nil {
+			return err
+		}
 	}
 
 	if status.State == VMStateNotInstalled {
