@@ -24,7 +24,21 @@ var (
 	e164Pattern     = regexp.MustCompile(`^\+[1-9]\d{1,14}$`)
 )
 
-const defaultTailscaleFunnelHostname = "aerial-edge"
+const (
+	defaultTailscaleFunnelHostname = "aerial-edge"
+	aerialCorePinConfigMap         = "aerial-core-pin"
+	aerialImageTagsConfigMap       = "aerial-image-tags"
+	yamlMapTag                     = "!!map"
+	yamlSeqTag                     = "!!seq"
+)
+
+// ConfigMapGeneratorEntry describes a kustomize configMapGenerator item.
+type ConfigMapGeneratorEntry struct {
+	Name                  string   `json:"name"`
+	Namespace             string   `json:"namespace,omitempty"`
+	DisableNameSuffixHash bool     `json:"disable_name_suffix_hash,omitempty"`
+	Files                 []string `json:"files,omitempty"`
+}
 
 // RenderedAddon is the deterministic output of an addon renderer.
 type RenderedAddon struct {
@@ -38,6 +52,8 @@ type RenderedAddon struct {
 	RequireApprovalTools map[string][]string `json:"require_approval_tools,omitempty"`
 	// CallbackURLs lists any OAuth callback URLs the user must register upstream.
 	CallbackURLs []string `json:"callback_urls,omitempty"`
+	// ConfigMapGenerators lists kustomize configMapGenerator entries required by this addon.
+	ConfigMapGenerators []ConfigMapGeneratorEntry `json:"config_map_generators,omitempty"`
 }
 
 // BlueskyAccount configures a single Bluesky account served by bsky-mcp.
@@ -77,7 +93,12 @@ type TwilioAddonConfig struct {
 func RenderGoogleAddon() RenderedAddon {
 	return RenderedAddon{
 		Files: map[string]string{
-			"k8s/addons/google-mcp.yaml": renderFluxKustomization("addon-google-mcp", "./k8s/addons/google-mcp"),
+			"k8s/addons/google-mcp.yaml": renderFluxKustomizationWithPostBuild(
+				"addon-google-mcp",
+				"./k8s/addons/google-mcp",
+				[]string{aerialCorePinConfigMap, aerialImageTagsConfigMap},
+				nil,
+			),
 		},
 		SecretKeys: []string{
 			"GOOGLE_OAUTH_CLIENT_ID",
@@ -167,7 +188,7 @@ func RenderBlueskyAddon(accounts []BlueskyAccount) (RenderedAddon, error) {
 			"k8s/addons/bsky-mcp.yaml": renderFluxKustomizationWithPostBuild(
 				"addon-bsky-mcp",
 				"./k8s/addons/bsky-mcp",
-				[]string{"aerial-core-pin", "aerial-image-tags"},
+				[]string{aerialCorePinConfigMap, aerialImageTagsConfigMap},
 				nil,
 			),
 			"services/bsky-mcp/config.yaml": string(rawYAML),
@@ -175,6 +196,14 @@ func RenderBlueskyAddon(accounts []BlueskyAccount) (RenderedAddon, error) {
 		SecretKeys:           secrets,
 		MCPServers:           mcpServers,
 		RequireApprovalTools: approvalTools,
+		ConfigMapGenerators: []ConfigMapGeneratorEntry{
+			{
+				Name:                  "bsky-mcp-config",
+				Namespace:             "default",
+				DisableNameSuffixHash: true,
+				Files:                 []string{"config.yaml=../services/bsky-mcp/config.yaml"},
+			},
+		},
 	}, nil
 }
 
@@ -510,7 +539,7 @@ func RenderTwilioAddon(cfg TwilioAddonConfig) (RenderedAddon, error) {
 			"k8s/addons/prospera.yaml": renderFluxKustomizationWithPostBuild(
 				"addon-prospera",
 				"./k8s/addons/prospera",
-				[]string{"aerial-core-pin", "aerial-image-tags"},
+				[]string{aerialCorePinConfigMap, aerialImageTagsConfigMap},
 				substitute,
 			),
 			"services/prospera/prospera.yaml": string(rawYAML),
@@ -520,10 +549,6 @@ func RenderTwilioAddon(cfg TwilioAddonConfig) (RenderedAddon, error) {
 			"prospera": "http://prospera.aerial:8080/mcp",
 		},
 	}, nil
-}
-
-func renderFluxKustomization(name, path string) string {
-	return renderFluxKustomizationWithPostBuild(name, path, nil, nil)
 }
 
 func renderFluxKustomizationWithSubstitute(name, path string, substitute map[string]string) string {
@@ -601,7 +626,7 @@ func MergeKustomizationResources(existingYAML string, resourcePaths []string) (s
 	}
 
 	root := doc.Content[0]
-	resourcesNode, err := findOrCreateResourcesNode(root)
+	resourcesNode, err := findOrCreateTypedNode(root, "resources", yaml.SequenceNode, yamlSeqTag, "sequence", "kustomization.yaml")
 	if err != nil {
 		return "", false, err
 	}
@@ -618,11 +643,7 @@ func MergeKustomizationResources(existingYAML string, resourcePaths []string) (s
 		if _, ok := existing[p]; ok {
 			continue
 		}
-		resourcesNode.Content = append(resourcesNode.Content, &yaml.Node{
-			Kind:  yaml.ScalarNode,
-			Tag:   "!!str",
-			Value: p,
-		})
+		resourcesNode.Content = append(resourcesNode.Content, scalarStringNode(p))
 		existing[p] = struct{}{}
 		changed = true
 	}
@@ -630,29 +651,287 @@ func MergeKustomizationResources(existingYAML string, resourcePaths []string) (s
 		return existingYAML, false, nil
 	}
 
+	encoded, err := encodeYAMLDoc(&doc, "kustomization.yaml")
+	if err != nil {
+		return "", false, err
+	}
+	return encoded, true, nil
+}
+
+// MergeKustomizationConfigMapGenerators idempotently appends any missing
+// configMapGenerator entries (keyed by name) to a k8s/kustomization.yaml
+// document while preserving existing comments, ordering, and sibling blocks.
+func MergeKustomizationConfigMapGenerators(existingYAML string, entries []ConfigMapGeneratorEntry) (string, bool, error) {
+	if len(entries) == 0 {
+		return existingYAML, false, nil
+	}
+
+	doc, err := parseYAMLMappingDoc(existingYAML, "kustomization.yaml")
+	if err != nil {
+		return "", false, err
+	}
+
+	seqNode, err := findOrCreateTypedNode(doc.Content[0], "configMapGenerator", yaml.SequenceNode, yamlSeqTag, "sequence", "kustomization.yaml")
+	if err != nil {
+		return "", false, err
+	}
+
+	existing := collectGeneratorNames(seqNode)
+	changed := false
+	for _, entry := range entries {
+		name := strings.TrimSpace(entry.Name)
+		if name == "" {
+			continue
+		}
+		if _, ok := existing[name]; ok {
+			continue
+		}
+		seqNode.Content = append(seqNode.Content, buildConfigMapGeneratorNode(name, entry))
+		existing[name] = struct{}{}
+		changed = true
+	}
+	if !changed {
+		return existingYAML, false, nil
+	}
+
+	encoded, err := encodeYAMLDoc(doc, "kustomization.yaml")
+	if err != nil {
+		return "", false, err
+	}
+	return encoded, true, nil
+}
+
+func collectGeneratorNames(seqNode *yaml.Node) map[string]struct{} {
+	existing := make(map[string]struct{}, len(seqNode.Content))
+	for _, item := range seqNode.Content {
+		if item.Kind != yaml.MappingNode {
+			continue
+		}
+		if nameNode := findMappingValue(item, "name"); nameNode != nil && nameNode.Kind == yaml.ScalarNode {
+			existing[strings.TrimSpace(nameNode.Value)] = struct{}{}
+		}
+	}
+	return existing
+}
+
+func buildConfigMapGeneratorNode(name string, entry ConfigMapGeneratorEntry) *yaml.Node {
+	entryNode := &yaml.Node{Kind: yaml.MappingNode, Tag: yamlMapTag}
+	entryNode.Content = append(entryNode.Content,
+		scalarStringNode("name"), scalarStringNode(name),
+	)
+	if ns := strings.TrimSpace(entry.Namespace); ns != "" {
+		entryNode.Content = append(entryNode.Content,
+			scalarStringNode("namespace"), scalarStringNode(ns),
+		)
+	}
+	if entry.DisableNameSuffixHash {
+		optsNode := &yaml.Node{
+			Kind: yaml.MappingNode,
+			Tag:  yamlMapTag,
+			Content: []*yaml.Node{
+				scalarStringNode("disableNameSuffixHash"),
+				{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"},
+			},
+		}
+		entryNode.Content = append(entryNode.Content, scalarStringNode("options"), optsNode)
+	}
+	if filesSeq := buildNonEmptyStringSeq(entry.Files); len(filesSeq.Content) > 0 {
+		entryNode.Content = append(entryNode.Content, scalarStringNode("files"), filesSeq)
+	}
+	return entryNode
+}
+
+func buildNonEmptyStringSeq(items []string) *yaml.Node {
+	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: yamlSeqTag}
+	for _, item := range items {
+		if trimmed := strings.TrimSpace(item); trimmed != "" {
+			seq.Content = append(seq.Content, scalarStringNode(trimmed))
+		}
+	}
+	return seq
+}
+
+// MergeAddonMCPServers idempotently upserts addon MCP server entries into
+// config.yaml under mcp_servers.common while preserving existing comments,
+// sibling entries, and other top-level keys.
+func MergeAddonMCPServers(existingYAML string, mcpServers map[string]string, requireApprovalTools map[string][]string) (string, bool, error) {
+	if len(mcpServers) == 0 {
+		return existingYAML, false, nil
+	}
+
+	doc, err := parseOrInitYAMLMappingDoc(existingYAML, "config.yaml")
+	if err != nil {
+		return "", false, err
+	}
+
+	mcpServersNode, err := findOrCreateTypedNode(doc.Content[0], "mcp_servers", yaml.MappingNode, yamlMapTag, "mapping", "config.yaml")
+	if err != nil {
+		return "", false, err
+	}
+	commonNode, err := findOrCreateTypedNode(mcpServersNode, "common", yaml.MappingNode, yamlMapTag, "mapping", "config.yaml mcp_servers")
+	if err != nil {
+		return "", false, err
+	}
+
+	names := make([]string, 0, len(mcpServers))
+	for name := range mcpServers {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+
+	changed := false
+	for _, rawName := range names {
+		var updated bool
+		updated, err = upsertAddonMCPServer(commonNode, rawName, mcpServers[rawName], requireApprovalTools[rawName])
+		if err != nil {
+			return "", false, err
+		}
+		if updated {
+			changed = true
+		}
+	}
+
+	if !changed {
+		return existingYAML, false, nil
+	}
+
+	encoded, err := encodeYAMLDoc(doc, "config.yaml")
+	if err != nil {
+		return "", false, err
+	}
+	return encoded, true, nil
+}
+
+func upsertAddonMCPServer(commonNode *yaml.Node, rawName, rawURL string, rawTools []string) (bool, error) {
+	name := strings.TrimSpace(rawName)
+	serverURL := strings.TrimSpace(rawURL)
+	if name == "" || serverURL == "" {
+		return false, nil
+	}
+
+	changed := false
+	entryNode := findMappingValue(commonNode, name)
+	if entryNode == nil {
+		entryNode = &yaml.Node{Kind: yaml.MappingNode, Tag: yamlMapTag}
+		commonNode.Content = append(commonNode.Content, scalarStringNode(name), entryNode)
+		changed = true
+	} else if entryNode.Kind != yaml.MappingNode {
+		return false, oops.In(errDomain).With("server", name).Errorf("config.yaml mcp_servers.common.%s must be a YAML mapping", name)
+	}
+
+	if upsertMappingScalar(entryNode, "serverUrl", serverURL) {
+		changed = true
+	}
+	if len(rawTools) > 0 {
+		sortedTools := slices.Clone(rawTools)
+		slices.Sort(sortedTools)
+		if upsertMappingStringSeq(entryNode, "requireApprovalTools", sortedTools) {
+			changed = true
+		}
+	}
+	return changed, nil
+}
+
+func parseOrInitYAMLMappingDoc(existingYAML, docName string) (*yaml.Node, error) {
+	if strings.TrimSpace(existingYAML) == "" {
+		return &yaml.Node{
+			Kind: yaml.DocumentNode,
+			Content: []*yaml.Node{
+				{Kind: yaml.MappingNode, Tag: yamlMapTag},
+			},
+		}, nil
+	}
+	return parseYAMLMappingDoc(existingYAML, docName)
+}
+
+func parseYAMLMappingDoc(rawYAML, docName string) (*yaml.Node, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(rawYAML), &doc); err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "unmarshal %s", docName)
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return nil, oops.In(errDomain).Errorf("%s must be a YAML mapping", docName)
+	}
+	return &doc, nil
+}
+
+func findOrCreateTypedNode(parent *yaml.Node, key string, kind yaml.Kind, tag, kindLabel, docName string) (*yaml.Node, error) {
+	for i := 0; i+1 < len(parent.Content); i += 2 {
+		if parent.Content[i].Kind == yaml.ScalarNode && parent.Content[i].Value == key {
+			if parent.Content[i+1].Kind != kind {
+				return nil, oops.In(errDomain).With("key", key).Errorf("%s %s must be a YAML %s", docName, key, kindLabel)
+			}
+			return parent.Content[i+1], nil
+		}
+	}
+	node := &yaml.Node{Kind: kind, Tag: tag}
+	parent.Content = append(parent.Content, scalarStringNode(key), node)
+	return node, nil
+}
+
+func findMappingValue(m *yaml.Node, key string) *yaml.Node {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Kind == yaml.ScalarNode && m.Content[i].Value == key {
+			return m.Content[i+1]
+		}
+	}
+	return nil
+}
+
+func upsertMappingScalar(m *yaml.Node, key, value string) bool {
+	if existing := findMappingValue(m, key); existing != nil {
+		if existing.Kind == yaml.ScalarNode && existing.Value == value {
+			return false
+		}
+		*existing = *scalarStringNode(value)
+		return true
+	}
+	m.Content = append(m.Content, scalarStringNode(key), scalarStringNode(value))
+	return true
+}
+
+func upsertMappingStringSeq(m *yaml.Node, key string, values []string) bool {
+	existing := findMappingValue(m, key)
+	if existing != nil && existing.Kind == yaml.SequenceNode && stringSeqMatches(existing, values) {
+		return false
+	}
+	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: yamlSeqTag}
+	for _, v := range values {
+		seq.Content = append(seq.Content, scalarStringNode(v))
+	}
+	if existing != nil {
+		*existing = *seq
+		return true
+	}
+	m.Content = append(m.Content, scalarStringNode(key), seq)
+	return true
+}
+
+func stringSeqMatches(seq *yaml.Node, values []string) bool {
+	if len(seq.Content) != len(values) {
+		return false
+	}
+	for i, v := range values {
+		if seq.Content[i].Kind != yaml.ScalarNode || seq.Content[i].Value != v {
+			return false
+		}
+	}
+	return true
+}
+
+func scalarStringNode(v string) *yaml.Node {
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v}
+}
+
+func encodeYAMLDoc(doc *yaml.Node, docName string) (string, error) {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
-		return "", false, oops.In(errDomain).Wrapf(err, "marshal kustomization.yaml")
+	if err := enc.Encode(doc); err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "marshal %s", docName)
 	}
 	if err := enc.Close(); err != nil {
-		return "", false, oops.In(errDomain).Wrapf(err, "close kustomization.yaml encoder")
+		return "", oops.In(errDomain).Wrapf(err, "close %s encoder", docName)
 	}
-	return buf.String(), true, nil
-}
-
-func findOrCreateResourcesNode(root *yaml.Node) (*yaml.Node, error) {
-	for i := 0; i+1 < len(root.Content); i += 2 {
-		if root.Content[i].Kind == yaml.ScalarNode && root.Content[i].Value == "resources" {
-			if root.Content[i+1].Kind != yaml.SequenceNode {
-				return nil, oops.In(errDomain).New("kustomization.yaml resources must be a YAML sequence")
-			}
-			return root.Content[i+1], nil
-		}
-	}
-	keyNode := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "resources"}
-	resourcesNode := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
-	root.Content = append(root.Content, keyNode, resourcesNode)
-	return resourcesNode, nil
+	return buf.String(), nil
 }

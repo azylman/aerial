@@ -18,6 +18,26 @@ func TestRenderGoogleAddon(t *testing.T) {
 	assert.Contains(t, got.Files["k8s/addons/google-mcp.yaml"], "path: ./k8s/addons/google-mcp")
 	assert.Equal(t, []string{"GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"}, got.SecretKeys)
 	assert.Equal(t, map[string]string{"google": "http://google-mcp.aerial:8000/mcp"}, got.MCPServers)
+
+	var fluxDoc struct {
+		Spec struct {
+			PostBuild struct {
+				SubstituteFrom []struct {
+					Kind     string `yaml:"kind"`
+					Name     string `yaml:"name"`
+					Optional bool   `yaml:"optional"`
+				} `yaml:"substituteFrom"`
+			} `yaml:"postBuild"`
+		} `yaml:"spec"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(got.Files["k8s/addons/google-mcp.yaml"]), &fluxDoc))
+	require.Len(t, fluxDoc.Spec.PostBuild.SubstituteFrom, 2)
+	assert.Equal(t, "ConfigMap", fluxDoc.Spec.PostBuild.SubstituteFrom[0].Kind)
+	assert.Equal(t, "aerial-core-pin", fluxDoc.Spec.PostBuild.SubstituteFrom[0].Name)
+	assert.True(t, fluxDoc.Spec.PostBuild.SubstituteFrom[0].Optional)
+	assert.Equal(t, "ConfigMap", fluxDoc.Spec.PostBuild.SubstituteFrom[1].Kind)
+	assert.Equal(t, "aerial-image-tags", fluxDoc.Spec.PostBuild.SubstituteFrom[1].Name)
+	assert.True(t, fluxDoc.Spec.PostBuild.SubstituteFrom[1].Optional)
 }
 
 func TestRenderBlueskyAddon_MultiAccount(t *testing.T) {
@@ -78,6 +98,14 @@ func TestRenderBlueskyAddon_MultiAccount(t *testing.T) {
 		"bsky_upload_blob",
 	}, got.RequireApprovalTools["bsky-work-bot"])
 	assert.NotContains(t, got.RequireApprovalTools, "bsky-personal")
+	assert.Equal(t, []addons.ConfigMapGeneratorEntry{
+		{
+			Name:                  "bsky-mcp-config",
+			Namespace:             "default",
+			DisableNameSuffixHash: true,
+			Files:                 []string{"config.yaml=../services/bsky-mcp/config.yaml"},
+		},
+	}, got.ConfigMapGenerators)
 }
 
 func TestRenderBlueskyAddon_NormalizesMixedCaseAlias(t *testing.T) {
@@ -621,4 +649,281 @@ func TestRenderTwilioAddon_ValidationErrors(t *testing.T) {
 			assert.Error(t, err)
 		})
 	}
+}
+
+func TestMergeKustomizationConfigMapGenerators(t *testing.T) {
+	t.Parallel()
+
+	baseWithGenerator := strings.Join([]string{
+		"# Aerial cluster kustomization",
+		"apiVersion: kustomize.config.k8s.io/v1beta1",
+		"kind: Kustomization",
+		"resources:",
+		"  - cluster-overrides.yaml",
+		"configMapGenerator:",
+		"  - name: aerial-env",
+		"    literals:",
+		"      - FOO=bar",
+		"",
+	}, "\n")
+
+	bskyEntry := addons.ConfigMapGeneratorEntry{
+		Name:                  "bsky-mcp-config",
+		Namespace:             "default",
+		DisableNameSuffixHash: true,
+		Files:                 []string{"config.yaml=../services/bsky-mcp/config.yaml"},
+	}
+
+	tests := []struct {
+		name         string
+		existingYAML string
+		entries      []addons.ConfigMapGeneratorEntry
+		wantChanged  bool
+		wantContains []string
+		wantExact    string
+	}{
+		{
+			name:         "appends to existing configMapGenerator while preserving comments and sibling blocks",
+			existingYAML: baseWithGenerator,
+			entries:      []addons.ConfigMapGeneratorEntry{bskyEntry},
+			wantChanged:  true,
+			wantContains: []string{
+				"# Aerial cluster kustomization",
+				"name: aerial-env",
+				"name: bsky-mcp-config",
+				"namespace: default",
+				"disableNameSuffixHash: true",
+				"config.yaml=../services/bsky-mcp/config.yaml",
+			},
+		},
+		{
+			name:         "creates missing configMapGenerator section",
+			existingYAML: "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - base.yaml\n",
+			entries:      []addons.ConfigMapGeneratorEntry{bskyEntry},
+			wantChanged:  true,
+			wantContains: []string{
+				"configMapGenerator:",
+				"name: bsky-mcp-config",
+				"namespace: default",
+				"disableNameSuffixHash: true",
+				"config.yaml=../services/bsky-mcp/config.yaml",
+			},
+		},
+		{
+			name:         "idempotent no-op when entry name already present",
+			existingYAML: baseWithGenerator,
+			entries: []addons.ConfigMapGeneratorEntry{
+				{Name: "aerial-env", Namespace: "default", DisableNameSuffixHash: true},
+			},
+			wantChanged: false,
+			wantExact:   baseWithGenerator,
+		},
+		{
+			name:         "idempotent no-op when entries slice is empty",
+			existingYAML: baseWithGenerator,
+			entries:      nil,
+			wantChanged:  false,
+			wantExact:    baseWithGenerator,
+		},
+		{
+			name:         "skips entry with empty name",
+			existingYAML: baseWithGenerator,
+			entries:      []addons.ConfigMapGeneratorEntry{{Name: "   ", Namespace: "default"}},
+			wantChanged:  false,
+			wantExact:    baseWithGenerator,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			merged, changed, err := addons.MergeKustomizationConfigMapGenerators(tc.existingYAML, tc.entries)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantChanged, changed)
+			for _, sub := range tc.wantContains {
+				assert.Contains(t, merged, sub)
+			}
+			if tc.wantExact != "" {
+				assert.Equal(t, tc.wantExact, merged)
+			}
+		})
+	}
+}
+
+func TestMergeKustomizationConfigMapGenerators_Errors(t *testing.T) {
+	t.Parallel()
+
+	entry := []addons.ConfigMapGeneratorEntry{{Name: "bsky-mcp-config"}}
+	_, _, err := addons.MergeKustomizationConfigMapGenerators(":::bad", entry)
+	assert.Error(t, err)
+
+	_, _, err = addons.MergeKustomizationConfigMapGenerators("configMapGenerator: not-a-list\n", entry)
+	assert.Error(t, err)
+
+	_, _, err = addons.MergeKustomizationConfigMapGenerators("- just-a-list\n", entry)
+	assert.Error(t, err)
+}
+
+func TestMergeAddonMCPServers(t *testing.T) {
+	t.Parallel()
+
+	existingConfig := strings.Join([]string{
+		"# Main Aerial config",
+		"timezone: America/Los_Angeles",
+		"mcp_servers:",
+		"  common:",
+		"    kubernetes:",
+		"      serverUrl: http://kubernetes-mcp.aerial:8080/mcp",
+		"  discord:",
+		"    discord-mcp:",
+		"      serverUrl: http://discord-mcp.aerial:8080/mcp",
+		"",
+	}, "\n")
+
+	existingWithGoogle := strings.Join([]string{
+		"mcp_servers:",
+		"  common:",
+		"    google:",
+		"      serverUrl: http://google-mcp.aerial:8000/mcp",
+		"      requireApprovalTools:",
+		"        - send_gmail_message",
+		"",
+	}, "\n")
+
+	tests := []struct {
+		name                 string
+		existingYAML         string
+		mcpServers           map[string]string
+		requireApprovalTools map[string][]string
+		wantChanged          bool
+		wantContains         []string
+		wantExact            string
+	}{
+		{
+			name:         "inserts into existing mcp_servers.common while preserving siblings and comments",
+			existingYAML: existingConfig,
+			mcpServers: map[string]string{
+				"google": "http://google-mcp.aerial:8000/mcp",
+			},
+			wantChanged: true,
+			wantContains: []string{
+				"# Main Aerial config",
+				"timezone: America/Los_Angeles",
+				"kubernetes:",
+				"discord:",
+				"google:",
+				"serverUrl: http://google-mcp.aerial:8000/mcp",
+			},
+		},
+		{
+			name:         "creates missing mcp_servers when config is blank",
+			existingYAML: "",
+			mcpServers: map[string]string{
+				"prospera": "http://prospera.aerial:8080/mcp",
+			},
+			wantChanged: true,
+			wantContains: []string{
+				"mcp_servers:",
+				"common:",
+				"prospera:",
+				"serverUrl: http://prospera.aerial:8080/mcp",
+			},
+		},
+		{
+			name:         "includes sorted requireApprovalTools",
+			existingYAML: existingConfig,
+			mcpServers: map[string]string{
+				"bsky-work": "http://bsky-mcp.aerial:8080/mcp/work",
+			},
+			requireApprovalTools: map[string][]string{
+				"bsky-work": {"bsky_send_dm", "bsky_create_post"},
+			},
+			wantChanged: true,
+			wantContains: []string{
+				"bsky-work:",
+				"serverUrl: http://bsky-mcp.aerial:8080/mcp/work",
+				"requireApprovalTools:",
+				"- bsky_create_post\n        - bsky_send_dm",
+			},
+		},
+		{
+			name:         "idempotent no-op when entries already match",
+			existingYAML: existingWithGoogle,
+			mcpServers: map[string]string{
+				"google": "http://google-mcp.aerial:8000/mcp",
+			},
+			requireApprovalTools: map[string][]string{
+				"google": {"send_gmail_message"},
+			},
+			wantChanged: false,
+			wantExact:   existingWithGoogle,
+		},
+		{
+			name:         "updates existing serverUrl when changed",
+			existingYAML: existingWithGoogle,
+			mcpServers: map[string]string{
+				"google": "http://google-mcp.aerial:9000/mcp",
+			},
+			wantChanged: true,
+			wantContains: []string{
+				"serverUrl: http://google-mcp.aerial:9000/mcp",
+			},
+		},
+		{
+			name:         "updates existing requireApprovalTools when list changes",
+			existingYAML: existingWithGoogle,
+			mcpServers: map[string]string{
+				"google": "http://google-mcp.aerial:8000/mcp",
+			},
+			requireApprovalTools: map[string][]string{
+				"google": {"manage_event", "send_gmail_message"},
+			},
+			wantChanged: true,
+			wantContains: []string{
+				"- manage_event\n        - send_gmail_message",
+			},
+		},
+		{
+			name:         "idempotent no-op when mcpServers is empty",
+			existingYAML: existingConfig,
+			mcpServers:   nil,
+			wantChanged:  false,
+			wantExact:    existingConfig,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			merged, changed, err := addons.MergeAddonMCPServers(tc.existingYAML, tc.mcpServers, tc.requireApprovalTools)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantChanged, changed)
+			for _, sub := range tc.wantContains {
+				assert.Contains(t, merged, sub)
+			}
+			if tc.wantExact != "" {
+				assert.Equal(t, tc.wantExact, merged)
+			}
+		})
+	}
+}
+
+func TestMergeAddonMCPServers_Errors(t *testing.T) {
+	t.Parallel()
+
+	servers := map[string]string{"google": "http://google-mcp.aerial:8000/mcp"}
+	_, _, err := addons.MergeAddonMCPServers(":::bad", servers, nil)
+	assert.Error(t, err)
+
+	_, _, err = addons.MergeAddonMCPServers("- not-a-mapping\n", servers, nil)
+	assert.Error(t, err)
+
+	_, _, err = addons.MergeAddonMCPServers("mcp_servers: not-a-mapping\n", servers, nil)
+	assert.Error(t, err)
+
+	_, _, err = addons.MergeAddonMCPServers("mcp_servers:\n  common: not-a-mapping\n", servers, nil)
+	assert.Error(t, err)
+
+	_, _, err = addons.MergeAddonMCPServers("mcp_servers:\n  common:\n    google: not-a-mapping\n", servers, nil)
+	assert.Error(t, err)
 }
