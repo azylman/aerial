@@ -46,6 +46,7 @@ describe('createApiClient', () => {
         },
         oauth_status: { ok: true },
         oauth_status_error: 'none',
+        google_oauth_connected: true,
       }),
     );
 
@@ -56,6 +57,7 @@ describe('createApiClient', () => {
     const status = await client.getStatus();
     expect(status.mode).toBe('day2');
     expect(status.discord_bot?.username).toBe('aerial');
+    expect(status.google_oauth_connected).toBe(true);
     expect(fetchMock).toHaveBeenCalledWith(
       './api/status',
       expect.objectContaining({

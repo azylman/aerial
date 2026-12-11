@@ -191,6 +191,7 @@ type Server struct {
 	storedAppHTMLURL            string
 	storedDiscordBotToken       string
 	storedDiscordChannelID      string
+	googleOAuthConnected        bool
 	cachedDiscordBot            *discordbot.BotIdentity
 	cachedDiscordBotToken       string
 	cachedDiscordBotFailedToken string
@@ -312,6 +313,13 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if channelID := s.resolveDefaultDiscordChannelID(ctx, projectID); channelID != "" {
 		resp["discord_channel"] = s.resolveDiscordChannelInfo(ctx, projectID, channelID)
+	}
+
+	s.mu.Lock()
+	googleOAuthConnected := s.googleOAuthConnected
+	s.mu.Unlock()
+	if googleOAuthConnected {
+		resp["google_oauth_connected"] = true
 	}
 
 	if base := strings.TrimRight(strings.TrimSpace(s.deps.EgressOAuthBaseURL), "/"); base != "" {
