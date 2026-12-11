@@ -747,6 +747,86 @@ func TestListInstallationRepos(t *testing.T) {
 	}
 }
 
+func TestListInstallationRepos_PreferenceOrdering(t *testing.T) {
+	t.Parallel()
+
+	pemKey := generateTestPEM(t)
+
+	tests := []struct {
+		name     string
+		repoBody string
+		want     []githubapp.RepoSummary
+	}{
+		{
+			name:     "single aerial config beats newer non-matching repos",
+			repoBody: `{"repositories":[{"full_name":"acme/brand-new-app","created_at":"2026-06-01T12:00:00Z"},{"full_name":"acme/aerial-config","created_at":"2025-01-01T00:00:00Z"},{"full_name":"acme/older-app","created_at":"2024-01-01T00:00:00Z"}]}`,
+			want: []githubapp.RepoSummary{
+				{FullName: "acme/aerial-config", CreatedAt: "2025-01-01T00:00:00Z"},
+				{FullName: "acme/brand-new-app", CreatedAt: "2026-06-01T12:00:00Z"},
+				{FullName: "acme/older-app", CreatedAt: "2024-01-01T00:00:00Z"},
+			},
+		},
+		{
+			name:     "multiple aerial config matches mixed case and middle segment newest first",
+			repoBody: `{"repositories":[{"full_name":"acme/aerial-config","created_at":"2026-01-01T00:00:00Z"},{"full_name":"acme/Aerial-Mac-Config","created_at":"2026-03-15T10:30:00.123456Z"},{"full_name":"aerialconfig","created_at":"2026-02-01T00:00:00Z"},{"full_name":"acme/not-aerial-config","created_at":"2026-05-01T00:00:00Z"}]}`,
+			want: []githubapp.RepoSummary{
+				{FullName: "acme/Aerial-Mac-Config", CreatedAt: "2026-03-15T10:30:00.123456Z"},
+				{FullName: "aerialconfig", CreatedAt: "2026-02-01T00:00:00Z"},
+				{FullName: "acme/aerial-config", CreatedAt: "2026-01-01T00:00:00Z"},
+				{FullName: "acme/not-aerial-config", CreatedAt: "2026-05-01T00:00:00Z"},
+			},
+		},
+		{
+			name:     "no aerial config matches ordered newest first",
+			repoBody: `{"repositories":[{"full_name":"acme/alpha","created_at":"2025-01-01T00:00:00Z"},{"full_name":"acme/charlie","created_at":"2026-04-01T00:00:00Z"},{"full_name":"acme/bravo","created_at":"2026-02-01T00:00:00Z"}]}`,
+			want: []githubapp.RepoSummary{
+				{FullName: "acme/charlie", CreatedAt: "2026-04-01T00:00:00Z"},
+				{FullName: "acme/bravo", CreatedAt: "2026-02-01T00:00:00Z"},
+				{FullName: "acme/alpha", CreatedAt: "2025-01-01T00:00:00Z"},
+			},
+		},
+		{
+			name:     "missing and invalid timestamps sort after valid and tie-break by full name",
+			repoBody: `{"repositories":[{"full_name":"acme/zeta","created_at":""},{"full_name":"acme/alpha","created_at":"not-a-timestamp"},{"full_name":"acme/beta","created_at":"2026-01-01T00:00:00Z"},{"full_name":"acme/aardvark","created_at":"2026-01-01T00:00:00Z"}]}`,
+			want: []githubapp.RepoSummary{
+				{FullName: "acme/aardvark", CreatedAt: "2026-01-01T00:00:00Z"},
+				{FullName: "acme/beta", CreatedAt: "2026-01-01T00:00:00Z"},
+				{FullName: "acme/alpha", CreatedAt: "not-a-timestamp"},
+				{FullName: "acme/zeta", CreatedAt: ""},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodPost && r.URL.Path == "/app/installations/99/access_tokens":
+					w.WriteHeader(http.StatusCreated)
+					_, _ = w.Write([]byte(`{"token":"ghs_test_token","expires_at":"2099-01-01T00:00:00Z"}`))
+				case r.Method == http.MethodGet && r.URL.Path == "/installation/repositories":
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(tc.repoBody))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			got, err := githubapp.ListInstallationRepos(t.Context(), githubapp.ConfigPROptions{
+				AppID:          12,
+				InstallationID: 99,
+				PrivateKeyPEM:  pemKey,
+				APIBaseURL:     srv.URL,
+				HTTPClient:     srv.Client(),
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestDiscoverInstallations_TransportErrorAndNilClient(t *testing.T) {
 	t.Parallel()
 

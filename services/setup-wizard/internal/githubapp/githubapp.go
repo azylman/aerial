@@ -406,7 +406,9 @@ func DiscoverInstallations(ctx context.Context, opts DiscoveryOptions) ([]Instal
 }
 
 // ListInstallationRepos mints a short-lived installation token and returns the
-// repositories accessible to the installation, sorted by FullName.
+// repositories accessible to the installation, preferring aerial*config
+// repositories (newest first), then remaining repositories by creation time
+// (newest first), with FullName as a deterministic tie-breaker.
 func ListInstallationRepos(ctx context.Context, opts ConfigPROptions) ([]RepoSummary, error) {
 	baseURL := strings.TrimRight(strings.TrimSpace(opts.APIBaseURL), "/")
 	if baseURL == "" {
@@ -457,10 +459,58 @@ func ListInstallationRepos(ctx context.Context, opts ConfigPROptions) ([]RepoSum
 		nextPath = nextPagePath(baseURL, headers.Get("Link"))
 	}
 
-	slices.SortFunc(repos, func(a, b RepoSummary) int {
-		return strings.Compare(a.FullName, b.FullName)
-	})
+	slices.SortFunc(repos, compareRepoPreference)
 	return repos, nil
+}
+
+func matchesAerialConfigPattern(fullName string) bool {
+	name := fullName
+	if _, after, ok := strings.CutLast(fullName, "/"); ok {
+		name = after
+	}
+	name = strings.ToLower(name)
+	return strings.HasPrefix(name, "aerial") && strings.HasSuffix(name, "config")
+}
+
+func parseRepoCreatedAt(raw string) (time.Time, bool) {
+	if raw == "" {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t, true
+}
+
+func compareRepoPreference(a, b RepoSummary) int {
+	aMatch := matchesAerialConfigPattern(a.FullName)
+	bMatch := matchesAerialConfigPattern(b.FullName)
+	if aMatch != bMatch {
+		if aMatch {
+			return -1
+		}
+		return 1
+	}
+
+	aTime, aOK := parseRepoCreatedAt(a.CreatedAt)
+	bTime, bOK := parseRepoCreatedAt(b.CreatedAt)
+	if aOK != bOK {
+		if aOK {
+			return -1
+		}
+		return 1
+	}
+	if aOK && bOK {
+		if aTime.After(bTime) {
+			return -1
+		}
+		if aTime.Before(bTime) {
+			return 1
+		}
+	}
+
+	return strings.Compare(a.FullName, b.FullName)
 }
 
 func nextPagePath(baseURL, linkHeader string) string {
