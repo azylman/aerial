@@ -43,6 +43,7 @@ function createMockBridge(
     repullVMImage: vi.fn(async () => undefined),
     getPreferences: vi.fn(async () => initialPrefs),
     setPreferences: vi.fn(async (prefs: DesktopPrefs) => prefs),
+    hide: vi.fn(async () => undefined),
     quit: vi.fn(async () => undefined),
     subscribe: vi.fn((h) => {
       handlers = h;
@@ -457,5 +458,57 @@ describe('Aerial Desktop Tray App', () => {
     expect(screen.queryByText('First-Time Install')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Restart' })).toBeNull();
+  });
+
+  it('renders header Hide button, keeps it enabled while busy, and handles click and Escape', async () => {
+    let resolveStart: (() => void) | null = null;
+    const { bridge } = createMockBridge({ state: 'not_installed' });
+    (bridge.start as ReturnType<typeof vi.fn>).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStart = resolve;
+        }),
+    );
+
+    render(<App bridge={bridge} />);
+
+    const hideBtn = await screen.findByRole('button', { name: 'Hide to menu bar' });
+    expect(hideBtn.textContent).toContain('Hide');
+    expect((hideBtn as HTMLButtonElement).disabled).toBe(false);
+
+    // Clicking Install makes the app busy, but Hide stays enabled.
+    fireEvent.click(screen.getByRole('button', { name: 'Install Aerial' }));
+    expect((screen.getByRole('button', { name: 'Installing...' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((hideBtn as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(hideBtn);
+    await waitFor(() => {
+      expect(bridge.hide).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      resolveStart?.();
+    });
+  });
+
+  it('dismisses confirmReset on Escape before hiding to menu bar', async () => {
+    const { bridge } = createMockBridge({ state: 'running' });
+    render(<App bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Running');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByRole('region', { name: 'Confirm reset' })).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('region', { name: 'Confirm reset' })).toBeNull();
+    expect(bridge.hide).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => {
+      expect(bridge.hide).toHaveBeenCalledTimes(1);
+    });
   });
 });
