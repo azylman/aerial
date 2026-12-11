@@ -93,15 +93,26 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 		window.Focus()
 	})
 
+	trayIcons, err := newTrayIconSet(trayIconTemplate, true)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "build tray icon set")
+	}
+
 	systemTray := app.SystemTray.New()
-	systemTray.SetTemplateIcon(trayIconTemplate)
+	systemTray.SetTemplateIcon(trayIcons.iconForState(svc.Snapshot().Status.State))
 	systemTray.AttachWindow(window).WindowOffset(6)
 	systemTray.OnClick(func() {
 		lifecycle.OnTrayClick(window.IsVisible, systemTray.ShowWindow, systemTray.HideWindow)
 	})
 
 	syncTray := attachTrayMenu(app, systemTray, svc)
-	svc.SetEmitter(wailsEventEmitter{app: app, onStatus: syncTray})
+	svc.SetEmitter(wailsEventEmitter{
+		app: app,
+		onStatus: func(st vm.VMStatus) {
+			systemTray.SetTemplateIcon(trayIcons.iconForState(st.State))
+			syncTray(st)
+		},
+	})
 
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
 		systemTray.ShowWindow()
