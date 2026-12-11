@@ -72,7 +72,7 @@ describe('App', () => {
       { button: /Engines/i, heading: 'Choose Your AI Brain' },
       { button: /Webhooks/i, heading: 'Public Webhooks' },
       { button: /Apps/i, heading: 'Connect Your Apps' },
-      { button: /Ready/i, heading: 'Aerial is ready!' },
+      { button: /Ready/i, heading: 'Aerial is live!' },
     ];
 
     const nav = screen.getByRole('navigation');

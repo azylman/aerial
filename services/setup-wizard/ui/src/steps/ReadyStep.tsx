@@ -1,12 +1,18 @@
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore } from '../store/wizardStore';
 import './addon-ready-steps.css';
 
-type ActionState =
+type IntroState =
   | { kind: 'idle' }
-  | { kind: 'submitting' }
-  | { kind: 'success'; message: string }
+  | { kind: 'pending' }
+  | { kind: 'sent' }
+  | { kind: 'error'; message: string };
+
+type RoutinesState =
+  | { kind: 'idle' }
+  | { kind: 'pending' }
+  | { kind: 'active' }
   | { kind: 'error'; message: string };
 
 const READY_HERO_ICON = (
@@ -14,6 +20,30 @@ const READY_HERO_ICON = (
     <path d="M20 6L9 17l-5-5" />
   </svg>
 );
+
+const ITEM_CHECK_ICON = (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M20 6L9 17l-5-5" />
+  </svg>
+);
+
+const ITEM_OPTIONAL_ICON = (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="9" />
+  </svg>
+);
+
+const TIP_INFO_ICON = (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="12" cy="12" r="10" />
+    <path d="M12 16v-4" />
+    <path d="M12 8h.01" />
+  </svg>
+);
+
+function getErrorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : 'Unexpected error';
+}
 
 export default function ReadyStep() {
   const status = useWizardStore((s) => s.status);
@@ -23,74 +53,119 @@ export default function ReadyStep() {
   const discordChannelId = useWizardStore((s) => s.discordChannelId);
   const discordChannelName = useWizardStore((s) => s.discordChannelName);
   const setStep = useWizardStore((s) => s.setStep);
+  const refreshStatus = useWizardStore((s) => s.refreshStatus);
 
-  const [testState, setTestState] = useState<ActionState>({ kind: 'idle' });
-
-  const [enableHeartbeat, setEnableHeartbeat] = useState(true);
-  const [enableMorningBrief, setEnableMorningBrief] = useState(true);
-  const [routinesState, setRoutinesState] = useState<ActionState>({ kind: 'idle' });
+  const [introState, setIntroState] = useState<IntroState>({ kind: 'idle' });
+  const [routinesState, setRoutinesState] = useState<RoutinesState>({ kind: 'idle' });
+  const activatedChannelRef = useRef<string | null>(null);
 
   const targetChannel = discordChannelId.trim();
   const normalizedChannelName = discordChannelName.trim().replace(/^#+/, '');
   const channelLabel = normalizedChannelName ? `#${normalizedChannelName}` : '';
+  const tz = timezone.trim() || 'America/Los_Angeles';
 
-  async function handleTestTurn(e: FormEvent): Promise<void> {
-    e.preventDefault();
-    setTestState({ kind: 'submitting' });
+  useEffect(() => {
+    void refreshStatus();
+  }, [refreshStatus]);
+
+  const runActivation = useCallback(
+    async (channel: string): Promise<void> => {
+      setIntroState({ kind: 'pending' });
+      setRoutinesState({ kind: 'pending' });
+
+      const [introResult, heartbeatResult, briefResult] = await Promise.allSettled([
+        apiClient.runTestTurn(channel),
+        apiClient.provisionClusterHeartbeat(channel, tz),
+        apiClient.provisionMorningBrief(channel, tz, assistantName),
+      ]);
+
+      if (introResult.status === 'fulfilled') {
+        setIntroState({ kind: 'sent' });
+      } else {
+        setIntroState({ kind: 'error', message: getErrorMessage(introResult.reason) });
+      }
+
+      const routineErrors: string[] = [];
+      if (heartbeatResult.status === 'rejected') {
+        routineErrors.push(`Health alerts: ${getErrorMessage(heartbeatResult.reason)}`);
+      }
+      if (briefResult.status === 'rejected') {
+        routineErrors.push(`Morning brief: ${getErrorMessage(briefResult.reason)}`);
+      }
+
+      if (routineErrors.length === 0) {
+        setRoutinesState({ kind: 'active' });
+      } else {
+        setRoutinesState({ kind: 'error', message: routineErrors.join(' · ') });
+      }
+    },
+    [apiClient, assistantName, tz],
+  );
+
+  useEffect(() => {
+    if (!targetChannel || activatedChannelRef.current === targetChannel) {
+      return;
+    }
+    activatedChannelRef.current = targetChannel;
+    void runActivation(targetChannel);
+  }, [runActivation, targetChannel]);
+
+  async function handleResendIntro(): Promise<void> {
+    if (!targetChannel) return;
+    setIntroState({ kind: 'pending' });
     try {
-      const res = await apiClient.runTestTurn(targetChannel);
-      setTestState({
-        kind: 'success',
-        message: res.enqueued
-          ? `Onboarding chat started in ${channelLabel || `channel ${res.channel_id}`} (${res.status}).`
-          : `Onboarding chat returned status: ${res.status}.`,
-      });
+      await apiClient.runTestTurn(targetChannel);
+      setIntroState({ kind: 'sent' });
     } catch (err: unknown) {
-      setTestState({ kind: 'error', message: (err as Error).message });
+      setIntroState({ kind: 'error', message: getErrorMessage(err) });
     }
   }
 
-  async function handleEnableRoutines(e: FormEvent): Promise<void> {
-    e.preventDefault();
-    const tz = timezone.trim() || 'America/Los_Angeles';
-    setRoutinesState({ kind: 'submitting' });
-
-    const tasks: Array<Promise<{ ok: true; text: string } | { ok: false; text: string }>> = [];
-    if (enableHeartbeat) {
-      tasks.push(
-        apiClient.provisionClusterHeartbeat(targetChannel, tz).then(
-          (res) => ({ ok: true as const, text: `System health alerts: ${res.cluster_heartbeat_status}` }),
-          (err: unknown) => ({ ok: false as const, text: `System health alerts failed: ${(err as Error).message}` }),
-        ),
-      );
-    }
-    if (enableMorningBrief) {
-      tasks.push(
-        apiClient.provisionMorningBrief(targetChannel, tz, assistantName).then(
-          (res) => ({ ok: true as const, text: `Morning brief: ${res.status}` }),
-          (err: unknown) => ({ ok: false as const, text: `Morning brief failed: ${(err as Error).message}` }),
-        ),
-      );
-    }
-
-    const results = await Promise.all(tasks);
-    const hasError = results.some((r) => !r.ok);
-    const message = `${results.map((r) => r.text).join(' · ')}.`;
-    setRoutinesState(hasError ? { kind: 'error', message } : { kind: 'success', message });
+  function handleRetry(): void {
+    if (!targetChannel) return;
+    void runActivation(targetChannel);
   }
+
+  const guildId = status?.discord_channel?.guild_id?.trim() ?? '';
+  const discordHref =
+    guildId && targetChannel
+      ? `https://discord.com/channels/${guildId}/${targetChannel}`
+      : 'https://discord.com/channels/@me';
 
   const isClusterReady = Boolean(
     status?.cluster?.pods_total &&
       status.cluster.pods_total > 0 &&
       (status.cluster.pods_ready ?? 0) >= status.cluster.pods_total,
   );
-  const isFirstBootPending = status?.mode === 'first_boot' && !isClusterReady;
-  const hasGitRepo = Boolean(status?.mode_info?.has_git_repository);
+  const isServicesStarting = status?.mode === 'first_boot' && !isClusterReady;
+  const isFunnelActive = Boolean(
+    status?.funnel_fqdn || status?.configured_keys?.['TAILSCALE_AUTHKEY'],
+  );
 
-  const canEnableRoutines =
-    routinesState.kind !== 'submitting' &&
-    Boolean(targetChannel) &&
-    (enableHeartbeat || enableMorningBrief);
+  const errorParts: string[] = [];
+  if (introState.kind === 'error') {
+    errorParts.push(`Intro message: ${introState.message}`);
+  }
+  if (routinesState.kind === 'error') {
+    errorParts.push(routinesState.message);
+  }
+  const combinedError = errorParts.join(' · ');
+
+  const discordStatusCopy =
+    introState.kind === 'sent'
+      ? `${channelLabel || 'Connected'} · Intro sent`
+      : introState.kind === 'error'
+        ? `${channelLabel || 'Connected'} · Intro failed`
+        : targetChannel
+          ? `${channelLabel || 'Connected'} · Sending intro...`
+          : 'Connected';
+
+  const routinesStatusCopy =
+    routinesState.kind === 'active'
+      ? 'Health alerts + 8 AM brief'
+      : routinesState.kind === 'error'
+        ? 'Activation failed'
+        : 'Activating...';
 
   return (
     <section className="screen-card screen-card-centered" aria-labelledby="step-ready-heading">
@@ -99,143 +174,129 @@ export default function ReadyStep() {
           {READY_HERO_ICON}
         </div>
         <h1 id="step-ready-heading" className="screen-title">
-          {isFirstBootPending ? `${assistantName} setup saved` : `${assistantName} is ready!`}
+          {assistantName} is live!
         </h1>
         <p className="screen-subtitle">
-          {isFirstBootPending
-            ? 'Finish linking your config repository or wait for core cluster services to finish starting before launching onboarding chat and routines.'
-            : 'Start an onboarding chat in Discord or enable starter routines below.'}
+          We sent an intro message to {channelLabel || 'your default Discord channel'}. Head over to
+          Discord to start chatting, or close this window anytime.
         </p>
       </div>
 
-      {isFirstBootPending ? (
-        <div className="ready-pending-banner">
-          <StatusBanner
-            variant="info"
-            message={
-              hasGitRepo
-                ? 'Core cluster services are still starting up. Onboarding chat and routines will activate once services are ready.'
-                : 'Your config repository is not linked yet. Link it in Step 3 so core cluster services can start.'
-            }
-          />
-          {!hasGitRepo ? (
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setStep(3)}>
-              Link Config Repo in Step 3
-            </button>
-          ) : null}
+      <div className="ready-cta-row">
+        <a
+          href={discordHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="btn btn-primary"
+        >
+          {channelLabel ? `Open ${channelLabel} in Discord` : 'Open Discord'}
+        </a>
+        <a href="/console/" className="btn btn-secondary">
+          Open Console
+        </a>
+      </div>
+
+      {combinedError ? (
+        <div className="ready-error-row">
+          <StatusBanner variant="error" message={combinedError} />
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={handleRetry}
+            disabled={introState.kind === 'pending' || routinesState.kind === 'pending'}
+          >
+            Retry
+          </button>
         </div>
       ) : null}
 
-      <div className="ready-cards-stack">
-        <form className="ready-card" onSubmit={(e) => void handleTestTurn(e)}>
-          <div className="ready-card-header">
-            <strong>Start Onboarding Chat in Discord</strong>
-            <span className="badge badge-info">Onboarding</span>
-          </div>
-          <p className="ready-card-desc">
-            {targetChannel
-              ? `${assistantName} will introduce itself in ${channelLabel || 'your default Discord channel'}, walk through routines and apps, and personalize its tone.`
-              : 'Set a Default Discord Channel ID in Step 2 to start your onboarding chat or enable starter routines.'}
-          </p>
-          <div className="ready-channel-row">
-            {targetChannel ? (
-              <>
-                <span className="ready-channel-meta">
-                  Channel{' '}
-                  {channelLabel ? (
-                    <strong className="inline-channel-name" title={targetChannel}>
-                      {channelLabel}
-                    </strong>
-                  ) : (
-                    <code className="inline-channel-id">{targetChannel}</code>
-                  )}
-                  {' · '}
-                  <button type="button" className="text-link-btn" onClick={() => setStep(2)}>
-                    Change
-                  </button>
-                </span>
-                <button
-                  type="submit"
-                  className="btn btn-primary btn-sm"
-                  disabled={testState.kind === 'submitting'}
-                >
-                  {testState.kind === 'submitting' ? 'Starting...' : 'Start Onboarding Chat'}
-                </button>
-              </>
-            ) : (
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setStep(2)}>
-                Set Channel ID in Step 2
-              </button>
-            )}
-          </div>
-          {testState.kind === 'success' ? (
-            <StatusBanner variant="success" message={testState.message} />
-          ) : null}
-          {testState.kind === 'error' ? (
-            <StatusBanner variant="error" message={testState.message} />
-          ) : null}
-        </form>
+      <div className="ready-summary-panel">
+        <div className="ready-summary-header">
+          <span className="ready-summary-title">What&apos;s Active</span>
+          <span className={isServicesStarting ? 'badge badge-info' : 'badge badge-ok'}>
+            {isServicesStarting ? 'Services starting' : 'All systems ready'}
+          </span>
+        </div>
 
-        <form className="ready-card" onSubmit={(e) => void handleEnableRoutines(e)}>
-          <div className="ready-card-header">
-            <strong>Starter Routines</strong>
-            <span className="badge badge-ok">Uses your timezone</span>
-          </div>
-          <p className="ready-card-desc">
-            Toggle the background routines you want delivered to{' '}
-            {channelLabel || 'your default Discord channel'}.
-          </p>
-          <div className="switch-group">
-            <label className="switch-row">
-              <span className="switch-copy">
-                <span className="switch-label">System Health Alerts</span>
-                <span className="switch-desc">
-                  Checks every 2 hours for firing alerts or service errors — stays silent when healthy.
-                </span>
+        <ul className="ready-summary-grid">
+          <li className="ready-summary-item">
+            <span className="ready-item-check" aria-hidden="true">
+              {ITEM_CHECK_ICON}
+            </span>
+            <div className="ready-item-copy">
+              <span className="ready-item-title">Discord Bot</span>
+              <span className="ready-item-desc">{discordStatusCopy}</span>
+            </div>
+          </li>
+
+          <li className="ready-summary-item">
+            <span className="ready-item-check" aria-hidden="true">
+              {ITEM_CHECK_ICON}
+            </span>
+            <div className="ready-item-copy">
+              <span className="ready-item-title">Config Repo</span>
+              <span className="ready-item-desc">Synced with GitHub</span>
+            </div>
+          </li>
+
+          <li className="ready-summary-item">
+            <span
+              className={isFunnelActive ? 'ready-item-check' : 'ready-item-check ready-item-check-muted'}
+              aria-hidden="true"
+            >
+              {isFunnelActive ? ITEM_CHECK_ICON : ITEM_OPTIONAL_ICON}
+            </span>
+            <div className="ready-item-copy">
+              <span className="ready-item-title">Tailscale Funnel</span>
+              <span className="ready-item-desc">
+                {isFunnelActive ? 'HTTPS webhooks active' : 'Optional · Not configured'}
               </span>
-              <span className="switch">
-                <input
-                  type="checkbox"
-                  checked={enableHeartbeat}
-                  onChange={(e) => setEnableHeartbeat(e.target.checked)}
-                />
-                <span className="switch-track" aria-hidden="true" />
-              </span>
-            </label>
-            <label className="switch-row">
-              <span className="switch-copy">
-                <span className="switch-label">Morning Brief (daily at 8:00 AM)</span>
-                <span className="switch-desc">
-                  Daily summary of today&apos;s calendar, priority unread emails, and open reminders or tasks.
-                </span>
-              </span>
-              <span className="switch">
-                <input
-                  type="checkbox"
-                  checked={enableMorningBrief}
-                  onChange={(e) => setEnableMorningBrief(e.target.checked)}
-                />
-                <span className="switch-track" aria-hidden="true" />
-              </span>
-            </label>
-          </div>
-          {routinesState.kind === 'success' ? (
-            <StatusBanner variant="success" message={routinesState.message} />
-          ) : null}
-          {routinesState.kind === 'error' ? (
-            <StatusBanner variant="error" message={routinesState.message} />
-          ) : null}
-          <div>
-            <button type="submit" className="btn btn-secondary btn-sm" disabled={!canEnableRoutines}>
-              {routinesState.kind === 'submitting' ? 'Enabling...' : 'Enable Selected Routines'}
-            </button>
-          </div>
-        </form>
+            </div>
+          </li>
+
+          <li className="ready-summary-item">
+            <span className="ready-item-check" aria-hidden="true">
+              {ITEM_CHECK_ICON}
+            </span>
+            <div className="ready-item-copy">
+              <span className="ready-item-title">Starter Routines</span>
+              <span className="ready-item-desc">{routinesStatusCopy}</span>
+            </div>
+          </li>
+        </ul>
       </div>
 
-      <button type="button" className="text-link-btn" onClick={() => setStep(6)}>
-        Connect more apps
-      </button>
+      <div className="ready-tip-bar">
+        <span className="ready-tip-icon" aria-hidden="true">
+          {TIP_INFO_ICON}
+        </span>
+        <span>
+          Want to tweak routines or tone later? Just tell {assistantName} directly in Discord.
+        </span>
+      </div>
+
+      <div className="ready-footer-links">
+        <button
+          type="button"
+          className="text-link-btn"
+          onClick={() => void handleResendIntro()}
+          disabled={!targetChannel || introState.kind === 'pending'}
+        >
+          Resend intro
+        </button>
+        <span className="ready-footer-sep" aria-hidden="true">
+          ·
+        </span>
+        <button type="button" className="text-link-btn" onClick={() => setStep(6)}>
+          Connect more apps
+        </button>
+        <span className="ready-footer-sep" aria-hidden="true">
+          ·
+        </span>
+        <button type="button" className="text-link-btn" onClick={() => setStep(1)}>
+          Re-run setup
+        </button>
+      </div>
     </section>
   );
 }

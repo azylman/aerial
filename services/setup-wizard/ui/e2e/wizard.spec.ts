@@ -130,6 +130,38 @@ async function installApiMocks(page: Page): Promise<void> {
       }),
     });
   });
+
+  await page.route('**/api/test-turn', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        enqueued: true,
+        status: 'queued',
+        channel_id: '123456789012345678',
+      }),
+    });
+  });
+
+  await page.route('**/api/heartbeat/cluster', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        cluster_heartbeat_status: 'provisioned',
+      }),
+    });
+  });
+
+  await page.route('**/api/routines/morning-brief', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        status: 'created',
+      }),
+    });
+  });
 }
 
 async function assertNoHorizontalOverflow(page: Page): Promise<void> {
@@ -183,7 +215,7 @@ test('connects cleanly, has zero native prompts, and navigates all 8 steps', asy
     { navLabel: /Engines/, heading: 'Choose Your AI Brain', stepNum: 4 },
     { navLabel: /Webhooks/, heading: 'Public Webhooks', stepNum: 5 },
     { navLabel: /Apps/, heading: 'Connect Your Apps', stepNum: 6 },
-    { navLabel: /Ready/, heading: 'is ready!', stepNum: 8 },
+    { navLabel: /Ready/, heading: 'is live!', stepNum: 8 },
   ];
 
   for (const { navLabel, heading, stepNum } of stepExpectations) {

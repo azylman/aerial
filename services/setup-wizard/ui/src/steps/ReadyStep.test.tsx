@@ -6,7 +6,21 @@ import ReadyStep from './ReadyStep';
 
 function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient {
   return {
-    getStatus: vi.fn(),
+    getStatus: vi.fn().mockResolvedValue({
+      mode: 'day2',
+      mode_info: { mode: 'day2', has_git_repository: true },
+      cluster: { pods_ready: 4, pods_total: 4 },
+      configured_keys: {
+        DISCORD_BOT_TOKEN: true,
+        GITHUB_APP_PRIVATE_KEY: true,
+        GEMINI_HARNESS_API_KEY: true,
+      },
+      discord_channel: {
+        id: '111222333444555666',
+        name: 'suletta-dev',
+        guild_id: '999888777666555444',
+      },
+    }),
     verifyDiscord: vi.fn(),
     resolveDiscordChannel: vi.fn(),
     listDiscordChannels: vi.fn(),
@@ -25,7 +39,7 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
     runTestTurn: vi.fn().mockResolvedValue({
       enqueued: true,
       status: 'queued',
-      channel_id: '111222333',
+      channel_id: '111222333444555666',
     }),
     provisionClusterHeartbeat: vi.fn().mockResolvedValue({
       cluster_heartbeat_status: 'provisioned',
@@ -41,9 +55,12 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
 
 describe('ReadyStep', () => {
   beforeEach(() => {
+    window.localStorage.clear();
     useWizardStore.setState({
       apiClient: makeMockClient(),
+      status: null,
       assistantName: 'Nova',
+      timezone: 'America/Los_Angeles',
       discordChannelId: '',
       discordChannelName: '',
       currentStep: 8,
@@ -54,117 +71,7 @@ describe('ReadyStep', () => {
     cleanup();
   });
 
-  it('renders personalized heading, onboarding kickoff framing, and omits old starter prompt box', () => {
-    render(<ReadyStep />);
-
-    expect(screen.getByRole('heading', { name: 'Nova is ready!' })).toBeTruthy();
-    expect(screen.getByText('Start Onboarding Chat in Discord')).toBeTruthy();
-    expect(screen.getByText(/Start an onboarding chat in Discord or enable starter routines below\./)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Copy Starter Message' })).toBeNull();
-    expect(screen.queryByText(/I just finished setting you up\. Walk me through/)).toBeNull();
-    expect(screen.queryByLabelText('Timezone')).toBeNull();
-    expect(screen.queryByLabelText('Discord Channel ID')).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Set Channel ID in Step 2' }));
-    expect(useWizardStore.getState().currentStep).toBe(2);
-  });
-
-  it('reuses default Discord channel ID across onboarding kickoff and toggled starter routines', async () => {
-    const client = makeMockClient();
-    useWizardStore.setState({ apiClient: client, discordChannelId: '111222333' });
-
-    render(<ReadyStep />);
-
-    expect(screen.getByText('111222333')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Start Onboarding Chat' }));
-    await waitFor(() => {
-      expect(screen.getByText(/Onboarding chat started in channel 111222333/)).toBeTruthy();
-    });
-    expect(client.runTestTurn).toHaveBeenCalledWith('111222333');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Enable Selected Routines' }));
-    await waitFor(() => {
-      expect(screen.getByText('System health alerts: provisioned · Morning brief: created.')).toBeTruthy();
-    });
-    expect(client.provisionClusterHeartbeat).toHaveBeenCalledWith('111222333', expect.any(String));
-    expect(client.provisionMorningBrief).toHaveBeenCalledWith('111222333', expect.any(String), 'Nova');
-
-    // Toggle off morning brief and health alerts individually
-    const hbToggle = screen.getByLabelText(/System Health Alerts/);
-    const briefToggle = screen.getByLabelText(/Morning Brief/);
-    fireEvent.click(briefToggle);
-    fireEvent.click(hbToggle);
-    expect((screen.getByRole('button', { name: 'Enable Selected Routines' }) as HTMLButtonElement).disabled).toBe(true);
-
-    // Re-enable only morning brief
-    fireEvent.click(briefToggle);
-    fireEvent.click(screen.getByRole('button', { name: 'Enable Selected Routines' }));
-    await waitFor(() => {
-      expect(screen.getByText('Morning brief: created.')).toBeTruthy();
-    });
-  });
-
-  it('displays error banners when actions fail and supports Back navigation', async () => {
-    useWizardStore.setState({
-      apiClient: makeMockClient({
-        runTestTurn: vi.fn().mockRejectedValue(new Error('Eri offline')),
-        provisionClusterHeartbeat: vi.fn().mockRejectedValue(new Error('Haro unreachable')),
-      }),
-      discordChannelId: '111',
-    });
-
-    render(<ReadyStep />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Start Onboarding Chat' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Enable Selected Routines' }));
-
-    await waitFor(() => {
-      const alerts = screen.getAllByRole('alert');
-      expect(alerts).toHaveLength(2);
-      expect(alerts[0]?.textContent).toContain('Eri offline');
-      expect(alerts[1]?.textContent).toContain('System health alerts failed: Haro unreachable');
-      expect(alerts[1]?.textContent).toContain('Morning brief: created');
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
-    expect(useWizardStore.getState().currentStep).toBe(2);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Connect more apps' }));
-    expect(useWizardStore.getState().currentStep).toBe(6);
-  });
-
-  it('shows loading states and handles non-enqueued onboarding kickoff response', async () => {
-    let resolveTurn!: (v: { enqueued: boolean; status: string; channel_id: string }) => void;
-    let resolveHb!: (v: { cluster_heartbeat_status: string }) => void;
-
-    useWizardStore.setState({
-      apiClient: makeMockClient({
-        runTestTurn: vi.fn().mockImplementation(() => new Promise((r) => { resolveTurn = r; })),
-        provisionClusterHeartbeat: vi.fn().mockImplementation(() => new Promise((r) => { resolveHb = r; })),
-      }),
-      discordChannelId: '111',
-    });
-
-    render(<ReadyStep />);
-
-    fireEvent.click(screen.getByLabelText(/Morning Brief/));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Start Onboarding Chat' }));
-    expect(screen.getByRole('button', { name: 'Starting...' })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Enable Selected Routines' }));
-    expect(screen.getByRole('button', { name: 'Enabling...' })).toBeTruthy();
-
-    resolveTurn({ enqueued: false, status: 'skipped_active', channel_id: '111' });
-    resolveHb({ cluster_heartbeat_status: 'already_exists' });
-
-    await waitFor(() => {
-      expect(screen.getByText('Onboarding chat returned status: skipped_active.')).toBeTruthy();
-      expect(screen.getByText('System health alerts: already_exists.')).toBeTruthy();
-    });
-  });
-
-  it('displays resolved #channel-name across descriptions, meta row, and onboarding banner', async () => {
+  it('refreshes status on mount, auto-activates intro and routines once, and renders zero-form handoff', async () => {
     const client = makeMockClient();
     useWizardStore.setState({
       apiClient: client,
@@ -173,88 +80,141 @@ describe('ReadyStep', () => {
       discordChannelName: '#suletta-dev',
     });
 
-    render(<ReadyStep />);
+    const { container } = render(<ReadyStep />);
 
-    expect(
-      screen.getByText(
-        'Nova will introduce itself in #suletta-dev, walk through routines and apps, and personalize its tone.',
-      ),
-    ).toBeTruthy();
-    const channelEl = screen.getByText('#suletta-dev');
-    expect(channelEl.tagName).toBe('STRONG');
-    expect(channelEl.getAttribute('title')).toBe('111222333444555666');
-    expect(
-      screen.getByText('Toggle the background routines you want delivered to #suletta-dev.'),
-    ).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Nova is live!' })).toBeTruthy();
+    expect(container.querySelector('form')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start Onboarding Chat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Enable Selected Routines' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Link Config Repo in Step 3' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Start Onboarding Chat' }));
     await waitFor(() => {
-      expect(screen.getByText('Onboarding chat started in #suletta-dev (queued).')).toBeTruthy();
+      expect(client.getStatus).toHaveBeenCalledTimes(1);
+      expect(client.runTestTurn).toHaveBeenCalledTimes(1);
+      expect(client.provisionClusterHeartbeat).toHaveBeenCalledTimes(1);
+      expect(client.provisionMorningBrief).toHaveBeenCalledTimes(1);
     });
+
+    expect(client.runTestTurn).toHaveBeenCalledWith('111222333444555666');
+    expect(client.provisionClusterHeartbeat).toHaveBeenCalledWith('111222333444555666', 'America/Los_Angeles');
+    expect(client.provisionMorningBrief).toHaveBeenCalledWith('111222333444555666', 'America/Los_Angeles', 'Nova');
+
+    await waitFor(() => {
+      expect(screen.getByText('#suletta-dev · Intro sent')).toBeTruthy();
+      expect(screen.getByText('Health alerts + 8 AM brief')).toBeTruthy();
+    });
+
+    expect(screen.getByText('All systems ready')).toBeTruthy();
+    expect(screen.getByText('Synced with GitHub')).toBeTruthy();
+    expect(screen.getByText('Optional · Not configured')).toBeTruthy();
+    expect(screen.getByText(/Want to tweak routines or tone later\? Just tell Nova directly in Discord\./)).toBeTruthy();
+    expect(screen.queryByText(/\(queued\)/)).toBeNull();
+    expect(screen.queryByText(/\(accepted\)/)).toBeNull();
+
+    const discordLink = screen.getByRole('link', { name: 'Open #suletta-dev in Discord' });
+    expect(discordLink.getAttribute('href')).toBe('https://discord.com/channels/999888777666555444/111222333444555666');
+    expect(discordLink.getAttribute('target')).toBe('_blank');
+    expect(discordLink.getAttribute('rel')).toBe('noopener noreferrer');
+
+    const consoleLink = screen.getByRole('link', { name: 'Open Console' });
+    expect(consoleLink.getAttribute('href')).toBe('/console/');
   });
 
-  it('shows setup saved framing, Step 3 guidance, and handles deferred routines during first_boot when cluster is not ready', async () => {
+  it('falls back to Discord @me link, shows Services starting pill, and shows active Tailscale Funnel', async () => {
     const client = makeMockClient({
-      provisionClusterHeartbeat: vi.fn().mockResolvedValue({
-        cluster_heartbeat_status: 'deferred',
-      }),
-      provisionMorningBrief: vi.fn().mockResolvedValue({
-        status: 'deferred',
+      getStatus: vi.fn().mockResolvedValue({
+        mode: 'first_boot',
+        mode_info: { mode: 'first_boot', has_git_repository: true },
+        cluster: { pods_ready: 1, pods_total: 4 },
+        funnel_fqdn: 'aerial.tailnet.ts.net',
+        configured_keys: { TAILSCALE_AUTHKEY: true },
       }),
     });
     useWizardStore.setState({
       apiClient: client,
-      assistantName: 'Nova',
-      discordChannelId: '111222333',
-      status: {
-        mode: 'first_boot',
-        mode_info: { mode: 'first_boot', has_git_repository: false },
-        cluster: { pods_ready: 0, pods_total: 0 },
-      },
+      assistantName: 'Aerial',
+      discordChannelId: '',
+      discordChannelName: '',
     });
 
     render(<ReadyStep />);
 
-    expect(screen.getByRole('heading', { name: 'Nova setup saved' })).toBeTruthy();
-    expect(
-      screen.getByText(
-        'Finish linking your config repository or wait for core cluster services to finish starting before launching onboarding chat and routines.',
-      ),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(
-        'Your config repository is not linked yet. Link it in Step 3 so core cluster services can start.',
-      ),
-    ).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Enable Selected Routines' }));
     await waitFor(() => {
-      expect(screen.getByText('System health alerts: deferred · Morning brief: deferred.')).toBeTruthy();
+      expect(screen.getByText('Services starting')).toBeTruthy();
+      expect(screen.getByText('HTTPS webhooks active')).toBeTruthy();
     });
-    expect(screen.queryByRole('alert')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Link Config Repo in Step 3' }));
-    expect(useWizardStore.getState().currentStep).toBe(3);
+    const discordLink = screen.getByRole('link', { name: 'Open Discord' });
+    expect(discordLink.getAttribute('href')).toBe('https://discord.com/channels/@me');
+    expect(client.runTestTurn).not.toHaveBeenCalled();
   });
 
-  it('shows cluster starting banner without Step 3 button when repo is linked in first_boot', () => {
+  it('renders error banner with Retry button on failure without hiding layout', async () => {
+    const runTestTurn = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Eri offline'))
+      .mockResolvedValueOnce({ enqueued: true, status: 'queued', channel_id: '111' });
+    const provisionClusterHeartbeat = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Haro unreachable'))
+      .mockResolvedValueOnce({ cluster_heartbeat_status: 'provisioned' });
+
+    const client = makeMockClient({
+      runTestTurn,
+      provisionClusterHeartbeat,
+    });
     useWizardStore.setState({
-      assistantName: 'Nova',
-      status: {
-        mode: 'first_boot',
-        mode_info: { mode: 'first_boot', has_git_repository: true },
-        cluster: { pods_ready: 1, pods_total: 4 },
-      },
+      apiClient: client,
+      discordChannelId: '111',
+      discordChannelName: 'general',
     });
 
     render(<ReadyStep />);
 
-    expect(screen.getByRole('heading', { name: 'Nova setup saved' })).toBeTruthy();
-    expect(
-      screen.getByText(
-        'Core cluster services are still starting up. Onboarding chat and routines will activate once services are ready.',
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Link Config Repo in Step 3' })).toBeNull();
+    await waitFor(() => {
+      const alert = screen.getByRole('alert');
+      expect(alert.textContent).toContain('Intro message: Eri offline');
+      expect(alert.textContent).toContain('Health alerts: Haro unreachable');
+    });
+
+    expect(screen.getByRole('heading', { name: 'Nova is live!' })).toBeTruthy();
+    expect(screen.getByText('#general · Intro failed')).toBeTruthy();
+    expect(screen.getByText('Activation failed')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByText('#general · Intro sent')).toBeTruthy();
+      expect(screen.getByText('Health alerts + 8 AM brief')).toBeTruthy();
+    });
+    expect(runTestTurn).toHaveBeenCalledTimes(2);
+    expect(provisionClusterHeartbeat).toHaveBeenCalledTimes(2);
+  });
+
+  it('supports Resend intro and footer navigation links', async () => {
+    const client = makeMockClient();
+    useWizardStore.setState({
+      apiClient: client,
+      discordChannelId: '111222333',
+      discordChannelName: 'ops',
+    });
+
+    render(<ReadyStep />);
+
+    await waitFor(() => {
+      expect(client.runTestTurn).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resend intro' }));
+    await waitFor(() => {
+      expect(client.runTestTurn).toHaveBeenCalledTimes(2);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Connect more apps' }));
+    expect(useWizardStore.getState().currentStep).toBe(6);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Re-run setup' }));
+    expect(useWizardStore.getState().currentStep).toBe(1);
   });
 });
