@@ -465,7 +465,7 @@ describe('AddonConfigStep', () => {
 
     expect(screen.getByRole('heading', { name: 'Add Your Own' })).toBeTruthy();
     expect(screen.getByText('Ask GundamBot to add it')).toBeTruthy();
-    expect(screen.getByText(/@GundamBot Connect my Notion workspace/)).toBeTruthy();
+    expect(screen.getByText('@GundamBot how do I give you access to Notion?')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy Prompt' }));
