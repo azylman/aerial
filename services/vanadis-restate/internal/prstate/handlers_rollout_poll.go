@@ -180,24 +180,7 @@ func (s *PRObjectService) evaluateKustomizationWorkloads(
 
 	commitSHA := firstNonEmptyString(st.MergeSHA, st.HeadSHA)
 	expectedJobs := serviceJobsForRollout(st.Jobs, st.KustomizationRequests)
-	var includedCommits []string
-	if s.github != nil && commitSHA != "" {
-		gh := journaled(ctx, s.github)
-		tags := CandidateDescendantTags(workloads, commitSHA, expectedJobs)
-		slices.Sort(tags)
-		for _, tag := range tags {
-			ok, gerr := gh.RevisionIncludes(ctx, st.Repo, tag, commitSHA)
-			if gerr != nil {
-				if gerr.RetryAfter > retryDelay {
-					retryDelay = gerr.RetryAfter
-				}
-				continue
-			}
-			if ok {
-				includedCommits = append(includedCommits, tag)
-			}
-		}
-	}
+	includedCommits, retryDelay := s.resolveIncludedCommits(ctx, st.Repo, workloads, commitSHA, expectedJobs)
 
 	var since time.Time
 	if parsed, parseErr := time.Parse(time.RFC3339Nano, rec.RequestedAt); parseErr == nil {
@@ -220,7 +203,11 @@ func (s *PRObjectService) evaluateKustomizationWorkloads(
 		return true, 0
 	}
 
-	jobsAdded := st.MarkJobsDeployed(readyJobs)
+	deployedJobs := readyJobs
+	if done {
+		deployedJobs = append(slices.Clone(readyJobs), ref.Name)
+	}
+	jobsAdded := st.MarkJobsDeployed(deployedJobs)
 	kustAdded := false
 	if done {
 		kustAdded = st.MarkKustomizationsDeployed([]string{ref.Name})
@@ -282,6 +269,34 @@ func (s *PRObjectService) evaluateKustomizationWorkloads(
 	}
 
 	return false, retryDelay
+}
+
+func (s *PRObjectService) resolveIncludedCommits(
+	ctx restate.ObjectContext,
+	repo string,
+	workloads []WorkloadRollout,
+	commitSHA string,
+	expectedJobs []string,
+) (includedCommits []string, retryDelay time.Duration) {
+	if s.github == nil || commitSHA == "" {
+		return nil, 0
+	}
+	gh := journaled(ctx, s.github)
+	tags := CandidateDescendantTags(workloads, commitSHA, expectedJobs)
+	slices.Sort(tags)
+	for _, tag := range tags {
+		ok, gerr := gh.RevisionIncludes(ctx, repo, tag, commitSHA)
+		if gerr != nil {
+			if gerr.RetryAfter > retryDelay {
+				retryDelay = gerr.RetryAfter
+			}
+			continue
+		}
+		if ok {
+			includedCommits = append(includedCommits, tag)
+		}
+	}
+	return includedCommits, retryDelay
 }
 
 func serviceJobsForRollout(jobs []string, requests map[string]KustomizationRequest) []string {

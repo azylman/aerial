@@ -373,6 +373,66 @@ func TestPRObjectService_HandleMainWorkflowRun_ReleaseWorkflowAndNoDeploy(t *tes
 	})
 }
 
+func TestPRObjectService_HandleMainWorkflowRun_ReleaseWorkflowCancelled(t *testing.T) {
+	t.Parallel()
+	t.Run("cancelled local-vm-image release workflow completes deploy when kustomizations are done", func(t *testing.T) {
+		t.Parallel()
+		seed := svcRow("h1", "m1", RegistryStatusDeploying, TerminalMerged)
+		seed.TargetID = "123456789012345678"
+		seed.Jobs = []string{"core", "local-vm-image"}
+		seed.ReleaseWorkflows = []string{"local-vm-image"}
+		seed.KustomizationRequests = map[string]KustomizationRequest{"core": {Namespace: "flux-system", RequestedAt: "2026-01-01T00:00:00Z"}}
+		seed.DeployedKustomizations = []string{"core"}
+		seed.DeployedJobs = []string{"core"}
+		mc, rec := newStateMock(t, seed)
+		stubRun(mc, true)
+		pub := &fakeFactPublisher{}
+		err := NewPRObjectService().WithFactPublisher(pub).HandleMainWorkflowRun(restate.WithMockContext(mc), MainWorkflowRunEvent{
+			Repo:         "azylman/aerial",
+			PRNumber:     101,
+			HeadSHA:      "m1",
+			WorkflowPath: ".github/workflows/local-vm-image.yml",
+			Status:       "completed",
+			Conclusion:   "cancelled",
+			DefaultOwner: true,
+		})
+		require.NoError(t, err)
+		require.NotNil(t, rec.saved)
+		assert.Contains(t, rec.saved.CompletedReleaseWorkflows, "local-vm-image")
+		assert.Contains(t, rec.saved.DeployedJobs, "local-vm-image")
+		assert.Equal(t, RegistryStatusDeployed, rec.saved.Status)
+		published := pub.Calls()
+		events := make([]string, 0, len(published))
+		for _, c := range published {
+			events = append(events, c.fact.Event)
+		}
+		assert.Contains(t, events, "rollout_updated")
+		assert.Contains(t, events, "deploy_success")
+	})
+
+	t.Run("cancelled non-release workflow is a no-op", func(t *testing.T) {
+		t.Parallel()
+		seed := svcRow("h1", "m1", RegistryStatusDeploying, TerminalMerged)
+		seed.TargetID = "123456789012345678"
+		seed.Jobs = []string{"ci"}
+		mc, rec := newStateMock(t, seed)
+		stubRun(mc, true)
+		pub := &fakeFactPublisher{}
+		err := NewPRObjectService().WithFactPublisher(pub).HandleMainWorkflowRun(restate.WithMockContext(mc), MainWorkflowRunEvent{
+			Repo:         "azylman/aerial",
+			PRNumber:     101,
+			HeadSHA:      "m1",
+			WorkflowPath: ".github/workflows/ci.yml",
+			Status:       "completed",
+			Conclusion:   "cancelled",
+			DefaultOwner: true,
+		})
+		require.NoError(t, err)
+		assert.Nil(t, rec.saved)
+		assert.Empty(t, pub.Calls())
+	})
+}
+
 func TestPRObjectService_HandleMainWorkflowRun_ImagePromotionAndRefresh(t *testing.T) {
 	t.Parallel()
 	t.Run("HandleMainWorkflowRun success promotes resolved images and records build metadata", func(t *testing.T) {

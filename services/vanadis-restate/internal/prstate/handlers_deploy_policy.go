@@ -321,34 +321,40 @@ func (s *PRObjectService) HandleMainWorkflowRun(ctx restate.ObjectContext, ev Ma
 
 	switch ev.Conclusion {
 	case "failure", "timed_out":
-		if prwire.IsGateAggregatorCheck(ev.WorkflowName) {
-			return nil
-		}
-		if ev.RunAttempt == 1 && ev.RunID > 0 {
-			restate.ObjectSend(ctx, prwire.RepoObjectServiceName, prwire.RepoObjectKey(ev.Repo), prwire.RepoHandlerWorkflowRerun).
-				Send(RepoEvent{Repo: ev.Repo, PRNumber: ev.PRNumber, HeadSHA: ev.HeadSHA, CheckName: ev.WorkflowName, RunID: ev.RunID})
-			return nil
-		}
-		details := fmt.Sprintf("Workflow %q concluded with %s", ev.WorkflowName, ev.Conclusion)
-		st.DisarmDeployFailure()
-		st.ApplyRegistryDeployFailed(details)
-		st.RolloutPollActive = false
-		restate.Set(ctx, s.stateKey, st)
-		s.afterCommit(ctx, st)
-		s.runFacts(ctx, st, []prwire.PRLifecycleEvent{{
-			Event: deployEventFailed, Repo: ev.Repo, PRNumber: ev.PRNumber, Branch: st.Branch,
-			HeadSHA: ev.HeadSHA, MergeSHA: ev.HeadSHA, Status: deployEventFailed, Details: details,
-			TargetID: st.TargetID, Quiet: isDependabotBranch(st.Branch), OccurredAt: now,
-		}})
+		s.handleMainWorkflowFailure(ctx, st, ev, now)
 		return nil
-	case "success":
+	case "cancelled", "success":
 		if jobName, ok := releaseWorkflowJobName(ev.Repo, ev.WorkflowPath); ok {
 			s.completeReleaseWorkflow(ctx, st, ev.HeadSHA, jobName, now)
 			return nil
 		}
-		s.resolveAndPromoteWorkflowImages(ctx, st, ev, now)
+		if ev.Conclusion == "success" {
+			s.resolveAndPromoteWorkflowImages(ctx, st, ev, now)
+		}
 	}
 	return nil
+}
+
+func (s *PRObjectService) handleMainWorkflowFailure(ctx restate.ObjectContext, st *PRState, ev MainWorkflowRunEvent, now time.Time) {
+	if prwire.IsGateAggregatorCheck(ev.WorkflowName) {
+		return
+	}
+	if ev.RunAttempt == 1 && ev.RunID > 0 {
+		restate.ObjectSend(ctx, prwire.RepoObjectServiceName, prwire.RepoObjectKey(ev.Repo), prwire.RepoHandlerWorkflowRerun).
+			Send(RepoEvent{Repo: ev.Repo, PRNumber: ev.PRNumber, HeadSHA: ev.HeadSHA, CheckName: ev.WorkflowName, RunID: ev.RunID})
+		return
+	}
+	details := fmt.Sprintf("Workflow %q concluded with %s", ev.WorkflowName, ev.Conclusion)
+	st.DisarmDeployFailure()
+	st.ApplyRegistryDeployFailed(details)
+	st.RolloutPollActive = false
+	restate.Set(ctx, s.stateKey, st)
+	s.afterCommit(ctx, st)
+	s.runFacts(ctx, st, []prwire.PRLifecycleEvent{{
+		Event: deployEventFailed, Repo: ev.Repo, PRNumber: ev.PRNumber, Branch: st.Branch,
+		HeadSHA: ev.HeadSHA, MergeSHA: ev.HeadSHA, Status: deployEventFailed, Details: details,
+		TargetID: st.TargetID, Quiet: isDependabotBranch(st.Branch), OccurredAt: now,
+	}})
 }
 
 func (s *PRObjectService) completeReleaseWorkflow(ctx restate.ObjectContext, st *PRState, headSHA, jobName string, now time.Time) {
