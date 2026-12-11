@@ -817,3 +817,141 @@ func TestLimaDriver_StartStreamingProgress(t *testing.T) {
 		{stage: "waiting_cluster", message: "Starting k3s and Setup Wizard...", detail: "Waiting for Setup Wizard health check (attempt 2)..."},
 	}, got)
 }
+
+func TestLimaDriver_StartWithoutImagePath(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	tests := []struct {
+		name        string
+		results     []stubRunnerResult
+		cfg         VMConfig
+		wantErrText string
+		wantCalls   [][]string
+	}{
+		{
+			name: "stopped VM matching profile skips image and yaml",
+			results: []stubRunnerResult{
+				{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Stopped\",\"cpus\":4,\"memory\":10737418240}\n")},
+				{stdout: []byte("")},
+			},
+			cfg: DefaultVMConfig(),
+			wantCalls: [][]string{
+				{"list", "--json"},
+				{"start", "--tty=false", "aerial"},
+			},
+		},
+		{
+			name: "stopped VM with changed profile applies edit without image",
+			results: []stubRunnerResult{
+				{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Stopped\",\"cpus\":4,\"memory\":10737418240}\n")},
+				{stdout: []byte("")},
+				{stdout: []byte("")},
+			},
+			cfg: CompactVMConfig(),
+			wantCalls: [][]string{
+				{"list", "--json"},
+				{"edit", "--cpus", "2", "--memory", "8", "aerial"},
+				{"start", "--tty=false", "aerial"},
+			},
+		},
+		{
+			name: "running VM skips image and yaml",
+			results: []stubRunnerResult{
+				{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Running\",\"cpus\":4,\"memory\":10737418240}\n")},
+			},
+			cfg: DefaultVMConfig(),
+			wantCalls: [][]string{
+				{"list", "--json"},
+			},
+		},
+		{
+			name: "not installed VM still requires image path",
+			results: []stubRunnerResult{
+				{stdout: []byte("")},
+			},
+			cfg:         DefaultVMConfig(),
+			wantErrText: "image path is empty",
+			wantCalls: [][]string{
+				{"list", "--json"},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			limaHome := filepath.Join(t.TempDir(), "lima")
+			runner := &stubRunner{results: tc.results}
+			d, err := NewLimaDriver(LimaDriverConfig{
+				LimaCtlPath:        "/bin/limactl",
+				LimaHome:           limaHome,
+				HealthURL:          srv.URL + "/healthz",
+				HealthPollInterval: 5 * time.Millisecond,
+				HealthTimeout:      time.Second,
+				Runner:             runner,
+				HTTPClient:         srv.Client(),
+			})
+			require.NoError(t, err)
+
+			err = d.Start(t.Context(), tc.cfg)
+			if tc.wantErrText != "" {
+				require.ErrorContains(t, err, tc.wantErrText)
+			} else {
+				require.NoError(t, err)
+			}
+
+			gotCalls := make([][]string, len(runner.calls))
+			for i, call := range runner.calls {
+				gotCalls[i] = call.args
+			}
+			assert.Equal(t, tc.wantCalls, gotCalls)
+			_, statErr := os.Stat(filepath.Join(limaHome, "aerial.yaml"))
+			assert.ErrorIs(t, statErr, os.ErrNotExist)
+		})
+	}
+}
+
+func TestLimaDriver_RestartExistingWithoutImage(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	limaHome := filepath.Join(t.TempDir(), "lima")
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			{}, // Stop
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Stopped\",\"cpus\":4,\"memory\":10737418240}\n")}, // Status
+			{}, // edit
+			{}, // start
+		},
+	}
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath:        "/bin/limactl",
+		LimaHome:           limaHome,
+		HealthURL:          srv.URL + "/healthz",
+		HealthPollInterval: 5 * time.Millisecond,
+		HealthTimeout:      time.Second,
+		Runner:             runner,
+		HTTPClient:         srv.Client(),
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, d.Restart(t.Context(), CompactVMConfig()))
+	require.Len(t, runner.calls, 4)
+	assert.Equal(t, []string{"stop", "aerial"}, runner.calls[0].args)
+	assert.Equal(t, []string{"list", "--json"}, runner.calls[1].args)
+	assert.Equal(t, []string{"edit", "--cpus", "2", "--memory", "8", "aerial"}, runner.calls[2].args)
+	assert.Equal(t, []string{"start", "--tty=false", "aerial"}, runner.calls[3].args)
+	_, statErr := os.Stat(filepath.Join(limaHome, "aerial.yaml"))
+	assert.ErrorIs(t, statErr, os.ErrNotExist)
+}

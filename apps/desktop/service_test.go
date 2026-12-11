@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -180,7 +181,7 @@ func TestDesktopService_Validation(t *testing.T) {
 func TestDesktopService_LifecycleAndProgress(t *testing.T) {
 	t.Parallel()
 
-	driver := &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateStopped}}
+	driver := &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateNotInstalled}}
 	fetcher := &fakeImageFetcher{path: "/tmp/aerial-k3s-arm64.qcow2"}
 	emitter := newRecordingEmitter()
 
@@ -496,11 +497,11 @@ func TestDesktopService_Preferences(t *testing.T) {
 		LaunchAgent: agent,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, DesktopPrefs{AutoStartVM: true}, svc.GetPreferences())
+	assert.Equal(t, DesktopPrefs{AutoStartVM: true, ResourceProfile: ResourceProfileStandard}, svc.GetPreferences())
 
 	updated, err := svc.SetPreferences(DesktopPrefs{LaunchAtLogin: true, AutoStartVM: false})
 	require.NoError(t, err)
-	assert.Equal(t, DesktopPrefs{LaunchAtLogin: true, AutoStartVM: false}, updated)
+	assert.Equal(t, DesktopPrefs{LaunchAtLogin: true, AutoStartVM: false, ResourceProfile: ResourceProfileStandard}, updated)
 	assert.Equal(t, updated, svc.GetPreferences())
 	assert.True(t, agent.enabled)
 	assert.Equal(t, updated, store.prefs)
@@ -518,12 +519,15 @@ func TestDesktopService_Preferences(t *testing.T) {
 	require.ErrorContains(t, err, "save desktop preferences")
 	assert.Equal(t, updated, got)
 
-	// Store load error fails construction.
-	_, err = NewDesktopService(DesktopServiceConfig{
-		Driver:     &fakeVMDriver{},
-		PrefsStore: &fakePrefsStore{loadErr: errors.New("corrupt")},
+	// Store load error falls back to defaults rather than failing startup.
+	fallbackSvc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         &fakeVMDriver{},
+		PrefsStore:     &fakePrefsStore{loadErr: errors.New("corrupt")},
+		InitialProfile: ResourceProfileCompact,
 	})
-	require.ErrorContains(t, err, "load desktop preferences")
+	require.NoError(t, err)
+	assert.Equal(t, DesktopPrefs{ResourceProfile: ResourceProfileCompact}, fallbackSvc.GetPreferences())
+	assert.Equal(t, ResourceProfileCompact, fallbackSvc.ResourceProfile())
 }
 
 type reportingFakeDriver struct {
@@ -572,7 +576,7 @@ func TestDesktopService_StartingStateGuardAndLifecycleProgress(t *testing.T) {
 	emitter := newRecordingEmitter()
 	driver := &reportingFakeDriver{
 		fakeVMDriver: fakeVMDriver{
-			status: vm.VMStatus{State: vm.VMStateRunning},
+			status: vm.VMStatus{State: vm.VMStateNotInstalled},
 		},
 		startProgress: []struct{ stage, message, detail string }{
 			{stage: "booting", message: "Booting Aerial VM...", detail: "Starting VM"},
@@ -594,6 +598,9 @@ func TestDesktopService_StartingStateGuardAndLifecycleProgress(t *testing.T) {
 
 	var statusDuringStart vm.VMState
 	driver.onStartHook = func() {
+		driver.mu.Lock()
+		driver.status = vm.VMStatus{State: vm.VMStateRunning}
+		driver.mu.Unlock()
 		st, stErr := svc.Status(t.Context())
 		require.NoError(t, stErr)
 		statusDuringStart = st.State
@@ -710,4 +717,129 @@ func TestDesktopService_Hide(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, svcWithCfg.Hide())
 	assert.Equal(t, 1, cfgHideCalls)
+}
+
+func TestDesktopService_ProfilePersistenceAcrossRelaunch(t *testing.T) {
+	t.Parallel()
+
+	prefsPath := filepath.Join(t.TempDir(), "prefs.json")
+	store := NewFilePrefsStore(prefsPath)
+
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         &fakeVMDriver{},
+		PrefsStore:     store,
+		InitialProfile: ResourceProfileStandard,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, ResourceProfileStandard, svc.ResourceProfile())
+
+	cfg, err := svc.SetResourceProfile(ResourceProfileCompact)
+	require.NoError(t, err)
+	assert.Equal(t, vm.CompactCPUs, cfg.CPUs)
+	assert.Equal(t, vm.CompactMemoryGiB, cfg.MemoryGiB)
+
+	// Toggling startup preferences without ResourceProfile preserves Compact.
+	updated, err := svc.SetPreferences(DesktopPrefs{AutoStartVM: true})
+	require.NoError(t, err)
+	assert.Equal(t, ResourceProfileCompact, updated.ResourceProfile)
+
+	// Relaunching with a new DesktopService restores Compact over InitialProfile.
+	relaunched, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         &fakeVMDriver{},
+		PrefsStore:     store,
+		InitialProfile: ResourceProfileStandard,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, ResourceProfileCompact, relaunched.ResourceProfile())
+	assert.Equal(t, DesktopPrefs{AutoStartVM: true, ResourceProfile: ResourceProfileCompact}, relaunched.GetPreferences())
+
+	// Save failure in SetResourceProfile returns an error without mutating active profile.
+	failStore := &fakePrefsStore{saveErr: errors.New("read-only fs")}
+	failSvc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:     &fakeVMDriver{},
+		PrefsStore: failStore,
+	})
+	require.NoError(t, err)
+	_, err = failSvc.SetResourceProfile(ResourceProfileCompact)
+	require.ErrorContains(t, err, "save resource profile preference")
+	assert.Equal(t, ResourceProfileStandard, failSvc.ResourceProfile())
+}
+
+func TestDesktopService_ConcurrentLifecycleRejection(t *testing.T) {
+	t.Parallel()
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	driver := &reportingFakeDriver{
+		fakeVMDriver: fakeVMDriver{
+			status: vm.VMStatus{State: vm.VMStateStopped},
+		},
+		onStartHook: func() {
+			close(started)
+			<-release
+		},
+	}
+
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         driver,
+		Fetcher:        &fakeImageFetcher{path: "/tmp/aerial.qcow2"},
+		ReleaseVersion: "v1.0.0",
+		ImageDir:       t.TempDir(),
+	})
+	require.NoError(t, err)
+
+	startErrCh := make(chan error, 1)
+	go func() {
+		startErrCh <- svc.Start(t.Context())
+	}()
+
+	<-started
+	assert.Equal(t, "start", svc.Snapshot().ActiveOp)
+
+	require.ErrorContains(t, svc.Start(t.Context()), "already in progress")
+	require.ErrorContains(t, svc.Stop(t.Context()), "already in progress")
+	require.ErrorContains(t, svc.Restart(t.Context()), "already in progress")
+	require.ErrorContains(t, svc.Reset(t.Context()), "already in progress")
+	require.ErrorContains(t, svc.RepullVMImage(t.Context()), "already in progress")
+
+	close(release)
+	require.NoError(t, <-startErrCh)
+	assert.Empty(t, svc.Snapshot().ActiveOp)
+}
+
+func TestDesktopService_StartSkipsFetchAndEnsureForExistingVM(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		state vm.VMState
+	}{
+		{name: "stopped VM", state: vm.VMStateStopped},
+		{name: "running VM", state: vm.VMStateRunning},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			driver := &fakeVMDriver{
+				status:    vm.VMStatus{State: tc.state},
+				ensureErr: errors.New("EnsureImage must not be called for existing VM"),
+			}
+			fetcher := &fakeImageFetcher{
+				err: errors.New("Fetcher.Fetch must not be called for existing VM"),
+			}
+
+			svc, err := NewDesktopService(DesktopServiceConfig{
+				Driver:         driver,
+				Fetcher:        fetcher,
+				ReleaseVersion: "v1.0.0",
+				ImageDir:       t.TempDir(),
+			})
+			require.NoError(t, err)
+
+			require.NoError(t, svc.Start(t.Context()))
+			assert.Equal(t, vm.VMStateRunning, svc.Snapshot().Status.State)
+		})
+	}
 }
