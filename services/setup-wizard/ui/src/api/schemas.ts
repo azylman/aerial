@@ -36,6 +36,8 @@ export interface DiscordChannelsResponse {
 
 export interface StatusResponse {
   mode: WizardMode;
+  cluster_id?: string;
+  infisical_ready?: boolean;
   mode_info?: ModeInfo;
   cluster?: ClusterSummary;
   configured_keys?: Record<string, boolean>;
@@ -390,6 +392,11 @@ export function parseStatusResponse(value: unknown): StatusResponse {
   const rawMode = asString(value['mode']);
   const mode: WizardMode = rawMode === 'day2' ? 'day2' : 'first_boot';
   const out: StatusResponse = { mode };
+
+  const clusterId = asString(value['cluster_id']);
+  if (clusterId !== undefined) out.cluster_id = clusterId;
+  const infisicalReady = asBoolean(value['infisical_ready']);
+  if (infisicalReady !== undefined) out.infisical_ready = infisicalReady;
 
   if (isRecord(value['mode_info'])) {
     const mi = value['mode_info'];

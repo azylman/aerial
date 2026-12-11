@@ -22,6 +22,7 @@ rules:
     resourceNames:
       - aerial-bootstrap-secrets
       - github-app-auth
+      - setup-wizard-state
     verbs: ["get", "patch", "update"]
   - apiGroups: [""]
     resources: ["secrets"]
@@ -120,6 +121,10 @@ rules:
   - apiGroups: ["external-secrets.io"]
     resources: ["clustersecretstores"]
     verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    resourceNames: ["kube-system"]
+    verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

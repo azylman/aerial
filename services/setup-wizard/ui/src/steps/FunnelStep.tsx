@@ -96,7 +96,6 @@ export default function FunnelStep() {
   const markFunnelSkipped = useWizardStore((s) => s.markFunnelSkipped);
 
   const isConfiguredOnServer = Boolean(status?.configured_keys?.['TAILSCALE_AUTHKEY']);
-  const isFirstBoot = status?.mode !== 'day2';
 
   const [authKey, setAuthKey] = useState('');
   const [savedLocally, setSavedLocally] = useState(false);
@@ -236,10 +235,10 @@ export default function FunnelStep() {
         </div>
       ) : null}
 
-      {isFirstBoot && !isConfigured ? (
+      {status?.infisical_ready === false && !isConfigured ? (
         <StatusBanner
           variant="info"
-          message="Secret storage may still be initializing during initial boot. You can skip this step now and enable Tailscale Funnel anytime once the cluster finishes booting."
+          message="Secret storage is still initializing. You can skip this step now and enable Tailscale Funnel anytime once the cluster finishes booting."
         />
       ) : null}
 

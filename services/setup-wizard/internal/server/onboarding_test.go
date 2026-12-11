@@ -2,12 +2,14 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -588,6 +590,7 @@ func TestServer_GitHubInstallations_HydratesAcrossRestart(t *testing.T) {
 	tests := []struct {
 		name           string
 		k8sSecrets     map[string][]byte
+		k8sWizardState map[string][]byte
 		infSecrets     map[string]string
 		appInfo        githubapp.AppInfo
 		wantInstallURL string
@@ -598,7 +601,9 @@ func TestServer_GitHubInstallations_HydratesAcrossRestart(t *testing.T) {
 				"GITHUB_APP_ID":              []byte("42"),
 				"GITHUB_APP_INSTALLATION_ID": []byte("777"),
 				"GITHUB_APP_PRIVATE_KEY":     []byte("pem-k8s"),
-				"GITHUB_APP_HTML_URL":        []byte("https://github.com/apps/aerial-k8s"),
+			},
+			k8sWizardState: map[string][]byte{
+				"GITHUB_APP_HTML_URL": []byte("https://github.com/apps/aerial-k8s"),
 			},
 			wantInstallURL: "https://github.com/apps/aerial-k8s/installations/new",
 		},
@@ -617,7 +622,7 @@ func TestServer_GitHubInstallations_HydratesAcrossRestart(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			k8s := &fakeK8s{secrets: tc.k8sSecrets}
+			k8s := &fakeK8s{secrets: tc.k8sSecrets, wizardState: tc.k8sWizardState}
 			var inf InfisicalClient
 			if tc.infSecrets != nil {
 				inf = newFakeSecretInfisical("proj-1", tc.infSecrets)
@@ -648,7 +653,7 @@ func TestServer_ManifestStatePersistsAcrossRestart(t *testing.T) {
 	t.Parallel()
 
 	sharedK8s := &fakeK8s{
-		secrets: map[string][]byte{
+		wizardState: map[string][]byte{
 			githubManifestStatesKey: []byte(`{"expired-state":1}`),
 		},
 	}
@@ -657,9 +662,10 @@ func TestServer_ManifestStatePersistsAcrossRestart(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, state)
 
-	// Expired entry should have been pruned.
+	// Expired entry should have been pruned and bootstrap secrets untouched.
+	assert.Empty(t, sharedK8s.secrets)
 	var stored map[string]int64
-	require.NoError(t, json.Unmarshal(sharedK8s.secrets[githubManifestStatesKey], &stored))
+	require.NoError(t, json.Unmarshal(sharedK8s.wizardState[githubManifestStatesKey], &stored))
 	assert.NotContains(t, stored, "expired-state")
 	assert.Contains(t, stored, state)
 
@@ -673,7 +679,7 @@ func TestServer_ManifestStateMalformedK8sJSON(t *testing.T) {
 	t.Parallel()
 
 	k8s := &fakeK8s{
-		secrets: map[string][]byte{
+		wizardState: map[string][]byte{
 			githubManifestStatesKey: []byte(`not-valid-json`),
 		},
 	}
@@ -681,4 +687,101 @@ func TestServer_ManifestStateMalformedK8sJSON(t *testing.T) {
 	state, err := s.issueManifestState(t.Context())
 	require.NoError(t, err)
 	assert.True(t, s.consumeManifestState(t.Context(), state))
+}
+
+func (f *fakeK8s) ClusterUID(_ context.Context) (string, error) {
+	if f.clusterUIDErr != nil {
+		return "", f.clusterUIDErr
+	}
+	return f.clusterUID, f.err
+}
+
+func (f *fakeK8s) ApplyWizardState(_ context.Context, data map[string][]byte) error {
+	if f.applyWizardStateErr != nil {
+		return f.applyWizardStateErr
+	}
+	if f.err != nil {
+		return f.err
+	}
+	if f.wizardState == nil {
+		f.wizardState = make(map[string][]byte, len(data))
+	}
+	maps.Copy(f.wizardState, data)
+	return nil
+}
+
+func (f *fakeK8s) GetWizardState(_ context.Context) (map[string]string, error) {
+	if f.getWizardStateErr != nil {
+		return nil, f.getWizardStateErr
+	}
+	if f.err != nil {
+		return nil, f.err
+	}
+	if len(f.wizardState) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]string, len(f.wizardState))
+	for k, v := range f.wizardState {
+		out[k] = string(v)
+	}
+	return out, nil
+}
+
+func TestServer_StatusClusterIDInfisicalReadyAndDay2Authority(t *testing.T) {
+	t.Parallel()
+
+	t.Run("first_boot merges bootstrap secrets and reports cluster_id and infisical_ready=false", func(t *testing.T) {
+		t.Parallel()
+		s := NewServer(Deps{
+			K8s: &fakeK8s{
+				modeInfo:   k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot},
+				clusterUID: "cluster-uid-first-boot",
+				secrets: map[string][]byte{
+					"DISCORD_BOT_TOKEN": []byte("tok-boot"),
+				},
+			},
+		})
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/status", nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		var got map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+		assert.Equal(t, "cluster-uid-first-boot", got["cluster_id"])
+		assert.Equal(t, false, got["infisical_ready"])
+		keys, ok := got["configured_keys"].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, true, keys["DISCORD_BOT_TOKEN"])
+	})
+
+	t.Run("day2 uses infisical as sole authority and ignores stale bootstrap secrets", func(t *testing.T) {
+		t.Parallel()
+		s := NewServer(Deps{
+			K8s: &fakeK8s{
+				modeInfo:   k8sboot.ModeInfo{Mode: k8sboot.ModeDay2, InfisicalProjectSlug: "aerial"},
+				clusterUID: "cluster-uid-day2",
+				secrets: map[string][]byte{
+					"TAILSCALE_AUTHKEY": []byte("stale-ts-key"),
+				},
+			},
+			Infisical: &fakeInfisical{
+				projectID: "proj-day2",
+				stored: map[string]string{
+					"DISCORD_BOT_TOKEN": "live-infisical-tok",
+				},
+			},
+		})
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/status", nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		var got map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+		assert.Equal(t, "cluster-uid-day2", got["cluster_id"])
+		assert.Equal(t, true, got["infisical_ready"])
+		keys, ok := got["configured_keys"].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, true, keys["DISCORD_BOT_TOKEN"])
+		assert.Equal(t, false, keys["TAILSCALE_AUTHKEY"])
+	})
 }

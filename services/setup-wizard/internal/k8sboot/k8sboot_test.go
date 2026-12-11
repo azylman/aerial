@@ -396,6 +396,113 @@ func TestGetBootstrapSecrets(t *testing.T) {
 	})
 }
 
+func TestWizardStateSecret(t *testing.T) {
+	t.Parallel()
+
+	t.Run("apply and get operate strictly on setup-wizard-state", func(t *testing.T) {
+		t.Parallel()
+		var paths []string
+		var stored map[string]string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			paths = append(paths, r.Method+" "+r.URL.Path)
+			switch {
+			case r.Method == http.MethodPost && r.URL.Path == "/api/v1/namespaces/default/secrets":
+				var manifest secretManifest
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&manifest))
+				assert.Equal(t, "setup-wizard-state", manifest.Metadata.Name)
+				stored = manifest.Data
+				w.WriteHeader(http.StatusCreated)
+			case r.Method == http.MethodGet && r.URL.Path == "/api/v1/namespaces/default/secrets/setup-wizard-state":
+				require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"data": stored}))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		t.Cleanup(srv.Close)
+
+		c, err := NewClient(srv.URL, "k8s-tok-wizard-state", srv.Client())
+		require.NoError(t, err)
+
+		require.NoError(t, c.ApplyWizardState(t.Context(), map[string][]byte{
+			"GITHUB_APP_HTML_URL": []byte("https://github.com/apps/aerial"),
+			"  ":                  []byte("ignored"),
+		}))
+		got, err := c.GetWizardState(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"GITHUB_APP_HTML_URL": "https://github.com/apps/aerial"}, got)
+		for _, p := range paths {
+			assert.NotContains(t, p, "aerial-bootstrap-secrets")
+			assert.NotContains(t, p, "github-app-auth")
+		}
+	})
+
+	t.Run("validation errors on empty data", func(t *testing.T) {
+		t.Parallel()
+		c, err := NewClient("https://k8s.local", "tok", nil)
+		require.NoError(t, err)
+		require.ErrorContains(t, c.ApplyWizardState(t.Context(), nil), "empty")
+		require.ErrorContains(t, c.ApplyWizardState(t.Context(), map[string][]byte{"  ": []byte("x")}), "no valid keys")
+	})
+}
+
+func TestClusterUID(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		statusCode int
+		body       string
+		wantUID    string
+		wantErr    string
+	}{
+		{
+			name:       "200 returns trimmed metadata.uid",
+			statusCode: http.StatusOK,
+			body:       `{"metadata":{"name":"kube-system","uid":"  uid-abc-123  "}}`,
+			wantUID:    "uid-abc-123",
+		},
+		{
+			name:       "404 returns empty uid and nil error",
+			statusCode: http.StatusNotFound,
+			wantUID:    "",
+		},
+		{
+			name:       "invalid json returns error",
+			statusCode: http.StatusOK,
+			body:       `{bad`,
+			wantErr:    "decode kube-system namespace",
+		},
+		{
+			name:       "500 returns error",
+			statusCode: http.StatusInternalServerError,
+			wantErr:    "read kube-system namespace",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodGet, r.Method)
+				assert.Equal(t, "/api/v1/namespaces/kube-system", r.URL.Path)
+				w.WriteHeader(tc.statusCode)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(srv.Close)
+
+			c, err := NewClient(srv.URL, "k8s-tok-uid", srv.Client())
+			require.NoError(t, err)
+			uid, err := c.ClusterUID(t.Context())
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantUID, uid)
+		})
+	}
+}
+
 func TestGetInfisicalToken(t *testing.T) {
 	t.Parallel()
 

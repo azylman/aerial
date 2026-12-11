@@ -410,17 +410,7 @@ func (s *Server) storeGitHubAppCreds(ctx context.Context, creds githubapp.AppCre
 
 	var stored bool
 	if s.deps.K8s != nil {
-		secretData := map[string][]byte{
-			"GITHUB_APP_ID":          []byte(appIDStr),
-			"GITHUB_APP_PRIVATE_KEY": []byte(creds.PEM),
-		}
-		if webhookSecret != "" {
-			secretData["GITHUB_WEBHOOK_SECRET"] = []byte(webhookSecret)
-		}
-		if htmlURL := strings.TrimSpace(creds.HTMLURL); htmlURL != "" {
-			secretData["GITHUB_APP_HTML_URL"] = []byte(htmlURL)
-		}
-		if err := s.deps.K8s.ApplyBootstrapSecrets(ctx, secretData); err != nil {
+		if err := s.storeGitHubAppCredsInK8s(ctx, appIDStr, creds.PEM, webhookSecret, creds.HTMLURL); err != nil {
 			return err
 		}
 		stored = true
@@ -433,6 +423,25 @@ func (s *Server) storeGitHubAppCreds(ctx context.Context, creds githubapp.AppCre
 	}
 	if !stored {
 		return oops.In(errDomain).New("no credential store accepted github app credentials")
+	}
+	return nil
+}
+
+func (s *Server) storeGitHubAppCredsInK8s(ctx context.Context, appIDStr, pem, webhookSecret, rawHTMLURL string) error {
+	secretData := map[string][]byte{
+		"GITHUB_APP_ID":          []byte(appIDStr),
+		"GITHUB_APP_PRIVATE_KEY": []byte(pem),
+	}
+	if webhookSecret != "" {
+		secretData["GITHUB_WEBHOOK_SECRET"] = []byte(webhookSecret)
+	}
+	if err := s.deps.K8s.ApplyBootstrapSecrets(ctx, secretData); err != nil {
+		return err
+	}
+	if htmlURL := strings.TrimSpace(rawHTMLURL); htmlURL != "" {
+		return s.deps.K8s.ApplyWizardState(ctx, map[string][]byte{
+			"GITHUB_APP_HTML_URL": []byte(htmlURL),
+		})
 	}
 	return nil
 }
@@ -520,6 +529,15 @@ func (s *Server) hydratePRCredsFromK8s(ctx context.Context, p *configPRParams) {
 	if s.deps.K8s == nil {
 		return
 	}
+	if state, err := s.deps.K8s.GetWizardState(ctx); err == nil && len(state) > 0 {
+		if trimmed := strings.TrimSpace(state["GITHUB_APP_HTML_URL"]); trimmed != "" {
+			s.mu.Lock()
+			if strings.TrimSpace(s.storedAppHTMLURL) == "" {
+				s.storedAppHTMLURL = trimmed
+			}
+			s.mu.Unlock()
+		}
+	}
 	secrets, err := s.deps.K8s.GetBootstrapSecrets(ctx)
 	if err != nil || len(secrets) == 0 {
 		return
@@ -539,13 +557,6 @@ func (s *Server) hydratePRCredsFromK8s(ctx context.Context, p *configPRParams) {
 			sanitizer.RegisterSensitiveTokens(trimmed)
 			p.PrivateKeyPEM = trimmed
 		}
-	}
-	if trimmed := strings.TrimSpace(secrets["GITHUB_APP_HTML_URL"]); trimmed != "" {
-		s.mu.Lock()
-		if strings.TrimSpace(s.storedAppHTMLURL) == "" {
-			s.storedAppHTMLURL = trimmed
-		}
-		s.mu.Unlock()
 	}
 	s.cachePRCreds(p)
 }
@@ -799,24 +810,30 @@ func collectK8sResourcePaths(files map[string]string) []string {
 	return paths
 }
 
-func (s *Server) populateK8sStatus(ctx context.Context, resp map[string]any) (string, error) {
+func (s *Server) populateK8sStatus(ctx context.Context, resp map[string]any) (string, k8sboot.Mode, error) {
 	modeInfo, err := s.deps.K8s.DetectMode(ctx)
 	if err != nil {
-		return "", oops.In(errDomain).Wrapf(err, "detect wizard mode")
+		return "", k8sboot.ModeFirstBoot, oops.In(errDomain).Wrapf(err, "detect wizard mode")
 	}
 	resp["mode"] = modeInfo.Mode
 	resp["mode_info"] = modeInfo
 
 	clusterStatus, err := s.deps.K8s.ClusterStatus(ctx)
 	if err != nil {
-		return "", oops.In(errDomain).Wrapf(err, "read cluster status")
+		return "", modeInfo.Mode, oops.In(errDomain).Wrapf(err, "read cluster status")
 	}
 	resp["cluster"] = clusterStatus
+
+	if uid, err := s.deps.K8s.ClusterUID(ctx); err == nil {
+		if trimmed := strings.TrimSpace(uid); trimmed != "" {
+			resp["cluster_id"] = trimmed
+		}
+	}
 
 	if fqdn, err := s.deps.K8s.GetTailscaleFunnelFQDN(ctx); err == nil {
 		if trimmed := strings.TrimSpace(fqdn); trimmed != "" {
 			resp["funnel_fqdn"] = trimmed
 		}
 	}
-	return modeInfo.InfisicalProjectSlug, nil
+	return modeInfo.InfisicalProjectSlug, modeInfo.Mode, nil
 }

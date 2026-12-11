@@ -185,18 +185,23 @@ describe('FunnelStep', () => {
     expect(useWizardStore.getState().currentStep).toBe(4);
   });
 
-  it('shows non-blocking info callout on first_boot and handles 503 cleanly', async () => {
+  it('shows non-blocking info callout only when infisical_ready is false and handles 503 cleanly', async () => {
     const configureAddon = vi
       .fn()
       .mockRejectedValue(new ApiError(503, 'Infisical not ready'));
     useWizardStore.setState({
       apiClient: makeMockClient({ configureAddon }),
-      status: { mode: 'first_boot', configured_keys: {} },
+      status: { mode: 'first_boot', infisical_ready: true, configured_keys: {} },
     });
 
-    render(<FunnelStep />);
+    const { rerender } = render(<FunnelStep />);
+    expect(screen.queryByText(/Secret storage is still initializing/)).toBeNull();
 
-    expect(screen.getByText(/Secret storage may still be initializing/)).toBeTruthy();
+    useWizardStore.setState({
+      status: { mode: 'day2', infisical_ready: false, configured_keys: {} },
+    });
+    rerender(<FunnelStep />);
+    expect(screen.getByText(/Secret storage is still initializing/)).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Tailscale Auth Key'), {
       target: { value: VALID_TEST_KEY },

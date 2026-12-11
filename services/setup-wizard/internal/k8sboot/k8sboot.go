@@ -28,6 +28,7 @@ const (
 	nsDefault              = "default"
 	nsFluxSystem           = "flux-system"
 	fluxConfigName         = "aerial-config"
+	wizardStateSecretName  = "setup-wizard-state"
 	tailscaleContainerName = "tailscale"
 )
 
@@ -287,10 +288,65 @@ func (c *Client) ApplyBootstrapSecrets(ctx context.Context, data map[string][]by
 // GetBootstrapSecrets reads Secret/aerial-bootstrap-secrets in namespace default
 // and returns its base64-decoded string data. Returns nil, nil when the Secret does not exist.
 func (c *Client) GetBootstrapSecrets(ctx context.Context) (map[string]string, error) {
-	const path = "/api/v1/namespaces/" + nsDefault + "/secrets/aerial-bootstrap-secrets"
+	return c.getDecodedSecret(ctx, nsDefault, "aerial-bootstrap-secrets", "bootstrap secrets")
+}
+
+// GetWizardState reads Secret/setup-wizard-state in namespace default
+// and returns its base64-decoded string data. Returns nil, nil when the Secret does not exist.
+func (c *Client) GetWizardState(ctx context.Context) (map[string]string, error) {
+	return c.getDecodedSecret(ctx, nsDefault, wizardStateSecretName, "wizard state")
+}
+
+// ApplyWizardState creates or patches Secret/setup-wizard-state in namespace default.
+// It never touches Secret/aerial-bootstrap-secrets or flux-system/github-app-auth.
+func (c *Client) ApplyWizardState(ctx context.Context, data map[string][]byte) error {
+	if len(data) == 0 {
+		return oops.In(errDomain).New("wizard state data is empty")
+	}
+	encodedData := make(map[string]string, len(data))
+	for k, v := range data {
+		key := strings.TrimSpace(k)
+		if key == "" {
+			continue
+		}
+		if len(v) > 0 {
+			sanitizer.RegisterSensitiveTokens(string(v))
+		}
+		encodedData[key] = base64.StdEncoding.EncodeToString(v)
+	}
+	if len(encodedData) == 0 {
+		return oops.In(errDomain).New("wizard state data has no valid keys")
+	}
+	return c.upsertSecret(ctx, nsDefault, wizardStateSecretName, encodedData)
+}
+
+// ClusterUID reads namespace kube-system and returns its metadata.uid as a stable
+// cluster fingerprint. Returns "", nil when not found.
+func (c *Client) ClusterUID(ctx context.Context) (string, error) {
+	const path = "/api/v1/namespaces/kube-system"
 	body, found, err := c.getOptional(ctx, path)
 	if err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "read bootstrap secrets")
+		return "", oops.In(errDomain).Wrapf(err, "read kube-system namespace")
+	}
+	if !found {
+		return "", nil
+	}
+	var ns struct {
+		Metadata struct {
+			UID string `json:"uid"`
+		} `json:"metadata"`
+	}
+	if err := json.Unmarshal(body, &ns); err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "decode kube-system namespace")
+	}
+	return strings.TrimSpace(ns.Metadata.UID), nil
+}
+
+func (c *Client) getDecodedSecret(ctx context.Context, namespace, name, label string) (map[string]string, error) {
+	path := "/api/v1/namespaces/" + namespace + "/secrets/" + name
+	body, found, err := c.getOptional(ctx, path)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "read %s", label)
 	}
 	if !found {
 		return nil, nil //nolint:nilnil // NotFound returns nil map and nil error by contract.
@@ -299,13 +355,13 @@ func (c *Client) GetBootstrapSecrets(ctx context.Context) (map[string]string, er
 		Data map[string]string `json:"data"`
 	}
 	if err := json.Unmarshal(body, &secret); err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "decode bootstrap secrets")
+		return nil, oops.In(errDomain).Wrapf(err, "decode %s", label)
 	}
 	out := make(map[string]string, len(secret.Data))
 	for k, encoded := range secret.Data {
 		decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
 		if err != nil {
-			return nil, oops.In(errDomain).With("key", k).Wrapf(err, "decode bootstrap secret value")
+			return nil, oops.In(errDomain).With("key", k).Wrapf(err, "decode %s value", strings.TrimSuffix(label, "s"))
 		}
 		val := string(decoded)
 		if val != "" {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApiClient } from '../api/client';
+import { createApiClient, type SetupApiClient } from '../api/client';
 import {
   canNavigateToStep,
   computeInitialStep,
@@ -577,5 +577,90 @@ describe('wizardStore', () => {
     useWizardStore.getState().markAddonSaved('cloudflare');
     expect(useWizardStore.getState().savedAddons).toEqual({ google: true, cloudflare: true });
     expect(readStoredSavedAddons()).toEqual({ google: true, cloudflare: true });
+  });
+
+  it('clears aerial-setup-* localStorage and resets mirrored state when cluster_id changes while preserving aerial-theme', async () => {
+    window.localStorage.setItem('aerial-setup-cluster-id', 'cluster-old');
+    window.localStorage.setItem('aerial-setup-assistant-name', 'OldBot');
+    window.localStorage.setItem('aerial-setup-funnel-skipped', '1');
+    window.localStorage.setItem('aerial-setup-discord-channel-id', '999999999999999999');
+    window.localStorage.setItem('aerial-theme', 'light');
+    useWizardStore.setState({
+      assistantName: 'OldBot',
+      avatarUrl: 'https://old.example/avatar.png',
+      timezone: 'UTC',
+      discordChannelId: '999999999999999999',
+      discordChannelName: 'old-channel',
+      selectedAddons: ['google'],
+      addonQueueIndex: 1,
+      savedAddons: { google: true },
+    });
+
+    const client = {
+      getStatus: vi.fn().mockResolvedValue({
+        mode: 'first_boot',
+        cluster_id: 'cluster-new',
+        infisical_ready: false,
+        configured_keys: {},
+      }),
+    } as unknown as SetupApiClient;
+    useWizardStore.getState().setApiClient(client);
+
+    await useWizardStore.getState().hydrate({ respectQueryStep: false });
+
+    const state = useWizardStore.getState();
+    expect(window.localStorage.getItem('aerial-setup-cluster-id')).toBe('cluster-new');
+    expect(window.localStorage.getItem('aerial-setup-assistant-name')).toBeNull();
+    expect(window.localStorage.getItem('aerial-setup-funnel-skipped')).toBeNull();
+    expect(window.localStorage.getItem('aerial-theme')).toBe('light');
+    expect(state.assistantName).toBe('Aerial');
+    expect(state.avatarUrl).toBeNull();
+    expect(state.discordChannelId).toBe('');
+    expect(state.discordChannelName).toBe('');
+    expect(state.selectedAddons).toEqual([]);
+    expect(state.addonQueueIndex).toBe(0);
+    expect(state.savedAddons).toEqual({});
+  });
+
+  it('computeInitialStep does not skip Step 5 in day2 before Step 8 is complete', () => {
+    // Repo completed (flips mode to day2), Discord not yet done -> Step 2
+    expect(
+      computeInitialStep(
+        {
+          mode: 'day2',
+          configured_keys: { GITHUB_APP_PRIVATE_KEY: true },
+        },
+        null,
+      ),
+    ).toBe(2);
+
+    // Discord + Repo + Engine done (Step 8 complete) in day2 -> skips Step 5 to Step 6
+    expect(
+      computeInitialStep(
+        {
+          mode: 'day2',
+          configured_keys: {
+            DISCORD_BOT_TOKEN: true,
+            GITHUB_APP_PRIVATE_KEY: true,
+            GEMINI_HARNESS_API_KEY: true,
+          },
+        },
+        null,
+      ),
+    ).toBe(6);
+
+    // Discord + Repo done, Engine NOT done -> Step 4
+    expect(
+      computeInitialStep(
+        {
+          mode: 'day2',
+          configured_keys: {
+            DISCORD_BOT_TOKEN: true,
+            GITHUB_APP_PRIVATE_KEY: true,
+          },
+        },
+        null,
+      ),
+    ).toBe(4);
   });
 });

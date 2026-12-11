@@ -75,24 +75,29 @@ func (f *fakeInfisical) GetSecret(_ context.Context, _, _, key string) (string, 
 }
 
 type fakeK8s struct {
-	modeInfo          k8sboot.ModeInfo
-	cluster           k8sboot.ClusterSummary
-	secrets           map[string][]byte
-	fluxRepo          string
-	funnelFQDN        string
-	funnelHealth      k8sboot.TailscaleFunnelHealth
-	infisicalToken    string
-	err               error
-	detectErr         error
-	clusterErr        error
-	applyErr          error
-	getSecretsErr     error
-	infisicalTokenErr error
-	fluxErr           error
-	funnelErr         error
-	funnelHealthErr   error
-	forceSyncErr      error
-	forceSyncCalls    [][2]string
+	modeInfo            k8sboot.ModeInfo
+	cluster             k8sboot.ClusterSummary
+	clusterUID          string
+	secrets             map[string][]byte
+	wizardState         map[string][]byte
+	fluxRepo            string
+	funnelFQDN          string
+	funnelHealth        k8sboot.TailscaleFunnelHealth
+	infisicalToken      string
+	err                 error
+	detectErr           error
+	clusterErr          error
+	clusterUIDErr       error
+	applyErr            error
+	getSecretsErr       error
+	applyWizardStateErr error
+	getWizardStateErr   error
+	infisicalTokenErr   error
+	fluxErr             error
+	funnelErr           error
+	funnelHealthErr     error
+	forceSyncErr        error
+	forceSyncCalls      [][2]string
 }
 
 func (f *fakeK8s) DetectMode(_ context.Context) (k8sboot.ModeInfo, error) {

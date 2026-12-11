@@ -204,7 +204,7 @@ func (s *Server) lookupPersistedCLILoginSession(ctx context.Context, id string) 
 
 func (s *Server) loadPersistedCLILoginSessionsLocked(ctx context.Context) map[string]persistedCLILoginSession {
 	sessions := make(map[string]persistedCLILoginSession)
-	secrets, err := s.deps.K8s.GetBootstrapSecrets(ctx)
+	secrets, err := s.deps.K8s.GetWizardState(ctx)
 	if err != nil {
 		return sessions
 	}
@@ -221,7 +221,7 @@ func (s *Server) savePersistedCLILoginSessionsLocked(ctx context.Context, sessio
 	if err != nil {
 		return
 	}
-	if err := s.deps.K8s.ApplyBootstrapSecrets(ctx, map[string][]byte{
+	if err := s.deps.K8s.ApplyWizardState(ctx, map[string][]byte{
 		cliLoginSessionsKey: raw,
 	}); err != nil {
 		slog.Warn("best-effort persist cli login sessions in k8s failed", "error", err)
