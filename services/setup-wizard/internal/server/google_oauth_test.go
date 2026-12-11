@@ -2,9 +2,12 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -342,4 +345,102 @@ func writeMCPTestResponse(w http.ResponseWriter, sse bool, jsonPayload string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(jsonPayload))
+}
+
+type errRoundTripper struct {
+	err error
+}
+
+func (e errRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, e.err
+}
+
+type timeoutNetError struct{}
+
+func (timeoutNetError) Error() string   { return "i/o timeout" }
+func (timeoutNetError) Timeout() bool   { return true }
+func (timeoutNetError) Temporary() bool { return true }
+
+func TestIsGoogleMCPStartingError(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "nil error", err: nil, want: false},
+		{name: "dns error", err: &net.DNSError{Err: "no such host", Name: "google-mcp.aerial", IsNotFound: true}, want: true},
+		{name: "op error", err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("failed")}, want: true},
+		{name: "timeout net error", err: timeoutNetError{}, want: true},
+		{name: "econnrefused", err: syscall.ECONNREFUSED, want: true},
+		{name: "no such host string", err: errors.New("lookup google-mcp.aerial: no such host"), want: true},
+		{name: "connection refused string", err: errors.New("dial tcp google-mcp.aerial:8000: connection refused"), want: true},
+		{name: "rpc error", err: errors.New("google-mcp rpc error: oauth credentials missing"), want: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, isGoogleMCPStartingError(tc.err))
+		})
+	}
+}
+
+func TestHandleGoogleAuthStart_StartingUpReturns503(t *testing.T) {
+	t.Parallel()
+
+	closedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	closedURL := closedSrv.URL
+	closedClient := closedSrv.Client()
+	closedSrv.Close()
+
+	dnsClient := &http.Client{
+		Transport: errRoundTripper{
+			err: &net.OpError{
+				Op:  "dial",
+				Net: "tcp",
+				Err: &net.DNSError{Err: "no such host", Name: "google-mcp.aerial", IsNotFound: true},
+			},
+		},
+	}
+
+	tests := []struct {
+		name    string
+		baseURL string
+		client  *http.Client
+	}{
+		{
+			name:    "unreachable closed server",
+			baseURL: closedURL,
+			client:  closedClient,
+		},
+		{
+			name:    "dns no such host",
+			baseURL: "http://google-mcp.aerial:8000",
+			client:  dnsClient,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := NewServer(Deps{
+				GoogleMCPBaseURL: tc.baseURL,
+				HTTPClient:       tc.client,
+			})
+			req := httptest.NewRequest(http.MethodPost, "http://localhost:30090/api/addons/google/auth-start", strings.NewReader(`{"email":"user@example.com"}`))
+			req.Header.Set("X-Aerial-Setup", "1")
+			req.Header.Set("Origin", "http://localhost:30090")
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+			body := rec.Body.String()
+			assert.Contains(t, body, "Google Workspace service is still starting up. Retrying automatically...")
+			assert.NotContains(t, body, "dial tcp")
+			assert.NotContains(t, body, "no such host")
+		})
+	}
 }

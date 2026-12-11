@@ -5,10 +5,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
+	"syscall"
 
 	"github.com/samber/oops"
 )
@@ -110,6 +114,11 @@ func (s *Server) handleGoogleAuthStart(w http.ResponseWriter, r *http.Request) {
 
 	authURL, message, err := s.startGoogleMCPAuth(r.Context(), base+"/mcp", email)
 	if err != nil {
+		if isGoogleMCPStartingError(err) {
+			slog.WarnContext(r.Context(), "google-mcp service is not reachable yet", "error", err)
+			writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("Google Workspace service is still starting up. Retrying automatically..."))
+			return
+		}
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
@@ -248,6 +257,26 @@ func parseMCPJSONRPC(contentType string, body []byte) (mcpJSONRPCResponse, error
 		return mcpJSONRPCResponse{}, oops.In(errDomain).With("rpc_code", rpcResp.Error.Code).Errorf("google-mcp rpc error: %s", rpcResp.Error.Message)
 	}
 	return rpcResp, nil
+}
+
+func isGoogleMCPStartingError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if _, ok := errors.AsType[*net.DNSError](err); ok {
+		return true
+	}
+	if _, ok := errors.AsType[*net.OpError](err); ok {
+		return true
+	}
+	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
+		return true
+	}
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "no such host") || strings.Contains(lower, "connection refused")
 }
 
 func extractSSEJSONData(body []byte) ([]byte, bool) {
