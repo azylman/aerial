@@ -202,9 +202,12 @@ jobs:
           fi
 
           RESULTS_JSON='[]'
+          push_tmp_dir=$(mktemp -d)
+          trap 'rm -rf "$push_tmp_dir"' EXIT
 
           push_sha() {
-            local svc="$1"
+            local idx="$1"
+            local svc="$2"
             local img="aerial-${svc}"
             # rules_oci names the script push_<label>.sh and every push label is push_<svc>.
             local push_bin="bazel-bin/images/push_push_${svc}.sh"
@@ -214,19 +217,43 @@ jobs:
             local digest
             digest=$(crane digest "ghcr.io/${OWNER}/${img}:${SHA}" 2>/dev/null || jq -r '.manifests[0].digest // empty' "bazel-bin/images/${svc}/index.json")
             [ -n "$digest" ] || { echo "::error::Failed to extract digest for ${svc}" >&2; return 1; }
-            RESULTS_JSON=$(jq -c \
+            jq -cn \
               --arg service "$svc" \
               --arg image_name "$img" \
               --arg ref "ghcr.io/${OWNER}/${img}:${SHA}" \
               --arg digest "$digest" \
-              '. + [{service: $service, image_name: $image_name, state: "success", pushed: true, image_refs: [$ref], digest: $digest}]' \
-              <<< "$RESULTS_JSON")
+              '{service: $service, image_name: $image_name, state: "success", pushed: true, image_refs: [$ref], digest: $digest}' \
+              > "${push_tmp_dir}/${idx}.json"
           }
 
           # Phase 1: Push all changed images to :SHA first so :latest stays untouched on partial failure/re-run.
-          for svc in "${CHANGED_SVCS[@]}"; do
-            push_sha "$svc"
+          max_parallel=6
+          active=0
+          failed=0
+          result_files=()
+          for i in "${!CHANGED_SVCS[@]}"; do
+            svc="${CHANGED_SVCS[$i]}"
+            idx=$(printf '%04d' "$i")
+            result_files+=("${push_tmp_dir}/${idx}.json")
+            if [ "$active" -ge "$max_parallel" ]; then
+              if ! wait -n; then
+                failed=1
+              fi
+              active=$((active - 1))
+            fi
+            push_sha "$idx" "$svc" &
+            active=$((active + 1))
           done
+          while [ "$active" -gt 0 ]; do
+            if ! wait -n; then
+              failed=1
+            fi
+            active=$((active - 1))
+          done
+          [ "$failed" -eq 0 ] || exit 1
+          if [ "${#result_files[@]}" -gt 0 ]; then
+            RESULTS_JSON=$(jq -sc . "${result_files[@]}")
+          fi
 
           # Phase 2: Publish final build-metadata before promoting :latest so re-runs keep identical selection.
           RESULTS_JSON="$RESULTS_JSON" NEEDS_JSON='{}' MATRIX_RESULT='success' node scripts/build-metadata.cjs final
