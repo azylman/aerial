@@ -4,3 +4,4 @@ resources:
   - rbac.yaml
   - external-secret.yaml
   - deployment.yaml
+  - httproute.yaml

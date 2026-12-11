@@ -48,6 +48,8 @@ spec:
               value: calendar:full tasks:full gmail:full
             - name: WORKSPACE_MCP_CREDENTIALS_DIR
               value: /local/credentials
+            - name: GOOGLE_OAUTH_REDIRECT_URI
+              value: "${GOOGLE_OAUTH_REDIRECT_URI:=http://localhost:30090/oauth2callback}"
           envFrom:
             - secretRef:
                 name: google-mcp-secret
@@ -133,6 +135,7 @@ spec:
                   - eri
                   - eri-restate
                   - prospera
+                  - setup-wizard
                   - vmsingle
                   - gatus
       ports:

@@ -23,3 +23,13 @@ spec:
           name: synapse
           port: 4020
           weight: 1
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /oauth/
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: egress-proxy
+          port: 4032
+          weight: 1

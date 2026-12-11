@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -225,6 +226,8 @@ func TestK8sManifests(t *testing.T) {
 	t.Run("git_sync_core_refs", testGitSyncCoreRefs)
 
 	t.Run("csp_report_route", testCSPReportRoute)
+
+	t.Run("addon_oauth_routing_and_secrets", testAddonOAuthRoutingAndSecrets)
 }
 
 type k8sResourceKey struct {
@@ -503,4 +506,419 @@ func testCSPReportRoute(t *testing.T) {
 		require.Less(t, cspIdx, catchAllIdx, "/_csp-report rule must precede / catch-all rule")
 	}
 	require.True(t, foundRoute, "HTTPRoute/aerial-lan-http-route not found in %s", gwPath)
+}
+
+func resolveK8sFile(rel string) string {
+	wsRoot := resolveRunfilesRoot()
+	if wsRoot != "" {
+		return filepath.Join(wsRoot, "k8s", rel)
+	}
+	return rel
+}
+
+func testAddonOAuthRoutingAndSecrets(t *testing.T) {
+	t.Parallel()
+	t.Run("google_mcp_redirect_and_netpol", testGoogleMCPRedirectAndNetpol)
+	t.Run("egress_proxy_oauth_secret", testEgressProxyOAuthSecret)
+	t.Run("egress_proxy_edge_gateway_netpol", testEgressProxyEdgeGatewayNetpol)
+	t.Run("addon_oauth_and_webhook_httproutes", testAddonOAuthAndWebhookHTTPRoutes)
+}
+
+func testGoogleMCPRedirectAndNetpol(t *testing.T) {
+	t.Parallel()
+	path := resolveK8sFile(filepath.Join("addons", "google-mcp", "deployment.yaml"))
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err, "read %s", path)
+
+	type googleMCPNetpolRule struct {
+		From []struct {
+			PodSelector struct {
+				MatchExpressions []struct {
+					Key      string   `yaml:"key"`
+					Operator string   `yaml:"operator"`
+					Values   []string `yaml:"values"`
+				} `yaml:"matchExpressions"`
+			} `yaml:"podSelector"`
+		} `yaml:"from"`
+		Ports []struct {
+			Port int `yaml:"port"`
+		} `yaml:"ports"`
+	}
+	type docShape struct {
+		Kind     string `yaml:"kind"`
+		Metadata struct {
+			Name string `yaml:"name"`
+		} `yaml:"metadata"`
+		Spec struct {
+			Template struct {
+				Spec struct {
+					Containers []struct {
+						Name string `yaml:"name"`
+						Env  []struct {
+							Name  string `yaml:"name"`
+							Value string `yaml:"value"`
+						} `yaml:"env"`
+					} `yaml:"containers"`
+				} `yaml:"spec"`
+			} `yaml:"template"`
+			Ingress []googleMCPNetpolRule `yaml:"ingress"`
+		} `yaml:"spec"`
+	}
+
+	var foundDeploy, foundNetpol bool
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var doc docShape
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err, "decode %s", path)
+		if doc.Kind == "Deployment" && doc.Metadata.Name == "google-mcp" {
+			foundDeploy = true
+			require.Equal(t,
+				"${GOOGLE_OAUTH_REDIRECT_URI:=http://localhost:30090/oauth2callback}",
+				findContainerEnvValue(doc.Spec.Template.Spec.Containers, "google-mcp", "GOOGLE_OAUTH_REDIRECT_URI"),
+			)
+		}
+		if doc.Kind == "NetworkPolicy" && doc.Metadata.Name == "google-mcp-ingress-netpol" {
+			foundNetpol = true
+			allowed := false
+			for _, rule := range doc.Spec.Ingress {
+				if netpolRuleAllowsAppOnPort(rule.Ports, rule.From, 8000, "setup-wizard") {
+					allowed = true
+				}
+			}
+			require.True(t, allowed, "google-mcp-ingress-netpol must allow setup-wizard on port 8000")
+		}
+	}
+	require.True(t, foundDeploy, "Deployment/google-mcp not found")
+	require.True(t, foundNetpol, "NetworkPolicy/google-mcp-ingress-netpol not found")
+}
+
+func findContainerEnvValue(
+	containers []struct {
+		Name string `yaml:"name"`
+		Env  []struct {
+			Name  string `yaml:"name"`
+			Value string `yaml:"value"`
+		} `yaml:"env"`
+	},
+	containerName, envName string,
+) string {
+	for _, c := range containers {
+		if c.Name != containerName {
+			continue
+		}
+		for _, e := range c.Env {
+			if e.Name == envName {
+				return e.Value
+			}
+		}
+	}
+	return ""
+}
+
+func netpolRuleAllowsAppOnPort(
+	ports []struct {
+		Port int `yaml:"port"`
+	},
+	from []struct {
+		PodSelector struct {
+			MatchExpressions []struct {
+				Key      string   `yaml:"key"`
+				Operator string   `yaml:"operator"`
+				Values   []string `yaml:"values"`
+			} `yaml:"matchExpressions"`
+		} `yaml:"podSelector"`
+	},
+	targetPort int,
+	targetApp string,
+) bool {
+	hasPort := false
+	for _, p := range ports {
+		if p.Port == targetPort {
+			hasPort = true
+			break
+		}
+	}
+	if !hasPort {
+		return false
+	}
+	for _, f := range from {
+		for _, expr := range f.PodSelector.MatchExpressions {
+			if expr.Key == "app.kubernetes.io/name" && expr.Operator == "In" && slices.Contains(expr.Values, targetApp) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func testEgressProxyOAuthSecret(t *testing.T) {
+	t.Parallel()
+	path := resolveK8sFile("core-services.yaml")
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err, "read %s", path)
+
+	type docShape struct {
+		Kind     string `yaml:"kind"`
+		Metadata struct {
+			Name      string `yaml:"name"`
+			Namespace string `yaml:"namespace"`
+		} `yaml:"metadata"`
+		Spec struct {
+			RefreshInterval string `yaml:"refreshInterval"`
+			SecretStoreRef  struct {
+				Kind string `yaml:"kind"`
+				Name string `yaml:"name"`
+			} `yaml:"secretStoreRef"`
+			Target struct {
+				CreationPolicy string `yaml:"creationPolicy"`
+				Name           string `yaml:"name"`
+			} `yaml:"target"`
+			DataFrom []struct {
+				Find struct {
+					Name struct {
+						Regexp string `yaml:"regexp"`
+					} `yaml:"name"`
+				} `yaml:"find"`
+			} `yaml:"dataFrom"`
+			Template struct {
+				Spec struct {
+					Containers []struct {
+						Name    string `yaml:"name"`
+						EnvFrom []struct {
+							SecretRef struct {
+								Name     string `yaml:"name"`
+								Optional bool   `yaml:"optional"`
+							} `yaml:"secretRef"`
+						} `yaml:"envFrom"`
+					} `yaml:"containers"`
+				} `yaml:"spec"`
+			} `yaml:"template"`
+		} `yaml:"spec"`
+	}
+
+	var foundExtSecret, foundDeploy bool
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var doc docShape
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err, "decode %s", path)
+		if doc.Kind == "ExternalSecret" && doc.Metadata.Name == "egress-proxy-oauth-secret" {
+			foundExtSecret = true
+			require.Equal(t, "default", doc.Metadata.Namespace)
+			require.Equal(t, "1m", doc.Spec.RefreshInterval)
+			require.Equal(t, "SecretStore", doc.Spec.SecretStoreRef.Kind)
+			require.Equal(t, "infisical", doc.Spec.SecretStoreRef.Name)
+			require.Equal(t, "Owner", doc.Spec.Target.CreationPolicy)
+			require.Equal(t, "egress-proxy-oauth-secret", doc.Spec.Target.Name)
+			require.Len(t, doc.Spec.DataFrom, 1)
+			require.Equal(t, "^(OAUTH_TOKEN_ENCRYPTION_KEY|X_OAUTH_CLIENT_SECRET|CLOUDFLARE_MCP_TOKEN)$", doc.Spec.DataFrom[0].Find.Name.Regexp)
+		}
+		if doc.Kind == "Deployment" && doc.Metadata.Name == "egress-proxy" {
+			foundDeploy = true
+			oauthIdx, legacyIdx := -1, -1
+			for _, c := range doc.Spec.Template.Spec.Containers {
+				if c.Name != "egress-proxy" {
+					continue
+				}
+				for i, ef := range c.EnvFrom {
+					if ef.SecretRef.Name == "egress-proxy-oauth-secret" {
+						oauthIdx = i
+						require.True(t, ef.SecretRef.Optional, "egress-proxy-oauth-secret must be optional")
+					}
+					if ef.SecretRef.Name == "egress-proxy-secret" {
+						legacyIdx = i
+						require.True(t, ef.SecretRef.Optional, "egress-proxy-secret must be optional")
+					}
+				}
+			}
+			require.GreaterOrEqual(t, oauthIdx, 0, "egress-proxy must mount egress-proxy-oauth-secret")
+			require.GreaterOrEqual(t, legacyIdx, 0, "egress-proxy must mount egress-proxy-secret")
+			require.Less(t, oauthIdx, legacyIdx, "egress-proxy-oauth-secret must precede egress-proxy-secret")
+		}
+	}
+	require.True(t, foundExtSecret, "ExternalSecret/egress-proxy-oauth-secret not found")
+	require.True(t, foundDeploy, "Deployment/egress-proxy not found")
+}
+
+func testEgressProxyEdgeGatewayNetpol(t *testing.T) {
+	t.Parallel()
+	path := resolveK8sFile("gateways-and-networkpolicies.yaml")
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err, "read %s", path)
+
+	type netpolDoc struct {
+		Kind     string `yaml:"kind"`
+		Metadata struct {
+			Name string `yaml:"name"`
+		} `yaml:"metadata"`
+		Spec struct {
+			Ingress []struct {
+				From []struct {
+					PodSelector struct {
+						MatchLabels map[string]string `yaml:"matchLabels"`
+					} `yaml:"podSelector"`
+				} `yaml:"from"`
+				Ports []struct {
+					Port int `yaml:"port"`
+				} `yaml:"ports"`
+			} `yaml:"ingress"`
+		} `yaml:"spec"`
+	}
+
+	var found bool
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var doc netpolDoc
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err, "decode %s", path)
+		if doc.Kind != "NetworkPolicy" || doc.Metadata.Name != "egress-proxy-ingress-netpol" {
+			continue
+		}
+		found = true
+		var hasLan, hasEdge, hasWizard bool
+		for _, rule := range doc.Spec.Ingress {
+			lan, edge, wizard := checkPort4032Sources(rule.Ports, rule.From)
+			hasLan = hasLan || lan
+			hasEdge = hasEdge || edge
+			hasWizard = hasWizard || wizard
+		}
+		require.True(t, hasLan, "egress-proxy-ingress-netpol must allow lan-gateway on 4032")
+		require.True(t, hasEdge, "egress-proxy-ingress-netpol must allow edge-gateway on 4032")
+		require.True(t, hasWizard, "egress-proxy-ingress-netpol must allow setup-wizard on 4032")
+	}
+	require.True(t, found, "NetworkPolicy/egress-proxy-ingress-netpol not found")
+}
+
+func checkPort4032Sources(
+	ports []struct {
+		Port int `yaml:"port"`
+	},
+	from []struct {
+		PodSelector struct {
+			MatchLabels map[string]string `yaml:"matchLabels"`
+		} `yaml:"podSelector"`
+	},
+) (hasLan, hasEdge, hasWizard bool) {
+	hasPort := false
+	for _, p := range ports {
+		if p.Port == 4032 {
+			hasPort = true
+			break
+		}
+	}
+	if !hasPort {
+		return false, false, false
+	}
+	for _, f := range from {
+		switch f.PodSelector.MatchLabels["gateway.networking.k8s.io/gateway-name"] {
+		case "lan-gateway":
+			hasLan = true
+		case "edge-gateway":
+			hasEdge = true
+		}
+		if f.PodSelector.MatchLabels["app.kubernetes.io/name"] == "setup-wizard" {
+			hasWizard = true
+		}
+	}
+	return hasLan, hasEdge, hasWizard
+}
+
+func testAddonOAuthAndWebhookHTTPRoutes(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name        string
+		relPath     string
+		routeName   string
+		gatewayName string
+		sectionName string
+		pathPrefix  string
+		backendName string
+		backendPort int
+	}{
+		{
+			name:        "tailscale_funnel_oauth_route",
+			relPath:     filepath.Join("addons", "tailscale-funnel", "httproute.yaml"),
+			routeName:   "tailscale-funnel-webhooks",
+			gatewayName: "edge-gateway",
+			sectionName: "http-edge",
+			pathPrefix:  "/oauth/",
+			backendName: "egress-proxy",
+			backendPort: 4032,
+		},
+		{
+			name:        "prospera_twilio_webhook_route",
+			relPath:     filepath.Join("addons", "prospera", "httproute.yaml"),
+			routeName:   "prospera-webhooks",
+			gatewayName: "edge-gateway",
+			sectionName: "http-edge",
+			pathPrefix:  "/api/webhooks/twilio",
+			backendName: "prospera",
+			backendPort: 8080,
+		},
+	}
+
+	type httpRouteDoc struct {
+		Kind     string `yaml:"kind"`
+		Metadata struct {
+			Name string `yaml:"name"`
+		} `yaml:"metadata"`
+		Spec struct {
+			ParentRefs []struct {
+				Name        string `yaml:"name"`
+				SectionName string `yaml:"sectionName"`
+			} `yaml:"parentRefs"`
+			Rules []struct {
+				Matches []struct {
+					Path struct {
+						Type  string `yaml:"type"`
+						Value string `yaml:"value"`
+					} `yaml:"path"`
+				} `yaml:"matches"`
+				BackendRefs []struct {
+					Name string `yaml:"name"`
+					Port int    `yaml:"port"`
+				} `yaml:"backendRefs"`
+			} `yaml:"rules"`
+		} `yaml:"spec"`
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path := resolveK8sFile(tc.relPath)
+			raw, err := os.ReadFile(path)
+			require.NoError(t, err, "read %s", path)
+
+			var doc httpRouteDoc
+			require.NoError(t, yaml.Unmarshal(raw, &doc), "decode %s", path)
+			require.Equal(t, "HTTPRoute", doc.Kind)
+			require.Equal(t, tc.routeName, doc.Metadata.Name)
+			require.Len(t, doc.Spec.ParentRefs, 1)
+			require.Equal(t, tc.gatewayName, doc.Spec.ParentRefs[0].Name)
+			require.Equal(t, tc.sectionName, doc.Spec.ParentRefs[0].SectionName)
+
+			var matched bool
+			for _, rule := range doc.Spec.Rules {
+				for _, m := range rule.Matches {
+					if m.Path.Type == "PathPrefix" && m.Path.Value == tc.pathPrefix {
+						require.Len(t, rule.BackendRefs, 1)
+						require.Equal(t, tc.backendName, rule.BackendRefs[0].Name)
+						require.Equal(t, tc.backendPort, rule.BackendRefs[0].Port)
+						matched = true
+					}
+				}
+			}
+			require.True(t, matched, "expected PathPrefix %s rule in %s", tc.pathPrefix, tc.relPath)
+		})
+	}
 }
