@@ -204,6 +204,37 @@ func TestPRObjectService_HandleCheckRollout_Workloads(t *testing.T) {
 		assert.Contains(t, rec.saved.DeployedJobs, "eri")
 		assert.True(t, rec.saved.RolloutPollActive)
 	})
+
+	t.Run("completed kustomization records DeployedJobs and emits rollout_updated while release workflow is pending", func(t *testing.T) {
+		t.Parallel()
+		seed := svcRow("h1", "m1", RegistryStatusDeploying, TerminalMerged)
+		seed.TargetID = "123456789012345678"
+		seed.Jobs = []string{"core", "local-vm-image"}
+		seed.ReleaseWorkflows = []string{"local-vm-image"}
+		seed.GateGeneration = 1
+		seed.RolloutPollSeq = 1
+		seed.RolloutPollActive = true
+		seed.KustomizationRequests = map[string]KustomizationRequest{"core": {Namespace: "flux-system", RequestedAt: "2026-01-01T00:00:00Z"}}
+		mc, rec := newStateMock(t, seed)
+		stubRun(mc, true)
+		kube := &fakeKube{obs: KustomizationObservation{
+			Ref:                    FluxKustomizationRef{Namespace: "flux-system", Name: "core"},
+			LastHandledReconcileAt: "2026-01-01T00:00:01Z",
+			Conditions:             []FluxCondition{{Type: "Ready", Status: "True", Reason: "ReconciliationSucceeded"}},
+		}}
+		pub := &fakeFactPublisher{}
+		err := NewPRObjectService().WithKube(kube).WithFactPublisher(pub).HandleCheckRollout(restate.WithMockContext(mc), CheckRolloutRequest{Generation: 1, PollSeq: 1})
+		require.NoError(t, err)
+		require.NotNil(t, rec.saved)
+		assert.Contains(t, rec.saved.DeployedJobs, "core")
+		assert.Contains(t, rec.saved.DeployedKustomizations, "core")
+		assert.Equal(t, RegistryStatusDeploying, rec.saved.Status)
+		assert.True(t, rec.saved.RolloutPollActive)
+		published := pub.Calls()
+		require.Len(t, published, 1)
+		assert.Equal(t, "rollout_updated", published[0].fact.Event)
+		assert.Equal(t, "core", published[0].fact.JobName)
+	})
 }
 
 func TestPRObjectService_HandleCheckRollout_WaitAndReadErrors(t *testing.T) {
