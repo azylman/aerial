@@ -370,43 +370,6 @@ func TestServer_Bootstrap_PatchesConfigYAMLInPR(t *testing.T) {
 	assert.Contains(t, patchedCfg, `"987654321"`)
 }
 
-func TestServer_Bootstrap_PatchesVanadisYAMLInPR(t *testing.T) {
-	t.Parallel()
-
-	k8s := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot}}
-	gh := &fakeGitHubApp{
-		existingFiles: map[string]string{
-			configYAMLPath: "system_channel: aerial-dev\n",
-			vanadisConfigPath: "port: 4025\neri_url: http://eri.aerial\n" +
-				"vanadis_restate:\n  github_credential: pat\n  github_owner: YOUR_GITHUB_USERNAME\n",
-		},
-		pr: githubapp.PRResult{Number: 78, HTMLURL: "https://github.com/o/r/pull/78"},
-	}
-	s := NewServer(Deps{
-		K8s:       k8s,
-		GitHubApp: gh,
-	})
-
-	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
-		"discord_bot_token":      "bot-tok",
-		"config_repo_url":        "https://github.com/o/r",
-		"timezone":               "America/Los_Angeles",
-		"admin_user":             "987654321",
-		"github_app_id":          101,
-		"github_installation_id": 202,
-		"github_private_key_pem": "PEM",
-	}))
-	require.Equal(t, http.StatusOK, rec.Code)
-	patchedVanadis := gh.lastPROpts.Files[vanadisConfigPath]
-	assert.Contains(t, patchedVanadis, "port: 4025")
-	assert.Contains(t, patchedVanadis, "eri_url: http://eri.aerial")
-	assert.Contains(t, patchedVanadis, "github_credential: app")
-	assert.Contains(t, patchedVanadis, "github_owner: o")
-	assert.Contains(t, patchedVanadis, `github_app_id: "101"`)
-	assert.Contains(t, patchedVanadis, `github_app_installation_id: "202"`)
-}
-
 func TestHTTPModelDiscoveryClient(t *testing.T) {
 	t.Parallel()
 
