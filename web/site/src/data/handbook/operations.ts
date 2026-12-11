@@ -48,7 +48,6 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
               rows: [
                 ['`/`', 'Homepage', 'Service discovery portal for cluster links and health status'],
                 ['`/console/`', 'Operator Console', 'Live agent turns, multi-PR build pipelines, schedules, and semantic memory'],
-                ['`/agentsview/`', 'AgentsView', 'Session transcripts, subagent trees, and tool-call timelines'],
                 ['`/perses/`', 'Perses', 'Lightweight file-backed dashboards over VictoriaMetrics'],
                 ['`/restate/`', 'Restate UI', 'Durable workflow journals and invocation state'],
                 ['`/docs/`', 'Docs Portal', 'In-cluster architecture guides and runbooks'],

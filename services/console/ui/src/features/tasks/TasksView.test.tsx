@@ -54,7 +54,6 @@ describe('TaskQueue', () => {
       timer: c.querySelector('.timer-text')?.textContent?.trim() ?? null,
       pill: c.querySelector('.task-status-pill')?.textContent?.trim(),
       prompt: c.querySelector('.task-prompt-box')?.textContent,
-      inspect: [c.querySelector('.task-inspect-btn')?.textContent?.trim(), c.querySelector('.task-inspect-btn')?.getAttribute('href')],
     });
     expect(cards.map(row)).toEqual([
       {
@@ -66,7 +65,6 @@ describe('TaskQueue', () => {
         timer: '01:00s',
         pill: 'RUNNING',
         prompt: '> working',
-        inspect: ['INSPECT IN AGENTSVIEW ↗', '/agentsview/sessions/antigravity-cli%3Asession-1'],
       },
       {
         className: 'task-card status-processing processing',
@@ -77,7 +75,6 @@ describe('TaskQueue', () => {
         timer: '02:00s',
         pill: 'RUNNING',
         prompt: '> working',
-        inspect: ['INSPECT IN AGENTSVIEW ↗', '/agentsview/sessions/antigravity-cli%3Asession-2'],
       },
       {
         className: 'task-card status-processing processing',
@@ -88,7 +85,6 @@ describe('TaskQueue', () => {
         timer: '01:00s',
         pill: 'RUNNING',
         prompt: '> working',
-        inspect: ['INSPECT IN AGENTSVIEW ↗', '/agentsview/sessions/antigravity-cli%3Asession-3'],
       },
       {
         className: 'task-card status-pending pending',
@@ -99,7 +95,6 @@ describe('TaskQueue', () => {
         timer: null,
         pill: 'QUEUED',
         prompt: '> queued',
-        inspect: ['OPEN AGENTSVIEW ↗', '/agentsview/'],
       },
       {
         className: 'task-card status-pending pending',
@@ -110,7 +105,6 @@ describe('TaskQueue', () => {
         timer: null,
         pill: 'QUEUED',
         prompt: '> queued',
-        inspect: ['INSPECT IN AGENTSVIEW ↗', '/agentsview/sessions/antigravity-cli%3Asession-5'],
       },
     ]);
   });
@@ -144,7 +138,7 @@ describe('task render isolation', () => {
       name: 'one changed task re-renders only its row',
       advanceMs: 0,
       next: TASKS.map((t) => (t.id === '5' ? { ...t, summary: 'still queued' } : t)),
-      wantIcons: ['chat', 'hourglass', 'chat'],
+      wantIcons: ['chat', 'hourglass'],
     },
   ])('$name', ({ advanceMs, next, wantIcons }) => {
     render(<TaskQueue />);

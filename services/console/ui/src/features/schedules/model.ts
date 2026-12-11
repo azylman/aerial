@@ -109,7 +109,7 @@ export const showsGrid = (filter: ScheduleFilter): boolean => filter !== 'RUNS';
 /** The run feed is hidden on the cron and one-shot pills. */
 export const showsRuns = (filter: ScheduleFilter): boolean => filter === 'ALL' || filter === 'RUNS';
 
-/** Discord thread id worth linking to agentsview (all digits), trimmed; null otherwise. */
+/** Discord thread id (all digits), trimmed; null otherwise. */
 export function linkableThread(threadId: string | undefined): string | null {
   const trimmed = (threadId ?? '').trim();
   return /^\d+$/.test(trimmed) ? trimmed : null;

@@ -40,7 +40,6 @@ const (
 	stageLive             = "live"
 	containerStateRunning = "running"
 	serviceOllama         = "ollama"
-	serviceAgentsview     = "agentsview"
 	defaultAgentTenant    = "aerial"
 	agentFilterAll        = "all"
 )
@@ -469,7 +468,6 @@ func ExtractServiceNameFromJobName(jobName string) string {
 		"infisical-mcp",
 		"synapse",
 		serviceOllama,
-		serviceAgentsview,
 		"docs",
 	}
 	for _, s := range services {

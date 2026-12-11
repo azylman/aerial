@@ -51,9 +51,7 @@ export const RunCard = memo(function RunCard({ run }: { readonly run: ScheduleRu
       </div>
       {thread === null ? null : (
         <div className="run-card-footer">
-          <a href={`/agentsview/?thread=${thread}`} className="run-thread-link" target="_blank" rel="noopener">
-            THREAD #{thread.slice(0, 8)} ↗
-          </a>
+          <span className="run-thread-link">THREAD #{thread.slice(0, 8)}</span>
         </div>
       )}
     </div>

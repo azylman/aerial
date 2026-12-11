@@ -43,23 +43,6 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
         </div>
       </div>
       <div className="task-prompt-box">&gt; {m.summary}</div>
-      <div className="task-card-footer">
-        {m.session === null ? (
-          <a
-            href={m.inspectUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="task-inspect-btn active"
-            title="Session allocating - Click to open Agentsview"
-          >
-            <Glyph name="chat" /> OPEN AGENTSVIEW ↗
-          </a>
-        ) : (
-          <a href={m.inspectUrl} target="_blank" rel="noopener noreferrer" className="task-inspect-btn active">
-            <Glyph name="chat" /> INSPECT IN AGENTSVIEW ↗
-          </a>
-        )}
-      </div>
     </div>
   );
 });

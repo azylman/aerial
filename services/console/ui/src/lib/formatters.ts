@@ -80,14 +80,6 @@ export function getTriggerBadge(triggerType: string | null | undefined): Trigger
   }
 }
 
-/** Deep link into agentsview for an eri session; bare ids get the antigravity-cli: prefix. */
-export function formatAgentsviewSessionUrl(sessionId: string | null | undefined): string {
-  const cleanId = (sessionId ?? '').trim().replace(/^\/+|\/+$/g, '');
-  if (!cleanId) return '/agentsview/';
-  const fullId = cleanId.includes(':') ? cleanId : `antigravity-cli:${cleanId}`;
-  return `/agentsview/sessions/${encodeURIComponent(fullId)}`;
-}
-
 /** Epoch ms for an ISO timestamp, or null when missing, unparseable or before 2020. */
 export function parseValidTimestampMs(dateStr: string | null | undefined): number | null {
   if (!dateStr) return null;

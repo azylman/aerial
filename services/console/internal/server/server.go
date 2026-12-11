@@ -107,7 +107,6 @@ const (
 	healthUnhealthy       = "unhealthy"
 	containerStateRunning = "running"
 	serviceOllama         = "ollama"
-	serviceAgentsview     = "agentsview"
 	statusInProgress      = "in_progress"
 	statusQueued          = "queued"
 	statusDegraded        = "degraded"
@@ -512,7 +511,6 @@ func statusHandler(clients upstreamClients, brainURL, gitCommit string, optional
 				{Name: "infisical-mcp", Status: healthHealthy, UptimeSeconds: uptimeSec, LastCheckTime: now},
 				{Name: "synapse", Status: healthHealthy, UptimeSeconds: uptimeSec, LastCheckTime: now},
 				{Name: serviceOllama, Status: healthHealthy, UptimeSeconds: uptimeSec, LastCheckTime: now},
-				{Name: serviceAgentsview, Status: healthHealthy, UptimeSeconds: uptimeSec, LastCheckTime: now},
 				{Name: "autoheal", Status: healthHealthy, UptimeSeconds: uptimeSec, LastCheckTime: now},
 				{Name: "proxy", Status: healthHealthy, UptimeSeconds: uptimeSec, LastCheckTime: now},
 				{Name: "console", Status: healthHealthy, UptimeSeconds: uptimeSec, LastCheckTime: now},

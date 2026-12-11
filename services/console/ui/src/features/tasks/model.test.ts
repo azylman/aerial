@@ -79,7 +79,6 @@ describe('taskCardModel', () => {
         timerStart: '2026-11-08T11:59:00Z',
         retry: 2,
         session: 'session-1',
-        inspectUrl: '/agentsview/sessions/antigravity-cli%3Asession-1',
       },
     },
     {
@@ -96,7 +95,6 @@ describe('taskCardModel', () => {
         timerStart: '2026-11-08T11:58:00Z',
         retry: 0,
         session: null,
-        inspectUrl: '/agentsview/',
       },
     },
     {
@@ -113,7 +111,6 @@ describe('taskCardModel', () => {
         timerStart: null,
         retry: 0,
         session: null,
-        inspectUrl: '/agentsview/',
       },
     },
     {
@@ -130,7 +127,6 @@ describe('taskCardModel', () => {
         timerStart: null,
         retry: 0,
         session: null,
-        inspectUrl: '/agentsview/',
       },
     },
     {
@@ -147,7 +143,6 @@ describe('taskCardModel', () => {
         timerStart: null,
         retry: 0,
         session: null,
-        inspectUrl: '/agentsview/',
       },
     },
   ])('$name', ({ task: t, want }) => {

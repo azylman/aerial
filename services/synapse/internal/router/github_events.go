@@ -577,7 +577,7 @@ func (s *RouterServer) processOwnedPush(ctx context.Context, body []byte, res *R
 func metadataWorkflowPath(repo string) string {
 	base := repo[strings.LastIndex(repo, "/")+1:]
 	switch base {
-	case "aerial", "aerial-sidecars", "mirrormere", "agentsview":
+	case "aerial", "aerial-sidecars", "mirrormere":
 		return ".github/workflows/docker-publish.yml"
 	default:
 		return ""
@@ -590,7 +590,7 @@ func isMetadataWorkflowPath(repo, path, event string) bool {
 		return false
 	}
 	if event == ghEventPullRequest {
-		return repo[strings.LastIndex(repo, "/")+1:] != "agentsview" && path == ".github/workflows/ci.yml"
+		return path == ".github/workflows/ci.yml"
 	}
 	return path == primary
 }
