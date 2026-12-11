@@ -34,6 +34,7 @@ function createMockBridge(
   const snapshot: ServiceSnapshot = initialSnapshot ?? {
     status: initialStatus,
     profile: initialPrefs.resource_profile ?? 'standard',
+    supports_resource_profile: true,
   };
 
   const bridge: DesktopBridge = {
@@ -104,6 +105,27 @@ describe('Aerial Desktop Tray App', () => {
     await waitFor(() => {
       expect(screen.getByText(/k3s ready/)).toBeTruthy();
     });
+  });
+
+  it('hides Resource Profile controls when supports_resource_profile is false', async () => {
+    const { bridge } = createMockBridge(
+      { state: 'running' },
+      undefined,
+      undefined,
+      {
+        status: { state: 'running' },
+        profile: 'standard',
+        supports_resource_profile: false,
+      },
+    );
+    render(<App bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Running');
+    });
+
+    expect(screen.queryByText('Resource Profile')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Resource profile' })).toBeNull();
   });
 
   it('toggles preferences switches and persists via bridge', async () => {
@@ -545,7 +567,11 @@ describe('Aerial Desktop Tray App', () => {
     expect(screen.queryByText('Cluster Controls')).toBeNull();
 
     await act(async () => {
-      resolveSnapshot?.({ status: { state: 'running' }, profile: 'standard' });
+      resolveSnapshot?.({
+        status: { state: 'running' },
+        profile: 'standard',
+        supports_resource_profile: true,
+      });
       resolveStatus?.({ state: 'running' });
     });
 
@@ -563,6 +589,7 @@ describe('Aerial Desktop Tray App', () => {
       {
         status: { state: 'starting' },
         profile: 'compact',
+        supports_resource_profile: true,
         progress: {
           stage: 'downloading',
           percent: 65,
@@ -620,6 +647,7 @@ describe('Aerial Desktop Tray App', () => {
       {
         status: { state: 'running', cpus: 4, memory_gib: 10 },
         profile: 'standard',
+        supports_resource_profile: true,
         progress: {
           stage: 'downloading',
           percent: 30,

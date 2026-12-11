@@ -134,18 +134,21 @@ describe('defaultDesktopBridge', () => {
     expect(parseServiceSnapshot(null)).toEqual({
       status: { state: 'not_installed' },
       profile: 'standard',
+      supports_resource_profile: true,
     });
 
     expect(
       parseServiceSnapshot({
         status: { state: 'running', cpus: 2, memory_gib: 8 },
         profile: 'compact',
+        supports_resource_profile: false,
         progress: { stage: 'downloading', percent: 50 },
         active_op: 'repull',
       }),
     ).toEqual({
       status: { state: 'running', cpus: 2, memory_gib: 8 },
       profile: 'compact',
+      supports_resource_profile: false,
       progress: { stage: 'downloading', percent: 50 },
       active_op: 'repull',
     });
@@ -160,6 +163,7 @@ describe('defaultDesktopBridge', () => {
     ).toEqual({
       status: { state: 'stopped' },
       profile: 'standard',
+      supports_resource_profile: true,
     });
 
     expect(
