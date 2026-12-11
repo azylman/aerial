@@ -234,7 +234,7 @@ export default function RepoStep() {
     if (!appConfigured) {
       setFeedback({
         variant: 'error',
-        message: 'Connect a GitHub App in Step 2 before linking your repository, or click Skip for now.',
+        message: 'Connect a GitHub App in Step 2 before linking your repository.',
       });
       return;
     }
@@ -549,9 +549,6 @@ export default function RepoStep() {
             ← Back
           </button>
           <div className="footer-right">
-            <button type="button" className="btn btn-secondary" onClick={() => setStep(4)}>
-              Skip for now →
-            </button>
             <button
               type="submit"
               className="btn btn-primary"
