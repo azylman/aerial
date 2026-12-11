@@ -113,7 +113,7 @@ describe('wizardStore', () => {
         DISCORD_BOT_TOKEN: true,
         GITHUB_APP_PRIVATE_KEY: true,
         GEMINI_HARNESS_API_KEY: true,
-        GOOGLE_OAUTH_CLIENT_ID: true,
+        GOOGLE_OAUTH_CLIENT_SECRET: true,
       },
     };
     expect(computeInitialStep(addonsConfiguredFirstBoot, null)).toBe(8);
@@ -124,7 +124,7 @@ describe('wizardStore', () => {
         DISCORD_BOT_TOKEN: true,
         GITHUB_APP_PRIVATE_KEY: true,
         GEMINI_HARNESS_API_KEY: true,
-        GOOGLE_OAUTH_CLIENT_ID: true,
+        GOOGLE_OAUTH_CLIENT_SECRET: true,
       },
     };
     expect(computeInitialStep(allDone, null)).toBe(8);
