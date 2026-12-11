@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,6 +21,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/samber/oops"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -1281,14 +1283,33 @@ func TestServer_ClusterHeartbeatDay2(t *testing.T) {
 	h.ServeHTTP(rec, badReq)
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 
-	// Haro error -> 200 OK deferred (no raw DNS/dial error leak on first boot).
-	haroErrSrv := NewServer(Deps{Haro: &fakeHaro{err: errors.New("haro down")}})
+	// Transient Haro dial/DNS error -> 200 OK deferred (no raw DNS/dial error leak on first boot).
+	haroDialErrSrv := NewServer(Deps{Haro: &fakeHaro{err: &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("no such host")}}})
 	rec = httptest.NewRecorder()
-	haroErrSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/heartbeat/cluster", map[string]any{
+	haroDialErrSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/heartbeat/cluster", map[string]any{
 		"system_channel_id": "1234567890",
 	}))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"deferred"`)
+
+	// Transient Haro 5xx error -> 200 OK deferred.
+	haro503Srv := NewServer(Deps{Haro: &fakeHaro{err: oops.In(errDomain).With("status_code", http.StatusServiceUnavailable).New("haro unavailable")}})
+	rec = httptest.NewRecorder()
+	haro503Srv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/heartbeat/cluster", map[string]any{
+		"system_channel_id": "1234567890",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"deferred"`)
+
+	// Permanent Haro error -> 502 Bad Gateway with sanitized error (not deferred).
+	haroPermErrSrv := NewServer(Deps{Haro: &fakeHaro{err: errors.New("invalid channel_id")}})
+	rec = httptest.NewRecorder()
+	haroPermErrSrv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/heartbeat/cluster", map[string]any{
+		"system_channel_id": "1234567890",
+	}))
+	require.Equal(t, http.StatusBadGateway, rec.Code)
+	assert.NotContains(t, rec.Body.String(), `"deferred"`)
+	assert.NotContains(t, rec.Body.String(), "invalid channel_id")
 
 	// Nil Haro -> 200 OK deferred.
 	noHaroSrv := NewServer(Deps{})
