@@ -14,6 +14,7 @@ import type {
   DesktopPrefs,
   ProgressEvent,
   ResourceProfile,
+  ServiceSnapshot,
   VMStatus,
   VersionInfo,
 } from './types';
@@ -22,6 +23,7 @@ function createMockBridge(
   initialStatus: VMStatus = { state: 'running' },
   initialVersion: VersionInfo = { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
   initialPrefs: DesktopPrefs = { launch_at_login: false, auto_start_vm: false },
+  initialSnapshot?: ServiceSnapshot,
 ) {
   let handlers: {
     onStatus: (status: VMStatus) => void;
@@ -29,8 +31,14 @@ function createMockBridge(
     onProfile: (profile: ResourceProfile) => void;
   } | null = null;
 
+  const snapshot: ServiceSnapshot = initialSnapshot ?? {
+    status: initialStatus,
+    profile: initialPrefs.resource_profile ?? 'standard',
+  };
+
   const bridge: DesktopBridge = {
     getStatus: vi.fn(async () => initialStatus),
+    getSnapshot: vi.fn(async () => snapshot),
     start: vi.fn(async () => undefined),
     stop: vi.fn(async () => undefined),
     restart: vi.fn(async () => undefined),
@@ -509,6 +517,233 @@ describe('Aerial Desktop Tray App', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => {
       expect(bridge.hide).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('shows Checking... and suppresses First-Time Install flash before initial status resolves', async () => {
+    let resolveStatus: ((st: VMStatus) => void) | null = null;
+    let resolveSnapshot: ((snap: ServiceSnapshot) => void) | null = null;
+    const { bridge } = createMockBridge({ state: 'running' });
+    (bridge.getStatus as ReturnType<typeof vi.fn>).mockImplementation(
+      () =>
+        new Promise<VMStatus>((resolve) => {
+          resolveStatus = resolve;
+        }),
+    );
+    (bridge.getSnapshot as ReturnType<typeof vi.fn>).mockImplementation(
+      () =>
+        new Promise<ServiceSnapshot>((resolve) => {
+          resolveSnapshot = resolve;
+        }),
+    );
+
+    render(<App bridge={bridge} />);
+
+    expect(screen.getByRole('status').textContent).toContain('Checking...');
+    expect(screen.getByRole('status').getAttribute('data-state')).toBe('checking');
+    expect(screen.queryByText('First-Time Install')).toBeNull();
+    expect(screen.queryByText('Cluster Controls')).toBeNull();
+
+    await act(async () => {
+      resolveSnapshot?.({ status: { state: 'running' }, profile: 'standard' });
+      resolveStatus?.({ state: 'running' });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Running');
+    });
+    expect(screen.getByText('Workspace')).toBeTruthy();
+  });
+
+  it('hydrates profile, progress, and active_op from snapshot on mount and clears hydrated busyAction on terminal status', async () => {
+    const { bridge, emitStatus } = createMockBridge(
+      { state: 'starting' },
+      { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
+      { launch_at_login: false, auto_start_vm: true, resource_profile: 'compact' },
+      {
+        status: { state: 'starting' },
+        profile: 'compact',
+        progress: {
+          stage: 'downloading',
+          percent: 65,
+          indeterminate: false,
+          downloaded: 650 * 1024 * 1024,
+          total: 1000 * 1024 * 1024,
+          message: 'Downloading Aerial VM image...',
+        },
+        active_op: 'start',
+      },
+    );
+
+    render(<App bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('65');
+    });
+
+    const compactBtn = screen.getByRole('button', { name: /Compact/i });
+    expect(compactBtn.getAttribute('aria-pressed')).toBe('true');
+    expect((compactBtn as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Starting...' })).toBeTruthy();
+
+    act(() => {
+      emitStatus({ state: 'running', cpus: 2, memory_gib: 8 });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Running');
+    });
+    expect(useDesktopStore.getState().busyAction).toBeNull();
+    expect((screen.getByRole('button', { name: /Compact/i }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Stop' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('exits Checking... state and shows error banner if initial status and snapshot both fail', async () => {
+    const { bridge } = createMockBridge({ state: 'running' });
+    (bridge.getSnapshot as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('backend unavailable'));
+    (bridge.getStatus as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('backend unavailable'));
+
+    render(<App bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('backend unavailable');
+    });
+    expect(screen.getByRole('status').textContent).not.toContain('Checking...');
+    expect(screen.getByRole('button', { name: 'Install Aerial' })).toBeTruthy();
+  });
+
+  it('preserves hydrated repull busyAction when mount getStatus resolves running and clears on progress null', async () => {
+    const { bridge, emitProgress } = createMockBridge(
+      { state: 'running', cpus: 4, memory_gib: 10 },
+      { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
+      { launch_at_login: false, auto_start_vm: false },
+      {
+        status: { state: 'running', cpus: 4, memory_gib: 10 },
+        profile: 'standard',
+        progress: {
+          stage: 'downloading',
+          percent: 30,
+          indeterminate: false,
+          downloaded: 300 * 1024 * 1024,
+          total: 1000 * 1024 * 1024,
+          message: 'Re-pulling VM image...',
+        },
+        active_op: 'repull',
+      },
+    );
+
+    render(<App bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Re-pulling...' })).toBeTruthy();
+    });
+    expect(useDesktopStore.getState().busyAction).toBe('repull');
+    expect((screen.getByRole('button', { name: 'Stop' }) as HTMLButtonElement).disabled).toBe(true);
+
+    act(() => {
+      emitProgress(null);
+    });
+
+    await waitFor(() => {
+      expect(useDesktopStore.getState().busyAction).toBeNull();
+    });
+    expect((screen.getByRole('button', { name: 'Stop' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('decouples Open Setup Wizard and Open Console from busyAction and preserves progress', async () => {
+    let resolveWizard: ((url: string) => void) | null = null;
+    const { bridge, emitProgress } = createMockBridge({ state: 'running' });
+    (bridge.openSetupWizard as ReturnType<typeof vi.fn>).mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveWizard = resolve;
+        }),
+    );
+
+    render(<App bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Running');
+    });
+
+    act(() => {
+      emitProgress({
+        stage: 'downloading',
+        percent: 55,
+        indeterminate: false,
+        downloaded: 550 * 1024 * 1024,
+        total: 1000 * 1024 * 1024,
+        message: 'Background task...',
+      });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Setup Wizard' }));
+
+    expect(useDesktopStore.getState().busyAction).toBeNull();
+    expect((screen.getByRole('button', { name: 'Stop' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('55');
+
+    await act(async () => {
+      resolveWizard?.('http://127.0.0.1:30090/');
+    });
+
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('55');
+  });
+
+  it('keeps Quit Aerial enabled while a lifecycle action is busy', async () => {
+    let resolveStart: (() => void) | null = null;
+    const { bridge } = createMockBridge({ state: 'stopped' });
+    (bridge.start as ReturnType<typeof vi.fn>).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStart = resolve;
+        }),
+    );
+
+    render(<App bridge={bridge} />);
+
+    const startBtn = await screen.findByRole('button', { name: 'Start Cluster' });
+    fireEvent.click(startBtn);
+
+    expect((screen.getByRole('button', { name: 'Starting...' }) as HTMLButtonElement).disabled).toBe(true);
+    const quitBtn = screen.getByRole('button', { name: 'Quit Aerial' }) as HTMLButtonElement;
+    expect(quitBtn.disabled).toBe(false);
+
+    fireEvent.click(quitBtn);
+    await waitFor(() => {
+      expect(bridge.quit).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      resolveStart?.();
+    });
+  });
+
+  it('shows restart-required hint when resource profile differs from running VM specs', async () => {
+    const { bridge } = createMockBridge({
+      state: 'running',
+      cpus: 4,
+      memory_gib: 10,
+    });
+
+    render(<App bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Running');
+    });
+
+    expect(screen.queryByText('Restart cluster to apply new profile')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Compact/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Restart cluster to apply new profile')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Standard/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('Restart cluster to apply new profile')).toBeNull();
     });
   });
 });
