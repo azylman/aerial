@@ -17,7 +17,8 @@ import (
 
 const (
 	defaultDoHResolveURL       = "https://dns.google/resolve"
-	funnelDNSServerDialTimeout = 2 * time.Second
+	funnelDNSServerDialTimeout = 750 * time.Millisecond
+	defaultDirectDNSTimeout    = 750 * time.Millisecond
 	maxDoHBodyBytes            = 64 << 10
 	dohRecordTypeA             = 1
 	dohRecordTypeAAAA          = 28
@@ -45,13 +46,14 @@ type dohAnswer struct {
 // split-horizon MagicDNS, falling back to DNS-over-HTTPS when direct port 53
 // egress is unavailable.
 func NewPublicFunnelLookup(httpClient *http.Client) func(ctx context.Context, host string) ([]string, error) {
-	return newPublicFunnelLookup(httpClient, defaultPublicDNSServers, defaultDoHResolveURL, lookupHostViaDNSServer)
+	return newPublicFunnelLookup(httpClient, defaultPublicDNSServers, defaultDoHResolveURL, defaultDirectDNSTimeout, lookupHostViaDNSServer)
 }
 
 func newPublicFunnelLookup(
 	httpClient *http.Client,
 	dnsServers []string,
 	dohURL string,
+	serverTimeout time.Duration,
 	lookupWithServer func(ctx context.Context, serverAddr, host string) ([]string, error),
 ) func(ctx context.Context, host string) ([]string, error) {
 	hc := httpClient
@@ -60,6 +62,9 @@ func newPublicFunnelLookup(
 			Transport: &http.Transport{},
 			Timeout:   funnelDNSLookupTimeout,
 		}
+	}
+	if serverTimeout <= 0 {
+		serverTimeout = defaultDirectDNSTimeout
 	}
 	if lookupWithServer == nil {
 		lookupWithServer = lookupHostViaDNSServer
@@ -72,7 +77,12 @@ func newPublicFunnelLookup(
 		}
 
 		for _, srv := range dnsServers {
-			addrs, err := lookupWithServer(ctx, srv, trimmed)
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			srvCtx, cancel := context.WithTimeout(ctx, serverTimeout)
+			addrs, err := lookupWithServer(srvCtx, srv, trimmed)
+			cancel()
 			if err == nil {
 				return addrs, nil
 			}

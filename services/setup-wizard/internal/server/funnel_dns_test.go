@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,6 +22,7 @@ func TestPublicFunnelLookup_DirectSuccess(t *testing.T) {
 		nil,
 		[]string{"1.1.1.1:53", "8.8.8.8:53"},
 		"http://unused.invalid/resolve",
+		0,
 		func(_ context.Context, serverAddr, host string) ([]string, error) {
 			calledServers = append(calledServers, serverAddr)
 			assert.Equal(t, "aerial.tail1234.ts.net", host)
@@ -42,6 +44,7 @@ func TestPublicFunnelLookup_DirectNXDomain(t *testing.T) {
 		nil,
 		[]string{"1.1.1.1:53", "8.8.8.8:53"},
 		"http://unused.invalid/resolve",
+		0,
 		func(_ context.Context, serverAddr, host string) ([]string, error) {
 			calledServers = append(calledServers, serverAddr)
 			return nil, &net.DNSError{Name: host, Err: "no such host", IsNotFound: true}
@@ -65,6 +68,7 @@ func TestPublicFunnelLookup_FailoverToSecondDNSServer(t *testing.T) {
 		nil,
 		[]string{"1.1.1.1:53", "8.8.8.8:53"},
 		"http://unused.invalid/resolve",
+		0,
 		func(_ context.Context, serverAddr, _ string) ([]string, error) {
 			calledServers = append(calledServers, serverAddr)
 			if serverAddr == "1.1.1.1:53" {
@@ -97,6 +101,7 @@ func TestPublicFunnelLookup_FallbackToDoHARecord(t *testing.T) {
 		dohSrv.Client(),
 		[]string{"1.1.1.1:53", "8.8.8.8:53"},
 		dohSrv.URL,
+		0,
 		func(_ context.Context, _, _ string) ([]string, error) {
 			return nil, errors.New("udp port 53 blocked")
 		},
@@ -129,6 +134,7 @@ func TestPublicFunnelLookup_FallbackToDoHAAAARecord(t *testing.T) {
 		dohSrv.Client(),
 		[]string{"1.1.1.1:53"},
 		dohSrv.URL,
+		0,
 		func(_ context.Context, _, _ string) ([]string, error) {
 			return nil, errors.New("udp port 53 blocked")
 		},
@@ -177,6 +183,7 @@ func TestPublicFunnelLookup_DoHNXDomainAndNoData(t *testing.T) {
 				dohSrv.Client(),
 				[]string{"1.1.1.1:53"},
 				dohSrv.URL,
+				0,
 				func(_ context.Context, _, _ string) ([]string, error) {
 					return nil, errors.New("udp port 53 blocked")
 				},
@@ -236,6 +243,7 @@ func TestPublicFunnelLookup_TotalTransportFailureFailsOpen(t *testing.T) {
 				dohSrv.Client(),
 				[]string{"1.1.1.1:53"},
 				dohSrv.URL,
+				0,
 				func(_ context.Context, _, _ string) ([]string, error) {
 					return nil, errors.New("udp port 53 blocked")
 				},
@@ -264,6 +272,7 @@ func TestPublicFunnelLookup_EmptyHostAndDoHTransportError(t *testing.T) {
 		client,
 		[]string{"1.1.1.1:53"},
 		dohURL,
+		0,
 		func(_ context.Context, _, _ string) ([]string, error) {
 			return nil, errors.New("udp port 53 blocked")
 		},
@@ -279,6 +288,37 @@ func TestPublicFunnelLookup_EmptyHostAndDoHTransportError(t *testing.T) {
 	assert.False(t, errors.As(err, &dnsErr) && dnsErr.IsNotFound)
 }
 
+func TestPublicFunnelLookup_BlockedPort53SubTimeoutFallsBackToDoH(t *testing.T) {
+	t.Parallel()
+
+	dohSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/dns-json")
+		_, _ = w.Write([]byte(`{"Status":0,"Answer":[{"type":1,"data":"198.51.100.88"}]}`))
+	}))
+	t.Cleanup(dohSrv.Close)
+
+	var calledServers []string
+	lookup := newPublicFunnelLookup(
+		dohSrv.Client(),
+		[]string{"1.1.1.1:53", "8.8.8.8:53"},
+		dohSrv.URL,
+		20*time.Millisecond,
+		func(srvCtx context.Context, serverAddr, _ string) ([]string, error) {
+			calledServers = append(calledServers, serverAddr)
+			<-srvCtx.Done()
+			return nil, srvCtx.Err()
+		},
+	)
+
+	parentCtx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+
+	addrs, err := lookup(parentCtx, "aerial.tail1234.ts.net")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"198.51.100.88"}, addrs)
+	assert.Equal(t, []string{"1.1.1.1:53", "8.8.8.8:53"}, calledServers)
+}
+
 func TestPublicFunnelLookup_DefaultConstructorAndCancelledContext(t *testing.T) {
 	t.Parallel()
 
@@ -292,4 +332,16 @@ func TestPublicFunnelLookup_DefaultConstructorAndCancelledContext(t *testing.T) 
 	require.Error(t, err)
 	var dnsErr *net.DNSError
 	assert.False(t, errors.As(err, &dnsErr) && dnsErr.IsNotFound)
+
+	// Exercise the default pure-Go resolver dial path against a closed loopback port.
+	dohSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/dns-json")
+		_, _ = w.Write([]byte(`{"Status":0,"Answer":[{"type":1,"data":"198.51.100.99"}]}`))
+	}))
+	t.Cleanup(dohSrv.Close)
+
+	directFallback := newPublicFunnelLookup(dohSrv.Client(), []string{"127.0.0.1:1"}, dohSrv.URL, 50*time.Millisecond, nil)
+	addrs, err := directFallback(t.Context(), "aerial.tail1234.ts.net")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"198.51.100.99"}, addrs)
 }
