@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -78,6 +79,7 @@ type ServiceSnapshot struct {
 	Status   vm.VMStatus     `json:"status"`
 	Profile  ResourceProfile `json:"profile"`
 	Progress *ProgressEvent  `json:"progress,omitempty"`
+	ActiveOp string          `json:"active_op,omitempty"`
 }
 
 // DesktopServiceConfig configures a DesktopService instance.
@@ -118,6 +120,7 @@ type DesktopService struct {
 	vmCfg       vm.VMConfig
 	lastStatus  vm.VMStatus
 	progress    *ProgressEvent
+	activeOp    string
 	starting    bool
 	opStartedAt int64
 	partIndex   int
@@ -133,7 +136,19 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 	if cfg.Driver == nil {
 		return nil, oops.In(errDomain).New("VM driver is required")
 	}
+	var initialPrefs DesktopPrefs
+	if cfg.PrefsStore != nil {
+		loaded, err := cfg.PrefsStore.Load()
+		if err != nil {
+			slog.Warn("failed to load desktop preferences; falling back to defaults", "error", err)
+		} else {
+			initialPrefs = loaded
+		}
+	}
 	profile := cfg.InitialProfile
+	if initialPrefs.ResourceProfile == ResourceProfileStandard || initialPrefs.ResourceProfile == ResourceProfileCompact {
+		profile = initialPrefs.ResourceProfile
+	}
 	if profile == "" {
 		profile = ResourceProfileStandard
 	}
@@ -141,17 +156,10 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 	if err != nil {
 		return nil, err
 	}
+	initialPrefs.ResourceProfile = profile
 	consoleURL := strings.TrimSpace(cfg.ConsoleURL)
 	if consoleURL == "" {
 		consoleURL = fmt.Sprintf("http://127.0.0.1:%d%s", vmCfg.GatewayPort, defaultConsolePath)
-	}
-	var initialPrefs DesktopPrefs
-	if cfg.PrefsStore != nil {
-		loaded, err := cfg.PrefsStore.Load()
-		if err != nil {
-			return nil, oops.In(errDomain).Wrapf(err, "load desktop preferences")
-		}
-		initialPrefs = loaded
 	}
 	svc := &DesktopService{
 		driver:         cfg.Driver,
@@ -249,6 +257,11 @@ func (s *DesktopService) GetPreferences() DesktopPrefs {
 
 // SetPreferences updates and persists desktop startup preferences and macOS LaunchAgent state.
 func (s *DesktopService) SetPreferences(prefs DesktopPrefs) (DesktopPrefs, error) {
+	if prefs.ResourceProfile == "" {
+		s.mu.RLock()
+		prefs.ResourceProfile = s.prefs.ResourceProfile
+		s.mu.RUnlock()
+	}
 	if s.launchAgent != nil {
 		if err := s.launchAgent.SetEnabled(prefs.LaunchAtLogin); err != nil {
 			return s.GetPreferences(), oops.In(errDomain).Wrapf(err, "update launch at login")
@@ -278,6 +291,7 @@ func (s *DesktopService) Snapshot() ServiceSnapshot {
 		Status:   s.lastStatus,
 		Profile:  s.profile,
 		Progress: prog,
+		ActiveOp: s.activeOp,
 	}
 }
 
@@ -301,44 +315,68 @@ func (s *DesktopService) Status(ctx context.Context) (vm.VMStatus, error) {
 	return st, nil
 }
 
-// Start ensures the VM image is available, boots the VM, and emits progress events.
+// Start ensures the VM image is available for new VMs, boots the VM, and emits progress events.
 func (s *DesktopService) Start(ctx context.Context) error {
 	cfg := s.currentVMConfig()
-	startedAt := s.beginOperation(true)
-	defer s.endOperation()
+	startedAt, err := s.tryBeginOperation("start", true)
+	if err != nil {
+		return err
+	}
+	ended := false
+	defer func() {
+		if !ended {
+			s.endOperation()
+		}
+	}()
 
-	if cfg.ImagePath == "" && s.fetcher != nil && s.releaseVersion != "" && s.imageDir != "" {
+	status, err := s.driver.Status(ctx)
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "query VM status before start")
+	}
+
+	if status.State == vm.VMStateNotInstalled {
+		if cfg.ImagePath == "" && s.fetcher != nil && s.releaseVersion != "" && s.imageDir != "" {
+			s.emitProgress(ProgressEvent{
+				Stage:         "resolving",
+				Indeterminate: true,
+				Message:       "Preparing Aerial VM image...",
+				StartedAt:     startedAt,
+			})
+			path, err := s.fetcher.Fetch(ctx, s.releaseVersion, cfg.Arch, s.imageDir, s.downloadProgressCallback(startedAt))
+			if err != nil {
+				s.clearProgress()
+				return oops.In(errDomain).Wrapf(err, "fetch VM image")
+			}
+			cfg.ImagePath = path
+			s.mu.Lock()
+			s.vmCfg.ImagePath = path
+			s.mu.Unlock()
+		}
+
 		s.emitProgress(ProgressEvent{
-			Stage:         "resolving",
+			Stage:         "starting",
 			Indeterminate: true,
-			Message:       "Preparing Aerial VM image...",
+			Message:       "Starting Aerial local cluster...",
 			StartedAt:     startedAt,
 		})
-		path, err := s.fetcher.Fetch(ctx, s.releaseVersion, cfg.Arch, s.imageDir, s.downloadProgressCallback(startedAt))
-		if err != nil {
+		if _, err := s.driver.EnsureImage(ctx, cfg); err != nil {
 			s.clearProgress()
-			return oops.In(errDomain).Wrapf(err, "fetch VM image")
+			return oops.In(errDomain).Wrapf(err, "ensure VM image")
 		}
-		cfg.ImagePath = path
-		s.mu.Lock()
-		s.vmCfg.ImagePath = path
-		s.mu.Unlock()
+	} else {
+		s.emitProgress(ProgressEvent{
+			Stage:         "starting",
+			Indeterminate: true,
+			Message:       "Starting Aerial local cluster...",
+			StartedAt:     startedAt,
+		})
 	}
 
-	s.emitProgress(ProgressEvent{
-		Stage:         "starting",
-		Indeterminate: true,
-		Message:       "Starting Aerial local cluster...",
-		StartedAt:     startedAt,
-	})
-	if _, err := s.driver.EnsureImage(ctx, cfg); err != nil {
-		s.clearProgress()
-		return oops.In(errDomain).Wrapf(err, "ensure VM image")
-	}
 	if err := s.driver.Start(ctx, cfg); err != nil {
 		s.clearProgress()
 		return oops.In(errDomain).Wrapf(err, "start VM")
 	}
+	ended = true
 	s.endOperation()
 	s.clearProgress()
 	_, _ = s.Status(ctx)
@@ -347,58 +385,49 @@ func (s *DesktopService) Start(ctx context.Context) error {
 
 // Stop halts the local VM and refreshes status.
 func (s *DesktopService) Stop(ctx context.Context) error {
-	startedAt := s.beginOperation(false)
-	defer s.endOperation()
-	s.emitProgress(ProgressEvent{
-		Stage:         "stopping",
-		Indeterminate: true,
-		Message:       "Stopping Aerial VM...",
-		StartedAt:     startedAt,
-	})
-	if err := s.driver.Stop(ctx); err != nil {
-		s.clearProgress()
-		return oops.In(errDomain).Wrapf(err, "stop VM")
-	}
-	s.clearProgress()
-	_, _ = s.Status(ctx)
-	return nil
+	return s.runLifecycleOp(ctx, "stop", "stopping", "Stopping Aerial VM...", false, func() error {
+		return s.driver.Stop(ctx)
+	}, "stop VM")
 }
 
 // Restart restarts the local VM with the active memory profile.
 func (s *DesktopService) Restart(ctx context.Context) error {
 	cfg := s.currentVMConfig()
-	startedAt := s.beginOperation(true)
-	defer s.endOperation()
-	s.emitProgress(ProgressEvent{
-		Stage:         "restarting",
-		Indeterminate: true,
-		Message:       "Restarting Aerial VM...",
-		StartedAt:     startedAt,
-	})
-	if err := s.driver.Restart(ctx, cfg); err != nil {
-		s.clearProgress()
-		return oops.In(errDomain).Wrapf(err, "restart VM")
-	}
-	s.endOperation()
-	s.clearProgress()
-	_, _ = s.Status(ctx)
-	return nil
+	return s.runLifecycleOp(ctx, "restart", "restarting", "Restarting Aerial VM...", true, func() error {
+		return s.driver.Restart(ctx, cfg)
+	}, "restart VM")
 }
 
 // Reset deletes and resets the local VM instance.
 func (s *DesktopService) Reset(ctx context.Context) error {
-	startedAt := s.beginOperation(false)
-	defer s.endOperation()
+	return s.runLifecycleOp(ctx, "reset", "resetting", "Resetting Aerial VM...", false, func() error {
+		return s.driver.Reset(ctx)
+	}, "reset VM")
+}
+
+func (s *DesktopService) runLifecycleOp(ctx context.Context, opName, stage, message string, starting bool, action func() error, errMsg string) error {
+	startedAt, err := s.tryBeginOperation(opName, starting)
+	if err != nil {
+		return err
+	}
+	ended := false
+	defer func() {
+		if !ended {
+			s.endOperation()
+		}
+	}()
 	s.emitProgress(ProgressEvent{
-		Stage:         "resetting",
+		Stage:         stage,
 		Indeterminate: true,
-		Message:       "Resetting Aerial VM...",
+		Message:       message,
 		StartedAt:     startedAt,
 	})
-	if err := s.driver.Reset(ctx); err != nil {
+	if err := action(); err != nil {
 		s.clearProgress()
-		return oops.In(errDomain).Wrapf(err, "reset VM")
+		return oops.In(errDomain).Wrapf(err, "%s", errMsg)
 	}
+	ended = true
+	s.endOperation()
 	s.clearProgress()
 	_, _ = s.Status(ctx)
 	return nil
@@ -441,7 +470,10 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 	if s.fetcher == nil || s.releaseVersion == "" || s.imageDir == "" {
 		return oops.In(errDomain).New("image fetcher is not configured")
 	}
-	startedAt := s.beginOperation(false)
+	startedAt, err := s.tryBeginOperation("repull", false)
+	if err != nil {
+		return err
+	}
 	defer s.endOperation()
 
 	s.mu.Lock()
@@ -473,9 +505,19 @@ func (s *DesktopService) SetResourceProfile(profile ResourceProfile) (vm.VMConfi
 	if err != nil {
 		return vm.VMConfig{}, err
 	}
+	s.mu.RLock()
+	nextPrefs := s.prefs
+	s.mu.RUnlock()
+	nextPrefs.ResourceProfile = profile
+	if s.prefsStore != nil {
+		if err := s.prefsStore.Save(nextPrefs); err != nil {
+			return vm.VMConfig{}, oops.In(errDomain).Wrapf(err, "save resource profile preference")
+		}
+	}
 	s.mu.Lock()
 	nextCfg.ImagePath = s.vmCfg.ImagePath
 	s.profile = profile
+	s.prefs.ResourceProfile = profile
 	s.vmCfg = nextCfg
 	emitter := s.emitter
 	s.mu.Unlock()
@@ -554,19 +596,24 @@ func (s *DesktopService) currentVMConfig() vm.VMConfig {
 
 const progressEmitInterval = 200 * time.Millisecond
 
-func (s *DesktopService) beginOperation(starting bool) int64 {
+func (s *DesktopService) tryBeginOperation(opName string, starting bool) (int64, error) {
 	startedAt := time.Now().UnixMilli()
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.activeOp != "" {
+		return 0, oops.In(errDomain).With("active_op", s.activeOp).With("requested_op", opName).Errorf("VM %s is already in progress", s.activeOp)
+	}
+	s.activeOp = opName
 	s.starting = starting
 	s.opStartedAt = startedAt
 	s.partIndex = 0
 	s.partCount = 0
-	s.mu.Unlock()
-	return startedAt
+	return startedAt, nil
 }
 
 func (s *DesktopService) endOperation() {
 	s.mu.Lock()
+	s.activeOp = ""
 	s.starting = false
 	s.opStartedAt = 0
 	s.partIndex = 0

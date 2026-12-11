@@ -21,8 +21,9 @@ func TestFilePrefsStore_RoundTripAndDefaults(t *testing.T) {
 	assert.Equal(t, DesktopPrefs{}, got)
 
 	want := DesktopPrefs{
-		LaunchAtLogin: true,
-		AutoStartVM:   true,
+		LaunchAtLogin:   true,
+		AutoStartVM:     true,
+		ResourceProfile: ResourceProfileCompact,
 	}
 	require.NoError(t, store.Save(want))
 
@@ -32,8 +33,9 @@ func TestFilePrefsStore_RoundTripAndDefaults(t *testing.T) {
 
 	// Overwrite with updated values.
 	updated := DesktopPrefs{
-		LaunchAtLogin: false,
-		AutoStartVM:   true,
+		LaunchAtLogin:   false,
+		AutoStartVM:     true,
+		ResourceProfile: ResourceProfileStandard,
 	}
 	require.NoError(t, store.Save(updated))
 
@@ -50,10 +52,36 @@ func TestFilePrefsStore_Errors(t *testing.T) {
 	require.ErrorContains(t, err, "preferences path is required")
 	require.ErrorContains(t, emptyStore.Save(DesktopPrefs{}), "preferences path is required")
 
-	badJSONPath := filepath.Join(t.TempDir(), "prefs.json")
-	require.NoError(t, os.WriteFile(badJSONPath, []byte("{not-json"), 0o600))
-	_, err = NewFilePrefsStore(badJSONPath).Load()
-	require.ErrorContains(t, err, "parse preferences JSON")
+	// Non-ENOENT I/O error (path is a directory) still returns an error.
+	dirPath := t.TempDir()
+	_, err = NewFilePrefsStore(dirPath).Load()
+	require.ErrorContains(t, err, "read preferences file")
+}
+
+func TestFilePrefsStore_CorruptJSONFallback(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		content string
+	}{
+		{name: "invalid syntax", content: "{not-json"},
+		{name: "truncated object", content: `{"launch_at_login": true`},
+		{name: "wrong type", content: `["unexpected", "array"]`},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			badJSONPath := filepath.Join(t.TempDir(), "prefs.json")
+			require.NoError(t, os.WriteFile(badJSONPath, []byte(tc.content), 0o600))
+
+			got, err := NewFilePrefsStore(badJSONPath).Load()
+			require.NoError(t, err)
+			assert.Equal(t, DesktopPrefs{}, got)
+		})
+	}
 }
 
 func TestDarwinLaunchAgentManager_Lifecycle(t *testing.T) {
