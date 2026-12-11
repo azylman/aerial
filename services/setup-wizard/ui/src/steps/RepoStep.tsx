@@ -93,6 +93,7 @@ export default function RepoStep() {
     null,
   );
   const [loadingInstallations, setLoadingInstallations] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const [creatingManifest, setCreatingManifest] = useState(false);
   const [pendingManifest, setPendingManifest] = useState<PendingManifestForm | null>(null);
   const [repoUrl, setRepoUrl] = useState('');
@@ -102,6 +103,8 @@ export default function RepoStep() {
 
   const manifestFormRef = useRef<HTMLFormElement | null>(null);
   const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const initialParamsCheckedRef = useRef(false);
+  const loadingInstallationsRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -114,24 +117,29 @@ export default function RepoStep() {
   useEffect(() => {
     if (isAlreadyConnected) return;
 
-    const url = new URL(window.location.href);
-    const created = url.searchParams.get('github_created') === '1';
-    const installed = url.searchParams.get('github_installed') === '1';
-    const rawInstallId = url.searchParams.get('installation_id');
-    const parsedInstallId = rawInstallId ? Number.parseInt(rawInstallId, 10) : undefined;
-    const validInstallId =
-      parsedInstallId !== undefined && Number.isFinite(parsedInstallId)
-        ? parsedInstallId
-        : undefined;
+    let validInstallId: number | undefined;
+    if (!initialParamsCheckedRef.current) {
+      initialParamsCheckedRef.current = true;
+      const url = new URL(window.location.href);
+      const created = url.searchParams.get('github_created') === '1';
+      const installed = url.searchParams.get('github_installed') === '1';
+      const rawInstallId = url.searchParams.get('installation_id');
+      const parsedInstallId = rawInstallId ? Number.parseInt(rawInstallId, 10) : undefined;
+      validInstallId =
+        parsedInstallId !== undefined && Number.isFinite(parsedInstallId)
+          ? parsedInstallId
+          : undefined;
 
-    if (created || installed || rawInstallId !== null) {
-      url.searchParams.delete('github_created');
-      url.searchParams.delete('github_installed');
-      url.searchParams.delete('installation_id');
-      window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+      if (created || installed || rawInstallId !== null) {
+        url.searchParams.delete('github_created');
+        url.searchParams.delete('github_installed');
+        url.searchParams.delete('installation_id');
+        window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+      }
     }
 
     async function loadInstallations() {
+      loadingInstallationsRef.current = true;
       setLoadingInstallations(true);
       try {
         const res = await apiClient.getGitHubInstallations(validInstallId);
@@ -144,12 +152,27 @@ export default function RepoStep() {
       } catch (err: unknown) {
         setFeedback({ variant: 'error', message: formatErr(err) });
       } finally {
+        loadingInstallationsRef.current = false;
         setLoadingInstallations(false);
       }
     }
 
     void loadInstallations();
-  }, [apiClient, isAlreadyConnected]);
+  }, [apiClient, isAlreadyConnected, refreshNonce]);
+
+  useEffect(() => {
+    if (isAlreadyConnected || bootstrapState.kind !== 'idle') return;
+
+    function handleWindowFocus() {
+      if (loadingInstallationsRef.current) return;
+      setRefreshNonce((n) => n + 1);
+    }
+
+    window.addEventListener('focus', handleWindowFocus);
+    return () => {
+      window.removeEventListener('focus', handleWindowFocus);
+    };
+  }, [isAlreadyConnected, bootstrapState.kind]);
 
   useEffect(() => {
     if (pendingManifest && manifestFormRef.current) {
@@ -194,6 +217,11 @@ export default function RepoStep() {
         </div>
       </section>
     );
+  }
+
+  function handleManualRefresh() {
+    setFeedback(null);
+    setRefreshNonce((n) => n + 1);
   }
 
   async function handleCreateGitHubApp() {
@@ -421,6 +449,14 @@ export default function RepoStep() {
                   {creatingManifest ? 'Preparing…' : 'Create GitHub App'}
                 </button>
               )}
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={loadingInstallations}
+                onClick={handleManualRefresh}
+              >
+                Refresh
+              </button>
             </div>
           </div>
         )}
@@ -440,6 +476,16 @@ export default function RepoStep() {
                   <span className="badge badge-ok">Connected</span>
                 ) : null}
               </div>
+              {reposReady && bootstrapState.kind === 'idle' ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={loadingInstallations}
+                  onClick={handleManualRefresh}
+                >
+                  Refresh
+                </button>
+              ) : null}
             </div>
 
             {loadingInstallations ? (

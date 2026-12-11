@@ -844,4 +844,92 @@ describe('EnginesStep', () => {
       );
     });
   });
+
+  it('copies the OAuth device user_code to clipboard and shows Copied for 1500ms', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const writeTextMock = vi.fn<(text: string) => Promise<void>>(async () => {});
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    });
+
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/engines')) {
+        return new Response(JSON.stringify(SAMPLE_ENGINES), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/engines/login/start')) {
+        return new Response(
+          JSON.stringify({
+            id: 'sess-copy',
+            engine: 'agy',
+            status: 'waiting_for_user',
+            auth_url: 'https://example.com/device',
+            user_code: 'WXYZ-9876',
+            needs_code: false,
+            saved: false,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          id: 'sess-copy',
+          engine: 'agy',
+          status: 'waiting_for_user',
+          auth_url: 'https://example.com/device',
+          user_code: 'WXYZ-9876',
+          needs_code: false,
+          saved: false,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<EnginesStep />);
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: /Antigravity/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /Antigravity/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('WXYZ-9876')).toBeTruthy();
+    });
+
+    const copyBtn = screen.getByRole('button', { name: 'Copy Code' });
+    await act(async () => {
+      fireEvent.click(copyBtn);
+    });
+    expect(writeTextMock).toHaveBeenCalledWith('WXYZ-9876');
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
+
+    // Clicking again while Copied is active resets the timer cleanly.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copied' }));
+    });
+    expect(writeTextMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1550);
+    });
+    expect(screen.getByRole('button', { name: 'Copy Code' })).toBeTruthy();
+
+    // Rejection is handled gracefully without switching to Copied.
+    writeTextMock.mockRejectedValueOnce(new Error('denied'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy Code' }));
+    });
+    expect(screen.getByRole('button', { name: 'Copy Code' })).toBeTruthy();
+
+    // Unmounting while a copy timer is active cleans up the timer without error.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy Code' }));
+    });
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
+  });
 });

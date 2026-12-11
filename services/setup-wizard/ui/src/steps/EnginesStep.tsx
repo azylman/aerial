@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { ApiError } from '../api/client';
 import type { CLILoginSession, EngineAuthRequest, EngineInfo } from '../api/schemas';
@@ -102,7 +102,17 @@ export default function EnginesStep() {
   const [loginCode, setLoginCode] = useState('');
   const [submittingCode, setSubmittingCode] = useState(false);
   const [cancellingLogin, setCancellingLogin] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [feedback, setFeedback] = useState<BannerState | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     async function load() {
@@ -247,6 +257,22 @@ export default function EnginesStep() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [activeLoginId, apiClient]);
+
+  async function handleCopyDeviceCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(true);
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedCode(false);
+      }, 1500);
+    } catch {
+      // Clipboard write may be rejected in restricted or non-HTTPS contexts.
+    }
+  }
 
   async function handleStartCLILogin(engine: EngineInfo) {
     setStartingLoginId(engine.id);
@@ -393,6 +419,7 @@ export default function EnginesStep() {
       Boolean(signedInEngines[engine.id]) ||
       engine.secret_keys.some((k) => Boolean(status?.configured_keys?.[k])),
   );
+  const deviceCode = activeLogin?.user_code ?? '';
 
   return (
     <section className="screen-card" aria-labelledby="step-engines-heading">
@@ -518,19 +545,28 @@ export default function EnginesStep() {
                     <>
                       <p className="cli-login-desc">Status: {activeLogin.status}</p>
 
-                      {activeLogin.user_code ? (
+                      {deviceCode ? (
                         <div className="device-code-box">
-                          <span className="device-code-value">{activeLogin.user_code}</span>
-                          {activeLogin.auth_url ? (
-                            <a
-                              href={activeLogin.auth_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="btn btn-primary btn-sm"
+                          <span className="device-code-value">{deviceCode}</span>
+                          <div className="cli-login-actions">
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => void handleCopyDeviceCode(deviceCode)}
                             >
-                              Open Sign-In Page ↗
-                            </a>
-                          ) : null}
+                              {copiedCode ? 'Copied' : 'Copy Code'}
+                            </button>
+                            {activeLogin.auth_url ? (
+                              <a
+                                href={activeLogin.auth_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn btn-primary btn-sm"
+                              >
+                                Open Sign-In Page ↗
+                              </a>
+                            ) : null}
+                          </div>
                         </div>
                       ) : activeLogin.auth_url ? (
                         <div className="cli-login-actions">
