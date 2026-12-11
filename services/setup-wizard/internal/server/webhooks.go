@@ -785,9 +785,9 @@ func patchClusterOverridesGitHubApp(existingYAML string, appID, installationID i
 	return result, result != existingYAML, placed
 }
 
-func (s *Server) mergeAddonKustomization(ctx context.Context, prOpts *githubapp.ConfigPROptions) (int, error) {
+func (s *Server) mergeAddonKustomization(ctx context.Context, prOpts *githubapp.ConfigPROptions, generators []addons.ConfigMapGeneratorEntry) (int, error) {
 	k8sResources := collectK8sResourcePaths(prOpts.Files)
-	if len(k8sResources) == 0 {
+	if len(k8sResources) == 0 && len(generators) == 0 {
 		return http.StatusOK, nil
 	}
 	existingKust, found, err := s.ghApp.ReadFile(ctx, *prOpts, kustomizationYAMLPath)
@@ -797,9 +797,27 @@ func (s *Server) mergeAddonKustomization(ctx context.Context, prOpts *githubapp.
 	if !found {
 		return http.StatusOK, nil
 	}
-	mergedKust, changed, err := addons.MergeKustomizationResources(existingKust, k8sResources)
-	if err != nil {
-		return http.StatusBadRequest, err
+	mergedKust := existingKust
+	changed := false
+	if len(k8sResources) > 0 {
+		next, resChanged, mergeErr := addons.MergeKustomizationResources(mergedKust, k8sResources)
+		if mergeErr != nil {
+			return http.StatusBadRequest, mergeErr
+		}
+		if resChanged {
+			mergedKust = next
+			changed = true
+		}
+	}
+	if len(generators) > 0 {
+		next, genChanged, mergeErr := addons.MergeKustomizationConfigMapGenerators(mergedKust, generators)
+		if mergeErr != nil {
+			return http.StatusBadRequest, mergeErr
+		}
+		if genChanged {
+			mergedKust = next
+			changed = true
+		}
 	}
 	if changed {
 		prOpts.Files[kustomizationYAMLPath] = mergedKust
