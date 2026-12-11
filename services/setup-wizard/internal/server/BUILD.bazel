@@ -39,6 +39,7 @@ go_library(
 go_test(
     name = "server_test",
     srcs = [
+        "addons_pr_test.go",
         "bootstrap_verify_test.go",
         "clilogin_test.go",
         "corepin_test.go",
@@ -58,6 +59,7 @@ go_test(
     embed = [":server"],
     deps = [
         "//pkg/httpkit",
+        "//services/setup-wizard/internal/addons",
         "//services/setup-wizard/internal/clilogin",
         "//services/setup-wizard/internal/discordbot",
         "//services/setup-wizard/internal/githubapp",

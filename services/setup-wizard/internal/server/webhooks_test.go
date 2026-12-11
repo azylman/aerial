@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/services/setup-wizard/internal/addons"
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
 	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
@@ -810,8 +811,10 @@ func TestServer_CreateAddonPR_UpdatesKustomization(t *testing.T) {
 		PrivateKeyPEM:  "pem",
 		Owner:          "acme",
 		Repo:           "aerial-config",
-	}, map[string]string{
-		"k8s/addons/tailscale-funnel.yaml": "kind: Kustomization\n",
+	}, addons.RenderedAddon{
+		Files: map[string]string{
+			"k8s/addons/tailscale-funnel.yaml": "kind: Kustomization\n",
+		},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, status)
