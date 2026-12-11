@@ -26,7 +26,7 @@ func (u k8sBootstrapUpserter) UpsertSecret(ctx context.Context, _, _, key, value
 
 func statusSecretKeys() []string {
 	keys := []string{
-		"DISCORD_BOT_TOKEN",
+		discordBotTokenKey,
 		"GITHUB_APP_PRIVATE_KEY",
 		"GOOGLE_OAUTH_CLIENT_ID",
 		"X_OAUTH_CLIENT_SECRET",

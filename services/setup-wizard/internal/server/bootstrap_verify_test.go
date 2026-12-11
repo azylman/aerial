@@ -867,3 +867,57 @@ func TestServer_StatusHydratesDiscordChannelFallbacks(t *testing.T) {
 	require.NotNil(t, resp3.DiscordChannel)
 	assert.Equal(t, haroChannelID, resp3.DiscordChannel.ID)
 }
+
+func TestHandleDiscordVerify_SeedsInfisicalToken(t *testing.T) {
+	t.Parallel()
+
+	inf := &fakeInfisicalWithRead{values: map[string]string{}}
+	inf.projectID = "proj-1"
+	s := NewServer(Deps{
+		Infisical:          inf,
+		InfisicalProjectID: "proj-1",
+		Discord: &fakeDiscord{
+			id: discordbot.BotIdentity{ID: "123", Username: "Aerial"},
+		},
+	})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/discord/verify", map[string]string{
+		"bot_token": "  verified-discord-token-abc  ",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "verified-discord-token-abc", inf.stored["DISCORD_BOT_TOKEN"])
+}
+
+func TestHandleBootstrap_HydratesDiscordTokenFromInfisical(t *testing.T) {
+	t.Parallel()
+
+	inf := &fakeInfisicalWithRead{
+		values: map[string]string{"DISCORD_BOT_TOKEN": "infisical-persisted-token-xyz"},
+	}
+	inf.projectID = "proj-1"
+	k8s := &fakeK8s{
+		modeInfo: k8sboot.ModeInfo{
+			Mode:                 k8sboot.ModeFirstBoot,
+			InfisicalProjectSlug: "aerial",
+		},
+	}
+	s := NewServer(Deps{
+		K8s:                k8s,
+		Infisical:          inf,
+		InfisicalProjectID: "proj-1",
+		GitHubApp:          &fakeGitHubApp{pr: githubapp.PRResult{Number: 15, HTMLURL: "https://github.com/o/r/pull/15"}},
+	})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token":      "",
+		"config_repo_url":        "https://github.com/o/r.git",
+		"github_app_id":          11,
+		"github_installation_id": 22,
+		"github_private_key_pem": "PEM",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, []byte("infisical-persisted-token-xyz"), k8s.secrets["DISCORD_BOT_TOKEN"])
+	assert.Equal(t, "infisical-persisted-token-xyz", inf.stored["DISCORD_BOT_TOKEN"])
+}

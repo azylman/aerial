@@ -90,7 +90,7 @@ describe('DiscordStep', () => {
     expect(screen.queryByText('Message Content Intent enabled')).toBeNull();
     expect(screen.queryByText('Message Content Intent disabled')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
-    expect(screen.queryByText('Replace Discord bot token')).toBeNull();
+    expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
     expect(screen.queryByText('Change default Discord channel')).toBeNull();
     expect(screen.queryByText('Need help getting a Discord bot token?')).toBeNull();
     expect(useWizardStore.getState().avatarUrl).toBe('https://cdn.example/bot.png');
@@ -113,7 +113,7 @@ describe('DiscordStep', () => {
     expect(screen.queryByText(/Verified —/)).toBeNull();
     expect(screen.queryByText('Need help getting a Discord Channel ID?')).toBeNull();
     expect(screen.queryByText('Change default Discord channel')).toBeNull();
-    expect(screen.queryByText('Replace Discord bot token')).toBeNull();
+    expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
 
@@ -705,7 +705,7 @@ describe('DiscordStep', () => {
     });
     expect(verifyCalls).toBe(1);
     expect(screen.queryByText('Verified Discord bot @pasted_bot.')).toBeNull();
-    expect(screen.queryByText('Replace Discord bot token')).toBeNull();
+    expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
     expect(screen.queryByText('Change default Discord channel')).toBeNull();
   });
 
@@ -827,5 +827,17 @@ describe('DiscordStep', () => {
     expect(screen.getByText('@winner_bot')).toBeTruthy();
     expect(screen.queryByText('@stale_bot')).toBeNull();
     expect(screen.queryByText('stale error')).toBeNull();
+  });
+
+  it('renders Replace Discord bot token disclosure in first_boot mode when Discord is configured', () => {
+    useWizardStore.setState({
+      status: { mode: 'first_boot', configured_keys: { DISCORD_BOT_TOKEN: true } },
+    });
+
+    render(<DiscordStep />);
+
+    expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
+    expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
+    expect(screen.getByLabelText('Discord Bot Token')).toBeTruthy();
   });
 });
