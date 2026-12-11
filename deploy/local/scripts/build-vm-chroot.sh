@@ -89,7 +89,8 @@ if [[ -n "${ROOTFS_TAR}" ]]; then
   mkdir -p "${ROOTFS}/proc" "${ROOTFS}/sys" "${ROOTFS}/dev" "${ROOTFS}/run" "${ROOTFS}/tmp" "$(dirname "${ROOTFS_TAR}")"
   [[ -e "${ROOTFS}/etc/fstab" ]] && { cp -a "${ROOTFS}/etc/fstab" "${WORK_DIR}/fstab.orig"; FSTAB_SAVED=1; }
   : > "${ROOTFS}/etc/fstab"
-  tar --numeric-owner --xattrs --xattrs-include='*' --acls --one-file-system --exclude='./tmp/*' --exclude='./var/tmp/*' -czf "${ROOTFS_TAR}" -C "${ROOTFS}" .
+  TAR_COMPRESS=(-z); command -v pigz >/dev/null 2>&1 && TAR_COMPRESS=(-I pigz)
+  tar --numeric-owner --xattrs --xattrs-include='*' --acls --one-file-system --exclude='./tmp/*' --exclude='./var/tmp/*' "${TAR_COMPRESS[@]}" -cf "${ROOTFS_TAR}" -C "${ROOTFS}" .
   restore_fstab
 fi
 unmount_all; detach_dev
