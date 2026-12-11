@@ -12,18 +12,9 @@ bundle_macos() {
   local goarch lima_sha
 
   case "${arch}" in
-    arm64)
-      goarch="arm64"
-      lima_sha="${LIMA_SHA256_ARM64}"
-      ;;
-    x86_64)
-      goarch="amd64"
-      lima_sha="${LIMA_SHA256_X86_64}"
-      ;;
-    *)
-      echo "unsupported architecture: ${arch}" >&2
-      return 1
-      ;;
+    arm64) goarch="arm64"; lima_sha="${LIMA_SHA256_ARM64}" ;;
+    x86_64) goarch="amd64"; lima_sha="${LIMA_SHA256_X86_64}" ;;
+    *) echo "unsupported architecture: ${arch}" >&2; return 1 ;;
   esac
 
   local root_dir
@@ -55,6 +46,10 @@ bundle_macos() {
       -o "${app_dir}/Contents/MacOS/Aerial" .)
 
   cp "${darwin_dir}/Info.plist" "${app_dir}/Contents/Info.plist"
+  local plist_version="${version#v}"
+  [[ -z "${plist_version}" || "${plist_version}" == "dev" ]] && plist_version="0.1.0"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${plist_version}" "${app_dir}/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${plist_version}" "${app_dir}/Contents/Info.plist"
   cp "${darwin_dir}/entitlements-limactl.plist" \
     "${app_dir}/Contents/Resources/entitlements-limactl.plist"
 
