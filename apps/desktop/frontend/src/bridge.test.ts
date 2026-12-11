@@ -35,6 +35,10 @@ describe('defaultDesktopBridge', () => {
     const logs = await defaultDesktopBridge.getLogs(50);
     expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.GetLogs', 50);
     expect(logs).toEqual(['line 1', 'line 2']);
+
+    byNameMock.mockResolvedValueOnce(undefined);
+    await defaultDesktopBridge.hide();
+    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.Hide');
   });
 
   it('subscribes and unsubscribes via @wailsio/runtime Events.On', () => {

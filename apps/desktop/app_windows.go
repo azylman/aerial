@@ -58,6 +58,9 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 		AlwaysOnTop:   true,
 		DisableResize: true,
 	})
+	svc.SetHider(func() {
+		window.Hide()
+	})
 
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		handleWindowClosing(&quitting, e.Cancel, func() {
