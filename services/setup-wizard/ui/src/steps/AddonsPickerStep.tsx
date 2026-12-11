@@ -61,7 +61,7 @@ export function isAddonConfigured(name: string, status: StatusResponse | null): 
     case 'x':
       return Boolean(keys['X_OAUTH_CLIENT_SECRET'] || hasOAuthEntry(status.oauth_status, 'x'));
     case 'homeassistant':
-      return Boolean(keys['HA_TOKEN'] || keys['HA_URL']);
+      return Boolean(keys['HA_TOKEN']);
     case 'cloudflare':
       return Boolean(keys['CLOUDFLARE_MCP_TOKEN']);
     case 'twilio':

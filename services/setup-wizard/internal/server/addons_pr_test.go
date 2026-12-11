@@ -139,8 +139,8 @@ func TestServer_AddonPR_MCPServerMerges(t *testing.T) {
 			name:       "homeassistant",
 			addon:      "homeassistant",
 			payload:    map[string]any{},
-			wantServer: "ha:",
-			wantURL:    "http://ha-mcp.aerial:8080/mcp",
+			wantServer: "ha-mcp:",
+			wantURL:    "${HA_TOKEN}",
 		},
 	}
 
@@ -193,7 +193,7 @@ func TestServer_AddonPR_MergeErrors(t *testing.T) {
 		},
 	})
 	_, status, err := badCfgSrv.createAddonPR(t.Context(), "homeassistant", prParams, addons.RenderedAddon{
-		MCPServers: map[string]string{"ha": "http://ha-mcp.aerial:8080/mcp"},
+		MCPServers: map[string]string{"ha-mcp": "${HA_TOKEN}"},
 	})
 	assert.Error(t, err)
 	assert.Equal(t, http.StatusBadRequest, status)
@@ -203,7 +203,7 @@ func TestServer_AddonPR_MergeErrors(t *testing.T) {
 		GitHubApp: &fakeGitHubApp{readErr: errors.New("read failed")},
 	})
 	_, status, err = readErrSrv.createAddonPR(t.Context(), "homeassistant", prParams, addons.RenderedAddon{
-		MCPServers: map[string]string{"ha": "http://ha-mcp.aerial:8080/mcp"},
+		MCPServers: map[string]string{"ha-mcp": "${HA_TOKEN}"},
 	})
 	assert.Error(t, err)
 	assert.Equal(t, http.StatusBadGateway, status)

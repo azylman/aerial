@@ -303,16 +303,15 @@ func RenderXAddon(cfg XAddonConfig) (RenderedAddon, error) {
 }
 
 // RenderHomeAssistantAddon renders the MCP server entry and required Infisical
-// secret keys for Home Assistant (ha-mcp).
+// secret key for Home Assistant (ha-mcp).
 func RenderHomeAssistantAddon() RenderedAddon {
 	return RenderedAddon{
 		Files: map[string]string{},
 		SecretKeys: []string{
 			"HA_TOKEN",
-			"HA_URL",
 		},
 		MCPServers: map[string]string{
-			"ha": "http://ha-mcp.aerial:8080/mcp",
+			"ha-mcp": "${HA_TOKEN}",
 		},
 	}
 }

@@ -234,7 +234,7 @@ describe('AddonConfigStep', () => {
       })
       .mockResolvedValueOnce({
         addon: 'homeassistant',
-        mcp_servers: ['ha'],
+        mcp_servers: ['ha-mcp'],
         callback_urls: [],
         require_approval_tools: [],
       })
@@ -273,11 +273,17 @@ describe('AddonConfigStep', () => {
     });
 
     // Home Assistant
-    fireEvent.change(screen.getByLabelText('Home Assistant URL'), { target: { value: 'http://ha.local:8123' } });
-    fireEvent.change(screen.getByLabelText('Long-Lived Access Token'), { target: { value: 'ha-tok' } });
+    fireEvent.change(screen.getByLabelText('Home Assistant MCP URL'), {
+      target: { value: 'http://homeassistant.local:8086/mcp/secret-path' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Save & Continue →' }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Connect Cloudflare' })).toBeTruthy();
+    });
+    expect(configureAddon).toHaveBeenNthCalledWith(2, 'homeassistant', {
+      secrets: {
+        HA_TOKEN: 'http://homeassistant.local:8086/mcp/secret-path',
+      },
     });
 
     // Cloudflare error
@@ -764,32 +770,19 @@ describe('AddonConfigStep', () => {
     });
   });
 
-  it('renders Home Assistant security deep-link only for valid http/https URLs', () => {
+  it('renders Home Assistant MCP URL help disclosure with ha-mcp repository link', () => {
     useWizardStore.setState({
       selectedAddons: ['homeassistant'],
     });
 
     render(<AddonConfigStep />);
 
-    expect(screen.queryByRole('link', { name: 'Open Home Assistant Security & Tokens ↗' })).toBeNull();
-
-    fireEvent.change(screen.getByLabelText('Home Assistant URL'), {
-      target: { value: 'not-a-valid-url' },
-    });
-    expect(screen.queryByRole('link', { name: 'Open Home Assistant Security & Tokens ↗' })).toBeNull();
-
-    fireEvent.change(screen.getByLabelText('Home Assistant URL'), {
-      target: { value: 'ftp://ha.local:8123' },
-    });
-    expect(screen.queryByRole('link', { name: 'Open Home Assistant Security & Tokens ↗' })).toBeNull();
-
-    fireEvent.change(screen.getByLabelText('Home Assistant URL'), {
-      target: { value: 'http://ha.local:8123///' },
-    });
-    const link = screen.getByRole('link', { name: 'Open Home Assistant Security & Tokens ↗' });
-    expect(link.getAttribute('href')).toBe('http://ha.local:8123/profile#security');
-    expect(link.getAttribute('target')).toBe('_blank');
-    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(screen.queryByLabelText('Home Assistant URL')).toBeNull();
+    expect(screen.getByLabelText('Home Assistant MCP URL')).toBeTruthy();
+    const haMcpLink = screen.getByRole('link', { name: 'Home Assistant MCP Server (ha-mcp)' });
+    expect(haMcpLink.getAttribute('href')).toBe('https://github.com/homeassistant-ai/ha-mcp');
+    expect(haMcpLink.getAttribute('target')).toBe('_blank');
+    expect(haMcpLink.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
   it('auto-fills Funnel HTTPS base URL on X and Twilio without overwriting user edits and copies X callback URL', async () => {
@@ -839,7 +832,10 @@ describe('AddonConfigStep', () => {
       expect(screen.getByRole('button', { name: 'Copy failed' })).toBeTruthy();
     });
 
-    // Editing to non-https hides the callback copy action; editing to custom https updates it.
+    // Editing to invalid or non-https hides the callback copy action; editing to custom https updates it.
+    fireEvent.change(xInput, { target: { value: 'not-a-valid-url' } });
+    expect(screen.queryByRole('button', { name: /Copy/ })).toBeNull();
+
     fireEvent.change(xInput, { target: { value: 'http://insecure.example.com' } });
     expect(screen.queryByRole('button', { name: /Copy/ })).toBeNull();
 

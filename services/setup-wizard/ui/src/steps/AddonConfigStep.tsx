@@ -110,17 +110,12 @@ function buildCloudflareTokenUrl(assistantName: string): string {
   return `https://dash.cloudflare.com/profile/api-tokens?${params.toString()}`;
 }
 
-function parseHttpUrl(raw: string, requireHttps = false): URL | null {
+function parseHttpsUrl(raw: string): URL | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   try {
     const parsed = new URL(trimmed);
-    if (requireHttps) {
-      if (parsed.protocol !== 'https:') return null;
-    } else if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return null;
-    }
-    if (!parsed.host) return null;
+    if (parsed.protocol !== 'https:' || !parsed.host) return null;
     return parsed;
   } catch {
     return null;
@@ -233,7 +228,6 @@ export default function AddonConfigStep() {
   ]);
 
   // Home Assistant fields
-  const [haUrl, setHaUrl] = useState('');
   const [haToken, setHaToken] = useState('');
 
   // Cloudflare fields
@@ -296,9 +290,7 @@ export default function AddonConfigStep() {
   const botMentionName = status?.discord_bot?.username?.trim() || assistantName;
   const customPrompt = `@${botMentionName} how do I give you access to Notion?`;
   const cloudflareTokenUrl = buildCloudflareTokenUrl(assistantName);
-  const validHaUrl = parseHttpUrl(haUrl);
-  const haSecurityUrl = validHaUrl ? `${haUrl.trim().replace(/\/+$/, '')}/profile#security` : '';
-  const validXCallbackBase = parseHttpUrl(xCallbackBaseUrl, true);
+  const validXCallbackBase = parseHttpsUrl(xCallbackBaseUrl);
   const xCallbackBaseTrimmed = xCallbackBaseUrl.trim().replace(/\/+$/, '');
   const xCallbackFullUrl = validXCallbackBase ? `${xCallbackBaseTrimmed}/oauth/x/callback` : '';
   const googleRedirectUri = `${window.location.origin}/oauth2callback`;
@@ -433,7 +425,6 @@ export default function AddonConfigStep() {
 
     if (currentAddon === 'homeassistant') {
       const secrets: Record<string, string> = {};
-      setIfNonEmpty(secrets, 'HA_URL', haUrl);
       setIfNonEmpty(secrets, 'HA_TOKEN', haToken);
       if (Object.keys(secrets).length > 0) req.secrets = secrets;
       return req;
@@ -1103,64 +1094,45 @@ export default function AddonConfigStep() {
 
         {currentAddon === 'homeassistant' ? (
           <>
-            <div className="grid-2">
-              <div className="field">
-                <label className="form-label" htmlFor="ha-url">
-                  Home Assistant URL
+            <div className="field">
+              <div className="field-label-row">
+                <label className="form-label" htmlFor="ha-token">
+                  Home Assistant MCP URL
                 </label>
-                <input
-                  id="ha-url"
-                  type="url"
-                  className="form-input"
-                  value={haUrl}
-                  onChange={(e) => setHaUrl(e.target.value)}
-                  placeholder="http://homeassistant.local:8123"
-                  required
-                />
-              </div>
-              <div className="field">
-                <div className="field-label-row">
-                  <label className="form-label" htmlFor="ha-token">
-                    Long-Lived Access Token
-                  </label>
-                  {configuredKeys['HA_TOKEN'] ? (
-                    <span className="badge badge-ok">Configured</span>
-                  ) : null}
-                </div>
-                <input
-                  id="ha-token"
-                  type="password"
-                  className="form-input"
-                  value={haToken}
-                  onChange={(e) => setHaToken(e.target.value)}
-                  placeholder="Paste token"
-                  autoComplete="off"
-                  required
-                />
-                {haSecurityUrl ? (
-                  <div className="field-inline-action">
-                    <a
-                      href={haSecurityUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-secondary btn-sm"
-                    >
-                      Open Home Assistant Security &amp; Tokens ↗
-                    </a>
-                  </div>
+                {configuredKeys['HA_TOKEN'] ? (
+                  <span className="badge badge-ok">Configured</span>
                 ) : null}
               </div>
+              <input
+                id="ha-token"
+                type="password"
+                className="form-input"
+                value={haToken}
+                onChange={(e) => setHaToken(e.target.value)}
+                placeholder="http://homeassistant.local:8086/mcp/..."
+                autoComplete="off"
+                required
+              />
             </div>
             <details className="help-disclosure">
-              <summary>Need help getting a Long-Lived Access Token?</summary>
+              <summary>Need help getting your Home Assistant MCP URL?</summary>
               <ol className="help-steps">
                 <li>
-                  Open Home Assistant, click your profile at the bottom of the sidebar, and switch to
-                  the <strong>Security</strong> tab.
+                  Install the open-source{' '}
+                  <a
+                    href="https://github.com/homeassistant-ai/ha-mcp"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Home Assistant MCP Server (ha-mcp)
+                  </a>{' '}
+                  add-on or HACS component inside your Home Assistant instance.
                 </li>
                 <li>
-                  Under <strong>Long-lived access tokens</strong>, click <strong>Create token</strong>,
-                  name it <strong>{assistantName}</strong>, and paste it above.
+                  Open the add-on&apos;s configuration or info page in Home Assistant, copy its
+                  secret MCP endpoint URL (for example,{' '}
+                  <code>http://homeassistant.local:8086/mcp/&lt;secret&gt;</code>), and paste it
+                  above.
                 </li>
               </ol>
             </details>
