@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -972,7 +973,8 @@ func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rendered, status, err := renderAddonPayload(name, req)
+	prParams := s.resolvePRParams(r.Context(), req.configPRParams)
+	rendered, status, err := renderAddonPayload(name, req, prParams)
 	if err != nil {
 		writeError(w, status, err)
 		return
@@ -1000,15 +1002,15 @@ func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
 		"require_approval_tools": rendered.RequireApprovalTools,
 	}
 
-	prParams := s.resolvePRParams(r.Context(), req.configPRParams)
-	if prParams.isConfigured() && len(rendered.Files) > 0 {
-		pr, status, err := s.createAddonPR(r.Context(), name, prParams, rendered.Files)
+	hasPRChanges := len(rendered.Files) > 0 || len(rendered.MCPServers) > 0 || len(rendered.ConfigMapGenerators) > 0
+	if prParams.isConfigured() && hasPRChanges {
+		pr, status, err := s.createAddonPR(r.Context(), name, prParams, rendered)
 		if err != nil {
 			writeError(w, status, err)
 			return
 		}
 		resp["pr"] = pr
-	} else if len(rendered.Files) > 0 {
+	} else if hasPRChanges {
 		resp["pr_skipped"] = true
 	}
 
@@ -1023,7 +1025,7 @@ func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))
 }
 
-func renderAddonPayload(name string, req configureAddonRequest) (addons.RenderedAddon, int, error) {
+func renderAddonPayload(name string, req configureAddonRequest, prParams configPRParams) (addons.RenderedAddon, int, error) {
 	switch name {
 	case addonGoogle:
 		return addons.RenderGoogleAddon(), http.StatusOK, nil
@@ -1057,13 +1059,19 @@ func renderAddonPayload(name string, req configureAddonRequest) (addons.Rendered
 	case "cloudflare":
 		return addons.RenderCloudflareAddon(), http.StatusOK, nil
 	case addonTwilio:
-		rendered, err := addons.RenderTwilioAddon(addons.TwilioAddonConfig{
+		cfg := addons.TwilioAddonConfig{
 			AccountSID:            req.TwilioAccountSID,
 			FromNumber:            req.TwilioFromNumber,
 			PublicWebhookBaseURL:  req.PublicWebhookBaseURL,
 			DefaultDiscordChannel: req.DefaultDiscordChannel,
 			SMSReplyAllowlist:     req.SMSReplyAllowlist,
-		})
+		}
+		if prParams.isConfigured() {
+			cfg.ConfigRepoURL = fmt.Sprintf("https://github.com/%s/%s.git", prParams.Owner, prParams.Repo)
+			cfg.GitHubAppID = strconv.FormatInt(prParams.AppID, 10)
+			cfg.GitHubInstallationID = strconv.FormatInt(prParams.InstallationID, 10)
+		}
+		rendered, err := addons.RenderTwilioAddon(cfg)
 		return rendered, http.StatusBadRequest, err
 	case addonTailscaleFunnel:
 		authKey := strings.TrimSpace(req.Secrets["TAILSCALE_AUTHKEY"])
@@ -1080,7 +1088,11 @@ func renderAddonPayload(name string, req configureAddonRequest) (addons.Rendered
 	}
 }
 
-func (s *Server) createAddonPR(ctx context.Context, name string, prParams configPRParams, files map[string]string) (githubapp.PRResult, int, error) {
+func (s *Server) createAddonPR(ctx context.Context, name string, prParams configPRParams, rendered addons.RenderedAddon) (githubapp.PRResult, int, error) {
+	files := maps.Clone(rendered.Files)
+	if files == nil {
+		files = map[string]string{}
+	}
 	prOpts := githubapp.ConfigPROptions{
 		AppID:          prParams.AppID,
 		InstallationID: prParams.InstallationID,
@@ -1091,7 +1103,7 @@ func (s *Server) createAddonPR(ctx context.Context, name string, prParams config
 		Branch:         "setup/addon-" + name,
 		Title:          "Enable " + name + " addon",
 		Body:           "Configure " + name + " addon via Setup Wizard.",
-		Files:          maps.Clone(files),
+		Files:          files,
 		DirectCommit:   true,
 	}
 	if frag, hasOAuth := prOpts.Files[oauthYAMLPath]; hasOAuth {
@@ -1105,7 +1117,20 @@ func (s *Server) createAddonPR(ctx context.Context, name string, prParams config
 		}
 		prOpts.Files[oauthYAMLPath] = mergedOAuth
 	}
-	if status, err := s.mergeAddonKustomization(ctx, &prOpts); err != nil {
+	if len(rendered.MCPServers) > 0 {
+		existingCfg, _, err := s.ghApp.ReadFile(ctx, prOpts, configYAMLPath)
+		if err != nil {
+			return githubapp.PRResult{}, http.StatusBadGateway, err
+		}
+		mergedCfg, changed, err := addons.MergeAddonMCPServers(existingCfg, rendered.MCPServers, rendered.RequireApprovalTools)
+		if err != nil {
+			return githubapp.PRResult{}, http.StatusBadRequest, err
+		}
+		if changed {
+			prOpts.Files[configYAMLPath] = mergedCfg
+		}
+	}
+	if status, err := s.mergeAddonKustomization(ctx, &prOpts, rendered.ConfigMapGenerators); err != nil {
 		return githubapp.PRResult{}, status, err
 	}
 	pr, err := s.ghApp.CreateConfigPR(ctx, prOpts)

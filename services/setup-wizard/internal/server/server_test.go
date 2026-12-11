@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/httpkit"
+	"github.com/azylman/aerial/services/setup-wizard/internal/addons"
 	"github.com/azylman/aerial/services/setup-wizard/internal/discordbot"
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
 	"github.com/azylman/aerial/services/setup-wizard/internal/guard"
@@ -1122,7 +1123,9 @@ func TestServer_CallbackAndStorageEdgeGuards(t *testing.T) {
 	})
 	_, status, err := readFailSrv.createAddonPR(t.Context(), "cloudflare", configPRParams{
 		AppID: 1, InstallationID: 2, PrivateKeyPEM: "P", Owner: "o", Repo: "r",
-	}, map[string]string{oauthYAMLPath: "providers:\n  cloudflare:\n    auth_type: static\n"})
+	}, addons.RenderedAddon{
+		Files: map[string]string{oauthYAMLPath: "providers:\n  cloudflare:\n    auth_type: static\n"},
+	})
 	assert.Error(t, err)
 	assert.Equal(t, http.StatusBadGateway, status)
 	assert.Empty(t, readFailGH.lastPROpts.Branch)
