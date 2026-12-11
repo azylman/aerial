@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { ApiError } from '../api/client';
 import type { CLILoginSession, EngineAuthRequest, EngineInfo } from '../api/schemas';
@@ -102,7 +102,17 @@ export default function EnginesStep() {
   const [loginCode, setLoginCode] = useState('');
   const [submittingCode, setSubmittingCode] = useState(false);
   const [cancellingLogin, setCancellingLogin] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [feedback, setFeedback] = useState<BannerState | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     async function load() {
@@ -248,6 +258,22 @@ export default function EnginesStep() {
     };
   }, [activeLoginId, apiClient]);
 
+  async function handleCopyDeviceCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(true);
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedCode(false);
+      }, 1500);
+    } catch {
+      // Clipboard write may be rejected in restricted or non-HTTPS contexts.
+    }
+  }
+
   async function handleStartCLILogin(engine: EngineInfo) {
     setStartingLoginId(engine.id);
     setFeedback(null);
@@ -314,19 +340,14 @@ export default function EnginesStep() {
     }
   }
 
-  async function handleSaveAuth(e: FormEvent<HTMLFormElement>, engine: EngineInfo) {
-    e.preventDefault();
+  async function saveManualCredentials(engine: EngineInfo): Promise<boolean> {
     const secrets: Record<string, string> = {};
     for (const key of engine.secret_keys) {
       const val = secretInputs[key]?.trim();
       if (val) secrets[key] = val;
     }
     if (Object.keys(secrets).length === 0) {
-      setFeedback({
-        variant: 'error',
-        message: `Enter at least one credential for ${engine.display_name}.`,
-      });
-      return;
+      return false;
     }
 
     setSavingEngineId(engine.id);
@@ -357,12 +378,10 @@ export default function EnginesStep() {
           },
         },
       }));
-      setFeedback({
-        variant: 'success',
-        message: `Saved credentials for ${engine.display_name}.`,
-      });
+      return true;
     } catch (err: unknown) {
       setFeedback({ variant: 'error', message: formatErr(err) });
+      return false;
     } finally {
       setSavingEngineId(null);
     }
@@ -393,6 +412,29 @@ export default function EnginesStep() {
       Boolean(signedInEngines[engine.id]) ||
       engine.secret_keys.some((k) => Boolean(status?.configured_keys?.[k])),
   );
+  const hasPendingManualSecret = Boolean(
+    selectedEngine && selectedEngine.secret_keys.some((k) => Boolean(secretInputs[k]?.trim())),
+  );
+  const deviceCode = activeLogin?.user_code ?? '';
+
+  async function handleContinue() {
+    if (savingEngineId !== null) return;
+    if (selectedEngine && hasPendingManualSecret) {
+      const saved = await saveManualCredentials(selectedEngine);
+      if (saved) {
+        setStep(5);
+      }
+      return;
+    }
+    if (hasConfiguredEngine) {
+      setStep(5);
+    }
+  }
+
+  function handleManualFormSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    void handleContinue();
+  }
 
   return (
     <section className="screen-card" aria-labelledby="step-engines-heading">
@@ -518,19 +560,28 @@ export default function EnginesStep() {
                     <>
                       <p className="cli-login-desc">Status: {activeLogin.status}</p>
 
-                      {activeLogin.user_code ? (
+                      {deviceCode ? (
                         <div className="device-code-box">
-                          <span className="device-code-value">{activeLogin.user_code}</span>
-                          {activeLogin.auth_url ? (
-                            <a
-                              href={activeLogin.auth_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="btn btn-primary btn-sm"
+                          <span className="device-code-value">{deviceCode}</span>
+                          <div className="cli-login-actions">
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => void handleCopyDeviceCode(deviceCode)}
                             >
-                              Open Sign-In Page ↗
-                            </a>
-                          ) : null}
+                              {copiedCode ? 'Copied' : 'Copy Code'}
+                            </button>
+                            {activeLogin.auth_url ? (
+                              <a
+                                href={activeLogin.auth_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn btn-primary btn-sm"
+                              >
+                                Open Sign-In Page ↗
+                              </a>
+                            ) : null}
+                          </div>
                         </div>
                       ) : activeLogin.auth_url ? (
                         <div className="cli-login-actions">
@@ -603,10 +654,7 @@ export default function EnginesStep() {
                   open={!supportsBrowserLogin}
                 >
                   <summary>Or paste credential manually</summary>
-                  <form
-                    className="manual-paste-body"
-                    onSubmit={(e) => void handleSaveAuth(e, selectedEngine)}
-                  >
+                  <form className="manual-paste-body" onSubmit={handleManualFormSubmit}>
                     {selectedEngine.secret_keys.map((key) => (
                       <div key={key} className="field">
                         <div className="field-label-row">
@@ -625,15 +673,6 @@ export default function EnginesStep() {
                         />
                       </div>
                     ))}
-                    <div className="btn-row">
-                      <button
-                        type="submit"
-                        className="btn btn-secondary"
-                        disabled={savingEngineId === selectedEngine.id}
-                      >
-                        {savingEngineId === selectedEngine.id ? 'Saving…' : 'Save Credentials'}
-                      </button>
-                    </div>
                   </form>
                 </details>
               ) : null}
@@ -677,11 +716,15 @@ export default function EnginesStep() {
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!hasConfiguredEngine}
-            title={!hasConfiguredEngine ? 'Configure at least one AI engine to continue' : undefined}
-            onClick={() => setStep(5)}
+            disabled={savingEngineId !== null || (!hasConfiguredEngine && !hasPendingManualSecret)}
+            title={
+              !hasConfiguredEngine && !hasPendingManualSecret
+                ? 'Configure at least one AI engine to continue'
+                : undefined
+            }
+            onClick={() => void handleContinue()}
           >
-            Continue →
+            {savingEngineId !== null ? 'Saving…' : 'Continue →'}
           </button>
         </div>
       </div>
