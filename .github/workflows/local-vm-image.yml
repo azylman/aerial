@@ -71,7 +71,7 @@ jobs:
           run_arm64="true"
           if [[ "${EVENT_NAME}" == "push" && "${REF}" == "refs/heads/main" && -n "${BEFORE}" && "${BEFORE}" != "0000000000000000000000000000000000000000" ]] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
             changed="$(git diff --name-only "${BEFORE}" "${SHA}")"
-            if [[ -n "${changed}" ]] && ! printf '%s\n' "${changed}" | grep -qvE '^(k8s/bootstrap/|\.github/workflows/local-vm-image\.yml)$'; then
+            if [[ -n "${changed}" ]] && ! printf '%s\n' "${changed}" | grep -qvE '^(k8s/bootstrap/.*|\.github/workflows/local-vm-image\.yml)$'; then
               run_arm64="false"
             fi
           fi
