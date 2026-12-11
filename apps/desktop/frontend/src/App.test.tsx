@@ -365,4 +365,97 @@ describe('Aerial Desktop Tray App', () => {
       expect(bridge.restart).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('renders First-Time Install hero for not_installed and omits workspace, reset, and re-pull', async () => {
+    const { bridge } = createMockBridge({ state: 'not_installed' });
+    render(<App bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Not Installed');
+    });
+
+    expect(screen.getByRole('region', { name: 'First-time install' })).toBeTruthy();
+    expect(screen.getByText('First-Time Install')).toBeTruthy();
+    expect(screen.getByText('One-time · ~2–5 min')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Downloads the VM image and initializes your local cluster. Future starts are much faster.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Install Aerial' })).toBeTruthy();
+
+    expect(screen.queryByText('Workspace')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open Setup Wizard' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open Console' })).toBeNull();
+    expect(screen.queryByText('Cluster Controls')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Re-pull VM Image' })).toBeNull();
+
+    expect(screen.getByText('Resource Profile')).toBeTruthy();
+    expect(screen.getByText('Preferences')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show Logs' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Quit Aerial' })).toBeTruthy();
+  });
+
+  it('shows Installing state while Install Aerial is pending and transitions to Running Workspace', async () => {
+    let resolveStart: (() => void) | null = null;
+    let currentStatus: VMStatus = { state: 'not_installed' };
+    const { bridge } = createMockBridge(currentStatus);
+    (bridge.getStatus as ReturnType<typeof vi.fn>).mockImplementation(async () => currentStatus);
+    (bridge.start as ReturnType<typeof vi.fn>).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStart = () => {
+            currentStatus = { state: 'running' };
+            resolve();
+          };
+        }),
+    );
+
+    render(<App bridge={bridge} />);
+
+    const installBtn = await screen.findByRole('button', { name: 'Install Aerial' });
+    fireEvent.click(installBtn);
+
+    expect(bridge.start).toHaveBeenCalledTimes(1);
+    const statusBadge = screen.getByRole('status');
+    expect(statusBadge.textContent).toContain('Installing');
+    expect(statusBadge.getAttribute('data-state')).toBe('starting');
+
+    const busyBtn = screen.getByRole('button', { name: 'Installing...' });
+    expect((busyBtn as HTMLButtonElement).disabled).toBe(true);
+
+    await act(async () => {
+      resolveStart?.();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Running');
+    });
+
+    expect(screen.queryByText('First-Time Install')).toBeNull();
+    expect(screen.getByText('Workspace')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open Setup Wizard' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open Console' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+  });
+
+  it('renders Start Cluster, Reset, and Re-pull VM Image for stopped state without Workspace or First-Time Install', async () => {
+    const { bridge } = createMockBridge({ state: 'stopped' });
+    render(<App bridge={bridge} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Stopped');
+    });
+
+    expect(screen.getByText('Cluster Controls')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Start Cluster' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reset' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Re-pull VM Image' })).toBeTruthy();
+
+    expect(screen.queryByText('Workspace')).toBeNull();
+    expect(screen.queryByText('First-Time Install')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Restart' })).toBeNull();
+  });
 });

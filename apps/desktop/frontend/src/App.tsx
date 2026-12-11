@@ -300,6 +300,9 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
 
   const isRunning = status.state === 'running';
   const isBusy = busyAction !== null;
+  const isFreshInstall = status.state === 'not_installed' || busyAction === 'install';
+  const badgeState = busyAction === 'install' ? 'starting' : status.state;
+  const badgeLabel = busyAction === 'install' ? 'Installing' : STATE_LABELS[status.state];
 
   return (
     <main className="popover-shell">
@@ -308,9 +311,9 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
           {LOGO_ICON}
           <h1 className="app-title">Aerial</h1>
         </div>
-        <span className="status-badge" data-state={status.state} role="status">
+        <span className="status-badge" data-state={badgeState} role="status">
           <span className="status-dot" aria-hidden="true" />
-          <span>{STATE_LABELS[status.state]}</span>
+          <span>{badgeLabel}</span>
         </span>
       </header>
 
@@ -322,90 +325,127 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
 
       <ProgressBanner />
 
-      <section className="card" aria-label="Quick links">
-        <h2 className="section-title">Workspace</h2>
-        <div className="primary-actions">
+      {isFreshInstall ? (
+        <section className="card card-hero" aria-label="First-time install">
+          <div className="section-head">
+            <h2 className="section-title">First-Time Install</h2>
+            <span className="time-chip">One-time · ~2–5 min</span>
+          </div>
+          <p className="helper-text">
+            Downloads the VM image and initializes your local cluster. Future starts are much faster.
+          </p>
           <button
             type="button"
-            className="btn btn-primary"
-            disabled={!isRunning || isBusy}
-            onClick={() => void runAction('open-wizard', () => bridge.openSetupWizard())}
-          >
-            Open Setup Wizard
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={!isRunning || isBusy}
-            onClick={() => void runAction('open-console', () => bridge.openConsole())}
-          >
-            Open Console
-          </button>
-        </div>
-      </section>
-
-      <section className="card" aria-label="Cluster lifecycle">
-        <h2 className="section-title">Cluster Controls</h2>
-        <div className="lifecycle-toolbar" role="toolbar" aria-label="VM controls">
-          <button
-            type="button"
-            className="btn"
-            disabled={isRunning || isBusy}
-            onClick={() => void runAction('start', () => bridge.start())}
-          >
-            {busyAction === 'start' ? 'Starting...' : 'Start'}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={!isRunning || isBusy}
-            onClick={() => void runAction('stop', () => bridge.stop())}
-          >
-            {busyAction === 'stop' ? 'Stopping...' : 'Stop'}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={!isRunning || isBusy}
-            onClick={() => void runAction('restart', () => bridge.restart())}
-          >
-            {busyAction === 'restart' ? 'Restarting...' : 'Restart'}
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger"
+            className="btn btn-primary btn-full"
             disabled={isBusy}
-            onClick={() => setConfirmReset(true)}
+            onClick={() => void runAction('install', () => bridge.start())}
           >
-            Reset
+            {busyAction === 'install' ? 'Installing...' : 'Install Aerial'}
           </button>
-        </div>
+        </section>
+      ) : null}
 
-        {confirmReset ? (
-          <div className="reset-confirm" role="region" aria-label="Confirm reset">
-            <span>Delete local VM state?</span>
-            <div className="log-drawer-actions">
+      {!isFreshInstall && isRunning ? (
+        <section className="card" aria-label="Quick links">
+          <h2 className="section-title">Workspace</h2>
+          <div className="primary-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={isBusy}
+              onClick={() => void runAction('open-wizard', () => bridge.openSetupWizard())}
+            >
+              Open Setup Wizard
+            </button>
+            <button
+              type="button"
+              className="btn"
+              disabled={isBusy}
+              onClick={() => void runAction('open-console', () => bridge.openConsole())}
+            >
+              Open Console
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {!isFreshInstall ? (
+        <section className="card" aria-label="Cluster lifecycle">
+          <h2 className="section-title">Cluster Controls</h2>
+          {isRunning ? (
+            <div className="lifecycle-toolbar" role="toolbar" aria-label="VM controls">
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setConfirmReset(false)}
+                className="btn"
+                disabled={isBusy}
+                onClick={() => void runAction('stop', () => bridge.stop())}
               >
-                Cancel
+                {busyAction === 'stop' ? 'Stopping...' : 'Stop'}
               </button>
               <button
                 type="button"
-                className="btn btn-danger btn-sm"
-                onClick={() => {
-                  setConfirmReset(false);
-                  void runAction('reset', () => bridge.reset());
-                }}
+                className="btn"
+                disabled={isBusy}
+                onClick={() => void runAction('restart', () => bridge.restart())}
               >
-                Confirm Reset
+                {busyAction === 'restart' ? 'Restarting...' : 'Restart'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={isBusy}
+                onClick={() => setConfirmReset(true)}
+              >
+                Reset
               </button>
             </div>
-          </div>
-        ) : null}
-      </section>
+          ) : (
+            <div className="lifecycle-row" role="toolbar" aria-label="VM controls">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={isBusy || status.state === 'starting'}
+                onClick={() => void runAction('start', () => bridge.start())}
+              >
+                {busyAction === 'start' ? 'Starting...' : 'Start Cluster'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={isBusy}
+                onClick={() => setConfirmReset(true)}
+              >
+                Reset
+              </button>
+            </div>
+          )}
+
+          {confirmReset ? (
+            <div className="reset-confirm" role="region" aria-label="Confirm reset">
+              <span>Delete local VM state?</span>
+              <div className="log-drawer-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setConfirmReset(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={() => {
+                    setConfirmReset(false);
+                    void runAction('reset', () => bridge.reset());
+                  }}
+                >
+                  Confirm Reset
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       <ProfileToggle onSelect={(p) => void handleSelectProfile(p)} onRender={onProfileRender} />
 
@@ -432,14 +472,16 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
           </p>
         ) : null}
         <div className="footer-actions">
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            disabled={isBusy}
-            onClick={() => void runAction('repull', () => bridge.repullVMImage())}
-          >
-            {busyAction === 'repull' ? 'Re-pulling...' : 'Re-pull VM Image'}
-          </button>
+          {!isFreshInstall ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={isBusy}
+              onClick={() => void runAction('repull', () => bridge.repullVMImage())}
+            >
+              {busyAction === 'repull' ? 'Re-pulling...' : 'Re-pull VM Image'}
+            </button>
+          ) : null}
           <button
             type="button"
             className="btn btn-ghost btn-sm"
