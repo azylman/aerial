@@ -125,6 +125,7 @@ type ImagePromotionRequest struct {
 type FluxKustomizationRef struct {
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
+	Path      string `json:"path,omitempty"`
 }
 
 // FluxSourceRef is a Kustomization spec.sourceRef.
@@ -577,6 +578,7 @@ func (c *KubeClient) GetKustomizationObservation(ctx context.Context, ref FluxKu
 			Annotations map[string]string `json:"annotations"`
 		} `json:"metadata"`
 		Spec struct {
+			Path      string        `json:"path"`
 			Suspend   bool          `json:"suspend"`
 			SourceRef FluxSourceRef `json:"sourceRef"`
 		} `json:"spec"`
@@ -593,7 +595,7 @@ func (c *KubeClient) GetKustomizationObservation(ctx context.Context, ref FluxKu
 	sourceRef := item.Spec.SourceRef
 	sourceRef.Namespace = cmp.Or(sourceRef.Namespace, itemNS)
 	return KustomizationObservation{
-		Ref:                    FluxKustomizationRef{Namespace: itemNS, Name: cmp.Or(item.Metadata.Name, name)},
+		Ref:                    FluxKustomizationRef{Namespace: itemNS, Name: cmp.Or(item.Metadata.Name, name), Path: strings.TrimSpace(item.Spec.Path)},
 		Suspended:              item.Spec.Suspend,
 		RequestedAt:            item.Metadata.Annotations[fluxReconcileRequestedAtAnnotation],
 		LastHandledReconcileAt: item.Status.LastHandledReconcileAt,
@@ -638,6 +640,60 @@ func (c *KubeClient) DiscoverRepoKustomizations(ctx context.Context, repo string
 	}
 	slices.SortFunc(refs, compareKustomizationRefs)
 	return refs, nil
+}
+
+func normalizeKustomizationPath(p string) string {
+	p = strings.TrimSpace(p)
+	for strings.HasPrefix(p, "./") {
+		p = strings.TrimPrefix(p, "./")
+	}
+	p = strings.Trim(p, "/")
+	if p == "." {
+		return ""
+	}
+	return p
+}
+
+func normalizeChangedFilePath(p string) string {
+	p = strings.TrimSpace(p)
+	for strings.HasPrefix(p, "./") {
+		p = strings.TrimPrefix(p, "./")
+	}
+	return strings.TrimLeft(p, "/")
+}
+
+// FilterKustomizationsByFiles returns the subset of refs whose spec.path matches
+// at least one path in changedFiles. A ref whose normalized path is "" or "."
+// represents the repository root and matches any non-empty changedFiles list.
+func FilterKustomizationsByFiles(refs []FluxKustomizationRef, changedFiles []string) []FluxKustomizationRef {
+	if len(refs) == 0 || len(changedFiles) == 0 {
+		return nil
+	}
+	normFiles := make([]string, 0, len(changedFiles))
+	for _, f := range changedFiles {
+		if nf := normalizeChangedFilePath(f); nf != "" {
+			normFiles = append(normFiles, nf)
+		}
+	}
+	if len(normFiles) == 0 {
+		return nil
+	}
+	var matched []FluxKustomizationRef
+	for _, ref := range refs {
+		normPath := normalizeKustomizationPath(ref.Path)
+		if normPath == "" {
+			matched = append(matched, ref)
+			continue
+		}
+		prefix := normPath + "/"
+		for _, nf := range normFiles {
+			if nf == normPath || strings.HasPrefix(nf, prefix) {
+				matched = append(matched, ref)
+				break
+			}
+		}
+	}
+	return matched
 }
 
 // DiscoverImageKustomizations returns every Flux Kustomization owning a workload that runs one of imageNames.
@@ -892,6 +948,7 @@ func decodeKustomizationList(body []byte, namespace string) ([]KustomizationObse
 				Annotations map[string]string `json:"annotations"`
 			} `json:"metadata"`
 			Spec struct {
+				Path      string        `json:"path"`
 				Suspend   bool          `json:"suspend"`
 				SourceRef FluxSourceRef `json:"sourceRef"`
 			} `json:"spec"`
@@ -911,7 +968,7 @@ func decodeKustomizationList(body []byte, namespace string) ([]KustomizationObse
 		sourceRef := item.Spec.SourceRef
 		sourceRef.Namespace = cmp.Or(sourceRef.Namespace, itemNS)
 		observations = append(observations, KustomizationObservation{
-			Ref:                    FluxKustomizationRef{Namespace: itemNS, Name: item.Metadata.Name},
+			Ref:                    FluxKustomizationRef{Namespace: itemNS, Name: item.Metadata.Name, Path: strings.TrimSpace(item.Spec.Path)},
 			Suspended:              item.Spec.Suspend,
 			RequestedAt:            item.Metadata.Annotations[fluxReconcileRequestedAtAnnotation],
 			LastHandledReconcileAt: item.Status.LastHandledReconcileAt,

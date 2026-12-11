@@ -627,3 +627,49 @@ func (c *GitHubClient) GetCommitParents(ctx context.Context, repo, sha string) (
 	}
 	return commit.SHA, parents, nil
 }
+
+const (
+	maxPRFilesPages = 5
+	prFilesPageSize = 100
+)
+
+// ListPRChangedFiles lists the deduplicated file paths (including previous_filename
+// for renames) changed by prNumber in repo across up to 5 pages (500 files).
+// Returns an error when the listing is truncated at the page cap so callers can fail open.
+func (c *GitHubClient) ListPRChangedFiles(ctx context.Context, repo string, prNumber int) ([]string, *GitHubError) {
+	repo = strings.TrimSpace(repo)
+	if repo == "" || prNumber <= 0 {
+		return nil, &GitHubError{Status: http.StatusBadRequest, Message: "invalid repo or pr number for pull request files"}
+	}
+	seen := make(map[string]struct{})
+	var files []string
+	add := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return
+		}
+		if _, ok := seen[name]; ok {
+			return
+		}
+		seen[name] = struct{}{}
+		files = append(files, name)
+	}
+	for page := 1; page <= maxPRFilesPages; page++ {
+		path := fmt.Sprintf("/repos/%s/pulls/%d/files?per_page=%d&page=%d", repo, prNumber, prFilesPageSize, page)
+		var items []struct {
+			Filename         string `json:"filename"`
+			PreviousFilename string `json:"previous_filename"`
+		}
+		if gerr := c.getJSON(ctx, path, 4<<20, &items); gerr != nil {
+			return nil, gerr
+		}
+		for _, item := range items {
+			add(item.Filename)
+			add(item.PreviousFilename)
+		}
+		if len(items) < prFilesPageSize {
+			return files, nil
+		}
+	}
+	return nil, &GitHubError{Status: http.StatusUnprocessableEntity, Message: fmt.Sprintf("pull request files listing exceeds %d pages", maxPRFilesPages)}
+}

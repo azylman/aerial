@@ -132,6 +132,10 @@ func (*fakeGitHub) GetCommitParents(context.Context, string, string) (string, []
 	return "", nil, nil
 }
 
+func (*fakeGitHub) ListPRChangedFiles(context.Context, string, int) ([]string, *GitHubError) {
+	return nil, nil
+}
+
 // openGitHubPR is one open auto-merge PR by author on head sha.
 func openGitHubPR(n int, author, sha string) GitHubPR {
 	return GitHubPR{

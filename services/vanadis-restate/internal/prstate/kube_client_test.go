@@ -394,11 +394,11 @@ func TestKubeClientReadMethods(t *testing.T) {
 		switch r.URL.Path {
 		case "/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/flux-system/kustomizations":
 			_, _ = w.Write([]byte(`{"items":[
-				{"metadata":{"name":"aerial","namespace":"flux-system","annotations":{"reconcile.fluxcd.io/requestedAt":"2026-04-10T12:00:00Z"}},"spec":{"sourceRef":{"kind":"GitRepository","name":"aerial","namespace":"flux-system"},"postBuild":{"substituteFrom":[{"kind":"ConfigMap","name":"aerial-image-tags"}]}},"status":{"lastHandledReconcileAt":"2026-04-10T12:00:05Z","lastAppliedRevision":"main@sha1:abc123","conditions":[{"type":"Ready","status":"True"}]}},
-				{"metadata":{"name":"paused","namespace":"flux-system"},"spec":{"suspend":true,"sourceRef":{"kind":"GitRepository","name":"aerial","namespace":"flux-system"}}}
+				{"metadata":{"name":"aerial","namespace":"flux-system","annotations":{"reconcile.fluxcd.io/requestedAt":"2026-04-10T12:00:00Z"}},"spec":{"path":"./k8s","sourceRef":{"kind":"GitRepository","name":"aerial","namespace":"flux-system"},"postBuild":{"substituteFrom":[{"kind":"ConfigMap","name":"aerial-image-tags"}]}},"status":{"lastHandledReconcileAt":"2026-04-10T12:00:05Z","lastAppliedRevision":"main@sha1:abc123","conditions":[{"type":"Ready","status":"True"}]}},
+				{"metadata":{"name":"paused","namespace":"flux-system"},"spec":{"path":"./k8s/paused","suspend":true,"sourceRef":{"kind":"GitRepository","name":"aerial","namespace":"flux-system"}}}
 			]}`))
 		case "/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/flux-system/kustomizations/aerial":
-			_, _ = w.Write([]byte(`{"metadata":{"name":"aerial","namespace":"flux-system","annotations":{"reconcile.fluxcd.io/requestedAt":"2026-04-10T12:00:00Z"}},"spec":{"sourceRef":{"kind":"GitRepository","name":"aerial","namespace":"flux-system"}},"status":{"lastHandledReconcileAt":"2026-04-10T12:00:05Z","lastAppliedRevision":"main@sha1:abc123","conditions":[{"type":"Ready","status":"True"}]}}`))
+			_, _ = w.Write([]byte(`{"metadata":{"name":"aerial","namespace":"flux-system","annotations":{"reconcile.fluxcd.io/requestedAt":"2026-04-10T12:00:00Z"}},"spec":{"path":"./k8s","sourceRef":{"kind":"GitRepository","name":"aerial","namespace":"flux-system"}},"status":{"lastHandledReconcileAt":"2026-04-10T12:00:05Z","lastAppliedRevision":"main@sha1:abc123","conditions":[{"type":"Ready","status":"True"}]}}`))
 		case "/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/aerial":
 			_, _ = w.Write([]byte(`{"spec":{"url":"https://github.com/azylman/aerial.git"}}`))
 		case "/apis/apps/v1/deployments":
@@ -415,7 +415,7 @@ func TestKubeClientReadMethods(t *testing.T) {
 
 	refs, kerr := c.DiscoverRepoKustomizations(context.Background(), "azylman/aerial")
 	require.Nil(t, kerr)
-	require.Equal(t, []FluxKustomizationRef{{Namespace: "flux-system", Name: "aerial"}}, refs)
+	require.Equal(t, []FluxKustomizationRef{{Namespace: "flux-system", Name: "aerial", Path: "./k8s"}}, refs)
 
 	imgRefs, kerr := c.DiscoverImageKustomizations(context.Background(), []string{"aerial-eri"})
 	require.Nil(t, kerr)
@@ -423,6 +423,7 @@ func TestKubeClientReadMethods(t *testing.T) {
 
 	obs, kerr := c.GetKustomizationObservation(context.Background(), FluxKustomizationRef{Namespace: "flux-system", Name: "aerial"})
 	require.Nil(t, kerr)
+	require.Equal(t, "./k8s", obs.Ref.Path)
 	require.Equal(t, "main@sha1:abc123", obs.LastAppliedRevision)
 
 	workloads, kerr := c.ListKustomizationWorkloads(context.Background(), FluxKustomizationRef{Namespace: "flux-system", Name: "aerial"})
@@ -520,4 +521,70 @@ func TestDecodeWorkloadRolloutsConfigMapsEnvResources(t *testing.T) {
 	assert.Equal(t, map[string]string{"FOO": "bar", "FROM_CM": ""}, workloads[0].Env)
 	assert.Equal(t, map[string]string{"cpu": "2"}, workloads[0].Resources.Limits)
 	assert.Equal(t, map[string]string{"cpu": "1"}, workloads[0].Resources.Requests)
+}
+
+func TestFilterKustomizationsByFiles(t *testing.T) {
+	t.Parallel()
+	k8sRef := FluxKustomizationRef{Namespace: "flux-system", Name: "aerial", Path: "./k8s"}
+	prosperaRef := FluxKustomizationRef{Namespace: "flux-system", Name: "prospera", Path: "./k8s/addons/prospera/"}
+	rootDotRef := FluxKustomizationRef{Namespace: "flux-system", Name: "root-dot", Path: "."}
+	rootDotSlashRef := FluxKustomizationRef{Namespace: "flux-system", Name: "root-dot-slash", Path: "./"}
+	rootEmptyRef := FluxKustomizationRef{Namespace: "flux-system", Name: "root-empty", Path: ""}
+
+	tests := []struct {
+		name  string
+		refs  []FluxKustomizationRef
+		files []string
+		want  []FluxKustomizationRef
+	}{
+		{
+			name:  "non-manifest files skip k8s kustomizations",
+			refs:  []FluxKustomizationRef{k8sRef, prosperaRef},
+			files: []string{"apps/desktop/src/main.ts", "README.md"},
+			want:  nil,
+		},
+		{
+			name:  "nested prospera path matches both parent k8s and prospera",
+			refs:  []FluxKustomizationRef{k8sRef, prosperaRef},
+			files: []string{"k8s/addons/prospera/deploy.yaml"},
+			want:  []FluxKustomizationRef{k8sRef, prosperaRef},
+		},
+		{
+			name:  "top-level k8s file matches only parent k8s",
+			refs:  []FluxKustomizationRef{k8sRef, prosperaRef},
+			files: []string{"./k8s/eri.yaml"},
+			want:  []FluxKustomizationRef{k8sRef},
+		},
+		{
+			name:  "prefix boundary does not match sibling directory",
+			refs:  []FluxKustomizationRef{k8sRef},
+			files: []string{"k8s-other/foo.yaml"},
+			want:  nil,
+		},
+		{
+			name:  "root paths match any non-empty changed files",
+			refs:  []FluxKustomizationRef{rootDotRef, rootDotSlashRef, rootEmptyRef},
+			files: []string{"apps/desktop/index.html"},
+			want:  []FluxKustomizationRef{rootDotRef, rootDotSlashRef, rootEmptyRef},
+		},
+		{
+			name:  "empty changed files matches nothing including root",
+			refs:  []FluxKustomizationRef{rootEmptyRef, k8sRef},
+			files: nil,
+			want:  nil,
+		},
+		{
+			name:  "whitespace-only changed files matches nothing",
+			refs:  []FluxKustomizationRef{rootEmptyRef},
+			files: []string{"   ", "/"},
+			want:  nil,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := FilterKustomizationsByFiles(tc.refs, tc.files)
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }

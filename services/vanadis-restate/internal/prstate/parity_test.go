@@ -383,6 +383,10 @@ func (*paritySim) GetCommitParents(context.Context, string, string) (string, []s
 	return "", nil, nil
 }
 
+func (*paritySim) ListPRChangedFiles(context.Context, string, int) ([]string, *GitHubError) {
+	return nil, nil
+}
+
 func (s *paritySim) DispatchGitPush(context.Context, GitPushRequest) *KubeError {
 	s.record(prwire.EffectFluxGitPush, s.currentRepoKey(prwire.EffectFluxGitPush))
 	return nil

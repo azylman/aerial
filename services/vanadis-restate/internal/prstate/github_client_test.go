@@ -796,3 +796,90 @@ func TestGitHubClientReadMethodErrors(t *testing.T) {
 	require.NotNil(t, gerr)
 	require.Equal(t, http.StatusBadRequest, gerr.Status)
 }
+
+func TestGitHubClientListPRChangedFiles(t *testing.T) {
+	t.Parallel()
+
+	t.Run("single page with rename and dedupe", func(t *testing.T) {
+		t.Parallel()
+		c := newFakeGitHubClient(t, map[string][]apiResponse{
+			"GET /repos/azylman/aerial/pulls/42/files?per_page=100&page=1": {{
+				Status: 200,
+				Body: `[
+					{"filename":"k8s/new.yaml","previous_filename":"k8s/old.yaml"},
+					{"filename":"k8s/new.yaml"},
+					{"filename":"README.md"}
+				]`,
+			}},
+		})
+		files, gerr := c.ListPRChangedFiles(context.Background(), "azylman/aerial", 42)
+		require.Nil(t, gerr)
+		require.Equal(t, []string{"k8s/new.yaml", "k8s/old.yaml", "README.md"}, files)
+	})
+
+	t.Run("multi-page pagination", func(t *testing.T) {
+		t.Parallel()
+		var page1 strings.Builder
+		page1.WriteByte('[')
+		for i := range prFilesPageSize {
+			if i > 0 {
+				page1.WriteByte(',')
+			}
+			page1.WriteString(`{"filename":"f`)
+			page1.WriteString(strings.Repeat("a", 1))
+			page1.WriteString(`"}`)
+		}
+		page1.WriteByte(']')
+		c := newFakeGitHubClient(t, map[string][]apiResponse{
+			"GET /repos/azylman/aerial/pulls/7/files?per_page=100&page=1": {{Status: 200, Body: page1.String()}},
+			"GET /repos/azylman/aerial/pulls/7/files?per_page=100&page=2": {{Status: 200, Body: `[{"filename":"k8s/final.yaml"}]`}},
+		})
+		files, gerr := c.ListPRChangedFiles(context.Background(), "azylman/aerial", 7)
+		require.Nil(t, gerr)
+		require.Equal(t, []string{"fa", "k8s/final.yaml"}, files)
+	})
+
+	t.Run("truncation at page cap returns error", func(t *testing.T) {
+		t.Parallel()
+		var fullPage strings.Builder
+		fullPage.WriteByte('[')
+		for i := range prFilesPageSize {
+			if i > 0 {
+				fullPage.WriteByte(',')
+			}
+			fullPage.WriteString(`{"filename":"a.go"}`)
+		}
+		fullPage.WriteByte(']')
+		routes := make(map[string][]apiResponse, maxPRFilesPages)
+		for p := 1; p <= maxPRFilesPages; p++ {
+			routes["GET /repos/azylman/aerial/pulls/99/files?per_page=100&page="+string(rune('0'+p))] = []apiResponse{{Status: 200, Body: fullPage.String()}}
+		}
+		c := newFakeGitHubClient(t, routes)
+		_, gerr := c.ListPRChangedFiles(context.Background(), "azylman/aerial", 99)
+		require.NotNil(t, gerr)
+		require.Equal(t, http.StatusUnprocessableEntity, gerr.Status)
+	})
+
+	t.Run("errors and invalid args", func(t *testing.T) {
+		t.Parallel()
+		c := newFakeGitHubClient(t, map[string][]apiResponse{
+			"GET /repos/azylman/aerial/pulls/404/files?per_page=100&page=1": {{Status: 404, Body: `{"message":"Not Found"}`}},
+			"GET /repos/azylman/aerial/pulls/500/files?per_page=100&page=1": {{Status: 500, Body: `{"message":"boom"}`}},
+		})
+		_, gerr := c.ListPRChangedFiles(context.Background(), "", 1)
+		require.NotNil(t, gerr)
+		require.Equal(t, http.StatusBadRequest, gerr.Status)
+
+		_, gerr = c.ListPRChangedFiles(context.Background(), "azylman/aerial", 0)
+		require.NotNil(t, gerr)
+		require.Equal(t, http.StatusBadRequest, gerr.Status)
+
+		_, gerr = c.ListPRChangedFiles(context.Background(), "azylman/aerial", 404)
+		require.NotNil(t, gerr)
+		require.True(t, gerr.NotFound())
+
+		_, gerr = c.ListPRChangedFiles(context.Background(), "azylman/aerial", 500)
+		require.NotNil(t, gerr)
+		require.True(t, gerr.Retryable())
+	})
+}
