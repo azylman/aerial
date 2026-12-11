@@ -178,6 +178,23 @@ func TestDesktopService_Validation(t *testing.T) {
 	require.ErrorContains(t, err, "unsupported resource profile")
 }
 
+func TestDesktopService_SupportsResourceProfile(t *testing.T) {
+	t.Parallel()
+
+	defaultSvc, err := NewDesktopService(DesktopServiceConfig{
+		Driver: &fakeVMDriver{},
+	})
+	require.NoError(t, err)
+	assert.True(t, defaultSvc.Snapshot().SupportsResourceProfile)
+
+	disabledSvc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:                 &fakeVMDriver{},
+		DisableResourceProfile: true,
+	})
+	require.NoError(t, err)
+	assert.False(t, disabledSvc.Snapshot().SupportsResourceProfile)
+}
+
 func TestDesktopService_LifecycleAndProgress(t *testing.T) {
 	t.Parallel()
 

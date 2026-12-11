@@ -5,17 +5,24 @@ package main
 import (
 	"sync/atomic"
 
+	"github.com/azylman/aerial/apps/desktop/internal/vm"
 	"github.com/samber/oops"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 type wailsEventEmitter struct {
-	app *application.App
+	app      *application.App
+	onStatus func(vm.VMStatus)
 }
 
 func (e wailsEventEmitter) Emit(event string, data any) {
 	e.app.Event.Emit(event, data)
+	if event == EventVMStatus && e.onStatus != nil {
+		if st, ok := data.(vm.VMStatus); ok {
+			e.onStatus(st)
+		}
+	}
 }
 
 func newDesktopApp(svc *DesktopService) (*application.App, error) {
@@ -44,7 +51,6 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 		},
 	})
 
-	svc.SetEmitter(wailsEventEmitter{app: app})
 	svc.SetBrowserOpener(app.Browser.OpenURL)
 	svc.SetQuitter(func() {
 		quitting.Store(true)
@@ -57,7 +63,7 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 		Width:         380,
 		Height:        540,
 		Frameless:     true,
-		Hidden:        false,
+		Hidden:        true,
 		AlwaysOnTop:   true,
 		DisableResize: true,
 	})
@@ -87,12 +93,29 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 		window.Focus()
 	})
 
+	trayIcons, err := newTrayIconSet(trayIconTemplate, true)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "build tray icon set")
+	}
+
 	systemTray := app.SystemTray.New()
-	systemTray.SetTemplateIcon(trayIconTemplate)
-	systemTray.SetTooltip("Aerial Local Cluster")
+	systemTray.SetTemplateIcon(trayIcons.iconForState(svc.Snapshot().Status.State))
 	systemTray.AttachWindow(window).WindowOffset(6)
 	systemTray.OnClick(func() {
 		lifecycle.OnTrayClick(window.IsVisible, systemTray.ShowWindow, systemTray.HideWindow)
+	})
+
+	syncTray := attachTrayMenu(app, systemTray, svc)
+	svc.SetEmitter(wailsEventEmitter{
+		app: app,
+		onStatus: func(st vm.VMStatus) {
+			systemTray.SetTemplateIcon(trayIcons.iconForState(st.State))
+			syncTray(st)
+		},
+	})
+
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
+		systemTray.ShowWindow()
 	})
 
 	return app, nil

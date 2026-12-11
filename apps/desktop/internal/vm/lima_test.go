@@ -426,6 +426,7 @@ func TestLimaDriver_StartLifecycle(t *testing.T) {
 		HealthTimeout:      2 * time.Second,
 		Runner:             runner,
 		HTTPClient:         srv.Client(),
+		PortChecker:        func(int) error { return nil },
 	})
 	require.NoError(t, err)
 
@@ -470,6 +471,7 @@ func TestLimaDriver_StartAlreadyStoppedAndRunning(t *testing.T) {
 		HealthTimeout:      time.Second,
 		Runner:             runnerStopped,
 		HTTPClient:         srv.Client(),
+		PortChecker:        func(int) error { return nil },
 	})
 	require.NoError(t, err)
 	require.NoError(t, dStopped.Start(t.Context(), VMConfig{Arch: "amd64", ImagePath: imgFile}))
@@ -489,6 +491,7 @@ func TestLimaDriver_StartAlreadyStoppedAndRunning(t *testing.T) {
 		HealthTimeout:      time.Second,
 		Runner:             runnerRunning,
 		HTTPClient:         srv.Client(),
+		PortChecker:        func(int) error { return nil },
 	})
 	require.NoError(t, err)
 	require.NoError(t, dRunning.Start(t.Context(), VMConfig{Arch: "amd64", ImagePath: imgFile}))
@@ -520,6 +523,7 @@ func TestLimaDriver_StartHealthTimeout(t *testing.T) {
 		HealthTimeout:      25 * time.Millisecond,
 		Runner:             runner,
 		HTTPClient:         srv.Client(),
+		PortChecker:        func(int) error { return nil },
 	})
 	require.NoError(t, err)
 
@@ -558,6 +562,7 @@ func TestLimaDriver_StopRestartReset(t *testing.T) {
 		HealthTimeout:      time.Second,
 		Runner:             runner,
 		HTTPClient:         srv.Client(),
+		PortChecker:        func(int) error { return nil },
 	})
 	require.NoError(t, err)
 
@@ -652,8 +657,10 @@ func TestLimaDriver_StartFailures(t *testing.T) {
 	imgFile := filepath.Join(tmpDir, "aerial.qcow2")
 	require.NoError(t, os.WriteFile(imgFile, []byte("qcow2"), 0o600))
 
+	noopPortCheck := func(int) error { return nil }
+
 	// EnsureImage error
-	d1, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: filepath.Join(tmpDir, "l1"), Runner: &stubRunner{}})
+	d1, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: filepath.Join(tmpDir, "l1"), Runner: &stubRunner{}, PortChecker: noopPortCheck})
 	require.NoError(t, err)
 	require.ErrorContains(t, d1.Start(t.Context(), VMConfig{Arch: "arm64"}), "image path is empty")
 
@@ -662,25 +669,25 @@ func TestLimaDriver_StartFailures(t *testing.T) {
 
 	// Status error during Start
 	rStatusErr := &stubRunner{results: []stubRunnerResult{{err: errors.New("status fail")}}}
-	d2, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: filepath.Join(tmpDir, "l2"), Runner: rStatusErr})
+	d2, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: filepath.Join(tmpDir, "l2"), Runner: rStatusErr, PortChecker: noopPortCheck})
 	require.NoError(t, err)
 	require.Error(t, d2.Start(t.Context(), VMConfig{Arch: "arm64", ImagePath: imgFile}))
 
 	// limactl start error when NotInstalled
 	rStartNewErr := &stubRunner{results: []stubRunnerResult{{stdout: []byte("")}, {err: errors.New("start new fail")}}}
-	d3, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: filepath.Join(tmpDir, "l3"), Runner: rStartNewErr})
+	d3, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: filepath.Join(tmpDir, "l3"), Runner: rStartNewErr, PortChecker: noopPortCheck})
 	require.NoError(t, err)
 	require.Error(t, d3.Start(t.Context(), VMConfig{Arch: "arm64", ImagePath: imgFile}))
 
 	// limactl start error when Stopped
 	rStartStoppedErr := &stubRunner{results: []stubRunnerResult{{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Stopped\"}\n")}, {err: errors.New("start stopped fail")}}}
-	d4, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: filepath.Join(tmpDir, "l4"), Runner: rStartStoppedErr})
+	d4, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: filepath.Join(tmpDir, "l4"), Runner: rStartStoppedErr, PortChecker: noopPortCheck})
 	require.NoError(t, err)
 	require.Error(t, d4.Start(t.Context(), VMConfig{Arch: "arm64", ImagePath: imgFile}))
 
 	// Restart fails when Stop fails
 	rStopErr := &stubRunner{results: []stubRunnerResult{{err: errors.New("stop fail")}}}
-	d5, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: filepath.Join(tmpDir, "l5"), Runner: rStopErr})
+	d5, err := NewLimaDriver(LimaDriverConfig{LimaCtlPath: "/bin/limactl", LimaHome: filepath.Join(tmpDir, "l5"), Runner: rStopErr, PortChecker: noopPortCheck})
 	require.NoError(t, err)
 	require.Error(t, d5.Restart(t.Context(), VMConfig{Arch: "arm64", ImagePath: imgFile}))
 
@@ -795,6 +802,7 @@ func TestLimaDriver_StartStreamingProgress(t *testing.T) {
 		HealthTimeout:      2 * time.Second,
 		Runner:             runner,
 		HTTPClient:         srv.Client(),
+		PortChecker:        func(int) error { return nil },
 	})
 	require.NoError(t, err)
 
@@ -897,6 +905,7 @@ func TestLimaDriver_StartWithoutImagePath(t *testing.T) {
 				HealthTimeout:      time.Second,
 				Runner:             runner,
 				HTTPClient:         srv.Client(),
+				PortChecker:        func(int) error { return nil },
 			})
 			require.NoError(t, err)
 
@@ -944,6 +953,7 @@ func TestLimaDriver_RestartExistingWithoutImage(t *testing.T) {
 		HealthTimeout:      time.Second,
 		Runner:             runner,
 		HTTPClient:         srv.Client(),
+		PortChecker:        func(int) error { return nil },
 	})
 	require.NoError(t, err)
 
