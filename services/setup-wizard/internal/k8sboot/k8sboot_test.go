@@ -1312,44 +1312,52 @@ func TestInspectTailscaleFunnelHealth_DeviceID(t *testing.T) {
 	}
 }
 
-func TestForceSyncExternalSecret_Success(t *testing.T) {
-	t.Parallel()
+type capturedPatch struct {
+	method      string
+	path        string
+	contentType string
+	auth        string
+	body        map[string]any
+}
 
-	var (
-		gotMethod      string
-		gotPath        string
-		gotContentType string
-		gotAuth        string
-		gotBody        map[string]any
-	)
+func newPatchCaptureServer(t *testing.T) (*httptest.Server, *capturedPatch) {
+	t.Helper()
+	got := &capturedPatch{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod = r.Method
-		gotPath = r.URL.Path
-		gotContentType = r.Header.Get("Content-Type")
-		gotAuth = r.Header.Get("Authorization")
+		got.method = r.Method
+		got.path = r.URL.Path
+		got.contentType = r.Header.Get("Content-Type")
+		got.auth = r.Header.Get("Authorization")
 		bodyBytes, err := io.ReadAll(r.Body)
 		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		if err := json.Unmarshal(bodyBytes, &gotBody); err != nil {
+		if err := json.Unmarshal(bodyBytes, &got.body); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(srv.Close)
+	return srv, got
+}
+
+func TestForceSyncExternalSecret_Success(t *testing.T) {
+	t.Parallel()
+
+	srv, got := newPatchCaptureServer(t)
 
 	c, err := NewClient(srv.URL, "k8s-tok-sync", srv.Client())
 	require.NoError(t, err)
 
 	require.NoError(t, c.ForceSyncExternalSecret(t.Context(), "default", "tailscale-funnel-secret"))
-	assert.Equal(t, http.MethodPatch, gotMethod)
-	assert.Equal(t, "/apis/external-secrets.io/v1/namespaces/default/externalsecrets/tailscale-funnel-secret", gotPath)
-	assert.Equal(t, "application/merge-patch+json", gotContentType)
-	assert.Equal(t, "Bearer k8s-tok-sync", gotAuth)
+	assert.Equal(t, http.MethodPatch, got.method)
+	assert.Equal(t, "/apis/external-secrets.io/v1/namespaces/default/externalsecrets/tailscale-funnel-secret", got.path)
+	assert.Equal(t, "application/merge-patch+json", got.contentType)
+	assert.Equal(t, "Bearer k8s-tok-sync", got.auth)
 
-	meta, ok := gotBody["metadata"].(map[string]any)
+	meta, ok := got.body["metadata"].(map[string]any)
 	require.True(t, ok)
 	annotations, ok := meta["annotations"].(map[string]any)
 	require.True(t, ok)
@@ -1382,6 +1390,57 @@ func TestForceSyncExternalSecret_Errors(t *testing.T) {
 			c, err := NewClient(srv.URL, "k8s-tok", srv.Client())
 			require.NoError(t, err)
 			err = c.ForceSyncExternalSecret(t.Context(), "default", "tailscale-funnel-secret")
+			require.ErrorContains(t, err, strconv.Itoa(status))
+		}
+	})
+}
+
+func TestReconcileFluxGitRepository_Success(t *testing.T) {
+	t.Parallel()
+
+	srv, got := newPatchCaptureServer(t)
+
+	c, err := NewClient(srv.URL, "k8s-tok-flux", srv.Client())
+	require.NoError(t, err)
+
+	require.NoError(t, c.ReconcileFluxGitRepository(t.Context(), "aerial-config"))
+	assert.Equal(t, http.MethodPatch, got.method)
+	assert.Equal(t, "/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/aerial-config", got.path)
+	assert.Equal(t, "application/merge-patch+json", got.contentType)
+	assert.Equal(t, "Bearer k8s-tok-flux", got.auth)
+
+	meta, ok := got.body["metadata"].(map[string]any)
+	require.True(t, ok)
+	annotations, ok := meta["annotations"].(map[string]any)
+	require.True(t, ok)
+	tsStr, ok := annotations["reconcile.fluxcd.io/requestedAt"].(string)
+	require.True(t, ok)
+	_, err = time.Parse(time.RFC3339Nano, tsStr)
+	require.NoError(t, err)
+}
+
+func TestReconcileFluxGitRepository_Errors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("rejects empty name", func(t *testing.T) {
+		t.Parallel()
+		c, err := NewClient("https://kubernetes.default.svc", "k8s-tok", nil)
+		require.NoError(t, err)
+		require.ErrorContains(t, c.ReconcileFluxGitRepository(t.Context(), " "), "name is required")
+		require.ErrorContains(t, c.ReconcileFluxGitRepository(t.Context(), ""), "name is required")
+	})
+
+	t.Run("returns error on non-2xx status", func(t *testing.T) {
+		t.Parallel()
+		for _, status := range []int{http.StatusNotFound, http.StatusForbidden} {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(status)
+			}))
+			t.Cleanup(srv.Close)
+
+			c, err := NewClient(srv.URL, "k8s-tok", srv.Client())
+			require.NoError(t, err)
+			err = c.ReconcileFluxGitRepository(t.Context(), "aerial-config")
 			require.ErrorContains(t, err, strconv.Itoa(status))
 		}
 	})

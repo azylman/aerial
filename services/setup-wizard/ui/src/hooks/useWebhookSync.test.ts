@@ -157,9 +157,9 @@ describe('useWebhookSync', () => {
     });
     expect(result.current.state).toEqual({ kind: 'waiting_for_funnel', funnelReady: false });
 
-    // Fast poll after 4s
+    // Fast poll after 3s
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(4_000);
+      await vi.advanceTimersByTimeAsync(3_000);
     });
     expect(syncWebhooks).toHaveBeenCalledTimes(1);
 
@@ -173,7 +173,7 @@ describe('useWebhookSync', () => {
     });
     expect(syncWebhooks).toHaveBeenCalledTimes(1);
 
-    // Resume when visible -> triggers immediate sync and switches to 10s slow poll
+    // Resume when visible -> triggers immediate sync and switches to 4s slow poll
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));

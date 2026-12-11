@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,6 +49,14 @@ func (f *fakeK8s) InspectTailscaleFunnelHealth(_ context.Context) (k8sboot.Tails
 		return k8sboot.TailscaleFunnelHealth{}, f.funnelHealthErr
 	}
 	return f.funnelHealth, f.err
+}
+
+func (f *fakeK8s) ReconcileFluxGitRepository(_ context.Context, name string) error {
+	f.reconcileFluxCalls = append(f.reconcileFluxCalls, name)
+	if f.reconcileFluxErr != nil {
+		return f.reconcileFluxErr
+	}
+	return f.err
 }
 
 func (f *fakeGitHubApp) GetAppInfo(_ context.Context, _ int64, _ string) (githubapp.AppInfo, error) {
@@ -734,6 +743,7 @@ func TestServer_Webhooks_FunnelPolicyRequired(t *testing.T) {
 				webhookCfg: githubapp.WebhookConfig{URL: "https://aerial-edge.tail1234.ts.net/webhooks/github"},
 				appInfo:    githubapp.AppInfo{Slug: "aerial-bot", OwnerType: "User", Events: allEvents},
 			}
+			baseTime := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 			s := NewServer(Deps{
 				K8s: &fakeK8s{
 					funnelFQDN:   "aerial-edge.tail1234.ts.net",
@@ -744,10 +754,13 @@ func TestServer_Webhooks_FunnelPolicyRequired(t *testing.T) {
 				GitHubApp:              gh,
 				GitHubAppID:            42,
 				GitHubAppPrivateKeyPEM: "pem-key",
+				Now:                    func() time.Time { return baseTime },
+				FunnelDNSGracePeriod:   25 * time.Second,
 				LookupFunnelHost: func(_ context.Context, _ string) ([]string, error) {
 					return tc.lookupAddrs, tc.lookupErr
 				},
 			})
+			s.funnelDNSFirstMissing["aerial-edge.tail1234.ts.net"] = baseTime.Add(-30 * time.Second)
 
 			rec := httptest.NewRecorder()
 			s.Handler().ServeHTTP(rec, newLocalReq(tc.method, tc.path, nil))
@@ -761,6 +774,130 @@ func TestServer_Webhooks_FunnelPolicyRequired(t *testing.T) {
 			assert.Equal(t, tc.wantEnableURL, got.FunnelEnableURL)
 		})
 	}
+}
+
+func TestServer_Webhooks_FunnelStageSkipsDNSCheck(t *testing.T) {
+	t.Parallel()
+
+	lookupCalled := false
+	s := NewServer(Deps{
+		K8s: &fakeK8s{
+			funnelFQDN: "aerial-edge.tail1234.ts.net",
+			funnelHealth: k8sboot.TailscaleFunnelHealth{
+				PodPresent:   true,
+				Stage:        k8sboot.FunnelStageProvisioningCert,
+				StageMessage: "Provisioning Let's Encrypt TLS certificate...",
+			},
+		},
+		GitHubAppID:            42,
+		GitHubAppPrivateKeyPEM: "pem-key",
+		LookupFunnelHost: func(_ context.Context, _ string) ([]string, error) {
+			lookupCalled = true
+			return nil, &net.DNSError{Err: "no such host", IsNotFound: true}
+		},
+	})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/webhooks/status", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var got webhookSyncResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	assert.False(t, lookupCalled)
+	assert.Equal(t, webhookStatusWaitingForFunnel, got.Status)
+	assert.False(t, got.FunnelReady)
+	assert.Equal(t, k8sboot.FunnelStageProvisioningCert, got.FunnelStage)
+	assert.Equal(t, "Provisioning Let's Encrypt TLS certificate...", got.FunnelStageMessage)
+}
+
+func TestServer_Webhooks_FunnelDNSGracePeriod(t *testing.T) {
+	t.Parallel()
+
+	allEvents := []string{"push", "pull_request", "pull_request_review", "check_run", "workflow_run"}
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	dnsMissing := true
+
+	inf := newFakeSecretInfisical("proj-1", map[string]string{"GITHUB_WEBHOOK_SECRET": "sec"})
+	gh := &fakeGitHubApp{
+		webhookCfg: githubapp.WebhookConfig{URL: "https://aerial-edge.tail1234.ts.net/webhooks/github"},
+		appInfo:    githubapp.AppInfo{Slug: "aerial-bot", OwnerType: "User", Events: allEvents},
+	}
+	s := NewServer(Deps{
+		K8s: &fakeK8s{
+			funnelFQDN: "aerial-edge.tail1234.ts.net",
+			funnelHealth: k8sboot.TailscaleFunnelHealth{
+				PodPresent: true,
+				DeviceID:   "nNodeGrace",
+				Stage:      k8sboot.FunnelStageOnline,
+			},
+		},
+		Infisical:              inf,
+		InfisicalProjectID:     "proj-1",
+		GitHubApp:              gh,
+		GitHubAppID:            42,
+		GitHubAppPrivateKeyPEM: "pem-key",
+		Now:                    func() time.Time { return now },
+		FunnelDNSGracePeriod:   25 * time.Second,
+		LookupFunnelHost: func(_ context.Context, _ string) ([]string, error) {
+			if dnsMissing {
+				return nil, &net.DNSError{Err: "no such host", IsNotFound: true}
+			}
+			return []string{"199.247.155.53"}, nil
+		},
+	})
+
+	// First check starts grace period -> propagating_dns
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/webhooks/sync", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	var got webhookSyncResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	assert.Equal(t, webhookStatusWaitingForFunnel, got.Status)
+	assert.False(t, got.FunnelReady)
+	assert.Equal(t, FunnelStagePropagatingDNS, got.FunnelStage)
+	assert.Equal(t, "Waiting for public Funnel DNS to propagate...", got.FunnelStageMessage)
+
+	// Still within grace window at +24s -> still propagating_dns
+	now = now.Add(24 * time.Second)
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/webhooks/sync", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	got = webhookSyncResponse{}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	assert.Equal(t, webhookStatusWaitingForFunnel, got.Status)
+	assert.Equal(t, FunnelStagePropagatingDNS, got.FunnelStage)
+
+	// DNS resolves -> clears grace tracker and wires webhook
+	dnsMissing = false
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/webhooks/sync", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	got = webhookSyncResponse{}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	assert.Equal(t, webhookStatusWired, got.Status)
+	assert.True(t, got.FunnelReady)
+
+	// DNS disappears again -> fresh grace window starts
+	dnsMissing = true
+	now = now.Add(10 * time.Second)
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/webhooks/sync", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	got = webhookSyncResponse{}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	assert.Equal(t, webhookStatusWaitingForFunnel, got.Status)
+	assert.Equal(t, FunnelStagePropagatingDNS, got.FunnelStage)
+
+	// Past grace window at +25s -> surfaces funnel_policy_required
+	now = now.Add(25 * time.Second)
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/webhooks/sync", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	got = webhookSyncResponse{}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	assert.Equal(t, webhookStatusFunnelError, got.Status)
+	assert.Equal(t, k8sboot.FunnelErrorPolicyRequired, got.FunnelErrorCode)
+	assert.Equal(t, "https://login.tailscale.com/f/funnel?node=nNodeGrace", got.FunnelEnableURL)
 }
 
 func TestServer_ResolvePRParams_Hydration(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
 	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
 
@@ -214,5 +215,93 @@ func TestServer_TailscaleFunnelAddon_ForceSyncExternalSecret(t *testing.T) {
 		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/homeassistant", map[string]any{}))
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Empty(t, k8s.forceSyncCalls)
+	})
+}
+
+func TestServer_ConfigureAddon_ReconcileFluxGitRepository(t *testing.T) {
+	t.Parallel()
+
+	t.Run("triggers flux reconcile after direct commit", func(t *testing.T) {
+		t.Parallel()
+		inf := &fakeInfisical{projectID: "proj-1", stored: map[string]string{}}
+		k8s := &fakeK8s{}
+		gh := &fakeGitHubApp{
+			pr: githubapp.PRResult{DirectCommit: true, HTMLURL: "https://github.com/acme/aerial-config/commit/abc"},
+		}
+		s := NewServer(Deps{
+			Infisical:               inf,
+			InfisicalProjectID:      "proj-1",
+			K8s:                     k8s,
+			GitHubApp:               gh,
+			GitHubAppID:             1,
+			GitHubAppInstallationID: 2,
+			GitHubAppPrivateKeyPEM:  "pem",
+		})
+
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/tailscale-funnel", map[string]any{
+			"hostname":          "my-edge",
+			"config_repo_owner": "acme",
+			"config_repo_name":  "aerial-config",
+			"secrets":           map[string]string{"TAILSCALE_AUTHKEY": testPlaceholderAuthKey},
+		}))
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, []string{"aerial-config"}, k8s.reconcileFluxCalls)
+	})
+
+	t.Run("ignores flux reconcile error as best effort", func(t *testing.T) {
+		t.Parallel()
+		inf := &fakeInfisical{projectID: "proj-1", stored: map[string]string{}}
+		k8s := &fakeK8s{reconcileFluxErr: errors.New("gitrepositories.source.toolkit.fluxcd.io \"aerial-config\" not found")}
+		gh := &fakeGitHubApp{
+			pr: githubapp.PRResult{DirectCommit: true, HTMLURL: "https://github.com/acme/aerial-config/commit/abc"},
+		}
+		s := NewServer(Deps{
+			Infisical:               inf,
+			InfisicalProjectID:      "proj-1",
+			K8s:                     k8s,
+			GitHubApp:               gh,
+			GitHubAppID:             1,
+			GitHubAppInstallationID: 2,
+			GitHubAppPrivateKeyPEM:  "pem",
+		})
+
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/tailscale-funnel", map[string]any{
+			"hostname":          "my-edge",
+			"config_repo_owner": "acme",
+			"config_repo_name":  "aerial-config",
+			"secrets":           map[string]string{"TAILSCALE_AUTHKEY": testPlaceholderAuthKey},
+		}))
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, []string{"aerial-config"}, k8s.reconcileFluxCalls)
+	})
+
+	t.Run("skips flux reconcile when PR is not a direct commit", func(t *testing.T) {
+		t.Parallel()
+		inf := &fakeInfisical{projectID: "proj-1", stored: map[string]string{}}
+		k8s := &fakeK8s{}
+		gh := &fakeGitHubApp{
+			pr: githubapp.PRResult{DirectCommit: false, Number: 42, HTMLURL: "https://github.com/acme/aerial-config/pull/42"},
+		}
+		s := NewServer(Deps{
+			Infisical:               inf,
+			InfisicalProjectID:      "proj-1",
+			K8s:                     k8s,
+			GitHubApp:               gh,
+			GitHubAppID:             1,
+			GitHubAppInstallationID: 2,
+			GitHubAppPrivateKeyPEM:  "pem",
+		})
+
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/tailscale-funnel", map[string]any{
+			"hostname":          "my-edge",
+			"config_repo_owner": "acme",
+			"config_repo_name":  "aerial-config",
+			"secrets":           map[string]string{"TAILSCALE_AUTHKEY": testPlaceholderAuthKey},
+		}))
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Empty(t, k8s.reconcileFluxCalls)
 	})
 }
