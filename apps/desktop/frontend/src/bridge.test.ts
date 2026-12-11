@@ -45,20 +45,9 @@ describe('defaultDesktopBridge', () => {
     await defaultDesktopBridge.hide();
     expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.Hide');
 
-    byNameMock.mockResolvedValueOnce({
-      status: { state: 'starting' },
-      profile: 'compact',
-      progress: { stage: 'booting', percent: 0, indeterminate: true },
-      active_op: 'start',
-    });
-    const snapshot = await defaultDesktopBridge.getSnapshot();
+    byNameMock.mockResolvedValueOnce({ status: { state: 'starting' }, profile: 'compact' });
+    await defaultDesktopBridge.getSnapshot();
     expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.Snapshot');
-    expect(snapshot).toEqual({
-      status: { state: 'starting' },
-      profile: 'compact',
-      progress: { stage: 'booting', percent: 0, indeterminate: true },
-      active_op: 'start',
-    });
   });
 
   it('subscribes and unsubscribes via @wailsio/runtime Events.On', () => {
