@@ -45,6 +45,7 @@ func (s *Server) handleDiscordVerify(w http.ResponseWriter, r *http.Request) {
 	s.cachedDiscordBotFailedToken = ""
 	s.cachedDiscordBotFailedUntil = time.Time{}
 	s.mu.Unlock()
+	s.seedBootstrapSecretsInInfisical(r.Context(), map[string][]byte{discordBotTokenKey: []byte(token)})
 	writeJSON(w, http.StatusOK, identity)
 }
 

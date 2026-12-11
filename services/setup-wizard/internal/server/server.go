@@ -61,6 +61,7 @@ const (
 	discordVerifyFailTTL       = 30 * time.Second
 	templateCreateURL          = "https://github.com/azylman/aerial-config-example/generate"
 	testTurnTimeout            = 10 * time.Second
+	discordBotTokenKey         = "DISCORD_BOT_TOKEN"
 	discordDefaultChannelIDKey = "DISCORD_DEFAULT_CHANNEL_ID"
 )
 
@@ -363,7 +364,7 @@ func (s *Server) resolveStoredDiscordBotToken(ctx context.Context, projectID str
 	if pid == "" {
 		return ""
 	}
-	val, found, err := getter.GetSecret(ctx, pid, s.deps.InfisicalEnv, "DISCORD_BOT_TOKEN")
+	val, found, err := getter.GetSecret(ctx, pid, s.deps.InfisicalEnv, discordBotTokenKey)
 	if err != nil || !found || strings.TrimSpace(val) == "" {
 		return ""
 	}
@@ -672,7 +673,7 @@ func validateBootstrapGitHubApp(p configPRParams) error {
 
 func buildBootstrapSecretData(discordBotToken string, prParams configPRParams) map[string][]byte {
 	secretData := map[string][]byte{
-		"DISCORD_BOT_TOKEN": []byte(strings.TrimSpace(discordBotToken)),
+		discordBotTokenKey: []byte(strings.TrimSpace(discordBotToken)),
 	}
 	if prParams.AppID > 0 {
 		secretData["GITHUB_APP_ID"] = []byte(strconv.FormatInt(prParams.AppID, 10))
@@ -714,9 +715,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	}
 	discordToken := strings.TrimSpace(req.DiscordBotToken)
 	if discordToken == "" {
-		s.mu.Lock()
-		discordToken = s.storedDiscordBotToken
-		s.mu.Unlock()
+		discordToken = s.resolveStoredDiscordBotToken(r.Context(), "")
 	}
 	if discordToken == "" {
 		writeError(w, http.StatusBadRequest, oops.In(errDomain).New("discord_bot_token is required"))
