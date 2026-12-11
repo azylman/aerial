@@ -51,7 +51,7 @@ func TestServer_GitHubCallbackIncludesInstallURL(t *testing.T) {
 			},
 		},
 	})
-	state, err := s.issueManifestState()
+	state, err := s.issueManifestState(t.Context())
 	require.NoError(t, err)
 
 	rec := httptest.NewRecorder()
@@ -527,4 +527,158 @@ func TestServer_BadJSONHandlers(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, rec.Code)
 		assert.Contains(t, rec.Body.String(), "decode json request")
 	}
+}
+
+func TestServer_GitHubSetupCallback_HydratesAcrossRestart(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		k8sSecrets map[string][]byte
+		infSecrets map[string]string
+		wantStatus int
+	}{
+		{
+			name: "hydrates from k8s bootstrap secrets",
+			k8sSecrets: map[string][]byte{
+				"GITHUB_APP_ID":          []byte("42"),
+				"GITHUB_APP_PRIVATE_KEY": []byte("pem-from-k8s"),
+			},
+			wantStatus: http.StatusFound,
+		},
+		{
+			name: "hydrates from infisical when k8s has no app creds",
+			infSecrets: map[string]string{
+				"GITHUB_APP_ID":          "42",
+				"GITHUB_APP_PRIVATE_KEY": "pem-from-infisical",
+			},
+			wantStatus: http.StatusFound,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			k8s := &fakeK8s{
+				modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot},
+				secrets:  tc.k8sSecrets,
+			}
+			var inf InfisicalClient
+			if tc.infSecrets != nil {
+				inf = newFakeSecretInfisical("proj-1", tc.infSecrets)
+			}
+			s := NewServer(Deps{
+				K8s:                k8s,
+				Infisical:          inf,
+				InfisicalProjectID: "proj-1",
+				GitHubApp: &fakeGitHubApp{
+					installations: []githubapp.Installation{{ID: 777}},
+				},
+			})
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/setup-callback?installation_id=777", nil))
+			assert.Equal(t, tc.wantStatus, rec.Code)
+		})
+	}
+}
+
+func TestServer_GitHubInstallations_HydratesAcrossRestart(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		k8sSecrets     map[string][]byte
+		infSecrets     map[string]string
+		appInfo        githubapp.AppInfo
+		wantInstallURL string
+	}{
+		{
+			name: "hydrates app creds and html_url from k8s",
+			k8sSecrets: map[string][]byte{
+				"GITHUB_APP_ID":              []byte("42"),
+				"GITHUB_APP_INSTALLATION_ID": []byte("777"),
+				"GITHUB_APP_PRIVATE_KEY":     []byte("pem-k8s"),
+				"GITHUB_APP_HTML_URL":        []byte("https://github.com/apps/aerial-k8s"),
+			},
+			wantInstallURL: "https://github.com/apps/aerial-k8s/installations/new",
+		},
+		{
+			name: "hydrates from infisical and falls back to GetAppInfo for html_url",
+			infSecrets: map[string]string{
+				"GITHUB_APP_ID":              "42",
+				"GITHUB_APP_INSTALLATION_ID": "777",
+				"GITHUB_APP_PRIVATE_KEY":     "pem-inf",
+			},
+			appInfo:        githubapp.AppInfo{HTMLURL: "https://github.com/apps/aerial-api"},
+			wantInstallURL: "https://github.com/apps/aerial-api/installations/new",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			k8s := &fakeK8s{secrets: tc.k8sSecrets}
+			var inf InfisicalClient
+			if tc.infSecrets != nil {
+				inf = newFakeSecretInfisical("proj-1", tc.infSecrets)
+			}
+			s := NewServer(Deps{
+				K8s:                k8s,
+				Infisical:          inf,
+				InfisicalProjectID: "proj-1",
+				GitHubApp: &fakeGitHubApp{
+					installations: []githubapp.Installation{{ID: 777}},
+					repos:         []githubapp.RepoSummary{{FullName: "owner/aerial-config"}},
+					appInfo:       tc.appInfo,
+				},
+			})
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/github/installations", nil))
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			var resp map[string]any
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+			assert.Equal(t, true, resp["configured"])
+			assert.Equal(t, tc.wantInstallURL, resp["install_url"])
+		})
+	}
+}
+
+func TestServer_ManifestStatePersistsAcrossRestart(t *testing.T) {
+	t.Parallel()
+
+	sharedK8s := &fakeK8s{
+		secrets: map[string][]byte{
+			githubManifestStatesKey: []byte(`{"expired-state":1}`),
+		},
+	}
+	pod1 := NewServer(Deps{K8s: sharedK8s})
+	state, err := pod1.issueManifestState(t.Context())
+	require.NoError(t, err)
+	require.NotEmpty(t, state)
+
+	// Expired entry should have been pruned.
+	var stored map[string]int64
+	require.NoError(t, json.Unmarshal(sharedK8s.secrets[githubManifestStatesKey], &stored))
+	assert.NotContains(t, stored, "expired-state")
+	assert.Contains(t, stored, state)
+
+	// A fresh Server instance (simulating pod restart) can consume the state once.
+	pod2 := NewServer(Deps{K8s: sharedK8s})
+	assert.True(t, pod2.consumeManifestState(t.Context(), state))
+	assert.False(t, pod2.consumeManifestState(t.Context(), state))
+}
+
+func TestServer_ManifestStateMalformedK8sJSON(t *testing.T) {
+	t.Parallel()
+
+	k8s := &fakeK8s{
+		secrets: map[string][]byte{
+			githubManifestStatesKey: []byte(`not-valid-json`),
+		},
+	}
+	s := NewServer(Deps{K8s: k8s})
+	state, err := s.issueManifestState(t.Context())
+	require.NoError(t, err)
+	assert.True(t, s.consumeManifestState(t.Context(), state))
 }

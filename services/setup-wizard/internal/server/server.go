@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -63,6 +62,7 @@ const (
 	testTurnTimeout            = 10 * time.Second
 	discordBotTokenKey         = "DISCORD_BOT_TOKEN"
 	discordDefaultChannelIDKey = "DISCORD_DEFAULT_CHANNEL_ID"
+	githubManifestStatesKey    = "GITHUB_MANIFEST_STATES"
 )
 
 // InfisicalClient is the narrow write-only Infisical interface required by Server.
@@ -272,28 +272,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	secretsPresence := map[string]bool{}
-	var projectID string
-	if ic := s.resolveInfisicalClient(ctx); ic != nil {
-		projectID = s.resolveProjectID(ctx, projectSlug)
-		if projectID != "" {
-			for _, key := range statusSecretKeys() {
-				if exists, err := ic.SecretExists(ctx, projectID, s.deps.InfisicalEnv, key); err == nil {
-					secretsPresence[key] = exists
-				}
-			}
-		}
-	}
-	s.mu.Lock()
-	hasDiscordToken := s.storedDiscordBotToken != ""
-	hasGitHubPEM := s.storedAppPEM != ""
-	s.mu.Unlock()
-	if hasDiscordToken {
-		secretsPresence["DISCORD_BOT_TOKEN"] = true
-	}
-	if hasGitHubPEM {
-		secretsPresence["GITHUB_APP_PRIVATE_KEY"] = true
-	}
+	secretsPresence, projectID := s.hydrateStatusSecretsPresence(ctx, projectSlug)
 	if len(secretsPresence) > 0 {
 		resp["configured_keys"] = secretsPresence
 	}
@@ -339,43 +318,6 @@ func (s *Server) fetchOAuthStatus(ctx context.Context, baseURL string) (any, err
 		return nil, oops.In(errDomain).Wrapf(err, "decode oauth status")
 	}
 	return out, nil
-}
-
-func (s *Server) resolveStoredDiscordBotToken(ctx context.Context, projectID string) string {
-	s.mu.Lock()
-	tok := s.storedDiscordBotToken
-	s.mu.Unlock()
-	if tok != "" {
-		return tok
-	}
-	getter, ok := s.resolveInfisicalClient(ctx).(secretGetter)
-	if !ok || getter == nil {
-		return ""
-	}
-	pid := strings.TrimSpace(projectID)
-	if pid == "" {
-		var slug string
-		if s.deps.K8s != nil {
-			if info, err := s.deps.K8s.DetectMode(ctx); err == nil {
-				slug = info.InfisicalProjectSlug
-			}
-		}
-		pid = s.resolveProjectID(ctx, slug)
-	}
-	if pid == "" {
-		return ""
-	}
-	val, found, err := getter.GetSecret(ctx, pid, s.deps.InfisicalEnv, discordBotTokenKey)
-	if err != nil || !found || strings.TrimSpace(val) == "" {
-		return ""
-	}
-	trimmed := strings.TrimSpace(val)
-	s.mu.Lock()
-	if s.storedDiscordBotToken == "" {
-		s.storedDiscordBotToken = trimmed
-	}
-	s.mu.Unlock()
-	return trimmed
 }
 
 func (s *Server) resolveDiscordBotIdentity(ctx context.Context, projectID string) (discordbot.BotIdentity, bool) {
@@ -428,7 +370,7 @@ func (s *Server) handleGitHubManifest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	state, err := s.issueManifestState()
+	state, err := s.issueManifestState(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -455,44 +397,11 @@ func (s *Server) handleGitHubManifest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, manifest)
 }
 
-func (s *Server) issueManifestState() (string, error) {
-	buf := make([]byte, 16)
-	if _, err := rand.Read(buf); err != nil {
-		return "", oops.In(errDomain).Wrapf(err, "generate manifest state")
-	}
-	state := hex.EncodeToString(buf)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now()
-	for k, exp := range s.manifestStates {
-		if now.After(exp) {
-			delete(s.manifestStates, k)
-		}
-	}
-	s.manifestStates[state] = now.Add(manifestStateTTL)
-	return state, nil
-}
-
-func (s *Server) consumeManifestState(state string) bool {
-	state = strings.TrimSpace(state)
-	if state == "" {
-		return false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	exp, ok := s.manifestStates[state]
-	if !ok {
-		return false
-	}
-	delete(s.manifestStates, state)
-	return time.Now().Before(exp)
-}
-
 func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	if !s.requireFirstBootMode(w, r, "github app manifest callback") {
 		return
 	}
-	if !s.consumeManifestState(r.URL.Query().Get("state")) {
+	if !s.consumeManifestState(r.Context(), r.URL.Query().Get("state")) {
 		writeError(w, http.StatusForbidden, oops.In(errDomain).New("invalid or expired manifest state"))
 		return
 	}

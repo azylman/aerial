@@ -3,8 +3,11 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -17,6 +20,36 @@ import (
 	"github.com/azylman/aerial/services/setup-wizard/internal/haroclient"
 )
 
+func (s *Server) hydrateGitHubAppCreds(ctx context.Context) (appID, installID int64, appPEM, htmlURL string) {
+	s.mu.Lock()
+	appID = s.storedAppID
+	installID = s.storedInstallationID
+	appPEM = s.storedAppPEM
+	htmlURL = s.storedAppHTMLURL
+	s.mu.Unlock()
+
+	if appID <= 0 || installID <= 0 || strings.TrimSpace(appPEM) == "" || strings.TrimSpace(htmlURL) == "" {
+		p := configPRParams{
+			AppID:          appID,
+			InstallationID: installID,
+			PrivateKeyPEM:  appPEM,
+		}
+		s.hydratePRCredsFromK8s(ctx, &p)
+		if p.AppID <= 0 || p.InstallationID <= 0 || strings.TrimSpace(p.PrivateKeyPEM) == "" {
+			s.hydratePRCredsFromInfisical(ctx, &p)
+		}
+		appID = p.AppID
+		installID = p.InstallationID
+		appPEM = p.PrivateKeyPEM
+		s.mu.Lock()
+		if strings.TrimSpace(htmlURL) == "" {
+			htmlURL = s.storedAppHTMLURL
+		}
+		s.mu.Unlock()
+	}
+	return appID, installID, appPEM, htmlURL
+}
+
 func (s *Server) handleGitHubSetupCallback(w http.ResponseWriter, r *http.Request) {
 	if !s.requireFirstBootMode(w, r, "github app setup callback") {
 		return
@@ -27,10 +60,7 @@ func (s *Server) handleGitHubSetupCallback(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, oops.In(errDomain).New("installation_id query parameter must be a positive integer"))
 		return
 	}
-	s.mu.Lock()
-	appID := s.storedAppID
-	appPEM := s.storedAppPEM
-	s.mu.Unlock()
+	appID, _, appPEM, _ := s.hydrateGitHubAppCreds(r.Context())
 	if appID <= 0 || strings.TrimSpace(appPEM) == "" {
 		writeError(w, http.StatusConflict, oops.In(errDomain).New("github app credentials must be configured before installation callback"))
 		return
@@ -88,12 +118,7 @@ func (s *Server) storeGitHubInstallationID(ctx context.Context, installID int64)
 }
 
 func (s *Server) handleGitHubInstallations(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	appID := s.storedAppID
-	appPEM := s.storedAppPEM
-	storedInstallID := s.storedInstallationID
-	htmlURL := s.storedAppHTMLURL
-	s.mu.Unlock()
+	appID, storedInstallID, appPEM, htmlURL := s.hydrateGitHubAppCreds(r.Context())
 
 	if appID <= 0 || strings.TrimSpace(appPEM) == "" {
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -142,6 +167,8 @@ func (s *Server) handleGitHubInstallations(w http.ResponseWriter, r *http.Reques
 			repos = listed
 		}
 	}
+
+	htmlURL = s.resolveAppHTMLURL(r.Context(), appID, appPEM, htmlURL)
 
 	installURL := ""
 	if trimmed := strings.TrimRight(strings.TrimSpace(htmlURL), "/"); trimmed != "" {
@@ -289,4 +316,122 @@ func writeEriPromptError(w http.ResponseWriter, statusCode int, body []byte, rea
 		}
 	}
 	writeError(w, outStatus, oops.In(errDomain).With("status_code", statusCode).Errorf("eri prompt returned status %d", statusCode))
+}
+
+func (s *Server) resolveAppHTMLURL(ctx context.Context, appID int64, appPEM, current string) string {
+	if strings.TrimSpace(current) != "" {
+		return current
+	}
+	info, err := s.ghApp.GetAppInfo(ctx, appID, appPEM)
+	if err != nil {
+		return ""
+	}
+	trimmed := strings.TrimSpace(info.HTMLURL)
+	if trimmed == "" {
+		return ""
+	}
+	s.mu.Lock()
+	if strings.TrimSpace(s.storedAppHTMLURL) == "" {
+		s.storedAppHTMLURL = trimmed
+	}
+	s.mu.Unlock()
+	return trimmed
+}
+
+func (s *Server) issueManifestState(ctx context.Context) (string, error) {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "generate manifest state")
+	}
+	state := hex.EncodeToString(buf)
+	now := time.Now()
+	exp := now.Add(manifestStateTTL)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, e := range s.manifestStates {
+		if now.After(e) {
+			delete(s.manifestStates, k)
+		}
+	}
+	s.manifestStates[state] = exp
+	s.persistManifestStateK8sLocked(ctx, state, now, exp)
+	return state, nil
+}
+
+func (s *Server) persistManifestStateK8sLocked(ctx context.Context, state string, now, exp time.Time) {
+	if s.deps.K8s == nil {
+		return
+	}
+	states := s.loadManifestStatesK8sLocked(ctx, now.Unix())
+	states[state] = exp.Unix()
+	s.saveManifestStatesK8sLocked(ctx, states)
+}
+
+func (s *Server) consumeManifestState(ctx context.Context, state string) bool {
+	state = strings.TrimSpace(state)
+	if state == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := time.Now()
+	if handled, valid := s.consumeManifestStateK8sLocked(ctx, state, now); handled {
+		return valid
+	}
+
+	exp, ok := s.manifestStates[state]
+	if !ok {
+		return false
+	}
+	delete(s.manifestStates, state)
+	return now.Before(exp)
+}
+
+func (s *Server) consumeManifestStateK8sLocked(ctx context.Context, state string, now time.Time) (bool, bool) {
+	if s.deps.K8s == nil {
+		return false, false
+	}
+	nowUnix := now.Unix()
+	states := s.loadManifestStatesK8sLocked(ctx, nowUnix)
+	exp, ok := states[state]
+	if !ok {
+		return false, false
+	}
+	delete(states, state)
+	delete(s.manifestStates, state)
+	s.saveManifestStatesK8sLocked(ctx, states)
+	return true, nowUnix < exp
+}
+
+func (s *Server) loadManifestStatesK8sLocked(ctx context.Context, nowUnix int64) map[string]int64 {
+	states := make(map[string]int64)
+	secrets, err := s.deps.K8s.GetBootstrapSecrets(ctx)
+	if err != nil {
+		return states
+	}
+	if raw := strings.TrimSpace(secrets[githubManifestStatesKey]); raw != "" {
+		if unmarshalErr := json.Unmarshal([]byte(raw), &states); unmarshalErr != nil {
+			slog.Warn("ignore malformed manifest states in k8s", "error", unmarshalErr)
+		}
+	}
+	for k, e := range states {
+		if e <= nowUnix {
+			delete(states, k)
+		}
+	}
+	return states
+}
+
+func (s *Server) saveManifestStatesK8sLocked(ctx context.Context, states map[string]int64) {
+	raw, err := json.Marshal(states)
+	if err != nil {
+		return
+	}
+	if applyErr := s.deps.K8s.ApplyBootstrapSecrets(ctx, map[string][]byte{
+		githubManifestStatesKey: raw,
+	}); applyErr != nil {
+		slog.Warn("best-effort persist manifest states in k8s failed", "error", applyErr)
+	}
 }
