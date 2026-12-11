@@ -201,3 +201,136 @@ func TestServer_DiscordPersistenceK8sErrorPaths(t *testing.T) {
 	s.Handler().ServeHTTP(crec, newLocalReq(http.MethodGet, "/api/discord/channel/100000000000000001", nil))
 	require.Equal(t, http.StatusOK, crec.Code)
 }
+
+func TestServer_ResolveDefaultDiscordChannelID_PrefersConfigRepoOverInfisicalAndCache(t *testing.T) {
+	t.Parallel()
+
+	gh := &fakeGitHubApp{
+		existingFiles: map[string]string{
+			synapseConfigPath: "github_owner: myorg\nsystem_channel_id: \"200000000000000002\"\n",
+		},
+	}
+	inf := &fakeInfisical{
+		projectID: "proj-1",
+		stored: map[string]string{
+			"GITHUB_APP_ID":              "42",
+			"GITHUB_APP_INSTALLATION_ID": "77",
+			"GITHUB_APP_PRIVATE_KEY":     "pem-live",
+			discordDefaultChannelIDKey:   "100000000000000001",
+		},
+	}
+	k8s := &fakeK8s{
+		modeInfo: k8sboot.ModeInfo{
+			Mode:                 k8sboot.ModeDay2,
+			InfisicalProjectSlug: "aerial",
+			ConfigRepoURL:        "https://github.com/myorg/aerial-config.git",
+		},
+		secrets: map[string][]byte{
+			discordDefaultChannelIDKey: []byte("300000000000000003"),
+		},
+	}
+	s := NewServer(Deps{
+		K8s:       k8s,
+		Infisical: inf,
+		GitHubApp: gh,
+	})
+	s.storedDiscordChannelID = "400000000000000004"
+
+	// Config repo synapse.yaml wins over stale Infisical, K8s, and in-memory cache.
+	assert.Equal(t, "200000000000000002", s.resolveDefaultDiscordChannelID(t.Context(), "proj-1"))
+
+	// When synapse.yaml has no system_channel_id, Infisical wins over stale K8s and in-memory cache.
+	gh.existingFiles[synapseConfigPath] = "github_owner: myorg\n"
+	assert.Equal(t, "100000000000000001", s.resolveDefaultDiscordChannelID(t.Context(), "proj-1"))
+
+	// In day-2 mode, when both config repo and Infisical are empty, K8s bootstrap secret is skipped;
+	// in-memory fallback is still used only as last resort.
+	delete(inf.stored, discordDefaultChannelIDKey)
+	s.storedDiscordChannelID = ""
+	assert.Empty(t, s.resolveDefaultDiscordChannelID(t.Context(), "proj-1"))
+}
+
+func TestServer_HandleDiscordChannel_SyncsConfigRepoInDay2(t *testing.T) {
+	t.Parallel()
+
+	gh := &fakeGitHubApp{
+		existingFiles: map[string]string{
+			synapseConfigPath: "github_owner: myorg\nsystem_channel_id: \"100000000000000001\"\n",
+			configYAMLPath:    "system_channel: old-channel\ntimezone: America/Los_Angeles\n",
+		},
+	}
+	inf := &fakeInfisical{
+		projectID: "proj-1",
+		stored: map[string]string{
+			"GITHUB_APP_ID":              "42",
+			"GITHUB_APP_INSTALLATION_ID": "77",
+			"GITHUB_APP_PRIVATE_KEY":     "pem-live",
+			discordBotTokenKey:           "tok-live",
+		},
+	}
+	k8s := &fakeK8s{
+		modeInfo: k8sboot.ModeInfo{
+			Mode:                 k8sboot.ModeDay2,
+			InfisicalProjectSlug: "aerial",
+			ConfigRepoURL:        "https://github.com/myorg/aerial-config.git",
+		},
+	}
+	fd := &fakeDiscord{
+		channel: discordbot.ChannelInfo{ID: "200000000000000002", Name: "aerial-ops"},
+	}
+	s := NewServer(Deps{
+		K8s:       k8s,
+		Infisical: inf,
+		GitHubApp: gh,
+		Discord:   fd,
+	})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/discord/channel/200000000000000002", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	assert.True(t, gh.lastPROpts.DirectCommit)
+	assert.Contains(t, gh.lastPROpts.Files[synapseConfigPath], `system_channel_id: "200000000000000002"`)
+	assert.Contains(t, gh.lastPROpts.Files[configYAMLPath], "system_channel: aerial-ops")
+	assert.Equal(t, "200000000000000002", inf.stored[discordDefaultChannelIDKey])
+}
+
+func TestServer_DiscordBotToken_OutOfBandInfisicalRotation(t *testing.T) {
+	t.Parallel()
+
+	inf := &fakeInfisical{
+		projectID: "proj-1",
+		stored: map[string]string{
+			discordBotTokenKey: "tok-v1",
+		},
+	}
+	fd := &fakeDiscord{
+		id:      discordbot.BotIdentity{ID: "1", Username: "Aerial-v1"},
+		channel: discordbot.ChannelInfo{ID: "100000000000000001", Name: "general"},
+	}
+	s := NewServer(Deps{
+		Infisical: inf,
+		Discord:   fd,
+	})
+
+	// Prime bot identity and channel caches with tok-v1.
+	id1, ok := s.resolveDiscordBotIdentity(t.Context(), "proj-1")
+	require.True(t, ok)
+	assert.Equal(t, "Aerial-v1", id1.Username)
+	_, err := s.lookupOrFetchDiscordChannel(t.Context(), "tok-v1", "100000000000000001")
+	require.NoError(t, err)
+	require.NotEmpty(t, s.cachedDiscordChannels)
+
+	// Rotate DISCORD_BOT_TOKEN out-of-band in Infisical without restarting Server.
+	inf.stored[discordBotTokenKey] = "tok-v2"
+	fd.id = discordbot.BotIdentity{ID: "2", Username: "Aerial-v2"}
+
+	tok := s.resolveStoredDiscordBotToken(t.Context(), "proj-1")
+	assert.Equal(t, "tok-v2", tok)
+	assert.Empty(t, s.cachedDiscordChannels)
+	assert.Nil(t, s.cachedDiscordBot)
+
+	id2, ok := s.resolveDiscordBotIdentity(t.Context(), "proj-1")
+	require.True(t, ok)
+	assert.Equal(t, "Aerial-v2", id2.Username)
+}

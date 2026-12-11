@@ -21,33 +21,31 @@ import (
 )
 
 func (s *Server) hydrateGitHubAppCreds(ctx context.Context) (appID, installID int64, appPEM, htmlURL string) {
+	p := configPRParams{}
+	s.hydratePRCredsFromInfisical(ctx, &p)
+
 	s.mu.Lock()
-	appID = s.storedAppID
-	installID = s.storedInstallationID
-	appPEM = s.storedAppPEM
+	if p.AppID <= 0 {
+		p.AppID = s.storedAppID
+	}
+	if p.InstallationID <= 0 {
+		p.InstallationID = s.storedInstallationID
+	}
+	if strings.TrimSpace(p.PrivateKeyPEM) == "" {
+		p.PrivateKeyPEM = s.storedAppPEM
+	}
 	htmlURL = s.storedAppHTMLURL
 	s.mu.Unlock()
 
-	if appID <= 0 || installID <= 0 || strings.TrimSpace(appPEM) == "" || strings.TrimSpace(htmlURL) == "" {
-		p := configPRParams{
-			AppID:          appID,
-			InstallationID: installID,
-			PrivateKeyPEM:  appPEM,
-		}
+	if p.AppID <= 0 || p.InstallationID <= 0 || strings.TrimSpace(p.PrivateKeyPEM) == "" || strings.TrimSpace(htmlURL) == "" {
 		s.hydratePRCredsFromK8s(ctx, &p)
-		if p.AppID <= 0 || p.InstallationID <= 0 || strings.TrimSpace(p.PrivateKeyPEM) == "" {
-			s.hydratePRCredsFromInfisical(ctx, &p)
-		}
-		appID = p.AppID
-		installID = p.InstallationID
-		appPEM = p.PrivateKeyPEM
 		s.mu.Lock()
 		if strings.TrimSpace(htmlURL) == "" {
 			htmlURL = s.storedAppHTMLURL
 		}
 		s.mu.Unlock()
 	}
-	return appID, installID, appPEM, htmlURL
+	return p.AppID, p.InstallationID, p.PrivateKeyPEM, htmlURL
 }
 
 func (s *Server) handleGitHubSetupCallback(w http.ResponseWriter, r *http.Request) {
