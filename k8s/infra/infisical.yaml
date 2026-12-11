@@ -803,6 +803,16 @@ spec:
                     process.exit(0);
                   }
 
+                  const aerialConfigRes = await k8sRequest('GET', '/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/aerial-config');
+                  if (aerialConfigRes.statusCode === 404) {
+                    await wakePushSecrets();
+                    console.log('Infisical org/project and Secret/infisical-universal-auth initialized in pre-boot mode (GitRepository/aerial-config not found).');
+                    process.exit(0);
+                  }
+                  if (aerialConfigRes.statusCode !== 200) {
+                    throw new Error('Unexpected status reading GitRepository/aerial-config: ' + aerialConfigRes.statusCode);
+                  }
+
                   console.log('Required secrets not yet in Infisical. Waiting for Secret/aerial-bootstrap-secrets...');
                   let seeded = false;
                   for (let attempt = 1; attempt <= 180; attempt++) {

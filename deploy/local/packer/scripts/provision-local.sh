@@ -10,10 +10,7 @@ set -euo pipefail
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 node_registered=0
 for _ in $(seq 1 90); do
-  if /usr/local/bin/k3s kubectl get nodes --no-headers 2>/dev/null | grep -q .; then
-    node_registered=1
-    break
-  fi
+  /usr/local/bin/k3s kubectl get nodes --no-headers 2>/dev/null | grep -q . && { node_registered=1; break; }
   sleep 2
 done
 [ "$node_registered" -eq 1 ] || { echo "aerial-first-boot: timed out waiting for k3s node registration" >&2; exit 1; }
@@ -26,6 +23,10 @@ printf 'http://127.0.0.1:30090/setup\n' > /var/lib/aerial/setup-wizard-url.txt
 chmod 0600 /var/lib/aerial/setup-wizard-url.txt
 if ! /usr/local/bin/k3s kubectl get deployment setup-wizard -n default >/dev/null 2>&1; then
   /usr/local/bin/k3s kubectl apply -f /opt/aerial/bootstrap/setup-wizard.yaml
+fi
+if [[ -f /opt/aerial/bootstrap/preboot-flux.yaml && ! -e /run/aerial-skip-preboot-infra ]]; then
+  /usr/local/bin/k3s kubectl wait --for=condition=Established crd/gitrepositories.source.toolkit.fluxcd.io crd/kustomizations.kustomize.toolkit.fluxcd.io --timeout=120s
+  /usr/local/bin/k3s kubectl apply --server-side -f /opt/aerial/bootstrap/preboot-flux.yaml
 fi
 EOF
   chmod 0755 /usr/local/bin/aerial-first-boot.sh
