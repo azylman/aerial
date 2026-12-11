@@ -71,7 +71,7 @@ function buildAppSlug(assistantName: string): string {
 }
 
 export default function RepoStep() {
-  const { status, assistantName, timezone, discordChannelId, setTimezone, apiClient, setStep } =
+  const { status, assistantName, timezone, discordChannelId, setTimezone, apiClient, setStep, refreshStatus } =
     useWizardStore(
       useShallow((s) => ({
         status: s.status,
@@ -81,6 +81,7 @@ export default function RepoStep() {
         setTimezone: s.setTimezone,
         apiClient: s.apiClient,
         setStep: s.setStep,
+        refreshStatus: s.refreshStatus,
       })),
     );
 
@@ -156,7 +157,7 @@ export default function RepoStep() {
     }
   }, [pendingManifest]);
 
-  if (isAlreadyConnected) {
+  if (isAlreadyConnected && bootstrapState.kind === 'idle') {
     return (
       <section className="screen-card" aria-labelledby="step-repo-heading">
         <div className="screen-hero">
@@ -267,7 +268,17 @@ export default function RepoStep() {
 
       useWizardStore.setState((prev) => ({
         completedSteps: { ...prev.completedSteps, 3: true },
+        status: {
+          ...(prev.status ?? { mode: 'first_boot' as const }),
+          mode_info: {
+            mode: prev.status?.mode ?? 'first_boot',
+            ...prev.status?.mode_info,
+            has_git_repository: true,
+            config_repo_url: trimmedUrl,
+          },
+        },
       }));
+      void refreshStatus();
       setBootstrapState({ kind: 'done', actions });
       advanceTimerRef.current = setTimeout(() => {
         setStep(4);

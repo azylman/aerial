@@ -4,6 +4,11 @@ import {
   computeInitialStep,
   deriveCompletedSteps,
   parseStepFromSearch,
+  readStoredQueueIndex,
+  readStoredSelectedAddons,
+  safeLocalStorageGet,
+  safeLocalStorageRemove,
+  safeLocalStorageSet,
   useWizardStore,
 } from './wizardStore';
 
@@ -393,5 +398,79 @@ describe('wizardStore', () => {
     await expect(useWizardStore.getState().refreshStatus()).resolves.toBeUndefined();
     expect(useWizardStore.getState().view).toEqual({ kind: 'ready' });
     expect(useWizardStore.getState().currentStep).toBe(8);
+  });
+
+  it('persists selectedAddons and addonQueueIndex and resets queueIndex when selection changes', () => {
+    expect(readStoredSelectedAddons()).toEqual([]);
+    expect(readStoredQueueIndex()).toBe(0);
+
+    window.localStorage.setItem('aerial-setup-selected-addons', 'not-json');
+    expect(readStoredSelectedAddons()).toEqual([]);
+    window.localStorage.setItem('aerial-setup-selected-addons', JSON.stringify({ not: 'array' }));
+    expect(readStoredSelectedAddons()).toEqual([]);
+    window.localStorage.setItem('aerial-setup-selected-addons', JSON.stringify(['google', 123, '  ', 'x']));
+    expect(readStoredSelectedAddons()).toEqual(['google', 'x']);
+
+    window.localStorage.setItem('aerial-setup-addon-queue-index', '-3');
+    expect(readStoredQueueIndex()).toBe(0);
+    window.localStorage.setItem('aerial-setup-addon-queue-index', '2');
+    expect(readStoredQueueIndex()).toBe(2);
+
+    useWizardStore.getState().setSelectedAddons(['google', 'x']);
+    expect(window.localStorage.getItem('aerial-setup-selected-addons')).toBe(
+      JSON.stringify(['google', 'x']),
+    );
+    expect(useWizardStore.getState().addonQueueIndex).toBe(0);
+
+    useWizardStore.getState().setAddonQueueIndex(1);
+    expect(useWizardStore.getState().addonQueueIndex).toBe(1);
+    expect(window.localStorage.getItem('aerial-setup-addon-queue-index')).toBe('1');
+
+    useWizardStore.getState().setAddonQueueIndex(-1);
+    expect(useWizardStore.getState().addonQueueIndex).toBe(0);
+
+    useWizardStore.getState().setSelectedAddons(['twilio']);
+    expect(useWizardStore.getState().addonQueueIndex).toBe(0);
+    expect(window.localStorage.getItem('aerial-setup-addon-queue-index')).toBe('0');
+
+    useWizardStore.getState().setSelectedAddons([]);
+    expect(window.localStorage.getItem('aerial-setup-selected-addons')).toBeNull();
+  });
+
+  it('setFunnelFqdn updates status.funnel_fqdn and ignores empty or unchanged values', () => {
+    useWizardStore.setState({ status: null });
+    useWizardStore.getState().setFunnelFqdn('   ');
+    expect(useWizardStore.getState().status).toBeNull();
+
+    useWizardStore.getState().setFunnelFqdn('  edge.tail123.ts.net  ');
+    expect(useWizardStore.getState().status?.funnel_fqdn).toBe('edge.tail123.ts.net');
+
+    const prevStatus = useWizardStore.getState().status;
+    useWizardStore.getState().setFunnelFqdn('edge.tail123.ts.net');
+    expect(useWizardStore.getState().status).toBe(prevStatus);
+
+    useWizardStore.getState().setFunnelFqdn('updated.tail123.ts.net');
+    expect(useWizardStore.getState().status?.funnel_fqdn).toBe('updated.tail123.ts.net');
+  });
+
+  it('safeLocalStorage wrappers swallow errors when storage is disabled', () => {
+    const getSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('storage disabled');
+    });
+    const setSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('storage disabled');
+    });
+    const removeSpy = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('storage disabled');
+    });
+    try {
+      expect(safeLocalStorageGet('k')).toBeNull();
+      expect(() => safeLocalStorageSet('k', 'v')).not.toThrow();
+      expect(() => safeLocalStorageRemove('k')).not.toThrow();
+    } finally {
+      getSpy.mockRestore();
+      setSpy.mockRestore();
+      removeSpy.mockRestore();
+    }
   });
 });

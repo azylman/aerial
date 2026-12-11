@@ -456,4 +456,58 @@ describe('RepoStep', () => {
       expect(screen.getByText('Updated cluster configuration')).toBeTruthy();
     });
   });
+
+  it('updates status.mode_info on bootstrap so navigating back renders connected card immediately', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes('/github/installations')) {
+        return new Response(
+          JSON.stringify({ configured: true, template_create_url: '', installations: [], repos: [] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/status')) {
+        return new Response(
+          JSON.stringify({
+            mode: 'day2',
+            mode_info: {
+              mode: 'day2',
+              has_git_repository: true,
+              config_repo_url: 'https://github.com/alice/aerial-config.git',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ bootstrapped: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    useWizardStore.setState({ status: null });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    const { unmount } = render(<RepoStep />);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Enter URL manually' })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter URL manually' }));
+    fireEvent.change(screen.getByLabelText('Config Repo URL'), {
+      target: { value: 'https://github.com/alice/aerial-config.git' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue →' }));
+
+    await waitFor(() => {
+      expect(useWizardStore.getState().status?.mode_info?.has_git_repository).toBe(true);
+    });
+    expect(useWizardStore.getState().status?.mode_info?.config_repo_url).toBe(
+      'https://github.com/alice/aerial-config.git',
+    );
+    unmount();
+
+    // Simulate navigating back to Step 3.
+    render(<RepoStep />);
+    expect(screen.getByText('Configuration Repository Connected')).toBeTruthy();
+    expect(screen.getByText('https://github.com/alice/aerial-config.git')).toBeTruthy();
+  });
 });

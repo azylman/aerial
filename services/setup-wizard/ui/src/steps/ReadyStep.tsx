@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBanner } from '../components/StatusBanner';
-import { useWizardStore } from '../store/wizardStore';
+import {
+  safeLocalStorageGet,
+  safeLocalStorageSet,
+  useWizardStore,
+} from '../store/wizardStore';
 import './addon-ready-steps.css';
+
+const READY_ACTIVATED_CHANNEL_KEY = 'aerial-setup-ready-activated-channel';
 
 type IntroState =
   | { kind: 'idle' }
@@ -55,11 +61,17 @@ export default function ReadyStep() {
   const setStep = useWizardStore((s) => s.setStep);
   const refreshStatus = useWizardStore((s) => s.refreshStatus);
 
-  const [introState, setIntroState] = useState<IntroState>({ kind: 'idle' });
-  const [routinesState, setRoutinesState] = useState<RoutinesState>({ kind: 'idle' });
-  const activatedChannelRef = useRef<string | null>(null);
-
   const targetChannel = discordChannelId.trim();
+  const isAlreadyActivated =
+    Boolean(targetChannel) && safeLocalStorageGet(READY_ACTIVATED_CHANNEL_KEY) === targetChannel;
+
+  const [introState, setIntroState] = useState<IntroState>(() =>
+    isAlreadyActivated ? { kind: 'sent' } : { kind: 'idle' },
+  );
+  const [routinesState, setRoutinesState] = useState<RoutinesState>(() =>
+    isAlreadyActivated ? { kind: 'active' } : { kind: 'idle' },
+  );
+  const activatedChannelRef = useRef<string | null>(isAlreadyActivated ? targetChannel : null);
   const normalizedChannelName = discordChannelName.trim().replace(/^#+/, '');
   const channelLabel = normalizedChannelName ? `#${normalizedChannelName}` : '';
   const tz = timezone.trim() || 'America/Los_Angeles';
@@ -95,6 +107,9 @@ export default function ReadyStep() {
 
       if (routineErrors.length === 0) {
         setRoutinesState({ kind: 'active' });
+        if (introResult.status === 'fulfilled') {
+          safeLocalStorageSet(READY_ACTIVATED_CHANNEL_KEY, channel);
+        }
       } else {
         setRoutinesState({ kind: 'error', message: routineErrors.join(' · ') });
       }
@@ -107,6 +122,11 @@ export default function ReadyStep() {
       return;
     }
     activatedChannelRef.current = targetChannel;
+    if (safeLocalStorageGet(READY_ACTIVATED_CHANNEL_KEY) === targetChannel) {
+      setIntroState({ kind: 'sent' });
+      setRoutinesState({ kind: 'active' });
+      return;
+    }
     void runActivation(targetChannel);
   }, [runActivation, targetChannel]);
 

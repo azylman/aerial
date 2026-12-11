@@ -39,10 +39,12 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
 
 describe('AddonConfigStep', () => {
   beforeEach(() => {
+    window.localStorage.clear();
     useWizardStore.setState({
       apiClient: makeMockClient(),
       status: { mode: 'day2', oauth_status_error: 'OAuth proxy unreachable' },
       selectedAddons: ['google', 'bluesky'],
+      addonQueueIndex: 0,
       currentStep: 7,
     });
   });
@@ -724,5 +726,45 @@ describe('AddonConfigStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
     const twilioInput = screen.getByLabelText('Public Webhook Base URL') as HTMLInputElement;
     expect(twilioInput.value).toBe('https://aerial.tailnet.ts.net');
+  });
+
+  it('persists queueIndex across remounts and optimistically updates configured_keys on save', async () => {
+    const getStatus = vi.fn().mockResolvedValue({
+      mode: 'day2',
+      configured_keys: { CLOUDFLARE_MCP_TOKEN: true },
+    });
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'cloudflare',
+      mcp_servers: ['cloudflare'],
+      callback_urls: [],
+      require_approval_tools: [],
+      pr: { url: 'https://github.com/acme/aerial-config/pull/55' },
+    });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon, getStatus }),
+      status: { mode: 'day2', configured_keys: {} },
+      selectedAddons: ['google', 'cloudflare'],
+      addonQueueIndex: 0,
+    });
+
+    const { unmount } = render(<AddonConfigStep />);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
+    expect(useWizardStore.getState().addonQueueIndex).toBe(1);
+    expect(window.localStorage.getItem('aerial-setup-addon-queue-index')).toBe('1');
+    unmount();
+
+    // Remounting restores the active add-on at index 1 (Cloudflare).
+    render(<AddonConfigStep />);
+    expect(screen.getByRole('heading', { name: 'Connect Cloudflare' })).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Cloudflare API Token'), {
+      target: { value: 'cf-token-123' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Cloudflare' }));
+
+    await waitFor(() => {
+      expect(useWizardStore.getState().status?.configured_keys?.['CLOUDFLARE_MCP_TOKEN']).toBe(true);
+    });
+    expect(getStatus).toHaveBeenCalledTimes(1);
   });
 });

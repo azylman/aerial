@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SetupApiClient } from '../api/client';
 import type { WebhookSyncStatusResponse } from '../api/schemas';
+import { useWizardStore } from '../store/wizardStore';
 
 export type WebhookSyncViewState =
   | { kind: 'idle' }
@@ -116,6 +117,10 @@ export function useWebhookSync(
         const res = await apiClient.syncWebhooks({ signal: controller.signal });
         if (!mountedRef.current || controller.signal.aborted) return;
 
+        if (res.funnel_fqdn?.trim()) {
+          useWizardStore.getState().setFunnelFqdn(res.funnel_fqdn);
+        }
+
         const next = mapWebhookResponseToState(res);
         if (next.kind !== 'waiting_for_funnel') {
           pollingActiveRef.current = false;
@@ -192,6 +197,10 @@ export function useWebhookSync(
       try {
         const res = await apiClient.getWebhookStatus(controller.signal);
         if (!mountedRef.current || controller.signal.aborted) return;
+
+        if (res.funnel_fqdn?.trim()) {
+          useWizardStore.getState().setFunnelFqdn(res.funnel_fqdn);
+        }
 
         const next = mapWebhookResponseToState(res);
         if (next.kind === 'waiting_for_funnel') {

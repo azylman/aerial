@@ -217,4 +217,52 @@ describe('ReadyStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Re-run setup' }));
     expect(useWizardStore.getState().currentStep).toBe(1);
   });
+
+  it('skips duplicate activation on remount for an already-activated channel while keeping Resend intro working', async () => {
+    const client = makeMockClient();
+    useWizardStore.setState({
+      apiClient: client,
+      discordChannelId: '111222333444555666',
+      discordChannelName: 'suletta-dev',
+    });
+
+    const { unmount } = render(<ReadyStep />);
+    await waitFor(() => {
+      expect(window.localStorage.getItem('aerial-setup-ready-activated-channel')).toBe(
+        '111222333444555666',
+      );
+    });
+    expect(client.runTestTurn).toHaveBeenCalledTimes(1);
+    expect(client.provisionClusterHeartbeat).toHaveBeenCalledTimes(1);
+    expect(client.provisionMorningBrief).toHaveBeenCalledTimes(1);
+    unmount();
+
+    // Remounting for the same channel should not re-fire activation endpoints.
+    render(<ReadyStep />);
+    expect(screen.getByText('#suletta-dev · Intro sent')).toBeTruthy();
+    expect(screen.getByText('Health alerts + 8 AM brief')).toBeTruthy();
+    expect(client.runTestTurn).toHaveBeenCalledTimes(1);
+    expect(client.provisionClusterHeartbeat).toHaveBeenCalledTimes(1);
+    expect(client.provisionMorningBrief).toHaveBeenCalledTimes(1);
+
+    // Explicit Resend intro still works.
+    fireEvent.click(screen.getByRole('button', { name: 'Resend intro' }));
+    await waitFor(() => {
+      expect(client.runTestTurn).toHaveBeenCalledTimes(2);
+    });
+
+    // Late hydration of an already-activated channel after mount also skips duplicate activation.
+    cleanup();
+    useWizardStore.setState({
+      apiClient: client,
+      discordChannelId: '',
+      discordChannelName: 'suletta-dev',
+    });
+    render(<ReadyStep />);
+    useWizardStore.setState({ discordChannelId: '111222333444555666' });
+    await waitFor(() => {
+      expect(screen.getByText('#suletta-dev · Intro sent')).toBeTruthy();
+    });
+    expect(client.runTestTurn).toHaveBeenCalledTimes(2);
+  });
 });

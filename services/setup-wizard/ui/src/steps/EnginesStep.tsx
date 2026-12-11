@@ -1,10 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { ApiError } from '../api/client';
 import type { CLILoginSession, EngineAuthRequest, EngineInfo } from '../api/schemas';
 import { ENGINE_LOGOS } from '../components/AddonIcons';
 import { StatusBanner } from '../components/StatusBanner';
-import { useWizardStore, type BannerState } from '../store/wizardStore';
+import {
+  safeLocalStorageGet,
+  safeLocalStorageRemove,
+  safeLocalStorageSet,
+  useWizardStore,
+  type BannerState,
+} from '../store/wizardStore';
 import './core-steps.css';
+
+const ACTIVE_CLI_LOGIN_KEY = 'aerial-setup-active-cli-login';
 
 const BRAIN_HERO_ICON = (
   <svg
@@ -90,7 +99,7 @@ export default function EnginesStep() {
         }
         setSelectedModels(initialModels);
         if (res.engines[0]) {
-          setSelectedEngineId(res.engines[0].id);
+          setSelectedEngineId((prev) => prev || res.engines[0]!.id);
         }
       } catch (err: unknown) {
         setFeedback({ variant: 'error', message: formatErr(err) });
@@ -99,7 +108,29 @@ export default function EnginesStep() {
       }
     }
 
+    async function resumeStoredLogin() {
+      const storedLoginId = safeLocalStorageGet(ACTIVE_CLI_LOGIN_KEY)?.trim();
+      if (!storedLoginId) return;
+      try {
+        const session = await apiClient.getCLILogin(storedLoginId);
+        if (isTerminalLogin(session)) {
+          safeLocalStorageRemove(ACTIVE_CLI_LOGIN_KEY);
+          if (session.saved || session.status.toLowerCase() === 'completed') {
+            markEngineSignedIn(session.engine, session.secret_key);
+          }
+        } else {
+          setActiveLogin(session);
+          setSelectedEngineId(session.engine);
+        }
+      } catch (err: unknown) {
+        if (err instanceof ApiError && err.status === 404) {
+          safeLocalStorageRemove(ACTIVE_CLI_LOGIN_KEY);
+        }
+      }
+    }
+
     void load();
+    void resumeStoredLogin();
   }, [apiClient]);
 
   const activeLoginId = activeLogin && !isTerminalLogin(activeLogin) ? activeLogin.id : null;
@@ -132,12 +163,20 @@ export default function EnginesStep() {
       try {
         const next = await apiClient.getCLILogin(activeLoginId);
         setActiveLogin(next);
+        if (isTerminalLogin(next)) {
+          safeLocalStorageRemove(ACTIVE_CLI_LOGIN_KEY);
+        }
         if (next.saved || next.status.toLowerCase() === 'completed') {
           markEngineSignedIn(next.engine, next.secret_key);
         } else if (next.error) {
           setFeedback({ variant: 'error', message: next.error });
         }
       } catch (err: unknown) {
+        if (err instanceof ApiError && err.status === 404) {
+          safeLocalStorageRemove(ACTIVE_CLI_LOGIN_KEY);
+          setActiveLogin(null);
+          return;
+        }
         setFeedback({ variant: 'error', message: formatErr(err) });
       }
     }
@@ -184,6 +223,11 @@ export default function EnginesStep() {
         ...(model ? { model } : {}),
         set_default: true,
       });
+      if (isTerminalLogin(session)) {
+        safeLocalStorageRemove(ACTIVE_CLI_LOGIN_KEY);
+      } else {
+        safeLocalStorageSet(ACTIVE_CLI_LOGIN_KEY, session.id);
+      }
       setActiveLogin(session);
     } catch (err: unknown) {
       setFeedback({ variant: 'error', message: formatErr(err) });
@@ -206,6 +250,9 @@ export default function EnginesStep() {
       const next = await apiClient.submitCLILoginCode(sessionId, trimmed);
       setActiveLogin(next);
       setLoginCode('');
+      if (isTerminalLogin(next)) {
+        safeLocalStorageRemove(ACTIVE_CLI_LOGIN_KEY);
+      }
       if (next.saved || next.status.toLowerCase() === 'completed') {
         markEngineSignedIn(next.engine, next.secret_key);
       }
@@ -221,6 +268,7 @@ export default function EnginesStep() {
     setFeedback(null);
     try {
       await apiClient.cancelCLILogin(sessionId);
+      safeLocalStorageRemove(ACTIVE_CLI_LOGIN_KEY);
       setActiveLogin(null);
       setFeedback({ variant: 'info', message: 'CLI login cancelled.' });
     } catch (err: unknown) {

@@ -100,7 +100,17 @@ export default function WelcomeStep() {
               {saving ? 'Saving…' : 'Save Name'}
             </button>
           ) : null}
-          <button type="button" className="btn btn-primary btn-lg" onClick={() => setStep(2)}>
+          <button
+            type="button"
+            className="btn btn-primary btn-lg"
+            onClick={() => {
+              const trimmed = nameInput.trim();
+              if (trimmed) {
+                setAssistantName(trimmed);
+              }
+              setStep(2);
+            }}
+          >
             Get Started →
           </button>
         </div>
