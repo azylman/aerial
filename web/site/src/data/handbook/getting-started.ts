@@ -531,7 +531,7 @@ kubectl get pods -A`,
             'Verify that the session transcript appears in the session inspector web UI.',
           ],
           checkpoint:
-            'The bot replies in Discord with live cluster pod status, and the completed turn transcript appears in `/agentsview/`.',
+            'The bot replies in Discord with live cluster pod status, and the completed turn is visible in `/console/`.',
         },
         {
           id: 'verify-readonly-isolation',

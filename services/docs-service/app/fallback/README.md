@@ -69,8 +69,6 @@ Service Discovery HUD"]
 Live Cluster Status HUD"]
         Docs["docs (:80)
 Docsify + Mermaid Engine"]
-        Agentsview["agentsview (:8080)
-Transcript Visualizer"]
     end
 
     subgraph Observability ["📈 Full-Stack Observability"]
@@ -103,7 +101,6 @@ Kubelet Container Metrics"]
     LanGW --> Homepage
     LanGW --> Console
     LanGW --> Docs
-    LanGW --> Agentsview
     LanGW --> Perses
     LanGW --> VLogs
     LanGW --> VTraces

@@ -20,7 +20,6 @@ func TestMetadataWorkflowPath(t *testing.T) {
 		{repo: "azylman/aerial", want: ".github/workflows/docker-publish.yml"},
 		{repo: "azylman/aerial-sidecars", want: ".github/workflows/docker-publish.yml"},
 		{repo: "azylman/mirrormere", want: ".github/workflows/docker-publish.yml"},
-		{repo: "azylman/agentsview", want: ".github/workflows/docker-publish.yml"},
 		{repo: "azylman/aerial-config", want: ""},
 	}
 	for _, tc := range tests {
@@ -42,7 +41,6 @@ func TestIsMetadataWorkflowPath(t *testing.T) {
 	}{
 		{name: "main push docker-publish", repo: "azylman/aerial", path: ".github/workflows/docker-publish.yml", event: "push", want: true},
 		{name: "pr ci.yml", repo: "azylman/aerial", path: ".github/workflows/ci.yml", event: "pull_request", want: true},
-		{name: "agentsview pr ci.yml rejected", repo: "azylman/agentsview", path: ".github/workflows/ci.yml", event: "pull_request", want: false},
 		{name: "config repo rejected", repo: "azylman/aerial-config", path: ".github/workflows/docker-publish.yml", event: "push", want: false},
 	}
 	for _, tc := range tests {

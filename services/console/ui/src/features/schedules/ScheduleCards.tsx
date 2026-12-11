@@ -71,11 +71,7 @@ export const CronCard = memo(function CronCard({ cron }: { readonly cron: CronSc
 function ThreadRef({ threadId }: { readonly threadId: string }) {
   const linkable = linkableThread(threadId);
   if (linkable === null) return <code>{threadId}</code>;
-  return (
-    <a href={`/agentsview/?thread=${linkable}`} className="schedule-thread-link" target="_blank" rel="noopener">
-      #{linkable.slice(0, 8)} ↗
-    </a>
-  );
+  return <code className="schedule-thread-link">#{linkable.slice(0, 8)}</code>;
 }
 
 export const OneShotCard = memo(function OneShotCard({ oneShot }: { readonly oneShot: OneShotSchedule }) {

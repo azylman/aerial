@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  formatAgentsviewSessionUrl,
   formatCommitTimestamp,
   formatCountdown,
   formatDuration,
@@ -69,27 +68,6 @@ describe('getTriggerBadge', () => {
     { input: null, want: { icon: 'chat', text: 'DISCORD', css: 'discord' } },
   ])('$input -> $want.text', ({ input, want }) => {
     expect(getTriggerBadge(input)).toEqual(want);
-  });
-});
-
-describe('formatAgentsviewSessionUrl', () => {
-  it.each([
-    {
-      input: '7a874a91-3afb-4eb0-bb62-8d96b9a3ae0b',
-      want: '/agentsview/sessions/antigravity-cli%3A7a874a91-3afb-4eb0-bb62-8d96b9a3ae0b',
-    },
-    {
-      input: 'antigravity-cli:7a874a91-3afb-4eb0-bb62-8d96b9a3ae0b',
-      want: '/agentsview/sessions/antigravity-cli%3A7a874a91-3afb-4eb0-bb62-8d96b9a3ae0b',
-    },
-    { input: '/sessions/abc/', want: '/agentsview/sessions/antigravity-cli%3Asessions%2Fabc' },
-    { input: null, want: '/agentsview/' },
-    { input: undefined, want: '/agentsview/' },
-    { input: '', want: '/agentsview/' },
-    { input: '   ', want: '/agentsview/' },
-    { input: '///', want: '/agentsview/' },
-  ])('$input -> $want', ({ input, want }) => {
-    expect(formatAgentsviewSessionUrl(input)).toBe(want);
   });
 });
 

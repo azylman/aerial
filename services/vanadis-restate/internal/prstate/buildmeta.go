@@ -160,7 +160,7 @@ func repoBase(repo string) string {
 // for a repository, or "" when the repository publishes no images.
 func MetadataWorkflowPath(repo string) string {
 	switch repoBase(repo) {
-	case "aerial", "aerial-sidecars", "mirrormere", "agentsview":
+	case "aerial", "aerial-sidecars", "mirrormere":
 		return ".github/workflows/docker-publish.yml"
 	default:
 		return ""
@@ -176,7 +176,7 @@ func IsMetadataWorkflowPath(repo, path, event string) bool {
 		return false
 	}
 	if event == ghEventPullRequest {
-		return repoBase(repo) != "agentsview" && path == ".github/workflows/ci.yml"
+		return path == ".github/workflows/ci.yml"
 	}
 	return path == primary
 }
