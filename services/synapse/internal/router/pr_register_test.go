@@ -1,6 +1,7 @@
 package router
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -390,9 +391,70 @@ func TestPullRequestSelfRegistration(t *testing.T) {
 			p := selfRegPayload(t, tc.action, tc.merged, tc.branch, tc.body, tc.user)
 			res := &ResolvedGitHubEvent{}
 			populatePullRequestEvent(&p, res)
-			got, ok := r.pullRequestSelfRegistration(res, p)
+			got, ok := r.pullRequestSelfRegistration(t.Context(), res, p)
 			assert.Equal(t, tc.want, got, "pullRequestSelfRegistration() = %+v/%v, want %+v/%v", got, ok, tc.want, tc.wantOK)
 			assert.Equal(t, tc.wantOK, ok, "pullRequestSelfRegistration() = %+v/%v, want %+v/%v", got, ok, tc.want, tc.wantOK)
+		})
+	}
+}
+
+func TestPullRequestSelfRegistration_ChannelScoping(t *testing.T) {
+	t.Parallel()
+	const (
+		allowedThread      = "900000000000000001"
+		ignoredThread      = "900000000000000002"
+		inaccessibleThread = "900000000000000003"
+	)
+	resolver := func(_ context.Context, _, targetID string) (string, string, bool) {
+		switch targetID {
+		case allowedThread:
+			return "800000000000000001", "aerial-dev", true
+		case ignoredThread:
+			return "800000000000000002", "other-instance", true
+		default:
+			return "", "", false
+		}
+	}
+	scopedCfg := Config{
+		GitHubOwner:     "azylman",
+		SystemChannelID: selfRegSystem,
+		Bots:            map[string]BotConfig{"aerial": {DefaultOwner: true}},
+		ChannelModes: map[string]string{
+			"aerial-dev": "all",
+			"default":    "ignore",
+		},
+	}
+
+	tests := []struct {
+		name        string
+		cfg         Config
+		withResolve bool
+		targetID    string
+		wantOK      bool
+	}{
+		{name: "thread under allowed channel registers", cfg: scopedCfg, withResolve: true, targetID: allowedThread, wantOK: true},
+		{name: "thread under ignored channel rejected", cfg: scopedCfg, withResolve: true, targetID: ignoredThread, wantOK: false},
+		{name: "inaccessible thread rejected", cfg: scopedCfg, withResolve: true, targetID: inaccessibleThread, wantOK: false},
+		{name: "system channel always allowed even if resolver fails", cfg: scopedCfg, withResolve: true, targetID: selfRegSystem, wantOK: true},
+		{name: "nil resolver fails open", cfg: scopedCfg, withResolve: false, targetID: ignoredThread, wantOK: true},
+		{name: "empty channel modes fails open", cfg: Config{GitHubOwner: "azylman", SystemChannelID: selfRegSystem, Bots: map[string]BotConfig{"aerial": {DefaultOwner: true}}}, withResolve: true, targetID: inaccessibleThread, wantOK: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newTestRouter(tc.cfg, nil, &mockOutboundDispatcher{})
+			if tc.withResolve {
+				r.SetChannelResolver(resolver)
+			}
+			p := selfRegPayload(t, ghActionOpened, false, "feat", aerialBody("aerial", tc.targetID), "azylman")
+			res := &ResolvedGitHubEvent{}
+			populatePullRequestEvent(&p, res)
+			got, ok := r.pullRequestSelfRegistration(t.Context(), res, p)
+			assert.Equal(t, tc.wantOK, ok, "pullRequestSelfRegistration() ok")
+			if tc.wantOK {
+				assert.Equal(t, tc.targetID, got.TargetID)
+			}
 		})
 	}
 }
