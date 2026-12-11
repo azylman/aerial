@@ -408,30 +408,11 @@ func (d *LimaDriver) EnsureImage(ctx context.Context, cfg VMConfig) (string, err
 	return cfg.ImagePath, nil
 }
 
-// Start ensures the image exists, writes aerial.yaml into LIMA_HOME, starts the Lima VM, and waits for healthz.
+// Start starts the Lima VM (provisioning from the disk image if not yet installed) and waits for healthz.
 func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 	cfg = cfg.WithDefaults()
 	if cfg.Name == DefaultInstanceName && d.instanceName != "" {
 		cfg.Name = d.instanceName
-	}
-
-	imagePath, err := d.EnsureImage(ctx, cfg)
-	if err != nil {
-		return err
-	}
-	cfg.ImagePath = imagePath
-
-	yamlBytes, err := RenderLimaYAML(cfg)
-	if err != nil {
-		return err
-	}
-
-	if err := os.MkdirAll(d.limaHome, 0o700); err != nil {
-		return oops.In(errDomain).With("lima_home", d.limaHome).Wrapf(err, "create LIMA_HOME directory")
-	}
-	yamlPath := filepath.Join(d.limaHome, "aerial.yaml")
-	if err := os.WriteFile(yamlPath, yamlBytes, 0o600); err != nil {
-		return oops.In(errDomain).With("yaml_path", yamlPath).Wrapf(err, "write aerial.yaml")
 	}
 
 	status, err := d.Status(ctx)
@@ -453,6 +434,25 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 	case VMStateRunning:
 		// Already running; proceed directly to health check.
 	case VMStateNotInstalled:
+		imagePath, err := d.EnsureImage(ctx, cfg)
+		if err != nil {
+			return err
+		}
+		cfg.ImagePath = imagePath
+
+		yamlBytes, err := RenderLimaYAML(cfg)
+		if err != nil {
+			return err
+		}
+
+		if err := os.MkdirAll(d.limaHome, 0o700); err != nil {
+			return oops.In(errDomain).With("lima_home", d.limaHome).Wrapf(err, "create LIMA_HOME directory")
+		}
+		yamlPath := filepath.Join(d.limaHome, "aerial.yaml")
+		if err := os.WriteFile(yamlPath, yamlBytes, 0o600); err != nil {
+			return oops.In(errDomain).With("yaml_path", yamlPath).Wrapf(err, "write aerial.yaml")
+		}
+
 		d.emitProgress("booting", "Booting Aerial VM...", "")
 		if _, _, err := d.runLimaStreaming(ctx, onLimaLine, "start", "--name="+d.instanceName, "--tty=false", yamlPath); err != nil {
 			return err
