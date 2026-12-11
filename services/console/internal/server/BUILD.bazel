@@ -37,6 +37,7 @@ go_test(
     embed = [":server"],
     deps = [
         "//pkg/hermetictest",
+        "//pkg/httpkit",
         "//pkg/httpkittest",
         "//pkg/k8sauth",
         "//pkg/prwire",

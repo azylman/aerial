@@ -23,6 +23,7 @@ import (
 
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/services/setup-wizard/internal/addons"
 	"github.com/azylman/aerial/services/setup-wizard/internal/clilogin"
 	"github.com/azylman/aerial/services/setup-wizard/internal/discordbot"
@@ -240,7 +241,7 @@ func (s *Server) Handler() http.Handler {
 	root.HandleFunc("GET /healthz", s.handleHealthz)
 	root.Handle("/api/", s.guardMW(apiMux))
 	root.Handle("/", s.staticHandler())
-	return root
+	return httpkit.WithCSPReportOnly(root, httpkit.DefaultReportOnlyCSP, httpkit.DefaultReportingEndpoints)
 }
 
 func (*Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {

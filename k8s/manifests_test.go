@@ -223,6 +223,8 @@ func TestK8sManifests(t *testing.T) {
 	t.Run("no_duplicate_resources_across_layers", testNoDuplicateResourcesAcrossLayers)
 
 	t.Run("git_sync_core_refs", testGitSyncCoreRefs)
+
+	t.Run("csp_report_route", testCSPReportRoute)
 }
 
 type k8sResourceKey struct {
@@ -431,4 +433,74 @@ func checkGitSyncContainer(t *testing.T, layer string, item any) (int, int) {
 	}
 	require.Contains(t, args, "--ref=main", "layer %s: git-sync-aerial-config must keep --ref=main", layer)
 	return 0, 1
+}
+
+func testCSPReportRoute(t *testing.T) {
+	t.Parallel()
+	wsRoot := resolveRunfilesRoot()
+	gwPath := "gateways-and-networkpolicies.yaml"
+	if wsRoot != "" {
+		gwPath = filepath.Join(wsRoot, "k8s", "gateways-and-networkpolicies.yaml")
+	}
+
+	raw, err := os.ReadFile(gwPath)
+	require.NoError(t, err, "read %s", gwPath)
+
+	type httpRouteRule struct {
+		Matches []struct {
+			Path struct {
+				Type  string `yaml:"type"`
+				Value string `yaml:"value"`
+			} `yaml:"path"`
+		} `yaml:"matches"`
+		BackendRefs []struct {
+			Name string `yaml:"name"`
+			Port int    `yaml:"port"`
+		} `yaml:"backendRefs"`
+	}
+	type httpRouteDoc struct {
+		Kind     string `yaml:"kind"`
+		Metadata struct {
+			Name string `yaml:"name"`
+		} `yaml:"metadata"`
+		Spec struct {
+			Rules []httpRouteRule `yaml:"rules"`
+		} `yaml:"spec"`
+	}
+
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	var foundRoute bool
+	for {
+		var doc httpRouteDoc
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err, "decode %s", gwPath)
+		if doc.Kind != "HTTPRoute" || doc.Metadata.Name != "aerial-lan-http-route" {
+			continue
+		}
+		foundRoute = true
+
+		cspIdx := -1
+		catchAllIdx := -1
+		for i, rule := range doc.Spec.Rules {
+			for _, m := range rule.Matches {
+				if m.Path.Value == "/_csp-report" {
+					cspIdx = i
+					require.Equal(t, "Exact", m.Path.Type, "/_csp-report match type")
+					require.Len(t, rule.BackendRefs, 1, "/_csp-report backendRefs")
+					require.Equal(t, "console", rule.BackendRefs[0].Name, "/_csp-report backend name")
+					require.Equal(t, 8080, rule.BackendRefs[0].Port, "/_csp-report backend port")
+				}
+				if m.Path.Type == "PathPrefix" && m.Path.Value == "/" {
+					catchAllIdx = i
+				}
+			}
+		}
+		require.GreaterOrEqual(t, cspIdx, 0, "aerial-lan-http-route must define /_csp-report rule")
+		require.GreaterOrEqual(t, catchAllIdx, 0, "aerial-lan-http-route must define / catch-all rule")
+		require.Less(t, cspIdx, catchAllIdx, "/_csp-report rule must precede / catch-all rule")
+	}
+	require.True(t, foundRoute, "HTTPRoute/aerial-lan-http-route not found in %s", gwPath)
 }
