@@ -9,6 +9,7 @@ on:
       - 'deploy/local/packer/**'
       - 'deploy/local/scripts/**'
       - 'k8s/bootstrap/setup-wizard.yaml'
+      - 'k8s/bootstrap/preboot-flux.yaml'
       - 'scripts/next-semver-tag.sh'
       - '.github/workflows/local-vm-image.yml'
     tags:
@@ -19,6 +20,7 @@ on:
       - 'deploy/local/packer/**'
       - 'deploy/local/scripts/**'
       - 'k8s/bootstrap/setup-wizard.yaml'
+      - 'k8s/bootstrap/preboot-flux.yaml'
       - 'scripts/next-semver-tag.sh'
       - '.github/workflows/local-vm-image.yml'
   workflow_dispatch:
