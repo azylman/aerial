@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -372,6 +373,38 @@ func (c *Client) upsertSecret(ctx context.Context, namespace, name string, b64Da
 	createPath := "/api/v1/namespaces/" + namespace + "/secrets"
 	patchPath := createPath + "/" + name
 	return c.createOrPatch(ctx, createPath, patchPath, obj)
+}
+
+// ForceSyncExternalSecret annotates an ExternalSecret with a fresh force-sync
+// timestamp so External Secrets Operator reconciles it immediately.
+func (c *Client) ForceSyncExternalSecret(ctx context.Context, namespace, name string) error {
+	ns := strings.TrimSpace(namespace)
+	secretName := strings.TrimSpace(name)
+	if ns == "" || secretName == "" {
+		return oops.In(errDomain).New("namespace and name are required")
+	}
+
+	path := "/apis/external-secrets.io/v1/namespaces/" + url.PathEscape(ns) + "/externalsecrets/" + url.PathEscape(secretName)
+	patch := map[string]any{
+		"metadata": map[string]any{
+			"annotations": map[string]string{
+				"force-sync": strconv.FormatInt(time.Now().Unix(), 10),
+			},
+		},
+	}
+	payload, err := json.Marshal(patch)
+	if err != nil {
+		return oops.In(errDomain).With("path", path).Wrapf(err, "marshal externalsecret force-sync patch")
+	}
+
+	status, err := c.doWrite(ctx, http.MethodPatch, path, "application/merge-patch+json", payload)
+	if err != nil {
+		return oops.In(errDomain).With("path", path).Wrapf(err, "patch externalsecret")
+	}
+	if status < 200 || status >= 300 {
+		return oops.In(errDomain).With("path", path).With("status_code", status).Errorf("patch externalsecret %s failed with status %d", path, status)
+	}
+	return nil
 }
 
 type namedRef struct {

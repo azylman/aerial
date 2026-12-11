@@ -54,7 +54,6 @@ spec:
                 secretKeyRef:
                   name: tailscale-funnel-secret
                   key: TAILSCALE_AUTHKEY
-                  optional: true
           volumeMounts:
             - name: tmp
               mountPath: /tmp

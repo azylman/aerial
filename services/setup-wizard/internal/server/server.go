@@ -88,6 +88,7 @@ type K8sClient interface {
 	ApplyFluxGitRepository(ctx context.Context, repoURL, secretRef string) error
 	GetTailscaleFunnelFQDN(ctx context.Context) (string, error)
 	InspectTailscaleFunnelHealth(ctx context.Context) (k8sboot.TailscaleFunnelHealth, error)
+	ForceSyncExternalSecret(ctx context.Context, namespace, name string) error
 }
 
 // DiscordClient verifies Discord bot tokens and resolves channel metadata.
@@ -1084,6 +1085,11 @@ func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
 	if status, err := s.upsertAddonSecrets(r.Context(), req.ProjectID, req.Secrets); err != nil {
 		writeError(w, status, err)
 		return
+	}
+	if name == addonTailscaleFunnel && s.deps.K8s != nil {
+		if syncErr := s.deps.K8s.ForceSyncExternalSecret(r.Context(), "default", "tailscale-funnel-secret"); syncErr != nil {
+			slog.WarnContext(r.Context(), "force-sync tailscale-funnel-secret failed", "error", syncErr)
+		}
 	}
 
 	resp := map[string]any{

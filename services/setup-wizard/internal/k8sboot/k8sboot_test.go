@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -1128,4 +1129,79 @@ func TestInspectTailscaleFunnelHealth_DeviceID(t *testing.T) {
 			assert.Equal(t, tc.wantDeviceID, got.DeviceID)
 		})
 	}
+}
+
+func TestForceSyncExternalSecret_Success(t *testing.T) {
+	t.Parallel()
+
+	var (
+		gotMethod      string
+		gotPath        string
+		gotContentType string
+		gotAuth        string
+		gotBody        map[string]any
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotPath = r.URL.Path
+		gotContentType = r.Header.Get("Content-Type")
+		gotAuth = r.Header.Get("Authorization")
+		bodyBytes, err := io.ReadAll(r.Body)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if err := json.Unmarshal(bodyBytes, &gotBody); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	c, err := NewClient(srv.URL, "k8s-tok-sync", srv.Client())
+	require.NoError(t, err)
+
+	require.NoError(t, c.ForceSyncExternalSecret(t.Context(), "default", "tailscale-funnel-secret"))
+	assert.Equal(t, http.MethodPatch, gotMethod)
+	assert.Equal(t, "/apis/external-secrets.io/v1/namespaces/default/externalsecrets/tailscale-funnel-secret", gotPath)
+	assert.Equal(t, "application/merge-patch+json", gotContentType)
+	assert.Equal(t, "Bearer k8s-tok-sync", gotAuth)
+
+	meta, ok := gotBody["metadata"].(map[string]any)
+	require.True(t, ok)
+	annotations, ok := meta["annotations"].(map[string]any)
+	require.True(t, ok)
+	tsStr, ok := annotations["force-sync"].(string)
+	require.True(t, ok)
+	tsVal, err := strconv.ParseInt(tsStr, 10, 64)
+	require.NoError(t, err)
+	assert.Greater(t, tsVal, int64(0))
+}
+
+func TestForceSyncExternalSecret_Errors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("rejects empty namespace or name", func(t *testing.T) {
+		t.Parallel()
+		c, err := NewClient("https://kubernetes.default.svc", "k8s-tok", nil)
+		require.NoError(t, err)
+		require.ErrorContains(t, c.ForceSyncExternalSecret(t.Context(), " ", "tailscale-funnel-secret"), "namespace and name are required")
+		require.ErrorContains(t, c.ForceSyncExternalSecret(t.Context(), "default", ""), "namespace and name are required")
+	})
+
+	t.Run("returns error on non-2xx status", func(t *testing.T) {
+		t.Parallel()
+		for _, status := range []int{http.StatusNotFound, http.StatusForbidden} {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(status)
+			}))
+			t.Cleanup(srv.Close)
+
+			c, err := NewClient(srv.URL, "k8s-tok", srv.Client())
+			require.NoError(t, err)
+			err = c.ForceSyncExternalSecret(t.Context(), "default", "tailscale-funnel-secret")
+			require.ErrorContains(t, err, strconv.Itoa(status))
+		}
+	})
 }
