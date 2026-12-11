@@ -21,6 +21,7 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
     submitCLILoginCode: vi.fn(),
     cancelCLILogin: vi.fn(),
     listAddons: vi.fn(),
+    prepullAddons: vi.fn().mockResolvedValue(undefined),
     configureAddon: vi.fn().mockResolvedValue({
       addon: 'google',
       mcp_servers: ['google'],

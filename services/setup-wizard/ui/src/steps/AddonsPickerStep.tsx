@@ -121,6 +121,9 @@ export default function AddonsPickerStep() {
         : `Connect ${selectedCount} apps`;
 
   function handlePrimaryAction(): void {
+    if (selectedAddons.includes('google')) {
+      void apiClient.prepullAddons(selectedAddons).catch(() => {});
+    }
     setStep(selectedCount === 0 ? 8 : 7);
   }
 

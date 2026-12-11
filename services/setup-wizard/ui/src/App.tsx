@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { StatusBanner } from './components/StatusBanner';
 import { TopChrome } from './components/TopChrome';
@@ -35,19 +35,34 @@ function renderStep(step: WizardStepId) {
 }
 
 export function App() {
-  const { view, currentStep, banner, hydrate, setBanner } = useWizardStore(
+  const { view, status, apiClient, currentStep, banner, hydrate, setBanner } = useWizardStore(
     useShallow((s) => ({
       view: s.view,
+      status: s.status,
+      apiClient: s.apiClient,
       currentStep: s.currentStep,
       banner: s.banner,
       hydrate: s.hydrate,
       setBanner: s.setBanner,
     })),
   );
+  const prepulledFunnelRef = useRef(false);
 
   useEffect(() => {
     void hydrate({ respectQueryStep: true });
   }, [hydrate]);
+
+  useEffect(() => {
+    if (
+      !prepulledFunnelRef.current &&
+      view.kind === 'ready' &&
+      status?.mode === 'first_boot' &&
+      !status?.configured_keys?.['TAILSCALE_AUTHKEY']
+    ) {
+      prepulledFunnelRef.current = true;
+      void apiClient.prepullAddons(['tailscale-funnel']).catch(() => {});
+    }
+  }, [view.kind, status, apiClient]);
 
   useEffect(() => {
     const handlePopState = () => {

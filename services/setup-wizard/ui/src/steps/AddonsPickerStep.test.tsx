@@ -31,6 +31,7 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
       ],
     }),
     configureAddon: vi.fn(),
+    prepullAddons: vi.fn().mockResolvedValue(undefined),
     startGoogleAuth: vi.fn(),
     runTestTurn: vi.fn(),
     provisionClusterHeartbeat: vi.fn(),
@@ -167,5 +168,23 @@ describe('AddonsPickerStep', () => {
     expect(isAddonConfigured('x', { mode: 'day2', oauth_status: { providers: { x: { configured: false } } } })).toBe(false);
     expect(isAddonConfigured('twilio', { mode: 'day2', configured_keys: { TWILIO_AUTH_TOKEN: true } })).toBe(true);
     expect(isAddonConfigured('twilio', { mode: 'day2', configured_keys: {} })).toBe(false);
+  });
+
+  it('fires prepullAddons without blocking navigation when google is selected', async () => {
+    const prepullAddons = vi.fn().mockRejectedValue(new Error('network blip'));
+    useWizardStore.setState({
+      apiClient: makeMockClient({ prepullAddons }),
+      selectedAddons: ['google', 'bluesky'],
+      currentStep: 6,
+    });
+
+    render(<AddonsPickerStep />);
+    await waitFor(() => {
+      expect(screen.getByText('Google Workspace')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Connect 2 apps' }));
+    expect(prepullAddons).toHaveBeenCalledWith(['google', 'bluesky']);
+    expect(useWizardStore.getState().currentStep).toBe(7);
   });
 });

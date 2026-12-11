@@ -74,6 +74,7 @@ export interface SetupApiClient {
   submitCLILoginCode(id: string, code: string): Promise<CLILoginSession>;
   cancelCLILogin(id: string): Promise<CLILoginSession>;
   listAddons(): Promise<AddonsResponse>;
+  prepullAddons(addons: string[]): Promise<void>;
   configureAddon(name: string, req: ConfigureAddonRequest): Promise<ConfigureAddonResponse>;
   startGoogleAuth(email: string): Promise<GoogleAuthStartResponse>;
   runTestTurn(channelId: string): Promise<TestTurnResponse>;
@@ -216,6 +217,10 @@ export function createApiClient(options: ApiClientOptions = {}): SetupApiClient 
     async listAddons(): Promise<AddonsResponse> {
       const { data } = await requestRaw('GET', '/addons');
       return parseAddonsResponse(data);
+    },
+
+    async prepullAddons(addons: string[]): Promise<void> {
+      await requestRaw('POST', '/addons/prepull', { addons });
     },
 
     async configureAddon(name: string, req: ConfigureAddonRequest): Promise<ConfigureAddonResponse> {

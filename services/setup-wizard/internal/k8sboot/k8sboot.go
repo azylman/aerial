@@ -36,6 +36,7 @@ var (
 	defaultServiceAccDir = "/var/run/secrets/kubernetes.io/serviceaccount"
 	tsNetFQDNPattern     = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)+\.ts\.net$`)
 	tsDeviceIDPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{4,64}$`)
+	rfc1123LabelPattern  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 )
 
 // Mode represents whether the cluster is in initial First-Boot setup or Day-2 steady state.
@@ -460,6 +461,105 @@ func (c *Client) ReconcileFluxGitRepository(ctx context.Context, name string) er
 
 	path := "/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/" + url.PathEscape(repoName)
 	return c.patchAnnotation(ctx, path, "flux gitrepository", "reconcile.fluxcd.io/requestedAt", time.Now().UTC().Format(time.RFC3339Nano))
+}
+
+// PrepullImage creates an idempotent short-lived batch/v1 Job in namespace default
+// that pulls the given container image onto the standard compute tier and exits immediately.
+func (c *Client) PrepullImage(ctx context.Context, jobName, image string) error {
+	name := strings.TrimSpace(jobName)
+	if !rfc1123LabelPattern.MatchString(name) {
+		return oops.In(errDomain).With("job_name", jobName).New("jobName must be a valid lowercase RFC-1123 DNS label")
+	}
+	img := strings.TrimSpace(image)
+	if img == "" {
+		return oops.In(errDomain).New("image is required")
+	}
+
+	const path = "/apis/batch/v1/namespaces/" + nsDefault + "/jobs"
+	job := map[string]any{
+		"apiVersion": "batch/v1",
+		"kind":       "Job",
+		"metadata": objectMeta{
+			Name:      name,
+			Namespace: nsDefault,
+		},
+		"spec": map[string]any{
+			"ttlSecondsAfterFinished": 60,
+			"backoffLimit":            0,
+			"activeDeadlineSeconds":   120,
+			"template": map[string]any{
+				"spec": map[string]any{
+					"restartPolicy":                "Never",
+					"automountServiceAccountToken": false,
+					"securityContext": map[string]any{
+						"runAsNonRoot": true,
+						"runAsUser":    1000,
+						"runAsGroup":   1000,
+						"seccompProfile": map[string]any{
+							"type": "RuntimeDefault",
+						},
+					},
+					"affinity": map[string]any{
+						"nodeAffinity": map[string]any{
+							"preferredDuringSchedulingIgnoredDuringExecution": []map[string]any{
+								{
+									"weight": 100,
+									"preference": map[string]any{
+										"matchExpressions": []map[string]any{
+											{
+												"key":      "compute-tier",
+												"operator": "In",
+												"values":   []string{"standard"},
+											},
+										},
+									},
+								},
+							},
+						},
+					},
+					"containers": []map[string]any{
+						{
+							"name":            "prepull",
+							"image":           img,
+							"imagePullPolicy": "IfNotPresent",
+							"command":         []string{"sh", "-c", "exit 0"},
+							"securityContext": map[string]any{
+								"allowPrivilegeEscalation": false,
+								"readOnlyRootFilesystem":   true,
+								"capabilities": map[string]any{
+									"drop": []string{"ALL"},
+								},
+							},
+							"resources": map[string]any{
+								"requests": map[string]string{
+									"cpu":    "10m",
+									"memory": "16Mi",
+								},
+								"limits": map[string]string{
+									"cpu":    "100m",
+									"memory": "64Mi",
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	payload, err := json.Marshal(job)
+	if err != nil {
+		return oops.In(errDomain).With("path", path).Wrapf(err, "marshal prepull job")
+	}
+
+	status, err := c.doWrite(ctx, http.MethodPost, path, "application/json", payload)
+	if err != nil {
+		return oops.In(errDomain).With("path", path).With("job_name", name).Wrapf(err, "create prepull job")
+	}
+	if status == http.StatusOK || status == http.StatusCreated || status == http.StatusConflict {
+		return nil
+	}
+	return oops.In(errDomain).With("path", path).With("job_name", name).With("status_code", status).Errorf("create prepull job %s failed with status %d", name, status)
 }
 
 func (c *Client) patchAnnotation(ctx context.Context, path, resource, key, value string) error {

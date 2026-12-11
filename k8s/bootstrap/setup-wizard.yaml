@@ -49,6 +49,9 @@ rules:
     resources: ["externalsecrets"]
     resourceNames: ["tailscale-funnel-secret"]
     verbs: ["get", "patch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

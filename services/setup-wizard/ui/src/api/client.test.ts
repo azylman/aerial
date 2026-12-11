@@ -463,4 +463,23 @@ describe('createApiClient', () => {
     expect(() => parseGoogleAuthStartResponse(null)).toThrow('Invalid Google auth start response');
     expect(() => parseGoogleAuthStartResponse({})).toThrow('Google auth start response missing auth_url');
   });
+
+  it('calls POST /addons/prepull with X-Aerial-Setup and addons payload', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ triggered: ['google'] }),
+    );
+    const client = createApiClient({ fetchImpl: fetchMock });
+    await client.prepullAddons(['google']);
+    expect(fetchMock).toHaveBeenCalledWith(
+      './api/addons/prepull',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ addons: ['google'] }),
+        headers: expect.objectContaining({
+          'X-Aerial-Setup': '1',
+          'Content-Type': 'application/json',
+        }),
+      }),
+    );
+  });
 });
