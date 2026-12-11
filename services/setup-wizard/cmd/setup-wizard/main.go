@@ -35,6 +35,7 @@ const (
 	defaultInfisicalURL        = "http://infisical.default.svc.cluster.local:8080"
 	defaultEriRestateHealthURL = "http://eri-restate-health.default.svc.cluster.local:4028"
 	defaultEriURL              = "http://eri.aerial"
+	defaultGoogleMCPURL        = "http://google-mcp.aerial:8000"
 	defaultCorePinURL          = "https://raw.githubusercontent.com/azylman/aerial/image-tags/core-images.json"
 )
 
@@ -120,6 +121,7 @@ func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server
 		StaticFS:                staticFS,
 		EriURL:                  envOrDefault(getenv, "ERI_URL", defaultEriURL),
 		EgressOAuthBaseURL:      envOrDefault(getenv, "EGRESS_OAUTH_URL", defaultEgressOAuth),
+		GoogleMCPBaseURL:        envOrDefault(getenv, "GOOGLE_MCP_URL", defaultGoogleMCPURL),
 		InfisicalProjectID:      strings.TrimSpace(getenv("INFISICAL_PROJECT_ID")),
 		InfisicalEnv:            strings.TrimSpace(getenv("INFISICAL_ENV")),
 		GitHubAppID:             appID,

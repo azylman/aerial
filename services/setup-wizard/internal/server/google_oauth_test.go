@@ -1,0 +1,345 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestHandleGoogleOAuthCallback_Success(t *testing.T) {
+	t.Parallel()
+
+	var gotPath, gotQuery string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotQuery = r.URL.RawQuery
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("<h1>Authorized!</h1>"))
+	}))
+	t.Cleanup(upstream.Close)
+
+	srv := NewServer(Deps{
+		GoogleMCPBaseURL: upstream.URL,
+		HTTPClient:       upstream.Client(),
+	})
+
+	// Deliberately omit X-Aerial-Setup CSRF header to verify /oauth2callback is unguarded.
+	req := httptest.NewRequest(http.MethodGet, "/oauth2callback?code=abc123&state=xyz789", http.NoBody)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
+	assert.Equal(t, "<h1>Authorized!</h1>", rec.Body.String())
+	assert.Equal(t, "/oauth2callback", gotPath)
+	assert.Equal(t, "code=abc123&state=xyz789", gotQuery)
+}
+
+func TestHandleGoogleOAuthCallback_UnconfiguredAndUnreachable(t *testing.T) {
+	t.Parallel()
+
+	closedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	closedURL := closedSrv.URL
+	closedClient := closedSrv.Client()
+	closedSrv.Close()
+
+	tests := []struct {
+		name       string
+		baseURL    string
+		wantStatus int
+	}{
+		{
+			name:       "unconfigured base url",
+			baseURL:    "",
+			wantStatus: http.StatusServiceUnavailable,
+		},
+		{
+			name:       "invalid base url",
+			baseURL:    "://bad-url",
+			wantStatus: http.StatusBadGateway,
+		},
+		{
+			name:       "unreachable upstream",
+			baseURL:    closedURL,
+			wantStatus: http.StatusBadGateway,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := NewServer(Deps{
+				GoogleMCPBaseURL: tc.baseURL,
+				HTTPClient:       closedClient,
+			})
+			req := httptest.NewRequest(http.MethodGet, "/oauth2callback?code=test", http.NoBody)
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+
+			assert.Equal(t, tc.wantStatus, rec.Code)
+		})
+	}
+}
+
+func TestHandleGoogleAuthStart_Success(t *testing.T) {
+	t.Parallel()
+
+	const expectedAuthURL = "https://accounts.google.com/o/oauth2/auth?client_id=123&redirect_uri=http%3A%2F%2Flocalhost%3A30090%2Foauth2callback"
+
+	tests := []struct {
+		name string
+		sse  bool
+	}{
+		{name: "json mcp response", sse: false},
+		{name: "sse mcp response", sse: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var methods []string
+			var gotSessionOnCall string
+			var gotEmail string
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, "/mcp", r.URL.Path)
+				var rpc struct {
+					ID     any            `json:"id"`
+					Method string         `json:"method"`
+					Params map[string]any `json:"params"`
+				}
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&rpc))
+				methods = append(methods, rpc.Method)
+
+				switch rpc.Method {
+				case "initialize":
+					w.Header().Set(mcpSessionHeader, "sess-42")
+					writeMCPTestResponse(w, tc.sse, `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-03-26"}}`)
+				case "notifications/initialized":
+					assert.Equal(t, "sess-42", r.Header.Get(mcpSessionHeader))
+					w.WriteHeader(http.StatusAccepted)
+				case "tools/call":
+					gotSessionOnCall = r.Header.Get(mcpSessionHeader)
+					args, _ := rpc.Params["arguments"].(map[string]any)
+					gotEmail, _ = args["user_google_email"].(string)
+					payload := `{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"Open this URL to authorize: ` + expectedAuthURL + `"}]}}`
+					writeMCPTestResponse(w, tc.sse, payload)
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(upstream.Close)
+
+			srv := NewServer(Deps{
+				GoogleMCPBaseURL: upstream.URL,
+				HTTPClient:       upstream.Client(),
+			})
+
+			req := httptest.NewRequest(http.MethodPost, "http://localhost:30090/api/addons/google/auth-start", strings.NewReader(`{"email":" user@example.com "}`))
+			req.Header.Set("X-Aerial-Setup", "1")
+			req.Header.Set("Origin", "http://localhost:30090")
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusOK, rec.Code)
+			var out map[string]string
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+			assert.Equal(t, expectedAuthURL, out["auth_url"])
+			assert.Contains(t, out["message"], expectedAuthURL)
+			assert.Equal(t, []string{"initialize", "notifications/initialized", "tools/call"}, methods)
+			assert.Equal(t, "sess-42", gotSessionOnCall)
+			assert.Equal(t, "user@example.com", gotEmail)
+		})
+	}
+}
+
+func TestHandleGoogleAuthStart_InvalidInput(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+	}{
+		{name: "invalid json", body: `{bad`, wantStatus: http.StatusBadRequest},
+		{name: "empty email", body: `{"email":"   "}`, wantStatus: http.StatusBadRequest},
+		{name: "missing at sign", body: `{"email":"not-an-email"}`, wantStatus: http.StatusBadRequest},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := NewServer(Deps{GoogleMCPBaseURL: "http://google-mcp.aerial:8000"})
+			req := httptest.NewRequest(http.MethodPost, "http://localhost:30090/api/addons/google/auth-start", strings.NewReader(tc.body))
+			req.Header.Set("X-Aerial-Setup", "1")
+			req.Header.Set("Origin", "http://localhost:30090")
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+
+			assert.Equal(t, tc.wantStatus, rec.Code)
+		})
+	}
+}
+
+func TestHandleGoogleAuthStart_Unconfigured(t *testing.T) {
+	t.Parallel()
+
+	srv := NewServer(Deps{})
+	req := httptest.NewRequest(http.MethodPost, "http://localhost:30090/api/addons/google/auth-start", strings.NewReader(`{"email":"user@example.com"}`))
+	req.Header.Set("X-Aerial-Setup", "1")
+	req.Header.Set("Origin", "http://localhost:30090")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+}
+
+func TestHandleGoogleAuthStart_MCPErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		httpStatus  int
+		initBody    string
+		notifStatus int
+		callStatus  int
+		sse         bool
+		callBody    string
+		wantStatus  int
+	}{
+		{
+			name:       "http 503 from google-mcp",
+			httpStatus: http.StatusServiceUnavailable,
+			wantStatus: http.StatusBadGateway,
+		},
+		{
+			name:       "invalid json on initialize",
+			httpStatus: http.StatusOK,
+			initBody:   `{bad`,
+			wantStatus: http.StatusBadGateway,
+		},
+		{
+			name:        "http error on initialized notification",
+			httpStatus:  http.StatusOK,
+			notifStatus: http.StatusInternalServerError,
+			wantStatus:  http.StatusBadGateway,
+		},
+		{
+			name:       "http error on tools/call",
+			httpStatus: http.StatusOK,
+			callStatus: http.StatusBadGateway,
+			wantStatus: http.StatusBadGateway,
+		},
+		{
+			name:       "invalid tool result json",
+			httpStatus: http.StatusOK,
+			callBody:   `{"jsonrpc":"2.0","id":2,"result":"not-an-object"}`,
+			wantStatus: http.StatusBadGateway,
+		},
+		{
+			name:       "rpc error response",
+			httpStatus: http.StatusOK,
+			callBody:   `{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"oauth credentials missing"}}`,
+			wantStatus: http.StatusBadGateway,
+		},
+		{
+			name:       "tool isError response",
+			httpStatus: http.StatusOK,
+			callBody:   `{"jsonrpc":"2.0","id":2,"result":{"isError":true,"content":[{"type":"text","text":"missing client secret"}]}}`,
+			wantStatus: http.StatusBadGateway,
+		},
+		{
+			name:       "missing auth url in tool text",
+			httpStatus: http.StatusOK,
+			callBody:   `{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"already authenticated"}]}}`,
+			wantStatus: http.StatusBadGateway,
+		},
+		{
+			name:       "empty sse stream",
+			httpStatus: http.StatusOK,
+			sse:        true,
+			wantStatus: http.StatusBadGateway,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			upstream := newErrorGoogleMCPServer(t, tc.httpStatus, tc.initBody, tc.notifStatus, tc.callStatus, tc.sse, tc.callBody)
+			srv := NewServer(Deps{
+				GoogleMCPBaseURL: upstream.URL,
+				HTTPClient:       upstream.Client(),
+			})
+			req := httptest.NewRequest(http.MethodPost, "http://localhost:30090/api/addons/google/auth-start", strings.NewReader(`{"email":"user@example.com"}`))
+			req.Header.Set("X-Aerial-Setup", "1")
+			req.Header.Set("Origin", "http://localhost:30090")
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+
+			assert.Equal(t, tc.wantStatus, rec.Code)
+		})
+	}
+}
+
+func newErrorGoogleMCPServer(t *testing.T, httpStatus int, initBody string, notifStatus, callStatus int, sse bool, callBody string) *httptest.Server {
+	t.Helper()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var rpc struct {
+			Method string `json:"method"`
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&rpc))
+		switch rpc.Method {
+		case "initialize":
+			if httpStatus != http.StatusOK {
+				w.WriteHeader(httpStatus)
+				return
+			}
+			body := initBody
+			if body == "" {
+				body = `{"jsonrpc":"2.0","id":1,"result":{}}`
+			}
+			writeMCPTestResponse(w, false, body)
+		case "notifications/initialized":
+			if notifStatus != 0 {
+				w.WriteHeader(notifStatus)
+				return
+			}
+			w.WriteHeader(http.StatusAccepted)
+		case "tools/call":
+			if callStatus != 0 {
+				w.WriteHeader(callStatus)
+				return
+			}
+			if sse {
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte("event: message\ndata: [DONE]\n\n"))
+				return
+			}
+			writeMCPTestResponse(w, false, callBody)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+	return upstream
+}
+
+func writeMCPTestResponse(w http.ResponseWriter, sse bool, jsonPayload string) {
+	if sse {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("event: message\ndata: " + jsonPayload + "\n\n"))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(jsonPayload))
+}
