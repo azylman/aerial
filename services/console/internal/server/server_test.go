@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/httpkittest"
 )
 
@@ -957,6 +958,85 @@ func TestFetchActiveTasksFromAgents_TableDriven(t *testing.T) {
 			}
 			assert.Equal(t, tc.wantIDs, ids, "ids")
 			assert.Equal(t, tc.wantAgent, agents, "agents")
+		})
+	}
+}
+
+func TestSetupConsoleMux_CSPHeadersAndReportSink(t *testing.T) {
+	t.Parallel()
+
+	reg, err := NewAssetRegistry(fstest.MapFS{
+		"index.html": {Data: []byte(`<div id="root"></div>`)},
+	})
+	require.NoError(t, err, "NewAssetRegistry failed")
+	h := SetupConsoleMux(ConsoleConfig{TokenPath: testSATokenPath}, reg)
+
+	headerCases := []struct {
+		name string
+		path string
+	}{
+		{name: "root_health", path: "/health"},
+		{name: "console_shell", path: "/console/"},
+	}
+	for _, tc := range headerCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rr := httptest.NewRecorder()
+			h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, tc.path, http.NoBody))
+			require.Equal(t, http.StatusOK, rr.Code)
+			assert.Equal(t, httpkit.DefaultReportOnlyCSP, rr.Header().Get("Content-Security-Policy-Report-Only"))
+			assert.Equal(t, httpkit.DefaultReportingEndpoints, rr.Header().Get("Reporting-Endpoints"))
+			assert.Empty(t, rr.Header().Get("Content-Security-Policy"))
+		})
+	}
+
+	sinkCases := []struct {
+		name        string
+		method      string
+		path        string
+		contentType string
+		body        string
+		wantCode    int
+	}{
+		{
+			name:        "root_post_valid_legacy_report",
+			method:      http.MethodPost,
+			path:        "/_csp-report",
+			contentType: "application/csp-report",
+			body:        `{"csp-report":{"document-uri":"https://aerial.lan/console/","blocked-uri":"https://evil.example/x.js","violated-directive":"script-src"}}`,
+			wantCode:    http.StatusNoContent,
+		},
+		{
+			name:        "console_prefixed_post_valid_reporting_api",
+			method:      http.MethodPost,
+			path:        "/console/_csp-report",
+			contentType: "application/reports+json",
+			body:        `[{"type":"csp-violation","url":"https://aerial.lan/console/","body":{"documentURL":"https://aerial.lan/console/","blockedURL":"https://evil.example/x.js","effectiveDirective":"script-src"}}]`,
+			wantCode:    http.StatusNoContent,
+		},
+		{
+			name:     "root_get_rejected",
+			method:   http.MethodGet,
+			path:     "/_csp-report",
+			wantCode: http.StatusMethodNotAllowed,
+		},
+		{
+			name:     "console_prefixed_get_rejected",
+			method:   http.MethodGet,
+			path:     "/console/_csp-report",
+			wantCode: http.StatusMethodNotAllowed,
+		},
+	}
+	for _, tc := range sinkCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			if tc.contentType != "" {
+				req.Header.Set("Content-Type", tc.contentType)
+			}
+			rr := httptest.NewRecorder()
+			h.ServeHTTP(rr, req)
+			assert.Equal(t, tc.wantCode, rr.Code)
 		})
 	}
 }

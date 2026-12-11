@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/services/setup-wizard/internal/discordbot"
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
 	"github.com/azylman/aerial/services/setup-wizard/internal/guard"
@@ -228,6 +229,9 @@ func TestServer_HealthzAndSPA(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/setup/step-2", http.NoBody))
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "<html>setup</html>")
+	assert.Equal(t, httpkit.DefaultReportOnlyCSP, rec.Header().Get("Content-Security-Policy-Report-Only"))
+	assert.Equal(t, httpkit.DefaultReportingEndpoints, rec.Header().Get("Reporting-Endpoints"))
+	assert.Empty(t, rec.Header().Get("Content-Security-Policy"))
 }
 
 func TestServer_GuardRejectsMissingHeader(t *testing.T) {
