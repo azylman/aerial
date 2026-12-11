@@ -94,6 +94,7 @@ type K8sClient interface {
 	GetTailscaleFunnelFQDN(ctx context.Context) (string, error)
 	InspectTailscaleFunnelHealth(ctx context.Context) (k8sboot.TailscaleFunnelHealth, error)
 	ForceSyncExternalSecret(ctx context.Context, namespace, name string) error
+	ReconcileFluxGitRepository(ctx context.Context, name string) error
 }
 
 // DiscordClient verifies Discord bot tokens and resolves channel metadata.
@@ -167,6 +168,8 @@ type Deps struct {
 	GitHubAppPrivateKeyPEM  string
 	HTTPClient              *http.Client
 	LookupFunnelHost        func(ctx context.Context, host string) ([]string, error)
+	Now                     func() time.Time
+	FunnelDNSGracePeriod    time.Duration
 }
 
 // Server serves the setup-wizard HTTP API and static UI.
@@ -175,9 +178,12 @@ type Server struct {
 	httpClient                  *http.Client
 	guardMW                     func(http.Handler) http.Handler
 	ghApp                       GitHubAppClient
+	now                         func() time.Time
+	funnelDNSGracePeriod        time.Duration
 	mu                          sync.Mutex
 	infisicalClient             InfisicalClient
 	manifestStates              map[string]time.Time
+	funnelDNSFirstMissing       map[string]time.Time
 	storedAppID                 int64
 	storedInstallationID        int64
 	storedAppPEM                string
@@ -209,13 +215,24 @@ func NewServer(deps Deps) *Server {
 		env = defaultInfisicalEnv
 	}
 	deps.InfisicalEnv = env
+	nowFn := deps.Now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	gracePeriod := deps.FunnelDNSGracePeriod
+	if gracePeriod <= 0 {
+		gracePeriod = defaultFunnelDNSGracePeriod
+	}
 	return &Server{
 		deps:                  deps,
 		infisicalClient:       deps.Infisical,
 		httpClient:            hc,
 		guardMW:               guard.NewMiddleware(deps.GuardOptions),
 		ghApp:                 gh,
+		now:                   nowFn,
+		funnelDNSGracePeriod:  gracePeriod,
 		manifestStates:        make(map[string]time.Time),
+		funnelDNSFirstMissing: make(map[string]time.Time),
 		cachedDiscordChannels: make(map[string]discordbot.ChannelInfo),
 		storedAppID:           deps.GitHubAppID,
 		storedInstallationID:  deps.GitHubAppInstallationID,
@@ -1035,6 +1052,7 @@ func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		resp["pr"] = pr
+		s.maybeReconcileFluxConfig(r.Context(), pr)
 	} else if hasPRChanges {
 		resp["pr_skipped"] = true
 	}
@@ -1048,6 +1066,15 @@ func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
 	s.maybeWireTwilioWebhooks(r.Context(), name, req, resp)
 
 	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))
+}
+
+func (s *Server) maybeReconcileFluxConfig(ctx context.Context, pr githubapp.PRResult) {
+	if !pr.DirectCommit || s.deps.K8s == nil {
+		return
+	}
+	if err := s.deps.K8s.ReconcileFluxGitRepository(ctx, "aerial-config"); err != nil {
+		slog.WarnContext(ctx, "reconcile flux gitrepository aerial-config failed", "error", err)
+	}
 }
 
 func renderAddonPayload(name string, req configureAddonRequest, prParams configPRParams) (addons.RenderedAddon, int, error) {
