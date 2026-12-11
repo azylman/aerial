@@ -591,13 +591,20 @@ func SetupConsoleMux(cfg ConsoleConfig, assetReg *AssetRegistry) http.Handler {
 	coverageFlush := httpkit.HandleCoverageFlush("console")
 	mux.HandleFunc("/debug/coverage/flush", coverageFlush)
 	mux.HandleFunc("/console/debug/coverage/flush", coverageFlush)
+	cspReport := httpkit.CSPReportHandler(slog.Default())
+	mux.HandleFunc("/_csp-report", cspReport)
+	mux.HandleFunc("/console/_csp-report", cspReport)
 
 	if assetReg != nil {
 		mux.HandleFunc("/", assetReg.ServeHTTP)
 		mux.Handle("/console/", http.StripPrefix("/console", http.HandlerFunc(assetReg.ServeHTTP)))
 	}
 
-	return securityHeadersMiddleware(tracing.Middleware("console", mux))
+	return securityHeadersMiddleware(httpkit.WithCSPReportOnly(
+		tracing.Middleware("console", mux),
+		httpkit.DefaultReportOnlyCSP,
+		httpkit.DefaultReportingEndpoints,
+	))
 }
 
 // RunConsoleServer starts the GitHub poller, creates the asset registry, and listens on the configured port.
