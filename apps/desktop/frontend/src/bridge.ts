@@ -225,6 +225,10 @@ export const defaultDesktopBridge: DesktopBridge = {
   async repullVMImage() {
     await callBackend('RepullVMImage');
   },
+  async cancelOperation() {
+    const raw = await callBackend('CancelOperation');
+    return raw === true;
+  },
   async getPreferences() {
     const raw = await callBackend('GetPreferences');
     return parseDesktopPrefs(raw);
