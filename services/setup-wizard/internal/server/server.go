@@ -469,6 +469,10 @@ func (s *Server) hasCredentialStore(ctx context.Context) bool {
 }
 
 func (s *Server) resolvePRParams(ctx context.Context, p configPRParams) configPRParams {
+	if p.AppID <= 0 || p.InstallationID <= 0 || strings.TrimSpace(p.PrivateKeyPEM) == "" {
+		s.hydratePRCredsFromInfisical(ctx, &p)
+	}
+
 	s.mu.Lock()
 	if p.AppID <= 0 {
 		p.AppID = s.storedAppID
@@ -481,9 +485,6 @@ func (s *Server) resolvePRParams(ctx context.Context, p configPRParams) configPR
 	}
 	s.mu.Unlock()
 
-	if p.AppID <= 0 || p.InstallationID <= 0 || strings.TrimSpace(p.PrivateKeyPEM) == "" {
-		s.hydratePRCredsFromInfisical(ctx, &p)
-	}
 	if p.AppID <= 0 || p.InstallationID <= 0 || strings.TrimSpace(p.PrivateKeyPEM) == "" {
 		s.hydratePRCredsFromK8s(ctx, &p)
 	}
@@ -712,7 +713,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.persistDiscordDefaultChannelID(r.Context(), req.SystemChannelID)
+	s.persistDiscordDefaultChannelIDBestEffort(r.Context(), req.SystemChannelID)
 
 	provisionHB := true
 	if req.ProvisionClusterHeartbeat != nil {
