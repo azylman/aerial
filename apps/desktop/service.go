@@ -576,6 +576,15 @@ func (s *DesktopService) GetLogs(ctx context.Context, lines int) ([]string, erro
 	}
 	out, err := s.driver.TailLogs(ctx, lines)
 	if err != nil {
+		s.mu.RLock()
+		booting := s.starting || s.lastStatus.State == vm.VMStateStarting
+		s.mu.RUnlock()
+		if booting {
+			return []string{"VM is still booting — cluster logs will appear once guest SSH is ready. Click Refresh in a moment."}, nil
+		}
+		if strings.Contains(err.Error(), "tail VM logs") {
+			return nil, err
+		}
 		return nil, oops.In(errDomain).Wrapf(err, "tail VM logs")
 	}
 	return out, nil

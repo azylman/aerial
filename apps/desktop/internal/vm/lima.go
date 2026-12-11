@@ -194,6 +194,7 @@ type limaTemplate struct {
 	VMType       string            `yaml:"vmType"`
 	Arch         string            `yaml:"arch"`
 	Rosetta      *limaRosetta      `yaml:"rosetta,omitempty"`
+	Containerd   *limaContainerd   `yaml:"containerd,omitempty"`
 	CPUs         int               `yaml:"cpus"`
 	Memory       string            `yaml:"memory"`
 	Disk         string            `yaml:"disk"`
@@ -204,6 +205,11 @@ type limaTemplate struct {
 type limaRosetta struct {
 	Enabled bool `yaml:"enabled"`
 	Binfmt  bool `yaml:"binfmt"`
+}
+
+type limaContainerd struct {
+	System bool `yaml:"system"`
+	User   bool `yaml:"user"`
 }
 
 type limaImage struct {
@@ -237,12 +243,13 @@ func RenderLimaYAML(cfg VMConfig) ([]byte, error) {
 	}
 
 	tpl := limaTemplate{
-		VMType:  "vz",
-		Arch:    limaArch,
-		Rosetta: rosetta,
-		CPUs:    cfg.CPUs,
-		Memory:  fmt.Sprintf("%dGiB", cfg.MemoryGiB),
-		Disk:    fmt.Sprintf("%dGiB", cfg.DiskGiB),
+		VMType:     "vz",
+		Arch:       limaArch,
+		Rosetta:    rosetta,
+		Containerd: &limaContainerd{System: false, User: false},
+		CPUs:       cfg.CPUs,
+		Memory:     fmt.Sprintf("%dGiB", cfg.MemoryGiB),
+		Disk:       fmt.Sprintf("%dGiB", cfg.DiskGiB),
 		Images: []limaImage{
 			{Location: cfg.ImagePath, Arch: limaArch},
 		},
@@ -345,7 +352,24 @@ func parseLimaLogLine(raw string) string {
 	if detail == "" {
 		return ""
 	}
-	return RedactWizardURL(detail)
+	switch {
+	case strings.Contains(detail, "gvproxy API request"),
+		strings.Contains(detail, "Time sync:"),
+		strings.Contains(detail, "using DNS servers"),
+		strings.Contains(detail, "hostagent socket created"):
+		return ""
+	case strings.Contains(detail, "Starting VZ"),
+		strings.Contains(detail, "[VZ] - vm state change: running"):
+		return "Starting Linux VM (waiting for boot)..."
+	case strings.Contains(detail, "Waiting for port to become available"),
+		strings.Contains(detail, "Waiting for the guest agent"):
+		return "Waiting for VM to finish booting..."
+	case strings.Contains(detail, "SSH Local Port"),
+		strings.Contains(detail, "READY"):
+		return "VM booted; starting k3s..."
+	default:
+		return RedactWizardURL(detail)
+	}
 }
 
 // Status queries limactl list --json and returns the current VMStatus for the Aerial instance.
@@ -466,7 +490,7 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 			return oops.In(errDomain).With("yaml_path", yamlPath).Wrapf(err, "write aerial.yaml")
 		}
 
-		d.emitProgress("booting", "Booting Aerial VM...", "")
+		d.emitProgress("booting", "Booting Aerial VM...", "Waiting for VM to boot...")
 		if _, _, err := d.runLimaStreaming(ctx, onLimaLine, "start", "--name="+d.instanceName, "--tty=false", yamlPath); err != nil {
 			return err
 		}
@@ -482,7 +506,7 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 				return err
 			}
 		}
-		d.emitProgress("booting", "Booting Aerial VM...", "")
+		d.emitProgress("booting", "Booting Aerial VM...", "Waiting for VM to boot...")
 		if _, _, err := d.runLimaStreaming(ctx, onLimaLine, "start", "--tty=false", d.instanceName); err != nil {
 			return err
 		}
