@@ -793,6 +793,48 @@ func testEriSecretHAToken(t *testing.T) {
 	require.True(t, found, "ExternalSecret/eri-secret not found")
 }
 
+type netpolEgressRule struct {
+	To []struct {
+		PodSelector struct {
+			MatchLabels      map[string]string `yaml:"matchLabels"`
+			MatchExpressions []struct {
+				Key      string   `yaml:"key"`
+				Operator string   `yaml:"operator"`
+				Values   []string `yaml:"values"`
+			} `yaml:"matchExpressions"`
+		} `yaml:"podSelector"`
+	} `yaml:"to"`
+	Ports []struct {
+		Port int `yaml:"port"`
+	} `yaml:"ports"`
+}
+
+func egressPermitsAppOnPort(rules []netpolEgressRule, appName string, port int) bool {
+	for _, rule := range rules {
+		portOK := len(rule.Ports) == 0
+		for _, p := range rule.Ports {
+			if p.Port == port {
+				portOK = true
+				break
+			}
+		}
+		if !portOK {
+			continue
+		}
+		for _, to := range rule.To {
+			if to.PodSelector.MatchLabels["app.kubernetes.io/name"] == appName {
+				return true
+			}
+			for _, expr := range to.PodSelector.MatchExpressions {
+				if expr.Key == "app.kubernetes.io/name" && expr.Operator == "In" && slices.Contains(expr.Values, appName) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func testEgressProxyEdgeGatewayNetpol(t *testing.T) {
 	t.Parallel()
 	path := resolveK8sFile("gateways-and-networkpolicies.yaml")
@@ -815,10 +857,11 @@ func testEgressProxyEdgeGatewayNetpol(t *testing.T) {
 					Port int `yaml:"port"`
 				} `yaml:"ports"`
 			} `yaml:"ingress"`
+			Egress []netpolEgressRule `yaml:"egress"`
 		} `yaml:"spec"`
 	}
 
-	var found bool
+	var foundIngress, foundEdgeEgress bool
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	for {
 		var doc netpolDoc
@@ -827,22 +870,30 @@ func testEgressProxyEdgeGatewayNetpol(t *testing.T) {
 			break
 		}
 		require.NoError(t, err, "decode %s", path)
-		if doc.Kind != "NetworkPolicy" || doc.Metadata.Name != "egress-proxy-ingress-netpol" {
+		if doc.Kind != "NetworkPolicy" {
 			continue
 		}
-		found = true
-		var hasLan, hasEdge, hasWizard bool
-		for _, rule := range doc.Spec.Ingress {
-			lan, edge, wizard := checkPort4032Sources(rule.Ports, rule.From)
-			hasLan = hasLan || lan
-			hasEdge = hasEdge || edge
-			hasWizard = hasWizard || wizard
+		switch doc.Metadata.Name {
+		case "egress-proxy-ingress-netpol":
+			foundIngress = true
+			var hasLan, hasEdge, hasWizard bool
+			for _, rule := range doc.Spec.Ingress {
+				lan, edge, wizard := checkPort4032Sources(rule.Ports, rule.From)
+				hasLan = hasLan || lan
+				hasEdge = hasEdge || edge
+				hasWizard = hasWizard || wizard
+			}
+			require.True(t, hasLan, "egress-proxy-ingress-netpol must allow lan-gateway on 4032")
+			require.True(t, hasEdge, "egress-proxy-ingress-netpol must allow edge-gateway on 4032")
+			require.True(t, hasWizard, "egress-proxy-ingress-netpol must allow setup-wizard on 4032")
+		case "edge-gateway-netpol":
+			foundEdgeEgress = true
+			require.True(t, egressPermitsAppOnPort(doc.Spec.Egress, "egress-proxy", 4032),
+				"edge-gateway-netpol must allow egress to app.kubernetes.io/name=egress-proxy on 4032")
 		}
-		require.True(t, hasLan, "egress-proxy-ingress-netpol must allow lan-gateway on 4032")
-		require.True(t, hasEdge, "egress-proxy-ingress-netpol must allow edge-gateway on 4032")
-		require.True(t, hasWizard, "egress-proxy-ingress-netpol must allow setup-wizard on 4032")
 	}
-	require.True(t, found, "NetworkPolicy/egress-proxy-ingress-netpol not found")
+	require.True(t, foundIngress, "NetworkPolicy/egress-proxy-ingress-netpol not found")
+	require.True(t, foundEdgeEgress, "NetworkPolicy/edge-gateway-netpol not found")
 }
 
 func checkPort4032Sources(
