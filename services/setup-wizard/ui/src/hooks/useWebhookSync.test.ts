@@ -21,6 +21,7 @@ function makeClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient {
     submitCLILoginCode: vi.fn(),
     cancelCLILogin: vi.fn(),
     listAddons: vi.fn(),
+    prepullAddons: vi.fn().mockResolvedValue(undefined),
     configureAddon: vi.fn(),
     startGoogleAuth: vi.fn(),
     runTestTurn: vi.fn(),

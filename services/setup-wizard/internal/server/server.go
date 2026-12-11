@@ -95,6 +95,7 @@ type K8sClient interface {
 	InspectTailscaleFunnelHealth(ctx context.Context) (k8sboot.TailscaleFunnelHealth, error)
 	ForceSyncExternalSecret(ctx context.Context, namespace, name string) error
 	ReconcileFluxGitRepository(ctx context.Context, name string) error
+	PrepullImage(ctx context.Context, jobName, image string) error
 }
 
 // DiscordClient verifies Discord bot tokens and resolves channel metadata.
@@ -264,6 +265,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("POST /api/engines/login/{id}/code", s.handleCLILoginCode)
 	apiMux.HandleFunc("DELETE /api/engines/login/{id}", s.handleCLILoginCancel)
 	apiMux.HandleFunc("GET /api/addons", s.handleListAddons)
+	apiMux.HandleFunc("POST /api/addons/prepull", s.handlePrepullAddons)
 	apiMux.HandleFunc("POST /api/addons/google/auth-start", s.handleGoogleAuthStart)
 	apiMux.HandleFunc("POST /api/addons/{name}", s.handleConfigureAddon)
 	apiMux.HandleFunc("GET /api/webhooks/status", s.handleWebhookStatus)

@@ -101,6 +101,8 @@ type fakeK8s struct {
 	forceSyncCalls      [][2]string
 	reconcileFluxErr    error
 	reconcileFluxCalls  []string
+	prepullErr          error
+	prepullCalls        [][2]string
 }
 
 func (f *fakeK8s) DetectMode(_ context.Context) (k8sboot.ModeInfo, error) {

@@ -216,4 +216,58 @@ describe('App', () => {
     expect(enginesBtn.disabled).toBe(true);
     expect(enginesBtn.title).toBe('Complete Config Repository setup first');
   });
+
+  it('triggers tailscale-funnel prepull once on first_boot when TAILSCALE_AUTHKEY is not configured', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/addons/prepull')) {
+        return new Response(JSON.stringify({ triggered: ['tailscale-funnel'] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ mode: 'first_boot', configured_keys: {} }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    const client = createApiClient({ fetchImpl: fetchMock });
+    useWizardStore.getState().setApiClient(client);
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: "Hello. Let's set up your assistant." })).toBeTruthy();
+    });
+
+    const prepullCalls = fetchMock.mock.calls.filter(([input]) => String(input).includes('/addons/prepull'));
+    expect(prepullCalls).toHaveLength(1);
+    expect(prepullCalls[0]?.[1]).toEqual(
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ addons: ['tailscale-funnel'] }),
+      }),
+    );
+  });
+
+  it('skips tailscale-funnel prepull on day2 or when TAILSCALE_AUTHKEY is already configured', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(
+        JSON.stringify({
+          mode: 'first_boot',
+          configured_keys: { TAILSCALE_AUTHKEY: true },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    const client = createApiClient({ fetchImpl: fetchMock });
+    useWizardStore.getState().setApiClient(client);
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: "Hello. Let's set up your assistant." })).toBeTruthy();
+    });
+
+    const prepullCalls = fetchMock.mock.calls.filter(([input]) => String(input).includes('/addons/prepull'));
+    expect(prepullCalls).toHaveLength(0);
+  });
 });

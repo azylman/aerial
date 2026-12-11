@@ -14,7 +14,10 @@ go_library(
 
 go_test(
     name = "k8sboot_test",
-    srcs = ["k8sboot_test.go"],
+    srcs = [
+        "k8sboot_test.go",
+        "prepull_test.go",
+    ],
     embed = [":k8sboot"],
     deps = [
         "//pkg/sanitizer",
