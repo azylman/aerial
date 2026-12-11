@@ -111,11 +111,27 @@ code {
   min-width: 0;
 }
 
+.chrome-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+}
+
 .step-dots {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
+}
+
+.step-current-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ae-ink-muted);
+  white-space: nowrap;
 }
 
 .step-dot {
@@ -1456,8 +1472,17 @@ code {
     display: none;
   }
 
+  .chrome-progress {
+    flex-direction: column;
+    gap: 4px;
+  }
+
   .step-dots {
     gap: 4px;
+  }
+
+  .step-current-label {
+    font-size: 0.72rem;
   }
 
   .step-dot[data-completed='true'] {
