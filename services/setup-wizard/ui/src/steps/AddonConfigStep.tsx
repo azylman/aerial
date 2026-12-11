@@ -119,7 +119,7 @@ function parseHttpUrl(raw: string, requireHttps = false): URL | null {
 function validateBlueskyAliases(accounts: BlueskyAccountDraft[]): string | null {
   const seen = new Set<string>();
   for (const acct of accounts) {
-    const alias = acct.alias.trim();
+    const alias = acct.alias.trim().toLowerCase();
     if (!alias) continue;
     const seg = toEnvSegment(alias);
     if (!seg) {
@@ -324,7 +324,7 @@ export default function AddonConfigStep() {
       const accounts: SocialAccountInput[] = bskyAccounts
         .filter((a) => a.alias.trim() !== '')
         .map((a) => {
-          const alias = a.alias.trim();
+          const alias = a.alias.trim().toLowerCase();
           const entry: SocialAccountInput = {
             alias,
             require_approval_on_writes: a.requireApproval,
@@ -355,7 +355,7 @@ export default function AddonConfigStep() {
             .map((s) => s.trim())
             .filter(Boolean);
           const entry: SocialAccountInput = {
-            alias: a.alias.trim(),
+            alias: a.alias.trim().toLowerCase(),
             watch_events: a.watchEvents,
           };
           if (scopes.length > 0) entry.scopes = scopes;
@@ -703,7 +703,9 @@ export default function AddonConfigStep() {
                       value={acct.alias}
                       onChange={(e) =>
                         setBskyAccounts((prev) =>
-                          prev.map((item) => (item.id === acct.id ? { ...item, alias: e.target.value } : item)),
+                          prev.map((item) =>
+                            item.id === acct.id ? { ...item, alias: e.target.value.toLowerCase() } : item,
+                          ),
                         )
                       }
                       placeholder="main"
@@ -929,7 +931,9 @@ export default function AddonConfigStep() {
                         value={acct.alias}
                         onChange={(e) =>
                           setXAccounts((prev) =>
-                            prev.map((item) => (item.id === acct.id ? { ...item, alias: e.target.value } : item)),
+                            prev.map((item) =>
+                              item.id === acct.id ? { ...item, alias: e.target.value.toLowerCase() } : item,
+                            ),
                           )
                         }
                         placeholder="main"

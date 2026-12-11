@@ -1215,7 +1215,7 @@ func (s *Server) maybeProvisionSocialWatches(ctx context.Context, name string, r
 		err := s.deps.Haro.ProvisionSocialEventWatches(ctx, haroclient.SocialWatchOptions{
 			ChannelID: ch,
 			Source:    source,
-			Alias:     acct.Alias,
+			Alias:     strings.ToLower(strings.TrimSpace(acct.Alias)),
 			Handle:    acct.Handle,
 		})
 		if err != nil {

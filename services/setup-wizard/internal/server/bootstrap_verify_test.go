@@ -318,6 +318,7 @@ type fakeHaro struct {
 	clusterCalls     int
 	lastMorningBrief haroclient.MorningBriefOptions
 	socialCalls      int
+	lastSocialOpts   haroclient.SocialWatchOptions
 	defaultChannelID string
 	err              error
 }
@@ -337,8 +338,9 @@ func (f *fakeHaro) ProvisionMorningBrief(_ context.Context, opts haroclient.Morn
 	return f.err
 }
 
-func (f *fakeHaro) ProvisionSocialEventWatches(_ context.Context, _ haroclient.SocialWatchOptions) error {
+func (f *fakeHaro) ProvisionSocialEventWatches(_ context.Context, opts haroclient.SocialWatchOptions) error {
 	f.socialCalls++
+	f.lastSocialOpts = opts
 	return f.err
 }
 

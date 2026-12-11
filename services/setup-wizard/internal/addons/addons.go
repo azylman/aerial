@@ -100,7 +100,7 @@ func RenderBlueskyAddon(accounts []BlueskyAccount) (RenderedAddon, error) {
 	sorted := make([]BlueskyAccount, len(accounts))
 	copy(sorted, accounts)
 	slices.SortFunc(sorted, func(a, b BlueskyAccount) int {
-		return strings.Compare(strings.TrimSpace(a.Alias), strings.TrimSpace(b.Alias))
+		return strings.Compare(strings.ToLower(strings.TrimSpace(a.Alias)), strings.ToLower(strings.TrimSpace(b.Alias)))
 	})
 
 	type bskyYAMLAccount struct {
@@ -118,9 +118,12 @@ func RenderBlueskyAddon(accounts []BlueskyAccount) (RenderedAddon, error) {
 	var approvalTools map[string][]string
 
 	for _, acct := range sorted {
-		alias := strings.TrimSpace(acct.Alias)
+		alias := strings.ToLower(strings.TrimSpace(acct.Alias))
 		if !aliasPattern.MatchString(alias) {
-			return RenderedAddon{}, oops.In(errDomain).With("alias", alias).Errorf("invalid bluesky account alias %q", alias)
+			return RenderedAddon{}, oops.In(errDomain).With("alias", alias).Errorf(
+				"invalid bluesky account alias %q: must start with a letter or number and contain only letters, numbers, hyphens, or underscores (max 32 characters)",
+				alias,
+			)
 		}
 		if _, dup := cfg.Accounts[alias]; dup {
 			return RenderedAddon{}, oops.In(errDomain).With("alias", alias).Errorf("duplicate bluesky account alias %q", alias)
@@ -195,7 +198,7 @@ func RenderXAddon(cfg XAddonConfig) (RenderedAddon, error) {
 	sorted := make([]XAccount, len(cfg.Accounts))
 	copy(sorted, cfg.Accounts)
 	slices.SortFunc(sorted, func(a, b XAccount) int {
-		return strings.Compare(strings.TrimSpace(a.Alias), strings.TrimSpace(b.Alias))
+		return strings.Compare(strings.ToLower(strings.TrimSpace(a.Alias)), strings.ToLower(strings.TrimSpace(b.Alias)))
 	})
 
 	type xYAMLAccount struct {
@@ -221,9 +224,12 @@ func RenderXAddon(cfg XAddonConfig) (RenderedAddon, error) {
 	mcpServers := make(map[string]string, len(sorted))
 
 	for _, acct := range sorted {
-		alias := strings.TrimSpace(acct.Alias)
+		alias := strings.ToLower(strings.TrimSpace(acct.Alias))
 		if !aliasPattern.MatchString(alias) {
-			return RenderedAddon{}, oops.In(errDomain).With("alias", alias).Errorf("invalid x account alias %q", alias)
+			return RenderedAddon{}, oops.In(errDomain).With("alias", alias).Errorf(
+				"invalid x account alias %q: must start with a letter or number and contain only letters, numbers, hyphens, or underscores (max 32 characters)",
+				alias,
+			)
 		}
 		if _, dup := acctMap[alias]; dup {
 			return RenderedAddon{}, oops.In(errDomain).With("alias", alias).Errorf("duplicate x account alias %q", alias)
