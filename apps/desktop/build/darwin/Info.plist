@@ -24,6 +24,8 @@
   <string>1</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.5</string>
+  <key>LSUIElement</key>
+  <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSAppTransportSecurity</key>
