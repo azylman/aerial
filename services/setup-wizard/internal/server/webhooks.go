@@ -483,20 +483,32 @@ func (s *Server) hydratePRCredsFromInfisical(ctx context.Context, p *configPRPar
 		return
 	}
 	if p.AppID <= 0 {
-		p.AppID = getPositiveInt64Secret(ctx, getter, pid, s.deps.InfisicalEnv, "GITHUB_APP_ID")
+		if liveAppID := getPositiveInt64Secret(ctx, getter, pid, s.deps.InfisicalEnv, "GITHUB_APP_ID"); liveAppID > 0 {
+			p.AppID = liveAppID
+			s.mu.Lock()
+			s.storedAppID = liveAppID
+			s.mu.Unlock()
+		}
 	}
 	if p.InstallationID <= 0 {
-		p.InstallationID = getPositiveInt64Secret(ctx, getter, pid, s.deps.InfisicalEnv, "GITHUB_APP_INSTALLATION_ID")
+		if liveInstallID := getPositiveInt64Secret(ctx, getter, pid, s.deps.InfisicalEnv, "GITHUB_APP_INSTALLATION_ID"); liveInstallID > 0 {
+			p.InstallationID = liveInstallID
+			s.mu.Lock()
+			s.storedInstallationID = liveInstallID
+			s.mu.Unlock()
+		}
 	}
 	if strings.TrimSpace(p.PrivateKeyPEM) == "" {
 		if val, found, err := getter.GetSecret(ctx, pid, s.deps.InfisicalEnv, "GITHUB_APP_PRIVATE_KEY"); err == nil && found {
 			if trimmed := strings.TrimSpace(val); trimmed != "" {
 				sanitizer.RegisterSensitiveTokens(trimmed)
 				p.PrivateKeyPEM = trimmed
+				s.mu.Lock()
+				s.storedAppPEM = trimmed
+				s.mu.Unlock()
 			}
 		}
 	}
-	s.cachePRCreds(p)
 }
 
 func getPositiveInt64Secret(ctx context.Context, getter secretGetter, pid, env, key string) int64 {
