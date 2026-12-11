@@ -4,6 +4,7 @@ import type {
   DesktopPrefs,
   ProgressEvent,
   ResourceProfile,
+  ServiceSnapshot,
   VMState,
   VMStatus,
   VersionInfo,
@@ -125,10 +126,47 @@ export function parseDesktopPrefs(value: unknown): DesktopPrefs {
   if (!isRecord(value)) {
     return { launch_at_login: false, auto_start_vm: false };
   }
-  return {
+  const result: {
+    launch_at_login: boolean;
+    auto_start_vm: boolean;
+    resource_profile?: ResourceProfile;
+  } = {
     launch_at_login: value.launch_at_login === true,
     auto_start_vm: value.auto_start_vm === true,
   };
+  const profile = parseResourceProfile(value.resource_profile);
+  if (profile !== null) {
+    result.resource_profile = profile;
+  }
+  return result;
+}
+
+export function parseServiceSnapshot(value: unknown): ServiceSnapshot {
+  if (!isRecord(value)) {
+    return {
+      status: { state: 'not_installed' },
+      profile: 'standard',
+    };
+  }
+  const result: {
+    status: VMStatus;
+    profile: ResourceProfile;
+    progress?: ProgressEvent;
+    active_op?: string;
+  } = {
+    status: parseVMStatus(value.status),
+    profile: parseResourceProfile(value.profile) ?? 'standard',
+  };
+  if (value.progress != null) {
+    const progress = parseProgressEvent(value.progress);
+    if (progress !== null) {
+      result.progress = progress;
+    }
+  }
+  if (typeof value.active_op === 'string' && value.active_op.length > 0) {
+    result.active_op = value.active_op;
+  }
+  return result;
 }
 
 async function callBackend(method: string, ...args: unknown[]): Promise<unknown> {
@@ -139,6 +177,10 @@ export const defaultDesktopBridge: DesktopBridge = {
   async getStatus() {
     const raw = await callBackend('Status');
     return parseVMStatus(raw);
+  },
+  async getSnapshot() {
+    const raw = await callBackend('Snapshot');
+    return parseServiceSnapshot(raw);
   },
   async start() {
     await callBackend('Start');

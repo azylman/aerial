@@ -10,6 +10,7 @@ export interface VersionInfo {
 export interface DesktopPrefs {
   readonly launch_at_login: boolean;
   readonly auto_start_vm: boolean;
+  readonly resource_profile?: ResourceProfile;
 }
 
 export interface VMStatus {
@@ -36,6 +37,13 @@ export interface ProgressEvent {
   readonly started_at?: number;
 }
 
+export interface ServiceSnapshot {
+  readonly status: VMStatus;
+  readonly profile: ResourceProfile;
+  readonly progress?: ProgressEvent;
+  readonly active_op?: string;
+}
+
 export type LogsViewState =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
@@ -44,6 +52,7 @@ export type LogsViewState =
 
 export interface DesktopBridge {
   getStatus: () => Promise<VMStatus>;
+  getSnapshot: () => Promise<ServiceSnapshot>;
   start: () => Promise<void>;
   stop: () => Promise<void>;
   restart: () => Promise<void>;
