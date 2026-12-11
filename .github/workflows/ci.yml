@@ -30,14 +30,6 @@ jobs:
         run: |
           set -euo pipefail
           git fetch origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null || true
-          unf=$(gofmt -l . 2>/dev/null | grep -v -E '(^|/)vendor/' || true)
-          [ -z "$unf" ] || { echo "::error::Unformatted Go files: $unf" >&2; exit 1; }
-          if command -v buildifier >/dev/null 2>&1; then
-            bzl=$(git ls-files '*.bazel' '*.bzl' 2>/dev/null || true)
-            # shellcheck disable=SC2086
-            [ -n "$bzl" ] && buildifier -mode=check -lint=warn $bzl
-          fi
-          if command -v gazelle >/dev/null 2>&1; then gazelle -mode=diff; else bazel run //:gazelle -- -mode=diff; fi
           ./scripts/sync-go-deadcode-targets.sh --check
           bazel run //scripts/code-health -- -root "$PWD" -baseline "$PWD/.code-health-baseline.json"
           bazel test --keep_going --test_tag_filters=go-lint //...
@@ -126,6 +118,7 @@ jobs:
       contents: read
     outputs:
       zizmor: ${{ steps.detect.outputs.zizmor }}
+      format_lint: ${{ steps.detect.outputs.format_lint }}
       has_base_images: ${{ steps.detect.outputs.has_base_images }}
       base_images_matrix: ${{ steps.detect.outputs.base_images_matrix }}
     steps:
@@ -146,6 +139,12 @@ jobs:
             echo "zizmor=true" >> "$GITHUB_OUTPUT"
           else
             echo "zizmor=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [ -z "$CHANGED" ] || printf '%s\n' "$CHANGED" | grep -Eq '(^|/)(BUILD(\.bazel)?|MODULE\.bazel(\.lock)?|go\.(mod|sum))$|\.(go|bazel|bzl)$'; then
+            echo "format_lint=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "format_lint=false" >> "$GITHUB_OUTPUT"
           fi
 
           ERI_RESTATE_SERVICES=(
@@ -183,6 +182,33 @@ jobs:
             echo "has_base_images=true" >> "$GITHUB_OUTPUT"
             echo "base_images_matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
           fi
+
+  format-lint:
+    name: Format & Gazelle Check
+    needs: [changes]
+    if: needs.changes.outputs.format_lint == 'true'
+    runs-on: ${{ (github.repository == 'azylman/aerial' && github.event.pull_request.head.repo.full_name == 'azylman/aerial') && fromJSON('["self-hosted","ci"]') || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: $/.github/actions/setup-toolchain
+
+      - name: Check Go Format, Buildifier & Gazelle
+        run: |
+          set -euo pipefail
+          unf=$(gofmt -l . 2>/dev/null | grep -v -E '(^|/)vendor/' || true)
+          [ -z "$unf" ] || { echo "::error::Unformatted Go files: $unf" >&2; exit 1; }
+          if command -v buildifier >/dev/null 2>&1; then
+            bzl=$(git ls-files '*.bazel' '*.bzl' 2>/dev/null || true)
+            # shellcheck disable=SC2086
+            [ -n "$bzl" ] && buildifier -mode=check -lint=warn $bzl
+          fi
+          if command -v gazelle >/dev/null 2>&1; then gazelle -mode=diff; else bazel run //:gazelle -- -mode=diff; fi
 
   verify-base-images:
     name: Verify Base Images
@@ -393,7 +419,7 @@ jobs:
 
   build-gate:
     name: CI Gate
-    needs: [verify, changes, verify-base-images, verify-zizmor, roborev]
+    needs: [verify, format-lint, changes, verify-base-images, verify-zizmor, roborev]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -404,6 +430,7 @@ jobs:
       ROBOREV_REQUIRED: ${{ github.repository == 'azylman/aerial' && github.event.pull_request.head.repo.full_name == github.repository }}
       HAS_BASE_IMAGES: ${{ needs.changes.outputs.has_base_images }}
       RUN_ZIZMOR: ${{ needs.changes.outputs.zizmor }}
+      RUN_FORMAT_LINT: ${{ needs.changes.outputs.format_lint }}
     steps:
       - name: Checkout Repository
         if: github.event.pull_request.head.repo.full_name == github.repository
@@ -438,11 +465,13 @@ jobs:
           UNEXPECTED_SKIP=$(echo "$NEEDS_JSON" | jq -r \
             --arg roborev_required "${ROBOREV_REQUIRED:-false}" \
             --arg has_base_images "${HAS_BASE_IMAGES:-false}" \
-            --arg run_zizmor "${RUN_ZIZMOR:-false}" '
+            --arg run_zizmor "${RUN_ZIZMOR:-false}" \
+            --arg run_format_lint "${RUN_FORMAT_LINT:-false}" '
             [to_entries[] | select(
               .value.result == "skipped" and (
                 (.key == "verify") or
                 (.key == "changes") or
+                (.key == "format-lint" and $run_format_lint == "true") or
                 (.key == "verify-base-images" and $has_base_images == "true") or
                 (.key == "verify-zizmor" and $run_zizmor == "true") or
                 (.key == "roborev" and $roborev_required == "true")

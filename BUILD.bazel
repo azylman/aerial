@@ -7,6 +7,13 @@ load("//build:go_lint.bzl", "go_deadcode_test")
 # gazelle:exclude vendor
 # gazelle:exclude node_modules
 # gazelle:exclude .git
+# gazelle:exclude .agents
+# gazelle:exclude .github
+# gazelle:exclude deploy
+# gazelle:exclude nixos
+# gazelle:exclude rules
+# gazelle:exclude testdata
+# gazelle:exclude web
 # gazelle:exclude images/base/tools
 # gazelle:exclude apps/desktop
 # gazelle:map_kind go_library go_library //build:go_library.bzl
