@@ -4,6 +4,7 @@ package main
 
 import (
 	"sync/atomic"
+	"time"
 
 	"github.com/samber/oops"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -25,6 +26,7 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 	}
 
 	var quitting atomic.Bool
+	var systemTray *application.SystemTray
 
 	app := application.New(application.Options{
 		Name:        "Aerial",
@@ -34,6 +36,14 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(distFS),
+		},
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: "io.aerial.desktop",
+			OnSecondInstanceLaunch: func(_ application.SecondInstanceData) {
+				if systemTray != nil {
+					systemTray.ShowWindow()
+				}
+			},
 		},
 		ShouldQuit: func() bool {
 			quitting.Store(true)
@@ -68,10 +78,20 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 		})
 	})
 
-	systemTray := app.SystemTray.New()
+	lifecycle := newPopoverLifecycle(&quitting, 0, nil)
+	window.OnWindowEvent(events.Common.WindowLostFocus, func(_ *application.WindowEvent) {
+		lifecycle.OnLostFocus(func() {
+			window.Hide()
+		})
+	})
+
+	systemTray = app.SystemTray.New()
 	systemTray.SetIcon(trayIconColor)
 	systemTray.SetTooltip("Aerial Local Cluster")
-	systemTray.AttachWindow(window).WindowOffset(6)
+	systemTray.AttachWindow(window).WindowOffset(6).WindowDebounce(200 * time.Millisecond)
+	systemTray.OnClick(func() {
+		lifecycle.OnTrayClick(window.IsVisible, systemTray.ShowWindow, systemTray.HideWindow)
+	})
 
 	return app, nil
 }
