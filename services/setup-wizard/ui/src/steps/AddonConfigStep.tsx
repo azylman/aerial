@@ -38,7 +38,7 @@ type GoogleAuthState =
   | { kind: 'idle' }
   | { kind: 'loading' }
   | { kind: 'waiting'; message: string }
-  | { kind: 'ready'; authUrl: string; message?: string }
+  | { kind: 'ready'; authUrl: string }
   | { kind: 'error'; message: string };
 
 const GOOGLE_AUTH_RETRY_INTERVAL_MS = 3_000;
@@ -376,14 +376,10 @@ export default function AddonConfigStep() {
       try {
         const res = await apiClient.startGoogleAuth(email);
         if (googleAuthAttemptRef.current !== attemptId) return;
-        const nextState: GoogleAuthState = {
+        setGoogleAuthState({
           kind: 'ready',
           authUrl: res.auth_url,
-        };
-        if (res.message) {
-          nextState.message = res.message;
-        }
-        setGoogleAuthState(nextState);
+        });
         if (typeof window.open === 'function') {
           window.open(res.auth_url, '_blank', 'noopener,noreferrer');
         }
@@ -840,8 +836,10 @@ export default function AddonConfigStep() {
                 {googleAuthState.kind === 'waiting' ? (
                   <StatusBanner variant="info" message={googleAuthState.message} />
                 ) : null}
-                {googleAuthState.kind === 'ready' && googleAuthState.message ? (
-                  <p className="input-hint-left">{googleAuthState.message}</p>
+                {googleAuthState.kind === 'ready' ? (
+                  <p className="input-hint-left">
+                    Click Open Google Sign-In above to finish authorizing your Google account.
+                  </p>
                 ) : null}
                 {googleAuthState.kind === 'error' ? (
                   <StatusBanner variant="error" message={googleAuthState.message} />
