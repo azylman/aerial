@@ -3,8 +3,8 @@
 // asserts the row's expectations plus zero console/page errors and zero unexpected API calls.
 
 import { expect, type Page, test } from '@playwright/test';
-import { FIXTURE_NOW } from './constants.ts';
-import { serveFixtures } from './fixtures.ts';
+import { BASE_URL, FIXTURE_NOW } from './constants.ts';
+import { serveFixtures, trackDisallowedRequests } from './fixtures.ts';
 import { CONSOLE_ROWS, CONTEXT_OPTIONS, type Expectation, type Step, VIEWPORTS } from './console.ts';
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -78,6 +78,7 @@ for (const viewport of VIEWPORTS) {
             if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
           });
           page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+          const disallowed = trackDisallowedRequests(page, BASE_URL);
           const unexpected = await serveFixtures(page);
           await page.clock.setFixedTime(FIXTURE_NOW);
 
@@ -87,6 +88,7 @@ for (const viewport of VIEWPORTS) {
 
           expect(errors, 'console/page errors').toEqual([]);
           expect(unexpected, 'requests without a fixture').toEqual([]);
+          expect(disallowed, 'disallowed external requests').toEqual([]);
         } finally {
           await context.close();
         }
