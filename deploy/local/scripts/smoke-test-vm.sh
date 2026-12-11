@@ -31,7 +31,7 @@ cleanup() {
   [[ -d "${WORK_DIR}" ]] && rm -rf "${WORK_DIR}"
 }
 trap cleanup EXIT
-dump_console() { echo "[aerial-smoke] --- console.log tail ---" >&2; tail -n 80 "${CONSOLE_LOG}" 2>/dev/null >&2 || true; }
+dump_console() { echo "[aerial-smoke] --- console.log tail ---" >&2; [[ -f "${CONSOLE_LOG}" ]] && tail -n 80 "${CONSOLE_LOG}" >&2 || true; }
 IMAGE_ABS="$(realpath "${IMAGE}")"
 OVERLAY="${WORK_DIR}/smoke.qcow2" SEED_DIR="${WORK_DIR}/seed"
 CIDATA_ISO="${WORK_DIR}/cidata.iso" CONSOLE_LOG="${WORK_DIR}/console.log"
@@ -54,10 +54,11 @@ EOF
 xorriso -as mkisofs -output "${CIDATA_ISO}" -volid cidata -joliet -rock "${SEED_DIR}" >/dev/null 2>&1
 : > "${CONSOLE_LOG}"
 declare -a QEMU_CMD=()
+VM_CPUS="$(nproc 2>/dev/null || echo 2)"; (( VM_CPUS > 4 )) && VM_CPUS=4; (( VM_CPUS < 2 )) && VM_CPUS=2
 if [[ "${ARCH}" == "amd64" ]]; then
   QEMU_CMD=(qemu-system-x86_64 -machine q35)
   if [[ -r /dev/kvm ]]; then QEMU_CMD+=(-accel kvm -cpu host); else QEMU_CMD+=(-accel tcg -cpu max); fi
-  QEMU_CMD+=(-m 2048 -smp 2 -drive "file=${OVERLAY},if=virtio,format=qcow2" -cdrom "${CIDATA_ISO}")
+  QEMU_CMD+=(-m 4096 -smp "${VM_CPUS}" -drive "file=${OVERLAY},if=virtio,format=qcow2" -cdrom "${CIDATA_ISO}")
 else
   AAVMF_CODE="" AAVMF_VARS=""
   for f in /usr/share/AAVMF/AAVMF_CODE.fd /usr/share/AAVMF/AAVMF_CODE.no-secboot.fd /usr/share/qemu-efi-aarch64/QEMU_EFI.fd; do
@@ -71,7 +72,7 @@ else
   QEMU_CMD=(qemu-system-aarch64 -machine virt)
   if [[ -r /dev/kvm ]]; then QEMU_CMD+=(-accel kvm -cpu host); else QEMU_CMD+=(-accel tcg -cpu cortex-a72); fi
   QEMU_CMD+=(
-    -m 2048 -smp 2
+    -m 4096 -smp "${VM_CPUS}"
     -drive "if=pflash,format=raw,readonly=on,file=${AAVMF_CODE}"
     -drive "if=pflash,format=raw,file=${WORK_DIR}/AAVMF_VARS.fd"
     -drive "if=none,id=hd0,file=${OVERLAY},format=qcow2" -device virtio-blk-pci,drive=hd0
