@@ -112,10 +112,3 @@ func TestNewTrayIconSet_InvalidPNG(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, set)
 }
-
-func TestTrayIconSet_NilFallback(t *testing.T) {
-	t.Parallel()
-
-	var set *trayIconSet
-	assert.Nil(t, set.iconForState(vm.VMStateRunning))
-}

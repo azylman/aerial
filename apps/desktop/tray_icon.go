@@ -80,9 +80,6 @@ func newTrayIconSet(basePNG []byte, isTemplate bool) (*trayIconSet, error) {
 
 // iconForState returns the pre-rendered PNG bytes for state, falling back to the base icon.
 func (s *trayIconSet) iconForState(state vm.VMState) []byte {
-	if s == nil {
-		return nil
-	}
 	if icon, ok := s.icons[state]; ok {
 		return icon
 	}
