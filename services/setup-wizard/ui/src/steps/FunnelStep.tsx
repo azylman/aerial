@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import type { ConfigureAddonRequest, ConfigureAddonResponse } from '../api/schemas';
 import { StatusBanner } from '../components/StatusBanner';
@@ -93,6 +93,7 @@ export default function FunnelStep() {
   const apiClient = useWizardStore((s) => s.apiClient);
   const status = useWizardStore((s) => s.status);
   const setStep = useWizardStore((s) => s.setStep);
+  const refreshStatus = useWizardStore((s) => s.refreshStatus);
   const markFunnelSkipped = useWizardStore((s) => s.markFunnelSkipped);
 
   const isConfiguredOnServer = Boolean(status?.configured_keys?.['TAILSCALE_AUTHKEY']);
@@ -109,6 +110,42 @@ export default function FunnelStep() {
   const keyValidation: KeyValidation = validateTailscaleAuthKey(authKey);
   const effectiveHostname = hostname.trim() || DEFAULT_HOSTNAME;
   const webhookSync = useWebhookSync(apiClient, isCollapsedSaved);
+  const shouldPollInfisical = status?.infisical_ready === false && !isConfigured;
+
+  useEffect(() => {
+    if (!shouldPollInfisical) return;
+    let timerId: ReturnType<typeof setInterval> | null = null;
+
+    function startPolling() {
+      if (timerId !== null || document.hidden) return;
+      timerId = setInterval(() => {
+        void refreshStatus();
+      }, 4000);
+    }
+
+    function stopPolling() {
+      if (timerId !== null) {
+        clearInterval(timerId);
+        timerId = null;
+      }
+    }
+
+    function handleVisibilityChange() {
+      if (document.hidden) {
+        stopPolling();
+      } else {
+        void refreshStatus();
+        startPolling();
+      }
+    }
+
+    startPolling();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      stopPolling();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [refreshStatus, shouldPollInfisical]);
 
   const inputClassName =
     keyValidation.kind === 'invalid'
