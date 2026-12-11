@@ -205,6 +205,7 @@ export interface WizardState {
   banner: BannerState | null;
   apiClient: SetupApiClient;
   hydrate: (opts?: { respectQueryStep?: boolean }) => Promise<void>;
+  refreshStatus: () => Promise<void>;
   setStep: (step: WizardStepId) => void;
   setAssistantName: (name: string) => void;
   setAvatarUrl: (url: string | null) => void;
@@ -301,6 +302,37 @@ export const useWizardStore = create<WizardState>()((set, get) => {
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : 'Unable to reach Setup Wizard API';
         set({ view: { kind: 'error', message } });
+      }
+    },
+
+    async refreshStatus(): Promise<void> {
+      try {
+        const status = await get().apiClient.getStatus();
+        const completedSteps = deriveCompletedSteps(status);
+        let discordChannelId = get().discordChannelId.trim();
+        let discordChannelName = get().discordChannelName.trim();
+        if (!discordChannelId && status.discord_channel?.id) {
+          const serverChannelId = status.discord_channel.id.trim();
+          if (serverChannelId) {
+            discordChannelId = serverChannelId;
+            safeLocalStorageSet(DISCORD_CHANNEL_ID_KEY, discordChannelId);
+          }
+        }
+        if (!discordChannelName && status.discord_channel?.name) {
+          const serverChannelName = status.discord_channel.name.trim().replace(/^#+/, '');
+          if (serverChannelName) {
+            discordChannelName = serverChannelName;
+            safeLocalStorageSet(DISCORD_CHANNEL_NAME_KEY, discordChannelName);
+          }
+        }
+        set({
+          status,
+          completedSteps,
+          discordChannelId,
+          discordChannelName,
+        });
+      } catch {
+        // Swallow errors silently so background refresh never breaks the finish screen
       }
     },
 

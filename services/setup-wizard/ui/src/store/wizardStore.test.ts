@@ -335,4 +335,63 @@ describe('wizardStore', () => {
     expect(useWizardStore.getState().discordChannelId).toBe('123456789012345678');
     expect(useWizardStore.getState().discordChannelName).toBe('');
   });
+
+  it('refreshStatus updates status and missing channel info without changing view or currentStep', async () => {
+    useWizardStore.setState({
+      view: { kind: 'ready' },
+      currentStep: 8,
+      discordChannelId: '',
+      discordChannelName: '',
+    });
+
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        new Response(
+          JSON.stringify({
+            mode: 'day2',
+            mode_info: { mode: 'day2', has_git_repository: true },
+            cluster: { pods_ready: 5, pods_total: 5 },
+            funnel_fqdn: 'aerial.tailnet.ts.net',
+            configured_keys: {
+              DISCORD_BOT_TOKEN: true,
+              GITHUB_APP_PRIVATE_KEY: true,
+              GEMINI_HARNESS_API_KEY: true,
+              TAILSCALE_AUTHKEY: true,
+            },
+            discord_channel: {
+              id: '555666777888999000',
+              name: '#aerial-ops',
+              guild_id: '111222333444555666',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    });
+    useWizardStore.getState().setApiClient(client);
+
+    await useWizardStore.getState().refreshStatus();
+    const state = useWizardStore.getState();
+    expect(state.view).toEqual({ kind: 'ready' });
+    expect(state.currentStep).toBe(8);
+    expect(state.status?.funnel_fqdn).toBe('aerial.tailnet.ts.net');
+    expect(state.completedSteps[5]).toBe(true);
+    expect(state.discordChannelId).toBe('555666777888999000');
+    expect(state.discordChannelName).toBe('aerial-ops');
+  });
+
+  it('refreshStatus swallows API errors silently', async () => {
+    useWizardStore.setState({
+      view: { kind: 'ready' },
+      currentStep: 8,
+    });
+    const failingClient = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () => new Response('boom', { status: 500 })),
+    });
+    useWizardStore.getState().setApiClient(failingClient);
+
+    await expect(useWizardStore.getState().refreshStatus()).resolves.toBeUndefined();
+    expect(useWizardStore.getState().view).toEqual({ kind: 'ready' });
+    expect(useWizardStore.getState().currentStep).toBe(8);
+  });
 });

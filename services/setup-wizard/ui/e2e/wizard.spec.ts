@@ -183,7 +183,7 @@ test('connects cleanly, has zero native prompts, and navigates all 8 steps', asy
     { navLabel: /Engines/, heading: 'Choose Your AI Brain', stepNum: 4 },
     { navLabel: /Webhooks/, heading: 'Public Webhooks', stepNum: 5 },
     { navLabel: /Apps/, heading: 'Connect Your Apps', stepNum: 6 },
-    { navLabel: /Ready/, heading: 'is ready!', stepNum: 8 },
+    { navLabel: /Ready/, heading: 'is live!', stepNum: 8 },
   ];
 
   for (const { navLabel, heading, stepNum } of stepExpectations) {
