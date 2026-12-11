@@ -116,10 +116,9 @@ describe('RepoStep', () => {
     });
     expect(repoSelect.value).toBe('https://github.com/alice/repo-two.git');
 
+    expect(screen.queryByRole('button', { name: /skip for now/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
     expect(useWizardStore.getState().currentStep).toBe(2);
-    fireEvent.click(screen.getByRole('button', { name: 'Skip for now →' }));
-    expect(useWizardStore.getState().currentStep).toBe(4);
   });
 
   it('shows Install App on Repo as the single active button after App creation before install', async () => {
@@ -267,9 +266,7 @@ describe('RepoStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Connect & Continue →' }));
 
     expect(
-      screen.getByText(
-        'Connect a GitHub App in Step 2 before linking your repository, or click Skip for now.',
-      ),
+      screen.getByText('Connect a GitHub App in Step 2 before linking your repository.'),
     ).toBeTruthy();
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/bootstrap'))).toBe(false);
 
