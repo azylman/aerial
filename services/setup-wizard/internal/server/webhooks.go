@@ -28,6 +28,8 @@ const (
 	webhookStatusWired                  = "wired"
 	webhookStatusGitHubAppNotConfigured = "github_app_not_configured"
 	webhookStatusFunnelError            = "funnel_error"
+	FunnelStagePropagatingDNS           = "propagating_dns"
+	defaultFunnelDNSGracePeriod         = 25 * time.Second
 	funnelDNSLookupTimeout              = 3 * time.Second
 	tailscaleACLsFileURL                = "https://login.tailscale.com/admin/acls/file"
 	tailscaleFunnelApprovalBaseURL      = "https://login.tailscale.com/f/funnel?node="
@@ -209,17 +211,44 @@ func (s *Server) funnelReadyCheck(ctx context.Context, fqdn string) (webhookSync
 	if hasErr {
 		return resp, true
 	}
-	if isFunnelPublicDNSMissing(ctx, s.deps.LookupFunnelHost, fqdn) {
+	if health.Stage != "" && health.Stage != k8sboot.FunnelStageOnline {
 		return webhookSyncResponse{
-			Status:          webhookStatusFunnelError,
-			FunnelReady:     false,
-			FunnelFQDN:      fqdn,
-			FunnelErrorCode: k8sboot.FunnelErrorPolicyRequired,
-			FunnelError:     "Tailscale Funnel is not enabled for this node in your tailnet policy yet, so " + fqdn + " is not publicly reachable. Open the Tailscale Funnel approval link below to enable it (or add the \"funnel\" attribute under nodeAttrs in the Tailscale Access Controls JSON editor), then click Check again.",
-			FunnelEnableURL: tailscaleFunnelEnableURL(health.DeviceID),
+			Status:             webhookStatusWaitingForFunnel,
+			FunnelReady:        false,
+			FunnelStage:        health.Stage,
+			FunnelStageMessage: health.StageMessage,
 		}, true
 	}
-	return webhookSyncResponse{}, false
+	if !isFunnelPublicDNSMissing(ctx, s.deps.LookupFunnelHost, fqdn) {
+		s.mu.Lock()
+		delete(s.funnelDNSFirstMissing, fqdn)
+		s.mu.Unlock()
+		return webhookSyncResponse{}, false
+	}
+	now := s.now()
+	s.mu.Lock()
+	firstMissing, seen := s.funnelDNSFirstMissing[fqdn]
+	if !seen {
+		firstMissing = now
+		s.funnelDNSFirstMissing[fqdn] = firstMissing
+	}
+	s.mu.Unlock()
+	if now.Sub(firstMissing) < s.funnelDNSGracePeriod {
+		return webhookSyncResponse{
+			Status:             webhookStatusWaitingForFunnel,
+			FunnelReady:        false,
+			FunnelStage:        FunnelStagePropagatingDNS,
+			FunnelStageMessage: "Waiting for public Funnel DNS to propagate...",
+		}, true
+	}
+	return webhookSyncResponse{
+		Status:          webhookStatusFunnelError,
+		FunnelReady:     false,
+		FunnelFQDN:      fqdn,
+		FunnelErrorCode: k8sboot.FunnelErrorPolicyRequired,
+		FunnelError:     "Tailscale Funnel is not enabled for this node in your tailnet policy yet, so " + fqdn + " is not publicly reachable. Open the Tailscale Funnel approval link below to enable it (or add the \"funnel\" attribute under nodeAttrs in the Tailscale Access Controls JSON editor), then click Check again.",
+		FunnelEnableURL: tailscaleFunnelEnableURL(health.DeviceID),
+	}, true
 }
 
 func (s *Server) waitingOrFunnelErrorResponse(ctx context.Context) webhookSyncResponse {

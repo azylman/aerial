@@ -446,24 +446,41 @@ func (c *Client) ForceSyncExternalSecret(ctx context.Context, namespace, name st
 	}
 
 	path := "/apis/external-secrets.io/v1/namespaces/" + url.PathEscape(ns) + "/externalsecrets/" + url.PathEscape(secretName)
+	return c.patchAnnotation(ctx, path, "externalsecret", "force-sync", strconv.FormatInt(time.Now().Unix(), 10))
+}
+
+// ReconcileFluxGitRepository annotates a Flux GitRepository in namespace
+// flux-system with reconcile.fluxcd.io/requestedAt so source-controller
+// pulls new commits immediately instead of waiting for the poll interval.
+func (c *Client) ReconcileFluxGitRepository(ctx context.Context, name string) error {
+	repoName := strings.TrimSpace(name)
+	if repoName == "" {
+		return oops.In(errDomain).New("name is required")
+	}
+
+	path := "/apis/source.toolkit.fluxcd.io/v1/namespaces/flux-system/gitrepositories/" + url.PathEscape(repoName)
+	return c.patchAnnotation(ctx, path, "flux gitrepository", "reconcile.fluxcd.io/requestedAt", time.Now().UTC().Format(time.RFC3339Nano))
+}
+
+func (c *Client) patchAnnotation(ctx context.Context, path, resource, key, value string) error {
 	patch := map[string]any{
 		"metadata": map[string]any{
 			"annotations": map[string]string{
-				"force-sync": strconv.FormatInt(time.Now().Unix(), 10),
+				key: value,
 			},
 		},
 	}
 	payload, err := json.Marshal(patch)
 	if err != nil {
-		return oops.In(errDomain).With("path", path).Wrapf(err, "marshal externalsecret force-sync patch")
+		return oops.In(errDomain).With("path", path).Wrapf(err, "marshal %s annotation patch", resource)
 	}
 
 	status, err := c.doWrite(ctx, http.MethodPatch, path, "application/merge-patch+json", payload)
 	if err != nil {
-		return oops.In(errDomain).With("path", path).Wrapf(err, "patch externalsecret")
+		return oops.In(errDomain).With("path", path).Wrapf(err, "patch %s", resource)
 	}
 	if status < 200 || status >= 300 {
-		return oops.In(errDomain).With("path", path).With("status_code", status).Errorf("patch externalsecret %s failed with status %d", path, status)
+		return oops.In(errDomain).With("path", path).With("status_code", status).Errorf("patch %s %s failed with status %d", resource, path, status)
 	}
 	return nil
 }

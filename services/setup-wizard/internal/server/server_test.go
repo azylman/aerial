@@ -99,6 +99,8 @@ type fakeK8s struct {
 	funnelHealthErr     error
 	forceSyncErr        error
 	forceSyncCalls      [][2]string
+	reconcileFluxErr    error
+	reconcileFluxCalls  []string
 }
 
 func (f *fakeK8s) DetectMode(_ context.Context) (k8sboot.ModeInfo, error) {

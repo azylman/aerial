@@ -13,8 +13,8 @@ export type WebhookSyncViewState =
   | { kind: 'timed_out' }
   | { kind: 'error'; message: string };
 
-const FAST_POLL_MS = 4_000;
-const SLOW_POLL_MS = 10_000;
+const FAST_POLL_MS = 3_000;
+const SLOW_POLL_MS = 4_000;
 const FAST_PHASE_MS = 60_000;
 const MAX_WAIT_MS = 180_000;
 
