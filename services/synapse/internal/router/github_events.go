@@ -15,6 +15,7 @@ import (
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/strutil"
+	"github.com/azylman/aerial/services/synapse/internal/config"
 	"github.com/azylman/aerial/services/synapse/internal/github"
 	"github.com/azylman/aerial/services/synapse/internal/metrics"
 	"github.com/azylman/aerial/services/synapse/internal/model"
@@ -107,7 +108,7 @@ func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery str
 	// alone fills the target and the opened/merged title, and an unmerged
 	// close registers nothing.
 	res.TargetID = ""
-	if reg, ok := s.pullRequestSelfRegistration(res, p); ok {
+	if reg, ok := s.pullRequestSelfRegistration(ctx, res, p); ok {
 		if err := s.routeSelfRegistration(ctx, res, reg); err != nil {
 			return nil, err
 		}
@@ -714,12 +715,31 @@ func (s *RouterServer) dependabotSelfRegistration(res *ResolvedGitHubEvent, p Gi
 	return newSelfRegistration(s.systemChannelTarget(), p.PullRequest.Title, "")
 }
 
+func (s *RouterServer) isTargetChannelAllowed(ctx context.Context, targetID, agent string) bool {
+	cleanTarget := model.NormalizeDiscordTargetID(targetID)
+	if cleanTarget == "" {
+		return false
+	}
+	if sys := s.systemChannelTarget(); sys != "" && cleanTarget == sys {
+		return true
+	}
+	cfg := s.currentConfig()
+	if len(cfg.ChannelModes) == 0 || s.channelResolver == nil {
+		return true
+	}
+	effID, effName, ok := s.channelResolver(ctx, agent, cleanTarget)
+	if !ok {
+		return false
+	}
+	return config.IsChannelAllowed(cfg.ChannelModes, s.systemChannelTarget(), effID, effName)
+}
+
 // metadataSelfRegistration: a PR
 // with bot metadata (or any PR on a default-owner synapse) whose body names
 // a target registers on every action except an unmerged close, under the
 // body snowflake or, for a headless session key, the system channel, with
 // its title and the PR-body owner.
-func (s *RouterServer) metadataSelfRegistration(res *ResolvedGitHubEvent, pr GitHubPullRequest) (prSelfRegistration, bool) {
+func (s *RouterServer) metadataSelfRegistration(ctx context.Context, res *ResolvedGitHubEvent, pr GitHubPullRequest) (prSelfRegistration, bool) {
 	if !isSameRepoHead(res.Repo, pr.Head) || !s.isTrustedSelfRegistrationAuthor(pr.User.Login) {
 		return prSelfRegistration{}, false
 	}
@@ -735,7 +755,15 @@ func (s *RouterServer) metadataSelfRegistration(res *ResolvedGitHubEvent, pr Git
 	if model.IsHeadlessSessionKey(targetID) {
 		targetID = s.systemChannelTarget()
 	}
-	return newSelfRegistration(targetID, pr.Title, meta.OwningAgent())
+	reg, ok := newSelfRegistration(targetID, pr.Title, meta.OwningAgent())
+	if !ok {
+		return prSelfRegistration{}, false
+	}
+	if !s.isTargetChannelAllowed(ctx, reg.TargetID, reg.Agent) {
+		slog.InfoContext(ctx, "[synapse] [restate] skipping PR self-registration for disallowed or inaccessible target channel", "repo", res.Repo, "pr", res.PRNumber, "target_id", reg.TargetID, "agent", reg.Agent)
+		return prSelfRegistration{}, false
+	}
+	return reg, true
 }
 
 type finalGitHubDeliveryKey struct{}
@@ -808,11 +836,11 @@ func (s *RouterServer) dependabotCIHealRegistration(ctx context.Context, res *Re
 
 // pullRequestSelfRegistration picks the registration for a pull_request
 // event: the dependabot rule runs before the metadata rule.
-func (s *RouterServer) pullRequestSelfRegistration(res *ResolvedGitHubEvent, p GitHubPullRequestPayload) (prSelfRegistration, bool) {
+func (s *RouterServer) pullRequestSelfRegistration(ctx context.Context, res *ResolvedGitHubEvent, p GitHubPullRequestPayload) (prSelfRegistration, bool) {
 	if reg, ok := s.dependabotSelfRegistration(res, p); ok {
 		return reg, true
 	}
-	return s.metadataSelfRegistration(res, p.PullRequest)
+	return s.metadataSelfRegistration(ctx, res, p.PullRequest)
 }
 
 // selfRegistrationEvent renders the HandleSelfRegistered payload.

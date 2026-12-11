@@ -526,3 +526,108 @@ func TestNormalizeGitHubCredential(t *testing.T) {
 		})
 	}
 }
+
+func TestIsChannelAllowed(t *testing.T) {
+	t.Parallel()
+	modes := map[string]string{
+		"111222":     "all",
+		"ignored-ch": "ignore",
+		"off-ch":     "disabled",
+		"dev-ch":     "mention",
+		"default":    "ignore",
+	}
+	tests := []struct {
+		name            string
+		channelModes    map[string]string
+		systemChannelID string
+		channelID       string
+		channelName     string
+		want            bool
+	}{
+		{name: "system channel always allowed even under default ignore", channelModes: modes, systemChannelID: "999888", channelID: "999888", channelName: "ignored-ch", want: true},
+		{name: "system channel whitespace trimmed", channelModes: modes, systemChannelID: " 999888 ", channelID: "999888", want: true},
+		{name: "empty channel modes fails open", channelModes: nil, channelID: "555", channelName: "anything", want: true},
+		{name: "matched by channel ID takes precedence over ignored name", channelModes: modes, channelID: "111222", channelName: "ignored-ch", want: true},
+		{name: "matched by channel name ignore", channelModes: modes, channelID: "333", channelName: "#Ignored-Ch", want: false},
+		{name: "matched by channel name disabled", channelModes: modes, channelID: "333", channelName: "OFF-CH", want: false},
+		{name: "matched by channel name allowed", channelModes: modes, channelID: "333", channelName: "#dev-ch", want: true},
+		{name: "falls back to default ignore", channelModes: modes, channelID: "444", channelName: "unknown", want: false},
+		{name: "falls back to default allow when default is mention", channelModes: map[string]string{"default": "mention"}, channelID: "444", channelName: "unknown", want: true},
+		{name: "no match and no default allows", channelModes: map[string]string{"ignored-ch": "ignore"}, channelID: "444", channelName: "unknown", want: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := IsChannelAllowed(tc.channelModes, tc.systemChannelID, tc.channelID, tc.channelName)
+			assert.Equal(t, tc.want, got, "IsChannelAllowed()")
+		})
+	}
+}
+
+func TestLoadConfig_ChannelModes(t *testing.T) {
+	t.Parallel()
+	const baseSynapse = "restate_url: \"http://restate.example:8080\"\nbots:\n  aerial: {}\n"
+
+	t.Run("loads sibling config.yaml channels map", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		synapseDir := filepath.Join(root, "services", "synapse")
+		require.NoError(t, os.MkdirAll(synapseDir, 0o755))
+		synapsePath := filepath.Join(synapseDir, "synapse.yaml")
+		require.NoError(t, os.WriteFile(synapsePath, []byte(baseSynapse), 0o644))
+		configYAML := "channels:\n  \"#Aerial-Dev\":\n    mode: \" ALL \"\n  \"123456\":\n    mode: \"Ignore\"\n  default:\n    mode: \"disabled\"\n"
+		require.NoError(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte(configYAML), 0o644))
+
+		wantModes := map[string]string{
+			"aerial-dev": "all",
+			"123456":     "ignore",
+			"default":    "disabled",
+		}
+		cfg := LoadConfig(synapsePath)
+		assert.Equal(t, wantModes, cfg.ChannelModes)
+
+		strictCfg, err := LoadConfigStrict(synapsePath)
+		require.NoError(t, err)
+		assert.Equal(t, wantModes, strictCfg.ChannelModes)
+	})
+
+	t.Run("missing implicit sibling config.yaml leaves ChannelModes nil", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		synapseDir := filepath.Join(root, "services", "synapse")
+		require.NoError(t, os.MkdirAll(synapseDir, 0o755))
+		synapsePath := filepath.Join(synapseDir, "synapse.yaml")
+		require.NoError(t, os.WriteFile(synapsePath, []byte(baseSynapse), 0o644))
+
+		cfg := LoadConfig(synapsePath)
+		assert.Nil(t, cfg.ChannelModes)
+
+		strictCfg, err := LoadConfigStrict(synapsePath)
+		require.NoError(t, err)
+		assert.Nil(t, strictCfg.ChannelModes)
+	})
+
+	t.Run("explicit channels_config_path overrides sibling config.yaml", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		customPath := filepath.Join(root, "custom-channels.yaml")
+		require.NoError(t, os.WriteFile(customPath, []byte("channels:\n  \"#Allowed\":\n    mode: mention\n"), 0o644))
+		synapsePath := filepath.Join(root, "synapse.yaml")
+		require.NoError(t, os.WriteFile(synapsePath, []byte(baseSynapse+"channels_config_path: \""+customPath+"\"\n"), 0o644))
+
+		strictCfg, err := LoadConfigStrict(synapsePath)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"allowed": "mention"}, strictCfg.ChannelModes)
+	})
+
+	t.Run("missing explicit channels_config_path errors in strict mode", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		synapsePath := filepath.Join(root, "synapse.yaml")
+		missingPath := filepath.Join(root, "missing.yaml")
+		require.NoError(t, os.WriteFile(synapsePath, []byte(baseSynapse+"channels_config_path: \""+missingPath+"\"\n"), 0o644))
+
+		_, err := LoadConfigStrict(synapsePath)
+		require.Error(t, err)
+	})
+}

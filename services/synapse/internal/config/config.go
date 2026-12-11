@@ -5,6 +5,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -61,6 +62,7 @@ type Config struct {
 	K8sAuthEnabled       bool
 	K8sAuthConfig        k8sauth.Config
 	CollaboratorCIAlerts []CollaboratorCIAlertRule
+	ChannelModes         map[string]string
 }
 
 // CollaboratorCIAlertRule defines a notification rule for unregistered collaborator pull requests.
@@ -102,6 +104,7 @@ type RouterYAMLConfig struct {
 	// IDs (not secrets; the private key stays env). Empty means PAT auth.
 	GitHubAppID             string `yaml:"github_app_id"`
 	GitHubAppInstallationID string `yaml:"github_app_installation_id"`
+	ChannelsConfigPath      string `yaml:"channels_config_path"`
 }
 
 // GitHub credential choices for github_credential.
@@ -137,7 +140,13 @@ func LoadConfig(configPath string) Config {
 	if err != nil {
 		log.Printf("[Synapse] Warning: %v", err)
 	}
-	return buildConfig(fileCfg)
+	channelModes, err := loadChannelModes(configPath, fileCfg.ChannelsConfigPath)
+	if err != nil {
+		log.Printf("[Synapse] Warning: %v", err)
+	}
+	cfg := buildConfig(fileCfg)
+	cfg.ChannelModes = channelModes
+	return cfg
 }
 
 // LoadConfigStrict resolves configuration exactly like LoadConfig but returns
@@ -151,7 +160,12 @@ func LoadConfigStrict(configPath string) (Config, error) {
 	if v, ok := NormalizeGitHubCredential(fileCfg.GitHubCredential); !ok {
 		return Config{}, oops.In(errDomain).Errorf("github_credential %q is not app or pat", v)
 	}
+	channelModes, err := loadChannelModes(configPath, fileCfg.ChannelsConfigPath)
+	if err != nil {
+		return Config{}, err
+	}
 	cfg := buildConfig(fileCfg)
+	cfg.ChannelModes = channelModes
 	if err := ValidateRequired(&cfg); err != nil {
 		return Config{}, err
 	}
@@ -365,6 +379,93 @@ func readRouterYAML(configPath string) (RouterYAMLConfig, error) {
 		return fileCfg, oops.In(errDomain).Wrapf(err, "failed to parse yaml config at %s", targetPath)
 	}
 	return fileCfg, nil
+}
+
+func normalizeChannelKey(raw string) string {
+	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(raw), "#"))
+}
+
+func loadChannelModes(configPath, explicitPath string) (modes map[string]string, err error) {
+	targetPath := strings.TrimSpace(explicitPath)
+	isExplicit := targetPath != ""
+	if !isExplicit {
+		cleanConfigPath := strings.TrimSpace(configPath)
+		if cleanConfigPath == "" {
+			return modes, nil
+		}
+		targetPath = filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(cleanConfigPath))), "config.yaml")
+	}
+
+	data, readErr := os.ReadFile(targetPath)
+	if readErr != nil {
+		if errors.Is(readErr, os.ErrNotExist) && !isExplicit {
+			return modes, nil
+		}
+		return nil, oops.In(errDomain).Wrapf(readErr, "failed to read channels config at %s", targetPath)
+	}
+
+	var doc struct {
+		Channels map[string]struct {
+			Mode string `yaml:"mode"`
+		} `yaml:"channels"`
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "failed to parse channels config at %s", targetPath)
+	}
+	if len(doc.Channels) == 0 {
+		return modes, nil
+	}
+
+	parsed := make(map[string]string, len(doc.Channels))
+	for k, v := range doc.Channels {
+		key := normalizeChannelKey(k)
+		mode := strings.ToLower(strings.TrimSpace(v.Mode))
+		if key != "" && mode != "" {
+			parsed[key] = mode
+		}
+	}
+	if len(parsed) == 0 {
+		return modes, nil
+	}
+	return parsed, nil
+}
+
+// IsChannelAllowed reports whether a Discord channel is permitted by channelModes.
+// systemChannelID is always allowed, an empty channelModes map fails open, and
+// lookup checks channelID, channelName, then "default".
+func IsChannelAllowed(channelModes map[string]string, systemChannelID, channelID, channelName string) bool {
+	cleanSys := strings.TrimSpace(systemChannelID)
+	cleanID := strings.TrimSpace(channelID)
+	if cleanSys != "" && cleanID == cleanSys {
+		return true
+	}
+	if len(channelModes) == 0 {
+		return true
+	}
+
+	mode := ""
+	if key := normalizeChannelKey(cleanID); key != "" {
+		if m, ok := channelModes[key]; ok {
+			mode = m
+		}
+	}
+	if mode == "" {
+		if key := normalizeChannelKey(channelName); key != "" {
+			if m, ok := channelModes[key]; ok {
+				mode = m
+			}
+		}
+	}
+	if mode == "" {
+		mode = channelModes["default"]
+	}
+
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "ignore", "disabled":
+		return false
+	default:
+		return true
+	}
 }
 
 // Single Restate PR lifecycle Virtual Objects. Every bot's events address

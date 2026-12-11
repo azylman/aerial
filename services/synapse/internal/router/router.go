@@ -130,6 +130,7 @@ type RouterServer struct {
 	dispatcher               OutboundDispatcher
 	queueStats               ConsumerStatsQuerier
 	gatewayLatencyFn         func() time.Duration
+	channelResolver          discord.ChannelResolverFunc
 	discordIngressRetryDelay time.Duration
 	discordIngressMaxAge     time.Duration
 	alertTracker             alerts.Tracker
@@ -182,10 +183,11 @@ func NewRouterServer(cfgSrc ConfigSource, client *http.Client, opts ...RouterOpt
 	return srv
 }
 
-func (s *RouterServer) SetEventBus(b pubsub.Bus)                    { s.bus = b }
-func (s *RouterServer) EventBus() pubsub.Bus                        { return s.bus }
-func (s *RouterServer) SetDispatcher(d OutboundDispatcher)          { s.dispatcher = d }
-func (s *RouterServer) SetGatewayLatencyFn(fn func() time.Duration) { s.gatewayLatencyFn = fn }
+func (s *RouterServer) SetEventBus(b pubsub.Bus)                          { s.bus = b }
+func (s *RouterServer) EventBus() pubsub.Bus                              { return s.bus }
+func (s *RouterServer) SetDispatcher(d OutboundDispatcher)                { s.dispatcher = d }
+func (s *RouterServer) SetGatewayLatencyFn(fn func() time.Duration)       { s.gatewayLatencyFn = fn }
+func (s *RouterServer) SetChannelResolver(fn discord.ChannelResolverFunc) { s.channelResolver = fn }
 
 func (s *RouterServer) k8sAuthEnabled() bool {
 	s.authMu.Lock()
