@@ -43,7 +43,7 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 			Handler: application.AssetFileServerFS(distFS),
 		},
 		Mac: application.MacOptions{
-			ActivationPolicy: application.ActivationPolicyRegular,
+			ActivationPolicy: application.ActivationPolicyAccessory,
 		},
 		ShouldQuit: func() bool {
 			quitting.Store(true)
@@ -88,11 +88,6 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 		quitting.Store(true)
 	})
 
-	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(_ *application.ApplicationEvent) {
-		window.Show()
-		window.Focus()
-	})
-
 	trayIcons, err := newTrayIconSet(trayIconTemplate, true)
 	if err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "build tray icon set")
@@ -112,6 +107,10 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 			systemTray.SetTemplateIcon(trayIcons.iconForState(st.State))
 			syncTray(st)
 		},
+	})
+
+	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(_ *application.ApplicationEvent) {
+		systemTray.ShowWindow()
 	})
 
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
