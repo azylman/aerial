@@ -140,7 +140,7 @@ function validateBlueskyAliases(accounts: BlueskyAccountDraft[]): string | null 
 }
 
 const ADDON_PRIMARY_KEY: Readonly<Record<string, string>> = {
-  google: 'GOOGLE_OAUTH_CLIENT_ID',
+  google: 'GOOGLE_OAUTH_CLIENT_SECRET',
   bluesky: 'BSKY_MAIN_APP_PASSWORD',
   x: 'X_OAUTH_CLIENT_SECRET',
   homeassistant: 'HA_TOKEN',
@@ -295,7 +295,7 @@ export default function AddonConfigStep() {
   const xCallbackFullUrl = validXCallbackBase ? `${xCallbackBaseTrimmed}/oauth/x/callback` : '';
   const googleRedirectUri = `${window.location.origin}/oauth2callback`;
   const googleCredentialsSaved =
-    submitState.kind === 'success' || Boolean(configuredKeys['GOOGLE_OAUTH_CLIENT_ID']);
+    submitState.kind === 'success' || Boolean(configuredKeys['GOOGLE_OAUTH_CLIENT_SECRET']);
   const resolvedGoogleEmail = primaryEmail.trim() || assistantEmail.trim() || googleAuthEmail.trim();
   const showGoogleEmailFallback = !primaryEmail.trim() && !assistantEmail.trim();
   const activeXAccounts = xAccounts
@@ -365,9 +365,9 @@ export default function AddonConfigStep() {
     const req: ConfigureAddonRequest = {};
     if (currentAddon === 'google') {
       const secrets: Record<string, string> = {};
-      setIfNonEmpty(secrets, 'GOOGLE_OAUTH_CLIENT_ID', googleClientId);
       setIfNonEmpty(secrets, 'GOOGLE_OAUTH_CLIENT_SECRET', googleClientSecret);
       if (Object.keys(secrets).length > 0) req.secrets = secrets;
+      if (googleClientId.trim()) req.client_id = googleClientId.trim();
       if (primaryEmail.trim()) req.primary_email = primaryEmail.trim();
       if (assistantEmail.trim()) req.assistant_email = assistantEmail.trim();
       if (discordChannelId.trim()) req.channel_id = discordChannelId.trim();
@@ -578,9 +578,6 @@ export default function AddonConfigStep() {
                   <label className="form-label" htmlFor="google-client-id">
                     Google OAuth Client ID
                   </label>
-                  {configuredKeys['GOOGLE_OAUTH_CLIENT_ID'] ? (
-                    <span className="badge badge-ok">Configured</span>
-                  ) : null}
                 </div>
                 <input
                   id="google-client-id"

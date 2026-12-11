@@ -48,7 +48,7 @@ describe('AddonsPickerStep', () => {
       status: {
         mode: 'day2',
         configured_keys: {
-          GOOGLE_OAUTH_CLIENT_ID: true,
+          GOOGLE_OAUTH_CLIENT_SECRET: true,
           BSKY_MAIN_APP_PASSWORD: true,
           HA_TOKEN: true,
           CLOUDFLARE_MCP_TOKEN: true,
