@@ -31,7 +31,7 @@ cleanup() {
   [[ -d "${WORK_DIR}" ]] && rm -rf "${WORK_DIR}"
 }
 trap cleanup EXIT
-dump_console() { echo "[aerial-smoke] --- console.log tail ---" >&2; tail -n 80 "${CONSOLE_LOG}" 2>/dev/null >&2 || true; }
+dump_console() { echo "[aerial-smoke] --- console.log tail ---" >&2; tail -n 80 "${CONSOLE_LOG}" >&2 2>/dev/null || true; }
 IMAGE_ABS="$(realpath "${IMAGE}")"
 OVERLAY="${WORK_DIR}/smoke.qcow2" SEED_DIR="${WORK_DIR}/seed"
 CIDATA_ISO="${WORK_DIR}/cidata.iso" CONSOLE_LOG="${WORK_DIR}/console.log"
