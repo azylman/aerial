@@ -12,6 +12,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/setup-wizard/internal/discordbot"
+	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
 
 func (s *Server) handleDiscordVerify(w http.ResponseWriter, r *http.Request) {
@@ -259,7 +260,7 @@ func discordChannelErrorStatus(err error) int {
 	}
 }
 
-func (s *Server) hydrateStatusSecretsPresence(ctx context.Context, projectSlug string) (map[string]bool, string) {
+func (s *Server) hydrateStatusSecretsPresence(ctx context.Context, projectSlug string, mode k8sboot.Mode) (map[string]bool, string) {
 	secretsPresence := map[string]bool{}
 	var projectID string
 	if ic := s.resolveInfisicalClient(ctx); ic != nil {
@@ -272,7 +273,7 @@ func (s *Server) hydrateStatusSecretsPresence(ctx context.Context, projectSlug s
 			}
 		}
 	}
-	if s.deps.K8s != nil {
+	if s.deps.K8s != nil && mode != k8sboot.ModeDay2 {
 		if k8sSecrets, err := s.deps.K8s.GetBootstrapSecrets(ctx); err == nil {
 			for _, key := range statusSecretKeys() {
 				if strings.TrimSpace(k8sSecrets[key]) != "" {

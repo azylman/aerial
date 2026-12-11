@@ -60,6 +60,7 @@ const FUNNEL_SKIPPED_KEY = 'aerial-setup-funnel-skipped';
 const SELECTED_ADDONS_KEY = 'aerial-setup-selected-addons';
 const ADDON_QUEUE_INDEX_KEY = 'aerial-setup-addon-queue-index';
 const SAVED_ADDONS_KEY = 'aerial-setup-saved-addons';
+const CLUSTER_ID_KEY = 'aerial-setup-cluster-id';
 const THEME_STORAGE_KEY = 'aerial-theme';
 const DISCORD_SNOWFLAKE_RE = /^\d{17,20}$/;
 
@@ -157,7 +158,7 @@ export function computeInitialStep(
   const funnelSkipped = safeLocalStorageGet(FUNNEL_SKIPPED_KEY) === '1';
   const ordered: readonly WizardStepId[] = [1, 2, 3, 4, 5, 6, 7, 8];
   for (const step of ordered) {
-    if (step === 5 && (status.mode === 'day2' || completed[6] || funnelSkipped)) {
+    if (step === 5 && (funnelSkipped || completed[6] || (status.mode === 'day2' && completed[8]))) {
       continue;
     }
     if (!completed[step]) return step;
@@ -186,6 +187,24 @@ export function safeLocalStorageSet(key: string, value: string): void {
 export function safeLocalStorageRemove(key: string): void {
   try {
     window.localStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function clearWizardLocalStorage(): void {
+  try {
+    if (typeof window === 'undefined') return;
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith('aerial-setup-')) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      safeLocalStorageRemove(key);
+    }
   } catch {
     // Ignore storage errors
   }
@@ -310,6 +329,26 @@ export const useWizardStore = create<WizardState>()((set, get) => {
       set({ view: { kind: 'loading' } });
       try {
         const status = await get().apiClient.getStatus();
+
+        const incomingClusterId = status.cluster_id?.trim() ?? '';
+        const storedClusterId = safeLocalStorageGet(CLUSTER_ID_KEY)?.trim() ?? '';
+        if (incomingClusterId && storedClusterId && incomingClusterId !== storedClusterId) {
+          clearWizardLocalStorage();
+          set({
+            assistantName: 'Aerial',
+            avatarUrl: null,
+            timezone: detectDefaultTimezone(),
+            discordChannelId: '',
+            discordChannelName: '',
+            selectedAddons: [],
+            addonQueueIndex: 0,
+            savedAddons: {},
+          });
+        }
+        if (incomingClusterId) {
+          safeLocalStorageSet(CLUSTER_ID_KEY, incomingClusterId);
+        }
+
         const completedSteps = deriveCompletedSteps(status);
         const explicitStep =
           opts.respectQueryStep && typeof window !== 'undefined'

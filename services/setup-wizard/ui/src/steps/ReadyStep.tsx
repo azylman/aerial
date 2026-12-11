@@ -152,12 +152,11 @@ export default function ReadyStep() {
       ? `https://discord.com/channels/${guildId}/${targetChannel}`
       : 'https://discord.com/channels/@me';
 
+  const hasClusterCounts = (status?.cluster?.pods_total ?? 0) > 0;
   const isClusterReady = Boolean(
-    status?.cluster?.pods_total &&
-      status.cluster.pods_total > 0 &&
-      (status.cluster.pods_ready ?? 0) >= status.cluster.pods_total,
+    hasClusterCounts && (status?.cluster?.pods_ready ?? 0) >= (status?.cluster?.pods_total ?? 0),
   );
-  const isServicesStarting = status?.mode === 'first_boot' && !isClusterReady;
+  const isServicesStarting = hasClusterCounts && !isClusterReady;
   const isFunnelActive = Boolean(
     status?.funnel_fqdn || status?.configured_keys?.['TAILSCALE_AUTHKEY'],
   );

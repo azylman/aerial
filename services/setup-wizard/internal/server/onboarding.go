@@ -407,7 +407,7 @@ func (s *Server) consumeManifestStateK8sLocked(ctx context.Context, state string
 
 func (s *Server) loadManifestStatesK8sLocked(ctx context.Context, nowUnix int64) map[string]int64 {
 	states := make(map[string]int64)
-	secrets, err := s.deps.K8s.GetBootstrapSecrets(ctx)
+	secrets, err := s.deps.K8s.GetWizardState(ctx)
 	if err != nil {
 		return states
 	}
@@ -429,7 +429,7 @@ func (s *Server) saveManifestStatesK8sLocked(ctx context.Context, states map[str
 	if err != nil {
 		return
 	}
-	if applyErr := s.deps.K8s.ApplyBootstrapSecrets(ctx, map[string][]byte{
+	if applyErr := s.deps.K8s.ApplyWizardState(ctx, map[string][]byte{
 		githubManifestStatesKey: raw,
 	}); applyErr != nil {
 		slog.Warn("best-effort persist manifest states in k8s failed", "error", applyErr)

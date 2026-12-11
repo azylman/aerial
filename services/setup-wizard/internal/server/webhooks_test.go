@@ -873,7 +873,8 @@ func TestServer_StoreAndHydrateGitHubAppHTMLURL(t *testing.T) {
 		HTMLURL: "https://github.com/apps/aerial-test",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, []byte("https://github.com/apps/aerial-test"), k8s.secrets["GITHUB_APP_HTML_URL"])
+	assert.Equal(t, []byte("https://github.com/apps/aerial-test"), k8s.wizardState["GITHUB_APP_HTML_URL"])
+	assert.NotContains(t, k8s.secrets, "GITHUB_APP_HTML_URL")
 
 	pod2 := NewServer(Deps{K8s: k8s})
 	var p configPRParams

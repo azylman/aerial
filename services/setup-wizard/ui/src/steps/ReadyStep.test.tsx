@@ -265,4 +265,28 @@ describe('ReadyStep', () => {
     });
     expect(client.runTestTurn).toHaveBeenCalledTimes(2);
   });
+
+  it('shows Services starting badge in day2 mode when pods are not all ready', () => {
+    const client = makeMockClient();
+    useWizardStore.setState({
+      apiClient: client,
+      discordChannelId: '',
+      status: {
+        mode: 'day2',
+        cluster: { pods_ready: 2, pods_total: 5 },
+      },
+    });
+
+    const { rerender } = render(<ReadyStep />);
+    expect(screen.getByText('Services starting')).toBeTruthy();
+
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+        cluster: { pods_ready: 5, pods_total: 5 },
+      },
+    });
+    rerender(<ReadyStep />);
+    expect(screen.queryByText('Services starting')).toBeNull();
+  });
 });

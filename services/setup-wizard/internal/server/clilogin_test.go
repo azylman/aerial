@@ -357,11 +357,14 @@ func TestServer_CLILogin_RestartRecovery(t *testing.T) {
 			t.Parallel()
 			rawSessions, err := json.Marshal(tc.persisted)
 			require.NoError(t, err)
-			secrets := map[string][]byte{
-				cliLoginSessionsKey: rawSessions,
-			}
+			secrets := make(map[string][]byte, len(tc.k8sSecrets))
 			maps.Copy(secrets, tc.k8sSecrets)
-			k8s := &fakeK8s{secrets: secrets}
+			k8s := &fakeK8s{
+				secrets: secrets,
+				wizardState: map[string][]byte{
+					cliLoginSessionsKey: rawSessions,
+				},
+			}
 			var inf InfisicalClient
 			if tc.infSecrets != nil {
 				inf = newFakeSecretInfisical("proj-1", tc.infSecrets)
@@ -387,9 +390,9 @@ func TestServer_CLILogin_RestartRecovery(t *testing.T) {
 				if tc.wantErrContain != "" {
 					assert.Contains(t, resp["error"], tc.wantErrContain)
 				}
-				// Entry should be pruned from K8s bootstrap secrets.
+				// Entry should be pruned from K8s wizard state secret.
 				var after map[string]persistedCLILoginSession
-				require.NoError(t, json.Unmarshal(k8s.secrets[cliLoginSessionsKey], &after))
+				require.NoError(t, json.Unmarshal(k8s.wizardState[cliLoginSessionsKey], &after))
 				assert.NotContains(t, after, tc.sessionID)
 			}
 		})
@@ -408,7 +411,7 @@ func TestServer_CLILogin_StartAndCancelPersistMetadata(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, mgr.Close()) })
 
 	k8s := &fakeK8s{
-		secrets: map[string][]byte{
+		wizardState: map[string][]byte{
 			cliLoginSessionsKey: []byte(`{"old-session":{"engine":"agy","secret_key":"K","updated_at":1}}`),
 		},
 	}
@@ -425,8 +428,9 @@ func TestServer_CLILogin_StartAndCancelPersistMetadata(t *testing.T) {
 	require.True(t, ok)
 	require.NotEmpty(t, id)
 
+	assert.Empty(t, k8s.secrets)
 	var persisted map[string]persistedCLILoginSession
-	require.NoError(t, json.Unmarshal(k8s.secrets[cliLoginSessionsKey], &persisted))
+	require.NoError(t, json.Unmarshal(k8s.wizardState[cliLoginSessionsKey], &persisted))
 	assert.Contains(t, persisted, id)
 	assert.NotContains(t, persisted, "old-session")
 
@@ -435,6 +439,6 @@ func TestServer_CLILogin_StartAndCancelPersistMetadata(t *testing.T) {
 	require.Equal(t, http.StatusOK, crec.Code)
 
 	var afterCancel map[string]persistedCLILoginSession
-	require.NoError(t, json.Unmarshal(k8s.secrets[cliLoginSessionsKey], &afterCancel))
+	require.NoError(t, json.Unmarshal(k8s.wizardState[cliLoginSessionsKey], &afterCancel))
 	assert.NotContains(t, afterCancel, id)
 }

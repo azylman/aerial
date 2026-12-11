@@ -82,8 +82,11 @@ type secretGetter interface {
 type K8sClient interface {
 	DetectMode(ctx context.Context) (k8sboot.ModeInfo, error)
 	ClusterStatus(ctx context.Context) (k8sboot.ClusterSummary, error)
+	ClusterUID(ctx context.Context) (string, error)
 	ApplyBootstrapSecrets(ctx context.Context, data map[string][]byte) error
 	GetBootstrapSecrets(ctx context.Context) (map[string]string, error)
+	ApplyWizardState(ctx context.Context, data map[string][]byte) error
+	GetWizardState(ctx context.Context) (map[string]string, error)
 	GetInfisicalToken(ctx context.Context) (string, error)
 	ApplyFluxGitRepository(ctx context.Context, repoURL, secretRef string) error
 	GetTailscaleFunnelFQDN(ctx context.Context) (string, error)
@@ -263,16 +266,18 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var projectSlug string
+	mode := k8sboot.ModeFirstBoot
 	if s.deps.K8s != nil {
 		var err error
-		projectSlug, err = s.populateK8sStatus(ctx, resp)
+		projectSlug, mode, err = s.populateK8sStatus(ctx, resp)
 		if err != nil {
 			writeError(w, http.StatusBadGateway, err)
 			return
 		}
 	}
 
-	secretsPresence, projectID := s.hydrateStatusSecretsPresence(ctx, projectSlug)
+	secretsPresence, projectID := s.hydrateStatusSecretsPresence(ctx, projectSlug, mode)
+	resp["infisical_ready"] = projectID != ""
 	if len(secretsPresence) > 0 {
 		resp["configured_keys"] = secretsPresence
 	}
