@@ -295,6 +295,50 @@ func TestServer_HandleDiscordChannel_SyncsConfigRepoInDay2(t *testing.T) {
 	assert.Equal(t, "200000000000000002", inf.stored[discordDefaultChannelIDKey])
 }
 
+func TestServer_HandleDiscordChannel_ConfigRepoSyncFailureSurfacesError(t *testing.T) {
+	t.Parallel()
+
+	gh := &fakeGitHubApp{
+		existingFiles: map[string]string{
+			synapseConfigPath: "github_owner: myorg\nsystem_channel_id: \"100000000000000001\"\n",
+			configYAMLPath:    "system_channel: old-channel\n",
+		},
+		prErr: errors.New("branch protection rejected direct commit"),
+	}
+	inf := &fakeInfisical{
+		projectID: "proj-1",
+		stored: map[string]string{
+			"GITHUB_APP_ID":              "42",
+			"GITHUB_APP_INSTALLATION_ID": "77",
+			"GITHUB_APP_PRIVATE_KEY":     "pem-live",
+			discordBotTokenKey:           "tok-live",
+			discordDefaultChannelIDKey:   "100000000000000001",
+		},
+	}
+	k8s := &fakeK8s{
+		modeInfo: k8sboot.ModeInfo{
+			Mode:                 k8sboot.ModeDay2,
+			InfisicalProjectSlug: "aerial",
+			ConfigRepoURL:        "https://github.com/myorg/aerial-config.git",
+		},
+	}
+	fd := &fakeDiscord{
+		channel: discordbot.ChannelInfo{ID: "200000000000000002", Name: "aerial-ops"},
+	}
+	s := NewServer(Deps{
+		K8s:       k8s,
+		Infisical: inf,
+		GitHubApp: gh,
+		Discord:   fd,
+	})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/discord/channel/200000000000000002", nil))
+	assert.Equal(t, http.StatusBadGateway, rec.Code)
+	assert.Equal(t, "100000000000000001", inf.stored[discordDefaultChannelIDKey])
+	assert.Empty(t, s.storedDiscordChannelID)
+}
+
 func TestServer_DiscordBotToken_OutOfBandInfisicalRotation(t *testing.T) {
 	t.Parallel()
 

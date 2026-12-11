@@ -713,7 +713,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.persistDiscordDefaultChannelID(r.Context(), req.SystemChannelID, "")
+	s.persistDiscordDefaultChannelIDBestEffort(r.Context(), req.SystemChannelID)
 
 	provisionHB := true
 	if req.ProvisionClusterHeartbeat != nil {

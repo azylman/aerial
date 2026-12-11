@@ -103,7 +103,10 @@ func (s *Server) handleDiscordChannel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, discordChannelErrorStatus(err), err)
 		return
 	}
-	s.persistDiscordDefaultChannelID(r.Context(), channelID, info.Name)
+	if err := s.persistDiscordDefaultChannelID(r.Context(), channelID, info.Name); err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, info)
 }
 
@@ -129,10 +132,13 @@ func (s *Server) lookupOrFetchDiscordChannel(ctx context.Context, token, channel
 	return info, nil
 }
 
-func (s *Server) persistDiscordDefaultChannelID(ctx context.Context, channelID, channelName string) {
+func (s *Server) persistDiscordDefaultChannelID(ctx context.Context, channelID, channelName string) error {
 	trimmed := strings.TrimSpace(channelID)
 	if !discordbot.IsSnowflake(trimmed) {
-		return
+		return nil
+	}
+	if err := s.syncDiscordDefaultChannelToConfigRepo(ctx, trimmed, strings.TrimSpace(channelName)); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	s.storedDiscordChannelID = trimmed
@@ -151,16 +157,22 @@ func (s *Server) persistDiscordDefaultChannelID(ctx context.Context, channelID, 
 			}
 		}
 	}
-	s.syncDiscordDefaultChannelToConfigRepo(ctx, trimmed, strings.TrimSpace(channelName))
+	return nil
 }
 
-func (s *Server) syncDiscordDefaultChannelToConfigRepo(ctx context.Context, channelID, channelName string) {
+func (s *Server) persistDiscordDefaultChannelIDBestEffort(ctx context.Context, channelID string) {
+	if err := s.persistDiscordDefaultChannelID(ctx, channelID, ""); err != nil {
+		slog.WarnContext(ctx, "best-effort persist default discord channel after bootstrap failed", "error", err)
+	}
+}
+
+func (s *Server) syncDiscordDefaultChannelToConfigRepo(ctx context.Context, channelID, channelName string) error {
 	if s.ghApp == nil {
-		return
+		return nil
 	}
 	prParams := s.resolvePRParams(ctx, configPRParams{})
 	if !prParams.isConfigured() {
-		return
+		return nil
 	}
 	prOpts := githubapp.ConfigPROptions{
 		AppID:          prParams.AppID,
@@ -174,7 +186,11 @@ func (s *Server) syncDiscordDefaultChannelToConfigRepo(ctx context.Context, chan
 		DirectCommit:   true,
 	}
 	files := map[string]string{}
-	if existingSynapse, exists, err := s.ghApp.ReadFile(ctx, prOpts, synapseConfigPath); err == nil && exists {
+	existingSynapse, exists, err := s.ghApp.ReadFile(ctx, prOpts, synapseConfigPath)
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "read %s from config repo", synapseConfigPath)
+	}
+	if exists {
 		mergedSynapse, changed, mergeErr := mergeBootstrapYAMLDoc(existingSynapse, synapseConfigPath, func(doc map[string]any) bool {
 			if existing, ok := doc["system_channel_id"].(string); ok && strings.TrimSpace(existing) == channelID {
 				return false
@@ -183,30 +199,35 @@ func (s *Server) syncDiscordDefaultChannelToConfigRepo(ctx context.Context, chan
 			return true
 		})
 		if mergeErr != nil {
-			slog.WarnContext(ctx, "best-effort merge synapse default channel failed", "error", mergeErr)
-		} else if changed {
+			return mergeErr
+		}
+		if changed {
 			files[synapseConfigPath] = mergedSynapse
 		}
 	}
 	if channelName != "" {
-		if existingCfg, _, err := s.ghApp.ReadFile(ctx, prOpts, configYAMLPath); err == nil {
-			mergedCfg, changed, mergeErr := harness.MergeBootstrapConfigYAML(existingCfg, harness.BootstrapConfigPatch{
-				SystemChannel: channelName,
-			})
-			if mergeErr != nil {
-				slog.WarnContext(ctx, "best-effort merge config.yaml system_channel failed", "error", mergeErr)
-			} else if changed {
-				files[configYAMLPath] = mergedCfg
-			}
+		existingCfg, _, cfgReadErr := s.ghApp.ReadFile(ctx, prOpts, configYAMLPath)
+		if cfgReadErr != nil {
+			return oops.In(errDomain).Wrapf(cfgReadErr, "read %s from config repo", configYAMLPath)
+		}
+		mergedCfg, changed, mergeErr := harness.MergeBootstrapConfigYAML(existingCfg, harness.BootstrapConfigPatch{
+			SystemChannel: channelName,
+		})
+		if mergeErr != nil {
+			return mergeErr
+		}
+		if changed {
+			files[configYAMLPath] = mergedCfg
 		}
 	}
 	if len(files) == 0 {
-		return
+		return nil
 	}
 	prOpts.Files = files
 	if _, err := s.ghApp.CreateConfigPR(ctx, prOpts); err != nil {
-		slog.WarnContext(ctx, "best-effort sync default discord channel to config repo failed", "error", err)
+		return oops.In(errDomain).Wrapf(err, "commit default discord channel to config repo")
 	}
+	return nil
 }
 
 func (s *Server) resolveConfigRepoDefaultChannelID(ctx context.Context) string {
