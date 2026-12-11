@@ -174,14 +174,19 @@ describe('AddonConfigStep', () => {
     render(<AddonConfigStep />);
 
     expect(screen.queryByLabelText('Notification Channel ID (optional)')).toBeNull();
-    fireEvent.change(screen.getByLabelText('Alias'), { target: { value: 'bot' } });
+    expect(
+      screen.getByText(
+        'Short internal name Aerial uses to tell accounts apart (lowercase letters, numbers, -, _).',
+      ),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Account nickname'), { target: { value: 'bot' } });
     fireEvent.change(screen.getByLabelText('Handle'), { target: { value: 'aerial.bsky.social' } });
     fireEvent.change(screen.getByLabelText('App Password'), { target: { value: 'app-pass-1' } });
     fireEvent.click(screen.getByLabelText('Require approval before posting'));
     fireEvent.click(screen.getByLabelText('Watch mentions'));
     fireEvent.click(screen.getByRole('button', { name: '+ Add Bluesky Account' }));
     expect(screen.getByText('Bluesky Account 2')).toBeTruthy();
-    const aliasInputs = screen.getAllByLabelText('Alias');
+    const aliasInputs = screen.getAllByLabelText('Account nickname');
     fireEvent.change(aliasInputs[1]!, { target: { value: 'alt' } });
     const handleInputs = screen.getAllByLabelText('Handle');
     fireEvent.change(handleInputs[1]!, { target: { value: 'alt.bsky.social' } });
@@ -245,11 +250,16 @@ describe('AddonConfigStep', () => {
     fireEvent.change(screen.getByLabelText('X OAuth Client ID'), { target: { value: 'x-cid' } });
     fireEvent.change(screen.getByLabelText('X OAuth Client Secret'), { target: { value: 'x-sec' } });
     fireEvent.change(screen.getByLabelText('HTTPS Callback Base URL'), { target: { value: 'https://oauth.example.com' } });
-    fireEvent.change(screen.getByLabelText('Alias'), { target: { value: 'primary' } });
+    expect(
+      screen.getByText(
+        'Short internal name Aerial uses to tell accounts apart (lowercase letters, numbers, -, _).',
+      ),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Account nickname'), { target: { value: 'primary' } });
     fireEvent.change(screen.getByLabelText('Scopes (comma-separated)'), { target: { value: 'tweet.read,users.read' } });
     fireEvent.click(screen.getByRole('button', { name: '+ Add X Account' }));
     expect(screen.getByText('X Account 2')).toBeTruthy();
-    const xAliases = screen.getAllByLabelText('Alias');
+    const xAliases = screen.getAllByLabelText('Account nickname');
     fireEvent.change(xAliases[1]!, { target: { value: 'alt' } });
     const xScopes = screen.getAllByLabelText('Scopes (comma-separated)');
     fireEvent.change(xScopes[1]!, { target: { value: 'tweet.read' } });
@@ -409,15 +419,15 @@ describe('AddonConfigStep', () => {
     render(<AddonConfigStep />);
 
     // Symbol-only alias
-    fireEvent.change(screen.getByLabelText('Alias'), { target: { value: '---' } });
+    fireEvent.change(screen.getByLabelText('Account nickname'), { target: { value: '---' } });
     fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
     expect(screen.getByRole('alert').textContent).toContain('must include at least one letter or number');
     expect(configureAddon).not.toHaveBeenCalled();
 
     // Colliding aliases ('my-bot' and 'my_bot')
-    fireEvent.change(screen.getByLabelText('Alias'), { target: { value: 'my-bot' } });
+    fireEvent.change(screen.getByLabelText('Account nickname'), { target: { value: 'my-bot' } });
     fireEvent.click(screen.getByRole('button', { name: '+ Add Bluesky Account' }));
-    const aliases = screen.getAllByLabelText('Alias');
+    const aliases = screen.getAllByLabelText('Account nickname');
     fireEvent.change(aliases[1]!, { target: { value: 'my_bot' } });
     fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
     expect(screen.getByRole('alert').textContent).toContain('duplicate secret key segment "MY_BOT"');
@@ -446,7 +456,7 @@ describe('AddonConfigStep', () => {
     });
     render(<AddonConfigStep />);
 
-    const bskyAlias = screen.getByLabelText('Alias') as HTMLInputElement;
+    const bskyAlias = screen.getByLabelText('Account nickname') as HTMLInputElement;
     fireEvent.change(bskyAlias, { target: { value: 'AerialAgent' } });
     expect(bskyAlias.value).toBe('aerialagent');
     fireEvent.change(screen.getByLabelText('Handle'), { target: { value: 'aerial.bsky.social' } });
@@ -470,7 +480,7 @@ describe('AddonConfigStep', () => {
       },
     });
 
-    const xAlias = screen.getByLabelText('Alias') as HTMLInputElement;
+    const xAlias = screen.getByLabelText('Account nickname') as HTMLInputElement;
     fireEvent.change(xAlias, { target: { value: 'AerialX' } });
     expect(xAlias.value).toBe('aerialx');
     fireEvent.change(screen.getByLabelText('X OAuth Client ID'), { target: { value: 'x-cid' } });
