@@ -890,7 +890,7 @@ describe('EnginesStep', () => {
     });
     useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
 
-    render(<EnginesStep />);
+    const { unmount } = render(<EnginesStep />);
     await waitFor(() => {
       expect(screen.getByRole('radio', { name: /Antigravity/i })).toBeTruthy();
     });
@@ -931,5 +931,7 @@ describe('EnginesStep', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Copy Code' }));
     });
     expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
