@@ -233,6 +233,7 @@ func TestWSL2Driver_StartImportsStartsKeepAliveAndPollsHealth(t *testing.T) {
 		HealthTimeout:      time.Second,
 		Runner:             runner,
 		HTTPClient:         srv.Client(),
+		PortChecker:        func(int) error { return nil },
 	})
 	require.NoError(t, err)
 	drv.SetProgressReporter(func(stage, _, _ string) {
@@ -276,8 +277,9 @@ func TestWSL2Driver_StartRequiresBackgroundRunner(t *testing.T) {
 	t.Parallel()
 
 	drv, err := NewWSL2Driver(WSL2DriverConfig{
-		DistroDir: t.TempDir(),
-		Runner:    runOnlyWSLRunner{},
+		DistroDir:   t.TempDir(),
+		Runner:      runOnlyWSLRunner{},
+		PortChecker: func(int) error { return nil },
 	})
 	require.NoError(t, err)
 
@@ -313,6 +315,7 @@ func TestWSL2Driver_StopRestartAndReset(t *testing.T) {
 		HealthTimeout:      time.Second,
 		Runner:             runner,
 		HTTPClient:         srv.Client(),
+		PortChecker:        func(int) error { return nil },
 	})
 	require.NoError(t, err)
 

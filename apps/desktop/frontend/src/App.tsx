@@ -2,7 +2,13 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { defaultDesktopBridge } from './bridge';
 import { ProgressBanner } from './components/ProgressBanner';
 import { useDesktopStore } from './store/desktopStore';
-import type { DesktopBridge, DesktopPrefs, ResourceProfile, VMState } from './types';
+import type {
+  DesktopBridge,
+  DesktopPrefs,
+  DesktopUpdateInfo,
+  ResourceProfile,
+  VMState,
+} from './types';
 import './styles.css';
 
 const LogDrawer = lazy(() => import('./components/LogDrawer'));
@@ -217,7 +223,10 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
   const logsOpen = useDesktopStore((s) => s.logsOpen);
 
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmQuit, setConfirmQuit] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<DesktopUpdateInfo | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
   const cancelRequestedRef = useRef(false);
 
   useEffect(() => {
@@ -263,6 +272,15 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
       .then((prefs) => {
         if (active) {
           store.setPrefs(prefs);
+        }
+      })
+      .catch(() => undefined);
+
+    void bridge
+      .checkForUpdate()
+      .then((info) => {
+        if (active) {
+          setUpdateInfo(info);
         }
       })
       .catch(() => undefined);
@@ -394,12 +412,38 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
   }
 
   async function handleQuit() {
+    if (status.state === 'running') {
+      setConfirmQuit((prev) => !prev);
+      return;
+    }
     const store = useDesktopStore.getState();
     store.setErrorMessage(null);
     try {
       await bridge.quit();
     } catch (err: unknown) {
       store.setErrorMessage(err instanceof Error ? err.message : 'Failed to quit Aerial');
+    }
+  }
+
+  async function handleQuitTrayOnly() {
+    setConfirmQuit(false);
+    const store = useDesktopStore.getState();
+    store.setErrorMessage(null);
+    try {
+      await bridge.quit();
+    } catch (err: unknown) {
+      store.setErrorMessage(err instanceof Error ? err.message : 'Failed to quit Aerial');
+    }
+  }
+
+  async function handleStopAndQuit() {
+    setConfirmQuit(false);
+    const store = useDesktopStore.getState();
+    store.setErrorMessage(null);
+    try {
+      await bridge.stopAndQuit();
+    } catch (err: unknown) {
+      store.setErrorMessage(err instanceof Error ? err.message : 'Failed to stop and quit Aerial');
     }
   }
 
@@ -412,19 +456,37 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
         setConfirmReset(false);
         return;
       }
+      if (confirmQuit) {
+        setConfirmQuit(false);
+        return;
+      }
       void handleHide();
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [confirmReset, bridge]);
+  }, [confirmReset, confirmQuit, bridge]);
 
   const isRunning = status.state === 'running';
   const isBusy = busyAction !== null;
   const isCancellable =
     busyAction === 'install' || busyAction === 'start' || busyAction === 'repull';
   const isFreshInstall = statusLoaded && (status.state === 'not_installed' || busyAction === 'install');
+  const vmSpecParts: string[] = [];
+  if (typeof status.cpus === 'number' && status.cpus > 0) {
+    vmSpecParts.push(`${status.cpus} CPUs`);
+  }
+  if (typeof status.memory_gib === 'number' && status.memory_gib > 0) {
+    vmSpecParts.push(`${status.memory_gib} GiB RAM`);
+  }
+  if (typeof status.disk_gib === 'number' && status.disk_gib > 0) {
+    vmSpecParts.push(`${status.disk_gib} GiB disk`);
+  }
+  if (typeof status.arch === 'string' && status.arch.length > 0) {
+    vmSpecParts.push(status.arch);
+  }
+  const showUpdateBanner = updateInfo?.update_available === true && !updateDismissed;
   const badgeState = !statusLoaded
     ? 'checking'
     : busyAction === 'install'
@@ -460,6 +522,37 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
           </button>
         </div>
       </header>
+
+      {showUpdateBanner && updateInfo ? (
+        <div className="update-banner" role="status" aria-label="Update available">
+          <span className="update-banner-text">
+            Update available: {updateInfo.latest_version ?? 'New release'}
+          </span>
+          <div className="update-banner-actions">
+            {updateInfo.release_url ? (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() =>
+                  void openLink('open release notes', () =>
+                    bridge.openURL(updateInfo.release_url ?? ''),
+                  )
+                }
+              >
+                Update
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="error-dismiss-btn"
+              aria-label="Dismiss update"
+              onClick={() => setUpdateDismissed(true)}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {errorMessage ? (
         <div className="error-banner" role="alert">
@@ -527,6 +620,11 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
       {statusLoaded && !isFreshInstall ? (
         <section className="card" aria-label="Cluster lifecycle">
           <h2 className="section-title">Cluster Controls</h2>
+          {vmSpecParts.length > 0 ? (
+            <p className="vm-specs-strip tabular-nums" aria-label="VM resources">
+              {vmSpecParts.join(' · ')}
+            </p>
+          ) : null}
           {isRunning ? (
             <div className="lifecycle-toolbar" role="toolbar" aria-label="VM controls">
               <button
@@ -617,8 +715,39 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
           <LogDrawer
             onRefresh={() => void refreshLogs()}
             onClose={() => useDesktopStore.getState().setLogsOpen(false)}
+            onCopyDiagnostics={() => bridge.buildDiagnostics()}
+            onOpenLogFolder={() => void openLink('open log folder', () => bridge.openLogFolder())}
           />
         </Suspense>
+      ) : null}
+
+      {confirmQuit ? (
+        <div className="quit-confirm" role="region" aria-label="Confirm quit">
+          <span>VM is still running. Stop it before quitting?</span>
+          <div className="quit-confirm-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => void handleStopAndQuit()}
+            >
+              Stop &amp; Quit
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => void handleQuitTrayOnly()}
+            >
+              Quit Tray Only
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setConfirmQuit(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
       ) : null}
 
       <footer className="footer-row" aria-label="Version and app controls">

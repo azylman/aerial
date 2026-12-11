@@ -4,14 +4,23 @@ import { useDesktopStore } from '../store/desktopStore';
 export interface LogDrawerProps {
   readonly onRefresh: () => void;
   readonly onClose: () => void;
+  readonly onCopyDiagnostics?: (() => Promise<string>) | undefined;
+  readonly onOpenLogFolder?: (() => void) | undefined;
 }
 
-export default function LogDrawer({ onRefresh, onClose }: LogDrawerProps) {
+export default function LogDrawer({
+  onRefresh,
+  onClose,
+  onCopyDiagnostics,
+  onOpenLogFolder,
+}: LogDrawerProps) {
   const logsState = useDesktopStore((s) => s.logsState);
   const logOutputRef = useRef<HTMLPreElement>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const diagTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   const [copied, setCopied] = useState(false);
+  const [diagCopied, setDiagCopied] = useState(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -19,6 +28,9 @@ export default function LogDrawer({ onRefresh, onClose }: LogDrawerProps) {
       mountedRef.current = false;
       if (copyTimerRef.current !== null) {
         clearTimeout(copyTimerRef.current);
+      }
+      if (diagTimerRef.current !== null) {
+        clearTimeout(diagTimerRef.current);
       }
     };
   }, []);
@@ -56,6 +68,27 @@ export default function LogDrawer({ onRefresh, onClose }: LogDrawerProps) {
     }
   };
 
+  const handleCopyDiagnostics = async () => {
+    if (!onCopyDiagnostics || !navigator.clipboard?.writeText) {
+      return;
+    }
+    try {
+      const text = await onCopyDiagnostics();
+      await navigator.clipboard.writeText(text);
+      if (!mountedRef.current) return;
+      setDiagCopied(true);
+      if (diagTimerRef.current !== null) {
+        clearTimeout(diagTimerRef.current);
+      }
+      diagTimerRef.current = setTimeout(() => {
+        diagTimerRef.current = null;
+        setDiagCopied(false);
+      }, 1500);
+    } catch {
+      // Clipboard or diagnostics call may fail in restricted contexts.
+    }
+  };
+
   return (
     <section className="card log-drawer" aria-label="VM Logs">
       <div className="log-drawer-header">
@@ -71,6 +104,22 @@ export default function LogDrawer({ onRefresh, onClose }: LogDrawerProps) {
           >
             {copied ? 'Copied' : 'Copy'}
           </button>
+          {onCopyDiagnostics ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                void handleCopyDiagnostics();
+              }}
+            >
+              {diagCopied ? 'Copied' : 'Diagnostics'}
+            </button>
+          ) : null}
+          {onOpenLogFolder ? (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenLogFolder}>
+              Folder
+            </button>
+          ) : null}
           <button type="button" className="btn btn-ghost btn-sm" onClick={onRefresh}>
             Refresh
           </button>

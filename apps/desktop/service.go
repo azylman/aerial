@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -75,6 +78,10 @@ type progressReporter interface {
 	SetProgressReporter(fn func(stage, message, detail string))
 }
 
+type desktopUpdateChecker interface {
+	CheckDesktopUpdate(ctx context.Context, currentVersion string) (installer.DesktopUpdateInfo, error)
+}
+
 // ServiceSnapshot is a consistent point-in-time view of the desktop service state.
 type ServiceSnapshot struct {
 	Status                  vm.VMStatus     `json:"status"`
@@ -97,6 +104,7 @@ type DesktopServiceConfig struct {
 	DesktopVersion         string
 	ReleaseVersion         string
 	ImageDir               string
+	LogDir                 string
 	ConsoleURL             string
 	InitialProfile         ResourceProfile
 	DisableResourceProfile bool
@@ -111,6 +119,7 @@ type DesktopService struct {
 	desktopVersion          string
 	releaseVersion          string
 	imageDir                string
+	logDir                  string
 	consoleURL              string
 	supportsResourceProfile bool
 
@@ -178,6 +187,7 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 		desktopVersion:          strings.TrimSpace(cfg.DesktopVersion),
 		releaseVersion:          strings.TrimSpace(cfg.ReleaseVersion),
 		imageDir:                strings.TrimSpace(cfg.ImageDir),
+		logDir:                  strings.TrimSpace(cfg.LogDir),
 		consoleURL:              consoleURL,
 		supportsResourceProfile: !cfg.DisableResourceProfile,
 		profile:                 profile,
@@ -240,6 +250,89 @@ func (s *DesktopService) Quit() error {
 	}
 	quitter()
 	return nil
+}
+
+// StopAndQuit stops the VM if it is currently running, then terminates the desktop application.
+func (s *DesktopService) StopAndQuit(ctx context.Context) error {
+	st, err := s.driver.Status(ctx)
+	if err == nil && st.State == vm.VMStateRunning {
+		if stopErr := s.Stop(ctx); stopErr != nil {
+			return stopErr
+		}
+	}
+	return s.Quit()
+}
+
+// CheckForUpdate checks for a newer Aerial Desktop release via the configured fetcher.
+func (s *DesktopService) CheckForUpdate(ctx context.Context) (installer.DesktopUpdateInfo, error) {
+	checker, ok := s.fetcher.(desktopUpdateChecker)
+	if !ok {
+		return installer.DesktopUpdateInfo{
+			CurrentVersion: s.desktopVersion,
+		}, nil
+	}
+	return checker.CheckDesktopUpdate(ctx, s.desktopVersion)
+}
+
+// OpenURL validates that rawURL uses the https:// scheme and opens it in the user's default browser.
+func (s *DesktopService) OpenURL(rawURL string) error {
+	trimmed := strings.TrimSpace(rawURL)
+	parsed, err := url.Parse(trimmed)
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" {
+		return oops.In(errDomain).With("url", trimmed).New("only https:// URLs are allowed")
+	}
+	return s.openURL(parsed.String())
+}
+
+// OpenLogFolder opens the configured desktop log directory in the OS file manager.
+func (s *DesktopService) OpenLogFolder() error {
+	if s.logDir == "" {
+		return oops.In(errDomain).New("log directory is not configured")
+	}
+	slashed := filepath.ToSlash(s.logDir)
+	if !strings.HasPrefix(slashed, "/") {
+		slashed = "/" + slashed
+	}
+	target := (&url.URL{Scheme: "file", Path: slashed}).String()
+	return s.openURL(target)
+}
+
+// BuildDiagnostics formats a concise plain-text diagnostics bundle for support and debugging.
+func (s *DesktopService) BuildDiagnostics(ctx context.Context) (string, error) {
+	snap := s.Snapshot()
+	st := snap.Status
+	if liveStatus, err := s.driver.Status(ctx); err == nil {
+		st = liveStatus
+	}
+
+	activeOp := snap.ActiveOp
+	if activeOp == "" {
+		activeOp = "none"
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "Aerial Desktop Diagnostics\n")
+	fmt.Fprintf(&b, "Desktop Version: %s\n", s.desktopVersion)
+	fmt.Fprintf(&b, "VM Version: %s\n", s.releaseVersion)
+	fmt.Fprintf(&b, "OS/Arch: %s/%s\n", runtime.GOOS, runtime.GOARCH)
+	fmt.Fprintf(&b, "VM State: %s\n", st.State)
+	fmt.Fprintf(&b, "VM Resources: %d CPUs, %d GiB RAM, %d GiB disk\n", st.CPUs, st.MemoryGiB, st.DiskGiB)
+	fmt.Fprintf(&b, "Resource Profile: %s\n", snap.Profile)
+	fmt.Fprintf(&b, "Active Operation: %s\n", activeOp)
+	fmt.Fprintf(&b, "\n--- Recent VM Logs (last 100 lines) ---\n")
+
+	logs, err := s.GetLogs(ctx, 100)
+	if err != nil {
+		fmt.Fprintf(&b, "(logs unavailable: %v)\n", err)
+	} else if len(logs) == 0 {
+		fmt.Fprintf(&b, "(no logs)\n")
+	} else {
+		for _, line := range logs {
+			b.WriteString(line)
+			b.WriteByte('\n')
+		}
+	}
+	return b.String(), nil
 }
 
 // Hide hides the desktop popover window back to the system tray via the configured hider callback.

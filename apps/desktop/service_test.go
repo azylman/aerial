@@ -979,3 +979,246 @@ func TestDesktopService_CancelOperation(t *testing.T) {
 		assert.Equal(t, vm.VMStateRunning, snap.Status.State)
 	})
 }
+
+type fakeUpdateFetcher struct {
+	info installer.DesktopUpdateInfo
+	err  error
+}
+
+func (f *fakeUpdateFetcher) Fetch(context.Context, string, string, string, installer.ProgressFunc) (string, error) {
+	return "", nil
+}
+
+func (f *fakeUpdateFetcher) CheckDesktopUpdate(_ context.Context, currentVersion string) (installer.DesktopUpdateInfo, error) {
+	if f.err != nil {
+		return installer.DesktopUpdateInfo{}, f.err
+	}
+	info := f.info
+	if info.CurrentVersion == "" {
+		info.CurrentVersion = currentVersion
+	}
+	return info, nil
+}
+
+func TestDesktopService_StopAndQuit(t *testing.T) {
+	t.Parallel()
+
+	t.Run("stops running VM before quitting", func(t *testing.T) {
+		t.Parallel()
+		driver := &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}}
+		quitCalled := false
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver:  driver,
+			Quitter: func() { quitCalled = true },
+		})
+		require.NoError(t, err)
+
+		require.NoError(t, svc.StopAndQuit(t.Context()))
+		st, err := driver.Status(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, vm.VMStateStopped, st.State)
+		assert.True(t, quitCalled)
+	})
+
+	t.Run("returns stop error without quitting", func(t *testing.T) {
+		t.Parallel()
+		driver := &fakeVMDriver{
+			status:  vm.VMStatus{State: vm.VMStateRunning},
+			stopErr: errors.New("stop failed"),
+		}
+		quitCalled := false
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver:  driver,
+			Quitter: func() { quitCalled = true },
+		})
+		require.NoError(t, err)
+
+		err = svc.StopAndQuit(t.Context())
+		require.ErrorContains(t, err, "stop failed")
+		st, err := driver.Status(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, vm.VMStateRunning, st.State)
+		assert.False(t, quitCalled)
+	})
+
+	t.Run("quits directly when VM is not running", func(t *testing.T) {
+		t.Parallel()
+		driver := &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateStopped}}
+		quitCalled := false
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver:  driver,
+			Quitter: func() { quitCalled = true },
+		})
+		require.NoError(t, err)
+
+		require.NoError(t, svc.StopAndQuit(t.Context()))
+		st, err := driver.Status(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, vm.VMStateStopped, st.State)
+		assert.True(t, quitCalled)
+	})
+}
+
+func TestDesktopService_CheckForUpdate(t *testing.T) {
+	t.Parallel()
+
+	t.Run("delegates to update-capable fetcher", func(t *testing.T) {
+		t.Parallel()
+		fetcher := &fakeUpdateFetcher{
+			info: installer.DesktopUpdateInfo{
+				LatestVersion:   "desktop/v1.2.0",
+				ReleaseURL:      "https://github.com/azylman/aerial/releases/tag/desktop/v1.2.0",
+				UpdateAvailable: true,
+			},
+		}
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateStopped}},
+			Fetcher:        fetcher,
+			DesktopVersion: "v1.1.0",
+		})
+		require.NoError(t, err)
+
+		info, err := svc.CheckForUpdate(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, installer.DesktopUpdateInfo{
+			CurrentVersion:  "v1.1.0",
+			LatestVersion:   "desktop/v1.2.0",
+			ReleaseURL:      "https://github.com/azylman/aerial/releases/tag/desktop/v1.2.0",
+			UpdateAvailable: true,
+		}, info)
+	})
+
+	t.Run("returns current version when fetcher does not support update checks", func(t *testing.T) {
+		t.Parallel()
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateStopped}},
+			DesktopVersion: "v1.1.0",
+		})
+		require.NoError(t, err)
+
+		info, err := svc.CheckForUpdate(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, installer.DesktopUpdateInfo{
+			CurrentVersion: "v1.1.0",
+		}, info)
+	})
+}
+
+func TestDesktopService_OpenURL(t *testing.T) {
+	t.Parallel()
+
+	t.Run("opens valid https URL", func(t *testing.T) {
+		t.Parallel()
+		var opened string
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver:      &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateStopped}},
+			OpenBrowser: func(u string) error { opened = u; return nil },
+		})
+		require.NoError(t, err)
+
+		require.NoError(t, svc.OpenURL("https://github.com/azylman/aerial/releases/tag/desktop/v1.2.0"))
+		assert.Equal(t, "https://github.com/azylman/aerial/releases/tag/desktop/v1.2.0", opened)
+	})
+
+	t.Run("rejects non-https schemes", func(t *testing.T) {
+		t.Parallel()
+		opened := false
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver:      &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateStopped}},
+			OpenBrowser: func(string) error { opened = true; return nil },
+		})
+		require.NoError(t, err)
+
+		for _, bad := range []string{"http://example.com", "javascript:alert(1)", "file:///etc/passwd", "", "https://"} {
+			err := svc.OpenURL(bad)
+			require.Error(t, err, "expected error for %q", bad)
+		}
+		assert.False(t, opened)
+	})
+}
+
+func TestDesktopService_OpenLogFolder(t *testing.T) {
+	t.Parallel()
+
+	t.Run("returns error when logDir is empty", func(t *testing.T) {
+		t.Parallel()
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver:      &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateStopped}},
+			OpenBrowser: func(string) error { return nil },
+		})
+		require.NoError(t, err)
+
+		err = svc.OpenLogFolder()
+		require.ErrorContains(t, err, "log directory is not configured")
+	})
+
+	t.Run("opens configured logDir as file URL", func(t *testing.T) {
+		t.Parallel()
+		var opened string
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver:      &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateStopped}},
+			LogDir:      "/Users/tester/Library/Logs/Aerial",
+			OpenBrowser: func(u string) error { opened = u; return nil },
+		})
+		require.NoError(t, err)
+
+		require.NoError(t, svc.OpenLogFolder())
+		assert.Equal(t, "file:///Users/tester/Library/Logs/Aerial", opened)
+	})
+}
+
+func TestDesktopService_BuildDiagnostics(t *testing.T) {
+	t.Parallel()
+
+	t.Run("includes version, VM resources, profile, and recent logs", func(t *testing.T) {
+		t.Parallel()
+		driver := &fakeVMDriver{
+			status: vm.VMStatus{
+				State:     vm.VMStateRunning,
+				CPUs:      4,
+				MemoryGiB: 10,
+				DiskGiB:   60,
+				Arch:      "arm64",
+			},
+			logs: []string{"k3s ready", "aerial-eri healthy"},
+		}
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver:         driver,
+			DesktopVersion: "v1.1.0",
+			ReleaseVersion: "v0.9.0",
+			InitialProfile: ResourceProfileCompact,
+		})
+		require.NoError(t, err)
+
+		diag, err := svc.BuildDiagnostics(t.Context())
+		require.NoError(t, err)
+		assert.Contains(t, diag, "Desktop Version: v1.1.0")
+		assert.Contains(t, diag, "VM Version: v0.9.0")
+		assert.Contains(t, diag, "VM State: running")
+		assert.Contains(t, diag, "VM Resources: 4 CPUs, 10 GiB RAM, 60 GiB disk")
+		assert.Contains(t, diag, "Resource Profile: compact")
+		assert.Contains(t, diag, "Active Operation: none")
+		assert.Contains(t, diag, "k3s ready")
+		assert.Contains(t, diag, "aerial-eri healthy")
+	})
+
+	t.Run("handles unavailable logs gracefully", func(t *testing.T) {
+		t.Parallel()
+		driver := &fakeVMDriver{
+			status:  vm.VMStatus{State: vm.VMStateStopped},
+			logsErr: errors.New("vm is stopped"),
+		}
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver:         driver,
+			DesktopVersion: "v1.1.0",
+			ReleaseVersion: "v0.9.0",
+		})
+		require.NoError(t, err)
+
+		diag, err := svc.BuildDiagnostics(t.Context())
+		require.NoError(t, err)
+		assert.Contains(t, diag, "VM State: stopped")
+		assert.Contains(t, diag, "logs unavailable")
+		assert.Contains(t, diag, "vm is stopped")
+	})
+}

@@ -2,6 +2,7 @@ import { Call, Events } from '@wailsio/runtime';
 import type {
   DesktopBridge,
   DesktopPrefs,
+  DesktopUpdateInfo,
   ProgressEvent,
   ResourceProfile,
   ServiceSnapshot,
@@ -120,6 +121,28 @@ export function parseVersionInfo(value: unknown): VersionInfo {
     desktop_version: typeof value.desktop_version === 'string' ? value.desktop_version : 'dev',
     vm_version: typeof value.vm_version === 'string' ? value.vm_version : 'dev',
   };
+}
+
+export function parseDesktopUpdateInfo(value: unknown): DesktopUpdateInfo {
+  if (!isRecord(value)) {
+    return { current_version: 'dev', update_available: false };
+  }
+  const result: {
+    current_version: string;
+    latest_version?: string;
+    release_url?: string;
+    update_available: boolean;
+  } = {
+    current_version: typeof value.current_version === 'string' ? value.current_version : 'dev',
+    update_available: value.update_available === true,
+  };
+  if (typeof value.latest_version === 'string' && value.latest_version.length > 0) {
+    result.latest_version = value.latest_version;
+  }
+  if (typeof value.release_url === 'string' && value.release_url.length > 0) {
+    result.release_url = value.release_url;
+  }
+  return result;
 }
 
 export function parseDesktopPrefs(value: unknown): DesktopPrefs {
@@ -242,6 +265,23 @@ export const defaultDesktopBridge: DesktopBridge = {
   },
   async quit() {
     await callBackend('Quit');
+  },
+  async stopAndQuit() {
+    await callBackend('StopAndQuit');
+  },
+  async checkForUpdate() {
+    const raw = await callBackend('CheckForUpdate');
+    return parseDesktopUpdateInfo(raw);
+  },
+  async openURL(url: string) {
+    await callBackend('OpenURL', url);
+  },
+  async openLogFolder() {
+    await callBackend('OpenLogFolder');
+  },
+  async buildDiagnostics() {
+    const raw = await callBackend('BuildDiagnostics');
+    return typeof raw === 'string' ? raw : '';
   },
   subscribe(handlers) {
     const offStatus = Events.On('vm:status', (ev) => {

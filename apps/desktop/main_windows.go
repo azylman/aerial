@@ -87,6 +87,7 @@ func run(ctx context.Context) error {
 		DesktopVersion:         releaseVersion,
 		ReleaseVersion:         vmReleaseVersion,
 		ImageDir:               imageDir,
+		LogDir:                 appDataDir,
 		InitialProfile:         ResourceProfileStandard,
 		DisableResourceProfile: true,
 	})
