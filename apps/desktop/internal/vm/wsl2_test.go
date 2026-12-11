@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -241,9 +242,10 @@ func TestWSL2Driver_StartImportsStartsKeepAliveAndPollsHealth(t *testing.T) {
 	err = drv.Start(t.Context(), VMConfig{ImagePath: rootfsPath})
 	require.NoError(t, err)
 
-	require.Len(t, runner.calls, 2)
-	assert.Equal(t, []string{"--list", "--verbose"}, runner.calls[0].args)
-	assert.Equal(t, []string{"--import", "aerial", distroDir, rootfsPath, "--version", "2"}, runner.calls[1].args)
+	require.Len(t, runner.calls, 3)
+	assert.Equal(t, []string{"--status"}, runner.calls[0].args)
+	assert.Equal(t, []string{"--list", "--verbose"}, runner.calls[1].args)
+	assert.Equal(t, []string{"--import", "aerial", distroDir, rootfsPath, "--version", "2"}, runner.calls[2].args)
 
 	require.Len(t, runner.bgCalls, 1)
 	assert.Equal(t, []string{"-d", "aerial", "-u", "root", "--", "sleep", "infinity"}, runner.bgCalls[0].args)
@@ -370,4 +372,126 @@ func TestWSL2Driver_ReadWizardURLAndTailLogsRedactTokens(t *testing.T) {
 	_, err = drv.ReadWizardURL(t.Context())
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "secret123")
+}
+
+func TestWSL2Driver_StartPreflightFailure(t *testing.T) {
+	t.Parallel()
+
+	runner := &fakeWSLRunner{
+		runFn: func(_ context.Context, _ string, args []string, _ []string) ([]byte, []byte, error) {
+			if len(args) == 1 && args[0] == "--status" {
+				return nil, []byte("WSL is not installed"), errors.New("exit status 1")
+			}
+			return nil, nil, nil
+		},
+	}
+
+	var portChecks int
+	drv, err := NewWSL2Driver(WSL2DriverConfig{
+		DistroDir: t.TempDir(),
+		Runner:    runner,
+		PortChecker: func(int) error {
+			portChecks++
+			return nil
+		},
+	})
+	require.NoError(t, err)
+
+	err = drv.Start(t.Context(), DefaultVMConfig())
+	require.ErrorContains(t, err, "wsl --install")
+	require.Len(t, runner.calls, 1)
+	assert.Equal(t, []string{"--status"}, runner.calls[0].args)
+	assert.Empty(t, runner.bgCalls)
+	assert.Zero(t, portChecks)
+}
+
+func TestWSL2Driver_StartPortPreflight(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	tests := []struct {
+		name             string
+		listOut          string
+		listErr          bool
+		conflictPort     int
+		wantErrText      string
+		wantCheckedPorts []int
+		wantBGCalls      int
+	}{
+		{
+			name:             "not installed fails fast when wizard port in use",
+			listOut:          "Windows Subsystem for Linux has no installed distributions.\r\n",
+			listErr:          true,
+			conflictPort:     DefaultWizardPort,
+			wantErrText:      "host port 30090 is already in use",
+			wantCheckedPorts: []int{DefaultWizardPort},
+			wantBGCalls:      0,
+		},
+		{
+			name:             "stopped fails fast when gateway port in use",
+			listOut:          "NAME STATE VERSION\naerial Stopped 2\n",
+			conflictPort:     DefaultGatewayHostPort,
+			wantErrText:      "host port 30080 is already in use",
+			wantCheckedPorts: []int{DefaultWizardPort, DefaultGatewayHostPort},
+			wantBGCalls:      0,
+		},
+		{
+			name:             "running skips port preflight",
+			listOut:          "NAME STATE VERSION\naerial Running 2\n",
+			conflictPort:     DefaultWizardPort,
+			wantCheckedPorts: nil,
+			wantBGCalls:      1,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var checked []int
+			runner := &fakeWSLRunner{
+				runFn: func(_ context.Context, _ string, args []string, _ []string) ([]byte, []byte, error) {
+					if len(args) >= 2 && args[0] == "--list" {
+						if tc.listErr {
+							return []byte(tc.listOut), nil, errors.New("exit status 1")
+						}
+						return []byte(tc.listOut), nil, nil
+					}
+					return nil, nil, nil
+				},
+			}
+
+			drv, err := NewWSL2Driver(WSL2DriverConfig{
+				DistroDir:          filepath.Join(t.TempDir(), "distro"),
+				HealthURL:          srv.URL,
+				HealthPollInterval: 5 * time.Millisecond,
+				HealthTimeout:      time.Second,
+				Runner:             runner,
+				HTTPClient:         srv.Client(),
+				PortChecker: func(port int) error {
+					checked = append(checked, port)
+					if port == tc.conflictPort {
+						return errors.New("host port " + strconv.Itoa(port) + " is already in use by another application; free the port and retry")
+					}
+					return nil
+				},
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = drv.Close() })
+
+			err = drv.Start(t.Context(), DefaultVMConfig())
+			if tc.wantErrText != "" {
+				require.ErrorContains(t, err, tc.wantErrText)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tc.wantCheckedPorts, checked)
+			assert.Len(t, runner.bgCalls, tc.wantBGCalls)
+		})
+	}
 }

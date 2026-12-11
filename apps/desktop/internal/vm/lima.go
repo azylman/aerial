@@ -52,6 +52,7 @@ type LimaDriverConfig struct {
 	Runner             ExecRunner
 	HTTPClient         *http.Client
 	ImageEnsurer       ImageEnsurer
+	PortChecker        PortChecker
 	OnProgress         func(stage, message, detail string)
 }
 
@@ -67,6 +68,7 @@ type LimaDriver struct {
 	runner             ExecRunner
 	httpClient         *http.Client
 	imageEnsurer       ImageEnsurer
+	portChecker        PortChecker
 	progressMu         sync.RWMutex
 	onProgress         func(stage, message, detail string)
 }
@@ -152,6 +154,10 @@ func NewLimaDriver(cfg LimaDriverConfig) (*LimaDriver, error) {
 			Timeout:   5 * time.Second,
 		}
 	}
+	portChecker := cfg.PortChecker
+	if portChecker == nil {
+		portChecker = defaultCheckHostPort
+	}
 	return &LimaDriver{
 		limaCtlPath:        cfg.LimaCtlPath,
 		limaHome:           cfg.LimaHome,
@@ -163,6 +169,7 @@ func NewLimaDriver(cfg LimaDriverConfig) (*LimaDriver, error) {
 		runner:             runner,
 		httpClient:         client,
 		imageEnsurer:       cfg.ImageEnsurer,
+		portChecker:        portChecker,
 		onProgress:         cfg.OnProgress,
 	}, nil
 }
@@ -418,6 +425,12 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 	status, err := d.Status(ctx)
 	if err != nil {
 		return err
+	}
+
+	if status.State != VMStateRunning {
+		if err := checkHostPorts(d.portChecker, cfg.WizardPort, cfg.GatewayPort); err != nil {
+			return err
+		}
 	}
 
 	var lastDetail string
