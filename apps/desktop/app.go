@@ -71,6 +71,13 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 		})
 	})
 
+	lifecycle := newPopoverLifecycle(&quitting, 0, nil)
+	window.OnWindowEvent(events.Common.WindowLostFocus, func(_ *application.WindowEvent) {
+		lifecycle.OnLostFocus(func() {
+			window.Hide()
+		})
+	})
+
 	app.Event.OnApplicationEvent(events.Mac.ApplicationWillTerminate, func(_ *application.ApplicationEvent) {
 		quitting.Store(true)
 	})
@@ -84,6 +91,9 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 	systemTray.SetTemplateIcon(trayIconTemplate)
 	systemTray.SetTooltip("Aerial Local Cluster")
 	systemTray.AttachWindow(window).WindowOffset(6)
+	systemTray.OnClick(func() {
+		lifecycle.OnTrayClick(window.IsVisible, systemTray.ShowWindow, systemTray.HideWindow)
+	})
 
 	return app, nil
 }
