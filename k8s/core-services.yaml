@@ -3024,6 +3024,12 @@ spec:
                   key: GITHUB_PAT
                   name: vanadis-secret
                   optional: true
+            - name: GITHUB_APP_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: GITHUB_APP_PRIVATE_KEY
+                  name: vanadis-secret
+                  optional: true
             - name: FLUX_RECEIVER_URL
               valueFrom:
                 secretKeyRef:

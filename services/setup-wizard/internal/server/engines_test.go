@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -157,6 +158,88 @@ func TestServer_EnginesAuth_HydratesCredsFromK8sBootstrapSecretsAfterRestart(t *
 	assert.Contains(t, patchedCfg, "engine: agy")
 	assert.Contains(t, patchedCfg, "/local/auth/antigravity-oauth-token")
 	assert.Contains(t, patchedCfg, "/local/auth/muse-auth.json")
+}
+
+func TestMergeVanadisBootstrapYAML(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		existing       string
+		owner          string
+		appID          int64
+		installationID int64
+		wantChanged    bool
+		wantErr        bool
+		wantContains   []string
+	}{
+		{
+			name: "fresh template replaces pat and owner token while preserving top-level keys",
+			existing: "port: 4025\neri_url: http://eri.aerial\nnats_url: nats://nats.aerial:4222\n" +
+				"restate_ingress_url: http://restate.aerial:8080\n" +
+				"vanadis_restate:\n  github_credential: pat\n  github_owner: YOUR_GITHUB_USERNAME\n",
+			owner:          "myorg",
+			appID:          42,
+			installationID: 77,
+			wantChanged:    true,
+			wantContains: []string{
+				"port: 4025",
+				"eri_url: http://eri.aerial",
+				"nats_url: nats://nats.aerial:4222",
+				"restate_ingress_url: http://restate.aerial:8080",
+				"github_credential: app",
+				"github_owner: myorg",
+				`github_app_id: "42"`,
+				`github_app_installation_id: "77"`,
+			},
+		},
+		{
+			name:           "empty document creates vanadis_restate section",
+			existing:       "",
+			owner:          "myorg",
+			appID:          42,
+			installationID: 77,
+			wantChanged:    true,
+			wantContains: []string{
+				"vanadis_restate:",
+				"github_credential: app",
+				"github_owner: myorg",
+				`github_app_id: "42"`,
+				`github_app_installation_id: "77"`,
+			},
+		},
+		{
+			name: "already up to date returns changed false",
+			existing: "port: 4025\nvanadis_restate:\n  github_credential: app\n" +
+				"  github_owner: myorg\n  github_app_id: \"42\"\n  github_app_installation_id: \"77\"\n",
+			owner:          "myorg",
+			appID:          42,
+			installationID: 77,
+			wantChanged:    false,
+		},
+		{
+			name:     "invalid yaml returns error",
+			existing: ":\tinvalid",
+			owner:    "myorg",
+			wantErr:  true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, changed, err := mergeVanadisBootstrapYAML(tc.existing, tc.owner, tc.appID, tc.installationID)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantChanged, changed)
+			for _, sub := range tc.wantContains {
+				assert.Contains(t, got, sub)
+			}
+		})
+	}
 }
 
 func TestMergeSynapseBootstrapYAML(t *testing.T) {
@@ -358,4 +441,65 @@ func TestServer_StatusChecksAllSupportedEngineKeys(t *testing.T) {
 			}
 		}
 	}
+}
+
+type fakeModelDiscovery struct {
+	engine string
+	models []harness.ModelOption
+	err    error
+}
+
+func (f *fakeModelDiscovery) DiscoverModels(_ context.Context) (string, []harness.ModelOption, error) {
+	if f.err != nil {
+		return "", nil, f.err
+	}
+	return f.engine, f.models, nil
+}
+
+func TestServer_ListEngines_LiveAndFallback(t *testing.T) {
+	t.Parallel()
+
+	t.Run("merges live discovered models", func(t *testing.T) {
+		t.Parallel()
+		s := NewServer(Deps{
+			ModelDiscovery: &fakeModelDiscovery{
+				engine: "agy",
+				models: []harness.ModelOption{
+					{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
+					{ID: "gemini-4-neon-medium", DisplayName: "Gemini 4 Neon (Medium)"},
+				},
+			},
+		})
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/engines", nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		var resp struct {
+			Engines []harness.EngineSpec `json:"engines"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		require.NotEmpty(t, resp.Engines)
+		assert.Equal(t, "agy", resp.Engines[0].ID)
+		assert.Equal(t, "gemini-4-neon-medium", resp.Engines[0].DefaultModel)
+		assert.Equal(t, []harness.ModelOption{
+			{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
+			{ID: "gemini-4-neon-medium", DisplayName: "Gemini 4 Neon (Medium)"},
+		}, resp.Engines[0].Models)
+	})
+
+	t.Run("silently falls back to curated defaults on discovery failure", func(t *testing.T) {
+		t.Parallel()
+		s := NewServer(Deps{
+			ModelDiscovery: &fakeModelDiscovery{err: errors.New("eri-restate unreachable")},
+		})
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/engines", nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		var resp struct {
+			Engines []harness.EngineSpec `json:"engines"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, harness.SupportedEngines(), resp.Engines)
+	})
 }
