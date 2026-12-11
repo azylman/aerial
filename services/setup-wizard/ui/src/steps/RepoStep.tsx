@@ -104,6 +104,7 @@ export default function RepoStep() {
   const manifestFormRef = useRef<HTMLFormElement | null>(null);
   const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialParamsCheckedRef = useRef(false);
+  const initialInstallIdRef = useRef<number | undefined>(undefined);
   const loadingInstallationsRef = useRef(false);
 
   useEffect(() => {
@@ -117,7 +118,6 @@ export default function RepoStep() {
   useEffect(() => {
     if (isAlreadyConnected) return;
 
-    let validInstallId: number | undefined;
     if (!initialParamsCheckedRef.current) {
       initialParamsCheckedRef.current = true;
       const url = new URL(window.location.href);
@@ -125,7 +125,7 @@ export default function RepoStep() {
       const installed = url.searchParams.get('github_installed') === '1';
       const rawInstallId = url.searchParams.get('installation_id');
       const parsedInstallId = rawInstallId ? Number.parseInt(rawInstallId, 10) : undefined;
-      validInstallId =
+      initialInstallIdRef.current =
         parsedInstallId !== undefined && Number.isFinite(parsedInstallId)
           ? parsedInstallId
           : undefined;
@@ -138,11 +138,13 @@ export default function RepoStep() {
       }
     }
 
+    const installId = refreshNonce === 0 ? initialInstallIdRef.current : undefined;
+
     async function loadInstallations() {
       loadingInstallationsRef.current = true;
       setLoadingInstallations(true);
       try {
-        const res = await apiClient.getGitHubInstallations(validInstallId);
+        const res = await apiClient.getGitHubInstallations(installId);
         setInstallationsData(res);
         const firstRepo = res.repos[0];
         if (firstRepo) {

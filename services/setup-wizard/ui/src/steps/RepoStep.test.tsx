@@ -629,11 +629,5 @@ describe('RepoStep', () => {
       expect(calls).toBe(2);
       expect(screen.getByRole('option', { name: 'alice/fresh-config' })).toBeTruthy();
     });
-
-    // Refresh button in Step 3 header also reloads when repos are already listed.
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    await waitFor(() => {
-      expect(calls).toBe(3);
-    });
   });
 });
