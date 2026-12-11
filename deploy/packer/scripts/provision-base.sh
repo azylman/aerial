@@ -29,6 +29,9 @@ EOF
   flux install --export > /opt/aerial/bootstrap/flux-install.yaml && chmod 0644 /opt/aerial/bootstrap/flux-install.yaml
   systemctl enable k3s.service
   install -D -m 0644 /tmp/setup-wizard.yaml /opt/aerial/bootstrap/setup-wizard.yaml && rm -f /tmp/setup-wizard.yaml
+  if [[ -f /tmp/preboot-flux.yaml ]]; then
+    install -D -m 0644 /tmp/preboot-flux.yaml /opt/aerial/bootstrap/preboot-flux.yaml && rm -f /tmp/preboot-flux.yaml
+  fi
   install -d -m 0755 -o 1000 -g 1000 /var/lib/aerial/brain-data /var/lib/aerial/ci-cache /var/lib/aerial/codex-auth
   /usr/local/bin/k3s ctr --version >/dev/null
   /usr/local/bin/k3s crictl --version >/dev/null

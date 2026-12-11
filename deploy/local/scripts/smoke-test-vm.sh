@@ -40,6 +40,10 @@ qemu-img create -f qcow2 -b "${IMAGE_ABS}" -F qcow2 "${OVERLAY}" >/dev/null
 printf 'instance-id: aerial-smoke-test\nlocal-hostname: aerial-smoke\n' > "${SEED_DIR}/meta-data"
 cat > "${SEED_DIR}/user-data" <<'EOF'
 #cloud-config
+write_files:
+  - path: /run/aerial-skip-preboot-infra
+    permissions: '0644'
+    content: "1\n"
 runcmd:
   - |
     set -eu
@@ -47,6 +51,7 @@ runcmd:
     systemctl is-enabled aerial-first-boot.service
     /usr/local/bin/k3s --version
     test -s /opt/aerial/bootstrap/flux-install.yaml
+    test -s /opt/aerial/bootstrap/preboot-flux.yaml
     test -s /opt/aerial/bootstrap/setup-wizard.yaml
     echo "AERIAL_BOOT_SMOKE_OK" | tee /dev/console
     poweroff
@@ -69,15 +74,9 @@ else
   done
   [[ -n "${AAVMF_CODE}" && -n "${AAVMF_VARS}" ]] || { echo "[aerial-smoke] ERROR: AAVMF firmware not found" >&2; exit 1; }
   cp "${AAVMF_VARS}" "${WORK_DIR}/AAVMF_VARS.fd"
-  QEMU_CMD=(qemu-system-aarch64 -machine virt)
+  QEMU_CMD=(qemu-system-aarch64 -machine virt -m 4096 -smp "${VM_CPUS}")
   if [[ -r /dev/kvm ]]; then QEMU_CMD+=(-accel kvm -cpu host); else QEMU_CMD+=(-accel tcg -cpu cortex-a72); fi
-  QEMU_CMD+=(
-    -m 4096 -smp "${VM_CPUS}"
-    -drive "if=pflash,format=raw,readonly=on,file=${AAVMF_CODE}"
-    -drive "if=pflash,format=raw,file=${WORK_DIR}/AAVMF_VARS.fd"
-    -drive "if=none,id=hd0,file=${OVERLAY},format=qcow2" -device virtio-blk-pci,drive=hd0
-    -device virtio-scsi-pci,id=scsi0 -drive "if=none,id=cd0,file=${CIDATA_ISO},format=raw,readonly=on" -device scsi-cd,bus=scsi0.0,drive=cd0
-  )
+  QEMU_CMD+=(-drive "if=pflash,format=raw,readonly=on,file=${AAVMF_CODE}" -drive "if=pflash,format=raw,file=${WORK_DIR}/AAVMF_VARS.fd" -drive "if=none,id=hd0,file=${OVERLAY},format=qcow2" -device virtio-blk-pci,drive=hd0 -device virtio-scsi-pci,id=scsi0 -drive "if=none,id=cd0,file=${CIDATA_ISO},format=raw,readonly=on" -device scsi-cd,bus=scsi0.0,drive=cd0)
 fi
 QEMU_CMD+=(-nographic -no-reboot -monitor none -serial "file:${CONSOLE_LOG}")
 echo "[aerial-smoke] Booting ${ARCH} smoke VM (timeout=${TIMEOUT}s) from ${IMAGE_ABS}"

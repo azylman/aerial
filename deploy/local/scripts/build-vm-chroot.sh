@@ -15,9 +15,10 @@ done
 [[ -n "${OUTPUT}" ]] || OUTPUT="output-aerial-local-${ARCH}/aerial-k3s-${ARCH}.qcow2"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 SETUP_WIZARD_YAML="${REPO_ROOT}/k8s/bootstrap/setup-wizard.yaml"
+PREBOOT_FLUX_YAML="${REPO_ROOT}/k8s/bootstrap/preboot-flux.yaml"
 PROVISION_BASE="${REPO_ROOT}/deploy/packer/scripts/provision-base.sh"
 PROVISION_LOCAL="${REPO_ROOT}/deploy/local/packer/scripts/provision-local.sh"
-for f in "${SETUP_WIZARD_YAML}" "${PROVISION_BASE}" "${PROVISION_LOCAL}"; do
+for f in "${SETUP_WIZARD_YAML}" "${PREBOOT_FLUX_YAML}" "${PROVISION_BASE}" "${PROVISION_LOCAL}"; do
   [[ -f "${f}" ]] || { echo "[aerial-chroot] ERROR: missing ${f}" >&2; exit 1; }
 done
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/aerial-vm-chroot.XXXXXX")"
@@ -78,6 +79,7 @@ cp -L /etc/resolv.conf "${ROOTFS}/etc/resolv.conf"
 
 run_chroot() { chroot "${ROOTFS}" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive bash "$1"; }
 cp "${SETUP_WIZARD_YAML}" "${ROOTFS}/tmp/setup-wizard.yaml"
+cp "${PREBOOT_FLUX_YAML}" "${ROOTFS}/tmp/preboot-flux.yaml"
 cp "${PROVISION_BASE}" "${ROOTFS}/tmp/provision-base.sh"; chmod 0755 "${ROOTFS}/tmp/provision-base.sh"; run_chroot /tmp/provision-base.sh
 cp "${PROVISION_LOCAL}" "${ROOTFS}/tmp/provision-local.sh"; chmod 0755 "${ROOTFS}/tmp/provision-local.sh"; run_chroot /tmp/provision-local.sh
 rm -f "${ROOTFS}/tmp/provision-local.sh"
