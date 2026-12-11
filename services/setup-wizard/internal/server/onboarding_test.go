@@ -785,3 +785,77 @@ func TestServer_StatusClusterIDInfisicalReadyAndDay2Authority(t *testing.T) {
 		assert.Equal(t, false, keys["TAILSCALE_AUTHKEY"])
 	})
 }
+
+func TestServer_HydrateGitHubAppCreds_OutOfBandInfisicalRotation(t *testing.T) {
+	t.Parallel()
+
+	inf := &fakeInfisical{
+		projectID: "proj-1",
+		stored: map[string]string{
+			"GITHUB_APP_ID":              "42",
+			"GITHUB_APP_INSTALLATION_ID": "77",
+			"GITHUB_APP_PRIVATE_KEY":     "pem-v1",
+		},
+	}
+	s := NewServer(Deps{
+		Infisical:          inf,
+		InfisicalProjectID: "proj-1",
+		K8s: &fakeK8s{
+			wizardState: map[string][]byte{
+				"GITHUB_APP_HTML_URL": []byte("https://github.com/apps/aerial"),
+			},
+		},
+	})
+
+	appID, installID, pem1, htmlURL := s.hydrateGitHubAppCreds(t.Context())
+	assert.Equal(t, int64(42), appID)
+	assert.Equal(t, int64(77), installID)
+	assert.Equal(t, "pem-v1", pem1)
+	assert.Equal(t, "https://github.com/apps/aerial", htmlURL)
+
+	// Rotate GITHUB_APP_PRIVATE_KEY in Infisical without restarting Server.
+	inf.stored["GITHUB_APP_PRIVATE_KEY"] = "pem-v2"
+	appID, installID, pem2, htmlURL := s.hydrateGitHubAppCreds(t.Context())
+	assert.Equal(t, int64(42), appID)
+	assert.Equal(t, int64(77), installID)
+	assert.Equal(t, "pem-v2", pem2)
+	assert.Equal(t, "https://github.com/apps/aerial", htmlURL)
+}
+
+func TestServer_ResolvePRParams_OutOfBandInfisicalRotationAndRequestPrecedence(t *testing.T) {
+	t.Parallel()
+
+	inf := &fakeInfisical{
+		projectID: "proj-1",
+		stored: map[string]string{
+			"GITHUB_APP_ID":              "100",
+			"GITHUB_APP_INSTALLATION_ID": "200",
+			"GITHUB_APP_PRIVATE_KEY":     "pem-v1",
+		},
+	}
+	s := NewServer(Deps{Infisical: inf, InfisicalProjectID: "proj-1"})
+
+	p1 := s.resolvePRParams(t.Context(), configPRParams{})
+	assert.Equal(t, int64(100), p1.AppID)
+	assert.Equal(t, int64(200), p1.InstallationID)
+	assert.Equal(t, "pem-v1", p1.PrivateKeyPEM)
+
+	// Rotate GITHUB_APP_PRIVATE_KEY out-of-band in Infisical without restarting Server.
+	inf.stored["GITHUB_APP_PRIVATE_KEY"] = "pem-v2"
+	inf.stored["GITHUB_APP_INSTALLATION_ID"] = "201"
+
+	p2 := s.resolvePRParams(t.Context(), configPRParams{})
+	assert.Equal(t, int64(100), p2.AppID)
+	assert.Equal(t, int64(201), p2.InstallationID)
+	assert.Equal(t, "pem-v2", p2.PrivateKeyPEM)
+	assert.Equal(t, "pem-v2", s.storedAppPEM)
+
+	// Explicit request-supplied fields still take precedence over Infisical.
+	p3 := s.resolvePRParams(t.Context(), configPRParams{
+		AppID:         999,
+		PrivateKeyPEM: "pem-explicit",
+	})
+	assert.Equal(t, int64(999), p3.AppID)
+	assert.Equal(t, int64(201), p3.InstallationID)
+	assert.Equal(t, "pem-explicit", p3.PrivateKeyPEM)
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,8 +20,9 @@ const (
 
 // DesktopPrefs stores user-configurable desktop startup preferences.
 type DesktopPrefs struct {
-	LaunchAtLogin bool `json:"launch_at_login"`
-	AutoStartVM   bool `json:"auto_start_vm"`
+	LaunchAtLogin   bool            `json:"launch_at_login"`
+	AutoStartVM     bool            `json:"auto_start_vm"`
+	ResourceProfile ResourceProfile `json:"resource_profile,omitempty"`
 }
 
 // PrefsStore persists and loads DesktopPrefs.
@@ -53,7 +55,8 @@ func (s *FilePrefsStore) Load() (DesktopPrefs, error) {
 	}
 	var prefs DesktopPrefs
 	if err := json.Unmarshal(raw, &prefs); err != nil {
-		return DesktopPrefs{}, oops.In(errDomain).With("path", s.path).Wrapf(err, "parse preferences JSON")
+		slog.Warn("corrupt preferences JSON; falling back to defaults", "path", s.path, "error", err)
+		return DesktopPrefs{}, nil
 	}
 	return prefs, nil
 }
