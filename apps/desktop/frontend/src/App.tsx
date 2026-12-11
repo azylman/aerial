@@ -62,6 +62,19 @@ const LOGO_ICON = (
   </svg>
 );
 
+const HIDE_ICON = (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path d="M3 3.25H13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    <path
+      d="M8 12.75V6.25M8 6.25L4.75 9.5M8 6.25L11.25 9.5"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 export interface ProfileToggleProps {
   readonly onSelect: (profile: ResourceProfile) => void;
   readonly onRender?: (() => void) | undefined;
@@ -288,6 +301,16 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
     }
   }
 
+  async function handleHide() {
+    const store = useDesktopStore.getState();
+    store.setErrorMessage(null);
+    try {
+      await bridge.hide();
+    } catch (err: unknown) {
+      store.setErrorMessage(err instanceof Error ? err.message : 'Failed to hide Aerial');
+    }
+  }
+
   async function handleQuit() {
     const store = useDesktopStore.getState();
     store.setErrorMessage(null);
@@ -297,6 +320,23 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
       store.setErrorMessage(err instanceof Error ? err.message : 'Failed to quit Aerial');
     }
   }
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') {
+        return;
+      }
+      if (confirmReset) {
+        setConfirmReset(false);
+        return;
+      }
+      void handleHide();
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [confirmReset, bridge]);
 
   const isRunning = status.state === 'running';
   const isBusy = busyAction !== null;
@@ -311,10 +351,22 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
           {LOGO_ICON}
           <h1 className="app-title">Aerial</h1>
         </div>
-        <span className="status-badge" data-state={badgeState} role="status">
-          <span className="status-dot" aria-hidden="true" />
-          <span>{badgeLabel}</span>
-        </span>
+        <div className="header-right">
+          <span className="status-badge" data-state={badgeState} role="status">
+            <span className="status-dot" aria-hidden="true" />
+            <span>{badgeLabel}</span>
+          </span>
+          <button
+            type="button"
+            className="btn tray-hide-btn"
+            aria-label="Hide to menu bar"
+            title="Hide to menu bar (Esc)"
+            onClick={() => void handleHide()}
+          >
+            {HIDE_ICON}
+            <span>Hide</span>
+          </button>
+        </div>
       </header>
 
       {errorMessage ? (

@@ -87,6 +87,7 @@ type DesktopServiceConfig struct {
 	Emitter        EventEmitter
 	OpenBrowser    BrowserOpener
 	Quitter        func()
+	Hider          func()
 	PrefsStore     PrefsStore
 	LaunchAgent    LaunchAgentManager
 	DesktopVersion string
@@ -111,6 +112,7 @@ type DesktopService struct {
 	emitter     EventEmitter
 	openBrowser BrowserOpener
 	quitter     func()
+	hider       func()
 	profile     ResourceProfile
 	prefs       DesktopPrefs
 	vmCfg       vm.VMConfig
@@ -159,6 +161,7 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 		emitter:        cfg.Emitter,
 		openBrowser:    cfg.OpenBrowser,
 		quitter:        cfg.Quitter,
+		hider:          cfg.Hider,
 		desktopVersion: strings.TrimSpace(cfg.DesktopVersion),
 		releaseVersion: strings.TrimSpace(cfg.ReleaseVersion),
 		imageDir:       strings.TrimSpace(cfg.ImageDir),
@@ -198,6 +201,13 @@ func (s *DesktopService) SetQuitter(quitter func()) {
 	s.mu.Unlock()
 }
 
+// SetHider attaches or replaces the window hide callback (used during Wails bootstrap).
+func (s *DesktopService) SetHider(hider func()) {
+	s.mu.Lock()
+	s.hider = hider
+	s.mu.Unlock()
+}
+
 // VersionInfo returns the desktop app and VM image versions.
 func (s *DesktopService) VersionInfo() VersionInfo {
 	return VersionInfo{
@@ -215,6 +225,18 @@ func (s *DesktopService) Quit() error {
 		return oops.In(errDomain).New("quitter is not configured")
 	}
 	quitter()
+	return nil
+}
+
+// Hide hides the desktop popover window back to the system tray via the configured hider callback.
+func (s *DesktopService) Hide() error {
+	s.mu.RLock()
+	hider := s.hider
+	s.mu.RUnlock()
+	if hider == nil {
+		return oops.In(errDomain).New("hider is not configured")
+	}
+	hider()
 	return nil
 }
 

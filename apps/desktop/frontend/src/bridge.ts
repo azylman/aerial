@@ -185,6 +185,9 @@ export const defaultDesktopBridge: DesktopBridge = {
     const raw = await callBackend('SetPreferences', prefs);
     return parseDesktopPrefs(raw);
   },
+  async hide() {
+    await callBackend('Hide');
+  },
   async quit() {
     await callBackend('Quit');
   },
