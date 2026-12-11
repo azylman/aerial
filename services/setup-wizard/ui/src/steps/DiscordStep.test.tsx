@@ -840,4 +840,61 @@ describe('DiscordStep', () => {
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
     expect(screen.getByLabelText('Discord Bot Token')).toBeTruthy();
   });
+
+  it('syncs guild_id and channel metadata into status.discord_channel on dropdown select and resolve', async () => {
+    useWizardStore.setState({
+      status: {
+        mode: 'first_boot',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_bot: { id: '123', username: 'aerial_bot' },
+      },
+      discordChannelId: '',
+      discordChannelName: '',
+    });
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/discord/channels')) {
+        return new Response(
+          JSON.stringify({
+            channels: [
+              {
+                id: '123456789012345678',
+                name: 'aerial-dev',
+                guild_id: '987654321098765432',
+                guild_name: 'Asticassia',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          id: '123456789012345678',
+          name: 'aerial-dev',
+          guild_id: '987654321098765432',
+          guild_name: 'Asticassia',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Default Discord Channel')).toBeTruthy();
+    });
+
+    fireEvent.change(screen.getByLabelText('Default Discord Channel'), {
+      target: { value: '123456789012345678' },
+    });
+
+    expect(useWizardStore.getState().status?.discord_channel).toEqual({
+      id: '123456789012345678',
+      name: 'aerial-dev',
+      guild_id: '987654321098765432',
+      guild_name: 'Asticassia',
+    });
+  });
 });

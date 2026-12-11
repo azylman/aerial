@@ -1,14 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiClient } from '../api/client';
 import {
+  canNavigateToStep,
   computeInitialStep,
   deriveCompletedSteps,
   parseStepFromSearch,
   readStoredQueueIndex,
+  readStoredSavedAddons,
   readStoredSelectedAddons,
   safeLocalStorageGet,
   safeLocalStorageRemove,
   safeLocalStorageSet,
+  syncStepQueryParam,
   useWizardStore,
 } from './wizardStore';
 
@@ -26,6 +29,7 @@ describe('wizardStore', () => {
       discordChannelId: '',
       discordChannelName: '',
       selectedAddons: [],
+      savedAddons: {},
       theme: 'dark',
       banner: null,
     });
@@ -472,5 +476,106 @@ describe('wizardStore', () => {
       setSpy.mockRestore();
       removeSpy.mockRestore();
     }
+  });
+
+  it('pushes history on setStep when step changes, clears banner, and uses replaceState when unchanged', () => {
+    const pushSpy = vi.spyOn(window.history, 'pushState');
+    const replaceSpy = vi.spyOn(window.history, 'replaceState');
+    try {
+      useWizardStore.setState({
+        currentStep: 2,
+        banner: { variant: 'error', message: 'Stale error' },
+      });
+      syncStepQueryParam(2);
+      pushSpy.mockClear();
+      replaceSpy.mockClear();
+
+      useWizardStore.getState().setStep(3);
+      expect(useWizardStore.getState().currentStep).toBe(3);
+      expect(useWizardStore.getState().banner).toBeNull();
+      expect(window.location.search).toBe('?step=3');
+      expect(pushSpy).toHaveBeenCalledTimes(1);
+
+      // Calling setStep with the same step does not push a duplicate history entry.
+      useWizardStore.setState({ banner: { variant: 'info', message: 'Keep me' } });
+      useWizardStore.getState().setStep(3);
+      expect(pushSpy).toHaveBeenCalledTimes(1);
+      expect(replaceSpy).toHaveBeenCalledTimes(1);
+      expect(useWizardStore.getState().banner?.message).toBe('Keep me');
+    } finally {
+      pushSpy.mockRestore();
+      replaceSpy.mockRestore();
+    }
+  });
+
+  it('canNavigateToStep enforces prerequisites in first_boot and unlocks all steps in day2', () => {
+    const noneDone = deriveCompletedSteps(null);
+    expect(canNavigateToStep(1, noneDone, 'first_boot')).toBe(true);
+    expect(canNavigateToStep(2, noneDone, 'first_boot')).toBe(true);
+    expect(canNavigateToStep(3, noneDone, 'first_boot')).toBe(false);
+    expect(canNavigateToStep(4, noneDone, 'first_boot')).toBe(false);
+    expect(canNavigateToStep(8, noneDone, 'first_boot')).toBe(false);
+
+    // Day-2 mode allows jumping anywhere.
+    expect(canNavigateToStep(8, noneDone, 'day2')).toBe(true);
+    expect(canNavigateToStep(4, noneDone, 'day2')).toBe(true);
+
+    // Discord done unlocks step 3, but not 4-8 until repo is done.
+    const discordOnly = { ...noneDone, 2: true };
+    expect(canNavigateToStep(3, discordOnly, 'first_boot')).toBe(true);
+    expect(canNavigateToStep(4, discordOnly, 'first_boot')).toBe(false);
+
+    // Discord + repo done unlocks 4-8.
+    const discordAndRepo = { ...noneDone, 2: true, 3: true };
+    expect(canNavigateToStep(4, discordAndRepo, 'first_boot')).toBe(true);
+    expect(canNavigateToStep(8, discordAndRepo, 'first_boot')).toBe(true);
+
+    // Already-completed or current step is always reachable.
+    expect(canNavigateToStep(6, { ...noneDone, 6: true }, 'first_boot')).toBe(true);
+    expect(canNavigateToStep(5, noneDone, 'first_boot', 5)).toBe(true);
+  });
+
+  it('setDiscordChannel syncs guild_id and channel metadata into status.discord_channel and localStorage', () => {
+    useWizardStore.getState().setDiscordChannel({
+      id: '123456789012345678',
+      name: '#aerial-dev',
+      guild_id: '987654321098765432',
+      guild_name: 'Asticassia',
+    });
+
+    const state = useWizardStore.getState();
+    expect(state.discordChannelId).toBe('123456789012345678');
+    expect(state.discordChannelName).toBe('aerial-dev');
+    expect(state.status?.discord_channel).toEqual({
+      id: '123456789012345678',
+      name: 'aerial-dev',
+      guild_id: '987654321098765432',
+      guild_name: 'Asticassia',
+    });
+    expect(window.localStorage.getItem('aerial-setup-discord-channel-id')).toBe('123456789012345678');
+    expect(window.localStorage.getItem('aerial-setup-discord-channel-name')).toBe('aerial-dev');
+
+    // Empty fields and omitted guild metadata are handled cleanly.
+    useWizardStore.getState().setDiscordChannel({ id: '   ', name: '   ' });
+    expect(useWizardStore.getState().status?.discord_channel).toEqual({ id: '', name: '' });
+  });
+
+  it('persists and reads savedAddons safely from localStorage', () => {
+    expect(readStoredSavedAddons()).toEqual({});
+    window.localStorage.setItem('aerial-setup-saved-addons', 'not-json');
+    expect(readStoredSavedAddons()).toEqual({});
+    window.localStorage.setItem('aerial-setup-saved-addons', JSON.stringify(['not', 'object']));
+    expect(readStoredSavedAddons()).toEqual({});
+    window.localStorage.setItem(
+      'aerial-setup-saved-addons',
+      JSON.stringify({ google: true, skipped: false, '   ': true }),
+    );
+    expect(readStoredSavedAddons()).toEqual({ google: true });
+
+    useWizardStore.getState().markAddonSaved('   ');
+    useWizardStore.getState().markAddonSaved('google');
+    useWizardStore.getState().markAddonSaved('cloudflare');
+    expect(useWizardStore.getState().savedAddons).toEqual({ google: true, cloudflare: true });
+    expect(readStoredSavedAddons()).toEqual({ google: true, cloudflare: true });
   });
 });

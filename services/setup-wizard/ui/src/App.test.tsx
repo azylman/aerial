@@ -127,4 +127,87 @@ describe('App', () => {
       expect(screen.getByRole('heading', { name: "Hello. Let's set up your assistant." })).toBeTruthy();
     });
   });
+
+  it('syncs currentStep and clears banner on browser popstate without pushing duplicate history', async () => {
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        new Response(
+          JSON.stringify({
+            mode: 'day2',
+            configured_keys: { DISCORD_BOT_TOKEN: true, GITHUB_APP_PRIVATE_KEY: true },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    });
+    useWizardStore.getState().setApiClient(client);
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Choose Your AI Brain' })).toBeTruthy();
+    });
+
+    useWizardStore.getState().setBanner({ variant: 'error', message: 'Transient error' });
+    const pushSpy = vi.spyOn(window.history, 'pushState');
+    try {
+      window.history.replaceState(null, '', '/setup/?step=2');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
+      });
+      expect(useWizardStore.getState().currentStep).toBe(2);
+      expect(useWizardStore.getState().banner).toBeNull();
+      expect(pushSpy).not.toHaveBeenCalled();
+
+      // Same-step and missing-step popstate events are no-ops.
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      window.history.replaceState(null, '', '/setup/');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      expect(useWizardStore.getState().currentStep).toBe(2);
+    } finally {
+      pushSpy.mockRestore();
+    }
+  });
+
+  it('gates TopChrome step dots in first_boot mode with descriptive tooltips', async () => {
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        new Response(JSON.stringify({ mode: 'first_boot', configured_keys: {} }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    });
+    useWizardStore.getState().setApiClient(client);
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: "Hello. Let's set up your assistant." })).toBeTruthy();
+    });
+
+    const nav = screen.getByRole('navigation');
+    const welcomeBtn = within(nav).getByRole('button', { name: /Welcome/i }) as HTMLButtonElement;
+    const discordBtn = within(nav).getByRole('button', { name: /Discord/i }) as HTMLButtonElement;
+    const repoBtn = within(nav).getByRole('button', { name: /Repo/i }) as HTMLButtonElement;
+    const enginesBtn = within(nav).getByRole('button', { name: /Engines/i }) as HTMLButtonElement;
+
+    expect(welcomeBtn.disabled).toBe(false);
+    expect(discordBtn.disabled).toBe(false);
+    expect(repoBtn.disabled).toBe(true);
+    expect(repoBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(repoBtn.title).toContain('Discord Bot');
+    expect(enginesBtn.disabled).toBe(true);
+    expect(enginesBtn.title).toContain('Config Repository');
+
+    // Once Discord is done, Repo unlocks and Engines tooltip asks for Config Repository only.
+    useWizardStore.setState({
+      completedSteps: { ...useWizardStore.getState().completedSteps, 2: true },
+    });
+    await waitFor(() => {
+      expect(repoBtn.disabled).toBe(false);
+    });
+    expect(enginesBtn.disabled).toBe(true);
+    expect(enginesBtn.title).toBe('Complete Config Repository setup first');
+  });
 });

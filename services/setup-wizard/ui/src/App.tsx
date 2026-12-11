@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { StatusBanner } from './components/StatusBanner';
 import { TopChrome } from './components/TopChrome';
-import { useWizardStore, type WizardStepId } from './store/wizardStore';
+import { parseStepFromSearch, useWizardStore, type WizardStepId } from './store/wizardStore';
 
 const WelcomeStep = lazy(() => import('./steps/WelcomeStep'));
 const DiscordStep = lazy(() => import('./steps/DiscordStep'));
@@ -48,6 +48,21 @@ export function App() {
   useEffect(() => {
     void hydrate({ respectQueryStep: true });
   }, [hydrate]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const step = parseStepFromSearch(window.location.search);
+      if (step !== null) {
+        useWizardStore.setState((prev) =>
+          prev.currentStep === step ? prev : { currentStep: step, banner: null },
+        );
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, []);
 
   return (
     <div className="wizard-shell">

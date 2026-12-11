@@ -14,6 +14,26 @@ import {
 import './core-steps.css';
 
 const ACTIVE_CLI_LOGIN_KEY = 'aerial-setup-active-cli-login';
+const SELECTED_ENGINE_KEY = 'aerial-setup-selected-engine';
+const SELECTED_MODELS_KEY = 'aerial-setup-selected-models';
+
+function readStoredModels(): Record<string, string> {
+  const raw = safeLocalStorageGet(SELECTED_MODELS_KEY);
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'string' && v.trim()) {
+        out[k] = v;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
 
 const BRAIN_HERO_ICON = (
   <svg
@@ -90,16 +110,32 @@ export default function EnginesStep() {
       try {
         const res = await apiClient.listEngines();
         setEngines(res.engines);
+        const storedModels = readStoredModels();
         const initialModels: Record<string, string> = {};
         for (const eng of res.engines) {
-          const fallback = eng.default_model ?? eng.models[0]?.id;
+          const persistedModel = storedModels[eng.id];
+          const validPersisted =
+            persistedModel && eng.models.some((m) => m.id === persistedModel)
+              ? persistedModel
+              : undefined;
+          const fallback = validPersisted ?? eng.default_model ?? eng.models[0]?.id;
           if (fallback) {
             initialModels[eng.id] = fallback;
           }
         }
         setSelectedModels(initialModels);
-        if (res.engines[0]) {
-          setSelectedEngineId((prev) => prev || res.engines[0]!.id);
+        const storedEngineId = safeLocalStorageGet(SELECTED_ENGINE_KEY)?.trim() || '';
+        const hasStoredEngine =
+          storedEngineId !== '' && res.engines.some((e) => e.id === storedEngineId);
+        const configuredKeys = useWizardStore.getState().status?.configured_keys ?? {};
+        const configuredEngine = res.engines.find((e) =>
+          e.secret_keys.some((k) => Boolean(configuredKeys[k])),
+        );
+        const preferredEngineId = hasStoredEngine
+          ? storedEngineId
+          : configuredEngine?.id ?? res.engines[0]?.id ?? '';
+        if (preferredEngineId) {
+          setSelectedEngineId((prev) => prev || preferredEngineId);
         }
       } catch (err: unknown) {
         setFeedback({ variant: 'error', message: formatErr(err) });
@@ -402,7 +438,10 @@ export default function EnginesStep() {
                   role="radio"
                   aria-checked={isSelected}
                   className={`engine-radio-card${isSelected ? ' selected' : ''}`}
-                  onClick={() => setSelectedEngineId(engine.id)}
+                  onClick={() => {
+                    safeLocalStorageSet(SELECTED_ENGINE_KEY, engine.id);
+                    setSelectedEngineId(engine.id);
+                  }}
                 >
                   <div className="engine-card-main">
                     <span className="engine-icon" aria-hidden="true">
@@ -605,12 +644,17 @@ export default function EnginesStep() {
                   <select
                     id={`model-${selectedEngine.id}`}
                     value={selectedModels[selectedEngine.id] ?? ''}
-                    onChange={(e) =>
-                      setSelectedModels((prev) => ({
-                        ...prev,
-                        [selectedEngine.id]: e.target.value,
-                      }))
-                    }
+                    onChange={(e) => {
+                      const nextModel = e.target.value;
+                      setSelectedModels((prev) => {
+                        const next = {
+                          ...prev,
+                          [selectedEngine.id]: nextModel,
+                        };
+                        safeLocalStorageSet(SELECTED_MODELS_KEY, JSON.stringify(next));
+                        return next;
+                      });
+                    }}
                   >
                     {selectedEngine.models.map((m) => (
                       <option key={m.id} value={m.id}>

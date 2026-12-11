@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { createApiClient, type SetupApiClient } from '../api/client';
-import type { StatusResponse } from '../api/schemas';
+import type { DiscordChannelInfo, StatusResponse } from '../api/schemas';
 
 export type WizardStepId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export type ThemeMode = 'dark' | 'light';
@@ -59,6 +59,7 @@ const DISCORD_CHANNEL_NAME_KEY = 'aerial-setup-discord-channel-name';
 const FUNNEL_SKIPPED_KEY = 'aerial-setup-funnel-skipped';
 const SELECTED_ADDONS_KEY = 'aerial-setup-selected-addons';
 const ADDON_QUEUE_INDEX_KEY = 'aerial-setup-addon-queue-index';
+const SAVED_ADDONS_KEY = 'aerial-setup-saved-addons';
 const THEME_STORAGE_KEY = 'aerial-theme';
 const DISCORD_SNOWFLAKE_RE = /^\d{17,20}$/;
 
@@ -92,11 +93,32 @@ export function parseStepFromSearch(search: string): WizardStepId | null {
   return null;
 }
 
-export function syncStepQueryParam(step: WizardStepId): void {
+export function syncStepQueryParam(step: WizardStepId, opts?: { push?: boolean }): void {
   if (typeof window === 'undefined') return;
   const url = new URL(window.location.href);
-  url.searchParams.set('step', String(step));
-  window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+  const nextStepStr = String(step);
+  const changed = url.searchParams.get('step') !== nextStepStr;
+  url.searchParams.set('step', nextStepStr);
+  const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+  if (opts?.push && changed) {
+    window.history.pushState({ step }, '', nextUrl);
+  } else {
+    window.history.replaceState({ step }, '', nextUrl);
+  }
+}
+
+export function canNavigateToStep(
+  targetStep: WizardStepId,
+  completedSteps: Record<WizardStepId, boolean>,
+  mode?: string,
+  currentStep?: WizardStepId,
+): boolean {
+  if (mode === 'day2') return true;
+  if (completedSteps[targetStep]) return true;
+  if (currentStep !== undefined && targetStep === currentStep) return true;
+  if (targetStep <= 2) return true;
+  if (targetStep === 3) return Boolean(completedSteps[2]);
+  return Boolean(completedSteps[2] && completedSteps[3]);
 }
 
 export function deriveCompletedSteps(status: StatusResponse | null): Record<WizardStepId, boolean> {
@@ -188,6 +210,24 @@ export function readStoredQueueIndex(): number {
   return Number.isInteger(parsed) && parsed >= 0 ? parsed : 0;
 }
 
+export function readStoredSavedAddons(): Record<string, boolean> {
+  const raw = safeLocalStorageGet(SAVED_ADDONS_KEY);
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (v === true && k.trim().length > 0) {
+        out[k] = true;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 function readInitialTheme(): ThemeMode {
   if (typeof document !== 'undefined' && document.documentElement.dataset['theme'] === 'light') {
     return 'light';
@@ -223,6 +263,7 @@ export interface WizardState {
   discordChannelName: string;
   selectedAddons: string[];
   addonQueueIndex: number;
+  savedAddons: Record<string, boolean>;
   theme: ThemeMode;
   banner: BannerState | null;
   apiClient: SetupApiClient;
@@ -234,8 +275,10 @@ export interface WizardState {
   setTimezone: (timezone: string) => void;
   setDiscordChannelId: (channelId: string) => void;
   setDiscordChannelName: (name: string) => void;
+  setDiscordChannel: (channel: DiscordChannelInfo) => void;
   setSelectedAddons: (addons: string[]) => void;
   setAddonQueueIndex: (index: number) => void;
+  markAddonSaved: (addon: string) => void;
   setFunnelFqdn: (fqdn: string) => void;
   markFunnelSkipped: () => void;
   toggleTheme: () => void;
@@ -258,6 +301,7 @@ export const useWizardStore = create<WizardState>()((set, get) => {
     discordChannelName: safeLocalStorageGet(DISCORD_CHANNEL_NAME_KEY)?.trim() || '',
     selectedAddons: readStoredSelectedAddons(),
     addonQueueIndex: readStoredQueueIndex(),
+    savedAddons: readStoredSavedAddons(),
     theme: readInitialTheme(),
     banner: null,
     apiClient: defaultClient,
@@ -317,7 +361,12 @@ export const useWizardStore = create<WizardState>()((set, get) => {
             .apiClient.resolveDiscordChannel(currentChannelId)
             .then((info) => {
               if (get().discordChannelId.trim() === currentChannelId && info.name.trim()) {
-                get().setDiscordChannelName(info.name);
+                get().setDiscordChannel({
+                  id: info.id || currentChannelId,
+                  name: info.name,
+                  ...(info.guild_id ? { guild_id: info.guild_id } : {}),
+                  ...(info.guild_name ? { guild_name: info.guild_name } : {}),
+                });
               }
             })
             .catch(() => {
@@ -362,8 +411,13 @@ export const useWizardStore = create<WizardState>()((set, get) => {
     },
 
     setStep(step: WizardStepId): void {
-      syncStepQueryParam(step);
-      set({ currentStep: step });
+      const changed = step !== get().currentStep;
+      syncStepQueryParam(step, { push: changed });
+      if (changed) {
+        set({ currentStep: step, banner: null });
+      } else {
+        set({ currentStep: step });
+      }
     },
 
     setAssistantName(name: string): void {
@@ -414,6 +468,32 @@ export const useWizardStore = create<WizardState>()((set, get) => {
       set({ discordChannelName: cleaned });
     },
 
+    setDiscordChannel(channel: DiscordChannelInfo): void {
+      const id = channel.id.trim();
+      const name = channel.name.trim().replace(/^#+/, '');
+      const guildId = channel.guild_id?.trim() || undefined;
+      const guildName = channel.guild_name?.trim() || undefined;
+      if (id) {
+        safeLocalStorageSet(DISCORD_CHANNEL_ID_KEY, id);
+      }
+      if (name) {
+        safeLocalStorageSet(DISCORD_CHANNEL_NAME_KEY, name);
+      }
+      set((prev) => ({
+        ...(id ? { discordChannelId: id } : {}),
+        ...(name ? { discordChannelName: name } : {}),
+        status: {
+          ...(prev.status ?? { mode: 'first_boot' as const }),
+          discord_channel: {
+            id,
+            name,
+            ...(guildId ? { guild_id: guildId } : {}),
+            ...(guildName ? { guild_name: guildName } : {}),
+          },
+        },
+      }));
+    },
+
     setSelectedAddons(addons: string[]): void {
       const next = [...addons];
       if (next.length > 0) {
@@ -430,6 +510,14 @@ export const useWizardStore = create<WizardState>()((set, get) => {
       const safe = Number.isInteger(index) && index >= 0 ? index : 0;
       safeLocalStorageSet(ADDON_QUEUE_INDEX_KEY, String(safe));
       set({ addonQueueIndex: safe });
+    },
+
+    markAddonSaved(addon: string): void {
+      const cleaned = addon.trim();
+      if (!cleaned) return;
+      const next = { ...get().savedAddons, [cleaned]: true };
+      safeLocalStorageSet(SAVED_ADDONS_KEY, JSON.stringify(next));
+      set({ savedAddons: next });
     },
 
     setFunnelFqdn(fqdn: string): void {

@@ -89,6 +89,8 @@ describe('EnginesStep', () => {
       expect(screen.getByText('Antigravity')).toBeTruthy();
     });
     expect(screen.getByText('Configured')).toBeTruthy();
+    // Configured engine (Claude Code) is selected by default; switch to Antigravity to test model list and manual save.
+    fireEvent.click(screen.getByRole('radio', { name: /Antigravity/i }));
     expect(screen.getByRole('option', { name: 'Gemini 4 Neon (Medium)' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Gemini 4 Neon (High)' })).toBeTruthy();
 
@@ -219,8 +221,10 @@ describe('EnginesStep', () => {
     render(<EnginesStep />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Sign in with Browser' })).toBeTruthy();
+      expect(screen.getByRole('radio', { name: /Antigravity/i })).toBeTruthy();
     });
+    fireEvent.click(screen.getByRole('radio', { name: /Antigravity/i }));
+    expect(screen.getByRole('button', { name: 'Sign in with Browser' })).toBeTruthy();
 
     vi.useFakeTimers();
 
@@ -317,8 +321,10 @@ describe('EnginesStep', () => {
     render(<EnginesStep />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Sign in with Browser' })).toBeTruthy();
+      expect(screen.getByRole('radio', { name: /Antigravity/i })).toBeTruthy();
     });
+    fireEvent.click(screen.getByRole('radio', { name: /Antigravity/i }));
+    expect(screen.getByRole('button', { name: 'Sign in with Browser' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
     await waitFor(() => {
@@ -546,8 +552,10 @@ describe('EnginesStep', () => {
     render(<EnginesStep />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Sign in with Browser' })).toBeTruthy();
+      expect(screen.getByRole('radio', { name: /Antigravity/i })).toBeTruthy();
     });
+    fireEvent.click(screen.getByRole('radio', { name: /Antigravity/i }));
+    expect(screen.getByRole('button', { name: 'Sign in with Browser' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
     expect(screen.getByRole('button', { name: 'Starting Sign-In…' })).toBeTruthy();
@@ -757,8 +765,10 @@ describe('EnginesStep', () => {
 
       render(<EnginesStep />);
       await waitFor(() => {
-        expect(screen.getByRole('button', { name: 'Sign in with Browser' })).toBeTruthy();
+        expect(screen.getByRole('radio', { name: /Antigravity/i })).toBeTruthy();
       });
+      fireEvent.click(screen.getByRole('radio', { name: /Antigravity/i }));
+      expect(screen.getByRole('button', { name: 'Sign in with Browser' })).toBeTruthy();
 
       fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
       await waitFor(() => {
@@ -778,5 +788,60 @@ describe('EnginesStep', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('persists selectedEngineId and selectedModels in localStorage and prefers configured engine when unpersisted', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(JSON.stringify(SAMPLE_ENGINES), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    // With CLAUDE_CODE_OAUTH_TOKEN configured and nothing in localStorage, Claude Code is selected by default.
+    const { unmount } = render(<EnginesStep />);
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: /Claude Code/i }).getAttribute('aria-checked')).toBe('true');
+    });
+
+    // Switch to Antigravity and pick a non-default model.
+    fireEvent.click(screen.getByRole('radio', { name: /Antigravity/i }));
+    fireEvent.change(screen.getByLabelText('Default Model'), {
+      target: { value: 'gemini-4-neon-high' },
+    });
+    expect(window.localStorage.getItem('aerial-setup-selected-engine')).toBe('agy');
+    expect(JSON.parse(window.localStorage.getItem('aerial-setup-selected-models') ?? '{}')).toMatchObject({
+      agy: 'gemini-4-neon-high',
+    });
+
+    // Remounting restores the persisted engine and model over the configured engine default.
+    unmount();
+    const { unmount: unmount2 } = render(<EnginesStep />);
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: /Antigravity/i }).getAttribute('aria-checked')).toBe('true');
+    });
+    expect((screen.getByLabelText('Default Model') as HTMLSelectElement).value).toBe(
+      'gemini-4-neon-high',
+    );
+
+    // Corrupt or non-object stored models fall back cleanly to defaults.
+    unmount2();
+    window.localStorage.setItem('aerial-setup-selected-models', 'not-json');
+    const { unmount: unmount3 } = render(<EnginesStep />);
+    await waitFor(() => {
+      expect((screen.getByLabelText('Default Model') as HTMLSelectElement).value).toBe(
+        'gemini-4-neon-medium',
+      );
+    });
+
+    unmount3();
+    window.localStorage.setItem('aerial-setup-selected-models', JSON.stringify(['invalid']));
+    render(<EnginesStep />);
+    await waitFor(() => {
+      expect((screen.getByLabelText('Default Model') as HTMLSelectElement).value).toBe(
+        'gemini-4-neon-medium',
+      );
+    });
   });
 });
