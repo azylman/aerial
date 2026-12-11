@@ -127,26 +127,32 @@ describe('FunnelStep', () => {
       'https://tailscale.com/docs/features/tailscale-funnel',
     );
 
-    // Empty submit shows validation error
-    fireEvent.click(screen.getByRole('button', { name: 'Enable Tailscale Funnel' }));
-    expect(screen.getByRole('alert').textContent).toContain('Enter a Tailscale auth key');
-    expect(configureAddon).not.toHaveBeenCalled();
+    // Unconfigured and empty shows only Skip for now → (no Enable Tailscale Funnel)
+    expect(screen.getByRole('button', { name: 'Skip for now →' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Enable Tailscale Funnel' })).toBeNull();
 
     const keyInput = screen.getByLabelText('Tailscale Auth Key') as HTMLInputElement;
 
-    // Wrong key type shows inline error and disables submit
+    // Direct empty form submit still shows validation error
+    fireEvent.submit(keyInput.closest('form')!);
+    expect(screen.getByRole('alert').textContent).toContain('Enter a Tailscale auth key');
+    expect(configureAddon).not.toHaveBeenCalled();
+
+    // Wrong key type flips to disabled Enable Tailscale Funnel and shows inline error
     fireEvent.change(keyInput, { target: { value: API_TEST_KEY } });
     expect(screen.getByRole('alert').textContent).toContain('Tailscale API key');
     expect(keyInput.className).toContain('form-input-danger');
+    expect(screen.queryByRole('button', { name: 'Skip for now →' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Enable Tailscale Funnel' }) as HTMLButtonElement).disabled).toBe(true);
     // Direct form submit while invalid is also rejected
     fireEvent.submit(keyInput.closest('form')!);
     expect(configureAddon).not.toHaveBeenCalled();
 
-    // Valid key turns input green inline
+    // Valid key turns input green inline and enables Enable Tailscale Funnel
     fireEvent.change(keyInput, { target: { value: VALID_TEST_KEY } });
     expect(keyInput.className).toContain('form-input-ok');
     expect(screen.getByText('Valid format')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Enable Tailscale Funnel' }) as HTMLButtonElement).disabled).toBe(false);
 
     fireEvent.change(screen.getByLabelText('Funnel Hostname (optional)'), {
       target: { value: 'my-aerial' },
@@ -241,7 +247,9 @@ describe('FunnelStep', () => {
     const keyInput = screen.getByLabelText('Tailscale Auth Key') as HTMLInputElement;
     expect(keyInput.value).toBe('');
     expect(screen.queryByText('Works without Funnel')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save Auth Key' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Skip for now →' })).toBeNull();
 
     fireEvent.change(keyInput, { target: { value: VALID_TEST_KEY } });
     expect(screen.getByText(/click Save Auth Key to save/)).toBeTruthy();
