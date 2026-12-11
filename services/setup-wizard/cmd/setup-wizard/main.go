@@ -125,7 +125,7 @@ func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server
 		GitHubAppID:             appID,
 		GitHubAppInstallationID: installID,
 		GitHubAppPrivateKeyPEM:  strings.TrimSpace(getenv("GITHUB_APP_PRIVATE_KEY")),
-		LookupFunnelHost:        net.DefaultResolver.LookupHost,
+		LookupFunnelHost:        server.NewPublicFunnelLookup(nil),
 	}
 }
 

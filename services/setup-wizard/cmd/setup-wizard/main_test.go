@@ -70,6 +70,7 @@ func TestBuildDeps_EnvParsing(t *testing.T) {
 	assert.Equal(t, int64(42), deps.GitHubAppID)
 	assert.Equal(t, int64(77), deps.GitHubAppInstallationID)
 	assert.Equal(t, "PEM-VALUE", deps.GitHubAppPrivateKeyPEM)
+	assert.NotNil(t, deps.LookupFunnelHost)
 	assert.Equal(t, ":8090", resolveAddr(func(string) string { return "" }))
 	assert.Equal(t, "127.0.0.1:9000", resolveAddr(func(string) string { return "127.0.0.1:9000" }))
 	assert.NoError(t, filterServeErr(nil))
