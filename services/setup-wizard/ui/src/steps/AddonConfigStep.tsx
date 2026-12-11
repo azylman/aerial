@@ -275,6 +275,7 @@ export default function AddonConfigStep() {
 
   const activeAddonForEffect = selectedAddons[Math.min(queueIndex, Math.max(selectedAddons.length - 1, 0))] ?? '';
   const googleOAuthConnected = Boolean(status?.google_oauth_connected);
+  const prevGoogleOAuthConnectedRef = useRef(googleOAuthConnected);
   const googleCredentialsSaved =
     submitState.kind === 'success' || Boolean(status?.configured_keys?.['GOOGLE_OAUTH_CLIENT_SECRET']);
 
@@ -305,7 +306,9 @@ export default function AddonConfigStep() {
   }, [activeAddonForEffect, googleCredentialsSaved, googleOAuthConnected, refreshStatus]);
 
   useEffect(() => {
-    if (googleOAuthConnected && googleAuthState.kind === 'ready') {
+    const transitionedToConnected = !prevGoogleOAuthConnectedRef.current && googleOAuthConnected;
+    prevGoogleOAuthConnectedRef.current = googleOAuthConnected;
+    if (transitionedToConnected && googleAuthState.kind === 'ready') {
       setGoogleAuthState({ kind: 'idle' });
     }
   }, [googleOAuthConnected, googleAuthState.kind]);
