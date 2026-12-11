@@ -60,6 +60,9 @@ func ResolveDeployDispatchDecision(s *PRState, ev PREvent) (DeployDispatchDecisi
 	if !ev.Sweep && !s.DeploySuccessDue(ev.JobName) {
 		return out, nil
 	}
+	if ev.Sweep && len(s.ReleaseWorkflows) > 0 && !s.allReleaseWorkflowsComplete(ev.JobName) {
+		return out, nil
+	}
 	if s.WasEffectDispatched(key) {
 		out.Deduped = true
 		return out, nil

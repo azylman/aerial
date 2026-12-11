@@ -156,15 +156,18 @@ func assertDeployPublishedState(t *testing.T, s *PRState, evHead, evJob string, 
 func TestResolveDeployDispatchDecision_Sweep(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name              string
-		terminal          TerminalState
-		status            string
-		recordDispatch    bool
-		sweep             bool
-		evMerge           string
-		wantDisposition   EventDisposition
-		wantShouldPublish bool
-		wantDeduped       bool
+		name                      string
+		terminal                  TerminalState
+		status                    string
+		recordDispatch            bool
+		sweep                     bool
+		evMerge                   string
+		evJob                     string
+		releaseWorkflows          []string
+		completedReleaseWorkflows []string
+		wantDisposition           EventDisposition
+		wantShouldPublish         bool
+		wantDeduped               bool
 	}{
 		{
 			name:              "non-sweep waits on remaining kustomizations",
@@ -181,6 +184,38 @@ func TestResolveDeployDispatchDecision_Sweep(t *testing.T) {
 			status:            RegistryStatusDeploying,
 			sweep:             true,
 			evMerge:           "m1",
+			wantDisposition:   DispositionApply,
+			wantShouldPublish: true,
+		},
+		{
+			name:              "sweep holds while release workflow is incomplete",
+			terminal:          TerminalMerged,
+			status:            RegistryStatusDeploying,
+			sweep:             true,
+			evMerge:           "m1",
+			releaseWorkflows:  []string{"local-vm-image"},
+			wantDisposition:   DispositionApply,
+			wantShouldPublish: false,
+		},
+		{
+			name:                      "sweep publishes once release workflows are complete",
+			terminal:                  TerminalMerged,
+			status:                    RegistryStatusDeploying,
+			sweep:                     true,
+			evMerge:                   "m1",
+			releaseWorkflows:          []string{"local-vm-image"},
+			completedReleaseWorkflows: []string{"local-vm-image"},
+			wantDisposition:           DispositionApply,
+			wantShouldPublish:         true,
+		},
+		{
+			name:              "sweep publishes when job name completes final release workflow",
+			terminal:          TerminalMerged,
+			status:            RegistryStatusDeploying,
+			sweep:             true,
+			evMerge:           "m1",
+			evJob:             "local-vm-image",
+			releaseWorkflows:  []string{"local-vm-image"},
 			wantDisposition:   DispositionApply,
 			wantShouldPublish: true,
 		},
@@ -223,10 +258,16 @@ func TestResolveDeployDispatchDecision_Sweep(t *testing.T) {
 				"core": {Namespace: "flux-system", RequestedAt: "t1"},
 				"apps": {Namespace: "flux-system", RequestedAt: "t1"},
 			}
-			if tc.recordDispatch {
-				s.MarkEffectDispatched(s.EffectKeyFor(prwire.EffectDeployDispatch, "", "core", ""))
+			s.ReleaseWorkflows = tc.releaseWorkflows
+			s.CompletedReleaseWorkflows = tc.completedReleaseWorkflows
+			jobName := tc.evJob
+			if jobName == "" {
+				jobName = "core"
 			}
-			ev := PREvent{Event: "deploy_success", Repo: "azylman/aerial", PRNumber: 7, MergeSHA: tc.evMerge, JobName: "core", Sweep: tc.sweep}
+			if tc.recordDispatch {
+				s.MarkEffectDispatched(s.EffectKeyFor(prwire.EffectDeployDispatch, "", jobName, ""))
+			}
+			ev := PREvent{Event: "deploy_success", Repo: "azylman/aerial", PRNumber: 7, MergeSHA: tc.evMerge, JobName: jobName, Sweep: tc.sweep}
 			got, err := ResolveDeployDispatchDecision(s, ev)
 			require.NoError(t, err, "ResolveDeployDispatchDecision err")
 			require.Equal(t, tc.wantDisposition, got.Disposition, "Disposition")
