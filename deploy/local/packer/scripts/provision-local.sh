@@ -35,7 +35,7 @@ Description=Aerial local VM first-boot Flux and Setup Wizard bootstrap
 After=k3s.service
 Wants=k3s.service
 [Service]
-Type=oneshot
+Type=simple
 RemainAfterExit=yes
 ExecStart=/usr/local/bin/aerial-first-boot.sh
 [Install]
