@@ -352,6 +352,7 @@ type GitHubEffector interface {
 	ListCommitCheckRuns(ctx context.Context, repo, sha string) ([]GitHubMetadataCheck, *GitHubError)
 	ListWorkflowRunsBySHA(ctx context.Context, repo, sha string) ([]MetadataWorkflowRun, *GitHubError)
 	GetCommitParents(ctx context.Context, repo, sha string) (string, []string, *GitHubError)
+	ListPRChangedFiles(ctx context.Context, repo string, prNumber int) ([]string, *GitHubError)
 }
 
 var _ GitHubEffector = (*GitHubClient)(nil)

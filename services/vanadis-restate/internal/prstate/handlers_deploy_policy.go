@@ -100,6 +100,19 @@ func (s *PRObjectService) HandleDeployAlert(ctx restate.ObjectContext, ev Deploy
 	return nil
 }
 
+func (s *PRObjectService) filterRepoKustomizationsForPR(ctx restate.ObjectContext, repo string, prNum int, refs []FluxKustomizationRef) ([]FluxKustomizationRef, bool) {
+	if len(refs) == 0 || s.github == nil || prNum <= 0 {
+		return refs, false
+	}
+	files, gerr := journaled(ctx, s.github).ListPRChangedFiles(ctx, repo, prNum)
+	if gerr != nil {
+		slog.WarnContext(ctx, "[prstate] pr changed-files lookup failed; failing open to all repo kustomizations",
+			"repo", repo, "pr", prNum, "error", gerr.Error())
+		return refs, false
+	}
+	return FilterKustomizationsByFiles(refs, files), true
+}
+
 func (s *PRObjectService) deferDeployAlertToRollout(ctx restate.ObjectContext, st *PRState, ev DeployAlertEvent, waiting bool) bool {
 	tracked := len(st.KustomizationRequests) > 0
 	isFluxKind := ev.SourceKind == deploySourceKustomization || ev.SourceKind == deploySourceHelmRelease
@@ -112,13 +125,20 @@ func (s *PRObjectService) deferDeployAlertToRollout(ctx restate.ObjectContext, s
 	if !isFluxKind || (ev.Event != deployEventStarted && ev.Event != deployEventSuccess) || s.kube == nil {
 		return false
 	}
-	refs, kerr := journaledKubeFor(ctx, s.kube).DiscoverRepoKustomizations(ctx, ev.Repo)
+	allRefs, kerr := journaledKubeFor(ctx, s.kube).DiscoverRepoKustomizations(ctx, ev.Repo)
 	if kerr != nil {
 		slog.ErrorContext(ctx, "[prstate] kustomization discovery failed; suppressing alert",
 			"event", ev.Event, "repo", ev.Repo, "pr", ev.PRNumber, "error", kerr.Error())
 		return true
 	}
+	if len(allRefs) == 0 {
+		return false
+	}
+	refs, filtered := s.filterRepoKustomizationsForPR(ctx, ev.Repo, ev.PRNumber, allRefs)
 	if len(refs) == 0 {
+		if filtered && ev.SourceKind == deploySourceKustomization {
+			return true
+		}
 		return false
 	}
 	if waiting {
@@ -132,8 +152,12 @@ func (s *PRObjectService) discoverAndDeferPRToRollout(ctx restate.ObjectContext,
 	if s.kube == nil || prNum <= 0 {
 		return false
 	}
-	refs, kerr := journaledKubeFor(ctx, s.kube).DiscoverRepoKustomizations(ctx, repo)
-	if kerr != nil || len(refs) == 0 {
+	allRefs, kerr := journaledKubeFor(ctx, s.kube).DiscoverRepoKustomizations(ctx, repo)
+	if kerr != nil || len(allRefs) == 0 {
+		return false
+	}
+	refs, _ := s.filterRepoKustomizationsForPR(ctx, repo, prNum, allRefs)
+	if len(refs) == 0 {
 		return false
 	}
 	s.startPRRollout(ctx, st, repo, prNum, sha, refs)

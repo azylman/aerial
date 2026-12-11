@@ -736,3 +736,107 @@ func TestRepoHandlers_ReplayHeld_UnsupportedRawSenderReturnsError(t *testing.T) 
 		})
 	}
 }
+
+func TestPRObjectService_ScopeKustomizationsByPRChangedFiles(t *testing.T) {
+	t.Parallel()
+	allKusts := []FluxKustomizationRef{
+		{Namespace: "flux-system", Name: "aerial", Path: "./k8s"},
+		{Namespace: "flux-system", Name: "prospera", Path: "./k8s/addons/prospera"},
+	}
+
+	t.Run("non-k8s PR suppresses irrelevant kustomization alert", func(t *testing.T) {
+		t.Parallel()
+		seed := svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged)
+		seed.Repo = "azylman/other-repo"
+		seed.TargetID = "123456789012345678"
+		mc, rec := newStateMock(t, seed)
+		stubRun(mc, true)
+		kube := &fakeKube{repoKusts: allKusts}
+		gh := &stubReadGitHub{prFiles: []string{"apps/desktop/index.ts", "docs/guide.md"}}
+		pub := &fakeFactPublisher{}
+		err := NewPRObjectService().WithKube(kube).WithGitHub(gh).WithFactPublisher(pub).HandleDeployAlert(restate.WithMockContext(mc), DeployAlertEvent{
+			Event:      deployEventSuccess,
+			SourceKind: deploySourceKustomization,
+			Repo:       "azylman/other-repo",
+			PRNumber:   101,
+			CommitSHA:  "m1",
+			TargetID:   "123456789012345678",
+		})
+		require.NoError(t, err)
+		assert.Nil(t, rec.saved)
+		assert.Empty(t, rec.sends.snapshot())
+	})
+
+	t.Run("non-k8s PR does not defer sync_success to kustomizations", func(t *testing.T) {
+		t.Parallel()
+		seed := svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged)
+		seed.Repo = "azylman/other-repo"
+		seed.TargetID = "123456789012345678"
+		mc, rec := newStateMock(t, seed)
+		stubRun(mc, true)
+		kube := &fakeKube{repoKusts: allKusts}
+		gh := &stubReadGitHub{prFiles: []string{"apps/desktop/index.ts"}}
+		pub := &fakeFactPublisher{}
+		err := NewPRObjectService().WithKube(kube).WithGitHub(gh).WithFactPublisher(pub).HandleDeployAlert(restate.WithMockContext(mc), DeployAlertEvent{
+			Event:     "sync_success",
+			Repo:      "azylman/other-repo",
+			PRNumber:  101,
+			CommitSHA: "m1",
+			TargetID:  "123456789012345678",
+		})
+		require.NoError(t, err)
+		require.NotNil(t, rec.saved)
+		assert.Empty(t, rec.saved.KustomizationRequests)
+		assert.False(t, rec.saved.RolloutPollActive)
+	})
+
+	t.Run("k8s/addons/prospera PR tracks only matching kustomizations", func(t *testing.T) {
+		t.Parallel()
+		seed := svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged)
+		seed.Repo = "azylman/other-repo"
+		seed.TargetID = "123456789012345678"
+		mc, rec := newStateMock(t, seed)
+		stubRun(mc, true)
+		kube := &fakeKube{repoKusts: []FluxKustomizationRef{
+			{Namespace: "flux-system", Name: "prospera", Path: "./k8s/addons/prospera"},
+			{Namespace: "flux-system", Name: "other", Path: "./k8s/addons/other"},
+		}}
+		gh := &stubReadGitHub{prFiles: []string{"k8s/addons/prospera/service.yaml"}}
+		pub := &fakeFactPublisher{}
+		err := NewPRObjectService().WithKube(kube).WithGitHub(gh).WithFactPublisher(pub).HandleDeployAlert(restate.WithMockContext(mc), DeployAlertEvent{
+			Event:     "sync_success",
+			Repo:      "azylman/other-repo",
+			PRNumber:  101,
+			CommitSHA: "m1",
+			TargetID:  "123456789012345678",
+		})
+		require.NoError(t, err)
+		require.NotNil(t, rec.saved)
+		assert.Equal(t, RegistryStatusDeploying, rec.saved.Status)
+		require.Len(t, rec.saved.KustomizationRequests, 1)
+		assert.Contains(t, rec.saved.KustomizationRequests, "prospera")
+	})
+
+	t.Run("fail open to all repo kustomizations when ListPRChangedFiles errors", func(t *testing.T) {
+		t.Parallel()
+		seed := svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged)
+		seed.Repo = "azylman/other-repo"
+		seed.TargetID = "123456789012345678"
+		mc, rec := newStateMock(t, seed)
+		stubRun(mc, true)
+		kube := &fakeKube{repoKusts: allKusts}
+		gh := &stubReadGitHub{readErr: errGHServer}
+		pub := &fakeFactPublisher{}
+		err := NewPRObjectService().WithKube(kube).WithGitHub(gh).WithFactPublisher(pub).HandleDeployAlert(restate.WithMockContext(mc), DeployAlertEvent{
+			Event:     "sync_success",
+			Repo:      "azylman/other-repo",
+			PRNumber:  101,
+			CommitSHA: "m1",
+			TargetID:  "123456789012345678",
+		})
+		require.NoError(t, err)
+		require.NotNil(t, rec.saved)
+		assert.Equal(t, RegistryStatusDeploying, rec.saved.Status)
+		require.Len(t, rec.saved.KustomizationRequests, 2)
+	})
+}

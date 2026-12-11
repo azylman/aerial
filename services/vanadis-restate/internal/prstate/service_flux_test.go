@@ -439,6 +439,7 @@ type stubReadGitHub struct {
 
 	commitSHA string
 	parents   []string
+	prFiles   []string
 	run       MetadataWorkflowRun
 	checks    []GitHubMetadataCheck
 	included  bool
@@ -463,6 +464,10 @@ func (s *stubReadGitHub) ListWorkflowRunsBySHA(context.Context, string, string) 
 
 func (s *stubReadGitHub) GetCommitParents(context.Context, string, string) (string, []string, *GitHubError) {
 	return s.commitSHA, s.parents, s.readErr
+}
+
+func (s *stubReadGitHub) ListPRChangedFiles(context.Context, string, int) ([]string, *GitHubError) {
+	return s.prFiles, s.readErr
 }
 
 func TestJournaledKubeAndGitHubReads(t *testing.T) {
@@ -504,6 +509,7 @@ func TestJournaledKubeAndGitHubReads(t *testing.T) {
 	fg := &stubReadGitHub{
 		commitSHA: "sha1",
 		parents:   []string{"p1", "p2"},
+		prFiles:   []string{"k8s/deployment.yaml"},
 		run:       MetadataWorkflowRun{ID: 42},
 		checks:    []GitHubMetadataCheck{{ID: 7}},
 		included:  true,
@@ -527,6 +533,9 @@ func TestJournaledKubeAndGitHubReads(t *testing.T) {
 	require.Nil(t, gerr)
 	require.Equal(t, "sha1", gotSHA)
 	require.Equal(t, []string{"p1", "p2"}, gotParents)
+	gotFiles, gerr := jg.ListPRChangedFiles(context.Background(), "azylman/aerial", 42)
+	require.Nil(t, gerr)
+	require.Equal(t, []string{"k8s/deployment.yaml"}, gotFiles)
 
 	fg.readErr = &GitHubError{Status: 503, Message: "down"}
 	_, _, gerr = jg.GetCommitParents(context.Background(), "azylman/aerial", "sha1")

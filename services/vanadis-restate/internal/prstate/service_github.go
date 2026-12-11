@@ -187,6 +187,12 @@ func (j journaledGitHub) GetCommitParents(_ context.Context, repo, sha string) (
 	return res.SHA, res.Parents, gerr
 }
 
+func (j journaledGitHub) ListPRChangedFiles(_ context.Context, repo string, prNumber int) ([]string, *GitHubError) {
+	return journalGitHubRead(j.ctx, "github-list-pr-files", func(rc context.Context) ([]string, *GitHubError) {
+		return j.gh.ListPRChangedFiles(rc, repo, prNumber)
+	})
+}
+
 // journaled wraps gh for ctx, or returns nil when no client is wired.
 func journaled(ctx restate.Context, gh GitHubEffector) GitHubEffector {
 	if gh == nil {
