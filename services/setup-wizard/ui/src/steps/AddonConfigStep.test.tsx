@@ -130,8 +130,8 @@ describe('AddonConfigStep', () => {
     expect(configureAddon).toHaveBeenCalledWith(
       'google',
       expect.objectContaining({
+        client_id: 'cid-123',
         secrets: {
-          GOOGLE_OAUTH_CLIENT_ID: 'cid-123',
           GOOGLE_OAUTH_CLIENT_SECRET: 'csec-456',
         },
         primary_email: 'alex@example.com',
@@ -515,7 +515,6 @@ describe('AddonConfigStep', () => {
       status: {
         mode: 'day2',
         configured_keys: {
-          GOOGLE_OAUTH_CLIENT_ID: true,
           GOOGLE_OAUTH_CLIENT_SECRET: true,
           X_OAUTH_CLIENT_SECRET: true,
           HA_TOKEN: true,
@@ -526,7 +525,7 @@ describe('AddonConfigStep', () => {
     });
     render(<AddonConfigStep />);
 
-    expect(screen.getAllByText('Configured')).toHaveLength(2);
+    expect(screen.getAllByText('Configured')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
     expect(screen.getAllByText('Configured')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
@@ -940,7 +939,7 @@ describe('AddonConfigStep', () => {
       apiClient: makeMockClient({ startGoogleAuth }),
       status: {
         mode: 'day2',
-        configured_keys: { GOOGLE_OAUTH_CLIENT_ID: true },
+        configured_keys: { GOOGLE_OAUTH_CLIENT_SECRET: true },
       },
       selectedAddons: ['google'],
       addonQueueIndex: 0,
