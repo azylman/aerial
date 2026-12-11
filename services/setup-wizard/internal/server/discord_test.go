@@ -128,7 +128,8 @@ func TestServer_DiscordPersistenceAcrossRestart(t *testing.T) {
 	crec := httptest.NewRecorder()
 	pod1.Handler().ServeHTTP(crec, newLocalReq(http.MethodGet, "/api/discord/channel/100000000000000001", nil))
 	require.Equal(t, http.StatusOK, crec.Code)
-	assert.Equal(t, []byte("100000000000000001"), sharedK8s.secrets[discordDefaultChannelIDKey])
+	assert.Equal(t, []byte("100000000000000001"), sharedK8s.wizardState[discordDefaultChannelIDKey])
+	assert.NotContains(t, sharedK8s.secrets, discordDefaultChannelIDKey)
 
 	// Fresh Server instance (simulating pod restart) resolves both token and default channel from K8s.
 	pod2 := NewServer(Deps{K8s: sharedK8s, Discord: fd})
@@ -202,7 +203,7 @@ func TestServer_DiscordPersistenceK8sErrorPaths(t *testing.T) {
 	require.Equal(t, http.StatusOK, crec.Code)
 }
 
-func TestServer_ResolveDefaultDiscordChannelID_PrefersConfigRepoOverInfisicalAndCache(t *testing.T) {
+func TestServer_ResolveDefaultDiscordChannelID_PrefersConfigRepoOverWizardStateAndCache(t *testing.T) {
 	t.Parallel()
 
 	gh := &fakeGitHubApp{
@@ -213,10 +214,7 @@ func TestServer_ResolveDefaultDiscordChannelID_PrefersConfigRepoOverInfisicalAnd
 	inf := &fakeInfisical{
 		projectID: "proj-1",
 		stored: map[string]string{
-			"GITHUB_APP_ID":              "42",
-			"GITHUB_APP_INSTALLATION_ID": "77",
-			"GITHUB_APP_PRIVATE_KEY":     "pem-live",
-			discordDefaultChannelIDKey:   "100000000000000001",
+			"GITHUB_APP_PRIVATE_KEY": "pem-live",
 		},
 	}
 	k8s := &fakeK8s{
@@ -225,8 +223,10 @@ func TestServer_ResolveDefaultDiscordChannelID_PrefersConfigRepoOverInfisicalAnd
 			InfisicalProjectSlug: "aerial",
 			ConfigRepoURL:        "https://github.com/myorg/aerial-config.git",
 		},
-		secrets: map[string][]byte{
-			discordDefaultChannelIDKey: []byte("300000000000000003"),
+		wizardState: map[string][]byte{
+			"GITHUB_APP_ID":              []byte("42"),
+			"GITHUB_APP_INSTALLATION_ID": []byte("77"),
+			discordDefaultChannelIDKey:   []byte("300000000000000003"),
 		},
 	}
 	s := NewServer(Deps{
@@ -236,16 +236,12 @@ func TestServer_ResolveDefaultDiscordChannelID_PrefersConfigRepoOverInfisicalAnd
 	})
 	s.storedDiscordChannelID = "400000000000000004"
 
-	// Config repo synapse.yaml wins over stale Infisical, K8s, and in-memory cache.
+	// Config repo synapse.yaml wins over K8s wizard state and in-memory cache.
 	assert.Equal(t, "200000000000000002", s.resolveDefaultDiscordChannelID(t.Context(), "proj-1"))
 
-	// When synapse.yaml has no system_channel_id, Infisical wins over stale K8s and in-memory cache.
-	gh.existingFiles[synapseConfigPath] = "github_owner: myorg\n"
-	assert.Equal(t, "100000000000000001", s.resolveDefaultDiscordChannelID(t.Context(), "proj-1"))
-
-	// In day-2 mode, when both config repo and Infisical are empty, K8s bootstrap secret is skipped;
+	// In day-2 mode, when config repo has no system_channel_id, K8s wizard state is skipped;
 	// in-memory fallback is still used only as last resort.
-	delete(inf.stored, discordDefaultChannelIDKey)
+	gh.existingFiles[synapseConfigPath] = "github_owner: myorg\n"
 	s.storedDiscordChannelID = ""
 	assert.Empty(t, s.resolveDefaultDiscordChannelID(t.Context(), "proj-1"))
 }
@@ -262,10 +258,8 @@ func TestServer_HandleDiscordChannel_SyncsConfigRepoInDay2(t *testing.T) {
 	inf := &fakeInfisical{
 		projectID: "proj-1",
 		stored: map[string]string{
-			"GITHUB_APP_ID":              "42",
-			"GITHUB_APP_INSTALLATION_ID": "77",
-			"GITHUB_APP_PRIVATE_KEY":     "pem-live",
-			discordBotTokenKey:           "tok-live",
+			"GITHUB_APP_PRIVATE_KEY": "pem-live",
+			discordBotTokenKey:       "tok-live",
 		},
 	}
 	k8s := &fakeK8s{
@@ -273,6 +267,10 @@ func TestServer_HandleDiscordChannel_SyncsConfigRepoInDay2(t *testing.T) {
 			Mode:                 k8sboot.ModeDay2,
 			InfisicalProjectSlug: "aerial",
 			ConfigRepoURL:        "https://github.com/myorg/aerial-config.git",
+		},
+		wizardState: map[string][]byte{
+			"GITHUB_APP_ID":              []byte("42"),
+			"GITHUB_APP_INSTALLATION_ID": []byte("77"),
 		},
 	}
 	fd := &fakeDiscord{
@@ -292,7 +290,8 @@ func TestServer_HandleDiscordChannel_SyncsConfigRepoInDay2(t *testing.T) {
 	assert.True(t, gh.lastPROpts.DirectCommit)
 	assert.Contains(t, gh.lastPROpts.Files[synapseConfigPath], `system_channel_id: "200000000000000002"`)
 	assert.Contains(t, gh.lastPROpts.Files[configYAMLPath], "system_channel: aerial-ops")
-	assert.Equal(t, "200000000000000002", inf.stored[discordDefaultChannelIDKey])
+	assert.Equal(t, []byte("200000000000000002"), k8s.wizardState[discordDefaultChannelIDKey])
+	assert.NotContains(t, inf.stored, discordDefaultChannelIDKey)
 }
 
 func TestServer_HandleDiscordChannel_ConfigRepoSyncFailureSurfacesError(t *testing.T) {
@@ -308,11 +307,8 @@ func TestServer_HandleDiscordChannel_ConfigRepoSyncFailureSurfacesError(t *testi
 	inf := &fakeInfisical{
 		projectID: "proj-1",
 		stored: map[string]string{
-			"GITHUB_APP_ID":              "42",
-			"GITHUB_APP_INSTALLATION_ID": "77",
-			"GITHUB_APP_PRIVATE_KEY":     "pem-live",
-			discordBotTokenKey:           "tok-live",
-			discordDefaultChannelIDKey:   "100000000000000001",
+			"GITHUB_APP_PRIVATE_KEY": "pem-live",
+			discordBotTokenKey:       "tok-live",
 		},
 	}
 	k8s := &fakeK8s{
@@ -320,6 +316,11 @@ func TestServer_HandleDiscordChannel_ConfigRepoSyncFailureSurfacesError(t *testi
 			Mode:                 k8sboot.ModeDay2,
 			InfisicalProjectSlug: "aerial",
 			ConfigRepoURL:        "https://github.com/myorg/aerial-config.git",
+		},
+		wizardState: map[string][]byte{
+			"GITHUB_APP_ID":              []byte("42"),
+			"GITHUB_APP_INSTALLATION_ID": []byte("77"),
+			discordDefaultChannelIDKey:   []byte("100000000000000001"),
 		},
 	}
 	fd := &fakeDiscord{
@@ -335,7 +336,7 @@ func TestServer_HandleDiscordChannel_ConfigRepoSyncFailureSurfacesError(t *testi
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/discord/channel/200000000000000002", nil))
 	assert.Equal(t, http.StatusBadGateway, rec.Code)
-	assert.Equal(t, "100000000000000001", inf.stored[discordDefaultChannelIDKey])
+	assert.Equal(t, []byte("100000000000000001"), k8s.wizardState[discordDefaultChannelIDKey])
 	assert.Empty(t, s.storedDiscordChannelID)
 }
 

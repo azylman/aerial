@@ -99,17 +99,10 @@ func (s *Server) handleGitHubSetupCallback(w http.ResponseWriter, r *http.Reques
 func (s *Server) storeGitHubInstallationID(ctx context.Context, installID int64) error {
 	installIDStr := strconv.FormatInt(installID, 10)
 	if s.deps.K8s != nil {
-		if err := s.deps.K8s.ApplyBootstrapSecrets(ctx, map[string][]byte{
+		if err := s.deps.K8s.ApplyWizardState(ctx, map[string][]byte{
 			"GITHUB_APP_INSTALLATION_ID": []byte(installIDStr),
 		}); err != nil {
 			return err
-		}
-	}
-	if ic := s.resolveInfisicalClient(ctx); ic != nil {
-		if projectID := s.resolveProjectID(ctx, ""); projectID != "" {
-			if err := ic.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_APP_INSTALLATION_ID", installIDStr); err != nil {
-				return err
-			}
 		}
 	}
 	return nil

@@ -157,23 +157,12 @@ func TestServer_GitHubSetupCallback(t *testing.T) {
 			wantStatus:   http.StatusBadGateway,
 			wantStoredID: 12345,
 		},
-		{
-			name:         "infisical persistence failure returns 502",
-			query:        "?installation_id=12345",
-			mode:         k8sboot.ModeFirstBoot,
-			appID:        42,
-			appPEM:       "pem-fixture",
-			installs:     []githubapp.Installation{{ID: 12345}},
-			infErr:       errors.New("infisical down"),
-			wantStatus:   http.StatusBadGateway,
-			wantStoredID: 12345,
-		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			fk := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: tc.mode}, applyErr: tc.k8sErr}
+			fk := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: tc.mode}, applyWizardStateErr: tc.k8sErr}
 			fi := &fakeInfisical{err: tc.infErr}
 			s := NewServer(Deps{
 				K8s:                    fk,
@@ -188,8 +177,9 @@ func TestServer_GitHubSetupCallback(t *testing.T) {
 			assert.Equal(t, tc.wantStatus, rec.Code)
 			if tc.wantLocation != "" {
 				assert.Equal(t, tc.wantLocation, rec.Header().Get("Location"))
-				assert.Equal(t, "98765", string(fk.secrets["GITHUB_APP_INSTALLATION_ID"]))
-				assert.Equal(t, "98765", fi.stored["GITHUB_APP_INSTALLATION_ID"])
+				assert.Equal(t, "98765", string(fk.wizardState["GITHUB_APP_INSTALLATION_ID"]))
+				assert.NotContains(t, fk.secrets, "GITHUB_APP_INSTALLATION_ID")
+				assert.NotContains(t, fi.stored, "GITHUB_APP_INSTALLATION_ID")
 			}
 			assert.Equal(t, tc.wantStoredID, s.storedInstallationID)
 		})
@@ -550,23 +540,28 @@ func TestServer_GitHubSetupCallback_HydratesAcrossRestart(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		k8sSecrets map[string][]byte
-		infSecrets map[string]string
-		wantStatus int
+		name           string
+		k8sSecrets     map[string][]byte
+		k8sWizardState map[string][]byte
+		infSecrets     map[string]string
+		wantStatus     int
 	}{
 		{
-			name: "hydrates from k8s bootstrap secrets",
+			name: "hydrates from k8s bootstrap secrets and wizard state",
 			k8sSecrets: map[string][]byte{
-				"GITHUB_APP_ID":          []byte("42"),
 				"GITHUB_APP_PRIVATE_KEY": []byte("pem-from-k8s"),
+			},
+			k8sWizardState: map[string][]byte{
+				"GITHUB_APP_ID": []byte("42"),
 			},
 			wantStatus: http.StatusFound,
 		},
 		{
-			name: "hydrates from infisical when k8s has no app creds",
+			name: "hydrates private key from infisical and app id from wizard state",
+			k8sWizardState: map[string][]byte{
+				"GITHUB_APP_ID": []byte("42"),
+			},
 			infSecrets: map[string]string{
-				"GITHUB_APP_ID":          "42",
 				"GITHUB_APP_PRIVATE_KEY": "pem-from-infisical",
 			},
 			wantStatus: http.StatusFound,
@@ -577,8 +572,9 @@ func TestServer_GitHubSetupCallback_HydratesAcrossRestart(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			k8s := &fakeK8s{
-				modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot},
-				secrets:  tc.k8sSecrets,
+				modeInfo:    k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot},
+				secrets:     tc.k8sSecrets,
+				wizardState: tc.k8sWizardState,
 			}
 			var inf InfisicalClient
 			if tc.infSecrets != nil {
@@ -613,21 +609,23 @@ func TestServer_GitHubInstallations_HydratesAcrossRestart(t *testing.T) {
 		{
 			name: "hydrates app creds and html_url from k8s",
 			k8sSecrets: map[string][]byte{
-				"GITHUB_APP_ID":              []byte("42"),
-				"GITHUB_APP_INSTALLATION_ID": []byte("777"),
-				"GITHUB_APP_PRIVATE_KEY":     []byte("pem-k8s"),
+				"GITHUB_APP_PRIVATE_KEY": []byte("pem-k8s"),
 			},
 			k8sWizardState: map[string][]byte{
-				"GITHUB_APP_HTML_URL": []byte("https://github.com/apps/aerial-k8s"),
+				"GITHUB_APP_ID":              []byte("42"),
+				"GITHUB_APP_INSTALLATION_ID": []byte("777"),
+				"GITHUB_APP_HTML_URL":        []byte("https://github.com/apps/aerial-k8s"),
 			},
 			wantInstallURL: "https://github.com/apps/aerial-k8s/installations/new",
 		},
 		{
 			name: "hydrates from infisical and falls back to GetAppInfo for html_url",
+			k8sWizardState: map[string][]byte{
+				"GITHUB_APP_ID":              []byte("42"),
+				"GITHUB_APP_INSTALLATION_ID": []byte("777"),
+			},
 			infSecrets: map[string]string{
-				"GITHUB_APP_ID":              "42",
-				"GITHUB_APP_INSTALLATION_ID": "777",
-				"GITHUB_APP_PRIVATE_KEY":     "pem-inf",
+				"GITHUB_APP_PRIVATE_KEY": "pem-inf",
 			},
 			appInfo:        githubapp.AppInfo{HTMLURL: "https://github.com/apps/aerial-api"},
 			wantInstallURL: "https://github.com/apps/aerial-api/installations/new",
@@ -807,9 +805,7 @@ func TestServer_HydrateGitHubAppCreds_OutOfBandInfisicalRotation(t *testing.T) {
 	inf := &fakeInfisical{
 		projectID: "proj-1",
 		stored: map[string]string{
-			"GITHUB_APP_ID":              "42",
-			"GITHUB_APP_INSTALLATION_ID": "77",
-			"GITHUB_APP_PRIVATE_KEY":     "pem-v1",
+			"GITHUB_APP_PRIVATE_KEY": "pem-v1",
 		},
 	}
 	s := NewServer(Deps{
@@ -817,7 +813,9 @@ func TestServer_HydrateGitHubAppCreds_OutOfBandInfisicalRotation(t *testing.T) {
 		InfisicalProjectID: "proj-1",
 		K8s: &fakeK8s{
 			wizardState: map[string][]byte{
-				"GITHUB_APP_HTML_URL": []byte("https://github.com/apps/aerial"),
+				"GITHUB_APP_ID":              []byte("42"),
+				"GITHUB_APP_INSTALLATION_ID": []byte("77"),
+				"GITHUB_APP_HTML_URL":        []byte("https://github.com/apps/aerial"),
 			},
 		},
 	})
@@ -843,12 +841,16 @@ func TestServer_ResolvePRParams_OutOfBandInfisicalRotationAndRequestPrecedence(t
 	inf := &fakeInfisical{
 		projectID: "proj-1",
 		stored: map[string]string{
-			"GITHUB_APP_ID":              "100",
-			"GITHUB_APP_INSTALLATION_ID": "200",
-			"GITHUB_APP_PRIVATE_KEY":     "pem-v1",
+			"GITHUB_APP_PRIVATE_KEY": "pem-v1",
 		},
 	}
-	s := NewServer(Deps{Infisical: inf, InfisicalProjectID: "proj-1"})
+	k8s := &fakeK8s{
+		wizardState: map[string][]byte{
+			"GITHUB_APP_ID":              []byte("100"),
+			"GITHUB_APP_INSTALLATION_ID": []byte("200"),
+		},
+	}
+	s := NewServer(Deps{Infisical: inf, InfisicalProjectID: "proj-1", K8s: k8s})
 
 	p1 := s.resolvePRParams(t.Context(), configPRParams{})
 	assert.Equal(t, int64(100), p1.AppID)
@@ -857,11 +859,10 @@ func TestServer_ResolvePRParams_OutOfBandInfisicalRotationAndRequestPrecedence(t
 
 	// Rotate GITHUB_APP_PRIVATE_KEY out-of-band in Infisical without restarting Server.
 	inf.stored["GITHUB_APP_PRIVATE_KEY"] = "pem-v2"
-	inf.stored["GITHUB_APP_INSTALLATION_ID"] = "201"
 
 	p2 := s.resolvePRParams(t.Context(), configPRParams{})
 	assert.Equal(t, int64(100), p2.AppID)
-	assert.Equal(t, int64(201), p2.InstallationID)
+	assert.Equal(t, int64(200), p2.InstallationID)
 	assert.Equal(t, "pem-v2", p2.PrivateKeyPEM)
 	assert.Equal(t, "pem-v2", s.storedAppPEM)
 
@@ -871,6 +872,6 @@ func TestServer_ResolvePRParams_OutOfBandInfisicalRotationAndRequestPrecedence(t
 		PrivateKeyPEM: "pem-explicit",
 	})
 	assert.Equal(t, int64(999), p3.AppID)
-	assert.Equal(t, int64(201), p3.InstallationID)
+	assert.Equal(t, int64(200), p3.InstallationID)
 	assert.Equal(t, "pem-explicit", p3.PrivateKeyPEM)
 }

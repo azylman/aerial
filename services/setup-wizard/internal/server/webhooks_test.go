@@ -163,7 +163,6 @@ func TestServer_WebhookStatus(t *testing.T) {
 		{
 			name: "wired via infisical fallback creds",
 			infisicalCreds: map[string]string{
-				"GITHUB_APP_ID":          "42",
 				"GITHUB_APP_PRIVATE_KEY": "pem-from-infisical",
 			},
 			funnelFQDN:   "aerial.tail1234.ts.net",
@@ -219,8 +218,12 @@ func TestServer_WebhookStatus(t *testing.T) {
 					Events:     tc.events,
 				},
 			}
+			fk := &fakeK8s{funnelFQDN: tc.funnelFQDN}
+			if tc.appID == 0 && len(tc.infisicalCreds) > 0 {
+				fk.wizardState = map[string][]byte{"GITHUB_APP_ID": []byte("42")}
+			}
 			s := NewServer(Deps{
-				K8s:                    &fakeK8s{funnelFQDN: tc.funnelFQDN},
+				K8s:                    fk,
 				Infisical:              inf,
 				InfisicalProjectID:     "proj-1",
 				GitHubApp:              gh,
@@ -764,15 +767,17 @@ func TestServer_ResolvePRParams_Hydration(t *testing.T) {
 	t.Parallel()
 
 	inf := newFakeSecretInfisical("proj-1", map[string]string{
-		"GITHUB_APP_ID":              "12345",
-		"GITHUB_APP_INSTALLATION_ID": "67890",
-		"GITHUB_APP_PRIVATE_KEY":     "pem-from-infisical",
+		"GITHUB_APP_PRIVATE_KEY": "pem-from-infisical",
 	})
 	k8s := &fakeK8s{
 		modeInfo: k8sboot.ModeInfo{
 			Mode:                 k8sboot.ModeDay2,
 			InfisicalProjectSlug: "aerial",
 			ConfigRepoURL:        "https://github.com/acme/aerial-config.git",
+		},
+		wizardState: map[string][]byte{
+			"GITHUB_APP_ID":              []byte("12345"),
+			"GITHUB_APP_INSTALLATION_ID": []byte("67890"),
 		},
 	}
 	s := NewServer(Deps{

@@ -436,6 +436,51 @@ func TestWizardStateSecret(t *testing.T) {
 		}
 	})
 
+	t.Run("mirrors github app ids to flux-system github-app-auth without touching bootstrap secrets", func(t *testing.T) {
+		t.Parallel()
+		var wizardData, fluxData map[string]string
+		var paths []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			paths = append(paths, r.Method+" "+r.URL.Path)
+			switch {
+			case r.Method == http.MethodPost && r.URL.Path == "/api/v1/namespaces/default/secrets":
+				var manifest secretManifest
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&manifest))
+				assert.Equal(t, "setup-wizard-state", manifest.Metadata.Name)
+				wizardData = manifest.Data
+				w.WriteHeader(http.StatusCreated)
+			case r.Method == http.MethodPost && r.URL.Path == "/api/v1/namespaces/flux-system/secrets":
+				var manifest secretManifest
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&manifest))
+				assert.Equal(t, "github-app-auth", manifest.Metadata.Name)
+				fluxData = manifest.Data
+				w.WriteHeader(http.StatusCreated)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		t.Cleanup(srv.Close)
+
+		c, err := NewClient(srv.URL, "k8s-tok-wizard-flux", srv.Client())
+		require.NoError(t, err)
+
+		require.NoError(t, c.ApplyWizardState(t.Context(), map[string][]byte{
+			"GITHUB_APP_ID":              []byte("123456"),
+			"GITHUB_APP_INSTALLATION_ID": []byte("789012"),
+			"DISCORD_DEFAULT_CHANNEL_ID": []byte("100000000000000001"),
+		}))
+		assert.Equal(t, base64.StdEncoding.EncodeToString([]byte("123456")), wizardData["GITHUB_APP_ID"])
+		assert.Equal(t, base64.StdEncoding.EncodeToString([]byte("789012")), wizardData["GITHUB_APP_INSTALLATION_ID"])
+		assert.Equal(t, base64.StdEncoding.EncodeToString([]byte("100000000000000001")), wizardData["DISCORD_DEFAULT_CHANNEL_ID"])
+		assert.Equal(t, map[string]string{
+			"githubAppID":             base64.StdEncoding.EncodeToString([]byte("123456")),
+			"githubAppInstallationID": base64.StdEncoding.EncodeToString([]byte("789012")),
+		}, fluxData)
+		for _, p := range paths {
+			assert.NotContains(t, p, "aerial-bootstrap-secrets")
+		}
+	})
+
 	t.Run("validation errors on empty data", func(t *testing.T) {
 		t.Parallel()
 		c, err := NewClient("https://k8s.local", "tok", nil)

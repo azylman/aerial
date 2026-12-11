@@ -595,16 +595,35 @@ func buildBootstrapSecretData(discordBotToken string, prParams configPRParams) m
 	secretData := map[string][]byte{
 		discordBotTokenKey: []byte(strings.TrimSpace(discordBotToken)),
 	}
-	if prParams.AppID > 0 {
-		secretData["GITHUB_APP_ID"] = []byte(strconv.FormatInt(prParams.AppID, 10))
-	}
-	if prParams.InstallationID > 0 {
-		secretData["GITHUB_APP_INSTALLATION_ID"] = []byte(strconv.FormatInt(prParams.InstallationID, 10))
-	}
 	if strings.TrimSpace(prParams.PrivateKeyPEM) != "" {
 		secretData["GITHUB_APP_PRIVATE_KEY"] = []byte(prParams.PrivateKeyPEM)
 	}
 	return secretData
+}
+
+func buildBootstrapWizardState(prParams configPRParams) map[string][]byte {
+	wizardState := map[string][]byte{}
+	if prParams.AppID > 0 {
+		wizardState["GITHUB_APP_ID"] = []byte(strconv.FormatInt(prParams.AppID, 10))
+	}
+	if prParams.InstallationID > 0 {
+		wizardState["GITHUB_APP_INSTALLATION_ID"] = []byte(strconv.FormatInt(prParams.InstallationID, 10))
+	}
+	return wizardState
+}
+
+func (s *Server) persistBootstrapState(ctx context.Context, discordToken string, prParams configPRParams) error {
+	secretData := buildBootstrapSecretData(discordToken, prParams)
+	if err := s.deps.K8s.ApplyBootstrapSecrets(ctx, secretData); err != nil {
+		return err
+	}
+	if wizardState := buildBootstrapWizardState(prParams); len(wizardState) > 0 {
+		if err := s.deps.K8s.ApplyWizardState(ctx, wizardState); err != nil {
+			return err
+		}
+	}
+	s.seedBootstrapSecretsInInfisical(ctx, secretData)
+	return nil
 }
 
 func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
@@ -689,13 +708,10 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	s.storedAppPEM = prParams.PrivateKeyPEM
 	s.mu.Unlock()
 
-	secretData := buildBootstrapSecretData(discordToken, prParams)
-
-	if err := s.deps.K8s.ApplyBootstrapSecrets(r.Context(), secretData); err != nil {
+	if err := s.persistBootstrapState(r.Context(), discordToken, prParams); err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
-	s.seedBootstrapSecretsInInfisical(r.Context(), secretData)
 	if err := s.deps.K8s.ApplyFluxGitRepository(r.Context(), req.ConfigRepoURL, "github-app-auth"); err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return

@@ -126,9 +126,11 @@ func TestServer_EnginesAuth_HydratesCredsFromK8sBootstrapSecretsAfterRestart(t *
 			ConfigRepoURL: "https://github.com/o/r.git",
 		},
 		secrets: map[string][]byte{
+			"GITHUB_APP_PRIVATE_KEY": []byte("PEM-FROM-K8S"),
+		},
+		wizardState: map[string][]byte{
 			"GITHUB_APP_ID":              []byte("303"),
 			"GITHUB_APP_INSTALLATION_ID": []byte("404"),
-			"GITHUB_APP_PRIVATE_KEY":     []byte("PEM-FROM-K8S"),
 		},
 	}
 	gh := &fakeGitHubApp{
