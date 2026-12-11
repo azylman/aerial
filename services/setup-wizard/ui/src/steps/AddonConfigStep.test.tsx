@@ -967,7 +967,8 @@ describe('AddonConfigStep', () => {
 
     resolveAuth({
       auth_url: 'https://accounts.google.com/o/oauth2/auth?state=xyz',
-      message: 'Complete authorization in the opened tab.',
+      message:
+        '**ACTION REQUIRED: Authenticate with Google** Open https://accounts.google.com/o/oauth2/auth?state=xyz and **retry their original command**.',
     });
 
     await waitFor(() => {
@@ -976,7 +977,11 @@ describe('AddonConfigStep', () => {
       expect(signInLink.getAttribute('target')).toBe('_blank');
       expect(signInLink.getAttribute('rel')).toBe('noopener noreferrer');
     });
-    expect(screen.getByText('Complete authorization in the opened tab.')).toBeTruthy();
+    expect(
+      screen.getByText('Click Open Google Sign-In above to finish authorizing your Google account.'),
+    ).toBeTruthy();
+    expect(screen.queryByText(/ACTION REQUIRED/)).toBeNull();
+    expect(screen.queryByText(/retry their original command/)).toBeNull();
     expect(openSpy).toHaveBeenCalledWith(
       'https://accounts.google.com/o/oauth2/auth?state=xyz',
       '_blank',
@@ -1192,6 +1197,10 @@ describe('AddonConfigStep', () => {
       expect(screen.getByRole('link', { name: 'Open Google Sign-In ↗' }).getAttribute('href')).toBe(
         'https://accounts.google.com/o/oauth2/auth?state=ready',
       );
+      expect(
+        screen.getByText('Click Open Google Sign-In above to finish authorizing your Google account.'),
+      ).toBeTruthy();
+      expect(screen.queryByText('Open the link to finish sign-in.')).toBeNull();
       expect(openSpy).toHaveBeenCalledWith(
         'https://accounts.google.com/o/oauth2/auth?state=ready',
         '_blank',
