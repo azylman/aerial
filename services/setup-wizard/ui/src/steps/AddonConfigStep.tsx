@@ -299,8 +299,10 @@ export default function AddonConfigStep() {
   const validHaUrl = parseHttpUrl(haUrl);
   const haSecurityUrl = validHaUrl ? `${haUrl.trim().replace(/\/+$/, '')}/profile#security` : '';
   const validXCallbackBase = parseHttpUrl(xCallbackBaseUrl, true);
-  const xCallbackBaseTrimmed = xCallbackBaseUrl.trim().replace(/\/+$/, '');
-  const xCallbackFullUrl = validXCallbackBase ? `${xCallbackBaseTrimmed}/oauth/x/callback` : '';
+  const xCallbackBaseTrimmed = validXCallbackBase
+    ? `${validXCallbackBase.origin}${validXCallbackBase.pathname.replace(/\/+$/, '')}`
+    : '';
+  const xCallbackFullUrl = xCallbackBaseTrimmed ? `${xCallbackBaseTrimmed}/oauth/x/callback` : '';
   const googleRedirectUri = `${window.location.origin}/oauth2callback`;
   const googleCredentialsSaved =
     submitState.kind === 'success' || Boolean(configuredKeys['GOOGLE_OAUTH_CLIENT_ID']);
