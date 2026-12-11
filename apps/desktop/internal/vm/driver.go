@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os/exec"
 	"runtime"
@@ -149,6 +150,40 @@ type BackgroundProcess interface {
 type BackgroundExecRunner interface {
 	ExecRunner
 	StartBackground(ctx context.Context, name string, args []string, env []string) (BackgroundProcess, error)
+}
+
+// PortChecker verifies that a host TCP port is available for VM port forwarding.
+type PortChecker func(port int) error
+
+func defaultCheckHostPort(port int) error {
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return oops.In(errDomain).
+			With("port", port).
+			Wrapf(err, "host port %d is already in use by another application; free the port and retry", port)
+	}
+	_ = ln.Close()
+	return nil
+}
+
+func checkHostPorts(checker PortChecker, ports ...int) error {
+	if checker == nil {
+		checker = defaultCheckHostPort
+	}
+	seen := make(map[int]struct{}, len(ports))
+	for _, port := range ports {
+		if port <= 0 {
+			continue
+		}
+		if _, dup := seen[port]; dup {
+			continue
+		}
+		seen[port] = struct{}{}
+		if err := checker(port); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // OSExecRunner executes commands via os/exec.
