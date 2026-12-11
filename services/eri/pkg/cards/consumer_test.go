@@ -1258,3 +1258,91 @@ func TestSessionClient_ApplicationErrors(t *testing.T) {
 	_, err = sc.Application("@me")
 	assert.Error(t, err, "expected JSON unmarshal error from Application")
 }
+
+func TestConsumer_StartPrewarmsEmojisAndStopCancelsCleanly(t *testing.T) {
+	t.Parallel()
+
+	t.Run("PrewarmsOnStart", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		store := newTestCardStore(t)
+		bus := pubsubtest.NewMemoryBus()
+		t.Cleanup(func() { _ = bus.Close() })
+
+		var mu sync.Mutex
+		var sentPayload string
+		dg, err := discordgo.New("Bot test-token")
+		require.NoError(t, err)
+		dg.Client = &http.Client{
+			Transport: newEmojiTestTransport(t, false, &mu, &sentPayload),
+		}
+
+		cache := progresscard.NewEmojiCache()
+		consumer, err := NewConsumer(ConsumerConfig{
+			Agent:       "aerial",
+			Store:       store,
+			Bus:         bus,
+			Discord:     NewSessionClient(dg),
+			EmojiCache:  cache,
+			ChannelPace: -1,
+		})
+		require.NoError(t, err)
+
+		require.NoError(t, consumer.Start(ctx))
+		t.Cleanup(func() { _ = consumer.Stop() })
+
+		require.Eventually(t, func() bool {
+			set := cache.Resolve(ctx, "aerial", dg)
+			return set != nil && set.Glyph(progresscard.BadgeDone) == "<:ae_done_v4:e1>"
+		}, 2*time.Second, 10*time.Millisecond)
+	})
+
+	t.Run("StopCancelsInFlightWarmup", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		store := newTestCardStore(t)
+		bus := pubsubtest.NewMemoryBus()
+		t.Cleanup(func() { _ = bus.Close() })
+
+		warmupEntered := make(chan struct{})
+		warmupCancelled := make(chan struct{})
+
+		dg, err := discordgo.New("Bot test-token")
+		require.NoError(t, err)
+		dg.Client = &http.Client{
+			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if strings.HasSuffix(r.URL.Path, "/applications/@me") {
+					return jsonTestResponse(r, http.StatusOK, "", `{"id":"app-cancel"}`), nil
+				}
+				close(warmupEntered)
+				<-r.Context().Done()
+				close(warmupCancelled)
+				return nil, r.Context().Err()
+			}),
+		}
+
+		consumer, err := NewConsumer(ConsumerConfig{
+			Agent:       "aerial",
+			Store:       store,
+			Bus:         bus,
+			Discord:     NewSessionClient(dg),
+			EmojiCache:  progresscard.NewEmojiCache(),
+			ChannelPace: -1,
+		})
+		require.NoError(t, err)
+
+		require.NoError(t, consumer.Start(ctx))
+		select {
+		case <-warmupEntered:
+		case <-time.After(2 * time.Second):
+			require.Fail(t, "timed out waiting for async emoji warmup to start")
+		}
+
+		require.NoError(t, consumer.Stop())
+		select {
+		case <-warmupCancelled:
+		case <-time.After(2 * time.Second):
+			require.Fail(t, "expected Stop to cancel in-flight emoji warmup")
+		}
+	})
+}

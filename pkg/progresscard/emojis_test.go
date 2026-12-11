@@ -242,3 +242,222 @@ func TestEmojiCache_RateLimitFailsFastWithBackoff(t *testing.T) {
 	assert.Nil(t, cache.Resolve(context.Background(), "bot-429", sess))
 	assert.Equal(t, int32(2), listCalls.Load())
 }
+
+func TestEmojiCache_ProvisionRetries429AndPopulatesCache(t *testing.T) {
+	t.Parallel()
+
+	var appCalls atomic.Int32
+	var listCalls atomic.Int32
+	var createCalls atomic.Int32
+	var rateLimitedOnce atomic.Bool
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/applications/@me"):
+			appCalls.Add(1)
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]string{"id": "777"}))
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/applications/777/emojis"):
+			listCalls.Add(1)
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"items": []any{}}))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/applications/777/emojis"):
+			if rateLimitedOnce.CompareAndSwap(false, true) {
+				w.Header().Set("Retry-After", "0.01")
+				w.WriteHeader(http.StatusTooManyRequests)
+				assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+					"message":     "You are being rate limited.",
+					"retry_after": 0.01,
+					"global":      false,
+				}))
+				return
+			}
+			n := createCalls.Add(1)
+			var body struct {
+				Name  string `json:"name"`
+				Image string `json:"image"`
+			}
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]string{
+				"id":   "300" + string('0'+n),
+				"name": body.Name,
+			}))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	sess := newTestDiscordSession(t, srv)
+	cache := NewEmojiCache()
+
+	set := cache.Provision(context.Background(), "fresh-bot", sess)
+	require.NotNil(t, set)
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeDone), "<:ae_done_v4:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeActive), "<:ae_active_v4:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgePR), "<:ae_pr_v4:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeDeploy), "<:ae_deploy_v4:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeFailed), "<:ae_failed_v4:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeCancelled), "<:ae_cancelled_v4:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeQueued), "<:ae_queued_v4:"))
+	assert.Equal(t, int32(1), appCalls.Load())
+	assert.Equal(t, int32(1), listCalls.Load())
+	assert.Equal(t, int32(7), createCalls.Load())
+
+	// Subsequent Resolve hits cache with zero REST calls.
+	resolved := cache.Resolve(context.Background(), "fresh-bot", sess)
+	assert.Equal(t, set, resolved)
+	assert.Equal(t, int32(1), appCalls.Load())
+	assert.Equal(t, int32(1), listCalls.Load())
+	assert.Equal(t, int32(7), createCalls.Load())
+}
+
+func TestEmojiCache_ResolveDuringInFlightProvisionDoesNotBlockOrBackoff(t *testing.T) {
+	t.Parallel()
+
+	provisionStarted := make(chan struct{})
+	releaseProvision := make(chan struct{})
+	var listCalls atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/applications/@me"):
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]string{"id": "888"}))
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/applications/888/emojis"):
+			if listCalls.Add(1) == 1 {
+				close(provisionStarted)
+				<-releaseProvision
+			}
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+				"items": []map[string]string{
+					{"id": "11", "name": "ae_done_v4"},
+					{"id": "12", "name": "ae_active_v4"},
+					{"id": "13", "name": "ae_pr_v4"},
+					{"id": "14", "name": "ae_deploy_v4"},
+					{"id": "15", "name": "ae_failed_v4"},
+					{"id": "16", "name": "ae_cancelled_v4"},
+					{"id": "17", "name": "ae_queued_v4"},
+				},
+			}))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	sess := newTestDiscordSession(t, srv)
+	cache := NewEmojiCache()
+
+	done := make(chan *EmojiSet, 1)
+	go func() {
+		done <- cache.Provision(context.Background(), "warmup-bot", sess)
+	}()
+
+	<-provisionStarted
+
+	// Concurrent Resolve must return nil immediately without blocking or poisoning backoff.
+	start := time.Now()
+	assert.Nil(t, cache.Resolve(context.Background(), "warmup-bot", sess))
+	assert.Less(t, time.Since(start), 200*time.Millisecond)
+
+	// Duplicate concurrent Provision is also a no-op returning nil.
+	assert.Nil(t, cache.Provision(context.Background(), "warmup-bot", sess))
+
+	close(releaseProvision)
+	provisioned := <-done
+	require.NotNil(t, provisioned)
+
+	// Immediately after Provision completes, Resolve observes the cached EmojiSet with zero extra REST calls.
+	resolved := cache.Resolve(context.Background(), "warmup-bot", sess)
+	require.NotNil(t, resolved)
+	assert.Equal(t, "<:ae_done_v4:11>", resolved.Glyph(BadgeDone))
+	assert.Equal(t, int32(1), listCalls.Load())
+}
+
+func TestEmojiCache_ProvisionFailureRecordsBackoff(t *testing.T) {
+	t.Parallel()
+
+	var listCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/applications/@me") {
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]string{"id": "999"}))
+			return
+		}
+		listCalls.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]string{"message": "internal error"}))
+	}))
+	defer srv.Close()
+
+	sess := newTestDiscordSession(t, srv)
+	var mu sync.Mutex
+	now := time.Unix(1795082400, 0).UTC()
+	cache := NewEmojiCache()
+	cache.now = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+
+	assert.Nil(t, cache.Provision(context.Background(), "err-bot", sess))
+	assert.Equal(t, int32(1), listCalls.Load())
+
+	// Within 60s backoff window, Resolve makes no additional REST call.
+	assert.Nil(t, cache.Resolve(context.Background(), "err-bot", sess))
+	assert.Equal(t, int32(1), listCalls.Load())
+
+	// After 60s backoff expires, Resolve retries.
+	mu.Lock()
+	now = now.Add(61 * time.Second)
+	mu.Unlock()
+	assert.Nil(t, cache.Resolve(context.Background(), "err-bot", sess))
+	assert.Equal(t, int32(2), listCalls.Load())
+}
+
+func TestEmojiCache_ProvisionGuardsAndSyncErrorPaths(t *testing.T) {
+	t.Parallel()
+
+	var nilCache *EmojiCache
+	assert.Nil(t, nilCache.Provision(context.Background(), "bot", nil))
+	assert.Nil(t, nilCache.Resolve(context.Background(), "bot", nil))
+
+	cache := NewEmojiCache()
+	assert.Nil(t, cache.Provision(context.Background(), "bot", nil))
+	assert.Nil(t, cache.Resolve(context.Background(), "bot", nil))
+
+	// Application("@me") returns HTTP 500.
+	srvAppErr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srvAppErr.Close()
+	_, err := syncApplicationEmojis(context.Background(), newTestDiscordSession(t, srvAppErr), emojiRequestTimeout, false)
+	assert.ErrorContains(t, err, "fetch discord application @me")
+
+	// Application("@me") returns empty ID.
+	srvEmptyID := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]string{"id": ""}))
+	}))
+	defer srvEmptyID.Close()
+	_, err = syncApplicationEmojis(context.Background(), newTestDiscordSession(t, srvEmptyID), emojiRequestTimeout, false)
+	assert.ErrorContains(t, err, "empty id")
+
+	// ApplicationEmojiCreate returns empty ID and re-list does not contain the emoji.
+	srvEmptyCreate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/applications/@me"):
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]string{"id": "444"}))
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/applications/444/emojis"):
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"items": []any{}}))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/applications/444/emojis"):
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]string{"id": "", "name": "ae_done_v4"}))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srvEmptyCreate.Close()
+	_, err = syncApplicationEmojis(context.Background(), newTestDiscordSession(t, srvEmptyCreate), emojiRequestTimeout, false)
+	assert.ErrorContains(t, err, "returned empty id")
+}

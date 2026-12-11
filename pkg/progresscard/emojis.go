@@ -5,11 +5,13 @@ import (
 	"embed"
 	"encoding/base64"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/samber/oops"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -17,8 +19,9 @@ import (
 var emojiAssets embed.FS
 
 const (
-	emojiRequestTimeout = 2 * time.Second
-	emojiFailureBackoff = 60 * time.Second
+	emojiRequestTimeout   = 2 * time.Second
+	emojiProvisionTimeout = 30 * time.Second
+	emojiFailureBackoff   = 60 * time.Second
 )
 
 type emojiSpec struct {
@@ -153,19 +156,21 @@ type emojiCacheEntry struct {
 }
 
 // EmojiCache lazily resolves and provisions Discord Application Emojis per agent/bot key.
-// It uses synchronous singleflight deduplication with zero background goroutines.
+// It uses synchronous singleflight deduplication on Resolve and supports async startup warmup via Provision.
 type EmojiCache struct {
-	mu      sync.RWMutex
-	entries map[string]emojiCacheEntry
-	group   singleflight.Group
-	now     func() time.Time
+	mu           sync.RWMutex
+	entries      map[string]emojiCacheEntry
+	provisioning map[string]bool
+	group        singleflight.Group
+	now          func() time.Time
 }
 
 // NewEmojiCache creates a new per-bot Application Emoji cache.
 func NewEmojiCache() *EmojiCache {
 	return &EmojiCache{
-		entries: make(map[string]emojiCacheEntry),
-		now:     time.Now,
+		entries:      make(map[string]emojiCacheEntry),
+		provisioning: make(map[string]bool),
+		now:          time.Now,
 	}
 }
 
@@ -176,52 +181,87 @@ func (c *EmojiCache) currentTime() time.Time {
 	return time.Now()
 }
 
+// Provision eagerly provisions all Discord Application Emojis for agentKey with a 30s timeout and
+// rate-limit retries enabled. It is intended for async startup warmup so fresh bots upload all icons
+// before their first progress card renders. Concurrent calls for the same key are deduplicated.
+func (c *EmojiCache) Provision(ctx context.Context, agentKey string, client ApplicationEmojiClient) *EmojiSet {
+	if c == nil || client == nil {
+		return nil
+	}
+	key := strings.ToLower(strings.TrimSpace(agentKey))
+
+	c.mu.Lock()
+	if entry, ok := c.entries[key]; ok && entry.set != nil {
+		c.mu.Unlock()
+		return entry.set
+	}
+	if c.provisioning[key] {
+		c.mu.Unlock()
+		return nil
+	}
+	if c.provisioning == nil {
+		c.provisioning = make(map[string]bool)
+	}
+	c.provisioning[key] = true
+	c.mu.Unlock()
+
+	set, err := syncApplicationEmojis(ctx, client, emojiProvisionTimeout, true)
+	if err != nil {
+		slog.Warn("discord application emoji provision failed", "agent", key, "error", err)
+	}
+
+	c.mu.Lock()
+	delete(c.provisioning, key)
+	if c.entries == nil {
+		c.entries = make(map[string]emojiCacheEntry)
+	}
+	if set != nil {
+		c.entries[key] = emojiCacheEntry{set: set}
+	} else {
+		c.entries[key] = emojiCacheEntry{retryAfter: c.currentTime().Add(emojiFailureBackoff)}
+	}
+	c.mu.Unlock()
+	return set
+}
+
+func (c *EmojiCache) lookupCached(key string) (set *EmojiSet, skip bool) {
+	now := c.currentTime()
+	c.mu.RLock()
+	entry, ok := c.entries[key]
+	isProvisioning := c.provisioning[key]
+	c.mu.RUnlock()
+	if ok && entry.set != nil {
+		return entry.set, true
+	}
+	if isProvisioning || (ok && now.Before(entry.retryAfter)) {
+		return nil, true
+	}
+	return nil, false
+}
+
 // Resolve returns the cached EmojiSet for agentKey, lazily provisioning any missing Application Emojis.
+// If Provision is currently running for agentKey, Resolve returns nil immediately without caching a
+// negative backoff so live card delivery never blocks and picks up the emojis once Provision finishes.
 // On any error or rate-limit, it caches a 60-second negative backoff and returns nil so callers fall back to Unicode.
 func (c *EmojiCache) Resolve(ctx context.Context, agentKey string, client ApplicationEmojiClient) *EmojiSet {
 	if c == nil || client == nil {
 		return nil
 	}
 	key := strings.ToLower(strings.TrimSpace(agentKey))
-	now := c.currentTime()
-
-	c.mu.RLock()
-	entry, ok := c.entries[key]
-	c.mu.RUnlock()
-	if ok {
-		if entry.set != nil {
-			return entry.set
-		}
-		if now.Before(entry.retryAfter) {
-			return nil
-		}
+	if set, skip := c.lookupCached(key); skip {
+		return set
 	}
 
 	v, err, _ := c.group.Do(key, func() (any, error) {
-		now := c.currentTime()
-		c.mu.RLock()
-		cached, found := c.entries[key]
-		c.mu.RUnlock()
-		if found {
-			if cached.set != nil {
-				return cached.set, nil
-			}
-			if now.Before(cached.retryAfter) {
-				return (*EmojiSet)(nil), nil
-			}
+		if set, skip := c.lookupCached(key); skip {
+			return set, nil
 		}
 
-		set := syncApplicationEmojis(ctx, client)
-		c.mu.Lock()
-		if c.entries == nil {
-			c.entries = make(map[string]emojiCacheEntry)
+		set, syncErr := syncApplicationEmojis(ctx, client, emojiRequestTimeout, false)
+		if syncErr != nil {
+			slog.Warn("discord application emoji sync failed", "agent", key, "error", syncErr)
 		}
-		if set != nil {
-			c.entries[key] = emojiCacheEntry{set: set}
-		} else {
-			c.entries[key] = emojiCacheEntry{retryAfter: c.currentTime().Add(emojiFailureBackoff)}
-		}
-		c.mu.Unlock()
+		c.storeResolveResult(key, set)
 		return set, nil
 	})
 	if err != nil {
@@ -234,24 +274,45 @@ func (c *EmojiCache) Resolve(ctx context.Context, agentKey string, client Applic
 	return set
 }
 
-func syncApplicationEmojis(ctx context.Context, client ApplicationEmojiClient) *EmojiSet {
-	reqCtx, cancel := context.WithTimeout(ctx, emojiRequestTimeout)
+func (c *EmojiCache) storeResolveResult(key string, set *EmojiSet) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = make(map[string]emojiCacheEntry)
+	}
+	if set != nil {
+		c.entries[key] = emojiCacheEntry{set: set}
+		return
+	}
+	if c.provisioning[key] {
+		return
+	}
+	if existing, exists := c.entries[key]; !exists || existing.set == nil {
+		c.entries[key] = emojiCacheEntry{retryAfter: c.currentTime().Add(emojiFailureBackoff)}
+	}
+}
+
+func syncApplicationEmojis(ctx context.Context, client ApplicationEmojiClient, timeout time.Duration, retryOnRatelimit bool) (*EmojiSet, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	opts := []discordgo.RequestOption{
 		discordgo.WithContext(reqCtx),
-		discordgo.WithRetryOnRatelimit(false),
+		discordgo.WithRetryOnRatelimit(retryOnRatelimit),
 	}
 
 	app, err := client.Application("@me")
-	if err != nil || app == nil || strings.TrimSpace(app.ID) == "" {
-		return nil
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "fetch discord application @me")
+	}
+	if app == nil || strings.TrimSpace(app.ID) == "" {
+		return nil, oops.In(errDomain).New("discord application @me returned empty id")
 	}
 	appID := strings.TrimSpace(app.ID)
 
 	existingList, err := client.ApplicationEmojis(appID, opts...)
 	if err != nil {
-		return nil
+		return nil, oops.In(errDomain).With("app_id", appID).Wrapf(err, "list application emojis")
 	}
 	byName := indexEmojisByName(existingList)
 
@@ -264,7 +325,7 @@ func syncApplicationEmojis(ctx context.Context, client ApplicationEmojiClient) *
 		}
 		pngBytes, readErr := emojiAssets.ReadFile(spec.assetPath)
 		if readErr != nil {
-			return nil
+			return nil, oops.In(errDomain).With("asset", spec.assetPath).Wrapf(readErr, "read embedded emoji asset")
 		}
 		dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBytes)
 		created, createErr := client.ApplicationEmojiCreate(appID, &discordgo.EmojiParams{
@@ -288,9 +349,12 @@ func syncApplicationEmojis(ctx context.Context, client ApplicationEmojiClient) *
 				}
 			}
 		}
-		return nil
+		if createErr != nil {
+			return nil, oops.In(errDomain).With("app_id", appID).With("emoji", spec.name).Wrapf(createErr, "create application emoji")
+		}
+		return nil, oops.In(errDomain).With("app_id", appID).With("emoji", spec.name).New("create application emoji returned empty id")
 	}
-	return NewEmojiSet(glyphs)
+	return NewEmojiSet(glyphs), nil
 }
 
 func indexEmojisByName(list []*discordgo.Emoji) map[string]string {
