@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/oops"
 
+	agentpkg "github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
 
@@ -353,6 +354,7 @@ func (c *Client) upsertSchedule(
 			return callErr
 		}
 	}
+	args["agent"] = agentpkg.Default
 	_, err := c.callMCPTool(ctx, "schedule_recurring", args)
 	return err
 }
@@ -388,6 +390,7 @@ func (c *Client) ProvisionSocialEventWatches(ctx context.Context, opts SocialWat
 		}
 		_, err := c.callMCPTool(ctx, "watch_event", map[string]any{
 			argChannelID: channelID,
+			"agent":      agentpkg.Default,
 			"source":     source,
 			"target":     alias,
 			"event_type": eventType,
