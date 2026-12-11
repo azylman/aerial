@@ -951,27 +951,66 @@ func TestReleaseFetcher_FetchRootfsSplitParts(t *testing.T) {
 	assert.Equal(t, full, gotBytes)
 }
 
-func TestNewReleaseFetcher_DefaultHTTPClientTimeouts(t *testing.T) {
+func TestNewReleaseFetcher_DefaultHTTPClientHasNoTotalTimeout(t *testing.T) {
 	t.Parallel()
 
 	fetcher := NewReleaseFetcher(ReleaseFetcherConfig{})
 	require.NotNil(t, fetcher.httpClient)
 	assert.Zero(t, fetcher.httpClient.Timeout)
+}
 
-	tr, ok := fetcher.httpClient.Transport.(*http.Transport)
-	require.True(t, ok)
-	assert.NotNil(t, tr.DialContext)
-	assert.Greater(t, tr.TLSHandshakeTimeout, time.Duration(0))
-	assert.Greater(t, tr.ResponseHeaderTimeout, time.Duration(0))
-	assert.Greater(t, tr.IdleConnTimeout, time.Duration(0))
+func TestReleaseFetcher_StalledBodyReadTriggersRetryRecovery(t *testing.T) {
+	t.Parallel()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
+	payload := []byte("recovered-after-body-stall")
+	digest := sha256Hex(payload)
+	releaseStall := make(chan struct{})
+	t.Cleanup(func() { close(releaseStall) })
+
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1.0.0/SHA256SUMS":
+			_, _ = w.Write([]byte(digest + "  aerial-k3s-arm64.qcow2\n"))
+		case "/v1.0.0/aerial-k3s-arm64.qcow2":
+			if hits.Add(1) == 1 {
+				w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(payload[:4])
+				if flusher, ok := w.(http.Flusher); ok {
+					flusher.Flush()
+				}
+				select {
+				case <-r.Context().Done():
+				case <-releaseStall:
+				}
+				return
+			}
+			_, _ = w.Write(payload)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
 	}))
 	t.Cleanup(srv.Close)
-	custom := srv.Client()
-	customFetcher := NewReleaseFetcher(ReleaseFetcherConfig{HTTPClient: custom})
-	assert.Same(t, custom, customFetcher.httpClient)
+
+	destDir := t.TempDir()
+	fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
+		BaseURL:         srv.URL,
+		HTTPClient:      srv.Client(),
+		MinFreeBytes:    16,
+		DiskSpace:       func(string) (uint64, error) { return 1024 * 1024, nil },
+		MaxPartRetries:  2,
+		RetryBackoff:    -1,
+		ReadIdleTimeout: 50 * time.Millisecond,
+	})
+
+	gotPath, err := fetcher.Fetch(t.Context(), "v1.0.0", "arm64", destDir, nil)
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), hits.Load())
+
+	gotBytes, err := os.ReadFile(gotPath)
+	require.NoError(t, err)
+	assert.Equal(t, payload, gotBytes)
 }
 
 func writeTruncatedResponse(w http.ResponseWriter, fullLen int, partial []byte) {

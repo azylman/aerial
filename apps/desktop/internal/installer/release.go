@@ -30,6 +30,7 @@ const (
 	DefaultAssetSuffix     = ".qcow2"
 	DefaultMaxPartRetries  = 3
 	DefaultRetryBackoff    = 500 * time.Millisecond
+	DefaultReadIdleTimeout = 60 * time.Second
 	sumsFileName           = "SHA256SUMS"
 )
 
@@ -55,6 +56,7 @@ type ReleaseFetcherConfig struct {
 	StageFunc       StageFunc
 	MaxPartRetries  int
 	RetryBackoff    time.Duration
+	ReadIdleTimeout time.Duration
 }
 
 // ReleaseFetcher downloads and verifies Aerial VM disk images from GitHub Releases.
@@ -67,6 +69,7 @@ type ReleaseFetcher struct {
 	diskSpace       DiskSpaceChecker
 	maxPartRetries  int
 	retryBackoff    time.Duration
+	readIdleTimeout time.Duration
 	stageMu         sync.RWMutex
 	stageFunc       StageFunc
 }
@@ -121,6 +124,10 @@ func NewReleaseFetcher(cfg ReleaseFetcherConfig) *ReleaseFetcher {
 	case retryBackoff == 0:
 		retryBackoff = DefaultRetryBackoff
 	}
+	readIdleTimeout := cfg.ReadIdleTimeout
+	if readIdleTimeout <= 0 {
+		readIdleTimeout = DefaultReadIdleTimeout
+	}
 	return &ReleaseFetcher{
 		baseURL:         baseURL,
 		releasesFeedURL: releasesFeedURL,
@@ -130,6 +137,7 @@ func NewReleaseFetcher(cfg ReleaseFetcherConfig) *ReleaseFetcher {
 		diskSpace:       diskSpace,
 		maxPartRetries:  maxPartRetries,
 		retryBackoff:    retryBackoff,
+		readIdleTimeout: readIdleTimeout,
 		stageFunc:       cfg.StageFunc,
 	}
 }
@@ -568,6 +576,33 @@ func copyVerifiedPartAndRemove(partTmpPath, partName string, dst, fullHasher io.
 	return nil
 }
 
+type idleTimeoutReader struct {
+	r       io.Reader
+	timeout time.Duration
+	timer   *time.Timer
+}
+
+func newIdleTimeoutReader(r io.Reader, timeout time.Duration, cancel context.CancelFunc) *idleTimeoutReader {
+	return &idleTimeoutReader{
+		r:       r,
+		timeout: timeout,
+		timer:   time.AfterFunc(timeout, cancel),
+	}
+}
+
+func (ir *idleTimeoutReader) Read(p []byte) (int, error) {
+	ir.timer.Reset(ir.timeout)
+	n, err := ir.r.Read(p)
+	if n > 0 {
+		ir.timer.Reset(ir.timeout)
+	}
+	return n, err
+}
+
+func (ir *idleTimeoutReader) Stop() {
+	ir.timer.Stop()
+}
+
 func (f *ReleaseFetcher) downloadPart(
 	ctx context.Context,
 	partURL string,
@@ -578,7 +613,10 @@ func (f *ReleaseFetcher) downloadPart(
 	cumulativeWritten *int64,
 	progress ProgressFunc,
 ) (string, bool, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, partURL, nil)
+	attemptCtx, cancelAttempt := context.WithCancel(ctx)
+	defer cancelAttempt()
+
+	req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, partURL, nil)
 	if err != nil {
 		return "", false, oops.In(errDomain).With("part", part.Name).Wrapf(err, "build asset part request")
 	}
@@ -630,7 +668,10 @@ func (f *ReleaseFetcher) downloadPart(
 		progress: progress,
 	}
 
-	if _, err := io.Copy(writer, resp.Body); err != nil {
+	bodyReader := newIdleTimeoutReader(resp.Body, f.readIdleTimeout, cancelAttempt)
+	defer bodyReader.Stop()
+
+	if _, err := io.Copy(writer, bodyReader); err != nil {
 		retryable := ctx.Err() == nil && !errors.Is(err, errInsufficientDiskSpace)
 		return "", retryable, oops.In(errDomain).With("url", partURL).With("part", part.Name).Wrapf(err, "stream release asset part to disk")
 	}
@@ -693,7 +734,10 @@ func (f *ReleaseFetcher) downloadAndVerifyAttempt(
 	freeBytes uint64,
 	progress ProgressFunc,
 ) (bool, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, assetURL, nil)
+	attemptCtx, cancelAttempt := context.WithCancel(ctx)
+	defer cancelAttempt()
+
+	req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, assetURL, nil)
 	if err != nil {
 		return false, oops.In(errDomain).Wrapf(err, "build asset request")
 	}
@@ -744,7 +788,10 @@ func (f *ReleaseFetcher) downloadAndVerifyAttempt(
 		}
 	}
 
-	if _, err := io.Copy(writer, resp.Body); err != nil {
+	bodyReader := newIdleTimeoutReader(resp.Body, f.readIdleTimeout, cancelAttempt)
+	defer bodyReader.Stop()
+
+	if _, err := io.Copy(writer, bodyReader); err != nil {
 		retryable := ctx.Err() == nil
 		if resp.ContentLength <= 0 {
 			return retryable, oops.In(errDomain).With("url", assetURL).Wrapf(err, "stream release asset to disk (content length unknown; verify free disk space)")
