@@ -75,8 +75,10 @@ func TestProvisionInboxHeartbeat_CreateAndUpdate(t *testing.T) {
 			assert.Equal(t, "low", req.Params.Arguments["effort"])
 			assert.Equal(t, true, req.Params.Arguments["silent"])
 			if req.Params.Name == "schedule_recurring" {
+				assert.Equal(t, "aerial", req.Params.Arguments["agent"])
 				existing = append(existing, scheduleSummary{ID: "hb-1", TitlePrefix: inboxHeartbeatTitlePrefix, Silent: true})
 			} else {
+				assert.NotContains(t, req.Params.Arguments, "agent")
 				assert.Equal(t, "hb-1", req.Params.Arguments["schedule_id"])
 			}
 			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}]}}`))
@@ -120,6 +122,7 @@ func TestProvisionClusterTelemetryHeartbeat_Create(t *testing.T) {
 		}
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
 		calledTool = req.Params.Name
+		assert.Equal(t, "aerial", req.Params.Arguments["agent"])
 		assert.Equal(t, clusterHeartbeatTitlePrefix, req.Params.Arguments["title_prefix"])
 		assert.Equal(t, clusterHeartbeatCron, req.Params.Arguments["cron_expression"])
 		assert.Equal(t, true, req.Params.Arguments["silent"])
@@ -174,6 +177,7 @@ func TestProvisionSocialEventWatches_Idempotent(t *testing.T) {
 			src, _ := req.Params.Arguments["source"].(string)
 			tgt, _ := req.Params.Arguments["target"].(string)
 			addedEvents = append(addedEvents, ev)
+			assert.Equal(t, "aerial", req.Params.Arguments["agent"])
 			assert.Equal(t, true, req.Params.Arguments["persistent"])
 			assert.Equal(t, "low", req.Params.Arguments["effort"])
 			registered = append(registered, eventWatchEntry{
@@ -459,8 +463,10 @@ func TestProvisionMorningBrief_IdempotentAndDuplicateAvoidance(t *testing.T) {
 					assert.Equal(t, "123456789012345678", req.Params.Arguments["channel_id"])
 					assert.Equal(t, "America/Los_Angeles", req.Params.Arguments["timezone"])
 					if req.Params.Name == "schedule_recurring" {
+						assert.Equal(t, "aerial", req.Params.Arguments["agent"])
 						existing = append(existing, scheduleSummary{ID: "cron-created", TitlePrefix: morningBriefTitlePrefix})
 					} else {
+						assert.NotContains(t, req.Params.Arguments, "agent")
 						assert.Equal(t, tc.wantScheduleID, req.Params.Arguments["schedule_id"])
 					}
 					_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}]}}`))

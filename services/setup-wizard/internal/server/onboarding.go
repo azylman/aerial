@@ -281,22 +281,39 @@ func (s *Server) handleMorningBrief(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, oops.In(errDomain).New("channel_id is required"))
 		return
 	}
-	type morningBriefResp struct {
-		Status string `json:"status"`
+	s.provisionHaroSchedule(w, r, "status", "morning brief provisioning", func(ctx context.Context) error {
+		return s.deps.Haro.ProvisionMorningBrief(ctx, haroclient.MorningBriefOptions{
+			ChannelID:     channelID,
+			Timezone:      strings.TrimSpace(req.Timezone),
+			AssistantName: strings.TrimSpace(req.AssistantName),
+		})
+	})
+}
+
+func (s *Server) provisionHaroSchedule(
+	w http.ResponseWriter,
+	r *http.Request,
+	statusField string,
+	action string,
+	provision func(context.Context) error,
+) {
+	writeStatus := func(status string) {
+		writeJSON(w, http.StatusOK, map[string]string{statusField: status})
 	}
 	if s.deps.Haro == nil {
-		writeJSON(w, http.StatusOK, morningBriefResp{Status: statusDeferred})
+		writeStatus(statusDeferred)
 		return
 	}
-	if err := s.deps.Haro.ProvisionMorningBrief(r.Context(), haroclient.MorningBriefOptions{
-		ChannelID:     channelID,
-		Timezone:      strings.TrimSpace(req.Timezone),
-		AssistantName: strings.TrimSpace(req.AssistantName),
-	}); err != nil {
-		writeJSON(w, http.StatusOK, morningBriefResp{Status: statusDeferred})
+	if err := provision(r.Context()); err != nil {
+		slog.WarnContext(r.Context(), action+" failed", "error", err)
+		if isTransientHaroError(err) {
+			writeStatus(statusDeferred)
+			return
+		}
+		writeError(w, http.StatusBadGateway, oops.In(errDomain).New(action+" failed"))
 		return
 	}
-	writeJSON(w, http.StatusOK, morningBriefResp{Status: statusProvisioned})
+	writeStatus(statusProvisioned)
 }
 
 func writeEriPromptError(w http.ResponseWriter, statusCode int, body []byte, readErr error) {

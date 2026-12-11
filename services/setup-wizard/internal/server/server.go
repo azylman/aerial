@@ -841,26 +841,12 @@ func (s *Server) handleClusterHeartbeat(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, oops.In(errDomain).New("system_channel_id is required"))
 		return
 	}
-	type clusterHeartbeatResp struct {
-		Status string `json:"cluster_heartbeat_status"`
-	}
-	if s.deps.Haro == nil {
-		writeJSON(w, http.StatusOK, clusterHeartbeatResp{Status: statusDeferred})
-		return
-	}
-	if err := s.deps.Haro.ProvisionClusterTelemetryHeartbeat(r.Context(), haroclient.ClusterHeartbeatOptions{
-		ChannelID: req.SystemChannelID,
-		Timezone:  req.Timezone,
-	}); err != nil {
-		slog.WarnContext(r.Context(), "cluster heartbeat provisioning failed", "error", err)
-		if isTransientHaroError(err) {
-			writeJSON(w, http.StatusOK, clusterHeartbeatResp{Status: statusDeferred})
-			return
-		}
-		writeError(w, http.StatusBadGateway, oops.In(errDomain).New("cluster heartbeat provisioning failed"))
-		return
-	}
-	writeJSON(w, http.StatusOK, clusterHeartbeatResp{Status: statusProvisioned})
+	s.provisionHaroSchedule(w, r, "cluster_heartbeat_status", "cluster heartbeat provisioning", func(ctx context.Context) error {
+		return s.deps.Haro.ProvisionClusterTelemetryHeartbeat(ctx, haroclient.ClusterHeartbeatOptions{
+			ChannelID: req.SystemChannelID,
+			Timezone:  req.Timezone,
+		})
+	})
 }
 
 func isTransientHaroError(err error) bool {
