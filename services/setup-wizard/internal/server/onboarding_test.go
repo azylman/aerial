@@ -370,6 +370,7 @@ func TestServer_TestTurn(t *testing.T) {
 						promptText, _ := gotReq["prompt"].(string)
 						assert.Contains(t, promptText, "just finished setting you up")
 						assert.Contains(t, promptText, "mentioned in Discord")
+						assert.Contains(t, promptText, "build an application")
 						assert.Contains(t, promptText, "other Discord channels or servers")
 						assert.Contains(t, promptText, "whimsical")
 						assert.Contains(t, promptText, "pirate")
