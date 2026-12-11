@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -520,6 +521,7 @@ func testAddonOAuthRoutingAndSecrets(t *testing.T) {
 	t.Parallel()
 	t.Run("google_mcp_redirect_and_netpol", testGoogleMCPRedirectAndNetpol)
 	t.Run("egress_proxy_oauth_secret", testEgressProxyOAuthSecret)
+	t.Run("eri_secret_ha_token", testEriSecretHAToken)
 	t.Run("egress_proxy_edge_gateway_netpol", testEgressProxyEdgeGatewayNetpol)
 	t.Run("addon_oauth_and_webhook_httproutes", testAddonOAuthAndWebhookHTTPRoutes)
 }
@@ -745,6 +747,50 @@ func testEgressProxyOAuthSecret(t *testing.T) {
 	}
 	require.True(t, foundExtSecret, "ExternalSecret/egress-proxy-oauth-secret not found")
 	require.True(t, foundDeploy, "Deployment/egress-proxy not found")
+}
+
+func testEriSecretHAToken(t *testing.T) {
+	t.Parallel()
+	path := resolveK8sFile("operators-and-storage.yaml")
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err, "read %s", path)
+
+	type extSecretDoc struct {
+		Kind     string `yaml:"kind"`
+		Metadata struct {
+			Name      string `yaml:"name"`
+			Namespace string `yaml:"namespace"`
+		} `yaml:"metadata"`
+		Spec struct {
+			DataFrom []struct {
+				Find struct {
+					Name struct {
+						Regexp string `yaml:"regexp"`
+					} `yaml:"name"`
+				} `yaml:"find"`
+			} `yaml:"dataFrom"`
+		} `yaml:"spec"`
+	}
+
+	var found bool
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var doc extSecretDoc
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err, "decode %s", path)
+		if doc.Kind == "ExternalSecret" && doc.Metadata.Name == "eri-secret" {
+			found = true
+			require.Equal(t, "default", doc.Metadata.Namespace)
+			require.Len(t, doc.Spec.DataFrom, 1)
+			re, err := regexp.Compile(doc.Spec.DataFrom[0].Find.Name.Regexp)
+			require.NoError(t, err, "compile eri-secret regexp")
+			require.True(t, re.MatchString("HA_TOKEN"), "eri-secret regexp must match HA_TOKEN")
+		}
+	}
+	require.True(t, found, "ExternalSecret/eri-secret not found")
 }
 
 func testEgressProxyEdgeGatewayNetpol(t *testing.T) {

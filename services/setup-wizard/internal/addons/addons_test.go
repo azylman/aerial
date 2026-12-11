@@ -305,8 +305,8 @@ func TestRenderHomeAssistantAddon(t *testing.T) {
 
 	got := addons.RenderHomeAssistantAddon()
 	assert.Empty(t, got.Files)
-	assert.Equal(t, []string{"HA_TOKEN", "HA_URL"}, got.SecretKeys)
-	assert.Equal(t, map[string]string{"ha": "http://ha-mcp.aerial:8080/mcp"}, got.MCPServers)
+	assert.Equal(t, []string{"HA_TOKEN"}, got.SecretKeys)
+	assert.Equal(t, map[string]string{"ha-mcp": "${HA_TOKEN}"}, got.MCPServers)
 }
 
 func TestRenderCloudflareAddon(t *testing.T) {
