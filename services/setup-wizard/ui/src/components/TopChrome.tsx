@@ -66,41 +66,48 @@ export function TopChrome() {
         <span className="brand-name">{assistantName}</span>
       </div>
 
-      <nav className="step-dots" aria-label="Setup progress">
-        {TOP_NAV_STEPS.map((step) => {
-          const done = step.matchSteps.every((id) => completedSteps[id]);
-          const active = step.matchSteps.includes(currentStep);
-          const reachable =
-            active ||
-            done ||
-            canNavigateToStep(step.targetStep, completedSteps, status?.mode, currentStep);
-          const blockedReason = !reachable
-            ? !completedSteps[2] && step.targetStep === 3
-              ? 'Complete Discord Bot setup first'
-              : !completedSteps[2]
-                ? 'Complete Discord Bot and Config Repository setup first'
-                : 'Complete Config Repository setup first'
-            : null;
-          const label = `Step ${step.displayIndex}: ${step.shortLabel}${done ? ' (completed)' : ''}`;
-          return (
-            <button
-              key={step.targetStep}
-              type="button"
-              className="step-dot"
-              aria-label={label}
-              title={blockedReason ?? `Step ${step.displayIndex}: ${step.label}`}
-              aria-current={active ? 'step' : undefined}
-              disabled={!reachable}
-              aria-disabled={!reachable ? 'true' : undefined}
-              data-active={active ? 'true' : 'false'}
-              data-completed={done ? 'true' : 'false'}
-              onClick={() => setStep(step.targetStep)}
-            >
-              {done ? <span className="step-check">{STEP_CHECK_ICON}</span> : null}
-            </button>
-          );
-        })}
-      </nav>
+      <div className="chrome-progress">
+        <nav className="step-dots" aria-label="Setup progress">
+          {TOP_NAV_STEPS.map((step) => {
+            const done = step.matchSteps.every((id) => completedSteps[id]);
+            const active = step.matchSteps.includes(currentStep);
+            const reachable =
+              active ||
+              done ||
+              canNavigateToStep(step.targetStep, completedSteps, status?.mode, currentStep);
+            const blockedReason = !reachable
+              ? !completedSteps[2] && step.targetStep === 3
+                ? 'Complete Discord Bot setup first'
+                : !completedSteps[2]
+                  ? 'Complete Discord Bot and Config Repository setup first'
+                  : 'Complete Config Repository setup first'
+              : null;
+            const label = `Step ${step.displayIndex}: ${step.shortLabel}${done ? ' (completed)' : ''}`;
+            return (
+              <button
+                key={step.targetStep}
+                type="button"
+                className="step-dot"
+                aria-label={label}
+                title={blockedReason ?? `Step ${step.displayIndex}: ${step.label}`}
+                aria-current={active ? 'step' : undefined}
+                disabled={!reachable}
+                aria-disabled={!reachable ? 'true' : undefined}
+                data-active={active ? 'true' : 'false'}
+                data-completed={done ? 'true' : 'false'}
+                onClick={() => setStep(step.targetStep)}
+              >
+                {done ? <span className="step-check">{STEP_CHECK_ICON}</span> : null}
+              </button>
+            );
+          })}
+        </nav>
+        {TOP_NAV_STEPS.filter((s) => s.matchSteps.includes(currentStep)).map((activeNav) => (
+          <span key={activeNav.targetStep} className="step-current-label tabular-nums">
+            {activeNav.displayIndex} / {TOP_NAV_STEPS.length} · {activeNav.shortLabel}
+          </span>
+        ))}
+      </div>
 
       <div className="chrome-right" role="toolbar" aria-label="Setup controls">
         <span className="status-pill" data-state={isConnected ? 'connected' : 'setup'} aria-live="polite">
