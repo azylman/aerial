@@ -86,7 +86,7 @@ describe('AddonConfigStep', () => {
     expect(subNav.querySelectorAll('button')).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Google' }).getAttribute('aria-current')).toBe('step');
     expect(screen.getByRole('button', { name: 'Bluesky' }).getAttribute('aria-current')).toBeNull();
-    expect(screen.getByText(/OAuth proxy unreachable/)).toBeTruthy();
+    expect(screen.queryByText(/OAuth proxy unreachable/)).toBeNull();
     expect(screen.queryByLabelText('Timezone')).toBeNull();
     expect(screen.queryByLabelText('Discord Channel ID (optional)')).toBeNull();
 
@@ -341,7 +341,7 @@ describe('AddonConfigStep', () => {
     expect(screen.getByRole('button', { name: 'X (configured)' })).toBeTruthy();
   });
 
-  it('submits Google with empty optional fields, shows loading state, and auto-advances when no follow-up details', async () => {
+  it('submits Google with empty optional fields, shows loading state, and stays on screen for Sign in with Google', async () => {
     let resolveReq!: (v: {
       addon: string;
       mcp_servers: string[];
@@ -371,8 +371,12 @@ describe('AddonConfigStep', () => {
       require_approval_tools: [],
     });
     await waitFor(() => {
-      expect(useWizardStore.getState().currentStep).toBe(8);
+      expect(screen.getByText('Google Workspace configuration saved.')).toBeTruthy();
     });
+    expect(useWizardStore.getState().currentStep).toBe(7);
+    expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Finish Setup →' }));
+    expect(useWizardStore.getState().currentStep).toBe(8);
   });
 
   it('auto-advances through minimal submissions for Bluesky, X, Home Assistant, and Cloudflare', async () => {
@@ -1049,5 +1053,94 @@ describe('AddonConfigStep', () => {
     expect(botLink.getAttribute('rel')).toBe('noopener noreferrer');
 
     expect(screen.getAllByText('Connected')).toHaveLength(1);
+  });
+
+  it('hides oauth_status_error on X until credentials are configured or saved', async () => {
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'x',
+      mcp_servers: ['x-main'],
+      callback_urls: ['https://oauth.example.com/oauth/x/callback'],
+      require_approval_tools: [],
+    });
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: {
+        mode: 'day2',
+        oauth_status_error: 'OAuth proxy unreachable',
+        configured_keys: {},
+      },
+      selectedAddons: ['x'],
+      addonQueueIndex: 0,
+    });
+
+    render(<AddonConfigStep />);
+
+    // Hidden before X credentials are configured or saved.
+    expect(screen.queryByText(/OAuth proxy unreachable/)).toBeNull();
+
+    // Shown after saving X credentials.
+    fireEvent.change(screen.getByLabelText('X OAuth Client ID'), { target: { value: 'x-client-1' } });
+    fireEvent.change(screen.getByLabelText('HTTPS Callback Base URL'), {
+      target: { value: 'https://oauth.example.com' },
+    });
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
+
+    await waitFor(() => {
+      expect(screen.getByText(/OAuth proxy unreachable/)).toBeTruthy();
+    });
+
+    // Also shown immediately when X_OAUTH_CLIENT_SECRET is already configured.
+    cleanup();
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: {
+        mode: 'day2',
+        oauth_status_error: 'OAuth proxy unreachable',
+        configured_keys: { X_OAUTH_CLIENT_SECRET: true },
+      },
+      selectedAddons: ['x'],
+      addonQueueIndex: 0,
+    });
+
+    render(<AddonConfigStep />);
+    expect(screen.getByText(/OAuth proxy unreachable/)).toBeTruthy();
+  });
+
+  it('keeps Google on screen after saving without callback URLs or PR and shows Sign in with Google', async () => {
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'google',
+      mcp_servers: ['google'],
+      callback_urls: [],
+      require_approval_tools: [],
+    });
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: {
+        mode: 'day2',
+        oauth_status_error: 'OAuth proxy unreachable',
+        configured_keys: {},
+      },
+      selectedAddons: ['google', 'bluesky'],
+      addonQueueIndex: 0,
+    });
+
+    render(<AddonConfigStep />);
+
+    expect(screen.queryByText(/OAuth proxy unreachable/)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'cid-999' } });
+    fireEvent.change(screen.getByLabelText('Google OAuth Client Secret'), { target: { value: 'csec-999' } });
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue →' }).closest('form')!);
+
+    await waitFor(() => {
+      expect(screen.getByText('Google Workspace configuration saved.')).toBeTruthy();
+    });
+
+    // Stays on Google screen rather than auto-advancing to Bluesky.
+    expect(useWizardStore.getState().addonQueueIndex).toBe(0);
+    expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
+    expect(screen.queryByText(/OAuth proxy unreachable/)).toBeNull();
   });
 });
