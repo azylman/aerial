@@ -14,7 +14,12 @@ vi.mock('@wailsio/runtime', () => ({
   },
 }));
 
-import { defaultDesktopBridge, parseProgressEvent } from './bridge';
+import {
+  defaultDesktopBridge,
+  parseDesktopPrefs,
+  parseProgressEvent,
+  parseServiceSnapshot,
+} from './bridge';
 
 afterEach(() => {
   vi.clearAllMocks();
@@ -39,6 +44,21 @@ describe('defaultDesktopBridge', () => {
     byNameMock.mockResolvedValueOnce(undefined);
     await defaultDesktopBridge.hide();
     expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.Hide');
+
+    byNameMock.mockResolvedValueOnce({
+      status: { state: 'starting' },
+      profile: 'compact',
+      progress: { stage: 'booting', percent: 0, indeterminate: true },
+      active_op: 'start',
+    });
+    const snapshot = await defaultDesktopBridge.getSnapshot();
+    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.Snapshot');
+    expect(snapshot).toEqual({
+      status: { state: 'starting' },
+      profile: 'compact',
+      progress: { stage: 'booting', percent: 0, indeterminate: true },
+      active_op: 'start',
+    });
   });
 
   it('subscribes and unsubscribes via @wailsio/runtime Events.On', () => {
@@ -119,5 +139,61 @@ describe('defaultDesktopBridge', () => {
     });
 
     expect(parseProgressEvent({ stage: 'downloading' })).toBeNull();
+  });
+
+  it('parses ServiceSnapshot and DesktopPrefs resource_profile defensively', () => {
+    expect(parseServiceSnapshot(null)).toEqual({
+      status: { state: 'not_installed' },
+      profile: 'standard',
+    });
+
+    expect(
+      parseServiceSnapshot({
+        status: { state: 'running', cpus: 2, memory_gib: 8 },
+        profile: 'compact',
+        progress: { stage: 'downloading', percent: 50 },
+        active_op: 'repull',
+      }),
+    ).toEqual({
+      status: { state: 'running', cpus: 2, memory_gib: 8 },
+      profile: 'compact',
+      progress: { stage: 'downloading', percent: 50 },
+      active_op: 'repull',
+    });
+
+    expect(
+      parseServiceSnapshot({
+        status: { state: 'stopped' },
+        profile: 'invalid',
+        progress: { stage: 'bad' },
+        active_op: '',
+      }),
+    ).toEqual({
+      status: { state: 'stopped' },
+      profile: 'standard',
+    });
+
+    expect(
+      parseDesktopPrefs({
+        launch_at_login: true,
+        auto_start_vm: false,
+        resource_profile: 'compact',
+      }),
+    ).toEqual({
+      launch_at_login: true,
+      auto_start_vm: false,
+      resource_profile: 'compact',
+    });
+
+    expect(
+      parseDesktopPrefs({
+        launch_at_login: true,
+        auto_start_vm: false,
+        resource_profile: 'bogus',
+      }),
+    ).toEqual({
+      launch_at_login: true,
+      auto_start_vm: false,
+    });
   });
 });

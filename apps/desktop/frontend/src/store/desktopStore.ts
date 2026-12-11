@@ -4,12 +4,14 @@ import type {
   LogsViewState,
   ProgressEvent,
   ResourceProfile,
+  ServiceSnapshot,
   VMStatus,
   VersionInfo,
 } from '../types';
 
 export interface DesktopState {
   status: VMStatus;
+  statusLoaded: boolean;
   profile: ResourceProfile;
   versionInfo: VersionInfo | null;
   prefs: DesktopPrefs;
@@ -19,6 +21,7 @@ export interface DesktopState {
   logsOpen: boolean;
   logsState: LogsViewState;
   setStatus: (status: VMStatus) => void;
+  hydrateSnapshot: (snapshot: ServiceSnapshot) => void;
   setProfile: (profile: ResourceProfile) => void;
   setVersionInfo: (versionInfo: VersionInfo | null) => void;
   setPrefs: (prefs: DesktopPrefs) => void;
@@ -39,6 +42,7 @@ const INITIAL_LOGS: LogsViewState = Object.freeze({ kind: 'idle' });
 
 export const useDesktopStore = create<DesktopState>()((set) => ({
   status: INITIAL_STATUS,
+  statusLoaded: false,
   profile: 'standard',
   versionInfo: null,
   prefs: INITIAL_PREFS,
@@ -47,7 +51,15 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
   errorMessage: null,
   logsOpen: false,
   logsState: INITIAL_LOGS,
-  setStatus: (status) => set({ status }),
+  setStatus: (status) => set({ status, statusLoaded: true }),
+  hydrateSnapshot: (snapshot) =>
+    set({
+      status: snapshot.status,
+      statusLoaded: true,
+      profile: snapshot.profile,
+      progress: snapshot.progress ?? null,
+      busyAction: snapshot.active_op && snapshot.active_op.length > 0 ? snapshot.active_op : null,
+    }),
   setProfile: (profile) => set({ profile }),
   setVersionInfo: (versionInfo) => set({ versionInfo }),
   setPrefs: (prefs) => set({ prefs }),
@@ -59,6 +71,7 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
   resetStore: () =>
     set({
       status: INITIAL_STATUS,
+      statusLoaded: false,
       profile: 'standard',
       versionInfo: null,
       prefs: INITIAL_PREFS,
