@@ -1312,9 +1312,16 @@ export default function AddonConfigStep() {
                 {isLastInQueue ? 'Finish Setup →' : 'Continue →'}
               </button>
             ) : submitState.kind === 'success' ? (
-              <button type="button" className="btn btn-primary" onClick={moveNext}>
-                {isLastInQueue ? 'Finish Setup →' : 'Next App →'}
-              </button>
+              <>
+                {submitState.response.twilio_webhooks_status === 'error' ? (
+                  <button type="submit" className="btn btn-secondary">
+                    Retry Save
+                  </button>
+                ) : null}
+                <button type="button" className="btn btn-primary" onClick={moveNext}>
+                  {isLastInQueue ? 'Finish Setup →' : 'Next App →'}
+                </button>
+              </>
             ) : (
               <>
                 <button type="button" className="btn btn-ghost" onClick={moveNext}>

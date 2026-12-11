@@ -602,7 +602,7 @@ describe('AddonConfigStep', () => {
     expect(screen.getByRole('button', { name: 'Finish Setup →' })).toBeTruthy();
   });
 
-  it('stays on step with single Finish Setup button when Twilio webhook auto-wiring fails', async () => {
+  it('stays on step with Retry Save and Finish Setup buttons when Twilio webhook auto-wiring fails', async () => {
     const configureAddon = vi.fn().mockResolvedValue({
       addon: 'twilio',
       mcp_servers: ['prospera'],
@@ -618,7 +618,14 @@ describe('AddonConfigStep', () => {
     });
 
     render(<AddonConfigStep />);
-    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
+    fireEvent.change(screen.getByLabelText('Twilio Account SID'), { target: { value: 'AC123456' } });
+    fireEvent.change(screen.getByLabelText('Twilio Auth Token'), { target: { value: 'tw-auth-tok' } });
+    fireEvent.change(screen.getByLabelText('Twilio Phone Number'), { target: { value: '+15551234567' } });
+    fireEvent.change(screen.getByLabelText('Public Webhook Base URL'), {
+      target: { value: 'https://voice.example.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Gemini API Key'), { target: { value: 'gem-key-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Finish →' }));
     await waitFor(() => {
       expect(
         screen.getByText(
@@ -626,7 +633,7 @@ describe('AddonConfigStep', () => {
         ),
       ).toBeTruthy();
     });
-    expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry Save' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Finish Setup →' })).toBeTruthy();
 
     configureAddon.mockResolvedValueOnce({
@@ -636,7 +643,7 @@ describe('AddonConfigStep', () => {
       require_approval_tools: [],
       twilio_webhooks_status: 'error',
     });
-    fireEvent.submit(screen.getByRole('button', { name: 'Finish Setup →' }).closest('form')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry Save' }));
     await waitFor(() => {
       expect(screen.getByText('Twilio webhooks could not be wired automatically.')).toBeTruthy();
     });
