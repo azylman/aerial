@@ -2,9 +2,12 @@ package discord
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,11 +30,12 @@ import (
 )
 
 type testIngressServer struct {
-	cfg           *config.Config
-	bus           pubsub.Bus
-	publishErr    error
-	publishedJobs []any
-	latencyFn     func() time.Duration
+	cfg             *config.Config
+	bus             pubsub.Bus
+	publishErr      error
+	publishedJobs   []any
+	latencyFn       func() time.Duration
+	channelResolver ChannelResolverFunc
 }
 
 func (s *testIngressServer) Config() *config.Config {
@@ -73,6 +77,10 @@ func (s *testIngressServer) interactionJobs() []model.DiscordInteractionArgs {
 
 func (s *testIngressServer) SetGatewayLatencyFn(fn func() time.Duration) {
 	s.latencyFn = fn
+}
+
+func (s *testIngressServer) SetChannelResolver(fn ChannelResolverFunc) {
+	s.channelResolver = fn
 }
 
 type testEventBus struct {
@@ -618,4 +626,84 @@ func spanAttr(s sdktrace.ReadOnlySpan, key string) string {
 		}
 	}
 	return ""
+}
+
+type channelMockTransport struct {
+	channels map[string]*discordgo.Channel
+}
+
+func (tr *channelMockTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	const prefix = "/api/v9/channels/"
+	if id, ok := strings.CutPrefix(req.URL.Path, prefix); ok {
+		if ch, ok := tr.channels[id]; ok {
+			body, err := json.Marshal(ch)
+			if err != nil {
+				return nil, err
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(string(body))),
+			}, nil
+		}
+	}
+	return &http.Response{
+		StatusCode: http.StatusNotFound,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(`{"message":"Unknown Channel","code":10003}`)),
+	}, nil
+}
+
+func TestSessionChannelResolver(t *testing.T) {
+	t.Parallel()
+
+	sess, err := discordgo.New("Bot test-token")
+	require.NoError(t, err)
+	sess.Client = &http.Client{
+		Transport: &channelMockTransport{
+			channels: map[string]*discordgo.Channel{
+				"chan-rest":        {ID: "chan-rest", Name: "rest-channel", Type: discordgo.ChannelTypeGuildText},
+				"thread-rest":      {ID: "thread-rest", Name: "pr-thread", Type: discordgo.ChannelTypeGuildPublicThread, ParentID: "chan-rest"},
+				"thread-no-parent": {ID: "thread-no-parent", Name: "orphan-thread", Type: discordgo.ChannelTypeGuildPublicThread, ParentID: "parent-missing"},
+			},
+		},
+	}
+	require.NoError(t, sess.State.GuildAdd(&discordgo.Guild{
+		ID: "guild-1",
+		Channels: []*discordgo.Channel{
+			{ID: "chan-state", Name: "aerial-dev", Type: discordgo.ChannelTypeGuildText},
+		},
+		Threads: []*discordgo.Channel{
+			{ID: "thread-state", Name: "fix-thread", Type: discordgo.ChannelTypeGuildPublicThread, ParentID: "chan-state"},
+		},
+	}))
+
+	resolver := newSessionChannelResolver(map[string]*discordgo.Session{"aerial": sess}, sess)
+
+	tests := []struct {
+		name     string
+		agent    string
+		targetID string
+		wantID   string
+		wantName string
+		wantOK   bool
+	}{
+		{name: "direct channel from state", agent: "aerial", targetID: "chan-state", wantID: "chan-state", wantName: "aerial-dev", wantOK: true},
+		{name: "direct channel from REST fallback", agent: "", targetID: "chan-rest", wantID: "chan-rest", wantName: "rest-channel", wantOK: true},
+		{name: "thread resolves to parent in state", agent: "AERIAL", targetID: "thread-state", wantID: "chan-state", wantName: "aerial-dev", wantOK: true},
+		{name: "thread resolves to parent via REST", agent: "unknown-agent", targetID: "thread-rest", wantID: "chan-rest", wantName: "rest-channel", wantOK: true},
+		{name: "thread with missing parent returns parent ID", agent: "aerial", targetID: "thread-no-parent", wantID: "parent-missing", wantName: "", wantOK: true},
+		{name: "missing channel returns ok false", agent: "aerial", targetID: "does-not-exist", wantID: "", wantName: "", wantOK: false},
+		{name: "empty target returns ok false", agent: "aerial", targetID: "   ", wantID: "", wantName: "", wantOK: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gotID, gotName, ok := resolver(t.Context(), tc.agent, tc.targetID)
+			assert.Equal(t, tc.wantOK, ok, "ok")
+			assert.Equal(t, tc.wantID, gotID, "channelID")
+			assert.Equal(t, tc.wantName, gotName, "channelName")
+		})
+	}
 }
