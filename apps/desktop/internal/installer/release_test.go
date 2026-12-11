@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -152,6 +153,7 @@ func TestReleaseFetcher_FetchChecksumMismatchCleansTempFile(t *testing.T) {
 		HTTPClient:   srv.Client(),
 		MinFreeBytes: 64,
 		DiskSpace:    func(string) (uint64, error) { return 1024 * 1024, nil },
+		RetryBackoff: -1,
 	})
 
 	_, err := fetcher.Fetch(t.Context(), "v1.0.0", "amd64", destDir, nil)
@@ -256,6 +258,7 @@ func TestReleaseFetcher_AssetHTTPErrorAndContentLengthTooLarge(t *testing.T) {
 		HTTPClient:   srv.Client(),
 		MinFreeBytes: 5,
 		DiskSpace:    func(string) (uint64, error) { return 100, nil },
+		RetryBackoff: -1,
 	})
 	_, err := f1.Fetch(t.Context(), "v1.0.0", "arm64", t.TempDir(), nil)
 	require.ErrorContains(t, err, "HTTP 500")
@@ -524,6 +527,7 @@ func TestReleaseFetcher_FetchSplitPartsErrorsCleanTempFile(t *testing.T) {
 				HTTPClient:   srv.Client(),
 				MinFreeBytes: 5,
 				DiskSpace:    func(string) (uint64, error) { return tc.freeBytes, nil },
+				RetryBackoff: -1,
 			})
 
 			_, err := fetcher.Fetch(t.Context(), "v1.0.0", "arm64", destDir, nil)
@@ -945,4 +949,310 @@ func TestReleaseFetcher_FetchRootfsSplitParts(t *testing.T) {
 	gotBytes, err := os.ReadFile(gotPath)
 	require.NoError(t, err)
 	assert.Equal(t, full, gotBytes)
+}
+
+func TestNewReleaseFetcher_DefaultHTTPClientTimeouts(t *testing.T) {
+	t.Parallel()
+
+	fetcher := NewReleaseFetcher(ReleaseFetcherConfig{})
+	require.NotNil(t, fetcher.httpClient)
+	assert.Zero(t, fetcher.httpClient.Timeout)
+
+	tr, ok := fetcher.httpClient.Transport.(*http.Transport)
+	require.True(t, ok)
+	assert.NotNil(t, tr.DialContext)
+	assert.Greater(t, tr.TLSHandshakeTimeout, time.Duration(0))
+	assert.Greater(t, tr.ResponseHeaderTimeout, time.Duration(0))
+	assert.Greater(t, tr.IdleConnTimeout, time.Duration(0))
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	custom := srv.Client()
+	customFetcher := NewReleaseFetcher(ReleaseFetcherConfig{HTTPClient: custom})
+	assert.Same(t, custom, customFetcher.httpClient)
+}
+
+func writeTruncatedResponse(w http.ResponseWriter, fullLen int, partial []byte) {
+	w.Header().Set("Content-Length", strconv.Itoa(fullLen))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(partial)
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
+	}
+	hj, ok := w.(http.Hijacker)
+	if !ok {
+		return
+	}
+	if conn, _, err := hj.Hijack(); err == nil {
+		_ = conn.Close()
+	}
+}
+
+func TestReleaseFetcher_SplitPartRetryRecovery(t *testing.T) {
+	t.Parallel()
+
+	p0 := []byte("part-zero-payload-")
+	p1 := []byte("part-one-payload-complete")
+	combined := append(append([]byte(nil), p0...), p1...)
+	sums := strings.Join([]string{
+		sha256Hex(combined) + "  aerial-k3s-arm64.qcow2",
+		sha256Hex(p0) + "  aerial-k3s-arm64.qcow2.part00",
+		sha256Hex(p1) + "  aerial-k3s-arm64.qcow2.part01",
+	}, "\n") + "\n"
+
+	tests := []struct {
+		name           string
+		failAttempts   int32
+		failStatusCode int
+		failBody       []byte
+		truncateStream bool
+		wantPart1Hits  int32
+	}{
+		{
+			name:           "transient HTTP 503 recovers on retry",
+			failAttempts:   2,
+			failStatusCode: http.StatusServiceUnavailable,
+			wantPart1Hits:  3,
+		},
+		{
+			name:           "transient HTTP 429 recovers on retry",
+			failAttempts:   1,
+			failStatusCode: http.StatusTooManyRequests,
+			wantPart1Hits:  2,
+		},
+		{
+			name:           "mid-stream drop recovers on retry",
+			failAttempts:   1,
+			failStatusCode: http.StatusOK,
+			failBody:       p1[:6],
+			truncateStream: true,
+			wantPart1Hits:  2,
+		},
+		{
+			name:           "part sha256 mismatch recovers on retry",
+			failAttempts:   1,
+			failStatusCode: http.StatusOK,
+			failBody:       []byte("corrupted-part-one-bytes!"),
+			wantPart1Hits:  2,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var part1Hits atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1.0.0/SHA256SUMS":
+					_, _ = w.Write([]byte(sums))
+				case "/v1.0.0/aerial-k3s-arm64.qcow2.part00":
+					w.Header().Set("Content-Length", strconv.Itoa(len(p0)))
+					if r.Method != http.MethodHead {
+						_, _ = w.Write(p0)
+					}
+				case "/v1.0.0/aerial-k3s-arm64.qcow2.part01":
+					if r.Method == http.MethodHead {
+						w.Header().Set("Content-Length", strconv.Itoa(len(p1)))
+						w.WriteHeader(http.StatusOK)
+						return
+					}
+					hit := part1Hits.Add(1)
+					if hit <= tc.failAttempts && tc.truncateStream {
+						writeTruncatedResponse(w, len(p1), tc.failBody)
+						return
+					}
+					if hit <= tc.failAttempts && tc.failStatusCode != http.StatusOK {
+						w.WriteHeader(tc.failStatusCode)
+						return
+					}
+					if hit <= tc.failAttempts {
+						_, _ = w.Write(tc.failBody)
+						return
+					}
+					w.Header().Set("Content-Length", strconv.Itoa(len(p1)))
+					_, _ = w.Write(p1)
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			destDir := t.TempDir()
+			fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
+				BaseURL:        srv.URL,
+				HTTPClient:     srv.Client(),
+				MinFreeBytes:   32,
+				DiskSpace:      func(string) (uint64, error) { return 1024 * 1024, nil },
+				MaxPartRetries: 3,
+				RetryBackoff:   -1,
+			})
+
+			var lastDownloaded, lastTotal int64
+			gotPath, err := fetcher.Fetch(t.Context(), "v1.0.0", "arm64", destDir, func(downloaded, total int64) {
+				lastDownloaded = downloaded
+				lastTotal = total
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantPart1Hits, part1Hits.Load())
+			assert.Equal(t, int64(len(combined)), lastDownloaded)
+			assert.Equal(t, int64(len(combined)), lastTotal)
+
+			gotBytes, err := os.ReadFile(gotPath)
+			require.NoError(t, err)
+			assert.Equal(t, combined, gotBytes)
+
+			entries, err := os.ReadDir(destDir)
+			require.NoError(t, err)
+			require.Len(t, entries, 1)
+			assert.Equal(t, "aerial-k3s-arm64.qcow2", entries[0].Name())
+		})
+	}
+}
+
+func TestReleaseFetcher_SingleAssetRetryRecovery(t *testing.T) {
+	t.Parallel()
+
+	payload := []byte("single-file-image-payload")
+	digest := sha256Hex(payload)
+
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1.0.0/SHA256SUMS":
+			_, _ = w.Write([]byte(digest + "  aerial-k3s-arm64.qcow2\n"))
+		case "/v1.0.0/aerial-k3s-arm64.qcow2":
+			if hits.Add(1) == 1 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = w.Write(payload)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	destDir := t.TempDir()
+	fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
+		BaseURL:        srv.URL,
+		HTTPClient:     srv.Client(),
+		MinFreeBytes:   16,
+		DiskSpace:      func(string) (uint64, error) { return 1024 * 1024, nil },
+		MaxPartRetries: 2,
+		RetryBackoff:   -1,
+	})
+
+	gotPath, err := fetcher.Fetch(t.Context(), "v1.0.0", "arm64", destDir, nil)
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), hits.Load())
+
+	gotBytes, err := os.ReadFile(gotPath)
+	require.NoError(t, err)
+	assert.Equal(t, payload, gotBytes)
+}
+
+func TestReleaseFetcher_NonRetryableHTTP404FailsImmediately(t *testing.T) {
+	t.Parallel()
+
+	p0 := []byte("part-zero")
+	p1 := []byte("part-one")
+	combined := append(append([]byte(nil), p0...), p1...)
+	sums := strings.Join([]string{
+		sha256Hex(combined) + "  aerial-k3s-arm64.qcow2",
+		sha256Hex(p0) + "  aerial-k3s-arm64.qcow2.part00",
+		sha256Hex(p1) + "  aerial-k3s-arm64.qcow2.part01",
+	}, "\n") + "\n"
+
+	var part1Hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1.0.0/SHA256SUMS":
+			_, _ = w.Write([]byte(sums))
+		case "/v1.0.0/aerial-k3s-arm64.qcow2.part00":
+			_, _ = w.Write(p0)
+		case "/v1.0.0/aerial-k3s-arm64.qcow2.part01":
+			if r.Method != http.MethodHead {
+				part1Hits.Add(1)
+			}
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	destDir := t.TempDir()
+	fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
+		BaseURL:        srv.URL,
+		HTTPClient:     srv.Client(),
+		MinFreeBytes:   16,
+		DiskSpace:      func(string) (uint64, error) { return 1024 * 1024, nil },
+		MaxPartRetries: 3,
+		RetryBackoff:   -1,
+	})
+
+	_, err := fetcher.Fetch(t.Context(), "v1.0.0", "arm64", destDir, nil)
+	require.ErrorContains(t, err, "HTTP 404")
+	assert.Equal(t, int32(1), part1Hits.Load())
+
+	entries, err := os.ReadDir(destDir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+}
+
+func TestReleaseFetcher_ContextCancellationAbortsRetries(t *testing.T) {
+	t.Parallel()
+
+	p0 := []byte("part-zero")
+	sums := strings.Join([]string{
+		sha256Hex(p0) + "  aerial-k3s-arm64.qcow2",
+		sha256Hex(p0) + "  aerial-k3s-arm64.qcow2.part00",
+	}, "\n") + "\n"
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	var partHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1.0.0/SHA256SUMS":
+			_, _ = w.Write([]byte(sums))
+		case "/v1.0.0/aerial-k3s-arm64.qcow2.part00":
+			if r.Method == http.MethodHead {
+				w.Header().Set("Content-Length", strconv.Itoa(len(p0)))
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			if partHits.Add(1) == 1 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				cancel()
+				return
+			}
+			_, _ = w.Write(p0)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	destDir := t.TempDir()
+	fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
+		BaseURL:        srv.URL,
+		HTTPClient:     srv.Client(),
+		MinFreeBytes:   16,
+		DiskSpace:      func(string) (uint64, error) { return 1024 * 1024, nil },
+		MaxPartRetries: 3,
+		RetryBackoff:   5 * time.Second,
+	})
+
+	_, err := fetcher.Fetch(ctx, "v1.0.0", "arm64", destDir, nil)
+	require.Error(t, err)
+	assert.Equal(t, int32(1), partHits.Load())
+
+	entries, err := os.ReadDir(destDir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
 }

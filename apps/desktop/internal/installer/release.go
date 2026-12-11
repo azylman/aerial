@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,8 +28,12 @@ const (
 	DefaultReleasesFeedURL = "https://github.com/azylman/aerial/releases.atom"
 	DefaultMinFreeBytes    = 10 * 1024 * 1024 * 1024 // 10 GiB
 	DefaultAssetSuffix     = ".qcow2"
+	DefaultMaxPartRetries  = 3
+	DefaultRetryBackoff    = 500 * time.Millisecond
 	sumsFileName           = "SHA256SUMS"
 )
+
+var errInsufficientDiskSpace = errors.New("insufficient free disk space")
 
 // ProgressFunc reports download progress in bytes (total may be -1 if unknown).
 type ProgressFunc func(downloaded, total int64)
@@ -47,6 +53,8 @@ type ReleaseFetcherConfig struct {
 	MinFreeBytes    uint64
 	DiskSpace       DiskSpaceChecker
 	StageFunc       StageFunc
+	MaxPartRetries  int
+	RetryBackoff    time.Duration
 }
 
 // ReleaseFetcher downloads and verifies Aerial VM disk images from GitHub Releases.
@@ -57,6 +65,8 @@ type ReleaseFetcher struct {
 	httpClient      *http.Client
 	minFreeBytes    uint64
 	diskSpace       DiskSpaceChecker
+	maxPartRetries  int
+	retryBackoff    time.Duration
 	stageMu         sync.RWMutex
 	stageFunc       StageFunc
 }
@@ -73,9 +83,19 @@ func NewReleaseFetcher(cfg ReleaseFetcherConfig) *ReleaseFetcher {
 	}
 	client := cfg.HTTPClient
 	if client == nil {
+		dialer := &net.Dialer{
+			Timeout:   30 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}
 		client = &http.Client{
-			Transport: &http.Transport{},
-			Timeout:   30 * time.Minute,
+			Transport: &http.Transport{
+				Proxy:                 http.ProxyFromEnvironment,
+				DialContext:           dialer.DialContext,
+				TLSHandshakeTimeout:   15 * time.Second,
+				ResponseHeaderTimeout: 30 * time.Second,
+				IdleConnTimeout:       90 * time.Second,
+				ExpectContinueTimeout: 1 * time.Second,
+			},
 		}
 	}
 	minFree := cfg.MinFreeBytes
@@ -90,6 +110,17 @@ func NewReleaseFetcher(cfg ReleaseFetcherConfig) *ReleaseFetcher {
 	if diskSpace == nil {
 		diskSpace = defaultDiskSpaceChecker
 	}
+	maxPartRetries := cfg.MaxPartRetries
+	if maxPartRetries <= 0 {
+		maxPartRetries = DefaultMaxPartRetries
+	}
+	retryBackoff := cfg.RetryBackoff
+	switch {
+	case retryBackoff < 0:
+		retryBackoff = 0
+	case retryBackoff == 0:
+		retryBackoff = DefaultRetryBackoff
+	}
 	return &ReleaseFetcher{
 		baseURL:         baseURL,
 		releasesFeedURL: releasesFeedURL,
@@ -97,6 +128,8 @@ func NewReleaseFetcher(cfg ReleaseFetcherConfig) *ReleaseFetcher {
 		httpClient:      client,
 		minFreeBytes:    minFree,
 		diskSpace:       diskSpace,
+		maxPartRetries:  maxPartRetries,
+		retryBackoff:    retryBackoff,
 		stageFunc:       cfg.StageFunc,
 	}
 }
@@ -403,7 +436,7 @@ func (f *ReleaseFetcher) downloadPartsAndVerify(
 	for i, part := range plan.Parts {
 		f.emitStage("downloading", fmt.Sprintf("Downloading Aerial VM image (part %d of %d)...", i+1, partCount), i+1, partCount)
 		partURL := f.baseURL + "/" + version + "/" + part.Name
-		if err := f.downloadPart(ctx, partURL, part, tmpFile, fullHasher, freeBytes, totalBytes, &cumulativeWritten, progress); err != nil {
+		if err := f.downloadPartWithRetry(ctx, partURL, part, destDir, tmpFile, fullHasher, freeBytes, totalBytes, &cumulativeWritten, progress); err != nil {
 			return err
 		}
 	}
@@ -455,10 +488,50 @@ func (f *ReleaseFetcher) probePartsTotalBytes(ctx context.Context, version strin
 	return total
 }
 
-func (f *ReleaseFetcher) downloadPart(
+func isRetryableHTTPStatus(statusCode int) bool {
+	return statusCode == http.StatusTooManyRequests || statusCode >= http.StatusInternalServerError
+}
+
+func (f *ReleaseFetcher) waitRetryBackoff(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return oops.In(errDomain).Wrapf(err, "download cancelled before retry")
+	}
+	if f.retryBackoff <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(f.retryBackoff)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return oops.In(errDomain).Wrapf(ctx.Err(), "download cancelled during retry backoff")
+	case <-timer.C:
+		return nil
+	}
+}
+
+func (f *ReleaseFetcher) retryDownload(ctx context.Context, attemptFn func() (bool, error)) error {
+	var lastErr error
+	for attempt := 0; attempt <= f.maxPartRetries; attempt++ {
+		retryable, err := attemptFn()
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		if !retryable || attempt == f.maxPartRetries || ctx.Err() != nil {
+			return err
+		}
+		if waitErr := f.waitRetryBackoff(ctx); waitErr != nil {
+			return waitErr
+		}
+	}
+	return lastErr
+}
+
+func (f *ReleaseFetcher) downloadPartWithRetry(
 	ctx context.Context,
 	partURL string,
 	part AssetPart,
+	destDir string,
 	dst io.Writer,
 	fullHasher io.Writer,
 	freeBytes uint64,
@@ -466,13 +539,52 @@ func (f *ReleaseFetcher) downloadPart(
 	cumulativeWritten *int64,
 	progress ProgressFunc,
 ) error {
+	partStartOffset := *cumulativeWritten
+	return f.retryDownload(ctx, func() (bool, error) {
+		*cumulativeWritten = partStartOffset
+		partTmpPath, retryable, err := f.downloadPart(ctx, partURL, part, destDir, freeBytes, totalBytes, cumulativeWritten, progress)
+		if err != nil {
+			*cumulativeWritten = partStartOffset
+			return retryable, err
+		}
+		return false, copyVerifiedPartAndRemove(partTmpPath, part.Name, dst, fullHasher)
+	})
+}
+
+func copyVerifiedPartAndRemove(partTmpPath, partName string, dst, fullHasher io.Writer) error {
+	defer func() {
+		_ = os.Remove(partTmpPath)
+	}()
+	partFile, err := os.Open(partTmpPath)
+	if err != nil {
+		return oops.In(errDomain).With("part", partName).Wrapf(err, "open verified part temp file")
+	}
+	defer func() {
+		_ = partFile.Close()
+	}()
+	if _, err := io.Copy(io.MultiWriter(dst, fullHasher), partFile); err != nil {
+		return oops.In(errDomain).With("part", partName).Wrapf(err, "append verified part to assembled image")
+	}
+	return nil
+}
+
+func (f *ReleaseFetcher) downloadPart(
+	ctx context.Context,
+	partURL string,
+	part AssetPart,
+	destDir string,
+	freeBytes uint64,
+	totalBytes int64,
+	cumulativeWritten *int64,
+	progress ProgressFunc,
+) (string, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, partURL, nil)
 	if err != nil {
-		return oops.In(errDomain).With("part", part.Name).Wrapf(err, "build asset part request")
+		return "", false, oops.In(errDomain).With("part", part.Name).Wrapf(err, "build asset part request")
 	}
 	resp, err := f.httpClient.Do(req)
 	if err != nil {
-		return oops.In(errDomain).With("url", partURL).With("part", part.Name).Wrapf(err, "download release asset part")
+		return "", ctx.Err() == nil, oops.In(errDomain).With("url", partURL).With("part", part.Name).Wrapf(err, "download release asset part")
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, resp.Body)
@@ -480,7 +592,7 @@ func (f *ReleaseFetcher) downloadPart(
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return oops.In(errDomain).
+		return "", isRetryableHTTPStatus(resp.StatusCode), oops.In(errDomain).
 			With("url", partURL).
 			With("part", part.Name).
 			With("status_code", resp.StatusCode).
@@ -488,7 +600,7 @@ func (f *ReleaseFetcher) downloadPart(
 	}
 
 	if resp.ContentLength > 0 && uint64(*cumulativeWritten)+uint64(resp.ContentLength) > freeBytes {
-		return oops.In(errDomain).
+		return "", false, oops.In(errDomain).
 			With("part", part.Name).
 			With("free_bytes", freeBytes).
 			With("written_bytes", *cumulativeWritten).
@@ -496,9 +608,22 @@ func (f *ReleaseFetcher) downloadPart(
 			Errorf("insufficient free disk space for asset part %s: have %d bytes, need %d bytes", part.Name, freeBytes, uint64(*cumulativeWritten)+uint64(resp.ContentLength))
 	}
 
+	partTmpFile, err := os.CreateTemp(destDir, filepath.Base(part.Name)+".part-tmp-*")
+	if err != nil {
+		return "", false, oops.In(errDomain).With("dest_dir", destDir).With("part", part.Name).Wrapf(err, "create part temp file")
+	}
+	partTmpPath := partTmpFile.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = partTmpFile.Close()
+			_ = os.Remove(partTmpPath)
+		}
+	}()
+
 	partHasher := sha256.New()
 	writer := &partStreamWriter{
-		w:        io.MultiWriter(dst, fullHasher, partHasher),
+		w:        io.MultiWriter(partTmpFile, partHasher),
 		written:  cumulativeWritten,
 		total:    totalBytes,
 		maxBytes: freeBytes,
@@ -506,18 +631,24 @@ func (f *ReleaseFetcher) downloadPart(
 	}
 
 	if _, err := io.Copy(writer, resp.Body); err != nil {
-		return oops.In(errDomain).With("url", partURL).With("part", part.Name).Wrapf(err, "stream release asset part to disk")
+		retryable := ctx.Err() == nil && !errors.Is(err, errInsufficientDiskSpace)
+		return "", retryable, oops.In(errDomain).With("url", partURL).With("part", part.Name).Wrapf(err, "stream release asset part to disk")
 	}
 
 	actualPartHash := hex.EncodeToString(partHasher.Sum(nil))
 	if actualPartHash != part.SHA256 {
-		return oops.In(errDomain).
+		return "", true, oops.In(errDomain).
 			With("part", part.Name).
 			With("expected_sha256", part.SHA256).
 			With("actual_sha256", actualPartHash).
 			New("SHA-256 checksum mismatch for release part")
 	}
-	return nil
+
+	if err := partTmpFile.Close(); err != nil {
+		return "", false, oops.In(errDomain).With("part", part.Name).Wrapf(err, "close part temp file")
+	}
+	cleanup = false
+	return partTmpPath, false, nil
 }
 
 type partStreamWriter struct {
@@ -533,7 +664,7 @@ func (p *partStreamWriter) Write(b []byte) (int, error) {
 		return 0, oops.In(errDomain).
 			With("free_bytes", p.maxBytes).
 			With("written_bytes", *p.written).
-			New("insufficient free disk space while streaming release part")
+			Wrapf(errInsufficientDiskSpace, "insufficient free disk space while streaming release part")
 	}
 	n, err := p.w.Write(b)
 	if n > 0 {
@@ -551,13 +682,24 @@ func (f *ReleaseFetcher) downloadAndVerify(
 	freeBytes uint64,
 	progress ProgressFunc,
 ) error {
+	return f.retryDownload(ctx, func() (bool, error) {
+		return f.downloadAndVerifyAttempt(ctx, assetURL, destDir, destPath, expectedHash, freeBytes, progress)
+	})
+}
+
+func (f *ReleaseFetcher) downloadAndVerifyAttempt(
+	ctx context.Context,
+	assetURL, destDir, destPath, expectedHash string,
+	freeBytes uint64,
+	progress ProgressFunc,
+) (bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, assetURL, nil)
 	if err != nil {
-		return oops.In(errDomain).Wrapf(err, "build asset request")
+		return false, oops.In(errDomain).Wrapf(err, "build asset request")
 	}
 	resp, err := f.httpClient.Do(req)
 	if err != nil {
-		return oops.In(errDomain).With("url", assetURL).Wrapf(err, "download release asset")
+		return ctx.Err() == nil, oops.In(errDomain).With("url", assetURL).Wrapf(err, "download release asset")
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, resp.Body)
@@ -565,14 +707,14 @@ func (f *ReleaseFetcher) downloadAndVerify(
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return oops.In(errDomain).
+		return isRetryableHTTPStatus(resp.StatusCode), oops.In(errDomain).
 			With("url", assetURL).
 			With("status_code", resp.StatusCode).
 			Errorf("download release asset returned HTTP %d", resp.StatusCode)
 	}
 
 	if resp.ContentLength > 0 && uint64(resp.ContentLength) > freeBytes {
-		return oops.In(errDomain).
+		return false, oops.In(errDomain).
 			With("free_bytes", freeBytes).
 			With("content_length", resp.ContentLength).
 			Errorf("insufficient free disk space for asset: have %d bytes, asset is %d bytes", freeBytes, resp.ContentLength)
@@ -580,7 +722,7 @@ func (f *ReleaseFetcher) downloadAndVerify(
 
 	tmpFile, err := os.CreateTemp(destDir, filepath.Base(destPath)+".tmp-*")
 	if err != nil {
-		return oops.In(errDomain).With("dest_dir", destDir).Wrapf(err, "create temp file")
+		return false, oops.In(errDomain).With("dest_dir", destDir).Wrapf(err, "create temp file")
 	}
 	tmpPath := tmpFile.Name()
 	cleanup := true
@@ -603,32 +745,33 @@ func (f *ReleaseFetcher) downloadAndVerify(
 	}
 
 	if _, err := io.Copy(writer, resp.Body); err != nil {
+		retryable := ctx.Err() == nil
 		if resp.ContentLength <= 0 {
-			return oops.In(errDomain).With("url", assetURL).Wrapf(err, "stream release asset to disk (content length unknown; verify free disk space)")
+			return retryable, oops.In(errDomain).With("url", assetURL).Wrapf(err, "stream release asset to disk (content length unknown; verify free disk space)")
 		}
-		return oops.In(errDomain).With("url", assetURL).Wrapf(err, "stream release asset to disk")
+		return retryable, oops.In(errDomain).With("url", assetURL).Wrapf(err, "stream release asset to disk")
 	}
 
 	f.emitStage("verifying", "Verifying downloaded image checksum...", 0, 0)
 	actualHash := hex.EncodeToString(hasher.Sum(nil))
 	if actualHash != expectedHash {
-		return oops.In(errDomain).
+		return true, oops.In(errDomain).
 			With("expected_sha256", expectedHash).
 			With("actual_sha256", actualHash).
 			New("SHA-256 checksum mismatch")
 	}
 
 	if err := tmpFile.Sync(); err != nil {
-		return oops.In(errDomain).Wrapf(err, "sync temp file")
+		return false, oops.In(errDomain).Wrapf(err, "sync temp file")
 	}
 	if err := tmpFile.Close(); err != nil {
-		return oops.In(errDomain).Wrapf(err, "close temp file")
+		return false, oops.In(errDomain).Wrapf(err, "close temp file")
 	}
 	if err := os.Rename(tmpPath, destPath); err != nil {
-		return oops.In(errDomain).With("dest_path", destPath).Wrapf(err, "atomic rename release asset")
+		return false, oops.In(errDomain).With("dest_path", destPath).Wrapf(err, "atomic rename release asset")
 	}
 	cleanup = false
-	return nil
+	return false, nil
 }
 
 type progressWriter struct {
