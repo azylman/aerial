@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -124,6 +125,7 @@ type DesktopService struct {
 	lastStatus  vm.VMStatus
 	progress    *ProgressEvent
 	activeOp    string
+	opCancel    context.CancelFunc
 	starting    bool
 	opStartedAt int64
 	partIndex   int
@@ -323,7 +325,7 @@ func (s *DesktopService) Status(ctx context.Context) (vm.VMStatus, error) {
 // Start ensures the VM image is available for new VMs, boots the VM, and emits progress events.
 func (s *DesktopService) Start(ctx context.Context) error {
 	cfg := s.currentVMConfig()
-	startedAt, err := s.tryBeginOperation("start", true)
+	opCtx, startedAt, err := s.tryBeginCancellableOperation(ctx, "start", true)
 	if err != nil {
 		return err
 	}
@@ -334,8 +336,12 @@ func (s *DesktopService) Start(ctx context.Context) error {
 		}
 	}()
 
-	status, err := s.driver.Status(ctx)
+	status, err := s.driver.Status(opCtx)
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			ended = true
+			return s.handleCanceledOp()
+		}
 		return oops.In(errDomain).Wrapf(err, "query VM status before start")
 	}
 
@@ -347,8 +353,12 @@ func (s *DesktopService) Start(ctx context.Context) error {
 				Message:       "Preparing Aerial VM image...",
 				StartedAt:     startedAt,
 			})
-			path, err := s.fetcher.Fetch(ctx, s.releaseVersion, cfg.Arch, s.imageDir, s.downloadProgressCallback(startedAt))
+			path, err := s.fetcher.Fetch(opCtx, s.releaseVersion, cfg.Arch, s.imageDir, s.downloadProgressCallback(startedAt))
 			if err != nil {
+				if errors.Is(err, context.Canceled) {
+					ended = true
+					return s.handleCanceledOp()
+				}
 				s.clearProgress()
 				return oops.In(errDomain).Wrapf(err, "fetch VM image")
 			}
@@ -364,7 +374,11 @@ func (s *DesktopService) Start(ctx context.Context) error {
 			Message:       "Starting Aerial local cluster...",
 			StartedAt:     startedAt,
 		})
-		if _, err := s.driver.EnsureImage(ctx, cfg); err != nil {
+		if _, err := s.driver.EnsureImage(opCtx, cfg); err != nil {
+			if errors.Is(err, context.Canceled) {
+				ended = true
+				return s.handleCanceledOp()
+			}
 			s.clearProgress()
 			return oops.In(errDomain).Wrapf(err, "ensure VM image")
 		}
@@ -377,7 +391,11 @@ func (s *DesktopService) Start(ctx context.Context) error {
 		})
 	}
 
-	if err := s.driver.Start(ctx, cfg); err != nil {
+	if err := s.driver.Start(opCtx, cfg); err != nil {
+		if errors.Is(err, context.Canceled) {
+			ended = true
+			return s.handleCanceledOp()
+		}
 		s.clearProgress()
 		return oops.In(errDomain).Wrapf(err, "start VM")
 	}
@@ -475,11 +493,16 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 	if s.fetcher == nil || s.releaseVersion == "" || s.imageDir == "" {
 		return oops.In(errDomain).New("image fetcher is not configured")
 	}
-	startedAt, err := s.tryBeginOperation("repull", false)
+	opCtx, startedAt, err := s.tryBeginCancellableOperation(ctx, "repull", false)
 	if err != nil {
 		return err
 	}
-	defer s.endOperation()
+	ended := false
+	defer func() {
+		if !ended {
+			s.endOperation()
+		}
+	}()
 
 	s.mu.Lock()
 	s.vmCfg.ImagePath = ""
@@ -492,16 +515,36 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 		Message:       "Preparing Aerial VM image...",
 		StartedAt:     startedAt,
 	})
-	path, err := s.fetcher.Fetch(ctx, s.releaseVersion, arch, s.imageDir, s.downloadProgressCallback(startedAt))
+	path, err := s.fetcher.Fetch(opCtx, s.releaseVersion, arch, s.imageDir, s.downloadProgressCallback(startedAt))
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			ended = true
+			return s.handleCanceledOp()
+		}
 		s.clearProgress()
 		return oops.In(errDomain).Wrapf(err, "fetch VM image")
 	}
 	s.mu.Lock()
 	s.vmCfg.ImagePath = path
 	s.mu.Unlock()
+	ended = true
+	s.endOperation()
 	s.clearProgress()
 	return nil
+}
+
+// CancelOperation cancels an in-flight cancellable VM operation (Start or RepullVMImage).
+// It returns true if an active operation was cancelled, or false when idle.
+func (s *DesktopService) CancelOperation() bool {
+	s.mu.Lock()
+	cancel := s.opCancel
+	s.opCancel = nil
+	s.mu.Unlock()
+	if cancel == nil {
+		return false
+	}
+	cancel()
+	return true
 }
 
 // SetResourceProfile updates the active VM resource profile (Standard 4 CPUs / 10 GiB vs Compact 2 CPUs / 8 GiB).
@@ -616,14 +659,45 @@ func (s *DesktopService) tryBeginOperation(opName string, starting bool) (int64,
 	return startedAt, nil
 }
 
+func (s *DesktopService) tryBeginCancellableOperation(ctx context.Context, opName string, starting bool) (context.Context, int64, error) {
+	startedAt := time.Now().UnixMilli()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.activeOp != "" {
+		return nil, 0, oops.In(errDomain).With("active_op", s.activeOp).With("requested_op", opName).Errorf("VM %s is already in progress", s.activeOp)
+	}
+	opCtx, cancel := context.WithCancel(ctx)
+	s.activeOp = opName
+	s.starting = starting
+	s.opStartedAt = startedAt
+	s.partIndex = 0
+	s.partCount = 0
+	s.opCancel = cancel
+	return opCtx, startedAt, nil
+}
+
+func (s *DesktopService) handleCanceledOp() error {
+	s.endOperation()
+	s.clearProgress()
+	refreshCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, _ = s.Status(refreshCtx)
+	return context.Canceled
+}
+
 func (s *DesktopService) endOperation() {
 	s.mu.Lock()
+	cancel := s.opCancel
+	s.opCancel = nil
 	s.activeOp = ""
 	s.starting = false
 	s.opStartedAt = 0
 	s.partIndex = 0
 	s.partCount = 0
 	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 func (s *DesktopService) handleFetchStage(stage, message string, partIndex, partCount int) {

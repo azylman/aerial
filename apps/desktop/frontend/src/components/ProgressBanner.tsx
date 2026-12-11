@@ -105,7 +105,12 @@ function ElapsedTimer({ startedAt, visible }: ElapsedTimerProps) {
   return <span className="progress-elapsed tabular-nums">{formatDuration(elapsedSeconds)}</span>;
 }
 
-export function ProgressBanner() {
+export interface ProgressBannerProps {
+  readonly onCancel?: (() => void) | undefined;
+  readonly cancelling?: boolean | undefined;
+}
+
+export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {}) {
   const progress = useDesktopStore((s) => s.progress);
   const documentVisible = useDocumentVisible();
 
@@ -179,6 +184,16 @@ export function ProgressBanner() {
           {isDeterminate ? <span className="tabular-nums progress-pct">{pct}%</span> : null}
           {typeof progress.started_at === 'number' && progress.started_at > 0 ? (
             <ElapsedTimer startedAt={progress.started_at} visible={documentVisible} />
+          ) : null}
+          {onCancel ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={cancelling === true}
+              onClick={onCancel}
+            >
+              {cancelling === true ? 'Cancelling...' : 'Cancel'}
+            </button>
           ) : null}
         </span>
       </div>
