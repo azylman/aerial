@@ -76,39 +76,42 @@ type progressReporter interface {
 
 // ServiceSnapshot is a consistent point-in-time view of the desktop service state.
 type ServiceSnapshot struct {
-	Status   vm.VMStatus     `json:"status"`
-	Profile  ResourceProfile `json:"profile"`
-	Progress *ProgressEvent  `json:"progress,omitempty"`
-	ActiveOp string          `json:"active_op,omitempty"`
+	Status                  vm.VMStatus     `json:"status"`
+	Profile                 ResourceProfile `json:"profile"`
+	SupportsResourceProfile bool            `json:"supports_resource_profile"`
+	Progress                *ProgressEvent  `json:"progress,omitempty"`
+	ActiveOp                string          `json:"active_op,omitempty"`
 }
 
 // DesktopServiceConfig configures a DesktopService instance.
 type DesktopServiceConfig struct {
-	Driver         vm.VMDriver
-	Fetcher        ImageFetcher
-	Emitter        EventEmitter
-	OpenBrowser    BrowserOpener
-	Quitter        func()
-	Hider          func()
-	PrefsStore     PrefsStore
-	LaunchAgent    LaunchAgentManager
-	DesktopVersion string
-	ReleaseVersion string
-	ImageDir       string
-	ConsoleURL     string
-	InitialProfile ResourceProfile
+	Driver                 vm.VMDriver
+	Fetcher                ImageFetcher
+	Emitter                EventEmitter
+	OpenBrowser            BrowserOpener
+	Quitter                func()
+	Hider                  func()
+	PrefsStore             PrefsStore
+	LaunchAgent            LaunchAgentManager
+	DesktopVersion         string
+	ReleaseVersion         string
+	ImageDir               string
+	ConsoleURL             string
+	InitialProfile         ResourceProfile
+	DisableResourceProfile bool
 }
 
 // DesktopService coordinates the local VM lifecycle, image downloads, and tray UI events.
 type DesktopService struct {
-	driver         vm.VMDriver
-	fetcher        ImageFetcher
-	prefsStore     PrefsStore
-	launchAgent    LaunchAgentManager
-	desktopVersion string
-	releaseVersion string
-	imageDir       string
-	consoleURL     string
+	driver                  vm.VMDriver
+	fetcher                 ImageFetcher
+	prefsStore              PrefsStore
+	launchAgent             LaunchAgentManager
+	desktopVersion          string
+	releaseVersion          string
+	imageDir                string
+	consoleURL              string
+	supportsResourceProfile bool
 
 	mu          sync.RWMutex
 	emitter     EventEmitter
@@ -162,22 +165,23 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 		consoleURL = fmt.Sprintf("http://127.0.0.1:%d%s", vmCfg.GatewayPort, defaultConsolePath)
 	}
 	svc := &DesktopService{
-		driver:         cfg.Driver,
-		fetcher:        cfg.Fetcher,
-		prefsStore:     cfg.PrefsStore,
-		launchAgent:    cfg.LaunchAgent,
-		emitter:        cfg.Emitter,
-		openBrowser:    cfg.OpenBrowser,
-		quitter:        cfg.Quitter,
-		hider:          cfg.Hider,
-		desktopVersion: strings.TrimSpace(cfg.DesktopVersion),
-		releaseVersion: strings.TrimSpace(cfg.ReleaseVersion),
-		imageDir:       strings.TrimSpace(cfg.ImageDir),
-		consoleURL:     consoleURL,
-		profile:        profile,
-		prefs:          initialPrefs,
-		vmCfg:          vmCfg,
-		lastStatus:     vm.VMStatus{State: vm.VMStateNotInstalled},
+		driver:                  cfg.Driver,
+		fetcher:                 cfg.Fetcher,
+		prefsStore:              cfg.PrefsStore,
+		launchAgent:             cfg.LaunchAgent,
+		emitter:                 cfg.Emitter,
+		openBrowser:             cfg.OpenBrowser,
+		quitter:                 cfg.Quitter,
+		hider:                   cfg.Hider,
+		desktopVersion:          strings.TrimSpace(cfg.DesktopVersion),
+		releaseVersion:          strings.TrimSpace(cfg.ReleaseVersion),
+		imageDir:                strings.TrimSpace(cfg.ImageDir),
+		consoleURL:              consoleURL,
+		supportsResourceProfile: !cfg.DisableResourceProfile,
+		profile:                 profile,
+		prefs:                   initialPrefs,
+		vmCfg:                   vmCfg,
+		lastStatus:              vm.VMStatus{State: vm.VMStateNotInstalled},
 	}
 	if sr, ok := cfg.Fetcher.(stageReporter); ok {
 		sr.SetStageFunc(svc.handleFetchStage)
@@ -288,10 +292,11 @@ func (s *DesktopService) Snapshot() ServiceSnapshot {
 		prog = &cp
 	}
 	return ServiceSnapshot{
-		Status:   s.lastStatus,
-		Profile:  s.profile,
-		Progress: prog,
-		ActiveOp: s.activeOp,
+		Status:                  s.lastStatus,
+		Profile:                 s.profile,
+		SupportsResourceProfile: s.supportsResourceProfile,
+		Progress:                prog,
+		ActiveOp:                s.activeOp,
 	}
 }
 

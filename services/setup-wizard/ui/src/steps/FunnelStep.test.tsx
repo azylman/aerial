@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type SetupApiClient } from '../api/client';
 import { useWizardStore } from '../store/wizardStore';
@@ -76,6 +76,8 @@ describe('FunnelStep', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     cleanup();
   });
 
@@ -488,5 +490,90 @@ describe('FunnelStep', () => {
 
     fireEvent.change(input, { target: { value: '   ' } });
     expect(window.localStorage.getItem('aerial-setup-funnel-hostname')).toBeNull();
+  });
+
+  it('polls refreshStatus while infisical_ready is false, pauses when hidden, and stops when infisical_ready flips to true', async () => {
+    const getStatus = vi
+      .fn()
+      .mockResolvedValueOnce({ mode: 'first_boot', infisical_ready: false, configured_keys: {} })
+      .mockResolvedValueOnce({ mode: 'first_boot', infisical_ready: false, configured_keys: {} })
+      .mockResolvedValueOnce({ mode: 'first_boot', infisical_ready: false, configured_keys: {} })
+      .mockResolvedValueOnce({ mode: 'first_boot', infisical_ready: true, configured_keys: {} });
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ getStatus }),
+      status: { mode: 'first_boot', infisical_ready: false, configured_keys: {} },
+    });
+
+    vi.useFakeTimers();
+    render(<FunnelStep />);
+    expect(screen.getByText(/Secret storage is still initializing/)).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(getStatus).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+    expect(getStatus).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(getStatus).toHaveBeenCalledTimes(2);
+
+    // Firing visibilitychange while already visible does not duplicate the interval
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(getStatus).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(getStatus).toHaveBeenCalledTimes(4);
+    expect(screen.queryByText(/Secret storage is still initializing/)).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+    expect(getStatus).toHaveBeenCalledTimes(4);
+  });
+
+  it('does not start polling while mounted with document.hidden true until visible', async () => {
+    const getStatus = vi
+      .fn()
+      .mockResolvedValue({ mode: 'first_boot', infisical_ready: true, configured_keys: {} });
+
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ getStatus }),
+      status: { mode: 'first_boot', infisical_ready: false, configured_keys: {} },
+    });
+
+    vi.useFakeTimers();
+    render(<FunnelStep />);
+
+    // Staying hidden keeps polling paused even across repeated hidden visibility events
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+    expect(getStatus).not.toHaveBeenCalled();
+
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(getStatus).toHaveBeenCalledTimes(1);
   });
 });

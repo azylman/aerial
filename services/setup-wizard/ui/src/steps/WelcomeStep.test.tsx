@@ -27,7 +27,7 @@ describe('WelcomeStep', () => {
     cleanup();
   });
 
-  it('hydrates assistant name from store, reveals Save Name when modified, and navigates to step 2', async () => {
+  it('has no separate Save Name button, auto-saves modified name on Get Started, and advances to step 2', async () => {
     let resolveSave!: () => void;
     const savePromise = new Promise<Response>((resolve) => {
       resolveSave = () =>
@@ -50,27 +50,28 @@ describe('WelcomeStep', () => {
     expect(input.value).toBe('Nova');
     expect(screen.queryByRole('button', { name: 'Save Name' })).toBeNull();
 
-    fireEvent.change(input, { target: { value: 'Athena' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save Name' }));
+    fireEvent.change(input, { target: { value: '  Athena  ' } });
+    expect(screen.queryByRole('button', { name: 'Save Name' })).toBeNull();
 
-    expect(screen.getByRole('button', { name: 'Saving…' })).toBeTruthy();
+    const submitBtn = screen.getByRole('button', { name: 'Get Started →' }) as HTMLButtonElement;
+    expect(submitBtn.type).toBe('submit');
+    fireEvent.click(submitBtn);
+
+    const savingBtn = screen.getByRole('button', { name: 'Saving…' }) as HTMLButtonElement;
+    expect(savingBtn.disabled).toBe(true);
 
     resolveSave();
 
     await waitFor(() => {
-      expect(screen.getByText('Saved assistant identity as Athena.')).toBeTruthy();
+      expect(useWizardStore.getState().currentStep).toBe(2);
     });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(useWizardStore.getState().assistantName).toBe('Athena');
+    expect(window.localStorage.getItem('aerial-setup-assistant-name')).toBe('Athena');
     expect(useWizardStore.getState().completedSteps[1]).toBe(true);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
-    expect(screen.queryByText('Saved assistant identity as Athena.')).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Get Started →' }));
-    expect(useWizardStore.getState().currentStep).toBe(2);
   });
 
-  it('validates empty name and surfaces API error banner', async () => {
+  it('rejects empty names and stays on step 1 with error banner when saveIdentity fails', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () =>
       new Response(JSON.stringify({ error: 'identity write failed' }), { status: 500 }),
     );
@@ -80,31 +81,43 @@ describe('WelcomeStep', () => {
 
     const input = screen.getByLabelText('Assistant Name');
     fireEvent.change(input, { target: { value: '   ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save Name' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Get Started →' }));
+
     expect(screen.getByText('Please enter an assistant name.')).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(useWizardStore.getState().currentStep).toBe(1);
 
     fireEvent.change(input, { target: { value: 'Aerial' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save Name' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Get Started →' }));
 
     await waitFor(() => {
       expect(screen.getByText('identity write failed')).toBeTruthy();
     });
+    expect(useWizardStore.getState().currentStep).toBe(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+    expect(screen.queryByText('identity write failed')).toBeNull();
+
+    // Also handles non-Error rejections gracefully.
+    vi.spyOn(useWizardStore.getState().apiClient, 'saveIdentity').mockRejectedValueOnce('network down');
+    fireEvent.click(screen.getByRole('button', { name: 'Get Started →' }));
+    await waitFor(() => {
+      expect(screen.getByText('Failed to save assistant name.')).toBeTruthy();
+    });
+    expect(useWizardStore.getState().currentStep).toBe(1);
   });
 
-  it('persists typed assistant name to store and localStorage when clicking Get Started directly', () => {
+  it('advances directly to step 2 without saving when name is unmodified and step 1 is already completed', () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    useWizardStore.setState({
+      completedSteps: { ...useWizardStore.getState().completedSteps, 1: true },
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
     render(<WelcomeStep />);
-
-    const input = screen.getByLabelText('Assistant Name');
-    fireEvent.change(input, { target: { value: '  Calibarn  ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Get Started →' }));
 
-    expect(useWizardStore.getState().assistantName).toBe('Calibarn');
-    expect(window.localStorage.getItem('aerial-setup-assistant-name')).toBe('Calibarn');
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(useWizardStore.getState().currentStep).toBe(2);
-
-    // Blank input does not overwrite stored name when clicking Get Started.
-    fireEvent.change(input, { target: { value: '   ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Get Started →' }));
-    expect(useWizardStore.getState().assistantName).toBe('Calibarn');
   });
 });
