@@ -55,7 +55,7 @@ export function isAddonConfigured(name: string, status: StatusResponse | null): 
   const keys = status.configured_keys ?? {};
   switch (name) {
     case 'google':
-      return Boolean(keys['GOOGLE_OAUTH_CLIENT_ID'] || keys['GOOGLE_OAUTH_CLIENT_SECRET'] || hasOAuthEntry(status.oauth_status, 'google'));
+      return Boolean(keys['GOOGLE_OAUTH_CLIENT_SECRET'] || hasOAuthEntry(status.oauth_status, 'google'));
     case 'bluesky':
       return Object.entries(keys).some(([k, v]) => v && k.startsWith('BSKY_') && k.endsWith('_APP_PASSWORD'));
     case 'x':
