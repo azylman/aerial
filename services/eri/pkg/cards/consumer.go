@@ -78,8 +78,8 @@ func NewSessionClient(s *discordgo.Session) DiscordClient {
 }
 
 func (c *sessionClient) Application(appID string) (*discordgo.Application, error) {
-	if c.Session == nil {
-		return nil, oops.In(errDomain).New("cards: nil discordgo session")
+	if c.Session == nil || c.Client == nil || c.Ratelimiter == nil {
+		return nil, oops.In(errDomain).New("cards: uninitialized discordgo session")
 	}
 	endpoint := discordgo.EndpointApplication(appID)
 	resp, err := c.RequestWithBucketID("GET", endpoint, nil, endpoint, discordgo.WithRetryOnRatelimit(false))
@@ -146,6 +146,8 @@ type Consumer struct {
 
 	mu            sync.Mutex
 	sub           pubsub.Subscription
+	warmCancel    context.CancelFunc
+	warmWG        sync.WaitGroup
 	lastSent      map[string]time.Time
 	lastSinkCheck map[string]time.Time
 }
@@ -191,7 +193,8 @@ func NewConsumer(cfg ConsumerConfig) (*Consumer, error) {
 	}, nil
 }
 
-// Start registers the durable pull subscription on AERIAL_COALESCED.
+// Start registers the durable pull subscription on AERIAL_COALESCED and asynchronously
+// pre-warms Discord Application Emojis so fresh bots have custom icons ready before the first card renders.
 func (c *Consumer) Start(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -204,15 +207,28 @@ func (c *Consumer) Start(ctx context.Context) error {
 		return oops.In(errDomain).Wrapf(err, "cards: subscribe %s", wildcard)
 	}
 	c.sub = sub
+	if provider, ok := c.discord.(progresscard.ApplicationEmojiClient); ok && c.emojiCache != nil {
+		warmCtx, cancel := context.WithCancel(ctx)
+		c.warmCancel = cancel
+		c.warmWG.Go(func() {
+			c.emojiCache.Provision(warmCtx, c.agent, provider)
+		})
+	}
 	return nil
 }
 
-// Stop unsubscribes the card consumer.
+// Stop cancels any in-flight emoji warmup, waits for it to exit, and unsubscribes the card consumer.
 func (c *Consumer) Stop() error {
 	c.mu.Lock()
 	sub := c.sub
 	c.sub = nil
+	cancel := c.warmCancel
+	c.warmCancel = nil
 	c.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	c.warmWG.Wait()
 	if sub == nil {
 		return nil
 	}
