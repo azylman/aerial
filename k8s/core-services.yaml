@@ -3497,7 +3497,7 @@ spec:
   dataFrom:
     - find:
         name:
-          regexp: '^(GITHUB_APP_ID|GITHUB_APP_INSTALLATION_ID|GITHUB_APP_PRIVATE_KEY)$'
+          regexp: '^GITHUB_APP_PRIVATE_KEY$'
   refreshInterval: 1m
   secretStoreRef:
     kind: SecretStore
@@ -3552,17 +3552,9 @@ spec:
                   key: INFISICAL_TOKEN
                   optional: true
             - name: GITHUB_APP_ID
-              valueFrom:
-                secretKeyRef:
-                  name: setup-wizard-github-app
-                  key: GITHUB_APP_ID
-                  optional: true
+              value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
             - name: GITHUB_APP_INSTALLATION_ID
-              valueFrom:
-                secretKeyRef:
-                  name: setup-wizard-github-app
-                  key: GITHUB_APP_INSTALLATION_ID
-                  optional: true
+              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
             - name: GITHUB_APP_PRIVATE_KEY
               valueFrom:
                 secretKeyRef:

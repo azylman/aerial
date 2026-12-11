@@ -144,17 +144,10 @@ func (s *Server) persistDiscordDefaultChannelID(ctx context.Context, channelID, 
 	s.storedDiscordChannelID = trimmed
 	s.mu.Unlock()
 	if s.deps.K8s != nil {
-		if err := s.deps.K8s.ApplyBootstrapSecrets(ctx, map[string][]byte{
+		if err := s.deps.K8s.ApplyWizardState(ctx, map[string][]byte{
 			discordDefaultChannelIDKey: []byte(trimmed),
 		}); err != nil {
 			slog.Warn("best-effort persist default discord channel in k8s failed", "error", err)
-		}
-	}
-	if ic := s.resolveInfisicalClient(ctx); ic != nil {
-		if projectID := s.resolveProjectID(ctx, ""); projectID != "" {
-			if err := ic.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, discordDefaultChannelIDKey, trimmed); err != nil {
-				slog.Warn("best-effort persist default discord channel failed", "error", err)
-			}
 		}
 	}
 	return nil
@@ -265,43 +258,15 @@ func (s *Server) resolveConfigRepoDefaultChannelID(ctx context.Context) string {
 	return trimmed
 }
 
-func (s *Server) resolveInfisicalDefaultChannelID(ctx context.Context, projectID string) string {
-	getter, ok := s.resolveInfisicalClient(ctx).(secretGetter)
-	if !ok || getter == nil {
-		return ""
-	}
-	pid := strings.TrimSpace(projectID)
-	if pid == "" {
-		pid = s.resolveProjectID(ctx, "")
-	}
-	if pid == "" {
-		return ""
-	}
-	val, found, err := getter.GetSecret(ctx, pid, s.deps.InfisicalEnv, discordDefaultChannelIDKey)
-	if err != nil || !found {
-		return ""
-	}
-	trimmed := strings.TrimSpace(val)
-	if !discordbot.IsSnowflake(trimmed) {
-		return ""
-	}
-	s.mu.Lock()
-	if s.storedDiscordChannelID == "" {
-		s.storedDiscordChannelID = trimmed
-	}
-	s.mu.Unlock()
-	return trimmed
-}
-
 func (s *Server) resolveK8sDefaultChannelID(ctx context.Context) string {
 	if s.deps.K8s == nil {
 		return ""
 	}
-	secrets, err := s.deps.K8s.GetBootstrapSecrets(ctx)
+	state, err := s.deps.K8s.GetWizardState(ctx)
 	if err != nil {
 		return ""
 	}
-	trimmed := strings.TrimSpace(secrets[discordDefaultChannelIDKey])
+	trimmed := strings.TrimSpace(state[discordDefaultChannelIDKey])
 	if !discordbot.IsSnowflake(trimmed) {
 		return ""
 	}
@@ -321,12 +286,8 @@ func (s *Server) isDay2Mode(ctx context.Context) bool {
 	return err == nil && info.Mode == k8sboot.ModeDay2
 }
 
-func (s *Server) resolveDefaultDiscordChannelID(ctx context.Context, projectID string) string {
+func (s *Server) resolveDefaultDiscordChannelID(ctx context.Context, _ string) string {
 	if ch := s.resolveConfigRepoDefaultChannelID(ctx); ch != "" {
-		return ch
-	}
-
-	if ch := s.resolveInfisicalDefaultChannelID(ctx, projectID); ch != "" {
 		return ch
 	}
 

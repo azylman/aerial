@@ -246,35 +246,32 @@ func fluxGitHubAppKey(k string) string {
 	}
 }
 
-// ApplyBootstrapSecrets creates or patches Secret/aerial-bootstrap-secrets in namespace default
-// and Secret/github-app-auth in namespace flux-system using explicit create-or-patch semantics.
-func (c *Client) ApplyBootstrapSecrets(ctx context.Context, data map[string][]byte) error {
+func (c *Client) applySecretWithFluxMirror(ctx context.Context, secretName, label string, data map[string][]byte, registerSensitive bool) error {
 	if len(data) == 0 {
-		return oops.In(errDomain).New("bootstrap secret data is empty")
+		return oops.In(errDomain).Errorf("%s data is empty", label)
 	}
 
-	bootstrapData := make(map[string]string)
+	encodedData := make(map[string]string, len(data))
 	githubAppData := make(map[string]string)
 	for k, v := range data {
 		key := strings.TrimSpace(k)
 		if key == "" {
 			continue
 		}
-		if len(v) > 0 {
+		if registerSensitive && len(v) > 0 {
 			sanitizer.RegisterSensitiveTokens(string(v))
 		}
 		encoded := base64.StdEncoding.EncodeToString(v)
-		bootstrapData[key] = encoded
+		encodedData[key] = encoded
 		if fluxKey := fluxGitHubAppKey(key); fluxKey != "" {
 			githubAppData[fluxKey] = encoded
 		}
 	}
 
-	if len(bootstrapData) == 0 {
-		return oops.In(errDomain).New("bootstrap secret data has no valid keys")
+	if len(encodedData) == 0 {
+		return oops.In(errDomain).Errorf("%s data has no valid keys", label)
 	}
-
-	if err := c.upsertSecret(ctx, nsDefault, "aerial-bootstrap-secrets", bootstrapData); err != nil {
+	if err := c.upsertSecret(ctx, nsDefault, secretName, encodedData); err != nil {
 		return err
 	}
 	if len(githubAppData) > 0 {
@@ -283,6 +280,12 @@ func (c *Client) ApplyBootstrapSecrets(ctx context.Context, data map[string][]by
 		}
 	}
 	return nil
+}
+
+// ApplyBootstrapSecrets creates or patches Secret/aerial-bootstrap-secrets in namespace default
+// and Secret/github-app-auth in namespace flux-system using explicit create-or-patch semantics.
+func (c *Client) ApplyBootstrapSecrets(ctx context.Context, data map[string][]byte) error {
+	return c.applySecretWithFluxMirror(ctx, "aerial-bootstrap-secrets", "bootstrap secret", data, true)
 }
 
 // GetBootstrapSecrets reads Secret/aerial-bootstrap-secrets in namespace default
@@ -297,27 +300,11 @@ func (c *Client) GetWizardState(ctx context.Context) (map[string]string, error) 
 	return c.getDecodedSecret(ctx, nsDefault, wizardStateSecretName, "wizard state")
 }
 
-// ApplyWizardState creates or patches Secret/setup-wizard-state in namespace default.
-// It never touches Secret/aerial-bootstrap-secrets or flux-system/github-app-auth.
+// ApplyWizardState creates or patches Secret/setup-wizard-state in namespace default
+// and mirrors non-secret GitHub App IDs into flux-system/github-app-auth.
+// It never touches Secret/aerial-bootstrap-secrets or registers values as sensitive tokens.
 func (c *Client) ApplyWizardState(ctx context.Context, data map[string][]byte) error {
-	if len(data) == 0 {
-		return oops.In(errDomain).New("wizard state data is empty")
-	}
-	encodedData := make(map[string]string, len(data))
-	for k, v := range data {
-		key := strings.TrimSpace(k)
-		if key == "" {
-			continue
-		}
-		if len(v) > 0 {
-			sanitizer.RegisterSensitiveTokens(string(v))
-		}
-		encodedData[key] = base64.StdEncoding.EncodeToString(v)
-	}
-	if len(encodedData) == 0 {
-		return oops.In(errDomain).New("wizard state data has no valid keys")
-	}
-	return c.upsertSecret(ctx, nsDefault, wizardStateSecretName, encodedData)
+	return c.applySecretWithFluxMirror(ctx, wizardStateSecretName, "wizard state", data, false)
 }
 
 // ClusterUID reads namespace kube-system and returns its metadata.uid as a stable

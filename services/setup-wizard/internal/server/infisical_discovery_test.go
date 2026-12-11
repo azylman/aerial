@@ -83,9 +83,11 @@ func TestServer_BootstrapSeedsInfisicalWhenReady(t *testing.T) {
 	}))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "bot-tok-seed", inf.stored["DISCORD_BOT_TOKEN"])
-	assert.Equal(t, "101", inf.stored["GITHUB_APP_ID"])
-	assert.Equal(t, "202", inf.stored["GITHUB_APP_INSTALLATION_ID"])
+	assert.NotContains(t, inf.stored, "GITHUB_APP_ID")
+	assert.NotContains(t, inf.stored, "GITHUB_APP_INSTALLATION_ID")
 	assert.Equal(t, "PEM-SEED", inf.stored["GITHUB_APP_PRIVATE_KEY"])
+	assert.Equal(t, []byte("101"), k8s.wizardState["GITHUB_APP_ID"])
+	assert.Equal(t, []byte("202"), k8s.wizardState["GITHUB_APP_INSTALLATION_ID"])
 }
 
 func TestServer_ResolveInfisicalClient_ErrorAndBestEffortSeed(t *testing.T) {

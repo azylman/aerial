@@ -725,9 +725,10 @@ func TestServer_StatusHydratesDiscordChannelFromLookupAndBootstrap(t *testing.T)
 
 	const channelID = "123456789012345678"
 
-	// 1. Channel lookup persists to memory + Infisical and hydrates /api/status from cache.
+	// 1. Channel lookup persists to memory + K8s wizard state (not Infisical) and hydrates /api/status from cache.
 	inf := &fakeInfisicalWithRead{values: map[string]string{}}
 	inf.projectID = "proj-1"
+	lookupK8s := &fakeK8s{}
 	disc := &fakeDiscord{
 		id: discordbot.BotIdentity{ID: "999", Username: "Aerial"},
 		channel: discordbot.ChannelInfo{
@@ -738,6 +739,7 @@ func TestServer_StatusHydratesDiscordChannelFromLookupAndBootstrap(t *testing.T)
 		},
 	}
 	s := NewServer(Deps{
+		K8s:                lookupK8s,
 		Infisical:          inf,
 		InfisicalProjectID: "proj-1",
 		Discord:            disc,
@@ -751,7 +753,8 @@ func TestServer_StatusHydratesDiscordChannelFromLookupAndBootstrap(t *testing.T)
 	crec := httptest.NewRecorder()
 	h.ServeHTTP(crec, newLocalReq(http.MethodGet, "/api/discord/channel/"+channelID, nil))
 	require.Equal(t, http.StatusOK, crec.Code)
-	assert.Equal(t, channelID, inf.stored[discordDefaultChannelIDKey])
+	assert.Equal(t, []byte(channelID), lookupK8s.wizardState[discordDefaultChannelIDKey])
+	assert.NotContains(t, inf.stored, discordDefaultChannelIDKey)
 
 	disc.channelErr = errors.New("should serve cached channel")
 	srec := httptest.NewRecorder()
@@ -767,11 +770,12 @@ func TestServer_StatusHydratesDiscordChannelFromLookupAndBootstrap(t *testing.T)
 	assert.Equal(t, "Homelab", statusResp.DiscordChannel.GuildName)
 	assert.Equal(t, 1, disc.channelCalls)
 
-	// 2. Bootstrap with valid snowflake system_channel_id persists to Infisical + memory.
+	// 2. Bootstrap with valid snowflake system_channel_id persists to K8s wizard state + memory (not Infisical).
 	bootInf := &fakeInfisicalWithRead{values: map[string]string{}}
 	bootInf.projectID = "proj-1"
+	bootK8s := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot}}
 	bootSrv := NewServer(Deps{
-		K8s:                &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot}},
+		K8s:                bootK8s,
 		Infisical:          bootInf,
 		InfisicalProjectID: "proj-1",
 		GitHubApp:          &fakeGitHubApp{pr: githubapp.PRResult{Number: 10}},
@@ -789,7 +793,8 @@ func TestServer_StatusHydratesDiscordChannelFromLookupAndBootstrap(t *testing.T)
 		"github_private_key_pem": "PEM",
 	}))
 	require.Equal(t, http.StatusOK, brec.Code)
-	assert.Equal(t, channelID, bootInf.stored[discordDefaultChannelIDKey])
+	assert.Equal(t, []byte(channelID), bootK8s.wizardState[discordDefaultChannelIDKey])
+	assert.NotContains(t, bootInf.stored, discordDefaultChannelIDKey)
 }
 
 func TestServer_StatusHydratesDiscordChannelFallbacks(t *testing.T) {

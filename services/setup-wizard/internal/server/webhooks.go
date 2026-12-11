@@ -82,6 +82,45 @@ func (s *Server) resolveWebhookProjectID(ctx context.Context) string {
 	return s.resolveProjectID(ctx, slug)
 }
 
+func parsePositiveInt64(raw string) int64 {
+	parsed, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil || parsed <= 0 {
+		return 0
+	}
+	return parsed
+}
+
+func (s *Server) readWizardStateAppID(ctx context.Context) int64 {
+	if s.deps.K8s == nil {
+		return 0
+	}
+	state, err := s.deps.K8s.GetWizardState(ctx)
+	if err != nil {
+		return 0
+	}
+	return parsePositiveInt64(state["GITHUB_APP_ID"])
+}
+
+func (s *Server) readInfisicalPrivateKey(ctx context.Context) string {
+	getter, ok := s.resolveInfisicalClient(ctx).(secretGetter)
+	if !ok || getter == nil {
+		return ""
+	}
+	pid := s.resolveWebhookProjectID(ctx)
+	if pid == "" {
+		return ""
+	}
+	val, found, err := getter.GetSecret(ctx, pid, s.deps.InfisicalEnv, "GITHUB_APP_PRIVATE_KEY")
+	if err != nil || !found {
+		return ""
+	}
+	trimmed := strings.TrimSpace(val)
+	if trimmed != "" {
+		sanitizer.RegisterSensitiveTokens(trimmed)
+	}
+	return trimmed
+}
+
 func (s *Server) resolveStoredGitHubAppCreds(ctx context.Context) (int64, string) {
 	s.mu.Lock()
 	appID := s.storedAppID
@@ -91,29 +130,11 @@ func (s *Server) resolveStoredGitHubAppCreds(ctx context.Context) (int64, string
 		return appID, pem
 	}
 
-	getter, ok := s.resolveInfisicalClient(ctx).(secretGetter)
-	if !ok || getter == nil {
-		return appID, pem
-	}
-	pid := s.resolveWebhookProjectID(ctx)
-	if pid == "" {
-		return appID, pem
-	}
-
 	if appID <= 0 {
-		if val, found, err := getter.GetSecret(ctx, pid, s.deps.InfisicalEnv, "GITHUB_APP_ID"); err == nil && found {
-			if parsed, parseErr := strconv.ParseInt(strings.TrimSpace(val), 10, 64); parseErr == nil && parsed > 0 {
-				appID = parsed
-			}
-		}
+		appID = s.readWizardStateAppID(ctx)
 	}
 	if pem == "" {
-		if val, found, err := getter.GetSecret(ctx, pid, s.deps.InfisicalEnv, "GITHUB_APP_PRIVATE_KEY"); err == nil && found {
-			if trimmed := strings.TrimSpace(val); trimmed != "" {
-				sanitizer.RegisterSensitiveTokens(trimmed)
-				pem = trimmed
-			}
-		}
+		pem = s.readInfisicalPrivateKey(ctx)
 	}
 
 	s.mu.Lock()
@@ -416,7 +437,7 @@ func (s *Server) storeGitHubAppCreds(ctx context.Context, creds githubapp.AppCre
 		stored = true
 	}
 	if projectID != "" {
-		if err := s.storeGitHubAppCredsInInfisical(ctx, projectID, appIDStr, creds.PEM, webhookSecret, infisicalHasWebhookSecret); err != nil {
+		if err := s.storeGitHubAppCredsInInfisical(ctx, projectID, creds.PEM, webhookSecret, infisicalHasWebhookSecret); err != nil {
 			return err
 		}
 		stored = true
@@ -429,7 +450,6 @@ func (s *Server) storeGitHubAppCreds(ctx context.Context, creds githubapp.AppCre
 
 func (s *Server) storeGitHubAppCredsInK8s(ctx context.Context, appIDStr, pem, webhookSecret, rawHTMLURL string) error {
 	secretData := map[string][]byte{
-		"GITHUB_APP_ID":          []byte(appIDStr),
 		"GITHUB_APP_PRIVATE_KEY": []byte(pem),
 	}
 	if webhookSecret != "" {
@@ -438,12 +458,13 @@ func (s *Server) storeGitHubAppCredsInK8s(ctx context.Context, appIDStr, pem, we
 	if err := s.deps.K8s.ApplyBootstrapSecrets(ctx, secretData); err != nil {
 		return err
 	}
-	if htmlURL := strings.TrimSpace(rawHTMLURL); htmlURL != "" {
-		return s.deps.K8s.ApplyWizardState(ctx, map[string][]byte{
-			"GITHUB_APP_HTML_URL": []byte(htmlURL),
-		})
+	wizardState := map[string][]byte{
+		"GITHUB_APP_ID": []byte(appIDStr),
 	}
-	return nil
+	if htmlURL := strings.TrimSpace(rawHTMLURL); htmlURL != "" {
+		wizardState["GITHUB_APP_HTML_URL"] = []byte(htmlURL)
+	}
+	return s.deps.K8s.ApplyWizardState(ctx, wizardState)
 }
 
 func (s *Server) lookupExistingWebhookSecret(ctx context.Context, projectID string) (string, bool, error) {
@@ -459,11 +480,8 @@ func (s *Server) lookupExistingWebhookSecret(ctx context.Context, projectID stri
 	return "", exists, err
 }
 
-func (s *Server) storeGitHubAppCredsInInfisical(ctx context.Context, projectID, appIDStr, pem, webhookSecret string, alreadyExists bool) error {
+func (s *Server) storeGitHubAppCredsInInfisical(ctx context.Context, projectID, pem, webhookSecret string, alreadyExists bool) error {
 	ic := s.resolveInfisicalClient(ctx)
-	if err := ic.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_APP_ID", appIDStr); err != nil {
-		return err
-	}
 	if err := ic.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_APP_PRIVATE_KEY", pem); err != nil {
 		return err
 	}
@@ -474,6 +492,9 @@ func (s *Server) storeGitHubAppCredsInInfisical(ctx context.Context, projectID, 
 }
 
 func (s *Server) hydratePRCredsFromInfisical(ctx context.Context, p *configPRParams) {
+	if strings.TrimSpace(p.PrivateKeyPEM) != "" {
+		return
+	}
 	getter, ok := s.resolveInfisicalClient(ctx).(secretGetter)
 	if !ok || getter == nil {
 		return
@@ -482,45 +503,15 @@ func (s *Server) hydratePRCredsFromInfisical(ctx context.Context, p *configPRPar
 	if pid == "" {
 		return
 	}
-	if p.AppID <= 0 {
-		if liveAppID := getPositiveInt64Secret(ctx, getter, pid, s.deps.InfisicalEnv, "GITHUB_APP_ID"); liveAppID > 0 {
-			p.AppID = liveAppID
+	if val, found, err := getter.GetSecret(ctx, pid, s.deps.InfisicalEnv, "GITHUB_APP_PRIVATE_KEY"); err == nil && found {
+		if trimmed := strings.TrimSpace(val); trimmed != "" {
+			sanitizer.RegisterSensitiveTokens(trimmed)
+			p.PrivateKeyPEM = trimmed
 			s.mu.Lock()
-			s.storedAppID = liveAppID
+			s.storedAppPEM = trimmed
 			s.mu.Unlock()
 		}
 	}
-	if p.InstallationID <= 0 {
-		if liveInstallID := getPositiveInt64Secret(ctx, getter, pid, s.deps.InfisicalEnv, "GITHUB_APP_INSTALLATION_ID"); liveInstallID > 0 {
-			p.InstallationID = liveInstallID
-			s.mu.Lock()
-			s.storedInstallationID = liveInstallID
-			s.mu.Unlock()
-		}
-	}
-	if strings.TrimSpace(p.PrivateKeyPEM) == "" {
-		if val, found, err := getter.GetSecret(ctx, pid, s.deps.InfisicalEnv, "GITHUB_APP_PRIVATE_KEY"); err == nil && found {
-			if trimmed := strings.TrimSpace(val); trimmed != "" {
-				sanitizer.RegisterSensitiveTokens(trimmed)
-				p.PrivateKeyPEM = trimmed
-				s.mu.Lock()
-				s.storedAppPEM = trimmed
-				s.mu.Unlock()
-			}
-		}
-	}
-}
-
-func getPositiveInt64Secret(ctx context.Context, getter secretGetter, pid, env, key string) int64 {
-	val, found, err := getter.GetSecret(ctx, pid, env, key)
-	if err != nil || !found {
-		return 0
-	}
-	parsed, err := strconv.ParseInt(strings.TrimSpace(val), 10, 64)
-	if err != nil || parsed <= 0 {
-		return 0
-	}
-	return parsed
 }
 
 func (s *Server) cachePRCreds(p *configPRParams) {
@@ -541,36 +532,34 @@ func (s *Server) hydratePRCredsFromK8s(ctx context.Context, p *configPRParams) {
 	if s.deps.K8s == nil {
 		return
 	}
-	if state, err := s.deps.K8s.GetWizardState(ctx); err == nil && len(state) > 0 {
-		if trimmed := strings.TrimSpace(state["GITHUB_APP_HTML_URL"]); trimmed != "" {
-			s.mu.Lock()
-			if strings.TrimSpace(s.storedAppHTMLURL) == "" {
-				s.storedAppHTMLURL = trimmed
-			}
-			s.mu.Unlock()
-		}
-	}
-	secrets, err := s.deps.K8s.GetBootstrapSecrets(ctx)
-	if err != nil || len(secrets) == 0 {
-		return
-	}
-	if p.AppID <= 0 {
-		if parsed, parseErr := strconv.ParseInt(strings.TrimSpace(secrets["GITHUB_APP_ID"]), 10, 64); parseErr == nil && parsed > 0 {
-			p.AppID = parsed
-		}
-	}
-	if p.InstallationID <= 0 {
-		if parsed, parseErr := strconv.ParseInt(strings.TrimSpace(secrets["GITHUB_APP_INSTALLATION_ID"]), 10, 64); parseErr == nil && parsed > 0 {
-			p.InstallationID = parsed
-		}
-	}
-	if strings.TrimSpace(p.PrivateKeyPEM) == "" {
+	s.hydrateWizardStatePRCreds(ctx, p)
+	if secrets, err := s.deps.K8s.GetBootstrapSecrets(ctx); err == nil && len(secrets) > 0 && strings.TrimSpace(p.PrivateKeyPEM) == "" {
 		if trimmed := strings.TrimSpace(secrets["GITHUB_APP_PRIVATE_KEY"]); trimmed != "" {
 			sanitizer.RegisterSensitiveTokens(trimmed)
 			p.PrivateKeyPEM = trimmed
 		}
 	}
 	s.cachePRCreds(p)
+}
+
+func (s *Server) hydrateWizardStatePRCreds(ctx context.Context, p *configPRParams) {
+	state, err := s.deps.K8s.GetWizardState(ctx)
+	if err != nil || len(state) == 0 {
+		return
+	}
+	if p.AppID <= 0 {
+		p.AppID = parsePositiveInt64(state["GITHUB_APP_ID"])
+	}
+	if p.InstallationID <= 0 {
+		p.InstallationID = parsePositiveInt64(state["GITHUB_APP_INSTALLATION_ID"])
+	}
+	if trimmed := strings.TrimSpace(state["GITHUB_APP_HTML_URL"]); trimmed != "" {
+		s.mu.Lock()
+		if strings.TrimSpace(s.storedAppHTMLURL) == "" {
+			s.storedAppHTMLURL = trimmed
+		}
+		s.mu.Unlock()
+	}
 }
 
 func (s *Server) patchBootstrapServiceConfigs(ctx context.Context, prOpts githubapp.ConfigPROptions, prParams configPRParams, systemChannelID string, files map[string]string) error {
