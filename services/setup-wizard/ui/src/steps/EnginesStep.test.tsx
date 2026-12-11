@@ -610,4 +610,173 @@ describe('EnginesStep', () => {
     const continueBtn = screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement;
     expect(continueBtn.disabled).toBe(false);
   });
+
+  it('persists active CLI login ID, resumes on mount, and clears on cancel or 404', async () => {
+    window.localStorage.setItem('aerial-setup-active-cli-login', 'sess-resume');
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/engines')) {
+        return new Response(JSON.stringify(SAMPLE_ENGINES), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/engines/login/sess-resume') && (!init?.method || init.method === 'GET')) {
+        return new Response(
+          JSON.stringify({
+            id: 'sess-resume',
+            engine: 'agy',
+            status: 'awaiting_code',
+            auth_url: 'https://auth.example.com/resume',
+            needs_code: true,
+            saved: false,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/engines/login/sess-resume') && init?.method === 'DELETE') {
+        return new Response(
+          JSON.stringify({
+            id: 'sess-resume',
+            engine: 'agy',
+            status: 'cancelled',
+            needs_code: false,
+            saved: false,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<EnginesStep />);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Cancel Login' })).toBeTruthy();
+    });
+    expect(screen.getByRole('link', { name: 'Open Sign-In Page ↗' }).getAttribute('href')).toBe(
+      'https://auth.example.com/resume',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel Login' }));
+    await waitFor(() => {
+      expect(window.localStorage.getItem('aerial-setup-active-cli-login')).toBeNull();
+    });
+  });
+
+  it('clears stored CLI login ID on mount when session is already completed or 404', async () => {
+    window.localStorage.setItem('aerial-setup-active-cli-login', 'sess-done');
+    const fetchDone = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/engines')) {
+        return new Response(JSON.stringify(SAMPLE_ENGINES), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          id: 'sess-done',
+          engine: 'agy',
+          status: 'completed',
+          needs_code: false,
+          saved: true,
+          secret_key: 'ANTIGRAVITY_OAUTH_TOKEN',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchDone }));
+
+    const { unmount } = render(<EnginesStep />);
+    await waitFor(() => {
+      expect(window.localStorage.getItem('aerial-setup-active-cli-login')).toBeNull();
+    });
+    expect(useWizardStore.getState().completedSteps[4]).toBe(true);
+    unmount();
+
+    window.localStorage.setItem('aerial-setup-active-cli-login', 'sess-missing');
+    const fetchMissing = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/engines')) {
+        return new Response(JSON.stringify(SAMPLE_ENGINES), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMissing }));
+
+    render(<EnginesStep />);
+    await waitFor(() => {
+      expect(window.localStorage.getItem('aerial-setup-active-cli-login')).toBeNull();
+    });
+  });
+
+  it('clears stored CLI login ID when startCLILogin returns terminal or poll returns 404', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let startCalls = 0;
+      const fetchMock = vi.fn<typeof fetch>(async (input) => {
+        const url = String(input);
+        if (url.endsWith('/engines')) {
+          return new Response(JSON.stringify(SAMPLE_ENGINES), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.endsWith('/engines/login/start')) {
+          startCalls += 1;
+          if (startCalls === 1) {
+            return new Response(
+              JSON.stringify({
+                id: 'sess-instant',
+                engine: 'agy',
+                status: 'completed',
+                needs_code: false,
+                saved: true,
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              id: 'sess-poll404',
+              engine: 'agy',
+              status: 'pending',
+              needs_code: false,
+              saved: false,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+      });
+      useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+      render(<EnginesStep />);
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Sign in with Browser' })).toBeTruthy();
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
+      await waitFor(() => {
+        expect(startCalls).toBe(1);
+      });
+      expect(window.localStorage.getItem('aerial-setup-active-cli-login')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
+      await waitFor(() => {
+        expect(window.localStorage.getItem('aerial-setup-active-cli-login')).toBe('sess-poll404');
+      });
+
+      await vi.advanceTimersByTimeAsync(2100);
+      await waitFor(() => {
+        expect(window.localStorage.getItem('aerial-setup-active-cli-login')).toBeNull();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

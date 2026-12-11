@@ -90,4 +90,21 @@ describe('WelcomeStep', () => {
       expect(screen.getByText('identity write failed')).toBeTruthy();
     });
   });
+
+  it('persists typed assistant name to store and localStorage when clicking Get Started directly', () => {
+    render(<WelcomeStep />);
+
+    const input = screen.getByLabelText('Assistant Name');
+    fireEvent.change(input, { target: { value: '  Calibarn  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Get Started →' }));
+
+    expect(useWizardStore.getState().assistantName).toBe('Calibarn');
+    expect(window.localStorage.getItem('aerial-setup-assistant-name')).toBe('Calibarn');
+    expect(useWizardStore.getState().currentStep).toBe(2);
+
+    // Blank input does not overwrite stored name when clicking Get Started.
+    fireEvent.change(input, { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Get Started →' }));
+    expect(useWizardStore.getState().assistantName).toBe('Calibarn');
+  });
 });

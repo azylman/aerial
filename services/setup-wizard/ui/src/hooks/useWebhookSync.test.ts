@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SetupApiClient } from '../api/client';
+import { useWizardStore } from '../store/wizardStore';
 import { mapWebhookResponseToState, useWebhookSync } from './useWebhookSync';
 
 function makeClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient {
@@ -325,6 +326,11 @@ describe('useWebhookSync', () => {
     });
     expect(result.current.state).toEqual({ kind: 'waiting_for_funnel', funnelReady: false });
 
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+    });
+
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
@@ -365,5 +371,36 @@ describe('useWebhookSync', () => {
       await vi.advanceTimersByTimeAsync(20_000);
     });
     expect(syncWebhooks).toHaveBeenCalledTimes(1);
+  });
+
+  it('syncs non-empty funnel_fqdn into wizardStore from getWebhookStatus and syncWebhooks', async () => {
+    useWizardStore.setState({ status: { mode: 'day2' } });
+    const getWebhookStatus = vi.fn().mockResolvedValue({
+      status: 'wired',
+      funnel_ready: true,
+      funnel_fqdn: 'from-get.tail123.ts.net',
+      github_wired: true,
+      github_events_configured: true,
+    });
+    const syncWebhooks = vi.fn().mockResolvedValue({
+      status: 'wired',
+      funnel_ready: true,
+      funnel_fqdn: 'from-sync.tail123.ts.net',
+      github_wired: true,
+      github_events_configured: true,
+    });
+    const client = makeClient({ getWebhookStatus, syncWebhooks });
+
+    const { result } = renderHook(() => useWebhookSync(client, true));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(useWizardStore.getState().status?.funnel_fqdn).toBe('from-get.tail123.ts.net');
+
+    await act(async () => {
+      result.current.triggerSync();
+      await Promise.resolve();
+    });
+    expect(useWizardStore.getState().status?.funnel_fqdn).toBe('from-sync.tail123.ts.net');
   });
 });

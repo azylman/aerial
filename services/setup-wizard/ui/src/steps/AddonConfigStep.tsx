@@ -133,6 +133,32 @@ function validateBlueskyAliases(accounts: BlueskyAccountDraft[]): string | null 
   return null;
 }
 
+const ADDON_PRIMARY_KEY: Readonly<Record<string, string>> = {
+  google: 'GOOGLE_OAUTH_CLIENT_ID',
+  bluesky: 'BSKY_MAIN_APP_PASSWORD',
+  x: 'X_OAUTH_CLIENT_SECRET',
+  homeassistant: 'HA_TOKEN',
+  cloudflare: 'CLOUDFLARE_MCP_TOKEN',
+  twilio: 'TWILIO_AUTH_TOKEN',
+};
+
+function optimisticConfiguredKeys(
+  addon: string,
+  req: ConfigureAddonRequest,
+): Record<string, boolean> {
+  const keys: Record<string, boolean> = {};
+  if (req.secrets) {
+    for (const k of Object.keys(req.secrets)) {
+      keys[k] = true;
+    }
+  }
+  const primaryKey = ADDON_PRIMARY_KEY[addon];
+  if (primaryKey) {
+    keys[primaryKey] = true;
+  }
+  return keys;
+}
+
 export default function AddonConfigStep() {
   const apiClient = useWizardStore((s) => s.apiClient);
   const status = useWizardStore((s) => s.status);
@@ -140,9 +166,11 @@ export default function AddonConfigStep() {
   const timezone = useWizardStore((s) => s.timezone);
   const discordChannelId = useWizardStore((s) => s.discordChannelId);
   const selectedAddons = useWizardStore((s) => s.selectedAddons);
+  const queueIndex = useWizardStore((s) => s.addonQueueIndex);
+  const setQueueIndex = useWizardStore((s) => s.setAddonQueueIndex);
   const setStep = useWizardStore((s) => s.setStep);
+  const refreshStatus = useWizardStore((s) => s.refreshStatus);
 
-  const [queueIndex, setQueueIndex] = useState(0);
   const [savedAddons, setSavedAddons] = useState<Record<string, boolean>>({});
   const [submitState, setSubmitState] = useState<SubmitState>({ kind: 'idle' });
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
@@ -376,7 +404,20 @@ export default function AddonConfigStep() {
     }
     setSubmitState({ kind: 'submitting' });
     try {
-      const response = await apiClient.configureAddon(currentAddon, buildRequest());
+      const req = buildRequest();
+      const response = await apiClient.configureAddon(currentAddon, req);
+      const nextKeys = optimisticConfiguredKeys(currentAddon, req);
+      useWizardStore.setState((prev) => ({
+        completedSteps: { ...prev.completedSteps, 6: true, 7: true },
+        status: {
+          ...(prev.status ?? { mode: 'first_boot' as const }),
+          configured_keys: {
+            ...prev.status?.configured_keys,
+            ...nextKeys,
+          },
+        },
+      }));
+      void refreshStatus();
       setSavedAddons((prev) => ({ ...prev, [currentAddon]: true }));
       setSubmitState({
         kind: 'success',

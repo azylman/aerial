@@ -467,4 +467,21 @@ describe('FunnelStep', () => {
     });
     expect(screen.queryByText(/will come online automatically/)).toBeNull();
   });
+
+  it('persists custom Funnel hostname in localStorage across remounts', () => {
+    const { unmount } = render(<FunnelStep />);
+    fireEvent.change(screen.getByLabelText('Funnel Hostname (optional)'), {
+      target: { value: 'my-custom-edge' },
+    });
+    expect(window.localStorage.getItem('aerial-setup-funnel-hostname')).toBe('my-custom-edge');
+    unmount();
+
+    render(<FunnelStep />);
+    const input = screen.getByLabelText('Funnel Hostname (optional)') as HTMLInputElement;
+    expect(input.value).toBe('my-custom-edge');
+    expect(screen.getByText('Advanced · my-custom-edge')).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: '   ' } });
+    expect(window.localStorage.getItem('aerial-setup-funnel-hostname')).toBeNull();
+  });
 });

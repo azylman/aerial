@@ -57,6 +57,8 @@ const TIMEZONE_KEY = 'aerial-setup-timezone';
 const DISCORD_CHANNEL_ID_KEY = 'aerial-setup-discord-channel-id';
 const DISCORD_CHANNEL_NAME_KEY = 'aerial-setup-discord-channel-name';
 const FUNNEL_SKIPPED_KEY = 'aerial-setup-funnel-skipped';
+const SELECTED_ADDONS_KEY = 'aerial-setup-selected-addons';
+const ADDON_QUEUE_INDEX_KEY = 'aerial-setup-addon-queue-index';
 const THEME_STORAGE_KEY = 'aerial-theme';
 const DISCORD_SNOWFLAKE_RE = /^\d{17,20}$/;
 
@@ -141,7 +143,7 @@ export function computeInitialStep(
   return 8;
 }
 
-function safeLocalStorageGet(key: string): string | null {
+export function safeLocalStorageGet(key: string): string | null {
   try {
     return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
   } catch {
@@ -149,7 +151,7 @@ function safeLocalStorageGet(key: string): string | null {
   }
 }
 
-function safeLocalStorageSet(key: string, value: string): void {
+export function safeLocalStorageSet(key: string, value: string): void {
   try {
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(key, value);
@@ -159,12 +161,31 @@ function safeLocalStorageSet(key: string, value: string): void {
   }
 }
 
-function safeLocalStorageRemove(key: string): void {
+export function safeLocalStorageRemove(key: string): void {
   try {
     window.localStorage.removeItem(key);
   } catch {
     // Ignore storage errors
   }
+}
+
+export function readStoredSelectedAddons(): string[] {
+  const raw = safeLocalStorageGet(SELECTED_ADDONS_KEY);
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+  } catch {
+    return [];
+  }
+}
+
+export function readStoredQueueIndex(): number {
+  const raw = safeLocalStorageGet(ADDON_QUEUE_INDEX_KEY);
+  if (!raw) return 0;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : 0;
 }
 
 function readInitialTheme(): ThemeMode {
@@ -201,6 +222,7 @@ export interface WizardState {
   discordChannelId: string;
   discordChannelName: string;
   selectedAddons: string[];
+  addonQueueIndex: number;
   theme: ThemeMode;
   banner: BannerState | null;
   apiClient: SetupApiClient;
@@ -213,6 +235,8 @@ export interface WizardState {
   setDiscordChannelId: (channelId: string) => void;
   setDiscordChannelName: (name: string) => void;
   setSelectedAddons: (addons: string[]) => void;
+  setAddonQueueIndex: (index: number) => void;
+  setFunnelFqdn: (fqdn: string) => void;
   markFunnelSkipped: () => void;
   toggleTheme: () => void;
   setBanner: (banner: BannerState | null) => void;
@@ -232,7 +256,8 @@ export const useWizardStore = create<WizardState>()((set, get) => {
     timezone: safeLocalStorageGet(TIMEZONE_KEY)?.trim() || detectDefaultTimezone(),
     discordChannelId: safeLocalStorageGet(DISCORD_CHANNEL_ID_KEY)?.trim() || '',
     discordChannelName: safeLocalStorageGet(DISCORD_CHANNEL_NAME_KEY)?.trim() || '',
-    selectedAddons: [],
+    selectedAddons: readStoredSelectedAddons(),
+    addonQueueIndex: readStoredQueueIndex(),
     theme: readInitialTheme(),
     banner: null,
     apiClient: defaultClient,
@@ -390,7 +415,35 @@ export const useWizardStore = create<WizardState>()((set, get) => {
     },
 
     setSelectedAddons(addons: string[]): void {
-      set({ selectedAddons: [...addons] });
+      const next = [...addons];
+      if (next.length > 0) {
+        safeLocalStorageSet(SELECTED_ADDONS_KEY, JSON.stringify(next));
+        safeLocalStorageSet(ADDON_QUEUE_INDEX_KEY, '0');
+      } else {
+        safeLocalStorageRemove(SELECTED_ADDONS_KEY);
+        safeLocalStorageRemove(ADDON_QUEUE_INDEX_KEY);
+      }
+      set({ selectedAddons: next, addonQueueIndex: 0 });
+    },
+
+    setAddonQueueIndex(index: number): void {
+      const safe = Number.isInteger(index) && index >= 0 ? index : 0;
+      safeLocalStorageSet(ADDON_QUEUE_INDEX_KEY, String(safe));
+      set({ addonQueueIndex: safe });
+    },
+
+    setFunnelFqdn(fqdn: string): void {
+      const cleaned = fqdn.trim();
+      if (!cleaned) return;
+      set((prev) => {
+        if (prev.status?.funnel_fqdn === cleaned) return prev;
+        return {
+          status: {
+            ...(prev.status ?? { mode: 'first_boot' as const }),
+            funnel_fqdn: cleaned,
+          },
+        };
+      });
     },
 
     markFunnelSkipped(): void {

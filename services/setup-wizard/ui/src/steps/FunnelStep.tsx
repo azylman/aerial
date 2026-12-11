@@ -4,7 +4,12 @@ import type { ConfigureAddonRequest, ConfigureAddonResponse } from '../api/schem
 import { StatusBanner } from '../components/StatusBanner';
 import { WebhookSyncStatus } from '../components/WebhookSyncStatus';
 import { useWebhookSync } from '../hooks/useWebhookSync';
-import { useWizardStore } from '../store/wizardStore';
+import {
+  safeLocalStorageGet,
+  safeLocalStorageRemove,
+  safeLocalStorageSet,
+  useWizardStore,
+} from '../store/wizardStore';
 import './core-steps.css';
 
 type SubmitState =
@@ -78,6 +83,11 @@ const CHECK_ICON = (
 );
 
 const DEFAULT_HOSTNAME = 'aerial-edge';
+const FUNNEL_HOSTNAME_KEY = 'aerial-setup-funnel-hostname';
+
+function readInitialHostname(): string {
+  return safeLocalStorageGet(FUNNEL_HOSTNAME_KEY)?.trim() || DEFAULT_HOSTNAME;
+}
 
 export default function FunnelStep() {
   const apiClient = useWizardStore((s) => s.apiClient);
@@ -91,8 +101,8 @@ export default function FunnelStep() {
   const [authKey, setAuthKey] = useState('');
   const [savedLocally, setSavedLocally] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [hostname, setHostname] = useState(DEFAULT_HOSTNAME);
-  const [savedHostname, setSavedHostname] = useState(DEFAULT_HOSTNAME);
+  const [hostname, setHostname] = useState(readInitialHostname);
+  const [savedHostname, setSavedHostname] = useState(readInitialHostname);
   const [submitState, setSubmitState] = useState<SubmitState>({ kind: 'idle' });
 
   const isConfigured = isConfiguredOnServer || savedLocally;
@@ -140,6 +150,7 @@ export default function FunnelStep() {
     try {
       const response = await apiClient.configureAddon('tailscale-funnel', req);
       const canonicalHost = trimmedHost || DEFAULT_HOSTNAME;
+      safeLocalStorageSet(FUNNEL_HOSTNAME_KEY, canonicalHost);
       setAuthKey('');
       setHostname(canonicalHost);
       setSavedLocally(true);
@@ -416,7 +427,16 @@ export default function FunnelStep() {
                     type="text"
                     className="form-input"
                     value={hostname}
-                    onChange={(e) => setHostname(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setHostname(next);
+                      const trimmed = next.trim();
+                      if (trimmed) {
+                        safeLocalStorageSet(FUNNEL_HOSTNAME_KEY, trimmed);
+                      } else {
+                        safeLocalStorageRemove(FUNNEL_HOSTNAME_KEY);
+                      }
+                    }}
                     placeholder={DEFAULT_HOSTNAME}
                     autoComplete="off"
                   />
@@ -444,6 +464,7 @@ export default function FunnelStep() {
                     onClick={() => {
                       setAuthKey('');
                       setHostname(savedHostname);
+                      safeLocalStorageSet(FUNNEL_HOSTNAME_KEY, savedHostname);
                       setEditing(false);
                       setSubmitState({ kind: 'idle' });
                     }}
