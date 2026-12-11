@@ -80,14 +80,15 @@ func run(ctx context.Context) error {
 	prefsStore := NewFilePrefsStore(filepath.Join(appDataDir, "prefs.json"))
 	launchAgent := NewWindowsStartupManager(newHKCURunRegistryStore(), "")
 	svc, err := NewDesktopService(DesktopServiceConfig{
-		Driver:         driver,
-		Fetcher:        fetcher,
-		PrefsStore:     prefsStore,
-		LaunchAgent:    launchAgent,
-		DesktopVersion: releaseVersion,
-		ReleaseVersion: vmReleaseVersion,
-		ImageDir:       imageDir,
-		InitialProfile: ResourceProfileStandard,
+		Driver:                 driver,
+		Fetcher:                fetcher,
+		PrefsStore:             prefsStore,
+		LaunchAgent:            launchAgent,
+		DesktopVersion:         releaseVersion,
+		ReleaseVersion:         vmReleaseVersion,
+		ImageDir:               imageDir,
+		InitialProfile:         ResourceProfileStandard,
+		DisableResourceProfile: true,
 	})
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "initialize desktop service")

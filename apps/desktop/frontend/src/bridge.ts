@@ -146,16 +146,22 @@ export function parseServiceSnapshot(value: unknown): ServiceSnapshot {
     return {
       status: { state: 'not_installed' },
       profile: 'standard',
+      supports_resource_profile: true,
     };
   }
   const result: {
     status: VMStatus;
     profile: ResourceProfile;
+    supports_resource_profile: boolean;
     progress?: ProgressEvent;
     active_op?: string;
   } = {
     status: parseVMStatus(value.status),
     profile: parseResourceProfile(value.profile) ?? 'standard',
+    supports_resource_profile:
+      typeof value.supports_resource_profile === 'boolean'
+        ? value.supports_resource_profile
+        : true,
   };
   if (value.progress != null) {
     const progress = parseProgressEvent(value.progress);

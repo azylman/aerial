@@ -210,6 +210,7 @@ export interface AppProps {
 export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps) {
   const status = useDesktopStore((s) => s.status);
   const statusLoaded = useDesktopStore((s) => s.statusLoaded);
+  const supportsResourceProfile = useDesktopStore((s) => s.supportsResourceProfile);
   const versionInfo = useDesktopStore((s) => s.versionInfo);
   const busyAction = useDesktopStore((s) => s.busyAction);
   const errorMessage = useDesktopStore((s) => s.errorMessage);
@@ -559,7 +560,9 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
         </section>
       ) : null}
 
-      <ProfileToggle onSelect={(p) => void handleSelectProfile(p)} onRender={onProfileRender} />
+      {supportsResourceProfile ? (
+        <ProfileToggle onSelect={(p) => void handleSelectProfile(p)} onRender={onProfileRender} />
+      ) : null}
 
       <PreferencesCard onUpdate={(p) => void handleUpdatePrefs(p)} />
 
