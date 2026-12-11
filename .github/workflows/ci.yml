@@ -196,7 +196,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-toolchain
+      - uses: $/.github/actions/setup-toolchain
 
       - name: Check Go Format, Buildifier & Gazelle
         run: |
