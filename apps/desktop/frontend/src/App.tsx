@@ -136,6 +136,7 @@ export function App({
   const status = useDesktopStore((s) => s.status);
   const statusLoaded = useDesktopStore((s) => s.statusLoaded);
   const setupComplete = useDesktopStore((s) => s.setupComplete);
+  const wizard = useDesktopStore((s) => s.wizard);
   const busyAction = useDesktopStore((s) => s.busyAction);
   const errorMessage = useDesktopStore((s) => s.errorMessage);
 
@@ -210,10 +211,26 @@ export function App({
       onProfile: (prof) => {
         useDesktopStore.getState().setProfile(prof);
       },
+      onSnapshot: (snap) => {
+        useDesktopStore.getState().hydrateSnapshot(snap);
+      },
     });
+
+    function handleWindowFocus() {
+      void bridge
+        .getSnapshot()
+        .then((snap) => {
+          if (active) {
+            useDesktopStore.getState().hydrateSnapshot(snap);
+          }
+        })
+        .catch(() => undefined);
+    }
+    window.addEventListener('focus', handleWindowFocus);
 
     return () => {
       active = false;
+      window.removeEventListener('focus', handleWindowFocus);
       unsubscribe();
     };
   }, [bridge]);
@@ -372,6 +389,8 @@ export function App({
     busyAction === 'install' || busyAction === 'start' || busyAction === 'repull';
   const isFreshInstall = statusLoaded && (status.state === 'not_installed' || busyAction === 'install');
   const showUpdateBanner = updateInfo?.update_available === true && !updateDismissed;
+  const connectedApps = wizard?.connected_apps ?? [];
+  const hasDiscordLink = Boolean(wizard?.discord_channel_url || wizard?.discord_web_url);
 
   return (
     <main className="popover-shell">
@@ -440,6 +459,16 @@ export function App({
             </button>
           ) : isRunning ? (
             <>
+              {setupComplete && connectedApps.length > 0 ? (
+                <div className="connected-pills" aria-label="Connected apps">
+                  {connectedApps.map((app) => (
+                    <span key={app} className="connected-pill">
+                      <span className="connected-pill-dot" aria-hidden="true" />
+                      <span>{app}</span>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-primary btn-full"
@@ -452,6 +481,34 @@ export function App({
               >
                 {setupComplete ? 'Open Console' : 'Continue Setup'}
               </button>
+              {setupComplete ? (
+                <div
+                  className={hasDiscordLink ? 'popover-quick-actions' : 'popover-quick-actions-single'}
+                  role="toolbar"
+                  aria-label="Quick actions"
+                >
+                  {hasDiscordLink ? (
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={isBusy}
+                      onClick={() => void openLink('open Discord', () => bridge.openDiscord())}
+                    >
+                      Open Discord
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={isBusy}
+                    onClick={() =>
+                      void openLink('manage connections', () => bridge.openConnections())
+                    }
+                  >
+                    Manage Connections
+                  </button>
+                </div>
+              ) : null}
               <div className="popover-controls" role="toolbar" aria-label="Service controls">
                 <button
                   type="button"

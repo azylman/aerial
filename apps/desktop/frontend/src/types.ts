@@ -46,11 +46,19 @@ export interface ProgressEvent {
   readonly started_at?: number;
 }
 
+export interface WizardSummary {
+  readonly discord_channel_url?: string;
+  readonly discord_web_url?: string;
+  readonly discord_channel_name?: string;
+  readonly connected_apps?: readonly string[];
+}
+
 export interface ServiceSnapshot {
   readonly status: VMStatus;
   readonly profile: ResourceProfile;
   readonly supports_resource_profile: boolean;
   readonly setup_complete: boolean;
+  readonly wizard?: WizardSummary;
   readonly progress?: ProgressEvent;
   readonly active_op?: string;
 }
@@ -70,6 +78,8 @@ export interface DesktopBridge {
   reset: () => Promise<void>;
   openSetupWizard: () => Promise<string>;
   openConsole: () => Promise<string>;
+  openDiscord: () => Promise<string>;
+  openConnections: () => Promise<string>;
   getLogs: (lines: number) => Promise<readonly string[]>;
   setResourceProfile: (profile: ResourceProfile) => Promise<void>;
   getVersionInfo: () => Promise<VersionInfo>;
@@ -90,5 +100,6 @@ export interface DesktopBridge {
     onStatus: (status: VMStatus) => void;
     onProgress: (progress: ProgressEvent | null) => void;
     onProfile: (profile: ResourceProfile) => void;
+    onSnapshot?: (snapshot: ServiceSnapshot) => void;
   }) => () => void;
 }
