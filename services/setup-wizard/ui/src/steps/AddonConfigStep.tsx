@@ -131,6 +131,14 @@ function parseHttpsUrl(raw: string): URL | null {
   }
 }
 
+function buildXAuthorizeUrl(base: URL, alias: string): string {
+  const basePath = base.pathname.replace(/\/+$/, '');
+  return new URL(
+    `${basePath}/oauth/x/${encodeURIComponent(alias)}/start`,
+    `https://${base.host}`,
+  ).toString();
+}
+
 function validateBlueskyAliases(accounts: BlueskyAccountDraft[]): string | null {
   const seen = new Set<string>();
   for (const acct of accounts) {
@@ -430,6 +438,7 @@ export default function AddonConfigStep() {
   }, [activeAddonForEffect, googleCredentialsSaved, googleOAuthConnected, refreshStatus]);
 
   const effectiveXCallbackBaseUrl = (funnelBaseUrl || xCallbackBaseUrl).trim().replace(/\/+$/, '');
+  const validXCallbackBase = parseHttpsUrl(effectiveXCallbackBaseUrl);
   const xCallbackBaseTrimmed = effectiveXCallbackBaseUrl;
   const activeXAccounts = xAccounts
     .map((acct) => acct.alias.trim().toLowerCase())
@@ -437,7 +446,7 @@ export default function AddonConfigStep() {
   const xOAuthPanelVisible =
     activeAddonForEffect === 'x' &&
     submitState.kind === 'success' &&
-    Boolean(xCallbackBaseTrimmed) &&
+    Boolean(validXCallbackBase) &&
     activeXAccounts.length > 0;
   const hasUnregisteredXAccount =
     xOAuthPanelVisible &&
@@ -523,7 +532,6 @@ export default function AddonConfigStep() {
   const botMentionName = status?.discord_bot?.username?.trim() || assistantName;
   const customPrompt = `@${botMentionName} how do I give you access to Notion?`;
   const cloudflareTokenUrl = buildCloudflareTokenUrl(assistantName);
-  const validXCallbackBase = parseHttpsUrl(effectiveXCallbackBaseUrl);
   const xCallbackFullUrl = validXCallbackBase ? `${xCallbackBaseTrimmed}/oauth/x/callback` : '';
   const googleRedirectUri = `${window.location.origin}/oauth2callback`;
   const resolvedGoogleEmail = primaryEmail.trim() || assistantEmail.trim() || googleAuthEmail.trim();
@@ -1699,7 +1707,7 @@ export default function AddonConfigStep() {
                 }
               />
             ) : null}
-            {currentAddon === 'x' && xCallbackBaseTrimmed && activeXAccounts.length > 0 ? (
+            {currentAddon === 'x' && validXCallbackBase && activeXAccounts.length > 0 ? (
               <div className="oauth-panel">
                 <div className="panel-subhead">
                   <strong>Authorize X Accounts</strong>
@@ -1718,7 +1726,7 @@ export default function AddonConfigStep() {
                       <div key={alias} className="field-inline-action">
                         {registered ? (
                           <a
-                            href={`${xCallbackBaseTrimmed}/oauth/x/${encodeURIComponent(alias)}/start`}
+                            href={buildXAuthorizeUrl(validXCallbackBase, alias)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="btn btn-secondary btn-sm"
