@@ -505,3 +505,159 @@ func TestServer_ListEngines_LiveAndFallback(t *testing.T) {
 		assert.Equal(t, harness.SupportedEngines(), resp.Engines)
 	})
 }
+
+func TestServer_SaveEngineModel_ValidationErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		body map[string]any
+	}{
+		{
+			name: "unsupported engine",
+			body: map[string]any{"engine": "unknown", "model": "gpt-5.4"},
+		},
+		{
+			name: "empty model",
+			body: map[string]any{"engine": "agy", "model": "   "},
+		},
+		{
+			name: "model with whitespace",
+			body: map[string]any{"engine": "agy", "model": "gemini 4"},
+		},
+		{
+			name: "model with newline control char",
+			body: map[string]any{"engine": "agy", "model": "gemini-4\ninjected: true"},
+		},
+		{
+			name: "model with yaml-unsafe chars",
+			body: map[string]any{"engine": "agy", "model": "gemini-4#comment"},
+		},
+		{
+			name: "model with leading dash",
+			body: map[string]any{"engine": "agy", "model": "-gemini-4"},
+		},
+	}
+
+	s := NewServer(Deps{
+		Infisical: &fakeInfisical{
+			projectID: "proj-1",
+			stored:    map[string]string{"GEMINI_HARNESS_API_KEY": "secret"},
+		},
+		InfisicalProjectID: "proj-1",
+	})
+	h := s.Handler()
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/engines/model", tc.body))
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+		})
+	}
+}
+
+func TestServer_SaveEngineModel_CredentialChecks(t *testing.T) {
+	t.Parallel()
+
+	t.Run("returns 409 when engine has no credentials in infisical", func(t *testing.T) {
+		t.Parallel()
+		s := NewServer(Deps{
+			Infisical: &fakeInfisical{
+				projectID: "proj-1",
+				stored:    map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "tok"},
+			},
+			InfisicalProjectID: "proj-1",
+		})
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/engines/model", map[string]any{
+			"engine": "agy",
+			"model":  "gemini-4-neon-high",
+		}))
+		assert.Equal(t, http.StatusConflict, rec.Code)
+		assert.Contains(t, rec.Body.String(), "not configured")
+	})
+
+	t.Run("returns 503 in day2 without infisical", func(t *testing.T) {
+		t.Parallel()
+		s := NewServer(Deps{
+			K8s: &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2}},
+		})
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/engines/model", map[string]any{
+			"engine": "agy",
+			"model":  "gemini-4-neon-high",
+		}))
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	})
+
+	t.Run("returns 502 when detect mode fails", func(t *testing.T) {
+		t.Parallel()
+		s := NewServer(Deps{
+			K8s: &fakeK8s{detectErr: errors.New("apiserver down")},
+		})
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/engines/model", map[string]any{
+			"engine": "agy",
+			"model":  "gemini-4-neon-high",
+		}))
+		assert.Equal(t, http.StatusBadGateway, rec.Code)
+	})
+}
+
+func TestServer_SaveEngineModel_CommitsConfigPR(t *testing.T) {
+	t.Parallel()
+
+	t.Run("infisical credentials commit merged config.yaml", func(t *testing.T) {
+		t.Parallel()
+		gh := &fakeGitHubApp{
+			existingFiles: map[string]string{
+				configYAMLPath: "timezone: America/Los_Angeles\nengine: agy\nmodel: gemini-4-neon-medium\n",
+			},
+			pr: githubapp.PRResult{Number: 88, HTMLURL: "https://github.com/o/r/pull/88"},
+		}
+		s := NewServer(Deps{
+			Infisical: &fakeInfisical{
+				projectID: "proj-1",
+				stored:    map[string]string{"GEMINI_HARNESS_API_KEY": "secret-val"},
+			},
+			InfisicalProjectID: "proj-1",
+			GitHubApp:          gh,
+		})
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/engines/model", map[string]any{
+			"engine":                 "agy",
+			"model":                  "gemini-4-neon-high",
+			"github_app_id":          11,
+			"github_installation_id": 22,
+			"github_private_key_pem": "PEM",
+			"config_repo_owner":      "o",
+			"config_repo_name":       "r",
+		}))
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"engine":"agy"`)
+		assert.Contains(t, rec.Body.String(), `"model":"gemini-4-neon-high"`)
+		assert.Contains(t, rec.Body.String(), `"https://github.com/o/r/pull/88"`)
+		assert.Contains(t, gh.lastPROpts.Files[configYAMLPath], "model: gemini-4-neon-high")
+		assert.Contains(t, gh.lastPROpts.Files[configYAMLPath], "timezone: America/Los_Angeles")
+	})
+
+	t.Run("first-boot bootstrap secret credentials without github app sets pr_skipped", func(t *testing.T) {
+		t.Parallel()
+		k8s := &fakeK8s{
+			modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot},
+			secrets:  map[string][]byte{"CLAUDE_CODE_OAUTH_TOKEN": []byte("tok")},
+		}
+		s := NewServer(Deps{K8s: k8s})
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/engines/model", map[string]any{
+			"engine": "claude",
+			"model":  "claude-opus-4-6",
+		}))
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `"engine":"claude"`)
+		assert.Contains(t, rec.Body.String(), `"model":"claude-opus-4-6"`)
+		assert.Contains(t, rec.Body.String(), `"pr_skipped":true`)
+	})
+}
