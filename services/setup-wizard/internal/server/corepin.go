@@ -13,7 +13,6 @@ import (
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/setup-wizard/internal/addons"
-	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
 )
 
 const (
@@ -369,26 +368,23 @@ func findSubstituteFromItemStart(docLines []string, subFromIdx, imageTagsIdx int
 	return imageTagsIdx, leadingWhitespace(docLines[imageTagsIdx])
 }
 
-func (s *Server) applyBootstrapCorePin(
-	ctx context.Context,
-	prOpts githubapp.ConfigPROptions,
-	existingOverrides string,
-	overridesExist bool,
+func (*Server) applyBootstrapCorePin(
+	prefetched bootstrapPrefetch,
 	overridesChanged bool,
 	files map[string]string,
 	resp map[string]any,
 ) (bool, error) {
-	if s.deps.CorePin == nil {
+	if !prefetched.corePinFetched {
 		return overridesChanged, nil
 	}
-	snap, err := s.deps.CorePin.FetchCorePin(ctx)
-	if err != nil {
+	if prefetched.corePinErr != nil {
 		resp["core_pin_warning"] = "Could not fetch core image pin lockfile; cluster will track aerial main until pinned manually."
 		return overridesChanged, nil //nolint:nilerr // core pin fetch failure is non-fatal; warning recorded in response
 	}
+	snap := prefetched.corePinSnap
 
-	if overridesExist {
-		baseOverrides := existingOverrides
+	if prefetched.overridesExist {
+		baseOverrides := prefetched.existingOverrides
 		if current, ok := files[clusterOverridesPath]; ok {
 			baseOverrides = current
 		}
@@ -400,16 +396,15 @@ func (s *Server) applyBootstrapCorePin(
 
 	resp["core_pin_commit"] = snap.Commit
 
-	existingKust, kustExists, err := s.ghApp.ReadFile(ctx, prOpts, kustomizationYAMLPath)
-	if err != nil {
-		return overridesChanged, err
+	if prefetched.kustErr != nil {
+		return overridesChanged, prefetched.kustErr
 	}
-	if !kustExists {
+	if !prefetched.kustExists {
 		resp["core_pin_warning"] = "Could not locate k8s/kustomization.yaml; skipped writing k8s/core-pin.yaml."
 		return overridesChanged, nil
 	}
 
-	mergedKust, kustChanged, err := addons.MergeKustomizationResources(existingKust, []string{"core-pin.yaml"})
+	mergedKust, kustChanged, err := addons.MergeKustomizationResources(prefetched.existingKust, []string{"core-pin.yaml"})
 	if err != nil {
 		resp["core_pin_warning"] = "Could not update k8s/kustomization.yaml; skipped writing k8s/core-pin.yaml."
 		return overridesChanged, nil //nolint:nilerr // kustomization merge failure is non-fatal; warning recorded in response

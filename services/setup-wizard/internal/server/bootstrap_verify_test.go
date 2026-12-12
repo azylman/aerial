@@ -5,11 +5,13 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -927,4 +929,88 @@ func TestHandleBootstrap_HydratesDiscordTokenFromInfisical(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, []byte("infisical-persisted-token-xyz"), k8s.secrets["DISCORD_BOT_TOKEN"])
 	assert.Equal(t, "infisical-persisted-token-xyz", inf.stored["DISCORD_BOT_TOKEN"])
+}
+
+func TestDefaultGitHubAppClient_CachesInstallationToken(t *testing.T) {
+	t.Parallel()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	pemBytes := pem.EncodeToMemory(&pem.Block{
+		Type:  "RSA PRIVATE KEY",
+		Bytes: x509.MarshalPKCS1PrivateKey(key),
+	})
+
+	var mintCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/22/access_tokens":
+			mintCalls.Add(1)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"token":"ghs_cached_token","expires_at":"` + time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + `"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/org/aerial-config":
+			assert.Equal(t, "Bearer ghs_cached_token", r.Header.Get("Authorization"))
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/org/aerial-config/contents/config.yaml":
+			assert.Equal(t, "Bearer ghs_cached_token", r.Header.Get("Authorization"))
+			w.WriteHeader(http.StatusOK)
+			encoded := base64.StdEncoding.EncodeToString([]byte("timezone: UTC\n"))
+			_, _ = w.Write([]byte(`{"content":"` + encoded + `","encoding":"base64"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/org/aerial-config/contents/k8s/cluster-overrides.yaml":
+			assert.Equal(t, "Bearer ghs_cached_token", r.Header.Get("Authorization"))
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/org/aerial-config/git/ref/heads/main":
+			assert.Equal(t, "Bearer ghs_cached_token", r.Header.Get("Authorization"))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"object":{"sha":"base-sha-1"}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/org/aerial-config/git/commits/base-sha-1":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"tree":{"sha":"tree-sha-1"}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/org/aerial-config/git/trees":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"sha":"tree-sha-2"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/org/aerial-config/git/commits":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"sha":"commit-sha-2"}`))
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/org/aerial-config/git/refs/heads/main":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"object":{"sha":"commit-sha-2"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	client := newDefaultGitHubAppClient(srv.Client())
+	client.apiBaseURL = srv.URL
+
+	opts := githubapp.ConfigPROptions{
+		AppID:          11,
+		InstallationID: 22,
+		PrivateKeyPEM:  string(pemBytes),
+		Owner:          "org",
+		Repo:           "aerial-config",
+		BaseBranch:     "main",
+		Branch:         "setup/bootstrap",
+		Title:          "Bootstrap config",
+		DirectCommit:   true,
+		Files:          map[string]string{"config.yaml": "timezone: America/Los_Angeles\n"},
+	}
+
+	require.NoError(t, client.VerifyAppAccess(t.Context(), opts))
+
+	content, exists, err := client.ReadFile(t.Context(), opts, "config.yaml")
+	require.NoError(t, err)
+	assert.True(t, exists)
+	assert.Equal(t, "timezone: UTC\n", content)
+
+	_, exists, err = client.ReadFile(t.Context(), opts, "k8s/cluster-overrides.yaml")
+	require.NoError(t, err)
+	assert.False(t, exists)
+
+	pr, err := client.CreateConfigPR(t.Context(), opts)
+	require.NoError(t, err)
+	assert.True(t, pr.DirectCommit)
+
+	assert.Equal(t, int32(1), mintCalls.Load())
 }

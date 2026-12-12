@@ -4,6 +4,7 @@ load("//build:go_test.bzl", "go_test")
 go_library(
     name = "server",
     srcs = [
+        "bootstrap.go",
         "clilogin.go",
         "corepin.go",
         "discord.go",
@@ -35,6 +36,7 @@ go_library(
         "//services/setup-wizard/internal/twilioclient",
         "@com_github_samber_oops//:go_default_library",
         "@in_gopkg_yaml_v3//:go_default_library",
+        "@org_golang_x_sync//errgroup:go_default_library",
     ],
 )
 

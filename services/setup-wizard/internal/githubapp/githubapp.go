@@ -300,20 +300,21 @@ func UpdateWebhookConfig(ctx context.Context, client *http.Client, apiBaseURL st
 
 // ConfigPROptions configures opening or updating a configuration Pull Request.
 type ConfigPROptions struct {
-	AppID          int64
-	InstallationID int64
-	PrivateKeyPEM  string
-	Owner          string
-	Repo           string
-	BaseBranch     string
-	Branch         string
-	Title          string
-	Body           string
-	CommitMessage  string
-	Files          map[string]string
-	DirectCommit   bool
-	APIBaseURL     string
-	HTTPClient     *http.Client
+	AppID             int64
+	InstallationID    int64
+	PrivateKeyPEM     string
+	InstallationToken string
+	Owner             string
+	Repo              string
+	BaseBranch        string
+	Branch            string
+	Title             string
+	Body              string
+	CommitMessage     string
+	Files             map[string]string
+	DirectCommit      bool
+	APIBaseURL        string
+	HTTPClient        *http.Client
 }
 
 // PRResult describes the created or updated Pull Request.
@@ -419,18 +420,21 @@ func ListInstallationRepos(ctx context.Context, opts ConfigPROptions) ([]RepoSum
 		client = &http.Client{Transport: http.DefaultTransport, Timeout: defaultTimeout}
 	}
 
-	tokenSrc, err := githubauth.NewAppTokenSource(githubauth.AppConfig{
-		AppID:          opts.AppID,
-		InstallationID: opts.InstallationID,
-		PrivateKeyPEM:  opts.PrivateKeyPEM,
-		APIURL:         baseURL,
-	}, client, nil, "")
-	if err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "init github app token source")
-	}
-	token, _, err := tokenSrc.Token(ctx)
-	if err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "mint installation token")
+	token := strings.TrimSpace(opts.InstallationToken)
+	if token == "" {
+		tokenSrc, err := githubauth.NewAppTokenSource(githubauth.AppConfig{
+			AppID:          opts.AppID,
+			InstallationID: opts.InstallationID,
+			PrivateKeyPEM:  opts.PrivateKeyPEM,
+			APIURL:         baseURL,
+		}, client, nil, "")
+		if err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "init github app token source")
+		}
+		token, _, err = tokenSrc.Token(ctx)
+		if err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "mint installation token")
+		}
 	}
 
 	gh := &ghClient{
@@ -558,18 +562,21 @@ func CreateConfigPR(ctx context.Context, opts ConfigPROptions) (PRResult, error)
 		client = &http.Client{Transport: http.DefaultTransport, Timeout: defaultTimeout}
 	}
 
-	tokenSrc, err := githubauth.NewAppTokenSource(githubauth.AppConfig{
-		AppID:          opts.AppID,
-		InstallationID: opts.InstallationID,
-		PrivateKeyPEM:  opts.PrivateKeyPEM,
-		APIURL:         baseURL,
-	}, client, nil, "")
-	if err != nil {
-		return PRResult{}, oops.In(errDomain).Wrapf(err, "init github app token source")
-	}
-	token, _, err := tokenSrc.Token(ctx)
-	if err != nil {
-		return PRResult{}, oops.In(errDomain).Wrapf(err, "mint installation token")
+	token := strings.TrimSpace(opts.InstallationToken)
+	if token == "" {
+		tokenSrc, err := githubauth.NewAppTokenSource(githubauth.AppConfig{
+			AppID:          opts.AppID,
+			InstallationID: opts.InstallationID,
+			PrivateKeyPEM:  opts.PrivateKeyPEM,
+			APIURL:         baseURL,
+		}, client, nil, "")
+		if err != nil {
+			return PRResult{}, oops.In(errDomain).Wrapf(err, "init github app token source")
+		}
+		token, _, err = tokenSrc.Token(ctx)
+		if err != nil {
+			return PRResult{}, oops.In(errDomain).Wrapf(err, "mint installation token")
+		}
 	}
 
 	baseBranch := strings.TrimSpace(opts.BaseBranch)
