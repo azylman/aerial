@@ -110,6 +110,14 @@ html.dark {
     --ae-info-rgb: var(--ae-dark-info-rgb);
     --ae-warn-rgb: var(--ae-dark-warn-rgb);
     --ae-danger-rgb: var(--ae-dark-danger-rgb);
+
+    --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.78);
+    --ae-glass-hairline: rgb(255 255 255 / 0.10);
+    --ae-glass-inset: rgb(255 255 255 / 0.04);
+    --ae-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.08);
+    --ae-glass-shadow: 0 24px 64px rgb(0 0 0 / 0.42), 0 2px 8px rgb(0 0 0 / 0.24);
+    --ae-glass-shadow-sm: 0 10px 28px rgb(0 0 0 / 0.28), 0 1px 4px rgb(0 0 0 / 0.18);
+    --ae-ambient-backdrop: radial-gradient(640px 420px at 50% 12%, rgb(var(--ae-accent-rgb) / 0.16), transparent 70%), radial-gradient(480px 320px at 50% 88%, rgb(var(--ae-accent-rgb) / 0.06), transparent 72%);
 }
 
 :root[data-theme="light"],
@@ -137,4 +145,12 @@ html.light {
     --ae-info-rgb: var(--ae-light-info-rgb);
     --ae-warn-rgb: var(--ae-light-warn-rgb);
     --ae-danger-rgb: var(--ae-light-danger-rgb);
+
+    --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.82);
+    --ae-glass-hairline: rgb(15 23 42 / 0.10);
+    --ae-glass-inset: rgb(15 23 42 / 0.035);
+    --ae-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.9);
+    --ae-glass-shadow: 0 20px 56px rgb(15 23 42 / 0.10), 0 2px 6px rgb(15 23 42 / 0.05);
+    --ae-glass-shadow-sm: 0 8px 24px rgb(15 23 42 / 0.07), 0 1px 3px rgb(15 23 42 / 0.04);
+    --ae-ambient-backdrop: radial-gradient(640px 420px at 50% 12%, rgb(var(--ae-accent-rgb) / 0.12), transparent 70%), radial-gradient(480px 320px at 50% 88%, rgb(var(--ae-accent-rgb) / 0.05), transparent 72%);
 }
