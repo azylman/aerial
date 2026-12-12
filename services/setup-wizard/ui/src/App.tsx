@@ -71,7 +71,7 @@ export function App() {
     })),
   );
   const [displayedStep, setDisplayedStep] = useState<WizardStepId>(currentStep);
-  const prepulledFunnelRef = useRef(false);
+  const prepulledRef = useRef(false);
 
   useEffect(() => {
     void hydrate({ respectQueryStep: true });
@@ -114,14 +114,18 @@ export function App() {
   }, [view.kind, currentStep]);
 
   useEffect(() => {
-    if (
-      !prepulledFunnelRef.current &&
-      view.kind === 'ready' &&
-      status?.mode === 'first_boot' &&
-      !status?.configured_keys?.['TAILSCALE_AUTHKEY']
-    ) {
-      prepulledFunnelRef.current = true;
-      void apiClient.prepullAddons(['tailscale-funnel']).catch(() => {});
+    if (!prepulledRef.current && view.kind === 'ready' && status?.mode === 'first_boot') {
+      const toPrepull: string[] = [];
+      if (!status.configured_keys?.['TAILSCALE_AUTHKEY']) {
+        toPrepull.push('tailscale-funnel');
+      }
+      if (!status.configured_keys?.['GOOGLE_OAUTH_CLIENT_SECRET']) {
+        toPrepull.push('google');
+      }
+      if (toPrepull.length > 0) {
+        prepulledRef.current = true;
+        void apiClient.prepullAddons(toPrepull).catch(() => {});
+      }
     }
   }, [view.kind, status, apiClient]);
 

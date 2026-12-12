@@ -1551,7 +1551,7 @@ describe('AddonConfigStep', () => {
 
       expect(startGoogleAuth).toHaveBeenCalledTimes(1);
       expect(
-        screen.getByText('Starting Google Workspace service — your sign-in button will appear here once it is ready...'),
+        screen.getByText('Google Workspace service is still starting up. Retrying automatically...'),
       ).toBeTruthy();
       const waitingBtn = screen.getByRole('button', { name: 'Waiting for Google Workspace...' });
       expect((waitingBtn as HTMLButtonElement).disabled).toBe(true);
@@ -1571,6 +1571,84 @@ describe('AddonConfigStep', () => {
       expect(openSpy).not.toHaveBeenCalled();
     } finally {
       openSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('updates waiting banner dynamically with pod phase messages and falls back when 503 message is empty', async () => {
+    vi.useFakeTimers();
+    try {
+      const startGoogleAuth = vi
+        .fn()
+        .mockRejectedValueOnce(
+          new ApiError(
+            503,
+            'Pulling Google Workspace image and creating container… Your sign-in button will appear here once it is ready...',
+          ),
+        )
+        .mockRejectedValueOnce(
+          new ApiError(
+            503,
+            'Starting Google Workspace service (waiting for readiness)… Your sign-in button will appear here once it is ready...',
+          ),
+        )
+        .mockRejectedValueOnce(new ApiError(503, '   '))
+        .mockResolvedValueOnce({
+          auth_url: 'https://accounts.google.com/o/oauth2/auth?state=dynamic',
+          message: 'Ready',
+        });
+
+      useWizardStore.setState({
+        apiClient: makeMockClient({ startGoogleAuth }),
+        status: {
+          mode: 'day2',
+          configured_keys: { GOOGLE_OAUTH_CLIENT_SECRET: true },
+        },
+        selectedAddons: ['google'],
+        addonQueueIndex: 0,
+      });
+
+      render(<AddonConfigStep />);
+
+      fireEvent.change(screen.getByLabelText('Primary Email (optional)'), {
+        target: { value: 'alex@example.com' },
+      });
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+        await Promise.resolve();
+      });
+      expect(
+        screen.getByText(
+          'Pulling Google Workspace image and creating container… Your sign-in button will appear here once it is ready...',
+        ),
+      ).toBeTruthy();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+      expect(
+        screen.getByText(
+          'Starting Google Workspace service (waiting for readiness)… Your sign-in button will appear here once it is ready...',
+        ),
+      ).toBeTruthy();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+      expect(
+        screen.getByText(
+          'Starting Google Workspace service — your sign-in button will appear here once it is ready...',
+        ),
+      ).toBeTruthy();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+      expect(screen.getByRole('link', { name: 'Continue to Google Sign-In ↗' }).getAttribute('href')).toBe(
+        'https://accounts.google.com/o/oauth2/auth?state=dynamic',
+      );
+    } finally {
       vi.useRealTimers();
     }
   });
@@ -1604,7 +1682,7 @@ describe('AddonConfigStep', () => {
       });
 
       expect(
-        screen.getByText('Starting Google Workspace service — your sign-in button will appear here once it is ready...'),
+        screen.getByText('Google Workspace service is still starting up. Retrying automatically...'),
       ).toBeTruthy();
 
       await act(async () => {

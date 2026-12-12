@@ -51,6 +51,13 @@ func (f *fakeK8s) InspectTailscaleFunnelHealth(_ context.Context) (k8sboot.Tails
 	return f.funnelHealth, f.err
 }
 
+func (f *fakeK8s) InspectGoogleMCPStatus(_ context.Context) (k8sboot.GoogleMCPPodStatus, error) {
+	if f.googleMCPStatusErr != nil {
+		return k8sboot.GoogleMCPPodStatus{}, f.googleMCPStatusErr
+	}
+	return f.googleMCPStatus, f.err
+}
+
 func (f *fakeK8s) ReconcileFluxGitRepository(_ context.Context, name string) error {
 	f.reconcileFluxCalls = append(f.reconcileFluxCalls, name)
 	if f.reconcileFluxErr != nil {

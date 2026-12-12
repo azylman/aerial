@@ -1020,6 +1020,111 @@ func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFun
 	return health, nil
 }
 
+const (
+	// GoogleMCPStageDeploying indicates no google-mcp pod has been created yet.
+	GoogleMCPStageDeploying = "deploying"
+	// GoogleMCPStageScheduling indicates a google-mcp pod exists without container statuses yet.
+	GoogleMCPStageScheduling = "scheduling"
+	// GoogleMCPStagePullingImage indicates the google-mcp container is waiting to pull/create.
+	GoogleMCPStagePullingImage = "pulling_image"
+	// GoogleMCPStageStarting indicates the google-mcp container is running but not yet ready.
+	GoogleMCPStageStarting = "starting"
+	// GoogleMCPStageRestarting indicates the google-mcp container terminated and is restarting.
+	GoogleMCPStageRestarting = "restarting"
+	// GoogleMCPStagePodError indicates the google-mcp container is in a fatal waiting error state.
+	GoogleMCPStagePodError = "pod_error"
+
+	googleMCPContainerName = "google-mcp"
+)
+
+// GoogleMCPPodStatus describes the observed Kubernetes pod startup stage for google-mcp.
+type GoogleMCPPodStatus struct {
+	PodPresent bool   `json:"pod_present"`
+	Stage      string `json:"stage"`
+	Message    string `json:"message"`
+}
+
+// InspectGoogleMCPStatus queries google-mcp pods in namespace default and returns the
+// current container startup stage and user-facing status message.
+func (c *Client) InspectGoogleMCPStatus(ctx context.Context) (GoogleMCPPodStatus, error) {
+	const listPath = "/api/v1/namespaces/default/pods?labelSelector=app.kubernetes.io%2Fname%3Dgoogle-mcp"
+	body, found, err := c.getOptional(ctx, listPath)
+	if err != nil {
+		return GoogleMCPPodStatus{}, oops.In(errDomain).Wrapf(err, "list google-mcp pods")
+	}
+	if !found {
+		return GoogleMCPPodStatus{
+			PodPresent: false,
+			Stage:      GoogleMCPStageDeploying,
+			Message:    "Deploying Google Workspace service…",
+		}, nil
+	}
+
+	var list podListResponse
+	if err := json.Unmarshal(body, &list); err != nil {
+		return GoogleMCPPodStatus{}, oops.In(errDomain).Wrapf(err, "decode google-mcp pod list")
+	}
+	if len(list.Items) == 0 {
+		return GoogleMCPPodStatus{
+			PodPresent: false,
+			Stage:      GoogleMCPStageDeploying,
+			Message:    "Deploying Google Workspace service…",
+		}, nil
+	}
+
+	newest := pickNewestPod(list.Items)
+	statuses := newest.Status.ContainerStatuses
+	if len(statuses) == 0 {
+		return GoogleMCPPodStatus{
+			PodPresent: true,
+			Stage:      GoogleMCPStageScheduling,
+			Message:    "Scheduling Google Workspace pod…",
+		}, nil
+	}
+
+	target := statuses[0]
+	for _, cs := range statuses {
+		if cs.Name == googleMCPContainerName {
+			target = cs
+			break
+		}
+	}
+
+	switch {
+	case target.State.Waiting != nil:
+		if _, isErr := podWaitingErrorReasons[target.State.Waiting.Reason]; isErr {
+			return GoogleMCPPodStatus{
+				PodPresent: true,
+				Stage:      GoogleMCPStagePodError,
+				Message:    sanitizer.SanitizeString("Google Workspace pod failed to start (" + target.State.Waiting.Reason + ")."),
+			}, nil
+		}
+		return GoogleMCPPodStatus{
+			PodPresent: true,
+			Stage:      GoogleMCPStagePullingImage,
+			Message:    "Pulling Google Workspace image and creating container…",
+		}, nil
+	case target.State.Running != nil:
+		return GoogleMCPPodStatus{
+			PodPresent: true,
+			Stage:      GoogleMCPStageStarting,
+			Message:    "Starting Google Workspace service (waiting for readiness)…",
+		}, nil
+	case target.State.Terminated != nil:
+		return GoogleMCPPodStatus{
+			PodPresent: true,
+			Stage:      GoogleMCPStageRestarting,
+			Message:    "Google Workspace container exited; waiting for restart…",
+		}, nil
+	default:
+		return GoogleMCPPodStatus{
+			PodPresent: true,
+			Stage:      GoogleMCPStageScheduling,
+			Message:    "Scheduling Google Workspace pod…",
+		}, nil
+	}
+}
+
 // ClassifyTailscaleFunnelLogProgress scans tailscale-funnel container logs in chronological
 // order and returns the current startup stage and user-facing progress message.
 func ClassifyTailscaleFunnelLogProgress(logText string) (string, string) {

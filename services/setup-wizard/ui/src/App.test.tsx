@@ -241,11 +241,11 @@ describe('App', () => {
     expect(enginesBtn.title).toBe('Complete Config Repository setup first');
   });
 
-  it('triggers tailscale-funnel prepull once on first_boot when TAILSCALE_AUTHKEY is not configured', async () => {
+  it('triggers tailscale-funnel and google prepull once on first_boot when keys are not configured', async () => {
     const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('/addons/prepull')) {
-        return new Response(JSON.stringify({ triggered: ['tailscale-funnel'] }), {
+        return new Response(JSON.stringify({ triggered: ['tailscale-funnel', 'google'] }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -268,17 +268,17 @@ describe('App', () => {
     expect(prepullCalls[0]?.[1]).toEqual(
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ addons: ['tailscale-funnel'] }),
+        body: JSON.stringify({ addons: ['tailscale-funnel', 'google'] }),
       }),
     );
   });
 
-  it('skips tailscale-funnel prepull on day2 or when TAILSCALE_AUTHKEY is already configured', async () => {
+  it('skips prepull when TAILSCALE_AUTHKEY and GOOGLE_OAUTH_CLIENT_SECRET are already configured', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () =>
       new Response(
         JSON.stringify({
           mode: 'first_boot',
-          configured_keys: { TAILSCALE_AUTHKEY: true },
+          configured_keys: { TAILSCALE_AUTHKEY: true, GOOGLE_OAUTH_CLIENT_SECRET: true },
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       ),
@@ -393,5 +393,101 @@ describe('App', () => {
       expect(screen.getByRole('heading', { name: 'Settings & Connections' })).toBeTruthy();
     });
     expect(window.location.search).toBe('');
+  });
+
+  it('prepulls tailscale-funnel and google on first_boot when neither key is configured', async () => {
+    const prepullAddons = vi.fn().mockResolvedValue(undefined);
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        new Response(
+          JSON.stringify({
+            mode: 'first_boot',
+            configured_keys: {},
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    });
+    client.prepullAddons = prepullAddons;
+    useWizardStore.getState().setApiClient(client);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(prepullAddons).toHaveBeenCalledTimes(1);
+    });
+    expect(prepullAddons).toHaveBeenCalledWith(['tailscale-funnel', 'google']);
+  });
+
+  it('prepulls only missing addons on first_boot when one key is already configured', async () => {
+    const prepullAddons = vi.fn().mockResolvedValue(undefined);
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        new Response(
+          JSON.stringify({
+            mode: 'first_boot',
+            configured_keys: { TAILSCALE_AUTHKEY: true },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    });
+    client.prepullAddons = prepullAddons;
+    useWizardStore.getState().setApiClient(client);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(prepullAddons).toHaveBeenCalledTimes(1);
+    });
+    expect(prepullAddons).toHaveBeenCalledWith(['google']);
+  });
+
+  it('skips prepull when both keys are configured on first_boot', async () => {
+    const prepullAddons = vi.fn().mockResolvedValue(undefined);
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        new Response(
+          JSON.stringify({
+            mode: 'first_boot',
+            configured_keys: { TAILSCALE_AUTHKEY: true, GOOGLE_OAUTH_CLIENT_SECRET: true },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    });
+    client.prepullAddons = prepullAddons;
+    useWizardStore.getState().setApiClient(client);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(useWizardStore.getState().view.kind).toBe('ready');
+    });
+    expect(prepullAddons).not.toHaveBeenCalled();
+  });
+
+  it('skips prepull in day2 mode even when keys are unconfigured', async () => {
+    const prepullAddons = vi.fn().mockResolvedValue(undefined);
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        new Response(
+          JSON.stringify({
+            mode: 'day2',
+            configured_keys: {},
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    });
+    client.prepullAddons = prepullAddons;
+    useWizardStore.getState().setApiClient(client);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(useWizardStore.getState().view.kind).toBe('ready');
+    });
+    expect(prepullAddons).not.toHaveBeenCalled();
   });
 });

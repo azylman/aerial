@@ -96,6 +96,7 @@ type K8sClient interface {
 	ApplyFluxGitRepository(ctx context.Context, repoURL, secretRef string) error
 	GetTailscaleFunnelFQDN(ctx context.Context) (string, error)
 	InspectTailscaleFunnelHealth(ctx context.Context) (k8sboot.TailscaleFunnelHealth, error)
+	InspectGoogleMCPStatus(ctx context.Context) (k8sboot.GoogleMCPPodStatus, error)
 	ForceSyncExternalSecret(ctx context.Context, namespace, name string) error
 	ReconcileFluxGitRepository(ctx context.Context, name string) error
 	PrepullImage(ctx context.Context, jobName, image string) error
