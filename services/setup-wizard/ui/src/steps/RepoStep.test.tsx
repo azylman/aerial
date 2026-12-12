@@ -139,7 +139,11 @@ describe('RepoStep', () => {
     render(<RepoStep />);
 
     await waitFor(() => {
-      expect(screen.getByRole('link', { name: 'Install App on Repo ↗' })).toBeTruthy();
+      const installLink = screen.getByRole('link', { name: 'Install App on Repo ↗' });
+      expect(installLink).toBeTruthy();
+      expect(installLink.getAttribute('href')).toBe(
+        'https://github.com/apps/aerial-config-app/installations/new',
+      );
     });
     expect(screen.queryByRole('button', { name: 'Create GitHub App' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Create Repo from Template ↗' })).toBeTruthy();
@@ -317,7 +321,7 @@ describe('RepoStep', () => {
       if (url.includes('/github/manifest')) {
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
         expect(body['redirect_url']).toBe('http://localhost:3000/setup/api/github/callback');
-        expect(body['setup_url']).toBe('http://localhost:3000/setup/api/github/setup-callback?popup=1');
+        expect(body['setup_url']).toBe('http://localhost:3000/setup/api/github/setup-callback');
         return new Response(JSON.stringify({ name: 'app' }), {
           status: 200,
           headers: {
