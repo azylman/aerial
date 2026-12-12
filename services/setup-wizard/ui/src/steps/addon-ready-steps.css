@@ -434,3 +434,15 @@
   min-width: 0;
   word-break: break-all;
 }
+
+.footer-requirement-hint {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  border: 0.5px solid var(--ae-hairline);
+  background-color: var(--ae-inset-fill);
+  color: var(--ae-subtle-ink);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-align: right;
+}

@@ -261,6 +261,125 @@ function findXOAuthProviderEntry(oauthStatus: unknown, alias: string): Record<st
   return entry;
 }
 
+export interface AddonProgressionState {
+  currentAddon: string;
+  isLastInQueue: boolean;
+  submitStateKind: SubmitState['kind'];
+  configuredKeys: Readonly<Record<string, boolean>>;
+  googleClientId: string;
+  googleClientSecret: string;
+  googleOAuthConnected: boolean;
+  bskyAccounts: readonly BlueskyAccountDraft[];
+  xClientId: string;
+  xClientSecret: string;
+  validXCallbackBase: URL | null;
+  xAccounts: readonly XAccountDraft[];
+  activeXAccounts: readonly string[];
+  hasUnconnectedXAccount: boolean;
+  haToken: string;
+  cfToken: string;
+  twilioAccountSid: string;
+  twilioAuthToken: string;
+  twilioFromNumber: string;
+  funnelBaseUrl: string;
+  twilioWebhookBaseUrl: string;
+  twilioGeminiApiKey: string;
+}
+
+export function getAddonProgressionBlocker(state: AddonProgressionState): string | null {
+  const skipLabel = state.isLastInQueue ? 'Skip to Finish' : 'Skip App';
+
+  switch (state.currentAddon) {
+    case 'google': {
+      const hasClientId = state.googleClientId.trim() !== '';
+      const hasClientSecret =
+        state.googleClientSecret.trim() !== '' || Boolean(state.configuredKeys['GOOGLE_OAUTH_CLIENT_SECRET']);
+      if (!hasClientId || !hasClientSecret) {
+        return `Enter your Google OAuth Client ID and Client Secret to continue, or click ${skipLabel}.`;
+      }
+      if (!state.googleOAuthConnected) {
+        return `Sign in with Google above to continue, or click ${skipLabel}.`;
+      }
+      return null;
+    }
+
+    case 'bluesky': {
+      if (state.bskyAccounts.length === 0) {
+        return `Add at least one Bluesky account to continue, or click ${skipLabel}.`;
+      }
+      const aliasError = validateBlueskyAliases(state.bskyAccounts as BlueskyAccountDraft[]);
+      if (aliasError) {
+        return aliasError;
+      }
+      const hasIncompleteAccount = state.bskyAccounts.some((acct) => {
+        const alias = acct.alias.trim();
+        const handle = acct.handle.trim();
+        const envSeg = toEnvSegment(alias);
+        const hasPassword =
+          acct.appPassword.trim() !== '' ||
+          (envSeg !== '' && Boolean(state.configuredKeys[`BSKY_${envSeg}_APP_PASSWORD`]));
+        return alias === '' || handle === '' || !hasPassword;
+      });
+      if (hasIncompleteAccount) {
+        return `Fill in the nickname, handle, and app password for every Bluesky account to continue, or click ${skipLabel}.`;
+      }
+      return null;
+    }
+
+    case 'x': {
+      if (state.submitStateKind === 'success') {
+        if (state.hasUnconnectedXAccount) {
+          return `Authorize all X accounts above to continue, or click ${skipLabel}.`;
+        }
+        return null;
+      }
+      const hasClientId = state.xClientId.trim() !== '';
+      const hasClientSecret =
+        state.xClientSecret.trim() !== '' || Boolean(state.configuredKeys['X_OAUTH_CLIENT_SECRET']);
+      const hasAllAliases =
+        state.activeXAccounts.length > 0 &&
+        state.xAccounts.length > 0 &&
+        state.xAccounts.every((acct) => acct.alias.trim() !== '');
+      if (!hasClientId || !hasClientSecret || state.validXCallbackBase === null || !hasAllAliases) {
+        return `Fill in your X OAuth credentials, callback URL, and account nicknames to continue, or click ${skipLabel}.`;
+      }
+      return null;
+    }
+
+    case 'homeassistant': {
+      if (state.haToken.trim() === '' && !state.configuredKeys['HA_TOKEN']) {
+        return `Enter your Home Assistant connection URL to continue, or click ${skipLabel}.`;
+      }
+      return null;
+    }
+
+    case 'cloudflare': {
+      if (state.cfToken.trim() === '' && !state.configuredKeys['CLOUDFLARE_MCP_TOKEN']) {
+        return `Enter your Cloudflare API token to continue, or click ${skipLabel}.`;
+      }
+      return null;
+    }
+
+    case 'twilio': {
+      const hasSid = state.twilioAccountSid.trim() !== '';
+      const hasAuthToken =
+        state.twilioAuthToken.trim() !== '' || Boolean(state.configuredKeys['TWILIO_AUTH_TOKEN']);
+      const hasFromNumber = state.twilioFromNumber.trim() !== '';
+      const hasWebhookUrl = Boolean((state.funnelBaseUrl || state.twilioWebhookBaseUrl).trim());
+      const hasGeminiKey =
+        state.twilioGeminiApiKey.trim() !== '' || Boolean(state.configuredKeys['GEMINI_HARNESS_API_KEY']);
+      if (!hasSid || !hasAuthToken || !hasFromNumber || !hasWebhookUrl || !hasGeminiKey) {
+        return `Fill in all required Twilio fields to continue, or click ${skipLabel}.`;
+      }
+      return null;
+    }
+
+    case 'custom':
+    default:
+      return null;
+  }
+}
+
 export function isXOAuthAccountRegistered(oauthStatus: unknown, alias: string): boolean {
   return findXOAuthProviderEntry(oauthStatus, alias) !== null;
 }
@@ -581,6 +700,30 @@ export default function AddonConfigStep() {
   const googleRedirectUri = `${window.location.origin}/oauth2callback`;
   const resolvedGoogleEmail = primaryEmail.trim() || assistantEmail.trim() || googleAuthEmail.trim();
   const showGoogleEmailFallback = !primaryEmail.trim() && !assistantEmail.trim();
+  const progressionBlocker = getAddonProgressionBlocker({
+    currentAddon,
+    isLastInQueue,
+    submitStateKind: submitState.kind,
+    configuredKeys,
+    googleClientId,
+    googleClientSecret,
+    googleOAuthConnected,
+    bskyAccounts,
+    xClientId,
+    xClientSecret,
+    validXCallbackBase,
+    xAccounts,
+    activeXAccounts,
+    hasUnconnectedXAccount,
+    haToken,
+    cfToken,
+    twilioAccountSid,
+    twilioAuthToken,
+    twilioFromNumber,
+    funnelBaseUrl,
+    twilioWebhookBaseUrl,
+    twilioGeminiApiKey,
+  });
 
   async function copyToClipboard(
     text: string,
@@ -939,6 +1082,7 @@ export default function AddonConfigStep() {
                   }}
                   placeholder="123456.apps.googleusercontent.com"
                   autoComplete="off"
+                  required
                 />
               </div>
               <div className="field">
@@ -961,6 +1105,7 @@ export default function AddonConfigStep() {
                   }}
                   placeholder="Paste secret"
                   autoComplete="off"
+                  required={!configuredKeys['GOOGLE_OAUTH_CLIENT_SECRET']}
                 />
               </div>
             </div>
@@ -1051,6 +1196,7 @@ export default function AddonConfigStep() {
                   onChange={(e) => {
                     setPrimaryEmail(e.target.value);
                     setGoogleFormDirty(true);
+                    if (googleAuthState.kind === 'ready') setGoogleAuthState({ kind: 'idle' });
                   }}
                   placeholder="you@example.com"
                 />
@@ -1067,6 +1213,7 @@ export default function AddonConfigStep() {
                   onChange={(e) => {
                     setAssistantEmail(e.target.value);
                     setGoogleFormDirty(true);
+                    if (googleAuthState.kind === 'ready') setGoogleAuthState({ kind: 'idle' });
                   }}
                   placeholder="assistant@example.com"
                 />
@@ -1135,28 +1282,15 @@ export default function AddonConfigStep() {
                       type="email"
                       className="form-input"
                       value={googleAuthEmail}
-                      onChange={(e) => setGoogleAuthEmail(e.target.value)}
+                      onChange={(e) => {
+                        setGoogleAuthEmail(e.target.value);
+                        if (googleAuthState.kind === 'ready') setGoogleAuthState({ kind: 'idle' });
+                      }}
                       placeholder="you@example.com"
                     />
                   </div>
                 ) : null}
                 <div className="btn-row">
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={
-                      submitState.kind === 'submitting' ||
-                      googleAuthState.kind === 'loading' ||
-                      googleAuthState.kind === 'waiting'
-                    }
-                    onClick={() => void handleStartGoogleAuth()}
-                  >
-                    {googleAuthState.kind === 'loading' || googleAuthState.kind === 'waiting'
-                      ? 'Waiting for Google Workspace...'
-                      : googleOAuthConnected
-                        ? 'Reconnect Google'
-                        : 'Sign in with Google'}
-                  </button>
                   {googleAuthState.kind === 'ready' ? (
                     <a
                       href={googleAuthState.authUrl}
@@ -1164,9 +1298,27 @@ export default function AddonConfigStep() {
                       rel="noopener noreferrer"
                       className="btn btn-primary btn-sm"
                     >
-                      Ready — Continue to Google Sign-In ↗
+                      Continue to Google Sign-In ↗
                     </a>
-                  ) : null}
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={
+                        !resolvedGoogleEmail ||
+                        submitState.kind === 'submitting' ||
+                        googleAuthState.kind === 'loading' ||
+                        googleAuthState.kind === 'waiting'
+                      }
+                      onClick={() => void handleStartGoogleAuth()}
+                    >
+                      {googleAuthState.kind === 'loading' || googleAuthState.kind === 'waiting'
+                        ? 'Waiting for Google Workspace...'
+                        : googleOAuthConnected
+                          ? 'Reconnect Google'
+                          : 'Sign in with Google'}
+                    </button>
+                  )}
                 </div>
                 {googleAuthState.kind === 'waiting' ? (
                   <StatusBanner variant="info" message={googleAuthState.message} />
@@ -1364,6 +1516,7 @@ export default function AddonConfigStep() {
                   onChange={(e) => setXClientSecret(e.target.value)}
                   placeholder="Paste secret"
                   autoComplete="off"
+                  required={!configuredKeys['X_OAUTH_CLIENT_SECRET']}
                 />
               </div>
             </div>
@@ -1890,6 +2043,12 @@ export default function AddonConfigStep() {
           </>
         ) : null}
 
+        {progressionBlocker !== null ? (
+          <p className="footer-requirement-hint" role="status">
+            {progressionBlocker}
+          </p>
+        ) : null}
+
         <div className="screen-footer">
           <div className="footer-left">
             <button type="button" className="btn btn-ghost" onClick={handleBack}>
@@ -1908,7 +2067,17 @@ export default function AddonConfigStep() {
                     Retry Save
                   </button>
                 ) : null}
-                <button type="button" className="btn btn-primary" onClick={moveNext}>
+                {progressionBlocker !== null ? (
+                  <button type="button" className="btn btn-ghost" onClick={moveNext}>
+                    {isLastInQueue ? 'Skip to Finish' : 'Skip App'}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={progressionBlocker !== null}
+                  onClick={moveNext}
+                >
                   {isLastInQueue ? 'Finish Setup →' : 'Next App →'}
                 </button>
               </>
@@ -1920,7 +2089,7 @@ export default function AddonConfigStep() {
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={submitState.kind === 'submitting'}
+                  disabled={submitState.kind === 'submitting' || progressionBlocker !== null}
                 >
                   {submitState.kind === 'submitting'
                     ? 'Saving...'
