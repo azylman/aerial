@@ -20,6 +20,7 @@ const (
 	pkceStateTTL             = 10 * time.Minute
 	pkceRandomBytes          = 32
 	stateCookiePrefix        = "oauth_state_"
+	popupCookiePrefix        = "oauth_popup_"
 	oauthStatusPath          = "/oauth/status"
 	oauthPathPrefix          = "/oauth/"
 	oauthActionStart         = "start"
@@ -102,6 +103,22 @@ func handleOAuthStatus(w http.ResponseWriter, r *http.Request, broker *Broker) {
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"providers": statuses})
 }
 
+func oauthCallbackPath(provider string) string {
+	return "/oauth/" + url.PathEscape(provider) + "/callback"
+}
+
+func setOAuthCookie(w http.ResponseWriter, name, value, provider string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     name,
+		Value:    value,
+		Path:     oauthCallbackPath(provider),
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
 func oauthStartPath(provider, account string) string {
 	if account != "" && account != DefaultAccount {
 		return "/oauth/" + url.PathEscape(provider) + "/" + url.PathEscape(account) + "/start"
@@ -122,6 +139,11 @@ func handleOAuthStartConfirm(w http.ResponseWriter, r *http.Request, broker *Bro
 	displayAcc := ""
 	if acc != DefaultAccount {
 		displayAcc = acc
+	}
+	if r.URL.Query().Get("popup") == "1" {
+		setOAuthCookie(w, popupCookiePrefix+provider, "1", provider, int(pkceStateTTL.Seconds()))
+	} else {
+		setOAuthCookie(w, popupCookiePrefix+provider, "", provider, -1)
 	}
 	oauthpage.WriteStart(w, http.StatusOK, oauthpage.StartData{
 		Provider:   provider,
@@ -174,18 +196,10 @@ func handleOAuthStartPost(w http.ResponseWriter, r *http.Request, broker *Broker
 		return
 	}
 
-	http.SetCookie(w, &http.Cookie{
-		Name:     stateCookiePrefix + provider,
-		Value:    state,
-		Path:     "/oauth/" + url.PathEscape(provider) + "/callback",
-		MaxAge:   int(pkceStateTTL.Seconds()),
-		HttpOnly: true,
-		Secure:   true,
-		SameSite: http.SameSiteLaxMode,
-	})
+	setOAuthCookie(w, stateCookiePrefix+provider, state, provider, int(pkceStateTTL.Seconds()))
 
 	challenge := pkceChallengeS256(verifier)
-	redirectURI := strings.TrimRight(cfg.CallbackBaseURL, "/") + "/oauth/" + url.PathEscape(provider) + "/callback"
+	redirectURI := strings.TrimRight(cfg.CallbackBaseURL, "/") + oauthCallbackPath(provider)
 
 	authURL, err := url.Parse(pc.AuthURL)
 	if err != nil {
@@ -208,6 +222,10 @@ func handleOAuthStartPost(w http.ResponseWriter, r *http.Request, broker *Broker
 }
 
 func handleOAuthCallback(w http.ResponseWriter, r *http.Request, broker *Broker, provider string) {
+	popupCookie, popupErr := r.Cookie(popupCookiePrefix + provider)
+	isPopup := popupErr == nil && popupCookie.Value == "1"
+	setOAuthCookie(w, popupCookiePrefix+provider, "", provider, -1)
+
 	_, pc, err := broker.lookupProvider(provider)
 	if err != nil || pc.AuthType != AuthTypeOAuth2 {
 		writeOAuthError(w, r, http.StatusNotFound, provider, "", errUnknownOAuth2Provider, "")
@@ -253,15 +271,7 @@ func handleOAuthCallback(w http.ResponseWriter, r *http.Request, broker *Broker,
 	}
 
 	// Clear the state-binding cookie immediately after verification.
-	http.SetCookie(w, &http.Cookie{
-		Name:     stateCookiePrefix + provider,
-		Value:    "",
-		Path:     "/oauth/" + url.PathEscape(provider) + "/callback",
-		MaxAge:   -1,
-		HttpOnly: true,
-		Secure:   true,
-		SameSite: http.SameSiteLaxMode,
-	})
+	setOAuthCookie(w, stateCookiePrefix+provider, "", provider, -1)
 
 	account, verifier, err := broker.store.ConsumePKCEState(r.Context(), provider, state)
 	if err != nil {
@@ -297,11 +307,17 @@ func handleOAuthCallback(w http.ResponseWriter, r *http.Request, broker *Broker,
 		return
 	}
 
-	oauthpage.WriteSuccess(w, http.StatusOK, oauthpage.SuccessData{
-		Provider: provider,
-		Account:  displayAcc,
-		Message:  "Authorization complete. You can close this window and return to Discord.",
-	})
+	successData := oauthpage.SuccessData{
+		Provider:  provider,
+		Account:   displayAcc,
+		Message:   oauthpage.FormatProviderLabel(provider) + " is ready to use in Aerial.",
+		PopupMode: isPopup,
+	}
+	if !isPopup {
+		successData.ReturnURL = "discord://"
+		successData.ReturnLabel = "Back to Discord"
+	}
+	oauthpage.WriteSuccess(w, http.StatusOK, successData)
 }
 
 func writeOAuthError(w http.ResponseWriter, r *http.Request, status int, provider, account, msg, tryAgainURL string) {
