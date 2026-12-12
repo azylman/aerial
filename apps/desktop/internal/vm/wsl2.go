@@ -3,6 +3,7 @@ package vm
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -33,6 +34,7 @@ type WSL2DriverConfig struct {
 	ImageEnsurer       ImageEnsurer
 	PortChecker        PortChecker
 	OnProgress         func(stage, message, detail string)
+	OnLog              func(line string)
 }
 
 // WSL2Driver manages the local Aerial VM using native Windows Subsystem for Linux 2 (wsl.exe).
@@ -51,6 +53,9 @@ type WSL2Driver struct {
 
 	progressMu sync.RWMutex
 	onProgress func(stage, message, detail string)
+
+	logMu sync.RWMutex
+	onLog func(line string)
 
 	keepAliveMu   sync.Mutex
 	keepAliveProc BackgroundProcess
@@ -113,6 +118,7 @@ func NewWSL2Driver(cfg WSL2DriverConfig) (*WSL2Driver, error) {
 		imageEnsurer:       cfg.ImageEnsurer,
 		portChecker:        portChecker,
 		onProgress:         cfg.OnProgress,
+		onLog:              cfg.OnLog,
 	}, nil
 }
 
@@ -132,12 +138,65 @@ func (d *WSL2Driver) emitProgress(stage, message, detail string) {
 	}
 }
 
+// SetLogReporter attaches or replaces the log callback used during VM operations.
+func (d *WSL2Driver) SetLogReporter(fn func(line string)) {
+	d.logMu.Lock()
+	d.onLog = fn
+	d.logMu.Unlock()
+}
+
+func (d *WSL2Driver) emitLog(line string) {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" {
+		return
+	}
+	d.logMu.RLock()
+	fn := d.onLog
+	d.logMu.RUnlock()
+	if fn != nil {
+		fn(RedactWizardURL(trimmed))
+	}
+}
+
 func (d *WSL2Driver) wslEnv() []string {
 	return []string{"WSL_UTF8=1"}
 }
 
 func (d *WSL2Driver) runWSL(ctx context.Context, args ...string) ([]byte, []byte, error) {
 	stdout, stderr, err := d.runner.Run(ctx, d.wslPath, args, d.wslEnv())
+	if err != nil {
+		safeStderr := RedactWizardURL(strings.TrimSpace(normalizeWSLOutput(stderr)))
+		return stdout, stderr, oops.In(errDomain).
+			With("args", args).
+			With("stderr", safeStderr).
+			Wrapf(err, "wsl.exe %s failed", strings.Join(args, " "))
+	}
+	return stdout, stderr, nil
+}
+
+func (d *WSL2Driver) runWSLStreaming(ctx context.Context, onLine func(string), args ...string) ([]byte, []byte, error) {
+	var (
+		stdout, stderr []byte
+		err            error
+	)
+	if sr, ok := d.runner.(StreamingExecRunner); ok {
+		stdout, stderr, err = sr.RunStreaming(ctx, d.wslPath, args, d.wslEnv(), func(line string) {
+			if onLine != nil {
+				onLine(normalizeWSLOutput([]byte(line)))
+			}
+		})
+	} else {
+		stdout, stderr, err = d.runner.Run(ctx, d.wslPath, args, d.wslEnv())
+		if onLine != nil {
+			for _, raw := range []string{normalizeWSLOutput(stdout), normalizeWSLOutput(stderr)} {
+				for _, line := range strings.Split(raw, "\n") {
+					if strings.TrimSpace(line) != "" {
+						onLine(line)
+					}
+				}
+			}
+		}
+	}
 	if err != nil {
 		safeStderr := RedactWizardURL(strings.TrimSpace(normalizeWSLOutput(stderr)))
 		return stdout, stderr, oops.In(errDomain).
@@ -293,6 +352,7 @@ func (d *WSL2Driver) preflightWSL2(ctx context.Context) error {
 func (d *WSL2Driver) Start(ctx context.Context, cfg VMConfig) error {
 	cfg = cfg.WithDefaults()
 
+	d.emitLog("Checking WSL2 availability (wsl --status)")
 	if err := d.preflightWSL2(ctx); err != nil {
 		return err
 	}
@@ -317,18 +377,21 @@ func (d *WSL2Driver) Start(ctx context.Context, cfg VMConfig) error {
 			return oops.In(errDomain).With("distro_dir", d.distroDir).Wrapf(err, "create WSL2 distro directory")
 		}
 		d.emitProgress("booting", "Importing Aerial WSL2 distribution...", "")
-		if _, _, err := d.runWSL(ctx, "--import", d.instanceName, d.distroDir, rootfsPath, "--version", "2"); err != nil {
+		d.emitLog(fmt.Sprintf("Importing WSL2 distribution %q into %s", d.instanceName, d.distroDir))
+		if _, _, err := d.runWSLStreaming(ctx, d.emitLog, "--import", d.instanceName, d.distroDir, rootfsPath, "--version", "2"); err != nil {
 			return err
 		}
+		d.emitLog(fmt.Sprintf("WSL2 distribution %q imported", d.instanceName))
 	}
 
 	d.emitProgress("booting", "Starting Aerial WSL2 distribution...", "")
+	d.emitLog(fmt.Sprintf("Starting WSL2 keep-alive process for %q", d.instanceName))
 	if err := d.startKeepAlive(); err != nil {
 		return err
 	}
 
 	d.emitProgress("waiting_cluster", "Starting k3s and Setup Wizard...", "Waiting for Setup Wizard health check...")
-	return waitForHealth(ctx, d.httpClient, d.healthURL, d.healthPollInterval, d.healthTimeout, d.emitProgress)
+	return waitForHealth(ctx, d.httpClient, d.healthURL, d.healthPollInterval, d.healthTimeout, d.emitProgress, d.emitLog)
 }
 
 // Stop cancels the keep-alive process and terminates the WSL2 distro.

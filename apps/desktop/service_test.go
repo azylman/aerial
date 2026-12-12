@@ -516,6 +516,9 @@ func TestDesktopService_ErrorsAndPolling(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	_, err = svc.GetLogs(t.Context(), 50)
+	require.Error(t, err)
+
 	_, err = svc.Status(t.Context())
 	require.Error(t, err)
 	require.Error(t, svc.Start(t.Context()))
@@ -526,8 +529,9 @@ func TestDesktopService_ErrorsAndPolling(t *testing.T) {
 	require.Error(t, err)
 	_, err = svc.OpenConsole(t.Context())
 	require.ErrorContains(t, err, "browser opener is not configured")
-	_, err = svc.GetLogs(t.Context(), 50)
-	require.Error(t, err)
+	activityLogs, err := svc.GetLogs(t.Context(), 50)
+	require.NoError(t, err)
+	assert.NotEmpty(t, activityLogs)
 
 	// Verify polling emits status events and stops cleanly.
 	pollDriver := &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}}

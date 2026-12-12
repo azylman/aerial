@@ -302,20 +302,34 @@ func waitForHealth(
 	pollInterval time.Duration,
 	timeout time.Duration,
 	emitProgress func(stage, message, detail string),
+	emitLog func(line string),
 ) error {
 	pollCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	safeURL := RedactWizardURL(healthURL)
+	if emitLog != nil {
+		emitLog(fmt.Sprintf("Checking Aerial cluster health at %s...", safeURL))
+	}
+
 	if checkHealthOnce(pollCtx, client, healthURL) {
+		if emitLog != nil {
+			emitLog("Aerial cluster is ready")
+		}
 		return nil
 	}
 
+	startedAt := time.Now()
+	lastLogAt := startedAt
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 
 	for {
 		select {
 		case <-pollCtx.Done():
+			if emitLog != nil {
+				emitLog(fmt.Sprintf("Timed out waiting for Aerial cluster health at %s", safeURL))
+			}
 			return oops.In(errDomain).With("health_url", healthURL).Wrapf(pollCtx.Err(), "timed out waiting for Aerial to become ready")
 		case <-ticker.C:
 			if emitProgress != nil {
@@ -325,7 +339,14 @@ func waitForHealth(
 					"Waiting for Aerial to become ready...",
 				)
 			}
+			if emitLog != nil && time.Since(lastLogAt) >= 15*time.Second {
+				emitLog(fmt.Sprintf("Waiting for Aerial cluster health (%s elapsed)...", time.Since(startedAt).Round(time.Second)))
+				lastLogAt = time.Now()
+			}
 			if checkHealthOnce(pollCtx, client, healthURL) {
+				if emitLog != nil {
+					emitLog("Aerial cluster is ready")
+				}
 				return nil
 			}
 		}
