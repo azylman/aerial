@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -739,7 +740,11 @@ func (s *DesktopService) Start(ctx context.Context) error {
 	}
 
 	if status.State == vm.VMStateNotInstalled {
-		if cfg.ImagePath == "" && s.fetcher != nil && s.releaseVersion != "" && s.imageDir != "" {
+		if imageFileMissing(cfg.ImagePath) && s.fetcher != nil && s.releaseVersion != "" && s.imageDir != "" {
+			cfg.ImagePath = ""
+			s.mu.Lock()
+			s.vmCfg.ImagePath = ""
+			s.mu.Unlock()
 			s.emitProgress(ProgressEvent{
 				Stage:         "resolving",
 				Indeterminate: true,
@@ -817,8 +822,26 @@ func (s *DesktopService) Restart(ctx context.Context) error {
 // Reset deletes and resets the local VM instance.
 func (s *DesktopService) Reset(ctx context.Context) error {
 	return s.runLifecycleOp(ctx, "reset", "resetting", "Resetting Aerial...", false, func() error {
-		return s.driver.Reset(ctx)
+		if err := s.driver.Reset(ctx); err != nil {
+			return err
+		}
+		s.mu.Lock()
+		s.vmCfg.ImagePath = ""
+		s.mu.Unlock()
+		return nil
 	}, "reset VM")
+}
+
+func imageFileMissing(path string) bool {
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" {
+		return true
+	}
+	info, err := os.Stat(trimmed)
+	if err != nil {
+		return true
+	}
+	return info.IsDir()
 }
 
 func (s *DesktopService) runLifecycleOp(ctx context.Context, opName, stage, message string, starting bool, action func() error, errMsg string) error {
