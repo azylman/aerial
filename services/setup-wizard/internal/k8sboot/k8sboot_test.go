@@ -961,14 +961,14 @@ func TestClassifyTailscaleFunnelProgress(t *testing.T) {
 			name:        "pod not present",
 			podPresent:  false,
 			wantStage:   FunnelStageDeploying,
-			wantMessage: "Deploying Tailscale Funnel pod...",
+			wantMessage: "Setting up your secure web address…",
 		},
 		{
 			name:        "pod present with no container statuses",
 			podPresent:  true,
 			statuses:    nil,
 			wantStage:   FunnelStageStarting,
-			wantMessage: "Starting Tailscale Funnel container...",
+			wantMessage: "Setting up your secure web address…",
 		},
 		{
 			name:       "pod present with waiting container",
@@ -977,7 +977,7 @@ func TestClassifyTailscaleFunnelProgress(t *testing.T) {
 				{Name: "tailscale", State: podContainerState{Waiting: &podContainerWaiting{Reason: "ContainerCreating"}}},
 			},
 			wantStage:   FunnelStageStarting,
-			wantMessage: "Starting Tailscale Funnel container...",
+			wantMessage: "Setting up your secure web address…",
 		},
 		{
 			name:       "pod present with empty container state",
@@ -986,7 +986,7 @@ func TestClassifyTailscaleFunnelProgress(t *testing.T) {
 				{Name: "tailscale"},
 			},
 			wantStage:   FunnelStageStarting,
-			wantMessage: "Starting Tailscale Funnel container...",
+			wantMessage: "Setting up your secure web address…",
 		},
 		{
 			name:        "running container with empty logs is joining",
@@ -1010,7 +1010,7 @@ func TestClassifyTailscaleFunnelProgress(t *testing.T) {
 			statuses:    runningStatuses,
 			logText:     "Startup complete\nhealth(warnable=tls-cert-pending): error: provisioning cert",
 			wantStage:   FunnelStageProvisioningCert,
-			wantMessage: "Provisioning Let's Encrypt TLS certificate (usually ~30–60s)...",
+			wantMessage: "Activating HTTPS…",
 		},
 		{
 			name:        "acme SetDNS call is provisioning cert",
@@ -1018,7 +1018,7 @@ func TestClassifyTailscaleFunnelProgress(t *testing.T) {
 			statuses:    runningStatuses,
 			logText:     "starting SetDNS call for _acme-challenge.aerial.tail1234.ts.net",
 			wantStage:   FunnelStageProvisioningCert,
-			wantMessage: "Provisioning Let's Encrypt TLS certificate (usually ~30–60s)...",
+			wantMessage: "Activating HTTPS…",
 		},
 		{
 			name:        "requesting cert is provisioning cert",
@@ -1026,7 +1026,7 @@ func TestClassifyTailscaleFunnelProgress(t *testing.T) {
 			statuses:    runningStatuses,
 			logText:     "cert: requesting cert...",
 			wantStage:   FunnelStageProvisioningCert,
-			wantMessage: "Provisioning Let's Encrypt TLS certificate (usually ~30–60s)...",
+			wantMessage: "Activating HTTPS…",
 		},
 		{
 			name:        "got cert supersedes cert pending",

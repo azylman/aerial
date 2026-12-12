@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -149,6 +150,8 @@ func engineConfigPRMeta(engine string, setDefault bool) (string, string) {
 	return "Enable " + engine + " credential source", "Enable credential_sources for " + engine + " in config.yaml via Setup Wizard."
 }
 
+const engineResponseKey = "engine"
+
 func (s *Server) handleEnginesAuth(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		harness.SaveCredentialsRequest
@@ -167,16 +170,143 @@ func (s *Server) handleEnginesAuth(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := map[string]any{
-		"engine":       outcome.Result.Engine,
-		"model":        outcome.Result.Model,
-		"stored_keys":  outcome.Result.StoredKeys,
-		"patch_needed": outcome.Result.PatchNeeded,
-		"storage":      outcome.Storage,
+		engineResponseKey: outcome.Result.Engine,
+		"model":           outcome.Result.Model,
+		"stored_keys":     outcome.Result.StoredKeys,
+		"patch_needed":    outcome.Result.PatchNeeded,
+		"storage":         outcome.Storage,
 	}
 	if outcome.PR != nil {
 		resp["pr"] = *outcome.PR
 	} else if outcome.PRSkipped {
 		resp["pr_skipped"] = true
 	}
+	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))
+}
+
+var safeModelIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$`)
+
+func validateSafeModelID(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", oops.In(errDomain).New("model is required")
+	}
+	if !safeModelIDPattern.MatchString(trimmed) {
+		return "", oops.In(errDomain).New("model must be a valid model identifier without whitespace or special characters")
+	}
+	return trimmed, nil
+}
+
+func (s *Server) hasEngineCredentials(ctx context.Context, spec harness.EngineSpec) (bool, int, error) {
+	var (
+		projectSlug string
+		mode        = k8sboot.ModeFirstBoot
+	)
+	if s.deps.K8s != nil {
+		modeInfo, err := s.deps.K8s.DetectMode(ctx)
+		if err != nil {
+			return false, http.StatusBadGateway, err
+		}
+		projectSlug = modeInfo.InfisicalProjectSlug
+		mode = modeInfo.Mode
+	}
+
+	hasStore := false
+	if ic := s.resolveInfisicalClient(ctx); ic != nil {
+		if projectID := s.resolveProjectID(ctx, projectSlug); projectID != "" {
+			hasStore = true
+			for _, key := range spec.SecretKeys {
+				if exists, err := ic.SecretExists(ctx, projectID, s.deps.InfisicalEnv, key); err == nil && exists {
+					return true, http.StatusOK, nil
+				}
+			}
+		}
+	}
+	if s.deps.K8s != nil && mode != k8sboot.ModeDay2 {
+		hasStore = true
+		k8sSecrets, err := s.deps.K8s.GetBootstrapSecrets(ctx)
+		if err != nil {
+			return false, http.StatusBadGateway, err
+		}
+		for _, key := range spec.SecretKeys {
+			if strings.TrimSpace(k8sSecrets[key]) != "" {
+				return true, http.StatusOK, nil
+			}
+		}
+	}
+	if !hasStore {
+		return false, http.StatusServiceUnavailable, oops.In(errDomain).New("infisical client not configured")
+	}
+	return false, http.StatusConflict, oops.In(errDomain).With("engine", spec.ID).Errorf("credentials for engine %q are not configured", spec.ID)
+}
+
+func (s *Server) handleSaveEngineModel(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		configPRParams
+
+		Engine string `json:"engine"`
+		Model  string `json:"model"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	spec, ok := harness.LookupEngine(req.Engine)
+	if !ok {
+		writeError(w, http.StatusBadRequest, oops.In(errDomain).With("engine", req.Engine).Errorf("unsupported engine %q", req.Engine))
+		return
+	}
+	model, err := validateSafeModelID(req.Model)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	ctx := r.Context()
+	if _, status, err := s.hasEngineCredentials(ctx, spec); err != nil {
+		writeError(w, status, err)
+		return
+	}
+
+	resp := map[string]any{
+		engineResponseKey: spec.ID,
+		"model":           model,
+	}
+	prParams := s.resolvePRParams(ctx, req.configPRParams)
+	if prParams.isConfigured() {
+		title, body := engineConfigPRMeta(spec.ID, true)
+		prOpts := githubapp.ConfigPROptions{
+			AppID:          prParams.AppID,
+			InstallationID: prParams.InstallationID,
+			PrivateKeyPEM:  prParams.PrivateKeyPEM,
+			Owner:          prParams.Owner,
+			Repo:           prParams.Repo,
+			BaseBranch:     prParams.BaseBranch,
+			Branch:         "setup/engine-" + spec.ID,
+			Title:          title,
+			Body:           body,
+			DirectCommit:   true,
+		}
+		existingCfg, _, err := s.ghApp.ReadFile(ctx, prOpts, configYAMLPath)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err)
+			return
+		}
+		mergedCfg, err := harness.MergeEngineConfigYAML(existingCfg, spec.ID, model, true)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err)
+			return
+		}
+		prOpts.Files = map[string]string{configYAMLPath: mergedCfg}
+		pr, err := s.ghApp.CreateConfigPR(ctx, prOpts)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err)
+			return
+		}
+		resp["pr"] = pr
+	} else {
+		resp["pr_skipped"] = true
+	}
+
 	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))
 }

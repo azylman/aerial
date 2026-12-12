@@ -1040,7 +1040,7 @@ func ClassifyTailscaleFunnelLogProgress(logText string) (string, string) {
 	}
 
 	if certPending {
-		return FunnelStageProvisioningCert, "Provisioning Let's Encrypt TLS certificate (usually ~30–60s)..."
+		return FunnelStageProvisioningCert, "Activating HTTPS…"
 	}
 	if certReady || startupComplete {
 		return FunnelStageOnline, "Tailscale Funnel is online — waiting for public hostname..."
@@ -1048,12 +1048,16 @@ func ClassifyTailscaleFunnelLogProgress(logText string) (string, string) {
 	return FunnelStageJoining, "Joining your tailnet..."
 }
 
+const (
+	funnelMsgSettingUpWebAddress = "Setting up your secure web address…"
+)
+
 func classifyTailscaleFunnelProgress(podPresent bool, statuses []podContainerStatus, logText string, certReady bool) (string, string) {
 	if !podPresent {
-		return FunnelStageDeploying, "Deploying Tailscale Funnel pod..."
+		return FunnelStageDeploying, funnelMsgSettingUpWebAddress
 	}
 	if len(statuses) == 0 {
-		return FunnelStageStarting, "Starting Tailscale Funnel container..."
+		return FunnelStageStarting, funnelMsgSettingUpWebAddress
 	}
 	target := statuses[0]
 	for _, cs := range statuses {
@@ -1063,7 +1067,7 @@ func classifyTailscaleFunnelProgress(podPresent bool, statuses []podContainerSta
 		}
 	}
 	if target.State.Waiting != nil || (target.State.Running == nil && target.State.Terminated == nil) {
-		return FunnelStageStarting, "Starting Tailscale Funnel container..."
+		return FunnelStageStarting, funnelMsgSettingUpWebAddress
 	}
 	stage, msg := ClassifyTailscaleFunnelLogProgress(logText)
 	if stage == FunnelStageJoining && certReady {
