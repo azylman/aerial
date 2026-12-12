@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -249,6 +250,78 @@ func TestDesktopService_LifecycleAndProgress(t *testing.T) {
 
 	require.NoError(t, svc.Reset(t.Context()))
 	assert.Equal(t, vm.VMStateNotInstalled, svc.Snapshot().Status.State)
+}
+
+func TestDesktopService_StartRefetchesMissingCachedImage(t *testing.T) {
+	t.Parallel()
+
+	imageDir := t.TempDir()
+	firstPath := filepath.Join(imageDir, "first.qcow2")
+	require.NoError(t, os.WriteFile(firstPath, []byte("qcow2-v1"), 0o644))
+
+	driver := &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateNotInstalled}}
+	fetcher := &fakeImageFetcher{path: firstPath}
+
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         driver,
+		Fetcher:        fetcher,
+		ReleaseVersion: "v1.0.0",
+		ImageDir:       imageDir,
+	})
+	require.NoError(t, err)
+
+	// Initial start fetches and caches the image path.
+	require.NoError(t, svc.Start(t.Context()))
+	assert.Equal(t, firstPath, svc.currentVMConfig().ImagePath)
+	assert.Equal(t, firstPath, driver.lastStartCfg.ImagePath)
+
+	// Subsequent start in VMStateNotInstalled reuses an existing regular file without re-fetching.
+	driver.mu.Lock()
+	driver.status = vm.VMStatus{State: vm.VMStateNotInstalled}
+	driver.mu.Unlock()
+	fetcher.err = errors.New("unexpected fetch when cached image exists")
+
+	require.NoError(t, svc.Start(t.Context()))
+	assert.Equal(t, firstPath, svc.currentVMConfig().ImagePath)
+	assert.Equal(t, firstPath, driver.lastStartCfg.ImagePath)
+
+	// Removing the cached file on disk triggers a fresh fetch on Start.
+	require.NoError(t, os.Remove(firstPath))
+	secondPath := filepath.Join(imageDir, "second.qcow2")
+	require.NoError(t, os.WriteFile(secondPath, []byte("qcow2-v2"), 0o644))
+	driver.mu.Lock()
+	driver.status = vm.VMStatus{State: vm.VMStateNotInstalled}
+	driver.mu.Unlock()
+	fetcher.err = nil
+	fetcher.path = secondPath
+
+	require.NoError(t, svc.Start(t.Context()))
+	assert.Equal(t, secondPath, svc.currentVMConfig().ImagePath)
+	assert.Equal(t, secondPath, driver.lastStartCfg.ImagePath)
+
+	// Reset clears the cached image path so a subsequent Start fetches again.
+	require.NoError(t, svc.Reset(t.Context()))
+	assert.Empty(t, svc.currentVMConfig().ImagePath)
+
+	thirdPath := filepath.Join(imageDir, "third.qcow2")
+	fetcher.path = thirdPath
+	require.NoError(t, svc.Start(t.Context()))
+	assert.Equal(t, thirdPath, svc.currentVMConfig().ImagePath)
+	assert.Equal(t, thirdPath, driver.lastStartCfg.ImagePath)
+
+	// A directory path is treated as missing and triggers a refetch.
+	svc.mu.Lock()
+	svc.vmCfg.ImagePath = imageDir
+	svc.mu.Unlock()
+	driver.mu.Lock()
+	driver.status = vm.VMStatus{State: vm.VMStateNotInstalled}
+	driver.mu.Unlock()
+	fourthPath := filepath.Join(imageDir, "fourth.qcow2")
+	fetcher.path = fourthPath
+
+	require.NoError(t, svc.Start(t.Context()))
+	assert.Equal(t, fourthPath, svc.currentVMConfig().ImagePath)
+	assert.Equal(t, fourthPath, driver.lastStartCfg.ImagePath)
 }
 
 func TestDesktopService_ResourceProfiles(t *testing.T) {
