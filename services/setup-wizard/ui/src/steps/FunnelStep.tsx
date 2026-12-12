@@ -325,27 +325,22 @@ export default function FunnelStep() {
                     </p>
                   </div>
                 </div>
-              ) : (
+              ) : !submitState.response.pr?.direct_commit &&
+                Boolean(submitState.response.pr?.html_url ?? submitState.response.pr?.url) ? (
                 <div className="field-inline-ok" role="status">
                   {CHECK_ICON}
                   <span>
-                    {submitState.message}
-                    {!submitState.response.pr?.direct_commit &&
-                    (submitState.response.pr?.html_url ?? submitState.response.pr?.url) ? (
-                      <>
-                        {' '}
-                        <a
-                          href={submitState.response.pr?.html_url ?? submitState.response.pr?.url}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          View config PR ↗
-                        </a>
-                      </>
-                    ) : null}
+                    {submitState.message}{' '}
+                    <a
+                      href={submitState.response.pr?.html_url ?? submitState.response.pr?.url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      View config PR ↗
+                    </a>
                   </span>
                 </div>
-              )
+              ) : null
             ) : null}
 
             <WebhookSyncStatus

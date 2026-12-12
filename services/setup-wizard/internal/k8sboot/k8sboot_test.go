@@ -953,6 +953,7 @@ func TestClassifyTailscaleFunnelProgress(t *testing.T) {
 		podPresent  bool
 		statuses    []podContainerStatus
 		logText     string
+		certReady   bool
 		wantStage   string
 		wantMessage string
 	}{
@@ -1051,12 +1052,21 @@ func TestClassifyTailscaleFunnelProgress(t *testing.T) {
 			wantStage:   FunnelStageOnline,
 			wantMessage: "Tailscale Funnel is online — waiting for public hostname...",
 		},
+		{
+			name:        "joining log with certReady promotes to online",
+			podPresent:  true,
+			statuses:    runningStatuses,
+			logText:     "noisy proxy log line",
+			certReady:   true,
+			wantStage:   FunnelStageOnline,
+			wantMessage: "Tailscale Funnel is online.",
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			stage, msg := classifyTailscaleFunnelProgress(tc.podPresent, tc.statuses, tc.logText)
+			stage, msg := classifyTailscaleFunnelProgress(tc.podPresent, tc.statuses, tc.logText, tc.certReady)
 			assert.Equal(t, tc.wantStage, stage)
 			assert.Equal(t, tc.wantMessage, msg)
 		})
@@ -1211,10 +1221,16 @@ func TestInspectTailscaleFunnelHealth(t *testing.T) {
 func TestInspectTailscaleFunnelHealth_Stages(t *testing.T) {
 	t.Parallel()
 
+	encode := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	const runningPodBody = `{"items":[{"metadata":{"name":"ts-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"tailscale","state":{"running":{"startedAt":"2026-01-01T00:00:01Z"}}}]}}]}`
+	const waitingPodBody = `{"items":[{"metadata":{"name":"ts-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"tailscale","state":{"waiting":{"reason":"ContainerCreating"}}}]}}]}`
+
 	tests := []struct {
-		name      string
-		logBody   string
-		wantStage string
+		name       string
+		podBody    string
+		secretBody string
+		logBody    string
+		wantStage  string
 	}{
 		{
 			name:      "running pod provisioning tls cert reports provisioning_cert stage",
@@ -1226,18 +1242,55 @@ func TestInspectTailscaleFunnelHealth_Stages(t *testing.T) {
 			logBody:   "health(warnable=tls-cert-pending): error: pending\nhealth(warnable=tls-cert-pending): ok",
 			wantStage: FunnelStageOnline,
 		},
+		{
+			name:       "running pod with noisy logs and crt in secret reports online stage",
+			secretBody: `{"data":{"device_fqdn":"` + encode("aerial-edge.tail1234.ts.net") + `","aerial-edge.tail1234.ts.net.crt":"` + encode("CERTDATA") + `"}}`,
+			logBody:    "proxy request handled\nmetrics scraped",
+			wantStage:  FunnelStageOnline,
+		},
+		{
+			name:       "running pod with noisy logs and https_endpoint in secret reports online stage",
+			secretBody: `{"data":{"device_fqdn":"` + encode("aerial-edge.tail1234.ts.net") + `","https_endpoint":"` + encode("https://aerial-edge.tail1234.ts.net") + `"}}`,
+			logBody:    "proxy request handled\nmetrics scraped",
+			wantStage:  FunnelStageOnline,
+		},
+		{
+			name:       "running pod with noisy logs and only device_fqdn reports joining stage",
+			secretBody: `{"data":{"device_fqdn":"` + encode("aerial-edge.tail1234.ts.net") + `"}}`,
+			logBody:    "proxy request handled\nmetrics scraped",
+			wantStage:  FunnelStageJoining,
+		},
+		{
+			name:       "waiting container with cert in secret reports starting stage",
+			podBody:    waitingPodBody,
+			secretBody: `{"data":{"device_fqdn":"` + encode("aerial-edge.tail1234.ts.net") + `","aerial-edge.tail1234.ts.net.crt":"` + encode("CERTDATA") + `"}}`,
+			logBody:    "",
+			wantStage:  FunnelStageStarting,
+		},
 	}
 
-	const runningPodBody = `{"items":[{"metadata":{"name":"ts-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"tailscale","state":{"running":{"startedAt":"2026-01-01T00:00:01Z"}}}]}}]}`
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			podBody := tc.podBody
+			if podBody == "" {
+				podBody = runningPodBody
+			}
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/api/v1/namespaces/default/pods":
 					w.WriteHeader(http.StatusOK)
-					_, _ = w.Write([]byte(runningPodBody))
+					_, _ = w.Write([]byte(podBody))
+				case "/api/v1/namespaces/default/secrets/tailscale-funnel-state":
+					if tc.secretBody == "" {
+						w.WriteHeader(http.StatusNotFound)
+						return
+					}
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(tc.secretBody))
 				case "/api/v1/namespaces/default/pods/ts-1/log":
+					assert.Contains(t, r.Header.Get("Accept"), "application/json")
+					assert.NotEqual(t, "text/plain", r.Header.Get("Accept"))
 					w.WriteHeader(http.StatusOK)
 					_, _ = w.Write([]byte(tc.logBody))
 				default:
