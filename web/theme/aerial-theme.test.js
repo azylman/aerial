@@ -129,6 +129,34 @@ test('aerial-tokens.css RGB triplets match their hex colours', () => {
   }
 });
 
+test('aerial-tokens.css defines frosted glass and ambient backdrop tokens for dark and light themes', () => {
+  const darkBlock = TOKENS.match(/:root,\s*:root\[data-theme="dark"\],\s*html\.dark\s*\{([^}]*)\}/);
+  const lightBlock = TOKENS.match(/:root\[data-theme="light"\],\s*html\.light\s*\{([^}]*)\}/);
+  assert.ok(darkBlock, 'expected dark semantic block in aerial-tokens.css');
+  assert.ok(lightBlock, 'expected light semantic block in aerial-tokens.css');
+
+  const requiredTokens = [
+    '--ae-glass-card',
+    '--ae-glass-hairline',
+    '--ae-glass-inset',
+    '--ae-glass-highlight',
+    '--ae-glass-shadow',
+    '--ae-glass-shadow-sm',
+    '--ae-ambient-backdrop',
+  ];
+
+  for (const [themeName, block] of [
+    ['dark', darkBlock[1]],
+    ['light', lightBlock[1]],
+  ]) {
+    for (const token of requiredTokens) {
+      const m = new RegExp(`${token}:\\s*([^;]+);`).exec(block);
+      assert.ok(m, `${token} is missing from ${themeName} semantic block`);
+      assert.ok(m[1].trim().length > 0, `${token} in ${themeName} semantic block must be non-empty`);
+    }
+  }
+});
+
 // A minimal cookie jar: Domain cookies are rejected for public suffixes or foreign hosts, an
 // overwrite keeps the original position (Chrome keeps the creation time), and the getter lists
 // entries oldest first.
