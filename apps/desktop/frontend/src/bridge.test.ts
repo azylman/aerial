@@ -156,6 +156,7 @@ describe('defaultDesktopBridge', () => {
       status: { state: 'not_installed' },
       profile: 'standard',
       supports_resource_profile: true,
+      setup_complete: false,
     });
 
     expect(
@@ -163,6 +164,7 @@ describe('defaultDesktopBridge', () => {
         status: { state: 'running', cpus: 2, memory_gib: 8 },
         profile: 'compact',
         supports_resource_profile: false,
+        setup_complete: true,
         progress: { stage: 'downloading', percent: 50 },
         active_op: 'repull',
       }),
@@ -170,6 +172,7 @@ describe('defaultDesktopBridge', () => {
       status: { state: 'running', cpus: 2, memory_gib: 8 },
       profile: 'compact',
       supports_resource_profile: false,
+      setup_complete: true,
       progress: { stage: 'downloading', percent: 50 },
       active_op: 'repull',
     });
@@ -185,6 +188,7 @@ describe('defaultDesktopBridge', () => {
       status: { state: 'stopped' },
       profile: 'standard',
       supports_resource_profile: true,
+      setup_complete: false,
     });
 
     expect(

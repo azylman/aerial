@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useDesktopStore } from '../store/desktopStore';
 
-const STARTUP_STEPS = ['Image', 'VM', 'Cluster'] as const;
+const STARTUP_STEPS = ['Download', 'Prepare', 'Start'] as const;
 
 const CHECK_ICON = (
   <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
@@ -31,14 +31,14 @@ function getStartupStepIndex(stage: string): number | null {
   }
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes >= 1024 * 1024 * 1024) {
-    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
+export function formatBytes(bytes: number): string {
+  if (bytes >= 1_000_000_000) {
+    return `${(bytes / 1_000_000_000).toFixed(2)} GB`;
   }
-  if (bytes >= 1024 * 1024) {
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+  if (bytes >= 1_000_000) {
+    return `${(bytes / 1_000_000).toFixed(1)} MB`;
   }
-  return `${Math.round(bytes / 1024)} KiB`;
+  return `${Math.round(bytes / 1_000)} KB`;
 }
 
 function formatSpeed(bytesPerSec: number): string {
@@ -153,12 +153,12 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
 
   const metaText = metaParts.length > 0 ? metaParts.join(' · ') : null;
   const detailText = progress.detail && progress.detail.trim().length > 0 ? progress.detail.trim() : null;
-  const labelText = progress.message ?? 'Preparing Aerial VM...';
+  const labelText = progress.message ?? 'Preparing Aerial...';
 
   return (
-    <section className="card progress-card" aria-label="VM setup progress">
+    <section className="card progress-card" aria-label="Aerial setup progress">
       {stepIndex !== null ? (
-        <ol className="progress-stepper" aria-label="Startup phases">
+        <ol className="progress-stepper" aria-label="Startup steps">
           {STARTUP_STEPS.map((label, idx) => {
             const state = idx < stepIndex ? 'done' : idx === stepIndex ? 'active' : 'pending';
             return (
