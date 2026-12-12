@@ -106,3 +106,71 @@ func TestServer_GitHubCallbackAcceptNegotiation(t *testing.T) {
 		assert.NotContains(t, rec.Body.String(), "PRIVATE-KEY-PEM-SECRET")
 	})
 }
+
+func TestServer_GitHubCallbacksErrorHTMLVsJSON(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		path            string
+		accept          string
+		wantStatus      int
+		wantContentType string
+		wantHTML        bool
+	}{
+		{
+			name:            "manifest callback invalid state html",
+			path:            "/api/github/callback?code=temp-code&state=invalid-state",
+			accept:          "text/html,application/xhtml+xml",
+			wantStatus:      http.StatusForbidden,
+			wantContentType: "text/html; charset=utf-8",
+			wantHTML:        true,
+		},
+		{
+			name:            "manifest callback invalid state json",
+			path:            "/api/github/callback?code=temp-code&state=invalid-state",
+			accept:          "application/json",
+			wantStatus:      http.StatusForbidden,
+			wantContentType: "application/json",
+			wantHTML:        false,
+		},
+		{
+			name:            "setup callback invalid installation_id html",
+			path:            "/api/github/setup-callback?installation_id=bad",
+			accept:          "text/html",
+			wantStatus:      http.StatusBadRequest,
+			wantContentType: "text/html; charset=utf-8",
+			wantHTML:        true,
+		},
+		{
+			name:            "setup callback invalid installation_id json",
+			path:            "/api/github/setup-callback?installation_id=bad",
+			accept:          "application/json",
+			wantStatus:      http.StatusBadRequest,
+			wantContentType: "application/json",
+			wantHTML:        false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := NewServer(Deps{K8s: &fakeK8s{}})
+			req := newLocalReq(http.MethodGet, tc.path, nil)
+			req.Header.Set("Accept", tc.accept)
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, req)
+
+			require.Equal(t, tc.wantStatus, rec.Code)
+			assert.Equal(t, tc.wantContentType, rec.Header().Get("Content-Type"))
+			if tc.wantHTML {
+				assert.Empty(t, rec.Header().Get("Content-Security-Policy-Report-Only"))
+				assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "script-src 'nonce-")
+				assert.Contains(t, rec.Body.String(), "GitHub setup failed")
+				assert.Contains(t, rec.Body.String(), `href="/?step=3"`)
+			} else {
+				assert.Contains(t, rec.Body.String(), `"error":`)
+			}
+		})
+	}
+}
