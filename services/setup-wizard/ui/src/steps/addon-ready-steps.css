@@ -15,9 +15,9 @@
   gap: 6px;
   padding: 5px 10px;
   border-radius: 999px;
-  border: 1px solid var(--ae-border);
-  background: var(--ae-surface-elevated);
-  color: var(--ae-ink-muted);
+  border: 0.5px solid var(--ae-hairline);
+  background-color: var(--ae-inset-fill);
+  color: var(--ae-subtle-ink);
   font-family: inherit;
   font-size: 0.78rem;
   font-weight: 600;
@@ -110,8 +110,8 @@
   padding: 1rem;
   border-radius: 12px;
   border: 0.5px solid var(--ae-hairline);
-  background: color-mix(in srgb, var(--ae-surface-elevated) 76%, transparent);
-  box-shadow: var(--ae-specular);
+  background-color: var(--ae-inset-fill);
+  box-shadow: var(--ae-card-highlight);
 }
 
 .account-card-header {
@@ -133,9 +133,9 @@
   padding: 0.75rem 1rem;
   border-radius: 10px;
   border: 0.5px solid var(--ae-hairline);
-  background: color-mix(in srgb, var(--ae-surface-elevated) 76%, transparent);
+  background-color: var(--ae-inset-fill);
   font-size: 0.8125rem;
-  color: var(--ae-ink-muted);
+  color: var(--ae-subtle-ink);
 }
 
 .result-meta {
@@ -145,7 +145,7 @@
   padding: 0.875rem 1rem;
   border-radius: 10px;
   border: 0.5px solid var(--ae-hairline);
-  background: color-mix(in srgb, var(--ae-surface-elevated) 76%, transparent);
+  background-color: var(--ae-inset-fill);
   font-size: 0.8125rem;
   color: var(--ae-ink);
   word-break: break-word;
@@ -175,7 +175,7 @@
 .ready-browser-fallback {
   font-size: 0.8rem;
   font-weight: 500;
-  color: var(--ae-ink-muted);
+  color: var(--ae-subtle-ink);
   text-decoration: underline;
   text-underline-offset: 2px;
   transition-property: opacity;
@@ -210,8 +210,8 @@
   padding: 16px 18px;
   border-radius: 14px;
   border: 0.5px solid var(--ae-hairline);
-  background: color-mix(in srgb, var(--ae-surface-elevated) 76%, transparent);
-  box-shadow: var(--ae-specular);
+  background-color: var(--ae-inset-fill);
+  box-shadow: var(--ae-card-highlight);
   text-align: left;
 }
 
@@ -285,7 +285,7 @@
 
 .ready-item-desc {
   font-size: 0.78rem;
-  color: var(--ae-ink-muted);
+  color: var(--ae-subtle-ink);
   line-height: 1.35;
   word-break: break-word;
 }
@@ -297,10 +297,10 @@
   width: 100%;
   padding: 10px 14px;
   border-radius: 10px;
-  border: 1px solid rgb(var(--ae-ink-muted-rgb) / 0.14);
-  background: var(--ae-surface-elevated);
+  border: 0.5px solid var(--ae-hairline);
+  background-color: var(--ae-inset-fill);
   font-size: 0.8125rem;
-  color: var(--ae-ink-muted);
+  color: var(--ae-subtle-ink);
   text-align: left;
   line-height: 1.4;
 }
@@ -320,7 +320,7 @@
   justify-content: center;
   gap: 8px 10px;
   font-size: 0.82rem;
-  color: var(--ae-ink-muted);
+  color: var(--ae-subtle-ink);
 }
 
 .ready-footer-sep {
@@ -353,8 +353,8 @@
   justify-content: space-between;
   padding: 8px 10px;
   border-radius: 8px;
-  border: 1px solid rgb(var(--ae-ink-muted-rgb) / 0.14);
-  background: var(--ae-surface-elevated);
+  border: 0.5px solid var(--ae-hairline);
+  background-color: var(--ae-inset-fill);
 }
 
 .x-scopes-grid {
@@ -384,7 +384,7 @@
 .ready-prompts-label {
   font-size: 0.78rem;
   font-weight: 600;
-  color: var(--ae-ink-muted);
+  color: var(--ae-subtle-ink);
 }
 
 .ready-prompt-chips {
@@ -399,8 +399,8 @@
   appearance: none;
   padding: 6px 12px;
   border-radius: 999px;
-  border: 1px solid rgb(var(--ae-ink-muted-rgb) / 0.2);
-  background: var(--ae-surface-elevated);
+  border: 0.5px solid var(--ae-hairline);
+  background-color: var(--ae-inset-fill);
   color: var(--ae-ink);
   font-family: inherit;
   font-size: 0.8rem;
