@@ -15,6 +15,7 @@ import (
 
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/oauthpage"
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
 	"github.com/azylman/aerial/services/setup-wizard/internal/guard"
 	"github.com/azylman/aerial/services/setup-wizard/internal/haroclient"
@@ -90,6 +91,15 @@ func (s *Server) handleGitHubSetupCallback(w http.ResponseWriter, r *http.Reques
 
 	if err := s.storeGitHubInstallationID(r.Context(), installID); err != nil {
 		writeGitHubCallbackError(w, r, http.StatusBadGateway, err)
+		return
+	}
+
+	if r.URL.Query().Get("popup") == "1" && oauthpage.WantsHTML(r) {
+		oauthpage.WriteSuccess(w, http.StatusOK, oauthpage.SuccessData{
+			Provider: "github",
+			Heading:  "GitHub Connected",
+			Message:  "GitHub Connected — you can close this window and return to Setup Wizard.",
+		})
 		return
 	}
 

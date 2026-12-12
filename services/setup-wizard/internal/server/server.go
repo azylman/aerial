@@ -263,6 +263,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("POST /api/identity", s.handleIdentity)
 	apiMux.HandleFunc("GET /api/engines", s.handleListEngines)
 	apiMux.HandleFunc("POST /api/engines/auth", s.handleEnginesAuth)
+	apiMux.HandleFunc("POST /api/engines/model", s.handleSaveEngineModel)
 	apiMux.HandleFunc("POST /api/engines/login/start", s.handleCLILoginStart)
 	apiMux.HandleFunc("GET /api/engines/login/{id}", s.handleCLILoginGet)
 	apiMux.HandleFunc("POST /api/engines/login/{id}/code", s.handleCLILoginCode)

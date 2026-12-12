@@ -174,3 +174,68 @@ func TestServer_GitHubCallbacksErrorHTMLVsJSON(t *testing.T) {
 		})
 	}
 }
+
+func TestServer_GitHubSetupCallback_PopupHTMLVsRedirect(t *testing.T) {
+	t.Parallel()
+
+	t.Run("popup=1 with HTML accept renders close-window success page", func(t *testing.T) {
+		t.Parallel()
+		fk := &fakeK8s{}
+		s := NewServer(Deps{
+			K8s: fk,
+			GitHubApp: &fakeGitHubApp{
+				installations: []githubapp.Installation{{ID: 98765}},
+			},
+			GitHubAppID:            42,
+			GitHubAppPrivateKeyPEM: "pem-fixture",
+		})
+		req := newLocalReq(http.MethodGet, "/api/github/setup-callback?installation_id=98765&popup=1", nil)
+		req.Header.Set("Accept", "text/html,application/xhtml+xml")
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
+		assert.Contains(t, rec.Body.String(), "GitHub Connected")
+		assert.Contains(t, rec.Body.String(), "you can close this window and return to Setup Wizard.")
+		assert.Equal(t, "98765", string(fk.wizardState["GITHUB_APP_INSTALLATION_ID"]))
+	})
+
+	redirectCases := []struct {
+		name   string
+		path   string
+		accept string
+	}{
+		{
+			name:   "popup=1 without HTML accept preserves 302 redirect",
+			path:   "/api/github/setup-callback?installation_id=98765&popup=1",
+			accept: "application/json",
+		},
+		{
+			name:   "without popup=1 HTML accept preserves 302 redirect",
+			path:   "/api/github/setup-callback?installation_id=98765",
+			accept: "text/html",
+		},
+	}
+
+	for _, tc := range redirectCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := NewServer(Deps{
+				K8s: &fakeK8s{},
+				GitHubApp: &fakeGitHubApp{
+					installations: []githubapp.Installation{{ID: 98765}},
+				},
+				GitHubAppID:            42,
+				GitHubAppPrivateKeyPEM: "pem-fixture",
+			})
+			req := newLocalReq(http.MethodGet, tc.path, nil)
+			req.Header.Set("Accept", tc.accept)
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusFound, rec.Code)
+			assert.Equal(t, "../../?step=3&github_installed=1&installation_id=98765", rec.Header().Get("Location"))
+		})
+	}
+}
