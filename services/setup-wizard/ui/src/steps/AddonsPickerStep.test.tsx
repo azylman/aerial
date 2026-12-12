@@ -16,6 +16,7 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
     saveIdentity: vi.fn(),
     listEngines: vi.fn(),
     saveEngineAuth: vi.fn(),
+    saveEngineModel: vi.fn(),
     startCLILogin: vi.fn(),
     getCLILogin: vi.fn(),
     submitCLILoginCode: vi.fn(),
@@ -186,5 +187,23 @@ describe('AddonsPickerStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Connect 2 apps' }));
     expect(prepullAddons).toHaveBeenCalledWith(['google', 'bluesky']);
     expect(useWizardStore.getState().currentStep).toBe(7);
+  });
+
+  it('uses fallback subtitle, icon, and assistant name for unknown addons and blank names', async () => {
+    useWizardStore.setState({
+      assistantName: '   ',
+      apiClient: makeMockClient({
+        listAddons: vi.fn().mockResolvedValue({
+          addons: [{ name: 'notion', display_name: 'Notion', multi_account: false }],
+        }),
+      }),
+    });
+
+    render(<AddonsPickerStep />);
+    await waitFor(() => {
+      expect(screen.getByText('Notion')).toBeTruthy();
+    });
+    expect(screen.getByText('Integration')).toBeTruthy();
+    expect(screen.getByText(/ask Aerial to set it up/i)).toBeTruthy();
   });
 });

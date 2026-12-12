@@ -44,7 +44,7 @@ type GoogleAuthState =
 const GOOGLE_AUTH_RETRY_INTERVAL_MS = 3_000;
 const GOOGLE_AUTH_RETRY_TIMEOUT_MS = 90_000;
 const GOOGLE_AUTH_WAITING_MESSAGE =
-  'Starting Google Workspace service — sign-in will open automatically once it is ready...';
+  'Starting Google Workspace service — your sign-in button will appear here once it is ready...';
 const GOOGLE_AUTH_TIMEOUT_MESSAGE =
   'Google Workspace is still starting up. Wait a moment and click Sign in with Google again.';
 
@@ -87,8 +87,40 @@ const ADDON_SUBTITLES: Readonly<Record<string, string>> = {
   bluesky: 'Configure one or more Bluesky accounts with write approval gates and reply/mention/DM watches.',
   x: 'Register a single OAuth 2.0 callback URL in the X Developer Portal, then connect as many accounts as you need.',
   twilio: 'Make and receive phone calls and SMS messages with your Twilio phone number.',
-  custom: 'Connect any other app, API, or MCP server by asking your assistant directly in Discord.',
+  custom: 'Connect any other app or service by asking your assistant directly in Discord.',
 };
+
+const X_SCOPE_OPTIONS: ReadonlyArray<{
+  id: string;
+  label: string;
+  scopes: readonly string[];
+}> = [
+  { id: 'read', label: 'Read posts & profile', scopes: ['tweet.read', 'users.read'] },
+  { id: 'offline', label: 'Stay signed in', scopes: ['offline.access'] },
+  { id: 'write', label: 'Publish posts', scopes: ['tweet.write'] },
+  { id: 'dm', label: 'Direct messages', scopes: ['dm.read', 'dm.write'] },
+];
+
+function parseScopeSet(raw: string): Set<string> {
+  return new Set(
+    raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0),
+  );
+}
+
+function toggleScopeOption(raw: string, optionScopes: readonly string[], enabled: boolean): string {
+  const next = parseScopeSet(raw);
+  for (const sc of optionScopes) {
+    if (enabled) {
+      next.add(sc);
+    } else {
+      next.delete(sc);
+    }
+  }
+  return Array.from(next).join(',');
+}
 
 function toEnvSegment(alias: string): string {
   return alias
@@ -114,7 +146,7 @@ function buildCloudflareTokenUrl(assistantName: string): string {
     permissionGroupKeys: CLOUDFLARE_PERMISSION_GROUPS,
     accountId: '*',
     zoneId: 'all',
-    name: `${assistantName.trim() || 'Aerial'} MCP`,
+    name: assistantName.trim() || 'Aerial',
   });
   return `https://dash.cloudflare.com/profile/api-tokens?${params.toString()}`;
 }
@@ -149,7 +181,7 @@ function validateBlueskyAliases(accounts: BlueskyAccountDraft[]): string | null 
       return `Bluesky account nickname "${alias}" must include at least one letter or number.`;
     }
     if (seen.has(seg)) {
-      return `Bluesky account nicknames normalize to duplicate secret key segment "${seg}". Use distinct account nicknames.`;
+      return `Two Bluesky accounts normalize to the same nickname "${seg}". Use distinct account nicknames.`;
     }
     seen.add(seg);
   }
@@ -525,6 +557,10 @@ export default function AddonConfigStep() {
 
   const safeIndex = Math.min(queueIndex, selectedAddons.length - 1);
   const currentAddon = selectedAddons[safeIndex]!;
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [safeIndex]);
   const displayName = ADDON_TITLES[currentAddon] ?? currentAddon;
   const addonSubtitle =
     ADDON_SUBTITLES[currentAddon] ??
@@ -567,6 +603,21 @@ export default function AddonConfigStep() {
       setStep(8);
     } else {
       setQueueIndex(safeIndex + 1);
+    }
+  }
+
+  function handleBack(): void {
+    cancelGoogleAuthRetry();
+    setSubmitState({ kind: 'idle' });
+    setCopyState('idle');
+    setGoogleCopyState('idle');
+    setXCopyState('idle');
+    setGoogleAuthState({ kind: 'idle' });
+    setGoogleFormDirty(false);
+    if (safeIndex > 0) {
+      setQueueIndex(safeIndex - 1);
+    } else {
+      setStep(6);
     }
   }
 
@@ -635,9 +686,6 @@ export default function AddonConfigStep() {
           kind: 'ready',
           authUrl: res.auth_url,
         });
-        if (typeof window.open === 'function') {
-          window.open(res.auth_url, '_blank', 'noopener,noreferrer');
-        }
       } catch (err: unknown) {
         if (googleAuthAttemptRef.current !== attemptId) return;
         if (err instanceof ApiError && err.status === 503) {
@@ -1110,7 +1158,7 @@ export default function AddonConfigStep() {
                       rel="noopener noreferrer"
                       className="btn btn-primary btn-sm"
                     >
-                      Open Google Sign-In ↗
+                      Ready — Continue to Google Sign-In ↗
                     </a>
                   ) : null}
                 </div>
@@ -1119,7 +1167,7 @@ export default function AddonConfigStep() {
                 ) : null}
                 {googleAuthState.kind === 'ready' ? (
                   <p className="input-hint-left">
-                    Click Open Google Sign-In above to finish authorizing your Google account.
+                    Your sign-in link is ready. Click the button above to authorize your Google account in a new tab.
                   </p>
                 ) : null}
                 {googleAuthState.kind === 'error' ? (
@@ -1173,7 +1221,7 @@ export default function AddonConfigStep() {
                       required
                     />
                     <span className="input-hint-left">
-                      Short internal name Aerial uses to tell accounts apart (lowercase letters, numbers, -, _).
+                      Short internal name {assistantName} uses to tell accounts apart (lowercase letters, numbers, -, _).
                     </span>
                   </div>
                   <div className="field">
@@ -1443,24 +1491,38 @@ export default function AddonConfigStep() {
                         required
                       />
                       <span className="input-hint-left">
-                        Short internal name Aerial uses to tell accounts apart (lowercase letters, numbers, -, _).
+                        Short internal name {assistantName} uses to tell accounts apart (lowercase letters, numbers, -, _).
                       </span>
                     </div>
                     <div className="field">
-                      <label className="form-label" htmlFor={`x-scopes-${acct.id}`}>
-                        Scopes (comma-separated)
-                      </label>
-                      <input
-                        id={`x-scopes-${acct.id}`}
-                        type="text"
-                        className="form-input"
-                        value={acct.scopes}
-                        onChange={(e) =>
-                          setXAccounts((prev) =>
-                            prev.map((item) => (item.id === acct.id ? { ...item, scopes: e.target.value } : item)),
-                          )
-                        }
-                      />
+                      <span className="form-label">Permissions</span>
+                      <div className="x-scopes-grid" role="group" aria-label={`X permissions for account ${idx + 1}`}>
+                        {X_SCOPE_OPTIONS.map((opt) => {
+                          const scopeSet = parseScopeSet(acct.scopes);
+                          const checked = opt.scopes.every((sc) => scopeSet.has(sc));
+                          return (
+                            <label key={opt.id} className="x-scope-checkbox">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) =>
+                                  setXAccounts((prev) =>
+                                    prev.map((item) =>
+                                      item.id === acct.id
+                                        ? {
+                                            ...item,
+                                            scopes: toggleScopeOption(item.scopes, opt.scopes, e.target.checked),
+                                          }
+                                        : item,
+                                    ),
+                                  )
+                                }
+                              />
+                              <span>{opt.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1474,7 +1536,7 @@ export default function AddonConfigStep() {
             <div className="field">
               <div className="field-label-row">
                 <label className="form-label" htmlFor="ha-token">
-                  Home Assistant MCP URL
+                  Home Assistant Connection URL
                 </label>
                 {configuredKeys['HA_TOKEN'] ? (
                   <span className="badge badge-ok">Configured</span>
@@ -1486,13 +1548,13 @@ export default function AddonConfigStep() {
                 className="form-input"
                 value={haToken}
                 onChange={(e) => setHaToken(e.target.value)}
-                placeholder="http://homeassistant.local:8086/mcp/..."
+                placeholder="http://homeassistant.local:8086/..."
                 autoComplete="off"
                 required
               />
             </div>
             <details className="help-disclosure">
-              <summary>Need help getting your Home Assistant MCP URL?</summary>
+              <summary>Need help getting your Home Assistant Connection URL?</summary>
               <ol className="help-steps">
                 <li>
                   Install the open-source{' '}
@@ -1501,15 +1563,13 @@ export default function AddonConfigStep() {
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    Home Assistant MCP Server (ha-mcp)
+                    Home Assistant Bridge Add-on
                   </a>{' '}
-                  add-on or HACS component inside your Home Assistant instance.
+                  or HACS component inside your Home Assistant instance.
                 </li>
                 <li>
                   Open the add-on&apos;s configuration or info page in Home Assistant, copy its
-                  secret MCP endpoint URL (for example,{' '}
-                  <code>http://homeassistant.local:8086/mcp/&lt;secret&gt;</code>), and paste it
-                  above.
+                  connection URL, and paste it above.
                 </li>
               </ol>
             </details>
@@ -1692,7 +1752,7 @@ export default function AddonConfigStep() {
                     Twilio Console
                   </a>{' '}
                   and copy your <strong>Account SID</strong>, <strong>Auth Token</strong>, and{' '}
-                  <strong>Phone Number</strong> in E.164 format (e.g. +15551234567).
+                  <strong>Phone Number</strong> with country code (e.g. +15551234567).
                 </li>
                 <li>
                   Enter the HTTPS base URL where Twilio can deliver incoming call and SMS webhooks
@@ -1826,7 +1886,7 @@ export default function AddonConfigStep() {
 
         <div className="screen-footer">
           <div className="footer-left">
-            <button type="button" className="btn btn-ghost" onClick={() => setStep(6)}>
+            <button type="button" className="btn btn-ghost" onClick={handleBack}>
               ← Back
             </button>
           </div>

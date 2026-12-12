@@ -323,6 +323,76 @@
   background: var(--ae-surface-elevated);
 }
 
+.x-scopes-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  padding-top: 4px;
+}
+
+.x-scope-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--ae-ink);
+  cursor: pointer;
+}
+
+.ready-prompts {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.ready-prompts-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ae-ink-muted);
+}
+
+.ready-prompt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.ready-prompt-chip {
+  appearance: none;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--ae-ink-muted-rgb) / 0.2);
+  background: var(--ae-surface-elevated);
+  color: var(--ae-ink);
+  font-family: inherit;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  cursor: pointer;
+  transition-property: border-color, background-color, color;
+  transition-duration: 150ms;
+  transition-timing-function: ease;
+}
+
+.ready-prompt-chip:hover {
+  border-color: rgb(var(--ae-accent-rgb) / 0.55);
+}
+
+.ready-prompt-chip.is-copied {
+  border-color: rgb(var(--ae-ok-rgb) / 0.5);
+  background: rgb(var(--ae-ok-rgb) / 0.14);
+  color: var(--ae-ok);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ready-prompt-chip {
+    transition: none !important;
+  }
+}
+
 .inline-callback-url {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 0.78rem;

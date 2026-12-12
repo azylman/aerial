@@ -207,7 +207,7 @@ export default function FunnelStep() {
       const successMessage = response.pr_skipped
         ? 'Tailscale Funnel auth key is saved.'
         : isOpenPR
-          ? 'Saved — Tailscale Funnel enabled. Merge the config PR for Flux to deploy the Funnel pod.'
+          ? 'Saved — Tailscale Funnel enabled. Approve the settings update to bring your public address online.'
           : 'Saved — Tailscale Funnel enabled. Your public webhook endpoint will come online automatically.';
       setSubmitState({
         kind: 'success',
@@ -258,7 +258,7 @@ export default function FunnelStep() {
               <li>Discord chat, threads, and scheduled reminders</li>
               <li>AI conversations and background tasks</li>
               <li>Automatic configuration and update syncing</li>
-              <li>Private web dashboards on your local network or SSH tunnel</li>
+              <li>Private web dashboards on your local network</li>
             </ul>
           </div>
           <div className="funnel-compare-card funnel-compare-card-accent">
@@ -320,8 +320,9 @@ export default function FunnelStep() {
                 <div className="webhook-sync-box webhook-sync-warn" role="status" aria-live="polite">
                   <div className="webhook-sync-body">
                     <p className="webhook-sync-text">
-                      Auth key saved, but the cluster config PR could not be opened automatically. Merge or apply the
-                      Tailscale Funnel manifest in your config repository before expecting the endpoint to come online.
+                      Auth key saved, though automatic repository setup was skipped. Finish applying
+                      the Tailscale Funnel settings in your repository to bring the public address
+                      online.
                     </p>
                   </div>
                 </div>
@@ -488,7 +489,7 @@ export default function FunnelStep() {
               </button>
             ) : !isConfigured ? (
               authKey.trim() === '' ? (
-                <button type="button" className="btn btn-primary" onClick={handleSkip}>
+                <button type="button" className="btn btn-secondary" onClick={handleSkip}>
                   Skip for now →
                 </button>
               ) : (

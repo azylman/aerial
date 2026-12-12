@@ -71,7 +71,7 @@ describe('App', () => {
     const stepTargets: Array<{ button: RegExp; heading: string; indicator: string }> = [
       { button: /Welcome/i, heading: "Hello. Let's set up your assistant.", indicator: '1 / 7 · Welcome' },
       { button: /Discord/i, heading: 'Discord Connected', indicator: '2 / 7 · Discord' },
-      { button: /Repo/i, heading: 'Link Config Repo', indicator: '3 / 7 · Repo' },
+      { button: /Repo/i, heading: 'Connect GitHub', indicator: '3 / 7 · Repo' },
       { button: /Engines/i, heading: 'Choose Your AI Brain', indicator: '4 / 7 · Engines' },
       { button: /Webhooks/i, heading: 'Public Webhooks', indicator: '5 / 7 · Webhooks' },
       { button: /Apps/i, heading: 'Connect Your Apps', indicator: '6 / 7 · Apps' },
@@ -174,7 +174,7 @@ describe('App', () => {
       window.history.replaceState(null, '', '/setup/?step=3');
       window.dispatchEvent(new PopStateEvent('popstate'));
       await waitFor(() => {
-        expect(screen.getByRole('heading', { name: 'Link Config Repo' })).toBeTruthy();
+        expect(screen.getByRole('heading', { name: 'Connect GitHub' })).toBeTruthy();
       });
       expect(useWizardStore.getState().navigationDirection).toBe('forward');
 
@@ -329,7 +329,7 @@ describe('App', () => {
 
       fireEvent.click(within(nav).getByRole('button', { name: /Repo/i }));
       await waitFor(() => {
-        expect(screen.getByRole('heading', { name: 'Link Config Repo' })).toBeTruthy();
+        expect(screen.getByRole('heading', { name: 'Connect GitHub' })).toBeTruthy();
       });
       expect(container.querySelector('.step-transition-stage')?.getAttribute('data-direction')).toBe(
         'forward',

@@ -120,4 +120,18 @@ describe('WelcomeStep', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(useWizardStore.getState().currentStep).toBe(2);
   });
+
+  it('surfaces auto-detected timezone as an editable pill', () => {
+    useWizardStore.setState({ timezone: 'America/New_York' });
+    render(<WelcomeStep />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Timezone/i }));
+    const tzInput = screen.getByLabelText('Timezone') as HTMLInputElement;
+    expect(tzInput.value).toBe('America/New_York');
+
+    fireEvent.change(tzInput, { target: { value: 'Europe/London' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(useWizardStore.getState().timezone).toBe('Europe/London');
+    expect(screen.getByText('Europe/London')).toBeTruthy();
+  });
 });

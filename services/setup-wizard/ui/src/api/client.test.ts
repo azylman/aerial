@@ -10,6 +10,7 @@ import {
   parseDiscordChannelInfo,
   parseDiscordChannelsResponse,
   parseEngineAuthResponse,
+  parseEngineModelResponse,
   parseEnginesResponse,
   parseGitHubInstallationsResponse,
   parseGoogleAuthStartResponse,
@@ -416,6 +417,33 @@ describe('createApiClient', () => {
     );
     expect(() => parseDiscordChannelsResponse(null)).toThrow('Invalid Discord channels response');
     expect(() => parseDiscordChannelsResponse({ channels: 'bad' })).toThrow('Invalid Discord channels response');
+  });
+
+  it('calls POST /engines/model and parses EngineModelResponse', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        engine: 'claude',
+        model: 'claude-opus-4-6',
+        pr_skipped: true,
+      }),
+    );
+    const client = createApiClient({ fetchImpl: fetchMock });
+    const res = await client.saveEngineModel({ engine: 'claude', model: 'claude-opus-4-6' });
+    expect(res).toEqual({
+      engine: 'claude',
+      model: 'claude-opus-4-6',
+      pr_skipped: true,
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      './api/engines/model',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'X-Aerial-Setup': '1' }),
+      }),
+    );
+    expect(() => parseEngineModelResponse(null)).toThrow('Invalid engine model response');
+    expect(() => parseEngineModelResponse({})).toThrow('Engine model response missing engine or model');
+    expect(parseEngineModelResponse({ engine: 'claude', model: 'm', pr: { number: 7 } }).pr?.number).toBe(7);
   });
 
   it('parses optional funnel_stage and funnel_stage_message on WebhookSyncStatusResponse', () => {
