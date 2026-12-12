@@ -152,7 +152,7 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 
 	appMenu := app.Menu.New()
 	aerialMenu := appMenu.AddSubmenu("Aerial")
-	aerialMenu.Add("Settings...").SetAccelerator("CmdOrCtrl+,").OnClick(func(_ *application.Context) {
+	aerialMenu.Add("Settings").SetAccelerator("CmdOrCtrl+,").OnClick(func(_ *application.Context) {
 		showWindow(settingsWin)
 	})
 	aerialMenu.AddSeparator()
