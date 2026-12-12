@@ -198,6 +198,8 @@ export default function AddonConfigStep() {
   const setQueueIndex = useWizardStore((s) => s.setAddonQueueIndex);
   const savedAddons = useWizardStore((s) => s.savedAddons);
   const markAddonSaved = useWizardStore((s) => s.markAddonSaved);
+  const addonDrafts = useWizardStore((s) => s.addonDrafts);
+  const setAddonDraft = useWizardStore((s) => s.setAddonDraft);
   const setStep = useWizardStore((s) => s.setStep);
   const refreshStatus = useWizardStore((s) => s.refreshStatus);
 
@@ -223,28 +225,42 @@ export default function AddonConfigStep() {
     : '';
 
   // Google fields
-  const [googleClientId, setGoogleClientId] = useState('');
+  const [googleClientId, setGoogleClientId] = useState(() => addonDrafts.google?.clientId ?? '');
   const [googleClientSecret, setGoogleClientSecret] = useState('');
-  const [primaryEmail, setPrimaryEmail] = useState('');
-  const [assistantEmail, setAssistantEmail] = useState('');
-  const [enableGmail, setEnableGmail] = useState(true);
-  const [enableCalendar, setEnableCalendar] = useState(true);
-  const [provisionHeartbeat, setProvisionHeartbeat] = useState(true);
+  const [primaryEmail, setPrimaryEmail] = useState(() => addonDrafts.google?.primaryEmail ?? '');
+  const [assistantEmail, setAssistantEmail] = useState(() => addonDrafts.google?.assistantEmail ?? '');
+  const [enableGmail, setEnableGmail] = useState(() => addonDrafts.google?.enableGmail ?? true);
+  const [enableCalendar, setEnableCalendar] = useState(() => addonDrafts.google?.enableCalendar ?? true);
+  const [provisionHeartbeat, setProvisionHeartbeat] = useState(
+    () => addonDrafts.google?.provisionHeartbeat ?? true,
+  );
 
   // Bluesky fields
-  const [nextDraftId, setNextDraftId] = useState(2);
-  const [bskyAccounts, setBskyAccounts] = useState<BlueskyAccountDraft[]>([
-    { id: 1, alias: 'main', handle: '', appPassword: '', requireApproval: true, watchEvents: false },
-  ]);
+  const [nextDraftId, setNextDraftId] = useState(() => {
+    const allDraftAccountIds = [
+      ...(addonDrafts.bluesky?.accounts ?? []).map((a) => a.id),
+      ...(addonDrafts.x?.accounts ?? []).map((a) => a.id),
+    ];
+    return Math.max(2, ...allDraftAccountIds.map((id) => id + 1));
+  });
+  const [bskyAccounts, setBskyAccounts] = useState<BlueskyAccountDraft[]>(() =>
+    addonDrafts.bluesky?.accounts && addonDrafts.bluesky.accounts.length > 0
+      ? addonDrafts.bluesky.accounts.map((a) => ({ ...a, appPassword: '' }))
+      : [{ id: 1, alias: 'main', handle: '', appPassword: '', requireApproval: true, watchEvents: false }],
+  );
 
   // X fields
-  const [xClientId, setXClientId] = useState('');
+  const [xClientId, setXClientId] = useState(() => addonDrafts.x?.clientId ?? '');
   const [xClientSecret, setXClientSecret] = useState('');
-  const [xCallbackBaseUrl, setXCallbackBaseUrl] = useState(() => funnelBaseUrl);
+  const [xCallbackBaseUrl, setXCallbackBaseUrl] = useState(
+    () => addonDrafts.x?.callbackBaseUrl || funnelBaseUrl,
+  );
   const [xCallbackTouched, setXCallbackTouched] = useState(false);
-  const [xAccounts, setXAccounts] = useState<XAccountDraft[]>([
-    { id: 1, alias: 'main', scopes: 'tweet.read,users.read,offline.access', watchEvents: false },
-  ]);
+  const [xAccounts, setXAccounts] = useState<XAccountDraft[]>(() =>
+    addonDrafts.x?.accounts && addonDrafts.x.accounts.length > 0
+      ? addonDrafts.x.accounts.map((a) => ({ ...a }))
+      : [{ id: 1, alias: 'main', scopes: 'tweet.read,users.read,offline.access', watchEvents: false }],
+  );
 
   // Home Assistant fields
   const [haToken, setHaToken] = useState('');
@@ -253,13 +269,84 @@ export default function AddonConfigStep() {
   const [cfToken, setCfToken] = useState('');
 
   // Twilio fields
-  const [twilioAccountSid, setTwilioAccountSid] = useState('');
+  const [twilioAccountSid, setTwilioAccountSid] = useState(() => addonDrafts.twilio?.accountSid ?? '');
   const [twilioAuthToken, setTwilioAuthToken] = useState('');
-  const [twilioFromNumber, setTwilioFromNumber] = useState('');
-  const [twilioWebhookBaseUrl, setTwilioWebhookBaseUrl] = useState(() => funnelBaseUrl);
+  const [twilioFromNumber, setTwilioFromNumber] = useState(() => addonDrafts.twilio?.fromNumber ?? '');
+  const [twilioWebhookBaseUrl, setTwilioWebhookBaseUrl] = useState(
+    () => addonDrafts.twilio?.webhookBaseUrl || funnelBaseUrl,
+  );
   const [twilioWebhookTouched, setTwilioWebhookTouched] = useState(false);
   const [twilioGeminiApiKey, setTwilioGeminiApiKey] = useState('');
-  const [twilioSmsAllowlist, setTwilioSmsAllowlist] = useState('');
+  const [twilioSmsAllowlist, setTwilioSmsAllowlist] = useState(
+    () => addonDrafts.twilio?.smsAllowlist ?? '',
+  );
+
+  const activeAddonForEffect = selectedAddons[Math.min(queueIndex, Math.max(selectedAddons.length - 1, 0))] ?? '';
+
+  useEffect(() => {
+    if (activeAddonForEffect !== 'google') return;
+    setAddonDraft('google', {
+      clientId: googleClientId,
+      primaryEmail,
+      assistantEmail,
+      enableGmail,
+      enableCalendar,
+      provisionHeartbeat,
+    });
+  }, [
+    activeAddonForEffect,
+    googleClientId,
+    primaryEmail,
+    assistantEmail,
+    enableGmail,
+    enableCalendar,
+    provisionHeartbeat,
+    setAddonDraft,
+  ]);
+
+  useEffect(() => {
+    if (activeAddonForEffect !== 'bluesky') return;
+    setAddonDraft('bluesky', {
+      accounts: bskyAccounts.map(({ id, alias, handle, requireApproval, watchEvents }) => ({
+        id,
+        alias,
+        handle,
+        requireApproval,
+        watchEvents,
+      })),
+    });
+  }, [activeAddonForEffect, bskyAccounts, setAddonDraft]);
+
+  useEffect(() => {
+    if (activeAddonForEffect !== 'x') return;
+    setAddonDraft('x', {
+      clientId: xClientId,
+      callbackBaseUrl: xCallbackBaseUrl,
+      accounts: xAccounts.map(({ id, alias, scopes, watchEvents }) => ({
+        id,
+        alias,
+        scopes,
+        watchEvents,
+      })),
+    });
+  }, [activeAddonForEffect, xClientId, xCallbackBaseUrl, xAccounts, setAddonDraft]);
+
+  useEffect(() => {
+    if (activeAddonForEffect !== 'twilio') return;
+    setAddonDraft('twilio', {
+      accountSid: twilioAccountSid,
+      fromNumber: twilioFromNumber,
+      webhookBaseUrl: twilioWebhookBaseUrl,
+      smsAllowlist: twilioSmsAllowlist,
+    });
+  }, [
+    activeAddonForEffect,
+    twilioAccountSid,
+    twilioFromNumber,
+    twilioWebhookBaseUrl,
+    twilioSmsAllowlist,
+    setAddonDraft,
+  ]);
 
   useEffect(() => {
     if (funnelBaseUrl && !xCallbackTouched && !xCallbackBaseUrl) {
@@ -272,8 +359,6 @@ export default function AddonConfigStep() {
       setTwilioWebhookBaseUrl(funnelBaseUrl);
     }
   }, [funnelBaseUrl, twilioWebhookTouched, twilioWebhookBaseUrl]);
-
-  const activeAddonForEffect = selectedAddons[Math.min(queueIndex, Math.max(selectedAddons.length - 1, 0))] ?? '';
   const googleOAuthConnected = Boolean(status?.google_oauth_connected);
   const prevGoogleOAuthConnectedRef = useRef(googleOAuthConnected);
   const googleCredentialsSaved =
@@ -950,9 +1035,15 @@ export default function AddonConfigStep() {
                     />
                   </div>
                   <div className="field">
-                    <label className="form-label" htmlFor={`bsky-pw-${acct.id}`}>
-                      App Password
-                    </label>
+                    <div className="field-label-row">
+                      <label className="form-label" htmlFor={`bsky-pw-${acct.id}`}>
+                        App Password
+                      </label>
+                      {toEnvSegment(acct.alias) &&
+                      configuredKeys[`BSKY_${toEnvSegment(acct.alias)}_APP_PASSWORD`] ? (
+                        <span className="badge badge-ok">Configured</span>
+                      ) : null}
+                    </div>
                     <input
                       id={`bsky-pw-${acct.id}`}
                       type="password"

@@ -5,6 +5,7 @@ import {
   computeInitialStep,
   deriveCompletedSteps,
   parseStepFromSearch,
+  readStoredAddonDrafts,
   readStoredQueueIndex,
   readStoredSavedAddons,
   readStoredSelectedAddons,
@@ -30,6 +31,7 @@ describe('wizardStore', () => {
       discordChannelName: '',
       selectedAddons: [],
       savedAddons: {},
+      addonDrafts: {},
       theme: 'dark',
       banner: null,
     });
@@ -705,5 +707,133 @@ describe('wizardStore', () => {
         null,
       ),
     ).toBe(4);
+  });
+
+  it('persists non-secret addon drafts to localStorage and falls back cleanly on malformed JSON', () => {
+    expect(readStoredAddonDrafts()).toEqual({});
+
+    useWizardStore.getState().setAddonDraft('google', {
+      clientId: 'cid-123.apps.googleusercontent.com',
+      primaryEmail: 'owner@example.com',
+      assistantEmail: 'bot@example.com',
+      enableGmail: true,
+      enableCalendar: false,
+      provisionHeartbeat: true,
+    });
+    useWizardStore.getState().setAddonDraft('bluesky', {
+      accounts: [
+        { id: 1, alias: 'main', handle: 'aerial.bsky.social', requireApproval: true, watchEvents: true },
+      ],
+    });
+
+    const raw = window.localStorage.getItem('aerial-setup-addon-drafts');
+    expect(raw).toBeTruthy();
+    expect(readStoredAddonDrafts()).toEqual({
+      google: {
+        clientId: 'cid-123.apps.googleusercontent.com',
+        primaryEmail: 'owner@example.com',
+        assistantEmail: 'bot@example.com',
+        enableGmail: true,
+        enableCalendar: false,
+        provisionHeartbeat: true,
+      },
+      bluesky: {
+        accounts: [
+          { id: 1, alias: 'main', handle: 'aerial.bsky.social', requireApproval: true, watchEvents: true },
+        ],
+      },
+    });
+
+    // Malformed JSON and non-object shapes fall back to {}.
+    window.localStorage.setItem('aerial-setup-addon-drafts', '{not-json');
+    expect(readStoredAddonDrafts()).toEqual({});
+
+    window.localStorage.setItem('aerial-setup-addon-drafts', '["invalid"]');
+    expect(readStoredAddonDrafts()).toEqual({});
+
+    // Unknown secret keys and invalid account entries in localStorage are stripped by the parser.
+    window.localStorage.setItem(
+      'aerial-setup-addon-drafts',
+      JSON.stringify({
+        google: { clientId: 123, enableGmail: 'yes' },
+        bluesky: {
+          accounts: [
+            null,
+            { id: 1, alias: 'main', handle: 'a.bsky.social', appPassword: 'secret', requireApproval: false, watchEvents: true },
+            { id: 0, alias: 'bad-id', handle: 'b.bsky.social', requireApproval: true, watchEvents: false },
+          ],
+        },
+        x: {
+          clientId: 'x-cid',
+          callbackBaseUrl: 'https://x.example.com',
+          accounts: [
+            'not-an-object',
+            { id: 0, alias: 'bad' },
+            { id: 2, alias: 'main', scopes: 'tweet.read', watchEvents: false },
+          ],
+        },
+        twilio: {
+          accountSid: 'AC123',
+          fromNumber: '+15551234567',
+          webhookBaseUrl: 'https://voice.example.com',
+          smsAllowlist: '+15559998888',
+        },
+      }),
+    );
+    expect(readStoredAddonDrafts()).toEqual({
+      google: {
+        clientId: '',
+        primaryEmail: '',
+        assistantEmail: '',
+        enableGmail: true,
+        enableCalendar: true,
+        provisionHeartbeat: true,
+      },
+      bluesky: {
+        accounts: [{ id: 1, alias: 'main', handle: 'a.bsky.social', requireApproval: false, watchEvents: true }],
+      },
+      x: {
+        clientId: 'x-cid',
+        callbackBaseUrl: 'https://x.example.com',
+        accounts: [{ id: 2, alias: 'main', scopes: 'tweet.read', watchEvents: false }],
+      },
+      twilio: {
+        accountSid: 'AC123',
+        fromNumber: '+15551234567',
+        webhookBaseUrl: 'https://voice.example.com',
+        smsAllowlist: '+15559998888',
+      },
+    });
+
+    // Clearing all drafts removes the localStorage key.
+    useWizardStore.getState().setAddonDraft('google', undefined);
+    useWizardStore.getState().setAddonDraft('bluesky', undefined);
+    expect(window.localStorage.getItem('aerial-setup-addon-drafts')).toBeNull();
+  });
+
+  it('clears addonDrafts and aerial-setup-addon-drafts on cluster switch in hydrate', async () => {
+    window.localStorage.setItem('aerial-setup-cluster-id', 'cluster-old');
+    useWizardStore.getState().setAddonDraft('twilio', {
+      accountSid: 'AC123',
+      fromNumber: '+15551234567',
+      webhookBaseUrl: 'https://voice.example.com',
+      smsAllowlist: '+15559998888',
+    });
+    expect(window.localStorage.getItem('aerial-setup-addon-drafts')).toBeTruthy();
+
+    const client = {
+      getStatus: vi.fn().mockResolvedValue({
+        mode: 'first_boot',
+        cluster_id: 'cluster-new',
+        infisical_ready: false,
+        configured_keys: {},
+      }),
+    } as unknown as SetupApiClient;
+    useWizardStore.getState().setApiClient(client);
+
+    await useWizardStore.getState().hydrate({ respectQueryStep: false });
+
+    expect(window.localStorage.getItem('aerial-setup-addon-drafts')).toBeNull();
+    expect(useWizardStore.getState().addonDrafts).toEqual({});
   });
 });

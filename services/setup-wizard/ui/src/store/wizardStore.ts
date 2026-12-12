@@ -60,6 +60,7 @@ const FUNNEL_SKIPPED_KEY = 'aerial-setup-funnel-skipped';
 const SELECTED_ADDONS_KEY = 'aerial-setup-selected-addons';
 const ADDON_QUEUE_INDEX_KEY = 'aerial-setup-addon-queue-index';
 const SAVED_ADDONS_KEY = 'aerial-setup-saved-addons';
+const ADDON_DRAFTS_KEY = 'aerial-setup-addon-drafts';
 const CLUSTER_ID_KEY = 'aerial-setup-cluster-id';
 const THEME_STORAGE_KEY = 'aerial-theme';
 const DISCORD_SNOWFLAKE_RE = /^\d{17,20}$/;
@@ -247,6 +248,147 @@ export function readStoredSavedAddons(): Record<string, boolean> {
   }
 }
 
+export interface GoogleAddonDraft {
+  clientId: string;
+  primaryEmail: string;
+  assistantEmail: string;
+  enableGmail: boolean;
+  enableCalendar: boolean;
+  provisionHeartbeat: boolean;
+}
+
+export interface BlueskyAccountNonSecretDraft {
+  id: number;
+  alias: string;
+  handle: string;
+  requireApproval: boolean;
+  watchEvents: boolean;
+}
+
+export interface BlueskyAddonDraft {
+  accounts: BlueskyAccountNonSecretDraft[];
+}
+
+export interface XAccountNonSecretDraft {
+  id: number;
+  alias: string;
+  scopes: string;
+  watchEvents: boolean;
+}
+
+export interface XAddonDraft {
+  clientId: string;
+  callbackBaseUrl: string;
+  accounts: XAccountNonSecretDraft[];
+}
+
+export interface TwilioAddonDraft {
+  accountSid: string;
+  fromNumber: string;
+  webhookBaseUrl: string;
+  smsAllowlist: string;
+}
+
+export interface AddonFormDrafts {
+  google?: GoogleAddonDraft;
+  bluesky?: BlueskyAddonDraft;
+  x?: XAddonDraft;
+  twilio?: TwilioAddonDraft;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function strField(rec: Record<string, unknown>, key: string, fallback = ''): string {
+  const v = rec[key];
+  return typeof v === 'string' ? v : fallback;
+}
+
+function boolField(rec: Record<string, unknown>, key: string, fallback: boolean): boolean {
+  const v = rec[key];
+  return typeof v === 'boolean' ? v : fallback;
+}
+
+export function readStoredAddonDrafts(): AddonFormDrafts {
+  const raw = safeLocalStorageGet(ADDON_DRAFTS_KEY);
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainRecord(parsed)) return {};
+    const out: AddonFormDrafts = {};
+
+    const google = parsed['google'];
+    if (isPlainRecord(google)) {
+      out.google = {
+        clientId: strField(google, 'clientId'),
+        primaryEmail: strField(google, 'primaryEmail'),
+        assistantEmail: strField(google, 'assistantEmail'),
+        enableGmail: boolField(google, 'enableGmail', true),
+        enableCalendar: boolField(google, 'enableCalendar', true),
+        provisionHeartbeat: boolField(google, 'provisionHeartbeat', true),
+      };
+    }
+
+    const bluesky = parsed['bluesky'];
+    if (isPlainRecord(bluesky) && Array.isArray(bluesky['accounts'])) {
+      const accounts: BlueskyAccountNonSecretDraft[] = [];
+      for (const item of bluesky['accounts']) {
+        if (!isPlainRecord(item)) continue;
+        const id = item['id'];
+        if (typeof id !== 'number' || !Number.isInteger(id) || id < 1) continue;
+        accounts.push({
+          id,
+          alias: strField(item, 'alias'),
+          handle: strField(item, 'handle'),
+          requireApproval: boolField(item, 'requireApproval', true),
+          watchEvents: boolField(item, 'watchEvents', false),
+        });
+      }
+      if (accounts.length > 0) {
+        out.bluesky = { accounts };
+      }
+    }
+
+    const x = parsed['x'];
+    if (isPlainRecord(x)) {
+      const accounts: XAccountNonSecretDraft[] = [];
+      if (Array.isArray(x['accounts'])) {
+        for (const item of x['accounts']) {
+          if (!isPlainRecord(item)) continue;
+          const id = item['id'];
+          if (typeof id !== 'number' || !Number.isInteger(id) || id < 1) continue;
+          accounts.push({
+            id,
+            alias: strField(item, 'alias'),
+            scopes: strField(item, 'scopes', 'tweet.read,users.read,offline.access'),
+            watchEvents: boolField(item, 'watchEvents', false),
+          });
+        }
+      }
+      out.x = {
+        clientId: strField(x, 'clientId'),
+        callbackBaseUrl: strField(x, 'callbackBaseUrl'),
+        accounts,
+      };
+    }
+
+    const twilio = parsed['twilio'];
+    if (isPlainRecord(twilio)) {
+      out.twilio = {
+        accountSid: strField(twilio, 'accountSid'),
+        fromNumber: strField(twilio, 'fromNumber'),
+        webhookBaseUrl: strField(twilio, 'webhookBaseUrl'),
+        smsAllowlist: strField(twilio, 'smsAllowlist'),
+      };
+    }
+
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 function readInitialTheme(): ThemeMode {
   if (typeof document !== 'undefined' && document.documentElement.dataset['theme'] === 'light') {
     return 'light';
@@ -283,6 +425,7 @@ export interface WizardState {
   selectedAddons: string[];
   addonQueueIndex: number;
   savedAddons: Record<string, boolean>;
+  addonDrafts: AddonFormDrafts;
   theme: ThemeMode;
   banner: BannerState | null;
   apiClient: SetupApiClient;
@@ -298,6 +441,7 @@ export interface WizardState {
   setSelectedAddons: (addons: string[]) => void;
   setAddonQueueIndex: (index: number) => void;
   markAddonSaved: (addon: string) => void;
+  setAddonDraft: <K extends keyof AddonFormDrafts>(addon: K, draft: AddonFormDrafts[K]) => void;
   setFunnelFqdn: (fqdn: string) => void;
   markFunnelSkipped: () => void;
   toggleTheme: () => void;
@@ -321,6 +465,7 @@ export const useWizardStore = create<WizardState>()((set, get) => {
     selectedAddons: readStoredSelectedAddons(),
     addonQueueIndex: readStoredQueueIndex(),
     savedAddons: readStoredSavedAddons(),
+    addonDrafts: readStoredAddonDrafts(),
     theme: readInitialTheme(),
     banner: null,
     apiClient: defaultClient,
@@ -343,6 +488,7 @@ export const useWizardStore = create<WizardState>()((set, get) => {
             selectedAddons: [],
             addonQueueIndex: 0,
             savedAddons: {},
+            addonDrafts: {},
           });
         }
         if (incomingClusterId) {
@@ -557,6 +703,21 @@ export const useWizardStore = create<WizardState>()((set, get) => {
       const next = { ...get().savedAddons, [cleaned]: true };
       safeLocalStorageSet(SAVED_ADDONS_KEY, JSON.stringify(next));
       set({ savedAddons: next });
+    },
+
+    setAddonDraft<K extends keyof AddonFormDrafts>(addon: K, draft: AddonFormDrafts[K]): void {
+      const next: AddonFormDrafts = { ...get().addonDrafts };
+      if (draft === undefined) {
+        delete next[addon];
+      } else {
+        next[addon] = draft;
+      }
+      if (Object.keys(next).length > 0) {
+        safeLocalStorageSet(ADDON_DRAFTS_KEY, JSON.stringify(next));
+      } else {
+        safeLocalStorageRemove(ADDON_DRAFTS_KEY);
+      }
+      set({ addonDrafts: next });
     },
 
     setFunnelFqdn(fqdn: string): void {
