@@ -41,7 +41,7 @@ bundle_macos() {
 
   (cd "${desktop_dir}" && \
     GOOS=darwin GOARCH="${goarch}" CGO_ENABLED=1 \
-    go build -tags production \
+    go build -tags "production,private_mac_apis" \
       -ldflags "-s -w -X main.releaseVersion=${version}" \
       -o "${app_dir}/Contents/MacOS/Aerial" .)
 
@@ -53,7 +53,7 @@ bundle_macos() {
   cp "${darwin_dir}/entitlements-limactl.plist" \
     "${app_dir}/Contents/Resources/entitlements-limactl.plist"
 
-  local icon_src="${root_dir}/web/site/public/icon-512.png" iconset_dir="${work_dir}/AppIcon.iconset"
+  local icon_src="${darwin_dir}/appicon-1024.png" iconset_dir="${work_dir}/AppIcon.iconset"
   [[ -f "${icon_src}" ]] || { echo "missing app icon: ${icon_src}" >&2; return 1; }
   mkdir -p "${iconset_dir}"
   local spec

@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"image"
+	"image/color"
 	"image/png"
 	"testing"
 
@@ -111,4 +113,26 @@ func TestNewTrayIconSet_InvalidPNG(t *testing.T) {
 	set, err := newTrayIconSet([]byte("not a png"), false)
 	require.Error(t, err)
 	assert.Nil(t, set)
+}
+
+func TestDrawTemplateBadge_KnockoutHalo(t *testing.T) {
+	t.Parallel()
+
+	img := image.NewNRGBA(image.Rect(0, 0, 36, 36))
+	opaque := color.NRGBA{R: 0, G: 0, B: 0, A: 0xff}
+	for y := 0; y < 36; y++ {
+		for x := 0; x < 36; x++ {
+			img.SetNRGBA(x, y, opaque)
+		}
+	}
+
+	cx, cy, r := 24.0, 24.0, 5.0
+	drawTemplateBadge(img, cx, cy, r, vm.VMStateRunning)
+
+	// Center of badge is opaque.
+	assert.Equal(t, uint8(0xff), img.NRGBAAt(24, 24).A)
+	// Ring immediately outside r (dist ~ 6.0, within r+1.8) is knocked out transparent.
+	assert.Equal(t, uint8(0), img.NRGBAAt(18, 24).A)
+	// Far outside halo remains untouched opaque.
+	assert.Equal(t, uint8(0xff), img.NRGBAAt(5, 5).A)
 }

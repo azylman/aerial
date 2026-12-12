@@ -313,18 +313,16 @@ func waitForHealth(
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 
-	attempt := 1
 	for {
 		select {
 		case <-pollCtx.Done():
-			return oops.In(errDomain).With("health_url", healthURL).Wrapf(pollCtx.Err(), "timed out waiting for setup-wizard healthz")
+			return oops.In(errDomain).With("health_url", healthURL).Wrapf(pollCtx.Err(), "timed out waiting for Aerial to become ready")
 		case <-ticker.C:
-			attempt++
 			if emitProgress != nil {
 				emitProgress(
 					"waiting_cluster",
-					"Starting k3s and Setup Wizard...",
-					fmt.Sprintf("Waiting for Setup Wizard health check (attempt %d)...", attempt),
+					"Starting Aerial services...",
+					"Waiting for Aerial to become ready...",
 				)
 			}
 			if checkHealthOnce(pollCtx, client, healthURL) {

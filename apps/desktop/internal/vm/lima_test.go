@@ -532,7 +532,7 @@ func TestLimaDriver_StartHealthTimeout(t *testing.T) {
 	require.NoError(t, err)
 
 	err = d.Start(t.Context(), VMConfig{Arch: "arm64", ImagePath: imgFile})
-	require.ErrorContains(t, err, "timed out waiting for setup-wizard healthz")
+	require.ErrorContains(t, err, "timed out waiting for Aerial to become ready")
 }
 
 func TestLimaDriver_StopRestartReset(t *testing.T) {
@@ -733,19 +733,19 @@ func TestParseLimaLogLine(t *testing.T) {
 	}{
 		{name: "empty", in: "   ", want: ""},
 		{
-			name: "lima structured msg",
+			name: "suppresses unmapped lima structured msg",
 			in:   `time="2026-12-09T22:00:00Z" level=info msg="Starting the instance \"aerial\" with VM driver \"vz\""`,
-			want: `Starting the instance "aerial" with VM driver "vz"`,
+			want: "",
 		},
 		{
-			name: "redacts token inside msg",
+			name: "suppresses unmapped line with token",
 			in:   `time="2026-12-09T22:00:01Z" level=info msg="Ready at http://127.0.0.1:30090/?token=secret123"`,
-			want: `Ready at http://127.0.0.1:30090/?token=[REDACTED]`,
+			want: "",
 		},
 		{
-			name: "plain line fallback",
+			name: "suppresses plain unmapped line",
 			in:   "Waiting for the essential requirement 1 of 4: ssh",
-			want: "Waiting for the essential requirement 1 of 4: ssh",
+			want: "",
 		},
 		{
 			name: "suppresses gvproxy API request",
@@ -770,32 +770,32 @@ func TestParseLimaLogLine(t *testing.T) {
 		{
 			name: "maps Starting VZ",
 			in:   `time="2026-12-09T22:00:06Z" level=info msg="Starting VZ driver"`,
-			want: "Starting Linux VM (waiting for boot)...",
+			want: "Starting Aerial environment...",
 		},
 		{
 			name: "maps VZ vm state running",
 			in:   `time="2026-12-09T22:00:07Z" level=info msg="[VZ] - vm state change: running"`,
-			want: "Starting Linux VM (waiting for boot)...",
+			want: "Starting Aerial environment...",
 		},
 		{
 			name: "maps waiting for port",
 			in:   `time="2026-12-09T22:00:08Z" level=info msg="Waiting for port to become available: 22"`,
-			want: "Waiting for VM to finish booting...",
+			want: "Finishing startup...",
 		},
 		{
 			name: "maps waiting for guest agent",
 			in:   `time="2026-12-09T22:00:09Z" level=info msg="Waiting for the guest agent to be running"`,
-			want: "Waiting for VM to finish booting...",
+			want: "Finishing startup...",
 		},
 		{
 			name: "maps SSH Local Port",
 			in:   `time="2026-12-09T22:00:10Z" level=info msg="SSH Local Port: 60022"`,
-			want: "VM booted; starting k3s...",
+			want: "Starting Aerial services...",
 		},
 		{
 			name: "maps READY",
 			in:   `time="2026-12-09T22:00:11Z" level=info msg="READY. Run limactl shell aerial to open a shell."`,
-			want: "VM booted; starting k3s...",
+			want: "Starting Aerial services...",
 		},
 	}
 
@@ -832,9 +832,10 @@ func TestLimaDriver_StartStreamingProgress(t *testing.T) {
 			},
 		},
 		streamLines: []string{
-			`time="2026-12-09T22:00:00Z" level=info msg="Starting the instance"`,
-			`time="2026-12-09T22:00:01Z" level=info msg="Starting the instance"`, // duplicate should be deduplicated
-			`time="2026-12-09T22:00:02Z" level=info msg="Wizard http://127.0.0.1:30090/?token=leaked-secret"`,
+			`time="2026-12-09T22:00:00Z" level=info msg="Starting VZ driver"`,
+			`time="2026-12-09T22:00:01Z" level=info msg="[VZ] - vm state change: running"`,                    // duplicate milestone should be deduplicated
+			`time="2026-12-09T22:00:02Z" level=info msg="Wizard http://127.0.0.1:30090/?token=leaked-secret"`, // unmapped line suppressed
+			`time="2026-12-09T22:00:03Z" level=info msg="READY. Run limactl shell aerial"`,
 		},
 	}
 
@@ -873,11 +874,11 @@ func TestLimaDriver_StartStreamingProgress(t *testing.T) {
 	mu.Unlock()
 
 	assert.Equal(t, []progressNote{
-		{stage: "booting", message: "Booting Aerial VM...", detail: "Waiting for VM to boot..."},
-		{stage: "booting", message: "Booting Aerial VM...", detail: "Starting the instance"},
-		{stage: "booting", message: "Booting Aerial VM...", detail: "Wizard http://127.0.0.1:30090/?token=[REDACTED]"},
-		{stage: "waiting_cluster", message: "Starting k3s and Setup Wizard...", detail: "Waiting for Setup Wizard health check..."},
-		{stage: "waiting_cluster", message: "Starting k3s and Setup Wizard...", detail: "Waiting for Setup Wizard health check (attempt 2)..."},
+		{stage: "booting", message: "Starting Aerial...", detail: "Preparing local environment..."},
+		{stage: "booting", message: "Starting Aerial...", detail: "Starting Aerial environment..."},
+		{stage: "booting", message: "Starting Aerial...", detail: "Starting Aerial services..."},
+		{stage: "waiting_cluster", message: "Starting Aerial services...", detail: "Waiting for Aerial to become ready..."},
+		{stage: "waiting_cluster", message: "Starting Aerial services...", detail: "Waiting for Aerial to become ready..."},
 	}, got)
 }
 

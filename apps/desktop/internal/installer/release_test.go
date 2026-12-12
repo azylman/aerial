@@ -271,7 +271,7 @@ func TestReleaseFetcher_AssetHTTPErrorAndContentLengthTooLarge(t *testing.T) {
 		DiskSpace:    func(string) (uint64, error) { return 10, nil },
 	})
 	_, err = f2.Fetch(t.Context(), "v2.0.0", "arm64", t.TempDir(), nil)
-	require.ErrorContains(t, err, "insufficient free disk space for asset")
+	require.ErrorContains(t, err, "insufficient free disk space")
 
 	// Bad base URL fails request construction.
 	f3 := NewReleaseFetcher(ReleaseFetcherConfig{
@@ -842,12 +842,12 @@ func TestReleaseFetcher_StageCallbacks(t *testing.T) {
 	_, err := fetcher.Fetch(t.Context(), "latest", "arm64", destDir, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []recordedStage{
-		{stage: "resolving", message: "Resolving latest VM release..."},
-		{stage: "resolving", message: "Fetching image checksums..."},
-		{stage: "resolving", message: "Preparing split image download...", partCount: 2},
-		{stage: "downloading", message: "Downloading Aerial VM image (part 1 of 2)...", partIndex: 1, partCount: 2},
-		{stage: "downloading", message: "Downloading Aerial VM image (part 2 of 2)...", partIndex: 2, partCount: 2},
-		{stage: "verifying", message: "Verifying downloaded image checksum..."},
+		{stage: "resolving", message: "Checking for latest release..."},
+		{stage: "resolving", message: "Verifying release details..."},
+		{stage: "resolving", message: "Preparing download...", partCount: 2},
+		{stage: "downloading", message: "Downloading Aerial (part 1 of 2)...", partIndex: 1, partCount: 2},
+		{stage: "downloading", message: "Downloading Aerial (part 2 of 2)...", partIndex: 2, partCount: 2},
+		{stage: "verifying", message: "Verifying download integrity..."},
 	}, stages)
 
 	// Re-fetching with SetStageFunc replaced verifies cached image stage emission.
@@ -864,8 +864,8 @@ func TestReleaseFetcher_StageCallbacks(t *testing.T) {
 	_, err = fetcher.Fetch(t.Context(), "vm/v0.2.0", "arm64", destDir, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []recordedStage{
-		{stage: "resolving", message: "Fetching image checksums..."},
-		{stage: "verifying", message: "Verifying cached VM image..."},
+		{stage: "resolving", message: "Verifying release details..."},
+		{stage: "verifying", message: "Verifying downloaded files..."},
 	}, cachedStages)
 }
 
