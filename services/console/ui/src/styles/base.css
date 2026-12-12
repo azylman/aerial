@@ -14,15 +14,15 @@
     --bg-dark: var(--ae-canvas);
     --bg-surface: var(--ae-surface);
     --bg-elevated: var(--ae-surface-elevated);
-    --card-bg: var(--ae-surface);
+    --card-bg: var(--ae-glass-card);
     --card-elevated: #232334;
 
     /* Borders & Shadows */
-    --card-border: var(--ae-border);
+    --card-border: var(--ae-glass-hairline);
     --card-border-hover: #45475a;
-    --border-glow: var(--ae-border);
+    --border-glow: var(--ae-glass-hairline);
     --border-glow-bright: #cba6f7;
-    --accent-glow: 0 2px 8px rgba(17, 17, 27, 0.45);
+    --accent-glow: var(--ae-glass-highlight), var(--ae-glass-shadow-sm);
     --card-radius: 12px;
 
     /* Typography */
@@ -43,13 +43,13 @@
     --accent-sapphire: var(--ae-info);
 
     /* Semantic Surface & Component Tokens */
-    --tab-track-bg: #141420;
+    --tab-track-bg: var(--ae-glass-inset);
     --tab-active-bg: #313244;
     --tab-active-fg: #cdd6f4;
     --tab-hover-bg: #27273a;
     --pill-active-bg: #cba6f7;
     --pill-active-fg: #11111b;
-    --nav-backdrop: rgba(30, 30, 46, 0.96);
+    --nav-backdrop: var(--ae-glass-card);
 
     /* DAG Tokens */
     --dag-bg: #141420;
@@ -80,7 +80,6 @@
     /* Borders & Shadows */
     --card-border-hover: #cbd5e1;
     --border-glow-bright: #0f172a;
-    --accent-glow: 0 1px 3px rgba(15, 23, 42, 0.05);
     --card-radius: 12px;
 
     /* Typography */
@@ -94,13 +93,11 @@
     --accent-sapphire: #2563eb;
 
     /* Semantic Surface & Component Tokens */
-    --tab-track-bg: #f1f5f9;
     --tab-active-bg: #ffffff;
     --tab-active-fg: #0f172a;
     --tab-hover-bg: rgba(255, 255, 255, 0.5);
     --pill-active-bg: #0f172a;
     --pill-active-fg: #ffffff;
-    --nav-backdrop: rgba(255, 255, 255, 0.96);
 
     /* DAG Tokens */
     --dag-bg: #f8fafc;
@@ -132,6 +129,8 @@
 
 body {
     background-color: var(--bg-base);
+    background-image: var(--ae-ambient-backdrop);
+    background-attachment: fixed;
     color: var(--text-primary);
     font-family: var(--font-main);
     min-height: 100vh;
@@ -167,10 +166,13 @@ body::after {
 .hud-header {
     width: 100%;
     min-height: 54px;
-    background: var(--bg-surface);
+    background: var(--ae-glass-card);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
     border-radius: 0;
     border: none;
-    border-bottom: 1px solid var(--card-border);
+    border-bottom: 0.5px solid var(--ae-glass-hairline);
+    box-shadow: var(--ae-glass-highlight), var(--ae-glass-shadow-sm);
     padding: 8px 20px;
     display: flex;
     align-items: center;
@@ -241,8 +243,8 @@ body::after {
     font-size: 11px;
     font-weight: 600;
     font-family: var(--font-mono);
-    background: var(--bg-elevated);
-    border: 1px solid var(--card-border);
+    background: var(--ae-glass-inset);
+    border: 0.5px solid var(--ae-glass-hairline);
     color: var(--text-primary);
     white-space: nowrap;
     line-height: 1;
@@ -273,8 +275,8 @@ body::after {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    background: var(--bg-elevated);
-    border: 1px solid var(--card-border);
+    background: var(--ae-glass-inset);
+    border: 0.5px solid var(--ae-glass-hairline);
     border-radius: 999px;
     padding: 4px 10px;
     font-size: 11px;
@@ -302,8 +304,8 @@ body::after {
 .agent-selector-bar {
     display: inline-flex;
     align-items: center;
-    background: var(--bg-elevated);
-    border: 1px solid var(--card-border);
+    background: var(--ae-glass-inset);
+    border: 0.5px solid var(--ae-glass-hairline);
     border-radius: 999px;
     padding: 2px;
     gap: 2px;
@@ -392,8 +394,7 @@ body::after {
     border-radius: 7px;
     padding: 3px;
     gap: 2px;
-    border: none;
-    border-bottom: none;
+    border: 0.5px solid var(--ae-glass-hairline);
 }
 
 .view-tab-btn,
@@ -436,7 +437,7 @@ body::after {
 }
 
 .tab-badge {
-    background: rgba(20, 20, 19, 0.06);
+    background: var(--ae-glass-inset);
     padding: 1px 5px;
     border-radius: 4px;
     font-size: 0.7rem;
@@ -519,10 +520,12 @@ body::after {
         right: 0;
         bottom: 0;
         z-index: 150;
-        background: var(--nav-backdrop);
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
-        border-top: 1px solid var(--card-border);
+        background: var(--ae-glass-card);
+        -webkit-backdrop-filter: blur(16px);
+        backdrop-filter: blur(16px);
+        border: none;
+        border-top: 0.5px solid var(--ae-glass-hairline);
+        box-shadow: var(--ae-glass-highlight), var(--ae-glass-shadow-sm);
         border-radius: 0;
         padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
         display: grid;
@@ -566,5 +569,11 @@ body::after {
 @media (prefers-reduced-motion: reduce) {
     .view-panel {
         animation: none !important;
+    }
+    .theme-toggle-btn,
+    .agent-pill,
+    .view-tab-btn,
+    .nav-btn {
+        transition: none;
     }
 }

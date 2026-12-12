@@ -11,11 +11,13 @@
 
 .summary-card {
     position: relative;
-    background: var(--card-bg);
-    border: 1px solid var(--card-border);
+    background: var(--ae-glass-card);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    border: 0.5px solid var(--ae-glass-hairline);
     border-radius: 10px;
     padding: 1.25rem;
-    box-shadow: var(--accent-glow);
+    box-shadow: var(--ae-glass-highlight), var(--ae-glass-shadow-sm);
     transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
     overflow: hidden;
 }
@@ -23,7 +25,7 @@
 .summary-card:hover {
     border-color: var(--card-border-hover);
     transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(20, 20, 19, 0.08);
+    box-shadow: var(--ae-glass-highlight), var(--ae-glass-shadow);
 }
 
 .summary-card .label {
@@ -63,7 +65,7 @@
     align-items: center;
     margin-bottom: 1rem;
     padding-bottom: 0.5rem;
-    border-bottom: 1px solid var(--card-border);
+    border-bottom: 0.5px solid var(--ae-glass-hairline);
 }
 
 .section-title {
@@ -89,9 +91,9 @@
     font-weight: 700;
     padding: 0.25rem 0.6rem;
     border-radius: 4px;
-    background: var(--bg-elevated);
+    background: var(--ae-glass-inset);
     color: var(--text-primary);
-    border: 1px solid var(--card-border);
+    border: 0.5px solid var(--ae-glass-hairline);
 }
 
 /* --- LIVE AGENT TASK QUEUE --- */
@@ -130,8 +132,8 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    background: var(--bg-elevated);
-    border: 1px solid var(--card-border);
+    background: var(--ae-glass-inset);
+    border: 0.5px solid var(--ae-glass-hairline);
     padding: 3px 8px;
     border-radius: 6px;
     font-size: 0.75rem;
@@ -243,4 +245,17 @@ html.motion-ready .pulse-dot.unhealthy::after {
     display: flex;
     align-items: center;
     gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .summary-card {
+        transition: none;
+    }
+    .summary-card:hover {
+        transform: none;
+    }
+    html.motion-ready .pulse-indicator,
+    html.motion-ready .pulse-dot.unhealthy::after {
+        animation: none;
+    }
 }
