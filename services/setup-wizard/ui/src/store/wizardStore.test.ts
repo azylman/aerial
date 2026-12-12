@@ -836,4 +836,23 @@ describe('wizardStore', () => {
     expect(window.localStorage.getItem('aerial-setup-addon-drafts')).toBeNull();
     expect(useWizardStore.getState().addonDrafts).toEqual({});
   });
+
+  it('tracks navigationDirection on forward, backward, and same-step transitions', () => {
+    useWizardStore.setState({ currentStep: 1, navigationDirection: 'forward' });
+
+    useWizardStore.getState().setStep(4);
+    expect(useWizardStore.getState().currentStep).toBe(4);
+    expect(useWizardStore.getState().navigationDirection).toBe('forward');
+
+    useWizardStore.getState().setStep(2);
+    expect(useWizardStore.getState().currentStep).toBe(2);
+    expect(useWizardStore.getState().navigationDirection).toBe('backward');
+
+    // Re-selecting the current step preserves the last direction.
+    useWizardStore.getState().setStep(2);
+    expect(useWizardStore.getState().navigationDirection).toBe('backward');
+
+    useWizardStore.getState().setStep(5);
+    expect(useWizardStore.getState().navigationDirection).toBe('forward');
+  });
 });

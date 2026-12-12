@@ -51,7 +51,6 @@ export function TopChrome() {
     );
 
   const isConnected = status?.mode === 'day2';
-  const statusLabel = isConnected ? 'Connected' : 'Setting up';
 
   return (
     <header className="top-chrome">
@@ -110,10 +109,12 @@ export function TopChrome() {
       </div>
 
       <div className="chrome-right" role="toolbar" aria-label="Setup controls">
-        <span className="status-pill" data-state={isConnected ? 'connected' : 'setup'} aria-live="polite">
-          <span className="status-dot" aria-hidden="true" />
-          <span>{statusLabel}</span>
-        </span>
+        {isConnected ? (
+          <span className="status-pill" data-state="connected" aria-live="polite">
+            <span className="status-dot" aria-hidden="true" />
+            <span>Connected</span>
+          </span>
+        ) : null}
         <button
           type="button"
           className="icon-btn"
