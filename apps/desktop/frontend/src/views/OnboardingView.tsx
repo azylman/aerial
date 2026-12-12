@@ -66,6 +66,7 @@ export default function OnboardingView({
 
   return (
     <main className="onboarding-shell">
+      <div className="window-drag-region" aria-hidden="true" />
       <div className="onboarding-content">
         <div className="onboarding-brand">{ONBOARDING_LOGO}</div>
         <h1 className="onboarding-title">
