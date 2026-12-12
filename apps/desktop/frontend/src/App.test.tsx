@@ -125,7 +125,54 @@ describe('Aerial Desktop Popover View', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Quit Aerial/i }));
     await waitFor(() => {
-      expect(bridge.quit).toHaveBeenCalledTimes(1);
+      expect(bridge.stopAndQuit).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('hydrates busyAction from snapshot, supports cancel, and renders/dismisses update banner', async () => {
+    const { bridge } = createMockBridge(
+      { state: 'starting' },
+      { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
+      undefined,
+      {
+        status: { state: 'starting' },
+        profile: 'standard',
+        supports_resource_profile: true,
+        setup_complete: false,
+        active_op: 'install',
+        progress: {
+          stage: 'downloading',
+          percent: 40,
+          downloaded: 400_000_000,
+          total: 1_000_000_000,
+          message: 'Downloading runtime...',
+        },
+      },
+    );
+    bridge.checkForUpdate = vi.fn(async () => ({
+      current_version: 'v0.2.0',
+      latest_version: 'v0.3.0',
+      release_url: 'https://github.com/azylman/aerial/releases/tag/v0.3.0',
+      update_available: true,
+    }));
+
+    render(<App bridge={bridge} />);
+
+    expect(await screen.findByText(/Update available: v0\.3\.0/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    await waitFor(() => {
+      expect(bridge.openURL).toHaveBeenCalledWith(
+        'https://github.com/azylman/aerial/releases/tag/v0.3.0',
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss update' }));
+    expect(screen.queryByText(/Update available/)).toBeNull();
+
+    const cancelBtn = screen.getByRole('button', { name: 'Cancel' });
+    fireEvent.click(cancelBtn);
+    await waitFor(() => {
+      expect(bridge.cancelOperation).toHaveBeenCalledTimes(1);
     });
   });
 

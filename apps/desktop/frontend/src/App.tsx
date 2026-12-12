@@ -496,7 +496,7 @@ export function App({
         <button
           type="button"
           className="popover-menu-item"
-          onClick={() => void openLink('quit Aerial', () => bridge.quit())}
+          onClick={() => void openLink('quit Aerial', () => bridge.stopAndQuit())}
         >
           <span>Quit Aerial</span>
           <span className="menu-shortcut" aria-hidden="true">⌘Q</span>
