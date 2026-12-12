@@ -69,14 +69,18 @@ const ADDON_SHORT_TITLES: Readonly<Record<string, string>> = {
 };
 
 const SUBSTEP_CHECK_ICON = (
-  <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-    <path
-      d="M2.5 6.2L4.9 8.6L9.5 3.4"
-      stroke="currentColor"
-      strokeWidth="2.1"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
+  <svg
+    width="11"
+    height="11"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.75"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M20 6L9 17l-5-5" />
   </svg>
 );
 

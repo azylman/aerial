@@ -12,7 +12,7 @@ const GITHUB_HERO_ICON = (
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
-    strokeWidth="1.8"
+    strokeWidth="1.75"
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden="true"
@@ -26,19 +26,17 @@ const CONNECTED_CHECK_ICON = (
   <svg
     width="20"
     height="20"
-    viewBox="0 0 20 20"
+    viewBox="0 0 24 24"
     fill="none"
+    stroke="currentColor"
+    strokeWidth="1.75"
+    strokeLinecap="round"
+    strokeLinejoin="round"
     aria-hidden="true"
     className="repo-connected-icon"
   >
-    <circle cx="10" cy="10" r="8.5" stroke="currentColor" strokeWidth="1.6" />
-    <path
-      d="M6.2 10.3L8.8 12.9L13.8 7.5"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
+    <circle cx="12" cy="12" r="9.5" />
+    <path d="M8 12.3L10.8 15.1L16.5 9" />
   </svg>
 );
 
@@ -53,7 +51,7 @@ type BootstrapState =
   | { kind: 'done'; actions: string[] };
 
 const MINI_CHECK_ICON = (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M20 6L9 17l-5-5" />
   </svg>
 );
