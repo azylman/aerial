@@ -33,6 +33,7 @@ function createMockBridge(
     onProgress: (progress: ProgressEvent | null) => void;
     onProfile: (profile: ResourceProfile) => void;
     onSnapshot?: (snapshot: ServiceSnapshot) => void;
+    onLog?: (line: string) => void;
   } | null = null;
 
   const snapshot: ServiceSnapshot = initialSnapshot ?? {
@@ -86,6 +87,7 @@ function createMockBridge(
     emitStatus: (status: VMStatus) => handlers?.onStatus(status),
     emitProfile: (profile: ResourceProfile) => handlers?.onProfile(profile),
     emitSnapshot: (snap: ServiceSnapshot) => handlers?.onSnapshot?.(snap),
+    emitLog: (line: string) => handlers?.onLog?.(line),
   };
 }
 
@@ -339,6 +341,39 @@ describe('Aerial Desktop Settings View', () => {
 
     expect(await screen.findByRole('heading', { name: 'Aerial Settings' })).toBeTruthy();
     expect(screen.queryByText('Resource Profile')).toBeNull();
+  });
+
+  it('streams live vm:log lines into open LogDrawer and caps stored lines at 500', async () => {
+    const { bridge, emitLog } = createMockBridge({ state: 'starting' });
+    render(<App bridge={bridge} view="settings" />);
+
+    expect(await screen.findByRole('heading', { name: 'Aerial Settings' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'View Logs' }));
+    await waitFor(() => {
+      expect(screen.getByText(/aerial ready/)).toBeTruthy();
+    });
+
+    act(() => {
+      emitLog('[12:01:00] [vm] Booting VM');
+      emitLog('');
+    });
+
+    expect(screen.getByText(/\[12:01:00\] \[vm\] Booting VM/)).toBeTruthy();
+
+    act(() => {
+      for (let i = 0; i < 510; i++) {
+        emitLog(`[12:02:00] [health] line-${i}`);
+      }
+    });
+
+    const logsState = useDesktopStore.getState().logsState;
+    expect(logsState.kind).toBe('ready');
+    if (logsState.kind === 'ready') {
+      expect(logsState.lines).toHaveLength(500);
+      expect(logsState.lines[0]).toBe('[12:02:00] [health] line-10');
+      expect(logsState.lines[499]).toBe('[12:02:00] [health] line-509');
+    }
   });
 });
 

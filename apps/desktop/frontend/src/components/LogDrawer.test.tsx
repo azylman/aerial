@@ -177,4 +177,46 @@ describe('LogDrawer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show in Finder' }));
     expect(onOpenLogFolder).toHaveBeenCalledTimes(1);
   });
+
+  it('pauses auto-scroll when user scrolls up and resumes when scrolled back near bottom', () => {
+    let fakeScrollHeight = 500;
+    const fakeClientHeight = 200;
+    vi.spyOn(HTMLPreElement.prototype, 'scrollHeight', 'get').mockImplementation(
+      () => fakeScrollHeight,
+    );
+    vi.spyOn(HTMLPreElement.prototype, 'clientHeight', 'get').mockImplementation(
+      () => fakeClientHeight,
+    );
+
+    useDesktopStore.getState().setLogsOpen(true);
+    const { container } = render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
+
+    act(() => {
+      useDesktopStore.getState().appendLogLine('[12:00:00] [install] first');
+    });
+
+    const pre = container.querySelector('pre.log-output') as HTMLPreElement;
+    expect(pre).not.toBeNull();
+    expect(pre.scrollTop).toBe(500);
+
+    // User scrolls up away from the bottom (500 - 200 - 100 = 200 > 24).
+    pre.scrollTop = 100;
+    fireEvent.scroll(pre);
+
+    fakeScrollHeight = 560;
+    act(() => {
+      useDesktopStore.getState().appendLogLine('[12:00:01] [install] second');
+    });
+    expect(pre.scrollTop).toBe(100);
+
+    // User scrolls back within 24px of the bottom (560 - 200 - 340 = 20 <= 24).
+    pre.scrollTop = 340;
+    fireEvent.scroll(pre);
+
+    fakeScrollHeight = 620;
+    act(() => {
+      useDesktopStore.getState().appendLogLine('[12:00:02] [install] third');
+    });
+    expect(pre.scrollTop).toBe(620);
+  });
 });

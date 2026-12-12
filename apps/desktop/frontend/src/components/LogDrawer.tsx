@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useDesktopStore } from '../store/desktopStore';
 
+const STICK_TO_BOTTOM_THRESHOLD_PX = 24;
+
 export interface LogDrawerProps {
   readonly onRefresh: () => void;
   readonly onClose: () => void;
@@ -16,6 +18,7 @@ export default function LogDrawer({
 }: LogDrawerProps) {
   const logsState = useDesktopStore((s) => s.logsState);
   const logOutputRef = useRef<HTMLPreElement>(null);
+  const isPinnedToBottomRef = useRef(true);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const diagTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
@@ -36,12 +39,25 @@ export default function LogDrawer({
   }, []);
 
   useEffect(() => {
-    if (logsState.kind !== 'ready') return;
+    if (logsState.kind !== 'ready') {
+      isPinnedToBottomRef.current = true;
+      return;
+    }
+    if (!isPinnedToBottomRef.current) {
+      return;
+    }
     const el = logOutputRef.current;
     if (el) {
       el.scrollTop = el.scrollHeight;
     }
   }, [logsState]);
+
+  const handleLogScroll = () => {
+    const el = logOutputRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.clientHeight - el.scrollTop;
+    isPinnedToBottomRef.current = distanceFromBottom <= STICK_TO_BOTTOM_THRESHOLD_PX;
+  };
 
   const canCopy = logsState.kind === 'ready' && logsState.lines.length > 0;
 
@@ -142,7 +158,11 @@ export default function LogDrawer({
           {logsState.message}
         </p>
       ) : logsState.kind === 'ready' && logsState.lines.length > 0 ? (
-        <pre ref={logOutputRef} className="log-output tabular-nums">
+        <pre
+          ref={logOutputRef}
+          className="log-output tabular-nums"
+          onScroll={handleLogScroll}
+        >
           {logsState.lines.join('\n')}
         </pre>
       ) : (

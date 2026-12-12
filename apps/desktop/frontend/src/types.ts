@@ -101,5 +101,6 @@ export interface DesktopBridge {
     onProgress: (progress: ProgressEvent | null) => void;
     onProfile: (profile: ResourceProfile) => void;
     onSnapshot?: (snapshot: ServiceSnapshot) => void;
+    onLog?: (line: string) => void;
   }) => () => void;
 }
