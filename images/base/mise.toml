@@ -1,7 +1,7 @@
 # Declarative CLI tool versions for images/base/toolchain.Dockerfile.
 # Tracked natively by Renovate's built-in `mise` manager.
 [tools]
-helm = "4.3.2"
+helm = "4.3.3"
 bazelisk = "1.31.0"
 buildifier = "10.2.0"
 "github:stripe/link-cli" = { version = "1.7.1", version_prefix = "@stripe/link-cli@", rename_exe = "link-cli", platforms = { linux-x64 = { asset_pattern = "link-cli-linux-x64" }, linux-arm64 = { asset_pattern = "link-cli-linux-arm64" } } }
