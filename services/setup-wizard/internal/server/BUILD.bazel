@@ -24,6 +24,7 @@ go_library(
     deps = [
         "//pkg/githubauth",
         "//pkg/httpkit",
+        "//pkg/oauthpage",
         "//pkg/sanitizer",
         "//services/setup-wizard/internal/addons",
         "//services/setup-wizard/internal/clilogin",
