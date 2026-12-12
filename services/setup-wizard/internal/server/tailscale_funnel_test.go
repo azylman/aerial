@@ -26,9 +26,16 @@ func TestServer_TailscaleFunnelAddon(t *testing.T) {
 	assert.Contains(t, statusSecretKeys(), "TAILSCALE_AUTHKEY")
 
 	inf := &fakeInfisical{projectID: "proj-1", stored: map[string]string{}}
+	gh := &fakeGitHubApp{
+		pr: githubapp.PRResult{DirectCommit: true, HTMLURL: "https://github.com/acme/aerial-config/commit/abc"},
+	}
 	s := NewServer(Deps{
-		Infisical:          inf,
-		InfisicalProjectID: "proj-1",
+		Infisical:               inf,
+		InfisicalProjectID:      "proj-1",
+		GitHubApp:               gh,
+		GitHubAppID:             1,
+		GitHubAppInstallationID: 2,
+		GitHubAppPrivateKeyPEM:  "pem",
 	})
 
 	// tailscale-funnel must not appear in GET /api/addons catalog.
@@ -37,15 +44,18 @@ func TestServer_TailscaleFunnelAddon(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.NotContains(t, rec.Body.String(), "tailscale-funnel")
 
-	// Valid request succeeds, stores secret, and never echoes secret value.
+	// Valid request succeeds, stores secret, commits manifest, and never echoes secret value.
 	rec = httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/tailscale-funnel", map[string]any{
-		"hostname": "my-edge",
-		"secrets":  map[string]string{"TAILSCALE_AUTHKEY": testPlaceholderAuthKey},
+		"hostname":          "my-edge",
+		"config_repo_owner": "acme",
+		"config_repo_name":  "aerial-config",
+		"secrets":           map[string]string{"TAILSCALE_AUTHKEY": testPlaceholderAuthKey},
 	}))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, testPlaceholderAuthKey, inf.stored["TAILSCALE_AUTHKEY"])
 	assert.NotContains(t, rec.Body.String(), testPlaceholderAuthKey)
+	assert.NotContains(t, rec.Body.String(), `"pr_skipped"`)
 
 	// Validation errors return 400.
 	badCases := []struct {
@@ -166,11 +176,22 @@ func TestServer_TailscaleFunnelAddon_ForceSyncExternalSecret(t *testing.T) {
 	t.Run("triggers force-sync after saving tailscale authkey", func(t *testing.T) {
 		t.Parallel()
 		inf := &fakeInfisical{projectID: "proj-1", stored: map[string]string{}}
-		k8s := &fakeK8s{}
+		k8s := &fakeK8s{
+			modeInfo: k8sboot.ModeInfo{ConfigRepoURL: "https://github.com/acme/aerial-config.git"},
+			fluxGitHubAppSecret: map[string][]byte{
+				"githubAppID":             []byte("11"),
+				"githubAppInstallationID": []byte("22"),
+				"githubAppPrivateKey":     []byte("pem-from-flux"),
+			},
+		}
+		gh := &fakeGitHubApp{
+			pr: githubapp.PRResult{DirectCommit: true, HTMLURL: "https://github.com/acme/aerial-config/commit/abc"},
+		}
 		s := NewServer(Deps{
 			Infisical:          inf,
 			InfisicalProjectID: "proj-1",
 			K8s:                k8s,
+			GitHubApp:          gh,
 		})
 
 		rec := httptest.NewRecorder()
@@ -185,11 +206,23 @@ func TestServer_TailscaleFunnelAddon_ForceSyncExternalSecret(t *testing.T) {
 	t.Run("ignores force-sync error as best effort", func(t *testing.T) {
 		t.Parallel()
 		inf := &fakeInfisical{projectID: "proj-1", stored: map[string]string{}}
-		k8s := &fakeK8s{forceSyncErr: errors.New("externalsecrets.external-secrets.io \"tailscale-funnel-secret\" not found")}
+		k8s := &fakeK8s{
+			forceSyncErr: errors.New("externalsecrets.external-secrets.io \"tailscale-funnel-secret\" not found"),
+			modeInfo:     k8sboot.ModeInfo{ConfigRepoURL: "https://github.com/acme/aerial-config.git"},
+			fluxGitHubAppSecret: map[string][]byte{
+				"githubAppID":             []byte("11"),
+				"githubAppInstallationID": []byte("22"),
+				"githubAppPrivateKey":     []byte("pem-from-flux"),
+			},
+		}
+		gh := &fakeGitHubApp{
+			pr: githubapp.PRResult{DirectCommit: true, HTMLURL: "https://github.com/acme/aerial-config/commit/abc"},
+		}
 		s := NewServer(Deps{
 			Infisical:          inf,
 			InfisicalProjectID: "proj-1",
 			K8s:                k8s,
+			GitHubApp:          gh,
 		})
 
 		rec := httptest.NewRecorder()
@@ -304,4 +337,59 @@ func TestServer_ConfigureAddon_ReconcileFluxGitRepository(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Empty(t, k8s.reconcileFluxCalls)
 	})
+}
+
+func TestServer_TailscaleFunnelAddon_RequiresRepositorySetup(t *testing.T) {
+	t.Parallel()
+
+	inf := &fakeInfisical{projectID: "proj-1", stored: map[string]string{}}
+	s := NewServer(Deps{
+		Infisical:          inf,
+		InfisicalProjectID: "proj-1",
+		GitHubAppID:        42,
+	})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/tailscale-funnel", map[string]any{
+		"hostname": "my-edge",
+		"secrets":  map[string]string{"TAILSCALE_AUTHKEY": testPlaceholderAuthKey},
+	}))
+	require.Equal(t, http.StatusPreconditionFailed, rec.Code)
+	body := rec.Body.String()
+	assert.Contains(t, body, "github_installation_id")
+	assert.Contains(t, body, "github_private_key_pem")
+	assert.Contains(t, body, "config_repo_owner")
+	assert.Contains(t, body, "config_repo_name")
+	assert.NotContains(t, body, "github_app_id")
+	assert.NotContains(t, body, `"pr_skipped"`)
+}
+
+func TestServer_FluxGitHubAppFallback(t *testing.T) {
+	t.Parallel()
+
+	k8s := &fakeK8s{
+		modeInfo: k8sboot.ModeInfo{
+			Mode:          k8sboot.ModeDay2,
+			ConfigRepoURL: "https://github.com/acme/aerial-config.git",
+		},
+		fluxGitHubAppSecret: map[string][]byte{
+			"githubAppID":             []byte("777"),
+			"githubAppInstallationID": []byte("888"),
+			"githubAppPrivateKey":     []byte("PEM-FROM-FLUX-SECRET"),
+		},
+	}
+	s := NewServer(Deps{K8s: k8s})
+
+	resolved := s.resolvePRParams(t.Context(), configPRParams{})
+	assert.Equal(t, int64(777), resolved.AppID)
+	assert.Equal(t, int64(888), resolved.InstallationID)
+	assert.Equal(t, "PEM-FROM-FLUX-SECRET", resolved.PrivateKeyPEM)
+	assert.Equal(t, "acme", resolved.Owner)
+	assert.Equal(t, "aerial-config", resolved.Repo)
+	assert.True(t, resolved.isConfigured())
+
+	fresh := NewServer(Deps{K8s: k8s})
+	appID, pem := fresh.resolveStoredGitHubAppCreds(t.Context())
+	assert.Equal(t, int64(777), appID)
+	assert.Equal(t, "PEM-FROM-FLUX-SECRET", pem)
 }

@@ -112,9 +112,10 @@ export default function FunnelStep() {
 
   const isConfigured = isConfiguredOnServer || savedLocally;
   const isCollapsedSaved = isConfigured && !editing;
+  const prSkipped = submitState.kind === 'success' && Boolean(submitState.response.pr_skipped);
   const keyValidation: KeyValidation = validateTailscaleAuthKey(authKey);
   const effectiveHostname = hostname.trim() || DEFAULT_HOSTNAME;
-  const webhookSync = useWebhookSync(apiClient, isCollapsedSaved);
+  const webhookSync = useWebhookSync(apiClient, isCollapsedSaved && !prSkipped);
   const shouldPollInfisical = status?.infisical_ready === false && !isConfigured;
 
   useEffect(() => {
@@ -219,7 +220,9 @@ export default function FunnelStep() {
         response,
         message: successMessage,
       });
-      webhookSync.triggerSync();
+      if (!response.pr_skipped) {
+        webhookSync.triggerSync();
+      }
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 503) {
         setSubmitState({
@@ -349,10 +352,12 @@ export default function FunnelStep() {
               ) : null
             ) : null}
 
-            <WebhookSyncStatus
-              state={webhookSync.state}
-              onRetry={() => webhookSync.triggerSync()}
-            />
+            {!prSkipped ? (
+              <WebhookSyncStatus
+                state={webhookSync.state}
+                onRetry={() => webhookSync.triggerSync()}
+              />
+            ) : null}
           </>
         ) : (
           <>

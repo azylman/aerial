@@ -740,6 +740,23 @@ func (f *fakeK8s) GetWizardState(_ context.Context) (map[string]string, error) {
 	return out, nil
 }
 
+func (f *fakeK8s) GetFluxGitHubAppSecret(_ context.Context) (map[string]string, error) {
+	if f.getFluxGitHubAppErr != nil {
+		return nil, f.getFluxGitHubAppErr
+	}
+	if f.err != nil {
+		return nil, f.err
+	}
+	if len(f.fluxGitHubAppSecret) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]string, len(f.fluxGitHubAppSecret))
+	for k, v := range f.fluxGitHubAppSecret {
+		out[k] = string(v)
+	}
+	return out, nil
+}
+
 func TestServer_StatusClusterIDInfisicalReadyAndDay2Authority(t *testing.T) {
 	t.Parallel()
 
