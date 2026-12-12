@@ -35,7 +35,7 @@ const (
 	defaultInfisicalURL        = "http://infisical.default.svc.cluster.local:8080"
 	defaultEriRestateHealthURL = "http://eri-restate-health.default.svc.cluster.local:4028"
 	defaultEriURL              = "http://eri.aerial"
-	defaultGoogleMCPURL        = "http://google-mcp.aerial:8000"
+	defaultGoogleMCPURL        = "http://google-mcp.default.svc.cluster.local:8000"
 	defaultCorePinURL          = "https://raw.githubusercontent.com/azylman/aerial/image-tags/core-images.json"
 )
 

@@ -70,6 +70,7 @@ func TestBuildDeps_EnvParsing(t *testing.T) {
 	assert.Equal(t, int64(42), deps.GitHubAppID)
 	assert.Equal(t, int64(77), deps.GitHubAppInstallationID)
 	assert.Equal(t, "PEM-VALUE", deps.GitHubAppPrivateKeyPEM)
+	assert.Equal(t, "http://google-mcp.default.svc.cluster.local:8000", deps.GoogleMCPBaseURL)
 	assert.NotNil(t, deps.LookupFunnelHost)
 	assert.Equal(t, ":8090", resolveAddr(func(string) string { return "" }))
 	assert.Equal(t, "127.0.0.1:9000", resolveAddr(func(string) string { return "127.0.0.1:9000" }))
@@ -90,4 +91,14 @@ func TestBuildDeps_EnvParsing(t *testing.T) {
 	assert.Equal(t, 0, exitCode)
 	exitOnErr(errors.New("fatal"), func(code int) { exitCode = code })
 	assert.Equal(t, 1, exitCode)
+}
+
+func TestBuildDeps_GoogleMCPURLOverride(t *testing.T) {
+	t.Parallel()
+
+	env := map[string]string{
+		"GOOGLE_MCP_URL": "http://custom-google-mcp.local:9000",
+	}
+	deps := buildDeps(func(k string) string { return env[k] }, nil, nil)
+	assert.Equal(t, "http://custom-google-mcp.local:9000", deps.GoogleMCPBaseURL)
 }
