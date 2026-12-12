@@ -470,7 +470,7 @@ func safeRelativeURL(raw string) string {
 	if !strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, "//") {
 		return ""
 	}
-	if strings.ContainsAny(trimmed, "\r\n") {
+	if strings.ContainsAny(trimmed, "\r\n\\") {
 		return ""
 	}
 	return trimmed
@@ -485,7 +485,7 @@ func safeReturnURL(raw string) template.URL {
 		return ""
 	}
 	for _, r := range trimmed {
-		if unicode.IsControl(r) || unicode.IsSpace(r) {
+		if unicode.IsControl(r) || unicode.IsSpace(r) || r == '\\' {
 			return ""
 		}
 	}

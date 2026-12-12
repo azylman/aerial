@@ -335,6 +335,10 @@ func TestWriteSuccess_PopupModeAndSafeReturnURL(t *testing.T) {
 			returnURL: "//evil.example/phish",
 		},
 		{
+			name:      "rejects leading backslash",
+			returnURL: `/\evil.example/phish`,
+		},
+		{
 			name:      "rejects malformed discord path",
 			returnURL: "discord://discord.com/channels/123/456",
 		},
