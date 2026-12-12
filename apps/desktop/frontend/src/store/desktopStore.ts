@@ -8,6 +8,7 @@ import type {
   VMState,
   VMStatus,
   VersionInfo,
+  WizardSummary,
 } from '../types';
 
 function isTerminalForOp(op: string | null, state: VMState): boolean {
@@ -34,6 +35,8 @@ export interface DesktopState {
   statusLoaded: boolean;
   profile: ResourceProfile;
   supportsResourceProfile: boolean;
+  setupComplete: boolean;
+  wizard: WizardSummary | null;
   versionInfo: VersionInfo | null;
   prefs: DesktopPrefs;
   progress: ProgressEvent | null;
@@ -69,6 +72,8 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
   statusLoaded: false,
   profile: 'standard',
   supportsResourceProfile: true,
+  setupComplete: false,
+  wizard: null,
   versionInfo: null,
   prefs: INITIAL_PREFS,
   progress: null,
@@ -94,6 +99,8 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
       statusLoaded: true,
       profile: snapshot.profile,
       supportsResourceProfile: snapshot.supports_resource_profile,
+      setupComplete: snapshot.setup_complete,
+      wizard: snapshot.wizard ?? null,
       progress: snapshot.progress ?? null,
       busyAction: activeOp,
       hydratedBusy: activeOp !== null,
@@ -118,6 +125,8 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
       statusLoaded: false,
       profile: 'standard',
       supportsResourceProfile: true,
+      setupComplete: false,
+      wizard: null,
       versionInfo: null,
       prefs: INITIAL_PREFS,
       progress: null,

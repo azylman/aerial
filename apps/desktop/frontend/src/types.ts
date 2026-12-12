@@ -2,6 +2,8 @@ export type VMState = 'not_installed' | 'stopped' | 'starting' | 'running' | 'er
 
 export type ResourceProfile = 'standard' | 'compact';
 
+export type DesktopView = 'popover' | 'settings' | 'onboarding';
+
 export interface VersionInfo {
   readonly desktop_version: string;
   readonly vm_version: string;
@@ -44,10 +46,19 @@ export interface ProgressEvent {
   readonly started_at?: number;
 }
 
+export interface WizardSummary {
+  readonly discord_channel_url?: string;
+  readonly discord_web_url?: string;
+  readonly discord_channel_name?: string;
+  readonly connected_apps?: readonly string[];
+}
+
 export interface ServiceSnapshot {
   readonly status: VMStatus;
   readonly profile: ResourceProfile;
   readonly supports_resource_profile: boolean;
+  readonly setup_complete: boolean;
+  readonly wizard?: WizardSummary;
   readonly progress?: ProgressEvent;
   readonly active_op?: string;
 }
@@ -67,6 +78,8 @@ export interface DesktopBridge {
   reset: () => Promise<void>;
   openSetupWizard: () => Promise<string>;
   openConsole: () => Promise<string>;
+  openDiscord: () => Promise<string>;
+  openConnections: () => Promise<string>;
   getLogs: (lines: number) => Promise<readonly string[]>;
   setResourceProfile: (profile: ResourceProfile) => Promise<void>;
   getVersionInfo: () => Promise<VersionInfo>;
@@ -74,6 +87,8 @@ export interface DesktopBridge {
   cancelOperation: () => Promise<boolean>;
   getPreferences: () => Promise<DesktopPrefs>;
   setPreferences: (prefs: DesktopPrefs) => Promise<DesktopPrefs>;
+  showSettings: () => Promise<void>;
+  showOnboarding: () => Promise<void>;
   hide: () => Promise<void>;
   quit: () => Promise<void>;
   stopAndQuit: () => Promise<void>;
@@ -85,5 +100,6 @@ export interface DesktopBridge {
     onStatus: (status: VMStatus) => void;
     onProgress: (progress: ProgressEvent | null) => void;
     onProfile: (profile: ResourceProfile) => void;
+    onSnapshot?: (snapshot: ServiceSnapshot) => void;
   }) => () => void;
 }

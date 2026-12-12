@@ -90,48 +90,49 @@ export default function LogDrawer({
   };
 
   return (
-    <section className="card log-drawer" aria-label="VM Logs">
+    <section className="card log-drawer" aria-label="Activity Logs">
       <div className="log-drawer-header">
-        <h2 className="section-title">Cluster Logs</h2>
-        <div className="log-drawer-actions">
+        <h3 className="group-heading">Activity Logs</h3>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          aria-label="Close logs"
+          onClick={onClose}
+        >
+          Done
+        </button>
+      </div>
+
+      <div className="log-toolbar" role="toolbar" aria-label="Log actions">
+        <button
+          type="button"
+          className="btn btn-sm"
+          disabled={!canCopy}
+          onClick={() => {
+            void handleCopy();
+          }}
+        >
+          {copied ? 'Copied' : 'Copy Logs'}
+        </button>
+        {onCopyDiagnostics ? (
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
-            disabled={!canCopy}
+            className="btn btn-sm"
             onClick={() => {
-              void handleCopy();
+              void handleCopyDiagnostics();
             }}
           >
-            {copied ? 'Copied' : 'Copy'}
+            {diagCopied ? 'Copied' : 'Copy Diagnostics'}
           </button>
-          {onCopyDiagnostics ? (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => {
-                void handleCopyDiagnostics();
-              }}
-            >
-              {diagCopied ? 'Copied' : 'Diagnostics'}
-            </button>
-          ) : null}
-          {onOpenLogFolder ? (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenLogFolder}>
-              Folder
-            </button>
-          ) : null}
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onRefresh}>
-            Refresh
+        ) : null}
+        {onOpenLogFolder ? (
+          <button type="button" className="btn btn-sm" onClick={onOpenLogFolder}>
+            Show in Finder
           </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-label="Close logs"
-            onClick={onClose}
-          >
-            Close
-          </button>
-        </div>
+        ) : null}
+        <button type="button" className="btn btn-sm" onClick={onRefresh}>
+          Refresh
+        </button>
       </div>
 
       {logsState.kind === 'loading' ? (

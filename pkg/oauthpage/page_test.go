@@ -64,6 +64,52 @@ func TestFormatProviderLabel(t *testing.T) {
 	}
 }
 
+func TestTranslateScope(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		provider  string
+		scope     string
+		wantLabel string
+		wantIcon  string
+	}{
+		{name: "empty", provider: "google", scope: "   ", wantLabel: "Basic account access", wantIcon: "shield"},
+		{name: "separators only", provider: "x", scope: "...___", wantLabel: "Basic account access", wantIcon: "shield"},
+		{name: "offline.access", provider: "x", scope: "offline.access", wantLabel: "Stay signed in automatically", wantIcon: "refresh"},
+		{name: "offline_access", provider: "google", scope: "offline_access", wantLabel: "Stay signed in automatically", wantIcon: "refresh"},
+		{name: "tweet.read", provider: "x", scope: "tweet.read", wantLabel: "Read posts on X", wantIcon: "message"},
+		{name: "tweet.write", provider: "x", scope: "tweet.write", wantLabel: "Post on X", wantIcon: "message"},
+		{name: "dm.read", provider: "x", scope: "dm.read", wantLabel: "Read direct messages", wantIcon: "mail"},
+		{name: "dm.write", provider: "x", scope: "dm.write", wantLabel: "Send direct messages", wantIcon: "mail"},
+		{name: "users.read", provider: "x", scope: "users.read", wantLabel: "View your profile", wantIcon: "user"},
+		{name: "openid", provider: "google", scope: "openid", wantLabel: "Verify your identity", wantIcon: "shield"},
+		{name: "email", provider: "google", scope: "email", wantLabel: "View your email address", wantIcon: "mail"},
+		{name: "gmail readonly url", provider: "google", scope: "https://www.googleapis.com/auth/gmail.readonly", wantLabel: "Read your Gmail messages", wantIcon: "mail"},
+		{name: "gmail send", provider: "google", scope: "gmail.send", wantLabel: "Send email via Gmail", wantIcon: "mail"},
+		{name: "gmail modify", provider: "google", scope: "https://www.googleapis.com/auth/gmail.modify", wantLabel: "Read and modify Gmail messages", wantIcon: "mail"},
+		{name: "gmail compose", provider: "google", scope: "gmail.compose", wantLabel: "Compose and send Gmail messages", wantIcon: "mail"},
+		{name: "gmail full access", provider: "google", scope: "https://mail.google.com/", wantLabel: "Full access to your Gmail (read, send, delete)", wantIcon: "mail"},
+		{name: "calendar readonly", provider: "google", scope: "calendar.readonly", wantLabel: "View your Google Calendar", wantIcon: "calendar"},
+		{name: "calendar write", provider: "google", scope: "https://www.googleapis.com/auth/calendar.events", wantLabel: "View and edit your Google Calendar", wantIcon: "calendar"},
+		{name: "drive readonly", provider: "google", scope: "drive.readonly", wantLabel: "View your Google Drive files", wantIcon: "folder"},
+		{name: "drive metadata readonly", provider: "google", scope: "drive.metadata.readonly", wantLabel: "View Google Drive file metadata", wantIcon: "folder"},
+		{name: "drive file", provider: "google", scope: "https://www.googleapis.com/auth/drive.file", wantLabel: "Access Google Drive files this app creates or opens", wantIcon: "folder"},
+		{name: "tasks readonly", provider: "google", scope: "tasks.readonly", wantLabel: "View your Google Tasks", wantIcon: "check"},
+		{name: "tasks write", provider: "google", scope: "https://www.googleapis.com/auth/tasks", wantLabel: "View and manage Google Tasks", wantIcon: "check"},
+		{name: "fallback capitalization", provider: "custom", scope: "repo:status_check", wantLabel: "Repo Status Check", wantIcon: "shield"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gotLabel, gotIcon := oauthpage.TranslateScope(tc.provider, tc.scope)
+			assert.Equal(t, tc.wantLabel, gotLabel)
+			assert.Equal(t, tc.wantIcon, gotIcon)
+		})
+	}
+}
+
 func TestWantsHTML(t *testing.T) {
 	t.Parallel()
 
@@ -104,7 +150,7 @@ func TestWriteStart_DefaultsAndSecurityHeaders(t *testing.T) {
 		Provider:   "google",
 		Account:    "work@example.com",
 		ActionPath: "/oauth/google/start",
-		Scopes:     []string{"calendar.readonly", "  ", "gmail.send"},
+		Scopes:     []string{"calendar.readonly", "  ", "gmail.send", "drive.readonly", "tasks.readonly"},
 	})
 
 	assert.Equal(t, http.StatusOK, rec.Code)
@@ -127,15 +173,71 @@ func TestWriteStart_DefaultsAndSecurityHeaders(t *testing.T) {
 
 	body := rec.Body.String()
 	assert.Contains(t, body, `nonce="`+nonce+`"`)
+	assert.NotContains(t, body, `style="`)
+	assert.NotContains(t, body, `class="topbar"`)
+	assert.Contains(t, body, `class="pair-mark"`)
 	assert.Contains(t, body, "Connect Google")
 	assert.Contains(t, body, "work@example.com")
 	assert.Contains(t, body, `method="POST" action="/oauth/google/start"`)
+	assert.Contains(t, body, "View your Google Calendar")
+	assert.Contains(t, body, "Send email via Gmail")
+	assert.Contains(t, body, "<summary>Technical details</summary>")
 	assert.Contains(t, body, "calendar.readonly")
 	assert.Contains(t, body, "gmail.send")
 	assert.Contains(t, body, "Continue with Google")
-	assert.Contains(t, body, "OAuth 2.0 PKCE")
+	assert.NotContains(t, body, "OAuth 2.0 PKCE")
 	assert.NotContains(t, body, "history.replaceState")
+	assert.Contains(t, body, "prefers-reduced-motion: reduce")
 	assert.Equal(t, 1, strings.Count(body, `id="aerial-mark-grad"`))
+}
+
+func TestWriteStart_CombinesXScopes(t *testing.T) {
+	t.Parallel()
+
+	rec := httptest.NewRecorder()
+	oauthpage.WriteStart(rec, http.StatusOK, oauthpage.StartData{
+		Provider: "x",
+		Scopes:   []string{"tweet.read", "tweet.write", "dm.read", "dm.write", "users.read", "offline.access"},
+	})
+	body := rec.Body.String()
+	assert.Contains(t, body, "Read &amp; post on X")
+	assert.Contains(t, body, "Read &amp; send direct messages")
+	assert.Contains(t, body, "View your profile")
+	assert.Contains(t, body, "Stay signed in automatically")
+	assert.NotContains(t, body, `style="`)
+}
+
+func TestWriteStart_ProviderMarks(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		provider string
+		wantSVG  string
+	}{
+		{provider: "x", wantSVG: `M18.244 2.25h3.308`},
+		{provider: "twitter", wantSVG: `M18.244 2.25h3.308`},
+		{provider: "google", wantSVG: `M21.35 11.1h-9.18`},
+		{provider: "github", wantSVG: `M12 2C6.477 2 2 6.484`},
+		{provider: "discord", wantSVG: `M20.317 4.37a19.79`},
+		{provider: "bluesky", wantSVG: `M5.202 3.857C7.954`},
+		{provider: "openai", wantSVG: `M20.66 7a5 5 0 0 1-4.33`},
+		{provider: "anthropic", wantSVG: `M14.3 4h2.9l5.3 16h-3`},
+		{provider: "stripe", wantSVG: `M13.98 10.64c0-.88`},
+		{provider: "custom-app", wantSVG: `>C</text>`},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.provider, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			oauthpage.WriteStart(rec, http.StatusOK, oauthpage.StartData{
+				Provider: tc.provider,
+			})
+			body := rec.Body.String()
+			assert.Contains(t, body, `class="pair-mark"`)
+			assert.Contains(t, body, tc.wantSVG)
+		})
+	}
 }
 
 func TestWriteStart_OmitsDefaultAccountAndInvalidAction(t *testing.T) {
@@ -161,7 +263,7 @@ func TestWriteStart_OmitsDefaultAccountAndInvalidAction(t *testing.T) {
 	assert.NotContains(t, body, "evil.example")
 }
 
-func TestWriteSuccess_HeadersAndQueryScrubbing(t *testing.T) {
+func TestWriteSuccess_HeadersQueryScrubbingAndNoDeadCloseButton(t *testing.T) {
 	t.Parallel()
 
 	rec := httptest.NewRecorder()
@@ -177,8 +279,107 @@ func TestWriteSuccess_HeadersAndQueryScrubbing(t *testing.T) {
 	body := rec.Body.String()
 	assert.Contains(t, body, "GitHub Connected")
 	assert.Contains(t, body, "personal")
-	assert.Contains(t, body, "Close Window")
+	assert.NotContains(t, body, "Close Window")
+	assert.NotContains(t, body, "ae-close-btn")
 	assert.Contains(t, body, "history.replaceState")
+	assert.Contains(t, body, "BroadcastChannel('aerial-oauth')")
+	assert.Contains(t, body, "var popupMode = false;")
+	assert.Contains(t, body, `class="check-path"`)
+	assert.NotContains(t, body, `style="`)
+}
+
+func TestWriteSuccess_PopupModeAndSafeReturnURL(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		popupMode   bool
+		returnURL   string
+		returnLabel string
+		wantHref    string
+		wantLabel   string
+	}{
+		{
+			name:      "discord root deep link",
+			returnURL: "discord://",
+			wantHref:  `href="discord://"`,
+			wantLabel: "Return to Discord",
+		},
+		{
+			name:        "discord channel deep link with custom label",
+			returnURL:   "discord://discord.com/channels/123456789012345678/987654321098765432",
+			returnLabel: "Back to #aerial-dev",
+			wantHref:    `href="discord://discord.com/channels/123456789012345678/987654321098765432"`,
+			wantLabel:   "Back to #aerial-dev",
+		},
+		{
+			name:      "same origin path",
+			returnURL: "/setup?step=done",
+			wantHref:  `href="/setup?step=done"`,
+			wantLabel: "Return to Aerial",
+		},
+		{
+			name:      "popup mode",
+			popupMode: true,
+		},
+		{
+			name:      "rejects javascript scheme",
+			returnURL: "javascript:alert(1)",
+		},
+		{
+			name:      "rejects external https",
+			returnURL: "https://evil.example/phish",
+		},
+		{
+			name:      "rejects protocol relative",
+			returnURL: "//evil.example/phish",
+		},
+		{
+			name:      "rejects leading backslash",
+			returnURL: `/\evil.example/phish`,
+		},
+		{
+			name:      "rejects malformed discord path",
+			returnURL: "discord://discord.com/channels/123/456",
+		},
+		{
+			name:      "rejects crlf in path",
+			returnURL: "/setup\r\nX-Injected: 1",
+		},
+		{
+			name:      "rejects whitespace in url",
+			returnURL: "/setup bad",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			oauthpage.WriteSuccess(rec, http.StatusOK, oauthpage.SuccessData{
+				Provider:    "x",
+				Account:     "aerial",
+				PopupMode:   tc.popupMode,
+				ReturnURL:   tc.returnURL,
+				ReturnLabel: tc.returnLabel,
+			})
+
+			body := rec.Body.String()
+			assert.NotContains(t, body, "#ZgotmplZ")
+			if tc.popupMode {
+				assert.Contains(t, body, "var popupMode = true;")
+				assert.Contains(t, body, "Closing this window automatically...")
+			} else {
+				assert.Contains(t, body, "var popupMode = false;")
+			}
+			if tc.wantHref != "" {
+				assert.Contains(t, body, tc.wantHref)
+				assert.Contains(t, body, tc.wantLabel)
+			} else {
+				assert.NotContains(t, body, `class="btn btn-primary"`)
+			}
+		})
+	}
 }
 
 func TestWriteError_TryAgainURLValidation(t *testing.T) {
@@ -213,6 +414,7 @@ func TestWriteError_TryAgainURLValidation(t *testing.T) {
 			assert.Contains(t, body, "Authorization Failed")
 			assert.Contains(t, body, "state mismatch")
 			assert.Contains(t, body, "history.replaceState")
+			assert.NotContains(t, body, `style="`)
 			if tc.wantLink {
 				assert.Contains(t, body, "Try Again")
 			} else {
