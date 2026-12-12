@@ -218,7 +218,13 @@ func handleOAuthCallback(w http.ResponseWriter, r *http.Request, broker *Broker,
 		return
 	}
 
-	tryAgainURL := oauthStartPath(provider, DefaultAccount)
+	// Only offer a default-account retry link before PKCE state is consumed
+	// when the provider has no named accounts; otherwise the target account is
+	// unknown until ConsumePKCEState succeeds.
+	tryAgainURL := ""
+	if len(pc.Accounts) == 0 {
+		tryAgainURL = oauthStartPath(provider, DefaultAccount)
+	}
 
 	if errCode := strings.TrimSpace(r.URL.Query().Get("error")); errCode != "" {
 		oauthpage.WriteError(w, http.StatusBadRequest, oauthpage.ErrorData{

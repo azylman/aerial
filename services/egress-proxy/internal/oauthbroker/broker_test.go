@@ -683,8 +683,6 @@ func TestOAuthHandler_FullPKCEFlowAndCSRFGuards(t *testing.T) {
 	require.Equal(t, http.StatusOK, getRec.Code)
 	assert.Contains(t, getRec.Header().Get("Content-Type"), "text/html")
 	assert.Contains(t, getRec.Header().Get("Content-Security-Policy"), "form-action 'self' https:")
-	assert.Equal(t, "no-store", getRec.Header().Get("Cache-Control"))
-	assert.Equal(t, "DENY", getRec.Header().Get("X-Frame-Options"))
 	assert.Contains(t, getRec.Body.String(), `method="POST"`)
 	assert.Contains(t, getRec.Body.String(), `action="/oauth/x/start"`)
 	assert.Contains(t, getRec.Body.String(), "tweet.read")

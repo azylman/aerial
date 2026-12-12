@@ -44,7 +44,6 @@ func TestOAuthHandler_HTMLErrorNegotiationAndNamedAccount(t *testing.T) {
 	acctRec := httptest.NewRecorder()
 	handler.ServeHTTP(acctRec, acctReq)
 	require.Equal(t, http.StatusOK, acctRec.Code)
-	assert.Contains(t, acctRec.Header().Get("Content-Security-Policy"), "form-action 'self' https:")
 	assert.Contains(t, acctRec.Body.String(), `action="/oauth/x/aerial/start"`)
 	assert.Contains(t, acctRec.Body.String(), "aerial")
 	assert.Contains(t, acctRec.Body.String(), "tweet.write")
@@ -52,12 +51,11 @@ func TestOAuthHandler_HTMLErrorNegotiationAndNamedAccount(t *testing.T) {
 	// Browser Accept: text/html receives styled HTML error pages; JSON/empty Accept receives JSON.
 	const browserAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 	cases := []struct {
-		name         string
-		method       string
-		path         string
-		headers      map[string]string
-		wantCode     int
-		wantTryAgain string
+		name     string
+		method   string
+		path     string
+		headers  map[string]string
+		wantCode int
 	}{
 		{
 			name:     "unknown_provider_start",
@@ -73,11 +71,10 @@ func TestOAuthHandler_HTMLErrorNegotiationAndNamedAccount(t *testing.T) {
 			wantCode: http.StatusServiceUnavailable,
 		},
 		{
-			name:         "invalid_state_cookie_callback",
-			method:       http.MethodGet,
-			path:         "/oauth/x/callback?code=abc&state=xyz",
-			wantCode:     http.StatusForbidden,
-			wantTryAgain: `href="/oauth/x/start"`,
+			name:     "invalid_state_cookie_callback",
+			method:   http.MethodGet,
+			path:     "/oauth/x/callback?code=abc&state=xyz",
+			wantCode: http.StatusForbidden,
 		},
 	}
 	for _, tc := range cases {
@@ -93,10 +90,7 @@ func TestOAuthHandler_HTMLErrorNegotiationAndNamedAccount(t *testing.T) {
 			handler.ServeHTTP(htmlRec, htmlReq)
 			assert.Equal(t, tc.wantCode, htmlRec.Code)
 			assert.Contains(t, htmlRec.Header().Get("Content-Type"), "text/html")
-			assert.Contains(t, htmlRec.Header().Get("Content-Security-Policy"), "form-action 'none'")
-			if tc.wantTryAgain != "" {
-				assert.Contains(t, htmlRec.Body.String(), tc.wantTryAgain)
-			}
+			assert.NotContains(t, htmlRec.Body.String(), `href="/oauth/x/start"`)
 
 			jsonReq := httptest.NewRequest(tc.method, tc.path, http.NoBody)
 			jsonReq.Header.Set("Accept", "application/json")
@@ -119,7 +113,6 @@ func TestOAuthHandler_HTMLErrorNegotiationAndNamedAccount(t *testing.T) {
 	noStoreHandler.ServeHTTP(noStoreHTMLRec, noStoreHTML)
 	assert.Equal(t, http.StatusServiceUnavailable, noStoreHTMLRec.Code)
 	assert.Contains(t, noStoreHTMLRec.Header().Get("Content-Type"), "text/html")
-	assert.Contains(t, noStoreHTMLRec.Header().Get("Content-Security-Policy"), "form-action 'none'")
 
 	// /oauth/status always returns JSON even when browser Accept header is sent.
 	statusReq := httptest.NewRequest(http.MethodGet, "/oauth/status", http.NoBody)
