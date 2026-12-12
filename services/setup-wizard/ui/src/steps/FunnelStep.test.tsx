@@ -321,8 +321,9 @@ describe('FunnelStep', () => {
       require_approval_tools: [],
     });
     await waitFor(() => {
-      expect(screen.getByText(/Saved — Tailscale Funnel enabled/)).toBeTruthy();
+      expect(screen.getByText('Tailscale Funnel enabled')).toBeTruthy();
     });
+    expect(screen.queryByText(/Saved — Tailscale Funnel enabled/)).toBeNull();
   });
 
   it('calls read-only getWebhookStatus on mount when saved and never auto-POSTs when already wired', async () => {
@@ -455,8 +456,10 @@ describe('FunnelStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enable Tailscale Funnel' }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Your public webhook endpoint will come online automatically/)).toBeTruthy();
+      expect(screen.getByText('Tailscale Funnel enabled')).toBeTruthy();
     });
+    expect(screen.queryByText(/Your public webhook endpoint will come online automatically/)).toBeNull();
+    expect(screen.queryByText(/Saved — Tailscale Funnel enabled/)).toBeNull();
     expect(screen.queryByRole('link', { name: /View config PR/ })).toBeNull();
   });
 
