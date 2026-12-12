@@ -87,7 +87,9 @@ describe('DiscordStep', () => {
     expect(screen.getByAltText('aerial_bot avatar')).toBeTruthy();
     expect(screen.getByText('@aerial_bot')).toBeTruthy();
     expect(screen.queryByText('Verified Discord bot @aerial_bot.')).toBeNull();
-    expect(screen.queryByText('Message Content Intent enabled')).toBeNull();
+    expect(screen.getByText('Bot connected')).toBeTruthy();
+    expect(screen.getByText('Message Content Intent enabled')).toBeTruthy();
+    expect(screen.getByText('Default channel selected')).toBeTruthy();
     expect(screen.queryByText('Message Content Intent disabled')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
@@ -97,8 +99,8 @@ describe('DiscordStep', () => {
     expect(useWizardStore.getState().assistantName).toBe('Gundam Aerial');
     expect(useWizardStore.getState().completedSteps[2]).toBe(true);
 
-    // Now Step 2 expands so the user can enter/pick a channel.
-    expect(screen.getByText('Need help getting a Discord Channel ID?')).toBeTruthy();
+    // Now Step 2 expands with the quiet manual channel ID disclosure.
+    expect(screen.getByText('Enter channel ID manually')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Default Discord Channel ID'), {
       target: { value: '123456789012345678' },
     });
@@ -108,10 +110,11 @@ describe('DiscordStep', () => {
       expect(screen.getByText('#general in Asticassia')).toBeTruthy();
     });
     // Once resolved in first-boot, Step 2 collapses into a green row with a Change button.
+    expect(screen.getByText('Default channel selected (#general)')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Change' })).toBeTruthy();
     expect(screen.queryByLabelText('Default Discord Channel ID')).toBeNull();
     expect(screen.queryByText(/Verified —/)).toBeNull();
-    expect(screen.queryByText('Need help getting a Discord Channel ID?')).toBeNull();
+    expect(screen.queryByText('Enter channel ID manually')).toBeNull();
     expect(screen.queryByText('Change default Discord channel')).toBeNull();
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
@@ -144,7 +147,7 @@ describe('DiscordStep', () => {
     expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
     expect(screen.getByText('Discord bot token configured')).toBeTruthy();
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
-    expect(screen.getByText('Need help getting a Discord Channel ID?')).toBeTruthy();
+    expect(screen.getByText('Enter channel ID manually')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByText('Need help getting a Discord bot token?')).toBeNull();
 
@@ -175,7 +178,7 @@ describe('DiscordStep', () => {
     render(<DiscordStep />);
 
     const intentLink = screen.getByRole('link', {
-      name: 'Enable Message Content Intent ↗',
+      name: 'Enable in Developer Portal ↗',
     }) as HTMLAnchorElement;
     expect(intentLink.href).toBe('https://discord.com/developers/applications/99/bot');
     expect(intentLink.target).toBe('_blank');
@@ -195,7 +198,11 @@ describe('DiscordStep', () => {
       },
     });
     render(<DiscordStep />);
-    expect(screen.getByText('Message Content Intent disabled')).toBeTruthy();
+    expect(screen.getAllByText('Message Content Intent disabled').length).toBeGreaterThan(0);
+    const fallbackPortalLink = screen.getByRole('link', {
+      name: 'Enable in Developer Portal ↗',
+    }) as HTMLAnchorElement;
+    expect(fallbackPortalLink.href).toBe('https://discord.com/developers/applications');
   });
 
   it('verifies a minimal bot response without avatar or suggested name', async () => {
@@ -239,7 +246,7 @@ describe('DiscordStep', () => {
 
     expect(screen.queryByRole('link', { name: 'Invite to Server ↗' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull();
-    expect(screen.queryByText('Message Content Intent enabled')).toBeNull();
+    expect(screen.getByText('Message Content Intent enabled')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -397,8 +404,13 @@ describe('DiscordStep', () => {
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('renders server-hydrated channel summary strip and tucks editor in collapsible disclosure', () => {
-    const fetchMock = vi.fn<typeof fetch>();
+  it('renders server-hydrated channel summary strip, auto-fetches channels, and tucks editor in collapsible disclosure', () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      new Response(JSON.stringify({ channels: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
     useWizardStore.setState({
       discordChannelId: '123456789012345678',
       discordChannelName: 'aerial-dev',
@@ -423,7 +435,7 @@ describe('DiscordStep', () => {
 
     render(<DiscordStep />);
 
-    expect(screen.queryByText('Message Content Intent enabled')).toBeNull();
+    expect(screen.getByText('Message Content Intent enabled')).toBeTruthy();
     expect(screen.getByText('#aerial-dev in Asticassia')).toBeTruthy();
     expect(screen.getByText('123456789012345678')).toBeTruthy();
     expect(screen.getByText('Default channel')).toBeTruthy();
@@ -433,10 +445,10 @@ describe('DiscordStep', () => {
     expect(disclosure).toBeTruthy();
     expect(disclosure.open).toBe(false);
     expect(disclosure.contains(screen.getByLabelText('Default Discord Channel ID'))).toBe(true);
-    expect(screen.queryByText('Need help getting a Discord Channel ID?')).toBeNull();
+    expect(screen.getByText('Enter channel ID manually')).toBeTruthy();
 
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('renders hydrated channel without guild name and falls back to live lookup when channel ID changes', async () => {
@@ -589,7 +601,7 @@ describe('DiscordStep', () => {
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
-    const manualSummary = screen.getByText('Or enter Channel ID manually');
+    const manualSummary = screen.getByText('Enter channel ID manually');
     const manualDetails = manualSummary.closest('details') as HTMLDetailsElement;
     expect(manualDetails.open).toBe(false);
 
@@ -600,7 +612,6 @@ describe('DiscordStep', () => {
     await waitFor(() => {
       expect(screen.getByText('#alerts in Earth House')).toBeTruthy();
     });
-    expect(screen.queryByText('Or enter Channel ID manually')).toBeNull();
     expect(screen.queryByText(/Verified —/)).toBeNull();
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
   });
@@ -896,5 +907,62 @@ describe('DiscordStep', () => {
       guild_id: '987654321098765432',
       guild_name: 'Asticassia',
     });
+  });
+
+  it('deduplicates focus and visibilitychange channel refreshes and skips when hidden', async () => {
+    vi.useFakeTimers();
+    try {
+      useWizardStore.setState({
+        status: {
+          mode: 'first_boot',
+          configured_keys: { DISCORD_BOT_TOKEN: true },
+          discord_bot: { id: '123', username: 'aerial_bot', invite_url: 'https://discord.com/oauth2/authorize?client_id=123' },
+        },
+      });
+      let channelsCalls = 0;
+      const fetchMock = vi.fn<typeof fetch>(async (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.endsWith('/discord/channels')) {
+          channelsCalls++;
+          return new Response(JSON.stringify({ channels: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response('{}', { status: 404 });
+      });
+      useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+      render(<DiscordStep />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(channelsCalls).toBe(1);
+
+      // Hidden tab should not schedule a refresh.
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event('focus'));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(channelsCalls).toBe(1);
+
+      // Returning to tab fires both visibilitychange and focus -> deduplicated into one refresh.
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event('focus'));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(channelsCalls).toBe(2);
+    } finally {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+      vi.useRealTimers();
+    }
   });
 });

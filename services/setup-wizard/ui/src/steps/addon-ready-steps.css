@@ -149,6 +149,14 @@
   word-break: break-word;
 }
 
+.ready-cta-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
 .ready-cta-row {
   display: flex;
   flex-wrap: wrap;
@@ -160,6 +168,28 @@
 
 .ready-cta-row a.btn {
   text-decoration: none;
+}
+
+.ready-browser-fallback {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--ae-ink-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  transition-property: opacity;
+  transition-duration: 150ms;
+  transition-timing-function: ease;
+}
+
+.ready-browser-fallback:hover {
+  color: var(--ae-ink);
+  opacity: 0.9;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ready-browser-fallback {
+    transition: none !important;
+  }
 }
 
 .ready-error-row {

@@ -9,6 +9,7 @@ import './addon-ready-steps.css';
 
 const READY_ACTIVATED_CHANNEL_KEY = 'aerial-setup-ready-activated-channel';
 const SELECTED_ENGINE_KEY = 'aerial-setup-selected-engine';
+const DISCORD_SNOWFLAKE_RE = /^\d{17,20}$/;
 
 const ENGINE_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   agy: 'Antigravity',
@@ -202,10 +203,14 @@ export default function ReadyStep() {
   }
 
   const guildId = status?.discord_channel?.guild_id?.trim() ?? '';
-  const discordHref =
-    guildId && targetChannel
-      ? `https://discord.com/channels/${guildId}/${targetChannel}`
-      : 'https://discord.com/channels/@me';
+  const hasValidDeepLink =
+    DISCORD_SNOWFLAKE_RE.test(guildId) && DISCORD_SNOWFLAKE_RE.test(targetChannel);
+  const discordAppHref = hasValidDeepLink
+    ? `discord://discord.com/channels/${guildId}/${targetChannel}`
+    : null;
+  const discordWebHref = hasValidDeepLink
+    ? `https://discord.com/channels/${guildId}/${targetChannel}`
+    : 'https://discord.com/channels/@me';
 
   const isFunnelActive = Boolean(
     status?.funnel_fqdn || status?.configured_keys?.['TAILSCALE_AUTHKEY'],
@@ -371,18 +376,36 @@ export default function ReadyStep() {
         </div>
       </div>
 
-      <div className="ready-cta-row">
-        <a
-          href={discordHref}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="btn btn-primary"
-        >
-          {channelLabel ? `Open ${channelLabel} in Discord` : 'Open Discord'}
-        </a>
-        <a href="/console/" className="btn btn-secondary">
-          Open Console
-        </a>
+      <div className="ready-cta-group">
+        <div className="ready-cta-row">
+          {discordAppHref ? (
+            <a href={discordAppHref} className="btn btn-primary">
+              Open in Discord
+            </a>
+          ) : (
+            <a
+              href={discordWebHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-primary"
+            >
+              Open Discord
+            </a>
+          )}
+          <a href="/console/" className="btn btn-secondary">
+            Open Console
+          </a>
+        </div>
+        {discordAppHref ? (
+          <a
+            href={discordWebHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ready-browser-fallback"
+          >
+            Open in browser
+          </a>
+        ) : null}
       </div>
 
       {combinedError ? (
@@ -493,7 +516,7 @@ export default function ReadyStep() {
           {TIP_INFO_ICON}
         </span>
         <span>
-          Want to tweak routines or tone later? Just tell {assistantName} directly in Discord.
+          You can customize {assistantName}&apos;s personality and routines anytime—just ask directly in Discord.
         </span>
       </div>
 
