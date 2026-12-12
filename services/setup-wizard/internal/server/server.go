@@ -91,6 +91,7 @@ type K8sClient interface {
 	GetBootstrapSecrets(ctx context.Context) (map[string]string, error)
 	ApplyWizardState(ctx context.Context, data map[string][]byte) error
 	GetWizardState(ctx context.Context) (map[string]string, error)
+	GetFluxGitHubAppSecret(ctx context.Context) (map[string]string, error)
 	GetInfisicalToken(ctx context.Context) (string, error)
 	ApplyFluxGitRepository(ctx context.Context, repoURL, secretRef string) error
 	GetTailscaleFunnelFQDN(ctx context.Context) (string, error)
@@ -562,8 +563,27 @@ type configPRParams struct {
 }
 
 func (p configPRParams) isConfigured() bool {
-	return p.AppID > 0 && p.InstallationID > 0 && strings.TrimSpace(p.PrivateKeyPEM) != "" &&
-		strings.TrimSpace(p.Owner) != "" && strings.TrimSpace(p.Repo) != ""
+	return len(p.missingFields()) == 0
+}
+
+func (p configPRParams) missingFields() []string {
+	var missing []string
+	if p.AppID <= 0 {
+		missing = append(missing, "github_app_id")
+	}
+	if p.InstallationID <= 0 {
+		missing = append(missing, "github_installation_id")
+	}
+	if strings.TrimSpace(p.PrivateKeyPEM) == "" {
+		missing = append(missing, "github_private_key_pem")
+	}
+	if strings.TrimSpace(p.Owner) == "" {
+		missing = append(missing, "config_repo_owner")
+	}
+	if strings.TrimSpace(p.Repo) == "" {
+		missing = append(missing, "config_repo_name")
+	}
+	return missing
 }
 
 func (s *Server) checkFirstBootMode(ctx context.Context, action string) (int, error) {
@@ -1016,17 +1036,9 @@ func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
 		"require_approval_tools": rendered.RequireApprovalTools,
 	}
 
-	hasPRChanges := len(rendered.Files) > 0 || len(rendered.MCPServers) > 0 || len(rendered.ConfigMapGenerators) > 0
-	if prParams.isConfigured() && hasPRChanges {
-		pr, status, err := s.createAddonPR(r.Context(), name, prParams, rendered)
-		if err != nil {
-			writeError(w, status, err)
-			return
-		}
-		resp["pr"] = pr
-		s.maybeReconcileFluxConfig(r.Context(), pr)
-	} else if hasPRChanges {
-		resp["pr_skipped"] = true
+	if status, err := s.applyAddonPR(r.Context(), name, prParams, rendered, resp); err != nil {
+		writeError(w, status, err)
+		return
 	}
 
 	if hbStatus := s.maybeProvisionGoogleHeartbeat(r.Context(), name, req); hbStatus != "" {
@@ -1038,6 +1050,31 @@ func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
 	s.maybeWireTwilioWebhooks(r.Context(), name, req, resp)
 
 	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))
+}
+
+func (s *Server) applyAddonPR(ctx context.Context, name string, prParams configPRParams, rendered addons.RenderedAddon, resp map[string]any) (int, error) {
+	hasPRChanges := len(rendered.Files) > 0 || len(rendered.MCPServers) > 0 || len(rendered.ConfigMapGenerators) > 0
+	if !hasPRChanges {
+		return http.StatusOK, nil
+	}
+	if prParams.isConfigured() {
+		pr, status, err := s.createAddonPR(ctx, name, prParams, rendered)
+		if err != nil {
+			return status, err
+		}
+		resp["pr"] = pr
+		s.maybeReconcileFluxConfig(ctx, pr)
+		return http.StatusOK, nil
+	}
+	if name == addonTailscaleFunnel {
+		missing := prParams.missingFields()
+		return http.StatusPreconditionFailed, oops.In(errDomain).
+			With("addon", name).
+			With("missing_fields", missing).
+			Errorf("cannot enable Tailscale Funnel because automatic repository setup is missing required GitHub configuration (%s); reconnect your GitHub repository and try again", strings.Join(missing, ", "))
+	}
+	resp["pr_skipped"] = true
+	return http.StatusOK, nil
 }
 
 func (s *Server) maybeReconcileFluxConfig(ctx context.Context, pr githubapp.PRResult) {

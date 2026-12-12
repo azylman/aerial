@@ -103,6 +103,22 @@ func (s *Server) readWizardStateAppID(ctx context.Context) int64 {
 	return parsePositiveInt64(state["GITHUB_APP_ID"])
 }
 
+func (s *Server) readFluxGitHubAppCreds(ctx context.Context) (int64, string) {
+	if s.deps.K8s == nil {
+		return 0, ""
+	}
+	fluxSecrets, err := s.deps.K8s.GetFluxGitHubAppSecret(ctx)
+	if err != nil || len(fluxSecrets) == 0 {
+		return 0, ""
+	}
+	appID := parsePositiveInt64(fluxSecrets["githubAppID"])
+	pem := strings.TrimSpace(fluxSecrets["githubAppPrivateKey"])
+	if pem != "" {
+		sanitizer.RegisterSensitiveTokens(pem)
+	}
+	return appID, pem
+}
+
 func (s *Server) readInfisicalPrivateKey(ctx context.Context) string {
 	getter, ok := s.resolveInfisicalClient(ctx).(secretGetter)
 	if !ok || getter == nil {
@@ -137,6 +153,15 @@ func (s *Server) resolveStoredGitHubAppCreds(ctx context.Context) (int64, string
 	}
 	if pem == "" {
 		pem = s.readInfisicalPrivateKey(ctx)
+	}
+	if appID <= 0 || pem == "" {
+		fluxAppID, fluxPEM := s.readFluxGitHubAppCreds(ctx)
+		if appID <= 0 {
+			appID = fluxAppID
+		}
+		if pem == "" {
+			pem = fluxPEM
+		}
 	}
 
 	s.mu.Lock()
@@ -568,7 +593,29 @@ func (s *Server) hydratePRCredsFromK8s(ctx context.Context, p *configPRParams) {
 			p.PrivateKeyPEM = trimmed
 		}
 	}
+	if p.AppID <= 0 || p.InstallationID <= 0 || strings.TrimSpace(p.PrivateKeyPEM) == "" {
+		s.hydrateFluxGitHubAppPRCreds(ctx, p)
+	}
 	s.cachePRCreds(p)
+}
+
+func (s *Server) hydrateFluxGitHubAppPRCreds(ctx context.Context, p *configPRParams) {
+	fluxSecrets, err := s.deps.K8s.GetFluxGitHubAppSecret(ctx)
+	if err != nil || len(fluxSecrets) == 0 {
+		return
+	}
+	if p.AppID <= 0 {
+		p.AppID = parsePositiveInt64(fluxSecrets["githubAppID"])
+	}
+	if p.InstallationID <= 0 {
+		p.InstallationID = parsePositiveInt64(fluxSecrets["githubAppInstallationID"])
+	}
+	if strings.TrimSpace(p.PrivateKeyPEM) == "" {
+		if trimmed := strings.TrimSpace(fluxSecrets["githubAppPrivateKey"]); trimmed != "" {
+			sanitizer.RegisterSensitiveTokens(trimmed)
+			p.PrivateKeyPEM = trimmed
+		}
+	}
 }
 
 func (s *Server) hydrateWizardStatePRCreds(ctx context.Context, p *configPRParams) {
