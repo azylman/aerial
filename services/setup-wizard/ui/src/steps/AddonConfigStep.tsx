@@ -1516,7 +1516,7 @@ export default function AddonConfigStep() {
                   onChange={(e) => setXClientSecret(e.target.value)}
                   placeholder="Paste secret"
                   autoComplete="off"
-                  required={!configuredKeys['GOOGLE_OAUTH_CLIENT_SECRET']}
+                  required={!configuredKeys['X_OAUTH_CLIENT_SECRET']}
                 />
               </div>
             </div>

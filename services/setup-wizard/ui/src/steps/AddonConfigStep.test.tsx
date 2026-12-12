@@ -2031,6 +2031,7 @@ describe('AddonConfigStep', () => {
     render(<AddonConfigStep />);
 
     // Before save: Save & Continue disabled until required fields are filled
+    expect((screen.getByLabelText('X OAuth Client Secret') as HTMLInputElement).required).toBe(true);
     expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('X OAuth Client ID'), { target: { value: 'x-cid' } });
     fireEvent.change(screen.getByLabelText('X OAuth Client Secret'), { target: { value: 'x-sec' } });
@@ -2038,6 +2039,14 @@ describe('AddonConfigStep', () => {
       target: { value: 'https://oauth.example.com' },
     });
     expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+
+    // When only X_OAUTH_CLIENT_SECRET is configured, the secret input is not required
+    act(() => {
+      useWizardStore.setState({
+        status: { mode: 'day2', configured_keys: { X_OAUTH_CLIENT_SECRET: true } },
+      });
+    });
+    expect((screen.getByLabelText('X OAuth Client Secret') as HTMLInputElement).required).toBe(false);
 
     fireEvent.click(screen.getByRole('button', { name: 'Save & Continue →' }));
     await waitFor(() => {
