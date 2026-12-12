@@ -198,7 +198,7 @@ func TestServer_GitHubSetupCallback_PopupHTMLVsRedirect(t *testing.T) {
 		assert.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
 		assert.Contains(t, rec.Body.String(), "GitHub Connected")
 		assert.Contains(t, rec.Body.String(), "you can close this window and return to Setup Wizard.")
-		assert.Contains(t, rec.Body.String(), `href="/?step=3&amp;github_installed=1&amp;installation_id=98765"`)
+		assert.Contains(t, rec.Body.String(), `href="../../?step=3&amp;github_installed=1&amp;installation_id=98765"`)
 		assert.Contains(t, rec.Body.String(), "Return to Setup Wizard")
 		assert.Equal(t, "98765", string(fk.wizardState["GITHUB_APP_INSTALLATION_ID"]))
 	})

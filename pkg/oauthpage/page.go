@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"html/template"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"unicode"
@@ -476,8 +477,9 @@ func safeRelativeURL(raw string) string {
 	return trimmed
 }
 
-// safeReturnURL allows only same-origin single-slash paths or validated
-// Discord deep links ("discord://" or "discord://discord.com/channels/{17-20d}/{17-20d}").
+// safeReturnURL allows only same-origin paths (single-slash "/" or relative
+// "./" / "../" paths) or validated Discord deep links ("discord://" or
+// "discord://discord.com/channels/{17-20d}/{17-20d}").
 // Only validated strings are cast to template.URL so html/template never emits #ZgotmplZ.
 func safeReturnURL(raw string) template.URL {
 	trimmed := strings.TrimSpace(raw)
@@ -491,6 +493,11 @@ func safeReturnURL(raw string) template.URL {
 	}
 	if strings.HasPrefix(trimmed, "/") && !strings.HasPrefix(trimmed, "//") {
 		return template.URL(trimmed) //nolint:gosec // G203: validated same-origin relative path
+	}
+	if strings.HasPrefix(trimmed, "./") || strings.HasPrefix(trimmed, "../") {
+		if u, err := url.Parse(trimmed); err == nil && u.Scheme == "" && u.Host == "" {
+			return template.URL(trimmed) //nolint:gosec // G203: validated same-origin relative path
+		}
 	}
 	if trimmed == "discord://" || discordChannelRE.MatchString(trimmed) {
 		return template.URL(trimmed) //nolint:gosec // G203: validated Discord deep link
