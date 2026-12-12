@@ -258,7 +258,7 @@ describe('EnginesStep', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
     });
 
-    expect(screen.getByText('ABCD-1234')).toBeTruthy();
+    expect(screen.queryByText(/Status:/)).toBeNull();
     expect(screen.getByRole('link', { name: 'Open Sign-In Page ↗' })).toBeTruthy();
 
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
@@ -268,7 +268,7 @@ describe('EnginesStep', () => {
     });
     expect(pollCount).toBe(0);
 
-    fireEvent.change(screen.getByLabelText('Verification Code'), {
+    fireEvent.change(screen.getByLabelText('Authorization Code'), {
       target: { value: 'code-999' },
     });
     await act(async () => {
@@ -293,7 +293,7 @@ describe('EnginesStep', () => {
     expect(pollCount).toBe(3);
     expect(screen.getByText('Signed in with Antigravity')).toBeTruthy();
     expect(screen.getByText('Signed in')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Cancel Login' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Open Sign-In Page ↗' })).toBeNull();
     expect(screen.queryByText(/CLI sign-in completed/)).toBeNull();
     expect(useWizardStore.getState().completedSteps[4]).toBe(true);
@@ -303,7 +303,7 @@ describe('EnginesStep', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
     });
-    expect(screen.getByRole('button', { name: 'Cancel Login' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
   });
 
   it('cancels an active CLI login with auth_url only', async () => {
@@ -354,11 +354,11 @@ describe('EnginesStep', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Cancel Login' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     });
     expect(screen.getByRole('link', { name: 'Open Sign-In Page ↗' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel Login' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => {
       expect(screen.getByText('CLI login cancelled.')).toBeTruthy();
     });
@@ -491,15 +491,16 @@ describe('EnginesStep', () => {
       expect(screen.getByRole('button', { name: 'Submit Code' })).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Submit Code' }));
-    expect(screen.getByText('Please enter the verification code.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Submit Code' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel Login' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => {
       expect(screen.getByText('cancel failed')).toBeTruthy();
     });
 
-    fireEvent.change(screen.getByLabelText('Verification Code'), { target: { value: '123' } });
+    fireEvent.change(screen.getByLabelText('Authorization Code'), { target: { value: '123' } });
     fireEvent.click(screen.getByRole('button', { name: 'Submit Code' }));
     await waitFor(() => {
       expect(screen.getByText('bad code')).toBeTruthy();
@@ -592,7 +593,7 @@ describe('EnginesStep', () => {
       expect(screen.getByRole('button', { name: 'Submit Code' })).toBeTruthy();
     });
 
-    fireEvent.change(screen.getByLabelText('Verification Code'), { target: { value: 'abc' } });
+    fireEvent.change(screen.getByLabelText('Authorization Code'), { target: { value: 'abc' } });
     fireEvent.click(screen.getByRole('button', { name: 'Submit Code' }));
     expect(screen.getByRole('button', { name: 'Submitting…' })).toBeTruthy();
     release();
@@ -601,7 +602,7 @@ describe('EnginesStep', () => {
       expect(screen.queryByRole('button', { name: 'Submitting…' })).toBeNull();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel Login' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.getByRole('button', { name: 'Cancelling…' })).toBeTruthy();
     release();
 
@@ -687,13 +688,13 @@ describe('EnginesStep', () => {
 
     render(<EnginesStep />);
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Cancel Login' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     });
     expect(screen.getByRole('link', { name: 'Open Sign-In Page ↗' }).getAttribute('href')).toBe(
       'https://auth.example.com/resume',
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel Login' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => {
       expect(window.localStorage.getItem('aerial-setup-active-cli-login')).toBeNull();
     });
@@ -958,7 +959,261 @@ describe('EnginesStep', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Copy Code' }));
     });
     expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
+    const fetchCallsBeforeUnmount = fetchMock.mock.calls.length;
     unmount();
-    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(fetchMock.mock.calls.length).toBe(fetchCallsBeforeUnmount);
+  });
+
+  it('guides code-paste Step 1 to Step 2, auto-focuses on window focus, and counts down 60s for agy', async () => {
+    const startNow = new Date('2026-06-01T12:00:00.000Z');
+
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/engines')) {
+        return new Response(JSON.stringify(SAMPLE_ENGINES), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/engines/login/start')) {
+        return new Response(
+          JSON.stringify({
+            id: 'sess-agy-step',
+            engine: 'agy',
+            status: 'awaiting_code',
+            needs_code: true,
+            saved: false,
+            auth_url: 'https://accounts.google.com/o/oauth2/auth',
+            updated_at: startNow.toISOString(),
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          id: 'sess-agy-step',
+          engine: 'agy',
+          status: 'awaiting_code',
+          needs_code: true,
+          saved: false,
+          auth_url: 'https://accounts.google.com/o/oauth2/auth',
+          updated_at: startNow.toISOString(),
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    const { unmount } = render(<EnginesStep />);
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: /Antigravity/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /Antigravity/i }));
+
+    vi.useFakeTimers();
+    vi.setSystemTime(startNow);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
+    });
+
+    expect(screen.getByRole('link', { name: 'Open Sign-In Page ↗' })).toBeTruthy();
+
+    // Never renders raw internal status enum
+    expect(screen.queryByText(/Status: awaiting_code/i)).toBeNull();
+    expect(screen.getByText('Expires in 1:00')).toBeTruthy();
+
+    const openLink = screen.getByRole('link', { name: 'Open Sign-In Page ↗' });
+    const submitBtn = screen.getByRole('button', { name: 'Submit Code' }) as HTMLButtonElement;
+    expect(openLink.className).toContain('btn-primary');
+    expect(submitBtn.className).toContain('btn-secondary');
+    expect(submitBtn.disabled).toBe(true);
+
+    // Clicking Open Sign-In Page promotes Step 2 and demotes Step 1 button
+    openLink.addEventListener('click', (e) => e.preventDefault());
+    fireEvent.click(openLink);
+    expect(openLink.className).toContain('btn-secondary');
+    expect(submitBtn.className).toContain('btn-primary');
+    expect(screen.getByText('✓')).toBeTruthy();
+
+    // Returning focus to the window focuses the authorization code input
+    const codeInput = screen.getByLabelText('Authorization Code') as HTMLInputElement;
+    expect(document.activeElement).not.toBe(codeInput);
+    fireEvent(window, new Event('focus'));
+    expect(document.activeElement).toBe(codeInput);
+
+    // Countdown ticks down every second
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(screen.getByText('Expires in 0:55')).toBeTruthy();
+
+    const fetchCallsBeforeUnmount = fetchMock.mock.calls.length;
+    unmount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(fetchMock.mock.calls.length).toBe(fetchCallsBeforeUnmount);
+  });
+
+  it('renders transitional starting/completing states and device-code 2-step flow without raw status enums', async () => {
+    let phase: 'starting' | 'device' | 'completing' = 'starting';
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/engines')) {
+        return new Response(JSON.stringify(SAMPLE_ENGINES), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/engines/login/start')) {
+        return new Response(
+          JSON.stringify({
+            id: 'sess-device',
+            engine: 'agy',
+            status: 'starting',
+            needs_code: false,
+            saved: false,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (phase === 'device') {
+        return new Response(
+          JSON.stringify({
+            id: 'sess-device',
+            engine: 'agy',
+            status: 'awaiting_browser',
+            needs_code: false,
+            saved: false,
+            auth_url: 'https://auth.openai.com/codex/device',
+            user_code: 'ZXCV-4321',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          id: 'sess-device',
+          engine: 'agy',
+          status: 'completing',
+          needs_code: false,
+          saved: false,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<EnginesStep />);
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: /Antigravity/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /Antigravity/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Preparing sign-in link…')).toBeTruthy();
+    });
+    expect(screen.queryByText(/Status: starting/i)).toBeNull();
+
+    phase = 'device';
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100);
+    });
+    expect(screen.queryByText(/Status: awaiting_browser/i)).toBeNull();
+    expect(screen.getByText('Copy this one-time code:')).toBeTruthy();
+    expect(screen.getByText('ZXCV-4321')).toBeTruthy();
+    expect(screen.getByText('Open the sign-in page and enter the code above.')).toBeTruthy();
+    expect(screen.getByText('Waiting for browser approval — updates automatically')).toBeTruthy();
+
+    phase = 'completing';
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100);
+    });
+    expect(screen.getByText('Verifying and saving credentials…')).toBeTruthy();
+    expect(screen.queryByText(/Status: completing/i)).toBeNull();
+  });
+
+  it('shows expired and generic failure recovery cards with one-click Try Again', async () => {
+    let startAttempt = 0;
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/engines')) {
+        return new Response(JSON.stringify(SAMPLE_ENGINES), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/engines/login/start')) {
+        startAttempt += 1;
+        if (startAttempt === 1) {
+          return new Response(
+            JSON.stringify({
+              id: 'sess-exp',
+              engine: 'agy',
+              status: 'failed',
+              needs_code: false,
+              saved: false,
+              error: 'login timed out after 60s',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (startAttempt === 2) {
+          return new Response(
+            JSON.stringify({
+              id: 'sess-fail',
+              engine: 'agy',
+              status: 'failed',
+              needs_code: false,
+              saved: false,
+              error: 'oauth server returned 502',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            id: 'sess-retry-ok',
+            engine: 'agy',
+            status: 'starting',
+            needs_code: false,
+            saved: false,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('not found', { status: 404 });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<EnginesStep />);
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: /Antigravity/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /Antigravity/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Browser' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Sign-in link expired')).toBeTruthy();
+    });
+    expect(screen.getByText(/expire after 60 seconds/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+    await waitFor(() => {
+      expect(screen.getByText('Sign-in could not be completed')).toBeTruthy();
+    });
+    expect(screen.getByText('oauth server returned 502')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+    await waitFor(() => {
+      expect(screen.getByText('Preparing sign-in link…')).toBeTruthy();
+    });
+    expect(startAttempt).toBe(3);
   });
 });
