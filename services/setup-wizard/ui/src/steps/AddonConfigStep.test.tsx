@@ -2,7 +2,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, type SetupApiClient } from '../api/client';
 import { useWizardStore } from '../store/wizardStore';
-import AddonConfigStep from './AddonConfigStep';
+import AddonConfigStep, {
+  isXOAuthAccountConnected,
+  isXOAuthAccountRegistered,
+} from './AddonConfigStep';
 
 function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient {
   return {
@@ -1069,14 +1072,10 @@ describe('AddonConfigStep', () => {
       status: {
         mode: 'day2',
         oauth_status: {
-          providers: {
-            x: {
-              accounts: {
-                main: { connected: true },
-                bot: { connected: false },
-              },
-            },
-          },
+          providers: [
+            { provider: 'x', account: 'main', auth_type: 'oauth2', connected: true },
+            { provider: 'x', account: 'bot', auth_type: 'oauth2', connected: false },
+          ],
         },
       },
       selectedAddons: ['x'],
@@ -1110,6 +1109,155 @@ describe('AddonConfigStep', () => {
     expect(botLink.getAttribute('rel')).toBe('noopener noreferrer');
 
     expect(screen.getAllByText('Connected')).toHaveLength(1);
+  });
+
+  it('gates X authorize link until registered, polls refreshStatus, and unlocks Connected badge', async () => {
+    vi.useFakeTimers();
+    try {
+      const configureAddon = vi.fn().mockResolvedValue({
+        addon: 'x',
+        mcp_servers: ['x-aerial'],
+        callback_urls: ['https://oauth.example.com/oauth/x/callback'],
+        require_approval_tools: [],
+      });
+      const refreshStatus = vi.fn().mockResolvedValue(undefined);
+
+      useWizardStore.setState({
+        apiClient: makeMockClient({ configureAddon }),
+        refreshStatus,
+        status: {
+          mode: 'day2',
+          oauth_status: {
+            providers: [],
+          },
+        },
+        selectedAddons: ['x'],
+        addonQueueIndex: 0,
+      });
+
+      render(<AddonConfigStep />);
+
+      fireEvent.change(screen.getByLabelText('X OAuth Client ID'), {
+        target: { value: 'x-client-1' },
+      });
+      fireEvent.change(screen.getByLabelText('HTTPS Callback Base URL'), {
+        target: { value: 'https://oauth.example.com' },
+      });
+      fireEvent.change(screen.getByLabelText('Account nickname'), {
+        target: { value: 'aerial' },
+      });
+
+      await act(async () => {
+        fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
+      });
+
+      expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
+      expect(screen.queryByRole('link', { name: 'Authorize @aerial on X' })).toBeNull();
+      const waitingButton = screen.getByRole('button', { name: 'Waiting for @aerial...' }) as HTMLButtonElement;
+      expect(waitingButton.disabled).toBe(true);
+      expect(
+        screen.getByText(
+          'Syncing X OAuth configuration — Authorize links will unlock automatically once ready...',
+        ),
+      ).toBeTruthy();
+
+      refreshStatus.mockClear();
+      await act(async () => {
+        vi.advanceTimersByTime(2500);
+      });
+      expect(refreshStatus).toHaveBeenCalledTimes(1);
+
+      // Registration lands in oauth_status: link unlocks, info banner disappears.
+      await act(async () => {
+        useWizardStore.setState({
+          status: {
+            mode: 'day2',
+            oauth_status: {
+              providers: [
+                { provider: 'x', account: 'aerial', auth_type: 'oauth2', connected: false },
+              ],
+            },
+          },
+        });
+      });
+
+      const aerialLink = screen.getByRole('link', { name: 'Authorize @aerial on X' });
+      expect(aerialLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/aerial/start');
+      expect(
+        screen.queryByText(
+          'Syncing X OAuth configuration — Authorize links will unlock automatically once ready...',
+        ),
+      ).toBeNull();
+      expect(screen.queryByText('Connected')).toBeNull();
+
+      // Returning to the window triggers a refresh while still unconnected.
+      refreshStatus.mockClear();
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(refreshStatus).toHaveBeenCalledTimes(2);
+
+      // Once connected, Connected badge appears.
+      await act(async () => {
+        useWizardStore.setState({
+          status: {
+            mode: 'day2',
+            oauth_status: {
+              providers: [
+                { provider: 'x', account: 'aerial', auth_type: 'oauth2', connected: true },
+              ],
+            },
+          },
+        });
+      });
+
+      expect(screen.getByText('Connected')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('parses egress-proxy array and legacy map shapes in X OAuth status helpers', () => {
+    expect(isXOAuthAccountRegistered(null, 'main')).toBe(false);
+    expect(isXOAuthAccountRegistered({ providers: [] }, '')).toBe(false);
+    expect(
+      isXOAuthAccountRegistered(
+        { providers: [{ provider: 'x', account: '', connected: false }] },
+        'main',
+      ),
+    ).toBe(true);
+    expect(
+      isXOAuthAccountRegistered(
+        {
+          providers: [
+            { provider: 'x', account: '', connected: false },
+            { provider: 'x', account: 'bot', connected: false },
+          ],
+        },
+        'main',
+      ),
+    ).toBe(false);
+    expect(
+      isXOAuthAccountConnected(
+        { providers: [{ provider: 'X', account: 'Aerial', connected: true }] },
+        'aerial',
+      ),
+    ).toBe(true);
+    expect(
+      isXOAuthAccountConnected(
+        { providers: { x: { accounts: { Main: { configured: true } } } } },
+        'main',
+      ),
+    ).toBe(true);
+    expect(
+      isXOAuthAccountRegistered(
+        { providers: { x: { accounts: { main: { connected: false } } } } },
+        'other',
+      ),
+    ).toBe(false);
+    expect(isXOAuthAccountConnected({ x: { connected: true } }, 'main')).toBe(true);
+    expect(isXOAuthAccountRegistered({ providers: {} }, 'main')).toBe(false);
   });
 
   it('hides oauth_status_error on X until credentials are configured or saved', async () => {

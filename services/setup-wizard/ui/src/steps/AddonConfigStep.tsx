@@ -174,17 +174,56 @@ function optimisticConfiguredKeys(
   return keys;
 }
 
-function isXOAuthAccountConnected(oauthStatus: unknown, alias: string): boolean {
-  if (!isRecord(oauthStatus)) return false;
-  const providers = isRecord(oauthStatus['providers']) ? oauthStatus['providers'] : oauthStatus;
+function findXOAuthProviderEntry(oauthStatus: unknown, alias: string): Record<string, unknown> | null {
+  const normalizedAlias = alias.trim().toLowerCase();
+  if (!isRecord(oauthStatus) || !normalizedAlias) return null;
+
+  const rawProviders = oauthStatus['providers'];
+  if (Array.isArray(rawProviders)) {
+    const xEntries = rawProviders.filter(
+      (item): item is Record<string, unknown> =>
+        isRecord(item) &&
+        typeof item['provider'] === 'string' &&
+        item['provider'].trim().toLowerCase() === 'x',
+    );
+    const exactMatch = xEntries.find(
+      (item) =>
+        typeof item['account'] === 'string' &&
+        item['account'].trim().toLowerCase() === normalizedAlias,
+    );
+    if (exactMatch) return exactMatch;
+    if (xEntries.length === 1) {
+      const only = xEntries[0]!;
+      const acct = typeof only['account'] === 'string' ? only['account'].trim() : '';
+      if (acct === '') return only;
+    }
+    return null;
+  }
+
+  const providers = isRecord(rawProviders) ? rawProviders : oauthStatus;
   const entry = providers['x'];
-  if (!isRecord(entry)) return false;
+  if (!isRecord(entry)) return null;
   const accounts = entry['accounts'];
   if (isRecord(accounts)) {
-    const acct = accounts[alias];
-    return isRecord(acct) && (acct['connected'] === true || acct['configured'] === true);
+    const direct = accounts[alias];
+    if (isRecord(direct)) return direct;
+    for (const [key, value] of Object.entries(accounts)) {
+      if (key.trim().toLowerCase() === normalizedAlias && isRecord(value)) {
+        return value;
+      }
+    }
+    return null;
   }
-  return entry['connected'] === true;
+  return entry;
+}
+
+export function isXOAuthAccountRegistered(oauthStatus: unknown, alias: string): boolean {
+  return findXOAuthProviderEntry(oauthStatus, alias) !== null;
+}
+
+export function isXOAuthAccountConnected(oauthStatus: unknown, alias: string): boolean {
+  const entry = findXOAuthProviderEntry(oauthStatus, alias);
+  return entry !== null && (entry['connected'] === true || entry['configured'] === true);
 }
 
 export default function AddonConfigStep() {
@@ -390,6 +429,56 @@ export default function AddonConfigStep() {
     };
   }, [activeAddonForEffect, googleCredentialsSaved, googleOAuthConnected, refreshStatus]);
 
+  const effectiveXCallbackBaseUrl = (funnelBaseUrl || xCallbackBaseUrl).trim().replace(/\/+$/, '');
+  const xCallbackBaseTrimmed = effectiveXCallbackBaseUrl;
+  const activeXAccounts = xAccounts
+    .map((acct) => acct.alias.trim().toLowerCase())
+    .filter((alias) => alias !== '');
+  const xOAuthPanelVisible =
+    activeAddonForEffect === 'x' &&
+    submitState.kind === 'success' &&
+    Boolean(xCallbackBaseTrimmed) &&
+    activeXAccounts.length > 0;
+  const hasUnregisteredXAccount =
+    xOAuthPanelVisible &&
+    activeXAccounts.some((alias) => !isXOAuthAccountRegistered(status?.oauth_status, alias));
+  const hasUnconnectedXAccount =
+    xOAuthPanelVisible &&
+    activeXAccounts.some((alias) => !isXOAuthAccountConnected(status?.oauth_status, alias));
+
+  useEffect(() => {
+    if (!hasUnregisteredXAccount && !hasUnconnectedXAccount) {
+      return;
+    }
+    const handleFocus = () => {
+      void refreshStatus();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshStatus();
+      }
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+    if (hasUnregisteredXAccount) {
+      intervalId = setInterval(() => {
+        if (!document.hidden) {
+          void refreshStatus();
+        }
+      }, 2500);
+    }
+
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (intervalId !== null) {
+        clearInterval(intervalId);
+      }
+    };
+  }, [hasUnregisteredXAccount, hasUnconnectedXAccount, refreshStatus]);
+
   useEffect(() => {
     const transitionedToConnected = !prevGoogleOAuthConnectedRef.current && googleOAuthConnected;
     prevGoogleOAuthConnectedRef.current = googleOAuthConnected;
@@ -434,16 +523,11 @@ export default function AddonConfigStep() {
   const botMentionName = status?.discord_bot?.username?.trim() || assistantName;
   const customPrompt = `@${botMentionName} how do I give you access to Notion?`;
   const cloudflareTokenUrl = buildCloudflareTokenUrl(assistantName);
-  const effectiveXCallbackBaseUrl = (funnelBaseUrl || xCallbackBaseUrl).trim().replace(/\/+$/, '');
   const validXCallbackBase = parseHttpsUrl(effectiveXCallbackBaseUrl);
-  const xCallbackBaseTrimmed = effectiveXCallbackBaseUrl;
   const xCallbackFullUrl = validXCallbackBase ? `${xCallbackBaseTrimmed}/oauth/x/callback` : '';
   const googleRedirectUri = `${window.location.origin}/oauth2callback`;
   const resolvedGoogleEmail = primaryEmail.trim() || assistantEmail.trim() || googleAuthEmail.trim();
   const showGoogleEmailFallback = !primaryEmail.trim() && !assistantEmail.trim();
-  const activeXAccounts = xAccounts
-    .map((acct) => acct.alias.trim().toLowerCase())
-    .filter((alias) => alias !== '');
 
   async function copyToClipboard(
     text: string,
@@ -1573,7 +1657,7 @@ export default function AddonConfigStep() {
             </div>
             <p className="ready-card-desc">
               Once setup finishes, send a message like this in Discord and {assistantName} will
-              wire up the MCP server, secrets, and skills for you.
+              walk you through the process.
             </p>
             <pre className="prompt-box">{customPrompt}</pre>
             <div className="btn-row">
@@ -1620,19 +1704,32 @@ export default function AddonConfigStep() {
                 <div className="panel-subhead">
                   <strong>Authorize X Accounts</strong>
                 </div>
+                {hasUnregisteredXAccount ? (
+                  <StatusBanner
+                    variant="info"
+                    message="Syncing X OAuth configuration — Authorize links will unlock automatically once ready..."
+                  />
+                ) : null}
                 <div className="btn-row">
                   {activeXAccounts.map((alias) => {
+                    const registered = isXOAuthAccountRegistered(status?.oauth_status, alias);
                     const connected = isXOAuthAccountConnected(status?.oauth_status, alias);
                     return (
                       <div key={alias} className="field-inline-action">
-                        <a
-                          href={`${xCallbackBaseTrimmed}/oauth/x/${encodeURIComponent(alias)}/start`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn btn-secondary btn-sm"
-                        >
-                          Authorize @{alias} on X
-                        </a>
+                        {registered ? (
+                          <a
+                            href={`${xCallbackBaseTrimmed}/oauth/x/${encodeURIComponent(alias)}/start`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-secondary btn-sm"
+                          >
+                            Authorize @{alias} on X
+                          </a>
+                        ) : (
+                          <button type="button" className="btn btn-secondary btn-sm" disabled>
+                            Waiting for @{alias}...
+                          </button>
+                        )}
                         {connected ? <span className="badge badge-ok">Connected</span> : null}
                       </div>
                     );
