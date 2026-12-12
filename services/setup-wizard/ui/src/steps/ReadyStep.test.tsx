@@ -30,6 +30,7 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
     saveIdentity: vi.fn(),
     listEngines: vi.fn(),
     saveEngineAuth: vi.fn(),
+    saveEngineModel: vi.fn(),
     startCLILogin: vi.fn(),
     getCLILogin: vi.fn(),
     submitCLILoginCode: vi.fn(),
@@ -111,14 +112,25 @@ describe('ReadyStep', () => {
     expect(screen.getByText('All systems ready')).toBeTruthy();
     expect(screen.getByText('Synced with GitHub')).toBeTruthy();
     expect(screen.getByText('Optional · Not configured')).toBeTruthy();
-    expect(screen.getByText(/Want to tweak routines or tone later\? Just tell Nova directly in Discord\./)).toBeTruthy();
+    expect(
+      screen.getByText(/You can customize Nova's personality and routines anytime—just ask directly in Discord\./),
+    ).toBeTruthy();
+    expect(container.querySelectorAll('.ready-tip-bar')).toHaveLength(1);
     expect(screen.queryByText(/\(queued\)/)).toBeNull();
     expect(screen.queryByText(/\(accepted\)/)).toBeNull();
 
-    const discordLink = screen.getByRole('link', { name: 'Open #suletta-dev in Discord' });
-    expect(discordLink.getAttribute('href')).toBe('https://discord.com/channels/999888777666555444/111222333444555666');
-    expect(discordLink.getAttribute('target')).toBe('_blank');
-    expect(discordLink.getAttribute('rel')).toBe('noopener noreferrer');
+    const discordAppLink = screen.getByRole('link', { name: 'Open in Discord' });
+    expect(discordAppLink.getAttribute('href')).toBe(
+      'discord://discord.com/channels/999888777666555444/111222333444555666',
+    );
+    expect(discordAppLink.getAttribute('target')).toBeNull();
+
+    const browserFallbackLink = screen.getByRole('link', { name: 'Open in browser' });
+    expect(browserFallbackLink.getAttribute('href')).toBe(
+      'https://discord.com/channels/999888777666555444/111222333444555666',
+    );
+    expect(browserFallbackLink.getAttribute('target')).toBe('_blank');
+    expect(browserFallbackLink.getAttribute('rel')).toBe('noopener noreferrer');
 
     const consoleLink = screen.getByRole('link', { name: 'Open Console' });
     expect(consoleLink.getAttribute('href')).toBe('/console/');
@@ -150,7 +162,40 @@ describe('ReadyStep', () => {
 
     const discordLink = screen.getByRole('link', { name: 'Open Discord' });
     expect(discordLink.getAttribute('href')).toBe('https://discord.com/channels/@me');
+    expect(screen.queryByRole('link', { name: 'Open in browser' })).toBeNull();
     expect(client.runTestTurn).not.toHaveBeenCalled();
+  });
+
+  it('never emits malformed discord:// URL when guildId is missing or non-snowflake', async () => {
+    const client = makeMockClient({
+      getStatus: vi.fn().mockResolvedValue({
+        mode: 'day2',
+        cluster: { pods_ready: 4, pods_total: 4 },
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_channel: {
+          id: '111222333444555666',
+          name: 'suletta-dev',
+          guild_id: '',
+        },
+      }),
+    });
+    useWizardStore.setState({
+      apiClient: client,
+      assistantName: 'Nova',
+      discordChannelId: '111222333444555666',
+      discordChannelName: 'suletta-dev',
+    });
+
+    render(<ReadyStep />);
+
+    await waitFor(() => {
+      expect(client.getStatus).toHaveBeenCalledTimes(1);
+    });
+
+    const discordLink = screen.getByRole('link', { name: 'Open Discord' });
+    expect(discordLink.getAttribute('href')).toBe('https://discord.com/channels/@me');
+    expect(discordLink.getAttribute('href')).not.toContain('discord://');
+    expect(screen.queryByRole('link', { name: 'Open in browser' })).toBeNull();
   });
 
   it('renders error banner with Retry button on failure without hiding layout', async () => {
@@ -506,6 +551,86 @@ describe('ReadyStep', () => {
           'We sent an intro message to #ops. Head over to Discord to start chatting, or close this window anytime.',
         ),
       ).toBeTruthy();
+    });
+  });
+
+  it('defers intro activation while services are starting, renders dynamic engine and apps, and copies starter prompt chips', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    const runTestTurn = vi.fn().mockResolvedValue({
+      enqueued: true,
+      status: 'queued',
+      channel_id: '111',
+    });
+    const getStatus = vi.fn().mockResolvedValue({
+      mode: 'first_boot',
+      cluster: { pods_ready: 1, pods_total: 4 },
+      configured_keys: {
+        CLAUDE_CODE_OAUTH_TOKEN: true,
+        GOOGLE_OAUTH_CLIENT_SECRET: true,
+        HA_TOKEN: true,
+        CLOUDFLARE_MCP_TOKEN: true,
+        BSKY_MAIN_APP_PASSWORD: true,
+        X_OAUTH_CLIENT_SECRET: true,
+        TWILIO_AUTH_TOKEN: true,
+      },
+    });
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ runTestTurn, getStatus }),
+      assistantName: 'Aerial',
+      discordChannelId: '111',
+      discordChannelName: 'ops',
+      status: {
+        mode: 'first_boot',
+        cluster: { pods_ready: 1, pods_total: 4 },
+        configured_keys: {
+          CLAUDE_CODE_OAUTH_TOKEN: true,
+          GOOGLE_OAUTH_CLIENT_SECRET: true,
+          HA_TOKEN: true,
+          CLOUDFLARE_MCP_TOKEN: true,
+          BSKY_MAIN_APP_PASSWORD: true,
+          X_OAUTH_CLIENT_SECRET: true,
+          TWILIO_AUTH_TOKEN: true,
+        },
+      },
+    });
+
+    render(<ReadyStep />);
+    expect(runTestTurn).not.toHaveBeenCalled();
+    expect(screen.getAllByText(/Waiting for services/).length).toBeGreaterThan(0);
+    expect(screen.getByText('Claude')).toBeTruthy();
+    expect(screen.getByText('Google, Home Assistant, Cloudflare, Bluesky, X, Twilio')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check my calendar for today' }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('Check my calendar for today');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Set a reminder for tomorrow at 9 AM' }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('Set a reminder for tomorrow at 9 AM');
+    });
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    fireEvent.click(screen.getByRole('button', { name: 'Hey Aerial, what can you help me with?' }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('Hey Aerial, what can you help me with?');
+    });
+    expect(screen.getByRole('button', { name: 'Hey Aerial, what can you help me with?' })).toBeTruthy();
+
+    useWizardStore.setState({
+      status: {
+        mode: 'first_boot',
+        cluster: { pods_ready: 4, pods_total: 4 },
+        configured_keys: { CLAUDE_CODE_OAUTH_TOKEN: true, GOOGLE_OAUTH_CLIENT_SECRET: true },
+      },
+    });
+
+    await waitFor(() => {
+      expect(runTestTurn).toHaveBeenCalledWith('111');
     });
   });
 });

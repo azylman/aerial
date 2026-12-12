@@ -19,6 +19,7 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
     saveIdentity: vi.fn(),
     listEngines: vi.fn(),
     saveEngineAuth: vi.fn(),
+    saveEngineModel: vi.fn(),
     startCLILogin: vi.fn(),
     getCLILogin: vi.fn(),
     submitCLILoginCode: vi.fn(),
@@ -262,13 +263,12 @@ describe('AddonConfigStep', () => {
       ),
     ).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Account nickname'), { target: { value: 'primary' } });
-    fireEvent.change(screen.getByLabelText('Scopes (comma-separated)'), { target: { value: 'tweet.read,users.read' } });
+    fireEvent.click(screen.getByLabelText('Stay signed in'));
+    fireEvent.click(screen.getByLabelText('Publish posts'));
     fireEvent.click(screen.getByRole('button', { name: '+ Add X Account' }));
     expect(screen.getByText('X Account 2')).toBeTruthy();
     const xAliases = screen.getAllByLabelText('Account nickname');
     fireEvent.change(xAliases[1]!, { target: { value: 'alt' } });
-    const xScopes = screen.getAllByLabelText('Scopes (comma-separated)');
-    fireEvent.change(xScopes[1]!, { target: { value: 'tweet.read' } });
     const xRemoveButtons = screen.getAllByRole('button', { name: 'Remove' });
     fireEvent.click(xRemoveButtons[1]!);
     expect(screen.queryByText('X Account 2')).toBeNull();
@@ -280,7 +280,7 @@ describe('AddonConfigStep', () => {
     expect(screen.getByRole('heading', { name: 'Connect Home Assistant' })).toBeTruthy();
 
     // Home Assistant
-    fireEvent.change(screen.getByLabelText('Home Assistant MCP URL'), {
+    fireEvent.change(screen.getByLabelText('Home Assistant Connection URL'), {
       target: { value: 'http://homeassistant.local:8086/mcp/secret-path' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save & Continue →' }));
@@ -300,6 +300,11 @@ describe('AddonConfigStep', () => {
       expect(screen.getByRole('alert').textContent).toContain('Invalid Cloudflare token');
     });
 
+    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(useWizardStore.getState().addonQueueIndex).toBe(1);
+    expect(screen.getByRole('heading', { name: 'Connect Home Assistant' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(useWizardStore.getState().addonQueueIndex).toBe(0);
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
     expect(useWizardStore.getState().currentStep).toBe(6);
   });
@@ -406,8 +411,9 @@ describe('AddonConfigStep', () => {
       expect(screen.getByRole('heading', { name: 'Connect X (Twitter)' })).toBeTruthy();
     });
 
-    // X minimal (empty scopes, secret, clientId, callback)
-    fireEvent.change(screen.getByLabelText('Scopes (comma-separated)'), { target: { value: '' } });
+    // X minimal (uncheck default scopes)
+    fireEvent.click(screen.getByLabelText('Read posts & profile'));
+    fireEvent.click(screen.getByLabelText('Stay signed in'));
     fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue →' }).closest('form')!);
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Connect Home Assistant' })).toBeTruthy();
@@ -447,7 +453,7 @@ describe('AddonConfigStep', () => {
     const aliases = screen.getAllByLabelText('Account nickname');
     fireEvent.change(aliases[1]!, { target: { value: 'my_bot' } });
     fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
-    expect(screen.getByRole('alert').textContent).toContain('duplicate secret key segment "MY_BOT"');
+    expect(screen.getByRole('alert').textContent).toContain('normalize to the same nickname "MY_BOT"');
     expect(configureAddon).not.toHaveBeenCalled();
   });
 
@@ -763,7 +769,7 @@ describe('AddonConfigStep', () => {
     expect(parsed.origin + parsed.pathname).toBe('https://dash.cloudflare.com/profile/api-tokens');
     expect(parsed.searchParams.get('accountId')).toBe('*');
     expect(parsed.searchParams.get('zoneId')).toBe('all');
-    expect(parsed.searchParams.get('name')).toBe('GundamBot MCP');
+    expect(parsed.searchParams.get('name')).toBe('GundamBot');
     expect(JSON.parse(parsed.searchParams.get('permissionGroupKeys') ?? '[]')).toEqual([
       { key: 'dns', type: 'edit' },
       { key: 'workers_scripts', type: 'edit' },
@@ -775,7 +781,7 @@ describe('AddonConfigStep', () => {
       const fallbackHref = screen
         .getByRole('link', { name: 'Create pre-filled Cloudflare Token ↗' })
         .getAttribute('href')!;
-      expect(new URL(fallbackHref).searchParams.get('name')).toBe('Aerial MCP');
+      expect(new URL(fallbackHref).searchParams.get('name')).toBe('Aerial');
     });
   });
 
@@ -787,8 +793,8 @@ describe('AddonConfigStep', () => {
     render(<AddonConfigStep />);
 
     expect(screen.queryByLabelText('Home Assistant URL')).toBeNull();
-    expect(screen.getByLabelText('Home Assistant MCP URL')).toBeTruthy();
-    const haMcpLink = screen.getByRole('link', { name: 'Home Assistant MCP Server (ha-mcp)' });
+    expect(screen.getByLabelText('Home Assistant Connection URL')).toBeTruthy();
+    const haMcpLink = screen.getByRole('link', { name: 'Home Assistant Bridge Add-on' });
     expect(haMcpLink.getAttribute('href')).toBe('https://github.com/homeassistant-ai/ha-mcp');
     expect(haMcpLink.getAttribute('target')).toBe('_blank');
     expect(haMcpLink.getAttribute('rel')).toBe('noopener noreferrer');
@@ -1032,21 +1038,17 @@ describe('AddonConfigStep', () => {
     });
 
     await waitFor(() => {
-      const signInLink = screen.getByRole('link', { name: 'Open Google Sign-In ↗' });
+      const signInLink = screen.getByRole('link', { name: 'Ready — Continue to Google Sign-In ↗' });
       expect(signInLink.getAttribute('href')).toBe('https://accounts.google.com/o/oauth2/auth?state=xyz');
       expect(signInLink.getAttribute('target')).toBe('_blank');
       expect(signInLink.getAttribute('rel')).toBe('noopener noreferrer');
     });
     expect(
-      screen.getByText('Click Open Google Sign-In above to finish authorizing your Google account.'),
+      screen.getByText('Your sign-in link is ready. Click the button above to authorize your Google account in a new tab.'),
     ).toBeTruthy();
     expect(screen.queryByText(/ACTION REQUIRED/)).toBeNull();
     expect(screen.queryByText(/retry their original command/)).toBeNull();
-    expect(openSpy).toHaveBeenCalledWith(
-      'https://accounts.google.com/o/oauth2/auth?state=xyz',
-      '_blank',
-      'noopener,noreferrer',
-    );
+    expect(openSpy).not.toHaveBeenCalled();
 
     // Primary email takes precedence and error feedback renders when google-mcp is not ready
     startGoogleAuth.mockRejectedValueOnce(new Error('google-mcp is still starting up'));
@@ -1412,7 +1414,7 @@ describe('AddonConfigStep', () => {
       // Retry succeeds: saves first, then starts Google OAuth.
       fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
       await waitFor(() => {
-        expect(screen.getByRole('link', { name: 'Open Google Sign-In ↗' }).getAttribute('href')).toBe(
+        expect(screen.getByRole('link', { name: 'Ready — Continue to Google Sign-In ↗' }).getAttribute('href')).toBe(
           'https://accounts.google.com/o/oauth2/auth?state=autosaved',
         );
       });
@@ -1427,11 +1429,7 @@ describe('AddonConfigStep', () => {
       );
       expect(startGoogleAuth).toHaveBeenCalledWith('alex@example.com');
       expect(screen.getByText('Google Workspace configuration saved.')).toBeTruthy();
-      expect(openSpy).toHaveBeenCalledWith(
-        'https://accounts.google.com/o/oauth2/auth?state=autosaved',
-        '_blank',
-        'noopener,noreferrer',
-      );
+      expect(openSpy).not.toHaveBeenCalled();
     } finally {
       openSpy.mockRestore();
     }
@@ -1516,7 +1514,7 @@ describe('AddonConfigStep', () => {
 
       expect(startGoogleAuth).toHaveBeenCalledTimes(1);
       expect(
-        screen.getByText('Starting Google Workspace service — sign-in will open automatically once it is ready...'),
+        screen.getByText('Starting Google Workspace service — your sign-in button will appear here once it is ready...'),
       ).toBeTruthy();
       const waitingBtn = screen.getByRole('button', { name: 'Waiting for Google Workspace...' });
       expect((waitingBtn as HTMLButtonElement).disabled).toBe(true);
@@ -1526,18 +1524,14 @@ describe('AddonConfigStep', () => {
       });
 
       expect(startGoogleAuth).toHaveBeenCalledTimes(2);
-      expect(screen.getByRole('link', { name: 'Open Google Sign-In ↗' }).getAttribute('href')).toBe(
+      expect(screen.getByRole('link', { name: 'Ready — Continue to Google Sign-In ↗' }).getAttribute('href')).toBe(
         'https://accounts.google.com/o/oauth2/auth?state=ready',
       );
       expect(
-        screen.getByText('Click Open Google Sign-In above to finish authorizing your Google account.'),
+        screen.getByText('Your sign-in link is ready. Click the button above to authorize your Google account in a new tab.'),
       ).toBeTruthy();
       expect(screen.queryByText('Open the link to finish sign-in.')).toBeNull();
-      expect(openSpy).toHaveBeenCalledWith(
-        'https://accounts.google.com/o/oauth2/auth?state=ready',
-        '_blank',
-        'noopener,noreferrer',
-      );
+      expect(openSpy).not.toHaveBeenCalled();
     } finally {
       openSpy.mockRestore();
       vi.useRealTimers();
@@ -1573,7 +1567,7 @@ describe('AddonConfigStep', () => {
       });
 
       expect(
-        screen.getByText('Starting Google Workspace service — sign-in will open automatically once it is ready...'),
+        screen.getByText('Starting Google Workspace service — your sign-in button will appear here once it is ready...'),
       ).toBeTruthy();
 
       await act(async () => {
@@ -1714,10 +1708,10 @@ describe('AddonConfigStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
 
     await waitFor(() => {
-      expect(screen.getByRole('link', { name: 'Open Google Sign-In ↗' })).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Ready — Continue to Google Sign-In ↗' })).toBeTruthy();
     });
     expect(
-      screen.getByText('Click Open Google Sign-In above to finish authorizing your Google account.'),
+      screen.getByText('Your sign-in link is ready. Click the button above to authorize your Google account in a new tab.'),
     ).toBeTruthy();
 
     // Auto-save on dirty email called refreshStatus once; reset before testing focus/visibilitychange.
@@ -1749,9 +1743,9 @@ describe('AddonConfigStep', () => {
       expect(screen.getByRole('button', { name: 'Reconnect Google' })).toBeTruthy();
     });
 
-    expect(screen.queryByRole('link', { name: 'Open Google Sign-In ↗' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Ready — Continue to Google Sign-In ↗' })).toBeNull();
     expect(
-      screen.queryByText('Click Open Google Sign-In above to finish authorizing your Google account.'),
+      screen.queryByText('Your sign-in link is ready. Click the button above to authorize your Google account in a new tab.'),
     ).toBeNull();
 
     // Once connected, focus events no longer poll refreshStatus.
@@ -1761,7 +1755,7 @@ describe('AddonConfigStep', () => {
     // Clicking Reconnect Google keeps the sign-in link visible while connected.
     fireEvent.click(screen.getByRole('button', { name: 'Reconnect Google' }));
     await waitFor(() => {
-      expect(screen.getByRole('link', { name: 'Open Google Sign-In ↗' })).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Ready — Continue to Google Sign-In ↗' })).toBeTruthy();
     });
     expect(screen.getByText('Connected')).toBeTruthy();
 
