@@ -109,8 +109,9 @@
   gap: 0.75rem;
   padding: 1rem;
   border-radius: 12px;
-  border: 1px solid rgb(var(--ae-ink-muted-rgb) / 0.14);
-  background: var(--ae-surface-elevated);
+  border: 0.5px solid var(--ae-hairline);
+  background: color-mix(in srgb, var(--ae-surface-elevated) 76%, transparent);
+  box-shadow: var(--ae-specular);
 }
 
 .account-card-header {
@@ -122,7 +123,8 @@
 
 .account-card-title {
   font-size: 0.875rem;
-  font-weight: 700;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   color: var(--ae-ink);
   font-variant-numeric: tabular-nums;
 }
@@ -130,8 +132,8 @@
 .oauth-panel {
   padding: 0.75rem 1rem;
   border-radius: 10px;
-  border: 1px solid rgb(var(--ae-ink-muted-rgb) / 0.14);
-  background: var(--ae-surface-elevated);
+  border: 0.5px solid var(--ae-hairline);
+  background: color-mix(in srgb, var(--ae-surface-elevated) 76%, transparent);
   font-size: 0.8125rem;
   color: var(--ae-ink-muted);
 }
@@ -142,8 +144,8 @@
   gap: 0.375rem;
   padding: 0.875rem 1rem;
   border-radius: 10px;
-  border: 1px solid rgb(var(--ae-ink-muted-rgb) / 0.14);
-  background: var(--ae-surface-elevated);
+  border: 0.5px solid var(--ae-hairline);
+  background: color-mix(in srgb, var(--ae-surface-elevated) 76%, transparent);
   font-size: 0.8125rem;
   color: var(--ae-ink);
   word-break: break-word;
@@ -207,8 +209,9 @@
   width: 100%;
   padding: 16px 18px;
   border-radius: 14px;
-  border: 1px solid rgb(var(--ae-ink-muted-rgb) / 0.14);
-  background: var(--ae-surface-elevated);
+  border: 0.5px solid var(--ae-hairline);
+  background: color-mix(in srgb, var(--ae-surface-elevated) 76%, transparent);
+  box-shadow: var(--ae-specular);
   text-align: left;
 }
 
@@ -222,7 +225,8 @@
 
 .ready-summary-title {
   font-size: 0.875rem;
-  font-weight: 700;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   color: var(--ae-ink);
 }
 

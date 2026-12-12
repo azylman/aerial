@@ -456,13 +456,15 @@
 .discord-readiness-list {
   list-style: none;
   margin: 0;
-  padding: 12px 14px;
+  padding: 0;
   border-radius: 12px;
-  border: 1px solid var(--ae-border);
-  background: var(--ae-surface-elevated);
+  border: 0.5px solid var(--ae-hairline);
+  background: color-mix(in srgb, var(--ae-surface-elevated) 76%, transparent);
+  box-shadow: var(--ae-specular);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
+  overflow: hidden;
 }
 
 .discord-readiness-item {
@@ -470,10 +472,15 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  padding: 10px 14px;
   font-size: 0.84rem;
   line-height: 1.35;
   color: var(--ae-ink);
   min-width: 0;
+}
+
+.discord-readiness-item + .discord-readiness-item {
+  border-top: 0.5px solid var(--ae-hairline);
 }
 
 .discord-readiness-icon {
