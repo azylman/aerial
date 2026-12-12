@@ -21,14 +21,20 @@ Generate crisp, publication-grade static charts and diagrams headlessly using `v
 
 Pick the tool from the artifact type:
 
-- **Standard data charts (Vega-Lite)** — line, area, bar, stacked bar/area, scatter, boxplot, histogram, heatmap, waterfall, small multiples:
+- **Standard data charts (Vega-Lite)** — line, area, bar, stacked bar/area, scatter, boxplot, histogram, heatmap, waterfall, small multiples (default Discord frosted-glass workflow: render transparent SVG, wrap in the Section 4 frosted glass SVG frame, then rasterize at 2x):
   ```bash
-  vl-convert vl2png -i chart.vl.json -o chart.png --scale 2
+  vl-convert vl2svg -i chart.vl.json -o chart.svg
+  # Wrap chart.svg in the Section 4 frosted glass SVG frame -> framed.svg
+  vl-convert svg2png -i framed.svg -o chart.png --scale 2
   ```
+  (Quick standalone fallback without framing: `vl-convert vl2png -i chart.vl.json -o chart.png --scale 2` using the flat `#1e1e2e` config note in Section 4.)
 - **Hierarchical, flow, or custom-layout charts (Full Vega)** — treemap, sunburst, Sankey, chord, force-directed, geo:
   ```bash
-  vl-convert vg2png -i chart.vg.json -o chart.png --scale 2
+  vl-convert vg2svg -i chart.vg.json -o chart.svg
+  # Wrap chart.svg in the Section 4 frosted glass SVG frame -> framed.svg
+  vl-convert svg2png -i framed.svg -o chart.png --scale 2
   ```
+  (Quick standalone fallback: `vl-convert vg2png -i chart.vg.json -o chart.png --scale 2`.)
 - **Custom SVG to PNG**:
   ```bash
   vl-convert svg2png -i diagram.svg -o diagram.png --scale 2
@@ -48,8 +54,8 @@ Pick the tool from the artifact type:
 
 Pick the lightest representation that preserves clarity without dumping bullet soup in Discord:
 
-- **Render a chart** (`vl-convert vl2png` / `vg2png`) when visual patterns, rankings, distributions, correlations, or time trends carry the insight.
-- **Render a styled PNG table** (`vl-convert svg2png --scale 2`) when exact multi-column scorecards, sparse feature matrices, or categorical comparisons read cleaner as a table than a chart. Build a clean SVG using the locked Catppuccin Mocha palette (`#181825` canvas, `#1e1e2e` row/card surface, `#252538` header/zebra surface, `#313244` 1px borders, `#cdd6f4` ink, `#a6adc8` muted ink, `#cba6f7`/`#a6e3a1`/`#f38ba8`/`#89b4fa` status accents, `Liberation Sans` font, tabular numerals) and rasterize at 2x DPI.
+- **Render a chart** (`vl-convert vl2svg` / `vg2svg` + Section 4 frosted glass frame + `svg2png --scale 2`, or `vl2png` / `vg2png` for quick standalone exports) when visual patterns, rankings, distributions, correlations, or time trends carry the insight.
+- **Render a styled PNG table** (`vl-convert svg2png --scale 2`) when exact multi-column scorecards, sparse feature matrices, or categorical comparisons read cleaner as a table than a chart. Build the SVG using the Section 4 frosted glass frame (`#181825` mantle backdrop with dual `#cba6f7` mauve / `#89b4fa` sapphire ambient radial glow, rounded `20px` frosted `#1e1e2e` card at `fill-opacity="0.78"` with soft drop shadow, top white specular wash, `1px` `#ffffff` `stroke-opacity="0.12"` hairline border, and `#ffffff` `stroke-opacity="0.18"` top specular rim), and style the table with a translucent inset header (`#ffffff` `fill-opacity="0.045"`, `rx="8"`), subtle zebra rows (`#ffffff` `fill-opacity="0.025"`, `rx="6"`), pill status badges (`0.15` fill, `0.35` stroke), `#cdd6f4` ink, `#a6adc8` muted ink, `#cba6f7`/`#a6e3a1`/`#f38ba8`/`#89b4fa` status accents, `Liberation Sans` font, and tabular numerals, then rasterize at 2x DPI.
 - **Keep brief plain text** for 1–3 scalar values or simple pass/fail checks where an image would add friction.
 
 ## 3. Data-Driven Chart Selection
@@ -67,24 +73,79 @@ Select the visual form directly from the data structure and question—never wai
 - **Hierarchical proportions**: Full Vega treemap or partition (`vl-convert vg2png --scale 2`), or a faceted/grouped Vega-Lite breakdown when exact leaf comparison matters more than nested area.
 - **Service topology, request flow, sequence, or ER schema**: D2 (`d2 --layout dagre|elk`) rendered to SVG and rasterized with `vl-convert svg2png --scale 2`.
 
-## 4. Locked Aerial Theme Preset (Catppuccin Mocha Dark)
+## 4. Locked Aerial Theme Preset (Catppuccin Mocha Frosted Glass)
 
-Matches `web/theme/aerial-tokens.css` (`#181825` canvas, `#1e1e2e` surface, `#313244` border/grid, `#cdd6f4` ink, `#a6adc8` muted ink, `#cba6f7` / `#a6e3a1` / `#f38ba8` / `#fab387` / `#89b4fa` / `#94e2d5` accents).
+Matches `pkg/oauthpage/page.go` and `web/theme/aerial-tokens.css` (`#181825` mantle canvas with ambient mauve/sapphire radial glow, `#1e1e2e` frosted card at `0.78` opacity, `#cdd6f4` ink, `#b4bcd0` / `#a6adc8` muted ink, `#cba6f7` / `#a6e3a1` / `#f38ba8` / `#fab387` / `#89b4fa` / `#94e2d5` accents).
+
+### Frosted Glass SVG Frame (Default for Discord Visuals)
+
+For Discord charts and styled PNG tables, render the chart transparently to SVG first, wrap it in the frosted glass outer SVG frame, and rasterize at 2x DPI:
+
+1. **Render chart SVG**: Set `"background": "transparent"`, `"view": {"stroke": "transparent", "strokeWidth": 0}`, subtle translucent gridlines (`"rgba(255,255,255,0.07)"`), and `"#b4bcd0"` axis labels, then run `vl-convert vl2svg -i chart.vl.json -o chart.svg` (or `vg2svg`).
+2. **Wrap in frosted glass SVG frame (`framed.svg`)**:
+   - `#181825` mantle backdrop with dual radial gradients: `#cba6f7` mauve (`0.22` → `0.04` → `0`) at top-center (`50% 15%`), and `#89b4fa` sapphire (`0.10` → `0`) at bottom-center (`50% 88%`).
+   - Rounded `20px` frosted card (`#1e1e2e` at `fill-opacity="0.78"`) with soft drop shadow (`feDropShadow` `dy=16` `stdDeviation=18` `opacity=0.48` + `dy=2` `stdDeviation=4` `opacity=0.26`).
+   - Subtle top linear white specular wash (`0.14` → `0.03` → `0` over the top `8%` of the card), `1px` hairline border (`#ffffff` `stroke-opacity="0.12"`), and subtle top specular rim line (`#ffffff` `stroke-opacity="0.18"`).
+3. **Rasterize**: Run `vl-convert svg2png -i framed.svg -o chart.png --scale 2`.
+
+```xml
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="560" viewBox="0 0 880 560">
+  <defs>
+    <radialGradient id="glow-mauve" cx="50%" cy="15%" r="60%">
+      <stop offset="0%" stop-color="#cba6f7" stop-opacity="0.22"/>
+      <stop offset="45%" stop-color="#cba6f7" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#cba6f7" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-sapphire" cx="50%" cy="88%" r="55%">
+      <stop offset="0%" stop-color="#89b4fa" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#89b4fa" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="top-wash" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="4%" stop-color="#ffffff" stop-opacity="0.03"/>
+      <stop offset="8%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="glass-shadow" x="-12%" y="-12%" width="124%" height="130%">
+      <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#000000" flood-opacity="0.48"/>
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#000000" flood-opacity="0.26"/>
+    </filter>
+    <clipPath id="card-clip">
+      <rect x="32" y="28" width="816" height="500" rx="20"/>
+    </clipPath>
+  </defs>
+
+  <!-- Mantle backdrop + dual ambient glow -->
+  <rect width="880" height="560" fill="#181825"/>
+  <rect width="880" height="560" fill="url(#glow-mauve)"/>
+  <rect width="880" height="560" fill="url(#glow-sapphire)"/>
+
+  <!-- Frosted glass card -->
+  <rect x="32" y="28" width="816" height="500" rx="20" fill="#1e1e2e" fill-opacity="0.78" filter="url(#glass-shadow)"/>
+  <rect x="32" y="28" width="816" height="500" rx="20" fill="url(#top-wash)" clip-path="url(#card-clip)"/>
+  <rect x="32" y="28" width="816" height="500" rx="20" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1"/>
+  <line x1="52" y1="28.5" x2="828" y2="28.5" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1"/>
+
+  <!-- Embed chart.svg (or styled table SVG content) inside the card bounds -->
+  <g transform="translate(48, 44)">
+    <!-- inner chart SVG content -->
+  </g>
+</svg>
+```
 
 ### Vega-Lite `config` Block
 
-Include this `config` block in every Vega-Lite spec (always set explicit `width`, `height`—inside `spec` for top-level `facet` specs—and a clear `title` + `subtitle` with units/timeframe):
+Include this `config` block in every Vega-Lite spec (always set explicit `width`, `height`—inside `spec` for top-level `facet` specs—and a clear `title` + `subtitle` with units/timeframe). For quick standalone exports via `vl-convert vl2png` without the outer frosted glass frame, swap `"background"` back to `"#1e1e2e"`, `"view"` to `{"stroke": "#313244", "strokeWidth": 1}`, `"gridColor"`/`"domainColor"`/`"tickColor"` to `"#313244"`, and `"labelColor"` to `"#a6adc8"`.
 
 ```json
 {
-  "background": "#1e1e2e",
+  "background": "transparent",
   "padding": 20,
   "config": {
     "font": "Liberation Sans",
-    "background": "#1e1e2e",
+    "background": "transparent",
     "view": {
-      "stroke": "#313244",
-      "strokeWidth": 1
+      "stroke": "transparent",
+      "strokeWidth": 0
     },
     "title": {
       "color": "#cdd6f4",
@@ -98,11 +159,11 @@ Include this `config` block in every Vega-Lite spec (always set explicit `width`
       "offset": 14
     },
     "axis": {
-      "domainColor": "#313244",
-      "gridColor": "#313244",
+      "domainColor": "rgba(255,255,255,0.12)",
+      "gridColor": "rgba(255,255,255,0.07)",
       "gridDash": [3, 3],
-      "tickColor": "#313244",
-      "labelColor": "#a6adc8",
+      "tickColor": "rgba(255,255,255,0.12)",
+      "labelColor": "#b4bcd0",
       "titleColor": "#cdd6f4",
       "labelFont": "Liberation Sans",
       "titleFont": "Liberation Sans",
@@ -163,7 +224,7 @@ For `> 5` time series, always use native Vega-Lite faceting rather than `concat`
 ```json
 {
   "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
-  "background": "#1e1e2e",
+  "background": "transparent",
   "padding": 20,
   "title": {"text": "Metric Trend by Entity", "subtitle": "30-day window · shared scale"},
   "data": {"values": []},
