@@ -1,17 +1,28 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { type ComponentType, lazy, startTransition, Suspense, useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { StatusBanner } from './components/StatusBanner';
 import { TopChrome } from './components/TopChrome';
 import { parseStepFromSearch, useWizardStore, type WizardStepId } from './store/wizardStore';
 
-const WelcomeStep = lazy(() => import('./steps/WelcomeStep'));
-const DiscordStep = lazy(() => import('./steps/DiscordStep'));
-const RepoStep = lazy(() => import('./steps/RepoStep'));
-const EnginesStep = lazy(() => import('./steps/EnginesStep'));
-const FunnelStep = lazy(() => import('./steps/FunnelStep'));
-const AddonsPickerStep = lazy(() => import('./steps/AddonsPickerStep'));
-const AddonConfigStep = lazy(() => import('./steps/AddonConfigStep'));
-const ReadyStep = lazy(() => import('./steps/ReadyStep'));
+const stepLoaders: Record<WizardStepId, () => Promise<{ default: ComponentType }>> = {
+  1: () => import('./steps/WelcomeStep'),
+  2: () => import('./steps/DiscordStep'),
+  3: () => import('./steps/RepoStep'),
+  4: () => import('./steps/EnginesStep'),
+  5: () => import('./steps/FunnelStep'),
+  6: () => import('./steps/AddonsPickerStep'),
+  7: () => import('./steps/AddonConfigStep'),
+  8: () => import('./steps/ReadyStep'),
+};
+
+const WelcomeStep = lazy(stepLoaders[1]);
+const DiscordStep = lazy(stepLoaders[2]);
+const RepoStep = lazy(stepLoaders[3]);
+const EnginesStep = lazy(stepLoaders[4]);
+const FunnelStep = lazy(stepLoaders[5]);
+const AddonsPickerStep = lazy(stepLoaders[6]);
+const AddonConfigStep = lazy(stepLoaders[7]);
+const ReadyStep = lazy(stepLoaders[8]);
 
 function renderStep(step: WizardStepId) {
   switch (step) {
@@ -35,22 +46,61 @@ function renderStep(step: WizardStepId) {
 }
 
 export function App() {
-  const { view, status, apiClient, currentStep, banner, hydrate, setBanner } = useWizardStore(
-    useShallow((s) => ({
-      view: s.view,
-      status: s.status,
-      apiClient: s.apiClient,
-      currentStep: s.currentStep,
-      banner: s.banner,
-      hydrate: s.hydrate,
-      setBanner: s.setBanner,
-    })),
-  );
+  const { view, status, apiClient, currentStep, navigationDirection, banner, hydrate, setBanner } =
+    useWizardStore(
+      useShallow((s) => ({
+        view: s.view,
+        status: s.status,
+        apiClient: s.apiClient,
+        currentStep: s.currentStep,
+        navigationDirection: s.navigationDirection,
+        banner: s.banner,
+        hydrate: s.hydrate,
+        setBanner: s.setBanner,
+      })),
+    );
+  const [displayedStep, setDisplayedStep] = useState<WizardStepId>(currentStep);
   const prepulledFunnelRef = useRef(false);
 
   useEffect(() => {
     void hydrate({ respectQueryStep: true });
   }, [hydrate]);
+
+  useEffect(() => {
+    if (currentStep === displayedStep) return;
+    startTransition(() => {
+      setDisplayedStep(currentStep);
+    });
+  }, [currentStep, displayedStep]);
+
+  useEffect(() => {
+    if (view.kind !== 'ready') return;
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [view.kind, displayedStep]);
+
+  useEffect(() => {
+    if (view.kind !== 'ready') return;
+    const adjacent: WizardStepId[] = [];
+    if (currentStep < 8) adjacent.push((currentStep + 1) as WizardStepId);
+    if (currentStep > 1) adjacent.push((currentStep - 1) as WizardStepId);
+
+    const prefetch = () => {
+      for (const id of adjacent) {
+        void stepLoaders[id]().catch(() => {});
+      }
+    };
+
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      const handle = window.requestIdleCallback(prefetch, { timeout: 1500 });
+      return () => {
+        window.cancelIdleCallback(handle);
+      };
+    }
+    const timer = window.setTimeout(prefetch, 150);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [view.kind, currentStep]);
 
   useEffect(() => {
     if (
@@ -69,7 +119,13 @@ export function App() {
       const step = parseStepFromSearch(window.location.search);
       if (step !== null) {
         useWizardStore.setState((prev) =>
-          prev.currentStep === step ? prev : { currentStep: step, banner: null },
+          prev.currentStep === step
+            ? prev
+            : {
+                currentStep: step,
+                navigationDirection: step < prev.currentStep ? 'backward' : 'forward',
+                banner: null,
+              },
         );
       }
     };
@@ -96,7 +152,7 @@ export function App() {
             Loading setup status…
           </div>
         ) : view.kind === 'error' ? (
-          <section className="wizard-card">
+          <section className="screen-card">
             <h1 className="wizard-heading">Connection Error</h1>
             <StatusBanner variant="error" message={view.message} />
             <div className="btn-row">
@@ -110,8 +166,14 @@ export function App() {
             </div>
           </section>
         ) : (
-          <Suspense fallback={<div className="loading-state" role="status">Loading step…</div>}>
-            {renderStep(currentStep)}
+          <Suspense fallback={null}>
+            <div
+              key={displayedStep}
+              className="step-transition-stage"
+              data-direction={navigationDirection}
+            >
+              {renderStep(displayedStep)}
+            </div>
           </Suspense>
         )}
       </main>

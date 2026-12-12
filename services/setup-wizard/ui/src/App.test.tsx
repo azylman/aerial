@@ -9,10 +9,12 @@ describe('App', () => {
   beforeEach(() => {
     window.localStorage.clear();
     window.history.replaceState(null, '', '/setup/');
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     useWizardStore.setState({
       view: { kind: 'loading' },
       status: null,
       currentStep: 1,
+      navigationDirection: 'forward',
       completedSteps: deriveCompletedSteps(null),
       assistantName: 'Aerial',
       avatarUrl: null,
@@ -24,6 +26,7 @@ describe('App', () => {
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
   });
 
   it('navigates across all 8 lazy-loaded steps, toggles theme, and shows banners', async () => {
@@ -163,14 +166,23 @@ describe('App', () => {
         expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
       });
       expect(useWizardStore.getState().currentStep).toBe(2);
+      expect(useWizardStore.getState().navigationDirection).toBe('backward');
       expect(useWizardStore.getState().banner).toBeNull();
       expect(pushSpy).not.toHaveBeenCalled();
+
+      // Forward browser history navigation sets direction to forward.
+      window.history.replaceState(null, '', '/setup/?step=3');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: 'Link Config Repo' })).toBeTruthy();
+      });
+      expect(useWizardStore.getState().navigationDirection).toBe('forward');
 
       // Same-step and missing-step popstate events are no-ops.
       window.dispatchEvent(new PopStateEvent('popstate'));
       window.history.replaceState(null, '', '/setup/');
       window.dispatchEvent(new PopStateEvent('popstate'));
-      expect(useWizardStore.getState().currentStep).toBe(2);
+      expect(useWizardStore.getState().currentStep).toBe(3);
     } finally {
       pushSpy.mockRestore();
     }
@@ -200,6 +212,8 @@ describe('App', () => {
 
     expect(welcomeBtn.disabled).toBe(false);
     expect(discordBtn.disabled).toBe(false);
+    expect(screen.queryByText('Setting up')).toBeNull();
+    expect(screen.queryByText('Connected')).toBeNull();
     expect(repoBtn.disabled).toBe(true);
     expect(repoBtn.getAttribute('aria-disabled')).toBe('true');
     expect(repoBtn.title).toContain('Discord Bot');
@@ -269,5 +283,63 @@ describe('App', () => {
 
     const prepullCalls = fetchMock.mock.calls.filter(([input]) => String(input).includes('/addons/prepull'));
     expect(prepullCalls).toHaveLength(0);
+  });
+
+  it('scrolls to top, sets directional transition attributes, and uses requestIdleCallback when available', async () => {
+    const cancelIdle = vi.fn();
+    const requestIdle = vi.fn((cb: IdleRequestCallback) => {
+      cb({ didTimeout: false, timeRemaining: () => 50 });
+      return 42;
+    });
+    const origRequestIdle = window.requestIdleCallback;
+    const origCancelIdle = window.cancelIdleCallback;
+    window.requestIdleCallback = requestIdle;
+    window.cancelIdleCallback = cancelIdle;
+
+    try {
+      const client = createApiClient({
+        fetchImpl: vi.fn<typeof fetch>(async () =>
+          new Response(
+            JSON.stringify({
+              mode: 'day2',
+              configured_keys: { DISCORD_BOT_TOKEN: true, GITHUB_APP_PRIVATE_KEY: true },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        ),
+      });
+      useWizardStore.getState().setApiClient(client);
+
+      const { container, unmount } = render(<App />);
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: 'Choose Your AI Brain' })).toBeTruthy();
+      });
+
+      expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'instant' });
+      expect(requestIdle).toHaveBeenCalled();
+
+      const nav = screen.getByRole('navigation');
+      fireEvent.click(within(nav).getByRole('button', { name: /Discord/i }));
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
+      });
+      expect(container.querySelector('.step-transition-stage')?.getAttribute('data-direction')).toBe(
+        'backward',
+      );
+
+      fireEvent.click(within(nav).getByRole('button', { name: /Repo/i }));
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: 'Link Config Repo' })).toBeTruthy();
+      });
+      expect(container.querySelector('.step-transition-stage')?.getAttribute('data-direction')).toBe(
+        'forward',
+      );
+
+      unmount();
+      expect(cancelIdle).toHaveBeenCalledWith(42);
+    } finally {
+      window.requestIdleCallback = origRequestIdle;
+      window.cancelIdleCallback = origCancelIdle;
+    }
   });
 });

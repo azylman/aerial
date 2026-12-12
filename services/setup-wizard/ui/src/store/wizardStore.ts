@@ -3,6 +3,7 @@ import { createApiClient, type SetupApiClient } from '../api/client';
 import type { DiscordChannelInfo, StatusResponse } from '../api/schemas';
 
 export type WizardStepId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+export type NavigationDirection = 'forward' | 'backward';
 export type ThemeMode = 'dark' | 'light';
 export type BannerVariant = 'success' | 'info' | 'error';
 
@@ -416,6 +417,7 @@ export interface WizardState {
   view: WizardView;
   status: StatusResponse | null;
   currentStep: WizardStepId;
+  navigationDirection: NavigationDirection;
   completedSteps: Record<WizardStepId, boolean>;
   assistantName: string;
   avatarUrl: string | null;
@@ -456,6 +458,7 @@ export const useWizardStore = create<WizardState>()((set, get) => {
     view: { kind: 'loading' },
     status: null,
     currentStep: 1,
+    navigationDirection: 'forward',
     completedSteps: deriveCompletedSteps(null),
     assistantName: safeLocalStorageGet(ASSISTANT_NAME_KEY)?.trim() || 'Aerial',
     avatarUrl: safeLocalStorageGet(AVATAR_URL_KEY),
@@ -596,10 +599,15 @@ export const useWizardStore = create<WizardState>()((set, get) => {
     },
 
     setStep(step: WizardStepId): void {
-      const changed = step !== get().currentStep;
+      const prevStep = get().currentStep;
+      const changed = step !== prevStep;
       syncStepQueryParam(step, { push: changed });
       if (changed) {
-        set({ currentStep: step, banner: null });
+        set({
+          currentStep: step,
+          navigationDirection: step < prevStep ? 'backward' : 'forward',
+          banner: null,
+        });
       } else {
         set({ currentStep: step });
       }

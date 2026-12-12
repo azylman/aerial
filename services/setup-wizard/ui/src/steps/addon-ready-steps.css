@@ -85,7 +85,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .addon-substep {
-    transition-duration: 0ms;
+    transition: none !important;
   }
 }
 
@@ -109,7 +109,7 @@
   gap: 0.75rem;
   padding: 1rem;
   border-radius: 12px;
-  border: 1px solid var(--ae-border);
+  border: 1px solid rgb(var(--ae-ink-muted-rgb) / 0.14);
   background: var(--ae-surface-elevated);
 }
 
@@ -130,7 +130,7 @@
 .oauth-panel {
   padding: 0.75rem 1rem;
   border-radius: 10px;
-  border: 1px solid var(--ae-border);
+  border: 1px solid rgb(var(--ae-ink-muted-rgb) / 0.14);
   background: var(--ae-surface-elevated);
   font-size: 0.8125rem;
   color: var(--ae-ink-muted);
@@ -142,7 +142,7 @@
   gap: 0.375rem;
   padding: 0.875rem 1rem;
   border-radius: 10px;
-  border: 1px solid var(--ae-border);
+  border: 1px solid rgb(var(--ae-ink-muted-rgb) / 0.14);
   background: var(--ae-surface-elevated);
   font-size: 0.8125rem;
   color: var(--ae-ink);
@@ -177,7 +177,7 @@
   width: 100%;
   padding: 16px 18px;
   border-radius: 14px;
-  border: 1px solid var(--ae-border);
+  border: 1px solid rgb(var(--ae-ink-muted-rgb) / 0.14);
   background: var(--ae-surface-elevated);
   text-align: left;
 }
@@ -263,7 +263,7 @@
   width: 100%;
   padding: 10px 14px;
   border-radius: 10px;
-  border: 1px solid var(--ae-border);
+  border: 1px solid rgb(var(--ae-ink-muted-rgb) / 0.14);
   background: var(--ae-surface-elevated);
   font-size: 0.8125rem;
   color: var(--ae-ink-muted);
@@ -319,7 +319,7 @@
   justify-content: space-between;
   padding: 8px 10px;
   border-radius: 8px;
-  border: 1px solid var(--ae-border);
+  border: 1px solid rgb(var(--ae-ink-muted-rgb) / 0.14);
   background: var(--ae-surface-elevated);
 }
 
