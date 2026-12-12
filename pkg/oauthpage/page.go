@@ -924,17 +924,6 @@ h1 {
   transform: none;
 }
 
-.btn-secondary {
-  background-color: var(--ae-inset-fill);
-  border: 0.5px solid var(--ae-hairline);
-  color: var(--ae-ink);
-  box-shadow: var(--ae-card-highlight);
-}
-
-.btn-secondary:hover {
-  opacity: 0.92;
-}
-
 .hint {
   margin: 0;
   font-size: 0.84rem;
