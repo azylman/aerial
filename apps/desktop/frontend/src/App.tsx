@@ -6,12 +6,14 @@ import type {
   DesktopBridge,
   DesktopPrefs,
   DesktopUpdateInfo,
+  DesktopView,
   ResourceProfile,
   VMState,
 } from './types';
 import './styles.css';
 
-const LogDrawer = lazy(() => import('./components/LogDrawer'));
+const SettingsView = lazy(() => import('./views/SettingsView'));
+const OnboardingView = lazy(() => import('./views/OnboardingView'));
 
 const STATE_LABELS: Readonly<Record<VMState, string>> = {
   not_installed: 'Not Installed',
@@ -68,162 +70,75 @@ const LOGO_ICON = (
   </svg>
 );
 
-const HIDE_ICON = (
-  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-    <path d="M3 3.25H13" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-    <path
-      d="M8 12.75V6.25M8 6.25L4.75 9.5M8 6.25L11.25 9.5"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+export function resolveDesktopView(explicitView?: DesktopView): DesktopView {
+  if (explicitView) {
+    return explicitView;
+  }
+  if (typeof window === 'undefined') {
+    return 'popover';
+  }
+  const param = new URLSearchParams(window.location.search).get('view');
+  if (param === 'settings' || param === 'onboarding') {
+    return param;
+  }
+  return 'popover';
+}
 
-const PROFILE_SPECS: Readonly<
-  Record<ResourceProfile, { readonly cpus: number; readonly memoryGib: number }>
-> = {
-  standard: { cpus: 4, memoryGib: 10 },
-  compact: { cpus: 2, memoryGib: 8 },
-};
-
-export interface ProfileToggleProps {
-  readonly onSelect: (profile: ResourceProfile) => void;
+export interface PopoverStatusHeaderProps {
   readonly onRender?: (() => void) | undefined;
 }
 
-export function ProfileToggle({ onSelect, onRender }: ProfileToggleProps) {
+export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
   onRender?.();
-  const profile = useDesktopStore((s) => s.profile);
-  const busyAction = useDesktopStore((s) => s.busyAction);
-  const isRunning = useDesktopStore((s) => s.status.state === 'running');
-  const runningCpus = useDesktopStore((s) => s.status.cpus);
-  const runningMemoryGib = useDesktopStore((s) => s.status.memory_gib);
-  const [changedWhileRunning, setChangedWhileRunning] = useState(false);
-
-  const expected = PROFILE_SPECS[profile];
-  const hasReportedSpecs = runningCpus !== undefined && runningMemoryGib !== undefined;
-  const specMismatch =
-    hasReportedSpecs && (runningCpus !== expected.cpus || runningMemoryGib !== expected.memoryGib);
-  const showRestartHint = isRunning && (hasReportedSpecs ? specMismatch : changedWhileRunning);
-
-  function handleSelect(next: ResourceProfile) {
-    if (isRunning && next !== profile) {
-      setChangedWhileRunning(true);
-    }
-    onSelect(next);
-  }
-
-  return (
-    <section className="card" aria-label="Resource profile">
-      <h2 className="section-title">Resource Profile</h2>
-      <div className="profile-grid">
-        <button
-          type="button"
-          className="btn profile-btn"
-          aria-pressed={profile === 'standard'}
-          disabled={busyAction !== null}
-          onClick={() => handleSelect('standard')}
-        >
-          <span>Standard</span>
-          <span className="profile-sub tabular-nums">4 CPUs · 10 GiB</span>
-        </button>
-        <button
-          type="button"
-          className="btn profile-btn"
-          aria-pressed={profile === 'compact'}
-          disabled={busyAction !== null}
-          onClick={() => handleSelect('compact')}
-        >
-          <span>Compact</span>
-          <span className="profile-sub tabular-nums">2 CPUs · 8 GiB</span>
-        </button>
-      </div>
-      {showRestartHint ? (
-        <p className="profile-hint" role="note">
-          Restart cluster to apply new profile
-        </p>
-      ) : null}
-    </section>
-  );
-}
-
-export interface PreferencesCardProps {
-  readonly onUpdate: (prefs: DesktopPrefs) => void;
-}
-
-export function PreferencesCard({ onUpdate }: PreferencesCardProps) {
-  const prefs = useDesktopStore((s) => s.prefs);
+  const statusState = useDesktopStore((s) => s.status.state);
+  const statusLoaded = useDesktopStore((s) => s.statusLoaded);
   const busyAction = useDesktopStore((s) => s.busyAction);
 
+  const badgeState = !statusLoaded
+    ? 'checking'
+    : busyAction === 'install'
+      ? 'starting'
+      : statusState;
+  const badgeLabel = !statusLoaded
+    ? 'Checking...'
+    : busyAction === 'install'
+      ? 'Installing'
+      : STATE_LABELS[statusState];
+
   return (
-    <section className="card" aria-label="Preferences">
-      <h2 className="section-title">Preferences</h2>
-      <div className="prefs-list">
-        <div className="pref-row">
-          <span className="pref-label" id="pref-launch-label">
-            Launch at Login
-          </span>
-          <button
-            type="button"
-            role="switch"
-            className="switch-btn"
-            aria-labelledby="pref-launch-label"
-            aria-checked={prefs.launch_at_login}
-            disabled={busyAction !== null}
-            onClick={() =>
-              onUpdate({
-                ...prefs,
-                launch_at_login: !prefs.launch_at_login,
-              })
-            }
-          >
-            <span className="switch-thumb" aria-hidden="true" />
-          </button>
-        </div>
-        <div className="pref-row">
-          <span className="pref-label" id="pref-autostart-label">
-            Auto-start VM
-          </span>
-          <button
-            type="button"
-            role="switch"
-            className="switch-btn"
-            aria-labelledby="pref-autostart-label"
-            aria-checked={prefs.auto_start_vm}
-            disabled={busyAction !== null}
-            onClick={() =>
-              onUpdate({
-                ...prefs,
-                auto_start_vm: !prefs.auto_start_vm,
-              })
-            }
-          >
-            <span className="switch-thumb" aria-hidden="true" />
-          </button>
-        </div>
+    <header className="header-row">
+      <div className="brand-group">
+        {LOGO_ICON}
+        <h1 className="app-title">Aerial</h1>
       </div>
-    </section>
+      <span className="status-badge" data-state={badgeState} role="status">
+        <span className="status-dot" aria-hidden="true" />
+        <span>{badgeLabel}</span>
+      </span>
+    </header>
   );
 }
 
 export interface AppProps {
   readonly bridge?: DesktopBridge;
+  readonly view?: DesktopView;
   readonly onProfileRender?: () => void;
+  readonly onHeaderRender?: () => void;
 }
 
-export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps) {
+export function App({
+  bridge = defaultDesktopBridge,
+  view,
+  onProfileRender,
+  onHeaderRender,
+}: AppProps) {
+  const activeView = resolveDesktopView(view);
   const status = useDesktopStore((s) => s.status);
   const statusLoaded = useDesktopStore((s) => s.statusLoaded);
-  const supportsResourceProfile = useDesktopStore((s) => s.supportsResourceProfile);
-  const versionInfo = useDesktopStore((s) => s.versionInfo);
+  const setupComplete = useDesktopStore((s) => s.setupComplete);
   const busyAction = useDesktopStore((s) => s.busyAction);
   const errorMessage = useDesktopStore((s) => s.errorMessage);
-  const logsOpen = useDesktopStore((s) => s.logsOpen);
 
-  const [confirmReset, setConfirmReset] = useState(false);
-  const [confirmQuit, setConfirmQuit] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<DesktopUpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
@@ -254,7 +169,7 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
       .catch((err: unknown) => {
         if (active) {
           store.markStatusLoaded();
-          store.setErrorMessage(err instanceof Error ? err.message : 'Failed to load VM status');
+          store.setErrorMessage(err instanceof Error ? err.message : 'Failed to load Aerial status');
         }
       });
 
@@ -303,6 +218,21 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
     };
   }, [bridge]);
 
+  useEffect(() => {
+    if (activeView !== 'popover') {
+      return undefined;
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        void bridge.hide().catch(() => undefined);
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [activeView, bridge]);
+
   async function openLink(label: string, fn: () => Promise<unknown>) {
     const store = useDesktopStore.getState();
     store.setErrorMessage(null);
@@ -341,7 +271,7 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
         try {
           await bridge.openSetupWizard();
         } catch {
-          // Non-fatal: the user can still open the Setup Wizard manually from Workspace.
+          // Non-fatal: the user can open setup manually.
         }
       }
     } catch (err: unknown) {
@@ -401,127 +331,51 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
     }
   }
 
-  async function handleHide() {
-    const store = useDesktopStore.getState();
-    store.setErrorMessage(null);
-    try {
-      await bridge.hide();
-    } catch (err: unknown) {
-      store.setErrorMessage(err instanceof Error ? err.message : 'Failed to hide Aerial');
-    }
+  if (activeView === 'settings') {
+    return (
+      <Suspense fallback={<main className="settings-shell"><p className="muted-text">Loading settings...</p></main>}>
+        <SettingsView
+          updateInfo={updateInfo}
+          cancelling={cancelling}
+          onSelectProfile={(p) => void handleSelectProfile(p)}
+          onUpdatePrefs={(p) => void handleUpdatePrefs(p)}
+          onRefreshRuntime={() => void runAction('repull', () => bridge.repullVMImage())}
+          onReset={() => void runAction('reset', () => bridge.reset())}
+          onCancelOperation={() => void handleCancelOperation()}
+          onToggleLogs={handleToggleLogs}
+          onRefreshLogs={() => void refreshLogs()}
+          onCopyDiagnostics={() => bridge.buildDiagnostics()}
+          onOpenLogFolder={() => void openLink('open log folder', () => bridge.openLogFolder())}
+          onOpenURL={(url) => void openLink('open release notes', () => bridge.openURL(url))}
+          onProfileRender={onProfileRender}
+        />
+      </Suspense>
+    );
   }
 
-  async function handleQuit() {
-    if (status.state === 'running') {
-      setConfirmQuit((prev) => !prev);
-      return;
-    }
-    const store = useDesktopStore.getState();
-    store.setErrorMessage(null);
-    try {
-      await bridge.quit();
-    } catch (err: unknown) {
-      store.setErrorMessage(err instanceof Error ? err.message : 'Failed to quit Aerial');
-    }
+  if (activeView === 'onboarding') {
+    return (
+      <Suspense fallback={<main className="onboarding-shell"><p className="muted-text">Loading...</p></main>}>
+        <OnboardingView
+          cancelling={cancelling}
+          onInstall={() => void runAction('install', () => bridge.start())}
+          onCancelOperation={() => void handleCancelOperation()}
+          onOpenSetupWizard={() => void openLink('open setup', () => bridge.openSetupWizard())}
+        />
+      </Suspense>
+    );
   }
-
-  async function handleQuitTrayOnly() {
-    setConfirmQuit(false);
-    const store = useDesktopStore.getState();
-    store.setErrorMessage(null);
-    try {
-      await bridge.quit();
-    } catch (err: unknown) {
-      store.setErrorMessage(err instanceof Error ? err.message : 'Failed to quit Aerial');
-    }
-  }
-
-  async function handleStopAndQuit() {
-    setConfirmQuit(false);
-    const store = useDesktopStore.getState();
-    store.setErrorMessage(null);
-    try {
-      await bridge.stopAndQuit();
-    } catch (err: unknown) {
-      store.setErrorMessage(err instanceof Error ? err.message : 'Failed to stop and quit Aerial');
-    }
-  }
-
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape') {
-        return;
-      }
-      if (confirmReset) {
-        setConfirmReset(false);
-        return;
-      }
-      if (confirmQuit) {
-        setConfirmQuit(false);
-        return;
-      }
-      void handleHide();
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [confirmReset, confirmQuit, bridge]);
 
   const isRunning = status.state === 'running';
   const isBusy = busyAction !== null;
   const isCancellable =
     busyAction === 'install' || busyAction === 'start' || busyAction === 'repull';
   const isFreshInstall = statusLoaded && (status.state === 'not_installed' || busyAction === 'install');
-  const vmSpecParts: string[] = [];
-  if (typeof status.cpus === 'number' && status.cpus > 0) {
-    vmSpecParts.push(`${status.cpus} CPUs`);
-  }
-  if (typeof status.memory_gib === 'number' && status.memory_gib > 0) {
-    vmSpecParts.push(`${status.memory_gib} GiB RAM`);
-  }
-  if (typeof status.disk_gib === 'number' && status.disk_gib > 0) {
-    vmSpecParts.push(`${status.disk_gib} GiB disk`);
-  }
-  if (typeof status.arch === 'string' && status.arch.length > 0) {
-    vmSpecParts.push(status.arch);
-  }
   const showUpdateBanner = updateInfo?.update_available === true && !updateDismissed;
-  const badgeState = !statusLoaded
-    ? 'checking'
-    : busyAction === 'install'
-      ? 'starting'
-      : status.state;
-  const badgeLabel = !statusLoaded
-    ? 'Checking...'
-    : busyAction === 'install'
-      ? 'Installing'
-      : STATE_LABELS[status.state];
 
   return (
     <main className="popover-shell">
-      <header className="header-row">
-        <div className="brand-group">
-          {LOGO_ICON}
-          <h1 className="app-title">Aerial</h1>
-        </div>
-        <div className="header-right">
-          <span className="status-badge" data-state={badgeState} role="status">
-            <span className="status-dot" aria-hidden="true" />
-            <span>{badgeLabel}</span>
-          </span>
-          <button
-            type="button"
-            className="btn tray-hide-btn"
-            aria-label="Hide to menu bar"
-            title="Hide to menu bar (Esc)"
-            onClick={() => void handleHide()}
-          >
-            {HIDE_ICON}
-            <span>Hide</span>
-          </button>
-        </div>
-      </header>
+      <PopoverStatusHeader onRender={onHeaderRender} />
 
       {showUpdateBanner && updateInfo ? (
         <div className="update-banner" role="status" aria-label="Update available">
@@ -573,210 +427,81 @@ export function App({ bridge = defaultDesktopBridge, onProfileRender }: AppProps
         cancelling={cancelling}
       />
 
-      {isFreshInstall ? (
-        <section className="card card-hero" aria-label="First-time install">
-          <div className="section-head">
-            <h2 className="section-title">First-Time Install</h2>
-            <span className="time-chip">One-time · ~2–5 min</span>
-          </div>
-          <p className="helper-text">
-            Downloads the VM image and initializes your local cluster. Future starts are much faster.
-          </p>
-          <button
-            type="button"
-            className="btn btn-primary btn-full"
-            disabled={isBusy}
-            onClick={() => void runAction('install', () => bridge.start())}
-          >
-            {busyAction === 'install' ? 'Installing...' : 'Install Aerial'}
-          </button>
-        </section>
-      ) : null}
-
-      {statusLoaded && !isFreshInstall && isRunning ? (
-        <section className="card" aria-label="Quick links">
-          <h2 className="section-title">Workspace</h2>
-          <div className="primary-actions">
+      {statusLoaded ? (
+        <section className="popover-primary" aria-label="Primary actions">
+          {isFreshInstall ? (
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-primary btn-full"
               disabled={isBusy}
-              onClick={() => void openLink('open setup wizard', () => bridge.openSetupWizard())}
+              onClick={() => void runAction('install', () => bridge.start())}
             >
-              Open Setup Wizard
+              {busyAction === 'install' ? 'Setting Up...' : 'Set Up Aerial'}
             </button>
-            <button
-              type="button"
-              className="btn"
-              disabled={isBusy}
-              onClick={() => void openLink('open console', () => bridge.openConsole())}
-            >
-              Open Console
-            </button>
-          </div>
-        </section>
-      ) : null}
-
-      {statusLoaded && !isFreshInstall ? (
-        <section className="card" aria-label="Cluster lifecycle">
-          <h2 className="section-title">Cluster Controls</h2>
-          {vmSpecParts.length > 0 ? (
-            <p className="vm-specs-strip tabular-nums" aria-label="VM resources">
-              {vmSpecParts.join(' · ')}
-            </p>
-          ) : null}
-          {isRunning ? (
-            <div className="lifecycle-toolbar" role="toolbar" aria-label="VM controls">
+          ) : isRunning ? (
+            <>
               <button
                 type="button"
-                className="btn"
+                className="btn btn-primary btn-full"
                 disabled={isBusy}
-                onClick={() => void runAction('stop', () => bridge.stop())}
+                onClick={() =>
+                  setupComplete
+                    ? void openLink('open console', () => bridge.openConsole())
+                    : void openLink('open setup', () => bridge.openSetupWizard())
+                }
               >
-                {busyAction === 'stop' ? 'Stopping...' : 'Stop'}
+                {setupComplete ? 'Open Console' : 'Continue Setup'}
               </button>
-              <button
-                type="button"
-                className="btn"
-                disabled={isBusy}
-                onClick={() => void runAction('restart', () => bridge.restart())}
-              >
-                {busyAction === 'restart' ? 'Restarting...' : 'Restart'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                disabled={isBusy}
-                onClick={() => setConfirmReset(true)}
-              >
-                Reset
-              </button>
-            </div>
-          ) : (
-            <div className="lifecycle-row" role="toolbar" aria-label="VM controls">
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={isBusy || status.state === 'starting'}
-                onClick={() => void runAction('start', () => bridge.start())}
-              >
-                {busyAction === 'start' ? 'Starting...' : 'Start Cluster'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                disabled={isBusy}
-                onClick={() => setConfirmReset(true)}
-              >
-                Reset
-              </button>
-            </div>
-          )}
-
-          {confirmReset ? (
-            <div className="reset-confirm" role="region" aria-label="Confirm reset">
-              <span>Delete local VM state?</span>
-              <div className="log-drawer-actions">
+              <div className="popover-controls" role="toolbar" aria-label="Service controls">
                 <button
                   type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setConfirmReset(false)}
+                  className="btn"
+                  disabled={isBusy}
+                  onClick={() => void runAction('stop', () => bridge.stop())}
                 >
-                  Cancel
+                  {busyAction === 'stop' ? 'Stopping...' : 'Stop'}
                 </button>
                 <button
                   type="button"
-                  className="btn btn-danger btn-sm"
-                  onClick={() => {
-                    setConfirmReset(false);
-                    void runAction('reset', () => bridge.reset());
-                  }}
+                  className="btn"
+                  disabled={isBusy}
+                  onClick={() => void runAction('restart', () => bridge.restart())}
                 >
-                  Confirm Reset
+                  {busyAction === 'restart' ? 'Restarting...' : 'Restart'}
                 </button>
               </div>
-            </div>
-          ) : null}
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary btn-full"
+              disabled={isBusy || status.state === 'starting'}
+              onClick={() => void runAction('start', () => bridge.start())}
+            >
+              {busyAction === 'start' || status.state === 'starting' ? 'Starting...' : 'Start Aerial'}
+            </button>
+          )}
         </section>
       ) : null}
 
-      {supportsResourceProfile ? (
-        <ProfileToggle onSelect={(p) => void handleSelectProfile(p)} onRender={onProfileRender} />
-      ) : null}
-
-      <PreferencesCard onUpdate={(p) => void handleUpdatePrefs(p)} />
-
-      <button type="button" className="btn btn-ghost" onClick={handleToggleLogs}>
-        {logsOpen ? 'Hide Logs' : 'Show Logs'}
-      </button>
-
-      {logsOpen ? (
-        <Suspense fallback={<p className="muted-text">Loading log viewer...</p>}>
-          <LogDrawer
-            onRefresh={() => void refreshLogs()}
-            onClose={() => useDesktopStore.getState().setLogsOpen(false)}
-            onCopyDiagnostics={() => bridge.buildDiagnostics()}
-            onOpenLogFolder={() => void openLink('open log folder', () => bridge.openLogFolder())}
-          />
-        </Suspense>
-      ) : null}
-
-      {confirmQuit ? (
-        <div className="quit-confirm" role="region" aria-label="Confirm quit">
-          <span>VM is still running. Stop it before quitting?</span>
-          <div className="quit-confirm-actions">
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => void handleStopAndQuit()}
-            >
-              Stop &amp; Quit
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => void handleQuitTrayOnly()}
-            >
-              Quit Tray Only
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setConfirmQuit(false)}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      <footer className="footer-row" aria-label="Version and app controls">
-        {versionInfo ? (
-          <p className="version-meta tabular-nums">
-            <span>Desktop {versionInfo.desktop_version}</span>
-            <span>VM {versionInfo.vm_version}</span>
-          </p>
-        ) : null}
-        <div className="footer-actions">
-          {statusLoaded && !isFreshInstall ? (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={isBusy}
-              onClick={() => void runAction('repull', () => bridge.repullVMImage())}
-            >
-              {busyAction === 'repull' ? 'Re-pulling...' : 'Re-pull VM Image'}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => void handleQuit()}
-          >
-            Quit Aerial
-          </button>
-        </div>
-      </footer>
+      <nav className="popover-menu" aria-label="Application menu">
+        <button
+          type="button"
+          className="popover-menu-item"
+          onClick={() => void openLink('open settings', () => bridge.showSettings())}
+        >
+          <span>Settings…</span>
+          <span className="menu-shortcut" aria-hidden="true">⌘,</span>
+        </button>
+        <button
+          type="button"
+          className="popover-menu-item"
+          onClick={() => void openLink('quit Aerial', () => bridge.stopAndQuit())}
+        >
+          <span>Quit Aerial</span>
+          <span className="menu-shortcut" aria-hidden="true">⌘Q</span>
+        </button>
+      </nav>
     </main>
   );
 }

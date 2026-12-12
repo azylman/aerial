@@ -34,6 +34,7 @@ export interface DesktopState {
   statusLoaded: boolean;
   profile: ResourceProfile;
   supportsResourceProfile: boolean;
+  setupComplete: boolean;
   versionInfo: VersionInfo | null;
   prefs: DesktopPrefs;
   progress: ProgressEvent | null;
@@ -69,6 +70,7 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
   statusLoaded: false,
   profile: 'standard',
   supportsResourceProfile: true,
+  setupComplete: false,
   versionInfo: null,
   prefs: INITIAL_PREFS,
   progress: null,
@@ -94,6 +96,7 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
       statusLoaded: true,
       profile: snapshot.profile,
       supportsResourceProfile: snapshot.supports_resource_profile,
+      setupComplete: snapshot.setup_complete,
       progress: snapshot.progress ?? null,
       busyAction: activeOp,
       hydratedBusy: activeOp !== null,
@@ -118,6 +121,7 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
       statusLoaded: false,
       profile: 'standard',
       supportsResourceProfile: true,
+      setupComplete: false,
       versionInfo: null,
       prefs: INITIAL_PREFS,
       progress: null,
