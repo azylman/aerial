@@ -464,7 +464,7 @@ describe('FunnelStep', () => {
     expect(screen.queryByRole('link', { name: /View config PR/ })).toBeNull();
   });
 
-  it('displays a warning instead of automatic-online claim when pr_skipped is true', async () => {
+  it('displays a warning and skips webhook sync polling when pr_skipped is true', async () => {
     const configureAddon = vi.fn().mockResolvedValue({
       addon: 'tailscale-funnel',
       mcp_servers: [],
@@ -472,8 +472,10 @@ describe('FunnelStep', () => {
       require_approval_tools: [],
       pr_skipped: true,
     });
+    const getWebhookStatus = vi.fn();
+    const syncWebhooks = vi.fn();
     useWizardStore.setState({
-      apiClient: makeMockClient({ configureAddon }),
+      apiClient: makeMockClient({ configureAddon, getWebhookStatus, syncWebhooks }),
       status: { mode: 'day2', configured_keys: {} },
     });
 
@@ -487,6 +489,9 @@ describe('FunnelStep', () => {
       expect(screen.getByText(/automatic repository setup was skipped/)).toBeTruthy();
     });
     expect(screen.queryByText(/will come online automatically/)).toBeNull();
+    expect(screen.queryByText(/Setting up your secure web address/)).toBeNull();
+    expect(getWebhookStatus).not.toHaveBeenCalled();
+    expect(syncWebhooks).not.toHaveBeenCalled();
   });
 
   it('persists custom Funnel hostname in localStorage across remounts', () => {

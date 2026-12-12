@@ -20,12 +20,22 @@ func TestServer_DynamicInfisicalDiscovery(t *testing.T) {
 		modeInfo: k8sboot.ModeInfo{
 			Mode:                 k8sboot.ModeFirstBoot,
 			InfisicalProjectSlug: "aerial",
+			ConfigRepoURL:        "https://github.com/acme/aerial-config.git",
+		},
+		fluxGitHubAppSecret: map[string][]byte{
+			"githubAppID":             []byte("11"),
+			"githubAppInstallationID": []byte("22"),
+			"githubAppPrivateKey":     []byte("pem-dynamic"),
 		},
 	}
 	inf := &fakeInfisical{projectID: "proj-dynamic"}
+	gh := &fakeGitHubApp{
+		pr: githubapp.PRResult{DirectCommit: true, HTMLURL: "https://github.com/acme/aerial-config/commit/dyn"},
+	}
 	var gotToken string
 	srv := NewServer(Deps{
-		K8s: k8s,
+		K8s:       k8s,
+		GitHubApp: gh,
 		NewInfisicalClient: func(token string) (InfisicalClient, error) {
 			gotToken = token
 			return inf, nil

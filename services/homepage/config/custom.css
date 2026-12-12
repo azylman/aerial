@@ -40,3 +40,22 @@ html.light.theme-slate {
     --color-800: var(--ae-light-ink-rgb);
     --color-900: var(--ae-light-ink-rgb);
 }
+
+html.dark.theme-slate body,
+html.light.theme-slate body {
+    background-image: var(--ae-ambient-backdrop);
+    background-attachment: fixed;
+}
+
+html.dark.theme-slate .service-card,
+html.dark.theme-slate .bookmark,
+html.dark.theme-slate .information-widget-resource,
+html.light.theme-slate .service-card,
+html.light.theme-slate .bookmark,
+html.light.theme-slate .information-widget-resource {
+    background-color: var(--ae-glass-card);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    border-color: var(--ae-glass-hairline);
+    box-shadow: var(--ae-glass-highlight), var(--ae-glass-shadow-sm);
+}

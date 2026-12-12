@@ -68,12 +68,6 @@ function buildAppSlug(assistantName: string): string {
   return `${slug || 'aerial'}-config-app`;
 }
 
-function appendPopupParam(rawUrl: string): string {
-  const parsed = new URL(rawUrl, window.location.href);
-  parsed.searchParams.set('popup', '1');
-  return parsed.toString();
-}
-
 export default function RepoStep() {
   const { status, assistantName, timezone, discordChannelId, apiClient, setStep, refreshStatus } =
     useWizardStore(
@@ -234,7 +228,7 @@ export default function RepoStep() {
     setFeedback(null);
     try {
       const redirectUrl = new URL('./api/github/callback', window.location.href).toString();
-      const setupUrl = new URL('./api/github/setup-callback?popup=1', window.location.href).toString();
+      const setupUrl = new URL('./api/github/setup-callback', window.location.href).toString();
       const res = await apiClient.createGitHubManifest({
         name: buildAppSlug(assistantName),
         url: window.location.origin,
@@ -438,7 +432,7 @@ export default function RepoStep() {
             <div className="gh-step-actions">
               {appConfigured && installationsData?.install_url ? (
                 <a
-                  href={appendPopupParam(installationsData.install_url)}
+                  href={installationsData.install_url}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn btn-ok btn-sm"

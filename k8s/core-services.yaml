@@ -3362,6 +3362,7 @@ rules:
     resources: ["secrets"]
     resourceNames:
       - tailscale-funnel-state
+      - infisical-universal-auth
     verbs: ["get"]
   - apiGroups: [""]
     resources: ["pods"]
@@ -3410,6 +3411,11 @@ metadata:
   name: setup-wizard-flux
   namespace: flux-system
 rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - github-app-auth
+    verbs: ["get"]
   - apiGroups: ["apps"]
     resources: ["deployments"]
     verbs: ["get"]
