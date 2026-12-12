@@ -367,11 +367,17 @@ export const defaultDesktopBridge: DesktopBridge = {
     const offSnapshot = Events.On('vm:snapshot', (ev) => {
       handlers.onSnapshot?.(parseServiceSnapshot(ev.data));
     });
+    const offLog = Events.On('vm:log', (ev) => {
+      if (typeof ev.data === 'string' && ev.data.length > 0) {
+        handlers.onLog?.(ev.data);
+      }
+    });
     return () => {
       offStatus();
       offProgress();
       offProfile();
       offSnapshot();
+      offLog();
     };
   },
 };

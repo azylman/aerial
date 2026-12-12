@@ -214,6 +214,9 @@ export function App({
       onSnapshot: (snap) => {
         useDesktopStore.getState().hydrateSnapshot(snap);
       },
+      onLog: (line) => {
+        useDesktopStore.getState().appendLogLine(line);
+      },
     });
 
     function handleWindowFocus() {
