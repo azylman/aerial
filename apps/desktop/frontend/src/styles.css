@@ -6,11 +6,11 @@
   font-optical-sizing: auto;
   font-size: 13px;
   line-height: 1.4;
-  --ae-glass-canvas: rgb(28 28 30 / 0.80);
-  --ae-glass-surface: rgb(44 44 46 / 0.72);
-  --ae-glass-elevated: rgb(58 58 60 / 0.68);
-  --ae-hairline: rgb(255 255 255 / 0.12);
-  --ae-inner-highlight: inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --ae-glass-canvas: rgb(var(--ae-canvas-rgb) / 0.84);
+  --ae-glass-surface: var(--ae-glass-card);
+  --ae-glass-elevated: rgb(var(--ae-surface-elevated-rgb) / 0.72);
+  --ae-hairline: var(--ae-glass-hairline);
+  --ae-inner-highlight: var(--ae-glass-highlight);
   --ae-segmented-track: rgb(0 0 0 / 0.28);
   --ae-segmented-active-bg: rgb(99 99 102 / 0.56);
   --ae-segmented-active-shadow: 0 1px 2px rgb(0 0 0 / 0.32), inset 0 1px 0 rgb(255 255 255 / 0.14);
@@ -18,11 +18,6 @@
 
 :root[data-theme='light'],
 html.light {
-  --ae-glass-canvas: rgb(246 246 248 / 0.84);
-  --ae-glass-surface: rgb(255 255 255 / 0.78);
-  --ae-glass-elevated: rgb(255 255 255 / 0.88);
-  --ae-hairline: rgb(0 0 0 / 0.10);
-  --ae-inner-highlight: none;
   --ae-segmented-track: rgb(0 0 0 / 0.06);
   --ae-segmented-active-bg: rgb(255 255 255 / 0.94);
   --ae-segmented-active-shadow: 0 1px 2px rgb(0 0 0 / 0.10), 0 0 0 0.5px rgb(0 0 0 / 0.06);
@@ -38,9 +33,13 @@ body,
   margin: 0;
   padding: 0;
   min-height: 100%;
-  background: var(--ae-glass-canvas);
   color: var(--ae-ink);
   -webkit-font-smoothing: antialiased;
+}
+
+html,
+body {
+  background: radial-gradient(280px 180px at 50% 0%, rgb(var(--ae-accent-rgb) / 0.14), transparent 72%), var(--ae-glass-canvas);
 }
 
 /* ── Popover Shell ─────────────────────────────────────────────────────── */

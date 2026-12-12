@@ -15,6 +15,7 @@ go_library(
 go_test(
     name = "k8sboot_test",
     srcs = [
+        "flux_github_app_test.go",
         "k8sboot_test.go",
         "prepull_test.go",
     ],
