@@ -246,7 +246,7 @@ func writePage(w http.ResponseWriter, status int, model pageModel, formAction st
 func generateNonce() string {
 	var raw [16]byte
 	_, _ = rand.Read(raw[:])
-	return base64.RawStdEncoding.EncodeToString(raw[:])
+	return base64.RawURLEncoding.EncodeToString(raw[:])
 }
 
 func normalizeAccount(account string) string {
