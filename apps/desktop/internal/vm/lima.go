@@ -54,6 +54,7 @@ type LimaDriverConfig struct {
 	ImageEnsurer       ImageEnsurer
 	PortChecker        PortChecker
 	OnProgress         func(stage, message, detail string)
+	OnLog              func(line string)
 }
 
 // LimaDriver manages the local Aerial VM using a bundled limactl binary and isolated LIMA_HOME.
@@ -71,6 +72,8 @@ type LimaDriver struct {
 	portChecker        PortChecker
 	progressMu         sync.RWMutex
 	onProgress         func(stage, message, detail string)
+	logMu              sync.RWMutex
+	onLog              func(line string)
 }
 
 // DefaultLimaHome returns the isolated LIMA_HOME directory under macOS Application Support.
@@ -171,6 +174,7 @@ func NewLimaDriver(cfg LimaDriverConfig) (*LimaDriver, error) {
 		imageEnsurer:       cfg.ImageEnsurer,
 		portChecker:        portChecker,
 		onProgress:         cfg.OnProgress,
+		onLog:              cfg.OnLog,
 	}, nil
 }
 
@@ -187,6 +191,26 @@ func (d *LimaDriver) emitProgress(stage, message, detail string) {
 	d.progressMu.RUnlock()
 	if fn != nil {
 		fn(stage, message, detail)
+	}
+}
+
+// SetLogReporter attaches or replaces the log callback used during VM operations.
+func (d *LimaDriver) SetLogReporter(fn func(line string)) {
+	d.logMu.Lock()
+	d.onLog = fn
+	d.logMu.Unlock()
+}
+
+func (d *LimaDriver) emitLog(line string) {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" {
+		return
+	}
+	d.logMu.RLock()
+	fn := d.onLog
+	d.logMu.RUnlock()
+	if fn != nil {
+		fn(RedactWizardURL(trimmed))
 	}
 }
 
@@ -454,6 +478,7 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 
 	var lastDetail string
 	onLimaLine := func(line string) {
+		d.emitLog(line)
 		detail := parseLimaLogLine(line)
 		if detail == "" || detail == lastDetail {
 			return
@@ -464,7 +489,7 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 
 	switch status.State {
 	case VMStateRunning:
-		// Already running; proceed directly to health check.
+		d.emitLog(fmt.Sprintf("Instance %q is already running; verifying cluster health", d.instanceName))
 	case VMStateNotInstalled:
 		imagePath, err := d.EnsureImage(ctx, cfg)
 		if err != nil {
@@ -472,6 +497,7 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 		}
 		cfg.ImagePath = imagePath
 
+		d.emitLog(fmt.Sprintf("Rendering aerial.yaml (%d CPUs, %d GiB RAM, %d GiB disk, arch %s)", cfg.CPUs, cfg.MemoryGiB, cfg.DiskGiB, cfg.Arch))
 		yamlBytes, err := RenderLimaYAML(cfg)
 		if err != nil {
 			return err
@@ -486,11 +512,14 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 		}
 
 		d.emitProgress("booting", "Starting Aerial...", "Preparing local environment...")
+		d.emitLog(fmt.Sprintf("Running limactl start for new instance %q", d.instanceName))
 		if _, _, err := d.runLimaStreaming(ctx, onLimaLine, "start", "--name="+d.instanceName, "--tty=false", yamlPath); err != nil {
 			return err
 		}
+		d.emitLog(fmt.Sprintf("limactl start completed for instance %q", d.instanceName))
 	default:
 		if (status.CPUs > 0 && status.CPUs != cfg.CPUs) || (status.MemoryGiB > 0 && status.MemoryGiB != cfg.MemoryGiB) {
+			d.emitLog(fmt.Sprintf("Updating VM resources via limactl edit (%d CPUs, %d GiB RAM)", cfg.CPUs, cfg.MemoryGiB))
 			if _, _, err := d.runLima(
 				ctx,
 				"edit",
@@ -502,13 +531,15 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 			}
 		}
 		d.emitProgress("booting", "Starting Aerial...", "Preparing local environment...")
+		d.emitLog(fmt.Sprintf("Running limactl start for instance %q", d.instanceName))
 		if _, _, err := d.runLimaStreaming(ctx, onLimaLine, "start", "--tty=false", d.instanceName); err != nil {
 			return err
 		}
+		d.emitLog(fmt.Sprintf("limactl start completed for instance %q", d.instanceName))
 	}
 
 	d.emitProgress("waiting_cluster", "Starting Aerial services...", "Waiting for Aerial to become ready...")
-	return waitForHealth(ctx, d.httpClient, d.healthURL, d.healthPollInterval, d.healthTimeout, d.emitProgress)
+	return waitForHealth(ctx, d.httpClient, d.healthURL, d.healthPollInterval, d.healthTimeout, d.emitProgress, d.emitLog)
 }
 
 func (d *LimaDriver) checkHealthOnce(ctx context.Context) bool {
