@@ -18,6 +18,7 @@ load("//build:go_lint.bzl", "go_deadcode_test")
 # gazelle:exclude apps/desktop
 # gazelle:map_kind go_library go_library //build:go_library.bzl
 # gazelle:map_kind go_test go_test //build:go_test.bzl
+# gazelle:resolve go github.com/azylman/aerial/web/theme //web/theme:theme_go
 # gazelle:build_tags restateintegration
 
 gazelle(name = "gazelle")
