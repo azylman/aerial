@@ -1113,3 +1113,69 @@ func TestLimaDriver_StartPortPreflight(t *testing.T) {
 		})
 	}
 }
+
+func TestLimaDriver_LogReporterAndRedaction(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	tmpDir := t.TempDir()
+	imgFile := filepath.Join(tmpDir, "aerial.qcow2")
+	require.NoError(t, os.WriteFile(imgFile, []byte("qcow2"), 0o600))
+
+	runner := &streamingStubRunner{
+		stubRunner: stubRunner{
+			results: []stubRunnerResult{
+				{stdout: []byte("")}, // Status -> NotInstalled
+				{stdout: []byte("")}, // limactl start
+			},
+		},
+		streamLines: []string{
+			`time="2026-12-09T22:00:00Z" level=info msg="Starting VZ driver"`,
+			`time="2026-12-09T22:00:01Z" level=info msg="Unmapped lima line with http://127.0.0.1:30090/?token=supersecret"`,
+			`   `,
+			`time="2026-12-09T22:00:02Z" level=info msg="READY"`,
+		},
+	}
+
+	var (
+		mu   sync.Mutex
+		logs []string
+	)
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath:        "/opt/lima/bin/limactl",
+		LimaHome:           filepath.Join(tmpDir, "lima"),
+		HealthURL:          srv.URL + "/healthz",
+		HealthPollInterval: 5 * time.Millisecond,
+		HealthTimeout:      time.Second,
+		Runner:             runner,
+		HTTPClient:         srv.Client(),
+		PortChecker:        func(int) error { return nil },
+	})
+	require.NoError(t, err)
+
+	d.SetLogReporter(func(line string) {
+		mu.Lock()
+		logs = append(logs, line)
+		mu.Unlock()
+	})
+
+	require.NoError(t, d.Start(t.Context(), VMConfig{Arch: "arm64", ImagePath: imgFile}))
+
+	mu.Lock()
+	joined := strings.Join(logs, "\n")
+	mu.Unlock()
+
+	assert.Contains(t, joined, "Rendering aerial.yaml")
+	assert.Contains(t, joined, `Running limactl start for new instance "aerial"`)
+	assert.Contains(t, joined, "Starting VZ driver")
+	assert.Contains(t, joined, "http://127.0.0.1:30090/?token=[REDACTED]")
+	assert.NotContains(t, joined, "supersecret")
+	assert.Contains(t, joined, `limactl start completed for instance "aerial"`)
+	assert.Contains(t, joined, "Checking Aerial cluster health")
+	assert.Contains(t, joined, "Aerial cluster is ready")
+}
