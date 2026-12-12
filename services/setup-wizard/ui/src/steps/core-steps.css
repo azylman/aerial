@@ -452,3 +452,59 @@
     justify-content: space-between;
   }
 }
+
+.discord-readiness-list {
+  list-style: none;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ae-border);
+  background: var(--ae-surface-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.discord-readiness-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+  line-height: 1.35;
+  color: var(--ae-ink);
+  min-width: 0;
+}
+
+.discord-readiness-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--ae-ink-muted);
+}
+
+.discord-readiness-item[data-state='done'] .discord-readiness-icon {
+  color: var(--ae-ok);
+}
+
+.discord-readiness-item[data-state='warn'] .discord-readiness-icon {
+  color: var(--ae-warn);
+}
+
+.discord-readiness-item[data-state='pending'] .discord-readiness-label {
+  color: var(--ae-ink-muted);
+}
+
+.discord-readiness-label {
+  font-weight: 500;
+}
+
+.discord-readiness-action {
+  margin-left: auto;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ae-warn);
+  text-decoration: underline;
+  white-space: nowrap;
+}

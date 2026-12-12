@@ -112,14 +112,25 @@ describe('ReadyStep', () => {
     expect(screen.getByText('All systems ready')).toBeTruthy();
     expect(screen.getByText('Synced with GitHub')).toBeTruthy();
     expect(screen.getByText('Optional · Not configured')).toBeTruthy();
-    expect(screen.getByText(/Want to tweak routines or tone later\? Just tell Nova directly in Discord\./)).toBeTruthy();
+    expect(
+      screen.getByText(/You can customize Nova's personality and routines anytime—just ask directly in Discord\./),
+    ).toBeTruthy();
+    expect(container.querySelectorAll('.ready-tip-bar')).toHaveLength(1);
     expect(screen.queryByText(/\(queued\)/)).toBeNull();
     expect(screen.queryByText(/\(accepted\)/)).toBeNull();
 
-    const discordLink = screen.getByRole('link', { name: 'Open #suletta-dev in Discord' });
-    expect(discordLink.getAttribute('href')).toBe('https://discord.com/channels/999888777666555444/111222333444555666');
-    expect(discordLink.getAttribute('target')).toBe('_blank');
-    expect(discordLink.getAttribute('rel')).toBe('noopener noreferrer');
+    const discordAppLink = screen.getByRole('link', { name: 'Open in Discord' });
+    expect(discordAppLink.getAttribute('href')).toBe(
+      'discord://discord.com/channels/999888777666555444/111222333444555666',
+    );
+    expect(discordAppLink.getAttribute('target')).toBeNull();
+
+    const browserFallbackLink = screen.getByRole('link', { name: 'Open in browser' });
+    expect(browserFallbackLink.getAttribute('href')).toBe(
+      'https://discord.com/channels/999888777666555444/111222333444555666',
+    );
+    expect(browserFallbackLink.getAttribute('target')).toBe('_blank');
+    expect(browserFallbackLink.getAttribute('rel')).toBe('noopener noreferrer');
 
     const consoleLink = screen.getByRole('link', { name: 'Open Console' });
     expect(consoleLink.getAttribute('href')).toBe('/console/');
@@ -151,7 +162,40 @@ describe('ReadyStep', () => {
 
     const discordLink = screen.getByRole('link', { name: 'Open Discord' });
     expect(discordLink.getAttribute('href')).toBe('https://discord.com/channels/@me');
+    expect(screen.queryByRole('link', { name: 'Open in browser' })).toBeNull();
     expect(client.runTestTurn).not.toHaveBeenCalled();
+  });
+
+  it('never emits malformed discord:// URL when guildId is missing or non-snowflake', async () => {
+    const client = makeMockClient({
+      getStatus: vi.fn().mockResolvedValue({
+        mode: 'day2',
+        cluster: { pods_ready: 4, pods_total: 4 },
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_channel: {
+          id: '111222333444555666',
+          name: 'suletta-dev',
+          guild_id: '',
+        },
+      }),
+    });
+    useWizardStore.setState({
+      apiClient: client,
+      assistantName: 'Nova',
+      discordChannelId: '111222333444555666',
+      discordChannelName: 'suletta-dev',
+    });
+
+    render(<ReadyStep />);
+
+    await waitFor(() => {
+      expect(client.getStatus).toHaveBeenCalledTimes(1);
+    });
+
+    const discordLink = screen.getByRole('link', { name: 'Open Discord' });
+    expect(discordLink.getAttribute('href')).toBe('https://discord.com/channels/@me');
+    expect(discordLink.getAttribute('href')).not.toContain('discord://');
+    expect(screen.queryByRole('link', { name: 'Open in browser' })).toBeNull();
   });
 
   it('renders error banner with Retry button on failure without hiding layout', async () => {
