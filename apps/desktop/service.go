@@ -28,8 +28,10 @@ const (
 	EventVMProgress = "vm:progress"
 	EventVMProfile  = "vm:profile"
 	EventVMSnapshot = "vm:snapshot"
+	EventVMLog      = "vm:log"
 
 	defaultLogLines     = 200
+	maxActivityLogLines = 500
 	defaultConsolePath  = "/console/"
 	defaultDiscordURL   = "https://discord.com/channels/@me"
 	wizardStatusTimeout = 1500 * time.Millisecond
@@ -83,6 +85,10 @@ type stageReporter interface {
 
 type progressReporter interface {
 	SetProgressReporter(fn func(stage, message, detail string))
+}
+
+type logReporter interface {
+	SetLogReporter(fn func(line string))
 }
 
 type desktopUpdateChecker interface {
@@ -168,6 +174,9 @@ type DesktopService struct {
 	pollMu     sync.Mutex
 	pollCancel context.CancelFunc
 	pollDone   chan struct{}
+
+	logMu        sync.RWMutex
+	activityLogs []string
 }
 
 // NewDesktopService constructs a DesktopService with explicit dependencies.
@@ -235,6 +244,9 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 	}
 	if pr, ok := cfg.Driver.(progressReporter); ok {
 		pr.SetProgressReporter(svc.handleDriverProgress)
+	}
+	if lr, ok := cfg.Driver.(logReporter); ok {
+		lr.SetLogReporter(svc.handleDriverLog)
 	}
 	return svc, nil
 }
@@ -730,12 +742,15 @@ func (s *DesktopService) Start(ctx context.Context) error {
 		}
 	}()
 
+	s.appendActivityLog("lifecycle", "Starting Aerial...")
+
 	status, err := s.driver.Status(opCtx)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			ended = true
 			return s.handleCanceledOp()
 		}
+		s.appendActivityLog("lifecycle", fmt.Sprintf("Failed to query VM status: %v", err))
 		return oops.In(errDomain).Wrapf(err, "query VM status before start")
 	}
 
@@ -758,6 +773,7 @@ func (s *DesktopService) Start(ctx context.Context) error {
 					return s.handleCanceledOp()
 				}
 				s.clearProgress()
+				s.appendActivityLog("lifecycle", fmt.Sprintf("Failed to fetch VM image: %v", err))
 				return oops.In(errDomain).Wrapf(err, "fetch VM image")
 			}
 			cfg.ImagePath = path
@@ -778,6 +794,7 @@ func (s *DesktopService) Start(ctx context.Context) error {
 				return s.handleCanceledOp()
 			}
 			s.clearProgress()
+			s.appendActivityLog("lifecycle", fmt.Sprintf("Failed to ensure VM image: %v", err))
 			return oops.In(errDomain).Wrapf(err, "ensure VM image")
 		}
 	} else {
@@ -795,8 +812,10 @@ func (s *DesktopService) Start(ctx context.Context) error {
 			return s.handleCanceledOp()
 		}
 		s.clearProgress()
+		s.appendActivityLog("lifecycle", fmt.Sprintf("Failed to start VM: %v", err))
 		return oops.In(errDomain).Wrapf(err, "start VM")
 	}
+	s.appendActivityLog("lifecycle", "Aerial started successfully")
 	ended = true
 	s.endOperation()
 	s.clearProgress()
@@ -855,6 +874,7 @@ func (s *DesktopService) runLifecycleOp(ctx context.Context, opName, stage, mess
 			s.endOperation()
 		}
 	}()
+	s.appendActivityLog("lifecycle", message)
 	s.emitProgress(ProgressEvent{
 		Stage:         stage,
 		Indeterminate: true,
@@ -863,8 +883,10 @@ func (s *DesktopService) runLifecycleOp(ctx context.Context, opName, stage, mess
 	})
 	if err := action(); err != nil {
 		s.clearProgress()
+		s.appendActivityLog("lifecycle", fmt.Sprintf("Failed to %s: %v", errMsg, err))
 		return oops.In(errDomain).Wrapf(err, "%s", errMsg)
 	}
+	s.appendActivityLog("lifecycle", fmt.Sprintf("Completed %s", opName))
 	ended = true
 	s.endOperation()
 	s.clearProgress()
@@ -919,13 +941,22 @@ func (s *DesktopService) OpenConnections(ctx context.Context) (string, error) {
 	return s.OpenSetupWizard(ctx)
 }
 
-// GetLogs returns the last N lines of VM logs.
+// GetLogs returns the last N lines of desktop activity and VM logs.
 func (s *DesktopService) GetLogs(ctx context.Context, lines int) ([]string, error) {
 	if lines <= 0 {
 		lines = defaultLogLines
 	}
-	out, err := s.driver.TailLogs(ctx, lines)
+
+	activityLines := s.snapshotActivityLogs()
+	if len(activityLines) == 0 && s.logDir != "" {
+		activityLines = readTailLogFile(filepath.Join(s.logDir, "desktop.log"), lines)
+	}
+
+	vmLines, err := s.driver.TailLogs(ctx, lines)
 	if err != nil {
+		if len(activityLines) > 0 {
+			return tailLines(activityLines, lines), nil
+		}
 		s.mu.RLock()
 		booting := s.starting || s.lastStatus.State == vm.VMStateStarting
 		s.mu.RUnlock()
@@ -937,7 +968,21 @@ func (s *DesktopService) GetLogs(ctx context.Context, lines int) ([]string, erro
 		}
 		return nil, oops.In(errDomain).Wrapf(err, "tail VM logs")
 	}
-	return out, nil
+
+	if len(activityLines) > 0 && len(vmLines) > 0 {
+		combined := make([]string, 0, len(activityLines)+1+len(vmLines))
+		combined = append(combined, activityLines...)
+		combined = append(combined, "--- VM Journal ---")
+		combined = append(combined, vmLines...)
+		return tailLines(combined, lines), nil
+	}
+	if len(vmLines) > 0 {
+		return tailLines(vmLines, lines), nil
+	}
+	if len(activityLines) > 0 {
+		return tailLines(activityLines, lines), nil
+	}
+	return []string{}, nil
 }
 
 // RepullVMImage clears any cached VM image path and re-downloads the VM image with progress events.
@@ -961,6 +1006,7 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 	arch := s.vmCfg.Arch
 	s.mu.Unlock()
 
+	s.appendActivityLog("lifecycle", "Re-downloading Aerial VM image...")
 	s.emitProgress(ProgressEvent{
 		Stage:         "resolving",
 		Indeterminate: true,
@@ -974,11 +1020,13 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 			return s.handleCanceledOp()
 		}
 		s.clearProgress()
+		s.appendActivityLog("lifecycle", fmt.Sprintf("Failed to re-download VM image: %v", err))
 		return oops.In(errDomain).Wrapf(err, "fetch VM image")
 	}
 	s.mu.Lock()
 	s.vmCfg.ImagePath = path
 	s.mu.Unlock()
+	s.appendActivityLog("lifecycle", "VM image re-download completed")
 	ended = true
 	s.endOperation()
 	s.clearProgress()
@@ -995,6 +1043,7 @@ func (s *DesktopService) CancelOperation() bool {
 	if cancel == nil {
 		return false
 	}
+	s.appendActivityLog("lifecycle", "Cancelling active operation...")
 	cancel()
 	return true
 }
@@ -1129,6 +1178,7 @@ func (s *DesktopService) tryBeginCancellableOperation(ctx context.Context, opNam
 }
 
 func (s *DesktopService) handleCanceledOp() error {
+	s.appendActivityLog("lifecycle", "Operation cancelled")
 	s.endOperation()
 	s.clearProgress()
 	refreshCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -1164,6 +1214,8 @@ func (s *DesktopService) handleFetchStage(stage, message string, partIndex, part
 	startedAt := s.opStartedAt
 	s.mu.Unlock()
 
+	s.appendActivityLog("install", message)
+
 	s.emitProgress(ProgressEvent{
 		Stage:         stage,
 		Indeterminate: stage != "downloading",
@@ -1172,6 +1224,72 @@ func (s *DesktopService) handleFetchStage(stage, message string, partIndex, part
 		Message:       message,
 		StartedAt:     startedAt,
 	})
+}
+
+func (s *DesktopService) handleDriverLog(line string) {
+	s.appendActivityLog("vm", line)
+}
+
+func (s *DesktopService) appendActivityLog(source, raw string) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return
+	}
+	redacted := vm.RedactWizardURL(trimmed)
+	formatted := fmt.Sprintf("[%s] [%s] %s", time.Now().Format("15:04:05"), source, redacted)
+
+	s.logMu.Lock()
+	s.activityLogs = append(s.activityLogs, formatted)
+	if len(s.activityLogs) > maxActivityLogLines {
+		s.activityLogs = append([]string(nil), s.activityLogs[len(s.activityLogs)-maxActivityLogLines:]...)
+	}
+	s.logMu.Unlock()
+
+	slog.Info("desktop activity", "source", source, "line", redacted)
+
+	s.mu.RLock()
+	emitter := s.emitter
+	s.mu.RUnlock()
+	if emitter != nil {
+		emitter.Emit(EventVMLog, formatted)
+	}
+}
+
+func (s *DesktopService) snapshotActivityLogs() []string {
+	s.logMu.RLock()
+	defer s.logMu.RUnlock()
+	if len(s.activityLogs) == 0 {
+		return nil
+	}
+	return append([]string(nil), s.activityLogs...)
+}
+
+func tailLines(lines []string, limit int) []string {
+	if limit <= 0 || len(lines) <= limit {
+		return append([]string(nil), lines...)
+	}
+	return append([]string(nil), lines[len(lines)-limit:]...)
+}
+
+func readTailLogFile(path string, limit int) []string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	raw := strings.TrimRight(string(data), "\r\n")
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, "\n")
+	out := make([]string, 0, len(parts))
+	for _, line := range parts {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		out = append(out, vm.RedactWizardURL(trimmed))
+	}
+	return tailLines(out, limit)
 }
 
 func (s *DesktopService) handleDriverProgress(stage, message, detail string) {
@@ -1190,9 +1308,11 @@ func (s *DesktopService) handleDriverProgress(stage, message, detail string) {
 
 func (s *DesktopService) downloadProgressCallback(startedAt int64) installer.ProgressFunc {
 	var (
-		lastEmit     time.Time
-		lastBytes    int64
-		smoothedRate float64
+		lastEmit         time.Time
+		lastBytes        int64
+		smoothedRate     float64
+		lastLoggedBucket int
+		lastLoggedPart   int
 	)
 	return func(downloaded, total int64) {
 		now := time.Now()
@@ -1229,6 +1349,25 @@ func (s *DesktopService) downloadProgressCallback(startedAt int64) installer.Pro
 		partIndex := s.partIndex
 		partCount := s.partCount
 		s.mu.RUnlock()
+
+		if partIndex != lastLoggedPart {
+			lastLoggedPart = partIndex
+			lastLoggedBucket = 0
+		}
+		if !indeterminate {
+			bucket := int(pct) / 10 * 10
+			if bucket >= 10 && bucket > lastLoggedBucket {
+				lastLoggedBucket = bucket
+				dlMB := float64(downloaded) / (1024 * 1024)
+				totMB := float64(total) / (1024 * 1024)
+				rateMB := smoothedRate / (1024 * 1024)
+				if partIndex > 0 && partCount > 0 {
+					s.appendActivityLog("install", fmt.Sprintf("Downloading part %d/%d: %d%% (%.1f / %.1f MB, %.1f MB/s)", partIndex, partCount, bucket, dlMB, totMB, rateMB))
+				} else {
+					s.appendActivityLog("install", fmt.Sprintf("Downloading image: %d%% (%.1f / %.1f MB, %.1f MB/s)", bucket, dlMB, totMB, rateMB))
+				}
+			}
+		}
 
 		msg := "Downloading Aerial..."
 		if partIndex > 0 && partCount > 0 {

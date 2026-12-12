@@ -45,6 +45,12 @@ func (s *Server) handleCLILoginStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	if s.deps.K8s != nil || s.deps.Infisical != nil {
+		if _, _, status, err := s.resolveEngineSecretUpserter(r.Context()); err != nil {
+			writeError(w, status, err)
+			return
+		}
+	}
 
 	view, err := s.deps.CLILogin.Start(r.Context(), clilogin.StartRequest{
 		Engine: req.Engine,

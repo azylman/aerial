@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -497,4 +498,66 @@ func TestWSL2Driver_StartPortPreflight(t *testing.T) {
 			assert.Len(t, runner.bgCalls, tc.wantBGCalls)
 		})
 	}
+}
+
+func TestWSL2Driver_LogReporterAndRedaction(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	distroDir := filepath.Join(t.TempDir(), "distro")
+	rootfsPath := filepath.Join(t.TempDir(), "aerial-k3s-amd64-rootfs.tar.gz")
+	require.NoError(t, os.WriteFile(rootfsPath, []byte("tarball"), 0o600))
+
+	runner := &fakeWSLRunner{
+		runFn: func(_ context.Context, _ string, args []string, _ []string) ([]byte, []byte, error) {
+			if len(args) >= 2 && args[0] == "--list" {
+				return []byte("Windows Subsystem for Linux has no installed distributions.\r\n"), nil, errors.New("exit status 1")
+			}
+			if len(args) >= 1 && args[0] == "--import" {
+				return []byte("Import in progress...\r\nWizard http://127.0.0.1:30090/?token=wslsecret\r\n"), []byte("stderr warning\r\n"), nil
+			}
+			return nil, nil, nil
+		},
+	}
+
+	var (
+		mu   sync.Mutex
+		logs []string
+	)
+	drv, err := NewWSL2Driver(WSL2DriverConfig{
+		DistroDir:          distroDir,
+		HealthURL:          srv.URL + "/healthz",
+		HealthPollInterval: 5 * time.Millisecond,
+		HealthTimeout:      time.Second,
+		Runner:             runner,
+		HTTPClient:         srv.Client(),
+		PortChecker:        func(int) error { return nil },
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = drv.Close() })
+
+	drv.SetLogReporter(func(line string) {
+		mu.Lock()
+		logs = append(logs, line)
+		mu.Unlock()
+	})
+
+	require.NoError(t, drv.Start(t.Context(), VMConfig{ImagePath: rootfsPath}))
+
+	mu.Lock()
+	joined := strings.Join(logs, "\n")
+	mu.Unlock()
+
+	assert.Contains(t, joined, "Checking WSL2 availability")
+	assert.Contains(t, joined, `Importing WSL2 distribution "aerial"`)
+	assert.Contains(t, joined, "Import in progress...")
+	assert.Contains(t, joined, "http://127.0.0.1:30090/?token=[REDACTED]")
+	assert.NotContains(t, joined, "wslsecret")
+	assert.Contains(t, joined, "stderr warning")
+	assert.Contains(t, joined, `Starting WSL2 keep-alive process for "aerial"`)
+	assert.Contains(t, joined, "Aerial cluster is ready")
 }

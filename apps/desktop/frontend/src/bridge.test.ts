@@ -77,7 +77,8 @@ describe('defaultDesktopBridge', () => {
     const offProgress = vi.fn();
     const offProfile = vi.fn();
     const offSnapshot = vi.fn();
-    const offs = [offStatus, offProgress, offProfile, offSnapshot];
+    const offLog = vi.fn();
+    const offs = [offStatus, offProgress, offProfile, offSnapshot, offLog];
 
     eventsOnMock.mockImplementation((name: string, cb: (ev: { data?: unknown }) => void) => {
       callbacks.set(name, cb);
@@ -88,16 +89,21 @@ describe('defaultDesktopBridge', () => {
     const onProgress = vi.fn();
     const onProfile = vi.fn();
     const onSnapshot = vi.fn();
+    const onLog = vi.fn();
     const unsubscribe = defaultDesktopBridge.subscribe({
       onStatus,
       onProgress,
       onProfile,
       onSnapshot,
+      onLog,
     });
 
     callbacks.get('vm:status')?.({ data: { state: 'starting' } });
     callbacks.get('vm:progress')?.({ data: { stage: 'downloading', percent: 42 } });
     callbacks.get('vm:profile')?.({ data: { profile: 'compact' } });
+    callbacks.get('vm:log')?.({ data: '[12:00:00] [install] Downloading image' });
+    callbacks.get('vm:log')?.({ data: '' });
+    callbacks.get('vm:log')?.({ data: 123 });
     callbacks.get('vm:snapshot')?.({
       data: {
         status: { state: 'running' },
@@ -116,6 +122,8 @@ describe('defaultDesktopBridge', () => {
     expect(onStatus).toHaveBeenCalledWith({ state: 'starting' });
     expect(onProgress).toHaveBeenCalledWith({ stage: 'downloading', percent: 42 });
     expect(onProfile).toHaveBeenCalledWith('compact');
+    expect(onLog).toHaveBeenCalledTimes(1);
+    expect(onLog).toHaveBeenCalledWith('[12:00:00] [install] Downloading image');
     expect(onSnapshot).toHaveBeenCalledWith({
       status: { state: 'running' },
       profile: 'standard',
@@ -134,6 +142,7 @@ describe('defaultDesktopBridge', () => {
     expect(offProgress).toHaveBeenCalledTimes(1);
     expect(offProfile).toHaveBeenCalledTimes(1);
     expect(offSnapshot).toHaveBeenCalledTimes(1);
+    expect(offLog).toHaveBeenCalledTimes(1);
   });
 
   it('parses determinate and indeterminate ProgressEvent fields defensively', () => {

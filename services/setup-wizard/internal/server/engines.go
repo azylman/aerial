@@ -64,29 +64,35 @@ type engineAuthOutcome struct {
 	PRSkipped bool
 }
 
-func (s *Server) saveEngineAuth(ctx context.Context, credReq harness.SaveCredentialsRequest, prInput configPRParams, projectIDInput string) (engineAuthOutcome, int, error) {
-	var (
-		upserter harness.SecretUpserter
-		storage  string
-	)
+const errInfisicalStarting = "Secret storage (Infisical) is still starting up. Wait a moment and try again."
+
+func (s *Server) resolveEngineSecretUpserter(ctx context.Context) (harness.SecretUpserter, string, int, error) {
 	if ic := s.resolveInfisicalClient(ctx); ic != nil {
-		upserter = ic
-		storage = "infisical"
-	} else if s.deps.K8s != nil {
+		return ic, "infisical", http.StatusOK, nil
+	}
+	if s.deps.K8s != nil {
 		modeInfo, err := s.deps.K8s.DetectMode(ctx)
 		if err != nil {
-			return engineAuthOutcome{}, http.StatusBadGateway, err
+			return nil, "", http.StatusBadGateway, err
 		}
 		// First-Boot staging fallback: merge-patch credentials into Secret/aerial-bootstrap-secrets
-		// before Infisical boots. Once Infisical and Flux are ready, DetectMode returns ModeDay2
-		// and all credential writes require an active Infisical client.
+		// before Infisical boots. Also allow staging while ModeDay2 is reported early (SecretStore
+		// YAML applied) as long as Secret/aerial-bootstrap-secrets still exists waiting for
+		// infisical-bootstrap to import and delete it.
 		if modeInfo.Mode != k8sboot.ModeDay2 {
-			upserter = k8sBootstrapUpserter{k8s: s.deps.K8s}
-			storage = "bootstrap_secret"
+			return k8sBootstrapUpserter{k8s: s.deps.K8s}, "bootstrap_secret", http.StatusOK, nil
+		}
+		if staged, err := s.deps.K8s.GetBootstrapSecrets(ctx); err == nil && len(staged) > 0 {
+			return k8sBootstrapUpserter{k8s: s.deps.K8s}, "bootstrap_secret", http.StatusOK, nil
 		}
 	}
-	if upserter == nil {
-		return engineAuthOutcome{}, http.StatusServiceUnavailable, oops.In(errDomain).New("infisical client not configured")
+	return nil, "", http.StatusServiceUnavailable, oops.In(errDomain).New(errInfisicalStarting)
+}
+
+func (s *Server) saveEngineAuth(ctx context.Context, credReq harness.SaveCredentialsRequest, prInput configPRParams, projectIDInput string) (engineAuthOutcome, int, error) {
+	upserter, storage, status, err := s.resolveEngineSecretUpserter(ctx)
+	if err != nil {
+		return engineAuthOutcome{}, status, err
 	}
 
 	projectID := "bootstrap"
@@ -222,20 +228,22 @@ func (s *Server) hasEngineCredentials(ctx context.Context, spec harness.EngineSp
 			}
 		}
 	}
-	if s.deps.K8s != nil && mode != k8sboot.ModeDay2 {
-		hasStore = true
+	if s.deps.K8s != nil && (!hasStore || mode != k8sboot.ModeDay2) {
 		k8sSecrets, err := s.deps.K8s.GetBootstrapSecrets(ctx)
 		if err != nil {
 			return false, http.StatusBadGateway, err
 		}
-		for _, key := range spec.SecretKeys {
-			if strings.TrimSpace(k8sSecrets[key]) != "" {
-				return true, http.StatusOK, nil
+		if mode != k8sboot.ModeDay2 || len(k8sSecrets) > 0 {
+			hasStore = true
+			for _, key := range spec.SecretKeys {
+				if strings.TrimSpace(k8sSecrets[key]) != "" {
+					return true, http.StatusOK, nil
+				}
 			}
 		}
 	}
 	if !hasStore {
-		return false, http.StatusServiceUnavailable, oops.In(errDomain).New("infisical client not configured")
+		return false, http.StatusServiceUnavailable, oops.In(errDomain).New(errInfisicalStarting)
 	}
 	return false, http.StatusConflict, oops.In(errDomain).With("engine", spec.ID).Errorf("credentials for engine %q are not configured", spec.ID)
 }

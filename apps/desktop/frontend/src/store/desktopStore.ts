@@ -57,6 +57,7 @@ export interface DesktopState {
   setErrorMessage: (message: string | null) => void;
   setLogsOpen: (open: boolean) => void;
   setLogsState: (state: LogsViewState) => void;
+  appendLogLine: (line: string) => void;
   resetStore: () => void;
 }
 
@@ -66,6 +67,7 @@ const INITIAL_PREFS: DesktopPrefs = Object.freeze({
   auto_start_vm: false,
 });
 const INITIAL_LOGS: LogsViewState = Object.freeze({ kind: 'idle' });
+const MAX_LOG_LINES = 500;
 
 export const useDesktopStore = create<DesktopState>()((set) => ({
   status: INITIAL_STATUS,
@@ -119,6 +121,34 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
   setErrorMessage: (errorMessage) => set({ errorMessage }),
   setLogsOpen: (logsOpen) => set({ logsOpen }),
   setLogsState: (logsState) => set({ logsState }),
+  appendLogLine: (line) => {
+    if (line.length === 0) {
+      return;
+    }
+    set((state) => {
+      if (state.logsState.kind === 'ready') {
+        const nextLines =
+          state.logsState.lines.length >= MAX_LOG_LINES
+            ? [...state.logsState.lines.slice(-(MAX_LOG_LINES - 1)), line]
+            : [...state.logsState.lines, line];
+        return {
+          logsState: {
+            kind: 'ready',
+            lines: nextLines,
+          },
+        };
+      }
+      if (state.logsOpen && state.logsState.kind === 'idle') {
+        return {
+          logsState: {
+            kind: 'ready',
+            lines: [line],
+          },
+        };
+      }
+      return state;
+    });
+  },
   resetStore: () =>
     set({
       status: INITIAL_STATUS,
