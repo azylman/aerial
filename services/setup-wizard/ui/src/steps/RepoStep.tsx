@@ -102,18 +102,9 @@ export default function RepoStep() {
   const [feedback, setFeedback] = useState<BannerState | null>(null);
 
   const manifestFormRef = useRef<HTMLFormElement | null>(null);
-  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialParamsCheckedRef = useRef(false);
   const initialInstallIdRef = useRef<number | undefined>(undefined);
   const loadingInstallationsRef = useRef(false);
-
-  useEffect(() => {
-    return () => {
-      if (advanceTimerRef.current !== null) {
-        clearTimeout(advanceTimerRef.current);
-      }
-    };
-  }, []);
 
   useEffect(() => {
     if (isAlreadyConnected) return;
@@ -310,9 +301,7 @@ export default function RepoStep() {
       }));
       void refreshStatus();
       setBootstrapState({ kind: 'done', actions });
-      advanceTimerRef.current = setTimeout(() => {
-        setStep(4);
-      }, 900);
+      setStep(4);
     } catch (err: unknown) {
       setBootstrapState({ kind: 'idle' });
       setFeedback({ variant: 'error', message: formatErr(err) });

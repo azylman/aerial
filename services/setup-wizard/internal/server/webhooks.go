@@ -591,14 +591,10 @@ func (s *Server) hydrateWizardStatePRCreds(ctx context.Context, p *configPRParam
 	}
 }
 
-func (s *Server) patchBootstrapServiceConfigs(ctx context.Context, prOpts githubapp.ConfigPROptions, prParams configPRParams, systemChannelID string, files map[string]string) error {
-	existingVanadis, vanadisExists, err := s.ghApp.ReadFile(ctx, prOpts, vanadisConfigPath)
-	if err != nil {
-		return err
-	}
-	if vanadisExists {
+func (*Server) patchBootstrapServiceConfigs(prParams configPRParams, systemChannelID string, prefetched bootstrapPrefetch, files map[string]string) error {
+	if prefetched.vanadisExists {
 		mergedVanadis, vanadisChanged, mergeErr := mergeVanadisBootstrapYAML(
-			existingVanadis,
+			prefetched.existingVanadis,
 			prParams.Owner,
 			prParams.AppID,
 			prParams.InstallationID,
@@ -610,13 +606,9 @@ func (s *Server) patchBootstrapServiceConfigs(ctx context.Context, prOpts github
 			files[vanadisConfigPath] = mergedVanadis
 		}
 	}
-	existingSynapse, synapseExists, err := s.ghApp.ReadFile(ctx, prOpts, synapseConfigPath)
-	if err != nil {
-		return err
-	}
-	if synapseExists {
+	if prefetched.synapseExists {
 		mergedSynapse, synapseChanged, mergeErr := mergeSynapseBootstrapYAML(
-			existingSynapse,
+			prefetched.existingSynapse,
 			prParams.Owner,
 			prParams.AppID,
 			prParams.InstallationID,

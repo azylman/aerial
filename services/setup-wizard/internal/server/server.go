@@ -62,6 +62,7 @@ const (
 	discordVerifyFailTTL       = 30 * time.Second
 	templateCreateURL          = "https://github.com/azylman/aerial-config-example/generate"
 	testTurnTimeout            = 10 * time.Second
+	bootstrapHeartbeatTimeout  = 1500 * time.Millisecond
 	discordBotTokenKey         = "DISCORD_BOT_TOKEN"
 	discordDefaultChannelIDKey = "DISCORD_DEFAULT_CHANNEL_ID"
 	githubManifestStatesKey    = "GITHUB_MANIFEST_STATES"
@@ -210,7 +211,7 @@ func NewServer(deps Deps) *Server {
 	}
 	gh := deps.GitHubApp
 	if gh == nil {
-		gh = defaultGitHubAppClient{httpClient: hc}
+		gh = newDefaultGitHubAppClient(hc)
 	}
 	env := strings.TrimSpace(deps.InfisicalEnv)
 	if env == "" {
@@ -736,11 +737,33 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	s.storedAppPEM = prParams.PrivateKeyPEM
 	s.mu.Unlock()
 
-	if err := s.persistBootstrapState(r.Context(), discordToken, prParams); err != nil {
-		writeError(w, http.StatusBadGateway, err)
-		return
+	provisionHB := true
+	if req.ProvisionClusterHeartbeat != nil {
+		provisionHB = *req.ProvisionClusterHeartbeat
 	}
-	if err := s.deps.K8s.ApplyFluxGitRepository(r.Context(), req.ConfigRepoURL, "github-app-auth"); err != nil {
+	prOpts := githubapp.ConfigPROptions{
+		AppID:          prParams.AppID,
+		InstallationID: prParams.InstallationID,
+		PrivateKeyPEM:  prParams.PrivateKeyPEM,
+		Owner:          prParams.Owner,
+		Repo:           prParams.Repo,
+		Branch:         "setup/bootstrap",
+		Title:          "Configure GitHub App git-sync auth and bootstrap settings",
+		Body:           "Configure GITHUB_APP_ID / GITHUB_APP_INSTALLATION_ID in k8s/cluster-overrides.yaml via Setup Wizard.",
+		DirectCommit:   true,
+	}
+
+	prefetched, err := s.prefetchBootstrapInputs(r.Context(), bootstrapPrefetchParams{
+		discordToken:    discordToken,
+		configRepoURL:   req.ConfigRepoURL,
+		systemChannelID: req.SystemChannelID,
+		timezone:        req.Timezone,
+		provisionHB:     provisionHB,
+		prConfigured:    prParams.isConfigured(),
+		prParams:        prParams,
+		prOpts:          prOpts,
+	})
+	if err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
@@ -754,29 +777,18 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		GitHubInstallationID: prParams.InstallationID,
 		Timezone:             req.Timezone,
 		AdminUser:            req.AdminUser,
-		SystemChannel:        s.resolveBootstrapSystemChannel(r.Context(), discordToken, req.SystemChannelID),
+		SystemChannel:        prefetched.systemChannel,
 	}
-	if err := s.openBootstrapConfigPR(r.Context(), prParams, ruleContent, cfgPatch, req.SystemChannelID, resp); err != nil {
+	if err := s.openBootstrapConfigPR(r.Context(), prParams, prOpts, ruleContent, cfgPatch, req.SystemChannelID, prefetched, resp); err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
 
-	s.persistDiscordDefaultChannelIDBestEffort(r.Context(), req.SystemChannelID)
-
-	provisionHB := true
-	if req.ProvisionClusterHeartbeat != nil {
-		provisionHB = *req.ProvisionClusterHeartbeat
-	}
 	if provisionHB && strings.TrimSpace(req.SystemChannelID) != "" {
-		if s.deps.Haro == nil {
-			resp["cluster_heartbeat_status"] = statusDeferred
-		} else if err := s.deps.Haro.ProvisionClusterTelemetryHeartbeat(r.Context(), haroclient.ClusterHeartbeatOptions{
-			ChannelID: req.SystemChannelID,
-			Timezone:  req.Timezone,
-		}); err != nil {
-			resp["cluster_heartbeat_status"] = statusDeferred
+		if prefetched.heartbeatStatus != "" {
+			resp["cluster_heartbeat_status"] = prefetched.heartbeatStatus
 		} else {
-			resp["cluster_heartbeat_status"] = statusProvisioned
+			resp["cluster_heartbeat_status"] = statusDeferred
 		}
 	}
 
@@ -796,84 +808,6 @@ func (s *Server) resolveBootstrapSystemChannel(ctx context.Context, discordToken
 		return resolvedName
 	}
 	return trimmed
-}
-
-func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRParams, ruleContent string, cfgPatch harness.BootstrapConfigPatch, systemChannelID string, resp map[string]any) error {
-	if !prParams.isConfigured() {
-		if ruleContent != "" {
-			resp["pr_skipped"] = true
-			resp["identity_rule_rendered"] = true
-		}
-		return nil
-	}
-	files := map[string]string{}
-	if ruleContent != "" {
-		files[identityRulePath] = ruleContent
-		resp["identity_rule_rendered"] = true
-	}
-	prOpts := githubapp.ConfigPROptions{
-		AppID:          prParams.AppID,
-		InstallationID: prParams.InstallationID,
-		PrivateKeyPEM:  prParams.PrivateKeyPEM,
-		Owner:          prParams.Owner,
-		Repo:           prParams.Repo,
-		Branch:         "setup/bootstrap",
-		Title:          "Configure GitHub App git-sync auth and bootstrap settings",
-		Body:           "Configure GITHUB_APP_ID / GITHUB_APP_INSTALLATION_ID in k8s/cluster-overrides.yaml via Setup Wizard.",
-		DirectCommit:   true,
-	}
-	existingOverrides, exists, err := s.ghApp.ReadFile(ctx, prOpts, clusterOverridesPath)
-	if err != nil {
-		return err
-	}
-	overridesPlaced := false
-	overridesChanged := false
-	if exists {
-		withRepo := replaceTemplatePlaceholders(existingOverrides, prParams.Owner, prParams.Repo)
-		patched, changed, placed := patchClusterOverridesGitHubApp(withRepo, prParams.AppID, prParams.InstallationID)
-		overridesPlaced = placed
-		if changed || withRepo != existingOverrides {
-			files[clusterOverridesPath] = patched
-			overridesChanged = true
-		}
-	}
-	overridesChanged, err = s.applyBootstrapCorePin(ctx, prOpts, existingOverrides, exists, overridesChanged, files, resp)
-	if err != nil {
-		return err
-	}
-	if err = s.patchBootstrapServiceConfigs(ctx, prOpts, prParams, systemChannelID, files); err != nil {
-		return err
-	}
-	existingCfg, _, err := s.ghApp.ReadFile(ctx, prOpts, configYAMLPath)
-	if err != nil {
-		return err
-	}
-	mergedCfg, cfgChanged, err := harness.MergeBootstrapConfigYAML(existingCfg, cfgPatch)
-	if err != nil {
-		return err
-	}
-	if cfgChanged {
-		files[configYAMLPath] = mergedCfg
-	}
-	resp["overrides_patched"] = overridesPlaced
-	if !overridesPlaced {
-		resp["overrides_warning"] = "Could not locate the aerial-core substitute block in k8s/cluster-overrides.yaml; add GITHUB_APP_ID and GITHUB_APP_INSTALLATION_ID manually so core git-sync can authenticate."
-	}
-	if len(files) == 0 {
-		return nil
-	}
-	prOpts.Files = files
-	pr, err := s.ghApp.CreateConfigPR(ctx, prOpts)
-	if err != nil {
-		return err
-	}
-	if pr.DirectCommit {
-		resp["direct_commit"] = true
-	} else if overridesChanged {
-		resp["overrides_pr_included"] = true
-	}
-	resp["identity_pr"] = pr
-	return nil
 }
 
 func (s *Server) handleClusterHeartbeat(w http.ResponseWriter, r *http.Request) {

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/samber/oops"
@@ -17,9 +19,40 @@ import (
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
 )
 
+type installationTokenKey struct {
+	baseURL        string
+	appID          int64
+	installationID int64
+	pemHash        [32]byte
+}
+
+type cachedTokenSource struct {
+	src githubauth.TokenSource
+	obs *mintObserverTransport
+}
+
+type installationTokenCache struct {
+	mu      sync.Mutex
+	sources map[installationTokenKey]cachedTokenSource
+}
+
+func newInstallationTokenCache() *installationTokenCache {
+	return &installationTokenCache{
+		sources: make(map[installationTokenKey]cachedTokenSource),
+	}
+}
+
 type defaultGitHubAppClient struct {
 	apiBaseURL string
 	httpClient *http.Client
+	tokenCache *installationTokenCache
+}
+
+func newDefaultGitHubAppClient(httpClient *http.Client) defaultGitHubAppClient {
+	return defaultGitHubAppClient{
+		httpClient: httpClient,
+		tokenCache: newInstallationTokenCache(),
+	}
 }
 
 func (d defaultGitHubAppClient) resolveClientAndBase(opts githubapp.ConfigPROptions) (string, *http.Client) {
@@ -52,29 +85,96 @@ func (d defaultGitHubAppClient) DiscoverInstallations(ctx context.Context, opts 
 }
 
 func (d defaultGitHubAppClient) ListInstallationRepos(ctx context.Context, opts githubapp.ConfigPROptions) ([]githubapp.RepoSummary, error) {
-	if opts.APIBaseURL == "" {
-		opts.APIBaseURL = d.apiBaseURL
-	}
-	if opts.HTTPClient == nil {
-		opts.HTTPClient = d.httpClient
+	baseURL, hc := d.resolveClientAndBase(opts)
+	opts.APIBaseURL = baseURL
+	opts.HTTPClient = hc
+	if strings.TrimSpace(opts.InstallationToken) == "" && d.tokenCache != nil {
+		entry, err := d.getTokenSource(baseURL, hc, opts)
+		if err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "init github app token source")
+		}
+		token, _, err := entry.src.Token(ctx)
+		if err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "mint installation token")
+		}
+		opts.InstallationToken = token
 	}
 	return githubapp.ListInstallationRepos(ctx, opts)
 }
 
 type mintObserverTransport struct {
 	base   http.RoundTripper
+	mu     sync.Mutex
 	status int
 	err    error
 }
 
 func (m *mintObserverTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := m.base.RoundTrip(req)
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if err != nil {
+		m.status = 0
 		m.err = err
 		return nil, err
 	}
 	m.status = resp.StatusCode
+	m.err = nil
 	return resp, nil
+}
+
+func (m *mintObserverTransport) last() (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.status, m.err
+}
+
+func (d defaultGitHubAppClient) getTokenSource(baseURL string, hc *http.Client, opts githubapp.ConfigPROptions) (cachedTokenSource, error) {
+	key := installationTokenKey{
+		baseURL:        baseURL,
+		appID:          opts.AppID,
+		installationID: opts.InstallationID,
+		pemHash:        sha256.Sum256([]byte(opts.PrivateKeyPEM)),
+	}
+	if d.tokenCache != nil {
+		d.tokenCache.mu.Lock()
+		if entry, ok := d.tokenCache.sources[key]; ok {
+			d.tokenCache.mu.Unlock()
+			return entry, nil
+		}
+		d.tokenCache.mu.Unlock()
+	}
+
+	baseTransport := http.DefaultTransport
+	var timeout time.Duration
+	if hc != nil {
+		timeout = hc.Timeout
+		if hc.Transport != nil {
+			baseTransport = hc.Transport
+		}
+	}
+	obs := &mintObserverTransport{base: baseTransport}
+	mintClient := &http.Client{Transport: obs, Timeout: timeout}
+	src, err := githubauth.NewAppTokenSource(githubauth.AppConfig{
+		AppID:          opts.AppID,
+		InstallationID: opts.InstallationID,
+		PrivateKeyPEM:  opts.PrivateKeyPEM,
+		APIURL:         baseURL,
+	}, mintClient, nil, "")
+	if err != nil {
+		return cachedTokenSource{}, err
+	}
+	entry := cachedTokenSource{src: src, obs: obs}
+	if d.tokenCache != nil {
+		d.tokenCache.mu.Lock()
+		if existing, ok := d.tokenCache.sources[key]; ok {
+			d.tokenCache.mu.Unlock()
+			return existing, nil
+		}
+		d.tokenCache.sources[key] = entry
+		d.tokenCache.mu.Unlock()
+	}
+	return entry, nil
 }
 
 func isRateLimitForbidden(resp *http.Response) bool {
@@ -86,29 +186,15 @@ func isRateLimitForbidden(resp *http.Response) bool {
 
 func (d defaultGitHubAppClient) VerifyAppAccess(ctx context.Context, opts githubapp.ConfigPROptions) error {
 	baseURL, hc := d.resolveClientAndBase(opts)
-	baseTransport := http.DefaultTransport
-	var timeout time.Duration
-	if hc != nil {
-		timeout = hc.Timeout
-		if hc.Transport != nil {
-			baseTransport = hc.Transport
-		}
-	}
-	obs := &mintObserverTransport{base: baseTransport}
-	mintClient := &http.Client{Transport: obs, Timeout: timeout}
-	tokenSrc, err := githubauth.NewAppTokenSource(githubauth.AppConfig{
-		AppID:          opts.AppID,
-		InstallationID: opts.InstallationID,
-		PrivateKeyPEM:  opts.PrivateKeyPEM,
-		APIURL:         baseURL,
-	}, mintClient, nil, "")
+	entry, err := d.getTokenSource(baseURL, hc, opts)
 	if err != nil {
 		return oops.In(errDomain).Wrapf(errGitHubAppAuth, "invalid github app credentials")
 	}
-	token, _, err := tokenSrc.Token(ctx)
+	token, _, err := entry.src.Token(ctx)
 	if err != nil {
+		obsStatus, obsErr := entry.obs.last()
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
-			obs.err != nil || obs.status == http.StatusTooManyRequests || obs.status >= http.StatusInternalServerError {
+			obsErr != nil || obsStatus == http.StatusTooManyRequests || obsStatus >= http.StatusInternalServerError {
 			return oops.In(errDomain).Wrapf(errGitHubAppUpstream, "github installation token request failed; try again")
 		}
 		return oops.In(errDomain).Wrapf(errGitHubAppAuth, "github app installation authentication failed; verify App ID, Installation ID, and private key")
@@ -136,27 +222,30 @@ func (d defaultGitHubAppClient) VerifyAppAccess(ctx context.Context, opts github
 }
 
 func (d defaultGitHubAppClient) CreateConfigPR(ctx context.Context, opts githubapp.ConfigPROptions) (githubapp.PRResult, error) {
-	if opts.APIBaseURL == "" {
-		opts.APIBaseURL = d.apiBaseURL
-	}
-	if opts.HTTPClient == nil {
-		opts.HTTPClient = d.httpClient
+	baseURL, hc := d.resolveClientAndBase(opts)
+	opts.APIBaseURL = baseURL
+	opts.HTTPClient = hc
+	if strings.TrimSpace(opts.InstallationToken) == "" && d.tokenCache != nil {
+		entry, err := d.getTokenSource(baseURL, hc, opts)
+		if err != nil {
+			return githubapp.PRResult{}, oops.In(errDomain).Wrapf(err, "init github app token source")
+		}
+		token, _, err := entry.src.Token(ctx)
+		if err != nil {
+			return githubapp.PRResult{}, oops.In(errDomain).Wrapf(err, "mint installation token")
+		}
+		opts.InstallationToken = token
 	}
 	return githubapp.CreateConfigPR(ctx, opts)
 }
 
 func (d defaultGitHubAppClient) ReadFile(ctx context.Context, opts githubapp.ConfigPROptions, filePath string) (string, bool, error) {
 	baseURL, hc := d.resolveClientAndBase(opts)
-	tokenSrc, err := githubauth.NewAppTokenSource(githubauth.AppConfig{
-		AppID:          opts.AppID,
-		InstallationID: opts.InstallationID,
-		PrivateKeyPEM:  opts.PrivateKeyPEM,
-		APIURL:         baseURL,
-	}, hc, nil, "")
+	entry, err := d.getTokenSource(baseURL, hc, opts)
 	if err != nil {
 		return "", false, oops.In(errDomain).Wrapf(err, "init github token source for read")
 	}
-	token, _, err := tokenSrc.Token(ctx)
+	token, _, err := entry.src.Token(ctx)
 	if err != nil {
 		return "", false, oops.In(errDomain).Wrapf(err, "mint github token for read")
 	}
