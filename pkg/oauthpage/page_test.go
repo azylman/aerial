@@ -188,6 +188,18 @@ func TestWriteStart_DefaultsAndSecurityHeaders(t *testing.T) {
 	assert.NotContains(t, body, "OAuth 2.0 PKCE")
 	assert.NotContains(t, body, "history.replaceState")
 	assert.Contains(t, body, "prefers-reduced-motion: reduce")
+	assert.Contains(t, body, `--ae-font-sans: "SF Pro Display", "SF Pro Text"`)
+	assert.Contains(t, body, "font-optical-sizing: auto;")
+	assert.Contains(t, body, "--ae-hairline: rgb(255 255 255 / 0.10);")
+	assert.Contains(t, body, "--ae-hairline: rgb(15 23 42 / 0.10);")
+	assert.Contains(t, body, "--ae-card-highlight: inset 0 1px 0 rgb(255 255 255 / 0.08);")
+	assert.Contains(t, body, "border: 0.5px solid var(--ae-hairline);")
+	assert.Contains(t, body, "transform: scale(0.98);")
+	assert.Contains(t, body, ".btn-secondary")
+	assert.Contains(t, body, `stroke-width="1.75"`)
+	assert.NotContains(t, body, `stroke-width="2"`)
+	assert.NotContains(t, body, `stroke-width="2.4"`)
+	assert.NotContains(t, body, `stroke-width="1.8"`)
 	assert.Equal(t, 1, strings.Count(body, `id="aerial-mark-grad"`))
 }
 
@@ -285,6 +297,10 @@ func TestWriteSuccess_HeadersQueryScrubbingAndNoDeadCloseButton(t *testing.T) {
 	assert.Contains(t, body, "BroadcastChannel('aerial-oauth')")
 	assert.Contains(t, body, "var popupMode = false;")
 	assert.Contains(t, body, `class="check-path"`)
+	assert.Contains(t, body, "border-radius: 16px;")
+	assert.Contains(t, body, "box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14);")
+	assert.Contains(t, body, `stroke-width="1.75"`)
+	assert.NotContains(t, body, `stroke-width="2.4"`)
 	assert.NotContains(t, body, `style="`)
 }
 
@@ -414,6 +430,8 @@ func TestWriteError_TryAgainURLValidation(t *testing.T) {
 			assert.Contains(t, body, "Authorization Failed")
 			assert.Contains(t, body, "state mismatch")
 			assert.Contains(t, body, "history.replaceState")
+			assert.Contains(t, body, `stroke-width="1.75"`)
+			assert.NotContains(t, body, `stroke-width="2"`)
 			assert.NotContains(t, body, `style="`)
 			if tc.wantLink {
 				assert.Contains(t, body, "Try Again")
