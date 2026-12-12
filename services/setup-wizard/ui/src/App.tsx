@@ -23,6 +23,7 @@ const FunnelStep = lazy(stepLoaders[5]);
 const AddonsPickerStep = lazy(stepLoaders[6]);
 const AddonConfigStep = lazy(stepLoaders[7]);
 const ReadyStep = lazy(stepLoaders[8]);
+const Day2HubView = lazy(() => import('./steps/Day2HubView'));
 
 function renderStep(step: WizardStepId) {
   switch (step) {
@@ -46,19 +47,29 @@ function renderStep(step: WizardStepId) {
 }
 
 export function App() {
-  const { view, status, apiClient, currentStep, navigationDirection, banner, hydrate, setBanner } =
-    useWizardStore(
-      useShallow((s) => ({
-        view: s.view,
-        status: s.status,
-        apiClient: s.apiClient,
-        currentStep: s.currentStep,
-        navigationDirection: s.navigationDirection,
-        banner: s.banner,
-        hydrate: s.hydrate,
-        setBanner: s.setBanner,
-      })),
-    );
+  const {
+    view,
+    activeView,
+    status,
+    apiClient,
+    currentStep,
+    navigationDirection,
+    banner,
+    hydrate,
+    setBanner,
+  } = useWizardStore(
+    useShallow((s) => ({
+      view: s.view,
+      activeView: s.activeView,
+      status: s.status,
+      apiClient: s.apiClient,
+      currentStep: s.currentStep,
+      navigationDirection: s.navigationDirection,
+      banner: s.banner,
+      hydrate: s.hydrate,
+      setBanner: s.setBanner,
+    })),
+  );
   const [displayedStep, setDisplayedStep] = useState<WizardStepId>(currentStep);
   const prepulledFunnelRef = useRef(false);
 
@@ -76,7 +87,7 @@ export function App() {
   useEffect(() => {
     if (view.kind !== 'ready') return;
     window.scrollTo({ top: 0, behavior: 'instant' });
-  }, [view.kind, displayedStep]);
+  }, [view.kind, activeView, displayedStep]);
 
   useEffect(() => {
     if (view.kind !== 'ready') return;
@@ -119,13 +130,25 @@ export function App() {
       const step = parseStepFromSearch(window.location.search);
       if (step !== null) {
         useWizardStore.setState((prev) =>
-          prev.currentStep === step
+          prev.activeView === 'step' && prev.currentStep === step
             ? prev
             : {
+                activeView: 'step',
                 currentStep: step,
-                navigationDirection: step < prev.currentStep ? 'backward' : 'forward',
+                navigationDirection:
+                  prev.activeView === 'step' && step < prev.currentStep ? 'backward' : 'forward',
                 banner: null,
               },
+        );
+      } else {
+        useWizardStore.setState((prev) =>
+          prev.status?.mode === 'day2' && prev.activeView !== 'hub'
+            ? {
+                activeView: 'hub',
+                navigationDirection: 'backward',
+                banner: null,
+              }
+            : prev,
         );
       }
     };
@@ -168,11 +191,11 @@ export function App() {
         ) : (
           <Suspense fallback={null}>
             <div
-              key={displayedStep}
+              key={activeView === 'hub' ? 'hub' : displayedStep}
               className="step-transition-stage"
               data-direction={navigationDirection}
             >
-              {renderStep(displayedStep)}
+              {activeView === 'hub' ? <Day2HubView /> : renderStep(displayedStep)}
             </div>
           </Suspense>
         )}

@@ -181,12 +181,14 @@ test('connects cleanly, has zero native prompts, and navigates all 8 steps', asy
 
   await page.goto('/');
   await expect(page.locator('.status-pill')).toHaveText('Connected');
+  await expect(page.getByRole('heading', { name: 'Settings & Connections' })).toBeVisible();
 
   // Zero native browser dialogs (window.prompt/alert/confirm).
   expect(diag.dialogs).toEqual([]);
 
-  // Step 2 (Discord): Continue is disabled until channel resolves; once resolved, Continue advances to Step 3.
-  await page.locator('.step-dots').getByRole('button', { name: /Discord/ }).click();
+  // Step 2 (Discord): jump from hub; Continue is disabled until channel resolves; once resolved, Continue advances to Step 3.
+  await page.getByRole('button', { name: /Assistant & Discord/ }).click();
+  await expect(page.getByRole('button', { name: '← Overview' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Discord Connected' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Invite to Server ↗' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Continue →' })).toBeDisabled();
@@ -265,9 +267,10 @@ test('mobile viewport (390x844) renders cleanly with zero horizontal overflow', 
 
   await page.goto('/');
   await expect(page.locator('.status-pill')).toHaveText('Connected');
+  await expect(page.getByRole('heading', { name: 'Settings & Connections' })).toBeVisible();
   await assertNoHorizontalOverflow(page);
 
-  await page.locator('.step-dots').getByRole('button', { name: /Webhooks/ }).click();
+  await page.getByRole('button', { name: /Remote Access/ }).click();
   await expect(page.getByRole('heading', { name: 'Public Webhooks' })).toBeVisible();
   await assertNoHorizontalOverflow(page);
 
